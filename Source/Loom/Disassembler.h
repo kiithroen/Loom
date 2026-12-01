@@ -1,0 +1,12 @@
+#pragma once
+
+#include <string>
+
+#include "Loom/Proto.h"
+
+namespace loom {
+
+// 바이트코드를 사람이 읽게 찍는다. 한 줄에 명령 하나: 번호, 소스 자리, 이름, 피연산자, 주석
+std::string Disassemble(const Proto& proto);
+
+}  // namespace loom

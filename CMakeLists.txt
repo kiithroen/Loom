@@ -15,6 +15,12 @@ add_library(loom_core STATIC
     Source/Loom/Lexer.cpp
     Source/Loom/Ast.cpp
     Source/Loom/Parser.cpp
+    Source/Loom/Value.cpp
+    Source/Loom/Opcode.cpp
+    Source/Loom/Compiler.cpp
+    Source/Loom/Disassembler.cpp
+    Source/Loom/Vm.cpp
+    Source/Loom/Debug.cpp
 )
 target_include_directories(loom_core PUBLIC Source)
 

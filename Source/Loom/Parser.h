@@ -5,15 +5,10 @@
 #include <vector>
 
 #include "Loom/Ast.h"
+#include "Loom/Diagnostic.h"
 #include "Loom/Token.h"
 
 namespace loom {
-
-struct Diagnostic {
-    int line;
-    int column;
-    std::string message;
-};
 
 // 토큰 배열을 AST 로 만든다. 식은 Pratt 파서로 읽는다(Docs/parser.md).
 // 오류가 나면 진단을 남기고 다음 문장 경계(';')까지 건너뛰어 이어 간다
@@ -47,8 +42,5 @@ private:
     ExprPtr ParseInfix(ExprPtr left, const Token& op, int precedence);
     ExprPtr ParseLiteral(const Token& token);
 };
-
-// loom ast, 골든 테스트용. "식; 식; …" 을 읽어 한 줄에 하나씩 S-식이나 오류를 찍는다
-std::string DumpExpressions(std::string_view source, bool* hadError = nullptr);
 
 }  // namespace loom

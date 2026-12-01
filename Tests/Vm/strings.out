@@ -1,0 +1,7 @@
+string "hp: 10"
+string "x1.5"
+string "1번째"
+string "ttrue"
+string "nnil"
+string "한글도 된다"
+string "줄\n바꿈\t탭"

@@ -12,7 +12,7 @@
 #include <vector>
 
 #include "Loom/Lexer.h"
-#include "Loom/Parser.h"
+#include "Loom/Debug.h"
 
 #ifdef _WIN32
 #define NOMINMAX
@@ -79,6 +79,8 @@ int main(int argc, char** argv) {
     const Suite suites[] = {
         {"Lexer", ".tokens", [](const std::string& source) { return loom::DumpTokens(loom::Lex(source)); }},
         {"Parser", ".ast", [](const std::string& source) { return loom::DumpExpressions(source); }},
+        {"Compiler", ".dis", [](const std::string& source) { return loom::DumpDisassembly(source); }},
+        {"Vm", ".out", [](const std::string& source) { return loom::DumpRun(source); }},
     };
 
     int passed = 0;

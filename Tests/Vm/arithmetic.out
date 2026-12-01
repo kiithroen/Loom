@@ -1,0 +1,15 @@
+int 7
+int 9
+int 3
+float 3.5
+int -3
+int -1
+int 1
+float 1.5
+float -1.5
+float inf
+float -inf
+int -9223372036854775808
+int 5
+int 30
+int 91

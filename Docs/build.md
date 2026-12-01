@@ -24,6 +24,8 @@
 |---|---|---|
 | `Lexer` | `.tokens` | `loom tokens` 와 같은 토큰 덤프 |
 | `Parser` | `.ast` | `loom ast` 와 같은 S-식 덤프 |
+| `Compiler` | `.dis` | `loom dis` 와 같은 디스어셈블 |
+| `Vm` | `.out` | `loom run` 과 같은 실행 결과 |
 
 ## 폴더
 

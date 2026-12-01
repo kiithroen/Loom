@@ -3,7 +3,6 @@
 #include <charconv>
 #include <format>
 
-#include "Loom/Lexer.h"
 
 namespace loom {
 namespace {
@@ -254,27 +253,6 @@ ExprPtr Parser::ParseLiteral(const Token& token) {
             return expr;
         }
     }
-}
-
-std::string DumpExpressions(std::string_view source, bool* hadError) {
-    Parser parser(Lex(source));
-    std::string out;
-    size_t reported = 0;
-    while (!parser.AtEnd()) {
-        ExprPtr expr = parser.ExpressionStatement();
-        if (expr) {
-            out += ToSExpr(*expr) + "\n";
-        }
-        const std::vector<Diagnostic>& diagnostics = parser.Diagnostics();
-        for (; reported < diagnostics.size(); reported++) {
-            const Diagnostic& d = diagnostics[reported];
-            out += std::format("오류 {}:{} {}\n", d.line, d.column, d.message);
-        }
-    }
-    if (hadError) {
-        *hadError = !parser.Diagnostics().empty();
-    }
-    return out;
 }
 
 }  // namespace loom
