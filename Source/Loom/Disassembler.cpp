@@ -28,6 +28,11 @@ std::string Disassemble(const Proto& proto) {
                 operands = std::format("r{} k{}", GetA(i), GetBx(i));
                 comment = "; " + Repr(proto.constants[GetBx(i)]);
                 break;
+            // 점프는 거리 대신 도착할 명령 번호를 보인다. 거리는 다음 명령에서부터 잰다
+            case OpFormat::AsBx:
+                operands = std::format("r{} -> {:04}", GetA(i), static_cast<int>(pc) + 1 + GetSBx(i));
+                break;
+            case OpFormat::sBx: operands = std::format("-> {:04}", static_cast<int>(pc) + 1 + GetSBx(i)); break;
         }
         std::string position = std::format("{}:{}", proto.positions[pc].line, proto.positions[pc].column);
         std::string line = std::format("{:04}  {:<6} {:<9} {:<12}{}", pc, position, OpName(op), operands, comment);

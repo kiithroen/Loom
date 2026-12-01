@@ -1,0 +1,54 @@
+// if·else if·else
+int score = 75;
+if (score >= 90) print("A"); else if (score >= 70) print("B"); else print("C");
+// while 로 합계
+int i = 0;
+int sum = 0;
+while (i < 10) {
+    i++;
+    sum += i;
+}
+print(sum);
+// for 와 continue·break: 1 + 3 + 5 + 7 + 9
+int odd = 0;
+for (int k = 0; k < 100; k++) {
+    if (k % 2 == 0) continue;
+    if (k > 9) break;
+    odd += k;
+}
+print(odd);
+// 겹친 고리의 break 는 안쪽만 끊는다: 1 + 2 + 3
+int pairs = 0;
+for (int a = 0; a < 3; a++) {
+    for (int b = 0; b < 3; b++) {
+        if (b > a) break;
+        pairs++;
+    }
+}
+print(pairs);
+// 짧은 계산: 오른쪽을 계산하지 않으니 0 으로 나누는 오류가 안 난다
+var zero = 0;
+print(false && 1 / zero == 0);
+print(true || 1 / zero == 0);
+print(true && 2 > 1);
+print(1 > 2 || 3 > 2);
+// 삼항
+print(score > 50 ? "합격" : "불합격");
+int big = 10 * 60 * 60;
+print(big > 1000 ? big : 0);
+// 고리 몸통의 지역 변수는 매번 새로 초기화된다
+for (int n = 0; n < 3; n++) {
+    int t;
+    t += n;
+    print(t);
+}
+---
+// 조건이 bool 이 아니면 런타임 오류다(컴파일 타임에 모를 때)
+var n = 1;
+if (n) print(n);
+---
+var s = "x";
+print(true && s);
+---
+var z = 1;
+print(z || true);

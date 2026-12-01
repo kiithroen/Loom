@@ -39,13 +39,19 @@ private:
     const Token& Expect(TokenKind kind, std::string_view what);
     [[noreturn]] void Fail(const Token& at, std::string message);
     void Synchronize();
+    void SkipBlock();
 
     StmtPtr Statement();  // 문장 하나. 오류를 잡아 복구하고 nullptr
     StmtPtr ParseStatement();
     StmtPtr ParseBlock();
     StmtPtr ParseVar();
     StmtPtr ParseReturn();
-    StmtPtr ParseSimpleStatement();
+    StmtPtr ParseIf();
+    StmtPtr ParseWhile();
+    StmtPtr ParseFor();
+    StmtPtr ParseJump();
+    StmtPtr ParseSimpleStatement(bool needSemicolon = true);
+    ExprPtr ParseCondition();
     void RequireAssignable(const Expr& target);
 
     ExprPtr ParseExpr(int minPrecedence);

@@ -69,6 +69,18 @@ void Write(const Expr& e, std::string& out) {
     }
 }
 
+void WriteStmt(const Stmt& s, std::string& out, int indent);
+
+// 안쪽 문장을 줄을 바꿔 들여 쓴다. 없으면 _
+void WriteChild(const Stmt* child, std::string& out, int indent) {
+    out += "\n" + std::string(indent + 2, ' ');
+    if (child) {
+        WriteStmt(*child, out, indent + 2);
+    } else {
+        out += "_";
+    }
+}
+
 void WriteStmt(const Stmt& s, std::string& out, int indent) {
     switch (s.kind) {
         case StmtKind::Expr: Write(*s.value, out); return;
@@ -110,11 +122,40 @@ void WriteStmt(const Stmt& s, std::string& out, int indent) {
         case StmtKind::Block:
             out += "(block";
             for (const StmtPtr& child : s.body) {
-                out += "\n" + std::string(indent + 2, ' ');
-                WriteStmt(*child, out, indent + 2);
+                WriteChild(child.get(), out, indent);
             }
             out += ")";
             return;
+        case StmtKind::If:
+            out += "(if ";
+            Write(*s.value, out);
+            WriteChild(s.branch.get(), out, indent);
+            if (s.elseBranch) {
+                WriteChild(s.elseBranch.get(), out, indent);
+            }
+            out += ")";
+            return;
+        case StmtKind::While:
+            out += "(while ";
+            Write(*s.value, out);
+            WriteChild(s.branch.get(), out, indent);
+            out += ")";
+            return;
+        case StmtKind::For:
+            // (for 조건 처음 매번끝 몸통). 빈 자리는 _
+            out += "(for ";
+            if (s.value) {
+                Write(*s.value, out);
+            } else {
+                out += "_";
+            }
+            WriteChild(s.init.get(), out, indent);
+            WriteChild(s.step.get(), out, indent);
+            WriteChild(s.branch.get(), out, indent);
+            out += ")";
+            return;
+        case StmtKind::Break: out += "(break)"; return;
+        case StmtKind::Continue: out += "(continue)"; return;
     }
 }
 

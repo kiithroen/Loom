@@ -1,0 +1,47 @@
+// if·else: 조건이 거짓이면 JMPF 로 else 로, 참 갈래 끝에서 JMP 로 else 를 건너뛴다
+int a = 1; int b = 0;
+if (a > 0) b = 1; else b = 2;
+return b;
+---
+// while 과 break·continue. continue 는 처음(조건)으로, break 는 끝으로 간다
+int i = 0; int sum = 0;
+while (i < 10) {
+    i++;
+    if (i % 2 == 0) continue;
+    if (i > 7) break;
+    sum += i;
+}
+return sum;
+---
+// for: continue 는 매번끝(i++)으로 간다
+int sum = 0;
+for (int i = 0; i < 3; i++) {
+    if (i == 1) continue;
+    sum += i;
+}
+return sum;
+---
+// 상수 조건은 검사 명령이 없다. while (true) 는 조건을 안 보고, if (false) 는 무조건 건너뛴다
+int n = 0;
+while (true) {
+    n++;
+    if (n == 3) break;
+}
+if (false) n = 100;
+return n;
+---
+// 짧은 계산과 삼항. 선언하는 변수의 자리는 아직 이름이 안 보여 바로 계산한다
+int a = 1; int b = 2;
+bool p = a < b && b < 3;
+bool q = a > b || p;
+return q ? a : b;
+---
+// 지역 변수 자리에 && 를 넣으면 임시에 계산한 뒤 옮긴다. x 를 먼저 덮으면 오른쪽 x 가 망가진다
+bool x = true; bool y = false;
+x = y && x;
+return x;
+---
+// && 의 오른쪽이 bool 인지 컴파일 타임에 모르면 CHECK 를 낸다
+var v = true;
+bool r = false || v;
+return r;

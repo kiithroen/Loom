@@ -55,7 +55,9 @@ bool IsStatementStart(TokenKind kind) {
         case TokenKind::KwReturn:
         case TokenKind::KwIf:
         case TokenKind::KwWhile:
-        case TokenKind::KwFor: return true;
+        case TokenKind::KwFor:
+        case TokenKind::KwBreak:
+        case TokenKind::KwContinue: return true;
         default: return false;
     }
 }
@@ -134,15 +136,33 @@ void Parser::Fail(const Token& at, std::string message) {
 // 공황 모드 복구: 문장 경계까지 토큰을 버린다. 한 오류가 뒤따르는 엉뚱한 오류를 줄줄이 만들지 않게 한다.
 // 경계는 ';' 를 먹은 뒤, 또는 문장을 여는 키워드나 블록을 닫는 '}' 앞(먹지 않는다)이다.
 // 키워드 앞에서 멈춰야 ';' 를 빠뜨린 문장 다음 줄의 선언이 살아남는다
+// 버리다 만난 '{ … }' 는 짝을 맞춰 통째로 버리고, 블록이 끝난 곳을 문장 경계로 본다.
+// 안 그러면 짝이 되는 '}' 가 남아 "짝이 없는 '}'" 가 하나 더 난다(if a { … })
 void Parser::Synchronize() {
     while (!AtEnd()) {
         if (Check(TokenKind::RightBrace) || IsStatementStart(Peek().kind)) {
+            return;
+        }
+        if (Check(TokenKind::LeftBrace)) {
+            SkipBlock();
             return;
         }
         if (Advance().kind == TokenKind::Semicolon) {
             return;
         }
     }
+}
+
+void Parser::SkipBlock() {
+    int depth = 0;
+    do {
+        TokenKind kind = Advance().kind;
+        if (kind == TokenKind::LeftBrace) {
+            depth++;
+        } else if (kind == TokenKind::RightBrace) {
+            depth--;
+        }
+    } while (depth > 0 && !AtEnd());
 }
 
 StmtPtr Parser::TopLevelStatement() {
@@ -189,6 +209,11 @@ StmtPtr Parser::ParseStatement() {
         case TokenKind::KwString:
         case TokenKind::KwVar: return ParseVar();
         case TokenKind::KwReturn: return ParseReturn();
+        case TokenKind::KwIf: return ParseIf();
+        case TokenKind::KwWhile: return ParseWhile();
+        case TokenKind::KwFor: return ParseFor();
+        case TokenKind::KwBreak:
+        case TokenKind::KwContinue: return ParseJump();
         default: return ParseSimpleStatement();
     }
 }
@@ -227,8 +252,63 @@ StmtPtr Parser::ParseReturn() {
     return ret;
 }
 
-// 식으로 시작하는 문장. 식을 먼저 읽고, 뒤에 대입 연산자나 ++·-- 가 오면 그 식을 대상으로 삼는다
-StmtPtr Parser::ParseSimpleStatement() {
+// ( 조건 )
+ExprPtr Parser::ParseCondition() {
+    Expect(TokenKind::LeftParen, "'(' 가");
+    ExprPtr condition = ParseExpr(kNone);
+    Expect(TokenKind::RightParen, "')' 가");
+    return condition;
+}
+
+// if (c) 문장 [else 문장]. else 는 가장 가까운 if 에 붙는다. else if 는 else 뒤의 문장이 if 인 것일 뿐이다
+StmtPtr Parser::ParseIf() {
+    StmtPtr stmt = MakeStmt(StmtKind::If, Advance());
+    stmt->value = ParseCondition();
+    stmt->branch = ParseStatement();
+    if (Match(TokenKind::KwElse)) {
+        stmt->elseBranch = ParseStatement();
+    }
+    return stmt;
+}
+
+StmtPtr Parser::ParseWhile() {
+    StmtPtr stmt = MakeStmt(StmtKind::While, Advance());
+    stmt->value = ParseCondition();
+    stmt->branch = ParseStatement();
+    return stmt;
+}
+
+// for (처음; 조건; 매번끝) 문장. 세 자리 모두 비울 수 있다. 처음은 선언이나 단순 문장, 매번끝은 단순 문장(';' 없이)
+StmtPtr Parser::ParseFor() {
+    StmtPtr stmt = MakeStmt(StmtKind::For, Advance());
+    Expect(TokenKind::LeftParen, "'(' 가");
+    if (!Match(TokenKind::Semicolon)) {
+        bool declaration = Check(TokenKind::KwInt) || Check(TokenKind::KwFloat) || Check(TokenKind::KwBool) ||
+                           Check(TokenKind::KwString) || Check(TokenKind::KwVar);
+        stmt->init = declaration ? ParseVar() : ParseSimpleStatement();
+    }
+    if (!Check(TokenKind::Semicolon)) {
+        stmt->value = ParseExpr(kNone);
+    }
+    Expect(TokenKind::Semicolon, "';' 가");
+    if (!Check(TokenKind::RightParen)) {
+        stmt->step = ParseSimpleStatement(false);
+    }
+    Expect(TokenKind::RightParen, "')' 가");
+    stmt->branch = ParseStatement();
+    return stmt;
+}
+
+StmtPtr Parser::ParseJump() {
+    const Token& keyword = Advance();
+    StmtPtr stmt = MakeStmt(keyword.kind == TokenKind::KwBreak ? StmtKind::Break : StmtKind::Continue, keyword);
+    Expect(TokenKind::Semicolon, "';' 가");
+    return stmt;
+}
+
+// 식으로 시작하는 문장. 식을 먼저 읽고, 뒤에 대입 연산자나 ++·-- 가 오면 그 식을 대상으로 삼는다.
+// for 의 매번끝 자리는 ';' 없이 끝난다(needSemicolon = false)
+StmtPtr Parser::ParseSimpleStatement(bool needSemicolon) {
     ExprPtr expr = ParseExpr(kNone);
     StmtPtr stmt;
     if (IsAssignOperator(Peek().kind)) {
@@ -244,7 +324,9 @@ StmtPtr Parser::ParseSimpleStatement() {
         stmt = MakeStmt(StmtKind::Expr, expr->token);
         stmt->value = std::move(expr);
     }
-    Expect(TokenKind::Semicolon, "';' 가");
+    if (needSemicolon) {
+        Expect(TokenKind::Semicolon, "';' 가");
+    }
     return stmt;
 }
 

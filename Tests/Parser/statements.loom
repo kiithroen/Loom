@@ -33,5 +33,5 @@ int d = 1
 int e = 2;
 }
 ok;
-if (a) { a = 1; }
+else a = 1;
 done;

@@ -14,9 +14,19 @@ print(1, 2);
 y++;
 return b;
 ---
-// 아직 컴파일하지 않는 식. 문장·함수 단계에서 하나씩 지원한다
-var a = 1 && 2;
-var b = true ? 1 : 2;
+// 제어문의 컴파일 오류
+break;
+continue;
+if (1) print(1);
+int n = 0;
+while (n) n++;
+var p = 1 && true;
+var q = true || "a";
+var r = 2 ? 1 : 0;
+for (int i = 0; i < 3; i++) { int i = 1; }
+---
+// 아직 컴파일하지 않는 식. 함수 단계에서 하나씩 지원한다
 var c = f();
 var d = self;
-var e = a.name;
+var e = 1;
+var g = e.name;

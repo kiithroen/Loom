@@ -3,7 +3,7 @@
 코드: [`Source/Loom/Value.h`](../Source/Loom/Value.h), [`Source/Loom/Opcode.h`](../Source/Loom/Opcode.h),
 [`Source/Loom/Proto.h`](../Source/Loom/Proto.h), [`Source/Loom/Vm.cpp`](../Source/Loom/Vm.cpp). 테스트: `Tests/Vm/`.
 
-지금은 **프로그램 하나(맨 바깥 문장들)를 위에서 아래로** 돌리는 직선 코드만 돈다. 점프(조건, 고리)와 함수 호출은 다음 단계들에서 더한다.
+지금은 **프로그램 하나(맨 바깥 문장들)** 를 돌린다. 점프로 조건과 고리를 돌고, 함수 호출은 다음 단계에서 더한다.
 
 ## 하는 일
 
@@ -56,6 +56,7 @@ struct Value {
 ```
 
 - `A` `B` `C` 는 8비트 레지스터 번호(0~255)이고, `Bx` 는 16비트 상수 번호(0~65535)다
+- 점프는 `Bx` 자리에 **부호 있는 거리** `sBx` 를 둔다. 16비트에 음수를 넣으려고 32767 을 더해 저장한다(`sBx = Bx - 32767`, -32767~32768)
 - **고정 폭**이라 해석이 시프트와 마스크 몇 번이다(`GetA(i)` 는 `(i >> 8) & 0xFF`). 가변 길이 명령처럼 피연산자 길이를 읽어 가며 다음 명령을 찾을 필요가 없다
 - 명령 목록은 X-매크로(`LOOM_OPCODES`) 하나에 이름, 디스어셈블러 철자, 형식을 같이 적는다
 
@@ -68,7 +69,9 @@ struct Value {
 | `ADD` `SUB` `MUL` `DIV` `MOD` | ABC | `R[A] = R[B] 연산 R[C]` |
 | `NEG` `NOT` | AB | `R[A] = -R[B]`, `R[A] = !R[B]` |
 | `EQ` `NE` `LT` `LE` | ABC | `R[A] = R[B] 비교 R[C]` (bool) |
-| `CHECK` | AB | `R[A]` 가 타입 B 인지 본다. B 는 레지스터가 아니라 타입이다. float 자리에 온 int 는 실수로 바꾸고, 그 밖에 틀리면 오류다 |
+| `JMP` | sBx | `pc += sBx` |
+| `JMPF` `JMPT` | AsBx | `R[A]` 가 false(`JMPT` 는 true)면 `pc += sBx`. `R[A]` 가 bool 이 아니면 오류다 |
+| `CHECK` | AB | `R[A]` 가 타입 B 인지 본다. B 는 레지스터가 아니라 타입이다. float 자리에 온 int 는 실수로 바꾸고, 그 밖에 틀리면 오류다. 타입을 적은 변수와 `&&`·`\|\|` 의 오른쪽에 쓴다 |
 | `PRINT` | A | `R[A]` 를 찍는다. 테스트용 임시 명령이고 호스트 함수 단계에서 없앤다 |
 | `RETURN` | A | `R[A]` 를 돌려주고 끝낸다 |
 
@@ -77,17 +80,20 @@ struct Value {
 ## 해석 고리
 
 ```cpp
-for (size_t pc = 0;; pc++) {
-    Instruction i = proto.code[pc];        // 꺼낸다(fetch)
+size_t pc = 0;
+for (;;) {
+    Instruction i = proto.code[pc++];      // 꺼낸다(fetch). pc 는 이제 다음 명령
     switch (GetOp(i)) {                    // 가른다(decode)
         case Op::LoadK: R[GetA(i)] = K[GetBx(i)]; break;   // 한다(execute)
+        case Op::Jmp: pc += GetSBx(i); break;
         ...
         case Op::Return: return {true, R[GetA(i)]};
     }
 }
 ```
 
-`pc`(program counter)는 다음에 실행할 명령의 번호다. 지금은 점프가 없어서 늘 하나씩 는다.
+`pc`(program counter)는 다음에 실행할 명령의 번호다. 명령을 꺼내는 순간 하나 늘리므로, 점프의 거리 `sBx` 는 **점프 다음 명령에서부터** 잰다.
+`sBx` 가 0 이면 그냥 다음 명령이고, -1 이면 점프 자신이다. 런타임 오류의 소스 자리는 방금 꺼낸 명령(`pc - 1`)의 것이다.
 `switch` 로 가르는 것이 가장 단순한 방법이고, 더 빠르게 하려면 GCC 의 computed goto 나 명령마다 함수 포인터를 두는 방식이 있다. 지금은 필요 없다.
 
 ## 연산 규칙
@@ -107,6 +113,7 @@ for (size_t pc = 0;; pc++) {
 | `<` `<=` | 수끼리만 |
 | `-` (단항) | 수에만 |
 | `!` | bool 에만. 다른 값의 참·거짓을 짐작하지 않는다 |
+| 조건(`if` `while` `for` `&&` `\|\|` `?:`) | bool 에만. `if (1)` 이나 `if (nil)` 은 오류다 |
 
 ## 런타임 오류
 
@@ -198,3 +205,4 @@ return 1 == 1.0;  →   반환 bool true
 | `strings.loom` | 문자열 같음, 한글, 이스케이프, 잇기·비교가 오류인 것 |
 | `errors.loom` | 0 으로 나눈 정수, 종류가 맞지 않는 연산, 오류 자리 |
 | `locals.loom` | 지역 변수·대입·증감·블록의 값, float 변수의 정수 변환, 기본값, `CHECK` 오류 |
+| `control.loom` | if·else if, while·for 합계, continue·break, 겹친 고리, 짧은 계산(오른쪽을 안 돌린다), 삼항, 고리 몸통 변수 초기화, bool 이 아닌 조건 |

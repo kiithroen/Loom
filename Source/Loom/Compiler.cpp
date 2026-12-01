@@ -57,6 +57,8 @@ StaticType ArithmeticType(StaticType a, StaticType b) {
     return a == StaticType::Int && b == StaticType::Int ? StaticType::Int : StaticType::Float;
 }
 
+bool IsLogical(TokenKind kind) { return kind == TokenKind::AndAnd || kind == TokenKind::OrOr; }
+
 bool IsComparison(TokenKind kind) {
     switch (kind) {
         case TokenKind::EqualEqual:
@@ -144,6 +146,37 @@ private:
     int depth_ = 0;
     int freeRegister_ = 0;  // 다음에 줄 레지스터. 아래쪽은 지역 변수, 그 위는 임시값이다
 
+    // 지금 컴파일하는 고리 하나. break·continue 의 점프는 도착할 곳을 아직 모르니 모아 뒀다가 고리가 끝날 때 채운다
+    struct Loop {
+        std::vector<size_t> breaks;
+        std::vector<size_t> continues;
+    };
+    std::vector<Loop> loops_;
+
+    // 블록 스코프. 만들 때 깊이를 올리고, 없어질 때(오류로 빠져나갈 때도) 그 깊이의 지역 변수를 버린다
+    class Scope {
+    public:
+        explicit Scope(Compiler& compiler) : compiler_(compiler) { compiler_.depth_++; }
+        ~Scope() { compiler_.EndScope(); }
+        Scope(const Scope&) = delete;
+        Scope& operator=(const Scope&) = delete;
+
+    private:
+        Compiler& compiler_;
+    };
+
+    // 고리 하나를 여는 동안 loops_ 에 올려 둔다. 오류로 빠져나가도 내린다
+    class LoopGuard {
+    public:
+        explicit LoopGuard(Compiler& compiler) : compiler_(compiler) { compiler_.loops_.emplace_back(); }
+        ~LoopGuard() { compiler_.loops_.pop_back(); }
+        LoopGuard(const LoopGuard&) = delete;
+        LoopGuard& operator=(const LoopGuard&) = delete;
+
+    private:
+        Compiler& compiler_;
+    };
+
     [[noreturn]] void Fail(const Token& at, std::string message) {
         diagnostics_.push_back({at.line, at.column, std::move(message)});
         throw CompileError{};
@@ -198,6 +231,31 @@ private:
         }
     }
 
+    // ---- 점프 ---------------------------------------------------------------------------------------------------
+
+    // 다음에 낼 명령의 번호
+    size_t Here() const { return proto_->code.size(); }
+
+    // 도착할 곳을 아직 모르는 점프를 낸다(거리 0). 나중에 PatchJump 로 채운다
+    size_t EmitJump(Op op, int reg, const Token& at) {
+        Emit(EncodeAsBx(op, reg, 0), at);
+        return Here() - 1;
+    }
+
+    // jump 번 점프가 target 번 명령으로 가게 거리를 채운다. 거리는 점프 다음 명령에서부터 잰다
+    void PatchJump(size_t jump, size_t target) {
+        int distance = static_cast<int>(target) - static_cast<int>(jump) - 1;
+        if (distance < -kJumpBias || distance > 0xFFFF - kJumpBias) {
+            SourcePos at = proto_->positions[jump];
+            Fail(Token{TokenKind::Eof, "", at.line, at.column}, "점프가 너무 멀다(명령 32767개를 넘는다)");
+        }
+        Instruction& i = proto_->code[jump];
+        i = EncodeAsBx(GetOp(i), GetA(i), distance);
+    }
+
+    // 이미 지나온 곳으로 돌아가는 점프(고리의 끝)
+    void EmitJumpBack(size_t target, const Token& at) { PatchJump(EmitJump(Op::Jmp, 0, at), target); }
+
     // ---- 이름 ---------------------------------------------------------------------------------------------------
 
     const Local& Resolve(const Token& name) {
@@ -241,20 +299,142 @@ private:
             case StmtKind::Block: BlockStatement(s); return;
             case StmtKind::Return: ReturnStatement(s); return;
             case StmtKind::Expr: ExprStatement(s); return;
+            case StmtKind::If: IfStatement(s); return;
+            case StmtKind::While: WhileStatement(s); return;
+            case StmtKind::For: ForStatement(s); return;
+            case StmtKind::Break:
+            case StmtKind::Continue: JumpStatement(s); return;
         }
     }
 
-    void BlockStatement(const Stmt& s) {
-        depth_++;
-        for (const StmtPtr& child : s.body) {
-            Statement(*child);
-        }
-        // 이 블록에서 선언한 지역 변수를 버리고 그 레지스터를 돌려준다
+    // 블록이 끝났다. 이 블록에서 선언한 지역 변수를 버리고 그 레지스터를 돌려준다
+    void EndScope() {
         depth_--;
         while (!locals_.empty() && locals_.back().depth > depth_) {
             locals_.pop_back();
         }
         Release(static_cast<int>(locals_.size()));
+    }
+
+    void BlockStatement(const Stmt& s) {
+        Scope scope(*this);
+        for (const StmtPtr& child : s.body) {
+            Statement(*child);
+        }
+    }
+
+    // if·while·for 의 몸통은 블록이 아니어도 제 스코프를 갖는다(if (c) int x = 1; 의 x 는 밖에서 안 보인다)
+    void ScopedStatement(const Stmt& s) {
+        Scope scope(*this);
+        Statement(s);
+    }
+
+    // ---- 조건과 제어문 -------------------------------------------------------------------------------------------
+
+    // 조건은 bool 이어야 한다. 컴파일 타임에 bool 이 아닌 것이 확실하면 오류다(모르면 VM 의 JMPF 가 본다)
+    void CheckCondition(const Expr& condition, const Token& at) {
+        StaticType type = TypeOf(condition);
+        if (type != StaticType::Unknown && type != StaticType::Bool) {
+            Fail(at, std::format("조건은 bool 이어야 한다(받은 값: {})", StaticTypeName(type)));
+        }
+    }
+
+    // 조건이 거짓이면 뛰는 점프를 내고 그 번호를 돌려준다.
+    // 상수 조건은 검사 명령을 안 낸다: 늘 참이면 점프가 없고(nullopt), 늘 거짓이면 무조건 점프다. while (true) 가 공짜다
+    std::optional<size_t> JumpIfFalse(const Expr& condition) {
+        CheckCondition(condition, condition.token);
+        if (std::optional<Value> constant = ConstantValue(condition)) {
+            if (constant->boolean) {
+                return std::nullopt;
+            }
+            return EmitJump(Op::Jmp, 0, condition.token);
+        }
+        int mark = freeRegister_;
+        int reg = Operand(condition);
+        size_t jump = EmitJump(Op::JmpF, reg, condition.token);
+        Release(mark);
+        return jump;
+    }
+
+    void PatchJump(const std::optional<size_t>& jump, size_t target) {
+        if (jump) {
+            PatchJump(*jump, target);
+        }
+    }
+
+    //     조건 → JMPF ┐            조건 → JMPF ┐
+    //     참일 때      │            참일 때      │
+    //  ┌─ JMP          │  (else 없음)          ←┘
+    //  │  거짓일 때   ←┘
+    //  └→
+    void IfStatement(const Stmt& s) {
+        std::optional<size_t> skipThen = JumpIfFalse(*s.value);
+        ScopedStatement(*s.branch);
+        if (!s.elseBranch) {
+            PatchJump(skipThen, Here());
+            return;
+        }
+        size_t skipElse = EmitJump(Op::Jmp, 0, s.token);
+        PatchJump(skipThen, Here());
+        ScopedStatement(*s.elseBranch);
+        PatchJump(skipElse, Here());
+    }
+
+    //  처음 → 조건 → JMPF ┐
+    //         몸통         │   continue 는 처음으로, break 는 끝으로
+    //         JMP 처음     │
+    //  끝  ←───────────────┘
+    void WhileStatement(const Stmt& s) {
+        size_t start = Here();
+        std::optional<size_t> exit = JumpIfFalse(*s.value);
+        LoopGuard loop(*this);
+        ScopedStatement(*s.branch);
+        EmitJumpBack(start, s.token);
+        FinishLoop(exit, start);
+    }
+
+    //  처음(init)
+    //  조건 → JMPF ┐
+    //  몸통         │   continue 는 매번끝으로, break 는 끝으로
+    //  매번끝(step) │
+    //  JMP 조건     │
+    //  끝 ←─────────┘
+    void ForStatement(const Stmt& s) {
+        Scope scope(*this);  // init 에서 선언한 변수는 for 안에서만 보인다
+        if (s.init) {
+            Statement(*s.init);
+        }
+        size_t start = Here();
+        std::optional<size_t> exit = s.value ? JumpIfFalse(*s.value) : std::nullopt;
+        LoopGuard loop(*this);
+        ScopedStatement(*s.branch);
+        size_t continueTarget = Here();
+        if (s.step) {
+            Statement(*s.step);
+        }
+        EmitJumpBack(start, s.token);
+        FinishLoop(exit, continueTarget);
+    }
+
+    // 고리의 끝에서 빠져나가는 점프(조건이 거짓, break)를 지금 자리로, continue 를 continueTarget 으로 채운다
+    void FinishLoop(const std::optional<size_t>& exit, size_t continueTarget) {
+        size_t end = Here();
+        PatchJump(exit, end);
+        for (size_t jump : loops_.back().breaks) {
+            PatchJump(jump, end);
+        }
+        for (size_t jump : loops_.back().continues) {
+            PatchJump(jump, continueTarget);
+        }
+    }
+
+    void JumpStatement(const Stmt& s) {
+        bool isBreak = s.kind == StmtKind::Break;
+        if (loops_.empty()) {
+            Fail(s.token, std::format("{} 는 고리 안에서만 쓸 수 있다", isBreak ? "break" : "continue"));
+        }
+        size_t jump = EmitJump(Op::Jmp, 0, s.token);
+        (isBreak ? loops_.back().breaks : loops_.back().continues).push_back(jump);
     }
 
     // 레지스터를 먼저 잡고 초기값을 그 자리에 계산한 뒤 이름을 보이게 한다.
@@ -392,10 +572,14 @@ private:
                 return operand == StaticType::Int || operand == StaticType::Float ? operand : StaticType::Unknown;
             }
             case ExprKind::Binary:
-                if (IsComparison(e.token.kind)) {
+                if (IsComparison(e.token.kind) || IsLogical(e.token.kind)) {
                     return StaticType::Bool;
                 }
                 return ArithmeticType(TypeOf(*e.left), TypeOf(*e.right));
+            case ExprKind::Ternary: {
+                StaticType a = TypeOf(*e.right);
+                return a == TypeOf(*e.third) ? a : StaticType::Unknown;
+            }
             default: return StaticType::Unknown;
         }
     }
@@ -511,13 +695,57 @@ private:
                 Release(mark);
                 return;
             }
-            case ExprKind::Binary: CompileBinary(e, target); return;
+            case ExprKind::Binary:
+                if (IsLogical(e.token.kind)) {
+                    CompileLogical(e, target);
+                } else {
+                    CompileBinary(e, target);
+                }
+                return;
+            case ExprKind::Ternary: CompileTernary(e, target); return;
             case ExprKind::Self: Fail(e.token, "self 는 아직 지원하지 않는다");
-            case ExprKind::Ternary: Fail(e.token, "삼항 연산자는 아직 지원하지 않는다");
             case ExprKind::Call: Fail(e.token, "함수 호출은 아직 지원하지 않는다");
             case ExprKind::Member: Fail(e.token, "멤버 접근은 아직 지원하지 않는다");
             case ExprKind::Index: Fail(e.token, "첨자는 아직 지원하지 않는다");
         }
+    }
+
+    // a && b: a 가 거짓이면 b 를 계산하지 않고 a(false)가 결과다. a || b 는 a 가 참이면 그렇다(짧은 계산).
+    //   target = a;  JMPF target → 끝;  target = b;  끝:
+    // target 에 두 번 쓰므로(a 를 먼저 쓰고 b 를 나중에) target 이 지역 변수면 안전하지 않다. x = a && x 에서 x 가 먼저 덮인다.
+    // 그래서 지역 변수 자리면 임시에 계산한 뒤 MOVE 로 옮긴다
+    void CompileLogical(const Expr& e, int target) {
+        if (!IsTemporary(target)) {
+            int mark = freeRegister_;
+            int temp = Allocate(e.token);
+            CompileLogical(e, temp);
+            Emit(EncodeABC(Op::Move, target, temp, 0), e.token);
+            Release(mark);
+            return;
+        }
+        bool isAnd = e.token.kind == TokenKind::AndAnd;
+        CheckCondition(*e.left, e.token);
+        CompileInto(*e.left, target);
+        size_t skip = EmitJump(isAnd ? Op::JmpF : Op::JmpT, target, e.token);
+        CompileInto(*e.right, target);
+        // 결과는 bool 이어야 한다. 왼쪽은 JMPF·JMPT 가 보고, 오른쪽은 컴파일 타임에 모르면 CHECK 가 본다
+        StaticType right = TypeOf(*e.right);
+        if (right == StaticType::Unknown) {
+            Emit(EncodeABC(Op::Check, target, static_cast<int>(ValueType::Bool), 0), e.token);
+        } else if (right != StaticType::Bool) {
+            Fail(e.token, std::format("타입이 맞지 않는다(기대: bool, 받은 값: {})", StaticTypeName(right)));
+        }
+        PatchJump(skip, Here());
+    }
+
+    // c ? a : b. 두 갈래가 각자 target 에 마지막으로 한 번만 쓰므로 target 이 지역 변수여도 안전하다
+    void CompileTernary(const Expr& e, int target) {
+        std::optional<size_t> skipThen = JumpIfFalse(*e.left);
+        CompileInto(*e.right, target);
+        size_t skipElse = EmitJump(Op::Jmp, 0, e.token);
+        PatchJump(skipThen, Here());
+        CompileInto(*e.third, target);
+        PatchJump(skipElse, Here());
     }
 
     void CompileBinary(const Expr& e, int target) {

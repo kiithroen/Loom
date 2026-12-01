@@ -1,0 +1,49 @@
+(if (< a b)
+  (call print a))
+(if a
+  (block
+    (= b 1))
+  (block
+    (= b 2)))
+(if a
+  (= b 1)
+  (if c
+    (= b 2)
+    (= b 3)))
+(if a
+  (if b
+    (= x 1)
+    (= x 2)))
+(while (< i 10)
+  (++ i))
+(while true
+  (block
+    (if done
+      (break))
+    (continue)))
+(for (< i 10)
+  (int i 0)
+  (++ i)
+  (call print i))
+(for _
+  _
+  _
+  (break))
+(for (< i n)
+  (= i 0)
+  (+= i 2)
+  (block))
+(for _
+  (var k 1)
+  _
+  (block))
+(= x (|| (&& a b) (! c)))
+(= y (? a b c))
+오류 16:4 '(' 가 와야 하는데 'a' 가 왔다
+오류 17:10 ')' 가 와야 하는데 '{' 가 왔다
+오류 18:16 ';' 가 와야 하는데 'i' 가 왔다
+오류 18:26 ';' 가 와야 하는데 ')' 가 왔다
+오류 19:1 식이 와야 하는데 'else' 가 왔다
+오류 20:24 식이 와야 하는데 'int' 가 왔다
+오류 20:33 ';' 가 와야 하는데 ')' 가 왔다
+ok
