@@ -1,0 +1,12 @@
+// 단항과 후위(호출, 멤버, 첨자)
+-x * y;
+!a == b;
+-a.b;
+!f(x);
+-(-x);
+- -x;
+a.b.c(1, 2)[3];
+f()();
+f(1 + 2, g(3), "s");
+Hero.Position.x;
+DistanceTo(Hero) <= SIGHT && CanSee(Hero);

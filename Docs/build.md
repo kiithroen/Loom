@@ -23,6 +23,7 @@
 | 묶음 | 기대 파일 | 출력 |
 |---|---|---|
 | `Lexer` | `.tokens` | `loom tokens` 와 같은 토큰 덤프 |
+| `Parser` | `.ast` | `loom ast` 와 같은 S-식 덤프 |
 
 ## 폴더
 

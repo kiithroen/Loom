@@ -1,5 +1,6 @@
 // loom.exe. 단계마다 하위 명령이 는다
 //   loom tokens <파일>   토큰을 한 줄에 하나씩 찍는다
+//   loom ast <파일>      "식; 식; …" 을 읽어 식마다 S-식을 찍는다
 
 #include <cstdio>
 #include <fstream>
@@ -8,6 +9,7 @@
 #include <string>
 
 #include "Loom/Lexer.h"
+#include "Loom/Parser.h"
 
 #ifdef _WIN32
 #define NOMINMAX
@@ -59,6 +61,11 @@ int main(int argc, char** argv) {
             }
         }
         return 0;
+    }
+    if (command == "ast") {
+        bool hadError = false;
+        std::cout << loom::DumpExpressions(source, &hadError);
+        return hadError ? 1 : 0;
     }
     return Usage();
 }

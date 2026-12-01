@@ -1,0 +1,50 @@
+#pragma once
+
+#include <cstdint>
+#include <memory>
+#include <string>
+#include <vector>
+
+#include "Loom/Token.h"
+
+namespace loom {
+
+enum class ExprKind {
+    Int,      // 42
+    Float,    // 3.25
+    Seconds,  // 0.5s (틱으로 바꾸는 것은 컴파일러)
+    String,   // "..."
+    True,
+    False,
+    Nil,
+    Self,
+    Name,     // attempts
+    Unary,    // -x, !x
+    Binary,   // a + b
+    Ternary,  // c ? a : b
+    Call,     // f(a, b)
+    Member,   // obj.name
+    Index,    // arr[i]
+};
+
+struct Expr;
+using ExprPtr = std::unique_ptr<Expr>;
+
+// 식 노드 하나. 종류마다 쓰는 칸이 다르다(Docs/parser.md "AST").
+// token 은 오류 위치와 이름·연산자를 위해 둔다. 원문을 가리키므로 원문이 AST 보다 오래 살아야 한다
+struct Expr {
+    ExprKind kind;
+    Token token;               // 리터럴·이름은 그 토큰, 연산자는 연산자 토큰, Member 는 점 뒤 이름, Call·Index 는 여는 괄호
+    int64_t intValue = 0;      // Int
+    double floatValue = 0;     // Float, Seconds
+    std::string stringValue;   // String. 이스케이프를 푼 값
+    ExprPtr left;              // Unary 피연산자, Binary 왼쪽, Ternary 조건, Call 호출 대상, Member·Index 대상
+    ExprPtr right;             // Binary 오른쪽, Ternary 참일 때, Index 첨자
+    ExprPtr third;             // Ternary 거짓일 때
+    std::vector<ExprPtr> args; // Call 인자
+};
+
+// 트리를 S-식으로 찍는다. (+ 1 (* 2 3)) 처럼 괄호가 곧 구조라서 우선순위가 눈에 보인다
+std::string ToSExpr(const Expr& expr);
+
+}  // namespace loom

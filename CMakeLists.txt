@@ -13,6 +13,8 @@ endif()
 add_library(loom_core STATIC
     Source/Loom/Token.cpp
     Source/Loom/Lexer.cpp
+    Source/Loom/Ast.cpp
+    Source/Loom/Parser.cpp
 )
 target_include_directories(loom_core PUBLIC Source)
 
