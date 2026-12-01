@@ -1,0 +1,7 @@
+"hello" "탑다운 \"따옴표\" 와 \\ 와 \n" after
+"한글" 다음
+"bad \q escape" ok
+"unterminated
+next /* block
+comment */ end
+/* never closed

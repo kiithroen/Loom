@@ -1,0 +1,13 @@
+1:1     String        "hello"
+1:9     String        "탑다운 \"따옴표\" 와 \\ 와 \n"
+1:33    Identifier    after
+2:1     String        "한글"
+2:6     Error         알 수 없는 문자
+2:7     Error         알 수 없는 문자
+3:1     Error         알 수 없는 이스케이프
+3:17    Identifier    ok
+4:1     Error         닫히지 않은 문자열
+5:1     Identifier    next
+6:12    Identifier    end
+7:1     Error         닫히지 않은 주석
+8:1     Eof           

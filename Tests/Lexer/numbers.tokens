@@ -1,0 +1,20 @@
+1:1     Int           42
+1:4     Float         3.25
+1:9     Seconds       0.5s
+1:14    Seconds       2s
+1:17    Int           1
+1:18    Dot           .
+1:19    Identifier    x
+1:21    Int           7
+1:22    Dot           .
+2:1     Identifier    a
+2:2     Dot           .
+2:3     Identifier    b
+3:1     KwWait        wait
+3:6     Seconds       1.5s
+3:11    KwUntil       until
+3:17    Identifier    skip
+3:21    Semicolon     ;
+4:1     Error         숫자 뒤에 글자가 붙었다
+4:7     Error         숫자 뒤에 글자가 붙었다
+5:1     Eof           

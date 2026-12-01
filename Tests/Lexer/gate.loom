@@ -1,0 +1,23 @@
+// 언어 문서의 예제 스크립트. 키워드, 이름, 구두점, 문자열이 고루 나온다
+script KickableGate : GameObject
+{
+    int attempts = 0;
+    bool locked = true;
+
+    initial state Closed
+    {
+        enter { Animate("locked-idle"); }
+
+        on Kicked
+        {
+            if (locked)
+            {
+                attempts++;
+                WaitAnimate("kick-failure");
+                go Closed;
+            }
+            WaitAnimate("kick-success");
+            go Open;
+        }
+    }
+}
