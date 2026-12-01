@@ -56,6 +56,13 @@ enum class StmtKind {
     For,        // for (init; c; step) …
     Break,      // break;
     Continue,   // continue;
+    Function,   // int Add(int a, int b) { … }   맨 바깥에만 온다
+};
+
+// 함수의 인자 하나
+struct Param {
+    Token type;  // 타입 키워드(int float bool string var)
+    Token name;
 };
 
 struct Stmt;
@@ -65,14 +72,15 @@ using StmtPtr = std::unique_ptr<Stmt>;
 struct Stmt {
     StmtKind kind;
     Token token;                // 자리와 종류: Var 는 타입 키워드, Assign·Increment 는 연산자, Block 은 '{', 나머지는 키워드
-    Token name;                 // Var 의 이름
+    Token name;                 // Var·Function 의 이름
     ExprPtr target;             // Assign·Increment 의 대상
     ExprPtr value;              // Expr 의 식, Var 의 초기값, Assign 의 값, Return 의 값, If·While·For 의 조건. 없을 수 있다
     std::vector<StmtPtr> body;  // Block 안의 문장
-    StmtPtr branch;             // If 의 참일 때, While·For 의 몸통
+    StmtPtr branch;             // If 의 참일 때, While·For·Function 의 몸통
     StmtPtr elseBranch;         // If 의 거짓일 때. 없을 수 있다
     StmtPtr init;               // For 의 처음. 없을 수 있다
     StmtPtr step;               // For 의 매번 끝. 없을 수 있다
+    std::vector<Param> params;  // Function 의 인자. token 은 반환 타입 키워드(void 포함)
 };
 
 // 트리를 S-식으로 찍는다. (+ 1 (* 2 3)) 처럼 괄호가 곧 구조라서 우선순위가 눈에 보인다

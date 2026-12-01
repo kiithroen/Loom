@@ -1,0 +1,60 @@
+// 재귀, 서로 부르는 함수, 선언보다 앞의 호출
+print(Fact(10));
+print(Fib(15));
+print(IsEven(10));
+print(IsEven(7));
+int Fact(int n) {
+    if (n <= 1) return 1;
+    return n * Fact(n - 1);
+}
+int Fib(int n) {
+    if (n < 2) return n;
+    return Fib(n - 1) + Fib(n - 2);
+}
+bool IsEven(int n) {
+    if (n == 0) return true;
+    return IsOdd(n - 1);
+}
+bool IsOdd(int n) {
+    if (n == 0) return false;
+    return IsEven(n - 1);
+}
+// 인자는 왼쪽부터 계산한다
+int Trace(int v) {
+    print(v);
+    return v;
+}
+int Sum3(int a, int b, int c) { return a + b + c; }
+print(Sum3(Trace(1), Trace(2), Trace(3)));
+// float 인자는 int 를 받으면 실수로 바꾼다. 부른 쪽의 지역 변수는 그대로다
+float Half(float v) { return v / 2; }
+int seven = 7;
+print(Half(seven));
+print(seven);
+// 고리 안에서 바로 돌아오기
+int FirstOver(int limit) {
+    for (int i = 0; ; i++) {
+        if (i * i > limit) return i;
+    }
+}
+print(FirstOver(50));
+// void 함수
+void Shout(string word) {
+    print(word);
+    return;
+}
+Shout("야호");
+---
+// 끝나지 않는 재귀는 호출 깊이 제한에서 멈춘다
+int Down(int n) { return Down(n + 1); }
+print(Down(0));
+---
+// 타입을 적은 인자에 맞지 않는 값이 오면 런타임 오류다
+float Half(float v) { return v / 2; }
+var s = "반";
+print(Half(s));
+---
+// 반환 타입에 맞지 않는 값을 돌려주면 런타임 오류다
+int Get(var v) { return v; }
+print(Get(1));
+print(Get(true));

@@ -30,6 +30,7 @@ private:
 
     std::vector<Token> tokens_;
     size_t current_ = 0;
+    bool atTopLevel_ = false;  // 지금 읽기 시작하는 문장이 맨 바깥 문장인가. 함수 선언은 맨 바깥에만 온다
     std::vector<Diagnostic> diagnostics_;
 
     const Token& Peek() const { return tokens_[current_]; }
@@ -44,7 +45,8 @@ private:
     StmtPtr Statement();  // 문장 하나. 오류를 잡아 복구하고 nullptr
     StmtPtr ParseStatement();
     StmtPtr ParseBlock();
-    StmtPtr ParseVar();
+    StmtPtr ParseVar(bool topLevel = false);
+    StmtPtr ParseFunction(const Token& returnType, const Token& name);
     StmtPtr ParseReturn();
     StmtPtr ParseIf();
     StmtPtr ParseWhile();

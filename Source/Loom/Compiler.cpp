@@ -104,27 +104,104 @@ std::optional<BinaryOp> BinaryOperator(TokenKind kind) {
     }
 }
 
+// 선언한 함수 하나. 모든 함수를 먼저 모아 두므로 선언보다 앞에서 부르거나 서로 부를 수 있다
+struct FunctionInfo {
+    std::string_view name;
+    int index;           // Module::functions 의 번호. CALL 이 가리킨다
+    StaticType returns;  // 반환 타입. var·void 면 Unknown
+    bool isVoid;
+    const Stmt* decl;
+};
+
+// 함수들이 같이 쓰는 것. 진단도 한 곳에 모아 마지막에 소스 순서로 정렬한다
+struct ModuleContext {
+    StringPool& strings;
+    const CompileOptions& options;
+    std::vector<FunctionInfo> functions;
+    std::vector<Diagnostic> diagnostics;
+};
+
+// s 안에서 이 고리를 빠져나가는 break 가 있나. 안쪽 고리의 break 는 그 고리 것이라 세지 않는다
+bool BreaksOut(const Stmt& s) {
+    switch (s.kind) {
+        case StmtKind::Break: return true;
+        case StmtKind::Block:
+            for (const StmtPtr& child : s.body) {
+                if (BreaksOut(*child)) {
+                    return true;
+                }
+            }
+            return false;
+        case StmtKind::If: return BreaksOut(*s.branch) || (s.elseBranch && BreaksOut(*s.elseBranch));
+        default: return false;
+    }
+}
+
+// s 를 끝까지 지나가는 길이 없나(모든 길이 return 으로 끝나거나 영영 안 끝나나). 값을 돌려주는 함수의 몸통이 이래야 한다.
+// 구조만 본다: return, 그런 문장을 품은 블록, 두 갈래가 다 그런 if-else, break 없는 while (true)·for (;;)
+bool AlwaysReturns(const Stmt& s) {
+    switch (s.kind) {
+        case StmtKind::Return: return true;
+        case StmtKind::Block:
+            for (const StmtPtr& child : s.body) {
+                if (AlwaysReturns(*child)) {
+                    return true;
+                }
+            }
+            return false;
+        case StmtKind::If: return s.elseBranch && AlwaysReturns(*s.branch) && AlwaysReturns(*s.elseBranch);
+        case StmtKind::While: return s.value->kind == ExprKind::True && !BreaksOut(*s.branch);
+        case StmtKind::For: return (!s.value || s.value->kind == ExprKind::True) && !BreaksOut(*s.branch);
+        default: return false;
+    }
+}
+
+// 함수 하나(또는 맨 바깥 문장들)를 Proto 하나로 컴파일한다
 class Compiler {
 public:
-    Compiler(StringPool& strings, const CompileOptions& options)
-        : strings_(strings), options_(options), proto_(std::make_unique<Proto>()) {}
+    // self 는 컴파일하는 함수. 맨 바깥 문장들(main)이면 nullptr
+    Compiler(ModuleContext& module, const FunctionInfo* self)
+        : module_(module), strings_(module.strings), options_(module.options), self_(self),
+          proto_(std::make_unique<Proto>()) {}
 
-    CompileResult Run(const std::vector<StmtPtr>& program) {
+    // 맨 바깥 문장들. 함수 선언은 따로 컴파일하므로 건너뛴다. 끝까지 오면 nil 을 돌려준다
+    std::unique_ptr<Proto> CompileMain(const std::vector<StmtPtr>& program) {
+        proto_->name = "main";
         for (const StmtPtr& stmt : program) {
-            Statement(*stmt);
+            if (stmt->kind != StmtKind::Function) {
+                Statement(*stmt);
+            }
         }
-        // 끝까지 오면 nil 을 돌려준다
         Token end{TokenKind::Eof, "", program.empty() ? 1 : program.back()->token.line, 1};
-        int reg = Allocate(end);
-        Emit(EncodeABC(Op::LoadNil, reg, 0, 0), end);
-        Emit(EncodeABC(Op::Return, reg, 0, 0), end);
+        EmitReturnNil(end);
+        return std::move(proto_);
+    }
 
-        CompileResult result;
-        if (diagnostics_.empty()) {
-            result.proto = std::move(proto_);
+    // 인자는 호출한 쪽이 r0 부터 차례로 넣어 둔다. 그 레지스터에 이름을 붙이는 것으로 인자 받기가 끝난다
+    std::unique_ptr<Proto> CompileFunction() {
+        const Stmt& decl = *self_->decl;
+        proto_->name = std::string(decl.name.text);
+        proto_->numParams = static_cast<int>(decl.params.size());
+        for (const Param& param : decl.params) {
+            try {
+                CheckNewName(param.name);
+            } catch (const CompileError&) {
+                // 진단은 남겼다. 인자 자리는 그대로 잡아야 뒤 인자의 레지스터가 맞는다
+            }
+            Local local{param.name.text, Allocate(param.name), DeclaredType(param.type.kind), depth_};
+            locals_.push_back(local);
+            // 타입을 적은 인자는 들어온 값을 검사한다(int 를 float 인자로 받으면 바꾼다)
+            if (local.declared != StaticType::Unknown) {
+                Emit(EncodeABC(Op::Check, local.reg, static_cast<int>(ToValueType(local.declared)), 0), param.name);
+            }
         }
-        result.diagnostics = std::move(diagnostics_);
-        return result;
+        Statement(*decl.branch);
+        if (!self_->isVoid && !AlwaysReturns(*decl.branch)) {
+            module_.diagnostics.push_back(
+                {decl.name.line, decl.name.column, std::format("모든 경로에서 값을 돌려줘야 한다: {}", decl.name.text)});
+        }
+        EmitReturnNil(decl.name);
+        return std::move(proto_);
     }
 
 private:
@@ -138,10 +215,11 @@ private:
         int depth;            // 선언한 블록 깊이
     };
 
+    ModuleContext& module_;
     StringPool& strings_;
     const CompileOptions& options_;
+    const FunctionInfo* self_;
     std::unique_ptr<Proto> proto_;
-    std::vector<Diagnostic> diagnostics_;
     std::vector<Local> locals_;
     int depth_ = 0;
     int freeRegister_ = 0;  // 다음에 줄 레지스터. 아래쪽은 지역 변수, 그 위는 임시값이다
@@ -178,7 +256,7 @@ private:
     };
 
     [[noreturn]] void Fail(const Token& at, std::string message) {
-        diagnostics_.push_back({at.line, at.column, std::move(message)});
+        module_.diagnostics.push_back({at.line, at.column, std::move(message)});
         throw CompileError{};
     }
 
@@ -267,13 +345,34 @@ private:
         Fail(name, std::format("선언하지 않은 이름이다: {}", name.text));
     }
 
-    // C# 처럼 바깥 블록에 같은 이름이 보이면 새로 선언할 수 없다(가리기 금지)
+    // C# 처럼 바깥 블록에 같은 이름이 보이면 새로 선언할 수 없다(가리기 금지). 함수 이름과도 겹칠 수 없다
     void CheckNewName(const Token& name) {
         for (const Local& local : locals_) {
             if (local.name == name.text) {
                 Fail(name, std::format("이미 있는 이름이다: {}", name.text));
             }
         }
+        if (FindFunction(name.text)) {
+            Fail(name, std::format("이미 있는 이름이다: {}", name.text));
+        }
+    }
+
+    const FunctionInfo* FindFunction(std::string_view name) const {
+        for (const FunctionInfo& fn : module_.functions) {
+            if (fn.name == name) {
+                return &fn;
+            }
+        }
+        return nullptr;
+    }
+
+    bool IsLocal(std::string_view name) const {
+        for (const Local& local : locals_) {
+            if (local.name == name) {
+                return true;
+            }
+        }
+        return false;
     }
 
     // ---- 문장 ---------------------------------------------------------------------------------------------------
@@ -304,6 +403,7 @@ private:
             case StmtKind::For: ForStatement(s); return;
             case StmtKind::Break:
             case StmtKind::Continue: JumpStatement(s); return;
+            case StmtKind::Function: Fail(s.name, "함수는 맨 바깥에서만 선언할 수 있다");
         }
     }
 
@@ -488,30 +588,132 @@ private:
     }
 
     void ReturnStatement(const Stmt& s) {
-        int mark = freeRegister_;
-        int reg;
-        if (s.value) {
-            reg = Operand(*s.value);
-        } else {
-            reg = Allocate(s.token);
-            Emit(EncodeABC(Op::LoadNil, reg, 0, 0), s.token);
+        if (self_ && self_->isVoid && s.value) {
+            Fail(s.token, "void 함수는 값을 돌려줄 수 없다");
         }
-        Emit(EncodeABC(Op::Return, reg, 0, 0), s.token);
+        if (self_ && !self_->isVoid && !s.value) {
+            Fail(s.token, "값을 돌려줘야 한다");
+        }
+        int mark = freeRegister_;
+        if (s.value) {
+            Emit(EncodeABC(Op::Return, ReturnValue(*s.value), 0, 0), s.token);
+        } else {
+            EmitReturnNil(s.token);
+        }
         Release(mark);
     }
 
-    // C# 처럼 값만 계산하고 버리는 문장은 쓸 수 없다. 지금 문장이 되는 식은 print(x) 하나다
+    void EmitReturnNil(const Token& at) {
+        int reg = Allocate(at);
+        Emit(EncodeABC(Op::LoadNil, reg, 0, 0), at);
+        Emit(EncodeABC(Op::Return, reg, 0, 0), at);
+    }
+
+    // 돌려줄 값이 든 레지스터. 반환 타입을 적은 함수면 타입 변수에 넣을 때와 같은 규칙으로 검사한다
+    int ReturnValue(const Expr& value) {
+        StaticType declared = self_ ? self_->returns : StaticType::Unknown;
+        if (declared == StaticType::Float) {
+            std::optional<Value> constant = ConstantValue(value);
+            if (constant && constant->type == ValueType::Int) {
+                int reg = Allocate(value.token);
+                LoadConstant(Value::Float(static_cast<double>(constant->integer)), reg, value.token);
+                return reg;
+            }
+        }
+        int reg = Operand(value);
+        StaticType actual = TypeOf(value);
+        if (declared == StaticType::Unknown || actual == declared) {
+            return reg;
+        }
+        bool widen = declared == StaticType::Float && actual == StaticType::Int;
+        if (actual != StaticType::Unknown && !widen) {
+            Fail(value.token, std::format("돌려줄 수 없는 값이다(기대: {}, 받은 값: {})", StaticTypeName(declared),
+                                          StaticTypeName(actual)));
+        }
+        // CHECK 는 레지스터의 값을 바꿀 수 있다(int → float). 지역 변수를 바꾸면 안 되니 임시에 옮긴 뒤 검사한다
+        if (!IsTemporary(reg)) {
+            int temp = Allocate(value.token);
+            Emit(EncodeABC(Op::Move, temp, reg, 0), value.token);
+            reg = temp;
+        }
+        Emit(EncodeABC(Op::Check, reg, static_cast<int>(ToValueType(declared)), 0), value.token);
+        return reg;
+    }
+
+    // C# 처럼 값만 계산하고 버리는 문장은 쓸 수 없다. 식 문장은 호출이어야 하고, 돌려준 값은 버린다
     void ExprStatement(const Stmt& s) {
         const Expr& e = *s.value;
-        bool isPrint = e.kind == ExprKind::Call && e.left->kind == ExprKind::Name && e.left->token.text == "print";
-        if (!isPrint) {
+        if (e.kind != ExprKind::Call) {
             Fail(e.token, "문장으로 쓸 수 있는 식은 호출뿐이다");
         }
-        if (e.args.size() != 1) {
-            Fail(e.token, "print 는 인자를 하나 받는다");
+        int mark = freeRegister_;
+        if (IsPrint(e)) {
+            // print 는 테스트에서 값을 보려고 둔 임시 장치다. 호스트 함수 단계에서 보통 함수가 된다
+            if (e.args.size() != 1) {
+                Fail(e.token, "print 는 인자를 하나 받는다");
+            }
+            Emit(EncodeABC(Op::Print, Operand(*e.args[0]), 0, 0), e.token);
+        } else {
+            EmitCall(e, CheckedCall(e), Allocate(e.token));
+        }
+        Release(mark);
+    }
+
+    static bool IsPrint(const Expr& call) {
+        return call.left->kind == ExprKind::Name && call.left->token.text == "print";
+    }
+
+    // ---- 호출 ---------------------------------------------------------------------------------------------------
+
+    // 부르는 함수를 찾고 인자 수를 맞춰 본다. 지역 변수 이름이면 함수가 아니다
+    const FunctionInfo& CheckedCall(const Expr& call) {
+        if (call.left->kind != ExprKind::Name) {
+            Fail(call.token, "호출할 수 없는 대상이다");
+        }
+        const Token& name = call.left->token;
+        if (IsLocal(name.text)) {
+            Fail(name, std::format("함수가 아니다: {}", name.text));
+        }
+        const FunctionInfo* fn = FindFunction(name.text);
+        if (!fn) {
+            Fail(name, std::format("선언하지 않은 함수다: {}", name.text));
+        }
+        size_t expected = fn->decl->params.size();
+        if (call.args.size() != expected) {
+            Fail(call.token, std::format("{} 는 인자를 {}개 받는다(받은 수: {})", name.text, expected, call.args.size()));
+        }
+        return *fn;
+    }
+
+    // 인자를 base, base+1, … 에 차례로 계산하고 CALL 을 낸다. 결과는 base 에 남는다.
+    // VM 은 base 를 불린 함수의 r0 으로 삼는다. 그래서 인자가 복사 없이 그대로 불린 함수의 인자 레지스터가 된다
+    void EmitCall(const Expr& call, const FunctionInfo& fn, int base) {
+        for (size_t i = 0; i < call.args.size(); i++) {
+            int reg = i == 0 ? base : Allocate(call.args[i]->token);
+            if (reg != base + static_cast<int>(i)) {
+                throw std::logic_error("인자 레지스터가 이어지지 않는다");
+            }
+            CompileInto(*call.args[i], reg);
+        }
+        Emit(EncodeABx(Op::Call, base, fn.index), call.token);
+    }
+
+    // 값이 필요한 호출. 결과 자리가 맨 위의 임시 레지스터면 거기서부터 인자를 놓아 MOVE 를 아낀다(return f(x), int y = f(x))
+    void CompileCall(const Expr& call, int target) {
+        if (IsPrint(call)) {
+            Fail(call.token, "print 는 문장으로만 쓸 수 있다");
+        }
+        const FunctionInfo& fn = CheckedCall(call);
+        if (fn.isVoid) {
+            Fail(call.token, std::format("void 함수는 값을 돌려주지 않는다: {}", fn.name));
         }
         int mark = freeRegister_;
-        Emit(EncodeABC(Op::Print, Operand(*e.args[0]), 0, 0), e.token);
+        bool reuse = IsTemporary(target) && target == freeRegister_ - 1;
+        int base = reuse ? target : Allocate(call.token);
+        EmitCall(call, fn, base);
+        if (base != target) {
+            Emit(EncodeABC(Op::Move, target, base, 0), call.token);
+        }
         Release(mark);
     }
 
@@ -579,6 +781,13 @@ private:
             case ExprKind::Ternary: {
                 StaticType a = TypeOf(*e.right);
                 return a == TypeOf(*e.third) ? a : StaticType::Unknown;
+            }
+            case ExprKind::Call: {
+                if (e.left->kind != ExprKind::Name || IsLocal(e.left->token.text)) {
+                    return StaticType::Unknown;
+                }
+                const FunctionInfo* fn = FindFunction(e.left->token.text);
+                return fn ? fn->returns : StaticType::Unknown;
             }
             default: return StaticType::Unknown;
         }
@@ -704,7 +913,7 @@ private:
                 return;
             case ExprKind::Ternary: CompileTernary(e, target); return;
             case ExprKind::Self: Fail(e.token, "self 는 아직 지원하지 않는다");
-            case ExprKind::Call: Fail(e.token, "함수 호출은 아직 지원하지 않는다");
+            case ExprKind::Call: CompileCall(e, target); return;
             case ExprKind::Member: Fail(e.token, "멤버 접근은 아직 지원하지 않는다");
             case ExprKind::Index: Fail(e.token, "첨자는 아직 지원하지 않는다");
         }
@@ -771,7 +980,45 @@ private:
 }  // namespace
 
 CompileResult CompileProgram(const std::vector<StmtPtr>& program, StringPool& strings, const CompileOptions& options) {
-    return Compiler(strings, options).Run(program);
+    ModuleContext context{strings, options, {}, {}};
+
+    // 1단계: 함수를 먼저 다 모은다. 그래야 선언보다 앞에서 부르거나 서로 부를(재귀) 수 있다
+    for (const StmtPtr& stmt : program) {
+        if (stmt->kind != StmtKind::Function) {
+            continue;
+        }
+        const Token& name = stmt->name;
+        bool duplicate = false;
+        for (const FunctionInfo& fn : context.functions) {
+            duplicate |= fn.name == name.text;
+        }
+        if (duplicate || name.text == "print") {
+            context.diagnostics.push_back({name.line, name.column, std::format("이미 있는 이름이다: {}", name.text)});
+            continue;
+        }
+        bool isVoid = stmt->token.kind == TokenKind::KwVoid;
+        context.functions.push_back({name.text, static_cast<int>(context.functions.size()) + 1,
+                                     DeclaredType(stmt->token.kind), isVoid, stmt.get()});
+    }
+
+    // 2단계: main(0 번)과 함수들을 차례로 컴파일한다
+    auto module = std::make_unique<Module>();
+    module->functions.push_back(Compiler(context, nullptr).CompileMain(program));
+    for (const FunctionInfo& fn : context.functions) {
+        module->functions.push_back(Compiler(context, &fn).CompileFunction());
+    }
+
+    // 함수마다 따로 컴파일해 진단이 섞였다. 소스 순서로 정렬한다
+    std::stable_sort(context.diagnostics.begin(), context.diagnostics.end(),
+                     [](const Diagnostic& a, const Diagnostic& b) {
+                         return a.line != b.line ? a.line < b.line : a.column < b.column;
+                     });
+    CompileResult result;
+    if (context.diagnostics.empty()) {
+        result.module = std::move(module);
+    }
+    result.diagnostics = std::move(context.diagnostics);
+    return result;
 }
 
 }  // namespace loom

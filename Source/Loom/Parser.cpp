@@ -2,6 +2,7 @@
 
 #include <charconv>
 #include <format>
+#include <utility>
 
 
 namespace loom {
@@ -52,6 +53,7 @@ bool IsStatementStart(TokenKind kind) {
         case TokenKind::KwBool:
         case TokenKind::KwString:
         case TokenKind::KwVar:
+        case TokenKind::KwVoid:
         case TokenKind::KwReturn:
         case TokenKind::KwIf:
         case TokenKind::KwWhile:
@@ -172,6 +174,7 @@ StmtPtr Parser::TopLevelStatement() {
         diagnostics_.push_back({brace.line, brace.column, "짝이 없는 '}'"});
         return nullptr;
     }
+    atTopLevel_ = true;
     return Statement();
 }
 
@@ -201,13 +204,15 @@ StmtPtr Parser::Statement() {
 
 // 문장은 첫 토큰으로 갈래를 정한다(재귀 하강). 키워드가 아니면 식으로 시작하는 문장이다
 StmtPtr Parser::ParseStatement() {
+    bool topLevel = std::exchange(atTopLevel_, false);  // 이 문장 안의 문장들은 맨 바깥이 아니다
     switch (Peek().kind) {
         case TokenKind::LeftBrace: return ParseBlock();
         case TokenKind::KwInt:
         case TokenKind::KwFloat:
         case TokenKind::KwBool:
         case TokenKind::KwString:
-        case TokenKind::KwVar: return ParseVar();
+        case TokenKind::KwVar:
+        case TokenKind::KwVoid: return ParseVar(topLevel);
         case TokenKind::KwReturn: return ParseReturn();
         case TokenKind::KwIf: return ParseIf();
         case TokenKind::KwWhile: return ParseWhile();
@@ -231,9 +236,21 @@ StmtPtr Parser::ParseBlock() {
 }
 
 // int x = 1;  int x;  var x = 1;  (var 는 초기값이 있어야 한다)
-StmtPtr Parser::ParseVar() {
-    StmtPtr var = MakeStmt(StmtKind::Var, Advance());
-    var->name = Expect(TokenKind::Identifier, "변수 이름이");
+// 타입과 이름 뒤에 '(' 가 오면 함수 선언이다: int Add(int a, int b) { … }
+StmtPtr Parser::ParseVar(bool topLevel) {
+    const Token& type = Advance();
+    const Token& name = Expect(TokenKind::Identifier, "이름이");
+    if (Check(TokenKind::LeftParen)) {
+        if (!topLevel) {
+            Fail(name, "함수는 맨 바깥에서만 선언할 수 있다");
+        }
+        return ParseFunction(type, name);
+    }
+    if (type.kind == TokenKind::KwVoid) {
+        Fail(name, "void 변수는 없다. void 는 함수의 반환 타입에만 쓴다");
+    }
+    StmtPtr var = MakeStmt(StmtKind::Var, type);
+    var->name = name;
     if (Match(TokenKind::Equal)) {
         var->value = ParseExpr(kNone);
     } else if (var->token.kind == TokenKind::KwVar) {
@@ -241,6 +258,32 @@ StmtPtr Parser::ParseVar() {
     }
     Expect(TokenKind::Semicolon, "';' 가");
     return var;
+}
+
+// 반환타입 이름(타입 인자, …) { 몸통 }. 인자에는 타입(var 포함)을 꼭 적는다
+StmtPtr Parser::ParseFunction(const Token& returnType, const Token& name) {
+    StmtPtr fn = MakeStmt(StmtKind::Function, returnType);
+    fn->name = name;
+    Expect(TokenKind::LeftParen, "'(' 가");
+    if (!Check(TokenKind::RightParen)) {
+        do {
+            const Token& type = Peek();
+            bool isType = type.kind == TokenKind::KwInt || type.kind == TokenKind::KwFloat ||
+                          type.kind == TokenKind::KwBool || type.kind == TokenKind::KwString ||
+                          type.kind == TokenKind::KwVar;
+            if (!isType) {
+                Fail(type, std::format("인자 타입이 와야 하는데 {}", Found(type)));
+            }
+            Advance();
+            fn->params.push_back({type, Expect(TokenKind::Identifier, "인자 이름이")});
+        } while (Match(TokenKind::Comma));
+    }
+    Expect(TokenKind::RightParen, "')' 가");
+    if (!Check(TokenKind::LeftBrace)) {
+        Fail(Peek(), std::format("함수 몸통 '{{' 가 와야 하는데 {}", Found(Peek())));
+    }
+    fn->branch = ParseBlock();
+    return fn;
 }
 
 StmtPtr Parser::ParseReturn() {
@@ -284,7 +327,7 @@ StmtPtr Parser::ParseFor() {
     Expect(TokenKind::LeftParen, "'(' 가");
     if (!Match(TokenKind::Semicolon)) {
         bool declaration = Check(TokenKind::KwInt) || Check(TokenKind::KwFloat) || Check(TokenKind::KwBool) ||
-                           Check(TokenKind::KwString) || Check(TokenKind::KwVar);
+                           Check(TokenKind::KwString) || Check(TokenKind::KwVar) || Check(TokenKind::KwVoid);
         stmt->init = declaration ? ParseVar() : ParseSimpleStatement();
     }
     if (!Check(TokenKind::Semicolon)) {

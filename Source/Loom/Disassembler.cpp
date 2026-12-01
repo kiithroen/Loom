@@ -3,8 +3,9 @@
 #include <format>
 
 namespace loom {
+namespace {
 
-std::string Disassemble(const Proto& proto) {
+std::string DisassembleProto(const Proto& proto, const Module& module) {
     std::string out = std::format("레지스터 {}, 상수 {}\n", proto.maxRegisters, proto.constants.size());
     for (size_t pc = 0; pc < proto.code.size(); pc++) {
         Instruction i = proto.code[pc];
@@ -25,8 +26,14 @@ std::string Disassemble(const Proto& proto) {
                 break;
             case OpFormat::ABC: operands = std::format("r{} r{} r{}", GetA(i), GetB(i), GetC(i)); break;
             case OpFormat::ABx:
-                operands = std::format("r{} k{}", GetA(i), GetBx(i));
-                comment = "; " + Repr(proto.constants[GetBx(i)]);
+                // CALL 의 Bx 는 상수가 아니라 함수 번호다
+                if (op == Op::Call) {
+                    operands = std::format("r{} f{}", GetA(i), GetBx(i));
+                    comment = "; " + module.functions[GetBx(i)]->name;
+                } else {
+                    operands = std::format("r{} k{}", GetA(i), GetBx(i));
+                    comment = "; " + Repr(proto.constants[GetBx(i)]);
+                }
                 break;
             // 점프는 거리 대신 도착할 명령 번호를 보인다. 거리는 다음 명령에서부터 잰다
             case OpFormat::AsBx:
@@ -39,6 +46,19 @@ std::string Disassemble(const Proto& proto) {
         // 주석이 없으면 줄 끝 공백을 남기지 않는다
         line.erase(line.find_last_not_of(' ') + 1);
         out += line + "\n";
+    }
+    return out;
+}
+
+}  // namespace
+
+std::string Disassemble(const Module& module) {
+    // main 은 머리줄 없이, 함수는 "== 함수 이름(인자 n)" 머리줄 뒤에 찍는다
+    std::string out = DisassembleProto(*module.functions[0], module);
+    for (size_t f = 1; f < module.functions.size(); f++) {
+        const Proto& proto = *module.functions[f];
+        out += std::format("== 함수 f{} {}(인자 {})\n", f, proto.name, proto.numParams);
+        out += DisassembleProto(proto, module);
     }
     return out;
 }

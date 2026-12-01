@@ -2,7 +2,7 @@
 
 코드: [`Source/Loom/Ast.h`](../Source/Loom/Ast.h), [`Source/Loom/Parser.cpp`](../Source/Loom/Parser.cpp). 테스트: `Tests/Parser/`.
 
-지금은 **식과 문장**(선언, 대입, 증감, 블록, `return`, 제어문)을 읽는다. 스크립트 구조(`script`·`state`·핸들러)는 다음 단계들에서 같은 파서에 더한다.
+지금은 **식과 문장**(선언, 대입, 증감, 블록, `return`, 제어문, 함수 선언)을 읽는다. 스크립트 구조(`script`·`state`·핸들러)는 다음 단계들에서 같은 파서에 더한다.
 
 ## 하는 일
 
@@ -140,7 +140,7 @@ ParseExpr(0)
 | 첫 토큰 | 문장 | 노드 |
 |---|---|---|
 | `{` | 블록 | `Block` — 안의 문장들 |
-| `int` `float` `bool` `string` `var` | 선언. `var` 는 초기값이 있어야 한다 | `Var` — 타입 키워드, 이름, 초기값 |
+| `int` `float` `bool` `string` `var` `void` | 선언. 이름 뒤에 `(` 가 오면 함수 선언이다. `var` 는 초기값이 있어야 하고, `void` 는 함수에만 쓴다 | `Var` — 타입 키워드, 이름, 초기값 / `Function` — 반환 타입, 이름, 인자(`params`), 몸통(`branch`) |
 | `return` | `return e;`, `return;` | `Return` |
 | `if` | `if (c) 문장 else 문장`. `else` 는 없어도 된다 | `If` — 조건(`value`), 참(`branch`), 거짓(`elseBranch`) |
 | `while` | `while (c) 문장` | `While` — 조건, 몸통(`branch`) |
@@ -156,6 +156,10 @@ ParseExpr(0)
 
 대상이 대입할 수 있는 것인지는 식을 다 읽은 뒤에 본다(`RequireAssignable`). 지금은 이름만 된다. `1 + 2 = 3;` 은 "대입할 수 없는 대상이다" 다.
 이렇게 하면 `a.b.c = 1` 같은 대상도 나중에 식 파서를 그대로 쓰고 끝에서 검사만 넓히면 된다.
+
+**함수 선언은 맨 바깥에만 온다.** 타입 키워드와 이름을 읽은 뒤 `(` 가 보이면 함수다(`ParseFunction`). 그 문장이 맨 바깥 문장인지는
+`TopLevelStatement` 가 켜 두는 표시(`atTopLevel_`)로 안다. `ParseStatement` 는 들어가자마자 그 표시를 꺼서, 블록이나 제어문 몸통 안의 문장은 맨 바깥이 아니게 된다.
+함수 몸통은 반드시 블록이고, 인자에는 타입(`var` 포함)을 꼭 적는다. 자세한 것은 [`calls.md`](calls.md).
 
 대입과 증감은 **식이 아니라 문장**이다(C# 과 다르다). 그래서 `x = y = 1` 이나 `f(x++)` 는 없다. 식 안에서 값이 바뀌지 않으니 읽기 쉽고, 컴파일러도 단순하다.
 
@@ -215,3 +219,4 @@ a.b.c(1, 2)[3];     →   ([] (call (. (. a b) c) 1 2) 3)
 | `errors.loom` | 오류마다 진단 하나, 다음 문장에서 복구(사이사이의 `ok` 가 살아남는다) |
 | `statements.loom` | 문장 종류마다의 트리, 문장 오류, 블록 안 복구, `;` 빠뜨림, 짝 없는 `}`, `if` 없는 `else` |
 | `control.loom` | 제어문의 트리, `else if`, 매달린 `else`, 빈 `for` 자리, 제어문 오류와 블록째 버리는 복구 |
+| `functions.loom` | 함수 선언과 호출의 트리, 블록 안 함수 선언·void 변수·타입 없는 인자·몸통 없는 함수 오류 |

@@ -1,0 +1,19 @@
+(func int Add (int a) (int b)
+  (block
+    (return (+ a b))))
+(func void Greet
+  (block
+    (call print "hi")))
+(func var Pick (var x) (float y) (bool c)
+  (block
+    (return (? c x y))))
+(call Greet)
+(int s (call Add 1 (call Add 2 3)))
+(block)
+오류 13:9 함수는 맨 바깥에서만 선언할 수 있다
+오류 15:6 void 변수는 없다. void 는 함수의 반환 타입에만 쓴다
+오류 16:9 인자 타입이 와야 하는데 'a' 가 왔다
+오류 17:14 함수 몸통 '{' 가 와야 하는데 'return' 가 왔다
+(return 1)
+오류 18:19 인자 타입이 와야 하는데 ')' 가 왔다
+ok

@@ -25,7 +25,7 @@ var q = true || "a";
 var r = 2 ? 1 : 0;
 for (int i = 0; i < 3; i++) { int i = 1; }
 ---
-// 아직 컴파일하지 않는 식. 함수 단계에서 하나씩 지원한다
+// 선언하지 않은 함수와 아직 컴파일하지 않는 식(self, 멤버)
 var c = f();
 var d = self;
 var e = 1;

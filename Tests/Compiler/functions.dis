@@ -1,0 +1,110 @@
+레지스터 2, 상수 2
+0000  5:12   LOADK     r0 k0       ; 1
+0001  5:15   LOADK     r1 k1       ; 2
+0002  5:11   CALL      r0 f1       ; Add
+0003  5:1    RETURN    r0
+0004  5:1    LOADNIL   r0
+0005  5:1    RETURN    r0
+== 함수 f1 Add(인자 2)
+레지스터 3, 상수 0
+0000  2:13   CHECK     r0 int
+0001  2:20   CHECK     r1 int
+0002  3:14   ADD       r2 r0 r1
+0003  3:5    RETURN    r2
+0004  2:5    LOADNIL   r2
+0005  2:5    RETURN    r2
+---
+레지스터 3, 상수 3
+0000  12:13  LOADK     r0 k0       ; 1
+0001  12:16  LOADK     r1 k1       ; 2
+0002  12:12  CALL      r0 f1       ; Add
+0003  13:9   MOVE      r1 r0
+0004  13:12  LOADK     r2 k2       ; 10
+0005  13:8   CALL      r1 f1       ; Add
+0006  13:8   MOVE      r0 r1
+0007  14:16  MOVE      r1 r0
+0008  14:19  LOADK     r2 k0       ; 1
+0009  14:15  CALL      r1 f1       ; Add
+0010  14:23  LOADK     r2 k1       ; 2
+0011  14:11  CALL      r1 f1       ; Add
+0012  14:1   RETURN    r1
+0013  14:1   LOADNIL   r1
+0014  14:1   RETURN    r1
+== 함수 f1 Add(인자 2)
+레지스터 3, 상수 0
+0000  9:13   CHECK     r0 int
+0001  9:20   CHECK     r1 int
+0002  10:14  ADD       r2 r0 r1
+0003  10:5   RETURN    r2
+0004  9:5    LOADNIL   r2
+0005  9:5    RETURN    r2
+---
+레지스터 2, 상수 2
+0000  20:13  LOADK     r0 k0       ; 3
+0001  20:16  LOADK     r1 k1       ; "t"
+0002  20:12  CALL      r0 f1       ; Half
+0003  20:1   RETURN    r0
+0004  20:1   LOADNIL   r0
+0005  20:1   RETURN    r0
+== 함수 f1 Half(인자 2)
+레지스터 4, 상수 1
+0000  17:18  CHECK     r0 float
+0001  18:16  LOADK     r3 k0       ; 2
+0002  18:14  DIV       r2 r0 r3
+0003  18:5   RETURN    r2
+0004  17:7   LOADNIL   r2
+0005  17:7   RETURN    r2
+---
+레지스터 1, 상수 1
+0000  29:14  LOADK     r0 k0       ; 2
+0001  29:13  CALL      r0 f2       ; Widen
+0002  29:1   RETURN    r0
+0003  29:1   LOADNIL   r0
+0004  29:1   RETURN    r0
+== 함수 f1 One(인자 0)
+레지스터 1, 상수 1
+0000  24:12  LOADK     r0 k0       ; 1.0
+0001  24:5   RETURN    r0
+0002  23:7   LOADNIL   r0
+0003  23:7   RETURN    r0
+== 함수 f2 Widen(인자 1)
+레지스터 2, 상수 0
+0000  26:17  CHECK     r0 int
+0001  27:12  MOVE      r1 r0
+0002  27:12  CHECK     r1 float
+0003  27:5   RETURN    r1
+0004  26:7   LOADNIL   r1
+0005  26:7   RETURN    r1
+---
+레지스터 1, 상수 0
+0000  32:6   CALL      r0 f1       ; Hello
+0001  33:1   LOADNIL   r0
+0002  33:1   RETURN    r0
+== 함수 f1 Hello(인자 0)
+레지스터 1, 상수 1
+0000  34:11  LOADK     r0 k0       ; "hello"
+0001  34:10  PRINT     r0
+0002  33:6   LOADNIL   r0
+0003  33:6   RETURN    r0
+---
+레지스터 1, 상수 1
+0000  42:13  LOADK     r0 k0       ; 5
+0001  42:12  CALL      r0 f1       ; Fact
+0002  42:1   RETURN    r0
+0003  42:1   LOADNIL   r0
+0004  42:1   RETURN    r0
+== 함수 f1 Fact(인자 1)
+레지스터 4, 상수 1
+0000  38:14  CHECK     r0 int
+0001  39:14  LOADK     r2 k0       ; 1
+0002  39:11  LE        r1 r0 r2
+0003  39:11  JMPF      r1 -> 0006
+0004  39:24  LOADK     r1 k0       ; 1
+0005  39:17  RETURN    r1
+0006  40:25  LOADK     r3 k0       ; 1
+0007  40:23  SUB       r2 r0 r3
+0008  40:20  CALL      r2 f1       ; Fact
+0009  40:14  MUL       r1 r0 r2
+0010  40:5   RETURN    r1
+0011  38:5   LOADNIL   r1
+0012  38:5   RETURN    r1

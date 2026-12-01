@@ -17,7 +17,10 @@ struct RunResult {
 // PRINT 명령이 값을 넘기는 곳. 호스트 함수 단계에서 PRINT 와 함께 없앤다
 using PrintSink = std::function<void(const Value&)>;
 
-// Proto 하나를 처음부터 RETURN 까지 돌린다
-RunResult Execute(const Proto& proto, const PrintSink& print = {});
+// 호출이 이만큼 겹치면(끝나지 않는 재귀) 멈춘다
+constexpr int kMaxCallDepth = 256;
+
+// 모듈의 main(0 번 함수)을 처음부터 그 RETURN 까지 돌린다
+RunResult Execute(const Module& module, const PrintSink& print = {});
 
 }  // namespace loom

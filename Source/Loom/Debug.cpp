@@ -28,7 +28,7 @@ std::vector<StmtPtr> ParseAll(std::string_view source, std::string& out, bool& o
 }
 
 // 파싱하고 컴파일한다. 오류면 out 에 찍고 nullptr
-std::unique_ptr<Proto> Build(std::string_view source, StringPool& strings, std::string& out,
+std::unique_ptr<Module> Build(std::string_view source, StringPool& strings, std::string& out,
                              const CompileOptions& options) {
     bool ok = false;
     std::vector<StmtPtr> program = ParseAll(source, out, ok);
@@ -39,7 +39,7 @@ std::unique_ptr<Proto> Build(std::string_view source, StringPool& strings, std::
     for (const Diagnostic& d : compiled.diagnostics) {
         AppendDiagnostic(out, d);
     }
-    return std::move(compiled.proto);
+    return std::move(compiled.module);
 }
 
 }  // namespace
@@ -67,12 +67,12 @@ std::string DumpAst(std::string_view source, bool* hadError) {
 std::string DumpDisassembly(std::string_view source, bool* hadError, const CompileOptions& options) {
     StringPool strings;
     std::string out;
-    std::unique_ptr<Proto> proto = Build(source, strings, out, options);
-    if (proto) {
-        out += Disassemble(*proto);
+    std::unique_ptr<Module> module = Build(source, strings, out, options);
+    if (module) {
+        out += Disassemble(*module);
     }
     if (hadError) {
-        *hadError = !proto;
+        *hadError = !module;
     }
     return out;
 }
@@ -80,10 +80,10 @@ std::string DumpDisassembly(std::string_view source, bool* hadError, const Compi
 std::string DumpRun(std::string_view source, bool* hadError, const CompileOptions& options) {
     StringPool strings;
     std::string out;
-    std::unique_ptr<Proto> proto = Build(source, strings, out, options);
-    bool failed = !proto;
-    if (proto) {
-        RunResult result = Execute(*proto, [&](const Value& value) {
+    std::unique_ptr<Module> module = Build(source, strings, out, options);
+    bool failed = !module;
+    if (module) {
+        RunResult result = Execute(*module, [&](const Value& value) {
             out += std::format("{} {}\n", TypeName(value.type), Repr(value));
         });
         if (!result.ok) {

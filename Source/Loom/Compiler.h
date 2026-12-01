@@ -16,11 +16,11 @@ struct CompileOptions {
 };
 
 struct CompileResult {
-    std::unique_ptr<Proto> proto;  // 오류가 있으면 비었다
+    std::unique_ptr<Module> module;  // 오류가 있으면 비었다
     std::vector<Diagnostic> diagnostics;
 };
 
-// 맨 바깥 문장들을 Proto 하나로 컴파일한다. 끝까지 가면 nil 을 돌려준다. 문자열 상수는 strings 에 인터닝한다
+// 프로그램을 Module 하나로 컴파일한다. 맨 바깥 문장들이 0 번(main), 선언한 함수가 1 번부터다. 문자열 상수는 strings 에 인터닝한다
 CompileResult CompileProgram(const std::vector<StmtPtr>& program, StringPool& strings,
                              const CompileOptions& options = {});
 

@@ -2,7 +2,8 @@
 
 코드: [`Source/Loom/Compiler.cpp`](../Source/Loom/Compiler.cpp), [`Source/Loom/Disassembler.cpp`](../Source/Loom/Disassembler.cpp). 테스트: `Tests/Compiler/`.
 
-지금은 **맨 바깥 문장들(프로그램)** 을 `Proto` 하나로 컴파일한다. 선언, 대입, 증감, 블록, `return`, 제어문(`if`·`while`·`for`·`break`·`continue`),
+지금은 **프로그램 하나**를 `Module` 하나로 컴파일한다. 맨 바깥 문장들이 0 번 함수(main)이고, 선언한 함수가 1 번부터다. 함수와 호출은 [`calls.md`](calls.md) 에 따로 적는다.
+아래는 함수 하나를 컴파일하는 이야기다. 선언, 대입, 증감, 블록, `return`, 제어문(`if`·`while`·`for`·`break`·`continue`),
 리터럴·이름·단항·산술·비교·논리(`&&`·`||`)·삼항 식까지다.
 
 ## 하는 일
@@ -302,7 +303,7 @@ int b = v;      →   MOVE r3 r2
 
 | 것 | 언제 |
 |---|---|
-| 호출, 멤버, 첨자, `self` | 함수·호스트 함수 단계 |
+| 멤버, 첨자, `self` | 호스트 함수·스크립트 단계 |
 | 상수를 피연산자로 바로 쓰기 | Lua 는 B·C 자리에 상수 번호도 넣는다(`ADD r0 r0 k1`). `LOADK` 를 줄이는 최적화다 |
 
 ## 돌려 보기
@@ -324,4 +325,6 @@ build\Debug\loom.exe dis 파일.loom
 | `locals.loom` | 지역 변수끼리 명령 하나, 자기를 읽는 대입, 복합 대입·증감, 블록이 끝난 뒤 레지스터 재사용, 기본값 |
 | `types.loom` | 검사를 지우는 경우, 정수 리터럴의 실수 변환, `CHECK`, 타입이 틀린 컴파일 오류 |
 | `control.loom` | if·else 점프, while·for 의 break·continue 도착지, 상수 조건, 짧은 계산, 삼항, 지역 변수 자리의 `&&`, `CHECK` |
+| `functions.loom` | 호출 규약(인자 자리, MOVE 를 아끼는 경우), 인자·반환값 CHECK, 재귀 ([`calls.md`](calls.md)) |
+| `function_errors.loom` | 호출·선언 오류, 모든 경로에서 값을 돌려주는지 |
 | `errors.loom` | 이름 오류(선언 안 함, 중복, 가리기, 스코프 밖), 식 문장, 고리 밖 break·continue, bool 이 아닌 조건, 아직 지원하지 않는 식 |

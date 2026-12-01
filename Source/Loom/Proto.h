@@ -1,5 +1,7 @@
 #pragma once
 
+#include <memory>
+#include <string>
 #include <vector>
 
 #include "Loom/Opcode.h"
@@ -12,12 +14,19 @@ struct SourcePos {
     int column;
 };
 
-// 컴파일된 코드 한 덩어리(지금은 식 하나, 나중에는 함수 하나). 이름은 Lua 의 함수 원형(prototype)에서 왔다
+// 컴파일된 함수 하나. 이름은 Lua 의 함수 원형(prototype)에서 왔다
 struct Proto {
+    std::string name;                  // 맨 바깥 문장들은 "main"
+    int numParams = 0;                 // 인자는 r0 부터 차례로 들어온다
     std::vector<Instruction> code;
     std::vector<SourcePos> positions;  // code 와 같은 길이. 명령마다 소스 자리(오류·디스어셈블)
     std::vector<Value> constants;      // LOADK 가 번호로 가리키는 상수
-    int maxRegisters = 0;              // VM 이 마련할 레지스터 수
+    int maxRegisters = 0;              // 이 함수가 쓰는 레지스터 수. VM 이 호출할 때 값 스택에 이만큼 마련한다
+};
+
+// 컴파일한 프로그램 하나. 0 번이 맨 바깥 문장들(main)이고, 1 번부터 선언한 순서대로 함수다. CALL 이 번호로 가리킨다
+struct Module {
+    std::vector<std::unique_ptr<Proto>> functions;
 };
 
 }  // namespace loom

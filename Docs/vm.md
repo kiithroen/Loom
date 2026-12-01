@@ -3,7 +3,7 @@
 코드: [`Source/Loom/Value.h`](../Source/Loom/Value.h), [`Source/Loom/Opcode.h`](../Source/Loom/Opcode.h),
 [`Source/Loom/Proto.h`](../Source/Loom/Proto.h), [`Source/Loom/Vm.cpp`](../Source/Loom/Vm.cpp). 테스트: `Tests/Vm/`.
 
-지금은 **프로그램 하나(맨 바깥 문장들)** 를 돌린다. 점프로 조건과 고리를 돌고, 함수 호출은 다음 단계에서 더한다.
+지금은 **모듈 하나**를 main 부터 돌린다. 점프로 조건과 고리를 돌고, 함수를 부르면 값 스택 위에 레지스터 창을 하나 더 연다([`calls.md`](calls.md)).
 
 ## 하는 일
 
@@ -14,8 +14,8 @@
 ADD r0 r0 r1      R[0] = R[0] + R[1]
 ```
 
-여기서 레지스터는 CPU 레지스터가 아니라 **값 배열의 칸**이다. `R[3]` 은 그 배열의 3번 칸이다.
-`Proto` 가 칸이 몇 개 필요한지(`maxRegisters`) 알려 주고 VM 이 그만큼 마련한다. 나중에는 트랙의 값 스택 위에 함수마다 창을 여는 식이 된다.
+여기서 레지스터는 CPU 레지스터가 아니라 **값 스택(배열)의 칸**이다. 함수마다 그 위의 한 구간을 쓰고, `R[3]` 은 그 구간의 3번 칸이다.
+`Proto` 가 칸이 몇 개 필요한지(`maxRegisters`) 알려 주고 VM 이 부를 때 그만큼 마련한다.
 
 ## 값
 
@@ -71,9 +71,10 @@ struct Value {
 | `EQ` `NE` `LT` `LE` | ABC | `R[A] = R[B] 비교 R[C]` (bool) |
 | `JMP` | sBx | `pc += sBx` |
 | `JMPF` `JMPT` | AsBx | `R[A]` 가 false(`JMPT` 는 true)면 `pc += sBx`. `R[A]` 가 bool 이 아니면 오류다 |
+| `CALL` | ABx | 함수 `Bx` 를 부른다. 인자는 `R[A]` 부터 놓여 있고, 그 칸이 불린 함수의 `r0` 이 된다. 결과는 `R[A]` 에 돌아온다 |
 | `CHECK` | AB | `R[A]` 가 타입 B 인지 본다. B 는 레지스터가 아니라 타입이다. float 자리에 온 int 는 실수로 바꾸고, 그 밖에 틀리면 오류다. 타입을 적은 변수와 `&&`·`\|\|` 의 오른쪽에 쓴다 |
 | `PRINT` | A | `R[A]` 를 찍는다. 테스트용 임시 명령이고 호스트 함수 단계에서 없앤다 |
-| `RETURN` | A | `R[A]` 를 돌려주고 끝낸다 |
+| `RETURN` | A | `R[A]` 를 돌려주고 함수를 끝낸다. 결과는 이 함수의 `r0` 자리(부른 쪽의 `R[A]`)에 둔다. main 이 돌려주면 프로그램이 끝난다 |
 
 `>` 와 `>=` 명령은 없다. 컴파일러가 피연산자를 바꿔 `LT` `LE` 로 낸다([`compiler.md`](compiler.md)).
 
@@ -205,4 +206,5 @@ return 1 == 1.0;  →   반환 bool true
 | `strings.loom` | 문자열 같음, 한글, 이스케이프, 잇기·비교가 오류인 것 |
 | `errors.loom` | 0 으로 나눈 정수, 종류가 맞지 않는 연산, 오류 자리 |
 | `locals.loom` | 지역 변수·대입·증감·블록의 값, float 변수의 정수 변환, 기본값, `CHECK` 오류 |
+| `functions.loom` | 재귀, 서로 부르는 함수, 인자 계산 순서, float 인자 변환, 고리 안 return, void, 호출 깊이 제한, 인자·반환값 CHECK 오류 |
 | `control.loom` | if·else if, while·for 합계, continue·break, 겹친 고리, 짧은 계산(오른쪽을 안 돌린다), 삼항, 고리 몸통 변수 초기화, bool 이 아닌 조건 |
