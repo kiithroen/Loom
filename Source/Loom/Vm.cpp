@@ -36,12 +36,8 @@ std::string TypeError(Op op, const Value& a, const Value& b) {
 }
 
 // 산술 연산(+ - * / %). 실패하면 오류 메시지를 돌려준다
-std::optional<std::string> Arithmetic(Op op, const Value& a, const Value& b, StringPool& strings, Value& out) {
-    // 한쪽이라도 문자열이면 + 는 잇기다("hp: " + 10)
-    if (op == Op::Add && (a.type == ValueType::String || b.type == ValueType::String)) {
-        out = Value::String(strings.Intern(ToDisplayString(a) + ToDisplayString(b)));
-        return std::nullopt;
-    }
+// 문자열 잇기는 없다. VM 은 새 문자열을 만들지 않는다(Docs/language.md "값과 타입")
+std::optional<std::string> Arithmetic(Op op, const Value& a, const Value& b, Value& out) {
     if (!a.IsNumber() || !b.IsNumber()) {
         return TypeError(op, a, b);
     }
@@ -96,7 +92,7 @@ std::optional<std::string> Compare(Op op, const Value& a, const Value& b, Value&
 
 }  // namespace
 
-RunResult Execute(const Proto& proto, StringPool& strings) {
+RunResult Execute(const Proto& proto) {
     std::vector<Value> registers(proto.maxRegisters);
     Value* R = registers.data();
     const Value* K = proto.constants.data();
@@ -116,7 +112,7 @@ RunResult Execute(const Proto& proto, StringPool& strings) {
             case Op::Sub:
             case Op::Mul:
             case Op::Div:
-            case Op::Mod: error = Arithmetic(op, R[GetB(i)], R[GetC(i)], strings, R[a]); break;
+            case Op::Mod: error = Arithmetic(op, R[GetB(i)], R[GetC(i)], R[a]); break;
             case Op::Neg: {
                 const Value& v = R[GetB(i)];
                 if (v.type == ValueType::Int) {

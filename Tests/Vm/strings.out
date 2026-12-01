@@ -1,7 +1,9 @@
-string "hp: 10"
-string "x1.5"
-string "1번째"
-string "ttrue"
-string "nnil"
-string "한글도 된다"
+string "hello"
+bool true
+bool false
+bool true
 string "줄\n바꿈\t탭"
+오류 7:8 계산할 수 없다: string + int
+오류 8:5 계산할 수 없다: string + string
+오류 9:3 계산할 수 없다: int + string
+오류 10:5 비교할 수 없다: string < string

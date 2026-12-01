@@ -72,7 +72,7 @@ std::string DumpRun(std::string_view source, bool* hadError) {
             AppendDiagnostics(out, compiled.diagnostics);
             return true;
         }
-        RunResult result = Execute(*compiled.proto, strings);
+        RunResult result = Execute(*compiled.proto);
         if (!result.ok) {
             AppendDiagnostics(out, {result.error});
             return true;

@@ -11,7 +11,8 @@ namespace loom {
 enum class ValueType : uint8_t { Nil, Bool, Int, Float, String };
 
 // VM 의 값 하나. 종류 표시(tag) + 8바이트 공용체라서 16바이트다.
-// 힙에 따로 사는 것은 문자열뿐이고, 그것도 StringPool 이 들고 있어 값은 포인터만 가진다
+// 힙에 따로 사는 것은 문자열뿐이고, 그것도 StringPool 이 들고 있어 값은 포인터만 가진다.
+// 문자열은 스크립트의 상수와 호스트가 준 이름표뿐이다. VM 은 새 문자열을 만들지 않는다
 struct Value {
     ValueType type = ValueType::Nil;
     union {
@@ -32,7 +33,7 @@ struct Value {
 };
 
 // 문자열 인터닝. 같은 내용의 문자열은 한 번만 저장하고 같은 포인터를 돌려준다.
-// 그래서 문자열 비교가 포인터 비교 한 번이다. 지우지 않는다(GC 가 없다)
+// 그래서 문자열 비교가 포인터 비교 한 번이다. 들어오는 문자열이 정해진 집합뿐이라 지우지 않는다(GC 가 없다)
 class StringPool {
 public:
     StringPool() = default;
@@ -54,7 +55,7 @@ std::string FormatFloat(double value);
 // 문자열을 이스케이프해 따옴표로 감싼다
 std::string QuoteString(std::string_view value);
 
-// 문자열 잇기와 출력에 쓰는 글자 표현. 문자열은 따옴표 없이 그대로다
+// 출력에 쓰는 글자 표현. 문자열은 따옴표 없이 그대로다
 std::string ToDisplayString(const Value& value);
 
 // 디버그 표현. 문자열은 따옴표로 감싼다
