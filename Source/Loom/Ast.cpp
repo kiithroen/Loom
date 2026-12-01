@@ -69,11 +69,66 @@ void Write(const Expr& e, std::string& out) {
     }
 }
 
+void WriteStmt(const Stmt& s, std::string& out, int indent) {
+    switch (s.kind) {
+        case StmtKind::Expr: Write(*s.value, out); return;
+        case StmtKind::Var:
+            out += "(";
+            out += s.token.text;
+            out += " ";
+            out += s.name.text;
+            if (s.value) {
+                out += " ";
+                Write(*s.value, out);
+            }
+            out += ")";
+            return;
+        case StmtKind::Assign:
+            out += "(";
+            out += s.token.text;
+            out += " ";
+            Write(*s.target, out);
+            out += " ";
+            Write(*s.value, out);
+            out += ")";
+            return;
+        case StmtKind::Increment:
+            out += "(";
+            out += s.token.text;
+            out += " ";
+            Write(*s.target, out);
+            out += ")";
+            return;
+        case StmtKind::Return:
+            out += "(return";
+            if (s.value) {
+                out += " ";
+                Write(*s.value, out);
+            }
+            out += ")";
+            return;
+        case StmtKind::Block:
+            out += "(block";
+            for (const StmtPtr& child : s.body) {
+                out += "\n" + std::string(indent + 2, ' ');
+                WriteStmt(*child, out, indent + 2);
+            }
+            out += ")";
+            return;
+    }
+}
+
 }  // namespace
 
 std::string ToSExpr(const Expr& expr) {
     std::string out;
     Write(expr, out);
+    return out;
+}
+
+std::string ToSExpr(const Stmt& stmt) {
+    std::string out;
+    WriteStmt(stmt, out, 0);
     return out;
 }
 

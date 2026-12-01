@@ -14,9 +14,14 @@ std::string Disassemble(const Proto& proto) {
         switch (OpFormatOf(op)) {
             case OpFormat::A: operands = std::format("r{}", GetA(i)); break;
             case OpFormat::AB:
-                // LOADBOOL 의 B 는 레지스터가 아니라 값이다
-                operands = op == Op::LoadBool ? std::format("r{} {}", GetA(i), GetB(i) ? "true" : "false")
-                                              : std::format("r{} r{}", GetA(i), GetB(i));
+                // LOADBOOL 의 B 는 값이고, CHECK 의 B 는 타입이다. 나머지는 레지스터다
+                if (op == Op::LoadBool) {
+                    operands = std::format("r{} {}", GetA(i), GetB(i) ? "true" : "false");
+                } else if (op == Op::Check) {
+                    operands = std::format("r{} {}", GetA(i), TypeName(static_cast<ValueType>(GetB(i))));
+                } else {
+                    operands = std::format("r{} r{}", GetA(i), GetB(i));
+                }
                 break;
             case OpFormat::ABC: operands = std::format("r{} r{} r{}", GetA(i), GetB(i), GetC(i)); break;
             case OpFormat::ABx:

@@ -1,14 +1,14 @@
 // 비교와 같음. 정수와 실수는 수로 비교하고, 종류가 다르면 같지 않다
-1 < 2;
-2 <= 2;
-3 > 4;
-4 >= 4;
-1.5 < 2;
-1 == 1.0;
-1 != 2;
-"a" == "a";
-"a" == "b";
-nil == nil;
-nil == false;
-true == 1;
-!(1 < 2);
+print(1 < 2);
+print(2 <= 2);
+print(3 > 4);
+print(4 >= 4);
+print(1.5 < 2);
+print(1 == 1.0);
+print(1 != 2);
+print("a" == "a");
+print("a" == "b");
+print(nil == nil);
+print(nil == false);
+print(true == 1);
+print(!(1 < 2));

@@ -3,7 +3,7 @@
 코드: [`Source/Loom/Value.h`](../Source/Loom/Value.h), [`Source/Loom/Opcode.h`](../Source/Loom/Opcode.h),
 [`Source/Loom/Proto.h`](../Source/Loom/Proto.h), [`Source/Loom/Vm.cpp`](../Source/Loom/Vm.cpp). 테스트: `Tests/Vm/`.
 
-지금은 **식 하나를 계산해 돌려주는** 직선 코드만 돈다. 점프(조건, 고리), 지역 변수, 함수 호출은 다음 단계들에서 더한다.
+지금은 **프로그램 하나(맨 바깥 문장들)를 위에서 아래로** 돌리는 직선 코드만 돈다. 점프(조건, 고리)와 함수 호출은 다음 단계들에서 더한다.
 
 ## 하는 일
 
@@ -61,12 +61,15 @@ struct Value {
 
 | 명령 | 형식 | 하는 일 |
 |---|---|---|
+| `MOVE` | AB | `R[A] = R[B]` |
 | `LOADK` | ABx | `R[A] = K[Bx]` 상수 표에서 읽는다 |
 | `LOADNIL` | A | `R[A] = nil` |
 | `LOADBOOL` | AB | `R[A] = (B != 0)`. B 는 레지스터가 아니라 값이다 |
 | `ADD` `SUB` `MUL` `DIV` `MOD` | ABC | `R[A] = R[B] 연산 R[C]` |
 | `NEG` `NOT` | AB | `R[A] = -R[B]`, `R[A] = !R[B]` |
 | `EQ` `NE` `LT` `LE` | ABC | `R[A] = R[B] 비교 R[C]` (bool) |
+| `CHECK` | AB | `R[A]` 가 타입 B 인지 본다. B 는 레지스터가 아니라 타입이다. float 자리에 온 int 는 실수로 바꾸고, 그 밖에 틀리면 오류다 |
+| `PRINT` | A | `R[A]` 를 찍는다. 테스트용 임시 명령이고 호스트 함수 단계에서 없앤다 |
 | `RETURN` | A | `R[A]` 를 돌려주고 끝낸다 |
 
 `>` 와 `>=` 명령은 없다. 컴파일러가 피연산자를 바꿔 `LT` `LE` 로 낸다([`compiler.md`](compiler.md)).
@@ -133,7 +136,7 @@ for (size_t pc = 0;; pc++) {
 
 명령 수가 같고 크기만 2.7배쯤 크다. **임시값만 있으면 레지스터 머신이 얻는 것이 없다.**
 
-지역 변수끼리 계산하는 `c = a + b;` (다음 단계에서 생기는 모양):
+지역 변수끼리 계산하는 `c = a + b;`:
 
 | 스택 VM | 바이트 | 이 VM | 바이트 |
 |---|---|---|---|
@@ -174,13 +177,13 @@ for (size_t pc = 0;; pc++) {
 build\Debug\loom.exe run 파일.loom
 ```
 
-파일을 `식; 식; …` 으로 읽어 식마다 따로 컴파일해 돌리고 `종류 값` 을 찍는다. 오류는 `오류 줄:열 메시지` 다.
+파일을 프로그램으로 컴파일해 돌린다. `print` 한 값을 `종류 값` 으로 찍고, 돌려준 값이 `nil` 이 아니면 `반환 종류 값` 을 찍는다.
+런타임 오류는 프로그램을 멈추고 `오류 줄:열 메시지` 를 찍는다.
 
 ```
-7 / 2;            →   int 3
-7.0 / 2;          →   float 3.5
-"a" == "a";       →   bool true
-1 == 1.0;         →   bool true
+print(7 / 2);     →   int 3
+print(7.0 / 2);   →   float 3.5
+return 1 == 1.0;  →   반환 bool true
 ```
 
 ## 테스트
@@ -191,3 +194,4 @@ build\Debug\loom.exe run 파일.loom
 | `compare.loom` | 비교와 같음, 정수·실수 섞기, 문자열 인터닝, 종류가 다른 값 |
 | `strings.loom` | 문자열 같음, 한글, 이스케이프, 잇기·비교가 오류인 것 |
 | `errors.loom` | 0 으로 나눈 정수, 종류가 맞지 않는 연산, 오류 자리 |
+| `locals.loom` | 지역 변수·대입·증감·블록의 값, float 변수의 정수 변환, 기본값, `CHECK` 오류 |

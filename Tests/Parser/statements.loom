@@ -1,0 +1,37 @@
+// 문장: 선언, 대입, 증감, 블록, return, 식 문장
+int a = 1;
+float f;
+var v = a + 2 * 3;
+a = a + 1;
+a += 2;
+a -= 3;
+a *= 4;
+a /= 5;
+a++;
+a--;
+print(a);
+{
+    int b = a;
+    {
+        b = 2;
+    }
+}
+{
+}
+return a;
+return;
+// 오류: 문장마다 하나만 알리고 다음 문장 경계에서 이어 간다
+var w;
+int = 3;
+1 + 2 = 3;
+f(x)++;
+{
+    int c = ;
+    c = 1;
+}
+int d = 1
+int e = 2;
+}
+ok;
+if (a) { a = 1; }
+done;

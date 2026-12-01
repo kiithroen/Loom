@@ -1,5 +1,6 @@
 // 골든 테스트 러너. Tests/<단계>/*.loom 마다 출력을 만들어 옆의 기대 파일과 글자 그대로 비교한다.
 //   Tests/Lexer/foo.loom  →  Tests/Lexer/foo.tokens
+// 파일 안에 "---" 만 있는 줄이 있으면 그 줄로 사례를 나눠 따로 돌리고, 출력도 "---" 줄로 이어 붙인다
 // 다르면 지금 출력을 foo.actual 로 남긴다. --update 를 주면 기대 파일을 지금 출력으로 다시 쓴다(쓴 뒤 눈으로 확인한다)
 
 #include <algorithm>
@@ -52,6 +53,52 @@ std::string NormalizeNewlines(std::string text) {
     return text;
 }
 
+// "---" 줄로 사례를 나눈다. 사례마다 원문 전체 길이를 두고 다른 사례의 줄은 빈 줄로 바꾼다.
+// 그래야 오류 메시지의 줄 번호가 파일의 줄 번호와 같다
+std::vector<std::string> SplitCases(const std::string& source) {
+    std::vector<std::string> lines;
+    std::istringstream stream(source);
+    for (std::string line; std::getline(stream, line);) {
+        if (!line.empty() && line.back() == '\r') {
+            line.pop_back();
+        }
+        lines.push_back(line);
+    }
+    std::vector<size_t> separators;
+    for (size_t i = 0; i < lines.size(); i++) {
+        if (lines[i] == "---") {
+            separators.push_back(i);
+        }
+    }
+    if (separators.empty()) {
+        return {source};
+    }
+    std::vector<std::string> cases;
+    size_t begin = 0;
+    separators.push_back(lines.size());
+    for (size_t end : separators) {
+        std::string text;
+        for (size_t i = 0; i < lines.size(); i++) {
+            text += (i >= begin && i < end ? lines[i] : std::string()) + "\n";
+        }
+        cases.push_back(text);
+        begin = end + 1;
+    }
+    return cases;
+}
+
+std::string RunCases(const Suite& suite, const std::string& source) {
+    std::string out;
+    std::vector<std::string> cases = SplitCases(source);
+    for (size_t i = 0; i < cases.size(); i++) {
+        if (i > 0) {
+            out += "---\n";
+        }
+        out += suite.run(cases[i]);
+    }
+    return out;
+}
+
 // 처음 다른 줄 번호(1 부터)
 int FirstDifferentLine(const std::string& a, const std::string& b) {
     std::istringstream sa(a), sb(b);
@@ -78,7 +125,7 @@ int main(int argc, char** argv) {
 
     const Suite suites[] = {
         {"Lexer", ".tokens", [](const std::string& source) { return loom::DumpTokens(loom::Lex(source)); }},
-        {"Parser", ".ast", [](const std::string& source) { return loom::DumpExpressions(source); }},
+        {"Parser", ".ast", [](const std::string& source) { return loom::DumpAst(source); }},
         {"Compiler", ".dis", [](const std::string& source) { return loom::DumpDisassembly(source); }},
         {"Vm", ".out", [](const std::string& source) { return loom::DumpRun(source); }},
     };
@@ -97,7 +144,7 @@ int main(int argc, char** argv) {
         std::sort(inputs.begin(), inputs.end());
 
         for (const fs::path& input : inputs) {
-            std::string actual = suite.run(ReadAll(input));
+            std::string actual = RunCases(suite, ReadAll(input));
             fs::path expectedPath = input;
             expectedPath.replace_extension(suite.extension);
             fs::path actualPath = input;

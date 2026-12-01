@@ -45,6 +45,39 @@ int InfixPrecedence(TokenKind kind) {
     }
 }
 
+bool IsStatementStart(TokenKind kind) {
+    switch (kind) {
+        case TokenKind::KwInt:
+        case TokenKind::KwFloat:
+        case TokenKind::KwBool:
+        case TokenKind::KwString:
+        case TokenKind::KwVar:
+        case TokenKind::KwReturn:
+        case TokenKind::KwIf:
+        case TokenKind::KwWhile:
+        case TokenKind::KwFor: return true;
+        default: return false;
+    }
+}
+
+bool IsAssignOperator(TokenKind kind) {
+    switch (kind) {
+        case TokenKind::Equal:
+        case TokenKind::PlusEqual:
+        case TokenKind::MinusEqual:
+        case TokenKind::StarEqual:
+        case TokenKind::SlashEqual: return true;
+        default: return false;
+    }
+}
+
+StmtPtr MakeStmt(StmtKind kind, const Token& token) {
+    auto stmt = std::make_unique<Stmt>();
+    stmt->kind = kind;
+    stmt->token = token;
+    return stmt;
+}
+
 ExprPtr MakeExpr(ExprKind kind, const Token& token) {
     auto expr = std::make_unique<Expr>();
     expr->kind = kind;
@@ -98,24 +131,127 @@ void Parser::Fail(const Token& at, std::string message) {
     throw ParseError{};
 }
 
-// 공황 모드 복구: 다음 ';' 를 먹을 때까지(또는 파일 끝까지) 토큰을 버린다.
-// 한 오류가 뒤따르는 엉뚱한 오류를 줄줄이 만들지 않게 한다
+// 공황 모드 복구: 문장 경계까지 토큰을 버린다. 한 오류가 뒤따르는 엉뚱한 오류를 줄줄이 만들지 않게 한다.
+// 경계는 ';' 를 먹은 뒤, 또는 문장을 여는 키워드나 블록을 닫는 '}' 앞(먹지 않는다)이다.
+// 키워드 앞에서 멈춰야 ';' 를 빠뜨린 문장 다음 줄의 선언이 살아남는다
 void Parser::Synchronize() {
     while (!AtEnd()) {
+        if (Check(TokenKind::RightBrace) || IsStatementStart(Peek().kind)) {
+            return;
+        }
         if (Advance().kind == TokenKind::Semicolon) {
             return;
         }
     }
 }
 
-ExprPtr Parser::ExpressionStatement() {
+StmtPtr Parser::TopLevelStatement() {
+    // 맨 바깥의 '}' 는 닫을 블록이 없다. 넘기지 않으면 복구가 '}' 앞에서 멈춰 같은 자리를 맴돈다
+    if (Check(TokenKind::RightBrace)) {
+        const Token& brace = Advance();
+        diagnostics_.push_back({brace.line, brace.column, "짝이 없는 '}'"});
+        return nullptr;
+    }
+    return Statement();
+}
+
+std::vector<StmtPtr> Parser::Program() {
+    std::vector<StmtPtr> program;
+    while (!AtEnd()) {
+        if (StmtPtr stmt = TopLevelStatement()) {
+            program.push_back(std::move(stmt));
+        }
+    }
+    return program;
+}
+
+StmtPtr Parser::Statement() {
+    size_t start = current_;
     try {
-        ExprPtr expr = ParseExpr(kNone);
-        Expect(TokenKind::Semicolon, "';' 가");
-        return expr;
+        return ParseStatement();
     } catch (const ParseError&) {
         Synchronize();
+        // 문장의 첫 토큰에서 걸려 복구가 제자리에 멈췄으면(예: 아직 모르는 키워드) 그 토큰을 버린다. 안 그러면 같은 자리를 맴돈다
+        if (current_ == start && !AtEnd()) {
+            Advance();
+        }
         return nullptr;
+    }
+}
+
+// 문장은 첫 토큰으로 갈래를 정한다(재귀 하강). 키워드가 아니면 식으로 시작하는 문장이다
+StmtPtr Parser::ParseStatement() {
+    switch (Peek().kind) {
+        case TokenKind::LeftBrace: return ParseBlock();
+        case TokenKind::KwInt:
+        case TokenKind::KwFloat:
+        case TokenKind::KwBool:
+        case TokenKind::KwString:
+        case TokenKind::KwVar: return ParseVar();
+        case TokenKind::KwReturn: return ParseReturn();
+        default: return ParseSimpleStatement();
+    }
+}
+
+// 안쪽 문장의 오류는 그 문장에서 복구하고(Statement), 블록은 '}' 까지 이어 읽는다
+StmtPtr Parser::ParseBlock() {
+    StmtPtr block = MakeStmt(StmtKind::Block, Advance());
+    while (!Check(TokenKind::RightBrace) && !AtEnd()) {
+        if (StmtPtr stmt = Statement()) {
+            block->body.push_back(std::move(stmt));
+        }
+    }
+    Expect(TokenKind::RightBrace, "'}' 가");
+    return block;
+}
+
+// int x = 1;  int x;  var x = 1;  (var 는 초기값이 있어야 한다)
+StmtPtr Parser::ParseVar() {
+    StmtPtr var = MakeStmt(StmtKind::Var, Advance());
+    var->name = Expect(TokenKind::Identifier, "변수 이름이");
+    if (Match(TokenKind::Equal)) {
+        var->value = ParseExpr(kNone);
+    } else if (var->token.kind == TokenKind::KwVar) {
+        Fail(Peek(), "var 는 초기값이 있어야 한다");
+    }
+    Expect(TokenKind::Semicolon, "';' 가");
+    return var;
+}
+
+StmtPtr Parser::ParseReturn() {
+    StmtPtr ret = MakeStmt(StmtKind::Return, Advance());
+    if (!Check(TokenKind::Semicolon)) {
+        ret->value = ParseExpr(kNone);
+    }
+    Expect(TokenKind::Semicolon, "';' 가");
+    return ret;
+}
+
+// 식으로 시작하는 문장. 식을 먼저 읽고, 뒤에 대입 연산자나 ++·-- 가 오면 그 식을 대상으로 삼는다
+StmtPtr Parser::ParseSimpleStatement() {
+    ExprPtr expr = ParseExpr(kNone);
+    StmtPtr stmt;
+    if (IsAssignOperator(Peek().kind)) {
+        stmt = MakeStmt(StmtKind::Assign, Advance());
+        RequireAssignable(*expr);
+        stmt->target = std::move(expr);
+        stmt->value = ParseExpr(kNone);
+    } else if (Check(TokenKind::PlusPlus) || Check(TokenKind::MinusMinus)) {
+        stmt = MakeStmt(StmtKind::Increment, Advance());
+        RequireAssignable(*expr);
+        stmt->target = std::move(expr);
+    } else {
+        stmt = MakeStmt(StmtKind::Expr, expr->token);
+        stmt->value = std::move(expr);
+    }
+    Expect(TokenKind::Semicolon, "';' 가");
+    return stmt;
+}
+
+// 지금은 이름에만 대입한다. 멤버(obj.x)·첨자(a[i])는 그것들을 컴파일하는 단계에서 더한다
+void Parser::RequireAssignable(const Expr& target) {
+    if (target.kind != ExprKind::Name) {
+        Fail(target.token, "대입할 수 없는 대상이다");
     }
 }
 

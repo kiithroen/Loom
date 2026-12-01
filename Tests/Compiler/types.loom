@@ -1,0 +1,17 @@
+// 타입을 적은 변수. 컴파일 타임에 맞는 것이 확실하면 검사를 안 내고, 모르면 CHECK 를 낸다
+int a = 1 + 2;
+float f = 1;
+f = f / 2;
+var v = a * 2;
+int b = v;
+float g = a;
+return g;
+---
+// 틀린 것이 확실하면 컴파일 오류다
+int a = "text";
+float f = true;
+string s = nil;
+int b = 1;
+b += 0.5;
+bool c = 1 < 2;
+return c;

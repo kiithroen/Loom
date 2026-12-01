@@ -1,0 +1,54 @@
+// 지역 변수와 대입, 블록 스코프
+int a = 10;
+int b = 3;
+print(a / b);
+a = a * 2 + b;
+print(a);
+a += 5;
+a -= 1;
+a *= 2;
+a /= 3;
+print(a);
+a++;
+a--;
+a--;
+print(a);
+{
+    int c = a + b;
+    print(c);
+}
+var v = "이름표";
+print(v);
+v = 1.5;
+print(v);
+return a;
+---
+// float 변수: 정수 리터럴은 컴파일 타임에, 정수 값은 CHECK 가 실수로 바꾼다
+float f = 1;
+print(f);
+int n = 7;
+float g = n;
+print(g);
+g = g / 2;
+print(g);
+g++;
+print(g);
+var w = 3;
+float h = w;
+print(h);
+---
+// 기본값
+int i;
+float f;
+bool b;
+string s;
+print(i);
+print(f);
+print(b);
+print(s);
+---
+// var 에 담긴 값이 타입과 맞지 않으면 런타임 오류다(CHECK)
+var v = "문자열";
+print(v);
+int n = v;
+print(n);

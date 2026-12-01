@@ -20,6 +20,7 @@ enum class OpFormat { A, AB, ABC, ABx };
 
 // 명령 목록(X-매크로). 이름, 디스어셈블러 철자, 피연산자 형식을 한 곳에 적는다
 #define LOOM_OPCODES(X)                                         \
+    X(Move, "MOVE", AB)          /* R[A] = R[B] */              \
     X(LoadK, "LOADK", ABx)       /* R[A] = K[Bx] */             \
     X(LoadNil, "LOADNIL", A)     /* R[A] = nil */               \
     X(LoadBool, "LOADBOOL", AB)  /* R[A] = (B != 0) */          \
@@ -34,6 +35,8 @@ enum class OpFormat { A, AB, ABC, ABx };
     X(Ne, "NE", ABC)             /* R[A] = R[B] != R[C] */      \
     X(Lt, "LT", ABC)             /* R[A] = R[B] < R[C] */       \
     X(Le, "LE", ABC)             /* R[A] = R[B] <= R[C] */      \
+    X(Check, "CHECK", AB)        /* R[A] 가 타입 B 인가. int 를 float 자리에 넣으면 바꾼다 */ \
+    X(Print, "PRINT", A)         /* R[A] 를 찍는다. 호스트 함수 단계에서 없앤다 */         \
     X(Return, "RETURN", A)       /* R[A] 를 돌려주고 끝낸다 */
 
 enum class Op : uint8_t {

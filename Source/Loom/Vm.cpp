@@ -92,7 +92,7 @@ std::optional<std::string> Compare(Op op, const Value& a, const Value& b, Value&
 
 }  // namespace
 
-RunResult Execute(const Proto& proto) {
+RunResult Execute(const Proto& proto, const PrintSink& print) {
     std::vector<Value> registers(proto.maxRegisters);
     Value* R = registers.data();
     const Value* K = proto.constants.data();
@@ -105,6 +105,7 @@ RunResult Execute(const Proto& proto) {
         std::optional<std::string> error;
 
         switch (op) {
+            case Op::Move: R[a] = R[GetB(i)]; break;
             case Op::LoadK: R[a] = K[GetBx(i)]; break;
             case Op::LoadNil: R[a] = Value::Nil(); break;
             case Op::LoadBool: R[a] = Value::Bool(GetB(i) != 0); break;
@@ -137,6 +138,22 @@ RunResult Execute(const Proto& proto) {
             case Op::Ne: R[a] = Value::Bool(!ValuesEqual(R[GetB(i)], R[GetC(i)])); break;
             case Op::Lt:
             case Op::Le: error = Compare(op, R[GetB(i)], R[GetC(i)], R[a]); break;
+            case Op::Check: {
+                // 타입을 적은 변수에 넣은 값을 본다. float 자리에 온 int 는 실수로 바꾼다(C# 의 암시적 변환)
+                ValueType want = static_cast<ValueType>(GetB(i));
+                Value& v = R[a];
+                if (want == ValueType::Float && v.type == ValueType::Int) {
+                    v = Value::Float(static_cast<double>(v.integer));
+                } else if (v.type != want) {
+                    error = std::format("{} 변수에 넣을 수 없는 값이다: {}", TypeName(want), TypeName(v.type));
+                }
+                break;
+            }
+            case Op::Print:
+                if (print) {
+                    print(R[a]);
+                }
+                break;
             case Op::Return: return {true, R[a], {}};
         }
 

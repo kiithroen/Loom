@@ -1,0 +1,32 @@
+// 지역 변수는 선언 순서대로 고정 레지스터에 산다. 지역 변수끼리의 연산은 MOVE 없이 명령 하나다
+int a = 1;
+int b = 2;
+int c = a + b;
+return c;
+---
+// 대입은 값을 변수의 레지스터에 바로 계산한다. x = y + x 처럼 자기를 읽어도 안전하다
+int x = 1;
+int y = 2;
+x = y + x;
+x += 3;
+x++;
+y = x;
+return y;
+---
+// 블록이 끝나면 그 안의 변수 레지스터를 돌려준다. c 는 b 가 쓰던 r1 을, d 는 a 가 쓰던 r0 을 다시 쓴다
+{
+    int a = 1;
+    {
+        int b = a + 1;
+    }
+    int c = 3;
+}
+int d = 4;
+return d;
+---
+// 초기값이 없으면 타입의 기본값
+int i;
+float f;
+bool b;
+string s;
+return i;

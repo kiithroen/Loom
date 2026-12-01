@@ -4,24 +4,96 @@
 #include <cmath>
 #include <format>
 #include <stdexcept>
+#include <string_view>
 
 namespace loom {
 namespace {
 
-class ExprCompiler {
+// 컴파일 타임에 알 수 있는 값의 종류. 모르면 Unknown 이고, 그때는 런타임 검사(CHECK)를 낸다
+enum class StaticType { Unknown, Nil, Bool, Int, Float, String };
+
+const char* StaticTypeName(StaticType type) {
+    switch (type) {
+        case StaticType::Nil: return "nil";
+        case StaticType::Bool: return "bool";
+        case StaticType::Int: return "int";
+        case StaticType::Float: return "float";
+        case StaticType::String: return "string";
+        default: return "?";
+    }
+}
+
+ValueType ToValueType(StaticType type) {
+    switch (type) {
+        case StaticType::Bool: return ValueType::Bool;
+        case StaticType::Int: return ValueType::Int;
+        case StaticType::Float: return ValueType::Float;
+        case StaticType::String: return ValueType::String;
+        default: return ValueType::Nil;
+    }
+}
+
+// 타입 키워드 → 선언한 타입. var 는 Unknown(검사하지 않는다)
+StaticType DeclaredType(TokenKind keyword) {
+    switch (keyword) {
+        case TokenKind::KwInt: return StaticType::Int;
+        case TokenKind::KwFloat: return StaticType::Float;
+        case TokenKind::KwBool: return StaticType::Bool;
+        case TokenKind::KwString: return StaticType::String;
+        default: return StaticType::Unknown;
+    }
+}
+
+// + - * / % 의 결과 타입. VM 의 규칙과 같다: 정수끼리면 정수, 수끼리 섞이면 실수
+StaticType ArithmeticType(StaticType a, StaticType b) {
+    bool aNumber = a == StaticType::Int || a == StaticType::Float;
+    bool bNumber = b == StaticType::Int || b == StaticType::Float;
+    if (!aNumber || !bNumber) {
+        return StaticType::Unknown;
+    }
+    return a == StaticType::Int && b == StaticType::Int ? StaticType::Int : StaticType::Float;
+}
+
+bool IsComparison(TokenKind kind) {
+    switch (kind) {
+        case TokenKind::EqualEqual:
+        case TokenKind::BangEqual:
+        case TokenKind::Less:
+        case TokenKind::LessEqual:
+        case TokenKind::Greater:
+        case TokenKind::GreaterEqual: return true;
+        default: return false;
+    }
+}
+
+// 복합 대입 연산자(+=) → 이항 연산 명령
+Op CompoundOp(TokenKind kind) {
+    switch (kind) {
+        case TokenKind::PlusEqual: return Op::Add;
+        case TokenKind::MinusEqual: return Op::Sub;
+        case TokenKind::StarEqual: return Op::Mul;
+        default: return Op::Div;
+    }
+}
+
+class Compiler {
 public:
-    ExprCompiler(StringPool& strings, const CompileOptions& options)
+    Compiler(StringPool& strings, const CompileOptions& options)
         : strings_(strings), options_(options), proto_(std::make_unique<Proto>()) {}
 
-    CompileResult Run(const Expr& expr) {
+    CompileResult Run(const std::vector<StmtPtr>& program) {
+        for (const StmtPtr& stmt : program) {
+            Statement(*stmt);
+        }
+        // 끝까지 오면 nil 을 돌려준다
+        Token end{TokenKind::Eof, "", program.empty() ? 1 : program.back()->token.line, 1};
+        int reg = Allocate(end);
+        Emit(EncodeABC(Op::LoadNil, reg, 0, 0), end);
+        Emit(EncodeABC(Op::Return, reg, 0, 0), end);
+
         CompileResult result;
-        try {
-            int target = Allocate(expr.token);
-            Compile(expr, target);
-            Emit(EncodeABC(Op::Return, target, 0, 0), expr.token);
+        if (diagnostics_.empty()) {
             result.proto = std::move(proto_);
-        } catch (const CompileError&) {
-            // 진단은 이미 남겼다
         }
         result.diagnostics = std::move(diagnostics_);
         return result;
@@ -30,36 +102,44 @@ public:
 private:
     struct CompileError {};
 
+    // 지역 변수 하나. 선언한 순간 받은 레지스터에 스코프가 끝날 때까지 산다
+    struct Local {
+        std::string_view name;
+        int reg;
+        StaticType declared;  // var 면 Unknown
+        int depth;            // 선언한 블록 깊이
+    };
+
     StringPool& strings_;
     const CompileOptions& options_;
     std::unique_ptr<Proto> proto_;
     std::vector<Diagnostic> diagnostics_;
-    int freeRegister_ = 0;  // 다음에 줄 레지스터. 그 아래는 모두 쓰는 중이다
+    std::vector<Local> locals_;
+    int depth_ = 0;
+    int freeRegister_ = 0;  // 다음에 줄 레지스터. 아래쪽은 지역 변수, 그 위는 임시값이다
 
     [[noreturn]] void Fail(const Token& at, std::string message) {
         diagnostics_.push_back({at.line, at.column, std::move(message)});
         throw CompileError{};
     }
 
-    // 레지스터는 스택처럼 준다. 맨 위 하나를 주고, 놓을 때도 맨 위부터 놓는다
+    // ---- 레지스터 ----------------------------------------------------------------------------------------------
+
+    // 레지스터는 스택처럼 준다. 맨 위 하나를 주고, 다 쓰면 잡기 전 높이로 되돌린다(Release)
     int Allocate(const Token& at) {
         if (freeRegister_ >= kMaxRegisters) {
-            Fail(at, "식이 너무 복잡하다(레지스터 256개를 넘는다)");
+            Fail(at, "레지스터가 모자란다(256개를 넘는다)");
         }
         int reg = freeRegister_++;
         proto_->maxRegisters = std::max(proto_->maxRegisters, freeRegister_);
         return reg;
     }
 
-    void Free(int reg) {
-        // 스택 순서를 어기면 컴파일러 버그다
-        if (reg != freeRegister_ - 1) {
-            throw std::logic_error("레지스터를 스택 순서대로 놓지 않았다");
-        }
-        freeRegister_--;
-    }
+    void Release(int mark) { freeRegister_ = mark; }
 
-    // 같은 상수는 한 번만 넣는다
+    // ---- 상수와 명령 -------------------------------------------------------------------------------------------
+
+    // 같은 상수는 한 번만 넣는다. 종류도 같아야 한다(정수 1 과 실수 1.0 은 다른 상수)
     int Constant(const Value& value, const Token& at) {
         std::vector<Value>& constants = proto_->constants;
         for (size_t i = 0; i < constants.size(); i++) {
@@ -83,8 +163,234 @@ private:
         Emit(EncodeABx(Op::LoadK, target, Constant(value, at)), at);
     }
 
-    // 식 e 의 값을 레지스터 target 에 남기는 코드를 낸다. 결과 자리를 부르는 쪽이 정해 준다
-    void Compile(const Expr& e, int target) {
+    // ---- 이름 ---------------------------------------------------------------------------------------------------
+
+    const Local& Resolve(const Token& name) {
+        for (auto it = locals_.rbegin(); it != locals_.rend(); ++it) {
+            if (it->name == name.text) {
+                return *it;
+            }
+        }
+        Fail(name, std::format("선언하지 않은 이름이다: {}", name.text));
+    }
+
+    // C# 처럼 바깥 블록에 같은 이름이 보이면 새로 선언할 수 없다(가리기 금지)
+    void CheckNewName(const Token& name) {
+        for (const Local& local : locals_) {
+            if (local.name == name.text) {
+                Fail(name, std::format("이미 있는 이름이다: {}", name.text));
+            }
+        }
+    }
+
+    // ---- 문장 ---------------------------------------------------------------------------------------------------
+
+    // 문장 하나. 오류가 나면 그 문장만 버리고 다음 문장으로 간다(오류를 한 번에 여러 개 알린다)
+    void Statement(const Stmt& s) {
+        try {
+            StatementBody(s);
+        } catch (const CompileError&) {
+            Release(static_cast<int>(locals_.size()));
+        }
+        // 문장과 문장 사이에서는 임시 레지스터가 하나도 없어야 한다
+        if (freeRegister_ != static_cast<int>(locals_.size())) {
+            throw std::logic_error("문장이 끝났는데 임시 레지스터가 남았다");
+        }
+    }
+
+    void StatementBody(const Stmt& s) {
+        switch (s.kind) {
+            case StmtKind::Var: VarStatement(s); return;
+            case StmtKind::Assign: AssignStatement(s); return;
+            case StmtKind::Increment: IncrementStatement(s); return;
+            case StmtKind::Block: BlockStatement(s); return;
+            case StmtKind::Return: ReturnStatement(s); return;
+            case StmtKind::Expr: ExprStatement(s); return;
+        }
+    }
+
+    void BlockStatement(const Stmt& s) {
+        depth_++;
+        for (const StmtPtr& child : s.body) {
+            Statement(*child);
+        }
+        // 이 블록에서 선언한 지역 변수를 버리고 그 레지스터를 돌려준다
+        depth_--;
+        while (!locals_.empty() && locals_.back().depth > depth_) {
+            locals_.pop_back();
+        }
+        Release(static_cast<int>(locals_.size()));
+    }
+
+    // 레지스터를 먼저 잡고 초기값을 그 자리에 계산한 뒤 이름을 보이게 한다.
+    // 그래서 초기값 안에서는 자기 이름이 안 보인다(int x = x; 는 오류)
+    void VarStatement(const Stmt& s) {
+        CheckNewName(s.name);
+        Local local{s.name.text, Allocate(s.name), DeclaredType(s.token.kind), depth_};
+        if (s.value) {
+            Store(local, *s.value);
+        } else {
+            DefaultValue(local, s.name);
+        }
+        locals_.push_back(local);
+    }
+
+    // 초기값 없는 선언은 타입의 기본값으로 채운다
+    void DefaultValue(const Local& local, const Token& at) {
+        switch (local.declared) {
+            case StaticType::Int: LoadConstant(Value::Int(0), local.reg, at); return;
+            case StaticType::Float: LoadConstant(Value::Float(0), local.reg, at); return;
+            case StaticType::Bool: Emit(EncodeABC(Op::LoadBool, local.reg, 0, 0), at); return;
+            case StaticType::String: LoadConstant(Value::String(strings_.Intern("")), local.reg, at); return;
+            default: Emit(EncodeABC(Op::LoadNil, local.reg, 0, 0), at); return;
+        }
+    }
+
+    void AssignStatement(const Stmt& s) {
+        const Local& local = Resolve(s.target->token);
+        if (s.token.kind == TokenKind::Equal) {
+            Store(local, *s.value);
+            return;
+        }
+        // x += e  →  ADD x x e
+        int mark = freeRegister_;
+        int value = Operand(*s.value);
+        Emit(EncodeABC(CompoundOp(s.token.kind), local.reg, local.reg, value), s.token);
+        Release(mark);
+        CheckStored(local, ArithmeticType(local.declared, TypeOf(*s.value)), s.token);
+    }
+
+    // x++  →  LOADK t 1; ADD x x t
+    void IncrementStatement(const Stmt& s) {
+        const Local& local = Resolve(s.target->token);
+        int mark = freeRegister_;
+        int one = Allocate(s.token);
+        LoadConstant(Value::Int(1), one, s.token);
+        Op op = s.token.kind == TokenKind::PlusPlus ? Op::Add : Op::Sub;
+        Emit(EncodeABC(op, local.reg, local.reg, one), s.token);
+        Release(mark);
+        CheckStored(local, ArithmeticType(local.declared, StaticType::Int), s.token);
+    }
+
+    void ReturnStatement(const Stmt& s) {
+        int mark = freeRegister_;
+        int reg;
+        if (s.value) {
+            reg = Operand(*s.value);
+        } else {
+            reg = Allocate(s.token);
+            Emit(EncodeABC(Op::LoadNil, reg, 0, 0), s.token);
+        }
+        Emit(EncodeABC(Op::Return, reg, 0, 0), s.token);
+        Release(mark);
+    }
+
+    // C# 처럼 값만 계산하고 버리는 문장은 쓸 수 없다. 지금 문장이 되는 식은 print(x) 하나다
+    void ExprStatement(const Stmt& s) {
+        const Expr& e = *s.value;
+        bool isPrint = e.kind == ExprKind::Call && e.left->kind == ExprKind::Name && e.left->token.text == "print";
+        if (!isPrint) {
+            Fail(e.token, "문장으로 쓸 수 있는 식은 호출뿐이다");
+        }
+        if (e.args.size() != 1) {
+            Fail(e.token, "print 는 인자를 하나 받는다");
+        }
+        int mark = freeRegister_;
+        Emit(EncodeABC(Op::Print, Operand(*e.args[0]), 0, 0), e.token);
+        Release(mark);
+    }
+
+    // ---- 지역 변수에 넣기와 타입 검사 ---------------------------------------------------------------------------------
+
+    // 값을 지역 변수의 레지스터에 바로 계산한다. MOVE 가 필요 없다
+    void Store(const Local& local, const Expr& value) {
+        // float 변수에 정수 리터럴: 컴파일 타임에 실수 상수로 바꿔 넣는다
+        if (local.declared == StaticType::Float && value.kind == ExprKind::Int) {
+            LoadConstant(Value::Float(static_cast<double>(value.intValue)), local.reg, value.token);
+            return;
+        }
+        CompileInto(value, local.reg);
+        CheckStored(local, TypeOf(value), value.token);
+    }
+
+    // 타입을 적은 변수에 넣은 값을 검사한다. 컴파일 타임에 맞으면 아무것도 안 내고, 틀린 게 확실하면 컴파일 오류,
+    // 모르면(또는 int 를 float 로 바꿔야 하면) CHECK 를 낸다
+    void CheckStored(const Local& local, StaticType actual, const Token& at) {
+        if (local.declared == StaticType::Unknown || actual == local.declared) {
+            return;
+        }
+        bool widen = local.declared == StaticType::Float && actual == StaticType::Int;
+        if (actual == StaticType::Unknown || widen) {
+            Emit(EncodeABC(Op::Check, local.reg, static_cast<int>(ToValueType(local.declared)), 0), at);
+            return;
+        }
+        Fail(at, std::format("{} 변수에 넣을 수 없는 값이다: {}", StaticTypeName(local.declared),
+                             StaticTypeName(actual)));
+    }
+
+    // 식의 컴파일 타임 타입. 리터럴, 타입을 적은 변수, 그것들의 연산까지 안다
+    StaticType TypeOf(const Expr& e) {
+        switch (e.kind) {
+            case ExprKind::Int:
+            case ExprKind::Seconds: return StaticType::Int;
+            case ExprKind::Float: return StaticType::Float;
+            case ExprKind::String: return StaticType::String;
+            case ExprKind::True:
+            case ExprKind::False: return StaticType::Bool;
+            case ExprKind::Nil: return StaticType::Nil;
+            case ExprKind::Name: {
+                for (auto it = locals_.rbegin(); it != locals_.rend(); ++it) {
+                    if (it->name == e.token.text) {
+                        return it->declared;
+                    }
+                }
+                return StaticType::Unknown;
+            }
+            case ExprKind::Unary: {
+                if (e.token.kind == TokenKind::Bang) {
+                    return StaticType::Bool;
+                }
+                StaticType operand = TypeOf(*e.left);
+                return operand == StaticType::Int || operand == StaticType::Float ? operand : StaticType::Unknown;
+            }
+            case ExprKind::Binary:
+                if (IsComparison(e.token.kind)) {
+                    return StaticType::Bool;
+                }
+                return ArithmeticType(TypeOf(*e.left), TypeOf(*e.right));
+            default: return StaticType::Unknown;
+        }
+    }
+
+    // ---- 식 -----------------------------------------------------------------------------------------------------
+
+    // 식의 값이 든 레지스터를 돌려준다. 지역 변수면 그 레지스터 그대로(명령 없음), 아니면 새 임시에 계산한다.
+    // 이것이 레지스터 머신의 이득이다: c = a + b 가 ADD rc ra rb 하나다
+    int Operand(const Expr& e) {
+        if (e.kind == ExprKind::Name) {
+            return Resolve(e.token).reg;
+        }
+        int reg = Allocate(e.token);
+        CompileInto(e, reg);
+        return reg;
+    }
+
+    // target 이 이름 없는 임시 레지스터인가. 그렇다면 식이 계산 도중에 target 을 써도 그것을 읽을 이름이 없다
+    bool IsTemporary(int reg) const { return reg >= static_cast<int>(locals_.size()); }
+
+    // 첫 피연산자를 둘 레지스터. target 이 임시면 거기 바로 계산해 레지스터 하나를 아끼고,
+    // 지역 변수면 따로 계산한다(x = 1 + x 에서 1 을 x 자리에 먼저 쓰면 오른쪽 x 가 망가진다)
+    int FirstOperand(const Expr& e, int target) {
+        if (e.kind != ExprKind::Name && IsTemporary(target)) {
+            CompileInto(e, target);
+            return target;
+        }
+        return Operand(e);
+    }
+
+    // 식 e 의 값을 레지스터 target 에 남기는 코드를 낸다.
+    // target 이 지역 변수면 마지막 명령 하나만 target 에 쓴다. 그래서 x = y + x 처럼 자기를 읽는 식이 안전하다
+    void CompileInto(const Expr& e, int target) {
         switch (e.kind) {
             case ExprKind::Int: LoadConstant(Value::Int(e.intValue), target, e.token); return;
             case ExprKind::Float: LoadConstant(Value::Float(e.floatValue), target, e.token); return;
@@ -100,15 +406,22 @@ private:
             case ExprKind::True: Emit(EncodeABC(Op::LoadBool, target, 1, 0), e.token); return;
             case ExprKind::False: Emit(EncodeABC(Op::LoadBool, target, 0, 0), e.token); return;
             case ExprKind::Nil: Emit(EncodeABC(Op::LoadNil, target, 0, 0), e.token); return;
+            case ExprKind::Name: {
+                int reg = Resolve(e.token).reg;
+                if (reg != target) {
+                    Emit(EncodeABC(Op::Move, target, reg, 0), e.token);
+                }
+                return;
+            }
             case ExprKind::Unary: {
-                // 피연산자를 결과 자리에 계산하고 그 자리에서 바꾼다. 임시 레지스터가 필요 없다
-                Compile(*e.left, target);
+                int mark = freeRegister_;
+                int operand = FirstOperand(*e.left, target);
                 Op op = e.token.kind == TokenKind::Minus ? Op::Neg : Op::Not;
-                Emit(EncodeABC(op, target, target, 0), e.token);
+                Emit(EncodeABC(op, target, operand, 0), e.token);
+                Release(mark);
                 return;
             }
             case ExprKind::Binary: CompileBinary(e, target); return;
-            case ExprKind::Name: Fail(e.token, "이름(변수)은 아직 지원하지 않는다");
             case ExprKind::Self: Fail(e.token, "self 는 아직 지원하지 않는다");
             case ExprKind::Ternary: Fail(e.token, "삼항 연산자는 아직 지원하지 않는다");
             case ExprKind::Call: Fail(e.token, "함수 호출은 아직 지원하지 않는다");
@@ -134,23 +447,23 @@ private:
             case TokenKind::GreaterEqual: op = Op::Le; swap = true; break;
             default: Fail(e.token, std::format("'{}' 는 아직 지원하지 않는다", e.token.text));
         }
-        // 왼쪽은 결과 자리에, 오른쪽은 임시 레지스터에 계산한다. 계산 순서는 늘 왼쪽 먼저다(swap 은 명령의 피연산자만 바꾼다)
-        Compile(*e.left, target);
-        int right = Allocate(e.token);
-        Compile(*e.right, right);
+        // 두 피연산자를 각자 레지스터에 둔다(지역 변수면 그 자리 그대로). 계산 순서는 늘 왼쪽 먼저다
+        int mark = freeRegister_;
+        int left = FirstOperand(*e.left, target);
+        int right = Operand(*e.right);
         if (swap) {
-            Emit(EncodeABC(op, target, right, target), e.token);
+            Emit(EncodeABC(op, target, right, left), e.token);
         } else {
-            Emit(EncodeABC(op, target, target, right), e.token);
+            Emit(EncodeABC(op, target, left, right), e.token);
         }
-        Free(right);
+        Release(mark);
     }
 };
 
 }  // namespace
 
-CompileResult CompileExpression(const Expr& expr, StringPool& strings, const CompileOptions& options) {
-    return ExprCompiler(strings, options).Run(expr);
+CompileResult CompileProgram(const std::vector<StmtPtr>& program, StringPool& strings, const CompileOptions& options) {
+    return Compiler(strings, options).Run(program);
 }
 
 }  // namespace loom

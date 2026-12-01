@@ -19,7 +19,8 @@ struct CompileResult {
     std::vector<Diagnostic> diagnostics;
 };
 
-// 식 하나를 "값을 계산해 돌려주는" 코드로 컴파일한다. 문자열 상수는 strings 에 인터닝한다
-CompileResult CompileExpression(const Expr& expr, StringPool& strings, const CompileOptions& options = {});
+// 맨 바깥 문장들을 Proto 하나로 컴파일한다. 끝까지 가면 nil 을 돌려준다. 문자열 상수는 strings 에 인터닝한다
+CompileResult CompileProgram(const std::vector<StmtPtr>& program, StringPool& strings,
+                             const CompileOptions& options = {});
 
 }  // namespace loom

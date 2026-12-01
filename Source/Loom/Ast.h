@@ -44,7 +44,32 @@ struct Expr {
     std::vector<ExprPtr> args; // Call 인자
 };
 
+enum class StmtKind {
+    Expr,       // print(x);  식 문장
+    Var,        // int x = 1;  var y = x;  int z;
+    Assign,     // x = 1;  x += 2;
+    Increment,  // x++;  x--;
+    Block,      // { … }
+    Return,     // return x;  return;
+};
+
+struct Stmt;
+using StmtPtr = std::unique_ptr<Stmt>;
+
+// 문장 노드 하나. 종류마다 쓰는 칸이 다르다(Docs/parser.md "문장")
+struct Stmt {
+    StmtKind kind;
+    Token token;                // 자리와 종류: Var 는 타입 키워드, Assign·Increment 는 연산자, Block 은 '{', Return 은 return
+    Token name;                 // Var 의 이름
+    ExprPtr target;             // Assign·Increment 의 대상
+    ExprPtr value;              // Expr 의 식, Var 의 초기값, Assign 의 값, Return 의 값. Var·Return 은 없을 수 있다
+    std::vector<StmtPtr> body;  // Block 안의 문장
+};
+
 // 트리를 S-식으로 찍는다. (+ 1 (* 2 3)) 처럼 괄호가 곧 구조라서 우선순위가 눈에 보인다
 std::string ToSExpr(const Expr& expr);
+
+// 문장을 S-식으로 찍는다. 블록 안의 문장은 줄을 바꿔 두 칸씩 들여 쓴다
+std::string ToSExpr(const Stmt& stmt);
 
 }  // namespace loom

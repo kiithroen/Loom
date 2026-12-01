@@ -1,8 +1,8 @@
 // loom.exe. 단계마다 하위 명령이 는다
 //   loom tokens <파일>   토큰을 한 줄에 하나씩 찍는다
-//   loom ast <파일>      "식; 식; …" 을 읽어 식마다 S-식을 찍는다
-//   loom dis <파일>      식마다 컴파일한 바이트코드를 찍는다
-//   loom run <파일>      식마다 컴파일해 돌린 값을 찍는다
+//   loom ast <파일>      맨 바깥 문장마다 S-식을 찍는다
+//   loom dis <파일>      프로그램을 컴파일한 바이트코드를 찍는다
+//   loom run <파일>      프로그램을 돌려 print 한 값과 돌려준 값을 찍는다
 
 #include <cstdio>
 #include <fstream>
@@ -66,7 +66,7 @@ int main(int argc, char** argv) {
     }
     bool hadError = false;
     if (command == "ast") {
-        std::cout << loom::DumpExpressions(source, &hadError);
+        std::cout << loom::DumpAst(source, &hadError);
     } else if (command == "dis") {
         std::cout << loom::DumpDisassembly(source, &hadError);
     } else if (command == "run") {

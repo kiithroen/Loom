@@ -1,7 +1,6 @@
 #include "Loom/Debug.h"
 
 #include <format>
-#include <functional>
 #include <vector>
 
 #include "Loom/Compiler.h"
@@ -13,73 +12,90 @@
 namespace loom {
 namespace {
 
-void AppendDiagnostics(std::string& out, const std::vector<Diagnostic>& diagnostics) {
-    for (const Diagnostic& d : diagnostics) {
-        out += std::format("오류 {}:{} {}\n", d.line, d.column, d.message);
-    }
+void AppendDiagnostic(std::string& out, const Diagnostic& d) {
+    out += std::format("오류 {}:{} {}\n", d.line, d.column, d.message);
 }
 
-// 식 문장을 하나씩 읽어 each 에 넘긴다. each 는 out 에 쓰고, 오류가 있었으면 true 를 돌려준다
-std::string ForEachExpression(std::string_view source, bool* hadError,
-                              const std::function<bool(const Expr&, std::string&)>& each) {
+// 프로그램을 끝까지 읽는다. 파싱 오류는 out 에 찍고 ok 를 false 로 둔다
+std::vector<StmtPtr> ParseAll(std::string_view source, std::string& out, bool& ok) {
     Parser parser(Lex(source));
-    std::string out;
-    bool failed = false;
-    size_t reported = 0;
-    while (!parser.AtEnd()) {
-        ExprPtr expr = parser.ExpressionStatement();
-        if (expr) {
-            failed |= each(*expr, out);
-        }
-        const std::vector<Diagnostic>& diagnostics = parser.Diagnostics();
-        AppendDiagnostics(out, std::vector<Diagnostic>(diagnostics.begin() + reported, diagnostics.end()));
-        reported = diagnostics.size();
+    std::vector<StmtPtr> program = parser.Program();
+    for (const Diagnostic& d : parser.Diagnostics()) {
+        AppendDiagnostic(out, d);
     }
-    if (hadError) {
-        *hadError = failed || !parser.Diagnostics().empty();
+    ok = parser.Diagnostics().empty();
+    return program;
+}
+
+// 파싱하고 컴파일한다. 오류면 out 에 찍고 nullptr
+std::unique_ptr<Proto> Build(std::string_view source, StringPool& strings, std::string& out) {
+    bool ok = false;
+    std::vector<StmtPtr> program = ParseAll(source, out, ok);
+    if (!ok) {
+        return nullptr;
     }
-    return out;
+    CompileResult compiled = CompileProgram(program, strings);
+    for (const Diagnostic& d : compiled.diagnostics) {
+        AppendDiagnostic(out, d);
+    }
+    return std::move(compiled.proto);
 }
 
 }  // namespace
 
-std::string DumpExpressions(std::string_view source, bool* hadError) {
-    return ForEachExpression(source, hadError, [](const Expr& expr, std::string& out) {
-        out += ToSExpr(expr) + "\n";
-        return false;
-    });
+std::string DumpAst(std::string_view source, bool* hadError) {
+    // 문장 하나를 읽을 때마다 찍어서 오류가 난 자리 사이사이에 보이게 한다
+    Parser parser(Lex(source));
+    std::string out;
+    size_t reported = 0;
+    while (!parser.AtEnd()) {
+        if (StmtPtr stmt = parser.TopLevelStatement()) {
+            out += ToSExpr(*stmt) + "\n";
+        }
+        const std::vector<Diagnostic>& diagnostics = parser.Diagnostics();
+        for (; reported < diagnostics.size(); reported++) {
+            AppendDiagnostic(out, diagnostics[reported]);
+        }
+    }
+    if (hadError) {
+        *hadError = !parser.Diagnostics().empty();
+    }
+    return out;
 }
 
 std::string DumpDisassembly(std::string_view source, bool* hadError) {
     StringPool strings;
-    return ForEachExpression(source, hadError, [&](const Expr& expr, std::string& out) {
-        out += "== " + ToSExpr(expr) + "\n";
-        CompileResult compiled = CompileExpression(expr, strings);
-        if (!compiled.proto) {
-            AppendDiagnostics(out, compiled.diagnostics);
-            return true;
-        }
-        out += Disassemble(*compiled.proto);
-        return false;
-    });
+    std::string out;
+    std::unique_ptr<Proto> proto = Build(source, strings, out);
+    if (proto) {
+        out += Disassemble(*proto);
+    }
+    if (hadError) {
+        *hadError = !proto;
+    }
+    return out;
 }
 
 std::string DumpRun(std::string_view source, bool* hadError) {
     StringPool strings;
-    return ForEachExpression(source, hadError, [&](const Expr& expr, std::string& out) {
-        CompileResult compiled = CompileExpression(expr, strings);
-        if (!compiled.proto) {
-            AppendDiagnostics(out, compiled.diagnostics);
-            return true;
-        }
-        RunResult result = Execute(*compiled.proto);
+    std::string out;
+    std::unique_ptr<Proto> proto = Build(source, strings, out);
+    bool failed = !proto;
+    if (proto) {
+        RunResult result = Execute(*proto, [&](const Value& value) {
+            out += std::format("{} {}\n", TypeName(value.type), Repr(value));
+        });
         if (!result.ok) {
-            AppendDiagnostics(out, {result.error});
-            return true;
+            AppendDiagnostic(out, result.error);
+            failed = true;
+        } else if (result.value.type != ValueType::Nil) {
+            out += std::format("반환 {} {}\n", TypeName(result.value.type), Repr(result.value));
         }
-        out += std::format("{} {}\n", TypeName(result.value.type), Repr(result.value));
-        return false;
-    });
+    }
+    if (hadError) {
+        *hadError = failed;
+    }
+    return out;
 }
 
 }  // namespace loom

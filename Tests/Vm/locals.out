@@ -1,0 +1,22 @@
+int 3
+int 23
+int 18
+int 17
+int 20
+string "이름표"
+float 1.5
+반환 int 17
+---
+float 1.0
+float 7.0
+float 3.5
+float 4.5
+float 3.0
+---
+int 0
+float 0.0
+bool false
+string ""
+---
+string "문자열"
+오류 53:9 int 변수에 넣을 수 없는 값이다: string

@@ -10,14 +10,17 @@
 
 namespace loom {
 
-// 토큰 배열을 AST 로 만든다. 식은 Pratt 파서로 읽는다(Docs/parser.md).
-// 오류가 나면 진단을 남기고 다음 문장 경계(';')까지 건너뛰어 이어 간다
+// 토큰 배열을 AST 로 만든다. 문장은 재귀 하강으로, 식은 Pratt 파서로 읽는다(Docs/parser.md).
+// 오류가 나면 진단을 남기고 다음 문장 경계까지 건너뛰어 이어 간다
 class Parser {
 public:
     explicit Parser(std::vector<Token> tokens);
 
-    // "식;" 하나를 읽는다. 오류면 nullptr 이고, 진단을 남긴 뒤 다음 ';' 뒤까지 건너뛴 상태다
-    ExprPtr ExpressionStatement();
+    // 맨 바깥 문장 하나를 읽는다. 오류면 nullptr 이고, 진단을 남긴 뒤 다음 문장 경계까지 건너뛴 상태다
+    StmtPtr TopLevelStatement();
+
+    // 파일 끝까지 읽는다. 오류가 난 문장은 빠진다
+    std::vector<StmtPtr> Program();
 
     bool AtEnd() const;
     const std::vector<Diagnostic>& Diagnostics() const { return diagnostics_; }
@@ -36,6 +39,14 @@ private:
     const Token& Expect(TokenKind kind, std::string_view what);
     [[noreturn]] void Fail(const Token& at, std::string message);
     void Synchronize();
+
+    StmtPtr Statement();  // 문장 하나. 오류를 잡아 복구하고 nullptr
+    StmtPtr ParseStatement();
+    StmtPtr ParseBlock();
+    StmtPtr ParseVar();
+    StmtPtr ParseReturn();
+    StmtPtr ParseSimpleStatement();
+    void RequireAssignable(const Expr& target);
 
     ExprPtr ParseExpr(int minPrecedence);
     ExprPtr ParsePrefix();
