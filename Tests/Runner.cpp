@@ -1,6 +1,6 @@
 // 골든 테스트 러너. Tests/<단계>/*.loom 마다 출력을 만들어 옆의 기대 파일과 글자 그대로 비교한다.
 //   Tests/Lexer/foo.loom  →  Tests/Lexer/foo.tokens
-// 파일 안에 "---" 만 있는 줄이 있으면 그 줄로 사례를 나눠 따로 돌리고, 출력도 "---" 줄로 이어 붙인다
+// 파일 안에 "---" 만 있는 줄이 있으면 그 줄로 사례를 나눠 따로 돌리고, 출력도 "---" 줄로 이어 붙인다(loom::ForEachCase)
 // 다르면 지금 출력을 foo.actual 로 남긴다. --update 를 주면 기대 파일을 지금 출력으로 다시 쓴다(쓴 뒤 눈으로 확인한다)
 
 #include <algorithm>
@@ -29,6 +29,8 @@ struct Suite {
     const char* folder;     // Tests 아래 폴더
     const char* extension;  // 기대 파일 확장자
     std::function<std::string(const std::string&)> run;
+    const char* label = nullptr;  // 결과 줄에 폴더 대신 보일 이름
+    bool update = true;           // --update 때 기대 파일을 쓰는가. 같은 기대 파일을 다른 방법으로 다시 확인하는 묶음은 쓰지 않는다
 };
 
 std::string ReadAll(const fs::path& path) {
@@ -53,50 +55,10 @@ std::string NormalizeNewlines(std::string text) {
     return text;
 }
 
-// "---" 줄로 사례를 나눈다. 사례마다 원문 전체 길이를 두고 다른 사례의 줄은 빈 줄로 바꾼다.
-// 그래야 오류 메시지의 줄 번호가 파일의 줄 번호와 같다
-std::vector<std::string> SplitCases(const std::string& source) {
-    std::vector<std::string> lines;
-    std::istringstream stream(source);
-    for (std::string line; std::getline(stream, line);) {
-        if (!line.empty() && line.back() == '\r') {
-            line.pop_back();
-        }
-        lines.push_back(line);
-    }
-    std::vector<size_t> separators;
-    for (size_t i = 0; i < lines.size(); i++) {
-        if (lines[i] == "---") {
-            separators.push_back(i);
-        }
-    }
-    if (separators.empty()) {
-        return {source};
-    }
-    std::vector<std::string> cases;
-    size_t begin = 0;
-    separators.push_back(lines.size());
-    for (size_t end : separators) {
-        std::string text;
-        for (size_t i = 0; i < lines.size(); i++) {
-            text += (i >= begin && i < end ? lines[i] : std::string()) + "\n";
-        }
-        cases.push_back(text);
-        begin = end + 1;
-    }
-    return cases;
-}
-
-std::string RunCases(const Suite& suite, const std::string& source) {
-    std::string out;
-    std::vector<std::string> cases = SplitCases(source);
-    for (size_t i = 0; i < cases.size(); i++) {
-        if (i > 0) {
-            out += "---\n";
-        }
-        out += suite.run(cases[i]);
-    }
-    return out;
+loom::CompileOptions NoFold() {
+    loom::CompileOptions options;
+    options.foldConstants = false;
+    return options;
 }
 
 // 처음 다른 줄 번호(1 부터)
@@ -127,7 +89,10 @@ int main(int argc, char** argv) {
         {"Lexer", ".tokens", [](const std::string& source) { return loom::DumpTokens(loom::Lex(source)); }},
         {"Parser", ".ast", [](const std::string& source) { return loom::DumpAst(source); }},
         {"Compiler", ".dis", [](const std::string& source) { return loom::DumpDisassembly(source); }},
-        {"Vm", ".out", [](const std::string& source) { return loom::DumpRun(source); }},
+        // Vm 은 상수 접기를 끄고 돌려 VM 의 명령을 거치게 하고, 켜고 한 번 더 돌려 같은 기대 파일과 견준다.
+        // 두 번째가 통과하면 접은 결과(컴파일 타임)와 실행 결과(VM)가 같다는 뜻이다
+        {"Vm", ".out", [](const std::string& source) { return loom::DumpRun(source, nullptr, NoFold()); }},
+        {"Vm", ".out", [](const std::string& source) { return loom::DumpRun(source); }, "Vm(접기)", false},
     };
 
     int passed = 0;
@@ -144,13 +109,16 @@ int main(int argc, char** argv) {
         std::sort(inputs.begin(), inputs.end());
 
         for (const fs::path& input : inputs) {
-            std::string actual = RunCases(suite, ReadAll(input));
+            std::string actual = loom::ForEachCase(ReadAll(input), suite.run);
             fs::path expectedPath = input;
             expectedPath.replace_extension(suite.extension);
             fs::path actualPath = input;
             actualPath.replace_extension(".actual");
-            std::string name = std::string(suite.folder) + "/" + input.filename().string();
+            std::string name = std::string(suite.label ? suite.label : suite.folder) + "/" + input.filename().string();
 
+            if (update && !suite.update) {
+                continue;
+            }
             if (update) {
                 WriteAll(expectedPath, actual);
                 fs::remove(actualPath);

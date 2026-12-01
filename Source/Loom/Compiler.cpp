@@ -4,7 +4,10 @@
 #include <cmath>
 #include <format>
 #include <stdexcept>
+#include <optional>
 #include <string_view>
+
+#include "Loom/Operations.h"
 
 namespace loom {
 namespace {
@@ -73,6 +76,29 @@ Op CompoundOp(TokenKind kind) {
         case TokenKind::MinusEqual: return Op::Sub;
         case TokenKind::StarEqual: return Op::Mul;
         default: return Op::Div;
+    }
+}
+
+struct BinaryOp {
+    Op op;
+    bool swap;  // a > b 는 b < a 로, a >= b 는 b <= a 로 낸다. 명령이 LT·LE 둘뿐이다
+};
+
+// 이항 연산자 토큰 → 명령. 아직 컴파일하지 않는 연산자(&& ||)면 없다
+std::optional<BinaryOp> BinaryOperator(TokenKind kind) {
+    switch (kind) {
+        case TokenKind::Plus: return BinaryOp{Op::Add, false};
+        case TokenKind::Minus: return BinaryOp{Op::Sub, false};
+        case TokenKind::Star: return BinaryOp{Op::Mul, false};
+        case TokenKind::Slash: return BinaryOp{Op::Div, false};
+        case TokenKind::Percent: return BinaryOp{Op::Mod, false};
+        case TokenKind::EqualEqual: return BinaryOp{Op::Eq, false};
+        case TokenKind::BangEqual: return BinaryOp{Op::Ne, false};
+        case TokenKind::Less: return BinaryOp{Op::Lt, false};
+        case TokenKind::LessEqual: return BinaryOp{Op::Le, false};
+        case TokenKind::Greater: return BinaryOp{Op::Lt, true};
+        case TokenKind::GreaterEqual: return BinaryOp{Op::Le, true};
+        default: return std::nullopt;
     }
 }
 
@@ -161,6 +187,15 @@ private:
 
     void LoadConstant(const Value& value, int target, const Token& at) {
         Emit(EncodeABx(Op::LoadK, target, Constant(value, at)), at);
+    }
+
+    // 컴파일 타임에 아는 값을 레지스터에 싣는다. nil·bool 은 상수 표를 안 쓰는 명령이 있다
+    void LoadValue(const Value& value, int target, const Token& at) {
+        switch (value.type) {
+            case ValueType::Nil: Emit(EncodeABC(Op::LoadNil, target, 0, 0), at); return;
+            case ValueType::Bool: Emit(EncodeABC(Op::LoadBool, target, value.boolean ? 1 : 0, 0), at); return;
+            default: LoadConstant(value, target, at); return;
+        }
     }
 
     // ---- 이름 ---------------------------------------------------------------------------------------------------
@@ -304,10 +339,13 @@ private:
 
     // 값을 지역 변수의 레지스터에 바로 계산한다. MOVE 가 필요 없다
     void Store(const Local& local, const Expr& value) {
-        // float 변수에 정수 리터럴: 컴파일 타임에 실수 상수로 바꿔 넣는다
-        if (local.declared == StaticType::Float && value.kind == ExprKind::Int) {
-            LoadConstant(Value::Float(static_cast<double>(value.intValue)), local.reg, value.token);
-            return;
+        // float 변수에 정수 상수(1, 1 / 60): 컴파일 타임에 실수 상수로 바꿔 넣는다
+        if (local.declared == StaticType::Float) {
+            std::optional<Value> constant = ConstantValue(value);
+            if (constant && constant->type == ValueType::Int) {
+                LoadConstant(Value::Float(static_cast<double>(constant->integer)), local.reg, value.token);
+                return;
+            }
         }
         CompileInto(value, local.reg);
         CheckStored(local, TypeOf(value), value.token);
@@ -362,6 +400,60 @@ private:
         }
     }
 
+    // ---- 상수 접기 ------------------------------------------------------------------------------------------------
+
+    // 식이 컴파일 타임에 값을 아는 상수 식이면 그 값. 리터럴과, 피연산자가 모두 상수인 단항·이항 연산이다.
+    // 계산은 VM 과 같은 함수(Operations.cpp)로 한다. 실행하면 반드시 실패하는 식(1 / 0)은 여기서 컴파일 오류가 된다
+    std::optional<Value> ConstantValue(const Expr& e) {
+        switch (e.kind) {
+            case ExprKind::Int: return Value::Int(e.intValue);
+            case ExprKind::Float: return Value::Float(e.floatValue);
+            // 초 리터럴은 여기서 틱 정수가 된다. 런타임에는 단위가 없다
+            case ExprKind::Seconds: return Value::Int(std::llround(e.floatValue * options_.tickRate));
+            case ExprKind::String: return Value::String(strings_.Intern(e.stringValue));
+            case ExprKind::True: return Value::Bool(true);
+            case ExprKind::False: return Value::Bool(false);
+            case ExprKind::Nil: return Value::Nil();
+            case ExprKind::Unary: {
+                if (!options_.foldConstants) {
+                    return std::nullopt;
+                }
+                std::optional<Value> operand = ConstantValue(*e.left);
+                if (!operand) {
+                    return std::nullopt;
+                }
+                Value result;
+                Op op = e.token.kind == TokenKind::Minus ? Op::Neg : Op::Not;
+                if (std::optional<std::string> error = EvaluateUnary(op, *operand, result)) {
+                    Fail(e.token, *error);
+                }
+                return result;
+            }
+            case ExprKind::Binary: {
+                std::optional<BinaryOp> binary = BinaryOperator(e.token.kind);
+                if (!options_.foldConstants || !binary) {
+                    return std::nullopt;
+                }
+                std::optional<Value> left = ConstantValue(*e.left);
+                if (!left) {
+                    return std::nullopt;
+                }
+                std::optional<Value> right = ConstantValue(*e.right);
+                if (!right) {
+                    return std::nullopt;
+                }
+                Value result;
+                const Value& a = binary->swap ? *right : *left;
+                const Value& b = binary->swap ? *left : *right;
+                if (std::optional<std::string> error = EvaluateBinary(binary->op, a, b, result)) {
+                    Fail(e.token, *error);
+                }
+                return result;
+            }
+            default: return std::nullopt;
+        }
+    }
+
     // ---- 식 -----------------------------------------------------------------------------------------------------
 
     // 식의 값이 든 레지스터를 돌려준다. 지역 변수면 그 레지스터 그대로(명령 없음), 아니면 새 임시에 계산한다.
@@ -391,21 +483,19 @@ private:
     // 식 e 의 값을 레지스터 target 에 남기는 코드를 낸다.
     // target 이 지역 변수면 마지막 명령 하나만 target 에 쓴다. 그래서 x = y + x 처럼 자기를 읽는 식이 안전하다
     void CompileInto(const Expr& e, int target) {
+        // 상수 식은 계산한 값 하나를 싣는다. 10 * 60 * 60 은 LOADK 36000 하나다
+        if (std::optional<Value> constant = ConstantValue(e)) {
+            LoadValue(*constant, target, e.token);
+            return;
+        }
         switch (e.kind) {
-            case ExprKind::Int: LoadConstant(Value::Int(e.intValue), target, e.token); return;
-            case ExprKind::Float: LoadConstant(Value::Float(e.floatValue), target, e.token); return;
-            case ExprKind::Seconds: {
-                // 초 리터럴은 여기서 틱 정수가 된다. 런타임에는 단위가 없다
-                int64_t ticks = std::llround(e.floatValue * options_.tickRate);
-                LoadConstant(Value::Int(ticks), target, e.token);
-                return;
-            }
+            case ExprKind::Int:
+            case ExprKind::Float:
+            case ExprKind::Seconds:
             case ExprKind::String:
-                LoadConstant(Value::String(strings_.Intern(e.stringValue)), target, e.token);
-                return;
-            case ExprKind::True: Emit(EncodeABC(Op::LoadBool, target, 1, 0), e.token); return;
-            case ExprKind::False: Emit(EncodeABC(Op::LoadBool, target, 0, 0), e.token); return;
-            case ExprKind::Nil: Emit(EncodeABC(Op::LoadNil, target, 0, 0), e.token); return;
+            case ExprKind::True:
+            case ExprKind::False:
+            case ExprKind::Nil: throw std::logic_error("리터럴은 상수 접기에서 처리했어야 한다");
             case ExprKind::Name: {
                 int reg = Resolve(e.token).reg;
                 if (reg != target) {
@@ -431,22 +521,12 @@ private:
     }
 
     void CompileBinary(const Expr& e, int target) {
-        Op op = Op::Add;
-        bool swap = false;  // a > b 는 b < a 로, a >= b 는 b <= a 로 낸다. 명령이 LT·LE 둘뿐이다
-        switch (e.token.kind) {
-            case TokenKind::Plus: op = Op::Add; break;
-            case TokenKind::Minus: op = Op::Sub; break;
-            case TokenKind::Star: op = Op::Mul; break;
-            case TokenKind::Slash: op = Op::Div; break;
-            case TokenKind::Percent: op = Op::Mod; break;
-            case TokenKind::EqualEqual: op = Op::Eq; break;
-            case TokenKind::BangEqual: op = Op::Ne; break;
-            case TokenKind::Less: op = Op::Lt; break;
-            case TokenKind::LessEqual: op = Op::Le; break;
-            case TokenKind::Greater: op = Op::Lt; swap = true; break;
-            case TokenKind::GreaterEqual: op = Op::Le; swap = true; break;
-            default: Fail(e.token, std::format("'{}' 는 아직 지원하지 않는다", e.token.text));
+        std::optional<BinaryOp> binary = BinaryOperator(e.token.kind);
+        if (!binary) {
+            Fail(e.token, std::format("'{}' 는 아직 지원하지 않는다", e.token.text));
         }
+        Op op = binary->op;
+        bool swap = binary->swap;
         // 두 피연산자를 각자 레지스터에 둔다(지역 변수면 그 자리 그대로). 계산 순서는 늘 왼쪽 먼저다
         int mark = freeRegister_;
         int left = FirstOperand(*e.left, target);

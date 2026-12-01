@@ -19,6 +19,7 @@ add_library(loom_core STATIC
     Source/Loom/Opcode.cpp
     Source/Loom/Compiler.cpp
     Source/Loom/Disassembler.cpp
+    Source/Loom/Operations.cpp
     Source/Loom/Vm.cpp
     Source/Loom/Debug.cpp
 )

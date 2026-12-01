@@ -28,13 +28,14 @@ std::vector<StmtPtr> ParseAll(std::string_view source, std::string& out, bool& o
 }
 
 // 파싱하고 컴파일한다. 오류면 out 에 찍고 nullptr
-std::unique_ptr<Proto> Build(std::string_view source, StringPool& strings, std::string& out) {
+std::unique_ptr<Proto> Build(std::string_view source, StringPool& strings, std::string& out,
+                             const CompileOptions& options) {
     bool ok = false;
     std::vector<StmtPtr> program = ParseAll(source, out, ok);
     if (!ok) {
         return nullptr;
     }
-    CompileResult compiled = CompileProgram(program, strings);
+    CompileResult compiled = CompileProgram(program, strings, options);
     for (const Diagnostic& d : compiled.diagnostics) {
         AppendDiagnostic(out, d);
     }
@@ -63,10 +64,10 @@ std::string DumpAst(std::string_view source, bool* hadError) {
     return out;
 }
 
-std::string DumpDisassembly(std::string_view source, bool* hadError) {
+std::string DumpDisassembly(std::string_view source, bool* hadError, const CompileOptions& options) {
     StringPool strings;
     std::string out;
-    std::unique_ptr<Proto> proto = Build(source, strings, out);
+    std::unique_ptr<Proto> proto = Build(source, strings, out, options);
     if (proto) {
         out += Disassemble(*proto);
     }
@@ -76,10 +77,10 @@ std::string DumpDisassembly(std::string_view source, bool* hadError) {
     return out;
 }
 
-std::string DumpRun(std::string_view source, bool* hadError) {
+std::string DumpRun(std::string_view source, bool* hadError, const CompileOptions& options) {
     StringPool strings;
     std::string out;
-    std::unique_ptr<Proto> proto = Build(source, strings, out);
+    std::unique_ptr<Proto> proto = Build(source, strings, out, options);
     bool failed = !proto;
     if (proto) {
         RunResult result = Execute(*proto, [&](const Value& value) {
@@ -94,6 +95,51 @@ std::string DumpRun(std::string_view source, bool* hadError) {
     }
     if (hadError) {
         *hadError = failed;
+    }
+    return out;
+}
+
+}  // namespace loom
+
+namespace loom {
+
+std::string ForEachCase(std::string_view source, const std::function<std::string(const std::string&)>& dump) {
+    std::vector<std::string> lines;
+    size_t start = 0;
+    while (start < source.size()) {
+        size_t end = source.find('\n', start);
+        if (end == std::string_view::npos) {
+            end = source.size();
+        }
+        std::string line(source.substr(start, end - start));
+        if (!line.empty() && line.back() == '\r') {
+            line.pop_back();
+        }
+        lines.push_back(line);
+        start = end + 1;
+    }
+    std::vector<size_t> separators;
+    for (size_t i = 0; i < lines.size(); i++) {
+        if (lines[i] == "---") {
+            separators.push_back(i);
+        }
+    }
+    if (separators.empty()) {
+        return dump(std::string(source));
+    }
+    separators.push_back(lines.size());
+    std::string out;
+    size_t begin = 0;
+    for (size_t end : separators) {
+        std::string text;
+        for (size_t i = 0; i < lines.size(); i++) {
+            text += (i >= begin && i < end ? lines[i] : std::string()) + "\n";
+        }
+        if (begin > 0) {
+            out += "---\n";
+        }
+        out += dump(text);
+        begin = end + 1;
     }
     return out;
 }

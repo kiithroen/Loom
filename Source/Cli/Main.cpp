@@ -3,9 +3,11 @@
 //   loom ast <파일>      맨 바깥 문장마다 S-식을 찍는다
 //   loom dis <파일>      프로그램을 컴파일한 바이트코드를 찍는다
 //   loom run <파일>      프로그램을 돌려 print 한 값과 돌려준 값을 찍는다
+// dis·run 은 파일 앞에 --no-fold 를 주면 상수 접기를 끈다(접은 것과 안 접은 것을 견줘 볼 때)
 
 #include <cstdio>
 #include <fstream>
+#include <functional>
 #include <iostream>
 #include <sstream>
 #include <string>
@@ -33,7 +35,7 @@ bool ReadSource(const char* path, std::string& out) {
 }
 
 int Usage() {
-    std::fputs("사용법: loom tokens <파일>\n", stderr);
+    std::fputs("사용법: loom tokens|ast|dis|run [--no-fold] <파일>\n", stderr);
     return 2;
 }
 
@@ -44,13 +46,21 @@ int main(int argc, char** argv) {
     // 콘솔이 한국어 메시지를 UTF-8 로 보이게 한다
     SetConsoleOutputCP(CP_UTF8);
 #endif
-    if (argc != 3) {
+    if (argc < 3) {
         return Usage();
     }
     std::string command = argv[1];
+    loom::CompileOptions options;
+    int fileArg = 2;
+    if (argc == 4 && std::string(argv[2]) == "--no-fold") {
+        options.foldConstants = false;
+        fileArg = 3;
+    } else if (argc != 3) {
+        return Usage();
+    }
     std::string source;
-    if (!ReadSource(argv[2], source)) {
-        std::fprintf(stderr, "파일을 열 수 없다: %s\n", argv[2]);
+    if (!ReadSource(argv[fileArg], source)) {
+        std::fprintf(stderr, "파일을 열 수 없다: %s\n", argv[fileArg]);
         return 1;
     }
 
@@ -64,15 +74,23 @@ int main(int argc, char** argv) {
         }
         return 0;
     }
-    bool hadError = false;
+    // 테스트 파일처럼 "---" 줄로 사례를 나눈 파일도 그대로 열 수 있다
+    std::function<std::string(std::string_view, bool*)> dump;
     if (command == "ast") {
-        std::cout << loom::DumpAst(source, &hadError);
+        dump = [](std::string_view text, bool* error) { return loom::DumpAst(text, error); };
     } else if (command == "dis") {
-        std::cout << loom::DumpDisassembly(source, &hadError);
+        dump = [&](std::string_view text, bool* error) { return loom::DumpDisassembly(text, error, options); };
     } else if (command == "run") {
-        std::cout << loom::DumpRun(source, &hadError);
+        dump = [&](std::string_view text, bool* error) { return loom::DumpRun(text, error, options); };
     } else {
         return Usage();
     }
-    return hadError ? 1 : 0;
+    bool anyError = false;
+    std::cout << loom::ForEachCase(source, [&](const std::string& text) {
+        bool error = false;
+        std::string out = dump(text, &error);
+        anyError |= error;
+        return out;
+    });
+    return anyError ? 1 : 0;
 }

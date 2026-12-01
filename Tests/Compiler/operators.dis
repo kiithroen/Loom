@@ -1,61 +1,58 @@
-레지스터 2, 상수 2
-0000  2:8    LOADK     r0 k0       ; 1
-0001  2:12   LOADK     r1 k1       ; 2
-0002  2:10   LT        r0 r0 r1
-0003  2:1    RETURN    r0
-0004  2:1    LOADNIL   r0
-0005  2:1    RETURN    r0
----
-레지스터 2, 상수 2
-0000  4:8    LOADK     r0 k0       ; 1
-0001  4:12   LOADK     r1 k1       ; 2
-0002  4:10   LT        r0 r1 r0
-0003  4:1    RETURN    r0
-0004  4:1    LOADNIL   r0
-0005  4:1    RETURN    r0
----
-레지스터 2, 상수 2
-0000  6:8    LOADK     r0 k0       ; 1
-0001  6:13   LOADK     r1 k1       ; 2
-0002  6:10   LE        r0 r1 r0
-0003  6:1    RETURN    r0
-0004  6:1    LOADNIL   r0
-0005  6:1    RETURN    r0
----
-레지스터 2, 상수 2
-0000  8:8    LOADK     r0 k0       ; 1
-0001  8:13   LOADK     r1 k1       ; 2
-0002  8:10   NE        r0 r0 r1
-0003  8:1    RETURN    r0
-0004  8:1    LOADNIL   r0
-0005  8:1    RETURN    r0
----
-레지스터 2, 상수 2
-0000  10:8   LOADK     r0 k0       ; 7
-0001  10:12  LOADK     r1 k1       ; 3
-0002  10:10  MOD       r0 r0 r1
-0003  10:1   RETURN    r0
-0004  10:1   LOADNIL   r0
-0005  10:1   RETURN    r0
+레지스터 3, 상수 2
+0000  2:9    LOADK     r0 k0       ; 1
+0001  2:20   LOADK     r1 k1       ; 2
+0002  3:10   LT        r2 r0 r1
+0003  3:1    RETURN    r2
+0004  3:1    LOADNIL   r2
+0005  3:1    RETURN    r2
 ---
 레지스터 3, 상수 2
-0000  12:9   LOADK     r0 k0       ; "a"
-0001  12:16  LOADK     r1 k1       ; "b"
-0002  12:13  EQ        r0 r0 r1
-0003  12:25  LOADK     r1 k0       ; "a"
-0004  12:32  LOADK     r2 k0       ; "a"
-0005  12:29  EQ        r1 r1 r2
-0006  12:21  EQ        r0 r0 r1
-0007  12:1   RETURN    r0
-0008  12:1   LOADNIL   r0
-0009  12:1   RETURN    r0
+0000  5:9    LOADK     r0 k0       ; 1
+0001  5:20   LOADK     r1 k1       ; 2
+0002  6:10   LT        r2 r1 r0
+0003  6:1    RETURN    r2
+0004  6:1    LOADNIL   r2
+0005  6:1    RETURN    r2
 ---
-레지스터 2, 상수 3
-0000  14:8   LOADK     r0 k0       ; 30
-0001  14:15  LOADK     r1 k1       ; 120
-0002  14:13  ADD       r0 r0 r1
-0003  14:20  LOADK     r1 k2       ; 96
-0004  14:18  ADD       r0 r0 r1
-0005  14:1   RETURN    r0
-0006  14:1   LOADNIL   r0
-0007  14:1   RETURN    r0
+레지스터 3, 상수 2
+0000  8:9    LOADK     r0 k0       ; 1
+0001  8:20   LOADK     r1 k1       ; 2
+0002  9:10   LE        r2 r1 r0
+0003  9:1    RETURN    r2
+0004  9:1    LOADNIL   r2
+0005  9:1    RETURN    r2
+---
+레지스터 3, 상수 2
+0000  11:9   LOADK     r0 k0       ; 1
+0001  11:20  LOADK     r1 k1       ; 2
+0002  12:10  NE        r2 r0 r1
+0003  12:1   RETURN    r2
+0004  12:1   LOADNIL   r2
+0005  12:1   RETURN    r2
+---
+레지스터 3, 상수 2
+0000  14:9   LOADK     r0 k0       ; 7
+0001  15:12  LOADK     r2 k1       ; 3
+0002  15:10  MOD       r1 r0 r2
+0003  15:1   RETURN    r1
+0004  15:1   LOADNIL   r1
+0005  15:1   RETURN    r1
+---
+레지스터 5, 상수 2
+0000  17:12  LOADK     r0 k0       ; "a"
+0001  17:28  LOADK     r1 k1       ; "b"
+0002  18:11  EQ        r2 r0 r1
+0003  18:26  LOADK     r4 k0       ; "a"
+0004  18:23  EQ        r3 r0 r4
+0005  18:17  EQ        r2 r2 r3
+0006  18:1   RETURN    r2
+0007  18:1   LOADNIL   r2
+0008  18:1   RETURN    r2
+---
+레지스터 3, 상수 2
+0000  20:9   LOADK     r0 k0       ; 0
+0001  21:12  LOADK     r2 k1       ; 30
+0002  21:10  ADD       r1 r0 r2
+0003  21:1   RETURN    r1
+0004  21:1   LOADNIL   r1
+0005  21:1   RETURN    r1

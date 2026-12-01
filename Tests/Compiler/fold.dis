@@ -1,0 +1,78 @@
+레지스터 1, 상수 1
+0000  2:16   LOADK     r0 k0       ; 36000
+0001  2:1    RETURN    r0
+0002  2:1    LOADNIL   r0
+0003  2:1    RETURN    r0
+---
+레지스터 1, 상수 1
+0000  4:8    LOADK     r0 k0       ; -4
+0001  4:1    RETURN    r0
+0002  4:1    LOADNIL   r0
+0003  4:1    RETURN    r0
+---
+레지스터 1, 상수 1
+0000  7:10   LOADK     r0 k0       ; 0
+0001  7:1    RETURN    r0
+0002  7:1    LOADNIL   r0
+0003  7:1    RETURN    r0
+---
+레지스터 1, 상수 1
+0000  9:12   LOADK     r0 k0       ; 0.016666666666666666
+0001  9:1    RETURN    r0
+0002  9:1    LOADNIL   r0
+0003  9:1    RETURN    r0
+---
+레지스터 2, 상수 1
+0000  12:13  LOADK     r0 k0       ; 0.0
+0001  13:1   RETURN    r0
+0002  13:1   LOADNIL   r1
+0003  13:1   RETURN    r1
+---
+레지스터 1, 상수 1
+0000  15:13  LOADK     r0 k0       ; 150
+0001  15:1   RETURN    r0
+0002  15:1   LOADNIL   r0
+0003  15:1   RETURN    r0
+---
+레지스터 1, 상수 0
+0000  17:14  LOADBOOL  r0 true
+0001  17:1   RETURN    r0
+0002  17:1   LOADNIL   r0
+0003  17:1   RETURN    r0
+---
+레지스터 1, 상수 0
+0000  19:12  LOADBOOL  r0 true
+0001  19:1   RETURN    r0
+0002  19:1   LOADNIL   r0
+0003  19:1   RETURN    r0
+---
+레지스터 4, 상수 3
+0000  22:9   LOADK     r0 k0       ; 5
+0001  23:11  LOADK     r1 k1       ; 3
+0002  23:16  MUL       r1 r1 r0
+0003  23:29  LOADK     r3 k2       ; 6
+0004  23:24  MUL       r2 r0 r3
+0005  23:20  ADD       r1 r1 r2
+0006  23:1   RETURN    r1
+0007  23:1   LOADNIL   r1
+0008  23:1   RETURN    r1
+---
+레지스터 3, 상수 3
+0000  26:9   LOADK     r0 k0       ; 5
+0001  27:12  LOADK     r2 k1       ; 2
+0002  27:10  MUL       r1 r0 r2
+0003  27:16  LOADK     r2 k2       ; 3
+0004  27:14  MUL       r1 r1 r2
+0005  27:1   RETURN    r1
+0006  27:1   LOADNIL   r1
+0007  27:1   RETURN    r1
+---
+오류 30:10 정수를 0으로 나눴다
+---
+오류 33:15 정수를 0으로 나눴다
+---
+오류 35:12 계산할 수 없다: string - int
+---
+오류 37:8 계산할 수 없다: -string
+---
+오류 39:8 '!' 는 bool 에만 쓴다(받은 값: int)

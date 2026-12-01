@@ -92,6 +92,9 @@ for (size_t pc = 0;; pc++) {
 
 ## 연산 규칙
 
+규칙은 [`Source/Loom/Operations.cpp`](../Source/Loom/Operations.cpp) 한 곳에만 있다. VM 의 산술·비교 명령과 컴파일러의 상수 접기([`compiler.md`](compiler.md))가
+같은 함수를 부르므로, 컴파일 타임에 미리 계산한 값과 실행해서 얻은 값이 늘 같다.
+
 | 연산 | 규칙 |
 |---|---|
 | `+ - * / %` | 둘 다 정수면 정수, 하나라도 실수면 실수 |

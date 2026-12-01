@@ -1,19 +1,17 @@
 레지스터 6, 상수 3
-0000  2:9    LOADK     r0 k0       ; 1
-0001  2:13   LOADK     r1 k1       ; 2
-0002  2:11   ADD       r0 r0 r1
-0003  3:11   LOADK     r1 k2       ; 1.0
-0004  4:9    LOADK     r2 k1       ; 2
-0005  4:7    DIV       r1 r1 r2
-0006  5:13   LOADK     r3 k1       ; 2
-0007  5:11   MUL       r2 r0 r3
-0008  6:9    MOVE      r3 r2
-0009  6:9    CHECK     r3 int
-0010  7:11   MOVE      r4 r0
-0011  7:11   CHECK     r4 float
-0012  8:1    RETURN    r4
-0013  8:1    LOADNIL   r5
-0014  8:1    RETURN    r5
+0000  2:11   LOADK     r0 k0       ; 3
+0001  3:11   LOADK     r1 k1       ; 1.0
+0002  4:9    LOADK     r2 k2       ; 2
+0003  4:7    DIV       r1 r1 r2
+0004  5:13   LOADK     r3 k2       ; 2
+0005  5:11   MUL       r2 r0 r3
+0006  6:9    MOVE      r3 r2
+0007  6:9    CHECK     r3 int
+0008  7:11   MOVE      r4 r0
+0009  7:11   CHECK     r4 float
+0010  8:1    RETURN    r4
+0011  8:1    LOADNIL   r5
+0012  8:1    RETURN    r5
 ---
 오류 11:9 int 변수에 넣을 수 없는 값이다: string
 오류 12:11 float 변수에 넣을 수 없는 값이다: bool

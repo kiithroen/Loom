@@ -12,6 +12,7 @@ namespace loom {
 
 struct CompileOptions {
     int tickRate = 60;  // 초 리터럴(0.5s)을 틱으로 바꿀 때 곱한다
+    bool foldConstants = true;  // 상수 식을 컴파일 타임에 계산한다. 끄면 VM 이 계산한다(loom dis --no-fold, 테스트)
 };
 
 struct CompileResult {

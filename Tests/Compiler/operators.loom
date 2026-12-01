@@ -1,14 +1,21 @@
-// 연산자마다 나오는 명령. > 와 >= 는 피연산자를 바꾼 LT·LE 다
-return 1 < 2;
+// 연산자마다 나오는 명령. > 와 >= 는 피연산자를 바꾼 LT·LE 다. 상수끼리면 접히므로 지역 변수를 쓴다
+int a = 1; int b = 2;
+return a < b;
 ---
-return 1 > 2;
+int a = 1; int b = 2;
+return a > b;
 ---
-return 1 >= 2;
+int a = 1; int b = 2;
+return a >= b;
 ---
-return 1 != 2;
+int a = 1; int b = 2;
+return a != b;
 ---
-return 7 % 3;
+int a = 7;
+return a % 3;
 ---
-return ("a" == "b") == ("a" == "a");
+string s = "a"; string t = "b";
+return (s == t) == (s == "a");
 ---
-return 0.5s + 2s + 1.6s;
+int t = 0;
+return t + 0.5s;
