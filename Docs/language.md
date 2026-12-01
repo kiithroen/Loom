@@ -21,32 +21,38 @@
 ```
 script KickableGate : GameObject
 {
-    int attempts = 0
-    bool locked = true
+    int attempts = 0;
+    bool locked = true;
 
     initial state Closed
     {
-        enter { Animate("locked-idle") }
+        enter { Animate("locked-idle"); }
 
         on Kicked
         {
             if (locked)
             {
-                attempts++
-                WaitAnimate("kick-failure")
-                go Closed
+                attempts++;
+                WaitAnimate("kick-failure");
+                go Closed;
             }
-            WaitAnimate("kick-success")
-            go Open
+            WaitAnimate("kick-success");
+            go Open;
         }
     }
 
     state Open
     {
-        enter { Animate(tag.OpenAnim) }
+        enter { Animate(tag.OpenAnim); }
     }
 }
 ```
+
+## 문법
+
+정한 것만 적는다.
+
+- **문장은 세미콜론으로 끝난다.** C# 과 같다. 블록(`{ }`)으로 끝나는 문장(`if`, `while`, `state`, 핸들러)에는 붙이지 않는다
 
 ## 값과 타입
 
@@ -70,7 +76,6 @@ script KickableGate : GameObject
 
 ## 정하지 않은 것
 
-- 세미콜론을 쓸지
 - 시그널이 켜진 채 남는지(상태를 나갈 때까지), 기다리던 트랙만 깨우고 꺼지는지
 - 핸들러가 도는 중에 같은 이벤트가 또 오면 무시할지, 처음부터 다시 돌지, 나란히 돌지
 - 대기 단위를 틱으로만 둘지, 초 단위 리터럴을 둘지
