@@ -211,22 +211,26 @@ void AddTestFunctions(Host& host, std::string* out, const int64_t* clock, FakeWo
     host.Add(std::move(say));
     HostFunction choose{"WaitChoose", {HostType::String}, true, HostType::Int,
                         [out, clock, world, nextTick](HostCall& call) -> std::optional<std::string> {
-                            if (call.args.empty()) {
-                                return "선택지가 없다";
-                            }
-                            if (world->answers.empty()) {
-                                return "가짜 플레이어가 고를 번호가 준비되지 않았다(PlayerChooses)";
-                            }
-                            if (int64_t pick = world->answers.front(); pick < 0 || pick >= static_cast<int64_t>(call.args.size())) {
-                                return std::format("없는 선택지다: {}", pick);
-                            }
-                            // 선택지는 부를 때 찍고, 고른 것은 고른 틱에 찍는다. 그 사이에 끊기면(go, watch) 고르지 않은 것이 된다
+                            // 빈 문자열은 숨긴 선택지다(toldRumor ? "" : "소문"). 번호는 화면의 순서가 아니라 인자 자리라서 숨겨도 바뀌지 않는다
                             std::vector<std::string> options;
                             std::string shown;
                             for (const Value& option : call.args) {
                                 options.push_back(*option.string);
-                                shown += (shown.empty() ? "" : " / ") + *option.string;
+                                if (!option.string->empty()) {
+                                    shown += (shown.empty() ? "" : " / ") + *option.string;
+                                }
                             }
+                            if (shown.empty()) {
+                                return "보여 줄 선택지가 없다(모두 숨겼다)";
+                            }
+                            if (world->answers.empty()) {
+                                return "가짜 플레이어가 고를 번호가 준비되지 않았다(PlayerChooses)";
+                            }
+                            if (int64_t pick = world->answers.front();
+                                pick < 0 || pick >= static_cast<int64_t>(options.size()) || options[static_cast<size_t>(pick)].empty()) {
+                                return std::format("고를 수 없는 선택지다: {}", pick);
+                            }
+                            // 선택지는 부를 때 찍고, 고른 것은 고른 틱에 찍는다. 그 사이에 끊기면(go, watch) 고르지 않은 것이 된다
                             if (out) {
                                 *out += TickPrefix(clock) + std::format("선택지: {}\n", shown);
                             }
