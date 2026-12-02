@@ -14,12 +14,13 @@ int Scheduler::Spawn(int function) {
     return static_cast<int>(tracks_.size() - 1);
 }
 
-// 지금 틱에 돌 때가 됐나
-bool Scheduler::Runnable(const Entry& entry) const {
+// 지금 틱에 돌 때가 됐나. 멈춘 호스트 함수는 끝났는지 물어본다(끝났으면 결과가 들어간다)
+bool Scheduler::Runnable(Entry& entry) {
     switch (entry.track.State()) {
         case TrackState::Ready:
         case TrackState::Waiting: return entry.wakeTick <= now_;
         case TrackState::Joining: return entry.liveChildren == 0;
+        case TrackState::HostWaiting: return entry.track.PollHostWait();
         default: return false;
     }
 }
@@ -70,6 +71,7 @@ void Scheduler::Run(int index) {
                     tracks_[parent].liveChildren--;
                 }
                 return;
+            case TrackState::HostWaiting:
             case TrackState::Ready: return;
         }
     }

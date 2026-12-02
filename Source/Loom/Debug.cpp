@@ -33,10 +33,10 @@ std::vector<StmtPtr> ParseAll(std::string_view source, std::string& out, bool& o
 }
 
 // 표준 함수와 테스트용 함수를 건 호스트
-Host MakeHost(std::string* out, const int64_t* clock = nullptr) {
+Host MakeHost(std::string* out, const int64_t* clock = nullptr, FakeWorld* world = nullptr) {
     Host host;
     AddStandardLibrary(host);
-    AddTestFunctions(host, out, clock);
+    AddTestFunctions(host, out, clock, world);
     return host;
 }
 
@@ -45,8 +45,8 @@ std::string TickPrefix(const int64_t* clock) { return clock ? std::format("[{}] 
 
 // 프로그램(main)을 트랙 하나로 만들어 끝날 때까지 틱마다 돌린다. clock 에 지금 돌고 있는 틱을 적어 둔다(테스트 호스트가 줄 앞에 찍는다).
 // clock 이 있으면 끝난 틱도 "[n] 끝" 으로 찍는다. 오류가 났으면 false
-bool RunProgram(const Module& module, const Host& host, StringPool& strings, std::string& out, int64_t& clock,
-                bool showTicks) {
+bool RunProgram(const Module& module, const Host& host, StringPool& strings, FakeWorld& world, std::string& out,
+                int64_t& clock, bool showTicks) {
     const int64_t* shown = showTicks ? &clock : nullptr;
     Scheduler scheduler(module, host, strings);
     int main = scheduler.Spawn(0);
@@ -58,8 +58,10 @@ bool RunProgram(const Module& module, const Host& host, StringPool& strings, std
             out += "오류 틱 제한을 넘어 멈췄다\n";
             return false;
         }
+        // 한 틱: 스크립트를 돌린 뒤 월드가 움직인다
         clock = scheduler.Now();
         scheduler.Tick();
+        world.Step();
         // 이 틱에 오류로 멈춘 트랙(트랙 블록도)을 번호 순서로 찍는다
         reported.resize(scheduler.Size(), false);
         for (int i = 0; i < scheduler.Size(); i++) {
@@ -101,7 +103,7 @@ std::unique_ptr<Module> Build(std::string_view source, StringPool& strings, cons
 
 }  // namespace
 
-void AddTestFunctions(Host& host, std::string* out, const int64_t* clock) {
+void AddTestFunctions(Host& host, std::string* out, const int64_t* clock, FakeWorld* world) {
     host.Bind("print", [out, clock](Value value) {
         if (out) {
             *out += TickPrefix(clock) + std::format("{} {}\n", TypeName(value.type), Repr(value));
@@ -125,6 +127,28 @@ void AddTestFunctions(Host& host, std::string* out, const int64_t* clock) {
                   }
                   return "단언 실패: " + *call.args[1].string;
               }});
+    host.Bind("Position", [world]() { return world->position; });
+    // 멈추는 호스트 함수. 목표를 정해 일을 시작하고, 끝났는지 묻는 함수를 맡긴다. 묻는 함수는 월드를 바꾸지 않는다
+    HostFunction moveTo{"WaitMoveTo", {HostType::Int}, false, HostType::Int,
+                        [world](HostCall& call) -> std::optional<std::string> {
+                            int64_t target = call.args[0].integer;
+                            world->target = target;
+                            if (world->position == target) {
+                                call.result = Value::Int(0);
+                                return std::nullopt;
+                            }
+                            int64_t start = world->steps;
+                            call.waitUntil = [world, target, start](Value& result) {
+                                if (world->position != target) {
+                                    return false;
+                                }
+                                result = Value::Int(world->steps - start);
+                                return true;
+                            };
+                            return std::nullopt;
+                        }};
+    moveTo.waits = true;
+    host.Add(std::move(moveTo));
 }
 
 std::string DumpAst(std::string_view source, bool* hadError) {
@@ -165,9 +189,10 @@ std::string DumpRun(std::string_view source, bool* hadError, const CompileOption
     StringPool strings;
     std::string out;
     int64_t clock = 0;
-    Host host = MakeHost(&out);
+    FakeWorld world;
+    Host host = MakeHost(&out, nullptr, &world);
     std::unique_ptr<Module> module = Build(source, strings, host, out, options);
-    bool failed = !module || !RunProgram(*module, host, strings, out, clock, false);
+    bool failed = !module || !RunProgram(*module, host, strings, world, out, clock, false);
     if (hadError) {
         *hadError = failed;
     }
@@ -178,9 +203,10 @@ std::string DumpTicks(std::string_view source, bool* hadError, const CompileOpti
     StringPool strings;
     std::string out;
     int64_t clock = 0;
-    Host host = MakeHost(&out, &clock);
+    FakeWorld world;
+    Host host = MakeHost(&out, &clock, &world);
     std::unique_ptr<Module> module = Build(source, strings, host, out, options);
-    bool failed = !module || !RunProgram(*module, host, strings, out, clock, true);
+    bool failed = !module || !RunProgram(*module, host, strings, world, out, clock, true);
     if (hadError) {
         *hadError = failed;
     }

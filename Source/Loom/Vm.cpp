@@ -27,6 +27,16 @@ Track::Track(const Module& module, int function, std::span<const Value> captured
     std::copy(captured.begin(), captured.end(), stack_.begin());
 }
 
+bool Track::PollHostWait() {
+    Value result;
+    if (!hostWait_(result)) {
+        return false;
+    }
+    stack_[hostResultSlot_] = result;
+    hostWait_ = nullptr;
+    return true;
+}
+
 std::span<const Value> Track::Captured() const {
     return std::span<const Value>(stack_.data() + frames_.back().base, spawnCaptured_);
 }
@@ -128,11 +138,24 @@ TrackState Track::Resume(const Host& host, StringPool& strings) {
             case Op::CallHost: {
                 // 인자 B 개가 R[A] 부터 놓여 있다. 복사하지 않고 그 칸들을 그대로 보여 준다. 결과는 R[A] 에 둔다.
                 // 호스트 함수는 C++ 함수라 프레임을 쌓지 않는다. 돌아오면 바로 다음 명령이다
+                const HostFunction& function = host.At(GetC(i));
                 HostCall call{std::span<const Value>(R + a, GetB(i)), Value::Nil(), strings};
-                error = host.At(GetC(i)).callback(call);
-                if (!error) {
-                    R[a] = call.result;
+                error = function.callback(call);
+                if (error) {
+                    break;
                 }
+                // 멈추는 호스트 함수: 끝났는지 묻는 함수를 맡아 두고 멈춘다. 끝나면 스케줄러가 결과를 R[A] 에 넣고 다음 명령부터 이어 돌린다
+                if (call.waitUntil) {
+                    if (!function.waits) {
+                        throw std::logic_error("waits 가 아닌 호스트 함수가 트랙을 멈추려 한다: " + function.name);
+                    }
+                    frames_.back().pc = pc;
+                    hostWait_ = std::move(call.waitUntil);
+                    hostResultSlot_ = frames_.back().base + a;
+                    state_ = TrackState::HostWaiting;
+                    return state_;
+                }
+                R[a] = call.result;
                 break;
             }
             // 새 트랙을 만드는 일은 스케줄러가 한다. 여기서는 무엇을 띄울지 남기고 돌아간다. 스케줄러는 만든 뒤 바로 이어 돌린다

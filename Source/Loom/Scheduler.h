@@ -35,7 +35,7 @@ private:
         int liveChildren = 0;  // 이 트랙이 띄워 아직 안 끝난 트랙 수. 0 이 되면 합류(JOIN)에서 풀린다
     };
 
-    bool Runnable(const Entry& entry) const;
+    bool Runnable(Entry& entry);
     void Run(int index);
 
     const Module& module_;

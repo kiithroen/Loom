@@ -19,6 +19,7 @@ enum class TrackState {
     Waiting,   // wait 로 멈췄다. WaitTicks() 틱 뒤에 이어 돈다
     Spawning,  // TRACK 을 만났다. 스케줄러가 SpawnFunction()·Captured() 로 새 트랙을 만든 뒤 바로 이어 돌린다
     Joining,   // JOIN 을 만났다. 이 트랙이 띄운 트랙이 모두 끝나면 이어 돈다
+    HostWaiting,  // 멈추는 호스트 함수(WaitMoveTo)가 끝나기를 기다린다. 스케줄러가 PollHostWait 로 묻는다
     Finished,  // 맨 아래 함수가 돌아왔다. Result() 가 돌려준 값이다
     Failed,    // 런타임 오류로 멈췄다. Error() 가 오류다. 다시 돌 수 없다
 };
@@ -41,6 +42,9 @@ public:
     int SpawnFunction() const { return spawnFunction_; }  // Spawning 일 때 띄울 트랙 블록의 함수 번호
     std::span<const Value> Captured() const;               // Spawning 일 때 넘길 바깥 변수(지금 프레임의 r0..)
 
+    // HostWaiting 일 때 호스트 함수가 끝났는지 묻는다. 끝났으면 돌려준 값을 호출의 결과 칸에 넣고 true 를 돌려준다(그러면 이어 돌 수 있다)
+    bool PollHostWait();
+
 private:
     // 부르는 중인 함수 하나. 레지스터는 값 스택의 base 부터 maxRegisters 칸이다(레지스터 창)
     struct Frame {
@@ -58,6 +62,8 @@ private:
     int64_t waitTicks_ = 0;
     int spawnFunction_ = 0;
     int spawnCaptured_ = 0;
+    HostWait hostWait_;          // HostWaiting 일 때 끝났는지 묻는 함수
+    size_t hostResultSlot_ = 0;  // 그 호출의 결과를 넣을 값 스택 칸(CALLHOST 의 R[A])
     Value result_;
     Diagnostic error_;
 };

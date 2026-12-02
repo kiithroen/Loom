@@ -38,7 +38,7 @@ wait n * 2;   식이어도 된다. int 여야 한다
 class Track {
     std::vector<Value> stack_;   // 이 트랙의 모든 함수의 레지스터
     std::vector<Frame> frames_;  // {Proto, pc, base}
-    TrackState state_;           // Ready, Waiting, Spawning, Joining, Finished, Failed
+    TrackState state_;           // Ready, Waiting, Spawning, Joining, HostWaiting, Finished, Failed
     ...
     TrackState Resume(const Host&, StringPool&);
 };
@@ -51,6 +51,7 @@ class Track {
 | `WAIT r` (틱 수 1 이상) | `Waiting` | 지금 프레임의 `pc`(다음 명령), 기다릴 틱 수 |
 | `TRACK n f` | `Spawning` | `pc`, 띄울 트랙 블록 `f`, 넘길 변수 수 `n` |
 | `JOIN` | `Joining` | `pc` |
+| 멈추는 호스트 함수의 `CALLHOST` | `HostWaiting` | `pc`, 끝났는지 묻는 함수, 결과 칸 |
 | 맨 아래 함수의 `RETURN` | `Finished` | 돌려준 값 |
 | 런타임 오류 | `Failed` | 오류와 소스 자리 |
 
@@ -144,7 +145,8 @@ class Scheduler {
 ```
 돌 트랙이 없을 때까지 되풀이:
     for 트랙 i = 0, 1, … (만든 순서):
-        돌 때가 됐으면(새 트랙이거나 wakeTick 이 됐다, 또는 합류에서 기다리는데 자식이 다 끝났다) Resume
+        돌 때가 됐으면(새 트랙이거나 wakeTick 이 됐다, 합류에서 기다리는데 자식이 다 끝났다,
+                       멈춘 호스트 함수에 물어보니 끝났다) Resume
         Waiting  → wakeTick = 지금 틱 + 기다릴 틱 수
         Spawning → 새 트랙을 맨 뒤에 붙이고 바로 이어 돌린다
         끝남·오류 → 부모의 liveChildren 을 줄인다
@@ -158,6 +160,19 @@ class Scheduler {
 - **끝없이 돌지 않는다.** 한 번 돈 트랙은 다음 틱 이후로 깨거나(wait) 합류에서 멈추므로, 같은 틱에 다시 도는 것은 합류가 풀릴 때뿐이다. 자식 수가 유한하니 바퀴도 유한하다
 - 트랙 하나가 오류로 멈춰도 다른 트랙은 계속 돈다
 - 오래 기다리는 트랙만 있어도 틱은 하나씩 넘긴다. 깨어날 트랙이 없는 틱은 고리를 한 바퀴 돌고 끝난다
+
+## 멈추는 호스트 함수
+
+`WaitMoveTo` 처럼 월드의 일이 끝날 때까지 트랙을 멈추는 호스트 함수다(만드는 법은 [`host.md`](host.md) "멈추는 호스트 함수").
+
+- 호스트 함수가 "끝났나?" 를 묻는 함수(`waitUntil`)를 맡기면 트랙은 `HostWaiting` 으로 멈춘다. 결과를 넣을 칸(`CALLHOST` 의 `R[A]`)도 기억한다
+- 스케줄러는 돌 트랙을 고를 때 `HostWaiting` 트랙에 물어본다(`PollHostWait`). 끝났으면 결과가 그 칸에 들어가고 바로 이어 돈다
+- 게임의 한 틱은 **스크립트(스케줄러) 다음에 월드**다. 월드가 움직인 결과를 다음 틱의 스크립트가 본다
+
+```
+int took = WaitMoveTo(3);     틱 0 에 멈춘다. 월드가 틱 0·1·2 뒤에 한 칸씩 움직인다
+print(took);                  [3] int 3
+```
 
 ## 테스트: 틱이 붙은 출력
 
@@ -179,7 +194,6 @@ print("30 틱 뒤");      [30] string "30 틱 뒤"
 
 | 것 | 언제 |
 |---|---|
-| 멈추는 호스트 함수(`WaitMove`)와 가짜 월드 | 다음 |
 | 핸들러 본문의 `track` 블록, 트랙이 함께 쓰는 스크립트 필드 | 스크립트와 상태 단계 |
 | 멈출 수 없는 자리(`update`, `exit`, `watch` 조건)의 `wait` 막기 | 스크립트와 상태, `watch` 단계 |
 | `wait until 조건`, `wait 시그널`, `wait n until 조건` | 이벤트·시그널 단계 |

@@ -10,12 +10,32 @@
 
 namespace loom {
 
+// 테스트용 가짜 월드. 수직선 위의 액터 하나가 틱마다 목표 쪽으로 한 칸 움직인다.
+// 한 틱은 스크립트(스케줄러) 다음에 월드 순서다. 그래서 틱 0 에 WaitMoveTo(3) 하면 틱 3 에 도착해 이어 돈다
+struct FakeWorld {
+    int64_t position = 0;
+    int64_t target = 0;
+    int64_t steps = 0;  // 지금까지 지난 월드 틱 수
+
+    void Step() {
+        if (position < target) {
+            position++;
+        } else if (position > target) {
+            position--;
+        }
+        steps++;
+    }
+};
+
 // loom CLI 와 골든 테스트가 쓰는 호스트. 표준 함수(StdLib)에 테스트용 함수를 더한다.
 //   print(any)               값을 "종류 값" 으로 한 줄 찍는다("int 7", "string \"hi\"")
 //   Log(string, any...)      "{0}" 자리에 인자를 넣어 한 줄 찍는다
 //   Assert(bool, string)     거짓이면 그 메시지로 런타임 오류를 낸다
-// 찍는 것은 out 에 쌓는다. out 이 nullptr 이면 버린다(컴파일만 할 때). clock 이 있으면 줄 앞에 그 틱을 "[30] " 처럼 붙인다
-void AddTestFunctions(Host& host, std::string* out, const int64_t* clock = nullptr);
+//   Position() → int         가짜 월드의 액터 자리
+//   WaitMoveTo(int) → int    액터를 그 자리로 움직이고 도착할 때까지 트랙을 멈춘다. 걸린 틱 수를 돌려준다(이미 그 자리면 멈추지 않고 0)
+// 찍는 것은 out 에 쌓는다. out 이 nullptr 이면 버린다(컴파일만 할 때). clock 이 있으면 줄 앞에 그 틱을 "[30] " 처럼 붙인다.
+// world 는 Position·WaitMoveTo 가 쓴다. 컴파일만 할 때는 nullptr 이어도 된다(부르지 않는다)
+void AddTestFunctions(Host& host, std::string* out, const int64_t* clock = nullptr, FakeWorld* world = nullptr);
 
 // loom CLI 와 골든 테스트가 쓰는 덤프. 원문을 프로그램(맨 바깥 문장들) 하나로 읽는다.
 // 오류는 "오류 줄:열 메시지" 로 찍는다. hadError 에 오류가 있었는지 남긴다

@@ -19,11 +19,18 @@ namespace loom {
 // 돌려주는 값은 타입이 정해져야 한다. 스크립트의 모든 식은 컴파일 타임에 타입이 정해진다
 enum class HostType { Bool, Int, Float, String, Any };
 
+// 멈춘 호스트 함수가 끝났는지 묻는다. 끝났으면 result 에 돌려줄 값을 쓰고 true 를 돌려준다.
+// 스케줄러가 틱마다(한 틱에 여러 번일 수도 있다) 부르므로 묻기만 하고 월드를 바꾸지 않는다
+using HostWait = std::function<bool(Value& result)>;
+
 // 호스트 함수 한 번의 호출. 인자는 VM 의 레지스터를 그대로 보여 준다(복사하지 않는다)
 struct HostCall {
     std::span<const Value> args;
     Value result;          // 돌려줄 값. 기본은 nil
     StringPool& strings;   // 문자열을 돌려줄 때 인터닝한다(유한한 집합의 문자열만 돌려준다)
+    // 멈출 수 있는 함수(waits)가 일을 시작하고 끝나기를 기다릴 때 채운다. 채우면 부른 트랙이 멈추고, 이것이 true 를 돌려줄 때 이어 돈다.
+    // 이미 끝났으면(이미 도착한 곳으로 WaitMoveTo) 채우지 않고 result 만 두면 멈추지 않는다
+    HostWait waitUntil;
 };
 
 // 실패하면 오류 메시지를 돌려준다. 그 호출 자리의 런타임 오류가 된다
@@ -35,6 +42,7 @@ struct HostFunction {
     bool variadic = false;             // 마지막 인자 타입으로 몇 개든 더 받는다(Log("{0} {1}", a, b))
     std::optional<HostType> returns;   // 없으면 void. Any 는 안 된다
     HostCallback callback;
+    bool waits = false;                // 트랙을 멈출 수 있다(waitUntil 을 채운다). 이름이 Wait 로 시작해야 한다
 };
 
 // C++ 이 스크립트에 거는 함수 목록. 컴파일러는 이름과 타입을 보고(컴파일 타임 검사), VM 은 번호로 부른다

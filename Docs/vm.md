@@ -77,7 +77,7 @@ struct Value {
 | `JMP` | sBx | `pc += sBx` |
 | `JMPF` `JMPT` | AsBx | `R[A]` 가 false(`JMPT` 는 true)면 `pc += sBx`. `R[A]` 가 bool 인 것은 컴파일러가 보장한다 |
 | `CALL` | ABx | 함수 `Bx` 를 부른다. 인자는 `R[A]` 부터 놓여 있고, 그 칸이 불린 함수의 `r0` 이 된다. 결과는 `R[A]` 에 돌아온다 |
-| `CALLHOST` | ABC | 호스트 함수 C 를 인자 B 개로 부른다. 인자는 `R[A]` 부터 놓여 있고 복사 없이 넘긴다. 결과는 `R[A]` 에 둔다([`host.md`](host.md)) |
+| `CALLHOST` | ABC | 호스트 함수 C 를 인자 B 개로 부른다. 인자는 `R[A]` 부터 놓여 있고 복사 없이 넘긴다. 결과는 `R[A]` 에 둔다. 멈추는 호스트 함수면 끝날 때까지 트랙을 멈춘다([`host.md`](host.md)) |
 | `TOFLOAT` | AB | `R[A] = R[B]` 를 실수로. int 를 float 자리(변수, 인자, 반환값, 삼항의 갈래)에 넣을 때 컴파일러가 낸다 |
 | `WAIT` | A | `R[A]` 틱 동안 트랙을 멈춘다. 0 이하면 멈추지 않는다([`scheduler.md`](scheduler.md)) |
 | `TRACK` | ABx | 함수 `Bx`(트랙 블록)를 새 트랙으로 띄운다. `R[0..A-1]` 을 그 트랙의 `r0..` 에 복사한다. 띄우는 일은 스케줄러가 한다 |

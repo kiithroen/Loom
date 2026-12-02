@@ -14,6 +14,14 @@ int Host::Add(HostFunction function) {
     if (function.returns == HostType::Any) {
         throw std::invalid_argument("호스트 함수는 아무 값(Any)을 돌려줄 수 없다: " + function.name);
     }
+    // 멈출 수 있는 함수는 이름으로 드러낸다. 스크립트를 읽는 사람이 어디서 트랙이 멈추는지 알 수 있게
+    bool waitName = function.name.starts_with("Wait");
+    if (function.waits && !waitName) {
+        throw std::invalid_argument("멈출 수 있는 호스트 함수는 이름이 Wait 로 시작해야 한다: " + function.name);
+    }
+    if (!function.waits && waitName) {
+        throw std::invalid_argument("Wait 로 시작하는 호스트 함수는 멈출 수 있어야 한다(waits): " + function.name);
+    }
     if (Find(function.name)) {
         throw std::invalid_argument("같은 이름의 호스트 함수가 이미 있다: " + function.name);
     }

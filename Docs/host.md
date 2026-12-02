@@ -90,8 +90,8 @@ CALLHOST A B C     호스트 함수 C 를 인자 B 개로 부른다. 인자는 R
 스크립트 함수 호출([`calls.md`](calls.md))과 같은 자리 약속이다. 컴파일러는 인자를 `R[A]`, `R[A+1]`, … 에 계산하고 `CALL` 대신 `CALLHOST` 를 낸다.
 VM 은 그 레지스터 구간을 `std::span` 으로 감싸 콜백에 넘긴다. **인자를 복사하지 않는다.** 콜백이 돌아오면 `result` 를 `R[A]` 에 둔다.
 
-스크립트 함수와 달리 프레임을 쌓지 않는다. C++ 함수는 그 자리에서 끝까지 돌고 돌아온다. 그래서 호스트 함수는 스크립트를 멈출 수 없다
-(멈추는 호스트 함수, 예를 들어 `WaitMove` 는 대기와 트랙 단계에서 따로 다룬다).
+스크립트 함수와 달리 프레임을 쌓지 않는다. C++ 함수는 그 자리에서 끝까지 돌고 돌아온다. 시간이 걸리는 일(이동, 애니메이션)은
+"멈추는 호스트 함수" 로 건다(아래).
 
 ```
 0013  13:5   LOADK     r5 k3       ; "{0} {1}"
@@ -102,6 +102,41 @@ VM 은 그 레지스터 구간을 `std::span` 으로 감싸 콜백에 넘긴다.
 
 디스어셈블은 `h번호` 와 이름을 보인다. 이름은 `Module::hostNames` 에서 온다. 컴파일할 때 호스트의 이름 목록을 모듈에 복사해 두므로, 디스어셈블러는 `Host` 없이 모듈만 보면 된다.
 스케줄러는 만들 때 이 목록이 돌리는 호스트와 같은지 맞춰 보고(`CheckHost`), 다르면 예외를 던진다. 번호로 부르니 다른 호스트로 돌리면 엉뚱한 함수를 부르기 때문이다.
+
+## 멈추는 호스트 함수
+
+`WaitMoveTo(x)` 처럼 **일이 끝날 때까지 부른 트랙을 멈추는** 호스트 함수다. C++ 함수는 그 자리에서 돌아와야 하니(C++ 스택을 넘어 멈출 수 없다),
+일을 시작한 뒤 "끝났나?" 를 묻는 함수를 맡기고 돌아온다.
+
+```cpp
+HostFunction moveTo{"WaitMoveTo", {HostType::Int}, false, HostType::Int,
+    [world](HostCall& call) -> std::optional<std::string> {
+        int64_t target = call.args[0].integer;
+        world->target = target;                       // 일을 시작한다
+        if (world->position == target) {              // 이미 끝났으면 멈추지 않는다
+            call.result = Value::Int(0);
+            return std::nullopt;
+        }
+        int64_t start = world->steps;
+        call.waitUntil = [world, target, start](Value& result) {   // 끝났나?
+            if (world->position != target) return false;
+            result = Value::Int(world->steps - start);             // 끝났으면 돌려줄 값
+            return true;
+        };
+        return std::nullopt;
+    }};
+moveTo.waits = true;
+host.Add(std::move(moveTo));
+```
+
+- **`waitUntil` 을 채우면 트랙이 멈춘다.** VM 은 `CALLHOST` 다음 명령을 `pc` 로 맡기고, 묻는 함수와 결과 칸(`R[A]`)을 기억한 채 `HostWaiting` 으로 돌아간다
+- **스케줄러가 묻는다.** 틱마다 `HostWaiting` 트랙의 묻는 함수를 부르고, true 면 돌려준 값을 결과 칸에 넣고 이어 돌린다([`scheduler.md`](scheduler.md)).
+  한 틱에 여러 번 물을 수 있으니 묻는 함수는 월드를 바꾸지 않고 묻기만 한다
+- **이미 끝났으면 채우지 않는다.** 그러면 보통 호스트 함수처럼 `result` 를 돌려주고 멈추지 않는다. "대기는 반드시 기다리지는 않는다"([`language.md`](language.md))
+- **멈출 수 있는 함수는 이름이 `Wait` 로 시작한다.** `waits = true` 로 표시하고, 이름과 표시가 맞지 않으면 `Add` 가 예외를 던진다.
+  스크립트를 읽을 때 어디서 트랙이 멈추는지 이름으로 보인다. 나중에 멈출 수 없는 자리(`update`, `exit`)에서 부르는 것을 컴파일러가 막을 때도 이 표시를 쓴다
+- 색 없는 코루틴이라 스크립트 함수 안에서 불러도, 식 한가운데서 불러도 트랙 전체가 멈췄다가 이어 계산한다(`WaitMoveTo(2) + WaitMoveTo(0)`)
+- `Bind` 로는 걸 수 없다. `Add` 로 콜백을 직접 쓴다
 
 ## 인자 타입은 부르는 쪽에서 검사한다
 
@@ -173,6 +208,11 @@ VM 은 그 레지스터 구간을 `std::span` 으로 감싸 콜백에 넘긴다.
 | `print(any)` | 값을 `종류 값` 으로 한 줄 찍는다(`int 7`, `string "hi"`) |
 | `Log(string, any...)` | 포맷해 한 줄 찍는다 |
 | `Assert(bool, string)` | 거짓이면 그 메시지로 런타임 오류를 낸다 |
+| `Position() → int` | 가짜 월드의 액터 자리 |
+| `WaitMoveTo(int) → int` | 액터를 그 자리로 움직이고 도착할 때까지 트랙을 멈춘다. 걸린 틱 수를 돌려준다(이미 그 자리면 멈추지 않고 0) |
+
+**가짜 월드**(`FakeWorld`)는 수직선 위의 액터 하나다. 한 틱은 스크립트(스케줄러) 다음에 월드가 목표 쪽으로 한 칸 움직이는 순서다.
+그래서 틱 0 에 `WaitMoveTo(3)` 하면 틱 3 에 도착해 이어 돈다. 게임 없이 시간이 걸리는 호스트 함수를 틱 단위로 시험하려고 둔다.
 
 ## 오류
 
@@ -192,4 +232,3 @@ VM 은 그 레지스터 구간을 `std::span` 으로 감싸 콜백에 넘긴다.
 |---|---|
 | 오버로드(같은 이름, 다른 인자 타입. 정수용 `Min`) | 정하지 않았다 |
 | 속성(`Health` 처럼 괄호 없이 읽는 게터) | 스크립트와 상태 단계 |
-| 멈추는 호스트 함수(`WaitMove`) | 대기와 트랙 단계 |
