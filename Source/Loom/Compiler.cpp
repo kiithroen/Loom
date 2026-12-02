@@ -265,6 +265,7 @@ struct ConstArrayInfo {
     int depth = 0;
     int recordIndex = -1;
     std::vector<int> fieldArrayIndices;
+    bool invalid = false;
 };
 
 struct RecordFieldInfo {
@@ -276,6 +277,7 @@ struct RecordFieldInfo {
 struct RecordInfo {
     std::string_view name;
     std::vector<RecordFieldInfo> fields;
+    bool hasError = false;
 
     int FindField(std::string_view field) const {
         for (size_t i = 0; i < fields.size(); i++) {
@@ -705,8 +707,10 @@ public:
             StaticType fieldType = DeclaredType(param.type.kind);
             if (fieldType == StaticType::Object) {
                 Fail(param.type, "object 는 record 필드로 쓸 수 없다");
+                info.hasError = true;
             } else if (info.FindField(param.name.text) >= 0) {
                 Fail(param.name, std::format("이미 있는 필드다: {}", param.name.text));
+                info.hasError = true;
             } else {
                 info.fields.push_back({param.name.text, fieldType});
             }
@@ -729,9 +733,15 @@ public:
                 failed_ = false;
                 forceFold_ = savedFold;
                 script_ = savedScript;
-                return {decl.name.text, StaticType::Int, 0, 0, depth, -1, {}};
+                return {decl.name.text, StaticType::Int, 0, 0, depth, -1, {}, true};
             }
             const RecordInfo& rec = module_.records[recIdx];
+            if (rec.hasError) {
+                failed_ = false;
+                forceFold_ = savedFold;
+                script_ = savedScript;
+                return {decl.name.text, StaticType::Int, 0, 0, depth, recIdx, {}, true};
+            }
             size_t fieldCount = rec.fields.size();
             std::vector<std::vector<Value>> columns(fieldCount);
             for (auto& col : columns) {
@@ -2304,6 +2314,9 @@ private:
             }
             case ExprKind::Member: {
                 if (auto access = ResolveRecordArrayAccess(e)) {
+                    if (access->array->invalid) {
+                        return StaticType::Int;
+                    }
                     StaticType idxType = TypeOf(*access->index);
                     if (idxType != StaticType::Int) {
                         Fail(access->index->token,
@@ -2381,6 +2394,9 @@ private:
             case ExprKind::Index: {
                 if (e.left->kind == ExprKind::Name) {
                     if (const ConstArrayInfo* arr = FindConstArray(e.left->token.text)) {
+                        if (arr->invalid) {
+                            return StaticType::Int;
+                        }
                         if (arr->recordIndex >= 0) {
                             Fail(e.token, std::format("레코드 배열 요소는 .필드로 읽어야 한다: {}", arr->name));
                             return StaticType::Int;
@@ -2545,7 +2561,7 @@ private:
             }
             case ExprKind::Member: {
                 if (auto access = ResolveRecordArrayAccess(e)) {
-                    if (!options_.foldConstants && !forceFold_) {
+                    if (access->array->invalid || (!options_.foldConstants && !forceFold_)) {
                         return std::nullopt;
                     }
                     int fi = access->record->FindField(e.token.text);
@@ -2622,7 +2638,7 @@ private:
                 }
                 if (e.left->kind == ExprKind::Name) {
                     if (const ConstArrayInfo* arr = FindConstArray(e.left->token.text)) {
-                        if (arr->recordIndex >= 0) {
+                        if (arr->invalid || arr->recordIndex >= 0) {
                             return std::nullopt;
                         }
                         std::optional<Value> idx = ConstantValue(*e.right);
@@ -2788,6 +2804,9 @@ private:
             }
             case ExprKind::Member: {
                 if (auto access = ResolveRecordArrayAccess(e)) {
+                    if (access->array->invalid) {
+                        return;
+                    }
                     int fi = access->record->FindField(e.token.text);
                     if (fi >= 0) {
                         CompileInto(*access->index, target);

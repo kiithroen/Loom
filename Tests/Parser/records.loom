@@ -18,3 +18,20 @@ record Empty {}
 const Wave[] MIXED = {
     { "Slime", count = 3 },
 };
+---
+record BadField {
+    Foo f;
+    int x;
+}
+int ok = 1;
+---
+record MissingSemi {
+    int a
+    int b;
+}
+---
+script S {
+    record InScript { int a; }
+}
+---
+const Foo X = 1;

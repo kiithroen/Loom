@@ -73,3 +73,43 @@ record Pair {
 }
 const Pair[] P10 = { { 1, 2 } };
 P10[0].a = 3;
+---
+record Pair {
+    int a;
+    int b;
+}
+const Pair[] P11 = { { 1, 2 } };
+P11[0].a += 1;
+P11[0].a++;
+---
+record Pair {
+    int a;
+    int b;
+}
+const Pair[] P12 = { { 1, 2, 3 } };
+int x = P12[1.5].a;
+---
+record DupName { int a; }
+record DupName { int b; }
+---
+const Later[] L = { { 1 } };
+record Later { int a; }
+---
+record BadObj { object target; }
+const BadObj[] BO = { { nil } };
+---
+const Missing[] M = { { 1 } };
+int x = M[0].a;
+int y = M[0];
+---
+script S {
+    initial state Idle {
+        enter {
+            const Pair[] LOCAL = { { 1 } };
+        }
+    }
+}
+record Pair {
+    int a;
+    int b;
+}

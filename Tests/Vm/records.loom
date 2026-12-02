@@ -42,3 +42,10 @@ record Pair {
 const Pair[] P = { { 1, 2 } };
 int i = 5;
 print(P[i].a);
+---
+record Pair {
+    int a;
+    int b;
+}
+const Pair[] EMPTY = {};
+print(EMPTY.Length);

@@ -354,7 +354,23 @@ StmtPtr Parser::ParseConst() {
                     break;
                 }
                 stmt->cases.push_back(isRecordArray ? ParseRecordInit() : ParseExpr(kNone));
+                if (failed_) {
+                    break;
+                }
             } while (Match(TokenKind::Comma));
+        }
+        if (failed_) {
+            int depth = 1;
+            while (depth > 0 && !AtEnd()) {
+                TokenKind k = Advance().kind;
+                if (k == TokenKind::LeftBrace) {
+                    depth++;
+                } else if (k == TokenKind::RightBrace) {
+                    depth--;
+                }
+            }
+            Match(TokenKind::Semicolon);
+            return nullptr;
         }
         Expect(TokenKind::RightBrace, "'}' 가");
         Expect(TokenKind::Semicolon, "';' 가");
@@ -469,12 +485,27 @@ StmtPtr Parser::ParseRecord(bool topLevel) {
         const Token& type = Peek();
         if (!IsValueTypeKeyword(type.kind)) {
             Fail(type, std::format("필드 타입이 와야 하는데 {}", Found(type)));
-            return nullptr;
+            break;
         }
         Advance();
         const Token& fieldName = Expect(TokenKind::Identifier, "필드 이름이");
         Expect(TokenKind::Semicolon, "';' 가");
+        if (failed_) {
+            break;
+        }
         rec->params.push_back({type, fieldName});
+    }
+    if (failed_) {
+        int depth = 1;
+        while (depth > 0 && !AtEnd()) {
+            TokenKind k = Advance().kind;
+            if (k == TokenKind::LeftBrace) {
+                depth++;
+            } else if (k == TokenKind::RightBrace) {
+                depth--;
+            }
+        }
+        return nullptr;
     }
     Expect(TokenKind::RightBrace, "'}' 가");
     return rec;
@@ -1039,7 +1070,22 @@ ExprPtr Parser::ParseRecordInit() {
                 Advance();  // '='
             }
             init->args.push_back(ParseExpr(kNone));
+            if (failed_) {
+                break;
+            }
         } while (Match(TokenKind::Comma));
+    }
+    if (failed_) {
+        int depth = 1;
+        while (depth > 0 && !AtEnd()) {
+            TokenKind k = Advance().kind;
+            if (k == TokenKind::LeftBrace) {
+                depth++;
+            } else if (k == TokenKind::RightBrace) {
+                depth--;
+            }
+        }
+        return init;
     }
     Expect(TokenKind::RightBrace, "'}' 가");
     return init;
