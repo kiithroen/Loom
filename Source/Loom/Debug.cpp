@@ -55,7 +55,6 @@ bool RunProgram(const Module& module, const Host& host, StringPool& strings, Fak
         scheduler.SpawnScript(i);
     }
     int main = scheduler.Spawn(0);
-    std::vector<bool> reported;  // 오류를 이미 찍은 트랙
     bool failed = false;
     auto running = [&] {
         TrackState state = scheduler.At(main).State();
@@ -71,15 +70,11 @@ bool RunProgram(const Module& module, const Host& host, StringPool& strings, Fak
         clock = scheduler.Now();
         scheduler.Tick();
         world.Step();
-        // 이 틱에 오류로 멈춘 트랙(트랙 블록도)을 번호 순서로 찍는다
-        reported.resize(scheduler.Size(), false);
-        for (int i = 0; i < scheduler.Size(); i++) {
-            if (!reported[i] && scheduler.At(i).State() == TrackState::Failed) {
-                reported[i] = true;
-                failed = true;
-                out += TickPrefix(shown);
-                AppendDiagnostic(out, scheduler.At(i).Error());
-            }
+        // 이 틱에 난 런타임 오류(트랙, 트랙 블록, update·exit)를 난 순서대로 찍는다
+        for (const Diagnostic& error : scheduler.TakeErrors()) {
+            failed = true;
+            out += TickPrefix(shown);
+            AppendDiagnostic(out, error);
         }
     }
     const Track& track = scheduler.At(main);
@@ -136,7 +131,14 @@ void AddTestFunctions(Host& host, std::string* out, const int64_t* clock, FakeWo
                   }
                   return "단언 실패: " + *call.args[1].string;
               }});
-    host.Bind("Position", [world]() { return world->position; });
+    host.Property("Position", [world]() { return world->position; });
+    // 부른 트랙의 스크립트 인스턴스 번호. 스크립트 밖이면 -1
+    HostFunction objectId{"ObjectId", {}, false, HostType::Int, [](HostCall& call) -> std::optional<std::string> {
+                              call.result = Value::Int(call.self);
+                              return std::nullopt;
+                          }};
+    objectId.property = true;
+    host.Add(std::move(objectId));
     // 멈추는 호스트 함수. 목표를 정해 일을 시작하고, 끝났는지 묻는 함수를 맡긴다. 묻는 함수는 월드를 바꾸지 않는다
     HostFunction moveTo{"WaitMoveTo", {HostType::Int}, false, HostType::Int,
                         [world](HostCall& call) -> std::optional<std::string> {

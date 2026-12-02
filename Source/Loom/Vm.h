@@ -25,15 +25,29 @@ enum class TrackState {
     Failed,    // 런타임 오류로 멈췄다. Error() 가 오류다. 다시 돌 수 없다
 };
 
+// 트랙이 속한 스크립트 인스턴스. main 과 그 트랙 블록은 없다(fields 가 nullptr, instance 가 -1)
+struct TrackOwner {
+    std::vector<Value>* fields = nullptr;  // 인스턴스의 필드(GETF·SETF)
+    int instance = -1;                     // 인스턴스 번호. 호스트 함수에 HostCall::self 로 넘긴다
+};
+
+// 멈출 수 없는 핸들러를 도는 트랙이면 무엇인가. 멈추거나(wait, 멈추는 호스트 함수) exit 에서 go 하면 런타임 오류다.
+// 직접 쓴 것은 컴파일러가 막으므로 여기 걸리는 것은 함수를 거친 경우다
+enum class TrackMode {
+    Normal,
+    Update,  // 멈출 수 없다. go 는 된다
+    Exit,    // 멈출 수도 go 할 수도 없다
+};
+
 // 트랙 하나. 자기 값 스택과 프레임을 가진 코루틴이다.
 // Resume 은 멈춘 자리부터 wait·TRACK·JOIN 을 만나거나 끝날 때까지 돈다. 스크립트 함수 호출이 C++ 재귀가 아니라 frames_ 에 쌓이기만 하므로,
 // 함수 몇 단 안에서 wait 해도 Resume 에서 빠져나오기만 하면 그대로 멈춘 것이다(색 없는 코루틴)
 class Track {
 public:
     // module 의 function 번 함수를 처음부터 돌릴 트랙. captured 를 r0.. 에 복사해 둔다(트랙 블록이 받는 바깥 변수).
-    // fields 는 이 트랙이 속한 스크립트 인스턴스의 필드다(GETF·SETF). noSuspend 면 멈추거나 go 하면 런타임 오류다(exit 핸들러)
-    Track(const Module& module, int function, std::span<const Value> captured = {}, std::vector<Value>* fields = nullptr,
-          bool noSuspend = false);
+    // owner 는 이 트랙이 속한 스크립트 인스턴스다
+    Track(const Module& module, int function, std::span<const Value> captured = {}, TrackOwner owner = {},
+          TrackMode mode = TrackMode::Normal);
 
     // 이어 돈다. host 는 컴파일할 때 쓴 호스트와 같아야 한다(CheckHost). 호스트 함수가 돌려주는 문자열은 strings 에 인터닝한다
     TrackState Resume(const Host& host, StringPool& strings);
@@ -44,7 +58,7 @@ public:
     const Diagnostic& Error() const { return error_; }
     int SpawnFunction() const { return spawnFunction_; }  // Spawning 일 때 띄울 트랙 블록의 함수 번호
     int GoTarget() const { return goTarget_; }            // Going 일 때 갈 상태 번호
-    std::vector<Value>* Fields() const { return fields_; }
+    const TrackOwner& Owner() const { return owner_; }
     std::span<const Value> Captured() const;               // Spawning 일 때 넘길 바깥 변수(지금 프레임의 r0..)
 
     // HostWaiting 일 때 호스트 함수가 끝났는지 묻는다. 끝났으면 돌려준 값을 호출의 결과 칸에 넣고 true 를 돌려준다(그러면 이어 돌 수 있다)
@@ -61,8 +75,8 @@ private:
     void Enter(const Proto* callee, size_t base);
 
     const Module* module_;
-    std::vector<Value>* fields_;
-    bool noSuspend_;
+    TrackOwner owner_;
+    TrackMode mode_;
     int goTarget_ = 0;
     std::vector<Value> stack_;  // 이 트랙의 모든 함수의 레지스터가 여기 산다
     std::vector<Frame> frames_;

@@ -2,8 +2,10 @@
 
 #include <cstdint>
 #include <memory>
+#include <utility>
 #include <vector>
 
+#include "Loom/Diagnostic.h"
 #include "Loom/Host.h"
 #include "Loom/Proto.h"
 #include "Loom/Vm.h"
@@ -24,8 +26,12 @@ public:
     int SpawnScript(int script);
     int StateOf(int instance) const { return instances_[instance]->state; }
 
-    // 지금 틱을 돈다. 돌 때가 된 트랙(새 트랙, wait 가 끝난 트랙, 띄운 트랙이 다 끝난 트랙)을 Resume 하고, 시계를 한 틱 넘긴다
+    // 지금 틱을 돈다. 먼저 인스턴스마다 지금 상태의 update 를 한 번 돌리고, 그다음 돌 때가 된 트랙(새 트랙, wait 가 끝난 트랙,
+    // 띄운 트랙이 다 끝난 트랙, 멈춘 호스트 함수가 끝난 트랙)을 Resume 한다. 시계를 한 틱 넘긴다
     void Tick();
+
+    // 지난번 뒤로 생긴 런타임 오류(오류로 멈춘 트랙, update·exit 핸들러)를 생긴 순서대로 꺼낸다
+    std::vector<Diagnostic> TakeErrors() { return std::exchange(errors_, {}); }
 
     int64_t Now() const { return now_; }  // 다음 Tick 이 돌 틱. 처음은 0 이다
     bool Idle() const;                    // 돌 트랙이 남지 않았다(모두 끝났거나 오류로 멈췄다)
@@ -51,6 +57,8 @@ private:
 
     void Transition(int instance, int target);
     void EnterState(int instance);
+    void RunUpdate(int instance);
+    TrackOwner OwnerOf(int instance);
 
     bool Runnable(Entry& entry);
     void Run(int index);
@@ -60,6 +68,7 @@ private:
     StringPool& strings_;
     std::vector<Entry> tracks_;  // 만든 순서. 끝난 트랙도 지우지 않는다(번호가 바뀌지 않게)
     std::vector<std::unique_ptr<Instance>> instances_;  // 필드를 트랙이 포인터로 가리키므로 옮겨지지 않게 따로 둔다
+    std::vector<Diagnostic> errors_;
     int64_t now_ = 0;
 };
 

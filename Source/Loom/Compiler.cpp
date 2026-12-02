@@ -154,6 +154,7 @@ struct FunctionInfo {
     StaticType returns;              // 반환 타입. void 면 Nil
     bool isVoid;
     const Stmt* decl;
+    int script = -1;                 // 스크립트 안의 함수면 그 스크립트(ModuleContext::scripts 의 번호). 그 스크립트 안에서만 보인다
 };
 
 // 호출이 부르는 것. 스크립트 함수(CALL)와 호스트 함수(CALLHOST)를 같은 모양으로 다룬다
@@ -165,7 +166,8 @@ struct Callee {
     bool variadic;                   // 마지막 인자 타입으로 몇 개든 더 받는다
     StaticType returns;              // void 면 Nil
     bool isVoid;
-    bool waits = false;              // 트랙을 멈출 수 있는 호스트 함수(exit 에서 부를 수 없다)
+    bool waits = false;              // 트랙을 멈출 수 있는 호스트 함수(exit·update 에서 부를 수 없다)
+    bool property = false;           // 호스트 속성(괄호 없이 읽는다)
 
     // i 번 인자의 타입. 가변 인자면 마지막 타입이 되풀이된다
     StaticType ParamType(size_t i) const { return i < params.size() ? params[i] : params.back(); }
@@ -258,13 +260,16 @@ public:
         return std::move(proto_);
     }
 
-    // 핸들러 하나(enter, exit). 본문은 맨 바깥 문장처럼 컴파일한다(track 블록과 합류). exit 는 멈출 수도 go 할 수도 없다
+    // 핸들러 하나(enter, exit, update). 본문은 맨 바깥 문장처럼 컴파일한다(track 블록과 합류). exit·update 는 멈출 수 없고, exit 는 go 할 수 없다
     std::unique_ptr<Proto> CompileHandler(const ScriptContext& script, const Stmt& state, const Stmt& handler) {
         proto_->name = std::format("{}.{}.{}", script.name, state.name.text, handler.token.text);
         proto_->kind = ProtoKind::Handler;
         proto_->script = script.index;
         script_ = &script;
         isExit_ = handler.token.kind == TokenKind::KwExit;
+        if (handler.token.kind != TokenKind::KwEnter) {
+            noSuspend_ = handler.token.text;  // exit·update 는 멈출 수 없다
+        }
         returnValueError_ = "핸들러는 값을 돌려줄 수 없다";
         CompileBody(handler.branch->body, handler.token);
         EmitReturnNil(handler.token);
@@ -299,6 +304,12 @@ public:
     std::unique_ptr<Proto> CompileFunction() {
         const Stmt& decl = *self_->decl;
         proto_->name = std::string(decl.name.text);
+        if (self_->script >= 0) {
+            // 스크립트 안의 함수는 필드를 읽고 쓰고 go 할 수 있다. 부른 트랙의 인스턴스에서 돈다
+            script_ = &module_.scripts[self_->script];
+            proto_->script = script_->index;
+            proto_->name = std::format("{}.{}", script_->name, decl.name.text);
+        }
         proto_->numParams = static_cast<int>(decl.params.size());
         for (const Param& param : decl.params) {
             try {
@@ -331,7 +342,8 @@ private:
 
     const Stmt* topLevel_ = nullptr;      // 지금 컴파일하는 본문(main, 핸들러)의 맨 바깥 문장. track 블록은 이 자리에만 둔다
     const ScriptContext* script_ = nullptr;  // 핸들러(와 그 트랙 블록)를 컴파일할 때 그 스크립트. 필드와 상태를 찾는다
-    bool isExit_ = false;                 // exit 핸들러다. 멈출 수도 go 할 수도 없다
+    bool isExit_ = false;                 // exit 핸들러다. go 할 수 없다
+    std::string_view noSuspend_;          // 멈출 수 없는 핸들러(exit, update)면 그 이름. 오류 메시지에 쓴다
     bool forceFold_ = false;              // 옵션과 관계없이 상수를 접는다(필드 초기값)
     std::string_view returnValueError_;   // 값을 돌려줄 수 없는 본문(트랙 블록, 핸들러)이면 그 오류 메시지
 
@@ -538,6 +550,9 @@ private:
         if (const FieldContext* field = FindField(name.text)) {
             return {nullptr, field, field->type};
         }
+        if (FindProperty(name.text) >= 0) {
+            Fail(name, std::format("속성에는 넣을 수 없다: {}", name.text));
+        }
         Fail(name, std::format("선언하지 않은 이름이다: {}", name.text));
     }
 
@@ -563,7 +578,7 @@ private:
             return std::nullopt;
         }
         const HostFunction& fn = module_.host.At(index);
-        Callee callee{fn.name, true, index, {}, fn.variadic, StaticType::Nil, !fn.returns, fn.waits};
+        Callee callee{fn.name, true, index, {}, fn.variadic, StaticType::Nil, !fn.returns, fn.waits, fn.property};
         for (HostType param : fn.params) {
             callee.params.push_back(FromHostType(param));
         }
@@ -573,13 +588,20 @@ private:
         return callee;
     }
 
+    // 맨 바깥 함수, 또는 지금 스크립트 안의 함수
     const FunctionInfo* FindFunction(std::string_view name) const {
         for (const FunctionInfo& fn : module_.functions) {
-            if (fn.name == name) {
+            if (fn.name == name && (fn.script < 0 || (script_ && fn.script == script_->index))) {
                 return &fn;
             }
         }
         return nullptr;
+    }
+
+    // 호스트 속성이면 그 호스트 함수 번호, 아니면 -1
+    int FindProperty(std::string_view name) const {
+        int index = module_.host.IndexOf(name);
+        return index >= 0 && module_.host.At(index).property ? index : -1;
     }
 
     bool IsVariable(std::string_view name) const { return FindLocal(name) || FindField(name); }
@@ -756,8 +778,8 @@ private:
     // 넘긴 변수는 트랙 블록의 r0.. 에 같은 번호로 복사된다. 띄운 쪽은 합류(JOIN)에서 멈춰 있으니 값이 바뀌지 않고, 그래서 읽기만 하면
     // 복사본이 곧 같은 변수다. 쓰기는 막는다
     void TrackStatement(const Stmt& s) {
-        if (isExit_) {
-            Fail(s.token, "exit 에서는 track 블록을 쓸 수 없다");
+        if (!noSuspend_.empty()) {
+            Fail(s.token, std::format("{} 에서는 track 블록을 쓸 수 없다", noSuspend_));
         }
         if (&s != topLevel_) {
             Fail(s.token, "track 블록은 맨 바깥 문장이나 핸들러 본문에만 둘 수 있다");
@@ -812,8 +834,8 @@ private:
 
     // wait n;  →  WAIT rn. 틱 수는 int 다(0.5s 도 컴파일 타임에 틱 정수가 된다). 지역 변수면 그 레지스터를 바로 쓴다
     void WaitStatement(const Stmt& s) {
-        if (isExit_) {
-            Fail(s.token, "exit 에서는 기다릴 수 없다");
+        if (!noSuspend_.empty()) {
+            Fail(s.token, std::format("{} 에서는 기다릴 수 없다", noSuspend_));
         }
         StaticType type = TypeOf(*s.value);
         if (type != StaticType::Int) {
@@ -992,8 +1014,11 @@ private:
             Fail(call.token,
                  std::format("{} 는 인자를 {}개 받는다(받은 수: {})", name.text, callee->params.size(), count));
         }
-        if (isExit_ && callee->waits) {
-            Fail(name, std::format("exit 에서는 멈추는 호스트 함수를 부를 수 없다: {}", name.text));
+        if (!noSuspend_.empty() && callee->waits) {
+            Fail(name, std::format("{} 에서는 멈추는 호스트 함수를 부를 수 없다: {}", noSuspend_, name.text));
+        }
+        if (callee->property) {
+            Fail(name, std::format("속성은 괄호 없이 읽는다: {}", name.text));
         }
         // CALLHOST 의 B(인자 수)가 8비트다
         if (callee->host && count > 255) {
@@ -1105,9 +1130,16 @@ private:
             case ExprKind::True:
             case ExprKind::False: return StaticType::Bool;
             case ExprKind::Nil: return StaticType::Nil;
+            // 이름은 지역 변수 → 필드 → 호스트 속성 순서로 찾는다
             case ExprKind::Name:
-                if (const FieldContext* field = FindField(e.token.text); field && !FindLocal(e.token.text)) {
+                if (const Local* local = FindLocal(e.token.text)) {
+                    return local->declared;
+                }
+                if (const FieldContext* field = FindField(e.token.text)) {
                     return field->type;
+                }
+                if (int property = FindProperty(e.token.text); property >= 0) {
+                    return FromHostType(*module_.host.At(property).returns);
                 }
                 return Resolve(e.token).declared;
             case ExprKind::Unary: {
@@ -1306,8 +1338,13 @@ private:
             case ExprKind::False:
             case ExprKind::Nil: throw std::logic_error("리터럴은 상수 접기에서 처리했어야 한다");
             case ExprKind::Name: {
-                if (!IsLocalName(e)) {
-                    Emit(EncodeABC(Op::GetF, target, FindField(e.token.text)->index, 0), e.token);
+                if (const FieldContext* field = FindField(e.token.text); field && !IsLocalName(e)) {
+                    Emit(EncodeABC(Op::GetF, target, field->index, 0), e.token);
+                    return;
+                }
+                // 속성: 인자 없는 호스트 함수 호출이다. 결과만 target 에 쓰므로 target 이 지역 변수여도 된다
+                if (int property = FindProperty(e.token.text); property >= 0 && !IsLocalName(e)) {
+                    Emit(EncodeABC(Op::CallHost, target, 0, property), e.token);
                     return;
                 }
                 int reg = Resolve(e.token).reg;
@@ -1392,7 +1429,7 @@ private:
 static void CollectScript(ModuleContext& context, const Stmt& decl) {
     auto taken = [&](std::string_view name) {
         for (const FunctionInfo& fn : context.functions) {
-            if (fn.name == name) {
+            if (fn.name == name && fn.script < 0) {
                 return true;
             }
         }
@@ -1412,14 +1449,29 @@ static void CollectScript(ModuleContext& context, const Stmt& decl) {
         return;
     }
     ScriptContext script{decl.name.text, static_cast<int>(context.scripts.size()), &decl, {}, {}};
+    // 필드와 함수는 이름 공간 하나를 쓴다. 맨 바깥 함수·호스트 함수와도 겹칠 수 없다(가리기 금지)
+    std::vector<std::string_view> names;
+    auto duplicateName = [&](std::string_view name) {
+        bool duplicate = taken(name) || std::find(names.begin(), names.end(), name) != names.end();
+        names.push_back(name);
+        return duplicate;
+    };
     for (const StmtPtr& member : decl.body) {
         const Token& name = member->name;
-        if (member->kind == StmtKind::Var) {
-            bool duplicate = taken(name.text);
-            for (const FieldContext& field : script.fields) {
-                duplicate |= field.name == name.text;
+        if (member->kind == StmtKind::Function) {
+            if (duplicateName(name.text)) {
+                error(name, std::format("이미 있는 이름이다: {}", name.text));
+                continue;
             }
-            if (duplicate) {
+            std::vector<StaticType> params;
+            for (const Param& param : member->params) {
+                params.push_back(DeclaredType(param.type.kind));
+            }
+            context.functions.push_back({name.text, static_cast<int>(context.functions.size()) + 1, std::move(params),
+                                         DeclaredType(member->token.kind), member->token.kind == TokenKind::KwVoid,
+                                         member.get(), script.index});
+        } else if (member->kind == StmtKind::Var) {
+            if (duplicateName(name.text)) {
                 error(name, std::format("이미 있는 이름이다: {}", name.text));
             } else if (member->token.kind == TokenKind::KwVar) {
                 error(member->token, "필드에는 var 를 쓸 수 없다. 타입을 적는다");
@@ -1465,11 +1517,10 @@ static void CompileScripts(ModuleContext& context, Module& module) {
                 info.initial = static_cast<int>(info.states.size());
             }
             for (const StmtPtr& handler : state->body) {
-                if (handler->token.kind == TokenKind::KwUpdate) {
-                    error(handler->token, "update 핸들러는 아직 지원하지 않는다");
-                    continue;
-                }
-                int& slot = handler->token.kind == TokenKind::KwEnter ? stateInfo.enter : stateInfo.exit;
+                TokenKind kind = handler->token.kind;
+                int& slot = kind == TokenKind::KwEnter  ? stateInfo.enter
+                            : kind == TokenKind::KwExit ? stateInfo.exit
+                                                        : stateInfo.update;
                 if (slot >= 0) {
                     error(handler->token, std::format("이미 있는 핸들러다: {}", handler->token.text));
                     continue;

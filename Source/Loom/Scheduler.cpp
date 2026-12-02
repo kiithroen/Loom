@@ -1,5 +1,6 @@
 #include "Loom/Scheduler.h"
 
+#include <utility>
 #include <vector>
 
 namespace loom {
@@ -30,12 +31,31 @@ int Scheduler::SpawnScript(int script) {
     return index;
 }
 
+TrackOwner Scheduler::OwnerOf(int instance) { return {&instances_[instance]->fields, instance}; }
+
 // 지금 상태의 enter 를 트랙으로 띄운다. 지금 틱에 돌고 있으면 이번 바퀴에 돈다(뒤에 붙으므로)
 void Scheduler::EnterState(int instance) {
     Instance& in = *instances_[instance];
     int enter = module_.scripts[in.script].states[in.state].enter;
     if (enter >= 0) {
-        tracks_.push_back({Track(module_, enter, {}, &in.fields), now_, -1, 0, instance});
+        tracks_.push_back({Track(module_, enter, {}, OwnerOf(instance)), now_, -1, 0, instance});
+    }
+}
+
+// 지금 상태의 update 를 처음부터 끝까지 한 번 돌린다. 멈출 수 없으니 트랙 목록에 넣지 않고 그 자리에서 돌린다.
+// go 하면 상태를 바꾼다. 그 상태의 트랙은 끊겨서 이번 틱에 돌지 않는다
+void Scheduler::RunUpdate(int instance) {
+    Instance& in = *instances_[instance];
+    int update = module_.scripts[in.script].states[in.state].update;
+    if (update < 0) {
+        return;
+    }
+    Track track(module_, update, {}, OwnerOf(instance), TrackMode::Update);
+    TrackState state = track.Resume(host_, strings_);
+    if (state == TrackState::Failed) {
+        errors_.push_back(track.Error());
+    } else if (state == TrackState::Going) {
+        Transition(instance, track.GoTarget());
     }
 }
 
@@ -50,9 +70,11 @@ void Scheduler::Transition(int instance, int target) {
     }
     int exit = module_.scripts[in.script].states[in.state].exit;
     if (exit >= 0) {
-        // exit 는 멈출 수 없다(noSuspend). 바로 끝나거나 오류로 멈춘다. 오류는 다른 트랙처럼 찍힌다
-        tracks_.push_back({Track(module_, exit, {}, &in.fields, true), now_, -1, 0, instance});
-        Run(static_cast<int>(tracks_.size() - 1));
+        // exit 는 멈출 수도 go 할 수도 없다. 그 자리에서 끝나거나 오류로 멈춘다
+        Track track(module_, exit, {}, OwnerOf(instance), TrackMode::Exit);
+        if (track.Resume(host_, strings_) == TrackState::Failed) {
+            errors_.push_back(track.Error());
+        }
     }
     in.state = target;
     EnterState(instance);
@@ -73,6 +95,10 @@ bool Scheduler::Runnable(Entry& entry) {
 }
 
 void Scheduler::Tick() {
+    // 한 틱의 순서: update → 트랙 재개. update 는 인스턴스를 만든 순서대로 돈다
+    for (size_t i = 0; i < instances_.size(); i++) {
+        RunUpdate(static_cast<int>(i));
+    }
     // 돌 트랙이 없을 때까지 만든 순서대로 몇 바퀴 돈다. 자식 트랙이 이 틱에 끝나면 앞 번호인 부모가 다음 바퀴에 합류에서 풀려
     // 같은 틱에 이어 돈다. 한 번 돈 트랙은 wait(다음 틱 이후)나 합류에서 멈추므로, 합류가 풀릴 때 말고는 같은 틱에 다시 돌지 않는다
     bool progress = true;
@@ -101,7 +127,7 @@ void Scheduler::Run(int index) {
                 return;
             case TrackState::Spawning: {
                 const Track& parent = tracks_[index].track;
-                Track child(module_, parent.SpawnFunction(), parent.Captured(), parent.Fields());
+                Track child(module_, parent.SpawnFunction(), parent.Captured(), parent.Owner());
                 tracks_.push_back({std::move(child), now_, index, 0, tracks_[index].instance});
                 tracks_[index].liveChildren++;
                 continue;
@@ -113,6 +139,9 @@ void Scheduler::Run(int index) {
                 return;
             case TrackState::Finished:
             case TrackState::Failed:
+                if (state == TrackState::Failed) {
+                    errors_.push_back(tracks_[index].track.Error());
+                }
                 // 오류로 멈춘 트랙도 끝난 것으로 친다. 부모는 합류에서 풀려 이어 돈다
                 if (int parent = tracks_[index].parent; parent >= 0) {
                     tracks_[parent].liveChildren--;

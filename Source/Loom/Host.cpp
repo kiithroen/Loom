@@ -22,6 +22,9 @@ int Host::Add(HostFunction function) {
     if (!function.waits && waitName) {
         throw std::invalid_argument("Wait 로 시작하는 호스트 함수는 멈출 수 있어야 한다(waits): " + function.name);
     }
+    if (function.property && (!function.params.empty() || function.variadic || !function.returns || function.waits)) {
+        throw std::invalid_argument("속성은 인자 없이 값을 돌려주고 멈추지 않아야 한다: " + function.name);
+    }
     if (Find(function.name)) {
         throw std::invalid_argument("같은 이름의 호스트 함수가 이미 있다: " + function.name);
     }

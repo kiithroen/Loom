@@ -1,0 +1,34 @@
+레지스터 1, 상수 0
+0000  2:1    LOADNIL   r0
+0001  2:1    RETURN    r0
+== 함수 f1 Mover.Step(인자 1)
+레지스터 2, 상수 0
+0000  5:15   GETF      r1 0        ; steps
+0001  5:15   ADDI      r1 r1 r0
+0002  5:15   SETF      0 r1        ; steps
+0003  6:23   GETF      r1 0        ; steps
+0004  6:22   CALL      r1 f2       ; Mover.Double
+0005  6:9    RETURN    r1
+0006  4:9    LOADNIL   r1
+0007  4:9    RETURN    r1
+== 함수 f2 Mover.Double(인자 1)
+레지스터 3, 상수 1
+0000  8:36   LOADK     r2 k0       ; 2
+0001  8:34   MULI      r1 r0 r2
+0002  8:25   RETURN    r1
+0003  8:9    LOADNIL   r1
+0004  8:9    RETURN    r1
+== 핸들러 f3 Mover.Run.update
+레지스터 2, 상수 1
+0000  11:24  CALLHOST  r0 0 h10    ; Position
+0001  12:22  LOADK     r1 k0       ; 1
+0002  12:21  CALL      r1 f1       ; Mover.Step
+0003  12:25  LTI       r1 r0 r1
+0004  12:25  JMPF      r1 -> 0006
+0005  12:33  GO        1           ; Stop
+0006  10:9   LOADNIL   r1
+0007  10:9   RETURN    r1
+== 스크립트 Mover
+필드 0 int steps = 0
+상태 0 Run (initial) enter - exit - update f3
+상태 1 Stop enter - exit - update -

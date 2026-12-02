@@ -31,6 +31,9 @@ struct HostCall {
     // 멈출 수 있는 함수(waits)가 일을 시작하고 끝나기를 기다릴 때 채운다. 채우면 부른 트랙이 멈추고, 이것이 true 를 돌려줄 때 이어 돈다.
     // 이미 끝났으면(이미 도착한 곳으로 WaitMoveTo) 채우지 않고 result 만 두면 멈추지 않는다
     HostWait waitUntil;
+    // 부른 트랙이 속한 스크립트 인스턴스(Scheduler::SpawnScript 가 돌려준 번호). 스크립트 밖(main)이면 -1.
+    // 호스트는 이것으로 "어느 게임 오브젝트의 일인가" 를 안다(수신자를 안 적은 Health 는 스크립트가 붙은 오브젝트의 것이다)
+    int self = -1;
 };
 
 // 실패하면 오류 메시지를 돌려준다. 그 호출 자리의 런타임 오류가 된다
@@ -43,6 +46,7 @@ struct HostFunction {
     std::optional<HostType> returns;   // 없으면 void. Any 는 안 된다
     HostCallback callback;
     bool waits = false;                // 트랙을 멈출 수 있다(waitUntil 을 채운다). 이름이 Wait 로 시작해야 한다
+    bool property = false;             // 속성: 인자 없이 값을 돌려주고, 스크립트에서 괄호 없이 이름으로 읽는다(Position)
 };
 
 // C++ 이 스크립트에 거는 함수 목록. 컴파일러는 이름과 타입을 보고(컴파일 타임 검사), VM 은 번호로 부른다
@@ -58,12 +62,20 @@ public:
     template <typename F>
     int Bind(std::string name, F function);
 
+    // 괄호 없이 읽는 속성을 건다. 인자 없는 C++ 함수여야 한다:
+    //   host.Property("Position", [&]() { return world.position; });
+    template <typename F>
+    int Property(std::string name, F function);
+
     const HostFunction* Find(std::string_view name) const;
     int IndexOf(std::string_view name) const;  // 없으면 -1
     const HostFunction& At(int index) const { return functions_[index]; }
     size_t Size() const { return functions_.size(); }
 
 private:
+    template <typename F>
+    static HostFunction MakeBinding(std::string name, F function);
+
     std::vector<HostFunction> functions_;
 };
 
@@ -143,6 +155,20 @@ auto Invoke(F& function, const HostCall& call, std::index_sequence<I...>) {
 
 template <typename F>
 int Host::Bind(std::string name, F function) {
+    return Add(MakeBinding(std::move(name), std::move(function)));
+}
+
+template <typename F>
+int Host::Property(std::string name, F function) {
+    static_assert(std::tuple_size_v<typename host_detail::FunctionTraits<std::decay_t<F>>::Args> == 0,
+                  "속성은 인자가 없는 함수여야 한다");
+    HostFunction entry = MakeBinding(std::move(name), std::move(function));
+    entry.property = true;
+    return Add(std::move(entry));
+}
+
+template <typename F>
+HostFunction Host::MakeBinding(std::string name, F function) {
     using Traits = host_detail::FunctionTraits<std::decay_t<F>>;
     using Args = typename Traits::Args;
     using Return = typename Traits::Return;
@@ -167,7 +193,7 @@ int Host::Bind(std::string name, F function) {
         }
         return std::nullopt;
     };
-    return Add(std::move(entry));
+    return entry;
 }
 
 const char* HostTypeName(HostType type);

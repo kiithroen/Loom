@@ -344,7 +344,7 @@ StmtPtr Parser::ParseScript(bool topLevel) {
     return script;
 }
 
-// 필드(int hp = 3;) 또는 상태
+// 필드(int hp = 3;), 함수(int Twice(int x) { … }) 또는 상태
 StmtPtr Parser::ParseScriptMember() {
     switch (Peek().kind) {
         case TokenKind::KwInitial:
@@ -358,14 +358,11 @@ StmtPtr Parser::ParseScriptMember() {
             const Token& type = Advance();
             const Token& name = Expect(TokenKind::Identifier, "이름이");
             if (Check(TokenKind::LeftParen)) {
-                // 함수 모양은 맞으니 끝까지 읽어 버린다. 그래야 뒤 멤버가 살아남는다
-                diagnostics_.push_back({type.line, type.column, "스크립트 안의 함수는 아직 지원하지 않는다"});
-                ParseFunction(type, name);
-                return nullptr;
+                return ParseFunction(type, name);
             }
             return ParseVarRest(type, name);
         }
-        default: Fail(Peek(), std::format("스크립트에는 필드와 상태만 둘 수 있는데 {}", Found(Peek())));
+        default: Fail(Peek(), std::format("스크립트에는 필드, 함수, 상태만 둘 수 있는데 {}", Found(Peek())));
     }
 }
 

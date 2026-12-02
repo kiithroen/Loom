@@ -17,7 +17,7 @@ struct SourcePos {
 enum class ProtoKind {
     Function,  // main 과 선언한 함수
     Track,     // track 블록(TRACK 이 띄운다)
-    Handler,   // 스크립트 상태의 핸들러(enter, exit)
+    Handler,   // 스크립트 상태의 핸들러(enter, exit, update)
 };
 
 // 컴파일된 함수 하나. 이름은 Lua 의 함수 원형(prototype)에서 왔다
@@ -44,6 +44,7 @@ struct StateInfo {
     std::string name;
     int enter = -1;
     int exit = -1;
+    int update = -1;
 };
 
 // 스크립트 하나. 호스트가 게임 오브젝트마다 인스턴스를 만든다(Scheduler::SpawnScript)

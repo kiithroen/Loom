@@ -145,7 +145,7 @@ ParseExpr(0)
 | `wait` | `wait e;` | `Wait` — 틱 수(`value`) |
 | `track` | `track { … }`. 몸통은 블록이어야 한다 | `Track` — 몸통(`branch`) |
 | `go` | `go 상태;` | `Go` — 상태 이름(`name`) |
-| `script` | `script 이름 { 필드… 상태… }`. 맨 바깥에만 온다. 멤버마다 오류를 복구한다 | `Script` — 이름, 멤버(`body`: 필드는 `Var`, 상태는 `State`) |
+| `script` | `script 이름 { 필드… 함수… 상태… }`. 맨 바깥에만 온다. 멤버마다 오류를 복구한다 | `Script` — 이름, 멤버(`body`: 필드는 `Var`, 함수는 `Function`, 상태는 `State`) |
 | (스크립트 안) `[initial] state` | `state 이름 { 핸들러… }` | `State` — 이름, `token` 이 `initial` 이면 처음 상태, 핸들러(`body`) |
 | (상태 안) `enter` `exit` `update` | `enter { … }` | `Handler` — 키워드(`token`), 몸통(`branch`) |
 | `if` | `if (c) 문장 else 문장`. `else` 는 없어도 된다 | `If` — 조건(`value`), 참(`branch`), 거짓(`elseBranch`) |

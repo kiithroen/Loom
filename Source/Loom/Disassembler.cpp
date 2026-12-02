@@ -97,9 +97,9 @@ std::string Disassemble(const Module& module) {
         auto handler = [](int index) { return index < 0 ? std::string("-") : std::format("f{}", index); };
         for (size_t i = 0; i < script.states.size(); i++) {
             const StateInfo& state = script.states[i];
-            out += std::format("상태 {} {}{} enter {} exit {}\n", i, state.name,
+            out += std::format("상태 {} {}{} enter {} exit {} update {}\n", i, state.name,
                                static_cast<int>(i) == script.initial ? " (initial)" : "", handler(state.enter),
-                               handler(state.exit));
+                               handler(state.exit), handler(state.update));
         }
     }
     return out;

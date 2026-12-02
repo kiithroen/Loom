@@ -42,3 +42,20 @@ script S {
 }
 go A;
 void F() { go A; }
+---
+// update 는 멈출 수 없다. 스크립트 안의 함수는 그 스크립트 안에서만 보인다. 속성은 괄호 없이 읽고, 넣을 수 없다
+script U {
+    int hp = 1;
+    int hp() { return 1; }
+    void Helper() { }
+    initial state A {
+        update {
+            wait 1;
+            track { }
+            WaitMoveTo(1);
+            Position = 3;
+            int p = Position();
+        }
+    }
+}
+Helper();

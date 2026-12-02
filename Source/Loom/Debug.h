@@ -31,7 +31,8 @@ struct FakeWorld {
 //   print(any)               값을 "종류 값" 으로 한 줄 찍는다("int 7", "string \"hi\"")
 //   Log(string, any...)      "{0}" 자리에 인자를 넣어 한 줄 찍는다
 //   Assert(bool, string)     거짓이면 그 메시지로 런타임 오류를 낸다
-//   Position() → int         가짜 월드의 액터 자리
+//   Position → int           (속성) 가짜 월드의 액터 자리
+//   ObjectId → int           (속성) 부른 트랙의 스크립트 인스턴스 번호. 스크립트 밖이면 -1
 //   WaitMoveTo(int) → int    액터를 그 자리로 움직이고 도착할 때까지 트랙을 멈춘다. 걸린 틱 수를 돌려준다(이미 그 자리면 멈추지 않고 0)
 // 찍는 것은 out 에 쌓는다. out 이 nullptr 이면 버린다(컴파일만 할 때). clock 이 있으면 줄 앞에 그 틱을 "[30] " 처럼 붙인다.
 // world 는 Position·WaitMoveTo 가 쓴다. 컴파일만 할 때는 nullptr 이어도 된다(부르지 않는다)

@@ -1,0 +1,16 @@
+// 스크립트 안의 함수는 필드를 읽고 쓴다(GETF·SETF). update 핸들러도 함수 하나다. 호스트 속성은 인자 없는 CALLHOST 다
+script Mover {
+    int steps = 0;
+    int Step(int n) {
+        steps += n;
+        return Double(steps);
+    }
+    int Double(int x) { return x * 2; }
+    initial state Run {
+        update {
+            int here = Position;
+            if (Step(1) > here) go Stop;
+        }
+    }
+    state Stop { }
+}

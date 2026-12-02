@@ -54,5 +54,5 @@
 필드 0 int attempts = 0
 필드 1 bool locked = true
 필드 2 float speed = 6.0
-상태 0 Closed (initial) enter f1 exit f2
-상태 1 Open enter f5 exit -
+상태 0 Closed (initial) enter f1 exit f2 update -
+상태 1 Open enter f5 exit - update -

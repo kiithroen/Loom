@@ -22,9 +22,14 @@ void CheckHost(const Module& module, const Host& host) {
     }
 }
 
-Track::Track(const Module& module, int function, std::span<const Value> captured, std::vector<Value>* fields,
-             bool noSuspend)
-    : module_(&module), fields_(fields), noSuspend_(noSuspend) {
+namespace {
+
+const char* ModeName(TrackMode mode) { return mode == TrackMode::Exit ? "exit" : "update"; }
+
+}  // namespace
+
+Track::Track(const Module& module, int function, std::span<const Value> captured, TrackOwner owner, TrackMode mode)
+    : module_(&module), owner_(owner), mode_(mode) {
     Enter(module.functions[function].get(), 0);
     std::copy(captured.begin(), captured.end(), stack_.begin());
 }
@@ -142,14 +147,15 @@ TrackState Track::Resume(const Host& host, StringPool& strings) {
                 // 호스트 함수는 C++ 함수라 프레임을 쌓지 않는다. 돌아오면 바로 다음 명령이다
                 const HostFunction& function = host.At(GetC(i));
                 HostCall call{std::span<const Value>(R + a, GetB(i)), Value::Nil(), strings};
+                call.self = owner_.instance;
                 error = function.callback(call);
                 if (error) {
                     break;
                 }
                 // 멈추는 호스트 함수: 끝났는지 묻는 함수를 맡아 두고 멈춘다. 끝나면 스케줄러가 결과를 R[A] 에 넣고 다음 명령부터 이어 돌린다
                 if (call.waitUntil) {
-                    if (noSuspend_) {
-                        error = "exit 에서는 멈추는 호스트 함수를 부를 수 없다: " + function.name;
+                    if (mode_ != TrackMode::Normal) {
+                        error = std::format("{} 에서는 멈추는 호스트 함수를 부를 수 없다: {}", ModeName(mode_), function.name);
                         break;
                     }
                     if (!function.waits) {
@@ -177,11 +183,11 @@ TrackState Track::Resume(const Host& host, StringPool& strings) {
                 state_ = TrackState::Joining;
                 return state_;
             // 스크립트 인스턴스의 필드. 핸들러와 그 트랙 블록에만 나온다(컴파일러가 보장한다)
-            case Op::GetF: R[a] = (*fields_)[GetB(i)]; break;
-            case Op::SetF: (*fields_)[a] = R[GetB(i)]; break;
+            case Op::GetF: R[a] = (*owner_.fields)[GetB(i)]; break;
+            case Op::SetF: (*owner_.fields)[a] = R[GetB(i)]; break;
             // 상태 바꾸기는 스케줄러가 한다(이 트랙을 포함해 인스턴스의 트랙을 끊고 exit → enter)
             case Op::Go:
-                if (noSuspend_) {
+                if (mode_ == TrackMode::Exit) {
                     error = "exit 에서는 go 할 수 없다";
                     break;
                 }
@@ -195,8 +201,8 @@ TrackState Track::Resume(const Host& host, StringPool& strings) {
                     break;
                 }
                 // exit 의 wait 는 컴파일러가 막는다. 함수를 거쳐 오면 여기서 잡는다
-                if (noSuspend_) {
-                    error = "exit 에서는 기다릴 수 없다";
+                if (mode_ != TrackMode::Normal) {
+                    error = std::format("{} 에서는 기다릴 수 없다", ModeName(mode_));
                     break;
                 }
                 frames_.back().pc = pc;
