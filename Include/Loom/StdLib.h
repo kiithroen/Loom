@@ -1,5 +1,7 @@
 #pragma once
 
+#include <cstdint>
+#include <memory>
 #include <optional>
 #include <span>
 #include <string>
@@ -19,11 +21,27 @@ namespace loom {
 //   StrLen(s)  Find(s, sub)                                                       → int
 //   Substr(s, start, len)  ToString(x)                                            → string
 //   Contains(s, sub)  StartsWith(s, pre)  EndsWith(s, suf)                        → bool
-void AddStandardLibrary(Host& host);
+//
+// 돌려주는 것은 난수의 상태다. 호스트에 붙어 있어 스케줄러를 새로 만들어도 이어지므로,
+// 시뮬레이션을 처음부터 다시 돌릴 때(리셋·리플레이) Reset 으로 되돌려야 같은 수열이 다시 나온다
+std::shared_ptr<class StandardRandom> AddStandardLibrary(Host& host);
+
+// 표준 라이브러리 난수(SplitMix64). 같은 상태에서 시작하면 늘 같은 수열이 나온다
+class StandardRandom {
+public:
+    void Seed(uint64_t seed) { state_ = seed; }  // RandomSeed(s) 와 같다
+    void Reset() { state_ = kInitialState; }     // 처음 상태로 되돌린다
+    uint64_t Next();
+    double NextDouble();  // [0, 1)
+
+private:
+    static constexpr uint64_t kInitialState = 0x9E3779B97F4A7C15ULL;
+    uint64_t state_ = kInitialState;
+};
 
 // C# 의 string.Format 처럼 "{0}" 자리에 args[0] 을 넣어 out 에 쓴다. "{{" 와 "}}" 는 중괄호 하나다.
 // 값은 ToDisplayString 으로 찍는다(문자열은 따옴표 없이). 잘못된 포맷이면 오류 메시지를 돌려준다.
-// VM 은 새 문자열을 만들지 않으므로, 포맷한 글은 호스트 함수가 바로 쓰고(로그·대사 출력) 스크립트에 돌려주지 않는다
+// 포맷한 글은 호스트 함수가 바로 쓴다(로그·대사 출력)
 std::optional<std::string> FormatValues(std::string_view format, std::span<const Value> args,
                                         const StringPool& strings, std::string& out);
 std::optional<std::string> ValidateFormatString(std::string_view format, size_t argCount);

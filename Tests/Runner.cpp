@@ -670,6 +670,33 @@ static bool TestGameEnemyScript(std::string& reason) {
         return false;
     }
 
+    // 리셋하면 난수도 처음으로 돌아가 같은 틱에 같은 수가 나온다
+    game::World randomWorld;
+    const char* randomSource = R"(
+script Enemy {
+    vec2 _patrolA;
+    vec2 _patrolB;
+    float _patrolSpeed = 1.0;
+    float _aggroRange = 1.0;
+    object _ally;
+    initial state A {
+        enter { Log("{0}", Random()); }
+    }
+}
+)";
+    if (!randomWorld.LoadSource(randomSource, err)) {
+        reason = "난수 스크립트 로드 실패: " + err;
+        return false;
+    }
+    randomWorld.Step({});
+    std::vector<std::string> firstRun = randomWorld.Logs();
+    randomWorld.Reset();
+    randomWorld.Step({});
+    if (firstRun.size() != 2 || randomWorld.Logs() != firstRun) {
+        reason = "리셋 뒤 난수 수열이 처음과 다르다";
+        return false;
+    }
+
     return true;
 }
 

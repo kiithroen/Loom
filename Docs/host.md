@@ -244,6 +244,8 @@ host.Add(std::move(moveTo));
 | `QuatIdentity()`, `QuatFromAxisAngle(axis, rad)`, `QuatNormalize(q)`, `QuatConjugate(q)`, `QuatSlerp(a, b, t)` | `quat` 생성·보간 |
 | `LerpColor(a, b, t)` | `color, color, float → color` |
 
+난수 상태는 `AddStandardLibrary` 가 돌려주는 `StandardRandom` 이다. 호스트에 붙어 있어 스케줄러를 새로 만들어도 이어지므로, 시뮬레이션을 처음부터 다시 돌릴 때는 `Reset()` 으로 처음 상태로 되돌린다(`game::World::Reset` 이 그렇게 한다).
+
 실수판은 인자가 `float` 라서 `int` 를 넘기면 실수로 바뀌고, 결과도 `float` 다. `int hp = Min(hp, 100);` 은 컴파일 오류이므로 정수 결과가 필요하면 `MinInt`·`MaxInt`·`ClampInt`·`AbsInt` 를 쓴다.
 
 ## 테스트 호스트

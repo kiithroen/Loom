@@ -40,24 +40,18 @@ size_t CodePointByteOffset(std::string_view s, int64_t index) {
 
 constexpr double kPi = 3.14159265358979323846;
 
-struct SplitMix64 {
-    uint64_t state = 0x9E3779B97F4A7C15ULL;
-
-    uint64_t Next() {
-        uint64_t z = (state += 0x9E3779B97F4A7C15ULL);
-        z = (z ^ (z >> 30)) * 0xBF58476D1CE4E5B9ULL;
-        z = (z ^ (z >> 27)) * 0x94D049BB133111EBULL;
-        return z ^ (z >> 31);
-    }
-
-    double NextDouble() {
-        return static_cast<double>(Next() >> 11) * 0x1.0p-53;
-    }
-};
-
 }  // namespace
 
-void AddStandardLibrary(Host& host) {
+uint64_t StandardRandom::Next() {
+    uint64_t z = (state_ += 0x9E3779B97F4A7C15ULL);
+    z = (z ^ (z >> 30)) * 0xBF58476D1CE4E5B9ULL;
+    z = (z ^ (z >> 27)) * 0x94D049BB133111EBULL;
+    return z ^ (z >> 31);
+}
+
+double StandardRandom::NextDouble() { return static_cast<double>(Next() >> 11) * 0x1.0p-53; }
+
+std::shared_ptr<StandardRandom> AddStandardLibrary(Host& host) {
     host.Bind("Abs", [](double x) { return std::abs(x); });
     host.Bind("Min", [](double a, double b) { return std::min(a, b); });
     host.Bind("Max", [](double a, double b) { return std::max(a, b); });
@@ -267,8 +261,8 @@ void AddStandardLibrary(Host& host) {
         return {a.x + (b.x - a.x) * ft, a.y + (b.y - a.y) * ft};
     });
 
-    auto rng = std::make_shared<SplitMix64>();
-    host.Bind("RandomSeed", [rng](int64_t seed) { rng->state = static_cast<uint64_t>(seed); });
+    auto rng = std::make_shared<StandardRandom>();
+    host.Bind("RandomSeed", [rng](int64_t seed) { rng->Seed(static_cast<uint64_t>(seed)); });
     host.Bind("Random", [rng]() -> double { return rng->NextDouble(); });
     host.Bind("RandomRange", [rng](double min, double max) -> double {
         if (min > max) {
@@ -304,6 +298,7 @@ void AddStandardLibrary(Host& host) {
         }
         return rng->NextDouble() < p;
     });
+    return rng;
 }
 
 std::optional<std::string> FormatValues(std::string_view format, std::span<const Value> args,

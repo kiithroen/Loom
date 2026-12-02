@@ -9,6 +9,7 @@
 
 #include "Framework/ScriptRuntime.h"
 #include "Loom/Diagnostic.h"
+#include "Loom/StdLib.h"
 #include "Loom/Value.h"
 
 namespace game {
@@ -91,6 +92,7 @@ private:
     bool CollidesCircleWithMap(float cx, float cy, float radius) const;
 
     framework::ScriptRuntime runtime_;
+    std::shared_ptr<loom::StandardRandom> random_;
 
     Player player_;
     std::vector<Enemy> enemies_;

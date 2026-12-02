@@ -57,7 +57,7 @@ World::World() {
 
 void World::RegisterHost() {
     auto& host = runtime_.Host();
-    loom::AddStandardLibrary(host);
+    random_ = loom::AddStandardLibrary(host);
 
     host.ObjectProperty("Pos", [this](loom::ObjectHandle target) -> loom::Vec2 {
         const Enemy* enemy = FindEnemyByHandle(target);
@@ -252,6 +252,7 @@ void World::Reset() {
     ResetEntities();
     logs_.clear();
     tick_ = 0;
+    random_->Reset();  // 같은 입력이면 리셋 뒤에도 같은 수열이 나와야 한다
 
     std::string err;
     if (!runtime_.ResetScheduler(&err)) {
