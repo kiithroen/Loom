@@ -528,6 +528,33 @@ static bool TestObjectMemberHostApi(std::string& reason) {
 }
 
 static bool TestGameEnemyScript(std::string& reason) {
+    auto spawnSampleEnemies = [](game::World& w) {
+        w.SetPlayerPosition(3.5f, 6.5f);
+        w.SpawnEnemy({
+            "Enemy",
+            11.5f,
+            6.5f,
+            3,
+            {
+                {"_patrolA", loom::Value::Vec2(11.5f, 3.5f)},
+                {"_patrolB", loom::Value::Vec2(11.5f, 8.5f)},
+            },
+        });
+        w.SpawnEnemy({
+            "Enemy",
+            13.5f,
+            2.5f,
+            3,
+            {
+                {"_patrolA", loom::Value::Vec2(13.5f, 1.5f)},
+                {"_patrolB", loom::Value::Vec2(13.5f, 4.5f)},
+                {"_patrolSpeed", loom::Value::Float(3.0)},
+                {"_aggroRange", loom::Value::Float(3.5)},
+                {"_ally", loom::Value::Handle(w.EnemyHandle(0))},
+            },
+        });
+    };
+
     game::World world;
     std::string err;
     const fs::path scriptsDir = fs::path(LOOM_GAME_DIR) / "Scripts";
@@ -535,6 +562,7 @@ static bool TestGameEnemyScript(std::string& reason) {
         reason = "LoadScripts failed: " + err;
         return false;
     }
+    spawnSampleEnemies(world);
 
     // 1. 초기 상태 Patrol, 순찰 이동 확인 (적 2마리)
     if (world.Enemies().size() != 2) {
@@ -649,6 +677,7 @@ static bool TestGameEnemyScript(std::string& reason) {
 
     // 6. 리셋 후 적 1(위쪽)에게 접근 -> Chase 진입 시 ally(적 0)에게 Alert 전송 -> 멀리 있던 적 0도 Patrol -> Chase 전환
     world.Reset();
+    spawnSampleEnemies(world);
     for (int i = 0; i < 120 && world.EnemyStateName(1) == "Patrol"; ++i) {
         world.Step({1.0f, 0.0f, false});
     }
@@ -688,15 +717,415 @@ script Enemy {
         reason = "난수 스크립트 로드 실패: " + err;
         return false;
     }
+    spawnSampleEnemies(randomWorld);
     randomWorld.Step({});
     std::vector<std::string> firstRun = randomWorld.Logs();
     randomWorld.Reset();
+    spawnSampleEnemies(randomWorld);
     randomWorld.Step({});
     if (firstRun.size() != 2 || randomWorld.Logs() != firstRun) {
         reason = "리셋 뒤 난수 수열이 처음과 다르다";
         return false;
     }
 
+    return true;
+}
+
+static bool TestGameDungeonGenerator(std::string& reason) {
+    const game::RoomTemplateSet templates = game::RoomTemplateSet::CreateDefault();
+    bool sawDifferentLayout = false;
+    const game::DungeonFloor firstFloor = game::GenerateDungeonFloor(0, templates);
+
+    for (uint64_t seed = 0; seed < 200; ++seed) {
+        game::DungeonFloor floor = game::GenerateDungeonFloor(seed, templates);
+        if (floor.rooms.size() < 7 || floor.rooms.size() > 10) {
+            reason = std::format("시드 {}: 방 개수 범위 초과 ({})", seed, floor.rooms.size());
+            return false;
+        }
+        if (floor.startRoom != 0 || floor.rooms[0].type != game::RoomType::Start) {
+            reason = std::format("시드 {}: 시작 방 불일치", seed);
+            return false;
+        }
+        if (floor.treasureRoom <= 0 || floor.bossRoom <= 0 || floor.treasureRoom == floor.bossRoom) {
+            reason = std::format("시드 {}: 보물/보스 방 인덱스 오류", seed);
+            return false;
+        }
+
+        // 양방향 대칭, 연결성, 트리(간선 수 = N - 1) 검증
+        int edgeHalfCount = 0;
+        std::vector<int> dist(floor.rooms.size(), -1);
+        std::vector<int> q = {floor.startRoom};
+        dist[0] = 0;
+        for (size_t head = 0; head < q.size(); ++head) {
+            int cur = q[head];
+            const game::DungeonRoom& r = floor.rooms[static_cast<size_t>(cur)];
+            for (int d = 0; d < 4; ++d) {
+                int nb = r.neighbors[static_cast<size_t>(d)];
+                if (nb < 0) {
+                    continue;
+                }
+                edgeHalfCount++;
+                game::Direction opp = game::Opposite(static_cast<game::Direction>(d));
+                if (floor.rooms[static_cast<size_t>(nb)].neighbors[static_cast<size_t>(opp)] != cur) {
+                    reason = std::format("시드 {}: 이웃 대칭 불일치 ({} <-> {})", seed, cur, nb);
+                    return false;
+                }
+                if (dist[static_cast<size_t>(nb)] < 0) {
+                    dist[static_cast<size_t>(nb)] = dist[static_cast<size_t>(cur)] + 1;
+                    q.push_back(nb);
+                }
+            }
+        }
+        if (q.size() != floor.rooms.size() || edgeHalfCount != static_cast<int>((floor.rooms.size() - 1) * 2)) {
+            reason = std::format("시드 {}: 연결 트리가 아니다 (방 {}, 간선 {})", seed, floor.rooms.size(),
+                                 edgeHalfCount / 2);
+            return false;
+        }
+
+        auto degreeOf = [](const game::DungeonRoom& r) {
+            int deg = 0;
+            for (int n : r.neighbors) {
+                if (n >= 0) deg++;
+            }
+            return deg;
+        };
+
+        const game::DungeonRoom& treasure = floor.rooms[static_cast<size_t>(floor.treasureRoom)];
+        const game::DungeonRoom& boss = floor.rooms[static_cast<size_t>(floor.bossRoom)];
+        if (treasure.type != game::RoomType::Treasure || degreeOf(treasure) != 1) {
+            reason = std::format("시드 {}: 보물 방이 막다른 방이 아니다", seed);
+            return false;
+        }
+        if (boss.type != game::RoomType::Boss || degreeOf(boss) != 1) {
+            reason = std::format("시드 {}: 보스 방이 막다른 방이 아니다", seed);
+            return false;
+        }
+
+        int maxDepth = 0;
+        for (const game::DungeonRoom& r : floor.rooms) {
+            maxDepth = std::max(maxDepth, r.depth);
+            auto checkDoorPair = [&](game::Direction dir, int tx0, int ty0, int tx1, int ty1) {
+                game::TileKind expected = r.HasDoor(dir) ? game::TileKind::Door : game::TileKind::Wall;
+                return r.TileAt(tx0, ty0) == expected && r.TileAt(tx1, ty1) == expected;
+            };
+            if (!checkDoorPair(game::Direction::North, 9, 0, 10, 0) ||
+                !checkDoorPair(game::Direction::South, 9, 9, 10, 9) ||
+                !checkDoorPair(game::Direction::West, 0, 4, 0, 5) ||
+                !checkDoorPair(game::Direction::East, 19, 4, 19, 5)) {
+                reason = std::format("시드 {}: 문 타일 배치 불일치", seed);
+                return false;
+            }
+        }
+        if (boss.depth != maxDepth) {
+            reason = std::format("시드 {}: 보스 방이 가장 먼 방이 아니다 ({} != {})", seed, boss.depth, maxDepth);
+            return false;
+        }
+
+        if (seed > 0 && floor.rooms.size() != firstFloor.rooms.size()) {
+            sawDifferentLayout = true;
+        }
+    }
+
+    const game::DungeonFloor again = game::GenerateDungeonFloor(0, templates);
+    if (again.rooms.size() != firstFloor.rooms.size() || again.bossRoom != firstFloor.bossRoom ||
+        again.treasureRoom != firstFloor.treasureRoom) {
+        reason = "같은 시드 재생성 결과가 다르다";
+        return false;
+    }
+    if (!sawDifferentLayout) {
+        reason = "시드에 따른 던전 다양성이 없다";
+        return false;
+    }
+    return true;
+}
+
+static bool TestGameRoomTemplates(std::string& reason) {
+    const fs::path roomsDir = fs::path(LOOM_GAME_DIR) / "Rooms";
+    game::RoomTemplateSet diskSet;
+    std::string err;
+    if (!diskSet.LoadDirectory(roomsDir, err)) {
+        reason = "Game/Rooms 로드 실패: " + err;
+        return false;
+    }
+
+    const char* validStart =
+        "####################\n"
+        "#..................#\n"
+        "#..................#\n"
+        "#..................#\n"
+        "#..................#\n"
+        "#.........@........#\n"
+        "#..................#\n"
+        "#..................#\n"
+        "#..................#\n"
+        "####################\n";
+    const char* validCombat =
+        "####################\n"
+        "#..................#\n"
+        "#....O........O....#\n"
+        "#..................#\n"
+        "#......E....E......#\n"
+        "#..................#\n"
+        "#..................#\n"
+        "#....O........O....#\n"
+        "#..................#\n"
+        "####################\n";
+    const char* validTreasure =
+        "####################\n"
+        "#..................#\n"
+        "#..................#\n"
+        "#..................#\n"
+        "#.......P..P.......#\n"
+        "#..................#\n"
+        "#..................#\n"
+        "#..................#\n"
+        "#..................#\n"
+        "####################\n";
+    const char* validBoss =
+        "####################\n"
+        "#..................#\n"
+        "#..................#\n"
+        "#.........B........#\n"
+        "#..................#\n"
+        "#..................#\n"
+        "#..................#\n"
+        "#..................#\n"
+        "#..................#\n"
+        "####################\n";
+
+    auto expectRejected = [&](const char* what, std::span<const game::RoomTemplateUnit> units) {
+        game::RoomTemplateSet bad;
+        std::string loadErr;
+        if (bad.LoadUnits(units, loadErr) || loadErr.empty()) {
+            reason = std::string(what) + " 가 거부되지 않았다";
+            return false;
+        }
+        return true;
+    };
+
+    // 일부러 어긋난 사본들로 검증 규칙이 실제로 잡히는지 확인한다
+    {
+        const char* badHeight =
+            "####################\n"
+            "#..................#\n"
+            "#..................#\n"
+            "#..................#\n"
+            "#..................#\n"
+            "#..................#\n"
+            "#..................#\n"
+            "#..................#\n"
+            "####################\n";
+        const game::RoomTemplateUnit u[] = {
+            {"start_01.txt", badHeight}, {"combat_01.txt", validCombat},
+            {"treasure_01.txt", validTreasure}, {"boss_01.txt", validBoss},
+        };
+        if (!expectRejected("높이 9줄 템플릿", u)) return false;
+    }
+    {
+        const char* badWidth =
+            "###################\n"
+            "#..................#\n"
+            "#..................#\n"
+            "#..................#\n"
+            "#..................#\n"
+            "#..................#\n"
+            "#..................#\n"
+            "#..................#\n"
+            "#..................#\n"
+            "####################\n";
+        const game::RoomTemplateUnit u[] = {
+            {"start_01.txt", badWidth}, {"combat_01.txt", validCombat},
+            {"treasure_01.txt", validTreasure}, {"boss_01.txt", validBoss},
+        };
+        if (!expectRejected("가로 19칸 템플릿", u)) return false;
+    }
+    {
+        const char* openBorder =
+            "####################\n"
+            "....................\n"
+            "#..................#\n"
+            "#..................#\n"
+            "#..................#\n"
+            "#..................#\n"
+            "#..................#\n"
+            "#..................#\n"
+            "#..................#\n"
+            "####################\n";
+        const game::RoomTemplateUnit u[] = {
+            {"start_01.txt", openBorder}, {"combat_01.txt", validCombat},
+            {"treasure_01.txt", validTreasure}, {"boss_01.txt", validBoss},
+        };
+        if (!expectRejected("외곽 테두리 뚫림", u)) return false;
+    }
+    {
+        const char* badChar =
+            "####################\n"
+            "#..................#\n"
+            "#...X..............#\n"
+            "#..................#\n"
+            "#..................#\n"
+            "#..................#\n"
+            "#..................#\n"
+            "#..................#\n"
+            "#..................#\n"
+            "####################\n";
+        const game::RoomTemplateUnit u[] = {
+            {"start_01.txt", badChar}, {"combat_01.txt", validCombat},
+            {"treasure_01.txt", validTreasure}, {"boss_01.txt", validBoss},
+        };
+        if (!expectRejected("알 수 없는 타일 문자", u)) return false;
+    }
+    {
+        const char* blockedDoor =
+            "####################\n"
+            "#........O.........#\n"
+            "#..................#\n"
+            "#..................#\n"
+            "#..................#\n"
+            "#..................#\n"
+            "#..................#\n"
+            "#..................#\n"
+            "#..................#\n"
+            "####################\n";
+        const game::RoomTemplateUnit u[] = {
+            {"start_01.txt", blockedDoor}, {"combat_01.txt", validCombat},
+            {"treasure_01.txt", validTreasure}, {"boss_01.txt", validBoss},
+        };
+        if (!expectRejected("문 앞 통로 막힘", u)) return false;
+    }
+    {
+        const game::RoomTemplateUnit u[] = {
+            {"start_01.txt", validStart}, {"combat_01.txt", validCombat},
+            {"treasure_01.txt", validStart}, {"boss_01.txt", validBoss},
+        };
+        if (!expectRejected("받침대 없는 보물 방", u)) return false;
+    }
+    {
+        const game::RoomTemplateUnit u[] = {
+            {"start_01.txt", validStart}, {"combat_01.txt", validCombat},
+            {"treasure_01.txt", validTreasure}, {"boss_01.txt", validStart},
+        };
+        if (!expectRejected("보스 스폰 없는 보스 방", u)) return false;
+    }
+    {
+        const game::RoomTemplateUnit u[] = {
+            {"start_01.txt", validStart}, {"combat_01.txt", validCombat}, {"treasure_01.txt", validTreasure},
+        };
+        if (!expectRejected("보스 유형 누락", u)) return false;
+    }
+
+    // F5 핫 리로드: 실패 시 기존 방 유지, 성공 시 현재 방 즉시 반영 및 플레이어 안전 보정
+    game::World world;
+    if (!world.LoadRooms(roomsDir, err)) {
+        reason = "World::LoadRooms 실패: " + err;
+        return false;
+    }
+    const std::string beforeTemplate = world.CurrentRoom().templateName;
+    const game::RoomTemplateUnit broken[] = {{"start_01.txt", "broken"}};
+    if (world.LoadRoomUnits(broken, err) || world.CurrentRoom().templateName != beforeTemplate) {
+        reason = "잘못된 핫 리로드 후 기존 방이 유지되지 않았다";
+        return false;
+    }
+
+    const char* pillarAtCenter =
+        "####################\n"
+        "#..................#\n"
+        "#..................#\n"
+        "#..................#\n"
+        "#..................#\n"
+        "#....O.............#\n"
+        "#..................#\n"
+        "#..................#\n"
+        "#..................#\n"
+        "####################\n";
+    world.SetPlayerPosition(5.5f, 5.5f);
+    const game::RoomTemplateUnit hotUnits[] = {
+        {"start_01.txt", pillarAtCenter}, {"combat_01.txt", validCombat},
+        {"treasure_01.txt", validTreasure}, {"boss_01.txt", validBoss},
+    };
+    if (!world.LoadRoomUnits(hotUnits, err)) {
+        reason = "정상 핫 리로드 실패: " + err;
+        return false;
+    }
+    if (world.CurrentRoom().TileAt(5, 5) != game::TileKind::Pillar) {
+        reason = "핫 리로드된 기둥 타일이 현재 방에 반영되지 않았다";
+        return false;
+    }
+    if (static_cast<int>(world.PlayerState().x) == 5 && static_cast<int>(world.PlayerState().y) == 5) {
+        reason = "핫 리로드 후 기둥 위에 있던 플레이어가 밀려나지 않았다";
+        return false;
+    }
+    return true;
+}
+
+static bool TestGameRoomTransition(std::string& reason) {
+    game::World world;
+    std::string err;
+    const fs::path roomsDir = fs::path(LOOM_GAME_DIR) / "Rooms";
+    if (!world.LoadRooms(roomsDir, err)) {
+        reason = "LoadRooms 실패: " + err;
+        return false;
+    }
+    world.NewRun(1);
+
+    const game::DungeonRoom& start = world.CurrentRoom();
+    int openDir = -1;
+    int closedDir = -1;
+    for (int d = 0; d < 4; ++d) {
+        if (start.neighbors[static_cast<size_t>(d)] >= 0 && openDir < 0) {
+            openDir = d;
+        } else if (start.neighbors[static_cast<size_t>(d)] < 0 && closedDir < 0) {
+            closedDir = d;
+        }
+    }
+    if (openDir < 0 || closedDir < 0) {
+        reason = "테스트용 열린/닫힌 문 방향을 찾지 못했다";
+        return false;
+    }
+
+    // 1. 닫힌 벽 방향으로는 이동해도 방 전환이 일어나지 않는다
+    auto [cdx, cdy] = game::DirectionDelta(static_cast<game::Direction>(closedDir));
+    for (int i = 0; i < 120; ++i) {
+        world.Step({static_cast<float>(cdx), static_cast<float>(cdy), false});
+    }
+    if (world.CurrentRoomIndex() != 0 || world.Transition().active) {
+        reason = "닫힌 벽 방향으로 방 전환이 발생했다";
+        return false;
+    }
+
+    // 2. 열린 문 방향으로 이동하면 슬라이드 전환 후 이웃 방에 진입한다
+    game::Direction dir = static_cast<game::Direction>(openDir);
+    const int expectedTarget = start.neighbors[static_cast<size_t>(openDir)];
+    auto [odx, ody] = game::DirectionDelta(dir);
+    if (dir == game::Direction::North || dir == game::Direction::South) {
+        world.SetPlayerPosition(10.0f, 5.0f);
+    } else {
+        world.SetPlayerPosition(10.0f, 5.0f);
+    }
+    for (int i = 0; i < 180 && !world.Transition().active; ++i) {
+        world.Step({static_cast<float>(odx), static_cast<float>(ody), false});
+    }
+    if (!world.Transition().active) {
+        reason = "열린 문으로 이동해도 슬라이드 전환이 시작되지 않았다";
+        return false;
+    }
+    if (world.CurrentRoomIndex() != expectedTarget || !world.CurrentRoom().visited) {
+        reason = "전환 시작 시 현재 방 또는 방문 기록이 갱신되지 않았다";
+        return false;
+    }
+
+    for (int i = 0; i < game::kRoomSlideTicks - 1; ++i) {
+        world.Step({1.0f, 1.0f, true});
+        if (!world.Transition().active) {
+            reason = "슬라이드 전환이 kRoomSlideTicks 전에 조기 종료되었다";
+            return false;
+        }
+    }
+    world.Step({});
+    if (world.Transition().active) {
+        reason = "슬라이드 전환이 kRoomSlideTicks 후에 종료되지 않았다";
+        return false;
+    }
     return true;
 }
 
@@ -1739,6 +2168,27 @@ script S {
         passed++;
     } else {
         std::printf("FAIL   Game/enemy_script (%s)\n", gameReason.c_str());
+        failed++;
+    }
+    if (TestGameDungeonGenerator(gameReason)) {
+        std::printf("PASS   Game/dungeon_generator\n");
+        passed++;
+    } else {
+        std::printf("FAIL   Game/dungeon_generator (%s)\n", gameReason.c_str());
+        failed++;
+    }
+    if (TestGameRoomTemplates(gameReason)) {
+        std::printf("PASS   Game/room_templates\n");
+        passed++;
+    } else {
+        std::printf("FAIL   Game/room_templates (%s)\n", gameReason.c_str());
+        failed++;
+    }
+    if (TestGameRoomTransition(gameReason)) {
+        std::printf("PASS   Game/room_transition\n");
+        passed++;
+    } else {
+        std::printf("FAIL   Game/room_transition (%s)\n", gameReason.c_str());
         failed++;
     }
     std::printf("\n%d 통과, %d 실패\n", passed, failed);

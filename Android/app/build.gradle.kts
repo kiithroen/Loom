@@ -2,26 +2,30 @@ plugins {
     id("com.android.application")
 }
 
-val generatedScriptsDir = layout.buildDirectory.dir("generated/loomAssets")
+val generatedAssetsDir = layout.buildDirectory.dir("generated/loomAssets")
 
-val syncLoomScripts by tasks.registering {
-    val srcDir = file("../../Game/Scripts")
-    val outDir = generatedScriptsDir.map { it.dir("Scripts") }
-    inputs.dir(srcDir)
-    outputs.dir(outDir)
-    doLast {
-        val targetDir = outDir.get().asFile
-        targetDir.deleteRecursively()
-        targetDir.mkdirs()
-        val files = srcDir.listFiles { f -> f.isFile && f.extension == "loom" }
-            ?.sortedBy { it.name }
-            ?: emptyList()
-        files.forEach { it.copyTo(file("$targetDir/${it.name}"), overwrite = true) }
-        file("$targetDir/manifest.txt").writeText(
-            files.joinToString("\n") { it.name } + if (files.isNotEmpty()) "\n" else ""
-        )
+fun registerSyncAssetTask(taskName: String, sourcePath: String, targetSubdir: String, extension: String) =
+    tasks.register(taskName) {
+        val srcDir = file(sourcePath)
+        val outDir = generatedAssetsDir.map { it.dir(targetSubdir) }
+        inputs.dir(srcDir)
+        outputs.dir(outDir)
+        doLast {
+            val targetDir = outDir.get().asFile
+            targetDir.deleteRecursively()
+            targetDir.mkdirs()
+            val files = srcDir.listFiles { f -> f.isFile && f.extension == extension }
+                ?.sortedBy { it.name }
+                ?: emptyList()
+            files.forEach { it.copyTo(file("$targetDir/${it.name}"), overwrite = true) }
+            file("$targetDir/manifest.txt").writeText(
+                files.joinToString("\n") { it.name } + if (files.isNotEmpty()) "\n" else ""
+            )
+        }
     }
-}
+
+val syncLoomScripts = registerSyncAssetTask("syncLoomScripts", "../../Game/Scripts", "Scripts", "loom")
+val syncLoomRooms = registerSyncAssetTask("syncLoomRooms", "../../Game/Rooms", "Rooms", "txt")
 
 android {
     namespace = "com.loom.game"
@@ -64,9 +68,9 @@ android {
         }
     }
 
-    sourceSets["main"].assets.srcDir(generatedScriptsDir)
+    sourceSets["main"].assets.srcDir(generatedAssetsDir)
 }
 
 tasks.named("preBuild") {
-    dependsOn(syncLoomScripts)
+    dependsOn(syncLoomScripts, syncLoomRooms)
 }

@@ -45,13 +45,29 @@ Loom과 `loom_runtime` + `loom_platform` 위에서 만드는 고전 판타지 �
 
 ## 현재 구현 상태
 
-현재 저장소에는 언어 검증용 샘플 게임(`Game/`)이 구현되어 있다.
+현재 저장소에는 `320×180` 가상 해상도(상단 `20px` HUD + 하단 `20×10` 방) 기반의 1층 던전 프로토타입과 언어 검증용 적 스크립트가 구현되어 있다.
 
 | 항목 | 내용 |
 |---|---|
 | 엔진 | C++ + raylib (FetchContent 5.5) |
-| 자리 | `Game/` (`World.h`/`World.cpp`, `Main.cpp`, `Scripts/Common.loom`, `Scripts/Enemy.loom`) |
+| 자리 | `Game/` (`Dungeon.h`/`Dungeon.cpp`, `World.h`/`World.cpp`, `Main.cpp`, `Rooms/*.txt`, `Scripts/Common.loom`, `Scripts/Enemy.loom`) |
 | 로직 | 고정 틱(`game::kTickRate`). 헤드리스 `game::World` 를 창 루프와 테스트 러너가 같이 쓴다 |
+| 던전 및 방 | 시드 기반 1층 던전 트리(`Start`·`Combat`·막다른 `Treasure`·가장 먼 막다른 `Boss`), `20×10` ASCII 방 템플릿 로더, 슬라이드 방 전환, 상단 `20px` HUD(하트·유물 슬롯 5칸·미니맵) |
+
+### 방 템플릿 (`Game/Rooms/*.txt`)
+
+파일명 접두사(`start`·`combat`·`treasure`·`boss`)로 방 유형을 구분하며, `20×10` 크기의 외곽 `#` 테두리와 문 앞 2타일 통로 비움을 검증한다.
+
+| 문자 | 의미 |
+|---|---|
+| `.` | 바닥 |
+| `#` | 벽 |
+| `O` | 기둥 |
+| `^` | 가시 함정 |
+| `@` | 플레이어 시작 지점 |
+| `E` | 적 스폰 지점 |
+| `B` | 보스 스폰 지점 |
+| `P` | 유물 받침대 |
 
 ### 호스트 바인딩 (`game::World`)
 
@@ -72,5 +88,5 @@ Loom과 `loom_runtime` + `loom_platform` 위에서 만드는 고전 판타지 �
 
 ### 조작 및 검증
 
-- **조작**: WASD/화살표 이동, Space 근접 공격, R 시뮬레이션 리셋, F5 `Scripts/` 전체 핫 리로드
-- **검증**: `Tests/Runner.cpp` 의 `Game/enemy_script` 가 `game::World` 를 헤드리스로 돌려 상태 전환과 `WaitMoveTo` 취소, `Attack` `exit` 정리를 틱 단위로 확인한다
+- **조작**: WASD/화살표 이동(4방향 바라보기 스냅), Space/Z 공격, R 새 시드 1층 재시작, F5 `Scripts/` 및 `Rooms/` 핫 리로드(실패 시 기존 상태 유지)
+- **검증**: `Tests/Runner.cpp` 의 `Game/enemy_script`, `Game/dungeon_generator`, `Game/room_templates`, `Game/room_transition` 이 `game::World` 와 `Dungeon` 을 헤드리스 틱 단위로 확인한다

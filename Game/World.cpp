@@ -13,21 +13,6 @@ namespace game {
 
 namespace {
 
-constexpr std::array<const char*, kMapHeight> kMap = {
-    "################",
-    "#..............#",
-    "#..............#",
-    "#....#....#....#",
-    "#..............#",
-    "#..............#",
-    "#..............#",
-    "#..............#",
-    "#....#....#....#",
-    "#..............#",
-    "#..............#",
-    "################",
-};
-
 constexpr float kDt = 1.0f / static_cast<float>(kTickRate);
 constexpr float kArrivalEpsilon = 0.05f;
 constexpr int kPlayerAttackCooldownTicks = 24;
@@ -41,9 +26,16 @@ float Distance(float ax, float ay, float bx, float by) {
     return std::sqrt(dx * dx + dy * dy);
 }
 
+Direction SnapFacing(float mx, float my) {
+    if (std::abs(mx) >= std::abs(my)) {
+        return mx >= 0.0f ? Direction::East : Direction::West;
+    }
+    return my >= 0.0f ? Direction::South : Direction::North;
+}
+
 }  // namespace
 
-World::World() {
+World::World() : roomTemplates_(RoomTemplateSet::CreateDefault()) {
     RegisterHost();
     // Enemy 스크립트가 없는 모듈은 쓰지 않는다. 리로드가 실패하면 돌던 모듈·스케줄러를 그대로 둔다
     runtime_.SetModuleCheck([](const loom::Module& module) -> std::optional<std::string> {
@@ -52,7 +44,7 @@ World::World() {
         }
         return std::nullopt;
     });
-    ResetEntities();
+    NewRun(1);
 }
 
 void World::RegisterHost() {
@@ -205,6 +197,36 @@ void World::RegisterHost() {
     });
 }
 
+bool World::LoadRooms(const std::filesystem::path& dir, std::string& error) {
+    RoomTemplateSet next;
+    if (!next.LoadDirectory(dir, error)) {
+        return false;
+    }
+    roomTemplates_ = std::move(next);
+    ApplyTemplatesToFloor(floor_, roomTemplates_);
+    EnsurePlayerOutsideWalls();
+    return true;
+}
+
+bool World::LoadRoomUnits(std::span<const RoomTemplateUnit> units, std::string& error) {
+    RoomTemplateSet next;
+    if (!next.LoadUnits(units, error)) {
+        return false;
+    }
+    roomTemplates_ = std::move(next);
+    ApplyTemplatesToFloor(floor_, roomTemplates_);
+    EnsurePlayerOutsideWalls();
+    return true;
+}
+
+bool World::ReloadScripts(const std::filesystem::path& dir, std::string& error) {
+    if (!runtime_.LoadDirectory(dir, error, kTickRate)) {
+        return false;
+    }
+    ClearEnemies();
+    return true;
+}
+
 bool World::LoadScript(const std::filesystem::path& path, std::string& error) {
     std::ifstream in(path, std::ios::binary);
     if (!in) {
@@ -248,50 +270,79 @@ bool World::LoadBytecode(std::span<const uint8_t> bytes, std::string& error) {
     return true;
 }
 
+void World::NewRun(uint64_t seed) {
+    seed_ = seed;
+    Reset();
+}
+
 void World::Reset() {
-    ResetEntities();
+    ClearEnemies();
     logs_.clear();
     tick_ = 0;
     random_->Reset();  // 같은 입력이면 리셋 뒤에도 같은 수열이 나와야 한다
+    relicSlots_.fill(0);
+
+    floor_ = GenerateDungeonFloor(seed_, roomTemplates_);
+    currentRoomIndex_ = floor_.startRoom;
+    transition_ = {};
+    player_ = Player{};
+    ApplyCurrentRoomSpawn();
 
     std::string err;
-    if (!runtime_.ResetScheduler(&err)) {
-        return;
-    }
-    auto* sched = runtime_.Scheduler();
-    if (!sched) {
-        return;
-    }
-
-    const std::array<loom::FieldInit, 2> enemy0Fields = {{
-        {"_patrolA", loom::Value::Vec2(11.5f, 3.5f)},
-        {"_patrolB", loom::Value::Vec2(11.5f, 8.5f)},
-    }};
-    auto spawn0 = sched->SpawnScript("Enemy", enemy0Fields);
-    enemies_[0].instance = spawn0.instance;
-
-    const std::array<loom::FieldInit, 5> enemy1Fields = {{
-        {"_patrolA", loom::Value::Vec2(13.5f, 1.5f)},
-        {"_patrolB", loom::Value::Vec2(13.5f, 4.5f)},
-        {"_patrolSpeed", loom::Value::Float(3.0)},
-        {"_aggroRange", loom::Value::Float(3.5)},
-        {"_ally", loom::Value::Handle(sched->HandleOf(enemies_[0].instance))},
-    }};
-    auto spawn1 = sched->SpawnScript("Enemy", enemy1Fields);
-    enemies_[1].instance = spawn1.instance;
+    runtime_.ResetScheduler(&err);
 }
 
-void World::ResetEntities() {
-    player_ = Player{};
+void World::ApplyCurrentRoomSpawn() {
+    const DungeonRoom& room = CurrentRoom();
+    if (room.hasPlayerSpawn) {
+        player_.x = room.playerSpawnX;
+        player_.y = room.playerSpawnY;
+    } else {
+        player_.x = static_cast<float>(kRoomWidth) * 0.5f;
+        player_.y = static_cast<float>(kRoomHeight) * 0.5f;
+    }
+    EnsurePlayerOutsideWalls();
+}
+
+void World::ClearEnemies() {
+    if (auto* sched = runtime_.Scheduler()) {
+        for (const Enemy& enemy : enemies_) {
+            if (enemy.instance >= 0 && sched->IsAlive(enemy.instance)) {
+                sched->Despawn(enemy.instance);
+            }
+        }
+    }
     enemies_.clear();
-    Enemy e0;
-    e0.x = 11.5f;
-    e0.y = 6.5f;
-    Enemy e1;
-    e1.x = 13.5f;
-    e1.y = 2.5f;
-    enemies_.push_back(e0);
-    enemies_.push_back(e1);
+}
+
+void World::SetPlayerPosition(float x, float y) {
+    player_.x = x;
+    player_.y = y;
+}
+
+int World::SpawnEnemy(const EnemySpawnDesc& desc) {
+    Enemy enemy;
+    enemy.x = desc.x;
+    enemy.y = desc.y;
+    enemy.hp = desc.hp;
+    enemy.maxHp = desc.hp;
+
+    if (auto* sched = runtime_.Scheduler()) {
+        loom::SpawnResult spawned = sched->SpawnScript(desc.scriptName, desc.fields);
+        if (spawned.Ok()) {
+            enemy.instance = spawned.instance;
+        }
+    }
+    enemies_.push_back(std::move(enemy));
+    return static_cast<int>(enemies_.size() - 1);
+}
+
+loom::ObjectHandle World::EnemyHandle(size_t index) const {
+    const auto* sched = runtime_.Scheduler();
+    if (!sched || index >= enemies_.size() || enemies_[index].instance < 0) {
+        return {};
+    }
+    return sched->HandleOf(enemies_[index].instance);
 }
 
 Enemy* World::FindEnemyByInstance(int instance) {
@@ -329,6 +380,17 @@ const Enemy* World::FindEnemyByHandle(loom::ObjectHandle handle) const {
 }
 
 void World::Step(const Input& input) {
+    if (transition_.active) {
+        transition_.tick++;
+        if (transition_.tick >= transition_.durationTicks) {
+            transition_.active = false;
+            player_.x = transition_.toX;
+            player_.y = transition_.toY;
+        }
+        tick_++;
+        return;
+    }
+
     if (player_.attackCooldownTicks > 0) player_.attackCooldownTicks--;
     if (player_.attackVisualTicks > 0) player_.attackVisualTicks--;
     if (player_.hurtFlashTicks > 0) player_.hurtFlashTicks--;
@@ -337,11 +399,12 @@ void World::Step(const Input& input) {
         if (enemy.attackFlashTicks > 0) enemy.attackFlashTicks--;
     }
 
-    // 1. 플레이어 이동
+    // 1. 플레이어 이동 및 4방향 바라보기 스냅
     float mx = input.moveX;
     float my = input.moveY;
     float len = std::sqrt(mx * mx + my * my);
     if (len > 1e-4f) {
+        player_.facing = SnapFacing(mx, my);
         if (len > 1.0f) {
             mx /= len;
             my /= len;
@@ -349,7 +412,14 @@ void World::Step(const Input& input) {
         TryMove(player_.x, player_.y, player_.radius, mx * player_.speed * kDt, my * player_.speed * kDt);
     }
 
-    // 2. 플레이어 공격
+    // 2. 열린 문 진입 시 슬라이드 방 전환 시작
+    TryStartRoomTransition();
+    if (transition_.active) {
+        tick_++;
+        return;
+    }
+
+    // 3. 플레이어 공격
     if (input.attack && player_.attackCooldownTicks == 0) {
         player_.attackCooldownTicks = kPlayerAttackCooldownTicks;
         player_.attackVisualTicks = kPlayerAttackVisualTicks;
@@ -365,14 +435,14 @@ void World::Step(const Input& input) {
         }
     }
 
-    // 3. 스크립트 틱 실행
+    // 4. 스크립트 틱 실행
     for (Enemy& enemy : enemies_) {
         enemy.chaseVx = 0.0f;
         enemy.chaseVy = 0.0f;
     }
     runtime_.Tick();
 
-    // 4. 적 이동 적용
+    // 5. 적 이동 적용
     for (Enemy& enemy : enemies_) {
         if (enemy.dead) {
             continue;
@@ -403,6 +473,94 @@ void World::Step(const Input& input) {
     tick_++;
 }
 
+void World::TryStartRoomTransition() {
+    const DungeonRoom& room = CurrentRoom();
+    if (!room.cleared) {
+        return;
+    }
+
+    // 2타일 중앙 문 내부로 진입하면 반대편 문 안쪽으로 슬라이드 전환한다
+    if (room.HasDoor(Direction::North) && player_.y <= 0.60f && player_.x >= 9.0f && player_.x <= 11.0f) {
+        StartTransition(Direction::North, std::clamp(player_.x, 9.45f, 10.55f), 8.45f);
+        return;
+    }
+    if (room.HasDoor(Direction::South) && player_.y >= 9.40f && player_.x >= 9.0f && player_.x <= 11.0f) {
+        StartTransition(Direction::South, std::clamp(player_.x, 9.45f, 10.55f), 1.55f);
+        return;
+    }
+    if (room.HasDoor(Direction::West) && player_.x <= 0.60f && player_.y >= 4.0f && player_.y <= 6.0f) {
+        StartTransition(Direction::West, 18.45f, std::clamp(player_.y, 4.45f, 5.55f));
+        return;
+    }
+    if (room.HasDoor(Direction::East) && player_.x >= 19.40f && player_.y >= 4.0f && player_.y <= 6.0f) {
+        StartTransition(Direction::East, 1.55f, std::clamp(player_.y, 4.45f, 5.55f));
+        return;
+    }
+}
+
+void World::StartTransition(Direction dir, float toX, float toY) {
+    int targetRoom = CurrentRoom().neighbors[static_cast<size_t>(dir)];
+    if (targetRoom < 0) {
+        return;
+    }
+
+    ClearEnemies();
+    transition_.active = true;
+    transition_.fromRoom = currentRoomIndex_;
+    transition_.toRoom = targetRoom;
+    transition_.direction = dir;
+    transition_.tick = 0;
+    transition_.durationTicks = kRoomSlideTicks;
+    transition_.fromX = player_.x;
+    transition_.fromY = player_.y;
+    transition_.toX = toX;
+    transition_.toY = toY;
+    player_.facing = dir;
+
+    currentRoomIndex_ = targetRoom;
+    DungeonRoom& nextRoom = floor_.rooms[static_cast<size_t>(targetRoom)];
+    nextRoom.visited = true;
+    nextRoom.discovered = true;
+    for (int neighbor : nextRoom.neighbors) {
+        if (neighbor >= 0) {
+            floor_.rooms[static_cast<size_t>(neighbor)].discovered = true;
+        }
+    }
+}
+
+void World::EnsurePlayerOutsideWalls() {
+    if (!CollidesCircleWithMap(player_.x, player_.y, player_.radius)) {
+        return;
+    }
+    float bestDist = 1e9f;
+    float bestX = player_.x;
+    float bestY = player_.y;
+    bool found = false;
+    for (int ty = 1; ty < kMapHeight - 1; ++ty) {
+        for (int tx = 1; tx < kMapWidth - 1; ++tx) {
+            if (IsWall(tx, ty)) {
+                continue;
+            }
+            float cx = static_cast<float>(tx) + 0.5f;
+            float cy = static_cast<float>(ty) + 0.5f;
+            if (CollidesCircleWithMap(cx, cy, player_.radius)) {
+                continue;
+            }
+            float d = Distance(player_.x, player_.y, cx, cy);
+            if (!found || d < bestDist) {
+                found = true;
+                bestDist = d;
+                bestX = cx;
+                bestY = cy;
+            }
+        }
+    }
+    if (found) {
+        player_.x = bestX;
+        player_.y = bestY;
+    }
+}
+
 std::string_view World::EnemyStateName(size_t index) const {
     const auto* sched = runtime_.Scheduler();
     if (!sched || index >= enemies_.size() || enemies_[index].instance < 0) {
@@ -411,11 +569,17 @@ std::string_view World::EnemyStateName(size_t index) const {
     return sched->StateNameOf(enemies_[index].instance);
 }
 
-bool World::IsWall(int tx, int ty) const {
-    if (tx < 0 || ty < 0 || tx >= kMapWidth || ty >= kMapHeight) {
+bool World::IsWall(int tx, int ty) const { return IsRoomWall(currentRoomIndex_, tx, ty); }
+
+bool World::IsRoomWall(int roomIndex, int tx, int ty) const {
+    if (roomIndex < 0 || static_cast<size_t>(roomIndex) >= floor_.rooms.size()) {
         return true;
     }
-    return kMap[static_cast<size_t>(ty)][static_cast<size_t>(tx)] == '#';
+    const DungeonRoom& room = floor_.rooms[static_cast<size_t>(roomIndex)];
+    if (room.TileAt(tx, ty) == TileKind::Door) {
+        return !room.cleared;
+    }
+    return room.IsWall(tx, ty);
 }
 
 void World::TryMove(float& x, float& y, float radius, float dx, float dy) const {

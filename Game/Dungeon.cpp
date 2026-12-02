@@ -1,0 +1,738 @@
+#include "Dungeon.h"
+
+#include <algorithm>
+#include <cctype>
+#include <format>
+#include <fstream>
+#include <optional>
+#include <queue>
+#include <sstream>
+
+namespace game {
+
+namespace {
+
+// 결정적 64비트 난수 생성기 (SplitMix64)
+class DeterministicRng {
+public:
+    explicit DeterministicRng(uint64_t seed) : state_(seed) {}
+
+    uint64_t NextU64() {
+        state_ += 0x9E3779B97F4A7C15ULL;
+        uint64_t z = state_;
+        z = (z ^ (z >> 30)) * 0xBF58476D1CE4E5B9ULL;
+        z = (z ^ (z >> 27)) * 0x94D049BB133111EBULL;
+        return z ^ (z >> 31);
+    }
+
+    size_t NextIndex(size_t bound) {
+        return bound <= 1 ? 0 : static_cast<size_t>(NextU64() % bound);
+    }
+
+private:
+    uint64_t state_;
+};
+
+std::string ToLowerAscii(std::string_view s) {
+    std::string out;
+    out.reserve(s.size());
+    for (unsigned char ch : s) {
+        out.push_back(static_cast<char>(std::tolower(ch)));
+    }
+    return out;
+}
+
+std::optional<RoomType> ClassifyTemplateName(std::string_view name) {
+    std::string file = std::filesystem::path(name).filename().string();
+    std::string lower = ToLowerAscii(file);
+    if (lower.starts_with("start")) {
+        return RoomType::Start;
+    }
+    if (lower.starts_with("combat")) {
+        return RoomType::Combat;
+    }
+    if (lower.starts_with("treasure")) {
+        return RoomType::Treasure;
+    }
+    if (lower.starts_with("boss")) {
+        return RoomType::Boss;
+    }
+    return std::nullopt;
+}
+
+bool IsDoorEntryTile(int tx, int ty) {
+    // 상/하/좌/우 중앙 2타일 문 바로 안쪽 통로
+    if ((tx == 9 || tx == 10) && (ty == 1 || ty == kRoomHeight - 2)) {
+        return true;
+    }
+    if ((ty == 4 || ty == 5) && (tx == 1 || tx == kRoomWidth - 2)) {
+        return true;
+    }
+    return false;
+}
+
+bool ParseRoomTemplate(std::string_view name, std::string_view text, RoomTemplate& out, std::string& error) {
+    std::optional<RoomType> type = ClassifyTemplateName(name);
+    if (!type) {
+        error = std::format("{}: 알 수 없는 방 템플릿 이름(start/combat/treasure/boss 접두사 필요)", name);
+        return false;
+    }
+
+    std::vector<std::string> lines;
+    size_t pos = 0;
+    while (pos <= text.size()) {
+        size_t end = text.find('\n', pos);
+        if (end == std::string_view::npos) {
+            std::string line(text.substr(pos));
+            if (!line.empty() && line.back() == '\r') {
+                line.pop_back();
+            }
+            if (!line.empty()) {
+                lines.push_back(std::move(line));
+            }
+            break;
+        }
+        std::string line(text.substr(pos, end - pos));
+        if (!line.empty() && line.back() == '\r') {
+            line.pop_back();
+        }
+        lines.push_back(std::move(line));
+        pos = end + 1;
+    }
+    while (!lines.empty() && lines.back().empty()) {
+        lines.pop_back();
+    }
+
+    if (static_cast<int>(lines.size()) != kRoomHeight) {
+        error = std::format("{}: 높이는 {}줄이어야 한다 (현재 {}줄)", name, kRoomHeight, lines.size());
+        return false;
+    }
+
+    RoomTemplate parsed;
+    parsed.name = std::string(name);
+    parsed.type = *type;
+
+    for (int ty = 0; ty < kRoomHeight; ++ty) {
+        const std::string& line = lines[static_cast<size_t>(ty)];
+        if (static_cast<int>(line.size()) != kRoomWidth) {
+            error = std::format("{}:{}: 가로 길이는 {}칸이어야 한다 (현재 {}칸)", name, ty + 1, kRoomWidth,
+                                line.size());
+            return false;
+        }
+        const bool isBorder = (ty == 0 || ty == kRoomHeight - 1);
+        for (int tx = 0; tx < kRoomWidth; ++tx) {
+            char ch = line[static_cast<size_t>(tx)];
+            const bool cellBorder = isBorder || tx == 0 || tx == kRoomWidth - 1;
+            if (cellBorder && ch != '#') {
+                error = std::format("{}:{}:{}: 외곽 테두리는 '#' 벽이어야 한다", name, ty + 1, tx + 1);
+                return false;
+            }
+
+            TileKind tile = TileKind::Floor;
+            switch (ch) {
+                case '.':
+                    tile = TileKind::Floor;
+                    break;
+                case '#':
+                    tile = TileKind::Wall;
+                    break;
+                case 'O':
+                    tile = TileKind::Pillar;
+                    break;
+                case '^':
+                    tile = TileKind::Spike;
+                    parsed.spikes.push_back({tx, ty});
+                    break;
+                case '@':
+                    if (parsed.hasPlayerSpawn) {
+                        error = std::format("{}:{}:{}: '@' 시작 지점은 방당 하나만 둘 수 있다", name, ty + 1,
+                                            tx + 1);
+                        return false;
+                    }
+                    parsed.hasPlayerSpawn = true;
+                    parsed.playerSpawnX = static_cast<float>(tx) + 0.5f;
+                    parsed.playerSpawnY = static_cast<float>(ty) + 0.5f;
+                    break;
+                case 'E':
+                    parsed.enemySpawns.push_back({tx, ty});
+                    break;
+                case 'B':
+                    parsed.bossSpawns.push_back({tx, ty});
+                    break;
+                case 'P':
+                    parsed.pedestals.push_back({tx, ty});
+                    break;
+                default:
+                    error = std::format("{}:{}:{}: 알 수 없는 타일 문자 '{}'", name, ty + 1, tx + 1, ch);
+                    return false;
+            }
+
+            if (IsDoorEntryTile(tx, ty) && (tile == TileKind::Wall || tile == TileKind::Pillar)) {
+                error = std::format("{}:{}:{}: 문 앞 통로는 비워야 한다", name, ty + 1, tx + 1);
+                return false;
+            }
+            parsed.tiles[static_cast<size_t>(ty * kRoomWidth + tx)] = tile;
+        }
+    }
+
+    if (parsed.type == RoomType::Treasure && parsed.pedestals.empty()) {
+        error = std::format("{}: 보물 방에는 'P' 받침대가 최소 1개 필요하다", name);
+        return false;
+    }
+    if (parsed.type == RoomType::Boss && parsed.bossSpawns.empty()) {
+        error = std::format("{}: 보스 방에는 'B' 스폰 지점이 최소 1개 필요하다", name);
+        return false;
+    }
+
+    out = std::move(parsed);
+    return true;
+}
+
+void ApplyTemplateAndDoors(DungeonRoom& room, const RoomTemplate& tpl) {
+    room.templateName = tpl.name;
+    room.tiles = tpl.tiles;
+    room.hasPlayerSpawn = tpl.hasPlayerSpawn;
+    room.playerSpawnX = tpl.playerSpawnX;
+    room.playerSpawnY = tpl.playerSpawnY;
+    room.enemySpawns = tpl.enemySpawns;
+    room.bossSpawns = tpl.bossSpawns;
+    room.pedestals = tpl.pedestals;
+    room.spikes = tpl.spikes;
+
+    auto openDoor = [&](int tx, int ty) {
+        room.tiles[static_cast<size_t>(ty * kRoomWidth + tx)] = TileKind::Door;
+    };
+    if (room.HasDoor(Direction::North)) {
+        openDoor(9, 0);
+        openDoor(10, 0);
+    }
+    if (room.HasDoor(Direction::South)) {
+        openDoor(9, kRoomHeight - 1);
+        openDoor(10, kRoomHeight - 1);
+    }
+    if (room.HasDoor(Direction::West)) {
+        openDoor(0, 4);
+        openDoor(0, 5);
+    }
+    if (room.HasDoor(Direction::East)) {
+        openDoor(kRoomWidth - 1, 4);
+        openDoor(kRoomWidth - 1, 5);
+    }
+}
+
+int FindRoomAt(const std::vector<DungeonRoom>& rooms, int gx, int gy) {
+    for (const DungeonRoom& r : rooms) {
+        if (r.gx == gx && r.gy == gy) {
+            return r.index;
+        }
+    }
+    return -1;
+}
+
+int CountAdjacentOccupied(const std::vector<DungeonRoom>& rooms, int gx, int gy) {
+    int count = 0;
+    for (int d = 0; d < 4; ++d) {
+        auto [dx, dy] = DirectionDelta(static_cast<Direction>(d));
+        if (FindRoomAt(rooms, gx + dx, gy + dy) >= 0) {
+            count++;
+        }
+    }
+    return count;
+}
+
+int DegreeOf(const DungeonRoom& room) {
+    int deg = 0;
+    for (int n : room.neighbors) {
+        if (n >= 0) {
+            deg++;
+        }
+    }
+    return deg;
+}
+
+void UpdateBounds(DungeonFloor& floor) {
+    if (floor.rooms.empty()) {
+        floor.minGx = floor.maxGx = floor.minGy = floor.maxGy = 0;
+        return;
+    }
+    floor.minGx = floor.maxGx = floor.rooms[0].gx;
+    floor.minGy = floor.maxGy = floor.rooms[0].gy;
+    for (const DungeonRoom& r : floor.rooms) {
+        floor.minGx = std::min(floor.minGx, r.gx);
+        floor.maxGx = std::max(floor.maxGx, r.gx);
+        floor.minGy = std::min(floor.minGy, r.gy);
+        floor.maxGy = std::max(floor.maxGy, r.gy);
+    }
+}
+
+void ComputeDepths(std::vector<DungeonRoom>& rooms, int startIndex) {
+    for (DungeonRoom& r : rooms) {
+        r.depth = -1;
+    }
+    std::queue<int> q;
+    rooms[static_cast<size_t>(startIndex)].depth = 0;
+    q.push(startIndex);
+    while (!q.empty()) {
+        int cur = q.front();
+        q.pop();
+        int curDepth = rooms[static_cast<size_t>(cur)].depth;
+        for (int next : rooms[static_cast<size_t>(cur)].neighbors) {
+            if (next >= 0 && rooms[static_cast<size_t>(next)].depth < 0) {
+                rooms[static_cast<size_t>(next)].depth = curDepth + 1;
+                q.push(next);
+            }
+        }
+    }
+}
+
+const RoomTemplate& PickTemplate(const RoomTemplateSet& templates, RoomType type, uint64_t seed, int roomIndex) {
+    const std::vector<RoomTemplate>& list = templates.Templates(type);
+    DeterministicRng rng(seed ^ (static_cast<uint64_t>(roomIndex + 1) * 0x9E3779B97F4A7C15ULL));
+    size_t idx = rng.NextIndex(list.size());
+    return list[idx];
+}
+
+}  // namespace
+
+Direction Opposite(Direction dir) {
+    switch (dir) {
+        case Direction::North:
+            return Direction::South;
+        case Direction::South:
+            return Direction::North;
+        case Direction::West:
+            return Direction::East;
+        case Direction::East:
+            return Direction::West;
+    }
+    return Direction::North;
+}
+
+std::pair<int, int> DirectionDelta(Direction dir) {
+    switch (dir) {
+        case Direction::North:
+            return {0, -1};
+        case Direction::South:
+            return {0, 1};
+        case Direction::West:
+            return {-1, 0};
+        case Direction::East:
+            return {1, 0};
+    }
+    return {0, 0};
+}
+
+std::string_view RoomTypeName(RoomType type) {
+    switch (type) {
+        case RoomType::Start:
+            return "START";
+        case RoomType::Combat:
+            return "COMBAT";
+        case RoomType::Treasure:
+            return "TREAS";
+        case RoomType::Boss:
+            return "BOSS";
+    }
+    return "-";
+}
+
+RoomTemplateSet RoomTemplateSet::CreateDefault() {
+    static constexpr const char* kDefaultStart =
+        "####################\n"
+        "#..................#\n"
+        "#...O..........O...#\n"
+        "#..................#\n"
+        "#..................#\n"
+        "#.........@........#\n"
+        "#..................#\n"
+        "#...O..........O...#\n"
+        "#..................#\n"
+        "####################\n";
+
+    static constexpr const char* kDefaultCombat =
+        "####################\n"
+        "#..................#\n"
+        "#....O........O....#\n"
+        "#........^^........#\n"
+        "#......E....E......#\n"
+        "#..................#\n"
+        "#........^^........#\n"
+        "#....O........O....#\n"
+        "#..................#\n"
+        "####################\n";
+
+    static constexpr const char* kDefaultTreasure =
+        "####################\n"
+        "#..................#\n"
+        "#.....O......O.....#\n"
+        "#..................#\n"
+        "#.......P..P.......#\n"
+        "#..................#\n"
+        "#..................#\n"
+        "#.....O......O.....#\n"
+        "#..................#\n"
+        "####################\n";
+
+    static constexpr const char* kDefaultBoss =
+        "####################\n"
+        "#..................#\n"
+        "#..O............O..#\n"
+        "#.........B........#\n"
+        "#..................#\n"
+        "#..................#\n"
+        "#..................#\n"
+        "#..O............O..#\n"
+        "#..................#\n"
+        "####################\n";
+
+    const RoomTemplateUnit units[] = {
+        {"start_default.txt", kDefaultStart},
+        {"combat_default.txt", kDefaultCombat},
+        {"treasure_default.txt", kDefaultTreasure},
+        {"boss_default.txt", kDefaultBoss},
+    };
+    RoomTemplateSet set;
+    std::string ignored;
+    set.LoadUnits(units, ignored);
+    return set;
+}
+
+bool RoomTemplateSet::LoadDirectory(const std::filesystem::path& dir, std::string& error) {
+    std::error_code ec;
+    if (!std::filesystem::exists(dir, ec) || !std::filesystem::is_directory(dir, ec)) {
+        error = "방 템플릿 디렉터리를 열 수 없다: " + dir.string();
+        return false;
+    }
+
+    std::vector<std::filesystem::path> paths;
+    for (const auto& entry : std::filesystem::directory_iterator(dir, ec)) {
+        if (entry.is_regular_file() && entry.path().extension() == ".txt") {
+            paths.push_back(entry.path());
+        }
+    }
+    if (ec) {
+        error = "방 템플릿 디렉터리 순회 실패: " + dir.string();
+        return false;
+    }
+    std::sort(paths.begin(), paths.end(), [](const std::filesystem::path& a, const std::filesystem::path& b) {
+        return a.filename().string() < b.filename().string();
+    });
+    if (paths.empty()) {
+        error = "방 템플릿 파일이 없다: " + dir.string();
+        return false;
+    }
+
+    std::vector<std::string> names;
+    std::vector<std::string> contents;
+    names.reserve(paths.size());
+    contents.reserve(paths.size());
+    for (const std::filesystem::path& path : paths) {
+        std::ifstream in(path, std::ios::binary);
+        if (!in) {
+            error = "방 템플릿 파일을 열 수 없다: " + path.string();
+            return false;
+        }
+        std::ostringstream ss;
+        ss << in.rdbuf();
+        names.push_back(path.filename().string());
+        contents.push_back(ss.str());
+    }
+
+    std::vector<RoomTemplateUnit> units;
+    units.reserve(paths.size());
+    for (size_t i = 0; i < paths.size(); ++i) {
+        units.push_back({names[i], contents[i]});
+    }
+    return LoadUnits(units, error);
+}
+
+bool RoomTemplateSet::LoadUnits(std::span<const RoomTemplateUnit> units, std::string& error) {
+    if (units.empty()) {
+        error = "방 템플릿이 비어 있다";
+        return false;
+    }
+
+    std::array<std::vector<RoomTemplate>, 4> nextByType;
+    std::vector<std::string> seenNames;
+    seenNames.reserve(units.size());
+
+    for (const RoomTemplateUnit& unit : units) {
+        RoomTemplate parsed;
+        if (!ParseRoomTemplate(unit.name, unit.text, parsed, error)) {
+            return false;
+        }
+        if (std::find(seenNames.begin(), seenNames.end(), parsed.name) != seenNames.end()) {
+            error = std::format("{}: 중복된 방 템플릿 이름", parsed.name);
+            return false;
+        }
+        seenNames.push_back(parsed.name);
+        nextByType[static_cast<size_t>(parsed.type)].push_back(std::move(parsed));
+    }
+
+    constexpr std::array<std::pair<RoomType, const char*>, 4> kRequired = {{
+        {RoomType::Start, "start"},
+        {RoomType::Combat, "combat"},
+        {RoomType::Treasure, "treasure"},
+        {RoomType::Boss, "boss"},
+    }};
+    for (const auto& [type, prefix] : kRequired) {
+        if (nextByType[static_cast<size_t>(type)].empty()) {
+            error = std::format("{} 유형의 방 템플릿이 최소 1개 필요하다", prefix);
+            return false;
+        }
+    }
+
+    for (auto& list : nextByType) {
+        std::sort(list.begin(), list.end(),
+                  [](const RoomTemplate& a, const RoomTemplate& b) { return a.name < b.name; });
+    }
+    byType_ = std::move(nextByType);
+    return true;
+}
+
+const std::vector<RoomTemplate>& RoomTemplateSet::Templates(RoomType type) const {
+    return byType_[static_cast<size_t>(type)];
+}
+
+const RoomTemplate* RoomTemplateSet::FindByName(std::string_view name) const {
+    for (const auto& list : byType_) {
+        for (const RoomTemplate& tpl : list) {
+            if (tpl.name == name) {
+                return &tpl;
+            }
+        }
+    }
+    return nullptr;
+}
+
+size_t RoomTemplateSet::TotalCount() const {
+    size_t count = 0;
+    for (const auto& list : byType_) {
+        count += list.size();
+    }
+    return count;
+}
+
+TileKind DungeonRoom::TileAt(int tx, int ty) const {
+    if (tx < 0 || ty < 0 || tx >= kRoomWidth || ty >= kRoomHeight) {
+        return TileKind::Wall;
+    }
+    return tiles[static_cast<size_t>(ty * kRoomWidth + tx)];
+}
+
+bool DungeonRoom::IsWall(int tx, int ty) const {
+    TileKind tile = TileAt(tx, ty);
+    return tile == TileKind::Wall || tile == TileKind::Pillar;
+}
+
+DungeonFloor GenerateDungeonFloor(uint64_t seed, const RoomTemplateSet& templates) {
+    DeterministicRng rng(seed);
+    const int targetCount = 7 + static_cast<int>(rng.NextIndex(3));  // 7..9개 방
+
+    DungeonFloor floor;
+    floor.seed = seed;
+    floor.rooms.reserve(static_cast<size_t>(targetCount) + 1);
+
+    DungeonRoom start;
+    start.index = 0;
+    start.gx = 0;
+    start.gy = 0;
+    start.depth = 0;
+    start.type = RoomType::Start;
+    start.visited = true;
+    start.discovered = true;
+    start.cleared = true;
+    floor.rooms.push_back(std::move(start));
+
+    struct Candidate {
+        int parent;
+        Direction dir;
+        int nx;
+        int ny;
+        bool createsNewBranch;
+    };
+
+    auto collectCandidates = [&](int maxWidth, int maxHeight, bool requireSingleNeighbor) {
+        int curMinX = floor.rooms[0].gx;
+        int curMaxX = floor.rooms[0].gx;
+        int curMinY = floor.rooms[0].gy;
+        int curMaxY = floor.rooms[0].gy;
+        for (const DungeonRoom& r : floor.rooms) {
+            curMinX = std::min(curMinX, r.gx);
+            curMaxX = std::max(curMaxX, r.gx);
+            curMinY = std::min(curMinY, r.gy);
+            curMaxY = std::max(curMaxY, r.gy);
+        }
+
+        std::vector<Candidate> list;
+        for (const DungeonRoom& parent : floor.rooms) {
+            const int parentDeg = DegreeOf(parent);
+            for (int d = 0; d < 4; ++d) {
+                Direction dir = static_cast<Direction>(d);
+                if (parent.neighbors[static_cast<size_t>(d)] >= 0) {
+                    continue;
+                }
+                auto [dx, dy] = DirectionDelta(dir);
+                int nx = parent.gx + dx;
+                int ny = parent.gy + dy;
+                if (FindRoomAt(floor.rooms, nx, ny) >= 0) {
+                    continue;
+                }
+                int nextW = std::max(curMaxX, nx) - std::min(curMinX, nx) + 1;
+                int nextH = std::max(curMaxY, ny) - std::min(curMinY, ny) + 1;
+                if (nextW > maxWidth || nextH > maxHeight) {
+                    continue;
+                }
+                if (requireSingleNeighbor && CountAdjacentOccupied(floor.rooms, nx, ny) != 1) {
+                    continue;
+                }
+                // 시작 방이 아니면서 이미 연결이 1개 이상인 방(기존 가지의 끝이 아님) 또는 시작 방에서 새 가지가 뻗는다
+                bool createsBranch = (parent.index == 0 && parentDeg >= 1) || (parent.index != 0 && parentDeg >= 2);
+                list.push_back({parent.index, dir, nx, ny, createsBranch});
+            }
+        }
+        return list;
+    };
+
+    auto countNonStartLeaves = [&]() {
+        int leaves = 0;
+        for (const DungeonRoom& r : floor.rooms) {
+            if (r.index != 0 && DegreeOf(r) == 1) {
+                leaves++;
+            }
+        }
+        return leaves;
+    };
+
+    auto addRoomFrom = [&](const Candidate& c) {
+        int newIdx = static_cast<int>(floor.rooms.size());
+        DungeonRoom child;
+        child.index = newIdx;
+        child.gx = c.nx;
+        child.gy = c.ny;
+        child.cleared = true;
+        child.neighbors[static_cast<size_t>(Opposite(c.dir))] = c.parent;
+        floor.rooms[static_cast<size_t>(c.parent)].neighbors[static_cast<size_t>(c.dir)] = newIdx;
+        floor.rooms.push_back(std::move(child));
+    };
+
+    while (static_cast<int>(floor.rooms.size()) < targetCount) {
+        std::vector<Candidate> candidates = collectCandidates(9, 4, true);
+        if (candidates.empty()) {
+            candidates = collectCandidates(11, 5, true);
+        }
+        if (candidates.empty()) {
+            candidates = collectCandidates(15, 9, false);
+        }
+        if (candidates.empty()) {
+            break;
+        }
+
+        // 막다른 방(리프)이 2개 이상 되도록, 끝부분에서 분기가 부족하면 분기 후보를 우선한다
+        if (static_cast<int>(floor.rooms.size()) >= targetCount - 2 && countNonStartLeaves() < 2) {
+            std::vector<Candidate> branchCandidates;
+            for (const Candidate& c : candidates) {
+                if (c.createsNewBranch) {
+                    branchCandidates.push_back(c);
+                }
+            }
+            if (!branchCandidates.empty()) {
+                candidates = std::move(branchCandidates);
+            }
+        }
+
+        const Candidate chosen = candidates[rng.NextIndex(candidates.size())];
+        addRoomFrom(chosen);
+    }
+
+    // 안전장치: 어떤 시드에서도 시작 방 외 막다른 방이 최소 2개(보물 방 + 보스 방)가 되게 보장한다
+    if (countNonStartLeaves() < 2) {
+        std::vector<Candidate> fallback = collectCandidates(15, 9, true);
+        if (fallback.empty()) {
+            fallback = collectCandidates(15, 9, false);
+        }
+        std::vector<Candidate> branchFallback;
+        for (const Candidate& c : fallback) {
+            if (c.createsNewBranch) {
+                branchFallback.push_back(c);
+            }
+        }
+        const std::vector<Candidate>& pool = branchFallback.empty() ? fallback : branchFallback;
+        if (!pool.empty()) {
+            addRoomFrom(pool[rng.NextIndex(pool.size())]);
+        }
+    }
+
+    ComputeDepths(floor.rooms, 0);
+    UpdateBounds(floor);
+
+    // 가장 먼 막다른 방 -> 보스 방
+    int maxDepth = -1;
+    std::vector<int> bossCandidates;
+    for (const DungeonRoom& r : floor.rooms) {
+        if (r.index == 0 || DegreeOf(r) != 1) {
+            continue;
+        }
+        if (r.depth > maxDepth) {
+            maxDepth = r.depth;
+            bossCandidates.clear();
+            bossCandidates.push_back(r.index);
+        } else if (r.depth == maxDepth) {
+            bossCandidates.push_back(r.index);
+        }
+    }
+    floor.bossRoom = bossCandidates[rng.NextIndex(bossCandidates.size())];
+
+    // 보스 방과 시작 방을 제외한 막다른 방 -> 보물 방
+    std::vector<int> deepLeaves;
+    std::vector<int> allLeaves;
+    for (const DungeonRoom& r : floor.rooms) {
+        if (r.index == 0 || r.index == floor.bossRoom || DegreeOf(r) != 1) {
+            continue;
+        }
+        allLeaves.push_back(r.index);
+        if (r.depth >= 2) {
+            deepLeaves.push_back(r.index);
+        }
+    }
+    const std::vector<int>& treasurePool = deepLeaves.empty() ? allLeaves : deepLeaves;
+    floor.treasureRoom = treasurePool[rng.NextIndex(treasurePool.size())];
+
+    floor.startRoom = 0;
+    for (DungeonRoom& r : floor.rooms) {
+        if (r.index == floor.startRoom) {
+            r.type = RoomType::Start;
+        } else if (r.index == floor.bossRoom) {
+            r.type = RoomType::Boss;
+        } else if (r.index == floor.treasureRoom) {
+            r.type = RoomType::Treasure;
+        } else {
+            r.type = RoomType::Combat;
+        }
+        const RoomTemplate& tpl = PickTemplate(templates, r.type, seed, r.index);
+        ApplyTemplateAndDoors(r, tpl);
+    }
+
+    // 시작 방과 그 이웃은 미니맵에 처음부터 드러난다
+    for (int neighbor : floor.rooms[0].neighbors) {
+        if (neighbor >= 0) {
+            floor.rooms[static_cast<size_t>(neighbor)].discovered = true;
+        }
+    }
+
+    return floor;
+}
+
+void ApplyTemplatesToFloor(DungeonFloor& floor, const RoomTemplateSet& templates) {
+    for (DungeonRoom& r : floor.rooms) {
+        const RoomTemplate* match = templates.FindByName(r.templateName);
+        if (match && match->type == r.type) {
+            ApplyTemplateAndDoors(r, *match);
+        } else {
+            const RoomTemplate& picked = PickTemplate(templates, r.type, floor.seed, r.index);
+            ApplyTemplateAndDoors(r, picked);
+        }
+    }
+}
+
+}  // namespace game

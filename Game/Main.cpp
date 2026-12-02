@@ -1,5 +1,10 @@
+#include <algorithm>
+#include <array>
+#include <cmath>
 #include <filesystem>
 #include <string>
+#include <string_view>
+#include <vector>
 
 #include "Framework/App.h"
 #include "World.h"
@@ -7,9 +12,18 @@
 namespace {
 
 constexpr int kTileSize = 16;
-constexpr int kHudHeight = 16;
+constexpr int kHudHeight = 20;
 constexpr int kVirtualWidth = game::kMapWidth * kTileSize;
 constexpr int kVirtualHeight = kHudHeight + game::kMapHeight * kTileSize;
+
+constexpr std::array<uint8_t, 6> kHeartMask = {
+    0b0110110,
+    0b1111111,
+    0b1111111,
+    0b0111110,
+    0b0011100,
+    0b0001000,
+};
 
 Color EnemyColor(const game::Enemy& enemy, std::string_view state) {
     if (enemy.dead) return DARKGRAY;
@@ -21,6 +35,270 @@ Color EnemyColor(const game::Enemy& enemy, std::string_view state) {
     return Color{190, 75, 75, 255};
 }
 
+void DrawHeartIcon(int x, int y, bool filled) {
+    Color body = filled ? Color{225, 56, 72, 255} : Color{48, 30, 40, 255};
+    Color highlight = filled ? Color{255, 140, 150, 255} : Color{72, 46, 58, 255};
+    for (int row = 0; row < 6; ++row) {
+        uint8_t bits = kHeartMask[static_cast<size_t>(row)];
+        for (int col = 0; col < 7; ++col) {
+            if ((bits & (1u << (6 - col))) == 0) {
+                continue;
+            }
+            bool isHighlight = (row == 1 && col == 1);
+            DrawPixel(x + col, y + row, isHighlight ? highlight : body);
+        }
+    }
+}
+
+void DrawRoom(const game::DungeonRoom& room, int originX, int originY) {
+    for (int ty = 0; ty < game::kRoomHeight; ++ty) {
+        for (int tx = 0; tx < game::kRoomWidth; ++tx) {
+            int px = originX + tx * kTileSize;
+            int py = originY + ty * kTileSize;
+            Color floorCol = ((tx + ty) % 2 == 0) ? Color{26, 28, 36, 255} : Color{30, 32, 42, 255};
+            DrawRectangle(px, py, kTileSize, kTileSize, floorCol);
+
+            game::TileKind tile = room.TileAt(tx, ty);
+            switch (tile) {
+                case game::TileKind::Floor:
+                    break;
+                case game::TileKind::Wall:
+                    DrawRectangle(px, py, kTileSize, kTileSize, Color{56, 62, 78, 255});
+                    DrawRectangle(px, py, kTileSize, 3, Color{76, 84, 104, 255});
+                    DrawRectangleLines(px, py, kTileSize, kTileSize, Color{38, 42, 54, 255});
+                    break;
+                case game::TileKind::Pillar:
+                    DrawRectangle(px + 2, py + 3, kTileSize - 4, kTileSize - 4, Color{74, 80, 98, 255});
+                    DrawRectangle(px + 2, py + 2, kTileSize - 4, 5, Color{108, 116, 138, 255});
+                    DrawRectangleLines(px + 2, py + 2, kTileSize - 4, kTileSize - 3, Color{42, 46, 58, 255});
+                    break;
+                case game::TileKind::Door:
+                    DrawRectangle(px, py, kTileSize, kTileSize, Color{36, 33, 44, 255});
+                    DrawRectangle(px + 1, py + 1, kTileSize - 2, kTileSize - 2,
+                                  room.cleared ? Color{48, 44, 58, 255} : Color{110, 62, 46, 255});
+                    if (room.cleared) {
+                        DrawRectangleLines(px + 2, py + 2, kTileSize - 4, kTileSize - 4, Color{160, 138, 86, 255});
+                    } else {
+                        DrawRectangle(px + 3, py + 2, 2, kTileSize - 4, Color{155, 160, 175, 255});
+                        DrawRectangle(px + 7, py + 2, 2, kTileSize - 4, Color{155, 160, 175, 255});
+                        DrawRectangle(px + 11, py + 2, 2, kTileSize - 4, Color{155, 160, 175, 255});
+                    }
+                    break;
+                case game::TileKind::Spike:
+                    DrawRectangle(px + 2, py + 2, kTileSize - 4, kTileSize - 4, Color{18, 20, 26, 255});
+                    for (int sy = 0; sy < 2; ++sy) {
+                        for (int sx = 0; sx < 2; ++sx) {
+                            int tipX = px + 5 + sx * 6;
+                            int tipY = py + 4 + sy * 6;
+                            DrawTriangle({static_cast<float>(tipX), static_cast<float>(tipY)},
+                                         {static_cast<float>(tipX - 2), static_cast<float>(tipY + 4)},
+                                         {static_cast<float>(tipX + 2), static_cast<float>(tipY + 4)},
+                                         Color{150, 158, 175, 255});
+                        }
+                    }
+                    break;
+            }
+        }
+    }
+
+    for (const game::TileCoord& p : room.pedestals) {
+        int px = originX + p.x * kTileSize;
+        int py = originY + p.y * kTileSize;
+        DrawRectangle(px + 3, py + 3, kTileSize - 6, kTileSize - 5, Color{96, 102, 118, 255});
+        DrawRectangle(px + 4, py + 2, kTileSize - 8, 5, Color{138, 146, 168, 255});
+        DrawRectangle(px + 6, py + 4, 4, 3, GOLD);
+    }
+
+    for (const game::TileCoord& s : room.enemySpawns) {
+        int cx = originX + s.x * kTileSize + kTileSize / 2;
+        int cy = originY + s.y * kTileSize + kTileSize / 2;
+        DrawCircleLines(cx, cy, 4.0f, Color{110, 56, 62, 140});
+    }
+
+    for (const game::TileCoord& b : room.bossSpawns) {
+        int cx = originX + b.x * kTileSize + kTileSize / 2;
+        int cy = originY + b.y * kTileSize + kTileSize / 2;
+        DrawCircleLines(cx, cy, 6.0f, Color{180, 58, 62, 180});
+    }
+}
+
+void DrawPlayerSprite(int px, int py, const game::Player& player) {
+    if (player.attackVisualTicks > 0) {
+        DrawCircleLines(px, py, player.attackRange * kTileSize, Color{135, 206, 250, 200});
+    }
+    Color bodyColor = player.hurtFlashTicks > 0 ? RED : SKYBLUE;
+    int r = static_cast<int>(player.radius * kTileSize);
+    DrawCircle(px, py, static_cast<float>(r), bodyColor);
+
+    auto [dx, dy] = game::DirectionDelta(player.facing);
+    int eyeX = px + dx * (r - 1);
+    int eyeY = py + dy * (r - 1);
+    DrawRectangle(eyeX - 1, eyeY - 1, 3, 3, WHITE);
+}
+
+void DrawHud(const game::World& world, int width) {
+    const game::Player& player = world.PlayerState();
+    const game::DungeonFloor& floor = world.Floor();
+    const game::DungeonRoom& currentRoom = world.CurrentRoom();
+
+    DrawRectangle(0, 0, width, kHudHeight, Color{14, 15, 22, 255});
+    DrawLine(0, kHudHeight - 1, width, kHudHeight - 1, Color{52, 58, 76, 255});
+
+    // 1. 좌측: 하트 및 층/방 표시
+    const int heartsPerRow = 5;
+    const bool twoRows = player.maxHp > heartsPerRow;
+    for (int i = 0; i < player.maxHp; ++i) {
+        int col = i % heartsPerRow;
+        int row = i / heartsPerRow;
+        int hx = 6 + col * 9;
+        int hy = twoRows ? (3 + row * 8) : 7;
+        DrawHeartIcon(hx, hy, i < player.hp);
+    }
+
+    std::string_view typeLabel = game::RoomTypeName(currentRoom.type);
+    DrawText(TextFormat("1F %.*s", static_cast<int>(typeLabel.size()), typeLabel.data()), 56, 5, 10,
+             Color{185, 194, 214, 255});
+
+    // 2. 중앙: 유물 슬롯 5칸
+    const auto& relics = world.Relics();
+    const int slotStartX = 122;
+    for (size_t i = 0; i < game::kMaxRelicSlots; ++i) {
+        int sx = slotStartX + static_cast<int>(i) * 17;
+        DrawRectangle(sx, 3, 14, 14, Color{22, 24, 34, 255});
+        DrawRectangleLines(sx, 3, 14, 14, Color{66, 72, 92, 255});
+        if (relics[i] != 0) {
+            DrawRectangle(sx + 3, 6, 8, 8, GOLD);
+        }
+    }
+
+    // 3. 우측: 미니맵 (셀 5x3 + 간격 1px)
+    constexpr int kMapBoxX = 224;
+    constexpr int kMapBoxY = 1;
+    constexpr int kMapBoxW = 92;
+    constexpr int kMapBoxH = 17;
+    DrawRectangle(kMapBoxX, kMapBoxY, kMapBoxW, kMapBoxH, Color{10, 11, 16, 255});
+    DrawRectangleLines(kMapBoxX, kMapBoxY, kMapBoxW, kMapBoxH, Color{46, 52, 70, 255});
+
+    constexpr int kInnerX = kMapBoxX + 2;
+    constexpr int kInnerY = kMapBoxY + 1;
+    constexpr int kInnerW = kMapBoxW - 4;
+    constexpr int kInnerH = kMapBoxH - 2;
+    constexpr int kCellW = 5;
+    constexpr int kCellH = 3;
+    constexpr int kStepX = 6;
+    constexpr int kStepY = 4;
+
+    int bw = floor.maxGx - floor.minGx + 1;
+    int bh = floor.maxGy - floor.minGy + 1;
+    int totalW = bw * kStepX - 1;
+    int totalH = bh * kStepY - 1;
+
+    int originX = kInnerX + (kInnerW - totalW) / 2 - floor.minGx * kStepX;
+    int originY = kInnerY + (kInnerH - totalH) / 2 - floor.minGy * kStepY;
+    if (totalW > kInnerW) {
+        originX = kInnerX + (kInnerW - kCellW) / 2 - currentRoom.gx * kStepX;
+    }
+    if (totalH > kInnerH) {
+        originY = kInnerY + (kInnerH - kCellH) / 2 - currentRoom.gy * kStepY;
+    }
+
+    BeginScissorMode(kInnerX, kInnerY, kInnerW, kInnerH);
+    for (const game::DungeonRoom& r : floor.rooms) {
+        if (!r.visited && !r.discovered) {
+            continue;
+        }
+        int rx = originX + r.gx * kStepX;
+        int ry = originY + r.gy * kStepY;
+
+        int eastIdx = r.neighbors[static_cast<size_t>(game::Direction::East)];
+        if (eastIdx >= 0) {
+            const game::DungeonRoom& nb = floor.rooms[static_cast<size_t>(eastIdx)];
+            if (r.visited || nb.visited) {
+                DrawPixel(rx + kCellW, ry + 1, Color{120, 128, 148, 255});
+            }
+        }
+        int southIdx = r.neighbors[static_cast<size_t>(game::Direction::South)];
+        if (southIdx >= 0) {
+            const game::DungeonRoom& nb = floor.rooms[static_cast<size_t>(southIdx)];
+            if (r.visited || nb.visited) {
+                DrawPixel(rx + 2, ry + kCellH, Color{120, 128, 148, 255});
+            }
+        }
+    }
+
+    for (const game::DungeonRoom& r : floor.rooms) {
+        if (!r.visited && !r.discovered) {
+            continue;
+        }
+        int rx = originX + r.gx * kStepX;
+        int ry = originY + r.gy * kStepY;
+
+        Color cellColor = Color{60, 65, 82, 255};
+        if (r.index == currentRoom.index) {
+            cellColor = Color{92, 214, 255, 255};
+        } else if (r.visited) {
+            switch (r.type) {
+                case game::RoomType::Start:
+                    cellColor = Color{96, 184, 134, 255};
+                    break;
+                case game::RoomType::Combat:
+                    cellColor = Color{156, 164, 184, 255};
+                    break;
+                case game::RoomType::Treasure:
+                    cellColor = Color{232, 188, 64, 255};
+                    break;
+                case game::RoomType::Boss:
+                    cellColor = Color{206, 66, 72, 255};
+                    break;
+            }
+        } else if (r.type == game::RoomType::Boss) {
+            cellColor = Color{128, 46, 52, 255};
+        } else if (r.type == game::RoomType::Treasure) {
+            cellColor = Color{132, 106, 40, 255};
+        }
+
+        DrawRectangle(rx, ry, kCellW, kCellH, cellColor);
+        if (r.index == currentRoom.index) {
+            DrawPixel(rx + 2, ry + 1, WHITE);
+        }
+    }
+    EndScissorMode();
+}
+
+#if defined(__ANDROID__)
+bool LoadManifestFiles(const char* dirName, std::vector<std::string>& names, std::vector<std::string>& contents,
+                       std::string& error) {
+    std::string manifestPath = std::string(dirName) + "/manifest.txt";
+    auto manifest = framework::LoadAssetBytes(manifestPath.c_str());
+    if (!manifest) {
+        error = manifestPath + " 를 열 수 없다";
+        return false;
+    }
+    std::string text(manifest->begin(), manifest->end());
+    names.clear();
+    contents.clear();
+    size_t pos = 0;
+    while (pos < text.size()) {
+        size_t end = text.find('\n', pos);
+        if (end == std::string::npos) end = text.size();
+        std::string name = text.substr(pos, end - pos);
+        if (!name.empty() && name.back() == '\r') name.pop_back();
+        pos = end + 1;
+        if (name.empty()) continue;
+
+        std::string assetPath = std::string(dirName) + "/" + name;
+        auto bytes = framework::LoadAssetBytes(assetPath.c_str());
+        if (!bytes) {
+            error = "에셋을 열 수 없다: " + assetPath;
+            return false;
+        }
+        names.push_back(std::move(name));
+        contents.emplace_back(bytes->begin(), bytes->end());
+    }
+    return true;
+}
+#endif
+
 }  // namespace
 
 int main() {
@@ -28,7 +306,7 @@ int main() {
     std::string loadError;
 
     framework::AppConfig config;
-    config.title = "Loom Sample Game";
+    config.title = "Loom Dungeon";
     config.virtualWidth = kVirtualWidth;
     config.virtualHeight = kVirtualHeight;
     config.initialScale = 3;
@@ -38,68 +316,73 @@ int main() {
     config.enableTouchOverlay = true;
 #endif
 
-    auto loadGameScripts = [&]() {
+    auto loadGameAssets = [&](bool initial) {
+        std::string scriptErr;
+        std::string roomErr;
 #if defined(__ANDROID__)
-        auto manifest = framework::LoadAssetBytes("Scripts/manifest.txt");
-        if (!manifest) {
-            loadError = "Scripts/manifest.txt 를 열 수 없다";
-            return;
-        }
-        std::string text(manifest->begin(), manifest->end());
-        std::vector<std::string> names;
-        std::vector<std::string> contents;
-        size_t pos = 0;
-        while (pos < text.size()) {
-            size_t end = text.find('\n', pos);
-            if (end == std::string::npos) end = text.size();
-            std::string name = text.substr(pos, end - pos);
-            if (!name.empty() && name.back() == '\r') name.pop_back();
-            pos = end + 1;
-            if (name.empty()) continue;
-
-            std::string assetPath = "Scripts/" + name;
-            auto bytes = framework::LoadAssetBytes(assetPath.c_str());
-            if (!bytes) {
-                loadError = "스크립트 에셋을 열 수 없다: " + assetPath;
-                return;
+        std::vector<std::string> scriptNames;
+        std::vector<std::string> scriptContents;
+        if (LoadManifestFiles("Scripts", scriptNames, scriptContents, scriptErr)) {
+            std::vector<loom::SourceUnit> units;
+            units.reserve(scriptNames.size());
+            for (size_t i = 0; i < scriptNames.size(); ++i) {
+                units.push_back({scriptNames[i], scriptContents[i]});
             }
-            names.push_back(std::move(name));
-            contents.emplace_back(bytes->begin(), bytes->end());
+            world.LoadUnits(units, scriptErr);
         }
-        std::vector<loom::SourceUnit> units;
-        units.reserve(names.size());
-        for (size_t i = 0; i < names.size(); ++i) {
-            units.push_back({names[i], contents[i]});
+
+        std::vector<std::string> roomNames;
+        std::vector<std::string> roomContents;
+        if (LoadManifestFiles("Rooms", roomNames, roomContents, roomErr)) {
+            std::vector<game::RoomTemplateUnit> units;
+            units.reserve(roomNames.size());
+            for (size_t i = 0; i < roomNames.size(); ++i) {
+                units.push_back({roomNames[i], roomContents[i]});
+            }
+            world.LoadRoomUnits(units, roomErr);
         }
-        if (world.LoadUnits(units, loadError)) {
-            loadError.clear();
-        }
+        (void)initial;
 #elif defined(__EMSCRIPTEN__)
-        if (world.LoadScripts("/Scripts", loadError)) {
-            loadError.clear();
+        if (initial) {
+            world.LoadScripts("/Scripts", scriptErr);
+        } else {
+            world.ReloadScripts("/Scripts", scriptErr);
         }
+        world.LoadRooms("/Rooms", roomErr);
 #else
         const std::filesystem::path scriptsDir = std::filesystem::path(LOOM_GAME_DIR) / "Scripts";
-        if (world.LoadScripts(scriptsDir, loadError)) {
+        const std::filesystem::path roomsDir = std::filesystem::path(LOOM_GAME_DIR) / "Rooms";
+        if (initial) {
+            world.LoadScripts(scriptsDir, scriptErr);
+        } else {
+            world.ReloadScripts(scriptsDir, scriptErr);
+        }
+        world.LoadRooms(roomsDir, roomErr);
+#endif
+        if (!roomErr.empty()) {
+            loadError = roomErr;
+        } else if (!scriptErr.empty()) {
+            loadError = scriptErr;
+        } else {
             loadError.clear();
         }
-#endif
     };
 
     framework::AppHooks hooks;
     hooks.onInit = [&]() {
-        loadGameScripts();
+        loadGameAssets(true);
+        world.NewRun(1);
         if (!loadError.empty()) {
-            TraceLog(LOG_ERROR, "Failed to load scripts: %s", loadError.c_str());
+            TraceLog(LOG_ERROR, "Failed to load assets: %s", loadError.c_str());
         }
     };
     hooks.onTick = [&](const framework::InputState& input) {
         if (input.IsPressed(framework::Button::Reset)) {
-            world.Reset();
+            world.NewRun(world.Seed() + 1);
         }
 #if !defined(__ANDROID__) && !defined(__EMSCRIPTEN__)
         if (input.IsPressed(framework::Button::Reload)) {
-            loadGameScripts();
+            loadGameAssets(false);
         }
 #endif
         game::Input gameInput{};
@@ -110,69 +393,75 @@ int main() {
     };
 
     hooks.onRender = [&](int width, int height) {
-        ClearBackground(Color{24, 24, 30, 255});
+        ClearBackground(Color{18, 18, 24, 255});
 
-        const auto& player = world.PlayerState();
-        const auto& enemies = world.Enemies();
-        int aliveEnemies = 0;
-        for (const auto& enemy : enemies) {
-            if (!enemy.dead) {
-                aliveEnemies++;
-            }
-        }
+        const game::Player& player = world.PlayerState();
+        const game::DungeonFloor& floor = world.Floor();
+        const game::RoomTransition& tr = world.Transition();
 
-        // 상단 HUD
-        DrawRectangle(0, 0, width, kHudHeight, Color{16, 16, 22, 255});
-        DrawText(TextFormat("HP %d/%d", player.hp, player.maxHp), 4, 3, 10, SKYBLUE);
-        DrawText(TextFormat("EN %d/%zu", aliveEnemies, enemies.size()), 64, 3, 10, LIGHTGRAY);
-        DrawText(TextFormat("T %lld", static_cast<long long>(world.TickCount())), 120, 3, 10, GRAY);
+        // 하단 320x160 방 영역
+        BeginScissorMode(0, kHudHeight, width, height - kHudHeight);
+        if (tr.active) {
+            float rawT = tr.durationTicks > 0
+                             ? std::clamp(static_cast<float>(tr.tick) / static_cast<float>(tr.durationTicks), 0.0f, 1.0f)
+                             : 1.0f;
+            float t = rawT * rawT * (3.0f - 2.0f * rawT);
+            auto [dx, dy] = game::DirectionDelta(tr.direction);
+            const int roomW = game::kRoomWidth * kTileSize;
+            const int roomH = game::kRoomHeight * kTileSize;
 
-        // 타일 맵
-        for (int ty = 0; ty < game::kMapHeight; ++ty) {
-            for (int tx = 0; tx < game::kMapWidth; ++tx) {
-                int px = tx * kTileSize;
-                int py = kHudHeight + ty * kTileSize;
-                if (world.IsWall(tx, ty)) {
-                    DrawRectangle(px, py, kTileSize, kTileSize, Color{58, 62, 74, 255});
-                    DrawRectangleLines(px, py, kTileSize, kTileSize, Color{40, 44, 54, 255});
-                } else {
-                    DrawRectangle(px, py, kTileSize, kTileSize, Color{30, 32, 40, 255});
+            int fromOffX = static_cast<int>(std::lround(-static_cast<float>(dx) * t * static_cast<float>(roomW)));
+            int fromOffY =
+                kHudHeight + static_cast<int>(std::lround(-static_cast<float>(dy) * t * static_cast<float>(roomH)));
+            int toOffX =
+                static_cast<int>(std::lround(static_cast<float>(dx) * (1.0f - t) * static_cast<float>(roomW)));
+            int toOffY = kHudHeight + static_cast<int>(
+                                          std::lround(static_cast<float>(dy) * (1.0f - t) * static_cast<float>(roomH)));
+
+            DrawRoom(floor.rooms[static_cast<size_t>(tr.fromRoom)], fromOffX, fromOffY);
+            DrawRoom(floor.rooms[static_cast<size_t>(tr.toRoom)], toOffX, toOffY);
+
+            float startX = tr.fromX - static_cast<float>(dx * game::kRoomWidth);
+            float startY = tr.fromY - static_cast<float>(dy * game::kRoomHeight);
+            float curX = startX + (tr.toX - startX) * t;
+            float curY = startY + (tr.toY - startY) * t;
+            int px = toOffX + static_cast<int>(std::lround(curX * kTileSize));
+            int py = toOffY + static_cast<int>(std::lround(curY * kTileSize));
+            DrawPlayerSprite(px, py, player);
+        } else {
+            DrawRoom(world.CurrentRoom(), 0, kHudHeight);
+            int px = static_cast<int>(std::lround(player.x * kTileSize));
+            int py = kHudHeight + static_cast<int>(std::lround(player.y * kTileSize));
+            DrawPlayerSprite(px, py, player);
+
+            const auto& enemies = world.Enemies();
+            for (size_t i = 0; i < enemies.size(); ++i) {
+                const auto& enemy = enemies[i];
+                std::string_view stateName = world.EnemyStateName(i);
+                int enemyPx = static_cast<int>(std::lround(enemy.x * kTileSize));
+                int enemyPy = kHudHeight + static_cast<int>(std::lround(enemy.y * kTileSize));
+                if (enemy.telegraph && !enemy.dead) {
+                    DrawCircleLines(enemyPx, enemyPy, (enemy.radius + 0.35f) * kTileSize, GOLD);
+                }
+                DrawCircle(enemyPx, enemyPy, enemy.radius * kTileSize, EnemyColor(enemy, stateName));
+
+                int barW = 14;
+                int barH = 2;
+                int barX = enemyPx - barW / 2;
+                int barY = enemyPy - static_cast<int>(enemy.radius * kTileSize) - 4;
+                DrawRectangle(barX, barY, barW, barH, Color{50, 20, 20, 255});
+                if (enemy.maxHp > 0 && enemy.hp > 0) {
+                    int fillW = (barW * enemy.hp) / enemy.maxHp;
+                    DrawRectangle(barX, barY, fillW, barH, GREEN);
                 }
             }
         }
+        EndScissorMode();
 
-        // 플레이어
-        int playerPx = static_cast<int>(player.x * kTileSize);
-        int playerPy = kHudHeight + static_cast<int>(player.y * kTileSize);
-        if (player.attackVisualTicks > 0) {
-            DrawCircleLines(playerPx, playerPy, player.attackRange * kTileSize, Color{135, 206, 250, 200});
-        }
-        Color playerColor = player.hurtFlashTicks > 0 ? RED : SKYBLUE;
-        DrawCircle(playerPx, playerPy, player.radius * kTileSize, playerColor);
+        // 상단 320x20 HUD
+        DrawHud(world, width);
 
-        // 적
-        for (size_t i = 0; i < enemies.size(); ++i) {
-            const auto& enemy = enemies[i];
-            std::string_view stateName = world.EnemyStateName(i);
-            int enemyPx = static_cast<int>(enemy.x * kTileSize);
-            int enemyPy = kHudHeight + static_cast<int>(enemy.y * kTileSize);
-            if (enemy.telegraph && !enemy.dead) {
-                DrawCircleLines(enemyPx, enemyPy, (enemy.radius + 0.35f) * kTileSize, GOLD);
-            }
-            DrawCircle(enemyPx, enemyPy, enemy.radius * kTileSize, EnemyColor(enemy, stateName));
-
-            int barW = 14;
-            int barH = 2;
-            int barX = enemyPx - barW / 2;
-            int barY = enemyPy - static_cast<int>(enemy.radius * kTileSize) - 4;
-            DrawRectangle(barX, barY, barW, barH, Color{50, 20, 20, 255});
-            if (enemy.maxHp > 0 && enemy.hp > 0) {
-                int fillW = (barW * enemy.hp) / enemy.maxHp;
-                DrawRectangle(barX, barY, fillW, barH, GREEN);
-            }
-        }
-
-        // 하단 로그/오류
+        // 오류·로그 오버레이 (있을 때만 표시)
         if (!loadError.empty()) {
             DrawRectangle(0, height - 12, width, 12, Color{120, 20, 20, 220});
             DrawText(loadError.c_str(), 4, height - 11, 10, WHITE);
@@ -183,6 +472,7 @@ int main() {
                               std::to_string(d.column) + ": " + d.message;
             DrawText(msg.c_str(), 4, height - 11, 10, WHITE);
         } else if (!world.Logs().empty()) {
+            DrawRectangle(0, height - 12, width, 12, Color{16, 16, 22, 180});
             DrawText(world.Logs().back().c_str(), 4, height - 11, 10, LIGHTGRAY);
         }
     };
