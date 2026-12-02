@@ -8,6 +8,7 @@
 1. **게임 연결.** raylib 창, 탑다운 이동, 적 하나를 스크립트로([`game.md`](game.md)). 언어 쪽은 대기·트랙·스크립트·이벤트·시그널·조건 대기·`watch`·
    명령 예산·오류 보고가 있다(`Docs/scheduler.md`, `scripts.md`, `events.md`, `signals.md`, `wait_until.md`, `watch.md`, `budget.md`, `errors.md`).
    이 단계에서 정할 것: 스크립트가 다른 오브젝트를 가리키는 법(오브젝트 핸들, `events.md` "아직 안 하는 것"), 멈추는 호스트 함수를 끊을 때 호스트에 알리기(`watch.md` "아직 안 하는 것").
+   대화는 테스트 호스트의 `WaitSay`·`WaitChoose` 모양으로 짠다(`Docs/dialogue.md`, 샘플 `Tests/Tracks/dialogue.loom`). 끊긴 대화창 닫기가 위의 "알리기" 의 첫 사례다.
    게임 기능은 스크립트로 쓸 거리가 생기는 만큼만 늘린다
 2. **기본 문자열 라이브러리.** 잇기·자르기·찾기 같은 함수. 실행 중 문자열이 생기므로 문자열 전용 표시-청소 GC 를 같이 넣는다
    (문자열은 다른 값을 가리키지 않는 잎이라 표시가 단순하다. 틱 사이에 돌린다)

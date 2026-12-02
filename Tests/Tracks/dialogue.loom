@@ -1,0 +1,106 @@
+// 대화 샘플: 상인 NPC
+// - 대화 한 번은 상태 하나(Talking)의 enter 에 위에서 아래로 적는다. WaitSay 는 플레이어가 넘길 때까지, WaitChoose 는 고를 때까지 멈춘다
+// - 메뉴·가게·소문은 함수로 나눈다. 함수 안에서 멈춰도 부른 트랙이 같이 멈춘다(색 없는 코루틴)
+// - 긴 독백은 watch 로 건너뛴다. 플레이어가 건너뛰기를 누르면 호스트가 Skip 이벤트를 보낸다고 친다
+// - 대화 중에 맞으면 스크립트의 on Hit 가 go Hostile 해서 대화 트랙이 통째로 끊긴다
+// - 필드는 대화 사이에 남는다(몇 번째 방문인지, 소문을 말했는지, 재고)
+script Merchant {
+    int visits = 0;
+    int stock = 1;
+    bool toldRumor = false;
+    bool skipped = false;
+
+    on Hit(int damage) { go Hostile; }
+
+    initial state Idle {
+        on Talk { go Talking; }
+    }
+
+    state Talking {
+        enter {
+            visits++;
+            skipped = false;
+            if (visits == 1) {
+                watch (skipped) {
+                    WaitSay("상인", "이 길로 오는 손님은 오랜만이군.");
+                    WaitSay("상인", "다리가 무너진 뒤로는 다들 산을 돌아가거든.");
+                    WaitSay("상인", "덕분에 장사가 영 시원찮아.");
+                } else {
+                    WaitSay("상인", "…뭐, 급한가 보군.");
+                }
+            } else {
+                WaitSay("상인", "또 왔군. {0}번째야.", visits);
+            }
+            Menu();
+            WaitSay("상인", "조심해서 가게.");
+            go Idle;
+        }
+        on Skip { skipped = true; }
+        on Talk { }
+    }
+
+    state Hostile {
+        enter {
+            WaitSay("상인", "뭐 하는 짓이야!");
+            WaitSay("상인", "경비병! 경비병!");
+        }
+        on Hit(int damage) { }
+        on Talk { WaitSay("상인", "말 걸지 마."); }
+    }
+
+    // 고를 때까지 되풀이한다. "잘 있어" 를 고르면 돌아간다
+    void Menu() {
+        while (true) {
+            int pick = WaitChoose("물건을 보여 줘", "요즘 소문은?", "잘 있어");
+            if (pick == 0) {
+                Shop();
+            } else if (pick == 1) {
+                Rumor();
+            } else {
+                return;
+            }
+        }
+    }
+
+    void Shop() {
+        if (stock == 0) {
+            WaitSay("상인", "다 팔렸네.");
+            return;
+        }
+        if (WaitChoose("포션을 산다", "그만둔다") == 0) {
+            stock--;
+            WaitSay("상인", "고맙네. 이제 {0}개 남았어.", stock);
+        }
+    }
+
+    void Rumor() {
+        if (toldRumor) {
+            WaitSay("상인", "그 얘기는 아까 했잖나.");
+            return;
+        }
+        toldRumor = true;
+        WaitSay("상인", "다리 밑에서 밤마다 불빛이 보인다더군.");
+    }
+}
+
+// 플레이어 쪽(테스트가 흉내 낸다)
+// 첫 방문: 독백을 건너뛰고, 포션을 사고, 소문을 듣고, 다시 가게(다 팔림), 잘 있어
+PlayerChooses(0, 0, 1, 0, 2);
+Send(0, "Talk");
+wait 2;
+Send(0, "Skip");
+wait 12;
+// 두 번째 방문: 소문(이미 들음)을 고른 뒤 메뉴에서 머뭇거리는 사이에 때린다
+PlayerChooses(1, 2);
+Send(0, "Talk");
+wait 4;
+Send(0, "Hit", 1);
+wait 4;
+Send(0, "Talk");
+wait 3;
+---
+// 가짜 플레이어의 답을 준비하지 않았거나 없는 번호면 그 호출 자리의 런타임 오류다
+int pick = WaitChoose("예", "아니오");
+---
+PlayerChooses(2);
+int pick = WaitChoose("예", "아니오");

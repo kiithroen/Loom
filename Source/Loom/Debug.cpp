@@ -189,6 +189,71 @@ void AddTestFunctions(Host& host, std::string* out, const int64_t* clock, FakeWo
                         }};
     moveTo.waits = true;
     host.Add(std::move(moveTo));
+
+    // 대화. 가짜 플레이어는 대사를 다음 틱에 넘기고, 선택지는 다음 틱에 준비된 번호를 고른다
+    auto nextTick = [world](HostCall& call) {
+        int64_t start = world->steps;
+        call.waitUntil = [world, start](Value&) { return world->steps > start; };
+    };
+    HostFunction say{"WaitSay", {HostType::String, HostType::String, HostType::Any}, true, std::nullopt,
+                     [out, clock, nextTick](HostCall& call) -> std::optional<std::string> {
+                         std::string line;
+                         if (std::optional<std::string> error = FormatValues(*call.args[1].string, call.args.subspan(2), line)) {
+                             return error;
+                         }
+                         if (out) {
+                             *out += TickPrefix(clock) + std::format("{}: {}\n", *call.args[0].string, line);
+                         }
+                         nextTick(call);
+                         return std::nullopt;
+                     }};
+    say.waits = true;
+    host.Add(std::move(say));
+    HostFunction choose{"WaitChoose", {HostType::String}, true, HostType::Int,
+                        [out, clock, world, nextTick](HostCall& call) -> std::optional<std::string> {
+                            if (call.args.empty()) {
+                                return "선택지가 없다";
+                            }
+                            if (world->answers.empty()) {
+                                return "가짜 플레이어가 고를 번호가 준비되지 않았다(PlayerChooses)";
+                            }
+                            if (int64_t pick = world->answers.front(); pick < 0 || pick >= static_cast<int64_t>(call.args.size())) {
+                                return std::format("없는 선택지다: {}", pick);
+                            }
+                            // 선택지는 부를 때 찍고, 고른 것은 고른 틱에 찍는다. 그 사이에 끊기면(go, watch) 고르지 않은 것이 된다
+                            std::vector<std::string> options;
+                            std::string shown;
+                            for (const Value& option : call.args) {
+                                options.push_back(*option.string);
+                                shown += (shown.empty() ? "" : " / ") + *option.string;
+                            }
+                            if (out) {
+                                *out += TickPrefix(clock) + std::format("선택지: {}\n", shown);
+                            }
+                            int64_t start = world->steps;
+                            call.waitUntil = [out, clock, world, start, options](Value& result) {
+                                if (world->steps <= start) {
+                                    return false;
+                                }
+                                int64_t pick = world->answers.front();
+                                world->answers.pop_front();
+                                if (out) {
+                                    *out += TickPrefix(clock) + std::format("→ {}\n", options[static_cast<size_t>(pick)]);
+                                }
+                                result = Value::Int(pick);
+                                return true;
+                            };
+                            return std::nullopt;
+                        }};
+    choose.waits = true;
+    host.Add(std::move(choose));
+    host.Add({"PlayerChooses", {HostType::Int}, true, std::nullopt,
+              [world](HostCall& call) -> std::optional<std::string> {
+                  for (const Value& pick : call.args) {
+                      world->answers.push_back(pick.integer);
+                  }
+                  return std::nullopt;
+              }});
 }
 
 std::string DumpAst(std::string_view source, bool* hadError) {
