@@ -232,6 +232,7 @@ StmtPtr Parser::ParseStatement() {
         case TokenKind::KwVec2:
         case TokenKind::KwVar:
         case TokenKind::KwVoid: return ParseVar(topLevel);
+        case TokenKind::KwConst: return ParseConst();
         case TokenKind::KwReturn: return ParseReturn();
         case TokenKind::KwWait: return ParseWait();
         case TokenKind::KwTrack: return ParseTrack();
@@ -288,6 +289,33 @@ StmtPtr Parser::ParseVarRest(const Token& type, const Token& name) {
     }
     Expect(TokenKind::Semicolon, "';' 가");
     return var;
+}
+
+// const 타입 이름 = 상수식;
+StmtPtr Parser::ParseConst() {
+    Advance();  // const
+    const Token& type = Peek();
+    if (type.kind == TokenKind::KwVar) {
+        Fail(type, "const 에는 var 를 쓸 수 없다. 타입을 적는다");
+    }
+    if (type.kind == TokenKind::KwVoid) {
+        Fail(type, "void 상수는 없다");
+    }
+    bool isType = type.kind == TokenKind::KwInt || type.kind == TokenKind::KwFloat ||
+                  type.kind == TokenKind::KwBool || type.kind == TokenKind::KwString ||
+                  type.kind == TokenKind::KwObject || type.kind == TokenKind::KwVec2;
+    if (!isType) {
+        Fail(type, std::format("상수 타입이 와야 하는데 {}", Found(type)));
+    }
+    Advance();
+    const Token& name = Expect(TokenKind::Identifier, "이름이");
+    Expect(TokenKind::Equal, "'=' 가");
+    ExprPtr value = ParseExpr(kNone);
+    Expect(TokenKind::Semicolon, "';' 가");
+    StmtPtr stmt = MakeStmt(StmtKind::Const, type);
+    stmt->name = name;
+    stmt->value = std::move(value);
+    return stmt;
 }
 
 // (타입 인자, …). 함수와 on 핸들러가 쓴다
@@ -375,6 +403,7 @@ StmtPtr Parser::ParseScriptMember() {
         case TokenKind::KwInitial:
         case TokenKind::KwState: return ParseState();
         case TokenKind::KwSignal: return ParseNamed(StmtKind::Signal, "시그널 이름이");
+        case TokenKind::KwConst: return ParseConst();
         case TokenKind::KwInt:
         case TokenKind::KwFloat:
         case TokenKind::KwBool:

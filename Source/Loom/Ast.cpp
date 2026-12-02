@@ -117,6 +117,15 @@ void WriteStmt(const Stmt& s, std::string& out, int indent) {
             }
             out += ")";
             return;
+        case StmtKind::Const:
+            out += "(const ";
+            out += s.token.text;
+            out += " ";
+            out += s.name.text;
+            out += " ";
+            Write(*s.value, out);
+            out += ")";
+            return;
         case StmtKind::Assign:
             out += "(";
             out += s.token.text;

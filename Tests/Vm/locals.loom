@@ -44,3 +44,41 @@ print(i);
 print(f);
 print(b);
 print(s);
+---
+// 전역·스크립트·지역 const 선언
+const int MAX = 10;
+const float HALF = MAX / 2;
+const int WAIT_TICKS = 0.5s;
+const string TAG = "enemy";
+const vec2 OFFSET = vec2(1, 2);
+
+int DoubleMax() {
+    const int FACTOR = 2;
+    return MAX * FACTOR;
+}
+
+script Counter {
+    const int STEP = 3;
+    int total = MAX + STEP;
+    initial state Idle {
+        enter {
+            const int BONUS = 1;
+            print(total + BONUS);
+        }
+    }
+}
+
+print(MAX);
+print(HALF);
+print(WAIT_TICKS);
+print(TAG);
+print(OFFSET);
+print(DoubleMax());
+{
+    const int LOCAL = 7;
+    print(LOCAL);
+}
+{
+    const int LOCAL = 8;
+    print(LOCAL);
+}

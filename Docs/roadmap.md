@@ -6,7 +6,7 @@
 ## 다음 작업
 
 1. **스크립트 사용성 개선.** 실제 게임 스크립트 작성 마찰을 줄인다.
-   - **`const` 선언과 `switch`**: 전역·스크립트·지역에서 타입을 명시하는 컴파일 타임 `const`를 구현하고, C# 스타일 `switch`(암시적 fallthrough 금지, 빈 `case` 묶기 허용, `int`·`string`·`bool` 상수 `case`)를 추가한다.
+   - **`switch` 문장**: C# 스타일 `switch`(암시적 fallthrough 금지, 빈 `case` 묶기 허용, `int`·`string`·`bool` 상수 `case`)를 추가한다.
    - **포맷 문자열 컴파일 타임 검사**: `HostFunction`에 포맷 인자 위치를 표시하고, 상수 포맷 문자열이 전달될 때 `{n}` 문법과 인자 개수를 컴파일 타임에 검사한다(변수는 기존 런타임 검사 유지).
 2. **기본 문자열 라이브러리와 문자열 GC.**
    - `string + string` 연산자(암시적 변환 금지, `ToString`으로 명시 변환)와 UTF-8 코드 포인트(글자) 단위의 기본 문자열 함수(`StrLen`·`Substr`·`Find` 등)를 추가한다.

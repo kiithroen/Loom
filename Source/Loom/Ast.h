@@ -50,6 +50,7 @@ struct Expr {
 enum class StmtKind {
     Expr,       // print(x);  식 문장
     Var,        // int x = 1;  var y = x;  int z;
+    Const,      // const int MAX = 10;
     Assign,     // x = 1;  x += 2;
     Increment,  // x++;  x--;
     Block,      // { … }

@@ -32,3 +32,13 @@ var e = 1;
 var g = e.name;
 ---
 wait 999999999999999999s;
+---
+// const 선언의 컴파일 오류
+const int C1 = 10;
+C1 = 20;
+C1++;
+void BadConst(int x) {
+    const int C2 = x;
+}
+const int C3 = 1.5;
+const int C1 = 30;

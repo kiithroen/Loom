@@ -49,6 +49,7 @@ private:
     StmtPtr ParseBlock();
     StmtPtr ParseVar(bool topLevel = false);
     StmtPtr ParseVarRest(const Token& type, const Token& name);
+    StmtPtr ParseConst();
     StmtPtr ParseScript(bool topLevel);
     StmtPtr ParseScriptMember();
     StmtPtr ParseState();

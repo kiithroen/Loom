@@ -16,3 +16,13 @@ int 0
 float 0.0
 bool false
 string ""
+---
+int 14
+int 10
+float 5.0
+int 30
+string "enemy"
+vec2 (1.0, 2.0)
+int 20
+int 7
+int 8
