@@ -4,7 +4,7 @@
 0002  6:1    TRACK     1 f2        ; 트랙 6:1
 0003  10:6   JOIN
 0004  10:7   LOADK     r1 k1       ; "합류"
-0005  10:6   CALLHOST  r1 h39      ; print
+0005  10:6   CALLHOST  r1 h59      ; print
 0006  11:1   TRACK     1 f3        ; 트랙 11:1
 0007  11:1   JOIN
 0008  11:1   LOADNIL   r1
@@ -12,7 +12,7 @@
 == 트랙 f1 3:1(받은 변수 1)
 레지스터 2, 상수 0
 0000  4:11   MOVE      r1 r0
-0001  4:10   CALLHOST  r1 h39      ; print
+0001  4:10   CALLHOST  r1 h59      ; print
 0002  3:1    LOADNIL   r1
 0003  3:1    RETURN    r1
 == 트랙 f2 6:1(받은 변수 1)

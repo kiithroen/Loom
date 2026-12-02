@@ -21,17 +21,17 @@
 0001  25:11  LOADK     r1 k1       ; 0.5
 0002  26:7   TOFLOAT   r2 r0
 0003  26:9   ADDF      r2 r2 r1
-0004  26:6   CALLHOST  r2 h39      ; print
+0004  26:6   CALLHOST  r2 h59      ; print
 0005  27:12  LOADK     r3 k2       ; 1.0
 0006  27:9   EQ        r2 r0 r3
-0007  27:6   CALLHOST  r2 h39      ; print
+0007  27:6   CALLHOST  r2 h59      ; print
 0008  28:11  LOADBOOL  r2 true
-0009  28:6   CALLHOST  r2 h39      ; print
+0009  28:6   CALLHOST  r2 h59      ; print
 0010  29:11  LOADBOOL  r2 true
-0011  29:6   CALLHOST  r2 h39      ; print
+0011  29:6   CALLHOST  r2 h59      ; print
 0012  30:14  TOFLOAT   r2 r0
 0013  30:12  JMP       -> 0015
 0014  30:18  MOVE      r2 r1
-0015  30:6   CALLHOST  r2 h39      ; print
+0015  30:6   CALLHOST  r2 h59      ; print
 0016  30:1   LOADNIL   r2
 0017  30:1   RETURN    r2

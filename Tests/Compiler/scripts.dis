@@ -24,7 +24,7 @@
 == 핸들러 f2 Gate.Closed.exit
 레지스터 1, 상수 0
 0000  16:19  GETF      r0 0        ; attempts
-0001  16:18  CALLHOST  r0 h39      ; print
+0001  16:18  CALLHOST  r0 h59      ; print
 0002  15:9   LOADNIL   r0
 0003  15:9   RETURN    r0
 == 트랙 f3 21:13(받은 변수 0)
@@ -47,7 +47,7 @@
 0001  22:13  TRACK     0 f4        ; 트랙 22:13
 0002  23:18  JOIN
 0003  23:19  GETF      r0 2        ; speed
-0004  23:18  CALLHOST  r0 h39      ; print
+0004  23:18  CALLHOST  r0 h59      ; print
 0005  20:9   LOADNIL   r0
 0006  20:9   RETURN    r0
 == 스크립트 Gate

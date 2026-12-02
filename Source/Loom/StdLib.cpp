@@ -1,5 +1,4 @@
 #include "Loom/StdLib.h"
-#include "Loom/Operations.h"
 
 #include <algorithm>
 #include <cmath>
@@ -184,15 +183,6 @@ void AddStandardLibrary(Host& host) {
         double s = std::sin(half) / len;
         return {static_cast<float>(axis.x * s), static_cast<float>(axis.y * s), static_cast<float>(axis.z * s),
                 static_cast<float>(std::cos(half))};
-    });
-    host.Bind("QuatFromEuler", [](double pitch, double yaw, double roll) -> Quat {
-        double hp = pitch * 0.5;
-        double hy = yaw * 0.5;
-        double hr = roll * 0.5;
-        Quat qPitch{static_cast<float>(std::sin(hp)), 0.0f, 0.0f, static_cast<float>(std::cos(hp))};
-        Quat qYaw{0.0f, static_cast<float>(std::sin(hy)), 0.0f, static_cast<float>(std::cos(hy))};
-        Quat qRoll{0.0f, 0.0f, static_cast<float>(std::sin(hr)), static_cast<float>(std::cos(hr))};
-        return QuatMul(QuatMul(qYaw, qPitch), qRoll);
     });
     host.Bind("QuatNormalize", [](Quat q) -> Quat {
         double len = std::sqrt(static_cast<double>(q.x) * q.x + static_cast<double>(q.y) * q.y +

@@ -1,6 +1,6 @@
 # 값 타입 (vec2 · vec3 · vec4 · quat · color)
 
-코드: [`Source/Loom/Value.h`](../Source/Loom/Value.h), [`Source/Loom/Compiler.cpp`](../Source/Loom/Compiler.cpp), [`Source/Loom/Operations.cpp`](../Source/Loom/Operations.cpp), [`Source/Loom/Vm.cpp`](../Source/Loom/Vm.cpp), [`Source/Loom/StdLib.cpp`](../Source/Loom/StdLib.cpp). 테스트: `Tests/Compiler/vec2.loom`, `Tests/Vm/vec2.loom`, `Tests/Compiler/value_types.loom`, `Tests/Vm/value_types.loom`.
+코드: [`Include/Loom/Value.h`](../Include/Loom/Value.h), [`Source/Loom/Compiler.cpp`](../Source/Loom/Compiler.cpp), [`Source/Loom/Operations.cpp`](../Source/Loom/Operations.cpp), [`Source/Loom/Vm.cpp`](../Source/Loom/Vm.cpp), [`Source/Loom/StdLib.cpp`](../Source/Loom/StdLib.cpp). 테스트: `Tests/Compiler/vec2.loom`, `Tests/Vm/vec2.loom`, `Tests/Compiler/value_types.loom`, `Tests/Vm/value_types.loom`.
 
 ## 개념
 
@@ -32,4 +32,4 @@
 ## 호스트 바인딩과 표준 함수
 
 - C++ `loom::Vec2`, `loom::Vec3`, `loom::Vec4`, `loom::Quat`, `loom::Color` 가 스크립트 타입과 대응한다(`Host::Bind`, `Host::Property`, `SpawnScript` 초기 필드값).
-- 표준 함수: `Lerp`, `Length`/`Distance`/`Normalize`/`Dot`, `Length3`/`Distance3`/`Normalize3`/`Dot3`/`Cross`/`Lerp3`, `Length4`/`Dot4`/`Normalize4`, `QuatIdentity`/`QuatFromAxisAngle`/`QuatFromEuler`/`QuatNormalize`/`QuatConjugate`/`QuatSlerp`, `LerpColor`.
+- 표준 함수: `Lerp`, `Length`/`Distance`/`Normalize`/`Dot`, `Length3`/`Distance3`/`Normalize3`/`Dot3`/`Cross`/`Lerp3`, `Length4`/`Dot4`/`Normalize4`, `QuatIdentity`/`QuatFromAxisAngle`/`QuatNormalize`/`QuatConjugate`/`QuatSlerp`, `LerpColor`.
