@@ -1,5 +1,6 @@
 #pragma once
 
+#include "Loom/Assert.h"
 #include "Loom/Compiler.h"
 #include "Loom/Diagnostic.h"
 #include "Loom/Disassembler.h"

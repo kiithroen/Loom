@@ -65,28 +65,29 @@ struct HostFunction {
 // C++ 이 스크립트에 거는 함수 목록. 컴파일러는 이름과 타입을 보고(컴파일 타임 검사), VM 은 번호로 부른다
 class Host {
 public:
-    // 걸고 번호를 돌려준다. CALLHOST·CALLHOSTV 의 Bx 가 16비트라 65536 개까지다
-    int Add(HostFunction function);
+    // 걸고 번호를 돌려준다. CALLHOST·CALLHOSTV 의 Bx 가 16비트라 65536 개까지다.
+    // 잘못된 등록이면 -1 을 돌려주고 error 에 이유를 적는다
+    int Add(HostFunction function, std::string* error = nullptr);
 
     // C++ 함수를 걸면 인자·반환 타입을 함수의 시그니처에서 읽는다:
     //   host.Bind("Max", [](double a, double b) { return a > b ? a : b; });
     // 인자에 쓸 수 있는 C++ 타입: bool, int64_t, double, std::string_view, Value(Any).
     // 반환: bool, int64_t, double, std::string, std::string_view, void(Value 는 안 된다)
     template <typename F>
-    int Bind(std::string name, F function);
+    int Bind(std::string name, F function, std::string* error = nullptr);
 
     // 괄호 없이 읽는 속성을 건다. 인자 없는 C++ 함수여야 한다:
     //   host.Property("Position", [&]() { return world.position; });
     template <typename F>
-    int Property(std::string name, F function);
+    int Property(std::string name, F function, std::string* error = nullptr);
 
     // object 핸들의 속성을 건다. ObjectHandle 하나(또는 HostSelf, ObjectHandle)를 받는 C++ 함수여야 한다
     template <typename F>
-    int ObjectProperty(std::string name, F function);
+    int ObjectProperty(std::string name, F function, std::string* error = nullptr);
 
     // object 핸들의 메서드를 건다. HostSelf 를 제외한 첫 인자가 ObjectHandle 이어야 한다
     template <typename F>
-    int ObjectBind(std::string name, F function);
+    int ObjectBind(std::string name, F function, std::string* error = nullptr);
 
     const HostFunction* Find(std::string_view name) const;
     int IndexOf(std::string_view name) const;  // 없으면 -1
@@ -218,23 +219,23 @@ auto Invoke(F& function, const HostCall& call, std::index_sequence<I...>) {
 }  // namespace host_detail
 
 template <typename F>
-int Host::Bind(std::string name, F function) {
-    return Add(MakeBinding(std::move(name), std::move(function)));
+int Host::Bind(std::string name, F function, std::string* error) {
+    return Add(MakeBinding(std::move(name), std::move(function)), error);
 }
 
 template <typename F>
-int Host::Property(std::string name, F function) {
+int Host::Property(std::string name, F function, std::string* error) {
     using Args = typename host_detail::FunctionTraits<std::decay_t<F>>::Args;
     constexpr bool kValid =
         std::is_same_v<Args, std::tuple<>> || std::is_same_v<Args, std::tuple<HostSelf>>;
     static_assert(kValid, "속성은 인자가 없거나 HostSelf 하나만 받는 함수여야 한다");
     HostFunction entry = MakeBinding(std::move(name), std::move(function));
     entry.property = true;
-    return Add(std::move(entry));
+    return Add(std::move(entry), error);
 }
 
 template <typename F>
-int Host::ObjectProperty(std::string name, F function) {
+int Host::ObjectProperty(std::string name, F function, std::string* error) {
     using Args = typename host_detail::FunctionTraits<std::decay_t<F>>::Args;
     constexpr bool kValid =
         std::is_same_v<Args, std::tuple<ObjectHandle>> || std::is_same_v<Args, std::tuple<HostSelf, ObjectHandle>>;
@@ -242,11 +243,11 @@ int Host::ObjectProperty(std::string name, F function) {
     HostFunction entry = MakeBinding(std::move(name), std::move(function));
     entry.objectMember = true;
     entry.property = true;
-    return Add(std::move(entry));
+    return Add(std::move(entry), error);
 }
 
 template <typename F>
-int Host::ObjectBind(std::string name, F function) {
+int Host::ObjectBind(std::string name, F function, std::string* error) {
     using Args = typename host_detail::FunctionTraits<std::decay_t<F>>::Args;
     constexpr size_t kArity = std::tuple_size_v<Args>;
     constexpr bool kValid = []() constexpr {
@@ -265,7 +266,7 @@ int Host::ObjectBind(std::string name, F function) {
     static_assert(kValid, "object 메서드는 첫 인자(HostSelf 제외)가 ObjectHandle 이어야 한다");
     HostFunction entry = MakeBinding(std::move(name), std::move(function));
     entry.objectMember = true;
-    return Add(std::move(entry));
+    return Add(std::move(entry), error);
 }
 
 template <typename F>

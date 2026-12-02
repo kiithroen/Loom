@@ -4,23 +4,27 @@
 #include <format>
 #include <optional>
 #include <span>
-#include <stdexcept>
 #include <string>
 #include <utility>
 #include <vector>
 
+#include "Loom/Assert.h"
 #include "Loom/Operations.h"
 
 namespace loom {
 
-void CheckHost(const Module& module, const Host& host) {
+bool CheckHost(const Module& module, const Host& host, std::string* error) {
     bool same = module.hostNames.size() == host.Size();
     for (size_t i = 0; same && i < host.Size(); i++) {
         same = module.hostNames[i] == host.DisplayName(static_cast<int>(i));
     }
     if (!same) {
-        throw std::invalid_argument("컴파일할 때와 다른 호스트로 돌리려 한다");
+        if (error) {
+            *error = "컴파일할 때와 다른 호스트로 돌리려 한다";
+        }
+        return false;
     }
+    return true;
 }
 
 namespace {
@@ -86,9 +90,7 @@ void Track::CancelHostWait() {
 // 오류면 그 오류를 이 트랙의 것으로 삼고 nullopt
 std::optional<bool> Track::RunCondition(const Watch& watch, const Host& host, StringPool& strings) {
     // 건 함수가 돌아갔는데 watch 가 남았다(풀지 않고 빠져나갔다). 컴파일러·VM 의 버그다
-    if (watch.depth > frames_.size()) {
-        throw std::logic_error("건 함수가 끝났는데 watch 가 남아 있다");
-    }
+    LOOM_ASSERT(watch.depth <= frames_.size(), "건 함수가 끝났는데 watch 가 남아 있다");
     const Value* locals = stack_.data() + frames_[watch.depth - 1].base;
     Track condition(*module_, watch.function, std::span<const Value>(locals, watch.captured), owner_, TrackMode::Condition);
     condition.SetBudget(budget_);
@@ -161,9 +163,7 @@ void Track::Enter(const Proto* callee, size_t base) {
 }
 
 TrackState Track::Resume(const Host& host, StringPool& strings) {
-    if (state_ == TrackState::Finished || state_ == TrackState::Failed) {
-        throw std::logic_error("끝난 트랙은 이어 돌 수 없다");
-    }
+    LOOM_ASSERT(state_ != TrackState::Finished && state_ != TrackState::Failed, "끝난 트랙은 이어 돌 수 없다");
     state_ = TrackState::Ready;
 
     // 지금 함수의 것을 지역 변수에 꺼내 둔다. 부르기·돌아오기로 함수가 바뀌거나 스택이 커지면(포인터가 바뀐다) 다시 꺼낸다
@@ -370,13 +370,8 @@ TrackState Track::Resume(const Host& host, StringPool& strings) {
                 }
                 // 멈추는 호스트 함수: 끝났는지 묻는 함수를 맡아 두고 멈춘다. 끝나면 스케줄러가 결과를 R[A] 에 넣고 다음 명령부터 이어 돌린다
                 if (call.waitUntil) {
-                    if (mode_ != TrackMode::Normal) {
-                        throw std::logic_error(std::format("{} 에서 멈추는 호스트 함수를 불렀다(컴파일러가 막았어야 한다): {}",
-                                                           ModeName(mode_), function.name));
-                    }
-                    if (!function.waits) {
-                        throw std::logic_error("waits 가 아닌 호스트 함수가 트랙을 멈추려 한다: " + function.name);
-                    }
+                    LOOM_ASSERT(mode_ == TrackMode::Normal, "멈출 수 없는 모드에서 멈추는 호스트 함수를 불렀다");
+                    LOOM_ASSERT(function.waits, "waits 가 아닌 호스트 함수가 트랙을 멈추려 한다");
                     frames_.back().pc = pc;
                     hostWait_ = std::move(call.waitUntil);
                     hostCancel_ = std::move(call.onCancel);
@@ -406,9 +401,8 @@ TrackState Track::Resume(const Host& host, StringPool& strings) {
             case Op::IsState: R[a] = Value::Bool(owner_.state && *owner_.state == GetBx(i)); break;
             // 상태 바꾸기는 스케줄러가 한다(이 트랙을 포함해 인스턴스의 트랙을 끊고 exit → enter)
             case Op::Go:
-                if (mode_ == TrackMode::Exit || mode_ == TrackMode::Condition) {
-                    throw std::logic_error(std::format("{} 에서 go 하려 한다(컴파일러가 막았어야 한다)", ModeName(mode_)));
-                }
+                LOOM_ASSERT(mode_ != TrackMode::Exit && mode_ != TrackMode::Condition,
+                            "exit/condition 에서 go 하려 한다");
                 goTarget_ = GetBx(i);
                 state_ = TrackState::Going;
                 return state_;
@@ -436,9 +430,7 @@ TrackState Track::Resume(const Host& host, StringPool& strings) {
                 if ((*owner_.signals)[GetBx(i)]) {
                     break;
                 }
-                if (mode_ != TrackMode::Normal) {
-                    throw std::logic_error(std::format("{} 에서 멈추려 한다(컴파일러가 막았어야 한다)", ModeName(mode_)));
-                }
+                LOOM_ASSERT(mode_ == TrackMode::Normal, "멈출 수 없는 모드에서 WAITS 로 멈추려 한다");
                 frames_.back().pc = pc;
                 waitSignal_ = GetBx(i);
                 state_ = TrackState::SignalWaiting;
@@ -450,9 +442,7 @@ TrackState Track::Resume(const Host& host, StringPool& strings) {
                     break;
                 }
                 // update·exit 에서 멈추는 것은 컴파일러가 막는다(함수를 거치는 것도). 여기 오면 컴파일러의 버그다
-                if (mode_ != TrackMode::Normal) {
-                    throw std::logic_error(std::format("{} 에서 멈추려 한다(컴파일러가 막았어야 한다)", ModeName(mode_)));
-                }
+                LOOM_ASSERT(mode_ == TrackMode::Normal, "멈출 수 없는 모드에서 WAIT 로 멈추려 한다");
                 frames_.back().pc = pc;
                 waitTicks_ = ticks;
                 state_ = TrackState::Waiting;

@@ -1,4 +1,5 @@
 #include "Loom/Compiler.h"
+#include "Loom/Assert.h"
 #include "Loom/CompilerInternal.h"
 
 #include <algorithm>
@@ -521,10 +522,8 @@ public:
         // on 핸들러의 인자는 함수 인자처럼 r0 부터 들어온다(스케줄러가 이벤트의 인자를 넣어 띄운다)
         proto_->numParams = static_cast<int>(handler.params.size());
         for (const Param& param : handler.params) {
-            try {
-                CheckNewName(param.name);
-            } catch (const CompileError&) {
-            }
+            CheckNewName(param.name);
+            failed_ = false;
             locals_.push_back({param.name.text, Allocate(param.name), DeclaredType(param.type.kind), depth_});
         }
         returnValueError_ = "핸들러는 값을 돌려줄 수 없다";
@@ -538,23 +537,27 @@ public:
         forceFold_ = true;  // 상수 접기를 끈 컴파일(테스트)에서도 필드 초기값은 계산해야 한다
         script_ = &script;
         const Expr* value = field.decl->value.get();
-        try {
-            if (!value) {
-                return DefaultConstant(field.type);
-            }
-            std::optional<Value> constant = ConstantValue(*value);
-            if (!constant) {
-                Fail(value->token, "필드 초기값은 상수여야 한다");
-            }
-            StaticType actual = TypeOf(*value);
-            if (!Assignable(actual, field.type)) {
-                Fail(value->token, std::format("{} 필드에 넣을 수 없는 값이다: {}", StaticTypeName(field.type),
-                                               StaticTypeName(actual)));
-            }
-            return ConvertConstant(*constant, field.type);
-        } catch (const CompileError&) {
+        if (!value) {
             return DefaultConstant(field.type);
         }
+        std::optional<Value> constant = ConstantValue(*value);
+        if (!constant) {
+            Fail(value->token, "필드 초기값은 상수여야 한다");
+            failed_ = false;
+            return DefaultConstant(field.type);
+        }
+        StaticType actual = TypeOf(*value);
+        if (failed_) {
+            failed_ = false;
+            return DefaultConstant(field.type);
+        }
+        if (!Assignable(actual, field.type)) {
+            Fail(value->token, std::format("{} 필드에 넣을 수 없는 값이다: {}", StaticTypeName(field.type),
+                                           StaticTypeName(actual)));
+            failed_ = false;
+            return DefaultConstant(field.type);
+        }
+        return ConvertConstant(*constant, field.type);
     }
 
     // const 선언의 초기값을 컴파일 타임에 계산한다
@@ -564,25 +567,20 @@ public:
         forceFold_ = true;
         script_ = script;
         StaticType declared = DeclaredType(decl.token.kind);
-        try {
-            StaticType actual = TypeOf(*decl.value);
-            if (!Assignable(actual, declared)) {
-                Fail(decl.value->token, std::format("{} 상수에 넣을 수 없는 값이다: {}", StaticTypeName(declared),
-                                                    StaticTypeName(actual)));
-            }
-            std::optional<Value> constant = ConstantValue(*decl.value);
-            if (!constant) {
-                Fail(decl.value->token, "const 초기값은 상수여야 한다");
-            }
-            Value result = ConvertConstant(*constant, declared);
-            forceFold_ = savedFold;
-            script_ = savedScript;
-            return result;
-        } catch (const CompileError&) {
-            forceFold_ = savedFold;
-            script_ = savedScript;
-            return DefaultConstant(declared);
+        StaticType actual = TypeOf(*decl.value);
+        if (!failed_ && !Assignable(actual, declared)) {
+            Fail(decl.value->token, std::format("{} 상수에 넣을 수 없는 값이다: {}", StaticTypeName(declared),
+                                                StaticTypeName(actual)));
         }
+        std::optional<Value> constant = failed_ ? std::nullopt : ConstantValue(*decl.value);
+        if (!failed_ && !constant) {
+            Fail(decl.value->token, "const 초기값은 상수여야 한다");
+        }
+        Value result = failed_ ? DefaultConstant(declared) : ConvertConstant(*constant, declared);
+        failed_ = false;
+        forceFold_ = savedFold;
+        script_ = savedScript;
+        return result;
     }
 
     // 인자는 호출한 쪽이 r0 부터 차례로 넣어 둔다. 그 레지스터에 이름을 붙이는 것으로 인자 받기가 끝난다.
@@ -598,11 +596,8 @@ public:
         }
         proto_->numParams = static_cast<int>(decl.params.size());
         for (const Param& param : decl.params) {
-            try {
-                CheckNewName(param.name);
-            } catch (const CompileError&) {
-                // 진단은 남겼다. 인자 자리는 그대로 잡아야 뒤 인자의 레지스터가 맞는다
-            }
+            CheckNewName(param.name);
+            failed_ = false;  // 진단은 남겼다. 인자 자리는 그대로 잡아야 뒤 인자의 레지스터가 맞는다
             locals_.push_back({param.name.text, Allocate(param.name), DeclaredType(param.type.kind), depth_});
         }
         Statement(*decl.branch);
@@ -614,7 +609,7 @@ public:
     }
 
 private:
-    struct CompileError {};
+    bool failed_ = false;
 
     // 지역 변수 하나. 선언한 순간 받은 레지스터에 스코프가 끝날 때까지 산다
     struct Local {
@@ -734,9 +729,12 @@ private:
         Compiler& compiler_;
     };
 
-    [[noreturn]] void Fail(const Token& at, std::string message) {
+    void Fail(const Token& at, std::string message) {
+        if (failed_) {
+            return;
+        }
         module_.AddError(at, std::move(message));
-        throw CompileError{};
+        failed_ = true;
     }
 
     // ---- 레지스터 ----------------------------------------------------------------------------------------------
@@ -867,6 +865,8 @@ private:
             return *local;
         }
         Fail(name, std::format("선언하지 않은 이름이다: {}", name.text));
+        static const Local kDummyLocal{"", 0, StaticType::Int, 0, false};
+        return kDummyLocal;
     }
 
     // 대입·증감의 대상: 지역 변수 또는 필드. 트랙 블록이 받은 바깥 변수에는 쓸 수 없다
@@ -892,6 +892,7 @@ private:
             Fail(name, std::format("속성에는 넣을 수 없다: {}", name.text));
         }
         Fail(name, std::format("선언하지 않은 이름이다: {}", name.text));
+        return {nullptr, nullptr, StaticType::Int};
     }
 
     // C# 처럼 바깥 블록에 같은 이름이 보이면 새로 선언할 수 없다(가리기 금지). 함수·호스트 함수 이름과도 겹칠 수 없다
@@ -944,15 +945,13 @@ private:
 
     // 문장 하나. 오류가 나면 그 문장만 버리고 다음 문장으로 간다(오류를 한 번에 여러 개 알린다)
     void Statement(const Stmt& s) {
-        try {
-            StatementBody(s);
-        } catch (const CompileError&) {
+        StatementBody(s);
+        if (failed_) {
+            failed_ = false;
             Release(static_cast<int>(locals_.size()));
         }
         // 문장과 문장 사이에서는 임시 레지스터가 하나도 없어야 한다
-        if (freeRegister_ != static_cast<int>(locals_.size())) {
-            throw std::logic_error("문장이 끝났는데 임시 레지스터가 남았다");
-        }
+        LOOM_ASSERT(freeRegister_ == static_cast<int>(locals_.size()), "문장이 끝났는데 임시 레지스터가 남았다");
     }
 
     void StatementBody(const Stmt& s) {
@@ -975,10 +974,10 @@ private:
             case StmtKind::Watch: WatchStatement(s); return;
             case StmtKind::Go: GoStatement(s); return;
             case StmtKind::Emit: EmitStatement(s); return;
-            case StmtKind::Signal: throw std::logic_error("파서가 여기에 두지 않는다");
+            case StmtKind::Signal: LOOM_UNREACHABLE("파서가 여기에 두지 않는다");
             case StmtKind::Script:
             case StmtKind::State:
-            case StmtKind::Handler: throw std::logic_error("파서가 여기에 두지 않는다");
+            case StmtKind::Handler: LOOM_UNREACHABLE("파서가 여기에 두지 않는다");
             case StmtKind::Function: Fail(s.name, "함수는 맨 바깥에서만 선언할 수 있다");
         }
     }
@@ -1119,6 +1118,7 @@ private:
         if (isBreak) {
             if (loops_.empty()) {
                 Fail(s.token, "break 는 고리나 switch 안에서만 쓸 수 있다");
+                return;
             }
             for (int w = loops_.back().watchDepth; w < watchDepth_; w++) {
                 Emit(EncodeABC(Op::Unwatch, 0, 0, 0), s.token);
@@ -1140,9 +1140,13 @@ private:
 
     void SwitchStatement(const Stmt& s) {
         StaticType targetType = TypeOf(*s.value);
+        if (failed_) {
+            return;
+        }
         if (targetType != StaticType::Int && targetType != StaticType::String && targetType != StaticType::Bool) {
             Fail(s.value->token,
                  std::format("switch 에는 int, string, bool 만 쓸 수 있다(받은 값: {})", StaticTypeName(targetType)));
+            return;
         }
 
         struct CaseEntry {
@@ -1160,6 +1164,7 @@ private:
                 if (!label) {
                     if (defaultSection >= 0) {
                         Fail(section.token, "default 는 하나만 둘 수 있다");
+                        return;
                     }
                     defaultSection = static_cast<int>(si);
                     continue;
@@ -1167,19 +1172,29 @@ private:
                 bool savedFold = forceFold_;
                 forceFold_ = true;
                 StaticType labelType = TypeOf(*label);
+                if (failed_) {
+                    forceFold_ = savedFold;
+                    return;
+                }
                 if (labelType != targetType) {
                     forceFold_ = savedFold;
                     Fail(label->token, std::format("case 타입이 맞지 않는다(기대: {}, 받은 값: {})",
                                                    StaticTypeName(targetType), StaticTypeName(labelType)));
+                    return;
                 }
                 std::optional<Value> constant = ConstantValue(*label);
                 forceFold_ = savedFold;
+                if (failed_) {
+                    return;
+                }
                 if (!constant) {
                     Fail(label->token, "case 값은 상수여야 한다");
+                    return;
                 }
                 for (const Value& seen : seenValues) {
                     if (ValuesEqual(seen, *constant)) {
                         Fail(label->token, "중복된 case 값이다");
+                        return;
                     }
                 }
                 seenValues.push_back(*constant);
@@ -1194,6 +1209,7 @@ private:
             }
             if (!exits) {
                 Fail(section.token, "case 는 break, return, go 등으로 끝나야 한다");
+                return;
             }
         }
 
@@ -1420,17 +1436,31 @@ private:
     // 그래서 초기값 안에서는 자기 이름이 안 보인다(int x = x; 는 오류)
     void VarStatement(const Stmt& s) {
         CheckNewName(s.name);
+        if (failed_) {
+            return;
+        }
         StaticType declared = DeclaredType(s.token.kind);
         // var 는 초기값의 타입으로 정한다(C# 의 타입 추론). 그 뒤로는 타입을 적은 변수와 같다. nil 로는 정할 수 없다
         if (s.token.kind == TokenKind::KwVar) {
             declared = TypeOf(*s.value);
+            if (failed_) {
+                return;
+            }
             if (declared == StaticType::Nil) {
                 Fail(s.value->token, "nil 로는 var 의 타입을 정할 수 없다");
+                return;
             }
         }
-        Local local{s.name.text, Allocate(s.name), declared, depth_};
+        int reg = Allocate(s.name);
+        if (failed_) {
+            return;
+        }
+        Local local{s.name.text, reg, declared, depth_};
         if (s.value) {
             Store(local, *s.value);
+            if (failed_) {
+                return;
+            }
         } else {
             DefaultValue(local, s.name);
         }
@@ -1457,6 +1487,9 @@ private:
     // 필드는 임시에 계산하고 SETF 로 넣는다. 복합 대입·증감은 GETF 로 꺼내 계산한 뒤 넣는다
     void AssignStatement(const Stmt& s) {
         Place place = Writable(s.target->token);
+        if (failed_) {
+            return;
+        }
         if (s.token.kind == TokenKind::Equal) {
             if (place.local) {
                 Store(*place.local, *s.value);
@@ -1495,6 +1528,9 @@ private:
     // x++  →  LOADK t 1; ADDI x x t   (float 변수면 LOADK t 1.0; ADDF x x t)
     void IncrementStatement(const Stmt& s) {
         Place place = Writable(s.target->token);
+        if (failed_) {
+            return;
+        }
         if (!IsNumber(place.type)) {
             Fail(s.token, std::format("계산할 수 없다: {}{}", StaticTypeName(place.type), s.token.text));
         }
@@ -1567,9 +1603,15 @@ private:
         }
         if (e.kind != ExprKind::Call) {
             Fail(e.token, "문장으로 쓸 수 있는 식은 호출뿐이다");
+            return;
         }
         int mark = freeRegister_;
-        EmitCall(e, CheckedCall(e), Allocate(e.token));
+        Callee callee = CheckedCall(e);
+        if (failed_) {
+            Release(mark);
+            return;
+        }
+        EmitCall(e, callee, Allocate(e.token));
         Release(mark);
     }
 
@@ -1584,20 +1626,27 @@ private:
             name = call.left->token;
             if (IsVariable(name.text)) {
                 Fail(name, std::format("함수가 아니다: {}", name.text));
+                return {};
             }
             callee = FindCallee(name.text);
             if (!callee) {
                 Fail(name, std::format("선언하지 않은 함수다: {}", name.text));
+                return {};
             }
         } else if (call.left->kind == ExprKind::Member) {
             StaticType receiver = TypeOf(*call.left->left);
+            if (failed_) {
+                return {};
+            }
             if (receiver != StaticType::Object) {
                 Fail(call.token, "호출할 수 없는 대상이다");
+                return {};
             }
             name = call.left->token;
             int index = module_.host.IndexOfObjectMember(name.text);
             if (index < 0) {
                 Fail(name, std::format("object 에 없는 메서드다: {}", name.text));
+                return {};
             }
             const HostFunction& fn = module_.host.At(index);
             Callee c{fn.name, true, index, {}, fn.variadic, StaticType::Nil, !fn.returns, fn.waits, fn.property,
@@ -1671,18 +1720,26 @@ private:
             CompileInto(*call.left->left, base);
             for (size_t i = 0; i < call.args.size(); i++) {
                 int reg = Allocate(call.args[i]->token);
-                if (reg != base + 1 + static_cast<int>(i)) {
-                    throw std::logic_error("인자 레지스터가 이어지지 않는다");
+                if (failed_) {
+                    return;
                 }
+                LOOM_ASSERT(reg == base + 1 + static_cast<int>(i), "인자 레지스터가 이어지지 않는다");
                 EmitArgument(*call.args[i], callee.ParamType(i + 1), reg);
+                if (failed_) {
+                    return;
+                }
             }
         } else {
             for (size_t i = 0; i < call.args.size(); i++) {
                 int reg = i == 0 ? base : Allocate(call.args[i]->token);
-                if (reg != base + static_cast<int>(i)) {
-                    throw std::logic_error("인자 레지스터가 이어지지 않는다");
+                if (failed_) {
+                    return;
                 }
+                LOOM_ASSERT(reg == base + static_cast<int>(i), "인자 레지스터가 이어지지 않는다");
                 EmitArgument(*call.args[i], callee.ParamType(i), reg);
+                if (failed_) {
+                    return;
+                }
             }
         }
         if (callee.host) {
@@ -1927,18 +1984,21 @@ private:
                     int index = module_.host.IndexOfObjectMember(e.token.text);
                     if (index < 0) {
                         Fail(e.token, std::format("object 에 없는 멤버다: {}", e.token.text));
+                        return StaticType::Int;
                     }
                     const HostFunction& fn = module_.host.At(index);
                     if (!fn.property) {
                         Fail(e.token, std::format("메서드는 괄호를 붙여 불러야 한다: {}", e.token.text));
+                        return StaticType::Int;
                     }
                     return FromHostType(*fn.returns);
                 }
                 Fail(e.token, std::format("{} 에서는 멤버에 접근할 수 없다", StaticTypeName(obj)));
+                return StaticType::Int;
             }
-            case ExprKind::Index: Fail(e.token, "첨자는 아직 지원하지 않는다");
+            case ExprKind::Index: Fail(e.token, "첨자는 아직 지원하지 않는다"); return StaticType::Int;
         }
-        throw std::logic_error("모르는 식 종류");
+        LOOM_UNREACHABLE("모르는 식 종류");
     }
 
     // 이항 연산(복합 대입 += 도)의 결과 타입. 피연산자 타입이 맞지 않으면 컴파일 오류다. 식 모양으로 알린다: "계산할 수 없다: string - int"
@@ -1983,6 +2043,7 @@ private:
             return StaticType::String;
         }
         Fail(op, std::format("{} 수 없다: {} {} {}", verb, StaticTypeName(a), op.text, StaticTypeName(b)));
+        return StaticType::Int;
     }
 
     // ---- 상수 접기 ------------------------------------------------------------------------------------------------
@@ -2186,7 +2247,7 @@ private:
             case ExprKind::String:
             case ExprKind::True:
             case ExprKind::False:
-            case ExprKind::Nil: throw std::logic_error("리터럴은 상수 접기에서 처리했어야 한다");
+            case ExprKind::Nil: LOOM_UNREACHABLE("리터럴은 상수 접기에서 처리했어야 한다");
             case ExprKind::Name: {
                 if (const FieldContext* field = FindField(e.token.text); field && !IsLocalName(e)) {
                     Emit(EncodeABC(Op::GetF, target, field->index, 0), e.token);
@@ -2290,7 +2351,7 @@ private:
                 Release(mark);
                 return;
             }
-            case ExprKind::Index: throw std::logic_error("TypeOf 에서 오류로 걸렀어야 한다");
+            case ExprKind::Index: LOOM_UNREACHABLE("TypeOf 에서 오류로 걸렀어야 한다");
         }
     }
 

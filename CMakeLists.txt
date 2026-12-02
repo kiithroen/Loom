@@ -17,6 +17,7 @@ endif()
 
 # 언어 본체. 외부 의존성이 없다
 add_library(loom_core STATIC
+    Source/Loom/Assert.cpp
     Source/Loom/Token.cpp
     Source/Loom/Lexer.cpp
     Source/Loom/Ast.cpp

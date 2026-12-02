@@ -40,8 +40,10 @@ struct SpawnResult {
 // 한 틱에는 돌 때가 된 트랙을 만든 순서대로 이어 돌린다. 순서가 늘 같으므로 실행이 결정적이다
 class Scheduler {
 public:
-    // host 가 module 을 컴파일한 호스트와 다르면 예외를 던진다(CheckHost)
+    // host 가 module 을 컴파일한 호스트와 다르면 LOOM_ASSERT 실패한다(실패를 받으려면 Create 사용)
     Scheduler(const Module& module, const Host& host, StringPool& strings);
+    static std::unique_ptr<Scheduler> Create(const Module& module, const Host& host, StringPool& strings,
+                                             std::string* error = nullptr);
 
     // function 번 함수(인자 없음)를 도는 트랙을 만들고 번호를 돌려준다. 다음 Tick 에 처음 돈다
     int Spawn(int function);
@@ -85,6 +87,7 @@ public:
 
     int64_t Now() const { return now_; }  // 다음 Tick 이 돌 틱. 처음은 0 이다
     bool Idle() const;                    // 돌 트랙이 남지 않았다(모두 끝났거나 오류로 멈췄다)
+    const Track* FindTrack(int id) const;
     const Track& At(int id) const;
     int Size() const { return static_cast<int>(tracks_.size()); }  // 현재 보관 중인 트랙 수(살아 있는 트랙 + Spawn 으로 띄운 트랙)
 

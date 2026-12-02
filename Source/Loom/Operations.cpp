@@ -2,7 +2,8 @@
 
 #include <cmath>
 #include <limits>
-#include <stdexcept>
+
+#include "Loom/Assert.h"
 
 namespace loom {
 
@@ -89,7 +90,7 @@ std::optional<std::string> EvaluateBinary(Op op, const Value& a, const Value& b,
                     out = Value::Color(a.color.r + b.color.r, a.color.g + b.color.g, a.color.b + b.color.b,
                                        a.color.a + b.color.a);
                     break;
-                default: throw std::logic_error("ADDV 에 맞지 않는 타입이다");
+                default: LOOM_UNREACHABLE("ADDV 에 맞지 않는 타입이다");
             }
             return std::nullopt;
         case Op::SubV:
@@ -106,7 +107,7 @@ std::optional<std::string> EvaluateBinary(Op op, const Value& a, const Value& b,
                     out = Value::Color(a.color.r - b.color.r, a.color.g - b.color.g, a.color.b - b.color.b,
                                        a.color.a - b.color.a);
                     break;
-                default: throw std::logic_error("SUBV 에 맞지 않는 타입이다");
+                default: LOOM_UNREACHABLE("SUBV 에 맞지 않는 타입이다");
             }
             return std::nullopt;
         case Op::MulVS: {
@@ -118,7 +119,7 @@ std::optional<std::string> EvaluateBinary(Op op, const Value& a, const Value& b,
                 case ValueType::Color:
                     out = Value::Color(a.color.r * s, a.color.g * s, a.color.b * s, a.color.a * s);
                     break;
-                default: throw std::logic_error("MULVS 에 맞지 않는 타입이다");
+                default: LOOM_UNREACHABLE("MULVS 에 맞지 않는 타입이다");
             }
             return std::nullopt;
         }
@@ -131,7 +132,7 @@ std::optional<std::string> EvaluateBinary(Op op, const Value& a, const Value& b,
                 case ValueType::Color:
                     out = Value::Color(a.color.r / s, a.color.g / s, a.color.b / s, a.color.a / s);
                     break;
-                default: throw std::logic_error("DIVVS 에 맞지 않는 타입이다");
+                default: LOOM_UNREACHABLE("DIVVS 에 맞지 않는 타입이다");
             }
             return std::nullopt;
         }
@@ -144,7 +145,7 @@ std::optional<std::string> EvaluateBinary(Op op, const Value& a, const Value& b,
             } else if (a.type == ValueType::Quat && b.type == ValueType::Vec3) {
                 out = Value::Vec3(QuatRotate(a.quat, b.vec3));
             } else {
-                throw std::logic_error("MULV 에 맞지 않는 타입이다");
+                LOOM_UNREACHABLE("MULV 에 맞지 않는 타입이다");
             }
             return std::nullopt;
         case Op::LtI: out = Value::Bool(a.integer < b.integer); return std::nullopt;
@@ -153,7 +154,7 @@ std::optional<std::string> EvaluateBinary(Op op, const Value& a, const Value& b,
         case Op::LeF: out = Value::Bool(a.number <= b.number); return std::nullopt;
         case Op::Eq: out = Value::Bool(ValuesEqual(a, b)); return std::nullopt;
         case Op::Ne: out = Value::Bool(!ValuesEqual(a, b)); return std::nullopt;
-        default: throw std::logic_error("이항 연산 명령이 아니다");
+        default: LOOM_UNREACHABLE("이항 연산 명령이 아니다");
     }
 }
 
@@ -167,11 +168,11 @@ std::optional<std::string> EvaluateUnary(Op op, const Value& v, Value& out) {
                 case ValueType::Vec3: out = Value::Vec3(-v.vec3.x, -v.vec3.y, -v.vec3.z); break;
                 case ValueType::Vec4: out = Value::Vec4(-v.vec4.x, -v.vec4.y, -v.vec4.z, -v.vec4.w); break;
                 case ValueType::Quat: out = Value::Quat(-v.quat.x, -v.quat.y, -v.quat.z, -v.quat.w); break;
-                default: throw std::logic_error("NEGV 에 맞지 않는 타입이다");
+                default: LOOM_UNREACHABLE("NEGV 에 맞지 않는 타입이다");
             }
             break;
         case Op::Not: out = Value::Bool(!v.boolean); break;
-        default: throw std::logic_error("단항 연산 명령이 아니다");
+        default: LOOM_UNREACHABLE("단항 연산 명령이 아니다");
     }
     return std::nullopt;
 }

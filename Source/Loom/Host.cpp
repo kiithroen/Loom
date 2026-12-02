@@ -1,40 +1,44 @@
 #include "Loom/Host.h"
 
-#include <stdexcept>
-
 #include "Loom/Opcode.h"
 
 namespace loom {
 
-int Host::Add(HostFunction function) {
+int Host::Add(HostFunction function, std::string* error) {
+    auto fail = [&](std::string msg) -> int {
+        if (error) {
+            *error = std::move(msg);
+        }
+        return -1;
+    };
     if (functions_.size() >= kMaxHostFunctions) {
-        throw std::length_error("호스트 함수는 65536 개까지다");
+        return fail("호스트 함수는 65536 개까지다");
     }
     if (function.objectMember && (function.params.empty() || function.params[0] != HostType::Object)) {
-        throw std::invalid_argument("object 멤버는 첫 인자가 Object 여야 한다: " + function.name);
+        return fail("object 멤버는 첫 인자가 Object 여야 한다: " + function.name);
     }
     if (function.variadic && (function.objectMember ? function.params.size() < 2 : function.params.empty())) {
-        throw std::invalid_argument("가변 인자 함수는 반복할 인자 타입이 있어야 한다: " + function.name);
+        return fail("가변 인자 함수는 반복할 인자 타입이 있어야 한다: " + function.name);
     }
     if (function.returns == HostType::Any) {
-        throw std::invalid_argument("호스트 함수는 아무 값(Any)을 돌려줄 수 없다: " + function.name);
+        return fail("호스트 함수는 아무 값(Any)을 돌려줄 수 없다: " + function.name);
     }
     // 멈출 수 있는 함수는 이름으로 드러낸다. 스크립트를 읽는 사람이 어디서 트랙이 멈추는지 알 수 있게
     bool waitName = function.name.starts_with("Wait");
     if (function.waits && !waitName) {
-        throw std::invalid_argument("멈출 수 있는 호스트 함수는 이름이 Wait 로 시작해야 한다: " + function.name);
+        return fail("멈출 수 있는 호스트 함수는 이름이 Wait 로 시작해야 한다: " + function.name);
     }
     if (!function.waits && waitName) {
-        throw std::invalid_argument("Wait 로 시작하는 호스트 함수는 멈출 수 있어야 한다(waits): " + function.name);
+        return fail("Wait 로 시작하는 호스트 함수는 멈출 수 있어야 한다(waits): " + function.name);
     }
     if (function.property) {
         bool validParams = function.objectMember ? (function.params.size() == 1) : function.params.empty();
         if (!validParams || function.variadic || !function.returns || function.waits) {
-            throw std::invalid_argument("속성은 인자 없이 값을 돌려주고 멈추지 않아야 한다: " + function.name);
+            return fail("속성은 인자 없이 값을 돌려주고 멈추지 않아야 한다: " + function.name);
         }
     }
     if (function.objectMember ? FindObjectMember(function.name) : Find(function.name)) {
-        throw std::invalid_argument("같은 이름의 호스트 함수가 이미 있다: " + function.name);
+        return fail("같은 이름의 호스트 함수가 이미 있다: " + function.name);
     }
     functions_.push_back(std::move(function));
     return static_cast<int>(functions_.size() - 1);

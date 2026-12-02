@@ -129,7 +129,7 @@ private:
     Diagnostic error_;
 };
 
-// CALLHOST 는 번호로 부르니 컴파일한 호스트와 다른 호스트로 돌리면 엉뚱한 함수를 부른다. 이름 목록이 다르면 예외를 던진다
-void CheckHost(const Module& module, const Host& host);
+// CALLHOST 는 번호로 부르니 컴파일한 호스트와 다른 호스트로 돌리면 엉뚱한 함수를 부른다. 이름 목록이 다르면 false 를 돌려준다
+bool CheckHost(const Module& module, const Host& host, std::string* error = nullptr);
 
 }  // namespace loom

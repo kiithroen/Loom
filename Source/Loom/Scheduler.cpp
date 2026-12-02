@@ -2,15 +2,25 @@
 
 #include <algorithm>
 #include <format>
-#include <stdexcept>
 #include <utility>
 #include <vector>
+
+#include "Loom/Assert.h"
 
 namespace loom {
 
 Scheduler::Scheduler(const Module& module, const Host& host, StringPool& strings)
     : module_(module), host_(host), strings_(strings) {
-    CheckHost(module, host);
+    std::string err;
+    LOOM_ASSERT(CheckHost(module, host, &err), err.c_str());
+}
+
+std::unique_ptr<Scheduler> Scheduler::Create(const Module& module, const Host& host, StringPool& strings,
+                                             std::string* error) {
+    if (!CheckHost(module, host, error)) {
+        return nullptr;
+    }
+    return std::make_unique<Scheduler>(module, host, strings);
 }
 
 int Scheduler::Spawn(int function) {
@@ -69,13 +79,19 @@ std::string_view Scheduler::ScriptNameOf(int instance) const {
 
 std::string_view Scheduler::ScriptNameOf(ObjectHandle handle) const { return ScriptNameOf(ResolveHandle(handle)); }
 
-const Track& Scheduler::At(int id) const {
+const Track* Scheduler::FindTrack(int id) const {
     for (const Entry& entry : tracks_) {
         if (entry.id == id) {
-            return entry.track;
+            return &entry.track;
         }
     }
-    throw std::out_of_range("없는 트랙 번호다");
+    return nullptr;
+}
+
+const Track& Scheduler::At(int id) const {
+    const Track* track = FindTrack(id);
+    LOOM_ASSERT(track != nullptr, "없는 트랙 번호다");
+    return *track;
 }
 
 void Scheduler::Kill(Entry& entry) {

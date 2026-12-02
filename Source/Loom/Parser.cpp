@@ -148,19 +148,26 @@ bool Parser::Match(TokenKind kind) {
 }
 
 const Token& Parser::Expect(TokenKind kind, std::string_view what) {
+    if (failed_) {
+        return Peek();
+    }
     if (!Check(kind)) {
         Fail(Peek(), std::format("{} 와야 하는데 {}", what, Found(Peek())));
+        return Peek();
     }
     return Advance();
 }
 
-// 진단을 남기고 문장 경계까지 빠져나간다. 렉서가 만든 Error 토큰에서 걸렸으면 렉서의 메시지를 그대로 쓴다
+// 진단을 남기고 실패 상태로 표시한다. 렉서가 만든 Error 토큰에서 걸렸으면 렉서의 메시지를 그대로 쓴다
 void Parser::Fail(const Token& at, std::string message) {
+    if (failed_) {
+        return;
+    }
     if (at.kind == TokenKind::Error) {
         message = std::string(at.text);
     }
     diagnostics_.push_back({at.line, at.column, std::move(message), {}, {}, file_});
-    throw ParseError{};
+    failed_ = true;
 }
 
 // 공황 모드 복구: 문장 경계까지 토큰을 버린다. 한 오류가 뒤따르는 엉뚱한 오류를 줄줄이 만들지 않게 한다.
@@ -220,9 +227,9 @@ StmtPtr Parser::Statement() { return Recover(&Parser::ParseStatement); }
 
 StmtPtr Parser::Recover(StmtPtr (Parser::*parse)()) {
     size_t start = current_;
-    try {
-        return (this->*parse)();
-    } catch (const ParseError&) {
+    StmtPtr stmt = (this->*parse)();
+    if (failed_) {
+        failed_ = false;
         Synchronize();
         // 문장의 첫 토큰에서 걸려 복구가 제자리에 멈췄으면(예: 아직 모르는 키워드) 그 토큰을 버린다. 안 그러면 같은 자리를 맴돈다
         if (current_ == start && !AtEnd()) {
@@ -230,6 +237,7 @@ StmtPtr Parser::Recover(StmtPtr (Parser::*parse)()) {
         }
         return nullptr;
     }
+    return stmt;
 }
 
 // 문장은 첫 토큰으로 갈래를 정한다(재귀 하강). 키워드가 아니면 식으로 시작하는 문장이다
@@ -287,6 +295,7 @@ StmtPtr Parser::ParseVar(bool topLevel) {
     if (Check(TokenKind::LeftParen)) {
         if (!topLevel) {
             Fail(name, "함수는 맨 바깥에서만 선언할 수 있다");
+            return nullptr;
         }
         return ParseFunction(type, name);
     }
@@ -297,6 +306,7 @@ StmtPtr Parser::ParseVar(bool topLevel) {
 StmtPtr Parser::ParseVarRest(const Token& type, const Token& name) {
     if (type.kind == TokenKind::KwVoid) {
         Fail(name, "void 변수는 없다. void 는 함수의 반환 타입에만 쓴다");
+        return nullptr;
     }
     StmtPtr var = MakeStmt(StmtKind::Var, type);
     var->name = name;
@@ -304,6 +314,7 @@ StmtPtr Parser::ParseVarRest(const Token& type, const Token& name) {
         var->value = ParseExpr(kNone);
     } else if (var->token.kind == TokenKind::KwVar) {
         Fail(Peek(), "var 는 초기값이 있어야 한다");
+        return nullptr;
     }
     Expect(TokenKind::Semicolon, "';' 가");
     return var;
@@ -345,6 +356,7 @@ void Parser::ParseParams(Stmt& owner) {
             }
             if (!IsValueTypeKeyword(type.kind) && type.kind != TokenKind::KwVar) {
                 Fail(type, std::format("인자 타입이 와야 하는데 {}", Found(type)));
+                return;
             }
             Advance();
             owner.params.push_back({type, Expect(TokenKind::Identifier, "인자 이름이")});
@@ -366,6 +378,7 @@ StmtPtr Parser::ParseFunction(const Token& returnType, const Token& name) {
     ParseParams(*fn);
     if (!Check(TokenKind::LeftBrace)) {
         Fail(Peek(), std::format("함수 몸통 '{{' 가 와야 하는데 {}", Found(Peek())));
+        return nullptr;
     }
     fn->branch = ParseBlock();
     return fn;
@@ -385,6 +398,7 @@ StmtPtr Parser::ParseScript(bool topLevel) {
     const Token& keyword = Advance();
     if (!topLevel) {
         Fail(keyword, "script 는 맨 바깥에서만 선언할 수 있다");
+        return nullptr;
     }
     StmtPtr script = MakeStmt(StmtKind::Script, keyword);
     script->name = Expect(TokenKind::Identifier, "스크립트 이름이");
@@ -436,6 +450,7 @@ StmtPtr Parser::ParseScriptMember() {
         }
         default:
             Fail(Peek(), std::format("스크립트에는 필드, 함수, 시그널, 핸들러(update, on), 상태만 둘 수 있는데 {}", Found(Peek())));
+            return nullptr;
     }
 }
 
@@ -465,6 +480,7 @@ StmtPtr Parser::ParseHandler() {
             StmtPtr handler = MakeStmt(StmtKind::Handler, Advance());
             if (!Check(TokenKind::LeftBrace)) {
                 Fail(Peek(), std::format("핸들러 몸통 '{{' 가 와야 하는데 {}", Found(Peek())));
+                return nullptr;
             }
             handler->branch = ParseBlock();
             return handler;
@@ -478,12 +494,14 @@ StmtPtr Parser::ParseHandler() {
             }
             if (!Check(TokenKind::LeftBrace)) {
                 Fail(Peek(), std::format("핸들러 몸통 '{{' 가 와야 하는데 {}", Found(Peek())));
+                return nullptr;
             }
             handler->branch = ParseBlock();
             return handler;
         }
         default:
             Fail(Peek(), std::format("상태에는 핸들러(enter, exit, update, on)만 둘 수 있는데 {}", Found(Peek())));
+            return nullptr;
     }
 }
 
@@ -536,8 +554,12 @@ ExprPtr Parser::ParseWaitUntil(const Token& wait, ExprPtr ticks) {
 StmtPtr Parser::ParseWatch() {
     StmtPtr watch = MakeStmt(StmtKind::Watch, Advance());
     watch->value = ParseCondition();
+    if (failed_) {
+        return nullptr;
+    }
     if (!Check(TokenKind::LeftBrace)) {
         Fail(Peek(), std::format("watch 몸통 '{{' 가 와야 하는데 {}", Found(Peek())));
+        return nullptr;
     }
     watch->branch = ParseBlock();
     if (Match(TokenKind::KwElse)) {
@@ -551,6 +573,7 @@ StmtPtr Parser::ParseTrack() {
     StmtPtr track = MakeStmt(StmtKind::Track, Advance());
     if (!Check(TokenKind::LeftBrace)) {
         Fail(Peek(), std::format("track 몸통 '{{' 가 와야 하는데 {}", Found(Peek())));
+        return nullptr;
     }
     track->branch = ParseBlock();
     return track;
@@ -559,7 +582,13 @@ StmtPtr Parser::ParseTrack() {
 // ( 조건 )
 ExprPtr Parser::ParseCondition() {
     Expect(TokenKind::LeftParen, "'(' 가");
+    if (failed_) {
+        return nullptr;
+    }
     ExprPtr condition = ParseExpr(kNone);
+    if (failed_) {
+        return nullptr;
+    }
     Expect(TokenKind::RightParen, "')' 가");
     return condition;
 }
@@ -568,6 +597,9 @@ ExprPtr Parser::ParseCondition() {
 StmtPtr Parser::ParseIf() {
     StmtPtr stmt = MakeStmt(StmtKind::If, Advance());
     stmt->value = ParseCondition();
+    if (failed_) {
+        return nullptr;
+    }
     stmt->branch = ParseStatement();
     if (Match(TokenKind::KwElse)) {
         stmt->elseBranch = ParseStatement();
@@ -578,6 +610,9 @@ StmtPtr Parser::ParseIf() {
 StmtPtr Parser::ParseWhile() {
     StmtPtr stmt = MakeStmt(StmtKind::While, Advance());
     stmt->value = ParseCondition();
+    if (failed_) {
+        return nullptr;
+    }
     stmt->branch = ParseStatement();
     return stmt;
 }
@@ -586,18 +621,36 @@ StmtPtr Parser::ParseWhile() {
 StmtPtr Parser::ParseFor() {
     StmtPtr stmt = MakeStmt(StmtKind::For, Advance());
     Expect(TokenKind::LeftParen, "'(' 가");
+    if (failed_) {
+        return nullptr;
+    }
     if (!Match(TokenKind::Semicolon)) {
         bool declaration = IsValueTypeKeyword(Peek().kind) || Check(TokenKind::KwVar) || Check(TokenKind::KwVoid);
         stmt->init = declaration ? ParseVar() : ParseSimpleStatement();
+        if (failed_) {
+            return nullptr;
+        }
     }
     if (!Check(TokenKind::Semicolon)) {
         stmt->value = ParseExpr(kNone);
+        if (failed_) {
+            return nullptr;
+        }
     }
     Expect(TokenKind::Semicolon, "';' 가");
+    if (failed_) {
+        return nullptr;
+    }
     if (!Check(TokenKind::RightParen)) {
         stmt->step = ParseSimpleStatement(false);
+        if (failed_) {
+            return nullptr;
+        }
     }
     Expect(TokenKind::RightParen, "')' 가");
+    if (failed_) {
+        return nullptr;
+    }
     stmt->branch = ParseStatement();
     return stmt;
 }
@@ -612,6 +665,7 @@ StmtPtr Parser::ParseSwitch() {
     while (!Check(TokenKind::RightBrace) && !AtEnd()) {
         if (!Check(TokenKind::KwCase) && !Check(TokenKind::KwDefault)) {
             Fail(Peek(), "switch 안에는 case 또는 default 만 둘 수 있다");
+            return nullptr;
         }
         StmtPtr section = MakeStmt(StmtKind::Case, Peek());
         while (Check(TokenKind::KwCase) || Check(TokenKind::KwDefault)) {
@@ -647,6 +701,9 @@ StmtPtr Parser::ParseJump() {
 // for 의 매번끝 자리는 ';' 없이 끝난다(needSemicolon = false)
 StmtPtr Parser::ParseSimpleStatement(bool needSemicolon) {
     ExprPtr expr = ParseExpr(kNone);
+    if (failed_ || !expr) {
+        return nullptr;
+    }
     StmtPtr stmt;
     if (IsAssignOperator(Peek().kind)) {
         stmt = MakeStmt(StmtKind::Assign, Advance());
@@ -671,6 +728,7 @@ StmtPtr Parser::ParseSimpleStatement(bool needSemicolon) {
 void Parser::RequireAssignable(const Expr& target) {
     if (target.kind != ExprKind::Name) {
         Fail(target.token, "대입할 수 없는 대상이다");
+        return;
     }
 }
 
@@ -678,14 +736,21 @@ void Parser::RequireAssignable(const Expr& target) {
 // 단단히 붙는 동안 그 연산자로 왼쪽 식을 키워 나간다
 ExprPtr Parser::ParseExpr(int minPrecedence) {
     ExprPtr left = ParsePrefix();
-    for (;;) {
+    if (failed_ || !left) {
+        return nullptr;
+    }
+    while (!failed_) {
         int precedence = InfixPrecedence(Peek().kind);
         if (precedence <= minPrecedence) {
             return left;
         }
         const Token& op = Advance();
         left = ParseInfix(std::move(left), op, precedence);
+        if (failed_ || !left) {
+            return nullptr;
+        }
     }
+    return nullptr;
 }
 
 // 식의 첫 토큰으로 할 수 있는 것: 리터럴, 이름, 괄호, 단항 연산자
@@ -706,6 +771,7 @@ ExprPtr Parser::ParsePrefix() {
             Advance();
             if (!Check(TokenKind::EqualEqual) && !Check(TokenKind::BangEqual)) {
                 Fail(Peek(), "state 뒤에는 == 또는 != 가 와야 한다");
+                return nullptr;
             }
             bool isEqual = Advance().kind == TokenKind::EqualEqual;
             Token name = Expect(TokenKind::Identifier, "상태 이름이 있어야 한다");
@@ -720,11 +786,17 @@ ExprPtr Parser::ParsePrefix() {
         case TokenKind::KwColor: {
             Advance();
             Expect(TokenKind::LeftParen, "'(' 가");
+            if (failed_) {
+                return nullptr;
+            }
             ExprPtr vec = MakeExpr(ExprKind::Construct, token);
             if (!Check(TokenKind::RightParen)) {
                 do {
                     vec->args.push_back(ParseExpr(kNone));
-                } while (Match(TokenKind::Comma));
+                } while (!failed_ && Match(TokenKind::Comma));
+            }
+            if (failed_) {
+                return nullptr;
             }
             Expect(TokenKind::RightParen, "')' 가");
             return vec;
@@ -756,6 +828,7 @@ ExprPtr Parser::ParsePrefix() {
         }
         default:
             Fail(token, std::format("식이 와야 하는데 {}", Found(token)));
+            return nullptr;
     }
 }
 
@@ -816,6 +889,7 @@ ExprPtr Parser::ParseLiteral(const Token& token) {
             auto [end, error] = std::from_chars(text.data(), text.data() + text.size(), expr->intValue);
             if (error != std::errc{} || end != text.data() + text.size()) {
                 Fail(token, "정수가 너무 크다");
+                return nullptr;
             }
             return expr;
         }
@@ -829,6 +903,7 @@ ExprPtr Parser::ParseLiteral(const Token& token) {
             auto [end, error] = std::from_chars(text.data(), text.data() + text.size(), expr->floatValue);
             if (error != std::errc{} || end != text.data() + text.size() || !std::isfinite(expr->floatValue)) {
                 Fail(token, seconds ? "초 리터럴이 너무 크다" : "실수가 너무 크다");
+                return nullptr;
             }
             return expr;
         }

@@ -26,11 +26,10 @@ public:
     const std::vector<Diagnostic>& Diagnostics() const { return diagnostics_; }
 
 private:
-    struct ParseError {};  // 오류에서 문장 경계까지 한 번에 빠져나가는 데 쓴다
-
     std::vector<Token> tokens_;
     size_t current_ = 0;
     bool atTopLevel_ = false;  // 지금 읽기 시작하는 문장이 맨 바깥 문장인가. 함수 선언은 맨 바깥에만 온다
+    bool failed_ = false;
     std::string file_;
     std::vector<Diagnostic> diagnostics_;
 
@@ -39,7 +38,7 @@ private:
     bool Check(TokenKind kind) const { return Peek().kind == kind; }
     bool Match(TokenKind kind);
     const Token& Expect(TokenKind kind, std::string_view what);
-    [[noreturn]] void Fail(const Token& at, std::string message);
+    void Fail(const Token& at, std::string message);
     void Synchronize();
     void SkipBlock();
 

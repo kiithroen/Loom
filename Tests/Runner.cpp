@@ -418,39 +418,29 @@ static bool TestValueTypeHostApi(std::string& reason) {
 }
 
 static bool TestObjectMemberHostApi(std::string& reason) {
-    // 1. 수신자 없는 objectMember 등록은 예외
+    // 1. 수신자 없는 objectMember 등록은 실패
     {
         loom::Host host;
         loom::HostFunction bad{"Bad", {}, false, loom::HostType::Int, {}};
         bad.objectMember = true;
-        bool threw = false;
-        try {
-            host.Add(std::move(bad));
-        } catch (const std::invalid_argument&) {
-            threw = true;
-        }
-        if (!threw) {
-            reason = "expected exception for objectMember without Object param";
+        std::string err;
+        if (host.Add(std::move(bad), &err) != -1 || err.empty()) {
+            reason = "expected failure for objectMember without Object param";
             return false;
         }
     }
-    // 2. 첫 인자가 Object가 아닌 objectMember 등록은 예외
+    // 2. 첫 인자가 Object가 아닌 objectMember 등록은 실패
     {
         loom::Host host;
         loom::HostFunction bad{"Bad", {loom::HostType::Int}, false, loom::HostType::Int, {}};
         bad.objectMember = true;
-        bool threw = false;
-        try {
-            host.Add(std::move(bad));
-        } catch (const std::invalid_argument&) {
-            threw = true;
-        }
-        if (!threw) {
-            reason = "expected exception for objectMember with non-Object first param";
+        std::string err;
+        if (host.Add(std::move(bad), &err) != -1 || err.empty()) {
+            reason = "expected failure for objectMember with non-Object first param";
             return false;
         }
     }
-    // 3. 같은 이름의 전역 함수와 objectMember 는 공존 가능하고, 같은 objectMember 중복은 예외
+    // 3. 같은 이름의 전역 함수와 objectMember 는 공존 가능하고, 같은 objectMember 중복은 실패
     {
         loom::Host host;
         host.Bind("Id", []() -> int64_t { return 1; });
@@ -460,18 +450,13 @@ static bool TestObjectMemberHostApi(std::string& reason) {
             reason = "global and objectMember should have distinct entries";
             return false;
         }
-        bool threw = false;
-        try {
-            host.ObjectProperty("Id", [](loom::ObjectHandle) -> int64_t { return 3; });
-        } catch (const std::invalid_argument&) {
-            threw = true;
-        }
-        if (!threw) {
-            reason = "expected exception for duplicate objectMember";
+        std::string err;
+        if (host.ObjectProperty("Id", [](loom::ObjectHandle) -> int64_t { return 3; }, &err) != -1 || err.empty()) {
+            reason = "expected failure for duplicate objectMember";
             return false;
         }
     }
-    // 4. 전역 함수와 objectMember 를 바꾼 호스트로 돌리면 CheckHost 가 막는다
+    // 4. 전역 함수와 objectMember 를 바꾼 호스트로 돌리면 CheckHost/Scheduler::Create 가 막는다
     {
         loom::Host hostA;
         hostA.Bind("Ping", [](loom::ObjectHandle) -> bool { return true; });
@@ -486,14 +471,14 @@ static bool TestObjectMemberHostApi(std::string& reason) {
             reason = "compile failed";
             return false;
         }
-        bool threw = false;
-        try {
-            loom::Scheduler scheduler(*compiled.module, hostB, strings);
-        } catch (const std::invalid_argument&) {
-            threw = true;
-        }
-        if (!threw) {
+        std::string err;
+        if (loom::CheckHost(*compiled.module, hostB, &err) || err.empty()) {
             reason = "expected CheckHost to reject global vs objectMember mismatch";
+            return false;
+        }
+        err.clear();
+        if (loom::Scheduler::Create(*compiled.module, hostB, strings, &err) != nullptr || err.empty()) {
+            reason = "expected Scheduler::Create to reject global vs objectMember mismatch";
             return false;
         }
     }
