@@ -72,18 +72,36 @@ RunResult Execute(const Module& module, const Host& host, StringPool& strings) {
             case Op::LoadK: R[a] = K[GetBx(i)]; break;
             case Op::LoadNil: R[a] = Value::Nil(); break;
             case Op::LoadBool: R[a] = Value::Bool(GetB(i) != 0); break;
-            // 연산 규칙은 Operations.cpp 한 곳에 있다. 컴파일러의 상수 접기도 같은 함수를 부른다
-            case Op::Add:
-            case Op::Sub:
-            case Op::Mul:
-            case Op::Div:
-            case Op::Mod:
-            case Op::Eq:
-            case Op::Ne:
-            case Op::Lt:
-            case Op::Le: error = EvaluateBinary(op, R[GetB(i)], R[GetC(i)], R[a]); break;
-            case Op::Neg:
-            case Op::Not: error = EvaluateUnary(op, R[GetB(i)], R[a]); break;
+            // 타입별 명령은 피연산자의 종류 표시를 보지 않는다. 타입은 컴파일러가 맞췄다(정적 타입).
+            // 쓰는 값에는 종류 표시를 붙인다. Any 인자(print)와 EQ·NE 가 그것을 본다.
+            // 연산 규칙(넘침, 자르기, 0 으로 나누기)은 Operations.cpp 한 곳에 있고, 컴파일러의 상수 접기도 같은 함수를 쓴다
+            case Op::AddI: R[a] = Value::Int(IntAdd(R[GetB(i)].integer, R[GetC(i)].integer)); break;
+            case Op::SubI: R[a] = Value::Int(IntSub(R[GetB(i)].integer, R[GetC(i)].integer)); break;
+            case Op::MulI: R[a] = Value::Int(IntMul(R[GetB(i)].integer, R[GetC(i)].integer)); break;
+            case Op::DivI:
+            case Op::ModI: {
+                int64_t result = 0;
+                auto divide = op == Op::DivI ? IntDiv : IntMod;
+                error = divide(R[GetB(i)].integer, R[GetC(i)].integer, result);
+                if (!error) {
+                    R[a] = Value::Int(result);
+                }
+                break;
+            }
+            case Op::AddF: R[a] = Value::Float(R[GetB(i)].number + R[GetC(i)].number); break;
+            case Op::SubF: R[a] = Value::Float(R[GetB(i)].number - R[GetC(i)].number); break;
+            case Op::MulF: R[a] = Value::Float(R[GetB(i)].number * R[GetC(i)].number); break;
+            case Op::DivF: R[a] = Value::Float(R[GetB(i)].number / R[GetC(i)].number); break;
+            case Op::ModF: R[a] = Value::Float(FloatMod(R[GetB(i)].number, R[GetC(i)].number)); break;
+            case Op::NegI: R[a] = Value::Int(IntNeg(R[GetB(i)].integer)); break;
+            case Op::NegF: R[a] = Value::Float(-R[GetB(i)].number); break;
+            case Op::Not: R[a] = Value::Bool(!R[GetB(i)].boolean); break;
+            case Op::Eq: R[a] = Value::Bool(ValuesEqual(R[GetB(i)], R[GetC(i)])); break;
+            case Op::Ne: R[a] = Value::Bool(!ValuesEqual(R[GetB(i)], R[GetC(i)])); break;
+            case Op::LtI: R[a] = Value::Bool(R[GetB(i)].integer < R[GetC(i)].integer); break;
+            case Op::LeI: R[a] = Value::Bool(R[GetB(i)].integer <= R[GetC(i)].integer); break;
+            case Op::LtF: R[a] = Value::Bool(R[GetB(i)].number < R[GetC(i)].number); break;
+            case Op::LeF: R[a] = Value::Bool(R[GetB(i)].number <= R[GetC(i)].number); break;
             case Op::Jmp: pc += GetSBx(i); break;
             // 조건이 bool 인 것은 컴파일러가 보장한다(정적 타입)
             case Op::JmpF:

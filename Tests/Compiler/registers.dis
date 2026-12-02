@@ -3,8 +3,8 @@
 0001  3:20   LOADK     r1 k1       ; 2
 0002  3:31   LOADK     r2 k2       ; 3
 0003  3:42   LOADK     r3 k3       ; 4
-0004  4:14   MUL       r5 r1 r2
-0005  4:10   ADD       r4 r0 r5
+0004  4:14   MULI      r5 r1 r2
+0005  4:10   ADDI      r4 r0 r5
 0006  4:1    RETURN    r4
 0007  4:1    LOADNIL   r4
 0008  4:1    RETURN    r4
@@ -14,8 +14,8 @@
 0001  6:20   LOADK     r1 k1       ; 2
 0002  6:31   LOADK     r2 k2       ; 3
 0003  6:42   LOADK     r3 k3       ; 4
-0004  7:11   ADD       r4 r0 r1
-0005  7:16   MUL       r4 r4 r2
+0004  7:11   ADDI      r4 r0 r1
+0005  7:16   MULI      r4 r4 r2
 0006  7:1    RETURN    r4
 0007  7:1    LOADNIL   r4
 0008  7:1    RETURN    r4
@@ -25,9 +25,9 @@
 0001  10:20  LOADK     r1 k1       ; 2
 0002  10:31  LOADK     r2 k2       ; 3
 0003  10:42  LOADK     r3 k3       ; 4
-0004  11:20  ADD       r6 r2 r3
-0005  11:15  ADD       r5 r1 r6
-0006  11:10  ADD       r4 r0 r5
+0004  11:20  ADDI      r6 r2 r3
+0005  11:15  ADDI      r5 r1 r6
+0006  11:10  ADDI      r4 r0 r5
 0007  11:1   RETURN    r4
 0008  11:1   LOADNIL   r4
 0009  11:1   RETURN    r4
@@ -37,9 +37,9 @@
 0001  13:20  LOADK     r1 k1       ; 2
 0002  13:31  LOADK     r2 k2       ; 3
 0003  13:42  LOADK     r3 k3       ; 4
-0004  14:12  ADD       r4 r0 r1
-0005  14:17  ADD       r4 r4 r2
-0006  14:22  ADD       r4 r4 r3
+0004  14:12  ADDI      r4 r0 r1
+0005  14:17  ADDI      r4 r4 r2
+0006  14:22  ADDI      r4 r4 r3
 0007  14:1   RETURN    r4
 0008  14:1   LOADNIL   r4
 0009  14:1   RETURN    r4
@@ -47,16 +47,16 @@
 레지스터 3, 상수 1
 0000  17:9   LOADK     r0 k0       ; 1
 0001  18:12  LOADK     r2 k0       ; 1
-0002  18:10  ADD       r1 r0 r2
+0002  18:10  ADDI      r1 r0 r2
 0003  18:16  LOADK     r2 k0       ; 1
-0004  18:14  ADD       r1 r1 r2
+0004  18:14  ADDI      r1 r1 r2
 0005  18:1   RETURN    r1
 0006  18:1   LOADNIL   r1
 0007  18:1   RETURN    r1
 ---
 레지스터 2, 상수 1
 0000  20:9   LOADK     r0 k0       ; 1
-0001  21:8   NEG       r1 r0
+0001  21:8   NEGI      r1 r0
 0002  21:1   RETURN    r1
 0003  21:1   LOADNIL   r1
 0004  21:1   RETURN    r1

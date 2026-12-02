@@ -34,8 +34,8 @@
 0000  20:35  MOVE      r1 r0
 0001  20:38  MOVE      r2 r0
 0002  20:34  CALLHOST  r1 2 h2     ; Max
-0003  20:43  LOADK     r2 k0       ; 2
-0004  20:41  MUL       r1 r1 r2
+0003  20:43  LOADK     r2 k0       ; 2.0
+0004  20:41  MULF      r1 r1 r2
 0005  20:24  RETURN    r1
 0006  20:7   LOADNIL   r1
 0007  20:7   RETURN    r1

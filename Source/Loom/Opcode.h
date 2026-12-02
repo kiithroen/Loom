@@ -32,17 +32,25 @@ enum class OpFormat {
     X(LoadK, "LOADK", ABx)       /* R[A] = K[Bx] */                                            \
     X(LoadNil, "LOADNIL", A)     /* R[A] = nil */                                              \
     X(LoadBool, "LOADBOOL", AB)  /* R[A] = (B != 0) */                                         \
-    X(Add, "ADD", ABC)           /* R[A] = R[B] + R[C] */                                      \
-    X(Sub, "SUB", ABC)           /* R[A] = R[B] - R[C] */                                      \
-    X(Mul, "MUL", ABC)           /* R[A] = R[B] * R[C] */                                      \
-    X(Div, "DIV", ABC)           /* R[A] = R[B] / R[C] */                                      \
-    X(Mod, "MOD", ABC)           /* R[A] = R[B] % R[C] */                                      \
-    X(Neg, "NEG", AB)            /* R[A] = -R[B] */                                            \
+    X(AddI, "ADDI", ABC)         /* R[A] = R[B] + R[C]   정수끼리 */                           \
+    X(SubI, "SUBI", ABC)         /* R[A] = R[B] - R[C] */                                      \
+    X(MulI, "MULI", ABC)         /* R[A] = R[B] * R[C] */                                      \
+    X(DivI, "DIVI", ABC)         /* R[A] = R[B] / R[C]   0 으로 나누면 오류 */                 \
+    X(ModI, "MODI", ABC)         /* R[A] = R[B] % R[C]   0 으로 나누면 오류 */                 \
+    X(AddF, "ADDF", ABC)         /* R[A] = R[B] + R[C]   실수끼리 */                           \
+    X(SubF, "SUBF", ABC)         /* R[A] = R[B] - R[C] */                                      \
+    X(MulF, "MULF", ABC)         /* R[A] = R[B] * R[C] */                                      \
+    X(DivF, "DIVF", ABC)         /* R[A] = R[B] / R[C] */                                      \
+    X(ModF, "MODF", ABC)         /* R[A] = R[B] % R[C] */                                      \
+    X(NegI, "NEGI", AB)          /* R[A] = -R[B]   정수 */                                     \
+    X(NegF, "NEGF", AB)          /* R[A] = -R[B]   실수 */                                     \
     X(Not, "NOT", AB)            /* R[A] = !R[B] */                                            \
-    X(Eq, "EQ", ABC)             /* R[A] = R[B] == R[C] */                                     \
+    X(Eq, "EQ", ABC)             /* R[A] = R[B] == R[C]   종류 표시를 보고 비교한다 */          \
     X(Ne, "NE", ABC)             /* R[A] = R[B] != R[C] */                                     \
-    X(Lt, "LT", ABC)             /* R[A] = R[B] < R[C] */                                      \
-    X(Le, "LE", ABC)             /* R[A] = R[B] <= R[C] */                                     \
+    X(LtI, "LTI", ABC)           /* R[A] = R[B] < R[C]    정수끼리 */                          \
+    X(LeI, "LEI", ABC)           /* R[A] = R[B] <= R[C] */                                     \
+    X(LtF, "LTF", ABC)           /* R[A] = R[B] < R[C]    실수끼리 */                          \
+    X(LeF, "LEF", ABC)           /* R[A] = R[B] <= R[C] */                                     \
     X(Jmp, "JMP", sBx)           /* pc += sBx */                                               \
     X(JmpF, "JMPF", AsBx)        /* R[A] 가 false 면 pc += sBx. bool 이 아니면 오류 */         \
     X(JmpT, "JMPT", AsBx)        /* R[A] 가 true 면 pc += sBx. bool 이 아니면 오류 */          \

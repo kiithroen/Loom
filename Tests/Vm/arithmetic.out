@@ -13,3 +13,15 @@ int -9223372036854775808
 int 5
 int 30
 int 91
+---
+float 4.5
+int 1
+float 1.5
+float 0.5
+float 4.5
+float 5.5
+float -4.5
+bool true
+bool true
+bool true
+int 3

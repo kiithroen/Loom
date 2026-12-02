@@ -19,3 +19,15 @@ return (s == t) == (s == "a");
 ---
 int t = 0;
 return t + 0.5s;
+---
+// 타입별 명령. 정수끼리는 I, 실수가 끼면 F 명령이고 int 쪽을 바꿔 넣는다(정수 상수는 실수 상수로, 변수는 TOFLOAT)
+int n = 3;
+float f = 1.5;
+float a = f * 2;
+float b = n * f;
+f += n;
+f++;
+float c = -f;
+bool d = f < n;
+bool e = n == f;
+return d;

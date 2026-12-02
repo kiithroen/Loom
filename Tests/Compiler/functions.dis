@@ -7,7 +7,7 @@
 0005  5:1    RETURN    r0
 == 함수 f1 Add(인자 2)
 레지스터 3, 상수 0
-0000  3:14   ADD       r2 r0 r1
+0000  3:14   ADDI      r2 r0 r1
 0001  3:5    RETURN    r2
 0002  2:5    LOADNIL   r2
 0003  2:5    RETURN    r2
@@ -30,7 +30,7 @@
 0014  14:1   RETURN    r1
 == 함수 f1 Add(인자 2)
 레지스터 3, 상수 0
-0000  10:14  ADD       r2 r0 r1
+0000  10:14  ADDI      r2 r0 r1
 0001  10:5   RETURN    r2
 0002  9:5    LOADNIL   r2
 0003  9:5    RETURN    r2
@@ -44,8 +44,8 @@
 0005  20:1   RETURN    r0
 == 함수 f1 Half(인자 2)
 레지스터 4, 상수 1
-0000  18:16  LOADK     r3 k0       ; 2
-0001  18:14  DIV       r2 r0 r3
+0000  18:16  LOADK     r3 k0       ; 2.0
+0001  18:14  DIVF      r2 r0 r3
 0002  18:5   RETURN    r2
 0003  17:7   LOADNIL   r2
 0004  17:7   RETURN    r2
@@ -89,14 +89,14 @@
 == 함수 f1 Fact(인자 1)
 레지스터 4, 상수 1
 0000  39:14  LOADK     r2 k0       ; 1
-0001  39:11  LE        r1 r0 r2
+0001  39:11  LEI       r1 r0 r2
 0002  39:11  JMPF      r1 -> 0005
 0003  39:24  LOADK     r1 k0       ; 1
 0004  39:17  RETURN    r1
 0005  40:25  LOADK     r3 k0       ; 1
-0006  40:23  SUB       r2 r0 r3
+0006  40:23  SUBI      r2 r0 r3
 0007  40:20  CALL      r2 f1       ; Fact
-0008  40:14  MUL       r1 r0 r2
+0008  40:14  MULI      r1 r0 r2
 0009  40:5   RETURN    r1
 0010  38:5   LOADNIL   r1
 0011  38:5   RETURN    r1

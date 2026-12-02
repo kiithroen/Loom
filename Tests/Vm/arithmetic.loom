@@ -14,3 +14,21 @@ print(9223372036854775807 + 1);
 print(-(-5));
 print(0.5s);
 print(1.5s + 1);
+---
+// 섞인 연산은 int 쪽을 실수로 바꿔 계산한다. 넘긴 int 변수는 그대로다
+int n = 3;
+float f = 1.5;
+print(n * f);
+print(n / 2);
+print(n / 2.0);
+print(f % 1);
+f += n;
+print(f);
+f++;
+print(f);
+f--;
+print(-f);
+print(n < f);
+print(f <= 4.5);
+print(n == 3.0);
+print(n);

@@ -1,7 +1,7 @@
 레지스터 3, 상수 2
 0000  2:9    LOADK     r0 k0       ; 1
 0001  2:20   LOADK     r1 k1       ; 2
-0002  3:10   LT        r2 r0 r1
+0002  3:10   LTI       r2 r0 r1
 0003  3:1    RETURN    r2
 0004  3:1    LOADNIL   r2
 0005  3:1    RETURN    r2
@@ -9,7 +9,7 @@
 레지스터 3, 상수 2
 0000  5:9    LOADK     r0 k0       ; 1
 0001  5:20   LOADK     r1 k1       ; 2
-0002  6:10   LT        r2 r1 r0
+0002  6:10   LTI       r2 r1 r0
 0003  6:1    RETURN    r2
 0004  6:1    LOADNIL   r2
 0005  6:1    RETURN    r2
@@ -17,7 +17,7 @@
 레지스터 3, 상수 2
 0000  8:9    LOADK     r0 k0       ; 1
 0001  8:20   LOADK     r1 k1       ; 2
-0002  9:10   LE        r2 r1 r0
+0002  9:10   LEI       r2 r1 r0
 0003  9:1    RETURN    r2
 0004  9:1    LOADNIL   r2
 0005  9:1    RETURN    r2
@@ -33,7 +33,7 @@
 레지스터 3, 상수 2
 0000  14:9   LOADK     r0 k0       ; 7
 0001  15:12  LOADK     r2 k1       ; 3
-0002  15:10  MOD       r1 r0 r2
+0002  15:10  MODI      r1 r0 r2
 0003  15:1   RETURN    r1
 0004  15:1   LOADNIL   r1
 0005  15:1   RETURN    r1
@@ -52,7 +52,26 @@
 레지스터 3, 상수 2
 0000  20:9   LOADK     r0 k0       ; 0
 0001  21:12  LOADK     r2 k1       ; 30
-0002  21:10  ADD       r1 r0 r2
+0002  21:10  ADDI      r1 r0 r2
 0003  21:1   RETURN    r1
 0004  21:1   LOADNIL   r1
 0005  21:1   RETURN    r1
+---
+레지스터 8, 상수 4
+0000  24:9   LOADK     r0 k0       ; 3
+0001  25:11  LOADK     r1 k1       ; 1.5
+0002  26:15  LOADK     r3 k2       ; 2.0
+0003  26:13  MULF      r2 r1 r3
+0004  27:11  TOFLOAT   r3 r0
+0005  27:13  MULF      r3 r3 r1
+0006  28:6   TOFLOAT   r4 r0
+0007  28:3   ADDF      r1 r1 r4
+0008  29:2   LOADK     r4 k3       ; 1.0
+0009  29:2   ADDF      r1 r1 r4
+0010  30:11  NEGF      r4 r1
+0011  31:14  TOFLOAT   r6 r0
+0012  31:12  LTF       r5 r1 r6
+0013  32:12  EQ        r6 r0 r1
+0014  33:1   RETURN    r5
+0015  33:1   LOADNIL   r7
+0016  33:1   RETURN    r7

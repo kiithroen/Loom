@@ -73,37 +73,67 @@ bool IsComparison(TokenKind kind) {
     }
 }
 
-// 복합 대입 연산자(+=) → 이항 연산 명령
-Op CompoundOp(TokenKind kind) {
+// 복합 대입 연산자(+=) → 그 이항 연산자(+)
+TokenKind CompoundBase(TokenKind kind) {
     switch (kind) {
-        case TokenKind::PlusEqual: return Op::Add;
-        case TokenKind::MinusEqual: return Op::Sub;
-        case TokenKind::StarEqual: return Op::Mul;
-        default: return Op::Div;
+        case TokenKind::PlusEqual: return TokenKind::Plus;
+        case TokenKind::MinusEqual: return TokenKind::Minus;
+        case TokenKind::StarEqual: return TokenKind::Star;
+        default: return TokenKind::Slash;
     }
 }
 
+// 이항 연산자 하나의 명령 짝. 정수끼리면 intOp, 실수가 끼면 floatOp 다. == != 는 둘이 같다(EQ·NE 는 종류 표시를 보고 비교한다)
 struct BinaryOp {
-    Op op;
-    bool swap;  // a > b 는 b < a 로, a >= b 는 b <= a 로 낸다. 명령이 LT·LE 둘뿐이다
+    Op intOp;
+    Op floatOp;
+    bool swap;  // a > b 는 b < a 로, a >= b 는 b <= a 로 낸다. 대소 비교 명령은 LT·LE 뿐이다
 };
 
-// 이항 연산자 토큰 → 명령. 아직 컴파일하지 않는 연산자(&& ||)면 없다
+// 이항 연산자 토큰 → 명령 짝. && || 처럼 명령 하나가 아닌 연산자면 없다
 std::optional<BinaryOp> BinaryOperator(TokenKind kind) {
     switch (kind) {
-        case TokenKind::Plus: return BinaryOp{Op::Add, false};
-        case TokenKind::Minus: return BinaryOp{Op::Sub, false};
-        case TokenKind::Star: return BinaryOp{Op::Mul, false};
-        case TokenKind::Slash: return BinaryOp{Op::Div, false};
-        case TokenKind::Percent: return BinaryOp{Op::Mod, false};
-        case TokenKind::EqualEqual: return BinaryOp{Op::Eq, false};
-        case TokenKind::BangEqual: return BinaryOp{Op::Ne, false};
-        case TokenKind::Less: return BinaryOp{Op::Lt, false};
-        case TokenKind::LessEqual: return BinaryOp{Op::Le, false};
-        case TokenKind::Greater: return BinaryOp{Op::Lt, true};
-        case TokenKind::GreaterEqual: return BinaryOp{Op::Le, true};
+        case TokenKind::Plus: return BinaryOp{Op::AddI, Op::AddF, false};
+        case TokenKind::Minus: return BinaryOp{Op::SubI, Op::SubF, false};
+        case TokenKind::Star: return BinaryOp{Op::MulI, Op::MulF, false};
+        case TokenKind::Slash: return BinaryOp{Op::DivI, Op::DivF, false};
+        case TokenKind::Percent: return BinaryOp{Op::ModI, Op::ModF, false};
+        case TokenKind::EqualEqual: return BinaryOp{Op::Eq, Op::Eq, false};
+        case TokenKind::BangEqual: return BinaryOp{Op::Ne, Op::Ne, false};
+        case TokenKind::Less: return BinaryOp{Op::LtI, Op::LtF, false};
+        case TokenKind::LessEqual: return BinaryOp{Op::LeI, Op::LeF, false};
+        case TokenKind::Greater: return BinaryOp{Op::LtI, Op::LtF, true};
+        case TokenKind::GreaterEqual: return BinaryOp{Op::LeI, Op::LeF, true};
         default: return std::nullopt;
     }
+}
+
+// 피연산자 타입으로 고른 명령과, 각 피연산자를 어떤 타입으로 넣을지. 타입 검사(BinaryType)를 통과한 뒤에 부른다
+struct TypedBinary {
+    Op op;
+    bool swap;
+    StaticType leftAs;   // 이 타입으로 바꿔 넣는다(int 를 float 로)
+    StaticType rightAs;
+};
+
+// 수끼리 섞이면(int + float) float 명령을 고르고 int 쪽을 float 로 바꿔 넣는다. 정수끼리면 int 명령이다.
+// EQ·NE 는 종류 표시를 보고 비교하므로(1 == 1.0 도 된다) 바꾸지 않는다
+TypedBinary SelectBinary(TokenKind kind, StaticType left, StaticType right) {
+    BinaryOp binary = *BinaryOperator(kind);
+    if (binary.intOp == binary.floatOp) {
+        return {binary.intOp, binary.swap, left, right};
+    }
+    bool useFloat = left == StaticType::Float || right == StaticType::Float;
+    StaticType as = useFloat ? StaticType::Float : StaticType::Int;
+    return {useFloat ? binary.floatOp : binary.intOp, binary.swap, as, as};
+}
+
+// 실수 자리에 쓸 정수 상수는 실수 상수로 바꾼다
+Value ConvertConstant(const Value& value, StaticType as) {
+    if (as == StaticType::Float && value.type == ValueType::Int) {
+        return Value::Float(static_cast<double>(value.integer));
+    }
+    return value;
 }
 
 // 선언한 함수 하나. 모든 함수를 먼저 모아 두므로 선언보다 앞에서 부르거나 서로 부를 수 있다
@@ -614,22 +644,24 @@ private:
         }
         // x += e  →  ADD x x e. 결과가 x 에 들어가야 한다(int 변수에 += 0.5 는 오류)
         CheckAssignable(local, BinaryType(s.token, local.declared, TypeOf(*s.value)), s.token);
+        TypedBinary binary = SelectBinary(CompoundBase(s.token.kind), local.declared, TypeOf(*s.value));
         int mark = freeRegister_;
-        int value = Operand(*s.value);
-        Emit(EncodeABC(CompoundOp(s.token.kind), local.reg, local.reg, value), s.token);
+        int value = OperandAs(*s.value, binary.rightAs);
+        Emit(EncodeABC(binary.op, local.reg, local.reg, value), s.token);
         Release(mark);
     }
 
-    // x++  →  LOADK t 1; ADD x x t
+    // x++  →  LOADK t 1; ADDI x x t   (float 변수면 LOADK t 1.0; ADDF x x t)
     void IncrementStatement(const Stmt& s) {
         const Local& local = Resolve(s.target->token);
         if (!IsNumber(local.declared)) {
             Fail(s.token, std::format("계산할 수 없다: {}{}", StaticTypeName(local.declared), s.token.text));
         }
         int mark = freeRegister_;
+        bool isFloat = local.declared == StaticType::Float;
         int one = Allocate(s.token);
-        LoadConstant(Value::Int(1), one, s.token);
-        Op op = s.token.kind == TokenKind::PlusPlus ? Op::Add : Op::Sub;
+        LoadConstant(isFloat ? Value::Float(1) : Value::Int(1), one, s.token);
+        Op op = s.token.kind == TokenKind::PlusPlus ? (isFloat ? Op::AddF : Op::AddI) : (isFloat ? Op::SubF : Op::SubI);
         Emit(EncodeABC(op, local.reg, local.reg, one), s.token);
         Release(mark);
     }
@@ -920,8 +952,7 @@ private:
                     return std::nullopt;
                 }
                 Value result;
-                Op op = e.token.kind == TokenKind::Minus ? Op::Neg : Op::Not;
-                if (std::optional<std::string> error = EvaluateUnary(op, *operand, result)) {
+                if (std::optional<std::string> error = EvaluateUnary(UnaryOp(e), *operand, result)) {
                     Fail(e.token, *error);
                 }
                 return result;
@@ -939,10 +970,13 @@ private:
                 if (!right) {
                     return std::nullopt;
                 }
+                // VM 이 할 일을 그대로 한다: 같은 명령을 고르고 같은 쪽을 실수로 바꾼다
+                TypedBinary typed = SelectBinary(e.token.kind, TypeOf(*e.left), TypeOf(*e.right));
+                Value a = ConvertConstant(*left, typed.leftAs);
+                Value b = ConvertConstant(*right, typed.rightAs);
                 Value result;
-                const Value& a = binary->swap ? *right : *left;
-                const Value& b = binary->swap ? *left : *right;
-                if (std::optional<std::string> error = EvaluateBinary(binary->op, a, b, result)) {
+                if (std::optional<std::string> error =
+                        typed.swap ? EvaluateBinary(typed.op, b, a, result) : EvaluateBinary(typed.op, a, b, result)) {
                     Fail(e.token, *error);
                 }
                 return result;
@@ -964,17 +998,40 @@ private:
         return reg;
     }
 
+    // Operand 와 같되 값을 as 타입으로 둔다. int 를 float 로 써야 하면 임시에 바꿔 넣는다(정수 상수는 실수 상수로)
+    int OperandAs(const Expr& e, StaticType as) {
+        if (!NeedsFloat(e, as)) {
+            return Operand(e);
+        }
+        int reg = Allocate(e.token);
+        CompileAs(e, as, reg);
+        return reg;
+    }
+
+    bool NeedsFloat(const Expr& e, StaticType as) {
+        return as == StaticType::Float && TypeOf(e) == StaticType::Int;
+    }
+
+    // NEGI·NEGF·NOT 중 무엇인가
+    Op UnaryOp(const Expr& e) {
+        if (e.token.kind == TokenKind::Bang) {
+            return Op::Not;
+        }
+        return TypeOf(*e.left) == StaticType::Float ? Op::NegF : Op::NegI;
+    }
+
     // target 이 이름 없는 임시 레지스터인가. 그렇다면 식이 계산 도중에 target 을 써도 그것을 읽을 이름이 없다
     bool IsTemporary(int reg) const { return reg >= static_cast<int>(locals_.size()); }
 
     // 첫 피연산자를 둘 레지스터. target 이 임시면 거기 바로 계산해 레지스터 하나를 아끼고,
-    // 지역 변수면 따로 계산한다(x = 1 + x 에서 1 을 x 자리에 먼저 쓰면 오른쪽 x 가 망가진다)
-    int FirstOperand(const Expr& e, int target) {
-        if (e.kind != ExprKind::Name && IsTemporary(target)) {
-            CompileInto(e, target);
+    // 지역 변수면 따로 계산한다(x = 1 + x 에서 1 을 x 자리에 먼저 쓰면 오른쪽 x 가 망가진다).
+    // as 가 float 이고 값이 int 면 바꿔 넣는다. 지역 변수도 바꿔야 하니 target 이 임시면 거기에 TOFLOAT 로 넣는다
+    int FirstOperand(const Expr& e, StaticType as, int target) {
+        if ((e.kind != ExprKind::Name || NeedsFloat(e, as)) && IsTemporary(target)) {
+            CompileAs(e, as, target);
             return target;
         }
-        return Operand(e);
+        return OperandAs(e, as);
     }
 
     // 식 e 의 값을 레지스터 target 에 남기는 코드를 낸다.
@@ -1003,9 +1060,8 @@ private:
             }
             case ExprKind::Unary: {
                 int mark = freeRegister_;
-                int operand = FirstOperand(*e.left, target);
-                Op op = e.token.kind == TokenKind::Minus ? Op::Neg : Op::Not;
-                Emit(EncodeABC(op, target, operand, 0), e.token);
+                int operand = FirstOperand(*e.left, TypeOf(*e.left), target);
+                Emit(EncodeABC(UnaryOp(e), target, operand, 0), e.token);
                 Release(mark);
                 return;
             }
@@ -1057,17 +1113,16 @@ private:
     }
 
     void CompileBinary(const Expr& e, int target) {
-        std::optional<BinaryOp> binary = BinaryOperator(e.token.kind);
-        Op op = binary->op;
-        bool swap = binary->swap;
+        // 피연산자 타입으로 명령을 고른다(ADDI 인가 ADDF 인가). 섞이면 int 쪽을 바꿔 넣는다
+        TypedBinary binary = SelectBinary(e.token.kind, TypeOf(*e.left), TypeOf(*e.right));
         // 두 피연산자를 각자 레지스터에 둔다(지역 변수면 그 자리 그대로). 계산 순서는 늘 왼쪽 먼저다
         int mark = freeRegister_;
-        int left = FirstOperand(*e.left, target);
-        int right = Operand(*e.right);
-        if (swap) {
-            Emit(EncodeABC(op, target, right, left), e.token);
+        int left = FirstOperand(*e.left, binary.leftAs, target);
+        int right = OperandAs(*e.right, binary.rightAs);
+        if (binary.swap) {
+            Emit(EncodeABC(binary.op, target, right, left), e.token);
         } else {
-            Emit(EncodeABC(op, target, left, right), e.token);
+            Emit(EncodeABC(binary.op, target, left, right), e.token);
         }
         Release(mark);
     }
