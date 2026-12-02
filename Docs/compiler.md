@@ -140,7 +140,7 @@ return 2 < 3;            LOADBOOL r0 true
 | `return e;` | `e` 의 레지스터를 `RETURN`. 지역 변수면 `MOVE` 없이 그 자리를 돌려준다 |
 | `return;` | `LOADNIL` 과 `RETURN` |
 | 프로그램 끝 | `return;` 과 같다. 앞에 `return` 이 있어도 붙는다(닿지 않는 코드) |
-| `print(e);` | `PRINT re`. 지금 문장이 될 수 있는 식은 이것 하나다(아래) |
+| `f(e);` | 호출. 돌려준 값은 버린다(아래) |
 
 ### 이름
 
@@ -150,9 +150,8 @@ return 2 < 3;            LOADBOOL r0 true
 
 ### 식 문장
 
-C# 처럼 값만 계산하고 버리는 문장(`1 + 2;`)은 쓸 수 없다. 식 문장은 호출이어야 한다.
-함수 호출은 아직 없어서 지금 되는 것은 `print(e);` 하나이고, 컴파일러가 이름을 보고 `PRINT` 명령으로 낸다.
-`print` 는 테스트에서 값을 보려고 둔 임시 장치다. 호스트 함수 단계에서 호스트가 거는 보통 함수로 바뀌고 `PRINT` 명령은 없어진다.
+C# 처럼 값만 계산하고 버리는 문장(`1 + 2;`)은 쓸 수 없다. 식 문장은 호출이어야 한다. 스크립트 함수([`calls.md`](calls.md))와
+호스트 함수([`host.md`](host.md)) 모두 된다. 테스트에서 값을 보는 `print` 도 테스트 호스트가 건 호스트 함수다.
 
 ## 점프
 
@@ -318,7 +317,7 @@ int b = v;      →   MOVE r3 r2
 
 | 것 | 언제 |
 |---|---|
-| 멤버, 첨자, `self` | 호스트 함수·스크립트 단계 |
+| 멤버, 첨자, `self` | 스크립트와 상태 단계 |
 | 상수를 피연산자로 바로 쓰기 | Lua 는 B·C 자리에 상수 번호도 넣는다(`ADD r0 r0 k1`). `LOADK` 를 줄이는 최적화다 |
 
 ## 돌려 보기
@@ -341,5 +340,7 @@ build\Debug\loom.exe dis 파일.loom
 | `types.loom` | 검사를 지우는 경우, 정수 리터럴의 실수 변환, `CHECK`, 타입이 틀린 컴파일 오류 |
 | `control.loom` | if·else 점프, while·for 의 break·continue 도착지, 상수 조건, 짧은 계산, 삼항, 지역 변수 자리의 `&&`, `CHECK` |
 | `functions.loom` | 호출 규약(인자 자리, MOVE 를 아끼는 경우), 인자·반환값 CHECK, 재귀 ([`calls.md`](calls.md)) |
+| `host.loom` | `CALLHOST`, 호출 자리의 인자 검사(상수 변환, `CHECK`, 아무 값), 가변 인자, 반환 타입 ([`host.md`](host.md)) |
+| `host_errors.loom` | 호스트 함수의 인자 수·타입 오류, void 값, 호스트 함수 이름과 겹치는 선언 |
 | `function_errors.loom` | 호출·선언 오류, 모든 경로에서 값을 돌려주는지 |
 | `errors.loom` | 이름 오류(선언 안 함, 중복, 가리기, 스코프 밖), 식 문장, 고리 밖 break·continue, bool 이 아닌 조건, 아직 지원하지 않는 식 |

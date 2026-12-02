@@ -1,0 +1,46 @@
+#include "Loom/Host.h"
+
+#include <stdexcept>
+
+namespace loom {
+
+int Host::Add(HostFunction function) {
+    if (functions_.size() >= 256) {
+        throw std::length_error("호스트 함수는 256 개까지다");
+    }
+    if (function.variadic && function.params.empty()) {
+        throw std::invalid_argument("가변 인자 함수는 반복할 인자 타입이 있어야 한다: " + function.name);
+    }
+    if (Find(function.name)) {
+        throw std::invalid_argument("같은 이름의 호스트 함수가 이미 있다: " + function.name);
+    }
+    functions_.push_back(std::move(function));
+    return static_cast<int>(functions_.size() - 1);
+}
+
+const HostFunction* Host::Find(std::string_view name) const {
+    int index = IndexOf(name);
+    return index < 0 ? nullptr : &functions_[index];
+}
+
+int Host::IndexOf(std::string_view name) const {
+    for (size_t i = 0; i < functions_.size(); i++) {
+        if (functions_[i].name == name) {
+            return static_cast<int>(i);
+        }
+    }
+    return -1;
+}
+
+const char* HostTypeName(HostType type) {
+    switch (type) {
+        case HostType::Bool: return "bool";
+        case HostType::Int: return "int";
+        case HostType::Float: return "float";
+        case HostType::String: return "string";
+        case HostType::Any: return "아무 값";
+    }
+    return "?";
+}
+
+}  // namespace loom

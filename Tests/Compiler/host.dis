@@ -1,0 +1,50 @@
+레지스터 8, 상수 5
+0000  2:9    LOADK     r0 k0       ; 3
+0001  3:11   LOADK     r1 k1       ; 2.5
+0002  5:15   MOVE      r2 r1
+0003  5:18   LOADK     r3 k2       ; 1.0
+0004  5:14   CALLHOST  r2 2 h2     ; Max
+0005  7:15   MOVE      r3 r0
+0006  7:15   CHECK     r3 float
+0007  7:18   MOVE      r4 r1
+0008  7:14   CALLHOST  r3 2 h1     ; Min
+0009  9:15   MOVE      r4 r1
+0010  9:14   CALLHOST  r4 1 h5     ; Floor
+0011  11:7   MOVE      r5 r0
+0012  11:6   CALLHOST  r5 1 h7     ; print
+0013  13:5   LOADK     r5 k3       ; "{0} {1}"
+0014  13:16  MOVE      r6 r0
+0015  13:19  MOVE      r7 r1
+0016  13:4   CALLHOST  r5 3 h8     ; Log
+0017  14:5   LOADK     r5 k4       ; "인자 없음"
+0018  14:4   CALLHOST  r5 1 h8     ; Log
+0019  14:1   LOADNIL   r5
+0020  14:1   RETURN    r5
+---
+레지스터 4, 상수 1
+0000  17:14  LOADK     r0 k0       ; 1.5
+0001  17:13  CALLHOST  r0 1 h9     ; Echo
+0002  18:15  MOVE      r1 r0
+0003  18:15  CHECK     r1 float
+0004  18:14  CALLHOST  r1 1 h0     ; Abs
+0005  21:19  CALL      r2 f2       ; n2
+0006  21:19  CHECK     r2 float
+0007  21:16  CALL      r2 f1       ; Twice
+0008  22:1   LOADNIL   r3
+0009  22:1   RETURN    r3
+== 함수 f1 Twice(인자 1)
+레지스터 3, 상수 1
+0000  20:35  MOVE      r1 r0
+0001  20:38  MOVE      r2 r0
+0002  20:34  CALLHOST  r1 2 h2     ; Max
+0003  20:43  LOADK     r2 k0       ; 2
+0004  20:41  MUL       r1 r1 r2
+0005  20:24  RETURN    r1
+0006  20:7   LOADNIL   r1
+0007  20:7   RETURN    r1
+== 함수 f2 n2(인자 0)
+레지스터 1, 상수 1
+0000  22:19  LOADK     r0 k0       ; 4
+0001  22:12  RETURN    r0
+0002  22:5   LOADNIL   r0
+0003  22:5   RETURN    r0

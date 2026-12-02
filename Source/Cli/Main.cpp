@@ -2,7 +2,7 @@
 //   loom tokens <파일>   토큰을 한 줄에 하나씩 찍는다
 //   loom ast <파일>      맨 바깥 문장마다 S-식을 찍는다
 //   loom dis <파일>      프로그램을 컴파일한 바이트코드를 찍는다
-//   loom run <파일>      프로그램을 돌려 print 한 값과 돌려준 값을 찍는다
+//   loom run <파일>      프로그램을 돌려 찍은 줄(print·Log)과 돌려준 값을 찍는다
 // dis·run 은 파일 앞에 --no-fold 를 주면 상수 접기를 끈다(접은 것과 안 접은 것을 견줘 볼 때)
 
 #include <cstdio>

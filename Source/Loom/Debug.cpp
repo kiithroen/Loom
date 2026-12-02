@@ -7,6 +7,7 @@
 #include "Loom/Disassembler.h"
 #include "Loom/Lexer.h"
 #include "Loom/Parser.h"
+#include "Loom/StdLib.h"
 #include "Loom/Vm.h"
 
 namespace loom {
@@ -27,15 +28,23 @@ std::vector<StmtPtr> ParseAll(std::string_view source, std::string& out, bool& o
     return program;
 }
 
+// 표준 함수와 테스트용 함수를 건 호스트
+Host MakeHost(std::string* out) {
+    Host host;
+    AddStandardLibrary(host);
+    AddTestFunctions(host, out);
+    return host;
+}
+
 // 파싱하고 컴파일한다. 오류면 out 에 찍고 nullptr
-std::unique_ptr<Module> Build(std::string_view source, StringPool& strings, std::string& out,
+std::unique_ptr<Module> Build(std::string_view source, StringPool& strings, const Host& host, std::string& out,
                              const CompileOptions& options) {
     bool ok = false;
     std::vector<StmtPtr> program = ParseAll(source, out, ok);
     if (!ok) {
         return nullptr;
     }
-    CompileResult compiled = CompileProgram(program, strings, options);
+    CompileResult compiled = CompileProgram(program, strings, host, options);
     for (const Diagnostic& d : compiled.diagnostics) {
         AppendDiagnostic(out, d);
     }
@@ -43,6 +52,33 @@ std::unique_ptr<Module> Build(std::string_view source, StringPool& strings, std:
 }
 
 }  // namespace
+
+void AddTestFunctions(Host& host, std::string* out) {
+    host.Bind("print", [out](Value value) {
+        if (out) {
+            *out += std::format("{} {}\n", TypeName(value.type), Repr(value));
+        }
+    });
+    host.Add({"Log", {HostType::String, HostType::Any}, true, std::nullopt,
+              [out](HostCall& call) -> std::optional<std::string> {
+                  std::string line;
+                  if (std::optional<std::string> error = FormatValues(*call.args[0].string, call.args.subspan(1), line)) {
+                      return error;
+                  }
+                  if (out) {
+                      *out += line + "\n";
+                  }
+                  return std::nullopt;
+              }});
+    host.Bind("Echo", [](Value value) { return value; });
+    host.Add({"Assert", {HostType::Bool, HostType::String}, false, std::nullopt,
+              [](HostCall& call) -> std::optional<std::string> {
+                  if (call.args[0].boolean) {
+                      return std::nullopt;
+                  }
+                  return "단언 실패: " + *call.args[1].string;
+              }});
+}
 
 std::string DumpAst(std::string_view source, bool* hadError) {
     // 문장 하나를 읽을 때마다 찍어서 오류가 난 자리 사이사이에 보이게 한다
@@ -67,7 +103,8 @@ std::string DumpAst(std::string_view source, bool* hadError) {
 std::string DumpDisassembly(std::string_view source, bool* hadError, const CompileOptions& options) {
     StringPool strings;
     std::string out;
-    std::unique_ptr<Module> module = Build(source, strings, out, options);
+    Host host = MakeHost(nullptr);
+    std::unique_ptr<Module> module = Build(source, strings, host, out, options);
     if (module) {
         out += Disassemble(*module);
     }
@@ -80,12 +117,11 @@ std::string DumpDisassembly(std::string_view source, bool* hadError, const Compi
 std::string DumpRun(std::string_view source, bool* hadError, const CompileOptions& options) {
     StringPool strings;
     std::string out;
-    std::unique_ptr<Module> module = Build(source, strings, out, options);
+    Host host = MakeHost(&out);
+    std::unique_ptr<Module> module = Build(source, strings, host, out, options);
     bool failed = !module;
     if (module) {
-        RunResult result = Execute(*module, [&](const Value& value) {
-            out += std::format("{} {}\n", TypeName(value.type), Repr(value));
-        });
+        RunResult result = Execute(*module, host, strings);
         if (!result.ok) {
             AppendDiagnostic(out, result.error);
             failed = true;

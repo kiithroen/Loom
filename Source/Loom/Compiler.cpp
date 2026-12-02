@@ -47,6 +47,17 @@ StaticType DeclaredType(TokenKind keyword) {
     }
 }
 
+// 호스트 함수의 인자·반환 타입 → 컴파일 타임 타입. Any 는 Unknown(검사하지 않는다)
+StaticType FromHostType(HostType type) {
+    switch (type) {
+        case HostType::Bool: return StaticType::Bool;
+        case HostType::Int: return StaticType::Int;
+        case HostType::Float: return StaticType::Float;
+        case HostType::String: return StaticType::String;
+        default: return StaticType::Unknown;
+    }
+}
+
 // + - * / % 의 결과 타입. VM 의 규칙과 같다: 정수끼리면 정수, 수끼리 섞이면 실수
 StaticType ArithmeticType(StaticType a, StaticType b) {
     bool aNumber = a == StaticType::Int || a == StaticType::Float;
@@ -107,15 +118,31 @@ std::optional<BinaryOp> BinaryOperator(TokenKind kind) {
 // 선언한 함수 하나. 모든 함수를 먼저 모아 두므로 선언보다 앞에서 부르거나 서로 부를 수 있다
 struct FunctionInfo {
     std::string_view name;
-    int index;           // Module::functions 의 번호. CALL 이 가리킨다
-    StaticType returns;  // 반환 타입. var·void 면 Unknown
+    int index;                       // Module::functions 의 번호. CALL 이 가리킨다
+    std::vector<StaticType> params;  // 인자 타입. var 면 Unknown
+    StaticType returns;              // 반환 타입. var·void 면 Unknown
     bool isVoid;
     const Stmt* decl;
+};
+
+// 호출이 부르는 것. 스크립트 함수(CALL)와 호스트 함수(CALLHOST)를 같은 모양으로 다룬다
+struct Callee {
+    std::string_view name;
+    bool host;                       // 호스트 함수인가
+    int index;                       // 스크립트 함수면 Module::functions 의 번호, 호스트 함수면 Host 의 번호
+    std::vector<StaticType> params;  // Unknown 은 아무 값이나 받는다(검사하지 않는다)
+    bool variadic;                   // 마지막 인자 타입으로 몇 개든 더 받는다
+    StaticType returns;              // 모르면(Any·var) Unknown
+    bool isVoid;
+
+    // i 번 인자의 타입. 가변 인자면 마지막 타입이 되풀이된다
+    StaticType ParamType(size_t i) const { return i < params.size() ? params[i] : params.back(); }
 };
 
 // 함수들이 같이 쓰는 것. 진단도 한 곳에 모아 마지막에 소스 순서로 정렬한다
 struct ModuleContext {
     StringPool& strings;
+    const Host& host;
     const CompileOptions& options;
     std::vector<FunctionInfo> functions;
     std::vector<Diagnostic> diagnostics;
@@ -177,7 +204,8 @@ public:
         return std::move(proto_);
     }
 
-    // 인자는 호출한 쪽이 r0 부터 차례로 넣어 둔다. 그 레지스터에 이름을 붙이는 것으로 인자 받기가 끝난다
+    // 인자는 호출한 쪽이 r0 부터 차례로 넣어 둔다. 그 레지스터에 이름을 붙이는 것으로 인자 받기가 끝난다.
+    // 인자 타입은 호출한 쪽이 검사했으므로(EmitArgument) 여기서는 검사하지 않는다
     std::unique_ptr<Proto> CompileFunction() {
         const Stmt& decl = *self_->decl;
         proto_->name = std::string(decl.name.text);
@@ -188,12 +216,7 @@ public:
             } catch (const CompileError&) {
                 // 진단은 남겼다. 인자 자리는 그대로 잡아야 뒤 인자의 레지스터가 맞는다
             }
-            Local local{param.name.text, Allocate(param.name), DeclaredType(param.type.kind), depth_};
-            locals_.push_back(local);
-            // 타입을 적은 인자는 들어온 값을 검사한다(int 를 float 인자로 받으면 바꾼다)
-            if (local.declared != StaticType::Unknown) {
-                Emit(EncodeABC(Op::Check, local.reg, static_cast<int>(ToValueType(local.declared)), 0), param.name);
-            }
+            locals_.push_back({param.name.text, Allocate(param.name), DeclaredType(param.type.kind), depth_});
         }
         Statement(*decl.branch);
         if (!self_->isVoid && !AlwaysReturns(*decl.branch)) {
@@ -345,16 +368,36 @@ private:
         Fail(name, std::format("선언하지 않은 이름이다: {}", name.text));
     }
 
-    // C# 처럼 바깥 블록에 같은 이름이 보이면 새로 선언할 수 없다(가리기 금지). 함수 이름과도 겹칠 수 없다
+    // C# 처럼 바깥 블록에 같은 이름이 보이면 새로 선언할 수 없다(가리기 금지). 함수·호스트 함수 이름과도 겹칠 수 없다
     void CheckNewName(const Token& name) {
         for (const Local& local : locals_) {
             if (local.name == name.text) {
                 Fail(name, std::format("이미 있는 이름이다: {}", name.text));
             }
         }
-        if (FindFunction(name.text)) {
+        if (FindCallee(name.text)) {
             Fail(name, std::format("이미 있는 이름이다: {}", name.text));
         }
+    }
+
+    // 이름으로 부를 것을 찾는다. 스크립트 함수가 먼저고, 없으면 호스트 함수다(둘이 겹치는 이름은 CompileProgram 이 막는다)
+    std::optional<Callee> FindCallee(std::string_view name) const {
+        if (const FunctionInfo* fn = FindFunction(name)) {
+            return Callee{fn->name, false, fn->index, fn->params, false, fn->returns, fn->isVoid};
+        }
+        int index = module_.host.IndexOf(name);
+        if (index < 0) {
+            return std::nullopt;
+        }
+        const HostFunction& fn = module_.host.At(index);
+        Callee callee{fn.name, true, index, {}, fn.variadic, StaticType::Unknown, !fn.returns};
+        for (HostType param : fn.params) {
+            callee.params.push_back(FromHostType(param));
+        }
+        if (fn.returns) {
+            callee.returns = FromHostType(*fn.returns);
+        }
+        return callee;
     }
 
     const FunctionInfo* FindFunction(std::string_view name) const {
@@ -656,26 +699,14 @@ private:
             Fail(e.token, "문장으로 쓸 수 있는 식은 호출뿐이다");
         }
         int mark = freeRegister_;
-        if (IsPrint(e)) {
-            // print 는 테스트에서 값을 보려고 둔 임시 장치다. 호스트 함수 단계에서 보통 함수가 된다
-            if (e.args.size() != 1) {
-                Fail(e.token, "print 는 인자를 하나 받는다");
-            }
-            Emit(EncodeABC(Op::Print, Operand(*e.args[0]), 0, 0), e.token);
-        } else {
-            EmitCall(e, CheckedCall(e), Allocate(e.token));
-        }
+        EmitCall(e, CheckedCall(e), Allocate(e.token));
         Release(mark);
-    }
-
-    static bool IsPrint(const Expr& call) {
-        return call.left->kind == ExprKind::Name && call.left->token.text == "print";
     }
 
     // ---- 호출 ---------------------------------------------------------------------------------------------------
 
     // 부르는 함수를 찾고 인자 수를 맞춰 본다. 지역 변수 이름이면 함수가 아니다
-    const FunctionInfo& CheckedCall(const Expr& call) {
+    Callee CheckedCall(const Expr& call) {
         if (call.left->kind != ExprKind::Name) {
             Fail(call.token, "호출할 수 없는 대상이다");
         }
@@ -683,43 +714,80 @@ private:
         if (IsLocal(name.text)) {
             Fail(name, std::format("함수가 아니다: {}", name.text));
         }
-        const FunctionInfo* fn = FindFunction(name.text);
-        if (!fn) {
+        std::optional<Callee> callee = FindCallee(name.text);
+        if (!callee) {
             Fail(name, std::format("선언하지 않은 함수다: {}", name.text));
         }
-        size_t expected = fn->decl->params.size();
-        if (call.args.size() != expected) {
-            Fail(call.token, std::format("{} 는 인자를 {}개 받는다(받은 수: {})", name.text, expected, call.args.size()));
+        size_t count = call.args.size();
+        if (callee->variadic) {
+            size_t fixed = callee->params.size() - 1;
+            if (count < fixed) {
+                Fail(call.token, std::format("{} 는 인자를 {}개 이상 받는다(받은 수: {})", name.text, fixed, count));
+            }
+        } else if (count != callee->params.size()) {
+            Fail(call.token,
+                 std::format("{} 는 인자를 {}개 받는다(받은 수: {})", name.text, callee->params.size(), count));
         }
-        return *fn;
+        // CALLHOST 의 B(인자 수)가 8비트다
+        if (callee->host && count > 255) {
+            Fail(call.token, "인자가 너무 많다(255개를 넘는다)");
+        }
+        return std::move(*callee);
     }
 
-    // 인자를 base, base+1, … 에 차례로 계산하고 CALL 을 낸다. 결과는 base 에 남는다.
+    // 인자를 base, base+1, … 에 차례로 계산하고 CALL(호스트 함수면 CALLHOST)을 낸다. 결과는 base 에 남는다.
     // VM 은 base 를 불린 함수의 r0 으로 삼는다. 그래서 인자가 복사 없이 그대로 불린 함수의 인자 레지스터가 된다
-    void EmitCall(const Expr& call, const FunctionInfo& fn, int base) {
+    void EmitCall(const Expr& call, const Callee& callee, int base) {
         for (size_t i = 0; i < call.args.size(); i++) {
             int reg = i == 0 ? base : Allocate(call.args[i]->token);
             if (reg != base + static_cast<int>(i)) {
                 throw std::logic_error("인자 레지스터가 이어지지 않는다");
             }
-            CompileInto(*call.args[i], reg);
+            EmitArgument(*call.args[i], callee.ParamType(i), reg);
         }
-        Emit(EncodeABx(Op::Call, base, fn.index), call.token);
+        if (callee.host) {
+            Emit(EncodeABC(Op::CallHost, base, static_cast<int>(call.args.size()), callee.index), call.token);
+        } else {
+            Emit(EncodeABx(Op::Call, base, callee.index), call.token);
+        }
+    }
+
+    // 인자 하나를 reg 에 계산하고 인자 타입을 검사한다. 타입을 적은 변수에 넣을 때와 같은 규칙이다.
+    // 불린 쪽은 검사하지 않으므로 여기서 다 맞춰 둔다: 호스트 함수는 받은 값을 그대로 C++ 타입으로 꺼낸다
+    void EmitArgument(const Expr& arg, StaticType expected, int reg) {
+        // float 인자에 정수 상수: 컴파일 타임에 실수 상수로 바꿔 넣는다
+        if (expected == StaticType::Float) {
+            std::optional<Value> constant = ConstantValue(arg);
+            if (constant && constant->type == ValueType::Int) {
+                LoadConstant(Value::Float(static_cast<double>(constant->integer)), reg, arg.token);
+                return;
+            }
+        }
+        CompileInto(arg, reg);
+        StaticType actual = TypeOf(arg);
+        if (expected == StaticType::Unknown || actual == expected) {
+            return;
+        }
+        // 인자 레지스터는 부르는 쪽의 임시라서 CHECK 가 값을 바꿔도(int → float) 변수는 그대로다
+        bool widen = expected == StaticType::Float && actual == StaticType::Int;
+        if (actual == StaticType::Unknown || widen) {
+            Emit(EncodeABC(Op::Check, reg, static_cast<int>(ToValueType(expected)), 0), arg.token);
+            return;
+        }
+        Fail(arg.token, std::format("인자 타입이 맞지 않는다(기대: {}, 받은 값: {})", StaticTypeName(expected),
+                                    StaticTypeName(actual)));
     }
 
     // 값이 필요한 호출. 결과 자리가 맨 위의 임시 레지스터면 거기서부터 인자를 놓아 MOVE 를 아낀다(return f(x), int y = f(x))
     void CompileCall(const Expr& call, int target) {
-        if (IsPrint(call)) {
-            Fail(call.token, "print 는 문장으로만 쓸 수 있다");
-        }
-        const FunctionInfo& fn = CheckedCall(call);
-        if (fn.isVoid) {
-            Fail(call.token, std::format("void 함수는 값을 돌려주지 않는다: {}", fn.name));
+        Callee callee = CheckedCall(call);
+        if (callee.isVoid) {
+            Fail(call.token, std::format("void 함수는 값을 돌려주지 않는다: {}", callee.name));
         }
         int mark = freeRegister_;
         bool reuse = IsTemporary(target) && target == freeRegister_ - 1;
         int base = reuse ? target : Allocate(call.token);
-        EmitCall(call, fn, base);
+        EmitCall(call, callee, base);
         if (base != target) {
             Emit(EncodeABC(Op::Move, target, base, 0), call.token);
         }
@@ -795,8 +863,8 @@ private:
                 if (e.left->kind != ExprKind::Name || IsLocal(e.left->token.text)) {
                     return StaticType::Unknown;
                 }
-                const FunctionInfo* fn = FindFunction(e.left->token.text);
-                return fn ? fn->returns : StaticType::Unknown;
+                std::optional<Callee> callee = FindCallee(e.left->token.text);
+                return callee ? callee->returns : StaticType::Unknown;
             }
             default: return StaticType::Unknown;
         }
@@ -988,8 +1056,9 @@ private:
 
 }  // namespace
 
-CompileResult CompileProgram(const std::vector<StmtPtr>& program, StringPool& strings, const CompileOptions& options) {
-    ModuleContext context{strings, options, {}, {}};
+CompileResult CompileProgram(const std::vector<StmtPtr>& program, StringPool& strings, const Host& host,
+                             const CompileOptions& options) {
+    ModuleContext context{strings, host, options, {}, {}};
 
     // 1단계: 함수를 먼저 다 모은다. 그래야 선언보다 앞에서 부르거나 서로 부를(재귀) 수 있다
     for (const StmtPtr& stmt : program) {
@@ -1001,17 +1070,24 @@ CompileResult CompileProgram(const std::vector<StmtPtr>& program, StringPool& st
         for (const FunctionInfo& fn : context.functions) {
             duplicate |= fn.name == name.text;
         }
-        if (duplicate || name.text == "print") {
+        if (duplicate || host.Find(name.text)) {
             context.diagnostics.push_back({name.line, name.column, std::format("이미 있는 이름이다: {}", name.text)});
             continue;
         }
+        std::vector<StaticType> params;
+        for (const Param& param : stmt->params) {
+            params.push_back(DeclaredType(param.type.kind));
+        }
         bool isVoid = stmt->token.kind == TokenKind::KwVoid;
-        context.functions.push_back({name.text, static_cast<int>(context.functions.size()) + 1,
+        context.functions.push_back({name.text, static_cast<int>(context.functions.size()) + 1, std::move(params),
                                      DeclaredType(stmt->token.kind), isVoid, stmt.get()});
     }
 
     // 2단계: main(0 번)과 함수들을 차례로 컴파일한다
     auto module = std::make_unique<Module>();
+    for (size_t i = 0; i < host.Size(); i++) {
+        module->hostNames.push_back(host.At(static_cast<int>(i)).name);
+    }
     module->functions.push_back(Compiler(context, nullptr).CompileMain(program));
     for (const FunctionInfo& fn : context.functions) {
         module->functions.push_back(Compiler(context, &fn).CompileFunction());

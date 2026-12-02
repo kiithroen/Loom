@@ -1,0 +1,33 @@
+// 표준 함수
+print(Abs(-2.5));
+print(Max(3, 7.5));
+print(Min(3, 7.5));
+print(Clamp(12, 0, 10));
+print(Sqrt(16));
+print(Floor(2.7));
+print(Floor(-2.5));
+print(Round(2.5));
+// int 변수를 float 인자로 넘겨도 변수는 int 그대로다
+int n = 9;
+print(Sqrt(n));
+print(n);
+// Log 는 "{n}" 자리에 인자를 넣는다. 문자열은 따옴표 없이, 중괄호는 두 번 써서 찍는다
+Log("체력 {0}/{1}", 7, 10);
+Log("{1} 다음 {0}, 다시 {1}", "가", "나");
+Log("{{0}} 는 {0}", true);
+Log("값 없음");
+// Echo 는 받은 값을 그대로 돌려준다
+print(Echo(nil));
+print(Echo("x"));
+Assert(n == 9, "n 이 9 가 아니다");
+---
+// 호스트 함수가 돌려준 오류는 그 호출 자리의 런타임 오류다
+Assert(1 > 2, "1 이 2 보다 크지 않다");
+---
+Log("{2}", 1, 2);
+---
+Log("닫지 않은 {0", 1);
+---
+// 타입을 모르는 값이 인자 타입에 맞지 않으면 부르는 쪽의 CHECK 가 런타임 오류를 낸다
+var s = Echo("반");
+print(Sqrt(s));

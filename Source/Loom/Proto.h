@@ -27,6 +27,9 @@ struct Proto {
 // 컴파일한 프로그램 하나. 0 번이 맨 바깥 문장들(main)이고, 1 번부터 선언한 순서대로 함수다. CALL 이 번호로 가리킨다
 struct Module {
     std::vector<std::unique_ptr<Proto>> functions;
+    // 컴파일할 때 쓴 호스트의 함수 이름. CALLHOST 가 번호로 가리킨다. 디스어셈블이 이름을 보이고,
+    // VM 은 돌리는 호스트가 컴파일한 호스트와 같은지 이것으로 맞춰 본다
+    std::vector<std::string> hostNames;
 };
 
 }  // namespace loom

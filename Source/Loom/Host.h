@@ -1,0 +1,166 @@
+#pragma once
+
+#include <cstdint>
+#include <functional>
+#include <optional>
+#include <span>
+#include <string>
+#include <string_view>
+#include <tuple>
+#include <type_traits>
+#include <utility>
+#include <vector>
+
+#include "Loom/Value.h"
+
+namespace loom {
+
+// 호스트 함수의 인자·반환 타입. Any 는 아무 값이나다. 스크립트에는 없고 호스트 함수에만 있다(출력·포맷처럼 C++ 이 직접 다루는 것)
+enum class HostType { Bool, Int, Float, String, Any };
+
+// 호스트 함수 한 번의 호출. 인자는 VM 의 레지스터를 그대로 보여 준다(복사하지 않는다)
+struct HostCall {
+    std::span<const Value> args;
+    Value result;          // 돌려줄 값. 기본은 nil
+    StringPool& strings;   // 문자열을 돌려줄 때 인터닝한다(유한한 집합의 문자열만 돌려준다)
+};
+
+// 실패하면 오류 메시지를 돌려준다. 그 호출 자리의 런타임 오류가 된다
+using HostCallback = std::function<std::optional<std::string>(HostCall&)>;
+
+struct HostFunction {
+    std::string name;
+    std::vector<HostType> params;
+    bool variadic = false;             // 마지막 인자 타입으로 몇 개든 더 받는다(Log("{0} {1}", a, b))
+    std::optional<HostType> returns;   // 없으면 void
+    HostCallback callback;
+};
+
+// C++ 이 스크립트에 거는 함수 목록. 컴파일러는 이름과 타입을 보고(컴파일 타임 검사), VM 은 번호로 부른다
+class Host {
+public:
+    // 걸고 번호를 돌려준다. CALLHOST 의 C 가 8비트라 256 개까지다
+    int Add(HostFunction function);
+
+    // C++ 함수를 걸면 인자·반환 타입을 함수의 시그니처에서 읽는다:
+    //   host.Bind("Max", [](double a, double b) { return a > b ? a : b; });
+    // 쓸 수 있는 C++ 타입: bool, int64_t, double, std::string_view, Value(Any). 반환은 그것들과 std::string, void
+    template <typename F>
+    int Bind(std::string name, F function);
+
+    const HostFunction* Find(std::string_view name) const;
+    int IndexOf(std::string_view name) const;  // 없으면 -1
+    const HostFunction& At(int index) const { return functions_[index]; }
+    size_t Size() const { return functions_.size(); }
+
+private:
+    std::vector<HostFunction> functions_;
+};
+
+// ---- Bind 의 속: C++ 타입과 스크립트 값을 잇는다 ------------------------------------------------------------------
+
+namespace host_detail {
+
+// 함수(람다·함수 포인터)의 반환 타입과 인자 타입을 꺼낸다
+template <typename F>
+struct FunctionTraits : FunctionTraits<decltype(&F::operator())> {};
+template <typename C, typename R, typename... A>
+struct FunctionTraits<R (C::*)(A...) const> {
+    using Return = R;
+    using Args = std::tuple<std::decay_t<A>...>;
+};
+template <typename C, typename R, typename... A>
+struct FunctionTraits<R (C::*)(A...)> : FunctionTraits<R (C::*)(A...) const> {};
+template <typename R, typename... A>
+struct FunctionTraits<R (*)(A...)> {
+    using Return = R;
+    using Args = std::tuple<std::decay_t<A>...>;
+};
+
+template <typename T>
+constexpr HostType TypeOf() {
+    if constexpr (std::is_same_v<T, bool>) {
+        return HostType::Bool;
+    } else if constexpr (std::is_same_v<T, int64_t>) {
+        return HostType::Int;
+    } else if constexpr (std::is_same_v<T, double>) {
+        return HostType::Float;
+    } else if constexpr (std::is_same_v<T, std::string_view> || std::is_same_v<T, std::string>) {
+        return HostType::String;
+    } else if constexpr (std::is_same_v<T, Value>) {
+        return HostType::Any;
+    } else {
+        static_assert(sizeof(T) == 0, "호스트 함수에 쓸 수 없는 C++ 타입이다");
+    }
+}
+
+// 컴파일러가 인자 타입을 검사했으므로(float 자리의 int 도 바꿔 넘긴다) 여기서는 꺼내기만 한다
+template <typename T>
+T FromValue(const Value& value) {
+    if constexpr (std::is_same_v<T, bool>) {
+        return value.boolean;
+    } else if constexpr (std::is_same_v<T, int64_t>) {
+        return value.integer;
+    } else if constexpr (std::is_same_v<T, double>) {
+        return value.number;
+    } else if constexpr (std::is_same_v<T, std::string_view>) {
+        return *value.string;
+    } else {
+        return value;
+    }
+}
+
+template <typename T>
+Value ToValue(T&& result, StringPool& strings) {
+    using U = std::decay_t<T>;
+    if constexpr (std::is_same_v<U, bool>) {
+        return Value::Bool(result);
+    } else if constexpr (std::is_same_v<U, int64_t>) {
+        return Value::Int(result);
+    } else if constexpr (std::is_same_v<U, double>) {
+        return Value::Float(result);
+    } else if constexpr (std::is_same_v<U, std::string> || std::is_same_v<U, std::string_view>) {
+        return Value::String(strings.Intern(result));
+    } else {
+        return result;
+    }
+}
+
+template <typename F, typename Args, size_t... I>
+auto Invoke(F& function, const HostCall& call, std::index_sequence<I...>) {
+    return function(FromValue<std::tuple_element_t<I, Args>>(call.args[I])...);
+}
+
+}  // namespace host_detail
+
+template <typename F>
+int Host::Bind(std::string name, F function) {
+    using Traits = host_detail::FunctionTraits<std::decay_t<F>>;
+    using Args = typename Traits::Args;
+    using Return = typename Traits::Return;
+    constexpr size_t kArity = std::tuple_size_v<Args>;
+
+    HostFunction entry;
+    entry.name = std::move(name);
+    [&]<size_t... I>(std::index_sequence<I...>) {
+        (entry.params.push_back(host_detail::TypeOf<std::tuple_element_t<I, Args>>()), ...);
+    }(std::make_index_sequence<kArity>{});
+    if constexpr (!std::is_void_v<Return>) {
+        entry.returns = host_detail::TypeOf<std::decay_t<Return>>();
+    }
+    entry.callback = [function](HostCall& call) mutable -> std::optional<std::string> {
+        if constexpr (std::is_void_v<Return>) {
+            host_detail::Invoke<F, Args>(function, call, std::make_index_sequence<kArity>{});
+        } else {
+            call.result =
+                host_detail::ToValue(host_detail::Invoke<F, Args>(function, call, std::make_index_sequence<kArity>{}),
+                                     call.strings);
+        }
+        return std::nullopt;
+    };
+    return Add(std::move(entry));
+}
+
+const char* HostTypeName(HostType type);
+
+}  // namespace loom

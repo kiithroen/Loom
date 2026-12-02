@@ -1,0 +1,22 @@
+// 호스트 함수 호출은 CALLHOST 다. 인자 타입은 부르는 쪽에서 맞춘다
+int n = 3;
+float f = 2.5;
+// float 인자에 정수 상수: 실수 상수로 넣는다(검사 없음)
+float a = Max(f, 1);
+// float 인자에 int 변수: CHECK 가 실수로 바꾼다. 바뀌는 것은 인자 레지스터라 n 은 그대로다
+float b = Min(n, f);
+// 반환 타입을 안다: int 를 돌려주는 Floor 는 int 변수에 바로 넣는다
+int c = Floor(f);
+// Any 인자는 검사하지 않는다
+print(n);
+// 가변 인자: 첫 인자만 string 이고 나머지는 아무 값이다
+Log("{0} {1}", n, f);
+Log("인자 없음");
+---
+// 타입을 모르는 값(Any 를 돌려주는 Echo)을 타입을 적은 인자에 넘기면 CHECK 를 낸다
+var x = Echo(1.5);
+float y = Abs(x);
+// 결과를 바로 돌려주면 결과 자리에서 인자를 놓는다(MOVE 없음)
+float Twice(float v) { return Max(v, v) * 2; }
+float z = Twice(n2());
+int n2() { return 4; }

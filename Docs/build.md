@@ -28,7 +28,7 @@
 | `Lexer` | `.tokens` | `loom tokens` 와 같은 토큰 덤프 |
 | `Parser` | `.ast` | `loom ast` 와 같은 S-식 덤프 |
 | `Compiler` | `.dis` | `loom dis` 와 같은 디스어셈블(프로그램 하나) |
-| `Vm` | `.out` | `loom run --no-fold` 와 같은 실행 결과(`print` 한 값, 돌려준 값, 오류). 상수 식도 VM 이 계산한다 |
+| `Vm` | `.out` | `loom run --no-fold` 와 같은 실행 결과(`print`·`Log` 가 찍은 줄, 돌려준 값, 오류). 상수 식도 VM 이 계산한다 |
 | `Vm(접기)` | `.out` | 같은 파일을 상수 접기를 켜고 돌려 **같은 기대 파일**과 견준다. 접은 결과가 실행 결과와 같은지 본다. `--update` 때 기대 파일을 쓰지 않는다 |
 
 ## 폴더

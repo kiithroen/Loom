@@ -1,0 +1,22 @@
+#pragma once
+
+#include <optional>
+#include <span>
+#include <string>
+#include <string_view>
+
+#include "Loom/Host.h"
+
+namespace loom {
+
+// 어느 호스트에나 거는 표준 함수. 지금은 실수 수학뿐이다(인자와 반환이 float 다. int 를 넘기면 실수로 바뀐다)
+//   Abs(x)  Min(a, b)  Max(a, b)  Clamp(x, lo, hi)  Sqrt(x)        → float
+//   Floor(x)  Round(x)                                            → int
+void AddStandardLibrary(Host& host);
+
+// C# 의 string.Format 처럼 "{0}" 자리에 args[0] 을 넣어 out 에 쓴다. "{{" 와 "}}" 는 중괄호 하나다.
+// 값은 ToDisplayString 으로 찍는다(문자열은 따옴표 없이). 잘못된 포맷이면 오류 메시지를 돌려준다.
+// VM 은 새 문자열을 만들지 않으므로, 포맷한 글은 호스트 함수가 바로 쓰고(로그·대사 출력) 스크립트에 돌려주지 않는다
+std::optional<std::string> FormatValues(std::string_view format, std::span<const Value> args, std::string& out);
+
+}  // namespace loom

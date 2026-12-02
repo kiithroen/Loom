@@ -5,8 +5,17 @@
 #include <string_view>
 
 #include "Loom/Compiler.h"
+#include "Loom/Host.h"
 
 namespace loom {
+
+// loom CLI 와 골든 테스트가 쓰는 호스트. 표준 함수(StdLib)에 테스트용 함수를 더한다.
+//   print(any)               값을 "종류 값" 으로 한 줄 찍는다("int 7", "string \"hi\"")
+//   Log(string, any...)      "{0}" 자리에 인자를 넣어 한 줄 찍는다
+//   Echo(any) → any          받은 값을 그대로 돌려준다. 컴파일 타임에 타입을 모르는 값을 만들 때 쓴다
+//   Assert(bool, string)     거짓이면 그 메시지로 런타임 오류를 낸다
+// 찍는 것은 out 에 쌓는다. out 이 nullptr 이면 버린다(컴파일만 할 때)
+void AddTestFunctions(Host& host, std::string* out);
 
 // loom CLI 와 골든 테스트가 쓰는 덤프. 원문을 프로그램(맨 바깥 문장들) 하나로 읽는다.
 // 오류는 "오류 줄:열 메시지" 로 찍는다. hadError 에 오류가 있었는지 남긴다
@@ -17,7 +26,7 @@ std::string DumpAst(std::string_view source, bool* hadError = nullptr);
 // loom dis: 프로그램 하나를 컴파일한 디스어셈블
 std::string DumpDisassembly(std::string_view source, bool* hadError = nullptr, const CompileOptions& options = {});
 
-// loom run: 프로그램을 돌려 print 한 값("int 7")과, nil 이 아니면 돌려준 값("반환 int 7")
+// loom run: 프로그램을 돌려 찍은 줄(print·Log)과, nil 이 아니면 돌려준 값("반환 int 7")
 std::string DumpRun(std::string_view source, bool* hadError = nullptr, const CompileOptions& options = {});
 
 // 원문에 "---" 만 있는 줄이 있으면 그 줄로 사례를 나눠 사례마다 dump 를 부르고, 출력을 "---" 줄로 이어 붙인다.

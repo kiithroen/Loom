@@ -2,6 +2,8 @@
 
 #include <format>
 #include <optional>
+#include <span>
+#include <stdexcept>
 #include <string>
 #include <vector>
 
@@ -19,7 +21,16 @@ struct Frame {
 
 }  // namespace
 
-RunResult Execute(const Module& module, const PrintSink& print) {
+RunResult Execute(const Module& module, const Host& host, StringPool& strings) {
+    // CALLHOST 는 번호로 부르니 컴파일한 호스트와 다른 호스트로 돌리면 엉뚱한 함수를 부른다
+    bool sameHost = module.hostNames.size() == host.Size();
+    for (size_t i = 0; sameHost && i < host.Size(); i++) {
+        sameHost = module.hostNames[i] == host.At(static_cast<int>(i)).name;
+    }
+    if (!sameHost) {
+        throw std::invalid_argument("컴파일할 때와 다른 호스트로 돌리려 한다");
+    }
+
     // 모든 함수의 레지스터가 이 배열 하나에 산다. 부를 때마다 위에 창을 하나 더 연다
     std::vector<Value> stack;
     std::vector<Frame> frames;
@@ -107,11 +118,16 @@ RunResult Execute(const Module& module, const PrintSink& print) {
                 }
                 break;
             }
-            case Op::Print:
-                if (print) {
-                    print(R[a]);
+            case Op::CallHost: {
+                // 인자 B 개가 R[A] 부터 놓여 있다. 복사하지 않고 그 칸들을 그대로 보여 준다. 결과는 R[A] 에 둔다.
+                // 호스트 함수는 C++ 함수라 프레임을 쌓지 않는다. 돌아오면 바로 다음 명령이다
+                HostCall call{std::span<const Value>(R + a, GetB(i)), Value::Nil(), strings};
+                error = host.At(GetC(i)).callback(call);
+                if (!error) {
+                    R[a] = call.result;
                 }
                 break;
+            }
             case Op::Return: {
                 // 결과는 이 함수의 r0 자리(= 부른 쪽의 CALL A)에 둔다. 부른 쪽은 거기서 결과를 읽는다
                 Value result = R[a];

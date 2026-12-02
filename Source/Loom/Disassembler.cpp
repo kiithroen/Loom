@@ -24,7 +24,15 @@ std::string DisassembleProto(const Proto& proto, const Module& module) {
                     operands = std::format("r{} r{}", GetA(i), GetB(i));
                 }
                 break;
-            case OpFormat::ABC: operands = std::format("r{} r{} r{}", GetA(i), GetB(i), GetC(i)); break;
+            case OpFormat::ABC:
+                // CALLHOST 의 B 는 인자 수, C 는 호스트 함수 번호다
+                if (op == Op::CallHost) {
+                    operands = std::format("r{} {} h{}", GetA(i), GetB(i), GetC(i));
+                    comment = "; " + module.hostNames[GetC(i)];
+                } else {
+                    operands = std::format("r{} r{} r{}", GetA(i), GetB(i), GetC(i));
+                }
+                break;
             case OpFormat::ABx:
                 // CALL 의 Bx 는 상수가 아니라 함수 번호다
                 if (op == Op::Call) {
