@@ -215,18 +215,21 @@ host.Add(std::move(moveTo));
 
 ## 표준 함수
 
-`AddStandardLibrary(host)` 가 거는 것. 지금은 실수 수학뿐이다.
+`AddStandardLibrary(host)` 가 거는 것.
 
 | 함수 | 타입 |
 |---|---|
 | `Abs(x)`, `Sqrt(x)` | `float → float` |
 | `Min(a, b)`, `Max(a, b)` | `float, float → float` |
 | `Clamp(x, lo, hi)` | `float, float, float → float` |
+| `AbsInt(x)` | `int → int` |
+| `MinInt(a, b)`, `MaxInt(a, b)` | `int, int → int` |
+| `ClampInt(x, lo, hi)` | `int, int, int → int` |
 | `Floor(x)`, `Round(x)` | `float → int`. `Round` 는 0 에서 먼 쪽으로 반올림한다(`2.5` → `3`) |
 | `Length(v)`, `Distance(a, b)`, `Dot(a, b)` | `vec2` 길이·거리·내적(`float`) |
 | `Normalize(v)` | `vec2 → vec2`. 길이가 0 에 가까우면 `(0.0, 0.0)` |
 
-인자가 `float` 라서 `int` 를 넘기면 실수로 바뀌고, 결과도 `float` 다. `int hp = Min(hp, 100);` 은 컴파일 오류다.
+실수판은 인자가 `float` 라서 `int` 를 넘기면 실수로 바뀌고, 결과도 `float` 다. `int hp = Min(hp, 100);` 은 컴파일 오류이므로 정수 결과가 필요하면 `MinInt`·`MaxInt`·`ClampInt`·`AbsInt` 를 쓴다.
 
 ## 테스트 호스트
 

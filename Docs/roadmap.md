@@ -6,7 +6,6 @@
 ## 다음 작업
 
 1. **스크립트 사용성 개선.** 실제 게임 스크립트 작성 마찰을 줄인다.
-   - **정수 수학 함수** (`Source/Loom/StdLib.cpp`): 정수판 함수 `AbsInt`·`MinInt`·`MaxInt`·`ClampInt`를 추가한다.
    - **`track` 블록 위치 완화** (`Source/Loom/Compiler.cpp`): `if`·`while`·`for`·일반 블록 안에서 `track` 블록과 합류를 허용한다(`watch`·함수·중첩 `track`은 금지 유지).
    - **현재 상태 확인** (`Docs/scripts.md`): `state == 상태이름`·`state != 상태이름` 비교식을 도입해 컴파일 타임에 상태 이름을 검사한다.
    - **`const` 선언과 `switch`**: 전역·스크립트·지역에서 타입을 명시하는 컴파일 타임 `const`를 구현하고, C# 스타일 `switch`(암시적 fallthrough 금지, 빈 `case` 묶기 허용, `int`·`string`·`bool` 상수 `case`)를 추가한다.

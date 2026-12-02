@@ -9,9 +9,10 @@
 
 namespace loom {
 
-// 어느 호스트에나 거는 표준 함수. 지금은 실수 수학뿐이다(인자와 반환이 float 다. int 를 넘기면 실수로 바뀐다)
+// 어느 호스트에나 거는 표준 함수
 //   Abs(x)  Min(a, b)  Max(a, b)  Clamp(x, lo, hi)  Sqrt(x)        → float
 //   Floor(x)  Round(x)                                            → int
+//   AbsInt(x)  MinInt(a, b)  MaxInt(a, b)  ClampInt(x, lo, hi)    → int
 void AddStandardLibrary(Host& host);
 
 // C# 의 string.Format 처럼 "{0}" 자리에 args[0] 을 넣어 out 에 쓴다. "{{" 와 "}}" 는 중괄호 하나다.

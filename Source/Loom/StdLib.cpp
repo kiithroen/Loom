@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <cmath>
 #include <format>
+#include <limits>
 
 namespace loom {
 
@@ -31,6 +32,14 @@ void AddStandardLibrary(Host& host) {
     });
     host.Bind("Dot", [](Vec2 a, Vec2 b) -> double {
         return static_cast<double>(a.x) * b.x + static_cast<double>(a.y) * b.y;
+    });
+    host.Bind("AbsInt", [](int64_t x) -> int64_t {
+        return x == std::numeric_limits<int64_t>::min() ? std::numeric_limits<int64_t>::max() : (x < 0 ? -x : x);
+    });
+    host.Bind("MinInt", [](int64_t a, int64_t b) -> int64_t { return std::min(a, b); });
+    host.Bind("MaxInt", [](int64_t a, int64_t b) -> int64_t { return std::max(a, b); });
+    host.Bind("ClampInt", [](int64_t x, int64_t lo, int64_t hi) -> int64_t {
+        return std::max(lo, std::min(x, hi));
     });
 }
 
