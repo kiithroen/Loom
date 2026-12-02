@@ -14,6 +14,8 @@
 | `build.bat --update` | 테스트 기대 파일을 지금 출력으로 다시 쓴다. 쓴 뒤 `git diff` 로 바뀐 줄을 눈으로 확인한다 |
 | `build-web.bat` | 처음이면 `build-web/` 에 Emscripten/Ninja 로 구성하고 Release 로 빌드한다 |
 | `build-android.bat` | `Android/` Gradle 래퍼로 `assembleDebug` 를 돌려 디버그 APK 를 만든다 |
+| `run.bat` | PC 샘플 게임을 실행한다(없으면 먼저 `build.bat`) |
+| `run-web.bat` | 웹 샘플 게임 로컬 서버를 띄우고 브라우저로 연다(없으면 먼저 `build-web.bat`, 기본 포트 `8000`) |
 
 산출물은 `build\Debug\loom.exe`(CLI), `build\Debug\loom_game.exe`(PC 샘플 게임), `build\Debug\loom_tests.exe`(테스트 러너), `build-web\loom_game.html`(웹 샘플 게임), `Android\app\build\outputs\apk\debug\app-debug.apk`(안드로이드 APK)다.
 
