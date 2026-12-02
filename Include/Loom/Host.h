@@ -104,6 +104,123 @@ private:
     std::vector<HostFunction> functions_;
 };
 
+// ---- HostTypeTraits: 엔진·커스텀 타입 바인딩 확장점 ----------------------------------------------------------------
+
+template <typename T, typename Enable = void>
+struct HostTypeTraits {
+    static constexpr bool kSupported = false;
+    static constexpr bool kCanReturn = false;
+};
+
+template <>
+struct HostTypeTraits<bool> {
+    static constexpr bool kSupported = true;
+    static constexpr bool kCanReturn = true;
+    static constexpr HostType kType = HostType::Bool;
+    static bool FromValue(const Value& v, const StringPool&) { return v.boolean; }
+    static Value ToValue(bool v, StringPool&) { return Value::Bool(v); }
+};
+
+template <>
+struct HostTypeTraits<int64_t> {
+    static constexpr bool kSupported = true;
+    static constexpr bool kCanReturn = true;
+    static constexpr HostType kType = HostType::Int;
+    static int64_t FromValue(const Value& v, const StringPool&) { return v.integer; }
+    static Value ToValue(int64_t v, StringPool&) { return Value::Int(v); }
+};
+
+template <>
+struct HostTypeTraits<double> {
+    static constexpr bool kSupported = true;
+    static constexpr bool kCanReturn = true;
+    static constexpr HostType kType = HostType::Float;
+    static double FromValue(const Value& v, const StringPool&) { return v.number; }
+    static Value ToValue(double v, StringPool&) { return Value::Float(v); }
+};
+
+template <>
+struct HostTypeTraits<std::string_view> {
+    static constexpr bool kSupported = true;
+    static constexpr bool kCanReturn = true;
+    static constexpr HostType kType = HostType::String;
+    static std::string_view FromValue(const Value& v, const StringPool& strings) { return strings.Get(v.stringId); }
+    static Value ToValue(std::string_view v, StringPool& strings) { return Value::String(strings.InternDynamic(v)); }
+};
+
+template <>
+struct HostTypeTraits<std::string> {
+    static constexpr bool kSupported = true;
+    static constexpr bool kCanReturn = true;
+    static constexpr HostType kType = HostType::String;
+    static std::string FromValue(const Value& v, const StringPool& strings) { return strings.GetString(v.stringId); }
+    static Value ToValue(const std::string& v, StringPool& strings) {
+        return Value::String(strings.InternDynamic(v));
+    }
+};
+
+template <>
+struct HostTypeTraits<ObjectHandle> {
+    static constexpr bool kSupported = true;
+    static constexpr bool kCanReturn = true;
+    static constexpr HostType kType = HostType::Object;
+    static ObjectHandle FromValue(const Value& v, const StringPool&) { return v.handle; }
+    static Value ToValue(ObjectHandle v, StringPool&) { return Value::Handle(v); }
+};
+
+template <>
+struct HostTypeTraits<Vec2> {
+    static constexpr bool kSupported = true;
+    static constexpr bool kCanReturn = true;
+    static constexpr HostType kType = HostType::Vec2;
+    static Vec2 FromValue(const Value& v, const StringPool&) { return v.vec2; }
+    static Value ToValue(Vec2 v, StringPool&) { return Value::Vec2(v); }
+};
+
+template <>
+struct HostTypeTraits<Vec3> {
+    static constexpr bool kSupported = true;
+    static constexpr bool kCanReturn = true;
+    static constexpr HostType kType = HostType::Vec3;
+    static Vec3 FromValue(const Value& v, const StringPool&) { return v.vec3; }
+    static Value ToValue(Vec3 v, StringPool&) { return Value::Vec3(v); }
+};
+
+template <>
+struct HostTypeTraits<Vec4> {
+    static constexpr bool kSupported = true;
+    static constexpr bool kCanReturn = true;
+    static constexpr HostType kType = HostType::Vec4;
+    static Vec4 FromValue(const Value& v, const StringPool&) { return v.vec4; }
+    static Value ToValue(Vec4 v, StringPool&) { return Value::Vec4(v); }
+};
+
+template <>
+struct HostTypeTraits<Quat> {
+    static constexpr bool kSupported = true;
+    static constexpr bool kCanReturn = true;
+    static constexpr HostType kType = HostType::Quat;
+    static Quat FromValue(const Value& v, const StringPool&) { return v.quat; }
+    static Value ToValue(Quat v, StringPool&) { return Value::Quat(v); }
+};
+
+template <>
+struct HostTypeTraits<Color> {
+    static constexpr bool kSupported = true;
+    static constexpr bool kCanReturn = true;
+    static constexpr HostType kType = HostType::Color;
+    static Color FromValue(const Value& v, const StringPool&) { return v.color; }
+    static Value ToValue(Color v, StringPool&) { return Value::Color(v); }
+};
+
+template <>
+struct HostTypeTraits<Value> {
+    static constexpr bool kSupported = true;
+    static constexpr bool kCanReturn = false;
+    static constexpr HostType kType = HostType::Any;
+    static Value FromValue(const Value& v, const StringPool&) { return v; }
+};
+
 // ---- Bind 의 속: C++ 타입과 스크립트 값을 잇는다 ------------------------------------------------------------------
 
 namespace host_detail {
@@ -126,87 +243,20 @@ struct FunctionTraits<R (*)(A...)> {
 
 template <typename T>
 constexpr HostType TypeOf() {
-    if constexpr (std::is_same_v<T, bool>) {
-        return HostType::Bool;
-    } else if constexpr (std::is_same_v<T, int64_t>) {
-        return HostType::Int;
-    } else if constexpr (std::is_same_v<T, double>) {
-        return HostType::Float;
-    } else if constexpr (std::is_same_v<T, std::string_view> || std::is_same_v<T, std::string>) {
-        return HostType::String;
-    } else if constexpr (std::is_same_v<T, ObjectHandle>) {
-        return HostType::Object;
-    } else if constexpr (std::is_same_v<T, Vec2>) {
-        return HostType::Vec2;
-    } else if constexpr (std::is_same_v<T, Vec3>) {
-        return HostType::Vec3;
-    } else if constexpr (std::is_same_v<T, Vec4>) {
-        return HostType::Vec4;
-    } else if constexpr (std::is_same_v<T, Quat>) {
-        return HostType::Quat;
-    } else if constexpr (std::is_same_v<T, Color>) {
-        return HostType::Color;
-    } else if constexpr (std::is_same_v<T, Value>) {
-        return HostType::Any;
-    } else {
-        static_assert(sizeof(T) == 0, "호스트 함수에 쓸 수 없는 C++ 타입이다");
-    }
+    using U = std::decay_t<T>;
+    static_assert(HostTypeTraits<U>::kSupported, "호스트 함수에 쓸 수 없는 C++ 타입이다");
+    return HostTypeTraits<U>::kType;
 }
 
 // 컴파일러가 인자 타입을 검사했으므로(float 자리의 int 도 바꿔 넘긴다) 여기서는 꺼내기만 한다
 template <typename T>
 T FromValue(const Value& value, const StringPool& strings) {
-    if constexpr (std::is_same_v<T, bool>) {
-        return value.boolean;
-    } else if constexpr (std::is_same_v<T, int64_t>) {
-        return value.integer;
-    } else if constexpr (std::is_same_v<T, double>) {
-        return value.number;
-    } else if constexpr (std::is_same_v<T, std::string_view>) {
-        return strings.Get(value.stringId);
-    } else if constexpr (std::is_same_v<T, std::string>) {
-        return strings.GetString(value.stringId);
-    } else if constexpr (std::is_same_v<T, ObjectHandle>) {
-        return value.handle;
-    } else if constexpr (std::is_same_v<T, Vec2>) {
-        return value.vec2;
-    } else if constexpr (std::is_same_v<T, Vec3>) {
-        return value.vec3;
-    } else if constexpr (std::is_same_v<T, Vec4>) {
-        return value.vec4;
-    } else if constexpr (std::is_same_v<T, Quat>) {
-        return value.quat;
-    } else if constexpr (std::is_same_v<T, Color>) {
-        return value.color;
-    } else {
-        return value;
-    }
+    return HostTypeTraits<std::decay_t<T>>::FromValue(value, strings);
 }
 
 template <typename T>
 Value ToValue(T&& result, StringPool& strings) {
-    using U = std::decay_t<T>;
-    if constexpr (std::is_same_v<U, bool>) {
-        return Value::Bool(result);
-    } else if constexpr (std::is_same_v<U, int64_t>) {
-        return Value::Int(result);
-    } else if constexpr (std::is_same_v<U, double>) {
-        return Value::Float(result);
-    } else if constexpr (std::is_same_v<U, ObjectHandle>) {
-        return Value::Handle(result);
-    } else if constexpr (std::is_same_v<U, loom::Vec2>) {
-        return Value::Vec2(result);
-    } else if constexpr (std::is_same_v<U, loom::Vec3>) {
-        return Value::Vec3(result);
-    } else if constexpr (std::is_same_v<U, loom::Vec4>) {
-        return Value::Vec4(result);
-    } else if constexpr (std::is_same_v<U, loom::Quat>) {
-        return Value::Quat(result);
-    } else if constexpr (std::is_same_v<U, loom::Color>) {
-        return Value::Color(result);
-    } else {
-        return Value::String(strings.InternDynamic(result));
-    }
+    return HostTypeTraits<std::decay_t<T>>::ToValue(std::forward<T>(result), strings);
 }
 
 template <typename F, typename Args, bool HasSelf, size_t... I>

@@ -36,6 +36,42 @@ namespace fs = std::filesystem;
 
 namespace {
 
+struct CustomVec3 {
+    float x = 0.0f;
+    float y = 0.0f;
+    float z = 0.0f;
+};
+
+struct CustomText {
+    std::string value;
+};
+
+}  // namespace
+
+namespace loom {
+
+template <>
+struct HostTypeTraits<CustomVec3> {
+    static constexpr bool kSupported = true;
+    static constexpr bool kCanReturn = true;
+    static constexpr HostType kType = HostType::Vec3;
+    static CustomVec3 FromValue(const Value& v, const StringPool&) { return {v.vec3.x, v.vec3.y, v.vec3.z}; }
+    static Value ToValue(const CustomVec3& v, StringPool&) { return Value::Vec3(v.x, v.y, v.z); }
+};
+
+template <>
+struct HostTypeTraits<CustomText> {
+    static constexpr bool kSupported = true;
+    static constexpr bool kCanReturn = true;
+    static constexpr HostType kType = HostType::String;
+    static CustomText FromValue(const Value& v, const StringPool& s) { return {s.GetString(v.stringId)}; }
+    static Value ToValue(const CustomText& v, StringPool& s) { return Value::String(s.InternDynamic(v.value)); }
+};
+
+}  // namespace loom
+
+namespace {
+
 struct Suite {
     const char* folder;     // Tests 아래 폴더
     const char* extension;  // 기대 파일 확장자
@@ -1139,6 +1175,47 @@ script Bot {
         }
         return true;
     };
+
+    auto TestHostTypeTraits = [](std::string& reason) -> bool {
+        loom::Host host;
+        host.Bind("AddCustomVec", [](CustomVec3 a, CustomVec3 b) -> CustomVec3 {
+            return {a.x + b.x, a.y + b.y, a.z + b.z};
+        });
+        host.Property("Origin", []() -> CustomVec3 { return {1.0f, 2.0f, 3.0f}; });
+        host.ObjectProperty("Label", [](loom::ObjectHandle) -> CustomText { return {"unit"}; });
+        host.ObjectBind("Greet", [](loom::ObjectHandle, CustomText prefix) -> CustomText {
+            return {prefix.value + ":ok"};
+        });
+
+        const char* source = R"(
+script S {
+    initial state Idle {
+        enter {
+            vec3 v = AddCustomVec(Origin, vec3(4, 5, 6));
+            string a = self.Label;
+            string b = self.Greet(a);
+            if (v.x != 5.0 || v.y != 7.0 || v.z != 9.0 || b != "unit:ok") {
+                return;
+            }
+        }
+    }
+}
+)";
+        loom::StringPool strings;
+        loom::CompileResult compiled = loom::CompileSource(source, strings, host);
+        if (!compiled.module) {
+            reason = "HostTypeTraits 테스트 컴파일 실패";
+            return false;
+        }
+        loom::Scheduler sched(*compiled.module, host, strings);
+        sched.SpawnScript("S");
+        sched.Tick();
+        if (!sched.TakeErrors().empty()) {
+            reason = "HostTypeTraits 테스트 런타임 오류";
+            return false;
+        }
+        return true;
+    };
     std::string apiReason;
     if (TestHostAndSchedulerApi(apiReason)) {
         std::printf("PASS   Api/host_and_scheduler\n");
@@ -1207,6 +1284,13 @@ script Bot {
         passed++;
     } else {
         std::printf("FAIL   Api/bytecode_serialization (%s)\n", apiReason.c_str());
+        failed++;
+    }
+    if (TestHostTypeTraits(apiReason)) {
+        std::printf("PASS   Api/host_type_traits\n");
+        passed++;
+    } else {
+        std::printf("FAIL   Api/host_type_traits (%s)\n", apiReason.c_str());
         failed++;
     }
     std::string gameReason;

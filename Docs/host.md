@@ -285,3 +285,11 @@ host.Add(std::move(moveTo));
 | 것 | 언제 |
 |---|---|
 | 오버로드(같은 이름, 다른 인자 타입. 정수용 `Min`) | 정하지 않았다 |
+
+## 커스텀 타입 바인딩 (`HostTypeTraits<T>`)
+
+`loom::HostTypeTraits<T>` 를 특수화하면 엔진의 자체 벡터·문자열 타입(`FVector`, `FString` 등)을 래퍼 없이 `Bind`, `Property`, `ObjectBind`, `ObjectProperty` 에 바로 쓸 수 있다.
+
+- `kSupported`, `kCanReturn`, `kType` (`HostType`)
+- `FromValue(const Value&, const StringPool&)`
+- `ToValue(const T&, StringPool&)`
