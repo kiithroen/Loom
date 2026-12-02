@@ -75,6 +75,14 @@ void Write(const Expr& e, std::string& out) {
             Write(*e.right, out);
             out += ")";
             return;
+        case ExprKind::Vec2:
+            out += "(vec2";
+            for (const ExprPtr& arg : e.args) {
+                out += " ";
+                Write(*arg, out);
+            }
+            out += ")";
+            return;
     }
 }
 

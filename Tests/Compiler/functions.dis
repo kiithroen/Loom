@@ -76,7 +76,7 @@
 == 함수 f1 Hello(인자 0)
 레지스터 1, 상수 1
 0000  34:11  LOADK     r0 k0       ; "hello"
-0001  34:10  CALLHOST  r0 h7       ; print
+0001  34:10  CALLHOST  r0 h11      ; print
 0002  33:6   LOADNIL   r0
 0003  33:6   RETURN    r0
 ---

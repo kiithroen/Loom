@@ -39,6 +39,7 @@ host.Bind("print", [&](Value v) { ... });                             // void pr
 | `double` | `float` |
 | `std::string_view`·`std::string`(인자), `std::string`·`std::string_view`(반환) | `string` |
 | `ObjectHandle` | `object` |
+| `Vec2` | `vec2` |
 | `Value`(인자만) | 아무 값(`Any`) |
 | `HostSelf`(첫 인자만, 스크립트 인자 아님) | 호출한 트랙의 `call.self` |
 | `void`(반환) | `void` |
@@ -222,6 +223,8 @@ host.Add(std::move(moveTo));
 | `Min(a, b)`, `Max(a, b)` | `float, float → float` |
 | `Clamp(x, lo, hi)` | `float, float, float → float` |
 | `Floor(x)`, `Round(x)` | `float → int`. `Round` 는 0 에서 먼 쪽으로 반올림한다(`2.5` → `3`) |
+| `Length(v)`, `Distance(a, b)`, `Dot(a, b)` | `vec2` 길이·거리·내적(`float`) |
+| `Normalize(v)` | `vec2 → vec2`. 길이가 0 에 가까우면 `(0.0, 0.0)` |
 
 인자가 `float` 라서 `int` 를 넘기면 실수로 바뀌고, 결과도 `float` 다. `int hp = Min(hp, 100);` 은 컴파일 오류다.
 

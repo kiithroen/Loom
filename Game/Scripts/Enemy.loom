@@ -5,9 +5,8 @@ script Enemy
     float attackRange = 1.4;
     float patrolSpeed = 2.2;
     float chaseSpeed = 3.6;
-    float patrolX = 11.5;
-    float patrolY1 = 3.5;
-    float patrolY2 = 8.5;
+    vec2 patrolA = vec2(11.5, 3.5);
+    vec2 patrolB = vec2(11.5, 8.5);
     object ally = nil;
 
     on Hit(int damage)
@@ -25,16 +24,16 @@ script Enemy
         {
             while (true)
             {
-                WaitMoveTo(patrolX, patrolY1, patrolSpeed);
+                WaitMoveTo(patrolA, patrolSpeed);
                 wait 0.4s;
-                WaitMoveTo(patrolX, patrolY2, patrolSpeed);
+                WaitMoveTo(patrolB, patrolSpeed);
                 wait 0.4s;
             }
         }
 
         update
         {
-            if (IsWithin(PlayerDist, aggroRange))
+            if (IsWithin(Distance(Pos, PlayerPos), aggroRange))
             {
                 go Chase;
             }
@@ -59,11 +58,12 @@ script Enemy
 
         update
         {
-            if (IsWithin(PlayerDist, attackRange))
+            float dist = Distance(Pos, PlayerPos);
+            if (IsWithin(dist, attackRange))
             {
                 go Attack;
             }
-            else if (IsBeyond(PlayerDist, leashRange))
+            else if (IsBeyond(dist, leashRange))
             {
                 go Patrol;
             }

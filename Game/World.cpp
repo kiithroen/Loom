@@ -53,23 +53,16 @@ World::World() {
 void World::RegisterHost() {
     loom::AddStandardLibrary(host_);
 
-    host_.Property("X", [this](loom::HostSelf self) -> double {
+    host_.Property("Pos", [this](loom::HostSelf self) -> loom::Vec2 {
         const Enemy* enemy = FindEnemyByInstance(self.id);
-        return enemy ? static_cast<double>(enemy->x) : 0.0;
-    });
-    host_.Property("Y", [this](loom::HostSelf self) -> double {
-        const Enemy* enemy = FindEnemyByInstance(self.id);
-        return enemy ? static_cast<double>(enemy->y) : 0.0;
+        return enemy ? loom::Vec2{enemy->x, enemy->y} : loom::Vec2{};
     });
     host_.Property("Hp", [this](loom::HostSelf self) -> int64_t {
         const Enemy* enemy = FindEnemyByInstance(self.id);
         return enemy ? static_cast<int64_t>(enemy->hp) : 0;
     });
-    host_.Property("PlayerX", [this](loom::HostSelf) -> double { return static_cast<double>(player_.x); });
-    host_.Property("PlayerY", [this](loom::HostSelf) -> double { return static_cast<double>(player_.y); });
-    host_.Property("PlayerDist", [this](loom::HostSelf self) -> double {
-        const Enemy* enemy = FindEnemyByInstance(self.id);
-        return enemy ? static_cast<double>(Distance(enemy->x, enemy->y, player_.x, player_.y)) : 0.0;
+    host_.Property("PlayerPos", [this](loom::HostSelf) -> loom::Vec2 {
+        return {player_.x, player_.y};
     });
 
     host_.Bind("MoveTowardPlayer", [this](loom::HostSelf self, double speed) {
@@ -173,7 +166,7 @@ void World::RegisterHost() {
 
     loom::HostFunction waitMoveTo{
         "WaitMoveTo",
-        {loom::HostType::Float, loom::HostType::Float, loom::HostType::Float},
+        {loom::HostType::Vec2, loom::HostType::Float},
         false,
         std::nullopt,
         [this](loom::HostCall& call) -> std::optional<std::string> {
@@ -182,9 +175,9 @@ void World::RegisterHost() {
             if (!enemy) {
                 return std::nullopt;
             }
-            float tx = static_cast<float>(call.args[0].number);
-            float ty = static_cast<float>(call.args[1].number);
-            float speed = static_cast<float>(call.args[2].number);
+            float tx = call.args[0].vec2.x;
+            float ty = call.args[0].vec2.y;
+            float speed = static_cast<float>(call.args[1].number);
             if (speed <= 0.0f || Distance(enemy->x, enemy->y, tx, ty) <= kArrivalEpsilon) {
                 enemy->hasMoveTarget = false;
                 enemy->arrived = true;
@@ -328,10 +321,9 @@ void World::Reset() {
     }
     scheduler_ = std::make_unique<loom::Scheduler>(*module_, host_, strings_);
 
-    const std::array<loom::FieldInit, 3> enemy0Fields = {{
-        {"patrolX", loom::Value::Float(11.5)},
-        {"patrolY1", loom::Value::Float(3.5)},
-        {"patrolY2", loom::Value::Float(8.5)},
+    const std::array<loom::FieldInit, 2> enemy0Fields = {{
+        {"patrolA", loom::Value::Vec2(11.5f, 3.5f)},
+        {"patrolB", loom::Value::Vec2(11.5f, 8.5f)},
     }};
     auto spawn0 = scheduler_->SpawnScript("Enemy", enemy0Fields);
     enemies_[0].instance = spawn0.instance;
@@ -339,10 +331,9 @@ void World::Reset() {
         runtimeErrors_.push_back({1, 1, spawn0.error});
     }
 
-    const std::array<loom::FieldInit, 6> enemy1Fields = {{
-        {"patrolX", loom::Value::Float(13.5)},
-        {"patrolY1", loom::Value::Float(1.5)},
-        {"patrolY2", loom::Value::Float(4.5)},
+    const std::array<loom::FieldInit, 5> enemy1Fields = {{
+        {"patrolA", loom::Value::Vec2(13.5f, 1.5f)},
+        {"patrolB", loom::Value::Vec2(13.5f, 4.5f)},
         {"patrolSpeed", loom::Value::Float(3.0)},
         {"aggroRange", loom::Value::Float(3.5)},
         {"ally", loom::Value::Handle(scheduler_->HandleOf(enemies_[0].instance))},

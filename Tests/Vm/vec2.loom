@@ -1,0 +1,23 @@
+// 기본값, 생성, 멤버, 사칙, 단항, 복합 대입, 비교, 표준 함수
+vec2 zero;
+print(zero);
+vec2 a = vec2(1, 2);
+vec2 b = vec2(3, 6);
+print(a.x);
+print(a.y);
+print(a + b);
+print(b - a);
+print(a * 2);
+print(2 * a);
+print(b / 2);
+print(-a);
+a += vec2(4, 3);
+print(a);
+print(a == vec2(5, 5));
+print(a != b);
+print(Length(vec2(3, 4)));
+print(Distance(vec2(1, 2), vec2(4, 6)));
+print(Normalize(vec2(3, 4)));
+print(Normalize(vec2(0, 0)));
+print(Dot(vec2(1, 2), vec2(3, 4)));
+Log("pos={0}", vec2(1.5, -2.5));

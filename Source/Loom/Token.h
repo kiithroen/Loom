@@ -23,7 +23,7 @@ namespace loom {
     /* 키워드: 흐름과 대기 */                                                                      \
     X(KwSignal) X(KwEmit) X(KwWait) X(KwUntil) X(KwWatch) X(KwGo)                                  \
     /* 키워드: 선언과 타입 */                                                                      \
-    X(KwConst) X(KwVar) X(KwInt) X(KwFloat) X(KwBool) X(KwString) X(KwObject) X(KwVoid)          \
+    X(KwConst) X(KwVar) X(KwInt) X(KwFloat) X(KwBool) X(KwString) X(KwObject) X(KwVec2) X(KwVoid) \
     /* 키워드: 제어문 */                                                                           \
     X(KwIf) X(KwElse) X(KwWhile) X(KwFor) X(KwReturn) X(KwBreak) X(KwContinue)                     \
     /* 키워드: 값 */                                                                               \

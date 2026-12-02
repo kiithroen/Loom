@@ -216,6 +216,40 @@ TrackState Track::Resume(const Host& host, StringPool& strings) {
             case Op::ModF: R[a] = Value::Float(FloatMod(R[GetB(i)].number, R[GetC(i)].number)); break;
             case Op::NegI: R[a] = Value::Int(IntNeg(R[GetB(i)].integer)); break;
             case Op::NegF: R[a] = Value::Float(-R[GetB(i)].number); break;
+            case Op::NegV: {
+                const Vec2& v = R[GetB(i)].vec2;
+                R[a] = Value::Vec2(-v.x, -v.y);
+                break;
+            }
+            case Op::MakeVec2:
+                R[a] = Value::Vec2(static_cast<float>(R[GetB(i)].number), static_cast<float>(R[GetC(i)].number));
+                break;
+            case Op::GetX: R[a] = Value::Float(static_cast<double>(R[GetB(i)].vec2.x)); break;
+            case Op::GetY: R[a] = Value::Float(static_cast<double>(R[GetB(i)].vec2.y)); break;
+            case Op::AddV: {
+                const Vec2& lhs = R[GetB(i)].vec2;
+                const Vec2& rhs = R[GetC(i)].vec2;
+                R[a] = Value::Vec2(lhs.x + rhs.x, lhs.y + rhs.y);
+                break;
+            }
+            case Op::SubV: {
+                const Vec2& lhs = R[GetB(i)].vec2;
+                const Vec2& rhs = R[GetC(i)].vec2;
+                R[a] = Value::Vec2(lhs.x - rhs.x, lhs.y - rhs.y);
+                break;
+            }
+            case Op::MulVS: {
+                const Vec2& v = R[GetB(i)].vec2;
+                float s = static_cast<float>(R[GetC(i)].number);
+                R[a] = Value::Vec2(v.x * s, v.y * s);
+                break;
+            }
+            case Op::DivVS: {
+                const Vec2& v = R[GetB(i)].vec2;
+                float s = static_cast<float>(R[GetC(i)].number);
+                R[a] = Value::Vec2(v.x / s, v.y / s);
+                break;
+            }
             case Op::Not: R[a] = Value::Bool(!R[GetB(i)].boolean); break;
             case Op::Eq: R[a] = Value::Bool(ValuesEqual(R[GetB(i)], R[GetC(i)])); break;
             case Op::Ne: R[a] = Value::Bool(!ValuesEqual(R[GetB(i)], R[GetC(i)])); break;

@@ -54,6 +54,22 @@ std::optional<std::string> EvaluateBinary(Op op, const Value& a, const Value& b,
         case Op::MulF: out = Value::Float(a.number * b.number); return std::nullopt;
         case Op::DivF: out = Value::Float(a.number / b.number); return std::nullopt;
         case Op::ModF: out = Value::Float(FloatMod(a.number, b.number)); return std::nullopt;
+        case Op::AddV:
+            out = Value::Vec2(a.vec2.x + b.vec2.x, a.vec2.y + b.vec2.y);
+            return std::nullopt;
+        case Op::SubV:
+            out = Value::Vec2(a.vec2.x - b.vec2.x, a.vec2.y - b.vec2.y);
+            return std::nullopt;
+        case Op::MulVS: {
+            float s = static_cast<float>(b.number);
+            out = Value::Vec2(a.vec2.x * s, a.vec2.y * s);
+            return std::nullopt;
+        }
+        case Op::DivVS: {
+            float s = static_cast<float>(b.number);
+            out = Value::Vec2(a.vec2.x / s, a.vec2.y / s);
+            return std::nullopt;
+        }
         case Op::LtI: out = Value::Bool(a.integer < b.integer); return std::nullopt;
         case Op::LeI: out = Value::Bool(a.integer <= b.integer); return std::nullopt;
         case Op::LtF: out = Value::Bool(a.number < b.number); return std::nullopt;
@@ -68,6 +84,7 @@ std::optional<std::string> EvaluateUnary(Op op, const Value& v, Value& out) {
     switch (op) {
         case Op::NegI: out = Value::Int(IntNeg(v.integer)); break;
         case Op::NegF: out = Value::Float(-v.number); break;
+        case Op::NegV: out = Value::Vec2(-v.vec2.x, -v.vec2.y); break;
         case Op::Not: out = Value::Bool(!v.boolean); break;
         default: throw std::logic_error("단항 연산 명령이 아니다");
     }

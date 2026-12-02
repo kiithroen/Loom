@@ -17,7 +17,7 @@ namespace {
 
 // 식의 컴파일 타임 타입. 모든 식은 컴파일 타임에 타입이 정해진다(정적 타입).
 // Any 는 식의 타입이 아니라 호스트 함수의 인자 자리에만 있다. 아무 값이나 받는다는 뜻이다(print, Log)
-enum class StaticType { Nil, Bool, Int, Float, String, Object, Any };
+enum class StaticType { Nil, Bool, Int, Float, String, Object, Vec2, Any };
 
 const char* StaticTypeName(StaticType type) {
     switch (type) {
@@ -27,6 +27,7 @@ const char* StaticTypeName(StaticType type) {
         case StaticType::Float: return "float";
         case StaticType::String: return "string";
         case StaticType::Object: return "object";
+        case StaticType::Vec2: return "vec2";
         case StaticType::Any: return "아무 값";
     }
     return "?";
@@ -40,6 +41,7 @@ StaticType DeclaredType(TokenKind keyword) {
         case TokenKind::KwBool: return StaticType::Bool;
         case TokenKind::KwString: return StaticType::String;
         case TokenKind::KwObject: return StaticType::Object;
+        case TokenKind::KwVec2: return StaticType::Vec2;
         default: return StaticType::Nil;
     }
 }
@@ -52,6 +54,7 @@ StaticType FromHostType(HostType type) {
         case HostType::Float: return StaticType::Float;
         case HostType::String: return StaticType::String;
         case HostType::Object: return StaticType::Object;
+        case HostType::Vec2: return StaticType::Vec2;
         case HostType::Any: return StaticType::Any;
     }
     return StaticType::Any;
@@ -66,6 +69,7 @@ ValueType ToValueType(StaticType type) {
         case StaticType::Float: return ValueType::Float;
         case StaticType::String: return ValueType::String;
         case StaticType::Object: return ValueType::Handle;
+        case StaticType::Vec2: return ValueType::Vec2;
         default: return ValueType::Nil;
     }
 }
@@ -136,6 +140,16 @@ struct TypedBinary {
 // 수끼리 섞이면(int + float) float 명령을 고르고 int 쪽을 float 로 바꿔 넣는다. 정수끼리면 int 명령이다.
 // EQ·NE 는 종류 표시를 보고 비교하므로(1 == 1.0 도 된다) 바꾸지 않는다
 TypedBinary SelectBinary(TokenKind kind, StaticType left, StaticType right) {
+    if (left == StaticType::Vec2 && right == StaticType::Vec2 &&
+        (kind == TokenKind::Plus || kind == TokenKind::Minus)) {
+        return {kind == TokenKind::Plus ? Op::AddV : Op::SubV, false, StaticType::Vec2, StaticType::Vec2};
+    }
+    if (left == StaticType::Vec2 && IsNumber(right) && (kind == TokenKind::Star || kind == TokenKind::Slash)) {
+        return {kind == TokenKind::Star ? Op::MulVS : Op::DivVS, false, StaticType::Vec2, StaticType::Float};
+    }
+    if (IsNumber(left) && right == StaticType::Vec2 && kind == TokenKind::Star) {
+        return {Op::MulVS, true, StaticType::Float, StaticType::Vec2};
+    }
     BinaryOp binary = *BinaryOperator(kind);
     if (binary.intOp == binary.floatOp) {
         return {binary.intOp, binary.swap, left, right};
@@ -534,6 +548,7 @@ private:
             case StaticType::Bool: return Value::Bool(false);
             case StaticType::String: return Value::String(strings_.Intern(""));
             case StaticType::Object: return Value::Handle(ObjectHandle::Null());
+            case StaticType::Vec2: return Value::Vec2(0.0f, 0.0f);
             default: return Value::Nil();
         }
     }
@@ -1138,6 +1153,7 @@ private:
             case StaticType::Bool: Emit(EncodeABC(Op::LoadBool, local.reg, 0, 0), at); return;
             case StaticType::String: LoadConstant(Value::String(strings_.Intern("")), local.reg, at); return;
             case StaticType::Object: LoadConstant(Value::Handle(ObjectHandle::Null()), local.reg, at); return;
+            case StaticType::Vec2: LoadConstant(Value::Vec2(0.0f, 0.0f), local.reg, at); return;
             default: Emit(EncodeABC(Op::LoadNil, local.reg, 0, 0), at); return;
         }
     }
@@ -1159,8 +1175,10 @@ private:
             return;
         }
         // x += e  →  ADD x x e. 결과가 x 에 들어가야 한다(int 변수에 += 0.5 는 오류)
-        CheckAssignable(place.type, BinaryType(s.token, place.type, TypeOf(*s.value)), s.token);
-        TypedBinary binary = SelectBinary(CompoundBase(s.token.kind), place.type, TypeOf(*s.value));
+        Token opToken = s.token;
+        opToken.kind = CompoundBase(s.token.kind);
+        CheckAssignable(place.type, BinaryType(opToken, place.type, TypeOf(*s.value)), s.token);
+        TypedBinary binary = SelectBinary(opToken.kind, place.type, TypeOf(*s.value));
         int mark = freeRegister_;
         int reg = place.local ? place.local->reg : LoadField(*place.field, s.token);
         int value = OperandAs(*s.value, binary.rightAs);
@@ -1441,7 +1459,7 @@ private:
                     }
                     return StaticType::Bool;
                 }
-                if (!IsNumber(operand)) {
+                if (!IsNumber(operand) && operand != StaticType::Vec2) {
                     Fail(e.token, std::format("계산할 수 없다: -{}", StaticTypeName(operand)));
                 }
                 return operand;
@@ -1493,7 +1511,28 @@ private:
                     Fail(e.token, "self 는 스크립트 안에서만 쓸 수 있다");
                 }
                 return StaticType::Object;
-            case ExprKind::Member: Fail(e.token, "멤버 접근은 아직 지원하지 않는다");
+            case ExprKind::Vec2: {
+                if (e.args.size() != 2) {
+                    Fail(e.token, std::format("vec2 는 인자를 2개 받는다(받은 수: {})", e.args.size()));
+                }
+                for (const ExprPtr& arg : e.args) {
+                    StaticType t = TypeOf(*arg);
+                    if (!IsNumber(t)) {
+                        Fail(arg->token, std::format("vec2 성분은 수여야 한다(받은 값: {})", StaticTypeName(t)));
+                    }
+                }
+                return StaticType::Vec2;
+            }
+            case ExprKind::Member: {
+                StaticType obj = TypeOf(*e.left);
+                if (obj != StaticType::Vec2) {
+                    Fail(e.token, std::format("{} 에서는 멤버에 접근할 수 없다", StaticTypeName(obj)));
+                }
+                if (e.token.text != "x" && e.token.text != "y") {
+                    Fail(e.token, std::format("vec2 에 없는 멤버다: {}", e.token.text));
+                }
+                return StaticType::Float;
+            }
             case ExprKind::Index: Fail(e.token, "첨자는 아직 지원하지 않는다");
         }
         throw std::logic_error("모르는 식 종류");
@@ -1524,6 +1563,14 @@ private:
             }
         } else if (numbers) {
             return a == StaticType::Int && b == StaticType::Int ? StaticType::Int : StaticType::Float;
+        } else if (a == StaticType::Vec2 && b == StaticType::Vec2 &&
+                   (op.kind == TokenKind::Plus || op.kind == TokenKind::Minus)) {
+            return StaticType::Vec2;
+        } else if (((a == StaticType::Vec2 && IsNumber(b)) || (IsNumber(a) && b == StaticType::Vec2)) &&
+                   op.kind == TokenKind::Star) {
+            return StaticType::Vec2;
+        } else if (a == StaticType::Vec2 && IsNumber(b) && op.kind == TokenKind::Slash) {
+            return StaticType::Vec2;
         }
         Fail(op, std::format("{} 수 없다: {} {} {}", verb, StaticTypeName(a), op.text, StaticTypeName(b)));
     }
@@ -1587,6 +1634,33 @@ private:
                 }
                 return result;
             }
+            case ExprKind::Vec2: {
+                if ((!options_.foldConstants && !forceFold_) || e.args.size() != 2) {
+                    return std::nullopt;
+                }
+                std::optional<Value> x = ConstantValue(*e.args[0]);
+                std::optional<Value> y = ConstantValue(*e.args[1]);
+                if (!x || !y || !x->IsNumber() || !y->IsNumber()) {
+                    return std::nullopt;
+                }
+                return Value::Vec2(static_cast<float>(x->AsDouble()), static_cast<float>(y->AsDouble()));
+            }
+            case ExprKind::Member: {
+                if (!options_.foldConstants && !forceFold_) {
+                    return std::nullopt;
+                }
+                std::optional<Value> obj = ConstantValue(*e.left);
+                if (!obj || obj->type != ValueType::Vec2) {
+                    return std::nullopt;
+                }
+                if (e.token.text == "x") {
+                    return Value::Float(static_cast<double>(obj->vec2.x));
+                }
+                if (e.token.text == "y") {
+                    return Value::Float(static_cast<double>(obj->vec2.y));
+                }
+                return std::nullopt;
+            }
             default: return std::nullopt;
         }
     }
@@ -1618,12 +1692,16 @@ private:
         return as == StaticType::Float && TypeOf(e) == StaticType::Int;
     }
 
-    // NEGI·NEGF·NOT 중 무엇인가
+    // NEGI·NEGF·NEGV·NOT 중 무엇인가
     Op UnaryOp(const Expr& e) {
         if (e.token.kind == TokenKind::Bang) {
             return Op::Not;
         }
-        return TypeOf(*e.left) == StaticType::Float ? Op::NegF : Op::NegI;
+        StaticType t = TypeOf(*e.left);
+        if (t == StaticType::Vec2) {
+            return Op::NegV;
+        }
+        return t == StaticType::Float ? Op::NegF : Op::NegI;
     }
 
     // target 이 이름 없는 임시 레지스터인가. 그렇다면 식이 계산 도중에 target 을 써도 그것을 읽을 이름이 없다
@@ -1691,7 +1769,22 @@ private:
             case ExprKind::Call: CompileCall(e, target); return;
             case ExprKind::Wait: CompileWaitUntil(e, target); return;
             case ExprKind::Self: Emit(EncodeABC(Op::Self, target, 0, 0), e.token); return;
-            case ExprKind::Member:
+            case ExprKind::Vec2: {
+                int mark = freeRegister_;
+                int x = FirstOperand(*e.args[0], StaticType::Float, target);
+                int y = OperandAs(*e.args[1], StaticType::Float);
+                Emit(EncodeABC(Op::MakeVec2, target, x, y), e.token);
+                Release(mark);
+                return;
+            }
+            case ExprKind::Member: {
+                int mark = freeRegister_;
+                int obj = FirstOperand(*e.left, TypeOf(*e.left), target);
+                Op op = e.token.text == "x" ? Op::GetX : Op::GetY;
+                Emit(EncodeABC(op, target, obj, 0), e.token);
+                Release(mark);
+                return;
+            }
             case ExprKind::Index: throw std::logic_error("TypeOf 에서 오류로 걸렀어야 한다");
         }
     }

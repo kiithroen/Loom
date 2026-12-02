@@ -8,7 +8,7 @@
 0006  4:1    UNWATCH
 0007  4:1    JMP       -> 0010
 0008  7:11   LOADK     r2 k3       ; "끊겼다"
-0009  7:10   CALLHOST  r2 h7       ; print
+0009  7:10   CALLHOST  r2 h11      ; print
 0010  9:14   LOADK     r2 k4       ; 0
 0011  9:21   LOADK     r4 k0       ; 3
 0012  9:19   LTI       r3 r2 r4
@@ -30,7 +30,7 @@
 0028  9:1    RETURN    r2
 == 조건 f1 4:1(받은 변수 2)
 레지스터 3, 상수 0
-0000  4:8    CALLHOST  r2 h10      ; Position
+0000  4:8    CALLHOST  r2 h14      ; Position
 0001  4:17   LEI       r2 r0 r2
 0002  4:17   RETURN    r2
 == 조건 f2 10:5(받은 변수 3)

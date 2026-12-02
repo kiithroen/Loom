@@ -501,6 +501,7 @@ script Unit {
     float speed = 1.5;
     bool elite = false;
     string tag = "none";
+    vec2 home = vec2(0, 0);
 
     initial state Idle {
         enter {
@@ -512,6 +513,9 @@ script Unit {
             }
             if (hp == 25 && speed == 4.0) {
                 Record("stats");
+            }
+            if (home == vec2(3, 4)) {
+                Record("home");
             }
             if (hp == 10 && speed == 1.5 && !elite && tag == "none") {
                 Record("defaults");
@@ -535,13 +539,14 @@ script Unit {
     const loom::Module& mod = *compiled.module;
     loom::Scheduler scheduler(mod, host, strings);
 
-    // 1. 비인터닝 로컬 std::string 포인터 전달 + int->float 승격 + bool/int 덮어쓰기
+    // 1. 비인터닝 로컬 std::string 포인터 전달 + int->float 승격 + bool/int/vec2 덮어쓰기
     std::string localTag = "boss";
-    const std::array<loom::FieldInit, 4> init0 = {{
+    const std::array<loom::FieldInit, 5> init0 = {{
         {"hp", loom::Value::Int(25)},
         {"speed", loom::Value::Int(4)},
         {"elite", loom::Value::Bool(true)},
         {"tag", loom::Value::String(&localTag)},
+        {"home", loom::Value::Vec2(3.0f, 4.0f)},
     }};
     auto res0 = scheduler.SpawnScript("Unit", init0);
     if (!res0.Ok() || res0.instance != 0) {
@@ -578,6 +583,12 @@ script Unit {
         reason = "string 필드에 int 전달이 실패하지 않았다";
         return false;
     }
+    const std::array<loom::FieldInit, 1> badTypeVec2 = {{{"home", loom::Value::Int(1)}}};
+    auto errTypeVec2 = scheduler.SpawnScript("Unit", badTypeVec2);
+    if (errTypeVec2.Ok() || errTypeVec2.error.empty()) {
+        reason = "vec2 필드에 int 전달이 실패하지 않았다";
+        return false;
+    }
     const std::array<loom::FieldInit, 2> dupField = {{
         {"hp", loom::Value::Int(5)},
         {"hp", loom::Value::Int(6)},
@@ -602,7 +613,7 @@ script Unit {
     }
 
     scheduler.Tick();
-    const std::vector<std::string> expected = {"0:boss", "0:elite", "0:stats", "1:defaults"};
+    const std::vector<std::string> expected = {"0:boss", "0:elite", "0:stats", "0:home", "1:defaults"};
     if (logs != expected) {
         reason = "초기 필드값 실행 결과 불일치";
         return false;

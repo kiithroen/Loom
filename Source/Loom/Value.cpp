@@ -22,11 +22,20 @@ const char* TypeName(ValueType type) {
         case ValueType::Float: return "float";
         case ValueType::String: return "string";
         case ValueType::Handle: return "object";
+        case ValueType::Vec2: return "vec2";
     }
     return "?";
 }
 
 std::string FormatFloat(double value) {
+    std::string text = std::format("{}", value);
+    if (text.find_first_of(".eEn") == std::string::npos) {
+        text += ".0";
+    }
+    return text;
+}
+
+std::string FormatFloat(float value) {
     std::string text = std::format("{}", value);
     if (text.find_first_of(".eEn") == std::string::npos) {
         text += ".0";
@@ -57,6 +66,8 @@ std::string ToDisplayString(const Value& value) {
         case ValueType::String: return *value.string;
         case ValueType::Handle:
             return value.handle.IsValid() ? std::format("#{}:{}", value.handle.id, value.handle.generation) : "nil";
+        case ValueType::Vec2:
+            return std::format("({}, {})", FormatFloat(value.vec2.x), FormatFloat(value.vec2.y));
     }
     return "?";
 }
@@ -86,6 +97,7 @@ bool ValuesEqual(const Value& a, const Value& b) {
         case ValueType::Bool: return a.boolean == b.boolean;
         case ValueType::String: return a.string == b.string;
         case ValueType::Handle: return a.handle == b.handle;
+        case ValueType::Vec2: return a.vec2 == b.vec2;
         default: return false;
     }
 }

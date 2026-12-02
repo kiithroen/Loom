@@ -53,6 +53,7 @@ bool IsStatementStart(TokenKind kind) {
         case TokenKind::KwBool:
         case TokenKind::KwString:
         case TokenKind::KwObject:
+        case TokenKind::KwVec2:
         case TokenKind::KwVar:
         case TokenKind::KwVoid:
         case TokenKind::KwReturn:
@@ -228,6 +229,7 @@ StmtPtr Parser::ParseStatement() {
         case TokenKind::KwBool:
         case TokenKind::KwString:
         case TokenKind::KwObject:
+        case TokenKind::KwVec2:
         case TokenKind::KwVar:
         case TokenKind::KwVoid: return ParseVar(topLevel);
         case TokenKind::KwReturn: return ParseReturn();
@@ -300,7 +302,8 @@ void Parser::ParseParams(Stmt& owner) {
             }
             bool isType = type.kind == TokenKind::KwInt || type.kind == TokenKind::KwFloat ||
                           type.kind == TokenKind::KwBool || type.kind == TokenKind::KwString ||
-                          type.kind == TokenKind::KwObject || type.kind == TokenKind::KwVar;
+                          type.kind == TokenKind::KwObject || type.kind == TokenKind::KwVec2 ||
+                          type.kind == TokenKind::KwVar;
             if (!isType) {
                 Fail(type, std::format("인자 타입이 와야 하는데 {}", Found(type)));
             }
@@ -377,6 +380,7 @@ StmtPtr Parser::ParseScriptMember() {
         case TokenKind::KwBool:
         case TokenKind::KwString:
         case TokenKind::KwObject:
+        case TokenKind::KwVec2:
         case TokenKind::KwVar:
         case TokenKind::KwVoid: {
             const Token& type = Advance();
@@ -622,6 +626,18 @@ ExprPtr Parser::ParsePrefix() {
         case TokenKind::KwFalse: Advance(); return MakeExpr(ExprKind::False, token);
         case TokenKind::KwNil: Advance(); return MakeExpr(ExprKind::Nil, token);
         case TokenKind::KwSelf: Advance(); return MakeExpr(ExprKind::Self, token);
+        case TokenKind::KwVec2: {
+            Advance();
+            Expect(TokenKind::LeftParen, "'(' 가");
+            ExprPtr vec = MakeExpr(ExprKind::Vec2, token);
+            if (!Check(TokenKind::RightParen)) {
+                do {
+                    vec->args.push_back(ParseExpr(kNone));
+                } while (Match(TokenKind::Comma));
+            }
+            Expect(TokenKind::RightParen, "')' 가");
+            return vec;
+        }
         case TokenKind::Identifier: Advance(); return MakeExpr(ExprKind::Name, token);
         case TokenKind::LeftParen: {
             // 괄호는 노드를 만들지 않는다. 안쪽을 처음부터(최저 결합력으로) 읽을 뿐이다

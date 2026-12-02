@@ -69,6 +69,14 @@ enum class OpFormat {
     X(ToFloat, "TOFLOAT", AB)    /* R[A] = R[B] 를 실수로. int 를 float 자리에 넣을 때 */      \
     X(CallHost, "CALLHOST", ABx) /* 고정 인자 호스트 함수 Bx 를 부른다. 인자는 R[A] 부터, 결과는 R[A] 에 */ \
     X(CallHostV, "CALLHOSTV", ABx) /* 가변 인자 호스트 함수 Bx 를 부른다. 다음 워드에 인자 수 */ \
+    X(MakeVec2, "MAKEVEC2", ABC)   /* R[A] = vec2(float(R[B]), float(R[C])) */                   \
+    X(GetX, "GETX", AB)            /* R[A] = R[B].x (float) */                                   \
+    X(GetY, "GETY", AB)            /* R[A] = R[B].y (float) */                                   \
+    X(AddV, "ADDV", ABC)           /* R[A] = R[B] + R[C]   vec2 끼리 */                          \
+    X(SubV, "SUBV", ABC)           /* R[A] = R[B] - R[C] */                                      \
+    X(MulVS, "MULVS", ABC)         /* R[A] = R[B] * float(R[C]) */                               \
+    X(DivVS, "DIVVS", ABC)         /* R[A] = R[B] / float(R[C]) */                               \
+    X(NegV, "NEGV", AB)            /* R[A] = -R[B]   vec2 */                                     \
     X(Self, "SELF", A)           /* R[A] = 현재 스크립트 인스턴스 핸들 */                      \
     X(Return, "RETURN", A)       /* R[A] 를 돌려주고 끝낸다 */
 

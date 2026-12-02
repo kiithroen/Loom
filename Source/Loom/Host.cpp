@@ -55,6 +55,7 @@ const char* HostTypeName(HostType type) {
         case HostType::Float: return "float";
         case HostType::String: return "string";
         case HostType::Object: return "object";
+        case HostType::Vec2: return "vec2";
         case HostType::Any: return "아무 값";
     }
     return "?";

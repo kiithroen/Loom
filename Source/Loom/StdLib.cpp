@@ -14,6 +14,24 @@ void AddStandardLibrary(Host& host) {
     host.Bind("Sqrt", [](double x) { return std::sqrt(x); });
     host.Bind("Floor", [](double x) { return static_cast<int64_t>(std::floor(x)); });
     host.Bind("Round", [](double x) { return static_cast<int64_t>(std::llround(x)); });
+    host.Bind("Length", [](Vec2 v) -> double {
+        return std::sqrt(static_cast<double>(v.x) * v.x + static_cast<double>(v.y) * v.y);
+    });
+    host.Bind("Distance", [](Vec2 a, Vec2 b) -> double {
+        double dx = static_cast<double>(b.x) - a.x;
+        double dy = static_cast<double>(b.y) - a.y;
+        return std::sqrt(dx * dx + dy * dy);
+    });
+    host.Bind("Normalize", [](Vec2 v) -> Vec2 {
+        double len = std::sqrt(static_cast<double>(v.x) * v.x + static_cast<double>(v.y) * v.y);
+        if (len <= 1e-6) {
+            return {};
+        }
+        return {static_cast<float>(v.x / len), static_cast<float>(v.y / len)};
+    });
+    host.Bind("Dot", [](Vec2 a, Vec2 b) -> double {
+        return static_cast<double>(a.x) * b.x + static_cast<double>(a.y) * b.y;
+    });
 }
 
 std::optional<std::string> FormatValues(std::string_view format, std::span<const Value> args, std::string& out) {

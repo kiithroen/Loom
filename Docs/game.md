@@ -18,9 +18,10 @@ Loom 으로 스크립트를 짜는 탑다운 실시간 액션 로그라이크다
 
 | 이름 | 종류 | 하는 일 |
 |---|---|---|
-| `X`, `Y`, `Hp` | 속성 | 적의 위치와 체력 |
-| `PlayerX`, `PlayerY`, `PlayerDist` | 속성 | 플레이어 위치와 적–플레이어 거리 |
-| `WaitMoveTo(x, y, speed)` | 멈추는 함수 | 목표 위치까지 이동한다. 상태 전환 등으로 끊기면 `onCancel` 로 이동을 멈춘다 |
+| `Pos` | 속성 | 적의 위치(`vec2`) |
+| `Hp` | 속성 | 적의 체력 |
+| `PlayerPos` | 속성 | 플레이어 위치(`vec2`) |
+| `WaitMoveTo(target, speed)` | 멈추는 함수 | 목표 위치(`vec2`)까지 이동한다. 상태 전환 등으로 끊기면 `onCancel` 로 이동을 멈춘다 |
 | `MoveTowardPlayer(speed)` | 함수 | 한 틱 동안 플레이어 쪽으로 이동 속도를 준다 |
 | `StopMove()` | 함수 | 이동 목표와 속도를 지운다 |
 | `SetTelegraph(on)` | 함수 | 공격 예고 표시를 켜고 끈다 |
@@ -30,7 +31,7 @@ Loom 으로 스크립트를 짜는 탑다운 실시간 액션 로그라이크다
 | `SendTo(object, fmt, ...)` | 함수 | 대상 오브젝트에 이벤트를 보낸다. 대상이 사라졌으면 `false` |
 | `Log(fmt, ...)` | 함수 | 하단 로그 줄에 포맷된 메시지를 남긴다 |
 
-`World::Reset()` 은 `Enemy` 인스턴스 2개를 만들고, `SpawnScript("Enemy", fields)` 로 각 적의 순찰 좌표(`patrolX`, `patrolY1`, `patrolY2`), 순찰 속도(`patrolSpeed`), 감지 거리(`aggroRange`), 동료 핸들(`ally`)을 다르게 넘긴다.
+`World::Reset()` 은 `Enemy` 인스턴스 2개를 만들고, `SpawnScript("Enemy", fields)` 로 각 적의 순찰 좌표(`patrolA`, `patrolB`), 순찰 속도(`patrolSpeed`), 감지 거리(`aggroRange`), 동료 핸들(`ally`)을 다르게 넘긴다.
 
 ## 조작
 

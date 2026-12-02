@@ -1,0 +1,21 @@
+// 선언, 기본값, 생성, 멤버 읽기, 연산
+vec2 zero;
+vec2 a = vec2(1, 2.5);
+vec2 b = vec2(3, 4);
+float ax = a.x;
+float by = b.y;
+vec2 sum = a + b;
+vec2 diff = b - a;
+vec2 scaled = 2 * a * 0.5 / 2;
+vec2 neg = -a;
+sum += vec2(1, 1);
+bool eq = a == vec2(1.0, 2.5);
+bool ne = a != b;
+return sum;
+---
+// 인자 수, 성분 타입, 없는 멤버, 잘못된 연산
+vec2 a = vec2(1);
+vec2 b = vec2(1, "x");
+vec2 c = vec2(1, 2);
+float z = c.z;
+vec2 bad = c + 1;
