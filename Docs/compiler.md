@@ -164,6 +164,7 @@ return 2 < 3;            LOADBOOL r0 true
 | `return e;` | `e` 의 레지스터를 `RETURN`. 지역 변수면 `MOVE` 없이 그 자리를 돌려준다 |
 | `return;` | `LOADNIL` 과 `RETURN` |
 | `wait e;` | `WAIT re`. `e` 는 int 여야 한다. 지역 변수면 그 레지스터를 바로 쓴다([`scheduler.md`](scheduler.md)) |
+| `go 상태;` | `GO 상태번호`. 스크립트 핸들러 안에서만 쓴다([`scripts.md`](scripts.md)) |
 | `track { … }` | 블록을 트랙 블록 함수로 따로 컴파일하고 `TRACK n f`. 뒤에 다른 문장이 오면 그 앞에 `JOIN`([`scheduler.md`](scheduler.md) "트랙 블록과 합류") |
 | 프로그램 끝 | `return;` 과 같다. 앞에 `return` 이 있어도 붙는다(닿지 않는 코드) |
 | `f(e);` | 호출. 돌려준 값은 버린다(아래) |
@@ -354,7 +355,7 @@ float h = a * 2;    MULI r3 r0 r4
 
 | 것 | 언제 |
 |---|---|
-| 멤버, 첨자, `self` | 스크립트와 상태 단계 |
+| 멤버, 첨자, `self` | 정하지 않았다 |
 | 상수를 피연산자로 바로 쓰기 | Lua 는 B·C 자리에 상수 번호도 넣는다(`ADD r0 r0 k1`). `LOADK` 를 줄이는 최적화다 |
 
 ## 돌려 보기
@@ -381,6 +382,8 @@ build\Debug\loom.exe dis 파일.loom
 | `host.loom` | `CALLHOST`, 호출 자리의 인자 변환(상수, `TOFLOAT`, 아무 값), 가변 인자, 반환 타입 ([`host.md`](host.md)) |
 | `wait.loom` | `WAIT` 와 틱 수의 타입 오류 |
 | `tracks.loom` | 트랙 블록 함수, `TRACK` 이 넘기는 변수, `JOIN` 자리 |
+| `scripts.loom` | 필드의 `GETF`·`SETF`, 핸들러 함수, `GO`, 핸들러 안의 트랙 블록, 스크립트 표 ([`scripts.md`](scripts.md)) |
+| `script_errors.loom` | 스크립트 선언과 핸들러의 컴파일 오류 |
 | `track_errors.loom` | 맨 바깥이 아닌 `track` 블록, 바깥 변수 쓰기, 트랙 블록의 `return 값` |
 | `host_errors.loom` | 호스트 함수의 인자 수·타입 오류, void 값, 호스트 함수 이름과 겹치는 선언 |
 | `function_errors.loom` | 호출·선언 오류, 모든 경로에서 값을 돌려주는지 |

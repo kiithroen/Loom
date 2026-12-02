@@ -1,0 +1,74 @@
+// 인스턴스를 만들면 initial 상태의 enter 가 돈다. go 는 인스턴스의 트랙을 끊고 exit → 새 상태의 enter 다
+script Gate {
+    int attempts = 0;
+    initial state Closed {
+        enter {
+            attempts++;
+            print(attempts);
+            wait 10;
+            if (attempts < 3) go Closed;
+            go Open;
+        }
+        exit {
+            Log("Closed 를 나간다({0})", attempts);
+        }
+    }
+    state Open {
+        enter {
+            print("열렸다");
+        }
+    }
+}
+wait 40;
+---
+// go 는 같은 인스턴스의 다른 트랙도 끊는다. 필드는 트랙끼리 함께 쓴다
+script Guard {
+    int seen = 0;
+    initial state Watch {
+        enter {
+            track {
+                while (true) {
+                    seen++;
+                    wait 1;
+                }
+            }
+            track {
+                wait 3;
+                go Alarm;
+            }
+            print("여기는 오지 않는다");
+        }
+    }
+    state Alarm {
+        enter {
+            print(seen);
+            wait 5;
+            print(seen);
+        }
+    }
+}
+wait 10;
+---
+// 스크립트마다 인스턴스가 하나씩이고 필드는 따로다. 맨 바깥 문장이 끝나면 멈춘다
+script A {
+    int n = 1;
+    initial state S { enter { n = n * 10; print(n); } }
+}
+script B {
+    int n = 2;
+    initial state S { enter { n = n * 10; print(n); } }
+}
+print("main");
+---
+// exit 에서 함수를 거쳐 멈추면 런타임 오류다
+void Pause() { wait 1; }
+script S {
+    initial state A {
+        enter { go B; }
+        exit { Pause(); }
+    }
+    state B {
+        enter { print("B"); }
+    }
+}
+wait 1;

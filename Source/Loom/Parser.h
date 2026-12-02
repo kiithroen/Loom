@@ -43,9 +43,16 @@ private:
     void SkipBlock();
 
     StmtPtr Statement();  // 문장 하나. 오류를 잡아 복구하고 nullptr
+    StmtPtr Recover(StmtPtr (Parser::*parse)());  // parse 를 부르고, 오류면 문장 경계까지 건너뛰고 nullptr
     StmtPtr ParseStatement();
     StmtPtr ParseBlock();
     StmtPtr ParseVar(bool topLevel = false);
+    StmtPtr ParseVarRest(const Token& type, const Token& name);
+    StmtPtr ParseScript(bool topLevel);
+    StmtPtr ParseScriptMember();
+    StmtPtr ParseState();
+    StmtPtr ParseHandler();
+    StmtPtr ParseGo();
     StmtPtr ParseFunction(const Token& returnType, const Token& name);
     StmtPtr ParseReturn();
     StmtPtr ParseWait();

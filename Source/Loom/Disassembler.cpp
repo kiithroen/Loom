@@ -16,8 +16,14 @@ std::string DisassembleProto(const Proto& proto, const Module& module) {
             case OpFormat::None: break;
             case OpFormat::A: operands = std::format("r{}", GetA(i)); break;
             case OpFormat::AB:
-                // LOADBOOL 의 B 는 값이다. 나머지는 레지스터다
-                if (op == Op::LoadBool) {
+                // LOADBOOL 의 B 는 값이고, GETF·SETF 는 필드 번호와 레지스터다. 나머지는 레지스터다
+                if (op == Op::GetF) {
+                    operands = std::format("r{} {}", GetA(i), GetB(i));
+                    comment = "; " + module.scripts[proto.script].fields[GetB(i)].name;
+                } else if (op == Op::SetF) {
+                    operands = std::format("{} r{}", GetA(i), GetB(i));
+                    comment = "; " + module.scripts[proto.script].fields[GetA(i)].name;
+                } else if (op == Op::LoadBool) {
                     operands = std::format("r{} {}", GetA(i), GetB(i) ? "true" : "false");
                 } else {
                     operands = std::format("r{} r{}", GetA(i), GetB(i));
@@ -34,7 +40,10 @@ std::string DisassembleProto(const Proto& proto, const Module& module) {
                 break;
             case OpFormat::ABx:
                 // CALL 의 Bx 는 상수가 아니라 함수 번호다. TRACK 의 A 는 넘기는 변수 수, Bx 는 트랙 블록의 함수 번호다
-                if (op == Op::Track) {
+                if (op == Op::Go) {
+                    operands = std::format("{}", GetBx(i));
+                    comment = "; " + module.scripts[proto.script].states[GetBx(i)].name;
+                } else if (op == Op::Track) {
                     operands = std::format("{} f{}", GetA(i), GetBx(i));
                     comment = "; 트랙 " + module.functions[GetBx(i)]->name;
                 } else if (op == Op::Call) {
@@ -67,12 +76,31 @@ std::string Disassemble(const Module& module) {
     std::string out = DisassembleProto(*module.functions[0], module);
     for (size_t f = 1; f < module.functions.size(); f++) {
         const Proto& proto = *module.functions[f];
-        if (proto.track) {
-            out += std::format("== 트랙 f{} {}(받은 변수 {})\n", f, proto.name, proto.numParams);
-        } else {
-            out += std::format("== 함수 f{} {}(인자 {})\n", f, proto.name, proto.numParams);
+        switch (proto.kind) {
+            case ProtoKind::Track:
+                out += std::format("== 트랙 f{} {}(받은 변수 {})\n", f, proto.name, proto.numParams);
+                break;
+            case ProtoKind::Handler: out += std::format("== 핸들러 f{} {}\n", f, proto.name); break;
+            case ProtoKind::Function:
+                out += std::format("== 함수 f{} {}(인자 {})\n", f, proto.name, proto.numParams);
+                break;
         }
         out += DisassembleProto(proto, module);
+    }
+    // 스크립트: 필드와 초기값, 상태와 핸들러의 함수 번호
+    for (const ScriptInfo& script : module.scripts) {
+        out += std::format("== 스크립트 {}\n", script.name);
+        for (size_t i = 0; i < script.fields.size(); i++) {
+            const FieldInfo& field = script.fields[i];
+            out += std::format("필드 {} {} {} = {}\n", i, TypeName(field.type), field.name, Repr(field.initial));
+        }
+        auto handler = [](int index) { return index < 0 ? std::string("-") : std::format("f{}", index); };
+        for (size_t i = 0; i < script.states.size(); i++) {
+            const StateInfo& state = script.states[i];
+            out += std::format("상태 {} {}{} enter {} exit {}\n", i, state.name,
+                               static_cast<int>(i) == script.initial ? " (initial)" : "", handler(state.enter),
+                               handler(state.exit));
+        }
     }
     return out;
 }

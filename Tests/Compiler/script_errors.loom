@@ -1,0 +1,44 @@
+// 스크립트 선언의 오류
+script NoInitial {
+    state A { }
+}
+script TwoInitial {
+    initial state A { }
+    initial state B { }
+}
+script Fields {
+    int a = 1;
+    int a = 2;
+    var b = 1;
+    int c = "s";
+    int d = a;
+    int print = 1;
+    initial state S {
+        enter { }
+        enter { }
+        update { }
+    }
+    state S { }
+}
+script Fields { }
+---
+// 핸들러 안의 오류
+int Helper() { return 1; }
+script S {
+    int hp = 3;
+    initial state A {
+        enter {
+            int hp = 1;
+            go Nowhere;
+            return 1;
+        }
+        exit {
+            wait 1;
+            go A;
+            track { }
+            WaitMoveTo(1);
+        }
+    }
+}
+go A;
+void F() { go A; }

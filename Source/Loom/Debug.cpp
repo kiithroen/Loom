@@ -49,10 +49,19 @@ bool RunProgram(const Module& module, const Host& host, StringPool& strings, Fak
                 int64_t& clock, bool showTicks) {
     const int64_t* shown = showTicks ? &clock : nullptr;
     Scheduler scheduler(module, host, strings);
+    // 스크립트마다 인스턴스를 하나씩 만든다(선언한 순서). 그다음이 맨 바깥 문장들(main)이다.
+    // 스크립트는 끝나지 않으므로 main 이 끝나면 멈춘다. 테스트는 main 의 wait 로 돌릴 시간을 정한다
+    for (int i = 0; i < static_cast<int>(module.scripts.size()); i++) {
+        scheduler.SpawnScript(i);
+    }
     int main = scheduler.Spawn(0);
     std::vector<bool> reported;  // 오류를 이미 찍은 트랙
     bool failed = false;
-    while (!scheduler.Idle()) {
+    auto running = [&] {
+        TrackState state = scheduler.At(main).State();
+        return state != TrackState::Finished && state != TrackState::Failed;
+    };
+    while (running()) {
         if (scheduler.Now() >= kMaxTicks) {
             // 틱은 찍지 않는다. 제한 값이 바뀌어도 테스트 기대 파일이 그대로이게
             out += "오류 틱 제한을 넘어 멈췄다\n";

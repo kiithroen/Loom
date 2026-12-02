@@ -47,7 +47,8 @@ std::string DumpAst(std::string_view source, bool* hadError = nullptr);
 std::string DumpDisassembly(std::string_view source, bool* hadError = nullptr, const CompileOptions& options = {});
 
 // loom run: 프로그램을 돌려 찍은 줄(print·Log)과, nil 이 아니면 돌려준 값("반환 int 7")
-// 프로그램은 트랙 하나로 돈다. wait 가 있으면 끝날 때까지 틱을 넘기며 돌린다
+// 프로그램은 트랙 하나로 돈다. wait 가 있으면 끝날 때까지 틱을 넘기며 돌린다.
+// 스크립트는 하나씩 인스턴스를 만들어 같이 돌리고, 맨 바깥 문장들이 끝나면 멈춘다
 std::string DumpRun(std::string_view source, bool* hadError = nullptr, const CompileOptions& options = {});
 
 // loom ticks: DumpRun 과 같되 줄마다 그 줄을 찍은 틱을 붙이고("[30] int 1"), 끝난 틱을 "[n] 끝" 으로 찍는다

@@ -1,6 +1,7 @@
 #pragma once
 
 #include <cstdint>
+#include <memory>
 #include <vector>
 
 #include "Loom/Host.h"
@@ -19,6 +20,10 @@ public:
     // function 번 함수(인자 없음)를 도는 트랙을 만들고 번호를 돌려준다. 다음 Tick 에 처음 돈다
     int Spawn(int function);
 
+    // script 번 스크립트의 인스턴스를 만들고 번호를 돌려준다. 필드를 초기값으로 채우고 initial 상태의 enter 를 띄운다(다음 Tick 에 돈다)
+    int SpawnScript(int script);
+    int StateOf(int instance) const { return instances_[instance]->state; }
+
     // 지금 틱을 돈다. 돌 때가 된 트랙(새 트랙, wait 가 끝난 트랙, 띄운 트랙이 다 끝난 트랙)을 Resume 하고, 시계를 한 틱 넘긴다
     void Tick();
 
@@ -33,7 +38,19 @@ private:
         int64_t wakeTick;      // 이 틱이 되면 이어 돈다(wait)
         int parent;            // 이 트랙을 띄운 트랙. 없으면 -1
         int liveChildren = 0;  // 이 트랙이 띄워 아직 안 끝난 트랙 수. 0 이 되면 합류(JOIN)에서 풀린다
+        int instance = -1;     // 이 트랙이 속한 스크립트 인스턴스. 없으면(main) -1
+        bool killed = false;   // go 로 끊겼다. 다시 돌지 않는다
     };
+
+    // 스크립트 인스턴스 하나. 필드와 지금 상태. 필드는 그 인스턴스의 모든 트랙이 함께 쓴다
+    struct Instance {
+        int script;
+        std::vector<Value> fields;
+        int state;
+    };
+
+    void Transition(int instance, int target);
+    void EnterState(int instance);
 
     bool Runnable(Entry& entry);
     void Run(int index);
@@ -42,6 +59,7 @@ private:
     const Host& host_;
     StringPool& strings_;
     std::vector<Entry> tracks_;  // 만든 순서. 끝난 트랙도 지우지 않는다(번호가 바뀌지 않게)
+    std::vector<std::unique_ptr<Instance>> instances_;  // 필드를 트랙이 포인터로 가리키므로 옮겨지지 않게 따로 둔다
     int64_t now_ = 0;
 };
 

@@ -1,0 +1,154 @@
+# 스크립트와 상태
+
+코드: [`Source/Loom/Parser.cpp`](../Source/Loom/Parser.cpp)(`ParseScript`, `ParseState`, `ParseHandler`, `ParseGo`),
+[`Source/Loom/Compiler.cpp`](../Source/Loom/Compiler.cpp)(`CollectScript`, `CompileScripts`, `CompileHandler`, `FieldInitial`, `GoStatement`),
+[`Source/Loom/Scheduler.cpp`](../Source/Loom/Scheduler.cpp)(`SpawnScript`, `Transition`, `EnterState`), [`Source/Loom/Proto.h`](../Source/Loom/Proto.h)(`ScriptInfo`).
+테스트: `Tests/Parser/scripts.loom`, `Tests/Compiler/scripts.loom`·`script_errors.loom`, `Tests/Vm/scripts.loom`, `Tests/Tracks/scripts.loom`.
+
+## 개념
+
+게임 오브젝트 하나의 행동은 **상태 기계**로 적는다. 문은 닫힘·열림, 적은 순찰·추격·공격 상태가 있고, 한 번에 한 상태에 있다.
+상태마다 들어갈 때(`enter`)와 나갈 때(`exit`) 할 일이 있고, `go` 로 다른 상태로 간다.
+
+```
+script Gate {
+    int attempts = 0;
+
+    initial state Closed {
+        enter {
+            attempts++;
+            wait 10;
+            if (attempts < 3) go Closed;
+            go Open;
+        }
+        exit {
+            Log("Closed 를 나간다({0})", attempts);
+        }
+    }
+
+    state Open {
+        enter { print("열렸다"); }
+    }
+}
+```
+
+- **스크립트**는 맨 바깥에 선언한다. 필드와 상태를 가진다
+- **필드**는 인스턴스마다 따로 있고, 그 인스턴스의 모든 핸들러와 트랙이 함께 쓴다
+- **상태**는 핸들러를 가진다. `initial` 이 붙은 상태에서 시작한다. 상태가 있으면 `initial` 이 꼭 하나 있어야 한다
+- **`enter`** 는 트랙으로 돈다. 기다릴 수 있고, 본문에 `track` 블록을 둘 수 있다([`scheduler.md`](scheduler.md) "트랙 블록과 합류")
+- **`exit`** 는 그 자리에서 끝까지 돈다. 기다릴 수도, `go` 할 수도, `track` 블록을 쓸 수도, 멈추는 호스트 함수를 부를 수도 없다
+- **`go 상태;`** 는 그 인스턴스의 트랙을 모두 끊고 `exit` → 새 상태의 `enter` 순서로 돈다. 같은 상태로 가도 그렇다(`go Closed` 는 상태를 처음부터 다시)
+
+## 필드
+
+```
+int attempts = 0;
+float speed = 2 * 3;     6.0. 상수 식이면 된다
+bool locked;             기본값 false
+```
+
+- **초기값은 상수 식이다.** 인스턴스를 만들 때 바로 채우므로 컴파일 타임에 계산한다(`FieldInitial`). 상수 접기를 끈 컴파일에서도 필드 초기값만은 접는다
+- 타입을 적는다. `var` 는 쓸 수 없다(C# 의 필드와 같다). int 상수는 float 필드에 실수로 들어간다
+- 핸들러 안에서 이름을 찾는 순서는 지역 변수 → 필드다. 지역 변수는 필드 이름과 겹칠 수 없다(가리기 금지). 필드는 함수·호스트 함수 이름과도 겹칠 수 없다
+- 필드는 레지스터가 아니라 인스턴스에 산다. 읽을 때 `GETF`, 쓸 때 `SETF` 를 낸다
+
+```
+attempts++;       GETF  r0 0        ; attempts
+                  LOADK r1 1
+                  ADDI  r0 r0 r1
+                  SETF  0 r0        ; attempts
+int n = attempts; GETF  r0 0        ; attempts   (지역 변수 자리에 바로 꺼낸다)
+```
+
+지역 변수는 그 레지스터를 바로 피연산자로 쓰지만(`IsLocalName`), 필드는 임시에 꺼내야 한다. 그래서 식을 컴파일하는 곳에서 "이름이면 레지스터 그대로" 를
+"지역 변수 이름이면 레지스터 그대로" 로 좁혔다. 필드 이름은 다른 식처럼 `CompileInto` 가 `GETF` 로 계산한다.
+
+## 컴파일
+
+두 단계로 컴파일한다([`calls.md`](calls.md) "두 단계로 컴파일한다").
+
+1. **모은다**(`CollectScript`). 스크립트마다 이름, 필드(이름·번호·타입), 상태 이름을 모은다. 핸들러가 다른 상태로 `go` 하려면 상태 번호를 미리 알아야 한다
+2. **컴파일한다**(`CompileScripts`). 필드 초기값을 계산하고, 핸들러를 하나씩 함수(`Proto`, `kind = Handler`)로 컴파일한다.
+   핸들러 본문은 main 의 맨 바깥 문장들처럼 컴파일한다(`CompileBody`: `track` 블록과 `JOIN`)
+
+결과는 `Module::scripts` 의 `ScriptInfo` 다.
+
+```cpp
+struct ScriptInfo {
+    std::string name;
+    std::vector<FieldInfo> fields;   // 이름, 타입, 초기값
+    std::vector<StateInfo> states;   // 이름, enter·exit 핸들러의 함수 번호(없으면 -1)
+    int initial;
+};
+```
+
+- 핸들러 안의 `track` 블록도 그 스크립트를 안다. 필드를 읽고 쓰고, `go` 할 수 있다
+- `go` 는 상태 번호를 담은 `GO n` 이다. 스크립트 핸들러(와 그 트랙 블록) 밖에서는 컴파일 오류다
+- 디스어셈블은 끝에 스크립트 표(필드와 초기값, 상태와 핸들러 함수 번호)를 붙인다
+
+## 실행: 인스턴스와 상태 전환
+
+```cpp
+struct Instance {
+    int script;
+    std::vector<Value> fields;   // 그 인스턴스의 트랙들이 포인터로 함께 쓴다
+    int state;
+};
+```
+
+- **`SpawnScript(n)`** 이 인스턴스를 만든다. 필드를 초기값으로 채우고 initial 상태의 `enter` 를 트랙으로 띄운다. 호스트는 게임 오브젝트마다 이것을 부른다
+- **트랙은 인스턴스에 속한다.** 트랙마다 인스턴스 번호와 필드 포인터를 갖는다. `track` 블록이 띄운 트랙은 부모의 것을 물려받는다
+- **`GO`** 를 만나면 트랙은 갈 상태를 남기고 `Going` 으로 돌아간다. 스케줄러가 바꾼다(`Transition`)
+
+```
+Transition(인스턴스, 새 상태):
+    그 인스턴스의 트랙을 모두 끊는다(go 한 트랙도, 합류에서 기다리던 enter 도)
+    지금 상태의 exit 를 트랙으로 만들어 그 자리에서 끝까지 돌린다
+    상태 = 새 상태
+    새 상태의 enter 를 트랙으로 띄운다     ← 같은 틱 이번 바퀴에 돈다(뒤에 붙으므로)
+```
+
+- **끊긴 트랙**은 다시 돌지 않는다(`killed`). 끝난 것으로 쳐서 스케줄러가 기다리지 않는다
+- **`exit` 는 멈출 수 없는 트랙**(`noSuspend`)이다. 컴파일러가 `exit` 본문의 `wait`·`go`·`track`·멈추는 호스트 함수를 막지만,
+  함수를 거쳐 기다리면 컴파일 타임에 모른다. 그때는 런타임 오류 `exit 에서는 기다릴 수 없다` 로 멈추고, 상태 전환은 그대로 이어진다.
+  함수가 멈출 수 있는지 컴파일러가 따라가 보고 막는 것은 다음 단계다
+- 한 틱에 두 트랙이 `go` 하면 먼저 도는(번호가 앞선) 트랙의 전환이 다른 트랙을 끊으므로 뒤의 것은 돌지 않는다. 순서가 정해져 있어 결정적이다
+
+## 테스트에서 돌리기
+
+`loom run`·`loom ticks` 와 테스트 묶음은 파일의 스크립트마다 인스턴스를 하나씩 만들고(선언한 순서), 그다음 맨 바깥 문장들(main)을 돌린다.
+스크립트는 끝나지 않으므로 **main 이 끝나면 멈춘다.** 그래서 스크립트 테스트는 main 에 `wait 40;` 처럼 돌릴 시간을 적는다.
+
+```
+[0] int 1
+[10] Closed 를 나간다(1)
+[10] int 2
+…
+[30] string "열렸다"
+[40] 끝
+```
+
+## 오류
+
+| 오류 | 언제 |
+|---|---|
+| script 는 맨 바깥에서만 선언할 수 있다 | 블록·함수 안의 `script` |
+| 스크립트에는 필드와 상태만 둘 수 있는데 … | 스크립트 안의 다른 문장 |
+| 상태에는 핸들러(enter, exit, update)만 둘 수 있는데 … | 상태 안의 다른 문장 |
+| initial 상태가 없다 / 둘 이상이다 | |
+| 이미 있는 이름이다 / 상태다 / 핸들러다 | 겹치는 스크립트·필드·상태 이름, 한 상태의 같은 핸들러 둘 |
+| 필드에는 var 를 쓸 수 없다 | |
+| 필드 초기값은 상수여야 한다 | |
+| 없는 상태다 | `go` 의 상태 이름이 없을 때 |
+| go 는 스크립트의 핸들러 안에서만 쓸 수 있다 | main·함수의 `go` |
+| exit 에서는 기다릴 수 없다 / go 할 수 없다 / track 블록을 쓸 수 없다 / 멈추는 호스트 함수를 부를 수 없다 | `exit` 본문. 기다리기와 멈추는 호스트 함수는 함수를 거치면 런타임에 잡는다 |
+| 핸들러는 값을 돌려줄 수 없다 | 핸들러의 `return 값;`. `return;` 은 그 트랙을 끝낸다 |
+
+## 아직 안 하는 것
+
+| 것 | 언제 |
+|---|---|
+| `update` 핸들러, 스크립트 안의 함수, 호스트 속성(괄호 없이 읽는 게터) | 다음 |
+| 멈출 수 있는 함수를 컴파일러가 따라가 보고 `exit`·`update` 에서 막기 | 그다음 |
+| `on 이벤트` 핸들러, 시그널 | 이벤트·시그널 단계 |
+| 상속(`script KickableGate : GameObject`), 태그 | 정하지 않았다 |

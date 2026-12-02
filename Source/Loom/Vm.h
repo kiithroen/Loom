@@ -20,6 +20,7 @@ enum class TrackState {
     Spawning,  // TRACK 을 만났다. 스케줄러가 SpawnFunction()·Captured() 로 새 트랙을 만든 뒤 바로 이어 돌린다
     Joining,   // JOIN 을 만났다. 이 트랙이 띄운 트랙이 모두 끝나면 이어 돈다
     HostWaiting,  // 멈추는 호스트 함수(WaitMoveTo)가 끝나기를 기다린다. 스케줄러가 PollHostWait 로 묻는다
+    Going,     // GO 를 만났다. 스케줄러가 GoTarget() 상태로 바꾼다(이 트랙은 끊긴다)
     Finished,  // 맨 아래 함수가 돌아왔다. Result() 가 돌려준 값이다
     Failed,    // 런타임 오류로 멈췄다. Error() 가 오류다. 다시 돌 수 없다
 };
@@ -29,8 +30,10 @@ enum class TrackState {
 // 함수 몇 단 안에서 wait 해도 Resume 에서 빠져나오기만 하면 그대로 멈춘 것이다(색 없는 코루틴)
 class Track {
 public:
-    // module 의 function 번 함수를 처음부터 돌릴 트랙. captured 를 r0.. 에 복사해 둔다(트랙 블록이 받는 바깥 변수)
-    Track(const Module& module, int function, std::span<const Value> captured = {});
+    // module 의 function 번 함수를 처음부터 돌릴 트랙. captured 를 r0.. 에 복사해 둔다(트랙 블록이 받는 바깥 변수).
+    // fields 는 이 트랙이 속한 스크립트 인스턴스의 필드다(GETF·SETF). noSuspend 면 멈추거나 go 하면 런타임 오류다(exit 핸들러)
+    Track(const Module& module, int function, std::span<const Value> captured = {}, std::vector<Value>* fields = nullptr,
+          bool noSuspend = false);
 
     // 이어 돈다. host 는 컴파일할 때 쓴 호스트와 같아야 한다(CheckHost). 호스트 함수가 돌려주는 문자열은 strings 에 인터닝한다
     TrackState Resume(const Host& host, StringPool& strings);
@@ -40,6 +43,8 @@ public:
     const Value& Result() const { return result_; }
     const Diagnostic& Error() const { return error_; }
     int SpawnFunction() const { return spawnFunction_; }  // Spawning 일 때 띄울 트랙 블록의 함수 번호
+    int GoTarget() const { return goTarget_; }            // Going 일 때 갈 상태 번호
+    std::vector<Value>* Fields() const { return fields_; }
     std::span<const Value> Captured() const;               // Spawning 일 때 넘길 바깥 변수(지금 프레임의 r0..)
 
     // HostWaiting 일 때 호스트 함수가 끝났는지 묻는다. 끝났으면 돌려준 값을 호출의 결과 칸에 넣고 true 를 돌려준다(그러면 이어 돌 수 있다)
@@ -56,6 +61,9 @@ private:
     void Enter(const Proto* callee, size_t base);
 
     const Module* module_;
+    std::vector<Value>* fields_;
+    bool noSuspend_;
+    int goTarget_ = 0;
     std::vector<Value> stack_;  // 이 트랙의 모든 함수의 레지스터가 여기 산다
     std::vector<Frame> frames_;
     TrackState state_ = TrackState::Ready;

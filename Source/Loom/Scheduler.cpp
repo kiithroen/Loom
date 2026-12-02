@@ -14,8 +14,55 @@ int Scheduler::Spawn(int function) {
     return static_cast<int>(tracks_.size() - 1);
 }
 
+int Scheduler::SpawnScript(int script) {
+    const ScriptInfo& info = module_.scripts[script];
+    auto instance = std::make_unique<Instance>();
+    instance->script = script;
+    instance->state = info.initial;
+    for (const FieldInfo& field : info.fields) {
+        instance->fields.push_back(field.initial);
+    }
+    instances_.push_back(std::move(instance));
+    int index = static_cast<int>(instances_.size() - 1);
+    if (info.initial >= 0) {
+        EnterState(index);
+    }
+    return index;
+}
+
+// 지금 상태의 enter 를 트랙으로 띄운다. 지금 틱에 돌고 있으면 이번 바퀴에 돈다(뒤에 붙으므로)
+void Scheduler::EnterState(int instance) {
+    Instance& in = *instances_[instance];
+    int enter = module_.scripts[in.script].states[in.state].enter;
+    if (enter >= 0) {
+        tracks_.push_back({Track(module_, enter, {}, &in.fields), now_, -1, 0, instance});
+    }
+}
+
+// go: 인스턴스의 트랙을 모두 끊고, 지금 상태의 exit 를 그 자리에서 끝까지 돌린 뒤, 새 상태의 enter 를 띄운다.
+// 같은 상태로 가도(go Closed) 똑같이 exit → enter 다
+void Scheduler::Transition(int instance, int target) {
+    Instance& in = *instances_[instance];
+    for (Entry& entry : tracks_) {
+        if (entry.instance == instance) {
+            entry.killed = true;
+        }
+    }
+    int exit = module_.scripts[in.script].states[in.state].exit;
+    if (exit >= 0) {
+        // exit 는 멈출 수 없다(noSuspend). 바로 끝나거나 오류로 멈춘다. 오류는 다른 트랙처럼 찍힌다
+        tracks_.push_back({Track(module_, exit, {}, &in.fields, true), now_, -1, 0, instance});
+        Run(static_cast<int>(tracks_.size() - 1));
+    }
+    in.state = target;
+    EnterState(instance);
+}
+
 // 지금 틱에 돌 때가 됐나. 멈춘 호스트 함수는 끝났는지 물어본다(끝났으면 결과가 들어간다)
 bool Scheduler::Runnable(Entry& entry) {
+    if (entry.killed) {
+        return false;
+    }
     switch (entry.track.State()) {
         case TrackState::Ready:
         case TrackState::Waiting: return entry.wakeTick <= now_;
@@ -54,8 +101,8 @@ void Scheduler::Run(int index) {
                 return;
             case TrackState::Spawning: {
                 const Track& parent = tracks_[index].track;
-                Track child(module_, parent.SpawnFunction(), parent.Captured());
-                tracks_.push_back({std::move(child), now_, index});
+                Track child(module_, parent.SpawnFunction(), parent.Captured(), parent.Fields());
+                tracks_.push_back({std::move(child), now_, index, 0, tracks_[index].instance});
                 tracks_[index].liveChildren++;
                 continue;
             }
@@ -71,6 +118,7 @@ void Scheduler::Run(int index) {
                     tracks_[parent].liveChildren--;
                 }
                 return;
+            case TrackState::Going: Transition(tracks_[index].instance, tracks_[index].track.GoTarget()); return;
             case TrackState::HostWaiting:
             case TrackState::Ready: return;
         }
@@ -80,7 +128,7 @@ void Scheduler::Run(int index) {
 bool Scheduler::Idle() const {
     for (const Entry& entry : tracks_) {
         TrackState state = entry.track.State();
-        if (state != TrackState::Finished && state != TrackState::Failed) {
+        if (!entry.killed && state != TrackState::Finished && state != TrackState::Failed) {
             return false;
         }
     }

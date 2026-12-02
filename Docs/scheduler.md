@@ -38,7 +38,7 @@ wait n * 2;   식이어도 된다. int 여야 한다
 class Track {
     std::vector<Value> stack_;   // 이 트랙의 모든 함수의 레지스터
     std::vector<Frame> frames_;  // {Proto, pc, base}
-    TrackState state_;           // Ready, Waiting, Spawning, Joining, HostWaiting, Finished, Failed
+    TrackState state_;           // Ready, Waiting, Spawning, Joining, HostWaiting, Going, Finished, Failed
     ...
     TrackState Resume(const Host&, StringPool&);
 };
@@ -52,6 +52,7 @@ class Track {
 | `TRACK n f` | `Spawning` | `pc`, 띄울 트랙 블록 `f`, 넘길 변수 수 `n` |
 | `JOIN` | `Joining` | `pc` |
 | 멈추는 호스트 함수의 `CALLHOST` | `HostWaiting` | `pc`, 끝났는지 묻는 함수, 결과 칸 |
+| `GO n` | `Going` | 갈 상태 `n`. 스케줄러가 상태를 바꾸고 이 트랙은 끊긴다([`scripts.md`](scripts.md)) |
 | 맨 아래 함수의 `RETURN` | `Finished` | 돌려준 값 |
 | 런타임 오류 | `Failed` | 오류와 소스 자리 |
 
@@ -94,8 +95,8 @@ print("합류");                [10]  앞선 트랙이 모두 끝난 틱
 
 - **연속한 `track` 블록은 각자 트랙 하나가 되어 나란히 돈다.** 블록 뒤의 다른 문장은 앞선 트랙이 모두 끝난 뒤에 돈다(합류).
   프로그램 끝에도 합류가 있다. 합류 뒤의 `track` 블록은 새 무리로 띄운다
-- **`track` 블록은 맨 바깥 문장에만 둔다.** 블록·`if`·고리·함수·다른 트랙 블록 안에서는 컴파일 오류다.
-  스크립트와 상태 단계에서 이 자리가 "핸들러 본문 바로 아래" 가 된다([`language.md`](language.md) "실행 모델")
+- **`track` 블록은 핸들러 본문이나 맨 바깥 문장 바로 아래에만 둔다.** 블록·`if`·고리·함수·다른 트랙 블록 안, `exit` 에서는 컴파일 오류다
+  ([`language.md`](language.md) "실행 모델", [`scripts.md`](scripts.md))
 - **`return;` 은 그 트랙만 끝낸다.** 값은 돌려줄 수 없다
 
 ### 컴파일: 블록을 따로 함수로
@@ -119,7 +120,7 @@ print("합류");                JOIN              앞의 TRACK 들이 띄운 트
 
 트랙 블록은 바깥 변수를 **값으로 복사해** 받는다. 그런데 띄운 쪽(바깥 트랙)은 띄운 직후 합류에서 멈추고, 트랙 블록들이 다 끝나야 이어 돈다.
 그동안 바깥 변수는 바뀌지 않으니 **읽기만 하면 복사본이 곧 같은 변수다.** 그래서 쓰기(`hp = 1;`, `hp++;`)는 컴파일 오류로 막는다
-(`track 블록 밖의 변수는 읽기만 한다: hp`). 트랙끼리 함께 쓰는 상태는 스크립트의 필드가 맡는다(스크립트와 상태 단계).
+(`track 블록 밖의 변수는 읽기만 한다: hp`). 트랙끼리 함께 쓰는 상태는 스크립트의 필드가 맡는다. 필드는 핸들러 안의 트랙 블록에서도 읽고 쓸 수 있다.
 
 ### 실행: 띄우기와 합류는 스케줄러가 한다
 
@@ -149,6 +150,7 @@ class Scheduler {
                        멈춘 호스트 함수에 물어보니 끝났다) Resume
         Waiting  → wakeTick = 지금 틱 + 기다릴 틱 수
         Spawning → 새 트랙을 맨 뒤에 붙이고 바로 이어 돌린다
+        Going    → 그 인스턴스의 상태를 바꾼다(트랙을 끊고 exit → enter)
         끝남·오류 → 부모의 liveChildren 을 줄인다
 지금 틱 += 1
 ```
@@ -177,6 +179,7 @@ print(took);                  [3] int 3
 ## 테스트: 틱이 붙은 출력
 
 `loom ticks 파일` 과 `Tests/Tracks/` 묶음은 프로그램(맨 바깥 문장들)을 트랙 하나로 만들어 끝날 때까지 틱을 넘기며 돌린다.
+파일에 스크립트가 있으면 스크립트마다 인스턴스를 하나씩 먼저 만들고, main 이 끝나면 멈춘다([`scripts.md`](scripts.md) "테스트에서 돌리기").
 줄마다 그 줄을 찍은 틱이 붙는다. 테스트의 시간은 이렇게 틱으로 잰다(벽시계를 쓰지 않는다).
 
 ```
@@ -186,7 +189,7 @@ print("30 틱 뒤");      [30] string "30 틱 뒤"
                         [30] 끝
 ```
 
-- 돌려준 값은 `[n] 반환 int 1`, 런타임 오류는 `[n] 오류 줄:열 메시지` 로 그 틱을 붙인다. 트랙 블록의 오류도 그 틱에 트랙 번호 순서로 찍는다
+- 돌려준 값은 `[n] 반환 int 1`, 런타임 오류는 `[n] 오류 줄:열 메시지` 로 그 틱을 붙인다. 다른 트랙(트랙 블록, 핸들러)의 오류도 그 틱이 끝난 뒤 트랙 번호 순서로 찍는다
 - 끝나지 않는 고리(`while (true) wait 1000;`)는 틱 제한에서 `오류 틱 제한을 넘어 멈췄다` 로 멈춘다. 제한 값이 바뀌어도 기대 파일이 그대로이게 틱은 붙이지 않는다
 - `loom run`·`Vm` 묶음도 같은 스케줄러로 돌린다. 틱을 붙이지 않을 뿐이다
 
@@ -194,6 +197,5 @@ print("30 틱 뒤");      [30] string "30 틱 뒤"
 
 | 것 | 언제 |
 |---|---|
-| 핸들러 본문의 `track` 블록, 트랙이 함께 쓰는 스크립트 필드 | 스크립트와 상태 단계 |
-| 멈출 수 없는 자리(`update`, `exit`, `watch` 조건)의 `wait` 막기 | 스크립트와 상태, `watch` 단계 |
+| 함수를 거쳐 멈추는 것을 컴파일러가 따라가 보고 막기(`exit`, `update`, `watch` 조건) | 스크립트와 상태, `watch` 단계 |
 | `wait until 조건`, `wait 시그널`, `wait n until 조건` | 이벤트·시그널 단계 |

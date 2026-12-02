@@ -1,0 +1,11 @@
+// 필드 초기값은 상수 식이다. 상수 접기를 끈 실행에서도 컴파일할 때 계산한다
+script Timer {
+    int ticks = 2 * 30;
+    float rate = 1.0 / 4;
+    initial state Run {
+        enter {
+            print(ticks);
+            print(rate);
+        }
+    }
+}

@@ -1,0 +1,26 @@
+// 스크립트: 필드는 GETF·SETF, 핸들러는 함수 하나, go 는 GO 상태번호. 끝에 스크립트 표가 붙는다
+script Gate {
+    int attempts = 0;
+    bool locked = true;
+    float speed = 2 * 3;
+    initial state Closed {
+        enter {
+            attempts++;
+            attempts += 2;
+            int n = attempts;
+            locked = n < 5;
+            if (locked) go Closed;
+            go Open;
+        }
+        exit {
+            print(attempts);
+        }
+    }
+    state Open {
+        enter {
+            track { speed = speed * 2; }
+            track { wait attempts; }
+            print(speed);
+        }
+    }
+}

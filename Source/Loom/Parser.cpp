@@ -57,6 +57,14 @@ bool IsStatementStart(TokenKind kind) {
         case TokenKind::KwReturn:
         case TokenKind::KwWait:
         case TokenKind::KwTrack:
+        case TokenKind::KwGo:
+        case TokenKind::KwScript:
+        case TokenKind::KwInitial:
+        case TokenKind::KwState:
+        case TokenKind::KwEnter:
+        case TokenKind::KwExit:
+        case TokenKind::KwUpdate:
+        case TokenKind::KwOn:
         case TokenKind::KwIf:
         case TokenKind::KwWhile:
         case TokenKind::KwFor:
@@ -190,10 +198,12 @@ std::vector<StmtPtr> Parser::Program() {
     return program;
 }
 
-StmtPtr Parser::Statement() {
+StmtPtr Parser::Statement() { return Recover(&Parser::ParseStatement); }
+
+StmtPtr Parser::Recover(StmtPtr (Parser::*parse)()) {
     size_t start = current_;
     try {
-        return ParseStatement();
+        return (this->*parse)();
     } catch (const ParseError&) {
         Synchronize();
         // 문장의 첫 토큰에서 걸려 복구가 제자리에 멈췄으면(예: 아직 모르는 키워드) 그 토큰을 버린다. 안 그러면 같은 자리를 맴돈다
@@ -218,6 +228,8 @@ StmtPtr Parser::ParseStatement() {
         case TokenKind::KwReturn: return ParseReturn();
         case TokenKind::KwWait: return ParseWait();
         case TokenKind::KwTrack: return ParseTrack();
+        case TokenKind::KwGo: return ParseGo();
+        case TokenKind::KwScript: return ParseScript(topLevel);
         case TokenKind::KwIf: return ParseIf();
         case TokenKind::KwWhile: return ParseWhile();
         case TokenKind::KwFor: return ParseFor();
@@ -250,6 +262,11 @@ StmtPtr Parser::ParseVar(bool topLevel) {
         }
         return ParseFunction(type, name);
     }
+    return ParseVarRest(type, name);
+}
+
+// 타입과 이름 뒤: [= 초기값] ;
+StmtPtr Parser::ParseVarRest(const Token& type, const Token& name) {
     if (type.kind == TokenKind::KwVoid) {
         Fail(name, "void 변수는 없다. void 는 함수의 반환 타입에만 쓴다");
     }
@@ -307,6 +324,101 @@ StmtPtr Parser::ParseReturn() {
     }
     Expect(TokenKind::Semicolon, "';' 가");
     return ret;
+}
+
+// script 이름 { 필드와 상태 }. 맨 바깥에만 온다. 멤버마다 오류를 복구한다(한 멤버의 오류가 스크립트 전체를 버리지 않게)
+StmtPtr Parser::ParseScript(bool topLevel) {
+    const Token& keyword = Advance();
+    if (!topLevel) {
+        Fail(keyword, "script 는 맨 바깥에서만 선언할 수 있다");
+    }
+    StmtPtr script = MakeStmt(StmtKind::Script, keyword);
+    script->name = Expect(TokenKind::Identifier, "스크립트 이름이");
+    Expect(TokenKind::LeftBrace, "'{' 가");
+    while (!Check(TokenKind::RightBrace) && !AtEnd()) {
+        if (StmtPtr member = Recover(&Parser::ParseScriptMember)) {
+            script->body.push_back(std::move(member));
+        }
+    }
+    Expect(TokenKind::RightBrace, "'}' 가");
+    return script;
+}
+
+// 필드(int hp = 3;) 또는 상태
+StmtPtr Parser::ParseScriptMember() {
+    switch (Peek().kind) {
+        case TokenKind::KwInitial:
+        case TokenKind::KwState: return ParseState();
+        case TokenKind::KwInt:
+        case TokenKind::KwFloat:
+        case TokenKind::KwBool:
+        case TokenKind::KwString:
+        case TokenKind::KwVar:
+        case TokenKind::KwVoid: {
+            const Token& type = Advance();
+            const Token& name = Expect(TokenKind::Identifier, "이름이");
+            if (Check(TokenKind::LeftParen)) {
+                // 함수 모양은 맞으니 끝까지 읽어 버린다. 그래야 뒤 멤버가 살아남는다
+                diagnostics_.push_back({type.line, type.column, "스크립트 안의 함수는 아직 지원하지 않는다"});
+                ParseFunction(type, name);
+                return nullptr;
+            }
+            return ParseVarRest(type, name);
+        }
+        default: Fail(Peek(), std::format("스크립트에는 필드와 상태만 둘 수 있는데 {}", Found(Peek())));
+    }
+}
+
+// [initial] state 이름 { 핸들러 }
+StmtPtr Parser::ParseState() {
+    const Token& first = Peek();
+    bool initial = Match(TokenKind::KwInitial);
+    const Token& keyword = Expect(TokenKind::KwState, "state 가");
+    StmtPtr state = MakeStmt(StmtKind::State, initial ? first : keyword);
+    state->name = Expect(TokenKind::Identifier, "상태 이름이");
+    Expect(TokenKind::LeftBrace, "'{' 가");
+    while (!Check(TokenKind::RightBrace) && !AtEnd()) {
+        if (StmtPtr handler = Recover(&Parser::ParseHandler)) {
+            state->body.push_back(std::move(handler));
+        }
+    }
+    Expect(TokenKind::RightBrace, "'}' 가");
+    return state;
+}
+
+// enter { … }  exit { … }  update { … }
+StmtPtr Parser::ParseHandler() {
+    switch (Peek().kind) {
+        case TokenKind::KwEnter:
+        case TokenKind::KwExit:
+        case TokenKind::KwUpdate: {
+            StmtPtr handler = MakeStmt(StmtKind::Handler, Advance());
+            if (!Check(TokenKind::LeftBrace)) {
+                Fail(Peek(), std::format("핸들러 몸통 '{{' 가 와야 하는데 {}", Found(Peek())));
+            }
+            handler->branch = ParseBlock();
+            return handler;
+        }
+        case TokenKind::KwOn: {
+            // 모양은 맞으니 진단만 남기고 끝까지 읽어 버린다. 그래야 뒤 핸들러가 살아남는다
+            const Token& on = Advance();
+            diagnostics_.push_back({on.line, on.column, "on 핸들러는 아직 지원하지 않는다"});
+            Expect(TokenKind::Identifier, "이벤트 이름이");
+            if (Check(TokenKind::LeftBrace)) {
+                ParseBlock();
+            }
+            return nullptr;
+        }
+        default: Fail(Peek(), std::format("상태에는 핸들러(enter, exit, update)만 둘 수 있는데 {}", Found(Peek())));
+    }
+}
+
+// go 상태이름;
+StmtPtr Parser::ParseGo() {
+    StmtPtr go = MakeStmt(StmtKind::Go, Advance());
+    go->name = Expect(TokenKind::Identifier, "상태 이름이");
+    Expect(TokenKind::Semicolon, "';' 가");
+    return go;
 }
 
 // wait 틱수;

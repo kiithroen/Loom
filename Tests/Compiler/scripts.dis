@@ -1,0 +1,58 @@
+레지스터 1, 상수 0
+0000  2:1    LOADNIL   r0
+0001  2:1    RETURN    r0
+== 핸들러 f1 Gate.Closed.enter
+레지스터 3, 상수 3
+0000  8:21   GETF      r0 0        ; attempts
+0001  8:21   LOADK     r1 k0       ; 1
+0002  8:21   ADDI      r0 r0 r1
+0003  8:21   SETF      0 r0        ; attempts
+0004  9:22   GETF      r0 0        ; attempts
+0005  9:25   LOADK     r1 k1       ; 2
+0006  9:22   ADDI      r0 r0 r1
+0007  9:22   SETF      0 r0        ; attempts
+0008  10:21  GETF      r0 0        ; attempts
+0009  11:26  LOADK     r2 k2       ; 5
+0010  11:24  LTI       r1 r0 r2
+0011  11:20  SETF      1 r1        ; locked
+0012  12:17  GETF      r1 1        ; locked
+0013  12:17  JMPF      r1 -> 0015
+0014  12:25  GO        0           ; Closed
+0015  13:13  GO        1           ; Open
+0016  7:9    LOADNIL   r1
+0017  7:9    RETURN    r1
+== 핸들러 f2 Gate.Closed.exit
+레지스터 1, 상수 0
+0000  16:19  GETF      r0 0        ; attempts
+0001  16:18  CALLHOST  r0 1 h7     ; print
+0002  15:9   LOADNIL   r0
+0003  15:9   RETURN    r0
+== 트랙 f3 21:13(받은 변수 0)
+레지스터 2, 상수 1
+0000  21:29  GETF      r0 2        ; speed
+0001  21:37  LOADK     r1 k0       ; 2.0
+0002  21:35  MULF      r0 r0 r1
+0003  21:27  SETF      2 r0        ; speed
+0004  21:13  LOADNIL   r0
+0005  21:13  RETURN    r0
+== 트랙 f4 22:13(받은 변수 0)
+레지스터 1, 상수 0
+0000  22:26  GETF      r0 0        ; attempts
+0001  22:21  WAIT      r0
+0002  22:13  LOADNIL   r0
+0003  22:13  RETURN    r0
+== 핸들러 f5 Gate.Open.enter
+레지스터 1, 상수 0
+0000  21:13  TRACK     0 f3        ; 트랙 21:13
+0001  22:13  TRACK     0 f4        ; 트랙 22:13
+0002  23:18  JOIN
+0003  23:19  GETF      r0 2        ; speed
+0004  23:18  CALLHOST  r0 1 h7     ; print
+0005  20:9   LOADNIL   r0
+0006  20:9   RETURN    r0
+== 스크립트 Gate
+필드 0 int attempts = 0
+필드 1 bool locked = true
+필드 2 float speed = 6.0
+상태 0 Closed (initial) enter f1 exit f2
+상태 1 Open enter f5 exit -

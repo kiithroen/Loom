@@ -1,0 +1,34 @@
+// 스크립트: 필드와 상태. 상태에는 핸들러를 둔다
+script Gate {
+    int attempts = 0;
+    bool locked = true;
+    initial state Closed {
+        enter {
+            attempts++;
+            go Open;
+        }
+        exit { }
+    }
+    state Open {
+        update { }
+    }
+}
+go Open;
+---
+// 오류. 멤버마다 복구해 뒤 멤버가 살아남는다
+script Broken {
+    int Helper() { return 1; }
+    print(1);
+    state A {
+        print(2);
+        on Kicked { }
+        enter { }
+    }
+    initial state B {
+        enter
+    }
+}
+{
+    script Inner { }
+}
+go;

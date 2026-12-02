@@ -1,0 +1,28 @@
+(script Gate
+  (int attempts 0)
+  (bool locked true)
+  (state Closed initial
+    (enter
+      (block
+        (++ attempts)
+        (go Open)))
+    (exit
+      (block)))
+  (state Open
+    (update
+      (block))))
+(go Open)
+---
+(script Broken
+  (state A
+    (enter
+      (block)))
+  (state B initial))
+오류 20:5 스크립트 안의 함수는 아직 지원하지 않는다
+오류 21:5 스크립트에는 필드와 상태만 둘 수 있는데 'print' 가 왔다
+오류 23:9 상태에는 핸들러(enter, exit, update)만 둘 수 있는데 'print' 가 왔다
+오류 24:9 on 핸들러는 아직 지원하지 않는다
+오류 29:5 핸들러 몸통 '{' 가 와야 하는데 '}' 가 왔다
+(block)
+오류 32:5 script 는 맨 바깥에서만 선언할 수 있다
+오류 34:3 상태 이름이 와야 하는데 ';' 가 왔다

@@ -180,6 +180,36 @@ void WriteStmt(const Stmt& s, std::string& out, int indent) {
             WriteChild(s.branch.get(), out, indent);
             out += ")";
             return;
+        case StmtKind::Script:
+            out += "(script ";
+            out += s.name.text;
+            for (const StmtPtr& member : s.body) {
+                WriteChild(member.get(), out, indent);
+            }
+            out += ")";
+            return;
+        case StmtKind::State:
+            out += "(state ";
+            out += s.name.text;
+            if (s.token.kind == TokenKind::KwInitial) {
+                out += " initial";
+            }
+            for (const StmtPtr& handler : s.body) {
+                WriteChild(handler.get(), out, indent);
+            }
+            out += ")";
+            return;
+        case StmtKind::Handler:
+            out += "(";
+            out += s.token.text;
+            WriteChild(s.branch.get(), out, indent);
+            out += ")";
+            return;
+        case StmtKind::Go:
+            out += "(go ";
+            out += s.name.text;
+            out += ")";
+            return;
         case StmtKind::Break: out += "(break)"; return;
         case StmtKind::Continue: out += "(continue)"; return;
     }
