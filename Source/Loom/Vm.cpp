@@ -24,6 +24,15 @@ void CheckHost(const Module& module, const Host& host) {
 
 namespace {
 
+// 호출 스택에 찍을 함수 이름. 이름이 없는 트랙 블록·watch 조건은 자리로 부른다
+std::string FrameName(const Proto& proto) {
+    switch (proto.kind) {
+        case ProtoKind::Track: return "track 블록(" + proto.name + ")";
+        case ProtoKind::Condition: return "watch 조건(" + proto.name + ")";
+        default: return proto.name;
+    }
+}
+
 const char* ModeName(TrackMode mode) {
     switch (mode) {
         case TrackMode::Exit: return "exit";
@@ -63,7 +72,9 @@ std::optional<bool> Track::RunCondition(const Watch& watch, const Host& host, St
     TrackState state = condition.Resume(host, strings);
     budget_ = condition.Budget();
     if (state == TrackState::Failed) {
+        // 조건의 스택 아래에 건 트랙의 스택을 잇는다. 이 트랙의 프레임은 모두 pc 를 맡겨 둔 상태다
         error_ = condition.Error();
+        AppendStack(error_.stack, frames_.back().pc);
         return std::nullopt;
     }
     return condition.Result().boolean;
@@ -92,6 +103,25 @@ bool Track::CheckWatches(const Host& host, StringPool& strings) {
         }
     }
     return false;
+}
+
+// 런타임 오류로 멈춘다. 자리는 방금 꺼낸 명령(pc - 1)이다. 그때의 호출 스택을 함께 남긴다
+TrackState Track::Fail(size_t pc, std::string message) {
+    const SourcePos& at = frames_.back().proto->positions[pc - 1];
+    error_ = {at.line, at.column, std::move(message)};
+    AppendStack(error_.stack, pc);
+    state_ = TrackState::Failed;
+    return state_;
+}
+
+// 맨 위 프레임부터 함수 이름과 자리를 붙인다. 맨 위는 topPc, 그 아래는 맡겨 둔 pc(부른 명령 다음)의 앞 명령 자리다
+void Track::AppendStack(std::vector<StackFrame>& stack, size_t topPc) const {
+    for (size_t k = frames_.size(); k-- > 0;) {
+        const Frame& frame = frames_[k];
+        size_t pc = k + 1 == frames_.size() ? topPc : frame.pc;
+        const SourcePos& at = frame.proto->positions[pc - 1];
+        stack.push_back({FrameName(*frame.proto), at.line, at.column});
+    }
 }
 
 std::span<const Value> Track::Captured() const {
@@ -134,10 +164,7 @@ TrackState Track::Resume(const Host& host, StringPool& strings) {
         Instruction i = code[pc++];
         // 대기 없는 고리가 호스트를 세우지 못하게 한다. 이 트랙만 오류로 멈추고 다른 트랙은 계속 돈다
         if (budget_ <= 0) {
-            const SourcePos& at = proto->positions[pc - 1];
-            error_ = {at.line, at.column, "한 틱의 명령 예산을 다 써서 멈췄다"};
-            state_ = TrackState::Failed;
-            return state_;
+            return Fail(pc, "한 틱의 명령 예산을 다 써서 멈췄다");
         }
         budget_--;
         Op op = GetOp(i);
@@ -257,6 +284,7 @@ TrackState Track::Resume(const Host& host, StringPool& strings) {
                 size_t cutPc = pc + 1 + GetSBx(code[pc]);
                 pc++;
                 watches_.push_back({frames_.size(), static_cast<int>(GetBx(i)), a, cutPc});
+                frames_.back().pc = pc;  // 조건이 오류면 스택에 이 자리(WATCH 와 같은 자리의 JMP)가 찍힌다
                 std::optional<bool> fired = RunCondition(watches_.back(), host, strings);
                 if (!fired) {
                     state_ = TrackState::Failed;
@@ -317,10 +345,7 @@ TrackState Track::Resume(const Host& host, StringPool& strings) {
         }
 
         if (error) {
-            const SourcePos& at = proto->positions[pc - 1];
-            error_ = {at.line, at.column, *error};
-            state_ = TrackState::Failed;
-            return state_;
+            return Fail(pc, std::move(*error));
         }
     }
 }

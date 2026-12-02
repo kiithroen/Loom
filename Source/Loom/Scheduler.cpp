@@ -59,7 +59,7 @@ void Scheduler::RunUpdate(int instance) {
     track.SetBudget(budget_);
     TrackState state = track.Resume(host_, strings_);
     if (state == TrackState::Failed) {
-        errors_.push_back(track.Error());
+        Report(track.Error(), instance);
     } else if (state == TrackState::Going) {
         Transition(instance, track.GoTarget());
     }
@@ -80,7 +80,7 @@ void Scheduler::Transition(int instance, int target) {
         Track track(module_, exit, {}, OwnerOf(instance), TrackMode::Exit);
         track.SetBudget(budget_);
         if (track.Resume(host_, strings_) == TrackState::Failed) {
-            errors_.push_back(track.Error());
+            Report(track.Error(), instance);
         }
     }
     // 시그널은 상태를 나갈 때까지 켜진 채다. 새 상태는 모두 꺼진 채로 시작한다
@@ -212,10 +212,20 @@ void Scheduler::Refill(Entry& entry) {
     }
 }
 
+// 런타임 오류를 모아 둔다. 스크립트 인스턴스의 것이면 어느 인스턴스의 어느 상태에서 났는지 붙인다
+void Scheduler::Report(Diagnostic error, int instance) {
+    if (instance >= 0) {
+        const Instance& in = *instances_[instance];
+        const ScriptInfo& script = module_.scripts[in.script];
+        error.where = std::format("인스턴스 {} ({}, 상태 {})", instance, script.name, script.states[in.state].name);
+    }
+    errors_.push_back(std::move(error));
+}
+
 // 끝났거나 오류로 멈춘 트랙을 정리한다. 오류는 모아 두고, 부모는 합류에서 풀려 이어 돈다
 void Scheduler::End(int index) {
     if (tracks_[index].track.State() == TrackState::Failed) {
-        errors_.push_back(tracks_[index].track.Error());
+        Report(tracks_[index].track.Error(), tracks_[index].instance);
     }
     if (int parent = tracks_[index].parent; parent >= 0) {
         tracks_[parent].liveChildren--;

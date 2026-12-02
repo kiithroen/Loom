@@ -1,0 +1,23 @@
+[1] 오류 2:37 정수를 0으로 나눴다
+  Divide 2:37
+  Average 3:48
+  main 5:16
+---
+[1] 오류 10:34 정수를 0으로 나눴다
+  Door.Ratio 10:34
+  Door.Closed.on Kick 13:23
+  인스턴스 0 (Door, 상태 Closed)
+[3] 오류 16:22 단언 실패: exit 에서 단언 실패
+  Door.Closed.exit 16:22
+  인스턴스 0 (Door, 상태 Closed)
+[4] 오류 10:34 정수를 0으로 나눴다
+  Door.Ratio 10:34
+  track 블록(20:13) 22:22
+  인스턴스 0 (Door, 상태 Open)
+[4] 끝
+---
+[1] 오류 34:30 정수를 0으로 나눴다
+  Check 34:30
+  watch 조건(36:1) 36:13
+  Pause 33:16
+  main 38:10

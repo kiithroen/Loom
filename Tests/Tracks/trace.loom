@@ -1,0 +1,39 @@
+// 런타임 오류는 호출 스택을 맨 위부터 찍는다. 맨 위는 오류 자리, 그 아래는 부른 자리다
+int Divide(int a, int b) { return a / b; }
+int Average(int sum, int count) { return Divide(sum, count); }
+wait 1;
+int r = Average(10, 0);
+---
+// 스크립트 인스턴스의 것이면 어느 인스턴스의 어느 상태에서 났는지 붙인다. 핸들러 이름은 스크립트.상태.핸들러다
+script Door {
+    int hp = 3;
+    int Ratio(int n) { return hp / n; }
+    initial state Closed {
+        on Kick(int n) {
+            hp = Ratio(n);
+            go Open;
+        }
+        exit { Assert(hp > 100, "exit 에서 단언 실패"); }
+    }
+    state Open {
+        enter {
+            track {
+                wait 1;
+                Ratio(0);
+            }
+        }
+    }
+}
+Send(0, "Kick", 0);
+wait 2;
+Send(0, "Kick", 1);
+wait 2;
+---
+// watch 조건의 오류는 조건의 스택 아래에 건 트랙의 스택(멈춰 있던 자리)이 이어진다
+void Pause() { wait 5; }
+int Check(int d) { return 10 / d; }
+int d = 1;
+watch (Check(d) > 100) {
+    d = 0;
+    Pause();
+}

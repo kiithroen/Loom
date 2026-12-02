@@ -17,8 +17,30 @@ namespace {
 // 테스트·CLI 가 프로그램 하나를 돌리는 틱 수의 끝. 끝나지 않는 고리(while (true) wait 1;)가 테스트를 세우지 못하게 한다
 constexpr int64_t kMaxTicks = 1'000'000;
 
+// 호출 스택이 이보다 깊으면 맨 위 몇 단과 맨 아래 몇 단만 찍고 가운데는 줄인다(끝나지 않는 재귀)
+constexpr size_t kStackHead = 5;
+constexpr size_t kStackTail = 5;
+
+// "오류 줄:열 메시지". 런타임 오류면 아래에 호출 스택(맨 위부터)과 난 곳을 들여 찍는다
 void AppendDiagnostic(std::string& out, const Diagnostic& d) {
     out += std::format("오류 {}:{} {}\n", d.line, d.column, d.message);
+    auto frame = [&](const StackFrame& f) { out += std::format("  {} {}:{}\n", f.function, f.line, f.column); };
+    if (d.stack.size() <= kStackHead + kStackTail + 1) {
+        for (const StackFrame& f : d.stack) {
+            frame(f);
+        }
+    } else {
+        for (size_t k = 0; k < kStackHead; k++) {
+            frame(d.stack[k]);
+        }
+        out += std::format("  … {}단 생략\n", d.stack.size() - kStackHead - kStackTail);
+        for (size_t k = d.stack.size() - kStackTail; k < d.stack.size(); k++) {
+            frame(d.stack[k]);
+        }
+    }
+    if (!d.where.empty()) {
+        out += "  " + d.where + "\n";
+    }
 }
 
 // 프로그램을 끝까지 읽는다. 파싱 오류는 out 에 찍고 ok 를 false 로 둔다

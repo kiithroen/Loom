@@ -99,6 +99,8 @@ private:
     };
 
     void Enter(const Proto* callee, size_t base);
+    TrackState Fail(size_t pc, std::string message);
+    void AppendStack(std::vector<StackFrame>& stack, size_t topPc) const;
     std::optional<bool> RunCondition(const Watch& watch, const Host& host, StringPool& strings);
     void Cut(size_t index);
 
