@@ -404,6 +404,7 @@ public:
     // track 블록 뒤에 다른 문장이 오면 그 앞에 JOIN 을 낸다(앞선 트랙이 모두 끝난 뒤에 돈다). 끝에도 낸다
     std::unique_ptr<Proto> CompileMain(const std::vector<StmtPtr>& program) {
         proto_->name = "main";
+        allowTrack_ = true;
         Token end{TokenKind::Eof, "", program.empty() ? 1 : program.back()->token.line, 1};
         CompileBody(program, end);
         EmitReturnNil(end);
@@ -420,6 +421,7 @@ public:
         proto_->kind = ProtoKind::Handler;
         proto_->script = script.index;
         script_ = &script;
+        allowTrack_ = true;
         noGo_ = kind == TokenKind::KwExit ? "exit" : "";
         if (kind == TokenKind::KwExit || kind == TokenKind::KwUpdate) {
             noSuspend_ = handler.token.text;  // exit·update 는 멈출 수 없다
@@ -502,7 +504,7 @@ private:
         bool readOnly = false;  // 트랙 블록이 받은 바깥 변수. 읽기만 한다
     };
 
-    const Stmt* topLevel_ = nullptr;      // 지금 컴파일하는 본문(main, 핸들러)의 맨 바깥 문장. track 블록은 이 자리에만 둔다
+    bool allowTrack_ = false;             // main·핸들러(그 안의 제어문·일반 블록 포함)에서만 track 블록을 허용한다
     const ScriptContext* script_ = nullptr;  // 핸들러(와 그 트랙 블록)를 컴파일할 때 그 스크립트. 필드와 상태를 찾는다
     std::string_view noGo_;               // go 할 수 없는 자리(exit 핸들러, watch 조건)면 그 이름
     int watchDepth_ = 0;                  // 지금 자리를 둘러싼 watch 몸통의 수. break·continue 가 빠져나가며 풀 수를 센다
@@ -520,25 +522,28 @@ private:
     bool forceFold_ = false;              // 옵션과 관계없이 상수를 접는다(필드 초기값)
     std::string_view returnValueError_;   // 값을 돌려줄 수 없는 본문(트랙 블록, 핸들러)이면 그 오류 메시지
 
-    // 본문 하나(main 의 맨 바깥 문장들, 핸들러의 문장들). 함수·스크립트 선언은 따로 컴파일하므로 건너뛴다.
-    // track 블록 뒤에 다른 문장이 오면 그 앞에 JOIN 을 낸다(앞선 트랙이 모두 끝난 뒤에 돈다). 끝에도 낸다
-    void CompileBody(const std::vector<StmtPtr>& statements, const Token& end) {
+    // 문장 목록을 컴파일한다. track 블록 뒤에 다른 문장이 오면 그 앞에 JOIN 을 내고, 목록 끝에도 pendingJoin 이면 JOIN 을 낸다
+    void CompileStatements(const std::vector<StmtPtr>& statements, const Token& end, bool skipDecls) {
         bool pendingJoin = false;
         for (const StmtPtr& stmt : statements) {
-            if (stmt->kind == StmtKind::Function || stmt->kind == StmtKind::Script) {
+            if (skipDecls && (stmt->kind == StmtKind::Function || stmt->kind == StmtKind::Script)) {
                 continue;
             }
             if (stmt->kind != StmtKind::Track && pendingJoin) {
                 Emit(EncodeABC(Op::Join, 0, 0, 0), stmt->token);
                 pendingJoin = false;
             }
-            topLevel_ = stmt.get();
             Statement(*stmt);
             pendingJoin |= stmt->kind == StmtKind::Track;
         }
         if (pendingJoin) {
             Emit(EncodeABC(Op::Join, 0, 0, 0), end);
         }
+    }
+
+    // 본문 하나(main 의 맨 바깥 문장들, 핸들러의 문장들). 함수·스크립트 선언은 따로 컴파일하므로 건너뛴다
+    void CompileBody(const std::vector<StmtPtr>& statements, const Token& end) {
+        CompileStatements(statements, end, true);
     }
 
     Value DefaultConstant(StaticType type) {
@@ -832,15 +837,16 @@ private:
 
     void BlockStatement(const Stmt& s) {
         Scope scope(*this);
-        for (const StmtPtr& child : s.body) {
-            Statement(*child);
-        }
+        CompileStatements(s.body, s.token, false);
     }
 
     // if·while·for 의 몸통은 블록이 아니어도 제 스코프를 갖는다(if (c) int x = 1; 의 x 는 밖에서 안 보인다)
     void ScopedStatement(const Stmt& s) {
         Scope scope(*this);
         Statement(s);
+        if (s.kind == StmtKind::Track) {
+            Emit(EncodeABC(Op::Join, 0, 0, 0), s.token);
+        }
     }
 
     // ---- 조건과 제어문 -------------------------------------------------------------------------------------------
@@ -1027,8 +1033,11 @@ private:
         if (!noSuspend_.empty()) {
             Fail(s.token, std::format("{} 에서는 track 블록을 쓸 수 없다", noSuspend_));
         }
-        if (&s != topLevel_) {
-            Fail(s.token, "track 블록은 맨 바깥 문장이나 핸들러 본문에만 둘 수 있다");
+        if (watchDepth_ > 0) {
+            Fail(s.token, "watch 블록 안에서는 track 블록을 쓸 수 없다");
+        }
+        if (!allowTrack_) {
+            Fail(s.token, "track 블록은 함수나 다른 track 블록 안에서 쓸 수 없다");
         }
         int captured = static_cast<int>(locals_.size());
         if (captured > 255) {

@@ -25,3 +25,18 @@
 [3] string "계속"
 [3] string "합류"
 [3] 끝
+---
+[2] int 10
+[4] int 11
+[4] string "if 합류"
+[5] int 0
+[6] int 10
+[7] int 1
+[8] int 11
+[8] string "for 끝"
+[10] string "단일"
+[10] string "단일 합류"
+[11] string "블록"
+[12] int 1
+[12] string "while 탈출"
+[12] 끝

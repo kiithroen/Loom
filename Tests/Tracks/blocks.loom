@@ -45,3 +45,50 @@ track {
     print("계속");
 }
 print("합류");
+---
+// if·for·while·일반 블록 안에서도 track 블록과 합류를 쓸 수 있다
+int phase = 2;
+if (phase == 2) {
+    int local = 10;
+    track {
+        wait 2;
+        print(local);
+    }
+    track {
+        wait 4;
+        print(local + 1);
+    }
+    print("if 합류");
+}
+for (int i = 0; i < 2; i++) {
+    track {
+        wait 1;
+        print(i);
+    }
+    track {
+        wait 2;
+        print(i + 10);
+    }
+}
+print("for 끝");
+if (true) track {
+    wait 2;
+    print("단일");
+}
+print("단일 합류");
+{
+    track {
+        wait 1;
+        print("블록");
+    }
+}
+int step = 0;
+while (step < 2) {
+    step++;
+    track {
+        wait 1;
+        print(step);
+    }
+    if (step == 1) break;
+}
+print("while 탈출");

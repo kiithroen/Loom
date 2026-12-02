@@ -1,11 +1,5 @@
-// track 블록은 맨 바깥 문장에만 둔다. 바깥 변수는 읽기만 한다
+// track 블록은 함수나 다른 track 블록 안에서 쓸 수 없다. 바깥 변수는 읽기만 한다
 int hp = 3;
-if (hp > 0) {
-    track { }
-}
-{
-    track { }
-}
 void F() {
     track { }
 }
