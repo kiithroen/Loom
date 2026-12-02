@@ -626,6 +626,17 @@ ExprPtr Parser::ParsePrefix() {
         case TokenKind::KwFalse: Advance(); return MakeExpr(ExprKind::False, token);
         case TokenKind::KwNil: Advance(); return MakeExpr(ExprKind::Nil, token);
         case TokenKind::KwSelf: Advance(); return MakeExpr(ExprKind::Self, token);
+        case TokenKind::KwState: {
+            Advance();
+            if (!Check(TokenKind::EqualEqual) && !Check(TokenKind::BangEqual)) {
+                Fail(Peek(), "state 뒤에는 == 또는 != 가 와야 한다");
+            }
+            bool isEqual = Advance().kind == TokenKind::EqualEqual;
+            Token name = Expect(TokenKind::Identifier, "상태 이름이 있어야 한다");
+            ExprPtr expr = MakeExpr(ExprKind::IsState, name);
+            expr->intValue = isEqual ? 1 : 0;
+            return expr;
+        }
         case TokenKind::KwVec2: {
             Advance();
             Expect(TokenKind::LeftParen, "'(' 가");

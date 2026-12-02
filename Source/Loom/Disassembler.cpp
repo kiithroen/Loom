@@ -44,6 +44,9 @@ std::string DisassembleProto(const Proto& proto, const Module& module) {
                 } else if (op == Op::Go) {
                     operands = std::format("{}", GetBx(i));
                     comment = "; " + module.scripts[proto.script].states[GetBx(i)].name;
+                } else if (op == Op::IsState) {
+                    operands = std::format("r{} {}", GetA(i), GetBx(i));
+                    comment = "; " + module.scripts[proto.script].states[GetBx(i)].name;
                 } else if (op == Op::Emit || op == Op::WaitSignal) {
                     operands = std::format("{}", GetBx(i));
                     comment = "; " + module.scripts[proto.script].signals[GetBx(i)];

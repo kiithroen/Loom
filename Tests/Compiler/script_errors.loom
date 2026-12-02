@@ -103,3 +103,13 @@ script H {
         exit { wait Done; }
     }
 }
+---
+// state 비교는 스크립트 안에서, 선언된 상태 이름과만 비교할 수 있다
+bool outside = state == A;
+script I {
+    initial state A {
+        update {
+            if (state == Nowhere) { }
+        }
+    }
+}

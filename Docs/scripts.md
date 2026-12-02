@@ -96,14 +96,12 @@ script Patrol {
 ```
 script Enemy {
     int hp = 10;
-    bool alive = true;
     on Hit(int damage) { hp -= damage; }            모든 상태에서 받는다
-    update { if (hp <= 0 && alive) go Dead; }        모든 상태에서 돈다
+    update { if (hp <= 0 && state != Dead) go Dead; } 모든 상태에서 돈다
     initial state Idle {
         on Hit(int damage) { hp -= damage * 2; }     Idle 에서는 이것이 받는다
     }
     state Dead {
-        enter { alive = false; }
         on Hit(int damage) { }                       Dead 에서는 무시한다
     }
 }
@@ -113,7 +111,7 @@ script Enemy {
 - **`update` 는 둘 다 돈다.** 스크립트의 것이 먼저 돌고, 그다음 지금 상태의 것이 돈다. 스크립트의 것이 `go` 하면 그 틱에는 (새) 상태의 `update` 도 돌지 않는다.
   상태의 `update` 가 `go` 하면 트랙이 그 틱에 돌지 않는 것과 같은 모양이다
 - 스크립트의 `update` 는 **`Dead` 에서도 돈다.** `if (hp <= 0) go Dead;` 만 적으면 `Dead` 에서 틱마다 다시 `go Dead` 해 `enter` 가 되풀이된다.
-  위처럼 필드(`alive`)로 막는다
+  위처럼 `state != Dead` 로 막는다. `state == 상태이름`·`state != 상태이름` 은 스크립트의 핸들러·함수·트랙 블록에서 쓸 수 있고, 상태 이름은 컴파일 타임에 검사한다(`ISSTATE`)
 - `enter`·`exit` 는 스크립트 바로 아래에 둘 수 없다. 들어가고 나가는 것은 상태의 일이다
 - 같은 이벤트는 스크립트의 것을 포함해 모든 상태에서 인자가 같아야 한다. 스크립트의 `update` 도 멈출 수 없다
 - 핸들러가 띄운 트랙은 그 인스턴스의 것이라 `go` 하면 끊긴다. 스크립트의 핸들러도 같다
@@ -254,6 +252,7 @@ Transition(인스턴스, 새 상태):
 | 필드 초기값은 상수여야 한다 | |
 | 없는 상태다 | `go` 의 상태 이름이 없을 때 |
 | go 는 스크립트의 핸들러 안에서만 쓸 수 있다 | main·함수의 `go` |
+| state 비교는 스크립트 안에서만 쓸 수 있다 | 스크립트 밖의 `state == ...` |
 | exit·update 에서는 기다릴 수 없다 / track 블록을 쓸 수 없다 / 멈추는 호스트 함수를 부를 수 없다 | `exit`·`update` 본문 |
 | exit·update 에서는 멈출 수 있는 함수를 부를 수 없다: 길 | 멈출 수 있는 스크립트 함수를 부를 때 |
 | exit 에서는 go 할 수 없다 / go 할 수 있는 함수를 부를 수 없다: 길 | `exit` 본문의 `go`, go 할 수 있는 함수를 부를 때 |

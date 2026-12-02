@@ -78,6 +78,7 @@ enum class OpFormat {
     X(DivVS, "DIVVS", ABC)         /* R[A] = R[B] / float(R[C]) */                               \
     X(NegV, "NEGV", AB)            /* R[A] = -R[B]   vec2 */                                     \
     X(Self, "SELF", A)           /* R[A] = 현재 스크립트 인스턴스 핸들 */                      \
+    X(IsState, "ISSTATE", ABx)   /* R[A] = (현재 상태 == Bx) */                                \
     X(Return, "RETURN", A)       /* R[A] 를 돌려주고 끝낸다 */
 
 enum class Op : uint8_t {

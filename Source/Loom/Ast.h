@@ -18,6 +18,7 @@ enum class ExprKind {
     False,
     Nil,
     Self,
+    IsState,  // state == Name, state != Name (intValue: 1 이면 ==, 0 이면 !=)
     Name,     // attempts
     Unary,    // -x, !x
     Binary,   // a + b

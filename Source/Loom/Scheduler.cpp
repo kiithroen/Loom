@@ -220,7 +220,7 @@ SpawnResult Scheduler::SpawnScript(std::string_view name, std::span<const FieldI
 
 TrackOwner Scheduler::OwnerOf(int instance) {
     Instance& in = *instances_[instance].instance;
-    return {&in.fields, &in.signals, &in.alive, instance, HandleOf(instance)};
+    return {&in.fields, &in.signals, &in.alive, &in.state, instance, HandleOf(instance)};
 }
 
 // 지금 상태의 enter 를 트랙으로 띄운다. 지금 틱에 돌고 있으면 이번 바퀴에 돈다(뒤에 붙으므로)

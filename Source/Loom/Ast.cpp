@@ -17,6 +17,11 @@ void Write(const Expr& e, std::string& out) {
         case ExprKind::False: out += "false"; return;
         case ExprKind::Nil: out += "nil"; return;
         case ExprKind::Self: out += "self"; return;
+        case ExprKind::IsState:
+            out += e.intValue ? "(state == " : "(state != ";
+            out += e.token.text;
+            out += ")";
+            return;
         case ExprKind::Name: out += e.token.text; return;
         case ExprKind::Unary:
             out += "(";

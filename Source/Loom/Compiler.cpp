@@ -1095,6 +1095,18 @@ private:
         return -1;
     }
 
+    int FindState(std::string_view name) const {
+        if (!script_) {
+            return -1;
+        }
+        for (size_t i = 0; i < script_->states.size(); i++) {
+            if (script_->states[i]->name.text == name) {
+                return static_cast<int>(i);
+            }
+        }
+        return -1;
+    }
+
     // go 상태;  →  GO 상태번호. 그 스크립트의 핸들러(와 그 트랙 블록)에서만 쓴다
     void GoStatement(const Stmt& s) {
         if (!script_) {
@@ -1103,13 +1115,11 @@ private:
         if (!noGo_.empty()) {
             Fail(s.token, std::format("{} 에서는 go 할 수 없다", noGo_));
         }
-        for (size_t i = 0; i < script_->states.size(); i++) {
-            if (script_->states[i]->name.text == s.name.text) {
-                Emit(EncodeABx(Op::Go, 0, static_cast<int>(i)), s.token);
-                return;
-            }
+        int index = FindState(s.name.text);
+        if (index < 0) {
+            Fail(s.name, std::format("없는 상태다: {}", s.name.text));
         }
-        Fail(s.name, std::format("없는 상태다: {}", s.name.text));
+        Emit(EncodeABx(Op::Go, 0, index), s.token);
     }
 
     // wait n;  →  WAIT rn. 틱 수는 int 다(0.5s 도 컴파일 타임에 틱 정수가 된다). 지역 변수면 그 레지스터를 바로 쓴다
@@ -1520,6 +1530,14 @@ private:
                     Fail(e.token, "self 는 스크립트 안에서만 쓸 수 있다");
                 }
                 return StaticType::Object;
+            case ExprKind::IsState:
+                if (!script_) {
+                    Fail(e.token, "state 비교는 스크립트 안에서만 쓸 수 있다");
+                }
+                if (FindState(e.token.text) < 0) {
+                    Fail(e.token, std::format("없는 상태다: {}", e.token.text));
+                }
+                return StaticType::Bool;
             case ExprKind::Vec2: {
                 if (e.args.size() != 2) {
                     Fail(e.token, std::format("vec2 는 인자를 2개 받는다(받은 수: {})", e.args.size()));
@@ -1778,6 +1796,14 @@ private:
             case ExprKind::Call: CompileCall(e, target); return;
             case ExprKind::Wait: CompileWaitUntil(e, target); return;
             case ExprKind::Self: Emit(EncodeABC(Op::Self, target, 0, 0), e.token); return;
+            case ExprKind::IsState: {
+                int index = FindState(e.token.text);
+                Emit(EncodeABx(Op::IsState, target, index), e.token);
+                if (e.intValue == 0) {
+                    Emit(EncodeABC(Op::Not, target, target, 0), e.token);
+                }
+                return;
+            }
             case ExprKind::Vec2: {
                 int mark = freeRegister_;
                 int x = FirstOperand(*e.args[0], StaticType::Float, target);

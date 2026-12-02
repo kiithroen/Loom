@@ -330,6 +330,7 @@ TrackState Track::Resume(const Host& host, StringPool& strings) {
             case Op::GetF: R[a] = (*owner_.fields)[GetB(i)]; break;
             case Op::SetF: (*owner_.fields)[a] = R[GetB(i)]; break;
             case Op::Self: R[a] = Value::Handle(owner_.handle); break;
+            case Op::IsState: R[a] = Value::Bool(owner_.state && *owner_.state == GetBx(i)); break;
             // 상태 바꾸기는 스케줄러가 한다(이 트랙을 포함해 인스턴스의 트랙을 끊고 exit → enter)
             case Op::Go:
                 if (mode_ == TrackMode::Exit || mode_ == TrackMode::Condition) {

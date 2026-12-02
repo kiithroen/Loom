@@ -35,6 +35,7 @@ struct TrackOwner {
     std::vector<Value>* fields = nullptr;  // 인스턴스의 필드(GETF·SETF)
     std::vector<char>* signals = nullptr;  // 인스턴스의 시그널. 켜졌으면 1(EMIT·WAITS)
     const bool* alive = nullptr;           // 인스턴스가 살아 있으면 true(Despawn 시 false)
+    const int* state = nullptr;            // 인스턴스의 현재 상태 번호(Op::IsState)
     int instance = -1;                     // 인스턴스 번호. 호스트 함수에 HostCall::self 로 넘긴다
     ObjectHandle handle;                   // 인스턴스 핸들(세대 번호 포함). self 와 HostCall::selfHandle 에 넘긴다
 };

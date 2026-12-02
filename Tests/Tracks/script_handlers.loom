@@ -6,8 +6,9 @@ script Enemy {
         hp -= damage;
         Log("맞았다, 남은 체력 {0}", hp);
     }
-    // 모든 상태에서 돌므로 Dead 에서도 돈다. 조건에 alive 가 없으면 틱마다 go Dead 로 다시 들어간다
-    update { if (hp <= 0 && alive) go Dead; }
+    // 모든 상태에서 돌므로 Dead 에서도 돈다. state != Dead 로 막아 중복 go Dead 를 피한다
+    bool IsDead() { return state == Dead; }
+    update { if (hp <= 0 && state != Dead) go Dead; }
     initial state Idle {
         on Hit(int damage) {
             hp -= damage * 2;
@@ -21,7 +22,7 @@ script Enemy {
     state Dead {
         enter {
             alive = false;
-            print("쓰러졌다");
+            Log("쓰러졌다 {0}", IsDead());
         }
         // 모든 상태의 update 가 go 한 틱에는 새 상태의 update 도 돌지 않는다
         update { print("Dead update"); }
