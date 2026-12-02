@@ -41,6 +41,7 @@ TrackOwner Scheduler::OwnerOf(int instance) {
 // 지금 상태의 enter 를 트랙으로 띄운다. 지금 틱에 돌고 있으면 이번 바퀴에 돈다(뒤에 붙으므로)
 void Scheduler::EnterState(int instance) {
     Instance& in = *instances_[instance];
+    in.enteredTick = now_;
     int enter = module_.scripts[in.script].states[in.state].enter;
     if (enter >= 0) {
         tracks_.push_back({Track(module_, enter, {}, OwnerOf(instance)), now_, -1, 0, instance});
@@ -48,10 +49,14 @@ void Scheduler::EnterState(int instance) {
 }
 
 // 지금 상태의 update 를 처음부터 끝까지 한 번 돌린다. 멈출 수 없으니 트랙 목록에 넣지 않고 그 자리에서 돌린다.
+// 이번 틱에 상태에 들어왔으면 건너뛴다(enter 가 먼저 돈 뒤 다음 틱부터 update 가 돈다).
 // go 하면 상태를 바꾼다. 그 상태의 트랙은 끊겨서 이번 틱에 돌지 않는다
 // 모든 상태에 붙는 update 가 먼저 돈다. 그것이 go 하면 상태가 바뀌었으니 (옛) 상태의 update 는 이번 틱에 돌지 않는다
 void Scheduler::RunUpdate(int instance) {
     Instance& in = *instances_[instance];
+    if (in.enteredTick == now_) {
+        return;
+    }
     const ScriptInfo& script = module_.scripts[in.script];
     if (RunUpdateHandler(instance, script.any.update)) {
         return;
@@ -175,9 +180,10 @@ void Scheduler::DispatchEvents() {
 }
 
 void Scheduler::Tick() {
-    // 한 틱의 순서: 이벤트 처리 → update → 트랙 재개. update 는 인스턴스를 만든 순서대로 돈다
+    // 한 틱의 순서: 이벤트 처리 → update → 트랙 재개. update 는 인스턴스를 만든 순서대로 돈다(도중에 새로 만든 것은 다음 틱부터)
     DispatchEvents();
-    for (size_t i = 0; i < instances_.size(); i++) {
+    size_t count = instances_.size();
+    for (size_t i = 0; i < count; i++) {
         RunUpdate(static_cast<int>(i));
     }
     // 돌 트랙이 없을 때까지 만든 순서대로 몇 바퀴 돈다. 자식 트랙이 이 틱에 끝나면 앞 번호인 부모가 다음 바퀴에 합류에서 풀려

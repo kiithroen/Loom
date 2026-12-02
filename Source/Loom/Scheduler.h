@@ -68,6 +68,7 @@ private:
         std::vector<Value> fields;
         std::vector<char> signals;  // 켜졌으면 1. 상태를 나갈 때 모두 끈다
         int state;
+        int64_t enteredTick = -1;   // 지금 상태에 들어온 틱. 이 틱에는 update 를 돌리지 않는다
     };
 
     void Transition(int instance, int target);

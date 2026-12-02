@@ -16,10 +16,11 @@
 [0] string "main"
 [0] 끝
 ---
-[0] int 1
-[1] int 2
-[2] string "B"
-[2] int 3
+[0] int 0
+[1] int 1
+[2] int 2
+[3] string "B"
+[3] int 3
 [5] 끝
 ---
 [4] int 1
@@ -30,3 +31,21 @@
 [0] int -1
 [0] int 1
 [0] 끝
+---
+[0] string "A.enter"
+[1] string "A.update"
+[1] string "A.exit"
+[1] string "B.enter"
+[2] 끝
+---
+[1] string "B.enter"
+[2] string "B.update"
+[2] 끝
+---
+[0] string "Spawned.enter"
+[1] string "Spawned.update"
+[1] string "Spawned.enter"
+[1] string "Spawned.Done"
+[2] string "Spawned.update"
+[2] string "Spawned.Done"
+[3] 끝

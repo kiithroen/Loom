@@ -6,7 +6,6 @@
 ## 다음 작업
 
 1. **게임 연결 전 정비.** 게임 루프를 붙이기 전에 런타임 수명·실행 순서·호스트 API·버그를 정리한다.
-   - **`enter`·`update` 실행 순서 수정** (`Source/Loom/Scheduler.cpp`): `SpawnScript` 직후 틱 0, `on` 핸들러의 `go` 직후, `update` 중 `SpawnScript` 호출 시 새 상태의 `enter`보다 `update`(및 `exit`)가 먼저 도는 문제를 고친다.
    - **인스턴스 수명과 트랙 정리** (`Source/Loom/Scheduler.h`, `Scheduler.cpp`): 인스턴스 파괴 API(`Despawn`)를 추가하고, 끝났거나 끊긴 트랙을 정리하며, 끊긴 트랙의 `hostWait_`를 즉시 해제한다.
    - **멈추는 호스트 함수 취소 알림** (`Source/Loom/Host.h`, `Vm.cpp`, `Scheduler.cpp`): `go`, `watch` 끊김, 같은 `on` 이벤트 재시작, 인스턴스 파괴 시 대기 중인 호스트 함수에 취소를 알린다(`watch.md`, `dialogue.md`의 끊긴 대화창 닫기 등).
    - **호스트 바인딩·조회 API 개선** (`Source/Loom/Host.h`, `Scheduler.h`, `Proto.h`): `Host::Bind`·`Host::Property`에서 `self`(인스턴스 번호) 전달을 지원하고, `Host::Bind`의 `std::string` 인자 타입 불일치(`TypeOf`·`FromValue`)를 수정한다. 스크립트·상태 이름 기반 조회 헬퍼를 추가한다.

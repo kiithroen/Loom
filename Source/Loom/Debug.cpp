@@ -72,6 +72,7 @@ bool RunProgram(const Module& module, const Host& host, StringPool& strings, Fak
     const int64_t* shown = showTicks ? &clock : nullptr;
     Scheduler scheduler(module, host, strings);
     world.scheduler = &scheduler;
+    world.scriptCount = static_cast<int>(module.scripts.size());
     // 스크립트마다 인스턴스를 하나씩 만든다(선언한 순서). 그다음이 맨 바깥 문장들(main)이다.
     // 스크립트는 끝나지 않으므로 main 이 끝나면 멈춘다. 테스트는 main 의 wait 로 돌릴 시간을 정한다
     for (int i = 0; i < static_cast<int>(module.scripts.size()); i++) {
@@ -256,6 +257,15 @@ void AddTestFunctions(Host& host, std::string* out, const int64_t* clock, FakeWo
                   for (const Value& pick : call.args) {
                       world->answers.push_back(pick.integer);
                   }
+                  return std::nullopt;
+              }});
+    host.Add({"SpawnScript", {HostType::Int}, false, HostType::Int,
+              [world](HostCall& call) -> std::optional<std::string> {
+                  int64_t script = call.args[0].integer;
+                  if (script < 0 || script >= world->scriptCount) {
+                      return std::format("없는 스크립트다: {}", script);
+                  }
+                  call.result = Value::Int(world->scheduler->SpawnScript(static_cast<int>(script)));
                   return std::nullopt;
               }});
 }

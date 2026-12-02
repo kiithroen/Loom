@@ -19,6 +19,7 @@ struct FakeWorld {
     int64_t target = 0;
     int64_t steps = 0;  // 지금까지 지난 월드 틱 수
     Scheduler* scheduler = nullptr;  // 이벤트를 보낼 곳(Send). 돌리는 동안만 있다
+    int scriptCount = 0;             // 모듈에 선언된 스크립트 수(SpawnScript 범위 확인)
     std::deque<int64_t> answers;     // 가짜 플레이어가 고를 선택지 번호. 앞에서부터 쓴다(PlayerChooses 가 넣는다)
 
     void Step() {
@@ -46,6 +47,7 @@ struct FakeWorld {
 //                            빈 문자열은 숨긴 선택지다(띄우지 않고 고를 수 없다). 번호는 숨겨도 바뀌지 않는다.
 //                            가짜 플레이어는 다음 틱에 PlayerChooses 로 준비한 번호를 고른다. 준비한 것이 없거나 고를 수 없는 번호면 런타임 오류
 //   PlayerChooses(int...)    가짜 플레이어가 앞으로 고를 선택지 번호를 차례로 준비한다
+//   SpawnScript(int) → int   그 번호의 스크립트 인스턴스를 새로 만들고 인스턴스 번호를 돌려준다
 // 찍는 것은 out 에 쌓는다. out 이 nullptr 이면 버린다(컴파일만 할 때). clock 이 있으면 줄 앞에 그 틱을 "[30] " 처럼 붙인다.
 // world 는 Position·WaitMoveTo 가 쓴다. 컴파일만 할 때는 nullptr 이어도 된다(부르지 않는다)
 void AddTestFunctions(Host& host, std::string* out, const int64_t* clock = nullptr, FakeWorld* world = nullptr);
