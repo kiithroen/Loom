@@ -13,6 +13,7 @@ namespace loom {
 struct SourcePos {
     int line;
     int column;
+    int file = -1;
 };
 
 enum class ProtoKind {
@@ -92,6 +93,7 @@ struct Module {
     // VM 은 돌리는 호스트가 컴파일한 호스트와 같은지 이것으로 맞춰 본다
     std::vector<std::string> hostNames;
     std::vector<ScriptInfo> scripts;  // 선언한 순서
+    std::vector<std::string> files;    // 다중 파일 컴파일 시 입력 파일 이름(단일 파일은 비어 있음)
 
     int FindScript(std::string_view target) const {
         for (size_t i = 0; i < scripts.size(); i++) {

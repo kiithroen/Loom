@@ -66,6 +66,7 @@ public:
     World();
 
     bool LoadScript(const std::filesystem::path& path, std::string& error);
+    bool LoadScripts(const std::filesystem::path& dir, std::string& error);
     bool LoadSource(std::string_view source, std::string& error);
     void Reset();
     void Step(const Input& input);

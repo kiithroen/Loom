@@ -43,6 +43,7 @@ struct Token {
     std::string_view text;  // 원문 조각(문자열은 따옴표까지). Error 면 오류 메시지
     int line;               // 1 부터
     int column;             // 1 부터, 바이트가 아니라 글자(UTF-8 코드 포인트) 단위
+    int file = -1;          // Module::files 인덱스. 단일/익명 소스는 -1
 };
 
 const char* TokenKindName(TokenKind kind);

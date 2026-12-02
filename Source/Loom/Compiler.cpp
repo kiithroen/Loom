@@ -8,7 +8,9 @@
 #include <string_view>
 #include <unordered_map>
 
+#include "Loom/Lexer.h"
 #include "Loom/Operations.h"
+#include "Loom/Parser.h"
 
 namespace loom {
 namespace {
@@ -211,6 +213,18 @@ struct ModuleContext {
     std::vector<Diagnostic> diagnostics;
     std::vector<ScriptContext> scripts;
     std::vector<std::unique_ptr<Proto>> extra;  // 트랙 블록과 핸들러. 함수들 뒤에 붙는다
+    std::vector<std::string> files;
+
+    std::string FileName(int file) const {
+        if (file >= 0 && file < static_cast<int>(files.size())) {
+            return files[file];
+        }
+        return {};
+    }
+
+    void AddError(const Token& at, std::string message) {
+        diagnostics.push_back({at.line, at.column, std::move(message), {}, {}, FileName(at.file)});
+    }
 
     // 트랙 블록·핸들러 하나를 붙이고 그 함수 번호를 돌려준다(main 0, 함수 1..F, 그 뒤가 붙인 순서)
     int AddProto(std::unique_ptr<Proto> proto) {
@@ -448,8 +462,7 @@ public:
         }
         Statement(*decl.branch);
         if (!self_->isVoid && !AlwaysReturns(*decl.branch)) {
-            module_.diagnostics.push_back(
-                {decl.name.line, decl.name.column, std::format("모든 경로에서 값을 돌려줘야 한다: {}", decl.name.text)});
+            module_.AddError(decl.name, std::format("모든 경로에서 값을 돌려줘야 한다: {}", decl.name.text));
         }
         EmitReturnNil(decl.name);
         return std::move(proto_);
@@ -564,7 +577,7 @@ private:
     };
 
     [[noreturn]] void Fail(const Token& at, std::string message) {
-        module_.diagnostics.push_back({at.line, at.column, std::move(message)});
+        module_.AddError(at, std::move(message));
         throw CompileError{};
     }
 
@@ -601,7 +614,7 @@ private:
 
     void Emit(Instruction instruction, const Token& at) {
         proto_->code.push_back(instruction);
-        proto_->positions.push_back({at.line, at.column});
+        proto_->positions.push_back({at.line, at.column, at.file});
     }
 
     void LoadConstant(const Value& value, int target, const Token& at) {
@@ -1765,7 +1778,7 @@ static void CollectScript(ModuleContext& context, const Stmt& decl) {
         return context.host.Find(name) != nullptr;
     };
     auto error = [&](const Token& at, std::string message) {
-        context.diagnostics.push_back({at.line, at.column, std::move(message)});
+        context.AddError(at, std::move(message));
     };
     for (const ScriptContext& other : context.scripts) {
         if (other.name == decl.name.text) {
@@ -1858,7 +1871,7 @@ int EventIndex(ScriptInfo& info, const Stmt& handler, ErrorFn& error) {
 // 스크립트마다 필드 초기값을 계산하고 핸들러를 컴파일해 Module::scripts 에 넣는다
 static void CompileScripts(ModuleContext& context, Module& module) {
     auto error = [&](const Token& at, std::string message) {
-        context.diagnostics.push_back({at.line, at.column, std::move(message)});
+        context.AddError(at, std::move(message));
     };
     for (const ScriptContext& script : context.scripts) {
         ScriptInfo info;
@@ -1924,9 +1937,11 @@ static void CompileScripts(ModuleContext& context, Module& module) {
     }
 }
 
-CompileResult CompileProgram(const std::vector<StmtPtr>& program, StringPool& strings, const Host& host,
-                             const CompileOptions& options) {
-    ModuleContext context{strings, host, options, {}, {}};
+namespace {
+
+CompileResult CompileProgramWithFiles(const std::vector<StmtPtr>& program, std::vector<std::string> files,
+                                      StringPool& strings, const Host& host, const CompileOptions& options) {
+    ModuleContext context{strings, host, options, {}, {}, {}, {}, std::move(files)};
 
     // 1단계: 함수를 먼저 다 모은다. 그래야 선언보다 앞에서 부르거나 서로 부를(재귀) 수 있다
     for (const StmtPtr& stmt : program) {
@@ -1939,7 +1954,7 @@ CompileResult CompileProgram(const std::vector<StmtPtr>& program, StringPool& st
             duplicate |= fn.name == name.text;
         }
         if (duplicate || host.Find(name.text)) {
-            context.diagnostics.push_back({name.line, name.column, std::format("이미 있는 이름이다: {}", name.text)});
+            context.AddError(name, std::format("이미 있는 이름이다: {}", name.text));
             continue;
         }
         std::vector<StaticType> params;
@@ -1963,6 +1978,7 @@ CompileResult CompileProgram(const std::vector<StmtPtr>& program, StringPool& st
 
     // 2단계: main(0 번)과 함수들을 차례로 컴파일한다
     auto module = std::make_unique<Module>();
+    module->files = context.files;
     for (size_t i = 0; i < host.Size(); i++) {
         module->hostNames.push_back(host.At(static_cast<int>(i)).name);
     }
@@ -1975,9 +1991,20 @@ CompileResult CompileProgram(const std::vector<StmtPtr>& program, StringPool& st
         module->functions.push_back(std::move(proto));
     }
 
-    // 함수마다 따로 컴파일해 진단이 섞였다. 소스 순서로 정렬한다
+    // 함수마다 따로 컴파일해 진단이 섞였다. 파일 순서 → 줄 → 열 순으로 정렬한다
+    auto fileIndex = [&](std::string_view file) -> int {
+        for (size_t i = 0; i < context.files.size(); i++) {
+            if (context.files[i] == file) {
+                return static_cast<int>(i);
+            }
+        }
+        return -1;
+    };
     std::stable_sort(context.diagnostics.begin(), context.diagnostics.end(),
-                     [](const Diagnostic& a, const Diagnostic& b) {
+                     [&](const Diagnostic& a, const Diagnostic& b) {
+                         int fa = fileIndex(a.file);
+                         int fb = fileIndex(b.file);
+                         if (fa != fb) return fa < fb;
                          return a.line != b.line ? a.line < b.line : a.column < b.column;
                      });
     CompileResult result;
@@ -1986,6 +2013,42 @@ CompileResult CompileProgram(const std::vector<StmtPtr>& program, StringPool& st
     }
     result.diagnostics = std::move(context.diagnostics);
     return result;
+}
+
+}  // namespace
+
+CompileResult CompileProgram(const std::vector<StmtPtr>& program, StringPool& strings, const Host& host,
+                             const CompileOptions& options) {
+    return CompileProgramWithFiles(program, {}, strings, host, options);
+}
+
+CompileResult CompileUnits(std::span<const SourceUnit> units, StringPool& strings, const Host& host,
+                           const CompileOptions& options) {
+    std::vector<StmtPtr> combined;
+    std::vector<std::string> files;
+    files.reserve(units.size());
+    std::vector<Diagnostic> parseDiagnostics;
+
+    for (size_t i = 0; i < units.size(); i++) {
+        files.push_back(units[i].name);
+        std::vector<Token> tokens = Lex(units[i].source, static_cast<int>(i));
+        Parser parser(std::move(tokens), units[i].name);
+        std::vector<StmtPtr> stmts = parser.Program();
+        if (!parser.Diagnostics().empty()) {
+            for (const Diagnostic& d : parser.Diagnostics()) {
+                parseDiagnostics.push_back(d);
+            }
+        } else if (parseDiagnostics.empty()) {
+            for (StmtPtr& s : stmts) {
+                combined.push_back(std::move(s));
+            }
+        }
+    }
+
+    if (!parseDiagnostics.empty()) {
+        return CompileResult{nullptr, std::move(parseDiagnostics)};
+    }
+    return CompileProgramWithFiles(combined, std::move(files), strings, host, options);
 }
 
 }  // namespace loom

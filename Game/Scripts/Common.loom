@@ -1,0 +1,9 @@
+bool IsWithin(float dist, float range)
+{
+    return dist < range;
+}
+
+bool IsBeyond(float dist, float range)
+{
+    return dist > range;
+}

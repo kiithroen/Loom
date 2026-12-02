@@ -3,6 +3,7 @@
 #include <cstdint>
 #include <deque>
 #include <functional>
+#include <span>
 #include <string>
 #include <string_view>
 
@@ -74,6 +75,14 @@ std::string DumpRun(std::string_view source, bool* hadError = nullptr, const Com
 
 // loom ticks: DumpRun 과 같되 줄마다 그 줄을 찍은 틱을 붙이고("[30] int 1"), 끝난 틱을 "[n] 끝" 으로 찍는다
 std::string DumpTicks(std::string_view source, bool* hadError = nullptr, const CompileOptions& options = {});
+
+// 다중 파일 컴파일·실행용 덤프
+std::string DumpDisassemblyUnits(std::span<const SourceUnit> units, bool* hadError = nullptr,
+                                 const CompileOptions& options = {});
+std::string DumpRunUnits(std::span<const SourceUnit> units, bool* hadError = nullptr,
+                         const CompileOptions& options = {});
+std::string DumpTicksUnits(std::span<const SourceUnit> units, bool* hadError = nullptr,
+                           const CompileOptions& options = {});
 
 // 원문에 "---" 만 있는 줄이 있으면 그 줄로 사례를 나눠 사례마다 dump 를 부르고, 출력을 "---" 줄로 이어 붙인다.
 // 사례마다 원문 전체 줄 수를 두고 다른 사례의 줄은 빈 줄로 바꾼다. 그래야 오류의 줄 번호가 파일의 줄 번호와 같다.

@@ -7,7 +7,7 @@ Loom 으로 스크립트를 짜는 탑다운 실시간 액션 로그라이크다
 | 항목 | 내용 |
 |---|---|
 | 엔진 | C++ + raylib (FetchContent 5.5) |
-| 자리 | 이 저장소의 `Game/` (`World.h`/`World.cpp`, `Main.cpp`, `Scripts/Enemy.loom`) |
+| 자리 | 이 저장소의 `Game/` (`World.h`/`World.cpp`, `Main.cpp`, `Scripts/Common.loom`, `Scripts/Enemy.loom`) |
 | 시점 | 탑다운. 중력·점프·발판이 없고 타일 충돌만 있다 |
 | 아트 | 도형과 색상 코드(피격 번쩍임, 텔레그래프 링, 공격 범위 링) |
 | 로직 | 고정 틱(초당 60틱, 스크립트의 `wait` 단위와 같다). 헤드리스 `game::World` 를 창 루프와 테스트 러너가 같이 쓴다 |
@@ -35,7 +35,7 @@ Loom 으로 스크립트를 짜는 탑다운 실시간 액션 로그라이크다
 | WASD / 화살표 | 이동 |
 | Space | 근접 공격 |
 | R | 시뮬레이션 리셋 |
-| F5 | `Scripts/Enemy.loom` 다시 읽기 |
+| F5 | `Scripts/` 디렉터리의 `.loom` 파일 전체 다시 읽기 |
 
 ## 검증
 

@@ -10,6 +10,7 @@ struct StackFrame {
     std::string function;
     int line;
     int column;
+    std::string file;
 };
 
 // 파서·컴파일러·VM 이 남기는 오류 하나. 런타임 오류만 호출 스택(맨 위부터)과 난 곳(스크립트 인스턴스와 상태)이 있다
@@ -19,6 +20,7 @@ struct Diagnostic {
     std::string message;
     std::vector<StackFrame> stack;
     std::string where;
+    std::string file;
 };
 
 }  // namespace loom

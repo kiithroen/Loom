@@ -24,12 +24,12 @@ Color EnemyColor(const game::Enemy& enemy, std::string_view state) {
 }  // namespace
 
 int main() {
-    const std::filesystem::path scriptPath = std::filesystem::path(LOOM_GAME_DIR) / "Scripts" / "Enemy.loom";
+    const std::filesystem::path scriptsDir = std::filesystem::path(LOOM_GAME_DIR) / "Scripts";
 
     game::World world;
     std::string loadError;
-    if (!world.LoadScript(scriptPath, loadError)) {
-        TraceLog(LOG_ERROR, "Failed to load script: %s", loadError.c_str());
+    if (!world.LoadScripts(scriptsDir, loadError)) {
+        TraceLog(LOG_ERROR, "Failed to load scripts: %s", loadError.c_str());
     }
 
     InitWindow(kWindowWidth, kWindowHeight, "Loom Sample Game");
@@ -44,7 +44,7 @@ int main() {
         }
         if (IsKeyPressed(KEY_F5)) {
             std::string err;
-            if (world.LoadScript(scriptPath, err)) {
+            if (world.LoadScripts(scriptsDir, err)) {
                 loadError.clear();
             } else {
                 loadError = err;
@@ -133,7 +133,9 @@ int main() {
         } else if (!world.RuntimeErrors().empty()) {
             const auto& d = world.RuntimeErrors().back();
             DrawRectangle(0, kWindowHeight - 28, kWindowWidth, 28, Color{120, 20, 20, 220});
-            DrawText(TextFormat("%d:%d: %s", d.line, d.column, d.message.c_str()), 12, kWindowHeight - 22, 16, WHITE);
+            std::string msg = (d.file.empty() ? std::string() : d.file + ":") + std::to_string(d.line) + ":" +
+                              std::to_string(d.column) + ": " + d.message;
+            DrawText(msg.c_str(), 12, kWindowHeight - 22, 16, WHITE);
         } else if (!world.Logs().empty()) {
             DrawText(world.Logs().back().c_str(), 12, kWindowHeight - 22, 16, LIGHTGRAY);
         }

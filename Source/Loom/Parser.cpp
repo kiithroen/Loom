@@ -112,7 +112,7 @@ std::string Found(const Token& token) {
 
 }  // namespace
 
-Parser::Parser(std::vector<Token> tokens) : tokens_(std::move(tokens)) {}
+Parser::Parser(std::vector<Token> tokens, std::string file) : tokens_(std::move(tokens)), file_(std::move(file)) {}
 
 bool Parser::AtEnd() const { return Check(TokenKind::Eof); }
 
@@ -144,7 +144,7 @@ void Parser::Fail(const Token& at, std::string message) {
     if (at.kind == TokenKind::Error) {
         message = std::string(at.text);
     }
-    diagnostics_.push_back({at.line, at.column, std::move(message)});
+    diagnostics_.push_back({at.line, at.column, std::move(message), {}, {}, file_});
     throw ParseError{};
 }
 
@@ -184,7 +184,7 @@ StmtPtr Parser::TopLevelStatement() {
     // 맨 바깥의 '}' 는 닫을 블록이 없다. 넘기지 않으면 복구가 '}' 앞에서 멈춰 같은 자리를 맴돈다
     if (Check(TokenKind::RightBrace)) {
         const Token& brace = Advance();
-        diagnostics_.push_back({brace.line, brace.column, "짝이 없는 '}'"});
+        diagnostics_.push_back({brace.line, brace.column, "짝이 없는 '}'", {}, {}, file_});
         return nullptr;
     }
     atTopLevel_ = true;
@@ -294,7 +294,7 @@ void Parser::ParseParams(Stmt& owner) {
             const Token& type = Peek();
             if (type.kind == TokenKind::KwVar) {
                 diagnostics_.push_back(
-                    {type.line, type.column, "var 는 지역 변수에만 쓸 수 있다. 인자 타입을 적는다"});
+                    {type.line, type.column, "var 는 지역 변수에만 쓸 수 있다. 인자 타입을 적는다", {}, {}, file_});
             }
             bool isType = type.kind == TokenKind::KwInt || type.kind == TokenKind::KwFloat ||
                           type.kind == TokenKind::KwBool || type.kind == TokenKind::KwString ||
@@ -315,7 +315,7 @@ StmtPtr Parser::ParseFunction(const Token& returnType, const Token& name) {
     if (returnType.kind == TokenKind::KwVar) {
         // 선언의 모양은 맞으니 진단만 남기고 이어 읽는다(뒤따르는 오류가 생기지 않게)
         diagnostics_.push_back(
-            {returnType.line, returnType.column, "var 는 지역 변수에만 쓸 수 있다. 반환 타입을 적는다"});
+            {returnType.line, returnType.column, "var 는 지역 변수에만 쓸 수 있다. 반환 타입을 적는다", {}, {}, file_});
     }
     StmtPtr fn = MakeStmt(StmtKind::Function, returnType);
     fn->name = name;
@@ -363,7 +363,7 @@ StmtPtr Parser::ParseScriptMember() {
         case TokenKind::KwExit: {
             // 오류를 남기되 핸들러는 끝까지 읽어 버린다. 몸통의 '{' 에서 오류가 또 나지 않게
             const Token& keyword = Peek();
-            diagnostics_.push_back({keyword.line, keyword.column, std::format("{} 는 상태 안에만 둘 수 있다", keyword.text)});
+            diagnostics_.push_back({keyword.line, keyword.column, std::format("{} 는 상태 안에만 둘 수 있다", keyword.text), {}, {}, file_});
             ParseHandler();
             return nullptr;
         }

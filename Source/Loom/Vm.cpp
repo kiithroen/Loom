@@ -25,6 +25,13 @@ void CheckHost(const Module& module, const Host& host) {
 
 namespace {
 
+std::string FileNameOf(const Module& module, int file) {
+    if (file >= 0 && file < static_cast<int>(module.files.size())) {
+        return module.files[file];
+    }
+    return {};
+}
+
 // 호출 스택에 찍을 함수 이름. 이름이 없는 트랙 블록·watch 조건은 자리로 부른다
 std::string FrameName(const Proto& proto) {
     switch (proto.kind) {
@@ -118,7 +125,7 @@ bool Track::CheckWatches(const Host& host, StringPool& strings) {
 // 런타임 오류로 멈춘다. 자리는 방금 꺼낸 명령(pc - 1)이다. 그때의 호출 스택을 함께 남긴다
 TrackState Track::Fail(size_t pc, std::string message) {
     const SourcePos& at = frames_.back().proto->positions[pc - 1];
-    error_ = {at.line, at.column, std::move(message)};
+    error_ = {at.line, at.column, std::move(message), {}, {}, FileNameOf(*module_, at.file)};
     AppendStack(error_.stack, pc);
     state_ = TrackState::Failed;
     return state_;
@@ -130,7 +137,7 @@ void Track::AppendStack(std::vector<StackFrame>& stack, size_t topPc) const {
         const Frame& frame = frames_[k];
         size_t pc = k + 1 == frames_.size() ? topPc : frame.pc;
         const SourcePos& at = frame.proto->positions[pc - 1];
-        stack.push_back({FrameName(*frame.proto), at.line, at.column});
+        stack.push_back({FrameName(*frame.proto), at.line, at.column, FileNameOf(*module_, at.file)});
     }
 }
 

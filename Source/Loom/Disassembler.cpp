@@ -66,7 +66,10 @@ std::string DisassembleProto(const Proto& proto, const Module& module) {
                 break;
             case OpFormat::sBx: operands = std::format("-> {:04}", static_cast<int>(pc) + 1 + GetSBx(i)); break;
         }
-        std::string position = std::format("{}:{}", proto.positions[pc].line, proto.positions[pc].column);
+        const SourcePos& pos = proto.positions[pc];
+        std::string position = (module.files.size() > 1 && pos.file >= 0 && pos.file < static_cast<int>(module.files.size()))
+                                   ? std::format("{}:{}:{}", module.files[pos.file], pos.line, pos.column)
+                                   : std::format("{}:{}", pos.line, pos.column);
         std::string line = std::format("{:04}  {:<6} {:<9} {:<12}{}", pc, position, OpName(op), operands, comment);
         // 주석이 없으면 줄 끝 공백을 남기지 않는다
         line.erase(line.find_last_not_of(' ') + 1);

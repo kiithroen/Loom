@@ -13,6 +13,7 @@
 #include <iostream>
 #include <sstream>
 #include <string>
+#include <vector>
 
 #include "Loom/Lexer.h"
 #include "Loom/Debug.h"
@@ -37,7 +38,7 @@ bool ReadSource(const char* path, std::string& out) {
 }
 
 int Usage() {
-    std::fputs("사용법: loom tokens|ast|dis|run|ticks [--no-fold] <파일>\n", stderr);
+    std::fputs("사용법: loom tokens|ast|dis|run|ticks [--no-fold] <파일> [파일...]\n", stderr);
     return 2;
 }
 
@@ -54,15 +55,46 @@ int Run(int argc, char** argv) {
     std::string command = argv[1];
     loom::CompileOptions options;
     int fileArg = 2;
-    if (argc == 4 && std::string(argv[2]) == "--no-fold") {
+    if (std::string(argv[2]) == "--no-fold") {
         options.foldConstants = false;
         fileArg = 3;
-    } else if (argc != 3) {
+    }
+    if (fileArg >= argc) {
         return Usage();
     }
+    std::vector<const char*> paths;
+    for (int i = fileArg; i < argc; i++) {
+        paths.push_back(argv[i]);
+    }
+    if (paths.size() > 1) {
+        std::vector<std::string> contents(paths.size());
+        std::vector<loom::SourceUnit> units;
+        units.reserve(paths.size());
+        for (size_t i = 0; i < paths.size(); i++) {
+            if (!ReadSource(paths[i], contents[i])) {
+                std::fprintf(stderr, "파일을 열 수 없다: %s\n", paths[i]);
+                return 1;
+            }
+            units.push_back({paths[i], contents[i]});
+        }
+        bool error = false;
+        std::string out;
+        if (command == "dis") {
+            out = loom::DumpDisassemblyUnits(units, &error, options);
+        } else if (command == "run") {
+            out = loom::DumpRunUnits(units, &error, options);
+        } else if (command == "ticks") {
+            out = loom::DumpTicksUnits(units, &error, options);
+        } else {
+            return Usage();
+        }
+        std::cout << out;
+        return error ? 1 : 0;
+    }
+
     std::string source;
-    if (!ReadSource(argv[fileArg], source)) {
-        std::fprintf(stderr, "파일을 열 수 없다: %s\n", argv[fileArg]);
+    if (!ReadSource(paths[0], source)) {
+        std::fprintf(stderr, "파일을 열 수 없다: %s\n", paths[0]);
         return 1;
     }
 

@@ -14,7 +14,7 @@ namespace loom {
 // 오류가 나면 진단을 남기고 다음 문장 경계까지 건너뛰어 이어 간다
 class Parser {
 public:
-    explicit Parser(std::vector<Token> tokens);
+    explicit Parser(std::vector<Token> tokens, std::string file = {});
 
     // 맨 바깥 문장 하나를 읽는다. 오류면 nullptr 이고, 진단을 남긴 뒤 다음 문장 경계까지 건너뛴 상태다
     StmtPtr TopLevelStatement();
@@ -31,6 +31,7 @@ private:
     std::vector<Token> tokens_;
     size_t current_ = 0;
     bool atTopLevel_ = false;  // 지금 읽기 시작하는 문장이 맨 바깥 문장인가. 함수 선언은 맨 바깥에만 온다
+    std::string file_;
     std::vector<Diagnostic> diagnostics_;
 
     const Token& Peek() const { return tokens_[current_]; }

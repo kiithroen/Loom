@@ -34,7 +34,7 @@ bool IsContinuationByte(char c) { return (static_cast<unsigned char>(c) & 0xC0) 
 
 class Lexer {
 public:
-    explicit Lexer(std::string_view source) : src_(source) {
+    explicit Lexer(std::string_view source, int file = -1) : src_(source), file_(file) {
         // 윈도우 편집기가 붙이는 UTF-8 BOM 은 건너뛴다
         if (src_.starts_with("\xEF\xBB\xBF")) {
             pos_ = 3;
@@ -54,6 +54,7 @@ public:
 
 private:
     std::string_view src_;
+    int file_ = -1;
     size_t pos_ = 0;
     int line_ = 1;
     int column_ = 1;
@@ -94,8 +95,8 @@ private:
         startColumn_ = column_;
     }
 
-    Token Make(TokenKind kind) const { return {kind, src_.substr(start_, pos_ - start_), startLine_, startColumn_}; }
-    Token Error(std::string_view message) const { return {TokenKind::Error, message, startLine_, startColumn_}; }
+    Token Make(TokenKind kind) const { return {kind, src_.substr(start_, pos_ - start_), startLine_, startColumn_, file_}; }
+    Token Error(std::string_view message) const { return {TokenKind::Error, message, startLine_, startColumn_, file_}; }
 
     // 공백과 주석을 건너뛴다. 닫히지 않은 블록 주석이면 그 주석의 시작을 토큰 시작으로 두고 메시지를 돌려준다
     const char* SkipTrivia() {
@@ -246,7 +247,7 @@ private:
 
 }  // namespace
 
-std::vector<Token> Lex(std::string_view source) { return Lexer(source).Run(); }
+std::vector<Token> Lex(std::string_view source, int file) { return Lexer(source, file).Run(); }
 
 std::string DumpTokens(const std::vector<Token>& tokens) {
     std::string out;

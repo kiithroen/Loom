@@ -165,6 +165,68 @@ bool World::LoadScript(const std::filesystem::path& path, std::string& error) {
     return LoadSource(ss.str(), error);
 }
 
+bool World::LoadScripts(const std::filesystem::path& dir, std::string& error) {
+    std::error_code ec;
+    if (!std::filesystem::exists(dir, ec) || !std::filesystem::is_directory(dir, ec)) {
+        error = "스크립트 디렉터리를 열 수 없다: " + dir.string();
+        return false;
+    }
+    std::vector<std::filesystem::path> paths;
+    for (const auto& entry : std::filesystem::directory_iterator(dir, ec)) {
+        if (entry.is_regular_file() && entry.path().extension() == ".loom") {
+            paths.push_back(entry.path());
+        }
+    }
+    if (ec) {
+        error = "스크립트 디렉터리 순회 실패: " + dir.string();
+        return false;
+    }
+    std::sort(paths.begin(), paths.end(), [](const std::filesystem::path& a, const std::filesystem::path& b) {
+        return a.filename().string() < b.filename().string();
+    });
+    if (paths.empty()) {
+        error = "스크립트 파일이 없다: " + dir.string();
+        return false;
+    }
+
+    std::vector<std::string> contents(paths.size());
+    std::vector<loom::SourceUnit> units;
+    units.reserve(paths.size());
+    for (size_t i = 0; i < paths.size(); i++) {
+        std::ifstream in(paths[i], std::ios::binary);
+        if (!in) {
+            error = "스크립트 파일을 열 수 없다: " + paths[i].string();
+            return false;
+        }
+        std::ostringstream ss;
+        ss << in.rdbuf();
+        contents[i] = ss.str();
+        units.push_back({paths[i].filename().string(), contents[i]});
+    }
+
+    loom::CompileResult compiled =
+        loom::CompileUnits(units, strings_, host_, loom::CompileOptions{.tickRate = kTickRate});
+    if (!compiled.diagnostics.empty() || !compiled.module) {
+        if (compiled.diagnostics.empty()) {
+            error = "컴파일 실패";
+        } else {
+            const auto& d = compiled.diagnostics.front();
+            error = (d.file.empty() ? std::string() : d.file + ":") + std::to_string(d.line) + ":" +
+                    std::to_string(d.column) + ": " + d.message;
+        }
+        return false;
+    }
+
+    if (compiled.module->FindScript("Enemy") < 0) {
+        error = "Enemy 스크립트가 없다";
+        return false;
+    }
+
+    module_ = std::move(compiled.module);
+    Reset();
+    return true;
+}
+
 bool World::LoadSource(std::string_view source, std::string& error) {
     std::vector<loom::Token> tokens = loom::Lex(source);
     loom::Parser parser(std::move(tokens));

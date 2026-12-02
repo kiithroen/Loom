@@ -30,7 +30,7 @@ script Enemy
 
         update
         {
-            if (PlayerDist < aggroRange)
+            if (IsWithin(PlayerDist, aggroRange))
             {
                 go Chase;
             }
@@ -41,11 +41,11 @@ script Enemy
     {
         update
         {
-            if (PlayerDist < attackRange)
+            if (IsWithin(PlayerDist, attackRange))
             {
                 go Attack;
             }
-            else if (PlayerDist > leashRange)
+            else if (IsBeyond(PlayerDist, leashRange))
             {
                 go Patrol;
             }

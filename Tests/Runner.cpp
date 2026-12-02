@@ -163,12 +163,155 @@ script Guard {
     return true;
 }
 
+static bool TestMultiFileCompilation(std::string& reason) {
+    // 1. 선언 순서와 무관한 공용 함수 호출
+    {
+        loom::SourceUnit units[] = {
+            {"caller.loom", "return AddAndDouble(2, 3);"},
+            {"math.loom", "int AddAndDouble(int a, int b) { return (a + b) * 2; }"},
+        };
+        bool hadError = false;
+        std::string out = loom::DumpRunUnits(units, &hadError);
+        if (hadError || out != "반환 int 10\n") {
+            reason = "공용 함수 호출 불일치: " + out;
+            return false;
+        }
+    }
+
+    // 2. 여러 파일의 스크립트 공존 및 이벤트 왕복
+    {
+        loom::SourceUnit units[] = {
+            {"ping.loom", R"(
+script Ping {
+    int count = 0;
+    initial state Idle {
+        on Start(int target) {
+            Send(target, "Echo", ObjectId);
+        }
+        on Reply(int from) {
+            count = count + 1;
+            Log("pong from {0} count={1}", from, count);
+        }
+    }
+}
+)"},
+            {"pong.loom", R"(
+script Pong {
+    initial state Ready {
+        on Echo(int from) {
+            Send(from, "Reply", ObjectId);
+        }
+    }
+}
+)"},
+            {"main.loom", R"(
+Send(0, "Start", 1);
+wait 3;
+)"},
+        };
+        bool hadError = false;
+        std::string out = loom::DumpRunUnits(units, &hadError);
+        if (hadError || out != "pong from 1 count=1\n") {
+            reason = "스크립트 이벤트 왕복 불일치: " + out;
+            return false;
+        }
+    }
+
+    // 3. 파일 간 중복 함수 이름 오류
+    {
+        loom::Host host;
+        loom::StringPool strings;
+        loom::SourceUnit units[] = {
+            {"first.loom", "int Foo() { return 1; }"},
+            {"second.loom", "int Foo() { return 2; }"},
+        };
+        loom::CompileResult res = loom::CompileUnits(units, strings, host);
+        if (res.module || res.diagnostics.empty() || res.diagnostics[0].file != "second.loom") {
+            reason = "중복 함수 파일명 불일치";
+            return false;
+        }
+    }
+
+    // 4. 파싱 오류 파일명과 줄 번호
+    {
+        loom::Host host;
+        loom::StringPool strings;
+        loom::SourceUnit units[] = {
+            {"ok.loom", "int x = 1;"},
+            {"broken.loom", "\nint y = ;"},
+        };
+        loom::CompileResult res = loom::CompileUnits(units, strings, host);
+        if (res.module || res.diagnostics.empty() || res.diagnostics[0].file != "broken.loom" ||
+            res.diagnostics[0].line != 2) {
+            reason = "파싱 오류 파일명/줄 불일치";
+            return false;
+        }
+    }
+
+    // 5. 런타임 오류 및 스택 트레이스 파일명
+    {
+        loom::SourceUnit units[] = {
+            {"a.loom", "int CallB() { return DivZero(0); }\nprint(CallB());"},
+            {"b.loom", "int DivZero(int d) {\n    return 1 / d;\n}"},
+        };
+        bool hadError = false;
+        std::string out = loom::DumpRunUnits(units, &hadError);
+        if (!hadError || out.find("오류 b.loom:2:") == std::string::npos ||
+            out.find("  DivZero b.loom:2:") == std::string::npos ||
+            out.find("  CallB a.loom:1:") == std::string::npos) {
+            reason = "런타임 스택 파일명 불일치: " + out;
+            return false;
+        }
+    }
+
+    // 6. 파일 경계 넘는 effect 검사
+    {
+        loom::Host host;
+        loom::StringPool strings;
+        loom::SourceUnit units[] = {
+            {"helper.loom", "void WaitOne() { wait 1; }"},
+            {"actor.loom", R"(
+script Actor {
+    initial state Idle {
+        update {
+            WaitOne();
+        }
+    }
+}
+)"},
+        };
+        loom::CompileResult res = loom::CompileUnits(units, strings, host);
+        if (res.module || res.diagnostics.empty() || res.diagnostics[0].file != "actor.loom") {
+            reason = "파일 경계 effect 검사 불일치";
+            return false;
+        }
+    }
+
+    // 7. 진단 정렬 순서: 앞 파일의 뒤 줄이 뒤 파일의 앞 줄보다 먼저 나온다
+    {
+        loom::Host host;
+        loom::StringPool strings;
+        loom::SourceUnit units[] = {
+            {"a.loom", "\n\nint x = true;"},
+            {"b.loom", "int y = false + 1;"},
+        };
+        loom::CompileResult res = loom::CompileUnits(units, strings, host);
+        if (res.module || res.diagnostics.size() < 2 || res.diagnostics[0].file != "a.loom" ||
+            res.diagnostics[1].file != "b.loom") {
+            reason = "진단 파일 순서 정렬 불일치";
+            return false;
+        }
+    }
+
+    return true;
+}
+
 static bool TestGameEnemyScript(std::string& reason) {
     game::World world;
     std::string err;
-    const fs::path scriptPath = fs::path(LOOM_GAME_DIR) / "Scripts" / "Enemy.loom";
-    if (!world.LoadScript(scriptPath, err)) {
-        reason = "LoadScript failed: " + err;
+    const fs::path scriptsDir = fs::path(LOOM_GAME_DIR) / "Scripts";
+    if (!world.LoadScripts(scriptsDir, err)) {
+        reason = "LoadScripts failed: " + err;
         return false;
     }
 
@@ -342,6 +485,14 @@ int Run(int argc, char** argv) {
         passed++;
     } else {
         std::printf("FAIL   Api/host_and_scheduler (%s)\n", apiReason.c_str());
+        failed++;
+    }
+    std::string multiReason;
+    if (TestMultiFileCompilation(multiReason)) {
+        std::printf("PASS   Api/multi_file\n");
+        passed++;
+    } else {
+        std::printf("FAIL   Api/multi_file (%s)\n", multiReason.c_str());
         failed++;
     }
     std::string gameReason;

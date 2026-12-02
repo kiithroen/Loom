@@ -21,10 +21,20 @@ constexpr int64_t kMaxTicks = 1'000'000;
 constexpr size_t kStackHead = 5;
 constexpr size_t kStackTail = 5;
 
-// "오류 줄:열 메시지". 런타임 오류면 아래에 호출 스택(맨 위부터)과 난 곳을 들여 찍는다
+// "오류 줄:열 메시지" (파일 이름이 있으면 "오류 파일:줄:열 메시지"). 런타임 오류면 아래에 호출 스택과 난 곳을 들여 찍는다
 void AppendDiagnostic(std::string& out, const Diagnostic& d) {
-    out += std::format("오류 {}:{} {}\n", d.line, d.column, d.message);
-    auto frame = [&](const StackFrame& f) { out += std::format("  {} {}:{}\n", f.function, f.line, f.column); };
+    if (d.file.empty()) {
+        out += std::format("오류 {}:{} {}\n", d.line, d.column, d.message);
+    } else {
+        out += std::format("오류 {}:{}:{} {}\n", d.file, d.line, d.column, d.message);
+    }
+    auto frame = [&](const StackFrame& f) {
+        if (f.file.empty()) {
+            out += std::format("  {} {}:{}\n", f.function, f.line, f.column);
+        } else {
+            out += std::format("  {} {}:{}:{}\n", f.function, f.file, f.line, f.column);
+        }
+    };
     if (d.stack.size() <= kStackHead + kStackTail + 1) {
         for (const StackFrame& f : d.stack) {
             frame(f);
@@ -123,6 +133,15 @@ std::unique_ptr<Module> Build(std::string_view source, StringPool& strings, cons
         return nullptr;
     }
     CompileResult compiled = CompileProgram(program, strings, host, options);
+    for (const Diagnostic& d : compiled.diagnostics) {
+        AppendDiagnostic(out, d);
+    }
+    return std::move(compiled.module);
+}
+
+std::unique_ptr<Module> BuildUnits(std::span<const SourceUnit> units, StringPool& strings, const Host& host,
+                                   std::string& out, const CompileOptions& options) {
+    CompileResult compiled = CompileUnits(units, strings, host, options);
     for (const Diagnostic& d : compiled.diagnostics) {
         AppendDiagnostic(out, d);
     }
@@ -354,6 +373,48 @@ std::string DumpTicks(std::string_view source, bool* hadError, const CompileOpti
     FakeWorld world;
     Host host = MakeHost(&out, &clock, &world);
     std::unique_ptr<Module> module = Build(source, strings, host, out, options);
+    bool failed = !module || !RunProgram(*module, host, strings, world, out, clock, true);
+    if (hadError) {
+        *hadError = failed;
+    }
+    return out;
+}
+
+std::string DumpDisassemblyUnits(std::span<const SourceUnit> units, bool* hadError, const CompileOptions& options) {
+    StringPool strings;
+    std::string out;
+    Host host = MakeHost(nullptr);
+    std::unique_ptr<Module> module = BuildUnits(units, strings, host, out, options);
+    if (module) {
+        out += Disassemble(*module);
+    }
+    if (hadError) {
+        *hadError = !module;
+    }
+    return out;
+}
+
+std::string DumpRunUnits(std::span<const SourceUnit> units, bool* hadError, const CompileOptions& options) {
+    StringPool strings;
+    std::string out;
+    int64_t clock = 0;
+    FakeWorld world;
+    Host host = MakeHost(&out, nullptr, &world);
+    std::unique_ptr<Module> module = BuildUnits(units, strings, host, out, options);
+    bool failed = !module || !RunProgram(*module, host, strings, world, out, clock, false);
+    if (hadError) {
+        *hadError = failed;
+    }
+    return out;
+}
+
+std::string DumpTicksUnits(std::span<const SourceUnit> units, bool* hadError, const CompileOptions& options) {
+    StringPool strings;
+    std::string out;
+    int64_t clock = 0;
+    FakeWorld world;
+    Host host = MakeHost(&out, &clock, &world);
+    std::unique_ptr<Module> module = BuildUnits(units, strings, host, out, options);
     bool failed = !module || !RunProgram(*module, host, strings, world, out, clock, true);
     if (hadError) {
         *hadError = failed;
