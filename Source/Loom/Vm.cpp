@@ -400,6 +400,15 @@ TrackState Track::Resume(const Host& host, StringPool& strings) {
             case Op::SetF: (*owner_.fields)[a] = R[GetB(i)]; break;
             case Op::Self: R[a] = Value::Handle(owner_.handle); break;
             case Op::IsState: R[a] = Value::Bool(owner_.state && *owner_.state == GetBx(i)); break;
+            case Op::LoadElem: {
+                const ConstArray& arr = module_->arrays[GetBx(i)];
+                int64_t idx = R[a].integer;
+                if (idx < 0 || static_cast<size_t>(idx) >= arr.elements.size()) {
+                    return Fail(pc, std::format("배열 범위를 벗어났다(인덱스: {}, 길이: {})", idx, arr.elements.size()));
+                }
+                R[a] = arr.elements[static_cast<size_t>(idx)];
+                break;
+            }
             // 상태 바꾸기는 스케줄러가 한다(이 트랙을 포함해 인스턴스의 트랙을 끊고 exit → enter)
             case Op::Go:
                 LOOM_ASSERT(mode_ != TrackMode::Exit && mode_ != TrackMode::Condition,

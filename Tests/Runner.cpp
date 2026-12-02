@@ -1307,6 +1307,7 @@ int MulAdd(int a, int b) {
     return a * b + 1;
 }
 
+const string[] TAGS = { "alpha", "beta" };
 script Bot {
     string label = "init";
     vec3 offset = vec3(1, 2, 3);
@@ -1316,7 +1317,7 @@ script Bot {
 
     initial state Idle {
         enter {
-            Record(label + ":" + ToString(MulAdd(3, 4)));
+            Record(label + ":" + ToString(MulAdd(3, 4)) + ":" + TAGS[1]);
             emit Ready;
         }
         on Ping(string tag) {
@@ -1360,7 +1361,7 @@ script Bot {
         loom::Value arg = loom::Value::String(runtimeStrings.Intern("ok"));
         sched.SendEvent(id, "Ping", std::span<const loom::Value>(&arg, 1));
         sched.Tick();
-        if (logOut != "init:13\nping:ok\ndone\n") {
+        if (logOut != "init:13:beta\nping:ok\ndone\n") {
             reason = "역직렬화 모듈 실행 결과 불일치: " + logOut;
             return false;
         }

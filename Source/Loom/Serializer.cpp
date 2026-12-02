@@ -8,7 +8,7 @@ namespace loom {
 namespace {
 
 constexpr uint8_t kMagic[4] = {'L', 'O', 'O', 'M'};
-constexpr uint32_t kFormatVersion = 1;
+constexpr uint32_t kFormatVersion = 2;
 
 class Writer {
 public:
@@ -325,6 +325,11 @@ std::vector<uint8_t> SerializeModule(const Module& module, const StringPool& str
             collectString(c);
         }
     }
+    for (const ConstArray& arr : module.arrays) {
+        for (const Value& elem : arr.elements) {
+            collectString(elem);
+        }
+    }
     for (const ScriptInfo& script : module.scripts) {
         for (const FieldInfo& field : script.fields) {
             collectString(field.initial);
@@ -408,6 +413,16 @@ std::vector<uint8_t> SerializeModule(const Module& module, const StringPool& str
         w.WriteU32(static_cast<uint32_t>(script.signals.size()));
         for (const std::string& sig : script.signals) {
             w.WriteString(sig);
+        }
+    }
+
+    w.WriteU32(static_cast<uint32_t>(module.arrays.size()));
+    for (const ConstArray& arr : module.arrays) {
+        w.WriteString(arr.name);
+        w.WriteU8(static_cast<uint8_t>(arr.elementType));
+        w.WriteU32(static_cast<uint32_t>(arr.elements.size()));
+        for (const Value& elem : arr.elements) {
+            WriteValue(w, elem, stringTable);
         }
     }
 
@@ -582,6 +597,33 @@ DeserializeResult DeserializeModule(std::span<const uint8_t> bytes, StringPool& 
         for (uint32_t sig = 0; sig < signalCount; sig++) {
             if (!r.ReadString(script.signals[sig])) {
                 return fail("시그널 이름이 손상되었다");
+            }
+        }
+    }
+
+    uint32_t arrayCount = 0;
+    if (!r.ReadU32(arrayCount)) {
+        return fail("상수 배열 목록을 읽을 수 없다");
+    }
+    mod->arrays.resize(arrayCount);
+    for (uint32_t a = 0; a < arrayCount; a++) {
+        ConstArray& arr = mod->arrays[a];
+        if (!r.ReadString(arr.name)) {
+            return fail("상수 배열 이름이 손상되었다");
+        }
+        uint8_t et = 0;
+        if (!r.ReadU8(et) || et > static_cast<uint8_t>(ValueType::Color)) {
+            return fail("상수 배열 요소 타입이 손상되었다");
+        }
+        arr.elementType = static_cast<ValueType>(et);
+        uint32_t elemCount = 0;
+        if (!r.ReadU32(elemCount)) {
+            return fail("상수 배열 길이를 읽을 수 없다");
+        }
+        arr.elements.resize(elemCount);
+        for (uint32_t e = 0; e < elemCount; e++) {
+            if (!ReadValue(r, arr.elements[e], stringTable) || arr.elements[e].type != arr.elementType) {
+                return fail("상수 배열 요소가 손상되었다");
             }
         }
     }

@@ -85,6 +85,13 @@ struct ScriptInfo {
     }
 };
 
+// 컴파일 타임 상수 배열
+struct ConstArray {
+    std::string name;
+    ValueType elementType = ValueType::Int;
+    std::vector<Value> elements;
+};
+
 // 컴파일한 프로그램 하나. 0 번이 맨 바깥 문장들(main)이고, 1 번부터 선언한 순서대로 함수, 그 뒤가 트랙 블록이다.
 // CALL·TRACK 이 번호로 가리킨다
 struct Module {
@@ -94,6 +101,7 @@ struct Module {
     std::vector<std::string> hostNames;
     std::vector<ScriptInfo> scripts;  // 선언한 순서
     std::vector<std::string> files;    // 다중 파일 컴파일 시 입력 파일 이름(단일 파일은 비어 있음)
+    std::vector<ConstArray> arrays;    // 상수 배열 목록(LOADELEM 이 번호로 가리킨다)
 
     int FindScript(std::string_view target) const {
         for (size_t i = 0; i < scripts.size(); i++) {

@@ -1,0 +1,16 @@
+const int[] NUMS = { 1, 2 };
+int x = NUMS;
+---
+const int[] NUMS = { 1, 2 };
+int x = NUMS[2];
+---
+const int[] NUMS = { 1, 2 };
+int x = NUMS["a"];
+---
+const int[] NUMS = { 1, 2 };
+int x = NUMS.Count;
+---
+const int[] NUMS = { 1, 2 };
+NUMS[0] = 3;
+---
+const object[] OBJS = { nil };

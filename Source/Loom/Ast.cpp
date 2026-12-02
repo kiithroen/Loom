@@ -127,6 +127,17 @@ void WriteStmt(const Stmt& s, std::string& out, int indent) {
             Write(*s.value, out);
             out += ")";
             return;
+        case StmtKind::ConstArray:
+            out += "(const-array ";
+            out += s.token.text;
+            out += " ";
+            out += s.name.text;
+            for (const ExprPtr& elem : s.cases) {
+                out += " ";
+                Write(*elem, out);
+            }
+            out += ")";
+            return;
         case StmtKind::Assign:
             out += "(";
             out += s.token.text;

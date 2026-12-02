@@ -47,6 +47,9 @@ std::string DisassembleProto(const Proto& proto, const Module& module, const Str
                 } else if (op == Op::IsState) {
                     operands = std::format("r{} {}", GetA(i), GetBx(i));
                     comment = "; " + module.scripts[proto.script].states[GetBx(i)].name;
+                } else if (op == Op::LoadElem) {
+                    operands = std::format("r{} a{}", GetA(i), GetBx(i));
+                    comment = "; " + module.arrays[GetBx(i)].name;
                 } else if (op == Op::Emit || op == Op::WaitSignal) {
                     operands = std::format("{}", GetBx(i));
                     comment = "; " + module.scripts[proto.script].signals[GetBx(i)];
@@ -143,6 +146,19 @@ std::string Disassemble(const Module& module, const StringPool& strings) {
             out += std::format("상태 {} {}{} enter {} exit {} update {}{}\n", i, state.name,
                                static_cast<int>(i) == script.initial ? " (initial)" : "", handler(state.enter),
                                handler(state.exit), handler(state.update), on);
+        }
+    }
+    if (!module.arrays.empty()) {
+        out += "== 상수 배열\n";
+        for (size_t i = 0; i < module.arrays.size(); i++) {
+            const ConstArray& arr = module.arrays[i];
+            std::string elems;
+            for (size_t j = 0; j < arr.elements.size(); j++) {
+                if (j > 0) elems += ", ";
+                elems += Repr(arr.elements[j], strings);
+            }
+            out += std::format("a{} {} {}[{}] = {{{}}}\n", i, TypeName(arr.elementType), arr.name,
+                               arr.elements.size(), elems);
         }
     }
     return out;

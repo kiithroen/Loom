@@ -1,0 +1,13 @@
+int 10
+int 7
+int 4
+int 1
+float 1.0
+float 2.5
+string "west"
+vec2 (0.0, 1.0)
+int 0
+int 1
+---
+오류 38:11 배열 범위를 벗어났다(인덱스: 5, 길이: 2)
+  main 38:11

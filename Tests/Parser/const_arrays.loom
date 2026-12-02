@@ -1,0 +1,5 @@
+const int[] NUMS = { 1, 2, 3, };
+---
+const float[] WEIGHTS = { 1, 2.5 };
+---
+const int[] EMPTY = { };

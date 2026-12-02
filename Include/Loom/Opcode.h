@@ -87,6 +87,7 @@ enum class OpFormat {
     X(Concat, "CONCAT", ABC)       /* R[A] = R[B] + R[C]   문자열 잇기 */                          \
     X(Self, "SELF", A)           /* R[A] = 현재 스크립트 인스턴스 핸들 */                      \
     X(IsState, "ISSTATE", ABx)   /* R[A] = (현재 상태 == Bx) */                                \
+    X(LoadElem, "LOADELEM", ABx) /* R[A] = Module::arrays[Bx][R[A]] */                         \
     X(Return, "RETURN", A)       /* R[A] 를 돌려주고 끝낸다 */
 
 enum class Op : uint8_t {

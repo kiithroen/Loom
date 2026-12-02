@@ -1,0 +1,10 @@
+const int[] NUMS = { 10, 20, 30 };
+const int FIRST = NUMS[0];
+
+int GetAt(int i) {
+    return NUMS[i];
+}
+
+print(FIRST);
+print(NUMS.Length);
+print(GetAt(2));

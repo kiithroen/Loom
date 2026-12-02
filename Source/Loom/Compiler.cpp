@@ -256,6 +256,15 @@ struct ConstInfo {
     int depth = 0;  // 지역 const 의 스코프 깊이
 };
 
+// 컴파일 타임 상수 배열 하나(전역·스크립트·지역)
+struct ConstArrayInfo {
+    std::string_view name;
+    StaticType elementType;
+    int arrayIndex = 0;
+    size_t length = 0;
+    int depth = 0;
+};
+
 // 컴파일 타임 enum 하나(전역)
 struct EnumInfo {
     std::string_view name;
@@ -278,6 +287,7 @@ struct ScriptContext {
     const Stmt* decl;
     std::vector<FieldContext> fields;
     std::vector<ConstInfo> constants;
+    std::vector<ConstArrayInfo> arrays;
     std::vector<const Stmt*> states;
     std::vector<std::string_view> signals;
     std::vector<const Stmt*> handlers;  // 스크립트 바로 아래의 update·on 핸들러(모든 상태에 붙는다)
@@ -295,6 +305,8 @@ struct ModuleContext {
     std::vector<std::unique_ptr<Proto>> extra;  // 트랙 블록과 핸들러. 함수들 뒤에 붙는다
     std::vector<std::string> files;
     std::vector<EnumInfo> enums;
+    std::vector<ConstArrayInfo> arrays;
+    std::vector<ConstArray> moduleArrays;
 
     const EnumInfo* FindEnum(std::string_view name) const {
         for (const EnumInfo& e : enums) {
@@ -643,6 +655,41 @@ public:
         return info;
     }
 
+    // const[] 선언의 요소들을 컴파일 타임에 계산한다
+    int EvalConstArray(const Stmt& decl, const ScriptContext* script = nullptr) {
+        bool savedFold = forceFold_;
+        const ScriptContext* savedScript = script_;
+        forceFold_ = true;
+        script_ = script;
+        StaticType elemType = DeclaredType(decl.token.kind);
+        if (elemType == StaticType::Object) {
+            Fail(decl.token, "object 상수 배열은 만들 수 없다");
+        }
+        std::vector<Value> elems;
+        elems.reserve(decl.cases.size());
+        for (const ExprPtr& item : decl.cases) {
+            failed_ = false;
+            StaticType actual = TypeOf(*item);
+            if (!failed_ && !Assignable(actual, elemType)) {
+                Fail(item->token, std::format("{} 배열에 넣을 수 없는 값이다: {}", StaticTypeName(elemType),
+                                              StaticTypeName(actual)));
+            }
+            std::optional<Value> constant = failed_ ? std::nullopt : ConstantValue(*item);
+            if (!failed_ && !constant) {
+                Fail(item->token, "상수 배열 요소는 상수여야 한다");
+            }
+            if (!failed_ && constant) {
+                elems.push_back(ConvertConstant(*constant, elemType));
+            }
+        }
+        failed_ = false;
+        forceFold_ = savedFold;
+        script_ = savedScript;
+        int idx = static_cast<int>(module_.moduleArrays.size());
+        module_.moduleArrays.push_back({std::string(decl.name.text), ToValueType(elemType), std::move(elems)});
+        return idx;
+    }
+
     // 인자는 호출한 쪽이 r0 부터 차례로 넣어 둔다. 그 레지스터에 이름을 붙이는 것으로 인자 받기가 끝난다.
     // 인자 타입은 호출한 쪽이 검사했으므로(EmitArgument) 여기서는 검사하지 않는다
     std::unique_ptr<Proto> CompileFunction() {
@@ -704,7 +751,7 @@ private:
         for (const StmtPtr& stmt : statements) {
             if (skipDecls && (stmt->kind == StmtKind::Function || stmt->kind == StmtKind::Script ||
                               stmt->kind == StmtKind::Enum ||
-                              (skipTopConst && stmt->kind == StmtKind::Const))) {
+                              (skipTopConst && (stmt->kind == StmtKind::Const || stmt->kind == StmtKind::ConstArray)))) {
                 continue;
             }
             if (stmt->kind != StmtKind::Track && pendingJoin) {
@@ -747,6 +794,7 @@ private:
     std::unique_ptr<Proto> proto_;
     std::vector<Local> locals_;
     std::vector<ConstInfo> consts_;
+    std::vector<ConstArrayInfo> localArrays_;
     int depth_ = 0;
     int freeRegister_ = 0;  // 다음에 줄 레지스터. 아래쪽은 지역 변수, 그 위는 임시값이다
     // TypeOf 가 정한 식의 타입. 식 하나를 코드로 낼 때 그 안의 식마다 다시 물으므로 기억해 둔다.
@@ -918,8 +966,29 @@ private:
         return nullptr;
     }
 
+    const ConstArrayInfo* FindConstArray(std::string_view name) const {
+        for (auto it = localArrays_.rbegin(); it != localArrays_.rend(); ++it) {
+            if (it->name == name) {
+                return &*it;
+            }
+        }
+        if (script_) {
+            for (const ConstArrayInfo& a : script_->arrays) {
+                if (a.name == name) {
+                    return &a;
+                }
+            }
+        }
+        for (const ConstArrayInfo& a : module_.arrays) {
+            if (a.name == name) {
+                return &a;
+            }
+        }
+        return nullptr;
+    }
+
     const EnumInfo* FindEnumVisible(std::string_view name) const {
-        if (FindLocal(name) || FindField(name) || FindConst(name)) {
+        if (FindLocal(name) || FindField(name) || FindConst(name) || FindConstArray(name)) {
             return nullptr;
         }
         return module_.FindEnum(name);
@@ -970,7 +1039,8 @@ private:
                 Fail(name, std::format("이미 있는 이름이다: {}", name.text));
             }
         }
-        if (FindCallee(name.text) || FindField(name.text) || FindSignal(name.text) >= 0 || FindConst(name.text)) {
+        if (FindCallee(name.text) || FindField(name.text) || FindSignal(name.text) >= 0 || FindConst(name.text) ||
+            FindConstArray(name.text)) {
             Fail(name, std::format("이미 있는 이름이다: {}", name.text));
         }
     }
@@ -1026,6 +1096,7 @@ private:
         switch (s.kind) {
             case StmtKind::Var: VarStatement(s); return;
             case StmtKind::Const: ConstStatement(s); return;
+            case StmtKind::ConstArray: ConstArrayStatement(s); return;
             case StmtKind::Assign: AssignStatement(s); return;
             case StmtKind::Increment: IncrementStatement(s); return;
             case StmtKind::Block: BlockStatement(s); return;
@@ -1060,6 +1131,9 @@ private:
         while (!consts_.empty() && consts_.back().depth > depth_) {
             consts_.pop_back();
         }
+        while (!localArrays_.empty() && localArrays_.back().depth > depth_) {
+            localArrays_.pop_back();
+        }
         Release(static_cast<int>(locals_.size()));
     }
 
@@ -1067,6 +1141,12 @@ private:
         CheckNewName(s.name);
         Value val = EvalConst(s, script_);
         consts_.push_back({s.name.text, DeclaredType(s.token.kind), val, depth_});
+    }
+
+    void ConstArrayStatement(const Stmt& s) {
+        CheckNewName(s.name);
+        int idx = EvalConstArray(s, script_);
+        localArrays_.push_back({s.name.text, DeclaredType(s.token.kind), idx, s.cases.size(), depth_});
     }
 
     void BlockStatement(const Stmt& s) {
@@ -1935,6 +2015,10 @@ private:
                     Fail(e.token, std::format("enum 이름은 단독으로 쓸 수 없다: {}", e.token.text));
                     return StaticType::Int;
                 }
+                if (FindConstArray(e.token.text)) {
+                    Fail(e.token, std::format("상수 배열은 인덱싱([])이나 .Length 로만 쓸 수 있다: {}", e.token.text));
+                    return StaticType::Int;
+                }
                 return Resolve(e.token).declared;
             case ExprKind::Unary: {
                 StaticType operand = TypeOf(*e.left);
@@ -2035,6 +2119,12 @@ private:
                         }
                         return StaticType::Int;
                     }
+                    if (FindConstArray(e.left->token.text)) {
+                        if (e.token.text != "Length") {
+                            Fail(e.token, std::format("상수 배열에 없는 멤버다: {}", e.token.text));
+                        }
+                        return StaticType::Int;
+                    }
                 }
                 StaticType obj = TypeOf(*e.left);
                 std::string_view m = e.token.text;
@@ -2078,7 +2168,26 @@ private:
                 Fail(e.token, std::format("{} 에서는 멤버에 접근할 수 없다", StaticTypeName(obj)));
                 return StaticType::Int;
             }
-            case ExprKind::Index: Fail(e.token, "첨자는 아직 지원하지 않는다"); return StaticType::Int;
+            case ExprKind::Index: {
+                if (e.left->kind == ExprKind::Name) {
+                    if (const ConstArrayInfo* arr = FindConstArray(e.left->token.text)) {
+                        StaticType idxType = TypeOf(*e.right);
+                        if (idxType != StaticType::Int) {
+                            Fail(e.right->token,
+                                 std::format("배열 첨자는 int 여야 한다(받은 값: {})", StaticTypeName(idxType)));
+                        } else if (std::optional<Value> idx = ConstantValue(*e.right)) {
+                            if (idx->integer < 0 || static_cast<size_t>(idx->integer) >= arr->length) {
+                                Fail(e.right->token,
+                                     std::format("배열 범위를 벗어났다(인덱스: {}, 길이: {})", idx->integer,
+                                                 arr->length));
+                            }
+                        }
+                        return arr->elementType;
+                    }
+                }
+                Fail(e.token, "첨자는 아직 지원하지 않는다");
+                return StaticType::Int;
+            }
         }
         LOOM_UNREACHABLE("모르는 식 종류");
     }
@@ -2225,6 +2334,12 @@ private:
                         }
                         return std::nullopt;
                     }
+                    if (const ConstArrayInfo* arr = FindConstArray(e.left->token.text)) {
+                        if (e.token.text == "Length") {
+                            return Value::Int(static_cast<int64_t>(arr->length));
+                        }
+                        return std::nullopt;
+                    }
                 }
                 if (!options_.foldConstants && !forceFold_) {
                     return std::nullopt;
@@ -2264,6 +2379,22 @@ private:
                         return std::nullopt;
                     default: return std::nullopt;
                 }
+            }
+            case ExprKind::Index: {
+                if (!options_.foldConstants && !forceFold_) {
+                    return std::nullopt;
+                }
+                if (e.left->kind == ExprKind::Name) {
+                    if (const ConstArrayInfo* arr = FindConstArray(e.left->token.text)) {
+                        std::optional<Value> idx = ConstantValue(*e.right);
+                        if (!idx || idx->type != ValueType::Int || idx->integer < 0 ||
+                            static_cast<size_t>(idx->integer) >= arr->length) {
+                            return std::nullopt;
+                        }
+                        return module_.moduleArrays[arr->arrayIndex].elements[static_cast<size_t>(idx->integer)];
+                    }
+                }
+                return std::nullopt;
             }
             default: return std::nullopt;
         }
@@ -2421,6 +2552,14 @@ private:
                         }
                         return;
                     }
+                    if (const ConstArrayInfo* arr = FindConstArray(e.left->token.text)) {
+                        if (e.token.text == "Length") {
+                            Emit(EncodeABx(Op::LoadK, target,
+                                           Constant(Value::Int(static_cast<int64_t>(arr->length)), e.token)),
+                                 e.token);
+                        }
+                        return;
+                    }
                 }
                 if (TypeOf(*e.left) == StaticType::Object) {
                     int index = module_.host.IndexOfObjectMember(e.token.text);
@@ -2450,7 +2589,12 @@ private:
                 Release(mark);
                 return;
             }
-            case ExprKind::Index: LOOM_UNREACHABLE("TypeOf 에서 오류로 걸렀어야 한다");
+            case ExprKind::Index: {
+                const ConstArrayInfo* arr = FindConstArray(e.left->token.text);
+                CompileInto(*e.right, target);
+                Emit(EncodeABx(Op::LoadElem, target, arr->arrayIndex), e.token);
+                return;
+            }
         }
     }
 
@@ -2566,6 +2710,11 @@ static void CollectScript(ModuleContext& context, const Stmt& decl) {
                 return true;
             }
         }
+        for (const ConstArrayInfo& a : context.arrays) {
+            if (a.name == name) {
+                return true;
+            }
+        }
         return context.host.Find(name) != nullptr;
     };
     auto error = [&](const Token& at, std::string message) {
@@ -2620,6 +2769,13 @@ static void CollectScript(ModuleContext& context, const Stmt& decl) {
             } else {
                 Value val = Compiler(context, nullptr).EvalConst(*member, &script);
                 script.constants.push_back({name.text, DeclaredType(member->token.kind), val, 0});
+            }
+        } else if (member->kind == StmtKind::ConstArray) {
+            if (duplicateName(name.text)) {
+                error(name, std::format("이미 있는 이름이다: {}", name.text));
+            } else {
+                int idx = Compiler(context, nullptr).EvalConstArray(*member, &script);
+                script.arrays.push_back({name.text, DeclaredType(member->token.kind), idx, member->cases.size(), 0});
             }
         } else if (member->kind == StmtKind::Signal) {
             if (duplicateName(name.text)) {
@@ -2764,9 +2920,9 @@ CompileResult CompileProgramWithFiles(const std::vector<StmtPtr>& program, std::
                                      DeclaredType(stmt->token.kind), isVoid, stmt.get()});
     }
 
-    // 전역 상수와 enum 을 선언 순서대로 모은다. 스크립트와 함수에서 바로 쓸 수 있다
+    // 전역 상수, 상수 배열, enum 을 선언 순서대로 모은다. 스크립트와 함수에서 바로 쓸 수 있다
     for (const StmtPtr& stmt : program) {
-        if (stmt->kind != StmtKind::Const && stmt->kind != StmtKind::Enum) {
+        if (stmt->kind != StmtKind::Const && stmt->kind != StmtKind::ConstArray && stmt->kind != StmtKind::Enum) {
             continue;
         }
         const Token& name = stmt->name;
@@ -2777,6 +2933,9 @@ CompileResult CompileProgramWithFiles(const std::vector<StmtPtr>& program, std::
         for (const ConstInfo& c : context.constants) {
             duplicate |= c.name == name.text;
         }
+        for (const ConstArrayInfo& a : context.arrays) {
+            duplicate |= a.name == name.text;
+        }
         for (const EnumInfo& en : context.enums) {
             duplicate |= en.name == name.text;
         }
@@ -2786,6 +2945,9 @@ CompileResult CompileProgramWithFiles(const std::vector<StmtPtr>& program, std::
         }
         if (stmt->kind == StmtKind::Enum) {
             context.enums.push_back(Compiler(context, nullptr).EvalEnum(*stmt));
+        } else if (stmt->kind == StmtKind::ConstArray) {
+            int idx = Compiler(context, nullptr).EvalConstArray(*stmt);
+            context.arrays.push_back({name.text, DeclaredType(stmt->token.kind), idx, stmt->cases.size(), 0});
         } else {
             Value val = Compiler(context, nullptr).EvalConst(*stmt);
             context.constants.push_back({name.text, DeclaredType(stmt->token.kind), val, 0});
@@ -2835,6 +2997,7 @@ CompileResult CompileProgramWithFiles(const std::vector<StmtPtr>& program, std::
                      });
     CompileResult result;
     if (context.diagnostics.empty()) {
+        module->arrays = std::move(context.moduleArrays);
         result.module = std::move(module);
     }
     result.diagnostics = std::move(context.diagnostics);

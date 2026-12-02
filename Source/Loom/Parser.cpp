@@ -335,6 +335,25 @@ StmtPtr Parser::ParseConst() {
         Fail(type, std::format("상수 타입이 와야 하는데 {}", Found(type)));
     }
     Advance();
+    if (Match(TokenKind::LeftBracket)) {
+        Expect(TokenKind::RightBracket, "']' 가");
+        const Token& name = Expect(TokenKind::Identifier, "이름이");
+        Expect(TokenKind::Equal, "'=' 가");
+        Expect(TokenKind::LeftBrace, "'{' 가");
+        StmtPtr stmt = MakeStmt(StmtKind::ConstArray, type);
+        stmt->name = name;
+        if (!Check(TokenKind::RightBrace)) {
+            do {
+                if (Check(TokenKind::RightBrace)) {
+                    break;
+                }
+                stmt->cases.push_back(ParseExpr(kNone));
+            } while (Match(TokenKind::Comma));
+        }
+        Expect(TokenKind::RightBrace, "'}' 가");
+        Expect(TokenKind::Semicolon, "';' 가");
+        return stmt;
+    }
     const Token& name = Expect(TokenKind::Identifier, "이름이");
     Expect(TokenKind::Equal, "'=' 가");
     ExprPtr value = ParseExpr(kNone);

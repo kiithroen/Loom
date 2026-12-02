@@ -1,0 +1,5 @@
+(const-array int NUMS 1 2 3)
+---
+(const-array float WEIGHTS 1 2.5)
+---
+(const-array int EMPTY)

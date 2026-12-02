@@ -1,0 +1,19 @@
+레지스터 1, 상수 3
+0000  8:7    LOADK     r0 k0       ; 10
+0001  8:6    CALLHOST  r0 h59      ; print
+0002  9:12   LOADK     r0 k1       ; 3
+0003  9:6    CALLHOST  r0 h59      ; print
+0004  10:13  LOADK     r0 k2       ; 2
+0005  10:12  CALL      r0 f1       ; GetAt
+0006  10:6   CALLHOST  r0 h59      ; print
+0007  10:1   LOADNIL   r0
+0008  10:1   RETURN    r0
+== 함수 f1 GetAt(인자 1)
+레지스터 2, 상수 0
+0000  5:17   MOVE      r1 r0
+0001  5:16   LOADELEM  r1 a0       ; NUMS
+0002  5:5    RETURN    r1
+0003  4:5    LOADNIL   r1
+0004  4:5    RETURN    r1
+== 상수 배열
+a0 int NUMS[3] = {10, 20, 30}

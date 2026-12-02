@@ -1,0 +1,38 @@
+enum Dir { Up, Right, Down, Left }
+
+const int[] DX = { 0, 1, 0, -1 };
+const float[] RATES = { 1, 2.5, 4 };
+const string[] NAMES = { "north", "east", "south", "west" };
+const vec2[] DIRS = { vec2(0, -1), vec2(1, 0), vec2(0, 1), vec2(-1, 0) };
+
+print(DX.Length);
+print(DX[Dir.Right]);
+print(RATES[0]);
+print(RATES[1]);
+print(NAMES[Dir.Left]);
+print(DIRS[Dir.Down]);
+
+int sum = 0;
+for (int i = 0; i < DX.Length; i++) {
+    sum += DX[i];
+}
+print(sum);
+
+int idx = 1;
+idx = DX[idx];
+print(idx);
+
+script Bot {
+    const int[] STEPS = { 5, 10 };
+    initial state Idle {
+        enter {
+            const int[] LOCAL = { 7, 8 };
+            print(STEPS[1]);
+            print(LOCAL[0]);
+        }
+    }
+}
+---
+const int[] NUMS = { 1, 2 };
+int i = 5;
+print(NUMS[i]);
