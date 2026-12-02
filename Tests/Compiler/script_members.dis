@@ -20,7 +20,7 @@
 0004  8:9    RETURN    r1
 == 핸들러 f3 Mover.Run.update
 레지스터 2, 상수 1
-0000  11:24  CALLHOST  r0 h18      ; Position
+0000  11:24  CALLHOST  r0 h25      ; Position
 0001  12:22  LOADK     r1 k0       ; 1
 0002  12:21  CALL      r1 f1       ; Mover.Step
 0003  12:25  LTI       r1 r0 r1

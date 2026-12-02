@@ -223,6 +223,9 @@ TrackState Track::Resume(const Host& host, StringPool& strings) {
             case Op::ModF: R[a] = Value::Float(FloatMod(R[GetB(i)].number, R[GetC(i)].number)); break;
             case Op::NegI: R[a] = Value::Int(IntNeg(R[GetB(i)].integer)); break;
             case Op::NegF: R[a] = Value::Float(-R[GetB(i)].number); break;
+            case Op::Concat:
+                R[a] = Value::String(strings.InternDynamic(*R[GetB(i)].string + *R[GetC(i)].string));
+                break;
             case Op::NegV: {
                 const Vec2& v = R[GetB(i)].vec2;
                 R[a] = Value::Vec2(-v.x, -v.y);

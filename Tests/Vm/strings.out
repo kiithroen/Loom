@@ -3,11 +3,24 @@ bool true
 bool false
 bool true
 string "줄\n바꿈\t탭"
+string "적_슬라임"
+string "안녕하세요"
+string "ab"
+string "hp: 10, 1.5, true, (1.0, 2.0)"
+int 5
+string "녕하"
+string "안녕"
+string "세요"
+string ""
+int 2
+int -1
+int 0
+bool true
+bool true
+bool true
 ---
-오류 8:14 계산할 수 없다: string + int
+오류 29:14 계산할 수 없다: string + int
 ---
-오류 10:11 계산할 수 없다: string + string
+오류 31:9 계산할 수 없다: int + string
 ---
-오류 12:9 계산할 수 없다: int + string
----
-오류 14:11 비교할 수 없다: string < string
+오류 33:11 비교할 수 없다: string < string

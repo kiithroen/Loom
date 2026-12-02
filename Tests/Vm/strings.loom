@@ -1,13 +1,32 @@
-// 문자열은 바뀌지 않는 값이다. 같음 비교만 하고 잇기는 없다(글자 조립은 호스트 포맷 함수가 한다)
+// 문자열 잇기(+), ToString, UTF-8 코드 포인트 단위 표준 함수
 print("hello");
 print("한글" == "한글");
 print("a" == "b");
 print("a" != "b");
 print("줄\n바꿈\t탭");
+
+const string PREFIX = "적_";
+const string FULL = PREFIX + "슬라임";
+print(FULL);
+string s = "안녕";
+s += "하세요";
+print(s);
+print("a" + "b");
+print("hp: " + ToString(10) + ", " + ToString(1.5) + ", " + ToString(true) + ", " + ToString(vec2(1, 2)));
+
+print(StrLen("안녕하세요"));
+print(Substr("안녕하세요", 1, 2));
+print(Substr("안녕하세요", -2, 2));
+print(Substr("안녕하세요", 3, 10));
+print(Substr("안녕하세요", 0, 0));
+print(Find("안녕하세요", "하세"));
+print(Find("안녕하세요", "없음"));
+print(Find("안녕하세요", ""));
+print(Contains("안녕하세요", "녕하"));
+print(StartsWith("안녕하세요", "안녕"));
+print(EndsWith("안녕하세요", "세요"));
 ---
 print("hp: " + 10);
----
-print("a" + "b");
 ---
 print(1 + "번째");
 ---

@@ -6,6 +6,37 @@
 #include <limits>
 
 namespace loom {
+namespace {
+
+bool IsUtf8Start(char c) { return (static_cast<unsigned char>(c) & 0xC0) != 0x80; }
+
+int64_t CountCodePoints(std::string_view s) {
+    int64_t count = 0;
+    for (char c : s) {
+        if (IsUtf8Start(c)) {
+            count++;
+        }
+    }
+    return count;
+}
+
+size_t CodePointByteOffset(std::string_view s, int64_t index) {
+    if (index <= 0) {
+        return 0;
+    }
+    int64_t cp = 0;
+    for (size_t i = 0; i < s.size(); i++) {
+        if (IsUtf8Start(s[i])) {
+            if (cp == index) {
+                return i;
+            }
+            cp++;
+        }
+    }
+    return s.size();
+}
+
+}  // namespace
 
 void AddStandardLibrary(Host& host) {
     host.Bind("Abs", [](double x) { return std::abs(x); });
@@ -41,6 +72,40 @@ void AddStandardLibrary(Host& host) {
     host.Bind("ClampInt", [](int64_t x, int64_t lo, int64_t hi) -> int64_t {
         return std::max(lo, std::min(x, hi));
     });
+    host.Bind("StrLen", [](std::string_view s) -> int64_t { return CountCodePoints(s); });
+    host.Bind("Substr", [](std::string_view s, int64_t start, int64_t len) -> std::string {
+        if (len <= 0) {
+            return {};
+        }
+        int64_t clampedStart = std::max<int64_t>(0, start);
+        size_t beginByte = CodePointByteOffset(s, clampedStart);
+        size_t endByte = CodePointByteOffset(s, clampedStart + len);
+        return std::string(s.substr(beginByte, endByte - beginByte));
+    });
+    host.Bind("Find", [](std::string_view s, std::string_view needle) -> int64_t {
+        if (needle.empty()) {
+            return 0;
+        }
+        size_t pos = s.find(needle);
+        if (pos == std::string_view::npos) {
+            return -1;
+        }
+        return CountCodePoints(s.substr(0, pos));
+    });
+    host.Bind("Contains", [](std::string_view s, std::string_view needle) -> bool {
+        return s.find(needle) != std::string_view::npos;
+    });
+    host.Bind("StartsWith", [](std::string_view s, std::string_view prefix) -> bool {
+        return s.starts_with(prefix);
+    });
+    host.Bind("EndsWith", [](std::string_view s, std::string_view suffix) -> bool {
+        return s.ends_with(suffix);
+    });
+    host.Add({"ToString", {HostType::Any}, false, HostType::String,
+              [](HostCall& call) -> std::optional<std::string> {
+                  call.result = Value::String(call.strings.InternDynamic(ToDisplayString(call.args[0])));
+                  return std::nullopt;
+              }});
 }
 
 std::optional<std::string> FormatValues(std::string_view format, std::span<const Value> args, std::string& out) {

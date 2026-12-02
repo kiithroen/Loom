@@ -151,6 +151,9 @@ TypedBinary SelectBinary(TokenKind kind, StaticType left, StaticType right) {
     if (IsNumber(left) && right == StaticType::Vec2 && kind == TokenKind::Star) {
         return {Op::MulVS, true, StaticType::Float, StaticType::Vec2};
     }
+    if (left == StaticType::String && right == StaticType::String && kind == TokenKind::Plus) {
+        return {Op::Concat, false, StaticType::String, StaticType::String};
+    }
     BinaryOp binary = *BinaryOperator(kind);
     if (binary.intOp == binary.floatOp) {
         return {binary.intOp, binary.swap, left, right};
@@ -1845,6 +1848,8 @@ private:
             return StaticType::Vec2;
         } else if (a == StaticType::Vec2 && IsNumber(b) && op.kind == TokenKind::Slash) {
             return StaticType::Vec2;
+        } else if (a == StaticType::String && b == StaticType::String && op.kind == TokenKind::Plus) {
+            return StaticType::String;
         }
         Fail(op, std::format("{} 수 없다: {} {} {}", verb, StaticTypeName(a), op.text, StaticTypeName(b)));
     }
@@ -1906,6 +1911,9 @@ private:
                 TypedBinary typed = SelectBinary(e.token.kind, TypeOf(*e.left), TypeOf(*e.right));
                 Value a = ConvertConstant(*left, typed.leftAs);
                 Value b = ConvertConstant(*right, typed.rightAs);
+                if (typed.op == Op::Concat) {
+                    return Value::String(strings_.Intern(*a.string + *b.string));
+                }
                 Value result;
                 if (std::optional<std::string> error =
                         typed.swap ? EvaluateBinary(typed.op, b, a, result) : EvaluateBinary(typed.op, a, b, result)) {

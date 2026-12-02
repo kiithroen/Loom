@@ -199,8 +199,7 @@ host.Add(std::move(moveTo));
 
 ## 문자열을 돌려줄 때
 
-호스트 함수가 문자열을 돌려주면 `StringPool` 에 인터닝한다(`ToValue`). VM 은 문자열을 지우지 않으므로([`vm.md`](vm.md) "문자열"),
-돌려주는 문자열은 유한한 집합에서 와야 한다. 데이터 테이블의 ID, 태그 이름 같은 것이다. 포맷한 글처럼 매번 새로 생기는 문자열은 돌려주지 않는다.
+호스트 함수가 문자열을 돌려주면 `StringPool::InternDynamic` 으로 인터닝한다(`ToValue`). 실행 중 생긴 동적 문자열은 틱 끝에 문자열 전용 표시-청소 GC 가 회수한다([`strings.md`](strings.md)).
 
 ## 포맷
 
@@ -226,6 +225,10 @@ host.Add(std::move(moveTo));
 | `AbsInt(x)` | `int → int` |
 | `MinInt(a, b)`, `MaxInt(a, b)` | `int, int → int` |
 | `ClampInt(x, lo, hi)` | `int, int, int → int` |
+| `StrLen(s)`, `Find(s, needle)` | `string → int`, `string, string → int` (UTF-8 글자 단위) |
+| `Substr(s, start, len)` | `string, int, int → string` (UTF-8 글자 단위) |
+| `Contains(s, needle)`, `StartsWith(s, pre)`, `EndsWith(s, suf)` | `string, string → bool` |
+| `ToString(x)` | `any → string` |
 | `Floor(x)`, `Round(x)` | `float → int`. `Round` 는 0 에서 먼 쪽으로 반올림한다(`2.5` → `3`) |
 | `Length(v)`, `Distance(a, b)`, `Dot(a, b)` | `vec2` 길이·거리·내적(`float`) |
 | `Normalize(v)` | `vec2 → vec2`. 길이가 0 에 가까우면 `(0.0, 0.0)` |

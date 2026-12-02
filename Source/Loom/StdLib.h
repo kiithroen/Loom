@@ -13,6 +13,9 @@ namespace loom {
 //   Abs(x)  Min(a, b)  Max(a, b)  Clamp(x, lo, hi)  Sqrt(x)        → float
 //   Floor(x)  Round(x)                                            → int
 //   AbsInt(x)  MinInt(a, b)  MaxInt(a, b)  ClampInt(x, lo, hi)    → int
+//   StrLen(s)  Find(s, sub)                                       → int
+//   Substr(s, start, len)  ToString(x)                            → string
+//   Contains(s, sub)  StartsWith(s, pre)  EndsWith(s, suf)        → bool
 void AddStandardLibrary(Host& host);
 
 // C# 의 string.Format 처럼 "{0}" 자리에 args[0] 을 넣어 out 에 쓴다. "{{" 와 "}}" 는 중괄호 하나다.

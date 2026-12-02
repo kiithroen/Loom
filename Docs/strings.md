@@ -1,0 +1,28 @@
+# 문자열과 GC
+
+코드: [`Source/Loom/Value.h`](../Source/Loom/Value.h)·[`Value.cpp`](../Source/Loom/Value.cpp)(`StringPool`), [`Source/Loom/StdLib.cpp`](../Source/Loom/StdLib.cpp), [`Source/Loom/Scheduler.cpp`](../Source/Loom/Scheduler.cpp)(`CollectGarbage`).
+테스트: `Tests/Vm/strings.loom`, `Tests/Runner.cpp`(`Api/string_gc`).
+
+## 연산과 표준 함수
+
+- **`string + string`**: `CONCAT` 명령으로 두 문자열을 잇는다. 암시적 형변환은 없으며, 다른 타입을 붙일 때는 `ToString(x)` 를 쓴다. 컴파일 타임 상수끼리의 `+` 는 상수 접기로 `Intern` 된다.
+- **UTF-8 코드 포인트 단위**: `StrLen`, `Substr`, `Find` 는 바이트가 아니라 UTF-8 코드 포인트(글자) 단위로 센다.
+
+| 함수 | 타입 | 설명 |
+|---|---|---|
+| `StrLen(s)` | `string → int` | UTF-8 코드 포인트 수 |
+| `Substr(s, start, len)` | `string, int, int → string` | `start` 번째 글자부터 최대 `len` 글자 |
+| `Find(s, needle)` | `string, string → int` | 처음 나오는 글자 위치(없으면 -1, 빈 문자열은 0) |
+| `Contains(s, needle)` | `string, string → bool` | 포함 여부 |
+| `StartsWith(s, prefix)` | `string, string → bool` | 접두사 일치 여부 |
+| `EndsWith(s, suffix)` | `string, string → bool` | 접미사 일치 여부 |
+| `ToString(x)` | `any → string` | `ToDisplayString` 결과 문자열 |
+
+## 표시-청소(Mark-Sweep) GC
+
+- **영구·동적 분리**: 컴파일 타임 상수 문자열은 `StringPool::Intern` 으로 영구(`pinned`) 등록되어 회수되지 않는다. 실행 중 `CONCAT` 이나 호스트 함수(`ToValue`, `ToString` 등)가 만든 문자열은 `InternDynamic` 으로 등록된다.
+- **잎(leaf) 전용 스윕**: 문자열은 다른 VM 값을 가리키지 않으므로 그래프 추적 없이 루트만 선형 스캔한다.
+  - 살아있는 트랙(`!killed`, `Finished`/`Failed` 제외)의 값 스택과 결과(`Track::MarkStrings`)
+  - 살아있는 스크립트 인스턴스의 필드(`Instance::fields`)
+  - 이벤트 큐에 대기 중인 인자(`PendingEvent::args`)
+- **실행 시점**: `Scheduler::Tick()` 끝에서 `DynamicCount() >= gcThreshold_`(기본 256)이면 자동으로 `CollectGarbage()` 를 돌린다. `SetGcThreshold(0)` 으로 끄고 수동으로 부를 수도 있다.
