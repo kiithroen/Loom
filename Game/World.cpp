@@ -313,6 +313,7 @@ void World::ClearEnemies() {
         }
     }
     enemies_.clear();
+    instanceToEnemy_.clear();
 }
 
 void World::SetPlayerPosition(float x, float y) {
@@ -333,8 +334,16 @@ int World::SpawnEnemy(const EnemySpawnDesc& desc) {
             enemy.instance = spawned.instance;
         }
     }
+    int enemyIndex = static_cast<int>(enemies_.size());
+    if (enemy.instance >= 0) {
+        size_t inst = static_cast<size_t>(enemy.instance);
+        if (inst >= instanceToEnemy_.size()) {
+            instanceToEnemy_.resize(inst + 1, -1);
+        }
+        instanceToEnemy_[inst] = enemyIndex;
+    }
     enemies_.push_back(std::move(enemy));
-    return static_cast<int>(enemies_.size() - 1);
+    return enemyIndex;
 }
 
 loom::ObjectHandle World::EnemyHandle(size_t index) const {
@@ -346,21 +355,33 @@ loom::ObjectHandle World::EnemyHandle(size_t index) const {
 }
 
 Enemy* World::FindEnemyByInstance(int instance) {
-    for (Enemy& enemy : enemies_) {
-        if (enemy.instance == instance) {
-            return &enemy;
-        }
+    if (instance < 0) {
+        return nullptr;
     }
-    return nullptr;
+    size_t inst = static_cast<size_t>(instance);
+    if (inst >= instanceToEnemy_.size()) {
+        return nullptr;
+    }
+    int index = instanceToEnemy_[inst];
+    if (index < 0 || static_cast<size_t>(index) >= enemies_.size()) {
+        return nullptr;
+    }
+    return &enemies_[static_cast<size_t>(index)];
 }
 
 const Enemy* World::FindEnemyByInstance(int instance) const {
-    for (const Enemy& enemy : enemies_) {
-        if (enemy.instance == instance) {
-            return &enemy;
-        }
+    if (instance < 0) {
+        return nullptr;
     }
-    return nullptr;
+    size_t inst = static_cast<size_t>(instance);
+    if (inst >= instanceToEnemy_.size()) {
+        return nullptr;
+    }
+    int index = instanceToEnemy_[inst];
+    if (index < 0 || static_cast<size_t>(index) >= enemies_.size()) {
+        return nullptr;
+    }
+    return &enemies_[static_cast<size_t>(index)];
 }
 
 Enemy* World::FindEnemyByHandle(loom::ObjectHandle handle) {

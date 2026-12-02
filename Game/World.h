@@ -152,6 +152,7 @@ private:
 
     Player player_;
     std::vector<Enemy> enemies_;
+    std::vector<int> instanceToEnemy_;
     int64_t tick_ = 0;
     std::vector<std::string> logs_;
 };
