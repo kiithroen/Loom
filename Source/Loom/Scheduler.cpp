@@ -208,10 +208,10 @@ bool Scheduler::Despawn(int instance) {
         int exit = module_.scripts[in.script].states[in.state].exit;
         if (exit >= 0) {
             in.exiting = true;
-            Track track(module_, exit, {}, OwnerOf(instance), TrackMode::Exit);
-            track.SetBudget(budget_);
-            if (track.Resume(host_, strings_) == TrackState::Failed) {
-                Report(track.Error(), instance);
+            ScratchGuard scratch(*this, module_, exit, OwnerOf(instance), TrackMode::Exit);
+            scratch.track.SetBudget(budget_);
+            if (scratch.track.Resume(host_, strings_) == TrackState::Failed) {
+                Report(scratch.track.Error(), instance);
             }
             in.exiting = false;
         }
@@ -347,17 +347,36 @@ void Scheduler::RunUpdate(int instance) {
 }
 
 // update 핸들러 하나를 그 자리에서 끝까지 돌린다. go 했으면 상태를 바꾸고 true
+Scheduler::ScratchGuard::ScratchGuard(Scheduler& scheduler, const Module& module, int function, TrackOwner owner,
+                                    TrackMode mode)
+    : scheduler(scheduler),
+      track([&]() -> Track& {
+          if (scheduler.scratchDepth_ < scheduler.scratchTracks_.size()) {
+              Track& reused = scheduler.scratchTracks_[scheduler.scratchDepth_];
+              reused.Reset(module, function, {}, owner, mode);
+              return reused;
+          }
+          return scheduler.scratchTracks_.emplace_back(module, function, std::span<const Value>{}, owner, mode);
+      }()) {
+    scheduler.scratchDepth_++;
+}
+
+Scheduler::ScratchGuard::~ScratchGuard() {
+    track.ClearScratch();
+    scheduler.scratchDepth_--;
+}
+
 bool Scheduler::RunUpdateHandler(int instance, int update) {
     if (update < 0) {
         return false;
     }
-    Track track(module_, update, {}, OwnerOf(instance), TrackMode::Update);
-    track.SetBudget(budget_);
-    TrackState state = track.Resume(host_, strings_);
+    ScratchGuard scratch(*this, module_, update, OwnerOf(instance), TrackMode::Update);
+    scratch.track.SetBudget(budget_);
+    TrackState state = scratch.track.Resume(host_, strings_);
     if (state == TrackState::Failed) {
-        Report(track.Error(), instance);
+        Report(scratch.track.Error(), instance);
     } else if (state == TrackState::Going) {
-        Transition(instance, track.GoTarget());
+        Transition(instance, scratch.track.GoTarget());
         return true;
     }
     return false;
@@ -381,10 +400,10 @@ void Scheduler::Transition(int instance, int target) {
     if (exit >= 0) {
         // exit 는 멈출 수도 go 할 수도 없다. 그 자리에서 끝나거나 오류로 멈춘다. exit 가 자기를 Despawn 하면 Despawn 은 exit 를 다시 돌리지 않는다
         in.exiting = true;
-        Track track(module_, exit, {}, OwnerOf(instance), TrackMode::Exit);
-        track.SetBudget(budget_);
-        if (track.Resume(host_, strings_) == TrackState::Failed) {
-            Report(track.Error(), instance);
+        ScratchGuard scratch(*this, module_, exit, OwnerOf(instance), TrackMode::Exit);
+        scratch.track.SetBudget(budget_);
+        if (scratch.track.Resume(host_, strings_) == TrackState::Failed) {
+            Report(scratch.track.Error(), instance);
         }
         in.exiting = false;
     }

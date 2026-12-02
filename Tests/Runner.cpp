@@ -1696,6 +1696,163 @@ bool TestFrameworkRuntime(std::string& reason) {
 
 }  // namespace
 
+static bool TestSchedulerScratchReuse(std::string& reason) {
+    // 1. 다수 인스턴스가 update, go, 런타임 오류를 섞어 돌려도 레지스터와 오류 상태가 섞이지 않아야 한다
+    {
+        loom::Host host;
+        std::vector<int64_t> sums(200, 0);
+        host.Bind("logVal", [&](int64_t id, int64_t v) {
+            if (id >= 0 && id < 200) {
+                sums[static_cast<size_t>(id)] += v;
+            }
+        });
+        const char* src = R"(
+            script Worker {
+                int id = 0;
+                int step = 0;
+                initial state A {
+                    update {
+                        int cur = step;
+                        step = step + 1;
+                        int a = id * 10 + cur;
+                        if (id % 5 == 0 && cur == 1) {
+                            int boom = 1 / (cur - 1);
+                        }
+                        logVal(id, a);
+                        if (step == 2) {
+                            go B;
+                        }
+                    }
+                    exit {
+                        logVal(id, 1000);
+                    }
+                }
+                state B {
+                    update {
+                        logVal(id, 100 + step);
+                        step = step + 1;
+                    }
+                }
+            }
+        )";
+        loom::StringPool strings;
+        loom::Parser parser(loom::Lex(src));
+        auto program = parser.Program();
+        if (!parser.Diagnostics().empty()) {
+            reason = "다수 인스턴스 스크립트 파싱 실패";
+            return false;
+        }
+        loom::CompileResult compiled = loom::CompileProgram(program, strings, host);
+        if (!compiled.module) {
+            reason = "다수 인스턴스 스크립트 컴파일 실패";
+            return false;
+        }
+        loom::Scheduler sched(*compiled.module, host, strings);
+        for (int i = 0; i < 200; i++) {
+            int inst = sched.SpawnScript("Worker");
+            if (inst < 0 || !sched.SetField(inst, "id", loom::Value::Int(i))) {
+                reason = "Worker 스폰 또는 필드 설정 실패";
+                return false;
+            }
+        }
+        for (int t = 0; t < 4; t++) {
+            sched.Tick();
+        }
+        std::vector<loom::Diagnostic> errors = sched.TakeErrors();
+        if (errors.size() != 40) {
+            reason = std::format("기대한 오류 수(40)와 다름: {}", errors.size());
+            return false;
+        }
+        for (int i = 0; i < 200; i++) {
+            int64_t expected = (i % 5 == 0)
+                ? ((static_cast<int64_t>(i) * 10) + (static_cast<int64_t>(i) * 10 + 2))
+                : (static_cast<int64_t>(i) * 10 + (static_cast<int64_t>(i) * 10 + 1) + 1000 + 102);
+            if (sums[static_cast<size_t>(i)] != expected) {
+                reason = std::format("인스턴스 {} 합계 불일치: 기대 {}, 실제 {}", i, expected, sums[static_cast<size_t>(i)]);
+                return false;
+            }
+        }
+    }
+
+    // 2. update -> 호스트 Despawn -> exit -> 호스트 Despawn -> exit 중첩 재진입
+    {
+        loom::Host host;
+        loom::Scheduler* schedPtr = nullptr;
+        int midInst = -1;
+        int leafInst = -1;
+        std::vector<std::string> log;
+        host.Bind("killMid", [&]() {
+            log.push_back("killMid");
+            schedPtr->Despawn(midInst);
+        });
+        host.Bind("killLeaf", [&]() {
+            log.push_back("killLeaf");
+            schedPtr->Despawn(leafInst);
+        });
+        host.Bind("trace", [&](std::string s) { log.push_back(std::move(s)); });
+        const char* src = R"(
+            script Outer {
+                initial state S {
+                    update {
+                        int keep = 42;
+                        killMid();
+                        if (keep == 42) {
+                            trace("outer_after");
+                        }
+                    }
+                }
+            }
+            script Mid {
+                initial state S {
+                    exit {
+                        int keep = 7;
+                        killLeaf();
+                        if (keep == 7) {
+                            trace("mid_exit_after");
+                        }
+                    }
+                }
+            }
+            script Leaf {
+                initial state S {
+                    exit {
+                        trace("leaf_exit");
+                    }
+                }
+            }
+        )";
+        loom::StringPool strings;
+        loom::Parser parser(loom::Lex(src));
+        auto program = parser.Program();
+        if (!parser.Diagnostics().empty()) {
+            reason = "중첩 재진입 스크립트 파싱 실패";
+            return false;
+        }
+        loom::CompileResult compiled = loom::CompileProgram(program, strings, host);
+        if (!compiled.module) {
+            reason = "중첩 재진입 스크립트 컴파일 실패";
+            return false;
+        }
+        loom::Scheduler sched(*compiled.module, host, strings);
+        schedPtr = &sched;
+        sched.SpawnScript("Outer");
+        midInst = sched.SpawnScript("Mid");
+        leafInst = sched.SpawnScript("Leaf");
+        sched.Tick();
+        sched.Tick();
+        if (!sched.TakeErrors().empty()) {
+            reason = "중첩 재진입 중 런타임 오류 발생";
+            return false;
+        }
+        std::vector<std::string> expectedLog = {"killMid", "killLeaf", "leaf_exit", "mid_exit_after", "outer_after"};
+        if (log != expectedLog) {
+            reason = "중첩 재진입 실행 순서 불일치";
+            return false;
+        }
+    }
+    return true;
+}
+
 int Run(int argc, char** argv) {
 #ifdef _WIN32
     SetConsoleOutputCP(CP_UTF8);
@@ -2078,6 +2235,14 @@ script S {
         passed++;
     } else {
         std::printf("FAIL   Api/nested_despawn (%s)\n", nestedReason.c_str());
+        failed++;
+    }
+    std::string scratchReason;
+    if (TestSchedulerScratchReuse(scratchReason)) {
+        std::printf("PASS   Scheduler/update_scratch_reuse\n");
+        passed++;
+    } else {
+        std::printf("FAIL   Scheduler/update_scratch_reuse (%s)\n", scratchReason.c_str());
         failed++;
     }
     std::string spawnFieldsReason;

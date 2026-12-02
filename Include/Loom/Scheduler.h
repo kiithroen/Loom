@@ -156,6 +156,18 @@ private:
     void Kill(Entry& entry);
     void Sweep();
 
+    // update·exit 처럼 끝까지 한 번 돌고 버리는 트랙의 버퍼를 재사용한다.
+    // std::deque 라서 중첩 호출(update -> Despawn -> exit)로 뒤에 새 원소를 붙여도 바깥 Track& 참조가 무효화되지 않는다
+    struct ScratchGuard {
+        Scheduler& scheduler;
+        Track& track;
+
+        ScratchGuard(Scheduler& scheduler, const Module& module, int function, TrackOwner owner, TrackMode mode);
+        ~ScratchGuard();
+        ScratchGuard(const ScratchGuard&) = delete;
+        ScratchGuard& operator=(const ScratchGuard&) = delete;
+    };
+
     const Module& module_;
     const Host& host_;
     StringPool& strings_;
@@ -163,6 +175,8 @@ private:
     // deque 라서 뒤에 붙여도 원소가 옮겨지지 않는다. 트랙이 Resume 하는 도중에 호스트 함수가 SpawnScript 로 트랙을 붙여도
     // 돌고 있는 트랙은 제자리에 있다
     std::deque<Entry> tracks_;
+    std::deque<Track> scratchTracks_;
+    size_t scratchDepth_ = 0;
     std::vector<Slot> instances_;  // 필드를 트랙이 포인터로 가리키므로 옮겨지지 않게 따로 둔다
     std::vector<Diagnostic> errors_;
     std::vector<PendingEvent> events_;  // 보낸 순서

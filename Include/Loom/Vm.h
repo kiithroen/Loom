@@ -59,6 +59,12 @@ public:
     Track(const Module& module, int function, std::span<const Value> captured = {}, TrackOwner owner = {},
           TrackMode mode = TrackMode::Normal);
 
+    // 같은 트랙 버퍼를 새 실행용으로 되돌린다(stack_/frames_/watches_ 의 capacity 는 유지)
+    void Reset(const Module& module, int function, std::span<const Value> captured = {}, TrackOwner owner = {},
+               TrackMode mode = TrackMode::Normal);
+    // 스크래치로 쓰고 난 뒤 값·오류·콜백 참조를 비운다(capacity 는 유지)
+    void ClearScratch();
+
     // 이어 돈다. host 는 컴파일할 때 쓴 호스트와 같아야 한다(CheckHost). 호스트 함수가 돌려주는 문자열은 strings 에 인터닝한다
     TrackState Resume(const Host& host, StringPool& strings);
 

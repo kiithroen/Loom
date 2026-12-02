@@ -55,10 +55,41 @@ const char* ModeName(TrackMode mode) {
 
 }  // namespace
 
-Track::Track(const Module& module, int function, std::span<const Value> captured, TrackOwner owner, TrackMode mode)
-    : module_(&module), owner_(owner), mode_(mode) {
+Track::Track(const Module& module, int function, std::span<const Value> captured, TrackOwner owner, TrackMode mode) {
+    Reset(module, function, captured, owner, mode);
+}
+
+void Track::Reset(const Module& module, int function, std::span<const Value> captured, TrackOwner owner, TrackMode mode) {
+    module_ = &module;
+    owner_ = owner;
+    mode_ = mode;
+    goTarget_ = 0;
+    waitSignal_ = 0;
+    stack_.clear();
+    frames_.clear();
+    state_ = TrackState::Ready;
+    waitTicks_ = 0;
+    spawnFunction_ = 0;
+    spawnCaptured_ = 0;
+    watches_.clear();
+    budget_ = kDefaultInstructionBudget;
+    hostWait_ = nullptr;
+    hostCancel_ = nullptr;
+    hostResultSlot_ = 0;
+    result_ = Value{};
+    error_ = Diagnostic{};
     Enter(module.functions[function].get(), 0);
     std::copy(captured.begin(), captured.end(), stack_.begin());
+}
+
+void Track::ClearScratch() {
+    stack_.clear();
+    frames_.clear();
+    watches_.clear();
+    hostWait_ = nullptr;
+    hostCancel_ = nullptr;
+    result_ = Value{};
+    error_ = Diagnostic{};
 }
 
 bool Track::PollHostWait() {
