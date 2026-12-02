@@ -92,3 +92,12 @@ while (step < 2) {
     if (step == 1) break;
 }
 print("while 탈출");
+---
+// track 블록은 둘러싼 지역 상수와 상수 배열을 읽는다
+if (true) {
+    const int K = 5;
+    const int[] ARR = { 1, 2, 3 };
+    track {
+        print(K + ARR[1]);
+    }
+}

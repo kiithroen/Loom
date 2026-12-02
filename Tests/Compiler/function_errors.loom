@@ -8,6 +8,7 @@ n(2);
 int x = Note();
 var y = print(1);
 Add(1, 2).name;
+Add(1, 2)(3);
 ---
 // 함수 선언의 컴파일 오류
 int Twice(int a) { return a; }

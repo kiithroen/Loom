@@ -18,6 +18,11 @@ s++;
 s += n;
 n += 0.5;
 print("hp: " + 10);
+print(n > 0 ? n : s);
+print(n[0]);
+print(vec2(n));
+print(vec3(1, 2, 3, 4, 5, 6, 7));
+print(color(n));
 print("a" < "b");
 ---
 // 맞는 것: 수끼리는 섞여도 되고, 같은 타입끼리는 같음 비교를 한다

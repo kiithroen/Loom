@@ -499,6 +499,17 @@ bool AlwaysReturns(const Stmt& s) {
     }
 }
 
+// vec2·vec3·vec4·quat·color 생성자에 준 인자 수가 맞는가(color 는 3개 또는 4개)
+bool ConstructArgCountOk(const Expr& e) {
+    size_t count = e.args.size();
+    switch (e.token.kind) {
+        case TokenKind::KwVec2: return count == 2;
+        case TokenKind::KwVec3: return count == 3;
+        case TokenKind::KwColor: return count == 3 || count == 4;
+        default: return count == 4;
+    }
+}
+
 // switch 의 case 섹션이 fallthrough 없이 끝나는가(break·continue·return·go 등)
 bool AlwaysExitsSection(const Stmt& s) {
     switch (s.kind) {
@@ -1483,6 +1494,7 @@ private:
         Compiler block(module_, nullptr);
         block.script_ = script_;  // 트랙 블록도 그 스크립트의 필드를 읽고 쓰고, go 할 수 있다
         block.consts_ = consts_;
+        block.localArrays_ = localArrays_;
         std::unique_ptr<Proto> proto = block.CompileTrack(s, locals_);
         int index = module_.AddProto(std::move(proto));
         Emit(EncodeABx(Op::Track, captured, index), s.token);
@@ -1810,6 +1822,7 @@ private:
             hasReceiver = true;
         } else {
             Fail(call.token, "호출할 수 없는 대상이다");
+            return {};
         }
 
         size_t count = call.args.size();
@@ -1922,6 +1935,9 @@ private:
     // 값이 필요한 호출. 결과 자리가 맨 위의 임시 레지스터면 거기서부터 인자를 놓아 MOVE 를 아낀다(return f(x), int y = f(x))
     void CompileCall(const Expr& call, int target) {
         Callee callee = CheckedCall(call);
+        if (failed_) {
+            return;
+        }
         int mark = freeRegister_;
         bool reuse = IsTemporary(target) && target == freeRegister_ - 1;
         int base = reuse ? target : Allocate(call.token);
@@ -2055,6 +2071,7 @@ private:
                     return StaticType::Object;
                 }
                 Fail(e.token, std::format("삼항의 두 갈래 타입이 다르다: {}, {}", StaticTypeName(a), StaticTypeName(b)));
+                return a;
             }
             case ExprKind::Call: {
                 Callee callee = CheckedCall(e);
@@ -2091,10 +2108,7 @@ private:
                 return StaticType::Bool;
             case ExprKind::Construct: {
                 StaticType type = DeclaredType(e.token.kind);
-                bool okCount = e.token.kind == TokenKind::KwColor
-                                   ? (e.args.size() == 3 || e.args.size() == 4)
-                                   : (e.args.size() == (type == StaticType::Vec2 ? 2u : type == StaticType::Vec3 ? 3u : 4u));
-                if (!okCount) {
+                if (!ConstructArgCountOk(e)) {
                     if (e.token.kind == TokenKind::KwColor) {
                         Fail(e.token, std::format("color 는 인자를 3개 또는 4개 받는다(받은 수: {})", e.args.size()));
                     }
@@ -2306,7 +2320,7 @@ private:
                 return result;
             }
             case ExprKind::Construct: {
-                if (!options_.foldConstants && !forceFold_) {
+                if ((!options_.foldConstants && !forceFold_) || !ConstructArgCountOk(e)) {
                     return std::nullopt;
                 }
                 float c[4] = {0.0f, 0.0f, 0.0f, 1.0f};
@@ -2513,6 +2527,9 @@ private:
                 return;
             }
             case ExprKind::Construct: {
+                if (!ConstructArgCountOk(e)) {
+                    return;  // 인자 수 오류는 TypeOf 가 알렸다
+                }
                 int mark = freeRegister_;
                 if (e.token.kind == TokenKind::KwVec2) {
                     int x = FirstOperand(*e.args[0], StaticType::Float, target);
@@ -2590,7 +2607,11 @@ private:
                 return;
             }
             case ExprKind::Index: {
-                const ConstArrayInfo* arr = FindConstArray(e.left->token.text);
+                const ConstArrayInfo* arr =
+                    e.left->kind == ExprKind::Name ? FindConstArray(e.left->token.text) : nullptr;
+                if (!arr) {
+                    return;  // 상수 배열이 아닌 첨자는 TypeOf 가 알렸다
+                }
                 CompileInto(*e.right, target);
                 Emit(EncodeABx(Op::LoadElem, target, arr->arrayIndex), e.token);
                 return;
