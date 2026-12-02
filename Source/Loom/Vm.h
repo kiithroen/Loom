@@ -31,8 +31,8 @@ struct TrackOwner {
     int instance = -1;                     // 인스턴스 번호. 호스트 함수에 HostCall::self 로 넘긴다
 };
 
-// 멈출 수 없는 핸들러를 도는 트랙이면 무엇인가. 멈추거나(wait, 멈추는 호스트 함수) exit 에서 go 하면 런타임 오류다.
-// 직접 쓴 것은 컴파일러가 막으므로 여기 걸리는 것은 함수를 거친 경우다
+// 멈출 수 없는 핸들러를 도는 트랙이면 무엇인가. 컴파일러가 update·exit 에서 멈추는 것(exit 는 go 도)을 함수를 거치는 것까지 막으므로,
+// 여기서 멈추려 하면 컴파일러의 버그다(std::logic_error)
 enum class TrackMode {
     Normal,
     Update,  // 멈출 수 없다. go 는 된다

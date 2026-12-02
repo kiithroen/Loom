@@ -1,0 +1,7 @@
+오류 20:13 update 에서는 멈출 수 있는 함수를 부를 수 없다: Sleep → wait
+오류 21:13 update 에서는 멈출 수 있는 함수를 부를 수 없다: Deep → Sleep → wait
+오류 22:13 update 에서는 멈출 수 있는 함수를 부를 수 없다: Walk → WaitMoveTo
+오류 23:13 update 에서는 멈출 수 있는 함수를 부를 수 없다: Rec → wait
+오류 24:26 update 에서는 멈출 수 있는 함수를 부를 수 없다: Deep2 → Deep → Sleep → wait
+오류 28:13 exit 에서는 go 할 수 있는 함수를 부를 수 없다: Leave → go
+오류 29:13 exit 에서는 멈출 수 있는 함수를 부를 수 없다: Mixed → Deep2 → Deep → Sleep → wait

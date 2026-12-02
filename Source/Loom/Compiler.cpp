@@ -155,6 +155,15 @@ struct FunctionInfo {
     bool isVoid;
     const Stmt* decl;
     int script = -1;                 // 스크립트 안의 함수면 그 스크립트(ModuleContext::scripts 의 번호). 그 스크립트 안에서만 보인다
+
+    // 멈출 수 있는가·go 할 수 있는가(InferEffects). 직접 그러거나(wait, 멈추는 호스트 함수, go), 그런 함수를 부르면 그렇다.
+    // update 에서는 멈출 수 있는 함수를, exit 에서는 멈추거나 go 할 수 있는 함수를 부를 수 없다
+    bool mayWait = false;
+    bool mayGo = false;
+    std::string_view waitCause;            // 직접 멈추는 까닭("wait" 또는 멈추는 호스트 함수 이름). 부른 함수 때문이면 비었다
+    const FunctionInfo* waitVia = nullptr;  // 부른 함수 때문에 멈출 수 있으면 그 함수
+    const FunctionInfo* goVia = nullptr;    // 부른 함수 때문에 go 할 수 있으면 그 함수
+    std::vector<const FunctionInfo*> callees;  // 본문에서 부르는 스크립트 함수(소스 순서)
 };
 
 // 호출이 부르는 것. 스크립트 함수(CALL)와 호스트 함수(CALLHOST)를 같은 모양으로 다룬다
@@ -168,6 +177,7 @@ struct Callee {
     bool isVoid;
     bool waits = false;              // 트랙을 멈출 수 있는 호스트 함수(exit·update 에서 부를 수 없다)
     bool property = false;           // 호스트 속성(괄호 없이 읽는다)
+    const FunctionInfo* function = nullptr;  // 스크립트 함수면 그 함수(멈출 수 있는지 본다)
 
     // i 번 인자의 타입. 가변 인자면 마지막 타입이 되풀이된다
     StaticType ParamType(size_t i) const { return i < params.size() ? params[i] : params.back(); }
@@ -206,6 +216,100 @@ struct ModuleContext {
         return static_cast<int>(functions.size() + extra.size());
     }
 };
+
+// name 이라는 함수. 맨 바깥 함수이거나, script 번 스크립트 안의 함수다(script 가 -1 이면 맨 바깥만)
+const FunctionInfo* LookupFunction(const ModuleContext& context, std::string_view name, int script) {
+    for (const FunctionInfo& fn : context.functions) {
+        if (fn.name == name && (fn.script < 0 || fn.script == script)) {
+            return &fn;
+        }
+    }
+    return nullptr;
+}
+
+// "Deep → Sleep → wait" 처럼 멈추는(wait 가 거짓이면 go 하는) 까닭까지 가는 길. 부른 함수를 따라가 직접 까닭에서 끝난다
+std::string EffectPath(const FunctionInfo& fn, bool wait) {
+    std::string path(fn.name);
+    const FunctionInfo* current = &fn;
+    while (const FunctionInfo* via = wait ? current->waitVia : current->goVia) {
+        path += " → ";
+        path += via->name;
+        current = via;
+    }
+    path += " → ";
+    path += wait ? current->waitCause : "go";
+    return path;
+}
+
+// 함수 본문을 훑어 직접 효과(wait, go, 멈추는 호스트 함수)와 부르는 스크립트 함수를 모은다
+void CollectEffects(const ModuleContext& context, FunctionInfo& fn, const Expr* e) {
+    if (!e) {
+        return;
+    }
+    if (e->kind == ExprKind::Call && e->left->kind == ExprKind::Name) {
+        std::string_view name = e->left->token.text;
+        if (const FunctionInfo* callee = LookupFunction(context, name, fn.script)) {
+            fn.callees.push_back(callee);
+        } else if (const HostFunction* host = context.host.Find(name); host && host->waits && !fn.mayWait) {
+            fn.mayWait = true;
+            fn.waitCause = host->name;
+        }
+    }
+    CollectEffects(context, fn, e->left.get());
+    CollectEffects(context, fn, e->right.get());
+    CollectEffects(context, fn, e->third.get());
+    for (const ExprPtr& arg : e->args) {
+        CollectEffects(context, fn, arg.get());
+    }
+}
+
+void CollectEffects(const ModuleContext& context, FunctionInfo& fn, const Stmt* s) {
+    if (!s) {
+        return;
+    }
+    if (s->kind == StmtKind::Wait && !fn.mayWait) {
+        fn.mayWait = true;
+        fn.waitCause = "wait";
+    }
+    if (s->kind == StmtKind::Go) {
+        fn.mayGo = true;
+    }
+    CollectEffects(context, fn, s->target.get());
+    CollectEffects(context, fn, s->value.get());
+    for (const StmtPtr& child : s->body) {
+        CollectEffects(context, fn, child.get());
+    }
+    CollectEffects(context, fn, s->branch.get());
+    CollectEffects(context, fn, s->elseBranch.get());
+    CollectEffects(context, fn, s->init.get());
+    CollectEffects(context, fn, s->step.get());
+}
+
+// 함수마다 멈출 수 있는지·go 할 수 있는지 정한다. 직접 효과를 모은 뒤, 그런 함수를 부르는 함수로 더 바뀌지 않을 때까지 퍼뜨린다(고정점).
+// 재귀가 있어도 끝난다: 성질은 거짓에서 참으로만 바뀌고 함수 수가 유한하다. 함수 순서대로 돌므로 결과와 까닭의 길이 결정적이다
+void InferEffects(ModuleContext& context) {
+    for (FunctionInfo& fn : context.functions) {
+        CollectEffects(context, fn, fn.decl->branch.get());
+    }
+    bool changed = true;
+    while (changed) {
+        changed = false;
+        for (FunctionInfo& fn : context.functions) {
+            for (const FunctionInfo* callee : fn.callees) {
+                if (callee->mayWait && !fn.mayWait) {
+                    fn.mayWait = true;
+                    fn.waitVia = callee;
+                    changed = true;
+                }
+                if (callee->mayGo && !fn.mayGo) {
+                    fn.mayGo = true;
+                    fn.goVia = callee;
+                    changed = true;
+                }
+            }
+        }
+    }
+}
 
 // s 안에서 이 고리를 빠져나가는 break 가 있나. 안쪽 고리의 break 는 그 고리 것이라 세지 않는다
 bool BreaksOut(const Stmt& s) {
@@ -571,7 +675,7 @@ private:
     // 이름으로 부를 것을 찾는다. 스크립트 함수가 먼저고, 없으면 호스트 함수다(둘이 겹치는 이름은 CompileProgram 이 막는다)
     std::optional<Callee> FindCallee(std::string_view name) const {
         if (const FunctionInfo* fn = FindFunction(name)) {
-            return Callee{fn->name, false, fn->index, fn->params, false, fn->returns, fn->isVoid};
+            return Callee{fn->name, false, fn->index, fn->params, false, fn->returns, fn->isVoid, false, false, fn};
         }
         int index = module_.host.IndexOf(name);
         if (index < 0) {
@@ -590,12 +694,7 @@ private:
 
     // 맨 바깥 함수, 또는 지금 스크립트 안의 함수
     const FunctionInfo* FindFunction(std::string_view name) const {
-        for (const FunctionInfo& fn : module_.functions) {
-            if (fn.name == name && (fn.script < 0 || (script_ && fn.script == script_->index))) {
-                return &fn;
-            }
-        }
-        return nullptr;
+        return LookupFunction(module_, name, script_ ? script_->index : -1);
     }
 
     // 호스트 속성이면 그 호스트 함수 번호, 아니면 -1
@@ -1019,6 +1118,15 @@ private:
         }
         if (callee->property) {
             Fail(name, std::format("속성은 괄호 없이 읽는다: {}", name.text));
+        }
+        // 멈출 수 없는 핸들러에서 멈출 수 있는(exit 면 go 할 수 있는) 함수를 부르면 안 된다. 까닭까지 가는 길을 보인다
+        if (const FunctionInfo* fn = callee->function) {
+            if (!noSuspend_.empty() && fn->mayWait) {
+                Fail(name, std::format("{} 에서는 멈출 수 있는 함수를 부를 수 없다: {}", noSuspend_, EffectPath(*fn, true)));
+            }
+            if (isExit_ && fn->mayGo) {
+                Fail(name, std::format("exit 에서는 go 할 수 있는 함수를 부를 수 없다: {}", EffectPath(*fn, false)));
+            }
         }
         // CALLHOST 의 B(인자 수)가 8비트다
         if (callee->host && count > 255) {
@@ -1569,6 +1677,9 @@ CompileResult CompileProgram(const std::vector<StmtPtr>& program, StringPool& st
             CollectScript(context, *stmt);
         }
     }
+
+    // 함수를 다 모았으니 어느 함수가 멈출 수 있는지 정한다(update·exit 에서 부르는 것을 막는 데 쓴다)
+    InferEffects(context);
 
     // 2단계: main(0 번)과 함수들을 차례로 컴파일한다
     auto module = std::make_unique<Module>();

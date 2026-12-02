@@ -3,7 +3,7 @@
 코드: [`Source/Loom/Parser.cpp`](../Source/Loom/Parser.cpp)(`ParseScript`, `ParseState`, `ParseHandler`, `ParseGo`),
 [`Source/Loom/Compiler.cpp`](../Source/Loom/Compiler.cpp)(`CollectScript`, `CompileScripts`, `CompileHandler`, `FieldInitial`, `GoStatement`),
 [`Source/Loom/Scheduler.cpp`](../Source/Loom/Scheduler.cpp)(`SpawnScript`, `Transition`, `EnterState`), [`Source/Loom/Proto.h`](../Source/Loom/Proto.h)(`ScriptInfo`).
-테스트: `Tests/Parser/scripts.loom`, `Tests/Compiler/scripts.loom`·`script_members.loom`·`script_errors.loom`, `Tests/Vm/scripts.loom`, `Tests/Tracks/scripts.loom`.
+테스트: `Tests/Parser/scripts.loom`, `Tests/Compiler/scripts.loom`·`script_members.loom`·`script_errors.loom`·`effects.loom`, `Tests/Vm/scripts.loom`, `Tests/Tracks/scripts.loom`.
 
 ## 개념
 
@@ -82,7 +82,7 @@ script Patrol {
 - **그 스크립트 안에서만 보인다.** 핸들러, 그 안의 트랙 블록, 같은 스크립트의 다른 함수가 부를 수 있다. 맨 바깥 문장이나 다른 스크립트에서는 없는 이름이다.
   다른 스크립트에 같은 이름의 함수가 있어도 된다
 - **필드를 읽고 쓰고 `go` 할 수 있다.** 부른 트랙 안에서 돌기 때문이다(`CALL` 은 같은 트랙에 프레임을 쌓을 뿐이다). 그래서 부른 트랙의 인스턴스 필드가 곧 그 함수의 필드다
-- 기다릴 수 있다(색 없는 코루틴). 그런 함수를 `update`·`exit` 에서 부르면 지금은 런타임 오류다
+- 기다릴 수 있다(색 없는 코루틴). 그런 함수는 `update`·`exit` 에서 부를 수 없다(아래 "멈출 수 있는 함수")
 - 이름은 필드와 같은 이름 공간이다. 필드·맨 바깥 함수·호스트 함수 이름과 겹칠 수 없다
 - 컴파일하면 보통 함수와 같은 `Proto` 이고 이름이 `Patrol.Lap` 이다. 맨 바깥 함수들 뒤에 번호를 받는다
 
@@ -96,6 +96,35 @@ int here = Position;      CALLHOST r0 0 h10     ; Position
 이름은 **지역 변수 → 필드 → 호스트 속성** 순서로 찾는다. 속성에는 넣을 수 없고(`속성에는 넣을 수 없다`), 괄호를 붙여 부르면 오류다(`속성은 괄호 없이 읽는다`).
 
 호스트 함수는 부른 트랙의 인스턴스 번호를 `HostCall::self` 로 받는다. 그래서 `Health` 처럼 수신자를 안 적은 속성이 "이 스크립트가 붙은 오브젝트의 것" 이 된다.
+
+## 멈출 수 있는 함수
+
+`update` 와 `exit` 는 멈출 수 없고, `exit` 는 `go` 도 할 수 없다. 본문에 `wait` 를 직접 쓰는 것만 막아서는 모자란다. 함수를 거치면 되기 때문이다.
+
+```
+void Sleep() { wait 1; }
+void Deep() { Sleep(); }
+...
+update { Deep(); }     오류: update 에서는 멈출 수 있는 함수를 부를 수 없다: Deep → Sleep → wait
+```
+
+그래서 컴파일러는 함수마다 두 성질을 정한다(`InferEffects`).
+
+| 성질 | 직접 그런 경우 | 막는 곳 |
+|---|---|---|
+| 멈출 수 있다(`mayWait`) | `wait`, 멈추는 호스트 함수(`WaitMoveTo`) | `update`·`exit` 에서 부르기 |
+| go 할 수 있다(`mayGo`) | `go` | `exit` 에서 부르기 |
+
+1. **직접 효과를 모은다**(`CollectEffects`). 함수 본문의 문장과 식을 모두 훑어 `wait`·`go`·멈추는 호스트 함수 호출을 찾고, 부르는 스크립트 함수를 목록에 적는다
+2. **퍼뜨린다.** 부르는 함수 중 하나가 그 성질이면 이 함수도 그렇다. 더 바뀌는 것이 없을 때까지 함수 목록을 되풀이해 돈다(**고정점**)
+
+- **재귀가 있어도 끝난다.** 성질은 거짓에서 참으로만 바뀌고 함수 수가 유한하므로, 되풀이할 때마다 적어도 하나가 바뀌거나 멈춘다.
+  멈추지 않는 재귀(`Loop(n - 1)`)는 그대로 멈추지 않는 함수다
+- **까닭의 길을 남긴다.** 부른 함수 때문에 그 성질이 되면 그 함수를 적어 둔다(`waitVia`). 오류는 그것을 따라가 `Deep2 → Deep → Sleep → wait` 처럼 보인다.
+  적어 두는 것은 이미 그 성질인 함수뿐이라 길은 돌지 않고 직접 까닭에서 끝난다
+- 보수적인 분석이다. 실제로는 기다리지 않는 갈래에 있는 `wait`(`if (false) wait 1;`)도 "멈출 수 있다" 로 친다. 구조만 보는 "모든 경로에서 값을 돌려줘야 한다" 와 같은 태도다
+- 함수가 값이 아니라서(변수에 담거나 넘길 수 없다) 모든 호출의 대상을 컴파일 타임에 안다. 그래서 이 분석으로 빠짐없이 막힌다.
+  VM 의 `update`·`exit` 트랙은 그래도 멈추려 하면 컴파일러의 버그로 보고 예외를 던진다
 
 ## 컴파일
 
@@ -146,9 +175,8 @@ Transition(인스턴스, 새 상태):
 ```
 
 - **끊긴 트랙**은 다시 돌지 않는다(`killed`). 끝난 것으로 쳐서 스케줄러가 기다리지 않는다
-- **`update`·`exit` 는 멈출 수 없는 트랙**(`TrackMode::Update`·`Exit`)으로 돈다. 컴파일러가 본문의 `wait`·`track`·멈추는 호스트 함수(`exit` 는 `go` 도)를 막지만,
-  함수를 거쳐 기다리면 컴파일 타임에 모른다. 그때는 런타임 오류 `update 에서는 기다릴 수 없다` 로 멈춘다. `exit` 면 상태 전환은 그대로 이어지고,
-  `update` 면 다음 틱에 다시 돈다. 함수가 멈출 수 있는지 컴파일러가 따라가 보고 막는 것은 다음 단계다
+- **`update`·`exit` 는 멈출 수 없는 트랙**(`TrackMode::Update`·`Exit`)으로 돈다. 멈추는 것(`exit` 는 `go` 도)은 함수를 거치는 것까지 컴파일러가 막는다
+  ("멈출 수 있는 함수"). 그래도 멈추려 하면 컴파일러의 버그로 보고 예외를 던진다
 - 한 틱에 두 트랙이 `go` 하면 먼저 도는(번호가 앞선) 트랙의 전환이 다른 트랙을 끊으므로 뒤의 것은 돌지 않는다. 순서가 정해져 있어 결정적이다
 
 ## 테스트에서 돌리기
@@ -178,8 +206,9 @@ Transition(인스턴스, 새 상태):
 | 필드 초기값은 상수여야 한다 | |
 | 없는 상태다 | `go` 의 상태 이름이 없을 때 |
 | go 는 스크립트의 핸들러 안에서만 쓸 수 있다 | main·함수의 `go` |
-| exit·update 에서는 기다릴 수 없다 / track 블록을 쓸 수 없다 / 멈추는 호스트 함수를 부를 수 없다 | `exit`·`update` 본문. 함수를 거치면 런타임에 잡는다 |
-| exit 에서는 go 할 수 없다 | `exit` 본문. 함수를 거치면 런타임에 잡는다 |
+| exit·update 에서는 기다릴 수 없다 / track 블록을 쓸 수 없다 / 멈추는 호스트 함수를 부를 수 없다 | `exit`·`update` 본문 |
+| exit·update 에서는 멈출 수 있는 함수를 부를 수 없다: 길 | 멈출 수 있는 스크립트 함수를 부를 때 |
+| exit 에서는 go 할 수 없다 / go 할 수 있는 함수를 부를 수 없다: 길 | `exit` 본문의 `go`, go 할 수 있는 함수를 부를 때 |
 | 속성에는 넣을 수 없다 / 속성은 괄호 없이 읽는다 | 호스트 속성에 대입, `Position()` |
 | 핸들러는 값을 돌려줄 수 없다 | 핸들러의 `return 값;`. `return;` 은 그 트랙을 끝낸다 |
 
@@ -187,7 +216,6 @@ Transition(인스턴스, 새 상태):
 
 | 것 | 언제 |
 |---|---|
-| 멈출 수 있는 함수를 컴파일러가 따라가 보고 `exit`·`update` 에서 막기 | 다음 |
 | 끝난 트랙을 목록에서 지우기(지금은 `go` 할 때마다 끝난 트랙이 쌓인다) | 정하지 않았다 |
 | `on 이벤트` 핸들러, 시그널 | 이벤트·시그널 단계 |
 | 상속(`script KickableGate : GameObject`), 태그 | 정하지 않았다 |

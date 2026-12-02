@@ -1,0 +1,38 @@
+// 멈출 수 있는 함수(wait·멈추는 호스트 함수를 직접 쓰거나, 그런 함수를 부른다)는 update·exit 에서 부를 수 없다.
+// go 할 수 있는 함수는 exit 에서 부를 수 없다. 오류는 까닭까지 가는 길을 보인다
+void Sleep() { wait 1; }
+void Deep() { Sleep(); }
+void Walk() { WaitMoveTo(3); }
+int Pure(int x) { return x + 1; }
+void Loop(int n) { if (n > 0) Loop(n - 1); }
+void Rec(int n) {
+    if (n > 0) Rec(n - 1); else wait 1;
+}
+script S {
+    void Leave() { go B; }
+    void Mixed() { Pure(Deep2()); Leave(); }
+    int Deep2() { Deep(); return 1; }
+    initial state A {
+        update {
+            Pure(1);
+            Loop(3);
+            Leave();
+            Sleep();
+            Deep();
+            Walk();
+            Rec(2);
+            int x = Pure(Deep2());
+        }
+        exit {
+            Pure(1);
+            Leave();
+            Mixed();
+        }
+    }
+    state B {
+        enter {
+            Deep();
+            Mixed();
+        }
+    }
+}

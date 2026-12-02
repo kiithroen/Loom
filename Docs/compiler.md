@@ -384,6 +384,7 @@ build\Debug\loom.exe dis 파일.loom
 | `tracks.loom` | 트랙 블록 함수, `TRACK` 이 넘기는 변수, `JOIN` 자리 |
 | `scripts.loom` | 필드의 `GETF`·`SETF`, 핸들러 함수, `GO`, 핸들러 안의 트랙 블록, 스크립트 표 ([`scripts.md`](scripts.md)) |
 | `script_members.loom` | 스크립트 안의 함수(필드 읽고 쓰기, 서로 부르기), `update`, 호스트 속성 읽기 |
+| `effects.loom` | 멈출 수 있는·go 할 수 있는 함수의 추론(직접, 함수를 거쳐, 재귀, 인자 안의 호출)과 오류의 길 |
 | `script_errors.loom` | 스크립트 선언과 핸들러, `update`·속성의 컴파일 오류 |
 | `track_errors.loom` | 맨 바깥이 아닌 `track` 블록, 바깥 변수 쓰기, 트랙 블록의 `return 값` |
 | `host_errors.loom` | 호스트 함수의 인자 수·타입 오류, void 값, 호스트 함수 이름과 겹치는 선언 |
