@@ -7,8 +7,6 @@
 #include <sstream>
 
 #include "Loom/Compiler.h"
-#include "Loom/Lexer.h"
-#include "Loom/Parser.h"
 #include "Loom/StdLib.h"
 
 namespace game {
@@ -280,16 +278,7 @@ bool World::LoadScripts(const std::filesystem::path& dir, std::string& error) {
 }
 
 bool World::LoadSource(std::string_view source, std::string& error) {
-    std::vector<loom::Token> tokens = loom::Lex(source);
-    loom::Parser parser(std::move(tokens));
-    std::vector<loom::StmtPtr> program = parser.Program();
-    if (!parser.Diagnostics().empty()) {
-        const auto& d = parser.Diagnostics().front();
-        error = std::to_string(d.line) + ":" + std::to_string(d.column) + ": " + d.message;
-        return false;
-    }
-
-    loom::CompileResult compiled = loom::CompileProgram(program, strings_, host_, loom::CompileOptions{.tickRate = kTickRate});
+    loom::CompileResult compiled = loom::CompileSource(source, strings_, host_, loom::CompileOptions{.tickRate = kTickRate});
     if (!compiled.diagnostics.empty() || !compiled.module) {
         if (compiled.diagnostics.empty()) {
             error = "컴파일 실패";

@@ -36,8 +36,9 @@
 
 | 폴더 | 내용 |
 |---|---|
-| `Source/Loom/` | 언어 본체(정적 라이브러리 `loom_core`) |
-| `Source/Cli/` | `loom.exe` |
-| `Game/` | 샘플 게임(`loom_game_sim`, `loom_game.exe`, `Scripts/Enemy.loom`) |
-| `Tests/` | 골든 테스트 러너와 묶음별 입력·기대 파일 |
+| `Include/Loom/` | 공개 API 헤더(`Loom.h` 등). 외부 프로젝트는 `Loom::Core` 를 링크해 쓴다 |
+| `Source/Loom/` | 언어 본체 구현 및 내부 헤더(`loom_core`), 테스트·CLI용 디버그 유틸리티(`loom_debug`) |
+| `Source/Cli/` | `loom.exe` (`LOOM_BUILD_CLI`) |
+| `Game/` | 샘플 게임(`loom_game_sim`, `loom_game.exe`, `Scripts/Enemy.loom`, `LOOM_BUILD_GAME`) |
+| `Tests/` | 골든 테스트 러너와 묶음별 입력·기대 파일(`LOOM_BUILD_TESTS`) |
 | `Docs/` | 언어 명세, 부분별 구현 설명, 로드맵 |

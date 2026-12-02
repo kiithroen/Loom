@@ -15,6 +15,7 @@
 #include <vector>
 
 #include "Loom/Compiler.h"
+#include "Loom/CompilerInternal.h"
 #include "Loom/Debug.h"
 #include "Loom/Host.h"
 #include "Loom/Lexer.h"

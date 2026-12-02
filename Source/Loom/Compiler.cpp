@@ -1,4 +1,5 @@
 #include "Loom/Compiler.h"
+#include "Loom/CompilerInternal.h"
 
 #include <algorithm>
 #include <cmath>
@@ -2674,6 +2675,17 @@ CompileResult CompileProgramWithFiles(const std::vector<StmtPtr>& program, std::
 }
 
 }  // namespace
+
+CompileResult CompileSource(std::string_view source, StringPool& strings, const Host& host,
+                            const CompileOptions& options) {
+    std::vector<Token> tokens = Lex(source);
+    Parser parser(std::move(tokens));
+    std::vector<StmtPtr> program = parser.Program();
+    if (!parser.Diagnostics().empty()) {
+        return CompileResult{nullptr, parser.Diagnostics()};
+    }
+    return CompileProgram(program, strings, host, options);
+}
 
 CompileResult CompileProgram(const std::vector<StmtPtr>& program, StringPool& strings, const Host& host,
                              const CompileOptions& options) {

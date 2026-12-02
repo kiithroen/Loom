@@ -4,6 +4,7 @@
 #include <vector>
 
 #include "Loom/Compiler.h"
+#include "Loom/CompilerInternal.h"
 #include "Loom/Disassembler.h"
 #include "Loom/Lexer.h"
 #include "Loom/Parser.h"

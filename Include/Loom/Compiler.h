@@ -6,7 +6,6 @@
 #include <string_view>
 #include <vector>
 
-#include "Loom/Ast.h"
 #include "Loom/Diagnostic.h"
 #include "Loom/Host.h"
 #include "Loom/Proto.h"
@@ -29,10 +28,9 @@ struct SourceUnit {
     std::string_view source;  // 원문. CompileUnits 가 끝날 때까지 살아 있어야 한다
 };
 
-// 프로그램을 Module 하나로 컴파일한다. 맨 바깥 문장들이 0 번(main), 선언한 함수가 1 번부터다. 문자열 상수는 strings 에 인터닝한다.
-// host 의 함수를 이름으로 부를 수 있고, 인자 타입을 호출 자리에서 검사한다
-CompileResult CompileProgram(const std::vector<StmtPtr>& program, StringPool& strings, const Host& host,
-                             const CompileOptions& options = {});
+// 단일 소스 문자열을 Lex → Parse → Compile 하여 Module 하나로 컴파일한다.
+CompileResult CompileSource(std::string_view source, StringPool& strings, const Host& host,
+                            const CompileOptions& options = {});
 
 // 여러 소스 파일을 Lex → Parse → Compile 하여 Module 하나로 합친다.
 // 모든 파일의 맨 바깥 함수와 스크립트는 하나의 이름 공간을 공유한다.
