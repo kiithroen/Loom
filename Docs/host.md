@@ -128,6 +128,7 @@ int here = Position;      괄호 없이 읽는다
 - 인자가 있거나, 값을 돌려주지 않거나, 멈출 수 있는(`waits`) 속성은 `Add` 가 예외를 던진다
 - 이름을 찾는 순서는 지역 변수 → 필드 → 속성이다. 속성에 넣거나 괄호를 붙여 부르면 컴파일 오류다
 - `Property` 는 `Bind` 와 같이 시그니처에서 반환 타입을 읽는다. `self` 가 필요하면 `HostSelf` 를 첫 인자로 받는다(`host.Property("ObjectId", [](HostSelf s) { ... })`)
+- **`object` 멤버 바인딩**: `Host::ObjectProperty("Hp", [](ObjectHandle target) { ... })` 와 `Host::ObjectBind("Damage", [](ObjectHandle target, int64_t dmg) { ... })` 로 `object` 핸들의 `.` 속성·메서드를 등록한다(`HostFunction::objectMember = true`). `DisplayName` 은 `"object." + name` 형태로 디스어셈블과 `CheckHost` 에 쓰인다
 
 ## 멈추는 호스트 함수
 

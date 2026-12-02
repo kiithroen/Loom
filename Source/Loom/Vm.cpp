@@ -16,7 +16,7 @@ namespace loom {
 void CheckHost(const Module& module, const Host& host) {
     bool same = module.hostNames.size() == host.Size();
     for (size_t i = 0; same && i < host.Size(); i++) {
-        same = module.hostNames[i] == host.At(static_cast<int>(i)).name;
+        same = module.hostNames[i] == host.DisplayName(static_cast<int>(i));
     }
     if (!same) {
         throw std::invalid_argument("컴파일할 때와 다른 호스트로 돌리려 한다");

@@ -344,6 +344,66 @@ void AddTestFunctions(Host& host, std::string* out, const int64_t* clock, FakeWo
     host.Property("TrackCount", [world]() -> int64_t { return world->scheduler->Size(); });
     host.Property("PendingWaits", [world]() -> int64_t { return world->pendingWaits; });
     host.Property("CancelledWaits", [world]() -> int64_t { return world->cancelledWaits; });
+
+    host.ObjectProperty("IsAlive", [world](ObjectHandle target) -> bool { return world->scheduler->IsAlive(target); });
+    host.ObjectProperty("Id", [world](ObjectHandle target) -> int64_t {
+        return static_cast<int64_t>(world->scheduler->ResolveHandle(target));
+    });
+    host.ObjectBind("SameAs", [](ObjectHandle a, ObjectHandle b) -> bool { return a == b; });
+    HostFunction sendMember{
+        "Send",
+        {HostType::Object, HostType::String, HostType::Any},
+        true,
+        HostType::Bool,
+        [world](HostCall& call) -> std::optional<std::string> {
+            ObjectHandle target = call.args[0].handle;
+            if (!world->scheduler->IsAlive(target)) {
+                call.result = Value::Bool(false);
+                return std::nullopt;
+            }
+            SendResult result = world->scheduler->SendEvent(target, *call.args[1].string, call.args.subspan(2));
+            if (result.status == SendStatus::Error) {
+                return result.error;
+            }
+            call.result = Value::Bool(result.status == SendStatus::Queued);
+            return std::nullopt;
+        },
+    };
+    sendMember.objectMember = true;
+    host.Add(std::move(sendMember));
+
+    HostFunction waitPing{
+        "WaitPing",
+        {HostType::Object, HostType::Int},
+        false,
+        HostType::Int,
+        [world, clock](HostCall& call) -> std::optional<std::string> {
+            ObjectHandle target = call.args[0].handle;
+            int64_t ticks = call.args[1].integer;
+            if (!world->scheduler->IsAlive(target) || ticks <= 0) {
+                call.result = Value::Int(0);
+                return std::nullopt;
+            }
+            int64_t doneAt = *clock + ticks;
+            world->pendingWaits++;
+            call.waitUntil = [world, clock, doneAt, ticks](Value& result) {
+                if (*clock < doneAt) {
+                    return false;
+                }
+                world->pendingWaits--;
+                result = Value::Int(ticks);
+                return true;
+            };
+            call.onCancel = [world]() {
+                world->pendingWaits--;
+                world->cancelledWaits++;
+            };
+            return std::nullopt;
+        },
+    };
+    waitPing.objectMember = true;
+    waitPing.waits = true;
+    host.Add(std::move(waitPing));
 }
 
 std::string DumpAst(std::string_view source, bool* hadError) {

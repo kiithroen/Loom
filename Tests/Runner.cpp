@@ -352,6 +352,89 @@ script Actor {
     return true;
 }
 
+static bool TestObjectMemberHostApi(std::string& reason) {
+    // 1. 수신자 없는 objectMember 등록은 예외
+    {
+        loom::Host host;
+        loom::HostFunction bad{"Bad", {}, false, loom::HostType::Int, {}};
+        bad.objectMember = true;
+        bool threw = false;
+        try {
+            host.Add(std::move(bad));
+        } catch (const std::invalid_argument&) {
+            threw = true;
+        }
+        if (!threw) {
+            reason = "expected exception for objectMember without Object param";
+            return false;
+        }
+    }
+    // 2. 첫 인자가 Object가 아닌 objectMember 등록은 예외
+    {
+        loom::Host host;
+        loom::HostFunction bad{"Bad", {loom::HostType::Int}, false, loom::HostType::Int, {}};
+        bad.objectMember = true;
+        bool threw = false;
+        try {
+            host.Add(std::move(bad));
+        } catch (const std::invalid_argument&) {
+            threw = true;
+        }
+        if (!threw) {
+            reason = "expected exception for objectMember with non-Object first param";
+            return false;
+        }
+    }
+    // 3. 같은 이름의 전역 함수와 objectMember 는 공존 가능하고, 같은 objectMember 중복은 예외
+    {
+        loom::Host host;
+        host.Bind("Id", []() -> int64_t { return 1; });
+        host.ObjectProperty("Id", [](loom::ObjectHandle) -> int64_t { return 2; });
+        if (host.IndexOf("Id") < 0 || host.IndexOfObjectMember("Id") < 0 ||
+            host.IndexOf("Id") == host.IndexOfObjectMember("Id")) {
+            reason = "global and objectMember should have distinct entries";
+            return false;
+        }
+        bool threw = false;
+        try {
+            host.ObjectProperty("Id", [](loom::ObjectHandle) -> int64_t { return 3; });
+        } catch (const std::invalid_argument&) {
+            threw = true;
+        }
+        if (!threw) {
+            reason = "expected exception for duplicate objectMember";
+            return false;
+        }
+    }
+    // 4. 전역 함수와 objectMember 를 바꾼 호스트로 돌리면 CheckHost 가 막는다
+    {
+        loom::Host hostA;
+        hostA.Bind("Ping", [](loom::ObjectHandle) -> bool { return true; });
+        loom::Host hostB;
+        hostB.ObjectBind("Ping", [](loom::ObjectHandle) -> bool { return true; });
+
+        loom::StringPool strings;
+        loom::Parser parser(loom::Lex("bool ok = Ping(nil);\n"));
+        auto program = parser.Program();
+        loom::CompileResult compiled = loom::CompileProgram(program, strings, hostA);
+        if (!compiled.module) {
+            reason = "compile failed";
+            return false;
+        }
+        bool threw = false;
+        try {
+            loom::Scheduler scheduler(*compiled.module, hostB, strings);
+        } catch (const std::invalid_argument&) {
+            threw = true;
+        }
+        if (!threw) {
+            reason = "expected CheckHost to reject global vs objectMember mismatch";
+            return false;
+        }
+    }
+    return true;
+}
+
 static bool TestGameEnemyScript(std::string& reason) {
     game::World world;
     std::string err;
@@ -959,6 +1042,14 @@ int Run(int argc, char** argv) {
         passed++;
     } else {
         std::printf("FAIL   Api/string_gc (%s)\n", gcReason.c_str());
+        failed++;
+    }
+    std::string objMemberReason;
+    if (TestObjectMemberHostApi(objMemberReason)) {
+        std::printf("PASS   Api/object_member_host\n");
+        passed++;
+    } else {
+        std::printf("FAIL   Api/object_member_host (%s)\n", objMemberReason.c_str());
         failed++;
     }
     std::string gameReason;

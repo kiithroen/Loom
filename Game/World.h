@@ -85,6 +85,8 @@ private:
     void ResetEntities();
     Enemy* FindEnemyByInstance(int instance);
     const Enemy* FindEnemyByInstance(int instance) const;
+    Enemy* FindEnemyByHandle(loom::ObjectHandle handle);
+    const Enemy* FindEnemyByHandle(loom::ObjectHandle handle) const;
     void TryMove(float& x, float& y, float radius, float dx, float dy) const;
     bool CollidesCircleWithMap(float cx, float cy, float radius) const;
 

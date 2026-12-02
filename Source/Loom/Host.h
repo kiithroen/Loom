@@ -58,6 +58,7 @@ struct HostFunction {
     HostCallback callback;
     bool waits = false;                // 트랙을 멈출 수 있다(waitUntil 을 채운다). 이름이 Wait 로 시작해야 한다
     bool property = false;             // 속성: 인자 없이 값을 돌려주고, 스크립트에서 괄호 없이 이름으로 읽는다(Position)
+    bool objectMember = false;         // object 핸들의 멤버(.Hp, .Damage(10)). 첫 인자가 Object 여야 한다
     int formatParam = -1;              // 0 이상이면 그 위치의 인자가 포맷 문자열이고, 그 뒤 인자들이 {0}.. 에 대응한다
 };
 
@@ -79,8 +80,19 @@ public:
     template <typename F>
     int Property(std::string name, F function);
 
+    // object 핸들의 속성을 건다. ObjectHandle 하나(또는 HostSelf, ObjectHandle)를 받는 C++ 함수여야 한다
+    template <typename F>
+    int ObjectProperty(std::string name, F function);
+
+    // object 핸들의 메서드를 건다. HostSelf 를 제외한 첫 인자가 ObjectHandle 이어야 한다
+    template <typename F>
+    int ObjectBind(std::string name, F function);
+
     const HostFunction* Find(std::string_view name) const;
     int IndexOf(std::string_view name) const;  // 없으면 -1
+    const HostFunction* FindObjectMember(std::string_view name) const;
+    int IndexOfObjectMember(std::string_view name) const;  // 없으면 -1
+    std::string DisplayName(int index) const;
     const HostFunction& At(int index) const { return functions_[index]; }
     size_t Size() const { return functions_.size(); }
 
@@ -194,6 +206,41 @@ int Host::Property(std::string name, F function) {
     static_assert(kValid, "속성은 인자가 없거나 HostSelf 하나만 받는 함수여야 한다");
     HostFunction entry = MakeBinding(std::move(name), std::move(function));
     entry.property = true;
+    return Add(std::move(entry));
+}
+
+template <typename F>
+int Host::ObjectProperty(std::string name, F function) {
+    using Args = typename host_detail::FunctionTraits<std::decay_t<F>>::Args;
+    constexpr bool kValid =
+        std::is_same_v<Args, std::tuple<ObjectHandle>> || std::is_same_v<Args, std::tuple<HostSelf, ObjectHandle>>;
+    static_assert(kValid, "object 속성은 ObjectHandle 하나(또는 HostSelf, ObjectHandle)를 받는 함수여야 한다");
+    HostFunction entry = MakeBinding(std::move(name), std::move(function));
+    entry.objectMember = true;
+    entry.property = true;
+    return Add(std::move(entry));
+}
+
+template <typename F>
+int Host::ObjectBind(std::string name, F function) {
+    using Args = typename host_detail::FunctionTraits<std::decay_t<F>>::Args;
+    constexpr size_t kArity = std::tuple_size_v<Args>;
+    constexpr bool kValid = []() constexpr {
+        if constexpr (kArity == 0) {
+            return false;
+        } else if constexpr (std::is_same_v<std::tuple_element_t<0, Args>, HostSelf>) {
+            if constexpr (kArity < 2) {
+                return false;
+            } else {
+                return std::is_same_v<std::tuple_element_t<1, Args>, ObjectHandle>;
+            }
+        } else {
+            return std::is_same_v<std::tuple_element_t<0, Args>, ObjectHandle>;
+        }
+    }();
+    static_assert(kValid, "object 메서드는 첫 인자(HostSelf 제외)가 ObjectHandle 이어야 한다");
+    HostFunction entry = MakeBinding(std::move(name), std::move(function));
+    entry.objectMember = true;
     return Add(std::move(entry));
 }
 

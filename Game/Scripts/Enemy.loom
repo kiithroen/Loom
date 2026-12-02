@@ -1,17 +1,20 @@
+const float ATTACK_MARGIN = 0.4;
+const int ATTACK_DAMAGE = 1;
+
 script Enemy
 {
-    float aggroRange = 5.5;
-    float leashRange = 8.5;
-    float attackRange = 1.4;
-    float patrolSpeed = 2.2;
-    float chaseSpeed = 3.6;
-    vec2 patrolA = vec2(11.5, 3.5);
-    vec2 patrolB = vec2(11.5, 8.5);
-    object ally = nil;
+    float _aggroRange = 5.5;
+    float _leashRange = 8.5;
+    float _attackRange = 1.4;
+    float _patrolSpeed = 2.2;
+    float _chaseSpeed = 3.6;
+    vec2 _patrolA = vec2(11.5, 3.5);
+    vec2 _patrolB = vec2(11.5, 8.5);
+    object _ally = nil;
 
     on Hit(int damage)
     {
-        if (Hp <= 0)
+        if (self.Hp <= 0)
         {
             go Dead;
         }
@@ -24,16 +27,16 @@ script Enemy
         {
             while (true)
             {
-                WaitMoveTo(patrolA, patrolSpeed);
+                WaitMoveTo(_patrolA, _patrolSpeed);
                 wait 0.4s;
-                WaitMoveTo(patrolB, patrolSpeed);
+                WaitMoveTo(_patrolB, _patrolSpeed);
                 wait 0.4s;
             }
         }
 
         update
         {
-            if (IsWithin(Distance(Pos, PlayerPos), aggroRange))
+            if (IsWithin(Distance(self.Pos, PlayerPos()), _aggroRange))
             {
                 go Chase;
             }
@@ -50,26 +53,26 @@ script Enemy
     {
         enter
         {
-            if (IsAlive(ally))
+            if (_ally.IsAlive)
             {
-                SendTo(ally, "Alert", self);
+                _ally.Send("Alert", self);
             }
         }
 
         update
         {
-            float dist = Distance(Pos, PlayerPos);
-            if (IsWithin(dist, attackRange))
+            float dist = Distance(self.Pos, PlayerPos());
+            if (IsWithin(dist, _attackRange))
             {
                 go Attack;
             }
-            else if (IsBeyond(dist, leashRange))
+            else if (IsBeyond(dist, _leashRange))
             {
                 go Patrol;
             }
             else
             {
-                MoveTowardPlayer(chaseSpeed);
+                MoveTowardPlayer(_chaseSpeed);
             }
         }
     }
@@ -82,7 +85,7 @@ script Enemy
             SetTelegraph(true);
             wait 0.4s;
             SetTelegraph(false);
-            MeleeAttack(attackRange + 0.4, 1);
+            MeleeAttack(_attackRange + ATTACK_MARGIN, ATTACK_DAMAGE);
             wait 0.5s;
             go Chase;
         }

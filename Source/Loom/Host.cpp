@@ -10,7 +10,10 @@ int Host::Add(HostFunction function) {
     if (functions_.size() >= kMaxHostFunctions) {
         throw std::length_error("호스트 함수는 65536 개까지다");
     }
-    if (function.variadic && function.params.empty()) {
+    if (function.objectMember && (function.params.empty() || function.params[0] != HostType::Object)) {
+        throw std::invalid_argument("object 멤버는 첫 인자가 Object 여야 한다: " + function.name);
+    }
+    if (function.variadic && (function.objectMember ? function.params.size() < 2 : function.params.empty())) {
         throw std::invalid_argument("가변 인자 함수는 반복할 인자 타입이 있어야 한다: " + function.name);
     }
     if (function.returns == HostType::Any) {
@@ -24,10 +27,13 @@ int Host::Add(HostFunction function) {
     if (!function.waits && waitName) {
         throw std::invalid_argument("Wait 로 시작하는 호스트 함수는 멈출 수 있어야 한다(waits): " + function.name);
     }
-    if (function.property && (!function.params.empty() || function.variadic || !function.returns || function.waits)) {
-        throw std::invalid_argument("속성은 인자 없이 값을 돌려주고 멈추지 않아야 한다: " + function.name);
+    if (function.property) {
+        bool validParams = function.objectMember ? (function.params.size() == 1) : function.params.empty();
+        if (!validParams || function.variadic || !function.returns || function.waits) {
+            throw std::invalid_argument("속성은 인자 없이 값을 돌려주고 멈추지 않아야 한다: " + function.name);
+        }
     }
-    if (Find(function.name)) {
+    if (function.objectMember ? FindObjectMember(function.name) : Find(function.name)) {
         throw std::invalid_argument("같은 이름의 호스트 함수가 이미 있다: " + function.name);
     }
     functions_.push_back(std::move(function));
@@ -41,11 +47,30 @@ const HostFunction* Host::Find(std::string_view name) const {
 
 int Host::IndexOf(std::string_view name) const {
     for (size_t i = 0; i < functions_.size(); i++) {
-        if (functions_[i].name == name) {
+        if (!functions_[i].objectMember && functions_[i].name == name) {
             return static_cast<int>(i);
         }
     }
     return -1;
+}
+
+const HostFunction* Host::FindObjectMember(std::string_view name) const {
+    int index = IndexOfObjectMember(name);
+    return index < 0 ? nullptr : &functions_[index];
+}
+
+int Host::IndexOfObjectMember(std::string_view name) const {
+    for (size_t i = 0; i < functions_.size(); i++) {
+        if (functions_[i].objectMember && functions_[i].name == name) {
+            return static_cast<int>(i);
+        }
+    }
+    return -1;
+}
+
+std::string Host::DisplayName(int index) const {
+    const HostFunction& fn = functions_[index];
+    return fn.objectMember ? "object." + fn.name : fn.name;
 }
 
 const char* HostTypeName(HostType type) {

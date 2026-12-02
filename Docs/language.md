@@ -111,7 +111,8 @@ script KickableGate : GameObject
   "멈출 수 있는 함수"를 전이적으로 추론해 막고, 함수 값을 통한 호출은 런타임 오류다
 - **`watch`·함수·다른 `track` 블록 안에는 `track` 블록을 둘 수 없다.** `if`·`while`·`for`·일반 블록 안에서는 쓸 수 있고, 블록 끝에서 앞선 트랙이 모두 끝날 때까지 합류한다
 - **틱당 명령 예산이 있다.** 넘은 트랙만 런타임 오류로 멈춘다. 대기 없는 고리가 호스트를 세우지 못한다([`budget.md`](budget.md))
-- **호스트 값은 속성으로 읽는다.** `Health`, `Toward` 처럼 괄호 없이 읽는 것은 호스트가 건 게터다. 수신자를 안 적으면 스크립트가 붙은 오브젝트다
+- **호스트 값은 속성으로 읽는다.** `Health`, `Toward` 처럼 괄호 없이 읽는 것은 호스트가 건 게터다. 수신자를 안 적으면 스크립트가 붙은 오브젝트다. `object` 핸들에 `ObjectProperty`·`ObjectBind` 로 건 멤버는 `self.Hp`, `ally.IsAlive`, `ally.Send("Alert", self)` 처럼 `.` 으로 접근한다
+- **이름 관례(컨벤션).** 지역 변수·매개변수는 `camelCase`, 스크립트 필드는 `_camelCase`, `const` 상수는 `UPPER_SNAKE`, 오브젝트 호스트 멤버는 `self.PascalCase` / `obj.PascalCase` 로 구분한다
 
 ## 구현
 

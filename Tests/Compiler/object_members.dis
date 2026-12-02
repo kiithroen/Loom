@@ -1,0 +1,46 @@
+레지스터 1, 상수 0
+0000  1:1    LOADNIL   r0
+0001  1:1    RETURN    r0
+== 함수 f1 Bot.PingSelf(인자 0)
+레지스터 2, 상수 1
+0000  7:17   SELF      r0
+0001  7:31   LOADK     r1 k0       ; 2
+0002  7:30   CALLHOST  r0 h46      ; object.WaitPing
+0003  8:15   MOVE      r1 r0
+0004  8:14   CALLHOST  r1 h22      ; print
+0005  5:10   LOADNIL   r0
+0006  5:10   RETURN    r0
+== 핸들러 f2 Bot.Idle.enter
+레지스터 6, 상수 2
+0000  15:22  SELF      r0
+0001  15:27  CALLHOST  r0 h43      ; object.Id
+0002  16:26  GETF      r1 0        ; ally
+0003  16:31  CALLHOST  r1 h42      ; object.IsAlive
+0004  17:25  GETF      r2 0        ; ally
+0005  17:37  SELF      r3
+0006  17:36  CALLHOST  r2 h44      ; object.SameAs
+0007  18:25  GETF      r3 0        ; ally
+0008  18:35  LOADK     r4 k0       ; "Ping"
+0009  18:43  LOADK     r5 k1       ; 1
+0010  18:34  CALLHOSTV r3 3 h45    ; object.Send
+0012  19:21  CALL      r4 f1       ; Bot.PingSelf
+0013  20:19  MOVE      r4 r0
+0014  20:18  CALLHOST  r4 h22      ; print
+0015  21:19  MOVE      r4 r1
+0016  21:18  CALLHOST  r4 h22      ; print
+0017  22:19  MOVE      r4 r2
+0018  22:18  CALLHOST  r4 h22      ; print
+0019  23:19  MOVE      r4 r3
+0020  23:18  CALLHOST  r4 h22      ; print
+0021  13:9   LOADNIL   r4
+0022  13:9   RETURN    r4
+== 핸들러 f3 Bot.Idle.on Ping
+레지스터 2, 상수 0
+0000  28:19  MOVE      r1 r0
+0001  28:18  CALLHOST  r1 h22      ; print
+0002  26:9   LOADNIL   r1
+0003  26:9   RETURN    r1
+== 스크립트 Bot
+필드 0 object ally = nil
+이벤트 0 Ping(int)
+상태 0 Idle (initial) enter f2 exit - update - on Ping f3

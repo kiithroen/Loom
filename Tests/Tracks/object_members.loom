@@ -1,0 +1,36 @@
+script Receiver
+{
+    initial state Idle
+    {
+        on Ping(int n)
+        {
+            Log("받은 값: {0}, 나: {1}", n, self.Id);
+        }
+    }
+}
+
+script Sender
+{
+    object _target = nil;
+
+    initial state Idle
+    {
+        on SetTarget(object target)
+        {
+            _target = target;
+            Log("살아있음={0} 같은가={1}", _target.IsAlive, _target.SameAs(self));
+            bool ok = _target.Send("Ping", 42);
+            Log("전송={0}", ok);
+            int waited = self.WaitPing(2);
+            Log("대기={0}", waited);
+            Log("파괴후={0}", _target.IsAlive);
+        }
+    }
+}
+
+object recv = HandleOf(0);
+object send = HandleOf(1);
+Send(1, "SetTarget", recv);
+wait 1;
+Despawn(0);
+wait 3;

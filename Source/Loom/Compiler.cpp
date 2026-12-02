@@ -205,6 +205,7 @@ struct Callee {
     bool isVoid;
     bool waits = false;              // 트랙을 멈출 수 있는 호스트 함수(exit·update 에서 부를 수 없다)
     bool property = false;           // 호스트 속성(괄호 없이 읽는다)
+    bool hasReceiver = false;        // object.Method(...) 처럼 첫 인자가 수신자인 호스트 멤버 호출
     const FunctionInfo* function = nullptr;  // 스크립트 함수면 그 함수(멈출 수 있는지 본다)
     int formatParam = -1;            // 호스트 포맷 문자열 인자 위치
 
@@ -308,6 +309,12 @@ void CollectEffects(const ModuleContext& context, FunctionInfo& fn, const Expr* 
         if (const FunctionInfo* callee = LookupFunction(context, name, fn.script)) {
             fn.callees.push_back(callee);
         } else if (const HostFunction* host = context.host.Find(name); host && host->waits && !fn.mayWait) {
+            fn.mayWait = true;
+            fn.waitCause = host->name;
+        }
+    } else if (e->kind == ExprKind::Call && e->left->kind == ExprKind::Member) {
+        if (const HostFunction* host = context.host.FindObjectMember(e->left->token.text);
+            host && host->waits && !fn.mayWait) {
             fn.mayWait = true;
             fn.waitCause = host->name;
         }
@@ -872,7 +879,7 @@ private:
     // 이름으로 부를 것을 찾는다. 스크립트 함수가 먼저고, 없으면 호스트 함수다(둘이 겹치는 이름은 CompileProgram 이 막는다)
     std::optional<Callee> FindCallee(std::string_view name) const {
         if (const FunctionInfo* fn = FindFunction(name)) {
-            return Callee{fn->name, false, fn->index, fn->params, false, fn->returns, fn->isVoid, false, false, fn};
+            return Callee{fn->name, false, fn->index, fn->params, false, fn->returns, fn->isVoid, false, false, false, fn};
         }
         int index = module_.host.IndexOf(name);
         if (index < 0) {
@@ -880,7 +887,7 @@ private:
         }
         const HostFunction& fn = module_.host.At(index);
         Callee callee{fn.name, true, index, {}, fn.variadic, StaticType::Nil, !fn.returns, fn.waits, fn.property,
-                      nullptr, fn.formatParam};
+                      false, nullptr, fn.formatParam};
         for (HostType param : fn.params) {
             callee.params.push_back(FromHostType(param));
         }
@@ -1536,26 +1543,54 @@ private:
 
     // 부르는 함수를 찾고 인자 수를 맞춰 본다. 지역 변수 이름이면 함수가 아니다
     Callee CheckedCall(const Expr& call) {
-        if (call.left->kind != ExprKind::Name) {
+        std::optional<Callee> callee;
+        Token name;
+        bool hasReceiver = false;
+        if (call.left->kind == ExprKind::Name) {
+            name = call.left->token;
+            if (IsVariable(name.text)) {
+                Fail(name, std::format("함수가 아니다: {}", name.text));
+            }
+            callee = FindCallee(name.text);
+            if (!callee) {
+                Fail(name, std::format("선언하지 않은 함수다: {}", name.text));
+            }
+        } else if (call.left->kind == ExprKind::Member) {
+            StaticType receiver = TypeOf(*call.left->left);
+            if (receiver != StaticType::Object) {
+                Fail(call.token, "호출할 수 없는 대상이다");
+            }
+            name = call.left->token;
+            int index = module_.host.IndexOfObjectMember(name.text);
+            if (index < 0) {
+                Fail(name, std::format("object 에 없는 메서드다: {}", name.text));
+            }
+            const HostFunction& fn = module_.host.At(index);
+            Callee c{fn.name, true, index, {}, fn.variadic, StaticType::Nil, !fn.returns, fn.waits, fn.property,
+                     true, nullptr, fn.formatParam};
+            for (HostType param : fn.params) {
+                c.params.push_back(FromHostType(param));
+            }
+            if (fn.returns) {
+                c.returns = FromHostType(*fn.returns);
+            }
+            callee = std::move(c);
+            hasReceiver = true;
+        } else {
             Fail(call.token, "호출할 수 없는 대상이다");
         }
-        const Token& name = call.left->token;
-        if (IsVariable(name.text)) {
-            Fail(name, std::format("함수가 아니다: {}", name.text));
-        }
-        std::optional<Callee> callee = FindCallee(name.text);
-        if (!callee) {
-            Fail(name, std::format("선언하지 않은 함수다: {}", name.text));
-        }
+
         size_t count = call.args.size();
+        size_t receiverOffset = hasReceiver ? 1 : 0;
+        size_t expectedParams = callee->params.size() - receiverOffset;
         if (callee->variadic) {
-            size_t fixed = callee->params.size() - 1;
+            size_t fixed = expectedParams - 1;
             if (count < fixed) {
                 Fail(call.token, std::format("{} 는 인자를 {}개 이상 받는다(받은 수: {})", name.text, fixed, count));
             }
-        } else if (count != callee->params.size()) {
+        } else if (count != expectedParams) {
             Fail(call.token,
-                 std::format("{} 는 인자를 {}개 받는다(받은 수: {})", name.text, callee->params.size(), count));
+                 std::format("{} 는 인자를 {}개 받는다(받은 수: {})", name.text, expectedParams, count));
         }
         if (!noSuspend_.empty() && callee->waits) {
             Fail(name, std::format("{} 에서는 멈추는 호스트 함수를 부를 수 없다: {}", noSuspend_, name.text));
@@ -1573,16 +1608,20 @@ private:
             }
         }
         // CALLHOST 의 B(인자 수)가 8비트다
-        if (callee->host && count > 255) {
+        if (callee->host && count + receiverOffset > 255) {
             Fail(call.token, "인자가 너무 많다(255개를 넘는다)");
         }
-        if (callee->formatParam >= 0 && static_cast<size_t>(callee->formatParam) < count) {
-            const Expr& fmtArg = *call.args[callee->formatParam];
-            if (TypeOf(fmtArg) == StaticType::String) {
-                if (std::optional<Value> constant = ConstantValue(fmtArg); constant && constant->type == ValueType::String) {
-                    size_t formatArgs = count - static_cast<size_t>(callee->formatParam) - 1;
-                    if (std::optional<std::string> error = ValidateFormatString(*constant->string, formatArgs)) {
-                        Fail(fmtArg.token, *error);
+        if (callee->formatParam >= static_cast<int>(receiverOffset)) {
+            size_t fmtIndex = static_cast<size_t>(callee->formatParam) - receiverOffset;
+            if (fmtIndex < count) {
+                const Expr& fmtArg = *call.args[fmtIndex];
+                if (TypeOf(fmtArg) == StaticType::String) {
+                    if (std::optional<Value> constant = ConstantValue(fmtArg);
+                        constant && constant->type == ValueType::String) {
+                        size_t formatArgs = count - fmtIndex - 1;
+                        if (std::optional<std::string> error = ValidateFormatString(*constant->string, formatArgs)) {
+                            Fail(fmtArg.token, *error);
+                        }
                     }
                 }
             }
@@ -1593,17 +1632,29 @@ private:
     // 인자를 base, base+1, … 에 차례로 계산하고 CALL(호스트 함수면 CALLHOST)을 낸다. 결과는 base 에 남는다.
     // VM 은 base 를 불린 함수의 r0 으로 삼는다. 그래서 인자가 복사 없이 그대로 불린 함수의 인자 레지스터가 된다
     void EmitCall(const Expr& call, const Callee& callee, int base) {
-        for (size_t i = 0; i < call.args.size(); i++) {
-            int reg = i == 0 ? base : Allocate(call.args[i]->token);
-            if (reg != base + static_cast<int>(i)) {
-                throw std::logic_error("인자 레지스터가 이어지지 않는다");
+        size_t totalArgs = call.args.size() + (callee.hasReceiver ? 1 : 0);
+        if (callee.hasReceiver) {
+            CompileInto(*call.left->left, base);
+            for (size_t i = 0; i < call.args.size(); i++) {
+                int reg = Allocate(call.args[i]->token);
+                if (reg != base + 1 + static_cast<int>(i)) {
+                    throw std::logic_error("인자 레지스터가 이어지지 않는다");
+                }
+                EmitArgument(*call.args[i], callee.ParamType(i + 1), reg);
             }
-            EmitArgument(*call.args[i], callee.ParamType(i), reg);
+        } else {
+            for (size_t i = 0; i < call.args.size(); i++) {
+                int reg = i == 0 ? base : Allocate(call.args[i]->token);
+                if (reg != base + static_cast<int>(i)) {
+                    throw std::logic_error("인자 레지스터가 이어지지 않는다");
+                }
+                EmitArgument(*call.args[i], callee.ParamType(i), reg);
+            }
         }
         if (callee.host) {
             if (callee.variadic) {
                 Emit(EncodeABx(Op::CallHostV, base, callee.index), call.token);
-                Emit(static_cast<Instruction>(call.args.size()), call.token);
+                Emit(static_cast<Instruction>(totalArgs), call.token);
             } else {
                 Emit(EncodeABx(Op::CallHost, base, callee.index), call.token);
             }
@@ -1802,13 +1853,24 @@ private:
             }
             case ExprKind::Member: {
                 StaticType obj = TypeOf(*e.left);
-                if (obj != StaticType::Vec2) {
-                    Fail(e.token, std::format("{} 에서는 멤버에 접근할 수 없다", StaticTypeName(obj)));
+                if (obj == StaticType::Vec2) {
+                    if (e.token.text != "x" && e.token.text != "y") {
+                        Fail(e.token, std::format("vec2 에 없는 멤버다: {}", e.token.text));
+                    }
+                    return StaticType::Float;
                 }
-                if (e.token.text != "x" && e.token.text != "y") {
-                    Fail(e.token, std::format("vec2 에 없는 멤버다: {}", e.token.text));
+                if (obj == StaticType::Object) {
+                    int index = module_.host.IndexOfObjectMember(e.token.text);
+                    if (index < 0) {
+                        Fail(e.token, std::format("object 에 없는 멤버다: {}", e.token.text));
+                    }
+                    const HostFunction& fn = module_.host.At(index);
+                    if (!fn.property) {
+                        Fail(e.token, std::format("메서드는 괄호를 붙여 불러야 한다: {}", e.token.text));
+                    }
+                    return FromHostType(*fn.returns);
                 }
-                return StaticType::Float;
+                Fail(e.token, std::format("{} 에서는 멤버에 접근할 수 없다", StaticTypeName(obj)));
             }
             case ExprKind::Index: Fail(e.token, "첨자는 아직 지원하지 않는다");
         }
@@ -2073,6 +2135,19 @@ private:
                 return;
             }
             case ExprKind::Member: {
+                if (TypeOf(*e.left) == StaticType::Object) {
+                    int index = module_.host.IndexOfObjectMember(e.token.text);
+                    int mark = freeRegister_;
+                    bool reuse = IsTemporary(target) && target == freeRegister_ - 1;
+                    int base = reuse ? target : Allocate(e.token);
+                    CompileInto(*e.left, base);
+                    Emit(EncodeABx(Op::CallHost, base, index), e.token);
+                    if (base != target) {
+                        Emit(EncodeABC(Op::Move, target, base, 0), e.token);
+                    }
+                    Release(mark);
+                    return;
+                }
                 int mark = freeRegister_;
                 int obj = FirstOperand(*e.left, TypeOf(*e.left), target);
                 Op op = e.token.text == "x" ? Op::GetX : Op::GetY;
@@ -2429,7 +2504,7 @@ CompileResult CompileProgramWithFiles(const std::vector<StmtPtr>& program, std::
     auto module = std::make_unique<Module>();
     module->files = context.files;
     for (size_t i = 0; i < host.Size(); i++) {
-        module->hostNames.push_back(host.At(static_cast<int>(i)).name);
+        module->hostNames.push_back(host.DisplayName(static_cast<int>(i)));
     }
     module->functions.push_back(Compiler(context, nullptr).CompileMain(program));
     for (const FunctionInfo& fn : context.functions) {

@@ -1,0 +1,10 @@
+오류 2:14 int 에서는 멤버에 접근할 수 없다
+오류 17:26 object 에 없는 멤버다: Missing
+오류 18:27 속성은 괄호 없이 읽는다: IsAlive
+오류 19:27 메서드는 괄호를 붙여 불러야 한다: SameAs
+오류 20:34 인자 타입이 맞지 않는다(기대: object, 받은 값: int)
+오류 21:31 Send 는 인자를 1개 이상 받는다(받은 수: 0)
+오류 22:18 object 에 없는 메서드다: MissingMethod
+오류 27:18 update 에서는 멈추는 호스트 함수를 부를 수 없다: WaitPing
+오류 28:13 update 에서는 멈출 수 있는 함수를 부를 수 없다: Helper → WaitPing
+오류 33:18 exit 에서는 멈추는 호스트 함수를 부를 수 없다: WaitPing

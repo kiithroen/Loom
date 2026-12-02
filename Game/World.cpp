@@ -53,17 +53,18 @@ World::World() {
 void World::RegisterHost() {
     loom::AddStandardLibrary(host_);
 
-    host_.Property("Pos", [this](loom::HostSelf self) -> loom::Vec2 {
-        const Enemy* enemy = FindEnemyByInstance(self.id);
+    host_.ObjectProperty("Pos", [this](loom::ObjectHandle target) -> loom::Vec2 {
+        const Enemy* enemy = FindEnemyByHandle(target);
         return enemy ? loom::Vec2{enemy->x, enemy->y} : loom::Vec2{};
     });
-    host_.Property("Hp", [this](loom::HostSelf self) -> int64_t {
-        const Enemy* enemy = FindEnemyByInstance(self.id);
+    host_.ObjectProperty("Hp", [this](loom::ObjectHandle target) -> int64_t {
+        const Enemy* enemy = FindEnemyByHandle(target);
         return enemy ? static_cast<int64_t>(enemy->hp) : 0;
     });
-    host_.Property("PlayerPos", [this](loom::HostSelf) -> loom::Vec2 {
-        return {player_.x, player_.y};
+    host_.ObjectProperty("IsAlive", [this](loom::ObjectHandle target) -> bool {
+        return scheduler_ && scheduler_->IsAlive(target);
     });
+    host_.Bind("PlayerPos", [this]() -> loom::Vec2 { return {player_.x, player_.y}; });
 
     host_.Bind("MoveTowardPlayer", [this](loom::HostSelf self, double speed) {
         Enemy* enemy = FindEnemyByInstance(self.id);
@@ -121,11 +122,8 @@ void World::RegisterHost() {
         enemy->chaseVy = 0.0f;
     });
 
-    host_.Bind("IsAlive", [this](loom::ObjectHandle target) -> bool {
-        return scheduler_ && scheduler_->IsAlive(target);
-    });
-    host_.Add({
-        "SendTo",
+    loom::HostFunction sendFn{
+        "Send",
         {loom::HostType::Object, loom::HostType::String, loom::HostType::Any},
         true,
         loom::HostType::Bool,
@@ -143,7 +141,9 @@ void World::RegisterHost() {
             call.result = loom::Value::Bool(result.status == loom::SendStatus::Queued);
             return std::nullopt;
         },
-    });
+    };
+    sendFn.objectMember = true;
+    host_.Add(std::move(sendFn));
 
     loom::HostFunction logFn{
         "Log",
@@ -323,8 +323,8 @@ void World::Reset() {
     scheduler_ = std::make_unique<loom::Scheduler>(*module_, host_, strings_);
 
     const std::array<loom::FieldInit, 2> enemy0Fields = {{
-        {"patrolA", loom::Value::Vec2(11.5f, 3.5f)},
-        {"patrolB", loom::Value::Vec2(11.5f, 8.5f)},
+        {"_patrolA", loom::Value::Vec2(11.5f, 3.5f)},
+        {"_patrolB", loom::Value::Vec2(11.5f, 8.5f)},
     }};
     auto spawn0 = scheduler_->SpawnScript("Enemy", enemy0Fields);
     enemies_[0].instance = spawn0.instance;
@@ -333,11 +333,11 @@ void World::Reset() {
     }
 
     const std::array<loom::FieldInit, 5> enemy1Fields = {{
-        {"patrolA", loom::Value::Vec2(13.5f, 1.5f)},
-        {"patrolB", loom::Value::Vec2(13.5f, 4.5f)},
-        {"patrolSpeed", loom::Value::Float(3.0)},
-        {"aggroRange", loom::Value::Float(3.5)},
-        {"ally", loom::Value::Handle(scheduler_->HandleOf(enemies_[0].instance))},
+        {"_patrolA", loom::Value::Vec2(13.5f, 1.5f)},
+        {"_patrolB", loom::Value::Vec2(13.5f, 4.5f)},
+        {"_patrolSpeed", loom::Value::Float(3.0)},
+        {"_aggroRange", loom::Value::Float(3.5)},
+        {"_ally", loom::Value::Handle(scheduler_->HandleOf(enemies_[0].instance))},
     }};
     auto spawn1 = scheduler_->SpawnScript("Enemy", enemy1Fields);
     enemies_[1].instance = spawn1.instance;
@@ -375,6 +375,20 @@ const Enemy* World::FindEnemyByInstance(int instance) const {
         }
     }
     return nullptr;
+}
+
+Enemy* World::FindEnemyByHandle(loom::ObjectHandle handle) {
+    if (!scheduler_) {
+        return nullptr;
+    }
+    return FindEnemyByInstance(scheduler_->ResolveHandle(handle));
+}
+
+const Enemy* World::FindEnemyByHandle(loom::ObjectHandle handle) const {
+    if (!scheduler_) {
+        return nullptr;
+    }
+    return FindEnemyByInstance(scheduler_->ResolveHandle(handle));
 }
 
 void World::Step(const Input& input) {

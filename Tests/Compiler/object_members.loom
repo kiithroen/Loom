@@ -1,0 +1,31 @@
+script Bot
+{
+    object ally = nil;
+
+    void PingSelf()
+    {
+        int w = self.WaitPing(2);
+        print(w);
+    }
+
+    initial state Idle
+    {
+        enter
+        {
+            int id = self.Id;
+            bool alive = ally.IsAlive;
+            bool same = ally.SameAs(self);
+            bool sent = ally.Send("Ping", 1);
+            PingSelf();
+            print(id);
+            print(alive);
+            print(same);
+            print(sent);
+        }
+
+        on Ping(int n)
+        {
+            print(n);
+        }
+    }
+}

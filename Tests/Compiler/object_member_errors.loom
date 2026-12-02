@@ -1,0 +1,36 @@
+int x = 1;
+int bad1 = x.Hp;
+
+script Bot
+{
+    object ally = nil;
+
+    void Helper()
+    {
+        int w = self.WaitPing(1);
+    }
+
+    initial state Idle
+    {
+        enter
+        {
+            int a = self.Missing;
+            bool b = self.IsAlive();
+            bool c = ally.SameAs;
+            bool d = ally.SameAs(1);
+            bool e = ally.Send();
+            self.MissingMethod();
+        }
+
+        update
+        {
+            self.WaitPing(1);
+            Helper();
+        }
+
+        exit
+        {
+            self.WaitPing(1);
+        }
+    }
+}
