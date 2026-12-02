@@ -108,8 +108,43 @@ int pick = WaitChoose("예", "", "아니오");
 PlayerChooses(0);
 int pick = WaitChoose("", "");
 ---
-// 두 트랙이 동시에 WaitChoose 를 부를 때 한쪽 답만 먼저 준비돼 있어도 빈 answers 를 참조하지 않는다
+// 두 트랙이 동시에 WaitChoose 를 부를 때 한쪽 답만 준비돼 있으면 다른 쪽은 그 호출 자리의 오류다. 나중에 준비한 답을 기다리지 않는다
 PlayerChooses(0);
 track { print(WaitChoose("A", "B")); }
 track { print(WaitChoose("C", "D")); }
 track { wait 1; PlayerChooses(1); }
+---
+// 같은 틱에 두 트랙이 고르면 부른 순서대로 답을 하나씩 가져간다. 뒤 트랙 몫의 답이 틀렸으면 그 호출 자리에서 바로 오류다
+PlayerChooses(1, 0);
+track {
+    int a = WaitChoose("가", "나");
+    Log("앞 트랙 {0}", a);
+}
+track {
+    int b = WaitChoose("다", "라");
+    Log("뒤 트랙 {0}", b);
+}
+---
+PlayerChooses(1, 5);
+track { int a = WaitChoose("가", "나"); }
+track { int b = WaitChoose("다", "라"); }
+---
+// 고르기 전에 끊긴 선택지의 답은 다음 선택지가 쓴다
+script Asker {
+    bool stop = false;
+    initial state S {
+        enter {
+            wait 1;
+            watch (stop) {
+                int a = WaitChoose("가", "나");
+            }
+            int b = WaitChoose("다", "라");
+            Log("끊긴 뒤 고른 것 {0}", b);
+        }
+        on Stop { stop = true; }
+    }
+}
+PlayerChooses(1);
+wait 1;
+Send(0, "Stop");
+wait 3;

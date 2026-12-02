@@ -285,33 +285,34 @@ void AddTestFunctions(Host& host, std::string* out, const int64_t* clock, FakeWo
                             if (world->answers.empty()) {
                                 return "가짜 플레이어가 고를 번호가 준비되지 않았다(PlayerChooses)";
                             }
-                            if (int64_t pick = world->answers.front();
-                                pick < 0 || pick >= static_cast<int64_t>(options.size()) || options[static_cast<size_t>(pick)].empty()) {
+                            int64_t pick = world->answers.front();
+                            if (pick < 0 || pick >= static_cast<int64_t>(options.size()) || options[static_cast<size_t>(pick)].empty()) {
                                 return std::format("고를 수 없는 선택지다: {}", pick);
                             }
-                            // 선택지는 부를 때 찍고, 고른 것은 고른 틱에 찍는다. 그 사이에 끊기면(go, watch) 고르지 않은 것이 된다
+                            // 답은 부를 때 이 호출 몫으로 꺼내 둔다. 같은 틱에 다른 WaitChoose 가 있어도 서로의 답을 가져가지 않는다.
+                            // 고르기 전에 끊기면(go, watch) 고르지 않은 것이므로 답을 맨 앞으로 되돌린다
+                            world->answers.pop_front();
+                            // 선택지는 부를 때 찍고, 고른 것은 고른 틱에 찍는다. 그 사이에 끊기면 → 줄이 없다
                             if (out) {
                                 *out += TickPrefix(clock) + std::format("선택지: {}\n", shown);
                             }
                             int64_t start = world->steps;
                             auto token = waitToken();
-                            call.waitUntil = [out, clock, world, start, options, token](Value& result) {
-                                if (world->steps <= start || world->answers.empty()) {
+                            call.waitUntil = [out, clock, world, start, label = options[static_cast<size_t>(pick)], pick,
+                                              token](Value& result) {
+                                if (world->steps <= start) {
                                     return false;
                                 }
-                                int64_t pick = world->answers.front();
-                                if (pick < 0 || pick >= static_cast<int64_t>(options.size()) ||
-                                    options[static_cast<size_t>(pick)].empty()) {
-                                    return false;
-                                }
-                                world->answers.pop_front();
                                 if (out) {
-                                    *out += TickPrefix(clock) + std::format("→ {}\n", options[static_cast<size_t>(pick)]);
+                                    *out += TickPrefix(clock) + std::format("→ {}\n", label);
                                 }
                                 result = Value::Int(pick);
                                 return true;
                             };
-                            call.onCancel = [world]() { world->cancelledWaits++; };
+                            call.onCancel = [world, pick]() {
+                                world->answers.push_front(pick);
+                                world->cancelledWaits++;
+                            };
                             return std::nullopt;
                         }};
     choose.waits = true;
