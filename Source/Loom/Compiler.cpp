@@ -338,7 +338,8 @@ bool BreaksOut(const Stmt& s) {
 // 구조만 본다: return, 그런 문장을 품은 블록, 두 갈래가 다 그런 if-else, break 없는 while (true)·for (;;)
 bool AlwaysReturns(const Stmt& s) {
     switch (s.kind) {
-        case StmtKind::Return: return true;
+        case StmtKind::Return:
+        case StmtKind::Go: return true;
         case StmtKind::Block:
             for (const StmtPtr& child : s.body) {
                 if (AlwaysReturns(*child)) {
@@ -1495,7 +1496,14 @@ private:
             case ExprKind::Int: return Value::Int(e.intValue);
             case ExprKind::Float: return Value::Float(e.floatValue);
             // 초 리터럴은 여기서 틱 정수가 된다. 런타임에는 단위가 없다
-            case ExprKind::Seconds: return Value::Int(std::llround(e.floatValue * options_.tickRate));
+            case ExprKind::Seconds: {
+                double ticks = e.floatValue * static_cast<double>(options_.tickRate);
+                if (!std::isfinite(ticks) || ticks < static_cast<double>(std::numeric_limits<int64_t>::min()) ||
+                    ticks >= static_cast<double>(std::numeric_limits<int64_t>::max())) {
+                    Fail(e.token, "초 리터럴이 너무 크다");
+                }
+                return Value::Int(std::llround(ticks));
+            }
             case ExprKind::String: return Value::String(strings_.Intern(e.stringValue));
             case ExprKind::True: return Value::Bool(true);
             case ExprKind::False: return Value::Bool(false);

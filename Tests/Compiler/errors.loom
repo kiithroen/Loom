@@ -30,3 +30,5 @@ var c = f();
 var d = self;
 var e = 1;
 var g = e.name;
+---
+wait 999999999999999999s;

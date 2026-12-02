@@ -1,5 +1,5 @@
 @echo off
-rem 구성(처음 한 번) → Debug 빌드 → 골든 테스트. 인자로 --update 를 주면 테스트 기대 파일을 지금 출력으로 다시 쓴다
+rem Configure (first time) -> Debug build -> golden tests. Pass --update to overwrite expected files.
 setlocal
 cd /d "%~dp0"
 set "CMAKE=cmake"

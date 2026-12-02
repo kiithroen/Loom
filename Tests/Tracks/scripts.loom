@@ -270,3 +270,22 @@ script WaitCancelDespawn {
 wait 1;
 Despawn(0);
 wait 1;
+---
+// non-void 스크립트 함수에서 한 갈래가 go 로 끝나도 모든 경로가 끝나는 것으로 인정한다
+script GoReturn {
+    int Step(int x) {
+        if (x < 0) go Done;
+        return x + 1;
+    }
+    initial state Run {
+        enter {
+            print(Step(1));
+            print(Step(-1));
+            print("안 찍힌다");
+        }
+    }
+    state Done {
+        enter { print("Done"); }
+    }
+}
+wait 1;

@@ -70,3 +70,7 @@
 ---
 [1] despawn exit PendingWaits=0
 [2] 끝
+---
+[0] int 2
+[0] string "Done"
+[1] 끝

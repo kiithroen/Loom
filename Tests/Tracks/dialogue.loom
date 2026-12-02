@@ -107,3 +107,9 @@ int pick = WaitChoose("예", "", "아니오");
 ---
 PlayerChooses(0);
 int pick = WaitChoose("", "");
+---
+// 두 트랙이 동시에 WaitChoose 를 부를 때 한쪽 답만 먼저 준비돼 있어도 빈 answers 를 참조하지 않는다
+PlayerChooses(0);
+track { print(WaitChoose("A", "B")); }
+track { print(WaitChoose("C", "D")); }
+track { wait 1; PlayerChooses(1); }

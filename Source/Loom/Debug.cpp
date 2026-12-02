@@ -253,10 +253,14 @@ void AddTestFunctions(Host& host, std::string* out, const int64_t* clock, FakeWo
                             int64_t start = world->steps;
                             auto token = waitToken();
                             call.waitUntil = [out, clock, world, start, options, token](Value& result) {
-                                if (world->steps <= start) {
+                                if (world->steps <= start || world->answers.empty()) {
                                     return false;
                                 }
                                 int64_t pick = world->answers.front();
+                                if (pick < 0 || pick >= static_cast<int64_t>(options.size()) ||
+                                    options[static_cast<size_t>(pick)].empty()) {
+                                    return false;
+                                }
                                 world->answers.pop_front();
                                 if (out) {
                                     *out += TickPrefix(clock) + std::format("→ {}\n", options[static_cast<size_t>(pick)]);

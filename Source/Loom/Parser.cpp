@@ -715,7 +715,10 @@ ExprPtr Parser::ParseLiteral(const Token& token) {
                 text.remove_suffix(1);
             }
             ExprPtr expr = MakeExpr(seconds ? ExprKind::Seconds : ExprKind::Float, token);
-            std::from_chars(text.data(), text.data() + text.size(), expr->floatValue);
+            auto [end, error] = std::from_chars(text.data(), text.data() + text.size(), expr->floatValue);
+            if (error != std::errc{} || end != text.data() + text.size() || !std::isfinite(expr->floatValue)) {
+                Fail(token, seconds ? "초 리터럴이 너무 크다" : "실수가 너무 크다");
+            }
             return expr;
         }
         default: {

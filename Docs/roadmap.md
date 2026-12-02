@@ -5,20 +5,18 @@
 
 ## 다음 작업
 
-1. **게임 연결 전 정비.** 게임 루프를 붙이기 전에 런타임 수명·실행 순서·호스트 API·버그를 정리한다.
-   - **기타 버그 수정**: `AlwaysReturns`에서 `go`를 종료 경로로 인정(`Source/Loom/Compiler.cpp`), `build.bat` 2행 UTF-8 `rem` 주석 깨짐 수정, `ParseLiteral`의 실수·초 리터럴 파싱 및 오버플로우 검사(`Parser.cpp`·`Compiler.cpp`), 테스트 호스트 `WaitChoose` 동시 호출 시 빈 `answers` 참조 방지(`Source/Loom/Debug.cpp`).
-2. **게임 연결.** raylib 창, 탑다운 이동, 적 하나를 스크립트로([`game.md`](game.md)). 언어 쪽은 대기·트랙·스크립트·이벤트·시그널·조건 대기·`watch`·명령 예산·오류 보고가 있다(`Docs/scheduler.md`, `scripts.md`, `events.md`, `signals.md`, `wait_until.md`, `watch.md`, `budget.md`, `errors.md`).
+1. **게임 연결.** raylib 창, 탑다운 이동, 적 하나를 스크립트로([`game.md`](game.md)). 언어 쪽은 대기·트랙·스크립트·이벤트·시그널·조건 대기·`watch`·명령 예산·오류 보고가 있다(`Docs/scheduler.md`, `scripts.md`, `events.md`, `signals.md`, `wait_until.md`, `watch.md`, `budget.md`, `errors.md`).
    - 이 단계에서 정할 것: 다중 파일 컴파일(또는 다중 모듈 실행), `SpawnScript` 초기 필드값·`tag` 전달, 오브젝트 핸들(다른 오브젝트 참조·이벤트 전송, `events.md`), `vec2` 값 타입, 호스트 함수 256개 상한(`CALLHOST` C 피연산자) 확장 여부, 멈추는 호스트 함수의 `Wait` 접두사 강제 유지 여부.
    - 대화는 테스트 호스트의 `WaitSay`·`WaitChoose` 모양으로 짠다(`Docs/dialogue.md`, 샘플 `Tests/Tracks/dialogue.loom`).
    - 게임 기능은 스크립트로 쓸 거리가 생기는 만큼만 늘린다.
-3. **스크립트 사용성 개선.** 실제 게임 스크립트 작성 마찰을 줄인다.
+2. **스크립트 사용성 개선.** 실제 게임 스크립트 작성 마찰을 줄인다.
    - **문맥 키워드 완화** (`Source/Loom/Lexer.cpp`, `Parser.cpp`): `initial`·`enter`·`exit`·`update`·`on`·`until` 등 위치가 정해진 키워드를 전역 예약어에서 풀어 변수·필드 이름으로 쓸 수 있게 한다.
    - **정수 수학 함수** (`Source/Loom/StdLib.cpp`): `Abs`·`Min`·`Max`·`Clamp`가 `float`만 돌려주는 불편을 해소한다(정수판 추가, 오버로드, 또는 형변환 도입).
    - **`track` 블록 위치 완화** (`Source/Loom/Compiler.cpp`): `if`·`while`·`for` 등 일반 블록 안에서도 `track` 블록과 합류를 쓸 수 있게 한다.
    - **현재 상태 확인** (`Docs/scripts.md`): 스크립트 바로 아래의 `update`에서 중복 `bool` 필드 없이 현재 상태를 확인하거나 특정 상태에서 전역 `update`를 끌 수 있게 한다.
    - **`const` 선언과 `switch`**: 렉서에 예약만 된 `const` 구현 및 `switch` 문장 추가.
    - **포맷 문자열 컴파일 타임 검사**: 상수 포맷 문자열을 받는 호스트 함수의 `{n}` 인자 번호 오류를 컴파일 타임에 잡는다.
-4. **기본 문자열 라이브러리.** 잇기·자르기·찾기 같은 함수. 실행 중 문자열이 생기므로 문자열 전용 표시-청소 GC 를 같이 넣는다(문자열은 다른 값을 가리키지 않는 잎이라 표시가 단순하다. 틱 사이에 돌린다).
+3. **기본 문자열 라이브러리.** 잇기·자르기·찾기 같은 함수. 실행 중 문자열이 생기므로 문자열 전용 표시-청소 GC 를 같이 넣는다(문자열은 다른 값을 가리키지 않는 잎이라 표시가 단순하다. 틱 사이에 돌린다).
 
 ## 참고
 
