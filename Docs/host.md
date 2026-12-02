@@ -38,6 +38,7 @@ host.Bind("print", [&](Value v) { ... });                             // void pr
 | `int64_t` | `int` |
 | `double` | `float` |
 | `std::string_view`·`std::string`(인자), `std::string`·`std::string_view`(반환) | `string` |
+| `ObjectHandle` | `object` |
 | `Value`(인자만) | 아무 값(`Any`) |
 | `HostSelf`(첫 인자만, 스크립트 인자 아님) | 호출한 트랙의 `call.self` |
 | `void`(반환) | `void` |

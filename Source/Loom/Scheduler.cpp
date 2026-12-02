@@ -20,28 +20,54 @@ int Scheduler::Spawn(int function) {
 }
 
 bool Scheduler::IsAlive(int instance) const {
-    return instance >= 0 && instance < static_cast<int>(instances_.size()) && instances_[instance] &&
-           instances_[instance]->alive;
+    return instance >= 0 && instance < static_cast<int>(instances_.size()) && instances_[instance].instance &&
+           instances_[instance].instance->alive;
 }
 
+ObjectHandle Scheduler::HandleOf(int instance) const {
+    if (!IsAlive(instance)) {
+        return ObjectHandle::Null();
+    }
+    return {static_cast<uint32_t>(instance), instances_[instance].generation};
+}
+
+int Scheduler::ResolveHandle(ObjectHandle handle) const {
+    if (!handle.IsValid() || handle.id >= instances_.size()) {
+        return -1;
+    }
+    const Slot& slot = instances_[handle.id];
+    if (!slot.instance || !slot.instance->alive || slot.generation != handle.generation) {
+        return -1;
+    }
+    return static_cast<int>(handle.id);
+}
+
+bool Scheduler::IsAlive(ObjectHandle handle) const { return ResolveHandle(handle) >= 0; }
+
+bool Scheduler::Despawn(ObjectHandle handle) { return Despawn(ResolveHandle(handle)); }
+
 int Scheduler::StateOf(int instance) const {
-    return IsAlive(instance) ? instances_[instance]->state : -1;
+    return IsAlive(instance) ? instances_[instance].instance->state : -1;
 }
 
 std::string_view Scheduler::StateNameOf(int instance) const {
     if (!IsAlive(instance)) {
         return {};
     }
-    const Instance& in = *instances_[instance];
+    const Instance& in = *instances_[instance].instance;
     return in.state >= 0 ? std::string_view(module_.scripts[in.script].states[in.state].name) : std::string_view{};
 }
+
+std::string_view Scheduler::StateNameOf(ObjectHandle handle) const { return StateNameOf(ResolveHandle(handle)); }
 
 std::string_view Scheduler::ScriptNameOf(int instance) const {
     if (!IsAlive(instance)) {
         return {};
     }
-    return module_.scripts[instances_[instance]->script].name;
+    return module_.scripts[instances_[instance].instance->script].name;
 }
+
+std::string_view Scheduler::ScriptNameOf(ObjectHandle handle) const { return ScriptNameOf(ResolveHandle(handle)); }
 
 const Track& Scheduler::At(int id) const {
     for (const Entry& entry : tracks_) {
@@ -64,7 +90,7 @@ bool Scheduler::Despawn(int instance) {
     if (!IsAlive(instance)) {
         return false;
     }
-    Instance& in = *instances_[instance];
+    Instance& in = *instances_[instance].instance;
     in.alive = false;
     size_t count = tracks_.size();
     for (size_t i = 0; i < count; i++) {
@@ -72,7 +98,9 @@ bool Scheduler::Despawn(int instance) {
             Kill(tracks_[i]);
         }
     }
-    std::erase_if(events_, [instance](const PendingEvent& pending) { return pending.instance == instance; });
+    std::erase_if(events_, [instance](const PendingEvent& pending) {
+        return pending.target.id == static_cast<uint32_t>(instance);
+    });
     if (in.state >= 0) {
         int exit = module_.scripts[in.script].states[in.state].exit;
         if (exit >= 0) {
@@ -97,9 +125,9 @@ void Scheduler::Sweep() {
         TrackState state = entry.track.State();
         return entry.killed || state == TrackState::Finished || state == TrackState::Failed;
     });
-    for (std::unique_ptr<Instance>& instance : instances_) {
-        if (instance && !instance->alive) {
-            instance.reset();
+    for (Slot& slot : instances_) {
+        if (slot.instance && !slot.instance->alive) {
+            slot.instance.reset();
         }
     }
 }
@@ -136,6 +164,8 @@ SpawnResult Scheduler::SpawnScript(int script, std::span<const FieldInit> fields
         Value val = init.value;
         if (want == ValueType::Float && val.type == ValueType::Int) {
             val = Value::Float(static_cast<double>(val.integer));
+        } else if (want == ValueType::Handle && val.type == ValueType::Nil) {
+            val = Value::Handle(ObjectHandle::Null());
         } else if (val.type != want) {
             return {-1, std::format("{} 필드의 타입이 맞지 않는다(기대: {}, 받은 값: {})", init.name,
                                     TypeName(want), TypeName(val.type))};
@@ -155,8 +185,19 @@ SpawnResult Scheduler::SpawnScript(int script, std::span<const FieldInit> fields
     instance->state = info.initial;
     instance->fields = std::move(values);
     instance->signals.assign(info.signals.size(), char{0});
-    instances_.push_back(std::move(instance));
-    int index = static_cast<int>(instances_.size() - 1);
+    int index = -1;
+    for (size_t i = 0; i < instances_.size(); i++) {
+        if (!instances_[i].instance) {
+            instances_[i].instance = std::move(instance);
+            instances_[i].generation = instances_[i].generation == 0 ? 1 : instances_[i].generation + 1;
+            index = static_cast<int>(i);
+            break;
+        }
+    }
+    if (index < 0) {
+        instances_.push_back({std::move(instance), 1});
+        index = static_cast<int>(instances_.size() - 1);
+    }
     if (info.initial >= 0) {
         EnterState(index);
     }
@@ -172,12 +213,13 @@ SpawnResult Scheduler::SpawnScript(std::string_view name, std::span<const FieldI
 }
 
 TrackOwner Scheduler::OwnerOf(int instance) {
-    return {&instances_[instance]->fields, &instances_[instance]->signals, &instances_[instance]->alive, instance};
+    Instance& in = *instances_[instance].instance;
+    return {&in.fields, &in.signals, &in.alive, instance, HandleOf(instance)};
 }
 
 // 지금 상태의 enter 를 트랙으로 띄운다. 지금 틱에 돌고 있으면 이번 바퀴에 돈다(뒤에 붙으므로)
 void Scheduler::EnterState(int instance) {
-    Instance& in = *instances_[instance];
+    Instance& in = *instances_[instance].instance;
     in.enteredTick = now_;
     int enter = module_.scripts[in.script].states[in.state].enter;
     if (enter >= 0) {
@@ -193,7 +235,7 @@ void Scheduler::RunUpdate(int instance) {
     if (!IsAlive(instance)) {
         return;
     }
-    Instance& in = *instances_[instance];
+    Instance& in = *instances_[instance].instance;
     if (in.enteredTick == now_) {
         return;
     }
@@ -229,7 +271,7 @@ bool Scheduler::RunUpdateHandler(int instance, int update) {
 // go: 인스턴스의 트랙을 모두 끊고, 지금 상태의 exit 를 그 자리에서 끝까지 돌린 뒤, 새 상태의 enter 를 띄운다.
 // 같은 상태로 가도(go Closed) 똑같이 exit → enter 다
 void Scheduler::Transition(int instance, int target) {
-    Instance& in = *instances_[instance];
+    Instance& in = *instances_[instance].instance;
     size_t count = tracks_.size();
     for (size_t i = 0; i < count; i++) {
         if (tracks_[i].instance == instance) {
@@ -273,7 +315,7 @@ SendResult Scheduler::SendEvent(int instance, std::string_view event, std::span<
     if (!IsAlive(instance)) {
         return {SendStatus::Error, std::format("없는 인스턴스다: {}", instance)};
     }
-    const ScriptInfo& script = module_.scripts[instances_[instance]->script];
+    const ScriptInfo& script = module_.scripts[instances_[instance].instance->script];
     for (size_t i = 0; i < script.events.size(); i++) {
         const EventInfo& info = script.events[i];
         if (info.name != event) {
@@ -289,16 +331,26 @@ SendResult Scheduler::SendEvent(int instance, std::string_view event, std::span<
             ValueType want = info.params[a];
             if (want == ValueType::Float && values[a].type == ValueType::Int) {
                 values[a] = Value::Float(static_cast<double>(values[a].integer));
+            } else if (want == ValueType::Handle && values[a].type == ValueType::Nil) {
+                values[a] = Value::Handle(ObjectHandle::Null());
             } else if (values[a].type != want) {
                 return {SendStatus::Error,
                         std::format("{} 이벤트의 인자 타입이 맞지 않는다(기대: {}, 받은 값: {})", event,
                                     TypeName(want), TypeName(values[a].type))};
             }
         }
-        events_.push_back({instance, static_cast<int>(i), std::move(values)});
+        events_.push_back({HandleOf(instance), static_cast<int>(i), std::move(values)});
         return {SendStatus::Queued, {}};
     }
     return {SendStatus::Ignored, {}};
+}
+
+SendResult Scheduler::SendEvent(ObjectHandle target, std::string_view event, std::span<const Value> args) {
+    int index = ResolveHandle(target);
+    if (index < 0) {
+        return {SendStatus::Error, std::format("없는 인스턴스다: {}", ToDisplayString(Value::Handle(target)))};
+    }
+    return SendEvent(index, event, args);
 }
 
 // 쌓인 이벤트를 보낸 순서대로 처리한다. 지금 상태에 on 핸들러가 있으면 그 이벤트의 이전 핸들러(와 트랙 블록)를 끊고
@@ -307,11 +359,12 @@ SendResult Scheduler::SendEvent(int instance, std::string_view event, std::span<
 void Scheduler::DispatchEvents() {
     std::vector<PendingEvent> events = std::exchange(events_, {});
     for (PendingEvent& pending : events) {
-        if (!IsAlive(pending.instance)) {
+        int instance = ResolveHandle(pending.target);
+        if (instance < 0) {
             continue;
         }
         // 지금 상태의 on 핸들러가 이긴다. 없으면 모든 상태에 붙는 것을 쓴다
-        Instance& in = *instances_[pending.instance];
+        Instance& in = *instances_[instance].instance;
         const ScriptInfo& script = module_.scripts[in.script];
         int handler = in.state >= 0 ? script.states[in.state].on[pending.event] : -1;
         if (handler < 0) {
@@ -322,12 +375,12 @@ void Scheduler::DispatchEvents() {
         }
         size_t count = tracks_.size();
         for (size_t i = 0; i < count; i++) {
-            if (tracks_[i].instance == pending.instance && tracks_[i].event == pending.event) {
+            if (tracks_[i].instance == instance && tracks_[i].event == pending.event) {
                 Kill(tracks_[i]);
             }
         }
-        tracks_.push_back({nextTrackId_++, Track(module_, handler, pending.args, OwnerOf(pending.instance)), now_, -1, 0,
-                           pending.instance, pending.event});
+        tracks_.push_back({nextTrackId_++, Track(module_, handler, pending.args, OwnerOf(instance)), now_, -1, 0,
+                           instance, pending.event});
         Run(static_cast<int>(tracks_.size() - 1));
     }
 }
@@ -402,7 +455,7 @@ void Scheduler::Refill(Entry& entry) {
 // 런타임 오류를 모아 둔다. 스크립트 인스턴스의 것이면 어느 인스턴스의 어느 상태에서 났는지 붙인다
 void Scheduler::Report(Diagnostic error, int instance) {
     if (instance >= 0) {
-        const Instance& in = *instances_[instance];
+        const Instance& in = *instances_[instance].instance;
         const ScriptInfo& script = module_.scripts[in.script];
         error.where = in.state >= 0
                           ? std::format("인스턴스 {} ({}, 상태 {})", instance, script.name, script.states[in.state].name)

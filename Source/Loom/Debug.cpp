@@ -178,6 +178,30 @@ void AddTestFunctions(Host& host, std::string* out, const int64_t* clock, FakeWo
     host.Property("InstructionBudget", [world]() { return world->scheduler->InstructionBudget(); });
     // 부른 트랙의 스크립트 인스턴스 번호. 스크립트 밖이면 -1
     host.Property("ObjectId", [](HostSelf self) -> int64_t { return self.id; });
+    host.Bind("HandleOf", [world](int64_t id) -> ObjectHandle {
+        return world->scheduler->HandleOf(static_cast<int>(id));
+    });
+    host.Bind("IsAlive", [world](ObjectHandle target) -> bool {
+        return world->scheduler->IsAlive(target);
+    });
+    host.Bind("DespawnObject", [world](ObjectHandle target) -> bool {
+        return world->scheduler->Despawn(target);
+    });
+    host.Add({"SendTo", {HostType::Object, HostType::String, HostType::Any}, true, HostType::Bool,
+              [world](HostCall& call) -> std::optional<std::string> {
+                  ObjectHandle target = call.args[0].handle;
+                  if (!world->scheduler->IsAlive(target)) {
+                      call.result = Value::Bool(false);
+                      return std::nullopt;
+                  }
+                  loom::SendResult result =
+                      world->scheduler->SendEvent(target, *call.args[1].string, call.args.subspan(2));
+                  if (result.status == loom::SendStatus::Error) {
+                      return result.error;
+                  }
+                  call.result = Value::Bool(result.status == loom::SendStatus::Queued);
+                  return std::nullopt;
+              }});
     host.Add({"Send", {HostType::Int, HostType::String, HostType::Any}, true, std::nullopt,
               [world](HostCall& call) -> std::optional<std::string> {
                   int target = static_cast<int>(call.args[0].integer);

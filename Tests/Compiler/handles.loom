@@ -1,0 +1,28 @@
+// object 타입 변수·인자·반환값, nil 대입·비교·삼항, self 컴파일
+object Empty() {
+    return nil;
+}
+
+object Pick(bool flag, object a) {
+    return flag ? a : nil;
+}
+
+script Node {
+    object peer = nil;
+
+    initial state Idle {
+        enter {
+            object me = self;
+            object other = Pick(true, me);
+            bool same = other == self;
+            bool empty = peer == nil;
+        }
+    }
+}
+---
+// object 관련 컴파일 오류
+object a = nil;
+var b = a + 1;
+int c = a;
+var d = nil;
+object e = 1;

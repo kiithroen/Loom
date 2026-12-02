@@ -36,6 +36,7 @@ struct TrackOwner {
     std::vector<char>* signals = nullptr;  // 인스턴스의 시그널. 켜졌으면 1(EMIT·WAITS)
     const bool* alive = nullptr;           // 인스턴스가 살아 있으면 true(Despawn 시 false)
     int instance = -1;                     // 인스턴스 번호. 호스트 함수에 HostCall::self 로 넘긴다
+    ObjectHandle handle;                   // 인스턴스 핸들(세대 번호 포함). self 와 HostCall::selfHandle 에 넘긴다
 };
 
 // 멈출 수 없는 핸들러를 도는 트랙이면 무엇인가. 컴파일러가 update·exit 에서 멈추는 것(exit 는 go 도)을 함수를 거치는 것까지 막으므로,

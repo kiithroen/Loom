@@ -68,6 +68,7 @@ enum class OpFormat {
     X(Wait, "WAIT", A)           /* R[A] 틱 동안 트랙을 멈춘다. 0 이하면 멈추지 않는다 */      \
     X(ToFloat, "TOFLOAT", AB)    /* R[A] = R[B] 를 실수로. int 를 float 자리에 넣을 때 */      \
     X(CallHost, "CALLHOST", ABC) /* 호스트 함수 C 를 부른다. 인자 B 개는 R[A] 부터, 결과는 R[A] 에 */ \
+    X(Self, "SELF", A)           /* R[A] = 현재 스크립트 인스턴스 핸들 */                      \
     X(Return, "RETURN", A)       /* R[A] 를 돌려주고 끝낸다 */
 
 enum class Op : uint8_t {

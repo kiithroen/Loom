@@ -54,15 +54,22 @@ public:
     SpawnResult SpawnScript(std::string_view name, std::span<const FieldInit> fields);
     // 인스턴스를 파괴한다. 이미 파괴됐거나 없는 번호면 false. 돌던 트랙과 대기 이벤트를 끊고 지금 상태의 exit 를 돌린다
     bool Despawn(int instance);
+    bool Despawn(ObjectHandle handle);
     bool IsAlive(int instance) const;
+    bool IsAlive(ObjectHandle handle) const;
+    ObjectHandle HandleOf(int instance) const;
+    int ResolveHandle(ObjectHandle handle) const;
     int StateOf(int instance) const;
     std::string_view StateNameOf(int instance) const;
+    std::string_view StateNameOf(ObjectHandle handle) const;
     std::string_view ScriptNameOf(int instance) const;
+    std::string_view ScriptNameOf(ObjectHandle handle) const;
 
     // 인스턴스에 이벤트를 보낸다. 쌓아 뒀다가 다음 Tick 처음에 처리한다. 그때 지금 상태에 on 핸들러가 있으면 트랙으로 띄워 첫 대기까지
     // 돌리고(같은 이벤트의 핸들러가 멈춰 있으면 끊고 처음부터), 없으면 버린다.
     // 선언하지 않은 이벤트면 Ignored, 없는 인스턴스거나 인자가 맞지 않으면 Error 를 돌려준다
     SendResult SendEvent(int instance, std::string_view event, std::span<const Value> args);
+    SendResult SendEvent(ObjectHandle target, std::string_view event, std::span<const Value> args);
 
     // 지금 틱을 돈다. 먼저 인스턴스마다 지금 상태의 update 를 한 번 돌리고, 그다음 돌 때가 된 트랙(새 트랙, wait 가 끝난 트랙,
     // 띄운 트랙이 다 끝난 트랙, 멈춘 호스트 함수가 끝난 트랙)을 Resume 한다. 시계를 한 틱 넘긴다
@@ -104,6 +111,11 @@ private:
         bool alive = true;
     };
 
+    struct Slot {
+        std::unique_ptr<Instance> instance;
+        uint32_t generation = 0;
+    };
+
     void Transition(int instance, int target);
     void EnterState(int instance);
     void RunUpdate(int instance);
@@ -111,7 +123,7 @@ private:
 
     // 쌓인 이벤트 하나
     struct PendingEvent {
-        int instance;
+        ObjectHandle target;
         int event;
         std::vector<Value> args;
     };
@@ -131,7 +143,7 @@ private:
     const Host& host_;
     StringPool& strings_;
     std::vector<Entry> tracks_;  // 만든 순서. keep=false 인 트랙은 끝나거나 끊기면 틱 끝에 지운다
-    std::vector<std::unique_ptr<Instance>> instances_;  // 필드를 트랙이 포인터로 가리키므로 옮겨지지 않게 따로 둔다
+    std::vector<Slot> instances_;  // 필드를 트랙이 포인터로 가리키므로 옮겨지지 않게 따로 둔다
     std::vector<Diagnostic> errors_;
     std::vector<PendingEvent> events_;  // 보낸 순서
     int nextTrackId_ = 0;

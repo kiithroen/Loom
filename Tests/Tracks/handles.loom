@@ -1,0 +1,46 @@
+// self 와 SendTo 로 두 스크립트 간 오브젝트 핸들 이벤트 왕복
+script Ping {
+    object partner = nil;
+
+    initial state Idle {
+        on Start(object target) {
+            partner = target;
+            bool ok = SendTo(partner, "Echo", self);
+            Log("Start ok={0}", ok);
+        }
+        on Reply(object from) {
+            Log("Reply from={0} match={1}", from, from == partner);
+        }
+    }
+}
+
+script Pong {
+    initial state Ready {
+        on Echo(object from) {
+            Log("Echo from={0}", from);
+            SendTo(from, "Reply", self);
+        }
+    }
+}
+
+object ping = HandleOf(0);
+object pong = HandleOf(1);
+print(ping != nil);
+print(IsAlive(ping));
+SendTo(ping, "Start", pong);
+wait 3;
+---
+// DespawnObject 후 죽은 핸들로 SendTo 하면 false 를 돌려주고, IsAlive 도 false 다
+script Target {
+    initial state Idle {
+        on Ping() {
+            print("pong");
+        }
+    }
+}
+
+object h = HandleOf(0);
+print(IsAlive(h));
+print(DespawnObject(h));
+print(IsAlive(h));
+print(SendTo(h, "Ping"));

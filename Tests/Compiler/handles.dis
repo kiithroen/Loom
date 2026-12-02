@@ -1,0 +1,39 @@
+레지스터 1, 상수 0
+0000  10:1   LOADNIL   r0
+0001  10:1   RETURN    r0
+== 함수 f1 Empty(인자 0)
+레지스터 1, 상수 1
+0000  3:12   LOADK     r0 k0       ; nil
+0001  3:5    RETURN    r0
+0002  2:8    LOADNIL   r0
+0003  2:8    RETURN    r0
+== 함수 f2 Pick(인자 2)
+레지스터 3, 상수 1
+0000  7:12   JMPF      r0 -> 0003
+0001  7:19   MOVE      r2 r1
+0002  7:17   JMP       -> 0004
+0003  7:23   LOADK     r2 k0       ; nil
+0004  7:5    RETURN    r2
+0005  6:8    LOADNIL   r2
+0006  6:8    RETURN    r2
+== 핸들러 f3 Node.Idle.enter
+레지스터 5, 상수 0
+0000  15:25  SELF      r0
+0001  16:33  LOADBOOL  r1 true
+0002  16:39  MOVE      r2 r0
+0003  16:32  CALL      r1 f2       ; Pick
+0004  17:34  SELF      r3
+0005  17:31  EQ        r2 r1 r3
+0006  18:26  GETF      r3 0        ; peer
+0007  18:34  LOADNIL   r4
+0008  18:31  EQ        r3 r3 r4
+0009  14:9   LOADNIL   r4
+0010  14:9   RETURN    r4
+== 스크립트 Node
+필드 0 object peer = nil
+상태 0 Idle (initial) enter f3 exit - update -
+---
+오류 25:11 계산할 수 없다: object + int
+오류 26:9 int 변수에 넣을 수 없는 값이다: object
+오류 27:9 nil 로는 var 의 타입을 정할 수 없다
+오류 28:12 object 변수에 넣을 수 없는 값이다: int

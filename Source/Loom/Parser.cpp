@@ -52,6 +52,7 @@ bool IsStatementStart(TokenKind kind) {
         case TokenKind::KwFloat:
         case TokenKind::KwBool:
         case TokenKind::KwString:
+        case TokenKind::KwObject:
         case TokenKind::KwVar:
         case TokenKind::KwVoid:
         case TokenKind::KwReturn:
@@ -226,6 +227,7 @@ StmtPtr Parser::ParseStatement() {
         case TokenKind::KwFloat:
         case TokenKind::KwBool:
         case TokenKind::KwString:
+        case TokenKind::KwObject:
         case TokenKind::KwVar:
         case TokenKind::KwVoid: return ParseVar(topLevel);
         case TokenKind::KwReturn: return ParseReturn();
@@ -298,7 +300,7 @@ void Parser::ParseParams(Stmt& owner) {
             }
             bool isType = type.kind == TokenKind::KwInt || type.kind == TokenKind::KwFloat ||
                           type.kind == TokenKind::KwBool || type.kind == TokenKind::KwString ||
-                          type.kind == TokenKind::KwVar;
+                          type.kind == TokenKind::KwObject || type.kind == TokenKind::KwVar;
             if (!isType) {
                 Fail(type, std::format("인자 타입이 와야 하는데 {}", Found(type)));
             }
@@ -374,6 +376,7 @@ StmtPtr Parser::ParseScriptMember() {
         case TokenKind::KwFloat:
         case TokenKind::KwBool:
         case TokenKind::KwString:
+        case TokenKind::KwObject:
         case TokenKind::KwVar:
         case TokenKind::KwVoid: {
             const Token& type = Advance();
@@ -537,7 +540,8 @@ StmtPtr Parser::ParseFor() {
     Expect(TokenKind::LeftParen, "'(' 가");
     if (!Match(TokenKind::Semicolon)) {
         bool declaration = Check(TokenKind::KwInt) || Check(TokenKind::KwFloat) || Check(TokenKind::KwBool) ||
-                           Check(TokenKind::KwString) || Check(TokenKind::KwVar) || Check(TokenKind::KwVoid);
+                           Check(TokenKind::KwString) || Check(TokenKind::KwObject) || Check(TokenKind::KwVar) ||
+                           Check(TokenKind::KwVoid);
         stmt->init = declaration ? ParseVar() : ParseSimpleStatement();
     }
     if (!Check(TokenKind::Semicolon)) {

@@ -17,7 +17,7 @@ namespace {
 
 // 식의 컴파일 타임 타입. 모든 식은 컴파일 타임에 타입이 정해진다(정적 타입).
 // Any 는 식의 타입이 아니라 호스트 함수의 인자 자리에만 있다. 아무 값이나 받는다는 뜻이다(print, Log)
-enum class StaticType { Nil, Bool, Int, Float, String, Any };
+enum class StaticType { Nil, Bool, Int, Float, String, Object, Any };
 
 const char* StaticTypeName(StaticType type) {
     switch (type) {
@@ -26,6 +26,7 @@ const char* StaticTypeName(StaticType type) {
         case StaticType::Int: return "int";
         case StaticType::Float: return "float";
         case StaticType::String: return "string";
+        case StaticType::Object: return "object";
         case StaticType::Any: return "아무 값";
     }
     return "?";
@@ -38,6 +39,7 @@ StaticType DeclaredType(TokenKind keyword) {
         case TokenKind::KwFloat: return StaticType::Float;
         case TokenKind::KwBool: return StaticType::Bool;
         case TokenKind::KwString: return StaticType::String;
+        case TokenKind::KwObject: return StaticType::Object;
         default: return StaticType::Nil;
     }
 }
@@ -49,6 +51,7 @@ StaticType FromHostType(HostType type) {
         case HostType::Int: return StaticType::Int;
         case HostType::Float: return StaticType::Float;
         case HostType::String: return StaticType::String;
+        case HostType::Object: return StaticType::Object;
         case HostType::Any: return StaticType::Any;
     }
     return StaticType::Any;
@@ -62,13 +65,15 @@ ValueType ToValueType(StaticType type) {
         case StaticType::Int: return ValueType::Int;
         case StaticType::Float: return ValueType::Float;
         case StaticType::String: return ValueType::String;
+        case StaticType::Object: return ValueType::Handle;
         default: return ValueType::Nil;
     }
 }
 
-// from 타입의 값을 to 타입 자리(변수, 인자, 반환값)에 넣을 수 있나. 같은 타입이거나, int 를 float 자리에 넣을 때다(실수로 바뀐다)
+// from 타입의 값을 to 타입 자리(변수, 인자, 반환값)에 넣을 수 있나. 같은 타입이거나, int 를 float 자리에 넣을 때, nil 을 object 자리에 넣을 때다
 bool Assignable(StaticType from, StaticType to) {
-    return from == to || (to == StaticType::Float && from == StaticType::Int);
+    return from == to || (to == StaticType::Float && from == StaticType::Int) ||
+           (to == StaticType::Object && from == StaticType::Nil);
 }
 
 bool IsLogical(TokenKind kind) { return kind == TokenKind::AndAnd || kind == TokenKind::OrOr; }
@@ -140,10 +145,13 @@ TypedBinary SelectBinary(TokenKind kind, StaticType left, StaticType right) {
     return {useFloat ? binary.floatOp : binary.intOp, binary.swap, as, as};
 }
 
-// 실수 자리에 쓸 정수 상수는 실수 상수로 바꾼다
+// 실수 자리에 쓸 정수 상수는 실수 상수로, 오브젝트 자리에 쓸 nil 은 빈 핸들로 바꾼다
 Value ConvertConstant(const Value& value, StaticType as) {
     if (as == StaticType::Float && value.type == ValueType::Int) {
         return Value::Float(static_cast<double>(value.integer));
+    }
+    if (as == StaticType::Object && value.type == ValueType::Nil) {
+        return Value::Handle(ObjectHandle::Null());
     }
     return value;
 }
@@ -525,6 +533,7 @@ private:
             case StaticType::Float: return Value::Float(0);
             case StaticType::Bool: return Value::Bool(false);
             case StaticType::String: return Value::String(strings_.Intern(""));
+            case StaticType::Object: return Value::Handle(ObjectHandle::Null());
             default: return Value::Nil();
         }
     }
@@ -1128,6 +1137,7 @@ private:
             case StaticType::Float: LoadConstant(Value::Float(0), local.reg, at); return;
             case StaticType::Bool: Emit(EncodeABC(Op::LoadBool, local.reg, 0, 0), at); return;
             case StaticType::String: LoadConstant(Value::String(strings_.Intern("")), local.reg, at); return;
+            case StaticType::Object: LoadConstant(Value::Handle(ObjectHandle::Null()), local.reg, at); return;
             default: Emit(EncodeABC(Op::LoadNil, local.reg, 0, 0), at); return;
         }
     }
@@ -1358,6 +1368,10 @@ private:
     // value 를 want 타입의 값으로 target 에 계산한다. 넣을 수 있는지(Assignable)는 부른 쪽이 확인했다.
     // int 를 float 자리에 넣으면 바꾼다: 정수 상수는 컴파일 타임에 실수 상수로(float f = 1; → LOADK 1.0), 그 밖에는 TOFLOAT 로
     void CompileAs(const Expr& value, StaticType want, int target) {
+        if (want == StaticType::Object && TypeOf(value) == StaticType::Nil) {
+            LoadConstant(Value::Handle(ObjectHandle::Null()), target, value.token);
+            return;
+        }
         if (want != StaticType::Float || TypeOf(value) != StaticType::Int) {
             CompileInto(value, target);
             return;
@@ -1443,6 +1457,10 @@ private:
                 if (IsNumber(a) && IsNumber(b)) {
                     return StaticType::Float;
                 }
+                if ((a == StaticType::Object && b == StaticType::Nil) ||
+                    (a == StaticType::Nil && b == StaticType::Object)) {
+                    return StaticType::Object;
+                }
                 Fail(e.token, std::format("삼항의 두 갈래 타입이 다르다: {}, {}", StaticTypeName(a), StaticTypeName(b)));
             }
             case ExprKind::Call: {
@@ -1465,7 +1483,11 @@ private:
                 CheckCondition(*e.right, e.right->token);
                 return StaticType::Bool;
             }
-            case ExprKind::Self: Fail(e.token, "self 는 아직 지원하지 않는다");
+            case ExprKind::Self:
+                if (proto_->script < 0) {
+                    Fail(e.token, "self 는 스크립트 안에서만 쓸 수 있다");
+                }
+                return StaticType::Object;
             case ExprKind::Member: Fail(e.token, "멤버 접근은 아직 지원하지 않는다");
             case ExprKind::Index: Fail(e.token, "첨자는 아직 지원하지 않는다");
         }
@@ -1486,7 +1508,8 @@ private:
             }
         } else if (op.kind == TokenKind::EqualEqual || op.kind == TokenKind::BangEqual) {
             verb = "비교할";
-            if (a == b || numbers) {
+            if (a == b || numbers || (a == StaticType::Object && b == StaticType::Nil) ||
+                (a == StaticType::Nil && b == StaticType::Object)) {
                 return StaticType::Bool;
             }
         } else if (IsComparison(op.kind)) {
@@ -1662,7 +1685,7 @@ private:
             case ExprKind::Ternary: CompileTernary(e, target); return;
             case ExprKind::Call: CompileCall(e, target); return;
             case ExprKind::Wait: CompileWaitUntil(e, target); return;
-            case ExprKind::Self:
+            case ExprKind::Self: Emit(EncodeABC(Op::Self, target, 0, 0), e.token); return;
             case ExprKind::Member:
             case ExprKind::Index: throw std::logic_error("TypeOf 에서 오류로 걸렀어야 한다");
         }

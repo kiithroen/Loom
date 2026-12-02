@@ -417,6 +417,29 @@ static bool TestGameEnemyScript(std::string& reason) {
         return false;
     }
 
+    // 6. 리셋 후 적 1(위쪽)에게 접근 -> Chase 진입 시 ally(적 0)에게 Alert 전송 -> 멀리 있던 적 0도 Patrol -> Chase 전환
+    world.Reset();
+    for (int i = 0; i < 120 && world.EnemyStateName(1) == "Patrol"; ++i) {
+        world.Step({1.0f, 0.0f, false});
+    }
+    for (int i = 0; i < 180 && world.EnemyStateName(1) == "Patrol"; ++i) {
+        world.Step({0.0f, -1.0f, false});
+    }
+    if (world.EnemyStateName(1) != "Chase") {
+        reason = "expected enemy 1 to enter Chase, got " + std::string(world.EnemyStateName(1));
+        return false;
+    }
+    world.Step({});
+    if (world.EnemyStateName(0) == "Patrol") {
+        reason = "expected enemy 0 to leave Patrol via Alert from enemy 1, got Patrol";
+        return false;
+    }
+    if (!world.RuntimeErrors().empty()) {
+        const auto& d = world.RuntimeErrors().front();
+        reason = "unexpected runtime error after Alert: " + std::to_string(d.line) + ":" + std::to_string(d.column) + ": " + d.message;
+        return false;
+    }
+
     return true;
 }
 
@@ -542,6 +565,74 @@ script Unit {
     return true;
 }
 
+static bool TestObjectHandlesApi(std::string& reason) {
+    loom::Host host;
+    const char* source = R"(
+script Node {
+    object peer = nil;
+    initial state Idle {
+        on Ping(object from) { }
+    }
+}
+)";
+    loom::StringPool strings;
+    loom::Parser parser(loom::Lex(source));
+    auto program = parser.Program();
+    if (!parser.Diagnostics().empty()) {
+        reason = "파싱 실패";
+        return false;
+    }
+    loom::CompileResult compiled = loom::CompileProgram(program, strings, host);
+    if (!compiled.module) {
+        reason = "컴파일 실패";
+        return false;
+    }
+    loom::Scheduler scheduler(*compiled.module, host, strings);
+
+    auto s0 = scheduler.SpawnScript("Node", {});
+    if (!s0.Ok()) {
+        reason = "초기 스폰 실패";
+        return false;
+    }
+    loom::ObjectHandle h0 = scheduler.HandleOf(s0.instance);
+    if (!h0.IsValid() || h0.id != 0 || h0.generation != 1 || !scheduler.IsAlive(h0) ||
+        scheduler.ResolveHandle(h0) != 0) {
+        reason = "초기 핸들 상태 불일치";
+        return false;
+    }
+
+    if (!scheduler.Despawn(h0) || scheduler.IsAlive(h0) || scheduler.ResolveHandle(h0) != -1 ||
+        scheduler.Despawn(h0)) {
+        reason = "Despawn 후 옛 핸들이 거부되지 않았다";
+        return false;
+    }
+    if (scheduler.SendEvent(h0, "Ping", {}).Ok()) {
+        reason = "죽은 핸들에 SendEvent 가 실패하지 않았다";
+        return false;
+    }
+
+    // 같은 슬롯 재사용 시 generation 증가 확인
+    const std::array<loom::FieldInit, 1> nilInit = {{{"peer", loom::Value::Nil()}}};
+    auto s1 = scheduler.SpawnScript("Node", nilInit);
+    if (!s1.Ok() || s1.instance != 0) {
+        reason = "빈 슬롯 재사용 실패";
+        return false;
+    }
+    loom::ObjectHandle h1 = scheduler.HandleOf(s1.instance);
+    if (h1.id != 0 || h1.generation != 2 || !scheduler.IsAlive(h1) || scheduler.IsAlive(h0)) {
+        reason = "세대 번호 증가 또는 옛 핸들 무효화 불일치";
+        return false;
+    }
+
+    const std::array<loom::FieldInit, 1> handleInit = {{{"peer", loom::Value::Handle(h1)}}};
+    auto s2 = scheduler.SpawnScript("Node", handleInit);
+    if (!s2.Ok() || s2.instance != 1) {
+        reason = "ObjectHandle 초기 필드값 전달 실패";
+        return false;
+    }
+    return true;
+}
+
 }  // namespace
 
 int Run(int argc, char** argv) {
@@ -621,6 +712,13 @@ int Run(int argc, char** argv) {
         passed++;
     } else {
         std::printf("FAIL   Api/host_and_scheduler (%s)\n", apiReason.c_str());
+        failed++;
+    }
+    if (TestObjectHandlesApi(apiReason)) {
+        std::printf("PASS   Api/object_handles\n");
+        passed++;
+    } else {
+        std::printf("FAIL   Api/object_handles (%s)\n", apiReason.c_str());
         failed++;
     }
     std::string spawnFieldsReason;

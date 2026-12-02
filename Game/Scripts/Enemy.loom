@@ -8,6 +8,7 @@ script Enemy
     float patrolX = 11.5;
     float patrolY1 = 3.5;
     float patrolY2 = 8.5;
+    object ally = nil;
 
     on Hit(int damage)
     {
@@ -38,10 +39,24 @@ script Enemy
                 go Chase;
             }
         }
+
+        on Alert(object from)
+        {
+            Log("경보 수신: {0}", from);
+            go Chase;
+        }
     }
 
     state Chase
     {
+        enter
+        {
+            if (IsAlive(ally))
+            {
+                SendTo(ally, "Alert", self);
+            }
+        }
+
         update
         {
             if (IsWithin(PlayerDist, attackRange))

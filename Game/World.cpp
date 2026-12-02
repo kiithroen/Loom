@@ -128,6 +128,30 @@ void World::RegisterHost() {
         enemy->chaseVy = 0.0f;
     });
 
+    host_.Bind("IsAlive", [this](loom::ObjectHandle target) -> bool {
+        return scheduler_ && scheduler_->IsAlive(target);
+    });
+    host_.Add({
+        "SendTo",
+        {loom::HostType::Object, loom::HostType::String, loom::HostType::Any},
+        true,
+        loom::HostType::Bool,
+        [this](loom::HostCall& call) -> std::optional<std::string> {
+            loom::ObjectHandle target = call.args[0].handle;
+            if (!scheduler_ || !scheduler_->IsAlive(target)) {
+                call.result = loom::Value::Bool(false);
+                return std::nullopt;
+            }
+            loom::SendResult result =
+                scheduler_->SendEvent(target, *call.args[1].string, call.args.subspan(2));
+            if (result.status == loom::SendStatus::Error) {
+                return result.error;
+            }
+            call.result = loom::Value::Bool(result.status == loom::SendStatus::Queued);
+            return std::nullopt;
+        },
+    });
+
     loom::HostFunction logFn{
         "Log",
         {loom::HostType::String, loom::HostType::Any},
@@ -309,20 +333,20 @@ void World::Reset() {
         {"patrolY1", loom::Value::Float(3.5)},
         {"patrolY2", loom::Value::Float(8.5)},
     }};
-    const std::array<loom::FieldInit, 5> enemy1Fields = {{
-        {"patrolX", loom::Value::Float(13.5)},
-        {"patrolY1", loom::Value::Float(1.5)},
-        {"patrolY2", loom::Value::Float(4.5)},
-        {"patrolSpeed", loom::Value::Float(3.0)},
-        {"aggroRange", loom::Value::Float(3.5)},
-    }};
-
     auto spawn0 = scheduler_->SpawnScript("Enemy", enemy0Fields);
     enemies_[0].instance = spawn0.instance;
     if (!spawn0.Ok()) {
         runtimeErrors_.push_back({1, 1, spawn0.error});
     }
 
+    const std::array<loom::FieldInit, 6> enemy1Fields = {{
+        {"patrolX", loom::Value::Float(13.5)},
+        {"patrolY1", loom::Value::Float(1.5)},
+        {"patrolY2", loom::Value::Float(4.5)},
+        {"patrolSpeed", loom::Value::Float(3.0)},
+        {"aggroRange", loom::Value::Float(3.5)},
+        {"ally", loom::Value::Handle(scheduler_->HandleOf(enemies_[0].instance))},
+    }};
     auto spawn1 = scheduler_->SpawnScript("Enemy", enemy1Fields);
     enemies_[1].instance = spawn1.instance;
     if (!spawn1.Ok()) {

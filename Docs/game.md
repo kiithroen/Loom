@@ -26,9 +26,11 @@ Loom 으로 스크립트를 짜는 탑다운 실시간 액션 로그라이크다
 | `SetTelegraph(on)` | 함수 | 공격 예고 표시를 켜고 끈다 |
 | `MeleeAttack(range, damage)` | 함수 | 사거리 안에 플레이어가 있으면 피해를 준다 |
 | `SetDead()` | 함수 | 적을 사망 상태로 표시한다 |
+| `IsAlive(object)` | 함수 | 대상 오브젝트 핸들이 아직 살아 있는지 돌려준다 |
+| `SendTo(object, fmt, ...)` | 함수 | 대상 오브젝트에 이벤트를 보낸다. 대상이 사라졌으면 `false` |
 | `Log(fmt, ...)` | 함수 | 하단 로그 줄에 포맷된 메시지를 남긴다 |
 
-`World::Reset()` 은 `Enemy` 인스턴스 2개를 만들고, `SpawnScript("Enemy", fields)` 로 각 적의 순찰 좌표(`patrolX`, `patrolY1`, `patrolY2`), 순찰 속도(`patrolSpeed`), 감지 거리(`aggroRange`)를 다르게 넘긴다.
+`World::Reset()` 은 `Enemy` 인스턴스 2개를 만들고, `SpawnScript("Enemy", fields)` 로 각 적의 순찰 좌표(`patrolX`, `patrolY1`, `patrolY2`), 순찰 속도(`patrolSpeed`), 감지 거리(`aggroRange`), 동료 핸들(`ally`)을 다르게 넘긴다.
 
 ## 조작
 

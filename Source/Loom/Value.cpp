@@ -21,6 +21,7 @@ const char* TypeName(ValueType type) {
         case ValueType::Int: return "int";
         case ValueType::Float: return "float";
         case ValueType::String: return "string";
+        case ValueType::Handle: return "object";
     }
     return "?";
 }
@@ -54,6 +55,8 @@ std::string ToDisplayString(const Value& value) {
         case ValueType::Int: return std::to_string(value.integer);
         case ValueType::Float: return FormatFloat(value.number);
         case ValueType::String: return *value.string;
+        case ValueType::Handle:
+            return value.handle.IsValid() ? std::format("#{}:{}", value.handle.id, value.handle.generation) : "nil";
     }
     return "?";
 }
@@ -69,6 +72,12 @@ bool ValuesEqual(const Value& a, const Value& b) {
         }
         return a.AsDouble() == b.AsDouble();
     }
+    if (a.type == ValueType::Handle && b.type == ValueType::Nil) {
+        return !a.handle.IsValid();
+    }
+    if (a.type == ValueType::Nil && b.type == ValueType::Handle) {
+        return !b.handle.IsValid();
+    }
     if (a.type != b.type) {
         return false;
     }
@@ -76,6 +85,7 @@ bool ValuesEqual(const Value& a, const Value& b) {
         case ValueType::Nil: return true;
         case ValueType::Bool: return a.boolean == b.boolean;
         case ValueType::String: return a.string == b.string;
+        case ValueType::Handle: return a.handle == b.handle;
         default: return false;
     }
 }

@@ -250,6 +250,7 @@ TrackState Track::Resume(const Host& host, StringPool& strings) {
                 const HostFunction& function = host.At(GetC(i));
                 HostCall call{std::span<const Value>(R + a, GetB(i)), Value::Nil(), strings};
                 call.self = owner_.instance;
+                call.selfHandle = owner_.handle;
                 error = function.callback(call);
                 if (error) {
                     break;
@@ -292,6 +293,7 @@ TrackState Track::Resume(const Host& host, StringPool& strings) {
             // 스크립트 인스턴스의 필드. 핸들러와 그 트랙 블록에만 나온다(컴파일러가 보장한다)
             case Op::GetF: R[a] = (*owner_.fields)[GetB(i)]; break;
             case Op::SetF: (*owner_.fields)[a] = R[GetB(i)]; break;
+            case Op::Self: R[a] = Value::Handle(owner_.handle); break;
             // 상태 바꾸기는 스케줄러가 한다(이 트랙을 포함해 인스턴스의 트랙을 끊고 exit → enter)
             case Op::Go:
                 if (mode_ == TrackMode::Exit || mode_ == TrackMode::Condition) {

@@ -8,7 +8,17 @@
 
 namespace loom {
 
-enum class ValueType : uint8_t { Nil, Bool, Int, Float, String };
+enum class ValueType : uint8_t { Nil, Bool, Int, Float, String, Handle };
+
+// 스크립트 인스턴스 핸들. 슬롯 번호(id) + 세대 번호(generation). generation == 0 이면 빈 핸들(nil)
+struct ObjectHandle {
+    uint32_t id = 0;
+    uint32_t generation = 0;
+
+    bool IsValid() const { return generation != 0; }
+    static constexpr ObjectHandle Null() { return {}; }
+    bool operator==(const ObjectHandle&) const = default;
+};
 
 // VM 의 값 하나. 종류 표시(tag) + 8바이트 공용체라서 16바이트다.
 // 힙에 따로 사는 것은 문자열뿐이고, 그것도 StringPool 이 들고 있어 값은 포인터만 가진다.
@@ -20,6 +30,7 @@ struct Value {
         double number;
         bool boolean;
         const std::string* string;
+        ObjectHandle handle;
     };
 
     static Value Nil() { return {}; }
@@ -27,6 +38,7 @@ struct Value {
     static Value Int(int64_t i) { Value v; v.type = ValueType::Int; v.integer = i; return v; }
     static Value Float(double f) { Value v; v.type = ValueType::Float; v.number = f; return v; }
     static Value String(const std::string* s) { Value v; v.type = ValueType::String; v.string = s; return v; }
+    static Value Handle(ObjectHandle h) { Value v; v.type = ValueType::Handle; v.handle = h; return v; }
 
     bool IsNumber() const { return type == ValueType::Int || type == ValueType::Float; }
     double AsDouble() const { return type == ValueType::Int ? static_cast<double>(integer) : number; }

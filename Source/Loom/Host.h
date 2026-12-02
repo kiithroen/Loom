@@ -17,7 +17,7 @@ namespace loom {
 
 // 호스트 함수의 인자·반환 타입. Any 는 아무 값이나다. 스크립트에는 없고 호스트 함수의 인자에만 쓴다(출력·포맷처럼 C++ 이 직접 다루는 것).
 // 돌려주는 값은 타입이 정해져야 한다. 스크립트의 모든 식은 컴파일 타임에 타입이 정해진다
-enum class HostType { Bool, Int, Float, String, Any };
+enum class HostType { Bool, Int, Float, String, Object, Any };
 
 // 멈춘 호스트 함수가 끝났는지 묻는다. 끝났으면 result 에 돌려줄 값을 쓰고 true 를 돌려준다.
 // 스케줄러가 틱마다(한 틱에 여러 번일 수도 있다) 부르므로 묻기만 하고 월드를 바꾸지 않는다
@@ -38,11 +38,13 @@ struct HostCall {
     // 부른 트랙이 속한 스크립트 인스턴스(Scheduler::SpawnScript 가 돌려준 번호). 스크립트 밖(main)이면 -1.
     // 호스트는 이것으로 "어느 게임 오브젝트의 일인가" 를 안다(수신자를 안 적은 Health 는 스크립트가 붙은 오브젝트의 것이다)
     int self = -1;
+    ObjectHandle selfHandle;
 };
 
-// Bind·Property 콜백의 첫 인자로 적으면 부른 트랙의 스크립트 인스턴스 번호(call.self)를 받는다
+// Bind·Property 콜백의 첫 인자로 적으면 부른 트랙의 스크립트 인스턴스 번호(call.self)와 핸들(call.selfHandle)을 받는다
 struct HostSelf {
     int id = -1;
+    ObjectHandle handle;
 };
 
 // 실패하면 오류 메시지를 돌려준다. 그 호출 자리의 런타임 오류가 된다
@@ -118,6 +120,8 @@ constexpr HostType TypeOf() {
         return HostType::Float;
     } else if constexpr (std::is_same_v<T, std::string_view> || std::is_same_v<T, std::string>) {
         return HostType::String;
+    } else if constexpr (std::is_same_v<T, ObjectHandle>) {
+        return HostType::Object;
     } else if constexpr (std::is_same_v<T, Value>) {
         return HostType::Any;
     } else {
@@ -136,6 +140,8 @@ T FromValue(const Value& value) {
         return value.number;
     } else if constexpr (std::is_same_v<T, std::string_view> || std::is_same_v<T, std::string>) {
         return *value.string;
+    } else if constexpr (std::is_same_v<T, ObjectHandle>) {
+        return value.handle;
     } else {
         return value;
     }
@@ -150,6 +156,8 @@ Value ToValue(T&& result, StringPool& strings) {
         return Value::Int(result);
     } else if constexpr (std::is_same_v<U, double>) {
         return Value::Float(result);
+    } else if constexpr (std::is_same_v<U, ObjectHandle>) {
+        return Value::Handle(result);
     } else {
         return Value::String(strings.Intern(result));
     }
@@ -158,7 +166,7 @@ Value ToValue(T&& result, StringPool& strings) {
 template <typename F, typename Args, bool HasSelf, size_t... I>
 auto Invoke(F& function, const HostCall& call, std::index_sequence<I...>) {
     if constexpr (HasSelf) {
-        return function(HostSelf{call.self}, FromValue<std::tuple_element_t<I + 1, Args>>(call.args[I])...);
+        return function(HostSelf{call.self, call.selfHandle}, FromValue<std::tuple_element_t<I + 1, Args>>(call.args[I])...);
     } else {
         return function(FromValue<std::tuple_element_t<I, Args>>(call.args[I])...);
     }
