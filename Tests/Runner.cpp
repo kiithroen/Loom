@@ -558,6 +558,16 @@ static bool TestGameEnemyScript(std::string& reason) {
         reason = "enemies did not stay on their patrolX";
         return false;
     }
+    // Enemy 가 없는 모듈로 리로드하면 실패하고, 돌던 모듈과 적 인스턴스는 그대로 남는다
+    if (world.LoadSource("script Other { initial state A { enter { } } }", err) || err != "Enemy 스크립트가 없다") {
+        reason = "Enemy 없는 리로드가 거부되지 않았다: " + err;
+        return false;
+    }
+    world.Step({});
+    if (world.EnemyStateName(0) != "Patrol" || world.EnemyStateName(1) != "Patrol") {
+        reason = "리로드 실패 뒤 적 인스턴스가 사라졌다";
+        return false;
+    }
 
     // 2. 플레이어가 오른쪽으로 접근 -> Chase 전환, WaitMoveTo 취소
     for (int i = 0; i < 180 && world.EnemyStateName() == "Patrol"; ++i) {
@@ -1188,6 +1198,41 @@ bool TestFrameworkRuntime(std::string& reason) {
     rt.Tick();
     if (ticks != 2) {
         reason = "ScriptRuntime 바이트코드 틱 실행 실패";
+        return false;
+    }
+
+    // 모듈 검사가 거부하면 돌던 모듈·스케줄러를 그대로 둔다
+    rt.SetModuleCheck([](const loom::Module& m) -> std::optional<std::string> {
+        return m.FindScript("S") < 0 ? std::optional<std::string>("S 가 없다") : std::nullopt;
+    });
+    const loom::Module* before = rt.Module();
+    if (rt.LoadSource("script T { initial state A { enter { } } }", err) || err != "S 가 없다" ||
+        rt.Module() != before) {
+        reason = "모듈 검사 거부 뒤 모듈이 바뀌었다: " + err;
+        return false;
+    }
+
+    // 리로드·스케줄러 재생성은 옛 스케줄러에서 멈춘 호스트 함수의 onCancel 을 부른다
+    framework::ScriptRuntime waitRt;
+    int cancelled = 0;
+    waitRt.Host().BindWait("WaitForever", [&cancelled]() -> loom::WaitResult<> {
+        return loom::WaitResult<>::Pending([]() { return false; }, [&cancelled]() { cancelled++; });
+    });
+    const char* waitSource = "script S { initial state A { enter { WaitForever(); } } }";
+    if (!waitRt.LoadSource(waitSource, err)) {
+        reason = "WaitForever 스크립트 로드 실패: " + err;
+        return false;
+    }
+    waitRt.Scheduler()->SpawnScript("S");
+    waitRt.Tick();
+    if (!waitRt.LoadSource(waitSource, err) || cancelled != 1) {
+        reason = std::format("리로드가 대기를 취소하지 않았다(취소 {}회)", cancelled);
+        return false;
+    }
+    waitRt.Scheduler()->SpawnScript("S");
+    waitRt.Tick();
+    if (!waitRt.ResetScheduler() || cancelled != 2) {
+        reason = std::format("ResetScheduler 가 대기를 취소하지 않았다(취소 {}회)", cancelled);
         return false;
     }
     return true;

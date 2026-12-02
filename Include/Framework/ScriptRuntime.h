@@ -2,7 +2,9 @@
 
 #include <cstdint>
 #include <filesystem>
+#include <functional>
 #include <memory>
+#include <optional>
 #include <span>
 #include <string>
 #include <string_view>
@@ -20,11 +22,17 @@ namespace framework {
 // Loom 모듈 컴파일/역직렬화와 스케줄러·오류 수집을 묶은 헤드리스 스크립트 런타임
 class ScriptRuntime {
 public:
+    // 새 모듈을 쓰기 전에 부르는 검사. 오류 메시지를 돌려주면 그 모듈을 버리고 지금 모듈·스케줄러를 그대로 둔다
+    using ModuleCheck = std::function<std::optional<std::string>(const loom::Module&)>;
+    void SetModuleCheck(ModuleCheck check) { moduleCheck_ = std::move(check); }
+
+    // Load* 는 실패하면 지금 모듈·스케줄러를 그대로 둔다. 성공하면 옛 스케줄러의 트랙을 끊고(KillAll) 바꾼다
     bool LoadSource(std::string_view source, std::string& error, int tickRate = 60);
     bool LoadUnits(std::span<const loom::SourceUnit> units, std::string& error, int tickRate = 60);
     bool LoadDirectory(const std::filesystem::path& dir, std::string& error, int tickRate = 60);
     bool LoadBytecode(std::span<const uint8_t> bytes, std::string& error);
 
+    // 같은 모듈로 스케줄러를 새로 만든다. 옛 스케줄러의 트랙은 끊는다(KillAll)
     bool ResetScheduler(std::string* error = nullptr);
     void Tick();
 
@@ -43,6 +51,7 @@ private:
     static std::string FormatDiagnostics(const std::vector<loom::Diagnostic>& diagnostics);
     bool ActivateModule(std::unique_ptr<loom::Module> nextModule, std::string& error);
 
+    ModuleCheck moduleCheck_;
     loom::Host host_;
     loom::StringPool strings_;
     std::unique_ptr<loom::Module> module_;

@@ -45,6 +45,13 @@ float Distance(float ax, float ay, float bx, float by) {
 
 World::World() {
     RegisterHost();
+    // Enemy 스크립트가 없는 모듈은 쓰지 않는다. 리로드가 실패하면 돌던 모듈·스케줄러를 그대로 둔다
+    runtime_.SetModuleCheck([](const loom::Module& module) -> std::optional<std::string> {
+        if (module.FindScript("Enemy") < 0) {
+            return "Enemy 스크립트가 없다";
+        }
+        return std::nullopt;
+    });
     ResetEntities();
 }
 
@@ -213,20 +220,12 @@ bool World::LoadScripts(const std::filesystem::path& dir, std::string& error) {
     if (!runtime_.LoadDirectory(dir, error, kTickRate)) {
         return false;
     }
-    if (runtime_.Module()->FindScript("Enemy") < 0) {
-        error = "Enemy 스크립트가 없다";
-        return false;
-    }
     Reset();
     return true;
 }
 
 bool World::LoadUnits(std::span<const loom::SourceUnit> units, std::string& error) {
     if (!runtime_.LoadUnits(units, error, kTickRate)) {
-        return false;
-    }
-    if (runtime_.Module()->FindScript("Enemy") < 0) {
-        error = "Enemy 스크립트가 없다";
         return false;
     }
     Reset();
@@ -237,20 +236,12 @@ bool World::LoadSource(std::string_view source, std::string& error) {
     if (!runtime_.LoadSource(source, error, kTickRate)) {
         return false;
     }
-    if (runtime_.Module()->FindScript("Enemy") < 0) {
-        error = "Enemy 스크립트가 없다";
-        return false;
-    }
     Reset();
     return true;
 }
 
 bool World::LoadBytecode(std::span<const uint8_t> bytes, std::string& error) {
     if (!runtime_.LoadBytecode(bytes, error)) {
-        return false;
-    }
-    if (runtime_.Module()->FindScript("Enemy") < 0) {
-        error = "Enemy 스크립트가 없다";
         return false;
     }
     Reset();

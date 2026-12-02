@@ -19,14 +19,24 @@ std::string ScriptRuntime::FormatDiagnostics(const std::vector<loom::Diagnostic>
 }
 
 bool ScriptRuntime::ActivateModule(std::unique_ptr<loom::Module> nextModule, std::string& error) {
+    if (moduleCheck_) {
+        if (std::optional<std::string> rejected = moduleCheck_(*nextModule)) {
+            error = std::move(*rejected);
+            return false;
+        }
+    }
     std::string schedError;
     auto nextScheduler = loom::Scheduler::Create(*nextModule, host_, strings_, &schedError);
     if (!nextScheduler) {
         error = std::move(schedError);
         return false;
     }
-    module_ = std::move(nextModule);
+    // 옛 스케줄러를 먼저 끊고 버린다. 그것이 가리키는 옛 모듈은 그 뒤에 버린다
+    if (scheduler_) {
+        scheduler_->KillAll();
+    }
     scheduler_ = std::move(nextScheduler);
+    module_ = std::move(nextModule);
     runtimeErrors_.clear();
     return true;
 }
@@ -105,6 +115,9 @@ bool ScriptRuntime::LoadBytecode(std::span<const uint8_t> bytes, std::string& er
 
 bool ScriptRuntime::ResetScheduler(std::string* error) {
     runtimeErrors_.clear();
+    if (scheduler_) {
+        scheduler_->KillAll();
+    }
     if (!module_) {
         scheduler_.reset();
         return true;

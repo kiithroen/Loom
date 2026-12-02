@@ -58,6 +58,9 @@ public:
     // 인스턴스를 파괴한다. 이미 파괴됐거나 없는 번호면 false. 돌던 트랙과 대기 이벤트를 끊고 지금 상태의 exit 를 돌린다
     bool Despawn(int instance);
     bool Despawn(ObjectHandle handle);
+    // 모든 트랙을 끊는다. 멈춘 호스트 함수의 onCancel 을 부르고 exit 는 돌리지 않는다.
+    // 스케줄러를 버리거나 바꾸기 전에 부른다(소멸자는 onCancel 을 부르지 않는다)
+    void KillAll();
     bool IsAlive(int instance) const;
     bool IsAlive(ObjectHandle handle) const;
     ObjectHandle HandleOf(int instance) const;

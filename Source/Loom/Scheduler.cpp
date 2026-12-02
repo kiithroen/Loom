@@ -180,6 +180,12 @@ void Scheduler::Kill(Entry& entry) {
     entry.track.CancelHostWait();
 }
 
+void Scheduler::KillAll() {
+    for (Entry& entry : tracks_) {
+        Kill(entry);
+    }
+}
+
 bool Scheduler::Despawn(int instance) {
     if (!IsAlive(instance)) {
         return false;
