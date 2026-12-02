@@ -7,11 +7,69 @@ namespace loom {
 const std::string* StringPool::Intern(std::string_view text) {
     auto found = index_.find(text);
     if (found != index_.end()) {
-        return found->second;
+        Entry* entry = found->second;
+        if (!entry->pinned) {
+            entry->pinned = true;
+            entry->marked = false;
+            byPtr_.erase(&entry->text);
+            dynamicCount_--;
+        }
+        return &entry->text;
     }
-    const std::string* stored = &storage_.emplace_back(text);
-    index_.emplace(*stored, stored);  // 키도 저장된 문자열을 가리킨다
-    return stored;
+    entries_.push_back({std::string(text), true, false});
+    Entry* entry = &entries_.back();
+    index_.emplace(entry->text, entry);
+    return &entry->text;
+}
+
+const std::string* StringPool::InternDynamic(std::string_view text) {
+    auto found = index_.find(text);
+    if (found != index_.end()) {
+        return &found->second->text;
+    }
+    entries_.push_back({std::string(text), false, false});
+    Entry* entry = &entries_.back();
+    index_.emplace(entry->text, entry);
+    byPtr_.emplace(&entry->text, entry);
+    dynamicCount_++;
+    return &entry->text;
+}
+
+void StringPool::Mark(const std::string* ptr) {
+    if (!ptr) {
+        return;
+    }
+    auto found = byPtr_.find(ptr);
+    if (found != byPtr_.end()) {
+        found->second->marked = true;
+    }
+}
+
+void StringPool::MarkValue(const Value& value) {
+    if (value.type == ValueType::String) {
+        Mark(value.string);
+    }
+}
+
+size_t StringPool::Sweep() {
+    size_t freed = 0;
+    for (auto it = entries_.begin(); it != entries_.end();) {
+        if (it->pinned) {
+            ++it;
+            continue;
+        }
+        if (it->marked) {
+            it->marked = false;
+            ++it;
+            continue;
+        }
+        index_.erase(it->text);
+        byPtr_.erase(&it->text);
+        it = entries_.erase(it);
+        dynamicCount_--;
+        freed++;
+    }
+    return freed;
 }
 
 const char* TypeName(ValueType type) {

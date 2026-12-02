@@ -819,6 +819,101 @@ int Run(int argc, char** argv) {
     if (update) {
         return 0;
     }
+    auto TestStringGc = [](std::string& reason) -> bool {
+        loom::Host host;
+        loom::StringPool strings;
+        int seq = 0;
+        std::string lastLog;
+        host.Bind("MakeDyn", [&seq]() -> std::string { return std::format("dyn_{}", ++seq); });
+        host.Bind("TakeStr", [&lastLog](std::string_view s) { lastLog = std::string(s); });
+
+        const char* source = R"(
+            script Box {
+                string saved = "";
+                initial state Idle {
+                    on SetSaved(string s) { saved = s; }
+                    on ReadSaved { TakeStr(saved); }
+                }
+            }
+            string keep = MakeDyn();
+            string temp = MakeDyn();
+            temp = "pinned";
+            wait 1;
+            TakeStr(keep);
+        )";
+        loom::Parser parser(loom::Lex(source));
+        auto program = parser.Program();
+        if (!parser.Diagnostics().empty()) {
+            reason = "파싱 실패";
+            return false;
+        }
+        loom::CompileResult compiled = loom::CompileProgram(program, strings, host);
+        if (!compiled.module) {
+            reason = "컴파일 실패";
+            return false;
+        }
+
+        // 1. 상수는 회수되지 않고, 도달 가능한 동적 문자열만 남는다
+        {
+            loom::Scheduler sched(*compiled.module, host, strings);
+            sched.SetGcThreshold(0);  // 수동 GC 검증
+            int box = sched.SpawnScript("Box");
+            int main = sched.Spawn(0);
+            sched.Tick();  // 틱 0: keep=dyn_1, temp=dyn_2 -> temp="pinned", wait 1
+            if (strings.DynamicCount() != 2) {
+                reason = std::format("틱 0 후 DynamicCount 기대 2, 실제 {}", strings.DynamicCount());
+                return false;
+            }
+            size_t freed = sched.CollectGarbage();
+            if (freed != 1 || strings.DynamicCount() != 1) {
+                reason = std::format("수동 GC 후 기대 freed=1/dyn=1, 실제 {}/{}", freed, strings.DynamicCount());
+                return false;
+            }
+            // 2. 대기 중인 이벤트 인자 보존 확인
+            const std::string* evStr = strings.InternDynamic("event_arg");
+            loom::Value evVal = loom::Value::String(evStr);
+            sched.SendEvent(box, "SetSaved", std::span<const loom::Value>(&evVal, 1));
+            sched.CollectGarbage();  // 큐에 있는 event_arg 는 살아있어야 함
+            if (strings.DynamicCount() != 2) {
+                reason = std::format("이벤트 큐 보존 실패: DynamicCount={}", strings.DynamicCount());
+                return false;
+            }
+            sched.Tick();  // 틱 1: SetSaved 실행, main 끝남
+            if (lastLog != "dyn_1") {
+                reason = std::format("keep 복원 실패: {}", lastLog);
+                return false;
+            }
+            sched.SendEvent(box, "ReadSaved", {});
+            sched.Tick();
+            if (lastLog != "event_arg") {
+                reason = std::format("필드 저장 실패: {}", lastLog);
+                return false;
+            }
+            // 3. Despawn 후 필드 문자열 회수
+            sched.Despawn(box);
+            sched.CollectGarbage();
+            if (strings.DynamicCount() != 0) {
+                reason = std::format("Despawn 후 회수 실패: DynamicCount={}", strings.DynamicCount());
+                return false;
+            }
+            (void)main;
+        }
+
+        // 4. 임계치 기반 자동 GC 확인
+        {
+            loom::Scheduler sched(*compiled.module, host, strings);
+            sched.SetGcThreshold(3);
+            for (int i = 0; i < 6; i++) {
+                strings.InternDynamic(std::format("auto_{}", i));
+            }
+            sched.Tick();
+            if (strings.DynamicCount() != 0) {
+                reason = std::format("자동 GC 실패: DynamicCount={}", strings.DynamicCount());
+                return false;
+            }
+        }
+        return true;
+    };
     std::string apiReason;
     if (TestHostAndSchedulerApi(apiReason)) {
         std::printf("PASS   Api/host_and_scheduler\n");
@@ -856,6 +951,14 @@ int Run(int argc, char** argv) {
         passed++;
     } else {
         std::printf("FAIL   Api/multi_file (%s)\n", multiReason.c_str());
+        failed++;
+    }
+    std::string gcReason;
+    if (TestStringGc(gcReason)) {
+        std::printf("PASS   Api/string_gc\n");
+        passed++;
+    } else {
+        std::printf("FAIL   Api/string_gc (%s)\n", gcReason.c_str());
         failed++;
     }
     std::string gameReason;

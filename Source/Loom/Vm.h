@@ -85,6 +85,7 @@ public:
     // 걸린 watch 의 조건을 바깥 것부터 본다. 참인 것이 있으면 그 watch 를 건 자리까지 되감고(Ready) true 를 돌려준다.
     // 조건이 런타임 오류면 이 트랙이 Failed 가 되고 true 를 돌려준다
     bool CheckWatches(const Host& host, StringPool& strings);
+    void MarkStrings(StringPool& strings) const;
 
 private:
     // 부르는 중인 함수 하나. 레지스터는 값 스택의 base 부터 maxRegisters 칸이다(레지스터 창)

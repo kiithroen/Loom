@@ -166,7 +166,7 @@ Value ToValue(T&& result, StringPool& strings) {
     } else if constexpr (std::is_same_v<U, loom::Vec2>) {
         return Value::Vec2(result);
     } else {
-        return Value::String(strings.Intern(result));
+        return Value::String(strings.InternDynamic(result));
     }
 }
 

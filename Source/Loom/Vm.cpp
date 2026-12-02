@@ -68,6 +68,13 @@ bool Track::PollHostWait() {
     return true;
 }
 
+void Track::MarkStrings(StringPool& strings) const {
+    for (const Value& v : stack_) {
+        strings.MarkValue(v);
+    }
+    strings.MarkValue(result_);
+}
+
 void Track::CancelHostWait() {
     hostWait_ = nullptr;
     if (HostCancel cancel = std::exchange(hostCancel_, nullptr)) {

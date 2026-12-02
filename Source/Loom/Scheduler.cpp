@@ -431,7 +431,33 @@ void Scheduler::Tick() {
         first = false;
     }
     Sweep();
+    if (gcThreshold_ > 0 && strings_.DynamicCount() >= gcThreshold_) {
+        CollectGarbage();
+    }
     now_++;
+}
+
+size_t Scheduler::CollectGarbage() {
+    for (const Entry& entry : tracks_) {
+        loom::TrackState st = entry.track.State();
+        if (!entry.killed && st != loom::TrackState::Finished && st != loom::TrackState::Failed) {
+            entry.track.MarkStrings(strings_);
+        }
+    }
+    for (const Slot& slot : instances_) {
+        if (!slot.instance || !slot.instance->alive) {
+            continue;
+        }
+        for (const Value& field : slot.instance->fields) {
+            strings_.MarkValue(field);
+        }
+    }
+    for (const PendingEvent& event : events_) {
+        for (const Value& arg : event.args) {
+            strings_.MarkValue(arg);
+        }
+    }
+    return strings_.Sweep();
 }
 
 // watch 가 걸린 트랙의 조건을 본다. 끊겼으면 이 틱에 바로 이어 돌게 하고, 조건이 오류면 오류로 끝낸다. 둘 중 하나면 true

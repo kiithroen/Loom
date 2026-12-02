@@ -1,7 +1,7 @@
 #pragma once
 
 #include <cstdint>
-#include <deque>
+#include <list>
 #include <string>
 #include <string_view>
 #include <unordered_map>
@@ -58,7 +58,7 @@ struct Value {
 static_assert(sizeof(Value) == 16);
 
 // 문자열 인터닝. 같은 내용의 문자열은 한 번만 저장하고 같은 포인터를 돌려준다.
-// 그래서 문자열 비교가 포인터 비교 한 번이다. 들어오는 문자열이 정해진 집합뿐이라 지우지 않는다(GC 가 없다)
+// 그래서 문자열 비교가 포인터 비교 한 번이다. 상수는 영구(pinned)로 두고, 실행 중 생긴 동적 문자열만 표시-청소 GC 로 회수한다
 class StringPool {
 public:
     StringPool() = default;
@@ -66,10 +66,25 @@ public:
     StringPool& operator=(const StringPool&) = delete;
 
     const std::string* Intern(std::string_view text);
+    const std::string* InternDynamic(std::string_view text);
+    void Mark(const std::string* ptr);
+    void MarkValue(const Value& value);
+    size_t Sweep();
+
+    size_t DynamicCount() const { return dynamicCount_; }
+    size_t TotalCount() const { return entries_.size(); }
 
 private:
-    std::deque<std::string> storage_;  // deque 는 뒤에 더해도 기존 원소의 주소가 그대로다
-    std::unordered_map<std::string_view, const std::string*> index_;
+    struct Entry {
+        std::string text;
+        bool pinned = false;
+        bool marked = false;
+    };
+
+    std::list<Entry> entries_;
+    std::unordered_map<std::string_view, Entry*> index_;
+    std::unordered_map<const std::string*, Entry*> byPtr_;
+    size_t dynamicCount_ = 0;
 };
 
 const char* TypeName(ValueType type);

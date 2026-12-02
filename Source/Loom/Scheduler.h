@@ -88,6 +88,10 @@ public:
     const Track& At(int id) const;
     int Size() const { return static_cast<int>(tracks_.size()); }  // 현재 보관 중인 트랙 수(살아 있는 트랙 + Spawn 으로 띄운 트랙)
 
+    size_t CollectGarbage();
+    void SetGcThreshold(size_t threshold) { gcThreshold_ = threshold; }
+    size_t GcThreshold() const { return gcThreshold_; }
+
 private:
     struct Entry {
         int id = 0;
@@ -156,6 +160,7 @@ private:
     int despawnDepth_ = 0;  // Despawn 이 겹친 깊이(exit 안에서 또 Despawn). 가장 바깥 Despawn 만 틱 밖에서 Sweep 한다
     int64_t now_ = 0;
     int64_t budget_ = kDefaultInstructionBudget;
+    size_t gcThreshold_ = 256;
 };
 
 }  // namespace loom
