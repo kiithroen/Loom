@@ -1,0 +1,28 @@
+레지스터 1, 상수 3
+0000  12:11  LOADK     r0 k0       ; 0
+0001  12:6   CALLHOST  r0 h59      ; print
+0002  13:7   LOADK     r0 k1       ; 16
+0003  13:6   CALLHOST  r0 h59      ; print
+0004  14:18  LOADK     r0 k2       ; 7
+0005  14:13  CALL      r0 f1       ; ToCode
+0006  14:6   CALLHOST  r0 h59      ; print
+0007  14:1   LOADNIL   r0
+0008  14:1   RETURN    r0
+== 함수 f1 ToCode(인자 1)
+레지스터 3, 상수 5
+0000  5:13   MOVE      r1 r0
+0001  6:18   LOADK     r2 k0       ; 0
+0002  6:18   EQ        r2 r1 r2
+0003  6:18   JMPT      r2 -> 0008
+0004  7:18   LOADK     r2 k1       ; 7
+0005  7:18   EQ        r2 r1 r2
+0006  7:18   JMPT      r2 -> 0010
+0007  5:5    JMP       -> 0012
+0008  6:29   LOADK     r1 k2       ; 10
+0009  6:22   RETURN    r1
+0010  7:32   LOADK     r1 k3       ; 20
+0011  7:25   RETURN    r1
+0012  8:25   LOADK     r1 k4       ; -1
+0013  8:18   RETURN    r1
+0014  4:5    LOADNIL   r1
+0015  4:5    RETURN    r1

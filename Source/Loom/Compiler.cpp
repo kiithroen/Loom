@@ -256,6 +256,21 @@ struct ConstInfo {
     int depth = 0;  // 지역 const 의 스코프 깊이
 };
 
+// 컴파일 타임 enum 하나(전역)
+struct EnumInfo {
+    std::string_view name;
+    std::vector<std::pair<std::string_view, int64_t>> members;
+
+    const int64_t* FindMember(std::string_view member) const {
+        for (const auto& [k, v] : members) {
+            if (k == member) {
+                return &v;
+            }
+        }
+        return nullptr;
+    }
+};
+
 // 스크립트 하나(컴파일하는 동안). 핸들러를 컴파일할 때 필드와 상태 이름을 여기서 찾는다
 struct ScriptContext {
     std::string_view name;
@@ -279,6 +294,16 @@ struct ModuleContext {
     std::vector<ConstInfo> constants;
     std::vector<std::unique_ptr<Proto>> extra;  // 트랙 블록과 핸들러. 함수들 뒤에 붙는다
     std::vector<std::string> files;
+    std::vector<EnumInfo> enums;
+
+    const EnumInfo* FindEnum(std::string_view name) const {
+        for (const EnumInfo& e : enums) {
+            if (e.name == name) {
+                return &e;
+            }
+        }
+        return nullptr;
+    }
 
     std::string FileName(int file) const {
         if (file >= 0 && file < static_cast<int>(files.size())) {
@@ -583,6 +608,41 @@ public:
         return result;
     }
 
+    EnumInfo EvalEnum(const Stmt& decl) {
+        bool savedFold = forceFold_;
+        forceFold_ = true;
+        EnumInfo info;
+        info.name = decl.name.text;
+        int64_t nextValue = 0;
+        for (const StmtPtr& member : decl.body) {
+            if (info.FindMember(member->name.text)) {
+                Fail(member->name, std::format("{} 에 이미 있는 멤버다: {}", info.name, member->name.text));
+                continue;
+            }
+            int64_t val = nextValue;
+            if (member->value) {
+                failed_ = false;
+                StaticType t = TypeOf(*member->value);
+                if (!failed_ && t != StaticType::Int) {
+                    Fail(member->value->token,
+                         std::format("enum 멤버 값은 int 여야 한다(받은 값: {})", StaticTypeName(t)));
+                }
+                std::optional<Value> c = failed_ ? std::nullopt : ConstantValue(*member->value);
+                if (!failed_ && !c) {
+                    Fail(member->value->token, "enum 멤버 값은 상수여야 한다");
+                }
+                if (!failed_ && c) {
+                    val = c->integer;
+                }
+                failed_ = false;
+            }
+            info.members.push_back({member->name.text, val});
+            nextValue = val + 1;
+        }
+        forceFold_ = savedFold;
+        return info;
+    }
+
     // 인자는 호출한 쪽이 r0 부터 차례로 넣어 둔다. 그 레지스터에 이름을 붙이는 것으로 인자 받기가 끝난다.
     // 인자 타입은 호출한 쪽이 검사했으므로(EmitArgument) 여기서는 검사하지 않는다
     std::unique_ptr<Proto> CompileFunction() {
@@ -643,6 +703,7 @@ private:
         bool pendingJoin = false;
         for (const StmtPtr& stmt : statements) {
             if (skipDecls && (stmt->kind == StmtKind::Function || stmt->kind == StmtKind::Script ||
+                              stmt->kind == StmtKind::Enum ||
                               (skipTopConst && stmt->kind == StmtKind::Const))) {
                 continue;
             }
@@ -857,6 +918,13 @@ private:
         return nullptr;
     }
 
+    const EnumInfo* FindEnumVisible(std::string_view name) const {
+        if (FindLocal(name) || FindField(name) || FindConst(name)) {
+            return nullptr;
+        }
+        return module_.FindEnum(name);
+    }
+
     // 지역 변수 이름인 식인가. 지역 변수는 레지스터에 있어 명령 없이 바로 피연산자가 된다(필드는 GETF 로 꺼내야 한다)
     bool IsLocalName(const Expr& e) const { return e.kind == ExprKind::Name && FindLocal(e.token.text); }
 
@@ -976,6 +1044,7 @@ private:
             case StmtKind::Emit: EmitStatement(s); return;
             case StmtKind::Signal: LOOM_UNREACHABLE("파서가 여기에 두지 않는다");
             case StmtKind::Script:
+            case StmtKind::Enum:
             case StmtKind::State:
             case StmtKind::Handler: LOOM_UNREACHABLE("파서가 여기에 두지 않는다");
             case StmtKind::Function: Fail(s.name, "함수는 맨 바깥에서만 선언할 수 있다");
@@ -1862,6 +1931,10 @@ private:
                 if (FindSignal(e.token.text) >= 0) {
                     Fail(e.token, std::format("시그널은 값이 아니다: {}", e.token.text));
                 }
+                if (FindEnumVisible(e.token.text)) {
+                    Fail(e.token, std::format("enum 이름은 단독으로 쓸 수 없다: {}", e.token.text));
+                    return StaticType::Int;
+                }
                 return Resolve(e.token).declared;
             case ExprKind::Unary: {
                 StaticType operand = TypeOf(*e.left);
@@ -1955,6 +2028,14 @@ private:
                 return type;
             }
             case ExprKind::Member: {
+                if (e.left->kind == ExprKind::Name) {
+                    if (const EnumInfo* en = FindEnumVisible(e.left->token.text)) {
+                        if (!en->FindMember(e.token.text)) {
+                            Fail(e.token, std::format("{} 에 없는 멤버다: {}", en->name, e.token.text));
+                        }
+                        return StaticType::Int;
+                    }
+                }
                 StaticType obj = TypeOf(*e.left);
                 std::string_view m = e.token.text;
                 if (obj == StaticType::Vec2) {
@@ -2137,6 +2218,14 @@ private:
                 }
             }
             case ExprKind::Member: {
+                if (e.left->kind == ExprKind::Name) {
+                    if (const EnumInfo* en = FindEnumVisible(e.left->token.text)) {
+                        if (const int64_t* val = en->FindMember(e.token.text)) {
+                            return Value::Int(*val);
+                        }
+                        return std::nullopt;
+                    }
+                }
                 if (!options_.foldConstants && !forceFold_) {
                     return std::nullopt;
                 }
@@ -2325,6 +2414,14 @@ private:
                 return;
             }
             case ExprKind::Member: {
+                if (e.left->kind == ExprKind::Name) {
+                    if (const EnumInfo* en = FindEnumVisible(e.left->token.text)) {
+                        if (const int64_t* val = en->FindMember(e.token.text)) {
+                            Emit(EncodeABx(Op::LoadK, target, Constant(Value::Int(*val), e.token)), e.token);
+                        }
+                        return;
+                    }
+                }
                 if (TypeOf(*e.left) == StaticType::Object) {
                     int index = module_.host.IndexOfObjectMember(e.token.text);
                     int mark = freeRegister_;
@@ -2667,9 +2764,9 @@ CompileResult CompileProgramWithFiles(const std::vector<StmtPtr>& program, std::
                                      DeclaredType(stmt->token.kind), isVoid, stmt.get()});
     }
 
-    // 전역 상수도 먼저 모은다. 스크립트와 함수에서 바로 쓸 수 있다
+    // 전역 상수와 enum 을 선언 순서대로 모은다. 스크립트와 함수에서 바로 쓸 수 있다
     for (const StmtPtr& stmt : program) {
-        if (stmt->kind != StmtKind::Const) {
+        if (stmt->kind != StmtKind::Const && stmt->kind != StmtKind::Enum) {
             continue;
         }
         const Token& name = stmt->name;
@@ -2680,12 +2777,19 @@ CompileResult CompileProgramWithFiles(const std::vector<StmtPtr>& program, std::
         for (const ConstInfo& c : context.constants) {
             duplicate |= c.name == name.text;
         }
+        for (const EnumInfo& en : context.enums) {
+            duplicate |= en.name == name.text;
+        }
         if (duplicate) {
             context.AddError(name, std::format("이미 있는 이름이다: {}", name.text));
             continue;
         }
-        Value val = Compiler(context, nullptr).EvalConst(*stmt);
-        context.constants.push_back({name.text, DeclaredType(stmt->token.kind), val, 0});
+        if (stmt->kind == StmtKind::Enum) {
+            context.enums.push_back(Compiler(context, nullptr).EvalEnum(*stmt));
+        } else {
+            Value val = Compiler(context, nullptr).EvalConst(*stmt);
+            context.constants.push_back({name.text, DeclaredType(stmt->token.kind), val, 0});
+        }
     }
 
     // 스크립트도 먼저 모은다. 이름, 필드, 상태 이름을 알아야 핸들러를 컴파일할 수 있다

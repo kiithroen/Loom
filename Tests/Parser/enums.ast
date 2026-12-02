@@ -1,0 +1,3 @@
+(enum Dir (Up) (Down 5) (Left) (Right))
+---
+(enum Sign (Neg (- 1)) (Zero) (Pos))

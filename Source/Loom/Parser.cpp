@@ -264,6 +264,7 @@ StmtPtr Parser::ParseStatement() {
         case TokenKind::KwWatch: return ParseWatch();
         case TokenKind::KwGo: return ParseGo();
         case TokenKind::KwEmit: return ParseNamed(StmtKind::Emit, "시그널 이름이");
+        case TokenKind::KwEnum: return ParseEnum(topLevel);
         case TokenKind::KwScript: return ParseScript(topLevel);
         case TokenKind::KwIf: return ParseIf();
         case TokenKind::KwWhile: return ParseWhile();
@@ -391,6 +392,37 @@ StmtPtr Parser::ParseReturn() {
     }
     Expect(TokenKind::Semicolon, "';' 가");
     return ret;
+}
+
+// enum 이름 { 멤버 [= 상수식], ... }. 맨 바깥에만 온다
+StmtPtr Parser::ParseEnum(bool topLevel) {
+    const Token& keyword = Advance();
+    if (!topLevel) {
+        Fail(keyword, "enum 은 맨 바깥에서만 선언할 수 있다");
+        return nullptr;
+    }
+    StmtPtr e = MakeStmt(StmtKind::Enum, keyword);
+    e->name = Expect(TokenKind::Identifier, "enum 이름이");
+    Expect(TokenKind::LeftBrace, "'{' 가");
+    if (Check(TokenKind::RightBrace)) {
+        Fail(Peek(), "enum 에는 멤버가 하나 이상 있어야 한다");
+        Advance();
+        return nullptr;
+    }
+    while (!Check(TokenKind::RightBrace) && !AtEnd()) {
+        const Token& memberName = Expect(TokenKind::Identifier, "enum 멤버 이름이");
+        StmtPtr member = MakeStmt(StmtKind::Const, memberName);
+        member->name = memberName;
+        if (Match(TokenKind::Equal)) {
+            member->value = ParseExpr(kNone);
+        }
+        e->body.push_back(std::move(member));
+        if (!Match(TokenKind::Comma)) {
+            break;
+        }
+    }
+    Expect(TokenKind::RightBrace, "'}' 가");
+    return e;
 }
 
 // script 이름 { 필드와 상태 }. 맨 바깥에만 온다. 멤버마다 오류를 복구한다(한 멤버의 오류가 스크립트 전체를 버리지 않게)

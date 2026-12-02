@@ -1,0 +1,15 @@
+enum Empty { }
+---
+enum Dup { A, A }
+---
+enum BadType { A = "hi" }
+---
+enum Dir { Up }
+int x = Dir;
+---
+enum Dir { Up }
+int x = Dir.Missing;
+---
+void F() {
+    enum Inner { A }
+}

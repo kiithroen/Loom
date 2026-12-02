@@ -244,6 +244,18 @@ void WriteStmt(const Stmt& s, std::string& out, int indent) {
             WriteChild(s.branch.get(), out, indent);
             out += ")";
             return;
+        case StmtKind::Enum:
+            out.append(indent, ' ');
+            out += "(enum " + std::string(s.name.text);
+            for (const StmtPtr& member : s.body) {
+                out += " (" + std::string(member->name.text);
+                if (member->value) {
+                    out += " " + ToSExpr(*member->value);
+                }
+                out += ")";
+            }
+            out += ")";
+            return;
         case StmtKind::Script:
             out += "(script ";
             out += s.name.text;

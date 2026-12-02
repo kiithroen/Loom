@@ -66,6 +66,7 @@ enum class StmtKind {
     Track,      // track { … }   나란히 도는 트랙 하나
     Function,   // int Add(int a, int b) { … }   맨 바깥에만 온다
     Script,     // script Gate { 필드… 함수… 상태… }   맨 바깥에만 온다
+    Enum,       // enum Dir { Up, Down = 5 }   맨 바깥에만 온다
     State,      // [initial] state Closed { 핸들러… }   스크립트 안에만 온다
     Handler,    // enter { … }  exit { … }  update { … }  on 이벤트(인자) { … }   상태 안에만 온다
     Go,         // go Open;   다른 상태로 간다

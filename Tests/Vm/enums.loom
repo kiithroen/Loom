@@ -1,0 +1,23 @@
+enum Dir { Up, Down = 5, Left, Right, }
+enum Signed { Neg = -2, Zero = 0, Pos }
+const int MASK = Dir.Left + 10;
+
+int ToCode(int d) {
+    switch (d) {
+        case Dir.Up: return 100;
+        case Dir.Down: return 200;
+        case Dir.Right: return 300;
+        default: return -1;
+    }
+}
+
+print(Dir.Up);
+print(Dir.Down);
+print(Dir.Left);
+print(Dir.Right);
+print(Signed.Neg);
+print(Signed.Zero);
+print(Signed.Pos);
+print(MASK);
+print(ToCode(Dir.Right));
+print(ToCode(Dir.Left));

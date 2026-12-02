@@ -1,0 +1,14 @@
+enum Dir { Up, Down = 5, Left, Right }
+const int OFFSET = Dir.Left + 10;
+
+int ToCode(int d) {
+    switch (d) {
+        case Dir.Up: return 10;
+        case Dir.Right: return 20;
+        default: return -1;
+    }
+}
+
+print(Dir.Up);
+print(OFFSET);
+print(ToCode(Dir.Right));
