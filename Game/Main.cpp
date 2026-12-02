@@ -37,6 +37,8 @@ int main() {
 
     constexpr float kFixedDt = 1.0f / static_cast<float>(game::kTickRate);
     float accumulator = 0.0f;
+    // 공격 입력은 고정 틱이 소비할 때까지 남겨 둔다. 프레임이 고정 틱보다 짧아 이번 프레임에 Step 이 돌지 않아도 입력을 잃지 않는다
+    bool attackQueued = false;
 
     while (!WindowShouldClose()) {
         if (IsKeyPressed(KEY_R)) {
@@ -56,12 +58,12 @@ int main() {
         if (IsKeyDown(KEY_D) || IsKeyDown(KEY_RIGHT)) input.moveX += 1.0f;
         if (IsKeyDown(KEY_W) || IsKeyDown(KEY_UP)) input.moveY -= 1.0f;
         if (IsKeyDown(KEY_S) || IsKeyDown(KEY_DOWN)) input.moveY += 1.0f;
-        bool attackPressed = IsKeyPressed(KEY_SPACE);
+        attackQueued = attackQueued || IsKeyPressed(KEY_SPACE);
 
         accumulator += GetFrameTime();
         while (accumulator >= kFixedDt) {
-            input.attack = attackPressed;
-            attackPressed = false;
+            input.attack = attackQueued;
+            attackQueued = false;
             world.Step(input);
             accumulator -= kFixedDt;
         }
