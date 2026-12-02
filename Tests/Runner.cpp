@@ -19,6 +19,7 @@
 #include "Loom/Lexer.h"
 #include "Loom/Parser.h"
 #include "Loom/Scheduler.h"
+#include "World.h"
 
 #ifdef _WIN32
 #define NOMINMAX
@@ -162,6 +163,106 @@ script Guard {
     return true;
 }
 
+static bool TestGameEnemyScript(std::string& reason) {
+    game::World world;
+    std::string err;
+    const fs::path scriptPath = fs::path(LOOM_GAME_DIR) / "Scripts" / "Enemy.loom";
+    if (!world.LoadScript(scriptPath, err)) {
+        reason = "LoadScript failed: " + err;
+        return false;
+    }
+
+    // 1. 초기 상태 Patrol, 순찰 이동 확인
+    if (world.EnemyStateName() != "Patrol") {
+        reason = "expected initial Patrol, got " + std::string(world.EnemyStateName());
+        return false;
+    }
+    const float startY = world.EnemyState().y;
+    for (int i = 0; i < 30; ++i) {
+        world.Step({});
+    }
+    if (world.EnemyState().y == startY) {
+        reason = "enemy did not move during Patrol";
+        return false;
+    }
+
+    // 2. 플레이어가 오른쪽으로 접근 -> Chase 전환, WaitMoveTo 취소
+    for (int i = 0; i < 180 && world.EnemyStateName() == "Patrol"; ++i) {
+        world.Step({1.0f, 0.0f, false});
+    }
+    if (world.EnemyStateName() != "Chase") {
+        reason = "expected Chase after approaching, got " + std::string(world.EnemyStateName());
+        return false;
+    }
+    if (world.EnemyState().hasMoveTarget) {
+        reason = "WaitMoveTo was not cancelled on transition to Chase";
+        return false;
+    }
+
+    // 3. 사거리 진입 -> Attack 전환 -> telegraph 켜짐 -> 플레이어 피격
+    for (int i = 0; i < 180 && world.EnemyStateName() == "Chase"; ++i) {
+        world.Step({});
+    }
+    if (world.EnemyStateName() != "Attack") {
+        reason = "expected Attack in range, got " + std::string(world.EnemyStateName());
+        return false;
+    }
+    if (!world.EnemyState().telegraph) {
+        reason = "expected telegraph during Attack windup";
+        return false;
+    }
+    const int hpBeforeHit = world.PlayerState().hp;
+    for (int i = 0; i < 60 && world.PlayerState().hp == hpBeforeHit; ++i) {
+        world.Step({});
+    }
+    if (world.PlayerState().hp >= hpBeforeHit) {
+        reason = "player did not take damage from Attack";
+        return false;
+    }
+
+    // 4. 다음 Attack windup 중 플레이어가 공격 -> Hit -> Stagger 전환 및 telegraph 해제
+    for (int i = 0; i < 120 && !world.EnemyState().telegraph; ++i) {
+        world.Step({});
+    }
+    const int enemyHpBefore = world.EnemyState().hp;
+    world.Step({0.0f, 0.0f, true});
+    if (world.EnemyState().hp != enemyHpBefore - 1) {
+        reason = "enemy HP did not decrease on player attack";
+        return false;
+    }
+    if (world.EnemyStateName() != "Stagger") {
+        reason = "expected Stagger on Hit, got " + std::string(world.EnemyStateName());
+        return false;
+    }
+    if (world.EnemyState().telegraph) {
+        reason = "telegraph was not cleared on Attack exit";
+        return false;
+    }
+
+    // 5. 적 HP 0까지 공격 -> Dead 전환 및 유지
+    while (!world.EnemyState().dead && world.TickCount() < 1000) {
+        world.Step({0.0f, 0.0f, true});
+    }
+    if (!world.EnemyState().dead || world.EnemyStateName() != "Dead") {
+        reason = "expected Dead when HP reaches 0, got " + std::string(world.EnemyStateName());
+        return false;
+    }
+    for (int i = 0; i < 30; ++i) {
+        world.Step({0.0f, 0.0f, true});
+    }
+    if (world.EnemyStateName() != "Dead" || !world.EnemyState().dead) {
+        reason = "Dead state did not persist after extra hits";
+        return false;
+    }
+    if (!world.RuntimeErrors().empty()) {
+        const auto& d = world.RuntimeErrors().front();
+        reason = "unexpected runtime error: " + std::to_string(d.line) + ":" + std::to_string(d.column) + ": " + d.message;
+        return false;
+    }
+
+    return true;
+}
+
 }  // namespace
 
 int Run(int argc, char** argv) {
@@ -241,6 +342,14 @@ int Run(int argc, char** argv) {
         passed++;
     } else {
         std::printf("FAIL   Api/host_and_scheduler (%s)\n", apiReason.c_str());
+        failed++;
+    }
+    std::string gameReason;
+    if (TestGameEnemyScript(gameReason)) {
+        std::printf("PASS   Game/enemy_script\n");
+        passed++;
+    } else {
+        std::printf("FAIL   Game/enemy_script (%s)\n", gameReason.c_str());
         failed++;
     }
     std::printf("\n%d 통과, %d 실패\n", passed, failed);

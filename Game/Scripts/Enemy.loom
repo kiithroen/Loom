@@ -1,0 +1,99 @@
+script Enemy
+{
+    float aggroRange = 5.5;
+    float leashRange = 8.5;
+    float attackRange = 1.4;
+    float patrolSpeed = 2.2;
+    float chaseSpeed = 3.6;
+
+    on Hit(int damage)
+    {
+        if (Hp <= 0)
+        {
+            go Dead;
+        }
+        go Stagger;
+    }
+
+    initial state Patrol
+    {
+        enter
+        {
+            while (true)
+            {
+                WaitMoveTo(11.5, 3.5, patrolSpeed);
+                wait 0.4s;
+                WaitMoveTo(11.5, 8.5, patrolSpeed);
+                wait 0.4s;
+            }
+        }
+
+        update
+        {
+            if (PlayerDist < aggroRange)
+            {
+                go Chase;
+            }
+        }
+    }
+
+    state Chase
+    {
+        update
+        {
+            if (PlayerDist < attackRange)
+            {
+                go Attack;
+            }
+            else if (PlayerDist > leashRange)
+            {
+                go Patrol;
+            }
+            else
+            {
+                MoveTowardPlayer(chaseSpeed);
+            }
+        }
+    }
+
+    state Attack
+    {
+        enter
+        {
+            StopMove();
+            SetTelegraph(true);
+            wait 0.4s;
+            SetTelegraph(false);
+            MeleeAttack(attackRange + 0.4, 1);
+            wait 0.5s;
+            go Chase;
+        }
+
+        exit
+        {
+            SetTelegraph(false);
+        }
+    }
+
+    state Stagger
+    {
+        enter
+        {
+            StopMove();
+            wait 0.25s;
+            go Chase;
+        }
+    }
+
+    state Dead
+    {
+        enter
+        {
+            SetDead();
+        }
+
+        on Hit(int damage)
+        {
+        }
+    }
+}

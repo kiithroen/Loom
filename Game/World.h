@@ -1,0 +1,99 @@
+#pragma once
+
+#include <cstdint>
+#include <filesystem>
+#include <memory>
+#include <string>
+#include <string_view>
+#include <vector>
+
+#include "Loom/Diagnostic.h"
+#include "Loom/Host.h"
+#include "Loom/Proto.h"
+#include "Loom/Scheduler.h"
+#include "Loom/Value.h"
+
+namespace game {
+
+inline constexpr int kTickRate = 60;
+inline constexpr int kMapWidth = 16;
+inline constexpr int kMapHeight = 12;
+
+struct Input {
+    float moveX = 0.0f;
+    float moveY = 0.0f;
+    bool attack = false;
+};
+
+struct Player {
+    float x = 3.5f;
+    float y = 6.5f;
+    float radius = 0.35f;
+    float speed = 5.0f;  // 타일/초
+    int hp = 5;
+    int maxHp = 5;
+    int attackCooldownTicks = 0;
+    float attackRange = 1.6f;
+    int attackVisualTicks = 0;
+    int hurtFlashTicks = 0;
+};
+
+struct Enemy {
+    int instance = -1;
+    float x = 11.5f;
+    float y = 6.5f;
+    float radius = 0.38f;
+    int hp = 3;
+    int maxHp = 3;
+    bool dead = false;
+    bool telegraph = false;
+    int hurtFlashTicks = 0;
+    int attackFlashTicks = 0;
+
+    bool hasMoveTarget = false;
+    float targetX = 0.0f;
+    float targetY = 0.0f;
+    float moveSpeed = 0.0f;
+    bool arrived = false;
+
+    float chaseVx = 0.0f;
+    float chaseVy = 0.0f;
+};
+
+// raylib과 독립된 헤드리스 탑다운 시뮬레이션. 창 루프와 결정적 틱 테스트가 공유한다
+class World {
+public:
+    World();
+
+    bool LoadScript(const std::filesystem::path& path, std::string& error);
+    bool LoadSource(std::string_view source, std::string& error);
+    void Reset();
+    void Step(const Input& input);
+
+    const Player& PlayerState() const { return player_; }
+    const Enemy& EnemyState() const { return enemy_; }
+    std::string_view EnemyStateName() const;
+    bool IsWall(int tx, int ty) const;
+    int64_t TickCount() const { return tick_; }
+    const std::vector<std::string>& Logs() const { return logs_; }
+    const std::vector<loom::Diagnostic>& RuntimeErrors() const { return runtimeErrors_; }
+
+private:
+    void RegisterHost();
+    void ResetEntities();
+    void TryMove(float& x, float& y, float radius, float dx, float dy) const;
+    bool CollidesCircleWithMap(float cx, float cy, float radius) const;
+
+    loom::Host host_;
+    loom::StringPool strings_;
+    std::unique_ptr<loom::Module> module_;
+    std::unique_ptr<loom::Scheduler> scheduler_;
+
+    Player player_;
+    Enemy enemy_;
+    int64_t tick_ = 0;
+    std::vector<std::string> logs_;
+    std::vector<loom::Diagnostic> runtimeErrors_;
+};
+
+}  // namespace game

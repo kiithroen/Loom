@@ -11,7 +11,7 @@
 | `build.bat` | 처음이면 `build/` 에 구성하고, Debug 로 빌드하고, 골든 테스트를 돌린다. 끝 줄이 `N 통과, 0 실패` 여야 한다 |
 | `build.bat --update` | 테스트 기대 파일을 지금 출력으로 다시 쓴다. 쓴 뒤 `git diff` 로 바뀐 줄을 눈으로 확인한다 |
 
-산출물은 `build\Debug\loom.exe`(CLI)와 `build\Debug\loom_tests.exe`(테스트 러너)다.
+산출물은 `build\Debug\loom.exe`(CLI), `build\Debug\loom_game.exe`(샘플 게임), `build\Debug\loom_tests.exe`(테스트 러너)다.
 
 ## 골든 테스트
 
@@ -38,5 +38,6 @@
 |---|---|
 | `Source/Loom/` | 언어 본체(정적 라이브러리 `loom_core`) |
 | `Source/Cli/` | `loom.exe` |
+| `Game/` | 샘플 게임(`loom_game_sim`, `loom_game.exe`, `Scripts/Enemy.loom`) |
 | `Tests/` | 골든 테스트 러너와 묶음별 입력·기대 파일 |
 | `Docs/` | 언어 명세, 부분별 구현 설명, 로드맵 |
