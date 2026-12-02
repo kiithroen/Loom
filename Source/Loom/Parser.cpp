@@ -544,7 +544,7 @@ StmtPtr Parser::ParseFor() {
     Expect(TokenKind::LeftParen, "'(' 가");
     if (!Match(TokenKind::Semicolon)) {
         bool declaration = Check(TokenKind::KwInt) || Check(TokenKind::KwFloat) || Check(TokenKind::KwBool) ||
-                           Check(TokenKind::KwString) || Check(TokenKind::KwObject) || Check(TokenKind::KwVar) ||
+                           Check(TokenKind::KwString) || Check(TokenKind::KwObject) || Check(TokenKind::KwVec2) || Check(TokenKind::KwVar) ||
                            Check(TokenKind::KwVoid);
         stmt->init = declaration ? ParseVar() : ParseSimpleStatement();
     }

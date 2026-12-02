@@ -21,3 +21,8 @@ print(Normalize(vec2(3, 4)));
 print(Normalize(vec2(0, 0)));
 print(Dot(vec2(1, 2), vec2(3, 4)));
 Log("pos={0}", vec2(1.5, -2.5));
+---
+// for 초기화에서 vec2 를 선언한다
+for (vec2 p = vec2(0, 0); p.x < 2; p = p + vec2(1, 0)) {
+    print(p.x);
+}
