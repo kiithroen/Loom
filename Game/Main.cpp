@@ -1,15 +1,15 @@
 #include <filesystem>
 #include <string>
 
+#include "Framework/App.h"
 #include "World.h"
-#include "raylib.h"
 
 namespace {
 
-constexpr int kTileSize = 48;
-constexpr int kHudHeight = 48;
-constexpr int kWindowWidth = game::kMapWidth * kTileSize;
-constexpr int kWindowHeight = kHudHeight + game::kMapHeight * kTileSize;
+constexpr int kTileSize = 16;
+constexpr int kHudHeight = 16;
+constexpr int kVirtualWidth = game::kMapWidth * kTileSize;
+constexpr int kVirtualHeight = kHudHeight + game::kMapHeight * kTileSize;
 
 Color EnemyColor(const game::Enemy& enemy, std::string_view state) {
     if (enemy.dead) return DARKGRAY;
@@ -32,19 +32,20 @@ int main() {
         TraceLog(LOG_ERROR, "Failed to load scripts: %s", loadError.c_str());
     }
 
-    InitWindow(kWindowWidth, kWindowHeight, "Loom Sample Game");
-    SetTargetFPS(game::kTickRate);
+    framework::AppConfig config;
+    config.title = "Loom Sample Game";
+    config.virtualWidth = kVirtualWidth;
+    config.virtualHeight = kVirtualHeight;
+    config.initialScale = 3;
+    config.tickRate = game::kTickRate;
+    config.integerScaling = true;
 
-    constexpr float kFixedDt = 1.0f / static_cast<float>(game::kTickRate);
-    float accumulator = 0.0f;
-    // 공격 입력은 고정 틱이 소비할 때까지 남겨 둔다. 프레임이 고정 틱보다 짧아 이번 프레임에 Step 이 돌지 않아도 입력을 잃지 않는다
-    bool attackQueued = false;
-
-    while (!WindowShouldClose()) {
-        if (IsKeyPressed(KEY_R)) {
+    framework::AppHooks hooks;
+    hooks.onTick = [&](const framework::InputState& input) {
+        if (input.IsPressed(framework::Button::Reset)) {
             world.Reset();
         }
-        if (IsKeyPressed(KEY_F5)) {
+        if (input.IsPressed(framework::Button::Reload)) {
             std::string err;
             if (world.LoadScripts(scriptsDir, err)) {
                 loadError.clear();
@@ -52,21 +53,15 @@ int main() {
                 loadError = err;
             }
         }
+        game::Input gameInput{};
+        gameInput.moveX = input.moveX;
+        gameInput.moveY = input.moveY;
+        gameInput.attack = input.IsPressed(framework::Button::Action);
+        world.Step(gameInput);
+    };
 
-        game::Input input{};
-        if (IsKeyDown(KEY_A) || IsKeyDown(KEY_LEFT)) input.moveX -= 1.0f;
-        if (IsKeyDown(KEY_D) || IsKeyDown(KEY_RIGHT)) input.moveX += 1.0f;
-        if (IsKeyDown(KEY_W) || IsKeyDown(KEY_UP)) input.moveY -= 1.0f;
-        if (IsKeyDown(KEY_S) || IsKeyDown(KEY_DOWN)) input.moveY += 1.0f;
-        attackQueued = attackQueued || IsKeyPressed(KEY_SPACE);
-
-        accumulator += GetFrameTime();
-        while (accumulator >= kFixedDt) {
-            input.attack = attackQueued;
-            attackQueued = false;
-            world.Step(input);
-            accumulator -= kFixedDt;
-        }
+    hooks.onRender = [&](int width, int height) {
+        ClearBackground(Color{24, 24, 30, 255});
 
         const auto& player = world.PlayerState();
         const auto& enemies = world.Enemies();
@@ -77,15 +72,11 @@ int main() {
             }
         }
 
-        BeginDrawing();
-        ClearBackground(Color{24, 24, 30, 255});
-
         // 상단 HUD
-        DrawRectangle(0, 0, kWindowWidth, kHudHeight, Color{16, 16, 22, 255});
-        DrawText(TextFormat("HP %d/%d", player.hp, player.maxHp), 16, 14, 20, SKYBLUE);
-        DrawText(TextFormat("Enemies %d/%zu", aliveEnemies, enemies.size()), 150, 14, 20, LIGHTGRAY);
-        DrawText(TextFormat("Tick %lld", static_cast<long long>(world.TickCount())), 340, 14, 20, GRAY);
-        DrawText("WASD Move  Space Attack  R Reset  F5 Reload", 495, 16, 12, DARKGRAY);
+        DrawRectangle(0, 0, width, kHudHeight, Color{16, 16, 22, 255});
+        DrawText(TextFormat("HP %d/%d", player.hp, player.maxHp), 4, 3, 10, SKYBLUE);
+        DrawText(TextFormat("EN %d/%zu", aliveEnemies, enemies.size()), 64, 3, 10, LIGHTGRAY);
+        DrawText(TextFormat("T %lld", static_cast<long long>(world.TickCount())), 120, 3, 10, GRAY);
 
         // 타일 맵
         for (int ty = 0; ty < game::kMapHeight; ++ty) {
@@ -97,7 +88,6 @@ int main() {
                     DrawRectangleLines(px, py, kTileSize, kTileSize, Color{40, 44, 54, 255});
                 } else {
                     DrawRectangle(px, py, kTileSize, kTileSize, Color{30, 32, 40, 255});
-                    DrawRectangleLines(px, py, kTileSize, kTileSize, Color{36, 38, 46, 255});
                 }
             }
         }
@@ -122,37 +112,31 @@ int main() {
             }
             DrawCircle(enemyPx, enemyPy, enemy.radius * kTileSize, EnemyColor(enemy, stateName));
 
-            // 적 HP 바 및 상태 이름
-            int barW = 40;
-            int barH = 5;
+            int barW = 14;
+            int barH = 2;
             int barX = enemyPx - barW / 2;
-            int barY = enemyPy - static_cast<int>(enemy.radius * kTileSize) - 14;
+            int barY = enemyPy - static_cast<int>(enemy.radius * kTileSize) - 4;
             DrawRectangle(barX, barY, barW, barH, Color{50, 20, 20, 255});
             if (enemy.maxHp > 0 && enemy.hp > 0) {
                 int fillW = (barW * enemy.hp) / enemy.maxHp;
                 DrawRectangle(barX, barY, fillW, barH, GREEN);
             }
-            DrawText(TextFormat("%.*s", static_cast<int>(stateName.size()), stateName.data()),
-                     enemyPx - 20, barY - 14, 12, LIGHTGRAY);
         }
 
         // 하단 로그/오류
         if (!loadError.empty()) {
-            DrawRectangle(0, kWindowHeight - 28, kWindowWidth, 28, Color{120, 20, 20, 220});
-            DrawText(loadError.c_str(), 12, kWindowHeight - 22, 16, WHITE);
+            DrawRectangle(0, height - 12, width, 12, Color{120, 20, 20, 220});
+            DrawText(loadError.c_str(), 4, height - 11, 10, WHITE);
         } else if (!world.RuntimeErrors().empty()) {
             const auto& d = world.RuntimeErrors().back();
-            DrawRectangle(0, kWindowHeight - 28, kWindowWidth, 28, Color{120, 20, 20, 220});
+            DrawRectangle(0, height - 12, width, 12, Color{120, 20, 20, 220});
             std::string msg = (d.file.empty() ? std::string() : d.file + ":") + std::to_string(d.line) + ":" +
                               std::to_string(d.column) + ": " + d.message;
-            DrawText(msg.c_str(), 12, kWindowHeight - 22, 16, WHITE);
+            DrawText(msg.c_str(), 4, height - 11, 10, WHITE);
         } else if (!world.Logs().empty()) {
-            DrawText(world.Logs().back().c_str(), 12, kWindowHeight - 22, 16, LIGHTGRAY);
+            DrawText(world.Logs().back().c_str(), 4, height - 11, 10, LIGHTGRAY);
         }
+    };
 
-        EndDrawing();
-    }
-
-    CloseWindow();
-    return 0;
+    return framework::RunApp(config, std::move(hooks));
 }

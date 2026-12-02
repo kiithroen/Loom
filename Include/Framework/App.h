@@ -1,0 +1,62 @@
+#pragma once
+
+#include <cstdint>
+#include <functional>
+#include <optional>
+#include <string>
+#include <vector>
+
+#include "Framework/Input.h"
+#include "raylib.h"
+
+namespace framework {
+
+struct AppConfig {
+    std::string title = "Loom Game";
+    int virtualWidth = 320;
+    int virtualHeight = 180;
+    int initialScale = 3;
+    int tickRate = 60;
+    bool integerScaling = true;
+    bool enableTouchOverlay = false;
+    Color letterboxColor = {12, 12, 16, 255};
+};
+
+struct AppHooks {
+    std::function<void()> onInit;
+    std::function<void(const InputState&)> onTick;
+    std::function<void(int virtualWidth, int virtualHeight)> onRender;
+    std::function<void()> onShutdown;
+};
+
+// 고정 저해상도 RenderTexture2D 에 그리고 정수 스케일링/레터박스로 창에 출력한다
+class Canvas {
+public:
+    Canvas(int width, int height);
+    ~Canvas();
+
+    Canvas(const Canvas&) = delete;
+    Canvas& operator=(const Canvas&) = delete;
+
+    void Begin();
+    void End();
+    void Present(Color letterboxColor, bool integerScaling) const;
+    Vector2 ScreenToCanvas(Vector2 screenPos) const;
+
+    int Width() const { return width_; }
+    int Height() const { return height_; }
+
+private:
+    Rectangle ComputeDestRect(int screenW, int screenH, bool integerScaling) const;
+
+    int width_;
+    int height_;
+    RenderTexture2D target_{};
+};
+
+InputState PollInput(bool touchOverlay);
+void DrawTouchOverlay(int screenW, int screenH);
+std::optional<std::vector<uint8_t>> LoadAssetBytes(const char* path);
+int RunApp(const AppConfig& config, AppHooks hooks);
+
+}  // namespace framework

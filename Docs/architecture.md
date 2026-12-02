@@ -36,4 +36,11 @@ flowchart TD
 
 ## 저장소 전략
 
-첫 번째 게임 출시까지는 단일 저장소 안에서 CMake 타깃(`loom_core`, 프레임워크 라이브러리, 게임 실행 파일)으로 계층을 분리해 개발 속도를 우선한다. 두 번째 게임을 시작하는 시점에 프레임워크와 엔진을 별도 저장소로 분리한다.
+첫 번째 게임 출시까지는 단일 저장소 안에서 CMake 타깃(`loom_core`, `loom_runtime`, `loom_platform`, 게임 실행 파일)으로 계층을 분리해 개발 속도를 우선한다. 두 번째 게임을 시작하는 시점에 프레임워크와 엔진을 별도 저장소로 분리한다.
+
+| CMake 타깃 | 계층 | 경로 |
+|---|---|---|
+| `loom_core` | 1계층 (`Loom::Core`) | `Include/Loom/`, `Source/Loom/` |
+| `loom_runtime` | 2계층 헤드리스 공통 런타임 | `Include/Framework/Input.h`, `FixedLoop.h`, `ScriptRuntime.h`, `Source/Framework/ScriptRuntime.cpp` |
+| `loom_platform` | 2계층 raylib 플랫폼 셸 | `Include/Framework/App.h`, `Source/Framework/App.cpp` |
+| `loom_game_sim` / `loom_game` | 3계층 샘플 게임 | `Game/` |

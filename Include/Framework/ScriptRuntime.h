@@ -1,0 +1,53 @@
+#pragma once
+
+#include <cstdint>
+#include <filesystem>
+#include <memory>
+#include <span>
+#include <string>
+#include <string_view>
+#include <vector>
+
+#include "Loom/Compiler.h"
+#include "Loom/Diagnostic.h"
+#include "Loom/Host.h"
+#include "Loom/Proto.h"
+#include "Loom/Scheduler.h"
+#include "Loom/Value.h"
+
+namespace framework {
+
+// Loom 모듈 컴파일/역직렬화와 스케줄러·오류 수집을 묶은 헤드리스 스크립트 런타임
+class ScriptRuntime {
+public:
+    bool LoadSource(std::string_view source, std::string& error, int tickRate = 60);
+    bool LoadUnits(std::span<const loom::SourceUnit> units, std::string& error, int tickRate = 60);
+    bool LoadDirectory(const std::filesystem::path& dir, std::string& error, int tickRate = 60);
+    bool LoadBytecode(std::span<const uint8_t> bytes, std::string& error);
+
+    bool ResetScheduler(std::string* error = nullptr);
+    void Tick();
+
+    loom::Host& Host() { return host_; }
+    const loom::Host& Host() const { return host_; }
+    loom::StringPool& Strings() { return strings_; }
+    const loom::StringPool& Strings() const { return strings_; }
+    const loom::Module* Module() const { return module_.get(); }
+    loom::Scheduler* Scheduler() { return scheduler_.get(); }
+    const loom::Scheduler* Scheduler() const { return scheduler_.get(); }
+
+    const std::vector<loom::Diagnostic>& RuntimeErrors() const { return runtimeErrors_; }
+    void ClearRuntimeErrors() { runtimeErrors_.clear(); }
+
+private:
+    static std::string FormatDiagnostics(const std::vector<loom::Diagnostic>& diagnostics);
+    bool ActivateModule(std::unique_ptr<loom::Module> nextModule, std::string& error);
+
+    loom::Host host_;
+    loom::StringPool strings_;
+    std::unique_ptr<loom::Module> module_;
+    std::unique_ptr<loom::Scheduler> scheduler_;
+    std::vector<loom::Diagnostic> runtimeErrors_;
+};
+
+}  // namespace framework

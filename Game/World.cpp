@@ -49,22 +49,24 @@ World::World() {
 }
 
 void World::RegisterHost() {
-    loom::AddStandardLibrary(host_);
+    auto& host = runtime_.Host();
+    loom::AddStandardLibrary(host);
 
-    host_.ObjectProperty("Pos", [this](loom::ObjectHandle target) -> loom::Vec2 {
+    host.ObjectProperty("Pos", [this](loom::ObjectHandle target) -> loom::Vec2 {
         const Enemy* enemy = FindEnemyByHandle(target);
         return enemy ? loom::Vec2{enemy->x, enemy->y} : loom::Vec2{};
     });
-    host_.ObjectProperty("Hp", [this](loom::ObjectHandle target) -> int64_t {
+    host.ObjectProperty("Hp", [this](loom::ObjectHandle target) -> int64_t {
         const Enemy* enemy = FindEnemyByHandle(target);
         return enemy ? static_cast<int64_t>(enemy->hp) : 0;
     });
-    host_.ObjectProperty("IsAlive", [this](loom::ObjectHandle target) -> bool {
-        return scheduler_ && scheduler_->IsAlive(target);
+    host.ObjectProperty("IsAlive", [this](loom::ObjectHandle target) -> bool {
+        auto* sched = runtime_.Scheduler();
+        return sched && sched->IsAlive(target);
     });
-    host_.Bind("PlayerPos", [this]() -> loom::Vec2 { return {player_.x, player_.y}; });
+    host.Bind("PlayerPos", [this]() -> loom::Vec2 { return {player_.x, player_.y}; });
 
-    host_.Bind("MoveTowardPlayer", [this](loom::HostSelf self, double speed) {
+    host.Bind("MoveTowardPlayer", [this](loom::HostSelf self, double speed) {
         Enemy* enemy = FindEnemyByInstance(self.id);
         if (!enemy || enemy->dead || speed <= 0.0) {
             return;
@@ -80,7 +82,7 @@ void World::RegisterHost() {
         enemy->chaseVy = (dy / dist) * v;
     });
 
-    host_.Bind("StopMove", [this](loom::HostSelf self) {
+    host.Bind("StopMove", [this](loom::HostSelf self) {
         Enemy* enemy = FindEnemyByInstance(self.id);
         if (!enemy) {
             return;
@@ -90,13 +92,13 @@ void World::RegisterHost() {
         enemy->chaseVy = 0.0f;
     });
 
-    host_.Bind("SetTelegraph", [this](loom::HostSelf self, bool on) {
+    host.Bind("SetTelegraph", [this](loom::HostSelf self, bool on) {
         if (Enemy* enemy = FindEnemyByInstance(self.id)) {
             enemy->telegraph = on;
         }
     });
 
-    host_.Bind("MeleeAttack", [this](loom::HostSelf self, double range, int64_t damage) {
+    host.Bind("MeleeAttack", [this](loom::HostSelf self, double range, int64_t damage) {
         Enemy* enemy = FindEnemyByInstance(self.id);
         if (!enemy || enemy->dead || damage <= 0) {
             return;
@@ -108,7 +110,7 @@ void World::RegisterHost() {
         }
     });
 
-    host_.Bind("SetDead", [this](loom::HostSelf self) {
+    host.Bind("SetDead", [this](loom::HostSelf self) {
         Enemy* enemy = FindEnemyByInstance(self.id);
         if (!enemy) {
             return;
@@ -127,12 +129,13 @@ void World::RegisterHost() {
         loom::HostType::Bool,
         [this](loom::HostCall& call) -> std::optional<std::string> {
             loom::ObjectHandle target = call.args[0].handle;
-            if (!scheduler_ || !scheduler_->IsAlive(target)) {
+            auto* sched = runtime_.Scheduler();
+            if (!sched || !sched->IsAlive(target)) {
                 call.result = loom::Value::Bool(false);
                 return std::nullopt;
             }
             loom::SendResult result =
-                scheduler_->SendEvent(target, call.strings.Get(call.args[1].stringId), call.args.subspan(2));
+                sched->SendEvent(target, call.strings.Get(call.args[1].stringId), call.args.subspan(2));
             if (result.status == loom::SendStatus::Error) {
                 return result.error;
             }
@@ -141,7 +144,7 @@ void World::RegisterHost() {
         },
     };
     sendFn.objectMember = true;
-    host_.Add(std::move(sendFn));
+    host.Add(std::move(sendFn));
 
     loom::HostFunction logFn{
         "Log",
@@ -162,9 +165,9 @@ void World::RegisterHost() {
         },
     };
     logFn.formatParam = 0;
-    host_.Add(std::move(logFn));
+    host.Add(std::move(logFn));
 
-    host_.BindWait("WaitMoveTo", [this](loom::HostSelf self, loom::Vec2 to, double speed) -> loom::WaitResult<> {
+    host.BindWait("WaitMoveTo", [this](loom::HostSelf self, loom::Vec2 to, double speed) -> loom::WaitResult<> {
         Enemy* enemy = FindEnemyByInstance(self.id);
         if (!enemy) {
             return loom::WaitResult<>::Done();
@@ -207,85 +210,37 @@ bool World::LoadScript(const std::filesystem::path& path, std::string& error) {
 }
 
 bool World::LoadScripts(const std::filesystem::path& dir, std::string& error) {
-    std::error_code ec;
-    if (!std::filesystem::exists(dir, ec) || !std::filesystem::is_directory(dir, ec)) {
-        error = "스크립트 디렉터리를 열 수 없다: " + dir.string();
+    if (!runtime_.LoadDirectory(dir, error, kTickRate)) {
         return false;
     }
-    std::vector<std::filesystem::path> paths;
-    for (const auto& entry : std::filesystem::directory_iterator(dir, ec)) {
-        if (entry.is_regular_file() && entry.path().extension() == ".loom") {
-            paths.push_back(entry.path());
-        }
-    }
-    if (ec) {
-        error = "스크립트 디렉터리 순회 실패: " + dir.string();
-        return false;
-    }
-    std::sort(paths.begin(), paths.end(), [](const std::filesystem::path& a, const std::filesystem::path& b) {
-        return a.filename().string() < b.filename().string();
-    });
-    if (paths.empty()) {
-        error = "스크립트 파일이 없다: " + dir.string();
-        return false;
-    }
-
-    std::vector<std::string> contents(paths.size());
-    std::vector<loom::SourceUnit> units;
-    units.reserve(paths.size());
-    for (size_t i = 0; i < paths.size(); i++) {
-        std::ifstream in(paths[i], std::ios::binary);
-        if (!in) {
-            error = "스크립트 파일을 열 수 없다: " + paths[i].string();
-            return false;
-        }
-        std::ostringstream ss;
-        ss << in.rdbuf();
-        contents[i] = ss.str();
-        units.push_back({paths[i].filename().string(), contents[i]});
-    }
-
-    loom::CompileResult compiled =
-        loom::CompileUnits(units, strings_, host_, loom::CompileOptions{.tickRate = kTickRate});
-    if (!compiled.diagnostics.empty() || !compiled.module) {
-        if (compiled.diagnostics.empty()) {
-            error = "컴파일 실패";
-        } else {
-            const auto& d = compiled.diagnostics.front();
-            error = (d.file.empty() ? std::string() : d.file + ":") + std::to_string(d.line) + ":" +
-                    std::to_string(d.column) + ": " + d.message;
-        }
-        return false;
-    }
-
-    if (compiled.module->FindScript("Enemy") < 0) {
+    if (runtime_.Module()->FindScript("Enemy") < 0) {
         error = "Enemy 스크립트가 없다";
         return false;
     }
-
-    module_ = std::move(compiled.module);
     Reset();
     return true;
 }
 
 bool World::LoadSource(std::string_view source, std::string& error) {
-    loom::CompileResult compiled = loom::CompileSource(source, strings_, host_, loom::CompileOptions{.tickRate = kTickRate});
-    if (!compiled.diagnostics.empty() || !compiled.module) {
-        if (compiled.diagnostics.empty()) {
-            error = "컴파일 실패";
-        } else {
-            const auto& d = compiled.diagnostics.front();
-            error = std::to_string(d.line) + ":" + std::to_string(d.column) + ": " + d.message;
-        }
+    if (!runtime_.LoadSource(source, error, kTickRate)) {
         return false;
     }
-
-    if (compiled.module->FindScript("Enemy") < 0) {
+    if (runtime_.Module()->FindScript("Enemy") < 0) {
         error = "Enemy 스크립트가 없다";
         return false;
     }
+    Reset();
+    return true;
+}
 
-    module_ = std::move(compiled.module);
+bool World::LoadBytecode(std::span<const uint8_t> bytes, std::string& error) {
+    if (!runtime_.LoadBytecode(bytes, error)) {
+        return false;
+    }
+    if (runtime_.Module()->FindScript("Enemy") < 0) {
+        error = "Enemy 스크립트가 없다";
+        return false;
+    }
     Reset();
     return true;
 }
@@ -293,37 +248,33 @@ bool World::LoadSource(std::string_view source, std::string& error) {
 void World::Reset() {
     ResetEntities();
     logs_.clear();
-    runtimeErrors_.clear();
     tick_ = 0;
 
-    if (!module_) {
-        scheduler_.reset();
+    std::string err;
+    if (!runtime_.ResetScheduler(&err)) {
         return;
     }
-    scheduler_ = std::make_unique<loom::Scheduler>(*module_, host_, strings_);
+    auto* sched = runtime_.Scheduler();
+    if (!sched) {
+        return;
+    }
 
     const std::array<loom::FieldInit, 2> enemy0Fields = {{
         {"_patrolA", loom::Value::Vec2(11.5f, 3.5f)},
         {"_patrolB", loom::Value::Vec2(11.5f, 8.5f)},
     }};
-    auto spawn0 = scheduler_->SpawnScript("Enemy", enemy0Fields);
+    auto spawn0 = sched->SpawnScript("Enemy", enemy0Fields);
     enemies_[0].instance = spawn0.instance;
-    if (!spawn0.Ok()) {
-        runtimeErrors_.push_back({1, 1, spawn0.error});
-    }
 
     const std::array<loom::FieldInit, 5> enemy1Fields = {{
         {"_patrolA", loom::Value::Vec2(13.5f, 1.5f)},
         {"_patrolB", loom::Value::Vec2(13.5f, 4.5f)},
         {"_patrolSpeed", loom::Value::Float(3.0)},
         {"_aggroRange", loom::Value::Float(3.5)},
-        {"_ally", loom::Value::Handle(scheduler_->HandleOf(enemies_[0].instance))},
+        {"_ally", loom::Value::Handle(sched->HandleOf(enemies_[0].instance))},
     }};
-    auto spawn1 = scheduler_->SpawnScript("Enemy", enemy1Fields);
+    auto spawn1 = sched->SpawnScript("Enemy", enemy1Fields);
     enemies_[1].instance = spawn1.instance;
-    if (!spawn1.Ok()) {
-        runtimeErrors_.push_back({1, 1, spawn1.error});
-    }
 }
 
 void World::ResetEntities() {
@@ -358,17 +309,19 @@ const Enemy* World::FindEnemyByInstance(int instance) const {
 }
 
 Enemy* World::FindEnemyByHandle(loom::ObjectHandle handle) {
-    if (!scheduler_) {
+    auto* sched = runtime_.Scheduler();
+    if (!sched) {
         return nullptr;
     }
-    return FindEnemyByInstance(scheduler_->ResolveHandle(handle));
+    return FindEnemyByInstance(sched->ResolveHandle(handle));
 }
 
 const Enemy* World::FindEnemyByHandle(loom::ObjectHandle handle) const {
-    if (!scheduler_) {
+    const auto* sched = runtime_.Scheduler();
+    if (!sched) {
         return nullptr;
     }
-    return FindEnemyByInstance(scheduler_->ResolveHandle(handle));
+    return FindEnemyByInstance(sched->ResolveHandle(handle));
 }
 
 void World::Step(const Input& input) {
@@ -400,9 +353,9 @@ void World::Step(const Input& input) {
             if (!enemy.dead && Distance(player_.x, player_.y, enemy.x, enemy.y) <= player_.attackRange) {
                 enemy.hp = std::max(0, enemy.hp - 1);
                 enemy.hurtFlashTicks = kHurtFlashTicks;
-                if (scheduler_ && enemy.instance >= 0) {
+                if (auto* sched = runtime_.Scheduler(); sched && enemy.instance >= 0) {
                     std::array<loom::Value, 1> args = {loom::Value::Int(1)};
-                    scheduler_->SendEvent(enemy.instance, "Hit", args);
+                    sched->SendEvent(enemy.instance, "Hit", args);
                 }
             }
         }
@@ -413,11 +366,7 @@ void World::Step(const Input& input) {
         enemy.chaseVx = 0.0f;
         enemy.chaseVy = 0.0f;
     }
-    if (scheduler_) {
-        scheduler_->Tick();
-        auto errs = scheduler_->TakeErrors();
-        runtimeErrors_.insert(runtimeErrors_.end(), std::make_move_iterator(errs.begin()), std::make_move_iterator(errs.end()));
-    }
+    runtime_.Tick();
 
     // 4. 적 이동 적용
     for (Enemy& enemy : enemies_) {
@@ -451,10 +400,11 @@ void World::Step(const Input& input) {
 }
 
 std::string_view World::EnemyStateName(size_t index) const {
-    if (!scheduler_ || index >= enemies_.size() || enemies_[index].instance < 0) {
+    const auto* sched = runtime_.Scheduler();
+    if (!sched || index >= enemies_.size() || enemies_[index].instance < 0) {
         return "-";
     }
-    return scheduler_->StateNameOf(enemies_[index].instance);
+    return sched->StateNameOf(enemies_[index].instance);
 }
 
 bool World::IsWall(int tx, int ty) const {

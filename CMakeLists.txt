@@ -51,10 +51,15 @@ if(LOOM_BUILD_CLI)
 endif()
 
 if(LOOM_BUILD_GAME OR LOOM_BUILD_TESTS)
+    # 2계층: 헤드리스 공통 런타임
+    add_library(loom_runtime STATIC Source/Framework/ScriptRuntime.cpp)
+    target_include_directories(loom_runtime PUBLIC Include)
+    target_link_libraries(loom_runtime PUBLIC loom_core)
+
     # 헤드리스 게임 시뮬레이션. raylib 창과 테스트 러너가 같이 쓴다
     add_library(loom_game_sim STATIC Game/World.cpp)
     target_include_directories(loom_game_sim PUBLIC Game)
-    target_link_libraries(loom_game_sim PUBLIC loom_core)
+    target_link_libraries(loom_game_sim PUBLIC loom_runtime)
 endif()
 
 if(LOOM_BUILD_GAME)
@@ -69,9 +74,14 @@ if(LOOM_BUILD_GAME)
     )
     FetchContent_MakeAvailable(raylib)
 
+    # 2계층: raylib 플랫폼 셸
+    add_library(loom_platform STATIC Source/Framework/App.cpp)
+    target_include_directories(loom_platform PUBLIC Include)
+    target_link_libraries(loom_platform PUBLIC loom_runtime raylib)
+
     # 샘플 게임 실행 파일
     add_executable(loom_game Game/Main.cpp)
-    target_link_libraries(loom_game PRIVATE loom_game_sim raylib)
+    target_link_libraries(loom_game PRIVATE loom_game_sim loom_platform)
     target_compile_definitions(loom_game PRIVATE LOOM_GAME_DIR="${CMAKE_SOURCE_DIR}/Game")
 endif()
 

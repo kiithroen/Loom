@@ -7,10 +7,8 @@
 #include <string_view>
 #include <vector>
 
+#include "Framework/ScriptRuntime.h"
 #include "Loom/Diagnostic.h"
-#include "Loom/Host.h"
-#include "Loom/Proto.h"
-#include "Loom/Scheduler.h"
 #include "Loom/Value.h"
 
 namespace game {
@@ -68,6 +66,7 @@ public:
     bool LoadScript(const std::filesystem::path& path, std::string& error);
     bool LoadScripts(const std::filesystem::path& dir, std::string& error);
     bool LoadSource(std::string_view source, std::string& error);
+    bool LoadBytecode(std::span<const uint8_t> bytes, std::string& error);
     void Reset();
     void Step(const Input& input);
 
@@ -78,7 +77,7 @@ public:
     bool IsWall(int tx, int ty) const;
     int64_t TickCount() const { return tick_; }
     const std::vector<std::string>& Logs() const { return logs_; }
-    const std::vector<loom::Diagnostic>& RuntimeErrors() const { return runtimeErrors_; }
+    const std::vector<loom::Diagnostic>& RuntimeErrors() const { return runtime_.RuntimeErrors(); }
 
 private:
     void RegisterHost();
@@ -90,16 +89,12 @@ private:
     void TryMove(float& x, float& y, float radius, float dx, float dy) const;
     bool CollidesCircleWithMap(float cx, float cy, float radius) const;
 
-    loom::Host host_;
-    loom::StringPool strings_;
-    std::unique_ptr<loom::Module> module_;
-    std::unique_ptr<loom::Scheduler> scheduler_;
+    framework::ScriptRuntime runtime_;
 
     Player player_;
     std::vector<Enemy> enemies_;
     int64_t tick_ = 0;
     std::vector<std::string> logs_;
-    std::vector<loom::Diagnostic> runtimeErrors_;
 };
 
 }  // namespace game

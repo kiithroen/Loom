@@ -1,0 +1,274 @@
+#include "Framework/App.h"
+
+#include <algorithm>
+#include <cmath>
+
+#include "Framework/FixedLoop.h"
+#include "Loom/Assert.h"
+
+#ifdef __EMSCRIPTEN__
+#include <emscripten/emscripten.h>
+#endif
+
+namespace framework {
+namespace {
+
+struct TouchLayout {
+    Rectangle dpadUp;
+    Rectangle dpadDown;
+    Rectangle dpadLeft;
+    Rectangle dpadRight;
+    Rectangle action;
+    Rectangle secondary;
+};
+
+TouchLayout ComputeTouchLayout(int screenW, int screenH) {
+    float unit = std::clamp(static_cast<float>(std::min(screenW, screenH)) * 0.11f, 36.0f, 64.0f);
+    float pad = unit * 0.45f;
+    float cx = pad + unit * 1.5f;
+    float cy = static_cast<float>(screenH) - pad - unit * 1.5f;
+    float rightX = static_cast<float>(screenW) - pad - unit * 1.1f;
+    float rightY = static_cast<float>(screenH) - pad - unit * 1.1f;
+
+    return {
+        {cx - unit * 0.5f, cy - unit * 1.5f, unit, unit},
+        {cx - unit * 0.5f, cy + unit * 0.5f, unit, unit},
+        {cx - unit * 1.5f, cy - unit * 0.5f, unit, unit},
+        {cx + unit * 0.5f, cy - unit * 0.5f, unit, unit},
+        {rightX, rightY, unit * 1.1f, unit * 1.1f},
+        {rightX - unit * 1.35f, rightY - unit * 0.35f, unit * 1.0f, unit * 1.0f},
+    };
+}
+
+bool AnyPointerInRect(Rectangle rect) {
+    int count = GetTouchPointCount();
+    for (int i = 0; i < count; i++) {
+        if (CheckCollisionPointRec(GetTouchPosition(i), rect)) {
+            return true;
+        }
+    }
+    if (IsMouseButtonDown(MOUSE_BUTTON_LEFT) && CheckCollisionPointRec(GetMousePosition(), rect)) {
+        return true;
+    }
+    return false;
+}
+
+void LoomAssertToRaylib(const char* expr, const char* message, const char* file, int line) {
+    TraceLog(LOG_FATAL, "Loom assert failed (%s:%d): %s — %s", file, line, expr, message);
+}
+
+struct AppState {
+    AppConfig config;
+    AppHooks hooks;
+    Canvas canvas;
+    FixedLoop loop;
+    InputState pendingInput{};
+    uint32_t prevTouchDown = 0;
+
+    AppState(const AppConfig& cfg, AppHooks h)
+        : config(cfg),
+          hooks(std::move(h)),
+          canvas(cfg.virtualWidth, cfg.virtualHeight),
+          loop(cfg.tickRate) {}
+
+    void Frame() {
+        InputState frame = PollInput(config.enableTouchOverlay);
+        if (config.enableTouchOverlay) {
+            uint32_t touchDown = frame.down & (Mask(Button::Action) | Mask(Button::Secondary));
+            // 터치 엣지는 이전 프레임과 비교해 보완한다
+            frame.pressed |= (touchDown & ~prevTouchDown);
+            frame.released |= (~touchDown & prevTouchDown);
+            prevTouchDown = touchDown;
+        }
+        pendingInput.Accumulate(frame);
+
+        loop.Advance(GetFrameTime(), [&]() {
+            if (hooks.onTick) {
+                hooks.onTick(pendingInput);
+            }
+            pendingInput.ConsumeEdges();
+        });
+
+        canvas.Begin();
+        if (hooks.onRender) {
+            hooks.onRender(canvas.Width(), canvas.Height());
+        }
+        canvas.End();
+
+        BeginDrawing();
+        canvas.Present(config.letterboxColor, config.integerScaling);
+        if (config.enableTouchOverlay) {
+            DrawTouchOverlay(GetScreenWidth(), GetScreenHeight());
+        }
+        EndDrawing();
+    }
+};
+
+#ifdef __EMSCRIPTEN__
+void EmscriptenFrame(void* arg) {
+    static_cast<AppState*>(arg)->Frame();
+}
+#endif
+
+}  // namespace
+
+Canvas::Canvas(int width, int height) : width_(width), height_(height) {
+    target_ = LoadRenderTexture(width_, height_);
+    SetTextureFilter(target_.texture, TEXTURE_FILTER_POINT);
+}
+
+Canvas::~Canvas() { UnloadRenderTexture(target_); }
+
+void Canvas::Begin() { BeginTextureMode(target_); }
+
+void Canvas::End() { EndTextureMode(); }
+
+Rectangle Canvas::ComputeDestRect(int screenW, int screenH, bool integerScaling) const {
+    float sw = static_cast<float>(screenW);
+    float sh = static_cast<float>(screenH);
+    float vw = static_cast<float>(width_);
+    float vh = static_cast<float>(height_);
+
+    float scale = std::min(sw / vw, sh / vh);
+    if (integerScaling && scale >= 1.0f) {
+        scale = std::floor(scale);
+    }
+    float dw = vw * scale;
+    float dh = vh * scale;
+    return {(sw - dw) * 0.5f, (sh - dh) * 0.5f, dw, dh};
+}
+
+void Canvas::Present(Color letterboxColor, bool integerScaling) const {
+    ClearBackground(letterboxColor);
+    Rectangle src = {0.0f, 0.0f, static_cast<float>(width_), -static_cast<float>(height_)};
+    Rectangle dst = ComputeDestRect(GetScreenWidth(), GetScreenHeight(), integerScaling);
+    DrawTexturePro(target_.texture, src, dst, {0.0f, 0.0f}, 0.0f, WHITE);
+}
+
+Vector2 Canvas::ScreenToCanvas(Vector2 screenPos) const {
+    Rectangle dst = ComputeDestRect(GetScreenWidth(), GetScreenHeight(), true);
+    if (dst.width <= 0.0f || dst.height <= 0.0f) {
+        return {0.0f, 0.0f};
+    }
+    return {
+        (screenPos.x - dst.x) * static_cast<float>(width_) / dst.width,
+        (screenPos.y - dst.y) * static_cast<float>(height_) / dst.height,
+    };
+}
+
+InputState PollInput(bool touchOverlay) {
+    InputState state{};
+    if (IsKeyDown(KEY_A) || IsKeyDown(KEY_LEFT)) state.moveX -= 1.0f;
+    if (IsKeyDown(KEY_D) || IsKeyDown(KEY_RIGHT)) state.moveX += 1.0f;
+    if (IsKeyDown(KEY_W) || IsKeyDown(KEY_UP)) state.moveY -= 1.0f;
+    if (IsKeyDown(KEY_S) || IsKeyDown(KEY_DOWN)) state.moveY += 1.0f;
+
+    auto readKey = [&](Button b, KeyboardKey k1, KeyboardKey k2 = KEY_NULL) {
+        uint32_t m = Mask(b);
+        if (IsKeyDown(k1) || (k2 != KEY_NULL && IsKeyDown(k2))) state.down |= m;
+        if (IsKeyPressed(k1) || (k2 != KEY_NULL && IsKeyPressed(k2))) state.pressed |= m;
+        if (IsKeyReleased(k1) || (k2 != KEY_NULL && IsKeyReleased(k2))) state.released |= m;
+    };
+
+    readKey(Button::Action, KEY_SPACE, KEY_Z);
+    readKey(Button::Secondary, KEY_X, KEY_LEFT_SHIFT);
+    readKey(Button::Reset, KEY_R);
+    readKey(Button::Reload, KEY_F5);
+    readKey(Button::Pause, KEY_P, KEY_ESCAPE);
+
+    if (IsGamepadAvailable(0)) {
+        float gx = GetGamepadAxisMovement(0, GAMEPAD_AXIS_LEFT_X);
+        float gy = GetGamepadAxisMovement(0, GAMEPAD_AXIS_LEFT_Y);
+        if (std::abs(gx) > 0.25f) state.moveX += gx;
+        if (std::abs(gy) > 0.25f) state.moveY += gy;
+        if (IsGamepadButtonDown(0, GAMEPAD_BUTTON_LEFT_FACE_LEFT)) state.moveX -= 1.0f;
+        if (IsGamepadButtonDown(0, GAMEPAD_BUTTON_LEFT_FACE_RIGHT)) state.moveX += 1.0f;
+        if (IsGamepadButtonDown(0, GAMEPAD_BUTTON_LEFT_FACE_UP)) state.moveY -= 1.0f;
+        if (IsGamepadButtonDown(0, GAMEPAD_BUTTON_LEFT_FACE_DOWN)) state.moveY += 1.0f;
+
+        auto readPad = [&](Button b, GamepadButton gb) {
+            uint32_t m = Mask(b);
+            if (IsGamepadButtonDown(0, gb)) state.down |= m;
+            if (IsGamepadButtonPressed(0, gb)) state.pressed |= m;
+            if (IsGamepadButtonReleased(0, gb)) state.released |= m;
+        };
+        readPad(Button::Action, GAMEPAD_BUTTON_RIGHT_FACE_DOWN);
+        readPad(Button::Secondary, GAMEPAD_BUTTON_RIGHT_FACE_RIGHT);
+        readPad(Button::Pause, GAMEPAD_BUTTON_MIDDLE_RIGHT);
+    }
+
+    if (touchOverlay) {
+        TouchLayout layout = ComputeTouchLayout(GetScreenWidth(), GetScreenHeight());
+        if (AnyPointerInRect(layout.dpadLeft)) state.moveX -= 1.0f;
+        if (AnyPointerInRect(layout.dpadRight)) state.moveX += 1.0f;
+        if (AnyPointerInRect(layout.dpadUp)) state.moveY -= 1.0f;
+        if (AnyPointerInRect(layout.dpadDown)) state.moveY += 1.0f;
+        if (AnyPointerInRect(layout.action)) state.down |= Mask(Button::Action);
+        if (AnyPointerInRect(layout.secondary)) state.down |= Mask(Button::Secondary);
+    }
+
+    state.moveX = std::clamp(state.moveX, -1.0f, 1.0f);
+    state.moveY = std::clamp(state.moveY, -1.0f, 1.0f);
+    return state;
+}
+
+void DrawTouchOverlay(int screenW, int screenH) {
+    TouchLayout layout = ComputeTouchLayout(screenW, screenH);
+    Color fill{255, 255, 255, 40};
+    Color border{255, 255, 255, 110};
+    auto drawBtn = [&](Rectangle r, const char* label) {
+        DrawRectangleRec(r, fill);
+        DrawRectangleLinesEx(r, 2.0f, border);
+        DrawText(label, static_cast<int>(r.x + r.width * 0.35f), static_cast<int>(r.y + r.height * 0.3f), 16,
+                 WHITE);
+    };
+    drawBtn(layout.dpadUp, "^");
+    drawBtn(layout.dpadDown, "v");
+    drawBtn(layout.dpadLeft, "<");
+    drawBtn(layout.dpadRight, ">");
+    drawBtn(layout.action, "A");
+    drawBtn(layout.secondary, "B");
+}
+
+std::optional<std::vector<uint8_t>> LoadAssetBytes(const char* path) {
+    int size = 0;
+    unsigned char* data = LoadFileData(path, &size);
+    if (!data || size < 0) {
+        return std::nullopt;
+    }
+    std::vector<uint8_t> out(data, data + size);
+    UnloadFileData(data);
+    return out;
+}
+
+int RunApp(const AppConfig& config, AppHooks hooks) {
+    loom::SetAssertHandler(LoomAssertToRaylib);
+    SetConfigFlags(FLAG_WINDOW_RESIZABLE);
+    InitWindow(config.virtualWidth * config.initialScale, config.virtualHeight * config.initialScale,
+               config.title.c_str());
+    InitAudioDevice();
+    SetTargetFPS(config.tickRate);
+
+    {
+        AppState state(config, std::move(hooks));
+        if (state.hooks.onInit) {
+            state.hooks.onInit();
+        }
+#ifdef __EMSCRIPTEN__
+        emscripten_set_main_loop_arg(EmscriptenFrame, &state, 0, 1);
+#else
+        while (!WindowShouldClose()) {
+            state.Frame();
+        }
+#endif
+        if (state.hooks.onShutdown) {
+            state.hooks.onShutdown();
+        }
+    }
+
+    CloseAudioDevice();
+    CloseWindow();
+    return 0;
+}
+
+}  // namespace framework

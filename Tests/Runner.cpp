@@ -14,6 +14,9 @@
 #include <string>
 #include <vector>
 
+#include "Framework/FixedLoop.h"
+#include "Framework/Input.h"
+#include "Framework/ScriptRuntime.h"
 #include "Loom/Compiler.h"
 #include "Loom/CompilerInternal.h"
 #include "Loom/Debug.h"
@@ -1127,6 +1130,69 @@ bool TestBytecodeHeader(std::string& reason) {
     return true;
 }
 
+bool TestFrameworkRuntime(std::string& reason) {
+    framework::FixedLoop loop(60, 3);
+    int steps = 0;
+    if (loop.Advance(-0.5f, [&]() { steps++; }) != 0 || steps != 0) {
+        reason = "음수 dt 처리 실패";
+        return false;
+    }
+    // maxSubSteps=3 상한 클램프
+    if (loop.Advance(1.0f, [&]() { steps++; }) != 3 || steps != 3) {
+        reason = "maxSubSteps 상한 클램프 실패";
+        return false;
+    }
+
+    framework::InputState acc;
+    framework::InputState f1{1.0f, 0.0f, framework::Mask(framework::Button::Action),
+                             framework::Mask(framework::Button::Action), 0};
+    framework::InputState f2{0.0f, -1.0f, 0, 0, framework::Mask(framework::Button::Action)};
+    acc.Accumulate(f1);
+    acc.Accumulate(f2);
+    if (!acc.IsPressed(framework::Button::Action) || !acc.IsReleased(framework::Button::Action) ||
+        acc.moveY != -1.0f) {
+        reason = "InputState 엣지 누적 실패";
+        return false;
+    }
+    acc.ConsumeEdges();
+    if (acc.IsPressed(framework::Button::Action) || acc.IsReleased(framework::Button::Action)) {
+        reason = "InputState ConsumeEdges 실패";
+        return false;
+    }
+
+    framework::ScriptRuntime rt;
+    loom::AddStandardLibrary(rt.Host());
+    int ticks = 0;
+    rt.Host().Bind("StepMark", [&ticks]() { ticks++; });
+
+    std::string err;
+    if (!rt.LoadSource("script S { initial state A { update { StepMark(); } } }", err)) {
+        reason = "ScriptRuntime LoadSource 실패: " + err;
+        return false;
+    }
+    rt.Scheduler()->SpawnScript("S");
+    rt.Tick();
+    rt.Tick();
+    if (ticks != 1) {
+        reason = "ScriptRuntime 틱 실행 수 불일치";
+        return false;
+    }
+
+    std::vector<uint8_t> bc = loom::SerializeModule(*rt.Module(), rt.Strings());
+    if (!rt.LoadBytecode(bc, err)) {
+        reason = "ScriptRuntime LoadBytecode 실패: " + err;
+        return false;
+    }
+    rt.Scheduler()->SpawnScript("S");
+    rt.Tick();
+    rt.Tick();
+    if (ticks != 2) {
+        reason = "ScriptRuntime 바이트코드 틱 실행 실패";
+        return false;
+    }
+    return true;
+}
+
 }  // namespace
 
 int Run(int argc, char** argv) {
@@ -1523,6 +1589,13 @@ script S {
         passed++;
     } else {
         std::printf("FAIL   Api/bytecode_header (%s)\n", apiReason.c_str());
+        failed++;
+    }
+    if (TestFrameworkRuntime(apiReason)) {
+        std::printf("PASS   Api/framework_runtime\n");
+        passed++;
+    } else {
+        std::printf("FAIL   Api/framework_runtime (%s)\n", apiReason.c_str());
         failed++;
     }
     std::string gameReason;
