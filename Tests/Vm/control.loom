@@ -44,14 +44,11 @@ for (int n = 0; n < 3; n++) {
 }
 ---
 // 조건이 bool 이 아니면 런타임 오류다(컴파일 타임에 모를 때)
-var Any(var x) { return x; }
-var n = Any(1);
+var n = Echo(1);
 if (n) print(n);
 ---
-var Any(var x) { return x; }
-var s = Any("x");
+var s = Echo("x");
 print(true && s);
 ---
-var Any(var x) { return x; }
-var z = Any(1);
+var z = Echo(1);
 print(z || true);

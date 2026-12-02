@@ -98,17 +98,12 @@
 0008  42:1   RETURN    r2
 ---
 레지스터 3, 상수 0
-0000  46:13  LOADBOOL  r0 true
-0001  46:12  CALL      r0 f1       ; Any
-0002  47:10  LOADBOOL  r1 false
-0003  47:16  JMPT      r1 -> 0006
-0004  47:19  MOVE      r1 r0
-0005  47:16  CHECK     r1 bool
-0006  48:1   RETURN    r1
-0007  48:1   LOADNIL   r2
-0008  48:1   RETURN    r2
-== 함수 f1 Any(인자 1)
-레지스터 2, 상수 0
-0000  45:18  RETURN    r0
-0001  45:5   LOADNIL   r1
-0002  45:5   RETURN    r1
+0000  45:14  LOADBOOL  r0 true
+0001  45:13  CALLHOST  r0 1 h9     ; Echo
+0002  46:10  LOADBOOL  r1 false
+0003  46:16  JMPT      r1 -> 0006
+0004  46:19  MOVE      r1 r0
+0005  46:16  CHECK     r1 bool
+0006  47:1   RETURN    r1
+0007  47:1   LOADNIL   r2
+0008  47:1   RETURN    r2

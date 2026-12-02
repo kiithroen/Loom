@@ -55,6 +55,6 @@ var s = Echo("반");
 print(Half(s));
 ---
 // 반환 타입에 맞지 않는 값을 돌려주면 런타임 오류다
-int Get(var v) { return v; }
-print(Get(1));
+int Get(bool ok) { return ok ? 1 : true; }
 print(Get(true));
+print(Get(false));

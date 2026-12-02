@@ -4,7 +4,7 @@
 (func void Greet
   (block
     (call print "hi")))
-(func var Pick (var x) (float y) (bool c)
+(func float Pick (float x) (float y) (bool c)
   (block
     (return (? c x y))))
 (call Greet)
@@ -16,4 +16,12 @@
 오류 17:14 함수 몸통 '{' 가 와야 하는데 'return' 가 왔다
 (return 1)
 오류 18:19 인자 타입이 와야 하는데 ')' 가 왔다
+(func var Loose (int x)
+  (block
+    (return x)))
+오류 19:1 var 는 지역 변수에만 쓸 수 있다. 반환 타입을 적는다
+(func int Take (var x)
+  (block
+    (return 1)))
+오류 20:10 var 는 지역 변수에만 쓸 수 있다. 인자 타입을 적는다
 ok

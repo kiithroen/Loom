@@ -13,8 +13,8 @@ int x = Add(1, 2);
 x = Add(x, 10);
 return Add(Add(x, 1), 2);
 ---
-// 타입을 적은 인자는 함수가 시작할 때 CHECK 로 검사한다. var 인자는 검사하지 않는다
-float Half(float v, var tag) {
+// 인자 타입은 부르는 쪽이 맞춘다. float 인자의 정수 상수는 실수 상수가 되고, 불린 쪽은 인자를 검사하지 않는다
+float Half(float v, string tag) {
     return v / 2;
 }
 return Half(3, "t");

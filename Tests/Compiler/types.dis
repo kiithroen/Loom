@@ -1,43 +1,33 @@
 레지스터 6, 상수 3
-0000  3:11   LOADK     r0 k0       ; 3
-0001  4:11   LOADK     r1 k1       ; 1.0
-0002  5:9    LOADK     r2 k2       ; 2
-0003  5:7    DIV       r1 r1 r2
-0004  6:17   LOADK     r3 k2       ; 2
-0005  6:15   MUL       r2 r0 r3
-0006  6:12   CALL      r2 f1       ; Any
-0007  7:9    MOVE      r3 r2
-0008  7:9    CHECK     r3 int
-0009  8:11   MOVE      r4 r0
-0010  8:11   CHECK     r4 float
-0011  9:1    RETURN    r4
-0012  9:1    LOADNIL   r5
-0013  9:1    RETURN    r5
-== 함수 f1 Any(인자 1)
-레지스터 2, 상수 0
-0000  2:18   RETURN    r0
-0001  2:5    LOADNIL   r1
-0002  2:5    RETURN    r1
+0000  2:11   LOADK     r0 k0       ; 3
+0001  3:11   LOADK     r1 k1       ; 1.0
+0002  4:9    LOADK     r2 k2       ; 2
+0003  4:7    DIV       r1 r1 r2
+0004  5:18   LOADK     r3 k2       ; 2
+0005  5:16   MUL       r2 r0 r3
+0006  5:13   CALLHOST  r2 1 h9     ; Echo
+0007  6:9    MOVE      r3 r2
+0008  6:9    CHECK     r3 int
+0009  7:11   MOVE      r4 r0
+0010  7:11   CHECK     r4 float
+0011  8:1    RETURN    r4
+0012  8:1    LOADNIL   r5
+0013  8:1    RETURN    r5
 ---
-오류 12:9 int 변수에 넣을 수 없는 값이다: string
-오류 13:11 float 변수에 넣을 수 없는 값이다: bool
-오류 14:12 string 변수에 넣을 수 없는 값이다: nil
-오류 16:3 int 변수에 넣을 수 없는 값이다: float
+오류 11:9 int 변수에 넣을 수 없는 값이다: string
+오류 12:11 float 변수에 넣을 수 없는 값이다: bool
+오류 13:12 string 변수에 넣을 수 없는 값이다: nil
+오류 15:3 int 변수에 넣을 수 없는 값이다: float
 ---
-오류 24:9 int 변수에 넣을 수 없는 값이다: float
-오류 25:8 string 변수에 넣을 수 없는 값이다: int
+오류 23:9 int 변수에 넣을 수 없는 값이다: float
+오류 24:8 string 변수에 넣을 수 없는 값이다: int
 ---
-레지스터 3, 상수 2
-0000  31:17  LOADK     r0 k0       ; 1
-0001  31:16  CALL      r0 f1       ; Any
-0002  32:9   LOADK     r0 k1       ; "문자열"
-0003  33:13  LOADNIL   r1
-0004  34:9   LOADK     r1 k0       ; 1
-0005  35:1   RETURN    r1
-0006  35:1   LOADNIL   r2
-0007  35:1   RETURN    r2
-== 함수 f1 Any(인자 1)
-레지스터 2, 상수 0
-0000  30:18  RETURN    r0
-0001  30:5   LOADNIL   r1
-0002  30:5   RETURN    r1
+레지스터 2, 상수 2
+0000  29:18  LOADK     r0 k0       ; 1
+0001  29:17  CALLHOST  r0 1 h9     ; Echo
+0002  30:9   LOADK     r0 k1       ; "문자열"
+0003  31:1   RETURN    r0
+0004  31:1   LOADNIL   r1
+0005  31:1   RETURN    r1
+---
+오류 34:13 nil 로는 var 의 타입을 정할 수 없다

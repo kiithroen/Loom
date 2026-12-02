@@ -119,8 +119,8 @@ std::optional<BinaryOp> BinaryOperator(TokenKind kind) {
 struct FunctionInfo {
     std::string_view name;
     int index;                       // Module::functions 의 번호. CALL 이 가리킨다
-    std::vector<StaticType> params;  // 인자 타입. var 면 Unknown
-    StaticType returns;              // 반환 타입. var·void 면 Unknown
+    std::vector<StaticType> params;  // 인자 타입
+    StaticType returns;              // 반환 타입. void 면 Unknown
     bool isVoid;
     const Stmt* decl;
 };
@@ -132,7 +132,7 @@ struct Callee {
     int index;                       // 스크립트 함수면 Module::functions 의 번호, 호스트 함수면 Host 의 번호
     std::vector<StaticType> params;  // Unknown 은 아무 값이나 받는다(검사하지 않는다)
     bool variadic;                   // 마지막 인자 타입으로 몇 개든 더 받는다
-    StaticType returns;              // 모르면(Any·var) Unknown
+    StaticType returns;              // 모르면(Any) Unknown
     bool isVoid;
 
     // i 번 인자의 타입. 가변 인자면 마지막 타입이 되풀이된다
@@ -586,11 +586,11 @@ private:
         CheckNewName(s.name);
         StaticType declared = DeclaredType(s.token.kind);
         // var 는 초기값의 컴파일 타임 타입으로 정한다(C# 의 타입 추론). 그 뒤로는 타입을 적은 변수와 같다.
-        // 초기값의 타입을 모르거나(var 를 돌려주는 함수) nil 이면 정하지 않고 아무 값이나 받는다
+        // 초기값의 타입을 모르면(Any 를 돌려주는 호스트 함수) 정하지 않고 아무 값이나 받는다. nil 로는 정할 수 없다
         if (s.token.kind == TokenKind::KwVar && s.value) {
-            StaticType inferred = TypeOf(*s.value);
-            if (inferred != StaticType::Nil) {
-                declared = inferred;
+            declared = TypeOf(*s.value);
+            if (declared == StaticType::Nil) {
+                Fail(s.value->token, "nil 로는 var 의 타입을 정할 수 없다");
             }
         }
         Local local{s.name.text, Allocate(s.name), declared, depth_};

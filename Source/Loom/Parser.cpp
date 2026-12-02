@@ -260,14 +260,24 @@ StmtPtr Parser::ParseVar(bool topLevel) {
     return var;
 }
 
-// 반환타입 이름(타입 인자, …) { 몸통 }. 인자에는 타입(var 포함)을 꼭 적는다
+// 반환타입 이름(타입 인자, …) { 몸통 }. 인자에는 타입을 꼭 적는다.
+// C# 처럼 var 는 지역 변수에만 쓴다. 인자와 반환값에는 추론할 초기값이 없다
 StmtPtr Parser::ParseFunction(const Token& returnType, const Token& name) {
+    if (returnType.kind == TokenKind::KwVar) {
+        // 선언의 모양은 맞으니 진단만 남기고 이어 읽는다(뒤따르는 오류가 생기지 않게)
+        diagnostics_.push_back(
+            {returnType.line, returnType.column, "var 는 지역 변수에만 쓸 수 있다. 반환 타입을 적는다"});
+    }
     StmtPtr fn = MakeStmt(StmtKind::Function, returnType);
     fn->name = name;
     Expect(TokenKind::LeftParen, "'(' 가");
     if (!Check(TokenKind::RightParen)) {
         do {
             const Token& type = Peek();
+            if (type.kind == TokenKind::KwVar) {
+                diagnostics_.push_back(
+                    {type.line, type.column, "var 는 지역 변수에만 쓸 수 있다. 인자 타입을 적는다"});
+            }
             bool isType = type.kind == TokenKind::KwInt || type.kind == TokenKind::KwFloat ||
                           type.kind == TokenKind::KwBool || type.kind == TokenKind::KwString ||
                           type.kind == TokenKind::KwVar;

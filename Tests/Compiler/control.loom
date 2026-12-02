@@ -41,8 +41,7 @@ bool x = true; bool y = false;
 x = y && x;
 return x;
 ---
-// && 의 오른쪽이 bool 인지 컴파일 타임에 모르면(var 를 돌려주는 함수) CHECK 를 낸다
-var Any(var x) { return x; }
-var v = Any(true);
+// && 의 오른쪽이 bool 인지 컴파일 타임에 모르면(Any 를 돌려주는 호스트 함수) CHECK 를 낸다
+var v = Echo(true);
 bool r = false || v;
 return r;

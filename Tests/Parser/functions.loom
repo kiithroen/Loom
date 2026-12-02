@@ -5,7 +5,7 @@ int Add(int a, int b) {
 void Greet() {
     print("hi");
 }
-var Pick(var x, float y, bool c) { return c ? x : y; }
+float Pick(float x, float y, bool c) { return c ? x : y; }
 Greet();
 int s = Add(1, Add(2, 3));
 // 오류
@@ -16,4 +16,6 @@ void v = 1;
 int Bad(a) { return a; }
 int NoBody() return 1;
 float Late(int x, ) { return x; }
+var Loose(int x) { return x; }
+int Take(var x) { return 1; }
 ok;
