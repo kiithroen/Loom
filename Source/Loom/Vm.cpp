@@ -85,17 +85,13 @@ RunResult Execute(const Module& module, const Host& host, StringPool& strings) {
             case Op::Neg:
             case Op::Not: error = EvaluateUnary(op, R[GetB(i)], R[a]); break;
             case Op::Jmp: pc += GetSBx(i); break;
+            // 조건이 bool 인 것은 컴파일러가 보장한다(정적 타입)
             case Op::JmpF:
-            case Op::JmpT: {
-                // 조건은 bool 이어야 한다. 다른 값의 참·거짓을 짐작하지 않는다
-                const Value& v = R[a];
-                if (v.type != ValueType::Bool) {
-                    error = std::format("조건은 bool 이어야 한다(받은 값: {})", TypeName(v.type));
-                } else if (v.boolean == (op == Op::JmpT)) {
+            case Op::JmpT:
+                if (R[a].boolean == (op == Op::JmpT)) {
                     pc += GetSBx(i);
                 }
                 break;
-            }
             case Op::Call: {
                 // 인자는 이미 R[A] 부터 놓여 있다. 그 칸을 불린 함수의 r0 으로 삼아 창을 연다. 인자를 옮기지 않는다
                 if (frames.size() >= kMaxCallDepth) {
@@ -107,17 +103,8 @@ RunResult Execute(const Module& module, const Host& host, StringPool& strings) {
                 load();
                 continue;
             }
-            case Op::Check: {
-                // 값이 타입 B 인지 본다(타입을 적은 변수·인자·반환값, && || 의 오른쪽). float 자리에 온 int 는 실수로 바꾼다
-                ValueType want = static_cast<ValueType>(GetB(i));
-                Value& v = R[a];
-                if (want == ValueType::Float && v.type == ValueType::Int) {
-                    v = Value::Float(static_cast<double>(v.integer));
-                } else if (v.type != want) {
-                    error = std::format("타입이 맞지 않는다(기대: {}, 받은 값: {})", TypeName(want), TypeName(v.type));
-                }
-                break;
-            }
+            // int 를 float 자리(변수·인자·반환값)에 넣을 때 컴파일러가 낸다. R[B] 가 int 인 것도 컴파일러가 보장한다
+            case Op::ToFloat: R[a] = Value::Float(static_cast<double>(R[GetB(i)].integer)); break;
             case Op::CallHost: {
                 // 인자 B 개가 R[A] 부터 놓여 있다. 복사하지 않고 그 칸들을 그대로 보여 준다. 결과는 R[A] 에 둔다.
                 // 호스트 함수는 C++ 함수라 프레임을 쌓지 않는다. 돌아오면 바로 다음 명령이다

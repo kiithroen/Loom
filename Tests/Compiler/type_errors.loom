@@ -1,0 +1,30 @@
+// 타입이 맞지 않는 식은 컴파일 오류다. 모든 식의 타입이 컴파일 타임에 정해진다. 오류는 식 모양으로 알린다
+int n = 1;
+string s = "a";
+bool b = true;
+print(s - n);
+print(1 + 2 * (3 - "x"));
+print(-s);
+print(!n);
+print(n < s);
+print(1 > "a");
+print(nil == b);
+print(b == n);
+print(n != s);
+print(b && n);
+print(n || b);
+print(b ? n : s);
+s++;
+s += n;
+n += 0.5;
+print("hp: " + 10);
+print("a" < "b");
+---
+// 맞는 것: 수끼리는 섞여도 되고, 같은 타입끼리는 같음 비교를 한다
+int n = 1;
+float f = 0.5;
+print(n + f);
+print(n == 1.0);
+print(nil == nil);
+print("a" != "b");
+print(true ? n : f);

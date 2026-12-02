@@ -41,7 +41,9 @@ bool x = true; bool y = false;
 x = y && x;
 return x;
 ---
-// && 의 오른쪽이 bool 인지 컴파일 타임에 모르면(Any 를 돌려주는 호스트 함수) CHECK 를 낸다
-var v = Echo(true);
-bool r = false || v;
-return r;
+// 삼항의 두 갈래가 int 와 float 면 결과는 float 다. int 쪽을 바꿔 넣는다(상수는 실수 상수로, 변수는 TOFLOAT)
+bool c = true;
+int n = 2;
+float a = c ? 1 : 2.5;
+float b = c ? n : 0.5;
+return b;

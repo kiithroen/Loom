@@ -48,13 +48,3 @@ Shout("야호");
 // 끝나지 않는 재귀는 호출 깊이 제한에서 멈춘다
 int Down(int n) { return Down(n + 1); }
 print(Down(0));
----
-// 타입을 적은 인자에 맞지 않는 값이 오면 런타임 오류다(컴파일 타임에 모를 때. 부르는 쪽이 검사한다)
-float Half(float v) { return v / 2; }
-var s = Echo("반");
-print(Half(s));
----
-// 반환 타입에 맞지 않는 값을 돌려주면 런타임 오류다
-int Get(bool ok) { return ok ? 1 : true; }
-print(Get(true));
-print(Get(false));

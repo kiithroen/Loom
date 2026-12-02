@@ -11,6 +11,9 @@ int Host::Add(HostFunction function) {
     if (function.variadic && function.params.empty()) {
         throw std::invalid_argument("가변 인자 함수는 반복할 인자 타입이 있어야 한다: " + function.name);
     }
+    if (function.returns == HostType::Any) {
+        throw std::invalid_argument("호스트 함수는 아무 값(Any)을 돌려줄 수 없다: " + function.name);
+    }
     if (Find(function.name)) {
         throw std::invalid_argument("같은 이름의 호스트 함수가 이미 있다: " + function.name);
     }

@@ -1,4 +1,4 @@
-// 비교와 같음. 정수와 실수는 수로 비교하고, 종류가 다르면 같지 않다
+// 비교와 같음. 정수와 실수는 수로 비교한다. 다른 타입끼리의 비교는 컴파일 오류다(Compiler/type_errors.loom)
 print(1 < 2);
 print(2 <= 2);
 print(3 > 4);
@@ -9,6 +9,4 @@ print(1 != 2);
 print("a" == "a");
 print("a" == "b");
 print(nil == nil);
-print(nil == false);
-print(true == 1);
 print(!(1 < 2));

@@ -19,7 +19,7 @@ using Instruction = uint32_t;
 
 enum class OpFormat {
     A,     // r
-    AB,    // r r  (LOADBOOL·CHECK 는 B 가 값·타입)
+    AB,    // r r  (LOADBOOL 은 B 가 값)
     ABC,   // r r r  (CALLHOST 는 B 가 인자 수, C 가 호스트 함수 번호)
     ABx,   // r k
     AsBx,  // r 거리
@@ -47,7 +47,7 @@ enum class OpFormat {
     X(JmpF, "JMPF", AsBx)        /* R[A] 가 false 면 pc += sBx. bool 이 아니면 오류 */         \
     X(JmpT, "JMPT", AsBx)        /* R[A] 가 true 면 pc += sBx. bool 이 아니면 오류 */          \
     X(Call, "CALL", ABx)         /* 함수 Bx 를 부른다. 인자는 R[A] 부터, 결과는 R[A] 에 */      \
-    X(Check, "CHECK", AB)        /* R[A] 가 타입 B 인가. int 를 float 자리에 넣으면 바꾼다 */ \
+    X(ToFloat, "TOFLOAT", AB)    /* R[A] = R[B] 를 실수로. int 를 float 자리에 넣을 때 */      \
     X(CallHost, "CALLHOST", ABC) /* 호스트 함수 C 를 부른다. 인자 B 개는 R[A] 부터, 결과는 R[A] 에 */ \
     X(Return, "RETURN", A)       /* R[A] 를 돌려주고 끝낸다 */
 

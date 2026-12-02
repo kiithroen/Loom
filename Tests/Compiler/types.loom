@@ -1,10 +1,9 @@
-// 타입을 적은 변수. 컴파일 타임에 맞는 것이 확실하면 검사를 안 내고, 모르면 CHECK 를 낸다
+// 타입을 적은 변수. 타입이 같으면 아무것도 안 내고, int 를 float 변수에 넣으면 바꿔 넣는다(정수 상수는 실수 상수로, 그 밖에는 TOFLOAT)
 int a = 1 + 2;
 float f = 1;
 f = f / 2;
-var v = Echo(a * 2);
-int b = v;
 float g = a;
+float h = a * 2;
 return g;
 ---
 // 틀린 것이 확실하면 컴파일 오류다
@@ -24,11 +23,6 @@ count = 0.5;
 name = 3;
 ratio = count;
 return ratio;
----
-// 초기값의 타입을 모르면(Any 를 돌려주는 호스트 함수) 정해지지 않아 아무 값이나 받는다
-var loose = Echo(1);
-loose = "문자열";
-return loose;
 ---
 // nil 로는 var 의 타입을 정할 수 없다
 var empty = nil;

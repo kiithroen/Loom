@@ -44,9 +44,3 @@ print(i);
 print(f);
 print(b);
 print(s);
----
-// 타입을 컴파일 타임에 모르는 값이 타입과 맞지 않으면 런타임 오류다(CHECK)
-var v = Echo("문자열");
-print(v);
-int n = v;
-print(n);

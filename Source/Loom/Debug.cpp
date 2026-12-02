@@ -70,7 +70,6 @@ void AddTestFunctions(Host& host, std::string* out) {
                   }
                   return std::nullopt;
               }});
-    host.Bind("Echo", [](Value value) { return value; });
     host.Add({"Assert", {HostType::Bool, HostType::String}, false, std::nullopt,
               [](HostCall& call) -> std::optional<std::string> {
                   if (call.args[0].boolean) {

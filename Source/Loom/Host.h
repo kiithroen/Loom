@@ -15,7 +15,8 @@
 
 namespace loom {
 
-// 호스트 함수의 인자·반환 타입. Any 는 아무 값이나다. 스크립트에는 없고 호스트 함수에만 있다(출력·포맷처럼 C++ 이 직접 다루는 것)
+// 호스트 함수의 인자·반환 타입. Any 는 아무 값이나다. 스크립트에는 없고 호스트 함수의 인자에만 쓴다(출력·포맷처럼 C++ 이 직접 다루는 것).
+// 돌려주는 값은 타입이 정해져야 한다. 스크립트의 모든 식은 컴파일 타임에 타입이 정해진다
 enum class HostType { Bool, Int, Float, String, Any };
 
 // 호스트 함수 한 번의 호출. 인자는 VM 의 레지스터를 그대로 보여 준다(복사하지 않는다)
@@ -32,7 +33,7 @@ struct HostFunction {
     std::string name;
     std::vector<HostType> params;
     bool variadic = false;             // 마지막 인자 타입으로 몇 개든 더 받는다(Log("{0} {1}", a, b))
-    std::optional<HostType> returns;   // 없으면 void
+    std::optional<HostType> returns;   // 없으면 void. Any 는 안 된다
     HostCallback callback;
 };
 
@@ -44,7 +45,8 @@ public:
 
     // C++ 함수를 걸면 인자·반환 타입을 함수의 시그니처에서 읽는다:
     //   host.Bind("Max", [](double a, double b) { return a > b ? a : b; });
-    // 쓸 수 있는 C++ 타입: bool, int64_t, double, std::string_view, Value(Any). 반환은 그것들과 std::string, void
+    // 인자에 쓸 수 있는 C++ 타입: bool, int64_t, double, std::string_view, Value(Any).
+    // 반환: bool, int64_t, double, std::string, std::string_view, void(Value 는 안 된다)
     template <typename F>
     int Bind(std::string name, F function);
 
@@ -119,10 +121,8 @@ Value ToValue(T&& result, StringPool& strings) {
         return Value::Int(result);
     } else if constexpr (std::is_same_v<U, double>) {
         return Value::Float(result);
-    } else if constexpr (std::is_same_v<U, std::string> || std::is_same_v<U, std::string_view>) {
-        return Value::String(strings.Intern(result));
     } else {
-        return result;
+        return Value::String(strings.Intern(result));
     }
 }
 
@@ -145,6 +145,7 @@ int Host::Bind(std::string name, F function) {
     [&]<size_t... I>(std::index_sequence<I...>) {
         (entry.params.push_back(host_detail::TypeOf<std::tuple_element_t<I, Args>>()), ...);
     }(std::make_index_sequence<kArity>{});
+    static_assert(!std::is_same_v<std::decay_t<Return>, Value>, "호스트 함수는 아무 값(Value)을 돌려줄 수 없다");
     if constexpr (!std::is_void_v<Return>) {
         entry.returns = host_detail::TypeOf<std::decay_t<Return>>();
     }

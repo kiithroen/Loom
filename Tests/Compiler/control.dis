@@ -97,13 +97,17 @@
 0007  42:1   LOADNIL   r2
 0008  42:1   RETURN    r2
 ---
-레지스터 3, 상수 0
-0000  45:14  LOADBOOL  r0 true
-0001  45:13  CALLHOST  r0 1 h9     ; Echo
-0002  46:10  LOADBOOL  r1 false
-0003  46:16  JMPT      r1 -> 0006
-0004  46:19  MOVE      r1 r0
-0005  46:16  CHECK     r1 bool
-0006  47:1   RETURN    r1
-0007  47:1   LOADNIL   r2
-0008  47:1   RETURN    r2
+레지스터 5, 상수 4
+0000  45:10  LOADBOOL  r0 true
+0001  46:9   LOADK     r1 k0       ; 2
+0002  47:11  JMPF      r0 -> 0005
+0003  47:15  LOADK     r2 k1       ; 1.0
+0004  47:13  JMP       -> 0006
+0005  47:19  LOADK     r2 k2       ; 2.5
+0006  48:11  JMPF      r0 -> 0009
+0007  48:15  TOFLOAT   r3 r1
+0008  48:13  JMP       -> 0010
+0009  48:19  LOADK     r3 k3       ; 0.5
+0010  49:1   RETURN    r3
+0011  49:1   LOADNIL   r4
+0012  49:1   RETURN    r4

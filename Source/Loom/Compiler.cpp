@@ -6,14 +6,16 @@
 #include <stdexcept>
 #include <optional>
 #include <string_view>
+#include <unordered_map>
 
 #include "Loom/Operations.h"
 
 namespace loom {
 namespace {
 
-// 컴파일 타임에 알 수 있는 값의 종류. 모르면 Unknown 이고, 그때는 런타임 검사(CHECK)를 낸다
-enum class StaticType { Unknown, Nil, Bool, Int, Float, String };
+// 식의 컴파일 타임 타입. 모든 식은 컴파일 타임에 타입이 정해진다(정적 타입).
+// Any 는 식의 타입이 아니라 호스트 함수의 인자 자리에만 있다. 아무 값이나 받는다는 뜻이다(print, Log)
+enum class StaticType { Nil, Bool, Int, Float, String, Any };
 
 const char* StaticTypeName(StaticType type) {
     switch (type) {
@@ -22,50 +24,39 @@ const char* StaticTypeName(StaticType type) {
         case StaticType::Int: return "int";
         case StaticType::Float: return "float";
         case StaticType::String: return "string";
-        default: return "?";
+        case StaticType::Any: return "아무 값";
     }
+    return "?";
 }
 
-ValueType ToValueType(StaticType type) {
-    switch (type) {
-        case StaticType::Bool: return ValueType::Bool;
-        case StaticType::Int: return ValueType::Int;
-        case StaticType::Float: return ValueType::Float;
-        case StaticType::String: return ValueType::String;
-        default: return ValueType::Nil;
-    }
-}
-
-// 타입 키워드 → 선언한 타입. var 는 Unknown(검사하지 않는다)
+// 타입 키워드 → 선언한 타입. void 는 Nil(돌려주는 값이 없다)
 StaticType DeclaredType(TokenKind keyword) {
     switch (keyword) {
         case TokenKind::KwInt: return StaticType::Int;
         case TokenKind::KwFloat: return StaticType::Float;
         case TokenKind::KwBool: return StaticType::Bool;
         case TokenKind::KwString: return StaticType::String;
-        default: return StaticType::Unknown;
+        default: return StaticType::Nil;
     }
 }
 
-// 호스트 함수의 인자·반환 타입 → 컴파일 타임 타입. Any 는 Unknown(검사하지 않는다)
+// 호스트 함수의 인자·반환 타입 → 컴파일 타임 타입
 StaticType FromHostType(HostType type) {
     switch (type) {
         case HostType::Bool: return StaticType::Bool;
         case HostType::Int: return StaticType::Int;
         case HostType::Float: return StaticType::Float;
         case HostType::String: return StaticType::String;
-        default: return StaticType::Unknown;
+        case HostType::Any: return StaticType::Any;
     }
+    return StaticType::Any;
 }
 
-// + - * / % 의 결과 타입. VM 의 규칙과 같다: 정수끼리면 정수, 수끼리 섞이면 실수
-StaticType ArithmeticType(StaticType a, StaticType b) {
-    bool aNumber = a == StaticType::Int || a == StaticType::Float;
-    bool bNumber = b == StaticType::Int || b == StaticType::Float;
-    if (!aNumber || !bNumber) {
-        return StaticType::Unknown;
-    }
-    return a == StaticType::Int && b == StaticType::Int ? StaticType::Int : StaticType::Float;
+bool IsNumber(StaticType type) { return type == StaticType::Int || type == StaticType::Float; }
+
+// from 타입의 값을 to 타입 자리(변수, 인자, 반환값)에 넣을 수 있나. 같은 타입이거나, int 를 float 자리에 넣을 때다(실수로 바뀐다)
+bool Assignable(StaticType from, StaticType to) {
+    return from == to || (to == StaticType::Float && from == StaticType::Int);
 }
 
 bool IsLogical(TokenKind kind) { return kind == TokenKind::AndAnd || kind == TokenKind::OrOr; }
@@ -120,7 +111,7 @@ struct FunctionInfo {
     std::string_view name;
     int index;                       // Module::functions 의 번호. CALL 이 가리킨다
     std::vector<StaticType> params;  // 인자 타입
-    StaticType returns;              // 반환 타입. void 면 Unknown
+    StaticType returns;              // 반환 타입. void 면 Nil
     bool isVoid;
     const Stmt* decl;
 };
@@ -130,9 +121,9 @@ struct Callee {
     std::string_view name;
     bool host;                       // 호스트 함수인가
     int index;                       // 스크립트 함수면 Module::functions 의 번호, 호스트 함수면 Host 의 번호
-    std::vector<StaticType> params;  // Unknown 은 아무 값이나 받는다(검사하지 않는다)
+    std::vector<StaticType> params;  // Any 는 아무 값이나 받는다(검사하지 않는다)
     bool variadic;                   // 마지막 인자 타입으로 몇 개든 더 받는다
-    StaticType returns;              // 모르면(Any) Unknown
+    StaticType returns;              // void 면 Nil
     bool isVoid;
 
     // i 번 인자의 타입. 가변 인자면 마지막 타입이 되풀이된다
@@ -234,7 +225,7 @@ private:
     struct Local {
         std::string_view name;
         int reg;
-        StaticType declared;  // var 면 Unknown
+        StaticType declared;  // var 면 초기값에서 추론한 타입
         int depth;            // 선언한 블록 깊이
     };
 
@@ -246,6 +237,9 @@ private:
     std::vector<Local> locals_;
     int depth_ = 0;
     int freeRegister_ = 0;  // 다음에 줄 레지스터. 아래쪽은 지역 변수, 그 위는 임시값이다
+    // TypeOf 가 정한 식의 타입. 식 하나를 코드로 낼 때 그 안의 식마다 다시 물으므로 기억해 둔다.
+    // 포인터를 열쇠로 찾기만 하고 순회하지 않으니 실행 순서와는 관계없다
+    std::unordered_map<const Expr*, StaticType> types_;
 
     // 지금 컴파일하는 고리 하나. break·continue 의 점프는 도착할 곳을 아직 모르니 모아 뒀다가 고리가 끝날 때 채운다
     struct Loop {
@@ -390,7 +384,7 @@ private:
             return std::nullopt;
         }
         const HostFunction& fn = module_.host.At(index);
-        Callee callee{fn.name, true, index, {}, fn.variadic, StaticType::Unknown, !fn.returns};
+        Callee callee{fn.name, true, index, {}, fn.variadic, StaticType::Nil, !fn.returns};
         for (HostType param : fn.params) {
             callee.params.push_back(FromHostType(param));
         }
@@ -474,10 +468,10 @@ private:
 
     // ---- 조건과 제어문 -------------------------------------------------------------------------------------------
 
-    // 조건은 bool 이어야 한다. 컴파일 타임에 bool 이 아닌 것이 확실하면 오류다(모르면 VM 의 JMPF 가 본다)
+    // 조건은 bool 이어야 한다
     void CheckCondition(const Expr& condition, const Token& at) {
         StaticType type = TypeOf(condition);
-        if (type != StaticType::Unknown && type != StaticType::Bool) {
+        if (type != StaticType::Bool) {
             Fail(at, std::format("조건은 bool 이어야 한다(받은 값: {})", StaticTypeName(type)));
         }
     }
@@ -585,9 +579,8 @@ private:
     void VarStatement(const Stmt& s) {
         CheckNewName(s.name);
         StaticType declared = DeclaredType(s.token.kind);
-        // var 는 초기값의 컴파일 타임 타입으로 정한다(C# 의 타입 추론). 그 뒤로는 타입을 적은 변수와 같다.
-        // 초기값의 타입을 모르면(Any 를 돌려주는 호스트 함수) 정하지 않고 아무 값이나 받는다. nil 로는 정할 수 없다
-        if (s.token.kind == TokenKind::KwVar && s.value) {
+        // var 는 초기값의 타입으로 정한다(C# 의 타입 추론). 그 뒤로는 타입을 적은 변수와 같다. nil 로는 정할 수 없다
+        if (s.token.kind == TokenKind::KwVar) {
             declared = TypeOf(*s.value);
             if (declared == StaticType::Nil) {
                 Fail(s.value->token, "nil 로는 var 의 타입을 정할 수 없다");
@@ -619,24 +612,26 @@ private:
             Store(local, *s.value);
             return;
         }
-        // x += e  →  ADD x x e
+        // x += e  →  ADD x x e. 결과가 x 에 들어가야 한다(int 변수에 += 0.5 는 오류)
+        CheckAssignable(local, BinaryType(s.token, local.declared, TypeOf(*s.value)), s.token);
         int mark = freeRegister_;
         int value = Operand(*s.value);
         Emit(EncodeABC(CompoundOp(s.token.kind), local.reg, local.reg, value), s.token);
         Release(mark);
-        CheckStored(local, ArithmeticType(local.declared, TypeOf(*s.value)), s.token);
     }
 
     // x++  →  LOADK t 1; ADD x x t
     void IncrementStatement(const Stmt& s) {
         const Local& local = Resolve(s.target->token);
+        if (!IsNumber(local.declared)) {
+            Fail(s.token, std::format("계산할 수 없다: {}{}", StaticTypeName(local.declared), s.token.text));
+        }
         int mark = freeRegister_;
         int one = Allocate(s.token);
         LoadConstant(Value::Int(1), one, s.token);
         Op op = s.token.kind == TokenKind::PlusPlus ? Op::Add : Op::Sub;
         Emit(EncodeABC(op, local.reg, local.reg, one), s.token);
         Release(mark);
-        CheckStored(local, ArithmeticType(local.declared, StaticType::Int), s.token);
     }
 
     void ReturnStatement(const Stmt& s) {
@@ -661,35 +656,24 @@ private:
         Emit(EncodeABC(Op::Return, reg, 0, 0), at);
     }
 
-    // 돌려줄 값이 든 레지스터. 반환 타입을 적은 함수면 타입 변수에 넣을 때와 같은 규칙으로 검사한다
+    // 돌려줄 값이 든 레지스터. 반환 타입에 넣을 수 있어야 한다(타입을 적은 변수에 넣을 때와 같은 규칙). main 은 아무 값이나 돌려준다
     int ReturnValue(const Expr& value) {
-        StaticType declared = self_ ? self_->returns : StaticType::Unknown;
-        if (declared == StaticType::Float) {
-            std::optional<Value> constant = ConstantValue(value);
-            if (constant && constant->type == ValueType::Int) {
-                int reg = Allocate(value.token);
-                LoadConstant(Value::Float(static_cast<double>(constant->integer)), reg, value.token);
-                return reg;
-            }
+        if (!self_) {
+            return Operand(value);
         }
-        int reg = Operand(value);
+        StaticType want = self_->returns;
         StaticType actual = TypeOf(value);
-        if (declared == StaticType::Unknown || actual == declared) {
-            return reg;
-        }
-        bool widen = declared == StaticType::Float && actual == StaticType::Int;
-        if (actual != StaticType::Unknown && !widen) {
-            Fail(value.token, std::format("돌려줄 수 없는 값이다(기대: {}, 받은 값: {})", StaticTypeName(declared),
+        if (!Assignable(actual, want)) {
+            Fail(value.token, std::format("돌려줄 수 없는 값이다(기대: {}, 받은 값: {})", StaticTypeName(want),
                                           StaticTypeName(actual)));
         }
-        // CHECK 는 레지스터의 값을 바꿀 수 있다(int → float). 지역 변수를 바꾸면 안 되니 임시에 옮긴 뒤 검사한다
-        if (!IsTemporary(reg)) {
-            int temp = Allocate(value.token);
-            Emit(EncodeABC(Op::Move, temp, reg, 0), value.token);
-            reg = temp;
+        // int 를 float 로 돌려주면 임시에 바꿔 넣는다. 지역 변수는 그대로 둔다
+        if (want != actual) {
+            int reg = Allocate(value.token);
+            CompileAs(value, want, reg);
+            return reg;
         }
-        Emit(EncodeABC(Op::Check, reg, static_cast<int>(ToValueType(declared)), 0), value.token);
-        return reg;
+        return Operand(value);
     }
 
     // C# 처럼 값만 계산하고 버리는 문장은 쓸 수 없다. 식 문장은 호출이어야 하고, 돌려준 값은 버린다
@@ -752,38 +736,24 @@ private:
         }
     }
 
-    // 인자 하나를 reg 에 계산하고 인자 타입을 검사한다. 타입을 적은 변수에 넣을 때와 같은 규칙이다.
-    // 불린 쪽은 검사하지 않으므로 여기서 다 맞춰 둔다: 호스트 함수는 받은 값을 그대로 C++ 타입으로 꺼낸다
+    // 인자 하나를 reg 에 계산한다. 인자 타입에 넣을 수 있어야 한다(타입을 적은 변수에 넣을 때와 같은 규칙).
+    // 불린 쪽은 다시 보지 않는다: 호스트 함수는 받은 값을 그대로 C++ 타입으로 꺼낸다
     void EmitArgument(const Expr& arg, StaticType expected, int reg) {
-        // float 인자에 정수 상수: 컴파일 타임에 실수 상수로 바꿔 넣는다
-        if (expected == StaticType::Float) {
-            std::optional<Value> constant = ConstantValue(arg);
-            if (constant && constant->type == ValueType::Int) {
-                LoadConstant(Value::Float(static_cast<double>(constant->integer)), reg, arg.token);
-                return;
-            }
+        if (expected == StaticType::Any) {
+            CompileInto(arg, reg);
+            return;
         }
-        CompileInto(arg, reg);
         StaticType actual = TypeOf(arg);
-        if (expected == StaticType::Unknown || actual == expected) {
-            return;
+        if (!Assignable(actual, expected)) {
+            Fail(arg.token, std::format("인자 타입이 맞지 않는다(기대: {}, 받은 값: {})", StaticTypeName(expected),
+                                        StaticTypeName(actual)));
         }
-        // 인자 레지스터는 부르는 쪽의 임시라서 CHECK 가 값을 바꿔도(int → float) 변수는 그대로다
-        bool widen = expected == StaticType::Float && actual == StaticType::Int;
-        if (actual == StaticType::Unknown || widen) {
-            Emit(EncodeABC(Op::Check, reg, static_cast<int>(ToValueType(expected)), 0), arg.token);
-            return;
-        }
-        Fail(arg.token, std::format("인자 타입이 맞지 않는다(기대: {}, 받은 값: {})", StaticTypeName(expected),
-                                    StaticTypeName(actual)));
+        CompileAs(arg, expected, reg);
     }
 
     // 값이 필요한 호출. 결과 자리가 맨 위의 임시 레지스터면 거기서부터 인자를 놓아 MOVE 를 아낀다(return f(x), int y = f(x))
     void CompileCall(const Expr& call, int target) {
         Callee callee = CheckedCall(call);
-        if (callee.isVoid) {
-            Fail(call.token, std::format("void 함수는 값을 돌려주지 않는다: {}", callee.name));
-        }
         int mark = freeRegister_;
         bool reuse = IsTemporary(target) && target == freeRegister_ - 1;
         int base = reuse ? target : Allocate(call.token);
@@ -798,35 +768,53 @@ private:
 
     // 값을 지역 변수의 레지스터에 바로 계산한다. MOVE 가 필요 없다
     void Store(const Local& local, const Expr& value) {
-        // float 변수에 정수 상수(1, 1 / 60): 컴파일 타임에 실수 상수로 바꿔 넣는다
-        if (local.declared == StaticType::Float) {
-            std::optional<Value> constant = ConstantValue(value);
-            if (constant && constant->type == ValueType::Int) {
-                LoadConstant(Value::Float(static_cast<double>(constant->integer)), local.reg, value.token);
-                return;
-            }
-        }
-        CompileInto(value, local.reg);
-        CheckStored(local, TypeOf(value), value.token);
+        CheckAssignable(local, TypeOf(value), value.token);
+        CompileAs(value, local.declared, local.reg);
     }
 
-    // 타입을 적은 변수에 넣은 값을 검사한다. 컴파일 타임에 맞으면 아무것도 안 내고, 틀린 게 확실하면 컴파일 오류,
-    // 모르면(또는 int 를 float 로 바꿔야 하면) CHECK 를 낸다
-    void CheckStored(const Local& local, StaticType actual, const Token& at) {
-        if (local.declared == StaticType::Unknown || actual == local.declared) {
-            return;
+    void CheckAssignable(const Local& local, StaticType actual, const Token& at) {
+        if (!Assignable(actual, local.declared)) {
+            Fail(at, std::format("{} 변수에 넣을 수 없는 값이다: {}", StaticTypeName(local.declared),
+                                 StaticTypeName(actual)));
         }
-        bool widen = local.declared == StaticType::Float && actual == StaticType::Int;
-        if (actual == StaticType::Unknown || widen) {
-            Emit(EncodeABC(Op::Check, local.reg, static_cast<int>(ToValueType(local.declared)), 0), at);
-            return;
-        }
-        Fail(at, std::format("{} 변수에 넣을 수 없는 값이다: {}", StaticTypeName(local.declared),
-                             StaticTypeName(actual)));
     }
 
-    // 식의 컴파일 타임 타입. 리터럴, 타입을 적은 변수, 그것들의 연산까지 안다
+    // value 를 want 타입의 값으로 target 에 계산한다. 넣을 수 있는지(Assignable)는 부른 쪽이 확인했다.
+    // int 를 float 자리에 넣으면 바꾼다: 정수 상수는 컴파일 타임에 실수 상수로(float f = 1; → LOADK 1.0), 그 밖에는 TOFLOAT 로
+    void CompileAs(const Expr& value, StaticType want, int target) {
+        if (want != StaticType::Float || TypeOf(value) != StaticType::Int) {
+            CompileInto(value, target);
+            return;
+        }
+        std::optional<Value> constant = ConstantValue(value);
+        if (constant) {
+            LoadConstant(Value::Float(static_cast<double>(constant->integer)), target, value.token);
+            return;
+        }
+        // 지역 변수면 그 레지스터에서 바로 바꿔 넣는다(MOVE 없음). 그 밖에는 target 에 계산한 뒤 그 자리에서 바꾼다
+        int source = target;
+        if (value.kind == ExprKind::Name) {
+            source = Resolve(value.token).reg;
+        } else {
+            CompileInto(value, target);
+        }
+        Emit(EncodeABC(Op::ToFloat, target, source, 0), value.token);
+    }
+
+    // ---- 타입 검사 -----------------------------------------------------------------------------------------------
+
+    // 식의 컴파일 타임 타입. 타입이 맞지 않는 식은 여기서 컴파일 오류가 된다. 코드를 내는 CompileInto 가 먼저 부르므로
+    // 컴파일되는 식은 모두 검사를 거친다. 한 번 정한 타입은 기억해 둔다
     StaticType TypeOf(const Expr& e) {
+        if (auto it = types_.find(&e); it != types_.end()) {
+            return it->second;
+        }
+        StaticType type = ComputeType(e);
+        types_.emplace(&e, type);
+        return type;
+    }
+
+    StaticType ComputeType(const Expr& e) {
         switch (e.kind) {
             case ExprKind::Int:
             case ExprKind::Seconds: return StaticType::Int;
@@ -835,39 +823,78 @@ private:
             case ExprKind::True:
             case ExprKind::False: return StaticType::Bool;
             case ExprKind::Nil: return StaticType::Nil;
-            case ExprKind::Name: {
-                for (auto it = locals_.rbegin(); it != locals_.rend(); ++it) {
-                    if (it->name == e.token.text) {
-                        return it->declared;
-                    }
-                }
-                return StaticType::Unknown;
-            }
+            case ExprKind::Name: return Resolve(e.token).declared;
             case ExprKind::Unary: {
+                StaticType operand = TypeOf(*e.left);
                 if (e.token.kind == TokenKind::Bang) {
+                    if (operand != StaticType::Bool) {
+                        Fail(e.token, std::format("'!' 는 bool 에만 쓴다(받은 값: {})", StaticTypeName(operand)));
+                    }
                     return StaticType::Bool;
                 }
-                StaticType operand = TypeOf(*e.left);
-                return operand == StaticType::Int || operand == StaticType::Float ? operand : StaticType::Unknown;
+                if (!IsNumber(operand)) {
+                    Fail(e.token, std::format("계산할 수 없다: -{}", StaticTypeName(operand)));
+                }
+                return operand;
             }
             case ExprKind::Binary:
-                if (IsComparison(e.token.kind) || IsLogical(e.token.kind)) {
-                    return StaticType::Bool;
+                if (!IsLogical(e.token.kind) && !BinaryOperator(e.token.kind)) {
+                    Fail(e.token, std::format("'{}' 는 아직 지원하지 않는다", e.token.text));
                 }
-                return ArithmeticType(TypeOf(*e.left), TypeOf(*e.right));
+                return BinaryType(e.token, TypeOf(*e.left), TypeOf(*e.right));
             case ExprKind::Ternary: {
+                CheckCondition(*e.left, e.left->token);
                 StaticType a = TypeOf(*e.right);
-                return a == TypeOf(*e.third) ? a : StaticType::Unknown;
+                StaticType b = TypeOf(*e.third);
+                if (a == b) {
+                    return a;
+                }
+                // int 와 float 가 섞이면 float 다. int 쪽을 실수로 바꿔 넣는다(CompileTernary)
+                if (IsNumber(a) && IsNumber(b)) {
+                    return StaticType::Float;
+                }
+                Fail(e.token, std::format("삼항의 두 갈래 타입이 다르다: {}, {}", StaticTypeName(a), StaticTypeName(b)));
             }
             case ExprKind::Call: {
-                if (e.left->kind != ExprKind::Name || IsLocal(e.left->token.text)) {
-                    return StaticType::Unknown;
+                Callee callee = CheckedCall(e);
+                if (callee.isVoid) {
+                    Fail(e.token, std::format("void 함수는 값을 돌려주지 않는다: {}", callee.name));
                 }
-                std::optional<Callee> callee = FindCallee(e.left->token.text);
-                return callee ? callee->returns : StaticType::Unknown;
+                return callee.returns;
             }
-            default: return StaticType::Unknown;
+            case ExprKind::Self: Fail(e.token, "self 는 아직 지원하지 않는다");
+            case ExprKind::Member: Fail(e.token, "멤버 접근은 아직 지원하지 않는다");
+            case ExprKind::Index: Fail(e.token, "첨자는 아직 지원하지 않는다");
         }
+        throw std::logic_error("모르는 식 종류");
+    }
+
+    // 이항 연산(복합 대입 += 도)의 결과 타입. 피연산자 타입이 맞지 않으면 컴파일 오류다. 식 모양으로 알린다: "계산할 수 없다: string - int"
+    //   + - * / %   수끼리. 정수끼리면 int, 섞이면 float(VM 의 규칙과 같다)
+    //   < <= > >=   수끼리. bool
+    //   == !=       같은 타입끼리, 또는 수끼리(1 == 1.0). bool
+    //   && ||       bool 끼리. bool
+    StaticType BinaryType(const Token& op, StaticType a, StaticType b) {
+        bool numbers = IsNumber(a) && IsNumber(b);
+        const char* verb = "계산할";
+        if (IsLogical(op.kind)) {
+            if (a == StaticType::Bool && b == StaticType::Bool) {
+                return StaticType::Bool;
+            }
+        } else if (op.kind == TokenKind::EqualEqual || op.kind == TokenKind::BangEqual) {
+            verb = "비교할";
+            if (a == b || numbers) {
+                return StaticType::Bool;
+            }
+        } else if (IsComparison(op.kind)) {
+            verb = "비교할";
+            if (numbers) {
+                return StaticType::Bool;
+            }
+        } else if (numbers) {
+            return a == StaticType::Int && b == StaticType::Int ? StaticType::Int : StaticType::Float;
+        }
+        Fail(op, std::format("{} 수 없다: {} {} {}", verb, StaticTypeName(a), op.text, StaticTypeName(b)));
     }
 
     // ---- 상수 접기 ------------------------------------------------------------------------------------------------
@@ -953,6 +980,7 @@ private:
     // 식 e 의 값을 레지스터 target 에 남기는 코드를 낸다.
     // target 이 지역 변수면 마지막 명령 하나만 target 에 쓴다. 그래서 x = y + x 처럼 자기를 읽는 식이 안전하다
     void CompileInto(const Expr& e, int target) {
+        TypeOf(e);  // 타입 검사. 틀리면 여기서 컴파일 오류다. 아래에서 안쪽 식의 타입을 다시 물어도 기억해 둔 값이다
         // 상수 식은 계산한 값 하나를 싣는다. 10 * 60 * 60 은 LOADK 36000 하나다
         if (std::optional<Value> constant = ConstantValue(e)) {
             LoadValue(*constant, target, e.token);
@@ -989,10 +1017,10 @@ private:
                 }
                 return;
             case ExprKind::Ternary: CompileTernary(e, target); return;
-            case ExprKind::Self: Fail(e.token, "self 는 아직 지원하지 않는다");
             case ExprKind::Call: CompileCall(e, target); return;
-            case ExprKind::Member: Fail(e.token, "멤버 접근은 아직 지원하지 않는다");
-            case ExprKind::Index: Fail(e.token, "첨자는 아직 지원하지 않는다");
+            case ExprKind::Self:
+            case ExprKind::Member:
+            case ExprKind::Index: throw std::logic_error("TypeOf 에서 오류로 걸렀어야 한다");
         }
     }
 
@@ -1010,35 +1038,26 @@ private:
             return;
         }
         bool isAnd = e.token.kind == TokenKind::AndAnd;
-        CheckCondition(*e.left, e.token);
         CompileInto(*e.left, target);
         size_t skip = EmitJump(isAnd ? Op::JmpF : Op::JmpT, target, e.token);
         CompileInto(*e.right, target);
-        // 결과는 bool 이어야 한다. 왼쪽은 JMPF·JMPT 가 보고, 오른쪽은 컴파일 타임에 모르면 CHECK 가 본다
-        StaticType right = TypeOf(*e.right);
-        if (right == StaticType::Unknown) {
-            Emit(EncodeABC(Op::Check, target, static_cast<int>(ValueType::Bool), 0), e.token);
-        } else if (right != StaticType::Bool) {
-            Fail(e.token, std::format("타입이 맞지 않는다(기대: bool, 받은 값: {})", StaticTypeName(right)));
-        }
         PatchJump(skip, Here());
     }
 
-    // c ? a : b. 두 갈래가 각자 target 에 마지막으로 한 번만 쓰므로 target 이 지역 변수여도 안전하다
+    // c ? a : b. 두 갈래가 각자 target 에 마지막으로 한 번만 쓰므로 target 이 지역 변수여도 안전하다.
+    // int 와 float 가 섞이면 결과가 float 라서 int 쪽을 바꿔 넣는다
     void CompileTernary(const Expr& e, int target) {
+        StaticType type = TypeOf(e);
         std::optional<size_t> skipThen = JumpIfFalse(*e.left);
-        CompileInto(*e.right, target);
+        CompileAs(*e.right, type, target);
         size_t skipElse = EmitJump(Op::Jmp, 0, e.token);
         PatchJump(skipThen, Here());
-        CompileInto(*e.third, target);
+        CompileAs(*e.third, type, target);
         PatchJump(skipElse, Here());
     }
 
     void CompileBinary(const Expr& e, int target) {
         std::optional<BinaryOp> binary = BinaryOperator(e.token.kind);
-        if (!binary) {
-            Fail(e.token, std::format("'{}' 는 아직 지원하지 않는다", e.token.text));
-        }
         Op op = binary->op;
         bool swap = binary->swap;
         // 두 피연산자를 각자 레지스터에 둔다(지역 변수면 그 자리 그대로). 계산 순서는 늘 왼쪽 먼저다

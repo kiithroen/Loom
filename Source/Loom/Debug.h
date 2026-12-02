@@ -12,7 +12,6 @@ namespace loom {
 // loom CLI 와 골든 테스트가 쓰는 호스트. 표준 함수(StdLib)에 테스트용 함수를 더한다.
 //   print(any)               값을 "종류 값" 으로 한 줄 찍는다("int 7", "string \"hi\"")
 //   Log(string, any...)      "{0}" 자리에 인자를 넣어 한 줄 찍는다
-//   Echo(any) → any          받은 값을 그대로 돌려준다. 컴파일 타임에 타입을 모르는 값을 만들 때 쓴다
 //   Assert(bool, string)     거짓이면 그 메시지로 런타임 오류를 낸다
 // 찍는 것은 out 에 쌓는다. out 이 nullptr 이면 버린다(컴파일만 할 때)
 void AddTestFunctions(Host& host, std::string* out);

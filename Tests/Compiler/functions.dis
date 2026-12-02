@@ -64,11 +64,10 @@
 0003  23:7   RETURN    r0
 == 함수 f2 Widen(인자 1)
 레지스터 2, 상수 0
-0000  27:12  MOVE      r1 r0
-0001  27:12  CHECK     r1 float
-0002  27:5   RETURN    r1
-0003  26:7   LOADNIL   r1
-0004  26:7   RETURN    r1
+0000  27:12  TOFLOAT   r1 r0
+0001  27:5   RETURN    r1
+0002  26:7   LOADNIL   r1
+0003  26:7   RETURN    r1
 ---
 레지스터 1, 상수 0
 0000  32:6   CALL      r0 f1       ; Hello

@@ -42,13 +42,3 @@ for (int n = 0; n < 3; n++) {
     t += n;
     print(t);
 }
----
-// 조건이 bool 이 아니면 런타임 오류다(컴파일 타임에 모를 때)
-var n = Echo(1);
-if (n) print(n);
----
-var s = Echo("x");
-print(true && s);
----
-var z = Echo(1);
-print(z || true);
