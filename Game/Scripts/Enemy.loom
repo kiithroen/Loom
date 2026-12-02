@@ -5,6 +5,9 @@ script Enemy
     float attackRange = 1.4;
     float patrolSpeed = 2.2;
     float chaseSpeed = 3.6;
+    float patrolX = 11.5;
+    float patrolY1 = 3.5;
+    float patrolY2 = 8.5;
 
     on Hit(int damage)
     {
@@ -21,9 +24,9 @@ script Enemy
         {
             while (true)
             {
-                WaitMoveTo(11.5, 3.5, patrolSpeed);
+                WaitMoveTo(patrolX, patrolY1, patrolSpeed);
                 wait 0.4s;
-                WaitMoveTo(11.5, 8.5, patrolSpeed);
+                WaitMoveTo(patrolX, patrolY2, patrolSpeed);
                 wait 0.4s;
             }
         }

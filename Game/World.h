@@ -72,8 +72,9 @@ public:
     void Step(const Input& input);
 
     const Player& PlayerState() const { return player_; }
-    const Enemy& EnemyState() const { return enemy_; }
-    std::string_view EnemyStateName() const;
+    const std::vector<Enemy>& Enemies() const { return enemies_; }
+    const Enemy& EnemyState(size_t index = 0) const { return enemies_.at(index); }
+    std::string_view EnemyStateName(size_t index = 0) const;
     bool IsWall(int tx, int ty) const;
     int64_t TickCount() const { return tick_; }
     const std::vector<std::string>& Logs() const { return logs_; }
@@ -82,6 +83,8 @@ public:
 private:
     void RegisterHost();
     void ResetEntities();
+    Enemy* FindEnemyByInstance(int instance);
+    const Enemy* FindEnemyByInstance(int instance) const;
     void TryMove(float& x, float& y, float radius, float dx, float dy) const;
     bool CollidesCircleWithMap(float cx, float cy, float radius) const;
 
@@ -91,7 +94,7 @@ private:
     std::unique_ptr<loom::Scheduler> scheduler_;
 
     Player player_;
-    Enemy enemy_;
+    std::vector<Enemy> enemies_;
     int64_t tick_ = 0;
     std::vector<std::string> logs_;
     std::vector<loom::Diagnostic> runtimeErrors_;

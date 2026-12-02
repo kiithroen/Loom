@@ -53,57 +53,79 @@ World::World() {
 void World::RegisterHost() {
     loom::AddStandardLibrary(host_);
 
-    host_.Property("X", [this](loom::HostSelf) -> double { return static_cast<double>(enemy_.x); });
-    host_.Property("Y", [this](loom::HostSelf) -> double { return static_cast<double>(enemy_.y); });
-    host_.Property("Hp", [this](loom::HostSelf) -> int64_t { return static_cast<int64_t>(enemy_.hp); });
+    host_.Property("X", [this](loom::HostSelf self) -> double {
+        const Enemy* enemy = FindEnemyByInstance(self.id);
+        return enemy ? static_cast<double>(enemy->x) : 0.0;
+    });
+    host_.Property("Y", [this](loom::HostSelf self) -> double {
+        const Enemy* enemy = FindEnemyByInstance(self.id);
+        return enemy ? static_cast<double>(enemy->y) : 0.0;
+    });
+    host_.Property("Hp", [this](loom::HostSelf self) -> int64_t {
+        const Enemy* enemy = FindEnemyByInstance(self.id);
+        return enemy ? static_cast<int64_t>(enemy->hp) : 0;
+    });
     host_.Property("PlayerX", [this](loom::HostSelf) -> double { return static_cast<double>(player_.x); });
     host_.Property("PlayerY", [this](loom::HostSelf) -> double { return static_cast<double>(player_.y); });
-    host_.Property("PlayerDist", [this](loom::HostSelf) -> double {
-        return static_cast<double>(Distance(enemy_.x, enemy_.y, player_.x, player_.y));
+    host_.Property("PlayerDist", [this](loom::HostSelf self) -> double {
+        const Enemy* enemy = FindEnemyByInstance(self.id);
+        return enemy ? static_cast<double>(Distance(enemy->x, enemy->y, player_.x, player_.y)) : 0.0;
     });
 
-    host_.Bind("MoveTowardPlayer", [this](loom::HostSelf, double speed) {
-        if (enemy_.dead || speed <= 0.0) {
+    host_.Bind("MoveTowardPlayer", [this](loom::HostSelf self, double speed) {
+        Enemy* enemy = FindEnemyByInstance(self.id);
+        if (!enemy || enemy->dead || speed <= 0.0) {
             return;
         }
-        float dx = player_.x - enemy_.x;
-        float dy = player_.y - enemy_.y;
+        float dx = player_.x - enemy->x;
+        float dy = player_.y - enemy->y;
         float dist = std::sqrt(dx * dx + dy * dy);
         if (dist <= 1e-4f) {
             return;
         }
         float v = static_cast<float>(speed);
-        enemy_.chaseVx = (dx / dist) * v;
-        enemy_.chaseVy = (dy / dist) * v;
+        enemy->chaseVx = (dx / dist) * v;
+        enemy->chaseVy = (dy / dist) * v;
     });
 
-    host_.Bind("StopMove", [this](loom::HostSelf) {
-        enemy_.hasMoveTarget = false;
-        enemy_.chaseVx = 0.0f;
-        enemy_.chaseVy = 0.0f;
-    });
-
-    host_.Bind("SetTelegraph", [this](loom::HostSelf, bool on) {
-        enemy_.telegraph = on;
-    });
-
-    host_.Bind("MeleeAttack", [this](loom::HostSelf, double range, int64_t damage) {
-        if (enemy_.dead || damage <= 0) {
+    host_.Bind("StopMove", [this](loom::HostSelf self) {
+        Enemy* enemy = FindEnemyByInstance(self.id);
+        if (!enemy) {
             return;
         }
-        enemy_.attackFlashTicks = kEnemyAttackFlashTicks;
-        if (Distance(enemy_.x, enemy_.y, player_.x, player_.y) <= static_cast<float>(range)) {
+        enemy->hasMoveTarget = false;
+        enemy->chaseVx = 0.0f;
+        enemy->chaseVy = 0.0f;
+    });
+
+    host_.Bind("SetTelegraph", [this](loom::HostSelf self, bool on) {
+        if (Enemy* enemy = FindEnemyByInstance(self.id)) {
+            enemy->telegraph = on;
+        }
+    });
+
+    host_.Bind("MeleeAttack", [this](loom::HostSelf self, double range, int64_t damage) {
+        Enemy* enemy = FindEnemyByInstance(self.id);
+        if (!enemy || enemy->dead || damage <= 0) {
+            return;
+        }
+        enemy->attackFlashTicks = kEnemyAttackFlashTicks;
+        if (Distance(enemy->x, enemy->y, player_.x, player_.y) <= static_cast<float>(range)) {
             player_.hp = std::max(0, player_.hp - static_cast<int>(damage));
             player_.hurtFlashTicks = kHurtFlashTicks;
         }
     });
 
-    host_.Bind("SetDead", [this](loom::HostSelf) {
-        enemy_.dead = true;
-        enemy_.telegraph = false;
-        enemy_.hasMoveTarget = false;
-        enemy_.chaseVx = 0.0f;
-        enemy_.chaseVy = 0.0f;
+    host_.Bind("SetDead", [this](loom::HostSelf self) {
+        Enemy* enemy = FindEnemyByInstance(self.id);
+        if (!enemy) {
+            return;
+        }
+        enemy->dead = true;
+        enemy->telegraph = false;
+        enemy->hasMoveTarget = false;
+        enemy->chaseVx = 0.0f;
+        enemy->chaseVy = 0.0f;
     });
 
     loom::HostFunction logFn{
@@ -131,22 +153,34 @@ void World::RegisterHost() {
         false,
         std::nullopt,
         [this](loom::HostCall& call) -> std::optional<std::string> {
+            int self = call.self;
+            Enemy* enemy = FindEnemyByInstance(self);
+            if (!enemy) {
+                return std::nullopt;
+            }
             float tx = static_cast<float>(call.args[0].number);
             float ty = static_cast<float>(call.args[1].number);
             float speed = static_cast<float>(call.args[2].number);
-            if (speed <= 0.0f || Distance(enemy_.x, enemy_.y, tx, ty) <= kArrivalEpsilon) {
-                enemy_.hasMoveTarget = false;
-                enemy_.arrived = true;
+            if (speed <= 0.0f || Distance(enemy->x, enemy->y, tx, ty) <= kArrivalEpsilon) {
+                enemy->hasMoveTarget = false;
+                enemy->arrived = true;
                 return std::nullopt;
             }
-            enemy_.hasMoveTarget = true;
-            enemy_.targetX = tx;
-            enemy_.targetY = ty;
-            enemy_.moveSpeed = speed;
-            enemy_.arrived = false;
+            enemy->hasMoveTarget = true;
+            enemy->targetX = tx;
+            enemy->targetY = ty;
+            enemy->moveSpeed = speed;
+            enemy->arrived = false;
 
-            call.waitUntil = [this](loom::Value&) { return enemy_.arrived; };
-            call.onCancel = [this]() { enemy_.hasMoveTarget = false; };
+            call.waitUntil = [this, self](loom::Value&) {
+                const Enemy* target = FindEnemyByInstance(self);
+                return !target || target->arrived;
+            };
+            call.onCancel = [this, self]() {
+                if (Enemy* target = FindEnemyByInstance(self)) {
+                    target->hasMoveTarget = false;
+                }
+            };
             return std::nullopt;
         },
     };
@@ -269,20 +303,72 @@ void World::Reset() {
         return;
     }
     scheduler_ = std::make_unique<loom::Scheduler>(*module_, host_, strings_);
-    enemy_.instance = scheduler_->SpawnScript("Enemy");
+
+    const std::array<loom::FieldInit, 3> enemy0Fields = {{
+        {"patrolX", loom::Value::Float(11.5)},
+        {"patrolY1", loom::Value::Float(3.5)},
+        {"patrolY2", loom::Value::Float(8.5)},
+    }};
+    const std::array<loom::FieldInit, 5> enemy1Fields = {{
+        {"patrolX", loom::Value::Float(13.5)},
+        {"patrolY1", loom::Value::Float(1.5)},
+        {"patrolY2", loom::Value::Float(4.5)},
+        {"patrolSpeed", loom::Value::Float(3.0)},
+        {"aggroRange", loom::Value::Float(3.5)},
+    }};
+
+    auto spawn0 = scheduler_->SpawnScript("Enemy", enemy0Fields);
+    enemies_[0].instance = spawn0.instance;
+    if (!spawn0.Ok()) {
+        runtimeErrors_.push_back({1, 1, spawn0.error});
+    }
+
+    auto spawn1 = scheduler_->SpawnScript("Enemy", enemy1Fields);
+    enemies_[1].instance = spawn1.instance;
+    if (!spawn1.Ok()) {
+        runtimeErrors_.push_back({1, 1, spawn1.error});
+    }
 }
 
 void World::ResetEntities() {
     player_ = Player{};
-    enemy_ = Enemy{};
+    enemies_.clear();
+    Enemy e0;
+    e0.x = 11.5f;
+    e0.y = 6.5f;
+    Enemy e1;
+    e1.x = 13.5f;
+    e1.y = 2.5f;
+    enemies_.push_back(e0);
+    enemies_.push_back(e1);
+}
+
+Enemy* World::FindEnemyByInstance(int instance) {
+    for (Enemy& enemy : enemies_) {
+        if (enemy.instance == instance) {
+            return &enemy;
+        }
+    }
+    return nullptr;
+}
+
+const Enemy* World::FindEnemyByInstance(int instance) const {
+    for (const Enemy& enemy : enemies_) {
+        if (enemy.instance == instance) {
+            return &enemy;
+        }
+    }
+    return nullptr;
 }
 
 void World::Step(const Input& input) {
     if (player_.attackCooldownTicks > 0) player_.attackCooldownTicks--;
     if (player_.attackVisualTicks > 0) player_.attackVisualTicks--;
     if (player_.hurtFlashTicks > 0) player_.hurtFlashTicks--;
-    if (enemy_.hurtFlashTicks > 0) enemy_.hurtFlashTicks--;
-    if (enemy_.attackFlashTicks > 0) enemy_.attackFlashTicks--;
+    for (Enemy& enemy : enemies_) {
+        if (enemy.hurtFlashTicks > 0) enemy.hurtFlashTicks--;
+        if (enemy.attackFlashTicks > 0) enemy.attackFlashTicks--;
+    }
 
     // 1. 플레이어 이동
     float mx = input.moveX;
@@ -300,19 +386,23 @@ void World::Step(const Input& input) {
     if (input.attack && player_.attackCooldownTicks == 0) {
         player_.attackCooldownTicks = kPlayerAttackCooldownTicks;
         player_.attackVisualTicks = kPlayerAttackVisualTicks;
-        if (!enemy_.dead && Distance(player_.x, player_.y, enemy_.x, enemy_.y) <= player_.attackRange) {
-            enemy_.hp = std::max(0, enemy_.hp - 1);
-            enemy_.hurtFlashTicks = kHurtFlashTicks;
-            if (scheduler_ && enemy_.instance >= 0) {
-                std::array<loom::Value, 1> args = {loom::Value::Int(1)};
-                scheduler_->SendEvent(enemy_.instance, "Hit", args);
+        for (Enemy& enemy : enemies_) {
+            if (!enemy.dead && Distance(player_.x, player_.y, enemy.x, enemy.y) <= player_.attackRange) {
+                enemy.hp = std::max(0, enemy.hp - 1);
+                enemy.hurtFlashTicks = kHurtFlashTicks;
+                if (scheduler_ && enemy.instance >= 0) {
+                    std::array<loom::Value, 1> args = {loom::Value::Int(1)};
+                    scheduler_->SendEvent(enemy.instance, "Hit", args);
+                }
             }
         }
     }
 
     // 3. 스크립트 틱 실행
-    enemy_.chaseVx = 0.0f;
-    enemy_.chaseVy = 0.0f;
+    for (Enemy& enemy : enemies_) {
+        enemy.chaseVx = 0.0f;
+        enemy.chaseVy = 0.0f;
+    }
     if (scheduler_) {
         scheduler_->Tick();
         auto errs = scheduler_->TakeErrors();
@@ -320,42 +410,41 @@ void World::Step(const Input& input) {
     }
 
     // 4. 적 이동 적용
-    if (!enemy_.dead) {
-        if (enemy_.hasMoveTarget) {
-            float dx = enemy_.targetX - enemy_.x;
-            float dy = enemy_.targetY - enemy_.y;
+    for (Enemy& enemy : enemies_) {
+        if (enemy.dead) {
+            continue;
+        }
+        if (enemy.hasMoveTarget) {
+            float dx = enemy.targetX - enemy.x;
+            float dy = enemy.targetY - enemy.y;
             float dist = std::sqrt(dx * dx + dy * dy);
-            float step = enemy_.moveSpeed * kDt;
+            float step = enemy.moveSpeed * kDt;
             if (dist <= std::max(kArrivalEpsilon, step)) {
-                float prevX = enemy_.x;
-                float prevY = enemy_.y;
-                TryMove(enemy_.x, enemy_.y, enemy_.radius, dx, dy);
-                (void)prevX;
-                (void)prevY;
-                enemy_.hasMoveTarget = false;
-                enemy_.arrived = true;
+                TryMove(enemy.x, enemy.y, enemy.radius, dx, dy);
+                enemy.hasMoveTarget = false;
+                enemy.arrived = true;
             } else {
-                float prevX = enemy_.x;
-                float prevY = enemy_.y;
-                TryMove(enemy_.x, enemy_.y, enemy_.radius, (dx / dist) * step, (dy / dist) * step);
-                if (Distance(prevX, prevY, enemy_.x, enemy_.y) < 1e-4f) {
-                    enemy_.hasMoveTarget = false;
-                    enemy_.arrived = true;
+                float prevX = enemy.x;
+                float prevY = enemy.y;
+                TryMove(enemy.x, enemy.y, enemy.radius, (dx / dist) * step, (dy / dist) * step);
+                if (Distance(prevX, prevY, enemy.x, enemy.y) < 1e-4f) {
+                    enemy.hasMoveTarget = false;
+                    enemy.arrived = true;
                 }
             }
-        } else if (std::abs(enemy_.chaseVx) > 1e-4f || std::abs(enemy_.chaseVy) > 1e-4f) {
-            TryMove(enemy_.x, enemy_.y, enemy_.radius, enemy_.chaseVx * kDt, enemy_.chaseVy * kDt);
+        } else if (std::abs(enemy.chaseVx) > 1e-4f || std::abs(enemy.chaseVy) > 1e-4f) {
+            TryMove(enemy.x, enemy.y, enemy.radius, enemy.chaseVx * kDt, enemy.chaseVy * kDt);
         }
     }
 
     tick_++;
 }
 
-std::string_view World::EnemyStateName() const {
-    if (!scheduler_ || enemy_.instance < 0) {
+std::string_view World::EnemyStateName(size_t index) const {
+    if (!scheduler_ || index >= enemies_.size() || enemies_[index].instance < 0) {
         return "-";
     }
-    return scheduler_->StateNameOf(enemy_.instance);
+    return scheduler_->StateNameOf(enemies_[index].instance);
 }
 
 bool World::IsWall(int tx, int ty) const {

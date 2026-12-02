@@ -105,25 +105,70 @@ void Scheduler::Sweep() {
 }
 
 int Scheduler::SpawnScript(int script) {
+    return SpawnScript(script, {}).instance;
+}
+
+int Scheduler::SpawnScript(std::string_view name) {
+    int script = module_.FindScript(name);
+    return script >= 0 ? SpawnScript(script) : -1;
+}
+
+SpawnResult Scheduler::SpawnScript(int script, std::span<const FieldInit> fields) {
+    if (script < 0 || script >= static_cast<int>(module_.scripts.size())) {
+        return {-1, std::format("없는 스크립트다: {}", script)};
+    }
     const ScriptInfo& info = module_.scripts[script];
+    std::vector<Value> values;
+    values.reserve(info.fields.size());
+    for (const FieldInfo& field : info.fields) {
+        values.push_back(field.initial);
+    }
+    std::vector<bool> assigned(info.fields.size(), false);
+    for (const FieldInit& init : fields) {
+        int fi = info.FindField(init.name);
+        if (fi < 0) {
+            return {-1, std::format("{} 스크립트에 없는 필드다: {}", info.name, init.name)};
+        }
+        if (assigned[fi]) {
+            return {-1, std::format("{} 스크립트의 필드를 중복 지정했다: {}", info.name, init.name)};
+        }
+        ValueType want = info.fields[fi].type;
+        Value val = init.value;
+        if (want == ValueType::Float && val.type == ValueType::Int) {
+            val = Value::Float(static_cast<double>(val.integer));
+        } else if (val.type != want) {
+            return {-1, std::format("{} 필드의 타입이 맞지 않는다(기대: {}, 받은 값: {})", init.name,
+                                    TypeName(want), TypeName(val.type))};
+        }
+        if (want == ValueType::String) {
+            if (val.string == nullptr) {
+                return {-1, std::format("{} 필드의 문자열 포인터가 비어 있다", init.name)};
+            }
+            val = Value::String(strings_.Intern(*val.string));
+        }
+        values[fi] = val;
+        assigned[fi] = true;
+    }
+
     auto instance = std::make_unique<Instance>();
     instance->script = script;
     instance->state = info.initial;
-    for (const FieldInfo& field : info.fields) {
-        instance->fields.push_back(field.initial);
-    }
+    instance->fields = std::move(values);
     instance->signals.assign(info.signals.size(), char{0});
     instances_.push_back(std::move(instance));
     int index = static_cast<int>(instances_.size() - 1);
     if (info.initial >= 0) {
         EnterState(index);
     }
-    return index;
+    return {index, {}};
 }
 
-int Scheduler::SpawnScript(std::string_view name) {
+SpawnResult Scheduler::SpawnScript(std::string_view name, std::span<const FieldInit> fields) {
     int script = module_.FindScript(name);
-    return script >= 0 ? SpawnScript(script) : -1;
+    if (script < 0) {
+        return {-1, std::format("없는 스크립트다: {}", name)};
+    }
+    return SpawnScript(script, fields);
 }
 
 TrackOwner Scheduler::OwnerOf(int instance) {

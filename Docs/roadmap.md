@@ -5,7 +5,7 @@
 
 ## 다음 작업
 
-1. **게임 연결 확장.** 첫 수직 슬라이스(raylib 창, 탑다운 이동, `Enemy.loom` AI, 헤드리스 틱 테스트)와 다중 파일 컴파일([`modules.md`](modules.md))은 연결되었다([`game.md`](game.md)). 다음으로 `SpawnScript` 초기 필드값·`tag` 전달, 오브젝트 핸들(다른 오브젝트 참조·이벤트 전송, `events.md`), `vec2` 값 타입, 호스트 함수 256개 상한(`CALLHOST` C 피연산자) 확장 여부, 멈추는 호스트 함수의 `Wait` 접두사 강제 유지 여부를 정한다.
+1. **게임 연결 확장.** 첫 수직 슬라이스(raylib 창, 탑다운 이동, `Enemy.loom` AI, 헤드리스 틱 테스트), 다중 파일 컴파일([`modules.md`](modules.md)), `SpawnScript` 초기 필드값 전달과 멀티 적(`HostSelf` 인스턴스별 바인딩)은 연결되었다([`game.md`](game.md)). 다음으로 오브젝트 핸들(다른 오브젝트 참조·이벤트 전송, `events.md`), `vec2` 값 타입, 호스트 함수 256개 상한(`CALLHOST` C 피연산자) 확장 여부, 멈추는 호스트 함수의 `Wait` 접두사 강제 유지 여부를 정한다.
    - 대화는 테스트 호스트의 `WaitSay`·`WaitChoose` 모양으로 짠다(`Docs/dialogue.md`, 샘플 `Tests/Tracks/dialogue.loom`).
    - 게임 기능은 스크립트로 쓸 거리가 생기는 만큼만 늘린다.
 2. **스크립트 사용성 개선.** 실제 게임 스크립트 작성 마찰을 줄인다.

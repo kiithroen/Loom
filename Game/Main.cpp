@@ -67,8 +67,13 @@ int main() {
         }
 
         const auto& player = world.PlayerState();
-        const auto& enemy = world.EnemyState();
-        std::string_view stateName = world.EnemyStateName();
+        const auto& enemies = world.Enemies();
+        int aliveEnemies = 0;
+        for (const auto& enemy : enemies) {
+            if (!enemy.dead) {
+                aliveEnemies++;
+            }
+        }
 
         BeginDrawing();
         ClearBackground(Color{24, 24, 30, 255});
@@ -76,9 +81,8 @@ int main() {
         // 상단 HUD
         DrawRectangle(0, 0, kWindowWidth, kHudHeight, Color{16, 16, 22, 255});
         DrawText(TextFormat("HP %d/%d", player.hp, player.maxHp), 16, 14, 20, SKYBLUE);
-        DrawText(TextFormat("Enemy: %.*s (%d/%d)", static_cast<int>(stateName.size()), stateName.data(), enemy.hp, enemy.maxHp),
-                 150, 14, 20, LIGHTGRAY);
-        DrawText(TextFormat("Tick %lld", static_cast<long long>(world.TickCount())), 430, 14, 20, GRAY);
+        DrawText(TextFormat("Enemies %d/%zu", aliveEnemies, enemies.size()), 150, 14, 20, LIGHTGRAY);
+        DrawText(TextFormat("Tick %lld", static_cast<long long>(world.TickCount())), 340, 14, 20, GRAY);
         DrawText("WASD Move  Space Attack  R Reset  F5 Reload", 495, 16, 12, DARKGRAY);
 
         // 타일 맵
@@ -106,25 +110,29 @@ int main() {
         DrawCircle(playerPx, playerPy, player.radius * kTileSize, playerColor);
 
         // 적
-        int enemyPx = static_cast<int>(enemy.x * kTileSize);
-        int enemyPy = kHudHeight + static_cast<int>(enemy.y * kTileSize);
-        if (enemy.telegraph && !enemy.dead) {
-            DrawCircleLines(enemyPx, enemyPy, (enemy.radius + 0.35f) * kTileSize, GOLD);
-        }
-        DrawCircle(enemyPx, enemyPy, enemy.radius * kTileSize, EnemyColor(enemy, stateName));
+        for (size_t i = 0; i < enemies.size(); ++i) {
+            const auto& enemy = enemies[i];
+            std::string_view stateName = world.EnemyStateName(i);
+            int enemyPx = static_cast<int>(enemy.x * kTileSize);
+            int enemyPy = kHudHeight + static_cast<int>(enemy.y * kTileSize);
+            if (enemy.telegraph && !enemy.dead) {
+                DrawCircleLines(enemyPx, enemyPy, (enemy.radius + 0.35f) * kTileSize, GOLD);
+            }
+            DrawCircle(enemyPx, enemyPy, enemy.radius * kTileSize, EnemyColor(enemy, stateName));
 
-        // 적 HP 바 및 상태 이름
-        int barW = 40;
-        int barH = 5;
-        int barX = enemyPx - barW / 2;
-        int barY = enemyPy - static_cast<int>(enemy.radius * kTileSize) - 14;
-        DrawRectangle(barX, barY, barW, barH, Color{50, 20, 20, 255});
-        if (enemy.maxHp > 0 && enemy.hp > 0) {
-            int fillW = (barW * enemy.hp) / enemy.maxHp;
-            DrawRectangle(barX, barY, fillW, barH, GREEN);
+            // 적 HP 바 및 상태 이름
+            int barW = 40;
+            int barH = 5;
+            int barX = enemyPx - barW / 2;
+            int barY = enemyPy - static_cast<int>(enemy.radius * kTileSize) - 14;
+            DrawRectangle(barX, barY, barW, barH, Color{50, 20, 20, 255});
+            if (enemy.maxHp > 0 && enemy.hp > 0) {
+                int fillW = (barW * enemy.hp) / enemy.maxHp;
+                DrawRectangle(barX, barY, fillW, barH, GREEN);
+            }
+            DrawText(TextFormat("%.*s", static_cast<int>(stateName.size()), stateName.data()),
+                     enemyPx - 20, barY - 14, 12, LIGHTGRAY);
         }
-        DrawText(TextFormat("%.*s", static_cast<int>(stateName.size()), stateName.data()),
-                 enemyPx - 20, barY - 14, 12, LIGHTGRAY);
 
         // 하단 로그/오류
         if (!loadError.empty()) {

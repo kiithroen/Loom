@@ -24,6 +24,17 @@ struct SendResult {
     bool Ok() const { return status != SendStatus::Error; }
 };
 
+struct FieldInit {
+    std::string_view name;
+    Value value;
+};
+
+struct SpawnResult {
+    int instance = -1;
+    std::string error;
+    bool Ok() const { return instance >= 0; }
+};
+
 // 트랙들을 틱 단위로 돌린다. 게임은 프레임마다(고정 틱마다) Tick 을 한 번 부른다.
 // 한 틱에는 돌 때가 된 트랙을 만든 순서대로 이어 돌린다. 순서가 늘 같으므로 실행이 결정적이다
 class Scheduler {
@@ -38,6 +49,9 @@ public:
     int SpawnScript(int script);
     // 이름으로 스크립트 인스턴스를 만든다. 없는 스크립트면 -1
     int SpawnScript(std::string_view name);
+    // 초기 필드값을 덮어써서 스크립트 인스턴스를 만든다. 실패하면 인스턴스를 만들지 않고 오류를 돌려준다
+    SpawnResult SpawnScript(int script, std::span<const FieldInit> fields);
+    SpawnResult SpawnScript(std::string_view name, std::span<const FieldInit> fields);
     // 인스턴스를 파괴한다. 이미 파괴됐거나 없는 번호면 false. 돌던 트랙과 대기 이벤트를 끊고 지금 상태의 exit 를 돌린다
     bool Despawn(int instance);
     bool IsAlive(int instance) const;

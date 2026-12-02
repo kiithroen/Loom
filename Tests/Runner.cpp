@@ -4,6 +4,7 @@
 // 다르면 지금 출력을 foo.actual 로 남긴다. --update 를 주면 기대 파일을 지금 출력으로 다시 쓴다(쓴 뒤 눈으로 확인한다)
 
 #include <algorithm>
+#include <array>
 #include <cstdio>
 #include <exception>
 #include <filesystem>
@@ -315,17 +316,26 @@ static bool TestGameEnemyScript(std::string& reason) {
         return false;
     }
 
-    // 1. 초기 상태 Patrol, 순찰 이동 확인
-    if (world.EnemyStateName() != "Patrol") {
-        reason = "expected initial Patrol, got " + std::string(world.EnemyStateName());
+    // 1. 초기 상태 Patrol, 순찰 이동 확인 (적 2마리)
+    if (world.Enemies().size() != 2) {
+        reason = "expected 2 enemies, got " + std::to_string(world.Enemies().size());
         return false;
     }
-    const float startY = world.EnemyState().y;
+    if (world.EnemyStateName(0) != "Patrol" || world.EnemyStateName(1) != "Patrol") {
+        reason = "expected initial Patrol for both enemies";
+        return false;
+    }
+    const float startY0 = world.EnemyState(0).y;
+    const float startY1 = world.EnemyState(1).y;
     for (int i = 0; i < 30; ++i) {
         world.Step({});
     }
-    if (world.EnemyState().y == startY) {
-        reason = "enemy did not move during Patrol";
+    if (world.EnemyState(0).y == startY0 || world.EnemyState(1).y == startY1) {
+        reason = "enemies did not move during Patrol";
+        return false;
+    }
+    if (std::abs(world.EnemyState(0).x - 11.5f) > 0.05f || std::abs(world.EnemyState(1).x - 13.5f) > 0.05f) {
+        reason = "enemies did not stay on their patrolX";
         return false;
     }
 
@@ -397,12 +407,138 @@ static bool TestGameEnemyScript(std::string& reason) {
         reason = "Dead state did not persist after extra hits";
         return false;
     }
+    if (world.EnemyState(1).dead || world.EnemyStateName(1) != "Patrol") {
+        reason = "expected second enemy to remain alive in Patrol";
+        return false;
+    }
     if (!world.RuntimeErrors().empty()) {
         const auto& d = world.RuntimeErrors().front();
         reason = "unexpected runtime error: " + std::to_string(d.line) + ":" + std::to_string(d.column) + ": " + d.message;
         return false;
     }
 
+    return true;
+}
+
+static bool TestSpawnScriptFields(std::string& reason) {
+    loom::Host host;
+    std::vector<std::string> logs;
+    host.Bind("Record", [&](loom::HostSelf self, std::string msg) {
+        logs.push_back(std::to_string(self.id) + ":" + msg);
+    });
+
+    const char* source = R"(
+script Unit {
+    int hp = 10;
+    float speed = 1.5;
+    bool elite = false;
+    string tag = "none";
+
+    initial state Idle {
+        enter {
+            if (tag == "boss") {
+                Record("boss");
+            }
+            if (elite) {
+                Record("elite");
+            }
+            if (hp == 25 && speed == 4.0) {
+                Record("stats");
+            }
+            if (hp == 10 && speed == 1.5 && !elite && tag == "none") {
+                Record("defaults");
+            }
+        }
+    }
+}
+)";
+    loom::StringPool strings;
+    loom::Parser parser(loom::Lex(source));
+    auto program = parser.Program();
+    if (!parser.Diagnostics().empty()) {
+        reason = "파싱 실패";
+        return false;
+    }
+    loom::CompileResult compiled = loom::CompileProgram(program, strings, host);
+    if (!compiled.module) {
+        reason = "컴파일 실패";
+        return false;
+    }
+    const loom::Module& mod = *compiled.module;
+    loom::Scheduler scheduler(mod, host, strings);
+
+    // 1. 비인터닝 로컬 std::string 포인터 전달 + int->float 승격 + bool/int 덮어쓰기
+    std::string localTag = "boss";
+    const std::array<loom::FieldInit, 4> init0 = {{
+        {"hp", loom::Value::Int(25)},
+        {"speed", loom::Value::Int(4)},
+        {"elite", loom::Value::Bool(true)},
+        {"tag", loom::Value::String(&localTag)},
+    }};
+    auto res0 = scheduler.SpawnScript("Unit", init0);
+    if (!res0.Ok() || res0.instance != 0) {
+        reason = "초기 필드값 스폰 실패: " + res0.error;
+        return false;
+    }
+
+    // 2. 오류 케이스: 실패 시 인스턴스가 생성되지 않아야 한다
+    auto errMissingScript = scheduler.SpawnScript("Unknown", {});
+    if (errMissingScript.Ok() || errMissingScript.error.empty()) {
+        reason = "없는 스크립트 스폰이 실패하지 않았다";
+        return false;
+    }
+    auto errOutOfRange = scheduler.SpawnScript(99, {});
+    if (errOutOfRange.Ok() || errOutOfRange.error.empty()) {
+        reason = "범위 밖 스크립트 번호 스폰이 실패하지 않았다";
+        return false;
+    }
+    const std::array<loom::FieldInit, 1> badField = {{{"missing", loom::Value::Int(1)}}};
+    auto errField = scheduler.SpawnScript("Unit", badField);
+    if (errField.Ok() || errField.error.empty()) {
+        reason = "없는 필드 지정이 실패하지 않았다";
+        return false;
+    }
+    const std::array<loom::FieldInit, 1> badType1 = {{{"hp", loom::Value::Float(1.5)}}};
+    auto errType1 = scheduler.SpawnScript("Unit", badType1);
+    if (errType1.Ok() || errType1.error.empty()) {
+        reason = "int 필드에 float 전달이 실패하지 않았다";
+        return false;
+    }
+    const std::array<loom::FieldInit, 1> badType2 = {{{"tag", loom::Value::Int(1)}}};
+    auto errType2 = scheduler.SpawnScript("Unit", badType2);
+    if (errType2.Ok() || errType2.error.empty()) {
+        reason = "string 필드에 int 전달이 실패하지 않았다";
+        return false;
+    }
+    const std::array<loom::FieldInit, 2> dupField = {{
+        {"hp", loom::Value::Int(5)},
+        {"hp", loom::Value::Int(6)},
+    }};
+    auto errDup = scheduler.SpawnScript("Unit", dupField);
+    if (errDup.Ok() || errDup.error.empty()) {
+        reason = "중복 필드 지정이 실패하지 않았다";
+        return false;
+    }
+    const std::array<loom::FieldInit, 1> nullStr = {{{"tag", loom::Value::String(nullptr)}}};
+    auto errNull = scheduler.SpawnScript("Unit", nullStr);
+    if (errNull.Ok() || errNull.error.empty()) {
+        reason = "nullptr 문자열 전달이 실패하지 않았다";
+        return false;
+    }
+
+    // 3. 실패한 스폰들이 인스턴스 번호를 소비하지 않았는지 확인 + 기본값 유지 확인
+    auto res1 = scheduler.SpawnScript("Unit", {});
+    if (!res1.Ok() || res1.instance != 1) {
+        reason = "실패 후 다음 스폰 인스턴스 번호가 밀렸다: " + std::to_string(res1.instance);
+        return false;
+    }
+
+    scheduler.Tick();
+    const std::vector<std::string> expected = {"0:boss", "0:elite", "0:stats", "1:defaults"};
+    if (logs != expected) {
+        reason = "초기 필드값 실행 결과 불일치";
+        return false;
+    }
     return true;
 }
 
@@ -485,6 +621,14 @@ int Run(int argc, char** argv) {
         passed++;
     } else {
         std::printf("FAIL   Api/host_and_scheduler (%s)\n", apiReason.c_str());
+        failed++;
+    }
+    std::string spawnFieldsReason;
+    if (TestSpawnScriptFields(spawnFieldsReason)) {
+        std::printf("PASS   Api/spawn_script_fields\n");
+        passed++;
+    } else {
+        std::printf("FAIL   Api/spawn_script_fields (%s)\n", spawnFieldsReason.c_str());
         failed++;
     }
     std::string multiReason;

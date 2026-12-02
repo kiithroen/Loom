@@ -201,6 +201,7 @@ struct Instance {
 ```
 
 - **`SpawnScript(n)`**·**`SpawnScript(이름)`** 이 인스턴스를 만든다. 필드를 초기값으로 채우고 initial 상태의 `enter` 를 트랙으로 띄운다. 호스트는 게임 오브젝트마다 이것을 부른다
+- **`SpawnScript(n, fields)`**·**`SpawnScript(이름, fields)`** 는 `FieldInit{이름, 값}` 목록으로 초기 필드값을 덮어써 인스턴스를 만든다(`SpawnResult{instance, error}`). `int` 값은 `float` 필드에 실수로 들어가고, 문자열은 `StringPool` 에 인터닝된다. 없는 스크립트·필드, 타입 불일치, 중복 지정, 빈 문자열 포인터가 있으면 인스턴스를 만들지 않고 오류를 돌려준다
 - **`StateNameOf(instance)`**·**`ScriptNameOf(instance)`** 로 인스턴스의 현재 상태·스크립트 이름을 읽고, `Module::FindScript`·`ScriptInfo::FindState`·`FindField` 로 이름 기반 번호를 찾는다
 - **`Despawn(instance)`** 가 인스턴스를 파괴한다. 그 인스턴스의 트랙과 대기 이벤트를 모두 끊고 지금 상태의 `exit` 를 돌린 뒤 틱 끝에 정리한다. 살아 있는지는 `IsAlive(instance)` 로 본다
 - **트랙은 인스턴스에 속한다.** 트랙마다 인스턴스 번호와 필드 포인터(`TrackOwner`)를 갖는다. `track` 블록이 띄운 트랙은 부모의 것을 물려받는다
@@ -255,6 +256,7 @@ Transition(인스턴스, 새 상태):
 | exit 에서는 go 할 수 없다 / go 할 수 있는 함수를 부를 수 없다: 길 | `exit` 본문의 `go`, go 할 수 있는 함수를 부를 때 |
 | 속성에는 넣을 수 없다 / 속성은 괄호 없이 읽는다 | 호스트 속성에 대입, `Position()` |
 | 핸들러는 값을 돌려줄 수 없다 | 핸들러의 `return 값;`. `return;` 은 그 트랙을 끝낸다 |
+| 없는 스크립트/필드, 필드 중복 지정, 필드 타입 불일치 | `SpawnScript(..., fields)` 로 초기 필드값을 넘길 때 |
 
 ## 아직 안 하는 것
 
