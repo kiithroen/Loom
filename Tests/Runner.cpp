@@ -1359,6 +1359,27 @@ int Run(int argc, char** argv) {
                 return false;
             }
         }
+
+        // 5. Spawn 으로 띄워 끝난 트랙의 결과 문자열은 GC 뒤에도 At(id) 로 읽힌다
+        {
+            loom::CompileResult ret = loom::CompileSource("return MakeDyn();", strings, host);
+            if (!ret.module) {
+                reason = "결과 반환 프로그램 컴파일 실패";
+                return false;
+            }
+            loom::Scheduler sched(*ret.module, host, strings);
+            sched.SetGcThreshold(0);
+            int id = sched.Spawn(0);
+            sched.Tick();
+            const loom::Value& result = sched.At(id).Result();
+            std::string expected(strings.Get(result.stringId));
+            sched.CollectGarbage();
+            strings.InternDynamic("filler");  // 회수된 칸이 있으면 이 문자열이 그 칸을 다시 쓴다
+            if (!strings.IsValid(result.stringId) || strings.Get(result.stringId) != expected) {
+                reason = std::format("끝난 트랙의 결과 문자열이 회수되었다: 기대 {}", expected);
+                return false;
+            }
+        }
         return true;
     };
 

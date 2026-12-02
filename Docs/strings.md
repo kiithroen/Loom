@@ -22,7 +22,9 @@
 
 - **영구·동적 분리**: `Value` 는 `const std::string*` 대신 `StringId(uint32_t)` 핸들을 가진다. 컴파일 타임 상수 문자열은 `StringPool::Intern` 으로 영구(`pinned`) 등록되어 회수되지 않는다. 실행 중 `CONCAT` 이나 호스트 함수(`ToValue`, `ToString` 등)가 만든 문자열은 `InternDynamic` 으로 등록된다.
 - **잎(leaf) 전용 스윕**: 문자열은 다른 VM 값을 가리키지 않으므로 그래프 추적 없이 루트만 선형 스캔한다.
-  - 살아있는 트랙(`!killed`, `Finished`/`Failed` 제외)의 값 스택과 결과(`Track::MarkStrings`)
+  - 살아있는 트랙(`!killed`, `Finished`/`Failed` 제외)의 값 스택(`Track::MarkStrings`)
+  - `Spawn` 으로 띄워 끝난 트랙의 결과(`Track::Result`, 호스트가 `At(id)` 로 읽는다)
   - 살아있는 스크립트 인스턴스의 필드(`Instance::fields`)
   - 이벤트 큐에 대기 중인 인자(`PendingEvent::args`)
 - **실행 시점**: `Scheduler::Tick()` 끝에서 `DynamicCount() >= gcThreshold_`(기본 256)이면 자동으로 `CollectGarbage()` 를 돌린다. `SetGcThreshold(0)` 으로 끄고 수동으로 부를 수도 있다.
+- **호스트가 든 StringId 는 루트가 아니다**: 회수된 칸은 세대 번호 없이 다시 쓰이므로, `GetField` 따위로 받은 동적 문자열을 틱을 넘겨 쓰려면 그 자리에서 `std::string` 으로 복사하거나 `Intern` 으로 영구 등록한다.

@@ -84,7 +84,7 @@ struct StringId {
 
 // VM 의 값 하나. 종류 표시(tag) + 16바이트 공용체라서 24바이트다.
 // 힙에 따로 사는 것은 문자열뿐이고, 그것도 StringPool 이 들고 있어 값은 StringId(uint32_t) 만 가진다.
-// 문자열은 스크립트의 상수와 호스트가 준 이름표뿐이다. VM 은 새 문자열을 만들지 않는다
+// 상수 문자열은 영구로 두고, 잇기(+)·호스트 함수가 실행 중 만든 문자열은 틱 끝 GC 가 회수한다(Scheduler::CollectGarbage)
 struct Value {
     ValueType type = ValueType::Nil;
     union {

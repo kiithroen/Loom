@@ -74,7 +74,7 @@ struct WaitResult<void> {
 struct HostCall {
     std::span<const Value> args;
     Value result;          // 돌려줄 값. 기본은 nil
-    StringPool& strings;   // 문자열을 돌려줄 때 인터닝한다(유한한 집합의 문자열만 돌려준다)
+    StringPool& strings;   // 문자열을 돌려줄 때 InternDynamic 으로 인터닝한다(GC 대상)
     // 멈출 수 있는 함수(waits)가 일을 시작하고 끝나기를 기다릴 때 채운다. 채우면 부른 트랙이 멈추고, 이것이 true 를 돌려줄 때 이어 돈다.
     // 이미 끝났으면(이미 도착한 곳으로 WaitMoveTo) 채우지 않고 result 만 두면 멈추지 않는다
     HostWait waitUntil;

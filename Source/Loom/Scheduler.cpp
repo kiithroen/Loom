@@ -522,8 +522,13 @@ void Scheduler::Tick() {
 
 size_t Scheduler::CollectGarbage() {
     for (const Entry& entry : tracks_) {
+        if (entry.killed) {
+            continue;
+        }
         loom::TrackState st = entry.track.State();
-        if (!entry.killed && st != loom::TrackState::Finished && st != loom::TrackState::Failed) {
+        if (st == loom::TrackState::Finished) {
+            strings_.MarkValue(entry.track.Result());  // Spawn 으로 띄운 트랙의 결과는 호스트가 At(id) 로 읽는다
+        } else if (st != loom::TrackState::Failed) {
             entry.track.MarkStrings(strings_);
         }
     }
