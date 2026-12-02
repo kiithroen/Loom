@@ -7,6 +7,7 @@
 // dis·run 은 파일 앞에 --no-fold 를 주면 상수 접기를 끈다(접은 것과 안 접은 것을 견줘 볼 때)
 
 #include <cstdio>
+#include <exception>
 #include <fstream>
 #include <functional>
 #include <iostream>
@@ -42,7 +43,7 @@ int Usage() {
 
 }  // namespace
 
-int main(int argc, char** argv) {
+int Run(int argc, char** argv) {
 #ifdef _WIN32
     // 콘솔이 한국어 메시지를 UTF-8 로 보이게 한다
     SetConsoleOutputCP(CP_UTF8);
@@ -96,4 +97,14 @@ int main(int argc, char** argv) {
         return out;
     });
     return anyError ? 1 : 0;
+}
+
+// 호스트를 잘못 걸었을 때처럼 예외가 나면 메시지를 찍고 실패로 끝낸다(잡지 않으면 Debug 빌드는 abort 대화상자에서 멈춘다)
+int main(int argc, char** argv) {
+    try {
+        return Run(argc, argv);
+    } catch (const std::exception& e) {
+        std::fprintf(stderr, "예외: %s\n", e.what());
+        return 3;
+    }
 }

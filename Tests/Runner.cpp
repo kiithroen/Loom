@@ -5,6 +5,7 @@
 
 #include <algorithm>
 #include <cstdio>
+#include <exception>
 #include <filesystem>
 #include <fstream>
 #include <functional>
@@ -79,7 +80,7 @@ int FirstDifferentLine(const std::string& a, const std::string& b) {
 
 }  // namespace
 
-int main(int argc, char** argv) {
+int Run(int argc, char** argv) {
 #ifdef _WIN32
     SetConsoleOutputCP(CP_UTF8);
 #endif
@@ -152,4 +153,14 @@ int main(int argc, char** argv) {
     }
     std::printf("\n%d 통과, %d 실패\n", passed, failed);
     return failed == 0 ? 0 : 1;
+}
+
+// 호스트를 잘못 걸었을 때처럼 예외가 나면 메시지를 찍고 실패로 끝낸다(잡지 않으면 Debug 빌드는 abort 대화상자에서 멈춘다)
+int main(int argc, char** argv) {
+    try {
+        return Run(argc, argv);
+    } catch (const std::exception& e) {
+        std::fprintf(stderr, "예외: %s\n", e.what());
+        return 3;
+    }
 }
