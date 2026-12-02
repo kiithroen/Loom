@@ -56,6 +56,7 @@ enum class StmtKind {
     For,        // for (init; c; step) …
     Break,      // break;
     Continue,   // continue;
+    Wait,       // wait n;   n 틱 동안 트랙을 멈춘다
     Function,   // int Add(int a, int b) { … }   맨 바깥에만 온다
 };
 
@@ -74,7 +75,7 @@ struct Stmt {
     Token token;                // 자리와 종류: Var 는 타입 키워드, Assign·Increment 는 연산자, Block 은 '{', 나머지는 키워드
     Token name;                 // Var·Function 의 이름
     ExprPtr target;             // Assign·Increment 의 대상
-    ExprPtr value;              // Expr 의 식, Var 의 초기값, Assign 의 값, Return 의 값, If·While·For 의 조건. 없을 수 있다
+    ExprPtr value;              // Expr 의 식, Var 의 초기값, Assign 의 값, Return 의 값, If·While·For 의 조건, Wait 의 틱 수. 없을 수 있다
     std::vector<StmtPtr> body;  // Block 안의 문장
     StmtPtr branch;             // If 의 참일 때, While·For·Function 의 몸통
     StmtPtr elseBranch;         // If 의 거짓일 때. 없을 수 있다

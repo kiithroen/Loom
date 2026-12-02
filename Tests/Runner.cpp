@@ -93,6 +93,8 @@ int main(int argc, char** argv) {
         // 두 번째가 통과하면 접은 결과(컴파일 타임)와 실행 결과(VM)가 같다는 뜻이다
         {"Vm", ".out", [](const std::string& source) { return loom::DumpRun(source, nullptr, NoFold()); }},
         {"Vm", ".out", [](const std::string& source) { return loom::DumpRun(source); }, "Vm(접기)", false},
+        // 틱이 흐르는 실행. 줄마다 그 줄을 찍은 틱이 붙는다
+        {"Tracks", ".out", [](const std::string& source) { return loom::DumpTicks(source); }},
     };
 
     int passed = 0;

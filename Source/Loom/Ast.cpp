@@ -111,6 +111,11 @@ void WriteStmt(const Stmt& s, std::string& out, int indent) {
             Write(*s.target, out);
             out += ")";
             return;
+        case StmtKind::Wait:
+            out += "(wait ";
+            Write(*s.value, out);
+            out += ")";
+            return;
         case StmtKind::Return:
             out += "(return";
             if (s.value) {

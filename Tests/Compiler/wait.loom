@@ -1,0 +1,13 @@
+// wait n; 은 WAIT 하나다. 지역 변수면 그 레지스터를 바로 쓴다
+wait 30;
+int n = 10;
+wait n;
+wait n * 2;
+wait 0.5s;
+---
+// 틱 수는 int 여야 한다
+wait 1.5;
+wait "a";
+wait true;
+float f = 1;
+wait f;

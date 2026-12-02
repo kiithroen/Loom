@@ -55,6 +55,7 @@ enum class OpFormat {
     X(JmpF, "JMPF", AsBx)        /* R[A] 가 false 면 pc += sBx. bool 이 아니면 오류 */         \
     X(JmpT, "JMPT", AsBx)        /* R[A] 가 true 면 pc += sBx. bool 이 아니면 오류 */          \
     X(Call, "CALL", ABx)         /* 함수 Bx 를 부른다. 인자는 R[A] 부터, 결과는 R[A] 에 */      \
+    X(Wait, "WAIT", A)           /* R[A] 틱 동안 트랙을 멈춘다. 0 이하면 멈추지 않는다 */      \
     X(ToFloat, "TOFLOAT", AB)    /* R[A] = R[B] 를 실수로. int 를 float 자리에 넣을 때 */      \
     X(CallHost, "CALLHOST", ABC) /* 호스트 함수 C 를 부른다. 인자 B 개는 R[A] 부터, 결과는 R[A] 에 */ \
     X(Return, "RETURN", A)       /* R[A] 를 돌려주고 끝낸다 */

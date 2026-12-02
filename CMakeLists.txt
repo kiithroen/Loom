@@ -21,6 +21,7 @@ add_library(loom_core STATIC
     Source/Loom/Disassembler.cpp
     Source/Loom/Operations.cpp
     Source/Loom/Vm.cpp
+    Source/Loom/Scheduler.cpp
     Source/Loom/Host.cpp
     Source/Loom/StdLib.cpp
     Source/Loom/Debug.cpp

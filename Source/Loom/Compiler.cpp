@@ -470,6 +470,7 @@ private:
             case StmtKind::For: ForStatement(s); return;
             case StmtKind::Break:
             case StmtKind::Continue: JumpStatement(s); return;
+            case StmtKind::Wait: WaitStatement(s); return;
             case StmtKind::Function: Fail(s.name, "함수는 맨 바깥에서만 선언할 수 있다");
         }
     }
@@ -602,6 +603,17 @@ private:
         }
         size_t jump = EmitJump(Op::Jmp, 0, s.token);
         (isBreak ? loops_.back().breaks : loops_.back().continues).push_back(jump);
+    }
+
+    // wait n;  →  WAIT rn. 틱 수는 int 다(0.5s 도 컴파일 타임에 틱 정수가 된다). 지역 변수면 그 레지스터를 바로 쓴다
+    void WaitStatement(const Stmt& s) {
+        StaticType type = TypeOf(*s.value);
+        if (type != StaticType::Int) {
+            Fail(s.value->token, std::format("wait 의 틱 수는 int 여야 한다(받은 값: {})", StaticTypeName(type)));
+        }
+        int mark = freeRegister_;
+        Emit(EncodeABC(Op::Wait, Operand(*s.value), 0, 0), s.token);
+        Release(mark);
     }
 
     // 레지스터를 먼저 잡고 초기값을 그 자리에 계산한 뒤 이름을 보이게 한다.

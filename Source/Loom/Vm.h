@@ -1,5 +1,8 @@
 #pragma once
 
+#include <cstdint>
+#include <vector>
+
 #include "Loom/Diagnostic.h"
 #include "Loom/Host.h"
 #include "Loom/Proto.h"
@@ -7,17 +10,52 @@
 
 namespace loom {
 
-struct RunResult {
-    bool ok = false;
-    Value value;       // ok 면 RETURN 이 돌려준 값
-    Diagnostic error;  // ok 가 아니면 런타임 오류와 그 명령의 소스 자리
-};
-
 // 호출이 이만큼 겹치면(끝나지 않는 재귀) 멈춘다
 constexpr int kMaxCallDepth = 256;
 
-// 모듈의 main(0 번 함수)을 처음부터 그 RETURN 까지 돌린다. host 는 컴파일할 때 쓴 호스트와 같아야 한다(이름을 맞춰 본다).
-// 호스트 함수가 돌려주는 문자열은 strings 에 인터닝한다(컴파일할 때 쓴 것과 같은 StringPool 이어야 한다)
-RunResult Execute(const Module& module, const Host& host, StringPool& strings);
+enum class TrackState {
+    Ready,     // 아직 안 돌았거나, 멈췄다가 다시 돌 차례다
+    Waiting,   // wait 로 멈췄다. WaitTicks() 틱 뒤에 이어 돈다
+    Finished,  // 맨 아래 함수가 돌아왔다. Result() 가 돌려준 값이다
+    Failed,    // 런타임 오류로 멈췄다. Error() 가 오류다. 다시 돌 수 없다
+};
+
+// 트랙 하나. 자기 값 스택과 프레임을 가진 코루틴이다.
+// Resume 은 멈춘 자리부터 wait 를 만나거나 끝날 때까지 돈다. 스크립트 함수 호출이 C++ 재귀가 아니라 frames_ 에 쌓이기만 하므로,
+// 함수 몇 단 안에서 wait 해도 Resume 에서 빠져나오기만 하면 그대로 멈춘 것이다(색 없는 코루틴)
+class Track {
+public:
+    // module 의 function 번 함수(인자 없음)를 처음부터 돌릴 트랙
+    Track(const Module& module, int function);
+
+    // 이어 돈다. host 는 컴파일할 때 쓴 호스트와 같아야 한다(CheckHost). 호스트 함수가 돌려주는 문자열은 strings 에 인터닝한다
+    TrackState Resume(const Host& host, StringPool& strings);
+
+    TrackState State() const { return state_; }
+    int64_t WaitTicks() const { return waitTicks_; }  // Waiting 일 때 기다릴 틱 수(1 이상)
+    const Value& Result() const { return result_; }
+    const Diagnostic& Error() const { return error_; }
+
+private:
+    // 부르는 중인 함수 하나. 레지스터는 값 스택의 base 부터 maxRegisters 칸이다(레지스터 창)
+    struct Frame {
+        const Proto* proto;
+        size_t pc;    // 다음에 꺼낼 명령. 다른 함수를 부르거나 멈춘 동안 여기 맡겨 둔다
+        size_t base;  // 이 함수의 r0 이 값 스택의 몇 번째 칸인가
+    };
+
+    void Enter(const Proto* callee, size_t base);
+
+    const Module* module_;
+    std::vector<Value> stack_;  // 이 트랙의 모든 함수의 레지스터가 여기 산다
+    std::vector<Frame> frames_;
+    TrackState state_ = TrackState::Ready;
+    int64_t waitTicks_ = 0;
+    Value result_;
+    Diagnostic error_;
+};
+
+// CALLHOST 는 번호로 부르니 컴파일한 호스트와 다른 호스트로 돌리면 엉뚱한 함수를 부른다. 이름 목록이 다르면 예외를 던진다
+void CheckHost(const Module& module, const Host& host);
 
 }  // namespace loom

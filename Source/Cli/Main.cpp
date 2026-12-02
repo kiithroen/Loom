@@ -3,6 +3,7 @@
 //   loom ast <파일>      맨 바깥 문장마다 S-식을 찍는다
 //   loom dis <파일>      프로그램을 컴파일한 바이트코드를 찍는다
 //   loom run <파일>      프로그램을 돌려 찍은 줄(print·Log)과 돌려준 값을 찍는다
+//   loom ticks <파일>    run 과 같되 줄마다 그 줄을 찍은 틱을 붙인다
 // dis·run 은 파일 앞에 --no-fold 를 주면 상수 접기를 끈다(접은 것과 안 접은 것을 견줘 볼 때)
 
 #include <cstdio>
@@ -35,7 +36,7 @@ bool ReadSource(const char* path, std::string& out) {
 }
 
 int Usage() {
-    std::fputs("사용법: loom tokens|ast|dis|run [--no-fold] <파일>\n", stderr);
+    std::fputs("사용법: loom tokens|ast|dis|run|ticks [--no-fold] <파일>\n", stderr);
     return 2;
 }
 
@@ -82,6 +83,8 @@ int main(int argc, char** argv) {
         dump = [&](std::string_view text, bool* error) { return loom::DumpDisassembly(text, error, options); };
     } else if (command == "run") {
         dump = [&](std::string_view text, bool* error) { return loom::DumpRun(text, error, options); };
+    } else if (command == "ticks") {
+        dump = [&](std::string_view text, bool* error) { return loom::DumpTicks(text, error, options); };
     } else {
         return Usage();
     }

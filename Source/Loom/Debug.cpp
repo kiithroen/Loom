@@ -7,11 +7,15 @@
 #include "Loom/Disassembler.h"
 #include "Loom/Lexer.h"
 #include "Loom/Parser.h"
+#include "Loom/Scheduler.h"
 #include "Loom/StdLib.h"
 #include "Loom/Vm.h"
 
 namespace loom {
 namespace {
+
+// 테스트·CLI 가 프로그램 하나를 돌리는 틱 수의 끝. 끝나지 않는 고리(while (true) wait 1;)가 테스트를 세우지 못하게 한다
+constexpr int64_t kMaxTicks = 1'000'000;
 
 void AppendDiagnostic(std::string& out, const Diagnostic& d) {
     out += std::format("오류 {}:{} {}\n", d.line, d.column, d.message);
@@ -29,11 +33,45 @@ std::vector<StmtPtr> ParseAll(std::string_view source, std::string& out, bool& o
 }
 
 // 표준 함수와 테스트용 함수를 건 호스트
-Host MakeHost(std::string* out) {
+Host MakeHost(std::string* out, const int64_t* clock = nullptr) {
     Host host;
     AddStandardLibrary(host);
-    AddTestFunctions(host, out);
+    AddTestFunctions(host, out, clock);
     return host;
+}
+
+// 줄 앞에 붙일 틱. clock 이 없으면 붙이지 않는다
+std::string TickPrefix(const int64_t* clock) { return clock ? std::format("[{}] ", *clock) : std::string(); }
+
+// 프로그램(main)을 트랙 하나로 만들어 끝날 때까지 틱마다 돌린다. clock 에 지금 돌고 있는 틱을 적어 둔다(테스트 호스트가 줄 앞에 찍는다).
+// clock 이 있으면 끝난 틱도 "[n] 끝" 으로 찍는다. 오류가 났으면 false
+bool RunProgram(const Module& module, const Host& host, StringPool& strings, std::string& out, int64_t& clock,
+                bool showTicks) {
+    const int64_t* shown = showTicks ? &clock : nullptr;
+    Scheduler scheduler(module, host, strings);
+    int main = scheduler.Spawn(0);
+    while (!scheduler.Idle()) {
+        if (scheduler.Now() >= kMaxTicks) {
+            // 틱은 찍지 않는다. 제한 값이 바뀌어도 테스트 기대 파일이 그대로이게
+            out += "오류 틱 제한을 넘어 멈췄다\n";
+            return false;
+        }
+        clock = scheduler.Now();
+        scheduler.Tick();
+    }
+    const Track& track = scheduler.At(main);
+    if (track.State() == TrackState::Failed) {
+        out += TickPrefix(shown);
+        AppendDiagnostic(out, track.Error());
+        return false;
+    }
+    if (track.Result().type != ValueType::Nil) {
+        out += TickPrefix(shown) + std::format("반환 {} {}\n", TypeName(track.Result().type), Repr(track.Result()));
+    }
+    if (showTicks) {
+        out += TickPrefix(shown) + "끝\n";
+    }
+    return true;
 }
 
 // 파싱하고 컴파일한다. 오류면 out 에 찍고 nullptr
@@ -53,20 +91,20 @@ std::unique_ptr<Module> Build(std::string_view source, StringPool& strings, cons
 
 }  // namespace
 
-void AddTestFunctions(Host& host, std::string* out) {
-    host.Bind("print", [out](Value value) {
+void AddTestFunctions(Host& host, std::string* out, const int64_t* clock) {
+    host.Bind("print", [out, clock](Value value) {
         if (out) {
-            *out += std::format("{} {}\n", TypeName(value.type), Repr(value));
+            *out += TickPrefix(clock) + std::format("{} {}\n", TypeName(value.type), Repr(value));
         }
     });
     host.Add({"Log", {HostType::String, HostType::Any}, true, std::nullopt,
-              [out](HostCall& call) -> std::optional<std::string> {
+              [out, clock](HostCall& call) -> std::optional<std::string> {
                   std::string line;
                   if (std::optional<std::string> error = FormatValues(*call.args[0].string, call.args.subspan(1), line)) {
                       return error;
                   }
                   if (out) {
-                      *out += line + "\n";
+                      *out += TickPrefix(clock) + line + "\n";
                   }
                   return std::nullopt;
               }});
@@ -116,18 +154,23 @@ std::string DumpDisassembly(std::string_view source, bool* hadError, const Compi
 std::string DumpRun(std::string_view source, bool* hadError, const CompileOptions& options) {
     StringPool strings;
     std::string out;
+    int64_t clock = 0;
     Host host = MakeHost(&out);
     std::unique_ptr<Module> module = Build(source, strings, host, out, options);
-    bool failed = !module;
-    if (module) {
-        RunResult result = Execute(*module, host, strings);
-        if (!result.ok) {
-            AppendDiagnostic(out, result.error);
-            failed = true;
-        } else if (result.value.type != ValueType::Nil) {
-            out += std::format("반환 {} {}\n", TypeName(result.value.type), Repr(result.value));
-        }
+    bool failed = !module || !RunProgram(*module, host, strings, out, clock, false);
+    if (hadError) {
+        *hadError = failed;
     }
+    return out;
+}
+
+std::string DumpTicks(std::string_view source, bool* hadError, const CompileOptions& options) {
+    StringPool strings;
+    std::string out;
+    int64_t clock = 0;
+    Host host = MakeHost(&out, &clock);
+    std::unique_ptr<Module> module = Build(source, strings, host, out, options);
+    bool failed = !module || !RunProgram(*module, host, strings, out, clock, true);
     if (hadError) {
         *hadError = failed;
     }

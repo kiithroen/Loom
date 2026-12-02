@@ -55,6 +55,7 @@ bool IsStatementStart(TokenKind kind) {
         case TokenKind::KwVar:
         case TokenKind::KwVoid:
         case TokenKind::KwReturn:
+        case TokenKind::KwWait:
         case TokenKind::KwIf:
         case TokenKind::KwWhile:
         case TokenKind::KwFor:
@@ -214,6 +215,7 @@ StmtPtr Parser::ParseStatement() {
         case TokenKind::KwVar:
         case TokenKind::KwVoid: return ParseVar(topLevel);
         case TokenKind::KwReturn: return ParseReturn();
+        case TokenKind::KwWait: return ParseWait();
         case TokenKind::KwIf: return ParseIf();
         case TokenKind::KwWhile: return ParseWhile();
         case TokenKind::KwFor: return ParseFor();
@@ -303,6 +305,14 @@ StmtPtr Parser::ParseReturn() {
     }
     Expect(TokenKind::Semicolon, "';' 가");
     return ret;
+}
+
+// wait 틱수;
+StmtPtr Parser::ParseWait() {
+    StmtPtr wait = MakeStmt(StmtKind::Wait, Advance());
+    wait->value = ParseExpr(kNone);
+    Expect(TokenKind::Semicolon, "';' 가");
+    return wait;
 }
 
 // ( 조건 )

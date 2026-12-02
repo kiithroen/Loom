@@ -142,6 +142,7 @@ ParseExpr(0)
 | `{` | 블록 | `Block` — 안의 문장들 |
 | `int` `float` `bool` `string` `var` `void` | 선언. 이름 뒤에 `(` 가 오면 함수 선언이다. `var` 는 초기값이 있어야 하고, `void` 는 함수에만 쓴다 | `Var` — 타입 키워드, 이름, 초기값 / `Function` — 반환 타입, 이름, 인자(`params`), 몸통(`branch`) |
 | `return` | `return e;`, `return;` | `Return` |
+| `wait` | `wait e;` | `Wait` — 틱 수(`value`) |
 | `if` | `if (c) 문장 else 문장`. `else` 는 없어도 된다 | `If` — 조건(`value`), 참(`branch`), 거짓(`elseBranch`) |
 | `while` | `while (c) 문장` | `While` — 조건, 몸통(`branch`) |
 | `for` | `for (처음; 조건; 매번끝) 문장`. 세 자리 모두 비울 수 있다 | `For` — `init`, 조건, `step`, 몸통 |

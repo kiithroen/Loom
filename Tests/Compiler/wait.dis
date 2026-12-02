@@ -1,0 +1,17 @@
+레지스터 3, 상수 3
+0000  2:6    LOADK     r0 k0       ; 30
+0001  2:1    WAIT      r0
+0002  3:9    LOADK     r0 k1       ; 10
+0003  4:1    WAIT      r0
+0004  5:10   LOADK     r2 k2       ; 2
+0005  5:8    MULI      r1 r0 r2
+0006  5:1    WAIT      r1
+0007  6:6    LOADK     r1 k0       ; 30
+0008  6:1    WAIT      r1
+0009  6:1    LOADNIL   r1
+0010  6:1    RETURN    r1
+---
+오류 9:6 wait 의 틱 수는 int 여야 한다(받은 값: float)
+오류 10:6 wait 의 틱 수는 int 여야 한다(받은 값: string)
+오류 11:6 wait 의 틱 수는 int 여야 한다(받은 값: bool)
+오류 13:6 wait 의 틱 수는 int 여야 한다(받은 값: float)

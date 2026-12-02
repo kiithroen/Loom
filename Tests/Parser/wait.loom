@@ -1,0 +1,8 @@
+// wait 문장. 틱 수는 식이다
+wait 30;
+wait 0.5s;
+wait n * 2;
+// 오류
+wait;
+wait 1
+int x = 1;

@@ -1,0 +1,39 @@
+// wait n 은 n 틱 뒤에 이어 돈다. 0 이하면 멈추지 않는다
+print("시작");
+wait 30;
+print("30 틱 뒤");
+wait 0;
+print("wait 0 은 바로 이어 돈다");
+wait -5;
+print("음수도 멈추지 않는다");
+wait 1;
+print("다음 틱");
+wait 0.5s;
+print("0.5s 는 30 틱");
+---
+// 고리 안의 wait. 지역 변수는 멈춘 동안 그대로다
+for (int i = 0; i < 3; i++) {
+    print(i);
+    wait 10;
+}
+---
+// 함수 안에서 wait 하면 부른 트랙이 같이 멈춘다(색 없는 코루틴). 돌아오면 이어서 계산한다
+int Slow(int n) {
+    wait n;
+    return n * 2;
+}
+int a = Slow(5) + Slow(7);
+print(a);
+---
+// 돌려준 값과 오류도 그 틱에 찍는다
+wait 3;
+return 1;
+---
+int zero = 0;
+wait 2;
+print(1 / zero);
+---
+// 끝나지 않는 고리는 틱 제한에서 멈춘다
+while (true) {
+    wait 1000;
+}
