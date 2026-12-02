@@ -1,5 +1,10 @@
 build/
+build-web/
 out/
 .vs/
 *.user
 Tests/**/*.actual
+Android/.gradle/
+Android/local.properties
+Android/app/build/
+Android/app/.cxx/

@@ -1,6 +1,9 @@
 #include "Loom/Parser.h"
 
+#include <cerrno>
 #include <charconv>
+#include <cmath>
+#include <cstdlib>
 #include <format>
 #include <utility>
 
@@ -951,8 +954,16 @@ ExprPtr Parser::ParseLiteral(const Token& token) {
                 text.remove_suffix(1);
             }
             ExprPtr expr = MakeExpr(seconds ? ExprKind::Seconds : ExprKind::Float, token);
+#if defined(__ANDROID__)
+            std::string buf(text);
+            char* end = nullptr;
+            errno = 0;
+            expr->floatValue = std::strtod(buf.c_str(), &end);
+            if (errno == ERANGE || end != buf.c_str() + buf.size() || !std::isfinite(expr->floatValue)) {
+#else
             auto [end, error] = std::from_chars(text.data(), text.data() + text.size(), expr->floatValue);
             if (error != std::errc{} || end != text.data() + text.size() || !std::isfinite(expr->floatValue)) {
+#endif
                 Fail(token, seconds ? "초 리터럴이 너무 크다" : "실수가 너무 크다");
                 return nullptr;
             }

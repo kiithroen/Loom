@@ -221,6 +221,18 @@ bool World::LoadScripts(const std::filesystem::path& dir, std::string& error) {
     return true;
 }
 
+bool World::LoadUnits(std::span<const loom::SourceUnit> units, std::string& error) {
+    if (!runtime_.LoadUnits(units, error, kTickRate)) {
+        return false;
+    }
+    if (runtime_.Module()->FindScript("Enemy") < 0) {
+        error = "Enemy 스크립트가 없다";
+        return false;
+    }
+    Reset();
+    return true;
+}
+
 bool World::LoadSource(std::string_view source, std::string& error) {
     if (!runtime_.LoadSource(source, error, kTickRate)) {
         return false;

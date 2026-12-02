@@ -1,12 +1,21 @@
-cmake_minimum_required(VERSION 3.25)
+cmake_minimum_required(VERSION 3.22)
 project(Loom LANGUAGES CXX)
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 
-option(LOOM_BUILD_CLI "Build loom CLI" ${PROJECT_IS_TOP_LEVEL})
+if(ANDROID)
+    set(CMAKE_POSITION_INDEPENDENT_CODE ON)
+endif()
+
+set(_loom_desktop_default OFF)
+if(PROJECT_IS_TOP_LEVEL AND NOT ANDROID AND NOT EMSCRIPTEN)
+    set(_loom_desktop_default ON)
+endif()
+
+option(LOOM_BUILD_CLI "Build loom CLI" ${_loom_desktop_default})
 option(LOOM_BUILD_GAME "Build sample game" ${PROJECT_IS_TOP_LEVEL})
-option(LOOM_BUILD_TESTS "Build golden tests" ${PROJECT_IS_TOP_LEVEL})
+option(LOOM_BUILD_TESTS "Build golden tests" ${_loom_desktop_default})
 
 if(MSVC)
     # 소스와 문자열이 UTF-8 이다(한국어 오류 메시지)
@@ -66,6 +75,11 @@ if(LOOM_BUILD_GAME)
     include(FetchContent)
     set(BUILD_EXAMPLES OFF CACHE BOOL "" FORCE)
     set(BUILD_GAMES OFF CACHE BOOL "" FORCE)
+    if(EMSCRIPTEN)
+        set(PLATFORM "Web" CACHE STRING "" FORCE)
+    elseif(ANDROID)
+        set(PLATFORM "Android" CACHE STRING "" FORCE)
+    endif()
     FetchContent_Declare(
         raylib
         GIT_REPOSITORY https://github.com/raysan5/raylib.git
@@ -79,10 +93,25 @@ if(LOOM_BUILD_GAME)
     target_include_directories(loom_platform PUBLIC Include)
     target_link_libraries(loom_platform PUBLIC loom_runtime raylib)
 
-    # 샘플 게임 실행 파일
-    add_executable(loom_game Game/Main.cpp)
-    target_link_libraries(loom_game PRIVATE loom_game_sim loom_platform)
-    target_compile_definitions(loom_game PRIVATE LOOM_GAME_DIR="${CMAKE_SOURCE_DIR}/Game")
+    # 샘플 게임 실행 파일 / 공유 라이브러리
+    if(ANDROID)
+        add_library(loom_game SHARED Game/Main.cpp)
+        target_link_libraries(loom_game PRIVATE loom_game_sim loom_platform)
+        target_link_options(loom_game PRIVATE "-Wl,-u,ANativeActivity_onCreate")
+    elseif(EMSCRIPTEN)
+        add_executable(loom_game Game/Main.cpp)
+        target_link_libraries(loom_game PRIVATE loom_game_sim loom_platform)
+        set_target_properties(loom_game PROPERTIES SUFFIX ".html")
+        target_link_options(loom_game PRIVATE
+            "-sALLOW_MEMORY_GROWTH=1"
+            "--shell-file" "${CMAKE_SOURCE_DIR}/Web/shell.html"
+            "--preload-file" "${CMAKE_SOURCE_DIR}/Game/Scripts@/Scripts"
+        )
+    else()
+        add_executable(loom_game Game/Main.cpp)
+        target_link_libraries(loom_game PRIVATE loom_game_sim loom_platform)
+        target_compile_definitions(loom_game PRIVATE LOOM_GAME_DIR="${CMAKE_SOURCE_DIR}/Game")
+    endif()
 endif()
 
 if(LOOM_BUILD_TESTS)

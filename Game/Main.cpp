@@ -24,13 +24,8 @@ Color EnemyColor(const game::Enemy& enemy, std::string_view state) {
 }  // namespace
 
 int main() {
-    const std::filesystem::path scriptsDir = std::filesystem::path(LOOM_GAME_DIR) / "Scripts";
-
     game::World world;
     std::string loadError;
-    if (!world.LoadScripts(scriptsDir, loadError)) {
-        TraceLog(LOG_ERROR, "Failed to load scripts: %s", loadError.c_str());
-    }
 
     framework::AppConfig config;
     config.title = "Loom Sample Game";
@@ -39,20 +34,74 @@ int main() {
     config.initialScale = 3;
     config.tickRate = game::kTickRate;
     config.integerScaling = true;
+#if defined(__ANDROID__)
+    config.enableTouchOverlay = true;
+#endif
+
+    auto loadGameScripts = [&]() {
+#if defined(__ANDROID__)
+        auto manifest = framework::LoadAssetBytes("Scripts/manifest.txt");
+        if (!manifest) {
+            loadError = "Scripts/manifest.txt 를 열 수 없다";
+            return;
+        }
+        std::string text(manifest->begin(), manifest->end());
+        std::vector<std::string> names;
+        std::vector<std::string> contents;
+        size_t pos = 0;
+        while (pos < text.size()) {
+            size_t end = text.find('\n', pos);
+            if (end == std::string::npos) end = text.size();
+            std::string name = text.substr(pos, end - pos);
+            if (!name.empty() && name.back() == '\r') name.pop_back();
+            pos = end + 1;
+            if (name.empty()) continue;
+
+            std::string assetPath = "Scripts/" + name;
+            auto bytes = framework::LoadAssetBytes(assetPath.c_str());
+            if (!bytes) {
+                loadError = "스크립트 에셋을 열 수 없다: " + assetPath;
+                return;
+            }
+            names.push_back(std::move(name));
+            contents.emplace_back(bytes->begin(), bytes->end());
+        }
+        std::vector<loom::SourceUnit> units;
+        units.reserve(names.size());
+        for (size_t i = 0; i < names.size(); ++i) {
+            units.push_back({names[i], contents[i]});
+        }
+        if (world.LoadUnits(units, loadError)) {
+            loadError.clear();
+        }
+#elif defined(__EMSCRIPTEN__)
+        if (world.LoadScripts("/Scripts", loadError)) {
+            loadError.clear();
+        }
+#else
+        const std::filesystem::path scriptsDir = std::filesystem::path(LOOM_GAME_DIR) / "Scripts";
+        if (world.LoadScripts(scriptsDir, loadError)) {
+            loadError.clear();
+        }
+#endif
+    };
 
     framework::AppHooks hooks;
+    hooks.onInit = [&]() {
+        loadGameScripts();
+        if (!loadError.empty()) {
+            TraceLog(LOG_ERROR, "Failed to load scripts: %s", loadError.c_str());
+        }
+    };
     hooks.onTick = [&](const framework::InputState& input) {
         if (input.IsPressed(framework::Button::Reset)) {
             world.Reset();
         }
+#if !defined(__ANDROID__) && !defined(__EMSCRIPTEN__)
         if (input.IsPressed(framework::Button::Reload)) {
-            std::string err;
-            if (world.LoadScripts(scriptsDir, err)) {
-                loadError.clear();
-            } else {
-                loadError = err;
-            }
+            loadGameScripts();
         }
+#endif
         game::Input gameInput{};
         gameInput.moveX = input.moveX;
         gameInput.moveY = input.moveY;

@@ -4,8 +4,7 @@ Loom 스크립트 엔진과 raylib 기반 Pyxel 스타일 레트로 게임(PC·�
 
 ## 다음 작업
 
-1. Emscripten 웹 빌드 및 Android NDK/Gradle 빌드 설정 추가
-2. 첫 미니 레트로 게임 프로토타입 제작 (2계층 `loom_runtime` + `loom_platform` 위에서)
+1. 첫 미니 레트로 게임 프로토타입 제작 (2계층 `loom_runtime` + `loom_platform` 위에서)
 
 ## 참고
 

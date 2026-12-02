@@ -2,7 +2,9 @@
 
 ## 요구
 
-- Visual Studio 2026(C++ 데스크톱 워크로드). CMake 가 PATH 에 없으면 Visual Studio 에 든 것을 쓴다
+- PC: Visual Studio 2026(C++ 데스크톱 워크로드). CMake 가 PATH 에 없으면 Visual Studio 에 든 것을 쓴다
+- 웹: Emscripten SDK(`EMSDK` 환경변수 또는 `C:\emsdk`)
+- 안드로이드: Android SDK(API 35), NDK(`27.2.12479018`), CMake `3.22.1`, JDK 17+
 
 ## 명령
 
@@ -10,8 +12,10 @@
 |---|---|
 | `build.bat` | 처음이면 `build/` 에 구성하고, Debug 로 빌드하고, 골든 테스트를 돌린다. 끝 줄이 `N 통과, 0 실패` 여야 한다 |
 | `build.bat --update` | 테스트 기대 파일을 지금 출력으로 다시 쓴다. 쓴 뒤 `git diff` 로 바뀐 줄을 눈으로 확인한다 |
+| `build-web.bat` | 처음이면 `build-web/` 에 Emscripten/Ninja 로 구성하고 Release 로 빌드한다 |
+| `build-android.bat` | `Android/` Gradle 래퍼로 `assembleDebug` 를 돌려 디버그 APK 를 만든다 |
 
-산출물은 `build\Debug\loom.exe`(CLI), `build\Debug\loom_game.exe`(샘플 게임), `build\Debug\loom_tests.exe`(테스트 러너)다.
+산출물은 `build\Debug\loom.exe`(CLI), `build\Debug\loom_game.exe`(PC 샘플 게임), `build\Debug\loom_tests.exe`(테스트 러너), `build-web\loom_game.html`(웹 샘플 게임), `Android\app\build\outputs\apk\debug\app-debug.apk`(안드로이드 APK)다.
 
 ## 골든 테스트
 
@@ -41,4 +45,6 @@
 | `Source/Cli/` | `loom.exe` (`LOOM_BUILD_CLI`) |
 | `Game/` | 샘플 게임(`loom_game_sim`, `loom_game.exe`, `Scripts/Enemy.loom`, `LOOM_BUILD_GAME`) |
 | `Tests/` | 골든 테스트 러너와 묶음별 입력·기대 파일(`LOOM_BUILD_TESTS`) |
+| `Web/` | Emscripten HTML 셸(`shell.html`) |
+| `Android/` | Android NDK/Gradle 프로젝트(`app/build.gradle.kts`, `AndroidManifest.xml`) |
 | `Docs/` | 언어 명세, 부분별 구현 설명, 로드맵 |

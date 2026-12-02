@@ -65,6 +65,7 @@ public:
 
     bool LoadScript(const std::filesystem::path& path, std::string& error);
     bool LoadScripts(const std::filesystem::path& dir, std::string& error);
+    bool LoadUnits(std::span<const loom::SourceUnit> units, std::string& error);
     bool LoadSource(std::string_view source, std::string& error);
     bool LoadBytecode(std::span<const uint8_t> bytes, std::string& error);
     void Reset();

@@ -243,11 +243,17 @@ std::optional<std::vector<uint8_t>> LoadAssetBytes(const char* path) {
 
 int RunApp(const AppConfig& config, AppHooks hooks) {
     loom::SetAssertHandler(LoomAssertToRaylib);
+#if defined(__ANDROID__)
+    InitWindow(0, 0, config.title.c_str());
+#else
     SetConfigFlags(FLAG_WINDOW_RESIZABLE);
     InitWindow(config.virtualWidth * config.initialScale, config.virtualHeight * config.initialScale,
                config.title.c_str());
+#endif
     InitAudioDevice();
+#ifndef __EMSCRIPTEN__
     SetTargetFPS(config.tickRate);
+#endif
 
     {
         AppState state(config, std::move(hooks));
