@@ -1,0 +1,20 @@
+// track 블록은 맨 바깥 문장에만 둔다. 바깥 변수는 읽기만 한다
+int hp = 3;
+if (hp > 0) {
+    track { }
+}
+{
+    track { }
+}
+void F() {
+    track { }
+}
+track {
+    hp = 1;
+    hp++;
+    track { }
+    return 1;
+}
+track {
+    return;
+}

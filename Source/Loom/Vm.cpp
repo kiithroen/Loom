@@ -1,5 +1,6 @@
 #include "Loom/Vm.h"
 
+#include <algorithm>
 #include <format>
 #include <optional>
 #include <span>
@@ -21,8 +22,13 @@ void CheckHost(const Module& module, const Host& host) {
     }
 }
 
-Track::Track(const Module& module, int function) : module_(&module) {
+Track::Track(const Module& module, int function, std::span<const Value> captured) : module_(&module) {
     Enter(module.functions[function].get(), 0);
+    std::copy(captured.begin(), captured.end(), stack_.begin());
+}
+
+std::span<const Value> Track::Captured() const {
+    return std::span<const Value>(stack_.data() + frames_.back().base, spawnCaptured_);
 }
 
 // 함수 하나의 창을 연다. 값 스택이 모자라면 base + maxRegisters 까지 늘린다
@@ -129,6 +135,18 @@ TrackState Track::Resume(const Host& host, StringPool& strings) {
                 }
                 break;
             }
+            // 새 트랙을 만드는 일은 스케줄러가 한다. 여기서는 무엇을 띄울지 남기고 돌아간다. 스케줄러는 만든 뒤 바로 이어 돌린다
+            case Op::Track:
+                frames_.back().pc = pc;
+                spawnFunction_ = GetBx(i);
+                spawnCaptured_ = a;
+                state_ = TrackState::Spawning;
+                return state_;
+            // 띄운 트랙이 다 끝났는지는 스케줄러가 안다. 이미 끝났으면 스케줄러가 바로 이어 돌린다
+            case Op::Join:
+                frames_.back().pc = pc;
+                state_ = TrackState::Joining;
+                return state_;
             case Op::Wait: {
                 // 0 이하면 멈추지 않는다(wait 0 은 바로 다음 문장). 멈출 때는 pc 를 맡겨 두고 Resume 에서 빠져나간다
                 int64_t ticks = R[a].integer;

@@ -49,6 +49,7 @@ private:
     StmtPtr ParseFunction(const Token& returnType, const Token& name);
     StmtPtr ParseReturn();
     StmtPtr ParseWait();
+    StmtPtr ParseTrack();
     StmtPtr ParseIf();
     StmtPtr ParseWhile();
     StmtPtr ParseFor();

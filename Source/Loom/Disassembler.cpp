@@ -13,6 +13,7 @@ std::string DisassembleProto(const Proto& proto, const Module& module) {
         std::string operands;
         std::string comment;
         switch (OpFormatOf(op)) {
+            case OpFormat::None: break;
             case OpFormat::A: operands = std::format("r{}", GetA(i)); break;
             case OpFormat::AB:
                 // LOADBOOL 의 B 는 값이다. 나머지는 레지스터다
@@ -32,8 +33,11 @@ std::string DisassembleProto(const Proto& proto, const Module& module) {
                 }
                 break;
             case OpFormat::ABx:
-                // CALL 의 Bx 는 상수가 아니라 함수 번호다
-                if (op == Op::Call) {
+                // CALL 의 Bx 는 상수가 아니라 함수 번호다. TRACK 의 A 는 넘기는 변수 수, Bx 는 트랙 블록의 함수 번호다
+                if (op == Op::Track) {
+                    operands = std::format("{} f{}", GetA(i), GetBx(i));
+                    comment = "; 트랙 " + module.functions[GetBx(i)]->name;
+                } else if (op == Op::Call) {
                     operands = std::format("r{} f{}", GetA(i), GetBx(i));
                     comment = "; " + module.functions[GetBx(i)]->name;
                 } else {
@@ -63,7 +67,11 @@ std::string Disassemble(const Module& module) {
     std::string out = DisassembleProto(*module.functions[0], module);
     for (size_t f = 1; f < module.functions.size(); f++) {
         const Proto& proto = *module.functions[f];
-        out += std::format("== 함수 f{} {}(인자 {})\n", f, proto.name, proto.numParams);
+        if (proto.track) {
+            out += std::format("== 트랙 f{} {}(받은 변수 {})\n", f, proto.name, proto.numParams);
+        } else {
+            out += std::format("== 함수 f{} {}(인자 {})\n", f, proto.name, proto.numParams);
+        }
         out += DisassembleProto(proto, module);
     }
     return out;

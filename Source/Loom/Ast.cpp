@@ -111,6 +111,11 @@ void WriteStmt(const Stmt& s, std::string& out, int indent) {
             Write(*s.target, out);
             out += ")";
             return;
+        case StmtKind::Track:
+            out += "(track";
+            WriteChild(s.branch.get(), out, indent);
+            out += ")";
+            return;
         case StmtKind::Wait:
             out += "(wait ";
             Write(*s.value, out);

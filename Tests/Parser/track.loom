@@ -1,0 +1,8 @@
+// track 블록. 몸통은 블록이어야 한다
+track {
+    wait 10;
+}
+track { }
+// 오류
+track print(1);
+int x = 1;

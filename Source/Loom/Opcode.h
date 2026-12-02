@@ -18,6 +18,7 @@ namespace loom {
 using Instruction = uint32_t;
 
 enum class OpFormat {
+    None,  // 피연산자 없음
     A,     // r
     AB,    // r r  (LOADBOOL 은 B 가 값)
     ABC,   // r r r  (CALLHOST 는 B 가 인자 수, C 가 호스트 함수 번호)
@@ -55,6 +56,8 @@ enum class OpFormat {
     X(JmpF, "JMPF", AsBx)        /* R[A] 가 false 면 pc += sBx. bool 이 아니면 오류 */         \
     X(JmpT, "JMPT", AsBx)        /* R[A] 가 true 면 pc += sBx. bool 이 아니면 오류 */          \
     X(Call, "CALL", ABx)         /* 함수 Bx 를 부른다. 인자는 R[A] 부터, 결과는 R[A] 에 */      \
+    X(Track, "TRACK", ABx)       /* 함수 Bx 를 새 트랙으로 띄운다. R[0..A-1] 을 그 트랙의 r0.. 에 복사한다 */ \
+    X(Join, "JOIN", None)        /* 이 트랙이 띄운 트랙이 모두 끝날 때까지 멈춘다 */          \
     X(Wait, "WAIT", A)           /* R[A] 틱 동안 트랙을 멈춘다. 0 이하면 멈추지 않는다 */      \
     X(ToFloat, "TOFLOAT", AB)    /* R[A] = R[B] 를 실수로. int 를 float 자리에 넣을 때 */      \
     X(CallHost, "CALLHOST", ABC) /* 호스트 함수 C 를 부른다. 인자 B 개는 R[A] 부터, 결과는 R[A] 에 */ \

@@ -50,6 +50,8 @@ bool RunProgram(const Module& module, const Host& host, StringPool& strings, std
     const int64_t* shown = showTicks ? &clock : nullptr;
     Scheduler scheduler(module, host, strings);
     int main = scheduler.Spawn(0);
+    std::vector<bool> reported;  // 오류를 이미 찍은 트랙
+    bool failed = false;
     while (!scheduler.Idle()) {
         if (scheduler.Now() >= kMaxTicks) {
             // 틱은 찍지 않는다. 제한 값이 바뀌어도 테스트 기대 파일이 그대로이게
@@ -58,11 +60,19 @@ bool RunProgram(const Module& module, const Host& host, StringPool& strings, std
         }
         clock = scheduler.Now();
         scheduler.Tick();
+        // 이 틱에 오류로 멈춘 트랙(트랙 블록도)을 번호 순서로 찍는다
+        reported.resize(scheduler.Size(), false);
+        for (int i = 0; i < scheduler.Size(); i++) {
+            if (!reported[i] && scheduler.At(i).State() == TrackState::Failed) {
+                reported[i] = true;
+                failed = true;
+                out += TickPrefix(shown);
+                AppendDiagnostic(out, scheduler.At(i).Error());
+            }
+        }
     }
     const Track& track = scheduler.At(main);
     if (track.State() == TrackState::Failed) {
-        out += TickPrefix(shown);
-        AppendDiagnostic(out, track.Error());
         return false;
     }
     if (track.Result().type != ValueType::Nil) {
@@ -71,7 +81,7 @@ bool RunProgram(const Module& module, const Host& host, StringPool& strings, std
     if (showTicks) {
         out += TickPrefix(shown) + "끝\n";
     }
-    return true;
+    return !failed;
 }
 
 // 파싱하고 컴파일한다. 오류면 out 에 찍고 nullptr

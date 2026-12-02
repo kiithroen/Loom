@@ -56,6 +56,7 @@ bool IsStatementStart(TokenKind kind) {
         case TokenKind::KwVoid:
         case TokenKind::KwReturn:
         case TokenKind::KwWait:
+        case TokenKind::KwTrack:
         case TokenKind::KwIf:
         case TokenKind::KwWhile:
         case TokenKind::KwFor:
@@ -216,6 +217,7 @@ StmtPtr Parser::ParseStatement() {
         case TokenKind::KwVoid: return ParseVar(topLevel);
         case TokenKind::KwReturn: return ParseReturn();
         case TokenKind::KwWait: return ParseWait();
+        case TokenKind::KwTrack: return ParseTrack();
         case TokenKind::KwIf: return ParseIf();
         case TokenKind::KwWhile: return ParseWhile();
         case TokenKind::KwFor: return ParseFor();
@@ -313,6 +315,16 @@ StmtPtr Parser::ParseWait() {
     wait->value = ParseExpr(kNone);
     Expect(TokenKind::Semicolon, "';' 가");
     return wait;
+}
+
+// track { … }. 몸통은 반드시 블록이다. 어디에 둘 수 있는지는 컴파일러가 본다
+StmtPtr Parser::ParseTrack() {
+    StmtPtr track = MakeStmt(StmtKind::Track, Advance());
+    if (!Check(TokenKind::LeftBrace)) {
+        Fail(Peek(), std::format("track 몸통 '{{' 가 와야 하는데 {}", Found(Peek())));
+    }
+    track->branch = ParseBlock();
+    return track;
 }
 
 // ( 조건 )

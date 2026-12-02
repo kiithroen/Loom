@@ -167,6 +167,13 @@ struct ModuleContext {
     const CompileOptions& options;
     std::vector<FunctionInfo> functions;
     std::vector<Diagnostic> diagnostics;
+    std::vector<std::unique_ptr<Proto>> tracks;  // 트랙 블록. 함수들 뒤에 붙는다
+
+    // 트랙 블록 하나를 붙이고 그 함수 번호를 돌려준다(main 0, 함수 1..F, 트랙 F+1..)
+    int AddTrack(std::unique_ptr<Proto> track) {
+        tracks.push_back(std::move(track));
+        return static_cast<int>(functions.size() + tracks.size());
+    }
 };
 
 // s 안에서 이 고리를 빠져나가는 break 가 있나. 안쪽 고리의 break 는 그 고리 것이라 세지 않는다
@@ -212,15 +219,27 @@ public:
         : module_(module), strings_(module.strings), options_(module.options), self_(self),
           proto_(std::make_unique<Proto>()) {}
 
-    // 맨 바깥 문장들. 함수 선언은 따로 컴파일하므로 건너뛴다. 끝까지 오면 nil 을 돌려준다
+    // 맨 바깥 문장들. 함수 선언은 따로 컴파일하므로 건너뛴다. 끝까지 오면 nil 을 돌려준다.
+    // track 블록 뒤에 다른 문장이 오면 그 앞에 JOIN 을 낸다(앞선 트랙이 모두 끝난 뒤에 돈다). 끝에도 낸다
     std::unique_ptr<Proto> CompileMain(const std::vector<StmtPtr>& program) {
         proto_->name = "main";
+        bool pendingJoin = false;
         for (const StmtPtr& stmt : program) {
-            if (stmt->kind != StmtKind::Function) {
-                Statement(*stmt);
+            if (stmt->kind == StmtKind::Function) {
+                continue;
             }
+            if (stmt->kind != StmtKind::Track && pendingJoin) {
+                Emit(EncodeABC(Op::Join, 0, 0, 0), stmt->token);
+                pendingJoin = false;
+            }
+            topLevel_ = stmt.get();
+            Statement(*stmt);
+            pendingJoin |= stmt->kind == StmtKind::Track;
         }
         Token end{TokenKind::Eof, "", program.empty() ? 1 : program.back()->token.line, 1};
+        if (pendingJoin) {
+            Emit(EncodeABC(Op::Join, 0, 0, 0), end);
+        }
         EmitReturnNil(end);
         return std::move(proto_);
     }
@@ -255,9 +274,13 @@ private:
     struct Local {
         std::string_view name;
         int reg;
-        StaticType declared;  // var 면 초기값에서 추론한 타입
-        int depth;            // 선언한 블록 깊이
+        StaticType declared;    // var 면 초기값에서 추론한 타입
+        int depth;              // 선언한 블록 깊이
+        bool readOnly = false;  // 트랙 블록이 받은 바깥 변수. 읽기만 한다
     };
+
+    const Stmt* topLevel_ = nullptr;  // main 에서 지금 컴파일하는 맨 바깥 문장. track 블록은 이 자리에만 둔다
+    bool isTrack_ = false;            // 트랙 블록을 컴파일하는 중이다
 
     ModuleContext& module_;
     StringPool& strings_;
@@ -392,6 +415,15 @@ private:
         Fail(name, std::format("선언하지 않은 이름이다: {}", name.text));
     }
 
+    // 대입·증감의 대상. 트랙 블록이 받은 바깥 변수에는 쓸 수 없다
+    const Local& Writable(const Token& name) {
+        const Local& local = Resolve(name);
+        if (local.readOnly) {
+            Fail(name, std::format("track 블록 밖의 변수는 읽기만 한다: {}", name.text));
+        }
+        return local;
+    }
+
     // C# 처럼 바깥 블록에 같은 이름이 보이면 새로 선언할 수 없다(가리기 금지). 함수·호스트 함수 이름과도 겹칠 수 없다
     void CheckNewName(const Token& name) {
         for (const Local& local : locals_) {
@@ -471,6 +503,7 @@ private:
             case StmtKind::Break:
             case StmtKind::Continue: JumpStatement(s); return;
             case StmtKind::Wait: WaitStatement(s); return;
+            case StmtKind::Track: TrackStatement(s); return;
             case StmtKind::Function: Fail(s.name, "함수는 맨 바깥에서만 선언할 수 있다");
         }
     }
@@ -605,6 +638,42 @@ private:
         (isBreak ? loops_.back().breaks : loops_.back().continues).push_back(jump);
     }
 
+    // track { … }  →  TRACK n f. 블록을 따로 함수(트랙 블록)로 컴파일하고, 지금 보이는 지역 변수 n 개를 넘겨 새 트랙으로 띄운다.
+    // 넘긴 변수는 트랙 블록의 r0.. 에 같은 번호로 복사된다. 띄운 쪽은 합류(JOIN)에서 멈춰 있으니 값이 바뀌지 않고, 그래서 읽기만 하면
+    // 복사본이 곧 같은 변수다. 쓰기는 막는다
+    void TrackStatement(const Stmt& s) {
+        if (&s != topLevel_) {
+            Fail(s.token, "track 블록은 맨 바깥 문장에만 둘 수 있다");
+        }
+        int captured = static_cast<int>(locals_.size());
+        if (captured > 255) {
+            Fail(s.token, "track 블록이 받을 변수가 너무 많다(255개를 넘는다)");
+        }
+        Compiler block(module_, nullptr);
+        std::unique_ptr<Proto> proto = block.CompileTrack(s, locals_);
+        int index = module_.AddTrack(std::move(proto));
+        Emit(EncodeABx(Op::Track, captured, index), s.token);
+    }
+
+    // 트랙 블록 하나를 Proto 로 컴파일한다. 바깥 변수는 같은 레지스터에 읽기 전용으로 둔다
+    std::unique_ptr<Proto> CompileTrack(const Stmt& s, const std::vector<Local>& outer) {
+        proto_->name = std::format("{}:{}", s.token.line, s.token.column);  // 트랙 블록은 이름이 없어 자리로 부른다
+        proto_->track = true;
+        proto_->numParams = static_cast<int>(outer.size());
+        isTrack_ = true;
+        for (const Local& local : outer) {
+            Local copy = local;
+            copy.depth = 0;
+            copy.readOnly = true;
+            locals_.push_back(copy);
+        }
+        freeRegister_ = static_cast<int>(locals_.size());
+        proto_->maxRegisters = freeRegister_;
+        Statement(*s.branch);
+        EmitReturnNil(s.token);
+        return std::move(proto_);
+    }
+
     // wait n;  →  WAIT rn. 틱 수는 int 다(0.5s 도 컴파일 타임에 틱 정수가 된다). 지역 변수면 그 레지스터를 바로 쓴다
     void WaitStatement(const Stmt& s) {
         StaticType type = TypeOf(*s.value);
@@ -649,7 +718,7 @@ private:
     }
 
     void AssignStatement(const Stmt& s) {
-        const Local& local = Resolve(s.target->token);
+        const Local& local = Writable(s.target->token);
         if (s.token.kind == TokenKind::Equal) {
             Store(local, *s.value);
             return;
@@ -665,7 +734,7 @@ private:
 
     // x++  →  LOADK t 1; ADDI x x t   (float 변수면 LOADK t 1.0; ADDF x x t)
     void IncrementStatement(const Stmt& s) {
-        const Local& local = Resolve(s.target->token);
+        const Local& local = Writable(s.target->token);
         if (!IsNumber(local.declared)) {
             Fail(s.token, std::format("계산할 수 없다: {}{}", StaticTypeName(local.declared), s.token.text));
         }
@@ -679,6 +748,9 @@ private:
     }
 
     void ReturnStatement(const Stmt& s) {
+        if (isTrack_ && s.value) {
+            Fail(s.token, "track 블록은 값을 돌려줄 수 없다");
+        }
         if (self_ && self_->isVoid && s.value) {
             Fail(s.token, "void 함수는 값을 돌려줄 수 없다");
         }
@@ -1177,6 +1249,9 @@ CompileResult CompileProgram(const std::vector<StmtPtr>& program, StringPool& st
     module->functions.push_back(Compiler(context, nullptr).CompileMain(program));
     for (const FunctionInfo& fn : context.functions) {
         module->functions.push_back(Compiler(context, &fn).CompileFunction());
+    }
+    for (std::unique_ptr<Proto>& track : context.tracks) {
+        module->functions.push_back(std::move(track));
     }
 
     // 함수마다 따로 컴파일해 진단이 섞였다. 소스 순서로 정렬한다

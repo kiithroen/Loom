@@ -1,6 +1,7 @@
 #pragma once
 
 #include <cstdint>
+#include <span>
 #include <vector>
 
 #include "Loom/Diagnostic.h"
@@ -16,17 +17,19 @@ constexpr int kMaxCallDepth = 256;
 enum class TrackState {
     Ready,     // 아직 안 돌았거나, 멈췄다가 다시 돌 차례다
     Waiting,   // wait 로 멈췄다. WaitTicks() 틱 뒤에 이어 돈다
+    Spawning,  // TRACK 을 만났다. 스케줄러가 SpawnFunction()·Captured() 로 새 트랙을 만든 뒤 바로 이어 돌린다
+    Joining,   // JOIN 을 만났다. 이 트랙이 띄운 트랙이 모두 끝나면 이어 돈다
     Finished,  // 맨 아래 함수가 돌아왔다. Result() 가 돌려준 값이다
     Failed,    // 런타임 오류로 멈췄다. Error() 가 오류다. 다시 돌 수 없다
 };
 
 // 트랙 하나. 자기 값 스택과 프레임을 가진 코루틴이다.
-// Resume 은 멈춘 자리부터 wait 를 만나거나 끝날 때까지 돈다. 스크립트 함수 호출이 C++ 재귀가 아니라 frames_ 에 쌓이기만 하므로,
+// Resume 은 멈춘 자리부터 wait·TRACK·JOIN 을 만나거나 끝날 때까지 돈다. 스크립트 함수 호출이 C++ 재귀가 아니라 frames_ 에 쌓이기만 하므로,
 // 함수 몇 단 안에서 wait 해도 Resume 에서 빠져나오기만 하면 그대로 멈춘 것이다(색 없는 코루틴)
 class Track {
 public:
-    // module 의 function 번 함수(인자 없음)를 처음부터 돌릴 트랙
-    Track(const Module& module, int function);
+    // module 의 function 번 함수를 처음부터 돌릴 트랙. captured 를 r0.. 에 복사해 둔다(트랙 블록이 받는 바깥 변수)
+    Track(const Module& module, int function, std::span<const Value> captured = {});
 
     // 이어 돈다. host 는 컴파일할 때 쓴 호스트와 같아야 한다(CheckHost). 호스트 함수가 돌려주는 문자열은 strings 에 인터닝한다
     TrackState Resume(const Host& host, StringPool& strings);
@@ -35,6 +38,8 @@ public:
     int64_t WaitTicks() const { return waitTicks_; }  // Waiting 일 때 기다릴 틱 수(1 이상)
     const Value& Result() const { return result_; }
     const Diagnostic& Error() const { return error_; }
+    int SpawnFunction() const { return spawnFunction_; }  // Spawning 일 때 띄울 트랙 블록의 함수 번호
+    std::span<const Value> Captured() const;               // Spawning 일 때 넘길 바깥 변수(지금 프레임의 r0..)
 
 private:
     // 부르는 중인 함수 하나. 레지스터는 값 스택의 base 부터 maxRegisters 칸이다(레지스터 창)
@@ -51,6 +56,8 @@ private:
     std::vector<Frame> frames_;
     TrackState state_ = TrackState::Ready;
     int64_t waitTicks_ = 0;
+    int spawnFunction_ = 0;
+    int spawnCaptured_ = 0;
     Value result_;
     Diagnostic error_;
 };

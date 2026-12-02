@@ -1,0 +1,47 @@
+// 연속한 track 블록은 나란히 돈다. 뒤 문장은 앞선 트랙이 모두 끝난 틱에 이어 돈다
+track {
+    print("A 시작");
+    wait 10;
+    print("A 끝");
+}
+track {
+    print("B 시작");
+    wait 5;
+    print("B 끝");
+}
+print("합류");
+---
+// 바깥 변수를 읽는다. 트랙 블록 안의 함수도 멈출 수 있다
+int hp = 3;
+int Slow(int n) {
+    wait n;
+    return n;
+}
+track {
+    print(hp);
+}
+track {
+    print(Slow(hp) + hp);
+}
+print(hp);
+---
+// 합류 뒤의 track 블록은 새로 띄운다
+track { wait 2; print("첫 무리"); }
+print("가운데");
+track { wait 3; print("둘째 무리"); }
+track { print("바로 끝나는 트랙"); }
+---
+// 기다리지 않는 트랙이면 같은 틱에 합류한다
+track { print(1); }
+print(2);
+---
+// 트랙 하나가 오류로 멈춰도 다른 트랙은 돌고, 끝난 것으로 쳐서 합류한다
+track {
+    int zero = 0;
+    print(1 / zero);
+}
+track {
+    wait 3;
+    print("계속");
+}
+print("합류");

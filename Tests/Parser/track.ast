@@ -1,0 +1,7 @@
+(track
+  (block
+    (wait 10)))
+(track
+  (block))
+오류 7:7 track 몸통 '{' 가 와야 하는데 'print' 가 왔다
+(int x 1)

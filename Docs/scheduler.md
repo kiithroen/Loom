@@ -1,7 +1,8 @@
 # 대기와 트랙
 
-코드: [`Source/Loom/Vm.h`](../Source/Loom/Vm.h)·[`Vm.cpp`](../Source/Loom/Vm.cpp)(`Track`, `WAIT`), [`Source/Loom/Scheduler.h`](../Source/Loom/Scheduler.h)·[`Scheduler.cpp`](../Source/Loom/Scheduler.cpp),
-[`Source/Loom/Compiler.cpp`](../Source/Loom/Compiler.cpp)(`WaitStatement`). 테스트: `Tests/Parser/wait.loom`, `Tests/Compiler/wait.loom`, `Tests/Tracks/`.
+코드: [`Source/Loom/Vm.h`](../Source/Loom/Vm.h)·[`Vm.cpp`](../Source/Loom/Vm.cpp)(`Track`, `WAIT`·`TRACK`·`JOIN`), [`Source/Loom/Scheduler.h`](../Source/Loom/Scheduler.h)·[`Scheduler.cpp`](../Source/Loom/Scheduler.cpp),
+[`Source/Loom/Compiler.cpp`](../Source/Loom/Compiler.cpp)(`WaitStatement`, `TrackStatement`, `CompileTrack`, `CompileMain` 의 합류).
+테스트: `Tests/Parser/wait.loom`·`track.loom`, `Tests/Compiler/wait.loom`·`tracks.loom`·`track_errors.loom`, `Tests/Tracks/`.
 
 ## 개념
 
@@ -37,7 +38,7 @@ wait n * 2;   식이어도 된다. int 여야 한다
 class Track {
     std::vector<Value> stack_;   // 이 트랙의 모든 함수의 레지스터
     std::vector<Frame> frames_;  // {Proto, pc, base}
-    TrackState state_;           // Ready, Waiting, Finished, Failed
+    TrackState state_;           // Ready, Waiting, Spawning, Joining, Finished, Failed
     ...
     TrackState Resume(const Host&, StringPool&);
 };
@@ -48,6 +49,8 @@ class Track {
 | 만난 것 | 돌려주는 상태 | 남기는 것 |
 |---|---|---|
 | `WAIT r` (틱 수 1 이상) | `Waiting` | 지금 프레임의 `pc`(다음 명령), 기다릴 틱 수 |
+| `TRACK n f` | `Spawning` | `pc`, 띄울 트랙 블록 `f`, 넘길 변수 수 `n` |
+| `JOIN` | `Joining` | `pc` |
 | 맨 아래 함수의 `RETURN` | `Finished` | 돌려준 값 |
 | 런타임 오류 | `Failed` | 오류와 소스 자리 |
 
@@ -72,6 +75,59 @@ int a = Slow(5) + Slow(7);    틱 0 에 시작해 틱 5 에 첫 결과, 틱 12 �
 그래서 함수에 "멈출 수 있음" 표시(`async`, 제너레이터의 `function*`)가 필요 없다. 이것을 **색 없는(colorless) 코루틴**이라고 한다.
 JS 의 제너레이터는 멈출 수 있는 범위가 그 함수 하나다(스택 없는 코루틴). 안쪽 함수가 멈추려면 그 함수도 제너레이터로 만들고 `yield*` 로 불러야 해서 색이 번진다.
 
+## 트랙 블록과 합류
+
+```
+track {                       트랙 A
+    print("A 시작");          [0]
+    wait 10;
+    print("A 끝");            [10]
+}
+track {                       트랙 B
+    print("B 시작");          [0]
+    wait 5;
+    print("B 끝");            [5]
+}
+print("합류");                [10]  앞선 트랙이 모두 끝난 틱
+```
+
+- **연속한 `track` 블록은 각자 트랙 하나가 되어 나란히 돈다.** 블록 뒤의 다른 문장은 앞선 트랙이 모두 끝난 뒤에 돈다(합류).
+  프로그램 끝에도 합류가 있다. 합류 뒤의 `track` 블록은 새 무리로 띄운다
+- **`track` 블록은 맨 바깥 문장에만 둔다.** 블록·`if`·고리·함수·다른 트랙 블록 안에서는 컴파일 오류다.
+  스크립트와 상태 단계에서 이 자리가 "핸들러 본문 바로 아래" 가 된다([`language.md`](language.md) "실행 모델")
+- **`return;` 은 그 트랙만 끝낸다.** 값은 돌려줄 수 없다
+
+### 컴파일: 블록을 따로 함수로
+
+`track` 블록 하나는 **트랙 블록**이라는 함수 하나(`Proto`, `track = true`)로 따로 컴파일한다. 함수들 뒤에 번호를 받는다(main 0, 함수 1..F, 트랙 블록 F+1..).
+main 에는 두 명령이 나온다.
+
+```
+int hp = 3;
+track { print(hp); }          TRACK 1 f1        hp(r0) 하나를 넘겨 f1 을 띄운다
+track { wait hp; }            TRACK 1 f2
+print("합류");                JOIN              앞의 TRACK 들이 띄운 트랙이 다 끝날 때까지
+                              … print …
+```
+
+- `TRACK n f` 는 지금 보이는 지역 변수 `n` 개(`r0..r(n-1)`)를 넘긴다. 트랙 블록은 그것을 **같은 번호의 레지스터**에 받아 같은 이름으로 쓰고,
+  자기 지역 변수는 그 위(`rn..`)에 둔다
+- `JOIN` 은 `track` 블록 뒤에 다른 문장이 처음 올 때 그 앞에, 그리고 프로그램 끝에 낸다(`CompileMain`)
+
+### 바깥 변수는 읽기만 한다
+
+트랙 블록은 바깥 변수를 **값으로 복사해** 받는다. 그런데 띄운 쪽(바깥 트랙)은 띄운 직후 합류에서 멈추고, 트랙 블록들이 다 끝나야 이어 돈다.
+그동안 바깥 변수는 바뀌지 않으니 **읽기만 하면 복사본이 곧 같은 변수다.** 그래서 쓰기(`hp = 1;`, `hp++;`)는 컴파일 오류로 막는다
+(`track 블록 밖의 변수는 읽기만 한다: hp`). 트랙끼리 함께 쓰는 상태는 스크립트의 필드가 맡는다(스크립트와 상태 단계).
+
+### 실행: 띄우기와 합류는 스케줄러가 한다
+
+트랙은 스케줄러를 모른다. `TRACK` 을 만나면 무엇을 띄울지 남기고 `Spawning` 으로 돌아가고, `JOIN` 이면 `Joining` 으로 돌아간다.
+
+- **`Spawning`:** 스케줄러가 새 트랙을 만들어(넘길 변수를 복사해) 맨 뒤에 붙이고, 띄운 트랙을 **바로 이어 돌린다.** 그래서 연속한 `TRACK` 이 같은 틱에 다 나간다
+- **`Joining`:** 트랙마다 "띄워서 아직 안 끝난 트랙 수"(`liveChildren`)를 센다. 0 이면 바로 이어 돌고, 아니면 멈춰 둔다. 자식 트랙이 끝나거나 오류로 멈추면 부모의 수를 하나 줄인다
+- 자식 트랙이 오류로 멈춰도 끝난 것으로 쳐서 부모는 합류에서 풀린다. 오류는 그 틱에 찍힌다
+
 ## 스케줄러: 한 틱
 
 ```cpp
@@ -83,19 +139,23 @@ class Scheduler {
 };
 ```
 
-트랙마다 **깨어날 틱**(`wakeTick`)을 둔다. `Tick` 은 이렇게 돈다.
+트랙마다 **깨어날 틱**(`wakeTick`)과 **안 끝난 자식 수**(`liveChildren`)를 둔다. `Tick` 은 이렇게 돈다.
 
 ```
-for 트랙 i = 0, 1, … (만든 순서):
-    끝났거나 오류로 멈췄으면 건너뛴다
-    wakeTick > 지금 틱이면 건너뛴다
-    Resume
-    Waiting 이면 wakeTick = 지금 틱 + 기다릴 틱 수
+돌 트랙이 없을 때까지 되풀이:
+    for 트랙 i = 0, 1, … (만든 순서):
+        돌 때가 됐으면(새 트랙이거나 wakeTick 이 됐다, 또는 합류에서 기다리는데 자식이 다 끝났다) Resume
+        Waiting  → wakeTick = 지금 틱 + 기다릴 틱 수
+        Spawning → 새 트랙을 맨 뒤에 붙이고 바로 이어 돌린다
+        끝남·오류 → 부모의 liveChildren 을 줄인다
 지금 틱 += 1
 ```
 
 - **순서는 만든 순서다.** 해시나 포인터 주소에 기대지 않으므로 몇 번을 돌려도 같은 결과다(결정적)
-- **번호로 돈다.** 돌다가 트랙이 늘어도 순서가 정해져 있다. 끝난 트랙도 지우지 않아서 번호가 바뀌지 않는다
+- **번호로 돈다.** 돌다가 트랙이 늘어도 새 트랙은 뒤에 붙어 이번 바퀴에 돈다. 끝난 트랙도 지우지 않아서 번호가 바뀌지 않는다
+- **여러 바퀴 도는 까닭:** 자식 트랙은 부모보다 뒤 번호다. 자식이 이 틱에 끝나면 부모 차례는 이미 지났으니, 한 바퀴 더 돌아 **같은 틱에** 부모를 합류에서 풀어 준다.
+  기다리지 않는 트랙(`track { print(1); } print(2);`)이면 둘 다 틱 0 에 찍힌다
+- **끝없이 돌지 않는다.** 한 번 돈 트랙은 다음 틱 이후로 깨거나(wait) 합류에서 멈추므로, 같은 틱에 다시 도는 것은 합류가 풀릴 때뿐이다. 자식 수가 유한하니 바퀴도 유한하다
 - 트랙 하나가 오류로 멈춰도 다른 트랙은 계속 돈다
 - 오래 기다리는 트랙만 있어도 틱은 하나씩 넘긴다. 깨어날 트랙이 없는 틱은 고리를 한 바퀴 돌고 끝난다
 
@@ -111,7 +171,7 @@ print("30 틱 뒤");      [30] string "30 틱 뒤"
                         [30] 끝
 ```
 
-- 돌려준 값은 `[n] 반환 int 1`, 런타임 오류는 `[n] 오류 줄:열 메시지` 로 그 틱을 붙인다
+- 돌려준 값은 `[n] 반환 int 1`, 런타임 오류는 `[n] 오류 줄:열 메시지` 로 그 틱을 붙인다. 트랙 블록의 오류도 그 틱에 트랙 번호 순서로 찍는다
 - 끝나지 않는 고리(`while (true) wait 1000;`)는 틱 제한에서 `오류 틱 제한을 넘어 멈췄다` 로 멈춘다. 제한 값이 바뀌어도 기대 파일이 그대로이게 틱은 붙이지 않는다
 - `loom run`·`Vm` 묶음도 같은 스케줄러로 돌린다. 틱을 붙이지 않을 뿐이다
 
@@ -119,7 +179,7 @@ print("30 틱 뒤");      [30] string "30 틱 뒤"
 
 | 것 | 언제 |
 |---|---|
-| `track { }` 블록과 합류 | 다음 |
-| 멈추는 호스트 함수(`WaitMove`)와 가짜 월드 | 그다음 |
+| 멈추는 호스트 함수(`WaitMove`)와 가짜 월드 | 다음 |
+| 핸들러 본문의 `track` 블록, 트랙이 함께 쓰는 스크립트 필드 | 스크립트와 상태 단계 |
 | 멈출 수 없는 자리(`update`, `exit`, `watch` 조건)의 `wait` 막기 | 스크립트와 상태, `watch` 단계 |
 | `wait until 조건`, `wait 시그널`, `wait n until 조건` | 이벤트·시그널 단계 |

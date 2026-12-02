@@ -1,0 +1,14 @@
+// track 블록은 따로 함수(트랙 블록)로 컴파일한다. TRACK 이 지금 보이는 지역 변수를 넘겨 띄우고, 뒤 문장 앞에서 JOIN 으로 합류한다
+int hp = 3;
+track {
+    print(hp);
+}
+track {
+    int n = hp + 1;
+    wait n;
+}
+print("합류");
+track { wait 1; }
+---
+// 끝에도 합류한다
+track { wait 5; }

@@ -1,0 +1,26 @@
+[0] string "A 시작"
+[0] string "B 시작"
+[5] string "B 끝"
+[10] string "A 끝"
+[10] string "합류"
+[10] 끝
+---
+[0] int 3
+[3] int 6
+[3] int 3
+[3] 끝
+---
+[2] string "첫 무리"
+[2] string "가운데"
+[2] string "바로 끝나는 트랙"
+[5] string "둘째 무리"
+[5] 끝
+---
+[0] int 1
+[0] int 2
+[0] 끝
+---
+[0] 오류 41:13 정수를 0으로 나눴다
+[3] string "계속"
+[3] string "합류"
+[3] 끝
