@@ -11,6 +11,7 @@
 #include "Loom/Lexer.h"
 #include "Loom/Operations.h"
 #include "Loom/Parser.h"
+#include "Loom/StdLib.h"
 
 namespace loom {
 namespace {
@@ -202,6 +203,7 @@ struct Callee {
     bool waits = false;              // 트랙을 멈출 수 있는 호스트 함수(exit·update 에서 부를 수 없다)
     bool property = false;           // 호스트 속성(괄호 없이 읽는다)
     const FunctionInfo* function = nullptr;  // 스크립트 함수면 그 함수(멈출 수 있는지 본다)
+    int formatParam = -1;            // 호스트 포맷 문자열 인자 위치
 
     // i 번 인자의 타입. 가변 인자면 마지막 타입이 되풀이된다
     StaticType ParamType(size_t i) const { return i < params.size() ? params[i] : params.back(); }
@@ -874,7 +876,8 @@ private:
             return std::nullopt;
         }
         const HostFunction& fn = module_.host.At(index);
-        Callee callee{fn.name, true, index, {}, fn.variadic, StaticType::Nil, !fn.returns, fn.waits, fn.property};
+        Callee callee{fn.name, true, index, {}, fn.variadic, StaticType::Nil, !fn.returns, fn.waits, fn.property,
+                      nullptr, fn.formatParam};
         for (HostType param : fn.params) {
             callee.params.push_back(FromHostType(param));
         }
@@ -1569,6 +1572,17 @@ private:
         // CALLHOST 의 B(인자 수)가 8비트다
         if (callee->host && count > 255) {
             Fail(call.token, "인자가 너무 많다(255개를 넘는다)");
+        }
+        if (callee->formatParam >= 0 && static_cast<size_t>(callee->formatParam) < count) {
+            const Expr& fmtArg = *call.args[callee->formatParam];
+            if (TypeOf(fmtArg) == StaticType::String) {
+                if (std::optional<Value> constant = ConstantValue(fmtArg); constant && constant->type == ValueType::String) {
+                    size_t formatArgs = count - static_cast<size_t>(callee->formatParam) - 1;
+                    if (std::optional<std::string> error = ValidateFormatString(*constant->string, formatArgs)) {
+                        Fail(fmtArg.token, *error);
+                    }
+                }
+            }
         }
         return std::move(*callee);
     }

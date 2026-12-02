@@ -13,3 +13,12 @@ AbsInt(1.5);
 int Abs = 1;
 void Min() { }
 int Twice(float Max) { return 1; }
+---
+// 상수 포맷 문자열의 컴파일 타임 검사
+Log("{2}", 1, 2);
+Log("닫지 않은 {0", 1);
+Log("닫는 것만 }", 1);
+Log("{abc}", 1);
+const string BAD_FMT = "{1}";
+Log(BAD_FMT, 1);
+WaitSay("화자", "{1}", 1);

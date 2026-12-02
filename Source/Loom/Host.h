@@ -58,6 +58,7 @@ struct HostFunction {
     HostCallback callback;
     bool waits = false;                // 트랙을 멈출 수 있다(waitUntil 을 채운다). 이름이 Wait 로 시작해야 한다
     bool property = false;             // 속성: 인자 없이 값을 돌려주고, 스크립트에서 괄호 없이 이름으로 읽는다(Position)
+    int formatParam = -1;              // 0 이상이면 그 위치의 인자가 포맷 문자열이고, 그 뒤 인자들이 {0}.. 에 대응한다
 };
 
 // C++ 이 스크립트에 거는 함수 목록. 컴파일러는 이름과 타입을 보고(컴파일 타임 검사), VM 은 번호로 부른다

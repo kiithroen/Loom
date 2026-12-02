@@ -162,6 +162,7 @@ void World::RegisterHost() {
             return std::nullopt;
         },
     };
+    logFn.formatParam = 0;
     host_.Add(std::move(logFn));
 
     loom::HostFunction waitMoveTo{

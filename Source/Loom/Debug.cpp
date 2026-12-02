@@ -156,17 +156,19 @@ void AddTestFunctions(Host& host, std::string* out, const int64_t* clock, FakeWo
             *out += TickPrefix(clock) + std::format("{} {}\n", TypeName(value.type), Repr(value));
         }
     });
-    host.Add({"Log", {HostType::String, HostType::Any}, true, std::nullopt,
-              [out, clock](HostCall& call) -> std::optional<std::string> {
-                  std::string line;
-                  if (std::optional<std::string> error = FormatValues(*call.args[0].string, call.args.subspan(1), line)) {
-                      return error;
-                  }
-                  if (out) {
-                      *out += TickPrefix(clock) + line + "\n";
-                  }
-                  return std::nullopt;
-              }});
+    HostFunction logFn{"Log", {HostType::String, HostType::Any}, true, std::nullopt,
+                       [out, clock](HostCall& call) -> std::optional<std::string> {
+                           std::string line;
+                           if (std::optional<std::string> error = FormatValues(*call.args[0].string, call.args.subspan(1), line)) {
+                               return error;
+                           }
+                           if (out) {
+                               *out += TickPrefix(clock) + line + "\n";
+                           }
+                           return std::nullopt;
+                       }};
+    logFn.formatParam = 0;
+    host.Add(std::move(logFn));
     host.Add({"Assert", {HostType::Bool, HostType::String}, false, std::nullopt,
               [](HostCall& call) -> std::optional<std::string> {
                   if (call.args[0].boolean) {
@@ -267,6 +269,7 @@ void AddTestFunctions(Host& host, std::string* out, const int64_t* clock, FakeWo
                          return std::nullopt;
                      }};
     say.waits = true;
+    say.formatParam = 1;
     host.Add(std::move(say));
     HostFunction choose{"WaitChoose", {HostType::String}, true, HostType::Int,
                         [out, clock, world, waitToken](HostCall& call) -> std::optional<std::string> {
