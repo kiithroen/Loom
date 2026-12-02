@@ -1,0 +1,53 @@
+// 반올림, 부호, 거듭제곱
+print(Ceil(2.1));
+print(Ceil(-2.1));
+print(Sign(-5.5));
+print(Sign(0.0));
+print(Sign(3.2));
+print(Pow(2, 10));
+
+// 삼각함수, 각도 변환
+print(Round(DegToRad(180) * 1000));
+print(Round(RadToDeg(DegToRad(90))));
+print(Round(Sin(DegToRad(30)) * 100));
+print(Round(Cos(DegToRad(60)) * 100));
+print(Round(Tan(DegToRad(45)) * 100));
+print(Round(RadToDeg(Asin(0.5))));
+print(Round(RadToDeg(Acos(0.5))));
+print(Round(RadToDeg(Atan2(1, 1))));
+print(Round(RadToDeg(Acos(2.0))));
+
+// 보간, 이동 보조
+print(Clamp01(-0.5));
+print(Clamp01(0.4));
+print(Clamp01(1.5));
+print(InverseLerp(10, 20, 15));
+print(InverseLerp(10, 10, 15));
+print(SmoothStep(0, 1, 0.5));
+print(SmoothStep(0, 1, -1));
+print(SmoothStep(0, 1, 2));
+print(MoveTowards(0, 10, 3));
+print(MoveTowards(8, 10, 5));
+print(MoveTowards(10, 0, 4));
+print(Lerp2(vec2(0, 0), vec2(10, 20), 0.5));
+---
+// 결정적 난수: 같은 시드 재현성, 범위, 경계
+RandomSeed(42);
+float r1 = Random();
+float r2 = RandomRange(10, 20);
+int r3 = RandomInt(1, 6);
+bool r4 = RandomChance(0.5);
+
+print(r1 >= 0.0 && r1 < 1.0);
+print(r2 >= 10.0 && r2 < 20.0);
+print(r3 >= 1 && r3 <= 6);
+
+RandomSeed(42);
+print(Random() == r1);
+print(RandomRange(20, 10) == r2);
+print(RandomInt(6, 1) == r3);
+print(RandomChance(0.5) == r4);
+
+print(RandomInt(7, 7));
+print(RandomChance(0.0));
+print(RandomChance(1.0));

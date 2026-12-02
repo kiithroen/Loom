@@ -3,8 +3,10 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstdint>
 #include <format>
 #include <limits>
+#include <memory>
 
 namespace loom {
 namespace {
@@ -36,6 +38,23 @@ size_t CodePointByteOffset(std::string_view s, int64_t index) {
     }
     return s.size();
 }
+
+constexpr double kPi = 3.14159265358979323846;
+
+struct SplitMix64 {
+    uint64_t state = 0x9E3779B97F4A7C15ULL;
+
+    uint64_t Next() {
+        uint64_t z = (state += 0x9E3779B97F4A7C15ULL);
+        z = (z ^ (z >> 30)) * 0xBF58476D1CE4E5B9ULL;
+        z = (z ^ (z >> 27)) * 0x94D049BB133111EBULL;
+        return z ^ (z >> 31);
+    }
+
+    double NextDouble() {
+        return static_cast<double>(Next() >> 11) * 0x1.0p-53;
+    }
+};
 
 }  // namespace
 
@@ -217,6 +236,83 @@ void AddStandardLibrary(Host& host) {
         float ft = static_cast<float>(t);
         return {a.r + (b.r - a.r) * ft, a.g + (b.g - a.g) * ft, a.b + (b.b - a.b) * ft,
                 a.a + (b.a - a.a) * ft};
+    });
+
+    host.Bind("Ceil", [](double x) -> int64_t { return static_cast<int64_t>(std::ceil(x)); });
+    host.Bind("Sign", [](double x) -> double { return x > 0.0 ? 1.0 : (x < 0.0 ? -1.0 : 0.0); });
+    host.Bind("Pow", [](double base, double exp) -> double { return std::pow(base, exp); });
+
+    host.Bind("Sin", [](double rad) -> double { return std::sin(rad); });
+    host.Bind("Cos", [](double rad) -> double { return std::cos(rad); });
+    host.Bind("Tan", [](double rad) -> double { return std::tan(rad); });
+    host.Bind("Asin", [](double x) -> double { return std::asin(std::clamp(x, -1.0, 1.0)); });
+    host.Bind("Acos", [](double x) -> double { return std::acos(std::clamp(x, -1.0, 1.0)); });
+    host.Bind("Atan2", [](double y, double x) -> double { return std::atan2(y, x); });
+    host.Bind("DegToRad", [](double deg) -> double { return deg * (kPi / 180.0); });
+    host.Bind("RadToDeg", [](double rad) -> double { return rad * (180.0 / kPi); });
+
+    host.Bind("Clamp01", [](double x) -> double { return std::clamp(x, 0.0, 1.0); });
+    host.Bind("InverseLerp", [](double a, double b, double v) -> double {
+        return a == b ? 0.0 : (v - a) / (b - a);
+    });
+    host.Bind("SmoothStep", [](double edge0, double edge1, double x) -> double {
+        if (edge0 == edge1) {
+            return x < edge0 ? 0.0 : 1.0;
+        }
+        double t = std::clamp((x - edge0) / (edge1 - edge0), 0.0, 1.0);
+        return t * t * (3.0 - 2.0 * t);
+    });
+    host.Bind("MoveTowards", [](double current, double target, double maxDelta) -> double {
+        if (maxDelta <= 0.0) {
+            return current;
+        }
+        double diff = target - current;
+        if (std::abs(diff) <= maxDelta) {
+            return target;
+        }
+        return current + (diff > 0.0 ? maxDelta : -maxDelta);
+    });
+    host.Bind("Lerp2", [](Vec2 a, Vec2 b, double t) -> Vec2 {
+        float ft = static_cast<float>(t);
+        return {a.x + (b.x - a.x) * ft, a.y + (b.y - a.y) * ft};
+    });
+
+    auto rng = std::make_shared<SplitMix64>();
+    host.Bind("RandomSeed", [rng](int64_t seed) { rng->state = static_cast<uint64_t>(seed); });
+    host.Bind("Random", [rng]() -> double { return rng->NextDouble(); });
+    host.Bind("RandomRange", [rng](double min, double max) -> double {
+        if (min > max) {
+            std::swap(min, max);
+        }
+        return min + (max - min) * rng->NextDouble();
+    });
+    host.Bind("RandomInt", [rng](int64_t min, int64_t max) -> int64_t {
+        if (min > max) {
+            std::swap(min, max);
+        }
+        if (min == max) {
+            return min;
+        }
+        uint64_t span = static_cast<uint64_t>(max) - static_cast<uint64_t>(min);
+        if (span == std::numeric_limits<uint64_t>::max()) {
+            return static_cast<int64_t>(rng->Next());
+        }
+        uint64_t bound = span + 1;
+        uint64_t threshold = (0ULL - bound) % bound;
+        uint64_t r = 0;
+        do {
+            r = rng->Next();
+        } while (r < threshold);
+        return static_cast<int64_t>(static_cast<uint64_t>(min) + (r % bound));
+    });
+    host.Bind("RandomChance", [rng](double p) -> bool {
+        if (p <= 0.0) {
+            return false;
+        }
+        if (p >= 1.0) {
+            return true;
+        }
+        return rng->NextDouble() < p;
     });
 }
 

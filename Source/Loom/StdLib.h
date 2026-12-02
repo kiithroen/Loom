@@ -10,12 +10,15 @@
 namespace loom {
 
 // 어느 호스트에나 거는 표준 함수
-//   Abs(x)  Min(a, b)  Max(a, b)  Clamp(x, lo, hi)  Sqrt(x)        → float
-//   Floor(x)  Round(x)                                            → int
-//   AbsInt(x)  MinInt(a, b)  MaxInt(a, b)  ClampInt(x, lo, hi)    → int
-//   StrLen(s)  Find(s, sub)                                       → int
-//   Substr(s, start, len)  ToString(x)                            → string
-//   Contains(s, sub)  StartsWith(s, pre)  EndsWith(s, suf)        → bool
+//   Abs(x)  Min(a, b)  Max(a, b)  Clamp(x, lo, hi)  Sqrt(x)  Pow(b, e)  Sign(x)  → float
+//   Floor(x)  Round(x)  Ceil(x)                                                   → int
+//   Sin/Cos/Tan/Asin/Acos/Atan2  DegToRad/RadToDeg                                → float
+//   Lerp/Clamp01/InverseLerp/SmoothStep/MoveTowards/Lerp2/Lerp3/LerpColor         → float/vec/color
+//   RandomSeed(s)  Random()  RandomRange(a, b)  RandomInt(a, b)  RandomChance(p)  → 난수
+//   AbsInt(x)  MinInt(a, b)  MaxInt(a, b)  ClampInt(x, lo, hi)                    → int
+//   StrLen(s)  Find(s, sub)                                                       → int
+//   Substr(s, start, len)  ToString(x)                                            → string
+//   Contains(s, sub)  StartsWith(s, pre)  EndsWith(s, suf)                        → bool
 void AddStandardLibrary(Host& host);
 
 // C# 의 string.Format 처럼 "{0}" 자리에 args[0] 을 넣어 out 에 쓴다. "{{" 와 "}}" 는 중괄호 하나다.

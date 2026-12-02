@@ -230,9 +230,19 @@ host.Add(std::move(moveTo));
 | `Substr(s, start, len)` | `string, int, int → string` (UTF-8 글자 단위) |
 | `Contains(s, needle)`, `StartsWith(s, pre)`, `EndsWith(s, suf)` | `string, string → bool` |
 | `ToString(x)` | `any → string` |
-| `Floor(x)`, `Round(x)` | `float → int`. `Round` 는 0 에서 먼 쪽으로 반올림한다(`2.5` → `3`) |
+| `Floor(x)`, `Round(x)`, `Ceil(x)` | `float → int`. `Round` 는 0 에서 먼 쪽으로 반올림한다(`2.5` → `3`) |
+| `Sign(x)`, `Pow(base, exp)` | `float → float`, `float, float → float` |
+| `Sin(r)`, `Cos(r)`, `Tan(r)`, `Asin(x)`, `Acos(x)`, `Atan2(y, x)` | 라디안 삼각함수 (`float`) |
+| `DegToRad(deg)`, `RadToDeg(rad)` | 각도 ↔ 라디안 변환 (`float → float`) |
+| `Clamp01(x)`, `Lerp(a, b, t)`, `InverseLerp(a, b, v)`, `SmoothStep(e0, e1, x)`, `MoveTowards(cur, target, maxDelta)` | 보간·이동 보조 (`float`) |
+| `RandomSeed(seed)` | `int → void`. 호스트별 결정적 PRNG(`SplitMix64`) 시드 설정 |
+| `Random()`, `RandomRange(min, max)`, `RandomInt(min, max)`, `RandomChance(p)` | 결정적 난수 (`float`, `float`, `int` 양끝 포함, `bool`) |
 | `Length(v)`, `Distance(a, b)`, `Dot(a, b)` | `vec2` 길이·거리·내적(`float`) |
-| `Normalize(v)` | `vec2 → vec2`. 길이가 0 에 가까우면 `(0.0, 0.0)` |
+| `Normalize(v)`, `Lerp2(a, b, t)` | `vec2` 정규화·선형 보간 |
+| `Length3(v)`, `Distance3(a, b)`, `Dot3(a, b)`, `Normalize3(v)`, `Cross(a, b)`, `Lerp3(a, b, t)` | `vec3` 연산 |
+| `Length4(v)`, `Dot4(a, b)`, `Normalize4(v)` | `vec4` 연산 |
+| `QuatIdentity()`, `QuatFromAxisAngle(axis, rad)`, `QuatFromEuler(p, y, r)`, `QuatNormalize(q)`, `QuatConjugate(q)`, `QuatSlerp(a, b, t)` | `quat` 생성·보간 |
+| `LerpColor(a, b, t)` | `color, color, float → color` |
 
 실수판은 인자가 `float` 라서 `int` 를 넘기면 실수로 바뀌고, 결과도 `float` 다. `int hp = Min(hp, 100);` 은 컴파일 오류이므로 정수 결과가 필요하면 `MinInt`·`MaxInt`·`ClampInt`·`AbsInt` 를 쓴다.
 
