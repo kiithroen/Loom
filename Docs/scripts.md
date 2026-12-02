@@ -204,6 +204,9 @@ struct Instance {
 - **`SpawnScript(n, fields)`**·**`SpawnScript(이름, fields)`** 는 `FieldInit{이름, 값}` 목록으로 초기 필드값을 덮어써 인스턴스를 만든다(`SpawnResult{instance, error}`). `int` 값은 `float` 필드에 실수로 들어가고, 문자열은 `StringPool` 에 인터닝된다. 없는 스크립트·필드, 타입 불일치, 중복 지정, 빈 문자열 포인터가 있으면 인스턴스를 만들지 않고 오류를 돌려준다
 - **`StateNameOf(instance)`**·**`ScriptNameOf(instance)`** 로 인스턴스의 현재 상태·스크립트 이름을 읽고, `Module::FindScript`·`ScriptInfo::FindState`·`FindField` 로 이름 기반 번호를 찾는다
 - **`Despawn(instance)`** 가 인스턴스를 파괴한다. 그 인스턴스의 트랙과 대기 이벤트를 모두 끊고 지금 상태의 `exit` 를 돌린 뒤 틱 끝에 정리한다. 살아 있는지는 `IsAlive(instance)` 로 본다
+  - 틱 밖에서 부르면 바로 정리한다. 다만 `exit` 안에서 또 `Despawn` 하면(다른 오브젝트든 자기든) 가장 바깥 `Despawn` 이 끝날 때 정리한다. 바깥 `exit` 가 아직 그 인스턴스의 필드로 돌고 있기 때문이다
+  - `exit` 가 자기를 `Despawn` 해도 `exit` 는 한 번만 돈다(`Instance::exiting`). 파괴된 인스턴스의 트랙이 마저 돌다 `go` 해도 전환하지 않는다
+- 트랙 목록은 `std::deque` 다. 트랙이 도는 도중에 호스트 함수가 `SpawnScript` 로 트랙을 붙여도 돌던 트랙은 제자리에 있다
 - **트랙은 인스턴스에 속한다.** 트랙마다 인스턴스 번호와 필드 포인터(`TrackOwner`)를 갖는다. `track` 블록이 띄운 트랙은 부모의 것을 물려받는다
 - **`update`** 는 틱마다 트랙들보다 먼저, 인스턴스를 만든 순서대로 돈다(`RunUpdate`). 멈출 수 없으니 트랙 목록에 넣지 않고 그 자리에서 끝까지 돌린다.
   이번 틱에 상태에 들어온 인스턴스(초기 상태 진입·`go` 전환·`update` 중 새로 만든 인스턴스)는 건너뛰어 `enter` 가 먼저 돌고, `update` 는 다음 틱부터 돈다.

@@ -289,3 +289,49 @@ script GoReturn {
     }
 }
 wait 1;
+---
+// 트랙이 도는 도중에 SpawnScript 로 트랙을 많이 붙여도 돌던 트랙은 제자리에서 이어 돈다
+script Idler {
+    initial state S {
+        enter { wait 100; }
+    }
+}
+int i = 0;
+while (i < 40) {
+    SpawnScript(0);
+    i++;
+}
+wait 1;
+print("살아남았다");
+---
+// exit 가 자기를 Despawn 해도 exit 는 한 번만 돈다
+script SelfDestruct {
+    int n = 0;
+    initial state S {
+        enter { go T; }
+        exit {
+            n++;
+            Log("exit {0}", n);
+            DespawnObject(self);
+        }
+    }
+    state T { enter { print("안 찍힌다"); } }
+}
+wait 1;
+---
+// watch 조건이 자기 인스턴스를 Despawn 한 뒤 트랙이 마저 돌다 go 해도 exit 를 다시 돌리지 않는다
+script Vanish {
+    bool Gone() {
+        DespawnObject(self);
+        return false;
+    }
+    initial state S {
+        enter {
+            watch (Gone()) { }
+            go T;
+        }
+        exit { print("exit"); }
+    }
+    state T { enter { print("안 찍힌다"); } }
+}
+wait 1;

@@ -689,6 +689,63 @@ script Node {
     return true;
 }
 
+// 틱 밖에서 Despawn 한 인스턴스의 exit 가 다른 인스턴스를 Despawn 해도, 안쪽 Despawn 이 바깥 인스턴스를 정리하지 않는다.
+// 바깥 exit 는 안쪽 Despawn 뒤에도 자기 필드를 읽는다. 정리됐다면 해제된 필드를 읽어 값이 틀어진다
+static bool TestNestedDespawn(std::string& reason) {
+    loom::Host host;
+    loom::Scheduler* scheduler = nullptr;
+    std::vector<int64_t> notes;
+    host.Bind("DespawnObject", [&scheduler](loom::ObjectHandle target) -> bool { return scheduler->Despawn(target); });
+    host.Bind("Note", [&notes](int64_t value) { notes.push_back(value); });
+    const char* source = R"(
+script Minion {
+    initial state S {
+        exit { Note(1); }
+    }
+}
+script Boss {
+    object minion = nil;
+    int n = 41;
+    initial state S {
+        exit {
+            DespawnObject(minion);
+            Note(n + 1);
+        }
+    }
+}
+)";
+    loom::StringPool strings;
+    loom::Parser parser(loom::Lex(source));
+    auto program = parser.Program();
+    loom::CompileResult compiled = loom::CompileProgram(program, strings, host);
+    if (!parser.Diagnostics().empty() || !compiled.module) {
+        reason = "컴파일 실패";
+        return false;
+    }
+    loom::Scheduler sched(*compiled.module, host, strings);
+    scheduler = &sched;
+    int minion = sched.SpawnScript("Minion");
+    const std::array<loom::FieldInit, 1> fields = {{{"minion", loom::Value::Handle(sched.HandleOf(minion))}}};
+    loom::SpawnResult boss = sched.SpawnScript("Boss", fields);
+    if (minion < 0 || !boss.Ok()) {
+        reason = "스폰 실패";
+        return false;
+    }
+    if (!sched.Despawn(boss.instance)) {
+        reason = "Despawn 실패";
+        return false;
+    }
+    if (notes != std::vector<int64_t>{1, 42}) {
+        reason = "바깥 exit 가 안쪽 Despawn 뒤에 자기 필드를 제대로 읽지 못했다";
+        return false;
+    }
+    if (sched.IsAlive(minion) || sched.IsAlive(boss.instance) || !sched.TakeErrors().empty()) {
+        reason = "둘 다 파괴되지 않았거나 오류가 났다";
+        return false;
+    }
+    return true;
+}
+
 }  // namespace
 
 int Run(int argc, char** argv) {
@@ -775,6 +832,14 @@ int Run(int argc, char** argv) {
         passed++;
     } else {
         std::printf("FAIL   Api/object_handles (%s)\n", apiReason.c_str());
+        failed++;
+    }
+    std::string nestedReason;
+    if (TestNestedDespawn(nestedReason)) {
+        std::printf("PASS   Api/nested_despawn\n");
+        passed++;
+    } else {
+        std::printf("FAIL   Api/nested_despawn (%s)\n", nestedReason.c_str());
         failed++;
     }
     std::string spawnFieldsReason;

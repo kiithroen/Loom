@@ -101,17 +101,23 @@ bool Scheduler::Despawn(int instance) {
     std::erase_if(events_, [instance](const PendingEvent& pending) {
         return pending.target.id == static_cast<uint32_t>(instance);
     });
-    if (in.state >= 0) {
+    // exit 안에서 또 Despawn 해도(다른 오브젝트든 자기든) 안쪽은 Sweep 하지 않는다. 바깥 exit 가 아직 그 인스턴스의 필드로 돌고 있다
+    despawnDepth_++;
+    // 이미 exit 를 도는 중이면(exit 가 자기를 Despawn 했다) 다시 돌리지 않는다
+    if (in.state >= 0 && !in.exiting) {
         int exit = module_.scripts[in.script].states[in.state].exit;
         if (exit >= 0) {
+            in.exiting = true;
             Track track(module_, exit, {}, OwnerOf(instance), TrackMode::Exit);
             track.SetBudget(budget_);
             if (track.Resume(host_, strings_) == TrackState::Failed) {
                 Report(track.Error(), instance);
             }
+            in.exiting = false;
         }
     }
-    if (!ticking_) {
+    despawnDepth_--;
+    if (!ticking_ && despawnDepth_ == 0) {
         Sweep();
     }
     return true;
@@ -272,6 +278,10 @@ bool Scheduler::RunUpdateHandler(int instance, int update) {
 // 같은 상태로 가도(go Closed) 똑같이 exit → enter 다
 void Scheduler::Transition(int instance, int target) {
     Instance& in = *instances_[instance].instance;
+    // 이미 파괴된 인스턴스다(Despawn 된 뒤 끊긴 트랙이 마저 돌다 go 했다). exit 는 Despawn 이 이미 돌렸다
+    if (!in.alive) {
+        return;
+    }
     size_t count = tracks_.size();
     for (size_t i = 0; i < count; i++) {
         if (tracks_[i].instance == instance) {
@@ -280,12 +290,14 @@ void Scheduler::Transition(int instance, int target) {
     }
     int exit = module_.scripts[in.script].states[in.state].exit;
     if (exit >= 0) {
-        // exit 는 멈출 수도 go 할 수도 없다. 그 자리에서 끝나거나 오류로 멈춘다
+        // exit 는 멈출 수도 go 할 수도 없다. 그 자리에서 끝나거나 오류로 멈춘다. exit 가 자기를 Despawn 하면 Despawn 은 exit 를 다시 돌리지 않는다
+        in.exiting = true;
         Track track(module_, exit, {}, OwnerOf(instance), TrackMode::Exit);
         track.SetBudget(budget_);
         if (track.Resume(host_, strings_) == TrackState::Failed) {
             Report(track.Error(), instance);
         }
+        in.exiting = false;
     }
     if (!in.alive) {
         return;

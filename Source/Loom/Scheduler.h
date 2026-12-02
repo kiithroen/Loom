@@ -1,6 +1,7 @@
 #pragma once
 
 #include <cstdint>
+#include <deque>
 #include <memory>
 #include <optional>
 #include <span>
@@ -109,6 +110,7 @@ private:
         int state;
         int64_t enteredTick = -1;   // 지금 상태에 들어온 틱. 이 틱에는 update 를 돌리지 않는다
         bool alive = true;
+        bool exiting = false;       // exit 를 도는 중이다. 그 exit 가 자기를 Despawn 해도 exit 를 다시 돌리지 않는다
     };
 
     struct Slot {
@@ -142,12 +144,16 @@ private:
     const Module& module_;
     const Host& host_;
     StringPool& strings_;
-    std::vector<Entry> tracks_;  // 만든 순서. keep=false 인 트랙은 끝나거나 끊기면 틱 끝에 지운다
+    // 만든 순서. keep=false 인 트랙은 끝나거나 끊기면 틱 끝에 지운다.
+    // deque 라서 뒤에 붙여도 원소가 옮겨지지 않는다. 트랙이 Resume 하는 도중에 호스트 함수가 SpawnScript 로 트랙을 붙여도
+    // 돌고 있는 트랙은 제자리에 있다
+    std::deque<Entry> tracks_;
     std::vector<Slot> instances_;  // 필드를 트랙이 포인터로 가리키므로 옮겨지지 않게 따로 둔다
     std::vector<Diagnostic> errors_;
     std::vector<PendingEvent> events_;  // 보낸 순서
     int nextTrackId_ = 0;
     bool ticking_ = false;
+    int despawnDepth_ = 0;  // Despawn 이 겹친 깊이(exit 안에서 또 Despawn). 가장 바깥 Despawn 만 틱 밖에서 Sweep 한다
     int64_t now_ = 0;
     int64_t budget_ = kDefaultInstructionBudget;
 };
