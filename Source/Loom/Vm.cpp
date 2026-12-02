@@ -193,6 +193,19 @@ TrackState Track::Resume(const Host& host, StringPool& strings) {
                 goTarget_ = GetBx(i);
                 state_ = TrackState::Going;
                 return state_;
+            case Op::Emit: (*owner_.signals)[GetBx(i)] = 1; break;
+            // 켜져 있으면 지나간다. 아니면 멈추고, 스케줄러가 돌 트랙을 고를 때 시그널이 켜졌는지 본다
+            case Op::WaitSignal:
+                if ((*owner_.signals)[GetBx(i)]) {
+                    break;
+                }
+                if (mode_ != TrackMode::Normal) {
+                    throw std::logic_error(std::format("{} 에서 멈추려 한다(컴파일러가 막았어야 한다)", ModeName(mode_)));
+                }
+                frames_.back().pc = pc;
+                waitSignal_ = GetBx(i);
+                state_ = TrackState::SignalWaiting;
+                return state_;
             case Op::Wait: {
                 // 0 이하면 멈추지 않는다(wait 0 은 바로 다음 문장). 멈출 때는 pc 를 맡겨 두고 Resume 에서 빠져나간다
                 int64_t ticks = R[a].integer;

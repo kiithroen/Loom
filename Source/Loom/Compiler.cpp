@@ -198,6 +198,7 @@ struct ScriptContext {
     const Stmt* decl;
     std::vector<FieldContext> fields;
     std::vector<const Stmt*> states;
+    std::vector<std::string_view> signals;
 };
 
 // 함수들이 같이 쓰는 것. 진단도 한 곳에 모아 마지막에 소스 순서로 정렬한다
@@ -679,7 +680,7 @@ private:
                 Fail(name, std::format("이미 있는 이름이다: {}", name.text));
             }
         }
-        if (FindCallee(name.text) || FindField(name.text)) {
+        if (FindCallee(name.text) || FindField(name.text) || FindSignal(name.text) >= 0) {
             Fail(name, std::format("이미 있는 이름이다: {}", name.text));
         }
     }
@@ -748,6 +749,8 @@ private:
             case StmtKind::Wait: WaitStatement(s); return;
             case StmtKind::Track: TrackStatement(s); return;
             case StmtKind::Go: GoStatement(s); return;
+            case StmtKind::Emit: EmitStatement(s); return;
+            case StmtKind::Signal: throw std::logic_error("파서가 여기에 두지 않는다");
             case StmtKind::Script:
             case StmtKind::State:
             case StmtKind::Handler: throw std::logic_error("파서가 여기에 두지 않는다");
@@ -926,6 +929,31 @@ private:
         return std::move(proto_);
     }
 
+    // emit 시그널;  →  EMIT 시그널번호. 그 스크립트의 핸들러·트랙 블록·함수에서 쓴다
+    void EmitStatement(const Stmt& s) {
+        if (!script_) {
+            Fail(s.token, "emit 은 스크립트 안에서만 쓸 수 있다");
+        }
+        int signal = FindSignal(s.name.text);
+        if (signal < 0) {
+            Fail(s.name, std::format("없는 시그널이다: {}", s.name.text));
+        }
+        Emit(EncodeABx(Op::Emit, 0, signal), s.token);
+    }
+
+    // 지금 스크립트의 시그널 번호. 없으면 -1
+    int FindSignal(std::string_view name) const {
+        if (!script_) {
+            return -1;
+        }
+        for (size_t i = 0; i < script_->signals.size(); i++) {
+            if (script_->signals[i] == name) {
+                return static_cast<int>(i);
+            }
+        }
+        return -1;
+    }
+
     // go 상태;  →  GO 상태번호. 그 스크립트의 핸들러(와 그 트랙 블록)에서만 쓴다
     void GoStatement(const Stmt& s) {
         if (!script_) {
@@ -944,9 +972,16 @@ private:
     }
 
     // wait n;  →  WAIT rn. 틱 수는 int 다(0.5s 도 컴파일 타임에 틱 정수가 된다). 지역 변수면 그 레지스터를 바로 쓴다
+    // wait 시그널;  →  WAITS 시그널번호. 이름이 시그널이면 틱 수가 아니라 시그널을 기다린다(시그널은 필드·지역 변수와 이름이 겹칠 수 없다)
     void WaitStatement(const Stmt& s) {
         if (!noSuspend_.empty()) {
             Fail(s.token, std::format("{} 에서는 기다릴 수 없다", noSuspend_));
+        }
+        if (s.value->kind == ExprKind::Name) {
+            if (int signal = FindSignal(s.value->token.text); signal >= 0) {
+                Emit(EncodeABx(Op::WaitSignal, 0, signal), s.token);
+                return;
+            }
         }
         StaticType type = TypeOf(*s.value);
         if (type != StaticType::Int) {
@@ -1260,6 +1295,9 @@ private:
                 }
                 if (int property = FindProperty(e.token.text); property >= 0) {
                     return FromHostType(*module_.host.At(property).returns);
+                }
+                if (FindSignal(e.token.text) >= 0) {
+                    Fail(e.token, std::format("시그널은 값이 아니다: {}", e.token.text));
                 }
                 return Resolve(e.token).declared;
             case ExprKind::Unary: {
@@ -1601,6 +1639,14 @@ static void CollectScript(ModuleContext& context, const Stmt& decl) {
                 script.fields.push_back({name.text, static_cast<int>(script.fields.size()), DeclaredType(member->token.kind),
                                          member.get()});
             }
+        } else if (member->kind == StmtKind::Signal) {
+            if (duplicateName(name.text)) {
+                error(name, std::format("이미 있는 이름이다: {}", name.text));
+            } else if (script.signals.size() > 0xFFFF) {
+                error(name, "시그널이 너무 많다");
+            } else {
+                script.signals.push_back(name.text);
+            }
         } else if (member->kind == StmtKind::State) {
             bool duplicate = false;
             for (const Stmt* state : script.states) {
@@ -1644,6 +1690,9 @@ static void CompileScripts(ModuleContext& context, Module& module) {
     for (const ScriptContext& script : context.scripts) {
         ScriptInfo info;
         info.name = std::string(script.name);
+        for (std::string_view signal : script.signals) {
+            info.signals.push_back(std::string(signal));
+        }
         for (const FieldContext& field : script.fields) {
             Value initial = Compiler(context, nullptr).FieldInitial(field);
             info.fields.push_back({std::string(field.name), ToValueType(field.type), initial});

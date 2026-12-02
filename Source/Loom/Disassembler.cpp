@@ -43,6 +43,9 @@ std::string DisassembleProto(const Proto& proto, const Module& module) {
                 if (op == Op::Go) {
                     operands = std::format("{}", GetBx(i));
                     comment = "; " + module.scripts[proto.script].states[GetBx(i)].name;
+                } else if (op == Op::Emit || op == Op::WaitSignal) {
+                    operands = std::format("{}", GetBx(i));
+                    comment = "; " + module.scripts[proto.script].signals[GetBx(i)];
                 } else if (op == Op::Track) {
                     operands = std::format("{} f{}", GetA(i), GetBx(i));
                     comment = "; 트랙 " + module.functions[GetBx(i)]->name;
@@ -93,6 +96,9 @@ std::string Disassemble(const Module& module) {
         for (size_t i = 0; i < script.fields.size(); i++) {
             const FieldInfo& field = script.fields[i];
             out += std::format("필드 {} {} {} = {}\n", i, TypeName(field.type), field.name, Repr(field.initial));
+        }
+        for (size_t i = 0; i < script.signals.size(); i++) {
+            out += std::format("시그널 {} {}\n", i, script.signals[i]);
         }
         for (size_t i = 0; i < script.events.size(); i++) {
             std::string params;

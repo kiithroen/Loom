@@ -1,0 +1,38 @@
+레지스터 1, 상수 0
+0000  2:1    LOADNIL   r0
+0001  2:1    RETURN    r0
+== 함수 f1 Sully.Announce(인자 0)
+레지스터 1, 상수 0
+0000  6:23   EMIT      0           ; Ready
+0001  6:10   LOADNIL   r0
+0002  6:10   RETURN    r0
+== 핸들러 f2 Sully.Walk.enter
+레지스터 2, 상수 1
+0000  9:21   CALL      r0 f1       ; Sully.Announce
+0001  10:13  WAITS     1           ; Arrived
+0002  11:18  GETF      r0 0        ; count
+0003  11:18  LOADK     r1 k0       ; 1
+0004  11:18  ADDI      r0 r0 r1
+0005  11:18  SETF      0 r0        ; count
+0006  8:9    LOADNIL   r0
+0007  8:9    RETURN    r0
+== 트랙 f3 14:13(받은 변수 0)
+레지스터 1, 상수 0
+0000  14:21  WAITS     0           ; Ready
+0001  14:33  EMIT      1           ; Arrived
+0002  14:13  LOADNIL   r0
+0003  14:13  RETURN    r0
+== 핸들러 f4 Sully.Walk.on Ping
+레지스터 1, 상수 1
+0000  14:13  TRACK     0 f3        ; 트랙 14:13
+0001  15:13  JOIN
+0002  15:18  LOADK     r0 k0       ; 2
+0003  15:13  WAIT      r0
+0004  13:9   LOADNIL   r0
+0005  13:9   RETURN    r0
+== 스크립트 Sully
+필드 0 int count = 0
+시그널 0 Ready
+시그널 1 Arrived
+이벤트 0 Ping()
+상태 0 Walk (initial) enter f2 exit - update - on Ping f4

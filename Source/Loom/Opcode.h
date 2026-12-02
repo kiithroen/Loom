@@ -61,6 +61,8 @@ enum class OpFormat {
     X(GetF, "GETF", AB)          /* R[A] = 필드 B   (이 트랙의 스크립트 인스턴스) */            \
     X(SetF, "SETF", AB)          /* 필드 A = R[B] */                                           \
     X(Go, "GO", ABx)             /* 상태 Bx 로 간다. 인스턴스의 트랙을 끊고 exit → enter */      \
+    X(Emit, "EMIT", ABx)         /* 시그널 Bx 를 켠다. 상태를 나갈 때까지 켜진 채다 */          \
+    X(WaitSignal, "WAITS", ABx)  /* 시그널 Bx 가 켜질 때까지 멈춘다. 켜져 있으면 바로 지나간다 */ \
     X(Wait, "WAIT", A)           /* R[A] 틱 동안 트랙을 멈춘다. 0 이하면 멈추지 않는다 */      \
     X(ToFloat, "TOFLOAT", AB)    /* R[A] = R[B] 를 실수로. int 를 float 자리에 넣을 때 */      \
     X(CallHost, "CALLHOST", ABC) /* 호스트 함수 C 를 부른다. 인자 B 개는 R[A] 부터, 결과는 R[A] 에 */ \

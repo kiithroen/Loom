@@ -21,6 +21,7 @@ enum class TrackState {
     Joining,   // JOIN 을 만났다. 이 트랙이 띄운 트랙이 모두 끝나면 이어 돈다
     HostWaiting,  // 멈추는 호스트 함수(WaitMoveTo)가 끝나기를 기다린다. 스케줄러가 PollHostWait 로 묻는다
     Going,     // GO 를 만났다. 스케줄러가 GoTarget() 상태로 바꾼다(이 트랙은 끊긴다)
+    SignalWaiting,  // WAITS 로 멈췄다. WaitSignal() 시그널이 켜지면 이어 돈다
     Finished,  // 맨 아래 함수가 돌아왔다. Result() 가 돌려준 값이다
     Failed,    // 런타임 오류로 멈췄다. Error() 가 오류다. 다시 돌 수 없다
 };
@@ -28,6 +29,7 @@ enum class TrackState {
 // 트랙이 속한 스크립트 인스턴스. main 과 그 트랙 블록은 없다(fields 가 nullptr, instance 가 -1)
 struct TrackOwner {
     std::vector<Value>* fields = nullptr;  // 인스턴스의 필드(GETF·SETF)
+    std::vector<char>* signals = nullptr;  // 인스턴스의 시그널. 켜졌으면 1(EMIT·WAITS)
     int instance = -1;                     // 인스턴스 번호. 호스트 함수에 HostCall::self 로 넘긴다
 };
 
@@ -58,6 +60,7 @@ public:
     const Diagnostic& Error() const { return error_; }
     int SpawnFunction() const { return spawnFunction_; }  // Spawning 일 때 띄울 트랙 블록의 함수 번호
     int GoTarget() const { return goTarget_; }            // Going 일 때 갈 상태 번호
+    int WaitSignal() const { return waitSignal_; }        // SignalWaiting 일 때 기다리는 시그널 번호
     const TrackOwner& Owner() const { return owner_; }
     std::span<const Value> Captured() const;               // Spawning 일 때 넘길 바깥 변수(지금 프레임의 r0..)
 
@@ -78,6 +81,7 @@ private:
     TrackOwner owner_;
     TrackMode mode_;
     int goTarget_ = 0;
+    int waitSignal_ = 0;
     std::vector<Value> stack_;  // 이 트랙의 모든 함수의 레지스터가 여기 산다
     std::vector<Frame> frames_;
     TrackState state_ = TrackState::Ready;

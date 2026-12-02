@@ -38,7 +38,7 @@ wait n * 2;   식이어도 된다. int 여야 한다
 class Track {
     std::vector<Value> stack_;   // 이 트랙의 모든 함수의 레지스터
     std::vector<Frame> frames_;  // {Proto, pc, base}
-    TrackState state_;           // Ready, Waiting, Spawning, Joining, HostWaiting, Going, Finished, Failed
+    TrackState state_;           // Ready, Waiting, Spawning, Joining, HostWaiting, SignalWaiting, Going, Finished, Failed
     ...
     TrackState Resume(const Host&, StringPool&);
 };
@@ -52,6 +52,7 @@ class Track {
 | `TRACK n f` | `Spawning` | `pc`, 띄울 트랙 블록 `f`, 넘길 변수 수 `n` |
 | `JOIN` | `Joining` | `pc` |
 | 멈추는 호스트 함수의 `CALLHOST` | `HostWaiting` | `pc`, 끝났는지 묻는 함수, 결과 칸 |
+| 꺼진 시그널의 `WAITS b` | `SignalWaiting` | `pc`, 시그널 번호 `b`([`signals.md`](signals.md)) |
 | `GO n` | `Going` | 갈 상태 `n`. 스케줄러가 상태를 바꾸고 이 트랙은 끊긴다([`scripts.md`](scripts.md)) |
 | 맨 아래 함수의 `RETURN` | `Finished` | 돌려준 값 |
 | 런타임 오류 | `Failed` | 오류와 소스 자리 |
@@ -149,7 +150,7 @@ class Scheduler {
 돌 트랙이 없을 때까지 되풀이:
     for 트랙 i = 0, 1, … (만든 순서):
         돌 때가 됐으면(새 트랙이거나 wakeTick 이 됐다, 합류에서 기다리는데 자식이 다 끝났다,
-                       멈춘 호스트 함수에 물어보니 끝났다) Resume
+                       멈춘 호스트 함수에 물어보니 끝났다, 기다리던 시그널이 켜졌다) Resume
         Waiting  → wakeTick = 지금 틱 + 기다릴 틱 수
         Spawning → 새 트랙을 맨 뒤에 붙이고 바로 이어 돌린다
         Going    → 그 인스턴스의 상태를 바꾼다(트랙을 끊고 exit → enter)
@@ -161,7 +162,9 @@ class Scheduler {
 - **번호로 돈다.** 돌다가 트랙이 늘어도 새 트랙은 뒤에 붙어 이번 바퀴에 돈다. 끝난 트랙도 지우지 않아서 번호가 바뀌지 않는다
 - **여러 바퀴 도는 까닭:** 자식 트랙은 부모보다 뒤 번호다. 자식이 이 틱에 끝나면 부모 차례는 이미 지났으니, 한 바퀴 더 돌아 **같은 틱에** 부모를 합류에서 풀어 준다.
   기다리지 않는 트랙(`track { print(1); } print(2);`)이면 둘 다 틱 0 에 찍힌다
-- **끝없이 돌지 않는다.** 한 번 돈 트랙은 다음 틱 이후로 깨거나(wait) 합류에서 멈추므로, 같은 틱에 다시 도는 것은 합류가 풀릴 때뿐이다. 자식 수가 유한하니 바퀴도 유한하다
+- 시그널도 같다. 앞 번호 트랙이 시그널을 기다리고 뒤 번호 트랙이 켜면 한 바퀴 더 돌 때 **같은 틱에** 풀린다
+- **끝없이 돌지 않는다.** 한 번 돈 트랙은 다음 틱 이후로 깨거나(wait) 합류·시그널에서 멈춘다. 같은 틱에 다시 도는 것은 합류가 풀리거나
+  시그널이 켜질 때뿐이다. 자식 수가 유한하고 시그널은 꺼지지 않으니(꺼지는 것은 `go` 로 그 트랙들이 끊길 때다) 바퀴도 유한하다
 - 트랙 하나가 오류로 멈춰도 다른 트랙은 계속 돈다. 오류(트랙, `update`·`exit`)는 스케줄러가 난 순서대로 모아 두고, 호스트가 `TakeErrors` 로 꺼낸다
 - 오래 기다리는 트랙만 있어도 틱은 하나씩 넘긴다. 깨어날 트랙이 없는 틱은 고리를 한 바퀴 돌고 끝난다
 
@@ -199,5 +202,5 @@ print("30 틱 뒤");      [30] string "30 틱 뒤"
 
 | 것 | 언제 |
 |---|---|
-| `watch` 조건·시간 제한 대기 조건에서 멈출 수 있는 함수 막기(`update`·`exit` 와 같은 추론을 쓴다) | 이벤트·시그널 단계 |
-| `wait until 조건`, `wait 시그널`, `wait n until 조건` | 이벤트·시그널 단계 |
+| `watch` 조건·시간 제한 대기 조건에서 멈출 수 있는 함수 막기(`update`·`exit` 와 같은 추론을 쓴다) | 다음 |
+| `wait until 조건`, `wait n until 조건` | 다음 |

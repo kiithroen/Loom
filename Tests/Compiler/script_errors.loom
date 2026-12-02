@@ -73,3 +73,33 @@ script E {
         on Hit(float damage) { }
     }
 }
+---
+// 시그널의 오류: 선언하지 않은 시그널, 스크립트 밖의 emit, 값으로 쓴 시그널, 이름 겹침
+script G {
+    int Ready = 1;
+    signal Ready;
+    signal Done;
+    initial state A {
+        enter {
+            emit Missing;
+            wait Missing;
+            int Done = 1;
+            bool b = Done;
+            print(Done);
+        }
+    }
+}
+emit Done;
+---
+// update·exit 에서는 시그널도 기다릴 수 없다. 시그널을 기다리는 함수도 부를 수 없다
+script H {
+    signal Done;
+    void WaitDone() { wait Done; }
+    initial state A {
+        update {
+            wait Done;
+            WaitDone();
+        }
+        exit { wait Done; }
+    }
+}

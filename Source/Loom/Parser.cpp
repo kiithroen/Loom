@@ -58,6 +58,8 @@ bool IsStatementStart(TokenKind kind) {
         case TokenKind::KwWait:
         case TokenKind::KwTrack:
         case TokenKind::KwGo:
+        case TokenKind::KwEmit:
+        case TokenKind::KwSignal:
         case TokenKind::KwScript:
         case TokenKind::KwInitial:
         case TokenKind::KwState:
@@ -229,6 +231,7 @@ StmtPtr Parser::ParseStatement() {
         case TokenKind::KwWait: return ParseWait();
         case TokenKind::KwTrack: return ParseTrack();
         case TokenKind::KwGo: return ParseGo();
+        case TokenKind::KwEmit: return ParseNamed(StmtKind::Emit, "시그널 이름이");
         case TokenKind::KwScript: return ParseScript(topLevel);
         case TokenKind::KwIf: return ParseIf();
         case TokenKind::KwWhile: return ParseWhile();
@@ -354,6 +357,7 @@ StmtPtr Parser::ParseScriptMember() {
     switch (Peek().kind) {
         case TokenKind::KwInitial:
         case TokenKind::KwState: return ParseState();
+        case TokenKind::KwSignal: return ParseNamed(StmtKind::Signal, "시그널 이름이");
         case TokenKind::KwInt:
         case TokenKind::KwFloat:
         case TokenKind::KwBool:
@@ -367,7 +371,7 @@ StmtPtr Parser::ParseScriptMember() {
             }
             return ParseVarRest(type, name);
         }
-        default: Fail(Peek(), std::format("스크립트에는 필드, 함수, 상태만 둘 수 있는데 {}", Found(Peek())));
+        default: Fail(Peek(), std::format("스크립트에는 필드, 함수, 시그널, 상태만 둘 수 있는데 {}", Found(Peek())));
     }
 }
 
@@ -417,6 +421,14 @@ StmtPtr Parser::ParseHandler() {
         default:
             Fail(Peek(), std::format("상태에는 핸들러(enter, exit, update, on)만 둘 수 있는데 {}", Found(Peek())));
     }
+}
+
+// 키워드 이름;  (signal Arrived;  emit Arrived;)
+StmtPtr Parser::ParseNamed(StmtKind kind, std::string_view what) {
+    StmtPtr stmt = MakeStmt(kind, Advance());
+    stmt->name = Expect(TokenKind::Identifier, what);
+    Expect(TokenKind::Semicolon, "';' 가");
+    return stmt;
 }
 
 // go 상태이름;

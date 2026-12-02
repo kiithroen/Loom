@@ -32,3 +32,15 @@ script Broken {
     script Inner { }
 }
 go;
+---
+// 시그널: 스크립트 멤버로 선언하고, emit 으로 켜고, wait 로 기다린다
+script Sully {
+    signal Ready;
+    signal Arrived;
+    initial state Walk {
+        enter {
+            emit Ready;
+            wait Arrived;
+        }
+    }
+}

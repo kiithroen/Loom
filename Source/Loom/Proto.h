@@ -60,6 +60,7 @@ struct ScriptInfo {
     std::vector<FieldInfo> fields;
     std::vector<StateInfo> states;
     std::vector<EventInfo> events;  // 어느 상태든 on 핸들러를 둔 이벤트(처음 나온 순서)
+    std::vector<std::string> signals;  // 선언한 순서. EMIT·WAITS 가 번호로 가리킨다
     int initial = -1;  // 처음 상태. 상태가 없으면 -1
 };
 

@@ -1,5 +1,6 @@
 #include "Loom/Scheduler.h"
 
+#include <algorithm>
 #include <format>
 #include <utility>
 #include <vector>
@@ -24,6 +25,7 @@ int Scheduler::SpawnScript(int script) {
     for (const FieldInfo& field : info.fields) {
         instance->fields.push_back(field.initial);
     }
+    instance->signals.assign(info.signals.size(), char{0});
     instances_.push_back(std::move(instance));
     int index = static_cast<int>(instances_.size() - 1);
     if (info.initial >= 0) {
@@ -32,7 +34,9 @@ int Scheduler::SpawnScript(int script) {
     return index;
 }
 
-TrackOwner Scheduler::OwnerOf(int instance) { return {&instances_[instance]->fields, instance}; }
+TrackOwner Scheduler::OwnerOf(int instance) {
+    return {&instances_[instance]->fields, &instances_[instance]->signals, instance};
+}
 
 // 지금 상태의 enter 를 트랙으로 띄운다. 지금 틱에 돌고 있으면 이번 바퀴에 돈다(뒤에 붙으므로)
 void Scheduler::EnterState(int instance) {
@@ -77,6 +81,8 @@ void Scheduler::Transition(int instance, int target) {
             errors_.push_back(track.Error());
         }
     }
+    // 시그널은 상태를 나갈 때까지 켜진 채다. 새 상태는 모두 꺼진 채로 시작한다
+    std::fill(in.signals.begin(), in.signals.end(), char{0});
     in.state = target;
     EnterState(instance);
 }
@@ -91,6 +97,7 @@ bool Scheduler::Runnable(Entry& entry) {
         case TrackState::Waiting: return entry.wakeTick <= now_;
         case TrackState::Joining: return entry.liveChildren == 0;
         case TrackState::HostWaiting: return entry.track.PollHostWait();
+        case TrackState::SignalWaiting: return (*entry.track.Owner().signals)[entry.track.WaitSignal()] != 0;
         default: return false;
     }
 }
@@ -203,6 +210,7 @@ void Scheduler::Run(int index) {
                 return;
             case TrackState::Going: Transition(tracks_[index].instance, tracks_[index].track.GoTarget()); return;
             case TrackState::HostWaiting:
+            case TrackState::SignalWaiting:
             case TrackState::Ready: return;
         }
     }

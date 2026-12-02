@@ -216,6 +216,14 @@ void WriteStmt(const Stmt& s, std::string& out, int indent) {
             WriteChild(s.branch.get(), out, indent);
             out += ")";
             return;
+        case StmtKind::Signal:
+        case StmtKind::Emit:
+            out += "(";
+            out += s.token.text;
+            out += " ";
+            out += s.name.text;
+            out += ")";
+            return;
         case StmtKind::Go:
             out += "(go ";
             out += s.name.text;

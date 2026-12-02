@@ -53,6 +53,7 @@ private:
     StmtPtr ParseState();
     StmtPtr ParseHandler();
     StmtPtr ParseGo();
+    StmtPtr ParseNamed(StmtKind kind, std::string_view what);
     StmtPtr ParseFunction(const Token& returnType, const Token& name);
     void ParseParams(Stmt& owner);
     StmtPtr ParseReturn();

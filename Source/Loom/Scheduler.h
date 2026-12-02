@@ -61,6 +61,7 @@ private:
     struct Instance {
         int script;
         std::vector<Value> fields;
+        std::vector<char> signals;  // 켜졌으면 1. 상태를 나갈 때 모두 끈다
         int state;
     };
 

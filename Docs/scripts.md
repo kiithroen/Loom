@@ -39,6 +39,7 @@ script Gate {
 - **`update`** 는 매 틱 처음부터 끝까지 한 번 돈다. 기다릴 수 없고(`wait`·`track`·멈추는 호스트 함수), `go` 는 할 수 있다
 - **`exit`** 는 그 자리에서 끝까지 돈다. 기다릴 수도, `go` 할 수도, `track` 블록을 쓸 수도, 멈추는 호스트 함수를 부를 수도 없다
 - **`on 이벤트(인자) { … }`** 는 그 이벤트를 받으면 트랙으로 돈다([`events.md`](events.md))
+- **`signal 이름;`** 은 그 인스턴스의 트랙끼리 때를 맞추는 표시다. `emit` 으로 켜고 `wait` 로 기다린다([`signals.md`](signals.md))
 - **`go 상태;`** 는 그 인스턴스의 트랙을 모두 끊고 `exit` → 새 상태의 `enter` 순서로 돈다. 같은 상태로 가도 그렇다(`go Closed` 는 상태를 처음부터 다시)
 
 ## 필드
@@ -142,7 +143,9 @@ update { Deep(); }     오류: update 에서는 멈출 수 있는 함수를 부�
 struct ScriptInfo {
     std::string name;
     std::vector<FieldInfo> fields;   // 이름, 타입, 초기값
-    std::vector<StateInfo> states;   // 이름, enter·exit·update 핸들러의 함수 번호(없으면 -1)
+    std::vector<StateInfo> states;   // 이름, enter·exit·update·on 핸들러의 함수 번호(없으면 -1)
+    std::vector<EventInfo> events;   // 받는 이벤트의 이름과 인자 타입(events.md)
+    std::vector<std::string> signals;   // 시그널 이름(signals.md)
     int initial;
 };
 ```
@@ -157,6 +160,7 @@ struct ScriptInfo {
 struct Instance {
     int script;
     std::vector<Value> fields;   // 그 인스턴스의 트랙들이 포인터로 함께 쓴다
+    std::vector<char> signals;   // 시그널마다 켜짐(1)·꺼짐(0). 필드처럼 함께 쓴다
     int state;
 };
 ```
@@ -171,6 +175,7 @@ struct Instance {
 Transition(인스턴스, 새 상태):
     그 인스턴스의 트랙을 모두 끊는다(go 한 트랙도, 합류에서 기다리던 enter 도)
     지금 상태의 exit 를 그 자리에서 끝까지 돌린다(트랙 목록에 넣지 않는다)
+    시그널을 모두 끈다(signals.md)
     상태 = 새 상태
     새 상태의 enter 를 트랙으로 띄운다     ← 같은 틱 이번 바퀴에 돈다(뒤에 붙으므로)
 ```
@@ -218,5 +223,4 @@ Transition(인스턴스, 새 상태):
 | 것 | 언제 |
 |---|---|
 | 끝난 트랙을 목록에서 지우기(지금은 `go` 할 때마다 끝난 트랙이 쌓인다) | 정하지 않았다 |
-| 시그널 | 다음([`events.md`](events.md) "아직 안 하는 것") |
 | 상속(`script KickableGate : GameObject`), 태그 | 정하지 않았다 |

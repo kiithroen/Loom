@@ -1,0 +1,18 @@
+// emit 은 EMIT, 이름이 시그널인 wait 는 WAITS 가 된다. 스크립트 표에 시그널이 붙는다
+script Sully {
+    int count = 0;
+    signal Ready;
+    signal Arrived;
+    void Announce() { emit Ready; }
+    initial state Walk {
+        enter {
+            Announce();
+            wait Arrived;
+            count++;
+        }
+        on Ping {
+            track { wait Ready; emit Arrived; }
+            wait 2;
+        }
+    }
+}
