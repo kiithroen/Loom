@@ -250,6 +250,7 @@ int RunApp(const AppConfig& config, AppHooks hooks) {
     InitWindow(config.virtualWidth * config.initialScale, config.virtualHeight * config.initialScale,
                config.title.c_str());
 #endif
+    SetExitKey(KEY_NULL);  // ESC 는 Pause 다. raylib 기본값이면 ESC 가 창을 닫는다
     InitAudioDevice();
 #ifndef __EMSCRIPTEN__
     SetTargetFPS(config.tickRate);
