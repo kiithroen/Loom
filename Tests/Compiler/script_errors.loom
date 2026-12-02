@@ -59,3 +59,17 @@ script U {
     }
 }
 Helper();
+---
+// on 핸들러의 오류: 같은 이벤트는 상태마다 인자가 같아야 한다. 한 상태에 같은 이벤트 핸들러는 하나다
+script E {
+    int hp = 1;
+    initial state A {
+        on Hit(int damage) { }
+        on Hit(int damage) { }
+        on Touch(int hp) { }
+        on Ping { return 1; }
+    }
+    state B {
+        on Hit(float damage) { }
+    }
+}

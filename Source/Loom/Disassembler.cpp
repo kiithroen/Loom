@@ -94,12 +94,25 @@ std::string Disassemble(const Module& module) {
             const FieldInfo& field = script.fields[i];
             out += std::format("필드 {} {} {} = {}\n", i, TypeName(field.type), field.name, Repr(field.initial));
         }
+        for (size_t i = 0; i < script.events.size(); i++) {
+            std::string params;
+            for (ValueType type : script.events[i].params) {
+                params += (params.empty() ? "" : ", ") + std::string(TypeName(type));
+            }
+            out += std::format("이벤트 {} {}({})\n", i, script.events[i].name, params);
+        }
         auto handler = [](int index) { return index < 0 ? std::string("-") : std::format("f{}", index); };
         for (size_t i = 0; i < script.states.size(); i++) {
             const StateInfo& state = script.states[i];
-            out += std::format("상태 {} {}{} enter {} exit {} update {}\n", i, state.name,
+            std::string on;
+            for (size_t e = 0; e < state.on.size(); e++) {
+                if (state.on[e] >= 0) {
+                    on += std::format(" on {} {}", script.events[e].name, handler(state.on[e]));
+                }
+            }
+            out += std::format("상태 {} {}{} enter {} exit {} update {}{}\n", i, state.name,
                                static_cast<int>(i) == script.initial ? " (initial)" : "", handler(state.enter),
-                               handler(state.exit), handler(state.update));
+                               handler(state.exit), handler(state.update), on);
         }
     }
     return out;

@@ -6,6 +6,7 @@
 #include <string_view>
 
 #include "Loom/Compiler.h"
+#include "Loom/Scheduler.h"
 #include "Loom/Host.h"
 
 namespace loom {
@@ -16,6 +17,7 @@ struct FakeWorld {
     int64_t position = 0;
     int64_t target = 0;
     int64_t steps = 0;  // 지금까지 지난 월드 틱 수
+    Scheduler* scheduler = nullptr;  // 이벤트를 보낼 곳(Send). 돌리는 동안만 있다
 
     void Step() {
         if (position < target) {
@@ -33,6 +35,7 @@ struct FakeWorld {
 //   Assert(bool, string)     거짓이면 그 메시지로 런타임 오류를 낸다
 //   Position → int           (속성) 가짜 월드의 액터 자리
 //   ObjectId → int           (속성) 부른 트랙의 스크립트 인스턴스 번호. 스크립트 밖이면 -1
+//   Send(int, string, any...)  그 인스턴스에 이벤트를 보낸다(다음 틱 처음에 처리한다). 없는 이벤트·인자가 틀리면 런타임 오류
 //   WaitMoveTo(int) → int    액터를 그 자리로 움직이고 도착할 때까지 트랙을 멈춘다. 걸린 틱 수를 돌려준다(이미 그 자리면 멈추지 않고 0)
 // 찍는 것은 out 에 쌓는다. out 이 nullptr 이면 버린다(컴파일만 할 때). clock 이 있으면 줄 앞에 그 틱을 "[30] " 처럼 붙인다.
 // world 는 Position·WaitMoveTo 가 쓴다. 컴파일만 할 때는 nullptr 이어도 된다(부르지 않는다)

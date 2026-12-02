@@ -1,5 +1,6 @@
 #include "Loom/Scheduler.h"
 
+#include <format>
 #include <utility>
 #include <vector>
 
@@ -94,8 +95,61 @@ bool Scheduler::Runnable(Entry& entry) {
     }
 }
 
+std::optional<std::string> Scheduler::SendEvent(int instance, std::string_view event, std::span<const Value> args) {
+    if (instance < 0 || instance >= static_cast<int>(instances_.size())) {
+        return std::format("없는 인스턴스다: {}", instance);
+    }
+    const ScriptInfo& script = module_.scripts[instances_[instance]->script];
+    for (size_t i = 0; i < script.events.size(); i++) {
+        const EventInfo& info = script.events[i];
+        if (info.name != event) {
+            continue;
+        }
+        if (args.size() != info.params.size()) {
+            return std::format("{} 이벤트는 인자를 {}개 받는다(받은 수: {})", event, info.params.size(), args.size());
+        }
+        // 호스트가 준 값이라 컴파일 타임에 모른다. 여기서 핸들러의 인자 타입과 맞춘다(int 는 float 자리에 들어간다)
+        std::vector<Value> values(args.begin(), args.end());
+        for (size_t a = 0; a < values.size(); a++) {
+            ValueType want = info.params[a];
+            if (want == ValueType::Float && values[a].type == ValueType::Int) {
+                values[a] = Value::Float(static_cast<double>(values[a].integer));
+            } else if (values[a].type != want) {
+                return std::format("{} 이벤트의 인자 타입이 맞지 않는다(기대: {}, 받은 값: {})", event, TypeName(want),
+                                   TypeName(values[a].type));
+            }
+        }
+        events_.push_back({instance, static_cast<int>(i), std::move(values)});
+        return std::nullopt;
+    }
+    return std::format("{} 스크립트는 받지 않는 이벤트다: {}", script.name, event);
+}
+
+// 쌓인 이벤트를 보낸 순서대로 처리한다. 지금 상태에 on 핸들러가 있으면 그 이벤트의 이전 핸들러(와 트랙 블록)를 끊고
+// 새 인자로 띄워 그 자리에서 첫 대기까지 돌린다. 그래서 한 틱에 같은 이벤트가 둘 와도 둘 다 돈다(앞의 것이 멈춰 있을 때만 끊긴다).
+// 핸들러가 go 하면 뒤 이벤트는 새 상태의 핸들러로 간다
+void Scheduler::DispatchEvents() {
+    std::vector<PendingEvent> events = std::exchange(events_, {});
+    for (PendingEvent& pending : events) {
+        Instance& in = *instances_[pending.instance];
+        int handler = module_.scripts[in.script].states[in.state].on[pending.event];
+        if (handler < 0) {
+            continue;
+        }
+        for (Entry& entry : tracks_) {
+            if (entry.instance == pending.instance && entry.event == pending.event) {
+                entry.killed = true;
+            }
+        }
+        tracks_.push_back({Track(module_, handler, pending.args, OwnerOf(pending.instance)), now_, -1, 0,
+                           pending.instance, pending.event});
+        Run(static_cast<int>(tracks_.size() - 1));
+    }
+}
+
 void Scheduler::Tick() {
-    // 한 틱의 순서: update → 트랙 재개. update 는 인스턴스를 만든 순서대로 돈다
+    // 한 틱의 순서: 이벤트 처리 → update → 트랙 재개. update 는 인스턴스를 만든 순서대로 돈다
+    DispatchEvents();
     for (size_t i = 0; i < instances_.size(); i++) {
         RunUpdate(static_cast<int>(i));
     }
@@ -128,7 +182,7 @@ void Scheduler::Run(int index) {
             case TrackState::Spawning: {
                 const Track& parent = tracks_[index].track;
                 Track child(module_, parent.SpawnFunction(), parent.Captured(), parent.Owner());
-                tracks_.push_back({std::move(child), now_, index, 0, tracks_[index].instance});
+                tracks_.push_back({std::move(child), now_, index, 0, tracks_[index].instance, tracks_[index].event});
                 tracks_[index].liveChildren++;
                 continue;
             }

@@ -49,6 +49,7 @@ bool RunProgram(const Module& module, const Host& host, StringPool& strings, Fak
                 int64_t& clock, bool showTicks) {
     const int64_t* shown = showTicks ? &clock : nullptr;
     Scheduler scheduler(module, host, strings);
+    world.scheduler = &scheduler;
     // 스크립트마다 인스턴스를 하나씩 만든다(선언한 순서). 그다음이 맨 바깥 문장들(main)이다.
     // 스크립트는 끝나지 않으므로 main 이 끝나면 멈춘다. 테스트는 main 의 wait 로 돌릴 시간을 정한다
     for (int i = 0; i < static_cast<int>(module.scripts.size()); i++) {
@@ -139,6 +140,11 @@ void AddTestFunctions(Host& host, std::string* out, const int64_t* clock, FakeWo
                           }};
     objectId.property = true;
     host.Add(std::move(objectId));
+    host.Add({"Send", {HostType::Int, HostType::String, HostType::Any}, true, std::nullopt,
+              [world](HostCall& call) -> std::optional<std::string> {
+                  return world->scheduler->SendEvent(static_cast<int>(call.args[0].integer), *call.args[1].string,
+                                                     call.args.subspan(2));
+              }});
     // 멈추는 호스트 함수. 목표를 정해 일을 시작하고, 끝났는지 묻는 함수를 맡긴다. 묻는 함수는 월드를 바꾸지 않는다
     HostFunction moveTo{"WaitMoveTo", {HostType::Int}, false, HostType::Int,
                         [world](HostCall& call) -> std::optional<std::string> {

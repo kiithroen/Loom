@@ -2,6 +2,10 @@
 
 #include <cstdint>
 #include <memory>
+#include <optional>
+#include <span>
+#include <string>
+#include <string_view>
 #include <utility>
 #include <vector>
 
@@ -26,6 +30,10 @@ public:
     int SpawnScript(int script);
     int StateOf(int instance) const { return instances_[instance]->state; }
 
+    // 인스턴스에 이벤트를 보낸다. 쌓아 뒀다가 다음 Tick 처음에 처리한다. 그때 지금 상태에 on 핸들러가 있으면 트랙으로 띄워 첫 대기까지
+    // 돌리고(같은 이벤트의 핸들러가 멈춰 있으면 끊고 처음부터), 없으면 버린다. 없는 이벤트이거나 인자가 맞지 않으면 오류 메시지를 돌려준다
+    std::optional<std::string> SendEvent(int instance, std::string_view event, std::span<const Value> args);
+
     // 지금 틱을 돈다. 먼저 인스턴스마다 지금 상태의 update 를 한 번 돌리고, 그다음 돌 때가 된 트랙(새 트랙, wait 가 끝난 트랙,
     // 띄운 트랙이 다 끝난 트랙, 멈춘 호스트 함수가 끝난 트랙)을 Resume 한다. 시계를 한 틱 넘긴다
     void Tick();
@@ -45,6 +53,7 @@ private:
         int parent;            // 이 트랙을 띄운 트랙. 없으면 -1
         int liveChildren = 0;  // 이 트랙이 띄워 아직 안 끝난 트랙 수. 0 이 되면 합류(JOIN)에서 풀린다
         int instance = -1;     // 이 트랙이 속한 스크립트 인스턴스. 없으면(main) -1
+        int event = -1;        // on 핸들러(와 그 트랙 블록)면 그 이벤트 번호. 같은 이벤트가 다시 오면 끊는다
         bool killed = false;   // go 로 끊겼다. 다시 돌지 않는다
     };
 
@@ -58,6 +67,14 @@ private:
     void Transition(int instance, int target);
     void EnterState(int instance);
     void RunUpdate(int instance);
+    void DispatchEvents();
+
+    // 쌓인 이벤트 하나
+    struct PendingEvent {
+        int instance;
+        int event;
+        std::vector<Value> args;
+    };
     TrackOwner OwnerOf(int instance);
 
     bool Runnable(Entry& entry);
@@ -69,6 +86,7 @@ private:
     std::vector<Entry> tracks_;  // 만든 순서. 끝난 트랙도 지우지 않는다(번호가 바뀌지 않게)
     std::vector<std::unique_ptr<Instance>> instances_;  // 필드를 트랙이 포인터로 가리키므로 옮겨지지 않게 따로 둔다
     std::vector<Diagnostic> errors_;
+    std::vector<PendingEvent> events_;  // 보낸 순서
     int64_t now_ = 0;
 };
 

@@ -1,0 +1,68 @@
+// 보낸 이벤트는 다음 틱 처음에 처리한다. 지금 상태에 on 핸들러가 있으면 그 자리에서 첫 대기까지 돈다.
+// 그래서 한 틱에 같은 이벤트가 둘 와도 둘 다 돈다. 앞 핸들러가 go 하면 뒤 이벤트는 새 상태의 핸들러가 받는다
+script Target {
+    int hp = 10;
+    initial state Alive {
+        on Hit(int damage) {
+            hp -= damage;
+            Log("맞았다 {0}, 남은 체력 {1}", damage, hp);
+            if (hp <= 0) go Dead;
+        }
+    }
+    state Dead {
+        enter { print("쓰러졌다"); }
+        on Hit(int damage) { print("이미 쓰러졌다"); }
+    }
+}
+Send(0, "Hit", 4);
+wait 1;
+Send(0, "Hit", 4);
+Send(0, "Hit", 4);
+wait 1;
+Send(0, "Hit", 1);
+wait 2;
+---
+// 같은 이벤트가 다시 오면 돌고 있던 핸들러(와 그 트랙 블록)를 끊고 새 인자로 처음부터 돈다. 다른 이벤트는 그대로다
+script Door {
+    initial state Closed {
+        on Knock(int n) {
+            track {
+                wait 3;
+                Log("노크 {0} 에 답한다", n);
+            }
+        }
+        on Bell {
+            wait 4;
+            print("벨");
+        }
+    }
+}
+Send(0, "Knock", 1);
+Send(0, "Bell");
+wait 2;
+Send(0, "Knock", 2);
+wait 10;
+---
+// 받지 않는 상태면 버린다. int 는 float 인자에 들어간다
+script S {
+    initial state Busy {
+        enter { wait 3; go Idle; }
+    }
+    state Idle {
+        on Rest(float t) { print(t); }
+    }
+}
+Send(0, "Rest", 1);
+wait 4;
+Send(0, "Rest", 2);
+wait 2;
+---
+// 없는 이벤트·틀린 인자는 보내는 자리의 런타임 오류다
+script S { initial state A { on Hit(int d) { } } }
+Send(0, "Hit", "세게");
+---
+script S { initial state A { on Hit(int d) { } } }
+Send(0, "Jump");
+---
+script S { initial state A { on Hit(int d) { } } }
+Send(5, "Hit", 1);

@@ -148,6 +148,7 @@ ParseExpr(0)
 | `script` | `script 이름 { 필드… 함수… 상태… }`. 맨 바깥에만 온다. 멤버마다 오류를 복구한다 | `Script` — 이름, 멤버(`body`: 필드는 `Var`, 함수는 `Function`, 상태는 `State`) |
 | (스크립트 안) `[initial] state` | `state 이름 { 핸들러… }` | `State` — 이름, `token` 이 `initial` 이면 처음 상태, 핸들러(`body`) |
 | (상태 안) `enter` `exit` `update` | `enter { … }` | `Handler` — 키워드(`token`), 몸통(`branch`) |
+| (상태 안) `on` | `on 이벤트 { … }`, `on 이벤트(타입 인자, …) { … }` | `Handler` — `on`(`token`), 이벤트 이름(`name`), 인자(`params`), 몸통 |
 | `if` | `if (c) 문장 else 문장`. `else` 는 없어도 된다 | `If` — 조건(`value`), 참(`branch`), 거짓(`elseBranch`) |
 | `while` | `while (c) 문장` | `While` — 조건, 몸통(`branch`) |
 | `for` | `for (처음; 조건; 매번끝) 문장`. 세 자리 모두 비울 수 있다 | `For` — `init`, 조건, `step`, 몸통 |

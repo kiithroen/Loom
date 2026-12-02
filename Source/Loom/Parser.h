@@ -54,6 +54,7 @@ private:
     StmtPtr ParseHandler();
     StmtPtr ParseGo();
     StmtPtr ParseFunction(const Token& returnType, const Token& name);
+    void ParseParams(Stmt& owner);
     StmtPtr ParseReturn();
     StmtPtr ParseWait();
     StmtPtr ParseTrack();

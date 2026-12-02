@@ -18,12 +18,13 @@
     (block
       (return 1)))
   (state A
+    (on Kicked
+      (block))
     (enter
       (block)))
   (state B initial))
 오류 21:5 스크립트에는 필드, 함수, 상태만 둘 수 있는데 'print' 가 왔다
-오류 23:9 상태에는 핸들러(enter, exit, update)만 둘 수 있는데 'print' 가 왔다
-오류 24:9 on 핸들러는 아직 지원하지 않는다
+오류 23:9 상태에는 핸들러(enter, exit, update, on)만 둘 수 있는데 'print' 가 왔다
 오류 29:5 핸들러 몸통 '{' 가 와야 하는데 '}' 가 왔다
 (block)
 오류 32:5 script 는 맨 바깥에서만 선언할 수 있다

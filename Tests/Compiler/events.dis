@@ -1,0 +1,41 @@
+레지스터 1, 상수 0
+0000  2:1    LOADNIL   r0
+0001  2:1    RETURN    r0
+== 핸들러 f1 Target.Alive.on Hit
+레지스터 3, 상수 1
+0000  6:16   GETF      r1 0        ; hp
+0001  6:16   SUBI      r1 r1 r0
+0002  6:16   SETF      0 r1        ; hp
+0003  7:17   GETF      r1 0        ; hp
+0004  7:23   LOADK     r2 k0       ; 0
+0005  7:20   LEI       r1 r1 r2
+0006  7:20   JMPF      r1 -> 0008
+0007  7:26   GO        1           ; Dead
+0008  5:9    LOADNIL   r1
+0009  5:9    RETURN    r1
+== 트랙 f2 10:13(받은 변수 1)
+레지스터 2, 상수 1
+0000  10:26  LOADK     r1 k0       ; 1
+0001  10:21  WAIT      r1
+0002  10:13  LOADNIL   r1
+0003  10:13  RETURN    r1
+== 핸들러 f3 Target.Alive.on Heal
+레지스터 2, 상수 0
+0000  10:13  TRACK     1 f2        ; 트랙 10:13
+0001  11:18  JOIN
+0002  11:19  MOVE      r1 r0
+0003  11:18  CALLHOST  r1 1 h7     ; print
+0004  9:9    LOADNIL   r1
+0005  9:9    RETURN    r1
+== 핸들러 f4 Target.Dead.on Hit
+레지스터 2, 상수 0
+0000  16:19  MOVE      r1 r0
+0001  16:18  CALLHOST  r1 1 h7     ; print
+0002  15:9   LOADNIL   r1
+0003  15:9   RETURN    r1
+== 스크립트 Target
+필드 0 int hp = 10
+이벤트 0 Hit(int)
+이벤트 1 Heal(float)
+상태 0 Alive (initial) enter - exit - update - on Hit f1 on Heal f3
+상태 1 Dead enter - exit - update - on Hit f4

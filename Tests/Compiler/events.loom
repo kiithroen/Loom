@@ -1,0 +1,19 @@
+// on 핸들러는 함수 하나다. 인자는 r0 부터 들어온다. 스크립트 표에 이벤트와 상태별 핸들러가 붙는다
+script Target {
+    int hp = 10;
+    initial state Alive {
+        on Hit(int damage) {
+            hp -= damage;
+            if (hp <= 0) go Dead;
+        }
+        on Heal(float amount) {
+            track { wait 1; }
+            print(amount);
+        }
+    }
+    state Dead {
+        on Hit(int damage) {
+            print(damage);
+        }
+    }
+}

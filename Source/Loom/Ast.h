@@ -61,7 +61,7 @@ enum class StmtKind {
     Function,   // int Add(int a, int b) { … }   맨 바깥에만 온다
     Script,     // script Gate { 필드… 함수… 상태… }   맨 바깥에만 온다
     State,      // [initial] state Closed { 핸들러… }   스크립트 안에만 온다
-    Handler,    // enter { … }  exit { … }  update { … }   상태 안에만 온다
+    Handler,    // enter { … }  exit { … }  update { … }  on 이벤트(인자) { … }   상태 안에만 온다
     Go,         // go Open;   다른 상태로 간다
 };
 
@@ -78,7 +78,7 @@ using StmtPtr = std::unique_ptr<Stmt>;
 struct Stmt {
     StmtKind kind;
     Token token;                // 자리와 종류: Var 는 타입 키워드, Assign·Increment 는 연산자, Block 은 '{', State 는 initial 또는 state, 나머지는 키워드
-    Token name;                 // Var·Function·Script·State 의 이름, Go 의 상태 이름
+    Token name;                 // Var·Function·Script·State 의 이름, Go 의 상태 이름, on 핸들러의 이벤트 이름
     ExprPtr target;             // Assign·Increment 의 대상
     ExprPtr value;              // Expr 의 식, Var 의 초기값, Assign 의 값, Return 의 값, If·While·For 의 조건, Wait 의 틱 수. 없을 수 있다
     std::vector<StmtPtr> body;  // Block 안의 문장, Script 의 필드(Var)·함수·상태, State 의 핸들러

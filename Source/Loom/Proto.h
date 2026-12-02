@@ -17,7 +17,7 @@ struct SourcePos {
 enum class ProtoKind {
     Function,  // main 과 선언한 함수
     Track,     // track 블록(TRACK 이 띄운다)
-    Handler,   // 스크립트 상태의 핸들러(enter, exit, update)
+    Handler,   // 스크립트 상태의 핸들러(enter, exit, update, on 이벤트)
 };
 
 // 컴파일된 함수 하나. 이름은 Lua 의 함수 원형(prototype)에서 왔다
@@ -39,12 +39,19 @@ struct FieldInfo {
     Value initial;
 };
 
+// 스크립트가 받는 이벤트 하나. 모든 상태에서 인자가 같다
+struct EventInfo {
+    std::string name;
+    std::vector<ValueType> params;
+};
+
 // 스크립트의 상태 하나. 핸들러는 Module::functions 의 번호이고, 없으면 -1
 struct StateInfo {
     std::string name;
     int enter = -1;
     int exit = -1;
     int update = -1;
+    std::vector<int> on;  // ScriptInfo::events 의 번호마다 on 핸들러. 이 상태가 받지 않는 이벤트는 -1
 };
 
 // 스크립트 하나. 호스트가 게임 오브젝트마다 인스턴스를 만든다(Scheduler::SpawnScript)
@@ -52,6 +59,7 @@ struct ScriptInfo {
     std::string name;
     std::vector<FieldInfo> fields;
     std::vector<StateInfo> states;
+    std::vector<EventInfo> events;  // 어느 상태든 on 핸들러를 둔 이벤트(처음 나온 순서)
     int initial = -1;  // 처음 상태. 상태가 없으면 -1
 };
 

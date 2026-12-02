@@ -366,13 +366,25 @@ public:
 
     // 핸들러 하나(enter, exit, update). 본문은 맨 바깥 문장처럼 컴파일한다(track 블록과 합류). exit·update 는 멈출 수 없고, exit 는 go 할 수 없다
     std::unique_ptr<Proto> CompileHandler(const ScriptContext& script, const Stmt& state, const Stmt& handler) {
-        proto_->name = std::format("{}.{}.{}", script.name, state.name.text, handler.token.text);
+        TokenKind kind = handler.token.kind;
+        proto_->name = kind == TokenKind::KwOn
+                           ? std::format("{}.{}.on {}", script.name, state.name.text, handler.name.text)
+                           : std::format("{}.{}.{}", script.name, state.name.text, handler.token.text);
         proto_->kind = ProtoKind::Handler;
         proto_->script = script.index;
         script_ = &script;
-        isExit_ = handler.token.kind == TokenKind::KwExit;
-        if (handler.token.kind != TokenKind::KwEnter) {
+        isExit_ = kind == TokenKind::KwExit;
+        if (kind == TokenKind::KwExit || kind == TokenKind::KwUpdate) {
             noSuspend_ = handler.token.text;  // exit·update 는 멈출 수 없다
+        }
+        // on 핸들러의 인자는 함수 인자처럼 r0 부터 들어온다(스케줄러가 이벤트의 인자를 넣어 띄운다)
+        proto_->numParams = static_cast<int>(handler.params.size());
+        for (const Param& param : handler.params) {
+            try {
+                CheckNewName(param.name);
+            } catch (const CompileError&) {
+            }
+            locals_.push_back({param.name.text, Allocate(param.name), DeclaredType(param.type.kind), depth_});
         }
         returnValueError_ = "핸들러는 값을 돌려줄 수 없다";
         CompileBody(handler.branch->body, handler.token);
@@ -1604,6 +1616,26 @@ static void CollectScript(ModuleContext& context, const Stmt& decl) {
     context.scripts.push_back(std::move(script));
 }
 
+// on 핸들러의 이벤트 번호. 처음 나온 이벤트면 이벤트 표에 더한다. 인자가 앞서 나온 같은 이벤트와 다르면 오류이고 -1
+template <typename ErrorFn>
+int EventIndex(ScriptInfo& info, const Stmt& handler, ErrorFn& error) {
+    std::vector<ValueType> params;
+    for (const Param& param : handler.params) {
+        params.push_back(ToValueType(DeclaredType(param.type.kind)));
+    }
+    for (size_t i = 0; i < info.events.size(); i++) {
+        if (info.events[i].name == handler.name.text) {
+            if (info.events[i].params != params) {
+                error(handler.name, std::format("이벤트 {} 의 인자가 다른 상태의 것과 다르다", handler.name.text));
+                return -1;
+            }
+            return static_cast<int>(i);
+        }
+    }
+    info.events.push_back({std::string(handler.name.text), std::move(params)});
+    return static_cast<int>(info.events.size() - 1);
+}
+
 // 스크립트마다 필드 초기값을 계산하고 핸들러를 컴파일해 Module::scripts 에 넣는다
 static void CompileScripts(ModuleContext& context, Module& module) {
     auto error = [&](const Token& at, std::string message) {
@@ -1626,6 +1658,20 @@ static void CompileScripts(ModuleContext& context, Module& module) {
             }
             for (const StmtPtr& handler : state->body) {
                 TokenKind kind = handler->token.kind;
+                if (kind == TokenKind::KwOn) {
+                    int event = EventIndex(info, *handler, error);
+                    if (event < 0) {
+                        continue;
+                    }
+                    stateInfo.on.resize(info.events.size(), -1);
+                    if (stateInfo.on[event] >= 0) {
+                        error(handler->token, std::format("이미 있는 핸들러다: on {}", handler->name.text));
+                        continue;
+                    }
+                    stateInfo.on[event] =
+                        context.AddProto(Compiler(context, nullptr).CompileHandler(script, *state, *handler));
+                    continue;
+                }
                 int& slot = kind == TokenKind::KwEnter  ? stateInfo.enter
                             : kind == TokenKind::KwExit ? stateInfo.exit
                                                         : stateInfo.update;
@@ -1636,6 +1682,10 @@ static void CompileScripts(ModuleContext& context, Module& module) {
                 slot = context.AddProto(Compiler(context, nullptr).CompileHandler(script, *state, *handler));
             }
             info.states.push_back(std::move(stateInfo));
+        }
+        // 이벤트 표가 다 모인 뒤 상태마다 길이를 맞춘다(뒤 상태에서 처음 나온 이벤트는 앞 상태에서 -1)
+        for (StateInfo& state : info.states) {
+            state.on.resize(info.events.size(), -1);
         }
         if (!info.states.empty() && info.initial < 0) {
             error(script.decl->name, std::format("initial 상태가 없다: {}", script.name));

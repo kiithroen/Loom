@@ -281,16 +281,8 @@ StmtPtr Parser::ParseVarRest(const Token& type, const Token& name) {
     return var;
 }
 
-// 반환타입 이름(타입 인자, …) { 몸통 }. 인자에는 타입을 꼭 적는다.
-// C# 처럼 var 는 지역 변수에만 쓴다. 인자와 반환값에는 추론할 초기값이 없다
-StmtPtr Parser::ParseFunction(const Token& returnType, const Token& name) {
-    if (returnType.kind == TokenKind::KwVar) {
-        // 선언의 모양은 맞으니 진단만 남기고 이어 읽는다(뒤따르는 오류가 생기지 않게)
-        diagnostics_.push_back(
-            {returnType.line, returnType.column, "var 는 지역 변수에만 쓸 수 있다. 반환 타입을 적는다"});
-    }
-    StmtPtr fn = MakeStmt(StmtKind::Function, returnType);
-    fn->name = name;
+// (타입 인자, …). 함수와 on 핸들러가 쓴다
+void Parser::ParseParams(Stmt& owner) {
     Expect(TokenKind::LeftParen, "'(' 가");
     if (!Check(TokenKind::RightParen)) {
         do {
@@ -306,10 +298,23 @@ StmtPtr Parser::ParseFunction(const Token& returnType, const Token& name) {
                 Fail(type, std::format("인자 타입이 와야 하는데 {}", Found(type)));
             }
             Advance();
-            fn->params.push_back({type, Expect(TokenKind::Identifier, "인자 이름이")});
+            owner.params.push_back({type, Expect(TokenKind::Identifier, "인자 이름이")});
         } while (Match(TokenKind::Comma));
     }
     Expect(TokenKind::RightParen, "')' 가");
+}
+
+// 반환타입 이름(타입 인자, …) { 몸통 }. 인자에는 타입을 꼭 적는다.
+// C# 처럼 var 는 지역 변수에만 쓴다. 인자와 반환값에는 추론할 초기값이 없다
+StmtPtr Parser::ParseFunction(const Token& returnType, const Token& name) {
+    if (returnType.kind == TokenKind::KwVar) {
+        // 선언의 모양은 맞으니 진단만 남기고 이어 읽는다(뒤따르는 오류가 생기지 않게)
+        diagnostics_.push_back(
+            {returnType.line, returnType.column, "var 는 지역 변수에만 쓸 수 있다. 반환 타입을 적는다"});
+    }
+    StmtPtr fn = MakeStmt(StmtKind::Function, returnType);
+    fn->name = name;
+    ParseParams(*fn);
     if (!Check(TokenKind::LeftBrace)) {
         Fail(Peek(), std::format("함수 몸통 '{{' 가 와야 하는데 {}", Found(Peek())));
     }
@@ -396,17 +401,21 @@ StmtPtr Parser::ParseHandler() {
             handler->branch = ParseBlock();
             return handler;
         }
+        // on 이벤트 { … }  on 이벤트(타입 인자, …) { … }
         case TokenKind::KwOn: {
-            // 모양은 맞으니 진단만 남기고 끝까지 읽어 버린다. 그래야 뒤 핸들러가 살아남는다
-            const Token& on = Advance();
-            diagnostics_.push_back({on.line, on.column, "on 핸들러는 아직 지원하지 않는다"});
-            Expect(TokenKind::Identifier, "이벤트 이름이");
-            if (Check(TokenKind::LeftBrace)) {
-                ParseBlock();
+            StmtPtr handler = MakeStmt(StmtKind::Handler, Advance());
+            handler->name = Expect(TokenKind::Identifier, "이벤트 이름이");
+            if (Check(TokenKind::LeftParen)) {
+                ParseParams(*handler);
             }
-            return nullptr;
+            if (!Check(TokenKind::LeftBrace)) {
+                Fail(Peek(), std::format("핸들러 몸통 '{{' 가 와야 하는데 {}", Found(Peek())));
+            }
+            handler->branch = ParseBlock();
+            return handler;
         }
-        default: Fail(Peek(), std::format("상태에는 핸들러(enter, exit, update)만 둘 수 있는데 {}", Found(Peek())));
+        default:
+            Fail(Peek(), std::format("상태에는 핸들러(enter, exit, update, on)만 둘 수 있는데 {}", Found(Peek())));
     }
 }
 

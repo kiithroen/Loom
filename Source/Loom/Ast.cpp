@@ -202,6 +202,17 @@ void WriteStmt(const Stmt& s, std::string& out, int indent) {
         case StmtKind::Handler:
             out += "(";
             out += s.token.text;
+            if (s.token.kind == TokenKind::KwOn) {
+                out += " ";
+                out += s.name.text;
+                for (const Param& param : s.params) {
+                    out += " (";
+                    out += param.type.text;
+                    out += " ";
+                    out += param.name.text;
+                    out += ")";
+                }
+            }
             WriteChild(s.branch.get(), out, indent);
             out += ")";
             return;
