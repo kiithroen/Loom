@@ -917,6 +917,102 @@ script Boss {
     return true;
 }
 
+bool TestFieldAccess(std::string& reason) {
+    loom::Host host;
+    loom::AddStandardLibrary(host);
+    loom::StringPool strings;
+    const char* src = R"(
+script Actor {
+    int hp = 10;
+    float speed = 1.5;
+    string name = "hero";
+    vec2 pos = vec2(1, 2);
+    object target = nil;
+
+    initial state Idle {
+        enter {
+            hp += 5;
+        }
+    }
+}
+)";
+    loom::CompileResult res = loom::CompileSource(src, strings, host);
+    if (!res.module) {
+        reason = "컴파일 실패";
+        return false;
+    }
+    loom::Scheduler sched(*res.module, host, strings);
+    int id = sched.SpawnScript("Actor");
+    loom::ObjectHandle h = sched.HandleOf(id);
+    sched.Tick();
+
+    auto hp = sched.GetField(id, "hp");
+    if (!hp || hp->type != loom::ValueType::Int || hp->integer != 15) {
+        reason = "GetField(hp) 불일치";
+        return false;
+    }
+    auto pos = sched.GetField(h, "pos");
+    if (!pos || pos->type != loom::ValueType::Vec2 || pos->vec2 != loom::Vec2{1.0f, 2.0f}) {
+        reason = "GetField(pos) 불일치";
+        return false;
+    }
+
+    std::string err;
+    if (!sched.SetField(id, "speed", loom::Value::Int(4), &err)) {
+        reason = "SetField(speed, int) 실패: " + err;
+        return false;
+    }
+    auto speed = sched.GetField(h, "speed");
+    if (!speed || speed->type != loom::ValueType::Float || speed->number != 4.0) {
+        reason = "speed 승격 확인 실패";
+        return false;
+    }
+
+    if (!sched.SetField(h, "name", loom::Value::String(strings.InternDynamic("boss")), &err)) {
+        reason = "SetField(name) 실패: " + err;
+        return false;
+    }
+    auto name = sched.GetField(id, "name");
+    if (!name || name->type != loom::ValueType::String || strings.Get(name->stringId) != "boss") {
+        reason = "GetField(name) 불일치";
+        return false;
+    }
+    if (!sched.SetField(id, "target", loom::Value::Nil(), &err)) {
+        reason = "SetField(target, nil) 실패: " + err;
+        return false;
+    }
+    auto target = sched.GetField(id, "target");
+    if (!target || target->type != loom::ValueType::Handle || target->handle.IsValid()) {
+        reason = "GetField(target) 불일치";
+        return false;
+    }
+
+    if (sched.GetField(id, "missing").has_value()) {
+        reason = "없는 필드에 값이 반환됨";
+        return false;
+    }
+    if (sched.SetField(id, "missing", loom::Value::Int(1), &err) || err.empty()) {
+        reason = "없는 필드 SetField 가 실패하지 않음";
+        return false;
+    }
+    err.clear();
+    if (sched.SetField(id, "hp", loom::Value::Bool(true), &err) || err.empty()) {
+        reason = "타입 불일치 SetField 가 실패하지 않음";
+        return false;
+    }
+    sched.Despawn(id);
+    if (sched.GetField(id, "hp").has_value()) {
+        reason = "죽은 인스턴스 GetField 가 값을 반환함";
+        return false;
+    }
+    err.clear();
+    if (sched.SetField(h, "hp", loom::Value::Int(1), &err) || err.empty()) {
+        reason = "죽은 인스턴스 SetField 가 실패하지 않음";
+        return false;
+    }
+    return true;
+}
+
 }  // namespace
 
 int Run(int argc, char** argv) {
@@ -1291,6 +1387,13 @@ script S {
         passed++;
     } else {
         std::printf("FAIL   Api/host_type_traits (%s)\n", apiReason.c_str());
+        failed++;
+    }
+    if (TestFieldAccess(apiReason)) {
+        std::printf("PASS   Api/field_access\n");
+        passed++;
+    } else {
+        std::printf("FAIL   Api/field_access (%s)\n", apiReason.c_str());
         failed++;
     }
     std::string gameReason;

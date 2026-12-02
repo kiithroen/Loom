@@ -9,6 +9,36 @@
 
 namespace loom {
 
+namespace {
+
+bool CoerceFieldValue(const FieldInfo& field, Value input, StringPool& strings, bool pinString, Value& out,
+                      std::string& error) {
+    ValueType want = field.type;
+    Value val = input;
+    if (want == ValueType::Float && val.type == ValueType::Int) {
+        val = Value::Float(static_cast<double>(val.integer));
+    } else if (want == ValueType::Handle && val.type == ValueType::Nil) {
+        val = Value::Handle(ObjectHandle::Null());
+    } else if (val.type != want) {
+        error = std::format("{} 필드의 타입이 맞지 않는다(기대: {}, 받은 값: {})", field.name, TypeName(want),
+                            TypeName(val.type));
+        return false;
+    }
+    if (want == ValueType::String) {
+        if (!strings.IsValid(val.stringId)) {
+            error = std::format("{} 필드의 문자열이 유효하지 않다", field.name);
+            return false;
+        }
+        if (pinString) {
+            val = Value::String(strings.Intern(strings.Get(val.stringId)));
+        }
+    }
+    out = val;
+    return true;
+}
+
+}  // namespace
+
 Scheduler::Scheduler(const Module& module, const Host& host, StringPool& strings)
     : module_(module), host_(host), strings_(strings) {
     std::string err;
@@ -78,6 +108,54 @@ std::string_view Scheduler::ScriptNameOf(int instance) const {
 }
 
 std::string_view Scheduler::ScriptNameOf(ObjectHandle handle) const { return ScriptNameOf(ResolveHandle(handle)); }
+
+std::optional<Value> Scheduler::GetField(int instance, std::string_view name) const {
+    if (!IsAlive(instance)) {
+        return std::nullopt;
+    }
+    const Instance& in = *instances_[instance].instance;
+    int fi = module_.scripts[in.script].FindField(name);
+    if (fi < 0) {
+        return std::nullopt;
+    }
+    return in.fields[fi];
+}
+
+std::optional<Value> Scheduler::GetField(ObjectHandle handle, std::string_view name) const {
+    return GetField(ResolveHandle(handle), name);
+}
+
+bool Scheduler::SetField(int instance, std::string_view name, Value value, std::string* error) {
+    if (!IsAlive(instance)) {
+        if (error) {
+            *error = "유효하지 않은 인스턴스다";
+        }
+        return false;
+    }
+    Instance& in = *instances_[instance].instance;
+    const ScriptInfo& info = module_.scripts[in.script];
+    int fi = info.FindField(name);
+    if (fi < 0) {
+        if (error) {
+            *error = std::format("{} 스크립트에 없는 필드다: {}", info.name, name);
+        }
+        return false;
+    }
+    Value coerced;
+    std::string err;
+    if (!CoerceFieldValue(info.fields[fi], value, strings_, false, coerced, err)) {
+        if (error) {
+            *error = std::move(err);
+        }
+        return false;
+    }
+    in.fields[fi] = coerced;
+    return true;
+}
+
+bool Scheduler::SetField(ObjectHandle handle, std::string_view name, Value value, std::string* error) {
+    return SetField(ResolveHandle(handle), name, value, error);
+}
 
 const Track* Scheduler::FindTrack(int id) const {
     for (const Entry& entry : tracks_) {
@@ -182,21 +260,10 @@ SpawnResult Scheduler::SpawnScript(int script, std::span<const FieldInit> fields
         if (assigned[fi]) {
             return {-1, std::format("{} 스크립트의 필드를 중복 지정했다: {}", info.name, init.name)};
         }
-        ValueType want = info.fields[fi].type;
-        Value val = init.value;
-        if (want == ValueType::Float && val.type == ValueType::Int) {
-            val = Value::Float(static_cast<double>(val.integer));
-        } else if (want == ValueType::Handle && val.type == ValueType::Nil) {
-            val = Value::Handle(ObjectHandle::Null());
-        } else if (val.type != want) {
-            return {-1, std::format("{} 필드의 타입이 맞지 않는다(기대: {}, 받은 값: {})", init.name,
-                                    TypeName(want), TypeName(val.type))};
-        }
-        if (want == ValueType::String) {
-            if (!strings_.IsValid(val.stringId)) {
-                return {-1, std::format("{} 필드의 문자열이 유효하지 않다", init.name)};
-            }
-            val = Value::String(strings_.Intern(strings_.Get(val.stringId)));
+        Value val;
+        std::string err;
+        if (!CoerceFieldValue(info.fields[fi], init.value, strings_, true, val, err)) {
+            return {-1, std::move(err)};
         }
         values[fi] = val;
         assigned[fi] = true;

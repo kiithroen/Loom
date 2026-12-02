@@ -201,6 +201,7 @@ struct Instance {
 - **`SpawnScript(n)`**·**`SpawnScript(이름)`** 이 인스턴스를 만든다. 필드를 초기값으로 채우고 initial 상태의 `enter` 를 트랙으로 띄운다. 호스트는 게임 오브젝트마다 이것을 부른다
 - **`SpawnScript(n, fields)`**·**`SpawnScript(이름, fields)`** 는 `FieldInit{이름, 값}` 목록으로 초기 필드값을 덮어써 인스턴스를 만든다(`SpawnResult{instance, error}`). `int` 값은 `float` 필드에 실수로 들어가고, 문자열은 `StringPool` 에 인터닝된다. 없는 스크립트·필드, 타입 불일치, 중복 지정, 빈 문자열 포인터가 있으면 인스턴스를 만들지 않고 오류를 돌려준다
 - **`StateNameOf(instance)`**·**`ScriptNameOf(instance)`** 로 인스턴스의 현재 상태·스크립트 이름을 읽고, `Module::FindScript`·`ScriptInfo::FindState`·`FindField` 로 이름 기반 번호를 찾는다
+- **`GetField(instance/handle, name)`**·**`SetField(instance/handle, name, value, &error)`** 로 실행 중인 인스턴스의 필드를 C++ 에서 읽고 쓴다(`int` → `float` 승격, `nil` → 빈 핸들 허용)
 - **`Despawn(instance)`** 가 인스턴스를 파괴한다. 그 인스턴스의 트랙과 대기 이벤트를 모두 끊고 지금 상태의 `exit` 를 돌린 뒤 틱 끝에 정리한다. 살아 있는지는 `IsAlive(instance)` 로 본다
   - 틱 밖에서 부르면 바로 정리한다. 다만 `exit` 안에서 또 `Despawn` 하면(다른 오브젝트든 자기든) 가장 바깥 `Despawn` 이 끝날 때 정리한다. 바깥 `exit` 가 아직 그 인스턴스의 필드로 돌고 있기 때문이다
   - `exit` 가 자기를 `Despawn` 해도 `exit` 는 한 번만 돈다(`Instance::exiting`). 파괴된 인스턴스의 트랙이 마저 돌다 `go` 해도 전환하지 않는다

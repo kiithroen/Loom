@@ -68,6 +68,11 @@ public:
     std::string_view ScriptNameOf(int instance) const;
     std::string_view ScriptNameOf(ObjectHandle handle) const;
 
+    std::optional<Value> GetField(int instance, std::string_view name) const;
+    std::optional<Value> GetField(ObjectHandle handle, std::string_view name) const;
+    bool SetField(int instance, std::string_view name, Value value, std::string* error = nullptr);
+    bool SetField(ObjectHandle handle, std::string_view name, Value value, std::string* error = nullptr);
+
     // 인스턴스에 이벤트를 보낸다. 쌓아 뒀다가 다음 Tick 처음에 처리한다. 그때 지금 상태에 on 핸들러가 있으면 트랙으로 띄워 첫 대기까지
     // 돌리고(같은 이벤트의 핸들러가 멈춰 있으면 끊고 처음부터), 없으면 버린다.
     // 선언하지 않은 이벤트면 Ignored, 없는 인스턴스거나 인자가 맞지 않으면 Error 를 돌려준다
