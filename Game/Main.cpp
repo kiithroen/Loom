@@ -30,9 +30,19 @@ Color EnemyColor(const game::Enemy& enemy, std::string_view state) {
     if (enemy.hurtFlashTicks > 0) return WHITE;
     if (enemy.attackFlashTicks > 0) return RED;
     if (enemy.stunTicks > 0 || state == "Stunned") return Color{110, 210, 255, 255};
-    if (state == "Attack") return ORANGE;
+    if (state == "Attack" || state == "PrepareDash" || state == "Aim" || state == "HeavySlash") return ORANGE;
     if (state == "Stagger") return YELLOW;
-    if (state == "Chase") return MAROON;
+    switch (enemy.kind) {
+        case game::EnemyKind::Slime:
+            return Color{76, 188, 108, 255};
+        case game::EnemyKind::SkeletonArcher:
+            return Color{156, 106, 206, 255};
+        case game::EnemyKind::SkeletonKnight:
+            return Color{156, 166, 182, 255};
+        case game::EnemyKind::Generic:
+            if (state == "Chase") return MAROON;
+            return Color{190, 75, 75, 255};
+    }
     return Color{190, 75, 75, 255};
 }
 
@@ -51,7 +61,7 @@ void DrawHeartIcon(int x, int y, bool filled) {
     }
 }
 
-void DrawRoom(const game::DungeonRoom& room, int originX, int originY) {
+void DrawRoom(const game::DungeonRoom& room, const game::World* world, int originX, int originY) {
     for (int ty = 0; ty < game::kRoomHeight; ++ty) {
         for (int tx = 0; tx < game::kRoomWidth; ++tx) {
             int px = originX + tx * kTileSize;
@@ -76,8 +86,8 @@ void DrawRoom(const game::DungeonRoom& room, int originX, int originY) {
                 case game::TileKind::Door:
                     DrawRectangle(px, py, kTileSize, kTileSize, Color{36, 33, 44, 255});
                     DrawRectangle(px + 1, py + 1, kTileSize - 2, kTileSize - 2,
-                                  room.cleared ? Color{48, 44, 58, 255} : Color{110, 62, 46, 255});
-                    if (room.cleared) {
+                                  room.doorsLocked ? Color{110, 62, 46, 255} : Color{48, 44, 58, 255});
+                    if (!room.doorsLocked) {
                         DrawRectangleLines(px + 2, py + 2, kTileSize - 4, kTileSize - 4, Color{160, 138, 86, 255});
                     } else {
                         DrawRectangle(px + 3, py + 2, 2, kTileSize - 4, Color{155, 160, 175, 255});
@@ -85,19 +95,36 @@ void DrawRoom(const game::DungeonRoom& room, int originX, int originY) {
                         DrawRectangle(px + 11, py + 2, 2, kTileSize - 4, Color{155, 160, 175, 255});
                     }
                     break;
-                case game::TileKind::Spike:
+                case game::TileKind::Spike: {
+                    game::SpikePhase phase = world ? world->SpikePhaseAt(tx, ty) : game::SpikePhase::Retracted;
                     DrawRectangle(px + 2, py + 2, kTileSize - 4, kTileSize - 4, Color{18, 20, 26, 255});
-                    for (int sy = 0; sy < 2; ++sy) {
-                        for (int sx = 0; sx < 2; ++sx) {
-                            int tipX = px + 5 + sx * 6;
-                            int tipY = py + 4 + sy * 6;
-                            DrawTriangle({static_cast<float>(tipX), static_cast<float>(tipY)},
-                                         {static_cast<float>(tipX - 2), static_cast<float>(tipY + 4)},
-                                         {static_cast<float>(tipX + 2), static_cast<float>(tipY + 4)},
-                                         Color{150, 158, 175, 255});
+                    if (phase == game::SpikePhase::Retracted) {
+                        for (int sy = 0; sy < 2; ++sy) {
+                            for (int sx = 0; sx < 2; ++sx) {
+                                DrawRectangle(px + 4 + sx * 6, py + 4 + sy * 6, 2, 2, Color{58, 64, 78, 255});
+                            }
+                        }
+                    } else if (phase == game::SpikePhase::Warning) {
+                        DrawRectangleLines(px + 2, py + 2, kTileSize - 4, kTileSize - 4, Color{220, 165, 65, 255});
+                        for (int sy = 0; sy < 2; ++sy) {
+                            for (int sx = 0; sx < 2; ++sx) {
+                                DrawRectangle(px + 4 + sx * 6, py + 4 + sy * 6, 2, 2, Color{235, 185, 80, 255});
+                            }
+                        }
+                    } else {
+                        for (int sy = 0; sy < 2; ++sy) {
+                            for (int sx = 0; sx < 2; ++sx) {
+                                int tipX = px + 5 + sx * 6;
+                                int tipY = py + 4 + sy * 6;
+                                DrawTriangle({static_cast<float>(tipX), static_cast<float>(tipY)},
+                                             {static_cast<float>(tipX - 2), static_cast<float>(tipY + 4)},
+                                             {static_cast<float>(tipX + 2), static_cast<float>(tipY + 4)},
+                                             Color{225, 232, 244, 255});
+                            }
                         }
                     }
                     break;
+                }
             }
         }
     }
@@ -487,8 +514,8 @@ int main() {
             int toOffY = kHudHeight + static_cast<int>(
                                           std::lround(static_cast<float>(dy) * (1.0f - t) * static_cast<float>(roomH)));
 
-            DrawRoom(floor.rooms[static_cast<size_t>(tr.fromRoom)], fromOffX, fromOffY);
-            DrawRoom(floor.rooms[static_cast<size_t>(tr.toRoom)], toOffX, toOffY);
+            DrawRoom(floor.rooms[static_cast<size_t>(tr.fromRoom)], nullptr, fromOffX, fromOffY);
+            DrawRoom(floor.rooms[static_cast<size_t>(tr.toRoom)], nullptr, toOffX, toOffY);
 
             float startX = tr.fromX - static_cast<float>(dx * game::kRoomWidth);
             float startY = tr.fromY - static_cast<float>(dy * game::kRoomHeight);
@@ -498,7 +525,7 @@ int main() {
             int py = toOffY + static_cast<int>(std::lround(curY * kTileSize));
             DrawPlayerSprite(px, py, player);
         } else {
-            DrawRoom(world.CurrentRoom(), 0, kHudHeight);
+            DrawRoom(world.CurrentRoom(), &world, 0, kHudHeight);
             int px = static_cast<int>(std::lround(player.x * kTileSize));
             int py = kHudHeight + static_cast<int>(std::lround(player.y * kTileSize));
             DrawPlayerSprite(px, py, player);
@@ -513,6 +540,11 @@ int main() {
                     DrawCircleLines(enemyPx, enemyPy, (enemy.radius + 0.35f) * kTileSize, GOLD);
                 }
                 DrawCircle(enemyPx, enemyPy, enemy.radius * kTileSize, EnemyColor(enemy, stateName));
+                if (!enemy.dead && enemy.kind == game::EnemyKind::SkeletonArcher) {
+                    DrawCircleLines(enemyPx, enemyPy, enemy.radius * kTileSize * 0.55f, WHITE);
+                } else if (!enemy.dead && enemy.kind == game::EnemyKind::SkeletonKnight) {
+                    DrawCircleLines(enemyPx, enemyPy, enemy.radius * kTileSize, LIGHTGRAY);
+                }
 
                 int barW = 14;
                 int barH = 2;

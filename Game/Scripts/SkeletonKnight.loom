@@ -1,0 +1,98 @@
+script SkeletonKnight
+{
+    float _chaseSpeed = 2.4;
+    float _attackRange = 1.65;
+
+    on Hit(int damage)
+    {
+        if (self.Hp <= 0)
+        {
+            go Dead;
+        }
+        go Stagger;
+    }
+
+    on Parried
+    {
+        go Stunned;
+    }
+
+    initial state Chase
+    {
+        update
+        {
+            float dist = Distance(self.Pos, PlayerPos());
+            if (IsWithin(dist, _attackRange))
+            {
+                go HeavySlash;
+            }
+            else
+            {
+                MoveTowardPlayer(_chaseSpeed);
+            }
+        }
+    }
+
+    state HeavySlash
+    {
+        enter
+        {
+            StopMove();
+            SetTelegraph(true);
+            wait 0.65s;
+            SetTelegraph(false);
+            MeleeAttack(_attackRange + 0.55, 2);
+            wait 0.6s;
+            go Chase;
+        }
+
+        exit
+        {
+            SetTelegraph(false);
+        }
+
+        on Hit(int damage)
+        {
+            if (self.Hp <= 0)
+            {
+                go Dead;
+            }
+        }
+    }
+
+    state Stagger
+    {
+        enter
+        {
+            StopMove();
+            wait 0.15s;
+            go Chase;
+        }
+    }
+
+    state Stunned
+    {
+        enter
+        {
+            StopMove();
+            wait 1.2s;
+            go Chase;
+        }
+    }
+
+    state Dead
+    {
+        enter
+        {
+            SetDead();
+        }
+
+        on Hit(int damage)
+        {
+        }
+
+        on Parried
+        {
+        }
+    }
+}

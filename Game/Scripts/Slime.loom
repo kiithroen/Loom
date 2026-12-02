@@ -1,0 +1,93 @@
+script Slime
+{
+    float _chaseSpeed = 2.6;
+    float _dashTriggerRange = 4.2;
+    float _dashSpeed = 8.5;
+    int _dashTicks = 0.35s;
+
+    on Hit(int damage)
+    {
+        if (self.Hp <= 0)
+        {
+            go Dead;
+        }
+        go Stagger;
+    }
+
+    on Parried
+    {
+        go Stunned;
+    }
+
+    initial state Chase
+    {
+        update
+        {
+            float dist = Distance(self.Pos, PlayerPos());
+            if (IsWithin(dist, _dashTriggerRange))
+            {
+                go PrepareDash;
+            }
+            else
+            {
+                MoveTowardPlayer(_chaseSpeed);
+            }
+        }
+    }
+
+    state PrepareDash
+    {
+        enter
+        {
+            StopMove();
+            SetTelegraph(true);
+            wait 0.45s;
+            SetTelegraph(false);
+            vec2 dir = Normalize(PlayerPos() - self.Pos);
+            WaitDash(dir, _dashSpeed, _dashTicks, 1);
+            wait 0.45s;
+            go Chase;
+        }
+
+        exit
+        {
+            SetTelegraph(false);
+        }
+    }
+
+    state Stagger
+    {
+        enter
+        {
+            StopMove();
+            wait 0.2s;
+            go Chase;
+        }
+    }
+
+    state Stunned
+    {
+        enter
+        {
+            StopMove();
+            wait 0.9s;
+            go Chase;
+        }
+    }
+
+    state Dead
+    {
+        enter
+        {
+            SetDead();
+        }
+
+        on Hit(int damage)
+        {
+        }
+
+        on Parried
+        {
+        }
+    }
+}

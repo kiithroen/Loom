@@ -702,13 +702,18 @@ DungeonFloor GenerateDungeonFloor(uint64_t seed, const RoomTemplateSet& template
     for (DungeonRoom& r : floor.rooms) {
         if (r.index == floor.startRoom) {
             r.type = RoomType::Start;
+            r.cleared = true;
         } else if (r.index == floor.bossRoom) {
             r.type = RoomType::Boss;
+            r.cleared = false;
         } else if (r.index == floor.treasureRoom) {
             r.type = RoomType::Treasure;
+            r.cleared = true;
         } else {
             r.type = RoomType::Combat;
+            r.cleared = false;
         }
+        r.doorsLocked = false;
         const RoomTemplate& tpl = PickTemplate(templates, r.type, seed, r.index);
         ApplyTemplateAndDoors(r, tpl);
     }

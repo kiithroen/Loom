@@ -1,0 +1,35 @@
+enum SpikeState
+{
+    Retracted = 0,
+    Warning = 1,
+    Active = 2
+}
+
+script SpikeTrap
+{
+    int _initialDelayTicks = 0;
+    int _retractedTicks = 1.5s;
+    int _warningTicks = 0.5s;
+    int _activeTicks = 1.0s;
+
+    initial state Cycle
+    {
+        enter
+        {
+            SetSpikeState(SpikeState.Retracted);
+            if (_initialDelayTicks > 0)
+            {
+                wait _initialDelayTicks;
+            }
+            while (true)
+            {
+                SetSpikeState(SpikeState.Retracted);
+                wait _retractedTicks;
+                SetSpikeState(SpikeState.Warning);
+                wait _warningTicks;
+                SetSpikeState(SpikeState.Active);
+                wait _activeTicks;
+            }
+        }
+    }
+}

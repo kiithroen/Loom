@@ -1692,6 +1692,359 @@ script Archer {
     return true;
 }
 
+static bool TestGameRoomEncounter(std::string& reason) {
+    game::World world;
+    std::string err;
+    const fs::path roomsDir = fs::path(LOOM_GAME_DIR) / "Rooms";
+    const fs::path scriptsDir = fs::path(LOOM_GAME_DIR) / "Scripts";
+    if (!world.LoadRooms(roomsDir, err) || !world.LoadScripts(scriptsDir, err)) {
+        reason = "에셋 로드 실패: " + err;
+        return false;
+    }
+    world.NewRun(1);
+
+    const game::DungeonRoom& start = world.CurrentRoom();
+    int combatDir = -1;
+    for (int d = 0; d < 4; ++d) {
+        int nb = start.neighbors[static_cast<size_t>(d)];
+        if (nb >= 0 && world.Floor().rooms[static_cast<size_t>(nb)].type == game::RoomType::Combat) {
+            combatDir = d;
+            break;
+        }
+    }
+    if (combatDir < 0) {
+        reason = "시작 방과 인접한 전투 방을 찾지 못했다";
+        return false;
+    }
+
+    auto [odx, ody] = game::DirectionDelta(static_cast<game::Direction>(combatDir));
+    world.SetPlayerPosition(10.0f, 5.0f);
+    for (int i = 0; i < 180 && !world.Transition().active; ++i) {
+        world.Step({static_cast<float>(odx), static_cast<float>(ody)});
+    }
+    if (!world.Transition().active) {
+        reason = "전투 방으로 슬라이드 전환이 시작되지 않았다";
+        return false;
+    }
+    while (world.Transition().active) {
+        world.Step({});
+    }
+
+    // 1. 슬라이드 완료 후 문 잠금
+    world.Step({});
+    if (!world.CurrentRoom().doorsLocked) {
+        reason = "전투 방 진입 후 문이 잠기지 않았다";
+        return false;
+    }
+
+    // 2. 0.25s 연출 대기 후 적 스폰
+    const int spawnWait = static_cast<int>(std::lround(0.25 * game::kTickRate)) + 2;
+    for (int i = 0; i < spawnWait; ++i) {
+        world.Step({});
+    }
+    if (world.Enemies().size() != world.CurrentRoom().enemySpawns.size() || world.AliveEnemyCount() == 0) {
+        reason = "전투 방 적 스폰 개수가 템플릿과 다르다";
+        return false;
+    }
+
+    // 3. 모든 적 처치 후 문 해제
+    for (size_t i = 0; i < world.Enemies().size(); ++i) {
+        const game::Enemy& e = world.EnemyState(i);
+        if (e.dead) continue;
+        world.SetPlayerPosition(e.x - 0.9f, e.y);
+        world.Step({1.0f, 0.0f});
+        world.SetPlayerPosition(e.x - 0.9f, e.y);
+        for (int hit = 0; hit < 6 && !world.EnemyState(i).dead; ++hit) {
+            world.Step({0.0f, 0.0f, true});
+            for (int w = 0; w < game::kPlayerAttackCooldownTicks + 2; ++w) {
+                world.Step({});
+            }
+        }
+    }
+    for (int i = 0; i < 30 && world.CurrentRoom().doorsLocked; ++i) {
+        world.Step({});
+    }
+    if (world.CurrentRoom().doorsLocked || !world.CurrentRoom().cleared) {
+        reason = "모든 적 처치 후 문이 열리지 않았거나 cleared 가 갱신되지 않았다";
+        return false;
+    }
+
+    // 4. 시작 방 복귀 후 재진입 시 문이 다시 잠기지 않고 재스폰되지 않는다
+    const int combatRoomIdx = world.CurrentRoomIndex();
+    game::Direction backDir = game::Opposite(static_cast<game::Direction>(combatDir));
+    auto [bdx, bdy] = game::DirectionDelta(backDir);
+    world.SetPlayerPosition(10.0f, 5.0f);
+    for (int i = 0; i < 180 && !world.Transition().active; ++i) {
+        world.Step({static_cast<float>(bdx), static_cast<float>(bdy)});
+    }
+    while (world.Transition().active) {
+        world.Step({});
+    }
+    world.SetPlayerPosition(10.0f, 5.0f);
+    for (int i = 0; i < 180 && !world.Transition().active; ++i) {
+        world.Step({static_cast<float>(odx), static_cast<float>(ody)});
+    }
+    while (world.Transition().active) {
+        world.Step({});
+    }
+    for (int i = 0; i < 30; ++i) {
+        world.Step({});
+    }
+    if (world.CurrentRoomIndex() != combatRoomIdx || world.CurrentRoom().doorsLocked || !world.Enemies().empty()) {
+        reason = "클리어한 전투 방 재진입 시 문이 다시 잠기거나 적이 재스폰되었다";
+        return false;
+    }
+    return true;
+}
+
+static bool TestGameSpikeTrap(std::string& reason) {
+    game::World world;
+    std::string err;
+    const fs::path scriptsDir = fs::path(LOOM_GAME_DIR) / "Scripts";
+    if (!world.LoadScripts(scriptsDir, err)) {
+        reason = "LoadScripts 실패: " + err;
+        return false;
+    }
+    const char* spikeRoom =
+        "####################\n"
+        "#..................#\n"
+        "#..................#\n"
+        "#..................#\n"
+        "#........^.........#\n"
+        "#........@.........#\n"
+        "#..................#\n"
+        "#..................#\n"
+        "#..................#\n"
+        "####################\n";
+    const char* validCombat =
+        "####################\n"
+        "#..................#\n"
+        "#......E...........#\n"
+        "#..................#\n"
+        "#..................#\n"
+        "#..................#\n"
+        "#..................#\n"
+        "#..................#\n"
+        "#..................#\n"
+        "####################\n";
+    const char* validTreasure =
+        "####################\n"
+        "#..................#\n"
+        "#.......P..........#\n"
+        "#..................#\n"
+        "#..................#\n"
+        "#..................#\n"
+        "#..................#\n"
+        "#..................#\n"
+        "#..................#\n"
+        "####################\n";
+    const char* validBoss =
+        "####################\n"
+        "#..................#\n"
+        "#.......B..........#\n"
+        "#..................#\n"
+        "#..................#\n"
+        "#..................#\n"
+        "#..................#\n"
+        "#..................#\n"
+        "#..................#\n"
+        "####################\n";
+    const game::RoomTemplateUnit units[] = {
+        {"start_01.txt", spikeRoom}, {"combat_01.txt", validCombat},
+        {"treasure_01.txt", validTreasure}, {"boss_01.txt", validBoss},
+    };
+    if (!world.LoadRoomUnits(units, err)) {
+        reason = "LoadRoomUnits 실패: " + err;
+        return false;
+    }
+    world.NewRun(1);
+    world.SetPlayerPosition(9.5f, 4.5f);  // (9,4) 가시 위
+
+    // 1. Retracted -> Warning 동안 피해 없음
+    bool sawWarning = false;
+    bool sawActive = false;
+    for (int i = 0; i < 180; ++i) {
+        world.Step({0.0f, 0.0f, false, true});  // 가드/패링 상태여도 바닥 함정은 방패로 못 막는다
+        game::SpikePhase phase = world.SpikePhaseAt(9, 4);
+        if (phase == game::SpikePhase::Warning) {
+            sawWarning = true;
+            if (world.PlayerState().hp != world.PlayerState().maxHp) {
+                reason = "가시 예고 단계에서 피해를 입었다";
+                return false;
+            }
+        }
+        if (phase == game::SpikePhase::Active) {
+            sawActive = true;
+            break;
+        }
+    }
+    if (!sawWarning || !sawActive) {
+        reason = "가시 함정 Warning/Active 주기 전환이 관측되지 않았다";
+        return false;
+    }
+    if (world.PlayerState().hp != world.PlayerState().maxHp - 1) {
+        reason = "가시 Active 단계에서 피해를 입지 않았다";
+        return false;
+    }
+
+    // 2. 다시 Retracted 로 돌아오는지 확인
+    bool returnedRetracted = false;
+    for (int i = 0; i < 120; ++i) {
+        world.Step({});
+        if (world.SpikePhaseAt(9, 4) == game::SpikePhase::Retracted) {
+            returnedRetracted = true;
+            break;
+        }
+    }
+    if (!returnedRetracted) {
+        reason = "가시 함정이 Retracted 로 복귀하지 않았다";
+        return false;
+    }
+    return true;
+}
+
+static bool TestGameEnemyArchetypes(std::string& reason) {
+    game::World world;
+    std::string err;
+    const fs::path scriptsDir = fs::path(LOOM_GAME_DIR) / "Scripts";
+    if (!world.LoadScripts(scriptsDir, err)) {
+        reason = "LoadScripts 실패: " + err;
+        return false;
+    }
+
+    // 1. Slime: 예고 -> 돌진 -> 정면 패링 시 피해 0 + Stunned
+    world.SetPlayerPosition(8.0f, 5.5f);
+    world.Step({1.0f, 0.0f});  // East 바라보기
+    world.SetPlayerPosition(8.0f, 5.5f);
+    int slimeIdx = world.SpawnEnemy({"Slime", 11.0f, 5.5f, 3, {}});
+    for (int i = 0; i < 60 && !world.EnemyState(static_cast<size_t>(slimeIdx)).telegraph; ++i) {
+        world.Step({});
+    }
+    if (!world.EnemyState(static_cast<size_t>(slimeIdx)).telegraph) {
+        reason = "Slime 돌진 예고가 켜지지 않았다";
+        return false;
+    }
+    for (int i = 0; i < 40 && !world.EnemyState(static_cast<size_t>(slimeIdx)).dashing; ++i) {
+        world.Step({});
+    }
+    if (!world.EnemyState(static_cast<size_t>(slimeIdx)).dashing) {
+        reason = "Slime 돌진이 시작되지 않았다";
+        return false;
+    }
+    const int hpBeforeSlime = world.PlayerState().hp;
+    bool parriedSlime = false;
+    for (int i = 0; i < 30; ++i) {
+        bool press = (i % 8 == 0);
+        world.Step({0.0f, 0.0f, false, true, press});
+        if (world.HitstopTicks() == game::kParryHitstopTicks) {
+            parriedSlime = true;
+            break;
+        }
+    }
+    for (int i = 0; i < game::kParryHitstopTicks + 2; ++i) {
+        world.Step({});
+    }
+    if (!parriedSlime || world.PlayerState().hp != hpBeforeSlime ||
+        world.EnemyStateName(static_cast<size_t>(slimeIdx)) != "Stunned") {
+        reason = "Slime 돌진 패링 후 피해 0 또는 Stunned 전환 실패";
+        return false;
+    }
+
+    // 2. SkeletonArcher: 근접 시 후퇴 + 적정 거리 사격 + 패링 반사 명중
+    world.Reset();
+    world.SetPlayerPosition(8.0f, 5.5f);
+    world.Step({1.0f, 0.0f});
+    world.SetPlayerPosition(8.0f, 5.5f);
+    int archerIdx = world.SpawnEnemy({"SkeletonArcher", 9.5f, 5.5f, 3, {}});
+    const float archerStartX = world.EnemyState(static_cast<size_t>(archerIdx)).x;
+    for (int i = 0; i < 15; ++i) {
+        world.Step({});
+    }
+    if (world.EnemyState(static_cast<size_t>(archerIdx)).x <= archerStartX + 0.2f) {
+        reason = "SkeletonArcher 가 근접한 플레이어에게서 후퇴하지 않았다";
+        return false;
+    }
+
+    world.Reset();
+    world.SetPlayerPosition(8.0f, 5.5f);
+    world.Step({1.0f, 0.0f});
+    world.SetPlayerPosition(8.0f, 5.5f);
+    archerIdx = world.SpawnEnemy({"SkeletonArcher", 12.5f, 5.5f, 3, {}});
+    for (int i = 0; i < 60 && world.Projectiles().empty(); ++i) {
+        world.Step({});
+    }
+    if (world.Projectiles().empty()) {
+        reason = "SkeletonArcher 가 화살을 발사하지 않았다";
+        return false;
+    }
+    for (int i = 0; i < 60 && world.Projectiles()[0].x > 8.65f; ++i) {
+        world.Step({});
+    }
+    world.Step({0.0f, 0.0f, false, true, true});
+    if (world.Projectiles().empty() || !world.Projectiles()[0].reflected) {
+        world.Step({0.0f, 0.0f, false, true});
+    }
+    if (world.Projectiles().empty() || !world.Projectiles()[0].reflected) {
+        reason = "SkeletonArcher 화살 패링 반사 실패";
+        return false;
+    }
+    for (int i = 0; i < 60 && !world.Projectiles().empty(); ++i) {
+        world.Step({});
+    }
+    if (world.EnemyState(static_cast<size_t>(archerIdx)).hp >= 3) {
+        reason = "반사 화살이 SkeletonArcher 에게 피해를 주지 못했다";
+        return false;
+    }
+
+    // 3. SkeletonKnight: HeavySlash 예고 중 일반 타격으로 끊기지 않고, 패링 시 Stunned
+    world.Reset();
+    world.SetPlayerPosition(8.0f, 5.5f);
+    world.Step({1.0f, 0.0f});
+    world.SetPlayerPosition(8.0f, 5.5f);
+    int knightIdx = world.SpawnEnemy({"SkeletonKnight", 9.1f, 5.5f, 5, {}});
+    for (int i = 0; i < 60 && world.EnemyStateName(static_cast<size_t>(knightIdx)) != "HeavySlash"; ++i) {
+        world.Step({});
+    }
+    if (world.EnemyStateName(static_cast<size_t>(knightIdx)) != "HeavySlash") {
+        reason = "SkeletonKnight 가 HeavySlash 상태에 진입하지 않았다";
+        return false;
+    }
+    world.Step({0.0f, 0.0f, true});  // 예고 중 일반 검격
+    for (int i = 0; i < game::kSwordHitstopTicks + 1; ++i) {
+        world.Step({});
+    }
+    if (world.EnemyState(static_cast<size_t>(knightIdx)).hp != 4 ||
+        world.EnemyStateName(static_cast<size_t>(knightIdx)) != "HeavySlash") {
+        reason = "SkeletonKnight 가 HeavySlash 중 일반 타격에 끊겼다";
+        return false;
+    }
+    // 넉백이 끝난 뒤 사거리 안으로 붙어서 패링한다
+    for (int i = 0; i < game::kKnockbackTicks; ++i) {
+        world.Step({});
+    }
+    world.SetPlayerPosition(world.EnemyState(static_cast<size_t>(knightIdx)).x - 1.1f, 5.5f);
+    // 예고(0.65s) 종료 직전에 패링 창을 열어 한 번에 받아낸다
+    for (int i = 0; i < 20; ++i) {
+        world.Step({});
+    }
+    bool parriedKnight = false;
+    for (int i = 0; i < 20; ++i) {
+        world.Step({0.0f, 0.0f, false, true, i == 0});
+        if (world.HitstopTicks() == game::kParryHitstopTicks) {
+            parriedKnight = true;
+            break;
+        }
+    }
+    for (int i = 0; i < game::kParryHitstopTicks + 2; ++i) {
+        world.Step({});
+    }
+    if (!parriedKnight || world.EnemyStateName(static_cast<size_t>(knightIdx)) != "Stunned") {
+        reason = "SkeletonKnight HeavySlash 패링 시 Stunned 전환 실패";
+        return false;
+    }
+    return true;
+}
+
 static bool TestSpawnScriptFields(std::string& reason) {
     loom::Host host;
     std::vector<std::string> logs;
@@ -2938,6 +3291,27 @@ script S {
         passed++;
     } else {
         std::printf("FAIL   Game/projectiles_and_hitstop (%s)\n", gameReason.c_str());
+        failed++;
+    }
+    if (TestGameRoomEncounter(gameReason)) {
+        std::printf("PASS   Game/room_encounter\n");
+        passed++;
+    } else {
+        std::printf("FAIL   Game/room_encounter (%s)\n", gameReason.c_str());
+        failed++;
+    }
+    if (TestGameSpikeTrap(gameReason)) {
+        std::printf("PASS   Game/spike_trap\n");
+        passed++;
+    } else {
+        std::printf("FAIL   Game/spike_trap (%s)\n", gameReason.c_str());
+        failed++;
+    }
+    if (TestGameEnemyArchetypes(gameReason)) {
+        std::printf("PASS   Game/enemy_archetypes\n");
+        passed++;
+    } else {
+        std::printf("FAIL   Game/enemy_archetypes (%s)\n", gameReason.c_str());
         failed++;
     }
     std::printf("\n%d 통과, %d 실패\n", passed, failed);

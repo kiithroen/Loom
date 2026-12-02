@@ -99,8 +99,11 @@ struct Player {
     uint64_t attackSerial = 0;
 };
 
+enum class EnemyKind : uint8_t { Generic, Slime, SkeletonArcher, SkeletonKnight };
+
 struct Enemy {
     int instance = -1;
+    EnemyKind kind = EnemyKind::Generic;
     float x = 11.5f;
     float y = 6.5f;
     float radius = 0.38f;
@@ -121,10 +124,26 @@ struct Enemy {
     float chaseVx = 0.0f;
     float chaseVy = 0.0f;
 
+    bool dashing = false;
+    float dashVx = 0.0f;
+    float dashVy = 0.0f;
+    int dashTicks = 0;
+    int dashDamage = 1;
+    bool dashHitPlayer = false;
+
     float knockbackVx = 0.0f;
     float knockbackVy = 0.0f;
     int knockbackTicks = 0;
     uint64_t lastHitAttackId = 0;
+};
+
+enum class SpikePhase : uint8_t { Retracted = 0, Warning = 1, Active = 2 };
+
+struct SpikeTrap {
+    int instance = -1;
+    int tx = 0;
+    int ty = 0;
+    SpikePhase phase = SpikePhase::Retracted;
 };
 
 enum class ProjectileFaction : uint8_t { Player, Enemy };
@@ -222,6 +241,9 @@ public:
     const std::vector<Enemy>& Enemies() const { return enemies_; }
     const Enemy& EnemyState(size_t index = 0) const { return enemies_.at(index); }
     const std::vector<Projectile>& Projectiles() const { return projectiles_; }
+    const std::vector<SpikeTrap>& SpikeTraps() const { return spikeTraps_; }
+    SpikePhase SpikePhaseAt(int tx, int ty) const;
+    int AliveEnemyCount() const;
     std::string_view EnemyStateName(size_t index = 0) const;
     int HitstopTicks() const { return hitstopTicks_; }
     bool IsWall(int tx, int ty) const;
@@ -234,8 +256,11 @@ private:
     enum class IncomingHitResult : uint8_t { Hit, Guarded, Parried, Ignored };
 
     void RegisterHost();
+    bool HasScript(std::string_view name) const;
     void ApplyCurrentRoomSpawn();
+    void EnterCurrentRoom();
     void ClearEnemies();
+    void UpdateSpikeTraps();
     void TryStartRoomTransition();
     void StartTransition(Direction dir, float toX, float toY);
     void EnsurePlayerOutsideWalls();
@@ -252,6 +277,8 @@ private:
                        bool blockDoors = false) const;
     Enemy* FindEnemyByInstance(int instance);
     const Enemy* FindEnemyByInstance(int instance) const;
+    SpikeTrap* FindSpikeByInstance(int instance);
+    const SpikeTrap* FindSpikeByInstance(int instance) const;
     Enemy* FindEnemyByHandle(loom::ObjectHandle handle);
     const Enemy* FindEnemyByHandle(loom::ObjectHandle handle) const;
     void TryMove(float& x, float& y, float radius, float dx, float dy, bool blockDoors = false) const;
@@ -269,6 +296,9 @@ private:
     Player player_;
     std::vector<Enemy> enemies_;
     std::vector<int> instanceToEnemy_;
+    std::vector<SpikeTrap> spikeTraps_;
+    std::vector<int> instanceToSpike_;
+    int roomControllerInstance_ = -1;
     std::vector<Projectile> projectiles_;
     int hitstopTicks_ = 0;
     bool bufferedAttack_ = false;

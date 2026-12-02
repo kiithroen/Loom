@@ -1,0 +1,96 @@
+script SkeletonArcher
+{
+    float _moveSpeed = 2.8;
+    float _retreatRange = 3.0;
+    float _shootRange = 7.0;
+    float _arrowSpeed = 7.5;
+
+    on Hit(int damage)
+    {
+        if (self.Hp <= 0)
+        {
+            go Dead;
+        }
+        go Stagger;
+    }
+
+    on Parried
+    {
+        go Stunned;
+    }
+
+    initial state Reposition
+    {
+        update
+        {
+            float dist = Distance(self.Pos, PlayerPos());
+            if (IsWithin(dist, _retreatRange))
+            {
+                MoveDir(self.Pos - PlayerPos(), _moveSpeed);
+            }
+            else if (IsBeyond(dist, _shootRange))
+            {
+                MoveTowardPlayer(_moveSpeed);
+            }
+            else
+            {
+                go Aim;
+            }
+        }
+    }
+
+    state Aim
+    {
+        enter
+        {
+            StopMove();
+            SetTelegraph(true);
+            wait 0.55s;
+            SetTelegraph(false);
+            FireProjectile(PlayerPos() - self.Pos, _arrowSpeed, 1);
+            wait 0.65s;
+            go Reposition;
+        }
+
+        exit
+        {
+            SetTelegraph(false);
+        }
+    }
+
+    state Stagger
+    {
+        enter
+        {
+            StopMove();
+            wait 0.25s;
+            go Reposition;
+        }
+    }
+
+    state Stunned
+    {
+        enter
+        {
+            StopMove();
+            wait 0.8s;
+            go Reposition;
+        }
+    }
+
+    state Dead
+    {
+        enter
+        {
+            SetDead();
+        }
+
+        on Hit(int damage)
+        {
+        }
+
+        on Parried
+        {
+        }
+    }
+}

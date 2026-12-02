@@ -88,6 +88,20 @@ void World::RegisterHost() {
         enemy->chaseVy = (dy / dist) * v;
     });
 
+    host.Bind("MoveDir", [this](loom::HostSelf self, loom::Vec2 dir, double speed) {
+        Enemy* enemy = FindEnemyByInstance(self.id);
+        if (!enemy || enemy->dead || enemy->stunTicks > 0 || speed <= 0.0) {
+            return;
+        }
+        float len = std::sqrt(dir.x * dir.x + dir.y * dir.y);
+        if (len <= 1e-4f) {
+            return;
+        }
+        float v = static_cast<float>(speed);
+        enemy->chaseVx = (dir.x / len) * v;
+        enemy->chaseVy = (dir.y / len) * v;
+    });
+
     host.Bind("StopMove", [this](loom::HostSelf self) {
         Enemy* enemy = FindEnemyByInstance(self.id);
         if (!enemy) {
@@ -160,10 +174,64 @@ void World::RegisterHost() {
         enemy->hasMoveTarget = false;
         enemy->chaseVx = 0.0f;
         enemy->chaseVy = 0.0f;
+        enemy->dashing = false;
+        enemy->dashVx = 0.0f;
+        enemy->dashVy = 0.0f;
+        enemy->dashTicks = 0;
         enemy->knockbackVx = 0.0f;
         enemy->knockbackVy = 0.0f;
         enemy->knockbackTicks = 0;
     });
+
+    host.Bind("SetSpikeState", [this](loom::HostSelf self, int64_t state) {
+        SpikeTrap* trap = FindSpikeByInstance(self.id);
+        if (!trap) {
+            return;
+        }
+        if (state == 1) {
+            trap->phase = SpikePhase::Warning;
+        } else if (state == 2) {
+            trap->phase = SpikePhase::Active;
+        } else {
+            trap->phase = SpikePhase::Retracted;
+        }
+    });
+
+    host.Bind("LockDoors", [this]() {
+        if (currentRoomIndex_ >= 0 && static_cast<size_t>(currentRoomIndex_) < floor_.rooms.size()) {
+            floor_.rooms[static_cast<size_t>(currentRoomIndex_)].doorsLocked = true;
+        }
+    });
+
+    host.Bind("UnlockDoors", [this]() {
+        if (currentRoomIndex_ >= 0 && static_cast<size_t>(currentRoomIndex_) < floor_.rooms.size()) {
+            DungeonRoom& room = floor_.rooms[static_cast<size_t>(currentRoomIndex_)];
+            room.doorsLocked = false;
+            room.cleared = true;
+        }
+    });
+
+    host.Bind("SpawnRoomEnemies", [this]() {
+        if (currentRoomIndex_ < 0 || static_cast<size_t>(currentRoomIndex_) >= floor_.rooms.size()) {
+            return;
+        }
+        const DungeonRoom& room = floor_.rooms[static_cast<size_t>(currentRoomIndex_)];
+        static constexpr std::array<const char*, 3> kKinds = {"Slime", "SkeletonArcher", "SkeletonKnight"};
+        static constexpr std::array<int, 3> kHps = {3, 3, 5};
+        for (size_t i = 0; i < room.enemySpawns.size(); ++i) {
+            const TileCoord& pos = room.enemySpawns[i];
+            size_t pick = static_cast<size_t>((seed_ + static_cast<uint64_t>(currentRoomIndex_) * 7ULL + i) % 3ULL);
+            std::string scriptName = HasScript(kKinds[pick]) ? kKinds[pick] : "Enemy";
+            EnemySpawnDesc desc;
+            desc.scriptName = std::move(scriptName);
+            desc.x = static_cast<float>(pos.x) + 0.5f;
+            desc.y = static_cast<float>(pos.y) + 0.5f;
+            desc.hp = kHps[pick];
+            SpawnEnemy(desc);
+        }
+    });
+
+    host.Bind("AliveEnemyCount", [this]() -> int64_t { return static_cast<int64_t>(AliveEnemyCount()); });
 
     loom::HostFunction sendFn{
         "Send",
@@ -239,6 +307,40 @@ void World::RegisterHost() {
                 }
             });
     });
+
+    host.BindWait("WaitDash", [this](loom::HostSelf self, loom::Vec2 dir, double speed, int64_t durationTicks,
+                                     int64_t damage) -> loom::WaitResult<> {
+        Enemy* enemy = FindEnemyByInstance(self.id);
+        if (!enemy || enemy->dead || enemy->stunTicks > 0 || durationTicks <= 0 || speed <= 0.0) {
+            return loom::WaitResult<>::Done();
+        }
+        float len = std::sqrt(dir.x * dir.x + dir.y * dir.y);
+        if (len <= 1e-4f) {
+            return loom::WaitResult<>::Done();
+        }
+        float sp = static_cast<float>(speed);
+        enemy->dashing = true;
+        enemy->dashVx = (dir.x / len) * sp;
+        enemy->dashVy = (dir.y / len) * sp;
+        enemy->dashTicks = static_cast<int>(durationTicks);
+        enemy->dashDamage = std::max(1, static_cast<int>(damage));
+        enemy->dashHitPlayer = false;
+
+        int id = self.id;
+        return loom::WaitResult<>::Pending(
+            [this, id]() {
+                const Enemy* target = FindEnemyByInstance(id);
+                return !target || target->dead || !target->dashing || target->stunTicks > 0;
+            },
+            [this, id]() {
+                if (Enemy* target = FindEnemyByInstance(id)) {
+                    target->dashing = false;
+                    target->dashVx = 0.0f;
+                    target->dashVy = 0.0f;
+                    target->dashTicks = 0;
+                }
+            });
+    });
 }
 
 bool World::LoadRooms(const std::filesystem::path& dir, std::string& error) {
@@ -263,11 +365,20 @@ bool World::LoadRoomUnits(std::span<const RoomTemplateUnit> units, std::string& 
     return true;
 }
 
+bool World::HasScript(std::string_view name) const {
+    const auto* mod = runtime_.Module();
+    return mod && mod->FindScript(name) >= 0;
+}
+
 bool World::ReloadScripts(const std::filesystem::path& dir, std::string& error) {
     if (!runtime_.LoadDirectory(dir, error, kTickRate)) {
         return false;
     }
     ClearEnemies();
+    if (currentRoomIndex_ >= 0 && static_cast<size_t>(currentRoomIndex_) < floor_.rooms.size()) {
+        floor_.rooms[static_cast<size_t>(currentRoomIndex_)].doorsLocked = false;
+    }
+    EnterCurrentRoom();
     return true;
 }
 
@@ -337,6 +448,7 @@ void World::Reset() {
 
     std::string err;
     runtime_.ResetScheduler(&err);
+    EnterCurrentRoom();
 }
 
 void World::ApplyCurrentRoomSpawn() {
@@ -351,6 +463,40 @@ void World::ApplyCurrentRoomSpawn() {
     EnsurePlayerOutsideWalls();
 }
 
+void World::EnterCurrentRoom() {
+    auto* sched = runtime_.Scheduler();
+    if (!sched || currentRoomIndex_ < 0 || static_cast<size_t>(currentRoomIndex_) >= floor_.rooms.size()) {
+        return;
+    }
+    const DungeonRoom& room = floor_.rooms[static_cast<size_t>(currentRoomIndex_)];
+
+    if (!room.spikes.empty() && HasScript("SpikeTrap")) {
+        for (size_t i = 0; i < room.spikes.size(); ++i) {
+            const TileCoord& coord = room.spikes[i];
+            int delayTicks = static_cast<int>((i % 2) * (kTickRate / 2));
+            std::array<loom::FieldInit, 1> fields = {{{"_initialDelayTicks", loom::Value::Int(delayTicks)}}};
+            loom::SpawnResult spawned = sched->SpawnScript("SpikeTrap", fields);
+            if (!spawned.Ok()) {
+                continue;
+            }
+            int spikeIndex = static_cast<int>(spikeTraps_.size());
+            size_t inst = static_cast<size_t>(spawned.instance);
+            if (inst >= instanceToSpike_.size()) {
+                instanceToSpike_.resize(inst + 1, -1);
+            }
+            instanceToSpike_[inst] = spikeIndex;
+            spikeTraps_.push_back({spawned.instance, coord.x, coord.y, SpikePhase::Retracted});
+        }
+    }
+
+    if (room.type == RoomType::Combat && !room.cleared && HasScript("CombatRoom")) {
+        loom::SpawnResult spawned = sched->SpawnScript("CombatRoom", {});
+        if (spawned.Ok()) {
+            roomControllerInstance_ = spawned.instance;
+        }
+    }
+}
+
 void World::ClearEnemies() {
     if (auto* sched = runtime_.Scheduler()) {
         for (const Enemy& enemy : enemies_) {
@@ -358,9 +504,20 @@ void World::ClearEnemies() {
                 sched->Despawn(enemy.instance);
             }
         }
+        for (const SpikeTrap& trap : spikeTraps_) {
+            if (trap.instance >= 0 && sched->IsAlive(trap.instance)) {
+                sched->Despawn(trap.instance);
+            }
+        }
+        if (roomControllerInstance_ >= 0 && sched->IsAlive(roomControllerInstance_)) {
+            sched->Despawn(roomControllerInstance_);
+        }
     }
     enemies_.clear();
     instanceToEnemy_.clear();
+    spikeTraps_.clear();
+    instanceToSpike_.clear();
+    roomControllerInstance_ = -1;
     projectiles_.clear();
     hitstopTicks_ = 0;
 }
@@ -405,6 +562,19 @@ int World::SpawnEnemy(const EnemySpawnDesc& desc) {
     enemy.y = desc.y;
     enemy.hp = desc.hp;
     enemy.maxHp = desc.hp;
+    if (desc.scriptName == "Slime") {
+        enemy.kind = EnemyKind::Slime;
+        enemy.radius = 0.34f;
+    } else if (desc.scriptName == "SkeletonArcher") {
+        enemy.kind = EnemyKind::SkeletonArcher;
+        enemy.radius = 0.35f;
+    } else if (desc.scriptName == "SkeletonKnight") {
+        enemy.kind = EnemyKind::SkeletonKnight;
+        enemy.radius = 0.42f;
+    } else {
+        enemy.kind = EnemyKind::Generic;
+        enemy.radius = 0.38f;
+    }
 
     if (auto* sched = runtime_.Scheduler()) {
         loom::SpawnResult spawned = sched->SpawnScript(desc.scriptName, desc.fields);
@@ -462,6 +632,55 @@ const Enemy* World::FindEnemyByInstance(int instance) const {
     return &enemies_[static_cast<size_t>(index)];
 }
 
+SpikeTrap* World::FindSpikeByInstance(int instance) {
+    if (instance < 0) {
+        return nullptr;
+    }
+    size_t inst = static_cast<size_t>(instance);
+    if (inst >= instanceToSpike_.size()) {
+        return nullptr;
+    }
+    int index = instanceToSpike_[inst];
+    if (index < 0 || static_cast<size_t>(index) >= spikeTraps_.size()) {
+        return nullptr;
+    }
+    return &spikeTraps_[static_cast<size_t>(index)];
+}
+
+const SpikeTrap* World::FindSpikeByInstance(int instance) const {
+    if (instance < 0) {
+        return nullptr;
+    }
+    size_t inst = static_cast<size_t>(instance);
+    if (inst >= instanceToSpike_.size()) {
+        return nullptr;
+    }
+    int index = instanceToSpike_[inst];
+    if (index < 0 || static_cast<size_t>(index) >= spikeTraps_.size()) {
+        return nullptr;
+    }
+    return &spikeTraps_[static_cast<size_t>(index)];
+}
+
+SpikePhase World::SpikePhaseAt(int tx, int ty) const {
+    for (const SpikeTrap& trap : spikeTraps_) {
+        if (trap.tx == tx && trap.ty == ty) {
+            return trap.phase;
+        }
+    }
+    return SpikePhase::Retracted;
+}
+
+int World::AliveEnemyCount() const {
+    int count = 0;
+    for (const Enemy& enemy : enemies_) {
+        if (!enemy.dead) {
+            count++;
+        }
+    }
+    return count;
+}
+
 Enemy* World::FindEnemyByHandle(loom::ObjectHandle handle) {
     auto* sched = runtime_.Scheduler();
     if (!sched) {
@@ -485,6 +704,7 @@ void World::Step(const Input& input) {
             transition_.active = false;
             player_.x = transition_.toX;
             player_.y = transition_.toY;
+            EnterCurrentRoom();
         }
         tick_++;
         return;
@@ -601,11 +821,39 @@ void World::Step(const Input& input) {
             continue;
         }
         if (enemy.knockbackTicks > 0) {
+            enemy.dashing = false;
+            enemy.dashTicks = 0;
             StepKnockback(enemy.x, enemy.y, enemy.radius, enemy.knockbackVx, enemy.knockbackVy, enemy.knockbackTicks,
                           /*blockDoors=*/true);
             continue;
         }
         if (enemy.stunTicks > 0) {
+            enemy.dashing = false;
+            enemy.dashTicks = 0;
+            continue;
+        }
+        if (enemy.dashing) {
+            float prevX = enemy.x;
+            float prevY = enemy.y;
+            TryMove(enemy.x, enemy.y, enemy.radius, enemy.dashVx * kDt, enemy.dashVy * kDt, /*blockDoors=*/true);
+            if (!enemy.dashHitPlayer && player_.hp > 0 &&
+                Distance(enemy.x, enemy.y, player_.x, player_.y) <= enemy.radius + player_.radius + 0.1f) {
+                IncomingHitResult res = ResolvePlayerIncomingHit(
+                    &enemy, enemy.x - player_.x, enemy.y - player_.y, enemy.dashVx, enemy.dashVy, enemy.dashDamage);
+                if (res == IncomingHitResult::Parried || res == IncomingHitResult::Hit ||
+                    res == IncomingHitResult::Guarded) {
+                    enemy.dashHitPlayer = true;
+                    enemy.dashing = false;
+                    enemy.dashTicks = 0;
+                }
+            }
+            if (enemy.dashing) {
+                enemy.dashTicks--;
+                if (enemy.dashTicks <= 0 || Distance(prevX, prevY, enemy.x, enemy.y) < 1e-4f) {
+                    enemy.dashing = false;
+                    enemy.dashTicks = 0;
+                }
+            }
             continue;
         }
         if (enemy.hasMoveTarget) {
@@ -631,7 +879,37 @@ void World::Step(const Input& input) {
         }
     }
 
+    // 7. 가시 함정 피격 판정
+    UpdateSpikeTraps();
+
     tick_++;
+}
+
+void World::UpdateSpikeTraps() {
+    if (player_.hp <= 0 || player_.invulnTicks > 0) {
+        return;
+    }
+    for (const SpikeTrap& trap : spikeTraps_) {
+        if (trap.phase != SpikePhase::Active) {
+            continue;
+        }
+        float minX = static_cast<float>(trap.tx) + 0.15f;
+        float maxX = static_cast<float>(trap.tx) + 0.85f;
+        float minY = static_cast<float>(trap.ty) + 0.15f;
+        float maxY = static_cast<float>(trap.ty) + 0.85f;
+        float closestX = std::clamp(player_.x, minX, maxX);
+        float closestY = std::clamp(player_.y, minY, maxY);
+        float dx = player_.x - closestX;
+        float dy = player_.y - closestY;
+        if (dx * dx + dy * dy < player_.radius * player_.radius) {
+            player_.hp = std::max(0, player_.hp - 1);
+            player_.hurtFlashTicks = kHurtFlashTicks;
+            player_.invulnTicks = kPlayerInvulnTicks;
+            ApplyPlayerKnockback(dx, dy, kHurtKnockbackSpeed * 0.7f);
+            hitstopTicks_ = std::max(hitstopTicks_, kPlayerHurtHitstopTicks);
+            return;
+        }
+    }
 }
 
 void World::PerformPlayerAttack() {
@@ -868,7 +1146,7 @@ void World::StepKnockback(float& x, float& y, float radius, float& vx, float& vy
 
 void World::TryStartRoomTransition() {
     const DungeonRoom& room = CurrentRoom();
-    if (!room.cleared) {
+    if (room.doorsLocked) {
         return;
     }
 
@@ -978,7 +1256,7 @@ bool World::IsRoomWall(int roomIndex, int tx, int ty) const {
     }
     const DungeonRoom& room = floor_.rooms[static_cast<size_t>(roomIndex)];
     if (room.TileAt(tx, ty) == TileKind::Door) {
-        return !room.cleared;
+        return room.doorsLocked;
     }
     return room.IsWall(tx, ty);
 }

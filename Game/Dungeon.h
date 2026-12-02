@@ -78,6 +78,7 @@ struct DungeonRoom {
     bool visited = false;
     bool discovered = false;
     bool cleared = true;
+    bool doorsLocked = false;
 
     TileKind TileAt(int tx, int ty) const;
     bool HasDoor(Direction dir) const { return neighbors[static_cast<size_t>(dir)] >= 0; }

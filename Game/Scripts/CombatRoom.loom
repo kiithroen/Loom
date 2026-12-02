@@ -1,0 +1,28 @@
+script CombatRoom
+{
+    initial state Intro
+    {
+        enter
+        {
+            LockDoors();
+            wait 0.25s;
+            SpawnRoomEnemies();
+            go Active;
+        }
+    }
+
+    state Active
+    {
+        enter
+        {
+            wait until AliveEnemyCount() == 0;
+            wait 0.2s;
+            UnlockDoors();
+            go Cleared;
+        }
+    }
+
+    state Cleared
+    {
+    }
+}
