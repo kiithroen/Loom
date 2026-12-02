@@ -77,6 +77,12 @@ std::string DumpRun(std::string_view source, bool* hadError = nullptr, const Com
 // loom ticks: DumpRun 과 같되 줄마다 그 줄을 찍은 틱을 붙이고("[30] int 1"), 끝난 틱을 "[n] 끝" 으로 찍는다
 std::string DumpTicks(std::string_view source, bool* hadError = nullptr, const CompileOptions& options = {});
 
+// 위 셋과 같되 컴파일한 모듈을 바이트코드로 직렬화했다가 다시 읽어(번호 검증 포함) 그것으로 디스어셈블·실행한다
+std::string DumpDisassemblyBytecode(std::string_view source, bool* hadError = nullptr,
+                                    const CompileOptions& options = {});
+std::string DumpRunBytecode(std::string_view source, bool* hadError = nullptr, const CompileOptions& options = {});
+std::string DumpTicksBytecode(std::string_view source, bool* hadError = nullptr, const CompileOptions& options = {});
+
 // 다중 파일 컴파일·실행용 덤프
 std::string DumpDisassemblyUnits(std::span<const SourceUnit> units, bool* hadError = nullptr,
                                  const CompileOptions& options = {});

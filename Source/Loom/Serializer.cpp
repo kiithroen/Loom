@@ -2,6 +2,7 @@
 
 #include <cstring>
 #include <format>
+#include <optional>
 #include <unordered_map>
 
 namespace loom {
@@ -153,6 +154,14 @@ public:
         return true;
     }
 
+    // 개수를 읽고, 항목 하나가 적어도 minBytes 바이트라면 남은 바이트에 다 들어가는지 본다(손상된 개수로 큰 메모리를 잡지 않게)
+    bool ReadCount(uint32_t& count, size_t minBytes) {
+        if (!ReadU32(count)) {
+            return false;
+        }
+        return static_cast<uint64_t>(count) * minBytes <= bytes_.size() - pos_;
+    }
+
     bool AtEnd() const { return pos_ == bytes_.size(); }
 
 private:
@@ -294,7 +303,7 @@ bool ReadStateInfo(Reader& r, StateInfo& state) {
         return false;
     }
     uint32_t onCount = 0;
-    if (!r.ReadU32(onCount)) {
+    if (!r.ReadCount(onCount, 4)) {
         return false;
     }
     state.on.resize(onCount);
@@ -304,6 +313,220 @@ bool ReadStateInfo(Reader& r, StateInfo& state) {
         }
     }
     return true;
+}
+
+// 항목 하나의 최소 바이트 수(ReadCount 의 상한 계산)
+constexpr size_t kMinString = 4;
+constexpr size_t kMinValue = 1;
+constexpr size_t kMinFunction = 4 + 4 + 1 + 4 + 4 + 4 + 4;  // 이름, numParams, kind, script, maxRegisters, 코드 수, 상수 수
+constexpr size_t kMinInstruction = 4 + 12;                    // 명령 + 소스 위치
+constexpr size_t kMinField = 4 + 1 + kMinValue;
+constexpr size_t kMinState = 4 + 4 * 3 + 4;
+constexpr size_t kMinEvent = 4 + 4;
+constexpr size_t kMinScript = 4 + 4 + 4 + 4 + kMinState + 4 + 4;
+constexpr size_t kMinArray = 4 + 1 + 4;
+
+#define LOOM_OP_COUNT(name, text, format) +1
+constexpr int kOpCount = 0 LOOM_OPCODES(LOOM_OP_COUNT);
+#undef LOOM_OP_COUNT
+
+bool HandlerInRange(int handler, const Module& m) {
+    return handler >= -1 && handler < static_cast<int>(m.functions.size());
+}
+
+std::optional<std::string> ValidateState(const StateInfo& state, const ScriptInfo& script, const Module& m) {
+    if (!HandlerInRange(state.enter, m) || !HandlerInRange(state.exit, m) || !HandlerInRange(state.update, m)) {
+        return std::format("{} 스크립트의 {} 상태가 없는 핸들러를 가리킨다", script.name, state.name);
+    }
+    if (state.on.size() != script.events.size()) {
+        return std::format("{} 스크립트의 {} 상태의 이벤트 핸들러 수가 이벤트 수와 다르다", script.name, state.name);
+    }
+    for (int handler : state.on) {
+        if (!HandlerInRange(handler, m)) {
+            return std::format("{} 스크립트의 {} 상태가 없는 이벤트 핸들러를 가리킨다", script.name, state.name);
+        }
+    }
+    return std::nullopt;
+}
+
+// 함수 하나의 명령이 가리키는 레지스터·상수·함수·필드·상태·시그널·배열 번호와 점프 대상이 범위 안인지 본다.
+// VM 은 컴파일러가 만든 코드를 믿고 검사 없이 돌리므로, 바이트코드에서 읽은 함수는 여기서 걸러 낸다
+std::optional<std::string> ValidateFunction(const Proto& fn, const Module& m) {
+    const int regs = fn.maxRegisters;
+    const int codeSize = static_cast<int>(fn.code.size());
+    const ScriptInfo* script = fn.script >= 0 ? &m.scripts[fn.script] : nullptr;
+    auto bad = [&](int pc, std::string_view what) {
+        return std::format("{} 함수의 {} 번 명령이 잘못되었다({})", fn.name, pc, what);
+    };
+    auto reg = [&](int r) { return r >= 0 && r < regs; };
+    auto jumpOk = [&](int pc, int sbx) {
+        int target = pc + 1 + sbx;
+        return target >= 0 && target < codeSize;
+    };
+    auto function = [&](int index) -> const Proto* {
+        return index < static_cast<int>(m.functions.size()) ? m.functions[index].get() : nullptr;
+    };
+
+    for (int pc = 0; pc < codeSize; pc++) {
+        Instruction i = fn.code[pc];
+        if ((i & 0xFF) >= static_cast<uint32_t>(kOpCount)) {
+            return bad(pc, "모르는 명령");
+        }
+        Op op = GetOp(i);
+        int a = GetA(i);
+        int b = GetB(i);
+        int c = GetC(i);
+        int bx = GetBx(i);
+        switch (op) {
+            case Op::LoadNil:
+            case Op::LoadBool:
+            case Op::Self:
+            case Op::Wait:
+            case Op::Return:
+                if (!reg(a)) return bad(pc, "레지스터");
+                break;
+            case Op::Move:
+            case Op::NegI:
+            case Op::NegF:
+            case Op::Not:
+            case Op::ToFloat:
+            case Op::GetX:
+            case Op::GetY:
+            case Op::GetZ:
+            case Op::GetW:
+            case Op::NegV:
+                if (!reg(a) || !reg(b)) return bad(pc, "레지스터");
+                break;
+            case Op::MakeVec3:
+                if (!reg(a) || !reg(b) || !reg(b + 2)) return bad(pc, "레지스터");
+                break;
+            case Op::MakeVec4:
+            case Op::MakeQuat:
+            case Op::MakeColor:
+                if (!reg(a) || !reg(b) || !reg(b + 3)) return bad(pc, "레지스터");
+                break;
+            case Op::LoadK:
+                if (!reg(a)) return bad(pc, "레지스터");
+                if (bx >= static_cast<int>(fn.constants.size())) return bad(pc, "상수 번호");
+                break;
+            case Op::Jmp:
+                if (!jumpOk(pc, GetSBx(i))) return bad(pc, "점프 대상");
+                break;
+            case Op::JmpF:
+            case Op::JmpT:
+                if (!reg(a)) return bad(pc, "레지스터");
+                if (!jumpOk(pc, GetSBx(i))) return bad(pc, "점프 대상");
+                break;
+            case Op::Call: {
+                const Proto* callee = function(bx);
+                if (!callee) return bad(pc, "함수 번호");
+                if (!reg(a) || a + callee->numParams > regs) return bad(pc, "레지스터");
+                break;
+            }
+            case Op::Track: {
+                const Proto* callee = function(bx);
+                if (!callee) return bad(pc, "함수 번호");
+                if (a > regs || a > callee->maxRegisters) return bad(pc, "넘기는 변수 수");
+                break;
+            }
+            case Op::Watch: {
+                const Proto* condition = function(bx);
+                if (!condition) return bad(pc, "함수 번호");
+                if (a > regs || a > condition->maxRegisters) return bad(pc, "넘기는 변수 수");
+                if (pc + 1 >= codeSize || GetOp(fn.code[pc + 1]) != Op::Jmp ||
+                    !jumpOk(pc + 1, GetSBx(fn.code[pc + 1]))) {
+                    return bad(pc, "끊겼을 때 갈 곳");
+                }
+                break;
+            }
+            case Op::Join:
+            case Op::Unwatch: break;
+            case Op::GetF:
+                if (!script || !reg(a) || b >= static_cast<int>(script->fields.size())) return bad(pc, "필드");
+                break;
+            case Op::SetF:
+                if (!script || !reg(b) || a >= static_cast<int>(script->fields.size())) return bad(pc, "필드");
+                break;
+            case Op::Go:
+                if (!script || bx >= static_cast<int>(script->states.size())) return bad(pc, "상태 번호");
+                break;
+            case Op::IsState:
+                if (!script || !reg(a) || bx >= static_cast<int>(script->states.size())) return bad(pc, "상태 번호");
+                break;
+            case Op::Emit:
+            case Op::WaitSignal:
+                if (!script || bx >= static_cast<int>(script->signals.size())) return bad(pc, "시그널 번호");
+                break;
+            case Op::CallHost:
+                if (!reg(a)) return bad(pc, "레지스터");
+                if (bx >= static_cast<int>(m.hostNames.size())) return bad(pc, "호스트 함수 번호");
+                break;
+            case Op::CallHostV:
+                if (!reg(a)) return bad(pc, "레지스터");
+                if (bx >= static_cast<int>(m.hostNames.size())) return bad(pc, "호스트 함수 번호");
+                if (pc + 1 >= codeSize || a + static_cast<int64_t>(fn.code[pc + 1]) > regs) {
+                    return bad(pc, "인자 수");
+                }
+                pc++;  // 다음 워드는 인자 수다
+                break;
+            case Op::LoadElem:
+                if (!reg(a)) return bad(pc, "레지스터");
+                if (bx >= static_cast<int>(m.arrays.size())) return bad(pc, "배열 번호");
+                break;
+            default:  // ABC: 결과와 두 피연산자 모두 레지스터
+                if (!reg(a) || !reg(b) || !reg(c)) return bad(pc, "레지스터");
+                break;
+        }
+    }
+    if (codeSize == 0 || GetOp(fn.code.back()) != Op::Return) {
+        return std::format("{} 함수가 RETURN 으로 끝나지 않는다", fn.name);
+    }
+    return std::nullopt;
+}
+
+// 읽은 모듈의 번호들이 서로 맞는지 본다. 틀리면 그 이유
+std::optional<std::string> ValidateModule(const Module& m) {
+    if (m.functions.empty()) {
+        return "함수가 하나도 없다(main 이 있어야 한다)";
+    }
+    for (const auto& fn : m.functions) {
+        if (fn->numParams < 0 || fn->maxRegisters < fn->numParams || fn->maxRegisters > kMaxRegisters) {
+            return std::format("{} 함수의 레지스터 수가 잘못되었다", fn->name);
+        }
+        if (fn->script < -1 || fn->script >= static_cast<int>(m.scripts.size())) {
+            return std::format("{} 함수가 없는 스크립트를 가리킨다", fn->name);
+        }
+        for (const SourcePos& pos : fn->positions) {
+            if (pos.file < -1 || pos.file >= static_cast<int>(m.files.size())) {
+                return std::format("{} 함수의 소스 위치가 없는 파일을 가리킨다", fn->name);
+            }
+        }
+    }
+    for (const ScriptInfo& script : m.scripts) {
+        if (script.initial < -1 || script.initial >= static_cast<int>(script.states.size()) ||
+            (script.initial < 0 && !script.states.empty())) {
+            return std::format("{} 스크립트의 처음 상태가 잘못되었다", script.name);
+        }
+        for (const FieldInfo& field : script.fields) {
+            if (field.initial.type != field.type) {
+                return std::format("{} 스크립트의 {} 필드 초기값 타입이 필드 타입과 다르다", script.name, field.name);
+            }
+        }
+        for (const StateInfo& state : script.states) {
+            if (auto error = ValidateState(state, script, m)) {
+                return error;
+            }
+        }
+        if (auto error = ValidateState(script.any, script, m)) {
+            return error;
+        }
+    }
+    for (const auto& fn : m.functions) {
+        if (auto error = ValidateFunction(*fn, m)) {
+            return error;
+        }
+    }
+    return std::nullopt;
 }
 
 }  // namespace
@@ -443,7 +666,7 @@ DeserializeResult DeserializeModule(std::span<const uint8_t> bytes, StringPool& 
     }
 
     uint32_t strCount = 0;
-    if (!r.ReadU32(strCount)) {
+    if (!r.ReadCount(strCount, kMinString)) {
         return fail("문자열 테이블을 읽을 수 없다");
     }
     std::vector<StringId> stringTable;
@@ -459,7 +682,7 @@ DeserializeResult DeserializeModule(std::span<const uint8_t> bytes, StringPool& 
     auto mod = std::make_unique<Module>();
 
     uint32_t hostCount = 0;
-    if (!r.ReadU32(hostCount)) {
+    if (!r.ReadCount(hostCount, kMinString)) {
         return fail("호스트 이름 목록을 읽을 수 없다");
     }
     mod->hostNames.resize(hostCount);
@@ -470,7 +693,7 @@ DeserializeResult DeserializeModule(std::span<const uint8_t> bytes, StringPool& 
     }
 
     uint32_t fileCount = 0;
-    if (!r.ReadU32(fileCount)) {
+    if (!r.ReadCount(fileCount, kMinString)) {
         return fail("파일 목록을 읽을 수 없다");
     }
     mod->files.resize(fileCount);
@@ -481,7 +704,7 @@ DeserializeResult DeserializeModule(std::span<const uint8_t> bytes, StringPool& 
     }
 
     uint32_t fnCount = 0;
-    if (!r.ReadU32(fnCount)) {
+    if (!r.ReadCount(fnCount, kMinFunction)) {
         return fail("함수 목록을 읽을 수 없다");
     }
     mod->functions.reserve(fnCount);
@@ -496,7 +719,7 @@ DeserializeResult DeserializeModule(std::span<const uint8_t> bytes, StringPool& 
         fn->kind = static_cast<ProtoKind>(kind);
 
         uint32_t codeCount = 0;
-        if (!r.ReadU32(codeCount)) {
+        if (!r.ReadCount(codeCount, kMinInstruction)) {
             return fail("함수 코드 길이를 읽을 수 없다");
         }
         fn->code.resize(codeCount);
@@ -514,7 +737,7 @@ DeserializeResult DeserializeModule(std::span<const uint8_t> bytes, StringPool& 
         }
 
         uint32_t constCount = 0;
-        if (!r.ReadU32(constCount)) {
+        if (!r.ReadCount(constCount, kMinValue)) {
             return fail("상수 테이블을 읽을 수 없다");
         }
         fn->constants.resize(constCount);
@@ -527,7 +750,7 @@ DeserializeResult DeserializeModule(std::span<const uint8_t> bytes, StringPool& 
     }
 
     uint32_t scriptCount = 0;
-    if (!r.ReadU32(scriptCount)) {
+    if (!r.ReadCount(scriptCount, kMinScript)) {
         return fail("스크립트 목록을 읽을 수 없다");
     }
     mod->scripts.resize(scriptCount);
@@ -538,7 +761,7 @@ DeserializeResult DeserializeModule(std::span<const uint8_t> bytes, StringPool& 
         }
 
         uint32_t fieldCount = 0;
-        if (!r.ReadU32(fieldCount)) {
+        if (!r.ReadCount(fieldCount, kMinField)) {
             return fail("필드 목록을 읽을 수 없다");
         }
         script.fields.resize(fieldCount);
@@ -553,7 +776,7 @@ DeserializeResult DeserializeModule(std::span<const uint8_t> bytes, StringPool& 
         }
 
         uint32_t stateCount = 0;
-        if (!r.ReadU32(stateCount)) {
+        if (!r.ReadCount(stateCount, kMinState)) {
             return fail("상태 목록을 읽을 수 없다");
         }
         script.states.resize(stateCount);
@@ -567,7 +790,7 @@ DeserializeResult DeserializeModule(std::span<const uint8_t> bytes, StringPool& 
         }
 
         uint32_t eventCount = 0;
-        if (!r.ReadU32(eventCount)) {
+        if (!r.ReadCount(eventCount, kMinEvent)) {
             return fail("이벤트 목록을 읽을 수 없다");
         }
         script.events.resize(eventCount);
@@ -576,7 +799,7 @@ DeserializeResult DeserializeModule(std::span<const uint8_t> bytes, StringPool& 
                 return fail("이벤트 이름이 손상되었다");
             }
             uint32_t paramCount = 0;
-            if (!r.ReadU32(paramCount)) {
+            if (!r.ReadCount(paramCount, 1)) {
                 return fail("이벤트 인자 목록을 읽을 수 없다");
             }
             script.events[e].params.resize(paramCount);
@@ -590,7 +813,7 @@ DeserializeResult DeserializeModule(std::span<const uint8_t> bytes, StringPool& 
         }
 
         uint32_t signalCount = 0;
-        if (!r.ReadU32(signalCount)) {
+        if (!r.ReadCount(signalCount, kMinString)) {
             return fail("시그널 목록을 읽을 수 없다");
         }
         script.signals.resize(signalCount);
@@ -602,7 +825,7 @@ DeserializeResult DeserializeModule(std::span<const uint8_t> bytes, StringPool& 
     }
 
     uint32_t arrayCount = 0;
-    if (!r.ReadU32(arrayCount)) {
+    if (!r.ReadCount(arrayCount, kMinArray)) {
         return fail("상수 배열 목록을 읽을 수 없다");
     }
     mod->arrays.resize(arrayCount);
@@ -617,7 +840,7 @@ DeserializeResult DeserializeModule(std::span<const uint8_t> bytes, StringPool& 
         }
         arr.elementType = static_cast<ValueType>(et);
         uint32_t elemCount = 0;
-        if (!r.ReadU32(elemCount)) {
+        if (!r.ReadCount(elemCount, kMinValue)) {
             return fail("상수 배열 길이를 읽을 수 없다");
         }
         arr.elements.resize(elemCount);
@@ -630,6 +853,9 @@ DeserializeResult DeserializeModule(std::span<const uint8_t> bytes, StringPool& 
 
     if (!r.AtEnd()) {
         return fail("바이트코드 끝에 알 수 없는 데이터가 남았다");
+    }
+    if (std::optional<std::string> error = ValidateModule(*mod)) {
+        return fail(std::move(*error));
     }
     return {std::move(mod), {}};
 }

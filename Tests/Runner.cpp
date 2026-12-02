@@ -1211,6 +1211,14 @@ int Run(int argc, char** argv) {
         {"Vm", ".out", [](const std::string& source) { return loom::DumpRun(source); }, "Vm(접기)", false},
         // 틱이 흐르는 실행. 줄마다 그 줄을 찍은 틱이 붙는다
         {"Tracks", ".out", [](const std::string& source) { return loom::DumpTicks(source); }},
+        // 같은 기대 파일을 바이트코드 왕복(직렬화 → 역직렬화 검증)을 거친 모듈로 다시 확인한다.
+        // 컴파일러가 낸 모든 모듈이 역직렬화 검증을 통과하고, 읽은 모듈이 같은 코드·같은 실행 결과를 내야 한다
+        {"Compiler", ".dis", [](const std::string& source) { return loom::DumpDisassemblyBytecode(source); },
+         "Compiler(바이트코드)", false},
+        {"Vm", ".out", [](const std::string& source) { return loom::DumpRunBytecode(source, nullptr, NoFold()); },
+         "Vm(바이트코드)", false},
+        {"Tracks", ".out", [](const std::string& source) { return loom::DumpTicksBytecode(source); },
+         "Tracks(바이트코드)", false},
     };
 
     int passed = 0;
@@ -1469,6 +1477,40 @@ script Bot {
         std::vector<uint8_t> truncated(bytes.begin(), bytes.begin() + bytes.size() / 2);
         if (loom::DeserializeModule(truncated, runtimeStrings).Ok()) {
             reason = "잘린 바이트코드를 거부하지 않았다";
+            return false;
+        }
+        // 문자열 개수(매직·버전 뒤 8번 바이트)가 남은 바이트보다 크면 거부한다
+        std::vector<uint8_t> hugeCount = bytes;
+        std::fill(hugeCount.begin() + 8, hugeCount.begin() + 12, uint8_t{0xFF});
+        if (loom::DeserializeModule(hugeCount, runtimeStrings).Ok()) {
+            reason = "터무니없는 개수를 거부하지 않았다";
+            return false;
+        }
+        // 형식은 맞지만 번호가 범위를 벗어난 모듈은 검증에서 거부한다
+        auto expectRejected = [&](const char* what, auto mutate) {
+            loom::DeserializeResult copy = loom::DeserializeModule(bytes, runtimeStrings);
+            mutate(*copy.module);
+            std::vector<uint8_t> broken = loom::SerializeModule(*copy.module, runtimeStrings);
+            if (loom::DeserializeModule(broken, runtimeStrings).Ok()) {
+                reason = std::string(what) + " 를 거부하지 않았다";
+                return false;
+            }
+            return true;
+        };
+        if (!expectRejected("범위 밖 상수 번호", [](loom::Module& m) {
+                m.functions[0]->code.insert(m.functions[0]->code.begin(), loom::EncodeABx(loom::Op::LoadK, 0, 9999));
+                m.functions[0]->positions.insert(m.functions[0]->positions.begin(), m.functions[0]->positions[0]);
+            }) ||
+            !expectRejected("범위 밖 레지스터", [](loom::Module& m) {
+                m.functions[0]->code.insert(m.functions[0]->code.begin(), loom::EncodeABC(loom::Op::Move, 255, 0, 0));
+                m.functions[0]->positions.insert(m.functions[0]->positions.begin(), m.functions[0]->positions[0]);
+            }) ||
+            !expectRejected("범위 밖 점프", [](loom::Module& m) {
+                m.functions[0]->code.insert(m.functions[0]->code.begin(), loom::EncodeAsBx(loom::Op::Jmp, 0, 30000));
+                m.functions[0]->positions.insert(m.functions[0]->positions.begin(), m.functions[0]->positions[0]);
+            }) ||
+            !expectRejected("없는 핸들러 번호", [](loom::Module& m) { m.scripts[0].states[0].enter = 9999; }) ||
+            !expectRejected("없는 처음 상태", [](loom::Module& m) { m.scripts[0].initial = 7; })) {
             return false;
         }
         return true;

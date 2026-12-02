@@ -9,6 +9,7 @@
 #include "Loom/Lexer.h"
 #include "Loom/Parser.h"
 #include "Loom/Scheduler.h"
+#include "Loom/Serializer.h"
 #include "Loom/StdLib.h"
 #include "Loom/Vm.h"
 
@@ -147,6 +148,54 @@ std::unique_ptr<Module> BuildUnits(std::span<const SourceUnit> units, StringPool
         AppendDiagnostic(out, d);
     }
     return std::move(compiled.module);
+}
+
+// 바이트코드로 직렬화했다가 다시 읽는다(읽을 때 번호 검증을 거친다). 실패하면 out 에 찍고 nullptr
+std::unique_ptr<Module> RoundTrip(std::unique_ptr<Module> module, StringPool& strings, std::string& out) {
+    if (!module) {
+        return nullptr;
+    }
+    std::vector<uint8_t> bytes = SerializeModule(*module, strings);
+    DeserializeResult loaded = DeserializeModule(bytes, strings);
+    if (!loaded.Ok()) {
+        out += "바이트코드 오류: " + loaded.error + "\n";
+        return nullptr;
+    }
+    return std::move(loaded.module);
+}
+
+std::string Disassembly(std::string_view source, bool* hadError, const CompileOptions& options, bool viaBytecode) {
+    StringPool strings;
+    std::string out;
+    Host host = MakeHost(nullptr);
+    std::unique_ptr<Module> module = Build(source, strings, host, out, options);
+    if (viaBytecode) {
+        module = RoundTrip(std::move(module), strings, out);
+    }
+    if (module) {
+        out += Disassemble(*module, strings);
+    }
+    if (hadError) {
+        *hadError = !module;
+    }
+    return out;
+}
+
+std::string Run(std::string_view source, bool* hadError, const CompileOptions& options, bool ticks, bool viaBytecode) {
+    StringPool strings;
+    std::string out;
+    int64_t clock = 0;
+    FakeWorld world;
+    Host host = MakeHost(&out, ticks ? &clock : nullptr, &world);
+    std::unique_ptr<Module> module = Build(source, strings, host, out, options);
+    if (viaBytecode) {
+        module = RoundTrip(std::move(module), strings, out);
+    }
+    bool failed = !module || !RunProgram(*module, host, strings, world, out, clock, ticks);
+    if (hadError) {
+        *hadError = failed;
+    }
+    return out;
 }
 
 }  // namespace
@@ -431,45 +480,27 @@ std::string DumpAst(std::string_view source, bool* hadError) {
 }
 
 std::string DumpDisassembly(std::string_view source, bool* hadError, const CompileOptions& options) {
-    StringPool strings;
-    std::string out;
-    Host host = MakeHost(nullptr);
-    std::unique_ptr<Module> module = Build(source, strings, host, out, options);
-    if (module) {
-        out += Disassemble(*module, strings);
-    }
-    if (hadError) {
-        *hadError = !module;
-    }
-    return out;
+    return Disassembly(source, hadError, options, false);
 }
 
 std::string DumpRun(std::string_view source, bool* hadError, const CompileOptions& options) {
-    StringPool strings;
-    std::string out;
-    int64_t clock = 0;
-    FakeWorld world;
-    Host host = MakeHost(&out, nullptr, &world);
-    std::unique_ptr<Module> module = Build(source, strings, host, out, options);
-    bool failed = !module || !RunProgram(*module, host, strings, world, out, clock, false);
-    if (hadError) {
-        *hadError = failed;
-    }
-    return out;
+    return Run(source, hadError, options, false, false);
 }
 
 std::string DumpTicks(std::string_view source, bool* hadError, const CompileOptions& options) {
-    StringPool strings;
-    std::string out;
-    int64_t clock = 0;
-    FakeWorld world;
-    Host host = MakeHost(&out, &clock, &world);
-    std::unique_ptr<Module> module = Build(source, strings, host, out, options);
-    bool failed = !module || !RunProgram(*module, host, strings, world, out, clock, true);
-    if (hadError) {
-        *hadError = failed;
-    }
-    return out;
+    return Run(source, hadError, options, true, false);
+}
+
+std::string DumpDisassemblyBytecode(std::string_view source, bool* hadError, const CompileOptions& options) {
+    return Disassembly(source, hadError, options, true);
+}
+
+std::string DumpRunBytecode(std::string_view source, bool* hadError, const CompileOptions& options) {
+    return Run(source, hadError, options, false, true);
+}
+
+std::string DumpTicksBytecode(std::string_view source, bool* hadError, const CompileOptions& options) {
+    return Run(source, hadError, options, true, true);
 }
 
 std::string DumpDisassemblyUnits(std::span<const SourceUnit> units, bool* hadError, const CompileOptions& options) {
