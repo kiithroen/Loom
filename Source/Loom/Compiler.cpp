@@ -199,6 +199,7 @@ struct ScriptContext {
     std::vector<FieldContext> fields;
     std::vector<const Stmt*> states;
     std::vector<std::string_view> signals;
+    std::vector<const Stmt*> handlers;  // 스크립트 바로 아래의 update·on 핸들러(모든 상태에 붙는다)
 };
 
 // 함수들이 같이 쓰는 것. 진단도 한 곳에 모아 마지막에 소스 순서로 정렬한다
@@ -373,11 +374,12 @@ public:
     }
 
     // 핸들러 하나(enter, exit, update). 본문은 맨 바깥 문장처럼 컴파일한다(track 블록과 합류). exit·update 는 멈출 수 없고, exit 는 go 할 수 없다
-    std::unique_ptr<Proto> CompileHandler(const ScriptContext& script, const Stmt& state, const Stmt& handler) {
+    // state 가 nullptr 이면 스크립트 바로 아래(모든 상태에 붙는) 핸들러다. 이름은 "스크립트.상태.핸들러", 그것은 "스크립트.핸들러"
+    std::unique_ptr<Proto> CompileHandler(const ScriptContext& script, const Stmt* state, const Stmt& handler) {
         TokenKind kind = handler.token.kind;
-        proto_->name = kind == TokenKind::KwOn
-                           ? std::format("{}.{}.on {}", script.name, state.name.text, handler.name.text)
-                           : std::format("{}.{}.{}", script.name, state.name.text, handler.token.text);
+        std::string owner = state ? std::format("{}.{}", script.name, state->name.text) : std::string(script.name);
+        proto_->name = kind == TokenKind::KwOn ? std::format("{}.on {}", owner, handler.name.text)
+                                               : std::format("{}.{}", owner, handler.token.text);
         proto_->kind = ProtoKind::Handler;
         proto_->script = script.index;
         script_ = &script;
@@ -1808,6 +1810,8 @@ static void CollectScript(ModuleContext& context, const Stmt& decl) {
             } else {
                 script.signals.push_back(name.text);
             }
+        } else if (member->kind == StmtKind::Handler) {
+            script.handlers.push_back(member.get());
         } else if (member->kind == StmtKind::State) {
             bool duplicate = false;
             for (const Stmt* state : script.states) {
@@ -1858,6 +1862,35 @@ static void CompileScripts(ModuleContext& context, Module& module) {
             Value initial = Compiler(context, nullptr).FieldInitial(field);
             info.fields.push_back({std::string(field.name), ToValueType(field.type), initial});
         }
+        // 핸들러 하나를 컴파일해 그 상태(state 가 nullptr 이면 모든 상태에 붙는 칸)의 자리에 넣는다
+        auto addHandler = [&](StateInfo& slots, const Stmt* state, const Stmt& handler) {
+            TokenKind kind = handler.token.kind;
+            if (kind == TokenKind::KwOn) {
+                int event = EventIndex(info, handler, error);
+                if (event < 0) {
+                    return;
+                }
+                slots.on.resize(info.events.size(), -1);
+                if (slots.on[event] >= 0) {
+                    error(handler.token, std::format("이미 있는 핸들러다: on {}", handler.name.text));
+                    return;
+                }
+                slots.on[event] = context.AddProto(Compiler(context, nullptr).CompileHandler(script, state, handler));
+                return;
+            }
+            int& slot = kind == TokenKind::KwEnter  ? slots.enter
+                        : kind == TokenKind::KwExit ? slots.exit
+                                                    : slots.update;
+            if (slot >= 0) {
+                error(handler.token, std::format("이미 있는 핸들러다: {}", handler.token.text));
+                return;
+            }
+            slot = context.AddProto(Compiler(context, nullptr).CompileHandler(script, state, handler));
+        };
+        // 모든 상태에 붙는 핸들러를 먼저 컴파일한다
+        for (const Stmt* handler : script.handlers) {
+            addHandler(info.any, nullptr, *handler);
+        }
         for (const Stmt* state : script.states) {
             StateInfo stateInfo{std::string(state->name.text)};
             if (state->token.kind == TokenKind::KwInitial) {
@@ -1867,29 +1900,7 @@ static void CompileScripts(ModuleContext& context, Module& module) {
                 info.initial = static_cast<int>(info.states.size());
             }
             for (const StmtPtr& handler : state->body) {
-                TokenKind kind = handler->token.kind;
-                if (kind == TokenKind::KwOn) {
-                    int event = EventIndex(info, *handler, error);
-                    if (event < 0) {
-                        continue;
-                    }
-                    stateInfo.on.resize(info.events.size(), -1);
-                    if (stateInfo.on[event] >= 0) {
-                        error(handler->token, std::format("이미 있는 핸들러다: on {}", handler->name.text));
-                        continue;
-                    }
-                    stateInfo.on[event] =
-                        context.AddProto(Compiler(context, nullptr).CompileHandler(script, *state, *handler));
-                    continue;
-                }
-                int& slot = kind == TokenKind::KwEnter  ? stateInfo.enter
-                            : kind == TokenKind::KwExit ? stateInfo.exit
-                                                        : stateInfo.update;
-                if (slot >= 0) {
-                    error(handler->token, std::format("이미 있는 핸들러다: {}", handler->token.text));
-                    continue;
-                }
-                slot = context.AddProto(Compiler(context, nullptr).CompileHandler(script, *state, *handler));
+                addHandler(stateInfo, state, *handler);
             }
             info.states.push_back(std::move(stateInfo));
         }
@@ -1897,6 +1908,7 @@ static void CompileScripts(ModuleContext& context, Module& module) {
         for (StateInfo& state : info.states) {
             state.on.resize(info.events.size(), -1);
         }
+        info.any.on.resize(info.events.size(), -1);
         if (!info.states.empty() && info.initial < 0) {
             error(script.decl->name, std::format("initial 상태가 없다: {}", script.name));
         }

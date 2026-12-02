@@ -386,6 +386,7 @@ build\Debug\loom.exe dis 파일.loom
 | `tracks.loom` | 트랙 블록 함수, `TRACK` 이 넘기는 변수, `JOIN` 자리 |
 | `scripts.loom` | 필드의 `GETF`·`SETF`, 핸들러 함수, `GO`, 핸들러 안의 트랙 블록, 스크립트 표 ([`scripts.md`](scripts.md)) |
 | `script_members.loom` | 스크립트 안의 함수(필드 읽고 쓰기, 서로 부르기), `update`, 호스트 속성 읽기 |
+| `script_handlers.loom` | 모든 상태에 붙는 핸들러 함수와 스크립트 표의 "모든 상태" 줄, 그 오류 ([`scripts.md`](scripts.md)) |
 | `events.loom` | on 핸들러 함수, 인자 레지스터, 이벤트 표와 상태별 핸들러 ([`events.md`](events.md)) |
 | `watch.loom` | `WATCH`·`UNWATCH`, 조건 함수, `break` 가 푸는 watch, watch 의 오류 ([`watch.md`](watch.md)) |
 | `signals.loom` | `EMIT`·`WAITS`, 함수와 트랙 블록 안의 시그널, 스크립트 표의 시그널 ([`signals.md`](signals.md)) |

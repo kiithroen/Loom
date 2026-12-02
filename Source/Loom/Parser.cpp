@@ -354,9 +354,19 @@ StmtPtr Parser::ParseScript(bool topLevel) {
     return script;
 }
 
-// 필드(int hp = 3;), 함수(int Twice(int x) { … }) 또는 상태
+// 필드(int hp = 3;), 함수(int Twice(int x) { … }), 시그널, 모든 상태에 붙는 핸들러(update, on) 또는 상태
 StmtPtr Parser::ParseScriptMember() {
     switch (Peek().kind) {
+        case TokenKind::KwUpdate:
+        case TokenKind::KwOn: return ParseHandler();
+        case TokenKind::KwEnter:
+        case TokenKind::KwExit: {
+            // 오류를 남기되 핸들러는 끝까지 읽어 버린다. 몸통의 '{' 에서 오류가 또 나지 않게
+            const Token& keyword = Peek();
+            diagnostics_.push_back({keyword.line, keyword.column, std::format("{} 는 상태 안에만 둘 수 있다", keyword.text)});
+            ParseHandler();
+            return nullptr;
+        }
         case TokenKind::KwInitial:
         case TokenKind::KwState: return ParseState();
         case TokenKind::KwSignal: return ParseNamed(StmtKind::Signal, "시그널 이름이");
@@ -373,7 +383,8 @@ StmtPtr Parser::ParseScriptMember() {
             }
             return ParseVarRest(type, name);
         }
-        default: Fail(Peek(), std::format("스크립트에는 필드, 함수, 시그널, 상태만 둘 수 있는데 {}", Found(Peek())));
+        default:
+            Fail(Peek(), std::format("스크립트에는 필드, 함수, 시그널, 핸들러(update, on), 상태만 둘 수 있는데 {}", Found(Peek())));
     }
 }
 

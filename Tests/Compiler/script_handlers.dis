@@ -1,0 +1,40 @@
+레지스터 1, 상수 0
+0000  2:1    LOADNIL   r0
+0001  2:1    RETURN    r0
+== 핸들러 f1 Enemy.on Hit
+레지스터 2, 상수 0
+0000  4:29   GETF      r1 0        ; hp
+0001  4:29   SUBI      r1 r1 r0
+0002  4:29   SETF      0 r1        ; hp
+0003  4:5    LOADNIL   r1
+0004  4:5    RETURN    r1
+== 핸들러 f2 Enemy.update
+레지스터 2, 상수 1
+0000  5:18   GETF      r0 0        ; hp
+0001  5:24   LOADK     r1 k0       ; 0
+0002  5:21   LEI       r0 r0 r1
+0003  5:21   JMPF      r0 -> 0005
+0004  5:27   GO        1           ; Dead
+0005  5:5    LOADNIL   r0
+0006  5:5    RETURN    r0
+== 핸들러 f3 Enemy.Idle.update
+레지스터 1, 상수 0
+0000  7:24   GETF      r0 0        ; hp
+0001  7:23   CALLHOST  r0 1 h7     ; print
+0002  7:9    LOADNIL   r0
+0003  7:9    RETURN    r0
+== 핸들러 f4 Enemy.Dead.on Hit
+레지스터 2, 상수 0
+0000  10:9   LOADNIL   r1
+0001  10:9   RETURN    r1
+== 스크립트 Enemy
+필드 0 int hp = 3
+이벤트 0 Hit(int)
+모든 상태 update f2 on Hit f1
+상태 0 Idle (initial) enter - exit - update f3
+상태 1 Dead enter - exit - update - on Hit f4
+---
+오류 17:5 이미 있는 핸들러다: on Hit
+오류 18:14 update 에서는 기다릴 수 없다
+오류 19:5 이미 있는 핸들러다: update
+오류 21:12 이벤트 Hit 의 인자가 다른 상태의 것과 다르다

@@ -114,14 +114,22 @@ std::string Disassemble(const Module& module) {
             out += std::format("이벤트 {} {}({})\n", i, script.events[i].name, params);
         }
         auto handler = [](int index) { return index < 0 ? std::string("-") : std::format("f{}", index); };
-        for (size_t i = 0; i < script.states.size(); i++) {
-            const StateInfo& state = script.states[i];
+        auto onList = [&](const StateInfo& state) {
             std::string on;
             for (size_t e = 0; e < state.on.size(); e++) {
                 if (state.on[e] >= 0) {
                     on += std::format(" on {} {}", script.events[e].name, handler(state.on[e]));
                 }
             }
+            return on;
+        };
+        // 모든 상태에 붙는 핸들러는 있을 때만 찍는다
+        if (script.any.update >= 0 || onList(script.any) != "") {
+            out += std::format("모든 상태 update {}{}\n", handler(script.any.update), onList(script.any));
+        }
+        for (size_t i = 0; i < script.states.size(); i++) {
+            const StateInfo& state = script.states[i];
+            std::string on = onList(state);
             out += std::format("상태 {} {}{} enter {} exit {} update {}{}\n", i, state.name,
                                static_cast<int>(i) == script.initial ? " (initial)" : "", handler(state.enter),
                                handler(state.exit), handler(state.update), on);

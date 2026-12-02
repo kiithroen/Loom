@@ -49,11 +49,22 @@ void Scheduler::EnterState(int instance) {
 
 // 지금 상태의 update 를 처음부터 끝까지 한 번 돌린다. 멈출 수 없으니 트랙 목록에 넣지 않고 그 자리에서 돌린다.
 // go 하면 상태를 바꾼다. 그 상태의 트랙은 끊겨서 이번 틱에 돌지 않는다
+// 모든 상태에 붙는 update 가 먼저 돈다. 그것이 go 하면 상태가 바뀌었으니 (옛) 상태의 update 는 이번 틱에 돌지 않는다
 void Scheduler::RunUpdate(int instance) {
     Instance& in = *instances_[instance];
-    int update = module_.scripts[in.script].states[in.state].update;
-    if (update < 0) {
+    const ScriptInfo& script = module_.scripts[in.script];
+    if (RunUpdateHandler(instance, script.any.update)) {
         return;
+    }
+    if (in.state >= 0) {
+        RunUpdateHandler(instance, script.states[in.state].update);
+    }
+}
+
+// update 핸들러 하나를 그 자리에서 끝까지 돌린다. go 했으면 상태를 바꾸고 true
+bool Scheduler::RunUpdateHandler(int instance, int update) {
+    if (update < 0) {
+        return false;
     }
     Track track(module_, update, {}, OwnerOf(instance), TrackMode::Update);
     track.SetBudget(budget_);
@@ -62,7 +73,9 @@ void Scheduler::RunUpdate(int instance) {
         Report(track.Error(), instance);
     } else if (state == TrackState::Going) {
         Transition(instance, track.GoTarget());
+        return true;
     }
+    return false;
 }
 
 // go: 인스턴스의 트랙을 모두 끊고, 지금 상태의 exit 를 그 자리에서 끝까지 돌린 뒤, 새 상태의 enter 를 띄운다.
@@ -140,8 +153,13 @@ std::optional<std::string> Scheduler::SendEvent(int instance, std::string_view e
 void Scheduler::DispatchEvents() {
     std::vector<PendingEvent> events = std::exchange(events_, {});
     for (PendingEvent& pending : events) {
+        // 지금 상태의 on 핸들러가 이긴다. 없으면 모든 상태에 붙는 것을 쓴다
         Instance& in = *instances_[pending.instance];
-        int handler = module_.scripts[in.script].states[in.state].on[pending.event];
+        const ScriptInfo& script = module_.scripts[in.script];
+        int handler = in.state >= 0 ? script.states[in.state].on[pending.event] : -1;
+        if (handler < 0) {
+            handler = script.any.on[pending.event];
+        }
         if (handler < 0) {
             continue;
         }
@@ -217,7 +235,9 @@ void Scheduler::Report(Diagnostic error, int instance) {
     if (instance >= 0) {
         const Instance& in = *instances_[instance];
         const ScriptInfo& script = module_.scripts[in.script];
-        error.where = std::format("인스턴스 {} ({}, 상태 {})", instance, script.name, script.states[in.state].name);
+        error.where = in.state >= 0
+                          ? std::format("인스턴스 {} ({}, 상태 {})", instance, script.name, script.states[in.state].name)
+                          : std::format("인스턴스 {} ({})", instance, script.name);
     }
     errors_.push_back(std::move(error));
 }

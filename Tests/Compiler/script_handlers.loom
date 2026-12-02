@@ -1,0 +1,23 @@
+// 스크립트 바로 아래의 핸들러는 "스크립트.핸들러" 함수다. 스크립트 표에 "모든 상태" 줄로 붙는다
+script Enemy {
+    int hp = 3;
+    on Hit(int damage) { hp -= damage; }
+    update { if (hp <= 0) go Dead; }
+    initial state Idle {
+        update { print(hp); }
+    }
+    state Dead {
+        on Hit(int damage) { }
+    }
+}
+---
+// 오류: 같은 핸들러 둘, 상태와 다른 이벤트 인자, 멈추는 update
+script E {
+    on Hit(int damage) { }
+    on Hit(int damage) { }
+    update { wait 1; }
+    update { }
+    initial state A {
+        on Hit(float damage) { }
+    }
+}

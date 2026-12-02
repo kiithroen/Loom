@@ -86,6 +86,7 @@ private:
     bool Runnable(Entry& entry);
     void Run(int index);
     void Refill(Entry& entry);
+    bool RunUpdateHandler(int instance, int update);
     void Report(Diagnostic error, int instance);
     bool CheckWatches(int index);
     void End(int index);

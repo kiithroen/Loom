@@ -23,7 +23,7 @@
     (enter
       (block)))
   (state B initial))
-오류 21:5 스크립트에는 필드, 함수, 시그널, 상태만 둘 수 있는데 'print' 가 왔다
+오류 21:5 스크립트에는 필드, 함수, 시그널, 핸들러(update, on), 상태만 둘 수 있는데 'print' 가 왔다
 오류 23:9 상태에는 핸들러(enter, exit, update, on)만 둘 수 있는데 'print' 가 왔다
 오류 29:5 핸들러 몸통 '{' 가 와야 하는데 '}' 가 왔다
 (block)
@@ -38,3 +38,13 @@
       (block
         (emit Ready)
         (wait Arrived)))))
+---
+(script Enemy
+  (int hp 3)
+  (on Hit (int damage)
+    (block
+      (-= hp damage)))
+  (update
+    (block))
+  (state Idle initial))
+오류 53:5 enter 는 상태 안에만 둘 수 있다

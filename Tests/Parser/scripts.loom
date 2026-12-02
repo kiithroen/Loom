@@ -44,3 +44,12 @@ script Sully {
         }
     }
 }
+---
+// 스크립트 바로 아래의 update·on 은 모든 상태에 붙는다. enter·exit 는 상태 안에만 둔다
+script Enemy {
+    int hp = 3;
+    on Hit(int damage) { hp -= damage; }
+    update { }
+    enter { }
+    initial state Idle { }
+}

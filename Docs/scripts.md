@@ -3,7 +3,7 @@
 코드: [`Source/Loom/Parser.cpp`](../Source/Loom/Parser.cpp)(`ParseScript`, `ParseState`, `ParseHandler`, `ParseGo`),
 [`Source/Loom/Compiler.cpp`](../Source/Loom/Compiler.cpp)(`CollectScript`, `CompileScripts`, `CompileHandler`, `FieldInitial`, `GoStatement`),
 [`Source/Loom/Scheduler.cpp`](../Source/Loom/Scheduler.cpp)(`SpawnScript`, `Transition`, `EnterState`), [`Source/Loom/Proto.h`](../Source/Loom/Proto.h)(`ScriptInfo`).
-테스트: `Tests/Parser/scripts.loom`, `Tests/Compiler/scripts.loom`·`script_members.loom`·`script_errors.loom`·`effects.loom`, `Tests/Vm/scripts.loom`, `Tests/Tracks/scripts.loom`.
+테스트: `Tests/Parser/scripts.loom`, `Tests/Compiler/scripts.loom`·`script_members.loom`·`script_handlers.loom`·`script_errors.loom`·`effects.loom`, `Tests/Vm/scripts.loom`, `Tests/Tracks/scripts.loom`·`script_handlers.loom`.
 
 ## 개념
 
@@ -32,7 +32,7 @@ script Gate {
 }
 ```
 
-- **스크립트**는 맨 바깥에 선언한다. 필드, 함수, 상태를 가진다
+- **스크립트**는 맨 바깥에 선언한다. 필드, 함수, 시그널, 모든 상태에 붙는 핸들러(`update`, `on`), 상태를 가진다
 - **필드**는 인스턴스마다 따로 있고, 그 인스턴스의 모든 핸들러와 트랙이 함께 쓴다
 - **상태**는 핸들러를 가진다. `initial` 이 붙은 상태에서 시작한다. 상태가 있으면 `initial` 이 꼭 하나 있어야 한다
 - **`enter`** 는 트랙으로 돈다. 기다릴 수 있고, 본문에 `track` 블록을 둘 수 있다([`scheduler.md`](scheduler.md) "트랙 블록과 합류")
@@ -87,6 +87,41 @@ script Patrol {
 - 기다릴 수 있다(색 없는 코루틴). 그런 함수는 `update`·`exit` 에서 부를 수 없다(아래 "멈출 수 있는 함수")
 - 이름은 필드와 같은 이름 공간이다. 필드·맨 바깥 함수·호스트 함수 이름과 겹칠 수 없다
 - 컴파일하면 보통 함수와 같은 `Proto` 이고 이름이 `Patrol.Lap` 이다. 맨 바깥 함수들 뒤에 번호를 받는다
+
+## 모든 상태에 붙는 핸들러
+
+상태 안이 아니라 **스크립트 바로 아래**에 둔 `update`·`on` 은 모든 상태에 붙는다. 어느 상태에서든 맞으면 체력이 깎이고, 체력이 0 이면 쓰러지는 것처럼
+상태마다 되풀이해 적을 일을 한 번만 적는다.
+
+```
+script Enemy {
+    int hp = 10;
+    bool alive = true;
+    on Hit(int damage) { hp -= damage; }            모든 상태에서 받는다
+    update { if (hp <= 0 && alive) go Dead; }        모든 상태에서 돈다
+    initial state Idle {
+        on Hit(int damage) { hp -= damage * 2; }     Idle 에서는 이것이 받는다
+    }
+    state Dead {
+        enter { alive = false; }
+        on Hit(int damage) { }                       Dead 에서는 무시한다
+    }
+}
+```
+
+- **`on X` 는 지금 상태의 것이 이긴다.** 지금 상태에 그 이벤트의 핸들러가 없을 때만 스크립트의 것이 받는다. 막으려면 상태에 빈 핸들러를 둔다
+- **`update` 는 둘 다 돈다.** 스크립트의 것이 먼저 돌고, 그다음 지금 상태의 것이 돈다. 스크립트의 것이 `go` 하면 그 틱에는 (새) 상태의 `update` 도 돌지 않는다.
+  상태의 `update` 가 `go` 하면 트랙이 그 틱에 돌지 않는 것과 같은 모양이다
+- 스크립트의 `update` 는 **`Dead` 에서도 돈다.** `if (hp <= 0) go Dead;` 만 적으면 `Dead` 에서 틱마다 다시 `go Dead` 해 `enter` 가 되풀이된다.
+  위처럼 필드(`alive`)로 막는다
+- `enter`·`exit` 는 스크립트 바로 아래에 둘 수 없다. 들어가고 나가는 것은 상태의 일이다
+- 같은 이벤트는 스크립트의 것을 포함해 모든 상태에서 인자가 같아야 한다. 스크립트의 `update` 도 멈출 수 없다
+- 핸들러가 띄운 트랙은 그 인스턴스의 것이라 `go` 하면 끊긴다. 스크립트의 핸들러도 같다
+- 상태가 없는 스크립트도 스크립트의 핸들러로 돈다
+
+컴파일하면 핸들러 함수의 이름은 `스크립트.update`, `스크립트.on 이벤트` 이고, `ScriptInfo::any` 에 상태와 같은 꼴(`StateInfo`)로 들어간다.
+디스어셈블의 스크립트 표에는 `모든 상태 update f2 on Hit f1` 줄로 찍는다. 스케줄러는 이벤트를 처리할 때 지금 상태의 핸들러가 없으면 `any` 의 것을 쓰고(`DispatchEvents`),
+`update` 는 `any` 의 것을 먼저 돌린 뒤 `go` 하지 않았으면 지금 상태의 것을 돌린다(`RunUpdate`).
 
 ## 호스트 속성
 

@@ -1,0 +1,49 @@
+// on 은 지금 상태의 것이 이기고, 없으면 스크립트 바로 아래의 것이 받는다. Dead 는 빈 핸들러로 막는다
+script Enemy {
+    int hp = 3;
+    bool alive = true;
+    on Hit(int damage) {
+        hp -= damage;
+        Log("맞았다, 남은 체력 {0}", hp);
+    }
+    // 모든 상태에서 돌므로 Dead 에서도 돈다. 조건에 alive 가 없으면 틱마다 go Dead 로 다시 들어간다
+    update { if (hp <= 0 && alive) go Dead; }
+    initial state Idle {
+        on Hit(int damage) {
+            hp -= damage * 2;
+            Log("Idle 에서 세게 맞았다, 남은 체력 {0}", hp);
+            go Alert;
+        }
+    }
+    state Alert {
+        update { Log("경계 중 {0}", hp); }
+    }
+    state Dead {
+        enter {
+            alive = false;
+            print("쓰러졌다");
+        }
+        // 모든 상태의 update 가 go 한 틱에는 새 상태의 update 도 돌지 않는다
+        update { print("Dead update"); }
+        on Hit(int damage) { }
+    }
+}
+Send(0, "Hit", 1);
+wait 2;
+Send(0, "Hit", 1);
+wait 2;
+Send(0, "Hit", 1);
+wait 2;
+---
+// 상태가 없는 스크립트도 스크립트 바로 아래 핸들러로 돈다. 오류에는 상태 없이 인스턴스만 붙는다
+script Beacon {
+    int n = 0;
+    update { n++; }
+    on Ping { Log("틱마다 센 수 {0}", n); }
+    on Fail(int d) { int x = 10 / d; }
+}
+wait 2;
+Send(0, "Ping");
+wait 1;
+Send(0, "Fail", 0);
+wait 1;

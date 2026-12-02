@@ -153,6 +153,7 @@ ParseExpr(0)
 | (스크립트 안) `[initial] state` | `state 이름 { 핸들러… }` | `State` — 이름, `token` 이 `initial` 이면 처음 상태, 핸들러(`body`) |
 | (상태 안) `enter` `exit` `update` | `enter { … }` | `Handler` — 키워드(`token`), 몸통(`branch`) |
 | (상태 안) `on` | `on 이벤트 { … }`, `on 이벤트(타입 인자, …) { … }` | `Handler` — `on`(`token`), 이벤트 이름(`name`), 인자(`params`), 몸통 |
+| (스크립트 안) `update` `on` | 상태 안과 같다. 모든 상태에 붙는다. `enter`·`exit` 는 오류다 | `Handler` (`Script` 의 `body` 에 바로 들어간다) |
 | `if` | `if (c) 문장 else 문장`. `else` 는 없어도 된다 | `If` — 조건(`value`), 참(`branch`), 거짓(`elseBranch`) |
 | `while` | `while (c) 문장` | `While` — 조건, 몸통(`branch`) |
 | `for` | `for (처음; 조건; 매번끝) 문장`. 세 자리 모두 비울 수 있다 | `For` — `init`, 조건, `step`, 몸통 |
