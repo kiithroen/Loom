@@ -28,7 +28,10 @@ public:
 
     // script 번 스크립트의 인스턴스를 만들고 번호를 돌려준다. 필드를 초기값으로 채우고 initial 상태의 enter 를 띄운다(다음 Tick 에 돈다)
     int SpawnScript(int script);
-    int StateOf(int instance) const { return instances_[instance]->state; }
+    // 인스턴스를 파괴한다. 이미 파괴됐거나 없는 번호면 false. 돌던 트랙과 대기 이벤트를 끊고 지금 상태의 exit 를 돌린다
+    bool Despawn(int instance);
+    bool IsAlive(int instance) const;
+    int StateOf(int instance) const;
 
     // 인스턴스에 이벤트를 보낸다. 쌓아 뒀다가 다음 Tick 처음에 처리한다. 그때 지금 상태에 on 핸들러가 있으면 트랙으로 띄워 첫 대기까지
     // 돌리고(같은 이벤트의 핸들러가 멈춰 있으면 끊고 처음부터), 없으면 버린다. 없는 이벤트이거나 인자가 맞지 않으면 오류 메시지를 돌려준다
@@ -47,18 +50,20 @@ public:
 
     int64_t Now() const { return now_; }  // 다음 Tick 이 돌 틱. 처음은 0 이다
     bool Idle() const;                    // 돌 트랙이 남지 않았다(모두 끝났거나 오류로 멈췄다)
-    const Track& At(int index) const { return tracks_[index].track; }
-    int Size() const { return static_cast<int>(tracks_.size()); }  // 만든 트랙 수(끝난 것도 센다)
+    const Track& At(int id) const;
+    int Size() const { return static_cast<int>(tracks_.size()); }  // 현재 보관 중인 트랙 수(살아 있는 트랙 + Spawn 으로 띄운 트랙)
 
 private:
     struct Entry {
+        int id = 0;
         Track track;
         int64_t wakeTick;      // 이 틱이 되면 이어 돈다(wait)
-        int parent;            // 이 트랙을 띄운 트랙. 없으면 -1
+        int parent;            // 이 트랙을 띄운 트랙의 id. 없으면 -1
         int liveChildren = 0;  // 이 트랙이 띄워 아직 안 끝난 트랙 수. 0 이 되면 합류(JOIN)에서 풀린다
         int instance = -1;     // 이 트랙이 속한 스크립트 인스턴스. 없으면(main) -1
         int event = -1;        // on 핸들러(와 그 트랙 블록)면 그 이벤트 번호. 같은 이벤트가 다시 오면 끊는다
-        bool killed = false;   // go 로 끊겼다. 다시 돌지 않는다
+        bool keep = false;     // Spawn 으로 띄워 끝난 뒤에도 At(id) 로 결과를 읽을 수 있게 남긴다
+        bool killed = false;   // go·Despawn·재시작으로 끊겼다. 다시 돌지 않는다
         int64_t budgetTick = -1;  // 명령 예산을 마지막으로 채운 틱. 틱이 바뀌면 다시 채운다
     };
 
@@ -69,6 +74,7 @@ private:
         std::vector<char> signals;  // 켜졌으면 1. 상태를 나갈 때 모두 끈다
         int state;
         int64_t enteredTick = -1;   // 지금 상태에 들어온 틱. 이 틱에는 update 를 돌리지 않는다
+        bool alive = true;
     };
 
     void Transition(int instance, int target);
@@ -91,14 +97,18 @@ private:
     void Report(Diagnostic error, int instance);
     bool CheckWatches(int index);
     void End(int index);
+    void Kill(Entry& entry);
+    void Sweep();
 
     const Module& module_;
     const Host& host_;
     StringPool& strings_;
-    std::vector<Entry> tracks_;  // 만든 순서. 끝난 트랙도 지우지 않는다(번호가 바뀌지 않게)
+    std::vector<Entry> tracks_;  // 만든 순서. keep=false 인 트랙은 끝나거나 끊기면 틱 끝에 지운다
     std::vector<std::unique_ptr<Instance>> instances_;  // 필드를 트랙이 포인터로 가리키므로 옮겨지지 않게 따로 둔다
     std::vector<Diagnostic> errors_;
     std::vector<PendingEvent> events_;  // 보낸 순서
+    int nextTrackId_ = 0;
+    bool ticking_ = false;
     int64_t now_ = 0;
     int64_t budget_ = kDefaultInstructionBudget;
 };

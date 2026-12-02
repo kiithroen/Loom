@@ -169,9 +169,13 @@ void AddTestFunctions(Host& host, std::string* out, const int64_t* clock, FakeWo
                   return world->scheduler->SendEvent(static_cast<int>(call.args[0].integer), *call.args[1].string,
                                                      call.args.subspan(2));
               }});
+    auto waitToken = [world]() -> std::shared_ptr<void> {
+        world->pendingWaits++;
+        return std::shared_ptr<void>(nullptr, [world](void*) { world->pendingWaits--; });
+    };
     // 멈추는 호스트 함수. 목표를 정해 일을 시작하고, 끝났는지 묻는 함수를 맡긴다. 묻는 함수는 월드를 바꾸지 않는다
     HostFunction moveTo{"WaitMoveTo", {HostType::Int}, false, HostType::Int,
-                        [world](HostCall& call) -> std::optional<std::string> {
+                        [world, waitToken](HostCall& call) -> std::optional<std::string> {
                             int64_t target = call.args[0].integer;
                             world->target = target;
                             if (world->position == target) {
@@ -179,7 +183,8 @@ void AddTestFunctions(Host& host, std::string* out, const int64_t* clock, FakeWo
                                 return std::nullopt;
                             }
                             int64_t start = world->steps;
-                            call.waitUntil = [world, target, start](Value& result) {
+                            auto token = waitToken();
+                            call.waitUntil = [world, target, start, token](Value& result) {
                                 if (world->position != target) {
                                     return false;
                                 }
@@ -192,9 +197,10 @@ void AddTestFunctions(Host& host, std::string* out, const int64_t* clock, FakeWo
     host.Add(std::move(moveTo));
 
     // 대화. 가짜 플레이어는 대사를 다음 틱에 넘기고, 선택지는 다음 틱에 준비된 번호를 고른다
-    auto nextTick = [world](HostCall& call) {
+    auto nextTick = [world, waitToken](HostCall& call) {
         int64_t start = world->steps;
-        call.waitUntil = [world, start](Value&) { return world->steps > start; };
+        auto token = waitToken();
+        call.waitUntil = [world, start, token](Value&) { return world->steps > start; };
     };
     HostFunction say{"WaitSay", {HostType::String, HostType::String, HostType::Any}, true, std::nullopt,
                      [out, clock, nextTick](HostCall& call) -> std::optional<std::string> {
@@ -211,7 +217,7 @@ void AddTestFunctions(Host& host, std::string* out, const int64_t* clock, FakeWo
     say.waits = true;
     host.Add(std::move(say));
     HostFunction choose{"WaitChoose", {HostType::String}, true, HostType::Int,
-                        [out, clock, world, nextTick](HostCall& call) -> std::optional<std::string> {
+                        [out, clock, world, waitToken](HostCall& call) -> std::optional<std::string> {
                             // 빈 문자열은 숨긴 선택지다(toldRumor ? "" : "소문"). 번호는 화면의 순서가 아니라 인자 자리라서 숨겨도 바뀌지 않는다
                             std::vector<std::string> options;
                             std::string shown;
@@ -236,7 +242,8 @@ void AddTestFunctions(Host& host, std::string* out, const int64_t* clock, FakeWo
                                 *out += TickPrefix(clock) + std::format("선택지: {}\n", shown);
                             }
                             int64_t start = world->steps;
-                            call.waitUntil = [out, clock, world, start, options](Value& result) {
+                            auto token = waitToken();
+                            call.waitUntil = [out, clock, world, start, options, token](Value& result) {
                                 if (world->steps <= start) {
                                     return false;
                                 }
@@ -268,6 +275,13 @@ void AddTestFunctions(Host& host, std::string* out, const int64_t* clock, FakeWo
                   call.result = Value::Int(world->scheduler->SpawnScript(static_cast<int>(script)));
                   return std::nullopt;
               }});
+    host.Add({"Despawn", {HostType::Int}, false, HostType::Bool,
+              [world](HostCall& call) -> std::optional<std::string> {
+                  call.result = Value::Bool(world->scheduler->Despawn(static_cast<int>(call.args[0].integer)));
+                  return std::nullopt;
+              }});
+    host.Property("TrackCount", [world]() -> int64_t { return world->scheduler->Size(); });
+    host.Property("PendingWaits", [world]() -> int64_t { return world->pendingWaits; });
 }
 
 std::string DumpAst(std::string_view source, bool* hadError) {

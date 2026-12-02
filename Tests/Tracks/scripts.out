@@ -49,3 +49,24 @@
 [2] string "Spawned.update"
 [2] string "Spawned.Done"
 [3] 끝
+---
+[1] string "Victim.exit"
+[1] bool true
+[1] bool false
+[6] 오류 213:5 없는 인스턴스다: 0
+  main 213:5
+---
+[0] string "enter 시작"
+[0] string "SelfKillEnter.exit"
+[1] string "update 시작"
+[1] string "SelfKillUpdate.exit"
+[2] 끝
+---
+[6] int 1
+[6] 끝
+---
+[1] go exit PendingWaits=0
+[2] 끝
+---
+[1] despawn exit PendingWaits=0
+[2] 끝

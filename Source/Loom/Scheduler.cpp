@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <format>
+#include <stdexcept>
 #include <utility>
 #include <vector>
 
@@ -13,8 +14,78 @@ Scheduler::Scheduler(const Module& module, const Host& host, StringPool& strings
 }
 
 int Scheduler::Spawn(int function) {
-    tracks_.push_back({Track(module_, function), now_, -1});
-    return static_cast<int>(tracks_.size() - 1);
+    int id = nextTrackId_++;
+    tracks_.push_back({id, Track(module_, function), now_, -1, 0, -1, -1, true});
+    return id;
+}
+
+bool Scheduler::IsAlive(int instance) const {
+    return instance >= 0 && instance < static_cast<int>(instances_.size()) && instances_[instance] &&
+           instances_[instance]->alive;
+}
+
+int Scheduler::StateOf(int instance) const {
+    return IsAlive(instance) ? instances_[instance]->state : -1;
+}
+
+const Track& Scheduler::At(int id) const {
+    for (const Entry& entry : tracks_) {
+        if (entry.id == id) {
+            return entry.track;
+        }
+    }
+    throw std::out_of_range("없는 트랙 번호다");
+}
+
+void Scheduler::Kill(Entry& entry) {
+    if (entry.killed) {
+        return;
+    }
+    entry.killed = true;
+    entry.track.ClearHostWait();
+}
+
+bool Scheduler::Despawn(int instance) {
+    if (!IsAlive(instance)) {
+        return false;
+    }
+    Instance& in = *instances_[instance];
+    in.alive = false;
+    for (Entry& entry : tracks_) {
+        if (entry.instance == instance) {
+            Kill(entry);
+        }
+    }
+    std::erase_if(events_, [instance](const PendingEvent& pending) { return pending.instance == instance; });
+    if (in.state >= 0) {
+        int exit = module_.scripts[in.script].states[in.state].exit;
+        if (exit >= 0) {
+            Track track(module_, exit, {}, OwnerOf(instance), TrackMode::Exit);
+            track.SetBudget(budget_);
+            if (track.Resume(host_, strings_) == TrackState::Failed) {
+                Report(track.Error(), instance);
+            }
+        }
+    }
+    if (!ticking_) {
+        Sweep();
+    }
+    return true;
+}
+
+void Scheduler::Sweep() {
+    std::erase_if(tracks_, [](const Entry& entry) {
+        if (entry.keep) {
+            return false;
+        }
+        TrackState state = entry.track.State();
+        return entry.killed || state == TrackState::Finished || state == TrackState::Failed;
+    });
+    for (std::unique_ptr<Instance>& instance : instances_) {
+        if (instance && !instance->alive) {
+            instance.reset();
+        }
+    }
 }
 
 int Scheduler::SpawnScript(int script) {
@@ -35,7 +106,7 @@ int Scheduler::SpawnScript(int script) {
 }
 
 TrackOwner Scheduler::OwnerOf(int instance) {
-    return {&instances_[instance]->fields, &instances_[instance]->signals, instance};
+    return {&instances_[instance]->fields, &instances_[instance]->signals, &instances_[instance]->alive, instance};
 }
 
 // 지금 상태의 enter 를 트랙으로 띄운다. 지금 틱에 돌고 있으면 이번 바퀴에 돈다(뒤에 붙으므로)
@@ -44,7 +115,7 @@ void Scheduler::EnterState(int instance) {
     in.enteredTick = now_;
     int enter = module_.scripts[in.script].states[in.state].enter;
     if (enter >= 0) {
-        tracks_.push_back({Track(module_, enter, {}, OwnerOf(instance)), now_, -1, 0, instance});
+        tracks_.push_back({nextTrackId_++, Track(module_, enter, {}, OwnerOf(instance)), now_, -1, 0, instance});
     }
 }
 
@@ -53,12 +124,18 @@ void Scheduler::EnterState(int instance) {
 // go 하면 상태를 바꾼다. 그 상태의 트랙은 끊겨서 이번 틱에 돌지 않는다
 // 모든 상태에 붙는 update 가 먼저 돈다. 그것이 go 하면 상태가 바뀌었으니 (옛) 상태의 update 는 이번 틱에 돌지 않는다
 void Scheduler::RunUpdate(int instance) {
+    if (!IsAlive(instance)) {
+        return;
+    }
     Instance& in = *instances_[instance];
     if (in.enteredTick == now_) {
         return;
     }
     const ScriptInfo& script = module_.scripts[in.script];
     if (RunUpdateHandler(instance, script.any.update)) {
+        return;
+    }
+    if (!IsAlive(instance)) {
         return;
     }
     if (in.state >= 0) {
@@ -89,7 +166,7 @@ void Scheduler::Transition(int instance, int target) {
     Instance& in = *instances_[instance];
     for (Entry& entry : tracks_) {
         if (entry.instance == instance) {
-            entry.killed = true;
+            Kill(entry);
         }
     }
     int exit = module_.scripts[in.script].states[in.state].exit;
@@ -100,6 +177,9 @@ void Scheduler::Transition(int instance, int target) {
         if (track.Resume(host_, strings_) == TrackState::Failed) {
             Report(track.Error(), instance);
         }
+    }
+    if (!in.alive) {
+        return;
     }
     // 시그널은 상태를 나갈 때까지 켜진 채다. 새 상태는 모두 꺼진 채로 시작한다
     std::fill(in.signals.begin(), in.signals.end(), char{0});
@@ -123,7 +203,7 @@ bool Scheduler::Runnable(Entry& entry) {
 }
 
 std::optional<std::string> Scheduler::SendEvent(int instance, std::string_view event, std::span<const Value> args) {
-    if (instance < 0 || instance >= static_cast<int>(instances_.size())) {
+    if (!IsAlive(instance)) {
         return std::format("없는 인스턴스다: {}", instance);
     }
     const ScriptInfo& script = module_.scripts[instances_[instance]->script];
@@ -158,6 +238,9 @@ std::optional<std::string> Scheduler::SendEvent(int instance, std::string_view e
 void Scheduler::DispatchEvents() {
     std::vector<PendingEvent> events = std::exchange(events_, {});
     for (PendingEvent& pending : events) {
+        if (!IsAlive(pending.instance)) {
+            continue;
+        }
         // 지금 상태의 on 핸들러가 이긴다. 없으면 모든 상태에 붙는 것을 쓴다
         Instance& in = *instances_[pending.instance];
         const ScriptInfo& script = module_.scripts[in.script];
@@ -170,16 +253,22 @@ void Scheduler::DispatchEvents() {
         }
         for (Entry& entry : tracks_) {
             if (entry.instance == pending.instance && entry.event == pending.event) {
-                entry.killed = true;
+                Kill(entry);
             }
         }
-        tracks_.push_back({Track(module_, handler, pending.args, OwnerOf(pending.instance)), now_, -1, 0,
+        tracks_.push_back({nextTrackId_++, Track(module_, handler, pending.args, OwnerOf(pending.instance)), now_, -1, 0,
                            pending.instance, pending.event});
         Run(static_cast<int>(tracks_.size() - 1));
     }
 }
 
 void Scheduler::Tick() {
+    struct TickGuard {
+        bool& ticking;
+        explicit TickGuard(bool& t) : ticking(t) { ticking = true; }
+        ~TickGuard() { ticking = false; }
+    } guard(ticking_);
+
     // 한 틱의 순서: 이벤트 처리 → update → 트랙 재개. update 는 인스턴스를 만든 순서대로 돈다(도중에 새로 만든 것은 다음 틱부터)
     DispatchEvents();
     size_t count = instances_.size();
@@ -206,6 +295,7 @@ void Scheduler::Tick() {
         }
         first = false;
     }
+    Sweep();
     now_++;
 }
 
@@ -220,11 +310,14 @@ bool Scheduler::CheckWatches(int index) {
     if (!entry.track.CheckWatches(host_, strings_)) {
         return false;
     }
-    if (entry.track.State() == TrackState::Failed) {
+    if (tracks_[index].killed) {
+        return false;
+    }
+    if (tracks_[index].track.State() == TrackState::Failed) {
         End(index);
         return true;
     }
-    entry.wakeTick = now_;
+    tracks_[index].wakeTick = now_;
     return true;
 }
 
@@ -253,8 +346,13 @@ void Scheduler::End(int index) {
     if (tracks_[index].track.State() == TrackState::Failed) {
         Report(tracks_[index].track.Error(), tracks_[index].instance);
     }
-    if (int parent = tracks_[index].parent; parent >= 0) {
-        tracks_[parent].liveChildren--;
+    if (int parentId = tracks_[index].parent; parentId >= 0) {
+        for (Entry& entry : tracks_) {
+            if (entry.id == parentId) {
+                entry.liveChildren--;
+                break;
+            }
+        }
     }
 }
 
@@ -271,8 +369,11 @@ void Scheduler::Run(int index) {
                 return;
             case TrackState::Spawning: {
                 const Track& parent = tracks_[index].track;
+                int parentId = tracks_[index].id;
+                int inst = tracks_[index].instance;
+                int ev = tracks_[index].event;
                 Track child(module_, parent.SpawnFunction(), parent.Captured(), parent.Owner());
-                tracks_.push_back({std::move(child), now_, index, 0, tracks_[index].instance, tracks_[index].event});
+                tracks_.push_back({nextTrackId_++, std::move(child), now_, parentId, 0, inst, ev});
                 tracks_[index].liveChildren++;
                 continue;
             }

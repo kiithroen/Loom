@@ -34,6 +34,7 @@ enum class TrackState {
 struct TrackOwner {
     std::vector<Value>* fields = nullptr;  // 인스턴스의 필드(GETF·SETF)
     std::vector<char>* signals = nullptr;  // 인스턴스의 시그널. 켜졌으면 1(EMIT·WAITS)
+    const bool* alive = nullptr;           // 인스턴스가 살아 있으면 true(Despawn 시 false)
     int instance = -1;                     // 인스턴스 번호. 호스트 함수에 HostCall::self 로 넘긴다
 };
 
@@ -71,6 +72,7 @@ public:
 
     // HostWaiting 일 때 호스트 함수가 끝났는지 묻는다. 끝났으면 돌려준 값을 호출의 결과 칸에 넣고 true 를 돌려준다(그러면 이어 돌 수 있다)
     bool PollHostWait();
+    void ClearHostWait() { hostWait_ = nullptr; }
 
     // 남은 명령 예산. 명령 하나를 돌 때마다 하나씩 줄고, 0 에서 다음 명령을 돌려 하면 런타임 오류로 멈춘다.
     // 스케줄러가 틱마다 다시 채운다. watch 조건은 건 트랙의 예산을 함께 쓴다

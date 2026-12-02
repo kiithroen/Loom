@@ -193,3 +193,80 @@ script Spawned {
     }
 }
 wait 3;
+---
+// Despawn: exit 를 돌리고 트랙·대기 이벤트를 끊는다. 두 번 부르면 false, 죽은 인스턴스에 Send 하면 오류
+script Victim {
+    initial state Alive {
+        enter {
+            wait 5;
+            print("안 찍힌다(enter)");
+        }
+        on Ping { print("안 찍힌다(Ping)"); }
+        exit { print("Victim.exit"); }
+    }
+}
+wait 1;
+Send(0, "Ping");
+print(Despawn(0));
+print(Despawn(0));
+wait 5;
+Send(0, "Ping");
+---
+// 실행 중 자기 파괴: enter 와 update 에서 Despawn(ObjectId) 하면 exit 가 돌고 뒤 문장은 실행되지 않는다
+script SelfKillEnter {
+    initial state S {
+        enter {
+            print("enter 시작");
+            Despawn(ObjectId);
+            print("안 찍힌다(enter 뒤)");
+        }
+        exit { print("SelfKillEnter.exit"); }
+    }
+}
+script SelfKillUpdate {
+    initial state S {
+        update {
+            print("update 시작");
+            Despawn(ObjectId);
+            print("안 찍힌다(update 뒤)");
+        }
+        exit { print("SelfKillUpdate.exit"); }
+    }
+}
+wait 2;
+---
+// 끝났거나 끊긴 트랙은 틱 끝에 정리된다. 반복 go 와 track 블록 후에도 TrackCount 가 쌓이지 않는다
+script Churn {
+    int count = 0;
+    initial state Loop {
+        enter {
+            track { wait 1; }
+            track { }
+            count++;
+            if (count < 4) go Loop;
+        }
+    }
+}
+wait 6;
+print(TrackCount);
+---
+// go 와 Despawn 으로 트랙이 끊기면 hostWait_ 도 즉시 해제된다(exit 시점에 PendingWaits == 0)
+script WaitCancelGo {
+    initial state Moving {
+        enter { WaitMoveTo(10); }
+        update { go Stopped; }
+        exit { Log("go exit PendingWaits={0}", PendingWaits); }
+    }
+    state Stopped { }
+}
+wait 2;
+---
+script WaitCancelDespawn {
+    initial state Moving {
+        enter { WaitMoveTo(10); }
+        exit { Log("despawn exit PendingWaits={0}", PendingWaits); }
+    }
+}
+wait 1;
+Despawn(0);
+wait 1;

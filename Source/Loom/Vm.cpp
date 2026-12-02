@@ -237,6 +237,10 @@ TrackState Track::Resume(const Host& host, StringPool& strings) {
                 if (error) {
                     break;
                 }
+                if (mode_ != TrackMode::Exit && owner_.alive && !*owner_.alive) {
+                    state_ = TrackState::Finished;
+                    return state_;
+                }
                 // 멈추는 호스트 함수: 끝났는지 묻는 함수를 맡아 두고 멈춘다. 끝나면 스케줄러가 결과를 R[A] 에 넣고 다음 명령부터 이어 돌린다
                 if (call.waitUntil) {
                     if (mode_ != TrackMode::Normal) {
