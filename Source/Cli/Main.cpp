@@ -15,8 +15,11 @@
 #include <string>
 #include <vector>
 
-#include "Loom/Lexer.h"
+#include "Loom/Compiler.h"
 #include "Loom/Debug.h"
+#include "Loom/Lexer.h"
+#include "Loom/Serializer.h"
+#include "Loom/StdLib.h"
 
 #ifdef _WIN32
 #define NOMINMAX
@@ -38,8 +41,98 @@ bool ReadSource(const char* path, std::string& out) {
 }
 
 int Usage() {
-    std::fputs("사용법: loom tokens|ast|dis|run|ticks [--no-fold] <파일> [파일...]\n", stderr);
+    std::fputs(
+        "사용법: loom tokens|ast|dis|run|ticks [--no-fold] <파일> [파일...]\n"
+        "        loom build [--no-fold] [--tick-rate N] [--test-host] [--header <심볼>] [--namespace <이름>] -o <출력> <파일> [파일...]\n",
+        stderr);
     return 2;
+}
+
+int RunBuild(int argc, char** argv) {
+    loom::CompileOptions options;
+    bool testHost = false;
+    std::string headerSymbol;
+    std::string headerNamespace;
+    std::string outPath;
+    std::vector<const char*> paths;
+
+    for (int i = 2; i < argc; i++) {
+        std::string_view arg = argv[i];
+        if (arg == "--no-fold") {
+            options.foldConstants = false;
+        } else if (arg == "--test-host") {
+            testHost = true;
+        } else if (arg == "--tick-rate" && i + 1 < argc) {
+            options.tickRate = std::atoi(argv[++i]);
+            if (options.tickRate <= 0) {
+                std::fputs("--tick-rate 는 양의 정수여야 한다\n", stderr);
+                return 2;
+            }
+        } else if (arg == "--header" && i + 1 < argc) {
+            headerSymbol = argv[++i];
+        } else if (arg == "--namespace" && i + 1 < argc) {
+            headerNamespace = argv[++i];
+        } else if (arg == "-o" && i + 1 < argc) {
+            outPath = argv[++i];
+        } else if (arg.starts_with("-")) {
+            std::fprintf(stderr, "알 수 없는 옵션: %s\n", argv[i]);
+            return Usage();
+        } else {
+            paths.push_back(argv[i]);
+        }
+    }
+
+    if (outPath.empty() || paths.empty()) {
+        return Usage();
+    }
+
+    std::vector<std::string> contents(paths.size());
+    std::vector<loom::SourceUnit> units;
+    units.reserve(paths.size());
+    for (size_t i = 0; i < paths.size(); i++) {
+        if (!ReadSource(paths[i], contents[i])) {
+            std::fprintf(stderr, "파일을 열 수 없다: %s\n", paths[i]);
+            return 1;
+        }
+        units.push_back({paths[i], contents[i]});
+    }
+
+    loom::Host host;
+    loom::AddStandardLibrary(host);
+    if (testHost) {
+        loom::FakeWorld fake;
+        loom::AddTestFunctions(host, nullptr, nullptr, &fake);
+    }
+    loom::StringPool strings;
+    loom::CompileResult result = loom::CompileUnits(units, strings, host, options);
+    if (!result.module) {
+        for (const loom::Diagnostic& d : result.diagnostics) {
+            if (!d.file.empty()) {
+                std::fprintf(stderr, "%s:%d:%d: %s\n", d.file.c_str(), d.line, d.column, d.message.c_str());
+            } else {
+                std::fprintf(stderr, "%d:%d: %s\n", d.line, d.column, d.message.c_str());
+            }
+        }
+        return 1;
+    }
+
+    std::vector<uint8_t> bytes = loom::SerializeModule(*result.module, strings);
+    std::ofstream out(outPath, std::ios::binary);
+    if (!out) {
+        std::fprintf(stderr, "출력 파일을 열 수 없다: %s\n", outPath.c_str());
+        return 1;
+    }
+    if (!headerSymbol.empty()) {
+        std::string header = loom::EmitBytecodeHeader(bytes, headerSymbol, headerNamespace);
+        out.write(header.data(), static_cast<std::streamsize>(header.size()));
+    } else {
+        out.write(reinterpret_cast<const char*>(bytes.data()), static_cast<std::streamsize>(bytes.size()));
+    }
+    if (!out) {
+        std::fprintf(stderr, "출력 파일 쓰기 실패: %s\n", outPath.c_str());
+        return 1;
+    }
+    return 0;
 }
 
 }  // namespace
@@ -53,6 +146,9 @@ int Run(int argc, char** argv) {
         return Usage();
     }
     std::string command = argv[1];
+    if (command == "build") {
+        return RunBuild(argc, argv);
+    }
     loom::CompileOptions options;
     int fileArg = 2;
     if (std::string(argv[2]) == "--no-fold") {

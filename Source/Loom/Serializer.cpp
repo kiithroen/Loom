@@ -1,6 +1,7 @@
 #include "Loom/Serializer.h"
 
 #include <cstring>
+#include <format>
 #include <unordered_map>
 
 namespace loom {
@@ -589,6 +590,39 @@ DeserializeResult DeserializeModule(std::span<const uint8_t> bytes, StringPool& 
         return fail("바이트코드 끝에 알 수 없는 데이터가 남았다");
     }
     return {std::move(mod), {}};
+}
+
+std::string EmitBytecodeHeader(std::span<const uint8_t> bytes, std::string_view symbolName,
+                               std::string_view namespaceName) {
+    std::string out;
+    out += "#pragma once\n\n#include <cstddef>\n#include <cstdint>\n\n";
+    if (!namespaceName.empty()) {
+        out += std::format("namespace {} {{\n\n", namespaceName);
+    }
+    if (bytes.empty()) {
+        out += std::format("inline constexpr uint8_t {}[1] = {{ 0x00 }};\n", symbolName);
+        out += std::format("inline constexpr size_t {}Size = 0;\n", symbolName);
+    } else {
+        out += std::format("inline constexpr uint8_t {}[] = {{\n", symbolName);
+        for (size_t i = 0; i < bytes.size(); i++) {
+            if (i % 16 == 0) {
+                out += "   ";
+            }
+            out += std::format(" 0x{:02X}", bytes[i]);
+            if (i + 1 < bytes.size()) {
+                out += ",";
+            }
+            if (i % 16 == 15 || i + 1 == bytes.size()) {
+                out += "\n";
+            }
+        }
+        out += "};\n";
+        out += std::format("inline constexpr size_t {}Size = {};\n", symbolName, bytes.size());
+    }
+    if (!namespaceName.empty()) {
+        out += std::format("\n}}  // namespace {}\n", namespaceName);
+    }
+    return out;
 }
 
 }  // namespace loom

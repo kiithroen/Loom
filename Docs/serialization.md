@@ -7,6 +7,8 @@
 
 - `SerializeModule(const Module& module, const StringPool& strings)` → `std::vector<uint8_t>`
 - `DeserializeModule(std::span<const uint8_t> bytes, StringPool& strings)` → `DeserializeResult`
+- `EmitBytecodeHeader(std::span<const uint8_t> bytes, symbolName, namespaceName = {})` → C++ `constexpr uint8_t` 배열 헤더 문자열
+- CLI: `loom build [--no-fold] [--tick-rate N] [--test-host] [--header <심볼>] [--namespace <이름>] -o <출력> <파일> [파일...]`
 
 ## 포맷
 

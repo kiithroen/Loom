@@ -1106,6 +1106,27 @@ script Worker {
     return true;
 }
 
+bool TestBytecodeHeader(std::string& reason) {
+    const std::array<uint8_t, 4> sample = {0x4C, 0x4F, 0x4F, 0x4D};
+    std::string header = loom::EmitBytecodeHeader(sample, "kGameBytecode", "game");
+    if (header.find("namespace game {") == std::string::npos ||
+        header.find("inline constexpr uint8_t kGameBytecode[] = {") == std::string::npos ||
+        header.find("0x4C, 0x4F, 0x4F, 0x4D") == std::string::npos ||
+        header.find("inline constexpr size_t kGameBytecodeSize = 4;") == std::string::npos ||
+        header.find("}  // namespace game") == std::string::npos) {
+        reason = "헤더 출력 형식 불일치:\n" + header;
+        return false;
+    }
+
+    std::string emptyHeader = loom::EmitBytecodeHeader({}, "kEmpty");
+    if (emptyHeader.find("inline constexpr uint8_t kEmpty[1] = { 0x00 };") == std::string::npos ||
+        emptyHeader.find("inline constexpr size_t kEmptySize = 0;") == std::string::npos) {
+        reason = "빈 바이트코드 헤더 출력 불일치:\n" + emptyHeader;
+        return false;
+    }
+    return true;
+}
+
 }  // namespace
 
 int Run(int argc, char** argv) {
@@ -1494,6 +1515,13 @@ script S {
         passed++;
     } else {
         std::printf("FAIL   Api/bind_wait (%s)\n", apiReason.c_str());
+        failed++;
+    }
+    if (TestBytecodeHeader(apiReason)) {
+        std::printf("PASS   Api/bytecode_header\n");
+        passed++;
+    } else {
+        std::printf("FAIL   Api/bytecode_header (%s)\n", apiReason.c_str());
         failed++;
     }
     std::string gameReason;

@@ -24,4 +24,8 @@ std::vector<uint8_t> SerializeModule(const Module& module, const StringPool& str
 // 손상되었거나 버전이 다르면 nullptr 과 오류 메시지를 돌려준다
 DeserializeResult DeserializeModule(std::span<const uint8_t> bytes, StringPool& strings);
 
+// 바이트코드를 C++ 헤더 문자열(constexpr uint8_t 배열 + 크기 상수)로 내보낸다
+std::string EmitBytecodeHeader(std::span<const uint8_t> bytes, std::string_view symbolName,
+                               std::string_view namespaceName = {});
+
 }  // namespace loom
