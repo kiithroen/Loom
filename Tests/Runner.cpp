@@ -1013,6 +1013,99 @@ script Actor {
     return true;
 }
 
+bool TestBindWait(std::string& reason) {
+    loom::Host host;
+    loom::AddStandardLibrary(host);
+    int ticks = 0;
+    bool cancelled = false;
+    int lastSelf = -1;
+
+    host.BindWait("WaitZero", [](int64_t v) -> loom::WaitResult<int64_t> {
+        return loom::WaitResult<int64_t>::Done(v * 2);
+    });
+    host.BindWait("WaitTicks", [&ticks, &cancelled, &lastSelf](loom::HostSelf self, int64_t n) -> loom::WaitResult<> {
+        lastSelf = self.id;
+        if (n <= 0) {
+            return loom::WaitResult<>::Done();
+        }
+        int target = ticks + static_cast<int>(n);
+        return loom::WaitResult<>::Pending([&ticks, target]() { return ticks >= target; },
+                                           [&cancelled]() { cancelled = true; });
+    });
+    host.BindWait("WaitValue", [&ticks](int64_t n) -> loom::WaitResult<int64_t> {
+        int target = ticks + static_cast<int>(n);
+        return loom::WaitResult<int64_t>::Pending([&ticks, target]() -> std::optional<int64_t> {
+            if (ticks >= target) {
+                return int64_t{42};
+            }
+            return std::nullopt;
+        });
+    });
+    host.BindWait("WaitFail", []() -> loom::WaitResult<> { return loom::WaitResult<>::Fail("강제 실패"); });
+
+    loom::StringPool strings;
+    const char* src = R"(
+script Worker {
+    int result = 0;
+    initial state Run {
+        enter {
+            result = WaitZero(5);
+            result += WaitValue(2);
+            WaitTicks(5);
+        }
+        on Stop {
+            go Done;
+        }
+    }
+    state Done {
+    }
+}
+)";
+    loom::CompileResult res = loom::CompileSource(src, strings, host);
+    if (!res.module) {
+        reason = "컴파일 실패";
+        return false;
+    }
+    loom::Scheduler sched(*res.module, host, strings);
+    int id = sched.SpawnScript("Worker");
+    sched.Tick();  // WaitValue(2) 대기 시작
+    ticks++;
+    sched.Tick();  // 아직 대기
+    ticks++;
+    sched.Tick();  // WaitValue 완료(10 + 42 = 52), WaitTicks(5) 대기 시작
+    if (lastSelf != id) {
+        reason = "HostSelf 전달 실패";
+        return false;
+    }
+    auto val = sched.GetField(id, "result");
+    if (!val || val->integer != 52) {
+        reason = "WaitZero/WaitValue 결과 불일치";
+        return false;
+    }
+    sched.SendEvent(id, "Stop", {});
+    sched.Tick();  // go Done 으로 WaitTicks 취소
+    if (!cancelled) {
+        reason = "onCancel 이 호출되지 않음";
+        return false;
+    }
+
+    // WaitFail 런타임 오류 확인
+    loom::CompileResult failRes = loom::CompileSource("WaitFail();", strings, host);
+    if (!failRes.module) {
+        reason = "WaitFail 컴파일 실패";
+        return false;
+    }
+    loom::Scheduler failSched(*failRes.module, host, strings);
+    failSched.Spawn(0);
+    failSched.Tick();
+    auto errs = failSched.TakeErrors();
+    if (errs.empty() || errs[0].message != "강제 실패") {
+        reason = "WaitFail 오류 전파 실패";
+        return false;
+    }
+    return true;
+}
+
 }  // namespace
 
 int Run(int argc, char** argv) {
@@ -1394,6 +1487,13 @@ script S {
         passed++;
     } else {
         std::printf("FAIL   Api/field_access (%s)\n", apiReason.c_str());
+        failed++;
+    }
+    if (TestBindWait(apiReason)) {
+        std::printf("PASS   Api/bind_wait\n");
+        passed++;
+    } else {
+        std::printf("FAIL   Api/bind_wait (%s)\n", apiReason.c_str());
         failed++;
     }
     std::string gameReason;

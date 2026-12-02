@@ -25,6 +25,51 @@ using HostWait = std::function<bool(Value& result)>;
 // 멈춘 호스트 함수가 끝나기 전에 트랙이 끊겼을 때(go·watch·이벤트 재시작·Despawn) 부른다
 using HostCancel = std::function<void()>;
 
+template <typename T = void>
+struct WaitResult {
+    std::optional<T> immediate;
+    std::function<std::optional<T>()> poll;
+    HostCancel onCancel;
+    std::optional<std::string> error;
+
+    static WaitResult Done(T value) {
+        WaitResult r;
+        r.immediate = std::move(value);
+        return r;
+    }
+    static WaitResult Pending(std::function<std::optional<T>()> pollFn, HostCancel cancelFn = {}) {
+        WaitResult r;
+        r.poll = std::move(pollFn);
+        r.onCancel = std::move(cancelFn);
+        return r;
+    }
+    static WaitResult Fail(std::string message) {
+        WaitResult r;
+        r.error = std::move(message);
+        return r;
+    }
+};
+
+template <>
+struct WaitResult<void> {
+    std::function<bool()> poll;
+    HostCancel onCancel;
+    std::optional<std::string> error;
+
+    static WaitResult Done() { return {}; }
+    static WaitResult Pending(std::function<bool()> pollFn, HostCancel cancelFn = {}) {
+        WaitResult r;
+        r.poll = std::move(pollFn);
+        r.onCancel = std::move(cancelFn);
+        return r;
+    }
+    static WaitResult Fail(std::string message) {
+        WaitResult r;
+        r.error = std::move(message);
+        return r;
+    }
+};
+
 // 호스트 함수 한 번의 호출. 인자는 VM 의 레지스터를 그대로 보여 준다(복사하지 않는다)
 struct HostCall {
     std::span<const Value> args;
@@ -85,9 +130,17 @@ public:
     template <typename F>
     int ObjectProperty(std::string name, F function, std::string* error = nullptr);
 
-    // object 핸들의 메서드를 건다. HostSelf 를 제외한 첫 인자가 ObjectHandle 이어야 한다
+    // object 핸들의 메서드를 건다. HostSelf 를 제외한 첫 인자(HostSelf 제외)가 ObjectHandle 이어야 한다
     template <typename F>
     int ObjectBind(std::string name, F function, std::string* error = nullptr);
+
+    // 멈추는 호스트 함수를 건다. WaitResult<T> 를 돌려주는 C++ 함수여야 하며 이름은 Wait 로 시작해야 한다
+    template <typename F>
+    int BindWait(std::string name, F function, std::string* error = nullptr);
+
+    // object 핸들의 멈추는 메서드를 건다. HostSelf 제외 첫 인자가 ObjectHandle, 반환은 WaitResult<T> 여야 한다
+    template <typename F>
+    int ObjectBindWait(std::string name, F function, std::string* error = nullptr);
 
     const HostFunction* Find(std::string_view name) const;
     int IndexOf(std::string_view name) const;  // 없으면 -1
@@ -100,6 +153,9 @@ public:
 private:
     template <typename F>
     static HostFunction MakeBinding(std::string name, F function);
+
+    template <typename F>
+    static HostFunction MakeWaitBinding(std::string name, F function);
 
     std::vector<HostFunction> functions_;
 };
@@ -269,6 +325,17 @@ auto Invoke(F& function, const HostCall& call, std::index_sequence<I...>) {
     }
 }
 
+template <typename R>
+struct WaitResultTraits {
+    static constexpr bool kIsWaitResult = false;
+};
+
+template <typename T>
+struct WaitResultTraits<WaitResult<T>> {
+    static constexpr bool kIsWaitResult = true;
+    using ValueType = T;
+};
+
 }  // namespace host_detail
 
 template <typename F>
@@ -320,6 +387,94 @@ int Host::ObjectBind(std::string name, F function, std::string* error) {
     HostFunction entry = MakeBinding(std::move(name), std::move(function));
     entry.objectMember = true;
     return Add(std::move(entry), error);
+}
+
+template <typename F>
+int Host::BindWait(std::string name, F function, std::string* error) {
+    return Add(MakeWaitBinding(std::move(name), std::move(function)), error);
+}
+
+template <typename F>
+int Host::ObjectBindWait(std::string name, F function, std::string* error) {
+    using Args = typename host_detail::FunctionTraits<std::decay_t<F>>::Args;
+    constexpr size_t kArity = std::tuple_size_v<Args>;
+    constexpr bool kValid = []() constexpr {
+        if constexpr (kArity == 0) {
+            return false;
+        } else if constexpr (std::is_same_v<std::tuple_element_t<0, Args>, HostSelf>) {
+            if constexpr (kArity < 2) {
+                return false;
+            } else {
+                return std::is_same_v<std::tuple_element_t<1, Args>, ObjectHandle>;
+            }
+        } else {
+            return std::is_same_v<std::tuple_element_t<0, Args>, ObjectHandle>;
+        }
+    }();
+    static_assert(kValid, "object 메서드는 첫 인자(HostSelf 제외)가 ObjectHandle 이어야 한다");
+    HostFunction entry = MakeWaitBinding(std::move(name), std::move(function));
+    entry.objectMember = true;
+    return Add(std::move(entry), error);
+}
+
+template <typename F>
+HostFunction Host::MakeWaitBinding(std::string name, F function) {
+    using Traits = host_detail::FunctionTraits<std::decay_t<F>>;
+    using Args = typename Traits::Args;
+    using Return = std::decay_t<typename Traits::Return>;
+    using WaitTraits = host_detail::WaitResultTraits<Return>;
+    static_assert(WaitTraits::kIsWaitResult, "BindWait 함수는 WaitResult<T> 를 돌려줘야 한다");
+    using ResultType = typename WaitTraits::ValueType;
+    static_assert(!std::is_same_v<std::decay_t<ResultType>, Value>, "호스트 함수는 아무 값(Value)을 돌려줄 수 없다");
+
+    constexpr size_t kArity = std::tuple_size_v<Args>;
+    constexpr bool kHasSelf = []() constexpr {
+        if constexpr (kArity > 0) {
+            return std::is_same_v<std::tuple_element_t<0, Args>, HostSelf>;
+        }
+        return false;
+    }();
+    constexpr size_t kParamCount = kHasSelf ? kArity - 1 : kArity;
+    constexpr size_t kOffset = kHasSelf ? 1 : 0;
+
+    HostFunction entry;
+    entry.name = std::move(name);
+    entry.waits = true;
+    [&]<size_t... I>(std::index_sequence<I...>) {
+        (entry.params.push_back(host_detail::TypeOf<std::tuple_element_t<I + kOffset, Args>>()), ...);
+    }(std::make_index_sequence<kParamCount>{});
+    if constexpr (!std::is_void_v<ResultType>) {
+        entry.returns = host_detail::TypeOf<std::decay_t<ResultType>>();
+    }
+    entry.callback = [function](HostCall& call) mutable -> std::optional<std::string> {
+        auto res = host_detail::Invoke<F, Args, kHasSelf>(function, call, std::make_index_sequence<kParamCount>{});
+        if (res.error) {
+            return std::move(*res.error);
+        }
+        if (!res.poll) {
+            if constexpr (!std::is_void_v<ResultType>) {
+                if (res.immediate) {
+                    call.result = host_detail::ToValue(std::move(*res.immediate), call.strings);
+                }
+            }
+            return std::nullopt;
+        }
+        StringPool* strings = &call.strings;
+        if constexpr (std::is_void_v<ResultType>) {
+            call.waitUntil = [poll = std::move(res.poll)](Value&) { return poll(); };
+        } else {
+            call.waitUntil = [poll = std::move(res.poll), strings](Value& result) {
+                if (auto val = poll()) {
+                    result = host_detail::ToValue(std::move(*val), *strings);
+                    return true;
+                }
+                return false;
+            };
+        }
+        call.onCancel = std::move(res.onCancel);
+        return std::nullopt;
+    };
+    return entry;
 }
 
 template <typename F>

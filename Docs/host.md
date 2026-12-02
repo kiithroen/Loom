@@ -164,7 +164,7 @@ host.Add(std::move(moveTo));
 - **멈출 수 있는 함수는 이름이 `Wait` 로 시작한다.** `waits = true` 로 표시하고, 이름과 표시가 맞지 않으면 `Add` 가 예외를 던진다.
   스크립트를 읽을 때 어디서 트랙이 멈추는지 이름으로 보인다. 나중에 멈출 수 없는 자리(`update`, `exit`)에서 부르는 것을 컴파일러가 막을 때도 이 표시를 쓴다
 - 색 없는 코루틴이라 스크립트 함수 안에서 불러도, 식 한가운데서 불러도 트랙 전체가 멈췄다가 이어 계산한다(`WaitMoveTo(2) + WaitMoveTo(0)`)
-- `Bind` 로는 걸 수 없다. `Add` 로 콜백을 직접 쓴다
+- **`BindWait`·`ObjectBindWait` 헬퍼**: `WaitResult<T>`(`Done`, `Pending(poll, onCancel)`, `Fail`)를 돌려주는 C++ 함수를 `host.BindWait("Wait...", fn)` 로 바로 걸 수 있다(`HostSelf` 첫 인자 지원). `Add` 로 `HostFunction` 을 직접 조립할 필요를 줄인다
 
 ## 인자 타입은 부르는 쪽에서 검사한다
 

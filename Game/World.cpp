@@ -164,45 +164,35 @@ void World::RegisterHost() {
     logFn.formatParam = 0;
     host_.Add(std::move(logFn));
 
-    loom::HostFunction waitMoveTo{
-        "WaitMoveTo",
-        {loom::HostType::Vec2, loom::HostType::Float},
-        false,
-        std::nullopt,
-        [this](loom::HostCall& call) -> std::optional<std::string> {
-            int self = call.self;
-            Enemy* enemy = FindEnemyByInstance(self);
-            if (!enemy) {
-                return std::nullopt;
-            }
-            float tx = call.args[0].vec2.x;
-            float ty = call.args[0].vec2.y;
-            float speed = static_cast<float>(call.args[1].number);
-            if (speed <= 0.0f || Distance(enemy->x, enemy->y, tx, ty) <= kArrivalEpsilon) {
-                enemy->hasMoveTarget = false;
-                enemy->arrived = true;
-                return std::nullopt;
-            }
-            enemy->hasMoveTarget = true;
-            enemy->targetX = tx;
-            enemy->targetY = ty;
-            enemy->moveSpeed = speed;
-            enemy->arrived = false;
+    host_.BindWait("WaitMoveTo", [this](loom::HostSelf self, loom::Vec2 to, double speed) -> loom::WaitResult<> {
+        Enemy* enemy = FindEnemyByInstance(self.id);
+        if (!enemy) {
+            return loom::WaitResult<>::Done();
+        }
+        float sp = static_cast<float>(speed);
+        if (sp <= 0.0f || Distance(enemy->x, enemy->y, to.x, to.y) <= kArrivalEpsilon) {
+            enemy->hasMoveTarget = false;
+            enemy->arrived = true;
+            return loom::WaitResult<>::Done();
+        }
+        enemy->hasMoveTarget = true;
+        enemy->targetX = to.x;
+        enemy->targetY = to.y;
+        enemy->moveSpeed = sp;
+        enemy->arrived = false;
 
-            call.waitUntil = [this, self](loom::Value&) {
-                const Enemy* target = FindEnemyByInstance(self);
+        int id = self.id;
+        return loom::WaitResult<>::Pending(
+            [this, id]() {
+                const Enemy* target = FindEnemyByInstance(id);
                 return !target || target->arrived;
-            };
-            call.onCancel = [this, self]() {
-                if (Enemy* target = FindEnemyByInstance(self)) {
+            },
+            [this, id]() {
+                if (Enemy* target = FindEnemyByInstance(id)) {
                     target->hasMoveTarget = false;
                 }
-            };
-            return std::nullopt;
-        },
-    };
-    waitMoveTo.waits = true;
-    host_.Add(std::move(waitMoveTo));
+            });
+    });
 }
 
 bool World::LoadScript(const std::filesystem::path& path, std::string& error) {
