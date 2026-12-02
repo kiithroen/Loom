@@ -352,6 +352,70 @@ script Actor {
     return true;
 }
 
+static bool TestValueTypeHostApi(std::string& reason) {
+    static_assert(sizeof(loom::Value) == 24);
+    loom::Host host;
+    loom::Vec3 capturedPos{};
+    loom::Quat capturedRot{};
+    loom::Color capturedColor{};
+    host.Bind("EchoVec3", [&](loom::Vec3 v) -> loom::Vec3 { return {v.x + 1.0f, v.y + 2.0f, v.z + 3.0f}; });
+    host.Bind("EchoVec4", [](loom::Vec4 v) -> loom::Vec4 { return {v.x, v.y, v.z, v.w * 2.0f}; });
+    host.Bind("EchoQuat", [](loom::Quat q) -> loom::Quat { return {-q.x, -q.y, -q.z, q.w}; });
+    host.Bind("EchoColor", [](loom::Color c) -> loom::Color { return {c.r, c.g, c.b, c.a * 0.5f}; });
+    host.Bind("Record3D", [&](loom::Vec3 p, loom::Quat r, loom::Color c) {
+        capturedPos = p;
+        capturedRot = r;
+        capturedColor = c;
+    });
+    host.Property("DefaultTint", []() -> loom::Color { return {0.25f, 0.5f, 0.75f, 1.0f}; });
+
+    const char* source = R"(
+        script Unit3D {
+            vec3 _pos;
+            quat _rot;
+            color _tint;
+            initial state Idle {
+                enter {
+                    vec3 p = EchoVec3(_pos);
+                    vec4 v4 = EchoVec4(vec4(1, 2, 3, 4));
+                    quat q = EchoQuat(_rot);
+                    color c = EchoColor(_tint * DefaultTint);
+                    Record3D(p + vec3(v4.w, 0, 0), q, c);
+                }
+            }
+        }
+    )";
+    loom::Parser parser(loom::Lex(source));
+    auto program = parser.Program();
+    if (!parser.Diagnostics().empty()) {
+        reason = "파싱 실패";
+        return false;
+    }
+    loom::StringPool strings;
+    loom::CompileResult compiled = loom::CompileProgram(program, strings, host);
+    if (!compiled.diagnostics.empty()) {
+        reason = compiled.diagnostics[0].message;
+        return false;
+    }
+    loom::Scheduler scheduler(*compiled.module, host, strings);
+    std::vector<loom::FieldInit> fields = {{"_pos", loom::Value::Vec3(1.0f, 2.0f, 3.0f)},
+                                           {"_rot", loom::Value::Quat(0.0f, 1.0f, 0.0f, 0.0f)},
+                                           {"_tint", loom::Value::Color(0.8f, 0.4f, 0.2f, 1.0f)}};
+    loom::SpawnResult spawned = scheduler.SpawnScript("Unit3D", fields);
+    if (spawned.instance < 0) {
+        reason = "SpawnScript 실패: " + spawned.error;
+        return false;
+    }
+    scheduler.Tick();
+    if (!(capturedPos == loom::Vec3{10.0f, 4.0f, 6.0f}) ||
+        !(capturedRot == loom::Quat{0.0f, -1.0f, 0.0f, 0.0f}) ||
+        !(capturedColor == loom::Color{0.2f, 0.2f, 0.15f, 0.5f})) {
+        reason = "호스트 바인딩/SpawnScript 3D 값 타입 결과 불일치";
+        return false;
+    }
+    return true;
+}
+
 static bool TestObjectMemberHostApi(std::string& reason) {
     // 1. 수신자 없는 objectMember 등록은 예외
     {
@@ -1050,6 +1114,14 @@ int Run(int argc, char** argv) {
         passed++;
     } else {
         std::printf("FAIL   Api/object_member_host (%s)\n", objMemberReason.c_str());
+        failed++;
+    }
+    std::string valueTypeReason;
+    if (TestValueTypeHostApi(valueTypeReason)) {
+        std::printf("PASS   Api/value_type_host\n");
+        passed++;
+    } else {
+        std::printf("FAIL   Api/value_type_host (%s)\n", valueTypeReason.c_str());
         failed++;
     }
     std::string gameReason;

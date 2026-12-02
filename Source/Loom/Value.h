@@ -8,9 +8,9 @@
 
 namespace loom {
 
-enum class ValueType : uint8_t { Nil, Bool, Int, Float, String, Handle, Vec2 };
+enum class ValueType : uint8_t { Nil, Bool, Int, Float, String, Handle, Vec2, Vec3, Vec4, Quat, Color };
 
-// 2차원 벡터. 32비트 float 둘이라 8바이트이며 Value 16바이트 안에 그대로 들어간다
+// 2차원 벡터. 32비트 float 둘이라 8바이트이며 Value 24바이트 안에 그대로 들어간다
 struct Vec2 {
     float x = 0.0f;
     float y = 0.0f;
@@ -18,6 +18,49 @@ struct Vec2 {
     bool operator==(const Vec2&) const = default;
 };
 static_assert(sizeof(Vec2) == 8);
+
+// 3차원 벡터. 12바이트 POD 값 타입이다
+struct Vec3 {
+    float x = 0.0f;
+    float y = 0.0f;
+    float z = 0.0f;
+
+    bool operator==(const Vec3&) const = default;
+};
+static_assert(sizeof(Vec3) == 12);
+
+// 4차원 벡터. 16바이트 POD 값 타입이다
+struct Vec4 {
+    float x = 0.0f;
+    float y = 0.0f;
+    float z = 0.0f;
+    float w = 0.0f;
+
+    bool operator==(const Vec4&) const = default;
+};
+static_assert(sizeof(Vec4) == 16);
+
+// 회전 쿼터니언. 기본값은 단위 쿼터니언 (0, 0, 0, 1) 이다
+struct Quat {
+    float x = 0.0f;
+    float y = 0.0f;
+    float z = 0.0f;
+    float w = 1.0f;
+
+    bool operator==(const Quat&) const = default;
+};
+static_assert(sizeof(Quat) == 16);
+
+// RGBA 색상. 기본값은 불투명 검정 (0, 0, 0, 1) 이다
+struct Color {
+    float r = 0.0f;
+    float g = 0.0f;
+    float b = 0.0f;
+    float a = 1.0f;
+
+    bool operator==(const Color&) const = default;
+};
+static_assert(sizeof(Color) == 16);
 
 // 스크립트 인스턴스 핸들. 슬롯 번호(id) + 세대 번호(generation). generation == 0 이면 빈 핸들(nil)
 struct ObjectHandle {
@@ -29,7 +72,7 @@ struct ObjectHandle {
     bool operator==(const ObjectHandle&) const = default;
 };
 
-// VM 의 값 하나. 종류 표시(tag) + 8바이트 공용체라서 16바이트다.
+// VM 의 값 하나. 종류 표시(tag) + 16바이트 공용체라서 24바이트다.
 // 힙에 따로 사는 것은 문자열뿐이고, 그것도 StringPool 이 들고 있어 값은 포인터만 가진다.
 // 문자열은 스크립트의 상수와 호스트가 준 이름표뿐이다. VM 은 새 문자열을 만들지 않는다
 struct Value {
@@ -41,6 +84,10 @@ struct Value {
         const std::string* string;
         ObjectHandle handle;
         loom::Vec2 vec2;
+        loom::Vec3 vec3;
+        loom::Vec4 vec4;
+        loom::Quat quat;
+        loom::Color color;
     };
 
     static Value Nil() { return {}; }
@@ -51,11 +98,19 @@ struct Value {
     static Value Handle(ObjectHandle h) { Value v; v.type = ValueType::Handle; v.handle = h; return v; }
     static Value Vec2(loom::Vec2 xy) { Value v; v.type = ValueType::Vec2; v.vec2 = xy; return v; }
     static Value Vec2(float x, float y) { return Vec2(loom::Vec2{x, y}); }
+    static Value Vec3(loom::Vec3 xyz) { Value v; v.type = ValueType::Vec3; v.vec3 = xyz; return v; }
+    static Value Vec3(float x, float y, float z) { return Vec3(loom::Vec3{x, y, z}); }
+    static Value Vec4(loom::Vec4 xyzw) { Value v; v.type = ValueType::Vec4; v.vec4 = xyzw; return v; }
+    static Value Vec4(float x, float y, float z, float w) { return Vec4(loom::Vec4{x, y, z, w}); }
+    static Value Quat(loom::Quat q) { Value v; v.type = ValueType::Quat; v.quat = q; return v; }
+    static Value Quat(float x, float y, float z, float w) { return Quat(loom::Quat{x, y, z, w}); }
+    static Value Color(loom::Color rgba) { Value v; v.type = ValueType::Color; v.color = rgba; return v; }
+    static Value Color(float r, float g, float b, float a = 1.0f) { return Color(loom::Color{r, g, b, a}); }
 
     bool IsNumber() const { return type == ValueType::Int || type == ValueType::Float; }
     double AsDouble() const { return type == ValueType::Int ? static_cast<double>(integer) : number; }
 };
-static_assert(sizeof(Value) == 16);
+static_assert(sizeof(Value) == 24);
 
 // 문자열 인터닝. 같은 내용의 문자열은 한 번만 저장하고 같은 포인터를 돌려준다.
 // 그래서 문자열 비교가 포인터 비교 한 번이다. 상수는 영구(pinned)로 두고, 실행 중 생긴 동적 문자열만 표시-청소 GC 로 회수한다

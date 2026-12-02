@@ -1,0 +1,49 @@
+// 선언, 기본값, 생성, 멤버 읽기, 연산
+vec3 v3zero;
+vec3 v3a = vec3(1, 2, 3);
+float vx = 2.0;
+vec3 v3b = vec3(vx, 4, 5);
+float v3z = v3a.z;
+vec3 v3sum = v3a + v3b;
+vec3 v3diff = v3b - v3a;
+vec3 v3scaled = 2 * v3a / 2;
+vec3 v3neg = -v3a;
+v3sum += vec3(1, 1, 1);
+
+vec4 v4zero;
+vec4 v4a = vec4(1, 2, 3, 4);
+float v4w = v4a.w;
+vec4 v4sum = v4a + vec4(vx, 0, 0, 0);
+
+quat qzero;
+quat qa = quat(0, 0, 0, 1);
+quat qb = quat(0, 1, 0, 0);
+quat qc = qa * qb;
+vec3 rotated = qa * v3a;
+float qw = qb.w;
+quat qneg = -qb;
+
+color czero;
+color c3 = color(1, 0.5, 0.25);
+color c4 = color(1, 0.5, 0.25, 0.5);
+float cr = c3.r;
+float ca = c3.a;
+color csum = c3 + c4;
+color cmul = c3 * c4;
+color cscaled = c3 * 0.5;
+bool eq = c3 == color(1, 0.5, 0.25, 1.0);
+return v3sum;
+---
+// 인자 수, 성분 타입, 없는 멤버, 잘못된 연산
+vec3 a = vec3(1, 2);
+vec4 b = vec4(1, 2, 3);
+quat c = quat(1, 2, 3);
+color d = color(1, 2);
+vec3 badType = vec3(1, 2, "x");
+float badMember1 = a.w;
+float badMember2 = c.r;
+float badMember3 = d.x;
+quat badAdd = c + c;
+quat badScale = c * 2;
+color badNeg = -d;
+vec3 badMix = a + vec2(1, 2);

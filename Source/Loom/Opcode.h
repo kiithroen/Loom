@@ -70,13 +70,20 @@ enum class OpFormat {
     X(CallHost, "CALLHOST", ABx) /* 고정 인자 호스트 함수 Bx 를 부른다. 인자는 R[A] 부터, 결과는 R[A] 에 */ \
     X(CallHostV, "CALLHOSTV", ABx) /* 가변 인자 호스트 함수 Bx 를 부른다. 다음 워드에 인자 수 */ \
     X(MakeVec2, "MAKEVEC2", ABC)   /* R[A] = vec2(float(R[B]), float(R[C])) */                   \
-    X(GetX, "GETX", AB)            /* R[A] = R[B].x (float) */                                   \
-    X(GetY, "GETY", AB)            /* R[A] = R[B].y (float) */                                   \
-    X(AddV, "ADDV", ABC)           /* R[A] = R[B] + R[C]   vec2 끼리 */                          \
+    X(MakeVec3, "MAKEVEC3", AB)    /* R[A] = vec3(R[B], R[B+1], R[B+2]) */                       \
+    X(MakeVec4, "MAKEVEC4", AB)    /* R[A] = vec4(R[B], R[B+1], R[B+2], R[B+3]) */               \
+    X(MakeQuat, "MAKEQUAT", AB)    /* R[A] = quat(R[B], R[B+1], R[B+2], R[B+3]) */               \
+    X(MakeColor, "MAKECOLOR", AB)  /* R[A] = color(R[B], R[B+1], R[B+2], R[B+3]) */              \
+    X(GetX, "GETX", AB)            /* R[A] = R[B].x 또는 .r (float) */                           \
+    X(GetY, "GETY", AB)            /* R[A] = R[B].y 또는 .g (float) */                           \
+    X(GetZ, "GETZ", AB)            /* R[A] = R[B].z 또는 .b (float) */                           \
+    X(GetW, "GETW", AB)            /* R[A] = R[B].w 또는 .a (float) */                           \
+    X(AddV, "ADDV", ABC)           /* R[A] = R[B] + R[C]   vec2·vec3·vec4·color */               \
     X(SubV, "SUBV", ABC)           /* R[A] = R[B] - R[C] */                                      \
     X(MulVS, "MULVS", ABC)         /* R[A] = R[B] * float(R[C]) */                               \
     X(DivVS, "DIVVS", ABC)         /* R[A] = R[B] / float(R[C]) */                               \
-    X(NegV, "NEGV", AB)            /* R[A] = -R[B]   vec2 */                                     \
+    X(MulV, "MULV", ABC)           /* R[A] = R[B] * R[C]   color*color, quat*quat, quat*vec3 */  \
+    X(NegV, "NEGV", AB)            /* R[A] = -R[B]   vec2·vec3·vec4·quat */                      \
     X(Concat, "CONCAT", ABC)       /* R[A] = R[B] + R[C]   문자열 잇기 */                          \
     X(Self, "SELF", A)           /* R[A] = 현재 스크립트 인스턴스 핸들 */                      \
     X(IsState, "ISSTATE", ABx)   /* R[A] = (현재 상태 == Bx) */                                \

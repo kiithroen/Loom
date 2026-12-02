@@ -81,6 +81,10 @@ const char* HostTypeName(HostType type) {
         case HostType::String: return "string";
         case HostType::Object: return "object";
         case HostType::Vec2: return "vec2";
+        case HostType::Vec3: return "vec3";
+        case HostType::Vec4: return "vec4";
+        case HostType::Quat: return "quat";
+        case HostType::Color: return "color";
         case HostType::Any: return "아무 값";
     }
     return "?";

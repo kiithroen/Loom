@@ -26,6 +26,10 @@ std::optional<std::string> IntMod(int64_t a, int64_t b, int64_t& out);
 // 실수 나머지. 나머지 실수 연산은 C++ 연산자 그대로다(IEEE 754: 0 으로 나누면 inf)
 double FloatMod(double a, double b);
 
+// 쿼터니언 곱(해밀턴 곱)과 3차원 벡터 회전
+Quat QuatMul(const Quat& a, const Quat& b);
+Vec3 QuatRotate(const Quat& q, const Vec3& v);
+
 // 타입별 명령 하나를 값으로 계산한다. 상수 접기가 쓴다(VM 은 명령마다 위 함수를 바로 부른다).
 // 이항: ADDI…MODI, ADDF…MODF, LTI LEI LTF LEF, EQ NE. 단항: NEGI NEGF NOT. 실패하면 오류 메시지를 돌려준다
 std::optional<std::string> EvaluateBinary(Op op, const Value& a, const Value& b, Value& out);

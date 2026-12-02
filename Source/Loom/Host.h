@@ -17,7 +17,7 @@ namespace loom {
 
 // 호스트 함수의 인자·반환 타입. Any 는 아무 값이나다. 스크립트에는 없고 호스트 함수의 인자에만 쓴다(출력·포맷처럼 C++ 이 직접 다루는 것).
 // 돌려주는 값은 타입이 정해져야 한다. 스크립트의 모든 식은 컴파일 타임에 타입이 정해진다
-enum class HostType { Bool, Int, Float, String, Object, Vec2, Any };
+enum class HostType { Bool, Int, Float, String, Object, Vec2, Vec3, Vec4, Quat, Color, Any };
 
 // 멈춘 호스트 함수가 끝났는지 묻는다. 끝났으면 result 에 돌려줄 값을 쓰고 true 를 돌려준다.
 // 스케줄러가 틱마다(한 틱에 여러 번일 수도 있다) 부르므로 묻기만 하고 월드를 바꾸지 않는다
@@ -137,6 +137,14 @@ constexpr HostType TypeOf() {
         return HostType::Object;
     } else if constexpr (std::is_same_v<T, Vec2>) {
         return HostType::Vec2;
+    } else if constexpr (std::is_same_v<T, Vec3>) {
+        return HostType::Vec3;
+    } else if constexpr (std::is_same_v<T, Vec4>) {
+        return HostType::Vec4;
+    } else if constexpr (std::is_same_v<T, Quat>) {
+        return HostType::Quat;
+    } else if constexpr (std::is_same_v<T, Color>) {
+        return HostType::Color;
     } else if constexpr (std::is_same_v<T, Value>) {
         return HostType::Any;
     } else {
@@ -159,6 +167,14 @@ T FromValue(const Value& value) {
         return value.handle;
     } else if constexpr (std::is_same_v<T, Vec2>) {
         return value.vec2;
+    } else if constexpr (std::is_same_v<T, Vec3>) {
+        return value.vec3;
+    } else if constexpr (std::is_same_v<T, Vec4>) {
+        return value.vec4;
+    } else if constexpr (std::is_same_v<T, Quat>) {
+        return value.quat;
+    } else if constexpr (std::is_same_v<T, Color>) {
+        return value.color;
     } else {
         return value;
     }
@@ -177,6 +193,14 @@ Value ToValue(T&& result, StringPool& strings) {
         return Value::Handle(result);
     } else if constexpr (std::is_same_v<U, loom::Vec2>) {
         return Value::Vec2(result);
+    } else if constexpr (std::is_same_v<U, loom::Vec3>) {
+        return Value::Vec3(result);
+    } else if constexpr (std::is_same_v<U, loom::Vec4>) {
+        return Value::Vec4(result);
+    } else if constexpr (std::is_same_v<U, loom::Quat>) {
+        return Value::Quat(result);
+    } else if constexpr (std::is_same_v<U, loom::Color>) {
+        return Value::Color(result);
     } else {
         return Value::String(strings.InternDynamic(result));
     }

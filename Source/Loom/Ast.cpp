@@ -80,8 +80,9 @@ void Write(const Expr& e, std::string& out) {
             Write(*e.right, out);
             out += ")";
             return;
-        case ExprKind::Vec2:
-            out += "(vec2";
+        case ExprKind::Construct:
+            out += "(";
+            out += e.token.text;
             for (const ExprPtr& arg : e.args) {
                 out += " ";
                 Write(*arg, out);

@@ -39,7 +39,7 @@ host.Bind("print", [&](Value v) { ... });                             // void pr
 | `double` | `float` |
 | `std::string_view`·`std::string`(인자), `std::string`·`std::string_view`(반환) | `string` |
 | `ObjectHandle` | `object` |
-| `Vec2` | `vec2` |
+| `Vec2` / `Vec3` / `Vec4` / `Quat` / `Color` | `vec2` / `vec3` / `vec4` / `quat` / `color` |
 | `Value`(인자만) | 아무 값(`Any`) |
 | `HostSelf`(첫 인자만, 스크립트 인자 아님) | 호출한 트랙의 `call.self` |
 | `void`(반환) | `void` |

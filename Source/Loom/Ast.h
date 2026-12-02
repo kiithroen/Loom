@@ -26,8 +26,8 @@ enum class ExprKind {
     Call,     // f(a, b)
     Member,   // obj.name
     Index,    // arr[i]
-    Wait,     // wait until c,  wait n until c  (조건 때문에 풀렸으면 true)
-    Vec2,     // vec2(x, y)
+    Wait,      // wait until c,  wait n until c  (조건 때문에 풀렸으면 true)
+    Construct, // vec2(x, y), vec3(x, y, z), vec4(...), quat(...), color(...)
 };
 
 struct Expr;

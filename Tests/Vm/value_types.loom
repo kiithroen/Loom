@@ -1,0 +1,82 @@
+// 기본값, 런타임 생성, 멤버, 연산, 표준 함수
+vec3 v3zero;
+print(v3zero);
+float rx = 2.0;
+vec3 v3a = vec3(1, rx, 3);
+vec3 v3b = vec3(4, 5, 6);
+print(v3a.x);
+print(v3a.y);
+print(v3a.z);
+print(v3a + v3b);
+print(v3b - v3a);
+print(v3a * 2);
+print(2 * v3a);
+print(v3b / 2);
+print(-v3a);
+v3a += vec3(1, 1, 1);
+print(v3a);
+
+vec4 v4zero;
+print(v4zero);
+vec4 v4a = vec4(1, 2, 3, rx);
+print(v4a.w);
+print(v4a + vec4(1, 1, 1, 1));
+print(-v4a);
+
+quat qid;
+print(qid);
+print(qid == QuatIdentity());
+quat qz90 = QuatFromAxisAngle(vec3(0, 0, 1), 1.5707963267948966);
+vec3 rotX = qz90 * vec3(1, 0, 0);
+print(Round(rotX.x));
+print(Round(rotX.y));
+print(Round(rotX.z));
+quat qz180 = qz90 * qz90;
+vec3 rotX2 = qz180 * vec3(1, 0, 0);
+print(Round(rotX2.x));
+print(Round(rotX2.y));
+print(QuatConjugate(quat(1, 2, 3, 4)));
+print(QuatNormalize(quat(0, 0, 0, 0)));
+
+color czero;
+print(czero);
+color c3 = color(1, 0.5, 0.25);
+color c4 = color(0.5, 0.5, 0.5, 0.5);
+print(c3.r);
+print(c3.g);
+print(c3.b);
+print(c3.a);
+print(c3 * c4);
+print(c3 * 0.5);
+print(LerpColor(color(0, 0, 0, 1), color(1, 1, 1, 1), 0.5));
+
+print(Lerp(10, 20, 0.25));
+print(Length3(vec3(2, 3, 6)));
+print(Distance3(vec3(1, 2, 3), vec3(3, 5, 9)));
+print(Normalize3(vec3(0, 3, 4)));
+print(Normalize3(vec3(0, 0, 0)));
+print(Dot3(vec3(1, 2, 3), vec3(4, 5, 6)));
+print(Cross(vec3(1, 0, 0), vec3(0, 1, 0)));
+print(Lerp3(vec3(0, 0, 0), vec3(2, 4, 6), 0.5));
+
+print(Length4(vec4(1, 2, 2, 4)));
+print(Dot4(vec4(1, 2, 3, 4), vec4(1, 1, 1, 1)));
+print(Normalize4(vec4(0, 0, 0, 0)));
+
+Log("v3={0} c={1}", vec3(1, 2, 3), color(1, 0, 0));
+---
+// 스크립트 필드 기본값과 초기값
+script Actor3D {
+    vec3 _pos;
+    quat _rot;
+    color _tint = color(1, 0.5, 0);
+
+    initial state Idle {
+        enter {
+            print(_pos);
+            print(_rot);
+            print(_tint);
+        }
+    }
+}
+print(0);

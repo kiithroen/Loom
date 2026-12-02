@@ -18,7 +18,7 @@ namespace {
 
 // 식의 컴파일 타임 타입. 모든 식은 컴파일 타임에 타입이 정해진다(정적 타입).
 // Any 는 식의 타입이 아니라 호스트 함수의 인자 자리에만 있다. 아무 값이나 받는다는 뜻이다(print, Log)
-enum class StaticType { Nil, Bool, Int, Float, String, Object, Vec2, Any };
+enum class StaticType { Nil, Bool, Int, Float, String, Object, Vec2, Vec3, Vec4, Quat, Color, Any };
 
 const char* StaticTypeName(StaticType type) {
     switch (type) {
@@ -29,6 +29,10 @@ const char* StaticTypeName(StaticType type) {
         case StaticType::String: return "string";
         case StaticType::Object: return "object";
         case StaticType::Vec2: return "vec2";
+        case StaticType::Vec3: return "vec3";
+        case StaticType::Vec4: return "vec4";
+        case StaticType::Quat: return "quat";
+        case StaticType::Color: return "color";
         case StaticType::Any: return "아무 값";
     }
     return "?";
@@ -43,6 +47,10 @@ StaticType DeclaredType(TokenKind keyword) {
         case TokenKind::KwString: return StaticType::String;
         case TokenKind::KwObject: return StaticType::Object;
         case TokenKind::KwVec2: return StaticType::Vec2;
+        case TokenKind::KwVec3: return StaticType::Vec3;
+        case TokenKind::KwVec4: return StaticType::Vec4;
+        case TokenKind::KwQuat: return StaticType::Quat;
+        case TokenKind::KwColor: return StaticType::Color;
         default: return StaticType::Nil;
     }
 }
@@ -56,12 +64,21 @@ StaticType FromHostType(HostType type) {
         case HostType::String: return StaticType::String;
         case HostType::Object: return StaticType::Object;
         case HostType::Vec2: return StaticType::Vec2;
+        case HostType::Vec3: return StaticType::Vec3;
+        case HostType::Vec4: return StaticType::Vec4;
+        case HostType::Quat: return StaticType::Quat;
+        case HostType::Color: return StaticType::Color;
         case HostType::Any: return StaticType::Any;
     }
     return StaticType::Any;
 }
 
 bool IsNumber(StaticType type) { return type == StaticType::Int || type == StaticType::Float; }
+
+bool IsVectorLike(StaticType type) {
+    return type == StaticType::Vec2 || type == StaticType::Vec3 || type == StaticType::Vec4 ||
+           type == StaticType::Color;
+}
 
 ValueType ToValueType(StaticType type) {
     switch (type) {
@@ -71,6 +88,10 @@ ValueType ToValueType(StaticType type) {
         case StaticType::String: return ValueType::String;
         case StaticType::Object: return ValueType::Handle;
         case StaticType::Vec2: return ValueType::Vec2;
+        case StaticType::Vec3: return ValueType::Vec3;
+        case StaticType::Vec4: return ValueType::Vec4;
+        case StaticType::Quat: return ValueType::Quat;
+        case StaticType::Color: return ValueType::Color;
         default: return ValueType::Nil;
     }
 }
@@ -141,15 +162,19 @@ struct TypedBinary {
 // 수끼리 섞이면(int + float) float 명령을 고르고 int 쪽을 float 로 바꿔 넣는다. 정수끼리면 int 명령이다.
 // EQ·NE 는 종류 표시를 보고 비교하므로(1 == 1.0 도 된다) 바꾸지 않는다
 TypedBinary SelectBinary(TokenKind kind, StaticType left, StaticType right) {
-    if (left == StaticType::Vec2 && right == StaticType::Vec2 &&
-        (kind == TokenKind::Plus || kind == TokenKind::Minus)) {
-        return {kind == TokenKind::Plus ? Op::AddV : Op::SubV, false, StaticType::Vec2, StaticType::Vec2};
+    if (IsVectorLike(left) && left == right && (kind == TokenKind::Plus || kind == TokenKind::Minus)) {
+        return {kind == TokenKind::Plus ? Op::AddV : Op::SubV, false, left, right};
     }
-    if (left == StaticType::Vec2 && IsNumber(right) && (kind == TokenKind::Star || kind == TokenKind::Slash)) {
-        return {kind == TokenKind::Star ? Op::MulVS : Op::DivVS, false, StaticType::Vec2, StaticType::Float};
+    if (IsVectorLike(left) && IsNumber(right) && (kind == TokenKind::Star || kind == TokenKind::Slash)) {
+        return {kind == TokenKind::Star ? Op::MulVS : Op::DivVS, false, left, StaticType::Float};
     }
-    if (IsNumber(left) && right == StaticType::Vec2 && kind == TokenKind::Star) {
-        return {Op::MulVS, true, StaticType::Float, StaticType::Vec2};
+    if (IsNumber(left) && IsVectorLike(right) && kind == TokenKind::Star) {
+        return {Op::MulVS, true, StaticType::Float, right};
+    }
+    if (kind == TokenKind::Star &&
+        ((left == StaticType::Color && right == StaticType::Color) ||
+         (left == StaticType::Quat && (right == StaticType::Quat || right == StaticType::Vec3)))) {
+        return {Op::MulV, false, left, right};
     }
     if (left == StaticType::String && right == StaticType::String && kind == TokenKind::Plus) {
         return {Op::Concat, false, StaticType::String, StaticType::String};
@@ -650,6 +675,10 @@ private:
             case StaticType::String: return Value::String(strings_.Intern(""));
             case StaticType::Object: return Value::Handle(ObjectHandle::Null());
             case StaticType::Vec2: return Value::Vec2(0.0f, 0.0f);
+        case StaticType::Vec3: return Value::Vec3(0.0f, 0.0f, 0.0f);
+        case StaticType::Vec4: return Value::Vec4(0.0f, 0.0f, 0.0f, 0.0f);
+        case StaticType::Quat: return Value::Quat(0.0f, 0.0f, 0.0f, 1.0f);
+        case StaticType::Color: return Value::Color(0.0f, 0.0f, 0.0f, 1.0f);
             default: return Value::Nil();
         }
     }
@@ -1416,6 +1445,10 @@ private:
             case StaticType::String: LoadConstant(Value::String(strings_.Intern("")), local.reg, at); return;
             case StaticType::Object: LoadConstant(Value::Handle(ObjectHandle::Null()), local.reg, at); return;
             case StaticType::Vec2: LoadConstant(Value::Vec2(0.0f, 0.0f), local.reg, at); return;
+            case StaticType::Vec3: LoadConstant(Value::Vec3(0.0f, 0.0f, 0.0f), local.reg, at); return;
+            case StaticType::Vec4: LoadConstant(Value::Vec4(0.0f, 0.0f, 0.0f, 0.0f), local.reg, at); return;
+            case StaticType::Quat: LoadConstant(Value::Quat(0.0f, 0.0f, 0.0f, 1.0f), local.reg, at); return;
+            case StaticType::Color: LoadConstant(Value::Color(0.0f, 0.0f, 0.0f, 1.0f), local.reg, at); return;
             default: Emit(EncodeABC(Op::LoadNil, local.reg, 0, 0), at); return;
         }
     }
@@ -1779,7 +1812,8 @@ private:
                     }
                     return StaticType::Bool;
                 }
-                if (!IsNumber(operand) && operand != StaticType::Vec2) {
+                if (!IsNumber(operand) && operand != StaticType::Vec2 && operand != StaticType::Vec3 &&
+                    operand != StaticType::Vec4 && operand != StaticType::Quat) {
                     Fail(e.token, std::format("계산할 수 없다: -{}", StaticTypeName(operand)));
                 }
                 return operand;
@@ -1839,23 +1873,52 @@ private:
                     Fail(e.token, std::format("없는 상태다: {}", e.token.text));
                 }
                 return StaticType::Bool;
-            case ExprKind::Vec2: {
-                if (e.args.size() != 2) {
-                    Fail(e.token, std::format("vec2 는 인자를 2개 받는다(받은 수: {})", e.args.size()));
+            case ExprKind::Construct: {
+                StaticType type = DeclaredType(e.token.kind);
+                bool okCount = e.token.kind == TokenKind::KwColor
+                                   ? (e.args.size() == 3 || e.args.size() == 4)
+                                   : (e.args.size() == (type == StaticType::Vec2 ? 2u : type == StaticType::Vec3 ? 3u : 4u));
+                if (!okCount) {
+                    if (e.token.kind == TokenKind::KwColor) {
+                        Fail(e.token, std::format("color 는 인자를 3개 또는 4개 받는다(받은 수: {})", e.args.size()));
+                    }
+                    size_t expected = type == StaticType::Vec2 ? 2 : type == StaticType::Vec3 ? 3 : 4;
+                    Fail(e.token, std::format("{} 는 인자를 {}개 받는다(받은 수: {})", e.token.text, expected,
+                                              e.args.size()));
                 }
                 for (const ExprPtr& arg : e.args) {
                     StaticType t = TypeOf(*arg);
                     if (!IsNumber(t)) {
-                        Fail(arg->token, std::format("vec2 성분은 수여야 한다(받은 값: {})", StaticTypeName(t)));
+                        Fail(arg->token,
+                             std::format("{} 성분은 수여야 한다(받은 값: {})", e.token.text, StaticTypeName(t)));
                     }
                 }
-                return StaticType::Vec2;
+                return type;
             }
             case ExprKind::Member: {
                 StaticType obj = TypeOf(*e.left);
+                std::string_view m = e.token.text;
                 if (obj == StaticType::Vec2) {
-                    if (e.token.text != "x" && e.token.text != "y") {
-                        Fail(e.token, std::format("vec2 에 없는 멤버다: {}", e.token.text));
+                    if (m != "x" && m != "y") {
+                        Fail(e.token, std::format("vec2 에 없는 멤버다: {}", m));
+                    }
+                    return StaticType::Float;
+                }
+                if (obj == StaticType::Vec3) {
+                    if (m != "x" && m != "y" && m != "z") {
+                        Fail(e.token, std::format("vec3 에 없는 멤버다: {}", m));
+                    }
+                    return StaticType::Float;
+                }
+                if (obj == StaticType::Vec4 || obj == StaticType::Quat) {
+                    if (m != "x" && m != "y" && m != "z" && m != "w") {
+                        Fail(e.token, std::format("{} 에 없는 멤버다: {}", StaticTypeName(obj), m));
+                    }
+                    return StaticType::Float;
+                }
+                if (obj == StaticType::Color) {
+                    if (m != "r" && m != "g" && m != "b" && m != "a") {
+                        Fail(e.token, std::format("color 에 없는 멤버다: {}", m));
                     }
                     return StaticType::Float;
                 }
@@ -1902,14 +1965,19 @@ private:
             }
         } else if (numbers) {
             return a == StaticType::Int && b == StaticType::Int ? StaticType::Int : StaticType::Float;
-        } else if (a == StaticType::Vec2 && b == StaticType::Vec2 &&
-                   (op.kind == TokenKind::Plus || op.kind == TokenKind::Minus)) {
-            return StaticType::Vec2;
-        } else if (((a == StaticType::Vec2 && IsNumber(b)) || (IsNumber(a) && b == StaticType::Vec2)) &&
+        } else if (IsVectorLike(a) && a == b && (op.kind == TokenKind::Plus || op.kind == TokenKind::Minus)) {
+            return a;
+        } else if (((IsVectorLike(a) && IsNumber(b)) || (IsNumber(a) && IsVectorLike(b))) &&
                    op.kind == TokenKind::Star) {
-            return StaticType::Vec2;
-        } else if (a == StaticType::Vec2 && IsNumber(b) && op.kind == TokenKind::Slash) {
-            return StaticType::Vec2;
+            return IsVectorLike(a) ? a : b;
+        } else if (IsVectorLike(a) && IsNumber(b) && op.kind == TokenKind::Slash) {
+            return a;
+        } else if (a == StaticType::Color && b == StaticType::Color && op.kind == TokenKind::Star) {
+            return StaticType::Color;
+        } else if (a == StaticType::Quat && b == StaticType::Quat && op.kind == TokenKind::Star) {
+            return StaticType::Quat;
+        } else if (a == StaticType::Quat && b == StaticType::Vec3 && op.kind == TokenKind::Star) {
+            return StaticType::Vec3;
         } else if (a == StaticType::String && b == StaticType::String && op.kind == TokenKind::Plus) {
             return StaticType::String;
         }
@@ -1983,32 +2051,66 @@ private:
                 }
                 return result;
             }
-            case ExprKind::Vec2: {
-                if ((!options_.foldConstants && !forceFold_) || e.args.size() != 2) {
+            case ExprKind::Construct: {
+                if (!options_.foldConstants && !forceFold_) {
                     return std::nullopt;
                 }
-                std::optional<Value> x = ConstantValue(*e.args[0]);
-                std::optional<Value> y = ConstantValue(*e.args[1]);
-                if (!x || !y || !x->IsNumber() || !y->IsNumber()) {
-                    return std::nullopt;
+                float c[4] = {0.0f, 0.0f, 0.0f, 1.0f};
+                for (size_t i = 0; i < e.args.size(); i++) {
+                    std::optional<Value> arg = ConstantValue(*e.args[i]);
+                    if (!arg || !arg->IsNumber()) {
+                        return std::nullopt;
+                    }
+                    c[i] = static_cast<float>(arg->AsDouble());
                 }
-                return Value::Vec2(static_cast<float>(x->AsDouble()), static_cast<float>(y->AsDouble()));
+                switch (e.token.kind) {
+                    case TokenKind::KwVec2: return Value::Vec2(c[0], c[1]);
+                    case TokenKind::KwVec3: return Value::Vec3(c[0], c[1], c[2]);
+                    case TokenKind::KwVec4: return Value::Vec4(c[0], c[1], c[2], c[3]);
+                    case TokenKind::KwQuat: return Value::Quat(c[0], c[1], c[2], c[3]);
+                    case TokenKind::KwColor: return Value::Color(c[0], c[1], c[2], c[3]);
+                    default: return std::nullopt;
+                }
             }
             case ExprKind::Member: {
                 if (!options_.foldConstants && !forceFold_) {
                     return std::nullopt;
                 }
                 std::optional<Value> obj = ConstantValue(*e.left);
-                if (!obj || obj->type != ValueType::Vec2) {
+                if (!obj) {
                     return std::nullopt;
                 }
-                if (e.token.text == "x") {
-                    return Value::Float(static_cast<double>(obj->vec2.x));
+                std::string_view m = e.token.text;
+                switch (obj->type) {
+                    case ValueType::Vec2:
+                        if (m == "x") return Value::Float(static_cast<double>(obj->vec2.x));
+                        if (m == "y") return Value::Float(static_cast<double>(obj->vec2.y));
+                        return std::nullopt;
+                    case ValueType::Vec3:
+                        if (m == "x") return Value::Float(static_cast<double>(obj->vec3.x));
+                        if (m == "y") return Value::Float(static_cast<double>(obj->vec3.y));
+                        if (m == "z") return Value::Float(static_cast<double>(obj->vec3.z));
+                        return std::nullopt;
+                    case ValueType::Vec4:
+                        if (m == "x") return Value::Float(static_cast<double>(obj->vec4.x));
+                        if (m == "y") return Value::Float(static_cast<double>(obj->vec4.y));
+                        if (m == "z") return Value::Float(static_cast<double>(obj->vec4.z));
+                        if (m == "w") return Value::Float(static_cast<double>(obj->vec4.w));
+                        return std::nullopt;
+                    case ValueType::Quat:
+                        if (m == "x") return Value::Float(static_cast<double>(obj->quat.x));
+                        if (m == "y") return Value::Float(static_cast<double>(obj->quat.y));
+                        if (m == "z") return Value::Float(static_cast<double>(obj->quat.z));
+                        if (m == "w") return Value::Float(static_cast<double>(obj->quat.w));
+                        return std::nullopt;
+                    case ValueType::Color:
+                        if (m == "r") return Value::Float(static_cast<double>(obj->color.r));
+                        if (m == "g") return Value::Float(static_cast<double>(obj->color.g));
+                        if (m == "b") return Value::Float(static_cast<double>(obj->color.b));
+                        if (m == "a") return Value::Float(static_cast<double>(obj->color.a));
+                        return std::nullopt;
+                    default: return std::nullopt;
                 }
-                if (e.token.text == "y") {
-                    return Value::Float(static_cast<double>(obj->vec2.y));
-                }
-                return std::nullopt;
             }
             default: return std::nullopt;
         }
@@ -2047,7 +2149,7 @@ private:
             return Op::Not;
         }
         StaticType t = TypeOf(*e.left);
-        if (t == StaticType::Vec2) {
+        if (t == StaticType::Vec2 || t == StaticType::Vec3 || t == StaticType::Vec4 || t == StaticType::Quat) {
             return Op::NegV;
         }
         return t == StaticType::Float ? Op::NegF : Op::NegI;
@@ -2126,11 +2228,35 @@ private:
                 }
                 return;
             }
-            case ExprKind::Vec2: {
+            case ExprKind::Construct: {
                 int mark = freeRegister_;
-                int x = FirstOperand(*e.args[0], StaticType::Float, target);
-                int y = OperandAs(*e.args[1], StaticType::Float);
-                Emit(EncodeABC(Op::MakeVec2, target, x, y), e.token);
+                if (e.token.kind == TokenKind::KwVec2) {
+                    int x = FirstOperand(*e.args[0], StaticType::Float, target);
+                    int y = OperandAs(*e.args[1], StaticType::Float);
+                    Emit(EncodeABC(Op::MakeVec2, target, x, y), e.token);
+                    Release(mark);
+                    return;
+                }
+                int count = e.token.kind == TokenKind::KwVec3 ? 3 : 4;
+                int base = freeRegister_;
+                for (int i = 0; i < count; i++) {
+                    Allocate(e.token);
+                }
+                for (size_t i = 0; i < e.args.size(); i++) {
+                    CompileAs(*e.args[i], StaticType::Float, base + static_cast<int>(i));
+                }
+                if (e.token.kind == TokenKind::KwColor && e.args.size() == 3) {
+                    LoadConstant(Value::Float(1.0), base + 3, e.token);
+                }
+                Op op = Op::MakeVec3;
+                switch (e.token.kind) {
+                    case TokenKind::KwVec3: op = Op::MakeVec3; break;
+                    case TokenKind::KwVec4: op = Op::MakeVec4; break;
+                    case TokenKind::KwQuat: op = Op::MakeQuat; break;
+                    case TokenKind::KwColor: op = Op::MakeColor; break;
+                    default: break;
+                }
+                Emit(EncodeABC(op, target, base, 0), e.token);
                 Release(mark);
                 return;
             }
@@ -2150,7 +2276,15 @@ private:
                 }
                 int mark = freeRegister_;
                 int obj = FirstOperand(*e.left, TypeOf(*e.left), target);
-                Op op = e.token.text == "x" ? Op::GetX : Op::GetY;
+                std::string_view m = e.token.text;
+                Op op = Op::GetX;
+                if (m == "y" || m == "g") {
+                    op = Op::GetY;
+                } else if (m == "z" || m == "b") {
+                    op = Op::GetZ;
+                } else if (m == "w" || m == "a") {
+                    op = Op::GetW;
+                }
                 Emit(EncodeABC(op, target, obj, 0), e.token);
                 Release(mark);
                 return;

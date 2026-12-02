@@ -46,7 +46,7 @@ int InfixPrecedence(TokenKind kind) {
     }
 }
 
-bool IsStatementStart(TokenKind kind) {
+bool IsValueTypeKeyword(TokenKind kind) {
     switch (kind) {
         case TokenKind::KwInt:
         case TokenKind::KwFloat:
@@ -54,6 +54,19 @@ bool IsStatementStart(TokenKind kind) {
         case TokenKind::KwString:
         case TokenKind::KwObject:
         case TokenKind::KwVec2:
+        case TokenKind::KwVec3:
+        case TokenKind::KwVec4:
+        case TokenKind::KwQuat:
+        case TokenKind::KwColor: return true;
+        default: return false;
+    }
+}
+
+bool IsStatementStart(TokenKind kind) {
+    if (IsValueTypeKeyword(kind)) {
+        return true;
+    }
+    switch (kind) {
         case TokenKind::KwVar:
         case TokenKind::KwVoid:
         case TokenKind::KwReturn:
@@ -230,6 +243,10 @@ StmtPtr Parser::ParseStatement() {
         case TokenKind::KwString:
         case TokenKind::KwObject:
         case TokenKind::KwVec2:
+        case TokenKind::KwVec3:
+        case TokenKind::KwVec4:
+        case TokenKind::KwQuat:
+        case TokenKind::KwColor:
         case TokenKind::KwVar:
         case TokenKind::KwVoid: return ParseVar(topLevel);
         case TokenKind::KwConst: return ParseConst();
@@ -302,10 +319,7 @@ StmtPtr Parser::ParseConst() {
     if (type.kind == TokenKind::KwVoid) {
         Fail(type, "void 상수는 없다");
     }
-    bool isType = type.kind == TokenKind::KwInt || type.kind == TokenKind::KwFloat ||
-                  type.kind == TokenKind::KwBool || type.kind == TokenKind::KwString ||
-                  type.kind == TokenKind::KwObject || type.kind == TokenKind::KwVec2;
-    if (!isType) {
+    if (!IsValueTypeKeyword(type.kind)) {
         Fail(type, std::format("상수 타입이 와야 하는데 {}", Found(type)));
     }
     Advance();
@@ -329,11 +343,7 @@ void Parser::ParseParams(Stmt& owner) {
                 diagnostics_.push_back(
                     {type.line, type.column, "var 는 지역 변수에만 쓸 수 있다. 인자 타입을 적는다", {}, {}, file_});
             }
-            bool isType = type.kind == TokenKind::KwInt || type.kind == TokenKind::KwFloat ||
-                          type.kind == TokenKind::KwBool || type.kind == TokenKind::KwString ||
-                          type.kind == TokenKind::KwObject || type.kind == TokenKind::KwVec2 ||
-                          type.kind == TokenKind::KwVar;
-            if (!isType) {
+            if (!IsValueTypeKeyword(type.kind) && type.kind != TokenKind::KwVar) {
                 Fail(type, std::format("인자 타입이 와야 하는데 {}", Found(type)));
             }
             Advance();
@@ -411,6 +421,10 @@ StmtPtr Parser::ParseScriptMember() {
         case TokenKind::KwString:
         case TokenKind::KwObject:
         case TokenKind::KwVec2:
+        case TokenKind::KwVec3:
+        case TokenKind::KwVec4:
+        case TokenKind::KwQuat:
+        case TokenKind::KwColor:
         case TokenKind::KwVar:
         case TokenKind::KwVoid: {
             const Token& type = Advance();
@@ -573,9 +587,7 @@ StmtPtr Parser::ParseFor() {
     StmtPtr stmt = MakeStmt(StmtKind::For, Advance());
     Expect(TokenKind::LeftParen, "'(' 가");
     if (!Match(TokenKind::Semicolon)) {
-        bool declaration = Check(TokenKind::KwInt) || Check(TokenKind::KwFloat) || Check(TokenKind::KwBool) ||
-                           Check(TokenKind::KwString) || Check(TokenKind::KwObject) || Check(TokenKind::KwVec2) || Check(TokenKind::KwVar) ||
-                           Check(TokenKind::KwVoid);
+        bool declaration = IsValueTypeKeyword(Peek().kind) || Check(TokenKind::KwVar) || Check(TokenKind::KwVoid);
         stmt->init = declaration ? ParseVar() : ParseSimpleStatement();
     }
     if (!Check(TokenKind::Semicolon)) {
@@ -701,10 +713,14 @@ ExprPtr Parser::ParsePrefix() {
             expr->intValue = isEqual ? 1 : 0;
             return expr;
         }
-        case TokenKind::KwVec2: {
+        case TokenKind::KwVec2:
+        case TokenKind::KwVec3:
+        case TokenKind::KwVec4:
+        case TokenKind::KwQuat:
+        case TokenKind::KwColor: {
             Advance();
             Expect(TokenKind::LeftParen, "'(' 가");
-            ExprPtr vec = MakeExpr(ExprKind::Vec2, token);
+            ExprPtr vec = MakeExpr(ExprKind::Construct, token);
             if (!Check(TokenKind::RightParen)) {
                 do {
                     vec->args.push_back(ParseExpr(kNone));

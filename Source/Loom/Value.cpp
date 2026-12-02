@@ -81,6 +81,10 @@ const char* TypeName(ValueType type) {
         case ValueType::String: return "string";
         case ValueType::Handle: return "object";
         case ValueType::Vec2: return "vec2";
+        case ValueType::Vec3: return "vec3";
+        case ValueType::Vec4: return "vec4";
+        case ValueType::Quat: return "quat";
+        case ValueType::Color: return "color";
     }
     return "?";
 }
@@ -126,6 +130,18 @@ std::string ToDisplayString(const Value& value) {
             return value.handle.IsValid() ? std::format("#{}:{}", value.handle.id, value.handle.generation) : "nil";
         case ValueType::Vec2:
             return std::format("({}, {})", FormatFloat(value.vec2.x), FormatFloat(value.vec2.y));
+        case ValueType::Vec3:
+            return std::format("({}, {}, {})", FormatFloat(value.vec3.x), FormatFloat(value.vec3.y),
+                               FormatFloat(value.vec3.z));
+        case ValueType::Vec4:
+            return std::format("({}, {}, {}, {})", FormatFloat(value.vec4.x), FormatFloat(value.vec4.y),
+                               FormatFloat(value.vec4.z), FormatFloat(value.vec4.w));
+        case ValueType::Quat:
+            return std::format("({}, {}, {}, {})", FormatFloat(value.quat.x), FormatFloat(value.quat.y),
+                               FormatFloat(value.quat.z), FormatFloat(value.quat.w));
+        case ValueType::Color:
+            return std::format("({}, {}, {}, {})", FormatFloat(value.color.r), FormatFloat(value.color.g),
+                               FormatFloat(value.color.b), FormatFloat(value.color.a));
     }
     return "?";
 }
@@ -156,6 +172,10 @@ bool ValuesEqual(const Value& a, const Value& b) {
         case ValueType::String: return a.string == b.string;
         case ValueType::Handle: return a.handle == b.handle;
         case ValueType::Vec2: return a.vec2 == b.vec2;
+        case ValueType::Vec3: return a.vec3 == b.vec3;
+        case ValueType::Vec4: return a.vec4 == b.vec4;
+        case ValueType::Quat: return a.quat == b.quat;
+        case ValueType::Color: return a.color == b.color;
         default: return false;
     }
 }

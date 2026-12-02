@@ -20,7 +20,7 @@
 == 핸들러 f3 Enemy.Idle.update
 레지스터 1, 상수 0
 0000  7:24   GETF      r0 0        ; hp
-0001  7:23   CALLHOST  r0 h22      ; print
+0001  7:23   CALLHOST  r0 h39      ; print
 0002  7:9    LOADNIL   r0
 0003  7:9    RETURN    r0
 == 핸들러 f4 Enemy.Dead.on Hit

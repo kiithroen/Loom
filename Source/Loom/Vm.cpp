@@ -226,40 +226,103 @@ TrackState Track::Resume(const Host& host, StringPool& strings) {
             case Op::Concat:
                 R[a] = Value::String(strings.InternDynamic(*R[GetB(i)].string + *R[GetC(i)].string));
                 break;
-            case Op::NegV: {
-                const Vec2& v = R[GetB(i)].vec2;
-                R[a] = Value::Vec2(-v.x, -v.y);
-                break;
-            }
+            case Op::NegV: EvaluateUnary(Op::NegV, R[GetB(i)], R[a]); break;
             case Op::MakeVec2:
                 R[a] = Value::Vec2(static_cast<float>(R[GetB(i)].number), static_cast<float>(R[GetC(i)].number));
                 break;
-            case Op::GetX: R[a] = Value::Float(static_cast<double>(R[GetB(i)].vec2.x)); break;
-            case Op::GetY: R[a] = Value::Float(static_cast<double>(R[GetB(i)].vec2.y)); break;
-            case Op::AddV: {
-                const Vec2& lhs = R[GetB(i)].vec2;
-                const Vec2& rhs = R[GetC(i)].vec2;
-                R[a] = Value::Vec2(lhs.x + rhs.x, lhs.y + rhs.y);
+            case Op::MakeVec3: {
+                int b = GetB(i);
+                float x = static_cast<float>(R[b].number);
+                float y = static_cast<float>(R[b + 1].number);
+                float z = static_cast<float>(R[b + 2].number);
+                R[a] = Value::Vec3(x, y, z);
                 break;
             }
-            case Op::SubV: {
-                const Vec2& lhs = R[GetB(i)].vec2;
-                const Vec2& rhs = R[GetC(i)].vec2;
-                R[a] = Value::Vec2(lhs.x - rhs.x, lhs.y - rhs.y);
+            case Op::MakeVec4: {
+                int b = GetB(i);
+                float x = static_cast<float>(R[b].number);
+                float y = static_cast<float>(R[b + 1].number);
+                float z = static_cast<float>(R[b + 2].number);
+                float w = static_cast<float>(R[b + 3].number);
+                R[a] = Value::Vec4(x, y, z, w);
                 break;
             }
-            case Op::MulVS: {
-                const Vec2& v = R[GetB(i)].vec2;
-                float s = static_cast<float>(R[GetC(i)].number);
-                R[a] = Value::Vec2(v.x * s, v.y * s);
+            case Op::MakeQuat: {
+                int b = GetB(i);
+                float x = static_cast<float>(R[b].number);
+                float y = static_cast<float>(R[b + 1].number);
+                float z = static_cast<float>(R[b + 2].number);
+                float w = static_cast<float>(R[b + 3].number);
+                R[a] = Value::Quat(x, y, z, w);
                 break;
             }
-            case Op::DivVS: {
-                const Vec2& v = R[GetB(i)].vec2;
-                float s = static_cast<float>(R[GetC(i)].number);
-                R[a] = Value::Vec2(v.x / s, v.y / s);
+            case Op::MakeColor: {
+                int b = GetB(i);
+                float r = static_cast<float>(R[b].number);
+                float g = static_cast<float>(R[b + 1].number);
+                float bl = static_cast<float>(R[b + 2].number);
+                float al = static_cast<float>(R[b + 3].number);
+                R[a] = Value::Color(r, g, bl, al);
                 break;
             }
+            case Op::GetX: {
+                const Value& v = R[GetB(i)];
+                float c = 0.0f;
+                switch (v.type) {
+                    case ValueType::Vec2: c = v.vec2.x; break;
+                    case ValueType::Vec3: c = v.vec3.x; break;
+                    case ValueType::Vec4: c = v.vec4.x; break;
+                    case ValueType::Quat: c = v.quat.x; break;
+                    case ValueType::Color: c = v.color.r; break;
+                    default: break;
+                }
+                R[a] = Value::Float(static_cast<double>(c));
+                break;
+            }
+            case Op::GetY: {
+                const Value& v = R[GetB(i)];
+                float c = 0.0f;
+                switch (v.type) {
+                    case ValueType::Vec2: c = v.vec2.y; break;
+                    case ValueType::Vec3: c = v.vec3.y; break;
+                    case ValueType::Vec4: c = v.vec4.y; break;
+                    case ValueType::Quat: c = v.quat.y; break;
+                    case ValueType::Color: c = v.color.g; break;
+                    default: break;
+                }
+                R[a] = Value::Float(static_cast<double>(c));
+                break;
+            }
+            case Op::GetZ: {
+                const Value& v = R[GetB(i)];
+                float c = 0.0f;
+                switch (v.type) {
+                    case ValueType::Vec3: c = v.vec3.z; break;
+                    case ValueType::Vec4: c = v.vec4.z; break;
+                    case ValueType::Quat: c = v.quat.z; break;
+                    case ValueType::Color: c = v.color.b; break;
+                    default: break;
+                }
+                R[a] = Value::Float(static_cast<double>(c));
+                break;
+            }
+            case Op::GetW: {
+                const Value& v = R[GetB(i)];
+                float c = 0.0f;
+                switch (v.type) {
+                    case ValueType::Vec4: c = v.vec4.w; break;
+                    case ValueType::Quat: c = v.quat.w; break;
+                    case ValueType::Color: c = v.color.a; break;
+                    default: break;
+                }
+                R[a] = Value::Float(static_cast<double>(c));
+                break;
+            }
+            case Op::AddV:
+            case Op::SubV:
+            case Op::MulVS:
+            case Op::DivVS:
+            case Op::MulV: EvaluateBinary(op, R[GetB(i)], R[GetC(i)], R[a]); break;
             case Op::Not: R[a] = Value::Bool(!R[GetB(i)].boolean); break;
             case Op::Eq: R[a] = Value::Bool(ValuesEqual(R[GetB(i)], R[GetC(i)])); break;
             case Op::Ne: R[a] = Value::Bool(!ValuesEqual(R[GetB(i)], R[GetC(i)])); break;

@@ -1,4 +1,5 @@
 #include "Loom/StdLib.h"
+#include "Loom/Operations.h"
 
 #include <algorithm>
 #include <cmath>
@@ -106,6 +107,117 @@ void AddStandardLibrary(Host& host) {
                   call.result = Value::String(call.strings.InternDynamic(ToDisplayString(call.args[0])));
                   return std::nullopt;
               }});
+
+    host.Bind("Lerp", [](double a, double b, double t) -> double { return a + (b - a) * t; });
+    host.Bind("Length3", [](Vec3 v) -> double {
+        return std::sqrt(static_cast<double>(v.x) * v.x + static_cast<double>(v.y) * v.y +
+                         static_cast<double>(v.z) * v.z);
+    });
+    host.Bind("Distance3", [](Vec3 a, Vec3 b) -> double {
+        double dx = static_cast<double>(b.x) - a.x;
+        double dy = static_cast<double>(b.y) - a.y;
+        double dz = static_cast<double>(b.z) - a.z;
+        return std::sqrt(dx * dx + dy * dy + dz * dz);
+    });
+    host.Bind("Normalize3", [](Vec3 v) -> Vec3 {
+        double len = std::sqrt(static_cast<double>(v.x) * v.x + static_cast<double>(v.y) * v.y +
+                               static_cast<double>(v.z) * v.z);
+        if (len <= 1e-6) {
+            return {};
+        }
+        return {static_cast<float>(v.x / len), static_cast<float>(v.y / len), static_cast<float>(v.z / len)};
+    });
+    host.Bind("Dot3", [](Vec3 a, Vec3 b) -> double {
+        return static_cast<double>(a.x) * b.x + static_cast<double>(a.y) * b.y + static_cast<double>(a.z) * b.z;
+    });
+    host.Bind("Cross", [](Vec3 a, Vec3 b) -> Vec3 {
+        return {a.y * b.z - a.z * b.y, a.z * b.x - a.x * b.z, a.x * b.y - a.y * b.x};
+    });
+    host.Bind("Lerp3", [](Vec3 a, Vec3 b, double t) -> Vec3 {
+        float ft = static_cast<float>(t);
+        return {a.x + (b.x - a.x) * ft, a.y + (b.y - a.y) * ft, a.z + (b.z - a.z) * ft};
+    });
+    host.Bind("Length4", [](Vec4 v) -> double {
+        return std::sqrt(static_cast<double>(v.x) * v.x + static_cast<double>(v.y) * v.y +
+                         static_cast<double>(v.z) * v.z + static_cast<double>(v.w) * v.w);
+    });
+    host.Bind("Dot4", [](Vec4 a, Vec4 b) -> double {
+        return static_cast<double>(a.x) * b.x + static_cast<double>(a.y) * b.y + static_cast<double>(a.z) * b.z +
+               static_cast<double>(a.w) * b.w;
+    });
+    host.Bind("Normalize4", [](Vec4 v) -> Vec4 {
+        double len = std::sqrt(static_cast<double>(v.x) * v.x + static_cast<double>(v.y) * v.y +
+                               static_cast<double>(v.z) * v.z + static_cast<double>(v.w) * v.w);
+        if (len <= 1e-6) {
+            return {};
+        }
+        return {static_cast<float>(v.x / len), static_cast<float>(v.y / len), static_cast<float>(v.z / len),
+                static_cast<float>(v.w / len)};
+    });
+    host.Bind("QuatIdentity", []() -> Quat { return {}; });
+    host.Bind("QuatFromAxisAngle", [](Vec3 axis, double radians) -> Quat {
+        double len = std::sqrt(static_cast<double>(axis.x) * axis.x + static_cast<double>(axis.y) * axis.y +
+                               static_cast<double>(axis.z) * axis.z);
+        if (len <= 1e-6) {
+            return {};
+        }
+        double half = radians * 0.5;
+        double s = std::sin(half) / len;
+        return {static_cast<float>(axis.x * s), static_cast<float>(axis.y * s), static_cast<float>(axis.z * s),
+                static_cast<float>(std::cos(half))};
+    });
+    host.Bind("QuatFromEuler", [](double pitch, double yaw, double roll) -> Quat {
+        double hp = pitch * 0.5;
+        double hy = yaw * 0.5;
+        double hr = roll * 0.5;
+        Quat qPitch{static_cast<float>(std::sin(hp)), 0.0f, 0.0f, static_cast<float>(std::cos(hp))};
+        Quat qYaw{0.0f, static_cast<float>(std::sin(hy)), 0.0f, static_cast<float>(std::cos(hy))};
+        Quat qRoll{0.0f, 0.0f, static_cast<float>(std::sin(hr)), static_cast<float>(std::cos(hr))};
+        return QuatMul(QuatMul(qYaw, qPitch), qRoll);
+    });
+    host.Bind("QuatNormalize", [](Quat q) -> Quat {
+        double len = std::sqrt(static_cast<double>(q.x) * q.x + static_cast<double>(q.y) * q.y +
+                               static_cast<double>(q.z) * q.z + static_cast<double>(q.w) * q.w);
+        if (len <= 1e-6) {
+            return {};
+        }
+        return {static_cast<float>(q.x / len), static_cast<float>(q.y / len), static_cast<float>(q.z / len),
+                static_cast<float>(q.w / len)};
+    });
+    host.Bind("QuatConjugate", [](Quat q) -> Quat { return {-q.x, -q.y, -q.z, q.w}; });
+    host.Bind("QuatSlerp", [](Quat a, Quat b, double t) -> Quat {
+        double dot = static_cast<double>(a.x) * b.x + static_cast<double>(a.y) * b.y +
+                     static_cast<double>(a.z) * b.z + static_cast<double>(a.w) * b.w;
+        if (dot < 0.0) {
+            b = {-b.x, -b.y, -b.z, -b.w};
+            dot = -dot;
+        }
+        if (dot > 0.9995) {
+            double len = std::sqrt(
+                std::pow(a.x + (b.x - a.x) * t, 2) + std::pow(a.y + (b.y - a.y) * t, 2) +
+                std::pow(a.z + (b.z - a.z) * t, 2) + std::pow(a.w + (b.w - a.w) * t, 2));
+            if (len <= 1e-6) {
+                return {};
+            }
+            return {static_cast<float>((a.x + (b.x - a.x) * t) / len),
+                    static_cast<float>((a.y + (b.y - a.y) * t) / len),
+                    static_cast<float>((a.z + (b.z - a.z) * t) / len),
+                    static_cast<float>((a.w + (b.w - a.w) * t) / len)};
+        }
+        double theta0 = std::acos(std::clamp(dot, -1.0, 1.0));
+        double theta = theta0 * t;
+        double sinTheta = std::sin(theta);
+        double sinTheta0 = std::sin(theta0);
+        double s0 = std::cos(theta) - dot * sinTheta / sinTheta0;
+        double s1 = sinTheta / sinTheta0;
+        return {static_cast<float>(s0 * a.x + s1 * b.x), static_cast<float>(s0 * a.y + s1 * b.y),
+                static_cast<float>(s0 * a.z + s1 * b.z), static_cast<float>(s0 * a.w + s1 * b.w)};
+    });
+    host.Bind("LerpColor", [](Color a, Color b, double t) -> Color {
+        float ft = static_cast<float>(t);
+        return {a.r + (b.r - a.r) * ft, a.g + (b.g - a.g) * ft, a.b + (b.b - a.b) * ft,
+                a.a + (b.a - a.a) * ft};
+    });
 }
 
 std::optional<std::string> FormatValues(std::string_view format, std::span<const Value> args, std::string& out) {
