@@ -1317,7 +1317,12 @@ private:
             EmitArgument(*call.args[i], callee.ParamType(i), reg);
         }
         if (callee.host) {
-            Emit(EncodeABC(Op::CallHost, base, static_cast<int>(call.args.size()), callee.index), call.token);
+            if (callee.variadic) {
+                Emit(EncodeABx(Op::CallHostV, base, callee.index), call.token);
+                Emit(static_cast<Instruction>(call.args.size()), call.token);
+            } else {
+                Emit(EncodeABx(Op::CallHost, base, callee.index), call.token);
+            }
         } else {
             Emit(EncodeABx(Op::Call, base, callee.index), call.token);
         }
@@ -1659,7 +1664,7 @@ private:
                 }
                 // 속성: 인자 없는 호스트 함수 호출이다. 결과만 target 에 쓰므로 target 이 지역 변수여도 된다
                 if (int property = FindProperty(e.token.text); property >= 0 && !IsLocalName(e)) {
-                    Emit(EncodeABC(Op::CallHost, target, 0, property), e.token);
+                    Emit(EncodeABx(Op::CallHost, target, property), e.token);
                     return;
                 }
                 int reg = Resolve(e.token).reg;

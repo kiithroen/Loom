@@ -161,6 +161,51 @@ script Guard {
         reason = "없는 인스턴스 SendEvent 가 Error 가 아니다";
         return false;
     }
+
+    // 256개 초과 호스트 함수(CALLHOST/CALLHOSTV 16비트 인덱스) 검증
+    {
+        loom::Host largeHost;
+        for (int i = 0; i < 300; i++) {
+            largeHost.Bind("Fn" + std::to_string(i), [i]() -> int64_t { return i; });
+        }
+        largeHost.Bind("OverFixed", [](int64_t a, int64_t b) -> int64_t { return a + b; });
+        int64_t varSum = 0;
+        largeHost.Add({
+            "OverVar",
+            {loom::HostType::Int},
+            true,
+            loom::HostType::Int,
+            [&](loom::HostCall& call) -> std::optional<std::string> {
+                int64_t s = 0;
+                for (const loom::Value& v : call.args) {
+                    s += v.integer;
+                }
+                varSum = s;
+                call.result = loom::Value::Int(s);
+                return std::nullopt;
+            },
+        });
+        largeHost.Property("OverProp", []() -> int64_t { return 77; });
+
+        loom::StringPool largeStrings;
+        loom::Parser p(loom::Lex("return OverFixed(OverProp, OverVar(1, 2, 3));"));
+        auto prog = p.Program();
+        if (!p.Diagnostics().empty()) {
+            reason = "300+ 호스트 테스트 파싱 실패";
+            return false;
+        }
+        loom::CompileResult cr = loom::CompileProgram(prog, largeStrings, largeHost);
+        if (!cr.module) {
+            reason = "300+ 호스트 테스트 컴파일 실패";
+            return false;
+        }
+        loom::Track track(*cr.module, 0);
+        if (track.Resume(largeHost, largeStrings) != loom::TrackState::Finished ||
+            track.Result().integer != 83 || varSum != 6) {
+            reason = "300+ 호스트 테스트 실행 결과 불일치";
+            return false;
+        }
+    }
     return true;
 }
 

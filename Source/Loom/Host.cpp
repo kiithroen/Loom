@@ -2,11 +2,13 @@
 
 #include <stdexcept>
 
+#include "Loom/Opcode.h"
+
 namespace loom {
 
 int Host::Add(HostFunction function) {
-    if (functions_.size() >= 256) {
-        throw std::length_error("호스트 함수는 256 개까지다");
+    if (functions_.size() >= kMaxHostFunctions) {
+        throw std::length_error("호스트 함수는 65536 개까지다");
     }
     if (function.variadic && function.params.empty()) {
         throw std::invalid_argument("가변 인자 함수는 반복할 인자 타입이 있어야 한다: " + function.name);

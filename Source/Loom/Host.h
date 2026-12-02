@@ -63,7 +63,7 @@ struct HostFunction {
 // C++ 이 스크립트에 거는 함수 목록. 컴파일러는 이름과 타입을 보고(컴파일 타임 검사), VM 은 번호로 부른다
 class Host {
 public:
-    // 걸고 번호를 돌려준다. CALLHOST 의 C 가 8비트라 256 개까지다
+    // 걸고 번호를 돌려준다. CALLHOST·CALLHOSTV 의 Bx 가 16비트라 65536 개까지다
     int Add(HostFunction function);
 
     // C++ 함수를 걸면 인자·반환 타입을 함수의 시그니처에서 읽는다:

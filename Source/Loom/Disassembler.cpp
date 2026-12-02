@@ -30,17 +30,18 @@ std::string DisassembleProto(const Proto& proto, const Module& module) {
                 }
                 break;
             case OpFormat::ABC:
-                // CALLHOST 의 B 는 인자 수, C 는 호스트 함수 번호다
-                if (op == Op::CallHost) {
-                    operands = std::format("r{} {} h{}", GetA(i), GetB(i), GetC(i));
-                    comment = "; " + module.hostNames[GetC(i)];
-                } else {
-                    operands = std::format("r{} r{} r{}", GetA(i), GetB(i), GetC(i));
-                }
+                operands = std::format("r{} r{} r{}", GetA(i), GetB(i), GetC(i));
                 break;
             case OpFormat::ABx:
                 // CALL 의 Bx 는 상수가 아니라 함수 번호다. TRACK·WATCH 의 A 는 넘기는 변수 수, Bx 는 트랙 블록·조건의 함수 번호다
-                if (op == Op::Go) {
+                if (op == Op::CallHost) {
+                    operands = std::format("r{} h{}", GetA(i), GetBx(i));
+                    comment = "; " + module.hostNames[GetBx(i)];
+                } else if (op == Op::CallHostV) {
+                    int argc = static_cast<int>(proto.code[pc + 1]);
+                    operands = std::format("r{} {} h{}", GetA(i), argc, GetBx(i));
+                    comment = "; " + module.hostNames[GetBx(i)];
+                } else if (op == Op::Go) {
                     operands = std::format("{}", GetBx(i));
                     comment = "; " + module.scripts[proto.script].states[GetBx(i)].name;
                 } else if (op == Op::Emit || op == Op::WaitSignal) {
@@ -74,6 +75,9 @@ std::string DisassembleProto(const Proto& proto, const Module& module) {
         // 주석이 없으면 줄 끝 공백을 남기지 않는다
         line.erase(line.find_last_not_of(' ') + 1);
         out += line + "\n";
+        if (op == Op::CallHostV) {
+            pc++;
+        }
     }
     return out;
 }

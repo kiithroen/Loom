@@ -244,11 +244,13 @@ TrackState Track::Resume(const Host& host, StringPool& strings) {
             }
             // int 를 float 자리(변수·인자·반환값)에 넣을 때 컴파일러가 낸다. R[B] 가 int 인 것도 컴파일러가 보장한다
             case Op::ToFloat: R[a] = Value::Float(static_cast<double>(R[GetB(i)].integer)); break;
-            case Op::CallHost: {
-                // 인자 B 개가 R[A] 부터 놓여 있다. 복사하지 않고 그 칸들을 그대로 보여 준다. 결과는 R[A] 에 둔다.
+            case Op::CallHost:
+            case Op::CallHostV: {
+                // 인자 개수가 고정이거나(CALLHOST) 다음 워드에 있다(CALLHOSTV). R[A] 부터 보여 주고 결과는 R[A] 에 둔다.
                 // 호스트 함수는 C++ 함수라 프레임을 쌓지 않는다. 돌아오면 바로 다음 명령이다
-                const HostFunction& function = host.At(GetC(i));
-                HostCall call{std::span<const Value>(R + a, GetB(i)), Value::Nil(), strings};
+                const HostFunction& function = host.At(GetBx(i));
+                size_t argc = op == Op::CallHostV ? static_cast<size_t>(code[pc++]) : function.params.size();
+                HostCall call{std::span<const Value>(R + a, argc), Value::Nil(), strings};
                 call.self = owner_.instance;
                 call.selfHandle = owner_.handle;
                 error = function.callback(call);

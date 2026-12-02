@@ -67,7 +67,7 @@ struct HostCall {
 
 `self` 로 호스트는 "어느 게임 오브젝트의 일인가" 를 안다. 인스턴스 번호는 `Scheduler::SpawnScript` 가 돌려준 것이므로 호스트가 오브젝트와 짝지어 둔다.
 
-호스트 함수는 256 개까지다(`CALLHOST` 의 C 가 8비트).
+호스트 함수는 65536 개까지다(`CALLHOST`·`CALLHOSTV` 의 Bx 가 16비트).
 
 ## Bind 의 속: 템플릿으로 시그니처 읽기
 
@@ -88,10 +88,11 @@ auto Invoke(F& function, const HostCall& call, std::index_sequence<I...>) {
 
 `FromValue` 는 값을 검사하지 않고 꺼내기만 한다(`double` 이면 `value.number`). 타입이 맞는다는 것을 컴파일러가 보장하기 때문이다(아래).
 
-## 호출 규약: CALLHOST
+## 호출 규약: CALLHOST · CALLHOSTV
 
 ```
-CALLHOST A B C     호스트 함수 C 를 인자 B 개로 부른다. 인자는 R[A] 부터, 결과는 R[A] 에
+CALLHOST  A Bx     고정 인자 호스트 함수 Bx 를 부른다. 인자는 R[A] 부터, 결과는 R[A] 에
+CALLHOSTV A Bx     가변 인자 호스트 함수 Bx 를 부른다. 다음 워드에 인자 수
 ```
 
 스크립트 함수 호출([`calls.md`](calls.md))과 같은 자리 약속이다. 컴파일러는 인자를 `R[A]`, `R[A+1]`, … 에 계산하고 `CALL` 대신 `CALLHOST` 를 낸다.
@@ -104,7 +105,7 @@ VM 은 그 레지스터 구간을 `std::span` 으로 감싸 콜백에 넘긴다.
 0013  13:5   LOADK     r5 k3       ; "{0} {1}"
 0014  13:16  MOVE      r6 r0
 0015  13:19  MOVE      r7 r1
-0016  13:4   CALLHOST  r5 3 h8     ; Log
+0016  13:4   CALLHOSTV r5 3 h8     ; Log
 ```
 
 디스어셈블은 `h번호` 와 이름을 보인다. 이름은 `Module::hostNames` 에서 온다. 컴파일할 때 호스트의 이름 목록을 모듈에 복사해 두므로, 디스어셈블러는 `Host` 없이 모듈만 보면 된다.
