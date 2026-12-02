@@ -25,6 +25,7 @@ enum class ExprKind {
     Call,     // f(a, b)
     Member,   // obj.name
     Index,    // arr[i]
+    Wait,     // wait until c,  wait n until c  (조건 때문에 풀렸으면 true)
 };
 
 struct Expr;
@@ -38,8 +39,8 @@ struct Expr {
     int64_t intValue = 0;      // Int
     double floatValue = 0;     // Float, Seconds
     std::string stringValue;   // String. 이스케이프를 푼 값
-    ExprPtr left;              // Unary 피연산자, Binary 왼쪽, Ternary 조건, Call 호출 대상, Member·Index 대상
-    ExprPtr right;             // Binary 오른쪽, Ternary 참일 때, Index 첨자
+    ExprPtr left;              // Unary 피연산자, Binary 왼쪽, Ternary 조건, Call 호출 대상, Member·Index 대상, Wait 틱 수(없으면 null)
+    ExprPtr right;             // Binary 오른쪽, Ternary 참일 때, Index 첨자, Wait 조건
     ExprPtr third;             // Ternary 거짓일 때
     std::vector<ExprPtr> args; // Call 인자
 };

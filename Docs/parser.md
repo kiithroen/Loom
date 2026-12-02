@@ -33,6 +33,7 @@
 | `Call` | `f(a, b)` | `left`(호출 대상), `args` |
 | `Member` | `obj.name` | `left`(대상), `token`(점 뒤 이름) |
 | `Index` | `arr[i]` | `left`(대상), `right`(첨자) |
+| `Wait` | `wait 30 until c`, `wait until c` | `token`(`wait`), `left`(틱 수, 없으면 null), `right`(조건) ([`wait_until.md`](wait_until.md)) |
 
 자식은 `std::unique_ptr` 로 들고 있어서 부모가 사라지면 자식도 같이 사라진다. 모든 노드는 `token` 을 들고 있어서 뒤 단계(컴파일러)가 오류를 낼 때 줄·열을 알 수 있다.
 
@@ -142,7 +143,7 @@ ParseExpr(0)
 | `{` | 블록 | `Block` — 안의 문장들 |
 | `int` `float` `bool` `string` `var` `void` | 선언. 이름 뒤에 `(` 가 오면 함수 선언이다. `var` 는 초기값이 있어야 하고, `void` 는 함수에만 쓴다 | `Var` — 타입 키워드, 이름, 초기값 / `Function` — 반환 타입, 이름, 인자(`params`), 몸통(`branch`) |
 | `return` | `return e;`, `return;` | `Return` |
-| `wait` | `wait e;` | `Wait` — 틱 수(`value`) |
+| `wait` | `wait e;`. `until` 이 붙으면(`wait until c;`, `wait e until c;`) `Wait` 식의 식 문장이다 | `Wait` — 틱 수(`value`) / `Expr` |
 | `track` | `track { … }`. 몸통은 블록이어야 한다 | `Track` — 몸통(`branch`) |
 | `go` | `go 상태;` | `Go` — 상태 이름(`name`) |
 | `emit` | `emit 시그널;` | `Emit` — 시그널 이름(`name`) |

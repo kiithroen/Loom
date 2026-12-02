@@ -32,6 +32,8 @@ wait n * 2;   식이어도 된다. int 여야 한다
 
 컴파일러는 `WAIT r` 명령 하나를 낸다. 틱 수가 지역 변수면 그 레지스터를 바로 쓴다(`wait n;` → `WAIT r0`).
 
+조건이 참이 될 때까지 기다리는 `wait until 조건`, `wait n until 조건` 은 [`wait_until.md`](wait_until.md) 에 있다. 시그널을 기다리는 `wait 시그널` 은 [`signals.md`](signals.md) 에 있다.
+
 ## 트랙: 멈추는 것은 Resume 에서 빠져나오는 것
 
 ```cpp
@@ -202,5 +204,4 @@ print("30 틱 뒤");      [30] string "30 틱 뒤"
 
 | 것 | 언제 |
 |---|---|
-| `watch` 조건·시간 제한 대기 조건에서 멈출 수 있는 함수 막기(`update`·`exit` 와 같은 추론을 쓴다) | 다음 |
-| `wait until 조건`, `wait n until 조건` | 다음 |
+| `watch (조건) { … }` | 다음 |

@@ -15,3 +15,42 @@
 오류 10:6 wait 의 틱 수는 int 여야 한다(받은 값: string)
 오류 11:6 wait 의 틱 수는 int 여야 한다(받은 값: bool)
 오류 13:6 wait 의 틱 수는 int 여야 한다(받은 값: float)
+---
+레지스터 7, 상수 3
+0000  16:13  LOADBOOL  r0 false
+0001  17:1   LOADK     r2 k0       ; 1
+0002  17:12  JMPF      r0 -> 0004
+0003  17:1   JMP       -> 0006
+0004  17:1   WAIT      r2
+0005  17:1   JMP       -> 0002
+0006  17:1   LOADBOOL  r1 true
+0007  18:9   LOADK     r1 k1       ; 30
+0008  19:16  MOVE      r3 r1
+0009  19:11  LOADK     r4 k2       ; 0
+0010  19:11  LOADK     r5 k0       ; 1
+0011  19:24  JMPF      r0 -> 0013
+0012  19:11  JMP       -> 0018
+0013  19:11  LEI       r6 r3 r4
+0014  19:11  JMPT      r6 -> 0020
+0015  19:11  WAIT      r5
+0016  19:11  SUBI      r3 r3 r5
+0017  19:11  JMP       -> 0011
+0018  19:11  LOADBOOL  r2 true
+0019  19:11  JMP       -> 0021
+0020  19:11  LOADBOOL  r2 false
+0021  20:1   LOADK     r4 k0       ; 1
+0022  20:1   JMP       -> 0025
+0023  20:1   WAIT      r4
+0024  20:1   JMP       -> 0022
+0025  20:1   LOADBOOL  r3 true
+0026  20:1   LOADNIL   r3
+0027  20:1   RETURN    r3
+---
+오류 25:6 wait 의 틱 수는 int 여야 한다(받은 값: float)
+오류 26:12 조건은 bool 이어야 한다(받은 값: int)
+오류 27:12 until 에서는 멈출 수 있는 함수를 부를 수 없다: Slow → wait
+오류 28:12 until 에서는 멈추는 호스트 함수를 부를 수 없다: WaitMoveTo
+오류 29:12 until 에서는 기다릴 수 없다
+오류 30:9 int 변수에 넣을 수 없는 값이다: bool
+오류 34:22 update 에서는 기다릴 수 없다
+오류 35:16 exit 에서는 멈출 수 있는 함수를 부를 수 없다: Near → wait

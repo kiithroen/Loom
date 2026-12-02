@@ -43,6 +43,15 @@ void Write(const Expr& e, std::string& out) {
             Write(*e.third, out);
             out += ")";
             return;
+        case ExprKind::Wait:
+            out += "(wait-until ";
+            if (e.left) {
+                Write(*e.left, out);
+                out += " ";
+            }
+            Write(*e.right, out);
+            out += ")";
+            return;
         case ExprKind::Call:
             out += "(call ";
             Write(*e.left, out);

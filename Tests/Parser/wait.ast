@@ -4,3 +4,11 @@
 오류 6:5 식이 와야 하는데 ';' 가 왔다
 오류 8:1 ';' 가 와야 하는데 'int' 가 왔다
 (int x 1)
+---
+(wait-until (<= hp 0))
+(wait-until 30 (&& near ready))
+(bool ok (wait-until 0.5s near))
+(if (wait-until (* n 2) a)
+  (call print 1))
+오류 16:16 until 이 와야 하는데 ';' 가 왔다
+오류 17:11 식이 와야 하는데 ';' 가 왔다

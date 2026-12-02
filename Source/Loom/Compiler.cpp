@@ -247,6 +247,10 @@ void CollectEffects(const ModuleContext& context, FunctionInfo& fn, const Expr* 
     if (!e) {
         return;
     }
+    if (e->kind == ExprKind::Wait && !fn.mayWait) {
+        fn.mayWait = true;
+        fn.waitCause = "wait";
+    }
     if (e->kind == ExprKind::Call && e->left->kind == ExprKind::Name) {
         std::string_view name = e->left->token.text;
         if (const FunctionInfo* callee = LookupFunction(context, name, fn.script)) {
@@ -460,7 +464,17 @@ private:
     const Stmt* topLevel_ = nullptr;      // 지금 컴파일하는 본문(main, 핸들러)의 맨 바깥 문장. track 블록은 이 자리에만 둔다
     const ScriptContext* script_ = nullptr;  // 핸들러(와 그 트랙 블록)를 컴파일할 때 그 스크립트. 필드와 상태를 찾는다
     bool isExit_ = false;                 // exit 핸들러다. go 할 수 없다
-    std::string_view noSuspend_;          // 멈출 수 없는 핸들러(exit, update)면 그 이름. 오류 메시지에 쓴다
+    std::string_view noSuspend_;          // 멈출 수 없는 자리(exit, update 핸들러, until 조건)면 그 이름. 오류 메시지에 쓴다
+
+    // 이 범위 동안 멈출 수 없는 자리로 둔다. 오류(예외)로 빠져나가도 되돌린다
+    struct NoSuspend {
+        Compiler& compiler;
+        std::string_view saved;
+        NoSuspend(Compiler& c, std::string_view name) : compiler(c), saved(c.noSuspend_) { c.noSuspend_ = name; }
+        ~NoSuspend() { compiler.noSuspend_ = saved; }
+        NoSuspend(const NoSuspend&) = delete;
+        NoSuspend& operator=(const NoSuspend&) = delete;
+    };
     bool forceFold_ = false;              // 옵션과 관계없이 상수를 접는다(필드 초기값)
     std::string_view returnValueError_;   // 값을 돌려줄 수 없는 본문(트랙 블록, 핸들러)이면 그 오류 메시지
 
@@ -1127,6 +1141,12 @@ private:
     // C# 처럼 값만 계산하고 버리는 문장은 쓸 수 없다. 식 문장은 호출이어야 하고, 돌려준 값은 버린다
     void ExprStatement(const Stmt& s) {
         const Expr& e = *s.value;
+        if (e.kind == ExprKind::Wait) {
+            int mark = freeRegister_;
+            CompileInto(e, Allocate(e.token));
+            Release(mark);
+            return;
+        }
         if (e.kind != ExprKind::Call) {
             Fail(e.token, "문장으로 쓸 수 있는 식은 호출뿐이다");
         }
@@ -1338,6 +1358,19 @@ private:
                 }
                 return callee.returns;
             }
+            case ExprKind::Wait: {
+                if (!noSuspend_.empty()) {
+                    Fail(e.token, std::format("{} 에서는 기다릴 수 없다", noSuspend_));
+                }
+                if (e.left) {
+                    if (StaticType ticks = TypeOf(*e.left); ticks != StaticType::Int) {
+                        Fail(e.left->token, std::format("wait 의 틱 수는 int 여야 한다(받은 값: {})", StaticTypeName(ticks)));
+                    }
+                }
+                NoSuspend scope(*this, "until");
+                CheckCondition(*e.right, e.right->token);
+                return StaticType::Bool;
+            }
             case ExprKind::Self: Fail(e.token, "self 는 아직 지원하지 않는다");
             case ExprKind::Member: Fail(e.token, "멤버 접근은 아직 지원하지 않는다");
             case ExprKind::Index: Fail(e.token, "첨자는 아직 지원하지 않는다");
@@ -1527,6 +1560,7 @@ private:
                 return;
             case ExprKind::Ternary: CompileTernary(e, target); return;
             case ExprKind::Call: CompileCall(e, target); return;
+            case ExprKind::Wait: CompileWaitUntil(e, target); return;
             case ExprKind::Self:
             case ExprKind::Member:
             case ExprKind::Index: throw std::logic_error("TypeOf 에서 오류로 걸렀어야 한다");
@@ -1551,6 +1585,55 @@ private:
         size_t skip = EmitJump(isAnd ? Op::JmpF : Op::JmpT, target, e.token);
         CompileInto(*e.right, target);
         PatchJump(skip, Here());
+    }
+
+    // wait [n] until c. 조건을 틱마다 다시 계산하는 고리다. 새 명령 없이 WAIT 1 로 한 틱씩 쉰다.
+    //   [남은 = n]  하나 = 1
+    //   처음: 조건이 거짓이면 쉼으로 → JMP 참
+    //   쉼:   [남은 <= 0 이면 거짓으로]  WAIT 하나  [남은 -= 1]  JMP 처음
+    //   참:   target = true  [JMP 끝   거짓: target = false]  끝:
+    // 조건은 들어올 때 한 번, 그 뒤 틱마다 본다. n 틱이 다 지난 틱에도 조건을 먼저 본다. 그래서 조건이 끝내 거짓이면 wait n 과 같은 틱에 풀린다.
+    // target 에는 갈래마다 마지막에 한 번만 쓰므로 지역 변수여도 안전하다. 남은 틱 수는 지역 변수여도 임시에 복사해 줄인다
+    void CompileWaitUntil(const Expr& e, int target) {
+        int mark = freeRegister_;
+        int remaining = -1;
+        int zero = -1;
+        if (e.left) {
+            remaining = Allocate(e.token);
+            CompileInto(*e.left, remaining);
+            zero = Allocate(e.token);
+            LoadConstant(Value::Int(0), zero, e.token);
+        }
+        int one = Allocate(e.token);
+        LoadConstant(Value::Int(1), one, e.token);
+        size_t start = Here();
+        std::optional<size_t> toRest;
+        {
+            NoSuspend scope(*this, "until");
+            toRest = JumpIfFalse(*e.right);
+        }
+        size_t toTrue = EmitJump(Op::Jmp, 0, e.token);
+        PatchJump(toRest, Here());
+        std::optional<size_t> toFalse;
+        if (e.left) {
+            int expired = Allocate(e.token);
+            Emit(EncodeABC(Op::LeI, expired, remaining, zero), e.token);
+            toFalse = EmitJump(Op::JmpT, expired, e.token);
+        }
+        Emit(EncodeABC(Op::Wait, one, 0, 0), e.token);
+        if (e.left) {
+            Emit(EncodeABC(Op::SubI, remaining, remaining, one), e.token);
+        }
+        EmitJumpBack(start, e.token);
+        PatchJump(toTrue, Here());
+        LoadValue(Value::Bool(true), target, e.token);
+        if (toFalse) {
+            size_t toEnd = EmitJump(Op::Jmp, 0, e.token);
+            PatchJump(toFalse, Here());
+            LoadValue(Value::Bool(false), target, e.token);
+            PatchJump(toEnd, Here());
+        }
+        Release(mark);
     }
 
     // c ? a : b. 두 갈래가 각자 target 에 마지막으로 한 번만 쓰므로 target 이 지역 변수여도 안전하다.

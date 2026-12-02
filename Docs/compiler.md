@@ -164,6 +164,7 @@ return 2 < 3;            LOADBOOL r0 true
 | `return e;` | `e` 의 레지스터를 `RETURN`. 지역 변수면 `MOVE` 없이 그 자리를 돌려준다 |
 | `return;` | `LOADNIL` 과 `RETURN` |
 | `wait e;` | `WAIT re`. `e` 는 int 여야 한다. 지역 변수면 그 레지스터를 바로 쓴다([`scheduler.md`](scheduler.md)) |
+| `wait [n] until c` | 조건을 틱마다 다시 보는 고리(`WAIT 1`). 식이고 bool 이다([`wait_until.md`](wait_until.md)) |
 | `go 상태;` | `GO 상태번호`. 스크립트 핸들러 안에서만 쓴다([`scripts.md`](scripts.md)) |
 | `track { … }` | 블록을 트랙 블록 함수로 따로 컴파일하고 `TRACK n f`. 뒤에 다른 문장이 오면 그 앞에 `JOIN`([`scheduler.md`](scheduler.md) "트랙 블록과 합류") |
 | 프로그램 끝 | `return;` 과 같다. 앞에 `return` 이 있어도 붙는다(닿지 않는 코드) |
@@ -380,7 +381,7 @@ build\Debug\loom.exe dis 파일.loom
 | `control.loom` | if·else 점프, while·for 의 break·continue 도착지, 상수 조건, 짧은 계산, 삼항(int·float 섞기), 지역 변수 자리의 `&&` |
 | `functions.loom` | 호출 규약(인자 자리, MOVE 를 아끼는 경우), 인자·반환값의 실수 변환, 재귀 ([`calls.md`](calls.md)) |
 | `host.loom` | `CALLHOST`, 호출 자리의 인자 변환(상수, `TOFLOAT`, 아무 값), 가변 인자, 반환 타입 ([`host.md`](host.md)) |
-| `wait.loom` | `WAIT` 와 틱 수의 타입 오류 |
+| `wait.loom` | `WAIT` 와 틱 수의 타입 오류, `wait until` 의 고리와 오류 |
 | `tracks.loom` | 트랙 블록 함수, `TRACK` 이 넘기는 변수, `JOIN` 자리 |
 | `scripts.loom` | 필드의 `GETF`·`SETF`, 핸들러 함수, `GO`, 핸들러 안의 트랙 블록, 스크립트 표 ([`scripts.md`](scripts.md)) |
 | `script_members.loom` | 스크립트 안의 함수(필드 읽고 쓰기, 서로 부르기), `update`, 호스트 속성 읽기 |

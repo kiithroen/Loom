@@ -6,3 +6,12 @@ wait n * 2;
 wait;
 wait 1
 int x = 1;
+---
+// wait until: 조건이 참이 될 때까지 기다린다. 틱 수를 주면 그만큼만 기다리고, 식으로 쓰면 조건 때문에 풀렸는지(bool)다
+wait until hp <= 0;
+wait 30 until near && ready;
+bool ok = wait 0.5s until near;
+if (wait n * 2 until a) print(1);
+// 오류: 식 안의 wait 에는 until 이 와야 한다
+bool b = wait 3;
+wait until;

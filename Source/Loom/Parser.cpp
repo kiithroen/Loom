@@ -440,11 +440,32 @@ StmtPtr Parser::ParseGo() {
 }
 
 // wait 틱수;
+// wait n;  wait 시그널;  은 Wait 문장이다. until 이 붙으면 식(ExprKind::Wait)이고 그것을 식 문장으로 둔다
 StmtPtr Parser::ParseWait() {
-    StmtPtr wait = MakeStmt(StmtKind::Wait, Advance());
-    wait->value = ParseExpr(kNone);
+    const Token& token = Advance();
+    ExprPtr ticks;
+    if (!Check(TokenKind::KwUntil)) {
+        ticks = ParseExpr(kNone);
+    }
+    if (ticks && !Check(TokenKind::KwUntil)) {
+        StmtPtr wait = MakeStmt(StmtKind::Wait, token);
+        wait->value = std::move(ticks);
+        Expect(TokenKind::Semicolon, "';' 가");
+        return wait;
+    }
+    StmtPtr stmt = MakeStmt(StmtKind::Expr, token);
+    stmt->value = ParseWaitUntil(token, std::move(ticks));
     Expect(TokenKind::Semicolon, "';' 가");
-    return wait;
+    return stmt;
+}
+
+// until 조건. 조건은 가장 낮은 결합력으로 끝까지 읽는다: wait 30 until a && b 의 조건은 a && b 다
+ExprPtr Parser::ParseWaitUntil(const Token& wait, ExprPtr ticks) {
+    Expect(TokenKind::KwUntil, "until 이");
+    ExprPtr expr = MakeExpr(ExprKind::Wait, wait);
+    expr->left = std::move(ticks);
+    expr->right = ParseExpr(kNone);
+    return expr;
 }
 
 // track { … }. 몸통은 반드시 블록이다. 어디에 둘 수 있는지는 컴파일러가 본다
@@ -577,6 +598,15 @@ ExprPtr Parser::ParsePrefix() {
             ExprPtr inner = ParseExpr(kNone);
             Expect(TokenKind::RightParen, "')' 가");
             return inner;
+        }
+        case TokenKind::KwWait: {
+            // 식 안의 wait 는 until 이 있어야 한다(값이 그것이다). bool ok = wait 30 until Near;
+            Advance();
+            ExprPtr ticks;
+            if (!Check(TokenKind::KwUntil)) {
+                ticks = ParseExpr(kNone);
+            }
+            return ParseWaitUntil(token, std::move(ticks));
         }
         case TokenKind::Minus:
         case TokenKind::Bang: {

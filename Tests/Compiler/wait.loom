@@ -11,3 +11,27 @@ wait "a";
 wait true;
 float f = 1;
 wait f;
+---
+// wait until 은 새 명령 없이 고리다: 조건이 거짓이면 WAIT 1 하고 다시 본다. 틱 수가 있으면 남은 틱을 임시에서 줄인다
+bool near = false;
+wait until near;
+int n = 30;
+bool ok = wait n until near;
+wait until true;
+---
+// until 의 오류. 조건은 멈출 수 없다(함수를 거쳐도)
+int Slow() { wait 1; return 1; }
+float f = 1;
+wait f until true;
+wait until 1;
+wait until Slow() > 0;
+wait until WaitMoveTo(1);
+wait until wait 1 until true;
+int x = wait until true;
+script S {
+    bool Near() { return wait 3 until true; }
+    initial state A {
+        update { if (wait 2 until true) { } }
+        exit { Near(); }
+    }
+}
