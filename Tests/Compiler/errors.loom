@@ -42,3 +42,25 @@ void BadConst(int x) {
 }
 const int C3 = 1.5;
 const int C1 = 30;
+---
+// switch 문장의 컴파일 오류
+switch (1.5) {
+    case 1.5: break;
+}
+int dyn = 1;
+switch (dyn) {
+    case dyn: break;
+    case "a": break;
+    case 1:
+        print(1);
+    case 1:
+        break;
+    default:
+        break;
+    default:
+        break;
+}
+switch (1) {
+    case 1:
+        continue;
+}

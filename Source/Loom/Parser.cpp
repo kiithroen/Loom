@@ -243,6 +243,7 @@ StmtPtr Parser::ParseStatement() {
         case TokenKind::KwIf: return ParseIf();
         case TokenKind::KwWhile: return ParseWhile();
         case TokenKind::KwFor: return ParseFor();
+        case TokenKind::KwSwitch: return ParseSwitch();
         case TokenKind::KwBreak:
         case TokenKind::KwContinue: return ParseJump();
         default: return ParseSimpleStatement();
@@ -587,6 +588,40 @@ StmtPtr Parser::ParseFor() {
     Expect(TokenKind::RightParen, "')' 가");
     stmt->branch = ParseStatement();
     return stmt;
+}
+
+// switch (값) { case 상수: ... default: ... }
+StmtPtr Parser::ParseSwitch() {
+    StmtPtr sw = MakeStmt(StmtKind::Switch, Advance());
+    Expect(TokenKind::LeftParen, "'(' 가");
+    sw->value = ParseExpr(kNone);
+    Expect(TokenKind::RightParen, "')' 가");
+    Expect(TokenKind::LeftBrace, "'{' 가");
+    while (!Check(TokenKind::RightBrace) && !AtEnd()) {
+        if (!Check(TokenKind::KwCase) && !Check(TokenKind::KwDefault)) {
+            Fail(Peek(), "switch 안에는 case 또는 default 만 둘 수 있다");
+        }
+        StmtPtr section = MakeStmt(StmtKind::Case, Peek());
+        while (Check(TokenKind::KwCase) || Check(TokenKind::KwDefault)) {
+            if (Match(TokenKind::KwCase)) {
+                section->cases.push_back(ParseExpr(kNone));
+                Expect(TokenKind::Colon, "':' 가");
+            } else {
+                Advance();  // default
+                Expect(TokenKind::Colon, "':' 가");
+                section->cases.push_back(nullptr);
+            }
+        }
+        while (!Check(TokenKind::KwCase) && !Check(TokenKind::KwDefault) &&
+               !Check(TokenKind::RightBrace) && !AtEnd()) {
+            if (StmtPtr stmt = Statement()) {
+                section->body.push_back(std::move(stmt));
+            }
+        }
+        sw->body.push_back(std::move(section));
+    }
+    Expect(TokenKind::RightBrace, "'}' 가");
+    return sw;
 }
 
 StmtPtr Parser::ParseJump() {

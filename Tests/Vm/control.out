@@ -11,3 +11,15 @@ int 36000
 int 0
 int 1
 int 2
+---
+string "small"
+string "small"
+string "three"
+string "other"
+int 2
+string "yes"
+int 0
+int 100
+int 2
+int 102
+int 103

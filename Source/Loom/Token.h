@@ -25,7 +25,7 @@ namespace loom {
     /* 키워드: 선언과 타입 */                                                                      \
     X(KwConst) X(KwVar) X(KwInt) X(KwFloat) X(KwBool) X(KwString) X(KwObject) X(KwVec2) X(KwVoid) \
     /* 키워드: 제어문 */                                                                           \
-    X(KwIf) X(KwElse) X(KwWhile) X(KwFor) X(KwReturn) X(KwBreak) X(KwContinue)                     \
+    X(KwIf) X(KwElse) X(KwWhile) X(KwFor) X(KwSwitch) X(KwCase) X(KwDefault) X(KwReturn) X(KwBreak) X(KwContinue) \
     /* 키워드: 값 */                                                                               \
     X(KwTrue) X(KwFalse) X(KwNil) X(KwSelf)                                                        \
     /* 특수 */                                                                                     \

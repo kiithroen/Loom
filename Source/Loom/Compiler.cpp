@@ -398,6 +398,50 @@ bool AlwaysReturns(const Stmt& s) {
         case StmtKind::Watch: return s.elseBranch && AlwaysReturns(*s.branch) && AlwaysReturns(*s.elseBranch);
         case StmtKind::While: return s.value->kind == ExprKind::True && !BreaksOut(*s.branch);
         case StmtKind::For: return (!s.value || s.value->kind == ExprKind::True) && !BreaksOut(*s.branch);
+        case StmtKind::Switch: {
+            bool hasDefault = false;
+            for (const StmtPtr& section : s.body) {
+                for (const ExprPtr& label : section->cases) {
+                    if (!label) {
+                        hasDefault = true;
+                    }
+                }
+                bool sectionReturns = false;
+                for (const StmtPtr& child : section->body) {
+                    if (AlwaysReturns(*child)) {
+                        sectionReturns = true;
+                        break;
+                    }
+                }
+                if (!sectionReturns) {
+                    return false;
+                }
+            }
+            return hasDefault;
+        }
+        default: return false;
+    }
+}
+
+// switch 의 case 섹션이 fallthrough 없이 끝나는가(break·continue·return·go 등)
+bool AlwaysExitsSection(const Stmt& s) {
+    switch (s.kind) {
+        case StmtKind::Return:
+        case StmtKind::Go:
+        case StmtKind::Break:
+        case StmtKind::Continue: return true;
+        case StmtKind::Block:
+            for (const StmtPtr& child : s.body) {
+                if (AlwaysExitsSection(*child)) {
+                    return true;
+                }
+            }
+            return false;
+        case StmtKind::If:
+        case StmtKind::Watch: return s.elseBranch && AlwaysExitsSection(*s.branch) && AlwaysExitsSection(*s.elseBranch);
+        case StmtKind::While: return s.value->kind == ExprKind::True && !BreaksOut(*s.branch);
+        case StmtKind::For: return (!s.value || s.value->kind == ExprKind::True) && !BreaksOut(*s.branch);
+        case StmtKind::Switch: return AlwaysReturns(s);
         default: return false;
     }
 }
@@ -616,6 +660,7 @@ private:
         std::vector<size_t> breaks;
         std::vector<size_t> continues;
         int watchDepth = 0;  // 고리를 열 때의 watchDepth_. 이보다 안쪽 watch 는 break·continue 가 풀고 나간다
+        bool isSwitch = false;
     };
     std::vector<Loop> loops_;
 
@@ -634,9 +679,10 @@ private:
     // 고리 하나를 여는 동안 loops_ 에 올려 둔다. 오류로 빠져나가도 내린다
     class LoopGuard {
     public:
-        explicit LoopGuard(Compiler& compiler) : compiler_(compiler) {
+        explicit LoopGuard(Compiler& compiler, bool isSwitch = false) : compiler_(compiler) {
             compiler_.loops_.emplace_back();
             compiler_.loops_.back().watchDepth = compiler_.watchDepth_;
+            compiler_.loops_.back().isSwitch = isSwitch;
         }
         ~LoopGuard() { compiler_.loops_.pop_back(); }
         LoopGuard(const LoopGuard&) = delete;
@@ -878,6 +924,7 @@ private:
             case StmtKind::If: IfStatement(s); return;
             case StmtKind::While: WhileStatement(s); return;
             case StmtKind::For: ForStatement(s); return;
+            case StmtKind::Switch: SwitchStatement(s); return;
             case StmtKind::Break:
             case StmtKind::Continue: JumpStatement(s); return;
             case StmtKind::Wait: WaitStatement(s); return;
@@ -1026,15 +1073,120 @@ private:
 
     void JumpStatement(const Stmt& s) {
         bool isBreak = s.kind == StmtKind::Break;
-        if (loops_.empty()) {
-            Fail(s.token, std::format("{} 는 고리 안에서만 쓸 수 있다", isBreak ? "break" : "continue"));
+        if (isBreak) {
+            if (loops_.empty()) {
+                Fail(s.token, "break 는 고리나 switch 안에서만 쓸 수 있다");
+            }
+            for (int w = loops_.back().watchDepth; w < watchDepth_; w++) {
+                Emit(EncodeABC(Op::Unwatch, 0, 0, 0), s.token);
+            }
+            loops_.back().breaks.push_back(EmitJump(Op::Jmp, 0, s.token));
+            return;
         }
-        // 고리 안에서 건 watch 를 빠져나가는 만큼 푼다
-        for (int w = loops_.back().watchDepth; w < watchDepth_; w++) {
-            Emit(EncodeABC(Op::Unwatch, 0, 0, 0), s.token);
+        for (auto it = loops_.rbegin(); it != loops_.rend(); ++it) {
+            if (!it->isSwitch) {
+                for (int w = it->watchDepth; w < watchDepth_; w++) {
+                    Emit(EncodeABC(Op::Unwatch, 0, 0, 0), s.token);
+                }
+                it->continues.push_back(EmitJump(Op::Jmp, 0, s.token));
+                return;
+            }
         }
-        size_t jump = EmitJump(Op::Jmp, 0, s.token);
-        (isBreak ? loops_.back().breaks : loops_.back().continues).push_back(jump);
+        Fail(s.token, "continue 는 고리 안에서만 쓸 수 있다");
+    }
+
+    void SwitchStatement(const Stmt& s) {
+        StaticType targetType = TypeOf(*s.value);
+        if (targetType != StaticType::Int && targetType != StaticType::String && targetType != StaticType::Bool) {
+            Fail(s.value->token,
+                 std::format("switch 에는 int, string, bool 만 쓸 수 있다(받은 값: {})", StaticTypeName(targetType)));
+        }
+
+        struct CaseEntry {
+            size_t section;
+            Value value;
+            Token token;
+        };
+        std::vector<CaseEntry> entries;
+        std::vector<Value> seenValues;
+        int defaultSection = -1;
+
+        for (size_t si = 0; si < s.body.size(); si++) {
+            const Stmt& section = *s.body[si];
+            for (const ExprPtr& label : section.cases) {
+                if (!label) {
+                    if (defaultSection >= 0) {
+                        Fail(section.token, "default 는 하나만 둘 수 있다");
+                    }
+                    defaultSection = static_cast<int>(si);
+                    continue;
+                }
+                bool savedFold = forceFold_;
+                forceFold_ = true;
+                StaticType labelType = TypeOf(*label);
+                if (labelType != targetType) {
+                    forceFold_ = savedFold;
+                    Fail(label->token, std::format("case 타입이 맞지 않는다(기대: {}, 받은 값: {})",
+                                                   StaticTypeName(targetType), StaticTypeName(labelType)));
+                }
+                std::optional<Value> constant = ConstantValue(*label);
+                forceFold_ = savedFold;
+                if (!constant) {
+                    Fail(label->token, "case 값은 상수여야 한다");
+                }
+                for (const Value& seen : seenValues) {
+                    if (ValuesEqual(seen, *constant)) {
+                        Fail(label->token, "중복된 case 값이다");
+                    }
+                }
+                seenValues.push_back(*constant);
+                entries.push_back({si, *constant, label->token});
+            }
+            bool exits = false;
+            for (const StmtPtr& child : section.body) {
+                if (AlwaysExitsSection(*child)) {
+                    exits = true;
+                    break;
+                }
+            }
+            if (!exits) {
+                Fail(section.token, "case 는 break, return, go 등으로 끝나야 한다");
+            }
+        }
+
+        int mark = freeRegister_;
+        int targetReg = Allocate(s.token);
+        CompileInto(*s.value, targetReg);
+
+        std::vector<std::vector<size_t>> sectionJumps(s.body.size());
+        int cmpReg = Allocate(s.token);
+        for (const CaseEntry& entry : entries) {
+            LoadValue(entry.value, cmpReg, entry.token);
+            Emit(EncodeABC(Op::Eq, cmpReg, targetReg, cmpReg), entry.token);
+            sectionJumps[entry.section].push_back(EmitJump(Op::JmpT, cmpReg, entry.token));
+        }
+        size_t defaultJump = EmitJump(Op::Jmp, 0, s.token);
+        Release(mark);
+
+        LoopGuard swGuard(*this, true);
+        for (size_t si = 0; si < s.body.size(); si++) {
+            size_t sectionStart = Here();
+            for (size_t jump : sectionJumps[si]) {
+                PatchJump(jump, sectionStart);
+            }
+            if (static_cast<int>(si) == defaultSection) {
+                PatchJump(defaultJump, sectionStart);
+            }
+            Scope scope(*this);
+            CompileStatements(s.body[si]->body, s.body[si]->token, false);
+        }
+        size_t end = Here();
+        if (defaultSection < 0) {
+            PatchJump(defaultJump, end);
+        }
+        for (size_t jump : loops_.back().breaks) {
+            PatchJump(jump, end);
+        }
     }
 
     // watch (c) { 몸통 } else 끊김

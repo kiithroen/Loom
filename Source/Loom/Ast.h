@@ -58,6 +58,8 @@ enum class StmtKind {
     If,         // if (c) … else …
     While,      // while (c) …
     For,        // for (init; c; step) …
+    Switch,     // switch (v) { case 1: … default: … }
+    Case,       // case 1: case 2: … (cases 에 라벨 식, nullptr 은 default)
     Break,      // break;
     Continue,   // continue;
     Wait,       // wait n;   n 틱 동안 트랙을 멈춘다
@@ -94,6 +96,7 @@ struct Stmt {
     StmtPtr init;               // For 의 처음. 없을 수 있다
     StmtPtr step;               // For 의 매번 끝. 없을 수 있다
     std::vector<Param> params;  // Function 의 인자. token 은 반환 타입 키워드(void 포함)
+    std::vector<ExprPtr> cases; // Case 섹션의 라벨 식 목록(nullptr 은 default)
 };
 
 // 트리를 S-식으로 찍는다. (+ 1 (* 2 3)) 처럼 괄호가 곧 구조라서 우선순위가 눈에 보인다

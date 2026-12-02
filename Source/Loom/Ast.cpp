@@ -204,6 +204,29 @@ void WriteStmt(const Stmt& s, std::string& out, int indent) {
             WriteChild(s.branch.get(), out, indent);
             out += ")";
             return;
+        case StmtKind::Switch:
+            out += "(switch ";
+            Write(*s.value, out);
+            for (const StmtPtr& child : s.body) {
+                WriteChild(child.get(), out, indent);
+            }
+            out += ")";
+            return;
+        case StmtKind::Case:
+            out += "(case";
+            for (const ExprPtr& label : s.cases) {
+                out += " ";
+                if (label) {
+                    Write(*label, out);
+                } else {
+                    out += "default";
+                }
+            }
+            for (const StmtPtr& child : s.body) {
+                WriteChild(child.get(), out, indent);
+            }
+            out += ")";
+            return;
         case StmtKind::Function:
             // (func 반환타입 이름 (타입 인자) …) 다음 줄에 몸통
             out += "(func ";

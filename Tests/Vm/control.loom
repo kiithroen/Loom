@@ -42,3 +42,56 @@ for (int n = 0; n < 3; n++) {
     t += n;
     print(t);
 }
+---
+// switch 문장: int·string·bool, const 라벨, 빈 case 묶기, default, 고리 안 continue
+const int ONE = 1;
+string Describe(int x) {
+    switch (x) {
+        case ONE:
+        case 2:
+            return "small";
+        case 3:
+            return "three";
+        default:
+            return "other";
+    }
+}
+print(Describe(1));
+print(Describe(2));
+print(Describe(3));
+print(Describe(9));
+
+string tag = "boss";
+switch (tag) {
+    case "mob":
+        int v = 1;
+        print(v);
+        break;
+    case "boss":
+        int v = 2;
+        print(v);
+        break;
+}
+
+bool flag = true;
+switch (flag) {
+    case true:
+        print("yes");
+        break;
+    case false:
+        print("no");
+        break;
+}
+
+for (int i = 0; i < 4; i++) {
+    switch (i) {
+        case 1:
+            continue;
+        case 3:
+            break;
+        default:
+            print(i);
+            break;
+    }
+    print(i + 100);
+}

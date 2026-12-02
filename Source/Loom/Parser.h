@@ -66,6 +66,7 @@ private:
     StmtPtr ParseIf();
     StmtPtr ParseWhile();
     StmtPtr ParseFor();
+    StmtPtr ParseSwitch();
     StmtPtr ParseJump();
     StmtPtr ParseSimpleStatement(bool needSemicolon = true);
     ExprPtr ParseCondition();

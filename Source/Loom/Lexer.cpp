@@ -21,7 +21,8 @@ constexpr Keyword kKeywords[] = {
     {"bool", TokenKind::KwBool},       {"string", TokenKind::KwString}, {"object", TokenKind::KwObject},
     {"vec2", TokenKind::KwVec2},       {"void", TokenKind::KwVoid},
     {"if", TokenKind::KwIf},           {"else", TokenKind::KwElse},     {"while", TokenKind::KwWhile},
-    {"for", TokenKind::KwFor},         {"return", TokenKind::KwReturn}, {"break", TokenKind::KwBreak},
+    {"for", TokenKind::KwFor},         {"switch", TokenKind::KwSwitch}, {"case", TokenKind::KwCase},
+    {"default", TokenKind::KwDefault}, {"return", TokenKind::KwReturn}, {"break", TokenKind::KwBreak},
     {"continue", TokenKind::KwContinue}, {"true", TokenKind::KwTrue},   {"false", TokenKind::KwFalse},
     {"nil", TokenKind::KwNil},         {"self", TokenKind::KwSelf},
 };
