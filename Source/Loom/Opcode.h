@@ -63,6 +63,8 @@ enum class OpFormat {
     X(Go, "GO", ABx)             /* 상태 Bx 로 간다. 인스턴스의 트랙을 끊고 exit → enter */      \
     X(Emit, "EMIT", ABx)         /* 시그널 Bx 를 켠다. 상태를 나갈 때까지 켜진 채다 */          \
     X(WaitSignal, "WAITS", ABx)  /* 시그널 Bx 가 켜질 때까지 멈춘다. 켜져 있으면 바로 지나간다 */ \
+    X(Watch, "WATCH", ABx)       /* 조건 함수 Bx 로 watch 를 건다(지역 변수 A 개를 넘긴다). 다음 명령은 끊겼을 때 갈 곳의 JMP */ \
+    X(Unwatch, "UNWATCH", None)  /* 마지막에 건 watch 를 푼다 */                               \
     X(Wait, "WAIT", A)           /* R[A] 틱 동안 트랙을 멈춘다. 0 이하면 멈추지 않는다 */      \
     X(ToFloat, "TOFLOAT", AB)    /* R[A] = R[B] 를 실수로. int 를 float 자리에 넣을 때 */      \
     X(CallHost, "CALLHOST", ABC) /* 호스트 함수 C 를 부른다. 인자 B 개는 R[A] 부터, 결과는 R[A] 에 */ \

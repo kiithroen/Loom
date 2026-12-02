@@ -327,7 +327,8 @@ bool BreaksOut(const Stmt& s) {
                 }
             }
             return false;
-        case StmtKind::If: return BreaksOut(*s.branch) || (s.elseBranch && BreaksOut(*s.elseBranch));
+        case StmtKind::If:
+        case StmtKind::Watch: return BreaksOut(*s.branch) || (s.elseBranch && BreaksOut(*s.elseBranch));
         default: return false;
     }
 }
@@ -344,7 +345,9 @@ bool AlwaysReturns(const Stmt& s) {
                 }
             }
             return false;
-        case StmtKind::If: return s.elseBranch && AlwaysReturns(*s.branch) && AlwaysReturns(*s.elseBranch);
+        // watch 의 몸통은 끊길 수 있으니 else 도 돌려줘야 한다. 그래서 if 와 같다
+        case StmtKind::If:
+        case StmtKind::Watch: return s.elseBranch && AlwaysReturns(*s.branch) && AlwaysReturns(*s.elseBranch);
         case StmtKind::While: return s.value->kind == ExprKind::True && !BreaksOut(*s.branch);
         case StmtKind::For: return (!s.value || s.value->kind == ExprKind::True) && !BreaksOut(*s.branch);
         default: return false;
@@ -378,7 +381,7 @@ public:
         proto_->kind = ProtoKind::Handler;
         proto_->script = script.index;
         script_ = &script;
-        isExit_ = kind == TokenKind::KwExit;
+        noGo_ = kind == TokenKind::KwExit ? "exit" : "";
         if (kind == TokenKind::KwExit || kind == TokenKind::KwUpdate) {
             noSuspend_ = handler.token.text;  // exit·update 는 멈출 수 없다
         }
@@ -463,7 +466,8 @@ private:
 
     const Stmt* topLevel_ = nullptr;      // 지금 컴파일하는 본문(main, 핸들러)의 맨 바깥 문장. track 블록은 이 자리에만 둔다
     const ScriptContext* script_ = nullptr;  // 핸들러(와 그 트랙 블록)를 컴파일할 때 그 스크립트. 필드와 상태를 찾는다
-    bool isExit_ = false;                 // exit 핸들러다. go 할 수 없다
+    std::string_view noGo_;               // go 할 수 없는 자리(exit 핸들러, watch 조건)면 그 이름
+    int watchDepth_ = 0;                  // 지금 자리를 둘러싼 watch 몸통의 수. break·continue 가 빠져나가며 풀 수를 센다
     std::string_view noSuspend_;          // 멈출 수 없는 자리(exit, update 핸들러, until 조건)면 그 이름. 오류 메시지에 쓴다
 
     // 이 범위 동안 멈출 수 없는 자리로 둔다. 오류(예외)로 빠져나가도 되돌린다
@@ -525,6 +529,7 @@ private:
     struct Loop {
         std::vector<size_t> breaks;
         std::vector<size_t> continues;
+        int watchDepth = 0;  // 고리를 열 때의 watchDepth_. 이보다 안쪽 watch 는 break·continue 가 풀고 나간다
     };
     std::vector<Loop> loops_;
 
@@ -543,7 +548,10 @@ private:
     // 고리 하나를 여는 동안 loops_ 에 올려 둔다. 오류로 빠져나가도 내린다
     class LoopGuard {
     public:
-        explicit LoopGuard(Compiler& compiler) : compiler_(compiler) { compiler_.loops_.emplace_back(); }
+        explicit LoopGuard(Compiler& compiler) : compiler_(compiler) {
+            compiler_.loops_.emplace_back();
+            compiler_.loops_.back().watchDepth = compiler_.watchDepth_;
+        }
         ~LoopGuard() { compiler_.loops_.pop_back(); }
         LoopGuard(const LoopGuard&) = delete;
         LoopGuard& operator=(const LoopGuard&) = delete;
@@ -762,6 +770,7 @@ private:
             case StmtKind::Continue: JumpStatement(s); return;
             case StmtKind::Wait: WaitStatement(s); return;
             case StmtKind::Track: TrackStatement(s); return;
+            case StmtKind::Watch: WatchStatement(s); return;
             case StmtKind::Go: GoStatement(s); return;
             case StmtKind::Emit: EmitStatement(s); return;
             case StmtKind::Signal: throw std::logic_error("파서가 여기에 두지 않는다");
@@ -898,9 +907,78 @@ private:
         if (loops_.empty()) {
             Fail(s.token, std::format("{} 는 고리 안에서만 쓸 수 있다", isBreak ? "break" : "continue"));
         }
+        // 고리 안에서 건 watch 를 빠져나가는 만큼 푼다
+        for (int w = loops_.back().watchDepth; w < watchDepth_; w++) {
+            Emit(EncodeABC(Op::Unwatch, 0, 0, 0), s.token);
+        }
         size_t jump = EmitJump(Op::Jmp, 0, s.token);
         (isBreak ? loops_.back().breaks : loops_.back().continues).push_back(jump);
     }
+
+    // watch (c) { 몸통 } else 끊김
+    //   WATCH n f      조건 함수 f 에 지역 변수 n 개를 넘겨 건다. 들어갈 때 바로 한 번 본다
+    //   JMP 끊김       끊겼을 때 갈 곳(VM 이 WATCH 와 함께 읽는다. 그냥 돌 때는 건너뛴다)
+    //   몸통
+    //   UNWATCH        끝까지 돌았으면 푼다
+    //   JMP 끝         (else 가 있을 때만)
+    //   끊김: else     끝:
+    // 조건은 따로 함수로 컴파일한다(트랙 블록처럼 지역 변수를 같은 번호로 복사해 받는다). 멈춰 있는 동안 스케줄러가 틱마다 그것을 부른다.
+    // 몸통 안에서 함수를 몇 단 불렀든 끊으면 VM 이 그 깊이까지 프레임을 버린다
+    void WatchStatement(const Stmt& s) {
+        int captured = static_cast<int>(locals_.size());
+        if (captured > 255) {
+            Fail(s.token, "watch 조건이 받을 변수가 너무 많다(255개를 넘는다)");
+        }
+        Compiler condition(module_, nullptr);
+        condition.script_ = script_;
+        int index = module_.AddProto(condition.CompileCondition(s, locals_));
+        Emit(EncodeABx(Op::Watch, captured, index), s.token);
+        size_t toCut = EmitJump(Op::Jmp, 0, s.token);
+        {
+            WatchGuard guard(*this);
+            ScopedStatement(*s.branch);
+        }
+        Emit(EncodeABC(Op::Unwatch, 0, 0, 0), s.token);
+        if (s.elseBranch) {
+            size_t toEnd = EmitJump(Op::Jmp, 0, s.token);
+            PatchJump(toCut, Here());
+            ScopedStatement(*s.elseBranch);
+            PatchJump(toEnd, Here());
+        } else {
+            PatchJump(toCut, Here());
+        }
+    }
+
+    // watch 조건 하나를 Proto 로 컴파일한다. 건 쪽의 지역 변수를 같은 레지스터에 읽기 전용으로 받고 조건의 값을 돌려준다.
+    // 조건은 멈출 수도 go 할 수도 없다(함수를 거쳐도)
+    std::unique_ptr<Proto> CompileCondition(const Stmt& s, const std::vector<Local>& outer) {
+        proto_->name = std::format("{}:{}", s.token.line, s.token.column);
+        proto_->kind = ProtoKind::Condition;
+        proto_->script = script_ ? script_->index : -1;
+        proto_->numParams = static_cast<int>(outer.size());
+        noSuspend_ = "watch";
+        noGo_ = "watch";
+        for (const Local& local : outer) {
+            Local copy = local;
+            copy.depth = 0;
+            copy.readOnly = true;
+            locals_.push_back(copy);
+        }
+        freeRegister_ = static_cast<int>(locals_.size());
+        proto_->maxRegisters = freeRegister_;
+        CheckCondition(*s.value, s.value->token);
+        Emit(EncodeABC(Op::Return, Operand(*s.value), 0, 0), s.value->token);
+        return std::move(proto_);
+    }
+
+    // watch 몸통을 컴파일하는 동안 watchDepth_ 를 올려 둔다. 오류로 빠져나가도 내린다
+    struct WatchGuard {
+        Compiler& compiler;
+        explicit WatchGuard(Compiler& c) : compiler(c) { compiler.watchDepth_++; }
+        ~WatchGuard() { compiler.watchDepth_--; }
+        WatchGuard(const WatchGuard&) = delete;
+        WatchGuard& operator=(const WatchGuard&) = delete;
+    };
 
     // track { … }  →  TRACK n f. 블록을 따로 함수(트랙 블록)로 컴파일하고, 지금 보이는 지역 변수 n 개를 넘겨 새 트랙으로 띄운다.
     // 넘긴 변수는 트랙 블록의 r0.. 에 같은 번호로 복사된다. 띄운 쪽은 합류(JOIN)에서 멈춰 있으니 값이 바뀌지 않고, 그래서 읽기만 하면
@@ -973,8 +1051,8 @@ private:
         if (!script_) {
             Fail(s.token, "go 는 스크립트의 핸들러 안에서만 쓸 수 있다");
         }
-        if (isExit_) {
-            Fail(s.token, "exit 에서는 go 할 수 없다");
+        if (!noGo_.empty()) {
+            Fail(s.token, std::format("{} 에서는 go 할 수 없다", noGo_));
         }
         for (size_t i = 0; i < script_->states.size(); i++) {
             if (script_->states[i]->name.text == s.name.text) {
@@ -1191,8 +1269,8 @@ private:
             if (!noSuspend_.empty() && fn->mayWait) {
                 Fail(name, std::format("{} 에서는 멈출 수 있는 함수를 부를 수 없다: {}", noSuspend_, EffectPath(*fn, true)));
             }
-            if (isExit_ && fn->mayGo) {
-                Fail(name, std::format("exit 에서는 go 할 수 있는 함수를 부를 수 없다: {}", EffectPath(*fn, false)));
+            if (!noGo_.empty() && fn->mayGo) {
+                Fail(name, std::format("{} 에서는 go 할 수 있는 함수를 부를 수 없다: {}", noGo_, EffectPath(*fn, false)));
             }
         }
         // CALLHOST 의 B(인자 수)가 8비트다

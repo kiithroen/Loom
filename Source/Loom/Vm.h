@@ -1,6 +1,7 @@
 #pragma once
 
 #include <cstdint>
+#include <optional>
 #include <span>
 #include <vector>
 
@@ -39,6 +40,7 @@ enum class TrackMode {
     Normal,
     Update,  // 멈출 수 없다. go 는 된다
     Exit,    // 멈출 수도 go 할 수도 없다
+    Condition,  // watch 조건. 멈출 수도 go 할 수도 없다
 };
 
 // 트랙 하나. 자기 값 스택과 프레임을 가진 코루틴이다.
@@ -67,6 +69,11 @@ public:
     // HostWaiting 일 때 호스트 함수가 끝났는지 묻는다. 끝났으면 돌려준 값을 호출의 결과 칸에 넣고 true 를 돌려준다(그러면 이어 돌 수 있다)
     bool PollHostWait();
 
+    bool HasWatches() const { return !watches_.empty(); }
+    // 걸린 watch 의 조건을 바깥 것부터 본다. 참인 것이 있으면 그 watch 를 건 자리까지 되감고(Ready) true 를 돌려준다.
+    // 조건이 런타임 오류면 이 트랙이 Failed 가 되고 true 를 돌려준다
+    bool CheckWatches(const Host& host, StringPool& strings);
+
 private:
     // 부르는 중인 함수 하나. 레지스터는 값 스택의 base 부터 maxRegisters 칸이다(레지스터 창)
     struct Frame {
@@ -75,7 +82,17 @@ private:
         size_t base;  // 이 함수의 r0 이 값 스택의 몇 번째 칸인가
     };
 
+    // 걸린 watch 하나. 조건 함수는 건 함수(frames_[depth - 1])의 r0.. 을 captured 개 받는다
+    struct Watch {
+        size_t depth;     // 걸 때의 프레임 수. 끊으면 여기까지 되감는다
+        int function;     // 조건 함수 번호
+        int captured;
+        size_t cutPc;     // 끊겼을 때 이어 돌 곳(건 함수 안)
+    };
+
     void Enter(const Proto* callee, size_t base);
+    std::optional<bool> RunCondition(const Watch& watch, const Host& host, StringPool& strings);
+    void Cut(size_t index);
 
     const Module* module_;
     TrackOwner owner_;
@@ -88,6 +105,7 @@ private:
     int64_t waitTicks_ = 0;
     int spawnFunction_ = 0;
     int spawnCaptured_ = 0;
+    std::vector<Watch> watches_;  // 바깥 것이 앞이다
     HostWait hostWait_;          // HostWaiting 일 때 끝났는지 묻는 함수
     size_t hostResultSlot_ = 0;  // 그 호출의 결과를 넣을 값 스택 칸(CALLHOST 의 R[A])
     Value result_;

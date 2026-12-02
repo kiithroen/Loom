@@ -1,0 +1,12 @@
+(watch skip
+  (block
+    (wait 30)
+    (call print 1))
+  (call print 2))
+(watch (&& a b)
+  (block
+    (watch c
+      (block
+        (wait 1)))))
+오류 10:7 '(' 가 와야 하는데 'skip' 가 왔다
+오류 11:14 watch 몸통 '{' 가 와야 하는데 'print' 가 왔다

@@ -57,6 +57,7 @@ bool IsStatementStart(TokenKind kind) {
         case TokenKind::KwReturn:
         case TokenKind::KwWait:
         case TokenKind::KwTrack:
+        case TokenKind::KwWatch:
         case TokenKind::KwGo:
         case TokenKind::KwEmit:
         case TokenKind::KwSignal:
@@ -230,6 +231,7 @@ StmtPtr Parser::ParseStatement() {
         case TokenKind::KwReturn: return ParseReturn();
         case TokenKind::KwWait: return ParseWait();
         case TokenKind::KwTrack: return ParseTrack();
+        case TokenKind::KwWatch: return ParseWatch();
         case TokenKind::KwGo: return ParseGo();
         case TokenKind::KwEmit: return ParseNamed(StmtKind::Emit, "시그널 이름이");
         case TokenKind::KwScript: return ParseScript(topLevel);
@@ -466,6 +468,20 @@ ExprPtr Parser::ParseWaitUntil(const Token& wait, ExprPtr ticks) {
     expr->left = std::move(ticks);
     expr->right = ParseExpr(kNone);
     return expr;
+}
+
+// watch (조건) { … } else …. 몸통은 반드시 블록이다. else 는 끊겼을 때만 돈다(if 의 else 처럼 문장 하나)
+StmtPtr Parser::ParseWatch() {
+    StmtPtr watch = MakeStmt(StmtKind::Watch, Advance());
+    watch->value = ParseCondition();
+    if (!Check(TokenKind::LeftBrace)) {
+        Fail(Peek(), std::format("watch 몸통 '{{' 가 와야 하는데 {}", Found(Peek())));
+    }
+    watch->branch = ParseBlock();
+    if (Match(TokenKind::KwElse)) {
+        watch->elseBranch = ParseStatement();
+    }
+    return watch;
 }
 
 // track { … }. 몸통은 반드시 블록이다. 어디에 둘 수 있는지는 컴파일러가 본다

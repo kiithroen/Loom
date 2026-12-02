@@ -24,7 +24,13 @@ void CheckHost(const Module& module, const Host& host) {
 
 namespace {
 
-const char* ModeName(TrackMode mode) { return mode == TrackMode::Exit ? "exit" : "update"; }
+const char* ModeName(TrackMode mode) {
+    switch (mode) {
+        case TrackMode::Exit: return "exit";
+        case TrackMode::Condition: return "watch 조건";
+        default: return "update";
+    }
+}
 
 }  // namespace
 
@@ -42,6 +48,47 @@ bool Track::PollHostWait() {
     stack_[hostResultSlot_] = result;
     hostWait_ = nullptr;
     return true;
+}
+
+// 조건 함수를 따로 트랙으로 끝까지 돌린다. 건 함수의 지역 변수를 복사해 넘긴다(조건은 그것을 읽기만 한다).
+// 오류면 그 오류를 이 트랙의 것으로 삼고 nullopt
+std::optional<bool> Track::RunCondition(const Watch& watch, const Host& host, StringPool& strings) {
+    // 건 함수가 돌아갔는데 watch 가 남았다(풀지 않고 빠져나갔다). 컴파일러·VM 의 버그다
+    if (watch.depth > frames_.size()) {
+        throw std::logic_error("건 함수가 끝났는데 watch 가 남아 있다");
+    }
+    const Value* locals = stack_.data() + frames_[watch.depth - 1].base;
+    Track condition(*module_, watch.function, std::span<const Value>(locals, watch.captured), owner_, TrackMode::Condition);
+    if (condition.Resume(host, strings) == TrackState::Failed) {
+        error_ = condition.Error();
+        return std::nullopt;
+    }
+    return condition.Result().boolean;
+}
+
+// index 번 watch 로 끊는다. 그 안쪽 watch 도 함께 풀고, 건 함수까지 프레임을 버리고, 끊겼을 때 갈 곳에서 이어 돌게 한다
+void Track::Cut(size_t index) {
+    const Watch& watch = watches_[index];
+    frames_.resize(watch.depth);
+    frames_.back().pc = watch.cutPc;
+    watches_.resize(index);
+    hostWait_ = nullptr;
+    state_ = TrackState::Ready;
+}
+
+bool Track::CheckWatches(const Host& host, StringPool& strings) {
+    for (size_t w = 0; w < watches_.size(); w++) {
+        std::optional<bool> fired = RunCondition(watches_[w], host, strings);
+        if (!fired) {
+            state_ = TrackState::Failed;
+            return true;
+        }
+        if (*fired) {
+            Cut(w);
+            return true;
+        }
+    }
+    return false;
 }
 
 std::span<const Value> Track::Captured() const {
@@ -187,13 +234,30 @@ TrackState Track::Resume(const Host& host, StringPool& strings) {
             case Op::SetF: (*owner_.fields)[a] = R[GetB(i)]; break;
             // 상태 바꾸기는 스케줄러가 한다(이 트랙을 포함해 인스턴스의 트랙을 끊고 exit → enter)
             case Op::Go:
-                if (mode_ == TrackMode::Exit) {
-                    throw std::logic_error("exit 에서 go 하려 한다(컴파일러가 막았어야 한다)");
+                if (mode_ == TrackMode::Exit || mode_ == TrackMode::Condition) {
+                    throw std::logic_error(std::format("{} 에서 go 하려 한다(컴파일러가 막았어야 한다)", ModeName(mode_)));
                 }
                 goTarget_ = GetBx(i);
                 state_ = TrackState::Going;
                 return state_;
             case Op::Emit: (*owner_.signals)[GetBx(i)] = 1; break;
+            // 다음 명령(JMP)이 끊겼을 때 갈 곳이다. 걸고 나서 바로 한 번 본다. 참이면 몸통을 한 줄도 돌리지 않는다
+            case Op::Watch: {
+                size_t cutPc = pc + 1 + GetSBx(code[pc]);
+                pc++;
+                watches_.push_back({frames_.size(), static_cast<int>(GetBx(i)), a, cutPc});
+                std::optional<bool> fired = RunCondition(watches_.back(), host, strings);
+                if (!fired) {
+                    state_ = TrackState::Failed;
+                    return state_;
+                }
+                if (*fired) {
+                    watches_.pop_back();
+                    pc = cutPc;
+                }
+                break;
+            }
+            case Op::Unwatch: watches_.pop_back(); break;
             // 켜져 있으면 지나간다. 아니면 멈추고, 스케줄러가 돌 트랙을 고를 때 시그널이 켜졌는지 본다
             case Op::WaitSignal:
                 if ((*owner_.signals)[GetBx(i)]) {
@@ -226,6 +290,10 @@ TrackState Track::Resume(const Host& host, StringPool& strings) {
                 Value result = R[a];
                 size_t base = frames_.back().base;
                 frames_.pop_back();
+                // 이 함수 안에서 걸고 아직 풀지 않은 watch(몸통 안의 return)는 함께 풀린다
+                while (!watches_.empty() && watches_.back().depth > frames_.size()) {
+                    watches_.pop_back();
+                }
                 if (frames_.empty()) {
                     result_ = result;
                     state_ = TrackState::Finished;

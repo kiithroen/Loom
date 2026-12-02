@@ -1,0 +1,11 @@
+// watch (조건) { … } else …. else 는 끊겼을 때만 돈다
+watch (skip) {
+    wait 30;
+    print(1);
+} else print(2);
+watch (a && b) {
+    watch (c) { wait 1; }
+}
+// 오류
+watch skip { }
+watch (skip) print(1);

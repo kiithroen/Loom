@@ -1,0 +1,121 @@
+// 조건이 참이 되면 몸통을 그 자리에서 끊고 else 로 간다. 조건은 첫 바퀴에서 트랙마다 재개하기 전에 본다:
+// 앞 번호 트랙이 이 틱에 바꾼 값은 그 틱에, 뒤 번호 트랙이 바꾼 값은 다음 틱에 본다
+script Cutscene {
+    bool skip = false;
+    initial state Play {
+        enter {
+            track {
+                watch (skip) { wait 100; } else { print("앞 트랙이 끊긴다"); }
+            }
+            track { wait 5; skip = true; }
+            track {
+                watch (skip) {
+                    print("연출 시작");
+                    wait 3;
+                    print("장면 1");
+                    wait 3;
+                    print("장면 2");
+                } else {
+                    print("건너뛰었다");
+                }
+                print("연출 끝");
+            }
+        }
+    }
+}
+wait 10;
+---
+// 들어갈 때 이미 참이면 몸통을 한 줄도 돌리지 않는다. 끝까지 돌면 else 는 돌지 않는다
+int n = 3;
+watch (n > 2) { print("안 돈다"); } else { print("들어가기 전에 끊겼다"); }
+watch (n > 5) { wait 2; print("끝까지 돌았다"); } else { print("안 돈다"); }
+---
+// 몸통이 부른 함수 안에서 멈춰 있어도 끊는다(그 깊이까지 프레임을 버린다). 조건은 지역 변수와 호스트 속성을 읽는다
+void Walk() {
+    WaitMoveTo(10);
+    print("도착");
+}
+int limit = 4;
+watch (Position >= limit) {
+    Walk();
+} else {
+    Log("멈춘 위치 {0}", Position);
+}
+---
+// 겹친 watch 는 바깥 것부터 본다. 둘 다 참이면 바깥 것이 끊는다
+script Nested {
+    bool outer = false;
+    bool inner = false;
+    initial state S {
+        enter {
+            track { wait 2; outer = true; inner = true; }
+            track {
+                watch (outer) {
+                    watch (inner) { wait 10; } else { print("안쪽"); }
+                    wait 10;
+                } else {
+                    print("바깥");
+                }
+            }
+        }
+    }
+}
+wait 6;
+---
+// 안쪽만 참이면 안쪽이 끊기고 바깥 몸통은 이어 돈다
+script Inner {
+    bool outer = false;
+    bool inner = false;
+    initial state S {
+        enter {
+            track { wait 2; inner = true; wait 2; outer = true; }
+            track {
+                watch (outer) {
+                    watch (inner) { wait 10; } else { print("안쪽"); }
+                    wait 10;
+                    print("안 돈다");
+                } else {
+                    print("바깥");
+                }
+            }
+        }
+    }
+}
+wait 6;
+---
+// 몸통에서 break·return 으로 빠져나가면 watch 가 풀린다. 나중에 조건이 참이 돼도 아무것도 끊지 않는다
+script Leave {
+    bool stop = false;
+    int F() {
+        watch (stop) { return 1; }
+        return 0;
+    }
+    initial state S {
+        enter {
+            for (int i = 0; i < 3; i++) {
+                watch (stop) {
+                    if (i == 1) break;
+                    wait 1;
+                }
+            }
+            int r = F();
+            stop = true;
+            wait 2;
+            Log("고리와 함수 뒤의 wait 는 끊기지 않는다 {0}", r);
+        }
+    }
+}
+wait 4;
+---
+// 조건의 런타임 오류는 그 트랙의 오류다. 들어갈 때와 나중에 볼 때 둘 다
+int zero = 0;
+track { watch (10 / zero > 1) { print("안 돈다"); } }
+track {
+    int d = 2;
+    watch (10 / d > 100) {
+        d = 0;
+        wait 1;
+        print("안 돈다");
+    }
+}
+wait 3;

@@ -120,6 +120,15 @@ void WriteStmt(const Stmt& s, std::string& out, int indent) {
             Write(*s.target, out);
             out += ")";
             return;
+        case StmtKind::Watch:
+            out += "(watch ";
+            Write(*s.value, out);
+            WriteChild(s.branch.get(), out, indent);
+            if (s.elseBranch) {
+                WriteChild(s.elseBranch.get(), out, indent);
+            }
+            out += ")";
+            return;
         case StmtKind::Track:
             out += "(track";
             WriteChild(s.branch.get(), out, indent);

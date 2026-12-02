@@ -80,6 +80,8 @@ private:
 
     bool Runnable(Entry& entry);
     void Run(int index);
+    bool CheckWatches(int index);
+    void End(int index);
 
     const Module& module_;
     const Host& host_;

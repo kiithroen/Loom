@@ -162,18 +162,53 @@ void Scheduler::Tick() {
     }
     // 돌 트랙이 없을 때까지 만든 순서대로 몇 바퀴 돈다. 자식 트랙이 이 틱에 끝나면 앞 번호인 부모가 다음 바퀴에 합류에서 풀려
     // 같은 틱에 이어 돈다. 한 번 돈 트랙은 wait(다음 틱 이후)나 합류에서 멈추므로, 합류가 풀릴 때 말고는 같은 틱에 다시 돌지 않는다
+    // watch 조건은 첫 바퀴에서 트랙마다 재개하기 전에 한 번 본다(돌 차례가 아니어도). 앞 번호 트랙이 이 틱에 바꾼 값을 본다
     bool progress = true;
+    bool first = true;
     while (progress) {
         progress = false;
         // 번호로 돈다. 돌다가 트랙이 늘어도(트랙 블록) 새 트랙은 뒤에 붙어 이번 바퀴에 돈다
         for (size_t i = 0; i < tracks_.size(); i++) {
+            // 끊기거나 오류로 끝나면 무언가 바뀐 것이다(오류면 부모가 합류에서 풀릴 수 있다). 한 바퀴 더 돈다
+            if (first && CheckWatches(static_cast<int>(i))) {
+                progress = true;
+            }
             if (Runnable(tracks_[i])) {
                 Run(static_cast<int>(i));
                 progress = true;
             }
         }
+        first = false;
     }
     now_++;
+}
+
+// watch 가 걸린 트랙의 조건을 본다. 끊겼으면 이 틱에 바로 이어 돌게 하고, 조건이 오류면 오류로 끝낸다. 둘 중 하나면 true
+bool Scheduler::CheckWatches(int index) {
+    Entry& entry = tracks_[index];
+    TrackState state = entry.track.State();
+    if (entry.killed || !entry.track.HasWatches() || state == TrackState::Finished || state == TrackState::Failed) {
+        return false;
+    }
+    if (!entry.track.CheckWatches(host_, strings_)) {
+        return false;
+    }
+    if (entry.track.State() == TrackState::Failed) {
+        End(index);
+        return true;
+    }
+    entry.wakeTick = now_;
+    return true;
+}
+
+// 끝났거나 오류로 멈춘 트랙을 정리한다. 오류는 모아 두고, 부모는 합류에서 풀려 이어 돈다
+void Scheduler::End(int index) {
+    if (tracks_[index].track.State() == TrackState::Failed) {
+        errors_.push_back(tracks_[index].track.Error());
+    }
+    if (int parent = tracks_[index].parent; parent >= 0) {
+        tracks_[parent].liveChildren--;
+    }
 }
 
 // 트랙 하나를 멈출 때까지 돌린다. 트랙 블록을 띄우면(Spawning) 새 트랙을 만들고 바로 이어 돌린다.
@@ -200,13 +235,8 @@ void Scheduler::Run(int index) {
                 return;
             case TrackState::Finished:
             case TrackState::Failed:
-                if (state == TrackState::Failed) {
-                    errors_.push_back(tracks_[index].track.Error());
-                }
-                // 오류로 멈춘 트랙도 끝난 것으로 친다. 부모는 합류에서 풀려 이어 돈다
-                if (int parent = tracks_[index].parent; parent >= 0) {
-                    tracks_[parent].liveChildren--;
-                }
+                // 오류로 멈춘 트랙도 끝난 것으로 친다
+                End(index);
                 return;
             case TrackState::Going: Transition(tracks_[index].instance, tracks_[index].track.GoTarget()); return;
             case TrackState::HostWaiting:

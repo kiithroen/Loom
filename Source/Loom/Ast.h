@@ -66,6 +66,7 @@ enum class StmtKind {
     Go,         // go Open;   다른 상태로 간다
     Signal,     // signal Arrived;   스크립트 안에만 온다
     Emit,       // emit Arrived;   시그널을 켠다
+    Watch,      // watch (c) { … } else …   c 가 참이 되면 몸통을 끊는다
 };
 
 // 함수의 인자 하나

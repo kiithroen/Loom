@@ -39,7 +39,7 @@ std::string DisassembleProto(const Proto& proto, const Module& module) {
                 }
                 break;
             case OpFormat::ABx:
-                // CALL 의 Bx 는 상수가 아니라 함수 번호다. TRACK 의 A 는 넘기는 변수 수, Bx 는 트랙 블록의 함수 번호다
+                // CALL 의 Bx 는 상수가 아니라 함수 번호다. TRACK·WATCH 의 A 는 넘기는 변수 수, Bx 는 트랙 블록·조건의 함수 번호다
                 if (op == Op::Go) {
                     operands = std::format("{}", GetBx(i));
                     comment = "; " + module.scripts[proto.script].states[GetBx(i)].name;
@@ -49,6 +49,9 @@ std::string DisassembleProto(const Proto& proto, const Module& module) {
                 } else if (op == Op::Track) {
                     operands = std::format("{} f{}", GetA(i), GetBx(i));
                     comment = "; 트랙 " + module.functions[GetBx(i)]->name;
+                } else if (op == Op::Watch) {
+                    operands = std::format("{} f{}", GetA(i), GetBx(i));
+                    comment = "; 조건 " + module.functions[GetBx(i)]->name;
                 } else if (op == Op::Call) {
                     operands = std::format("r{} f{}", GetA(i), GetBx(i));
                     comment = "; " + module.functions[GetBx(i)]->name;
@@ -84,6 +87,9 @@ std::string Disassemble(const Module& module) {
                 out += std::format("== 트랙 f{} {}(받은 변수 {})\n", f, proto.name, proto.numParams);
                 break;
             case ProtoKind::Handler: out += std::format("== 핸들러 f{} {}\n", f, proto.name); break;
+            case ProtoKind::Condition:
+                out += std::format("== 조건 f{} {}(받은 변수 {})\n", f, proto.name, proto.numParams);
+                break;
             case ProtoKind::Function:
                 out += std::format("== 함수 f{} {}(인자 {})\n", f, proto.name, proto.numParams);
                 break;

@@ -1,0 +1,36 @@
+// watch 는 WATCH 와 끊겼을 때 갈 곳의 JMP 다. 조건은 지역 변수를 받는 따로 된 함수다. 몸통을 끝까지 돌면 UNWATCH 로 푼다
+int limit = 3;
+float speed = 1.5;
+watch (Position >= limit) {
+    wait 10;
+} else {
+    print("끊겼다");
+}
+for (int i = 0; i < 3; i++) {
+    watch (i == limit) {
+        if (i == 1) break;
+        wait 1;
+    }
+}
+---
+// watch 의 오류. 조건은 bool 이고 멈출 수도 go 할 수도 없다(함수를 거쳐도). 몸통에 track 블록은 둘 수 없다
+int Slow() { wait 1; return 1; }
+script S {
+    bool Leave() { go B; return true; }
+    initial state A {
+        enter {
+            watch (1) { }
+            watch (Slow() > 0) { }
+            watch (Leave()) { }
+            watch (wait 1 until true) { }
+            watch (true) { track { } }
+        }
+    }
+    state B { }
+}
+int F(bool b) {
+    watch (b) { return 1; }
+}
+int G(bool b) {
+    watch (b) { return 1; } else { return 2; }
+}
