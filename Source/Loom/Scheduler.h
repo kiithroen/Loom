@@ -41,6 +41,10 @@ public:
     // 지난번 뒤로 생긴 런타임 오류(오류로 멈춘 트랙, update·exit 핸들러)를 생긴 순서대로 꺼낸다
     std::vector<Diagnostic> TakeErrors() { return std::exchange(errors_, {}); }
 
+    // 트랙 하나(update·exit 핸들러 한 번도)가 한 틱에 돌 수 있는 명령 수. 넘으면 그 트랙만 런타임 오류로 멈춘다
+    void SetInstructionBudget(int64_t budget) { budget_ = budget; }
+    int64_t InstructionBudget() const { return budget_; }
+
     int64_t Now() const { return now_; }  // 다음 Tick 이 돌 틱. 처음은 0 이다
     bool Idle() const;                    // 돌 트랙이 남지 않았다(모두 끝났거나 오류로 멈췄다)
     const Track& At(int index) const { return tracks_[index].track; }
@@ -55,6 +59,7 @@ private:
         int instance = -1;     // 이 트랙이 속한 스크립트 인스턴스. 없으면(main) -1
         int event = -1;        // on 핸들러(와 그 트랙 블록)면 그 이벤트 번호. 같은 이벤트가 다시 오면 끊는다
         bool killed = false;   // go 로 끊겼다. 다시 돌지 않는다
+        int64_t budgetTick = -1;  // 명령 예산을 마지막으로 채운 틱. 틱이 바뀌면 다시 채운다
     };
 
     // 스크립트 인스턴스 하나. 필드와 지금 상태. 필드는 그 인스턴스의 모든 트랙이 함께 쓴다
@@ -80,6 +85,7 @@ private:
 
     bool Runnable(Entry& entry);
     void Run(int index);
+    void Refill(Entry& entry);
     bool CheckWatches(int index);
     void End(int index);
 
@@ -91,6 +97,7 @@ private:
     std::vector<Diagnostic> errors_;
     std::vector<PendingEvent> events_;  // 보낸 순서
     int64_t now_ = 0;
+    int64_t budget_ = kDefaultInstructionBudget;
 };
 
 }  // namespace loom

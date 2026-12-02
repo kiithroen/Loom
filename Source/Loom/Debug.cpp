@@ -133,6 +133,7 @@ void AddTestFunctions(Host& host, std::string* out, const int64_t* clock, FakeWo
                   return "단언 실패: " + *call.args[1].string;
               }});
     host.Property("Position", [world]() { return world->position; });
+    host.Property("InstructionBudget", [world]() { return world->scheduler->InstructionBudget(); });
     // 부른 트랙의 스크립트 인스턴스 번호. 스크립트 밖이면 -1
     HostFunction objectId{"ObjectId", {}, false, HostType::Int, [](HostCall& call) -> std::optional<std::string> {
                               call.result = Value::Int(call.self);

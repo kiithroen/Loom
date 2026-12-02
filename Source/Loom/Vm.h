@@ -15,6 +15,9 @@ namespace loom {
 // 호출이 이만큼 겹치면(끝나지 않는 재귀) 멈춘다
 constexpr int kMaxCallDepth = 256;
 
+// 트랙 하나가 한 틱에 돌 수 있는 명령 수의 기본값. 스케줄러가 바꿀 수 있다(Scheduler::SetInstructionBudget)
+constexpr int64_t kDefaultInstructionBudget = 100'000;
+
 enum class TrackState {
     Ready,     // 아직 안 돌았거나, 멈췄다가 다시 돌 차례다
     Waiting,   // wait 로 멈췄다. WaitTicks() 틱 뒤에 이어 돈다
@@ -69,6 +72,11 @@ public:
     // HostWaiting 일 때 호스트 함수가 끝났는지 묻는다. 끝났으면 돌려준 값을 호출의 결과 칸에 넣고 true 를 돌려준다(그러면 이어 돌 수 있다)
     bool PollHostWait();
 
+    // 남은 명령 예산. 명령 하나를 돌 때마다 하나씩 줄고, 0 에서 다음 명령을 돌려 하면 런타임 오류로 멈춘다.
+    // 스케줄러가 틱마다 다시 채운다. watch 조건은 건 트랙의 예산을 함께 쓴다
+    void SetBudget(int64_t budget) { budget_ = budget; }
+    int64_t Budget() const { return budget_; }
+
     bool HasWatches() const { return !watches_.empty(); }
     // 걸린 watch 의 조건을 바깥 것부터 본다. 참인 것이 있으면 그 watch 를 건 자리까지 되감고(Ready) true 를 돌려준다.
     // 조건이 런타임 오류면 이 트랙이 Failed 가 되고 true 를 돌려준다
@@ -106,6 +114,7 @@ private:
     int spawnFunction_ = 0;
     int spawnCaptured_ = 0;
     std::vector<Watch> watches_;  // 바깥 것이 앞이다
+    int64_t budget_ = kDefaultInstructionBudget;
     HostWait hostWait_;          // HostWaiting 일 때 끝났는지 묻는 함수
     size_t hostResultSlot_ = 0;  // 그 호출의 결과를 넣을 값 스택 칸(CALLHOST 의 R[A])
     Value result_;

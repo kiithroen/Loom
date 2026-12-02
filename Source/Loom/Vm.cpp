@@ -59,7 +59,10 @@ std::optional<bool> Track::RunCondition(const Watch& watch, const Host& host, St
     }
     const Value* locals = stack_.data() + frames_[watch.depth - 1].base;
     Track condition(*module_, watch.function, std::span<const Value>(locals, watch.captured), owner_, TrackMode::Condition);
-    if (condition.Resume(host, strings) == TrackState::Failed) {
+    condition.SetBudget(budget_);
+    TrackState state = condition.Resume(host, strings);
+    budget_ = condition.Budget();
+    if (state == TrackState::Failed) {
         error_ = condition.Error();
         return std::nullopt;
     }
@@ -129,6 +132,14 @@ TrackState Track::Resume(const Host& host, StringPool& strings) {
     // pc 는 꺼낸 직후 다음 명령을 가리킨다. 점프 거리 sBx 는 그 다음 명령에서부터 잰다
     for (;;) {
         Instruction i = code[pc++];
+        // 대기 없는 고리가 호스트를 세우지 못하게 한다. 이 트랙만 오류로 멈추고 다른 트랙은 계속 돈다
+        if (budget_ <= 0) {
+            const SourcePos& at = proto->positions[pc - 1];
+            error_ = {at.line, at.column, "한 틱의 명령 예산을 다 써서 멈췄다"};
+            state_ = TrackState::Failed;
+            return state_;
+        }
+        budget_--;
         Op op = GetOp(i);
         int a = GetA(i);
         std::optional<std::string> error;

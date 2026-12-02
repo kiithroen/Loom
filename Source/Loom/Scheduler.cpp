@@ -56,6 +56,7 @@ void Scheduler::RunUpdate(int instance) {
         return;
     }
     Track track(module_, update, {}, OwnerOf(instance), TrackMode::Update);
+    track.SetBudget(budget_);
     TrackState state = track.Resume(host_, strings_);
     if (state == TrackState::Failed) {
         errors_.push_back(track.Error());
@@ -77,6 +78,7 @@ void Scheduler::Transition(int instance, int target) {
     if (exit >= 0) {
         // exit 는 멈출 수도 go 할 수도 없다. 그 자리에서 끝나거나 오류로 멈춘다
         Track track(module_, exit, {}, OwnerOf(instance), TrackMode::Exit);
+        track.SetBudget(budget_);
         if (track.Resume(host_, strings_) == TrackState::Failed) {
             errors_.push_back(track.Error());
         }
@@ -190,6 +192,7 @@ bool Scheduler::CheckWatches(int index) {
     if (entry.killed || !entry.track.HasWatches() || state == TrackState::Finished || state == TrackState::Failed) {
         return false;
     }
+    Refill(entry);
     if (!entry.track.CheckWatches(host_, strings_)) {
         return false;
     }
@@ -199,6 +202,14 @@ bool Scheduler::CheckWatches(int index) {
     }
     entry.wakeTick = now_;
     return true;
+}
+
+// 틱마다 처음 돌 때(watch 조건을 볼 때 포함) 명령 예산을 다시 채운다. 같은 틱에 여러 번 돌면 남은 예산을 이어 쓴다
+void Scheduler::Refill(Entry& entry) {
+    if (entry.budgetTick != now_) {
+        entry.budgetTick = now_;
+        entry.track.SetBudget(budget_);
+    }
 }
 
 // 끝났거나 오류로 멈춘 트랙을 정리한다. 오류는 모아 두고, 부모는 합류에서 풀려 이어 돈다
@@ -214,6 +225,7 @@ void Scheduler::End(int index) {
 // 트랙 하나를 멈출 때까지 돌린다. 트랙 블록을 띄우면(Spawning) 새 트랙을 만들고 바로 이어 돌린다.
 // tracks_ 에 새 트랙을 붙이면 원소가 옮겨질 수 있으니 참조를 들고 있지 않고 번호로 찾는다
 void Scheduler::Run(int index) {
+    Refill(tracks_[index]);
     for (;;) {
         TrackState state = tracks_[index].track.Resume(host_, strings_);
         switch (state) {

@@ -5,9 +5,9 @@
 
 ## 다음 작업
 
-1. **틱당 명령 예산과 오류 보고.** 넘은 스크립트만 멈추고 로그를 남겨, 대기 없는 고리(`while (true) { }`)가 호스트를 세우지 못하게 한다
-   ([`language.md`](language.md) "실행 모델"). 지금 대기·트랙·스크립트·이벤트·시그널·조건 대기·`watch` 가 있다
-   (`Docs/scheduler.md`, `scripts.md`, `events.md`, `signals.md`, `wait_until.md`, `watch.md`)
+1. **오류 보고.** 런타임 오류에 호출 스택(함수 이름과 소스 자리)을 붙인다. 명령마다 소스 자리가 있다(`Proto::positions`, [`language.md`](language.md) "구현").
+   어느 스크립트 인스턴스·상태·핸들러에서 났는지도 붙인다. 지금 오류는 맨 위 자리 하나뿐이다(`Docs/vm.md` "런타임 오류").
+   대기·트랙·스크립트·이벤트·시그널·조건 대기·`watch`·명령 예산이 있다(`Docs/scheduler.md`, `scripts.md`, `events.md`, `signals.md`, `wait_until.md`, `watch.md`, `budget.md`)
 2. **게임 연결.** raylib 창, 탑다운 이동, 적 하나를 스크립트로
 3. **기본 문자열 라이브러리.** 잇기·자르기·찾기 같은 함수. 실행 중 문자열이 생기므로 문자열 전용 표시-청소 GC 를 같이 넣는다
    (문자열은 다른 값을 가리키지 않는 잎이라 표시가 단순하다. 틱 사이에 돌린다)
