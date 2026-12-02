@@ -34,6 +34,9 @@ private:
     std::vector<Diagnostic> diagnostics_;
 
     const Token& Peek() const { return tokens_[current_]; }
+    const Token& Peek(size_t offset) const {
+        return current_ + offset < tokens_.size() ? tokens_[current_ + offset] : tokens_.back();
+    }
     const Token& Advance();
     bool Check(TokenKind kind) const { return Peek().kind == kind; }
     bool Match(TokenKind kind);
@@ -50,6 +53,7 @@ private:
     StmtPtr ParseVarRest(const Token& type, const Token& name);
     StmtPtr ParseConst();
     StmtPtr ParseEnum(bool topLevel);
+    StmtPtr ParseRecord(bool topLevel);
     StmtPtr ParseScript(bool topLevel);
     StmtPtr ParseScriptMember();
     StmtPtr ParseState();
@@ -76,6 +80,7 @@ private:
     ExprPtr ParsePrefix();
     ExprPtr ParseInfix(ExprPtr left, const Token& op, int precedence);
     ExprPtr ParseLiteral(const Token& token);
+    ExprPtr ParseRecordInit();
 };
 
 }  // namespace loom

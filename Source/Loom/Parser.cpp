@@ -79,6 +79,7 @@ bool IsStatementStart(TokenKind kind) {
         case TokenKind::KwGo:
         case TokenKind::KwEmit:
         case TokenKind::KwSignal:
+        case TokenKind::KwRecord:
         case TokenKind::KwScript:
         case TokenKind::KwInitial:
         case TokenKind::KwState:
@@ -268,6 +269,7 @@ StmtPtr Parser::ParseStatement() {
         case TokenKind::KwGo: return ParseGo();
         case TokenKind::KwEmit: return ParseNamed(StmtKind::Emit, "시그널 이름이");
         case TokenKind::KwEnum: return ParseEnum(topLevel);
+        case TokenKind::KwRecord: return ParseRecord(topLevel);
         case TokenKind::KwScript: return ParseScript(topLevel);
         case TokenKind::KwIf: return ParseIf();
         case TokenKind::KwWhile: return ParseWhile();
@@ -334,7 +336,8 @@ StmtPtr Parser::ParseConst() {
     if (type.kind == TokenKind::KwVoid) {
         Fail(type, "void 상수는 없다");
     }
-    if (!IsValueTypeKeyword(type.kind)) {
+    bool isRecordArray = type.kind == TokenKind::Identifier && Peek(1).kind == TokenKind::LeftBracket;
+    if (!IsValueTypeKeyword(type.kind) && !isRecordArray) {
         Fail(type, std::format("상수 타입이 와야 하는데 {}", Found(type)));
     }
     Advance();
@@ -350,7 +353,7 @@ StmtPtr Parser::ParseConst() {
                 if (Check(TokenKind::RightBrace)) {
                     break;
                 }
-                stmt->cases.push_back(ParseExpr(kNone));
+                stmt->cases.push_back(isRecordArray ? ParseRecordInit() : ParseExpr(kNone));
             } while (Match(TokenKind::Comma));
         }
         Expect(TokenKind::RightBrace, "'}' 가");
@@ -445,6 +448,36 @@ StmtPtr Parser::ParseEnum(bool topLevel) {
     }
     Expect(TokenKind::RightBrace, "'}' 가");
     return e;
+}
+
+// record 이름 { 타입 필드; ... }. 맨 바깥에만 온다
+StmtPtr Parser::ParseRecord(bool topLevel) {
+    const Token& keyword = Advance();
+    if (!topLevel) {
+        Fail(keyword, "record 는 맨 바깥에서만 선언할 수 있다");
+        return nullptr;
+    }
+    StmtPtr rec = MakeStmt(StmtKind::Record, keyword);
+    rec->name = Expect(TokenKind::Identifier, "record 이름이");
+    Expect(TokenKind::LeftBrace, "'{' 가");
+    if (Check(TokenKind::RightBrace)) {
+        Fail(Peek(), "record 에는 필드가 하나 이상 있어야 한다");
+        Advance();
+        return nullptr;
+    }
+    while (!Check(TokenKind::RightBrace) && !AtEnd()) {
+        const Token& type = Peek();
+        if (!IsValueTypeKeyword(type.kind)) {
+            Fail(type, std::format("필드 타입이 와야 하는데 {}", Found(type)));
+            return nullptr;
+        }
+        Advance();
+        const Token& fieldName = Expect(TokenKind::Identifier, "필드 이름이");
+        Expect(TokenKind::Semicolon, "';' 가");
+        rec->params.push_back({type, fieldName});
+    }
+    Expect(TokenKind::RightBrace, "'}' 가");
+    return rec;
 }
 
 // script 이름 { 필드와 상태 }. 맨 바깥에만 온다. 멤버마다 오류를 복구한다(한 멤버의 오류가 스크립트 전체를 버리지 않게)
@@ -984,6 +1017,32 @@ ExprPtr Parser::ParseLiteral(const Token& token) {
             return expr;
         }
     }
+}
+
+// { e1, e2, ... } 또는 { f1 = e1, f2 = e2, ... }
+ExprPtr Parser::ParseRecordInit() {
+    const Token& open = Expect(TokenKind::LeftBrace, "'{' 가");
+    ExprPtr init = MakeExpr(ExprKind::RecordInit, open);
+    if (!Check(TokenKind::RightBrace)) {
+        bool named = Peek().kind == TokenKind::Identifier && Peek(1).kind == TokenKind::Equal;
+        do {
+            if (Check(TokenKind::RightBrace)) {
+                break;
+            }
+            bool itemNamed = Peek().kind == TokenKind::Identifier && Peek(1).kind == TokenKind::Equal;
+            if (itemNamed != named) {
+                Fail(Peek(), "위치 초기화와 이름 지정 초기화를 섞을 수 없다");
+                break;
+            }
+            if (named) {
+                init->fieldNames.push_back(Advance());
+                Advance();  // '='
+            }
+            init->args.push_back(ParseExpr(kNone));
+        } while (Match(TokenKind::Comma));
+    }
+    Expect(TokenKind::RightBrace, "'}' 가");
+    return init;
 }
 
 }  // namespace loom

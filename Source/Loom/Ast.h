@@ -26,8 +26,9 @@ enum class ExprKind {
     Call,     // f(a, b)
     Member,   // obj.name
     Index,    // arr[i]
-    Wait,      // wait until c,  wait n until c  (조건 때문에 풀렸으면 true)
-    Construct, // vec2(x, y), vec3(x, y, z), vec4(...), quat(...), color(...)
+    Wait,       // wait until c,  wait n until c  (조건 때문에 풀렸으면 true)
+    Construct,  // vec2(x, y), vec3(x, y, z), vec4(...), quat(...), color(...)
+    RecordInit, // { a, b } 또는 { x = a, y = b }
 };
 
 struct Expr;
@@ -43,8 +44,9 @@ struct Expr {
     std::string stringValue;   // String. 이스케이프를 푼 값
     ExprPtr left;              // Unary 피연산자, Binary 왼쪽, Ternary 조건, Call 호출 대상, Member·Index 대상, Wait 틱 수(없으면 null)
     ExprPtr right;             // Binary 오른쪽, Ternary 참일 때, Index 첨자, Wait 조건
-    ExprPtr third;             // Ternary 거짓일 때
-    std::vector<ExprPtr> args; // Call 인자
+    ExprPtr third;               // Ternary 거짓일 때
+    std::vector<ExprPtr> args;   // Call·Construct·RecordInit 인자
+    std::vector<Token> fieldNames; // RecordInit 이름 지정 초기화일 때 args[i] 에 대응하는 필드 이름
 };
 
 enum class StmtKind {
@@ -68,6 +70,7 @@ enum class StmtKind {
     Function,   // int Add(int a, int b) { … }   맨 바깥에만 온다
     Script,     // script Gate { 필드… 함수… 상태… }   맨 바깥에만 온다
     Enum,       // enum Dir { Up, Down = 5 }   맨 바깥에만 온다
+    Record,     // record Wave { string enemy; int count; }   맨 바깥에만 온다
     State,      // [initial] state Closed { 핸들러… }   스크립트 안에만 온다
     Handler,    // enter { … }  exit { … }  update { … }  on 이벤트(인자) { … }   상태 안에만 온다
     Go,         // go Open;   다른 상태로 간다

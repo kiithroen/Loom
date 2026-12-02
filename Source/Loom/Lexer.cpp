@@ -12,7 +12,7 @@ struct Keyword {
 
 // 키워드 표. 이름을 다 읽은 뒤 여기서 찾는다(최장 일치 후 분류). 키워드가 수십 개라 선형 탐색으로 충분하다
 constexpr Keyword kKeywords[] = {
-    {"script", TokenKind::KwScript},   {"enum", TokenKind::KwEnum},     {"state", TokenKind::KwState},   {"initial", TokenKind::KwInitial},
+    {"script", TokenKind::KwScript},   {"enum", TokenKind::KwEnum},     {"record", TokenKind::KwRecord}, {"state", TokenKind::KwState},   {"initial", TokenKind::KwInitial},
     {"enter", TokenKind::KwEnter},     {"update", TokenKind::KwUpdate}, {"exit", TokenKind::KwExit},
     {"on", TokenKind::KwOn},           {"track", TokenKind::KwTrack},   {"signal", TokenKind::KwSignal},
     {"emit", TokenKind::KwEmit},       {"wait", TokenKind::KwWait},     {"until", TokenKind::KwUntil},

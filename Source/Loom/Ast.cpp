@@ -89,6 +89,22 @@ void Write(const Expr& e, std::string& out) {
             }
             out += ")";
             return;
+        case ExprKind::RecordInit:
+            out += "(init";
+            for (size_t i = 0; i < e.args.size(); i++) {
+                out += " ";
+                if (i < e.fieldNames.size()) {
+                    out += "(";
+                    out += e.fieldNames[i].text;
+                    out += " ";
+                    Write(*e.args[i], out);
+                    out += ")";
+                } else {
+                    Write(*e.args[i], out);
+                }
+            }
+            out += ")";
+            return;
     }
 }
 
@@ -263,6 +279,18 @@ void WriteStmt(const Stmt& s, std::string& out, int indent) {
                 if (member->value) {
                     out += " " + ToSExpr(*member->value);
                 }
+                out += ")";
+            }
+            out += ")";
+            return;
+        case StmtKind::Record:
+            out += "(record ";
+            out += s.name.text;
+            for (const Param& field : s.params) {
+                out += " (";
+                out += field.type.text;
+                out += " ";
+                out += field.name.text;
                 out += ")";
             }
             out += ")";

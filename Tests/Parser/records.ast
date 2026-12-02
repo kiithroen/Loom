@@ -1,0 +1,13 @@
+(record Wave (string enemy) (int count) (int delay))
+(const-array Wave WAVES (init "Slime" 3 0.5s) (init (delay 1s) (enemy "Goblin") (count 2)))
+---
+오류 12:15 record 에는 필드가 하나 이상 있어야 한다
+---
+(block)
+오류 15:5 record 는 맨 바깥에서만 선언할 수 있다
+---
+오류 19:16 위치 초기화와 이름 지정 초기화를 섞을 수 없다
+오류 19:26 짝이 없는 '}'
+오류 19:27 식이 와야 하는데 ',' 가 왔다
+오류 20:1 짝이 없는 '}'
+오류 20:2 식이 와야 하는데 ';' 가 왔다

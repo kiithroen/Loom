@@ -1,0 +1,20 @@
+record Wave {
+    string enemy;
+    int count;
+    int delay;
+}
+
+const Wave[] WAVES = {
+    { "Slime", 3, 0.5s },
+    { delay = 1.0s, enemy = "Goblin", count = 2, },
+};
+---
+record Empty {}
+---
+{
+    record Inner { int x; }
+}
+---
+const Wave[] MIXED = {
+    { "Slime", count = 3 },
+};

@@ -1,0 +1,75 @@
+const Missing[] BAD = { { 1 } };
+---
+record Dup {
+    int x;
+    int x;
+}
+---
+record WithObj {
+    object target;
+}
+---
+record Pair {
+    int a;
+    int b;
+}
+const Pair[] P1 = { { 1 } };
+---
+record Pair {
+    int a;
+    int b;
+}
+const Pair[] P2 = { { a = 1, a = 2 } };
+---
+record Pair {
+    int a;
+    int b;
+}
+const Pair[] P3 = { { a = 1, c = 2 } };
+---
+record Pair {
+    int a;
+    int b;
+}
+const Pair[] P4 = { { a = 1 } };
+---
+record Pair {
+    int a;
+    int b;
+}
+const Pair[] P5 = { { "x", 2 } };
+---
+record Pair {
+    int a;
+    int b;
+}
+int dyn = 1;
+const Pair[] P6 = { { dyn, 2 } };
+---
+record Pair {
+    int a;
+    int b;
+}
+const Pair[] P7 = { { 1, 2 } };
+int x = P7[1].a;
+---
+record Pair {
+    int a;
+    int b;
+}
+const Pair[] P8 = { { 1, 2 } };
+int x = P8[0];
+---
+record Pair {
+    int a;
+    int b;
+}
+const Pair[] P9 = { { 1, 2 } };
+int x = P9[0].z;
+---
+record Pair {
+    int a;
+    int b;
+}
+const Pair[] P10 = { { 1, 2 } };
+P10[0].a = 3;
