@@ -224,9 +224,9 @@ bool Scheduler::Runnable(Entry& entry) {
     }
 }
 
-std::optional<std::string> Scheduler::SendEvent(int instance, std::string_view event, std::span<const Value> args) {
+SendResult Scheduler::SendEvent(int instance, std::string_view event, std::span<const Value> args) {
     if (!IsAlive(instance)) {
-        return std::format("없는 인스턴스다: {}", instance);
+        return {SendStatus::Error, std::format("없는 인스턴스다: {}", instance)};
     }
     const ScriptInfo& script = module_.scripts[instances_[instance]->script];
     for (size_t i = 0; i < script.events.size(); i++) {
@@ -235,7 +235,8 @@ std::optional<std::string> Scheduler::SendEvent(int instance, std::string_view e
             continue;
         }
         if (args.size() != info.params.size()) {
-            return std::format("{} 이벤트는 인자를 {}개 받는다(받은 수: {})", event, info.params.size(), args.size());
+            return {SendStatus::Error,
+                    std::format("{} 이벤트는 인자를 {}개 받는다(받은 수: {})", event, info.params.size(), args.size())};
         }
         // 호스트가 준 값이라 컴파일 타임에 모른다. 여기서 핸들러의 인자 타입과 맞춘다(int 는 float 자리에 들어간다)
         std::vector<Value> values(args.begin(), args.end());
@@ -244,14 +245,15 @@ std::optional<std::string> Scheduler::SendEvent(int instance, std::string_view e
             if (want == ValueType::Float && values[a].type == ValueType::Int) {
                 values[a] = Value::Float(static_cast<double>(values[a].integer));
             } else if (values[a].type != want) {
-                return std::format("{} 이벤트의 인자 타입이 맞지 않는다(기대: {}, 받은 값: {})", event, TypeName(want),
-                                   TypeName(values[a].type));
+                return {SendStatus::Error,
+                        std::format("{} 이벤트의 인자 타입이 맞지 않는다(기대: {}, 받은 값: {})", event,
+                                    TypeName(want), TypeName(values[a].type))};
             }
         }
         events_.push_back({instance, static_cast<int>(i), std::move(values)});
-        return std::nullopt;
+        return {SendStatus::Queued, {}};
     }
-    return std::format("{} 스크립트는 받지 않는 이벤트다: {}", script.name, event);
+    return {SendStatus::Ignored, {}};
 }
 
 // 쌓인 이벤트를 보낸 순서대로 처리한다. 지금 상태에 on 핸들러가 있으면 그 이벤트의 이전 핸들러(와 트랙 블록)를 끊고

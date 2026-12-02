@@ -161,8 +161,17 @@ void AddTestFunctions(Host& host, std::string* out, const int64_t* clock, FakeWo
     host.Property("ObjectId", [](HostSelf self) -> int64_t { return self.id; });
     host.Add({"Send", {HostType::Int, HostType::String, HostType::Any}, true, std::nullopt,
               [world](HostCall& call) -> std::optional<std::string> {
-                  return world->scheduler->SendEvent(static_cast<int>(call.args[0].integer), *call.args[1].string,
-                                                     call.args.subspan(2));
+                  int target = static_cast<int>(call.args[0].integer);
+                  loom::SendResult result =
+                      world->scheduler->SendEvent(target, *call.args[1].string, call.args.subspan(2));
+                  if (result.status == loom::SendStatus::Error) {
+                      return result.error;
+                  }
+                  if (result.status == loom::SendStatus::Ignored) {
+                      return std::format("{} 스크립트는 받지 않는 이벤트다: {}",
+                                         world->scheduler->ScriptNameOf(target), *call.args[1].string);
+                  }
+                  return std::nullopt;
               }});
     auto waitToken = [world]() -> std::shared_ptr<void> {
         world->pendingWaits++;

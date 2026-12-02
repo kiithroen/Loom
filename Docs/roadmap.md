@@ -6,7 +6,6 @@
 ## 다음 작업
 
 1. **게임 연결 전 정비.** 게임 루프를 붙이기 전에 런타임 수명·실행 순서·호스트 API·버그를 정리한다.
-   - **`SendEvent` 결과 구분** (`Source/Loom/Scheduler.cpp`): 스크립트가 선언하지 않은 이벤트(정상 무시)와 인자 수·타입 불일치(오류)를 호출 쪽에서 구분할 수 있게 반환 형식을 나눈다.
    - **기타 버그 수정**: `AlwaysReturns`에서 `go`를 종료 경로로 인정(`Source/Loom/Compiler.cpp`), `build.bat` 2행 UTF-8 `rem` 주석 깨짐 수정, `ParseLiteral`의 실수·초 리터럴 파싱 및 오버플로우 검사(`Parser.cpp`·`Compiler.cpp`), 테스트 호스트 `WaitChoose` 동시 호출 시 빈 `answers` 참조 방지(`Source/Loom/Debug.cpp`).
 2. **게임 연결.** raylib 창, 탑다운 이동, 적 하나를 스크립트로([`game.md`](game.md)). 언어 쪽은 대기·트랙·스크립트·이벤트·시그널·조건 대기·`watch`·명령 예산·오류 보고가 있다(`Docs/scheduler.md`, `scripts.md`, `events.md`, `signals.md`, `wait_until.md`, `watch.md`, `budget.md`, `errors.md`).
    - 이 단계에서 정할 것: 다중 파일 컴파일(또는 다중 모듈 실행), `SpawnScript` 초기 필드값·`tag` 전달, 오브젝트 핸들(다른 오브젝트 참조·이벤트 전송, `events.md`), `vec2` 값 타입, 호스트 함수 256개 상한(`CALLHOST` C 피연산자) 확장 여부, 멈추는 호스트 함수의 `Wait` 접두사 강제 유지 여부.

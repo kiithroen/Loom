@@ -147,6 +147,18 @@ script Guard {
         reason = "범위 밖 인스턴스 이름이 비어 있지 않다";
         return false;
     }
+
+    // SendEvent 결과 구분: Queued / Ignored / Error
+    loom::SendResult ignored = scheduler.SendEvent(id, "UndeclaredEvent", {});
+    if (ignored.status != loom::SendStatus::Ignored || !ignored.Ok() || !ignored.error.empty()) {
+        reason = "선언하지 않은 이벤트가 Ignored 가 아니다";
+        return false;
+    }
+    loom::SendResult missingInst = scheduler.SendEvent(99, "UndeclaredEvent", {});
+    if (missingInst.status != loom::SendStatus::Error || missingInst.Ok() || missingInst.error.empty()) {
+        reason = "없는 인스턴스 SendEvent 가 Error 가 아니다";
+        return false;
+    }
     return true;
 }
 

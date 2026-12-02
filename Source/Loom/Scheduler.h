@@ -16,6 +16,14 @@
 
 namespace loom {
 
+enum class SendStatus { Queued, Ignored, Error };
+
+struct SendResult {
+    SendStatus status;
+    std::string error;
+    bool Ok() const { return status != SendStatus::Error; }
+};
+
 // 트랙들을 틱 단위로 돌린다. 게임은 프레임마다(고정 틱마다) Tick 을 한 번 부른다.
 // 한 틱에는 돌 때가 된 트랙을 만든 순서대로 이어 돌린다. 순서가 늘 같으므로 실행이 결정적이다
 class Scheduler {
@@ -38,8 +46,9 @@ public:
     std::string_view ScriptNameOf(int instance) const;
 
     // 인스턴스에 이벤트를 보낸다. 쌓아 뒀다가 다음 Tick 처음에 처리한다. 그때 지금 상태에 on 핸들러가 있으면 트랙으로 띄워 첫 대기까지
-    // 돌리고(같은 이벤트의 핸들러가 멈춰 있으면 끊고 처음부터), 없으면 버린다. 없는 이벤트이거나 인자가 맞지 않으면 오류 메시지를 돌려준다
-    std::optional<std::string> SendEvent(int instance, std::string_view event, std::span<const Value> args);
+    // 돌리고(같은 이벤트의 핸들러가 멈춰 있으면 끊고 처음부터), 없으면 버린다.
+    // 선언하지 않은 이벤트면 Ignored, 없는 인스턴스거나 인자가 맞지 않으면 Error 를 돌려준다
+    SendResult SendEvent(int instance, std::string_view event, std::span<const Value> args);
 
     // 지금 틱을 돈다. 먼저 인스턴스마다 지금 상태의 update 를 한 번 돌리고, 그다음 돌 때가 된 트랙(새 트랙, wait 가 끝난 트랙,
     // 띄운 트랙이 다 끝난 트랙, 멈춘 호스트 함수가 끝난 트랙)을 Resume 한다. 시계를 한 틱 넘긴다

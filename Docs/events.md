@@ -34,12 +34,15 @@ script Target {
 이벤트를 보내는 것은 호스트다. 게임이 충돌·입력·트리거를 감지해 그 오브젝트의 스크립트 인스턴스에 보낸다.
 
 ```cpp
-std::optional<std::string> Scheduler::SendEvent(int instance, std::string_view event, std::span<const Value> args);
+enum class SendStatus { Queued, Ignored, Error };
+struct SendResult { SendStatus status; std::string error; bool Ok() const; };
+
+SendResult Scheduler::SendEvent(int instance, std::string_view event, std::span<const Value> args);
 ```
 
 - **보낸 이벤트는 쌓였다가 다음 Tick 처음에 처리된다.** 틱 안에서 보낸 것(스크립트가 테스트 호스트의 `Send` 로 보낸 것도)은 다음 틱에 간다
 - **인자 타입은 보낼 때 맞춰 본다.** 호스트가 준 값이라 컴파일 타임에 모르기 때문이다. int 는 float 인자에 실수로 들어간다.
-  그 스크립트가 받지 않는 이벤트이거나, 인자 수·타입이 틀리거나, 없는 인스턴스면 오류 메시지를 돌려준다. 스크립트 안의 모든 식이 정적 타입이고,
+  그 스크립트가 선언하지 않은 이벤트면 `Ignored`(정상 무시), 없는 인스턴스이거나 인자 수·타입이 틀리면 `Error` 와 오류 메시지를 돌려준다. 스크립트 안의 모든 식이 정적 타입이고,
   실행 중에 타입을 보는 곳은 이렇게 호스트와 만나는 경계뿐이다
 - 테스트 호스트의 `Send(대상, 이벤트, 인자…)` 가 이것을 부른다. 대상은 인스턴스 번호(`ObjectId`)다. 오류면 그 호출 자리의 런타임 오류가 된다
 
