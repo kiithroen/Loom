@@ -191,6 +191,10 @@ void AddTestFunctions(Host& host, std::string* out, const int64_t* clock, FakeWo
                                 result = Value::Int(world->steps - start);
                                 return true;
                             };
+                            call.onCancel = [world]() {
+                                world->target = world->position;
+                                world->cancelledWaits++;
+                            };
                             return std::nullopt;
                         }};
     moveTo.waits = true;
@@ -201,6 +205,7 @@ void AddTestFunctions(Host& host, std::string* out, const int64_t* clock, FakeWo
         int64_t start = world->steps;
         auto token = waitToken();
         call.waitUntil = [world, start, token](Value&) { return world->steps > start; };
+        call.onCancel = [world]() { world->cancelledWaits++; };
     };
     HostFunction say{"WaitSay", {HostType::String, HostType::String, HostType::Any}, true, std::nullopt,
                      [out, clock, nextTick](HostCall& call) -> std::optional<std::string> {
@@ -255,6 +260,7 @@ void AddTestFunctions(Host& host, std::string* out, const int64_t* clock, FakeWo
                                 result = Value::Int(pick);
                                 return true;
                             };
+                            call.onCancel = [world]() { world->cancelledWaits++; };
                             return std::nullopt;
                         }};
     choose.waits = true;
@@ -282,6 +288,7 @@ void AddTestFunctions(Host& host, std::string* out, const int64_t* clock, FakeWo
               }});
     host.Property("TrackCount", [world]() -> int64_t { return world->scheduler->Size(); });
     host.Property("PendingWaits", [world]() -> int64_t { return world->pendingWaits; });
+    host.Property("CancelledWaits", [world]() -> int64_t { return world->cancelledWaits; });
 }
 
 std::string DumpAst(std::string_view source, bool* hadError) {

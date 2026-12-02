@@ -72,7 +72,7 @@ public:
 
     // HostWaiting 일 때 호스트 함수가 끝났는지 묻는다. 끝났으면 돌려준 값을 호출의 결과 칸에 넣고 true 를 돌려준다(그러면 이어 돌 수 있다)
     bool PollHostWait();
-    void ClearHostWait() { hostWait_ = nullptr; }
+    void CancelHostWait();
 
     // 남은 명령 예산. 명령 하나를 돌 때마다 하나씩 줄고, 0 에서 다음 명령을 돌려 하면 런타임 오류로 멈춘다.
     // 스케줄러가 틱마다 다시 채운다. watch 조건은 건 트랙의 예산을 함께 쓴다
@@ -120,6 +120,7 @@ private:
     std::vector<Watch> watches_;  // 바깥 것이 앞이다
     int64_t budget_ = kDefaultInstructionBudget;
     HostWait hostWait_;          // HostWaiting 일 때 끝났는지 묻는 함수
+    HostCancel hostCancel_;      // 끝나기 전에 끊길 때 알리는 함수(선택 사항)
     size_t hostResultSlot_ = 0;  // 그 호출의 결과를 넣을 값 스택 칸(CALLHOST 의 R[A])
     Value result_;
     Diagnostic error_;

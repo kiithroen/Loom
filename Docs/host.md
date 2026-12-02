@@ -58,6 +58,7 @@ struct HostCall {
     Value result;                 // 돌려줄 값. 기본은 nil
     StringPool& strings;          // 문자열을 돌려줄 때 인터닝한다
     HostWait waitUntil;           // 멈추는 호스트 함수가 채운다(아래)
+    HostCancel onCancel;          // waitUntil 로 멈춘 뒤 끝나기 전에 트랙이 끊기면 부른다(선택)
     int self;                     // 부른 트랙의 스크립트 인스턴스. 스크립트 밖이면 -1
 };
 ```
@@ -151,6 +152,7 @@ host.Add(std::move(moveTo));
 ```
 
 - **`waitUntil` 을 채우면 트랙이 멈춘다.** VM 은 `CALLHOST` 다음 명령을 `pc` 로 맡기고, 묻는 함수와 결과 칸(`R[A]`)을 기억한 채 `HostWaiting` 으로 돌아간다
+- **`onCancel` 로 취소 알림을 받는다.** `go`, `watch` 끊김, 같은 `on` 이벤트 재시작, `Despawn` 으로 끝나기 전에 트랙이 끊기면 `CancelHostWait` 가 `onCancel` 을 부른다(정상 완료 때는 부르지 않는다)
 - **스케줄러가 묻는다.** 틱마다 `HostWaiting` 트랙의 묻는 함수를 부르고, true 면 돌려준 값을 결과 칸에 넣고 이어 돌린다([`scheduler.md`](scheduler.md)).
   한 틱에 여러 번 물을 수 있으니 묻는 함수는 월드를 바꾸지 않고 묻기만 한다
 - **이미 끝났으면 채우지 않는다.** 그러면 보통 호스트 함수처럼 `result` 를 돌려주고 멈추지 않는다. "대기는 반드시 기다리지는 않는다"([`language.md`](language.md))

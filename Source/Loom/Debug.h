@@ -21,6 +21,7 @@ struct FakeWorld {
     Scheduler* scheduler = nullptr;  // 이벤트를 보낼 곳(Send). 돌리는 동안만 있다
     int scriptCount = 0;             // 모듈에 선언된 스크립트 수(SpawnScript 범위 확인)
     int pendingWaits = 0;            // 현재 HostWaiting 으로 살아 있는 waitUntil 수
+    int cancelledWaits = 0;          // 끝나기 전에 onCancel 로 취소된 waitUntil 수
     std::deque<int64_t> answers;     // 가짜 플레이어가 고를 선택지 번호. 앞에서부터 쓴다(PlayerChooses 가 넣는다)
 
     void Step() {
@@ -52,6 +53,7 @@ struct FakeWorld {
 //   Despawn(int) → bool      그 인스턴스를 파괴한다. 이미 파괴됐거나 없으면 false
 //   TrackCount → int         (속성) 스케줄러가 현재 보관 중인 트랙 수
 //   PendingWaits → int       (속성) 현재 HostWaiting 으로 살아 있는 waitUntil 수
+//   CancelledWaits → int     (속성) 끝나기 전에 onCancel 로 취소된 waitUntil 수
 // 찍는 것은 out 에 쌓는다. out 이 nullptr 이면 버린다(컴파일만 할 때). clock 이 있으면 줄 앞에 그 틱을 "[30] " 처럼 붙인다.
 // world 는 Position·WaitMoveTo 가 쓴다. 컴파일만 할 때는 nullptr 이어도 된다(부르지 않는다)
 void AddTestFunctions(Host& host, std::string* out, const int64_t* clock = nullptr, FakeWorld* world = nullptr);

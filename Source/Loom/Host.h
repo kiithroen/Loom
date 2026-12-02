@@ -22,6 +22,8 @@ enum class HostType { Bool, Int, Float, String, Any };
 // 멈춘 호스트 함수가 끝났는지 묻는다. 끝났으면 result 에 돌려줄 값을 쓰고 true 를 돌려준다.
 // 스케줄러가 틱마다(한 틱에 여러 번일 수도 있다) 부르므로 묻기만 하고 월드를 바꾸지 않는다
 using HostWait = std::function<bool(Value& result)>;
+// 멈춘 호스트 함수가 끝나기 전에 트랙이 끊겼을 때(go·watch·이벤트 재시작·Despawn) 부른다
+using HostCancel = std::function<void()>;
 
 // 호스트 함수 한 번의 호출. 인자는 VM 의 레지스터를 그대로 보여 준다(복사하지 않는다)
 struct HostCall {
@@ -31,6 +33,8 @@ struct HostCall {
     // 멈출 수 있는 함수(waits)가 일을 시작하고 끝나기를 기다릴 때 채운다. 채우면 부른 트랙이 멈추고, 이것이 true 를 돌려줄 때 이어 돈다.
     // 이미 끝났으면(이미 도착한 곳으로 WaitMoveTo) 채우지 않고 result 만 두면 멈추지 않는다
     HostWait waitUntil;
+    // waitUntil 로 멈춘 뒤 끝나기 전에 트랙이 끊기면 부른다(선택 사항). 정상 완료 때는 부르지 않는다
+    HostCancel onCancel;
     // 부른 트랙이 속한 스크립트 인스턴스(Scheduler::SpawnScript 가 돌려준 번호). 스크립트 밖(main)이면 -1.
     // 호스트는 이것으로 "어느 게임 오브젝트의 일인가" 를 안다(수신자를 안 적은 Health 는 스크립트가 붙은 오브젝트의 것이다)
     int self = -1;

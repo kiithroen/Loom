@@ -28,3 +28,54 @@ int Patrol() {
 int total = 100 + Patrol();
 print(total);
 print(Position);
+---
+// 정상 완료 때는 onCancel 을 부르지 않는다
+WaitMoveTo(2);
+WaitSay("안내", "도착했다");
+print(CancelledWaits);
+---
+// watch 로 끊기면 WaitMoveTo 가 취소되고 이동도 멈춘다
+int limit = 2;
+watch (Position >= limit) {
+    WaitMoveTo(10);
+} else {
+    Log("watch 취소={0} 위치={1}", CancelledWaits, Position);
+}
+wait 3;
+print(Position);
+---
+// go 로 끊기면 WaitMoveTo 가 취소되고 이동도 멈춘다
+script Mover {
+    initial state Go {
+        enter { WaitMoveTo(10); }
+        update { if (Position >= 2) go Stop; }
+        exit { Log("go 취소={0} 위치={1}", CancelledWaits, Position); }
+    }
+    state Stop { }
+}
+wait 4;
+print(Position);
+---
+// 같은 on 이벤트 재시작 시 이전 핸들러의 WaitSay 가 취소된다
+script Speaker {
+    on Talk(string msg) {
+        WaitSay("NPC", msg);
+    }
+}
+Send(0, "Talk", "첫 번째");
+wait 1;
+Send(0, "Talk", "두 번째");
+wait 2;
+print(CancelledWaits);
+---
+// Despawn 시 WaitMoveTo 가 취소되고 이동도 멈춘다
+script Victim {
+    initial state Move {
+        enter { WaitMoveTo(10); }
+        exit { Log("despawn 취소={0} 위치={1}", CancelledWaits, Position); }
+    }
+}
+wait 2;
+Despawn(0);
+wait 2;
+print(Position);

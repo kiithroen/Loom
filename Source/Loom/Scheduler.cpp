@@ -42,7 +42,7 @@ void Scheduler::Kill(Entry& entry) {
         return;
     }
     entry.killed = true;
-    entry.track.ClearHostWait();
+    entry.track.CancelHostWait();
 }
 
 bool Scheduler::Despawn(int instance) {
@@ -51,9 +51,10 @@ bool Scheduler::Despawn(int instance) {
     }
     Instance& in = *instances_[instance];
     in.alive = false;
-    for (Entry& entry : tracks_) {
-        if (entry.instance == instance) {
-            Kill(entry);
+    size_t count = tracks_.size();
+    for (size_t i = 0; i < count; i++) {
+        if (tracks_[i].instance == instance) {
+            Kill(tracks_[i]);
         }
     }
     std::erase_if(events_, [instance](const PendingEvent& pending) { return pending.instance == instance; });
@@ -164,9 +165,10 @@ bool Scheduler::RunUpdateHandler(int instance, int update) {
 // 같은 상태로 가도(go Closed) 똑같이 exit → enter 다
 void Scheduler::Transition(int instance, int target) {
     Instance& in = *instances_[instance];
-    for (Entry& entry : tracks_) {
-        if (entry.instance == instance) {
-            Kill(entry);
+    size_t count = tracks_.size();
+    for (size_t i = 0; i < count; i++) {
+        if (tracks_[i].instance == instance) {
+            Kill(tracks_[i]);
         }
     }
     int exit = module_.scripts[in.script].states[in.state].exit;
@@ -251,9 +253,10 @@ void Scheduler::DispatchEvents() {
         if (handler < 0) {
             continue;
         }
-        for (Entry& entry : tracks_) {
-            if (entry.instance == pending.instance && entry.event == pending.event) {
-                Kill(entry);
+        size_t count = tracks_.size();
+        for (size_t i = 0; i < count; i++) {
+            if (tracks_[i].instance == pending.instance && tracks_[i].event == pending.event) {
+                Kill(tracks_[i]);
             }
         }
         tracks_.push_back({nextTrackId_++, Track(module_, handler, pending.args, OwnerOf(pending.instance)), now_, -1, 0,

@@ -6,6 +6,7 @@
 #include <span>
 #include <stdexcept>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include "Loom/Operations.h"
@@ -56,7 +57,15 @@ bool Track::PollHostWait() {
     }
     stack_[hostResultSlot_] = result;
     hostWait_ = nullptr;
+    hostCancel_ = nullptr;
     return true;
+}
+
+void Track::CancelHostWait() {
+    hostWait_ = nullptr;
+    if (HostCancel cancel = std::exchange(hostCancel_, nullptr)) {
+        cancel();
+    }
 }
 
 // 조건 함수를 따로 트랙으로 끝까지 돌린다. 건 함수의 지역 변수를 복사해 넘긴다(조건은 그것을 읽기만 한다).
@@ -86,8 +95,8 @@ void Track::Cut(size_t index) {
     frames_.resize(watch.depth);
     frames_.back().pc = watch.cutPc;
     watches_.resize(index);
-    hostWait_ = nullptr;
     state_ = TrackState::Ready;
+    CancelHostWait();
 }
 
 bool Track::CheckWatches(const Host& host, StringPool& strings) {
@@ -95,6 +104,7 @@ bool Track::CheckWatches(const Host& host, StringPool& strings) {
         std::optional<bool> fired = RunCondition(watches_[w], host, strings);
         if (!fired) {
             state_ = TrackState::Failed;
+            CancelHostWait();
             return true;
         }
         if (*fired) {
@@ -252,6 +262,7 @@ TrackState Track::Resume(const Host& host, StringPool& strings) {
                     }
                     frames_.back().pc = pc;
                     hostWait_ = std::move(call.waitUntil);
+                    hostCancel_ = std::move(call.onCancel);
                     hostResultSlot_ = frames_.back().base + a;
                     state_ = TrackState::HostWaiting;
                     return state_;
