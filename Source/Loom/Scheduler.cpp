@@ -193,10 +193,10 @@ SpawnResult Scheduler::SpawnScript(int script, std::span<const FieldInit> fields
                                     TypeName(want), TypeName(val.type))};
         }
         if (want == ValueType::String) {
-            if (val.string == nullptr) {
-                return {-1, std::format("{} 필드의 문자열 포인터가 비어 있다", init.name)};
+            if (!strings_.IsValid(val.stringId)) {
+                return {-1, std::format("{} 필드의 문자열이 유효하지 않다", init.name)};
             }
-            val = Value::String(strings_.Intern(*val.string));
+            val = Value::String(strings_.Intern(strings_.Get(val.stringId)));
         }
         values[fi] = val;
         assigned[fi] = true;
@@ -376,7 +376,7 @@ SendResult Scheduler::SendEvent(int instance, std::string_view event, std::span<
 SendResult Scheduler::SendEvent(ObjectHandle target, std::string_view event, std::span<const Value> args) {
     int index = ResolveHandle(target);
     if (index < 0) {
-        return {SendStatus::Error, std::format("없는 인스턴스다: {}", ToDisplayString(Value::Handle(target)))};
+        return {SendStatus::Error, std::format("없는 인스턴스다: {}", ToDisplayString(Value::Handle(target), strings_))};
     }
     return SendEvent(index, event, args);
 }

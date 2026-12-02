@@ -20,7 +20,10 @@
 #include "Loom/Host.h"
 #include "Loom/Lexer.h"
 #include "Loom/Parser.h"
+#include "Loom/Disassembler.h"
 #include "Loom/Scheduler.h"
+#include "Loom/Serializer.h"
+#include "Loom/StdLib.h"
 #include "World.h"
 
 #ifdef _WIN32
@@ -672,13 +675,12 @@ script Unit {
     const loom::Module& mod = *compiled.module;
     loom::Scheduler scheduler(mod, host, strings);
 
-    // 1. 비인터닝 로컬 std::string 포인터 전달 + int->float 승격 + bool/int/vec2 덮어쓰기
-    std::string localTag = "boss";
+    // 1. 동적 문자열 인터닝 전달 + int->float 승격 + bool/int/vec2 덮어쓰기
     const std::array<loom::FieldInit, 5> init0 = {{
         {"hp", loom::Value::Int(25)},
         {"speed", loom::Value::Int(4)},
         {"elite", loom::Value::Bool(true)},
-        {"tag", loom::Value::String(&localTag)},
+        {"tag", loom::Value::String(strings.InternDynamic("boss"))},
         {"home", loom::Value::Vec2(3.0f, 4.0f)},
     }};
     auto res0 = scheduler.SpawnScript("Unit", init0);
@@ -731,7 +733,7 @@ script Unit {
         reason = "중복 필드 지정이 실패하지 않았다";
         return false;
     }
-    const std::array<loom::FieldInit, 1> nullStr = {{{"tag", loom::Value::String(nullptr)}}};
+    const std::array<loom::FieldInit, 1> nullStr = {{{"tag", loom::Value::String(loom::StringId::Null())}}};
     auto errNull = scheduler.SpawnScript("Unit", nullStr);
     if (errNull.Ok() || errNull.error.empty()) {
         reason = "nullptr 문자열 전달이 실패하지 않았다";
@@ -1003,7 +1005,7 @@ int Run(int argc, char** argv) {
                 return false;
             }
             // 2. 대기 중인 이벤트 인자 보존 확인
-            const std::string* evStr = strings.InternDynamic("event_arg");
+            loom::StringId evStr = strings.InternDynamic("event_arg");
             loom::Value evVal = loom::Value::String(evStr);
             sched.SendEvent(box, "SetSaved", std::span<const loom::Value>(&evVal, 1));
             sched.CollectGarbage();  // 큐에 있는 event_arg 는 살아있어야 함
@@ -1044,6 +1046,96 @@ int Run(int argc, char** argv) {
                 reason = std::format("자동 GC 실패: DynamicCount={}", strings.DynamicCount());
                 return false;
             }
+        }
+        return true;
+    };
+
+    auto TestBytecodeSerialization = [](std::string& reason) -> bool {
+        loom::Host host;
+        loom::AddStandardLibrary(host);
+        std::string logOut;
+        host.Bind("Record", [&](std::string_view msg) { logOut += std::string(msg) + "\n"; });
+
+        const char* source = R"(
+int MulAdd(int a, int b) {
+    return a * b + 1;
+}
+
+script Bot {
+    string label = "init";
+    vec3 offset = vec3(1, 2, 3);
+    quat rot = quat(0, 0, 0, 1);
+    color tint = color(0.5, 0.25, 0.75, 1.0);
+    signal Ready;
+
+    initial state Idle {
+        enter {
+            Record(label + ":" + ToString(MulAdd(3, 4)));
+            emit Ready;
+        }
+        on Ping(string tag) {
+            Record("ping:" + tag);
+            go Done;
+        }
+    }
+    state Done {
+        enter {
+            Record("done");
+        }
+    }
+}
+)";
+        loom::StringPool compileStrings;
+        loom::CompileResult compiled = loom::CompileSource(source, compileStrings, host);
+        if (!compiled.module) {
+            reason = "직렬화 테스트 컴파일 실패";
+            return false;
+        }
+        std::string origDis = loom::Disassemble(*compiled.module, compileStrings);
+        std::vector<uint8_t> bytes = loom::SerializeModule(*compiled.module, compileStrings);
+
+        // 새 StringPool 로 역직렬화
+        loom::StringPool runtimeStrings;
+        loom::DeserializeResult loaded = loom::DeserializeModule(bytes, runtimeStrings);
+        if (!loaded.Ok()) {
+            reason = "역직렬화 실패: " + loaded.error;
+            return false;
+        }
+        std::string loadedDis = loom::Disassemble(*loaded.module, runtimeStrings);
+        if (origDis != loadedDis) {
+            reason = "직렬화 전후 디스어셈블 불일치";
+            return false;
+        }
+
+        // 역직렬화된 모듈 실행
+        loom::Scheduler sched(*loaded.module, host, runtimeStrings);
+        int id = sched.SpawnScript("Bot");
+        sched.Tick();
+        loom::Value arg = loom::Value::String(runtimeStrings.Intern("ok"));
+        sched.SendEvent(id, "Ping", std::span<const loom::Value>(&arg, 1));
+        sched.Tick();
+        if (logOut != "init:13\nping:ok\ndone\n") {
+            reason = "역직렬화 모듈 실행 결과 불일치: " + logOut;
+            return false;
+        }
+
+        // 손상된 바이트코드 거부 검증
+        std::vector<uint8_t> badMagic = bytes;
+        badMagic[0] = 'X';
+        if (loom::DeserializeModule(badMagic, runtimeStrings).Ok()) {
+            reason = "잘못된 매직을 거부하지 않았다";
+            return false;
+        }
+        std::vector<uint8_t> badVersion = bytes;
+        badVersion[4] = 99;
+        if (loom::DeserializeModule(badVersion, runtimeStrings).Ok()) {
+            reason = "잘못된 버전을 거부하지 않았다";
+            return false;
+        }
+        std::vector<uint8_t> truncated(bytes.begin(), bytes.begin() + bytes.size() / 2);
+        if (loom::DeserializeModule(truncated, runtimeStrings).Ok()) {
+            reason = "잘린 바이트코드를 거부하지 않았다";
+            return false;
         }
         return true;
     };
@@ -1108,6 +1200,13 @@ int Run(int argc, char** argv) {
         passed++;
     } else {
         std::printf("FAIL   Api/value_type_host (%s)\n", valueTypeReason.c_str());
+        failed++;
+    }
+    if (TestBytecodeSerialization(apiReason)) {
+        std::printf("PASS   Api/bytecode_serialization\n");
+        passed++;
+    } else {
+        std::printf("FAIL   Api/bytecode_serialization (%s)\n", apiReason.c_str());
         failed++;
     }
     std::string gameReason;

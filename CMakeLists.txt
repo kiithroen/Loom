@@ -29,6 +29,7 @@ add_library(loom_core STATIC
     Source/Loom/Operations.cpp
     Source/Loom/Vm.cpp
     Source/Loom/Scheduler.cpp
+    Source/Loom/Serializer.cpp
     Source/Loom/Host.cpp
     Source/Loom/StdLib.cpp
 )

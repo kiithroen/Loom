@@ -117,7 +117,7 @@ bool RunProgram(const Module& module, const Host& host, StringPool& strings, Fak
         return false;
     }
     if (track.Result().type != ValueType::Nil) {
-        out += TickPrefix(shown) + std::format("반환 {} {}\n", TypeName(track.Result().type), Repr(track.Result()));
+        out += TickPrefix(shown) + std::format("반환 {} {}\n", TypeName(track.Result().type), Repr(track.Result(), strings));
     }
     if (showTicks) {
         out += TickPrefix(shown) + "끝\n";
@@ -152,15 +152,18 @@ std::unique_ptr<Module> BuildUnits(std::span<const SourceUnit> units, StringPool
 }  // namespace
 
 void AddTestFunctions(Host& host, std::string* out, const int64_t* clock, FakeWorld* world) {
-    host.Bind("print", [out, clock](Value value) {
-        if (out) {
-            *out += TickPrefix(clock) + std::format("{} {}\n", TypeName(value.type), Repr(value));
-        }
-    });
+    host.Add({"print", {HostType::Any}, false, std::nullopt,
+              [out, clock](HostCall& call) -> std::optional<std::string> {
+                  if (out) {
+                      *out += TickPrefix(clock) +
+                              std::format("{} {}\n", TypeName(call.args[0].type), Repr(call.args[0], call.strings));
+                  }
+                  return std::nullopt;
+              }});
     HostFunction logFn{"Log", {HostType::String, HostType::Any}, true, std::nullopt,
                        [out, clock](HostCall& call) -> std::optional<std::string> {
                            std::string line;
-                           if (std::optional<std::string> error = FormatValues(*call.args[0].string, call.args.subspan(1), line)) {
+                           if (std::optional<std::string> error = FormatValues(call.strings.Get(call.args[0].stringId), call.args.subspan(1), call.strings, line)) {
                                return error;
                            }
                            if (out) {
@@ -175,7 +178,7 @@ void AddTestFunctions(Host& host, std::string* out, const int64_t* clock, FakeWo
                   if (call.args[0].boolean) {
                       return std::nullopt;
                   }
-                  return "단언 실패: " + *call.args[1].string;
+                  return "단언 실패: " + call.strings.GetString(call.args[1].stringId);
               }});
     host.Property("Position", [world]() { return world->position; });
     host.Property("InstructionBudget", [world]() { return world->scheduler->InstructionBudget(); });
@@ -198,7 +201,7 @@ void AddTestFunctions(Host& host, std::string* out, const int64_t* clock, FakeWo
                       return std::nullopt;
                   }
                   loom::SendResult result =
-                      world->scheduler->SendEvent(target, *call.args[1].string, call.args.subspan(2));
+                      world->scheduler->SendEvent(target, call.strings.Get(call.args[1].stringId), call.args.subspan(2));
                   if (result.status == loom::SendStatus::Error) {
                       return result.error;
                   }
@@ -209,13 +212,13 @@ void AddTestFunctions(Host& host, std::string* out, const int64_t* clock, FakeWo
               [world](HostCall& call) -> std::optional<std::string> {
                   int target = static_cast<int>(call.args[0].integer);
                   loom::SendResult result =
-                      world->scheduler->SendEvent(target, *call.args[1].string, call.args.subspan(2));
+                      world->scheduler->SendEvent(target, call.strings.Get(call.args[1].stringId), call.args.subspan(2));
                   if (result.status == loom::SendStatus::Error) {
                       return result.error;
                   }
                   if (result.status == loom::SendStatus::Ignored) {
                       return std::format("{} 스크립트는 받지 않는 이벤트다: {}",
-                                         world->scheduler->ScriptNameOf(target), *call.args[1].string);
+                                         world->scheduler->ScriptNameOf(target), call.strings.Get(call.args[1].stringId));
                   }
                   return std::nullopt;
               }});
@@ -260,11 +263,11 @@ void AddTestFunctions(Host& host, std::string* out, const int64_t* clock, FakeWo
     HostFunction say{"WaitSay", {HostType::String, HostType::String, HostType::Any}, true, std::nullopt,
                      [out, clock, nextTick](HostCall& call) -> std::optional<std::string> {
                          std::string line;
-                         if (std::optional<std::string> error = FormatValues(*call.args[1].string, call.args.subspan(2), line)) {
+                         if (std::optional<std::string> error = FormatValues(call.strings.Get(call.args[1].stringId), call.args.subspan(2), call.strings, line)) {
                              return error;
                          }
                          if (out) {
-                             *out += TickPrefix(clock) + std::format("{}: {}\n", *call.args[0].string, line);
+                             *out += TickPrefix(clock) + std::format("{}: {}\n", call.strings.Get(call.args[0].stringId), line);
                          }
                          nextTick(call);
                          return std::nullopt;
@@ -278,9 +281,9 @@ void AddTestFunctions(Host& host, std::string* out, const int64_t* clock, FakeWo
                             std::vector<std::string> options;
                             std::string shown;
                             for (const Value& option : call.args) {
-                                options.push_back(*option.string);
-                                if (!option.string->empty()) {
-                                    shown += (shown.empty() ? "" : " / ") + *option.string;
+                                options.push_back(call.strings.GetString(option.stringId));
+                                if (!options.back().empty()) {
+                                    shown += (shown.empty() ? "" : " / ") + options.back();
                                 }
                             }
                             if (shown.empty()) {
@@ -362,7 +365,7 @@ void AddTestFunctions(Host& host, std::string* out, const int64_t* clock, FakeWo
                 call.result = Value::Bool(false);
                 return std::nullopt;
             }
-            SendResult result = world->scheduler->SendEvent(target, *call.args[1].string, call.args.subspan(2));
+            SendResult result = world->scheduler->SendEvent(target, call.strings.Get(call.args[1].stringId), call.args.subspan(2));
             if (result.status == SendStatus::Error) {
                 return result.error;
             }
@@ -433,7 +436,7 @@ std::string DumpDisassembly(std::string_view source, bool* hadError, const Compi
     Host host = MakeHost(nullptr);
     std::unique_ptr<Module> module = Build(source, strings, host, out, options);
     if (module) {
-        out += Disassemble(*module);
+        out += Disassemble(*module, strings);
     }
     if (hadError) {
         *hadError = !module;
@@ -475,7 +478,7 @@ std::string DumpDisassemblyUnits(std::span<const SourceUnit> units, bool* hadErr
     Host host = MakeHost(nullptr);
     std::unique_ptr<Module> module = BuildUnits(units, strings, host, out, options);
     if (module) {
-        out += Disassemble(*module);
+        out += Disassemble(*module, strings);
     }
     if (hadError) {
         *hadError = !module;

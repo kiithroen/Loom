@@ -4,69 +4,99 @@
 
 namespace loom {
 
-const std::string* StringPool::Intern(std::string_view text) {
+StringId StringPool::Insert(std::string_view text, bool pinned) {
+    uint32_t id = 0;
+    if (!freeList_.empty()) {
+        id = freeList_.back();
+        freeList_.pop_back();
+        Slot& slot = slots_[id - 1];
+        slot.text.assign(text);
+        slot.alive = true;
+        slot.pinned = pinned;
+        slot.marked = false;
+    } else {
+        id = static_cast<uint32_t>(slots_.size() + 1);
+        slots_.push_back({std::string(text), true, pinned, false});
+    }
+    index_.emplace(slots_[id - 1].text, id);
+    totalCount_++;
+    if (!pinned) {
+        dynamicCount_++;
+    }
+    return StringId{id};
+}
+
+StringId StringPool::Intern(std::string_view text) {
     auto found = index_.find(text);
     if (found != index_.end()) {
-        Entry* entry = found->second;
-        if (!entry->pinned) {
-            entry->pinned = true;
-            entry->marked = false;
-            byPtr_.erase(&entry->text);
+        uint32_t id = found->second;
+        Slot& slot = slots_[id - 1];
+        if (!slot.pinned) {
+            slot.pinned = true;
+            slot.marked = false;
             dynamicCount_--;
         }
-        return &entry->text;
+        return StringId{id};
     }
-    entries_.push_back({std::string(text), true, false});
-    Entry* entry = &entries_.back();
-    index_.emplace(entry->text, entry);
-    return &entry->text;
+    return Insert(text, true);
 }
 
-const std::string* StringPool::InternDynamic(std::string_view text) {
+StringId StringPool::InternDynamic(std::string_view text) {
     auto found = index_.find(text);
     if (found != index_.end()) {
-        return &found->second->text;
+        return StringId{found->second};
     }
-    entries_.push_back({std::string(text), false, false});
-    Entry* entry = &entries_.back();
-    index_.emplace(entry->text, entry);
-    byPtr_.emplace(&entry->text, entry);
-    dynamicCount_++;
-    return &entry->text;
+    return Insert(text, false);
 }
 
-void StringPool::Mark(const std::string* ptr) {
-    if (!ptr) {
-        return;
+bool StringPool::IsValid(StringId id) const {
+    return id.index != 0 && id.index <= slots_.size() && slots_[id.index - 1].alive;
+}
+
+std::string_view StringPool::Get(StringId id) const {
+    if (!IsValid(id)) {
+        return {};
     }
-    auto found = byPtr_.find(ptr);
-    if (found != byPtr_.end()) {
-        found->second->marked = true;
+    return slots_[id.index - 1].text;
+}
+
+const std::string& StringPool::GetString(StringId id) const {
+    static const std::string kEmpty;
+    if (!IsValid(id)) {
+        return kEmpty;
+    }
+    return slots_[id.index - 1].text;
+}
+
+void StringPool::Mark(StringId id) {
+    if (IsValid(id) && !slots_[id.index - 1].pinned) {
+        slots_[id.index - 1].marked = true;
     }
 }
 
 void StringPool::MarkValue(const Value& value) {
     if (value.type == ValueType::String) {
-        Mark(value.string);
+        Mark(value.stringId);
     }
 }
 
 size_t StringPool::Sweep() {
     size_t freed = 0;
-    for (auto it = entries_.begin(); it != entries_.end();) {
-        if (it->pinned) {
-            ++it;
+    for (size_t i = 0; i < slots_.size(); i++) {
+        Slot& slot = slots_[i];
+        if (!slot.alive || slot.pinned) {
             continue;
         }
-        if (it->marked) {
-            it->marked = false;
-            ++it;
+        if (slot.marked) {
+            slot.marked = false;
             continue;
         }
-        index_.erase(it->text);
-        byPtr_.erase(&it->text);
-        it = entries_.erase(it);
+        index_.erase(slot.text);
+        slot.text.clear();
+        slot.alive = false;
+        freeList_.push_back(static_cast<uint32_t>(i + 1));
         dynamicCount_--;
+        totalCount_--;
         freed++;
     }
     return freed;
@@ -119,13 +149,13 @@ std::string QuoteString(std::string_view value) {
     return out + "\"";
 }
 
-std::string ToDisplayString(const Value& value) {
+std::string ToDisplayString(const Value& value, const StringPool& strings) {
     switch (value.type) {
         case ValueType::Nil: return "nil";
         case ValueType::Bool: return value.boolean ? "true" : "false";
         case ValueType::Int: return std::to_string(value.integer);
         case ValueType::Float: return FormatFloat(value.number);
-        case ValueType::String: return *value.string;
+        case ValueType::String: return strings.GetString(value.stringId);
         case ValueType::Handle:
             return value.handle.IsValid() ? std::format("#{}:{}", value.handle.id, value.handle.generation) : "nil";
         case ValueType::Vec2:
@@ -146,8 +176,8 @@ std::string ToDisplayString(const Value& value) {
     return "?";
 }
 
-std::string Repr(const Value& value) {
-    return value.type == ValueType::String ? QuoteString(*value.string) : ToDisplayString(value);
+std::string Repr(const Value& value, const StringPool& strings) {
+    return value.type == ValueType::String ? QuoteString(strings.Get(value.stringId)) : ToDisplayString(value, strings);
 }
 
 bool ValuesEqual(const Value& a, const Value& b) {
@@ -169,7 +199,7 @@ bool ValuesEqual(const Value& a, const Value& b) {
     switch (a.type) {
         case ValueType::Nil: return true;
         case ValueType::Bool: return a.boolean == b.boolean;
-        case ValueType::String: return a.string == b.string;
+        case ValueType::String: return a.stringId == b.stringId;
         case ValueType::Handle: return a.handle == b.handle;
         case ValueType::Vec2: return a.vec2 == b.vec2;
         case ValueType::Vec3: return a.vec3 == b.vec3;

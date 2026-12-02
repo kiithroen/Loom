@@ -1,10 +1,11 @@
 #pragma once
 
 #include <cstdint>
-#include <list>
+#include <functional>
 #include <string>
 #include <string_view>
 #include <unordered_map>
+#include <vector>
 
 namespace loom {
 
@@ -72,8 +73,17 @@ struct ObjectHandle {
     bool operator==(const ObjectHandle&) const = default;
 };
 
+// 인터닝된 문자열 핸들. 0 이면 빈 핸들(nil)
+struct StringId {
+    uint32_t index = 0;
+
+    bool IsValid() const { return index != 0; }
+    static constexpr StringId Null() { return {}; }
+    bool operator==(const StringId&) const = default;
+};
+
 // VM 의 값 하나. 종류 표시(tag) + 16바이트 공용체라서 24바이트다.
-// 힙에 따로 사는 것은 문자열뿐이고, 그것도 StringPool 이 들고 있어 값은 포인터만 가진다.
+// 힙에 따로 사는 것은 문자열뿐이고, 그것도 StringPool 이 들고 있어 값은 StringId(uint32_t) 만 가진다.
 // 문자열은 스크립트의 상수와 호스트가 준 이름표뿐이다. VM 은 새 문자열을 만들지 않는다
 struct Value {
     ValueType type = ValueType::Nil;
@@ -81,7 +91,7 @@ struct Value {
         int64_t integer = 0;
         double number;
         bool boolean;
-        const std::string* string;
+        StringId stringId;
         ObjectHandle handle;
         loom::Vec2 vec2;
         loom::Vec3 vec3;
@@ -94,7 +104,7 @@ struct Value {
     static Value Bool(bool b) { Value v; v.type = ValueType::Bool; v.boolean = b; return v; }
     static Value Int(int64_t i) { Value v; v.type = ValueType::Int; v.integer = i; return v; }
     static Value Float(double f) { Value v; v.type = ValueType::Float; v.number = f; return v; }
-    static Value String(const std::string* s) { Value v; v.type = ValueType::String; v.string = s; return v; }
+    static Value String(StringId id) { Value v; v.type = ValueType::String; v.stringId = id; return v; }
     static Value Handle(ObjectHandle h) { Value v; v.type = ValueType::Handle; v.handle = h; return v; }
     static Value Vec2(loom::Vec2 xy) { Value v; v.type = ValueType::Vec2; v.vec2 = xy; return v; }
     static Value Vec2(float x, float y) { return Vec2(loom::Vec2{x, y}); }
@@ -112,34 +122,47 @@ struct Value {
 };
 static_assert(sizeof(Value) == 24);
 
-// 문자열 인터닝. 같은 내용의 문자열은 한 번만 저장하고 같은 포인터를 돌려준다.
-// 그래서 문자열 비교가 포인터 비교 한 번이다. 상수는 영구(pinned)로 두고, 실행 중 생긴 동적 문자열만 표시-청소 GC 로 회수한다
+// 문자열 인터닝. 같은 내용의 문자열은 한 번만 저장하고 같은 StringId 를 돌려준다.
+// 그래서 문자열 비교가 정수 비교 한 번이다. 상수는 영구(pinned)로 두고, 실행 중 생긴 동적 문자열만 표시-청소 GC 로 회수한다
 class StringPool {
 public:
     StringPool() = default;
     StringPool(const StringPool&) = delete;
     StringPool& operator=(const StringPool&) = delete;
 
-    const std::string* Intern(std::string_view text);
-    const std::string* InternDynamic(std::string_view text);
-    void Mark(const std::string* ptr);
+    StringId Intern(std::string_view text);
+    StringId InternDynamic(std::string_view text);
+    std::string_view Get(StringId id) const;
+    const std::string& GetString(StringId id) const;
+    bool IsValid(StringId id) const;
+    void Mark(StringId id);
     void MarkValue(const Value& value);
     size_t Sweep();
 
     size_t DynamicCount() const { return dynamicCount_; }
-    size_t TotalCount() const { return entries_.size(); }
+    size_t TotalCount() const { return totalCount_; }
 
 private:
-    struct Entry {
+    struct Slot {
         std::string text;
+        bool alive = false;
         bool pinned = false;
         bool marked = false;
     };
 
-    std::list<Entry> entries_;
-    std::unordered_map<std::string_view, Entry*> index_;
-    std::unordered_map<const std::string*, Entry*> byPtr_;
+    struct TransparentStringHash {
+        using is_transparent = void;
+        size_t operator()(std::string_view sv) const noexcept { return std::hash<std::string_view>{}(sv); }
+        size_t operator()(const std::string& s) const noexcept { return std::hash<std::string_view>{}(s); }
+    };
+
+    StringId Insert(std::string_view text, bool pinned);
+
+    std::vector<Slot> slots_;  // 1-based StringId (slots_[id.index - 1])
+    std::vector<uint32_t> freeList_;
+    std::unordered_map<std::string, uint32_t, TransparentStringHash, std::equal_to<>> index_;
     size_t dynamicCount_ = 0;
+    size_t totalCount_ = 0;
 };
 
 const char* TypeName(ValueType type);
@@ -152,10 +175,10 @@ std::string FormatFloat(float value);
 std::string QuoteString(std::string_view value);
 
 // 출력에 쓰는 글자 표현. 문자열은 따옴표 없이 그대로다
-std::string ToDisplayString(const Value& value);
+std::string ToDisplayString(const Value& value, const StringPool& strings);
 
 // 디버그 표현. 문자열은 따옴표로 감싼다
-std::string Repr(const Value& value);
+std::string Repr(const Value& value, const StringPool& strings);
 
 // ==. 정수와 실수는 수로 비교하고(1 == 1.0), 종류가 다르면 거짓이다. 문자열은 인터닝 덕에 포인터 비교다
 bool ValuesEqual(const Value& a, const Value& b);

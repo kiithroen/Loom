@@ -1702,7 +1702,8 @@ private:
                     if (std::optional<Value> constant = ConstantValue(fmtArg);
                         constant && constant->type == ValueType::String) {
                         size_t formatArgs = count - fmtIndex - 1;
-                        if (std::optional<std::string> error = ValidateFormatString(*constant->string, formatArgs)) {
+                        if (std::optional<std::string> error =
+                                ValidateFormatString(strings_.Get(constant->stringId), formatArgs)) {
                             Fail(fmtArg.token, *error);
                         }
                     }
@@ -2104,7 +2105,8 @@ private:
                 Value a = ConvertConstant(*left, typed.leftAs);
                 Value b = ConvertConstant(*right, typed.rightAs);
                 if (typed.op == Op::Concat) {
-                    return Value::String(strings_.Intern(*a.string + *b.string));
+                    return Value::String(strings_.Intern(std::string(strings_.Get(a.stringId)) +
+                                                         std::string(strings_.Get(b.stringId))));
                 }
                 Value result;
                 if (std::optional<std::string> error =

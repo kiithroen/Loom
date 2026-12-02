@@ -5,7 +5,7 @@
 namespace loom {
 namespace {
 
-std::string DisassembleProto(const Proto& proto, const Module& module) {
+std::string DisassembleProto(const Proto& proto, const Module& module, const StringPool& strings) {
     std::string out = std::format("레지스터 {}, 상수 {}\n", proto.maxRegisters, proto.constants.size());
     for (size_t pc = 0; pc < proto.code.size(); pc++) {
         Instruction i = proto.code[pc];
@@ -61,7 +61,7 @@ std::string DisassembleProto(const Proto& proto, const Module& module) {
                     comment = "; " + module.functions[GetBx(i)]->name;
                 } else {
                     operands = std::format("r{} k{}", GetA(i), GetBx(i));
-                    comment = "; " + Repr(proto.constants[GetBx(i)]);
+                    comment = "; " + Repr(proto.constants[GetBx(i)], strings);
                 }
                 break;
             // 점프는 거리 대신 도착할 명령 번호를 보인다. 거리는 다음 명령에서부터 잰다
@@ -87,9 +87,9 @@ std::string DisassembleProto(const Proto& proto, const Module& module) {
 
 }  // namespace
 
-std::string Disassemble(const Module& module) {
+std::string Disassemble(const Module& module, const StringPool& strings) {
     // main 은 머리줄 없이, 함수는 "== 함수 이름(인자 n)" 머리줄 뒤에 찍는다
-    std::string out = DisassembleProto(*module.functions[0], module);
+    std::string out = DisassembleProto(*module.functions[0], module, strings);
     for (size_t f = 1; f < module.functions.size(); f++) {
         const Proto& proto = *module.functions[f];
         switch (proto.kind) {
@@ -104,14 +104,14 @@ std::string Disassemble(const Module& module) {
                 out += std::format("== 함수 f{} {}(인자 {})\n", f, proto.name, proto.numParams);
                 break;
         }
-        out += DisassembleProto(proto, module);
+        out += DisassembleProto(proto, module, strings);
     }
     // 스크립트: 필드와 초기값, 상태와 핸들러의 함수 번호
     for (const ScriptInfo& script : module.scripts) {
         out += std::format("== 스크립트 {}\n", script.name);
         for (size_t i = 0; i < script.fields.size(); i++) {
             const FieldInfo& field = script.fields[i];
-            out += std::format("필드 {} {} {} = {}\n", i, TypeName(field.type), field.name, Repr(field.initial));
+            out += std::format("필드 {} {} {} = {}\n", i, TypeName(field.type), field.name, Repr(field.initial, strings));
         }
         for (size_t i = 0; i < script.signals.size(); i++) {
             out += std::format("시그널 {} {}\n", i, script.signals[i]);

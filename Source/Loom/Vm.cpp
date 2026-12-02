@@ -224,7 +224,8 @@ TrackState Track::Resume(const Host& host, StringPool& strings) {
             case Op::NegI: R[a] = Value::Int(IntNeg(R[GetB(i)].integer)); break;
             case Op::NegF: R[a] = Value::Float(-R[GetB(i)].number); break;
             case Op::Concat:
-                R[a] = Value::String(strings.InternDynamic(*R[GetB(i)].string + *R[GetC(i)].string));
+                R[a] = Value::String(strings.InternDynamic(std::string(strings.Get(R[GetB(i)].stringId)) +
+                                                           std::string(strings.Get(R[GetC(i)].stringId))));
                 break;
             case Op::NegV: EvaluateUnary(Op::NegV, R[GetB(i)], R[a]); break;
             case Op::MakeVec2:

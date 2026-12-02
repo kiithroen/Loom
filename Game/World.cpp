@@ -132,7 +132,7 @@ void World::RegisterHost() {
                 return std::nullopt;
             }
             loom::SendResult result =
-                scheduler_->SendEvent(target, *call.args[1].string, call.args.subspan(2));
+                scheduler_->SendEvent(target, call.strings.Get(call.args[1].stringId), call.args.subspan(2));
             if (result.status == loom::SendStatus::Error) {
                 return result.error;
             }
@@ -150,7 +150,8 @@ void World::RegisterHost() {
         std::nullopt,
         [this](loom::HostCall& call) -> std::optional<std::string> {
             std::string out;
-            if (auto err = loom::FormatValues(*call.args[0].string, call.args.subspan(1), out)) {
+            if (auto err = loom::FormatValues(call.strings.Get(call.args[0].stringId), call.args.subspan(1),
+                                              call.strings, out)) {
                 return err;
             }
             logs_.push_back(std::move(out));

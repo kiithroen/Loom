@@ -123,7 +123,7 @@ void AddStandardLibrary(Host& host) {
     });
     host.Add({"ToString", {HostType::Any}, false, HostType::String,
               [](HostCall& call) -> std::optional<std::string> {
-                  call.result = Value::String(call.strings.InternDynamic(ToDisplayString(call.args[0])));
+                  call.result = Value::String(call.strings.InternDynamic(ToDisplayString(call.args[0], call.strings)));
                   return std::nullopt;
               }});
 
@@ -316,7 +316,8 @@ void AddStandardLibrary(Host& host) {
     });
 }
 
-std::optional<std::string> FormatValues(std::string_view format, std::span<const Value> args, std::string& out) {
+std::optional<std::string> FormatValues(std::string_view format, std::span<const Value> args,
+                                        const StringPool& strings, std::string& out) {
     size_t i = 0;
     while (i < format.size()) {
         char c = format[i];
@@ -356,7 +357,7 @@ std::optional<std::string> FormatValues(std::string_view format, std::span<const
         if (index >= args.size()) {
             return std::format("포맷의 {{{}}} 에 넣을 인자가 없다(인자 {}개)", index, args.size());
         }
-        out += ToDisplayString(args[index]);
+        out += ToDisplayString(args[index], strings);
         i = close + 1;
     }
     return std::nullopt;

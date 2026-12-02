@@ -20,7 +20,7 @@
 
 ## 표시-청소(Mark-Sweep) GC
 
-- **영구·동적 분리**: 컴파일 타임 상수 문자열은 `StringPool::Intern` 으로 영구(`pinned`) 등록되어 회수되지 않는다. 실행 중 `CONCAT` 이나 호스트 함수(`ToValue`, `ToString` 등)가 만든 문자열은 `InternDynamic` 으로 등록된다.
+- **영구·동적 분리**: `Value` 는 `const std::string*` 대신 `StringId(uint32_t)` 핸들을 가진다. 컴파일 타임 상수 문자열은 `StringPool::Intern` 으로 영구(`pinned`) 등록되어 회수되지 않는다. 실행 중 `CONCAT` 이나 호스트 함수(`ToValue`, `ToString` 등)가 만든 문자열은 `InternDynamic` 으로 등록된다.
 - **잎(leaf) 전용 스윕**: 문자열은 다른 VM 값을 가리키지 않으므로 그래프 추적 없이 루트만 선형 스캔한다.
   - 살아있는 트랙(`!killed`, `Finished`/`Failed` 제외)의 값 스택과 결과(`Track::MarkStrings`)
   - 살아있는 스크립트 인스턴스의 필드(`Instance::fields`)

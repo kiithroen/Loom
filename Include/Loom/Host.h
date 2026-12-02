@@ -155,15 +155,17 @@ constexpr HostType TypeOf() {
 
 // 컴파일러가 인자 타입을 검사했으므로(float 자리의 int 도 바꿔 넘긴다) 여기서는 꺼내기만 한다
 template <typename T>
-T FromValue(const Value& value) {
+T FromValue(const Value& value, const StringPool& strings) {
     if constexpr (std::is_same_v<T, bool>) {
         return value.boolean;
     } else if constexpr (std::is_same_v<T, int64_t>) {
         return value.integer;
     } else if constexpr (std::is_same_v<T, double>) {
         return value.number;
-    } else if constexpr (std::is_same_v<T, std::string_view> || std::is_same_v<T, std::string>) {
-        return *value.string;
+    } else if constexpr (std::is_same_v<T, std::string_view>) {
+        return strings.Get(value.stringId);
+    } else if constexpr (std::is_same_v<T, std::string>) {
+        return strings.GetString(value.stringId);
     } else if constexpr (std::is_same_v<T, ObjectHandle>) {
         return value.handle;
     } else if constexpr (std::is_same_v<T, Vec2>) {
@@ -210,9 +212,10 @@ Value ToValue(T&& result, StringPool& strings) {
 template <typename F, typename Args, bool HasSelf, size_t... I>
 auto Invoke(F& function, const HostCall& call, std::index_sequence<I...>) {
     if constexpr (HasSelf) {
-        return function(HostSelf{call.self, call.selfHandle}, FromValue<std::tuple_element_t<I + 1, Args>>(call.args[I])...);
+        return function(HostSelf{call.self, call.selfHandle},
+                        FromValue<std::tuple_element_t<I + 1, Args>>(call.args[I], call.strings)...);
     } else {
-        return function(FromValue<std::tuple_element_t<I, Args>>(call.args[I])...);
+        return function(FromValue<std::tuple_element_t<I, Args>>(call.args[I], call.strings)...);
     }
 }
 
