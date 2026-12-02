@@ -2,6 +2,7 @@
 
 #include <memory>
 #include <string>
+#include <string_view>
 #include <vector>
 
 #include "Loom/Opcode.h"
@@ -64,6 +65,23 @@ struct ScriptInfo {
     std::vector<EventInfo> events;  // 어느 상태든 on 핸들러를 둔 이벤트(처음 나온 순서)
     std::vector<std::string> signals;  // 선언한 순서. EMIT·WAITS 가 번호로 가리킨다
     int initial = -1;  // 처음 상태. 상태가 없으면 -1
+
+    int FindState(std::string_view target) const {
+        for (size_t i = 0; i < states.size(); i++) {
+            if (states[i].name == target) {
+                return static_cast<int>(i);
+            }
+        }
+        return -1;
+    }
+    int FindField(std::string_view target) const {
+        for (size_t i = 0; i < fields.size(); i++) {
+            if (fields[i].name == target) {
+                return static_cast<int>(i);
+            }
+        }
+        return -1;
+    }
 };
 
 // 컴파일한 프로그램 하나. 0 번이 맨 바깥 문장들(main)이고, 1 번부터 선언한 순서대로 함수, 그 뒤가 트랙 블록이다.
@@ -74,6 +92,15 @@ struct Module {
     // VM 은 돌리는 호스트가 컴파일한 호스트와 같은지 이것으로 맞춰 본다
     std::vector<std::string> hostNames;
     std::vector<ScriptInfo> scripts;  // 선언한 순서
+
+    int FindScript(std::string_view target) const {
+        for (size_t i = 0; i < scripts.size(); i++) {
+            if (scripts[i].name == target) {
+                return static_cast<int>(i);
+            }
+        }
+        return -1;
+    }
 };
 
 }  // namespace loom

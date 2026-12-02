@@ -28,10 +28,14 @@ public:
 
     // script 번 스크립트의 인스턴스를 만들고 번호를 돌려준다. 필드를 초기값으로 채우고 initial 상태의 enter 를 띄운다(다음 Tick 에 돈다)
     int SpawnScript(int script);
+    // 이름으로 스크립트 인스턴스를 만든다. 없는 스크립트면 -1
+    int SpawnScript(std::string_view name);
     // 인스턴스를 파괴한다. 이미 파괴됐거나 없는 번호면 false. 돌던 트랙과 대기 이벤트를 끊고 지금 상태의 exit 를 돌린다
     bool Despawn(int instance);
     bool IsAlive(int instance) const;
     int StateOf(int instance) const;
+    std::string_view StateNameOf(int instance) const;
+    std::string_view ScriptNameOf(int instance) const;
 
     // 인스턴스에 이벤트를 보낸다. 쌓아 뒀다가 다음 Tick 처음에 처리한다. 그때 지금 상태에 on 핸들러가 있으면 트랙으로 띄워 첫 대기까지
     // 돌리고(같은 이벤트의 핸들러가 멈춰 있으면 끊고 처음부터), 없으면 버린다. 없는 이벤트이거나 인자가 맞지 않으면 오류 메시지를 돌려준다

@@ -158,12 +158,7 @@ void AddTestFunctions(Host& host, std::string* out, const int64_t* clock, FakeWo
     host.Property("Position", [world]() { return world->position; });
     host.Property("InstructionBudget", [world]() { return world->scheduler->InstructionBudget(); });
     // 부른 트랙의 스크립트 인스턴스 번호. 스크립트 밖이면 -1
-    HostFunction objectId{"ObjectId", {}, false, HostType::Int, [](HostCall& call) -> std::optional<std::string> {
-                              call.result = Value::Int(call.self);
-                              return std::nullopt;
-                          }};
-    objectId.property = true;
-    host.Add(std::move(objectId));
+    host.Property("ObjectId", [](HostSelf self) -> int64_t { return self.id; });
     host.Add({"Send", {HostType::Int, HostType::String, HostType::Any}, true, std::nullopt,
               [world](HostCall& call) -> std::optional<std::string> {
                   return world->scheduler->SendEvent(static_cast<int>(call.args[0].integer), *call.args[1].string,

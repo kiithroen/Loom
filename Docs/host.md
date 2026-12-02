@@ -37,8 +37,9 @@ host.Bind("print", [&](Value v) { ... });                             // void pr
 | `bool` | `bool` |
 | `int64_t` | `int` |
 | `double` | `float` |
-| `std::string_view`(인자), `std::string`·`std::string_view`(반환) | `string` |
+| `std::string_view`·`std::string`(인자), `std::string`·`std::string_view`(반환) | `string` |
 | `Value`(인자만) | 아무 값(`Any`) |
+| `HostSelf`(첫 인자만, 스크립트 인자 아님) | 호출한 트랙의 `call.self` |
 | `void`(반환) | `void` |
 
 다른 C++ 타입을 쓰면 컴파일 오류(`static_assert`)다. `int` 나 `float` 를 실수로 쓰는 일을 막는다.
@@ -123,7 +124,7 @@ int here = Position;      괄호 없이 읽는다
 
 - 인자가 있거나, 값을 돌려주지 않거나, 멈출 수 있는(`waits`) 속성은 `Add` 가 예외를 던진다
 - 이름을 찾는 순서는 지역 변수 → 필드 → 속성이다. 속성에 넣거나 괄호를 붙여 부르면 컴파일 오류다
-- `Property` 는 `Bind` 와 같이 시그니처에서 반환 타입을 읽는다. `self` 가 필요하면 `Add` 로 콜백을 직접 쓰고 `property` 를 켠다
+- `Property` 는 `Bind` 와 같이 시그니처에서 반환 타입을 읽는다. `self` 가 필요하면 `HostSelf` 를 첫 인자로 받는다(`host.Property("ObjectId", [](HostSelf s) { ... })`)
 
 ## 멈추는 호스트 함수
 

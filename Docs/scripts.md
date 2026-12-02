@@ -200,7 +200,8 @@ struct Instance {
 };
 ```
 
-- **`SpawnScript(n)`** 이 인스턴스를 만든다. 필드를 초기값으로 채우고 initial 상태의 `enter` 를 트랙으로 띄운다. 호스트는 게임 오브젝트마다 이것을 부른다
+- **`SpawnScript(n)`**·**`SpawnScript(이름)`** 이 인스턴스를 만든다. 필드를 초기값으로 채우고 initial 상태의 `enter` 를 트랙으로 띄운다. 호스트는 게임 오브젝트마다 이것을 부른다
+- **`StateNameOf(instance)`**·**`ScriptNameOf(instance)`** 로 인스턴스의 현재 상태·스크립트 이름을 읽고, `Module::FindScript`·`ScriptInfo::FindState`·`FindField` 로 이름 기반 번호를 찾는다
 - **`Despawn(instance)`** 가 인스턴스를 파괴한다. 그 인스턴스의 트랙과 대기 이벤트를 모두 끊고 지금 상태의 `exit` 를 돌린 뒤 틱 끝에 정리한다. 살아 있는지는 `IsAlive(instance)` 로 본다
 - **트랙은 인스턴스에 속한다.** 트랙마다 인스턴스 번호와 필드 포인터(`TrackOwner`)를 갖는다. `track` 블록이 띄운 트랙은 부모의 것을 물려받는다
 - **`update`** 는 틱마다 트랙들보다 먼저, 인스턴스를 만든 순서대로 돈다(`RunUpdate`). 멈출 수 없으니 트랙 목록에 넣지 않고 그 자리에서 끝까지 돌린다.

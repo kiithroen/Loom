@@ -40,6 +40,11 @@ struct HostCall {
     int self = -1;
 };
 
+// Bind·Property 콜백의 첫 인자로 적으면 부른 트랙의 스크립트 인스턴스 번호(call.self)를 받는다
+struct HostSelf {
+    int id = -1;
+};
+
 // 실패하면 오류 메시지를 돌려준다. 그 호출 자리의 런타임 오류가 된다
 using HostCallback = std::function<std::optional<std::string>(HostCall&)>;
 
@@ -129,7 +134,7 @@ T FromValue(const Value& value) {
         return value.integer;
     } else if constexpr (std::is_same_v<T, double>) {
         return value.number;
-    } else if constexpr (std::is_same_v<T, std::string_view>) {
+    } else if constexpr (std::is_same_v<T, std::string_view> || std::is_same_v<T, std::string>) {
         return *value.string;
     } else {
         return value;
@@ -150,9 +155,13 @@ Value ToValue(T&& result, StringPool& strings) {
     }
 }
 
-template <typename F, typename Args, size_t... I>
+template <typename F, typename Args, bool HasSelf, size_t... I>
 auto Invoke(F& function, const HostCall& call, std::index_sequence<I...>) {
-    return function(FromValue<std::tuple_element_t<I, Args>>(call.args[I])...);
+    if constexpr (HasSelf) {
+        return function(HostSelf{call.self}, FromValue<std::tuple_element_t<I + 1, Args>>(call.args[I])...);
+    } else {
+        return function(FromValue<std::tuple_element_t<I, Args>>(call.args[I])...);
+    }
 }
 
 }  // namespace host_detail
@@ -164,8 +173,10 @@ int Host::Bind(std::string name, F function) {
 
 template <typename F>
 int Host::Property(std::string name, F function) {
-    static_assert(std::tuple_size_v<typename host_detail::FunctionTraits<std::decay_t<F>>::Args> == 0,
-                  "속성은 인자가 없는 함수여야 한다");
+    using Args = typename host_detail::FunctionTraits<std::decay_t<F>>::Args;
+    constexpr bool kValid =
+        std::is_same_v<Args, std::tuple<>> || std::is_same_v<Args, std::tuple<HostSelf>>;
+    static_assert(kValid, "속성은 인자가 없거나 HostSelf 하나만 받는 함수여야 한다");
     HostFunction entry = MakeBinding(std::move(name), std::move(function));
     entry.property = true;
     return Add(std::move(entry));
@@ -177,23 +188,31 @@ HostFunction Host::MakeBinding(std::string name, F function) {
     using Args = typename Traits::Args;
     using Return = typename Traits::Return;
     constexpr size_t kArity = std::tuple_size_v<Args>;
+    constexpr bool kHasSelf = []() constexpr {
+        if constexpr (kArity > 0) {
+            return std::is_same_v<std::tuple_element_t<0, Args>, HostSelf>;
+        }
+        return false;
+    }();
+    constexpr size_t kParamCount = kHasSelf ? kArity - 1 : kArity;
+    constexpr size_t kOffset = kHasSelf ? 1 : 0;
 
     HostFunction entry;
     entry.name = std::move(name);
     [&]<size_t... I>(std::index_sequence<I...>) {
-        (entry.params.push_back(host_detail::TypeOf<std::tuple_element_t<I, Args>>()), ...);
-    }(std::make_index_sequence<kArity>{});
+        (entry.params.push_back(host_detail::TypeOf<std::tuple_element_t<I + kOffset, Args>>()), ...);
+    }(std::make_index_sequence<kParamCount>{});
     static_assert(!std::is_same_v<std::decay_t<Return>, Value>, "호스트 함수는 아무 값(Value)을 돌려줄 수 없다");
     if constexpr (!std::is_void_v<Return>) {
         entry.returns = host_detail::TypeOf<std::decay_t<Return>>();
     }
     entry.callback = [function](HostCall& call) mutable -> std::optional<std::string> {
         if constexpr (std::is_void_v<Return>) {
-            host_detail::Invoke<F, Args>(function, call, std::make_index_sequence<kArity>{});
+            host_detail::Invoke<F, Args, kHasSelf>(function, call, std::make_index_sequence<kParamCount>{});
         } else {
-            call.result =
-                host_detail::ToValue(host_detail::Invoke<F, Args>(function, call, std::make_index_sequence<kArity>{}),
-                                     call.strings);
+            call.result = host_detail::ToValue(
+                host_detail::Invoke<F, Args, kHasSelf>(function, call, std::make_index_sequence<kParamCount>{}),
+                call.strings);
         }
         return std::nullopt;
     };

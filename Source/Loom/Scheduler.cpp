@@ -28,6 +28,21 @@ int Scheduler::StateOf(int instance) const {
     return IsAlive(instance) ? instances_[instance]->state : -1;
 }
 
+std::string_view Scheduler::StateNameOf(int instance) const {
+    if (!IsAlive(instance)) {
+        return {};
+    }
+    const Instance& in = *instances_[instance];
+    return in.state >= 0 ? std::string_view(module_.scripts[in.script].states[in.state].name) : std::string_view{};
+}
+
+std::string_view Scheduler::ScriptNameOf(int instance) const {
+    if (!IsAlive(instance)) {
+        return {};
+    }
+    return module_.scripts[instances_[instance]->script].name;
+}
+
 const Track& Scheduler::At(int id) const {
     for (const Entry& entry : tracks_) {
         if (entry.id == id) {
@@ -104,6 +119,11 @@ int Scheduler::SpawnScript(int script) {
         EnterState(index);
     }
     return index;
+}
+
+int Scheduler::SpawnScript(std::string_view name) {
+    int script = module_.FindScript(name);
+    return script >= 0 ? SpawnScript(script) : -1;
 }
 
 TrackOwner Scheduler::OwnerOf(int instance) {

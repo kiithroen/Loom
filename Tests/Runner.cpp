@@ -13,8 +13,12 @@
 #include <string>
 #include <vector>
 
-#include "Loom/Lexer.h"
+#include "Loom/Compiler.h"
 #include "Loom/Debug.h"
+#include "Loom/Host.h"
+#include "Loom/Lexer.h"
+#include "Loom/Parser.h"
+#include "Loom/Scheduler.h"
 
 #ifdef _WIN32
 #define NOMINMAX
@@ -76,6 +80,74 @@ int FirstDifferentLine(const std::string& a, const std::string& b) {
             return line;
         }
     }
+    return 0;
+}
+
+bool TestHostAndSchedulerApi(std::string& reason) {
+    loom::Host host;
+    std::string recorded;
+    host.Bind("EchoSelf", [&](loom::HostSelf self, std::string text) -> std::string {
+        recorded = std::to_string(self.id) + ":" + text;
+        return recorded;
+    });
+    host.Property("SelfId", [](loom::HostSelf self) -> int64_t { return self.id; });
+
+    const char* source = R"(
+script Guard {
+    int hp = 10;
+    initial state Idle {
+        enter {
+            string r = EchoSelf("ok");
+            if (SelfId != 0 || r != "0:ok") { }
+        }
+    }
+    state Alert { }
+}
+)";
+    loom::StringPool strings;
+    loom::Parser parser(loom::Lex(source));
+    auto program = parser.Program();
+    if (!parser.Diagnostics().empty()) {
+        reason = "파싱 실패";
+        return false;
+    }
+    loom::CompileResult compiled = loom::CompileProgram(program, strings, host);
+    if (!compiled.module) {
+        reason = "컴파일 실패";
+        return false;
+    }
+    const loom::Module& mod = *compiled.module;
+    if (mod.FindScript("Guard") != 0 || mod.FindScript("Missing") != -1) {
+        reason = "Module::FindScript 불일치";
+        return false;
+    }
+    if (mod.scripts[0].FindState("Idle") != 0 || mod.scripts[0].FindState("Alert") != 1 ||
+        mod.scripts[0].FindState("None") != -1 || mod.scripts[0].FindField("hp") != 0 ||
+        mod.scripts[0].FindField("mp") != -1) {
+        reason = "ScriptInfo::FindState/FindField 불일치";
+        return false;
+    }
+
+    loom::Scheduler scheduler(mod, host, strings);
+    if (scheduler.SpawnScript("Missing") != -1) {
+        reason = "없는 스크립트 SpawnScript 가 -1 이 아니다";
+        return false;
+    }
+    int id = scheduler.SpawnScript("Guard");
+    if (id != 0 || scheduler.ScriptNameOf(id) != "Guard" || scheduler.StateNameOf(id) != "Idle") {
+        reason = "SpawnScript(name)/ScriptNameOf/StateNameOf 불일치";
+        return false;
+    }
+    scheduler.Tick();
+    if (recorded != "0:ok") {
+        reason = "Host::Bind(HostSelf, std::string) 불일치: " + recorded;
+        return false;
+    }
+    if (!scheduler.ScriptNameOf(-1).empty() || !scheduler.StateNameOf(-1).empty()) {
+        reason = "범위 밖 인스턴스 이름이 비어 있지 않다";
+        return false;
+    }
+    return true;
 }
 
 }  // namespace
@@ -150,6 +222,14 @@ int Run(int argc, char** argv) {
 
     if (update) {
         return 0;
+    }
+    std::string apiReason;
+    if (TestHostAndSchedulerApi(apiReason)) {
+        std::printf("PASS   Api/host_and_scheduler\n");
+        passed++;
+    } else {
+        std::printf("FAIL   Api/host_and_scheduler (%s)\n", apiReason.c_str());
+        failed++;
     }
     std::printf("\n%d 통과, %d 실패\n", passed, failed);
     return failed == 0 ? 0 : 1;
