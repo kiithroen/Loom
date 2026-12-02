@@ -45,7 +45,7 @@ Loom과 `loom_runtime` + `loom_platform` 위에서 만드는 고전 판타지 �
 
 ## 현재 구현 상태
 
-현재 저장소에는 `320×180` 가상 해상도(상단 `20px` HUD + 하단 `20×10` 방) 기반의 1층 던전 프로토타입과 언어 검증용 적 스크립트가 구현되어 있다.
+현재 저장소에는 `320×180` 가상 해상도(상단 `20px` HUD + 하단 `20×10` 방) 기반의 1층 던전 프로토타입과 전투·패링·투사체·히트스톱 시스템, 적 스크립트가 구현되어 있다.
 
 | 항목 | 내용 |
 |---|---|
@@ -53,6 +53,14 @@ Loom과 `loom_runtime` + `loom_platform` 위에서 만드는 고전 판타지 �
 | 자리 | `Game/` (`Dungeon.h`/`Dungeon.cpp`, `World.h`/`World.cpp`, `Main.cpp`, `Rooms/*.txt`, `Scripts/Common.loom`, `Scripts/Enemy.loom`) |
 | 로직 | 고정 틱(`game::kTickRate`). 헤드리스 `game::World` 를 창 루프와 테스트 러너가 같이 쓴다 |
 | 던전 및 방 | 시드 기반 1층 던전 트리(`Start`·`Combat`·막다른 `Treasure`·가장 먼 막다른 `Boss`), `20×10` ASCII 방 템플릿 로더, 슬라이드 방 전환, 상단 `20px` HUD(하트·유물 슬롯 5칸·미니맵) |
+| 전투·패링 | 4방향 스냅 근접 부채꼴 베기·넉백·풀피 검기(`SwordBeam`), B 가드 유지(감속·바라보기 고정·정면 밀려남) + 연타 감쇠 저스트 패링(`ParryWindowForDecay`), 투사체(`Arrow`) 및 반사, 히트스톱(`hitstopTicks_`) |
+
+### 전투·패링 및 투사체 규칙 (`game::World`)
+
+- **근접 베기 및 풀피 검기**: `facing` 기준 전방 부채꼴(`kPlayerAttackArcCos`) 범위의 적에게 피해와 넉백(`kSwordKnockbackSpeed`)을 준다. `hp >= maxHp` 이면 전방으로 짧은 검기(`kPlayerBeamMaxDistance`)를 발사하며, `attackSerial` 로 같은 스윙에 이미 맞은 적을 검기가 다시 맞추지 않는다
+- **가드 유지 및 저스트 패링**: B 를 누른 첫 틱에 `ParryWindowForDecay(parryDecayCount)` 틱 길이의 패링 창이 열리고, 연속 입력 시 `kParryDecayStepTicks` 씩 `kMinParryWindowTicks` 까지 줄어든다. 패링에 성공하거나 `kParryRecoveryTicks` 동안 재입력 없이 대기하면 기본 창으로 복구된다. 패링 창 뒤 B 를 유지하면 이동 속도가 `kGuardMoveSpeedScale` 배가 되고 바라보기가 고정되며, 정면(`kShieldFrontDotMin`) 피격을 피해 없이 막고 플레이어가 밀려난다
+- **패링 리턴 및 투사체 반사**: 근접 공격 패링 시 적에게 넉백·경직(`stunTicks`)과 `Parried` 이벤트를 보내며, 적 투사체 패링 시 진영(`ProjectileFaction::Player`)과 방향을 반전하고 속도(`kReflectedProjectileSpeedScale` 배)·피해(`kReflectedProjectileDamageBonus` 가산)를 높여 되돌린다. 투사체는 벽·기둥·문 타일에 닿으면 소멸한다
+- **히트스톱**: 근접 명중·패링 성공·플레이어 피격 시 `hitstopTicks_` 동안 이동·타이머·투사체·`ScriptRuntime::Tick` 을 정지하고(공격·가드 입력 에지는 버퍼에 보관), 틱 종료 후 이어서 진행한다
 
 ### 방 템플릿 (`Game/Rooms/*.txt`)
 
@@ -82,11 +90,12 @@ Loom과 `loom_runtime` + `loom_platform` 위에서 만드는 고전 판타지 �
 | `MoveTowardPlayer(speed)` | 함수 | 한 틱 동안 플레이어 쪽으로 이동 속도를 준다 |
 | `StopMove()` | 함수 | 이동 목표와 속도를 지운다 |
 | `SetTelegraph(on)` | 함수 | 공격 예고 표시를 켜고 끈다 |
-| `MeleeAttack(range, damage)` | 함수 | 사거리 안에 플레이어가 있으면 피해를 준다 |
+| `MeleeAttack(range, damage)` | 함수 | 사거리 안에 플레이어가 있으면 가드·패링·피격 판정을 수행한다. 패링 시 적을 경직·넉백시키고 `Parried` 이벤트를 보낸다 |
+| `FireProjectile(dir, speed, damage)` | 함수 | 적 위치에서 `dir` 방향으로 적 투사체를 발사한다 |
 | `SetDead()` | 함수 | 적을 사망 상태로 표시한다 |
 | `Log(fmt, ...)` | 함수 | 하단 로그 줄에 포맷된 메시지를 남긴다 |
 
 ### 조작 및 검증
 
-- **조작**: WASD/화살표 이동(4방향 바라보기 스냅), Space/Z 공격, R 새 시드 1층 재시작, F5 `Scripts/` 및 `Rooms/` 핫 리로드(실패 시 기존 상태 유지)
-- **검증**: `Tests/Runner.cpp` 의 `Game/enemy_script`, `Game/dungeon_generator`, `Game/room_templates`, `Game/room_transition` 이 `game::World` 와 `Dungeon` 을 헤드리스 틱 단위로 확인한다
+- **조작**: WASD/화살표 이동(8방향 이동, 4방향 바라보기 스냅), Space/Z 공격(A), X/Left Shift 방패 가드·저스트 패링(B), R 새 시드 1층 재시작, F5 `Scripts/` 및 `Rooms/` 핫 리로드(실패 시 기존 상태 유지)
+- **검증**: `Tests/Runner.cpp` 의 `Game/enemy_script`, `Game/dungeon_generator`, `Game/room_templates`, `Game/room_transition`, `Game/combat_melee`, `Game/parry_and_guard`, `Game/projectiles_and_hitstop` 이 `game::World` 와 `Dungeon` 을 헤드리스 틱 단위로 확인한다

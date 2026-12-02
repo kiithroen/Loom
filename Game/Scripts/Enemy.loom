@@ -21,6 +21,11 @@ script Enemy
         go Stagger;
     }
 
+    on Parried
+    {
+        go Stunned;
+    }
+
     initial state Patrol
     {
         enter
@@ -106,6 +111,16 @@ script Enemy
         }
     }
 
+    state Stunned
+    {
+        enter
+        {
+            StopMove();
+            wait 0.8s;
+            go Chase;
+        }
+    }
+
     state Dead
     {
         enter
@@ -114,6 +129,10 @@ script Enemy
         }
 
         on Hit(int damage)
+        {
+        }
+
+        on Parried
         {
         }
     }

@@ -23,10 +23,52 @@ inline constexpr int kMapHeight = kRoomHeight;
 inline constexpr int kRoomSlideTicks = 20;
 inline constexpr size_t kMaxRelicSlots = 5;
 
+inline constexpr int kPlayerAttackCooldownTicks = 24;
+inline constexpr int kPlayerAttackVisualTicks = 10;
+inline constexpr float kPlayerAttackArcCos = 0.38268343f;  // 전방 135도 부채꼴(cos 67.5도)
+inline constexpr float kPlayerBeamSpeed = 11.5f;
+inline constexpr float kPlayerBeamMaxDistance = 4.5f;
+inline constexpr float kPlayerBeamRadius = 0.22f;
+
+inline constexpr float kGuardMoveSpeedScale = 0.5f;
+inline constexpr float kShieldFrontDotMin = 0.15f;
+inline constexpr int kBaseParryWindowTicks = 10;
+inline constexpr int kMinParryWindowTicks = 2;
+inline constexpr int kParryDecayStepTicks = 3;
+inline constexpr int kParryRecoveryTicks = 45;
+
+inline constexpr int kHurtFlashTicks = 8;
+inline constexpr int kGuardFlashTicks = 8;
+inline constexpr int kParryFlashTicks = 12;
+inline constexpr int kPlayerInvulnTicks = 24;
+inline constexpr int kEnemyAttackFlashTicks = 10;
+
+inline constexpr int kSwordHitstopTicks = 3;
+inline constexpr int kParryHitstopTicks = 6;
+inline constexpr int kPlayerHurtHitstopTicks = 3;
+
+inline constexpr int kKnockbackTicks = 10;
+inline constexpr float kKnockbackDecay = 0.80f;
+inline constexpr float kSwordKnockbackSpeed = 11.0f;
+inline constexpr float kGuardKnockbackSpeed = 8.0f;
+inline constexpr float kHurtKnockbackSpeed = 9.0f;
+inline constexpr float kParryEnemyKnockbackSpeed = 13.0f;
+inline constexpr int kParryStunTicks = 48;
+
+inline constexpr float kReflectedProjectileSpeedScale = 1.4f;
+inline constexpr int kReflectedProjectileDamageBonus = 1;
+
+constexpr int ParryWindowForDecay(int decayCount) {
+    int reduced = kBaseParryWindowTicks - (decayCount > 0 ? decayCount : 0) * kParryDecayStepTicks;
+    return reduced > kMinParryWindowTicks ? reduced : kMinParryWindowTicks;
+}
+
 struct Input {
     float moveX = 0.0f;
     float moveY = 0.0f;
     bool attack = false;
+    bool guard = false;
+    bool guardPressed = false;
 };
 
 struct Player {
@@ -41,6 +83,20 @@ struct Player {
     float attackRange = 1.6f;
     int attackVisualTicks = 0;
     int hurtFlashTicks = 0;
+    int invulnTicks = 0;
+
+    bool guarding = false;
+    bool prevGuardInput = false;
+    int guardFlashTicks = 0;
+    int parryTicks = 0;
+    int parryFlashTicks = 0;
+    int parryDecayCount = 0;
+    int parryRecoveryTicks = 0;
+
+    float knockbackVx = 0.0f;
+    float knockbackVy = 0.0f;
+    int knockbackTicks = 0;
+    uint64_t attackSerial = 0;
 };
 
 struct Enemy {
@@ -54,6 +110,7 @@ struct Enemy {
     bool telegraph = false;
     int hurtFlashTicks = 0;
     int attackFlashTicks = 0;
+    int stunTicks = 0;
 
     bool hasMoveTarget = false;
     float targetX = 0.0f;
@@ -63,6 +120,48 @@ struct Enemy {
 
     float chaseVx = 0.0f;
     float chaseVy = 0.0f;
+
+    float knockbackVx = 0.0f;
+    float knockbackVy = 0.0f;
+    int knockbackTicks = 0;
+    uint64_t lastHitAttackId = 0;
+};
+
+enum class ProjectileFaction : uint8_t { Player, Enemy };
+enum class ProjectileKind : uint8_t { SwordBeam, Arrow };
+
+struct Projectile {
+    ProjectileFaction faction = ProjectileFaction::Enemy;
+    ProjectileKind kind = ProjectileKind::Arrow;
+    float x = 0.0f;
+    float y = 0.0f;
+    float vx = 0.0f;
+    float vy = 0.0f;
+    float radius = 0.16f;
+    int damage = 1;
+    float maxDistance = 24.0f;
+    float distanceTraveled = 0.0f;
+    int lifeTicks = 180;
+    int sourceEnemyInstance = -1;
+    uint64_t ignorePlayerAttackId = 0;
+    bool reflected = false;
+    bool alive = true;
+};
+
+struct ProjectileSpawnDesc {
+    ProjectileFaction faction = ProjectileFaction::Enemy;
+    ProjectileKind kind = ProjectileKind::Arrow;
+    float x = 0.0f;
+    float y = 0.0f;
+    float dirX = 1.0f;
+    float dirY = 0.0f;
+    float speed = 7.0f;
+    float radius = 0.16f;
+    int damage = 1;
+    float maxDistance = 24.0f;
+    int lifeTicks = 180;
+    int sourceEnemyInstance = -1;
+    uint64_t ignorePlayerAttackId = 0;
 };
 
 struct EnemySpawnDesc {
@@ -106,7 +205,9 @@ public:
     void Step(const Input& input);
 
     void SetPlayerPosition(float x, float y);
+    void SetPlayerHp(int hp);
     int SpawnEnemy(const EnemySpawnDesc& desc);
+    int SpawnProjectile(const ProjectileSpawnDesc& desc);
     loom::ObjectHandle EnemyHandle(size_t index) const;
 
     uint64_t Seed() const { return seed_; }
@@ -120,7 +221,9 @@ public:
     const Player& PlayerState() const { return player_; }
     const std::vector<Enemy>& Enemies() const { return enemies_; }
     const Enemy& EnemyState(size_t index = 0) const { return enemies_.at(index); }
+    const std::vector<Projectile>& Projectiles() const { return projectiles_; }
     std::string_view EnemyStateName(size_t index = 0) const;
+    int HitstopTicks() const { return hitstopTicks_; }
     bool IsWall(int tx, int ty) const;
     bool IsRoomWall(int roomIndex, int tx, int ty) const;
     int64_t TickCount() const { return tick_; }
@@ -128,18 +231,31 @@ public:
     const std::vector<loom::Diagnostic>& RuntimeErrors() const { return runtime_.RuntimeErrors(); }
 
 private:
+    enum class IncomingHitResult : uint8_t { Hit, Guarded, Parried, Ignored };
+
     void RegisterHost();
     void ApplyCurrentRoomSpawn();
     void ClearEnemies();
     void TryStartRoomTransition();
     void StartTransition(Direction dir, float toX, float toY);
     void EnsurePlayerOutsideWalls();
+    void PerformPlayerAttack();
+    void UpdateProjectiles();
+    void DamageEnemy(Enemy& enemy, int damage, float knockDirX, float knockDirY, float knockSpeed, int hitstopTicks);
+    IncomingHitResult ResolvePlayerIncomingHit(Enemy* attacker, float shieldDirX, float shieldDirY, float knockDirX,
+                                               float knockDirY, int damage);
+    bool IsFrontOfShield(float towardSourceX, float towardSourceY) const;
+    void OnParrySuccess();
+    void ApplyPlayerKnockback(float dirX, float dirY, float speed);
+    void ApplyEnemyKnockback(Enemy& enemy, float dirX, float dirY, float speed);
+    void StepKnockback(float& x, float& y, float radius, float& vx, float& vy, int& ticks,
+                       bool blockDoors = false) const;
     Enemy* FindEnemyByInstance(int instance);
     const Enemy* FindEnemyByInstance(int instance) const;
     Enemy* FindEnemyByHandle(loom::ObjectHandle handle);
     const Enemy* FindEnemyByHandle(loom::ObjectHandle handle) const;
-    void TryMove(float& x, float& y, float radius, float dx, float dy) const;
-    bool CollidesCircleWithMap(float cx, float cy, float radius) const;
+    void TryMove(float& x, float& y, float radius, float dx, float dy, bool blockDoors = false) const;
+    bool CollidesCircleWithMap(float cx, float cy, float radius, bool blockDoors = false) const;
 
     framework::ScriptRuntime runtime_;
     std::shared_ptr<loom::StandardRandom> random_;
@@ -153,6 +269,10 @@ private:
     Player player_;
     std::vector<Enemy> enemies_;
     std::vector<int> instanceToEnemy_;
+    std::vector<Projectile> projectiles_;
+    int hitstopTicks_ = 0;
+    bool bufferedAttack_ = false;
+    bool bufferedGuardPress_ = false;
     int64_t tick_ = 0;
     std::vector<std::string> logs_;
 };

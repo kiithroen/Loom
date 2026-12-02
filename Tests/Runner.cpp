@@ -5,6 +5,7 @@
 
 #include <algorithm>
 #include <array>
+#include <cmath>
 #include <cstdio>
 #include <exception>
 #include <filesystem>
@@ -1124,6 +1125,568 @@ static bool TestGameRoomTransition(std::string& reason) {
     world.Step({});
     if (world.Transition().active) {
         reason = "슬라이드 전환이 kRoomSlideTicks 후에 종료되지 않았다";
+        return false;
+    }
+    return true;
+}
+
+static bool TestGameCombatMelee(std::string& reason) {
+    const char* dummySource = R"(
+script Enemy {
+    on Hit(int damage) {
+        if (self.Hp <= 0) {
+            go Dead;
+        }
+        go Stagger;
+    }
+    initial state Idle { }
+    state Stagger {
+        enter {
+            wait 0.25s;
+            go Idle;
+        }
+    }
+    state Dead {
+        enter { SetDead(); }
+        on Hit(int damage) { }
+    }
+}
+)";
+    game::World world;
+    std::string err;
+    if (!world.LoadSource(dummySource, err)) {
+        reason = "LoadSource 실패: " + err;
+        return false;
+    }
+
+    // 1. 8방향 이동 및 4방향 바라보기 스냅
+    world.SetPlayerPosition(10.0f, 5.5f);
+    world.Step({1.0f, 0.0f});
+    if (world.PlayerState().facing != game::Direction::East) {
+        reason = "동쪽 이동 후 바라보기 스냅 불일치";
+        return false;
+    }
+    world.Step({0.0f, -1.0f});
+    if (world.PlayerState().facing != game::Direction::North) {
+        reason = "북쪽 이동 후 바라보기 스냅 불일치";
+        return false;
+    }
+    world.Step({-1.0f, 0.2f});
+    if (world.PlayerState().facing != game::Direction::West) {
+        reason = "서쪽 우세 대각 이동 후 바라보기 스냅 불일치";
+        return false;
+    }
+    float beforeDiagX = world.PlayerState().x;
+    float beforeDiagY = world.PlayerState().y;
+    world.Step({0.7f, 0.9f});
+    if (world.PlayerState().facing != game::Direction::South || world.PlayerState().x <= beforeDiagX ||
+        world.PlayerState().y <= beforeDiagY) {
+        reason = "8방향 대각 이동 또는 남쪽 스냅 불일치";
+        return false;
+    }
+
+    // 2. 4방향 스냅 근접 부채꼴 판정(정면 적중, 측면·후방 미적중) 및 넉백
+    world.Reset();
+    world.SetPlayerPosition(10.0f, 5.5f);
+    world.SetPlayerHp(world.PlayerState().maxHp - 1);  // 검기 제외하고 근접 판정만 검증
+    world.Step({1.0f, 0.0f});                          // East 바라보기
+    world.SetPlayerPosition(10.0f, 5.5f);
+
+    int frontIdx = world.SpawnEnemy({"Enemy", 11.1f, 5.5f, 3, {}});
+    int sideIdx = world.SpawnEnemy({"Enemy", 10.0f, 4.4f, 3, {}});
+    int backIdx = world.SpawnEnemy({"Enemy", 8.9f, 5.5f, 3, {}});
+
+    world.Step({0.0f, 0.0f, true});
+    if (world.EnemyState(static_cast<size_t>(frontIdx)).hp != 2) {
+        reason = "정면 적이 근접 베기에 맞지 않았다";
+        return false;
+    }
+    if (world.EnemyState(static_cast<size_t>(sideIdx)).hp != 3 ||
+        world.EnemyState(static_cast<size_t>(backIdx)).hp != 3) {
+        reason = "측면 또는 후방 적이 근접 부채꼴 판정에 잘못 맞았다";
+        return false;
+    }
+    if (world.HitstopTicks() != game::kSwordHitstopTicks) {
+        reason = "근접 적중 후 검 히트스톱이 걸리지 않았다";
+        return false;
+    }
+
+    const float frontStartX = world.EnemyState(static_cast<size_t>(frontIdx)).x;
+    for (int i = 0; i < game::kSwordHitstopTicks + game::kKnockbackTicks; ++i) {
+        world.Step({});
+    }
+    if (world.EnemyState(static_cast<size_t>(frontIdx)).x <= frontStartX + 0.4f) {
+        reason = "근접 피격 적이 넉백으로 밀려나지 않았다";
+        return false;
+    }
+
+    // 벽 근처 넉백 시 벽 타일 내부로 뚫고 들어가지 않는다
+    world.Reset();
+    world.SetPlayerPosition(17.3f, 5.5f);
+    world.SetPlayerHp(world.PlayerState().maxHp - 1);
+    world.Step({1.0f, 0.0f});
+    world.SetPlayerPosition(17.3f, 5.5f);
+    int wallEnemyIdx = world.SpawnEnemy({"Enemy", 18.4f, 5.5f, 3, {}});
+    world.Step({0.0f, 0.0f, true});
+    for (int i = 0; i < game::kSwordHitstopTicks + game::kKnockbackTicks + 2; ++i) {
+        world.Step({});
+    }
+    const game::Enemy& wallEnemy = world.EnemyState(static_cast<size_t>(wallEnemyIdx));
+    if (wallEnemy.x > static_cast<float>(game::kMapWidth - 1) - wallEnemy.radius + 0.01f) {
+        reason = "넉백된 적이 외벽을 뚫고 들어갔다";
+        return false;
+    }
+
+    // 3. 풀피 검기: 최대 체력일 때만 짧은 검기 발사, 동일 스윙 이중 타격 방지, 피격 후 미발사
+    world.Reset();
+    world.SetPlayerPosition(8.0f, 5.5f);
+    world.Step({1.0f, 0.0f});
+    world.SetPlayerPosition(8.0f, 5.5f);
+    int closeIdx = world.SpawnEnemy({"Enemy", 9.0f, 5.5f, 3, {}});
+    int midIdx = world.SpawnEnemy({"Enemy", 11.2f, 5.5f, 3, {}});
+    int farIdx = world.SpawnEnemy(
+        {"Enemy", 8.0f + world.PlayerState().radius + game::kPlayerBeamMaxDistance + 2.5f, 5.5f, 3, {}});
+
+    world.Step({0.0f, 0.0f, true});
+    if (world.EnemyState(static_cast<size_t>(closeIdx)).hp != 2) {
+        reason = "근접 적이 풀피 스윙에 이중 피격되었거나 맞지 않았다";
+        return false;
+    }
+    if (world.Projectiles().size() != 1 || world.Projectiles()[0].kind != game::ProjectileKind::SwordBeam) {
+        reason = "풀피 공격 시 검기가 생성되지 않았다";
+        return false;
+    }
+
+    const int maxBeamTicks =
+        static_cast<int>(std::ceil(game::kPlayerBeamMaxDistance * game::kTickRate / game::kPlayerBeamSpeed)) +
+        game::kSwordHitstopTicks * 2 + 6;
+    for (int i = 0; i < maxBeamTicks; ++i) {
+        world.Step({});
+    }
+    if (world.EnemyState(static_cast<size_t>(midIdx)).hp != 2) {
+        reason = "중거리 적이 풀피 검기에 맞지 않았다";
+        return false;
+    }
+    if (world.EnemyState(static_cast<size_t>(farIdx)).hp != 3 || !world.Projectiles().empty()) {
+        reason = "짧은 검기가 최대 사거리 밖에서 사라지지 않았다";
+        return false;
+    }
+
+    // 체력이 깎이면 검기가 나가지 않고, 다시 최대 체력이 되면 나간다
+    world.SetPlayerHp(world.PlayerState().maxHp - 1);
+    for (int i = 0; i < game::kPlayerAttackCooldownTicks; ++i) {
+        world.Step({});
+    }
+    world.Step({0.0f, 0.0f, true});
+    if (!world.Projectiles().empty()) {
+        reason = "풀피가 아닌 상태에서 검기가 발사되었다";
+        return false;
+    }
+    world.SetPlayerHp(world.PlayerState().maxHp);
+    for (int i = 0; i < game::kPlayerAttackCooldownTicks; ++i) {
+        world.Step({});
+    }
+    world.Step({0.0f, 0.0f, true});
+    if (world.Projectiles().size() != 1) {
+        reason = "최대 체력 회복 후 검기가 다시 발사되지 않았다";
+        return false;
+    }
+    return true;
+}
+
+static bool TestGameParryAndGuard(std::string& reason) {
+    // 1. B 가드 유지: 느린 이동, 바라보기 고정, 정면 근접·투사체 가드(피해 0 + 밀려남), 후방 피격
+    const char* meleeTesterSource = R"(
+script Enemy {
+    initial state Ready {
+        enter {
+            wait 14;
+            MeleeAttack(1.8, 1);
+        }
+        on Hit(int damage) {
+            go Stagger;
+        }
+        on Parried {
+            go Stunned;
+        }
+    }
+    state Stagger {
+        enter { wait 0.25s; go Ready; }
+    }
+    state Stunned {
+        enter { wait 0.8s; go Ready; }
+    }
+}
+)";
+    game::World world;
+    std::string err;
+    if (!world.LoadSource(meleeTesterSource, err)) {
+        reason = "LoadSource 실패: " + err;
+        return false;
+    }
+
+    world.SetPlayerPosition(10.0f, 5.5f);
+    world.Step({1.0f, 0.0f});  // East 바라보기
+    const float freeStartX = world.PlayerState().x;
+    for (int i = 0; i < 10; ++i) {
+        world.Step({-1.0f, 0.0f, false, false});
+    }
+    const float freeDist = freeStartX - world.PlayerState().x;
+
+    world.SetPlayerPosition(10.0f, 5.5f);
+    world.Step({1.0f, 0.0f});  // 다시 East 바라보기
+    const float guardStartX = world.PlayerState().x;
+    for (int i = 0; i < game::kBaseParryWindowTicks + 4; ++i) {
+        // 가드 유지 상태로 뒤로 이동할 때 속도가 줄고 East 바라보기가 유지되어야 한다
+        game::Input in{};
+        if (i > 0 && i <= 10) {
+            in.moveX = -1.0f;
+        }
+        in.guard = true;
+        world.Step(in);
+    }
+    const float guardDist = guardStartX - world.PlayerState().x;
+    if (world.PlayerState().facing != game::Direction::East) {
+        reason = "가드 유지 이동 중 바라보기가 고정되지 않았다";
+        return false;
+    }
+    if (std::abs(guardDist - freeDist * game::kGuardMoveSpeedScale) > 0.05f) {
+        reason = "가드 유지 중 이동 감속 비율이 어긋난다";
+        return false;
+    }
+    if (world.PlayerState().parryTicks != 0 || !world.PlayerState().guarding) {
+        reason = "패링 창 종료 후 가드 유지 상태가 아니다";
+        return false;
+    }
+
+    // 정면 근접 공격을 가드로 막으면 피해 0 + 적이 경직되지 않고 플레이어가 뒤로 밀려난다
+    world.SetPlayerPosition(10.0f, 5.5f);
+    int meleeIdx = world.SpawnEnemy({"Enemy", 11.2f, 5.5f, 3, {}});
+    const float xBeforeMeleeGuard = world.PlayerState().x;
+    for (int i = 0; i < 16 + game::kKnockbackTicks; ++i) {
+        world.Step({0.0f, 0.0f, false, true});
+    }
+    if (world.PlayerState().hp != world.PlayerState().maxHp ||
+        world.EnemyState(static_cast<size_t>(meleeIdx)).stunTicks != 0) {
+        reason = "정면 근접 가드가 피해 0 차단 또는 비경직 조건을 어겼다";
+        return false;
+    }
+    if (world.PlayerState().x >= xBeforeMeleeGuard - 0.25f) {
+        reason = "근접 공격 가드 피격 시 플레이어가 뒤로 밀려나지 않았다";
+        return false;
+    }
+
+    // 정면 투사체를 가드로 막으면 피해 0 + 소멸 + 플레이어가 뒤로 밀려난다
+    world.Reset();
+    world.SetPlayerPosition(10.0f, 5.5f);
+    world.Step({1.0f, 0.0f});  // East 바라보기
+    for (int i = 0; i < game::kBaseParryWindowTicks + 2; ++i) {
+        world.Step({0.0f, 0.0f, false, true});
+    }
+    world.SetPlayerPosition(10.0f, 5.5f);
+    const float xBeforeProjGuard = world.PlayerState().x;
+    world.SpawnProjectile({game::ProjectileFaction::Enemy, game::ProjectileKind::Arrow, 10.6f, 5.5f, -1.0f, 0.0f,
+                           6.0f, 0.16f, 1, 20.0f, 120, -1, 0});
+    for (int i = 0; i < game::kKnockbackTicks + 2; ++i) {
+        world.Step({0.0f, 0.0f, false, true});
+    }
+    if (world.PlayerState().hp != world.PlayerState().maxHp || !world.Projectiles().empty()) {
+        reason = "정면 가드가 투사체를 피해 없이 막지 못했다";
+        return false;
+    }
+    if (world.PlayerState().x >= xBeforeProjGuard - 0.25f) {
+        reason = "투사체 가드 피격 시 플레이어가 뒤로 밀려나지 않았다";
+        return false;
+    }
+
+    // 후방에서 날아온 투사체는 가드 중이어도 피격된다
+    world.SetPlayerPosition(10.0f, 5.5f);
+    world.SpawnProjectile({game::ProjectileFaction::Enemy, game::ProjectileKind::Arrow, 9.4f, 5.5f, 1.0f, 0.0f,
+                           6.0f, 0.16f, 1, 20.0f, 120, -1, 0});
+    for (int i = 0; i < 4; ++i) {
+        world.Step({0.0f, 0.0f, false, true});
+    }
+    if (world.PlayerState().hp != world.PlayerState().maxHp - 1) {
+        reason = "후방 피격이 가드를 뚫지 못했다";
+        return false;
+    }
+
+    // 2. 실제 Enemy.loom 근접 공격 저스트 패링: 피해 0, 적 경직(Stunned) + 넉백 + 패링 히트스톱
+    game::World parryWorld;
+    const fs::path scriptsDir = fs::path(LOOM_GAME_DIR) / "Scripts";
+    if (!parryWorld.LoadScripts(scriptsDir, err)) {
+        reason = "LoadScripts 실패: " + err;
+        return false;
+    }
+    parryWorld.SetPlayerPosition(10.0f, 5.5f);
+    parryWorld.Step({1.0f, 0.0f});  // East 바라보기
+    parryWorld.SetPlayerPosition(10.0f, 5.5f);
+    parryWorld.SpawnEnemy({"Enemy", 11.2f, 5.5f, 3, {}});
+
+    for (int i = 0; i < 120 && !parryWorld.EnemyState().telegraph; ++i) {
+        parryWorld.Step({});
+    }
+    if (!parryWorld.EnemyState().telegraph) {
+        reason = "근접 패링 테스트에서 적 공격 예고가 켜지지 않았다";
+        return false;
+    }
+    // 예고(0.4s) 중반 이후에 B 를 눌러 패링 창 안에서 MeleeAttack 을 맞는다
+    const int attackWindupTicks = static_cast<int>(std::lround(0.4 * game::kTickRate));
+    const int waitBeforeParry = std::max(0, attackWindupTicks - game::kBaseParryWindowTicks / 2);
+    for (int i = 0; i < waitBeforeParry; ++i) {
+        parryWorld.Step({});
+    }
+    const int hpBeforeParry = parryWorld.PlayerState().hp;
+    const float enemyXBeforeParry = parryWorld.EnemyState().x;
+    bool sawParryHitstop = false;
+    for (int i = 0; i < game::kBaseParryWindowTicks + 2; ++i) {
+        parryWorld.Step({0.0f, 0.0f, false, true});
+        if (parryWorld.HitstopTicks() == game::kParryHitstopTicks) {
+            sawParryHitstop = true;
+            break;
+        }
+    }
+    if (!sawParryHitstop) {
+        reason = "근접 공격 저스트 패링과 패링 히트스톱이 발동하지 않았다";
+        return false;
+    }
+    if (parryWorld.PlayerState().hp != hpBeforeParry || parryWorld.EnemyState().stunTicks != game::kParryStunTicks ||
+        parryWorld.EnemyState().telegraph) {
+        reason = "근접 패링 후 피해 0 / 적 경직 / 예고 해제가 맞지 않는다";
+        return false;
+    }
+    for (int i = 0; i < game::kParryHitstopTicks + game::kKnockbackTicks + 2; ++i) {
+        parryWorld.Step({});
+    }
+    if (parryWorld.EnemyStateName() != "Stunned" || parryWorld.EnemyState().x <= enemyXBeforeParry + 0.4f) {
+        reason = "근접 패링 후 적이 Stunned 상태 전환 및 넉백되지 않았다: " +
+                 std::string(parryWorld.EnemyStateName());
+        return false;
+    }
+
+    // 3. 연타 감쇠 + 대기 복구 + 성공 즉시 복구
+    game::World decayWorld;
+    for (int mash = 0; mash < 5; ++mash) {
+        decayWorld.Step({0.0f, 0.0f, false, true});
+        const int expected = game::ParryWindowForDecay(mash);
+        if (decayWorld.PlayerState().parryTicks != expected) {
+            reason = std::format("연타 {}회차 패링 창 불일치 ({} != {})", mash, decayWorld.PlayerState().parryTicks,
+                                 expected);
+            return false;
+        }
+        decayWorld.Step({0.0f, 0.0f, false, false});
+    }
+    decayWorld.Step({0.0f, 0.0f, false, true});
+    if (decayWorld.PlayerState().parryTicks != game::kMinParryWindowTicks) {
+        reason = "연타 후 패링 창이 최소값으로 줄지 않았다";
+        return false;
+    }
+    decayWorld.Step({0.0f, 0.0f, false, false});
+
+    // 감쇠된 상태에서는 최소 창이 지난 직후 도착한 투사체가 반사되지 않고 일반 가드된다
+    decayWorld.SetPlayerPosition(10.0f, 5.5f);
+    decayWorld.Step({1.0f, 0.0f});
+    decayWorld.SetPlayerPosition(10.0f, 5.5f);
+    decayWorld.Step({0.0f, 0.0f, false, true});  // 최소 창(kMinParryWindowTicks) 개방
+    for (int i = 0; i < game::kMinParryWindowTicks; ++i) {
+        decayWorld.Step({0.0f, 0.0f, false, true});
+    }
+    decayWorld.SpawnProjectile({game::ProjectileFaction::Enemy, game::ProjectileKind::Arrow, 10.6f, 5.5f, -1.0f,
+                                0.0f, 12.0f, 0.16f, 1, 20.0f, 120, -1, 0});
+    decayWorld.Step({0.0f, 0.0f, false, true});
+    if (!decayWorld.Projectiles().empty() || decayWorld.HitstopTicks() != 0) {
+        reason = "연타 감쇠된 패링 창 만료 뒤에도 패링 반사가 일어났다";
+        return false;
+    }
+
+    // 일정 대기 후 패링 창 복구
+    for (int i = 0; i < game::kParryRecoveryTicks; ++i) {
+        decayWorld.Step({});
+    }
+    decayWorld.Step({0.0f, 0.0f, false, true});
+    if (decayWorld.PlayerState().parryTicks != game::kBaseParryWindowTicks) {
+        reason = "대기 시간 경과 후 패링 창이 기본값으로 복구되지 않았다";
+        return false;
+    }
+    decayWorld.Step({});
+
+    // 연타로 줄어든 상태에서도 패링에 성공하면 즉시 기본 창으로 복구된다
+    decayWorld.Step({0.0f, 0.0f, false, true});
+    decayWorld.Step({});
+    decayWorld.Step({0.0f, 0.0f, false, true});  // 2회 이상 연타 -> 감쇠 상태
+    if (decayWorld.PlayerState().parryTicks >= game::kBaseParryWindowTicks) {
+        reason = "성공 복구 전 연타 감쇠 상태 진입 실패";
+        return false;
+    }
+    decayWorld.SpawnProjectile({game::ProjectileFaction::Enemy, game::ProjectileKind::Arrow,
+                                decayWorld.PlayerState().x + 0.55f, decayWorld.PlayerState().y, -1.0f, 0.0f, 12.0f,
+                                0.16f, 1, 20.0f, 120, -1, 0});
+    decayWorld.Step({});
+    if (decayWorld.Projectiles().size() != 1 || !decayWorld.Projectiles()[0].reflected) {
+        reason = "감쇠 상태에서 날아온 투사체 패링 성공 검증 실패";
+        return false;
+    }
+    for (int i = 0; i < game::kParryHitstopTicks + 1; ++i) {
+        decayWorld.Step({});
+    }
+    decayWorld.Step({0.0f, 0.0f, false, true});
+    if (decayWorld.PlayerState().parryTicks != game::kBaseParryWindowTicks) {
+        reason = "패링 성공 직후 패링 창이 즉시 복구되지 않았다";
+        return false;
+    }
+
+    return true;
+}
+
+static bool TestGameProjectilesAndHitstop(std::string& reason) {
+    const char* archerSource = R"(
+script Enemy {
+    initial state Idle { }
+}
+
+script TickWatcher {
+    initial state WaitLog {
+        enter {
+            wait 3;
+            Log("resumed");
+        }
+    }
+}
+
+script Archer {
+    initial state Shoot {
+        enter {
+            FireProjectile(PlayerPos() - self.Pos, 8.0, 1);
+        }
+        on Hit(int damage) {
+            if (self.Hp <= 0) {
+                go Dead;
+            }
+            go Stagger;
+        }
+    }
+
+    state Stagger {
+        enter {
+            wait 0.4s;
+            go Shoot;
+        }
+    }
+
+    state Dead {
+        enter { SetDead(); }
+        on Hit(int damage) { }
+    }
+}
+)";
+    game::World world;
+    std::string err;
+    if (!world.LoadSource(archerSource, err)) {
+        reason = "LoadSource 실패: " + err;
+        return false;
+    }
+
+    // 1. 벽 충돌 소멸: 플레이어가 없을 궤적(y=2.5)에서 West 벽을 향해 발사하면 벽에 닿아 사라진다
+    world.SetPlayerPosition(10.0f, 7.5f);
+    world.SpawnProjectile({game::ProjectileFaction::Enemy, game::ProjectileKind::Arrow, 2.5f, 2.5f, -1.0f, 0.0f,
+                           10.0f, 0.16f, 1, 20.0f, 120, -1, 0});
+    for (int i = 0; i < 30 && !world.Projectiles().empty(); ++i) {
+        world.Step({});
+    }
+    if (!world.Projectiles().empty()) {
+        reason = "벽에 부딪힌 투사체가 소멸하지 않았다";
+        return false;
+    }
+
+    // 2. Loom FireProjectile -> 플레이어 정면 패링 반사 -> 히트스톱 동결 검증 -> 반사 투사체가 적 타격
+    world.Reset();
+    world.SetPlayerPosition(10.0f, 5.5f);
+    world.Step({1.0f, 0.0f});  // East 바라보기
+    world.SetPlayerPosition(10.0f, 5.5f);
+    int archerIdx = world.SpawnEnemy({"Archer", 14.0f, 5.5f, 3, {}});
+
+    // Archer enter 가 FireProjectile 을 호출할 때까지 한 틱 진행
+    world.Step({});
+    if (world.Projectiles().size() != 1 || world.Projectiles()[0].faction != game::ProjectileFaction::Enemy) {
+        reason = "Loom FireProjectile 이 적 투사체를 생성하지 않았다";
+        return false;
+    }
+
+    // 투사체가 방패 앞까지 날아올 때까지 대기 후 패링 입력
+    for (int i = 0; i < 60 && world.Projectiles()[0].x > 10.65f; ++i) {
+        world.Step({});
+    }
+    world.Step({0.0f, 0.0f, false, true});  // B 패링 개방
+    if (world.Projectiles().size() != 1 || !world.Projectiles()[0].reflected ||
+        world.Projectiles()[0].faction != game::ProjectileFaction::Player) {
+        // 다음 한 틱 더 진행해 충돌 확인
+        world.Step({0.0f, 0.0f, false, true});
+    }
+    if (world.Projectiles().size() != 1 || !world.Projectiles()[0].reflected ||
+        world.Projectiles()[0].faction != game::ProjectileFaction::Player || world.Projectiles()[0].vx <= 0.0f) {
+        reason = "투사체가 플레이어 패링으로 반사되지 않았다";
+        return false;
+    }
+    if (world.Projectiles()[0].damage != 1 + game::kReflectedProjectileDamageBonus) {
+        reason = "반사된 투사체 피해 보너스가 적용되지 않았다";
+        return false;
+    }
+    if (world.HitstopTicks() != game::kParryHitstopTicks) {
+        reason = "투사체 반사 시 패링 히트스톱이 걸리지 않았다";
+        return false;
+    }
+
+    // 히트스톱 동안 투사체·적·타이머·Loom 스케줄러가 정지한다
+    world.SpawnEnemy({"TickWatcher", 3.0f, 3.0f, 1, {}});
+    const float frozenProjX = world.Projectiles()[0].x;
+    const float frozenArcherX = world.EnemyState(static_cast<size_t>(archerIdx)).x;
+    const int frozenFlash = world.PlayerState().parryFlashTicks;
+    const int64_t tickAtFreeze = world.TickCount();
+    for (int i = 0; i < game::kParryHitstopTicks; ++i) {
+        world.Step({});
+        if (world.Projectiles().empty() || world.Projectiles()[0].x != frozenProjX ||
+            world.EnemyState(static_cast<size_t>(archerIdx)).x != frozenArcherX ||
+            world.PlayerState().parryFlashTicks != frozenFlash || !world.Logs().empty()) {
+            reason = "히트스톱 중 월드 상태 또는 Loom 스케줄러가 정지하지 않았다";
+            return false;
+        }
+    }
+    if (world.TickCount() != tickAtFreeze + game::kParryHitstopTicks || world.HitstopTicks() != 0) {
+        reason = "히트스톱 종료 틱 수가 일치하지 않는다";
+        return false;
+    }
+
+    // 히트스톱 해제 다음 틱에 투사체 이동·타이머 감소가 재개되고 4틱 뒤 TickWatcher 가 끝난다
+    world.Step({});
+    if (world.Projectiles().empty() || world.Projectiles()[0].x <= frozenProjX ||
+        world.PlayerState().parryFlashTicks != frozenFlash - 1) {
+        reason = "히트스톱 해제 후 시뮬레이션이 재개되지 않았다";
+        return false;
+    }
+    for (int i = 0; i < 3; ++i) {
+        world.Step({});
+    }
+    if (world.Logs().empty() || world.Logs().back() != "resumed") {
+        reason = "히트스톱 해제 후 Loom 트랙 재개 타이밍이 어긋난다";
+        return false;
+    }
+
+    // 반사 투사체가 궁수에 명중해 피해·넉백·Stagger 를 준다
+    const int archerHpBefore = world.EnemyState(static_cast<size_t>(archerIdx)).hp;
+    for (int i = 0; i < 60 && !world.Projectiles().empty(); ++i) {
+        world.Step({});
+    }
+    if (world.EnemyState(static_cast<size_t>(archerIdx)).hp !=
+            archerHpBefore - (1 + game::kReflectedProjectileDamageBonus) ||
+        world.EnemyStateName(static_cast<size_t>(archerIdx)) != "Stagger") {
+        reason = "반사 투사체가 적에게 피해/경직을 주지 못했다";
+        return false;
+    }
+    for (int i = 0; i < game::kSwordHitstopTicks + game::kKnockbackTicks + 2; ++i) {
+        world.Step({});
+    }
+    if (world.EnemyState(static_cast<size_t>(archerIdx)).x <= frozenArcherX + 0.3f) {
+        reason = "반사 투사체에 맞은 적이 넉백되지 않았다";
         return false;
     }
     return true;
@@ -2354,6 +2917,27 @@ script S {
         passed++;
     } else {
         std::printf("FAIL   Game/room_transition (%s)\n", gameReason.c_str());
+        failed++;
+    }
+    if (TestGameCombatMelee(gameReason)) {
+        std::printf("PASS   Game/combat_melee\n");
+        passed++;
+    } else {
+        std::printf("FAIL   Game/combat_melee (%s)\n", gameReason.c_str());
+        failed++;
+    }
+    if (TestGameParryAndGuard(gameReason)) {
+        std::printf("PASS   Game/parry_and_guard\n");
+        passed++;
+    } else {
+        std::printf("FAIL   Game/parry_and_guard (%s)\n", gameReason.c_str());
+        failed++;
+    }
+    if (TestGameProjectilesAndHitstop(gameReason)) {
+        std::printf("PASS   Game/projectiles_and_hitstop\n");
+        passed++;
+    } else {
+        std::printf("FAIL   Game/projectiles_and_hitstop (%s)\n", gameReason.c_str());
         failed++;
     }
     std::printf("\n%d 통과, %d 실패\n", passed, failed);

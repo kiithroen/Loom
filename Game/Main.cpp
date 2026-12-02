@@ -29,6 +29,7 @@ Color EnemyColor(const game::Enemy& enemy, std::string_view state) {
     if (enemy.dead) return DARKGRAY;
     if (enemy.hurtFlashTicks > 0) return WHITE;
     if (enemy.attackFlashTicks > 0) return RED;
+    if (enemy.stunTicks > 0 || state == "Stunned") return Color{110, 210, 255, 255};
     if (state == "Attack") return ORANGE;
     if (state == "Stagger") return YELLOW;
     if (state == "Chase") return MAROON;
@@ -123,17 +124,83 @@ void DrawRoom(const game::DungeonRoom& room, int originX, int originY) {
 }
 
 void DrawPlayerSprite(int px, int py, const game::Player& player) {
+    auto [dx, dy] = game::DirectionDelta(player.facing);
+    const float baseAngle = std::atan2(static_cast<float>(dy), static_cast<float>(dx));
+
     if (player.attackVisualTicks > 0) {
-        DrawCircleLines(px, py, player.attackRange * kTileSize, Color{135, 206, 250, 200});
+        const float halfArc = std::acos(game::kPlayerAttackArcCos);
+        const float outerR = player.attackRange * kTileSize;
+        const float innerR = std::max(4.0f, player.radius * kTileSize + 2.0f);
+        constexpr int kArcSegments = 8;
+        Color arcColor = (player.hp >= player.maxHp && player.maxHp > 0) ? Color{170, 240, 255, 220}
+                                                                         : Color{230, 240, 255, 210};
+        for (int i = 0; i < kArcSegments; ++i) {
+            float t0 = -halfArc + (2.0f * halfArc * static_cast<float>(i)) / static_cast<float>(kArcSegments);
+            float t1 = -halfArc + (2.0f * halfArc * static_cast<float>(i + 1)) / static_cast<float>(kArcSegments);
+            float a0 = baseAngle + t0;
+            float a1 = baseAngle + t1;
+            Vector2 o0 = {static_cast<float>(px) + std::cos(a0) * outerR,
+                          static_cast<float>(py) + std::sin(a0) * outerR};
+            Vector2 o1 = {static_cast<float>(px) + std::cos(a1) * outerR,
+                          static_cast<float>(py) + std::sin(a1) * outerR};
+            Vector2 i0 = {static_cast<float>(px) + std::cos(a0) * innerR,
+                          static_cast<float>(py) + std::sin(a0) * innerR};
+            Vector2 i1 = {static_cast<float>(px) + std::cos(a1) * innerR,
+                          static_cast<float>(py) + std::sin(a1) * innerR};
+            DrawLineV(o0, o1, arcColor);
+            DrawLineV(i0, o0, Color{arcColor.r, arcColor.g, arcColor.b, 90});
+            if (i == kArcSegments - 1) {
+                DrawLineV(i1, o1, Color{arcColor.r, arcColor.g, arcColor.b, 90});
+            }
+        }
     }
-    Color bodyColor = player.hurtFlashTicks > 0 ? RED : SKYBLUE;
+
+    if (player.parryFlashTicks > 0) {
+        float t = 1.0f - static_cast<float>(player.parryFlashTicks) / static_cast<float>(game::kParryFlashTicks);
+        DrawCircleLines(px, py, (player.radius + 0.25f + t * 0.55f) * kTileSize, GOLD);
+    }
+
+    Color bodyColor = SKYBLUE;
+    if (player.hp <= 0) {
+        bodyColor = DARKGRAY;
+    } else if (player.hurtFlashTicks > 0) {
+        bodyColor = RED;
+    } else if (player.invulnTicks > 0 && (player.invulnTicks / 3) % 2 == 0) {
+        bodyColor = Color{110, 165, 220, 160};
+    }
     int r = static_cast<int>(player.radius * kTileSize);
     DrawCircle(px, py, static_cast<float>(r), bodyColor);
 
-    auto [dx, dy] = game::DirectionDelta(player.facing);
+    if (player.parryTicks > 0 || player.guarding) {
+        Color shieldCol = player.parryTicks > 0 ? GOLD
+                                                : (player.guardFlashTicks > 0 ? WHITE : Color{130, 200, 255, 255});
+        int sx = px + dx * (r + 2);
+        int sy = py + dy * (r + 2);
+        if (dx != 0) {
+            DrawRectangle(sx - 1, sy - 5, 3, 11, shieldCol);
+        } else {
+            DrawRectangle(sx - 5, sy - 1, 11, 3, shieldCol);
+        }
+    }
+
     int eyeX = px + dx * (r - 1);
     int eyeY = py + dy * (r - 1);
     DrawRectangle(eyeX - 1, eyeY - 1, 3, 3, WHITE);
+}
+
+void DrawProjectileSprite(const game::Projectile& proj, int originY) {
+    int px = static_cast<int>(std::lround(proj.x * kTileSize));
+    int py = originY + static_cast<int>(std::lround(proj.y * kTileSize));
+    float pr = std::max(2.0f, proj.radius * kTileSize);
+    if (proj.kind == game::ProjectileKind::SwordBeam) {
+        DrawCircle(px, py, pr, Color{160, 245, 255, 255});
+        DrawCircleLines(px, py, pr + 1.0f, WHITE);
+        return;
+    }
+    Color col = proj.reflected ? GOLD : Color{255, 110, 80, 255};
+    Color core = proj.reflected ? WHITE : Color{255, 220, 140, 255};
+    DrawCircle(px, py, pr, col);
+    DrawCircle(px, py, std::max(1.0f, pr * 0.5f), core);
 }
 
 void DrawHud(const game::World& world, int width) {
@@ -389,6 +456,8 @@ int main() {
         gameInput.moveX = input.moveX;
         gameInput.moveY = input.moveY;
         gameInput.attack = input.IsPressed(framework::Button::Action);
+        gameInput.guard = input.IsDown(framework::Button::Secondary);
+        gameInput.guardPressed = input.IsPressed(framework::Button::Secondary);
         world.Step(gameInput);
     };
 
@@ -454,6 +523,10 @@ int main() {
                     int fillW = (barW * enemy.hp) / enemy.maxHp;
                     DrawRectangle(barX, barY, fillW, barH, GREEN);
                 }
+            }
+
+            for (const game::Projectile& proj : world.Projectiles()) {
+                DrawProjectileSprite(proj, kHudHeight);
             }
         }
         EndScissorMode();
