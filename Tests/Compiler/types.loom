@@ -1,8 +1,9 @@
 // 타입을 적은 변수. 컴파일 타임에 맞는 것이 확실하면 검사를 안 내고, 모르면 CHECK 를 낸다
+var Any(var x) { return x; }
 int a = 1 + 2;
 float f = 1;
 f = f / 2;
-var v = a * 2;
+var v = Any(a * 2);
 int b = v;
 float g = a;
 return g;
@@ -15,3 +16,20 @@ int b = 1;
 b += 0.5;
 bool c = 1 < 2;
 return c;
+---
+// var 는 초기값의 타입으로 정해지고(C# 의 타입 추론) 그 뒤로는 타입을 적은 변수와 같다
+var count = 0;
+var name = "slime";
+var ratio = count / 2.0;
+count = 0.5;
+name = 3;
+ratio = count;
+return ratio;
+---
+// 초기값의 타입을 모르면(var 를 돌려주는 함수) 정해지지 않아 아무 값이나 받는다. nil 로는 정하지 않는다
+var Any(var x) { return x; }
+var loose = Any(1);
+loose = "문자열";
+var empty = nil;
+empty = 1;
+return empty;

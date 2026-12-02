@@ -41,7 +41,8 @@ bool x = true; bool y = false;
 x = y && x;
 return x;
 ---
-// && 의 오른쪽이 bool 인지 컴파일 타임에 모르면 CHECK 를 낸다
-var v = true;
+// && 의 오른쪽이 bool 인지 컴파일 타임에 모르면(var 를 돌려주는 함수) CHECK 를 낸다
+var Any(var x) { return x; }
+var v = Any(true);
 bool r = false || v;
 return r;

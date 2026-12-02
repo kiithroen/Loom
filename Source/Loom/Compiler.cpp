@@ -541,7 +541,16 @@ private:
     // 그래서 초기값 안에서는 자기 이름이 안 보인다(int x = x; 는 오류)
     void VarStatement(const Stmt& s) {
         CheckNewName(s.name);
-        Local local{s.name.text, Allocate(s.name), DeclaredType(s.token.kind), depth_};
+        StaticType declared = DeclaredType(s.token.kind);
+        // var 는 초기값의 컴파일 타임 타입으로 정한다(C# 의 타입 추론). 그 뒤로는 타입을 적은 변수와 같다.
+        // 초기값의 타입을 모르거나(var 를 돌려주는 함수) nil 이면 정하지 않고 아무 값이나 받는다
+        if (s.token.kind == TokenKind::KwVar && s.value) {
+            StaticType inferred = TypeOf(*s.value);
+            if (inferred != StaticType::Nil) {
+                declared = inferred;
+            }
+        }
+        Local local{s.name.text, Allocate(s.name), declared, depth_};
         if (s.value) {
             Store(local, *s.value);
         } else {
