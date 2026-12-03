@@ -11,6 +11,7 @@ void World::PerformPlayerAttack() {
     player_.attackVisualTicks = kPlayerAttackVisualTicks;
     player_.attackSerial++;
     EmitSfx(SfxId::SwordSwing);
+    NotifyRelics("PlayerAttack");
 
     const bool counter = player_.parryCounterTicks > 0;
     if (counter) {

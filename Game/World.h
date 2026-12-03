@@ -22,7 +22,8 @@ inline constexpr int kTickRate = 60;
 inline constexpr int kMapWidth = kRoomWidth;
 inline constexpr int kMapHeight = kRoomHeight;
 inline constexpr int kRoomSlideTicks = 20;
-inline constexpr size_t kMaxRelicSlots = 5;
+inline constexpr size_t kMaxRelicSlots = 6;
+inline constexpr int kMaxFloors = 3;
 
 inline constexpr int kPlayerAttackCooldownTicks = 24;
 inline constexpr int kPlayerAttackVisualTicks = 10;
@@ -168,9 +169,13 @@ struct Player {
     int skillVisualTicks = 0;
 
     bool flagSpikeImmune = false;
+    bool flagWaterImmune = false;
+    bool flagLavaImmune = false;
     int modEnemySpikeDamageBonus = 0;
     float modKnockbackScaleBonus = 0.0f;
     int modWallSlamDamageBonus = 0;
+    float modRollCooldownScale = 0.0f;
+    float modSkillCooldownScale = 0.0f;
 
     int rollDurationTicks = kRollDurationTicks;
     int rollIFrameTicks = kRollIFrameTicks;
@@ -288,6 +293,21 @@ struct RelicPedestal {
     bool taken = false;
 };
 
+struct SkillPedestal {
+    int roomIndex = -1;
+    int tx = 0;
+    int ty = 0;
+    std::string skillId;
+    bool taken = false;
+};
+
+struct FloorStairs {
+    int roomIndex = -1;
+    int tx = 0;
+    int ty = 0;
+    bool active = false;
+};
+
 struct HeartPickup {
     int roomIndex = -1;
     float x = 0.0f;
@@ -357,9 +377,14 @@ public:
     bool EquipSkill(std::string_view skillId);
     const CombatConfig& Combat() const { return data_.combat; }
     const std::vector<RelicPedestal>& Pedestals() const { return pedestals_; }
+    const std::vector<SkillPedestal>& SkillPedestals() const { return skillPedestals_; }
+    const FloorStairs& Stairs() const { return stairs_; }
+    int FloorNumber() const { return floorNumber_; }
+    bool IsNearStairs() const;
     const std::vector<HeartPickup>& HeartPickups() const { return heartPickups_; }
     const RelicPedestal* PedestalAt(int roomIndex, int tx, int ty) const;
     const RelicPedestal* NearbyPedestal() const;
+    const SkillPedestal* NearbySkillPedestal() const;
 
     const Player& PlayerState() const { return player_; }
     const std::vector<Enemy>& Enemies() const { return enemies_; }
@@ -390,6 +415,11 @@ private:
     void PopulatePedestals();
     void RefreshPedestals();
     bool TryPickupNearbyRelic();
+    bool TryPickupNearbySkill();
+    bool TryUseStairs();
+    void AdvanceToNextFloor();
+    void OnBossFloorCleared();
+    void UpdateHazardTiles();
     void ApplyCurrentRoomSpawn();
     void SpawnGameMode();
     void NotifyGameMode(std::string_view eventName);
@@ -435,6 +465,7 @@ private:
     int skillInstance_ = -1;
     RoomTemplateSet roomTemplates_;
     DungeonFloor floor_;
+    int floorNumber_ = 1;
     uint64_t seed_ = 1;
     int currentRoomIndex_ = 0;
     RoomTransition transition_{};
@@ -442,6 +473,8 @@ private:
     RunState runState_ = RunState::Playing;
     int runEndTicks_ = 0;
     std::vector<RelicPedestal> pedestals_;
+    std::vector<SkillPedestal> skillPedestals_;
+    FloorStairs stairs_{};
     std::vector<HeartPickup> heartPickups_;
     bool roomDamaged_ = false;
     std::array<int, kRoomWidth * kRoomHeight> playerDistField_{};

@@ -15,11 +15,11 @@
     },
     {
       "name": "PlayerFlag",
-      "members": { "SpikeImmune": 0 }
+      "members": { "SpikeImmune": 0, "WaterImmune": 1, "LavaImmune": 2 }
     },
     {
       "name": "PlayerMod",
-      "members": { "EnemySpikeDamageBonus": 0, "KnockbackScaleBonus": 1, "WallSlamDamageBonus": 2 }
+      "members": { "EnemySpikeDamageBonus": 0, "KnockbackScaleBonus": 1, "WallSlamDamageBonus": 2, "RollCooldownScale": 3, "SkillCooldownScale": 4 }
     }
   ],
   "functions": [
@@ -824,6 +824,36 @@
       "formatParam": -1
     },
     {
+      "name": "FloorNumber",
+      "params": [],
+      "variadic": false,
+      "returns": "int",
+      "waits": false,
+      "property": false,
+      "objectMember": false,
+      "formatParam": -1
+    },
+    {
+      "name": "FireRing",
+      "params": ["int", "float", "int", "float"],
+      "variadic": false,
+      "returns": null,
+      "waits": false,
+      "property": false,
+      "objectMember": false,
+      "formatParam": -1
+    },
+    {
+      "name": "TeleportNearPlayer",
+      "params": ["float", "float"],
+      "variadic": false,
+      "returns": "bool",
+      "waits": false,
+      "property": false,
+      "objectMember": false,
+      "formatParam": -1
+    },
+    {
       "name": "SpawnEnemy",
       "params": ["string", "vec2"],
       "variadic": false,
@@ -946,6 +976,16 @@
     {
       "name": "PlayerFacing",
       "params": [],
+      "variadic": false,
+      "returns": "vec2",
+      "waits": false,
+      "property": false,
+      "objectMember": false,
+      "formatParam": -1
+    },
+    {
+      "name": "RotateVec2",
+      "params": ["vec2", "float"],
       "variadic": false,
       "returns": "vec2",
       "waits": false,

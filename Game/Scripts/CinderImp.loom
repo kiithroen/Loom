@@ -1,0 +1,56 @@
+// 3층 기습 적(잿불 임프): 플레이어 근처로 순간이동해 근접 베기 또는 화염구를 날린다
+script CinderImp : Mob
+{
+    float _chaseSpeed = 3.0;
+    float _shotSpeed = 6.2;
+
+    initial state Chase
+    {
+        enter
+        {
+            wait 0.45s;
+            if (TeleportNearPlayer(2.0, 4.0))
+            {
+                go Ambush;
+            }
+            for (int i = 0; i < 20; i++)
+            {
+                MoveTowardPlayer(_chaseSpeed);
+                if (Distance(self.Pos, PlayerPos()) <= 1.6)
+                {
+                    StopMove();
+                    go Ambush;
+                }
+                wait 1;
+            }
+            StopMove();
+            Telegraph(0.4s);
+            FireProjectile(PlayerPos() - self.Pos, _shotSpeed, 1);
+            wait 0.45s;
+            go Chase;
+        }
+
+        exit
+        {
+            StopMove();
+        }
+    }
+
+    state Ambush
+    {
+        enter
+        {
+            Telegraph(0.38s);
+            if (Distance(self.Pos, PlayerPos()) <= 1.85)
+            {
+                MeleeAttack(1.85, 1, false);
+            }
+            else
+            {
+                FireProjectile(PlayerPos() - self.Pos, _shotSpeed, 1);
+            }
+            wait 0.55s;
+            go Chase;
+        }
+    }
+}

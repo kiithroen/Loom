@@ -10,7 +10,7 @@
 
 namespace game {
 
-enum class BgmTrack : uint8_t { None, Dungeon, Boss };
+enum class BgmTrack : uint8_t { None, Dungeon, DungeonFloor2, DungeonFloor3, Boss };
 
 // raylib Wave/Sound/AudioStream 기반 프로시저럴 칩튠 신디사이저
 class AudioSystem {
@@ -39,6 +39,8 @@ private:
     std::array<bool, kSfxCount> sfxLoaded_{};
 
     std::vector<int16_t> dungeonBgmPcm_;
+    std::vector<int16_t> dungeon2BgmPcm_;
+    std::vector<int16_t> dungeon3BgmPcm_;
     std::vector<int16_t> bossBgmPcm_;
     std::vector<int16_t> streamChunk_;
 

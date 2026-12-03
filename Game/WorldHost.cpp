@@ -298,7 +298,7 @@ void World::RegisterHost() {
         const size_t count = room.enemySpawns.size();
         const bool isDeep = room.depth >= 3 || room.rewardCombat;
         std::string_view tier = (room.depth <= 1) ? "early" : (isDeep ? "deep" : "mid");
-        std::vector<std::string> chosen = data_.PickEncounter(tier, count, variant);
+        std::vector<std::string> chosen = data_.PickEncounter(floor_.floorNumber, tier, count, variant);
 
         std::vector<int> knightIndices;
         std::vector<int> archerIndices;
@@ -409,10 +409,12 @@ void World::RegisterHost() {
         if (currentRoomIndex_ < 0 || static_cast<size_t>(currentRoomIndex_) >= floor_.rooms.size()) {
             return;
         }
+        const char* bossId =
+            floor_.floorNumber == 1 ? "CryptGuardian" : (floor_.floorNumber == 2 ? "MireHydra" : "AbyssalLord");
         const DungeonRoom& room = floor_.rooms[static_cast<size_t>(currentRoomIndex_)];
         if (room.bossSpawns.empty()) {
             EnemySpawnDesc desc;
-            desc.defId = "CryptGuardian";
+            desc.defId = bossId;
             desc.x = static_cast<float>(kRoomWidth) * 0.5f;
             desc.y = static_cast<float>(kRoomHeight) * 0.35f;
             SpawnEnemy(desc);
@@ -420,7 +422,7 @@ void World::RegisterHost() {
         }
         for (const TileCoord& pos : room.bossSpawns) {
             EnemySpawnDesc desc;
-            desc.defId = "CryptGuardian";
+            desc.defId = bossId;
             desc.x = static_cast<float>(pos.x) + 0.5f;
             desc.y = static_cast<float>(pos.y) + 0.5f;
             SpawnEnemy(desc);
@@ -478,11 +480,80 @@ void World::RegisterHost() {
 
     host.Bind("MarkFloorCleared", [this]() {
         if (runState_ == RunState::Playing) {
-            runState_ = RunState::Victory;
-            runEndTicks_ = 0;
-            logs_.push_back("Floor 1 cleared!");
-            EmitSfx(SfxId::Victory);
+            OnBossFloorCleared();
         }
+    });
+
+    host.Bind("FloorNumber", [this]() -> int64_t { return floorNumber_; });
+
+    host.Bind("FireRing",
+              [this](loom::HostSelf self, int64_t count, double speed, int64_t damage, double angleOffsetDeg) {
+                  Enemy* enemy = FindEnemyByInstance(self.id);
+                  if (!enemy || enemy->dead || enemy->stunTicks > 0 || count <= 0 || speed <= 0.0 || damage <= 0) {
+                      return;
+                  }
+                  const float stepRad = (2.0f * 3.14159265f) / static_cast<float>(count);
+                  const float baseRad = static_cast<float>(angleOffsetDeg) * (3.14159265f / 180.0f);
+                  for (int64_t i = 0; i < count; ++i) {
+                      float angle = baseRad + stepRad * static_cast<float>(i);
+                      float nx = std::cos(angle);
+                      float ny = std::sin(angle);
+                      float spawnX = enemy->x + nx * (enemy->radius + 0.18f);
+                      float spawnY = enemy->y + ny * (enemy->radius + 0.18f);
+                      if (CollidesCircleWithMap(spawnX, spawnY, 0.16f, true)) {
+                          spawnX = enemy->x;
+                          spawnY = enemy->y;
+                      }
+                      ProjectileSpawnDesc desc;
+                      desc.faction = ProjectileFaction::Enemy;
+                      desc.kind = ProjectileKind::Arrow;
+                      desc.x = spawnX;
+                      desc.y = spawnY;
+                      desc.dirX = nx;
+                      desc.dirY = ny;
+                      desc.speed = static_cast<float>(speed);
+                      desc.damage = static_cast<int>(damage);
+                      desc.sourceEnemyInstance = self.id;
+                      SpawnProjectile(desc);
+                  }
+                  EmitSfx(SfxId::EnemyShoot);
+              });
+
+    host.Bind("TeleportNearPlayer", [this](loom::HostSelf self, double minDist, double maxDist) -> bool {
+        Enemy* enemy = FindEnemyByInstance(self.id);
+        if (!enemy || enemy->dead || enemy->stunTicks > 0) {
+            return false;
+        }
+        const EnemyDef* edef = data_.FindEnemy(enemy->defId);
+        const bool allowLava = edef && edef->ignoresLava;
+        const DungeonRoom& room = CurrentRoom();
+        std::vector<TileCoord> candidates;
+        for (int ty = 1; ty < kRoomHeight - 1; ++ty) {
+            for (int tx = 1; tx < kRoomWidth - 1; ++tx) {
+                TileKind t = room.TileAt(tx, ty);
+                if (t != TileKind::Floor && t != TileKind::Water && !(allowLava && t == TileKind::Lava)) {
+                    continue;
+                }
+                float cx = static_cast<float>(tx) + 0.5f;
+                float cy = static_cast<float>(ty) + 0.5f;
+                float d = Distance(cx, cy, player_.x, player_.y);
+                if (d >= static_cast<float>(minDist) && d <= static_cast<float>(maxDist) &&
+                    !CollidesCircleWithMap(cx, cy, enemy->radius, true)) {
+                    candidates.push_back({tx, ty});
+                }
+            }
+        }
+        if (candidates.empty()) {
+            return false;
+        }
+        size_t pick = static_cast<size_t>(random_->Next() % candidates.size());
+        const TileCoord& chosen = candidates[pick];
+        enemy->x = static_cast<float>(chosen.x) + 0.5f;
+        enemy->y = static_cast<float>(chosen.y) + 0.5f;
+        enemy->hasMoveTarget = false;
+        enemy->chaseVx = 0.0f;
+        enemy->chaseVy = 0.0f;
+        return true;
     });
 
     static_assert(static_cast<int>(RoomType::Start) == 0);
@@ -581,12 +652,20 @@ void World::RegisterHost() {
         return GrantRelic(id);
     });
 
-    host.Enum("PlayerFlag", {{"SpikeImmune", 0}});
-    host.Enum("PlayerMod", {{"EnemySpikeDamageBonus", 0}, {"KnockbackScaleBonus", 1}, {"WallSlamDamageBonus", 2}});
+    host.Enum("PlayerFlag", {{"SpikeImmune", 0}, {"WaterImmune", 1}, {"LavaImmune", 2}});
+    host.Enum("PlayerMod", {{"EnemySpikeDamageBonus", 0},
+                            {"KnockbackScaleBonus", 1},
+                            {"WallSlamDamageBonus", 2},
+                            {"RollCooldownScale", 3},
+                            {"SkillCooldownScale", 4}});
 
     host.Bind("SetPlayerFlag", [this](int64_t flag, bool enabled) {
         if (flag == 0) {
             player_.flagSpikeImmune = enabled;
+        } else if (flag == 1) {
+            player_.flagWaterImmune = enabled;
+        } else if (flag == 2) {
+            player_.flagLavaImmune = enabled;
         }
     });
 
@@ -597,12 +676,23 @@ void World::RegisterHost() {
             player_.modKnockbackScaleBonus += static_cast<float>(delta);
         } else if (mod == 2) {
             player_.modWallSlamDamageBonus += static_cast<int>(std::lround(delta));
+        } else if (mod == 3) {
+            player_.modRollCooldownScale += static_cast<float>(delta);
+        } else if (mod == 4) {
+            player_.modSkillCooldownScale += static_cast<float>(delta);
         }
     });
 
     host.Bind("PlayerFacing", [this]() -> loom::Vec2 {
         auto [fx, fy] = DirectionDelta(player_.facing);
         return {static_cast<float>(fx), static_cast<float>(fy)};
+    });
+
+    host.Bind("RotateVec2", [](loom::Vec2 v, double deg) -> loom::Vec2 {
+        float rad = static_cast<float>(deg) * (3.14159265f / 180.0f);
+        float c = std::cos(rad);
+        float s = std::sin(rad);
+        return {v.x * c - v.y * s, v.x * s + v.y * c};
     });
 
     host.Bind("HealPlayer", [this](int64_t amount) {

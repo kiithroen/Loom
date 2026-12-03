@@ -1,8 +1,20 @@
 [
-  { "tier": "early", "slots": 2, "variants": [["Slime", "Slime"], ["Slime", "SkeletonArcher"]] },
-  { "tier": "early", "slots": 3, "variants": [["Slime", "Slime", "SkeletonArcher"]] },
-  { "tier": "mid", "slots": 2, "variants": [["SkeletonKnight", "SkeletonArcher"], ["Slime", "SkeletonKnight"]] },
-  { "tier": "mid", "slots": 3, "variants": [["Slime", "SkeletonArcher", "SkeletonKnight"], ["Slime", "Slime", "SkeletonKnight"]] },
-  { "tier": "deep", "slots": 2, "variants": [["SkeletonKnight", "SkeletonArcher"], ["SkeletonKnight", "SkeletonKnight"]] },
-  { "tier": "deep", "slots": 3, "variants": [["SkeletonKnight", "SkeletonArcher", "SkeletonArcher"], ["SkeletonKnight", "SkeletonKnight", "SkeletonArcher"]] }
+  { "floor": 1, "tier": "early", "slots": 2, "variants": [["Slime", "Slime"], ["Slime", "SkeletonArcher"]] },
+  { "floor": 1, "tier": "early", "slots": 3, "variants": [["Slime", "Slime", "SkeletonArcher"]] },
+  { "floor": 1, "tier": "mid", "slots": 2, "variants": [["SkeletonKnight", "SkeletonArcher"], ["Slime", "SkeletonKnight"]] },
+  { "floor": 1, "tier": "mid", "slots": 3, "variants": [["Slime", "SkeletonArcher", "SkeletonKnight"], ["Slime", "Slime", "SkeletonKnight"]] },
+  { "floor": 1, "tier": "deep", "slots": 2, "variants": [["SkeletonKnight", "SkeletonArcher"], ["SkeletonKnight", "SkeletonKnight"]] },
+  { "floor": 1, "tier": "deep", "slots": 3, "variants": [["SkeletonKnight", "SkeletonArcher", "SkeletonArcher"], ["SkeletonKnight", "SkeletonKnight", "SkeletonArcher"]] },
+  { "floor": 2, "tier": "early", "slots": 2, "variants": [["BogToad", "BogToad"], ["BogToad", "SporeMage"]] },
+  { "floor": 2, "tier": "early", "slots": 3, "variants": [["BogToad", "BogToad", "SporeMage"]] },
+  { "floor": 2, "tier": "mid", "slots": 2, "variants": [["BogToad", "SporeMage"], ["SkeletonKnight", "SporeMage"]] },
+  { "floor": 2, "tier": "mid", "slots": 3, "variants": [["BogToad", "SporeMage", "SkeletonKnight"], ["BogToad", "BogToad", "SporeMage"]] },
+  { "floor": 2, "tier": "deep", "slots": 2, "variants": [["SporeMage", "SkeletonKnight"], ["BogToad", "SporeMage"]] },
+  { "floor": 2, "tier": "deep", "slots": 3, "variants": [["BogToad", "SporeMage", "SporeMage"], ["SkeletonKnight", "BogToad", "SporeMage"]] },
+  { "floor": 3, "tier": "early", "slots": 2, "variants": [["CinderImp", "CinderImp"], ["CinderImp", "SkeletonArcher"]] },
+  { "floor": 3, "tier": "early", "slots": 3, "variants": [["CinderImp", "CinderImp", "SporeMage"]] },
+  { "floor": 3, "tier": "mid", "slots": 2, "variants": [["AbyssalWarden", "CinderImp"], ["AbyssalWarden", "SporeMage"]] },
+  { "floor": 3, "tier": "mid", "slots": 3, "variants": [["CinderImp", "CinderImp", "AbyssalWarden"], ["AbyssalWarden", "SporeMage", "CinderImp"]] },
+  { "floor": 3, "tier": "deep", "slots": 2, "variants": [["AbyssalWarden", "AbyssalWarden"], ["AbyssalWarden", "CinderImp"]] },
+  { "floor": 3, "tier": "deep", "slots": 3, "variants": [["AbyssalWarden", "CinderImp", "CinderImp"], ["AbyssalWarden", "AbyssalWarden", "CinderImp"]] }
 ]

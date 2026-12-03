@@ -18,7 +18,9 @@ enum class Direction : uint8_t { North = 0, South = 1, West = 2, East = 3 };
 
 enum class RoomType : uint8_t { Start, Combat, Treasure, Boss };
 
-enum class TileKind : uint8_t { Floor, Wall, Pillar, Door, Spike };
+enum class FloorTheme : uint8_t { Crypt = 0, Cavern = 1, Sanctum = 2 };
+
+enum class TileKind : uint8_t { Floor, Wall, Pillar, Door, Spike, Water, Lava };
 
 struct TileCoord {
     int x = 0;
@@ -28,6 +30,7 @@ struct TileCoord {
 struct RoomTemplate {
     std::string name;
     RoomType type = RoomType::Combat;
+    int floorMask = 0;  // 0 = 전 층 공용, bit 0/1/2 = 1/2/3층
     std::array<TileKind, kRoomWidth * kRoomHeight> tiles{};
     bool hasPlayerSpawn = false;
     float playerSpawnX = 10.0f;
@@ -88,6 +91,8 @@ struct DungeonRoom {
 
 struct DungeonFloor {
     uint64_t seed = 0;
+    int floorNumber = 1;
+    FloorTheme theme = FloorTheme::Crypt;
     std::vector<DungeonRoom> rooms;
     int startRoom = 0;
     int treasureRoom = -1;
@@ -103,7 +108,7 @@ Direction Opposite(Direction dir);
 std::pair<int, int> DirectionDelta(Direction dir);
 std::string_view RoomTypeName(RoomType type);
 
-DungeonFloor GenerateDungeonFloor(uint64_t seed, const RoomTemplateSet& templates);
+DungeonFloor GenerateDungeonFloor(uint64_t seed, const RoomTemplateSet& templates, int floorNumber = 1);
 void ApplyTemplatesToFloor(DungeonFloor& floor, const RoomTemplateSet& templates);
 
 }  // namespace game

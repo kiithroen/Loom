@@ -245,6 +245,30 @@ bool ParseSpriteStyle(std::string_view s, EnemySpriteStyle& out) {
         out = EnemySpriteStyle::Boss;
         return true;
     }
+    if (s == "bog_toad") {
+        out = EnemySpriteStyle::BogToad;
+        return true;
+    }
+    if (s == "spore_mage") {
+        out = EnemySpriteStyle::SporeMage;
+        return true;
+    }
+    if (s == "cinder_imp") {
+        out = EnemySpriteStyle::CinderImp;
+        return true;
+    }
+    if (s == "abyssal_warden") {
+        out = EnemySpriteStyle::AbyssalWarden;
+        return true;
+    }
+    if (s == "mire_hydra") {
+        out = EnemySpriteStyle::MireHydra;
+        return true;
+    }
+    if (s == "abyssal_lord") {
+        out = EnemySpriteStyle::AbyssalLord;
+        return true;
+    }
     return false;
 }
 
@@ -276,6 +300,10 @@ bool ParseEnemiesJson(std::string_view json, std::vector<EnemyDef>& out, std::st
                         if (!p.ParseFloat(def.radius, error)) return false;
                     } else if (key == "isBoss") {
                         if (!p.ParseBool(def.isBoss, error)) return false;
+                    } else if (key == "ignoresWater") {
+                        if (!p.ParseBool(def.ignoresWater, error)) return false;
+                    } else if (key == "ignoresLava") {
+                        if (!p.ParseBool(def.ignoresLava, error)) return false;
                     } else if (key == "spriteRow") {
                         if (!p.ParseInt(def.spriteRow, error)) return false;
                     } else if (key == "spriteStyle") {
@@ -341,7 +369,9 @@ bool ParseEncountersJson(std::string_view json, std::vector<EncounterEntry>& out
                 while (true) {
                     std::string key;
                     if (!p.ParseString(key, error) || !p.Consume(':', error)) return false;
-                    if (key == "tier") {
+                    if (key == "floor") {
+                        if (!p.ParseInt(entry.floor, error)) return false;
+                    } else if (key == "tier") {
                         if (!p.ParseString(entry.tier, error)) return false;
                         hasTier = !entry.tier.empty();
                     } else if (key == "slots") {
@@ -697,19 +727,37 @@ bool ParseCombatJson(std::string_view json, CombatConfig& out, std::string& erro
 GameData GameData::BuiltinDefaults() {
     GameData d;
     d.enemies = {
-        {"Slime", "Slime", 3, 0.34f, false, 2, EnemySpriteStyle::Slime},
-        {"SkeletonArcher", "SkeletonArcher", 3, 0.35f, false, 3, EnemySpriteStyle::Archer},
-        {"SkeletonKnight", "SkeletonKnight", 5, 0.42f, false, 4, EnemySpriteStyle::Knight},
-        {"CryptGuardian", "CryptGuardian", 16, 0.58f, true, 5, EnemySpriteStyle::Boss},
-        {"Generic", "Enemy", 3, 0.38f, false, 2, EnemySpriteStyle::Generic},
+        {"Slime", "Slime", 3, 0.34f, false, false, false, 2, EnemySpriteStyle::Slime},
+        {"SkeletonArcher", "SkeletonArcher", 3, 0.35f, false, false, false, 3, EnemySpriteStyle::Archer},
+        {"SkeletonKnight", "SkeletonKnight", 5, 0.42f, false, false, false, 4, EnemySpriteStyle::Knight},
+        {"CryptGuardian", "CryptGuardian", 16, 0.58f, true, false, false, 5, EnemySpriteStyle::Boss},
+        {"Generic", "Enemy", 3, 0.38f, false, false, false, 2, EnemySpriteStyle::Generic},
+        {"BogToad", "BogToad", 4, 0.36f, false, true, false, 12, EnemySpriteStyle::BogToad},
+        {"SporeMage", "SporeMage", 4, 0.35f, false, true, false, 12, EnemySpriteStyle::SporeMage},
+        {"CinderImp", "CinderImp", 4, 0.33f, false, false, true, 13, EnemySpriteStyle::CinderImp},
+        {"AbyssalWarden", "AbyssalWarden", 6, 0.44f, false, false, true, 13, EnemySpriteStyle::AbyssalWarden},
+        {"MireHydra", "MireHydra", 22, 0.60f, true, true, false, 14, EnemySpriteStyle::MireHydra},
+        {"AbyssalLord", "AbyssalLord", 28, 0.60f, true, false, true, 14, EnemySpriteStyle::AbyssalLord},
     };
     d.encounters = {
-        {"early", 2, {{"Slime", "Slime"}, {"Slime", "SkeletonArcher"}}},
-        {"early", 3, {{"Slime", "Slime", "SkeletonArcher"}}},
-        {"mid", 2, {{"SkeletonKnight", "SkeletonArcher"}, {"Slime", "SkeletonKnight"}}},
-        {"mid", 3, {{"Slime", "SkeletonArcher", "SkeletonKnight"}, {"Slime", "Slime", "SkeletonKnight"}}},
-        {"deep", 2, {{"SkeletonKnight", "SkeletonArcher"}, {"SkeletonKnight", "SkeletonKnight"}}},
-        {"deep", 3, {{"SkeletonKnight", "SkeletonArcher", "SkeletonArcher"}, {"SkeletonKnight", "SkeletonKnight", "SkeletonArcher"}}},
+        {1, "early", 2, {{"Slime", "Slime"}, {"Slime", "SkeletonArcher"}}},
+        {1, "early", 3, {{"Slime", "Slime", "SkeletonArcher"}}},
+        {1, "mid", 2, {{"SkeletonKnight", "SkeletonArcher"}, {"Slime", "SkeletonKnight"}}},
+        {1, "mid", 3, {{"Slime", "SkeletonArcher", "SkeletonKnight"}, {"Slime", "Slime", "SkeletonKnight"}}},
+        {1, "deep", 2, {{"SkeletonKnight", "SkeletonArcher"}, {"SkeletonKnight", "SkeletonKnight"}}},
+        {1, "deep", 3, {{"SkeletonKnight", "SkeletonArcher", "SkeletonArcher"}, {"SkeletonKnight", "SkeletonKnight", "SkeletonArcher"}}},
+        {2, "early", 2, {{"BogToad", "BogToad"}, {"BogToad", "SporeMage"}}},
+        {2, "early", 3, {{"BogToad", "BogToad", "SporeMage"}}},
+        {2, "mid", 2, {{"BogToad", "SporeMage"}, {"SkeletonKnight", "SporeMage"}}},
+        {2, "mid", 3, {{"BogToad", "SporeMage", "SkeletonKnight"}, {"BogToad", "BogToad", "SporeMage"}}},
+        {2, "deep", 2, {{"SporeMage", "SkeletonKnight"}, {"BogToad", "SporeMage"}}},
+        {2, "deep", 3, {{"BogToad", "SporeMage", "SporeMage"}, {"SkeletonKnight", "BogToad", "SporeMage"}}},
+        {3, "early", 2, {{"CinderImp", "CinderImp"}, {"CinderImp", "SkeletonArcher"}}},
+        {3, "early", 3, {{"CinderImp", "CinderImp", "SporeMage"}}},
+        {3, "mid", 2, {{"AbyssalWarden", "CinderImp"}, {"AbyssalWarden", "SporeMage"}}},
+        {3, "mid", 3, {{"CinderImp", "CinderImp", "AbyssalWarden"}, {"AbyssalWarden", "SporeMage", "CinderImp"}}},
+        {3, "deep", 2, {{"AbyssalWarden", "AbyssalWarden"}, {"AbyssalWarden", "CinderImp"}}},
+        {3, "deep", 3, {{"AbyssalWarden", "CinderImp", "CinderImp"}, {"AbyssalWarden", "AbyssalWarden", "CinderImp"}}},
     };
     d.relics = {
         {"HeartVessel", "Heart Vessel", "red", 0, 1, 1, 0, 1.0f, 0, 0, ""},
@@ -717,6 +765,10 @@ GameData GameData::BuiltinDefaults() {
         {"SwiftBoots", "Swift Boots", "green", 2, 0, 0, 0, 1.15f, 0, 0, ""},
         {"AegisCrest", "Aegis Crest", "gold", 3, 0, 0, 0, 1.0f, 3, 1, ""},
         {"VampiricFang", "Vampiric Fang", "purple", 4, 0, 0, 0, 1.0f, 0, 0, "RelicVampiricFang"},
+        {"TideStrider", "Tide Strider", "cyan", 5, 0, 0, 0, 1.0f, 0, 0, "RelicTideStrider"},
+        {"EmberWard", "Ember Ward", "red", 6, 0, 0, 0, 1.0f, 0, 0, "RelicEmberWard"},
+        {"ChronoCharm", "Chrono Charm", "gold", 7, 0, 0, 0, 1.0f, 0, 0, "RelicChronoCharm"},
+        {"TempestRing", "Tempest Ring", "cyan", 8, 0, 0, 0, 1.0f, 0, 0, "RelicTempestRing"},
         {"PrismShield", "Prism Shield", "cyan", 10, 0, 0, 0, 1.0f, 0, 0, "RelicPrismShield"},
         {"ShockBuckler", "Shock Buckler", "gold", 11, 0, 0, 0, 1.0f, 0, 0, "RelicShockBuckler"},
         {"IronBoots", "Iron Boots", "bone", 12, 0, 0, 0, 1.0f, 0, 0, "RelicIronBoots"},
@@ -726,6 +778,7 @@ GameData GameData::BuiltinDefaults() {
     d.skills = {
         {"WhirlwindSlash", "Whirlwind Slash", "SkillWhirlwindSlash", 90},
         {"DashStrike", "Dash Strike", "SkillDashStrike", 120},
+        {"FlameWave", "Flame Wave", "SkillFlameWave", 90},
     };
     return d;
 }
@@ -824,9 +877,14 @@ const SkillDef* GameData::FindSkill(std::string_view id) const {
 }
 
 std::vector<std::string> GameData::PickEncounter(std::string_view tier, size_t slotCount, uint64_t variantSeed) const {
+    return PickEncounter(1, tier, slotCount, variantSeed);
+}
+
+std::vector<std::string> GameData::PickEncounter(int floor, std::string_view tier, size_t slotCount,
+                                                 uint64_t variantSeed) const {
     int targetSlots = slotCount <= 2 ? 2 : 3;
     for (const EncounterEntry& e : encounters) {
-        if (e.tier == tier && e.slots == targetSlots && !e.variants.empty()) {
+        if (e.floor == floor && e.tier == tier && e.slots == targetSlots && !e.variants.empty()) {
             const auto& chosen = e.variants[static_cast<size_t>(variantSeed % e.variants.size())];
             std::vector<std::string> result;
             result.reserve(slotCount);
@@ -835,6 +893,9 @@ std::vector<std::string> GameData::PickEncounter(std::string_view tier, size_t s
             }
             return result;
         }
+    }
+    if (floor != 1) {
+        return PickEncounter(1, tier, slotCount, variantSeed);
     }
     return std::vector<std::string>(slotCount, "Slime");
 }

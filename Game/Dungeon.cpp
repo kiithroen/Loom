@@ -45,19 +45,38 @@ std::string ToLowerAscii(std::string_view s) {
 std::optional<RoomType> ClassifyTemplateName(std::string_view name) {
     std::string file = std::filesystem::path(name).filename().string();
     std::string lower = ToLowerAscii(file);
-    if (lower.starts_with("start")) {
+    std::string_view view(lower);
+    if (view.starts_with("f2_") || view.starts_with("f3_")) {
+        view.remove_prefix(3);
+    }
+    if (view.starts_with("start")) {
         return RoomType::Start;
     }
-    if (lower.starts_with("combat")) {
+    if (view.starts_with("combat")) {
         return RoomType::Combat;
     }
-    if (lower.starts_with("treasure")) {
+    if (view.starts_with("treasure")) {
         return RoomType::Treasure;
     }
-    if (lower.starts_with("boss")) {
+    if (view.starts_with("boss")) {
         return RoomType::Boss;
     }
     return std::nullopt;
+}
+
+int ClassifyTemplateFloorMask(std::string_view name, RoomType type) {
+    std::string file = std::filesystem::path(name).filename().string();
+    std::string lower = ToLowerAscii(file);
+    if (lower.starts_with("f2_")) {
+        return 1 << 1;
+    }
+    if (lower.starts_with("f3_")) {
+        return 1 << 2;
+    }
+    if (type == RoomType::Combat || type == RoomType::Boss) {
+        return 1 << 0;
+    }
+    return 0;  // start, treasure 는 전 층 공용
 }
 
 bool IsDoorEntryTile(int tx, int ty) {
@@ -111,6 +130,7 @@ bool ParseRoomTemplate(std::string_view name, std::string_view text, RoomTemplat
     RoomTemplate parsed;
     parsed.name = std::string(name);
     parsed.type = *type;
+    parsed.floorMask = ClassifyTemplateFloorMask(name, *type);
 
     for (int ty = 0; ty < kRoomHeight; ++ty) {
         const std::string& line = lines[static_cast<size_t>(ty)];
@@ -142,6 +162,12 @@ bool ParseRoomTemplate(std::string_view name, std::string_view text, RoomTemplat
                 case '^':
                     tile = TileKind::Spike;
                     parsed.spikes.push_back({tx, ty});
+                    break;
+                case '~':
+                    tile = TileKind::Water;
+                    break;
+                case '*':
+                    tile = TileKind::Lava;
                     break;
                 case '@':
                     if (parsed.hasPlayerSpawn) {
@@ -285,9 +311,21 @@ void ComputeDepths(std::vector<DungeonRoom>& rooms, int startIndex) {
     }
 }
 
-const RoomTemplate& PickTemplate(const RoomTemplateSet& templates, RoomType type, uint64_t seed, int roomIndex) {
+const RoomTemplate& PickTemplate(const RoomTemplateSet& templates, RoomType type, uint64_t seed, int roomIndex,
+                                 int floorNumber = 1) {
     const std::vector<RoomTemplate>& list = templates.Templates(type);
+    const int floorBit = 1 << (std::clamp(floorNumber, 1, 3) - 1);
+    std::vector<const RoomTemplate*> filtered;
+    filtered.reserve(list.size());
+    for (const RoomTemplate& tpl : list) {
+        if (tpl.floorMask == 0 || (tpl.floorMask & floorBit) != 0) {
+            filtered.push_back(&tpl);
+        }
+    }
     DeterministicRng rng(seed ^ (static_cast<uint64_t>(roomIndex + 1) * 0x9E3779B97F4A7C15ULL));
+    if (!filtered.empty()) {
+        return *filtered[rng.NextIndex(filtered.size())];
+    }
     size_t idx = rng.NextIndex(list.size());
     return list[idx];
 }
@@ -525,12 +563,17 @@ bool DungeonRoom::IsWall(int tx, int ty) const {
     return tile == TileKind::Wall || tile == TileKind::Pillar;
 }
 
-DungeonFloor GenerateDungeonFloor(uint64_t seed, const RoomTemplateSet& templates) {
+DungeonFloor GenerateDungeonFloor(uint64_t seed, const RoomTemplateSet& templates, int floorNumber) {
+    floorNumber = std::clamp(floorNumber, 1, 3);
     DeterministicRng rng(seed);
-    const int targetCount = 7 + static_cast<int>(rng.NextIndex(3));  // 7..9개 방
+    const int baseRooms = floorNumber == 1 ? 7 : (floorNumber == 2 ? 8 : 9);
+    const int targetCount = baseRooms + static_cast<int>(rng.NextIndex(3));  // 1층 7~9, 2층 8~10, 3층 9~11
 
     DungeonFloor floor;
     floor.seed = seed;
+    floor.floorNumber = floorNumber;
+    floor.theme = floorNumber == 1 ? FloorTheme::Crypt
+                                   : (floorNumber == 2 ? FloorTheme::Cavern : FloorTheme::Sanctum);
     floor.rooms.reserve(static_cast<size_t>(targetCount) + 1);
 
     DungeonRoom start;
@@ -714,7 +757,7 @@ DungeonFloor GenerateDungeonFloor(uint64_t seed, const RoomTemplateSet& template
             r.cleared = false;
         }
         r.doorsLocked = false;
-        const RoomTemplate& tpl = PickTemplate(templates, r.type, seed, r.index);
+        const RoomTemplate& tpl = PickTemplate(templates, r.type, seed, r.index, floorNumber);
         ApplyTemplateAndDoors(r, tpl);
     }
 
@@ -762,7 +805,7 @@ void ApplyTemplatesToFloor(DungeonFloor& floor, const RoomTemplateSet& templates
         if (match && match->type == r.type) {
             ApplyTemplateAndDoors(r, *match);
         } else {
-            const RoomTemplate& picked = PickTemplate(templates, r.type, floor.seed, r.index);
+            const RoomTemplate& picked = PickTemplate(templates, r.type, floor.seed, r.index, floor.floorNumber);
             ApplyTemplateAndDoors(r, picked);
         }
     }

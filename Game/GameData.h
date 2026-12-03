@@ -20,6 +20,12 @@ enum class EnemySpriteStyle : uint8_t {
     Archer,
     Knight,
     Boss,
+    BogToad,
+    SporeMage,
+    CinderImp,
+    AbyssalWarden,
+    MireHydra,
+    AbyssalLord,
 };
 
 struct EnemyDef {
@@ -28,11 +34,14 @@ struct EnemyDef {
     int hp = 3;
     float radius = 0.38f;
     bool isBoss = false;
+    bool ignoresWater = false;
+    bool ignoresLava = false;
     int spriteRow = 2;
     EnemySpriteStyle spriteStyle = EnemySpriteStyle::Generic;
 };
 
 struct EncounterEntry {
+    int floor = 1;
     std::string tier;
     int slots = 2;
     std::vector<std::vector<std::string>> variants;
@@ -129,6 +138,8 @@ struct GameData {
     const RelicDef* FindRelic(std::string_view id) const;
     const SkillDef* FindSkill(std::string_view id) const;
     std::vector<std::string> PickEncounter(std::string_view tier, size_t slotCount, uint64_t variantSeed) const;
+    std::vector<std::string> PickEncounter(int floor, std::string_view tier, size_t slotCount,
+                                           uint64_t variantSeed) const;
 };
 
 }  // namespace game

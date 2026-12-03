@@ -250,7 +250,10 @@ int main(int argc, char** argv) {
         for (game::SfxId sfx : world.ConsumeSfxEvents()) {
             audio.PlaySfx(sfx);
         }
-        game::BgmTrack desiredBgm = game::BgmTrack::Dungeon;
+        game::BgmTrack desiredBgm = world.FloorNumber() == 1
+                                        ? game::BgmTrack::Dungeon
+                                        : (world.FloorNumber() == 2 ? game::BgmTrack::DungeonFloor2
+                                                                    : game::BgmTrack::DungeonFloor3);
         if (world.State() != game::RunState::Playing) {
             desiredBgm = game::BgmTrack::None;
         } else if (world.CurrentRoom().type == game::RoomType::Boss && !world.CurrentRoom().cleared) {

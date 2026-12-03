@@ -6,7 +6,7 @@ from PIL import Image
 
 CELL = 16
 COLS = 16
-ROWS = 10
+ROWS = 16
 WIDTH = COLS * CELL
 HEIGHT = ROWS * CELL
 
@@ -918,6 +918,149 @@ def draw_items_and_hud(atlas):
         stamp_lines(g, 0, 0, lines)
         blit(atlas, 10 + idx, 7, g)
 
+
+def draw_floor2_and_3_tiles(atlas):
+    # Row 10: 2층 침수 동굴 타일셋 (0..3 바닥, 4 벽 상, 5 벽 남, 6 기둥, 7..8 물 2프레임, 9 계단)
+    for variant in range(4):
+        g = make_grid(fill="1")
+        for x in range(CELL):
+            put(g, x, 0, "b")
+            put(g, x, 8, "b")
+        for y in range(0, 8):
+            put(g, 0, y, "b")
+        for y in range(8, 16):
+            put(g, 8, y, "b")
+        if variant == 1:
+            put(g, 4, 4, "e")
+            put(g, 5, 4, "E")
+        elif variant == 2:
+            put(g, 11, 3, "e")
+            put(g, 12, 4, "b")
+        elif variant == 3:
+            put(g, 3, 12, "e")
+            put(g, 13, 11, "b")
+        blit(atlas, variant, 10, g)
+
+    # 벽 상단 / 남쪽 / 기둥
+    g = make_grid(fill="b")
+    rect(g, 1, 1, 14, 14, "e")
+    rect(g, 2, 2, 12, 2, "E")
+    blit(atlas, 4, 10, g)
+
+    g = make_grid(fill="b")
+    rect(g, 0, 0, 16, 3, "E")
+    rect(g, 0, 3, 16, 10, "e")
+    rect(g, 0, 13, 16, 3, "1")
+    blit(atlas, 5, 10, g)
+
+    g = make_grid(fill="1")
+    rect(g, 2, 1, 12, 14, "e")
+    rect(g, 3, 2, 10, 4, "E")
+    blit(atlas, 6, 10, g)
+
+    # 물 2프레임 (col 7, 8)
+    for f in range(2):
+        g = make_grid(fill="b")
+        for y in range(2, 15, 4):
+            ox = (f * 3 + y) % 5
+            rect(g, ox, y, 5, 1, "B")
+            rect(g, (ox + 7) % 12, y + 1, 3, 1, "c")
+        blit(atlas, 7 + f, 10, g)
+
+    # 계단 (col 9)
+    g = make_grid(fill="0")
+    rect(g, 1, 1, 14, 14, "2")
+    for step in range(4):
+        rect(g, 2 + step * 2, 2 + step * 3, 12 - step * 2, 2, "5" if step % 2 == 0 else "4")
+    blit(atlas, 9, 10, g)
+
+    # Row 11: 3층 심연 성소 타일셋 (0..3 바닥, 4 벽 상, 5 벽 남, 6 기둥, 7..8 용암 2프레임)
+    for variant in range(4):
+        g = make_grid(fill="0")
+        for x in range(CELL):
+            put(g, x, 0, "r")
+            put(g, x, 8, "r")
+        for y in range(0, 8):
+            put(g, 0, y, "r")
+        for y in range(8, 16):
+            put(g, 8, y, "r")
+        if variant == 1:
+            put(g, 5, 5, "r")
+            put(g, 12, 12, "o")
+        elif variant == 2:
+            put(g, 3, 11, "r")
+        elif variant == 3:
+            put(g, 13, 4, "r")
+        blit(atlas, variant, 11, g)
+
+    g = make_grid(fill="0")
+    rect(g, 1, 1, 14, 14, "r")
+    rect(g, 2, 2, 12, 2, "R")
+    blit(atlas, 4, 11, g)
+
+    g = make_grid(fill="0")
+    rect(g, 0, 0, 16, 3, "R")
+    rect(g, 0, 3, 16, 10, "r")
+    rect(g, 0, 13, 16, 3, "0")
+    blit(atlas, 5, 11, g)
+
+    g = make_grid(fill="0")
+    rect(g, 2, 1, 12, 14, "r")
+    rect(g, 3, 2, 10, 4, "R")
+    blit(atlas, 6, 11, g)
+
+    for f in range(2):
+        g = make_grid(fill="R")
+        for y in range(1, 15, 4):
+            ox = (f * 4 + y) % 6
+            rect(g, ox, y, 4, 2, "o")
+            put(g, (ox + 2) % 15, y, "g")
+        blit(atlas, 7 + f, 11, g)
+
+
+def draw_new_relics_and_skill(atlas):
+    # Row 7 col 5..8: 신규 유물 4종, col 9: 스킬 아이콘
+    colors = [("c", "B"), ("R", "o"), ("g", "o"), ("c", "W"), ("R", "g")]
+    for i, (hi, lo) in enumerate(colors):
+        g = make_grid()
+        rect(g, 4, 3, 8, 10, "0")
+        rect(g, 5, 4, 6, 8, lo)
+        rect(g, 6, 5, 4, 5, hi)
+        put(g, 7, 6, "W")
+        blit(atlas, 5 + i, 7, g)
+
+
+def draw_simple_mob(atlas, col_start, row, body, hi, eye):
+    for c in range(8):
+        g = make_grid()
+        bob = 1 if (c % 2 == 1) else 0
+        rect(g, 3, 4 + bob, 10, 9 - bob, "0")
+        rect(g, 4, 5 + bob, 8, 7 - bob, body)
+        rect(g, 5, 5 + bob, 6, 3, hi)
+        if c < 4:  # 앞
+            put(g, 5, 8 + bob, eye)
+            put(g, 10, 8 + bob, eye)
+        blit(atlas, col_start + c, row, g)
+
+
+def draw_new_bosses(atlas):
+    # Row 14~15: MireHydra (col 0..7, 32x32) & AbyssalLord (col 8..15, 32x32)
+    specs = [(0, "e", "E", "g"), (8, "p", "R", "c")]
+    for col_base, body, hi, eye in specs:
+        for f in range(4):
+            ox = (col_base + f * 2) * CELL
+            oy = 14 * CELL
+            g = make_grid(32, 32)
+            bob = 1 if (f % 2 == 1) else 0
+            rect(g, 6, 6 + bob, 20, 22 - bob, "0")
+            rect(g, 7, 7 + bob, 18, 20 - bob, body)
+            rect(g, 9, 8 + bob, 14, 6, hi)
+            rect(g, 10, 14 + bob, 3, 3, eye)
+            rect(g, 19, 14 + bob, 3, 3, eye)
+            for y, row_px in enumerate(g):
+                for x, ch in enumerate(row_px):
+                    atlas.putpixel((ox + x, oy + y), PALETTE[ch])
+
     # 5: 화살 (오른쪽 방향)
     arrow = make_grid()
     rect(arrow, 3, 7, 8, 2, "w")
@@ -1076,6 +1219,149 @@ def draw_items_and_hud(atlas):
         blit(atlas, 10 + idx, 7, g)
 
 
+def draw_floor2_and_3_tiles(atlas):
+    # Row 10: 2층 침수 동굴 타일셋 (0..3 바닥, 4 벽 상, 5 벽 남, 6 기둥, 7..8 물 2프레임, 9 계단)
+    for variant in range(4):
+        g = make_grid(fill="1")
+        for x in range(CELL):
+            put(g, x, 0, "b")
+            put(g, x, 8, "b")
+        for y in range(0, 8):
+            put(g, 0, y, "b")
+        for y in range(8, 16):
+            put(g, 8, y, "b")
+        if variant == 1:
+            put(g, 4, 4, "e")
+            put(g, 5, 4, "E")
+        elif variant == 2:
+            put(g, 11, 3, "e")
+            put(g, 12, 4, "b")
+        elif variant == 3:
+            put(g, 3, 12, "e")
+            put(g, 13, 11, "b")
+        blit(atlas, variant, 10, g)
+
+    # 벽 상단 / 남쪽 / 기둥
+    g = make_grid(fill="b")
+    rect(g, 1, 1, 14, 14, "e")
+    rect(g, 2, 2, 12, 2, "E")
+    blit(atlas, 4, 10, g)
+
+    g = make_grid(fill="b")
+    rect(g, 0, 0, 16, 3, "E")
+    rect(g, 0, 3, 16, 10, "e")
+    rect(g, 0, 13, 16, 3, "1")
+    blit(atlas, 5, 10, g)
+
+    g = make_grid(fill="1")
+    rect(g, 2, 1, 12, 14, "e")
+    rect(g, 3, 2, 10, 4, "E")
+    blit(atlas, 6, 10, g)
+
+    # 물 2프레임 (col 7, 8)
+    for f in range(2):
+        g = make_grid(fill="b")
+        for y in range(2, 15, 4):
+            ox = (f * 3 + y) % 5
+            rect(g, ox, y, 5, 1, "B")
+            rect(g, (ox + 7) % 12, y + 1, 3, 1, "c")
+        blit(atlas, 7 + f, 10, g)
+
+    # 계단 (col 9)
+    g = make_grid(fill="0")
+    rect(g, 1, 1, 14, 14, "2")
+    for step in range(4):
+        rect(g, 2 + step * 2, 2 + step * 3, 12 - step * 2, 2, "5" if step % 2 == 0 else "4")
+    blit(atlas, 9, 10, g)
+
+    # Row 11: 3층 심연 성소 타일셋 (0..3 바닥, 4 벽 상, 5 벽 남, 6 기둥, 7..8 용암 2프레임)
+    for variant in range(4):
+        g = make_grid(fill="0")
+        for x in range(CELL):
+            put(g, x, 0, "r")
+            put(g, x, 8, "r")
+        for y in range(0, 8):
+            put(g, 0, y, "r")
+        for y in range(8, 16):
+            put(g, 8, y, "r")
+        if variant == 1:
+            put(g, 5, 5, "r")
+            put(g, 12, 12, "o")
+        elif variant == 2:
+            put(g, 3, 11, "r")
+        elif variant == 3:
+            put(g, 13, 4, "r")
+        blit(atlas, variant, 11, g)
+
+    g = make_grid(fill="0")
+    rect(g, 1, 1, 14, 14, "r")
+    rect(g, 2, 2, 12, 2, "R")
+    blit(atlas, 4, 11, g)
+
+    g = make_grid(fill="0")
+    rect(g, 0, 0, 16, 3, "R")
+    rect(g, 0, 3, 16, 10, "r")
+    rect(g, 0, 13, 16, 3, "0")
+    blit(atlas, 5, 11, g)
+
+    g = make_grid(fill="0")
+    rect(g, 2, 1, 12, 14, "r")
+    rect(g, 3, 2, 10, 4, "R")
+    blit(atlas, 6, 11, g)
+
+    for f in range(2):
+        g = make_grid(fill="R")
+        for y in range(1, 15, 4):
+            ox = (f * 4 + y) % 6
+            rect(g, ox, y, 4, 2, "o")
+            put(g, (ox + 2) % 15, y, "g")
+        blit(atlas, 7 + f, 11, g)
+
+
+def draw_new_relics_and_skill(atlas):
+    # Row 7 col 5..8: 신규 유물 4종, col 9: 스킬 아이콘
+    colors = [("c", "B"), ("R", "o"), ("g", "o"), ("c", "W"), ("R", "g")]
+    for i, (hi, lo) in enumerate(colors):
+        g = make_grid()
+        rect(g, 4, 3, 8, 10, "0")
+        rect(g, 5, 4, 6, 8, lo)
+        rect(g, 6, 5, 4, 5, hi)
+        put(g, 7, 6, "W")
+        blit(atlas, 5 + i, 7, g)
+
+
+def draw_simple_mob(atlas, col_start, row, body, hi, eye):
+    for c in range(8):
+        g = make_grid()
+        bob = 1 if (c % 2 == 1) else 0
+        rect(g, 3, 4 + bob, 10, 9 - bob, "0")
+        rect(g, 4, 5 + bob, 8, 7 - bob, body)
+        rect(g, 5, 5 + bob, 6, 3, hi)
+        if c < 4:  # 앞
+            put(g, 5, 8 + bob, eye)
+            put(g, 10, 8 + bob, eye)
+        blit(atlas, col_start + c, row, g)
+
+
+def draw_new_bosses(atlas):
+    # Row 14~15: MireHydra (col 0..7, 32x32) & AbyssalLord (col 8..15, 32x32)
+    specs = [(0, "e", "E", "g"), (8, "p", "R", "c")]
+    for col_base, body, hi, eye in specs:
+        for f in range(4):
+            ox = (col_base + f * 2) * CELL
+            oy = 14 * CELL
+            g = make_grid(32, 32)
+            bob = 1 if (f % 2 == 1) else 0
+            rect(g, 6, 6 + bob, 20, 22 - bob, "0")
+            rect(g, 7, 7 + bob, 18, 20 - bob, body)
+            rect(g, 9, 8 + bob, 14, 6, hi)
+            rect(g, 10, 14 + bob, 3, 3, eye)
+            rect(g, 19, 14 + bob, 3, 3, eye)
+            for y, row_px in enumerate(g):
+                for x, ch in enumerate(row_px):
+                    atlas.putpixel((ox + x, oy + y), PALETTE[ch])
+
+
 def main():
     atlas = Image.new("RGBA", (WIDTH, HEIGHT), (0, 0, 0, 0))
     draw_floor_tiles(atlas)
@@ -1085,6 +1371,13 @@ def main():
     draw_knight(atlas)
     draw_boss(atlas)
     draw_items_and_hud(atlas)
+    draw_floor2_and_3_tiles(atlas)
+    draw_new_relics_and_skill(atlas)
+    draw_simple_mob(atlas, 0, 12, "e", "E", "o")
+    draw_simple_mob(atlas, 8, 12, "p", "c", "W")
+    draw_simple_mob(atlas, 0, 13, "r", "R", "g")
+    draw_simple_mob(atlas, 8, 13, "3", "p", "R")
+    draw_new_bosses(atlas)
 
     out_path = Path(__file__).resolve().parent.parent / "Game" / "Assets" / "atlas.png"
     out_path.parent.mkdir(parents=True, exist_ok=True)

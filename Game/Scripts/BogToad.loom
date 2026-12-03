@@ -1,0 +1,59 @@
+// 2층 일반 적(늪 두꺼비): 물 감속을 무시하고 돌진과 근접·독침 공격을 구사한다
+script BogToad : Mob
+{
+    float _chaseSpeed = 2.6;
+    float _dashSpeed = 6.2;
+    float _attackRange = 1.65;
+    float _dashRange = 4.2;
+
+    initial state Chase
+    {
+        enter
+        {
+            while (true)
+            {
+                float dist = Distance(self.Pos, PlayerPos());
+                if (dist <= _attackRange)
+                {
+                    StopMove();
+                    go Bite;
+                }
+                if (dist <= _dashRange && dist >= 2.2)
+                {
+                    StopMove();
+                    go Leap;
+                }
+                MoveTowardPlayer(_chaseSpeed);
+                wait 1;
+            }
+        }
+
+        exit
+        {
+            StopMove();
+        }
+    }
+
+    state Bite
+    {
+        enter
+        {
+            Telegraph(0.42s);
+            MeleeAttack(_attackRange + 0.35, 1, false);
+            wait 0.45s;
+            go Chase;
+        }
+    }
+
+    state Leap
+    {
+        enter
+        {
+            Telegraph(0.45s);
+            vec2 dir = Normalize(PlayerPos() - self.Pos);
+            WaitDash(dir, _dashSpeed, 0.3s, 1, false);
+            wait 0.55s;
+            go Chase;
+        }
+    }
+}

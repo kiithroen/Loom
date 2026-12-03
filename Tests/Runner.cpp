@@ -2583,7 +2583,7 @@ static bool TestGameBossCryptGuardian(std::string& reason) {
     for (int i = 0; i < 60 && world.State() != game::RunState::Victory; ++i) {
         world.Step({});
     }
-    if (!world.EnemyState(0).dead || world.CurrentRoom().doorsLocked || world.State() != game::RunState::Victory) {
+    if (!world.EnemyState(0).dead || world.CurrentRoom().doorsLocked || !world.Stairs().active) {
         reason = "보스 처치 후 문 해제 또는 Victory 상태 전환이 실패했다";
         return false;
     }
@@ -5530,6 +5530,38 @@ script S {
         std::printf("FAIL   Game/combat_config_and_skill (%s)\n", gameReason.c_str());
         failed++;
     }
+    bool RunGameFloorProgressionTest(std::string& reason);
+    bool RunGameFloorHazardsTest(std::string& reason);
+    bool RunGameFloor23EnemiesAndBossesTest(std::string& reason);
+    bool RunGameNewRelicsAndSkillTest(std::string& reason);
+    if (RunGameFloorProgressionTest(gameReason)) {
+        std::printf("PASS   Game/floor_progression\n");
+        passed++;
+    } else {
+        std::printf("FAIL   Game/floor_progression (%s)\n", gameReason.c_str());
+        failed++;
+    }
+    if (RunGameFloorHazardsTest(gameReason)) {
+        std::printf("PASS   Game/floor_hazards\n");
+        passed++;
+    } else {
+        std::printf("FAIL   Game/floor_hazards (%s)\n", gameReason.c_str());
+        failed++;
+    }
+    if (RunGameFloor23EnemiesAndBossesTest(gameReason)) {
+        std::printf("PASS   Game/floor2_3_enemies_and_bosses\n");
+        passed++;
+    } else {
+        std::printf("FAIL   Game/floor2_3_enemies_and_bosses (%s)\n", gameReason.c_str());
+        failed++;
+    }
+    if (RunGameNewRelicsAndSkillTest(gameReason)) {
+        std::printf("PASS   Game/new_relics_and_skill\n");
+        passed++;
+    } else {
+        std::printf("FAIL   Game/new_relics_and_skill (%s)\n", gameReason.c_str());
+        failed++;
+    }
     std::printf("\n%d 통과, %d 실패\n", passed, failed);
     return failed == 0 ? 0 : 1;
 }
@@ -5555,6 +5587,200 @@ void DisableCrashDialogs() {
 }  // namespace
 
 // 호스트를 잘못 걸었을 때처럼 예외가 나면 메시지를 찍고 실패로 끝낸다(잡지 않으면 Debug 빌드는 abort 대화상자에서 멈춘다)
+bool RunGameFloorProgressionTest(std::string& reason) {
+    game::World world;
+    std::string err;
+    if (!world.LoadRooms(std::filesystem::path(LOOM_GAME_DIR) / "Rooms", err) ||
+        !world.LoadData(std::filesystem::path(LOOM_GAME_DIR) / "Data", err) ||
+        !world.LoadScripts(std::filesystem::path(LOOM_GAME_DIR) / "Scripts", err)) {
+        reason = "에셋 로드 실패: " + err;
+        return false;
+    }
+    world.NewRun(1);
+    if (world.FloorNumber() != 1 || world.Floor().theme != game::FloorTheme::Crypt) {
+        reason = "1층 초기 상태 불일치";
+        return false;
+    }
+    game::DungeonFloor f2 = game::GenerateDungeonFloor(100, world.RoomTemplates(), 2);
+    if (f2.floorNumber != 2 || f2.theme != game::FloorTheme::Cavern ||
+        f2.rooms.size() < 8 || f2.rooms.size() > 11) {
+        reason = "2층 던전 생성 규격 불일치";
+        return false;
+    }
+    game::DungeonFloor f3 = game::GenerateDungeonFloor(200, world.RoomTemplates(), 3);
+    if (f3.floorNumber != 3 || f3.theme != game::FloorTheme::Sanctum ||
+        f3.rooms.size() < 9 || f3.rooms.size() > 12) {
+        reason = "3층 던전 생성 규격 불일치";
+        return false;
+    }
+    return true;
+}
+
+bool RunGameFloorHazardsTest(std::string& reason) {
+    game::World world;
+    std::string err;
+    std::array<game::RoomTemplateUnit, 4> rooms = {{
+        {"start_01",
+         "####################\n"
+         "#..................#\n"
+         "#..................#\n"
+         "#..................#\n"
+         "#........@.........#\n"
+         "#.....~~~..***.....#\n"
+         "#..................#\n"
+         "#..................#\n"
+         "#..................#\n"
+         "####################\n"},
+        {"combat_01",
+         "####################\n"
+         "#..................#\n"
+         "#........E.........#\n"
+         "#..................#\n"
+         "#..................#\n"
+         "#..................#\n"
+         "#..................#\n"
+         "#..................#\n"
+         "#..................#\n"
+         "####################\n"},
+        {"treasure_01",
+         "####################\n"
+         "#..................#\n"
+         "#..................#\n"
+         "#..................#\n"
+         "#........P.........#\n"
+         "#..................#\n"
+         "#..................#\n"
+         "#..................#\n"
+         "#..................#\n"
+         "####################\n"},
+        {"boss_01",
+         "####################\n"
+         "#..................#\n"
+         "#........B.........#\n"
+         "#..................#\n"
+         "#..................#\n"
+         "#..................#\n"
+         "#..................#\n"
+         "#..................#\n"
+         "#..................#\n"
+         "####################\n"},
+    }};
+    if (!world.LoadRoomUnits(rooms, err) ||
+        !world.LoadScripts(std::filesystem::path(LOOM_GAME_DIR) / "Scripts", err)) {
+        reason = "로드 실패: " + err;
+        return false;
+    }
+    world.NewRun(1);
+
+    world.SetPlayerPosition(6.5f, 5.5f);
+    float startX = world.PlayerState().x;
+    game::Input moveRight{1.0f, 0.0f, false, false, false, false, false};
+    world.Step(moveRight);
+    float waterDx = world.PlayerState().x - startX;
+
+    world.GrantRelic("TideStrider");
+    world.Step({});
+    world.SetPlayerPosition(6.5f, 5.5f);
+    startX = world.PlayerState().x;
+    world.Step(moveRight);
+    float immuneDx = world.PlayerState().x - startX;
+    if (waterDx >= immuneDx * 0.8f) {
+        reason = "물 타일 감속 또는 TideStrider 면역 미적용";
+        return false;
+    }
+
+    int hpBefore = world.PlayerState().hp;
+    world.SetPlayerPosition(12.5f, 5.5f);
+    world.Step({});
+    if (world.PlayerState().hp != hpBefore - 1) {
+        reason = "용암 타일 피해 미적용";
+        return false;
+    }
+    world.GrantRelic("EmberWard");
+    for (int i = 0; i < 30; ++i) {
+        world.Step({});
+    }
+    int hpAfterImmune = world.PlayerState().hp;
+    world.SetPlayerPosition(12.5f, 5.5f);
+    world.Step({});
+    if (world.PlayerState().hp != hpAfterImmune) {
+        reason = "EmberWard 용암 면역 미적용";
+        return false;
+    }
+    return true;
+}
+
+bool RunGameFloor23EnemiesAndBossesTest(std::string& reason) {
+    game::World world;
+    std::string err;
+    if (!world.LoadData(std::filesystem::path(LOOM_GAME_DIR) / "Data", err) ||
+        !world.LoadScripts(std::filesystem::path(LOOM_GAME_DIR) / "Scripts", err)) {
+        reason = "로드 실패: " + err;
+        return false;
+    }
+    world.NewRun(1);
+    const char* ids[] = {"BogToad", "SporeMage", "CinderImp", "AbyssalWarden", "MireHydra", "AbyssalLord"};
+    for (const char* id : ids) {
+        game::EnemySpawnDesc desc;
+        desc.defId = id;
+        desc.x = 12.0f;
+        desc.y = 5.0f;
+        if (world.SpawnEnemy(desc) < 0) {
+            reason = std::string("스폰 실패: ") + id;
+            return false;
+        }
+    }
+    for (int i = 0; i < 60; ++i) {
+        world.Step({});
+    }
+    if (!world.RuntimeErrors().empty()) {
+        reason = "런타임 오류 발생: " + world.RuntimeErrors().front().message;
+        return false;
+    }
+    return true;
+}
+
+bool RunGameNewRelicsAndSkillTest(std::string& reason) {
+    game::World world;
+    std::string err;
+    if (!world.LoadData(std::filesystem::path(LOOM_GAME_DIR) / "Data", err) ||
+        !world.LoadScripts(std::filesystem::path(LOOM_GAME_DIR) / "Scripts", err)) {
+        reason = "로드 실패: " + err;
+        return false;
+    }
+    world.NewRun(1);
+    world.GrantRelic("ChronoCharm");
+    world.GrantRelic("TempestRing");
+    world.EquipSkill("FlameWave");
+    world.Step({});
+
+    game::Input skillIn{};
+    skillIn.skill = true;
+    world.Step(skillIn);
+    if (world.Projectiles().size() < 3) {
+        reason = "FlameWave 3갈래 투사체 미발사";
+        return false;
+    }
+    if (world.PlayerState().skillCooldownTicks >= 90) {
+        reason = "ChronoCharm 스킬 쿨감 미적용";
+        return false;
+    }
+
+    for (int hit = 0; hit < 3; ++hit) {
+        for (int t = 0; t < 25; ++t) {
+            world.Step({});
+        }
+        game::Input atk{};
+        atk.attack = true;
+        world.Step(atk);
+    }
+    if (world.Projectiles().empty()) {
+        reason = "TempestRing 3타 검기 미발사";
+        return false;
+    }
+    return true;
+}
+
 int main(int argc, char** argv) {
     DisableCrashDialogs();
     try {

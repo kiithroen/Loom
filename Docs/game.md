@@ -47,7 +47,7 @@ Loom과 `loom_runtime` + `game_framework` 위에서 만드는 고전 판타지 �
 
 ## 현재 구현 상태
 
-현재 저장소에는 `320×180` 가상 해상도(상단 `20px` HUD + 하단 `20×10` 방) 기반의 1층 던전 프로토타입과 전투·패링·투사체·히트스톱 시스템, 방 연출·가시 함정·적 3종·유물 5종·보스 2페이즈(`CryptGuardian`)·클리어/사망 및 재시작 흐름이 구현되어 있다.
+현재 저장소에는 `320×180` 가상 해상도(상단 `20px` HUD + 하단 `20×10` 방) 기반의 3층 던전(1층 지하묘지·2층 침수 동굴·3층 심연 성소)과 전투·패링·투사체·히트스톱 시스템, 방 연출·가시/물/용암 함정·적 7종(`Slime`·`SkeletonArcher`·`SkeletonKnight`·`BogToad`·`SporeMage`·`CinderImp`·`AbyssalWarden`)·보스 3종(`CryptGuardian`·`MireHydra`·`AbyssalLord`)·유물 14종(6칸 슬롯)·스킬 3종(`WhirlwindSlash`·`DashStrike`·`FlameWave`)·클리어/사망 및 재시작 흐름이 구현되어 있다.
 
 | 항목 | 내용 |
 |---|---|

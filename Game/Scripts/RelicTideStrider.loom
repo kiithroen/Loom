@@ -1,0 +1,12 @@
+// 물갈퀴 장화: 얕은 물 감속을 무시하고 구르기 쿨타임을 줄인다
+script RelicTideStrider
+{
+    initial state Active
+    {
+        enter
+        {
+            SetPlayerFlag(PlayerFlag.WaterImmune, true);
+            AddPlayerMod(PlayerMod.RollCooldownScale, -0.35);
+        }
+    }
+}

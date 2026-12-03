@@ -45,11 +45,21 @@ int FloorVariant(int tx, int ty, int roomIndex) {
 
 void DrawRoom(const game::SpriteAtlas& atlas, const game::DungeonRoom& room, const game::World* world, int originX,
               int originY) {
+    int themeRow = 0;
+    if (world) {
+        if (world->Floor().theme == game::FloorTheme::Cavern) {
+            themeRow = 10;
+        } else if (world->Floor().theme == game::FloorTheme::Sanctum) {
+            themeRow = 11;
+        }
+    }
+    const int64_t animTick = world ? world->TickCount() : 0;
+    const int hazardFrame = static_cast<int>((animTick / 20) % 2);
     for (int ty = 0; ty < game::kRoomHeight; ++ty) {
         for (int tx = 0; tx < game::kRoomWidth; ++tx) {
             int px = originX + tx * kTileSize;
             int py = originY + ty * kTileSize;
-            atlas.DrawCell(FloorVariant(tx, ty, room.index), 0, px, py);
+            atlas.DrawCell(FloorVariant(tx, ty, room.index), themeRow, px, py);
 
             game::TileKind tile = room.TileAt(tx, ty);
             switch (tile) {
@@ -58,11 +68,11 @@ void DrawRoom(const game::SpriteAtlas& atlas, const game::DungeonRoom& room, con
                 case game::TileKind::Wall: {
                     bool southIsWall = (ty + 1 < game::kRoomHeight) &&
                                        room.TileAt(tx, ty + 1) == game::TileKind::Wall;
-                    atlas.DrawCell(southIsWall ? 4 : 5, 0, px, py);
+                    atlas.DrawCell(southIsWall ? 4 : 5, themeRow, px, py);
                     break;
                 }
                 case game::TileKind::Pillar:
-                    atlas.DrawCell(6, 0, px, py);
+                    atlas.DrawCell(6, themeRow, px, py);
                     break;
                 case game::TileKind::Door: {
                     bool verticalDoor = (tx == 0 || tx == game::kRoomWidth - 1);
@@ -81,10 +91,19 @@ void DrawRoom(const game::SpriteAtlas& atlas, const game::DungeonRoom& room, con
                     atlas.DrawCell(col, 0, px, py);
                     break;
                 }
+                case game::TileKind::Water:
+                    atlas.DrawCell(7 + hazardFrame, 10, px, py);
+                    break;
+                case game::TileKind::Lava:
+                    atlas.DrawCell(7 + hazardFrame, 11, px, py);
+                    break;
             }
         }
     }
 
+    if (world && world->Stairs().active && world->Stairs().roomIndex == room.index) {
+        atlas.DrawCell(9, 10, originX + world->Stairs().tx * kTileSize, originY + world->Stairs().ty * kTileSize);
+    }
     const int64_t tick = world ? world->TickCount() : 0;
     const int bobOffset = ((tick / 20) % 2 == 0) ? 0 : -1;
     for (const game::TileCoord& p : room.pedestals) {
@@ -357,11 +376,22 @@ void DrawEnemySprite(const game::SpriteAtlas& atlas, const game::Enemy& enemy, c
                     col = base;
                 }
             }
+        } else if (style == game::EnemySpriteStyle::BogToad || style == game::EnemySpriteStyle::SporeMage ||
+                   style == game::EnemySpriteStyle::CinderImp || style == game::EnemySpriteStyle::AbyssalWarden) {
+            int baseCol = (style == game::EnemySpriteStyle::SporeMage || style == game::EnemySpriteStyle::AbyssalWarden) ? 8 : 0;
+            row = (style == game::EnemySpriteStyle::BogToad || style == game::EnemySpriteStyle::SporeMage) ? 12 : 13;
+            int anim = (moving && (tick / 10) % 2 == 1) ? 1 : 0;
+            if (enemy.telegraph != game::TelegraphKind::None || enemy.attackFlashTicks > 0) anim = 2;
+            col = baseCol + (backView ? 4 : 0) + anim;
+        } else if (style == game::EnemySpriteStyle::MireHydra || style == game::EnemySpriteStyle::AbyssalLord) {
+            int baseCol = (style == game::EnemySpriteStyle::AbyssalLord) ? 8 : 0;
+            int frame = (enemy.phase >= 2 ? 2 : 0) + (((tick / 15) % 2 == 1) ? 1 : 0);
+            atlas.DrawBoss(baseCol + frame * 2, 14, px, py, flipX, tint);
         } else {
             DrawCircle(px, py, enemy.radius * kTileSize, EnemyColor(enemy, state));
         }
 
-        if (style != game::EnemySpriteStyle::Generic) {
+        if (style != game::EnemySpriteStyle::Generic && style != game::EnemySpriteStyle::MireHydra && style != game::EnemySpriteStyle::AbyssalLord) {
             atlas.DrawCell(col, row, px - 8, py - 8, flipX, tint);
         }
     }
@@ -413,11 +443,11 @@ void DrawHud(const game::SpriteAtlas& atlas, const game::World& world, int width
 
     // 2. 중앙: 유물 슬롯 5칸
     const auto& relics = world.Relics();
-    const int slotStartX = 122;
+    const int slotStartX = 114;
     for (size_t i = 0; i < game::kMaxRelicSlots; ++i) {
-        int sx = slotStartX + static_cast<int>(i) * 17;
-        DrawRectangle(sx, 3, 14, 14, game::palette::kAbyss);
-        DrawRectangleLines(sx, 3, 14, 14, game::palette::kSlateLight);
+        int sx = slotStartX + static_cast<int>(i) * 15;
+        DrawRectangle(sx, 3, 13, 14, game::palette::kAbyss);
+        DrawRectangleLines(sx, 3, 13, 14, game::palette::kSlateLight);
         if (!relics[i].empty()) {
             const game::RelicDef* rdef = world.Data().FindRelic(relics[i]);
             int col = rdef ? rdef->atlasCol : 0;
@@ -427,7 +457,7 @@ void DrawHud(const game::SpriteAtlas& atlas, const game::World& world, int width
     }
 
     // 장착 스킬 쿨타임 표시
-    const int skillX = 209;
+    const int skillX = 206;
     const int skillY = 3;
     const int skillW = 12;
     const int skillH = 14;
@@ -602,6 +632,23 @@ void RenderWorld(const SpriteAtlas& atlas, const World& world, int width, int he
                 int ty = kHudHeight + std::max(2, nearby->ty * kTileSize - 12);
                 DrawRectangle(tx - 2, ty - 1, tw + 4, 11, Color{14, 15, 23, 220});
                 DrawText(prompt, tx, ty, 10, rcol);
+            } else if (const game::SkillPedestal* nearbySkill = world.NearbySkillPedestal()) {
+                const game::SkillDef* sdef = world.Data().FindSkill(nearbySkill->skillId);
+                std::string_view sname =
+                    sdef ? std::string_view(sdef->name) : std::string_view(nearbySkill->skillId);
+                const char* prompt = TextFormat("A: Skill %.*s", static_cast<int>(sname.size()), sname.data());
+                int tw = MeasureText(prompt, 10);
+                int tx = std::clamp(nearbySkill->tx * kTileSize + kTileSize / 2 - tw / 2, 4, width - tw - 4);
+                int ty = kHudHeight + std::max(2, nearbySkill->ty * kTileSize - 12);
+                DrawRectangle(tx - 2, ty - 1, tw + 4, 11, Color{14, 15, 23, 220});
+                DrawText(prompt, tx, ty, 10, game::palette::kCyanMagic);
+            } else if (world.IsNearStairs()) {
+                const char* prompt = "A: Next Floor";
+                int tw = MeasureText(prompt, 10);
+                int tx = std::clamp(world.Stairs().tx * kTileSize + kTileSize / 2 - tw / 2, 4, width - tw - 4);
+                int ty = kHudHeight + std::max(2, world.Stairs().ty * kTileSize - 12);
+                DrawRectangle(tx - 2, ty - 1, tw + 4, 11, Color{14, 15, 23, 220});
+                DrawText(prompt, tx, ty, 10, game::palette::kGold);
             }
         }
         EndScissorMode();

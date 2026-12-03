@@ -298,6 +298,8 @@ void AudioSystem::Init() {
     static constexpr std::array<int, 16> kDungeonBass = {0, -1, 0, -1, 7, -1, 0, -1, 5, -1, 5, -1, 7, -1, 3, -1};
     static constexpr std::array<int, 16> kDungeonArp = {0, 3, 7, 12, 0, 3, 7, 12, 0, 3, 7, 12, 0, 3, 7, 12};
     dungeonBgmPcm_ = SynthBgmLoop(120.0f, kDungeonMel, kDungeonBass, kDungeonArp, 62 /*D4*/, false);
+    dungeon2BgmPcm_ = SynthBgmLoop(112.0f, kDungeonMel, kDungeonBass, kDungeonArp, 60 /*C4*/, false);
+    dungeon3BgmPcm_ = SynthBgmLoop(132.0f, kDungeonMel, kDungeonBass, kDungeonArp, 64 /*E4*/, true);
 
     // E단조/프리지안 보스 테마 (150 BPM)
     static constexpr std::array<int, 16> kBossMel = {0, 1, 4, -1, 7, 8, 7, 4, 5, 4, 1, -1, 7, 10, 8, 7};
@@ -345,6 +347,8 @@ void AudioSystem::Shutdown() {
     bgmStreamLoaded_ = false;
     bgmPlaying_ = false;
     dungeonBgmPcm_.clear();
+    dungeon2BgmPcm_.clear();
+    dungeon3BgmPcm_.clear();
     bossBgmPcm_.clear();
     streamChunk_.clear();
     currentBgm_ = BgmTrack::None;
@@ -405,6 +409,10 @@ void AudioSystem::Update() {
     const std::vector<int16_t>* src = nullptr;
     if (currentBgm_ == BgmTrack::Dungeon) {
         src = &dungeonBgmPcm_;
+    } else if (currentBgm_ == BgmTrack::DungeonFloor2) {
+        src = &dungeon2BgmPcm_;
+    } else if (currentBgm_ == BgmTrack::DungeonFloor3) {
+        src = &dungeon3BgmPcm_;
     } else if (currentBgm_ == BgmTrack::Boss) {
         src = &bossBgmPcm_;
     }

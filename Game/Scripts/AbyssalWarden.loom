@@ -1,0 +1,63 @@
+// 3층 정예 적(심연 감시자): 패링 불가 돌진과 일반 3발 화염탄·베기를 교대로 사용한다
+script AbyssalWarden : Mob
+{
+    float _chaseSpeed = 2.2;
+    float _dashSpeed = 7.4;
+    int _turn = 0;
+
+    initial state Chase
+    {
+        enter
+        {
+            while (true)
+            {
+                float dist = Distance(self.Pos, PlayerPos());
+                if (dist <= 2.1)
+                {
+                    StopMove();
+                    go Strike;
+                }
+                if (_turn % 2 == 0 && dist <= 5.5)
+                {
+                    StopMove();
+                    go HeavyDash;
+                }
+                MoveTowardPlayer(_chaseSpeed);
+                wait 1;
+            }
+        }
+
+        exit
+        {
+            StopMove();
+        }
+    }
+
+    state Strike
+    {
+        enter
+        {
+            _turn++;
+            Telegraph(0.45s);
+            MeleeAttack(2.2, 2, false);
+            wait 0.5s;
+            go Chase;
+        }
+    }
+
+    state HeavyDash
+    {
+        enter
+        {
+            _turn++;
+            TelegraphUnparryable(0.5s);
+            vec2 dir = Normalize(PlayerPos() - self.Pos);
+            WaitDash(dir, _dashSpeed, 0.35s, 2, true);
+            wait 0.25s;
+            Telegraph(0.4s);
+            FireSpread(PlayerPos() - self.Pos, 3, 22.0, 5.8, 1);
+            wait 0.55s;
+            go Chase;
+        }
+    }
+}

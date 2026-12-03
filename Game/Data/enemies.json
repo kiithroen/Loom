@@ -1,7 +1,13 @@
 [
-  { "id": "Slime", "script": "Slime", "hp": 3, "radius": 0.34, "isBoss": false, "spriteRow": 2, "spriteStyle": "slime" },
-  { "id": "SkeletonArcher", "script": "SkeletonArcher", "hp": 3, "radius": 0.35, "isBoss": false, "spriteRow": 3, "spriteStyle": "archer" },
-  { "id": "SkeletonKnight", "script": "SkeletonKnight", "hp": 5, "radius": 0.42, "isBoss": false, "spriteRow": 4, "spriteStyle": "knight" },
-  { "id": "CryptGuardian", "script": "CryptGuardian", "hp": 16, "radius": 0.58, "isBoss": true, "spriteRow": 5, "spriteStyle": "boss" },
-  { "id": "Generic", "script": "Enemy", "hp": 3, "radius": 0.38, "isBoss": false, "spriteRow": 2, "spriteStyle": "generic" }
+  { "id": "Slime", "script": "Slime", "hp": 3, "radius": 0.34, "isBoss": false, "ignoresWater": false, "ignoresLava": false, "spriteRow": 2, "spriteStyle": "slime" },
+  { "id": "SkeletonArcher", "script": "SkeletonArcher", "hp": 3, "radius": 0.35, "isBoss": false, "ignoresWater": false, "ignoresLava": false, "spriteRow": 3, "spriteStyle": "archer" },
+  { "id": "SkeletonKnight", "script": "SkeletonKnight", "hp": 5, "radius": 0.42, "isBoss": false, "ignoresWater": false, "ignoresLava": false, "spriteRow": 4, "spriteStyle": "knight" },
+  { "id": "CryptGuardian", "script": "CryptGuardian", "hp": 16, "radius": 0.58, "isBoss": true, "ignoresWater": false, "ignoresLava": false, "spriteRow": 5, "spriteStyle": "boss" },
+  { "id": "Generic", "script": "Enemy", "hp": 3, "radius": 0.38, "isBoss": false, "ignoresWater": false, "ignoresLava": false, "spriteRow": 2, "spriteStyle": "generic" },
+  { "id": "BogToad", "script": "BogToad", "hp": 4, "radius": 0.36, "isBoss": false, "ignoresWater": true, "ignoresLava": false, "spriteRow": 12, "spriteStyle": "bog_toad" },
+  { "id": "SporeMage", "script": "SporeMage", "hp": 4, "radius": 0.35, "isBoss": false, "ignoresWater": true, "ignoresLava": false, "spriteRow": 12, "spriteStyle": "spore_mage" },
+  { "id": "CinderImp", "script": "CinderImp", "hp": 4, "radius": 0.33, "isBoss": false, "ignoresWater": false, "ignoresLava": true, "spriteRow": 13, "spriteStyle": "cinder_imp" },
+  { "id": "AbyssalWarden", "script": "AbyssalWarden", "hp": 6, "radius": 0.44, "isBoss": false, "ignoresWater": false, "ignoresLava": true, "spriteRow": 13, "spriteStyle": "abyssal_warden" },
+  { "id": "MireHydra", "script": "MireHydra", "hp": 22, "radius": 0.60, "isBoss": true, "ignoresWater": true, "ignoresLava": false, "spriteRow": 14, "spriteStyle": "mire_hydra" },
+  { "id": "AbyssalLord", "script": "AbyssalLord", "hp": 28, "radius": 0.60, "isBoss": true, "ignoresWater": false, "ignoresLava": true, "spriteRow": 14, "spriteStyle": "abyssal_lord" }
 ]

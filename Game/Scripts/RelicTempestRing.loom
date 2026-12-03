@@ -1,0 +1,18 @@
+// 폭풍의 반지: 근접 공격 3회마다 전방으로 검기를 발사한다
+script RelicTempestRing
+{
+    int _attackCount = 0;
+
+    initial state Active
+    {
+        on PlayerAttack
+        {
+            _attackCount++;
+            if (_attackCount >= 3)
+            {
+                _attackCount = 0;
+                FirePlayerProjectile(PlayerPos(), PlayerFacing(), 11.0, 1);
+            }
+        }
+    }
+}

@@ -1,0 +1,144 @@
+// 3층 최종 보스(심연 군주): 순간이동 기습과 연속 돌진·회전 탄막을 구사한다
+script AbyssalLord
+{
+    int _phase2Hp = 14;
+    float _dashSpeed = 8.0;
+    float _shotSpeed = 6.0;
+    float _ringAngle = 0.0;
+
+    on Died
+    {
+        go Dead;
+    }
+
+    on Parried
+    {
+        go Groggy;
+    }
+
+    on PillarCrash
+    {
+        go PillarGroggy;
+    }
+
+    initial state Phase1
+    {
+        enter
+        {
+            SetBossPhase(1);
+            watch (self.Hp <= _phase2Hp)
+            {
+                while (true)
+                {
+                    TeleportNearPlayer(2.2, 4.2);
+                    Telegraph(0.4s);
+                    MeleeAttack(2.4, 2, false);
+                    wait 0.25s;
+
+                    TelegraphUnparryable(0.45s);
+                    MeleeAttack(2.5, 2, true);
+                    wait 0.35s;
+
+                    Telegraph(0.4s);
+                    FireSpread(PlayerPos() - self.Pos, 5, 18.0, _shotSpeed, 1);
+                    wait 0.5s;
+                }
+            }
+            else
+            {
+                go Phase2Intro;
+            }
+        }
+
+        exit
+        {
+            StopMove();
+        }
+    }
+
+    state Phase2Intro
+    {
+        enter
+        {
+            SetBossPhase(2);
+            StopMove();
+            Log("Abyssal Lord awakens!");
+            Telegraph(0.5s);
+            go Phase2;
+        }
+    }
+
+    state Phase2
+    {
+        enter
+        {
+            SetBossPhase(2);
+            track
+            {
+                TelegraphUnparryable(0.4s);
+                vec2 dir1 = Normalize(PlayerPos() - self.Pos);
+                WaitDash(dir1, _dashSpeed, 0.32s, 2, true);
+                wait 0.25s;
+
+                Telegraph(0.35s);
+                vec2 dir2 = Normalize(PlayerPos() - self.Pos);
+                WaitDash(dir2, _dashSpeed + 0.6, 0.32s, 2, false);
+            }
+            track
+            {
+                wait 0.35s;
+                FireRing(10, _shotSpeed + 0.4, 1, _ringAngle);
+                _ringAngle = _ringAngle + 18.0;
+                wait 0.75s;
+                FireSpread(PlayerPos() - self.Pos, 5, 16.0, _shotSpeed + 0.6, 1);
+            }
+            wait 0.35s;
+            go Phase2;
+        }
+
+        exit
+        {
+            StopMove();
+        }
+    }
+
+    state Groggy
+    {
+        ignore Parried;
+
+        enter
+        {
+            StopMove();
+            Log("Abyssal Lord staggered!");
+            wait 1.5s;
+            if (self.Hp <= _phase2Hp)
+            {
+                go Phase2;
+            }
+            go Phase1;
+        }
+    }
+
+    state PillarGroggy
+    {
+        ignore Parried, PillarCrash;
+
+        enter
+        {
+            StopMove();
+            Log("Abyssal Lord crashed into a pillar!");
+            wait 2.0s;
+            go Phase2;
+        }
+    }
+
+    state Dead
+    {
+        ignore Parried;
+
+        enter
+        {
+            SetDead();
+        }
+    }
+}

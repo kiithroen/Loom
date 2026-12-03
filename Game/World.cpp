@@ -208,11 +208,14 @@ void World::Reset() {
     relicInstances_.clear();
     skillInstance_ = -1;
     heartPickups_.clear();
+    skillPedestals_.clear();
+    stairs_ = {};
+    floorNumber_ = 1;
     roomDamaged_ = false;
     runState_ = RunState::Playing;
     runEndTicks_ = 0;
 
-    floor_ = GenerateDungeonFloor(seed_, roomTemplates_);
+    floor_ = GenerateDungeonFloor(seed_, roomTemplates_, floorNumber_);
     PopulatePedestals();
     currentRoomIndex_ = floor_.startRoom;
     transition_ = {};
@@ -327,9 +330,16 @@ void World::PopulatePedestals() {
         std::vector<std::string> pool;
         pool.reserve(data_.relics.size());
         for (const RelicDef& r : data_.relics) {
-            pool.push_back(r.id);
+            if (!HasRelic(r.id)) {
+                pool.push_back(r.id);
+            }
         }
-        uint64_t state = seed_ ^ (static_cast<uint64_t>(room.index + 1) * 0x9E3779B97F4A7C15ULL);
+        if (pool.empty()) {
+            for (const RelicDef& r : data_.relics) {
+                pool.push_back(r.id);
+            }
+        }
+        uint64_t state = floor_.seed ^ (static_cast<uint64_t>(room.index + 1) * 0x9E3779B97F4A7C15ULL);
         for (size_t i = pool.size() - 1; i > 0; --i) {
             state += 0x9E3779B97F4A7C15ULL;
             uint64_t z = state;
@@ -481,6 +491,141 @@ bool World::TryPickupNearbyRelic() {
     player_.attackCooldownTicks = 12;
     EmitSfx(SfxId::RelicPickup);
     return true;
+}
+
+const SkillPedestal* World::NearbySkillPedestal() const {
+    const SkillPedestal* best = nullptr;
+    float bestDist = kRelicPickupRange;
+    for (const SkillPedestal& p : skillPedestals_) {
+        if (p.roomIndex != currentRoomIndex_ || p.taken || p.skillId.empty()) {
+            continue;
+        }
+        float d = Distance(player_.x, player_.y, static_cast<float>(p.tx) + 0.5f, static_cast<float>(p.ty) + 0.5f);
+        if (d <= bestDist) {
+            bestDist = d;
+            best = &p;
+        }
+    }
+    return best;
+}
+
+bool World::IsNearStairs() const {
+    if (!stairs_.active || stairs_.roomIndex != currentRoomIndex_) {
+        return false;
+    }
+    float d = Distance(player_.x, player_.y, static_cast<float>(stairs_.tx) + 0.5f,
+                       static_cast<float>(stairs_.ty) + 0.5f);
+    return d <= kRelicPickupRange;
+}
+
+bool World::TryPickupNearbySkill() {
+    const SkillPedestal* nearby = NearbySkillPedestal();
+    if (!nearby) {
+        return false;
+    }
+    std::string chosen = nearby->skillId;
+    if (!EquipSkill(chosen)) {
+        return false;
+    }
+    for (SkillPedestal& p : skillPedestals_) {
+        if (p.roomIndex == currentRoomIndex_ && p.tx == nearby->tx && p.ty == nearby->ty) {
+            p.taken = true;
+        }
+    }
+    player_.attackCooldownTicks = 12;
+    EmitSfx(SfxId::RelicPickup);
+    return true;
+}
+
+bool World::TryUseStairs() {
+    if (!IsNearStairs()) {
+        return false;
+    }
+    AdvanceToNextFloor();
+    player_.attackCooldownTicks = 12;
+    EmitSfx(SfxId::RoomTransition);
+    return true;
+}
+
+void World::AdvanceToNextFloor() {
+    if (floorNumber_ >= kMaxFloors) {
+        return;
+    }
+    floorNumber_++;
+    ClearEnemies();
+    projectiles_.clear();
+    pedestals_.clear();
+    skillPedestals_.clear();
+    heartPickups_.clear();
+    stairs_ = {};
+    hitstopTicks_ = 0;
+    transition_ = {};
+
+    uint64_t nextSeed = seed_ ^ (0x9E3779B97F4A7C15ULL * static_cast<uint64_t>(floorNumber_));
+    floor_ = GenerateDungeonFloor(nextSeed, roomTemplates_, floorNumber_);
+    PopulatePedestals();
+    currentRoomIndex_ = floor_.startRoom;
+    ApplyCurrentRoomSpawn();
+    EnterCurrentRoom();
+}
+
+void World::OnBossFloorCleared() {
+    if (floorNumber_ >= kMaxFloors) {
+        runState_ = RunState::Victory;
+        runEndTicks_ = 0;
+        EmitSfx(SfxId::Victory);
+        return;
+    }
+
+    const DungeonRoom& room = CurrentRoom();
+    auto isClearFloor = [&](int tx, int ty) {
+        if (tx <= 1 || tx >= kRoomWidth - 2 || ty <= 1 || ty >= kRoomHeight - 2) {
+            return false;
+        }
+        TileKind t = room.TileAt(tx, ty);
+        return t == TileKind::Floor || t == TileKind::Water;
+    };
+
+    int stairsTx = 10;
+    int stairsTy = 4;
+    if (!isClearFloor(stairsTx, stairsTy)) {
+        for (int ty = 2; ty < kRoomHeight - 2; ++ty) {
+            for (int tx = 2; tx < kRoomWidth - 2; ++tx) {
+                if (isClearFloor(tx, ty)) {
+                    stairsTx = tx;
+                    stairsTy = ty;
+                    ty = kRoomHeight;
+                    break;
+                }
+            }
+        }
+    }
+    stairs_ = {currentRoomIndex_, stairsTx, stairsTy, true};
+
+    // 회복 하트 2개
+    heartPickups_.push_back({currentRoomIndex_, static_cast<float>(stairsTx) - 1.0f + 0.5f,
+                             static_cast<float>(stairsTy) + 1.5f, false});
+    heartPickups_.push_back({currentRoomIndex_, static_cast<float>(stairsTx) + 1.0f + 0.5f,
+                             static_cast<float>(stairsTy) + 1.5f, false});
+
+    // 현재 스킬과 다른 액티브 스킬 받침대 1개
+    std::vector<std::string> candidates;
+    for (const SkillDef& s : data_.skills) {
+        if (s.id != player_.equippedSkillId) {
+            candidates.push_back(s.id);
+        }
+    }
+    if (!candidates.empty()) {
+        size_t idx = static_cast<size_t>((seed_ + static_cast<uint64_t>(floorNumber_)) % candidates.size());
+        int pedTx = std::clamp(stairsTx - 2, 2, kRoomWidth - 3);
+        int pedTy = stairsTy;
+        if (!isClearFloor(pedTx, pedTy)) {
+            pedTx = stairsTx;
+            pedTy = std::clamp(stairsTy + 1, 2, kRoomHeight - 3);
+        }
+        skillPedestals_.push_back({currentRoomIndex_, pedTx, pedTy, candidates[idx], false});
+    }
+    logs_.push_back("Floor cleared! Stairs opened.");
 }
 
 void World::SetPlayerPosition(float x, float y) {
@@ -783,7 +928,9 @@ void World::Step(const Input& input) {
                 if (spawned.Ok()) {
                     skillInstance_ = spawned.instance;
                 }
-                player_.skillCooldownTicks = sdef->cooldownTicks;
+                float skillScale = std::max(0.3f, 1.0f + player_.modSkillCooldownScale);
+                player_.skillCooldownTicks =
+                    std::max(1, static_cast<int>(std::lround(static_cast<float>(sdef->cooldownTicks) * skillScale)));
                 player_.skillMaxCooldownTicks = sdef->cooldownTicks;
             }
         }
@@ -831,7 +978,9 @@ void World::Step(const Input& input) {
                     player_.rollDirY * rollSpeed * kDt);
             player_.rollTicks--;
             if (player_.rollTicks == 0) {
-                player_.rollCooldownTicks = kRollCooldownTicks;
+                float rollScale = std::max(0.3f, 1.0f + player_.modRollCooldownScale);
+                player_.rollCooldownTicks =
+                    std::max(1, static_cast<int>(std::lround(static_cast<float>(kRollCooldownTicks) * rollScale)));
             }
         } else {
             const bool lockFacing = (!startedAttackThisTick && player_.attackVisualTicks > 0) ||
@@ -848,6 +997,11 @@ void World::Step(const Input& input) {
                     my /= len;
                 }
                 float moveSpeed = player_.speed * (player_.guarding ? kGuardMoveSpeedScale : 1.0f);
+                TileKind underPlayer = CurrentRoom().TileAt(static_cast<int>(std::floor(player_.x)),
+                                                              static_cast<int>(std::floor(player_.y)));
+                if (underPlayer == TileKind::Water && !player_.flagWaterImmune) {
+                    moveSpeed *= 0.55f;
+                }
                 TryMove(player_.x, player_.y, player_.radius, mx * moveSpeed * kDt, my * moveSpeed * kDt);
             }
         }
@@ -863,9 +1017,9 @@ void World::Step(const Input& input) {
         return;
     }
 
-    // 3. 유물 받침대 줍기 또는 플레이어 근접 베기·풀피 검기
+    // 3. 유물/스킬 받침대 줍기, 계단 이동 또는 플레이어 근접 베기·풀피 검기
     if (startedAttackThisTick) {
-        if (!TryPickupNearbyRelic()) {
+        if (!TryPickupNearbyRelic() && !TryPickupNearbySkill() && !TryUseStairs()) {
             PerformPlayerAttack();
         }
     }
@@ -950,11 +1104,20 @@ void World::Step(const Input& input) {
             }
             continue;
         }
+        float enemySpeedScale = 1.0f;
+        TileKind underEnemy = CurrentRoom().TileAt(static_cast<int>(std::floor(enemy.x)),
+                                                     static_cast<int>(std::floor(enemy.y)));
+        if (underEnemy == TileKind::Water) {
+            const EnemyDef* edef = data_.FindEnemy(enemy.defId);
+            if (!edef || !edef->ignoresWater) {
+                enemySpeedScale = 0.65f;
+            }
+        }
         if (enemy.hasMoveTarget) {
             float dx = enemy.targetX - enemy.x;
             float dy = enemy.targetY - enemy.y;
             float dist = std::sqrt(dx * dx + dy * dy);
-            float step = enemy.moveSpeed * kDt;
+            float step = enemy.moveSpeed * enemySpeedScale * kDt;
             if (dist <= std::max(kArrivalEpsilon, step)) {
                 TryMove(enemy.x, enemy.y, enemy.radius, dx, dy, /*blockDoors=*/true);
                 enemy.hasMoveTarget = false;
@@ -969,12 +1132,14 @@ void World::Step(const Input& input) {
                 }
             }
         } else if (std::abs(enemy.chaseVx) > 1e-4f || std::abs(enemy.chaseVy) > 1e-4f) {
-            TryMove(enemy.x, enemy.y, enemy.radius, enemy.chaseVx * kDt, enemy.chaseVy * kDt, /*blockDoors=*/true);
+            TryMove(enemy.x, enemy.y, enemy.radius, enemy.chaseVx * enemySpeedScale * kDt,
+                    enemy.chaseVy * enemySpeedScale * kDt, /*blockDoors=*/true);
         }
     }
 
     // 7. 가시 함정 피격 판정
     UpdateSpikeTraps();
+    UpdateHazardTiles();
 
     // 8. 방 단위 하트 픽업 회수
     if (player_.hp > 0 && player_.hp < player_.maxHp) {
@@ -1002,6 +1167,38 @@ void World::Step(const Input& input) {
     }
 
     tick_++;
+}
+
+void World::UpdateHazardTiles() {
+    const DungeonRoom& room = CurrentRoom();
+    if (player_.hp > 0 && !player_.IsRollInvuln() && player_.invulnTicks <= 0 && !player_.flagLavaImmune) {
+        int ptx = static_cast<int>(std::floor(player_.x));
+        int pty = static_cast<int>(std::floor(player_.y));
+        if (room.TileAt(ptx, pty) == TileKind::Lava) {
+            player_.hp = std::max(0, player_.hp - 1);
+            player_.hurtFlashTicks = kHurtFlashTicks;
+            player_.invulnTicks = kPlayerInvulnTicks;
+            roomDamaged_ = true;
+            EmitSfx(SfxId::PlayerHurt);
+            NotifyRelics("PlayerDamaged");
+        }
+    }
+
+    for (Enemy& enemy : enemies_) {
+        if (enemy.dead || enemy.spikeInvulnTicks > 0) {
+            continue;
+        }
+        const EnemyDef* edef = data_.FindEnemy(enemy.defId);
+        if (edef && edef->ignoresLava) {
+            continue;
+        }
+        int etx = static_cast<int>(std::floor(enemy.x));
+        int ety = static_cast<int>(std::floor(enemy.y));
+        if (room.TileAt(etx, ety) == TileKind::Lava) {
+            enemy.spikeInvulnTicks = 45;
+            ApplyDirectEnemyDamage(enemy, 1);
+        }
+    }
 }
 
 void World::UpdateSpikeTraps() {
