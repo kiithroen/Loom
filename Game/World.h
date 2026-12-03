@@ -428,6 +428,8 @@ private:
     void StepEnemyKnockback(Enemy& enemy);
     void ApplyDirectEnemyDamage(Enemy& enemy, int damage);
     bool FindCollidingPillar(float cx, float cy, float radius, int& outTx, int& outTy) const;
+    void UpdatePlayerDistanceField();
+    bool HasLineOfSight(float ax, float ay, float bx, float by, float radius) const;
     Enemy* FindEnemyByInstance(int instance);
     const Enemy* FindEnemyByInstance(int instance) const;
     SpikeTrap* FindSpikeByInstance(int instance);
@@ -451,6 +453,8 @@ private:
     std::vector<RelicPedestal> pedestals_;
     std::vector<HeartPickup> heartPickups_;
     bool roomDamaged_ = false;
+    std::array<int, kRoomWidth * kRoomHeight> playerDistField_{};
+    bool playerDistFieldDirty_ = true;
 
     Player player_;
     std::vector<Enemy> enemies_;

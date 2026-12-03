@@ -117,6 +117,51 @@ void World::RegisterHost() {
         if (dist <= 1e-4f) {
             return;
         }
+        if (!HasLineOfSight(enemy->x, enemy->y, player_.x, player_.y, enemy->radius)) {
+            if (playerDistFieldDirty_) {
+                UpdatePlayerDistanceField();
+            }
+            const int etx = std::clamp(static_cast<int>(std::floor(enemy->x)), 0, kRoomWidth - 1);
+            const int ety = std::clamp(static_cast<int>(std::floor(enemy->y)), 0, kRoomHeight - 1);
+            static constexpr std::array<std::pair<int, int>, 8> kDirs = {{
+                {0, -1}, {0, 1}, {-1, 0}, {1, 0}, {-1, -1}, {1, -1}, {-1, 1}, {1, 1},
+            }};
+            int bestDist = 1'000'000;
+            int bestTx = -1;
+            int bestTy = -1;
+            for (const auto& [ox, oy] : kDirs) {
+                int ntx = etx + ox;
+                int nty = ety + oy;
+                if (ntx < 0 || ntx >= kRoomWidth || nty < 0 || nty >= kRoomHeight) {
+                    continue;
+                }
+                if (ox != 0 && oy != 0) {
+                    int d1 = playerDistField_[static_cast<size_t>(ety * kRoomWidth + (etx + ox))];
+                    int d2 = playerDistField_[static_cast<size_t>((ety + oy) * kRoomWidth + etx)];
+                    if (d1 < 0 || d2 < 0) {
+                        continue;
+                    }
+                }
+                int nd = playerDistField_[static_cast<size_t>(nty * kRoomWidth + ntx)];
+                if (nd >= 0 && nd < bestDist) {
+                    bestDist = nd;
+                    bestTx = ntx;
+                    bestTy = nty;
+                }
+            }
+            if (bestTx >= 0) {
+                float tx = static_cast<float>(bestTx) + 0.5f;
+                float ty = static_cast<float>(bestTy) + 0.5f;
+                float fdx = tx - enemy->x;
+                float fdy = ty - enemy->y;
+                float fdist = std::sqrt(fdx * fdx + fdy * fdy);
+                if (fdist > 1e-4f) {
+                    dx = fdx;
+                    dy = fdy;
+                    dist = fdist;
+                }
+            }
+        }
         float v = static_cast<float>(speed);
         enemy->chaseVx = (dx / dist) * v;
         enemy->chaseVy = (dy / dist) * v;
@@ -1359,6 +1404,7 @@ void World::Step(const Input& input) {
     UpdateProjectiles();
 
     // 5. 스크립트 틱 실행
+    playerDistFieldDirty_ = true;
     for (Enemy& enemy : enemies_) {
         enemy.chaseVx = 0.0f;
         enemy.chaseVy = 0.0f;
@@ -1939,6 +1985,63 @@ bool World::FindCollidingPillar(float cx, float cy, float radius, int& outTx, in
         }
     }
     return false;
+}
+
+void World::UpdatePlayerDistanceField() {
+    playerDistField_.fill(-1);
+    const DungeonRoom& room = CurrentRoom();
+    const int ptx = std::clamp(static_cast<int>(std::floor(player_.x)), 0, kRoomWidth - 1);
+    const int pty = std::clamp(static_cast<int>(std::floor(player_.y)), 0, kRoomHeight - 1);
+    const int startIdx = pty * kRoomWidth + ptx;
+
+    std::array<int, kRoomWidth * kRoomHeight> queue{};
+    int head = 0;
+    int tail = 0;
+    playerDistField_[static_cast<size_t>(startIdx)] = 0;
+    queue[static_cast<size_t>(tail++)] = startIdx;
+
+    static constexpr std::array<std::pair<int, int>, 4> kDirs = {{{0, -1}, {0, 1}, {-1, 0}, {1, 0}}};
+    while (head < tail) {
+        int cur = queue[static_cast<size_t>(head++)];
+        int cx = cur % kRoomWidth;
+        int cy = cur / kRoomWidth;
+        int nextDist = playerDistField_[static_cast<size_t>(cur)] + 1;
+        for (const auto& [ox, oy] : kDirs) {
+            int nx = cx + ox;
+            int ny = cy + oy;
+            if (nx < 0 || nx >= kRoomWidth || ny < 0 || ny >= kRoomHeight) {
+                continue;
+            }
+            int nIdx = ny * kRoomWidth + nx;
+            if (playerDistField_[static_cast<size_t>(nIdx)] >= 0) {
+                continue;
+            }
+            if (IsWall(nx, ny) || room.TileAt(nx, ny) == TileKind::Door) {
+                continue;
+            }
+            playerDistField_[static_cast<size_t>(nIdx)] = nextDist;
+            queue[static_cast<size_t>(tail++)] = nIdx;
+        }
+    }
+    playerDistFieldDirty_ = false;
+}
+
+bool World::HasLineOfSight(float ax, float ay, float bx, float by, float radius) const {
+    float dx = bx - ax;
+    float dy = by - ay;
+    float dist = std::sqrt(dx * dx + dy * dy);
+    if (dist <= 1e-4f) {
+        return true;
+    }
+    int steps = std::max(1, static_cast<int>(std::ceil(dist / 0.25f)));
+    float probeRadius = radius * 0.85f;
+    for (int i = 1; i < steps; ++i) {
+        float t = static_cast<float>(i) / static_cast<float>(steps);
+        if (CollidesCircleWithMap(ax + dx * t, ay + dy * t, probeRadius, /*blockDoors=*/true)) {
+            return false;
+        }
+    }
+    return true;
 }
 
 void World::StepKnockback(float& x, float& y, float radius, float& vx, float& vy, int& ticks,

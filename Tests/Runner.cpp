@@ -3440,6 +3440,70 @@ static bool TestGameEncounterAndCoop(std::string& reason) {
     return true;
 }
 
+static bool TestGameEnemyPathfinding(std::string& reason) {
+    game::World world;
+    std::string err;
+    const fs::path scriptsDir = fs::path(LOOM_GAME_DIR) / "Scripts";
+    if (!world.LoadScripts(scriptsDir, err)) {
+        reason = "LoadScripts 실패: " + err;
+        return false;
+    }
+    const char* wallRoom =
+        "####################\n"
+        "#..................#\n"
+        "#.........#........#\n"
+        "#.........#........#\n"
+        "#....@....#........#\n"
+        "#.........#........#\n"
+        "#.........#........#\n"
+        "#..................#\n"
+        "#..................#\n"
+        "####################\n";
+    const char* validTreasure =
+        "####################\n"
+        "#..................#\n"
+        "#.......P..........#\n"
+        "#..................#\n"
+        "#..................#\n"
+        "#..................#\n"
+        "#..................#\n"
+        "#..................#\n"
+        "#..................#\n"
+        "####################\n";
+    const char* validBoss =
+        "####################\n"
+        "#..................#\n"
+        "#.......B..........#\n"
+        "#..................#\n"
+        "#..................#\n"
+        "#..................#\n"
+        "#..................#\n"
+        "#..................#\n"
+        "#..................#\n"
+        "####################\n";
+    const game::RoomTemplateUnit units[] = {
+        {"start_01.txt", wallRoom},
+        {"combat_01.txt", wallRoom},
+        {"treasure_01.txt", validTreasure},
+        {"boss_01.txt", validBoss},
+    };
+    if (!world.LoadRoomUnits(units, err)) {
+        reason = "LoadRoomUnits 실패: " + err;
+        return false;
+    }
+    world.NewRun(1);
+    world.SetPlayerPosition(5.5f, 4.5f);
+    int slimeIdx = world.SpawnEnemy({"Slime", 14.5f, 4.5f, 3, {}});
+    for (int i = 0; i < 800 && world.EnemyStateName(static_cast<size_t>(slimeIdx)) != "Attack"; ++i) {
+        world.Step({});
+    }
+    if (world.EnemyStateName(static_cast<size_t>(slimeIdx)) != "Attack") {
+        reason = "벽 모서리 뒤에 숨은 플레이어에게 적이 우회 도달하지 못했다";
+        return false;
+    }
+    return true;
+}
+
 static bool TestGameRunLifecycle(std::string& reason) {
     game::World world;
     std::string err;
@@ -5219,6 +5283,13 @@ script S {
         passed++;
     } else {
         std::printf("FAIL   Game/encounter_and_coop (%s)\n", gameReason.c_str());
+        failed++;
+    }
+    if (TestGameEnemyPathfinding(gameReason)) {
+        std::printf("PASS   Game/enemy_pathfinding\n");
+        passed++;
+    } else {
+        std::printf("FAIL   Game/enemy_pathfinding (%s)\n", gameReason.c_str());
         failed++;
     }
     std::printf("\n%d 통과, %d 실패\n", passed, failed);
