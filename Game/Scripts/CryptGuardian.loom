@@ -7,13 +7,10 @@ script CryptGuardian
     int _dashTicks = 0.35s;
     float _arrowSpeed = 5.4;
 
-    // 일반 피격으로 패턴이 끊기지 않으며 체력이 다하면 사망한다
-    on Hit(int damage)
+    // 일반 피격으로는 패턴이 끊기지 않는다(Hit 을 받지 않는다). 체력을 0 으로 만드는 피격은 Died 로 온다
+    on Died
     {
-        if (self.Hp <= 0)
-        {
-            go Dead;
-        }
+        go Dead;
     }
 
     // 근접·돌진 패링 또는 반사 투사체 명중 시 그로기 상태로 전환한다
@@ -38,21 +35,15 @@ script CryptGuardian
                         wait 1;
                     }
                     StopMove();
-                    SetTelegraph(true);
-                    wait 0.55s;
-                    SetTelegraph(false);
+                    Telegraph(0.55s);
                     MeleeAttack(2.3, 2);
                     wait 0.4s;
 
-                    SetTelegraph(true);
-                    wait 0.5s;
-                    SetTelegraph(false);
+                    Telegraph(0.5s);
                     FireSpread(PlayerPos() - self.Pos, 3, 22.0, _arrowSpeed, 1);
                     wait 0.45s;
 
-                    SetTelegraph(true);
-                    wait 0.5s;
-                    SetTelegraph(false);
+                    Telegraph(0.5s);
                     vec2 dashDir = Normalize(PlayerPos() - self.Pos);
                     WaitDash(dashDir, _dashSpeed, _dashTicks, 2);
                     wait 0.5s;
@@ -78,10 +69,8 @@ script CryptGuardian
         {
             SetBossPhase(2);
             StopMove();
-            SetTelegraph(true);
             Log("Crypt Guardian enrages!");
-            wait 0.5s;
-            SetTelegraph(false);
+            Telegraph(0.5s);
             go Phase2;
         }
 
@@ -105,16 +94,12 @@ script CryptGuardian
                     wait 1;
                 }
                 StopMove();
-                SetTelegraph(true);
-                wait 0.4s;
-                SetTelegraph(false);
+                Telegraph(0.4s);
                 vec2 dashDir = Normalize(PlayerPos() - self.Pos);
                 WaitDash(dashDir, _dashSpeed + 0.8, _dashTicks, 2);
                 wait 0.25s;
 
-                SetTelegraph(true);
-                wait 0.4s;
-                SetTelegraph(false);
+                Telegraph(0.4s);
                 MeleeAttack(2.4, 2);
             }
             track
@@ -150,14 +135,6 @@ script CryptGuardian
             go Phase1;
         }
 
-        on Hit(int damage)
-        {
-            if (self.Hp <= 0)
-            {
-                go Dead;
-            }
-        }
-
         on Parried
         {
         }
@@ -168,10 +145,6 @@ script CryptGuardian
         enter
         {
             SetDead();
-        }
-
-        on Hit(int damage)
-        {
         }
 
         on Parried

@@ -8,11 +8,13 @@ script SkeletonArcher
 
     on Hit(int damage)
     {
-        if (self.Hp <= 0)
-        {
-            go Dead;
-        }
         go Stagger;
+    }
+
+    // 체력을 0 으로 만드는 피격은 Hit 대신 Died 로 온다
+    on Died
+    {
+        go Dead;
     }
 
     on Parried
@@ -46,9 +48,7 @@ script SkeletonArcher
         enter
         {
             StopMove();
-            SetTelegraph(true);
-            wait 0.55s;
-            SetTelegraph(false);
+            Telegraph(0.55s);
             FireProjectile(PlayerPos() - self.Pos, _arrowSpeed, 1);
             wait 0.65s;
             go Reposition;

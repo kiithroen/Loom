@@ -1,4 +1,4 @@
-// 적 AI 스크립트에서 공통으로 쓰는 거리 판정 유틸리티
+// 적 AI 스크립트에서 공통으로 쓰는 거리 판정·공격 예고 유틸리티
 
 bool IsWithin(float dist, float range)
 {
@@ -8,4 +8,12 @@ bool IsWithin(float dist, float range)
 bool IsBeyond(float dist, float range)
 {
     return dist > range;
+}
+
+// 공격 예고 표시를 ticks 틱 동안 켰다가 끈다. 도중에 끊기면 끄지 못하므로 부르는 상태의 exit 에서 SetTelegraph(false) 를 둔다
+void Telegraph(int ticks)
+{
+    SetTelegraph(true);
+    wait ticks;
+    SetTelegraph(false);
 }

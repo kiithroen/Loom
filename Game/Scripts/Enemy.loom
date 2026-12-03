@@ -15,11 +15,13 @@ script Enemy
 
     on Hit(int damage)
     {
-        if (self.Hp <= 0)
-        {
-            go Dead;
-        }
         go Stagger;
+    }
+
+    // 체력을 0 으로 만드는 피격은 Hit 대신 Died 로 온다
+    on Died
+    {
+        go Dead;
     }
 
     on Parried
@@ -88,9 +90,7 @@ script Enemy
         enter
         {
             StopMove();
-            SetTelegraph(true);
-            wait 0.4s;
-            SetTelegraph(false);
+            Telegraph(0.4s);
             MeleeAttack(_attackRange + ATTACK_MARGIN, ATTACK_DAMAGE);
             wait 0.5s;
             go Chase;

@@ -1353,6 +1353,7 @@ void World::DamageEnemy(Enemy& enemy, int damage, float knockDirX, float knockDi
     if (enemy.dead || damage <= 0) {
         return;
     }
+    const bool lethal = enemy.hp > 0 && enemy.hp <= damage;
     enemy.hp = std::max(0, enemy.hp - damage);
     enemy.hurtFlashTicks = kHurtFlashTicks;
     ApplyEnemyKnockback(enemy, knockDirX, knockDirY, knockSpeed);
@@ -1360,8 +1361,13 @@ void World::DamageEnemy(Enemy& enemy, int damage, float knockDirX, float knockDi
         hitstopTicks_ = hitstopTicks;
     }
     if (auto* sched = runtime_.Scheduler(); sched && enemy.instance >= 0) {
-        std::array<loom::Value, 1> args = {loom::Value::Int(damage)};
-        sched->SendEvent(enemy.instance, "Hit", args);
+        // 체력을 0 으로 만드는 피격은 Hit 대신 Died 하나만 보낸다
+        if (lethal) {
+            sched->SendEvent(enemy.instance, "Died", {});
+        } else {
+            std::array<loom::Value, 1> args = {loom::Value::Int(damage)};
+            sched->SendEvent(enemy.instance, "Hit", args);
+        }
     }
 }
 

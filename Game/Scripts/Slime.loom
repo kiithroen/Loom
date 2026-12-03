@@ -8,11 +8,13 @@ script Slime
 
     on Hit(int damage)
     {
-        if (self.Hp <= 0)
-        {
-            go Dead;
-        }
         go Stagger;
+    }
+
+    // 체력을 0 으로 만드는 피격은 Hit 대신 Died 로 온다
+    on Died
+    {
+        go Dead;
     }
 
     // 돌진 중 패링당하면 긴 기절 상태로 전환한다
@@ -42,9 +44,7 @@ script Slime
         enter
         {
             StopMove();
-            SetTelegraph(true);
-            wait 0.45s;
-            SetTelegraph(false);
+            Telegraph(0.45s);
             vec2 dir = Normalize(PlayerPos() - self.Pos);
             WaitDash(dir, _dashSpeed, _dashTicks, 1);
             wait 0.45s;

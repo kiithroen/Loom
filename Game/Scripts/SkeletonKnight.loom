@@ -6,11 +6,13 @@ script SkeletonKnight
 
     on Hit(int damage)
     {
-        if (self.Hp <= 0)
-        {
-            go Dead;
-        }
         go Stagger;
+    }
+
+    // 체력을 0 으로 만드는 피격은 Hit 대신 Died 로 온다
+    on Died
+    {
+        go Dead;
     }
 
     on Parried
@@ -39,9 +41,7 @@ script SkeletonKnight
         enter
         {
             StopMove();
-            SetTelegraph(true);
-            wait 0.65s;
-            SetTelegraph(false);
+            Telegraph(0.65s);
             MeleeAttack(_attackRange + 0.55, 2);
             wait 0.6s;
             go Chase;
@@ -52,13 +52,9 @@ script SkeletonKnight
             SetTelegraph(false);
         }
 
-        // 강타 준비 중에는 슈퍼아머를 유지하고 사망만 처리한다
+        // 강타 준비 중에는 슈퍼아머라 일반 피격을 무시한다. 사망(Died)은 스크립트의 핸들러가 받는다
         on Hit(int damage)
         {
-            if (self.Hp <= 0)
-            {
-                go Dead;
-            }
         }
     }
 
@@ -89,7 +85,7 @@ script SkeletonKnight
             SetDead();
         }
 
-        // 강타 준비 중에는 슈퍼아머를 유지하고 사망만 처리한다
+        // 사망 후에는 피격·패링을 무시한다
         on Hit(int damage)
         {
         }

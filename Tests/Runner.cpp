@@ -1296,10 +1296,10 @@ static bool TestGameCombatMelee(std::string& reason) {
     const char* dummySource = R"(
 script Enemy {
     on Hit(int damage) {
-        if (self.Hp <= 0) {
-            go Dead;
-        }
         go Stagger;
+    }
+    on Died {
+        go Dead;
     }
     initial state Idle { }
     state Stagger {
@@ -1724,10 +1724,10 @@ script Archer {
             FireProjectile(PlayerPos() - self.Pos, 8.0, 1);
         }
         on Hit(int damage) {
-            if (self.Hp <= 0) {
-                go Dead;
-            }
             go Stagger;
+        }
+        on Died {
+            go Dead;
         }
     }
 

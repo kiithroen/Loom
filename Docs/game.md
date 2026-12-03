@@ -62,6 +62,7 @@ Loom과 `loom_runtime` + `loom_platform` 위에서 만드는 고전 판타지 �
 - **근접 베기 및 풀피 검기**: `facing` 기준 전방 부채꼴(`kPlayerAttackArcCos`) 범위의 적에게 피해와 넉백(`kSwordKnockbackSpeed`)을 준다. `hp >= maxHp` 이면 전방으로 짧은 검기(`kPlayerBeamMaxDistance`)를 발사하며, `attackSerial` 로 같은 스윙에 이미 맞은 적을 검기가 다시 맞추지 않는다
 - **가드 유지 및 저스트 패링**: B 를 누른 첫 틱에 `ParryWindowForDecay(parryDecayCount)` 틱 길이의 패링 창이 열리고, 연속 입력 시 `kParryDecayStepTicks` 씩 `kMinParryWindowTicks` 까지 줄어든다. 패링에 성공하거나 `kParryRecoveryTicks` 동안 재입력 없이 대기하면 기본 창으로 복구된다. 패링 창 뒤 B 를 유지하면 이동 속도가 `kGuardMoveSpeedScale` 배가 되고 바라보기가 고정되며, 정면(`kShieldFrontDotMin`) 피격을 피해 없이 막고 플레이어가 밀려난다
 - **패링 리턴 및 투사체 반사**: 근접 공격 패링 시 적에게 넉백·경직(`stunTicks`)과 `Parried` 이벤트를 보내며, 적 투사체 패링 시 진영(`ProjectileFaction::Player`)과 방향을 반전하고 속도(`kReflectedProjectileSpeedScale` 배)·피해(`kReflectedProjectileDamageBonus` 가산)를 높여 되돌린다. 투사체는 벽·기둥·문 타일에 닿으면 소멸한다
+- **적 피격 이벤트**: 체력이 남는 피격은 `Hit(damage)`, 체력을 0 으로 만드는 피격은 `Died` 하나만 보낸다. 적 스크립트는 `on Died` 에서 사망 상태로 가고 `on Hit` 은 경직만 다룬다. `Hit` 을 받지 않는 스크립트(보스)는 일반 피격에 패턴이 끊기지 않는다
 - **히트스톱**: 근접 명중·패링 성공·플레이어 피격 시 `hitstopTicks_` 동안 이동·타이머·투사체·`ScriptRuntime::Tick` 을 정지하고(공격·가드 입력 에지는 버퍼에 보관), 틱 종료 후 이어서 진행한다
 
 ### 방 템플릿 (`Game/Rooms/*.txt`)
@@ -107,6 +108,13 @@ Loom과 `loom_runtime` + `loom_platform` 위에서 만드는 고전 판타지 �
 | `MarkFloorCleared()` | 함수 | 1층 클리어(`RunState::Victory`) 상태로 전환한다 |
 | `AliveEnemyCount()` | 함수 | 현재 방에 살아 있는 적 수를 돌려준다 |
 | `Log(fmt, ...)` | 함수 | 하단 로그 줄에 포맷된 메시지를 남긴다 |
+
+### 공용 스크립트 함수 (`Scripts/Common.loom`)
+
+| 이름 | 하는 일 |
+|---|---|
+| `IsWithin(dist, range)` / `IsBeyond(dist, range)` | 거리 비교 |
+| `Telegraph(ticks)` | 공격 예고 표시를 `ticks` 틱 동안 켰다가 끈다. 도중에 끊기면 끄지 못하므로 부르는 상태의 `exit` 에서 `SetTelegraph(false)` 를 둔다 |
 
 ### 조작 및 검증
 
