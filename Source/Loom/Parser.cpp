@@ -286,7 +286,11 @@ StmtPtr Parser::ParseStatement() {
         case TokenKind::KwSwitch: return ParseSwitch();
         case TokenKind::KwBreak:
         case TokenKind::KwContinue: return ParseJump();
-        default: return ParseSimpleStatement();
+        default:
+            if (Peek().kind == TokenKind::Identifier && Peek(1).kind == TokenKind::Identifier) {
+                return ParseVar(topLevel);
+            }
+            return ParseSimpleStatement();
     }
 }
 
@@ -345,8 +349,8 @@ StmtPtr Parser::ParseConst() {
     if (type.kind == TokenKind::KwVoid) {
         Fail(type, "void 상수는 없다");
     }
-    bool isRecordArray = type.kind == TokenKind::Identifier && Peek(1).kind == TokenKind::LeftBracket;
-    if (!IsValueTypeKeyword(type.kind) && !isRecordArray) {
+    bool isUserType = type.kind == TokenKind::Identifier;
+    if (!IsValueTypeKeyword(type.kind) && !isUserType) {
         Fail(type, std::format("상수 타입이 와야 하는데 {}", Found(type)));
     }
     Advance();
@@ -366,7 +370,7 @@ StmtPtr Parser::ParseConst() {
                 if (Check(TokenKind::RightBrace)) {
                     break;
                 }
-                stmt->cases.push_back(isRecordArray ? ParseRecordInit() : ParseExpr(kNone));
+                stmt->cases.push_back(Check(TokenKind::LeftBrace) ? ParseRecordInit() : ParseExpr(kNone));
                 if (failed_) {
                     break;
                 }
@@ -384,7 +388,7 @@ StmtPtr Parser::ParseConst() {
     }
     const Token& name = Expect(TokenKind::Identifier, "이름이");
     Expect(TokenKind::Equal, "'=' 가");
-    ExprPtr value = ParseExpr(kNone);
+    ExprPtr value = Check(TokenKind::LeftBrace) ? ParseRecordInit() : ParseExpr(kNone);
     Expect(TokenKind::Semicolon, "';' 가");
     StmtPtr stmt = MakeStmt(StmtKind::Const, type);
     stmt->name = name;
@@ -402,7 +406,8 @@ void Parser::ParseParams(Stmt& owner) {
                 diagnostics_.push_back(
                     {type.line, type.column, "var 는 지역 변수에만 쓸 수 있다. 인자 타입을 적는다", {}, {}, file_});
             }
-            if (!IsValueTypeKeyword(type.kind) && type.kind != TokenKind::KwVar) {
+            if (!IsValueTypeKeyword(type.kind) && type.kind != TokenKind::Identifier &&
+                type.kind != TokenKind::KwVar) {
                 Fail(type, std::format("인자 타입이 와야 하는데 {}", Found(type)));
                 return;
             }
@@ -493,7 +498,7 @@ StmtPtr Parser::ParseRecord(bool topLevel) {
     }
     while (!Check(TokenKind::RightBrace) && !AtEnd()) {
         const Token& type = Peek();
-        if (!IsValueTypeKeyword(type.kind)) {
+        if (!IsValueTypeKeyword(type.kind) && type.kind != TokenKind::Identifier) {
             Fail(type, std::format("필드 타입이 와야 하는데 {}", Found(type)));
             break;
         }
@@ -573,6 +578,14 @@ StmtPtr Parser::ParseScriptMember() {
             return ParseVarRest(type, name);
         }
         default:
+            if (Peek().kind == TokenKind::Identifier && Peek(1).kind == TokenKind::Identifier) {
+                const Token& type = Advance();
+                const Token& name = Advance();
+                if (Check(TokenKind::LeftParen)) {
+                    return ParseFunction(type, name);
+                }
+                return ParseVarRest(type, name);
+            }
             Fail(Peek(), std::format("스크립트에는 필드, 함수, 시그널, 핸들러(update, on), 상태만 둘 수 있는데 {}", Found(Peek())));
             return nullptr;
     }
@@ -768,7 +781,8 @@ StmtPtr Parser::ParseFor() {
         return nullptr;
     }
     if (!Match(TokenKind::Semicolon)) {
-        bool declaration = IsValueTypeKeyword(Peek().kind) || Check(TokenKind::KwVar) || Check(TokenKind::KwVoid);
+        bool declaration = IsValueTypeKeyword(Peek().kind) || Check(TokenKind::KwVar) || Check(TokenKind::KwVoid) ||
+                           (Peek().kind == TokenKind::Identifier && Peek(1).kind == TokenKind::Identifier);
         stmt->init = declaration ? ParseVar() : ParseSimpleStatement();
         if (failed_) {
             return nullptr;

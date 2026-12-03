@@ -53,6 +53,8 @@ std::string DisassembleProto(const Proto& proto, const Module& module, const Str
                 } else if (op == Op::LoadElem) {
                     operands = std::format("r{} a{}", GetA(i), GetBx(i));
                     comment = "; " + module.arrays[GetBx(i)].name;
+                } else if (op == Op::CheckBounds) {
+                    operands = std::format("r{} {}", GetA(i), GetBx(i));
                 } else if (op == Op::Emit || op == Op::WaitSignal) {
                     operands = std::format("{}", GetBx(i));
                     comment = "; " + module.scripts[proto.script].signals[GetBx(i)];

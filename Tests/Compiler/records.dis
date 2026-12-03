@@ -13,10 +13,11 @@
 == 함수 f1 GetEnemy(인자 1)
 레지스터 2, 상수 0
 0000  16:18  MOVE      r1 r0
-0001  16:21  LOADELEM  r1 a0       ; WAVES.enemy
-0002  16:5   RETURN    r1
-0003  15:8   LOADNIL   r1
-0004  15:8   RETURN    r1
+0001  16:17  CHECKBOUNDS r1 2
+0002  16:21  LOADELEM  r1 a0       ; Wave.enemy
+0003  16:5   RETURN    r1
+0004  15:8   LOADNIL   r1
+0005  15:8   RETURN    r1
 == 핸들러 f2 Spawner.Idle.enter
 레지스터 1, 상수 2
 0000  29:34  LOADK     r0 k0       ; 5
@@ -28,12 +29,6 @@
 == 스크립트 Spawner
 상태 0 Idle (initial) enter f2 exit - update -
 == 상수 배열
-a0 string WAVES.enemy[2] = {"Slime", "Goblin"}
-a1 int WAVES.count[2] = {3, 2}
-a2 vec2 WAVES.pos[2] = {(1.0, 2.0), (3.0, 4.0)}
-a3 string LOCAL_WAVES.enemy[1] = {"Bat"}
-a4 int LOCAL_WAVES.count[1] = {5}
-a5 vec2 LOCAL_WAVES.pos[1] = {(0.0, 0.0)}
-a6 string ENTER_WAVES.enemy[1] = {"Rat"}
-a7 int ENTER_WAVES.count[1] = {1}
-a8 vec2 ENTER_WAVES.pos[1] = {(2.0, 3.0)}
+a0 string Wave.enemy[4] = {"Slime", "Goblin", "Bat", "Rat"}
+a1 int Wave.count[4] = {3, 2, 5, 1}
+a2 vec2 Wave.pos[4] = {(1.0, 2.0), (3.0, 4.0), (0.0, 0.0), (2.0, 3.0)}

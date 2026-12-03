@@ -1,3 +1,22 @@
+enum Move { Melee, Spread, Dash }
+
+record Step {
+    Move move;
+    int chaseTicks;
+    int telegraphTicks;
+    float rangeOrSpread;
+    int count;
+    float speed;
+    int damage;
+    int recoveryTicks;
+}
+
+const Step[] PHASE1 = {
+    { move = Move.Melee,  chaseTicks = 24, telegraphTicks = 0.55s, rangeOrSpread = 2.3,  count = 0, speed = 0.0, damage = 2, recoveryTicks = 0.4s  },
+    { move = Move.Spread, chaseTicks = 0,  telegraphTicks = 0.5s,  rangeOrSpread = 22.0, count = 3, speed = 5.4, damage = 1, recoveryTicks = 0.45s },
+    { move = Move.Dash,   chaseTicks = 0,  telegraphTicks = 0.5s,  rangeOrSpread = 0.0,  count = 0, speed = 6.8, damage = 2, recoveryTicks = 0.5s  },
+};
+
 // 1층 보스(지하묘지 수호자): 2페이즈 구성과 패링 그로기를 갖는다
 script CryptGuardian
 {
@@ -19,6 +38,34 @@ script CryptGuardian
         go Groggy;
     }
 
+    void RunStep(Step s)
+    {
+        if (s.chaseTicks > 0)
+        {
+            for (int i = 0; i < s.chaseTicks; i++)
+            {
+                MoveTowardPlayer(_chaseSpeed);
+                wait 1;
+            }
+            StopMove();
+        }
+        Telegraph(s.telegraphTicks);
+        switch (s.move)
+        {
+            case Move.Melee:
+                MeleeAttack(s.rangeOrSpread, s.damage);
+                break;
+            case Move.Spread:
+                FireSpread(PlayerPos() - self.Pos, s.count, s.rangeOrSpread, s.speed, s.damage);
+                break;
+            case Move.Dash:
+                vec2 dashDir = Normalize(PlayerPos() - self.Pos);
+                WaitDash(dashDir, s.speed, _dashTicks, s.damage);
+                break;
+        }
+        wait s.recoveryTicks;
+    }
+
     // 1페이즈: 체력이 기준 이하로 떨어지면 watch 가 즉시 끊고 2페이즈로 넘긴다
     initial state Phase1
     {
@@ -29,24 +76,10 @@ script CryptGuardian
             {
                 while (true)
                 {
-                    for (int i = 0; i < 24; i++)
+                    for (int i = 0; i < PHASE1.Length; i++)
                     {
-                        MoveTowardPlayer(_chaseSpeed);
-                        wait 1;
+                        RunStep(PHASE1[i]);
                     }
-                    StopMove();
-                    Telegraph(0.55s);
-                    MeleeAttack(2.3, 2);
-                    wait 0.4s;
-
-                    Telegraph(0.5s);
-                    FireSpread(PlayerPos() - self.Pos, 3, 22.0, _arrowSpeed, 1);
-                    wait 0.45s;
-
-                    Telegraph(0.5s);
-                    vec2 dashDir = Normalize(PlayerPos() - self.Pos);
-                    WaitDash(dashDir, _dashSpeed, _dashTicks, 2);
-                    wait 0.5s;
                 }
             }
             else

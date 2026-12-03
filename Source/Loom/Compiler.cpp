@@ -22,7 +22,19 @@ namespace {
 
 // 식의 컴파일 타임 타입. 모든 식은 컴파일 타임에 타입이 정해진다(정적 타입).
 // Any 는 식의 타입이 아니라 호스트 함수의 인자 자리에만 있다. 아무 값이나 받는다는 뜻이다(print, Log)
-enum class StaticType { Nil, Bool, Int, Float, String, Object, Vec2, Vec3, Vec4, Quat, Color, Any };
+enum class StaticType { Nil, Bool, Int, Float, String, Object, Vec2, Vec3, Vec4, Quat, Color, Enum, Record, Any };
+
+struct Type {
+    StaticType kind = StaticType::Nil;
+    int index = -1;
+
+    constexpr Type() = default;
+    constexpr Type(StaticType k, int idx = -1) : kind(k), index(idx) {}
+
+    bool operator==(const Type& o) const { return kind == o.kind && index == o.index; }
+    bool operator!=(const Type& o) const { return !(*this == o); }
+    bool Is(StaticType k) const { return kind == k; }
+};
 
 const char* StaticTypeName(StaticType type) {
     switch (type) {
@@ -37,13 +49,15 @@ const char* StaticTypeName(StaticType type) {
         case StaticType::Vec4: return "vec4";
         case StaticType::Quat: return "quat";
         case StaticType::Color: return "color";
+        case StaticType::Enum: return "enum";
+        case StaticType::Record: return "record";
         case StaticType::Any: return "아무 값";
     }
     return "?";
 }
 
 // 타입 키워드 → 선언한 타입. void 는 Nil(돌려주는 값이 없다)
-StaticType DeclaredType(TokenKind keyword) {
+Type DeclaredType(TokenKind keyword) {
     switch (keyword) {
         case TokenKind::KwInt: return StaticType::Int;
         case TokenKind::KwFloat: return StaticType::Float;
@@ -60,7 +74,7 @@ StaticType DeclaredType(TokenKind keyword) {
 }
 
 // 호스트 함수의 인자·반환 타입 → 컴파일 타임 타입
-StaticType FromHostType(HostType type) {
+Type FromHostType(HostType type) {
     switch (type) {
         case HostType::Bool: return StaticType::Bool;
         case HostType::Int: return StaticType::Int;
@@ -77,17 +91,23 @@ StaticType FromHostType(HostType type) {
     return StaticType::Any;
 }
 
-bool IsNumber(StaticType type) { return type == StaticType::Int || type == StaticType::Float; }
-
-bool IsVectorLike(StaticType type) {
-    return type == StaticType::Vec2 || type == StaticType::Vec3 || type == StaticType::Vec4 ||
-           type == StaticType::Color;
+bool IsNumber(Type type) {
+    return type.kind == StaticType::Int || type.kind == StaticType::Float || type.kind == StaticType::Enum;
 }
 
-ValueType ToValueType(StaticType type) {
-    switch (type) {
+bool IsIntLike(Type type) { return type.kind == StaticType::Int || type.kind == StaticType::Enum; }
+
+bool IsVectorLike(Type type) {
+    return type.kind == StaticType::Vec2 || type.kind == StaticType::Vec3 || type.kind == StaticType::Vec4 ||
+           type.kind == StaticType::Color;
+}
+
+ValueType ToValueType(Type type) {
+    switch (type.kind) {
         case StaticType::Bool: return ValueType::Bool;
-        case StaticType::Int: return ValueType::Int;
+        case StaticType::Int:
+        case StaticType::Enum:
+        case StaticType::Record: return ValueType::Int;
         case StaticType::Float: return ValueType::Float;
         case StaticType::String: return ValueType::String;
         case StaticType::Object: return ValueType::Handle;
@@ -100,10 +120,15 @@ ValueType ToValueType(StaticType type) {
     }
 }
 
-// from 타입의 값을 to 타입 자리(변수, 인자, 반환값)에 넣을 수 있나. 같은 타입이거나, int 를 float 자리에 넣을 때, nil 을 object 자리에 넣을 때다
-bool Assignable(StaticType from, StaticType to) {
-    return from == to || (to == StaticType::Float && from == StaticType::Int) ||
-           (to == StaticType::Object && from == StaticType::Nil);
+// from 타입의 값을 to 타입 자리(변수, 인자, 반환값)에 넣을 수 있나.
+// 같은 타입이거나, enum -> int, int/enum -> float, nil -> object, (레코드 제외) -> Any
+bool Assignable(Type from, Type to) {
+    if (from == to) return true;
+    if (to.kind == StaticType::Any) return from.kind != StaticType::Record;
+    if (to.kind == StaticType::Int && from.kind == StaticType::Enum) return true;
+    if (to.kind == StaticType::Float && (from.kind == StaticType::Int || from.kind == StaticType::Enum)) return true;
+    if (to.kind == StaticType::Object && from.kind == StaticType::Nil) return true;
+    return false;
 }
 
 bool IsLogical(TokenKind kind) { return kind == TokenKind::AndAnd || kind == TokenKind::OrOr; }
@@ -159,13 +184,13 @@ std::optional<BinaryOp> BinaryOperator(TokenKind kind) {
 struct TypedBinary {
     Op op;
     bool swap;
-    StaticType leftAs;   // 이 타입으로 바꿔 넣는다(int 를 float 로)
-    StaticType rightAs;
+    Type leftAs;   // 이 타입으로 바꿔 넣는다(int 를 float 로)
+    Type rightAs;
 };
 
 // 수끼리 섞이면(int + float) float 명령을 고르고 int 쪽을 float 로 바꿔 넣는다. 정수끼리면 int 명령이다.
 // EQ·NE 는 종류 표시를 보고 비교하므로(1 == 1.0 도 된다) 바꾸지 않는다
-TypedBinary SelectBinary(TokenKind kind, StaticType left, StaticType right) {
+TypedBinary SelectBinary(TokenKind kind, Type left, Type right) {
     if (IsVectorLike(left) && left == right && (kind == TokenKind::Plus || kind == TokenKind::Minus)) {
         return {kind == TokenKind::Plus ? Op::AddV : Op::SubV, false, left, right};
     }
@@ -176,28 +201,28 @@ TypedBinary SelectBinary(TokenKind kind, StaticType left, StaticType right) {
         return {Op::MulVS, true, StaticType::Float, right};
     }
     if (kind == TokenKind::Star &&
-        ((left == StaticType::Color && right == StaticType::Color) ||
-         (left == StaticType::Quat && (right == StaticType::Quat || right == StaticType::Vec3)))) {
+        ((left.Is(StaticType::Color) && right.Is(StaticType::Color)) ||
+         (left.Is(StaticType::Quat) && (right.Is(StaticType::Quat) || right.Is(StaticType::Vec3))))) {
         return {Op::MulV, false, left, right};
     }
-    if (left == StaticType::String && right == StaticType::String && kind == TokenKind::Plus) {
+    if (left.Is(StaticType::String) && right.Is(StaticType::String) && kind == TokenKind::Plus) {
         return {Op::Concat, false, StaticType::String, StaticType::String};
     }
     BinaryOp binary = *BinaryOperator(kind);
     if (binary.intOp == binary.floatOp) {
         return {binary.intOp, binary.swap, left, right};
     }
-    bool useFloat = left == StaticType::Float || right == StaticType::Float;
-    StaticType as = useFloat ? StaticType::Float : StaticType::Int;
+    bool useFloat = left.Is(StaticType::Float) || right.Is(StaticType::Float);
+    Type as = useFloat ? StaticType::Float : StaticType::Int;
     return {useFloat ? binary.floatOp : binary.intOp, binary.swap, as, as};
 }
 
 // 실수 자리에 쓸 정수 상수는 실수 상수로, 오브젝트 자리에 쓸 nil 은 빈 핸들로 바꾼다
-Value ConvertConstant(const Value& value, StaticType as) {
-    if (as == StaticType::Float && value.type == ValueType::Int) {
+Value ConvertConstant(const Value& value, Type as) {
+    if (as.Is(StaticType::Float) && value.type == ValueType::Int) {
         return Value::Float(static_cast<double>(value.integer));
     }
-    if (as == StaticType::Object && value.type == ValueType::Nil) {
+    if (as.Is(StaticType::Object) && value.type == ValueType::Nil) {
         return Value::Handle(ObjectHandle::Null());
     }
     return value;
@@ -207,8 +232,8 @@ Value ConvertConstant(const Value& value, StaticType as) {
 struct FunctionInfo {
     std::string_view name;
     int index;                       // Module::functions 의 번호. CALL 이 가리킨다
-    std::vector<StaticType> params;  // 인자 타입
-    StaticType returns;              // 반환 타입. void 면 Nil
+    std::vector<Type> params;        // 인자 타입
+    Type returns;                    // 반환 타입. void 면 Nil
     bool isVoid;
     const Stmt* decl;
     int script = -1;                 // 스크립트 안의 함수면 그 스크립트(ModuleContext::scripts 의 번호). 그 스크립트 안에서만 보인다
@@ -228,9 +253,9 @@ struct Callee {
     std::string_view name;
     bool host;                       // 호스트 함수인가
     int index;                       // 스크립트 함수면 Module::functions 의 번호, 호스트 함수면 Host 의 번호
-    std::vector<StaticType> params;  // Any 는 아무 값이나 받는다(검사하지 않는다)
+    std::vector<Type> params;        // Any 는 아무 값이나 받는다(검사하지 않는다)
     bool variadic;                   // 마지막 인자 타입으로 몇 개든 더 받는다
-    StaticType returns;              // void 면 Nil
+    Type returns;                    // void 면 Nil
     bool isVoid;
     bool waits = false;              // 트랙을 멈출 수 있는 호스트 함수(exit·update 에서 부를 수 없다)
     bool property = false;           // 호스트 속성(괄호 없이 읽는다)
@@ -239,46 +264,47 @@ struct Callee {
     int formatParam = -1;            // 호스트 포맷 문자열 인자 위치
 
     // i 번 인자의 타입. 가변 인자면 마지막 타입이 되풀이된다
-    StaticType ParamType(size_t i) const { return i < params.size() ? params[i] : params.back(); }
+    Type ParamType(size_t i) const { return i < params.size() ? params[i] : params.back(); }
 };
 
 // 스크립트의 필드 하나(컴파일하는 동안)
 struct FieldContext {
     std::string_view name;
     int index;
-    StaticType type;
+    Type type;
     const Stmt* decl;
 };
 
 // 컴파일 타임 상수 하나(전역·스크립트·지역)
 struct ConstInfo {
     std::string_view name;
-    StaticType type;
+    Type type;
     Value value;
     int depth = 0;  // 지역 const 의 스코프 깊이
 };
 
-// 컴파일 타임 상수 배열 하나(전역·스크립트·지역). record 배열이면 recordIndex >= 0 이고 fieldArrayIndices 에 필드별 배열 번호가 들어간다
+// 컴파일 타임 상수 배열 하나(전역·스크립트·지역). record 배열이면 recordIndex >= 0 이고 rowStart 가 통합 배열에서의 시작 행이다
 struct ConstArrayInfo {
     std::string_view name;
-    StaticType elementType;
+    Type elementType;
     int arrayIndex = 0;
     size_t length = 0;
     int depth = 0;
     int recordIndex = -1;
-    std::vector<int> fieldArrayIndices;
+    size_t rowStart = 0;
     bool invalid = false;
 };
 
 struct RecordFieldInfo {
     std::string_view name;
-    StaticType type;
+    Type type;
 };
 
 // 컴파일 타임 record 선언(전역)
 struct RecordInfo {
     std::string_view name;
     std::vector<RecordFieldInfo> fields;
+    std::vector<int> fieldArrayIndices;  // 통합 SoA 상수 배열 번호(필드당 하나)
     bool hasError = false;
 
     int FindField(std::string_view field) const {
@@ -336,13 +362,18 @@ struct ModuleContext {
     std::vector<ConstArrayInfo> arrays;
     std::vector<ConstArray> moduleArrays;
 
-    const EnumInfo* FindEnum(std::string_view name) const {
-        for (const EnumInfo& e : enums) {
-            if (e.name == name) {
-                return &e;
+    int FindEnumIndex(std::string_view name) const {
+        for (size_t i = 0; i < enums.size(); i++) {
+            if (enums[i].name == name) {
+                return static_cast<int>(i);
             }
         }
-        return nullptr;
+        return -1;
+    }
+
+    const EnumInfo* FindEnum(std::string_view name) const {
+        int idx = FindEnumIndex(name);
+        return idx >= 0 ? &enums[idx] : nullptr;
     }
 
     int FindRecordIndex(std::string_view name) const {
@@ -352,6 +383,19 @@ struct ModuleContext {
             }
         }
         return -1;
+    }
+
+    void EnsureRecordArrays(int recIdx) {
+        RecordInfo& rec = records[recIdx];
+        if (!rec.fieldArrayIndices.empty()) {
+            return;
+        }
+        rec.fieldArrayIndices.reserve(rec.fields.size());
+        for (const RecordFieldInfo& field : rec.fields) {
+            int idx = static_cast<int>(moduleArrays.size());
+            moduleArrays.push_back({std::format("{}.{}", rec.name, field.name), ToValueType(field.type), {}});
+            rec.fieldArrayIndices.push_back(idx);
+        }
     }
 
     std::string FileName(int file) const {
@@ -609,12 +653,51 @@ public:
         for (const Param& param : handler.params) {
             CheckNewName(param.name);
             failed_ = false;
-            locals_.push_back({param.name.text, Allocate(param.name), DeclaredType(param.type.kind), depth_});
+            Type paramType = ResolveType(param.type);
+            failed_ = false;
+            if (paramType.Is(StaticType::Record)) {
+                Fail(param.type, "이벤트 인자로 레코드를 쓸 수 없다");
+                failed_ = false;
+                paramType = StaticType::Int;
+            }
+            locals_.push_back({param.name.text, Allocate(param.name), paramType, depth_});
         }
         returnValueError_ = "핸들러는 값을 돌려줄 수 없다";
         CompileBody(handler.branch->body, handler.token);
         EmitReturnNil(handler.token);
         return std::move(proto_);
+    }
+
+    std::string_view TypeName(Type type) const {
+        if (type.Is(StaticType::Enum) && type.index >= 0 && type.index < static_cast<int>(module_.enums.size())) {
+            return module_.enums[type.index].name;
+        }
+        if (type.Is(StaticType::Record) && type.index >= 0 && type.index < static_cast<int>(module_.records.size())) {
+            return module_.records[type.index].name;
+        }
+        return StaticTypeName(type.kind);
+    }
+
+    Type ResolveType(const Token& token, bool allowVoid = false) {
+        if (token.kind == TokenKind::KwVoid) {
+            if (!allowVoid) {
+                Fail(token, "void 는 함수의 반환 타입에만 쓸 수 있다");
+            }
+            return StaticType::Nil;
+        }
+        if (token.kind == TokenKind::Identifier) {
+            int recIdx = module_.FindRecordIndex(token.text);
+            if (recIdx >= 0) {
+                return {StaticType::Record, recIdx};
+            }
+            int enumIdx = module_.FindEnumIndex(token.text);
+            if (enumIdx >= 0) {
+                return {StaticType::Enum, enumIdx};
+            }
+            Fail(token, std::format("선언하지 않은 타입이다: {}", token.text));
+            return StaticType::Int;
+        }
+        return DeclaredType(token.kind);
     }
 
     // 필드의 초기값. 상수 식이어야 한다(인스턴스를 만들 때 바로 채운다). 초기값이 없으면 타입의 기본값이다
@@ -631,14 +714,14 @@ public:
             failed_ = false;
             return DefaultConstant(field.type);
         }
-        StaticType actual = TypeOf(*value);
+        Type actual = TypeOf(*value);
         if (failed_) {
             failed_ = false;
             return DefaultConstant(field.type);
         }
         if (!Assignable(actual, field.type)) {
-            Fail(value->token, std::format("{} 필드에 넣을 수 없는 값이다: {}", StaticTypeName(field.type),
-                                           StaticTypeName(actual)));
+            Fail(value->token, std::format("{} 필드에 넣을 수 없는 값이다: {}", TypeName(field.type),
+                                           TypeName(actual)));
             failed_ = false;
             return DefaultConstant(field.type);
         }
@@ -646,16 +729,67 @@ public:
     }
 
     // const 선언의 초기값을 컴파일 타임에 계산한다
-    Value EvalConst(const Stmt& decl, const ScriptContext* script = nullptr) {
+    Value EvalConst(const Stmt& decl, const ScriptContext* script = nullptr, Type* outType = nullptr) {
         bool savedFold = forceFold_;
         const ScriptContext* savedScript = script_;
         forceFold_ = true;
         script_ = script;
-        StaticType declared = DeclaredType(decl.token.kind);
-        StaticType actual = TypeOf(*decl.value);
+        Type declared = ResolveType(decl.token);
+        if (outType) {
+            *outType = declared;
+        }
+        if (failed_) {
+            failed_ = false;
+            forceFold_ = savedFold;
+            script_ = savedScript;
+            return Value::Int(0);
+        }
+        if (declared.Is(StaticType::Record)) {
+            RecordInfo& rec = module_.records[declared.index];
+            if (rec.hasError) {
+                failed_ = false;
+                forceFold_ = savedFold;
+                script_ = savedScript;
+                return Value::Int(0);
+            }
+            module_.EnsureRecordArrays(declared.index);
+            if (decl.value->kind == ExprKind::RecordInit) {
+                std::vector<Value> row = EvalRecordInitRow(rec, *decl.value);
+                size_t rowIdx = module_.moduleArrays[rec.fieldArrayIndices[0]].elements.size();
+                for (size_t f = 0; f < rec.fields.size(); f++) {
+                    module_.moduleArrays[rec.fieldArrayIndices[f]].elements.push_back(row[f]);
+                }
+                failed_ = false;
+                forceFold_ = savedFold;
+                script_ = savedScript;
+                return Value::Int(static_cast<int64_t>(rowIdx));
+            }
+            Type actual = TypeOf(*decl.value);
+            if (!failed_ && actual != declared) {
+                Fail(decl.value->token,
+                     std::format("{} 상수에 넣을 수 없는 값이다: {}", TypeName(declared), TypeName(actual)));
+            }
+            std::optional<Value> constant = failed_ ? std::nullopt : ConstantValue(*decl.value);
+            if (!failed_ && !constant) {
+                Fail(decl.value->token, "const 초기값은 상수여야 한다");
+            }
+            Value result = failed_ ? Value::Int(0) : *constant;
+            failed_ = false;
+            forceFold_ = savedFold;
+            script_ = savedScript;
+            return result;
+        }
+        if (decl.value->kind == ExprKind::RecordInit) {
+            Fail(decl.value->token, "레코드 초기화는 레코드 상수에서만 쓸 수 있다");
+            failed_ = false;
+            forceFold_ = savedFold;
+            script_ = savedScript;
+            return DefaultConstant(declared);
+        }
+        Type actual = TypeOf(*decl.value);
         if (!failed_ && !Assignable(actual, declared)) {
-            Fail(decl.value->token, std::format("{} 상수에 넣을 수 없는 값이다: {}", StaticTypeName(declared),
-                                                StaticTypeName(actual)));
+            Fail(decl.value->token, std::format("{} 상수에 넣을 수 없는 값이다: {}", TypeName(declared),
+                                                TypeName(actual)));
         }
         std::optional<Value> constant = failed_ ? std::nullopt : ConstantValue(*decl.value);
         if (!failed_ && !constant) {
@@ -682,10 +816,10 @@ public:
             int64_t val = nextValue;
             if (member->value) {
                 failed_ = false;
-                StaticType t = TypeOf(*member->value);
+                Type t = TypeOf(*member->value);
                 if (!failed_ && t != StaticType::Int) {
                     Fail(member->value->token,
-                         std::format("enum 멤버 값은 int 여야 한다(받은 값: {})", StaticTypeName(t)));
+                         std::format("enum 멤버 값은 int 여야 한다(받은 값: {})", TypeName(t)));
                 }
                 std::optional<Value> c = failed_ ? std::nullopt : ConstantValue(*member->value);
                 if (!failed_ && !c) {
@@ -707,9 +841,14 @@ public:
     RecordInfo EvalRecord(const Stmt& decl) {
         RecordInfo info{decl.name.text, {}};
         for (const Param& param : decl.params) {
-            StaticType fieldType = DeclaredType(param.type.kind);
-            if (fieldType == StaticType::Object) {
+            Type fieldType = ResolveType(param.type);
+            if (failed_) {
+                info.hasError = true;
+            } else if (fieldType.Is(StaticType::Object)) {
                 Fail(param.type, "object 는 record 필드로 쓸 수 없다");
+                info.hasError = true;
+            } else if (fieldType.Is(StaticType::Record)) {
+                Fail(param.type, "record 는 record 필드로 쓸 수 없다");
                 info.hasError = true;
             } else if (info.FindField(param.name.text) >= 0) {
                 Fail(param.name, std::format("이미 있는 필드다: {}", param.name.text));
@@ -722,12 +861,88 @@ public:
         return info;
     }
 
-    // const[] 선언의 요소들을 컴파일 타임에 계산한다. record 배열이면 필드별 병렬 상수 배열(SoA)로 풀어 저장한다
+    std::vector<Value> EvalRecordInitRow(const RecordInfo& rec, const Expr& init) {
+        size_t fieldCount = rec.fields.size();
+        std::vector<Value> row(fieldCount, Value::Nil());
+        if (init.fieldNames.empty()) {
+            if (init.args.size() != fieldCount) {
+                Fail(init.token, std::format("{} 필드는 {}개인데 {}개가 왔다", rec.name, fieldCount, init.args.size()));
+            }
+            for (size_t f = 0; f < fieldCount; f++) {
+                if (f < init.args.size()) {
+                    failed_ = false;
+                    const Expr& arg = *init.args[f];
+                    Type actual = TypeOf(arg);
+                    Type expected = rec.fields[f].type;
+                    if (!failed_ && !Assignable(actual, expected)) {
+                        Fail(arg.token, std::format("{} 필드 '{}' 에 넣을 수 없는 값이다: {}", rec.name,
+                                                    rec.fields[f].name, TypeName(actual)));
+                    }
+                    std::optional<Value> constant = failed_ ? std::nullopt : ConstantValue(arg);
+                    if (!failed_ && !constant) {
+                        Fail(arg.token, "상수 배열 요소는 상수여야 한다");
+                    }
+                    if (!failed_ && constant) {
+                        row[f] = ConvertConstant(*constant, expected);
+                    }
+                }
+            }
+        } else {
+            std::vector<bool> seen(fieldCount, false);
+            for (size_t i = 0; i < init.args.size(); i++) {
+                const Token& fname = init.fieldNames[i];
+                int fi = rec.FindField(fname.text);
+                if (fi < 0) {
+                    Fail(fname, std::format("{} 에 없는 필드다: {}", rec.name, fname.text));
+                    failed_ = false;
+                    continue;
+                }
+                if (seen[fi]) {
+                    Fail(fname, std::format("중복된 필드다: {}", fname.text));
+                    failed_ = false;
+                    continue;
+                }
+                seen[fi] = true;
+                failed_ = false;
+                const Expr& arg = *init.args[i];
+                Type actual = TypeOf(arg);
+                Type expected = rec.fields[fi].type;
+                if (!failed_ && !Assignable(actual, expected)) {
+                    Fail(arg.token, std::format("{} 필드 '{}' 에 넣을 수 없는 값이다: {}", rec.name,
+                                                rec.fields[fi].name, TypeName(actual)));
+                }
+                std::optional<Value> constant = failed_ ? std::nullopt : ConstantValue(arg);
+                if (!failed_ && !constant) {
+                    Fail(arg.token, "상수 배열 요소는 상수여야 한다");
+                }
+                if (!failed_ && constant) {
+                    row[fi] = ConvertConstant(*constant, expected);
+                }
+            }
+            for (size_t f = 0; f < fieldCount; f++) {
+                if (!seen[f]) {
+                    Fail(init.token, std::format("{} 필드 '{}' 가 빠졌다", rec.name, rec.fields[f].name));
+                    failed_ = false;
+                }
+            }
+        }
+        return row;
+    }
+
+    // const[] 선언의 요소들을 컴파일 타임에 계산한다. record 배열이면 같은 레코드 타입의 통합 SoA 상수 배열에 이어 붙인다
     ConstArrayInfo EvalConstArray(const Stmt& decl, int depth, const ScriptContext* script = nullptr) {
         bool savedFold = forceFold_;
         const ScriptContext* savedScript = script_;
         forceFold_ = true;
         script_ = script;
+
+        if (decl.cases.size() >= static_cast<size_t>(kMaxConstants)) {
+            Fail(decl.name, "상수 배열 길이가 한도를 넘었다");
+            failed_ = false;
+            forceFold_ = savedFold;
+            script_ = savedScript;
+            return {decl.name.text, StaticType::Int, 0, 0, depth, -1, 0, true};
+        }
 
         if (decl.token.kind == TokenKind::Identifier) {
             int recIdx = module_.FindRecordIndex(decl.token.text);
@@ -736,123 +951,62 @@ public:
                 failed_ = false;
                 forceFold_ = savedFold;
                 script_ = savedScript;
-                return {decl.name.text, StaticType::Int, 0, 0, depth, -1, {}, true};
+                return {decl.name.text, StaticType::Int, 0, 0, depth, -1, 0, true};
             }
-            const RecordInfo& rec = module_.records[recIdx];
+            RecordInfo& rec = module_.records[recIdx];
             if (rec.hasError) {
                 failed_ = false;
                 forceFold_ = savedFold;
                 script_ = savedScript;
-                return {decl.name.text, StaticType::Int, 0, 0, depth, recIdx, {}, true};
+                return {decl.name.text, StaticType::Int, 0, 0, depth, recIdx, 0, true};
             }
+            module_.EnsureRecordArrays(recIdx);
             size_t fieldCount = rec.fields.size();
-            std::vector<std::vector<Value>> columns(fieldCount);
-            for (auto& col : columns) {
-                col.reserve(decl.cases.size());
-            }
+            size_t rowStart = module_.moduleArrays[rec.fieldArrayIndices[0]].elements.size();
             for (const ExprPtr& item : decl.cases) {
-                if (item->kind != ExprKind::RecordInit) {
-                    Fail(item->token, "레코드 초기화 '{ ... }' 가 와야 한다");
-                    failed_ = false;
-                    for (auto& col : columns) {
-                        col.push_back(Value::Nil());
-                    }
-                    continue;
-                }
-                if (item->fieldNames.empty()) {
-                    if (item->args.size() != fieldCount) {
-                        Fail(item->token, std::format("{} 필드는 {}개인데 {}개가 왔다", rec.name, fieldCount,
-                                                     item->args.size()));
-                    }
-                    for (size_t f = 0; f < fieldCount; f++) {
-                        Value val = Value::Nil();
-                        if (f < item->args.size()) {
-                            failed_ = false;
-                            const Expr& arg = *item->args[f];
-                            StaticType actual = TypeOf(arg);
-                            StaticType expected = rec.fields[f].type;
-                            if (!failed_ && !Assignable(actual, expected)) {
-                                Fail(arg.token, std::format("{} 필드 '{}' 에 넣을 수 없는 값이다: {}", rec.name,
-                                                            rec.fields[f].name, StaticTypeName(actual)));
-                            }
-                            std::optional<Value> constant = failed_ ? std::nullopt : ConstantValue(arg);
-                            if (!failed_ && !constant) {
-                                Fail(arg.token, "상수 배열 요소는 상수여야 한다");
-                            }
-                            if (!failed_ && constant) {
-                                val = ConvertConstant(*constant, expected);
-                            }
-                        }
-                        columns[f].push_back(val);
-                    }
+                std::vector<Value> row(fieldCount, Value::Nil());
+                if (item->kind == ExprKind::RecordInit) {
+                    row = EvalRecordInitRow(rec, *item);
                 } else {
-                    std::vector<bool> seen(fieldCount, false);
-                    std::vector<Value> row(fieldCount, Value::Nil());
-                    for (size_t i = 0; i < item->args.size(); i++) {
-                        const Token& fname = item->fieldNames[i];
-                        int fi = rec.FindField(fname.text);
-                        if (fi < 0) {
-                            Fail(fname, std::format("{} 에 없는 필드다: {}", rec.name, fname.text));
-                            failed_ = false;
-                            continue;
-                        }
-                        if (seen[fi]) {
-                            Fail(fname, std::format("중복된 필드다: {}", fname.text));
-                            failed_ = false;
-                            continue;
-                        }
-                        seen[fi] = true;
-                        failed_ = false;
-                        const Expr& arg = *item->args[i];
-                        StaticType actual = TypeOf(arg);
-                        StaticType expected = rec.fields[fi].type;
-                        if (!failed_ && !Assignable(actual, expected)) {
-                            Fail(arg.token, std::format("{} 필드 '{}' 에 넣을 수 없는 값이다: {}", rec.name,
-                                                        rec.fields[fi].name, StaticTypeName(actual)));
-                        }
-                        std::optional<Value> constant = failed_ ? std::nullopt : ConstantValue(arg);
+                    failed_ = false;
+                    Type actual = TypeOf(*item);
+                    if (!failed_ && actual != Type(StaticType::Record, recIdx)) {
+                        Fail(item->token, "레코드 초기화 '{ ... }' 가 와야 한다");
+                    } else if (!failed_) {
+                        std::optional<Value> constant = ConstantValue(*item);
                         if (!failed_ && !constant) {
-                            Fail(arg.token, "상수 배열 요소는 상수여야 한다");
-                        }
-                        if (!failed_ && constant) {
-                            row[fi] = ConvertConstant(*constant, expected);
+                            Fail(item->token, "상수 배열 요소는 상수여야 한다");
+                        } else if (!failed_ && constant) {
+                            size_t srcRow = static_cast<size_t>(constant->integer);
+                            for (size_t f = 0; f < fieldCount; f++) {
+                                row[f] = module_.moduleArrays[rec.fieldArrayIndices[f]].elements[srcRow];
+                            }
                         }
                     }
-                    for (size_t f = 0; f < fieldCount; f++) {
-                        if (!seen[f]) {
-                            Fail(item->token, std::format("{} 필드 '{}' 가 빠졌다", rec.name, rec.fields[f].name));
-                            failed_ = false;
-                        }
-                        columns[f].push_back(row[f]);
-                    }
+                    failed_ = false;
+                }
+                for (size_t f = 0; f < fieldCount; f++) {
+                    module_.moduleArrays[rec.fieldArrayIndices[f]].elements.push_back(row[f]);
                 }
             }
             failed_ = false;
             forceFold_ = savedFold;
             script_ = savedScript;
-            std::vector<int> indices;
-            indices.reserve(fieldCount);
-            for (size_t f = 0; f < fieldCount; f++) {
-                int idx = static_cast<int>(module_.moduleArrays.size());
-                module_.moduleArrays.push_back({std::format("{}.{}", decl.name.text, rec.fields[f].name),
-                                                ToValueType(rec.fields[f].type), std::move(columns[f])});
-                indices.push_back(idx);
-            }
-            return {decl.name.text, StaticType::Int, 0, decl.cases.size(), depth, recIdx, std::move(indices)};
+            return {decl.name.text, {StaticType::Record, recIdx}, 0, decl.cases.size(), depth, recIdx, rowStart};
         }
 
-        StaticType elemType = DeclaredType(decl.token.kind);
-        if (elemType == StaticType::Object) {
+        Type elemType = DeclaredType(decl.token.kind);
+        if (elemType.Is(StaticType::Object)) {
             Fail(decl.token, "object 상수 배열은 만들 수 없다");
         }
         std::vector<Value> elems;
         elems.reserve(decl.cases.size());
         for (const ExprPtr& item : decl.cases) {
             failed_ = false;
-            StaticType actual = TypeOf(*item);
+            Type actual = TypeOf(*item);
             if (!failed_ && !Assignable(actual, elemType)) {
-                Fail(item->token, std::format("{} 배열에 넣을 수 없는 값이다: {}", StaticTypeName(elemType),
-                                              StaticTypeName(actual)));
+                Fail(item->token, std::format("{} 배열에 넣을 수 없는 값이다: {}", TypeName(elemType),
+                                              TypeName(actual)));
             }
             std::optional<Value> constant = failed_ ? std::nullopt : ConstantValue(*item);
             if (!failed_ && !constant) {
@@ -867,7 +1021,7 @@ public:
         script_ = savedScript;
         int idx = static_cast<int>(module_.moduleArrays.size());
         module_.moduleArrays.push_back({std::string(decl.name.text), ToValueType(elemType), std::move(elems)});
-        return {decl.name.text, elemType, idx, decl.cases.size(), depth, -1, {}};
+        return {decl.name.text, elemType, idx, decl.cases.size(), depth, -1, 0};
     }
 
     // 인자는 호출한 쪽이 r0 부터 차례로 넣어 둔다. 그 레지스터에 이름을 붙이는 것으로 인자 받기가 끝난다.
@@ -885,7 +1039,7 @@ public:
         for (const Param& param : decl.params) {
             CheckNewName(param.name);
             failed_ = false;  // 진단은 남겼다. 인자 자리는 그대로 잡아야 뒤 인자의 레지스터가 맞는다
-            locals_.push_back({param.name.text, Allocate(param.name), DeclaredType(param.type.kind), depth_});
+            locals_.push_back({param.name.text, Allocate(param.name), ResolveType(param.type), depth_});
         }
         Statement(*decl.branch);
         if (!self_->isVoid && !AlwaysReturns(*decl.branch)) {
@@ -902,7 +1056,7 @@ private:
     struct Local {
         std::string_view name;
         int reg;
-        StaticType declared;    // var 면 초기값에서 추론한 타입
+        Type declared;    // var 면 초기값에서 추론한 타입
         int depth;              // 선언한 블록 깊이
         bool readOnly = false;  // 트랙 블록·defer 가 받은 바깥 변수. 읽기만 한다
     };
@@ -969,8 +1123,8 @@ private:
         CompileStatements(statements, end, true, isMain);
     }
 
-    Value DefaultConstant(StaticType type) {
-        switch (type) {
+    Value DefaultConstant(Type type) {
+        switch (type.kind) {
             case StaticType::Int: return Value::Int(0);
             case StaticType::Float: return Value::Float(0);
             case StaticType::Bool: return Value::Bool(false);
@@ -997,7 +1151,7 @@ private:
     int freeRegister_ = 0;  // 다음에 줄 레지스터. 아래쪽은 지역 변수, 그 위는 임시값이다
     // TypeOf 가 정한 식의 타입. 식 하나를 코드로 낼 때 그 안의 식마다 다시 물으므로 기억해 둔다.
     // 포인터를 열쇠로 찾기만 하고 순회하지 않으니 실행 순서와는 관계없다
-    std::unordered_map<const Expr*, StaticType> types_;
+    std::unordered_map<const Expr*, Type> types_;
 
     // 지금 컴파일하는 고리 하나. break·continue 의 점프는 도착할 곳을 아직 모르니 모아 뒀다가 고리가 끝날 때 채운다
     struct Loop {
@@ -1233,7 +1387,7 @@ private:
     struct Place {
         const Local* local;
         const FieldContext* field;
-        StaticType type;
+        Type type;
     };
     Place Writable(const Token& name) {
         if (const Local* local = FindLocal(name.text)) {
@@ -1379,8 +1533,9 @@ private:
 
     void ConstStatement(const Stmt& s) {
         CheckNewName(s.name);
-        Value val = EvalConst(s, script_);
-        consts_.push_back({s.name.text, DeclaredType(s.token.kind), val, depth_});
+        Type type;
+        Value val = EvalConst(s, script_, &type);
+        consts_.push_back({s.name.text, type, val, depth_});
     }
 
     void ConstArrayStatement(const Stmt& s) {
@@ -1406,9 +1561,9 @@ private:
 
     // 조건은 bool 이어야 한다
     void CheckCondition(const Expr& condition, const Token& at) {
-        StaticType type = TypeOf(condition);
+        Type type = TypeOf(condition);
         if (type != StaticType::Bool) {
-            Fail(at, std::format("조건은 bool 이어야 한다(받은 값: {})", StaticTypeName(type)));
+            Fail(at, std::format("조건은 bool 이어야 한다(받은 값: {})", TypeName(type)));
         }
     }
 
@@ -1529,13 +1684,14 @@ private:
     }
 
     void SwitchStatement(const Stmt& s) {
-        StaticType targetType = TypeOf(*s.value);
+        Type targetType = TypeOf(*s.value);
         if (failed_) {
             return;
         }
-        if (targetType != StaticType::Int && targetType != StaticType::String && targetType != StaticType::Bool) {
+        if (!targetType.Is(StaticType::Int) && !targetType.Is(StaticType::String) &&
+            !targetType.Is(StaticType::Bool) && !targetType.Is(StaticType::Enum)) {
             Fail(s.value->token,
-                 std::format("switch 에는 int, string, bool 만 쓸 수 있다(받은 값: {})", StaticTypeName(targetType)));
+                 std::format("switch 에는 int, string, bool, enum 만 쓸 수 있다(받은 값: {})", TypeName(targetType)));
             return;
         }
 
@@ -1561,15 +1717,16 @@ private:
                 }
                 bool savedFold = forceFold_;
                 forceFold_ = true;
-                StaticType labelType = TypeOf(*label);
+                Type labelType = TypeOf(*label);
                 if (failed_) {
                     forceFold_ = savedFold;
                     return;
                 }
-                if (labelType != targetType) {
+                bool labelMatch = targetType.Is(StaticType::Int) ? IsIntLike(labelType) : (labelType == targetType);
+                if (!labelMatch) {
                     forceFold_ = savedFold;
                     Fail(label->token, std::format("case 타입이 맞지 않는다(기대: {}, 받은 값: {})",
-                                                   StaticTypeName(targetType), StaticTypeName(labelType)));
+                                                   TypeName(targetType), TypeName(labelType)));
                     return;
                 }
                 std::optional<Value> constant = ConstantValue(*label);
@@ -1857,9 +2014,9 @@ private:
                 return;
             }
         }
-        StaticType type = TypeOf(*s.value);
+        Type type = TypeOf(*s.value);
         if (type != StaticType::Int) {
-            Fail(s.value->token, std::format("wait 의 틱 수는 int 여야 한다(받은 값: {})", StaticTypeName(type)));
+            Fail(s.value->token, std::format("wait 의 틱 수는 int 여야 한다(받은 값: {})", TypeName(type)));
         }
         int mark = freeRegister_;
         Emit(EncodeABC(Op::Wait, Operand(*s.value), 0, 0), s.token);
@@ -1873,17 +2030,26 @@ private:
         if (failed_) {
             return;
         }
-        StaticType declared = DeclaredType(s.token.kind);
+        Type declared;
         // var 는 초기값의 타입으로 정한다(C# 의 타입 추론). 그 뒤로는 타입을 적은 변수와 같다. nil 로는 정할 수 없다
         if (s.token.kind == TokenKind::KwVar) {
             declared = TypeOf(*s.value);
             if (failed_) {
                 return;
             }
-            if (declared == StaticType::Nil) {
+            if (declared.Is(StaticType::Nil)) {
                 Fail(s.value->token, "nil 로는 var 의 타입을 정할 수 없다");
                 return;
             }
+        } else {
+            declared = ResolveType(s.token);
+            if (failed_) {
+                return;
+            }
+        }
+        if (declared.Is(StaticType::Record) && !s.value) {
+            Fail(s.name, std::format("{} 변수는 초기값이 있어야 한다", TypeName(declared)));
+            return;
         }
         int reg = Allocate(s.name);
         if (failed_) {
@@ -1903,8 +2069,9 @@ private:
 
     // 초기값 없는 선언은 타입의 기본값으로 채운다
     void DefaultValue(const Local& local, const Token& at) {
-        switch (local.declared) {
-            case StaticType::Int: LoadConstant(Value::Int(0), local.reg, at); return;
+        switch (local.declared.kind) {
+            case StaticType::Int:
+            case StaticType::Enum: LoadConstant(Value::Int(0), local.reg, at); return;
             case StaticType::Float: LoadConstant(Value::Float(0), local.reg, at); return;
             case StaticType::Bool: Emit(EncodeABC(Op::LoadBool, local.reg, 0, 0), at); return;
             case StaticType::String: LoadConstant(Value::String(strings_.Intern("")), local.reg, at); return;
@@ -1966,7 +2133,7 @@ private:
             return;
         }
         if (!IsNumber(place.type)) {
-            Fail(s.token, std::format("계산할 수 없다: {}{}", StaticTypeName(place.type), s.token.text));
+            Fail(s.token, std::format("계산할 수 없다: {}{}", TypeName(place.type), s.token.text));
         }
         int mark = freeRegister_;
         bool isFloat = place.type == StaticType::Float;
@@ -2015,11 +2182,11 @@ private:
         if (!self_) {
             return Operand(value);
         }
-        StaticType want = self_->returns;
-        StaticType actual = TypeOf(value);
+        Type want = self_->returns;
+        Type actual = TypeOf(value);
         if (!Assignable(actual, want)) {
-            Fail(value.token, std::format("돌려줄 수 없는 값이다(기대: {}, 받은 값: {})", StaticTypeName(want),
-                                          StaticTypeName(actual)));
+            Fail(value.token, std::format("돌려줄 수 없는 값이다(기대: {}, 받은 값: {})", TypeName(want),
+                                          TypeName(actual)));
         }
         // int 를 float 로 돌려주면 임시에 바꿔 넣는다. 지역 변수는 그대로 둔다
         if (want != actual) {
@@ -2072,7 +2239,7 @@ private:
                 return {};
             }
         } else if (call.left->kind == ExprKind::Member) {
-            StaticType receiver = TypeOf(*call.left->left);
+            Type receiver = TypeOf(*call.left->left);
             if (failed_) {
                 return {};
             }
@@ -2196,15 +2363,11 @@ private:
 
     // 인자 하나를 reg 에 계산한다. 인자 타입에 넣을 수 있어야 한다(타입을 적은 변수에 넣을 때와 같은 규칙).
     // 불린 쪽은 다시 보지 않는다: 호스트 함수는 받은 값을 그대로 C++ 타입으로 꺼낸다
-    void EmitArgument(const Expr& arg, StaticType expected, int reg) {
-        if (expected == StaticType::Any) {
-            CompileInto(arg, reg);
-            return;
-        }
-        StaticType actual = TypeOf(arg);
+    void EmitArgument(const Expr& arg, Type expected, int reg) {
+        Type actual = TypeOf(arg);
         if (!Assignable(actual, expected)) {
-            Fail(arg.token, std::format("인자 타입이 맞지 않는다(기대: {}, 받은 값: {})", StaticTypeName(expected),
-                                        StaticTypeName(actual)));
+            Fail(arg.token, std::format("인자 타입이 맞지 않는다(기대: {}, 받은 값: {})", TypeName(expected),
+                                        TypeName(actual)));
         }
         CompileAs(arg, expected, reg);
     }
@@ -2233,15 +2396,15 @@ private:
         CompileAs(value, local.declared, local.reg);
     }
 
-    void CheckAssignable(StaticType declared, StaticType actual, const Token& at) {
+    void CheckAssignable(Type declared, Type actual, const Token& at) {
         if (!Assignable(actual, declared)) {
-            Fail(at, std::format("{} 변수에 넣을 수 없는 값이다: {}", StaticTypeName(declared), StaticTypeName(actual)));
+            Fail(at, std::format("{} 변수에 넣을 수 없는 값이다: {}", TypeName(declared), TypeName(actual)));
         }
     }
 
     // value 를 want 타입의 값으로 target 에 계산한다. 넣을 수 있는지(Assignable)는 부른 쪽이 확인했다.
     // int 를 float 자리에 넣으면 바꾼다: 정수 상수는 컴파일 타임에 실수 상수로(float f = 1; → LOADK 1.0), 그 밖에는 TOFLOAT 로
-    void CompileAs(const Expr& value, StaticType want, int target) {
+    void CompileAs(const Expr& value, Type want, int target) {
         if (want == StaticType::Object && TypeOf(value) == StaticType::Nil) {
             LoadConstant(Value::Handle(ObjectHandle::Null()), target, value.token);
             return;
@@ -2269,16 +2432,16 @@ private:
 
     // 식의 컴파일 타임 타입. 타입이 맞지 않는 식은 여기서 컴파일 오류가 된다. 코드를 내는 CompileInto 가 먼저 부르므로
     // 컴파일되는 식은 모두 검사를 거친다. 한 번 정한 타입은 기억해 둔다
-    StaticType TypeOf(const Expr& e) {
+    Type TypeOf(const Expr& e) {
         if (auto it = types_.find(&e); it != types_.end()) {
             return it->second;
         }
-        StaticType type = ComputeType(e);
+        Type type = ComputeType(e);
         types_.emplace(&e, type);
         return type;
     }
 
-    StaticType ComputeType(const Expr& e) {
+    Type ComputeType(const Expr& e) {
         switch (e.kind) {
             case ExprKind::Int:
             case ExprKind::Seconds: return StaticType::Int;
@@ -2314,16 +2477,16 @@ private:
                 }
                 return Resolve(e.token).declared;
             case ExprKind::Unary: {
-                StaticType operand = TypeOf(*e.left);
+                Type operand = TypeOf(*e.left);
                 if (e.token.kind == TokenKind::Bang) {
                     if (operand != StaticType::Bool) {
-                        Fail(e.token, std::format("'!' 는 bool 에만 쓴다(받은 값: {})", StaticTypeName(operand)));
+                        Fail(e.token, std::format("'!' 는 bool 에만 쓴다(받은 값: {})", TypeName(operand)));
                     }
                     return StaticType::Bool;
                 }
                 if (!IsNumber(operand) && operand != StaticType::Vec2 && operand != StaticType::Vec3 &&
                     operand != StaticType::Vec4 && operand != StaticType::Quat) {
-                    Fail(e.token, std::format("계산할 수 없다: -{}", StaticTypeName(operand)));
+                    Fail(e.token, std::format("계산할 수 없다: -{}", TypeName(operand)));
                 }
                 return operand;
             }
@@ -2334,8 +2497,8 @@ private:
                 return BinaryType(e.token, TypeOf(*e.left), TypeOf(*e.right));
             case ExprKind::Ternary: {
                 CheckCondition(*e.left, e.left->token);
-                StaticType a = TypeOf(*e.right);
-                StaticType b = TypeOf(*e.third);
+                Type a = TypeOf(*e.right);
+                Type b = TypeOf(*e.third);
                 if (a == b) {
                     return a;
                 }
@@ -2347,7 +2510,7 @@ private:
                     (a == StaticType::Nil && b == StaticType::Object)) {
                     return StaticType::Object;
                 }
-                Fail(e.token, std::format("삼항의 두 갈래 타입이 다르다: {}, {}", StaticTypeName(a), StaticTypeName(b)));
+                Fail(e.token, std::format("삼항의 두 갈래 타입이 다르다: {}, {}", TypeName(a), TypeName(b)));
                 return a;
             }
             case ExprKind::Call: {
@@ -2362,8 +2525,8 @@ private:
                     Fail(e.token, std::format("{} 에서는 기다릴 수 없다", noSuspend_));
                 }
                 if (e.left) {
-                    if (StaticType ticks = TypeOf(*e.left); ticks != StaticType::Int) {
-                        Fail(e.left->token, std::format("wait 의 틱 수는 int 여야 한다(받은 값: {})", StaticTypeName(ticks)));
+                    if (Type ticks = TypeOf(*e.left); ticks != StaticType::Int) {
+                        Fail(e.left->token, std::format("wait 의 틱 수는 int 여야 한다(받은 값: {})", TypeName(ticks)));
                     }
                 }
                 NoSuspend scope(*this, "until");
@@ -2384,7 +2547,7 @@ private:
                 }
                 return StaticType::Bool;
             case ExprKind::Construct: {
-                StaticType type = DeclaredType(e.token.kind);
+                Type type = DeclaredType(e.token.kind);
                 if (!ConstructArgCountOk(e)) {
                     if (e.token.kind == TokenKind::KwColor) {
                         Fail(e.token, std::format("color 는 인자를 3개 또는 4개 받는다(받은 수: {})", e.args.size()));
@@ -2394,43 +2557,21 @@ private:
                                               e.args.size()));
                 }
                 for (const ExprPtr& arg : e.args) {
-                    StaticType t = TypeOf(*arg);
+                    Type t = TypeOf(*arg);
                     if (!IsNumber(t)) {
                         Fail(arg->token,
-                             std::format("{} 성분은 수여야 한다(받은 값: {})", e.token.text, StaticTypeName(t)));
+                             std::format("{} 성분은 수여야 한다(받은 값: {})", e.token.text, TypeName(t)));
                     }
                 }
                 return type;
             }
             case ExprKind::Member: {
-                if (auto access = ResolveRecordArrayAccess(e)) {
-                    if (access->array->invalid) {
-                        return StaticType::Int;
-                    }
-                    StaticType idxType = TypeOf(*access->index);
-                    if (idxType != StaticType::Int) {
-                        Fail(access->index->token,
-                             std::format("배열 첨자는 int 여야 한다(받은 값: {})", StaticTypeName(idxType)));
-                    } else if (std::optional<Value> idx = ConstantValue(*access->index)) {
-                        if (idx->integer < 0 || static_cast<size_t>(idx->integer) >= access->array->length) {
-                            Fail(access->index->token,
-                                 std::format("배열 범위를 벗어났다(인덱스: {}, 길이: {})", idx->integer,
-                                             access->array->length));
-                        }
-                    }
-                    int fi = access->record->FindField(e.token.text);
-                    if (fi < 0) {
-                        Fail(e.token, std::format("{} 에 없는 필드다: {}", access->record->name, e.token.text));
-                        return StaticType::Int;
-                    }
-                    return access->record->fields[fi].type;
-                }
                 if (e.left->kind == ExprKind::Name) {
                     if (const EnumInfo* en = FindEnumVisible(e.left->token.text)) {
                         if (!en->FindMember(e.token.text)) {
                             Fail(e.token, std::format("{} 에 없는 멤버다: {}", en->name, e.token.text));
                         }
-                        return StaticType::Int;
+                        return {StaticType::Enum, module_.FindEnumIndex(en->name)};
                     }
                     if (FindConstArray(e.left->token.text)) {
                         if (e.token.text != "Length") {
@@ -2439,33 +2580,42 @@ private:
                         return StaticType::Int;
                     }
                 }
-                StaticType obj = TypeOf(*e.left);
+                Type obj = TypeOf(*e.left);
                 std::string_view m = e.token.text;
-                if (obj == StaticType::Vec2) {
+                if (obj.Is(StaticType::Record)) {
+                    const RecordInfo& rec = module_.records[obj.index];
+                    int fi = rec.FindField(m);
+                    if (fi < 0) {
+                        Fail(e.token, std::format("{} 에 없는 필드다: {}", rec.name, m));
+                        return StaticType::Int;
+                    }
+                    return rec.fields[fi].type;
+                }
+                if (obj.Is(StaticType::Vec2)) {
                     if (m != "x" && m != "y") {
                         Fail(e.token, std::format("vec2 에 없는 멤버다: {}", m));
                     }
                     return StaticType::Float;
                 }
-                if (obj == StaticType::Vec3) {
+                if (obj.Is(StaticType::Vec3)) {
                     if (m != "x" && m != "y" && m != "z") {
                         Fail(e.token, std::format("vec3 에 없는 멤버다: {}", m));
                     }
                     return StaticType::Float;
                 }
-                if (obj == StaticType::Vec4 || obj == StaticType::Quat) {
+                if (obj.Is(StaticType::Vec4) || obj.Is(StaticType::Quat)) {
                     if (m != "x" && m != "y" && m != "z" && m != "w") {
-                        Fail(e.token, std::format("{} 에 없는 멤버다: {}", StaticTypeName(obj), m));
+                        Fail(e.token, std::format("{} 에 없는 멤버다: {}", TypeName(obj), m));
                     }
                     return StaticType::Float;
                 }
-                if (obj == StaticType::Color) {
+                if (obj.Is(StaticType::Color)) {
                     if (m != "r" && m != "g" && m != "b" && m != "a") {
                         Fail(e.token, std::format("color 에 없는 멤버다: {}", m));
                     }
                     return StaticType::Float;
                 }
-                if (obj == StaticType::Object) {
+                if (obj.Is(StaticType::Object)) {
                     int index = module_.host.IndexOfObjectMember(e.token.text);
                     if (index < 0) {
                         Fail(e.token, std::format("object 에 없는 멤버다: {}", e.token.text));
@@ -2478,7 +2628,7 @@ private:
                     }
                     return FromHostType(*fn.returns);
                 }
-                Fail(e.token, std::format("{} 에서는 멤버에 접근할 수 없다", StaticTypeName(obj)));
+                Fail(e.token, std::format("{} 에서는 멤버에 접근할 수 없다", TypeName(obj)));
                 return StaticType::Int;
             }
             case ExprKind::Index: {
@@ -2487,14 +2637,10 @@ private:
                         if (arr->invalid) {
                             return StaticType::Int;
                         }
-                        if (arr->recordIndex >= 0) {
-                            Fail(e.token, std::format("레코드 배열 요소는 .필드로 읽어야 한다: {}", arr->name));
-                            return StaticType::Int;
-                        }
-                        StaticType idxType = TypeOf(*e.right);
-                        if (idxType != StaticType::Int) {
+                        Type idxType = TypeOf(*e.right);
+                        if (!IsIntLike(idxType)) {
                             Fail(e.right->token,
-                                 std::format("배열 첨자는 int 여야 한다(받은 값: {})", StaticTypeName(idxType)));
+                                 std::format("배열 첨자는 int 여야 한다(받은 값: {})", TypeName(idxType)));
                         } else if (std::optional<Value> idx = ConstantValue(*e.right)) {
                             if (idx->integer < 0 || static_cast<size_t>(idx->integer) >= arr->length) {
                                 Fail(e.right->token,
@@ -2502,14 +2648,14 @@ private:
                                                  arr->length));
                             }
                         }
-                        return arr->elementType;
+                        return arr->recordIndex >= 0 ? Type{StaticType::Record, arr->recordIndex} : arr->elementType;
                     }
                 }
                 Fail(e.token, "첨자는 아직 지원하지 않는다");
                 return StaticType::Int;
             }
             case ExprKind::RecordInit:
-                Fail(e.token, "레코드 초기화는 상수 레코드 배열에서만 쓸 수 있다");
+                Fail(e.token, "레코드 초기화는 상수 레코드 선언에서만 쓸 수 있다");
                 return StaticType::Int;
         }
         LOOM_UNREACHABLE("모르는 식 종류");
@@ -2520,17 +2666,18 @@ private:
     //   < <= > >=   수끼리. bool
     //   == !=       같은 타입끼리, 또는 수끼리(1 == 1.0). bool
     //   && ||       bool 끼리. bool
-    StaticType BinaryType(const Token& op, StaticType a, StaticType b) {
+    Type BinaryType(const Token& op, Type a, Type b) {
         bool numbers = IsNumber(a) && IsNumber(b);
         const char* verb = "계산할";
         if (IsLogical(op.kind)) {
-            if (a == StaticType::Bool && b == StaticType::Bool) {
+            if (a.Is(StaticType::Bool) && b.Is(StaticType::Bool)) {
                 return StaticType::Bool;
             }
         } else if (op.kind == TokenKind::EqualEqual || op.kind == TokenKind::BangEqual) {
             verb = "비교할";
-            if (a == b || numbers || (a == StaticType::Object && b == StaticType::Nil) ||
-                (a == StaticType::Nil && b == StaticType::Object)) {
+            if (a == b || (numbers && !(a.Is(StaticType::Enum) && b.Is(StaticType::Enum) && a != b)) ||
+                (a.Is(StaticType::Object) && b.Is(StaticType::Nil)) ||
+                (a.Is(StaticType::Nil) && b.Is(StaticType::Object))) {
                 return StaticType::Bool;
             }
         } else if (IsComparison(op.kind)) {
@@ -2539,7 +2686,7 @@ private:
                 return StaticType::Bool;
             }
         } else if (numbers) {
-            return a == StaticType::Int && b == StaticType::Int ? StaticType::Int : StaticType::Float;
+            return IsIntLike(a) && IsIntLike(b) ? StaticType::Int : StaticType::Float;
         } else if (IsVectorLike(a) && a == b && (op.kind == TokenKind::Plus || op.kind == TokenKind::Minus)) {
             return a;
         } else if (((IsVectorLike(a) && IsNumber(b)) || (IsNumber(a) && IsVectorLike(b))) &&
@@ -2547,16 +2694,16 @@ private:
             return IsVectorLike(a) ? a : b;
         } else if (IsVectorLike(a) && IsNumber(b) && op.kind == TokenKind::Slash) {
             return a;
-        } else if (a == StaticType::Color && b == StaticType::Color && op.kind == TokenKind::Star) {
+        } else if (a.Is(StaticType::Color) && b.Is(StaticType::Color) && op.kind == TokenKind::Star) {
             return StaticType::Color;
-        } else if (a == StaticType::Quat && b == StaticType::Quat && op.kind == TokenKind::Star) {
+        } else if (a.Is(StaticType::Quat) && b.Is(StaticType::Quat) && op.kind == TokenKind::Star) {
             return StaticType::Quat;
-        } else if (a == StaticType::Quat && b == StaticType::Vec3 && op.kind == TokenKind::Star) {
+        } else if (a.Is(StaticType::Quat) && b.Is(StaticType::Vec3) && op.kind == TokenKind::Star) {
             return StaticType::Vec3;
-        } else if (a == StaticType::String && b == StaticType::String && op.kind == TokenKind::Plus) {
+        } else if (a.Is(StaticType::String) && b.Is(StaticType::String) && op.kind == TokenKind::Plus) {
             return StaticType::String;
         }
-        Fail(op, std::format("{} 수 없다: {} {} {}", verb, StaticTypeName(a), op.text, StaticTypeName(b)));
+        Fail(op, std::format("{} 수 없다: {} {} {}", verb, TypeName(a), op.text, TypeName(b)));
         return StaticType::Int;
     }
 
@@ -2650,25 +2797,6 @@ private:
                 }
             }
             case ExprKind::Member: {
-                if (auto access = ResolveRecordArrayAccess(e)) {
-                    if (access->array->invalid || (!options_.foldConstants && !forceFold_)) {
-                        return std::nullopt;
-                    }
-                    int fi = access->record->FindField(e.token.text);
-                    if (fi < 0) {
-                        return std::nullopt;
-                    }
-                    std::optional<Value> idx = ConstantValue(*access->index);
-                    if (!idx || idx->type != ValueType::Int || idx->integer < 0 ||
-                        static_cast<size_t>(idx->integer) >= access->array->length) {
-                        return std::nullopt;
-                    }
-                    const auto& elems = module_.moduleArrays[access->array->fieldArrayIndices[fi]].elements;
-                    if (static_cast<size_t>(idx->integer) >= elems.size()) {
-                        return std::nullopt;
-                    }
-                    return elems[static_cast<size_t>(idx->integer)];
-                }
                 if (e.left->kind == ExprKind::Name) {
                     if (const EnumInfo* en = FindEnumVisible(e.left->token.text)) {
                         if (const int64_t* val = en->FindMember(e.token.text)) {
@@ -2688,6 +2816,22 @@ private:
                 }
                 std::optional<Value> obj = ConstantValue(*e.left);
                 if (!obj) {
+                    return std::nullopt;
+                }
+                if (obj->type == ValueType::Int) {
+                    Type objType = TypeOf(*e.left);
+                    if (objType.Is(StaticType::Record)) {
+                        const RecordInfo& rec = module_.records[objType.index];
+                        int fi = rec.FindField(e.token.text);
+                        if (fi < 0 || static_cast<size_t>(fi) >= rec.fieldArrayIndices.size()) {
+                            return std::nullopt;
+                        }
+                        const auto& elems = module_.moduleArrays[rec.fieldArrayIndices[fi]].elements;
+                        if (obj->integer < 0 || static_cast<size_t>(obj->integer) >= elems.size()) {
+                            return std::nullopt;
+                        }
+                        return elems[static_cast<size_t>(obj->integer)];
+                    }
                     return std::nullopt;
                 }
                 std::string_view m = e.token.text;
@@ -2728,13 +2872,16 @@ private:
                 }
                 if (e.left->kind == ExprKind::Name) {
                     if (const ConstArrayInfo* arr = FindConstArray(e.left->token.text)) {
-                        if (arr->invalid || arr->recordIndex >= 0) {
+                        if (arr->invalid) {
                             return std::nullopt;
                         }
                         std::optional<Value> idx = ConstantValue(*e.right);
                         if (!idx || idx->type != ValueType::Int || idx->integer < 0 ||
                             static_cast<size_t>(idx->integer) >= arr->length) {
                             return std::nullopt;
+                        }
+                        if (arr->recordIndex >= 0) {
+                            return Value::Int(static_cast<int64_t>(arr->rowStart + static_cast<size_t>(idx->integer)));
                         }
                         return module_.moduleArrays[arr->arrayIndex].elements[static_cast<size_t>(idx->integer)];
                     }
@@ -2759,7 +2906,7 @@ private:
     }
 
     // Operand 와 같되 값을 as 타입으로 둔다. int 를 float 로 써야 하면 임시에 바꿔 넣는다(정수 상수는 실수 상수로)
-    int OperandAs(const Expr& e, StaticType as) {
+    int OperandAs(const Expr& e, Type as) {
         if (!NeedsFloat(e, as)) {
             return Operand(e);
         }
@@ -2768,7 +2915,7 @@ private:
         return reg;
     }
 
-    bool NeedsFloat(const Expr& e, StaticType as) {
+    bool NeedsFloat(const Expr& e, Type as) {
         return as == StaticType::Float && TypeOf(e) == StaticType::Int;
     }
 
@@ -2777,7 +2924,7 @@ private:
         if (e.token.kind == TokenKind::Bang) {
             return Op::Not;
         }
-        StaticType t = TypeOf(*e.left);
+        Type t = TypeOf(*e.left);
         if (t == StaticType::Vec2 || t == StaticType::Vec3 || t == StaticType::Vec4 || t == StaticType::Quat) {
             return Op::NegV;
         }
@@ -2790,7 +2937,7 @@ private:
     // 첫 피연산자를 둘 레지스터. target 이 임시면 거기 바로 계산해 레지스터 하나를 아끼고,
     // 지역 변수면 따로 계산한다(x = 1 + x 에서 1 을 x 자리에 먼저 쓰면 오른쪽 x 가 망가진다).
     // as 가 float 이고 값이 int 면 바꿔 넣는다. 지역 변수도 바꿔야 하니 target 이 임시면 거기에 TOFLOAT 로 넣는다
-    int FirstOperand(const Expr& e, StaticType as, int target) {
+    int FirstOperand(const Expr& e, Type as, int target) {
         if ((!IsLocalName(e) || NeedsFloat(e, as)) && IsTemporary(target)) {
             CompileAs(e, as, target);
             return target;
@@ -2893,17 +3040,6 @@ private:
                 return;
             }
             case ExprKind::Member: {
-                if (auto access = ResolveRecordArrayAccess(e)) {
-                    if (access->array->invalid) {
-                        return;
-                    }
-                    int fi = access->record->FindField(e.token.text);
-                    if (fi >= 0) {
-                        CompileInto(*access->index, target);
-                        Emit(EncodeABx(Op::LoadElem, target, access->array->fieldArrayIndices[fi]), e.token);
-                    }
-                    return;
-                }
                 if (e.left->kind == ExprKind::Name) {
                     if (const EnumInfo* en = FindEnumVisible(e.left->token.text)) {
                         if (const int64_t* val = en->FindMember(e.token.text)) {
@@ -2920,7 +3056,17 @@ private:
                         return;
                     }
                 }
-                if (TypeOf(*e.left) == StaticType::Object) {
+                Type objType = TypeOf(*e.left);
+                if (objType.Is(StaticType::Record)) {
+                    const RecordInfo& rec = module_.records[objType.index];
+                    int fi = rec.FindField(e.token.text);
+                    if (fi >= 0 && static_cast<size_t>(fi) < rec.fieldArrayIndices.size()) {
+                        CompileInto(*e.left, target);
+                        Emit(EncodeABx(Op::LoadElem, target, rec.fieldArrayIndices[fi]), e.token);
+                    }
+                    return;
+                }
+                if (objType.Is(StaticType::Object)) {
                     int index = module_.host.IndexOfObjectMember(e.token.text);
                     int mark = freeRegister_;
                     bool reuse = IsTemporary(target) && target == freeRegister_ - 1;
@@ -2951,10 +3097,23 @@ private:
             case ExprKind::Index: {
                 const ConstArrayInfo* arr =
                     e.left->kind == ExprKind::Name ? FindConstArray(e.left->token.text) : nullptr;
-                if (!arr || arr->recordIndex >= 0) {
-                    return;  // 상수 배열이 아닌 첨자나 레코드 배열 단독 첨자는 TypeOf 가 알렸다
+                if (!arr || arr->invalid) {
+                    return;
                 }
                 CompileInto(*e.right, target);
+                if (arr->recordIndex >= 0) {
+                    Emit(EncodeABx(Op::CheckBounds, target, static_cast<int>(arr->length)), e.token);
+                    if (arr->rowStart > 0) {
+                        int mark = freeRegister_;
+                        int offset = Allocate(e.token);
+                        Emit(EncodeABx(Op::LoadK, offset,
+                                       Constant(Value::Int(static_cast<int64_t>(arr->rowStart)), e.token)),
+                             e.token);
+                        Emit(EncodeABC(Op::AddI, target, target, offset), e.token);
+                        Release(mark);
+                    }
+                    return;
+                }
                 Emit(EncodeABx(Op::LoadElem, target, arr->arrayIndex), e.token);
                 return;
             }
@@ -3034,7 +3193,7 @@ private:
     // c ? a : b. 두 갈래가 각자 target 에 마지막으로 한 번만 쓰므로 target 이 지역 변수여도 안전하다.
     // int 와 float 가 섞이면 결과가 float 라서 int 쪽을 바꿔 넣는다
     void CompileTernary(const Expr& e, int target) {
-        StaticType type = TypeOf(e);
+        Type type = TypeOf(e);
         std::optional<size_t> skipThen = JumpIfFalse(*e.left);
         CompileAs(*e.right, type, target);
         size_t skipElse = EmitJump(Op::Jmp, 0, e.token);
@@ -3228,12 +3387,14 @@ static void CollectScript(ModuleContext& context, const Stmt& decl, std::span<co
                 error(name, std::format("이미 있는 이름이다: {}", name.text));
                 continue;
             }
-            std::vector<StaticType> params;
+            Compiler tc(context, nullptr);
+            std::vector<Type> params;
             for (const Param& param : member->params) {
-                params.push_back(DeclaredType(param.type.kind));
+                params.push_back(tc.ResolveType(param.type));
             }
+            Type retType = tc.ResolveType(member->token, true);
             context.functions.push_back({name.text, static_cast<int>(context.functions.size()) + 1, std::move(params),
-                                         DeclaredType(member->token.kind), member->token.kind == TokenKind::KwVoid,
+                                         retType, member->token.kind == TokenKind::KwVoid,
                                          member, script.index});
         } else if (member->kind == StmtKind::Var) {
             if (duplicateName(name.text)) {
@@ -3243,15 +3404,20 @@ static void CollectScript(ModuleContext& context, const Stmt& decl, std::span<co
             } else if (script.fields.size() >= kMaxRegisters) {
                 error(name, "필드가 너무 많다(256개를 넘는다)");
             } else {
-                script.fields.push_back({name.text, static_cast<int>(script.fields.size()), DeclaredType(member->token.kind),
-                                         member});
+                Compiler tc(context, nullptr);
+                Type fieldType = tc.ResolveType(member->token);
+                if (fieldType.Is(StaticType::Record) && !member->value) {
+                    error(name, std::format("{} 변수는 초기값이 있어야 한다", tc.TypeName(fieldType)));
+                }
+                script.fields.push_back({name.text, static_cast<int>(script.fields.size()), fieldType, member});
             }
         } else if (member->kind == StmtKind::Const) {
             if (duplicateName(name.text)) {
                 error(name, std::format("이미 있는 이름이다: {}", name.text));
             } else {
-                Value val = Compiler(context, nullptr).EvalConst(*member, &script);
-                script.constants.push_back({name.text, DeclaredType(member->token.kind), val, 0});
+                Type constType;
+                Value val = Compiler(context, nullptr).EvalConst(*member, &script, &constType);
+                script.constants.push_back({name.text, constType, val, 0});
             }
         } else if (member->kind == StmtKind::ConstArray) {
             if (duplicateName(name.text)) {
@@ -3290,7 +3456,8 @@ template <typename ErrorFn>
 int EventIndex(ScriptInfo& info, const Stmt& handler, ErrorFn& error) {
     std::vector<ValueType> params;
     for (const Param& param : handler.params) {
-        params.push_back(ToValueType(DeclaredType(param.type.kind)));
+        params.push_back(param.type.kind == TokenKind::Identifier ? ValueType::Int
+                                                                  : ToValueType(DeclaredType(param.type.kind)));
     }
     for (size_t i = 0; i < info.events.size(); i++) {
         if (info.events[i].name == handler.name.text) {
@@ -3420,7 +3587,31 @@ CompileResult CompileProgramWithFiles(const std::vector<StmtPtr>& program, std::
         context.enums.push_back(std::move(info));
     }
 
-    // 1단계: 함수를 먼저 다 모은다. 그래야 선언보다 앞에서 부르거나 서로 부를(재귀) 수 있다
+    // 1단계: 전역 enum, record 를 먼저 모은다 (함수의 인자·반환 타입에서 쓸 수 있다)
+    for (const StmtPtr& stmt : program) {
+        if (stmt->kind != StmtKind::Enum && stmt->kind != StmtKind::Record) {
+            continue;
+        }
+        const Token& name = stmt->name;
+        bool duplicate = host.Find(name.text) != nullptr;
+        for (const EnumInfo& en : context.enums) {
+            duplicate |= en.name == name.text;
+        }
+        for (const RecordInfo& rec : context.records) {
+            duplicate |= rec.name == name.text;
+        }
+        if (duplicate) {
+            context.AddError(name, std::format("이미 있는 이름이다: {}", name.text));
+            continue;
+        }
+        if (stmt->kind == StmtKind::Enum) {
+            context.enums.push_back(Compiler(context, nullptr).EvalEnum(*stmt));
+        } else {
+            context.records.push_back(Compiler(context, nullptr).EvalRecord(*stmt));
+        }
+    }
+
+    // 2단계: 함수를 먼저 다 모은다. 그래야 선언보다 앞에서 부르거나 서로 부를(재귀) 수 있다
     for (const StmtPtr& stmt : program) {
         if (stmt->kind != StmtKind::Function) {
             continue;
@@ -3430,23 +3621,30 @@ CompileResult CompileProgramWithFiles(const std::vector<StmtPtr>& program, std::
         for (const FunctionInfo& fn : context.functions) {
             duplicate |= fn.name == name.text;
         }
+        for (const EnumInfo& en : context.enums) {
+            duplicate |= en.name == name.text;
+        }
+        for (const RecordInfo& rec : context.records) {
+            duplicate |= rec.name == name.text;
+        }
         if (duplicate || host.Find(name.text) || host.FindEnum(name.text)) {
             context.AddError(name, std::format("이미 있는 이름이다: {}", name.text));
             continue;
         }
-        std::vector<StaticType> params;
+        Compiler tc(context, nullptr);
+        std::vector<Type> params;
         for (const Param& param : stmt->params) {
-            params.push_back(DeclaredType(param.type.kind));
+            params.push_back(tc.ResolveType(param.type));
         }
         bool isVoid = stmt->token.kind == TokenKind::KwVoid;
+        Type retType = tc.ResolveType(stmt->token, true);
         context.functions.push_back({name.text, static_cast<int>(context.functions.size()) + 1, std::move(params),
-                                     DeclaredType(stmt->token.kind), isVoid, stmt.get()});
+                                     retType, isVoid, stmt.get()});
     }
 
-    // 전역 상수, 상수 배열, enum, record 를 선언 순서대로 모은다. 스크립트와 함수에서 바로 쓸 수 있다
+    // 전역 상수, 상수 배열을 선언 순서대로 모은다. 스크립트와 함수에서 바로 쓸 수 있다
     for (const StmtPtr& stmt : program) {
-        if (stmt->kind != StmtKind::Const && stmt->kind != StmtKind::ConstArray && stmt->kind != StmtKind::Enum &&
-            stmt->kind != StmtKind::Record) {
+        if (stmt->kind != StmtKind::Const && stmt->kind != StmtKind::ConstArray) {
             continue;
         }
         const Token& name = stmt->name;
@@ -3470,15 +3668,12 @@ CompileResult CompileProgramWithFiles(const std::vector<StmtPtr>& program, std::
             context.AddError(name, std::format("이미 있는 이름이다: {}", name.text));
             continue;
         }
-        if (stmt->kind == StmtKind::Enum) {
-            context.enums.push_back(Compiler(context, nullptr).EvalEnum(*stmt));
-        } else if (stmt->kind == StmtKind::Record) {
-            context.records.push_back(Compiler(context, nullptr).EvalRecord(*stmt));
-        } else if (stmt->kind == StmtKind::ConstArray) {
+        if (stmt->kind == StmtKind::ConstArray) {
             context.arrays.push_back(Compiler(context, nullptr).EvalConstArray(*stmt, 0));
         } else {
-            Value val = Compiler(context, nullptr).EvalConst(*stmt);
-            context.constants.push_back({name.text, DeclaredType(stmt->token.kind), val, 0});
+            Type constType;
+            Value val = Compiler(context, nullptr).EvalConst(*stmt, nullptr, &constType);
+            context.constants.push_back({name.text, constType, val, 0});
         }
     }
 

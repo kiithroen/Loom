@@ -533,6 +533,14 @@ TrackState Track::Resume(const Host& host, StringPool& strings) {
                 R[a] = arr.elements[static_cast<size_t>(idx)];
                 break;
             }
+            case Op::CheckBounds: {
+                int64_t idx = R[a].integer;
+                size_t len = static_cast<size_t>(GetBx(i));
+                if (idx < 0 || static_cast<size_t>(idx) >= len) {
+                    return Fail(pc, std::format("배열 범위를 벗어났다(인덱스: {}, 길이: {})", idx, len));
+                }
+                break;
+            }
             // 상태 바꾸기는 스케줄러가 한다(이 트랙을 포함해 인스턴스의 트랙을 끊고 exit → enter)
             case Op::Go:
                 LOOM_ASSERT(mode_ != TrackMode::Exit && mode_ != TrackMode::Condition && mode_ != TrackMode::Defer,

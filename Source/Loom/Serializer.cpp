@@ -10,7 +10,7 @@ namespace loom {
 namespace {
 
 constexpr uint8_t kMagic[4] = {'L', 'O', 'O', 'M'};
-constexpr uint32_t kFormatVersion = 2;
+constexpr uint32_t kFormatVersion = 3;
 
 class Writer {
 public:
@@ -538,6 +538,9 @@ std::optional<std::string> ValidateFunction(const Proto& fn, const Module& m) {
             case Op::LoadElem:
                 if (!reg(a)) return bad(pc, "레지스터");
                 if (bx >= static_cast<int>(m.arrays.size())) return bad(pc, "배열 번호");
+                break;
+            case Op::CheckBounds:
+                if (!reg(a)) return bad(pc, "레지스터");
                 break;
             default:  // ABC: 결과와 두 피연산자 모두 레지스터
                 if (!reg(a) || !reg(b) || !reg(c)) return bad(pc, "레지스터");

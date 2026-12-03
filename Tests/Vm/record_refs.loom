@@ -1,0 +1,54 @@
+enum Move { Melee, Spread, Dash }
+
+record Step {
+    Move move;
+    int power;
+    string label;
+}
+
+const Step HEAVY = { move = Move.Dash, power = 9, label = "heavy" };
+
+const Step[] PHASE1 = {
+    { Move.Melee, 3, "slash" },
+    HEAVY,
+};
+
+const Step[] PHASE2 = {
+    { Move.Spread, 5, "fan" },
+    { Move.Dash, 7, "charge" },
+};
+
+void RunStep(Step s) {
+    switch (s.move) {
+        case Move.Melee:
+            print("M:" + s.label);
+            break;
+        case Move.Spread:
+            print("S:" + s.label);
+            break;
+        case Move.Dash:
+            print("D:" + s.label);
+            break;
+    }
+}
+
+Step Pick(int i) {
+    return PHASE2[i];
+}
+
+int idx = 1;
+Step a = PHASE1[idx];
+var b = Pick(0);
+print(a.power);
+print(b.power);
+RunStep(a);
+RunStep(b);
+RunStep(HEAVY);
+---
+enum Move { Melee, Dash }
+record Step { Move move; int power; }
+const Step[] P1 = { { Move.Melee, 1 } };
+const Step[] P2 = { { Move.Dash, 2 } };
+int i = 1;
+Step s = P2[i];
+print(s.power);

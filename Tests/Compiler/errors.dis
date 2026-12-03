@@ -29,6 +29,6 @@
 오류 43:16 int 상수에 넣을 수 없는 값이다: float
 오류 44:11 이미 있는 이름이다: C1
 ---
-오류 47:9 switch 에는 int, string, bool 만 쓸 수 있다(받은 값: float)
+오류 47:9 switch 에는 int, string, bool, enum 만 쓸 수 있다(받은 값: float)
 오류 52:10 case 값은 상수여야 한다
 오류 65:9 continue 는 고리 안에서만 쓸 수 있다

@@ -1,0 +1,45 @@
+enum Move { Melee, Dash }
+enum Other { A, B }
+
+record Step {
+    Move move;
+    int power;
+}
+
+record OtherRec {
+    int x;
+}
+
+const Step[] P1 = { { Move.Melee, 1 } };
+Step s;
+---
+enum Move { Melee, Dash }
+record Step { Move move; int power; }
+record OtherRec { int x; }
+const Step[] P1 = { { Move.Melee, 1 } };
+const OtherRec[] P2 = { { 2 } };
+Step a = 0;
+Step b = P2[0];
+---
+enum Move { Melee, Dash }
+enum Other { A, B }
+record Step { Move move; int power; }
+const Step[] P1 = { { Other.A, 1 } };
+const Step[] P2 = { { 0, 1 } };
+---
+enum Move { Melee, Dash }
+record Step { Move move; int power; }
+const Step[] P1 = { { Move.Melee, 1 } };
+int i = 0;
+Step s = P1[i];
+print(s);
+---
+record Step { int x; }
+script S {
+    initial state Idle {
+        on Hit(Step s) { }
+    }
+}
+---
+record Inner { int x; }
+record Outer { Inner inner; }

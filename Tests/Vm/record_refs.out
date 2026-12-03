@@ -1,0 +1,8 @@
+int 9
+int 5
+string "D:heavy"
+string "S:fan"
+string "D:heavy"
+---
+오류 53:12 배열 범위를 벗어났다(인덱스: 1, 길이: 1)
+  main 53:12
