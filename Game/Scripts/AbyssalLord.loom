@@ -1,7 +1,6 @@
 // 3층 최종 보스(심연 군주): 순간이동 기습과 연속 돌진·회전 탄막을 구사한다
 script AbyssalLord
 {
-    int _phase2Hp = 14;
     float _dashSpeed = 8.0;
     float _shotSpeed = 6.0;
     float _ringAngle = 0.0;
@@ -26,7 +25,7 @@ script AbyssalLord
         enter
         {
             SetBossPhase(1);
-            watch (self.Hp <= _phase2Hp)
+            watch (self.Hp * 2 <= self.MaxHp)
             {
                 while (true)
                 {
@@ -111,7 +110,7 @@ script AbyssalLord
             StopMove();
             Log("Abyssal Lord staggered!");
             wait 1.5s;
-            if (self.Hp <= _phase2Hp)
+            if (self.Hp * 2 <= self.MaxHp)
             {
                 go Phase2;
             }

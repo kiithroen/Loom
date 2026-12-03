@@ -29,16 +29,28 @@ enum class EnemySpriteStyle : uint8_t {
 };
 
 // Data/enemies.json의 적 정의 1건
+struct EnemyFieldOverride {
+    enum class Kind : uint8_t { Int, Float, Bool };
+    std::string name;
+    Kind kind = Kind::Int;
+    int64_t intValue = 0;
+    double floatValue = 0.0;
+    bool boolValue = false;
+};
+
 struct EnemyDef {
     std::string id;
     std::string script;
     int hp = 3;
+    float speed = 2.0f;
+    int damage = 1;
     float radius = 0.38f;
     bool isBoss = false;
     bool ignoresWater = false;
     bool ignoresLava = false;
     int spriteRow = 2;
     EnemySpriteStyle spriteStyle = EnemySpriteStyle::Generic;
+    std::vector<EnemyFieldOverride> fields;
 };
 
 struct EncounterEntry {

@@ -31,6 +31,21 @@ public:
         return pos_ >= src_.size();
     }
 
+    bool NextNumberIsFloat() {
+        SkipWs();
+        size_t i = pos_;
+        if (i < src_.size() && src_[i] == '-') i++;
+        while (i < src_.size() &&
+               (std::isdigit(static_cast<unsigned char>(src_[i])) || src_[i] == '.' || src_[i] == 'e' ||
+                src_[i] == 'E' || src_[i] == '+' || src_[i] == '-')) {
+            if (src_[i] == '.' || src_[i] == 'e' || src_[i] == 'E') {
+                return true;
+            }
+            i++;
+        }
+        return false;
+    }
+
     char Peek() {
         SkipWs();
         return pos_ < src_.size() ? src_[pos_] : '\0';
@@ -296,6 +311,43 @@ bool ParseEnemiesJson(std::string_view json, std::vector<EnemyDef>& out, std::st
                         hasScript = !def.script.empty();
                     } else if (key == "hp") {
                         if (!p.ParseInt(def.hp, error)) return false;
+                    } else if (key == "speed") {
+                        if (!p.ParseFloat(def.speed, error)) return false;
+                    } else if (key == "damage") {
+                        if (!p.ParseInt(def.damage, error)) return false;
+                    } else if (key == "fields") {
+                        if (!p.Consume('{', error)) return false;
+                        if (p.Peek() != '}') {
+                            while (true) {
+                                EnemyFieldOverride ov;
+                                if (!p.ParseString(ov.name, error) || !p.Consume(':', error)) return false;
+                                char nc = p.Peek();
+                                if (nc == 't' || nc == 'f') {
+                                    ov.kind = EnemyFieldOverride::Kind::Bool;
+                                    if (!p.ParseBool(ov.boolValue, error)) return false;
+                                } else {
+                                    if (p.NextNumberIsFloat()) {
+                                        float fv = 0.0f;
+                                        if (!p.ParseFloat(fv, error)) return false;
+                                        ov.kind = EnemyFieldOverride::Kind::Float;
+                                        ov.floatValue = static_cast<double>(fv);
+                                    } else {
+                                        int iv = 0;
+                                        if (!p.ParseInt(iv, error)) return false;
+                                        ov.kind = EnemyFieldOverride::Kind::Int;
+                                        ov.intValue = iv;
+                                    }
+                                }
+                                def.fields.push_back(std::move(ov));
+                                if (p.Peek() == ',') {
+                                    std::string dummy;
+                                    p.Consume(',', dummy);
+                                    continue;
+                                }
+                                break;
+                            }
+                        }
+                        if (!p.Consume('}', error)) return false;
                     } else if (key == "radius") {
                         if (!p.ParseFloat(def.radius, error)) return false;
                     } else if (key == "isBoss") {
@@ -727,17 +779,42 @@ bool ParseCombatJson(std::string_view json, CombatConfig& out, std::string& erro
 GameData GameData::BuiltinDefaults() {
     GameData d;
     d.enemies = {
-        {"Slime", "Slime", 3, 0.34f, false, false, false, 2, EnemySpriteStyle::Slime},
-        {"SkeletonArcher", "SkeletonArcher", 3, 0.35f, false, false, false, 3, EnemySpriteStyle::Archer},
-        {"SkeletonKnight", "SkeletonKnight", 5, 0.42f, false, false, false, 4, EnemySpriteStyle::Knight},
-        {"CryptGuardian", "CryptGuardian", 16, 0.58f, true, false, false, 5, EnemySpriteStyle::Boss},
-        {"Generic", "Enemy", 3, 0.38f, false, false, false, 2, EnemySpriteStyle::Generic},
-        {"BogToad", "BogToad", 4, 0.36f, false, true, false, 12, EnemySpriteStyle::BogToad},
-        {"SporeMage", "SporeMage", 4, 0.35f, false, true, false, 12, EnemySpriteStyle::SporeMage},
-        {"CinderImp", "CinderImp", 4, 0.33f, false, false, true, 13, EnemySpriteStyle::CinderImp},
-        {"AbyssalWarden", "AbyssalWarden", 6, 0.44f, false, false, true, 13, EnemySpriteStyle::AbyssalWarden},
-        {"MireHydra", "MireHydra", 22, 0.60f, true, true, false, 14, EnemySpriteStyle::MireHydra},
-        {"AbyssalLord", "AbyssalLord", 28, 0.60f, true, false, true, 14, EnemySpriteStyle::AbyssalLord},
+        {"Slime", "Slime", 3, 2.0f, 1, 0.34f, false, false, false, 2, EnemySpriteStyle::Slime, {}},
+        {"ElderSlime",
+         "Slime",
+         6,
+         2.6f,
+         2,
+         0.38f,
+         false,
+         false,
+         false,
+         2,
+         EnemySpriteStyle::Slime,
+         {{"_telegraphTicks", EnemyFieldOverride::Kind::Int, 16, 0.0, false},
+          {"_restTicks", EnemyFieldOverride::Kind::Int, 6, 0.0, false}}},
+        {"SkeletonArcher", "SkeletonArcher", 3, 1.9f, 1, 0.35f, false, false, false, 3, EnemySpriteStyle::Archer, {}},
+        {"CrimsonArcher",
+         "SkeletonArcher",
+         5,
+         2.3f,
+         1,
+         0.35f,
+         false,
+         false,
+         false,
+         3,
+         EnemySpriteStyle::Archer,
+         {{"_burstCount", EnemyFieldOverride::Kind::Int, 2, 0.0, false}}},
+        {"SkeletonKnight", "SkeletonKnight", 5, 1.7f, 1, 0.42f, false, false, false, 4, EnemySpriteStyle::Knight, {}},
+        {"CryptGuardian", "CryptGuardian", 16, 1.8f, 2, 0.58f, true, false, false, 5, EnemySpriteStyle::Boss, {}},
+        {"Generic", "Enemy", 3, 2.0f, 1, 0.38f, false, false, false, 2, EnemySpriteStyle::Generic, {}},
+        {"BogToad", "BogToad", 4, 2.6f, 1, 0.36f, false, true, false, 12, EnemySpriteStyle::BogToad, {}},
+        {"SporeMage", "SporeMage", 4, 2.0f, 1, 0.35f, false, true, false, 12, EnemySpriteStyle::SporeMage, {}},
+        {"CinderImp", "CinderImp", 4, 3.0f, 1, 0.33f, false, false, true, 13, EnemySpriteStyle::CinderImp, {}},
+        {"AbyssalWarden", "AbyssalWarden", 6, 2.2f, 2, 0.44f, false, false, true, 13, EnemySpriteStyle::AbyssalWarden, {}},
+        {"MireHydra", "MireHydra", 22, 2.0f, 2, 0.60f, true, true, false, 14, EnemySpriteStyle::MireHydra, {}},
+        {"AbyssalLord", "AbyssalLord", 28, 2.4f, 2, 0.60f, true, false, true, 14, EnemySpriteStyle::AbyssalLord, {}},
     };
     d.encounters = {
         {1, "early", 2, {{"Slime", "Slime"}, {"Slime", "SkeletonArcher"}}},

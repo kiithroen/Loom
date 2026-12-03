@@ -15,7 +15,7 @@ script CinderImp : Mob
             }
             for (int i = 0; i < 20; i++)
             {
-                MoveTowardPlayer(_chaseSpeed);
+                MoveTowardPlayer(self.Speed);
                 if (Distance(self.Pos, PlayerPos()) <= 1.6)
                 {
                     StopMove();

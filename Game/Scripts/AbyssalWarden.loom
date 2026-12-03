@@ -22,7 +22,7 @@ script AbyssalWarden : Mob
                     StopMove();
                     go HeavyDash;
                 }
-                MoveTowardPlayer(_chaseSpeed);
+                MoveTowardPlayer(self.Speed);
                 wait 1;
             }
         }
@@ -39,7 +39,7 @@ script AbyssalWarden : Mob
         {
             _turn++;
             Telegraph(0.45s);
-            MeleeAttack(2.2, 2, false);
+            MeleeAttack(2.2, self.Damage, false);
             wait 0.5s;
             go Chase;
         }
@@ -52,7 +52,7 @@ script AbyssalWarden : Mob
             _turn++;
             TelegraphUnparryable(0.5s);
             vec2 dir = Normalize(PlayerPos() - self.Pos);
-            WaitDash(dir, _dashSpeed, 0.35s, 2, true);
+            WaitDash(dir, _dashSpeed, 0.35s, self.Damage, true);
             wait 0.25s;
             Telegraph(0.4s);
             FireSpread(PlayerPos() - self.Pos, 3, 22.0, 5.8, 1);

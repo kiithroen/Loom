@@ -1,7 +1,6 @@
 // 2층 보스(수렁 히드라): 물 위를 자유롭게 이동하며 탄막·졸개 소환·전방위 탄막을 구사한다
 script MireHydra
 {
-    int _phase2Hp = 11;
     float _chaseSpeed = 2.0;
     float _dashSpeed = 6.8;
     float _shotSpeed = 5.4;
@@ -26,7 +25,7 @@ script MireHydra
         enter
         {
             SetBossPhase(1);
-            watch (self.Hp <= _phase2Hp)
+            watch (self.Hp * 2 <= self.MaxHp)
             {
                 while (true)
                 {
@@ -123,7 +122,7 @@ script MireHydra
             StopMove();
             Log("Mire Hydra staggered!");
             wait 1.6s;
-            if (self.Hp <= _phase2Hp)
+            if (self.Hp * 2 <= self.MaxHp)
             {
                 go Phase2;
             }

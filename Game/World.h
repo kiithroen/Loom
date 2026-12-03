@@ -214,6 +214,8 @@ struct Enemy {
     float radius = 0.38f;
     int hp = 3;
     int maxHp = 3;
+    float speed = 2.0f;
+    int damage = 1;
     bool dead = false;
     TelegraphKind telegraph = TelegraphKind::None;
     int hurtFlashTicks = 0;

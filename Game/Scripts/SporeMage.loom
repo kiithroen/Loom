@@ -1,10 +1,10 @@
 // 2층 원거리 적(포자 술사): 거리를 유지하며 3발 부채꼴 포자탄을 발사한다
 script SporeMage : Mob
 {
-    float _moveSpeed = 2.0;
     float _preferredDist = 4.4;
     float _retreatDist = 2.4;
     float _shotSpeed = 5.2;
+    int _shotCount = 3;
 
     initial state Chase
     {
@@ -16,11 +16,11 @@ script SporeMage : Mob
                 float dist = Length(toPlayer);
                 if (dist < _retreatDist && dist > 0.05)
                 {
-                    MoveDir(-Normalize(toPlayer), _moveSpeed);
+                    MoveDir(-Normalize(toPlayer), self.Speed);
                 }
                 else if (dist > _preferredDist)
                 {
-                    MoveTowardPlayer(_moveSpeed);
+                    MoveTowardPlayer(self.Speed);
                 }
                 else
                 {
@@ -42,7 +42,7 @@ script SporeMage : Mob
         enter
         {
             Telegraph(0.5s);
-            FireSpread(PlayerPos() - self.Pos, 3, 28.0, _shotSpeed, 1);
+            FireSpread(PlayerPos() - self.Pos, _shotCount, 28.0, _shotSpeed, self.Damage);
             wait 0.75s;
             go Chase;
         }

@@ -738,6 +738,8 @@ int World::SpawnEnemy(const EnemySpawnDesc& desc) {
         enemy.defId = def->id;
         enemy.radius = def->radius;
         enemy.isBoss = def->isBoss;
+        enemy.speed = def->speed;
+        enemy.damage = def->damage;
         enemy.hp = desc.hp > 0 ? desc.hp : def->hp;
         if (desc.scriptName == "Enemy" || desc.scriptName.empty()) {
             scriptToRun = HasScript(def->script) ? def->script : "Enemy";
@@ -754,7 +756,23 @@ int World::SpawnEnemy(const EnemySpawnDesc& desc) {
     }
 
     if (auto* sched = runtime_.Scheduler()) {
-        loom::SpawnResult spawned = sched->SpawnScript(scriptToRun, desc.fields);
+        std::vector<loom::FieldInit> combinedFields;
+        if (def && !def->fields.empty()) {
+            combinedFields.reserve(def->fields.size() + desc.fields.size());
+            for (const EnemyFieldOverride& ov : def->fields) {
+                if (ov.kind == EnemyFieldOverride::Kind::Float) {
+                    combinedFields.push_back({ov.name, loom::Value::Float(ov.floatValue)});
+                } else if (ov.kind == EnemyFieldOverride::Kind::Bool) {
+                    combinedFields.push_back({ov.name, loom::Value::Bool(ov.boolValue)});
+                } else {
+                    combinedFields.push_back({ov.name, loom::Value::Int(ov.intValue)});
+                }
+            }
+        }
+        for (const loom::FieldInit& fi : desc.fields) {
+            combinedFields.push_back(fi);
+        }
+        loom::SpawnResult spawned = sched->SpawnScript(scriptToRun, combinedFields);
         if (spawned.Ok()) {
             enemy.instance = spawned.instance;
         }

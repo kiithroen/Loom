@@ -644,6 +644,36 @@
       "formatParam": -1
     },
     {
+      "name": "MaxHp",
+      "params": ["object"],
+      "variadic": false,
+      "returns": "int",
+      "waits": false,
+      "property": true,
+      "objectMember": true,
+      "formatParam": -1
+    },
+    {
+      "name": "Speed",
+      "params": ["object"],
+      "variadic": false,
+      "returns": "float",
+      "waits": false,
+      "property": true,
+      "objectMember": true,
+      "formatParam": -1
+    },
+    {
+      "name": "Damage",
+      "params": ["object"],
+      "variadic": false,
+      "returns": "int",
+      "waits": false,
+      "property": true,
+      "objectMember": true,
+      "formatParam": -1
+    },
+    {
       "name": "PlayerPos",
       "params": [],
       "variadic": false,

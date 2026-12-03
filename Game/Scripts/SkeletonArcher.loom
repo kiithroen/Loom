@@ -1,10 +1,10 @@
 // 해골 궁수 AI: 적정 거리를 유지하며 조준 후 화살을 발사한다
 script SkeletonArcher : Mob
 {
-    float _moveSpeed = 1.9;
     float _retreatRange = 3.0;
     float _shootRange = 7.0;
     float _arrowSpeed = 5.6;
+    int _burstCount = 1;
 
     // 거리 맞추기: 너무 가까우면 물러나고 멀면 다가가 사거리 안에서 조준 상태로 전환한다
     initial state Chase
@@ -14,11 +14,11 @@ script SkeletonArcher : Mob
             float dist = Distance(self.Pos, PlayerPos());
             if (IsWithin(dist, _retreatRange))
             {
-                MoveDir(self.Pos - PlayerPos(), _moveSpeed);
+                MoveDir(self.Pos - PlayerPos(), self.Speed);
             }
             else if (IsBeyond(dist, _shootRange))
             {
-                MoveTowardPlayer(_moveSpeed);
+                MoveTowardPlayer(self.Speed);
             }
             else
             {
@@ -38,7 +38,14 @@ script SkeletonArcher : Mob
         {
             StopMove();
             Telegraph(0.55s);
-            FireProjectile(PlayerPos() - self.Pos, _arrowSpeed, 1);
+            for (int i = 0; i < _burstCount; i++)
+            {
+                FireProjectile(PlayerPos() - self.Pos, _arrowSpeed, self.Damage);
+                if (i + 1 < _burstCount)
+                {
+                    wait 0.18s;
+                }
+            }
             wait 0.65s;
             go Chase;
         }

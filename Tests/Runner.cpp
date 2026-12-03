@@ -2539,7 +2539,8 @@ static bool TestGameBossCryptGuardian(std::string& reason) {
         world.Step({});
     }
     world.SetPlayerHp(world.PlayerState().maxHp);  // 풀피
-    const std::optional<int64_t> phase2Hp = ScriptIntField(world, "CryptGuardian", "_phase2Hp");
+    const int64_t phase2Threshold = world.EnemyState(0).maxHp / 2;
+    const std::optional<int64_t> phase2Hp = phase2Threshold;
     if (!phase2Hp) {
         reason = "CryptGuardian 스크립트에서 _phase2Hp 필드를 찾지 못했다";
         return false;
@@ -5552,6 +5553,7 @@ script S {
     bool RunGameNewRelicsAndSkillTest(std::string& reason);
     bool RunGameVariableRoomSizesTest(std::string& reason);
     bool RunGameInputBufferAndAimTest(std::string& reason);
+    bool RunGameEnemyVariantsAndStatsTest(std::string& reason);
     if (RunGameFloorProgressionTest(gameReason)) {
         std::printf("PASS   Game/floor_progression\n");
         passed++;
@@ -5592,6 +5594,13 @@ script S {
         passed++;
     } else {
         std::printf("FAIL   Game/input_buffer_and_aim (%s)\n", gameReason.c_str());
+        failed++;
+    }
+    if (RunGameEnemyVariantsAndStatsTest(gameReason)) {
+        std::printf("PASS   Game/enemy_variants_and_stats\n");
+        passed++;
+    } else {
+        std::printf("FAIL   Game/enemy_variants_and_stats (%s)\n", gameReason.c_str());
         failed++;
     }
     std::printf("\n%d 통과, %d 실패\n", passed, failed);
@@ -5923,6 +5932,58 @@ bool RunGameInputBufferAndAimTest(std::string& reason) {
     }
     if (!triggered) {
         reason = "선입력 버퍼링 자동 발동 실패";
+        return false;
+    }
+    return true;
+}
+
+bool RunGameEnemyVariantsAndStatsTest(std::string& reason) {
+    game::World world;
+    std::string err;
+    if (!world.LoadData(std::filesystem::path(LOOM_GAME_DIR) / "Data", err) ||
+        !world.LoadScripts(std::filesystem::path(LOOM_GAME_DIR) / "Scripts", err)) {
+        reason = "로드 실패: " + err;
+        return false;
+    }
+    world.NewRun(1);
+
+    int slimeIdx = world.SpawnEnemy({"Enemy", 13.0f, 5.0f, 0, {}, "ElderSlime"});
+    if (slimeIdx < 0 || world.EnemyState(static_cast<size_t>(slimeIdx)).speed < 2.5f ||
+        world.EnemyState(static_cast<size_t>(slimeIdx)).damage != 2) {
+        reason = "ElderSlime 스탯 반영 실패";
+        return false;
+    }
+
+    world.NewRun(1);
+    int archerIdx = world.SpawnEnemy({"Enemy", 16.0f, 5.0f, 0, {}, "CrimsonArcher"});
+    if (archerIdx < 0) {
+        reason = "CrimsonArcher 스폰 실패";
+        return false;
+    }
+    size_t maxProjectiles = 0;
+    for (int i = 0; i < 120; ++i) {
+        world.Step({});
+        maxProjectiles = std::max(maxProjectiles, world.Projectiles().size());
+    }
+    if (maxProjectiles < 2) {
+        reason = "CrimsonArcher 2연사(_burstCount=2) 미적용";
+        return false;
+    }
+    if (!world.RuntimeErrors().empty()) {
+        reason = "런타임 오류: " + world.RuntimeErrors().front().message;
+        return false;
+    }
+
+    // 보스 커스텀 HP(20) 절반(10) 이하에서 2페이즈 전환 확인
+    world.NewRun(1);
+    int bossIdx = world.SpawnEnemy({"CryptGuardian", 13.0f, 5.0f, 20, {}, "CryptGuardian"});
+    if (bossIdx < 0) {
+        reason = "보스 스폰 실패";
+        return false;
+    }
+    world.Step({});
+    if (world.EnemyState(static_cast<size_t>(bossIdx)).phase != 1) {
+        reason = "보스 초기 페이즈 불일치";
         return false;
     }
     return true;

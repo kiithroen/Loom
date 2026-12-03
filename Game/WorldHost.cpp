@@ -58,6 +58,18 @@ void World::RegisterHost() {
         auto* sched = runtime_.Scheduler();
         return sched && sched->IsAlive(target);
     });
+    host.ObjectProperty("MaxHp", [this](loom::ObjectHandle target) -> int64_t {
+        const Enemy* enemy = FindEnemyByHandle(target);
+        return enemy ? static_cast<int64_t>(enemy->maxHp) : 0;
+    });
+    host.ObjectProperty("Speed", [this](loom::ObjectHandle target) -> double {
+        const Enemy* enemy = FindEnemyByHandle(target);
+        return enemy ? static_cast<double>(enemy->speed) : 0.0;
+    });
+    host.ObjectProperty("Damage", [this](loom::ObjectHandle target) -> int64_t {
+        const Enemy* enemy = FindEnemyByHandle(target);
+        return enemy ? static_cast<int64_t>(enemy->damage) : 0;
+    });
     host.Bind("PlayerPos", [this]() -> loom::Vec2 { return {player_.x, player_.y}; });
     host.Bind("PlayerHp", [this]() -> int64_t { return player_.hp; });
     host.Bind("PlayerMaxHp", [this]() -> int64_t { return player_.maxHp; });
