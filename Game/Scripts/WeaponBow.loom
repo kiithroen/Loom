@@ -1,0 +1,11 @@
+// 원거리 무기(활): 바라보는 방향으로 화살을 발사한다
+script WeaponBow
+{
+    initial state Ready
+    {
+        on Attack
+        {
+            FirePlayerProjectile(PlayerPos(), PlayerFacing(), 12.0, PlayerAttackDamage());
+        }
+    }
+}

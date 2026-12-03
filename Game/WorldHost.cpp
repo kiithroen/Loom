@@ -73,6 +73,7 @@ void World::RegisterHost() {
     host.Bind("PlayerPos", [this]() -> loom::Vec2 { return {player_.x, player_.y}; });
     host.Bind("PlayerHp", [this]() -> int64_t { return player_.hp; });
     host.Bind("PlayerMaxHp", [this]() -> int64_t { return player_.maxHp; });
+    host.Bind("PlayerAttackDamage", [this]() -> int64_t { return player_.attackDamage; });
     host.Bind("LastAttackWasCounter", [this]() -> bool { return player_.lastAttackWasCounter; });
     host.Bind("FireSwordBeam", [this](bool empowered) { FirePlayerSwordBeam(empowered); });
 
@@ -510,6 +511,7 @@ void World::RegisterHost() {
     host.Bind("WasRoomDamaged", [this]() -> bool { return roomDamaged_; });
     host.Bind("OpenFloorStairs", [this]() { OpenFloorStairs(); });
     host.Bind("SpawnSkillReward", [this]() { SpawnSkillReward(); });
+    host.Bind("SpawnWeaponReward", [this]() { SpawnWeaponReward(); });
     host.Bind("SpawnRelicChoice", [this](int64_t count) { SpawnRelicChoice(static_cast<int>(count)); });
     host.Bind("TriggerVictory", [this]() { TriggerVictory(); });
     host.Bind("RestoreGuardStamina", [this](int64_t amount) { RestoreGuardStamina(static_cast<int>(amount)); });

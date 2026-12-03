@@ -6041,6 +6041,39 @@ bool RunGameWeaponScriptsTest(std::string& reason) {
         reason = "WeaponSpear 사거리 명중 실패";
         return false;
     }
+
+    // 3. EquipWeapon("Bow") 원거리 투사체 발사 확인
+    if (!world.EquipWeapon("Bow")) {
+        reason = "EquipWeapon(Bow) 실패";
+        return false;
+    }
+    while (world.PlayerState().attackCooldownTicks > 0 || world.HitstopTicks() > 0) {
+        world.Step({});
+    }
+    world.SetPlayerPosition(10.0f, 5.0f);
+    world.Step({0.0f, 0.0f, true});
+    if (world.Projectiles().empty()) {
+        world.Step({});
+    }
+    if (world.Projectiles().empty()) {
+        reason = "WeaponBow 원거리 투사체 미발사";
+        return false;
+    }
+
+    // 4. 시작 방 무기 거치대 맞교환 확인
+    world.NewRun(1);
+    if (world.WeaponPedestals().empty()) {
+        reason = "시작 방 무기 거치대 미생성";
+        return false;
+    }
+    const auto& wp = world.WeaponPedestals().front();
+    std::string expectedWeapon = wp.weaponId;
+    world.SetPlayerPosition(static_cast<float>(wp.tx) + 0.5f, static_cast<float>(wp.ty) + 0.5f);
+    world.Step({0.0f, 0.0f, true});
+    if (world.PlayerState().equippedWeaponId != expectedWeapon || world.WeaponPedestals().front().weaponId != "Sword") {
+        reason = "시작 방 무기 거치대 맞교환 실패";
+        return false;
+    }
     return true;
 }
 

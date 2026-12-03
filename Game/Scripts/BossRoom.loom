@@ -45,6 +45,7 @@ script BossRoom
                 SpawnHeart(center);
                 SpawnHeart(center);
                 SpawnSkillReward();
+                SpawnWeaponReward();
             }
             go Cleared;
         }

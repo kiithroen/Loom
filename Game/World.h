@@ -322,6 +322,14 @@ struct SkillPedestal {
     bool taken = false;
 };
 
+struct WeaponPedestal {
+    int roomIndex = -1;
+    int tx = 0;
+    int ty = 0;
+    std::string weaponId;
+    bool taken = false;
+};
+
 struct FloorStairs {
     int roomIndex = -1;
     int tx = 0;
@@ -400,6 +408,7 @@ public:
     const CombatConfig& Combat() const { return data_.combat; }
     const std::vector<RelicPedestal>& Pedestals() const { return pedestals_; }
     const std::vector<SkillPedestal>& SkillPedestals() const { return skillPedestals_; }
+    const std::vector<WeaponPedestal>& WeaponPedestals() const { return weaponPedestals_; }
     const FloorStairs& Stairs() const { return stairs_; }
     int FloorNumber() const { return floorNumber_; }
     bool IsNearStairs() const;
@@ -407,6 +416,7 @@ public:
     const RelicPedestal* PedestalAt(int roomIndex, int tx, int ty) const;
     const RelicPedestal* NearbyPedestal() const;
     const SkillPedestal* NearbySkillPedestal() const;
+    const WeaponPedestal* NearbyWeaponPedestal() const;
 
     const Player& PlayerState() const { return player_; }
     AttackHitbox PlayerAttackHitbox() const;
@@ -439,11 +449,14 @@ private:
     void RefreshPedestals();
     bool TryPickupNearbyRelic();
     bool TryPickupNearbySkill();
+    bool TryPickupNearbyWeapon();
     bool TryUseStairs();
     void AdvanceToNextFloor();
     void OnBossFloorCleared();
     void OpenFloorStairs();
     void SpawnSkillReward();
+    void SpawnWeaponReward();
+    void PopulateStartWeapons();
     void SpawnRelicChoice(int count);
     void TriggerVictory();
     void RestoreGuardStamina(int amount);
@@ -507,6 +520,7 @@ private:
     int runEndTicks_ = 0;
     std::vector<RelicPedestal> pedestals_;
     std::vector<SkillPedestal> skillPedestals_;
+    std::vector<WeaponPedestal> weaponPedestals_;
     FloorStairs stairs_{};
     std::vector<HeartPickup> heartPickups_;
     bool roomDamaged_ = false;

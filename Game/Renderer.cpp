@@ -116,6 +116,20 @@ void DrawRoom(const game::SpriteAtlas& atlas, const game::DungeonRoom& room, con
     if (world && world->Stairs().active && world->Stairs().roomIndex == room.index) {
         atlas.DrawCell(9, 10, originX + world->Stairs().tx * kTileSize, originY + world->Stairs().ty * kTileSize);
     }
+    if (world) {
+        const int wbob = ((world->TickCount() / 20) % 2 == 0) ? 0 : -1;
+        for (const game::WeaponPedestal& wp : world->WeaponPedestals()) {
+            if (wp.roomIndex != room.index || wp.taken) {
+                continue;
+            }
+            int wpx = originX + wp.tx * kTileSize;
+            int wpy = originY + wp.ty * kTileSize;
+            atlas.DrawCell(14, 0, wpx, wpy);
+            int iconCol = (wp.weaponId == "Spear") ? 1 : ((wp.weaponId == "Bow") ? 2 : 0);
+            Rectangle dst = {static_cast<float>(wpx + 3), static_cast<float>(wpy - 3 + wbob), 10.0f, 10.0f};
+            atlas.DrawCellScaled(iconCol, 7, dst);
+        }
+    }
     const int64_t tick = world ? world->TickCount() : 0;
     const int bobOffset = ((tick / 20) % 2 == 0) ? 0 : -1;
     for (const game::TileCoord& p : room.pedestals) {
@@ -155,7 +169,24 @@ void DrawPlayerSprite(const game::SpriteAtlas& atlas, int px, int py, const game
     auto [dx, dy] = game::DirectionDelta(player.facing);
     const float baseAngle = std::atan2(static_cast<float>(dy), static_cast<float>(dx));
 
-    if (player.attackVisualTicks > 0) {
+    if (player.attackVisualTicks > 0 && player.equippedWeaponId == "Spear") {
+        const float progress =
+            1.0f - static_cast<float>(player.attackVisualTicks) / static_cast<float>(game::kPlayerAttackVisualTicks);
+        const float thrust = std::sin(progress * 3.14159265f);
+        const float fdx = static_cast<float>(dx);
+        const float fdy = static_cast<float>(dy);
+        Vector2 base = {static_cast<float>(px) + fdx * 4.0f, static_cast<float>(py) + fdy * 4.0f};
+        Vector2 tip = {static_cast<float>(px) + fdx * (10.0f + thrust * 24.0f),
+                       static_cast<float>(py) + fdy * (10.0f + thrust * 24.0f)};
+        DrawLineEx(base, tip, 2.5f, game::palette::kWood);
+        Vector2 headStart = {tip.x - fdx * 6.0f, tip.y - fdy * 6.0f};
+        DrawLineEx(headStart, tip, 3.5f, game::palette::kWhite);
+    } else if (player.attackVisualTicks > 0 && player.equippedWeaponId == "Bow") {
+        const float fdx = static_cast<float>(dx);
+        const float fdy = static_cast<float>(dy);
+        Vector2 bowCenter = {static_cast<float>(px) + fdx * 9.0f, static_cast<float>(py) + fdy * 9.0f};
+        DrawCircleLines(static_cast<int>(bowCenter.x), static_cast<int>(bowCenter.y), 5.0f, game::palette::kGold);
+    } else if (player.attackVisualTicks > 0) {
         const float progress =
             1.0f - static_cast<float>(player.attackVisualTicks) / static_cast<float>(game::kPlayerAttackVisualTicks);
         const float eased = 1.0f - (1.0f - progress) * (1.0f - progress);
@@ -256,7 +287,24 @@ void DrawPlayerSprite(const game::SpriteAtlas& atlas, int px, int py, const game
     }
 
     int frameOffset = 0;
-    if (player.attackVisualTicks > 0) {
+    if (player.attackVisualTicks > 0 && player.equippedWeaponId == "Spear") {
+        const float progress =
+            1.0f - static_cast<float>(player.attackVisualTicks) / static_cast<float>(game::kPlayerAttackVisualTicks);
+        const float thrust = std::sin(progress * 3.14159265f);
+        const float fdx = static_cast<float>(dx);
+        const float fdy = static_cast<float>(dy);
+        Vector2 base = {static_cast<float>(px) + fdx * 4.0f, static_cast<float>(py) + fdy * 4.0f};
+        Vector2 tip = {static_cast<float>(px) + fdx * (10.0f + thrust * 24.0f),
+                       static_cast<float>(py) + fdy * (10.0f + thrust * 24.0f)};
+        DrawLineEx(base, tip, 2.5f, game::palette::kWood);
+        Vector2 headStart = {tip.x - fdx * 6.0f, tip.y - fdy * 6.0f};
+        DrawLineEx(headStart, tip, 3.5f, game::palette::kWhite);
+    } else if (player.attackVisualTicks > 0 && player.equippedWeaponId == "Bow") {
+        const float fdx = static_cast<float>(dx);
+        const float fdy = static_cast<float>(dy);
+        Vector2 bowCenter = {static_cast<float>(px) + fdx * 9.0f, static_cast<float>(py) + fdy * 9.0f};
+        DrawCircleLines(static_cast<int>(bowCenter.x), static_cast<int>(bowCenter.y), 5.0f, game::palette::kGold);
+    } else if (player.attackVisualTicks > 0) {
         frameOffset = 2;
     } else if (player.parryTicks > 0 || player.guarding) {
         frameOffset = 3;
@@ -722,6 +770,16 @@ void RenderWorld(const SpriteAtlas& atlas, const World& world, int width, int he
                 int ty = std::max(kHudHeight + 2, originY + nearbySkill->ty * kTileSize - 12);
                 DrawRectangle(tx - 2, ty - 1, tw + 4, 11, Color{14, 15, 23, 220});
                 DrawText(prompt, tx, ty, 10, game::palette::kCyanMagic);
+            } else if (const game::WeaponPedestal* nearbyWeapon = world.NearbyWeaponPedestal()) {
+                const game::WeaponDef* wdef = world.Data().FindWeapon(nearbyWeapon->weaponId);
+                std::string_view wname =
+                    wdef ? std::string_view(wdef->name) : std::string_view(nearbyWeapon->weaponId);
+                const char* prompt = TextFormat("A: Weapon %.*s", static_cast<int>(wname.size()), wname.data());
+                int tw = MeasureText(prompt, 10);
+                int tx = std::clamp(originX + nearbyWeapon->tx * kTileSize + kTileSize / 2 - tw / 2, 4, width - tw - 4);
+                int ty = std::max(kHudHeight + 2, originY + nearbyWeapon->ty * kTileSize - 12);
+                DrawRectangle(tx - 2, ty - 1, tw + 4, 11, Color{14, 15, 23, 220});
+                DrawText(prompt, tx, ty, 10, game::palette::kGold);
             } else if (world.IsNearStairs()) {
                 const char* prompt = "A: Next Floor";
                 int tw = MeasureText(prompt, 10);

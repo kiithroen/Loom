@@ -860,6 +860,7 @@ GameData GameData::BuiltinDefaults() {
     d.weapons = {
         {"Sword", "Iron Sword", "WeaponSword", 24},
         {"Spear", "Iron Spear", "WeaponSpear", 18},
+        {"Bow", "Hunter Bow", "WeaponBow", 22},
     };
     return d;
 }

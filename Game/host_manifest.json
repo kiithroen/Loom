@@ -704,6 +704,16 @@
       "formatParam": -1
     },
     {
+      "name": "PlayerAttackDamage",
+      "params": [],
+      "variadic": false,
+      "returns": "int",
+      "waits": false,
+      "property": false,
+      "objectMember": false,
+      "formatParam": -1
+    },
+    {
       "name": "LastAttackWasCounter",
       "params": [],
       "variadic": false,
@@ -945,6 +955,16 @@
     },
     {
       "name": "SpawnSkillReward",
+      "params": [],
+      "variadic": false,
+      "returns": null,
+      "waits": false,
+      "property": false,
+      "objectMember": false,
+      "formatParam": -1
+    },
+    {
+      "name": "SpawnWeaponReward",
       "params": [],
       "variadic": false,
       "returns": null,

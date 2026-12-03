@@ -216,6 +216,7 @@ void World::Reset() {
     lastAttackHitbox_ = {};
     heartPickups_.clear();
     skillPedestals_.clear();
+    weaponPedestals_.clear();
     stairs_ = {};
     floorNumber_ = 1;
     roomDamaged_ = false;
@@ -224,6 +225,7 @@ void World::Reset() {
 
     floor_ = GenerateDungeonFloor(seed_, roomTemplates_, floorNumber_);
     PopulatePedestals();
+    PopulateStartWeapons();
     currentRoomIndex_ = floor_.startRoom;
     transition_ = {};
     player_ = Player{};
@@ -522,6 +524,88 @@ bool World::TryPickupNearbyRelic() {
     return true;
 }
 
+void World::PopulateStartWeapons() {
+    if (floor_.startRoom < 0 || static_cast<size_t>(floor_.startRoom) >= floor_.rooms.size()) {
+        return;
+    }
+    const DungeonRoom& room = floor_.rooms[static_cast<size_t>(floor_.startRoom)];
+    std::vector<std::string> others;
+    for (const WeaponDef& w : data_.weapons) {
+        if (w.id != player_.equippedWeaponId) {
+            others.push_back(w.id);
+        }
+    }
+    static constexpr std::array<std::pair<int, int>, 2> kSpots = {{{6, 2}, {13, 2}}};
+    for (size_t i = 0; i < others.size() && i < kSpots.size(); ++i) {
+        int tx = std::clamp(kSpots[i].first, 2, room.width - 3);
+        int ty = std::clamp(kSpots[i].second, 2, room.height - 3);
+        if (room.TileAt(tx, ty) == TileKind::Floor) {
+            weaponPedestals_.push_back({floor_.startRoom, tx, ty, others[i], false});
+        }
+    }
+}
+
+const WeaponPedestal* World::NearbyWeaponPedestal() const {
+    const WeaponPedestal* best = nullptr;
+    float bestDist = kRelicPickupRange;
+    for (const WeaponPedestal& p : weaponPedestals_) {
+        if (p.roomIndex != currentRoomIndex_ || p.taken || p.weaponId.empty()) {
+            continue;
+        }
+        float d = Distance(player_.x, player_.y, static_cast<float>(p.tx) + 0.5f, static_cast<float>(p.ty) + 0.5f);
+        if (d <= bestDist) {
+            bestDist = d;
+            best = &p;
+        }
+    }
+    return best;
+}
+
+bool World::TryPickupNearbyWeapon() {
+    const WeaponPedestal* nearby = NearbyWeaponPedestal();
+    if (!nearby) {
+        return false;
+    }
+    std::string nextWeapon = nearby->weaponId;
+    std::string prevWeapon = player_.equippedWeaponId;
+    if (!EquipWeapon(nextWeapon)) {
+        return false;
+    }
+    for (WeaponPedestal& p : weaponPedestals_) {
+        if (p.roomIndex == currentRoomIndex_ && p.tx == nearby->tx && p.ty == nearby->ty) {
+            p.weaponId = prevWeapon;
+            break;
+        }
+    }
+    player_.attackCooldownTicks = 12;
+    EmitSfx(SfxId::RelicPickup);
+    return true;
+}
+
+void World::SpawnWeaponReward() {
+    const DungeonRoom& room = CurrentRoom();
+    std::vector<std::string> candidates;
+    for (const WeaponDef& w : data_.weapons) {
+        if (w.id != player_.equippedWeaponId) {
+            candidates.push_back(w.id);
+        }
+    }
+    if (candidates.empty()) {
+        return;
+    }
+    size_t idx = static_cast<size_t>((seed_ + static_cast<uint64_t>(floorNumber_) * 3ULL) % candidates.size());
+    int baseTx = stairs_.active ? stairs_.tx : (room.width / 2);
+    int baseTy = stairs_.active ? stairs_.ty : (room.height / 2 - 1);
+    int pedTx = std::clamp(baseTx + 2, 2, room.width - 3);
+    int pedTy = baseTy;
+    TileKind t = room.TileAt(pedTx, pedTy);
+    if (t != TileKind::Floor && t != TileKind::Water) {
+        pedTx = std::clamp(baseTx + 1, 2, room.width - 3);
+        pedTy = std::clamp(baseTy + 1, 2, room.height - 3);
+    }
+    weaponPedestals_.push_back({currentRoomIndex_, pedTx, pedTy, candidates[idx], false});
+}
+
 const SkillPedestal* World::NearbySkillPedestal() const {
     const SkillPedestal* best = nullptr;
     float bestDist = kRelicPickupRange;
@@ -585,6 +669,7 @@ void World::AdvanceToNextFloor() {
     projectiles_.clear();
     pedestals_.clear();
     skillPedestals_.clear();
+    weaponPedestals_.clear();
     heartPickups_.clear();
     stairs_ = {};
     hitstopTicks_ = 0;
@@ -1154,7 +1239,7 @@ void World::Step(const Input& input) {
 
     // 3. 유물/스킬 받침대 줍기, 계단 이동 또는 플레이어 근접 베기·풀피 검기
     if (startedAttackThisTick) {
-        if (!TryPickupNearbyRelic() && !TryPickupNearbySkill() && !TryUseStairs()) {
+        if (!TryPickupNearbyRelic() && !TryPickupNearbySkill() && !TryPickupNearbyWeapon() && !TryUseStairs()) {
             PerformPlayerAttack();
         }
     }
