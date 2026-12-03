@@ -316,7 +316,8 @@ void World::RegisterHost() {
         true,
         loom::HostType::Bool,
         [this](loom::HostCall& call) -> std::optional<std::string> {
-            loom::ObjectHandle target = call.args[0].handle;
+            loom::ObjectHandle target =
+                call.args[0].type == loom::ValueType::Handle ? call.args[0].handle : loom::ObjectHandle::Null();
             auto* sched = runtime_.Scheduler();
             if (!sched || !sched->IsAlive(target)) {
                 call.result = loom::Value::Bool(false);

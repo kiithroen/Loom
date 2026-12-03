@@ -220,7 +220,9 @@ struct HostTypeTraits<ObjectHandle> {
     static constexpr bool kSupported = true;
     static constexpr bool kCanReturn = true;
     static constexpr HostType kType = HostType::Object;
-    static ObjectHandle FromValue(const Value& v, const StringPool&) { return v.handle; }
+    static ObjectHandle FromValue(const Value& v, const StringPool&) {
+        return v.type == ValueType::Handle ? v.handle : ObjectHandle::Null();
+    }
     static Value ToValue(ObjectHandle v, StringPool&) { return Value::Handle(v); }
 };
 
