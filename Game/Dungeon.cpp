@@ -79,12 +79,16 @@ int ClassifyTemplateFloorMask(std::string_view name, RoomType type) {
     return 0;  // start, treasure 는 전 층 공용
 }
 
-bool IsDoorEntryTile(int tx, int ty) {
+bool IsDoorEntryTile(int tx, int ty, int width, int height) {
     // 상/하/좌/우 중앙 2타일 문 바로 안쪽 통로
-    if ((tx == 9 || tx == 10) && (ty == 1 || ty == kRoomHeight - 2)) {
+    const int dx0 = width / 2 - 1;
+    const int dx1 = width / 2;
+    const int dy0 = height / 2 - 1;
+    const int dy1 = height / 2;
+    if ((tx == dx0 || tx == dx1) && (ty == 1 || ty == height - 2)) {
         return true;
     }
-    if ((ty == 4 || ty == 5) && (tx == 1 || tx == kRoomWidth - 2)) {
+    if ((ty == dy0 || ty == dy1) && (tx == 1 || tx == width - 2)) {
         return true;
     }
     return false;
@@ -122,8 +126,14 @@ bool ParseRoomTemplate(std::string_view name, std::string_view text, RoomTemplat
         lines.pop_back();
     }
 
-    if (static_cast<int>(lines.size()) != kRoomHeight) {
-        error = std::format("{}: 높이는 {}줄이어야 한다 (현재 {}줄)", name, kRoomHeight, lines.size());
+    const int parsedHeight = static_cast<int>(lines.size());
+    const int parsedWidth = lines.empty() ? 0 : static_cast<int>(lines[0].size());
+    if (parsedHeight < kRoomHeight || parsedHeight > 20 || (parsedHeight % 2 != 0)) {
+        error = std::format("{}: 높이는 {}~20 사이의 짝수여야 한다 (현재 {}줄)", name, kRoomHeight, lines.size());
+        return false;
+    }
+    if (parsedWidth < kRoomWidth || parsedWidth > 40 || (parsedWidth % 2 != 0)) {
+        error = std::format("{}: 가로 길이는 {}~40 사이의 짝수여야 한다 (현재 {}칸)", name, kRoomWidth, parsedWidth);
         return false;
     }
 
@@ -131,18 +141,21 @@ bool ParseRoomTemplate(std::string_view name, std::string_view text, RoomTemplat
     parsed.name = std::string(name);
     parsed.type = *type;
     parsed.floorMask = ClassifyTemplateFloorMask(name, *type);
+    parsed.width = parsedWidth;
+    parsed.height = parsedHeight;
+    parsed.tiles.resize(static_cast<size_t>(parsedWidth * parsedHeight), TileKind::Floor);
 
-    for (int ty = 0; ty < kRoomHeight; ++ty) {
+    for (int ty = 0; ty < parsedHeight; ++ty) {
         const std::string& line = lines[static_cast<size_t>(ty)];
-        if (static_cast<int>(line.size()) != kRoomWidth) {
-            error = std::format("{}:{}: 가로 길이는 {}칸이어야 한다 (현재 {}칸)", name, ty + 1, kRoomWidth,
+        if (static_cast<int>(line.size()) != parsedWidth) {
+            error = std::format("{}:{}: 가로 길이는 {}칸이어야 한다 (현재 {}칸)", name, ty + 1, parsedWidth,
                                 line.size());
             return false;
         }
-        const bool isBorder = (ty == 0 || ty == kRoomHeight - 1);
-        for (int tx = 0; tx < kRoomWidth; ++tx) {
+        const bool isBorder = (ty == 0 || ty == parsedHeight - 1);
+        for (int tx = 0; tx < parsedWidth; ++tx) {
             char ch = line[static_cast<size_t>(tx)];
-            const bool cellBorder = isBorder || tx == 0 || tx == kRoomWidth - 1;
+            const bool cellBorder = isBorder || tx == 0 || tx == parsedWidth - 1;
             if (cellBorder && ch != '#') {
                 error = std::format("{}:{}:{}: 외곽 테두리는 '#' 벽이어야 한다", name, ty + 1, tx + 1);
                 return false;
@@ -193,11 +206,12 @@ bool ParseRoomTemplate(std::string_view name, std::string_view text, RoomTemplat
                     return false;
             }
 
-            if (IsDoorEntryTile(tx, ty) && (tile == TileKind::Wall || tile == TileKind::Pillar)) {
+            if (IsDoorEntryTile(tx, ty, parsedWidth, parsedHeight) &&
+                (tile == TileKind::Wall || tile == TileKind::Pillar)) {
                 error = std::format("{}:{}:{}: 문 앞 통로는 비워야 한다", name, ty + 1, tx + 1);
                 return false;
             }
-            parsed.tiles[static_cast<size_t>(ty * kRoomWidth + tx)] = tile;
+            parsed.tiles[static_cast<size_t>(ty * parsedWidth + tx)] = tile;
         }
     }
 
@@ -216,6 +230,8 @@ bool ParseRoomTemplate(std::string_view name, std::string_view text, RoomTemplat
 
 void ApplyTemplateAndDoors(DungeonRoom& room, const RoomTemplate& tpl) {
     room.templateName = tpl.name;
+    room.width = tpl.width;
+    room.height = tpl.height;
     room.tiles = tpl.tiles;
     room.hasPlayerSpawn = tpl.hasPlayerSpawn;
     room.playerSpawnX = tpl.playerSpawnX;
@@ -226,23 +242,27 @@ void ApplyTemplateAndDoors(DungeonRoom& room, const RoomTemplate& tpl) {
     room.spikes = tpl.spikes;
 
     auto openDoor = [&](int tx, int ty) {
-        room.tiles[static_cast<size_t>(ty * kRoomWidth + tx)] = TileKind::Door;
+        room.tiles[static_cast<size_t>(ty * room.width + tx)] = TileKind::Door;
     };
+    const int dx0 = room.DoorX0();
+    const int dx1 = room.DoorX1();
+    const int dy0 = room.DoorY0();
+    const int dy1 = room.DoorY1();
     if (room.HasDoor(Direction::North)) {
-        openDoor(9, 0);
-        openDoor(10, 0);
+        openDoor(dx0, 0);
+        openDoor(dx1, 0);
     }
     if (room.HasDoor(Direction::South)) {
-        openDoor(9, kRoomHeight - 1);
-        openDoor(10, kRoomHeight - 1);
+        openDoor(dx0, room.height - 1);
+        openDoor(dx1, room.height - 1);
     }
     if (room.HasDoor(Direction::West)) {
-        openDoor(0, 4);
-        openDoor(0, 5);
+        openDoor(0, dy0);
+        openDoor(0, dy1);
     }
     if (room.HasDoor(Direction::East)) {
-        openDoor(kRoomWidth - 1, 4);
-        openDoor(kRoomWidth - 1, 5);
+        openDoor(room.width - 1, dy0);
+        openDoor(room.width - 1, dy1);
     }
 }
 
@@ -552,10 +572,10 @@ size_t RoomTemplateSet::TotalCount() const {
 }
 
 TileKind DungeonRoom::TileAt(int tx, int ty) const {
-    if (tx < 0 || ty < 0 || tx >= kRoomWidth || ty >= kRoomHeight) {
+    if (tx < 0 || ty < 0 || tx >= width || ty >= height || tiles.empty()) {
         return TileKind::Wall;
     }
-    return tiles[static_cast<size_t>(ty * kRoomWidth + tx)];
+    return tiles[static_cast<size_t>(ty * width + tx)];
 }
 
 bool DungeonRoom::IsWall(int tx, int ty) const {

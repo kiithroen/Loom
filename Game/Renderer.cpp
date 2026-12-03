@@ -43,6 +43,18 @@ int FloorVariant(int tx, int ty, int roomIndex) {
     return static_cast<int>(1u + (m - 7u));
 }
 
+std::pair<int, int> ComputeCameraOffset(const game::DungeonRoom& room, float focusX, float focusY) {
+    const int viewW = game::kRoomWidth * kTileSize;
+    const int viewH = game::kRoomHeight * kTileSize;
+    const int roomPxW = room.width * kTileSize;
+    const int roomPxH = room.height * kTileSize;
+    int maxX = std::max(0, roomPxW - viewW);
+    int maxY = std::max(0, roomPxH - viewH);
+    int camX = std::clamp(static_cast<int>(std::lround(focusX * kTileSize)) - viewW / 2, 0, maxX);
+    int camY = std::clamp(static_cast<int>(std::lround(focusY * kTileSize)) - viewH / 2, 0, maxY);
+    return {camX, camY};
+}
+
 void DrawRoom(const game::SpriteAtlas& atlas, const game::DungeonRoom& room, const game::World* world, int originX,
               int originY) {
     int themeRow = 0;
@@ -55,8 +67,8 @@ void DrawRoom(const game::SpriteAtlas& atlas, const game::DungeonRoom& room, con
     }
     const int64_t animTick = world ? world->TickCount() : 0;
     const int hazardFrame = static_cast<int>((animTick / 20) % 2);
-    for (int ty = 0; ty < game::kRoomHeight; ++ty) {
-        for (int tx = 0; tx < game::kRoomWidth; ++tx) {
+    for (int ty = 0; ty < room.height; ++ty) {
+        for (int tx = 0; tx < room.width; ++tx) {
             int px = originX + tx * kTileSize;
             int py = originY + ty * kTileSize;
             atlas.DrawCell(FloorVariant(tx, ty, room.index), themeRow, px, py);
@@ -66,7 +78,7 @@ void DrawRoom(const game::SpriteAtlas& atlas, const game::DungeonRoom& room, con
                 case game::TileKind::Floor:
                     break;
                 case game::TileKind::Wall: {
-                    bool southIsWall = (ty + 1 < game::kRoomHeight) &&
+                    bool southIsWall = (ty + 1 < room.height) &&
                                        room.TileAt(tx, ty + 1) == game::TileKind::Wall;
                     atlas.DrawCell(southIsWall ? 4 : 5, themeRow, px, py);
                     break;
@@ -75,7 +87,7 @@ void DrawRoom(const game::SpriteAtlas& atlas, const game::DungeonRoom& room, con
                     atlas.DrawCell(6, themeRow, px, py);
                     break;
                 case game::TileKind::Door: {
-                    bool verticalDoor = (tx == 0 || tx == game::kRoomWidth - 1);
+                    bool verticalDoor = (tx == 0 || tx == room.width - 1);
                     int col = verticalDoor ? (room.doorsLocked ? 10 : 9) : (room.doorsLocked ? 8 : 7);
                     atlas.DrawCell(col, 0, px, py);
                     break;
@@ -265,8 +277,8 @@ void DrawPlayerSprite(const game::SpriteAtlas& atlas, int px, int py, const game
 }
 
 void DrawEnemySprite(const game::SpriteAtlas& atlas, const game::Enemy& enemy, const game::EnemyDef* def,
-                     std::string_view state, const game::Player& player, int64_t tick, int originY) {
-    int px = static_cast<int>(std::lround(enemy.x * kTileSize));
+                     std::string_view state, const game::Player& player, int64_t tick, int originX, int originY) {
+    int px = originX + static_cast<int>(std::lround(enemy.x * kTileSize));
     int py = originY + static_cast<int>(std::lround(enemy.y * kTileSize));
 
     if (enemy.telegraph != game::TelegraphKind::None && !enemy.dead) {
@@ -407,8 +419,8 @@ void DrawEnemySprite(const game::SpriteAtlas& atlas, const game::Enemy& enemy, c
     }
 }
 
-void DrawProjectileSprite(const game::SpriteAtlas& atlas, const game::Projectile& proj, int originY) {
-    float cx = proj.x * kTileSize;
+void DrawProjectileSprite(const game::SpriteAtlas& atlas, const game::Projectile& proj, int originX, int originY) {
+    float cx = static_cast<float>(originX) + proj.x * kTileSize;
     float cy = static_cast<float>(originY) + proj.y * kTileSize;
     float angleDeg = std::atan2(proj.vy, proj.vx) * (180.0f / 3.14159265f);
     if (proj.kind == game::ProjectileKind::SwordBeam) {
@@ -587,39 +599,48 @@ void RenderWorld(const SpriteAtlas& atlas, const World& world, int width, int he
             auto [dx, dy] = game::DirectionDelta(tr.direction);
             const int roomW = game::kRoomWidth * kTileSize;
             const int roomH = game::kRoomHeight * kTileSize;
+            const game::DungeonRoom& fromRoom = floor.rooms[static_cast<size_t>(tr.fromRoom)];
+            const game::DungeonRoom& toRoom = floor.rooms[static_cast<size_t>(tr.toRoom)];
+            auto [fromCamX, fromCamY] = ComputeCameraOffset(fromRoom, tr.fromX, tr.fromY);
+            auto [toCamX, toCamY] = ComputeCameraOffset(toRoom, tr.toX, tr.toY);
 
-            int fromOffX = static_cast<int>(std::lround(-static_cast<float>(dx) * t * static_cast<float>(roomW)));
+            int fromOffX = static_cast<int>(std::lround(-static_cast<float>(dx) * t * static_cast<float>(roomW))) - fromCamX;
             int fromOffY =
-                kHudHeight + static_cast<int>(std::lround(-static_cast<float>(dy) * t * static_cast<float>(roomH)));
+                kHudHeight + static_cast<int>(std::lround(-static_cast<float>(dy) * t * static_cast<float>(roomH))) - fromCamY;
             int toOffX =
-                static_cast<int>(std::lround(static_cast<float>(dx) * (1.0f - t) * static_cast<float>(roomW)));
+                static_cast<int>(std::lround(static_cast<float>(dx) * (1.0f - t) * static_cast<float>(roomW))) - toCamX;
             int toOffY = kHudHeight + static_cast<int>(
-                                          std::lround(static_cast<float>(dy) * (1.0f - t) * static_cast<float>(roomH)));
+                                          std::lround(static_cast<float>(dy) * (1.0f - t) * static_cast<float>(roomH))) - toCamY;
 
-            DrawRoom(atlas, floor.rooms[static_cast<size_t>(tr.fromRoom)], nullptr, fromOffX, fromOffY);
-            DrawRoom(atlas, floor.rooms[static_cast<size_t>(tr.toRoom)], nullptr, toOffX, toOffY);
+            DrawRoom(atlas, fromRoom, nullptr, fromOffX, fromOffY);
+            DrawRoom(atlas, toRoom, nullptr, toOffX, toOffY);
 
-            float startX = tr.fromX - static_cast<float>(dx * game::kRoomWidth);
-            float startY = tr.fromY - static_cast<float>(dy * game::kRoomHeight);
-            float curX = startX + (tr.toX - startX) * t;
-            float curY = startY + (tr.toY - startY) * t;
-            int px = toOffX + static_cast<int>(std::lround(curX * kTileSize));
-            int py = toOffY + static_cast<int>(std::lround(curY * kTileSize));
+            float fromScreenX = tr.fromX * kTileSize - static_cast<float>(fromCamX);
+            float fromScreenY = tr.fromY * kTileSize - static_cast<float>(fromCamY);
+            float toScreenX = tr.toX * kTileSize - static_cast<float>(toCamX);
+            float toScreenY = tr.toY * kTileSize - static_cast<float>(toCamY);
+            float curScreenX = (fromScreenX - static_cast<float>(dx * roomW)) * (1.0f - t) + toScreenX * t;
+            float curScreenY = (fromScreenY - static_cast<float>(dy * roomH)) * (1.0f - t) + toScreenY * t;
+            int px = static_cast<int>(std::lround(curScreenX));
+            int py = kHudHeight + static_cast<int>(std::lround(curScreenY));
             DrawPlayerSprite(atlas, px, py, player, state.playerWalkTicks);
         } else {
-            DrawRoom(atlas, world.CurrentRoom(), &world, 0, kHudHeight);
-            int px = static_cast<int>(std::lround(player.x * kTileSize));
-            int py = kHudHeight + static_cast<int>(std::lround(player.y * kTileSize));
+            auto [camX, camY] = ComputeCameraOffset(world.CurrentRoom(), player.x, player.y);
+            const int originX = -camX;
+            const int originY = kHudHeight - camY;
+            DrawRoom(atlas, world.CurrentRoom(), &world, originX, originY);
+            int px = originX + static_cast<int>(std::lround(player.x * kTileSize));
+            int py = originY + static_cast<int>(std::lround(player.y * kTileSize));
             DrawPlayerSprite(atlas, px, py, player, state.playerWalkTicks);
 
             const auto& enemies = world.Enemies();
             for (size_t i = 0; i < enemies.size(); ++i) {
                 DrawEnemySprite(atlas, enemies[i], world.FindEnemyDef(enemies[i].defId), world.EnemyStateName(i),
-                                player, world.TickCount(), kHudHeight);
+                                player, world.TickCount(), originX, originY);
             }
 
             for (const game::Projectile& proj : world.Projectiles()) {
-                DrawProjectileSprite(atlas, proj, kHudHeight);
+                DrawProjectileSprite(atlas, proj, originX, originY);
             }
 
             if (const game::RelicPedestal* nearby = world.NearbyPedestal()) {
@@ -628,8 +649,8 @@ void RenderWorld(const SpriteAtlas& atlas, const World& world, int width, int he
                 Color rcol = rdef ? RelicColor(rdef->color) : game::palette::kGold;
                 const char* prompt = TextFormat("A: %.*s", static_cast<int>(rname.size()), rname.data());
                 int tw = MeasureText(prompt, 10);
-                int tx = std::clamp(nearby->tx * kTileSize + kTileSize / 2 - tw / 2, 4, width - tw - 4);
-                int ty = kHudHeight + std::max(2, nearby->ty * kTileSize - 12);
+                int tx = std::clamp(originX + nearby->tx * kTileSize + kTileSize / 2 - tw / 2, 4, width - tw - 4);
+                int ty = std::max(kHudHeight + 2, originY + nearby->ty * kTileSize - 12);
                 DrawRectangle(tx - 2, ty - 1, tw + 4, 11, Color{14, 15, 23, 220});
                 DrawText(prompt, tx, ty, 10, rcol);
             } else if (const game::SkillPedestal* nearbySkill = world.NearbySkillPedestal()) {
@@ -638,15 +659,15 @@ void RenderWorld(const SpriteAtlas& atlas, const World& world, int width, int he
                     sdef ? std::string_view(sdef->name) : std::string_view(nearbySkill->skillId);
                 const char* prompt = TextFormat("A: Skill %.*s", static_cast<int>(sname.size()), sname.data());
                 int tw = MeasureText(prompt, 10);
-                int tx = std::clamp(nearbySkill->tx * kTileSize + kTileSize / 2 - tw / 2, 4, width - tw - 4);
-                int ty = kHudHeight + std::max(2, nearbySkill->ty * kTileSize - 12);
+                int tx = std::clamp(originX + nearbySkill->tx * kTileSize + kTileSize / 2 - tw / 2, 4, width - tw - 4);
+                int ty = std::max(kHudHeight + 2, originY + nearbySkill->ty * kTileSize - 12);
                 DrawRectangle(tx - 2, ty - 1, tw + 4, 11, Color{14, 15, 23, 220});
                 DrawText(prompt, tx, ty, 10, game::palette::kCyanMagic);
             } else if (world.IsNearStairs()) {
                 const char* prompt = "A: Next Floor";
                 int tw = MeasureText(prompt, 10);
-                int tx = std::clamp(world.Stairs().tx * kTileSize + kTileSize / 2 - tw / 2, 4, width - tw - 4);
-                int ty = kHudHeight + std::max(2, world.Stairs().ty * kTileSize - 12);
+                int tx = std::clamp(originX + world.Stairs().tx * kTileSize + kTileSize / 2 - tw / 2, 4, width - tw - 4);
+                int ty = std::max(kHudHeight + 2, originY + world.Stairs().ty * kTileSize - 12);
                 DrawRectangle(tx - 2, ty - 1, tw + 4, 11, Color{14, 15, 23, 220});
                 DrawText(prompt, tx, ty, 10, game::palette::kGold);
             }

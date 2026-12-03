@@ -1266,9 +1266,11 @@ static bool TestGameRoomTransition(std::string& reason) {
     const int expectedTarget = start.neighbors[static_cast<size_t>(openDir)];
     auto [odx, ody] = game::DirectionDelta(dir);
     if (dir == game::Direction::North || dir == game::Direction::South) {
-        world.SetPlayerPosition(10.0f, 5.0f);
+        world.SetPlayerPosition(static_cast<float>(world.CurrentRoom().width) * 0.5f,
+                               static_cast<float>(world.CurrentRoom().height) * 0.5f);
     } else {
-        world.SetPlayerPosition(10.0f, 5.0f);
+        world.SetPlayerPosition(static_cast<float>(world.CurrentRoom().width) * 0.5f,
+                               static_cast<float>(world.CurrentRoom().height) * 0.5f);
     }
     for (int i = 0; i < 180 && !world.Transition().active; ++i) {
         world.Step({static_cast<float>(odx), static_cast<float>(ody), false});
@@ -1888,7 +1890,8 @@ static bool TestGameRoomEncounter(std::string& reason) {
     }
 
     auto [odx, ody] = game::DirectionDelta(static_cast<game::Direction>(combatDir));
-    world.SetPlayerPosition(10.0f, 5.0f);
+    world.SetPlayerPosition(static_cast<float>(world.CurrentRoom().width) * 0.5f,
+                           static_cast<float>(world.CurrentRoom().height) * 0.5f);
     for (int i = 0; i < 180 && !world.Transition().active; ++i) {
         world.Step({static_cast<float>(odx), static_cast<float>(ody)});
     }
@@ -1924,7 +1927,12 @@ static bool TestGameRoomEncounter(std::string& reason) {
         world.SetPlayerPosition(e.x - 0.9f, e.y);
         world.Step({1.0f, 0.0f});
         world.SetPlayerPosition(e.x - 0.9f, e.y);
+        world.Step({1.0f, 0.0f});
+        world.SetPlayerPosition(e.x - 0.9f, e.y);
+        world.Step({1.0f, 0.0f});
+        world.SetPlayerPosition(e.x - 0.9f, e.y);
         for (int hit = 0; hit < 6 && !world.EnemyState(i).dead; ++hit) {
+            world.SetPlayerPosition(world.EnemyState(i).x - 0.9f, world.EnemyState(i).y);
             world.Step({0.0f, 0.0f, true});
             for (int w = 0; w < game::kPlayerAttackCooldownTicks + 2; ++w) {
                 world.Step({});
@@ -1943,14 +1951,16 @@ static bool TestGameRoomEncounter(std::string& reason) {
     const int combatRoomIdx = world.CurrentRoomIndex();
     game::Direction backDir = game::Opposite(static_cast<game::Direction>(combatDir));
     auto [bdx, bdy] = game::DirectionDelta(backDir);
-    world.SetPlayerPosition(10.0f, 5.0f);
+    world.SetPlayerPosition(static_cast<float>(world.CurrentRoom().width) * 0.5f,
+                           static_cast<float>(world.CurrentRoom().height) * 0.5f);
     for (int i = 0; i < 180 && !world.Transition().active; ++i) {
         world.Step({static_cast<float>(bdx), static_cast<float>(bdy)});
     }
     while (world.Transition().active) {
         world.Step({});
     }
-    world.SetPlayerPosition(10.0f, 5.0f);
+    world.SetPlayerPosition(static_cast<float>(world.CurrentRoom().width) * 0.5f,
+                           static_cast<float>(world.CurrentRoom().height) * 0.5f);
     for (int i = 0; i < 180 && !world.Transition().active; ++i) {
         world.Step({static_cast<float>(odx), static_cast<float>(ody)});
     }
@@ -2293,7 +2303,8 @@ static bool NavigateToRoomType(game::World& world, game::RoomType targetType, st
         }
 
         auto [odx, ody] = game::DirectionDelta(dir);
-        world.SetPlayerPosition(10.0f, 5.0f);
+        world.SetPlayerPosition(static_cast<float>(world.CurrentRoom().width) * 0.5f,
+                               static_cast<float>(world.CurrentRoom().height) * 0.5f);
         for (int i = 0; i < 180 && !world.Transition().active; ++i) {
             world.Step({static_cast<float>(odx), static_cast<float>(ody)});
         }
@@ -2358,14 +2369,16 @@ static bool TestGameTreasureRelics(std::string& reason) {
         }
     }
     auto [edx, edy] = game::DirectionDelta(static_cast<game::Direction>(exitDir));
-    world.SetPlayerPosition(10.0f, 5.0f);
+    world.SetPlayerPosition(static_cast<float>(world.CurrentRoom().width) * 0.5f,
+                           static_cast<float>(world.CurrentRoom().height) * 0.5f);
     for (int i = 0; i < 180 && !world.Transition().active; ++i) {
         world.Step({static_cast<float>(edx), static_cast<float>(edy)});
     }
     while (world.Transition().active) world.Step({});
 
     auto [bdx, bdy] = game::DirectionDelta(game::Opposite(static_cast<game::Direction>(exitDir)));
-    world.SetPlayerPosition(10.0f, 5.0f);
+    world.SetPlayerPosition(static_cast<float>(world.CurrentRoom().width) * 0.5f,
+                           static_cast<float>(world.CurrentRoom().height) * 0.5f);
     for (int i = 0; i < 180 && !world.Transition().active; ++i) {
         world.Step({static_cast<float>(bdx), static_cast<float>(bdy)});
     }
@@ -2504,10 +2517,12 @@ static bool TestGameBossCryptGuardian(std::string& reason) {
     }
 
     // 반사 투사체 명중 시 Groggy 진입 확인
-    world.SetPlayerPosition(10.0f, 6.5f);
+    float bx = world.EnemyState(0).x;
+    float by = world.EnemyState(0).y;
+    world.SetPlayerPosition(bx, by + 2.5f);
     world.Step({0.0f, -1.0f});  // North (보스 방향)
-    world.SetPlayerPosition(10.0f, 6.5f);
-    world.SpawnProjectile({game::ProjectileFaction::Enemy, game::ProjectileKind::Arrow, 10.0f, 5.9f, 0.0f, 1.0f,
+    world.SetPlayerPosition(bx, by + 2.5f);
+    world.SpawnProjectile({game::ProjectileFaction::Enemy, game::ProjectileKind::Arrow, bx, by + 1.9f, 0.0f, 1.0f,
                            6.0f, 0.16f, 1, 20.0f, 120, -1, 0});
     world.Step({0.0f, 0.0f, false, true, true});
     for (int i = 0; i < game::kParryHitstopTicks + 30 && world.EnemyStateName(0) != "Groggy"; ++i) {
@@ -5534,6 +5549,7 @@ script S {
     bool RunGameFloorHazardsTest(std::string& reason);
     bool RunGameFloor23EnemiesAndBossesTest(std::string& reason);
     bool RunGameNewRelicsAndSkillTest(std::string& reason);
+    bool RunGameVariableRoomSizesTest(std::string& reason);
     if (RunGameFloorProgressionTest(gameReason)) {
         std::printf("PASS   Game/floor_progression\n");
         passed++;
@@ -5560,6 +5576,13 @@ script S {
         passed++;
     } else {
         std::printf("FAIL   Game/new_relics_and_skill (%s)\n", gameReason.c_str());
+        failed++;
+    }
+    if (RunGameVariableRoomSizesTest(gameReason)) {
+        std::printf("PASS   Game/variable_room_sizes\n");
+        passed++;
+    } else {
+        std::printf("FAIL   Game/variable_room_sizes (%s)\n", gameReason.c_str());
         failed++;
     }
     std::printf("\n%d 통과, %d 실패\n", passed, failed);
@@ -5776,6 +5799,57 @@ bool RunGameNewRelicsAndSkillTest(std::string& reason) {
     }
     if (world.Projectiles().empty()) {
         reason = "TempestRing 3타 검기 미발사";
+        return false;
+    }
+    return true;
+}
+
+bool RunGameVariableRoomSizesTest(std::string& reason) {
+    game::World world;
+    std::string err;
+    if (!world.LoadRooms(std::filesystem::path(LOOM_GAME_DIR) / "Rooms", err) ||
+        !world.LoadData(std::filesystem::path(LOOM_GAME_DIR) / "Data", err) ||
+        !world.LoadScripts(std::filesystem::path(LOOM_GAME_DIR) / "Scripts", err)) {
+        reason = "에셋 로드 실패: " + err;
+        return false;
+    }
+
+    const game::RoomTemplate* bossTpl = world.RoomTemplates().FindByName("boss_01");
+    if (!bossTpl) {
+        bossTpl = world.RoomTemplates().FindByName("boss_01.txt");
+    }
+    if (!bossTpl || bossTpl->width != 30 || bossTpl->height != 16) {
+        reason = "boss_01.txt 크기(30x16) 불일치";
+        return false;
+    }
+
+    // 홀수 폭(21칸) 템플릿 거부 확인
+    game::RoomTemplateSet badSet;
+    std::string oddRow(21, '.');
+    std::string badBoss = std::string(21, '#') + "\n";
+    for (int i = 0; i < 8; ++i) {
+        badBoss += "#" + std::string(19, '.') + "#\n";
+    }
+    badBoss += std::string(21, '#') + "\n";
+    std::array<game::RoomTemplateUnit, 1> badUnits = {{{"boss_bad", badBoss}}};
+    std::string badErr;
+    if (badSet.LoadUnits(badUnits, badErr)) {
+        reason = "홀수 가로(21칸) 템플릿이 거부되지 않았다";
+        return false;
+    }
+
+    // 30x16 대형 방에서 적 스폰 및 틱 실행 확인
+    world.NewRun(1);
+    game::EnemySpawnDesc desc;
+    desc.defId = "CryptGuardian";
+    desc.x = 15.0f;
+    desc.y = 8.0f;
+    world.SpawnEnemy(desc);
+    for (int i = 0; i < 30; ++i) {
+        world.Step({});
+    }
+    if (!world.RuntimeErrors().empty()) {
+        reason = "런타임 오류: " + world.RuntimeErrors().front().message;
         return false;
     }
     return true;

@@ -246,8 +246,8 @@ void World::ApplyCurrentRoomSpawn() {
         player_.x = room.playerSpawnX;
         player_.y = room.playerSpawnY;
     } else {
-        player_.x = static_cast<float>(kRoomWidth) * 0.5f;
-        player_.y = static_cast<float>(kRoomHeight) * 0.5f;
+        player_.x = static_cast<float>(room.width) * 0.5f;
+        player_.y = static_cast<float>(room.height) * 0.5f;
     }
     EnsurePlayerOutsideWalls();
 }
@@ -579,22 +579,22 @@ void World::OnBossFloorCleared() {
 
     const DungeonRoom& room = CurrentRoom();
     auto isClearFloor = [&](int tx, int ty) {
-        if (tx <= 1 || tx >= kRoomWidth - 2 || ty <= 1 || ty >= kRoomHeight - 2) {
+        if (tx <= 1 || tx >= room.width - 2 || ty <= 1 || ty >= room.height - 2) {
             return false;
         }
         TileKind t = room.TileAt(tx, ty);
         return t == TileKind::Floor || t == TileKind::Water;
     };
 
-    int stairsTx = 10;
-    int stairsTy = 4;
+    int stairsTx = room.width / 2;
+    int stairsTy = room.height / 2 - 1;
     if (!isClearFloor(stairsTx, stairsTy)) {
-        for (int ty = 2; ty < kRoomHeight - 2; ++ty) {
-            for (int tx = 2; tx < kRoomWidth - 2; ++tx) {
+        for (int ty = 2; ty < room.height - 2; ++ty) {
+            for (int tx = 2; tx < room.width - 2; ++tx) {
                 if (isClearFloor(tx, ty)) {
                     stairsTx = tx;
                     stairsTy = ty;
-                    ty = kRoomHeight;
+                    ty = room.height;
                     break;
                 }
             }
@@ -617,11 +617,11 @@ void World::OnBossFloorCleared() {
     }
     if (!candidates.empty()) {
         size_t idx = static_cast<size_t>((seed_ + static_cast<uint64_t>(floorNumber_)) % candidates.size());
-        int pedTx = std::clamp(stairsTx - 2, 2, kRoomWidth - 3);
+        int pedTx = std::clamp(stairsTx - 2, 2, room.width - 3);
         int pedTy = stairsTy;
         if (!isClearFloor(pedTx, pedTy)) {
             pedTx = stairsTx;
-            pedTy = std::clamp(stairsTy + 1, 2, kRoomHeight - 3);
+            pedTy = std::clamp(stairsTy + 1, 2, room.height - 3);
         }
         skillPedestals_.push_back({currentRoomIndex_, pedTx, pedTy, candidates[idx], false});
     }
@@ -1062,7 +1062,7 @@ void World::Step(const Input& input) {
                 FindCollidingPillar(nextX, nextY, enemy.radius, pillarTx, pillarTy)) {
                 if (currentRoomIndex_ >= 0 && static_cast<size_t>(currentRoomIndex_) < floor_.rooms.size()) {
                     floor_.rooms[static_cast<size_t>(currentRoomIndex_)]
-                        .tiles[static_cast<size_t>(pillarTy * kRoomWidth + pillarTx)] = TileKind::Floor;
+                        .tiles[static_cast<size_t>(pillarTy * CurrentRoom().width + pillarTx)] = TileKind::Floor;
                 }
                 enemy.dashing = false;
                 enemy.dashTicks = 0;

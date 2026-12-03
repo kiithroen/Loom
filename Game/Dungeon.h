@@ -31,7 +31,9 @@ struct RoomTemplate {
     std::string name;
     RoomType type = RoomType::Combat;
     int floorMask = 0;  // 0 = 전 층 공용, bit 0/1/2 = 1/2/3층
-    std::array<TileKind, kRoomWidth * kRoomHeight> tiles{};
+    int width = kRoomWidth;
+    int height = kRoomHeight;
+    std::vector<TileKind> tiles;
     bool hasPlayerSpawn = false;
     float playerSpawnX = 10.0f;
     float playerSpawnY = 5.0f;
@@ -70,7 +72,9 @@ struct DungeonRoom {
     RoomType type = RoomType::Combat;
     std::array<int, 4> neighbors = {-1, -1, -1, -1};
     std::string templateName;
-    std::array<TileKind, kRoomWidth * kRoomHeight> tiles{};
+    int width = kRoomWidth;
+    int height = kRoomHeight;
+    std::vector<TileKind> tiles;
     bool hasPlayerSpawn = false;
     float playerSpawnX = 10.0f;
     float playerSpawnY = 5.0f;
@@ -85,6 +89,10 @@ struct DungeonRoom {
     bool rewardCombat = false;
 
     TileKind TileAt(int tx, int ty) const;
+    int DoorX0() const { return width / 2 - 1; }
+    int DoorX1() const { return width / 2; }
+    int DoorY0() const { return height / 2 - 1; }
+    int DoorY1() const { return height / 2; }
     bool HasDoor(Direction dir) const { return neighbors[static_cast<size_t>(dir)] >= 0; }
     bool IsWall(int tx, int ty) const;
 };

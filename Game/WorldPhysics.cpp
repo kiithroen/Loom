@@ -33,13 +33,15 @@ bool World::FindCollidingPillar(float cx, float cy, float radius, int& outTx, in
 }
 
 void World::UpdatePlayerDistanceField() {
-    playerDistField_.fill(-1);
     const DungeonRoom& room = CurrentRoom();
-    const int ptx = std::clamp(static_cast<int>(std::floor(player_.x)), 0, kRoomWidth - 1);
-    const int pty = std::clamp(static_cast<int>(std::floor(player_.y)), 0, kRoomHeight - 1);
-    const int startIdx = pty * kRoomWidth + ptx;
+    const int rw = room.width;
+    const int rh = room.height;
+    playerDistField_.assign(static_cast<size_t>(rw * rh), -1);
+    const int ptx = std::clamp(static_cast<int>(std::floor(player_.x)), 0, rw - 1);
+    const int pty = std::clamp(static_cast<int>(std::floor(player_.y)), 0, rh - 1);
+    const int startIdx = pty * rw + ptx;
 
-    std::array<int, kRoomWidth * kRoomHeight> queue{};
+    std::vector<int> queue(static_cast<size_t>(rw * rh));
     int head = 0;
     int tail = 0;
     playerDistField_[static_cast<size_t>(startIdx)] = 0;
@@ -48,16 +50,16 @@ void World::UpdatePlayerDistanceField() {
     static constexpr std::array<std::pair<int, int>, 4> kDirs = {{{0, -1}, {0, 1}, {-1, 0}, {1, 0}}};
     while (head < tail) {
         int cur = queue[static_cast<size_t>(head++)];
-        int cx = cur % kRoomWidth;
-        int cy = cur / kRoomWidth;
+        int cx = cur % rw;
+        int cy = cur / rw;
         int nextDist = playerDistField_[static_cast<size_t>(cur)] + 1;
         for (const auto& [ox, oy] : kDirs) {
             int nx = cx + ox;
             int ny = cy + oy;
-            if (nx < 0 || nx >= kRoomWidth || ny < 0 || ny >= kRoomHeight) {
+            if (nx < 0 || nx >= rw || ny < 0 || ny >= rh) {
                 continue;
             }
-            int nIdx = ny * kRoomWidth + nx;
+            int nIdx = ny * rw + nx;
             if (playerDistField_[static_cast<size_t>(nIdx)] >= 0) {
                 continue;
             }
@@ -97,20 +99,49 @@ void World::TryStartRoomTransition() {
     }
 
     // 2타일 중앙 문 내부로 진입하면 반대편 문 안쪽으로 슬라이드 전환한다
-    if (room.HasDoor(Direction::North) && player_.y <= 0.60f && player_.x >= 9.0f && player_.x <= 11.0f) {
-        StartTransition(Direction::North, std::clamp(player_.x, 9.45f, 10.55f), 8.45f);
+    auto targetFor = [&](Direction dir) -> const DungeonRoom* {
+        int idx = room.neighbors[static_cast<size_t>(dir)];
+        if (idx < 0 || static_cast<size_t>(idx) >= floor_.rooms.size()) {
+            return nullptr;
+        }
+        return &floor_.rooms[static_cast<size_t>(idx)];
+    };
+
+    const float dx0 = static_cast<float>(room.DoorX0());
+    const float dx1 = static_cast<float>(room.DoorX1() + 1);
+    const float dy0 = static_cast<float>(room.DoorY0());
+    const float dy1 = static_cast<float>(room.DoorY1() + 1);
+
+    if (room.HasDoor(Direction::North) && player_.y <= 0.60f && player_.x >= dx0 && player_.x <= dx1) {
+        const DungeonRoom* t = targetFor(Direction::North);
+        float tx0 = static_cast<float>(t ? t->DoorX0() : 9);
+        float tx = std::clamp(tx0 + (player_.x - dx0), tx0 + 0.45f, tx0 + 1.55f);
+        float ty = static_cast<float>(t ? t->height : kRoomHeight) - 1.55f;
+        StartTransition(Direction::North, tx, ty);
         return;
     }
-    if (room.HasDoor(Direction::South) && player_.y >= 9.40f && player_.x >= 9.0f && player_.x <= 11.0f) {
-        StartTransition(Direction::South, std::clamp(player_.x, 9.45f, 10.55f), 1.55f);
+    if (room.HasDoor(Direction::South) && player_.y >= static_cast<float>(room.height) - 0.60f &&
+        player_.x >= dx0 && player_.x <= dx1) {
+        const DungeonRoom* t = targetFor(Direction::South);
+        float tx0 = static_cast<float>(t ? t->DoorX0() : 9);
+        float tx = std::clamp(tx0 + (player_.x - dx0), tx0 + 0.45f, tx0 + 1.55f);
+        StartTransition(Direction::South, tx, 1.55f);
         return;
     }
-    if (room.HasDoor(Direction::West) && player_.x <= 0.60f && player_.y >= 4.0f && player_.y <= 6.0f) {
-        StartTransition(Direction::West, 18.45f, std::clamp(player_.y, 4.45f, 5.55f));
+    if (room.HasDoor(Direction::West) && player_.x <= 0.60f && player_.y >= dy0 && player_.y <= dy1) {
+        const DungeonRoom* t = targetFor(Direction::West);
+        float ty0 = static_cast<float>(t ? t->DoorY0() : 4);
+        float ty = std::clamp(ty0 + (player_.y - dy0), ty0 + 0.45f, ty0 + 1.55f);
+        float tx = static_cast<float>(t ? t->width : kRoomWidth) - 1.55f;
+        StartTransition(Direction::West, tx, ty);
         return;
     }
-    if (room.HasDoor(Direction::East) && player_.x >= 19.40f && player_.y >= 4.0f && player_.y <= 6.0f) {
-        StartTransition(Direction::East, 1.55f, std::clamp(player_.y, 4.45f, 5.55f));
+    if (room.HasDoor(Direction::East) && player_.x >= static_cast<float>(room.width) - 0.60f &&
+        player_.y >= dy0 && player_.y <= dy1) {
+        const DungeonRoom* t = targetFor(Direction::East);
+        float ty0 = static_cast<float>(t ? t->DoorY0() : 4);
+        float ty = std::clamp(ty0 + (player_.y - dy0), ty0 + 0.45f, ty0 + 1.55f);
+        StartTransition(Direction::East, 1.55f, ty);
         return;
     }
 }
@@ -165,8 +196,9 @@ void World::EnsurePlayerOutsideWalls() {
     float bestX = player_.x;
     float bestY = player_.y;
     bool found = false;
-    for (int ty = 1; ty < kMapHeight - 1; ++ty) {
-        for (int tx = 1; tx < kMapWidth - 1; ++tx) {
+    const DungeonRoom& room = CurrentRoom();
+    for (int ty = 1; ty < room.height - 1; ++ty) {
+        for (int tx = 1; tx < room.width - 1; ++tx) {
             if (IsWall(tx, ty)) {
                 continue;
             }

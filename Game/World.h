@@ -477,7 +477,7 @@ private:
     FloorStairs stairs_{};
     std::vector<HeartPickup> heartPickups_;
     bool roomDamaged_ = false;
-    std::array<int, kRoomWidth * kRoomHeight> playerDistField_{};
+    std::vector<int> playerDistField_;
     bool playerDistFieldDirty_ = true;
 
     Player player_;

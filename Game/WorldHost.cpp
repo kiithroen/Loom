@@ -75,8 +75,9 @@ void World::RegisterHost() {
             if (playerDistFieldDirty_) {
                 UpdatePlayerDistanceField();
             }
-            const int etx = std::clamp(static_cast<int>(std::floor(enemy->x)), 0, kRoomWidth - 1);
-            const int ety = std::clamp(static_cast<int>(std::floor(enemy->y)), 0, kRoomHeight - 1);
+            const DungeonRoom& room = CurrentRoom();
+            const int etx = std::clamp(static_cast<int>(std::floor(enemy->x)), 0, room.width - 1);
+            const int ety = std::clamp(static_cast<int>(std::floor(enemy->y)), 0, room.height - 1);
             static constexpr std::array<std::pair<int, int>, 8> kDirs = {{
                 {0, -1}, {0, 1}, {-1, 0}, {1, 0}, {-1, -1}, {1, -1}, {-1, 1}, {1, 1},
             }};
@@ -86,17 +87,17 @@ void World::RegisterHost() {
             for (const auto& [ox, oy] : kDirs) {
                 int ntx = etx + ox;
                 int nty = ety + oy;
-                if (ntx < 0 || ntx >= kRoomWidth || nty < 0 || nty >= kRoomHeight) {
+                if (ntx < 0 || ntx >= room.width || nty < 0 || nty >= room.height) {
                     continue;
                 }
                 if (ox != 0 && oy != 0) {
-                    int d1 = playerDistField_[static_cast<size_t>(ety * kRoomWidth + (etx + ox))];
-                    int d2 = playerDistField_[static_cast<size_t>((ety + oy) * kRoomWidth + etx)];
+                    int d1 = playerDistField_[static_cast<size_t>(ety * room.width + (etx + ox))];
+                    int d2 = playerDistField_[static_cast<size_t>((ety + oy) * room.width + etx)];
                     if (d1 < 0 || d2 < 0) {
                         continue;
                     }
                 }
-                int nd = playerDistField_[static_cast<size_t>(nty * kRoomWidth + ntx)];
+                int nd = playerDistField_[static_cast<size_t>(nty * room.width + ntx)];
                 if (nd >= 0 && nd < bestDist) {
                     bestDist = nd;
                     bestTx = ntx;
@@ -336,8 +337,8 @@ void World::RegisterHost() {
             for (int r = 0; r <= 4; ++r) {
                 for (int dy = -r; dy <= r; ++dy) {
                     for (int dx = -r; dx <= r; ++dx) {
-                        int tx = std::clamp(startX + dx, 2, kRoomWidth - 3);
-                        int ty = std::clamp(startY + dy, 2, kRoomHeight - 3);
+                        int tx = std::clamp(startX + dx, 2, room.width - 3);
+                        int ty = std::clamp(startY + dy, 2, room.height - 3);
                         if (room.TileAt(tx, ty) != TileKind::Floor) {
                             continue;
                         }
@@ -396,7 +397,7 @@ void World::RegisterHost() {
         } else {
             const bool drop = !roomDamaged_ || ((seed_ + static_cast<uint64_t>(currentRoomIndex_)) % 2ULL == 0ULL);
             if (drop) {
-                TileCoord spot = findFloorSpot(kRoomWidth / 2, kRoomHeight / 2, {});
+                TileCoord spot = findFloorSpot(room.width / 2, room.height / 2, {});
                 heartPickups_.push_back(
                     {room.index, static_cast<float>(spot.x) + 0.5f, static_cast<float>(spot.y) + 0.5f, false});
             }
@@ -415,8 +416,8 @@ void World::RegisterHost() {
         if (room.bossSpawns.empty()) {
             EnemySpawnDesc desc;
             desc.defId = bossId;
-            desc.x = static_cast<float>(kRoomWidth) * 0.5f;
-            desc.y = static_cast<float>(kRoomHeight) * 0.35f;
+            desc.x = static_cast<float>(room.width) * 0.5f;
+            desc.y = static_cast<float>(room.height) * 0.35f;
             SpawnEnemy(desc);
             return;
         }
@@ -528,8 +529,8 @@ void World::RegisterHost() {
         const bool allowLava = edef && edef->ignoresLava;
         const DungeonRoom& room = CurrentRoom();
         std::vector<TileCoord> candidates;
-        for (int ty = 1; ty < kRoomHeight - 1; ++ty) {
-            for (int tx = 1; tx < kRoomWidth - 1; ++tx) {
+        for (int ty = 1; ty < room.height - 1; ++ty) {
+            for (int tx = 1; tx < room.width - 1; ++tx) {
                 TileKind t = room.TileAt(tx, ty);
                 if (t != TileKind::Floor && t != TileKind::Water && !(allowLava && t == TileKind::Lava)) {
                     continue;
@@ -604,11 +605,11 @@ void World::RegisterHost() {
 
     host.Bind("RoomSpawnPos", [this](int64_t index) -> loom::Vec2 {
         if (currentRoomIndex_ < 0 || static_cast<size_t>(currentRoomIndex_) >= floor_.rooms.size()) {
-            return {static_cast<float>(kRoomWidth) * 0.5f, static_cast<float>(kRoomHeight) * 0.5f};
+            return {static_cast<float>(CurrentRoom().width) * 0.5f, static_cast<float>(CurrentRoom().height) * 0.5f};
         }
         const auto& spawns = floor_.rooms[static_cast<size_t>(currentRoomIndex_)].enemySpawns;
         if (index < 0 || static_cast<size_t>(index) >= spawns.size()) {
-            return {static_cast<float>(kRoomWidth) * 0.5f, static_cast<float>(kRoomHeight) * 0.5f};
+            return {static_cast<float>(CurrentRoom().width) * 0.5f, static_cast<float>(CurrentRoom().height) * 0.5f};
         }
         const TileCoord& c = spawns[static_cast<size_t>(index)];
         return {static_cast<float>(c.x) + 0.5f, static_cast<float>(c.y) + 0.5f};
@@ -623,11 +624,11 @@ void World::RegisterHost() {
 
     host.Bind("RoomBossSpawnPos", [this](int64_t index) -> loom::Vec2 {
         if (currentRoomIndex_ < 0 || static_cast<size_t>(currentRoomIndex_) >= floor_.rooms.size()) {
-            return {static_cast<float>(kRoomWidth) * 0.5f, static_cast<float>(kRoomHeight) * 0.35f};
+            return {static_cast<float>(CurrentRoom().width) * 0.5f, static_cast<float>(CurrentRoom().height) * 0.35f};
         }
         const auto& spawns = floor_.rooms[static_cast<size_t>(currentRoomIndex_)].bossSpawns;
         if (index < 0 || static_cast<size_t>(index) >= spawns.size()) {
-            return {static_cast<float>(kRoomWidth) * 0.5f, static_cast<float>(kRoomHeight) * 0.35f};
+            return {static_cast<float>(CurrentRoom().width) * 0.5f, static_cast<float>(CurrentRoom().height) * 0.35f};
         }
         const TileCoord& c = spawns[static_cast<size_t>(index)];
         return {static_cast<float>(c.x) + 0.5f, static_cast<float>(c.y) + 0.5f};
