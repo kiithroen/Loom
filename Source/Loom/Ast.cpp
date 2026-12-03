@@ -7,6 +7,7 @@
 namespace loom {
 namespace {
 
+// 테스트 골든 출력과 비교하기 위한 S-식 형태 AST 덤프 유틸리티
 void Write(const Expr& e, std::string& out) {
     switch (e.kind) {
         case ExprKind::Int: out += std::to_string(e.intValue); return;

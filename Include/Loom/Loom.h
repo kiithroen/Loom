@@ -1,5 +1,6 @@
 #pragma once
 
+// Loom::Core 공개 API를 한 번에 포함하는 통합 헤더
 #include "Loom/Assert.h"
 #include "Loom/Compiler.h"
 #include "Loom/Diagnostic.h"

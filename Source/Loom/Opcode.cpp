@@ -2,6 +2,7 @@
 
 namespace loom {
 
+// 디스어셈블러와 진단 출력에서 사용하는 옵코드 이름·형식 조회 테이블
 const char* OpName(Op op) {
     switch (op) {
 #define LOOM_OP_NAME(name, text, format) \

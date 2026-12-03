@@ -53,6 +53,7 @@ Vec3 QuatRotate(const Quat& q, const Vec3& v) {
     };
 }
 
+// VM 이항 연산 공통 평가기. 컴파일러 상수 접기와 VM 실행이 같은 규칙을 공유한다
 std::optional<std::string> EvaluateBinary(Op op, const Value& a, const Value& b, Value& out) {
     int64_t r = 0;
     switch (op) {

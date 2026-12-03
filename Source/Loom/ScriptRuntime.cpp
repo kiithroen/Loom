@@ -18,6 +18,7 @@ std::string ScriptRuntime::FormatDiagnostics(const std::vector<loom::Diagnostic>
                           : std::format("{}:{}:{}: {}", d.file, d.line, d.column, d.message);
 }
 
+// 모듈 검사(moduleCheck_)와 스케줄러 생성이 모두 성공한 뒤에만 기존 스케줄러를 끊고 교체한다
 bool ScriptRuntime::ActivateModule(std::unique_ptr<loom::Module> nextModule, std::string& error) {
     if (moduleCheck_) {
         if (std::optional<std::string> rejected = moduleCheck_(*nextModule)) {
@@ -80,6 +81,7 @@ bool ScriptRuntime::LoadDirectory(const std::filesystem::path& dir, std::string&
         error = "스크립트 디렉터리 순회 실패: " + dir.string();
         return false;
     }
+    // 결정적 컴파일 순서를 위해 파일명 오름차순으로 정렬한다
     std::sort(paths.begin(), paths.end(), [](const std::filesystem::path& a, const std::filesystem::path& b) {
         return a.filename().string() < b.filename().string();
     });

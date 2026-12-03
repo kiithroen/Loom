@@ -4,6 +4,7 @@
 
 namespace loom {
 
+// 빈 슬롯이 있으면 재사용하고, 없으면 새 슬롯을 추가한다. 1-based 인덱스를 돌려준다
 StringId StringPool::Insert(std::string_view text, bool pinned) {
     uint32_t id = 0;
     if (!freeList_.empty()) {
@@ -26,6 +27,7 @@ StringId StringPool::Insert(std::string_view text, bool pinned) {
     return StringId{id};
 }
 
+// 컴파일 타임/고정 문자열 등록. 이미 동적 문자열로 존재하면 pinned로 승격해 GC 대상에서 제외한다
 StringId StringPool::Intern(std::string_view text) {
     auto found = index_.find(text);
     if (found != index_.end()) {
@@ -41,6 +43,7 @@ StringId StringPool::Intern(std::string_view text) {
     return Insert(text, true);
 }
 
+// 런타임에 생성된 동적 문자열 등록. Mark/Sweep GC 대상이다
 StringId StringPool::InternDynamic(std::string_view text) {
     auto found = index_.find(text);
     if (found != index_.end()) {
@@ -80,6 +83,7 @@ void StringPool::MarkValue(const Value& value) {
     }
 }
 
+// 마크되지 않은 동적 문자열을 회수해 freeList_에 되돌린다
 size_t StringPool::Sweep() {
     size_t freed = 0;
     for (size_t i = 0; i < slots_.size(); i++) {
