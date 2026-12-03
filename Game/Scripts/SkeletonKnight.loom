@@ -7,6 +7,7 @@ script SkeletonKnight : Mob
     int _attackIndex = 0;
     object _ally = nil;
 
+    // 사거리 안에 들면 공격 순번에 따라 일반 베기와 내려찍기를 번갈아 쓰고, 밖이면 추적한다
     initial state Chase
     {
         update
@@ -32,6 +33,7 @@ script SkeletonKnight : Mob
         }
     }
 
+    // 패링 가능한 일반 베기. 공격 중에는 Hit 를 무시해(슈퍼아머) 경직되지 않는다
     state NormalSlash
     {
         ignore Hit;
@@ -46,6 +48,7 @@ script SkeletonKnight : Mob
         }
     }
 
+    // 패링 불가 내려찍기. 시작할 때 짝 궁수에게 사격 신호(SyncShot)를 보낸다
     state HeavySlam
     {
         ignore Hit;

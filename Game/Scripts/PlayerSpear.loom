@@ -1,6 +1,7 @@
 // 창 플레이어: 폭은 좁지만 긴 사거리로 찌른다
 script PlayerSpear : Player
 {
+    // 판정 상자가 좁고 길며 콤보 없이 한 번만 찌른다
     state Attack
     {
         enter

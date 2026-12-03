@@ -26,12 +26,14 @@ script SkeletonArcher : Mob
             }
         }
 
+        // 짝이 된 기사가 내려찍기를 시작할 때 보내는 신호. 거리와 상관없이 곧바로 사격한다
         on SyncShot
         {
             go Aim;
         }
     }
 
+    // 조준 사격. 예고 뒤 플레이어 방향으로 점사 횟수만큼 발사하고 후딜 뒤 거리 맞추기로 돌아간다
     state Aim
     {
         enter

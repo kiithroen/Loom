@@ -4,6 +4,7 @@ script AbyssalWarden : Mob
     float _dashSpeed = 7.4;
     int _turn = 0;
 
+    // 근접이면 베기, 공격 순번이 짝수이고 중거리면 돌진, 그 외에는 추적한다
     initial state Chase
     {
         update
@@ -26,6 +27,7 @@ script AbyssalWarden : Mob
         }
     }
 
+    // 패링 가능한 근접 베기
     state Strike
     {
         enter
@@ -38,6 +40,7 @@ script AbyssalWarden : Mob
         }
     }
 
+    // 패링 불가 돌진 뒤 곧바로 부채꼴 화염탄을 쏜다
     state HeavyDash
     {
         enter

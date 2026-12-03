@@ -1,5 +1,8 @@
+// 한 번의 패턴 동작 종류
 enum Move { Melee, Spread, Dash }
 
+// 패턴 한 단계의 데이터. rangeOrSpread 는 Melee 면 사거리, Spread 면 부채꼴 각도(도)다.
+// chaseTicks 는 예고 전에 쫓아가는 시간, recoveryTicks 는 동작 뒤 후딜이다
 record Step {
     Move move;
     int chaseTicks;
@@ -11,6 +14,7 @@ record Step {
     int recoveryTicks;
 }
 
+// 1페이즈 패턴표: [0] 근접, [1] 부채꼴 탄, [2] 돌진
 const Step[] PHASE1 = {
     { move = Move.Melee,  chaseTicks = 24, telegraphTicks = 0.55s, rangeOrSpread = 2.3,  count = 0, speed = 0.0, damage = 2, recoveryTicks = 0.4s  },
     { move = Move.Spread, chaseTicks = 0,  telegraphTicks = 0.5s,  rangeOrSpread = 22.0, count = 3, speed = 5.4, damage = 1, recoveryTicks = 0.45s },
@@ -27,6 +31,7 @@ script CryptGuardian : Boss
     int _dashTicks = 0.35s;
     float _arrowSpeed = 5.4;
 
+    // 패턴 한 단계 실행: 필요하면 추적, 예고, 동작 종류별 공격, 후딜 순서다
     void RunStep(Step s)
     {
         if (s.chaseTicks > 0)

@@ -7,6 +7,7 @@ script MireHydra : Boss
     float _dashSpeed = 6.8;
     float _shotSpeed = 5.4;
 
+    // 1페이즈: 거리별로 근접 베기, 부채꼴 탄, 돌진을 고른다. 체력이 절반 이하가 되면 watch 가 끊고 2페이즈 연출로 간다
     initial state Phase1
     {
         enter
@@ -49,6 +50,7 @@ script MireHydra : Boss
         }
     }
 
+    // 2페이즈: 두 track 이 동시에 돈다. 한쪽은 추적 후 패링 불가 돌진, 다른 쪽은 전방위 탄막과 졸개 소환(동시 수 제한)이다
     state Phase2
     {
         enter

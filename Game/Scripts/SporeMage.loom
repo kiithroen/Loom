@@ -6,6 +6,7 @@ script SporeMage : Mob
     float _shotSpeed = 5.2;
     int _shotCount = 3;
 
+    // 너무 가까우면 물러나고 멀면 다가가며, 적정 거리 안에서는 사격 상태로 넘어간다
     initial state Chase
     {
         update
@@ -32,6 +33,7 @@ script SporeMage : Mob
         }
     }
 
+    // 예고 뒤 플레이어 방향 부채꼴로 포자탄을 한꺼번에 발사한다
     state Volley
     {
         enter

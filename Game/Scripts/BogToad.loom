@@ -6,6 +6,7 @@ script BogToad : Mob
     float _dashRange = 4.2;
     float _leapChance = 0.7;
 
+    // 근접이면 물기, 중거리에서 확률적으로 도약, 그 외에는 추적한다
     initial state Chase
     {
         update
@@ -28,6 +29,7 @@ script BogToad : Mob
         }
     }
 
+    // 패링 가능한 근접 물기
     state Bite
     {
         enter
@@ -39,6 +41,7 @@ script BogToad : Mob
         }
     }
 
+    // 플레이어 방향으로 짧게 도약하며 접촉 시 피해를 준다(패링 가능)
     state Leap
     {
         enter

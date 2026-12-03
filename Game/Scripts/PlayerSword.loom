@@ -1,6 +1,7 @@
 // 검 플레이어: 3타 콤보(1·2타 일반 베기, 3타 넓은 강타)
 script PlayerSword : Player
 {
+    // 콤보 진입점. 항상 1타부터 시작한다
     state Attack
     {
         enter
@@ -9,6 +10,7 @@ script PlayerSword : Player
         }
     }
 
+    // 1타 일반 베기. 휘두르는 동안 구르기와 후반 가드 취소만 받는다
     state Slash1
     {
         enter
@@ -49,6 +51,7 @@ script PlayerSword : Player
         }
     }
 
+    // 1타 후딜. 이 구간에 공격 입력이 들어오면 2타로 이어지고, 입력이 없으면 끝나서 Idle 로 돌아간다
     state Slash1End
     {
         enter
@@ -127,6 +130,7 @@ script PlayerSword : Player
         }
     }
 
+    // 2타 일반 베기(1타와 같은 판정)
     state Slash2
     {
         enter
@@ -167,6 +171,7 @@ script PlayerSword : Player
         }
     }
 
+    // 2타 후딜. 공격 입력이 들어오면 3타로 이어진다
     state Slash2End
     {
         enter
@@ -245,6 +250,7 @@ script PlayerSword : Player
         }
     }
 
+    // 3타 강타. 판정 상자가 더 넓고 길며 콤보를 마치고 Idle 로 돌아간다
     state Slash3
     {
         enter

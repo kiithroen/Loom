@@ -12,6 +12,7 @@ script Enemy : Mob
     vec2 _patrolB = vec2(11.5, 8.5);
     object _ally = nil;
 
+    // 두 지점을 오가며 순찰하다가 플레이어가 경계 범위에 들거나 아군의 경보를 받으면 추적한다
     initial state Patrol
     {
         enter
@@ -40,6 +41,7 @@ script Enemy : Mob
         }
     }
 
+    // 추적 시작 때 짝 적에게 경보를 보낸다. 사거리 안이면 공격, 추격 한계를 넘으면 순찰로 돌아간다
     state Chase
     {
         enter
@@ -68,6 +70,7 @@ script Enemy : Mob
         }
     }
 
+    // 예고 뒤 근접 판정을 하고 후딜 뒤 추적으로 돌아간다
     state Attack
     {
         enter

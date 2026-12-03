@@ -10,6 +10,8 @@ script AbyssalLord : Boss
     float _shotSpeed = 6.0;
     float _ringAngle = 0.0;
 
+    // 1페이즈: 플레이어 근처로 순간이동한 뒤 패링 가능 베기, 패링 불가 베기, 부채꼴 탄 순서를 반복한다.
+    // 체력이 절반 이하가 되면 watch 가 끊고 2페이즈 연출로 간다
     initial state Phase1
     {
         enter
@@ -45,6 +47,8 @@ script AbyssalLord : Boss
         }
     }
 
+    // 2페이즈: 두 track 이 동시에 돈다. 한쪽은 패링 불가 돌진 뒤 패링 가능한 연속 돌진,
+    // 다른 쪽은 매번 각도를 돌려 쏘는 전방위 탄막 뒤 부채꼴 탄이다
     state Phase2
     {
         enter

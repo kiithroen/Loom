@@ -30,6 +30,7 @@ script Boss
     {
     }
 
+    // 2페이즈 진입 연출. 예고 후 Phase2 로 넘어간다
     state Phase2Intro
     {
         enter
@@ -42,6 +43,7 @@ script Boss
         }
     }
 
+    // 패링으로 생긴 그로기. 끝나면 체력이 절반 이하일 때는 Phase2, 아니면 Phase1 로 돌아간다
     state Groggy
     {
         ignore Parried;
@@ -59,6 +61,7 @@ script Boss
         }
     }
 
+    // 돌진하다 기둥에 부딪혀 생긴 긴 그로기. 끝나면 항상 Phase2 로 간다
     state PillarGroggy
     {
         ignore Parried, PillarCrash;

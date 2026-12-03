@@ -6,6 +6,7 @@ script Player
     int _rollBuffer = 0;
     int _guardBuffer = 0;
 
+    // 입력 이벤트는 바로 처리할 수 없으면 몇 틱 동안 버퍼에 남겨 두고, update 에서 버퍼가 남은 동안 재시도한다
     update
     {
         if (_attackBuffer > 0) { _attackBuffer--; }
@@ -44,6 +45,7 @@ script Player
         go Dead;
     }
 
+    // 기본 상태. 구르기, 공격(근처 상호작용이 있으면 공격 대신 상호작용), 스킬, 가드로 갈라진다
     initial state Idle
     {
         enter
@@ -125,6 +127,7 @@ script Player
         }
     }
 
+    // 방패 가드. 시작 순간에 저스트 패링 창이 열리고(BeginGuard), 이동이 느려지며 바라보기가 고정된다
     state Guard
     {
         enter
@@ -211,6 +214,7 @@ script Player
         }
     }
 
+    // 기본 근접 베기. 무기 스크립트가 이 상태를 덮어써 무기별 동작을 정한다. 후반 구간에서만 가드로 취소할 수 있다
     state Attack
     {
         enter
@@ -251,6 +255,7 @@ script Player
         }
     }
 
+    // 구르기. 이동 입력은 호스트가 구르기 속도로 대신 처리하고, 도중 입력은 버퍼에 쌓아 두었다가 끝난 뒤 쓴다
     state Roll
     {
         enter
@@ -294,6 +299,7 @@ script Player
         }
     }
 
+    // 가드 스태미나가 바닥나 가드가 깨진 상태. 경직이 끝날 때까지 공격·구르기·스킬 입력을 무시한다
     state GuardBreak
     {
         ignore Attack, Roll, Skill;

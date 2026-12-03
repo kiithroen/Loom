@@ -6,6 +6,7 @@ script SpikeTrap
     int _warningTicks = 0.5s;
     int _activeTicks = 1.0s;
 
+    // 시작 지연 뒤 숨김, 경고, 활성 단계를 무한히 반복한다. 피해 판정은 호스트가 SpikeState 를 보고 처리한다
     initial state Cycle
     {
         enter

@@ -7,6 +7,7 @@ script Slime : Mob
     int _staggerTicks = 0.2s;
     int _stunTicks = 0.9s;
 
+    // 짧게 추적하고 쉬기를 반복하는 리듬 추적. 매 틱 거리를 보다가 사거리 안이면 박치기로 넘어간다
     initial state Chase
     {
         enter
@@ -28,6 +29,7 @@ script Slime : Mob
         }
     }
 
+    // 예고 뒤 즉시 판정하는 패링 가능한 근접 공격. 이동은 멈춘다
     state Attack
     {
         enter
