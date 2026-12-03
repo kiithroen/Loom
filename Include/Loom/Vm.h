@@ -15,6 +15,10 @@ namespace loom {
 // 호출이 이만큼 겹치면(끝나지 않는 재귀) 멈춘다
 constexpr int kMaxCallDepth = 256;
 
+// defer 본문·watch 조건은 건 트랙 안에서 새 트랙으로 돈다(C++ 재귀). 그 안에서 또 defer·watch 조건을 돌리는 겹침이 이만큼을 넘으면 멈춘다.
+// 네이티브 스택이 작은 플랫폼(웹)에서도 넘치지 않게 작게 잡는다
+constexpr int kMaxNestedTracks = 8;
+
 // 트랙 하나가 한 틱에 돌 수 있는 명령 수의 기본값. 스케줄러가 바꿀 수 있다(Scheduler::SetInstructionBudget)
 constexpr int64_t kDefaultInstructionBudget = 100'000;
 
@@ -130,10 +134,15 @@ private:
     // defer 를 count 개 돌린다. 오류면 이 트랙을 오류로 멈추고(자리는 pc) false
     bool RunDefers(size_t count, size_t pc, const Host& host, StringPool& strings);
     bool Cut(size_t index, const Host& host, StringPool& strings);
+    // 도는 도중에 이 트랙의 인스턴스가 파괴됐다(호스트 함수·defer·조건이 Despawn 했다). exit·defer 본문은 끝까지 돈다
+    bool OwnerGone() const { return mode_ != TrackMode::Exit && mode_ != TrackMode::Defer && owner_.alive && !*owner_.alive; }
+    // 인스턴스가 파괴돼 그만 돈다. 남은 defer 를 안쪽 것부터 돌리고 끝낸다(자리는 pc)
+    TrackState Abandon(size_t pc, const Host& host, StringPool& strings);
 
     const Module* module_;
     TrackOwner owner_;
     TrackMode mode_;
+    int nestLevel_ = 0;  // defer 본문·watch 조건으로 겹쳐 도는 단수. 스케줄러가 돌리는 트랙은 0
     int goTarget_ = 0;
     int waitSignal_ = 0;
     std::vector<Value> stack_;  // 이 트랙의 모든 함수의 레지스터가 여기 산다

@@ -86,6 +86,7 @@ void Track::Reset(const Module& module, int function, std::span<const Value> cap
     module_ = &module;
     owner_ = owner;
     mode_ = mode;
+    nestLevel_ = 0;
     goTarget_ = 0;
     waitSignal_ = 0;
     stack_.clear();
@@ -149,6 +150,7 @@ std::optional<bool> Track::RunCondition(const Watch& watch, const Host& host, St
     LOOM_ASSERT(watch.depth <= frames_.size(), "건 함수가 끝났는데 watch 가 남아 있다");
     const Value* locals = stack_.data() + frames_[watch.depth - 1].base;
     Track condition(*module_, watch.function, std::span<const Value>(locals, watch.captured), owner_, TrackMode::Condition);
+    condition.nestLevel_ = nestLevel_ + 1;
     condition.SetBudget(budget_);
     TrackState state = condition.Resume(host, strings);
     budget_ = condition.Budget();
@@ -167,6 +169,7 @@ std::optional<Diagnostic> Track::RunDefer(const Host& host, StringPool& strings)
     LOOM_ASSERT(defer.depth <= frames_.size(), "건 함수가 끝났는데 defer 가 남아 있다");
     const Value* locals = stack_.data() + frames_[defer.depth - 1].base;
     Track body(*module_, defer.function, std::span<const Value>(locals, defer.captured), owner_, TrackMode::Defer);
+    body.nestLevel_ = nestLevel_ + 1;
     body.SetBudget(budget_);
     TrackState state = body.Resume(host, strings);
     budget_ = body.Budget();
@@ -177,7 +180,8 @@ std::optional<Diagnostic> Track::RunDefer(const Host& host, StringPool& strings)
 }
 
 bool Track::RunDefers(size_t count, size_t pc, const Host& host, StringPool& strings) {
-    for (size_t k = 0; k < count; k++) {
+    // 돌린 defer 가 자기 인스턴스를 Despawn 하면 스케줄러가 이 트랙의 남은 defer 를 그 자리에서 모두 돌려(Unwind) 목록이 빈다
+    for (size_t k = 0; k < count && !defers_.empty(); k++) {
         if (std::optional<Diagnostic> error = RunDefer(host, strings)) {
             // defer 본문의 스택 아래에 건 트랙의 스택을 잇는다
             error_ = std::move(*error);
@@ -205,11 +209,21 @@ std::vector<Diagnostic> Track::Unwind(const Host& host, StringPool& strings) {
     return errors;
 }
 
+TrackState Track::Abandon(size_t pc, const Host& host, StringPool& strings) {
+    frames_.back().pc = pc;
+    if (RunDefers(defers_.size(), pc, host, strings)) {
+        state_ = TrackState::Finished;
+    }
+    return state_;
+}
+
 // index 번 watch 로 끊는다. 멈춘 호스트 함수를 끊고, 그 watch 를 건 뒤에 건 defer 를 돌리고, 안쪽 watch 도 함께 풀고,
 // 건 함수까지 프레임을 버리고, 끊겼을 때 갈 곳에서 이어 돌게 한다. defer 가 오류면 이 트랙이 오류로 멈추고 false
 bool Track::Cut(size_t index, const Host& host, StringPool& strings) {
     CancelHostWait();
-    if (!RunDefers(defers_.size() - watches_[index].deferMark, frames_.back().pc, host, strings)) {
+    // 조건·onCancel·돌린 defer 가 자기 인스턴스를 Despawn 했으면 스케줄러가 이 트랙의 defer 를 이미 모두 돌렸다(그 트랙은 다시 돌지 않는다)
+    size_t mark = watches_[index].deferMark;
+    if (!RunDefers(defers_.size() > mark ? defers_.size() - mark : 0, frames_.back().pc, host, strings)) {
         return false;
     }
     const Watch& watch = watches_[index];
@@ -270,6 +284,10 @@ void Track::Enter(const Proto* callee, size_t base) {
 TrackState Track::Resume(const Host& host, StringPool& strings) {
     LOOM_ASSERT(state_ != TrackState::Finished && state_ != TrackState::Failed, "끝난 트랙은 이어 돌 수 없다");
     state_ = TrackState::Ready;
+    // 겹친 트랙은 처음부터 한 번만 돈다. 너무 깊으면 첫 명령의 자리로 멈춘다
+    if (nestLevel_ > kMaxNestedTracks) {
+        return Fail(1, std::format("defer·watch 조건이 너무 깊게 겹쳤다({}단을 넘는다)", kMaxNestedTracks));
+    }
 
     // 지금 함수의 것을 지역 변수에 꺼내 둔다. 부르기·돌아오기로 함수가 바뀌거나 스택이 커지면(포인터가 바뀐다) 다시 꺼낸다
     const Proto* proto = nullptr;
@@ -466,13 +484,14 @@ TrackState Track::Resume(const Host& host, StringPool& strings) {
                 HostCall call{std::span<const Value>(R + a, argc), Value::Nil(), strings};
                 call.self = owner_.instance;
                 call.selfHandle = owner_.handle;
+                // 콜백이 이 인스턴스를 Despawn 하면 스케줄러가 그 자리에서 이 트랙의 defer 를 돌린다. 그 오류 스택이 이 자리를 쓴다
+                frames_.back().pc = pc;
                 error = function.callback(call);
                 if (error) {
                     break;
                 }
-                if (mode_ != TrackMode::Exit && mode_ != TrackMode::Defer && owner_.alive && !*owner_.alive) {
-                    state_ = TrackState::Finished;
-                    return state_;
+                if (OwnerGone()) {
+                    return Abandon(pc, host, strings);
                 }
                 // 멈추는 호스트 함수: 끝났는지 묻는 함수를 맡아 두고 멈춘다. 끝나면 스케줄러가 결과를 R[A] 에 넣고 다음 명령부터 이어 돌린다
                 if (call.waitUntil) {
@@ -534,6 +553,9 @@ TrackState Track::Resume(const Host& host, StringPool& strings) {
                     state_ = TrackState::Failed;
                     return state_;
                 }
+                if (OwnerGone()) {
+                    return Abandon(pc, host, strings);
+                }
                 if (*fired) {
                     watches_.pop_back();
                     pc = cutPc;
@@ -546,6 +568,9 @@ TrackState Track::Resume(const Host& host, StringPool& strings) {
                 frames_.back().pc = pc;
                 if (!RunDefers(static_cast<size_t>(a), pc, host, strings)) {
                     return state_;
+                }
+                if (OwnerGone()) {
+                    return Abandon(pc, host, strings);
                 }
                 break;
             // 켜져 있으면 지나간다. 아니면 멈추고, 스케줄러가 돌 트랙을 고를 때 시그널이 켜졌는지 본다
@@ -583,6 +608,9 @@ TrackState Track::Resume(const Host& host, StringPool& strings) {
                     frames_.back().pc = pc;
                     if (!RunDefers(pending, pc, host, strings)) {
                         return state_;
+                    }
+                    if (OwnerGone()) {
+                        return Abandon(pc, host, strings);
                     }
                     R = stack_.data() + frames_.back().base;
                 }

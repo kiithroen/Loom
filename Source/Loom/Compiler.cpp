@@ -1350,6 +1350,19 @@ private:
     }
 
     // 블록이 끝났다. 이 블록에서 선언한 지역 변수를 버리고 그 레지스터를 돌려준다
+    // 따로 컴파일하는 본문(watch 조건·defer·트랙 블록)에 바깥의 지역 상수·상수 배열을 넘긴다.
+    // 본문의 스코프는 0 부터 세므로 깊이를 0 으로 둔다. 그대로 두면 본문 안의 블록이 끝날 때 바깥 것까지 지운다
+    void ShareConsts(Compiler& body) const {
+        body.consts_ = consts_;
+        body.localArrays_ = localArrays_;
+        for (auto& c : body.consts_) {
+            c.depth = 0;
+        }
+        for (auto& a : body.localArrays_) {
+            a.depth = 0;
+        }
+    }
+
     void EndScope() {
         depth_--;
         while (!locals_.empty() && locals_.back().depth > depth_) {
@@ -1641,7 +1654,7 @@ private:
         }
         Compiler condition(module_, nullptr);
         condition.script_ = script_;
-        condition.consts_ = consts_;
+        ShareConsts(condition);
         int index = module_.AddProto(condition.CompileCondition(s, locals_));
         Emit(EncodeABx(Op::Watch, captured, index), s.token);
         size_t toCut = EmitJump(Op::Jmp, 0, s.token);
@@ -1697,8 +1710,7 @@ private:
         }
         Compiler body(module_, nullptr);
         body.script_ = script_;
-        body.consts_ = consts_;
-        body.localArrays_ = localArrays_;
+        ShareConsts(body);
         int index = module_.AddProto(body.CompileDefer(s, locals_));
         Emit(EncodeABx(Op::Defer, captured, index), s.token);
         deferDepth_++;
@@ -1755,8 +1767,7 @@ private:
         }
         Compiler block(module_, nullptr);
         block.script_ = script_;  // 트랙 블록도 그 스크립트의 필드를 읽고 쓰고, go 할 수 있다
-        block.consts_ = consts_;
-        block.localArrays_ = localArrays_;
+        ShareConsts(block);
         std::unique_ptr<Proto> proto = block.CompileTrack(s, locals_);
         int index = module_.AddProto(std::move(proto));
         Emit(EncodeABx(Op::Track, captured, index), s.token);

@@ -58,6 +58,61 @@
   인스턴스 0 (E, 상태 A)
 [2] 끝
 ---
-[0] 오류 206:20 정수를 0으로 나눴다
-  defer(206:5) 206:20
-  main 205:1
+[0] string "먼저"
+[0] string "바깥"
+[0] string "exit"
+[1] 끝
+---
+[0] string "enter 정리"
+[0] string "exit"
+[1] 끝
+---
+[0] string "정리"
+[0] 오류 243:28 정수를 0으로 나눴다
+  defer(243:13) 243:28
+  S.A.enter 244:20
+  인스턴스 0 (S, 상태 A)
+[1] 끝
+---
+[1] string "바깥 정리"
+[1] string "A exit"
+[2] 끝
+---
+[1] string "바깥 정리"
+[1] string "exit"
+[3] 끝
+---
+[0] string "enter 정리"
+[0] string "exit"
+[0] string "조건 정리"
+[1] 끝
+---
+[2] string "enter 정리"
+[2] string "exit"
+[4] 끝
+---
+[1] string "update 정리"
+[1] string "A exit"
+[2] 끝
+---
+[0] 오류 346:23 defer·watch 조건이 너무 깊게 겹쳤다(8단을 넘는다)
+  defer(346:9) 346:23
+  Rec 345:16
+  defer(346:9) 346:18
+  Rec 345:16
+  defer(346:9) 346:18
+  … 9단 생략
+  defer(346:9) 346:18
+  Rec 345:16
+  defer(346:9) 346:18
+  Rec 345:16
+  main 349:4
+---
+[0] track 44
+[2] watch 2
+[2] defer 42
+[2] 끝
+---
+[0] 오류 376:20 정수를 0으로 나눴다
+  defer(376:5) 376:20
+  main 375:1

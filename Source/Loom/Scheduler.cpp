@@ -172,13 +172,13 @@ const Track& Scheduler::At(int id) const {
     return *track;
 }
 
-// 트랙을 끊는다. 멈춘 호스트 함수에 알리고, unwind 면 걸린 defer 를 안쪽 것부터 돌린다(오류는 모아 둔다)
+// 트랙을 끊는다. 멈춘 호스트 함수에 알리고, unwind 면 걸린 defer 를 안쪽 것부터 돌린다(오류는 모아 둔다).
+// 이미 끊긴 트랙도 남은 defer 는 돌린다. 끊기며 돌던 defer 가 자기 인스턴스를 Despawn 하면 남은 것이 exit 보다 먼저 돌아야 한다
 void Scheduler::Kill(Entry& entry, bool unwind) {
-    if (entry.killed) {
-        return;
+    if (!entry.killed) {
+        entry.killed = true;
+        entry.track.CancelHostWait();
     }
-    entry.killed = true;
-    entry.track.CancelHostWait();
     if (unwind) {
         // 지난 틱에 예산을 다 쓰고 멈춘 트랙이어도 defer 는 이 틱의 예산으로 돈다
         Refill(entry);
@@ -215,6 +215,12 @@ bool Scheduler::Despawn(int instance) {
     in.alive = false;
     // defer·exit 안에서 또 Despawn 해도(다른 오브젝트든 자기든) 안쪽은 Sweep 하지 않는다. 바깥이 아직 트랙 목록과 그 인스턴스의 필드로 돌고 있다
     despawnDepth_++;
+    // 이 인스턴스의 update 가 돌다가 Despawn 했으면 그 update 의 defer 도 exit 보다 먼저 돈다. update 는 트랙 목록에 없다
+    if (updateTrack_ && updateInstance_ == instance) {
+        for (Diagnostic& error : updateTrack_->Unwind(host_, strings_)) {
+            Report(std::move(error), instance);
+        }
+    }
     KillTracks(instance, -1);
     std::erase_if(events_, [instance](const PendingEvent& pending) {
         return pending.target.id == static_cast<uint32_t>(instance);
@@ -388,6 +394,18 @@ bool Scheduler::RunUpdateHandler(int instance, int update) {
     }
     ScratchGuard scratch(*this, module_, update, OwnerOf(instance), TrackMode::Update);
     scratch.track.SetBudget(budget_);
+    // 도는 동안(go 로 defer 를 돌리는 동안도) 이 인스턴스가 Despawn 되면 Despawn 이 이 트랙의 defer 를 돌릴 수 있게 알려 둔다
+    struct UpdateGuard {
+        Scheduler& scheduler;
+        Track* track;
+        int instance;
+        UpdateGuard(Scheduler& s, Track& t, int i)
+            : scheduler(s), track(std::exchange(s.updateTrack_, &t)), instance(std::exchange(s.updateInstance_, i)) {}
+        ~UpdateGuard() {
+            scheduler.updateTrack_ = track;
+            scheduler.updateInstance_ = instance;
+        }
+    } running(*this, scratch.track, instance);
     TrackState state = scratch.track.Resume(host_, strings_);
     if (state == TrackState::Failed) {
         Report(scratch.track.Error(), instance);

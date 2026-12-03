@@ -200,6 +200,176 @@ script E {
 Send(0, "Kick");
 wait 2;
 ---
+// 블록 끝에서 도는 defer 가 자기를 Despawn 하면 남은 defer 가 exit 보다 먼저 돌고 트랙은 거기서 끝난다
+script S {
+    initial state A {
+        enter {
+            defer print("바깥");
+            {
+                defer print("먼저");
+                defer Despawn(0);
+            }
+            print("죽은 뒤");
+        }
+        exit { print("exit"); }
+    }
+}
+wait 1;
+---
+// return 에서 도는 defer 가 자기를 Despawn 해도 같다. 부른 쪽으로 돌아가 이어 돌지 않는다
+void Leave(bool now) {
+    defer Despawn(0);
+    if (now) return;
+    print("오지 않는다");
+}
+script S {
+    initial state A {
+        enter {
+            defer print("enter 정리");
+            Leave(true);
+            print("죽은 뒤");
+        }
+        exit { print("exit"); }
+    }
+}
+wait 1;
+---
+// 트랙이 호스트 함수로 자기를 Despawn 하면 그 자리에서 defer 가 돈다. defer 의 오류 스택에 Despawn 한 자리가 찍힌다
+script S {
+    int zero = 0;
+    initial state A {
+        enter {
+            defer print("정리");
+            defer print(10 / zero);
+            Despawn(0);
+            print("죽은 뒤");
+        }
+    }
+}
+wait 1;
+---
+// 끊기며 도는 defer 가 자기를 Despawn 해도 그 트랙의 남은 defer 는 exit 보다 먼저 돈다
+script S {
+    initial state A {
+        enter {
+            defer print("바깥 정리");
+            defer Despawn(0);
+            wait 100;
+        }
+        on Kick { go B; }
+        exit { print("A exit"); }
+    }
+    state B {
+        enter { print("B"); }
+    }
+}
+Send(0, "Kick");
+wait 2;
+---
+// watch 가 끊으며 돌린 defer 가 자기를 Despawn 하면 else 로 가지 않는다
+script S {
+    bool skip = false;
+    initial state A {
+        enter {
+            defer print("바깥 정리");
+            watch (skip) {
+                defer Despawn(0);
+                wait 100;
+            } else {
+                print("끊겼다");
+            }
+        }
+        on Skip { skip = true; }
+        exit { print("exit"); }
+    }
+}
+Send(0, "Skip");
+wait 3;
+---
+// watch 조건이 부른 함수가 자기를 Despawn 하면 몸통에 들어가지 않는다. 조건 쪽 defer 는 Despawn 이 돌아온 뒤 돈다
+bool Vanish() {
+    defer print("조건 정리");
+    Despawn(0);
+    return false;
+}
+script S {
+    initial state A {
+        enter {
+            defer print("enter 정리");
+            watch (Vanish()) {
+                print("몸통");
+                wait 5;
+            }
+        }
+        exit { print("exit"); }
+    }
+}
+wait 1;
+---
+// 매 틱 보는 watch 조건이 자기를 Despawn 해도 끊긴 자리로 가지 않는다
+bool VanishAt(int t) {
+    if (t >= 2) Despawn(0);
+    return t >= 2;
+}
+script S {
+    int ticks = 0;
+    initial state A {
+        update { ticks++; }
+        enter {
+            defer print("enter 정리");
+            watch (VanishAt(ticks)) {
+                wait 100;
+            } else {
+                print("끊겼다");
+            }
+        }
+        exit { print("exit"); }
+    }
+}
+wait 4;
+---
+// update 가 자기를 Despawn 하면 그 update 의 defer 가 exit 보다 먼저 돈다
+script S {
+    initial state A {
+        update {
+            defer print("update 정리");
+            Despawn(0);
+        }
+        exit { print("A exit"); }
+    }
+}
+wait 2;
+---
+// defer·watch 조건이 겹쳐 도는 깊이에는 한도가 있다. 넘으면 런타임 오류로 멈춘다(끝없는 재귀가 호스트를 죽이지 않는다)
+void Rec(int n) {
+    if (n > 0) {
+        defer Rec(n - 1);
+    }
+}
+Rec(100);
+print("오지 않는다");
+---
+// 따로 컴파일하는 본문(defer·트랙 블록·watch 조건)도 바깥 블록의 지역 상수와 상수 배열을 읽는다. 본문 안에 블록이 있어도 된다
+{
+    {
+        const int K = 42;
+        const int[] STEPS = { 2 };
+        int t = 0;
+        defer if (t > 100) print(0); else Log("defer {0}", K);
+        track {
+            { int u = 1; }
+            Log("track {0}", K + STEPS[0]);
+        }
+        watch (t >= STEPS[0]) {
+            while (true) {
+                t++;
+                wait 1;
+            }
+        }
+        Log("watch {0}", t);
+    }
+}
+---
 // defer 본문의 런타임 오류는 그 트랙의 오류다. 스택에 defer 와 건 자리가 함께 찍힌다
 int zero = 0;
 {
