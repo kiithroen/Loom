@@ -1,28 +1,19 @@
 {
   "output": {
-    "filePath": "repomix-output.xml",
+    "filePath": "repomix-core.xml",
     "style": "xml"
   },
+  "include": [
+    "Include/Loom/**",
+    "Source/Loom/**",
+    "Source/Cli/**",
+    "CMakeLists.txt"
+  ],
   "ignore": {
     "useGitignore": true,
     "useDefaultPatterns": true,
     "customPatterns": [
-      "build/**",
-      "build-web/**",
-      "out/**",
-      ".vs/**",
-      ".sub-agents/**",
-      "Android/.gradle/**",
-      "Android/app/build/**",
-      "Android/app/.cxx/**",
-      "*.user",
-      "Tests/**",
-      "Android/**",
-      "Web/**",
-      "Game/**",
-      "Docs/**",
-      "Tools/**",
-      "repomix-output.xml"
+      "repomix-*.xml"
     ]
   }
 }

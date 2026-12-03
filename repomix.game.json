@@ -5,14 +5,15 @@
   },
   "include": [
     "Game/**",
-    "Docs/**"
+    "Include/Framework/**",
+    "Source/Framework/**"
   ],
   "ignore": {
     "useGitignore": true,
     "useDefaultPatterns": true,
     "customPatterns": [
       "Game/Assets/**",
-      "repomix-game.xml"
+      "repomix-*.xml"
     ]
   }
 }
