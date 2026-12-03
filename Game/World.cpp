@@ -299,6 +299,84 @@ void World::RegisterHost() {
         }
     });
 
+    host.Bind("SpawnRoomReward", [this]() {
+        if (currentRoomIndex_ < 0 || static_cast<size_t>(currentRoomIndex_) >= floor_.rooms.size()) {
+            return;
+        }
+        DungeonRoom& room = floor_.rooms[static_cast<size_t>(currentRoomIndex_)];
+        auto findFloorSpot = [&](int startX, int startY, const std::vector<TileCoord>& avoid) -> TileCoord {
+            for (int r = 0; r <= 4; ++r) {
+                for (int dy = -r; dy <= r; ++dy) {
+                    for (int dx = -r; dx <= r; ++dx) {
+                        int tx = std::clamp(startX + dx, 2, kRoomWidth - 3);
+                        int ty = std::clamp(startY + dy, 2, kRoomHeight - 3);
+                        if (room.TileAt(tx, ty) != TileKind::Floor) {
+                            continue;
+                        }
+                        bool blocked = false;
+                        for (const TileCoord& a : avoid) {
+                            if (a.x == tx && a.y == ty) {
+                                blocked = true;
+                                break;
+                            }
+                        }
+                        if (!blocked) {
+                            return {tx, ty};
+                        }
+                    }
+                }
+            }
+            return {startX, startY};
+        };
+
+        if (room.rewardCombat) {
+            std::vector<RelicId> pool;
+            static constexpr std::array<RelicId, 10> kAllRelics = {
+                RelicId::HeartVessel,  RelicId::KeenEdge,    RelicId::SwiftBoots,  RelicId::AegisCrest,
+                RelicId::VampiricFang, RelicId::PrismShield, RelicId::ShockBuckler, RelicId::IronBoots,
+                RelicId::ShadowCloak,  RelicId::CrushingGauntlet,
+            };
+            for (RelicId id : kAllRelics) {
+                if (!HasRelic(id)) {
+                    pool.push_back(id);
+                }
+            }
+            if (pool.size() < 2) {
+                for (RelicId id : kAllRelics) {
+                    if (std::find(pool.begin(), pool.end(), id) == pool.end()) {
+                        pool.push_back(id);
+                    }
+                }
+            }
+            uint64_t state = seed_ ^ (static_cast<uint64_t>(room.index + 17) * 0x9E3779B97F4A7C15ULL);
+            for (size_t i = pool.size() - 1; i > 0; --i) {
+                state += 0x9E3779B97F4A7C15ULL;
+                uint64_t z = state;
+                z = (z ^ (z >> 30)) * 0xBF58476D1CE4E5B9ULL;
+                z = (z ^ (z >> 27)) * 0x94D049BB133111EBULL;
+                z ^= (z >> 31);
+                size_t j = static_cast<size_t>(z % (i + 1));
+                std::swap(pool[i], pool[j]);
+            }
+            std::vector<TileCoord> placed;
+            TileCoord p1 = findFloorSpot(8, 5, placed);
+            placed.push_back(p1);
+            TileCoord p2 = findFloorSpot(11, 5, placed);
+            room.pedestals.push_back(p1);
+            room.pedestals.push_back(p2);
+            pedestals_.push_back({room.index, p1.x, p1.y, pool[0], false});
+            pedestals_.push_back({room.index, p2.x, p2.y, pool[1], false});
+            EmitSfx(SfxId::RelicPickup);
+        } else {
+            const bool drop = !roomDamaged_ || ((seed_ + static_cast<uint64_t>(currentRoomIndex_)) % 2ULL == 0ULL);
+            if (drop) {
+                TileCoord spot = findFloorSpot(kRoomWidth / 2, kRoomHeight / 2, {});
+                heartPickups_.push_back(
+                    {room.index, static_cast<float>(spot.x) + 0.5f, static_cast<float>(spot.y) + 0.5f, false});
+            }
+        }
+    });
+
     host.Bind("AliveEnemyCount", [this]() -> int64_t { return static_cast<int64_t>(AliveEnemyCount()); });
 
     host.Bind("SpawnRoomBoss", [this]() {
@@ -596,6 +674,8 @@ void World::Reset() {
     bufferedRoll_ = false;
     random_->Reset();  // 같은 입력이면 리셋 뒤에도 같은 수열이 나와야 한다
     relicSlots_.fill(0);
+    heartPickups_.clear();
+    roomDamaged_ = false;
     runState_ = RunState::Playing;
     runEndTicks_ = 0;
 
@@ -624,6 +704,7 @@ void World::ApplyCurrentRoomSpawn() {
 }
 
 void World::EnterCurrentRoom() {
+    roomDamaged_ = false;
     auto* sched = runtime_.Scheduler();
     if (!sched || currentRoomIndex_ < 0 || static_cast<size_t>(currentRoomIndex_) >= floor_.rooms.size()) {
         return;
@@ -689,14 +770,16 @@ void World::ClearEnemies() {
 
 void World::PopulatePedestals() {
     pedestals_.clear();
-    static constexpr std::array<RelicId, 5> kAllRelics = {
-        RelicId::HeartVessel, RelicId::KeenEdge, RelicId::SwiftBoots, RelicId::AegisCrest, RelicId::VampiricFang,
+    static constexpr std::array<RelicId, 10> kAllRelics = {
+        RelicId::HeartVessel,  RelicId::KeenEdge,    RelicId::SwiftBoots,  RelicId::AegisCrest,
+        RelicId::VampiricFang, RelicId::PrismShield, RelicId::ShockBuckler, RelicId::IronBoots,
+        RelicId::ShadowCloak,  RelicId::CrushingGauntlet,
     };
     for (const DungeonRoom& room : floor_.rooms) {
         if (room.pedestals.empty()) {
             continue;
         }
-        std::array<RelicId, 5> pool = kAllRelics;
+        std::array<RelicId, 10> pool = kAllRelics;
         uint64_t state = seed_ ^ (static_cast<uint64_t>(room.index + 1) * 0x9E3779B97F4A7C15ULL);
         for (size_t i = pool.size() - 1; i > 0; --i) {
             state += 0x9E3779B97F4A7C15ULL;
@@ -781,8 +864,15 @@ bool World::GrantRelic(RelicId relic) {
             break;
         case RelicId::AegisCrest:
             player_.parryWindowBonusTicks += kAegisParryBonusTicks;
+            player_.maxGuardStamina += 1;
+            player_.guardStamina += 1;
             break;
         case RelicId::VampiricFang:
+        case RelicId::PrismShield:
+        case RelicId::ShockBuckler:
+        case RelicId::IronBoots:
+        case RelicId::ShadowCloak:
+        case RelicId::CrushingGauntlet:
             break;
         case RelicId::None:
             break;
@@ -1112,6 +1202,7 @@ void World::Step(const Input& input) {
         player_.rollDirX = rdx;
         player_.rollDirY = rdy;
         player_.rollTicks = kRollDurationTicks;
+        player_.rollDodgeTriggered = false;
         player_.guarding = false;
         player_.parryTicks = 0;
         EmitSfx(SfxId::Roll);
@@ -1303,6 +1394,21 @@ void World::Step(const Input& input) {
     // 7. 가시 함정 피격 판정
     UpdateSpikeTraps();
 
+    // 8. 방 단위 하트 픽업 회수
+    if (player_.hp > 0 && player_.hp < player_.maxHp) {
+        for (HeartPickup& pickup : heartPickups_) {
+            if (pickup.taken || pickup.roomIndex != currentRoomIndex_) {
+                continue;
+            }
+            if (Distance(player_.x, player_.y, pickup.x, pickup.y) <= 0.7f) {
+                pickup.taken = true;
+                player_.hp = std::min(player_.maxHp, player_.hp + 1);
+                EmitSfx(SfxId::RelicPickup);
+                break;
+            }
+        }
+    }
+
     if (player_.hp <= 0 && runState_ == RunState::Playing) {
         runState_ = RunState::Dead;
         runEndTicks_ = 0;
@@ -1317,7 +1423,7 @@ void World::Step(const Input& input) {
 }
 
 void World::UpdateSpikeTraps() {
-    if (player_.hp > 0 && player_.invulnTicks == 0 && !player_.IsRollInvuln()) {
+    if (player_.hp > 0 && player_.invulnTicks == 0 && !player_.IsRollInvuln() && !HasRelic(RelicId::IronBoots)) {
         for (const SpikeTrap& trap : spikeTraps_) {
             if (trap.phase != SpikePhase::Active) {
                 continue;
@@ -1334,6 +1440,7 @@ void World::UpdateSpikeTraps() {
                 player_.hp = std::max(0, player_.hp - 1);
                 player_.hurtFlashTicks = kHurtFlashTicks;
                 player_.invulnTicks = kPlayerInvulnTicks;
+                roomDamaged_ = true;
                 ApplyPlayerKnockback(dx, dy, kHurtKnockbackSpeed * 0.7f);
                 hitstopTicks_ = std::max(hitstopTicks_, kPlayerHurtHitstopTicks);
                 EmitSfx(SfxId::PlayerHurt);
@@ -1342,6 +1449,7 @@ void World::UpdateSpikeTraps() {
         }
     }
 
+    const int enemySpikeDmg = HasRelic(RelicId::IronBoots) ? 2 : 1;
     for (Enemy& enemy : enemies_) {
         if (enemy.dead || enemy.spikeInvulnTicks > 0) {
             continue;
@@ -1360,7 +1468,7 @@ void World::UpdateSpikeTraps() {
             float dy = enemy.y - closestY;
             if (dx * dx + dy * dy < enemy.radius * enemy.radius) {
                 enemy.spikeInvulnTicks = 30;
-                DamageEnemy(enemy, 1, dx, dy, kSwordKnockbackSpeed * 0.5f, 0);
+                DamageEnemy(enemy, enemySpikeDmg, dx, dy, kSwordKnockbackSpeed * 0.5f, 0);
                 break;
             }
         }
@@ -1428,6 +1536,7 @@ void World::PerformPlayerAttack() {
 }
 
 void World::UpdateProjectiles() {
+    std::vector<ProjectileSpawnDesc> pendingSplits;
     for (size_t i = 0; i < projectiles_.size(); ++i) {
         Projectile& proj = projectiles_[i];
         if (!proj.alive) {
@@ -1473,6 +1582,27 @@ void World::UpdateProjectiles() {
                         proj.damage += kReflectedProjectileDamageBonus;
                         proj.distanceTraveled = 0.0f;
                         proj.lifeTicks = std::max(proj.lifeTicks, 180);
+                        if (HasRelic(RelicId::PrismShield)) {
+                            const float baseAngle = std::atan2(proj.vy, proj.vx);
+                            const float speed = std::sqrt(proj.vx * proj.vx + proj.vy * proj.vy);
+                            const float offsetRad = 20.0f * (3.14159265f / 180.0f);
+                            for (float sign : {-1.0f, 1.0f}) {
+                                float a = baseAngle + sign * offsetRad;
+                                ProjectileSpawnDesc split;
+                                split.faction = ProjectileFaction::Player;
+                                split.kind = proj.kind;
+                                split.x = proj.x;
+                                split.y = proj.y;
+                                split.dirX = std::cos(a);
+                                split.dirY = std::sin(a);
+                                split.speed = speed;
+                                split.radius = proj.radius;
+                                split.damage = proj.damage;
+                                split.maxDistance = proj.maxDistance;
+                                split.lifeTicks = proj.lifeTicks;
+                                pendingSplits.push_back(split);
+                            }
+                        }
                         break;
                     }
                     if (res == IncomingHitResult::Guarded || res == IncomingHitResult::Hit) {
@@ -1512,6 +1642,10 @@ void World::UpdateProjectiles() {
     }
 
     std::erase_if(projectiles_, [](const Projectile& p) { return !p.alive; });
+    for (const ProjectileSpawnDesc& split : pendingSplits) {
+        int idx = SpawnProjectile(split);
+        projectiles_[static_cast<size_t>(idx)].reflected = true;
+    }
 }
 
 void World::DamageEnemy(Enemy& enemy, int damage, float knockDirX, float knockDirY, float knockSpeed,
@@ -1541,7 +1675,16 @@ void World::DamageEnemy(Enemy& enemy, int damage, float knockDirX, float knockDi
 World::IncomingHitResult World::ResolvePlayerIncomingHit(Enemy* attacker, float shieldDirX, float shieldDirY,
                                                          float knockDirX, float knockDirY, int damage,
                                                          bool unparryable) {
-    if (player_.hp <= 0 || player_.IsRollInvuln()) {
+    if (player_.hp <= 0) {
+        return IncomingHitResult::Ignored;
+    }
+    if (player_.IsRollInvuln()) {
+        if (HasRelic(RelicId::ShadowCloak) && !player_.rollDodgeTriggered) {
+            player_.rollDodgeTriggered = true;
+            player_.parryCounterTicks = kParryCounterTicks;
+            player_.parryFlashTicks = kParryFlashTicks;
+            EmitSfx(SfxId::ParrySuccess);
+        }
         return IncomingHitResult::Ignored;
     }
 
@@ -1575,6 +1718,7 @@ World::IncomingHitResult World::ResolvePlayerIncomingHit(Enemy* attacker, float 
             player_.hp = std::max(0, player_.hp - kGuardBreakDamage);
             player_.hurtFlashTicks = kHurtFlashTicks;
             player_.invulnTicks = kPlayerInvulnTicks;
+            roomDamaged_ = true;
             ApplyPlayerKnockback(knockDirX, knockDirY, kHurtKnockbackSpeed);
             hitstopTicks_ = std::max(hitstopTicks_, kPlayerHurtHitstopTicks);
             EmitSfx(SfxId::GuardBreak);
@@ -1593,6 +1737,7 @@ World::IncomingHitResult World::ResolvePlayerIncomingHit(Enemy* attacker, float 
     player_.hp = std::max(0, player_.hp - damage);
     player_.hurtFlashTicks = kHurtFlashTicks;
     player_.invulnTicks = kPlayerInvulnTicks;
+    roomDamaged_ = true;
     ApplyPlayerKnockback(knockDirX, knockDirY, kHurtKnockbackSpeed);
     hitstopTicks_ = std::max(hitstopTicks_, kPlayerHurtHitstopTicks);
     EmitSfx(SfxId::PlayerHurt);
@@ -1619,6 +1764,19 @@ void World::OnParrySuccess() {
     if (HasRelic(RelicId::VampiricFang) && player_.hp > 0) {
         player_.hp = std::min(player_.maxHp, player_.hp + 1);
     }
+    if (HasRelic(RelicId::ShockBuckler)) {
+        for (Enemy& enemy : enemies_) {
+            if (enemy.dead) {
+                continue;
+            }
+            float dx = enemy.x - player_.x;
+            float dy = enemy.y - player_.y;
+            if (std::sqrt(dx * dx + dy * dy) <= 2.2f + enemy.radius) {
+                ApplyDirectEnemyDamage(enemy, 1);
+                ApplyEnemyKnockback(enemy, dx, dy, kParryEnemyKnockbackSpeed * 0.85f, /*fromParry=*/true);
+            }
+        }
+    }
 }
 
 void World::ApplyPlayerKnockback(float dirX, float dirY, float speed) {
@@ -1629,8 +1787,9 @@ void World::ApplyPlayerKnockback(float dirX, float dirY, float speed) {
 
 void World::ApplyEnemyKnockback(Enemy& enemy, float dirX, float dirY, float speed, bool fromParry) {
     auto [fx, fy] = DirectionDelta(player_.facing);
+    const float scaledSpeed = HasRelic(RelicId::CrushingGauntlet) ? (speed * 1.35f) : speed;
     SetKnockback(enemy.knockbackVx, enemy.knockbackVy, enemy.knockbackTicks, dirX, dirY, static_cast<float>(fx),
-                 static_cast<float>(fy), speed);
+                 static_cast<float>(fy), scaledSpeed);
     enemy.wallSlamTriggered = false;
     enemy.knockbackFromParry = fromParry;
 }
@@ -1679,7 +1838,7 @@ void World::StepEnemyKnockback(Enemy& enemy) {
         if (enemy.knockbackFromParry || enemy.stunTicks > 0) {
             enemy.stunTicks += 30;
         }
-        ApplyDirectEnemyDamage(enemy, 1);
+        ApplyDirectEnemyDamage(enemy, HasRelic(RelicId::CrushingGauntlet) ? 2 : 1);
         return;
     }
     enemy.knockbackVx *= kKnockbackDecay;

@@ -86,6 +86,11 @@ enum class RelicId : uint8_t {
     SwiftBoots = 3,
     AegisCrest = 4,
     VampiricFang = 5,
+    PrismShield = 6,
+    ShockBuckler = 7,
+    IronBoots = 8,
+    ShadowCloak = 9,
+    CrushingGauntlet = 10,
 };
 
 inline std::string_view RelicName(RelicId id) {
@@ -100,6 +105,16 @@ inline std::string_view RelicName(RelicId id) {
             return "Aegis Crest";
         case RelicId::VampiricFang:
             return "Vampiric Fang";
+        case RelicId::PrismShield:
+            return "Prism Shield";
+        case RelicId::ShockBuckler:
+            return "Shock Buckler";
+        case RelicId::IronBoots:
+            return "Iron Boots";
+        case RelicId::ShadowCloak:
+            return "Shadow Cloak";
+        case RelicId::CrushingGauntlet:
+            return "Crushing Gauntlet";
         case RelicId::None:
             break;
     }
@@ -179,6 +194,7 @@ struct Player {
     int rollCooldownTicks = 0;
     float rollDirX = 0.0f;
     float rollDirY = 0.0f;
+    bool rollDodgeTriggered = false;
 
     int guardStamina = kBaseGuardStamina;
     int maxGuardStamina = kBaseGuardStamina;
@@ -298,6 +314,13 @@ struct RelicPedestal {
     bool taken = false;
 };
 
+struct HeartPickup {
+    int roomIndex = -1;
+    float x = 0.0f;
+    float y = 0.0f;
+    bool taken = false;
+};
+
 struct RoomTransition {
     bool active = false;
     int fromRoom = -1;
@@ -351,6 +374,7 @@ public:
     bool HasRelic(RelicId relic) const;
     int RelicCount() const;
     const std::vector<RelicPedestal>& Pedestals() const { return pedestals_; }
+    const std::vector<HeartPickup>& HeartPickups() const { return heartPickups_; }
     const RelicPedestal* PedestalAt(int roomIndex, int tx, int ty) const;
     const RelicPedestal* NearbyPedestal() const;
 
@@ -425,6 +449,8 @@ private:
     RunState runState_ = RunState::Playing;
     int runEndTicks_ = 0;
     std::vector<RelicPedestal> pedestals_;
+    std::vector<HeartPickup> heartPickups_;
+    bool roomDamaged_ = false;
 
     Player player_;
     std::vector<Enemy> enemies_;

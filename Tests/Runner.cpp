@@ -3307,6 +3307,99 @@ script CryptGuardian {
     return true;
 }
 
+static bool TestGameCombatRewardsAndRelics(std::string& reason) {
+    game::World world;
+    std::string err;
+    const fs::path roomsDir = fs::path(LOOM_GAME_DIR) / "Rooms";
+    const fs::path scriptsDir = fs::path(LOOM_GAME_DIR) / "Scripts";
+    if (!world.LoadRooms(roomsDir, err) || !world.LoadScripts(scriptsDir, err)) {
+        reason = "에셋 로드 실패: " + err;
+        return false;
+    }
+    world.NewRun(1);
+
+    // 1. 보상 전투 방이 지정되어 있어야 한다
+    if (world.Floor().rewardCombatRoom < 0 ||
+        !world.Floor().rooms[static_cast<size_t>(world.Floor().rewardCombatRoom)].rewardCombat) {
+        reason = "보상 전투 방이 지정되지 않았다";
+        return false;
+    }
+
+    // 2. AegisCrest: 최대 가드 스태미나 +1
+    const int baseStamina = world.PlayerState().maxGuardStamina;
+    if (!world.GrantRelic(game::RelicId::AegisCrest) ||
+        world.PlayerState().maxGuardStamina != baseStamina + 1 ||
+        world.PlayerState().guardStamina != baseStamina + 1) {
+        reason = "AegisCrest 최대 가드 스태미나 +1 효과가 적용되지 않았다";
+        return false;
+    }
+
+    // 3. PrismShield: 투사체 패링 반사 시 3갈래 분열
+    world.Reset();
+    world.GrantRelic(game::RelicId::PrismShield);
+    world.SetPlayerPosition(10.0f, 5.5f);
+    world.Step({1.0f, 0.0f});
+    world.SetPlayerPosition(10.0f, 5.5f);
+    world.SpawnProjectile({game::ProjectileFaction::Enemy, game::ProjectileKind::Arrow, 10.6f, 5.5f, -1.0f, 0.0f,
+                           12.0f, 0.16f, 1, 20.0f, 120, -1, 0});
+    world.Step({0.0f, 0.0f, false, true, true});
+    if (world.Projectiles().size() != 3) {
+        world.Step({0.0f, 0.0f, false, true});
+    }
+    if (world.Projectiles().size() != 3) {
+        reason = "PrismShield 투사체 3갈래 분열이 발동하지 않았다";
+        return false;
+    }
+
+    // 4. ShockBuckler: 패링 성공 시 반경 2.2 타일 충격파(피해 1 + 넉백)
+    world.Reset();
+    world.GrantRelic(game::RelicId::ShockBuckler);
+    world.SetPlayerPosition(10.0f, 5.5f);
+    world.Step({1.0f, 0.0f});
+    world.SetPlayerPosition(10.0f, 5.5f);
+    int nearbySlime = world.SpawnEnemy({"Slime", 10.0f, 7.0f, 3, {}});
+    world.SpawnProjectile({game::ProjectileFaction::Enemy, game::ProjectileKind::Arrow, 10.6f, 5.5f, -1.0f, 0.0f,
+                           12.0f, 0.16f, 1, 20.0f, 120, -1, 0});
+    world.Step({0.0f, 0.0f, false, true, true});
+    if (world.EnemyState(static_cast<size_t>(nearbySlime)).hp != 2) {
+        reason = "ShockBuckler 패링 충격파 피해가 적용되지 않았다";
+        return false;
+    }
+
+    // 5. ShadowCloak: 구르기 무적 회피 시 패링 카운터 버프 획득
+    world.Reset();
+    world.GrantRelic(game::RelicId::ShadowCloak);
+    world.SetPlayerPosition(10.0f, 5.5f);
+    world.Step({1.0f, 0.0f});
+    world.SetPlayerPosition(10.0f, 5.5f);
+    world.SpawnProjectile({game::ProjectileFaction::Enemy, game::ProjectileKind::Arrow, 10.6f, 5.5f, -1.0f, 0.0f,
+                           12.0f, 0.16f, 1, 20.0f, 120, -1, 0});
+    world.Step({0.0f, 0.0f, false, false, false, true});
+    if (world.PlayerState().parryCounterTicks != game::kParryCounterTicks) {
+        reason = "ShadowCloak 구르기 저스트 회피 시 카운터 버프가 부여되지 않았다";
+        return false;
+    }
+
+    // 6. CrushingGauntlet: 벽꿍 추가 피해 2
+    world.Reset();
+    world.GrantRelic(game::RelicId::CrushingGauntlet);
+    world.SetPlayerPosition(17.5f, 5.5f);
+    world.Step({1.0f, 0.0f});
+    world.SetPlayerPosition(17.5f, 5.5f);
+    int slamIdx = world.SpawnEnemy({"Slime", 18.4f, 5.5f, 5, {}});
+    world.Step({0.0f, 0.0f, true});
+    const int hpAfterSword = world.EnemyState(static_cast<size_t>(slamIdx)).hp;
+    for (int i = 0; i < 20 && !world.EnemyState(static_cast<size_t>(slamIdx)).wallSlamTriggered; ++i) {
+        world.Step({});
+    }
+    if (!world.EnemyState(static_cast<size_t>(slamIdx)).wallSlamTriggered ||
+        world.EnemyState(static_cast<size_t>(slamIdx)).hp != hpAfterSword - 2) {
+        reason = "CrushingGauntlet 벽꿍 추가 피해 2가 적용되지 않았다";
+        return false;
+    }
+    return true;
+}
+
 static bool TestGameRunLifecycle(std::string& reason) {
     game::World world;
     std::string err;
@@ -5072,6 +5165,13 @@ script S {
         passed++;
     } else {
         std::printf("FAIL   Game/environment_synergy (%s)\n", gameReason.c_str());
+        failed++;
+    }
+    if (TestGameCombatRewardsAndRelics(gameReason)) {
+        std::printf("PASS   Game/combat_rewards_and_relics\n");
+        passed++;
+    } else {
+        std::printf("FAIL   Game/combat_rewards_and_relics (%s)\n", gameReason.c_str());
         failed++;
     }
     std::printf("\n%d 통과, %d 실패\n", passed, failed);

@@ -20,6 +20,7 @@ script CombatRoom
             wait until AliveEnemyCount() == 0;
             wait 0.2s;
             UnlockDoors();
+            SpawnRoomReward();
             go Cleared;
         }
     }

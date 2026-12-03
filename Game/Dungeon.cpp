@@ -725,6 +725,34 @@ DungeonFloor GenerateDungeonFloor(uint64_t seed, const RoomTemplateSet& template
         }
     }
 
+    // 전투 방 중 가장 깊은 방(동률 시 보스 방 인접 우선) 1곳을 보상 전투 방으로 지정한다
+    int bestRewardIdx = -1;
+    int bestRewardDepth = -1;
+    bool bestAdjBoss = false;
+    for (const DungeonRoom& r : floor.rooms) {
+        if (r.type != RoomType::Combat) {
+            continue;
+        }
+        bool adjBoss = false;
+        for (int nb : r.neighbors) {
+            if (nb == floor.bossRoom) {
+                adjBoss = true;
+                break;
+            }
+        }
+        if (bestRewardIdx < 0 || r.depth > bestRewardDepth ||
+            (r.depth == bestRewardDepth && adjBoss && !bestAdjBoss) ||
+            (r.depth == bestRewardDepth && adjBoss == bestAdjBoss && r.index > bestRewardIdx)) {
+            bestRewardIdx = r.index;
+            bestRewardDepth = r.depth;
+            bestAdjBoss = adjBoss;
+        }
+    }
+    if (bestRewardIdx >= 0) {
+        floor.rewardCombatRoom = bestRewardIdx;
+        floor.rooms[static_cast<size_t>(bestRewardIdx)].rewardCombat = true;
+    }
+
     return floor;
 }
 

@@ -31,6 +31,16 @@ Color RelicColor(game::RelicId id) {
             return game::palette::kGold;
         case game::RelicId::VampiricFang:
             return game::palette::kPurple;
+        case game::RelicId::PrismShield:
+            return game::palette::kCyanMagic;
+        case game::RelicId::ShockBuckler:
+            return game::palette::kGold;
+        case game::RelicId::IronBoots:
+            return game::palette::kBone;
+        case game::RelicId::ShadowCloak:
+            return game::palette::kPurple;
+        case game::RelicId::CrushingGauntlet:
+            return game::palette::kRed;
         case game::RelicId::None:
             break;
     }
@@ -49,6 +59,16 @@ int RelicAtlasCol(game::RelicId id) {
             return 3;
         case game::RelicId::VampiricFang:
             return 4;
+        case game::RelicId::PrismShield:
+            return 10;
+        case game::RelicId::ShockBuckler:
+            return 11;
+        case game::RelicId::IronBoots:
+            return 12;
+        case game::RelicId::ShadowCloak:
+            return 13;
+        case game::RelicId::CrushingGauntlet:
+            return 14;
         case game::RelicId::None:
             break;
     }
@@ -151,6 +171,17 @@ void DrawRoom(const game::SpriteAtlas& atlas, const game::DungeonRoom& room, con
 
     for (const game::TileCoord& b : room.bossSpawns) {
         atlas.DrawCell(15, 0, originX + b.x * kTileSize, originY + b.y * kTileSize);
+    }
+
+    if (world) {
+        for (const game::HeartPickup& hp : world->HeartPickups()) {
+            if (hp.taken || hp.roomIndex != room.index) {
+                continue;
+            }
+            int hx = originX + static_cast<int>(std::lround(hp.x * kTileSize)) - 4;
+            int hy = originY + static_cast<int>(std::lround(hp.y * kTileSize)) - 4 + bobOffset;
+            DrawHeartIcon(atlas, hx, hy, true);
+        }
     }
 }
 
@@ -524,7 +555,7 @@ void DrawHud(const game::SpriteAtlas& atlas, const game::World& world, int width
                     cellColor = Color{96, 184, 134, 255};
                     break;
                 case game::RoomType::Combat:
-                    cellColor = Color{156, 164, 184, 255};
+                    cellColor = r.rewardCombat ? Color{217, 138, 54, 255} : Color{156, 164, 184, 255};
                     break;
                 case game::RoomType::Treasure:
                     cellColor = Color{232, 188, 64, 255};

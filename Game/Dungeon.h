@@ -79,6 +79,7 @@ struct DungeonRoom {
     bool discovered = false;
     bool cleared = true;
     bool doorsLocked = false;
+    bool rewardCombat = false;
 
     TileKind TileAt(int tx, int ty) const;
     bool HasDoor(Direction dir) const { return neighbors[static_cast<size_t>(dir)] >= 0; }
@@ -91,6 +92,7 @@ struct DungeonFloor {
     int startRoom = 0;
     int treasureRoom = -1;
     int bossRoom = -1;
+    int rewardCombatRoom = -1;
     int minGx = 0;
     int maxGx = 0;
     int minGy = 0;
