@@ -43,6 +43,15 @@ inline constexpr float kRollSpeedScale = 2.2f;
 inline constexpr float kRollRecoverySpeedScale = 0.5f;
 inline constexpr int kRollCooldownTicks = 40;
 
+inline constexpr int kBaseGuardStamina = 3;
+inline constexpr int kGuardStaminaRegenDelayTicks = 120;
+inline constexpr int kGuardBreakStunTicks = 36;
+inline constexpr int kGuardBreakDamage = 1;
+
+inline constexpr int kParryCounterTicks = 120;
+inline constexpr int kParryCounterDamageBonus = 1;
+inline constexpr float kParryCounterBeamRangeScale = 1.5f;
+
 inline constexpr int kHurtFlashTicks = 8;
 inline constexpr int kGuardFlashTicks = 8;
 inline constexpr int kParryFlashTicks = 12;
@@ -116,6 +125,9 @@ enum class SfxId : uint8_t {
     Victory,
     GameOver,
     Roll,
+    TelegraphNormal,
+    TelegraphUnparryable,
+    GuardBreak,
 };
 
 constexpr int ParryWindowForDecay(int decayCount) {
@@ -166,11 +178,18 @@ struct Player {
     float rollDirX = 0.0f;
     float rollDirY = 0.0f;
 
+    int guardStamina = kBaseGuardStamina;
+    int maxGuardStamina = kBaseGuardStamina;
+    int guardStaminaRegenTicks = 0;
+    int guardBreakTicks = 0;
+    int parryCounterTicks = 0;
+
     bool IsRolling() const { return rollTicks > 0; }
     bool IsRollInvuln() const { return rollTicks > (kRollDurationTicks - kRollIFrameTicks); }
 };
 
 enum class EnemyKind : uint8_t { Generic, Slime, SkeletonArcher, SkeletonKnight, CryptGuardian };
+enum class TelegraphKind : uint8_t { None = 0, Normal = 1, Unparryable = 2 };
 
 struct Enemy {
     int instance = -1;
@@ -182,7 +201,7 @@ struct Enemy {
     int hp = 3;
     int maxHp = 3;
     bool dead = false;
-    bool telegraph = false;
+    TelegraphKind telegraph = TelegraphKind::None;
     int hurtFlashTicks = 0;
     int attackFlashTicks = 0;
     int stunTicks = 0;
@@ -202,6 +221,7 @@ struct Enemy {
     int dashTicks = 0;
     int dashDamage = 1;
     bool dashHitPlayer = false;
+    bool dashUnparryable = false;
 
     float knockbackVx = 0.0f;
     float knockbackVy = 0.0f;
@@ -236,6 +256,7 @@ struct Projectile {
     int sourceEnemyInstance = -1;
     uint64_t ignorePlayerAttackId = 0;
     bool reflected = false;
+    bool empowered = false;
     bool alive = true;
 };
 
@@ -253,6 +274,7 @@ struct ProjectileSpawnDesc {
     int lifeTicks = 180;
     int sourceEnemyInstance = -1;
     uint64_t ignorePlayerAttackId = 0;
+    bool empowered = false;
 };
 
 struct EnemySpawnDesc {
@@ -367,7 +389,7 @@ private:
     void UpdateProjectiles();
     void DamageEnemy(Enemy& enemy, int damage, float knockDirX, float knockDirY, float knockSpeed, int hitstopTicks);
     IncomingHitResult ResolvePlayerIncomingHit(Enemy* attacker, float shieldDirX, float shieldDirY, float knockDirX,
-                                               float knockDirY, int damage);
+                                               float knockDirY, int damage, bool unparryable = false);
     bool IsFrontOfShield(float towardSourceX, float towardSourceY) const;
     void OnParrySuccess();
     void ApplyPlayerKnockback(float dirX, float dirY, float speed);

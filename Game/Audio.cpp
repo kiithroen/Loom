@@ -188,6 +188,20 @@ std::vector<float> SynthSfxSamples(SfxId sfx) {
             ApplyEdgeFade(out);
             return out;
         }
+        case SfxId::TelegraphNormal:
+            return SynthSweep(0.06f, 880.0f, 1180.0f, 0.125f, true, 1.4f);
+        case SfxId::TelegraphUnparryable:
+            return SynthNotes({{50, 0.055f}, {44, 0.075f}}, 0.5f, 1.2f);
+        case SfxId::GuardBreak: {
+            std::vector<float> out = SynthSweep(0.22f, 240.0f, 65.0f, 0.5f, true, 1.2f);
+            LfsrNoise noise;
+            for (size_t i = 0; i < out.size(); ++i) {
+                float t = static_cast<float>(i) / static_cast<float>(out.size());
+                out[i] = out[i] * 0.5f + noise.Next() * (1.0f - t) * 0.45f;
+            }
+            ApplyEdgeFade(out);
+            return out;
+        }
     }
     return {};
 }

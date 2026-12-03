@@ -31,7 +31,7 @@ public:
     void Update();
 
 private:
-    static constexpr size_t kSfxCount = static_cast<size_t>(SfxId::Roll) + 1;
+    static constexpr size_t kSfxCount = static_cast<size_t>(SfxId::GuardBreak) + 1;
 
     void RefreshStreamState();
 

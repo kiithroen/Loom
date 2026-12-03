@@ -53,14 +53,14 @@ script CryptGuardian
         switch (s.move)
         {
             case Move.Melee:
-                MeleeAttack(s.rangeOrSpread, s.damage);
+                MeleeAttack(s.rangeOrSpread, s.damage, false);
                 break;
             case Move.Spread:
                 FireSpread(PlayerPos() - self.Pos, s.count, s.rangeOrSpread, s.speed, s.damage);
                 break;
             case Move.Dash:
                 vec2 dashDir = Normalize(PlayerPos() - self.Pos);
-                WaitDash(dashDir, s.speed, _dashTicks, s.damage);
+                WaitDash(dashDir, s.speed, _dashTicks, s.damage, false);
                 break;
         }
         wait s.recoveryTicks;
@@ -123,11 +123,11 @@ script CryptGuardian
                 StopMove();
                 Telegraph(0.4s);
                 vec2 dashDir = Normalize(PlayerPos() - self.Pos);
-                WaitDash(dashDir, _dashSpeed + 0.8, _dashTicks, 2);
+                WaitDash(dashDir, _dashSpeed + 0.8, _dashTicks, 2, false);
                 wait 0.25s;
 
                 Telegraph(0.4s);
-                MeleeAttack(2.4, 2);
+                MeleeAttack(2.4, 2, false);
             }
             track
             {

@@ -75,7 +75,7 @@ script Enemy : Mob
         {
             StopMove();
             Telegraph(0.4s);
-            MeleeAttack(_attackRange + ATTACK_MARGIN, ATTACK_DAMAGE);
+            MeleeAttack(_attackRange + ATTACK_MARGIN, ATTACK_DAMAGE, false);
             wait 0.5s;
             go Chase;
         }

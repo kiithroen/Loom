@@ -31,7 +31,7 @@ script Slime : Mob
             StopMove();
             Telegraph(0.45s);
             vec2 dir = Normalize(PlayerPos() - self.Pos);
-            WaitDash(dir, _dashSpeed, _dashTicks, 1);
+            WaitDash(dir, _dashSpeed, _dashTicks, 1, false);
             wait 0.45s;
             go Chase;
         }

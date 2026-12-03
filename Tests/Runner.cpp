@@ -724,7 +724,7 @@ static bool TestGameEnemyScript(std::string& reason) {
         reason = "expected Attack in range, got " + std::string(world.EnemyStateName());
         return false;
     }
-    if (!world.EnemyState().telegraph) {
+    if (world.EnemyState().telegraph == game::TelegraphKind::None) {
         reason = "expected telegraph during Attack windup";
         return false;
     }
@@ -738,7 +738,7 @@ static bool TestGameEnemyScript(std::string& reason) {
     }
 
     // 4. 다음 Attack windup 중 플레이어가 공격 -> Hit -> Stagger 전환 및 telegraph 해제
-    for (int i = 0; i < 120 && !world.EnemyState().telegraph; ++i) {
+    for (int i = 0; i < 120 && world.EnemyState().telegraph == game::TelegraphKind::None; ++i) {
         world.Step({});
     }
     const int enemyHpBefore = world.EnemyState().hp;
@@ -751,7 +751,7 @@ static bool TestGameEnemyScript(std::string& reason) {
         reason = "expected Stagger on Hit, got " + std::string(world.EnemyStateName());
         return false;
     }
-    if (world.EnemyState().telegraph) {
+    if (world.EnemyState().telegraph != game::TelegraphKind::None) {
         reason = "telegraph was not cleared on Attack exit";
         return false;
     }
@@ -1471,7 +1471,7 @@ script Enemy {
     initial state Ready {
         enter {
             wait 14;
-            MeleeAttack(1.8, 1);
+            MeleeAttack(1.8, 1, false);
         }
         on Hit(int damage) {
             go Stagger;
@@ -1593,10 +1593,10 @@ script Enemy {
     parryWorld.SetPlayerPosition(10.0f, 5.5f);
     parryWorld.SpawnEnemy({"Enemy", 11.2f, 5.5f, 3, {}});
 
-    for (int i = 0; i < 120 && !parryWorld.EnemyState().telegraph; ++i) {
+    for (int i = 0; i < 120 && parryWorld.EnemyState().telegraph == game::TelegraphKind::None; ++i) {
         parryWorld.Step({});
     }
-    if (!parryWorld.EnemyState().telegraph) {
+    if (parryWorld.EnemyState().telegraph == game::TelegraphKind::None) {
         reason = "근접 패링 테스트에서 적 공격 예고가 켜지지 않았다";
         return false;
     }
@@ -1621,7 +1621,7 @@ script Enemy {
         return false;
     }
     if (parryWorld.PlayerState().hp != hpBeforeParry || parryWorld.EnemyState().stunTicks != game::kParryStunTicks ||
-        parryWorld.EnemyState().telegraph) {
+        parryWorld.EnemyState().telegraph != game::TelegraphKind::None) {
         reason = "근접 패링 후 피해 0 / 적 경직 / 예고 해제가 맞지 않는다";
         return false;
     }
@@ -2087,10 +2087,10 @@ static bool TestGameEnemyArchetypes(std::string& reason) {
     world.Step({1.0f, 0.0f});  // East 바라보기
     world.SetPlayerPosition(8.0f, 5.5f);
     int slimeIdx = world.SpawnEnemy({"Slime", 11.0f, 5.5f, 3, {}});
-    for (int i = 0; i < 60 && !world.EnemyState(static_cast<size_t>(slimeIdx)).telegraph; ++i) {
+    for (int i = 0; i < 60 && world.EnemyState(static_cast<size_t>(slimeIdx)).telegraph == game::TelegraphKind::None; ++i) {
         world.Step({});
     }
-    if (!world.EnemyState(static_cast<size_t>(slimeIdx)).telegraph) {
+    if (world.EnemyState(static_cast<size_t>(slimeIdx)).telegraph == game::TelegraphKind::None) {
         reason = "Slime 돌진 예고가 켜지지 않았다";
         return false;
     }
@@ -3022,6 +3022,147 @@ static bool TestGamePlayerRoll(std::string& reason) {
     world.Step({0.0f, 0.0f, false, false, false, true});
     if (!world.PlayerState().IsRolling()) {
         reason = "쿨타임 종료 후 구르기가 다시 발동하지 않았다";
+        return false;
+    }
+    return true;
+}
+
+static bool TestGameGuardBreakAndCounter(std::string& reason) {
+    game::World world;
+    world.SetPlayerPosition(10.0f, 5.5f);
+    world.Step({1.0f, 0.0f});  // East 바라보기
+
+    // 1. 가드 스태미나 3 -> 2 -> 1 -> 0 브레이크(피해 1 + 36틱 경직) -> 경직 종료 후 3 회복
+    for (int i = 0; i < game::kBaseParryWindowTicks + 2; ++i) {
+        world.Step({0.0f, 0.0f, false, true});
+    }
+    for (int hit = 0; hit < 2; ++hit) {
+        world.SetPlayerPosition(10.0f, 5.5f);
+        world.SpawnProjectile({game::ProjectileFaction::Enemy, game::ProjectileKind::Arrow, 10.6f, 5.5f, -1.0f,
+                               0.0f, 12.0f, 0.16f, 1, 20.0f, 120, -1, 0});
+        world.Step({0.0f, 0.0f, false, true});
+        world.Step({0.0f, 0.0f, false, true});
+        if (world.PlayerState().guardStamina != game::kBaseGuardStamina - (hit + 1) ||
+            world.PlayerState().hp != world.PlayerState().maxHp) {
+            reason = "일반 가드 스태미나 차감이 어긋난다";
+            return false;
+        }
+    }
+    // 3번째 가드 -> 스태미나 0 -> 가드 브레이크
+    world.SetPlayerPosition(10.0f, 5.5f);
+    world.SpawnProjectile({game::ProjectileFaction::Enemy, game::ProjectileKind::Arrow, 10.6f, 5.5f, -1.0f, 0.0f,
+                           12.0f, 0.16f, 1, 20.0f, 120, -1, 0});
+    world.Step({0.0f, 0.0f, false, true});
+    world.Step({0.0f, 0.0f, false, true});
+    if (world.PlayerState().guardBreakTicks != game::kGuardBreakStunTicks ||
+        world.PlayerState().hp != world.PlayerState().maxHp - game::kGuardBreakDamage ||
+        world.PlayerState().guarding) {
+        reason = "가드 브레이크 발동 조건 또는 피해·경직이 어긋난다";
+        return false;
+    }
+    for (int i = 0; i < game::kPlayerHurtHitstopTicks + game::kGuardBreakStunTicks; ++i) {
+        world.Step({});
+    }
+    if (world.PlayerState().guardBreakTicks != 0 ||
+        world.PlayerState().guardStamina != world.PlayerState().maxGuardStamina) {
+        reason = "가드 브레이크 종료 후 스태미나가 최대치로 복구되지 않았다";
+        return false;
+    }
+
+    // 2. 비가드 120틱 대기 시 스태미나 1 회복
+    world.Reset();
+    world.SetPlayerPosition(10.0f, 5.5f);
+    world.Step({1.0f, 0.0f});
+    for (int i = 0; i < game::kBaseParryWindowTicks + 2; ++i) {
+        world.Step({0.0f, 0.0f, false, true});
+    }
+    world.SpawnProjectile({game::ProjectileFaction::Enemy, game::ProjectileKind::Arrow, 10.6f, 5.5f, -1.0f, 0.0f,
+                           12.0f, 0.16f, 1, 20.0f, 120, -1, 0});
+    world.Step({0.0f, 0.0f, false, true});
+    for (int i = 0; i < game::kGuardStaminaRegenDelayTicks; ++i) {
+        world.Step({});
+    }
+    if (world.PlayerState().guardStamina != game::kBaseGuardStamina) {
+        reason = "120틱 비가드 대기 후 가드 스태미나가 회복되지 않았다";
+        return false;
+    }
+
+    // 3. 패링 성공 -> 카운터 버프 부여 -> 비풀피 상태에서도 근접 +1 및 강화 검기 발사 후 버프 소모
+    world.Reset();
+    world.SetPlayerPosition(10.0f, 5.5f);
+    world.SetPlayerHp(2);
+    world.Step({1.0f, 0.0f});
+    world.SpawnProjectile({game::ProjectileFaction::Enemy, game::ProjectileKind::Arrow, 10.6f, 5.5f, -1.0f, 0.0f,
+                           12.0f, 0.16f, 1, 20.0f, 120, -1, 0});
+    world.Step({0.0f, 0.0f, false, true, true});
+    if (world.PlayerState().parryCounterTicks != game::kParryCounterTicks) {
+        reason = "패링 성공 후 카운터 버프가 부여되지 않았다";
+        return false;
+    }
+    for (int i = 0; i < game::kParryHitstopTicks; ++i) {
+        world.Step({});
+    }
+    int enemyIdx = world.SpawnEnemy({"Enemy", 11.1f, 5.5f, 5, {}});
+    world.Step({0.0f, 0.0f, true});
+    if (world.PlayerState().parryCounterTicks != 0) {
+        reason = "카운터 공격 후 버프가 소모되지 않았다";
+        return false;
+    }
+    if (world.EnemyState(static_cast<size_t>(enemyIdx)).hp >
+        5 - (world.PlayerState().attackDamage + game::kParryCounterDamageBonus)) {
+        reason = "카운터 근접 공격 추가 피해가 적용되지 않았다";
+        return false;
+    }
+    bool hasEmpoweredBeam = false;
+    for (const game::Projectile& p : world.Projectiles()) {
+        if (p.kind == game::ProjectileKind::SwordBeam && p.empowered) {
+            hasEmpoweredBeam = true;
+            break;
+        }
+    }
+    if (!hasEmpoweredBeam) {
+        reason = "비풀피 카운터 공격 시 강화 검기가 발사되지 않았다";
+        return false;
+    }
+
+    // 4. Unparryable 공격은 패링/가드를 뚫고 구르기 무적에만 회피된다
+    const char* unparryableSrc = R"(
+script Enemy {
+    initial state Strike {
+        enter {
+            SetTelegraph(TelegraphKind.Unparryable);
+            wait 4;
+            MeleeAttack(2.0, 2, true);
+            SetTelegraph(TelegraphKind.None);
+        }
+    }
+}
+)";
+    if (!world.LoadSource(unparryableSrc, reason)) {
+        return false;
+    }
+    world.SetPlayerPosition(10.0f, 5.5f);
+    world.Step({1.0f, 0.0f});
+    world.SetPlayerPosition(10.0f, 5.5f);
+    world.SpawnEnemy({"Enemy", 11.2f, 5.5f, 3, {}});
+    for (int i = 0; i < 5; ++i) {
+        world.Step({0.0f, 0.0f, false, true, i == 3});
+    }
+    if (world.PlayerState().hp != world.PlayerState().maxHp - 2) {
+        reason = "Unparryable 공격이 패링/가드를 뚫지 못했다";
+        return false;
+    }
+
+    world.Reset();
+    world.SetPlayerPosition(10.0f, 5.5f);
+    world.Step({1.0f, 0.0f});
+    world.SetPlayerPosition(10.0f, 5.5f);
+    world.SpawnEnemy({"Enemy", 11.2f, 5.5f, 3, {}});
+    for (int i = 0; i < 5; ++i) {
+        world.Step({0.0f, 0.0f, false, false, false, i == 3});
+    }
+    if (world.PlayerState().hp != world.PlayerState().maxHp) {
+        reason = "Unparryable 공격을 구르기 무적으로 회피하지 못했다";
         return false;
     }
     return true;
@@ -4778,6 +4919,13 @@ script S {
         passed++;
     } else {
         std::printf("FAIL   Game/player_roll (%s)\n", gameReason.c_str());
+        failed++;
+    }
+    if (TestGameGuardBreakAndCounter(gameReason)) {
+        std::printf("PASS   Game/guard_break_and_counter\n");
+        passed++;
+    } else {
+        std::printf("FAIL   Game/guard_break_and_counter (%s)\n", gameReason.c_str());
         failed++;
     }
     std::printf("\n%d 통과, %d 실패\n", passed, failed);

@@ -146,13 +146,32 @@ void World::RegisterHost() {
         enemy->chaseVy = 0.0f;
     });
 
-    host.Bind("SetTelegraph", [this](loom::HostSelf self, bool on) {
+    host.Enum("TelegraphKind", {
+        {"None", TelegraphKind::None},
+        {"Normal", TelegraphKind::Normal},
+        {"Unparryable", TelegraphKind::Unparryable},
+    });
+
+    host.Bind("SetTelegraph", [this](loom::HostSelf self, int64_t kind) {
         if (Enemy* enemy = FindEnemyByInstance(self.id)) {
-            enemy->telegraph = on;
+            TelegraphKind next = TelegraphKind::None;
+            if (kind == static_cast<int64_t>(TelegraphKind::Normal)) {
+                next = TelegraphKind::Normal;
+            } else if (kind == static_cast<int64_t>(TelegraphKind::Unparryable)) {
+                next = TelegraphKind::Unparryable;
+            }
+            if (enemy->telegraph != next) {
+                if (next == TelegraphKind::Normal) {
+                    EmitSfx(SfxId::TelegraphNormal);
+                } else if (next == TelegraphKind::Unparryable) {
+                    EmitSfx(SfxId::TelegraphUnparryable);
+                }
+            }
+            enemy->telegraph = next;
         }
     });
 
-    host.Bind("MeleeAttack", [this](loom::HostSelf self, double range, int64_t damage) {
+    host.Bind("MeleeAttack", [this](loom::HostSelf self, double range, int64_t damage, bool unparryable) {
         Enemy* enemy = FindEnemyByInstance(self.id);
         if (!enemy || enemy->dead || enemy->stunTicks > 0 || damage <= 0) {
             return;
@@ -163,7 +182,8 @@ void World::RegisterHost() {
             float shieldDirY = enemy->y - player_.y;
             float knockDirX = player_.x - enemy->x;
             float knockDirY = player_.y - enemy->y;
-            ResolvePlayerIncomingHit(enemy, shieldDirX, shieldDirY, knockDirX, knockDirY, static_cast<int>(damage));
+            ResolvePlayerIncomingHit(enemy, shieldDirX, shieldDirY, knockDirX, knockDirY, static_cast<int>(damage),
+                                     unparryable);
         }
     });
 
@@ -204,7 +224,7 @@ void World::RegisterHost() {
             return;
         }
         enemy->dead = true;
-        enemy->telegraph = false;
+        enemy->telegraph = TelegraphKind::None;
         enemy->stunTicks = 0;
         enemy->hasMoveTarget = false;
         enemy->chaseVx = 0.0f;
@@ -441,7 +461,7 @@ void World::RegisterHost() {
     });
 
     host.BindWait("WaitDash", [this](loom::HostSelf self, loom::Vec2 dir, double speed, int64_t durationTicks,
-                                     int64_t damage) -> loom::WaitResult<> {
+                                     int64_t damage, bool unparryable) -> loom::WaitResult<> {
         Enemy* enemy = FindEnemyByInstance(self.id);
         if (!enemy || enemy->dead || enemy->stunTicks > 0 || durationTicks <= 0 || speed <= 0.0) {
             return loom::WaitResult<>::Done();
@@ -457,6 +477,7 @@ void World::RegisterHost() {
         enemy->dashTicks = static_cast<int>(durationTicks);
         enemy->dashDamage = std::max(1, static_cast<int>(damage));
         enemy->dashHitPlayer = false;
+        enemy->dashUnparryable = unparryable;
 
         int id = self.id;
         return loom::WaitResult<>::Pending(
@@ -844,6 +865,7 @@ int World::SpawnProjectile(const ProjectileSpawnDesc& desc) {
     proj.lifeTicks = desc.lifeTicks;
     proj.sourceEnemyInstance = desc.sourceEnemyInstance;
     proj.ignorePlayerAttackId = desc.ignorePlayerAttackId;
+    proj.empowered = desc.empowered;
     proj.alive = true;
 
     int index = static_cast<int>(projectiles_.size());
@@ -1047,6 +1069,14 @@ void World::Step(const Input& input) {
     if (player_.invulnTicks > 0) player_.invulnTicks--;
     if (player_.parryTicks > 0) player_.parryTicks--;
     if (player_.rollCooldownTicks > 0) player_.rollCooldownTicks--;
+    if (player_.parryCounterTicks > 0) player_.parryCounterTicks--;
+    if (player_.guardBreakTicks > 0) {
+        player_.guardBreakTicks--;
+        if (player_.guardBreakTicks == 0) {
+            player_.guardStamina = player_.maxGuardStamina;
+            player_.guardStaminaRegenTicks = 0;
+        }
+    }
     if (player_.parryRecoveryTicks > 0) {
         player_.parryRecoveryTicks--;
         if (player_.parryRecoveryTicks == 0) {
@@ -1060,11 +1090,12 @@ void World::Step(const Input& input) {
     }
 
     const bool playerAlive = player_.hp > 0;
+    const bool guardBroken = player_.guardBreakTicks > 0;
     float mx = activeInput.moveX;
     float my = activeInput.moveY;
     float len = std::sqrt(mx * mx + my * my);
 
-    if (playerAlive && rollPressed && !player_.IsRolling() && player_.rollCooldownTicks == 0 &&
+    if (playerAlive && !guardBroken && rollPressed && !player_.IsRolling() && player_.rollCooldownTicks == 0 &&
         player_.knockbackTicks == 0 && player_.attackVisualTicks == 0) {
         float rdx = mx;
         float rdy = my;
@@ -1086,10 +1117,10 @@ void World::Step(const Input& input) {
     }
 
     const bool startedAttackThisTick =
-        playerAlive && !player_.IsRolling() && attackPressed && player_.attackCooldownTicks == 0;
+        playerAlive && !guardBroken && !player_.IsRolling() && attackPressed && player_.attackCooldownTicks == 0;
     const bool wasGuarding = player_.guarding;
 
-    if (playerAlive && !player_.IsRolling() && !startedAttackThisTick && player_.attackVisualTicks == 0) {
+    if (playerAlive && !guardBroken && !player_.IsRolling() && !startedAttackThisTick && player_.attackVisualTicks == 0) {
         if (guardRisingEdge) {
             player_.parryTicks = ParryWindowForDecay(player_.parryDecayCount) + player_.parryWindowBonusTicks;
             player_.parryDecayCount = std::min(player_.parryDecayCount + 1, kMaxParryDecayCount);
@@ -1098,8 +1129,24 @@ void World::Step(const Input& input) {
         player_.guarding = activeInput.guard;
     } else {
         player_.guarding = false;
-        if (startedAttackThisTick || player_.IsRolling()) {
+        if (startedAttackThisTick || player_.IsRolling() || guardBroken) {
             player_.parryTicks = 0;
+        }
+    }
+
+    if (player_.guarding) {
+        if (player_.guardStamina < player_.maxGuardStamina) {
+            player_.guardStaminaRegenTicks = kGuardStaminaRegenDelayTicks;
+        }
+    } else if (!guardBroken && player_.guardStamina < player_.maxGuardStamina) {
+        if (player_.guardStaminaRegenTicks > 0) {
+            player_.guardStaminaRegenTicks--;
+        }
+        if (player_.guardStaminaRegenTicks == 0) {
+            player_.guardStamina++;
+            if (player_.guardStamina < player_.maxGuardStamina) {
+                player_.guardStaminaRegenTicks = kGuardStaminaRegenDelayTicks;
+            }
         }
     }
 
@@ -1122,7 +1169,7 @@ void World::Step(const Input& input) {
             if (player_.knockbackTicks > 0) {
                 StepKnockback(player_.x, player_.y, player_.radius, player_.knockbackVx, player_.knockbackVy,
                               player_.knockbackTicks);
-            } else if (len > 1e-4f) {
+            } else if (!guardBroken && len > 1e-4f) {
                 if (len > 1.0f) {
                     mx /= len;
                     my /= len;
@@ -1183,8 +1230,9 @@ void World::Step(const Input& input) {
             TryMove(enemy.x, enemy.y, enemy.radius, enemy.dashVx * kDt, enemy.dashVy * kDt, /*blockDoors=*/true);
             if (!enemy.dashHitPlayer && player_.hp > 0 &&
                 Distance(enemy.x, enemy.y, player_.x, player_.y) <= enemy.radius + player_.radius + 0.1f) {
-                IncomingHitResult res = ResolvePlayerIncomingHit(
-                    &enemy, enemy.x - player_.x, enemy.y - player_.y, enemy.dashVx, enemy.dashVy, enemy.dashDamage);
+                IncomingHitResult res =
+                    ResolvePlayerIncomingHit(&enemy, enemy.x - player_.x, enemy.y - player_.y, enemy.dashVx,
+                                             enemy.dashVy, enemy.dashDamage, enemy.dashUnparryable);
                 if (res == IncomingHitResult::Parried || res == IncomingHitResult::Hit ||
                     res == IncomingHitResult::Guarded) {
                     enemy.dashHitPlayer = true;
@@ -1274,6 +1322,12 @@ void World::PerformPlayerAttack() {
     player_.attackSerial++;
     EmitSfx(SfxId::SwordSwing);
 
+    const bool counter = player_.parryCounterTicks > 0;
+    if (counter) {
+        player_.parryCounterTicks = 0;
+    }
+    const int meleeDamage = player_.attackDamage + (counter ? kParryCounterDamageBonus : 0);
+
     auto [fx, fy] = DirectionDelta(player_.facing);
     const float fxf = static_cast<float>(fx);
     const float fyf = static_cast<float>(fy);
@@ -1297,10 +1351,10 @@ void World::PerformPlayerAttack() {
         enemy.lastHitAttackId = player_.attackSerial;
         float kdx = dist > 1e-4f ? dx : fxf;
         float kdy = dist > 1e-4f ? dy : fyf;
-        DamageEnemy(enemy, player_.attackDamage, kdx, kdy, kSwordKnockbackSpeed, kSwordHitstopTicks);
+        DamageEnemy(enemy, meleeDamage, kdx, kdy, kSwordKnockbackSpeed, kSwordHitstopTicks);
     }
 
-    if (player_.hp >= player_.maxHp && player_.maxHp > 0) {
+    if (counter || (player_.hp >= player_.maxHp && player_.maxHp > 0)) {
         ProjectileSpawnDesc beam;
         beam.faction = ProjectileFaction::Player;
         beam.kind = ProjectileKind::SwordBeam;
@@ -1310,10 +1364,11 @@ void World::PerformPlayerAttack() {
         beam.dirY = fyf;
         beam.speed = kPlayerBeamSpeed;
         beam.radius = kPlayerBeamRadius;
-        beam.damage = player_.attackDamage;
-        beam.maxDistance = kPlayerBeamMaxDistance;
+        beam.damage = meleeDamage;
+        beam.maxDistance = kPlayerBeamMaxDistance * (counter ? kParryCounterBeamRangeScale : 1.0f);
         beam.lifeTicks = 120;
         beam.ignorePlayerAttackId = player_.attackSerial;
+        beam.empowered = counter;
         if (!CollidesCircleWithMap(beam.x, beam.y, beam.radius, /*blockDoors=*/true)) {
             SpawnProjectile(beam);
             EmitSfx(SfxId::SwordBeam);
@@ -1386,7 +1441,7 @@ void World::UpdateProjectiles() {
                         DamageEnemy(enemy, proj.damage, proj.vx, proj.vy, kSwordKnockbackSpeed, kSwordHitstopTicks);
                         if (proj.reflected && enemy.kind == EnemyKind::CryptGuardian && !enemy.dead) {
                             enemy.stunTicks = std::max(enemy.stunTicks, kParryStunTicks);
-                            enemy.telegraph = false;
+                            enemy.telegraph = TelegraphKind::None;
                             enemy.hasMoveTarget = false;
                             enemy.chaseVx = 0.0f;
                             enemy.chaseVy = 0.0f;
@@ -1433,20 +1488,21 @@ void World::DamageEnemy(Enemy& enemy, int damage, float knockDirX, float knockDi
 }
 
 World::IncomingHitResult World::ResolvePlayerIncomingHit(Enemy* attacker, float shieldDirX, float shieldDirY,
-                                                         float knockDirX, float knockDirY, int damage) {
+                                                         float knockDirX, float knockDirY, int damage,
+                                                         bool unparryable) {
     if (player_.hp <= 0 || player_.IsRollInvuln()) {
         return IncomingHitResult::Ignored;
     }
 
     const bool frontal = IsFrontOfShield(shieldDirX, shieldDirY);
-    if (player_.parryTicks > 0 && frontal) {
+    if (!unparryable && player_.parryTicks > 0 && frontal) {
         OnParrySuccess();
         if (attacker && !attacker->dead) {
             float awayX = attacker->x - player_.x;
             float awayY = attacker->y - player_.y;
             ApplyEnemyKnockback(*attacker, awayX, awayY, kParryEnemyKnockbackSpeed);
             attacker->stunTicks = std::max(attacker->stunTicks, kParryStunTicks);
-            attacker->telegraph = false;
+            attacker->telegraph = TelegraphKind::None;
             attacker->hasMoveTarget = false;
             attacker->chaseVx = 0.0f;
             attacker->chaseVy = 0.0f;
@@ -1458,7 +1514,21 @@ World::IncomingHitResult World::ResolvePlayerIncomingHit(Enemy* attacker, float 
         return IncomingHitResult::Parried;
     }
 
-    if (player_.guarding && frontal) {
+    if (!unparryable && player_.guarding && frontal) {
+        player_.guardStamina = std::max(0, player_.guardStamina - 1);
+        player_.guardStaminaRegenTicks = kGuardStaminaRegenDelayTicks;
+        if (player_.guardStamina == 0) {
+            player_.guardBreakTicks = kGuardBreakStunTicks;
+            player_.guarding = false;
+            player_.parryTicks = 0;
+            player_.hp = std::max(0, player_.hp - kGuardBreakDamage);
+            player_.hurtFlashTicks = kHurtFlashTicks;
+            player_.invulnTicks = kPlayerInvulnTicks;
+            ApplyPlayerKnockback(knockDirX, knockDirY, kHurtKnockbackSpeed);
+            hitstopTicks_ = std::max(hitstopTicks_, kPlayerHurtHitstopTicks);
+            EmitSfx(SfxId::GuardBreak);
+            return IncomingHitResult::Hit;
+        }
         player_.guardFlashTicks = kGuardFlashTicks;
         ApplyPlayerKnockback(knockDirX, knockDirY, kGuardKnockbackSpeed);
         EmitSfx(SfxId::ShieldGuard);
@@ -1492,6 +1562,8 @@ void World::OnParrySuccess() {
     player_.parryDecayCount = 0;
     player_.parryRecoveryTicks = 0;
     player_.parryFlashTicks = kParryFlashTicks;
+    player_.guardStamina = std::min(player_.maxGuardStamina, player_.guardStamina + 1);
+    player_.parryCounterTicks = kParryCounterTicks;
     hitstopTicks_ = std::max(hitstopTicks_, kParryHitstopTicks);
     if (HasRelic(RelicId::VampiricFang) && player_.hp > 0) {
         player_.hp = std::min(player_.maxHp, player_.hp + 1);

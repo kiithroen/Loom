@@ -31,7 +31,7 @@ script SkeletonKnight : Mob
         {
             StopMove();
             Telegraph(0.65s);
-            MeleeAttack(_attackRange + 0.55, 2);
+            MeleeAttack(_attackRange + 0.55, 2, false);
             wait 0.6s;
             go Chase;
         }

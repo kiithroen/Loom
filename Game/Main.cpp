@@ -163,8 +163,10 @@ void DrawPlayerSprite(const game::SpriteAtlas& atlas, int px, int py, const game
         const float outerR = player.attackRange * kTileSize;
         const float innerR = std::max(4.0f, player.radius * kTileSize + 2.0f);
         constexpr int kArcSegments = 8;
-        Color arcColor = (player.hp >= player.maxHp && player.maxHp > 0) ? game::palette::kCyanMagic
-                                                                         : game::palette::kWhite;
+        Color arcColor = player.parryCounterTicks > 0
+                             ? game::palette::kGold
+                             : ((player.hp >= player.maxHp && player.maxHp > 0) ? game::palette::kCyanMagic
+                                                                                : game::palette::kWhite);
         for (int i = 0; i < kArcSegments; ++i) {
             float t0 = -halfArc + (2.0f * halfArc * static_cast<float>(i)) / static_cast<float>(kArcSegments);
             float t1 = -halfArc + (2.0f * halfArc * static_cast<float>(i + 1)) / static_cast<float>(kArcSegments);
@@ -186,6 +188,9 @@ void DrawPlayerSprite(const game::SpriteAtlas& atlas, int px, int py, const game
         }
     }
 
+    if (player.parryCounterTicks > 0 && player.hp > 0) {
+        DrawCircleLines(px, py, (player.radius + 0.16f) * kTileSize, Color{game::palette::kGold.r, game::palette::kGold.g, game::palette::kGold.b, 180});
+    }
     if (player.parryFlashTicks > 0) {
         float t = 1.0f - static_cast<float>(player.parryFlashTicks) / static_cast<float>(game::kParryFlashTicks);
         DrawCircleLines(px, py, (player.radius + 0.25f + t * 0.55f) * kTileSize, game::palette::kGold);
@@ -254,6 +259,20 @@ void DrawPlayerSprite(const game::SpriteAtlas& atlas, int px, int py, const game
             DrawRectangle(sx - 5, sy - 1, 10, 2, shieldCol);
         }
     }
+    if (player.hp > 0 && (player.guarding || player.guardStamina < player.maxGuardStamina || player.guardBreakTicks > 0)) {
+        const int totalW = player.maxGuardStamina * 4 - 1;
+        const int startX = px - totalW / 2;
+        const int pipY = py + 10;
+        for (int i = 0; i < player.maxGuardStamina; ++i) {
+            Color pipCol = game::palette::kSlateDark;
+            if (player.guardBreakTicks > 0) {
+                pipCol = (player.guardBreakTicks / 4) % 2 == 0 ? game::palette::kRed : game::palette::kCrimson;
+            } else if (i < player.guardStamina) {
+                pipCol = game::palette::kCyanMagic;
+            }
+            DrawRectangle(startX + i * 4, pipY, 3, 2, pipCol);
+        }
+    }
 }
 
 void DrawEnemySprite(const game::SpriteAtlas& atlas, const game::Enemy& enemy, std::string_view state,
@@ -261,8 +280,12 @@ void DrawEnemySprite(const game::SpriteAtlas& atlas, const game::Enemy& enemy, s
     int px = static_cast<int>(std::lround(enemy.x * kTileSize));
     int py = originY + static_cast<int>(std::lround(enemy.y * kTileSize));
 
-    if (enemy.telegraph && !enemy.dead) {
-        DrawCircleLines(px, py, (enemy.radius + 0.35f) * kTileSize, game::palette::kGold);
+    if (enemy.telegraph != game::TelegraphKind::None && !enemy.dead) {
+        Color tCol = (enemy.telegraph == game::TelegraphKind::Unparryable) ? game::palette::kRed : game::palette::kGold;
+        DrawCircleLines(px, py, (enemy.radius + 0.35f) * kTileSize, tCol);
+        if (enemy.telegraph == game::TelegraphKind::Unparryable) {
+            DrawText("!", px - 2, py - static_cast<int>(enemy.radius * kTileSize) - 16, 10, game::palette::kRed);
+        }
     }
 
     Color tint = WHITE;
@@ -296,7 +319,8 @@ void DrawEnemySprite(const game::SpriteAtlas& atlas, const game::Enemy& enemy, s
             col = 12;
         } else {
             int phaseBase = (enemy.phase >= 2) ? 6 : 0;
-            if (enemy.attackFlashTicks > 0 || enemy.telegraph || state == "Attack" || state == "HeavySlash") {
+            if (enemy.attackFlashTicks > 0 || enemy.telegraph != game::TelegraphKind::None || state == "Attack" ||
+                state == "HeavySlash") {
                 col = phaseBase + 4;
             } else if (moving && (tick / 10) % 2 == 1) {
                 col = phaseBase + 2;
@@ -318,7 +342,7 @@ void DrawEnemySprite(const game::SpriteAtlas& atlas, const game::Enemy& enemy, s
                 col = 6;
             } else {
                 int base = backView ? 3 : 0;
-                if (enemy.telegraph || state == "PrepareDash" || enemy.dashing) {
+                if (enemy.telegraph != game::TelegraphKind::None || state == "PrepareDash" || enemy.dashing) {
                     col = base + 2;
                 } else if ((moving || enemy.dashing) && (tick / 10) % 2 == 1) {
                     col = base + 1;
@@ -334,7 +358,7 @@ void DrawEnemySprite(const game::SpriteAtlas& atlas, const game::Enemy& enemy, s
                 col = 6;
             } else {
                 int base = backView ? 3 : 0;
-                if (enemy.telegraph || state == "Aim" || enemy.attackFlashTicks > 0) {
+                if (enemy.telegraph != game::TelegraphKind::None || state == "Aim" || enemy.attackFlashTicks > 0) {
                     col = base + 2;
                 } else if (moving && (tick / 10) % 2 == 1) {
                     col = base + 1;
@@ -352,7 +376,7 @@ void DrawEnemySprite(const game::SpriteAtlas& atlas, const game::Enemy& enemy, s
                 int base = backView ? 4 : 0;
                 if (enemy.attackFlashTicks > 0 || state == "HeavySlash") {
                     col = base + 3;
-                } else if (enemy.telegraph || state == "Attack" || state == "Stagger") {
+                } else if (enemy.telegraph != game::TelegraphKind::None || state == "Attack" || state == "Stagger") {
                     col = base + 2;
                 } else if (moving && (tick / 10) % 2 == 1) {
                     col = base + 1;
@@ -385,7 +409,7 @@ void DrawProjectileSprite(const game::SpriteAtlas& atlas, const game::Projectile
     float cy = static_cast<float>(originY) + proj.y * kTileSize;
     float angleDeg = std::atan2(proj.vy, proj.vx) * (180.0f / 3.14159265f);
     if (proj.kind == game::ProjectileKind::SwordBeam) {
-        atlas.DrawCellRotated(7, 7, cx, cy, angleDeg);
+        atlas.DrawCellRotated(7, 7, cx, cy, angleDeg, proj.empowered ? game::palette::kGold : WHITE);
         return;
     }
     atlas.DrawCellRotated(proj.reflected ? 6 : 5, 7, cx, cy, angleDeg);

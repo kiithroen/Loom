@@ -2,6 +2,10 @@
   "version": 1,
   "enums": [
     {
+      "name": "TelegraphKind",
+      "members": { "None": 0, "Normal": 1, "Unparryable": 2 }
+    },
+    {
       "name": "SpikeState",
       "members": { "Retracted": 0, "Warning": 1, "Active": 2 }
     }
@@ -669,7 +673,7 @@
     },
     {
       "name": "SetTelegraph",
-      "params": ["bool"],
+      "params": ["int"],
       "variadic": false,
       "returns": null,
       "waits": false,
@@ -679,7 +683,7 @@
     },
     {
       "name": "MeleeAttack",
-      "params": ["float", "int"],
+      "params": ["float", "int", "bool"],
       "variadic": false,
       "returns": null,
       "waits": false,
@@ -829,7 +833,7 @@
     },
     {
       "name": "WaitDash",
-      "params": ["vec2", "float", "int", "int"],
+      "params": ["vec2", "float", "int", "int", "bool"],
       "variadic": false,
       "returns": null,
       "waits": true,
