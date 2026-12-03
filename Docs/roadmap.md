@@ -6,6 +6,7 @@ Loom 스크립트 엔진과 raylib 기반 Pyxel 스타일 레트로 게임(PC·�
 
 - 웹(Emscripten)·안드로이드 터치 조작 점검 및 패키징
 - PC 개발용 인게임 디버그 UI(Dear ImGui + rlImGui) 구현([`debug_ui.md`](debug_ui.md))
+- 2계층 프레임워크 모듈화 및 횡스크롤 샘플 추가([`sample_sideview.md`](sample_sideview.md))
 
 ## 참고
 
