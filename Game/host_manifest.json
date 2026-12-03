@@ -874,6 +874,86 @@
       "formatParam": -1
     },
     {
+      "name": "MaxFloors",
+      "params": [],
+      "variadic": false,
+      "returns": "int",
+      "waits": false,
+      "property": false,
+      "objectMember": false,
+      "formatParam": -1
+    },
+    {
+      "name": "RoomCenter",
+      "params": [],
+      "variadic": false,
+      "returns": "vec2",
+      "waits": false,
+      "property": false,
+      "objectMember": false,
+      "formatParam": -1
+    },
+    {
+      "name": "WasRoomDamaged",
+      "params": [],
+      "variadic": false,
+      "returns": "bool",
+      "waits": false,
+      "property": false,
+      "objectMember": false,
+      "formatParam": -1
+    },
+    {
+      "name": "OpenFloorStairs",
+      "params": [],
+      "variadic": false,
+      "returns": null,
+      "waits": false,
+      "property": false,
+      "objectMember": false,
+      "formatParam": -1
+    },
+    {
+      "name": "SpawnSkillReward",
+      "params": [],
+      "variadic": false,
+      "returns": null,
+      "waits": false,
+      "property": false,
+      "objectMember": false,
+      "formatParam": -1
+    },
+    {
+      "name": "SpawnRelicChoice",
+      "params": ["int"],
+      "variadic": false,
+      "returns": null,
+      "waits": false,
+      "property": false,
+      "objectMember": false,
+      "formatParam": -1
+    },
+    {
+      "name": "TriggerVictory",
+      "params": [],
+      "variadic": false,
+      "returns": null,
+      "waits": false,
+      "property": false,
+      "objectMember": false,
+      "formatParam": -1
+    },
+    {
+      "name": "RestoreGuardStamina",
+      "params": ["int"],
+      "variadic": false,
+      "returns": null,
+      "waits": false,
+      "property": false,
+      "objectMember": false,
+      "formatParam": -1
+    },
+    {
       "name": "FireRing",
       "params": ["int", "float", "int", "float"],
       "variadic": false,

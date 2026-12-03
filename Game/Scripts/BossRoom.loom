@@ -1,4 +1,4 @@
-// 보스 방 진입 시 문을 잠그고 보스를 스폰한 뒤 처치 시 층 클리어를 알린다
+// 보스 방 진입 시 문을 잠그고 층별 보스를 스폰한 뒤 처치 시 계단·보상·승리를 처리한다
 script BossRoom
 {
     initial state Intro
@@ -7,12 +7,26 @@ script BossRoom
         {
             LockDoors();
             wait 0.3s;
-            SpawnRoomBoss();
+            string bossId = "CryptGuardian";
+            int floor = FloorNumber();
+            if (floor == 2)
+            {
+                bossId = "MireHydra";
+            }
+            else if (floor >= 3)
+            {
+                bossId = "AbyssalLord";
+            }
+            int count = RoomBossSpawnCount();
+            for (int i = 0; i < count; i++)
+            {
+                SpawnEnemy(bossId, RoomBossSpawnPos(i));
+            }
             go Active;
         }
     }
 
-    // 보스 처치 후 문을 열고 층 클리어 상태로 전환한다
+    // 보스 처치 후 문을 열고 다음 층 계단·보상 또는 최종 승리를 처리한다
     state Active
     {
         enter
@@ -20,7 +34,18 @@ script BossRoom
             wait until AliveEnemyCount() == 0;
             wait 0.4s;
             UnlockDoors();
-            MarkFloorCleared();
+            if (FloorNumber() >= MaxFloors())
+            {
+                TriggerVictory();
+            }
+            else
+            {
+                OpenFloorStairs();
+                vec2 center = RoomCenter();
+                SpawnHeart(center);
+                SpawnHeart(center);
+                SpawnSkillReward();
+            }
             go Cleared;
         }
     }

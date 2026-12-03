@@ -572,14 +572,21 @@ void World::AdvanceToNextFloor() {
     EnterCurrentRoom();
 }
 
-void World::OnBossFloorCleared() {
-    if (floorNumber_ >= kMaxFloors) {
+void World::TriggerVictory() {
+    if (runState_ == RunState::Playing) {
         runState_ = RunState::Victory;
         runEndTicks_ = 0;
         EmitSfx(SfxId::Victory);
-        return;
     }
+}
 
+void World::RestoreGuardStamina(int amount) {
+    if (amount > 0) {
+        player_.guardStamina = std::min(player_.maxGuardStamina, player_.guardStamina + amount);
+    }
+}
+
+void World::OpenFloorStairs() {
     const DungeonRoom& room = CurrentRoom();
     auto isClearFloor = [&](int tx, int ty) {
         if (tx <= 1 || tx >= room.width - 2 || ty <= 1 || ty >= room.height - 2) {
@@ -604,31 +611,84 @@ void World::OnBossFloorCleared() {
         }
     }
     stairs_ = {currentRoomIndex_, stairsTx, stairsTy, true};
+    logs_.push_back("Floor cleared! Stairs opened.");
+}
 
-    // 회복 하트 2개
-    heartPickups_.push_back({currentRoomIndex_, static_cast<float>(stairsTx) - 1.0f + 0.5f,
-                             static_cast<float>(stairsTy) + 1.5f, false});
-    heartPickups_.push_back({currentRoomIndex_, static_cast<float>(stairsTx) + 1.0f + 0.5f,
-                             static_cast<float>(stairsTy) + 1.5f, false});
-
-    // 현재 스킬과 다른 액티브 스킬 받침대 1개
+void World::SpawnSkillReward() {
+    const DungeonRoom& room = CurrentRoom();
     std::vector<std::string> candidates;
     for (const SkillDef& s : data_.skills) {
         if (s.id != player_.equippedSkillId) {
             candidates.push_back(s.id);
         }
     }
-    if (!candidates.empty()) {
-        size_t idx = static_cast<size_t>((seed_ + static_cast<uint64_t>(floorNumber_)) % candidates.size());
-        int pedTx = std::clamp(stairsTx - 2, 2, room.width - 3);
-        int pedTy = stairsTy;
-        if (!isClearFloor(pedTx, pedTy)) {
-            pedTx = stairsTx;
-            pedTy = std::clamp(stairsTy + 1, 2, room.height - 3);
-        }
-        skillPedestals_.push_back({currentRoomIndex_, pedTx, pedTy, candidates[idx], false});
+    if (candidates.empty()) {
+        return;
     }
-    logs_.push_back("Floor cleared! Stairs opened.");
+    size_t idx = static_cast<size_t>((seed_ + static_cast<uint64_t>(floorNumber_)) % candidates.size());
+    int baseTx = stairs_.active ? stairs_.tx : (room.width / 2);
+    int baseTy = stairs_.active ? stairs_.ty : (room.height / 2 - 1);
+    int pedTx = std::clamp(baseTx - 2, 2, room.width - 3);
+    int pedTy = baseTy;
+    TileKind t = room.TileAt(pedTx, pedTy);
+    if (t != TileKind::Floor && t != TileKind::Water) {
+        pedTx = baseTx;
+        pedTy = std::clamp(baseTy + 1, 2, room.height - 3);
+    }
+    skillPedestals_.push_back({currentRoomIndex_, pedTx, pedTy, candidates[idx], false});
+}
+
+void World::SpawnRelicChoice(int count) {
+    if (currentRoomIndex_ < 0 || static_cast<size_t>(currentRoomIndex_) >= floor_.rooms.size() || count <= 0) {
+        return;
+    }
+    DungeonRoom& room = floor_.rooms[static_cast<size_t>(currentRoomIndex_)];
+    std::vector<std::string> pool;
+    for (const RelicDef& r : data_.relics) {
+        if (!HasRelic(r.id)) {
+            pool.push_back(r.id);
+        }
+    }
+    if (pool.size() < static_cast<size_t>(count)) {
+        for (const RelicDef& r : data_.relics) {
+            if (std::find(pool.begin(), pool.end(), r.id) == pool.end()) {
+                pool.push_back(r.id);
+            }
+        }
+    }
+    if (pool.empty()) {
+        return;
+    }
+    uint64_t state = seed_ ^ (static_cast<uint64_t>(room.index + 17) * 0x9E3779B97F4A7C15ULL);
+    for (size_t i = pool.size() - 1; i > 0; --i) {
+        state += 0x9E3779B97F4A7C15ULL;
+        uint64_t z = state;
+        z = (z ^ (z >> 30)) * 0xBF58476D1CE4E5B9ULL;
+        z = (z ^ (z >> 27)) * 0x94D049BB133111EBULL;
+        z ^= (z >> 31);
+        size_t j = static_cast<size_t>(z % (i + 1));
+        std::swap(pool[i], pool[j]);
+    }
+    for (int i = 0; i < count; ++i) {
+        int tx = std::clamp(room.width / 2 - 2 + i * 3, 2, room.width - 3);
+        int ty = room.height / 2;
+        room.pedestals.push_back({tx, ty});
+        pedestals_.push_back({room.index, tx, ty, pool[static_cast<size_t>(i) % pool.size()], false});
+    }
+    EmitSfx(SfxId::RelicPickup);
+}
+
+void World::OnBossFloorCleared() {
+    if (floorNumber_ >= kMaxFloors) {
+        TriggerVictory();
+        return;
+    }
+    OpenFloorStairs();
+    heartPickups_.push_back({currentRoomIndex_, static_cast<float>(stairs_.tx) - 1.0f + 0.5f,
+                             static_cast<float>(stairs_.ty) + 1.5f, false});
+    heartPickups_.push_back({currentRoomIndex_, static_cast<float>(stairs_.tx) + 1.0f + 0.5f,
+                             static_cast<float>(stairs_.ty) + 1.5f, false});
+    SpawnSkillReward();
 }
 
 void World::SetPlayerPosition(float x, float y) {

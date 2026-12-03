@@ -308,9 +308,12 @@ void World::OnParrySuccess() {
     player_.parryDecayCount = 0;
     player_.parryRecoveryTicks = 0;
     player_.parryFlashTicks = kParryFlashTicks;
-    player_.guardStamina = std::min(player_.maxGuardStamina, player_.guardStamina + 1);
-    player_.parryCounterTicks = kParryCounterTicks;
     hitstopTicks_ = std::max(hitstopTicks_, data_.combat.parryHitstopTicks);
+    NotifyGameMode("Parry");
+    if (gameModeInstance_ < 0) {
+        RestoreGuardStamina(1);
+        player_.parryCounterTicks = data_.combat.parryCounterTicks;
+    }
     NotifyRelics("Parry");
 }
 

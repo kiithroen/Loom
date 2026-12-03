@@ -1,4 +1,4 @@
-// 전투 방 진입 시 문을 잠그고 적을 스폰한 뒤 전멸 시 문을 연다
+// 전투 방 진입 시 문을 잠그고 적을 스폰한 뒤 전멸 시 문을 열고 보상을 생성한다
 script CombatRoom
 {
     initial state Intro
@@ -12,7 +12,7 @@ script CombatRoom
         }
     }
 
-    // 모든 적이 처치될 때까지 대기한 뒤 문을 해제한다
+    // 모든 적이 처치될 때까지 대기한 뒤 문을 해제하고 보상을 생성한다
     state Active
     {
         enter
@@ -20,7 +20,14 @@ script CombatRoom
             wait until AliveEnemyCount() == 0;
             wait 0.2s;
             UnlockDoors();
-            SpawnRoomReward();
+            if (IsRewardRoom())
+            {
+                SpawnRelicChoice(2);
+            }
+            else if (!WasRoomDamaged() || RandomChance(0.5))
+            {
+                SpawnHeart(RoomCenter());
+            }
             go Cleared;
         }
     }

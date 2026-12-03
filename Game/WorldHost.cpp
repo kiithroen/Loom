@@ -490,6 +490,17 @@ void World::RegisterHost() {
     });
 
     host.Bind("FloorNumber", [this]() -> int64_t { return floorNumber_; });
+    host.Bind("MaxFloors", []() -> int64_t { return kMaxFloors; });
+    host.Bind("RoomCenter", [this]() -> loom::Vec2 {
+        const DungeonRoom& room = CurrentRoom();
+        return {static_cast<float>(room.width) * 0.5f, static_cast<float>(room.height) * 0.5f};
+    });
+    host.Bind("WasRoomDamaged", [this]() -> bool { return roomDamaged_; });
+    host.Bind("OpenFloorStairs", [this]() { OpenFloorStairs(); });
+    host.Bind("SpawnSkillReward", [this]() { SpawnSkillReward(); });
+    host.Bind("SpawnRelicChoice", [this](int64_t count) { SpawnRelicChoice(static_cast<int>(count)); });
+    host.Bind("TriggerVictory", [this]() { TriggerVictory(); });
+    host.Bind("RestoreGuardStamina", [this](int64_t amount) { RestoreGuardStamina(static_cast<int>(amount)); });
 
     host.Bind("FireRing",
               [this](loom::HostSelf self, int64_t count, double speed, int64_t damage, double angleOffsetDeg) {

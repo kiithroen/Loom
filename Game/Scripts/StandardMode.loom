@@ -19,6 +19,12 @@ script StandardMode
         {
         }
 
+        on Parry
+        {
+            RestoreGuardStamina(1);
+            GrantParryCounter();
+        }
+
         on PlayerAttack
         {
             if (LastAttackWasCounter())

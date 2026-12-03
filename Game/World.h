@@ -438,6 +438,11 @@ private:
     bool TryUseStairs();
     void AdvanceToNextFloor();
     void OnBossFloorCleared();
+    void OpenFloorStairs();
+    void SpawnSkillReward();
+    void SpawnRelicChoice(int count);
+    void TriggerVictory();
+    void RestoreGuardStamina(int amount);
     void UpdateHazardTiles();
     void ApplyCurrentRoomSpawn();
     void SpawnGameMode();
