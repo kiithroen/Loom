@@ -2,10 +2,6 @@
 
 Loom 스크립트 엔진과 raylib 기반 Pyxel 스타일 레트로 게임(PC·웹·안드로이드) 출시를 목표로 한다([`architecture.md`](architecture.md), [`game.md`](game.md)).
 
-## 스크립트 엔진 남은 일
-
-- 웹 빌드에서 `kMaxNestedTracks` 단까지 겹친 defer·watch 조건이 Emscripten 기본 스택 안에 드는지 확인한다. PC Debug 빌드에서만 돌려 봤다
-
 ## 2단계: 아트·오디오·도구 (다음 작업)
 
 - 칩튠 효과음·BGM 추가
