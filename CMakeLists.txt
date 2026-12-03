@@ -78,7 +78,7 @@ if(LOOM_BUILD_GAME OR LOOM_BUILD_TESTS)
     target_link_libraries(loom_runtime PUBLIC loom_core PRIVATE loom_project_options)
 
     # 헤드리스 게임 시뮬레이션. raylib 창과 테스트 러너가 같이 쓴다
-    add_library(loom_game_sim STATIC Game/Dungeon.cpp Game/World.cpp)
+    add_library(loom_game_sim STATIC Game/Dungeon.cpp Game/GameData.cpp Game/World.cpp)
     target_include_directories(loom_game_sim PUBLIC Game)
     target_link_libraries(loom_game_sim PUBLIC loom_runtime PRIVATE loom_project_options)
 endif()
@@ -119,6 +119,7 @@ if(LOOM_BUILD_GAME)
             "--shell-file" "${CMAKE_CURRENT_SOURCE_DIR}/Web/shell.html"
             "--preload-file" "${CMAKE_CURRENT_SOURCE_DIR}/Game/Scripts@/Scripts"
             "--preload-file" "${CMAKE_CURRENT_SOURCE_DIR}/Game/Rooms@/Rooms"
+            "--preload-file" "${CMAKE_CURRENT_SOURCE_DIR}/Game/Data@/Data"
             "--preload-file" "${CMAKE_CURRENT_SOURCE_DIR}/Game/Assets@/Assets"
         )
     else()

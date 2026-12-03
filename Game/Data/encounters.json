@@ -1,0 +1,8 @@
+[
+  { "tier": "early", "slots": 2, "variants": [["Slime", "Slime"], ["Slime", "SkeletonArcher"]] },
+  { "tier": "early", "slots": 3, "variants": [["Slime", "Slime", "SkeletonArcher"]] },
+  { "tier": "mid", "slots": 2, "variants": [["SkeletonKnight", "SkeletonArcher"], ["Slime", "SkeletonKnight"]] },
+  { "tier": "mid", "slots": 3, "variants": [["Slime", "SkeletonArcher", "SkeletonKnight"], ["Slime", "Slime", "SkeletonKnight"]] },
+  { "tier": "deep", "slots": 2, "variants": [["SkeletonKnight", "SkeletonArcher"], ["SkeletonKnight", "SkeletonKnight"]] },
+  { "tier": "deep", "slots": 3, "variants": [["SkeletonKnight", "SkeletonArcher", "SkeletonArcher"], ["SkeletonKnight", "SkeletonKnight", "SkeletonArcher"]] }
+]

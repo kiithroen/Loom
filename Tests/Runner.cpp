@@ -3440,6 +3440,149 @@ static bool TestGameEncounterAndCoop(std::string& reason) {
     return true;
 }
 
+static bool TestGameDataDriven(std::string& reason) {
+    game::World world;
+    std::string err;
+    if (!world.LoadRooms(std::filesystem::path(LOOM_GAME_DIR) / "Rooms", err)) {
+        reason = "LoadRooms 실패: " + err;
+        return false;
+    }
+    if (!world.LoadData(std::filesystem::path(LOOM_GAME_DIR) / "Data", err)) {
+        reason = "LoadData 실패: " + err;
+        return false;
+    }
+    const game::EnemyDef* slime = world.FindEnemyDef("Slime");
+    if (!slime || slime->hp != 3 || std::abs(slime->radius - 0.34f) > 1e-3f) {
+        reason = "Slime 기본 데이터 불일치";
+        return false;
+    }
+
+    // 잘못된 JSON 사본은 거부되고 기존 데이터가 유지되어야 한다
+    std::array<game::GameDataUnit, 1> badUnits = {{
+        {"enemies.json", R"([{"id":"Bad","script":"Enemy","hp":-5,"radius":0.3,"spriteStyle":"generic"}])"},
+    }};
+    if (world.LoadDataUnits(badUnits, err)) {
+        reason = "음수 hp JSON 이 통과됨";
+        return false;
+    }
+    if (!world.FindEnemyDef("Slime")) {
+        reason = "실패한 LoadDataUnits 뒤 기존 데이터가 유실됨";
+        return false;
+    }
+
+    // 커스텀 적 정의 + 스크립트에서 SpawnEnemy 호출 검증
+    std::array<game::GameDataUnit, 1> customUnits = {{
+        {"enemies.json", R"([{"id":"TestGolem","script":"Enemy","hp":9,"radius":0.52,"isBoss":false,"spriteRow":2,"spriteStyle":"generic"}])"},
+    }};
+    if (!world.LoadDataUnits(customUnits, err)) {
+        reason = "커스텀 LoadDataUnits 실패: " + err;
+        return false;
+    }
+    const char* src = R"(
+        script Enemy {
+            initial state Idle {
+                enter { wait 10; }
+            }
+        }
+        script TestSpawner {
+            initial state Run {
+                enter {
+                    SpawnEnemy("TestGolem", vec2(8.0, 5.0));
+                }
+            }
+        }
+    )";
+    if (!world.LoadSource(src, err)) {
+        reason = "LoadSource 실패: " + err;
+        return false;
+    }
+    world.SetGameMode("TestSpawner");
+    world.NewRun(1);
+    world.Step({});
+    if (world.Enemies().size() != 1) {
+        reason = "TestGolem 스폰 실패";
+        return false;
+    }
+    const game::Enemy& e = world.EnemyState(0);
+    if (e.defId != "TestGolem" || e.hp != 9 || std::abs(e.radius - 0.52f) > 1e-3f) {
+        reason = "TestGolem 스탯이 JSON 정의와 다름";
+        return false;
+    }
+    return true;
+}
+
+static bool TestGameModeScript(std::string& reason) {
+    game::World world;
+    std::string err;
+    if (!world.LoadRooms(std::filesystem::path(LOOM_GAME_DIR) / "Rooms", err)) {
+        reason = "LoadRooms 실패: " + err;
+        return false;
+    }
+    const char* src = R"(
+        script Enemy {
+            initial state Idle {
+                on Died {
+                    SetDead();
+                }
+            }
+        }
+        script CustomMode {
+            int _roomsEntered = 0;
+            int _enemiesDied = 0;
+            initial state Active {
+                enter {
+                    SetPlayerStats(7, 7, 2, 6.0);
+                    GrantRelicById("KeenEdge");
+                }
+                on RoomEntered {
+                    _roomsEntered = _roomsEntered + 1;
+                    if (RoomKindCurrent() == RoomKind.Start) {
+                        SpawnEnemy("Slime", vec2(10.0, 4.0));
+                    }
+                }
+                on EnemyDied {
+                    _enemiesDied = _enemiesDied + 1;
+                    Log("mode_died={0}", _enemiesDied);
+                }
+            }
+        }
+    )";
+    if (!world.LoadSource(src, err)) {
+        reason = "LoadSource 실패: " + err;
+        return false;
+    }
+    world.SetGameMode("CustomMode");
+    world.NewRun(1);
+    world.Step({});
+    if (world.PlayerState().maxHp != 7 || world.PlayerState().attackDamage != 3 || !world.HasRelic(game::RelicId::KeenEdge)) {
+        reason = "CustomMode 초기 플레이어 스탯/유물 적용 실패";
+        return false;
+    }
+    if (world.Enemies().size() != 1) {
+        reason = "CustomMode RoomEntered 스폰 실패";
+        return false;
+    }
+    // 적 처치 시 EnemyDied 이벤트가 CustomMode 에 전달되는지 확인
+    world.SetPlayerPosition(10.0f, 3.2f);
+    game::Input atk{};
+    atk.attack = true;
+    for (int i = 0; i < 12; ++i) {
+        world.Step(i == 0 ? atk : game::Input{});
+    }
+    bool foundModeLog = false;
+    for (const std::string& l : world.Logs()) {
+        if (l == "mode_died=1") {
+            foundModeLog = true;
+            break;
+        }
+    }
+    if (!foundModeLog) {
+        reason = "CustomMode EnemyDied 이벤트 미전달";
+        return false;
+    }
+    return true;
+}
+
 static bool TestGameEnemyPathfinding(std::string& reason) {
     game::World world;
     std::string err;
@@ -5290,6 +5433,20 @@ script S {
         passed++;
     } else {
         std::printf("FAIL   Game/enemy_pathfinding (%s)\n", gameReason.c_str());
+        failed++;
+    }
+    if (TestGameDataDriven(gameReason)) {
+        std::printf("PASS   Game/data_driven\n");
+        passed++;
+    } else {
+        std::printf("FAIL   Game/data_driven (%s)\n", gameReason.c_str());
+        failed++;
+    }
+    if (TestGameModeScript(gameReason)) {
+        std::printf("PASS   Game/game_mode_script\n");
+        passed++;
+    } else {
+        std::printf("FAIL   Game/game_mode_script (%s)\n", gameReason.c_str());
         failed++;
     }
     std::printf("\n%d 통과, %d 실패\n", passed, failed);

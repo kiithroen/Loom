@@ -268,6 +268,7 @@ void World::RegisterHost() {
         if (!enemy) {
             return;
         }
+        const bool wasDead = enemy->dead;
         enemy->dead = true;
         enemy->telegraph = TelegraphKind::None;
         enemy->stunTicks = 0;
@@ -281,6 +282,9 @@ void World::RegisterHost() {
         enemy->knockbackVx = 0.0f;
         enemy->knockbackVy = 0.0f;
         enemy->knockbackTicks = 0;
+        if (!wasDead) {
+            NotifyGameMode("EnemyDied");
+        }
     });
 
     host.Enum("SpikeState", {
@@ -316,11 +320,15 @@ void World::RegisterHost() {
     host.Bind("UnlockDoors", [this]() {
         if (currentRoomIndex_ >= 0 && static_cast<size_t>(currentRoomIndex_) < floor_.rooms.size()) {
             DungeonRoom& room = floor_.rooms[static_cast<size_t>(currentRoomIndex_)];
+            const bool wasCleared = room.cleared;
             if (room.doorsLocked) {
                 EmitSfx(SfxId::DoorUnlock);
             }
             room.doorsLocked = false;
             room.cleared = true;
+            if (!wasCleared) {
+                NotifyGameMode("RoomCleared");
+            }
         }
     });
 
@@ -335,67 +343,22 @@ void World::RegisterHost() {
         const uint64_t variant = (seed_ + static_cast<uint64_t>(currentRoomIndex_) * 7ULL) % 2ULL;
         const size_t count = room.enemySpawns.size();
         const bool isDeep = room.depth >= 3 || room.rewardCombat;
-
-        auto pickKind = [&](size_t i) -> std::pair<const char*, int> {
-            auto entry = [](const char* name) -> std::pair<const char*, int> {
-                if (std::string_view(name) == "SkeletonKnight") return {"SkeletonKnight", 5};
-                if (std::string_view(name) == "SkeletonArcher") return {"SkeletonArcher", 3};
-                return {"Slime", 3};
-            };
-            if (room.depth <= 1) {
-                if (count <= 2) {
-                    static constexpr std::array<std::array<const char*, 2>, 2> kEarly2 = {{
-                        {{"Slime", "Slime"}},
-                        {{"Slime", "SkeletonArcher"}},
-                    }};
-                    return entry(kEarly2[variant][std::min<size_t>(i, 1)]);
-                }
-                static constexpr std::array<const char*, 3> kEarly3 = {"Slime", "Slime", "SkeletonArcher"};
-                return entry(kEarly3[std::min<size_t>(i, 2)]);
-            }
-            if (!isDeep) {
-                if (count <= 2) {
-                    static constexpr std::array<std::array<const char*, 2>, 2> kMid2 = {{
-                        {{"SkeletonKnight", "SkeletonArcher"}},
-                        {{"Slime", "SkeletonKnight"}},
-                    }};
-                    return entry(kMid2[variant][std::min<size_t>(i, 1)]);
-                }
-                static constexpr std::array<std::array<const char*, 3>, 2> kMid3 = {{
-                    {{"Slime", "SkeletonArcher", "SkeletonKnight"}},
-                    {{"Slime", "Slime", "SkeletonKnight"}},
-                }};
-                return entry(kMid3[variant][std::min<size_t>(i, 2)]);
-            }
-            if (count <= 2) {
-                static constexpr std::array<std::array<const char*, 2>, 2> kDeep2 = {{
-                    {{"SkeletonKnight", "SkeletonArcher"}},
-                    {{"SkeletonKnight", "SkeletonKnight"}},
-                }};
-                return entry(kDeep2[variant][std::min<size_t>(i, 1)]);
-            }
-            static constexpr std::array<std::array<const char*, 3>, 2> kDeep3 = {{
-                {{"SkeletonKnight", "SkeletonArcher", "SkeletonArcher"}},
-                {{"SkeletonKnight", "SkeletonKnight", "SkeletonArcher"}},
-            }};
-            return entry(kDeep3[variant][std::min<size_t>(i, 2)]);
-        };
+        std::string_view tier = (room.depth <= 1) ? "early" : (isDeep ? "deep" : "mid");
+        std::vector<std::string> chosen = data_.PickEncounter(tier, count, variant);
 
         std::vector<int> knightIndices;
         std::vector<int> archerIndices;
         for (size_t i = 0; i < count; ++i) {
             const TileCoord& pos = room.enemySpawns[i];
-            auto [kindName, hp] = pickKind(i);
-            std::string scriptName = HasScript(kindName) ? kindName : "Enemy";
+            const std::string& defId = chosen[i];
             EnemySpawnDesc desc;
-            desc.scriptName = std::move(scriptName);
+            desc.defId = defId;
             desc.x = static_cast<float>(pos.x) + 0.5f;
             desc.y = static_cast<float>(pos.y) + 0.5f;
-            desc.hp = hp;
             int idx = SpawnEnemy(desc);
-            if (std::string_view(kindName) == "SkeletonKnight") {
+            if (defId == "SkeletonKnight") {
                 knightIndices.push_back(idx);
-            } else if (std::string_view(kindName) == "SkeletonArcher") {
+            } else if (defId == "SkeletonArcher") {
                 archerIndices.push_back(idx);
             }
         }
@@ -495,22 +458,19 @@ void World::RegisterHost() {
             return;
         }
         const DungeonRoom& room = floor_.rooms[static_cast<size_t>(currentRoomIndex_)];
-        std::string scriptName = HasScript("CryptGuardian") ? "CryptGuardian" : "Enemy";
         if (room.bossSpawns.empty()) {
             EnemySpawnDesc desc;
-            desc.scriptName = std::move(scriptName);
+            desc.defId = "CryptGuardian";
             desc.x = static_cast<float>(kRoomWidth) * 0.5f;
             desc.y = static_cast<float>(kRoomHeight) * 0.35f;
-            desc.hp = kBossMaxHp;
             SpawnEnemy(desc);
             return;
         }
         for (const TileCoord& pos : room.bossSpawns) {
             EnemySpawnDesc desc;
-            desc.scriptName = scriptName;
+            desc.defId = "CryptGuardian";
             desc.x = static_cast<float>(pos.x) + 0.5f;
             desc.y = static_cast<float>(pos.y) + 0.5f;
-            desc.hp = kBossMaxHp;
             SpawnEnemy(desc);
         }
     });
@@ -570,6 +530,112 @@ void World::RegisterHost() {
             runEndTicks_ = 0;
             logs_.push_back("Floor 1 cleared!");
             EmitSfx(SfxId::Victory);
+        }
+    });
+
+    static_assert(static_cast<int>(RoomType::Start) == 0);
+    static_assert(static_cast<int>(RoomType::Combat) == 1);
+    static_assert(static_cast<int>(RoomType::Treasure) == 2);
+    static_assert(static_cast<int>(RoomType::Boss) == 3);
+    host.Enum("RoomKind", {{"Start", 0}, {"Combat", 1}, {"Treasure", 2}, {"Boss", 3}});
+
+    host.Bind("SpawnEnemy", [this](std::string_view id, loom::Vec2 pos) -> loom::ObjectHandle {
+        if (!data_.FindEnemy(id)) {
+            return loom::ObjectHandle::Null();
+        }
+        EnemySpawnDesc desc;
+        desc.defId = std::string(id);
+        desc.x = pos.x;
+        desc.y = pos.y;
+        int idx = SpawnEnemy(desc);
+        return idx >= 0 ? EnemyHandle(static_cast<size_t>(idx)) : loom::ObjectHandle::Null();
+    });
+
+    host.Bind("RoomKindCurrent", [this]() -> int64_t {
+        if (currentRoomIndex_ < 0 || static_cast<size_t>(currentRoomIndex_) >= floor_.rooms.size()) {
+            return 0;
+        }
+        return static_cast<int64_t>(floor_.rooms[static_cast<size_t>(currentRoomIndex_)].type);
+    });
+
+    host.Bind("RoomDepth", [this]() -> int64_t {
+        if (currentRoomIndex_ < 0 || static_cast<size_t>(currentRoomIndex_) >= floor_.rooms.size()) {
+            return 0;
+        }
+        return static_cast<int64_t>(floor_.rooms[static_cast<size_t>(currentRoomIndex_)].depth);
+    });
+
+    host.Bind("IsRewardRoom", [this]() -> bool {
+        if (currentRoomIndex_ < 0 || static_cast<size_t>(currentRoomIndex_) >= floor_.rooms.size()) {
+            return false;
+        }
+        return floor_.rooms[static_cast<size_t>(currentRoomIndex_)].rewardCombat;
+    });
+
+    host.Bind("RoomSpawnCount", [this]() -> int64_t {
+        if (currentRoomIndex_ < 0 || static_cast<size_t>(currentRoomIndex_) >= floor_.rooms.size()) {
+            return 0;
+        }
+        return static_cast<int64_t>(floor_.rooms[static_cast<size_t>(currentRoomIndex_)].enemySpawns.size());
+    });
+
+    host.Bind("RoomSpawnPos", [this](int64_t index) -> loom::Vec2 {
+        if (currentRoomIndex_ < 0 || static_cast<size_t>(currentRoomIndex_) >= floor_.rooms.size()) {
+            return {static_cast<float>(kRoomWidth) * 0.5f, static_cast<float>(kRoomHeight) * 0.5f};
+        }
+        const auto& spawns = floor_.rooms[static_cast<size_t>(currentRoomIndex_)].enemySpawns;
+        if (index < 0 || static_cast<size_t>(index) >= spawns.size()) {
+            return {static_cast<float>(kRoomWidth) * 0.5f, static_cast<float>(kRoomHeight) * 0.5f};
+        }
+        const TileCoord& c = spawns[static_cast<size_t>(index)];
+        return {static_cast<float>(c.x) + 0.5f, static_cast<float>(c.y) + 0.5f};
+    });
+
+    host.Bind("RoomBossSpawnCount", [this]() -> int64_t {
+        if (currentRoomIndex_ < 0 || static_cast<size_t>(currentRoomIndex_) >= floor_.rooms.size()) {
+            return 0;
+        }
+        return static_cast<int64_t>(floor_.rooms[static_cast<size_t>(currentRoomIndex_)].bossSpawns.size());
+    });
+
+    host.Bind("RoomBossSpawnPos", [this](int64_t index) -> loom::Vec2 {
+        if (currentRoomIndex_ < 0 || static_cast<size_t>(currentRoomIndex_) >= floor_.rooms.size()) {
+            return {static_cast<float>(kRoomWidth) * 0.5f, static_cast<float>(kRoomHeight) * 0.35f};
+        }
+        const auto& spawns = floor_.rooms[static_cast<size_t>(currentRoomIndex_)].bossSpawns;
+        if (index < 0 || static_cast<size_t>(index) >= spawns.size()) {
+            return {static_cast<float>(kRoomWidth) * 0.5f, static_cast<float>(kRoomHeight) * 0.35f};
+        }
+        const TileCoord& c = spawns[static_cast<size_t>(index)];
+        return {static_cast<float>(c.x) + 0.5f, static_cast<float>(c.y) + 0.5f};
+    });
+
+    host.Bind("SetPlayerStats", [this](int64_t maxHp, int64_t hp, int64_t attackDamage, double speed) {
+        if (maxHp > 0) {
+            player_.maxHp = static_cast<int>(maxHp);
+        }
+        if (hp > 0) {
+            player_.hp = std::min(player_.maxHp, static_cast<int>(hp));
+        }
+        if (attackDamage > 0) {
+            player_.attackDamage = static_cast<int>(attackDamage);
+        }
+        if (speed > 0.0) {
+            player_.speed = static_cast<float>(speed);
+        }
+    });
+
+    host.Bind("GrantRelicById", [this](std::string_view id) -> bool {
+        const RelicDef* def = data_.FindRelicById(id);
+        if (!def || def->relicId == RelicId::None) {
+            return false;
+        }
+        return GrantRelic(def->relicId);
+    });
+
+    host.Bind("SpawnHeart", [this](loom::Vec2 pos) {
+        if (currentRoomIndex_ >= 0 && static_cast<size_t>(currentRoomIndex_) < floor_.rooms.size()) {
+            heartPickups_.push_back({currentRoomIndex_, pos.x, pos.y, false});
         }
     });
 
@@ -714,11 +780,57 @@ bool World::HasScript(std::string_view name) const {
     return mod && mod->FindScript(name) >= 0;
 }
 
+bool World::LoadData(const std::filesystem::path& dir, std::string& error) {
+    GameData next = GameData::BuiltinDefaults();
+    if (!next.LoadDirectory(dir, error)) {
+        return false;
+    }
+    data_ = std::move(next);
+    return true;
+}
+
+bool World::LoadDataUnits(std::span<const GameDataUnit> units, std::string& error) {
+    GameData next = GameData::BuiltinDefaults();
+    if (!next.LoadUnits(units, error)) {
+        return false;
+    }
+    data_ = std::move(next);
+    return true;
+}
+
+void World::SetGameMode(std::string scriptName) {
+    gameModeScript_ = std::move(scriptName);
+}
+
+void World::SpawnGameMode() {
+    auto* sched = runtime_.Scheduler();
+    if (!sched || gameModeScript_.empty() || !HasScript(gameModeScript_)) {
+        return;
+    }
+    if (gameModeInstance_ >= 0 && sched->IsAlive(gameModeInstance_)) {
+        return;
+    }
+    loom::SpawnResult spawned = sched->SpawnScript(gameModeScript_, {});
+    if (spawned.Ok()) {
+        gameModeInstance_ = spawned.instance;
+    }
+}
+
+void World::NotifyGameMode(std::string_view eventName) {
+    auto* sched = runtime_.Scheduler();
+    if (!sched || gameModeInstance_ < 0 || !sched->IsAlive(gameModeInstance_)) {
+        return;
+    }
+    sched->SendEvent(sched->HandleOf(gameModeInstance_), eventName, {});
+}
+
 bool World::ReloadScripts(const std::filesystem::path& dir, std::string& error) {
     if (!runtime_.LoadDirectory(dir, error, kTickRate)) {
         return false;
     }
     ClearEnemies();
+    gameModeInstance_ = -1;
+    SpawnGameMode();
     if (currentRoomIndex_ >= 0 && static_cast<size_t>(currentRoomIndex_) < floor_.rooms.size()) {
         floor_.rooms[static_cast<size_t>(currentRoomIndex_)].doorsLocked = false;
     }
@@ -799,6 +911,8 @@ void World::Reset() {
 
     std::string err;
     runtime_.ResetScheduler(&err);
+    gameModeInstance_ = -1;
+    SpawnGameMode();
     EnterCurrentRoom();
 }
 
@@ -852,6 +966,7 @@ void World::EnterCurrentRoom() {
             roomControllerInstance_ = spawned.instance;
         }
     }
+    NotifyGameMode("RoomEntered");
 }
 
 void World::ClearEnemies() {
@@ -962,33 +1077,20 @@ bool World::GrantRelic(RelicId relic) {
         return false;
     }
     relicSlots_[targetSlot] = static_cast<int>(relic);
-    switch (relic) {
-        case RelicId::HeartVessel:
-            player_.maxHp += 1;
-            player_.hp = std::min(player_.maxHp, player_.hp + 1);
-            break;
-        case RelicId::KeenEdge:
-            player_.attackDamage += 1;
-            break;
-        case RelicId::SwiftBoots:
-            player_.speed *= kSwiftBootsSpeedScale;
-            break;
-        case RelicId::AegisCrest:
-            player_.parryWindowBonusTicks += kAegisParryBonusTicks;
-            player_.maxGuardStamina += 1;
-            player_.guardStamina += 1;
-            break;
-        case RelicId::VampiricFang:
-        case RelicId::PrismShield:
-        case RelicId::ShockBuckler:
-        case RelicId::IronBoots:
-        case RelicId::ShadowCloak:
-        case RelicId::CrushingGauntlet:
-            break;
-        case RelicId::None:
-            break;
+    const RelicDef* def = data_.FindRelic(relic);
+    if (def) {
+        player_.maxHp += def->maxHpBonus;
+        if (def->healOnPickup > 0) {
+            player_.hp = std::min(player_.maxHp, player_.hp + def->healOnPickup);
+        }
+        player_.attackDamage += def->attackDamageBonus;
+        player_.speed *= def->speedScale;
+        player_.parryWindowBonusTicks += def->parryWindowBonusTicks;
+        player_.maxGuardStamina += def->guardStaminaBonus;
+        player_.guardStamina += def->guardStaminaBonus;
     }
-    logs_.push_back("Relic: " + std::string(RelicName(relic)));
+    std::string_view relicLabel = def ? std::string_view(def->name) : RelicName(relic);
+    logs_.push_back("Relic: " + std::string(relicLabel));
     if (logs_.size() > 8) {
         logs_.erase(logs_.begin());
     }
@@ -1078,28 +1180,41 @@ int World::SpawnEnemy(const EnemySpawnDesc& desc) {
     Enemy enemy;
     enemy.x = desc.x;
     enemy.y = desc.y;
-    enemy.hp = desc.hp;
-    enemy.maxHp = desc.hp;
-    if (desc.scriptName == "Slime") {
+
+    const std::string& lookupKey = !desc.defId.empty() ? desc.defId : desc.scriptName;
+    const EnemyDef* def = data_.FindEnemy(lookupKey);
+    std::string scriptToRun = desc.scriptName;
+    if (def) {
+        enemy.defId = def->id;
+        enemy.radius = def->radius;
+        enemy.isBoss = def->isBoss;
+        enemy.hp = desc.hp > 0 ? desc.hp : def->hp;
+        if (desc.scriptName == "Enemy" || desc.scriptName.empty()) {
+            scriptToRun = HasScript(def->script) ? def->script : "Enemy";
+        }
+    } else {
+        enemy.defId = lookupKey;
+        enemy.hp = desc.hp > 0 ? desc.hp : 3;
+        enemy.radius = 0.38f;
+    }
+    enemy.maxHp = enemy.hp;
+
+    if (enemy.defId == "Slime" || scriptToRun == "Slime") {
         enemy.kind = EnemyKind::Slime;
-        enemy.radius = 0.34f;
-    } else if (desc.scriptName == "SkeletonArcher") {
+    } else if (enemy.defId == "SkeletonArcher" || scriptToRun == "SkeletonArcher") {
         enemy.kind = EnemyKind::SkeletonArcher;
-        enemy.radius = 0.35f;
-    } else if (desc.scriptName == "SkeletonKnight") {
+    } else if (enemy.defId == "SkeletonKnight" || scriptToRun == "SkeletonKnight") {
         enemy.kind = EnemyKind::SkeletonKnight;
-        enemy.radius = 0.42f;
-    } else if (desc.scriptName == "CryptGuardian") {
+    } else if (enemy.defId == "CryptGuardian" || scriptToRun == "CryptGuardian" || enemy.isBoss) {
         enemy.kind = EnemyKind::CryptGuardian;
-        enemy.radius = 0.58f;
+        enemy.isBoss = true;
         enemy.phase = 1;
     } else {
         enemy.kind = EnemyKind::Generic;
-        enemy.radius = 0.38f;
     }
 
     if (auto* sched = runtime_.Scheduler()) {
-        loom::SpawnResult spawned = sched->SpawnScript(desc.scriptName, desc.fields);
+        loom::SpawnResult spawned = sched->SpawnScript(scriptToRun, desc.fields);
         if (spawned.Ok()) {
             enemy.instance = spawned.instance;
         }
@@ -1434,7 +1549,7 @@ void World::Step(const Input& input) {
             float nextY = enemy.y + enemy.dashVy * kDt;
             int pillarTx = -1;
             int pillarTy = -1;
-            if (enemy.kind == EnemyKind::CryptGuardian &&
+            if (enemy.isBoss &&
                 FindCollidingPillar(nextX, nextY, enemy.radius, pillarTx, pillarTy)) {
                 if (currentRoomIndex_ >= 0 && static_cast<size_t>(currentRoomIndex_) < floor_.rooms.size()) {
                     floor_.rooms[static_cast<size_t>(currentRoomIndex_)]
@@ -1732,7 +1847,7 @@ void World::UpdateProjectiles() {
                     }
                     if (Distance(proj.x, proj.y, enemy.x, enemy.y) <= proj.radius + enemy.radius) {
                         DamageEnemy(enemy, proj.damage, proj.vx, proj.vy, kSwordKnockbackSpeed, kSwordHitstopTicks);
-                        if (proj.reflected && enemy.kind == EnemyKind::CryptGuardian && !enemy.dead) {
+                        if (proj.reflected && enemy.isBoss && !enemy.dead) {
                             enemy.stunTicks = std::max(enemy.stunTicks, kParryStunTicks);
                             enemy.telegraph = TelegraphKind::None;
                             enemy.hasMoveTarget = false;
@@ -1853,6 +1968,7 @@ World::IncomingHitResult World::ResolvePlayerIncomingHit(Enemy* attacker, float 
     ApplyPlayerKnockback(knockDirX, knockDirY, kHurtKnockbackSpeed);
     hitstopTicks_ = std::max(hitstopTicks_, kPlayerHurtHitstopTicks);
     EmitSfx(SfxId::PlayerHurt);
+    NotifyGameMode("PlayerDamaged");
     return IncomingHitResult::Hit;
 }
 

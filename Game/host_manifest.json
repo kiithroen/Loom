@@ -8,6 +8,10 @@
     {
       "name": "SpikeState",
       "members": { "Retracted": 0, "Warning": 1, "Active": 2 }
+    },
+    {
+      "name": "RoomKind",
+      "members": { "Start": 0, "Combat": 1, "Treasure": 2, "Boss": 3 }
     }
   ],
   "functions": [
@@ -752,6 +756,16 @@
       "formatParam": -1
     },
     {
+      "name": "SpawnRoomReward",
+      "params": [],
+      "variadic": false,
+      "returns": null,
+      "waits": false,
+      "property": false,
+      "objectMember": false,
+      "formatParam": -1
+    },
+    {
       "name": "AliveEnemyCount",
       "params": [],
       "variadic": false,
@@ -794,6 +808,116 @@
     {
       "name": "MarkFloorCleared",
       "params": [],
+      "variadic": false,
+      "returns": null,
+      "waits": false,
+      "property": false,
+      "objectMember": false,
+      "formatParam": -1
+    },
+    {
+      "name": "SpawnEnemy",
+      "params": ["string", "vec2"],
+      "variadic": false,
+      "returns": "object",
+      "waits": false,
+      "property": false,
+      "objectMember": false,
+      "formatParam": -1
+    },
+    {
+      "name": "RoomKindCurrent",
+      "params": [],
+      "variadic": false,
+      "returns": "int",
+      "waits": false,
+      "property": false,
+      "objectMember": false,
+      "formatParam": -1
+    },
+    {
+      "name": "RoomDepth",
+      "params": [],
+      "variadic": false,
+      "returns": "int",
+      "waits": false,
+      "property": false,
+      "objectMember": false,
+      "formatParam": -1
+    },
+    {
+      "name": "IsRewardRoom",
+      "params": [],
+      "variadic": false,
+      "returns": "bool",
+      "waits": false,
+      "property": false,
+      "objectMember": false,
+      "formatParam": -1
+    },
+    {
+      "name": "RoomSpawnCount",
+      "params": [],
+      "variadic": false,
+      "returns": "int",
+      "waits": false,
+      "property": false,
+      "objectMember": false,
+      "formatParam": -1
+    },
+    {
+      "name": "RoomSpawnPos",
+      "params": ["int"],
+      "variadic": false,
+      "returns": "vec2",
+      "waits": false,
+      "property": false,
+      "objectMember": false,
+      "formatParam": -1
+    },
+    {
+      "name": "RoomBossSpawnCount",
+      "params": [],
+      "variadic": false,
+      "returns": "int",
+      "waits": false,
+      "property": false,
+      "objectMember": false,
+      "formatParam": -1
+    },
+    {
+      "name": "RoomBossSpawnPos",
+      "params": ["int"],
+      "variadic": false,
+      "returns": "vec2",
+      "waits": false,
+      "property": false,
+      "objectMember": false,
+      "formatParam": -1
+    },
+    {
+      "name": "SetPlayerStats",
+      "params": ["int", "int", "int", "float"],
+      "variadic": false,
+      "returns": null,
+      "waits": false,
+      "property": false,
+      "objectMember": false,
+      "formatParam": -1
+    },
+    {
+      "name": "GrantRelicById",
+      "params": ["string"],
+      "variadic": false,
+      "returns": "bool",
+      "waits": false,
+      "property": false,
+      "objectMember": false,
+      "formatParam": -1
+    },
+    {
+      "name": "SpawnHeart",
+      "params": ["vec2"],
       "variadic": false,
       "returns": null,
       "waits": false,

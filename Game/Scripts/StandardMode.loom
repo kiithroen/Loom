@@ -1,0 +1,22 @@
+// 기본 던전 런 게임 모드 컨트롤러
+script StandardMode
+{
+    initial state Active
+    {
+        on RoomEntered
+        {
+        }
+
+        on RoomCleared
+        {
+        }
+
+        on EnemyDied
+        {
+        }
+
+        on PlayerDamaged
+        {
+        }
+    }
+}

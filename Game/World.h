@@ -11,6 +11,7 @@
 
 #include "Dungeon.h"
 #include "Framework/ScriptRuntime.h"
+#include "GameData.h"
 #include "Loom/Diagnostic.h"
 #include "Loom/StdLib.h"
 #include "Loom/Value.h"
@@ -78,48 +79,6 @@ inline constexpr float kSwiftBootsSpeedScale = 1.15f;
 inline constexpr int kAegisParryBonusTicks = 3;
 inline constexpr int kRunEndRestartDelayTicks = 30;
 inline constexpr int kBossMaxHp = 16;
-
-enum class RelicId : uint8_t {
-    None = 0,
-    HeartVessel = 1,
-    KeenEdge = 2,
-    SwiftBoots = 3,
-    AegisCrest = 4,
-    VampiricFang = 5,
-    PrismShield = 6,
-    ShockBuckler = 7,
-    IronBoots = 8,
-    ShadowCloak = 9,
-    CrushingGauntlet = 10,
-};
-
-inline std::string_view RelicName(RelicId id) {
-    switch (id) {
-        case RelicId::HeartVessel:
-            return "Heart Vessel";
-        case RelicId::KeenEdge:
-            return "Keen Edge";
-        case RelicId::SwiftBoots:
-            return "Swift Boots";
-        case RelicId::AegisCrest:
-            return "Aegis Crest";
-        case RelicId::VampiricFang:
-            return "Vampiric Fang";
-        case RelicId::PrismShield:
-            return "Prism Shield";
-        case RelicId::ShockBuckler:
-            return "Shock Buckler";
-        case RelicId::IronBoots:
-            return "Iron Boots";
-        case RelicId::ShadowCloak:
-            return "Shadow Cloak";
-        case RelicId::CrushingGauntlet:
-            return "Crushing Gauntlet";
-        case RelicId::None:
-            break;
-    }
-    return "-";
-}
 
 enum class RunState : uint8_t { Playing, Dead, Victory };
 
@@ -211,7 +170,9 @@ enum class TelegraphKind : uint8_t { None = 0, Normal = 1, Unparryable = 2 };
 
 struct Enemy {
     int instance = -1;
+    std::string defId;
     EnemyKind kind = EnemyKind::Generic;
+    bool isBoss = false;
     int phase = 1;
     float x = 11.5f;
     float y = 6.5f;
@@ -302,8 +263,9 @@ struct EnemySpawnDesc {
     std::string scriptName = "Enemy";
     float x = 11.5f;
     float y = 6.5f;
-    int hp = 3;
+    int hp = 0;
     std::vector<loom::FieldInit> fields;
+    std::string defId;
 };
 
 struct RelicPedestal {
@@ -341,6 +303,13 @@ public:
 
     bool LoadRooms(const std::filesystem::path& dir, std::string& error);
     bool LoadRoomUnits(std::span<const RoomTemplateUnit> units, std::string& error);
+    bool LoadData(const std::filesystem::path& dir, std::string& error);
+    bool LoadDataUnits(std::span<const GameDataUnit> units, std::string& error);
+    const GameData& Data() const { return data_; }
+    const EnemyDef* FindEnemyDef(std::string_view id) const { return data_.FindEnemy(id); }
+
+    void SetGameMode(std::string scriptName);
+    std::string_view GameMode() const { return gameModeScript_; }
 
     bool ReloadScripts(const std::filesystem::path& dir, std::string& error);
     bool LoadScript(const std::filesystem::path& path, std::string& error);
@@ -408,6 +377,8 @@ private:
     void RefreshPedestals();
     bool TryPickupNearbyRelic();
     void ApplyCurrentRoomSpawn();
+    void SpawnGameMode();
+    void NotifyGameMode(std::string_view eventName);
     void EnterCurrentRoom();
     void ClearEnemies();
     void UpdateSpikeTraps();
@@ -442,6 +413,9 @@ private:
 
     framework::ScriptRuntime runtime_;
     std::shared_ptr<loom::StandardRandom> random_;
+    GameData data_ = GameData::BuiltinDefaults();
+    std::string gameModeScript_ = "StandardMode";
+    int gameModeInstance_ = -1;
     RoomTemplateSet roomTemplates_;
     DungeonFloor floor_;
     uint64_t seed_ = 1;

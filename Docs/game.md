@@ -51,7 +51,7 @@ Loom과 `loom_runtime` + `loom_platform` 위에서 만드는 고전 판타지 �
 | 항목 | 내용 |
 |---|---|
 | 엔진 | C++ + raylib (FetchContent 5.5) |
-| 자리 | `Game/` (`Art.h`/`Art.cpp`, `Audio.h`/`Audio.cpp`, `Dungeon.h`/`Dungeon.cpp`, `World.h`/`World.cpp`, `Main.cpp`, `Assets/atlas.png`, `Rooms/*.txt`, `Scripts/*.loom`) |
+| 자리 | `Game/` (`Art.h`/`Art.cpp`, `Audio.h`/`Audio.cpp`, `Dungeon.h`/`Dungeon.cpp`, `GameData.h`/`GameData.cpp`, `World.h`/`World.cpp`, `Main.cpp`, `Assets/atlas.png`, `Data/*.json`, `Rooms/*.txt`, `Scripts/*.loom`) |
 | 아트·렌더링 | 지하묘지 20색 제한 팔레트(`game::palette`), `256×160` `16×16` 스프라이트 아틀라스(`Game/Assets/atlas.png`, `Tools/generate_atlas.py` 생성): 던전 타일셋(바닥 4변형·벽 오토타일링·수평/수직 문·가시 함정 3단계·받침대·스폰 마법진), 주인공 3방향(하·상·좌 + 좌우 반전), 적 3종 쿼터뷰 2방향(앞대각·뒤대각 + 좌우 반전), 보스 `32×32` 정면, 유물 5종·투사체·하트 HUD |
 | 오디오 | 프로시저럴 칩튠 신디사이저(`Game/Audio.h`/`Audio.cpp`): 헤드리스 `SfxId` 15종(베기·검기·피격·사망·가드·패링·발사·문·유물·방 전환·보스 2페이즈·승리·패배) 및 심리스 루프 BGM 2종(던전·보스) |
 | 로직 | 고정 틱(`game::kTickRate`). 헤드리스 `game::World` 를 창 루프와 테스트 러너가 같이 쓴다 |
@@ -112,6 +112,14 @@ Loom과 `loom_runtime` + `loom_platform` 위에서 만드는 고전 판타지 �
 | `MarkFloorCleared()` | 함수 | 1층 클리어(`RunState::Victory`) 상태로 전환한다 |
 | `AliveEnemyCount()` | 함수 | 현재 방에 살아 있는 적 수를 돌려준다 |
 | `Log(fmt, ...)` | 함수 | 하단 로그 줄에 포맷된 메시지를 남긴다 |
+| `RoomKind` | 호스트 `enum` | 방 종류(`Start`, `Combat`, `Treasure`, `Boss`) |
+| `SpawnEnemy(id, pos)` | 함수 | `Data/enemies.json` 정의 ID로 적을 스폰하고 핸들을 돌려준다 |
+| `RoomKindCurrent()` / `RoomDepth()` / `IsRewardRoom()` | 함수 | 현재 방 종류·깊이·보상 방 여부를 조회한다 |
+| `RoomSpawnCount()` / `RoomSpawnPos(i)` | 함수 | 현재 방 일반 적 스폰 지점 개수와 좌표를 조회한다 |
+| `RoomBossSpawnCount()` / `RoomBossSpawnPos(i)` | 함수 | 현재 방 보스 스폰 지점 개수와 좌표를 조회한다 |
+| `SetPlayerStats(maxHp, hp, atk, speed)` | 함수 | 양수 인자에 한해 플레이어 기본 스탯을 설정한다 |
+| `GrantRelicById(id)` | 함수 | `Data/relics.json` ID로 유물을 지급한다 |
+| `SpawnHeart(pos)` | 함수 | 현재 방 지정 위치에 하트 픽업을 생성한다 |
 
 ### 공용 스크립트 (`Scripts/Common.loom`, `Scripts/Mob.loom`)
 

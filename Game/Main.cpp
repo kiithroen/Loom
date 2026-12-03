@@ -160,8 +160,10 @@ void DrawRoom(const game::SpriteAtlas& atlas, const game::DungeonRoom& room, con
         atlas.DrawCell(14, 0, px, py);
         const game::RelicPedestal* ped = world ? world->PedestalAt(room.index, p.x, p.y) : nullptr;
         if (ped && !ped->taken && ped->relic != game::RelicId::None) {
+            const game::RelicDef* rdef = world->Data().FindRelic(ped->relic);
+            int col = rdef ? rdef->atlasCol : RelicAtlasCol(ped->relic);
             Rectangle dst = {static_cast<float>(px + 3), static_cast<float>(py - 3 + bobOffset), 10.0f, 10.0f};
-            atlas.DrawCellScaled(RelicAtlasCol(ped->relic), 7, dst);
+            atlas.DrawCellScaled(col, 7, dst);
         }
     }
 
@@ -306,8 +308,8 @@ void DrawPlayerSprite(const game::SpriteAtlas& atlas, int px, int py, const game
     }
 }
 
-void DrawEnemySprite(const game::SpriteAtlas& atlas, const game::Enemy& enemy, std::string_view state,
-                     const game::Player& player, int64_t tick, int originY) {
+void DrawEnemySprite(const game::SpriteAtlas& atlas, const game::Enemy& enemy, const game::EnemyDef* def,
+                     std::string_view state, const game::Player& player, int64_t tick, int originY) {
     int px = static_cast<int>(std::lround(enemy.x * kTileSize));
     int py = originY + static_cast<int>(std::lround(enemy.y * kTileSize));
 
@@ -340,7 +342,7 @@ void DrawEnemySprite(const game::SpriteAtlas& atlas, const game::Enemy& enemy, s
     const bool moving = std::abs(enemy.chaseVx) > 1e-3f || std::abs(enemy.chaseVy) > 1e-3f || enemy.hasMoveTarget;
     const bool stunned = enemy.stunTicks > 0 || state == "Stunned" || state == "Groggy" || state == "PillarGroggy";
 
-    if (enemy.kind == game::EnemyKind::CryptGuardian) {
+    if (enemy.isBoss) {
         atlas.DrawCellScaled(14, 1, {static_cast<float>(px - 12), static_cast<float>(py + 4), 24.0f, 12.0f}, false,
                              Color{255, 255, 255, 120});
         int col = 0;
@@ -363,10 +365,16 @@ void DrawEnemySprite(const game::SpriteAtlas& atlas, const game::Enemy& enemy, s
     } else {
         atlas.DrawCell(14, 1, px - 8, py - 8, false, Color{255, 255, 255, 110});
 
-        int row = 2;
+        int row = def ? def->spriteRow : 2;
         int col = 0;
-        if (enemy.kind == game::EnemyKind::Slime) {
-            row = 2;
+        game::EnemySpriteStyle style = def ? def->spriteStyle : game::EnemySpriteStyle::Generic;
+        if (!def) {
+            if (enemy.kind == game::EnemyKind::Slime) style = game::EnemySpriteStyle::Slime;
+            else if (enemy.kind == game::EnemyKind::SkeletonArcher) style = game::EnemySpriteStyle::Archer;
+            else if (enemy.kind == game::EnemyKind::SkeletonKnight) style = game::EnemySpriteStyle::Knight;
+        }
+        if (style == game::EnemySpriteStyle::Slime) {
+            if (!def) row = 2;
             if (enemy.dead) {
                 col = 7;
             } else if (stunned) {
@@ -382,8 +390,8 @@ void DrawEnemySprite(const game::SpriteAtlas& atlas, const game::Enemy& enemy, s
                     col = base;
                 }
             }
-        } else if (enemy.kind == game::EnemyKind::SkeletonArcher) {
-            row = 3;
+        } else if (style == game::EnemySpriteStyle::Archer) {
+            if (!def) row = 3;
             if (enemy.dead) {
                 col = 7;
             } else if (stunned) {
@@ -398,8 +406,8 @@ void DrawEnemySprite(const game::SpriteAtlas& atlas, const game::Enemy& enemy, s
                     col = base;
                 }
             }
-        } else if (enemy.kind == game::EnemyKind::SkeletonKnight) {
-            row = 4;
+        } else if (style == game::EnemySpriteStyle::Knight) {
+            if (!def) row = 4;
             if (enemy.dead) {
                 col = 9;
             } else if (stunned) {
@@ -681,9 +689,10 @@ int main(int argc, char** argv) {
 #endif
 
     auto loadGameAssets = [&](bool initial) {
-        // 방 템플릿을 먼저 읽는다. 스크립트를 읽으면서 현재 방을 다시 세울 때 새 템플릿을 쓰게 한다
+        // 방 템플릿과 게임 데이터를 먼저 읽는다. 스크립트를 읽으면서 현재 방을 다시 세울 때 새 데이터를 쓰게 한다
         std::string scriptErr;
         std::string roomErr;
+        std::string dataErr;
 #if defined(__ANDROID__)
         std::vector<std::string> roomNames;
         std::vector<std::string> roomContents;
@@ -694,6 +703,17 @@ int main(int argc, char** argv) {
                 units.push_back({roomNames[i], roomContents[i]});
             }
             world.LoadRoomUnits(units, roomErr);
+        }
+
+        std::vector<std::string> dataNames;
+        std::vector<std::string> dataContents;
+        if (LoadManifestFiles("Data", dataNames, dataContents, dataErr)) {
+            std::vector<game::GameDataUnit> units;
+            units.reserve(dataNames.size());
+            for (size_t i = 0; i < dataNames.size(); ++i) {
+                units.push_back({dataNames[i], dataContents[i]});
+            }
+            world.LoadDataUnits(units, dataErr);
         }
 
         std::vector<std::string> scriptNames;
@@ -709,6 +729,7 @@ int main(int argc, char** argv) {
         (void)initial;
 #elif defined(__EMSCRIPTEN__)
         world.LoadRooms("/Rooms", roomErr);
+        world.LoadData("/Data", dataErr);
         if (initial) {
             world.LoadScripts("/Scripts", scriptErr);
         } else {
@@ -717,7 +738,9 @@ int main(int argc, char** argv) {
 #else
         const std::filesystem::path scriptsDir = std::filesystem::path(LOOM_GAME_DIR) / "Scripts";
         const std::filesystem::path roomsDir = std::filesystem::path(LOOM_GAME_DIR) / "Rooms";
+        const std::filesystem::path dataDir = std::filesystem::path(LOOM_GAME_DIR) / "Data";
         world.LoadRooms(roomsDir, roomErr);
+        world.LoadData(dataDir, dataErr);
         if (initial) {
             world.LoadScripts(scriptsDir, scriptErr);
         } else {
@@ -726,6 +749,8 @@ int main(int argc, char** argv) {
 #endif
         if (!roomErr.empty()) {
             loadError = roomErr;
+        } else if (!dataErr.empty()) {
+            loadError = dataErr;
         } else if (!scriptErr.empty()) {
             loadError = scriptErr;
         } else {
@@ -860,7 +885,8 @@ int main(int argc, char** argv) {
 
             const auto& enemies = world.Enemies();
             for (size_t i = 0; i < enemies.size(); ++i) {
-                DrawEnemySprite(atlas, enemies[i], world.EnemyStateName(i), player, world.TickCount(), kHudHeight);
+                DrawEnemySprite(atlas, enemies[i], world.FindEnemyDef(enemies[i].defId), world.EnemyStateName(i),
+                                player, world.TickCount(), kHudHeight);
             }
 
             for (const game::Projectile& proj : world.Projectiles()) {
@@ -868,7 +894,8 @@ int main(int argc, char** argv) {
             }
 
             if (const game::RelicPedestal* nearby = world.NearbyPedestal()) {
-                std::string_view rname = game::RelicName(nearby->relic);
+                const game::RelicDef* rdef = world.Data().FindRelic(nearby->relic);
+                std::string_view rname = rdef ? std::string_view(rdef->name) : game::RelicName(nearby->relic);
                 const char* prompt = TextFormat("A: %.*s", static_cast<int>(rname.size()), rname.data());
                 int tw = MeasureText(prompt, 10);
                 int tx = std::clamp(nearby->tx * kTileSize + kTileSize / 2 - tw / 2, 4, width - tw - 4);
@@ -889,7 +916,7 @@ int main(int argc, char** argv) {
 
         // 보스 체력바 (살아 있는 보스가 있을 때)
         for (const game::Enemy& enemy : world.Enemies()) {
-            if (!enemy.dead && enemy.kind == game::EnemyKind::CryptGuardian) {
+            if (!enemy.dead && enemy.isBoss) {
                 const int barW = 140;
                 const int barH = 5;
                 const int barX = (width - barW) / 2;

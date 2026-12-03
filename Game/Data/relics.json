@@ -1,0 +1,12 @@
+[
+  { "id": "HeartVessel", "name": "Heart Vessel", "atlasCol": 0, "maxHpBonus": 1, "healOnPickup": 1 },
+  { "id": "KeenEdge", "name": "Keen Edge", "atlasCol": 1, "attackDamageBonus": 1 },
+  { "id": "SwiftBoots", "name": "Swift Boots", "atlasCol": 2, "speedScale": 1.15 },
+  { "id": "AegisCrest", "name": "Aegis Crest", "atlasCol": 3, "parryWindowBonusTicks": 3, "guardStaminaBonus": 1 },
+  { "id": "VampiricFang", "name": "Vampiric Fang", "atlasCol": 4 },
+  { "id": "PrismShield", "name": "Prism Shield", "atlasCol": 10 },
+  { "id": "ShockBuckler", "name": "Shock Buckler", "atlasCol": 11 },
+  { "id": "IronBoots", "name": "Iron Boots", "atlasCol": 12 },
+  { "id": "ShadowCloak", "name": "Shadow Cloak", "atlasCol": 13 },
+  { "id": "CrushingGauntlet", "name": "Crushing Gauntlet", "atlasCol": 14 }
+]
