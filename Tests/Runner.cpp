@@ -11,6 +11,7 @@
 #include <filesystem>
 #include <fstream>
 #include <functional>
+#include <optional>
 #include <sstream>
 #include <string>
 #include <vector>
@@ -607,6 +608,24 @@ script Probe {
         return false;
     }
     return true;
+}
+
+// 게임 스크립트 필드의 int 초기값을 모듈에서 읽는다. 테스트가 튜닝 값을 옮겨 적지 않게 한다
+static std::optional<int64_t> ScriptIntField(const game::World& world, std::string_view script, std::string_view field) {
+    const loom::Module* module = world.ScriptModule();
+    if (!module) {
+        return std::nullopt;
+    }
+    int scriptIndex = module->FindScript(script);
+    if (scriptIndex < 0) {
+        return std::nullopt;
+    }
+    const loom::ScriptInfo& info = module->scripts[static_cast<size_t>(scriptIndex)];
+    int fieldIndex = info.FindField(field);
+    if (fieldIndex < 0 || info.fields[static_cast<size_t>(fieldIndex)].initial.type != loom::ValueType::Int) {
+        return std::nullopt;
+    }
+    return info.fields[static_cast<size_t>(fieldIndex)].initial.integer;
 }
 
 static bool TestGameEnemyScript(std::string& reason) {
@@ -1335,17 +1354,18 @@ script Enemy {
     world.Step({1.0f, 0.0f});                          // East 바라보기
     world.SetPlayerPosition(10.0f, 5.5f);
 
-    int frontIdx = world.SpawnEnemy({"Enemy", 11.1f, 5.5f, 3, {}});
-    int sideIdx = world.SpawnEnemy({"Enemy", 10.0f, 4.4f, 3, {}});
-    int backIdx = world.SpawnEnemy({"Enemy", 8.9f, 5.5f, 3, {}});
+    const int arcSpawnHp = 3;
+    int frontIdx = world.SpawnEnemy({"Enemy", 11.1f, 5.5f, arcSpawnHp, {}});
+    int sideIdx = world.SpawnEnemy({"Enemy", 10.0f, 4.4f, arcSpawnHp, {}});
+    int backIdx = world.SpawnEnemy({"Enemy", 8.9f, 5.5f, arcSpawnHp, {}});
 
     world.Step({0.0f, 0.0f, true});
-    if (world.EnemyState(static_cast<size_t>(frontIdx)).hp != 2) {
+    if (world.EnemyState(static_cast<size_t>(frontIdx)).hp != arcSpawnHp - world.PlayerState().attackDamage) {
         reason = "정면 적이 근접 베기에 맞지 않았다";
         return false;
     }
-    if (world.EnemyState(static_cast<size_t>(sideIdx)).hp != 3 ||
-        world.EnemyState(static_cast<size_t>(backIdx)).hp != 3) {
+    if (world.EnemyState(static_cast<size_t>(sideIdx)).hp != arcSpawnHp ||
+        world.EnemyState(static_cast<size_t>(backIdx)).hp != arcSpawnHp) {
         reason = "측면 또는 후방 적이 근접 부채꼴 판정에 잘못 맞았다";
         return false;
     }
@@ -1385,13 +1405,15 @@ script Enemy {
     world.SetPlayerPosition(8.0f, 5.5f);
     world.Step({1.0f, 0.0f});
     world.SetPlayerPosition(8.0f, 5.5f);
-    int closeIdx = world.SpawnEnemy({"Enemy", 9.0f, 5.5f, 3, {}});
-    int midIdx = world.SpawnEnemy({"Enemy", 11.2f, 5.5f, 3, {}});
+    const int beamSpawnHp = 3;
+    const int beamHitHp = beamSpawnHp - world.PlayerState().attackDamage;
+    int closeIdx = world.SpawnEnemy({"Enemy", 9.0f, 5.5f, beamSpawnHp, {}});
+    int midIdx = world.SpawnEnemy({"Enemy", 11.2f, 5.5f, beamSpawnHp, {}});
     int farIdx = world.SpawnEnemy(
-        {"Enemy", 8.0f + world.PlayerState().radius + game::kPlayerBeamMaxDistance + 2.5f, 5.5f, 3, {}});
+        {"Enemy", 8.0f + world.PlayerState().radius + game::kPlayerBeamMaxDistance + 2.5f, 5.5f, beamSpawnHp, {}});
 
     world.Step({0.0f, 0.0f, true});
-    if (world.EnemyState(static_cast<size_t>(closeIdx)).hp != 2) {
+    if (world.EnemyState(static_cast<size_t>(closeIdx)).hp != beamHitHp) {
         reason = "근접 적이 풀피 스윙에 이중 피격되었거나 맞지 않았다";
         return false;
     }
@@ -1406,11 +1428,11 @@ script Enemy {
     for (int i = 0; i < maxBeamTicks; ++i) {
         world.Step({});
     }
-    if (world.EnemyState(static_cast<size_t>(midIdx)).hp != 2) {
+    if (world.EnemyState(static_cast<size_t>(midIdx)).hp != beamHitHp) {
         reason = "중거리 적이 풀피 검기에 맞지 않았다";
         return false;
     }
-    if (world.EnemyState(static_cast<size_t>(farIdx)).hp != 3 || !world.Projectiles().empty()) {
+    if (world.EnemyState(static_cast<size_t>(farIdx)).hp != beamSpawnHp || !world.Projectiles().empty()) {
         reason = "짧은 검기가 최대 사거리 밖에서 사라지지 않았다";
         return false;
     }
@@ -2112,7 +2134,8 @@ static bool TestGameEnemyArchetypes(std::string& reason) {
     world.SetPlayerPosition(8.0f, 5.5f);
     world.Step({1.0f, 0.0f});
     world.SetPlayerPosition(8.0f, 5.5f);
-    archerIdx = world.SpawnEnemy({"SkeletonArcher", 12.5f, 5.5f, 3, {}});
+    const int reflectArcherHp = 3;
+    archerIdx = world.SpawnEnemy({"SkeletonArcher", 12.5f, 5.5f, reflectArcherHp, {}});
     for (int i = 0; i < 60 && world.Projectiles().empty(); ++i) {
         world.Step({});
     }
@@ -2134,7 +2157,7 @@ static bool TestGameEnemyArchetypes(std::string& reason) {
     for (int i = 0; i < 60 && !world.Projectiles().empty(); ++i) {
         world.Step({});
     }
-    if (world.EnemyState(static_cast<size_t>(archerIdx)).hp >= 3) {
+    if (world.EnemyState(static_cast<size_t>(archerIdx)).hp >= reflectArcherHp) {
         reason = "반사 화살이 SkeletonArcher 에게 피해를 주지 못했다";
         return false;
     }
@@ -2144,7 +2167,8 @@ static bool TestGameEnemyArchetypes(std::string& reason) {
     world.SetPlayerPosition(8.0f, 5.5f);
     world.Step({1.0f, 0.0f});
     world.SetPlayerPosition(8.0f, 5.5f);
-    int knightIdx = world.SpawnEnemy({"SkeletonKnight", 9.1f, 5.5f, 5, {}});
+    const int knightSpawnHp = 5;
+    int knightIdx = world.SpawnEnemy({"SkeletonKnight", 9.1f, 5.5f, knightSpawnHp, {}});
     for (int i = 0; i < 60 && world.EnemyStateName(static_cast<size_t>(knightIdx)) != "HeavySlash"; ++i) {
         world.Step({});
     }
@@ -2156,7 +2180,7 @@ static bool TestGameEnemyArchetypes(std::string& reason) {
     for (int i = 0; i < game::kSwordHitstopTicks + 1; ++i) {
         world.Step({});
     }
-    if (world.EnemyState(static_cast<size_t>(knightIdx)).hp != 4 ||
+    if (world.EnemyState(static_cast<size_t>(knightIdx)).hp != knightSpawnHp - world.PlayerState().attackDamage ||
         world.EnemyStateName(static_cast<size_t>(knightIdx)) != "HeavySlash") {
         reason = "SkeletonKnight 가 HeavySlash 중 일반 타격에 끊겼다";
         return false;
@@ -2349,12 +2373,13 @@ static bool TestGameTreasureRelics(std::string& reason) {
     // 유물 5종 개별 효과 검증
     world.NewRun(2);
     const int baseMaxHp = world.PlayerState().maxHp;
+    const int baseAttackDamage = world.PlayerState().attackDamage;
     const float baseSpeed = world.PlayerState().speed;
-    if (!world.GrantRelic(game::RelicId::HeartVessel) || world.PlayerState().maxHp != baseMaxHp + 1) {
+    if (!world.GrantRelic(game::RelicId::HeartVessel) || world.PlayerState().maxHp <= baseMaxHp) {
         reason = "HeartVessel 최대 체력 증가 실패";
         return false;
     }
-    if (!world.GrantRelic(game::RelicId::KeenEdge) || world.PlayerState().attackDamage != 2) {
+    if (!world.GrantRelic(game::RelicId::KeenEdge) || world.PlayerState().attackDamage <= baseAttackDamage) {
         reason = "KeenEdge 공격력 증가 실패";
         return false;
     }
@@ -2439,7 +2464,12 @@ static bool TestGameBossCryptGuardian(std::string& reason) {
         world.Step({});
     }
     world.SetPlayerHp(world.PlayerState().maxHp);  // 풀피
-    for (int hit = 0; hit < 20 && world.EnemyState(0).hp > 8; ++hit) {
+    const std::optional<int64_t> phase2Hp = ScriptIntField(world, "CryptGuardian", "_phase2Hp");
+    if (!phase2Hp) {
+        reason = "CryptGuardian 스크립트에서 _phase2Hp 필드를 찾지 못했다";
+        return false;
+    }
+    for (int hit = 0; hit < 20 && world.EnemyState(0).hp > *phase2Hp; ++hit) {
         const game::Enemy& boss = world.EnemyState(0);
         world.SetPlayerHp(world.PlayerState().maxHp);
         const bool attackFromRight = boss.x < 2.2f;

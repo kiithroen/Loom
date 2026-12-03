@@ -307,6 +307,7 @@ public:
     int64_t TickCount() const { return tick_; }
     const std::vector<std::string>& Logs() const { return logs_; }
     const std::vector<loom::Diagnostic>& RuntimeErrors() const { return runtime_.RuntimeErrors(); }
+    const loom::Module* ScriptModule() const { return runtime_.Module(); }
 
 private:
     enum class IncomingHitResult : uint8_t { Hit, Guarded, Parried, Ignored };
