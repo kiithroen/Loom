@@ -27,6 +27,9 @@ inline constexpr int kMaxFloors = 3;
 
 inline constexpr int kPlayerAttackCooldownTicks = 24;
 inline constexpr int kPlayerAttackVisualTicks = 10;
+inline constexpr int kInputBufferTicks = 8;
+inline constexpr int kAttackLungeTicks = 4;
+inline constexpr float kAttackLungeSpeed = 6.5f;
 inline constexpr float kPlayerAttackArcCos = 0.38268343f;  // 전방 135도 부채꼴(cos 67.5도)
 inline constexpr float kPlayerBeamSpeed = 11.5f;
 inline constexpr float kPlayerBeamMaxDistance = 4.5f;
@@ -120,6 +123,9 @@ struct Input {
     bool guardPressed = false;
     bool roll = false;
     bool skill = false;
+    bool hasAim = false;
+    float aimX = 0.0f;
+    float aimY = 0.0f;
 };
 
 struct Player {
@@ -135,6 +141,9 @@ struct Player {
     int attackCooldownTicks = 0;
     float attackRange = 1.6f;
     int attackVisualTicks = 0;
+    int attackLungeTicks = 0;
+    float attackLungeVx = 0.0f;
+    float attackLungeVy = 0.0f;
     int hurtFlashTicks = 0;
     int invulnTicks = 0;
 
@@ -492,6 +501,12 @@ private:
     bool bufferedGuardPress_ = false;
     bool bufferedRoll_ = false;
     bool bufferedSkill_ = false;
+    int attackBufferTicks_ = 0;
+    int rollBufferTicks_ = 0;
+    int guardBufferTicks_ = 0;
+    bool bufferedAimValid_ = false;
+    float bufferedAimX_ = 0.0f;
+    float bufferedAimY_ = 0.0f;
     int64_t tick_ = 0;
     std::vector<std::string> logs_;
     std::vector<SfxId> sfxEvents_;

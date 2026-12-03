@@ -20,6 +20,9 @@ void World::PerformPlayerAttack() {
     const int meleeDamage = player_.attackDamage + (counter ? kParryCounterDamageBonus : 0);
 
     auto [fx, fy] = DirectionDelta(player_.facing);
+    player_.attackLungeTicks = kAttackLungeTicks;
+    player_.attackLungeVx = static_cast<float>(fx) * kAttackLungeSpeed;
+    player_.attackLungeVy = static_cast<float>(fy) * kAttackLungeSpeed;
     const float fxf = static_cast<float>(fx);
     const float fyf = static_cast<float>(fy);
 

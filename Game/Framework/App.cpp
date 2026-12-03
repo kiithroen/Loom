@@ -78,7 +78,12 @@ struct AppState {
 
     void Frame() {
         InputState frame = PollInput(config.enableTouchOverlay);
-        if (config.enableTouchOverlay) {
+        if (!config.enableTouchOverlay) {
+            Vector2 cp = canvas.ScreenToCanvas(GetMousePosition(), config.integerScaling);
+            frame.hasPointer = true;
+            frame.pointerCanvasX = cp.x;
+            frame.pointerCanvasY = cp.y;
+        } else {
             uint32_t touchDown =
                 frame.down & (Mask(Button::Action) | Mask(Button::Secondary) | Mask(Button::Roll) | Mask(Button::Skill));
             // 터치 엣지는 이전 프레임과 비교해 보완한다
@@ -177,8 +182,29 @@ InputState PollInput(bool touchOverlay) {
     };
 
     readKey(Button::Action, KEY_SPACE, KEY_Z);
-    readKey(Button::Secondary, KEY_X, KEY_LEFT_SHIFT);
-    readKey(Button::Roll, KEY_C, KEY_LEFT_CONTROL);
+    readKey(Button::Secondary, KEY_X);
+    readKey(Button::Roll, KEY_LEFT_SHIFT, KEY_C);
+    if (IsKeyDown(KEY_LEFT_CONTROL)) state.down |= Mask(Button::Roll);
+    if (IsKeyPressed(KEY_LEFT_CONTROL)) state.pressed |= Mask(Button::Roll);
+    if (IsKeyReleased(KEY_LEFT_CONTROL)) state.released |= Mask(Button::Roll);
+    if (!touchOverlay) {
+        auto readMouse = [&](Button b, MouseButton mb, bool& pointerFlag) {
+            uint32_t m = Mask(b);
+            if (IsMouseButtonDown(mb)) {
+                state.down |= m;
+                pointerFlag = true;
+            }
+            if (IsMouseButtonPressed(mb)) {
+                state.pressed |= m;
+                pointerFlag = true;
+            }
+            if (IsMouseButtonReleased(mb)) {
+                state.released |= m;
+            }
+        };
+        readMouse(Button::Action, MOUSE_BUTTON_LEFT, state.pointerAction);
+        readMouse(Button::Secondary, MOUSE_BUTTON_RIGHT, state.pointerSecondary);
+    }
     readKey(Button::Skill, KEY_E, KEY_V);
     readKey(Button::Reset, KEY_R);
     readKey(Button::Reload, KEY_F5);

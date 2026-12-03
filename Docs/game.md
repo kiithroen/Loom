@@ -138,6 +138,6 @@ Loom과 `loom_runtime` + `game_framework` 위에서 만드는 고전 판타지 �
 
 ### 조작 및 검증
 
-- **조작**: WASD/화살표 이동(8방향 이동, 4방향 바라보기 스냅), Space/Z 공격(A), X/Left Shift 방패 가드·저스트 패링(B), C/Left Ctrl 구르기(C), M 음소거, R 새 시드 1층 재시작, F5 `Scripts/` 및 `Rooms/` 핫 리로드(실패 시 기존 상태 유지), F3 디버그 HUD(적 상태·대기 사유, `TickStats`, 최근 `TraceHooks` 로그)
+- **조작**: WASD/화살표 이동(8방향 이동, 4방향 바라보기 스냅), 마우스 좌클릭/Space/Z 공격(A, 마우스 클릭 시 커서 방향 4방향 조준 및 소폭 전진 스텝), 마우스 우클릭/X 방패 가드·저스트 패링(B), Left Shift/C/Left Ctrl 구르기·대시(C), E/V 액티브 스킬(S), M 음소거, R 새 시드 1층 재시작, F5 `Scripts/` 및 `Rooms/` 핫 리로드(실패 시 기존 상태 유지), F3 디버그 HUD(적 상태·대기 사유, `TickStats`, 최근 `TraceHooks` 로그)
 - **호스트 매니페스트**: `loom_game --dump-host Game/host_manifest.json` 으로 호스트 시그니처를 덤프하고 `loom check --host Game/host_manifest.json Game/Scripts` 로 게임 빌드 없이 스크립트를 검증한다
 - **검증**: `Tests/Runner.cpp` 의 `Game/enemy_script`, `Game/dungeon_generator`, `Game/room_templates`, `Game/room_transition`, `Game/combat_melee`, `Game/parry_and_guard`, `Game/projectiles_and_hitstop`, `Game/room_encounter`, `Game/spike_trap`, `Game/enemy_archetypes`, `Game/treasure_relics`, `Game/boss_crypt_guardian`, `Game/run_lifecycle`, `Game/audio_events`, `Game/player_roll`, `Game/guard_break_and_counter`, `Game/environment_synergy`, `Game/combat_rewards_and_relics`, `Game/encounter_and_coop`, `Game/enemy_pathfinding` 이 `game::World` 와 `Dungeon` 을 헤드리스 틱 단위로 확인한다

@@ -201,6 +201,12 @@ void World::Reset() {
     bufferedGuardPress_ = false;
     bufferedRoll_ = false;
     bufferedSkill_ = false;
+    attackBufferTicks_ = 0;
+    rollBufferTicks_ = 0;
+    guardBufferTicks_ = 0;
+    bufferedAimValid_ = false;
+    bufferedAimX_ = 0.0f;
+    bufferedAimY_ = 0.0f;
     random_->Reset();  // 같은 입력이면 리셋 뒤에도 같은 수열이 나와야 한다
     for (std::string& slot : relicSlots_) {
         slot.clear();
@@ -896,8 +902,32 @@ void World::Step(const Input& input) {
     float my = activeInput.moveY;
     float len = std::sqrt(mx * mx + my * my);
 
-    if (playerAlive && !guardBroken && rollPressed && !player_.IsRolling() && player_.rollCooldownTicks == 0 &&
-        player_.knockbackTicks == 0 && player_.attackVisualTicks == 0) {
+    if (attackPressed) {
+        attackBufferTicks_ = kInputBufferTicks;
+        if (activeInput.hasAim) {
+            bufferedAimValid_ = true;
+            bufferedAimX_ = activeInput.aimX;
+            bufferedAimY_ = activeInput.aimY;
+        }
+    }
+    if (rollPressed) {
+        rollBufferTicks_ = kInputBufferTicks;
+    }
+    if (guardRisingEdge) {
+        guardBufferTicks_ = kInputBufferTicks;
+        if (activeInput.hasAim) {
+            bufferedAimValid_ = true;
+            bufferedAimX_ = activeInput.aimX;
+            bufferedAimY_ = activeInput.aimY;
+        }
+    }
+
+    const bool wantRoll = rollPressed || rollBufferTicks_ > 0;
+    if (playerAlive && !guardBroken && wantRoll && !player_.IsRolling() && player_.rollCooldownTicks == 0 &&
+        player_.knockbackTicks == 0) {
+        rollBufferTicks_ = 0;
+        player_.attackVisualTicks = 0;
+        player_.attackLungeTicks = 0;
         float rdx = mx;
         float rdy = my;
         if (len > 1e-4f) {
@@ -936,15 +966,40 @@ void World::Step(const Input& input) {
         }
     }
 
+    const bool wantAttack = attackPressed || attackBufferTicks_ > 0;
     const bool startedAttackThisTick =
-        playerAlive && !guardBroken && !player_.IsRolling() && attackPressed && player_.attackCooldownTicks == 0;
+        playerAlive && !guardBroken && !player_.IsRolling() && wantAttack && player_.attackCooldownTicks == 0;
+    if (startedAttackThisTick) {
+        attackBufferTicks_ = 0;
+        if (activeInput.hasAim) {
+            player_.facing = SnapFacing(activeInput.aimX, activeInput.aimY);
+            bufferedAimValid_ = false;
+        } else if (bufferedAimValid_) {
+            player_.facing = SnapFacing(bufferedAimX_, bufferedAimY_);
+            bufferedAimValid_ = false;
+        }
+    }
     const bool wasGuarding = player_.guarding;
 
-    if (playerAlive && !guardBroken && !player_.IsRolling() && !startedAttackThisTick && player_.attackVisualTicks == 0) {
-        if (guardRisingEdge) {
+    const bool wantGuardEdge = guardRisingEdge || (guardBufferTicks_ > 0 && activeInput.guard);
+    if (playerAlive && !guardBroken && !player_.IsRolling() && !startedAttackThisTick &&
+        player_.attackVisualTicks <= 5) {
+        if (wantGuardEdge) {
+            guardBufferTicks_ = 0;
+            player_.attackVisualTicks = 0;
+            player_.attackLungeTicks = 0;
+            if (activeInput.hasAim) {
+                player_.facing = SnapFacing(activeInput.aimX, activeInput.aimY);
+                bufferedAimValid_ = false;
+            } else if (bufferedAimValid_) {
+                player_.facing = SnapFacing(bufferedAimX_, bufferedAimY_);
+                bufferedAimValid_ = false;
+            }
             player_.parryTicks = ParryWindowForDecay(player_.parryDecayCount) + player_.parryWindowBonusTicks;
             player_.parryDecayCount = std::min(player_.parryDecayCount + 1, kMaxParryDecayCount);
             player_.parryRecoveryTicks = kParryRecoveryTicks;
+        } else if (activeInput.guard && activeInput.hasAim) {
+            player_.facing = SnapFacing(activeInput.aimX, activeInput.aimY);
         }
         player_.guarding = activeInput.guard;
     } else {
@@ -989,8 +1044,13 @@ void World::Step(const Input& input) {
                 player_.facing = SnapFacing(mx, my);
             }
             if (player_.knockbackTicks > 0) {
+                player_.attackLungeTicks = 0;
                 StepKnockback(player_.x, player_.y, player_.radius, player_.knockbackVx, player_.knockbackVy,
                               player_.knockbackTicks);
+            } else if (player_.attackLungeTicks > 0) {
+                TryMove(player_.x, player_.y, player_.radius, player_.attackLungeVx * kDt,
+                        player_.attackLungeVy * kDt);
+                player_.attackLungeTicks--;
             } else if (!guardBroken && len > 1e-4f) {
                 if (len > 1.0f) {
                     mx /= len;
@@ -1155,6 +1215,10 @@ void World::Step(const Input& input) {
             }
         }
     }
+
+    if (attackBufferTicks_ > 0) attackBufferTicks_--;
+    if (rollBufferTicks_ > 0) rollBufferTicks_--;
+    if (guardBufferTicks_ > 0) guardBufferTicks_--;
 
     if (player_.hp <= 0 && runState_ == RunState::Playing) {
         runState_ = RunState::Dead;

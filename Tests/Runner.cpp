@@ -1455,9 +1455,10 @@ script Enemy {
         return false;
     }
     world.SetPlayerHp(world.PlayerState().maxHp);
-    for (int i = 0; i < game::kPlayerAttackCooldownTicks; ++i) {
+    for (int i = 0; i < game::kPlayerAttackCooldownTicks + 6; ++i) {
         world.Step({});
     }
+    world.SetPlayerPosition(10.0f, 5.0f);
     world.Step({0.0f, 0.0f, true});
     if (world.Projectiles().size() != 1) {
         reason = "최대 체력 회복 후 검기가 다시 발사되지 않았다";
@@ -5550,6 +5551,7 @@ script S {
     bool RunGameFloor23EnemiesAndBossesTest(std::string& reason);
     bool RunGameNewRelicsAndSkillTest(std::string& reason);
     bool RunGameVariableRoomSizesTest(std::string& reason);
+    bool RunGameInputBufferAndAimTest(std::string& reason);
     if (RunGameFloorProgressionTest(gameReason)) {
         std::printf("PASS   Game/floor_progression\n");
         passed++;
@@ -5583,6 +5585,13 @@ script S {
         passed++;
     } else {
         std::printf("FAIL   Game/variable_room_sizes (%s)\n", gameReason.c_str());
+        failed++;
+    }
+    if (RunGameInputBufferAndAimTest(gameReason)) {
+        std::printf("PASS   Game/input_buffer_and_aim\n");
+        passed++;
+    } else {
+        std::printf("FAIL   Game/input_buffer_and_aim (%s)\n", gameReason.c_str());
         failed++;
     }
     std::printf("\n%d 통과, %d 실패\n", passed, failed);
@@ -5850,6 +5859,65 @@ bool RunGameVariableRoomSizesTest(std::string& reason) {
     }
     if (!world.RuntimeErrors().empty()) {
         reason = "런타임 오류: " + world.RuntimeErrors().front().message;
+        return false;
+    }
+    return true;
+}
+
+bool RunGameInputBufferAndAimTest(std::string& reason) {
+    game::World world;
+    std::string err;
+    if (!world.LoadScripts(std::filesystem::path(LOOM_GAME_DIR) / "Scripts", err)) {
+        reason = "로드 실패: " + err;
+        return false;
+    }
+    world.NewRun(1);
+
+    float startX = world.PlayerState().x;
+    game::Input aimAtk{};
+    aimAtk.attack = true;
+    aimAtk.hasAim = true;
+    aimAtk.aimX = 3.0f;
+    aimAtk.aimY = 0.0f;
+    world.Step(aimAtk);
+    if (world.PlayerState().facing != game::Direction::East) {
+        reason = "마우스 조준 방향(East) 스냅 실패";
+        return false;
+    }
+    for (int i = 0; i < game::kAttackLungeTicks; ++i) {
+        world.Step({});
+    }
+    if (world.PlayerState().x <= startX + 0.1f) {
+        reason = "공격 전진 스텝 미적용";
+        return false;
+    }
+
+    for (int i = 0; i < game::kPlayerAttackCooldownTicks; ++i) {
+        world.Step({});
+    }
+    world.Step({0.0f, 0.0f, true});
+    world.Step({1.0f, 0.0f, false, false, false, true, false});
+    if (!world.PlayerState().IsRolling() || world.PlayerState().attackVisualTicks != 0) {
+        reason = "공격 중 구르기 캔슬 실패";
+        return false;
+    }
+
+    world.NewRun(1);
+    world.Step({0.0f, 0.0f, true});
+    while (world.PlayerState().attackCooldownTicks > 3) {
+        world.Step({});
+    }
+    world.Step({0.0f, 0.0f, true});
+    bool triggered = false;
+    for (int i = 0; i < 10; ++i) {
+        world.Step({});
+        if (world.PlayerState().attackVisualTicks > 0) {
+            triggered = true;
+            break;
+        }
+    }
+    if (!triggered) {
+        reason = "선입력 버퍼링 자동 발동 실패";
         return false;
     }
     return true;
