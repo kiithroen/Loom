@@ -62,7 +62,7 @@ Loom과 `loom_runtime` + `game_framework` 위에서 만드는 고전 판타지 �
 
 ### 전투·패링 및 투사체 규칙 (`game::World`)
 
-- **근접 베기 및 풀피 검기**: `facing` 기준 전방 사각형 히트박스(`PlayerAttackHitbox`, 전방 `attackRange` × 측면 반폭 `kPlayerAttackHalfWidth`) 범위의 적에게 피해와 넉백(`kSwordKnockbackSpeed`)을 준다. 공격 시 `StandardMode.loom`의 `on PlayerAttack`에서 풀피 또는 패링 카운터 조건을 확인해 넓은 소닉붐 형태의 검기(`FireSwordBeam`)를 발사하며, `attackSerial` 로 같은 스윙에 이미 맞은 적을 검기가 다시 맞추지 않는다
+- **근접 베기 및 풀피 검기**: `facing` 기준 전방 사각형 히트박스(`PlayerMeleeBox`, 무기 스크립트 `WeaponSword.loom` 3타 콤보·`WeaponSpear.loom` 등 `Data/weapons.json`으로 정의) 범위의 적에게 피해와 넉백(`kSwordKnockbackSpeed`)을 준다. 공격 시 `StandardMode.loom`의 `on PlayerAttack`에서 풀피 또는 패링 카운터 조건을 확인해 넓은 소닉붐 형태의 검기(`FireSwordBeam`)를 발사하며, `attackSerial` 로 같은 스윙에 이미 맞은 적을 검기가 다시 맞추지 않는다
 - **가드 유지 및 저스트 패링**: B 를 누른 첫 틱에 `ParryWindowForDecay(parryDecayCount)` 틱 길이의 패링 창이 열리고, 연속 입력 시 `kParryDecayStepTicks` 씩 `kMinParryWindowTicks` 까지 줄어든다. 패링에 성공하거나 `kParryRecoveryTicks` 동안 재입력 없이 대기하면 기본 창으로 복구된다. 패링 창 뒤 B 를 유지하면 이동 속도가 `kGuardMoveSpeedScale` 배가 되고 바라보기가 고정되며, 정면(`kShieldFrontDotMin`) 피격을 피해 없이 막고 플레이어가 밀려난다
 - **패링 리턴 및 투사체 반사**: 근접 공격 패링 시 적에게 넉백·경직(`stunTicks`)과 `Parried` 이벤트를 보내며, 적 투사체 패링 시 진영(`ProjectileFaction::Player`)과 방향을 반전하고 속도(`kReflectedProjectileSpeedScale` 배)·피해(`kReflectedProjectileDamageBonus` 가산)를 높여 되돌린다. 투사체는 벽·기둥·문 타일에 닿으면 소멸한다
 - **적 피격 이벤트**: 체력이 남는 피격은 `Hit(damage)`, 체력을 0 으로 만드는 피격은 `Died` 하나만 보낸다. 적 스크립트는 `on Died` 에서 사망 상태로 가고 `on Hit` 은 경직만 다룬다. `Hit` 을 받지 않는 스크립트(보스)는 일반 피격에 패턴이 끊기지 않는다

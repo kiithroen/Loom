@@ -7,6 +7,10 @@ namespace game {
 using namespace detail;
 
 AttackHitbox World::PlayerAttackHitbox() const {
+    if (player_.attackVisualTicks > 0 && lastAttackHitbox_.maxX > lastAttackHitbox_.minX &&
+        lastAttackHitbox_.maxY > lastAttackHitbox_.minY) {
+        return lastAttackHitbox_;
+    }
     auto [fx, fy] = DirectionDelta(player_.facing);
     const float start = kPlayerAttackForwardOffset;
     const float end = player_.attackRange;
@@ -36,16 +40,43 @@ void World::PerformPlayerAttack() {
     if (counter) {
         player_.parryCounterTicks = 0;
     }
-    const int meleeDamage = player_.attackDamage + (counter ? kParryCounterDamageBonus : 0);
 
+    if (auto* sched = runtime_.Scheduler(); sched && weaponInstance_ >= 0 && sched->IsAlive(weaponInstance_)) {
+        sched->SendEvent(weaponInstance_, "Attack", {});
+    } else {
+        PlayerMeleeBox(kPlayerAttackForwardOffset, player_.attackRange, kPlayerAttackHalfWidth, 0, 1.0f,
+                       kAttackLungeTicks, kAttackLungeSpeed);
+    }
+
+    NotifyGameMode("PlayerAttack");
+    if (gameModeInstance_ < 0 && (counter || (player_.hp >= player_.maxHp && player_.maxHp > 0))) {
+        FirePlayerSwordBeam(counter);
+    }
+}
+
+void World::PlayerMeleeBox(float forwardOffset, float range, float halfWidth, int damageBonus, float knockbackScale,
+                           int lungeTicks, float lungeSpeed) {
     auto [fx, fy] = DirectionDelta(player_.facing);
-    player_.attackLungeTicks = kAttackLungeTicks;
-    player_.attackLungeVx = static_cast<float>(fx) * kAttackLungeSpeed;
-    player_.attackLungeVy = static_cast<float>(fy) * kAttackLungeSpeed;
     const float fxf = static_cast<float>(fx);
     const float fyf = static_cast<float>(fy);
+    player_.attackLungeTicks = lungeTicks;
+    player_.attackLungeVx = fxf * lungeSpeed;
+    player_.attackLungeVy = fyf * lungeSpeed;
 
-    const AttackHitbox box = PlayerAttackHitbox();
+    AttackHitbox box;
+    if (fx > 0) {
+        box = {player_.x + forwardOffset, player_.y - halfWidth, player_.x + range, player_.y + halfWidth};
+    } else if (fx < 0) {
+        box = {player_.x - range, player_.y - halfWidth, player_.x - forwardOffset, player_.y + halfWidth};
+    } else if (fy > 0) {
+        box = {player_.x - halfWidth, player_.y + forwardOffset, player_.x + halfWidth, player_.y + range};
+    } else {
+        box = {player_.x - halfWidth, player_.y - range, player_.x + halfWidth, player_.y - forwardOffset};
+    }
+    lastAttackHitbox_ = box;
+
+    const int meleeDamage =
+        player_.attackDamage + (player_.lastAttackWasCounter ? kParryCounterDamageBonus : 0) + damageBonus;
     for (Enemy& enemy : enemies_) {
         if (enemy.dead) {
             continue;
@@ -63,12 +94,7 @@ void World::PerformPlayerAttack() {
         enemy.lastHitAttackId = player_.attackSerial;
         float kdx = dist > 1e-4f ? dx : fxf;
         float kdy = dist > 1e-4f ? dy : fyf;
-        DamageEnemy(enemy, meleeDamage, kdx, kdy, kSwordKnockbackSpeed, kSwordHitstopTicks);
-    }
-
-    NotifyGameMode("PlayerAttack");
-    if (gameModeInstance_ < 0 && (counter || (player_.hp >= player_.maxHp && player_.maxHp > 0))) {
-        FirePlayerSwordBeam(counter);
+        DamageEnemy(enemy, meleeDamage, kdx, kdy, kSwordKnockbackSpeed * knockbackScale, kSwordHitstopTicks);
     }
 }
 

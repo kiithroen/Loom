@@ -82,6 +82,13 @@ struct SkillDef {
     int cooldownTicks = 120;
 };
 
+struct WeaponDef {
+    std::string id;
+    std::string name;
+    std::string script;
+    int cooldownTicks = 24;
+};
+
 struct CombatConfig {
     // player
     int playerMaxHp = 5;
@@ -91,6 +98,7 @@ struct CombatConfig {
     float playerAttackRange = 1.6f;
     int playerGuardStamina = 3;
     std::string defaultSkill = "WhirlwindSlash";
+    std::string defaultWeapon = "Sword";
 
     // attack
     int attackCooldownTicks = 24;
@@ -141,6 +149,7 @@ struct GameData {
     std::vector<EncounterEntry> encounters;
     std::vector<RelicDef> relics;
     std::vector<SkillDef> skills;
+    std::vector<WeaponDef> weapons;
     CombatConfig combat;
 
     static GameData BuiltinDefaults();
@@ -151,6 +160,7 @@ struct GameData {
     const EnemyDef* FindEnemy(std::string_view id) const;
     const RelicDef* FindRelic(std::string_view id) const;
     const SkillDef* FindSkill(std::string_view id) const;
+    const WeaponDef* FindWeapon(std::string_view id) const;
     std::vector<std::string> PickEncounter(std::string_view tier, size_t slotCount, uint64_t variantSeed) const;
     std::vector<std::string> PickEncounter(int floor, std::string_view tier, size_t slotCount,
                                            uint64_t variantSeed) const;

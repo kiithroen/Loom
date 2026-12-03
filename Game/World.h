@@ -182,6 +182,7 @@ struct Player {
     bool lastAttackWasCounter = false;
 
     std::string equippedSkillId;
+    std::string equippedWeaponId;
     int skillCooldownTicks = 0;
     int skillMaxCooldownTicks = 0;
     int skillVisualTicks = 0;
@@ -395,6 +396,7 @@ public:
     bool HasRelic(std::string_view relicId) const;
     int RelicCount() const;
     bool EquipSkill(std::string_view skillId);
+    bool EquipWeapon(std::string_view weaponId);
     const CombatConfig& Combat() const { return data_.combat; }
     const std::vector<RelicPedestal>& Pedestals() const { return pedestals_; }
     const std::vector<SkillPedestal>& SkillPedestals() const { return skillPedestals_; }
@@ -457,6 +459,8 @@ private:
     void StartTransition(Direction dir, float toX, float toY);
     void EnsurePlayerOutsideWalls();
     void PerformPlayerAttack();
+    void PlayerMeleeBox(float forwardOffset, float range, float halfWidth, int damageBonus, float knockbackScale,
+                        int lungeTicks, float lungeSpeed);
     void FirePlayerSwordBeam(bool empowered);
     void UpdateProjectiles();
     void DamageEnemy(Enemy& enemy, int damage, float knockDirX, float knockDirY, float knockSpeed, int hitstopTicks);
@@ -490,6 +494,8 @@ private:
     int gameModeInstance_ = -1;
     std::vector<int> relicInstances_;
     int skillInstance_ = -1;
+    int weaponInstance_ = -1;
+    AttackHitbox lastAttackHitbox_{};
     RoomTemplateSet roomTemplates_;
     DungeonFloor floor_;
     int floorNumber_ = 1;

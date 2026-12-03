@@ -118,6 +118,8 @@ bool World::ReloadScripts(const std::filesystem::path& dir, std::string& error) 
     gameModeInstance_ = -1;
     relicInstances_.clear();
     skillInstance_ = -1;
+    weaponInstance_ = -1;
+    lastAttackHitbox_ = {};
     player_.flagSpikeImmune = false;
     player_.modEnemySpikeDamageBonus = 0;
     player_.modKnockbackScaleBonus = 0.0f;
@@ -210,6 +212,8 @@ void World::Reset() {
     }
     relicInstances_.clear();
     skillInstance_ = -1;
+    weaponInstance_ = -1;
+    lastAttackHitbox_ = {};
     heartPickups_.clear();
     skillPedestals_.clear();
     stairs_ = {};
@@ -239,6 +243,7 @@ void World::Reset() {
     std::string err;
     runtime_.ResetScheduler(&err);
     gameModeInstance_ = -1;
+    EquipWeapon(data_.combat.defaultWeapon);
     SpawnGameMode();
     EnterCurrentRoom();
 }
@@ -405,6 +410,27 @@ bool World::EquipSkill(std::string_view skillId) {
     player_.equippedSkillId = def->id;
     player_.skillMaxCooldownTicks = def->cooldownTicks;
     player_.skillCooldownTicks = 0;
+    return true;
+}
+
+bool World::EquipWeapon(std::string_view weaponId) {
+    const WeaponDef* wdef = data_.FindWeapon(weaponId);
+    if (!wdef) {
+        return false;
+    }
+    player_.equippedWeaponId = wdef->id;
+    if (auto* sched = runtime_.Scheduler()) {
+        if (weaponInstance_ >= 0 && sched->IsAlive(weaponInstance_)) {
+            sched->Despawn(weaponInstance_);
+        }
+        weaponInstance_ = -1;
+        if (HasScript(wdef->script)) {
+            loom::SpawnResult spawned = sched->SpawnScript(wdef->script, {});
+            if (spawned.Ok()) {
+                weaponInstance_ = spawned.instance;
+            }
+        }
+    }
     return true;
 }
 

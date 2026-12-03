@@ -798,6 +798,17 @@ void World::RegisterHost() {
     host.Bind("EquipSkill", [this](std::string_view id) -> bool {
         return EquipSkill(id);
     });
+    host.Bind("EquipWeapon", [this](std::string_view id) -> bool {
+        return EquipWeapon(id);
+    });
+    host.Bind("PlayerMeleeBox",
+              [this](double forwardOffset, double range, double halfWidth, int64_t damageBonus,
+                     double knockbackScale, int64_t lungeTicks, double lungeSpeed) {
+                  PlayerMeleeBox(static_cast<float>(forwardOffset), static_cast<float>(range),
+                                 static_cast<float>(halfWidth), static_cast<int>(damageBonus),
+                                 static_cast<float>(knockbackScale), static_cast<int>(lungeTicks),
+                                 static_cast<float>(lungeSpeed));
+              });
 
     host.Bind("SpawnHeart", [this](loom::Vec2 pos) {
         if (currentRoomIndex_ >= 0 && static_cast<size_t>(currentRoomIndex_) < floor_.rooms.size()) {

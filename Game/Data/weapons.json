@@ -1,0 +1,4 @@
+[
+  { "id": "Sword", "name": "Iron Sword", "script": "WeaponSword", "cooldownTicks": 24 },
+  { "id": "Spear", "name": "Iron Spear", "script": "WeaponSpear", "cooldownTicks": 18 }
+]

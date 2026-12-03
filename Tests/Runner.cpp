@@ -747,6 +747,9 @@ static bool TestGameEnemyScript(std::string& reason) {
         reason = "enemy HP did not decrease on player attack";
         return false;
     }
+    for (int i = 0; i < 4 && world.EnemyStateName() != "Stagger"; ++i) {
+        world.Step({});
+    }
     if (world.EnemyStateName() != "Stagger") {
         reason = "expected Stagger on Hit, got " + std::string(world.EnemyStateName());
         return false;
@@ -5554,6 +5557,7 @@ script S {
     bool RunGameVariableRoomSizesTest(std::string& reason);
     bool RunGameInputBufferAndAimTest(std::string& reason);
     bool RunGameEnemyVariantsAndStatsTest(std::string& reason);
+    bool RunGameWeaponScriptsTest(std::string& reason);
     if (RunGameFloorProgressionTest(gameReason)) {
         std::printf("PASS   Game/floor_progression\n");
         passed++;
@@ -5601,6 +5605,13 @@ script S {
         passed++;
     } else {
         std::printf("FAIL   Game/enemy_variants_and_stats (%s)\n", gameReason.c_str());
+        failed++;
+    }
+    if (RunGameWeaponScriptsTest(gameReason)) {
+        std::printf("PASS   Game/weapon_scripts\n");
+        passed++;
+    } else {
+        std::printf("FAIL   Game/weapon_scripts (%s)\n", gameReason.c_str());
         failed++;
     }
     std::printf("\n%d 통과, %d 실패\n", passed, failed);
@@ -5984,6 +5995,50 @@ bool RunGameEnemyVariantsAndStatsTest(std::string& reason) {
     world.Step({});
     if (world.EnemyState(static_cast<size_t>(bossIdx)).phase != 1) {
         reason = "보스 초기 페이즈 불일치";
+        return false;
+    }
+    return true;
+}
+
+bool RunGameWeaponScriptsTest(std::string& reason) {
+    game::World world;
+    std::string err;
+    if (!world.LoadData(std::filesystem::path(LOOM_GAME_DIR) / "Data", err) ||
+        !world.LoadScripts(std::filesystem::path(LOOM_GAME_DIR) / "Scripts", err)) {
+        reason = "로드 실패: " + err;
+        return false;
+    }
+    world.NewRun(1);
+    world.SetPlayerHp(3);  // 풀피 검기 비활성
+
+    // 1. WeaponSword 3타 콤보(1·2타 1피해, 3타 2피해) 확인
+    world.Step({1.0f, 0.0f});  // East
+    int dummyIdx = world.SpawnEnemy({"Enemy", 11.2f, 5.0f, 10});
+    for (int hit = 1; hit <= 3; ++hit) {
+        world.SetPlayerPosition(10.0f, 5.0f);
+        world.SpawnEnemy({"Enemy", 11.2f, 5.0f, 10});
+        int hpBefore = world.EnemyState(static_cast<size_t>(dummyIdx)).hp;
+        world.Step({0.0f, 0.0f, true});
+        int expectedDmg = (hit == 3) ? 2 : 1;
+        if (world.EnemyState(static_cast<size_t>(dummyIdx)).hp != hpBefore - expectedDmg) {
+            reason = "WeaponSword 콤보 " + std::to_string(hit) + "타 피해 불일치";
+            return false;
+        }
+        for (int t = 0; t < 26; ++t) {
+            world.Step({});
+        }
+    }
+
+    // 2. EquipWeapon("Spear") 긴 사거리(2.1타일) 명중 확인
+    if (!world.EquipWeapon("Spear")) {
+        reason = "EquipWeapon(Spear) 실패";
+        return false;
+    }
+    world.SetPlayerPosition(10.0f, 5.0f);
+    int farIdx = world.SpawnEnemy({"Enemy", 12.1f, 5.0f, 5});
+    world.Step({0.0f, 0.0f, true});
+    if (world.EnemyState(static_cast<size_t>(farIdx)).hp >= 5) {
+        reason = "WeaponSpear 사거리 명중 실패";
         return false;
     }
     return true;

@@ -1204,6 +1204,26 @@
       "formatParam": -1
     },
     {
+      "name": "EquipWeapon",
+      "params": ["string"],
+      "variadic": false,
+      "returns": "bool",
+      "waits": false,
+      "property": false,
+      "objectMember": false,
+      "formatParam": -1
+    },
+    {
+      "name": "PlayerMeleeBox",
+      "params": ["float", "float", "float", "int", "float", "int", "float"],
+      "variadic": false,
+      "returns": null,
+      "waits": false,
+      "property": false,
+      "objectMember": false,
+      "formatParam": -1
+    },
+    {
       "name": "SpawnHeart",
       "params": ["vec2"],
       "variadic": false,

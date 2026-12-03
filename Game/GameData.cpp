@@ -857,6 +857,10 @@ GameData GameData::BuiltinDefaults() {
         {"DashStrike", "Dash Strike", "SkillDashStrike", 120},
         {"FlameWave", "Flame Wave", "SkillFlameWave", 90},
     };
+    d.weapons = {
+        {"Sword", "Iron Sword", "WeaponSword", 24},
+        {"Spear", "Iron Spear", "WeaponSpear", 18},
+    };
     return d;
 }
 
@@ -917,6 +921,16 @@ bool GameData::LoadUnits(std::span<const GameDataUnit> units, std::string& error
             if (!ParseSkillsJson(u.content, skills, error)) {
                 return false;
             }
+        } else if (u.name == "weapons.json") {
+            std::vector<SkillDef> parsedWeapons;
+            if (!ParseSkillsJson(u.content, parsedWeapons, error)) {
+                return false;
+            }
+            weapons.clear();
+            weapons.reserve(parsedWeapons.size());
+            for (const SkillDef& w : parsedWeapons) {
+                weapons.push_back({w.id, w.name, w.script, w.cooldownTicks});
+            }
         } else if (u.name == "combat.json") {
             if (!ParseCombatJson(u.content, combat, error)) {
                 return false;
@@ -948,6 +962,15 @@ const SkillDef* GameData::FindSkill(std::string_view id) const {
     for (const SkillDef& s : skills) {
         if (s.id == id) {
             return &s;
+        }
+    }
+    return nullptr;
+}
+
+const WeaponDef* GameData::FindWeapon(std::string_view id) const {
+    for (const WeaponDef& w : weapons) {
+        if (w.id == id) {
+            return &w;
         }
     }
     return nullptr;
