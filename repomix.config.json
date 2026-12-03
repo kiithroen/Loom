@@ -16,7 +16,12 @@
       "Android/app/build/**",
       "Android/app/.cxx/**",
       "*.user",
-      "Tests/**/*.actual",
+      "Tests/**",
+      "Android/**",
+      "Web/**",
+      "Game/**",
+      "Docs/**",
+      "Tools/**",
       "repomix-output.xml"
     ]
   }
