@@ -158,10 +158,10 @@ void DebugUi::DrawPlayerTab(World& world) {
     ImGui::Text("State: %.*s (%.*s)",
                 static_cast<int>(world.PlayerStateName().size()), world.PlayerStateName().data(),
                 static_cast<int>(world.PlayerScriptName().size()), world.PlayerScriptName().data());
-    ImGui::Text("Pos: (%.2f, %.2f)  Stamina: %d / %d", p.x, p.y, p.guardStamina, p.maxGuardStamina);
+    ImGui::Text("Pos: (%.2f, %.2f)  Stamina: %d / %d", p.x, p.y, p.guard.stamina, p.guard.maxStamina);
     ImGui::Text("Damage: %d  Speed: %.2f", p.damage, p.speed);
     ImGui::Text("Roll CD: %d  Skill CD: %d  Parry Counter: %d",
-                p.rollCooldownTicks, p.skillCooldownTicks, p.parryCounterTicks);
+                p.roll.cooldownTicks, p.skillCooldownTicks, p.parryCounterTicks);
 }
 
 void DebugUi::DrawGearTab(World& world) {

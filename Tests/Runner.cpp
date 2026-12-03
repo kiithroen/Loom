@@ -711,7 +711,7 @@ static bool TestGameEnemyScript(std::string& reason) {
         reason = "expected Chase after approaching, got " + std::string(world.EnemyStateName());
         return false;
     }
-    if (world.EnemyState().hasMoveTarget) {
+    if (world.EnemyState().move.hasTarget) {
         reason = "WaitMoveTo was not cancelled on transition to Chase";
         return false;
     }
@@ -1530,7 +1530,7 @@ script Enemy {
         reason = "가드 유지 중 이동 감속 비율이 어긋난다";
         return false;
     }
-    if (world.PlayerState().parryTicks != 0 || !world.PlayerState().guarding) {
+    if (world.PlayerState().guard.parryTicks != 0 || !world.PlayerState().guard.active) {
         reason = "패링 창 종료 후 가드 유지 상태가 아니다";
         return false;
     }
@@ -1645,15 +1645,15 @@ script Enemy {
     for (int mash = 0; mash < 5; ++mash) {
         decayWorld.Step({0.0f, 0.0f, false, true});
         const int expected = game::ParryWindowForDecay(mash);
-        if (decayWorld.PlayerState().parryTicks != expected) {
-            reason = std::format("연타 {}회차 패링 창 불일치 ({} != {})", mash, decayWorld.PlayerState().parryTicks,
+        if (decayWorld.PlayerState().guard.parryTicks != expected) {
+            reason = std::format("연타 {}회차 패링 창 불일치 ({} != {})", mash, decayWorld.PlayerState().guard.parryTicks,
                                  expected);
             return false;
         }
         decayWorld.Step({0.0f, 0.0f, false, false});
     }
     decayWorld.Step({0.0f, 0.0f, false, true});
-    if (decayWorld.PlayerState().parryTicks != game::kMinParryWindowTicks) {
+    if (decayWorld.PlayerState().guard.parryTicks != game::kMinParryWindowTicks) {
         reason = "연타 후 패링 창이 최소값으로 줄지 않았다";
         return false;
     }
@@ -1680,7 +1680,7 @@ script Enemy {
         decayWorld.Step({});
     }
     decayWorld.Step({0.0f, 0.0f, false, true});
-    if (decayWorld.PlayerState().parryTicks != game::kBaseParryWindowTicks) {
+    if (decayWorld.PlayerState().guard.parryTicks != game::kBaseParryWindowTicks) {
         reason = "대기 시간 경과 후 패링 창이 기본값으로 복구되지 않았다";
         return false;
     }
@@ -1690,7 +1690,7 @@ script Enemy {
     decayWorld.Step({0.0f, 0.0f, false, true});
     decayWorld.Step({});
     decayWorld.Step({0.0f, 0.0f, false, true});  // 2회 이상 연타 -> 감쇠 상태
-    if (decayWorld.PlayerState().parryTicks >= game::kBaseParryWindowTicks) {
+    if (decayWorld.PlayerState().guard.parryTicks >= game::kBaseParryWindowTicks) {
         reason = "성공 복구 전 연타 감쇠 상태 진입 실패";
         return false;
     }
@@ -1706,7 +1706,7 @@ script Enemy {
         decayWorld.Step({});
     }
     decayWorld.Step({0.0f, 0.0f, false, true});
-    if (decayWorld.PlayerState().parryTicks != game::kBaseParryWindowTicks) {
+    if (decayWorld.PlayerState().guard.parryTicks != game::kBaseParryWindowTicks) {
         reason = "패링 성공 직후 패링 창이 즉시 복구되지 않았다";
         return false;
     }
@@ -1816,13 +1816,13 @@ script Archer {
     world.SpawnEnemy({"TickWatcher", 3.0f, 3.0f, 1, {}});
     const float frozenProjX = world.Projectiles()[0].x;
     const float frozenArcherX = world.EnemyState(static_cast<size_t>(archerIdx)).x;
-    const int frozenFlash = world.PlayerState().parryFlashTicks;
+    const int frozenFlash = world.PlayerState().guard.parryFlashTicks;
     const int64_t tickAtFreeze = world.TickCount();
     for (int i = 0; i < game::kParryHitstopTicks; ++i) {
         world.Step({});
         if (world.Projectiles().empty() || world.Projectiles()[0].x != frozenProjX ||
             world.EnemyState(static_cast<size_t>(archerIdx)).x != frozenArcherX ||
-            world.PlayerState().parryFlashTicks != frozenFlash || !world.Logs().empty()) {
+            world.PlayerState().guard.parryFlashTicks != frozenFlash || !world.Logs().empty()) {
             reason = "히트스톱 중 월드 상태 또는 Loom 스케줄러가 정지하지 않았다";
             return false;
         }
@@ -1835,7 +1835,7 @@ script Archer {
     // 히트스톱 해제 다음 틱에 투사체 이동·타이머 감소가 재개되고 4틱 뒤 TickWatcher 가 끝난다
     world.Step({});
     if (world.Projectiles().empty() || world.Projectiles()[0].x <= frozenProjX ||
-        world.PlayerState().parryFlashTicks != frozenFlash - 1) {
+        world.PlayerState().guard.parryFlashTicks != frozenFlash - 1) {
         reason = "히트스톱 해제 후 시뮬레이션이 재개되지 않았다";
         return false;
     }
@@ -2355,7 +2355,7 @@ static bool TestGameTreasureRelics(std::string& reason) {
     const std::string chosen = p0->relicId;
     world.SetPlayerPosition(static_cast<float>(p0->tx) + 0.5f, static_cast<float>(p0->ty) + 1.0f);
     world.Step({0.0f, 0.0f, true});
-    if (world.PlayerState().attackVisualTicks != 0) {
+    if (world.PlayerState().attack.visualTicks != 0) {
         reason = "받침대 근처 A 입력 시 검 베기가 발동했다";
         return false;
     }
@@ -2464,7 +2464,7 @@ static bool TestGameTreasureRelics(std::string& reason) {
         return false;
     }
     if (!world.GrantRelic("AegisCrest") ||
-        world.PlayerState().parryWindowBonusTicks != game::kAegisParryBonusTicks) {
+        world.PlayerState().guard.parryWindowBonusTicks != game::kAegisParryBonusTicks) {
         reason = "AegisCrest 패링 창 보너스 실패";
         return false;
     }
@@ -2987,7 +2987,7 @@ static bool TestGamePlayerRoll(std::string& reason) {
     for (int i = 1; i < game::kRollIFrameTicks; ++i) {
         // 구르기 중 공격·가드 입력은 무시되어야 한다
         world.Step({0.0f, 0.0f, true, true, true, false});
-        if (world.PlayerState().attackVisualTicks > 0 || world.PlayerState().guarding) {
+        if (world.PlayerState().attack.visualTicks > 0 || world.PlayerState().guard.active) {
             reason = "구르기 중 공격 또는 가드가 차단되지 않았다";
             return false;
         }
@@ -3000,7 +3000,7 @@ static bool TestGamePlayerRoll(std::string& reason) {
     for (int i = game::kRollIFrameTicks; i < game::kRollDurationTicks; ++i) {
         world.Step({});
     }
-    if (world.PlayerState().IsRolling() || world.PlayerState().rollCooldownTicks != game::kRollCooldownTicks) {
+    if (world.PlayerState().IsRolling() || world.PlayerState().roll.cooldownTicks != game::kRollCooldownTicks) {
         reason = "구르기 종료 후 상태 또는 쿨타임이 맞지 않는다";
         return false;
     }
@@ -3072,7 +3072,7 @@ static bool TestGameGuardBreakAndCounter(std::string& reason) {
                                0.0f, 12.0f, 0.16f, 1, 20.0f, 120, -1, 0});
         world.Step({0.0f, 0.0f, false, true});
         world.Step({0.0f, 0.0f, false, true});
-        if (world.PlayerState().guardStamina != game::kBaseGuardStamina - (hit + 1) ||
+        if (world.PlayerState().guard.stamina != game::kBaseGuardStamina - (hit + 1) ||
             world.PlayerState().hp != world.PlayerState().maxHp) {
             reason = "일반 가드 스태미나 차감이 어긋난다";
             return false;
@@ -3084,17 +3084,17 @@ static bool TestGameGuardBreakAndCounter(std::string& reason) {
                            12.0f, 0.16f, 1, 20.0f, 120, -1, 0});
     world.Step({0.0f, 0.0f, false, true});
     world.Step({0.0f, 0.0f, false, true});
-    if (world.PlayerState().guardBreakTicks != game::kGuardBreakStunTicks ||
+    if (world.PlayerState().guard.breakTicks != game::kGuardBreakStunTicks ||
         world.PlayerState().hp != world.PlayerState().maxHp - game::kGuardBreakDamage ||
-        world.PlayerState().guarding) {
+        world.PlayerState().guard.active) {
         reason = "가드 브레이크 발동 조건 또는 피해·경직이 어긋난다";
         return false;
     }
     for (int i = 0; i < game::kPlayerHurtHitstopTicks + game::kGuardBreakStunTicks; ++i) {
         world.Step({});
     }
-    if (world.PlayerState().guardBreakTicks != 0 ||
-        world.PlayerState().guardStamina != world.PlayerState().maxGuardStamina) {
+    if (world.PlayerState().guard.breakTicks != 0 ||
+        world.PlayerState().guard.stamina != world.PlayerState().guard.maxStamina) {
         reason = "가드 브레이크 종료 후 스태미나가 최대치로 복구되지 않았다";
         return false;
     }
@@ -3112,7 +3112,7 @@ static bool TestGameGuardBreakAndCounter(std::string& reason) {
     for (int i = 0; i <= game::kGuardStaminaRegenDelayTicks; ++i) {
         world.Step({});
     }
-    if (world.PlayerState().guardStamina != game::kBaseGuardStamina) {
+    if (world.PlayerState().guard.stamina != game::kBaseGuardStamina) {
         reason = "120틱 비가드 대기 후 가드 스태미나가 회복되지 않았다";
         return false;
     }
@@ -3217,7 +3217,7 @@ static bool TestGameEnvironmentSynergy(std::string& reason) {
     bool sawWallSlam = false;
     for (int i = 0; i < 20; ++i) {
         world.Step({});
-        if (world.EnemyState(static_cast<size_t>(slamIdx)).wallSlamTriggered) {
+        if (world.EnemyState(static_cast<size_t>(slamIdx)).knockback.wallSlamTriggered) {
             sawWallSlam = true;
             break;
         }
@@ -3356,10 +3356,10 @@ static bool TestGameCombatRewardsAndRelics(std::string& reason) {
     }
 
     // 2. AegisCrest: 최대 가드 스태미나 +1
-    const int baseStamina = world.PlayerState().maxGuardStamina;
+    const int baseStamina = world.PlayerState().guard.maxStamina;
     if (!world.GrantRelic("AegisCrest") ||
-        world.PlayerState().maxGuardStamina != baseStamina + 1 ||
-        world.PlayerState().guardStamina != baseStamina + 1) {
+        world.PlayerState().guard.maxStamina != baseStamina + 1 ||
+        world.PlayerState().guard.stamina != baseStamina + 1) {
         reason = "AegisCrest 최대 가드 스태미나 +1 효과가 적용되지 않았다";
         return false;
     }
@@ -3420,10 +3420,10 @@ static bool TestGameCombatRewardsAndRelics(std::string& reason) {
     int slamIdx = world.SpawnEnemy({"Slime", 18.4f, 5.5f, 5, {}});
     world.Step({0.0f, 0.0f, true});
     const int hpAfterSword = world.EnemyState(static_cast<size_t>(slamIdx)).hp;
-    for (int i = 0; i < 20 && !world.EnemyState(static_cast<size_t>(slamIdx)).wallSlamTriggered; ++i) {
+    for (int i = 0; i < 20 && !world.EnemyState(static_cast<size_t>(slamIdx)).knockback.wallSlamTriggered; ++i) {
         world.Step({});
     }
-    if (!world.EnemyState(static_cast<size_t>(slamIdx)).wallSlamTriggered ||
+    if (!world.EnemyState(static_cast<size_t>(slamIdx)).knockback.wallSlamTriggered ||
         world.EnemyState(static_cast<size_t>(slamIdx)).hp != hpAfterSword - 2) {
         reason = "CrushingGauntlet 벽꿍 추가 피해 2가 적용되지 않았다";
         return false;
@@ -3461,10 +3461,10 @@ static bool TestGameEncounterAndCoop(std::string& reason) {
     world.Reset();
     world.SetPlayerPosition(2.0f, 5.5f);
     int bossIdx = world.SpawnEnemy({"CryptGuardian", 16.0f, 5.5f, 16, {}});
-    for (int i = 0; i < 60 && !world.EnemyState(static_cast<size_t>(bossIdx)).dashing; ++i) {
+    for (int i = 0; i < 60 && !world.EnemyState(static_cast<size_t>(bossIdx)).dash.active; ++i) {
         world.Step({});
     }
-    if (!world.EnemyState(static_cast<size_t>(bossIdx)).dashing) {
+    if (!world.EnemyState(static_cast<size_t>(bossIdx)).dash.active) {
         reason = "CryptGuardian 1페이즈 원거리 Dash 분기가 작동하지 않았다";
         return false;
     }
@@ -3779,7 +3779,7 @@ static bool TestGameRunLifecycle(std::string& reason) {
     for (int i = 0; i < game::kRunEndRestartDelayTicks; ++i) {
         world.Step({1.0f, 0.0f, true});
     }
-    if (world.PlayerState().x != deadX || world.PlayerState().attackVisualTicks != 0) {
+    if (world.PlayerState().x != deadX || world.PlayerState().attack.visualTicks != 0) {
         reason = "사망 상태에서 이동 또는 공격 입력이 무시되지 않았다";
         return false;
     }
@@ -5942,27 +5942,27 @@ bool RunGameInputBufferAndAimTest(std::string& reason) {
         return false;
     }
 
-    while (world.PlayerState().attackCooldownTicks > 0 || world.HitstopTicks() > 0) {
+    while (world.PlayerState().attack.cooldownTicks > 0 || world.HitstopTicks() > 0) {
         world.Step({});
     }
     world.NewRun(1);
     world.Step({0.0f, 0.0f, true});
     world.Step({1.0f, 0.0f, false, false, false, true, false});
-    if (!world.PlayerState().IsRolling() || world.PlayerState().attackVisualTicks != 0) {
+    if (!world.PlayerState().IsRolling() || world.PlayerState().attack.visualTicks != 0) {
         reason = "공격 중 구르기 캔슬 실패";
         return false;
     }
 
     world.NewRun(1);
     world.Step({0.0f, 0.0f, true});
-    while (world.PlayerState().attackCooldownTicks > 3) {
+    while (world.PlayerState().attack.cooldownTicks > 3) {
         world.Step({});
     }
     world.Step({0.0f, 0.0f, true});
     bool triggered = false;
     for (int i = 0; i < 10; ++i) {
         world.Step({});
-        if (world.PlayerState().attackVisualTicks > 0) {
+        if (world.PlayerState().attack.visualTicks > 0) {
             triggered = true;
             break;
         }
@@ -6073,7 +6073,7 @@ bool RunGameWeaponScriptsTest(std::string& reason) {
         reason = "EquipWeapon(Bow) 실패";
         return false;
     }
-    while (world.PlayerState().attackCooldownTicks > 0 || world.HitstopTicks() > 0) {
+    while (world.PlayerState().attack.cooldownTicks > 0 || world.HitstopTicks() > 0) {
         world.Step({});
     }
     world.SetPlayerPosition(10.0f, 5.0f);
@@ -6136,7 +6136,7 @@ bool RunGameDebugApiTest(std::string& reason) {
     for (int t = 0; t < 25; ++t) {
         world.Step({});
     }
-    if (world.PlayerState().rollCooldownTicks != 0) {
+    if (world.PlayerState().roll.cooldownTicks != 0) {
         reason = "NoCooldown 중 rollCooldownTicks가 0이 아님";
         return false;
     }
@@ -6223,7 +6223,7 @@ bool RunGamePlayerScriptTest(std::string& reason) {
         reason = "Slash1End 전이 실패: " + std::string(world.PlayerStateName());
         return false;
     }
-    while (world.PlayerState().attackCooldownTicks > 0) {
+    while (world.PlayerState().attack.cooldownTicks > 0) {
         world.Step({});
     }
     world.Step({0.0f, 0.0f, true});
@@ -6238,7 +6238,7 @@ bool RunGamePlayerScriptTest(std::string& reason) {
         reason = "Slash2End 전이 실패: " + std::string(world.PlayerStateName());
         return false;
     }
-    while (world.PlayerState().attackCooldownTicks > 0) {
+    while (world.PlayerState().attack.cooldownTicks > 0) {
         world.Step({});
     }
     world.Step({0.0f, 0.0f, true});
@@ -6256,12 +6256,12 @@ bool RunGamePlayerScriptTest(std::string& reason) {
 
     // 2. 가드 유지 및 해제
     world.Step({0.0f, 0.0f, false, true, true});
-    if (world.PlayerStateName() != "Guard" || !world.PlayerState().guarding) {
+    if (world.PlayerStateName() != "Guard" || !world.PlayerState().guard.active) {
         reason = "Guard 상태 전이 실패: " + std::string(world.PlayerStateName());
         return false;
     }
     world.Step({0.0f, 0.0f, false, false, false});
-    if (world.PlayerStateName() != "Idle" || world.PlayerState().guarding) {
+    if (world.PlayerStateName() != "Idle" || world.PlayerState().guard.active) {
         reason = "GuardUp 후 Idle 복귀 실패: " + std::string(world.PlayerStateName());
         return false;
     }
@@ -6289,7 +6289,7 @@ bool RunGamePlayerScriptTest(std::string& reason) {
         reason = "Bow 무기 스크립트 전환 실패";
         return false;
     }
-    while (world.PlayerState().attackCooldownTicks > 0) {
+    while (world.PlayerState().attack.cooldownTicks > 0) {
         world.Step({});
     }
     world.Step({0.0f, 0.0f, true});

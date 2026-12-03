@@ -7,7 +7,7 @@ namespace game {
 using namespace detail;
 
 AttackHitbox World::PlayerAttackHitbox() const {
-    if (player_.attackVisualTicks > 0 && lastAttackHitbox_.maxX > lastAttackHitbox_.minX &&
+    if (player_.attack.visualTicks > 0 && lastAttackHitbox_.maxX > lastAttackHitbox_.minX &&
         lastAttackHitbox_.maxY > lastAttackHitbox_.minY) {
         return lastAttackHitbox_;
     }
@@ -28,10 +28,10 @@ AttackHitbox World::PlayerAttackHitbox() const {
 }
 
 void World::PerformPlayerAttack() {
-    player_.attackCooldownTicks = kPlayerAttackCooldownTicks;
-    player_.attackVisualTicks = kPlayerAttackVisualTicks;
+    player_.attack.cooldownTicks = kPlayerAttackCooldownTicks;
+    player_.attack.visualTicks = kPlayerAttackVisualTicks;
     // attackSerial을 증가시켜 같은 스윙에서 근접 적중 대상이 검기에 중복 피격되지 않게 한다
-    player_.attackSerial++;
+    player_.attack.serial++;
     EmitSfx(SfxId::SwordSwing);
     NotifyRelics("PlayerAttack");
 
@@ -55,9 +55,9 @@ void World::PlayerMeleeBox(float forwardOffset, float range, float halfWidth, in
     auto [fx, fy] = DirectionDelta(player_.facing);
     const float fxf = static_cast<float>(fx);
     const float fyf = static_cast<float>(fy);
-    player_.attackLungeTicks = lungeTicks;
-    player_.attackLungeVx = fxf * lungeSpeed;
-    player_.attackLungeVy = fyf * lungeSpeed;
+    player_.attack.lungeTicks = lungeTicks;
+    player_.attack.lungeVx = fxf * lungeSpeed;
+    player_.attack.lungeVy = fyf * lungeSpeed;
 
     AttackHitbox box;
     if (fx > 0) {
@@ -87,7 +87,7 @@ void World::PlayerMeleeBox(float forwardOffset, float range, float halfWidth, in
         float dx = enemy.x - player_.x;
         float dy = enemy.y - player_.y;
         float dist = std::sqrt(dx * dx + dy * dy);
-        enemy.lastHitAttackId = player_.attackSerial;
+        enemy.lastHitAttackId = player_.attack.serial;
         float kdx = dist > 1e-4f ? dx : fxf;
         float kdy = dist > 1e-4f ? dy : fyf;
         DamageEnemy(enemy, meleeDamage, kdx, kdy, kSwordKnockbackSpeed * knockbackScale, kSwordHitstopTicks);
@@ -110,7 +110,7 @@ void World::FirePlayerSwordBeam(bool empowered) {
     beam.damage = player_.damage + (empowered ? kParryCounterDamageBonus : 0);
     beam.maxDistance = data_.combat.beamMaxDistance * (empowered ? data_.combat.parryCounterBeamRangeScale : 1.0f);
     beam.lifeTicks = 120;
-    beam.ignorePlayerAttackId = player_.attackSerial;
+    beam.ignorePlayerAttackId = player_.attack.serial;
     beam.empowered = empowered;
     if (!CollidesCircleWithMap(beam.x, beam.y, beam.radius, /*blockDoors=*/true)) {
         SpawnProjectile(beam);
@@ -196,9 +196,9 @@ void World::UpdateProjectiles() {
                         if (proj.reflected && enemy.isBoss && !enemy.dead) {
                             enemy.stunTicks = std::max(enemy.stunTicks, kParryStunTicks);
                             enemy.telegraph = TelegraphKind::None;
-                            enemy.hasMoveTarget = false;
-                            enemy.chaseVx = 0.0f;
-                            enemy.chaseVy = 0.0f;
+                            enemy.move.hasTarget = false;
+                            enemy.move.chaseVx = 0.0f;
+                            enemy.move.chaseVy = 0.0f;
                             if (auto* sched = runtime_.Scheduler(); sched && enemy.instance >= 0) {
                                 sched->SendEvent(enemy.instance, "Parried", {});
                             }
@@ -252,15 +252,15 @@ World::IncomingHitResult World::ResolvePlayerIncomingHit(Enemy* attacker, float 
         return IncomingHitResult::Ignored;
     }
     if (player_.IsRollInvuln()) {
-        if (!player_.rollDodgeTriggered) {
-            player_.rollDodgeTriggered = true;
+        if (!player_.roll.dodgeTriggered) {
+            player_.roll.dodgeTriggered = true;
             NotifyRelics("RollDodge");
         }
         return IncomingHitResult::Ignored;
     }
 
     const bool frontal = IsFrontOfShield(shieldDirX, shieldDirY);
-    if (!unparryable && player_.parryTicks > 0 && frontal) {
+    if (!unparryable && player_.guard.parryTicks > 0 && frontal) {
         OnParrySuccess();
         if (attacker && !attacker->dead) {
             float awayX = attacker->x - player_.x;
@@ -268,9 +268,9 @@ World::IncomingHitResult World::ResolvePlayerIncomingHit(Enemy* attacker, float 
             ApplyEnemyKnockback(*attacker, awayX, awayY, kParryEnemyKnockbackSpeed, /*fromParry=*/true);
             attacker->stunTicks = std::max(attacker->stunTicks, kParryStunTicks);
             attacker->telegraph = TelegraphKind::None;
-            attacker->hasMoveTarget = false;
-            attacker->chaseVx = 0.0f;
-            attacker->chaseVy = 0.0f;
+            attacker->move.hasTarget = false;
+            attacker->move.chaseVx = 0.0f;
+            attacker->move.chaseVy = 0.0f;
             if (auto* sched = runtime_.Scheduler(); sched && attacker->instance >= 0) {
                 sched->SendEvent(attacker->instance, "Parried", {});
             }
@@ -279,15 +279,15 @@ World::IncomingHitResult World::ResolvePlayerIncomingHit(Enemy* attacker, float 
         return IncomingHitResult::Parried;
     }
 
-    if (!unparryable && player_.guarding && frontal) {
+    if (!unparryable && player_.guard.active && frontal) {
         if (!noCooldown_) {
-            player_.guardStamina = std::max(0, player_.guardStamina - 1);
-            player_.guardStaminaRegenTicks = kGuardStaminaRegenDelayTicks;
+            player_.guard.stamina = std::max(0, player_.guard.stamina - 1);
+            player_.guard.staminaRegenTicks = kGuardStaminaRegenDelayTicks;
         }
-        if (player_.guardStamina == 0) {
-            player_.guardBreakTicks = kGuardBreakStunTicks;
-            player_.guarding = false;
-            player_.parryTicks = 0;
+        if (player_.guard.stamina == 0) {
+            player_.guard.breakTicks = kGuardBreakStunTicks;
+            player_.guard.active = false;
+            player_.guard.parryTicks = 0;
             player_.hp = std::max(0, player_.hp - kGuardBreakDamage);
             player_.hurtFlashTicks = kHurtFlashTicks;
             player_.invulnTicks = kPlayerInvulnTicks;
@@ -301,7 +301,7 @@ World::IncomingHitResult World::ResolvePlayerIncomingHit(Enemy* attacker, float 
             }
             return IncomingHitResult::Hit;
         }
-        player_.guardFlashTicks = kGuardFlashTicks;
+        player_.guard.flashTicks = kGuardFlashTicks;
         ApplyPlayerKnockback(knockDirX, knockDirY, kGuardKnockbackSpeed);
         EmitSfx(SfxId::ShieldGuard);
         return IncomingHitResult::Guarded;
@@ -336,9 +336,9 @@ bool World::IsFrontOfShield(float towardSourceX, float towardSourceY) const {
 }
 
 void World::OnParrySuccess() {
-    player_.parryDecayCount = 0;
-    player_.parryRecoveryTicks = 0;
-    player_.parryFlashTicks = kParryFlashTicks;
+    player_.guard.parryDecayCount = 0;
+    player_.guard.parryRecoveryTicks = 0;
+    player_.guard.parryFlashTicks = kParryFlashTicks;
     hitstopTicks_ = std::max(hitstopTicks_, data_.combat.parryHitstopTicks);
     NotifyGameMode("Parry");
     if (gameModeInstance_ < 0) {
@@ -350,17 +350,17 @@ void World::OnParrySuccess() {
 
 void World::ApplyPlayerKnockback(float dirX, float dirY, float speed) {
     auto [fx, fy] = DirectionDelta(player_.facing);
-    SetKnockback(player_.knockbackVx, player_.knockbackVy, player_.knockbackTicks, dirX, dirY, -static_cast<float>(fx),
+    SetKnockback(player_.knockback.vx, player_.knockback.vy, player_.knockback.ticks, dirX, dirY, -static_cast<float>(fx),
                  -static_cast<float>(fy), speed);
 }
 
 void World::ApplyEnemyKnockback(Enemy& enemy, float dirX, float dirY, float speed, bool fromParry) {
     auto [fx, fy] = DirectionDelta(player_.facing);
-    const float scaledSpeed = speed * (1.0f + player_.modKnockbackScaleBonus);
-    SetKnockback(enemy.knockbackVx, enemy.knockbackVy, enemy.knockbackTicks, dirX, dirY, static_cast<float>(fx),
+    const float scaledSpeed = speed * (1.0f + player_.mods.knockbackScaleBonus);
+    SetKnockback(enemy.knockback.vx, enemy.knockback.vy, enemy.knockback.ticks, dirX, dirY, static_cast<float>(fx),
                  static_cast<float>(fy), scaledSpeed);
-    enemy.wallSlamTriggered = false;
-    enemy.knockbackFromParry = fromParry;
+    enemy.knockback.wallSlamTriggered = false;
+    enemy.knockback.fromParry = fromParry;
 }
 
 void World::ApplyDirectEnemyDamage(Enemy& enemy, int damage) {
@@ -382,11 +382,11 @@ void World::ApplyDirectEnemyDamage(Enemy& enemy, int damage) {
 }
 
 void World::StepEnemyKnockback(Enemy& enemy) {
-    if (enemy.knockbackTicks <= 0) {
+    if (enemy.knockback.ticks <= 0) {
         return;
     }
-    float dx = enemy.knockbackVx * kDt;
-    float dy = enemy.knockbackVy * kDt;
+    float dx = enemy.knockback.vx * kDt;
+    float dy = enemy.knockback.vy * kDt;
     bool hitX = dx != 0.0f && CollidesCircleWithMap(enemy.x + dx, enemy.y, enemy.radius, /*blockDoors=*/true);
     bool hitY = dy != 0.0f && CollidesCircleWithMap(enemy.x, enemy.y + dy, enemy.radius, /*blockDoors=*/true);
     if (!hitX) {
@@ -395,27 +395,27 @@ void World::StepEnemyKnockback(Enemy& enemy) {
     if (!hitY) {
         enemy.y += dy;
     }
-    if ((hitX || hitY) && !enemy.wallSlamTriggered) {
-        enemy.wallSlamTriggered = true;
+    if ((hitX || hitY) && !enemy.knockback.wallSlamTriggered) {
+        enemy.knockback.wallSlamTriggered = true;
         hitstopTicks_ = std::max(hitstopTicks_, 3);
         EmitSfx(SfxId::WallSlam);
-        if (hitX) enemy.knockbackVx = -enemy.knockbackVx;
-        if (hitY) enemy.knockbackVy = -enemy.knockbackVy;
-        enemy.knockbackVx *= 0.35f;
-        enemy.knockbackVy *= 0.35f;
-        enemy.knockbackTicks = std::min(enemy.knockbackTicks, 5);
-        if (enemy.knockbackFromParry || enemy.stunTicks > 0) {
+        if (hitX) enemy.knockback.vx = -enemy.knockback.vx;
+        if (hitY) enemy.knockback.vy = -enemy.knockback.vy;
+        enemy.knockback.vx *= 0.35f;
+        enemy.knockback.vy *= 0.35f;
+        enemy.knockback.ticks = std::min(enemy.knockback.ticks, 5);
+        if (enemy.knockback.fromParry || enemy.stunTicks > 0) {
             enemy.stunTicks += 30;
         }
-        ApplyDirectEnemyDamage(enemy, 1 + player_.modWallSlamDamageBonus);
+        ApplyDirectEnemyDamage(enemy, 1 + player_.mods.wallSlamDamageBonus);
         return;
     }
-    enemy.knockbackVx *= kKnockbackDecay;
-    enemy.knockbackVy *= kKnockbackDecay;
-    enemy.knockbackTicks--;
-    if (enemy.knockbackTicks <= 0) {
-        enemy.knockbackVx = 0.0f;
-        enemy.knockbackVy = 0.0f;
+    enemy.knockback.vx *= kKnockbackDecay;
+    enemy.knockback.vy *= kKnockbackDecay;
+    enemy.knockback.ticks--;
+    if (enemy.knockback.ticks <= 0) {
+        enemy.knockback.vx = 0.0f;
+        enemy.knockback.vy = 0.0f;
     }
 }
 

@@ -170,9 +170,9 @@ void DrawPlayerSprite(const game::SpriteAtlas& atlas, int px, int py, const game
     auto [dx, dy] = game::DirectionDelta(player.facing);
     const float baseAngle = std::atan2(static_cast<float>(dy), static_cast<float>(dx));
 
-    if (player.attackVisualTicks > 0 && player.equippedWeaponId == "Spear") {
+    if (player.attack.visualTicks > 0 && player.equippedWeaponId == "Spear") {
         const float progress =
-            1.0f - static_cast<float>(player.attackVisualTicks) / static_cast<float>(game::kPlayerAttackVisualTicks);
+            1.0f - static_cast<float>(player.attack.visualTicks) / static_cast<float>(game::kPlayerAttackVisualTicks);
         const float thrust = std::sin(progress * 3.14159265f);
         const float fdx = static_cast<float>(dx);
         const float fdy = static_cast<float>(dy);
@@ -182,16 +182,16 @@ void DrawPlayerSprite(const game::SpriteAtlas& atlas, int px, int py, const game
         DrawLineEx(base, tip, 2.5f, game::palette::kWood);
         Vector2 headStart = {tip.x - fdx * 6.0f, tip.y - fdy * 6.0f};
         DrawLineEx(headStart, tip, 3.5f, game::palette::kWhite);
-    } else if (player.attackVisualTicks > 0 && player.equippedWeaponId == "Bow") {
+    } else if (player.attack.visualTicks > 0 && player.equippedWeaponId == "Bow") {
         const float fdx = static_cast<float>(dx);
         const float fdy = static_cast<float>(dy);
         Vector2 bowCenter = {static_cast<float>(px) + fdx * 9.0f, static_cast<float>(py) + fdy * 9.0f};
         DrawCircleLines(static_cast<int>(bowCenter.x), static_cast<int>(bowCenter.y), 5.0f, game::palette::kGold);
-    } else if (player.attackVisualTicks > 0) {
+    } else if (player.attack.visualTicks > 0) {
         const float progress =
-            1.0f - static_cast<float>(player.attackVisualTicks) / static_cast<float>(game::kPlayerAttackVisualTicks);
+            1.0f - static_cast<float>(player.attack.visualTicks) / static_cast<float>(game::kPlayerAttackVisualTicks);
         const float eased = 1.0f - (1.0f - progress) * (1.0f - progress);
-        const float swingSign = (player.attackSerial % 2 == 0) ? 1.0f : -1.0f;
+        const float swingSign = (player.attack.serial % 2 == 0) ? 1.0f : -1.0f;
         const float startAngle = baseAngle - swingSign * 1.25f;
         const float endAngle = baseAngle + swingSign * 1.25f;
         const float curAngle = startAngle + (endAngle - startAngle) * eased;
@@ -243,8 +243,8 @@ void DrawPlayerSprite(const game::SpriteAtlas& atlas, int px, int py, const game
     if (player.parryCounterTicks > 0 && player.hp > 0) {
         DrawCircleLines(px, py, (player.radius + 0.16f) * kTileSize, Color{game::palette::kGold.r, game::palette::kGold.g, game::palette::kGold.b, 180});
     }
-    if (player.parryFlashTicks > 0) {
-        float t = 1.0f - static_cast<float>(player.parryFlashTicks) / static_cast<float>(game::kParryFlashTicks);
+    if (player.guard.parryFlashTicks > 0) {
+        float t = 1.0f - static_cast<float>(player.guard.parryFlashTicks) / static_cast<float>(game::kParryFlashTicks);
         DrawCircleLines(px, py, (player.radius + 0.25f + t * 0.55f) * kTileSize, game::palette::kGold);
     }
 
@@ -255,8 +255,8 @@ void DrawPlayerSprite(const game::SpriteAtlas& atlas, int px, int py, const game
         tint = game::palette::kRed;
     } else if (player.IsRollInvuln()) {
         tint = Color{game::palette::kCyanMagic.r, game::palette::kCyanMagic.g, game::palette::kCyanMagic.b, 175};
-        int trailX = px - static_cast<int>(std::lround(player.rollDirX * 5.0f));
-        int trailY = py - static_cast<int>(std::lround(player.rollDirY * 5.0f));
+        int trailX = px - static_cast<int>(std::lround(player.roll.dirX * 5.0f));
+        int trailY = py - static_cast<int>(std::lround(player.roll.dirY * 5.0f));
         DrawCircle(trailX, trailY, 4.0f, Color{game::palette::kCyanMagic.r, game::palette::kCyanMagic.g, game::palette::kCyanMagic.b, 90});
     } else if (player.IsRolling()) {
         tint = Color{180, 190, 210, 210};
@@ -288,9 +288,9 @@ void DrawPlayerSprite(const game::SpriteAtlas& atlas, int px, int py, const game
     }
 
     int frameOffset = 0;
-    if (player.attackVisualTicks > 0 && player.equippedWeaponId == "Spear") {
+    if (player.attack.visualTicks > 0 && player.equippedWeaponId == "Spear") {
         const float progress =
-            1.0f - static_cast<float>(player.attackVisualTicks) / static_cast<float>(game::kPlayerAttackVisualTicks);
+            1.0f - static_cast<float>(player.attack.visualTicks) / static_cast<float>(game::kPlayerAttackVisualTicks);
         const float thrust = std::sin(progress * 3.14159265f);
         const float fdx = static_cast<float>(dx);
         const float fdy = static_cast<float>(dy);
@@ -300,14 +300,14 @@ void DrawPlayerSprite(const game::SpriteAtlas& atlas, int px, int py, const game
         DrawLineEx(base, tip, 2.5f, game::palette::kWood);
         Vector2 headStart = {tip.x - fdx * 6.0f, tip.y - fdy * 6.0f};
         DrawLineEx(headStart, tip, 3.5f, game::palette::kWhite);
-    } else if (player.attackVisualTicks > 0 && player.equippedWeaponId == "Bow") {
+    } else if (player.attack.visualTicks > 0 && player.equippedWeaponId == "Bow") {
         const float fdx = static_cast<float>(dx);
         const float fdy = static_cast<float>(dy);
         Vector2 bowCenter = {static_cast<float>(px) + fdx * 9.0f, static_cast<float>(py) + fdy * 9.0f};
         DrawCircleLines(static_cast<int>(bowCenter.x), static_cast<int>(bowCenter.y), 5.0f, game::palette::kGold);
-    } else if (player.attackVisualTicks > 0) {
+    } else if (player.attack.visualTicks > 0) {
         frameOffset = 2;
-    } else if (player.parryTicks > 0 || player.guarding) {
+    } else if (player.guard.parryTicks > 0 || player.guard.active) {
         frameOffset = 3;
     } else if (walkTicks > 0 && (walkTicks / 8) % 2 == 1) {
         frameOffset = 1;
@@ -315,10 +315,10 @@ void DrawPlayerSprite(const game::SpriteAtlas& atlas, int px, int py, const game
 
     atlas.DrawCell(dirBase + frameOffset, 1, px - 8, py - 8, flipX, tint);
 
-    if (player.parryTicks > 0 || player.guarding) {
-        Color shieldCol = player.parryTicks > 0
+    if (player.guard.parryTicks > 0 || player.guard.active) {
+        Color shieldCol = player.guard.parryTicks > 0
                               ? game::palette::kGold
-                              : (player.guardFlashTicks > 0 ? game::palette::kWhite : game::palette::kCyanMagic);
+                              : (player.guard.flashTicks > 0 ? game::palette::kWhite : game::palette::kCyanMagic);
         int r = static_cast<int>(player.radius * kTileSize);
         int sx = px + dx * (r + 2);
         int sy = py + dy * (r + 2);
@@ -328,15 +328,15 @@ void DrawPlayerSprite(const game::SpriteAtlas& atlas, int px, int py, const game
             DrawRectangle(sx - 5, sy - 1, 10, 2, shieldCol);
         }
     }
-    if (player.hp > 0 && (player.guarding || player.guardStamina < player.maxGuardStamina || player.guardBreakTicks > 0)) {
-        const int totalW = player.maxGuardStamina * 4 - 1;
+    if (player.hp > 0 && (player.guard.active || player.guard.stamina < player.guard.maxStamina || player.guard.breakTicks > 0)) {
+        const int totalW = player.guard.maxStamina * 4 - 1;
         const int startX = px - totalW / 2;
         const int pipY = py + 10;
-        for (int i = 0; i < player.maxGuardStamina; ++i) {
+        for (int i = 0; i < player.guard.maxStamina; ++i) {
             Color pipCol = game::palette::kSlateDark;
-            if (player.guardBreakTicks > 0) {
-                pipCol = (player.guardBreakTicks / 4) % 2 == 0 ? game::palette::kRed : game::palette::kCrimson;
-            } else if (i < player.guardStamina) {
+            if (player.guard.breakTicks > 0) {
+                pipCol = (player.guard.breakTicks / 4) % 2 == 0 ? game::palette::kRed : game::palette::kCrimson;
+            } else if (i < player.guard.stamina) {
                 pipCol = game::palette::kCyanMagic;
             }
             DrawRectangle(startX + i * 4, pipY, 3, 2, pipCol);
@@ -366,16 +366,16 @@ void DrawEnemySprite(const game::SpriteAtlas& atlas, const game::Enemy& enemy, c
 
     float lookX = player.x - enemy.x;
     float lookY = player.y - enemy.y;
-    if (enemy.dashing && (std::abs(enemy.dashVx) > 1e-3f || std::abs(enemy.dashVy) > 1e-3f)) {
-        lookX = enemy.dashVx;
-        lookY = enemy.dashVy;
-    } else if (std::abs(enemy.chaseVx) > 1e-3f || std::abs(enemy.chaseVy) > 1e-3f) {
-        lookX = enemy.chaseVx;
-        lookY = enemy.chaseVy;
+    if (enemy.dash.active && (std::abs(enemy.dash.vx) > 1e-3f || std::abs(enemy.dash.vy) > 1e-3f)) {
+        lookX = enemy.dash.vx;
+        lookY = enemy.dash.vy;
+    } else if (std::abs(enemy.move.chaseVx) > 1e-3f || std::abs(enemy.move.chaseVy) > 1e-3f) {
+        lookX = enemy.move.chaseVx;
+        lookY = enemy.move.chaseVy;
     }
     const bool backView = lookY < -0.25f;
     const bool flipX = lookX < -0.1f;
-    const bool moving = std::abs(enemy.chaseVx) > 1e-3f || std::abs(enemy.chaseVy) > 1e-3f || enemy.hasMoveTarget;
+    const bool moving = std::abs(enemy.move.chaseVx) > 1e-3f || std::abs(enemy.move.chaseVy) > 1e-3f || enemy.move.hasTarget;
     const bool stunned = enemy.stunTicks > 0 || state == "Stunned" || state == "Groggy" || state == "PillarGroggy";
 
     if (enemy.isBoss) {
@@ -413,9 +413,9 @@ void DrawEnemySprite(const game::SpriteAtlas& atlas, const game::Enemy& enemy, c
             } else {
                 int base = backView ? 3 : 0;
                 if (enemy.telegraph != game::TelegraphKind::None || state == "PrepareDash" || state == "Attack" ||
-                    enemy.dashing) {
+                    enemy.dash.active) {
                     col = base + 2;
-                } else if ((moving || enemy.dashing) && (tick / 10) % 2 == 1) {
+                } else if ((moving || enemy.dash.active) && (tick / 10) % 2 == 1) {
                     col = base + 1;
                 } else {
                     col = base;
@@ -742,7 +742,7 @@ void RenderWorld(const SpriteAtlas& atlas, const World& world, int width, int he
             for (const game::Projectile& proj : world.Projectiles()) {
                 DrawProjectileSprite(atlas, proj, originX, originY);
             }
-            if (state.debugHud && player.attackVisualTicks > 0) {
+            if (state.debugHud && player.attack.visualTicks > 0) {
                 game::AttackHitbox box = world.PlayerAttackHitbox();
                 int rx = originX + static_cast<int>(std::lround(box.minX * kTileSize));
                 int ry = originY + static_cast<int>(std::lround(box.minY * kTileSize));

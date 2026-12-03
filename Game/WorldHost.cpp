@@ -143,8 +143,8 @@ void World::RegisterHost() {
             }
         }
         float v = static_cast<float>(speed);
-        enemy->chaseVx = (dx / dist) * v;
-        enemy->chaseVy = (dy / dist) * v;
+        enemy->move.chaseVx = (dx / dist) * v;
+        enemy->move.chaseVy = (dy / dist) * v;
     });
 
     host.Bind("MoveDir", [this](loom::HostSelf self, loom::Vec2 dir, double speed) {
@@ -157,8 +157,8 @@ void World::RegisterHost() {
             return;
         }
         float v = static_cast<float>(speed);
-        actor->chaseVx = (dir.x / len) * v;
-        actor->chaseVy = (dir.y / len) * v;
+        actor->move.chaseVx = (dir.x / len) * v;
+        actor->move.chaseVy = (dir.y / len) * v;
     });
 
     host.Bind("StopMove", [this](loom::HostSelf self) {
@@ -166,9 +166,9 @@ void World::RegisterHost() {
         if (!actor) {
             return;
         }
-        actor->hasMoveTarget = false;
-        actor->chaseVx = 0.0f;
-        actor->chaseVy = 0.0f;
+        actor->move.hasTarget = false;
+        actor->move.chaseVx = 0.0f;
+        actor->move.chaseVy = 0.0f;
     });
 
     host.Enum("TelegraphKind", {
@@ -258,20 +258,20 @@ void World::RegisterHost() {
         }
         const bool wasDead = actor->dead;
         actor->dead = true;
-        actor->guarding = false;
-        actor->parryTicks = 0;
+        actor->guard.active = false;
+        actor->guard.parryTicks = 0;
         actor->telegraph = TelegraphKind::None;
         actor->stunTicks = 0;
-        actor->hasMoveTarget = false;
-        actor->chaseVx = 0.0f;
-        actor->chaseVy = 0.0f;
-        actor->dashing = false;
-        actor->dashVx = 0.0f;
-        actor->dashVy = 0.0f;
-        actor->dashTicks = 0;
-        actor->knockbackVx = 0.0f;
-        actor->knockbackVy = 0.0f;
-        actor->knockbackTicks = 0;
+        actor->move.hasTarget = false;
+        actor->move.chaseVx = 0.0f;
+        actor->move.chaseVy = 0.0f;
+        actor->dash.active = false;
+        actor->dash.vx = 0.0f;
+        actor->dash.vy = 0.0f;
+        actor->dash.ticks = 0;
+        actor->knockback.vx = 0.0f;
+        actor->knockback.vy = 0.0f;
+        actor->knockback.ticks = 0;
         if (actor->faction == Faction::Enemy && !wasDead) {
             NotifyGameMode("EnemyDied");
         }
@@ -598,9 +598,9 @@ void World::RegisterHost() {
         const TileCoord& chosen = candidates[pick];
         enemy->x = static_cast<float>(chosen.x) + 0.5f;
         enemy->y = static_cast<float>(chosen.y) + 0.5f;
-        enemy->hasMoveTarget = false;
-        enemy->chaseVx = 0.0f;
-        enemy->chaseVy = 0.0f;
+        enemy->move.hasTarget = false;
+        enemy->move.chaseVx = 0.0f;
+        enemy->move.chaseVy = 0.0f;
         return true;
     });
 
@@ -709,25 +709,25 @@ void World::RegisterHost() {
 
     host.Bind("SetPlayerFlag", [this](int64_t flag, bool enabled) {
         if (flag == 0) {
-            player_.flagSpikeImmune = enabled;
+            player_.mods.spikeImmune = enabled;
         } else if (flag == 1) {
-            player_.flagWaterImmune = enabled;
+            player_.mods.waterImmune = enabled;
         } else if (flag == 2) {
-            player_.flagLavaImmune = enabled;
+            player_.mods.lavaImmune = enabled;
         }
     });
 
     host.Bind("AddPlayerMod", [this](int64_t mod, double delta) {
         if (mod == 0) {
-            player_.modEnemySpikeDamageBonus += static_cast<int>(std::lround(delta));
+            player_.mods.enemySpikeDamageBonus += static_cast<int>(std::lround(delta));
         } else if (mod == 1) {
-            player_.modKnockbackScaleBonus += static_cast<float>(delta);
+            player_.mods.knockbackScaleBonus += static_cast<float>(delta);
         } else if (mod == 2) {
-            player_.modWallSlamDamageBonus += static_cast<int>(std::lround(delta));
+            player_.mods.wallSlamDamageBonus += static_cast<int>(std::lround(delta));
         } else if (mod == 3) {
-            player_.modRollCooldownScale += static_cast<float>(delta);
+            player_.mods.rollCooldownScale += static_cast<float>(delta);
         } else if (mod == 4) {
-            player_.modSkillCooldownScale += static_cast<float>(delta);
+            player_.mods.skillCooldownScale += static_cast<float>(delta);
         }
     });
 
@@ -889,25 +889,25 @@ void World::RegisterHost() {
         }
         float sp = static_cast<float>(speed);
         if (sp <= 0.0f || Distance(enemy->x, enemy->y, to.x, to.y) <= kArrivalEpsilon) {
-            enemy->hasMoveTarget = false;
-            enemy->arrived = true;
+            enemy->move.hasTarget = false;
+            enemy->move.arrived = true;
             return loom::WaitResult<>::Done();
         }
-        enemy->hasMoveTarget = true;
-        enemy->targetX = to.x;
-        enemy->targetY = to.y;
-        enemy->moveSpeed = sp;
-        enemy->arrived = false;
+        enemy->move.hasTarget = true;
+        enemy->move.targetX = to.x;
+        enemy->move.targetY = to.y;
+        enemy->move.speed = sp;
+        enemy->move.arrived = false;
 
         int id = self.id;
         return loom::WaitResult<>::Pending(
             [this, id]() {
                 const Enemy* target = FindEnemyByInstance(id);
-                return !target || target->arrived;
+                return !target || target->move.arrived;
             },
             [this, id]() {
                 if (Enemy* target = FindEnemyByInstance(id)) {
-                    target->hasMoveTarget = false;
+                    target->move.hasTarget = false;
                 }
             });
     });
@@ -923,37 +923,37 @@ void World::RegisterHost() {
             return loom::WaitResult<>::Done();
         }
         float sp = static_cast<float>(speed);
-        enemy->dashing = true;
-        enemy->dashVx = (dir.x / len) * sp;
-        enemy->dashVy = (dir.y / len) * sp;
-        enemy->dashTicks = static_cast<int>(durationTicks);
-        enemy->dashDamage = std::max(1, static_cast<int>(damage));
-        enemy->dashHitPlayer = false;
-        enemy->dashUnparryable = unparryable;
+        enemy->dash.active = true;
+        enemy->dash.vx = (dir.x / len) * sp;
+        enemy->dash.vy = (dir.y / len) * sp;
+        enemy->dash.ticks = static_cast<int>(durationTicks);
+        enemy->dash.damage = std::max(1, static_cast<int>(damage));
+        enemy->dash.hitPlayer = false;
+        enemy->dash.unparryable = unparryable;
 
         int id = self.id;
         return loom::WaitResult<>::Pending(
             [this, id]() {
                 const Enemy* target = FindEnemyByInstance(id);
-                return !target || target->dead || !target->dashing || target->stunTicks > 0;
+                return !target || target->dead || !target->dash.active || target->stunTicks > 0;
             },
             [this, id]() {
                 if (Enemy* target = FindEnemyByInstance(id)) {
-                    target->dashing = false;
-                    target->dashVx = 0.0f;
-                    target->dashVy = 0.0f;
-                    target->dashTicks = 0;
+                    target->dash.active = false;
+                    target->dash.vx = 0.0f;
+                    target->dash.vy = 0.0f;
+                    target->dash.ticks = 0;
                 }
             });
     });
 
     host.Bind("CanAttack", [this](loom::HostSelf self) -> bool {
         const Actor* actor = FindActorByInstance(self.id);
-        return actor && actor->hp > 0 && actor->attackCooldownTicks == 0;
+        return actor && actor->hp > 0 && actor->attack.cooldownTicks == 0;
     });
     host.Bind("CanRoll", [this](loom::HostSelf self) -> bool {
         const Actor* actor = FindActorByInstance(self.id);
-        return actor && actor->hp > 0 && actor->rollCooldownTicks == 0 && actor->knockbackTicks == 0 &&
+        return actor && actor->hp > 0 && actor->roll.cooldownTicks == 0 && actor->knockback.ticks == 0 &&
                !actor->IsRolling();
     });
     host.Bind("CanPlayerSkill", [this]() -> bool {
@@ -962,27 +962,27 @@ void World::RegisterHost() {
     });
     host.Bind("CanGuardCancel", [this](loom::HostSelf self) -> bool {
         const Actor* actor = FindActorByInstance(self.id);
-        return actor && actor->attackVisualTicks <= 5;
+        return actor && actor->attack.visualTicks <= 5;
     });
     host.Bind("TryPlayerInteract", [this]() -> bool {
         return TryPickupNearbyRelic() || TryPickupNearbySkill() || TryPickupNearbyWeapon() || TryUseStairs();
     });
     host.Bind("SetMoveScale", [this](loom::HostSelf self, double scale) {
         if (Actor* actor = FindActorByInstance(self.id)) {
-            actor->scriptMoveScale = static_cast<float>(scale);
+            actor->move.scale = static_cast<float>(scale);
         }
     });
     host.Bind("SetLockFacing", [this](loom::HostSelf self, bool locked) {
         if (Actor* actor = FindActorByInstance(self.id)) {
-            actor->scriptLockFacing = locked;
+            actor->move.lockFacing = locked;
         }
     });
     host.Bind("PlayerBeginAttack", [this](int64_t cooldownTicks, int64_t visualTicks) {
-        player_.attackCooldownTicks =
+        player_.attack.cooldownTicks =
             cooldownTicks > 0 ? static_cast<int>(cooldownTicks) : kPlayerAttackCooldownTicks;
-        player_.attackVisualTicks =
+        player_.attack.visualTicks =
             visualTicks > 0 ? static_cast<int>(visualTicks) : kPlayerAttackVisualTicks;
-        player_.attackSerial++;
+        player_.attack.serial++;
         EmitSfx(SfxId::SwordSwing);
         NotifyRelics("PlayerAttack");
 
@@ -1001,19 +1001,19 @@ void World::RegisterHost() {
         if (!actor) {
             return;
         }
-        actor->attackVisualTicks = 0;
-        actor->attackLungeTicks = 0;
-        actor->parryTicks = ParryWindowForDecay(actor->parryDecayCount) + actor->parryWindowBonusTicks;
-        actor->parryDecayCount = std::min(actor->parryDecayCount + 1, kMaxParryDecayCount);
-        actor->parryRecoveryTicks = kParryRecoveryTicks;
-        actor->guarding = true;
-        actor->guardJustStarted = true;
+        actor->attack.visualTicks = 0;
+        actor->attack.lungeTicks = 0;
+        actor->guard.parryTicks = ParryWindowForDecay(actor->guard.parryDecayCount) + actor->guard.parryWindowBonusTicks;
+        actor->guard.parryDecayCount = std::min(actor->guard.parryDecayCount + 1, kMaxParryDecayCount);
+        actor->guard.parryRecoveryTicks = kParryRecoveryTicks;
+        actor->guard.active = true;
+        actor->guard.justStarted = true;
     });
     host.Bind("EndGuard", [this](loom::HostSelf self) {
         if (Actor* actor = FindActorByInstance(self.id)) {
-            actor->guarding = false;
-            actor->parryTicks = 0;
-            actor->guardJustStarted = false;
+            actor->guard.active = false;
+            actor->guard.parryTicks = 0;
+            actor->guard.justStarted = false;
         }
     });
     host.Bind("RegenGuardStamina", [this](loom::HostSelf self) {
@@ -1021,18 +1021,18 @@ void World::RegisterHost() {
         if (!actor) {
             return;
         }
-        if (actor->guarding) {
-            if (actor->guardStamina < actor->maxGuardStamina) {
-                actor->guardStaminaRegenTicks = kGuardStaminaRegenDelayTicks;
+        if (actor->guard.active) {
+            if (actor->guard.stamina < actor->guard.maxStamina) {
+                actor->guard.staminaRegenTicks = kGuardStaminaRegenDelayTicks;
             }
-        } else if (actor->guardBreakTicks == 0 && actor->guardStamina < actor->maxGuardStamina) {
-            if (actor->guardStaminaRegenTicks > 0) {
-                actor->guardStaminaRegenTicks--;
+        } else if (actor->guard.breakTicks == 0 && actor->guard.stamina < actor->guard.maxStamina) {
+            if (actor->guard.staminaRegenTicks > 0) {
+                actor->guard.staminaRegenTicks--;
             }
-            if (actor->guardStaminaRegenTicks == 0) {
-                actor->guardStamina++;
-                if (actor->guardStamina < actor->maxGuardStamina) {
-                    actor->guardStaminaRegenTicks = kGuardStaminaRegenDelayTicks;
+            if (actor->guard.staminaRegenTicks == 0) {
+                actor->guard.stamina++;
+                if (actor->guard.stamina < actor->guard.maxStamina) {
+                    actor->guard.staminaRegenTicks = kGuardStaminaRegenDelayTicks;
                 }
             }
         }
@@ -1042,10 +1042,10 @@ void World::RegisterHost() {
         if (!actor) {
             return;
         }
-        actor->attackVisualTicks = 0;
-        actor->attackLungeTicks = 0;
-        float mx = actor->faction == Faction::Player ? currentInput_.moveX : actor->chaseVx;
-        float my = actor->faction == Faction::Player ? currentInput_.moveY : actor->chaseVy;
+        actor->attack.visualTicks = 0;
+        actor->attack.lungeTicks = 0;
+        float mx = actor->faction == Faction::Player ? currentInput_.moveX : actor->move.chaseVx;
+        float my = actor->faction == Faction::Player ? currentInput_.moveY : actor->move.chaseVy;
         float len = std::sqrt(mx * mx + my * my);
         float rdx = mx;
         float rdy = my;
@@ -1058,17 +1058,17 @@ void World::RegisterHost() {
             rdx = static_cast<float>(fx);
             rdy = static_cast<float>(fy);
         }
-        actor->rollDirX = rdx;
-        actor->rollDirY = rdy;
-        actor->rollTicks = actor->rollDurationTicks;
-        actor->rollDodgeTriggered = false;
-        actor->guarding = false;
-        actor->parryTicks = 0;
+        actor->roll.dirX = rdx;
+        actor->roll.dirY = rdy;
+        actor->roll.ticks = actor->roll.durationTicks;
+        actor->roll.dodgeTriggered = false;
+        actor->guard.active = false;
+        actor->guard.parryTicks = 0;
         EmitSfx(SfxId::Roll);
     });
     host.Bind("EndRoll", [this](loom::HostSelf self) {
         if (Actor* actor = FindActorByInstance(self.id)) {
-            actor->rollTicks = 0;
+            actor->roll.ticks = 0;
         }
     });
     host.BindWait("WaitRoll", [this](loom::HostSelf self) -> loom::WaitResult<> {
@@ -1084,7 +1084,7 @@ void World::RegisterHost() {
             },
             [this, id]() {
                 if (Actor* target = FindActorByInstance(id)) {
-                    target->rollTicks = 0;
+                    target->roll.ticks = 0;
                 }
             });
     });
@@ -1098,7 +1098,7 @@ void World::RegisterHost() {
                 if (spawned.Ok()) {
                     skillInstance_ = spawned.instance;
                 }
-                float skillScale = std::max(0.3f, 1.0f + player_.modSkillCooldownScale);
+                float skillScale = std::max(0.3f, 1.0f + player_.mods.skillCooldownScale);
                 player_.skillCooldownTicks =
                     std::max(1, static_cast<int>(std::lround(static_cast<float>(sdef->cooldownTicks) * skillScale)));
                 player_.skillMaxCooldownTicks = sdef->cooldownTicks;
@@ -1107,14 +1107,14 @@ void World::RegisterHost() {
     });
     host.BindWait("WaitGuardBreak", [this](loom::HostSelf self) -> loom::WaitResult<> {
         const Actor* actor = FindActorByInstance(self.id);
-        if (!actor || actor->guardBreakTicks <= 0) {
+        if (!actor || actor->guard.breakTicks <= 0) {
             return loom::WaitResult<>::Done();
         }
         int id = self.id;
         return loom::WaitResult<>::Pending(
             [this, id]() {
                 const Actor* target = FindActorByInstance(id);
-                return !target || target->guardBreakTicks <= 0;
+                return !target || target->guard.breakTicks <= 0;
             },
             nullptr);
     });

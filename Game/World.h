@@ -139,6 +139,81 @@ struct AttackHitbox {
 enum class Faction : uint8_t { Player, Enemy };
 enum class TelegraphKind : uint8_t { None = 0, Normal = 1, Unparryable = 2 };
 
+struct KnockbackState {
+    float vx = 0.0f;
+    float vy = 0.0f;
+    int ticks = 0;
+    bool wallSlamTriggered = false;
+    bool fromParry = false;
+};
+
+struct AttackState {
+    int cooldownTicks = 0;
+    int visualTicks = 0;
+    int lungeTicks = 0;
+    float lungeVx = 0.0f;
+    float lungeVy = 0.0f;
+    uint64_t serial = 0;
+};
+
+struct GuardState {
+    bool active = false;
+    bool justStarted = false;
+    int flashTicks = 0;
+    int parryTicks = 0;
+    int parryFlashTicks = 0;
+    int parryDecayCount = 0;
+    int parryRecoveryTicks = 0;
+    int parryWindowBonusTicks = 0;
+    int stamina = kBaseGuardStamina;
+    int maxStamina = kBaseGuardStamina;
+    int staminaRegenTicks = 0;
+    int breakTicks = 0;
+};
+
+struct RollState {
+    int ticks = 0;
+    int cooldownTicks = 0;
+    int durationTicks = kRollDurationTicks;
+    int iFrameTicks = kRollIFrameTicks;
+    float dirX = 0.0f;
+    float dirY = 0.0f;
+    bool dodgeTriggered = false;
+};
+
+struct MoveState {
+    float scale = 1.0f;
+    bool lockFacing = false;
+    bool hasTarget = false;
+    bool arrived = false;
+    float targetX = 0.0f;
+    float targetY = 0.0f;
+    float speed = 0.0f;
+    float chaseVx = 0.0f;
+    float chaseVy = 0.0f;
+};
+
+struct DashState {
+    bool active = false;
+    bool hitPlayer = false;
+    bool unparryable = false;
+    float vx = 0.0f;
+    float vy = 0.0f;
+    int ticks = 0;
+    int damage = 1;
+};
+
+struct PlayerMods {
+    bool spikeImmune = false;
+    bool waterImmune = false;
+    bool lavaImmune = false;
+    int enemySpikeDamageBonus = 0;
+    float knockbackScaleBonus = 0.0f;
+    int wallSlamDamageBonus = 0;
+    float rollCooldownScale = 0.0f;
+    float skillCooldownScale = 0.0f;
+};
+
 struct Actor {
     int instance = -1;
     Faction faction = Faction::Enemy;
@@ -159,66 +234,21 @@ struct Actor {
     int invulnTicks = 0;
     int stunTicks = 0;
     int spikeInvulnTicks = 0;
-
-    float knockbackVx = 0.0f;
-    float knockbackVy = 0.0f;
-    int knockbackTicks = 0;
-    bool wallSlamTriggered = false;
-    bool knockbackFromParry = false;
-
-    int attackCooldownTicks = 0;
-    int attackVisualTicks = 0;
-    int attackLungeTicks = 0;
-    float attackLungeVx = 0.0f;
-    float attackLungeVy = 0.0f;
-    uint64_t attackSerial = 0;
     uint64_t lastHitAttackId = 0;
 
-    bool guarding = false;
-    bool guardJustStarted = false;
-    int guardFlashTicks = 0;
-    int parryTicks = 0;
-    int parryFlashTicks = 0;
-    int parryDecayCount = 0;
-    int parryRecoveryTicks = 0;
-    int parryWindowBonusTicks = 0;
-    int guardStamina = kBaseGuardStamina;
-    int maxGuardStamina = kBaseGuardStamina;
-    int guardStaminaRegenTicks = 0;
-    int guardBreakTicks = 0;
-
-    int rollTicks = 0;
-    int rollCooldownTicks = 0;
-    int rollDurationTicks = kRollDurationTicks;
-    int rollIFrameTicks = kRollIFrameTicks;
-    float rollDirX = 0.0f;
-    float rollDirY = 0.0f;
-    bool rollDodgeTriggered = false;
-
-    float scriptMoveScale = 1.0f;
-    bool scriptLockFacing = false;
-    bool hasMoveTarget = false;
-    bool arrived = false;
-    float targetX = 0.0f;
-    float targetY = 0.0f;
-    float moveSpeed = 0.0f;
-    float chaseVx = 0.0f;
-    float chaseVy = 0.0f;
-
-    bool dashing = false;
-    bool dashHitPlayer = false;
-    bool dashUnparryable = false;
-    float dashVx = 0.0f;
-    float dashVy = 0.0f;
-    int dashTicks = 0;
-    int dashDamage = 1;
+    KnockbackState knockback;
+    AttackState attack;
+    GuardState guard;
+    RollState roll;
+    MoveState move;
+    DashState dash;
 
     TelegraphKind telegraph = TelegraphKind::None;
     bool isBoss = false;
     int phase = 1;
 
-    bool IsRolling() const { return rollTicks > 0; }
-    bool IsRollInvuln() const { return rollTicks > (rollDurationTicks - rollIFrameTicks); }
+    bool IsRolling() const { return roll.ticks > 0; }
+    bool IsRollInvuln() const { return roll.ticks > (roll.durationTicks - roll.iFrameTicks); }
 };
 
 struct Player : Actor {
@@ -244,14 +274,7 @@ struct Player : Actor {
     int skillMaxCooldownTicks = 0;
     int skillVisualTicks = 0;
 
-    bool flagSpikeImmune = false;
-    bool flagWaterImmune = false;
-    bool flagLavaImmune = false;
-    int modEnemySpikeDamageBonus = 0;
-    float modKnockbackScaleBonus = 0.0f;
-    int modWallSlamDamageBonus = 0;
-    float modRollCooldownScale = 0.0f;
-    float modSkillCooldownScale = 0.0f;
+    PlayerMods mods;
 };
 
 struct Enemy : Actor {
