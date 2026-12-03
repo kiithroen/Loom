@@ -1,0 +1,208 @@
+// defer 는 둘러싼 블록을 나갈 때 안쪽 것부터 돈다. return·break·continue 로 나가도 돈다. 바깥 변수는 돌 때의 값을 읽는다
+void F(int n) {
+    defer Log("F 끝 {0}", n);
+    if (n > 0) {
+        defer print("안쪽");
+        return;
+    }
+    print("n 이 0");
+}
+F(1);
+F(0);
+for (int i = 0; i < 3; i++) {
+    defer Log("고리 {0}", i);
+    if (i == 1) continue;
+    if (i == 2) break;
+    print("몸통");
+}
+{
+    int v = 1;
+    defer Log("v = {0}", v);
+    v = 5;
+}
+---
+// 트랙이 끊기면(go) 걸린 defer 가 안쪽 것부터 돈 뒤 exit 가 돈다. 함수 몇 단 안에서 멈춰 있어도 된다
+void Hold() {
+    defer print("Hold 정리");
+    wait 100;
+}
+script S {
+    initial state A {
+        enter {
+            defer print("enter 정리");
+            Hold();
+        }
+        on Kick { go B; }
+        exit { print("A exit"); }
+    }
+    state B {
+        enter { print("B"); }
+    }
+}
+Send(0, "Kick");
+wait 2;
+---
+// 여러 트랙을 함께 끊으면 나중에 만든 트랙부터 푼다. 자식 트랙 블록의 defer 가 부모 핸들러의 것보다 먼저 돈다
+script P {
+    initial state A {
+        enter {
+            defer print("부모 정리");
+            track {
+                defer print("자식 1 정리");
+                wait 100;
+            }
+            track {
+                defer print("자식 2 정리");
+                wait 100;
+            }
+        }
+        on Kick { go B; }
+    }
+    state B {
+        enter { print("B"); }
+    }
+}
+Send(0, "Kick");
+wait 2;
+---
+// 끊길 때 도는 defer 는 그 틱의 예산을 쓴다. 지난 틱에 예산을 반 넘게 쓰고 멈춘 트랙이어도 defer 가 다시 반 넘게 쓸 수 있다
+script Spender {
+    initial state A {
+        enter {
+            int n = InstructionBudget / 10;
+            defer {
+                for (int i = 0; i < n; i++) { }
+                print("정리");
+            }
+            for (int i = 0; i < n; i++) { }
+            wait 100;
+        }
+        on Kick { go B; }
+    }
+    state B {
+        enter { print("B"); }
+    }
+}
+wait 1;
+Send(0, "Kick");
+wait 2;
+---
+// watch 가 끊으면 그 안에서 건 defer 가 돈다. 바깥 defer 는 블록을 나갈 때 돈다
+script S {
+    bool skip = false;
+    initial state A {
+        enter {
+            defer print("바깥 정리");
+            watch (skip) {
+                defer print("watch 안 정리");
+                wait 100;
+            } else {
+                print("끊겼다");
+            }
+            print("이어 돈다");
+        }
+        on Skip { skip = true; }
+    }
+}
+Send(0, "Skip");
+wait 3;
+---
+// 같은 이벤트가 다시 와 핸들러가 재시작하면 끊긴 핸들러의 defer 가 돈다
+script D {
+    initial state A {
+        on Knock(int n) {
+            defer Log("노크 {0} 정리", n);
+            wait 3;
+            Log("노크 {0} 답", n);
+        }
+    }
+}
+Send(0, "Knock", 1);
+wait 1;
+Send(0, "Knock", 2);
+wait 5;
+---
+// update 가 go 하면 그 update 에서 건 defer 가 돈 뒤 상태가 바뀐다
+script U {
+    initial state A {
+        update {
+            defer print("update 정리");
+            go B;
+        }
+    }
+    state B {
+        enter { print("B"); }
+    }
+}
+wait 2;
+---
+// Despawn 하면 걸린 defer 가 돈 뒤 exit 가 돈다
+script Victim {
+    initial state Move {
+        enter {
+            defer print("defer 정리");
+            WaitMoveTo(10);
+        }
+        exit { print("exit"); }
+    }
+}
+wait 2;
+Despawn(0);
+wait 1;
+---
+// go 로 끊기는 트랙의 defer 가 자기를 Despawn 하면 exit 는 한 번만 돌고 새 상태로 가지 않는다
+script Self {
+    initial state A {
+        enter {
+            defer Despawn(0);
+            wait 100;
+        }
+        on Kick { go B; }
+        exit { print("A exit"); }
+    }
+    state B {
+        enter { print("B"); }
+    }
+}
+Send(0, "Kick");
+wait 2;
+---
+// 재시작으로 끊기는 핸들러의 defer 가 자기를 Despawn 하면 새 핸들러는 돌지 않는다
+script R {
+    initial state A {
+        on Knock(int n) {
+            defer Despawn(0);
+            Log("노크 {0}", n);
+            wait 3;
+        }
+    }
+}
+Send(0, "Knock", 1);
+wait 1;
+Send(0, "Knock", 2);
+wait 5;
+---
+// 끊길 때 돈 defer 의 오류는 보고만 하고 나머지 defer 와 전환은 이어 간다. 스택에 defer 와 끊긴 자리가 함께 찍힌다
+script E {
+    int zero = 0;
+    initial state A {
+        enter {
+            defer print("바깥 정리");
+            defer print(10 / zero);
+            wait 100;
+        }
+        on Kick { go B; }
+    }
+    state B {
+        enter { print("B"); }
+    }
+}
+Send(0, "Kick");
+wait 2;
+---
+// defer 본문의 런타임 오류는 그 트랙의 오류다. 스택에 defer 와 건 자리가 함께 찍힌다
+int zero = 0;
+{
+    defer print(10 / zero);
+}
+print("오지 않는다");

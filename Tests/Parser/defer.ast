@@ -1,0 +1,7 @@
+(defer
+  (call print 1))
+(defer
+  (block
+    (call print 2)))
+---
+오류 8:1 식이 와야 하는데 파일이 끝났다

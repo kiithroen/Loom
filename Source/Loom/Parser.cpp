@@ -76,6 +76,7 @@ bool IsStatementStart(TokenKind kind) {
         case TokenKind::KwWait:
         case TokenKind::KwTrack:
         case TokenKind::KwWatch:
+        case TokenKind::KwDefer:
         case TokenKind::KwGo:
         case TokenKind::KwEmit:
         case TokenKind::KwSignal:
@@ -273,6 +274,7 @@ StmtPtr Parser::ParseStatement() {
         case TokenKind::KwWait: return ParseWait();
         case TokenKind::KwTrack: return ParseTrack();
         case TokenKind::KwWatch: return ParseWatch();
+        case TokenKind::KwDefer: return ParseDefer();
         case TokenKind::KwGo: return ParseGo();
         case TokenKind::KwEmit: return ParseNamed(StmtKind::Emit, "시그널 이름이");
         case TokenKind::KwEnum: return ParseEnum(topLevel);
@@ -682,6 +684,16 @@ ExprPtr Parser::ParseWaitUntil(const Token& wait, ExprPtr ticks) {
 }
 
 // watch (조건) { … } else …. 몸통은 반드시 블록이다. else 는 끊겼을 때만 돈다(if 의 else 처럼 문장 하나)
+// defer 문장. 본문은 문장 하나다(호출 하나 또는 블록)
+StmtPtr Parser::ParseDefer() {
+    StmtPtr defer = MakeStmt(StmtKind::Defer, Advance());
+    defer->branch = ParseStatement();
+    if (failed_) {
+        return nullptr;
+    }
+    return defer;
+}
+
 StmtPtr Parser::ParseWatch() {
     StmtPtr watch = MakeStmt(StmtKind::Watch, Advance());
     watch->value = ParseCondition();

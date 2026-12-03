@@ -21,6 +21,7 @@ enum class ProtoKind {
     Track,     // track 블록(TRACK 이 띄운다)
     Handler,   // 스크립트 상태의 핸들러(enter, exit, update, on 이벤트)
     Condition, // watch 의 조건. 건 함수의 지역 변수를 받아 bool 을 돌려준다
+    Defer,     // defer 의 본문. 건 함수의 지역 변수를 받아 읽기만 한다
 };
 
 // 컴파일된 함수 하나. 이름은 Lua 의 함수 원형(prototype)에서 왔다

@@ -10,6 +10,7 @@
 #include <span>
 #include <string_view>
 #include <unordered_map>
+#include <utility>
 
 #include "Loom/Lexer.h"
 #include "Loom/Operations.h"
@@ -903,13 +904,17 @@ private:
         int reg;
         StaticType declared;    // var 면 초기값에서 추론한 타입
         int depth;              // 선언한 블록 깊이
-        bool readOnly = false;  // 트랙 블록이 받은 바깥 변수. 읽기만 한다
+        bool readOnly = false;  // 트랙 블록·defer 가 받은 바깥 변수. 읽기만 한다
     };
 
     bool allowTrack_ = false;             // main·핸들러(그 안의 제어문·일반 블록 포함)에서만 track 블록을 허용한다
     const ScriptContext* script_ = nullptr;  // 핸들러(와 그 트랙 블록)를 컴파일할 때 그 스크립트. 필드와 상태를 찾는다
     std::string_view noGo_;               // go 할 수 없는 자리(exit 핸들러, watch 조건)면 그 이름
     int watchDepth_ = 0;                  // 지금 자리를 둘러싼 watch 몸통의 수. break·continue 가 빠져나가며 풀 수를 센다
+    int deferDepth_ = 0;                  // 지금 자리까지 건 defer 의 수(둘러싼 블록들의 것). 블록 끝·break·continue 가 풀 수를 센다
+    bool inBlockList_ = false;            // 블록의 문장 목록에 바로 놓인 문장을 컴파일하는 중이다. defer 는 여기에만 온다
+    std::string_view readOnlyOwner_ = "track 블록";  // 읽기 전용 바깥 변수에 넣으려 할 때 오류에 쓸 이름
+    bool noReturn_ = false;               // return 을 쓸 수 없는 본문(defer)
     std::string_view noSuspend_;          // 멈출 수 없는 자리(exit, update 핸들러, until 조건)면 그 이름. 오류 메시지에 쓴다
 
     // 이 범위 동안 멈출 수 없는 자리로 둔다. 오류(예외)로 빠져나가도 되돌린다
@@ -925,8 +930,10 @@ private:
     std::string_view returnValueError_;   // 값을 돌려줄 수 없는 본문(트랙 블록, 핸들러)이면 그 오류 메시지
 
     // 문장 목록을 컴파일한다. track 블록 뒤에 다른 문장이 오면 그 앞에 JOIN 을 내고, 목록 끝에도 pendingJoin 이면 JOIN 을 낸다
+    // 목록에서 건 defer 는 목록 끝에서 UNDEFER 로 푼다(안쪽 것부터 돈다)
     void CompileStatements(const std::vector<StmtPtr>& statements, const Token& end, bool skipDecls, bool skipTopConst = false) {
         bool pendingJoin = false;
+        int deferMark = deferDepth_;
         for (const StmtPtr& stmt : statements) {
             if (skipDecls && (stmt->kind == StmtKind::Function || stmt->kind == StmtKind::Script ||
                               stmt->kind == StmtKind::Enum || stmt->kind == StmtKind::Record ||
@@ -937,11 +944,23 @@ private:
                 Emit(EncodeABC(Op::Join, 0, 0, 0), stmt->token);
                 pendingJoin = false;
             }
+            inBlockList_ = true;
             Statement(*stmt);
+            inBlockList_ = false;
             pendingJoin |= stmt->kind == StmtKind::Track;
         }
         if (pendingJoin) {
             Emit(EncodeABC(Op::Join, 0, 0, 0), end);
+        }
+        EmitUndefer(deferDepth_ - deferMark, end);
+        deferDepth_ = deferMark;
+    }
+
+    void EmitUndefer(int count, const Token& at) {
+        while (count > 0) {
+            int n = std::min(count, 255);
+            Emit(EncodeABC(Op::Undefer, n, 0, 0), at);
+            count -= n;
         }
     }
 
@@ -985,6 +1004,7 @@ private:
         std::vector<size_t> breaks;
         std::vector<size_t> continues;
         int watchDepth = 0;  // 고리를 열 때의 watchDepth_. 이보다 안쪽 watch 는 break·continue 가 풀고 나간다
+        int deferDepth = 0;  // 고리를 열 때의 deferDepth_. 이보다 뒤에 건 defer 는 break·continue 가 돌리고 나간다
         bool isSwitch = false;
     };
     std::vector<Loop> loops_;
@@ -1007,6 +1027,7 @@ private:
         explicit LoopGuard(Compiler& compiler, bool isSwitch = false) : compiler_(compiler) {
             compiler_.loops_.emplace_back();
             compiler_.loops_.back().watchDepth = compiler_.watchDepth_;
+            compiler_.loops_.back().deferDepth = compiler_.deferDepth_;
             compiler_.loops_.back().isSwitch = isSwitch;
         }
         ~LoopGuard() { compiler_.loops_.pop_back(); }
@@ -1217,7 +1238,7 @@ private:
     Place Writable(const Token& name) {
         if (const Local* local = FindLocal(name.text)) {
             if (local->readOnly) {
-                Fail(name, std::format("track 블록 밖의 변수는 읽기만 한다: {}", name.text));
+                Fail(name, std::format("{} 밖의 변수는 읽기만 한다: {}", readOnlyOwner_, name.text));
             }
             return {local, nullptr, local->declared};
         }
@@ -1295,6 +1316,7 @@ private:
     }
 
     void StatementBody(const Stmt& s) {
+        bool inBlockList = std::exchange(inBlockList_, false);
         switch (s.kind) {
             case StmtKind::Var: VarStatement(s); return;
             case StmtKind::Const: ConstStatement(s); return;
@@ -1313,6 +1335,7 @@ private:
             case StmtKind::Wait: WaitStatement(s); return;
             case StmtKind::Track: TrackStatement(s); return;
             case StmtKind::Watch: WatchStatement(s); return;
+            case StmtKind::Defer: DeferStatement(s, inBlockList); return;
             case StmtKind::Go: GoStatement(s); return;
             case StmtKind::Emit: EmitStatement(s); return;
             case StmtKind::Signal: LOOM_UNREACHABLE("파서가 여기에 두지 않는다");
@@ -1472,6 +1495,7 @@ private:
                 Fail(s.token, "break 는 고리나 switch 안에서만 쓸 수 있다");
                 return;
             }
+            EmitUndefer(deferDepth_ - loops_.back().deferDepth, s.token);
             for (int w = loops_.back().watchDepth; w < watchDepth_; w++) {
                 Emit(EncodeABC(Op::Unwatch, 0, 0, 0), s.token);
             }
@@ -1480,6 +1504,7 @@ private:
         }
         for (auto it = loops_.rbegin(); it != loops_.rend(); ++it) {
             if (!it->isSwitch) {
+                EmitUndefer(deferDepth_ - it->deferDepth, s.token);
                 for (int w = it->watchDepth; w < watchDepth_; w++) {
                     Emit(EncodeABC(Op::Unwatch, 0, 0, 0), s.token);
                 }
@@ -1654,6 +1679,51 @@ private:
         proto_->maxRegisters = freeRegister_;
         CheckCondition(*s.value, s.value->token);
         Emit(EncodeABC(Op::Return, Operand(*s.value), 0, 0), s.value->token);
+        return std::move(proto_);
+    }
+
+    // defer 문장;  →  DEFER n f. 본문을 따로 함수로 컴파일하고(watch 조건·트랙 블록처럼 지금 보이는 지역 변수 n 개를 같은 번호로 복사해 받는다)
+    // 트랙에 건다. 둘러싼 블록이 끝나면(UNDEFER), 함수가 돌아가면(RETURN), watch 가 끊으면, 트랙이 끊기면 안쪽 것부터 돈다.
+    // 본문은 멈출 수도 go 할 수도 return 할 수도 없다. 바깥 변수는 돌 때의 값을 읽기만 한다
+    void DeferStatement(const Stmt& s, bool inBlockList) {
+        if (!inBlockList) {
+            Fail(s.token, "defer 는 블록 안에 바로 둬야 한다");
+            return;
+        }
+        int captured = static_cast<int>(locals_.size());
+        if (captured > 255) {
+            Fail(s.token, "defer 가 받을 변수가 너무 많다(255개를 넘는다)");
+            return;
+        }
+        Compiler body(module_, nullptr);
+        body.script_ = script_;
+        body.consts_ = consts_;
+        body.localArrays_ = localArrays_;
+        int index = module_.AddProto(body.CompileDefer(s, locals_));
+        Emit(EncodeABx(Op::Defer, captured, index), s.token);
+        deferDepth_++;
+    }
+
+    // defer 본문 하나를 Proto 로 컴파일한다. 바깥 변수는 같은 레지스터에 읽기 전용으로 둔다
+    std::unique_ptr<Proto> CompileDefer(const Stmt& s, const std::vector<Local>& outer) {
+        proto_->name = std::format("{}:{}", s.token.line, s.token.column);
+        proto_->kind = ProtoKind::Defer;
+        proto_->script = script_ ? script_->index : -1;
+        proto_->numParams = static_cast<int>(outer.size());
+        noSuspend_ = "defer";
+        noGo_ = "defer";
+        noReturn_ = true;
+        readOnlyOwner_ = "defer";
+        for (const Local& local : outer) {
+            Local copy = local;
+            copy.depth = 0;
+            copy.readOnly = true;
+            locals_.push_back(copy);
+        }
+        freeRegister_ = static_cast<int>(locals_.size());
+        proto_->maxRegisters = freeRegister_;
+        Statement(*s.branch);
+        EmitReturnNil(s.token);
         return std::move(proto_);
     }
 
@@ -1901,6 +1971,10 @@ private:
     }
 
     void ReturnStatement(const Stmt& s) {
+        if (noReturn_) {
+            Fail(s.token, "defer 에서는 return 할 수 없다");
+            return;
+        }
         if (!returnValueError_.empty() && s.value) {
             Fail(s.token, std::string(returnValueError_));
         }

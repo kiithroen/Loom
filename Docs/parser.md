@@ -146,6 +146,7 @@ ParseExpr(0)
 | `wait` | `wait e;`. `until` 이 붙으면(`wait until c;`, `wait e until c;`) `Wait` 식의 식 문장이다 | `Wait` — 틱 수(`value`) / `Expr` |
 | `track` | `track { … }`. 몸통은 블록이어야 한다 | `Track` — 몸통(`branch`) |
 | `watch` | `watch (c) { … }`, `watch (c) { … } else 문장`. 몸통은 블록이어야 한다 | `Watch` — 조건(`value`), 몸통(`branch`), 끊겼을 때(`elseBranch`) ([`watch.md`](watch.md)) |
+| `defer` | `defer 문장;`. 본문은 문장 하나다(블록이어도 된다) | `Defer` — 본문(`branch`) ([`defer.md`](defer.md)) |
 | `go` | `go 상태;` | `Go` — 상태 이름(`name`) |
 | `emit` | `emit 시그널;` | `Emit` — 시그널 이름(`name`) |
 | `script` | `script 이름 [: 조상] { 필드… 함수… 시그널… 상태… }`. 맨 바깥에만 온다. 멤버마다 오류를 복구한다 | `Script` — 이름, 조상(`base`, 없으면 빈 토큰), 멤버(`body`: 필드는 `Var`, 함수는 `Function`, 시그널은 `Signal`, 상태는 `State`) |

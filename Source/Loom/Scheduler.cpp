@@ -172,17 +172,38 @@ const Track& Scheduler::At(int id) const {
     return *track;
 }
 
-void Scheduler::Kill(Entry& entry) {
+// 트랙을 끊는다. 멈춘 호스트 함수에 알리고, unwind 면 걸린 defer 를 안쪽 것부터 돌린다(오류는 모아 둔다)
+void Scheduler::Kill(Entry& entry, bool unwind) {
     if (entry.killed) {
         return;
     }
     entry.killed = true;
     entry.track.CancelHostWait();
+    if (unwind) {
+        // 지난 틱에 예산을 다 쓰고 멈춘 트랙이어도 defer 는 이 틱의 예산으로 돈다
+        Refill(entry);
+        int instance = entry.instance;
+        for (Diagnostic& error : entry.track.Unwind(host_, strings_)) {
+            Report(std::move(error), instance);
+        }
+    }
 }
 
+// 인스턴스의 트랙을 끊는다. event 가 0 이상이면 그 이벤트의 핸들러와 그 트랙 블록만 끊는다.
+// 나중에 만든 트랙부터 끊어 자식 트랙의 defer 가 부모의 것보다 먼저 돈다(defer 는 안쪽 것부터 돈다)
+void Scheduler::KillTracks(int instance, int event) {
+    for (size_t i = tracks_.size(); i-- > 0;) {
+        Entry& entry = tracks_[i];
+        if (entry.instance == instance && (event < 0 || entry.event == event)) {
+            Kill(entry);
+        }
+    }
+}
+
+// 스케줄러를 버리거나 바꾸기 전에 부른다. exit 처럼 defer 도 돌리지 않는다
 void Scheduler::KillAll() {
     for (Entry& entry : tracks_) {
-        Kill(entry);
+        Kill(entry, false);
     }
 }
 
@@ -192,17 +213,12 @@ bool Scheduler::Despawn(int instance) {
     }
     Instance& in = *instances_[instance].instance;
     in.alive = false;
-    size_t count = tracks_.size();
-    for (size_t i = 0; i < count; i++) {
-        if (tracks_[i].instance == instance) {
-            Kill(tracks_[i]);
-        }
-    }
+    // defer·exit 안에서 또 Despawn 해도(다른 오브젝트든 자기든) 안쪽은 Sweep 하지 않는다. 바깥이 아직 트랙 목록과 그 인스턴스의 필드로 돌고 있다
+    despawnDepth_++;
+    KillTracks(instance, -1);
     std::erase_if(events_, [instance](const PendingEvent& pending) {
         return pending.target.id == static_cast<uint32_t>(instance);
     });
-    // exit 안에서 또 Despawn 해도(다른 오브젝트든 자기든) 안쪽은 Sweep 하지 않는다. 바깥 exit 가 아직 그 인스턴스의 필드로 돌고 있다
-    despawnDepth_++;
     // 이미 exit 를 도는 중이면(exit 가 자기를 Despawn 했다) 다시 돌리지 않는다
     if (in.state >= 0 && !in.exiting) {
         int exit = module_.scripts[in.script].states[in.state].exit;
@@ -376,6 +392,10 @@ bool Scheduler::RunUpdateHandler(int instance, int update) {
     if (state == TrackState::Failed) {
         Report(scratch.track.Error(), instance);
     } else if (state == TrackState::Going) {
+        // update 는 트랙 목록에 없어 Transition 이 끊지 않는다. 걸린 defer 를 여기서 돌린다
+        for (Diagnostic& error : scratch.track.Unwind(host_, strings_)) {
+            Report(std::move(error), instance);
+        }
         Transition(instance, scratch.track.GoTarget());
         return true;
     }
@@ -390,11 +410,10 @@ void Scheduler::Transition(int instance, int target) {
     if (!in.alive) {
         return;
     }
-    size_t count = tracks_.size();
-    for (size_t i = 0; i < count; i++) {
-        if (tracks_[i].instance == instance) {
-            Kill(tracks_[i]);
-        }
+    KillTracks(instance, -1);
+    // 끊긴 트랙의 defer 가 자기를 Despawn 했다. exit 는 Despawn 이 이미 돌렸다
+    if (!in.alive) {
+        return;
     }
     int exit = module_.scripts[in.script].states[in.state].exit;
     if (exit >= 0) {
@@ -496,11 +515,10 @@ void Scheduler::DispatchEvents() {
         if (handler < 0) {
             continue;
         }
-        size_t count = tracks_.size();
-        for (size_t i = 0; i < count; i++) {
-            if (tracks_[i].instance == instance && tracks_[i].event == pending.event) {
-                Kill(tracks_[i]);
-            }
+        KillTracks(instance, pending.event);
+        // 끊긴 핸들러의 defer 가 자기를 Despawn 했으면 새 핸들러를 띄우지 않는다
+        if (!in.alive) {
+            continue;
         }
         tracks_.push_back({nextTrackId_++, Track(module_, handler, pending.args, OwnerOf(instance)), now_, -1, 0,
                            instance, pending.event});

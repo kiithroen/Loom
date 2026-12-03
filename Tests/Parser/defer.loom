@@ -1,0 +1,7 @@
+// defer 는 문장 하나(호출이나 블록)를 받는다
+defer print(1);
+defer {
+    print(2);
+}
+---
+defer

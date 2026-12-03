@@ -449,8 +449,15 @@ std::optional<std::string> ValidateFunction(const Proto& fn, const Module& m) {
                 }
                 break;
             }
+            case Op::Defer: {
+                const Proto* body = function(bx);
+                if (!body || body->kind != ProtoKind::Defer) return bad(pc, "함수 번호");
+                if (a > regs || a > body->maxRegisters) return bad(pc, "넘기는 변수 수");
+                break;
+            }
             case Op::Join:
-            case Op::Unwatch: break;
+            case Op::Unwatch:
+            case Op::Undefer: break;
             case Op::GetF:
                 if (!script || !reg(a) || b >= static_cast<int>(script->fields.size())) return bad(pc, "필드");
                 break;
@@ -722,7 +729,7 @@ DeserializeResult DeserializeModule(std::span<const uint8_t> bytes, StringPool& 
         auto fn = std::make_unique<Proto>();
         uint8_t kind = 0;
         if (!r.ReadString(fn->name) || !r.ReadI32(fn->numParams) || !r.ReadU8(kind) ||
-            kind > static_cast<uint8_t>(ProtoKind::Condition) || !r.ReadI32(fn->script) ||
+            kind > static_cast<uint8_t>(ProtoKind::Defer) || !r.ReadI32(fn->script) ||
             !r.ReadI32(fn->maxRegisters)) {
             return fail("함수 헤더가 손상되었다");
         }

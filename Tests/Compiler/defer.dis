@@ -1,0 +1,55 @@
+레지스터 3, 상수 4
+0000  11:14  LOADK     r0 k0       ; 0
+0001  11:21  LOADK     r2 k1       ; 3
+0002  11:19  LTI       r1 r0 r2
+0003  11:19  JMPF      r1 -> 0019
+0004  12:5   DEFER     1 f2        ; defer 12:5
+0005  13:14  LOADK     r2 k2       ; 1
+0006  13:11  EQ        r1 r0 r2
+0007  13:11  JMPF      r1 -> 0010
+0008  13:17  UNDEFER   1
+0009  13:17  JMP       -> 0016
+0010  14:14  LOADK     r2 k3       ; 2
+0011  14:11  EQ        r1 r0 r2
+0012  14:11  JMPF      r1 -> 0015
+0013  14:17  UNDEFER   1
+0014  14:17  JMP       -> 0019
+0015  11:29  UNDEFER   1
+0016  11:25  LOADK     r1 k2       ; 1
+0017  11:25  ADDI      r0 r0 r1
+0018  11:1   JMP       -> 0001
+0019  11:1   LOADNIL   r0
+0020  11:1   RETURN    r0
+== 함수 f1 F(인자 1)
+레지스터 3, 상수 2
+0000  4:5    DEFER     1 f3        ; defer 4:5
+0001  5:13   LOADK     r2 k0       ; 0
+0002  5:11   LTI       r1 r2 r0
+0003  5:11   JMPF      r1 -> 0008
+0004  6:9    DEFER     1 f4        ; defer 6:9
+0005  7:9    LOADNIL   r1
+0006  7:9    RETURN    r1
+0007  5:16   UNDEFER   1
+0008  9:11   LOADK     r1 k1       ; "끝"
+0009  9:10   CALLHOST  r1 h59      ; print
+0010  3:15   UNDEFER   1
+0011  3:6    LOADNIL   r1
+0012  3:6    RETURN    r1
+== defer f2 12:5(받은 변수 1)
+레지스터 2, 상수 0
+0000  12:17  MOVE      r1 r0
+0001  12:16  CALLHOST  r1 h59      ; print
+0002  12:5   LOADNIL   r1
+0003  12:5   RETURN    r1
+== defer f3 4:5(받은 변수 1)
+레지스터 2, 상수 0
+0000  4:17   MOVE      r1 r0
+0001  4:16   CALLHOST  r1 h59      ; print
+0002  4:5    LOADNIL   r1
+0003  4:5    RETURN    r1
+== defer f4 6:9(받은 변수 1)
+레지스터 2, 상수 1
+0000  6:21   LOADK     r1 k0       ; "안쪽"
+0001  6:20   CALLHOST  r1 h59      ; print
+0002  6:9    LOADNIL   r1
+0003  6:9    RETURN    r1

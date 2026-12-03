@@ -85,13 +85,15 @@ struct Watch {
     int function;     // 조건 함수
     int captured;     // 넘길 지역 변수 수
     size_t cutPc;     // 끊겼을 때 이어 돌 곳(건 함수 안)
+    size_t deferMark; // 걸 때의 defer 수. 끊으면 그 뒤에 건 defer 를 돌린다
 };
 ```
 
 - **조건을 본다**(`RunCondition`): 건 함수의 프레임(`frames_[depth - 1]`)에서 지역 변수를 복사해 조건 함수를 새 트랙으로 끝까지 돌린다.
   그 트랙은 `TrackMode::Condition` 이라 멈추거나 `go` 하면 컴파일러의 버그로 보고 예외를 던진다. 런타임 오류면 그 오류가 이 트랙의 오류가 된다.
   건 함수가 이미 돌아갔는데 watch 가 남아 있어도(풀지 않고 빠져나간 버그) 예외를 던진다
-- **끊는다**(`Cut`): 그 watch 와 안쪽 watch 를 버리고, 프레임을 `depth` 까지 버리고, 건 함수의 `pc` 를 `cutPc` 로 둔다. 상태는 `Ready` 다.
+- **끊는다**(`Cut`): 멈춘 호스트 함수에 알리고, 그 watch 를 건 뒤에 건 defer 를 안쪽 것부터 돌리고(`Watch::deferMark`, [`defer.md`](defer.md)), 그 watch 와 안쪽 watch 를 버리고,
+  프레임을 `depth` 까지 버리고, 건 함수의 `pc` 를 `cutPc` 로 둔다. 상태는 `Ready` 다. defer 가 오류면 트랙이 오류로 멈춘다.
   레지스터는 옮기지 않는다. `cutPc` 자리에서 컴파일러는 watch 문장의 임시값을 모두 풀어 둔 상태라 몸통이 남긴 값을 읽지 않는다
 - 스케줄러는 끊긴 트랙의 `wakeTick` 을 지금 틱으로 두어 그 틱에 바로 돌린다. 조건이 오류면 트랙을 끝내고(`End`) 부모를 합류에서 푼다.
   둘 다 무언가 바뀐 것이니 한 바퀴 더 돈다

@@ -14,7 +14,10 @@ std::string DisassembleProto(const Proto& proto, const Module& module, const Str
         std::string comment;
         switch (OpFormatOf(op)) {
             case OpFormat::None: break;
-            case OpFormat::A: operands = std::format("r{}", GetA(i)); break;
+            case OpFormat::A:
+                // UNDEFER 의 A 는 레지스터가 아니라 돌릴 defer 수다
+                operands = op == Op::Undefer ? std::format("{}", GetA(i)) : std::format("r{}", GetA(i));
+                break;
             case OpFormat::AB:
                 // LOADBOOL 의 B 는 값이고, GETF·SETF 는 필드 번호와 레지스터다. 나머지는 레지스터다
                 if (op == Op::GetF) {
@@ -59,6 +62,9 @@ std::string DisassembleProto(const Proto& proto, const Module& module, const Str
                 } else if (op == Op::Watch) {
                     operands = std::format("{} f{}", GetA(i), GetBx(i));
                     comment = "; 조건 " + module.functions[GetBx(i)]->name;
+                } else if (op == Op::Defer) {
+                    operands = std::format("{} f{}", GetA(i), GetBx(i));
+                    comment = "; defer " + module.functions[GetBx(i)]->name;
                 } else if (op == Op::Call) {
                     operands = std::format("r{} f{}", GetA(i), GetBx(i));
                     comment = "; " + module.functions[GetBx(i)]->name;
@@ -102,6 +108,9 @@ std::string Disassemble(const Module& module, const StringPool& strings) {
             case ProtoKind::Handler: out += std::format("== 핸들러 f{} {}\n", f, proto.name); break;
             case ProtoKind::Condition:
                 out += std::format("== 조건 f{} {}(받은 변수 {})\n", f, proto.name, proto.numParams);
+                break;
+            case ProtoKind::Defer:
+                out += std::format("== defer f{} {}(받은 변수 {})\n", f, proto.name, proto.numParams);
                 break;
             case ProtoKind::Function:
                 out += std::format("== 함수 f{} {}(인자 {})\n", f, proto.name, proto.numParams);

@@ -335,6 +335,11 @@ void WriteStmt(const Stmt& s, std::string& out, int indent) {
             WriteChild(s.branch.get(), out, indent);
             out += ")";
             return;
+        case StmtKind::Defer:
+            out += "(defer";
+            WriteChild(s.branch.get(), out, indent);
+            out += ")";
+            return;
         case StmtKind::Ignore:
             out += "(ignore";
             for (const Token& name : s.names) {

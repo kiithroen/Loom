@@ -165,6 +165,7 @@ return 2 < 3;            LOADBOOL r0 true
 | `return;` | `LOADNIL` 과 `RETURN` |
 | `wait e;` | `WAIT re`. `e` 는 int 여야 한다. 지역 변수면 그 레지스터를 바로 쓴다([`scheduler.md`](scheduler.md)) |
 | `watch (c) { … } else …` | `WATCH n f` + 끊겼을 때 갈 곳의 `JMP`, 몸통, `UNWATCH`. 조건은 지역 변수를 받는 따로 된 함수다([`watch.md`](watch.md)) |
+| `defer 문장;` | 본문을 지역 변수를 받는 따로 된 함수로 컴파일하고 `DEFER n f`. 둘러싼 문장 목록의 끝과 그 블록을 빠져나가는 `break`·`continue` 에 `UNDEFER k`([`defer.md`](defer.md)) |
 | `wait [n] until c` | 조건을 틱마다 다시 보는 고리(`WAIT 1`). 식이고 bool 이다([`wait_until.md`](wait_until.md)) |
 | `go 상태;` | `GO 상태번호`. 스크립트 핸들러 안에서만 쓴다([`scripts.md`](scripts.md)) |
 | `track { … }` | 블록을 트랙 블록 함수로 따로 컴파일하고 `TRACK n f`. 뒤에 다른 문장이 오면 그 앞에 `JOIN`([`scheduler.md`](scheduler.md) "트랙 블록과 합류") |
@@ -389,6 +390,8 @@ build\Debug\loom.exe dis 파일.loom
 | `script_handlers.loom` | 모든 상태에 붙는 핸들러 함수와 스크립트 표의 "모든 상태" 줄, 그 오류 ([`scripts.md`](scripts.md)) |
 | `events.loom` | on 핸들러 함수, 인자 레지스터, 이벤트 표와 상태별 핸들러 ([`events.md`](events.md)) |
 | `watch.loom` | `WATCH`·`UNWATCH`, 조건 함수, `break` 가 푸는 watch, watch 의 오류 ([`watch.md`](watch.md)) |
+| `defer.loom` | `DEFER`·`UNDEFER`, 본문 함수, 블록 끝·`break`·`continue` 의 `UNDEFER`, `return` 앞의 defer ([`defer.md`](defer.md)) |
+| `defer_errors.loom` | 블록 밖의 defer, 본문의 대기·멈출 수 있는 함수·대입·`return`·`track`·`break`·`go` |
 | `signals.loom` | `EMIT`·`WAITS`, 함수와 트랙 블록 안의 시그널, 스크립트 표의 시그널 ([`signals.md`](signals.md)) |
 | `effects.loom` | 멈출 수 있는·go 할 수 있는 함수의 추론(직접, 함수를 거쳐, 재귀, 인자 안의 호출)과 오류의 길 |
 | `script_errors.loom` | 스크립트 선언과 핸들러, `update`·속성의 컴파일 오류 |

@@ -1,0 +1,9 @@
+오류 4:11 defer 는 블록 안에 바로 둬야 한다
+오류 5:7 defer 에서는 기다릴 수 없다
+오류 6:7 defer 에서는 멈출 수 있는 함수를 부를 수 없다: Sleep → wait
+오류 7:9 defer 밖의 변수는 읽기만 한다: x
+오류 8:9 defer 에서는 return 할 수 없다
+오류 9:9 defer 에서는 track 블록을 쓸 수 없다
+오류 10:22 break 는 고리나 switch 안에서만 쓸 수 있다
+---
+오류 15:23 defer 에서는 go 할 수 없다

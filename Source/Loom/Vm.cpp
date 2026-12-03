@@ -62,6 +62,7 @@ std::string FrameName(const Proto& proto) {
     switch (proto.kind) {
         case ProtoKind::Track: return "track 블록(" + proto.name + ")";
         case ProtoKind::Condition: return "watch 조건(" + proto.name + ")";
+        case ProtoKind::Defer: return "defer(" + proto.name + ")";
         default: return proto.name;
     }
 }
@@ -70,6 +71,7 @@ const char* ModeName(TrackMode mode) {
     switch (mode) {
         case TrackMode::Exit: return "exit";
         case TrackMode::Condition: return "watch 조건";
+        case TrackMode::Defer: return "defer";
         default: return "update";
     }
 }
@@ -93,6 +95,7 @@ void Track::Reset(const Module& module, int function, std::span<const Value> cap
     spawnFunction_ = 0;
     spawnCaptured_ = 0;
     watches_.clear();
+    defers_.clear();
     budget_ = kDefaultInstructionBudget;
     hostWait_ = nullptr;
     hostCancel_ = nullptr;
@@ -107,6 +110,7 @@ void Track::ClearScratch() {
     stack_.clear();
     frames_.clear();
     watches_.clear();
+    defers_.clear();
     hostWait_ = nullptr;
     hostCancel_ = nullptr;
     result_ = Value{};
@@ -157,14 +161,63 @@ std::optional<bool> Track::RunCondition(const Watch& watch, const Host& host, St
     return condition.Result().boolean;
 }
 
-// index 번 watch 로 끊는다. 그 안쪽 watch 도 함께 풀고, 건 함수까지 프레임을 버리고, 끊겼을 때 갈 곳에서 이어 돌게 한다
-void Track::Cut(size_t index) {
+std::optional<Diagnostic> Track::RunDefer(const Host& host, StringPool& strings) {
+    Defer defer = defers_.back();
+    defers_.pop_back();
+    LOOM_ASSERT(defer.depth <= frames_.size(), "건 함수가 끝났는데 defer 가 남아 있다");
+    const Value* locals = stack_.data() + frames_[defer.depth - 1].base;
+    Track body(*module_, defer.function, std::span<const Value>(locals, defer.captured), owner_, TrackMode::Defer);
+    body.SetBudget(budget_);
+    TrackState state = body.Resume(host, strings);
+    budget_ = body.Budget();
+    if (state == TrackState::Failed) {
+        return body.Error();
+    }
+    return std::nullopt;
+}
+
+bool Track::RunDefers(size_t count, size_t pc, const Host& host, StringPool& strings) {
+    for (size_t k = 0; k < count; k++) {
+        if (std::optional<Diagnostic> error = RunDefer(host, strings)) {
+            // defer 본문의 스택 아래에 건 트랙의 스택을 잇는다
+            error_ = std::move(*error);
+            AppendStack(error_.stack, pc);
+            state_ = TrackState::Failed;
+            return false;
+        }
+    }
+    return true;
+}
+
+std::vector<Diagnostic> Track::Unwind(const Host& host, StringPool& strings) {
+    std::vector<Diagnostic> errors;
+    if (state_ == TrackState::Finished || state_ == TrackState::Failed) {
+        defers_.clear();
+        return errors;
+    }
+    while (!defers_.empty()) {
+        if (std::optional<Diagnostic> error = RunDefer(host, strings)) {
+            // 멈춘 트랙은 이어 돌 자리를 프레임에 맡겨 두었다. 그 아래로 끊긴 자리의 스택을 잇는다
+            AppendStack(error->stack, frames_.back().pc);
+            errors.push_back(std::move(*error));
+        }
+    }
+    return errors;
+}
+
+// index 번 watch 로 끊는다. 멈춘 호스트 함수를 끊고, 그 watch 를 건 뒤에 건 defer 를 돌리고, 안쪽 watch 도 함께 풀고,
+// 건 함수까지 프레임을 버리고, 끊겼을 때 갈 곳에서 이어 돌게 한다. defer 가 오류면 이 트랙이 오류로 멈추고 false
+bool Track::Cut(size_t index, const Host& host, StringPool& strings) {
+    CancelHostWait();
+    if (!RunDefers(defers_.size() - watches_[index].deferMark, frames_.back().pc, host, strings)) {
+        return false;
+    }
     const Watch& watch = watches_[index];
     frames_.resize(watch.depth);
     frames_.back().pc = watch.cutPc;
     watches_.resize(index);
     state_ = TrackState::Ready;
-    CancelHostWait();
+    return true;
 }
 
 bool Track::CheckWatches(const Host& host, StringPool& strings) {
@@ -176,7 +229,7 @@ bool Track::CheckWatches(const Host& host, StringPool& strings) {
             return true;
         }
         if (*fired) {
-            Cut(w);
+            Cut(w, host, strings);
             return true;
         }
     }
@@ -417,7 +470,7 @@ TrackState Track::Resume(const Host& host, StringPool& strings) {
                 if (error) {
                     break;
                 }
-                if (mode_ != TrackMode::Exit && owner_.alive && !*owner_.alive) {
+                if (mode_ != TrackMode::Exit && mode_ != TrackMode::Defer && owner_.alive && !*owner_.alive) {
                     state_ = TrackState::Finished;
                     return state_;
                 }
@@ -463,8 +516,9 @@ TrackState Track::Resume(const Host& host, StringPool& strings) {
             }
             // 상태 바꾸기는 스케줄러가 한다(이 트랙을 포함해 인스턴스의 트랙을 끊고 exit → enter)
             case Op::Go:
-                LOOM_ASSERT(mode_ != TrackMode::Exit && mode_ != TrackMode::Condition,
-                            "exit/condition 에서 go 하려 한다");
+                LOOM_ASSERT(mode_ != TrackMode::Exit && mode_ != TrackMode::Condition && mode_ != TrackMode::Defer,
+                            "exit/condition/defer 에서 go 하려 한다");
+                frames_.back().pc = pc;  // 끊길 때 defer 의 오류 스택이 이 자리를 쓴다
                 goTarget_ = GetBx(i);
                 state_ = TrackState::Going;
                 return state_;
@@ -473,7 +527,7 @@ TrackState Track::Resume(const Host& host, StringPool& strings) {
             case Op::Watch: {
                 size_t cutPc = pc + 1 + GetSBx(code[pc]);
                 pc++;
-                watches_.push_back({frames_.size(), static_cast<int>(GetBx(i)), a, cutPc});
+                watches_.push_back({frames_.size(), static_cast<int>(GetBx(i)), a, cutPc, defers_.size()});
                 frames_.back().pc = pc;  // 조건이 오류면 스택에 이 자리(WATCH 와 같은 자리의 JMP)가 찍힌다
                 std::optional<bool> fired = RunCondition(watches_.back(), host, strings);
                 if (!fired) {
@@ -487,6 +541,13 @@ TrackState Track::Resume(const Host& host, StringPool& strings) {
                 break;
             }
             case Op::Unwatch: watches_.pop_back(); break;
+            case Op::Defer: defers_.push_back({frames_.size(), static_cast<int>(GetBx(i)), a}); break;
+            case Op::Undefer:
+                frames_.back().pc = pc;
+                if (!RunDefers(static_cast<size_t>(a), pc, host, strings)) {
+                    return state_;
+                }
+                break;
             // 켜져 있으면 지나간다. 아니면 멈추고, 스케줄러가 돌 트랙을 고를 때 시그널이 켜졌는지 본다
             case Op::WaitSignal:
                 if ((*owner_.signals)[GetBx(i)]) {
@@ -513,6 +574,18 @@ TrackState Track::Resume(const Host& host, StringPool& strings) {
             case Op::Return: {
                 // 결과는 이 함수의 r0 자리(= 부른 쪽의 CALL A)에 둔다. 부른 쪽은 거기서 결과를 읽는다
                 Value result = R[a];
+                // 이 함수 안에서 걸고 아직 풀지 않은 defer(블록 안의 return)를 안쪽 것부터 돌린다. 결과는 그 전에 계산했다
+                size_t pending = 0;
+                while (pending < defers_.size() && defers_[defers_.size() - 1 - pending].depth == frames_.size()) {
+                    pending++;
+                }
+                if (pending > 0) {
+                    frames_.back().pc = pc;
+                    if (!RunDefers(pending, pc, host, strings)) {
+                        return state_;
+                    }
+                    R = stack_.data() + frames_.back().base;
+                }
                 size_t base = frames_.back().base;
                 frames_.pop_back();
                 // 이 함수 안에서 걸고 아직 풀지 않은 watch(몸통 안의 return)는 함께 풀린다

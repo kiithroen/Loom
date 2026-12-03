@@ -1,0 +1,63 @@
+[0] string "안쪽"
+[0] F 끝 1
+[0] string "n 이 0"
+[0] F 끝 0
+[0] string "몸통"
+[0] 고리 0
+[0] 고리 1
+[0] 고리 2
+[0] v = 5
+[0] 끝
+---
+[1] string "Hold 정리"
+[1] string "enter 정리"
+[1] string "A exit"
+[1] string "B"
+[2] 끝
+---
+[1] string "자식 2 정리"
+[1] string "자식 1 정리"
+[1] string "부모 정리"
+[1] string "B"
+[2] 끝
+---
+[2] string "정리"
+[2] string "B"
+[3] 끝
+---
+[1] string "watch 안 정리"
+[1] string "끊겼다"
+[1] string "이어 돈다"
+[1] string "바깥 정리"
+[3] 끝
+---
+[2] 노크 1 정리
+[5] 노크 2 답
+[5] 노크 2 정리
+[6] 끝
+---
+[1] string "update 정리"
+[1] string "B"
+[2] 끝
+---
+[2] string "defer 정리"
+[2] string "exit"
+[3] 끝
+---
+[1] string "A exit"
+[2] 끝
+---
+[1] 노크 1
+[6] 끝
+---
+[1] string "바깥 정리"
+[1] string "B"
+[1] 오류 191:28 정수를 0으로 나눴다
+  defer(191:13) 191:28
+  E.A.enter 192:13
+  인스턴스 0 (E, 상태 A)
+[2] 끝
+---
+[0] 오류 206:20 정수를 0으로 나눴다
+  defer(206:5) 206:20
+  main 205:1

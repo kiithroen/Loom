@@ -47,6 +47,7 @@ enum class TrackMode {
     Update,  // 멈출 수 없다. go 는 된다
     Exit,    // 멈출 수도 go 할 수도 없다
     Condition,  // watch 조건. 멈출 수도 go 할 수도 없다
+    Defer,      // defer 본문. 멈출 수도 go 할 수도 없다. 인스턴스가 파괴되는 중에도 끝까지 돈다
 };
 
 // 트랙 하나. 자기 값 스택과 프레임을 가진 코루틴이다.
@@ -88,6 +89,9 @@ public:
     int64_t Budget() const { return budget_; }
 
     bool HasWatches() const { return !watches_.empty(); }
+    // 끊길 때(go, 같은 이벤트의 재시작, Despawn) 스케줄러가 부른다. 걸린 defer 를 안쪽 것부터 모두 돌리고 난 오류를 돌려준다.
+    // 끝났거나 오류로 멈춘 트랙은 아무것도 돌리지 않는다
+    std::vector<Diagnostic> Unwind(const Host& host, StringPool& strings);
     // 걸린 watch 의 조건을 바깥 것부터 본다. 참인 것이 있으면 그 watch 를 건 자리까지 되감고(Ready) true 를 돌려준다.
     // 조건이 런타임 오류면 이 트랙이 Failed 가 되고 true 를 돌려준다
     bool CheckWatches(const Host& host, StringPool& strings);
@@ -107,13 +111,25 @@ private:
         int function;     // 조건 함수 번호
         int captured;
         size_t cutPc;     // 끊겼을 때 이어 돌 곳(건 함수 안)
+        size_t deferMark; // 걸 때의 defer 수. 끊으면 그 뒤에 건 defer 를 돌린다
+    };
+
+    // 건 defer 하나. 본문 함수는 건 함수(frames_[depth - 1])의 r0.. 을 captured 개 받는다
+    struct Defer {
+        size_t depth;
+        int function;
+        int captured;
     };
 
     void Enter(const Proto* callee, size_t base);
     TrackState Fail(size_t pc, std::string message);
     void AppendStack(std::vector<StackFrame>& stack, size_t topPc) const;
     std::optional<bool> RunCondition(const Watch& watch, const Host& host, StringPool& strings);
-    void Cut(size_t index);
+    // 마지막에 건 defer 를 하나 풀고 돌린다. 오류면 그 오류를 돌려준다
+    std::optional<Diagnostic> RunDefer(const Host& host, StringPool& strings);
+    // defer 를 count 개 돌린다. 오류면 이 트랙을 오류로 멈추고(자리는 pc) false
+    bool RunDefers(size_t count, size_t pc, const Host& host, StringPool& strings);
+    bool Cut(size_t index, const Host& host, StringPool& strings);
 
     const Module* module_;
     TrackOwner owner_;
@@ -127,6 +143,7 @@ private:
     int spawnFunction_ = 0;
     int spawnCaptured_ = 0;
     std::vector<Watch> watches_;  // 바깥 것이 앞이다
+    std::vector<Defer> defers_;   // 먼저 건 것이 앞이다
     int64_t budget_ = kDefaultInstructionBudget;
     HostWait hostWait_;          // HostWaiting 일 때 끝났는지 묻는 함수
     HostCancel hostCancel_;      // 끝나기 전에 끊길 때 알리는 함수(선택 사항)

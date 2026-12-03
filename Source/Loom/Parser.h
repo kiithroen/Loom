@@ -66,6 +66,7 @@ private:
     StmtPtr ParseReturn();
     StmtPtr ParseWait();
     StmtPtr ParseWatch();
+    StmtPtr ParseDefer();
     ExprPtr ParseWaitUntil(const Token& wait, ExprPtr ticks);
     StmtPtr ParseTrack();
     StmtPtr ParseIf();

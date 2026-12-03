@@ -153,7 +153,8 @@ private:
     void Report(Diagnostic error, int instance);
     bool CheckWatches(int index);
     void End(int index);
-    void Kill(Entry& entry);
+    void Kill(Entry& entry, bool unwind = true);
+    void KillTracks(int instance, int event);
     void Sweep();
 
     // update·exit 처럼 끝까지 한 번 돌고 버리는 트랙의 버퍼를 재사용한다.

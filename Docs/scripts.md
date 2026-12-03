@@ -226,10 +226,10 @@ struct Instance {
 - **`SpawnScript(n, fields)`**·**`SpawnScript(이름, fields)`** 는 `FieldInit{이름, 값}` 목록으로 초기 필드값을 덮어써 인스턴스를 만든다(`SpawnResult{instance, error}`). `int` 값은 `float` 필드에 실수로 들어가고, 문자열은 `StringPool` 에 인터닝된다. 없는 스크립트·필드, 타입 불일치, 중복 지정, 빈 문자열 포인터가 있으면 인스턴스를 만들지 않고 오류를 돌려준다
 - **`StateNameOf(instance)`**·**`ScriptNameOf(instance)`** 로 인스턴스의 현재 상태·스크립트 이름을 읽고, `Module::FindScript`·`ScriptInfo::FindState`·`FindField` 로 이름 기반 번호를 찾는다
 - **`GetField(instance/handle, name)`**·**`SetField(instance/handle, name, value, &error)`** 로 실행 중인 인스턴스의 필드를 C++ 에서 읽고 쓴다(`int` → `float` 승격, `nil` → 빈 핸들 허용)
-- **`Despawn(instance)`** 가 인스턴스를 파괴한다. 그 인스턴스의 트랙과 대기 이벤트를 모두 끊고 지금 상태의 `exit` 를 돌린 뒤 틱 끝에 정리한다. 살아 있는지는 `IsAlive(instance)` 로 본다
-  - 틱 밖에서 부르면 바로 정리한다. 다만 `exit` 안에서 또 `Despawn` 하면(다른 오브젝트든 자기든) 가장 바깥 `Despawn` 이 끝날 때 정리한다. 바깥 `exit` 가 아직 그 인스턴스의 필드로 돌고 있기 때문이다
+- **`Despawn(instance)`** 가 인스턴스를 파괴한다. 그 인스턴스의 트랙과 대기 이벤트를 모두 끊고(끊긴 트랙의 defer 가 돈다) 지금 상태의 `exit` 를 돌린 뒤 틱 끝에 정리한다. 살아 있는지는 `IsAlive(instance)` 로 본다
+  - 틱 밖에서 부르면 바로 정리한다. 다만 defer·`exit` 안에서 또 `Despawn` 하면(다른 오브젝트든 자기든) 가장 바깥 `Despawn` 이 끝날 때 정리한다. 바깥이 아직 트랙 목록과 그 인스턴스의 필드로 돌고 있기 때문이다
   - `exit` 가 자기를 `Despawn` 해도 `exit` 는 한 번만 돈다(`Instance::exiting`). 파괴된 인스턴스의 트랙이 마저 돌다 `go` 해도 전환하지 않는다
-- **`KillAll()`** 은 모든 트랙을 끊고 멈춘 호스트 함수의 `onCancel` 을 부른다(`exit` 는 돌리지 않는다). 스케줄러를 버리거나 바꾸기 전에 부른다. 소멸자는 `onCancel` 을 부르지 않는다
+- **`KillAll()`** 은 모든 트랙을 끊고 멈춘 호스트 함수의 `onCancel` 을 부른다(defer·`exit` 는 돌리지 않는다). 스케줄러를 버리거나 바꾸기 전에 부른다. 소멸자는 `onCancel` 을 부르지 않는다
 - 트랙 목록은 `std::deque` 다. 트랙이 도는 도중에 호스트 함수가 `SpawnScript` 로 트랙을 붙여도 돌던 트랙은 제자리에 있다
 - **트랙은 인스턴스에 속한다.** 트랙마다 인스턴스 번호와 필드 포인터(`TrackOwner`)를 갖는다. `track` 블록이 띄운 트랙은 부모의 것을 물려받는다
 - **`update`** 는 틱마다 트랙들보다 먼저, 인스턴스를 만든 순서대로 돈다(`RunUpdate`). 멈출 수 없으니 트랙 목록에 넣지 않고 그 자리에서 끝까지 돌린다.
@@ -239,7 +239,8 @@ struct Instance {
 
 ```
 Transition(인스턴스, 새 상태):
-    그 인스턴스의 트랙을 모두 끊는다(go 한 트랙도, 합류에서 기다리던 enter 도)
+    그 인스턴스의 트랙을 모두 끊는다(go 한 트랙도, 합류에서 기다리던 enter 도). 나중에 만든 트랙부터 걸린 defer 를 돌린다(defer.md)
+    defer 가 자기를 Despawn 했으면 여기서 그친다(exit 는 Despawn 이 돌렸다)
     지금 상태의 exit 를 그 자리에서 끝까지 돌린다(트랙 목록에 넣지 않는다)
     시그널을 모두 끈다(signals.md)
     상태 = 새 상태
@@ -247,6 +248,7 @@ Transition(인스턴스, 새 상태):
 ```
 
 - **끊긴 트랙**은 다시 돌지 않는다(`killed`). 끝난 것으로 쳐서 스케줄러가 기다리지 않는다
+- **`update` 가 `go` 하면** 상태를 바꾸기 전에 그 `update` 에서 건 defer 를 돌린다. `update` 는 트랙 목록에 없는 임시 트랙이라 `Transition` 이 끊지 않기 때문이다
 - **`update`·`exit` 는 멈출 수 없는 트랙**(`TrackMode::Update`·`Exit`)으로 돈다. 멈추는 것(`exit` 는 `go` 도)은 함수를 거치는 것까지 컴파일러가 막는다
   ("멈출 수 있는 함수"). 그래도 멈추려 하면 컴파일러의 버그로 보고 예외를 던진다
 - 한 틱에 두 트랙이 `go` 하면 먼저 도는(번호가 앞선) 트랙의 전환이 다른 트랙을 끊으므로 뒤의 것은 돌지 않는다. 순서가 정해져 있어 결정적이다

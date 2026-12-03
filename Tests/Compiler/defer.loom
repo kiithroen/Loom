@@ -1,0 +1,15 @@
+// defer 는 본문을 따로 함수로 컴파일하고 DEFER 로 건다. 블록 끝은 UNDEFER, break·continue 는 고리 안에서 건 만큼 UNDEFER 하고 나간다.
+// return 은 VM 이 그 함수에서 건 defer 를 돌린다. 본문은 그때 보이는 지역 변수를 같은 번호로 받는다
+void F(int n) {
+    defer print(n);
+    if (n > 0) {
+        defer print("안쪽");
+        return;
+    }
+    print("끝");
+}
+for (int i = 0; i < 3; i++) {
+    defer print(i);
+    if (i == 1) continue;
+    if (i == 2) break;
+}

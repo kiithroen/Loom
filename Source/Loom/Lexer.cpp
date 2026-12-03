@@ -16,7 +16,7 @@ constexpr Keyword kKeywords[] = {
     {"enter", TokenKind::KwEnter},     {"update", TokenKind::KwUpdate}, {"exit", TokenKind::KwExit},
     {"on", TokenKind::KwOn},           {"track", TokenKind::KwTrack},   {"signal", TokenKind::KwSignal}, {"ignore", TokenKind::KwIgnore},
     {"emit", TokenKind::KwEmit},       {"wait", TokenKind::KwWait},     {"until", TokenKind::KwUntil},
-    {"watch", TokenKind::KwWatch},     {"go", TokenKind::KwGo},         {"const", TokenKind::KwConst},
+    {"watch", TokenKind::KwWatch},     {"defer", TokenKind::KwDefer},   {"go", TokenKind::KwGo},         {"const", TokenKind::KwConst},
     {"var", TokenKind::KwVar},         {"int", TokenKind::KwInt},       {"float", TokenKind::KwFloat},
     {"bool", TokenKind::KwBool},       {"string", TokenKind::KwString}, {"object", TokenKind::KwObject},
     {"vec2", TokenKind::KwVec2},       {"vec3", TokenKind::KwVec3},     {"vec4", TokenKind::KwVec4},

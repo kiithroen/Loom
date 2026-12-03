@@ -21,7 +21,7 @@ namespace loom {
     /* 키워드: 구조 */                                                                             \
     X(KwScript) X(KwEnum) X(KwRecord) X(KwState) X(KwInitial) X(KwEnter) X(KwUpdate) X(KwExit) X(KwOn) X(KwIgnore) X(KwTrack) \
     /* 키워드: 흐름과 대기 */                                                                      \
-    X(KwSignal) X(KwEmit) X(KwWait) X(KwUntil) X(KwWatch) X(KwGo)                                  \
+    X(KwSignal) X(KwEmit) X(KwWait) X(KwUntil) X(KwWatch) X(KwDefer) X(KwGo)                                  \
     /* 키워드: 선언과 타입 */                                                                      \
     X(KwConst) X(KwVar) X(KwInt) X(KwFloat) X(KwBool) X(KwString) X(KwObject) X(KwVec2) X(KwVec3) \
     X(KwVec4) X(KwQuat) X(KwColor) X(KwVoid) \

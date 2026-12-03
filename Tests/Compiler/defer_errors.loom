@@ -1,0 +1,17 @@
+// defer 는 블록 안에 바로 둔다. 본문은 멈출 수도, return 할 수도, track 블록을 쓸 수도, 바깥 변수에 넣을 수도 없다
+void Sleep() { wait 1; }
+int x = 1;
+if (true) defer print(1);
+defer wait 1;
+defer Sleep();
+defer { x = 2; }
+defer { return; }
+defer { track { } }
+while (true) { defer break; }
+---
+// defer 본문은 go 할 수 없다
+script S {
+    initial state A {
+        enter { defer go A; }
+    }
+}
