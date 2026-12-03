@@ -196,6 +196,13 @@ void DrawPlayerSprite(const game::SpriteAtlas& atlas, int px, int py, const game
     Color tint = WHITE;
     if (player.hurtFlashTicks > 0) {
         tint = game::palette::kRed;
+    } else if (player.IsRollInvuln()) {
+        tint = Color{game::palette::kCyanMagic.r, game::palette::kCyanMagic.g, game::palette::kCyanMagic.b, 175};
+        int trailX = px - static_cast<int>(std::lround(player.rollDirX * 5.0f));
+        int trailY = py - static_cast<int>(std::lround(player.rollDirY * 5.0f));
+        DrawCircle(trailX, trailY, 4.0f, Color{game::palette::kCyanMagic.r, game::palette::kCyanMagic.g, game::palette::kCyanMagic.b, 90});
+    } else if (player.IsRolling()) {
+        tint = Color{180, 190, 210, 210};
     } else if (player.invulnTicks > 0 && (player.invulnTicks / 3) % 2 == 0) {
         tint = Color{255, 255, 255, 140};
     }
@@ -730,6 +737,7 @@ int main(int argc, char** argv) {
         gameInput.attack = !restartedByAction && input.IsPressed(framework::Button::Action);
         gameInput.guard = input.IsDown(framework::Button::Secondary);
         gameInput.guardPressed = input.IsPressed(framework::Button::Secondary);
+        gameInput.roll = !restartedByAction && input.IsPressed(framework::Button::Roll);
         world.Step(gameInput);
         for (game::SfxId sfx : world.ConsumeSfxEvents()) {
             audio.PlaySfx(sfx);

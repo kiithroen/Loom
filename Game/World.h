@@ -37,6 +37,12 @@ inline constexpr int kMinParryWindowTicks = 2;
 inline constexpr int kParryDecayStepTicks = 3;
 inline constexpr int kParryRecoveryTicks = 45;
 
+inline constexpr int kRollDurationTicks = 14;
+inline constexpr int kRollIFrameTicks = 10;
+inline constexpr float kRollSpeedScale = 2.2f;
+inline constexpr float kRollRecoverySpeedScale = 0.5f;
+inline constexpr int kRollCooldownTicks = 40;
+
 inline constexpr int kHurtFlashTicks = 8;
 inline constexpr int kGuardFlashTicks = 8;
 inline constexpr int kParryFlashTicks = 12;
@@ -109,6 +115,7 @@ enum class SfxId : uint8_t {
     BossPhase2,
     Victory,
     GameOver,
+    Roll,
 };
 
 constexpr int ParryWindowForDecay(int decayCount) {
@@ -122,6 +129,7 @@ struct Input {
     bool attack = false;
     bool guard = false;
     bool guardPressed = false;
+    bool roll = false;
 };
 
 struct Player {
@@ -152,6 +160,14 @@ struct Player {
     float knockbackVy = 0.0f;
     int knockbackTicks = 0;
     uint64_t attackSerial = 0;
+
+    int rollTicks = 0;
+    int rollCooldownTicks = 0;
+    float rollDirX = 0.0f;
+    float rollDirY = 0.0f;
+
+    bool IsRolling() const { return rollTicks > 0; }
+    bool IsRollInvuln() const { return rollTicks > (kRollDurationTicks - kRollIFrameTicks); }
 };
 
 enum class EnemyKind : uint8_t { Generic, Slime, SkeletonArcher, SkeletonKnight, CryptGuardian };
@@ -390,6 +406,7 @@ private:
     int hitstopTicks_ = 0;
     bool bufferedAttack_ = false;
     bool bufferedGuardPress_ = false;
+    bool bufferedRoll_ = false;
     int64_t tick_ = 0;
     std::vector<std::string> logs_;
     std::vector<SfxId> sfxEvents_;

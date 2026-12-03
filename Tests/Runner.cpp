@@ -2943,6 +2943,90 @@ script Enemy {
     return true;
 }
 
+static bool TestGamePlayerRoll(std::string& reason) {
+    game::World world;
+    world.SetPlayerPosition(6.0f, 5.5f);
+    world.Step({1.0f, 0.0f});  // East 바라보기
+
+    // 1. 무입력 구르기 시 facing(East) 방향으로 이동, 초반 10틱 무적 중 투사체 통과(소멸 안 함), 구르기 중 공격/가드 차단
+    const float startX = world.PlayerState().x;
+    world.SpawnProjectile({game::ProjectileFaction::Enemy, game::ProjectileKind::Arrow, startX + 0.8f, 5.5f, -1.0f,
+                           0.0f, 8.0f, 0.16f, 1, 20.0f, 120, -1, 0});
+    game::Input rollInput{};
+    rollInput.roll = true;
+    world.Step(rollInput);
+    if (!world.PlayerState().IsRolling() || !world.PlayerState().IsRollInvuln()) {
+        reason = "구르기 시작 직후 롤 상태 또는 무적 구간이 활성화되지 않았다";
+        return false;
+    }
+    for (int i = 1; i < game::kRollIFrameTicks; ++i) {
+        // 구르기 중 공격·가드 입력은 무시되어야 한다
+        world.Step({0.0f, 0.0f, true, true, true, false});
+        if (world.PlayerState().attackVisualTicks > 0 || world.PlayerState().guarding) {
+            reason = "구르기 중 공격 또는 가드가 차단되지 않았다";
+            return false;
+        }
+    }
+    if (world.PlayerState().hp != world.PlayerState().maxHp || world.Projectiles().empty()) {
+        reason = "구르기 무적 구간에서 투사체를 피해 없이 통과하지 못했다";
+        return false;
+    }
+    // 후반 4틱(후딜) 진행 -> 총 14틱 종료 후 쿨타임 40틱 부여
+    for (int i = game::kRollIFrameTicks; i < game::kRollDurationTicks; ++i) {
+        world.Step({});
+    }
+    if (world.PlayerState().IsRolling() || world.PlayerState().rollCooldownTicks != game::kRollCooldownTicks) {
+        reason = "구르기 종료 후 상태 또는 쿨타임이 맞지 않는다";
+        return false;
+    }
+    if (world.PlayerState().x <= startX + 1.5f) {
+        reason = "구르기 이동 거리가 기대보다 짧다";
+        return false;
+    }
+
+    // 2. 후딜 구간(11~14틱)에는 피격 판정이 복구된다
+    world.Reset();
+    world.SetPlayerPosition(6.0f, 5.5f);
+    world.Step({1.0f, 0.0f});
+    world.Step({0.0f, 0.0f, false, false, false, true});
+    for (int i = 1; i < game::kRollIFrameTicks; ++i) {
+        world.Step({});
+    }
+    if (world.PlayerState().IsRollInvuln() || !world.PlayerState().IsRolling()) {
+        reason = "후딜 구간 진입 상태 확인 실패";
+        return false;
+    }
+    world.SpawnProjectile({game::ProjectileFaction::Enemy, game::ProjectileKind::Arrow,
+                           world.PlayerState().x + 0.45f, 5.5f, -1.0f, 0.0f, 12.0f, 0.16f, 1, 20.0f, 120, -1, 0});
+    world.Step({});
+    if (world.PlayerState().hp != world.PlayerState().maxHp - 1) {
+        reason = "구르기 후딜 구간에서 피격 판정이 복구되지 않았다";
+        return false;
+    }
+
+    // 3. 쿨타임 중에는 재구르기가 발동하지 않고, 40틱 경과 후 다시 발동한다
+    world.Reset();
+    world.SetPlayerPosition(6.0f, 5.5f);
+    world.Step({0.0f, 0.0f, false, false, false, true});
+    for (int i = 1; i < game::kRollDurationTicks; ++i) {
+        world.Step({});
+    }
+    world.Step({0.0f, 0.0f, false, false, false, true});
+    if (world.PlayerState().IsRolling()) {
+        reason = "구르기 쿨타임 중 재구르기가 발동했다";
+        return false;
+    }
+    for (int i = 1; i < game::kRollCooldownTicks; ++i) {
+        world.Step({});
+    }
+    world.Step({0.0f, 0.0f, false, false, false, true});
+    if (!world.PlayerState().IsRolling()) {
+        reason = "쿨타임 종료 후 구르기가 다시 발동하지 않았다";
+        return false;
+    }
+    return true;
+}
+
 static bool TestGameRunLifecycle(std::string& reason) {
     game::World world;
     std::string err;
@@ -4687,6 +4771,13 @@ script S {
         passed++;
     } else {
         std::printf("FAIL   Game/audio_events (%s)\n", gameReason.c_str());
+        failed++;
+    }
+    if (TestGamePlayerRoll(gameReason)) {
+        std::printf("PASS   Game/player_roll\n");
+        passed++;
+    } else {
+        std::printf("FAIL   Game/player_roll (%s)\n", gameReason.c_str());
         failed++;
     }
     std::printf("\n%d 통과, %d 실패\n", passed, failed);

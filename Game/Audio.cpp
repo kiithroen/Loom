@@ -178,6 +178,16 @@ std::vector<float> SynthSfxSamples(SfxId sfx) {
             return SynthNotes({{62, 0.09f}, {66, 0.09f}, {69, 0.09f}, {74, 0.12f}, {78, 0.28f}}, 0.25f, 0.9f);
         case SfxId::GameOver:
             return SynthNotes({{57, 0.14f}, {55, 0.14f}, {53, 0.14f}, {50, 0.34f}}, 0.5f, 0.9f);
+        case SfxId::Roll: {
+            std::vector<float> out = SynthSweep(0.11f, 360.0f, 140.0f, 0.25f, true, 1.4f);
+            LfsrNoise noise;
+            for (size_t i = 0; i < out.size(); ++i) {
+                float t = static_cast<float>(i) / static_cast<float>(out.size());
+                out[i] = out[i] * 0.6f + noise.Next() * (1.0f - t) * 0.25f;
+            }
+            ApplyEdgeFade(out);
+            return out;
+        }
     }
     return {};
 }

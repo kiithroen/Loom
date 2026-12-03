@@ -572,6 +572,7 @@ void World::Reset() {
     hitstopTicks_ = 0;
     bufferedAttack_ = false;
     bufferedGuardPress_ = false;
+    bufferedRoll_ = false;
     random_->Reset();  // 같은 입력이면 리셋 뒤에도 같은 수열이 나와야 한다
     relicSlots_.fill(0);
     runState_ = RunState::Playing;
@@ -1023,15 +1024,20 @@ void World::Step(const Input& input) {
         if (risingGuardFromInput) {
             bufferedGuardPress_ = true;
         }
+        if (activeInput.roll) {
+            bufferedRoll_ = true;
+        }
         hitstopTicks_--;
         tick_++;
         return;
     }
 
-    bool attackPressed = input.attack || bufferedAttack_;
+    bool attackPressed = activeInput.attack || bufferedAttack_;
     bool guardRisingEdge = risingGuardFromInput || bufferedGuardPress_;
+    bool rollPressed = activeInput.roll || bufferedRoll_;
     bufferedAttack_ = false;
     bufferedGuardPress_ = false;
+    bufferedRoll_ = false;
 
     if (player_.attackCooldownTicks > 0) player_.attackCooldownTicks--;
     if (player_.attackVisualTicks > 0) player_.attackVisualTicks--;
@@ -1040,6 +1046,7 @@ void World::Step(const Input& input) {
     if (player_.parryFlashTicks > 0) player_.parryFlashTicks--;
     if (player_.invulnTicks > 0) player_.invulnTicks--;
     if (player_.parryTicks > 0) player_.parryTicks--;
+    if (player_.rollCooldownTicks > 0) player_.rollCooldownTicks--;
     if (player_.parryRecoveryTicks > 0) {
         player_.parryRecoveryTicks--;
         if (player_.parryRecoveryTicks == 0) {
@@ -1053,10 +1060,36 @@ void World::Step(const Input& input) {
     }
 
     const bool playerAlive = player_.hp > 0;
-    const bool startedAttackThisTick = playerAlive && attackPressed && player_.attackCooldownTicks == 0;
+    float mx = activeInput.moveX;
+    float my = activeInput.moveY;
+    float len = std::sqrt(mx * mx + my * my);
+
+    if (playerAlive && rollPressed && !player_.IsRolling() && player_.rollCooldownTicks == 0 &&
+        player_.knockbackTicks == 0 && player_.attackVisualTicks == 0) {
+        float rdx = mx;
+        float rdy = my;
+        if (len > 1e-4f) {
+            rdx /= len;
+            rdy /= len;
+            player_.facing = SnapFacing(rdx, rdy);
+        } else {
+            auto [fx, fy] = DirectionDelta(player_.facing);
+            rdx = static_cast<float>(fx);
+            rdy = static_cast<float>(fy);
+        }
+        player_.rollDirX = rdx;
+        player_.rollDirY = rdy;
+        player_.rollTicks = kRollDurationTicks;
+        player_.guarding = false;
+        player_.parryTicks = 0;
+        EmitSfx(SfxId::Roll);
+    }
+
+    const bool startedAttackThisTick =
+        playerAlive && !player_.IsRolling() && attackPressed && player_.attackCooldownTicks == 0;
     const bool wasGuarding = player_.guarding;
 
-    if (playerAlive && !startedAttackThisTick && player_.attackVisualTicks == 0) {
+    if (playerAlive && !player_.IsRolling() && !startedAttackThisTick && player_.attackVisualTicks == 0) {
         if (guardRisingEdge) {
             player_.parryTicks = ParryWindowForDecay(player_.parryDecayCount) + player_.parryWindowBonusTicks;
             player_.parryDecayCount = std::min(player_.parryDecayCount + 1, kMaxParryDecayCount);
@@ -1065,31 +1098,38 @@ void World::Step(const Input& input) {
         player_.guarding = activeInput.guard;
     } else {
         player_.guarding = false;
-        if (startedAttackThisTick) {
+        if (startedAttackThisTick || player_.IsRolling()) {
             player_.parryTicks = 0;
         }
     }
 
-    // 1. 플레이어 이동 및 4방향 바라보기 스냅 (가드 유지·베기 중에는 바라보기 고정)
-    float mx = activeInput.moveX;
-    float my = activeInput.moveY;
-    float len = std::sqrt(mx * mx + my * my);
+    // 1. 플레이어 이동 및 4방향 바라보기 스냅 (구르기·가드 유지·베기 중에는 바라보기 고정)
     if (playerAlive) {
-        const bool lockFacing = (!startedAttackThisTick && player_.attackVisualTicks > 0) ||
-                                (player_.guarding && wasGuarding && !guardRisingEdge);
-        if (!lockFacing && len > 1e-4f) {
-            player_.facing = SnapFacing(mx, my);
-        }
-        if (player_.knockbackTicks > 0) {
-            StepKnockback(player_.x, player_.y, player_.radius, player_.knockbackVx, player_.knockbackVy,
-                          player_.knockbackTicks);
-        } else if (len > 1e-4f) {
-            if (len > 1.0f) {
-                mx /= len;
-                my /= len;
+        if (player_.IsRolling()) {
+            float rollSpeed = player_.speed * (player_.IsRollInvuln() ? kRollSpeedScale : kRollRecoverySpeedScale);
+            TryMove(player_.x, player_.y, player_.radius, player_.rollDirX * rollSpeed * kDt,
+                    player_.rollDirY * rollSpeed * kDt);
+            player_.rollTicks--;
+            if (player_.rollTicks == 0) {
+                player_.rollCooldownTicks = kRollCooldownTicks;
             }
-            float moveSpeed = player_.speed * (player_.guarding ? kGuardMoveSpeedScale : 1.0f);
-            TryMove(player_.x, player_.y, player_.radius, mx * moveSpeed * kDt, my * moveSpeed * kDt);
+        } else {
+            const bool lockFacing = (!startedAttackThisTick && player_.attackVisualTicks > 0) ||
+                                    (player_.guarding && wasGuarding && !guardRisingEdge);
+            if (!lockFacing && len > 1e-4f) {
+                player_.facing = SnapFacing(mx, my);
+            }
+            if (player_.knockbackTicks > 0) {
+                StepKnockback(player_.x, player_.y, player_.radius, player_.knockbackVx, player_.knockbackVy,
+                              player_.knockbackTicks);
+            } else if (len > 1e-4f) {
+                if (len > 1.0f) {
+                    mx /= len;
+                    my /= len;
+                }
+                float moveSpeed = player_.speed * (player_.guarding ? kGuardMoveSpeedScale : 1.0f);
+                TryMove(player_.x, player_.y, player_.radius, mx * moveSpeed * kDt, my * moveSpeed * kDt);
+            }
         }
     } else if (player_.knockbackTicks > 0) {
         StepKnockback(player_.x, player_.y, player_.radius, player_.knockbackVx, player_.knockbackVy,
@@ -1201,7 +1241,7 @@ void World::Step(const Input& input) {
 }
 
 void World::UpdateSpikeTraps() {
-    if (player_.hp <= 0 || player_.invulnTicks > 0) {
+    if (player_.hp <= 0 || player_.invulnTicks > 0 || player_.IsRollInvuln()) {
         return;
     }
     for (const SpikeTrap& trap : spikeTraps_) {
@@ -1394,7 +1434,7 @@ void World::DamageEnemy(Enemy& enemy, int damage, float knockDirX, float knockDi
 
 World::IncomingHitResult World::ResolvePlayerIncomingHit(Enemy* attacker, float shieldDirX, float shieldDirY,
                                                          float knockDirX, float knockDirY, int damage) {
-    if (player_.hp <= 0) {
+    if (player_.hp <= 0 || player_.IsRollInvuln()) {
         return IncomingHitResult::Ignored;
     }
 
@@ -1520,8 +1560,11 @@ void World::StartTransition(Direction dir, float toX, float toY) {
     ClearEnemies();
     bufferedAttack_ = false;
     bufferedGuardPress_ = false;
+    bufferedRoll_ = false;
     player_.guarding = false;
     player_.parryTicks = 0;
+    player_.rollTicks = 0;
+    player_.rollCooldownTicks = 0;
     player_.attackVisualTicks = 0;
     player_.knockbackVx = 0.0f;
     player_.knockbackVy = 0.0f;
