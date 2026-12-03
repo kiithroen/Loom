@@ -265,7 +265,78 @@
       border-left: 1px solid var(--slate-mid);
       display: flex;
       flex-direction: column;
+      overflow-y: auto;
+    }
+
+    .palette-cats {
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+    .palette-cat-title {
+      font-size: 11px;
+      color: var(--slate-hi);
+      font-weight: 600;
+      margin-bottom: 4px;
+    }
+    .palette-grid {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 5px;
+    }
+    .palette-card {
+      display: flex;
+      align-items: center;
+      gap: 7px;
+      padding: 5px 6px;
+      text-align: left;
+      background: var(--slate-dark);
+      border: 1px solid var(--slate-mid);
+      border-radius: 4px;
+    }
+    .palette-card:hover {
+      border-color: var(--slate-hi);
+      background: var(--slate-mid);
+    }
+    .palette-card.active {
+      border-color: var(--cyan);
+      background: #1f2f45;
+    }
+    .tile-thumb {
+      width: 28px;
+      height: 28px;
+      border-radius: 3px;
+      border: 1px solid var(--slate-mid);
+      image-rendering: pixelated;
+      flex-shrink: 0;
+      background: var(--void);
+    }
+    .tile-meta {
+      display: flex;
+      flex-direction: column;
+      min-width: 0;
+      gap: 2px;
+    }
+    .tile-name {
+      font-size: 12px;
+      color: var(--white);
+      white-space: nowrap;
       overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .tile-sub {
+      display: flex;
+      align-items: center;
+      gap: 4px;
+      font-size: 10px;
+      color: var(--slate-hi);
+      font-family: Consolas, monospace;
+    }
+    .tile-char {
+      background: var(--void);
+      color: var(--cyan);
+      padding: 0 4px;
+      border-radius: 2px;
     }
 
     .section {
@@ -401,9 +472,6 @@
 
     <main class="workspace">
       <div class="toolbar">
-        <div class="tool-group" id="paletteGroup">
-          <span class="tool-label">타일</span>
-        </div>
         <div class="tool-group">
           <span class="tool-label">도구</span>
           <button id="toolBrush" class="active" title="브러시 (B)">브러시</button>
@@ -438,6 +506,13 @@
     </main>
 
     <aside class="right-panel">
+      <div class="panel-header">
+        <span>타일 팔레트</span>
+        <span id="tileCount" style="color: var(--slate-hi); font-size: 11px;">8종</span>
+      </div>
+      <div class="section">
+        <div id="paletteContainer" class="palette-cats"></div>
+      </div>
       <div class="panel-header">
         <span>검증 및 ASCII</span>
         <span id="validBadge" class="dot dot-ok"></span>
@@ -503,20 +578,27 @@
     ];
     const DOOR_ENTRY_SET = new Set(DOOR_ENTRIES.map(([x, y]) => `${x},${y}`));
 
-    const PALETTE = [
-      { ch: ".", name: "바닥", key: "1", color: "#26293c" },
-      { ch: "#", name: "벽", key: "2", color: "#58607e" },
-      { ch: "O", name: "기둥", key: "3", color: "#848fa8" },
-      { ch: "^", name: "가시", key: "4", color: "#d93848" },
-      { ch: "@", name: "시작", key: "5", color: "#7ee8fa" },
-      { ch: "E", name: "적", key: "6", color: "#5ec96e" },
-      { ch: "B", name: "보스", key: "7", color: "#a84ec9" },
-      { ch: "P", name: "받침대", key: "8", color: "#f5d451" },
+    const DEFAULT_CATEGORIES = [
+      { id: "terrain", label: "지형" },
+      { id: "gimmick", label: "함정·기믹" },
+      { id: "entity", label: "스폰·오브젝트" },
     ];
-    const VALID_CHARS = new Set(PALETTE.map((p) => p.ch));
+    const DEFAULT_TILES = [
+      { char: ".", name: "바닥", category: "terrain", key: "1", color: "#26293c", atlas: [0, 0] },
+      { char: "#", name: "벽", category: "terrain", key: "2", color: "#58607e", atlas: [5, 0] },
+      { char: "O", name: "기둥", category: "terrain", key: "3", color: "#848fa8", atlas: [6, 0] },
+      { char: "^", name: "가시", category: "gimmick", key: "4", color: "#d93848", atlas: [13, 0] },
+      { char: "@", name: "시작", category: "entity", key: "5", color: "#7ee8fa", atlas: [0, 1] },
+      { char: "E", name: "적 스폰", category: "entity", key: "6", color: "#5ec96e", atlas: [15, 0], overlay: [0, 2, 16, 16, 0.85] },
+      { char: "B", name: "보스", category: "entity", key: "7", color: "#a84ec9", atlas: [15, 0], overlay: [0, 5, 32, 32, 0.85] },
+      { char: "P", name: "받침대", category: "entity", key: "8", color: "#f5d451", atlas: [14, 0], overlay: [0, 7, 16, 16, 0.9] },
+    ];
+    let VALID_CHARS = new Set(DEFAULT_TILES.map((p) => p.char));
 
     const state = {
       rooms: [],
+      categories: DEFAULT_CATEGORIES,
+      tiles: DEFAULT_TILES,
       currentName: null,
       grid: [],
       dirty: new Set(),
@@ -792,7 +874,7 @@
               drawAtlasCell(0, 1, px, py);
             }
           } else {
-            const p = PALETTE.find((it) => it.ch === ch) || PALETTE[0];
+            const p = state.tiles.find((it) => it.char === ch) || state.tiles[0];
             ctx.fillStyle = doorDir ? "#4a90d9" : p.color;
             ctx.fillRect(px, py, cell, cell);
           }
@@ -1020,23 +1102,115 @@
       dlg.showModal();
     }
 
-    // 팔레트 버튼 생성
-    const paletteGroup = document.getElementById("paletteGroup");
-    PALETTE.forEach((item) => {
-      const btn = document.createElement("button");
-      btn.className = "palette-btn" + (item.ch === state.brush ? " active" : "");
-      btn.dataset.ch = item.ch;
-      btn.title = `${item.name} (${item.key})`;
-      btn.innerHTML = `<span class="key">${item.key}</span><b>${item.ch}</b><span>${item.name}</span>`;
-      btn.onclick = () => selectBrush(item.ch);
-      paletteGroup.appendChild(btn);
-    });
+    // 팔레트 카드 생성 및 썸네일 렌더링
+    function renderPalette() {
+      const container = document.getElementById("paletteContainer");
+      container.innerHTML = "";
+      document.getElementById("tileCount").textContent = `${state.tiles.length}종`;
+
+      for (const cat of state.categories) {
+        const items = state.tiles.filter((t) => t.category === cat.id);
+        if (items.length === 0) continue;
+
+        const block = document.createElement("div");
+        const title = document.createElement("div");
+        title.className = "palette-cat-title";
+        title.textContent = cat.label;
+        block.appendChild(title);
+
+        const grid = document.createElement("div");
+        grid.className = "palette-grid";
+        for (const item of items) {
+          const btn = document.createElement("button");
+          btn.className = "palette-card" + (item.char === state.brush ? " active" : "");
+          btn.dataset.ch = item.char;
+          btn.title = item.key ? `${item.name} (${item.key})` : item.name;
+          btn.onclick = () => selectBrush(item.char);
+
+          const thumb = document.createElement("canvas");
+          thumb.className = "tile-thumb";
+          thumb.width = 32;
+          thumb.height = 32;
+          drawTileThumb(thumb, item);
+
+          const meta = document.createElement("div");
+          meta.className = "tile-meta";
+          const nameEl = document.createElement("div");
+          nameEl.className = "tile-name";
+          nameEl.textContent = item.name;
+          const subEl = document.createElement("div");
+          subEl.className = "tile-sub";
+          const charEl = document.createElement("span");
+          charEl.className = "tile-char";
+          charEl.textContent = item.char;
+          subEl.appendChild(charEl);
+          if (item.key) {
+            const keyEl = document.createElement("span");
+            keyEl.textContent = `[${item.key}]`;
+            subEl.appendChild(keyEl);
+          }
+          meta.appendChild(nameEl);
+          meta.appendChild(subEl);
+
+          btn.appendChild(thumb);
+          btn.appendChild(meta);
+          grid.appendChild(btn);
+        }
+        block.appendChild(grid);
+        container.appendChild(block);
+      }
+    }
+
+    function drawTileThumb(thumbCanvas, item) {
+      const tctx = thumbCanvas.getContext("2d");
+      tctx.imageSmoothingEnabled = false;
+      tctx.clearRect(0, 0, 32, 32);
+      if (state.atlasReady && item.atlas) {
+        tctx.drawImage(state.atlas, 0, 0, TILE, TILE, 0, 0, 32, 32);
+        const [col, row] = item.atlas;
+        if (!(col === 0 && row === 0)) {
+          tctx.drawImage(state.atlas, col * TILE, row * TILE, TILE, TILE, 0, 0, 32, 32);
+        }
+        if (item.overlay) {
+          const [ocol, orow, ow, oh, alpha] = item.overlay;
+          tctx.save();
+          tctx.globalAlpha = alpha ?? 0.85;
+          tctx.drawImage(state.atlas, ocol * TILE, orow * TILE, ow, oh, 0, 0, 32, 32);
+          tctx.restore();
+        }
+      } else {
+        tctx.fillStyle = item.color || "#26293c";
+        tctx.fillRect(0, 0, 32, 32);
+        tctx.fillStyle = "#f2f4f8";
+        tctx.font = "bold 16px Consolas, monospace";
+        tctx.textAlign = "center";
+        tctx.textBaseline = "middle";
+        tctx.fillText(item.char, 16, 16);
+      }
+    }
 
     function selectBrush(ch) {
       state.brush = ch;
-      document.querySelectorAll(".palette-btn").forEach((b) => {
+      document.querySelectorAll(".palette-card").forEach((b) => {
         b.classList.toggle("active", b.dataset.ch === ch);
       });
+    }
+
+    async function loadTiles() {
+      try {
+        const res = await fetch("/api/tiles");
+        if (res.ok) {
+          const data = await res.json();
+          if (Array.isArray(data.categories) && Array.isArray(data.tiles)) {
+            state.categories = data.categories;
+            state.tiles = data.tiles;
+            VALID_CHARS = new Set(state.tiles.map((t) => t.char));
+          }
+        }
+      } catch (_) {
+        // 기본값 fallback 사용
+      }
+      renderPalette();
     }
 
     function cellFromEvent(ev) {
@@ -1278,30 +1452,33 @@
       } else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "y") {
         e.preventDefault();
         document.getElementById("redoBtn").click();
-      } else if (e.key >= "1" && e.key <= "8") {
-        selectBrush(PALETTE[parseInt(e.key, 10) - 1].ch);
       } else if (e.key.toLowerCase() === "b") {
         setTool("brush");
       } else if (e.key.toLowerCase() === "g") {
         setTool("fill");
       } else if (e.key.toLowerCase() === "r") {
         setTool("rect");
+      } else {
+        const matched = state.tiles.find((t) => t.key && t.key.toLowerCase() === e.key.toLowerCase());
+        if (matched) selectBrush(matched.char);
       }
     });
 
-    // 아틀라스 이미지 로드 후 방 목록 불러오기
+    // 아틀라스 이미지 로드 후 팔레트·방 목록 불러오기
     const atlasImg = new Image();
     atlasImg.onload = () => {
       state.atlas = atlasImg;
       state.atlasReady = true;
+      renderPalette();
       renderCanvas();
     };
     atlasImg.onerror = () => {
       state.atlasReady = false;
+      renderPalette();
       renderCanvas();
     };
     atlasImg.src = "/assets/atlas.png";
-    loadRooms();
+    loadTiles().then(() => loadRooms());
   </script>
 </body>
 </html>

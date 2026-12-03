@@ -19,7 +19,46 @@ import webbrowser
 
 ROOM_WIDTH = 20
 ROOM_HEIGHT = 10
-VALID_CHARS = frozenset(".#O^@EBP")
+TILE_CATEGORIES = [
+    {"id": "terrain", "label": "지형"},
+    {"id": "gimmick", "label": "함정·기믹"},
+    {"id": "entity", "label": "스폰·오브젝트"},
+]
+TILE_CATALOG = [
+    {"char": ".", "name": "바닥", "category": "terrain", "key": "1", "color": "#26293c", "atlas": [0, 0]},
+    {"char": "#", "name": "벽", "category": "terrain", "key": "2", "color": "#58607e", "atlas": [5, 0]},
+    {"char": "O", "name": "기둥", "category": "terrain", "key": "3", "color": "#848fa8", "atlas": [6, 0]},
+    {"char": "^", "name": "가시", "category": "gimmick", "key": "4", "color": "#d93848", "atlas": [13, 0]},
+    {"char": "@", "name": "시작", "category": "entity", "key": "5", "color": "#7ee8fa", "atlas": [0, 1]},
+    {
+        "char": "E",
+        "name": "적 스폰",
+        "category": "entity",
+        "key": "6",
+        "color": "#5ec96e",
+        "atlas": [15, 0],
+        "overlay": [0, 2, 16, 16, 0.85],
+    },
+    {
+        "char": "B",
+        "name": "보스",
+        "category": "entity",
+        "key": "7",
+        "color": "#a84ec9",
+        "atlas": [15, 0],
+        "overlay": [0, 5, 32, 32, 0.85],
+    },
+    {
+        "char": "P",
+        "name": "받침대",
+        "category": "entity",
+        "key": "8",
+        "color": "#f5d451",
+        "atlas": [14, 0],
+        "overlay": [0, 7, 16, 16, 0.9],
+    },
+]
+VALID_CHARS = frozenset(t["char"] for t in TILE_CATALOG)
 DOOR_ENTRY_TILES = (
     (9, 1),
     (10, 1),
@@ -252,6 +291,9 @@ class MapEditorHandler(BaseHTTPRequestHandler):
             return
         if parsed == "/api/rooms":
             self._send_json(HTTPStatus.OK, {"rooms": list_rooms(self.rooms_dir)})
+            return
+        if parsed == "/api/tiles":
+            self._send_json(HTTPStatus.OK, {"categories": TILE_CATEGORIES, "tiles": TILE_CATALOG})
             return
         self.send_error(HTTPStatus.NOT_FOUND, "Not found")
 
