@@ -6,6 +6,23 @@
 namespace game {
 using namespace detail;
 
+AttackHitbox World::PlayerAttackHitbox() const {
+    auto [fx, fy] = DirectionDelta(player_.facing);
+    const float start = kPlayerAttackForwardOffset;
+    const float end = player_.attackRange;
+    const float hw = kPlayerAttackHalfWidth;
+    if (fx > 0) {
+        return {player_.x + start, player_.y - hw, player_.x + end, player_.y + hw};
+    }
+    if (fx < 0) {
+        return {player_.x - end, player_.y - hw, player_.x - start, player_.y + hw};
+    }
+    if (fy > 0) {
+        return {player_.x - hw, player_.y + start, player_.x + hw, player_.y + end};
+    }
+    return {player_.x - hw, player_.y - end, player_.x + hw, player_.y - start};
+}
+
 void World::PerformPlayerAttack() {
     player_.attackCooldownTicks = kPlayerAttackCooldownTicks;
     player_.attackVisualTicks = kPlayerAttackVisualTicks;
@@ -26,22 +43,21 @@ void World::PerformPlayerAttack() {
     const float fxf = static_cast<float>(fx);
     const float fyf = static_cast<float>(fy);
 
+    const AttackHitbox box = PlayerAttackHitbox();
     for (Enemy& enemy : enemies_) {
         if (enemy.dead) {
+            continue;
+        }
+        float cx = std::clamp(enemy.x, box.minX, box.maxX);
+        float cy = std::clamp(enemy.y, box.minY, box.maxY);
+        float ox = enemy.x - cx;
+        float oy = enemy.y - cy;
+        if (ox * ox + oy * oy > enemy.radius * enemy.radius) {
             continue;
         }
         float dx = enemy.x - player_.x;
         float dy = enemy.y - player_.y;
         float dist = std::sqrt(dx * dx + dy * dy);
-        if (dist > player_.attackRange + enemy.radius * 0.5f) {
-            continue;
-        }
-        if (dist > 0.25f) {
-            float dot = (dx * fxf + dy * fyf) / dist;
-            if (dot < kPlayerAttackArcCos) {
-                continue;
-            }
-        }
         enemy.lastHitAttackId = player_.attackSerial;
         float kdx = dist > 1e-4f ? dx : fxf;
         float kdy = dist > 1e-4f ? dy : fyf;

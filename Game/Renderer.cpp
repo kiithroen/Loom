@@ -156,19 +156,29 @@ void DrawPlayerSprite(const game::SpriteAtlas& atlas, int px, int py, const game
     const float baseAngle = std::atan2(static_cast<float>(dy), static_cast<float>(dx));
 
     if (player.attackVisualTicks > 0) {
-        const float halfArc = std::acos(game::kPlayerAttackArcCos);
+        const float progress =
+            1.0f - static_cast<float>(player.attackVisualTicks) / static_cast<float>(game::kPlayerAttackVisualTicks);
+        const float eased = 1.0f - (1.0f - progress) * (1.0f - progress);
+        const float swingSign = (player.attackSerial % 2 == 0) ? 1.0f : -1.0f;
+        const float startAngle = baseAngle - swingSign * 1.25f;
+        const float endAngle = baseAngle + swingSign * 1.25f;
+        const float curAngle = startAngle + (endAngle - startAngle) * eased;
+
+        Color bladeColor = player.parryCounterTicks > 0
+                               ? game::palette::kGold
+                               : ((player.hp >= player.maxHp && player.maxHp > 0) ? game::palette::kCyanMagic
+                                                                                  : game::palette::kWhite);
+
+        const float trailSpan = 0.85f * std::min(1.0f, progress * 2.0f);
+        const float trailStart = curAngle - swingSign * trailSpan;
+        constexpr int kTrailSegs = 6;
         const float outerR = player.attackRange * kTileSize;
-        const float innerR = std::max(4.0f, player.radius * kTileSize + 2.0f);
-        constexpr int kArcSegments = 8;
-        Color arcColor = player.parryCounterTicks > 0
-                             ? game::palette::kGold
-                             : ((player.hp >= player.maxHp && player.maxHp > 0) ? game::palette::kCyanMagic
-                                                                                : game::palette::kWhite);
-        for (int i = 0; i < kArcSegments; ++i) {
-            float t0 = -halfArc + (2.0f * halfArc * static_cast<float>(i)) / static_cast<float>(kArcSegments);
-            float t1 = -halfArc + (2.0f * halfArc * static_cast<float>(i + 1)) / static_cast<float>(kArcSegments);
-            float a0 = baseAngle + t0;
-            float a1 = baseAngle + t1;
+        const float innerR = std::max(5.0f, player.radius * kTileSize + 2.0f);
+        for (int i = 0; i < kTrailSegs; ++i) {
+            float u0 = static_cast<float>(i) / static_cast<float>(kTrailSegs);
+            float u1 = static_cast<float>(i + 1) / static_cast<float>(kTrailSegs);
+            float a0 = trailStart + (curAngle - trailStart) * u0;
+            float a1 = trailStart + (curAngle - trailStart) * u1;
             Vector2 o0 = {static_cast<float>(px) + std::cos(a0) * outerR,
                           static_cast<float>(py) + std::sin(a0) * outerR};
             Vector2 o1 = {static_cast<float>(px) + std::cos(a1) * outerR,
@@ -177,12 +187,21 @@ void DrawPlayerSprite(const game::SpriteAtlas& atlas, int px, int py, const game
                           static_cast<float>(py) + std::sin(a0) * innerR};
             Vector2 i1 = {static_cast<float>(px) + std::cos(a1) * innerR,
                           static_cast<float>(py) + std::sin(a1) * innerR};
-            DrawLineV(o0, o1, arcColor);
-            DrawLineV(i0, o0, Color{arcColor.r, arcColor.g, arcColor.b, 100});
-            if (i == kArcSegments - 1) {
-                DrawLineV(i1, o1, Color{arcColor.r, arcColor.g, arcColor.b, 100});
-            }
+            Color fill = bladeColor;
+            fill.a = static_cast<unsigned char>(40 + 130 * u1);
+            DrawTriangle(i0, o0, o1, fill);
+            DrawTriangle(i0, o1, i1, fill);
         }
+
+        const float cosA = std::cos(curAngle);
+        const float sinA = std::sin(curAngle);
+        Vector2 hilt = {static_cast<float>(px) + cosA * 5.0f, static_cast<float>(py) + sinA * 5.0f};
+        Vector2 guard = {static_cast<float>(px) + cosA * 9.0f, static_cast<float>(py) + sinA * 9.0f};
+        Vector2 tip = {static_cast<float>(px) + cosA * (outerR + 1.0f),
+                       static_cast<float>(py) + sinA * (outerR + 1.0f)};
+        DrawLineEx(hilt, guard, 3.0f, game::palette::kWood);
+        DrawLineEx(guard, tip, 3.0f, bladeColor);
+        DrawLineV(guard, tip, game::palette::kWhite);
     }
 
     if (player.skillVisualTicks > 0) {
@@ -641,6 +660,14 @@ void RenderWorld(const SpriteAtlas& atlas, const World& world, int width, int he
 
             for (const game::Projectile& proj : world.Projectiles()) {
                 DrawProjectileSprite(atlas, proj, originX, originY);
+            }
+            if (state.debugHud && player.attackVisualTicks > 0) {
+                game::AttackHitbox box = world.PlayerAttackHitbox();
+                int rx = originX + static_cast<int>(std::lround(box.minX * kTileSize));
+                int ry = originY + static_cast<int>(std::lround(box.minY * kTileSize));
+                int rw = static_cast<int>(std::lround((box.maxX - box.minX) * kTileSize));
+                int rh = static_cast<int>(std::lround((box.maxY - box.minY) * kTileSize));
+                DrawRectangleLines(rx, ry, rw, rh, game::palette::kGold);
             }
 
             if (const game::RelicPedestal* nearby = world.NearbyPedestal()) {

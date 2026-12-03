@@ -1446,7 +1446,7 @@ script Enemy {
 
     // 체력이 깎이면 검기가 나가지 않고, 다시 최대 체력이 되면 나간다
     world.SetPlayerHp(world.PlayerState().maxHp - 1);
-    for (int i = 0; i < game::kPlayerAttackCooldownTicks; ++i) {
+    for (int i = 0; i < game::kPlayerAttackCooldownTicks + 4; ++i) {
         world.Step({});
     }
     world.Step({0.0f, 0.0f, true});
@@ -5873,15 +5873,19 @@ bool RunGameInputBufferAndAimTest(std::string& reason) {
     }
     world.NewRun(1);
 
+    // 1. 사각형 히트박스 판정(전방 모서리 명중 + 후방 미명중) 및 전진 스텝 확인
+    world.Step({1.0f, 0.0f});  // East 바라보기
+    world.SetPlayerPosition(10.0f, 5.0f);
+    int frontIdx = world.SpawnEnemy({"Enemy", 11.2f, 5.7f, 3});  // 전방 측면 모서리
+    int backIdx = world.SpawnEnemy({"Enemy", 8.5f, 5.0f, 3});    // 후방
     float startX = world.PlayerState().x;
-    game::Input aimAtk{};
-    aimAtk.attack = true;
-    aimAtk.hasAim = true;
-    aimAtk.aimX = 3.0f;
-    aimAtk.aimY = 0.0f;
-    world.Step(aimAtk);
-    if (world.PlayerState().facing != game::Direction::East) {
-        reason = "마우스 조준 방향(East) 스냅 실패";
+    world.Step({0.0f, 0.0f, true});
+    if (world.EnemyState(static_cast<size_t>(frontIdx)).hp >= 3) {
+        reason = "사각형 히트박스 전방 모서리 적 미명중";
+        return false;
+    }
+    if (world.EnemyState(static_cast<size_t>(backIdx)).hp != 3) {
+        reason = "사각형 히트박스 후방 적 오명중";
         return false;
     }
     for (int i = 0; i < game::kAttackLungeTicks; ++i) {
@@ -5892,9 +5896,10 @@ bool RunGameInputBufferAndAimTest(std::string& reason) {
         return false;
     }
 
-    for (int i = 0; i < game::kPlayerAttackCooldownTicks; ++i) {
+    while (world.PlayerState().attackCooldownTicks > 0 || world.HitstopTicks() > 0) {
         world.Step({});
     }
+    world.NewRun(1);
     world.Step({0.0f, 0.0f, true});
     world.Step({1.0f, 0.0f, false, false, false, true, false});
     if (!world.PlayerState().IsRolling() || world.PlayerState().attackVisualTicks != 0) {

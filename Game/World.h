@@ -31,6 +31,8 @@ inline constexpr int kInputBufferTicks = 8;
 inline constexpr int kAttackLungeTicks = 4;
 inline constexpr float kAttackLungeSpeed = 6.5f;
 inline constexpr float kPlayerAttackArcCos = 0.38268343f;  // 전방 135도 부채꼴(cos 67.5도)
+inline constexpr float kPlayerAttackHalfWidth = 0.9f;
+inline constexpr float kPlayerAttackForwardOffset = 0.45f;
 inline constexpr float kPlayerBeamSpeed = 11.5f;
 inline constexpr float kPlayerBeamMaxDistance = 4.5f;
 inline constexpr float kPlayerBeamRadius = 0.22f;
@@ -123,9 +125,13 @@ struct Input {
     bool guardPressed = false;
     bool roll = false;
     bool skill = false;
-    bool hasAim = false;
-    float aimX = 0.0f;
-    float aimY = 0.0f;
+};
+
+struct AttackHitbox {
+    float minX = 0.0f;
+    float minY = 0.0f;
+    float maxX = 0.0f;
+    float maxY = 0.0f;
 };
 
 struct Player {
@@ -396,6 +402,7 @@ public:
     const SkillPedestal* NearbySkillPedestal() const;
 
     const Player& PlayerState() const { return player_; }
+    AttackHitbox PlayerAttackHitbox() const;
     const std::vector<Enemy>& Enemies() const { return enemies_; }
     const Enemy& EnemyState(size_t index = 0) const { return enemies_.at(index); }
     const std::vector<Projectile>& Projectiles() const { return projectiles_; }
@@ -504,9 +511,6 @@ private:
     int attackBufferTicks_ = 0;
     int rollBufferTicks_ = 0;
     int guardBufferTicks_ = 0;
-    bool bufferedAimValid_ = false;
-    float bufferedAimX_ = 0.0f;
-    float bufferedAimY_ = 0.0f;
     int64_t tick_ = 0;
     std::vector<std::string> logs_;
     std::vector<SfxId> sfxEvents_;

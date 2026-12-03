@@ -24,11 +24,6 @@ struct InputState {
     uint32_t down = 0;
     uint32_t pressed = 0;
     uint32_t released = 0;
-    bool hasPointer = false;
-    float pointerCanvasX = 0.0f;
-    float pointerCanvasY = 0.0f;
-    bool pointerAction = false;
-    bool pointerSecondary = false;
 
     bool IsDown(Button b) const { return (down & Mask(b)) != 0; }
     bool IsPressed(Button b) const { return (pressed & Mask(b)) != 0; }
@@ -40,18 +35,11 @@ struct InputState {
         down = frame.down;
         pressed |= frame.pressed;
         released |= frame.released;
-        hasPointer = frame.hasPointer;
-        pointerCanvasX = frame.pointerCanvasX;
-        pointerCanvasY = frame.pointerCanvasY;
-        pointerAction |= frame.pointerAction;
-        pointerSecondary |= frame.pointerSecondary;
     }
 
     void ConsumeEdges() {
         pressed = 0;
         released = 0;
-        pointerAction = false;
-        pointerSecondary = false;
     }
 };
 

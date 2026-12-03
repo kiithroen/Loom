@@ -246,24 +246,6 @@ int main(int argc, char** argv) {
         gameInput.guardPressed = input.IsPressed(framework::Button::Secondary);
         gameInput.roll = !restartedByAction && input.IsPressed(framework::Button::Roll);
         gameInput.skill = !restartedByAction && input.IsPressed(framework::Button::Skill);
-        if (input.hasPointer && (input.pointerAction || input.pointerSecondary)) {
-            const game::DungeonRoom& curRoom = world.CurrentRoom();
-            const int viewW = game::kRoomWidth * game::kTileSize;
-            const int viewH = game::kRoomHeight * game::kTileSize;
-            const int maxCamX = std::max(0, curRoom.width * game::kTileSize - viewW);
-            const int maxCamY = std::max(0, curRoom.height * game::kTileSize - viewH);
-            const int camX = std::clamp(
-                static_cast<int>(std::lround(world.PlayerState().x * game::kTileSize)) - viewW / 2, 0, maxCamX);
-            const int camY = std::clamp(
-                static_cast<int>(std::lround(world.PlayerState().y * game::kTileSize)) - viewH / 2, 0, maxCamY);
-            const float worldMouseX = (input.pointerCanvasX + static_cast<float>(camX)) / game::kTileSize;
-            const float worldMouseY =
-                (input.pointerCanvasY - static_cast<float>(game::kHudHeight) + static_cast<float>(camY)) /
-                game::kTileSize;
-            gameInput.hasAim = true;
-            gameInput.aimX = worldMouseX - world.PlayerState().x;
-            gameInput.aimY = worldMouseY - world.PlayerState().y;
-        }
         world.Step(gameInput);
         for (game::SfxId sfx : world.ConsumeSfxEvents()) {
             audio.PlaySfx(sfx);

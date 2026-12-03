@@ -62,7 +62,7 @@ Loom과 `loom_runtime` + `game_framework` 위에서 만드는 고전 판타지 �
 
 ### 전투·패링 및 투사체 규칙 (`game::World`)
 
-- **근접 베기 및 풀피 검기**: `facing` 기준 전방 부채꼴(`kPlayerAttackArcCos`) 범위의 적에게 피해와 넉백(`kSwordKnockbackSpeed`)을 준다. `hp >= maxHp` 이면 전방으로 짧은 검기(`kPlayerBeamMaxDistance`)를 발사하며, `attackSerial` 로 같은 스윙에 이미 맞은 적을 검기가 다시 맞추지 않는다
+- **근접 베기 및 풀피 검기**: `facing` 기준 전방 사각형 히트박스(`PlayerAttackHitbox`, 전방 `attackRange` × 측면 반폭 `kPlayerAttackHalfWidth`) 범위의 적에게 피해와 넉백(`kSwordKnockbackSpeed`)을 준다. `hp >= maxHp` 이면 전방으로 짧은 검기(`kPlayerBeamMaxDistance`)를 발사하며, `attackSerial` 로 같은 스윙에 이미 맞은 적을 검기가 다시 맞추지 않는다
 - **가드 유지 및 저스트 패링**: B 를 누른 첫 틱에 `ParryWindowForDecay(parryDecayCount)` 틱 길이의 패링 창이 열리고, 연속 입력 시 `kParryDecayStepTicks` 씩 `kMinParryWindowTicks` 까지 줄어든다. 패링에 성공하거나 `kParryRecoveryTicks` 동안 재입력 없이 대기하면 기본 창으로 복구된다. 패링 창 뒤 B 를 유지하면 이동 속도가 `kGuardMoveSpeedScale` 배가 되고 바라보기가 고정되며, 정면(`kShieldFrontDotMin`) 피격을 피해 없이 막고 플레이어가 밀려난다
 - **패링 리턴 및 투사체 반사**: 근접 공격 패링 시 적에게 넉백·경직(`stunTicks`)과 `Parried` 이벤트를 보내며, 적 투사체 패링 시 진영(`ProjectileFaction::Player`)과 방향을 반전하고 속도(`kReflectedProjectileSpeedScale` 배)·피해(`kReflectedProjectileDamageBonus` 가산)를 높여 되돌린다. 투사체는 벽·기둥·문 타일에 닿으면 소멸한다
 - **적 피격 이벤트**: 체력이 남는 피격은 `Hit(damage)`, 체력을 0 으로 만드는 피격은 `Died` 하나만 보낸다. 적 스크립트는 `on Died` 에서 사망 상태로 가고 `on Hit` 은 경직만 다룬다. `Hit` 을 받지 않는 스크립트(보스)는 일반 피격에 패턴이 끊기지 않는다
@@ -138,6 +138,6 @@ Loom과 `loom_runtime` + `game_framework` 위에서 만드는 고전 판타지 �
 
 ### 조작 및 검증
 
-- **조작**: WASD/화살표 이동(8방향 이동, 4방향 바라보기 스냅), 마우스 좌클릭/Space/Z 공격(A, 마우스 클릭 시 커서 방향 4방향 조준 및 소폭 전진 스텝), 마우스 우클릭/X 방패 가드·저스트 패링(B), Left Shift/C/Left Ctrl 구르기·대시(C), E/V 액티브 스킬(S), M 음소거, R 새 시드 1층 재시작, F5 `Scripts/` 및 `Rooms/` 핫 리로드(실패 시 기존 상태 유지), F3 디버그 HUD(적 상태·대기 사유, `TickStats`, 최근 `TraceHooks` 로그)
+- **조작**: WASD/화살표 이동(8방향 이동, 4방향 바라보기 스냅), 마우스 좌클릭/Space/Z 공격(A, 소폭 전진 스텝), 마우스 우클릭/X 방패 가드·저스트 패링(B), Left Shift/C/Left Ctrl 구르기·대시(C), E/V 액티브 스킬(S), M 음소거, R 새 시드 1층 재시작, F5 `Scripts/` 및 `Rooms/` 핫 리로드(실패 시 기존 상태 유지), F3 디버그 HUD(적 상태·대기 사유, 사각형 히트박스, `TickStats`, 최근 `TraceHooks` 로그)
 - **호스트 매니페스트**: `loom_game --dump-host Game/host_manifest.json` 으로 호스트 시그니처를 덤프하고 `loom check --host Game/host_manifest.json Game/Scripts` 로 게임 빌드 없이 스크립트를 검증한다
 - **검증**: `Tests/Runner.cpp` 의 `Game/enemy_script`, `Game/dungeon_generator`, `Game/room_templates`, `Game/room_transition`, `Game/combat_melee`, `Game/parry_and_guard`, `Game/projectiles_and_hitstop`, `Game/room_encounter`, `Game/spike_trap`, `Game/enemy_archetypes`, `Game/treasure_relics`, `Game/boss_crypt_guardian`, `Game/run_lifecycle`, `Game/audio_events`, `Game/player_roll`, `Game/guard_break_and_counter`, `Game/environment_synergy`, `Game/combat_rewards_and_relics`, `Game/encounter_and_coop`, `Game/enemy_pathfinding` 이 `game::World` 와 `Dungeon` 을 헤드리스 틱 단위로 확인한다
