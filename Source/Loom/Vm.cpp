@@ -100,6 +100,36 @@ Track::Track(const Module& module, int function, std::span<const Value> captured
     Reset(module, function, captured, owner, mode);
 }
 
+Track::~Track() = default;
+Track::Track(Track&&) noexcept = default;
+Track& Track::operator=(Track&&) noexcept = default;
+
+struct Track::ChildScratchGuard {
+    Track& owner;
+    std::unique_ptr<Track> child;
+
+    ChildScratchGuard(Track& owner, int function, std::span<const Value> captured, TrackMode mode)
+        : owner(owner), child(std::move(owner.scratchChild_)) {
+        if (child) {
+            child->Reset(*owner.module_, function, captured, owner.owner_, mode);
+        } else {
+            child = std::make_unique<Track>(*owner.module_, function, captured, owner.owner_, mode);
+        }
+        child->nestLevel_ = owner.nestLevel_ + 1;
+        child->SetBudget(owner.budget_);
+    }
+
+    ~ChildScratchGuard() {
+        child->ClearScratch();
+        if (!owner.scratchChild_) {
+            owner.scratchChild_ = std::move(child);
+        }
+    }
+
+    ChildScratchGuard(const ChildScratchGuard&) = delete;
+    ChildScratchGuard& operator=(const ChildScratchGuard&) = delete;
+};
+
 void Track::Reset(const Module& module, int function, std::span<const Value> captured, TrackOwner owner, TrackMode mode) {
     module_ = &module;
     owner_ = owner;
@@ -135,6 +165,9 @@ void Track::ClearScratch() {
     result_ = Value{};
     error_ = Diagnostic{};
     concatScratch_.clear();
+    if (scratchChild_) {
+        scratchChild_->ClearScratch();
+    }
 }
 
 bool Track::PollHostWait() {
@@ -168,9 +201,9 @@ std::optional<bool> Track::RunCondition(const Watch& watch, const Host& host, St
     // 건 함수가 돌아갔는데 watch 가 남았다(풀지 않고 빠져나갔다). 컴파일러·VM 의 버그다
     LOOM_ASSERT(watch.depth <= frames_.size(), "건 함수가 끝났는데 watch 가 남아 있다");
     const Value* locals = stack_.data() + frames_[watch.depth - 1].base;
-    Track condition(*module_, watch.function, std::span<const Value>(locals, watch.captured), owner_, TrackMode::Condition);
-    condition.nestLevel_ = nestLevel_ + 1;
-    condition.SetBudget(budget_);
+    ChildScratchGuard guard(*this, watch.function, std::span<const Value>(locals, watch.captured),
+                            TrackMode::Condition);
+    Track& condition = *guard.child;
     TrackState state = condition.Resume(host, strings);
     budget_ = condition.Budget();
     if (state == TrackState::Failed) {
@@ -187,9 +220,8 @@ std::optional<Diagnostic> Track::RunDefer(const Host& host, StringPool& strings)
     defers_.pop_back();
     LOOM_ASSERT(defer.depth <= frames_.size(), "건 함수가 끝났는데 defer 가 남아 있다");
     const Value* locals = stack_.data() + frames_[defer.depth - 1].base;
-    Track body(*module_, defer.function, std::span<const Value>(locals, defer.captured), owner_, TrackMode::Defer);
-    body.nestLevel_ = nestLevel_ + 1;
-    body.SetBudget(budget_);
+    ChildScratchGuard guard(*this, defer.function, std::span<const Value>(locals, defer.captured), TrackMode::Defer);
+    Track& body = *guard.child;
     TrackState state = body.Resume(host, strings);
     budget_ = body.Budget();
     if (state == TrackState::Failed) {

@@ -1,6 +1,7 @@
 #pragma once
 
 #include <cstdint>
+#include <memory>
 #include <optional>
 #include <span>
 #include <string>
@@ -64,6 +65,11 @@ public:
     // owner 는 이 트랙이 속한 스크립트 인스턴스다
     Track(const Module& module, int function, std::span<const Value> captured = {}, TrackOwner owner = {},
           TrackMode mode = TrackMode::Normal);
+    ~Track();
+    Track(Track&&) noexcept;
+    Track& operator=(Track&&) noexcept;
+    Track(const Track&) = delete;
+    Track& operator=(const Track&) = delete;
 
     // 같은 트랙 버퍼를 새 실행용으로 되돌린다(stack_/frames_/watches_ 의 capacity 는 유지)
     void Reset(const Module& module, int function, std::span<const Value> captured = {}, TrackOwner owner = {},
@@ -161,6 +167,8 @@ private:
     Value result_;
     Diagnostic error_;
     std::string concatScratch_;
+    struct ChildScratchGuard;
+    std::unique_ptr<Track> scratchChild_;
 };
 
 // CALLHOST 는 번호로 부르니 컴파일한 호스트와 다른 호스트로 돌리면 엉뚱한 함수를 부른다. 이름 목록이 다르면 false 를 돌려준다
