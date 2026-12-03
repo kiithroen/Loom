@@ -2,10 +2,10 @@
 script CryptGuardian
 {
     int _phase2Hp = 8;
-    float _chaseSpeed = 2.6;
-    float _dashSpeed = 9.2;
+    float _chaseSpeed = 1.8;
+    float _dashSpeed = 6.8;
     int _dashTicks = 0.35s;
-    float _arrowSpeed = 6.8;
+    float _arrowSpeed = 5.4;
 
     // 일반 피격으로 패턴이 끊기지 않으며 체력이 다하면 사망한다
     on Hit(int damage)
@@ -101,7 +101,7 @@ script CryptGuardian
             {
                 for (int i = 0; i < 18; i++)
                 {
-                    MoveTowardPlayer(_chaseSpeed + 0.5);
+                    MoveTowardPlayer(_chaseSpeed + 0.4);
                     wait 1;
                 }
                 StopMove();
@@ -109,7 +109,7 @@ script CryptGuardian
                 wait 0.4s;
                 SetTelegraph(false);
                 vec2 dashDir = Normalize(PlayerPos() - self.Pos);
-                WaitDash(dashDir, _dashSpeed + 1.0, _dashTicks, 2);
+                WaitDash(dashDir, _dashSpeed + 0.8, _dashTicks, 2);
                 wait 0.25s;
 
                 SetTelegraph(true);
@@ -120,9 +120,9 @@ script CryptGuardian
             track
             {
                 wait 0.45s;
-                FireSpread(PlayerPos() - self.Pos, 5, 18.0, _arrowSpeed + 0.8, 1);
+                FireSpread(PlayerPos() - self.Pos, 5, 18.0, _arrowSpeed + 0.6, 1);
                 wait 0.85s;
-                FireSpread(PlayerPos() - self.Pos, 4, 24.0, _arrowSpeed + 0.8, 1);
+                FireSpread(PlayerPos() - self.Pos, 4, 24.0, _arrowSpeed + 0.6, 1);
             }
             wait 0.35s;
             go Phase2;

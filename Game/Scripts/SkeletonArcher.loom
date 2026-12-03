@@ -1,10 +1,10 @@
 // 해골 궁수 AI: 적정 거리를 유지하며 조준 후 화살을 발사한다
 script SkeletonArcher
 {
-    float _moveSpeed = 2.8;
+    float _moveSpeed = 1.9;
     float _retreatRange = 3.0;
     float _shootRange = 7.0;
-    float _arrowSpeed = 7.5;
+    float _arrowSpeed = 5.6;
 
     on Hit(int damage)
     {

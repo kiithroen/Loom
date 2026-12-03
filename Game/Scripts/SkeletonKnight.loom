@@ -1,7 +1,7 @@
 // 해골 기사 AI: 추적 후 선딜이 긴 강타를 사용하며 공격 중에는 일반 피격으로 끊기지 않는다
 script SkeletonKnight
 {
-    float _chaseSpeed = 2.4;
+    float _chaseSpeed = 1.6;
     float _attackRange = 1.65;
 
     on Hit(int damage)
