@@ -553,6 +553,7 @@ int main() {
     game::SpriteAtlas atlas;
     std::string loadError;
     int playerWalkTicks = 0;
+    bool paused = false;
 
     framework::AppConfig config;
     config.title = "Loom Dungeon";
@@ -649,6 +650,15 @@ int main() {
             }
         }
 #endif
+        if (restartedByAction || world.State() != game::RunState::Playing) {
+            paused = false;
+        } else if (input.IsPressed(framework::Button::Pause)) {
+            paused = !paused;
+        }
+        if (paused) {
+            playerWalkTicks = 0;
+            return;
+        }
         const float prevX = world.PlayerState().x;
         const float prevY = world.PlayerState().y;
         game::Input gameInput{};
@@ -768,6 +778,19 @@ int main() {
             int subW = MeasureText(sub, 10);
             DrawText(title, boxX + (boxW - titleW) / 2, boxY + 9, 10, victory ? GOLD : Color{240, 96, 104, 255});
             DrawText(sub, boxX + (boxW - subW) / 2, boxY + 25, 10, LIGHTGRAY);
+        }
+
+        if (paused) {
+            const char* title = "PAUSED";
+            const char* sub = "ESC/P: RESUME";
+            const int boxW = 120;
+            const int boxH = 36;
+            const int boxX = (width - boxW) / 2;
+            const int boxY = (height - boxH) / 2;
+            DrawRectangle(boxX, boxY, boxW, boxH, Color{12, 12, 18, 225});
+            DrawRectangleLines(boxX, boxY, boxW, boxH, LIGHTGRAY);
+            DrawText(title, boxX + (boxW - MeasureText(title, 10)) / 2, boxY + 7, 10, WHITE);
+            DrawText(sub, boxX + (boxW - MeasureText(sub, 10)) / 2, boxY + 21, 10, LIGHTGRAY);
         }
 
         // 오류·로그 오버레이 (있을 때만 표시)
