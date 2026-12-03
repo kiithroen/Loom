@@ -7,3 +7,6 @@
 - 빌드와 테스트는 `build.bat` 하나다([`Docs/build.md`](Docs/build.md)). 끝 줄 `N 통과, 0 실패` 를 확인한다. `--update` 로 기대 파일을 다시 썼으면 `git diff` 로 눈으로 본다
 - 테스트의 시간은 틱 수로 잰다. 벽시계를 쓰지 않는다
 - 실행 순서는 결정적이어야 한다. 해시 순서·포인터 주소·디렉터리 순회 순서에 기대는 반복을 쓰지 않는다
+- 게임 스크립트(`.loom`)를 수정할 때는 C++ 호스트 코드를 뒤지지 말고 먼저 `Game/host_manifest.json`에서 사용 가능한 호스트 함수·속성·enum 시그니처를 확인한다
+- `.loom` 파일만 수정했다면 `build.bat` 전에 `build\Debug\loom.exe check --host Game/host_manifest.json Game/Scripts/`로 먼저 문법·타입을 검증한다
+- C++에서 호스트 함수·속성·enum을 추가하거나 바꿨다면 `build.bat` 실행 시 `Game/host_manifest.json`이 최신 상태로 갱신되었는지 확인한다
