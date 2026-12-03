@@ -1,0 +1,11 @@
+// 그림자 망토: 구르기 무적 회피 시 패링 카운터 버프를 부여한다
+script RelicShadowCloak
+{
+    initial state Active
+    {
+        on RollDodge
+        {
+            GrantParryCounter();
+        }
+    }
+}

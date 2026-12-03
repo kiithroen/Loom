@@ -17,6 +17,7 @@ Loom과 `loom_runtime` + `loom_platform` 위에서 만드는 고전 판타지 �
 - **A (`Action`)**: 근접 검 베기(전방 부채꼴 판정·넉백), 최대 체력 시 짧은 검기 발사, 패링 카운터 버프 활성 시 근접 피해 +1 및 강화 검기 발사, 보물 방 받침대 근처에서 유물 획득
 - **B (`Secondary`)**: 누르고 있으면 느리게 이동하며 정면 방패 가드(가드 스태미나 소모, 0이 되면 가드 브레이크). 누르는 첫 순간 짧은 저스트 패링 창이 열리며, 투사체 반사 또는 근접 적 경직과 히트스톱·카운터 버프를 유발한다. 연속 입력 시 패링 창이 줄어들고, 패링 성공 또는 일정 대기 후 복구된다
 - **C (`Roll`)**: 14틱 구르기(초반 10틱 무적·투사체/가시 통과, 후반 4틱 후딜, 종료 후 40틱 쿨타임). 패링 불가(`Unparryable`) 공격 회피에 사용한다
+- **S (`Skill`)**: 장착된 액티브 스킬 발동(E/V 키, 쿨타임 기반). `Data/skills.json` 및 `Skill*.loom`으로 정의한다
 
 ## 런 및 맵 생성 규칙
 
@@ -120,6 +121,11 @@ Loom과 `loom_runtime` + `loom_platform` 위에서 만드는 고전 판타지 �
 | `SetPlayerStats(maxHp, hp, atk, speed)` | 함수 | 양수 인자에 한해 플레이어 기본 스탯을 설정한다 |
 | `GrantRelicById(id)` | 함수 | `Data/relics.json` ID로 유물을 지급한다 |
 | `SpawnHeart(pos)` | 함수 | 현재 방 지정 위치에 하트 픽업을 생성한다 |
+| `PlayerFlag` / `PlayerMod` | 호스트 `enum` | 플레이어 플래그(`SpikeImmune`)와 누적 보정치(`EnemySpikeDamageBonus`, `KnockbackScaleBonus`, `WallSlamDamageBonus`) |
+| `SetPlayerFlag(flag, enabled)` / `AddPlayerMod(mod, delta)` | 함수 | 유물·스킬 스크립트에서 플레이어 플래그와 보정치를 설정한다 |
+| `PlayerFacing()` / `HealPlayer(n)` / `GrantParryCounter()` | 함수 | 플레이어 바라보기 벡터 조회, 체력 회복, 패링 카운터 버프 부여 |
+| `PlayerShockwave(r, dmg, kb)` / `FirePlayerProjectile(pos, dir, speed, dmg)` / `DashPlayer(dir, dist)` | 함수 | 플레이어 주변 충격파, 플레이어 투사체 발사, 방향 돌진 이동 |
+| `EquipSkill(id)` | 함수 | `Data/skills.json` ID로 액티브 스킬을 장착한다 |
 
 ### 공용 스크립트 (`Scripts/Common.loom`, `Scripts/Mob.loom`)
 

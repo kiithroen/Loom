@@ -12,6 +12,14 @@
     {
       "name": "RoomKind",
       "members": { "Start": 0, "Combat": 1, "Treasure": 2, "Boss": 3 }
+    },
+    {
+      "name": "PlayerFlag",
+      "members": { "SpikeImmune": 0 }
+    },
+    {
+      "name": "PlayerMod",
+      "members": { "EnemySpikeDamageBonus": 0, "KnockbackScaleBonus": 1, "WallSlamDamageBonus": 2 }
     }
   ],
   "functions": [
@@ -907,6 +915,96 @@
     },
     {
       "name": "GrantRelicById",
+      "params": ["string"],
+      "variadic": false,
+      "returns": "bool",
+      "waits": false,
+      "property": false,
+      "objectMember": false,
+      "formatParam": -1
+    },
+    {
+      "name": "SetPlayerFlag",
+      "params": ["int", "bool"],
+      "variadic": false,
+      "returns": null,
+      "waits": false,
+      "property": false,
+      "objectMember": false,
+      "formatParam": -1
+    },
+    {
+      "name": "AddPlayerMod",
+      "params": ["int", "float"],
+      "variadic": false,
+      "returns": null,
+      "waits": false,
+      "property": false,
+      "objectMember": false,
+      "formatParam": -1
+    },
+    {
+      "name": "PlayerFacing",
+      "params": [],
+      "variadic": false,
+      "returns": "vec2",
+      "waits": false,
+      "property": false,
+      "objectMember": false,
+      "formatParam": -1
+    },
+    {
+      "name": "HealPlayer",
+      "params": ["int"],
+      "variadic": false,
+      "returns": null,
+      "waits": false,
+      "property": false,
+      "objectMember": false,
+      "formatParam": -1
+    },
+    {
+      "name": "GrantParryCounter",
+      "params": [],
+      "variadic": false,
+      "returns": null,
+      "waits": false,
+      "property": false,
+      "objectMember": false,
+      "formatParam": -1
+    },
+    {
+      "name": "PlayerShockwave",
+      "params": ["float", "int", "float"],
+      "variadic": false,
+      "returns": null,
+      "waits": false,
+      "property": false,
+      "objectMember": false,
+      "formatParam": -1
+    },
+    {
+      "name": "FirePlayerProjectile",
+      "params": ["vec2", "vec2", "float", "int"],
+      "variadic": false,
+      "returns": null,
+      "waits": false,
+      "property": false,
+      "objectMember": false,
+      "formatParam": -1
+    },
+    {
+      "name": "DashPlayer",
+      "params": ["vec2", "float"],
+      "variadic": false,
+      "returns": null,
+      "waits": false,
+      "property": false,
+      "objectMember": false,
+      "formatParam": -1
+    },
+    {
+      "name": "EquipSkill",
       "params": ["string"],
       "variadic": false,
       "returns": "bool",

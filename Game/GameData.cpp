@@ -248,20 +248,6 @@ bool ParseSpriteStyle(std::string_view s, EnemySpriteStyle& out) {
     return false;
 }
 
-RelicId RelicIdFromString(std::string_view id) {
-    if (id == "HeartVessel") return RelicId::HeartVessel;
-    if (id == "KeenEdge") return RelicId::KeenEdge;
-    if (id == "SwiftBoots") return RelicId::SwiftBoots;
-    if (id == "AegisCrest") return RelicId::AegisCrest;
-    if (id == "VampiricFang") return RelicId::VampiricFang;
-    if (id == "PrismShield") return RelicId::PrismShield;
-    if (id == "ShockBuckler") return RelicId::ShockBuckler;
-    if (id == "IronBoots") return RelicId::IronBoots;
-    if (id == "ShadowCloak") return RelicId::ShadowCloak;
-    if (id == "CrushingGauntlet") return RelicId::CrushingGauntlet;
-    return RelicId::None;
-}
-
 bool ParseEnemiesJson(std::string_view json, std::vector<EnemyDef>& out, std::string& error) {
     JsonParser p(json);
     if (!p.Consume('[', error)) return false;
@@ -450,6 +436,8 @@ bool ParseRelicsJson(std::string_view json, std::vector<RelicDef>& out, std::str
                     } else if (key == "name") {
                         if (!p.ParseString(def.name, error)) return false;
                         hasName = !def.name.empty();
+                    } else if (key == "color") {
+                        if (!p.ParseString(def.color, error)) return false;
                     } else if (key == "atlasCol") {
                         if (!p.ParseInt(def.atlasCol, error)) return false;
                     } else if (key == "maxHpBonus") {
@@ -490,7 +478,6 @@ bool ParseRelicsJson(std::string_view json, std::vector<RelicDef>& out, std::str
                 error = "relics.json: 중복된 유물 id: " + def.id;
                 return false;
             }
-            def.relicId = RelicIdFromString(def.id);
             parsed.push_back(std::move(def));
             if (p.Peek() == ',') {
                 std::string dummy;
@@ -506,6 +493,202 @@ bool ParseRelicsJson(std::string_view json, std::vector<RelicDef>& out, std::str
         return false;
     }
     out = std::move(parsed);
+    return true;
+}
+
+bool ParseSkillsJson(std::string_view json, std::vector<SkillDef>& out, std::string& error) {
+    JsonParser p(json);
+    if (!p.Consume('[', error)) return false;
+    std::vector<SkillDef> parsed;
+    std::unordered_set<std::string> seenIds;
+
+    if (p.Peek() != ']') {
+        while (true) {
+            if (!p.Consume('{', error)) return false;
+            SkillDef def;
+            bool hasId = false;
+            bool hasName = false;
+            bool hasScript = false;
+            if (p.Peek() != '}') {
+                while (true) {
+                    std::string key;
+                    if (!p.ParseString(key, error) || !p.Consume(':', error)) return false;
+                    if (key == "id") {
+                        if (!p.ParseString(def.id, error)) return false;
+                        hasId = !def.id.empty();
+                    } else if (key == "name") {
+                        if (!p.ParseString(def.name, error)) return false;
+                        hasName = !def.name.empty();
+                    } else if (key == "script") {
+                        if (!p.ParseString(def.script, error)) return false;
+                        hasScript = !def.script.empty();
+                    } else if (key == "cooldownTicks") {
+                        if (!p.ParseInt(def.cooldownTicks, error)) return false;
+                    } else {
+                        if (!p.SkipValue(error)) return false;
+                    }
+                    if (p.Peek() == ',') {
+                        std::string dummy;
+                        p.Consume(',', dummy);
+                        continue;
+                    }
+                    break;
+                }
+            }
+            if (!p.Consume('}', error)) return false;
+            if (!hasId || !hasName || !hasScript) {
+                error = "skills.json: id, name, script 는 필수다";
+                return false;
+            }
+            if (def.cooldownTicks < 0) {
+                error = "skills.json: cooldownTicks 는 0 이상이어야 한다 (" + def.id + ")";
+                return false;
+            }
+            if (!seenIds.insert(def.id).second) {
+                error = "skills.json: 중복된 스킬 id: " + def.id;
+                return false;
+            }
+            parsed.push_back(std::move(def));
+            if (p.Peek() == ',') {
+                std::string dummy;
+                p.Consume(',', dummy);
+                continue;
+            }
+            break;
+        }
+    }
+    if (!p.Consume(']', error)) return false;
+    if (!p.AtEnd()) {
+        error = "skills.json: 배열 뒤에 불필요한 문자가 있다";
+        return false;
+    }
+    out = std::move(parsed);
+    return true;
+}
+
+bool ParseCombatJson(std::string_view json, CombatConfig& out, std::string& error) {
+    JsonParser p(json);
+    if (!p.Consume('{', error)) return false;
+    CombatConfig cfg = out;
+
+    auto parseObject = [&](auto&& onKey) -> bool {
+        if (!p.Consume('{', error)) return false;
+        if (p.Peek() != '}') {
+            while (true) {
+                std::string key;
+                if (!p.ParseString(key, error) || !p.Consume(':', error)) return false;
+                if (!onKey(key)) return false;
+                if (p.Peek() == ',') {
+                    std::string dummy;
+                    p.Consume(',', dummy);
+                    continue;
+                }
+                break;
+            }
+        }
+        return p.Consume('}', error);
+    };
+
+    if (p.Peek() != '}') {
+        while (true) {
+            std::string section;
+            if (!p.ParseString(section, error) || !p.Consume(':', error)) return false;
+            if (section == "player") {
+                if (!parseObject([&](const std::string& k) {
+                        if (k == "maxHp") return p.ParseInt(cfg.playerMaxHp, error);
+                        if (k == "speed") return p.ParseFloat(cfg.playerSpeed, error);
+                        if (k == "radius") return p.ParseFloat(cfg.playerRadius, error);
+                        if (k == "attackDamage") return p.ParseInt(cfg.playerAttackDamage, error);
+                        if (k == "attackRange") return p.ParseFloat(cfg.playerAttackRange, error);
+                        if (k == "guardStamina") return p.ParseInt(cfg.playerGuardStamina, error);
+                        if (k == "defaultSkill") return p.ParseString(cfg.defaultSkill, error);
+                        return p.SkipValue(error);
+                    })) {
+                    return false;
+                }
+            } else if (section == "attack") {
+                if (!parseObject([&](const std::string& k) {
+                        if (k == "cooldownTicks") return p.ParseInt(cfg.attackCooldownTicks, error);
+                        if (k == "visualTicks") return p.ParseInt(cfg.attackVisualTicks, error);
+                        if (k == "arcCos") return p.ParseFloat(cfg.attackArcCos, error);
+                        if (k == "beamSpeed") return p.ParseFloat(cfg.beamSpeed, error);
+                        if (k == "beamMaxDistance") return p.ParseFloat(cfg.beamMaxDistance, error);
+                        if (k == "beamRadius") return p.ParseFloat(cfg.beamRadius, error);
+                        return p.SkipValue(error);
+                    })) {
+                    return false;
+                }
+            } else if (section == "guard") {
+                if (!parseObject([&](const std::string& k) {
+                        if (k == "moveSpeedScale") return p.ParseFloat(cfg.guardMoveSpeedScale, error);
+                        if (k == "frontDotMin") return p.ParseFloat(cfg.shieldFrontDotMin, error);
+                        if (k == "baseParryWindowTicks") return p.ParseInt(cfg.baseParryWindowTicks, error);
+                        if (k == "minParryWindowTicks") return p.ParseInt(cfg.minParryWindowTicks, error);
+                        if (k == "parryDecayStepTicks") return p.ParseInt(cfg.parryDecayStepTicks, error);
+                        if (k == "parryRecoveryTicks") return p.ParseInt(cfg.parryRecoveryTicks, error);
+                        if (k == "staminaRegenDelayTicks") return p.ParseInt(cfg.guardStaminaRegenDelayTicks, error);
+                        if (k == "breakStunTicks") return p.ParseInt(cfg.guardBreakStunTicks, error);
+                        if (k == "breakDamage") return p.ParseInt(cfg.guardBreakDamage, error);
+                        if (k == "parryCounterTicks") return p.ParseInt(cfg.parryCounterTicks, error);
+                        if (k == "parryCounterDamageBonus") return p.ParseInt(cfg.parryCounterDamageBonus, error);
+                        if (k == "parryCounterBeamRangeScale") return p.ParseFloat(cfg.parryCounterBeamRangeScale, error);
+                        return p.SkipValue(error);
+                    })) {
+                    return false;
+                }
+            } else if (section == "roll") {
+                if (!parseObject([&](const std::string& k) {
+                        if (k == "durationTicks") return p.ParseInt(cfg.rollDurationTicks, error);
+                        if (k == "iFrameTicks") return p.ParseInt(cfg.rollIFrameTicks, error);
+                        if (k == "speedScale") return p.ParseFloat(cfg.rollSpeedScale, error);
+                        if (k == "recoverySpeedScale") return p.ParseFloat(cfg.rollRecoverySpeedScale, error);
+                        if (k == "cooldownTicks") return p.ParseInt(cfg.rollCooldownTicks, error);
+                        return p.SkipValue(error);
+                    })) {
+                    return false;
+                }
+            } else if (section == "knockback") {
+                if (!parseObject([&](const std::string& k) {
+                        if (k == "ticks") return p.ParseInt(cfg.knockbackTicks, error);
+                        if (k == "decay") return p.ParseFloat(cfg.knockbackDecay, error);
+                        if (k == "swordSpeed") return p.ParseFloat(cfg.swordKnockbackSpeed, error);
+                        if (k == "guardSpeed") return p.ParseFloat(cfg.guardKnockbackSpeed, error);
+                        if (k == "hurtSpeed") return p.ParseFloat(cfg.hurtKnockbackSpeed, error);
+                        if (k == "parryEnemySpeed") return p.ParseFloat(cfg.parryEnemyKnockbackSpeed, error);
+                        if (k == "parryStunTicks") return p.ParseInt(cfg.parryStunTicks, error);
+                        if (k == "reflectedProjectileSpeedScale")
+                            return p.ParseFloat(cfg.reflectedProjectileSpeedScale, error);
+                        if (k == "reflectedProjectileDamageBonus")
+                            return p.ParseInt(cfg.reflectedProjectileDamageBonus, error);
+                        if (k == "swordHitstopTicks") return p.ParseInt(cfg.swordHitstopTicks, error);
+                        if (k == "parryHitstopTicks") return p.ParseInt(cfg.parryHitstopTicks, error);
+                        if (k == "playerHurtHitstopTicks") return p.ParseInt(cfg.playerHurtHitstopTicks, error);
+                        return p.SkipValue(error);
+                    })) {
+                    return false;
+                }
+            } else {
+                if (!p.SkipValue(error)) return false;
+            }
+            if (p.Peek() == ',') {
+                std::string dummy;
+                p.Consume(',', dummy);
+                continue;
+            }
+            break;
+        }
+    }
+    if (!p.Consume('}', error)) return false;
+    if (!p.AtEnd()) {
+        error = "combat.json: 객체 뒤에 불필요한 문자가 있다";
+        return false;
+    }
+    if (cfg.playerMaxHp <= 0 || cfg.playerSpeed <= 0.0f || cfg.playerRadius <= 0.0f ||
+        cfg.playerAttackDamage <= 0 || cfg.playerAttackRange <= 0.0f || cfg.rollDurationTicks <= 0) {
+        error = "combat.json: 기본 플레이어/구르기 수치는 양수여야 한다";
+        return false;
+    }
+    out = std::move(cfg);
     return true;
 }
 
@@ -529,16 +712,20 @@ GameData GameData::BuiltinDefaults() {
         {"deep", 3, {{"SkeletonKnight", "SkeletonArcher", "SkeletonArcher"}, {"SkeletonKnight", "SkeletonKnight", "SkeletonArcher"}}},
     };
     d.relics = {
-        {"HeartVessel", RelicId::HeartVessel, "Heart Vessel", 0, 1, 1, 0, 1.0f, 0, 0, ""},
-        {"KeenEdge", RelicId::KeenEdge, "Keen Edge", 1, 0, 0, 1, 1.0f, 0, 0, ""},
-        {"SwiftBoots", RelicId::SwiftBoots, "Swift Boots", 2, 0, 0, 0, 1.15f, 0, 0, ""},
-        {"AegisCrest", RelicId::AegisCrest, "Aegis Crest", 3, 0, 0, 0, 1.0f, 3, 1, ""},
-        {"VampiricFang", RelicId::VampiricFang, "Vampiric Fang", 4, 0, 0, 0, 1.0f, 0, 0, ""},
-        {"PrismShield", RelicId::PrismShield, "Prism Shield", 10, 0, 0, 0, 1.0f, 0, 0, ""},
-        {"ShockBuckler", RelicId::ShockBuckler, "Shock Buckler", 11, 0, 0, 0, 1.0f, 0, 0, ""},
-        {"IronBoots", RelicId::IronBoots, "Iron Boots", 12, 0, 0, 0, 1.0f, 0, 0, ""},
-        {"ShadowCloak", RelicId::ShadowCloak, "Shadow Cloak", 13, 0, 0, 0, 1.0f, 0, 0, ""},
-        {"CrushingGauntlet", RelicId::CrushingGauntlet, "Crushing Gauntlet", 14, 0, 0, 0, 1.0f, 0, 0, ""},
+        {"HeartVessel", "Heart Vessel", "red", 0, 1, 1, 0, 1.0f, 0, 0, ""},
+        {"KeenEdge", "Keen Edge", "cyan", 1, 0, 0, 1, 1.0f, 0, 0, ""},
+        {"SwiftBoots", "Swift Boots", "green", 2, 0, 0, 0, 1.15f, 0, 0, ""},
+        {"AegisCrest", "Aegis Crest", "gold", 3, 0, 0, 0, 1.0f, 3, 1, ""},
+        {"VampiricFang", "Vampiric Fang", "purple", 4, 0, 0, 0, 1.0f, 0, 0, "RelicVampiricFang"},
+        {"PrismShield", "Prism Shield", "cyan", 10, 0, 0, 0, 1.0f, 0, 0, "RelicPrismShield"},
+        {"ShockBuckler", "Shock Buckler", "gold", 11, 0, 0, 0, 1.0f, 0, 0, "RelicShockBuckler"},
+        {"IronBoots", "Iron Boots", "bone", 12, 0, 0, 0, 1.0f, 0, 0, "RelicIronBoots"},
+        {"ShadowCloak", "Shadow Cloak", "purple", 13, 0, 0, 0, 1.0f, 0, 0, "RelicShadowCloak"},
+        {"CrushingGauntlet", "Crushing Gauntlet", "red", 14, 0, 0, 0, 1.0f, 0, 0, "RelicCrushingGauntlet"},
+    };
+    d.skills = {
+        {"WhirlwindSlash", "Whirlwind Slash", "SkillWhirlwindSlash", 90},
+        {"DashStrike", "Dash Strike", "SkillDashStrike", 120},
     };
     return d;
 }
@@ -596,6 +783,14 @@ bool GameData::LoadUnits(std::span<const GameDataUnit> units, std::string& error
             if (!ParseRelicsJson(u.content, relics, error)) {
                 return false;
             }
+        } else if (u.name == "skills.json") {
+            if (!ParseSkillsJson(u.content, skills, error)) {
+                return false;
+            }
+        } else if (u.name == "combat.json") {
+            if (!ParseCombatJson(u.content, combat, error)) {
+                return false;
+            }
         }
     }
     return true;
@@ -610,19 +805,19 @@ const EnemyDef* GameData::FindEnemy(std::string_view id) const {
     return nullptr;
 }
 
-const RelicDef* GameData::FindRelic(RelicId id) const {
+const RelicDef* GameData::FindRelic(std::string_view id) const {
     for (const RelicDef& r : relics) {
-        if (r.relicId == id) {
+        if (r.id == id) {
             return &r;
         }
     }
     return nullptr;
 }
 
-const RelicDef* GameData::FindRelicById(std::string_view id) const {
-    for (const RelicDef& r : relics) {
-        if (r.id == id) {
-            return &r;
+const SkillDef* GameData::FindSkill(std::string_view id) const {
+    for (const SkillDef& s : skills) {
+        if (s.id == id) {
+            return &s;
         }
     }
     return nullptr;

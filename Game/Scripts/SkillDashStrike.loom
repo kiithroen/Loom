@@ -1,0 +1,14 @@
+// 돌진 베기 스킬: 바라보는 방향으로 빠르게 돌진한 뒤 주변을 벤다
+script SkillDashStrike
+{
+    initial state Cast
+    {
+        enter
+        {
+            vec2 d = PlayerFacing();
+            DashPlayer(d, 2.2);
+            wait 2;
+            PlayerShockwave(1.8, 2, 8.0);
+        }
+    }
+}

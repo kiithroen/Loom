@@ -1,0 +1,12 @@
+// 분쇄 건틀릿: 적 넉백 속도와 벽 충돌 추가 피해를 높인다
+script RelicCrushingGauntlet
+{
+    initial state Active
+    {
+        enter
+        {
+            AddPlayerMod(PlayerMod.KnockbackScaleBonus, 0.35);
+            AddPlayerMod(PlayerMod.WallSlamDamageBonus, 1.0);
+        }
+    }
+}

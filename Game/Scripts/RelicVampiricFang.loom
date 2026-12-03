@@ -1,0 +1,11 @@
+// 흡혈 송곳니: 패링 성공 시 체력을 1 회복한다
+script RelicVampiricFang
+{
+    initial state Active
+    {
+        on Parry
+        {
+            HealPlayer(1);
+        }
+    }
+}

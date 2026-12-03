@@ -1,0 +1,16 @@
+// 프리즘 방패: 투사체 패링 반사 시 좌우 20도 방향으로 2발을 추가 발사한다
+script RelicPrismShield
+{
+    initial state Active
+    {
+        on ProjectileParried(vec2 pos, vec2 dir, float speed, int damage)
+        {
+            float c = 0.9396926;
+            float s = 0.3420201;
+            vec2 leftDir = vec2(dir.x * c + dir.y * s, -dir.x * s + dir.y * c);
+            vec2 rightDir = vec2(dir.x * c - dir.y * s, dir.x * s + dir.y * c);
+            FirePlayerProjectile(pos, leftDir, speed, damage);
+            FirePlayerProjectile(pos, rightDir, speed, damage);
+        }
+    }
+}

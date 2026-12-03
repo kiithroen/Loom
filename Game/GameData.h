@@ -9,48 +9,6 @@
 
 namespace game {
 
-enum class RelicId : uint8_t {
-    None = 0,
-    HeartVessel = 1,
-    KeenEdge = 2,
-    SwiftBoots = 3,
-    AegisCrest = 4,
-    VampiricFang = 5,
-    PrismShield = 6,
-    ShockBuckler = 7,
-    IronBoots = 8,
-    ShadowCloak = 9,
-    CrushingGauntlet = 10,
-};
-
-inline std::string_view RelicName(RelicId id) {
-    switch (id) {
-        case RelicId::HeartVessel:
-            return "Heart Vessel";
-        case RelicId::KeenEdge:
-            return "Keen Edge";
-        case RelicId::SwiftBoots:
-            return "Swift Boots";
-        case RelicId::AegisCrest:
-            return "Aegis Crest";
-        case RelicId::VampiricFang:
-            return "Vampiric Fang";
-        case RelicId::PrismShield:
-            return "Prism Shield";
-        case RelicId::ShockBuckler:
-            return "Shock Buckler";
-        case RelicId::IronBoots:
-            return "Iron Boots";
-        case RelicId::ShadowCloak:
-            return "Shadow Cloak";
-        case RelicId::CrushingGauntlet:
-            return "Crushing Gauntlet";
-        case RelicId::None:
-            break;
-    }
-    return "-";
-}
-
 struct GameDataUnit {
     std::string name;
     std::string content;
@@ -82,8 +40,8 @@ struct EncounterEntry {
 
 struct RelicDef {
     std::string id;
-    RelicId relicId = RelicId::None;
     std::string name;
+    std::string color = "gold";
     int atlasCol = 0;
     int maxHpBonus = 0;
     int healOnPickup = 0;
@@ -94,10 +52,73 @@ struct RelicDef {
     std::string script;
 };
 
+struct SkillDef {
+    std::string id;
+    std::string name;
+    std::string script;
+    int cooldownTicks = 120;
+};
+
+struct CombatConfig {
+    // player
+    int playerMaxHp = 5;
+    float playerSpeed = 5.0f;
+    float playerRadius = 0.35f;
+    int playerAttackDamage = 1;
+    float playerAttackRange = 1.6f;
+    int playerGuardStamina = 3;
+    std::string defaultSkill = "WhirlwindSlash";
+
+    // attack
+    int attackCooldownTicks = 24;
+    int attackVisualTicks = 10;
+    float attackArcCos = 0.38268343f;
+    float beamSpeed = 11.5f;
+    float beamMaxDistance = 4.5f;
+    float beamRadius = 0.22f;
+
+    // guard
+    float guardMoveSpeedScale = 0.5f;
+    float shieldFrontDotMin = 0.15f;
+    int baseParryWindowTicks = 10;
+    int minParryWindowTicks = 2;
+    int parryDecayStepTicks = 3;
+    int parryRecoveryTicks = 45;
+    int guardStaminaRegenDelayTicks = 120;
+    int guardBreakStunTicks = 36;
+    int guardBreakDamage = 1;
+    int parryCounterTicks = 120;
+    int parryCounterDamageBonus = 1;
+    float parryCounterBeamRangeScale = 1.5f;
+
+    // roll
+    int rollDurationTicks = 14;
+    int rollIFrameTicks = 10;
+    float rollSpeedScale = 2.2f;
+    float rollRecoverySpeedScale = 0.5f;
+    int rollCooldownTicks = 40;
+
+    // knockback & hitstop
+    int knockbackTicks = 10;
+    float knockbackDecay = 0.80f;
+    float swordKnockbackSpeed = 11.0f;
+    float guardKnockbackSpeed = 8.0f;
+    float hurtKnockbackSpeed = 9.0f;
+    float parryEnemyKnockbackSpeed = 13.0f;
+    int parryStunTicks = 48;
+    float reflectedProjectileSpeedScale = 1.4f;
+    int reflectedProjectileDamageBonus = 1;
+    int swordHitstopTicks = 3;
+    int parryHitstopTicks = 6;
+    int playerHurtHitstopTicks = 3;
+};
+
 struct GameData {
     std::vector<EnemyDef> enemies;
     std::vector<EncounterEntry> encounters;
     std::vector<RelicDef> relics;
+    std::vector<SkillDef> skills;
+    CombatConfig combat;
 
     static GameData BuiltinDefaults();
 
@@ -105,8 +126,8 @@ struct GameData {
     bool LoadUnits(std::span<const GameDataUnit> units, std::string& error);
 
     const EnemyDef* FindEnemy(std::string_view id) const;
-    const RelicDef* FindRelic(RelicId id) const;
-    const RelicDef* FindRelicById(std::string_view id) const;
+    const RelicDef* FindRelic(std::string_view id) const;
+    const SkillDef* FindSkill(std::string_view id) const;
     std::vector<std::string> PickEncounter(std::string_view tier, size_t slotCount, uint64_t variantSeed) const;
 };
 

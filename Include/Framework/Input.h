@@ -13,6 +13,7 @@ enum class Button : uint32_t {
     Debug = 1u << 5,
     Mute = 1u << 6,
     Roll = 1u << 7,
+    Skill = 1u << 8,
 };
 
 constexpr uint32_t Mask(Button b) { return static_cast<uint32_t>(b); }

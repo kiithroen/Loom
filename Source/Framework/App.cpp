@@ -22,6 +22,7 @@ struct TouchLayout {
     Rectangle action;
     Rectangle secondary;
     Rectangle roll;
+    Rectangle skill;
 };
 
 TouchLayout ComputeTouchLayout(int screenW, int screenH) {
@@ -40,6 +41,7 @@ TouchLayout ComputeTouchLayout(int screenW, int screenH) {
         {rightX, rightY, unit * 1.1f, unit * 1.1f},
         {rightX - unit * 1.35f, rightY - unit * 0.35f, unit * 1.0f, unit * 1.0f},
         {rightX - unit * 0.15f, rightY - unit * 1.35f, unit * 1.0f, unit * 1.0f},
+        {rightX - unit * 1.35f, rightY - unit * 1.55f, unit * 1.0f, unit * 1.0f},
     };
 }
 
@@ -77,7 +79,8 @@ struct AppState {
     void Frame() {
         InputState frame = PollInput(config.enableTouchOverlay);
         if (config.enableTouchOverlay) {
-            uint32_t touchDown = frame.down & (Mask(Button::Action) | Mask(Button::Secondary) | Mask(Button::Roll));
+            uint32_t touchDown =
+                frame.down & (Mask(Button::Action) | Mask(Button::Secondary) | Mask(Button::Roll) | Mask(Button::Skill));
             // 터치 엣지는 이전 프레임과 비교해 보완한다
             frame.pressed |= (touchDown & ~prevTouchDown);
             frame.released |= (~touchDown & prevTouchDown);
@@ -176,6 +179,7 @@ InputState PollInput(bool touchOverlay) {
     readKey(Button::Action, KEY_SPACE, KEY_Z);
     readKey(Button::Secondary, KEY_X, KEY_LEFT_SHIFT);
     readKey(Button::Roll, KEY_C, KEY_LEFT_CONTROL);
+    readKey(Button::Skill, KEY_E, KEY_V);
     readKey(Button::Reset, KEY_R);
     readKey(Button::Reload, KEY_F5);
     readKey(Button::Pause, KEY_P, KEY_ESCAPE);
@@ -201,6 +205,7 @@ InputState PollInput(bool touchOverlay) {
         readPad(Button::Action, GAMEPAD_BUTTON_RIGHT_FACE_DOWN);
         readPad(Button::Secondary, GAMEPAD_BUTTON_RIGHT_FACE_RIGHT);
         readPad(Button::Roll, GAMEPAD_BUTTON_RIGHT_FACE_LEFT);
+        readPad(Button::Skill, GAMEPAD_BUTTON_RIGHT_FACE_UP);
         readPad(Button::Pause, GAMEPAD_BUTTON_MIDDLE_RIGHT);
     }
 
@@ -213,6 +218,7 @@ InputState PollInput(bool touchOverlay) {
         if (AnyPointerInRect(layout.action)) state.down |= Mask(Button::Action);
         if (AnyPointerInRect(layout.secondary)) state.down |= Mask(Button::Secondary);
         if (AnyPointerInRect(layout.roll)) state.down |= Mask(Button::Roll);
+        if (AnyPointerInRect(layout.skill)) state.down |= Mask(Button::Skill);
     }
 
     state.moveX = std::clamp(state.moveX, -1.0f, 1.0f);
@@ -237,6 +243,7 @@ void DrawTouchOverlay(int screenW, int screenH) {
     drawBtn(layout.action, "A");
     drawBtn(layout.secondary, "B");
     drawBtn(layout.roll, "C");
+    drawBtn(layout.skill, "S");
 }
 
 std::optional<std::vector<uint8_t>> LoadAssetBytes(const char* path) {

@@ -19,60 +19,13 @@ constexpr int kHudHeight = 20;
 constexpr int kVirtualWidth = game::kMapWidth * kTileSize;
 constexpr int kVirtualHeight = kHudHeight + game::kMapHeight * kTileSize;
 
-Color RelicColor(game::RelicId id) {
-    switch (id) {
-        case game::RelicId::HeartVessel:
-            return game::palette::kRed;
-        case game::RelicId::KeenEdge:
-            return game::palette::kCyanMagic;
-        case game::RelicId::SwiftBoots:
-            return game::palette::kSlimeBright;
-        case game::RelicId::AegisCrest:
-            return game::palette::kGold;
-        case game::RelicId::VampiricFang:
-            return game::palette::kPurple;
-        case game::RelicId::PrismShield:
-            return game::palette::kCyanMagic;
-        case game::RelicId::ShockBuckler:
-            return game::palette::kGold;
-        case game::RelicId::IronBoots:
-            return game::palette::kBone;
-        case game::RelicId::ShadowCloak:
-            return game::palette::kPurple;
-        case game::RelicId::CrushingGauntlet:
-            return game::palette::kRed;
-        case game::RelicId::None:
-            break;
-    }
+Color RelicColor(std::string_view colorName) {
+    if (colorName == "red") return game::palette::kRed;
+    if (colorName == "cyan") return game::palette::kCyanMagic;
+    if (colorName == "green") return game::palette::kSlimeBright;
+    if (colorName == "purple") return game::palette::kPurple;
+    if (colorName == "bone") return game::palette::kBone;
     return game::palette::kGold;
-}
-
-int RelicAtlasCol(game::RelicId id) {
-    switch (id) {
-        case game::RelicId::HeartVessel:
-            return 0;
-        case game::RelicId::KeenEdge:
-            return 1;
-        case game::RelicId::SwiftBoots:
-            return 2;
-        case game::RelicId::AegisCrest:
-            return 3;
-        case game::RelicId::VampiricFang:
-            return 4;
-        case game::RelicId::PrismShield:
-            return 10;
-        case game::RelicId::ShockBuckler:
-            return 11;
-        case game::RelicId::IronBoots:
-            return 12;
-        case game::RelicId::ShadowCloak:
-            return 13;
-        case game::RelicId::CrushingGauntlet:
-            return 14;
-        case game::RelicId::None:
-            break;
-    }
-    return 0;
 }
 
 Color EnemyColor(const game::Enemy& enemy, std::string_view state) {
@@ -82,19 +35,11 @@ Color EnemyColor(const game::Enemy& enemy, std::string_view state) {
     if (enemy.stunTicks > 0 || state == "Stunned" || state == "Groggy") return Color{110, 210, 255, 255};
     if (state == "Attack" || state == "PrepareDash" || state == "Aim" || state == "HeavySlash") return ORANGE;
     if (state == "Stagger") return YELLOW;
-    switch (enemy.kind) {
-        case game::EnemyKind::Slime:
-            return Color{76, 188, 108, 255};
-        case game::EnemyKind::SkeletonArcher:
-            return Color{156, 106, 206, 255};
-        case game::EnemyKind::SkeletonKnight:
-            return Color{156, 166, 182, 255};
-        case game::EnemyKind::CryptGuardian:
-            return enemy.phase >= 2 ? Color{214, 52, 98, 255} : Color{148, 66, 186, 255};
-        case game::EnemyKind::Generic:
-            if (state == "Chase") return MAROON;
-            return Color{190, 75, 75, 255};
-    }
+    if (enemy.defId == "Slime") return Color{76, 188, 108, 255};
+    if (enemy.defId == "SkeletonArcher") return Color{156, 106, 206, 255};
+    if (enemy.defId == "SkeletonKnight") return Color{156, 166, 182, 255};
+    if (enemy.isBoss) return enemy.phase >= 2 ? Color{214, 52, 98, 255} : Color{148, 66, 186, 255};
+    if (state == "Chase") return MAROON;
     return Color{190, 75, 75, 255};
 }
 
@@ -159,9 +104,9 @@ void DrawRoom(const game::SpriteAtlas& atlas, const game::DungeonRoom& room, con
         int py = originY + p.y * kTileSize;
         atlas.DrawCell(14, 0, px, py);
         const game::RelicPedestal* ped = world ? world->PedestalAt(room.index, p.x, p.y) : nullptr;
-        if (ped && !ped->taken && ped->relic != game::RelicId::None) {
-            const game::RelicDef* rdef = world->Data().FindRelic(ped->relic);
-            int col = rdef ? rdef->atlasCol : RelicAtlasCol(ped->relic);
+        if (ped && !ped->taken && !ped->relicId.empty()) {
+            const game::RelicDef* rdef = world->Data().FindRelic(ped->relicId);
+            int col = rdef ? rdef->atlasCol : 0;
             Rectangle dst = {static_cast<float>(px + 3), static_cast<float>(py - 3 + bobOffset), 10.0f, 10.0f};
             atlas.DrawCellScaled(col, 7, dst);
         }
@@ -221,6 +166,10 @@ void DrawPlayerSprite(const game::SpriteAtlas& atlas, int px, int py, const game
         }
     }
 
+    if (player.skillVisualTicks > 0) {
+        float t = 1.0f - static_cast<float>(player.skillVisualTicks) / 10.0f;
+        DrawCircleLines(px, py, (player.radius + 0.5f + t * 1.2f) * kTileSize, game::palette::kGold);
+    }
     if (player.parryCounterTicks > 0 && player.hp > 0) {
         DrawCircleLines(px, py, (player.radius + 0.16f) * kTileSize, Color{game::palette::kGold.r, game::palette::kGold.g, game::palette::kGold.b, 180});
     }
@@ -368,11 +317,6 @@ void DrawEnemySprite(const game::SpriteAtlas& atlas, const game::Enemy& enemy, c
         int row = def ? def->spriteRow : 2;
         int col = 0;
         game::EnemySpriteStyle style = def ? def->spriteStyle : game::EnemySpriteStyle::Generic;
-        if (!def) {
-            if (enemy.kind == game::EnemyKind::Slime) style = game::EnemySpriteStyle::Slime;
-            else if (enemy.kind == game::EnemyKind::SkeletonArcher) style = game::EnemySpriteStyle::Archer;
-            else if (enemy.kind == game::EnemyKind::SkeletonKnight) style = game::EnemySpriteStyle::Knight;
-        }
         if (style == game::EnemySpriteStyle::Slime) {
             if (!def) row = 2;
             if (enemy.dead) {
@@ -429,7 +373,7 @@ void DrawEnemySprite(const game::SpriteAtlas& atlas, const game::Enemy& enemy, c
             DrawCircle(px, py, enemy.radius * kTileSize, EnemyColor(enemy, state));
         }
 
-        if (enemy.kind != game::EnemyKind::Generic) {
+        if (style != game::EnemySpriteStyle::Generic) {
             atlas.DrawCell(col, row, px - 8, py - 8, flipX, tint);
         }
     }
@@ -486,11 +430,30 @@ void DrawHud(const game::SpriteAtlas& atlas, const game::World& world, int width
         int sx = slotStartX + static_cast<int>(i) * 17;
         DrawRectangle(sx, 3, 14, 14, game::palette::kAbyss);
         DrawRectangleLines(sx, 3, 14, 14, game::palette::kSlateLight);
-        if (relics[i] != 0) {
+        if (!relics[i].empty()) {
+            const game::RelicDef* rdef = world.Data().FindRelic(relics[i]);
+            int col = rdef ? rdef->atlasCol : 0;
             Rectangle dst = {static_cast<float>(sx + 2), static_cast<float>(5), 10.0f, 10.0f};
-            atlas.DrawCellScaled(RelicAtlasCol(static_cast<game::RelicId>(relics[i])), 7, dst);
+            atlas.DrawCellScaled(col, 7, dst);
         }
     }
+
+    // 장착 스킬 쿨타임 표시
+    const int skillX = 209;
+    const int skillY = 3;
+    const int skillW = 12;
+    const int skillH = 14;
+    DrawRectangle(skillX, skillY, skillW, skillH, game::palette::kAbyss);
+    const bool skillReady = player.skillCooldownTicks == 0;
+    if (!skillReady && player.skillMaxCooldownTicks > 0) {
+        float ratio = 1.0f - static_cast<float>(player.skillCooldownTicks) / static_cast<float>(player.skillMaxCooldownTicks);
+        int fillH = std::clamp(static_cast<int>(std::lround(ratio * static_cast<float>(skillH - 2))), 0, skillH - 2);
+        DrawRectangle(skillX + 1, skillY + skillH - 1 - fillH, skillW - 2, fillH, Color{70, 120, 160, 255});
+    } else if (skillReady) {
+        DrawRectangle(skillX + 1, skillY + 1, skillW - 2, skillH - 2, Color{48, 92, 120, 255});
+    }
+    DrawRectangleLines(skillX, skillY, skillW, skillH, skillReady ? game::palette::kGold : game::palette::kSlateLight);
+    DrawText("S", skillX + 3, skillY + 2, 10, skillReady ? game::palette::kGold : LIGHTGRAY);
 
     // 3. 우측: 미니맵 (셀 5x3 + 간격 1px)
     constexpr int kMapBoxX = 224;
@@ -820,6 +783,7 @@ int main(int argc, char** argv) {
         gameInput.guard = input.IsDown(framework::Button::Secondary);
         gameInput.guardPressed = input.IsPressed(framework::Button::Secondary);
         gameInput.roll = !restartedByAction && input.IsPressed(framework::Button::Roll);
+        gameInput.skill = !restartedByAction && input.IsPressed(framework::Button::Skill);
         world.Step(gameInput);
         for (game::SfxId sfx : world.ConsumeSfxEvents()) {
             audio.PlaySfx(sfx);
@@ -894,14 +858,15 @@ int main(int argc, char** argv) {
             }
 
             if (const game::RelicPedestal* nearby = world.NearbyPedestal()) {
-                const game::RelicDef* rdef = world.Data().FindRelic(nearby->relic);
-                std::string_view rname = rdef ? std::string_view(rdef->name) : game::RelicName(nearby->relic);
+                const game::RelicDef* rdef = world.Data().FindRelic(nearby->relicId);
+                std::string_view rname = rdef ? std::string_view(rdef->name) : std::string_view(nearby->relicId);
+                Color rcol = rdef ? RelicColor(rdef->color) : game::palette::kGold;
                 const char* prompt = TextFormat("A: %.*s", static_cast<int>(rname.size()), rname.data());
                 int tw = MeasureText(prompt, 10);
                 int tx = std::clamp(nearby->tx * kTileSize + kTileSize / 2 - tw / 2, 4, width - tw - 4);
                 int ty = kHudHeight + std::max(2, nearby->ty * kTileSize - 12);
                 DrawRectangle(tx - 2, ty - 1, tw + 4, 11, Color{14, 15, 23, 220});
-                DrawText(prompt, tx, ty, 10, RelicColor(nearby->relic));
+                DrawText(prompt, tx, ty, 10, rcol);
             }
         }
         EndScissorMode();

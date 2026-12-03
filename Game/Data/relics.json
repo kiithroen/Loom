@@ -1,12 +1,12 @@
 [
-  { "id": "HeartVessel", "name": "Heart Vessel", "atlasCol": 0, "maxHpBonus": 1, "healOnPickup": 1 },
-  { "id": "KeenEdge", "name": "Keen Edge", "atlasCol": 1, "attackDamageBonus": 1 },
-  { "id": "SwiftBoots", "name": "Swift Boots", "atlasCol": 2, "speedScale": 1.15 },
-  { "id": "AegisCrest", "name": "Aegis Crest", "atlasCol": 3, "parryWindowBonusTicks": 3, "guardStaminaBonus": 1 },
-  { "id": "VampiricFang", "name": "Vampiric Fang", "atlasCol": 4 },
-  { "id": "PrismShield", "name": "Prism Shield", "atlasCol": 10 },
-  { "id": "ShockBuckler", "name": "Shock Buckler", "atlasCol": 11 },
-  { "id": "IronBoots", "name": "Iron Boots", "atlasCol": 12 },
-  { "id": "ShadowCloak", "name": "Shadow Cloak", "atlasCol": 13 },
-  { "id": "CrushingGauntlet", "name": "Crushing Gauntlet", "atlasCol": 14 }
+  { "id": "HeartVessel", "name": "Heart Vessel", "color": "red", "atlasCol": 0, "maxHpBonus": 1, "healOnPickup": 1 },
+  { "id": "KeenEdge", "name": "Keen Edge", "color": "cyan", "atlasCol": 1, "attackDamageBonus": 1 },
+  { "id": "SwiftBoots", "name": "Swift Boots", "color": "green", "atlasCol": 2, "speedScale": 1.15 },
+  { "id": "AegisCrest", "name": "Aegis Crest", "color": "gold", "atlasCol": 3, "parryWindowBonusTicks": 3, "guardStaminaBonus": 1 },
+  { "id": "VampiricFang", "name": "Vampiric Fang", "color": "purple", "atlasCol": 4, "script": "RelicVampiricFang" },
+  { "id": "PrismShield", "name": "Prism Shield", "color": "cyan", "atlasCol": 10, "script": "RelicPrismShield" },
+  { "id": "ShockBuckler", "name": "Shock Buckler", "color": "gold", "atlasCol": 11, "script": "RelicShockBuckler" },
+  { "id": "IronBoots", "name": "Iron Boots", "color": "bone", "atlasCol": 12, "script": "RelicIronBoots" },
+  { "id": "ShadowCloak", "name": "Shadow Cloak", "color": "purple", "atlasCol": 13, "script": "RelicShadowCloak" },
+  { "id": "CrushingGauntlet", "name": "Crushing Gauntlet", "color": "red", "atlasCol": 14, "script": "RelicCrushingGauntlet" }
 ]

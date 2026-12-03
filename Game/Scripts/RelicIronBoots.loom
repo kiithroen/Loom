@@ -1,0 +1,12 @@
+// 강철 장화: 가시 함정 피해를 무시하고 적이 밟는 가시 피해를 높인다
+script RelicIronBoots
+{
+    initial state Active
+    {
+        enter
+        {
+            SetPlayerFlag(PlayerFlag.SpikeImmune, true);
+            AddPlayerMod(PlayerMod.EnemySpikeDamageBonus, 1.0);
+        }
+    }
+}

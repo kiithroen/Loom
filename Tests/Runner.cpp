@@ -2331,13 +2331,13 @@ static bool TestGameTreasureRelics(std::string& reason) {
     }
     const game::RelicPedestal* p0 = world.PedestalAt(treasRoomIdx, pedCoords[0].x, pedCoords[0].y);
     const game::RelicPedestal* p1 = world.PedestalAt(treasRoomIdx, pedCoords[1].x, pedCoords[1].y);
-    if (!p0 || !p1 || p0->relic == game::RelicId::None || p1->relic == game::RelicId::None || p0->relic == p1->relic) {
+    if (!p0 || !p1 || p0->relicId.empty() || p1->relicId.empty() || p0->relicId == p1->relicId) {
         reason = "보물 방 받침대에 서로 다른 유물이 배치되지 않았다";
         return false;
     }
 
     // 첫 번째 받침대 근처에서 A 입력 -> 검 베기 없이 유물 획득 + 나머지 받침대 비움
-    const game::RelicId chosen = p0->relic;
+    const std::string chosen = p0->relicId;
     world.SetPlayerPosition(static_cast<float>(p0->tx) + 0.5f, static_cast<float>(p0->ty) + 1.0f);
     world.Step({0.0f, 0.0f, true});
     if (world.PlayerState().attackVisualTicks != 0) {
@@ -2434,24 +2434,24 @@ static bool TestGameTreasureRelics(std::string& reason) {
     const int baseMaxHp = world.PlayerState().maxHp;
     const int baseAttackDamage = world.PlayerState().attackDamage;
     const float baseSpeed = world.PlayerState().speed;
-    if (!world.GrantRelic(game::RelicId::HeartVessel) || world.PlayerState().maxHp <= baseMaxHp) {
+    if (!world.GrantRelic("HeartVessel") || world.PlayerState().maxHp <= baseMaxHp) {
         reason = "HeartVessel 최대 체력 증가 실패";
         return false;
     }
-    if (!world.GrantRelic(game::RelicId::KeenEdge) || world.PlayerState().attackDamage <= baseAttackDamage) {
+    if (!world.GrantRelic("KeenEdge") || world.PlayerState().attackDamage <= baseAttackDamage) {
         reason = "KeenEdge 공격력 증가 실패";
         return false;
     }
-    if (!world.GrantRelic(game::RelicId::SwiftBoots) || world.PlayerState().speed <= baseSpeed) {
+    if (!world.GrantRelic("SwiftBoots") || world.PlayerState().speed <= baseSpeed) {
         reason = "SwiftBoots 이동 속도 증가 실패";
         return false;
     }
-    if (!world.GrantRelic(game::RelicId::AegisCrest) ||
+    if (!world.GrantRelic("AegisCrest") ||
         world.PlayerState().parryWindowBonusTicks != game::kAegisParryBonusTicks) {
         reason = "AegisCrest 패링 창 보너스 실패";
         return false;
     }
-    if (!world.GrantRelic(game::RelicId::VampiricFang)) {
+    if (!world.GrantRelic("VampiricFang")) {
         reason = "VampiricFang 획득 실패";
         return false;
     }
@@ -2497,7 +2497,7 @@ static bool TestGameBossCryptGuardian(std::string& reason) {
     for (int i = 0; i < spawnWait; ++i) {
         world.Step({});
     }
-    if (world.Enemies().size() != 1 || world.EnemyState(0).kind != game::EnemyKind::CryptGuardian ||
+    if (world.Enemies().size() != 1 || !world.EnemyState(0).isBoss || world.EnemyState(0).defId != "CryptGuardian" ||
         world.EnemyState(0).phase != 1 || world.EnemyStateName(0) != "Phase1") {
         reason = "CryptGuardian Phase1 스폰이 정상 동작하지 않았다";
         return false;
@@ -3327,7 +3327,7 @@ static bool TestGameCombatRewardsAndRelics(std::string& reason) {
 
     // 2. AegisCrest: 최대 가드 스태미나 +1
     const int baseStamina = world.PlayerState().maxGuardStamina;
-    if (!world.GrantRelic(game::RelicId::AegisCrest) ||
+    if (!world.GrantRelic("AegisCrest") ||
         world.PlayerState().maxGuardStamina != baseStamina + 1 ||
         world.PlayerState().guardStamina != baseStamina + 1) {
         reason = "AegisCrest 최대 가드 스태미나 +1 효과가 적용되지 않았다";
@@ -3336,7 +3336,7 @@ static bool TestGameCombatRewardsAndRelics(std::string& reason) {
 
     // 3. PrismShield: 투사체 패링 반사 시 3갈래 분열
     world.Reset();
-    world.GrantRelic(game::RelicId::PrismShield);
+    world.GrantRelic("PrismShield");
     world.SetPlayerPosition(10.0f, 5.5f);
     world.Step({1.0f, 0.0f});
     world.SetPlayerPosition(10.0f, 5.5f);
@@ -3353,7 +3353,7 @@ static bool TestGameCombatRewardsAndRelics(std::string& reason) {
 
     // 4. ShockBuckler: 패링 성공 시 반경 2.2 타일 충격파(피해 1 + 넉백)
     world.Reset();
-    world.GrantRelic(game::RelicId::ShockBuckler);
+    world.GrantRelic("ShockBuckler");
     world.SetPlayerPosition(10.0f, 5.5f);
     world.Step({1.0f, 0.0f});
     world.SetPlayerPosition(10.0f, 5.5f);
@@ -3368,7 +3368,7 @@ static bool TestGameCombatRewardsAndRelics(std::string& reason) {
 
     // 5. ShadowCloak: 구르기 무적 회피 시 패링 카운터 버프 획득
     world.Reset();
-    world.GrantRelic(game::RelicId::ShadowCloak);
+    world.GrantRelic("ShadowCloak");
     world.SetPlayerPosition(10.0f, 5.5f);
     world.Step({1.0f, 0.0f});
     world.SetPlayerPosition(10.0f, 5.5f);
@@ -3382,7 +3382,8 @@ static bool TestGameCombatRewardsAndRelics(std::string& reason) {
 
     // 6. CrushingGauntlet: 벽꿍 추가 피해 2
     world.Reset();
-    world.GrantRelic(game::RelicId::CrushingGauntlet);
+    world.GrantRelic("CrushingGauntlet");
+    world.Step({});
     world.SetPlayerPosition(17.5f, 5.5f);
     world.Step({1.0f, 0.0f});
     world.SetPlayerPosition(17.5f, 5.5f);
@@ -3554,7 +3555,7 @@ static bool TestGameModeScript(std::string& reason) {
     world.SetGameMode("CustomMode");
     world.NewRun(1);
     world.Step({});
-    if (world.PlayerState().maxHp != 7 || world.PlayerState().attackDamage != 3 || !world.HasRelic(game::RelicId::KeenEdge)) {
+    if (world.PlayerState().maxHp != 7 || world.PlayerState().attackDamage != 3 || !world.HasRelic("KeenEdge")) {
         reason = "CustomMode 초기 플레이어 스탯/유물 적용 실패";
         return false;
     }
@@ -3578,6 +3579,79 @@ static bool TestGameModeScript(std::string& reason) {
     }
     if (!foundModeLog) {
         reason = "CustomMode EnemyDied 이벤트 미전달";
+        return false;
+    }
+    return true;
+}
+
+static bool TestGameCombatConfigAndSkill(std::string& reason) {
+    game::World world;
+    std::string err;
+    if (!world.LoadRooms(std::filesystem::path(LOOM_GAME_DIR) / "Rooms", err)) {
+        reason = "LoadRooms 실패: " + err;
+        return false;
+    }
+    if (!world.LoadData(std::filesystem::path(LOOM_GAME_DIR) / "Data", err)) {
+        reason = "LoadData 실패: " + err;
+        return false;
+    }
+    if (!world.LoadScripts(std::filesystem::path(LOOM_GAME_DIR) / "Scripts", err)) {
+        reason = "LoadScripts 실패: " + err;
+        return false;
+    }
+
+    // 잘못된 combat.json 은 거부되고 기존 값이 유지되어야 한다
+    std::array<game::GameDataUnit, 1> badCombat = {{
+        {"combat.json", R"({"player":{"maxHp":-3}})"},
+    }};
+    if (world.LoadDataUnits(badCombat, err)) {
+        reason = "음수 maxHp combat.json 이 통과됨";
+        return false;
+    }
+    if (world.Combat().playerMaxHp != 5) {
+        reason = "실패한 combat.json 뒤 기본 값이 유실됨";
+        return false;
+    }
+
+    // 커스텀 combat.json 적용 확인
+    std::array<game::GameDataUnit, 1> customCombat = {{
+        {"combat.json", R"({"player":{"maxHp":8,"defaultSkill":"WhirlwindSlash"}})"},
+    }};
+    if (!world.LoadDataUnits(customCombat, err)) {
+        reason = "커스텀 combat.json 로드 실패: " + err;
+        return false;
+    }
+    world.NewRun(1);
+    if (world.PlayerState().maxHp != 8 || world.PlayerState().hp != 8) {
+        reason = "커스텀 combat.json maxHp 미적용";
+        return false;
+    }
+
+    // WhirlwindSlash 스킬 발동 + 쿨타임 확인
+    world.SetPlayerPosition(10.0f, 5.5f);
+    int slimeIdx = world.SpawnEnemy({"Slime", 11.2f, 5.5f, 3, {}});
+    game::Input skillInput{};
+    skillInput.skill = true;
+    world.Step(skillInput);
+    world.Step({});
+    if (world.EnemyState(static_cast<size_t>(slimeIdx)).hp != 1) {
+        reason = "WhirlwindSlash 스킬 피해가 적용되지 않았다";
+        return false;
+    }
+    if (world.PlayerState().skillCooldownTicks <= 0) {
+        reason = "스킬 쿨타임이 설정되지 않았다";
+        return false;
+    }
+    // 쿨타임 중 재발동 불가 확인
+    world.Step(skillInput);
+    world.Step({});
+    if (world.EnemyState(static_cast<size_t>(slimeIdx)).hp != 1) {
+        reason = "쿨타임 중 스킬이 재발동되었다";
+        return false;
+    }
+    // DashStrike 교체 확인
+    if (!world.EquipSkill("DashStrike") || world.PlayerState().equippedSkillId != "DashStrike") {
+        reason = "DashStrike 스킬 교체 실패";
         return false;
     }
     return true;
@@ -3657,7 +3731,7 @@ static bool TestGameRunLifecycle(std::string& reason) {
         return false;
     }
     world.NewRun(1);
-    world.GrantRelic(game::RelicId::KeenEdge);
+    world.GrantRelic("KeenEdge");
     world.SetPlayerPosition(10.0f, 5.5f);
     world.SetPlayerHp(1);
     world.SpawnProjectile({game::ProjectileFaction::Enemy, game::ProjectileKind::Arrow, 10.2f, 5.5f, -1.0f, 0.0f,
@@ -5447,6 +5521,13 @@ script S {
         passed++;
     } else {
         std::printf("FAIL   Game/game_mode_script (%s)\n", gameReason.c_str());
+        failed++;
+    }
+    if (TestGameCombatConfigAndSkill(gameReason)) {
+        std::printf("PASS   Game/combat_config_and_skill\n");
+        passed++;
+    } else {
+        std::printf("FAIL   Game/combat_config_and_skill (%s)\n", gameReason.c_str());
         failed++;
     }
     std::printf("\n%d 통과, %d 실패\n", passed, failed);

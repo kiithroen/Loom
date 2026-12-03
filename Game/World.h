@@ -118,6 +118,7 @@ struct Input {
     bool guard = false;
     bool guardPressed = false;
     bool roll = false;
+    bool skill = false;
 };
 
 struct Player {
@@ -161,17 +162,28 @@ struct Player {
     int guardBreakTicks = 0;
     int parryCounterTicks = 0;
 
+    std::string equippedSkillId;
+    int skillCooldownTicks = 0;
+    int skillMaxCooldownTicks = 0;
+    int skillVisualTicks = 0;
+
+    bool flagSpikeImmune = false;
+    int modEnemySpikeDamageBonus = 0;
+    float modKnockbackScaleBonus = 0.0f;
+    int modWallSlamDamageBonus = 0;
+
+    int rollDurationTicks = kRollDurationTicks;
+    int rollIFrameTicks = kRollIFrameTicks;
+
     bool IsRolling() const { return rollTicks > 0; }
-    bool IsRollInvuln() const { return rollTicks > (kRollDurationTicks - kRollIFrameTicks); }
+    bool IsRollInvuln() const { return rollTicks > (rollDurationTicks - rollIFrameTicks); }
 };
 
-enum class EnemyKind : uint8_t { Generic, Slime, SkeletonArcher, SkeletonKnight, CryptGuardian };
 enum class TelegraphKind : uint8_t { None = 0, Normal = 1, Unparryable = 2 };
 
 struct Enemy {
     int instance = -1;
     std::string defId;
-    EnemyKind kind = EnemyKind::Generic;
     bool isBoss = false;
     int phase = 1;
     float x = 11.5f;
@@ -272,7 +284,7 @@ struct RelicPedestal {
     int roomIndex = -1;
     int tx = 0;
     int ty = 0;
-    RelicId relic = RelicId::None;
+    std::string relicId;
     bool taken = false;
 };
 
@@ -334,14 +346,16 @@ public:
     const DungeonRoom& CurrentRoom() const { return floor_.rooms.at(static_cast<size_t>(currentRoomIndex_)); }
     int CurrentRoomIndex() const { return currentRoomIndex_; }
     const RoomTransition& Transition() const { return transition_; }
-    const std::array<int, kMaxRelicSlots>& Relics() const { return relicSlots_; }
+    const std::array<std::string, kMaxRelicSlots>& Relics() const { return relicSlots_; }
     RunState State() const { return runState_; }
     bool CanRestartByAction() const {
         return runState_ != RunState::Playing && runEndTicks_ >= kRunEndRestartDelayTicks;
     }
-    bool GrantRelic(RelicId relic);
-    bool HasRelic(RelicId relic) const;
+    bool GrantRelic(std::string_view relicId);
+    bool HasRelic(std::string_view relicId) const;
     int RelicCount() const;
+    bool EquipSkill(std::string_view skillId);
+    const CombatConfig& Combat() const { return data_.combat; }
     const std::vector<RelicPedestal>& Pedestals() const { return pedestals_; }
     const std::vector<HeartPickup>& HeartPickups() const { return heartPickups_; }
     const RelicPedestal* PedestalAt(int roomIndex, int tx, int ty) const;
@@ -379,6 +393,7 @@ private:
     void ApplyCurrentRoomSpawn();
     void SpawnGameMode();
     void NotifyGameMode(std::string_view eventName);
+    void NotifyRelics(std::string_view eventName, std::span<const loom::Value> args = {});
     void EnterCurrentRoom();
     void ClearEnemies();
     void UpdateSpikeTraps();
@@ -416,12 +431,14 @@ private:
     GameData data_ = GameData::BuiltinDefaults();
     std::string gameModeScript_ = "StandardMode";
     int gameModeInstance_ = -1;
+    std::vector<int> relicInstances_;
+    int skillInstance_ = -1;
     RoomTemplateSet roomTemplates_;
     DungeonFloor floor_;
     uint64_t seed_ = 1;
     int currentRoomIndex_ = 0;
     RoomTransition transition_{};
-    std::array<int, kMaxRelicSlots> relicSlots_{};
+    std::array<std::string, kMaxRelicSlots> relicSlots_{};
     RunState runState_ = RunState::Playing;
     int runEndTicks_ = 0;
     std::vector<RelicPedestal> pedestals_;
@@ -441,6 +458,7 @@ private:
     bool bufferedAttack_ = false;
     bool bufferedGuardPress_ = false;
     bool bufferedRoll_ = false;
+    bool bufferedSkill_ = false;
     int64_t tick_ = 0;
     std::vector<std::string> logs_;
     std::vector<SfxId> sfxEvents_;
