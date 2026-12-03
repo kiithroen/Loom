@@ -562,17 +562,29 @@ TrackState Track::Resume(const Host& host, StringPool& strings) {
                 }
                 break;
             }
-            case Op::Unwatch: watches_.pop_back(); break;
+            // UNWATCH·UNDEFER 는 이 함수에서 건 것만 푼다. 컴파일러는 늘 짝을 맞춰 내지만, 조작된 바이트코드가
+            // 빈 목록을 꺼내거나 부른 쪽이 건 것을 건드리지 못하게 한다
+            case Op::Unwatch:
+                if (!watches_.empty() && watches_.back().depth == frames_.size()) {
+                    watches_.pop_back();
+                }
+                break;
             case Op::Defer: defers_.push_back({frames_.size(), static_cast<int>(GetBx(i)), a}); break;
-            case Op::Undefer:
+            case Op::Undefer: {
+                size_t count = 0;
+                while (count < static_cast<size_t>(a) && count < defers_.size() &&
+                       defers_[defers_.size() - 1 - count].depth == frames_.size()) {
+                    count++;
+                }
                 frames_.back().pc = pc;
-                if (!RunDefers(static_cast<size_t>(a), pc, host, strings)) {
+                if (!RunDefers(count, pc, host, strings)) {
                     return state_;
                 }
                 if (OwnerGone()) {
                     return Abandon(pc, host, strings);
                 }
                 break;
+            }
             // 켜져 있으면 지나간다. 아니면 멈추고, 스케줄러가 돌 트랙을 고를 때 시그널이 켜졌는지 본다
             case Op::WaitSignal:
                 if ((*owner_.signals)[GetBx(i)]) {

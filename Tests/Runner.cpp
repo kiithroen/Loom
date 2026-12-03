@@ -2888,6 +2888,66 @@ script Boss {
     return true;
 }
 
+// 짝이 맞지 않는 UNWATCH·UNDEFER 를 넣은 바이트코드도 VM 을 망가뜨리지 않는다.
+// 빈 목록에서 꺼내지 않고, 불린 함수가 부른 쪽이 건 watch·defer 를 풀지 않는다
+static bool TestUnbalancedUnwatchUndefer(std::string& reason) {
+    loom::Host host;
+    loom::AddStandardLibrary(host);
+    std::vector<std::string> log;
+    host.Bind("Record", [&log](std::string_view s) { log.emplace_back(s); });
+    const char* src = R"(
+void F() {
+    Record("f");
+}
+bool stop = false;
+{
+    defer Record("defer");
+    watch (stop) {
+        F();
+        Record("body");
+    }
+}
+)";
+    loom::StringPool strings;
+    loom::CompileResult res = loom::CompileSource(src, strings, host);
+    if (!res.module) {
+        reason = "컴파일 실패";
+        return false;
+    }
+    // 앞에 끼워 넣는다. 점프는 상대 거리라 그대로 맞는다(맨 앞으로 돌아오는 점프가 없다)
+    auto prepend = [](loom::Proto& fn, std::initializer_list<loom::Instruction> code) {
+        fn.code.insert(fn.code.begin(), code);
+        fn.positions.insert(fn.positions.begin(), code.size(), fn.positions[0]);
+    };
+    loom::Proto* f = nullptr;
+    for (auto& fn : res.module->functions) {
+        if (fn->name == "F") {
+            f = fn.get();
+        }
+    }
+    if (!f) {
+        reason = "함수 F 를 찾지 못했다";
+        return false;
+    }
+    prepend(*res.module->functions[0],
+            {loom::EncodeABC(loom::Op::Unwatch, 0, 0, 0), loom::EncodeABC(loom::Op::Undefer, 3, 0, 0)});
+    prepend(*f, {loom::EncodeABC(loom::Op::Unwatch, 0, 0, 0), loom::EncodeABC(loom::Op::Undefer, 5, 0, 0)});
+    loom::Track track(*res.module, 0);
+    if (track.Resume(host, strings) != loom::TrackState::Finished) {
+        reason = "끝까지 돌지 않았다: " + track.Error().message;
+        return false;
+    }
+    const std::vector<std::string> expected = {"f", "body", "defer"};
+    if (log != expected) {
+        reason = "순서가 다르다:";
+        for (const std::string& s : log) {
+            reason += " " + s;
+        }
+        return false;
+    }
+    return true;
+}
+
 bool TestFieldAccess(std::string& reason) {
     loom::Host host;
     loom::AddStandardLibrary(host);
@@ -4056,6 +4116,14 @@ script S {
         passed++;
     } else {
         std::printf("FAIL   Api/bytecode_validation (%s)\n", validationReason.c_str());
+        failed++;
+    }
+    std::string unbalancedReason;
+    if (TestUnbalancedUnwatchUndefer(unbalancedReason)) {
+        std::printf("PASS   Vm/unbalanced_unwatch_undefer\n");
+        passed++;
+    } else {
+        std::printf("FAIL   Vm/unbalanced_unwatch_undefer (%s)\n", unbalancedReason.c_str());
         failed++;
     }
     if (TestHostTypeTraits(apiReason)) {
