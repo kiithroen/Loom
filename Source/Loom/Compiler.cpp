@@ -6,7 +6,6 @@
 #include <cmath>
 #include <deque>
 #include <format>
-#include <stdexcept>
 #include <optional>
 #include <span>
 #include <string_view>
@@ -670,6 +669,8 @@ public:
         return std::move(proto_);
     }
 
+    void ClearFailed() { failed_ = false; }
+
     std::string_view TypeName(Type type) const {
         if (type.Is(StaticType::Enum) && type.index >= 0 && type.index < static_cast<int>(module_.enums.size())) {
             return module_.enums[type.index].name;
@@ -1318,29 +1319,6 @@ private:
             }
         }
         return nullptr;
-    }
-
-    struct RecordArrayAccess {
-        const ConstArrayInfo* array = nullptr;
-        const RecordInfo* record = nullptr;
-        const Expr* index = nullptr;
-    };
-
-    std::optional<RecordArrayAccess> ResolveRecordArrayAccess(const Expr& memberExpr) const {
-        if (memberExpr.kind != ExprKind::Member || !memberExpr.left || memberExpr.left->kind != ExprKind::Index) {
-            return std::nullopt;
-        }
-        const Expr& idxExpr = *memberExpr.left;
-        if (!idxExpr.left || idxExpr.left->kind != ExprKind::Name) {
-            return std::nullopt;
-        }
-        const ConstArrayInfo* arr = FindConstArray(idxExpr.left->token.text);
-        // 선언이 잘못된 레코드 배열(invalid)도 여기서 잡는다. 일반 첨자 경로로 빠지면 2차 오류가 난다
-        if (!arr || (arr->recordIndex < 0 && !arr->invalid)) {
-            return std::nullopt;
-        }
-        const RecordInfo* record = arr->recordIndex >= 0 ? &module_.records[arr->recordIndex] : nullptr;
-        return RecordArrayAccess{arr, record, idxExpr.right.get()};
     }
 
     const EnumInfo* FindEnumVisible(std::string_view name) const {
@@ -3413,8 +3391,10 @@ static void CollectScript(ModuleContext& context, const Stmt& decl, std::span<co
             Compiler tc(context, nullptr);
             std::vector<Type> params;
             for (const Param& param : member->params) {
+                tc.ClearFailed();
                 params.push_back(tc.ResolveType(param.type));
             }
+            tc.ClearFailed();
             Type retType = tc.ResolveType(member->token, true);
             context.functions.push_back({name.text, static_cast<int>(context.functions.size()) + 1, std::move(params),
                                          retType, member->token.kind == TokenKind::KwVoid,
@@ -3657,9 +3637,11 @@ CompileResult CompileProgramWithFiles(const std::vector<StmtPtr>& program, std::
         Compiler tc(context, nullptr);
         std::vector<Type> params;
         for (const Param& param : stmt->params) {
+            tc.ClearFailed();
             params.push_back(tc.ResolveType(param.type));
         }
         bool isVoid = stmt->token.kind == TokenKind::KwVoid;
+        tc.ClearFailed();
         Type retType = tc.ResolveType(stmt->token, true);
         context.functions.push_back({name.text, static_cast<int>(context.functions.size()) + 1, std::move(params),
                                      retType, isVoid, stmt.get()});

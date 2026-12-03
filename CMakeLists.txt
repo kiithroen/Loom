@@ -3,6 +3,7 @@ project(Loom LANGUAGES CXX)
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
+set(CMAKE_CXX_EXTENSIONS OFF)
 
 if(ANDROID)
     set(CMAKE_POSITION_INDEPENDENT_CODE ON)
@@ -16,12 +17,21 @@ endif()
 option(LOOM_BUILD_CLI "Build loom CLI" ${_loom_desktop_default})
 option(LOOM_BUILD_GAME "Build sample game" ${PROJECT_IS_TOP_LEVEL})
 option(LOOM_BUILD_TESTS "Build golden tests" ${_loom_desktop_default})
+option(LOOM_ENABLE_SANITIZERS "Enable ASan/UBSan in Debug builds" OFF)
 
+add_library(loom_project_options INTERFACE)
 if(MSVC)
     # 소스와 문자열이 UTF-8 이다(한국어 오류 메시지)
-    add_compile_options(/utf-8 /W4 /permissive-)
+    target_compile_options(loom_project_options INTERFACE /utf-8 /W4 /permissive-)
+    if(LOOM_ENABLE_SANITIZERS)
+        target_compile_options(loom_project_options INTERFACE $<$<CONFIG:Debug>:/fsanitize=address>)
+    endif()
 else()
-    add_compile_options(-Wall -Wextra)
+    target_compile_options(loom_project_options INTERFACE -Wall -Wextra -Wpedantic)
+    if(LOOM_ENABLE_SANITIZERS AND NOT EMSCRIPTEN)
+        target_compile_options(loom_project_options INTERFACE $<$<CONFIG:Debug>:-fsanitize=address,undefined -fno-omit-frame-pointer>)
+        target_link_options(loom_project_options INTERFACE $<$<CONFIG:Debug>:-fsanitize=address,undefined>)
+    endif()
 endif()
 
 # 언어 본체. 외부 의존성이 없다
@@ -42,20 +52,22 @@ add_library(loom_core STATIC
     Source/Loom/Host.cpp
     Source/Loom/StdLib.cpp
 )
+target_compile_features(loom_core PUBLIC cxx_std_20)
 target_include_directories(loom_core PUBLIC Include PRIVATE Source)
+target_link_libraries(loom_core PRIVATE loom_project_options)
 add_library(Loom::Core ALIAS loom_core)
 
 if(LOOM_BUILD_CLI OR LOOM_BUILD_TESTS)
     # CLI·테스트용 디버그/덤프 유틸리티
     add_library(loom_debug STATIC Source/Loom/Debug.cpp)
-    target_link_libraries(loom_debug PUBLIC loom_core)
+    target_link_libraries(loom_debug PUBLIC loom_core PRIVATE loom_project_options)
     target_include_directories(loom_debug PUBLIC Source)
 endif()
 
 if(LOOM_BUILD_CLI)
     # loom.exe — 단계마다 하위 명령이 는다(tokens, ast, dis, run)
     add_executable(loom_cli Source/Cli/Main.cpp)
-    target_link_libraries(loom_cli PRIVATE loom_core loom_debug)
+    target_link_libraries(loom_cli PRIVATE loom_core loom_debug loom_project_options)
     set_target_properties(loom_cli PROPERTIES OUTPUT_NAME loom)
 endif()
 
@@ -63,12 +75,12 @@ if(LOOM_BUILD_GAME OR LOOM_BUILD_TESTS)
     # 2계층: 헤드리스 공통 런타임
     add_library(loom_runtime STATIC Source/Framework/ScriptRuntime.cpp)
     target_include_directories(loom_runtime PUBLIC Include)
-    target_link_libraries(loom_runtime PUBLIC loom_core)
+    target_link_libraries(loom_runtime PUBLIC loom_core PRIVATE loom_project_options)
 
     # 헤드리스 게임 시뮬레이션. raylib 창과 테스트 러너가 같이 쓴다
     add_library(loom_game_sim STATIC Game/Dungeon.cpp Game/World.cpp)
     target_include_directories(loom_game_sim PUBLIC Game)
-    target_link_libraries(loom_game_sim PUBLIC loom_runtime)
+    target_link_libraries(loom_game_sim PUBLIC loom_runtime PRIVATE loom_project_options)
 endif()
 
 if(LOOM_BUILD_GAME)
@@ -91,38 +103,38 @@ if(LOOM_BUILD_GAME)
     # 2계층: raylib 플랫폼 셸
     add_library(loom_platform STATIC Source/Framework/App.cpp)
     target_include_directories(loom_platform PUBLIC Include)
-    target_link_libraries(loom_platform PUBLIC loom_runtime raylib)
+    target_link_libraries(loom_platform PUBLIC loom_runtime raylib PRIVATE loom_project_options)
 
     # 샘플 게임 실행 파일 / 공유 라이브러리
     if(ANDROID)
         add_library(loom_game SHARED Game/Main.cpp Game/Art.cpp)
-        target_link_libraries(loom_game PRIVATE loom_game_sim loom_platform)
+        target_link_libraries(loom_game PRIVATE loom_game_sim loom_platform loom_project_options)
         target_link_options(loom_game PRIVATE "-Wl,-u,ANativeActivity_onCreate")
     elseif(EMSCRIPTEN)
         add_executable(loom_game Game/Main.cpp Game/Art.cpp)
-        target_link_libraries(loom_game PRIVATE loom_game_sim loom_platform)
+        target_link_libraries(loom_game PRIVATE loom_game_sim loom_platform loom_project_options)
         set_target_properties(loom_game PROPERTIES SUFFIX ".html")
         target_link_options(loom_game PRIVATE
             "-sALLOW_MEMORY_GROWTH=1"
-            "--shell-file" "${CMAKE_SOURCE_DIR}/Web/shell.html"
-            "--preload-file" "${CMAKE_SOURCE_DIR}/Game/Scripts@/Scripts"
-            "--preload-file" "${CMAKE_SOURCE_DIR}/Game/Rooms@/Rooms"
-            "--preload-file" "${CMAKE_SOURCE_DIR}/Game/Assets@/Assets"
+            "--shell-file" "${CMAKE_CURRENT_SOURCE_DIR}/Web/shell.html"
+            "--preload-file" "${CMAKE_CURRENT_SOURCE_DIR}/Game/Scripts@/Scripts"
+            "--preload-file" "${CMAKE_CURRENT_SOURCE_DIR}/Game/Rooms@/Rooms"
+            "--preload-file" "${CMAKE_CURRENT_SOURCE_DIR}/Game/Assets@/Assets"
         )
     else()
         add_executable(loom_game Game/Main.cpp Game/Art.cpp)
-        target_link_libraries(loom_game PRIVATE loom_game_sim loom_platform)
-        target_compile_definitions(loom_game PRIVATE LOOM_GAME_DIR="${CMAKE_SOURCE_DIR}/Game")
+        target_link_libraries(loom_game PRIVATE loom_game_sim loom_platform loom_project_options)
+        target_compile_definitions(loom_game PRIVATE LOOM_GAME_DIR="${CMAKE_CURRENT_SOURCE_DIR}/Game")
     endif()
 endif()
 
 if(LOOM_BUILD_TESTS)
     # 골든 테스트 러너
     add_executable(loom_tests Tests/Runner.cpp)
-    target_link_libraries(loom_tests PRIVATE loom_core loom_debug loom_game_sim)
+    target_link_libraries(loom_tests PRIVATE loom_core loom_debug loom_game_sim loom_project_options)
     target_compile_definitions(loom_tests PRIVATE
-        LOOM_TESTS_DIR="${CMAKE_SOURCE_DIR}/Tests"
-        LOOM_GAME_DIR="${CMAKE_SOURCE_DIR}/Game"
+        LOOM_TESTS_DIR="${CMAKE_CURRENT_SOURCE_DIR}/Tests"
+        LOOM_GAME_DIR="${CMAKE_CURRENT_SOURCE_DIR}/Game"
     )
 
     enable_testing()
