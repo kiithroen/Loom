@@ -1,0 +1,43 @@
+// 활 플레이어: 바라보는 방향으로 화살을 발사한다
+script PlayerBow : Player
+{
+    state Attack
+    {
+        enter
+        {
+            PlayerSetMoveScale(1.0);
+            PlayerSetLockFacing(true);
+            PlayerBeginAttack(22, 10);
+            FirePlayerProjectile(PlayerPos(), PlayerFacing(), 12.0, PlayerAttackDamage());
+            wait 10;
+            go Idle;
+        }
+
+        on Roll
+        {
+            if (CanPlayerRoll())
+            {
+                _rollBuffer = 0;
+                go Roll;
+            }
+            else
+            {
+                _rollBuffer = 8;
+            }
+        }
+
+        on GuardDown
+        {
+            _guardHeld = true;
+            if (CanPlayerGuardCancel())
+            {
+                _guardBuffer = 0;
+                go Guard;
+            }
+            else
+            {
+                _guardBuffer = 8;
+            }
+        }
+    }
+}

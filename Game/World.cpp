@@ -118,7 +118,6 @@ bool World::ReloadScripts(const std::filesystem::path& dir, std::string& error) 
     gameModeInstance_ = -1;
     relicInstances_.clear();
     skillInstance_ = -1;
-    weaponInstance_ = -1;
     lastAttackHitbox_ = {};
     player_.flagSpikeImmune = false;
     player_.modEnemySpikeDamageBonus = 0;
@@ -138,6 +137,8 @@ bool World::ReloadScripts(const std::filesystem::path& dir, std::string& error) 
         }
     }
     SpawnGameMode();
+    ResetPlayerScheduler();
+    SpawnPlayerScript();
     if (currentRoomIndex_ >= 0 && static_cast<size_t>(currentRoomIndex_) < floor_.rooms.size()) {
         floor_.rooms[static_cast<size_t>(currentRoomIndex_)].doorsLocked = false;
     }
@@ -212,7 +213,7 @@ void World::Reset() {
     }
     relicInstances_.clear();
     skillInstance_ = -1;
-    weaponInstance_ = -1;
+    playerInstance_ = -1;
     lastAttackHitbox_ = {};
     heartPickups_.clear();
     skillPedestals_.clear();
@@ -245,6 +246,7 @@ void World::Reset() {
     std::string err;
     runtime_.ResetScheduler(&err);
     gameModeInstance_ = -1;
+    ResetPlayerScheduler();
     EquipWeapon(data_.combat.defaultWeapon);
     SpawnGameMode();
     EnterCurrentRoom();
@@ -421,19 +423,52 @@ bool World::EquipWeapon(std::string_view weaponId) {
         return false;
     }
     player_.equippedWeaponId = wdef->id;
-    if (auto* sched = runtime_.Scheduler()) {
-        if (weaponInstance_ >= 0 && sched->IsAlive(weaponInstance_)) {
-            sched->Despawn(weaponInstance_);
-        }
-        weaponInstance_ = -1;
-        if (HasScript(wdef->script)) {
-            loom::SpawnResult spawned = sched->SpawnScript(wdef->script, {});
-            if (spawned.Ok()) {
-                weaponInstance_ = spawned.instance;
-            }
+    SpawnPlayerScript();
+    return true;
+}
+
+void World::ResetPlayerScheduler() {
+    if (playerScheduler_) {
+        playerScheduler_->KillAll();
+        playerScheduler_.reset();
+    }
+    playerInstance_ = -1;
+    if (const loom::Module* mod = runtime_.Module()) {
+        playerScheduler_ = loom::Scheduler::Create(*mod, runtime_.Host(), runtime_.Strings());
+        if (playerScheduler_) {
+            playerScheduler_->SetGcThreshold(0);
         }
     }
-    return true;
+}
+
+void World::SpawnPlayerScript() {
+    if (!playerScheduler_) {
+        return;
+    }
+    if (playerInstance_ >= 0 && playerScheduler_->IsAlive(playerInstance_)) {
+        playerScheduler_->Despawn(playerInstance_);
+    }
+    playerInstance_ = -1;
+
+    std::string_view scriptName;
+    if (const WeaponDef* wdef = data_.FindWeapon(player_.equippedWeaponId); wdef && HasScript(wdef->script)) {
+        scriptName = wdef->script;
+    } else if (HasScript("Player")) {
+        scriptName = "Player";
+    }
+    if (scriptName.empty()) {
+        return;
+    }
+    loom::SpawnResult spawned = playerScheduler_->SpawnScript(scriptName, {});
+    if (spawned.Ok()) {
+        playerInstance_ = spawned.instance;
+    }
+}
+
+void World::SendPlayerEvent(std::string_view eventName) {
+    if (playerScheduler_ && playerInstance_ >= 0 && playerScheduler_->IsAlive(playerInstance_)) {
+        playerScheduler_->SendEvent(playerInstance_, eventName, {});
+    }
 }
 
 bool World::GrantRelic(std::string_view relicId) {
@@ -1193,7 +1228,8 @@ void World::Step(const Input& input) {
     }
 
     const Input activeInput = (runState_ == RunState::Dead) ? Input{} : input;
-    bool risingGuardFromInput = (activeInput.guard && !player_.prevGuardInput) || activeInput.guardPressed;
+    const bool prevGuardHeld = player_.prevGuardInput;
+    bool risingGuardFromInput = (activeInput.guard && !prevGuardHeld) || activeInput.guardPressed;
     player_.prevGuardInput = activeInput.guard;
 
     if (hitstopTicks_ > 0) {
@@ -1261,152 +1297,31 @@ void World::Step(const Input& input) {
         if (enemy.spikeInvulnTicks > 0) enemy.spikeInvulnTicks--;
     }
 
-    const bool playerAlive = player_.hp > 0;
-    const bool guardBroken = player_.guardBreakTicks > 0;
     float mx = activeInput.moveX;
     float my = activeInput.moveY;
     float len = std::sqrt(mx * mx + my * my);
 
-    if (attackPressed) {
-        attackBufferTicks_ = kInputBufferTicks;
-    }
-    if (rollPressed) {
-        rollBufferTicks_ = kInputBufferTicks;
-    }
-    if (guardRisingEdge) {
-        guardBufferTicks_ = kInputBufferTicks;
-    }
-
-    const bool wantRoll = rollPressed || rollBufferTicks_ > 0;
-    if (playerAlive && !guardBroken && wantRoll && !player_.IsRolling() && player_.rollCooldownTicks == 0 &&
-        player_.knockbackTicks == 0) {
-        rollBufferTicks_ = 0;
-        player_.attackVisualTicks = 0;
-        player_.attackLungeTicks = 0;
-        float rdx = mx;
-        float rdy = my;
-        if (len > 1e-4f) {
-            rdx /= len;
-            rdy /= len;
-            player_.facing = SnapFacing(rdx, rdy);
-        } else {
-            auto [fx, fy] = DirectionDelta(player_.facing);
-            rdx = static_cast<float>(fx);
-            rdy = static_cast<float>(fy);
+    if (playerScheduler_ && playerInstance_ >= 0 && playerScheduler_->IsAlive(playerInstance_)) {
+        currentInput_ = activeInput;
+        if (rollPressed) {
+            SendPlayerEvent("Roll");
         }
-        player_.rollDirX = rdx;
-        player_.rollDirY = rdy;
-        player_.rollTicks = kRollDurationTicks;
-        player_.rollDodgeTriggered = false;
-        player_.guarding = false;
-        player_.parryTicks = 0;
-        EmitSfx(SfxId::Roll);
-    }
-
-    if (skillPressed && playerAlive && !guardBroken && !player_.IsRolling() && player_.skillCooldownTicks == 0) {
-        if (const SkillDef* sdef = data_.FindSkill(player_.equippedSkillId); sdef && HasScript(sdef->script)) {
-            if (auto* sched = runtime_.Scheduler()) {
-                if (skillInstance_ >= 0 && sched->IsAlive(skillInstance_)) {
-                    sched->Despawn(skillInstance_);
-                }
-                loom::SpawnResult spawned = sched->SpawnScript(sdef->script, {});
-                if (spawned.Ok()) {
-                    skillInstance_ = spawned.instance;
-                }
-                float skillScale = std::max(0.3f, 1.0f + player_.modSkillCooldownScale);
-                player_.skillCooldownTicks =
-                    std::max(1, static_cast<int>(std::lround(static_cast<float>(sdef->cooldownTicks) * skillScale)));
-                player_.skillMaxCooldownTicks = sdef->cooldownTicks;
-            }
+        if (skillPressed) {
+            SendPlayerEvent("Skill");
         }
-    }
-
-    const bool wantAttack = attackPressed || attackBufferTicks_ > 0;
-    const bool startedAttackThisTick =
-        playerAlive && !guardBroken && !player_.IsRolling() && wantAttack && player_.attackCooldownTicks == 0;
-    if (startedAttackThisTick) {
-        attackBufferTicks_ = 0;
-    }
-    const bool wasGuarding = player_.guarding;
-
-    const bool wantGuardEdge = guardRisingEdge || (guardBufferTicks_ > 0 && activeInput.guard);
-    if (playerAlive && !guardBroken && !player_.IsRolling() && !startedAttackThisTick &&
-        player_.attackVisualTicks <= 5) {
-        if (wantGuardEdge) {
-            guardBufferTicks_ = 0;
-            player_.attackVisualTicks = 0;
-            player_.attackLungeTicks = 0;
-            player_.parryTicks = ParryWindowForDecay(player_.parryDecayCount) + player_.parryWindowBonusTicks;
-            player_.parryDecayCount = std::min(player_.parryDecayCount + 1, kMaxParryDecayCount);
-            player_.parryRecoveryTicks = kParryRecoveryTicks;
+        if (attackPressed) {
+            SendPlayerEvent("Attack");
         }
-        player_.guarding = activeInput.guard;
+        if (risingGuardFromInput) {
+            SendPlayerEvent("GuardDown");
+        }
+        if (!activeInput.guard && prevGuardHeld) {
+            SendPlayerEvent("GuardUp");
+        }
+        playerScheduler_->Tick();
+        StepPlayerPhysics(activeInput, mx, my, len);
     } else {
-        player_.guarding = false;
-        if (startedAttackThisTick || player_.IsRolling() || guardBroken) {
-            player_.parryTicks = 0;
-        }
-    }
-
-    if (player_.guarding) {
-        if (player_.guardStamina < player_.maxGuardStamina) {
-            player_.guardStaminaRegenTicks = kGuardStaminaRegenDelayTicks;
-        }
-    } else if (!guardBroken && player_.guardStamina < player_.maxGuardStamina) {
-        if (player_.guardStaminaRegenTicks > 0) {
-            player_.guardStaminaRegenTicks--;
-        }
-        if (player_.guardStaminaRegenTicks == 0) {
-            player_.guardStamina++;
-            if (player_.guardStamina < player_.maxGuardStamina) {
-                player_.guardStaminaRegenTicks = kGuardStaminaRegenDelayTicks;
-            }
-        }
-    }
-
-    // 1. 플레이어 이동 및 4방향 바라보기 스냅 (구르기·가드 유지·베기 중에는 바라보기 고정)
-    if (playerAlive) {
-        if (player_.IsRolling()) {
-            float rollSpeed = player_.speed * (player_.IsRollInvuln() ? kRollSpeedScale : kRollRecoverySpeedScale);
-            TryMove(player_.x, player_.y, player_.radius, player_.rollDirX * rollSpeed * kDt,
-                    player_.rollDirY * rollSpeed * kDt);
-            player_.rollTicks--;
-            if (player_.rollTicks == 0) {
-                float rollScale = std::max(0.3f, 1.0f + player_.modRollCooldownScale);
-                player_.rollCooldownTicks =
-                    std::max(1, static_cast<int>(std::lround(static_cast<float>(kRollCooldownTicks) * rollScale)));
-            }
-        } else {
-            const bool lockFacing = (!startedAttackThisTick && player_.attackVisualTicks > 0) ||
-                                    (player_.guarding && wasGuarding && !guardRisingEdge);
-            if (!lockFacing && len > 1e-4f) {
-                player_.facing = SnapFacing(mx, my);
-            }
-            if (player_.knockbackTicks > 0) {
-                player_.attackLungeTicks = 0;
-                StepKnockback(player_.x, player_.y, player_.radius, player_.knockbackVx, player_.knockbackVy,
-                              player_.knockbackTicks);
-            } else if (player_.attackLungeTicks > 0) {
-                TryMove(player_.x, player_.y, player_.radius, player_.attackLungeVx * kDt,
-                        player_.attackLungeVy * kDt);
-                player_.attackLungeTicks--;
-            } else if (!guardBroken && len > 1e-4f) {
-                if (len > 1.0f) {
-                    mx /= len;
-                    my /= len;
-                }
-                float moveSpeed = player_.speed * (player_.guarding ? kGuardMoveSpeedScale : 1.0f);
-                TileKind underPlayer = CurrentRoom().TileAt(static_cast<int>(std::floor(player_.x)),
-                                                              static_cast<int>(std::floor(player_.y)));
-                if (underPlayer == TileKind::Water && !player_.flagWaterImmune) {
-                    moveSpeed *= 0.55f;
-                }
-                TryMove(player_.x, player_.y, player_.radius, mx * moveSpeed * kDt, my * moveSpeed * kDt);
-            }
-        }
-    } else if (player_.knockbackTicks > 0) {
-        StepKnockback(player_.x, player_.y, player_.radius, player_.knockbackVx, player_.knockbackVy,
-                      player_.knockbackTicks);
+        StepPlayerLegacy(activeInput, attackPressed, guardRisingEdge, rollPressed, skillPressed, mx, my, len);
     }
 
     // 2. 열린 문 진입 시 슬라이드 방 전환 시작
@@ -1414,13 +1329,6 @@ void World::Step(const Input& input) {
     if (transition_.active) {
         tick_++;
         return;
-    }
-
-    // 3. 유물/스킬 받침대 줍기, 계단 이동 또는 플레이어 근접 베기·풀피 검기
-    if (startedAttackThisTick) {
-        if (!TryPickupNearbyRelic() && !TryPickupNearbySkill() && !TryPickupNearbyWeapon() && !TryUseStairs()) {
-            PerformPlayerAttack();
-        }
     }
 
     // 4. 투사체 이동 및 충돌/반사 처리
@@ -1562,6 +1470,7 @@ void World::Step(const Input& input) {
     if (player_.hp <= 0 && runState_ == RunState::Playing) {
         runState_ = RunState::Dead;
         runEndTicks_ = 0;
+        SendPlayerEvent("Died");
         logs_.push_back("You died.");
         if (logs_.size() > 8) {
             logs_.erase(logs_.begin());
@@ -1664,6 +1573,221 @@ std::string_view World::EnemyStateName(size_t index) const {
         return "-";
     }
     return sched->StateNameOf(enemies_[index].instance);
+}
+
+std::string_view World::PlayerStateName() const {
+    if (!playerScheduler_ || playerInstance_ < 0 || !playerScheduler_->IsAlive(playerInstance_)) {
+        return "-";
+    }
+    return playerScheduler_->StateNameOf(playerInstance_);
+}
+
+std::string_view World::PlayerScriptName() const {
+    if (!playerScheduler_ || playerInstance_ < 0 || !playerScheduler_->IsAlive(playerInstance_)) {
+        return "-";
+    }
+    return playerScheduler_->ScriptNameOf(playerInstance_);
+}
+
+void World::StepPlayerPhysics(const Input& /*activeInput*/, float mx, float my, float len) {
+    const bool playerAlive = player_.hp > 0;
+    const bool guardBroken = player_.guardBreakTicks > 0;
+    if (playerAlive) {
+        if (player_.IsRolling()) {
+            float rollSpeed = player_.speed * (player_.IsRollInvuln() ? kRollSpeedScale : kRollRecoverySpeedScale);
+            TryMove(player_.x, player_.y, player_.radius, player_.rollDirX * rollSpeed * kDt,
+                    player_.rollDirY * rollSpeed * kDt);
+            player_.rollTicks--;
+            if (player_.rollTicks == 0) {
+                float rollScale = std::max(0.3f, 1.0f + player_.modRollCooldownScale);
+                player_.rollCooldownTicks =
+                    std::max(1, static_cast<int>(std::lround(static_cast<float>(kRollCooldownTicks) * rollScale)));
+            }
+        } else {
+            const bool lockFacing = player_.scriptLockFacing && !player_.guardJustStarted;
+            player_.guardJustStarted = false;
+            if (!lockFacing && len > 1e-4f) {
+                player_.facing = SnapFacing(mx, my);
+            }
+            if (player_.knockbackTicks > 0) {
+                player_.attackLungeTicks = 0;
+                StepKnockback(player_.x, player_.y, player_.radius, player_.knockbackVx, player_.knockbackVy,
+                              player_.knockbackTicks);
+            } else if (player_.attackLungeTicks > 0) {
+                TryMove(player_.x, player_.y, player_.radius, player_.attackLungeVx * kDt,
+                        player_.attackLungeVy * kDt);
+                player_.attackLungeTicks--;
+            } else if (!guardBroken && player_.scriptMoveScale > 0.0f && len > 1e-4f) {
+                if (len > 1.0f) {
+                    mx /= len;
+                    my /= len;
+                }
+                float moveSpeed = player_.speed * player_.scriptMoveScale;
+                TileKind underPlayer = CurrentRoom().TileAt(static_cast<int>(std::floor(player_.x)),
+                                                              static_cast<int>(std::floor(player_.y)));
+                if (underPlayer == TileKind::Water && !player_.flagWaterImmune) {
+                    moveSpeed *= 0.55f;
+                }
+                TryMove(player_.x, player_.y, player_.radius, mx * moveSpeed * kDt, my * moveSpeed * kDt);
+            }
+        }
+    } else if (player_.knockbackTicks > 0) {
+        StepKnockback(player_.x, player_.y, player_.radius, player_.knockbackVx, player_.knockbackVy,
+                      player_.knockbackTicks);
+    }
+}
+
+void World::StepPlayerLegacy(const Input& activeInput, bool attackPressed, bool guardRisingEdge, bool rollPressed,
+                             bool skillPressed, float mx, float my, float len) {
+    const bool playerAlive = player_.hp > 0;
+    const bool guardBroken = player_.guardBreakTicks > 0;
+
+    if (attackPressed) {
+        attackBufferTicks_ = kInputBufferTicks;
+    }
+    if (rollPressed) {
+        rollBufferTicks_ = kInputBufferTicks;
+    }
+    if (guardRisingEdge) {
+        guardBufferTicks_ = kInputBufferTicks;
+    }
+
+    const bool wantRoll = rollPressed || rollBufferTicks_ > 0;
+    if (playerAlive && !guardBroken && wantRoll && !player_.IsRolling() && player_.rollCooldownTicks == 0 &&
+        player_.knockbackTicks == 0) {
+        rollBufferTicks_ = 0;
+        player_.attackVisualTicks = 0;
+        player_.attackLungeTicks = 0;
+        float rdx = mx;
+        float rdy = my;
+        if (len > 1e-4f) {
+            rdx /= len;
+            rdy /= len;
+            player_.facing = SnapFacing(rdx, rdy);
+        } else {
+            auto [fx, fy] = DirectionDelta(player_.facing);
+            rdx = static_cast<float>(fx);
+            rdy = static_cast<float>(fy);
+        }
+        player_.rollDirX = rdx;
+        player_.rollDirY = rdy;
+        player_.rollTicks = kRollDurationTicks;
+        player_.rollDodgeTriggered = false;
+        player_.guarding = false;
+        player_.parryTicks = 0;
+        EmitSfx(SfxId::Roll);
+    }
+
+    if (skillPressed && playerAlive && !guardBroken && !player_.IsRolling() && player_.skillCooldownTicks == 0) {
+        if (const SkillDef* sdef = data_.FindSkill(player_.equippedSkillId); sdef && HasScript(sdef->script)) {
+            if (auto* sched = runtime_.Scheduler()) {
+                if (skillInstance_ >= 0 && sched->IsAlive(skillInstance_)) {
+                    sched->Despawn(skillInstance_);
+                }
+                loom::SpawnResult spawned = sched->SpawnScript(sdef->script, {});
+                if (spawned.Ok()) {
+                    skillInstance_ = spawned.instance;
+                }
+                float skillScale = std::max(0.3f, 1.0f + player_.modSkillCooldownScale);
+                player_.skillCooldownTicks =
+                    std::max(1, static_cast<int>(std::lround(static_cast<float>(sdef->cooldownTicks) * skillScale)));
+                player_.skillMaxCooldownTicks = sdef->cooldownTicks;
+            }
+        }
+    }
+
+    const bool wantAttack = attackPressed || attackBufferTicks_ > 0;
+    const bool startedAttackThisTick =
+        playerAlive && !guardBroken && !player_.IsRolling() && wantAttack && player_.attackCooldownTicks == 0;
+    if (startedAttackThisTick) {
+        attackBufferTicks_ = 0;
+    }
+    const bool wasGuarding = player_.guarding;
+
+    const bool wantGuardEdge = guardRisingEdge || (guardBufferTicks_ > 0 && activeInput.guard);
+    if (playerAlive && !guardBroken && !player_.IsRolling() && !startedAttackThisTick &&
+        player_.attackVisualTicks <= 5) {
+        if (wantGuardEdge) {
+            guardBufferTicks_ = 0;
+            player_.attackVisualTicks = 0;
+            player_.attackLungeTicks = 0;
+            player_.parryTicks = ParryWindowForDecay(player_.parryDecayCount) + player_.parryWindowBonusTicks;
+            player_.parryDecayCount = std::min(player_.parryDecayCount + 1, kMaxParryDecayCount);
+            player_.parryRecoveryTicks = kParryRecoveryTicks;
+        }
+        player_.guarding = activeInput.guard;
+    } else {
+        player_.guarding = false;
+        if (startedAttackThisTick || player_.IsRolling() || guardBroken) {
+            player_.parryTicks = 0;
+        }
+    }
+
+    if (player_.guarding) {
+        if (player_.guardStamina < player_.maxGuardStamina) {
+            player_.guardStaminaRegenTicks = kGuardStaminaRegenDelayTicks;
+        }
+    } else if (!guardBroken && player_.guardStamina < player_.maxGuardStamina) {
+        if (player_.guardStaminaRegenTicks > 0) {
+            player_.guardStaminaRegenTicks--;
+        }
+        if (player_.guardStaminaRegenTicks == 0) {
+            player_.guardStamina++;
+            if (player_.guardStamina < player_.maxGuardStamina) {
+                player_.guardStaminaRegenTicks = kGuardStaminaRegenDelayTicks;
+            }
+        }
+    }
+
+    if (playerAlive) {
+        if (player_.IsRolling()) {
+            float rollSpeed = player_.speed * (player_.IsRollInvuln() ? kRollSpeedScale : kRollRecoverySpeedScale);
+            TryMove(player_.x, player_.y, player_.radius, player_.rollDirX * rollSpeed * kDt,
+                    player_.rollDirY * rollSpeed * kDt);
+            player_.rollTicks--;
+            if (player_.rollTicks == 0) {
+                float rollScale = std::max(0.3f, 1.0f + player_.modRollCooldownScale);
+                player_.rollCooldownTicks =
+                    std::max(1, static_cast<int>(std::lround(static_cast<float>(kRollCooldownTicks) * rollScale)));
+            }
+        } else {
+            const bool lockFacing = (!startedAttackThisTick && player_.attackVisualTicks > 0) ||
+                                    (player_.guarding && wasGuarding && !guardRisingEdge);
+            if (!lockFacing && len > 1e-4f) {
+                player_.facing = SnapFacing(mx, my);
+            }
+            if (player_.knockbackTicks > 0) {
+                player_.attackLungeTicks = 0;
+                StepKnockback(player_.x, player_.y, player_.radius, player_.knockbackVx, player_.knockbackVy,
+                              player_.knockbackTicks);
+            } else if (player_.attackLungeTicks > 0) {
+                TryMove(player_.x, player_.y, player_.radius, player_.attackLungeVx * kDt,
+                        player_.attackLungeVy * kDt);
+                player_.attackLungeTicks--;
+            } else if (!guardBroken && len > 1e-4f) {
+                if (len > 1.0f) {
+                    mx /= len;
+                    my /= len;
+                }
+                float moveSpeed = player_.speed * (player_.guarding ? kGuardMoveSpeedScale : 1.0f);
+                TileKind underPlayer = CurrentRoom().TileAt(static_cast<int>(std::floor(player_.x)),
+                                                              static_cast<int>(std::floor(player_.y)));
+                if (underPlayer == TileKind::Water && !player_.flagWaterImmune) {
+                    moveSpeed *= 0.55f;
+                }
+                TryMove(player_.x, player_.y, player_.radius, mx * moveSpeed * kDt, my * moveSpeed * kDt);
+            }
+        }
+    } else if (player_.knockbackTicks > 0) {
+        StepKnockback(player_.x, player_.y, player_.radius, player_.knockbackVx, player_.knockbackVy,
+                      player_.knockbackTicks);
+    }
+
+    if (startedAttackThisTick) {
+        if (!TryPickupNearbyRelic() && !TryPickupNearbySkill() && !TryPickupNearbyWeapon() && !TryUseStairs()) {
+            PerformPlayerAttack();
+        }
+    }
 }
 
 

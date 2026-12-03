@@ -858,9 +858,9 @@ GameData GameData::BuiltinDefaults() {
         {"FlameWave", "Flame Wave", "SkillFlameWave", 90},
     };
     d.weapons = {
-        {"Sword", "Iron Sword", "WeaponSword", 24},
-        {"Spear", "Iron Spear", "WeaponSpear", 18},
-        {"Bow", "Hunter Bow", "WeaponBow", 22},
+        {"Sword", "Iron Sword", "PlayerSword", 24},
+        {"Spear", "Iron Spear", "PlayerSpear", 18},
+        {"Bow", "Hunter Bow", "PlayerBow", 22},
     };
     return d;
 }

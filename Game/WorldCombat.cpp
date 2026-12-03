@@ -41,12 +41,8 @@ void World::PerformPlayerAttack() {
         player_.parryCounterTicks = 0;
     }
 
-    if (auto* sched = runtime_.Scheduler(); sched && weaponInstance_ >= 0 && sched->IsAlive(weaponInstance_)) {
-        sched->SendEvent(weaponInstance_, "Attack", {});
-    } else {
-        PlayerMeleeBox(kPlayerAttackForwardOffset, player_.attackRange, kPlayerAttackHalfWidth, 0, 1.0f,
-                       kAttackLungeTicks, kAttackLungeSpeed);
-    }
+    PlayerMeleeBox(kPlayerAttackForwardOffset, player_.attackRange, kPlayerAttackHalfWidth, 0, 1.0f,
+                   kAttackLungeTicks, kAttackLungeSpeed);
 
     NotifyGameMode("PlayerAttack");
     if (gameModeInstance_ < 0 && (counter || (player_.hp >= player_.maxHp && player_.maxHp > 0))) {
@@ -299,6 +295,10 @@ World::IncomingHitResult World::ResolvePlayerIncomingHit(Enemy* attacker, float 
             ApplyPlayerKnockback(knockDirX, knockDirY, kHurtKnockbackSpeed);
             hitstopTicks_ = std::max(hitstopTicks_, kPlayerHurtHitstopTicks);
             EmitSfx(SfxId::GuardBreak);
+            SendPlayerEvent("GuardBroken");
+            if (player_.hp == 0) {
+                SendPlayerEvent("Died");
+            }
             return IncomingHitResult::Hit;
         }
         player_.guardFlashTicks = kGuardFlashTicks;
@@ -319,6 +319,9 @@ World::IncomingHitResult World::ResolvePlayerIncomingHit(Enemy* attacker, float 
     hitstopTicks_ = std::max(hitstopTicks_, kPlayerHurtHitstopTicks);
     EmitSfx(SfxId::PlayerHurt);
     NotifyGameMode("PlayerDamaged");
+    if (player_.hp == 0) {
+        SendPlayerEvent("Died");
+    }
     return IncomingHitResult::Hit;
 }
 

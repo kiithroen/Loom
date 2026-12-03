@@ -928,6 +928,141 @@ void World::RegisterHost() {
                 }
             });
     });
+
+    host.Bind("CanPlayerAttack", [this]() -> bool {
+        return player_.hp > 0 && player_.attackCooldownTicks == 0;
+    });
+    host.Bind("CanPlayerRoll", [this]() -> bool {
+        return player_.hp > 0 && player_.rollCooldownTicks == 0 && player_.knockbackTicks == 0 &&
+               !player_.IsRolling();
+    });
+    host.Bind("CanPlayerSkill", [this]() -> bool {
+        return player_.hp > 0 && player_.skillCooldownTicks == 0 &&
+               data_.FindSkill(player_.equippedSkillId) != nullptr;
+    });
+    host.Bind("CanPlayerGuardCancel", [this]() -> bool {
+        return player_.attackVisualTicks <= 5;
+    });
+    host.Bind("TryPlayerInteract", [this]() -> bool {
+        return TryPickupNearbyRelic() || TryPickupNearbySkill() || TryPickupNearbyWeapon() || TryUseStairs();
+    });
+    host.Bind("PlayerSetMoveScale", [this](double scale) {
+        player_.scriptMoveScale = static_cast<float>(scale);
+    });
+    host.Bind("PlayerSetLockFacing", [this](bool locked) {
+        player_.scriptLockFacing = locked;
+    });
+    host.Bind("PlayerBeginAttack", [this](int64_t cooldownTicks, int64_t visualTicks) {
+        player_.attackCooldownTicks =
+            cooldownTicks > 0 ? static_cast<int>(cooldownTicks) : kPlayerAttackCooldownTicks;
+        player_.attackVisualTicks =
+            visualTicks > 0 ? static_cast<int>(visualTicks) : kPlayerAttackVisualTicks;
+        player_.attackSerial++;
+        EmitSfx(SfxId::SwordSwing);
+        NotifyRelics("PlayerAttack");
+
+        const bool counter = player_.parryCounterTicks > 0;
+        player_.lastAttackWasCounter = counter;
+        if (counter) {
+            player_.parryCounterTicks = 0;
+        }
+        NotifyGameMode("PlayerAttack");
+        if (gameModeInstance_ < 0 && (counter || (player_.hp >= player_.maxHp && player_.maxHp > 0))) {
+            FirePlayerSwordBeam(counter);
+        }
+    });
+    host.Bind("PlayerBeginGuard", [this]() {
+        player_.attackVisualTicks = 0;
+        player_.attackLungeTicks = 0;
+        player_.parryTicks = ParryWindowForDecay(player_.parryDecayCount) + player_.parryWindowBonusTicks;
+        player_.parryDecayCount = std::min(player_.parryDecayCount + 1, kMaxParryDecayCount);
+        player_.parryRecoveryTicks = kParryRecoveryTicks;
+        player_.guarding = true;
+        player_.guardJustStarted = true;
+    });
+    host.Bind("PlayerEndGuard", [this]() {
+        player_.guarding = false;
+        player_.parryTicks = 0;
+        player_.guardJustStarted = false;
+    });
+    host.Bind("PlayerRegenGuardStamina", [this]() {
+        if (player_.guarding) {
+            if (player_.guardStamina < player_.maxGuardStamina) {
+                player_.guardStaminaRegenTicks = kGuardStaminaRegenDelayTicks;
+            }
+        } else if (player_.guardBreakTicks == 0 && player_.guardStamina < player_.maxGuardStamina) {
+            if (player_.guardStaminaRegenTicks > 0) {
+                player_.guardStaminaRegenTicks--;
+            }
+            if (player_.guardStaminaRegenTicks == 0) {
+                player_.guardStamina++;
+                if (player_.guardStamina < player_.maxGuardStamina) {
+                    player_.guardStaminaRegenTicks = kGuardStaminaRegenDelayTicks;
+                }
+            }
+        }
+    });
+    host.Bind("PlayerBeginRoll", [this]() {
+        player_.attackVisualTicks = 0;
+        player_.attackLungeTicks = 0;
+        float mx = currentInput_.moveX;
+        float my = currentInput_.moveY;
+        float len = std::sqrt(mx * mx + my * my);
+        float rdx = mx;
+        float rdy = my;
+        if (len > 1e-4f) {
+            rdx /= len;
+            rdy /= len;
+            player_.facing = SnapFacing(rdx, rdy);
+        } else {
+            auto [fx, fy] = DirectionDelta(player_.facing);
+            rdx = static_cast<float>(fx);
+            rdy = static_cast<float>(fy);
+        }
+        player_.rollDirX = rdx;
+        player_.rollDirY = rdy;
+        player_.rollTicks = player_.rollDurationTicks;
+        player_.rollDodgeTriggered = false;
+        player_.guarding = false;
+        player_.parryTicks = 0;
+        EmitSfx(SfxId::Roll);
+    });
+    host.Bind("PlayerEndRoll", [this]() {
+        player_.rollTicks = 0;
+    });
+    host.BindWait("WaitPlayerRoll", [this]() -> loom::WaitResult<> {
+        if (!player_.IsRolling()) {
+            return loom::WaitResult<>::Done();
+        }
+        return loom::WaitResult<>::Pending(
+            [this]() { return !player_.IsRolling(); },
+            [this]() { player_.rollTicks = 0; });
+    });
+    host.Bind("PlayerCastSkill", [this]() {
+        if (const SkillDef* sdef = data_.FindSkill(player_.equippedSkillId); sdef && HasScript(sdef->script)) {
+            if (auto* sched = runtime_.Scheduler()) {
+                if (skillInstance_ >= 0 && sched->IsAlive(skillInstance_)) {
+                    sched->Despawn(skillInstance_);
+                }
+                loom::SpawnResult spawned = sched->SpawnScript(sdef->script, {});
+                if (spawned.Ok()) {
+                    skillInstance_ = spawned.instance;
+                }
+                float skillScale = std::max(0.3f, 1.0f + player_.modSkillCooldownScale);
+                player_.skillCooldownTicks =
+                    std::max(1, static_cast<int>(std::lround(static_cast<float>(sdef->cooldownTicks) * skillScale)));
+                player_.skillMaxCooldownTicks = sdef->cooldownTicks;
+            }
+        }
+    });
+    host.BindWait("WaitPlayerGuardBreak", [this]() -> loom::WaitResult<> {
+        if (player_.guardBreakTicks <= 0) {
+            return loom::WaitResult<>::Done();
+        }
+        return loom::WaitResult<>::Pending(
+            [this]() { return player_.guardBreakTicks <= 0; },
+            nullptr);
+    });
 }
 
 

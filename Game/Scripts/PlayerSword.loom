@@ -1,0 +1,287 @@
+// 검 플레이어: 3타 콤보(1·2타 일반 베기, 3타 넓은 강타)
+script PlayerSword : Player
+{
+    state Attack
+    {
+        enter
+        {
+            go Slash1;
+        }
+    }
+
+    state Slash1
+    {
+        enter
+        {
+            PlayerSetMoveScale(1.0);
+            PlayerSetLockFacing(true);
+            PlayerBeginAttack(24, 10);
+            PlayerMeleeBox(0.45, 1.6, 0.9, 0, 1.0, 4, 6.5);
+            wait 10;
+            go Slash1End;
+        }
+
+        on Roll
+        {
+            if (CanPlayerRoll())
+            {
+                _rollBuffer = 0;
+                go Roll;
+            }
+            else
+            {
+                _rollBuffer = 8;
+            }
+        }
+
+        on GuardDown
+        {
+            _guardHeld = true;
+            if (CanPlayerGuardCancel())
+            {
+                _guardBuffer = 0;
+                go Guard;
+            }
+            else
+            {
+                _guardBuffer = 8;
+            }
+        }
+    }
+
+    state Slash1End
+    {
+        enter
+        {
+            PlayerSetMoveScale(1.0);
+            PlayerSetLockFacing(false);
+            wait 35;
+            go Idle;
+        }
+
+        update
+        {
+            PlayerRegenGuardStamina();
+            if (_rollBuffer > 0 && CanPlayerRoll())
+            {
+                _rollBuffer = 0;
+                go Roll;
+            }
+            if (_attackBuffer > 0 && CanPlayerAttack())
+            {
+                _attackBuffer = 0;
+                if (!TryPlayerInteract())
+                {
+                    go Slash2;
+                }
+            }
+            if (_guardBuffer > 0 && _guardHeld)
+            {
+                _guardBuffer = 0;
+                go Guard;
+            }
+        }
+
+        on Attack
+        {
+            if (CanPlayerAttack())
+            {
+                _attackBuffer = 0;
+                if (!TryPlayerInteract())
+                {
+                    go Slash2;
+                }
+            }
+            else
+            {
+                _attackBuffer = 8;
+            }
+        }
+
+        on Roll
+        {
+            if (CanPlayerRoll())
+            {
+                _rollBuffer = 0;
+                go Roll;
+            }
+            else
+            {
+                _rollBuffer = 8;
+            }
+        }
+
+        on GuardDown
+        {
+            _guardHeld = true;
+            _guardBuffer = 0;
+            go Guard;
+        }
+
+        on Skill
+        {
+            if (CanPlayerSkill())
+            {
+                go Skill;
+            }
+        }
+    }
+
+    state Slash2
+    {
+        enter
+        {
+            PlayerSetMoveScale(1.0);
+            PlayerSetLockFacing(true);
+            PlayerBeginAttack(24, 10);
+            PlayerMeleeBox(0.45, 1.6, 0.9, 0, 1.0, 4, 6.5);
+            wait 10;
+            go Slash2End;
+        }
+
+        on Roll
+        {
+            if (CanPlayerRoll())
+            {
+                _rollBuffer = 0;
+                go Roll;
+            }
+            else
+            {
+                _rollBuffer = 8;
+            }
+        }
+
+        on GuardDown
+        {
+            _guardHeld = true;
+            if (CanPlayerGuardCancel())
+            {
+                _guardBuffer = 0;
+                go Guard;
+            }
+            else
+            {
+                _guardBuffer = 8;
+            }
+        }
+    }
+
+    state Slash2End
+    {
+        enter
+        {
+            PlayerSetMoveScale(1.0);
+            PlayerSetLockFacing(false);
+            wait 35;
+            go Idle;
+        }
+
+        update
+        {
+            PlayerRegenGuardStamina();
+            if (_rollBuffer > 0 && CanPlayerRoll())
+            {
+                _rollBuffer = 0;
+                go Roll;
+            }
+            if (_attackBuffer > 0 && CanPlayerAttack())
+            {
+                _attackBuffer = 0;
+                if (!TryPlayerInteract())
+                {
+                    go Slash3;
+                }
+            }
+            if (_guardBuffer > 0 && _guardHeld)
+            {
+                _guardBuffer = 0;
+                go Guard;
+            }
+        }
+
+        on Attack
+        {
+            if (CanPlayerAttack())
+            {
+                _attackBuffer = 0;
+                if (!TryPlayerInteract())
+                {
+                    go Slash3;
+                }
+            }
+            else
+            {
+                _attackBuffer = 8;
+            }
+        }
+
+        on Roll
+        {
+            if (CanPlayerRoll())
+            {
+                _rollBuffer = 0;
+                go Roll;
+            }
+            else
+            {
+                _rollBuffer = 8;
+            }
+        }
+
+        on GuardDown
+        {
+            _guardHeld = true;
+            _guardBuffer = 0;
+            go Guard;
+        }
+
+        on Skill
+        {
+            if (CanPlayerSkill())
+            {
+                go Skill;
+            }
+        }
+    }
+
+    state Slash3
+    {
+        enter
+        {
+            PlayerSetMoveScale(1.0);
+            PlayerSetLockFacing(true);
+            PlayerBeginAttack(24, 10);
+            PlayerMeleeBox(0.45, 1.85, 1.15, 1, 1.35, 5, 7.5);
+            wait 10;
+            go Idle;
+        }
+
+        on Roll
+        {
+            if (CanPlayerRoll())
+            {
+                _rollBuffer = 0;
+                go Roll;
+            }
+            else
+            {
+                _rollBuffer = 8;
+            }
+        }
+
+        on GuardDown
+        {
+            _guardHeld = true;
+            if (CanPlayerGuardCancel())
+            {
+                _guardBuffer = 0;
+                go Guard;
+            }
+            else
+            {
+                _guardBuffer = 8;
+            }
+        }
+    }
+}

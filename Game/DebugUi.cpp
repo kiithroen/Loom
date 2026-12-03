@@ -155,6 +155,9 @@ void DebugUi::DrawPlayerTab(World& world) {
     }
 
     ImGui::Separator();
+    ImGui::Text("State: %.*s (%.*s)",
+                static_cast<int>(world.PlayerStateName().size()), world.PlayerStateName().data(),
+                static_cast<int>(world.PlayerScriptName().size()), world.PlayerScriptName().data());
     ImGui::Text("Pos: (%.2f, %.2f)  Stamina: %d / %d", p.x, p.y, p.guardStamina, p.maxGuardStamina);
     ImGui::Text("Damage: %d  Speed: %.2f", p.attackDamage, p.speed);
     ImGui::Text("Roll CD: %d  Skill CD: %d  Parry Counter: %d",

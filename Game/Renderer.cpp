@@ -856,6 +856,18 @@ void RenderWorld(const SpriteAtlas& atlas, const World& world, int width, int he
         }
 
         if (state.debugHud) {
+            std::string_view pst = world.PlayerStateName();
+            if (!pst.empty() && pst != "-") {
+                int px = static_cast<int>(std::lround(player.x * kTileSize));
+                int py = kHudHeight + static_cast<int>(std::lround(player.y * kTileSize)) -
+                         static_cast<int>(player.radius * kTileSize) - 16;
+                std::string pLabel(pst);
+                int ptw = MeasureText(pLabel.c_str(), 10);
+                int ptx = std::clamp(px - ptw / 2, 2, width - ptw - 2);
+                int pty = std::max(kHudHeight + 1, py);
+                DrawRectangle(ptx - 1, pty - 1, ptw + 2, 10, Color{10, 12, 18, 200});
+                DrawText(pLabel.c_str(), ptx, pty, 10, SKYBLUE);
+            }
             const loom::Scheduler* sched = world.ScriptScheduler();
             if (sched) {
                 for (size_t i = 0; i < world.Enemies().size(); ++i) {

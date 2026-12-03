@@ -2965,6 +2965,11 @@ script Enemy {
 
 static bool TestGamePlayerRoll(std::string& reason) {
     game::World world;
+    std::string err;
+    if (!world.LoadScripts(std::filesystem::path(LOOM_GAME_DIR) / "Scripts", err)) {
+        reason = "LoadScripts 실패: " + err;
+        return false;
+    }
     world.SetPlayerPosition(6.0f, 5.5f);
     world.Step({1.0f, 0.0f});  // East 바라보기
 
@@ -3049,6 +3054,11 @@ static bool TestGamePlayerRoll(std::string& reason) {
 
 static bool TestGameGuardBreakAndCounter(std::string& reason) {
     game::World world;
+    std::string err;
+    if (!world.LoadScripts(std::filesystem::path(LOOM_GAME_DIR) / "Scripts", err)) {
+        reason = "LoadScripts 실패: " + err;
+        return false;
+    }
     world.SetPlayerPosition(10.0f, 5.5f);
     world.Step({1.0f, 0.0f});  // East 바라보기
 
@@ -3099,7 +3109,7 @@ static bool TestGameGuardBreakAndCounter(std::string& reason) {
     world.SpawnProjectile({game::ProjectileFaction::Enemy, game::ProjectileKind::Arrow, 10.6f, 5.5f, -1.0f, 0.0f,
                            12.0f, 0.16f, 1, 20.0f, 120, -1, 0});
     world.Step({0.0f, 0.0f, false, true});
-    for (int i = 0; i < game::kGuardStaminaRegenDelayTicks; ++i) {
+    for (int i = 0; i <= game::kGuardStaminaRegenDelayTicks; ++i) {
         world.Step({});
     }
     if (world.PlayerState().guardStamina != game::kBaseGuardStamina) {
@@ -5559,6 +5569,7 @@ script S {
     bool RunGameEnemyVariantsAndStatsTest(std::string& reason);
     bool RunGameWeaponScriptsTest(std::string& reason);
     bool RunGameDebugApiTest(std::string& reason);
+    bool RunGamePlayerScriptTest(std::string& reason);
     if (RunGameFloorProgressionTest(gameReason)) {
         std::printf("PASS   Game/floor_progression\n");
         passed++;
@@ -5620,6 +5631,13 @@ script S {
         passed++;
     } else {
         std::printf("FAIL   Game/debug_api (%s)\n", gameReason.c_str());
+        failed++;
+    }
+    if (RunGamePlayerScriptTest(gameReason)) {
+        std::printf("PASS   Game/player_script\n");
+        passed++;
+    } else {
+        std::printf("FAIL   Game/player_script (%s)\n", gameReason.c_str());
         failed++;
     }
     std::printf("\n%d 통과, %d 실패\n", passed, failed);
@@ -6166,6 +6184,105 @@ bool RunGameDebugApiTest(std::string& reason) {
     }
     if (!world.JumpToFloor(2) || world.FloorNumber() != 2) {
         reason = "JumpToFloor(2) 실패";
+        return false;
+    }
+    return true;
+}
+
+bool RunGamePlayerScriptTest(std::string& reason) {
+    game::World world;
+    std::string err;
+    if (!world.LoadData(std::filesystem::path(LOOM_GAME_DIR) / "Data", err) ||
+        !world.LoadScripts(std::filesystem::path(LOOM_GAME_DIR) / "Scripts", err)) {
+        reason = "로드 실패: " + err;
+        return false;
+    }
+    world.NewRun(1);
+    world.SetPlayerHp(3);
+
+    if (world.PlayerScriptName() != "PlayerSword" || world.PlayerStateName() != "Idle") {
+        reason = "초기 플레이어 스크립트/상태 불일치: " + std::string(world.PlayerScriptName()) + "/" +
+                 std::string(world.PlayerStateName());
+        return false;
+    }
+
+    // 1. PlayerSword 3타 콤보 상태 전이: Idle -> Slash1 -> Slash1End -> Slash2 -> Slash2End -> Slash3 -> Idle
+    world.Step({0.0f, 0.0f, true});
+    if (world.PlayerStateName() != "Slash1") {
+        reason = "1타 상태 전이 실패: " + std::string(world.PlayerStateName());
+        return false;
+    }
+    for (int i = 0; i < 10; ++i) {
+        world.Step({});
+    }
+    if (world.PlayerStateName() != "Slash1End") {
+        reason = "Slash1End 전이 실패: " + std::string(world.PlayerStateName());
+        return false;
+    }
+    while (world.PlayerState().attackCooldownTicks > 0) {
+        world.Step({});
+    }
+    world.Step({0.0f, 0.0f, true});
+    if (world.PlayerStateName() != "Slash2") {
+        reason = "2타 상태 전이 실패: " + std::string(world.PlayerStateName());
+        return false;
+    }
+    for (int i = 0; i < 10; ++i) {
+        world.Step({});
+    }
+    if (world.PlayerStateName() != "Slash2End") {
+        reason = "Slash2End 전이 실패: " + std::string(world.PlayerStateName());
+        return false;
+    }
+    while (world.PlayerState().attackCooldownTicks > 0) {
+        world.Step({});
+    }
+    world.Step({0.0f, 0.0f, true});
+    if (world.PlayerStateName() != "Slash3") {
+        reason = "3타 상태 전이 실패: " + std::string(world.PlayerStateName());
+        return false;
+    }
+    for (int i = 0; i < 10; ++i) {
+        world.Step({});
+    }
+    if (world.PlayerStateName() != "Idle") {
+        reason = "3타 후 Idle 복귀 실패: " + std::string(world.PlayerStateName());
+        return false;
+    }
+
+    // 2. 가드 유지 및 해제
+    world.Step({0.0f, 0.0f, false, true, true});
+    if (world.PlayerStateName() != "Guard" || !world.PlayerState().guarding) {
+        reason = "Guard 상태 전이 실패: " + std::string(world.PlayerStateName());
+        return false;
+    }
+    world.Step({0.0f, 0.0f, false, false, false});
+    if (world.PlayerStateName() != "Idle" || world.PlayerState().guarding) {
+        reason = "GuardUp 후 Idle 복귀 실패: " + std::string(world.PlayerStateName());
+        return false;
+    }
+
+    // 3. 구르기 상태 전이 및 종료 후 Idle 복귀
+    world.Step({1.0f, 0.0f, false, false, false, true});
+    if (world.PlayerStateName() != "Roll" || !world.PlayerState().IsRolling()) {
+        reason = "Roll 상태 전이 실패: " + std::string(world.PlayerStateName());
+        return false;
+    }
+    for (int i = 1; i <= game::kRollDurationTicks; ++i) {
+        world.Step({});
+    }
+    if (world.PlayerStateName() != "Idle" || world.PlayerState().IsRolling()) {
+        reason = "Roll 종료 후 Idle 복귀 실패: " + std::string(world.PlayerStateName());
+        return false;
+    }
+
+    // 4. 무기 교체 시 스크립트 전환 확인
+    if (!world.EquipWeapon("Spear") || world.PlayerScriptName() != "PlayerSpear") {
+        reason = "Spear 무기 스크립트 전환 실패";
+        return false;
+    }
+    if (!world.EquipWeapon("Bow") || world.PlayerScriptName() != "PlayerBow") {
+        reason = "Bow 무기 스크립트 전환 실패";
         return false;
     }
     return true;

@@ -1,0 +1,43 @@
+// 창 플레이어: 폭은 좁지만 긴 사거리로 찌른다
+script PlayerSpear : Player
+{
+    state Attack
+    {
+        enter
+        {
+            PlayerSetMoveScale(1.0);
+            PlayerSetLockFacing(true);
+            PlayerBeginAttack(18, 10);
+            PlayerMeleeBox(0.45, 2.25, 0.48, 0, 0.85, 4, 7.0);
+            wait 10;
+            go Idle;
+        }
+
+        on Roll
+        {
+            if (CanPlayerRoll())
+            {
+                _rollBuffer = 0;
+                go Roll;
+            }
+            else
+            {
+                _rollBuffer = 8;
+            }
+        }
+
+        on GuardDown
+        {
+            _guardHeld = true;
+            if (CanPlayerGuardCancel())
+            {
+                _guardBuffer = 0;
+                go Guard;
+            }
+            else
+            {
+                _guardBuffer = 8;
+            }
+        }
+    }
+}

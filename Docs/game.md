@@ -41,7 +41,8 @@ Loom과 `loom_runtime` + `game_framework` 위에서 만드는 고전 판타지 �
 |---|---|
 | 방 연출(문 잠금, 스폰, 해제) | 시드 기반 층 생성, 방 슬라이드 전환 |
 | 주기적 가시 함정 사이클 | 타일 충돌, 히트박스, 넉백, 히트스톱, 패링 판정 |
-| 적 AI, 보스 페이즈 | 주인공 조작, 렌더링, 입력, 사운드, 호스트 동사 |
+| 적 AI, 보스 페이즈 | 물리 이동, 렌더링, 입력, 사운드, 호스트 동사 |
+| 플레이어 상태 머신(`Player.loom`·무기별 상속) | 플레이어 물리·입력 에지 감지 |
 
 ---
 
@@ -62,7 +63,7 @@ Loom과 `loom_runtime` + `game_framework` 위에서 만드는 고전 판타지 �
 
 ### 전투·패링 및 투사체 규칙 (`game::World`)
 
-- **근접 베기 및 풀피 검기**: `facing` 기준 전방 사각형 히트박스(`PlayerMeleeBox`, 무기 스크립트 `WeaponSword.loom` 3타 콤보·`WeaponSpear.loom`·원거리 `WeaponBow.loom` 등 `Data/weapons.json`으로 정의; 시작 방 거치대 맞교환 및 1·2층 보스 처치 시 무기 받침대 획득) 범위의 적에게 피해와 넉백(`kSwordKnockbackSpeed`)을 준다. 공격 시 `StandardMode.loom`의 `on PlayerAttack`에서 풀피 또는 패링 카운터 조건을 확인해 넓은 소닉붐 형태의 검기(`FireSwordBeam`)를 발사하며, `attackSerial` 로 같은 스윙에 이미 맞은 적을 검기가 다시 맞추지 않는다
+- **근접 베기 및 풀피 검기**: `facing` 기준 전방 사각형 히트박스(`PlayerMeleeBox`, 플레이어 무기 스크립트 `PlayerSword.loom` 3타 콤보·`PlayerSpear.loom`·원거리 `PlayerBow.loom` 등 `Player.loom`을 상속해 `Data/weapons.json`으로 정의; 시작 방 거치대 맞교환 및 1·2층 보스 처치 시 무기 받침대 획득) 범위의 적에게 피해와 넉백(`kSwordKnockbackSpeed`)을 준다. 공격 시 `StandardMode.loom`의 `on PlayerAttack`에서 풀피 또는 패링 카운터 조건을 확인해 넓은 소닉붐 형태의 검기(`FireSwordBeam`)를 발사하며, `attackSerial` 로 같은 스윙에 이미 맞은 적을 검기가 다시 맞추지 않는다
 - **가드 유지 및 저스트 패링**: B 를 누른 첫 틱에 `ParryWindowForDecay(parryDecayCount)` 틱 길이의 패링 창이 열리고, 연속 입력 시 `kParryDecayStepTicks` 씩 `kMinParryWindowTicks` 까지 줄어든다. 패링에 성공하거나 `kParryRecoveryTicks` 동안 재입력 없이 대기하면 기본 창으로 복구된다. 패링 창 뒤 B 를 유지하면 이동 속도가 `kGuardMoveSpeedScale` 배가 되고 바라보기가 고정되며, 정면(`kShieldFrontDotMin`) 피격을 피해 없이 막고 플레이어가 밀려난다
 - **패링 리턴 및 투사체 반사**: 근접 공격 패링 시 적에게 넉백·경직(`stunTicks`)과 `Parried` 이벤트를 보내며, 적 투사체 패링 시 진영(`ProjectileFaction::Player`)과 방향을 반전하고 속도(`kReflectedProjectileSpeedScale` 배)·피해(`kReflectedProjectileDamageBonus` 가산)를 높여 되돌린다. 투사체는 벽·기둥·문 타일에 닿으면 소멸한다
 - **적 피격 이벤트**: 체력이 남는 피격은 `Hit(damage)`, 체력을 0 으로 만드는 피격은 `Died` 하나만 보낸다. 적 스크립트는 `on Died` 에서 사망 상태로 가고 `on Hit` 은 경직만 다룬다. `Hit` 을 받지 않는 스크립트(보스)는 일반 피격에 패턴이 끊기지 않는다
@@ -126,6 +127,11 @@ Loom과 `loom_runtime` + `game_framework` 위에서 만드는 고전 판타지 �
 | `PlayerFacing()` / `HealPlayer(n)` / `GrantParryCounter()` | 함수 | 플레이어 바라보기 벡터 조회, 체력 회복, 패링 카운터 버프 부여 |
 | `PlayerShockwave(r, dmg, kb)` / `FirePlayerProjectile(pos, dir, speed, dmg)` / `DashPlayer(dir, dist)` | 함수 | 플레이어 주변 충격파, 플레이어 투사체 발사, 방향 돌진 이동 |
 | `EquipSkill(id)` | 함수 | `Data/skills.json` ID로 액티브 스킬을 장착한다 |
+| `CanPlayerAttack()` / `CanPlayerRoll()` / `CanPlayerSkill()` / `CanPlayerGuardCancel()` | 함수 | 플레이어 스크립트에서 공격·구르기·스킬·가드 캔슬 가능 여부를 조회한다 |
+| `TryPlayerInteract()` | 함수 | 주변 유물·스킬·무기 받침대 줍기 또는 계단 이동을 시도한다 |
+| `PlayerSetMoveScale(scale)` / `PlayerSetLockFacing(locked)` | 함수 | 플레이어 이동 속도 배율과 바라보기 고정을 제어한다 |
+| `PlayerBeginAttack(cd, vis)` / `PlayerBeginGuard()` / `PlayerEndGuard()` / `PlayerRegenGuardStamina()` | 함수 | 플레이어 공격 시작, 가드/패링 시작·종료, 가드 스태미나 회복을 처리한다 |
+| `PlayerBeginRoll()` / `PlayerEndRoll()` / `WaitPlayerRoll()` / `PlayerCastSkill()` / `WaitPlayerGuardBreak()` | 함수 | 플레이어 구르기 시작·종료·대기, 스킬 시전, 가드 브레이크 대기를 처리한다 |
 
 ### 공용 스크립트 (`Scripts/Common.loom`, `Scripts/Mob.loom`)
 

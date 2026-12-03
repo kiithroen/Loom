@@ -199,6 +199,10 @@ struct Player {
     int rollDurationTicks = kRollDurationTicks;
     int rollIFrameTicks = kRollIFrameTicks;
 
+    float scriptMoveScale = 1.0f;
+    bool scriptLockFacing = false;
+    bool guardJustStarted = false;
+
     bool IsRolling() const { return rollTicks > 0; }
     bool IsRollInvuln() const { return rollTicks > (rollDurationTicks - rollIFrameTicks); }
 };
@@ -442,6 +446,8 @@ public:
     SpikePhase SpikePhaseAt(int tx, int ty) const;
     int AliveEnemyCount() const;
     std::string_view EnemyStateName(size_t index = 0) const;
+    std::string_view PlayerStateName() const;
+    std::string_view PlayerScriptName() const;
     int HitstopTicks() const { return hitstopTicks_; }
     bool IsWall(int tx, int ty) const;
     bool IsRoomWall(int roomIndex, int tx, int ty) const;
@@ -480,6 +486,12 @@ private:
     void SpawnGameMode();
     void NotifyGameMode(std::string_view eventName);
     void NotifyRelics(std::string_view eventName, std::span<const loom::Value> args = {});
+    void ResetPlayerScheduler();
+    void SpawnPlayerScript();
+    void SendPlayerEvent(std::string_view eventName);
+    void StepPlayerPhysics(const Input& activeInput, float mx, float my, float len);
+    void StepPlayerLegacy(const Input& activeInput, bool attackPressed, bool guardRisingEdge, bool rollPressed,
+                          bool skillPressed, float mx, float my, float len);
     void EnterCurrentRoom();
     void ClearEnemies();
     void UpdateSpikeTraps();
@@ -522,7 +534,9 @@ private:
     int gameModeInstance_ = -1;
     std::vector<int> relicInstances_;
     int skillInstance_ = -1;
-    int weaponInstance_ = -1;
+    std::unique_ptr<loom::Scheduler> playerScheduler_;
+    int playerInstance_ = -1;
+    Input currentInput_{};
     AttackHitbox lastAttackHitbox_{};
     RoomTemplateSet roomTemplates_;
     DungeonFloor floor_;

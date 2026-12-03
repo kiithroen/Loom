@@ -1,5 +1,5 @@
 [
-  { "id": "Sword", "name": "Iron Sword", "script": "WeaponSword", "cooldownTicks": 24 },
-  { "id": "Spear", "name": "Iron Spear", "script": "WeaponSpear", "cooldownTicks": 18 },
-  { "id": "Bow", "name": "Hunter Bow", "script": "WeaponBow", "cooldownTicks": 22 }
+  { "id": "Sword", "name": "Iron Sword", "script": "PlayerSword", "cooldownTicks": 24 },
+  { "id": "Spear", "name": "Iron Spear", "script": "PlayerSpear", "cooldownTicks": 18 },
+  { "id": "Bow", "name": "Hunter Bow", "script": "PlayerBow", "cooldownTicks": 22 }
 ]

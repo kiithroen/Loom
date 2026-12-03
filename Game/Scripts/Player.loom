@@ -1,0 +1,332 @@
+// 플레이어 공통 상태 머신. 무기별 스크립트가 상속해 Attack·콤보 상태를 정의한다
+script Player
+{
+    bool _guardHeld = false;
+    int _attackBuffer = 0;
+    int _rollBuffer = 0;
+    int _guardBuffer = 0;
+
+    update
+    {
+        if (_attackBuffer > 0) { _attackBuffer--; }
+        if (_rollBuffer > 0) { _rollBuffer--; }
+        if (_guardBuffer > 0) { _guardBuffer--; }
+    }
+
+    on GuardDown
+    {
+        _guardHeld = true;
+        _guardBuffer = 8;
+    }
+
+    on GuardUp
+    {
+        _guardHeld = false;
+    }
+
+    on Attack
+    {
+        _attackBuffer = 8;
+    }
+
+    on Roll
+    {
+        _rollBuffer = 8;
+    }
+
+    on GuardBroken
+    {
+        go GuardBreak;
+    }
+
+    on Died
+    {
+        go Dead;
+    }
+
+    initial state Idle
+    {
+        enter
+        {
+            PlayerEndGuard();
+            PlayerSetMoveScale(1.0);
+            PlayerSetLockFacing(false);
+            if (_guardHeld)
+            {
+                go Guard;
+            }
+        }
+
+        update
+        {
+            PlayerRegenGuardStamina();
+            if (_rollBuffer > 0 && CanPlayerRoll())
+            {
+                _rollBuffer = 0;
+                go Roll;
+            }
+            if (_attackBuffer > 0 && CanPlayerAttack())
+            {
+                _attackBuffer = 0;
+                if (!TryPlayerInteract())
+                {
+                    go Attack;
+                }
+            }
+            if (_guardBuffer > 0 && _guardHeld)
+            {
+                _guardBuffer = 0;
+                go Guard;
+            }
+        }
+
+        on Roll
+        {
+            if (CanPlayerRoll())
+            {
+                _rollBuffer = 0;
+                go Roll;
+            }
+            else
+            {
+                _rollBuffer = 8;
+            }
+        }
+
+        on Skill
+        {
+            if (CanPlayerSkill())
+            {
+                go Skill;
+            }
+        }
+
+        on Attack
+        {
+            if (CanPlayerAttack())
+            {
+                _attackBuffer = 0;
+                if (!TryPlayerInteract())
+                {
+                    go Attack;
+                }
+            }
+            else
+            {
+                _attackBuffer = 8;
+            }
+        }
+
+        on GuardDown
+        {
+            _guardHeld = true;
+            _guardBuffer = 0;
+            go Guard;
+        }
+    }
+
+    state Guard
+    {
+        enter
+        {
+            PlayerBeginGuard();
+            PlayerSetMoveScale(0.5);
+            PlayerSetLockFacing(true);
+        }
+
+        exit
+        {
+            PlayerEndGuard();
+        }
+
+        update
+        {
+            PlayerRegenGuardStamina();
+            if (!_guardHeld)
+            {
+                go Idle;
+            }
+            if (_rollBuffer > 0 && CanPlayerRoll())
+            {
+                _rollBuffer = 0;
+                go Roll;
+            }
+            if (_attackBuffer > 0 && CanPlayerAttack())
+            {
+                _attackBuffer = 0;
+                if (!TryPlayerInteract())
+                {
+                    go Attack;
+                }
+            }
+        }
+
+        on GuardUp
+        {
+            _guardHeld = false;
+            go Idle;
+        }
+
+        on GuardDown
+        {
+            _guardHeld = true;
+            PlayerBeginGuard();
+        }
+
+        on Attack
+        {
+            if (CanPlayerAttack())
+            {
+                _attackBuffer = 0;
+                if (!TryPlayerInteract())
+                {
+                    go Attack;
+                }
+            }
+            else
+            {
+                _attackBuffer = 8;
+            }
+        }
+
+        on Roll
+        {
+            if (CanPlayerRoll())
+            {
+                _rollBuffer = 0;
+                go Roll;
+            }
+            else
+            {
+                _rollBuffer = 8;
+            }
+        }
+
+        on Skill
+        {
+            if (CanPlayerSkill())
+            {
+                go Skill;
+            }
+        }
+    }
+
+    state Attack
+    {
+        enter
+        {
+            PlayerSetMoveScale(1.0);
+            PlayerSetLockFacing(true);
+            PlayerBeginAttack(24, 10);
+            PlayerMeleeBox(0.45, 1.6, 0.9, 0, 1.0, 4, 6.5);
+            wait 10;
+            go Idle;
+        }
+
+        on Roll
+        {
+            if (CanPlayerRoll())
+            {
+                _rollBuffer = 0;
+                go Roll;
+            }
+            else
+            {
+                _rollBuffer = 8;
+            }
+        }
+
+        on GuardDown
+        {
+            _guardHeld = true;
+            if (CanPlayerGuardCancel())
+            {
+                _guardBuffer = 0;
+                go Guard;
+            }
+            else
+            {
+                _guardBuffer = 8;
+            }
+        }
+    }
+
+    state Roll
+    {
+        enter
+        {
+            PlayerSetMoveScale(0.0);
+            PlayerSetLockFacing(true);
+            PlayerBeginRoll();
+            defer PlayerEndRoll();
+            WaitPlayerRoll();
+            go Idle;
+        }
+
+        on Attack
+        {
+            _attackBuffer = 8;
+        }
+
+        on Roll
+        {
+            _rollBuffer = 8;
+        }
+
+        on GuardDown
+        {
+            _guardHeld = true;
+            _guardBuffer = 8;
+        }
+
+        on GuardUp
+        {
+            _guardHeld = false;
+        }
+    }
+
+    state Skill
+    {
+        enter
+        {
+            PlayerCastSkill();
+            go Idle;
+        }
+    }
+
+    state GuardBreak
+    {
+        ignore Attack, Roll, Skill;
+
+        enter
+        {
+            PlayerEndGuard();
+            PlayerSetMoveScale(0.0);
+            PlayerSetLockFacing(true);
+            WaitPlayerGuardBreak();
+            go Idle;
+        }
+
+        on GuardDown
+        {
+            _guardHeld = true;
+        }
+
+        on GuardUp
+        {
+            _guardHeld = false;
+        }
+    }
+
+    state Dead
+    {
+        ignore Attack, GuardDown, GuardUp, Roll, Skill, GuardBroken, Died;
+
+        enter
+        {
+            PlayerEndGuard();
+            PlayerSetMoveScale(0.0);
+            PlayerSetLockFacing(true);
+        }
+    }
+}
