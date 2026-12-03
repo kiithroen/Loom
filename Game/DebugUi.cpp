@@ -80,6 +80,7 @@ void DebugUi::UpdateAndRender(World& world, const framework::Canvas& canvas, boo
     rlImGuiBegin();
 
     ImGui::SetNextWindowSize(ImVec2(420.0f, 480.0f), ImGuiCond_FirstUseEver);
+    ImGui::SetNextWindowBgAlpha(0.75f);
     if (ImGui::Begin("Loom Debug UI (F1 / `)", &open_)) {
         if (ImGui::BeginTabBar("DebugTabs")) {
             if (ImGui::BeginTabItem("Player")) {
