@@ -1,0 +1,18 @@
+{
+  "output": {
+    "filePath": "repomix-game.xml",
+    "style": "xml"
+  },
+  "include": [
+    "Game/**",
+    "Docs/**"
+  ],
+  "ignore": {
+    "useGitignore": true,
+    "useDefaultPatterns": true,
+    "customPatterns": [
+      "Game/Assets/**",
+      "repomix-game.xml"
+    ]
+  }
+}
