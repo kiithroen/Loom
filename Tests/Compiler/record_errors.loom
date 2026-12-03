@@ -113,3 +113,15 @@ record Pair {
     int a;
     int b;
 }
+---
+record Wave {
+    int count;
+}
+const Wave[] NoBrace = { 1, 2 };
+const int AfterNoBrace = ;
+---
+record Wave {
+    int count;
+}
+const Wave[] MissingComma = { { 1 2 }, { 3 } };
+const int AfterMissingComma = ;

@@ -1179,10 +1179,12 @@ private:
             return std::nullopt;
         }
         const ConstArrayInfo* arr = FindConstArray(idxExpr.left->token.text);
-        if (!arr || arr->recordIndex < 0) {
+        // 선언이 잘못된 레코드 배열(invalid)도 여기서 잡는다. 일반 첨자 경로로 빠지면 2차 오류가 난다
+        if (!arr || (arr->recordIndex < 0 && !arr->invalid)) {
             return std::nullopt;
         }
-        return RecordArrayAccess{arr, &module_.records[arr->recordIndex], idxExpr.right.get()};
+        const RecordInfo* record = arr->recordIndex >= 0 ? &module_.records[arr->recordIndex] : nullptr;
+        return RecordArrayAccess{arr, record, idxExpr.right.get()};
     }
 
     const EnumInfo* FindEnumVisible(std::string_view name) const {

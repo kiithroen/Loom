@@ -194,6 +194,12 @@ void Parser::Synchronize() {
     }
 }
 
+// open 자리의 '{' 로 돌아가 짝이 맞는 '}' 까지 버린다. 블록 안 어디서 걸렸든 같은 곳에서 끝난다
+void Parser::SkipBlockFrom(size_t open) {
+    current_ = open;
+    SkipBlock();
+}
+
 void Parser::SkipBlock() {
     int depth = 0;
     do {
@@ -345,7 +351,11 @@ StmtPtr Parser::ParseConst() {
         Expect(TokenKind::RightBracket, "']' 가");
         const Token& name = Expect(TokenKind::Identifier, "이름이");
         Expect(TokenKind::Equal, "'=' 가");
+        size_t open = current_;
         Expect(TokenKind::LeftBrace, "'{' 가");
+        if (failed_) {
+            return nullptr;
+        }
         StmtPtr stmt = MakeStmt(StmtKind::ConstArray, type);
         stmt->name = name;
         if (!Check(TokenKind::RightBrace)) {
@@ -360,15 +370,8 @@ StmtPtr Parser::ParseConst() {
             } while (Match(TokenKind::Comma));
         }
         if (failed_) {
-            int depth = 1;
-            while (depth > 0 && !AtEnd()) {
-                TokenKind k = Advance().kind;
-                if (k == TokenKind::LeftBrace) {
-                    depth++;
-                } else if (k == TokenKind::RightBrace) {
-                    depth--;
-                }
-            }
+            // 요소 안 어디서 걸렸든 배열을 연 '{' 로 돌아가 짝이 맞는 '}' 까지 통째로 버린다
+            SkipBlockFrom(open);
             Match(TokenKind::Semicolon);
             return nullptr;
         }
@@ -475,7 +478,11 @@ StmtPtr Parser::ParseRecord(bool topLevel) {
     }
     StmtPtr rec = MakeStmt(StmtKind::Record, keyword);
     rec->name = Expect(TokenKind::Identifier, "record 이름이");
+    size_t open = current_;
     Expect(TokenKind::LeftBrace, "'{' 가");
+    if (failed_) {
+        return nullptr;
+    }
     if (Check(TokenKind::RightBrace)) {
         Fail(Peek(), "record 에는 필드가 하나 이상 있어야 한다");
         Advance();
@@ -496,15 +503,7 @@ StmtPtr Parser::ParseRecord(bool topLevel) {
         rec->params.push_back({type, fieldName});
     }
     if (failed_) {
-        int depth = 1;
-        while (depth > 0 && !AtEnd()) {
-            TokenKind k = Advance().kind;
-            if (k == TokenKind::LeftBrace) {
-                depth++;
-            } else if (k == TokenKind::RightBrace) {
-                depth--;
-            }
-        }
+        SkipBlockFrom(open);
         return nullptr;
     }
     Expect(TokenKind::RightBrace, "'}' 가");
@@ -1075,19 +1074,7 @@ ExprPtr Parser::ParseRecordInit() {
             }
         } while (Match(TokenKind::Comma));
     }
-    if (failed_) {
-        int depth = 1;
-        while (depth > 0 && !AtEnd()) {
-            TokenKind k = Advance().kind;
-            if (k == TokenKind::LeftBrace) {
-                depth++;
-            } else if (k == TokenKind::RightBrace) {
-                depth--;
-            }
-        }
-        return init;
-    }
-    Expect(TokenKind::RightBrace, "'}' 가");
+    Expect(TokenKind::RightBrace, "'}' 가");  // 실패하면 부른 쪽(ParseConst)이 배열 전체를 버린다
     return init;
 }
 
