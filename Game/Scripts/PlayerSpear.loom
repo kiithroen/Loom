@@ -5,8 +5,8 @@ script PlayerSpear : Player
     {
         enter
         {
-            PlayerSetMoveScale(1.0);
-            PlayerSetLockFacing(true);
+            SetMoveScale(1.0);
+            SetLockFacing(true);
             PlayerBeginAttack(18, 10);
             PlayerMeleeBox(0.45, 2.25, 0.48, 0, 0.85, 4, 7.0);
             wait 10;
@@ -15,7 +15,7 @@ script PlayerSpear : Player
 
         on Roll
         {
-            if (CanPlayerRoll())
+            if (CanRoll())
             {
                 _rollBuffer = 0;
                 go Roll;
@@ -29,7 +29,7 @@ script PlayerSpear : Player
         on GuardDown
         {
             _guardHeld = true;
-            if (CanPlayerGuardCancel())
+            if (CanGuardCancel())
             {
                 _guardBuffer = 0;
                 go Guard;

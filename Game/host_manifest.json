@@ -674,6 +674,16 @@
       "formatParam": -1
     },
     {
+      "name": "Facing",
+      "params": ["object"],
+      "variadic": false,
+      "returns": "vec2",
+      "waits": false,
+      "property": true,
+      "objectMember": true,
+      "formatParam": -1
+    },
+    {
       "name": "PlayerPos",
       "params": [],
       "variadic": false,
@@ -1294,7 +1304,7 @@
       "formatParam": -1
     },
     {
-      "name": "CanPlayerAttack",
+      "name": "CanAttack",
       "params": [],
       "variadic": false,
       "returns": "bool",
@@ -1304,7 +1314,7 @@
       "formatParam": -1
     },
     {
-      "name": "CanPlayerRoll",
+      "name": "CanRoll",
       "params": [],
       "variadic": false,
       "returns": "bool",
@@ -1324,7 +1334,7 @@
       "formatParam": -1
     },
     {
-      "name": "CanPlayerGuardCancel",
+      "name": "CanGuardCancel",
       "params": [],
       "variadic": false,
       "returns": "bool",
@@ -1344,7 +1354,7 @@
       "formatParam": -1
     },
     {
-      "name": "PlayerSetMoveScale",
+      "name": "SetMoveScale",
       "params": ["float"],
       "variadic": false,
       "returns": null,
@@ -1354,7 +1364,7 @@
       "formatParam": -1
     },
     {
-      "name": "PlayerSetLockFacing",
+      "name": "SetLockFacing",
       "params": ["bool"],
       "variadic": false,
       "returns": null,
@@ -1374,7 +1384,7 @@
       "formatParam": -1
     },
     {
-      "name": "PlayerBeginGuard",
+      "name": "BeginGuard",
       "params": [],
       "variadic": false,
       "returns": null,
@@ -1384,7 +1394,7 @@
       "formatParam": -1
     },
     {
-      "name": "PlayerEndGuard",
+      "name": "EndGuard",
       "params": [],
       "variadic": false,
       "returns": null,
@@ -1394,7 +1404,7 @@
       "formatParam": -1
     },
     {
-      "name": "PlayerRegenGuardStamina",
+      "name": "RegenGuardStamina",
       "params": [],
       "variadic": false,
       "returns": null,
@@ -1404,7 +1414,7 @@
       "formatParam": -1
     },
     {
-      "name": "PlayerBeginRoll",
+      "name": "BeginRoll",
       "params": [],
       "variadic": false,
       "returns": null,
@@ -1414,7 +1424,7 @@
       "formatParam": -1
     },
     {
-      "name": "PlayerEndRoll",
+      "name": "EndRoll",
       "params": [],
       "variadic": false,
       "returns": null,
@@ -1424,7 +1434,7 @@
       "formatParam": -1
     },
     {
-      "name": "WaitPlayerRoll",
+      "name": "WaitRoll",
       "params": [],
       "variadic": false,
       "returns": null,
@@ -1444,7 +1454,7 @@
       "formatParam": -1
     },
     {
-      "name": "WaitPlayerGuardBreak",
+      "name": "WaitGuardBreak",
       "params": [],
       "variadic": false,
       "returns": null,

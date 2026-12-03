@@ -1370,7 +1370,7 @@ script Enemy {
     int backIdx = world.SpawnEnemy({"Enemy", 8.9f, 5.5f, arcSpawnHp, {}});
 
     world.Step({0.0f, 0.0f, true});
-    if (world.EnemyState(static_cast<size_t>(frontIdx)).hp != arcSpawnHp - world.PlayerState().attackDamage) {
+    if (world.EnemyState(static_cast<size_t>(frontIdx)).hp != arcSpawnHp - world.PlayerState().damage) {
         reason = "정면 적이 근접 베기에 맞지 않았다";
         return false;
     }
@@ -1416,7 +1416,7 @@ script Enemy {
     world.Step({1.0f, 0.0f});
     world.SetPlayerPosition(8.0f, 5.5f);
     const int beamSpawnHp = 3;
-    const int beamHitHp = beamSpawnHp - world.PlayerState().attackDamage;
+    const int beamHitHp = beamSpawnHp - world.PlayerState().damage;
     int closeIdx = world.SpawnEnemy({"Enemy", 9.0f, 5.5f, beamSpawnHp, {}});
     int midIdx = world.SpawnEnemy({"Enemy", 11.2f, 5.5f, beamSpawnHp, {}});
     int farIdx = world.SpawnEnemy(
@@ -2193,7 +2193,7 @@ static bool TestGameEnemyArchetypes(std::string& reason) {
     for (int i = 0; i < game::kSwordHitstopTicks + 1; ++i) {
         world.Step({});
     }
-    if (world.EnemyState(static_cast<size_t>(knightIdx)).hp > knightSpawnHp - world.PlayerState().attackDamage ||
+    if (world.EnemyState(static_cast<size_t>(knightIdx)).hp > knightSpawnHp - world.PlayerState().damage ||
         world.EnemyStateName(static_cast<size_t>(knightIdx)) != "NormalSlash") {
         reason = "SkeletonKnight 가 NormalSlash 중 일반 타격에 끊겼다";
         return false;
@@ -2449,13 +2449,13 @@ static bool TestGameTreasureRelics(std::string& reason) {
     // 유물 5종 개별 효과 검증
     world.NewRun(2);
     const int baseMaxHp = world.PlayerState().maxHp;
-    const int baseAttackDamage = world.PlayerState().attackDamage;
+    const int baseAttackDamage = world.PlayerState().damage;
     const float baseSpeed = world.PlayerState().speed;
     if (!world.GrantRelic("HeartVessel") || world.PlayerState().maxHp <= baseMaxHp) {
         reason = "HeartVessel 최대 체력 증가 실패";
         return false;
     }
-    if (!world.GrantRelic("KeenEdge") || world.PlayerState().attackDamage <= baseAttackDamage) {
+    if (!world.GrantRelic("KeenEdge") || world.PlayerState().damage <= baseAttackDamage) {
         reason = "KeenEdge 공격력 증가 실패";
         return false;
     }
@@ -3139,7 +3139,7 @@ static bool TestGameGuardBreakAndCounter(std::string& reason) {
         return false;
     }
     if (world.EnemyState(static_cast<size_t>(enemyIdx)).hp >
-        5 - (world.PlayerState().attackDamage + game::kParryCounterDamageBonus)) {
+        5 - (world.PlayerState().damage + game::kParryCounterDamageBonus)) {
         reason = "카운터 근접 공격 추가 피해가 적용되지 않았다";
         return false;
     }
@@ -3585,7 +3585,7 @@ static bool TestGameModeScript(std::string& reason) {
     world.SetGameMode("CustomMode");
     world.NewRun(1);
     world.Step({});
-    if (world.PlayerState().maxHp != 7 || world.PlayerState().attackDamage != 3 || !world.HasRelic("KeenEdge")) {
+    if (world.PlayerState().maxHp != 7 || world.PlayerState().damage != 3 || !world.HasRelic("KeenEdge")) {
         reason = "CustomMode 초기 플레이어 스탯/유물 적용 실패";
         return false;
     }
@@ -6205,6 +6205,10 @@ bool RunGamePlayerScriptTest(std::string& reason) {
                  std::string(world.PlayerStateName());
         return false;
     }
+    if (!world.ScriptScheduler() || !world.ScriptScheduler()->IsAlive(world.PlayerHandle())) {
+        reason = "플레이어가 단일 ScriptScheduler에 소속되지 않았다";
+        return false;
+    }
 
     // 1. PlayerSword 3타 콤보 상태 전이: Idle -> Slash1 -> Slash1End -> Slash2 -> Slash2End -> Slash3 -> Idle
     world.Step({0.0f, 0.0f, true});
@@ -6283,6 +6287,21 @@ bool RunGamePlayerScriptTest(std::string& reason) {
     }
     if (!world.EquipWeapon("Bow") || world.PlayerScriptName() != "PlayerBow") {
         reason = "Bow 무기 스크립트 전환 실패";
+        return false;
+    }
+    while (world.PlayerState().attackCooldownTicks > 0) {
+        world.Step({});
+    }
+    world.Step({0.0f, 0.0f, true});
+    if (world.Projectiles().empty()) {
+        reason = "PlayerBow 공용 FireProjectile 발사 실패";
+        return false;
+    }
+    world.SetPlayerHp(0);
+    world.Step({});
+    world.Step({});
+    if (world.PlayerStateName() != "Dead" || !world.PlayerState().dead) {
+        reason = "플레이어 사망 시 Dead 상태/dead 플래그 전환 실패";
         return false;
     }
     return true;

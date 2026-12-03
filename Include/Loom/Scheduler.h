@@ -117,6 +117,8 @@ public:
     // 지금 틱을 돈다. 먼저 인스턴스마다 지금 상태의 update 를 한 번 돌리고, 그다음 돌 때가 된 트랙(새 트랙, wait 가 끝난 트랙,
     // 띄운 트랙이 다 끝난 트랙, 멈춘 호스트 함수가 끝난 트랙)을 Resume 한다. 시계를 한 틱 넘긴다
     void Tick();
+    // 시계(now_)를 진행하지 않고 대기 중인 이벤트 큐와 그로 인해 새로 진입한 enter 트랙만 첫 대기까지 즉시 실행한다
+    void FlushEvents();
 
     // 지난번 뒤로 생긴 런타임 오류(오류로 멈춘 트랙, update·exit 핸들러)를 생긴 순서대로 꺼낸다
     std::vector<Diagnostic> TakeErrors() { return std::exchange(errors_, {}); }

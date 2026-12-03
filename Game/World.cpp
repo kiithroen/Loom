@@ -136,9 +136,8 @@ bool World::ReloadScripts(const std::filesystem::path& dir, std::string& error) 
             }
         }
     }
-    SpawnGameMode();
-    ResetPlayerScheduler();
     SpawnPlayerScript();
+    SpawnGameMode();
     if (currentRoomIndex_ >= 0 && static_cast<size_t>(currentRoomIndex_) < floor_.rooms.size()) {
         floor_.rooms[static_cast<size_t>(currentRoomIndex_)].doorsLocked = false;
     }
@@ -213,7 +212,6 @@ void World::Reset() {
     }
     relicInstances_.clear();
     skillInstance_ = -1;
-    playerInstance_ = -1;
     lastAttackHitbox_ = {};
     heartPickups_.clear();
     skillPedestals_.clear();
@@ -234,7 +232,7 @@ void World::Reset() {
     player_.maxHp = data_.combat.playerMaxHp;
     player_.speed = data_.combat.playerSpeed;
     player_.radius = data_.combat.playerRadius;
-    player_.attackDamage = data_.combat.playerAttackDamage;
+    player_.damage = data_.combat.playerAttackDamage;
     player_.attackRange = data_.combat.playerAttackRange;
     player_.guardStamina = data_.combat.playerGuardStamina;
     player_.maxGuardStamina = data_.combat.playerGuardStamina;
@@ -246,7 +244,6 @@ void World::Reset() {
     std::string err;
     runtime_.ResetScheduler(&err);
     gameModeInstance_ = -1;
-    ResetPlayerScheduler();
     EquipWeapon(data_.combat.defaultWeapon);
     SpawnGameMode();
     EnterCurrentRoom();
@@ -427,28 +424,15 @@ bool World::EquipWeapon(std::string_view weaponId) {
     return true;
 }
 
-void World::ResetPlayerScheduler() {
-    if (playerScheduler_) {
-        playerScheduler_->KillAll();
-        playerScheduler_.reset();
-    }
-    playerInstance_ = -1;
-    if (const loom::Module* mod = runtime_.Module()) {
-        playerScheduler_ = loom::Scheduler::Create(*mod, runtime_.Host(), runtime_.Strings());
-        if (playerScheduler_) {
-            playerScheduler_->SetGcThreshold(0);
-        }
-    }
-}
-
 void World::SpawnPlayerScript() {
-    if (!playerScheduler_) {
+    auto* sched = runtime_.Scheduler();
+    if (!sched) {
         return;
     }
-    if (playerInstance_ >= 0 && playerScheduler_->IsAlive(playerInstance_)) {
-        playerScheduler_->Despawn(playerInstance_);
+    if (player_.instance >= 0 && sched->IsAlive(player_.instance)) {
+        sched->Despawn(player_.instance);
     }
-    playerInstance_ = -1;
+    player_.instance = -1;
 
     std::string_view scriptName;
     if (const WeaponDef* wdef = data_.FindWeapon(player_.equippedWeaponId); wdef && HasScript(wdef->script)) {
@@ -459,15 +443,15 @@ void World::SpawnPlayerScript() {
     if (scriptName.empty()) {
         return;
     }
-    loom::SpawnResult spawned = playerScheduler_->SpawnScript(scriptName, {});
+    loom::SpawnResult spawned = sched->SpawnScript(scriptName, {});
     if (spawned.Ok()) {
-        playerInstance_ = spawned.instance;
+        player_.instance = spawned.instance;
     }
 }
 
 void World::SendPlayerEvent(std::string_view eventName) {
-    if (playerScheduler_ && playerInstance_ >= 0 && playerScheduler_->IsAlive(playerInstance_)) {
-        playerScheduler_->SendEvent(playerInstance_, eventName, {});
+    if (auto* sched = runtime_.Scheduler(); sched && player_.instance >= 0 && sched->IsAlive(player_.instance)) {
+        sched->SendEvent(player_.instance, eventName, {});
     }
 }
 
@@ -494,7 +478,7 @@ bool World::GrantRelic(std::string_view relicId) {
     if (def->healOnPickup > 0) {
         player_.hp = std::min(player_.maxHp, player_.hp + def->healOnPickup);
     }
-    player_.attackDamage += def->attackDamageBonus;
+    player_.damage += def->attackDamageBonus;
     player_.speed *= def->speedScale;
     player_.parryWindowBonusTicks += def->parryWindowBonusTicks;
     player_.maxGuardStamina += def->guardStaminaBonus;
@@ -876,7 +860,7 @@ bool World::RemoveRelic(std::string_view relicId) {
             if (const RelicDef* def = data_.FindRelic(relicId)) {
                 player_.maxHp = std::max(1, player_.maxHp - def->maxHpBonus);
                 player_.hp = std::min(player_.hp, player_.maxHp);
-                player_.attackDamage = std::max(1, player_.attackDamage - def->attackDamageBonus);
+                player_.damage = std::max(1, player_.damage - def->attackDamageBonus);
                 if (def->speedScale > 0.0f) {
                     player_.speed /= def->speedScale;
                 }
@@ -1115,6 +1099,42 @@ loom::ObjectHandle World::EnemyHandle(size_t index) const {
     return sched->HandleOf(enemies_[index].instance);
 }
 
+Actor* World::FindActorByInstance(int instance) {
+    if (instance < 0) {
+        return nullptr;
+    }
+    if (instance == player_.instance) {
+        return &player_;
+    }
+    return FindEnemyByInstance(instance);
+}
+
+const Actor* World::FindActorByInstance(int instance) const {
+    if (instance < 0) {
+        return nullptr;
+    }
+    if (instance == player_.instance) {
+        return &player_;
+    }
+    return FindEnemyByInstance(instance);
+}
+
+Actor* World::FindActorByHandle(loom::ObjectHandle handle) {
+    auto* sched = runtime_.Scheduler();
+    if (!sched) {
+        return nullptr;
+    }
+    return FindActorByInstance(sched->ResolveHandle(handle));
+}
+
+const Actor* World::FindActorByHandle(loom::ObjectHandle handle) const {
+    const auto* sched = runtime_.Scheduler();
+    if (!sched) {
+        return nullptr;
+    }
+    return FindActorByInstance(sched->ResolveHandle(handle));
+}
+
 Enemy* World::FindEnemyByInstance(int instance) {
     if (instance < 0) {
         return nullptr;
@@ -1301,7 +1321,8 @@ void World::Step(const Input& input) {
     float my = activeInput.moveY;
     float len = std::sqrt(mx * mx + my * my);
 
-    if (playerScheduler_ && playerInstance_ >= 0 && playerScheduler_->IsAlive(playerInstance_)) {
+    auto* sched = runtime_.Scheduler();
+    if (sched && player_.instance >= 0 && sched->IsAlive(player_.instance)) {
         currentInput_ = activeInput;
         if (rollPressed) {
             SendPlayerEvent("Roll");
@@ -1318,29 +1339,47 @@ void World::Step(const Input& input) {
         if (!activeInput.guard && prevGuardHeld) {
             SendPlayerEvent("GuardUp");
         }
-        playerScheduler_->Tick();
+        sched->FlushEvents();
         StepPlayerPhysics(activeInput, mx, my, len);
+
+        // 2. 열린 문 진입 시 슬라이드 방 전환 시작
+        TryStartRoomTransition();
+        if (transition_.active) {
+            tick_++;
+            return;
+        }
+
+        // 3. 투사체 이동 및 충돌/반사 처리
+        UpdateProjectiles();
+
+        // 4. 스크립트 틱 실행 (플레이어 + 적 + 유물 + 게임모드)
+        playerDistFieldDirty_ = true;
+        for (Enemy& enemy : enemies_) {
+            enemy.chaseVx = 0.0f;
+            enemy.chaseVy = 0.0f;
+        }
+        runtime_.Tick();
     } else {
         StepPlayerLegacy(activeInput, attackPressed, guardRisingEdge, rollPressed, skillPressed, mx, my, len);
-    }
 
-    // 2. 열린 문 진입 시 슬라이드 방 전환 시작
-    TryStartRoomTransition();
-    if (transition_.active) {
-        tick_++;
-        return;
-    }
+        // 2. 열린 문 진입 시 슬라이드 방 전환 시작
+        TryStartRoomTransition();
+        if (transition_.active) {
+            tick_++;
+            return;
+        }
 
-    // 4. 투사체 이동 및 충돌/반사 처리
-    UpdateProjectiles();
+        // 3. 투사체 이동 및 충돌/반사 처리
+        UpdateProjectiles();
 
-    // 5. 스크립트 틱 실행
-    playerDistFieldDirty_ = true;
-    for (Enemy& enemy : enemies_) {
-        enemy.chaseVx = 0.0f;
-        enemy.chaseVy = 0.0f;
+        // 4. 스크립트 틱 실행
+        playerDistFieldDirty_ = true;
+        for (Enemy& enemy : enemies_) {
+            enemy.chaseVx = 0.0f;
+            enemy.chaseVy = 0.0f;
+        }
+        runtime_.Tick();
     }
-    runtime_.Tick();
 
     // 6. 적 넉백 및 이동 적용
     for (Enemy& enemy : enemies_) {
@@ -1383,7 +1422,7 @@ void World::Step(const Input& input) {
                 ApplyDirectEnemyDamage(enemy, 2);
                 if (!lethal && !enemy.dead) {
                     enemy.stunTicks = std::max(enemy.stunTicks, 132);
-                    if (auto* sched = runtime_.Scheduler(); sched && enemy.instance >= 0) {
+                    if (sched && enemy.instance >= 0) {
                         sched->SendEvent(enemy.instance, "PillarCrash", {});
                     }
                 }
@@ -1576,17 +1615,27 @@ std::string_view World::EnemyStateName(size_t index) const {
 }
 
 std::string_view World::PlayerStateName() const {
-    if (!playerScheduler_ || playerInstance_ < 0 || !playerScheduler_->IsAlive(playerInstance_)) {
+    const auto* sched = runtime_.Scheduler();
+    if (!sched || player_.instance < 0 || !sched->IsAlive(player_.instance)) {
         return "-";
     }
-    return playerScheduler_->StateNameOf(playerInstance_);
+    return sched->StateNameOf(player_.instance);
 }
 
 std::string_view World::PlayerScriptName() const {
-    if (!playerScheduler_ || playerInstance_ < 0 || !playerScheduler_->IsAlive(playerInstance_)) {
+    const auto* sched = runtime_.Scheduler();
+    if (!sched || player_.instance < 0 || !sched->IsAlive(player_.instance)) {
         return "-";
     }
-    return playerScheduler_->ScriptNameOf(playerInstance_);
+    return sched->ScriptNameOf(player_.instance);
+}
+
+loom::ObjectHandle World::PlayerHandle() const {
+    const auto* sched = runtime_.Scheduler();
+    if (!sched || player_.instance < 0 || !sched->IsAlive(player_.instance)) {
+        return {};
+    }
+    return sched->HandleOf(player_.instance);
 }
 
 void World::StepPlayerPhysics(const Input& /*activeInput*/, float mx, float my, float len) {

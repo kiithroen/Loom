@@ -136,48 +136,105 @@ struct AttackHitbox {
     float maxY = 0.0f;
 };
 
-struct Player {
-    float x = 10.0f;
-    float y = 5.5f;
+enum class Faction : uint8_t { Player, Enemy };
+enum class TelegraphKind : uint8_t { None = 0, Normal = 1, Unparryable = 2 };
+
+struct Actor {
+    int instance = -1;
+    Faction faction = Faction::Enemy;
+    std::string defId;
+
+    float x = 0.0f;
+    float y = 0.0f;
     float radius = 0.35f;
-    float speed = 5.0f;  // 타일/초
+    float speed = 2.0f;
     Direction facing = Direction::South;
-    int hp = 5;
-    int maxHp = 5;
-    int attackDamage = 1;
-    int parryWindowBonusTicks = 0;
+    int hp = 3;
+    int maxHp = 3;
+    int damage = 1;
+    bool dead = false;
+
+    int hurtFlashTicks = 0;
+    int attackFlashTicks = 0;
+    int invulnTicks = 0;
+    int stunTicks = 0;
+    int spikeInvulnTicks = 0;
+
+    float knockbackVx = 0.0f;
+    float knockbackVy = 0.0f;
+    int knockbackTicks = 0;
+    bool wallSlamTriggered = false;
+    bool knockbackFromParry = false;
+
     int attackCooldownTicks = 0;
-    float attackRange = 1.6f;
     int attackVisualTicks = 0;
     int attackLungeTicks = 0;
     float attackLungeVx = 0.0f;
     float attackLungeVy = 0.0f;
-    int hurtFlashTicks = 0;
-    int invulnTicks = 0;
+    uint64_t attackSerial = 0;
+    uint64_t lastHitAttackId = 0;
 
     bool guarding = false;
-    bool prevGuardInput = false;
+    bool guardJustStarted = false;
     int guardFlashTicks = 0;
     int parryTicks = 0;
     int parryFlashTicks = 0;
     int parryDecayCount = 0;
     int parryRecoveryTicks = 0;
-
-    float knockbackVx = 0.0f;
-    float knockbackVy = 0.0f;
-    int knockbackTicks = 0;
-    uint64_t attackSerial = 0;
-
-    int rollTicks = 0;
-    int rollCooldownTicks = 0;
-    float rollDirX = 0.0f;
-    float rollDirY = 0.0f;
-    bool rollDodgeTriggered = false;
-
+    int parryWindowBonusTicks = 0;
     int guardStamina = kBaseGuardStamina;
     int maxGuardStamina = kBaseGuardStamina;
     int guardStaminaRegenTicks = 0;
     int guardBreakTicks = 0;
+
+    int rollTicks = 0;
+    int rollCooldownTicks = 0;
+    int rollDurationTicks = kRollDurationTicks;
+    int rollIFrameTicks = kRollIFrameTicks;
+    float rollDirX = 0.0f;
+    float rollDirY = 0.0f;
+    bool rollDodgeTriggered = false;
+
+    float scriptMoveScale = 1.0f;
+    bool scriptLockFacing = false;
+    bool hasMoveTarget = false;
+    bool arrived = false;
+    float targetX = 0.0f;
+    float targetY = 0.0f;
+    float moveSpeed = 0.0f;
+    float chaseVx = 0.0f;
+    float chaseVy = 0.0f;
+
+    bool dashing = false;
+    bool dashHitPlayer = false;
+    bool dashUnparryable = false;
+    float dashVx = 0.0f;
+    float dashVy = 0.0f;
+    int dashTicks = 0;
+    int dashDamage = 1;
+
+    TelegraphKind telegraph = TelegraphKind::None;
+    bool isBoss = false;
+    int phase = 1;
+
+    bool IsRolling() const { return rollTicks > 0; }
+    bool IsRollInvuln() const { return rollTicks > (rollDurationTicks - rollIFrameTicks); }
+};
+
+struct Player : Actor {
+    Player() {
+        faction = Faction::Player;
+        x = 10.0f;
+        y = 5.5f;
+        radius = 0.35f;
+        speed = 5.0f;
+        hp = 5;
+        maxHp = 5;
+        damage = 1;
+    }
+
+    float attackRange = 1.6f;
+    bool prevGuardInput = false;
     int parryCounterTicks = 0;
     bool lastAttackWasCounter = false;
 
@@ -195,62 +252,19 @@ struct Player {
     int modWallSlamDamageBonus = 0;
     float modRollCooldownScale = 0.0f;
     float modSkillCooldownScale = 0.0f;
-
-    int rollDurationTicks = kRollDurationTicks;
-    int rollIFrameTicks = kRollIFrameTicks;
-
-    float scriptMoveScale = 1.0f;
-    bool scriptLockFacing = false;
-    bool guardJustStarted = false;
-
-    bool IsRolling() const { return rollTicks > 0; }
-    bool IsRollInvuln() const { return rollTicks > (rollDurationTicks - rollIFrameTicks); }
 };
 
-enum class TelegraphKind : uint8_t { None = 0, Normal = 1, Unparryable = 2 };
-
-struct Enemy {
-    int instance = -1;
-    std::string defId;
-    bool isBoss = false;
-    int phase = 1;
-    float x = 11.5f;
-    float y = 6.5f;
-    float radius = 0.38f;
-    int hp = 3;
-    int maxHp = 3;
-    float speed = 2.0f;
-    int damage = 1;
-    bool dead = false;
-    TelegraphKind telegraph = TelegraphKind::None;
-    int hurtFlashTicks = 0;
-    int attackFlashTicks = 0;
-    int stunTicks = 0;
-
-    bool hasMoveTarget = false;
-    float targetX = 0.0f;
-    float targetY = 0.0f;
-    float moveSpeed = 0.0f;
-    bool arrived = false;
-
-    float chaseVx = 0.0f;
-    float chaseVy = 0.0f;
-
-    bool dashing = false;
-    float dashVx = 0.0f;
-    float dashVy = 0.0f;
-    int dashTicks = 0;
-    int dashDamage = 1;
-    bool dashHitPlayer = false;
-    bool dashUnparryable = false;
-
-    float knockbackVx = 0.0f;
-    float knockbackVy = 0.0f;
-    int knockbackTicks = 0;
-    uint64_t lastHitAttackId = 0;
-    int spikeInvulnTicks = 0;
-    bool wallSlamTriggered = false;
-    bool knockbackFromParry = false;
+struct Enemy : Actor {
+    Enemy() {
+        faction = Faction::Enemy;
+        x = 11.5f;
+        y = 6.5f;
+        radius = 0.38f;
+        speed = 2.0f;
+        hp = 3;
+        maxHp = 3;
+        damage = 1;
+    }
 };
 
 enum class SpikePhase : uint8_t { Retracted = 0, Warning = 1, Active = 2 };
@@ -448,6 +462,7 @@ public:
     std::string_view EnemyStateName(size_t index = 0) const;
     std::string_view PlayerStateName() const;
     std::string_view PlayerScriptName() const;
+    loom::ObjectHandle PlayerHandle() const;
     int HitstopTicks() const { return hitstopTicks_; }
     bool IsWall(int tx, int ty) const;
     bool IsRoomWall(int roomIndex, int tx, int ty) const;
@@ -486,7 +501,6 @@ private:
     void SpawnGameMode();
     void NotifyGameMode(std::string_view eventName);
     void NotifyRelics(std::string_view eventName, std::span<const loom::Value> args = {});
-    void ResetPlayerScheduler();
     void SpawnPlayerScript();
     void SendPlayerEvent(std::string_view eventName);
     void StepPlayerPhysics(const Input& activeInput, float mx, float my, float len);
@@ -517,6 +531,10 @@ private:
     bool FindCollidingPillar(float cx, float cy, float radius, int& outTx, int& outTy) const;
     void UpdatePlayerDistanceField();
     bool HasLineOfSight(float ax, float ay, float bx, float by, float radius) const;
+    Actor* FindActorByInstance(int instance);
+    const Actor* FindActorByInstance(int instance) const;
+    Actor* FindActorByHandle(loom::ObjectHandle handle);
+    const Actor* FindActorByHandle(loom::ObjectHandle handle) const;
     Enemy* FindEnemyByInstance(int instance);
     const Enemy* FindEnemyByInstance(int instance) const;
     SpikeTrap* FindSpikeByInstance(int instance);
@@ -534,8 +552,6 @@ private:
     int gameModeInstance_ = -1;
     std::vector<int> relicInstances_;
     int skillInstance_ = -1;
-    std::unique_ptr<loom::Scheduler> playerScheduler_;
-    int playerInstance_ = -1;
     Input currentInput_{};
     AttackHitbox lastAttackHitbox_{};
     RoomTemplateSet roomTemplates_;

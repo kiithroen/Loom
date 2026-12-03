@@ -13,8 +13,8 @@ script PlayerSword : Player
     {
         enter
         {
-            PlayerSetMoveScale(1.0);
-            PlayerSetLockFacing(true);
+            SetMoveScale(1.0);
+            SetLockFacing(true);
             PlayerBeginAttack(24, 10);
             PlayerMeleeBox(0.45, 1.6, 0.9, 0, 1.0, 4, 6.5);
             wait 10;
@@ -23,7 +23,7 @@ script PlayerSword : Player
 
         on Roll
         {
-            if (CanPlayerRoll())
+            if (CanRoll())
             {
                 _rollBuffer = 0;
                 go Roll;
@@ -37,7 +37,7 @@ script PlayerSword : Player
         on GuardDown
         {
             _guardHeld = true;
-            if (CanPlayerGuardCancel())
+            if (CanGuardCancel())
             {
                 _guardBuffer = 0;
                 go Guard;
@@ -53,21 +53,21 @@ script PlayerSword : Player
     {
         enter
         {
-            PlayerSetMoveScale(1.0);
-            PlayerSetLockFacing(false);
+            SetMoveScale(1.0);
+            SetLockFacing(false);
             wait 35;
             go Idle;
         }
 
         update
         {
-            PlayerRegenGuardStamina();
-            if (_rollBuffer > 0 && CanPlayerRoll())
+            RegenGuardStamina();
+            if (_rollBuffer > 0 && CanRoll())
             {
                 _rollBuffer = 0;
                 go Roll;
             }
-            if (_attackBuffer > 0 && CanPlayerAttack())
+            if (_attackBuffer > 0 && CanAttack())
             {
                 _attackBuffer = 0;
                 if (!TryPlayerInteract())
@@ -84,7 +84,7 @@ script PlayerSword : Player
 
         on Attack
         {
-            if (CanPlayerAttack())
+            if (CanAttack())
             {
                 _attackBuffer = 0;
                 if (!TryPlayerInteract())
@@ -100,7 +100,7 @@ script PlayerSword : Player
 
         on Roll
         {
-            if (CanPlayerRoll())
+            if (CanRoll())
             {
                 _rollBuffer = 0;
                 go Roll;
@@ -131,8 +131,8 @@ script PlayerSword : Player
     {
         enter
         {
-            PlayerSetMoveScale(1.0);
-            PlayerSetLockFacing(true);
+            SetMoveScale(1.0);
+            SetLockFacing(true);
             PlayerBeginAttack(24, 10);
             PlayerMeleeBox(0.45, 1.6, 0.9, 0, 1.0, 4, 6.5);
             wait 10;
@@ -141,7 +141,7 @@ script PlayerSword : Player
 
         on Roll
         {
-            if (CanPlayerRoll())
+            if (CanRoll())
             {
                 _rollBuffer = 0;
                 go Roll;
@@ -155,7 +155,7 @@ script PlayerSword : Player
         on GuardDown
         {
             _guardHeld = true;
-            if (CanPlayerGuardCancel())
+            if (CanGuardCancel())
             {
                 _guardBuffer = 0;
                 go Guard;
@@ -171,21 +171,21 @@ script PlayerSword : Player
     {
         enter
         {
-            PlayerSetMoveScale(1.0);
-            PlayerSetLockFacing(false);
+            SetMoveScale(1.0);
+            SetLockFacing(false);
             wait 35;
             go Idle;
         }
 
         update
         {
-            PlayerRegenGuardStamina();
-            if (_rollBuffer > 0 && CanPlayerRoll())
+            RegenGuardStamina();
+            if (_rollBuffer > 0 && CanRoll())
             {
                 _rollBuffer = 0;
                 go Roll;
             }
-            if (_attackBuffer > 0 && CanPlayerAttack())
+            if (_attackBuffer > 0 && CanAttack())
             {
                 _attackBuffer = 0;
                 if (!TryPlayerInteract())
@@ -202,7 +202,7 @@ script PlayerSword : Player
 
         on Attack
         {
-            if (CanPlayerAttack())
+            if (CanAttack())
             {
                 _attackBuffer = 0;
                 if (!TryPlayerInteract())
@@ -218,7 +218,7 @@ script PlayerSword : Player
 
         on Roll
         {
-            if (CanPlayerRoll())
+            if (CanRoll())
             {
                 _rollBuffer = 0;
                 go Roll;
@@ -249,8 +249,8 @@ script PlayerSword : Player
     {
         enter
         {
-            PlayerSetMoveScale(1.0);
-            PlayerSetLockFacing(true);
+            SetMoveScale(1.0);
+            SetLockFacing(true);
             PlayerBeginAttack(24, 10);
             PlayerMeleeBox(0.45, 1.85, 1.15, 1, 1.35, 5, 7.5);
             wait 10;
@@ -259,7 +259,7 @@ script PlayerSword : Player
 
         on Roll
         {
-            if (CanPlayerRoll())
+            if (CanRoll())
             {
                 _rollBuffer = 0;
                 go Roll;
@@ -273,7 +273,7 @@ script PlayerSword : Player
         on GuardDown
         {
             _guardHeld = true;
-            if (CanPlayerGuardCancel())
+            if (CanGuardCancel())
             {
                 _guardBuffer = 0;
                 go Guard;

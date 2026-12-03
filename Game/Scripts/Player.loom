@@ -48,9 +48,9 @@ script Player
     {
         enter
         {
-            PlayerEndGuard();
-            PlayerSetMoveScale(1.0);
-            PlayerSetLockFacing(false);
+            EndGuard();
+            SetMoveScale(1.0);
+            SetLockFacing(false);
             if (_guardHeld)
             {
                 go Guard;
@@ -59,13 +59,13 @@ script Player
 
         update
         {
-            PlayerRegenGuardStamina();
-            if (_rollBuffer > 0 && CanPlayerRoll())
+            RegenGuardStamina();
+            if (_rollBuffer > 0 && CanRoll())
             {
                 _rollBuffer = 0;
                 go Roll;
             }
-            if (_attackBuffer > 0 && CanPlayerAttack())
+            if (_attackBuffer > 0 && CanAttack())
             {
                 _attackBuffer = 0;
                 if (!TryPlayerInteract())
@@ -82,7 +82,7 @@ script Player
 
         on Roll
         {
-            if (CanPlayerRoll())
+            if (CanRoll())
             {
                 _rollBuffer = 0;
                 go Roll;
@@ -103,7 +103,7 @@ script Player
 
         on Attack
         {
-            if (CanPlayerAttack())
+            if (CanAttack())
             {
                 _attackBuffer = 0;
                 if (!TryPlayerInteract())
@@ -129,29 +129,29 @@ script Player
     {
         enter
         {
-            PlayerBeginGuard();
-            PlayerSetMoveScale(0.5);
-            PlayerSetLockFacing(true);
+            BeginGuard();
+            SetMoveScale(0.5);
+            SetLockFacing(true);
         }
 
         exit
         {
-            PlayerEndGuard();
+            EndGuard();
         }
 
         update
         {
-            PlayerRegenGuardStamina();
+            RegenGuardStamina();
             if (!_guardHeld)
             {
                 go Idle;
             }
-            if (_rollBuffer > 0 && CanPlayerRoll())
+            if (_rollBuffer > 0 && CanRoll())
             {
                 _rollBuffer = 0;
                 go Roll;
             }
-            if (_attackBuffer > 0 && CanPlayerAttack())
+            if (_attackBuffer > 0 && CanAttack())
             {
                 _attackBuffer = 0;
                 if (!TryPlayerInteract())
@@ -170,12 +170,12 @@ script Player
         on GuardDown
         {
             _guardHeld = true;
-            PlayerBeginGuard();
+            BeginGuard();
         }
 
         on Attack
         {
-            if (CanPlayerAttack())
+            if (CanAttack())
             {
                 _attackBuffer = 0;
                 if (!TryPlayerInteract())
@@ -191,7 +191,7 @@ script Player
 
         on Roll
         {
-            if (CanPlayerRoll())
+            if (CanRoll())
             {
                 _rollBuffer = 0;
                 go Roll;
@@ -215,8 +215,8 @@ script Player
     {
         enter
         {
-            PlayerSetMoveScale(1.0);
-            PlayerSetLockFacing(true);
+            SetMoveScale(1.0);
+            SetLockFacing(true);
             PlayerBeginAttack(24, 10);
             PlayerMeleeBox(0.45, 1.6, 0.9, 0, 1.0, 4, 6.5);
             wait 10;
@@ -225,7 +225,7 @@ script Player
 
         on Roll
         {
-            if (CanPlayerRoll())
+            if (CanRoll())
             {
                 _rollBuffer = 0;
                 go Roll;
@@ -239,7 +239,7 @@ script Player
         on GuardDown
         {
             _guardHeld = true;
-            if (CanPlayerGuardCancel())
+            if (CanGuardCancel())
             {
                 _guardBuffer = 0;
                 go Guard;
@@ -255,11 +255,11 @@ script Player
     {
         enter
         {
-            PlayerSetMoveScale(0.0);
-            PlayerSetLockFacing(true);
-            PlayerBeginRoll();
-            defer PlayerEndRoll();
-            WaitPlayerRoll();
+            SetMoveScale(0.0);
+            SetLockFacing(true);
+            BeginRoll();
+            defer EndRoll();
+            WaitRoll();
             go Idle;
         }
 
@@ -300,10 +300,10 @@ script Player
 
         enter
         {
-            PlayerEndGuard();
-            PlayerSetMoveScale(0.0);
-            PlayerSetLockFacing(true);
-            WaitPlayerGuardBreak();
+            EndGuard();
+            SetMoveScale(0.0);
+            SetLockFacing(true);
+            WaitGuardBreak();
             go Idle;
         }
 
@@ -324,9 +324,10 @@ script Player
 
         enter
         {
-            PlayerEndGuard();
-            PlayerSetMoveScale(0.0);
-            PlayerSetLockFacing(true);
+            SetDead();
+            EndGuard();
+            SetMoveScale(0.0);
+            SetLockFacing(true);
         }
     }
 }

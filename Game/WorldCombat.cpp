@@ -72,7 +72,7 @@ void World::PlayerMeleeBox(float forwardOffset, float range, float halfWidth, in
     lastAttackHitbox_ = box;
 
     const int meleeDamage =
-        player_.attackDamage + (player_.lastAttackWasCounter ? kParryCounterDamageBonus : 0) + damageBonus;
+        player_.damage + (player_.lastAttackWasCounter ? kParryCounterDamageBonus : 0) + damageBonus;
     for (Enemy& enemy : enemies_) {
         if (enemy.dead) {
             continue;
@@ -107,7 +107,7 @@ void World::FirePlayerSwordBeam(bool empowered) {
     beam.dirY = fyf;
     beam.speed = data_.combat.beamSpeed;
     beam.radius = empowered ? (data_.combat.beamRadius * 1.2f) : data_.combat.beamRadius;
-    beam.damage = player_.attackDamage + (empowered ? kParryCounterDamageBonus : 0);
+    beam.damage = player_.damage + (empowered ? kParryCounterDamageBonus : 0);
     beam.maxDistance = data_.combat.beamMaxDistance * (empowered ? data_.combat.parryCounterBeamRangeScale : 1.0f);
     beam.lifeTicks = 120;
     beam.ignorePlayerAttackId = player_.attackSerial;

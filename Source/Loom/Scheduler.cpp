@@ -573,6 +573,22 @@ void Scheduler::DispatchEvents() {
     }
 }
 
+void Scheduler::FlushEvents() {
+    struct TickGuard {
+        bool& ticking;
+        explicit TickGuard(bool& t) : ticking(t) { ticking = true; }
+        ~TickGuard() { ticking = false; }
+    } guard(ticking_);
+
+    size_t trackStart = tracks_.size();
+    DispatchEvents();
+    for (size_t i = trackStart; i < tracks_.size(); i++) {
+        if (Runnable(tracks_[i])) {
+            Run(static_cast<int>(i));
+        }
+    }
+}
+
 void Scheduler::Tick() {
     auto startTime = std::chrono::steady_clock::now();
     currentTickStats_ = {};

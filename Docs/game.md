@@ -88,8 +88,8 @@ Loom과 `loom_runtime` + `game_framework` 위에서 만드는 고전 판타지 �
 
 | 이름 | 종류 | 하는 일 |
 |---|---|---|
-| `obj.Pos` | `object` 속성 | 적의 위치(`vec2`). `self.Pos` 로 읽는다. 유효하지 않은 핸들이면 런타임 오류 |
-| `obj.MaxHp` / `obj.Speed` / `obj.Damage` | `object` 속성 | `Data/enemies.json`에서 로드한 적의 최대 체력·기본 이속·기본 공격력 |
+| `obj.Pos` | `object` 속성 | 액터(플레이어·적)의 위치(`vec2`). `self.Pos` 로 읽는다. 유효하지 않은 핸들이면 런타임 오류 |
+| `obj.MaxHp` / `obj.Speed` / `obj.Damage` / `obj.Facing` | `object` 속성 | 액터의 최대 체력·기본 이속·기본 공격력·바라보는 방향(`vec2`) |
 | `obj.IsAlive` | `object` 속성 | 대상 오브젝트 핸들이 아직 살아 있는지 돌려준다 |
 | `obj.Send(fmt, ...)` | `object` 메서드 | 대상 오브젝트에 이벤트를 보낸다. 대상이 사라졌으면 `false` |
 | `PlayerPos()` | 함수 | 플레이어 위치(`vec2`) |
@@ -127,11 +127,11 @@ Loom과 `loom_runtime` + `game_framework` 위에서 만드는 고전 판타지 �
 | `PlayerFacing()` / `HealPlayer(n)` / `GrantParryCounter()` | 함수 | 플레이어 바라보기 벡터 조회, 체력 회복, 패링 카운터 버프 부여 |
 | `PlayerShockwave(r, dmg, kb)` / `FirePlayerProjectile(pos, dir, speed, dmg)` / `DashPlayer(dir, dist)` | 함수 | 플레이어 주변 충격파, 플레이어 투사체 발사, 방향 돌진 이동 |
 | `EquipSkill(id)` | 함수 | `Data/skills.json` ID로 액티브 스킬을 장착한다 |
-| `CanPlayerAttack()` / `CanPlayerRoll()` / `CanPlayerSkill()` / `CanPlayerGuardCancel()` | 함수 | 플레이어 스크립트에서 공격·구르기·스킬·가드 캔슬 가능 여부를 조회한다 |
+| `CanAttack()` / `CanRoll()` / `CanPlayerSkill()` / `CanGuardCancel()` | 함수 | 액터의 공격·구르기·스킬·가드 캔슬 가능 여부를 조회한다 |
 | `TryPlayerInteract()` | 함수 | 주변 유물·스킬·무기 받침대 줍기 또는 계단 이동을 시도한다 |
-| `PlayerSetMoveScale(scale)` / `PlayerSetLockFacing(locked)` | 함수 | 플레이어 이동 속도 배율과 바라보기 고정을 제어한다 |
-| `PlayerBeginAttack(cd, vis)` / `PlayerBeginGuard()` / `PlayerEndGuard()` / `PlayerRegenGuardStamina()` | 함수 | 플레이어 공격 시작, 가드/패링 시작·종료, 가드 스태미나 회복을 처리한다 |
-| `PlayerBeginRoll()` / `PlayerEndRoll()` / `WaitPlayerRoll()` / `PlayerCastSkill()` / `WaitPlayerGuardBreak()` | 함수 | 플레이어 구르기 시작·종료·대기, 스킬 시전, 가드 브레이크 대기를 처리한다 |
+| `SetMoveScale(scale)` / `SetLockFacing(locked)` | 함수 | 액터 이동 속도 배율과 바라보기 고정을 제어한다 |
+| `PlayerBeginAttack(cd, vis)` / `BeginGuard()` / `EndGuard()` / `RegenGuardStamina()` | 함수 | 플레이어 공격 시작, 액터 가드/패링 시작·종료, 가드 스태미나 회복을 처리한다 |
+| `BeginRoll()` / `EndRoll()` / `WaitRoll()` / `PlayerCastSkill()` / `WaitGuardBreak()` | 함수 | 액터 구르기 시작·종료·대기, 스킬 시전, 가드 브레이크 대기를 처리한다 |
 
 ### 공용 스크립트 (`Scripts/Common.loom`, `Scripts/Mob.loom`)
 
