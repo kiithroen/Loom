@@ -4,6 +4,7 @@
 #include <format>
 #include <optional>
 #include <unordered_map>
+#include <vector>
 
 namespace loom {
 namespace {
@@ -359,9 +360,17 @@ std::optional<std::string> ValidateFunction(const Proto& fn, const Module& m) {
         return std::format("{} 함수의 {} 번 명령이 잘못되었다({})", fn.name, pc, what);
     };
     auto reg = [&](int r) { return r >= 0 && r < regs; };
+    // CALLHOSTV 다음 워드는 명령이 아니라 인자 수다. 점프가 그 자리에 떨어지면 안 된다
+    std::vector<bool> dataWord(static_cast<size_t>(codeSize), false);
+    for (int pc = 0; pc + 1 < codeSize; pc++) {
+        if ((fn.code[pc] & 0xFF) < static_cast<uint32_t>(kOpCount) && GetOp(fn.code[pc]) == Op::CallHostV) {
+            dataWord[static_cast<size_t>(pc + 1)] = true;
+            pc++;
+        }
+    }
     auto jumpOk = [&](int pc, int sbx) {
         int target = pc + 1 + sbx;
-        return target >= 0 && target < codeSize;
+        return target >= 0 && target < codeSize && !dataWord[static_cast<size_t>(target)];
     };
     auto function = [&](int index) -> const Proto* {
         return index < static_cast<int>(m.functions.size()) ? m.functions[index].get() : nullptr;

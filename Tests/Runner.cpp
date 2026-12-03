@@ -3585,9 +3585,28 @@ script Bot {
                 m.functions[0]->code.insert(m.functions[0]->code.begin(), loom::EncodeAsBx(loom::Op::Jmp, 0, 30000));
                 m.functions[0]->positions.insert(m.functions[0]->positions.begin(), m.functions[0]->positions[0]);
             }) ||
+            !expectRejected("CALLHOSTV 인자 수 워드로 떨어지는 점프", [](loom::Module& m) {
+                auto& fn = *m.functions[0];
+                fn.code.insert(fn.code.begin(), {loom::EncodeAsBx(loom::Op::Jmp, 0, 1),
+                                                 loom::EncodeABx(loom::Op::CallHostV, 0, 0), loom::Instruction{0}});
+                fn.positions.insert(fn.positions.begin(), 3, fn.positions[0]);
+            }) ||
             !expectRejected("없는 핸들러 번호", [](loom::Module& m) { m.scripts[0].states[0].enter = 9999; }) ||
             !expectRejected("없는 처음 상태", [](loom::Module& m) { m.scripts[0].initial = 7; })) {
             return false;
+        }
+        // CALLHOST 의 인자 레지스터 범위는 호스트를 알아야 볼 수 있어 CheckHost 가 막는다
+        {
+            loom::DeserializeResult copy = loom::DeserializeModule(bytes, runtimeStrings);
+            auto& fn = *copy.module->functions[0];
+            const int minIndex = host.IndexOf("Min");  // 인자 2개
+            fn.code.insert(fn.code.begin(), loom::EncodeABx(loom::Op::CallHost, fn.maxRegisters - 1, minIndex));
+            fn.positions.insert(fn.positions.begin(), fn.positions[0]);
+            std::string err;
+            if (minIndex < 0 || loom::CheckHost(*copy.module, host, &err)) {
+                reason = "레지스터 밖의 인자를 넘기는 CALLHOST 를 CheckHost 가 거부하지 않았다";
+                return false;
+            }
         }
         return true;
     };

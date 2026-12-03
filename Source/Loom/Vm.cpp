@@ -24,6 +24,27 @@ bool CheckHost(const Module& module, const Host& host, std::string* error) {
         }
         return false;
     }
+    // CALLHOST 는 인자 수를 호스트 함수에서 읽는다. 바이트코드에서 읽은 모듈은 호스트를 알 때에야 레지스터 범위를 볼 수 있다
+    for (const auto& fn : module.functions) {
+        for (size_t pc = 0; pc < fn->code.size(); pc++) {
+            Instruction i = fn->code[pc];
+            Op op = GetOp(i);
+            if (op == Op::CallHostV) {
+                pc++;  // 다음 워드는 인자 수다
+                continue;
+            }
+            if (op != Op::CallHost) {
+                continue;
+            }
+            size_t argc = host.At(GetBx(i)).params.size();
+            if (static_cast<size_t>(GetA(i)) + argc > static_cast<size_t>(fn->maxRegisters)) {
+                if (error) {
+                    *error = std::format("{} 함수의 {} 번 명령이 레지스터 밖의 인자를 넘긴다", fn->name, pc);
+                }
+                return false;
+            }
+        }
+    }
     return true;
 }
 
