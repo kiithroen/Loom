@@ -32,7 +32,8 @@ Color EnemyColor(const game::Enemy& enemy, std::string_view state) {
 }
 
 void DrawHeartIcon(const game::SpriteAtlas& atlas, int x, int y, bool filled) {
-    atlas.DrawCell(filled ? 8 : 9, 7, x, y);
+    Color tint = filled ? WHITE : Color{60, 56, 72, 180};
+    atlas.DrawCell(0, 7, x, y, false, tint);
 }
 
 int FloorVariant(int tx, int ty, int roomIndex) {
