@@ -3400,6 +3400,46 @@ static bool TestGameCombatRewardsAndRelics(std::string& reason) {
     return true;
 }
 
+static bool TestGameEncounterAndCoop(std::string& reason) {
+    game::World world;
+    std::string err;
+    const fs::path scriptsDir = fs::path(LOOM_GAME_DIR) / "Scripts";
+    if (!world.LoadScripts(scriptsDir, err)) {
+        reason = "LoadScripts 실패: " + err;
+        return false;
+    }
+
+    // 기사 HeavySlam 시 _ally 궁수가 SyncShot을 받아 Aim으로 전환된다
+    world.SetPlayerPosition(6.0f, 5.5f);
+    int archerIdx = world.SpawnEnemy({"SkeletonArcher", 15.0f, 5.5f, 3, {}});
+    int knightIdx = world.SpawnEnemy(
+        {"SkeletonKnight", 7.0f, 5.5f, 5,
+         {{"_attackIndex", loom::Value::Int(1)},
+          {"_ally", loom::Value::Handle(world.EnemyHandle(static_cast<size_t>(archerIdx)))}}});
+    for (int i = 0; i < 30 && world.EnemyStateName(static_cast<size_t>(knightIdx)) != "HeavySlam"; ++i) {
+        world.Step({});
+    }
+    world.Step({});
+    if (world.EnemyStateName(static_cast<size_t>(knightIdx)) != "HeavySlam" ||
+        world.EnemyStateName(static_cast<size_t>(archerIdx)) != "Aim") {
+        reason = "SkeletonKnight HeavySlam 시 _ally SkeletonArcher SyncShot -> Aim 전환 실패";
+        return false;
+    }
+
+    // 보스 1페이즈 원거리(dist >= 5.2) 시 Dash 진입
+    world.Reset();
+    world.SetPlayerPosition(2.0f, 5.5f);
+    int bossIdx = world.SpawnEnemy({"CryptGuardian", 16.0f, 5.5f, 16, {}});
+    for (int i = 0; i < 60 && !world.EnemyState(static_cast<size_t>(bossIdx)).dashing; ++i) {
+        world.Step({});
+    }
+    if (!world.EnemyState(static_cast<size_t>(bossIdx)).dashing) {
+        reason = "CryptGuardian 1페이즈 원거리 Dash 분기가 작동하지 않았다";
+        return false;
+    }
+    return true;
+}
+
 static bool TestGameRunLifecycle(std::string& reason) {
     game::World world;
     std::string err;
@@ -5172,6 +5212,13 @@ script S {
         passed++;
     } else {
         std::printf("FAIL   Game/combat_rewards_and_relics (%s)\n", gameReason.c_str());
+        failed++;
+    }
+    if (TestGameEncounterAndCoop(gameReason)) {
+        std::printf("PASS   Game/encounter_and_coop\n");
+        passed++;
+    } else {
+        std::printf("FAIL   Game/encounter_and_coop (%s)\n", gameReason.c_str());
         failed++;
     }
     std::printf("\n%d 통과, %d 실패\n", passed, failed);

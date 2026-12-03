@@ -57,7 +57,7 @@ Loom과 `loom_runtime` + `loom_platform` 위에서 만드는 고전 판타지 �
 | 로직 | 고정 틱(`game::kTickRate`). 헤드리스 `game::World` 를 창 루프와 테스트 러너가 같이 쓴다 |
 | 던전 및 방 | 시드 기반 1층 던전 트리(`Start`·`Combat`·막다른 `Treasure`·가장 먼 막다른 `Boss`), `20×10` ASCII 방 템플릿 로더, 슬라이드 방 전환, `CombatRoom.loom` 문 잠금/스폰/해제 연출, `SpikeTrap.loom` 주기 가시 함정, 상단 `20px` HUD(하트·유물 슬롯 5칸·미니맵) |
 | 전투·패링·적 | 4방향 스냅 근접 부채꼴 베기·넉백·풀피 검기(`SwordBeam`), B 가드 유지 + 연타 감쇠 저스트 패링(`ParryWindowForDecay`), 투사체(`Arrow`) 및 반사, 히트스톱(`hitstopTicks_`), 적 3종(`Slime`·`SkeletonArcher`·`SkeletonKnight`), 보스(`CryptGuardian`) 2페이즈·`BossRoom.loom` |
-| 유물·런 상태 | 보물 방 받침대 택1 및 유물 5종(`HeartVessel`·`KeenEdge`·`SwiftBoots`·`AegisCrest`·`VampiricFang`), `RunState`(`Playing`·`Dead`·`Victory`) 및 새 시드 재시작 |
+| 유물·런 상태 | 보물 방·보상 전투 방 받침대 택1 및 유물 10종(`HeartVessel`·`KeenEdge`·`SwiftBoots`·`AegisCrest`·`VampiricFang`·`PrismShield`·`ShockBuckler`·`IronBoots`·`ShadowCloak`·`CrushingGauntlet`), 전투 방 하트 드랍(노히트 확정), `RunState`(`Playing`·`Dead`·`Victory`) 및 새 시드 재시작 |
 
 ### 전투·패링 및 투사체 규칙 (`game::World`)
 
@@ -104,7 +104,8 @@ Loom과 `loom_runtime` + `loom_platform` 위에서 만드는 고전 판타지 �
 | `SpikeState` | 호스트 `enum` | 가시 함정 단계(`Retracted`, `Warning`, `Active`). C++ `SpikePhase` 와 단일 원본으로 동기화한다 |
 | `SetSpikeState(state)` | 함수 | 가시 함정 상태(`SpikeState`)를 설정한다 |
 | `LockDoors()` / `UnlockDoors()` | 함수 | 현재 방 문을 잠그거나 해제한다 |
-| `SpawnRoomEnemies()` | 함수 | 현재 방 스폰 지점에 결정적으로 적 3종을 스폰한다 |
+| `SpawnRoomEnemies()` | 함수 | 현재 방 스폰 지점에 깊이(`depth`)·개수 기반 프리셋으로 적을 스폰하고 기사-궁수 `_ally` 를 연결한다 |
+| `SpawnRoomReward()` | 함수 | 보상 전투 방이면 유물 받침대 2개(택1), 일반 전투 방이면 노히트 확정/기본 50% 하트 픽업을 생성한다 |
 | `SpawnRoomBoss()` | 함수 | 현재 방 보스 스폰 지점에 `CryptGuardian` 을 스폰한다 |
 | `SetBossPhase(phase)` | 함수 | 보스의 현재 페이즈 표시를 갱신한다 |
 | `FireSpread(dir, count, spreadDeg, speed, damage)` | 함수 | 지정 방향 중심 부채꼴로 적 투사체 여러 발을 발사한다 |
@@ -125,4 +126,4 @@ Loom과 `loom_runtime` + `loom_platform` 위에서 만드는 고전 판타지 �
 
 - **조작**: WASD/화살표 이동(8방향 이동, 4방향 바라보기 스냅), Space/Z 공격(A), X/Left Shift 방패 가드·저스트 패링(B), C/Left Ctrl 구르기(C), M 음소거, R 새 시드 1층 재시작, F5 `Scripts/` 및 `Rooms/` 핫 리로드(실패 시 기존 상태 유지), F3 디버그 HUD(적 상태·대기 사유, `TickStats`, 최근 `TraceHooks` 로그)
 - **호스트 매니페스트**: `loom_game --dump-host Game/host_manifest.json` 으로 호스트 시그니처를 덤프하고 `loom check --host Game/host_manifest.json Game/Scripts` 로 게임 빌드 없이 스크립트를 검증한다
-- **검증**: `Tests/Runner.cpp` 의 `Game/enemy_script`, `Game/dungeon_generator`, `Game/room_templates`, `Game/room_transition`, `Game/combat_melee`, `Game/parry_and_guard`, `Game/projectiles_and_hitstop`, `Game/room_encounter`, `Game/spike_trap`, `Game/enemy_archetypes`, `Game/treasure_relics`, `Game/boss_crypt_guardian`, `Game/run_lifecycle`, `Game/audio_events`, `Game/player_roll`, `Game/guard_break_and_counter`, `Game/environment_synergy` 가 `game::World` 와 `Dungeon` 을 헤드리스 틱 단위로 확인한다
+- **검증**: `Tests/Runner.cpp` 의 `Game/enemy_script`, `Game/dungeon_generator`, `Game/room_templates`, `Game/room_transition`, `Game/combat_melee`, `Game/parry_and_guard`, `Game/projectiles_and_hitstop`, `Game/room_encounter`, `Game/spike_trap`, `Game/enemy_archetypes`, `Game/treasure_relics`, `Game/boss_crypt_guardian`, `Game/run_lifecycle`, `Game/audio_events`, `Game/player_roll`, `Game/guard_break_and_counter`, `Game/environment_synergy`, `Game/combat_rewards_and_relics`, `Game/encounter_and_coop` 가 `game::World` 와 `Dungeon` 을 헤드리스 틱 단위로 확인한다

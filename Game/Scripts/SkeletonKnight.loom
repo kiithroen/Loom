@@ -6,6 +6,7 @@ script SkeletonKnight : Mob
     int _staggerTicks = 0.15s;
     int _stunTicks = 1.2s;
     int _attackIndex = 0;
+    object _ally = nil;
 
     initial state Chase
     {
@@ -53,6 +54,10 @@ script SkeletonKnight : Mob
         enter
         {
             StopMove();
+            if (_ally.IsAlive)
+            {
+                _ally.Send("SyncShot");
+            }
             TelegraphUnparryable(0.75s);
             MeleeAttack(_attackRange + 0.6, 2, true);
             wait 0.65s;

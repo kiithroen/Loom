@@ -284,18 +284,84 @@ void World::RegisterHost() {
             return;
         }
         const DungeonRoom& room = floor_.rooms[static_cast<size_t>(currentRoomIndex_)];
-        static constexpr std::array<const char*, 3> kKinds = {"Slime", "SkeletonArcher", "SkeletonKnight"};
-        static constexpr std::array<int, 3> kHps = {3, 3, 5};
-        for (size_t i = 0; i < room.enemySpawns.size(); ++i) {
+        if (room.enemySpawns.empty()) {
+            return;
+        }
+        const uint64_t variant = (seed_ + static_cast<uint64_t>(currentRoomIndex_) * 7ULL) % 2ULL;
+        const size_t count = room.enemySpawns.size();
+        const bool isDeep = room.depth >= 3 || room.rewardCombat;
+
+        auto pickKind = [&](size_t i) -> std::pair<const char*, int> {
+            auto entry = [](const char* name) -> std::pair<const char*, int> {
+                if (std::string_view(name) == "SkeletonKnight") return {"SkeletonKnight", 5};
+                if (std::string_view(name) == "SkeletonArcher") return {"SkeletonArcher", 3};
+                return {"Slime", 3};
+            };
+            if (room.depth <= 1) {
+                if (count <= 2) {
+                    static constexpr std::array<std::array<const char*, 2>, 2> kEarly2 = {{
+                        {{"Slime", "Slime"}},
+                        {{"Slime", "SkeletonArcher"}},
+                    }};
+                    return entry(kEarly2[variant][std::min<size_t>(i, 1)]);
+                }
+                static constexpr std::array<const char*, 3> kEarly3 = {"Slime", "Slime", "SkeletonArcher"};
+                return entry(kEarly3[std::min<size_t>(i, 2)]);
+            }
+            if (!isDeep) {
+                if (count <= 2) {
+                    static constexpr std::array<std::array<const char*, 2>, 2> kMid2 = {{
+                        {{"SkeletonKnight", "SkeletonArcher"}},
+                        {{"Slime", "SkeletonKnight"}},
+                    }};
+                    return entry(kMid2[variant][std::min<size_t>(i, 1)]);
+                }
+                static constexpr std::array<std::array<const char*, 3>, 2> kMid3 = {{
+                    {{"Slime", "SkeletonArcher", "SkeletonKnight"}},
+                    {{"Slime", "Slime", "SkeletonKnight"}},
+                }};
+                return entry(kMid3[variant][std::min<size_t>(i, 2)]);
+            }
+            if (count <= 2) {
+                static constexpr std::array<std::array<const char*, 2>, 2> kDeep2 = {{
+                    {{"SkeletonKnight", "SkeletonArcher"}},
+                    {{"SkeletonKnight", "SkeletonKnight"}},
+                }};
+                return entry(kDeep2[variant][std::min<size_t>(i, 1)]);
+            }
+            static constexpr std::array<std::array<const char*, 3>, 2> kDeep3 = {{
+                {{"SkeletonKnight", "SkeletonArcher", "SkeletonArcher"}},
+                {{"SkeletonKnight", "SkeletonKnight", "SkeletonArcher"}},
+            }};
+            return entry(kDeep3[variant][std::min<size_t>(i, 2)]);
+        };
+
+        std::vector<int> knightIndices;
+        std::vector<int> archerIndices;
+        for (size_t i = 0; i < count; ++i) {
             const TileCoord& pos = room.enemySpawns[i];
-            size_t pick = static_cast<size_t>((seed_ + static_cast<uint64_t>(currentRoomIndex_) * 7ULL + i) % 3ULL);
-            std::string scriptName = HasScript(kKinds[pick]) ? kKinds[pick] : "Enemy";
+            auto [kindName, hp] = pickKind(i);
+            std::string scriptName = HasScript(kindName) ? kindName : "Enemy";
             EnemySpawnDesc desc;
             desc.scriptName = std::move(scriptName);
             desc.x = static_cast<float>(pos.x) + 0.5f;
             desc.y = static_cast<float>(pos.y) + 0.5f;
-            desc.hp = kHps[pick];
-            SpawnEnemy(desc);
+            desc.hp = hp;
+            int idx = SpawnEnemy(desc);
+            if (std::string_view(kindName) == "SkeletonKnight") {
+                knightIndices.push_back(idx);
+            } else if (std::string_view(kindName) == "SkeletonArcher") {
+                archerIndices.push_back(idx);
+            }
+        }
+        if (auto* sched = runtime_.Scheduler(); sched && !knightIndices.empty() && !archerIndices.empty()) {
+            loom::ObjectHandle ally = EnemyHandle(static_cast<size_t>(archerIndices[0]));
+            for (int kIdx : knightIndices) {
+                int inst = enemies_[static_cast<size_t>(kIdx)].instance;
+                if (inst >= 0) {
+                    sched->SetField(inst, "_ally", loom::Value::Handle(ally));
+                }
+            }
         }
     });
 

@@ -71,19 +71,42 @@ script CryptGuardian
         wait s.recoveryTicks;
     }
 
-    // 1페이즈: 체력이 기준 이하로 떨어지면 watch 가 즉시 끊고 2페이즈로 넘긴다
+    // 1페이즈: 거리 기반 분기(전부 Normal 예고), 근접 2회 연속 시 강제 원거리/돌진 전환
     initial state Phase1
     {
         enter
         {
             SetBossPhase(1);
+            int consecutiveMelee = 0;
             watch (self.Hp <= _phase2Hp)
             {
                 while (true)
                 {
-                    for (int i = 0; i < PHASE1.Length; i++)
+                    float dist = Distance(self.Pos, PlayerPos());
+                    if (dist < 2.6)
                     {
-                        RunStep(PHASE1[i]);
+                        if (consecutiveMelee < 2)
+                        {
+                            RunStep(PHASE1[0]);
+                            consecutiveMelee++;
+                        }
+                        else
+                        {
+                            int pick = RandomInt(0, 1);
+                            RunStep(PHASE1[1 + pick]);
+                            consecutiveMelee = 0;
+                        }
+                    }
+                    else if (dist < 5.2)
+                    {
+                        int pick = RandomInt(0, 1);
+                        RunStep(PHASE1[1 + pick]);
+                        consecutiveMelee = 0;
+                    }
+                    else
+                    {
+                        RunStep(PHASE1[2]);
+                        consecutiveMelee = 0;
                     }
                 }
             }

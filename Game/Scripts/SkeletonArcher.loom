@@ -25,6 +25,11 @@ script SkeletonArcher : Mob
                 go Aim;
             }
         }
+
+        on SyncShot
+        {
+            go Aim;
+        }
     }
 
     state Aim
