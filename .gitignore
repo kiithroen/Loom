@@ -9,3 +9,6 @@ Android/local.properties
 Android/app/build/
 Android/app/.cxx/
 repomix-*.xml
+imgui.ini
+*.pyc
+__pycache__/
