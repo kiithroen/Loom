@@ -90,6 +90,7 @@ void World::SpawnGameMode() {
     }
 }
 
+// 게임 모드 스크립트 인스턴스가 살아 있을 때만 이벤트를 보낸다
 void World::NotifyGameMode(std::string_view eventName) {
     auto* sched = runtime_.Scheduler();
     if (!sched || gameModeInstance_ < 0 || !sched->IsAlive(gameModeInstance_)) {
@@ -98,6 +99,7 @@ void World::NotifyGameMode(std::string_view eventName) {
     sched->SendEvent(sched->HandleOf(gameModeInstance_), eventName, {});
 }
 
+// 장착한 유물 스크립트 인스턴스 전체에 같은 이벤트를 슬롯 순서대로 보낸다
 void World::NotifyRelics(std::string_view eventName, std::span<const loom::Value> args) {
     auto* sched = runtime_.Scheduler();
     if (!sched) {
@@ -110,6 +112,8 @@ void World::NotifyRelics(std::string_view eventName, std::span<const loom::Value
     }
 }
 
+// 핫 리로드. 새 모듈 로드가 실패하면 돌던 상태를 그대로 두고, 성공하면 던전·플레이어 상태는 유지한 채
+// 스크립트 인스턴스(적·유물·플레이어·게임 모드)만 새 모듈로 다시 만든다
 bool World::ReloadScripts(const std::filesystem::path& dir, std::string& error) {
     if (!runtime_.LoadDirectory(dir, error, kTickRate)) {
         return false;
@@ -193,6 +197,7 @@ void World::NewRun(uint64_t seed) {
     Reset();
 }
 
+// 시드로 1층부터 런을 다시 시작한다. 스크립트 모듈은 유지하고 스케줄러와 모든 런 상태를 초기화한다
 void World::Reset() {
     ClearEnemies();
     logs_.clear();
@@ -261,6 +266,8 @@ void World::ApplyCurrentRoomSpawn() {
     EnsurePlayerOutsideWalls();
 }
 
+// 현재 방 진입 시 가시 함정과 방 연출(CombatRoom/BossRoom) 스크립트 인스턴스를 만든다.
+// 가시는 홀짝 순서로 반 초 어긋나게 시작해 한꺼번에 솟지 않게 한다
 void World::EnterCurrentRoom() {
     roomDamaged_ = false;
     auto* sched = runtime_.Scheduler();
@@ -1230,6 +1237,12 @@ const Enemy* World::FindEnemyByHandle(loom::ObjectHandle handle) const {
     return FindEnemyByInstance(sched->ResolveHandle(handle));
 }
 
+// 고정 틱 한 번의 시뮬레이션. 순서가 결정성과 직결되므로 바꾸지 않는다.
+//  1) 방 전환 슬라이드 중이면 전환만 진행한다
+//  2) 히트스톱 중이면 입력 에지만 버퍼에 쌓고 틱을 소모한다
+//  3) 쿨타임·플래시 타이머 감소 후 플레이어 입력 이벤트를 스크립트로 보내고 물리를 적용한다
+//  4) 방 전환 시작 판정, 투사체 갱신, 스크립트 틱(적 AI 포함) 순으로 진행한다
+//  5) 적 넉백·돌진·이동 적용, 가시/지형 피해, 하트 회수, 사망 판정을 마지막에 처리한다
 void World::Step(const Input& input) {
     if (transition_.active) {
         transition_.tick++;
@@ -1381,7 +1394,7 @@ void World::Step(const Input& input) {
         runtime_.Tick();
     }
 
-    // 6. 적 넉백 및 이동 적용
+    // 6. 적 넉백 및 이동 적용. 우선순위는 넉백, 기절, 돌진, 목표 이동, 추적 속도 순이다
     for (Enemy& enemy : enemies_) {
         if (enemy.dead) {
             continue;
@@ -1404,6 +1417,8 @@ void World::Step(const Input& input) {
             float nextY = enemy.y + enemy.dash.vy * kDt;
             int pillarTx = -1;
             int pillarTy = -1;
+            // 돌진하는 보스가 기둥에 부딪히면 기둥을 바닥으로 바꾸고 피해·대그로기를 준다.
+            // 체력이 낮아 치명적이면 사망 처리만 하고 PillarCrash 이벤트는 보내지 않는다
             if (enemy.isBoss &&
                 FindCollidingPillar(nextX, nextY, enemy.radius, pillarTx, pillarTy)) {
                 if (currentRoomIndex_ >= 0 && static_cast<size_t>(currentRoomIndex_) < floor_.rooms.size()) {

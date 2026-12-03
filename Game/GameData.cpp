@@ -11,6 +11,8 @@
 namespace game {
 namespace {
 
+// 외부 의존성 없는 최소 JSON 재귀 하강 파서. 데이터 파일 스키마에 필요한 값(문자열·정수·실수·불리언·배열·객체)만
+// 다루고, 모르는 키는 SkipValue 로 건너뛴다. 오류에는 입력 위치(바이트 오프셋)를 붙인다
 class JsonParser {
 public:
     explicit JsonParser(std::string_view input) : src_(input) {}
@@ -31,6 +33,7 @@ public:
         return pos_ >= src_.size();
     }
 
+    // 다음 숫자 토큰에 소수점이나 지수가 있으면 실수로 본다(정수 필드에 실수가 오는 오류를 구분하는 용도)
     bool NextNumberIsFloat() {
         SkipWs();
         size_t i = pos_;
@@ -239,6 +242,7 @@ private:
     size_t pos_ = 0;
 };
 
+// JSON 문자열 값 표기(snake_case)를 스프라이트 스타일 enum 으로 바꾼다. 모르는 이름이면 false
 bool ParseSpriteStyle(std::string_view s, EnemySpriteStyle& out) {
     if (s == "generic") {
         out = EnemySpriteStyle::Generic;
@@ -287,6 +291,8 @@ bool ParseSpriteStyle(std::string_view s, EnemySpriteStyle& out) {
     return false;
 }
 
+// Parse*Json 은 모두 같은 규칙이다. 전체를 검증해 임시 목록에 담고 성공했을 때만 out 을 바꾼다
+// (실패하면 기존 데이터를 그대로 둔다). 아래부터 적 정의 파서다
 bool ParseEnemiesJson(std::string_view json, std::vector<EnemyDef>& out, std::string& error) {
     JsonParser p(json);
     if (!p.Consume('[', error)) return false;
@@ -865,6 +871,7 @@ GameData GameData::BuiltinDefaults() {
     return d;
 }
 
+// 디렉터리의 *.json 을 파일명 순으로 읽어 LoadUnits 에 넘긴다. 순회 순서에 기대지 않게 정렬한다
 bool GameData::LoadDirectory(const std::filesystem::path& dir, std::string& error) {
     std::error_code ec;
     if (!std::filesystem::exists(dir, ec) || !std::filesystem::is_directory(dir, ec)) {
@@ -904,6 +911,8 @@ bool GameData::LoadDirectory(const std::filesystem::path& dir, std::string& erro
     return LoadUnits(units, error);
 }
 
+// 파일 이름으로 종류를 가려 각 파서에 맡긴다. 목록에 없는 이름은 무시한다.
+// weapons.json 은 스킬과 같은 스키마(id, name, script, cooldown)라서 스킬 파서를 재사용한다
 bool GameData::LoadUnits(std::span<const GameDataUnit> units, std::string& error) {
     for (const GameDataUnit& u : units) {
         if (u.name == "enemies.json") {
@@ -981,6 +990,8 @@ std::vector<std::string> GameData::PickEncounter(std::string_view tier, size_t s
     return PickEncounter(1, tier, slotCount, variantSeed);
 }
 
+// 층·등급·슬롯 수가 맞는 조우 변형을 variantSeed 로 결정적으로 고른다. 슬롯이 변형보다 많으면 마지막 적으로 채운다.
+// 슬롯 수는 2칸 이하와 3칸 이상 두 묶음으로 본다. 해당 층에 항목이 없으면 1층 항목으로, 그것도 없으면 슬라임으로 대체한다
 std::vector<std::string> GameData::PickEncounter(int floor, std::string_view tier, size_t slotCount,
                                                  uint64_t variantSeed) const {
     int targetSlots = slotCount <= 2 ? 2 : 3;

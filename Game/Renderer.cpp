@@ -16,6 +16,7 @@ Color RelicColor(std::string_view colorName) {
     return game::palette::kGold;
 }
 
+// 적 상태 이름과 타이머에 따라 몸 색을 정한다. 피격·공격 번쩍임, 기절, 공격 준비, 경직 순으로 우선하고 그 뒤에 종류별 기본색이다
 Color EnemyColor(const game::Enemy& enemy, std::string_view state) {
     if (enemy.dead) return DARKGRAY;
     if (enemy.hurtFlashTicks > 0) return WHITE;
@@ -36,6 +37,7 @@ void DrawHeartIcon(const game::SpriteAtlas& atlas, int x, int y, bool filled) {
     atlas.DrawCell(0, 7, x, y, false, tint);
 }
 
+// 타일·방 인덱스로 만든 해시로 바닥 변형을 정한다. 프레임이 달라도 같은 칸은 늘 같은 변형이 나온다(0이 70%)
 int FloorVariant(int tx, int ty, int roomIndex) {
     uint32_t h = static_cast<uint32_t>(tx * 73856093) ^ static_cast<uint32_t>(ty * 19349663) ^
                  static_cast<uint32_t>(roomIndex * 83492791);
@@ -44,6 +46,8 @@ int FloorVariant(int tx, int ty, int roomIndex) {
     return static_cast<int>(1u + (m - 7u));
 }
 
+// 20x10 타일 뷰포트가 focus 를 가운데에 두도록 카메라 좌상단(px)을 구하고 방 경계 안으로 클램프한다.
+// 방이 뷰포트보다 작으면 0 에 고정된다
 std::pair<int, int> ComputeCameraOffset(const game::DungeonRoom& room, float focusX, float focusY) {
     const int viewW = game::kRoomWidth * kTileSize;
     const int viewH = game::kRoomHeight * kTileSize;
@@ -689,7 +693,8 @@ void RenderWorld(const SpriteAtlas& atlas, const World& world, int width, int he
         const game::DungeonFloor& floor = world.Floor();
         const game::RoomTransition& tr = world.Transition();
 
-        // 하단 320x160 방 영역
+        // 하단 320x160 방 영역. 방 전환 중에는 나가는 방과 들어오는 방을 이동 방향으로 밀며 함께 그리고,
+        // 진행도는 smoothstep 으로 보간한다. 그 외에는 카메라가 플레이어를 따라간다
         BeginScissorMode(0, kHudHeight, width, height - kHudHeight);
         if (tr.active) {
             float rawT = tr.durationTicks > 0

@@ -9,6 +9,9 @@
 
 namespace loom {
 
+// 호스트 함수·속성·object 멤버 등록. 규칙: 멈출 수 있는 함수는 이름이 Wait 로 시작해야 하고(반대도 마찬가지),
+// 속성은 인자 없이 값을 돌려주며 멈추지 않아야 한다. 이름 충돌과 Any 반환은 거부한다.
+// 성공하면 등록 순번을 돌려주고, 이 순번이 바이트코드의 호스트 호출 번호가 된다
 int Host::Add(HostFunction function, std::string* error) {
     auto fail = [&](std::string msg) -> int {
         if (error) {
@@ -80,6 +83,7 @@ int Host::IndexOfObjectMember(std::string_view name) const {
     return -1;
 }
 
+// 같은 이름의 일반 함수와 object 멤버는 서로 다른 이름 공간이다. object 멤버는 "object." 접두사로 표시한다
 std::string Host::DisplayName(int index) const {
     const HostFunction& fn = functions_[index];
     return fn.objectMember ? "object." + fn.name : fn.name;
@@ -459,6 +463,7 @@ bool SameEnum(const HostEnum& a, const HostEnum& b) {
     return a.name == b.name && a.members == b.members;
 }
 
+// 매니페스트 비교용. 호스트 함수는 콜백을 제외한 시그니처만 같으면 같은 함수로 본다
 bool SameFunctionSignature(const HostFunction& a, const HostFunction& b) {
     return a.name == b.name && a.params == b.params && a.variadic == b.variadic && a.returns == b.returns &&
            a.waits == b.waits && a.property == b.property && a.objectMember == b.objectMember &&
@@ -467,6 +472,7 @@ bool SameFunctionSignature(const HostFunction& a, const HostFunction& b) {
 
 }  // namespace
 
+// 호스트 시그니처(enum·함수)를 JSON 매니페스트로 내보낸다. 호스트 앱 없이 `loom check --host` 로 스크립트를 검증하는 용도다
 std::string Host::ExportManifestJson() const {
     std::string out;
     out.reserve(2048);
@@ -544,6 +550,8 @@ std::string Host::ExportManifestJson() const {
     return out;
 }
 
+// 매니페스트를 읽어 호스트에 합친다. 이미 같은 이름이 있으면 시그니처가 같아야 하고, 새 항목의 콜백은 호출 시
+// 오류를 돌려주는 자리표시자다. 임시 복사본에서 모두 검증한 뒤에만 바꿔 실패하면 원본을 보존한다
 bool Host::ImportManifestJson(std::string_view json, std::string* error) {
     auto fail = [&](std::string msg) -> bool {
         if (error) {

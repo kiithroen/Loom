@@ -8,6 +8,9 @@
 namespace game {
 using namespace detail;
 
+// 스크립트에 노출하는 호스트 함수·속성·enum을 모두 등록한다. 등록 순서가 호스트 시그니처 순서이므로
+// 바꾸면 컴파일된 바이트코드와 호스트가 어긋나 로드가 거부된다. 구성은 위에서부터
+// 오브젝트 속성, 적 이동·공격, 방 연출·스폰, 플레이어 스탯·유물·스킬, 로그, 대기(Wait*) 함수, 플레이어 동작 순이다
 void World::RegisterHost() {
     auto& host = runtime_.Host();
     random_ = loom::AddStandardLibrary(host);
@@ -85,6 +88,8 @@ void World::RegisterHost() {
     host.Bind("LastAttackWasCounter", [this]() -> bool { return player_.lastAttackWasCounter; });
     host.Bind("FireSwordBeam", [this](bool empowered) { FirePlayerSwordBeam(empowered); });
 
+    // 시야가 가려지면 플레이어 BFS 거리장에서 더 가까운 이웃 타일로 향해 모서리를 우회한다.
+    // 대각 이동은 인접한 두 직교 타일이 모두 막히지 않은 경우에만 후보로 삼는다
     host.Bind("MoveTowardPlayer", [this](loom::HostSelf self, double speed) {
         Enemy* enemy = FindEnemyByInstance(self.id);
         if (!enemy || enemy->dead || enemy->stunTicks > 0 || speed <= 0.0) {
@@ -882,6 +887,7 @@ void World::RegisterHost() {
     logFn.formatParam = 0;
     host.Add(std::move(logFn));
 
+    // 이동 대기. 도착하거나 대상이 사라지면 끝나고, 상태 전환 등으로 끊기면 취소 콜백이 이동 목표를 지운다
     host.BindWait("WaitMoveTo", [this](loom::HostSelf self, loom::Vec2 to, double speed) -> loom::WaitResult<> {
         Enemy* enemy = FindEnemyByInstance(self.id);
         if (!enemy) {
@@ -912,6 +918,8 @@ void World::RegisterHost() {
             });
     });
 
+    // 돌진 대기. 실제 이동과 플레이어 접촉 판정은 World::Step 의 적 이동 단계에서 처리한다.
+    // 돌진이 끝나거나 사망·기절하면 끝나고, 도중에 끊기면 취소 콜백이 돌진 상태를 지운다
     host.BindWait("WaitDash", [this](loom::HostSelf self, loom::Vec2 dir, double speed, int64_t durationTicks,
                                      int64_t damage, bool unparryable) -> loom::WaitResult<> {
         Enemy* enemy = FindEnemyByInstance(self.id);
@@ -996,6 +1004,7 @@ void World::RegisterHost() {
             FirePlayerSwordBeam(counter);
         }
     });
+    // 가드 시작. 연속 입력할수록 패링 창이 줄고(감쇠 횟수는 상한까지), 복구 타이머가 감쇠 횟수를 되돌린다
     host.Bind("BeginGuard", [this](loom::HostSelf self) {
         Actor* actor = FindActorByInstance(self.id);
         if (!actor) {
@@ -1016,6 +1025,7 @@ void World::RegisterHost() {
             actor->guard.justStarted = false;
         }
     });
+    // 가드 중에는 회복 대기 시간을 다시 채우고, 가드를 풀고 브레이크 상태가 아닐 때만 대기가 끝날 때마다 한 칸씩 회복한다
     host.Bind("RegenGuardStamina", [this](loom::HostSelf self) {
         Actor* actor = FindActorByInstance(self.id);
         if (!actor) {
@@ -1037,6 +1047,7 @@ void World::RegisterHost() {
             }
         }
     });
+    // 구르기 시작. 플레이어는 입력 방향, 적은 추적 속도 방향으로 구르고 방향이 없으면 바라보는 방향으로 구른다
     host.Bind("BeginRoll", [this](loom::HostSelf self) {
         Actor* actor = FindActorByInstance(self.id);
         if (!actor) {
@@ -1088,6 +1099,7 @@ void World::RegisterHost() {
                 }
             });
     });
+    // 장착 스킬 스크립트를 새로 띄운다(돌던 스킬 인스턴스는 먼저 없앤다). 쿨타임은 유물 보정 배율을 반영하되 하한이 있다
     host.Bind("PlayerCastSkill", [this]() {
         if (const SkillDef* sdef = data_.FindSkill(player_.equippedSkillId); sdef && HasScript(sdef->script)) {
             if (auto* sched = runtime_.Scheduler()) {

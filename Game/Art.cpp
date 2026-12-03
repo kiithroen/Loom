@@ -6,6 +6,8 @@ namespace game {
 
 SpriteAtlas::~SpriteAtlas() { Unload(); }
 
+// 플랫폼마다 에셋 경로 규칙이 달라(안드로이드 번들, 웹 가상 FS, 데스크톱 소스 경로) 바이트로 읽은 뒤 디코딩한다.
+// 텍스처는 도트가 번지지 않게 포인트 필터를 쓴다
 bool SpriteAtlas::Load(std::string& error) {
     Unload();
 
@@ -51,6 +53,7 @@ void SpriteAtlas::Unload() {
     }
 }
 
+// 음수 소스 너비가 raylib 에서 좌우 반전을 뜻하므로 flipX 는 너비의 부호로 표현한다
 void SpriteAtlas::DrawCell(int col, int row, int px, int py, bool flipX, Color tint) const {
     if (!loaded_) {
         return;
@@ -70,6 +73,7 @@ void SpriteAtlas::DrawCell(int col, int row, int px, int py, bool flipX, Color t
     DrawTexturePro(texture_, src, dst, {0.0f, 0.0f}, 0.0f, tint);
 }
 
+// 셀 한 칸을 임의의 목적 사각형 크기로 늘려 그린다
 void SpriteAtlas::DrawCellScaled(int col, int row, Rectangle dst, bool flipX, Color tint) const {
     if (!loaded_) {
         return;
@@ -83,6 +87,7 @@ void SpriteAtlas::DrawCellScaled(int col, int row, Rectangle dst, bool flipX, Co
     DrawTexturePro(texture_, src, dst, {0.0f, 0.0f}, 0.0f, tint);
 }
 
+// (cx, cy)를 셀 중심으로 삼아 angleDeg 만큼 회전해 그린다. 투사체처럼 방향이 있는 스프라이트용이다
 void SpriteAtlas::DrawCellRotated(int col, int row, float cx, float cy, float angleDeg, Color tint) const {
     if (!loaded_) {
         return;
@@ -98,6 +103,7 @@ void SpriteAtlas::DrawCellRotated(int col, int row, float cx, float cy, float an
     DrawTexturePro(texture_, src, dst, origin, angleDeg, tint);
 }
 
+// 보스는 2x2 셀(32x32) 스프라이트이고 (col, row)가 좌상단 셀이다. (cx, cy)는 그려지는 중심이다
 void SpriteAtlas::DrawBoss(int col, int row, int cx, int cy, bool flipX, Color tint) const {
     if (!loaded_) {
         return;

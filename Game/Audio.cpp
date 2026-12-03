@@ -9,6 +9,7 @@
 namespace game {
 namespace {
 
+// 모든 음원은 22.05kHz 모노 16bit PCM 으로 프로시저럴 합성한다. 마스터 게인은 SFX 가 BGM 을 덮지 않게 둘의 비율을 정한다
 constexpr int kSampleRate = 22050;
 constexpr int kStreamBufferFrames = 1024;
 constexpr float kMasterSfxGain = 0.34f;
@@ -19,11 +20,13 @@ int16_t FloatToPcm16(float sample) {
     return static_cast<int16_t>(std::lround(clamped * 32767.0f));
 }
 
+// 듀티비로 폭을 조절하는 펄스파. phase 는 주기 단위(정수부는 무시)
 float PulseWave(float phase, float duty) {
     float frac = phase - std::floor(phase);
     return (frac < duty) ? 1.0f : -1.0f;
 }
 
+// -1~1 범위로 되도록 만든 삼각파. phase 는 주기 단위
 float TriangleWave(float phase) {
     float frac = phase - std::floor(phase);
     return 1.0f - 4.0f * std::abs(frac - 0.5f);
@@ -40,10 +43,12 @@ struct LfsrNoise {
     }
 };
 
+// MIDI 노트 번호를 주파수로 바꾼다(69번 = 440Hz 기준 평균율)
 float MidiToHz(int midiNote) {
     return 440.0f * std::pow(2.0f, static_cast<float>(midiNote - 69) / 12.0f);
 }
 
+// 버퍼 양끝에 선형 페이드를 걸어 클릭 소음을 막는다. 짧은 버퍼에서는 절반 길이를 넘기지 않는다
 void ApplyEdgeFade(std::vector<float>& buf, int fadeInSamples = 32, int fadeOutSamples = 64) {
     const int n = static_cast<int>(buf.size());
     if (n <= 0) {
@@ -59,6 +64,7 @@ void ApplyEdgeFade(std::vector<float>& buf, int fadeInSamples = 32, int fadeOutS
     }
 }
 
+// 실수 샘플을 PCM16 으로 바꿔 raylib Sound 로 올린다. LoadSoundFromWave 가 데이터를 복사하므로 pcm 지역 버퍼는 반환 뒤 버려도 된다
 Sound BuildSoundFromFloat(const std::vector<float>& samples, float gain) {
     std::vector<int16_t> pcm(samples.size());
     for (size_t i = 0; i < samples.size(); ++i) {
@@ -73,6 +79,8 @@ Sound BuildSoundFromFloat(const std::vector<float>& samples, float gain) {
     return LoadSoundFromWave(wave);
 }
 
+// f0 에서 f1 로 주파수가 흐르는 펄스파 효과음. expSweep 면 지수, 아니면 선형으로 흐르고
+// 진폭은 (1-t)^decayPow 로 줄어든다
 std::vector<float> SynthSweep(float durationSec, float f0, float f1, float duty, bool expSweep, float decayPow) {
     const int count = std::max(1, static_cast<int>(std::lround(durationSec * static_cast<float>(kSampleRate))));
     std::vector<float> out(static_cast<size_t>(count), 0.0f);
@@ -88,6 +96,7 @@ std::vector<float> SynthSweep(float durationSec, float f0, float f1, float duty,
     return out;
 }
 
+// (MIDI 노트, 길이 초) 목록을 이어 붙인 펄스파 멜로디. 노트마다 진폭이 (1-t)^decayPow 로 줄어든다
 std::vector<float> SynthNotes(std::initializer_list<std::pair<int, float>> notes, float duty, float decayPow) {
     std::vector<float> out;
     for (const auto& [midi, durSec] : notes) {
@@ -388,6 +397,7 @@ void AudioSystem::ToggleMute() {
     RefreshStreamState();
 }
 
+// 음소거·일시정지·트랙 없음 중 하나라도 해당하면 스트림을 멈추고, 아니면 재생한다
 void AudioSystem::RefreshStreamState() {
     if (!initialized_ || !bgmStreamLoaded_ || !IsAudioDeviceReady()) {
         return;
@@ -402,6 +412,7 @@ void AudioSystem::RefreshStreamState() {
     }
 }
 
+// BGM 은 PCM 전체를 미리 합성해 두고 스트림 버퍼가 비는 대로 조각을 이어 채운다. 끝에 닿으면 처음으로 돌아가 루프한다
 void AudioSystem::Update() {
     if (!initialized_ || !bgmStreamLoaded_ || !bgmPlaying_ || !IsAudioDeviceReady()) {
         return;

@@ -119,7 +119,7 @@ std::string_view RoomTypeName(RoomType type);
 
 // 시드 기반 결정적 던전 트리 생성. 시작 방, 전투 방, 막다른 보물 방, 가장 먼 보스 방으로 구성한다
 DungeonFloor GenerateDungeonFloor(uint64_t seed, const RoomTemplateSet& templates, int floorNumber = 1);
-// 생성된 방 레이아웃에 템플릿 타일·스폰 지점을 입히고 문 앞 2타일 통로를 보장한다
+// 생성된 방 배치에 템플릿 타일·스폰 지점을 다시 입힌다(핫 리로드용). 배치와 방 유형은 바꾸지 않는다
 void ApplyTemplatesToFloor(DungeonFloor& floor, const RoomTemplateSet& templates);
 
 }  // namespace game

@@ -79,6 +79,7 @@ int ClassifyTemplateFloorMask(std::string_view name, RoomType type) {
     return 0;  // start, treasure 는 전 층 공용
 }
 
+// 문 바로 안쪽 통로 타일인지 판정한다. 템플릿 검증에서 이 칸에 벽·기둥을 허용하지 않는다
 bool IsDoorEntryTile(int tx, int ty, int width, int height) {
     // 상/하/좌/우 중앙 2타일 문 바로 안쪽 통로
     const int dx0 = width / 2 - 1;
@@ -94,6 +95,8 @@ bool IsDoorEntryTile(int tx, int ty, int width, int height) {
     return false;
 }
 
+// ASCII 템플릿 한 장을 검증하며 파싱한다. 크기(짝수, 기본~최대), 외곽 벽, 문 앞 통로, 시작 지점 단일성,
+// 유형별 필수 마커(보물 방 받침대, 보스 방 스폰)를 확인하고 오류에는 파일명:줄:칸을 붙인다
 bool ParseRoomTemplate(std::string_view name, std::string_view text, RoomTemplate& out, std::string& error) {
     std::optional<RoomType> type = ClassifyTemplateName(name);
     if (!type) {
@@ -228,6 +231,7 @@ bool ParseRoomTemplate(std::string_view name, std::string_view text, RoomTemplat
     return true;
 }
 
+// 템플릿을 방에 복사하고, 이웃이 있는 방향의 외벽 중앙 2타일을 문 타일로 바꾼다
 void ApplyTemplateAndDoors(DungeonRoom& room, const RoomTemplate& tpl) {
     room.templateName = tpl.name;
     room.width = tpl.width;
@@ -311,6 +315,7 @@ void UpdateBounds(DungeonFloor& floor) {
     }
 }
 
+// 시작 방에서 인접 방을 따라 너비 우선으로 깊이(방 개수 거리)를 채운다. 닿지 않는 방은 -1로 남는다
 void ComputeDepths(std::vector<DungeonRoom>& rooms, int startIndex) {
     for (DungeonRoom& r : rooms) {
         r.depth = -1;
@@ -331,6 +336,8 @@ void ComputeDepths(std::vector<DungeonRoom>& rooms, int startIndex) {
     }
 }
 
+// 층 번호에 허용된 템플릿(floorMask) 중 시드와 방 번호로 하나를 결정적으로 고른다.
+// 허용 템플릿이 없으면 유형 전체에서 고른다
 const RoomTemplate& PickTemplate(const RoomTemplateSet& templates, RoomType type, uint64_t seed, int roomIndex,
                                  int floorNumber = 1) {
     const std::vector<RoomTemplate>& list = templates.Templates(type);
@@ -583,6 +590,9 @@ bool DungeonRoom::IsWall(int tx, int ty) const {
     return tile == TileKind::Wall || tile == TileKind::Pillar;
 }
 
+// 격자 위에 방을 하나씩 붙여 트리를 만든다. 후보 탐색은 좁은 범위(단일 인접)에서 시작해 막히면 범위를 넓히고,
+// 시작 방 외 막다른 방이 2개 미만이면 분기를 우선해 보물 방과 보스 방 자리를 보장한다.
+// 같은 시드와 템플릿 집합이면 항상 같은 층이 나온다
 DungeonFloor GenerateDungeonFloor(uint64_t seed, const RoomTemplateSet& templates, int floorNumber) {
     floorNumber = std::clamp(floorNumber, 1, 3);
     DeterministicRng rng(seed);
@@ -819,6 +829,8 @@ DungeonFloor GenerateDungeonFloor(uint64_t seed, const RoomTemplateSet& template
     return floor;
 }
 
+// 핫 리로드 뒤 기존 방 배치를 유지한 채 템플릿 타일만 다시 입힌다. 같은 이름의 템플릿이 아직 있으면 그대로
+// 쓰고, 없어졌거나 유형이 바뀌었으면 시드 기반으로 다시 고른다
 void ApplyTemplatesToFloor(DungeonFloor& floor, const RoomTemplateSet& templates) {
     for (DungeonRoom& r : floor.rooms) {
         const RoomTemplate* match = templates.FindByName(r.templateName);
