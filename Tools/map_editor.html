@@ -1,0 +1,1307 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Loom ASCII 방 맵 에디터</title>
+  <style>
+    :root {
+      --void: #0e0f17;
+      --abyss: #1b1d2b;
+      --slate-dark: #26293c;
+      --slate-mid: #3b4059;
+      --slate-light: #58607e;
+      --slate-hi: #848fa8;
+      --bone: #c2c9d6;
+      --white: #f2f4f8;
+      --cyan: #7ee8fa;
+      --gold: #f5d451;
+      --amber: #d98a36;
+      --slime: #5ec96e;
+      --red: #d93848;
+      --crimson: #7a1e38;
+      --purple: #a84ec9;
+    }
+
+    * { box-sizing: border-box; }
+    html, body {
+      margin: 0;
+      padding: 0;
+      height: 100%;
+      background: var(--void);
+      color: var(--bone);
+      font-family: "Segoe UI", "Malgun Gothic", sans-serif;
+      font-size: 13px;
+      overflow: hidden;
+    }
+
+    .app {
+      display: grid;
+      grid-template-columns: 240px 1fr 310px;
+      grid-template-rows: 46px 1fr 28px;
+      height: 100vh;
+    }
+
+    .topbar {
+      grid-column: 1 / -1;
+      background: var(--abyss);
+      border-bottom: 1px solid var(--slate-mid);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 0 14px;
+      gap: 12px;
+    }
+
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      font-weight: 700;
+      color: var(--white);
+      letter-spacing: 0.3px;
+    }
+    .brand .tag {
+      background: var(--slate-dark);
+      border: 1px solid var(--slate-light);
+      color: var(--cyan);
+      font-size: 11px;
+      padding: 2px 6px;
+      border-radius: 4px;
+    }
+
+    .top-actions {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+    }
+
+    button, select, input {
+      background: var(--slate-dark);
+      color: var(--white);
+      border: 1px solid var(--slate-mid);
+      border-radius: 4px;
+      padding: 5px 9px;
+      font-size: 12px;
+      cursor: pointer;
+    }
+    button:hover:not(:disabled) {
+      border-color: var(--slate-hi);
+      background: var(--slate-mid);
+    }
+    button:disabled {
+      opacity: 0.45;
+      cursor: not-allowed;
+    }
+    button.active {
+      border-color: var(--cyan);
+      color: var(--cyan);
+      background: #1f2f45;
+    }
+    button.primary {
+      background: #28548c;
+      border-color: #4a90d9;
+      font-weight: 600;
+    }
+    button.primary:hover:not(:disabled) {
+      background: #366bad;
+    }
+    button.danger {
+      border-color: var(--crimson);
+      color: #ff9aa4;
+    }
+    button.danger:hover:not(:disabled) {
+      background: var(--crimson);
+      color: var(--white);
+    }
+
+    .sidebar {
+      background: var(--abyss);
+      border-right: 1px solid var(--slate-mid);
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+    }
+
+    .panel-header {
+      padding: 10px 12px;
+      border-bottom: 1px solid var(--slate-mid);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      font-weight: 600;
+      color: var(--white);
+    }
+
+    .sidebar-actions {
+      padding: 8px;
+      display: grid;
+      grid-template-columns: 1fr 1fr 1fr;
+      gap: 6px;
+      border-bottom: 1px solid var(--slate-mid);
+    }
+
+    .room-list {
+      flex: 1;
+      overflow-y: auto;
+      padding: 6px;
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+    }
+
+    .room-item {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 7px 9px;
+      border-radius: 4px;
+      border: 1px solid transparent;
+      background: var(--slate-dark);
+      cursor: pointer;
+      gap: 6px;
+    }
+    .room-item:hover { border-color: var(--slate-light); }
+    .room-item.selected {
+      border-color: var(--cyan);
+      background: #212c42;
+    }
+
+    .room-name {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+      color: var(--white);
+    }
+    .badge {
+      font-size: 10px;
+      padding: 1px 5px;
+      border-radius: 3px;
+      text-transform: uppercase;
+      font-weight: 700;
+      flex-shrink: 0;
+    }
+    .badge-start { background: #28548c; color: var(--cyan); }
+    .badge-combat { background: #4d2633; color: #ff9aa4; }
+    .badge-treasure { background: #4f3e19; color: var(--gold); }
+    .badge-boss { background: #432254; color: #e2a9ff; }
+
+    .dot {
+      width: 8px;
+      height: 8px;
+      border-radius: 50%;
+      flex-shrink: 0;
+    }
+    .dot-err { background: var(--red); }
+    .dot-warn { background: var(--gold); }
+    .dot-ok { background: var(--slime); }
+
+    .workspace {
+      display: flex;
+      flex-direction: column;
+      background: var(--void);
+      overflow: hidden;
+    }
+
+    .toolbar {
+      background: var(--abyss);
+      border-bottom: 1px solid var(--slate-mid);
+      padding: 8px 12px;
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 10px;
+    }
+
+    .tool-group {
+      display: flex;
+      align-items: center;
+      gap: 4px;
+      padding-right: 10px;
+      border-right: 1px solid var(--slate-mid);
+    }
+    .tool-group:last-child { border-right: none; }
+    .tool-label {
+      color: var(--slate-hi);
+      font-size: 11px;
+      margin-right: 2px;
+    }
+
+    .palette-btn {
+      display: flex;
+      align-items: center;
+      gap: 4px;
+      padding: 4px 7px;
+      font-family: Consolas, monospace;
+    }
+    .palette-btn .key {
+      font-size: 10px;
+      color: var(--slate-hi);
+    }
+
+    .canvas-wrap {
+      flex: 1;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 14px;
+      overflow: auto;
+      position: relative;
+    }
+
+    canvas#mapCanvas {
+      border: 2px solid var(--slate-mid);
+      box-shadow: 0 10px 30px rgba(0, 0, 0, 0.55);
+      image-rendering: pixelated;
+      cursor: crosshair;
+      background: var(--void);
+    }
+
+    .right-panel {
+      background: var(--abyss);
+      border-left: 1px solid var(--slate-mid);
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+    }
+
+    .section {
+      padding: 10px 12px;
+      border-bottom: 1px solid var(--slate-mid);
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+
+    .status-list {
+      max-height: 150px;
+      overflow-y: auto;
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+      font-size: 12px;
+    }
+    .msg-err {
+      color: #ff9aa4;
+      background: rgba(217, 56, 72, 0.14);
+      border-left: 3px solid var(--red);
+      padding: 4px 7px;
+      border-radius: 2px;
+    }
+    .msg-warn {
+      color: var(--gold);
+      background: rgba(245, 212, 81, 0.12);
+      border-left: 3px solid var(--gold);
+      padding: 4px 7px;
+      border-radius: 2px;
+    }
+    .msg-ok {
+      color: var(--slime);
+      background: rgba(94, 201, 110, 0.12);
+      border-left: 3px solid var(--slime);
+      padding: 4px 7px;
+      border-radius: 2px;
+    }
+
+    textarea#asciiInput {
+      width: 100%;
+      height: 195px;
+      resize: none;
+      background: var(--void);
+      color: var(--white);
+      border: 1px solid var(--slate-mid);
+      border-radius: 4px;
+      padding: 8px;
+      font-family: Consolas, "Courier New", monospace;
+      font-size: 13px;
+      line-height: 1.35;
+      letter-spacing: 1px;
+    }
+
+    .row {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+    }
+
+    .statusbar {
+      grid-column: 1 / -1;
+      background: var(--abyss);
+      border-top: 1px solid var(--slate-mid);
+      padding: 0 12px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      font-size: 11px;
+      color: var(--slate-hi);
+    }
+
+    .toast {
+      position: fixed;
+      right: 16px;
+      bottom: 40px;
+      background: var(--slate-dark);
+      border: 1px solid var(--cyan);
+      color: var(--white);
+      padding: 8px 12px;
+      border-radius: 4px;
+      box-shadow: 0 6px 20px rgba(0, 0, 0, 0.45);
+      opacity: 0;
+      pointer-events: none;
+      transition: opacity 0.18s ease;
+    }
+    .toast.show { opacity: 1; }
+
+    dialog {
+      background: var(--abyss);
+      color: var(--white);
+      border: 1px solid var(--slate-light);
+      border-radius: 6px;
+      padding: 16px;
+      min-width: 300px;
+    }
+    dialog::backdrop {
+      background: rgba(0, 0, 0, 0.6);
+    }
+  </style>
+</head>
+<body>
+  <div class="app">
+    <header class="topbar">
+      <div class="brand">
+        <span>Loom ASCII 맵 에디터</span>
+        <span class="tag">20×10</span>
+        <span id="currentFileLabel" style="color: var(--gold); font-weight: 600;">-</span>
+      </div>
+      <div class="top-actions">
+        <button id="undoBtn" title="실행 취소 (Ctrl+Z)">실행 취소</button>
+        <button id="redoBtn" title="다시 실행 (Ctrl+Y)">다시 실행</button>
+        <button id="flipHBtn" title="방 전체 좌우 반전">좌우 반전</button>
+        <button id="flipVBtn" title="방 전체 상하 반전">상하 반전</button>
+        <button id="clearInnerBtn" title="외곽 벽만 남기고 내부 비우기">내부 비우기</button>
+        <button id="saveBtn" class="primary" title="저장 (Ctrl+S)">저장 (Ctrl+S)</button>
+      </div>
+    </header>
+
+    <aside class="sidebar">
+      <div class="panel-header">
+        <span>방 목록</span>
+        <span id="roomCount" style="color: var(--slate-hi); font-size: 11px;">0개</span>
+      </div>
+      <div class="sidebar-actions">
+        <button id="newRoomBtn">새 방</button>
+        <button id="dupRoomBtn">복제</button>
+        <button id="delRoomBtn" class="danger">삭제</button>
+      </div>
+      <div id="roomList" class="room-list"></div>
+    </aside>
+
+    <main class="workspace">
+      <div class="toolbar">
+        <div class="tool-group" id="paletteGroup">
+          <span class="tool-label">타일</span>
+        </div>
+        <div class="tool-group">
+          <span class="tool-label">도구</span>
+          <button id="toolBrush" class="active" title="브러시 (B)">브러시</button>
+          <button id="toolFill" title="채우기 (G)">채우기</button>
+          <button id="toolRect" title="사각형 (R)">사각형</button>
+        </div>
+        <div class="tool-group">
+          <span class="tool-label">대칭</span>
+          <button id="symNone" class="active">없음</button>
+          <button id="symH">좌우</button>
+          <button id="symV">상하</button>
+          <button id="symHV">4방향</button>
+        </div>
+        <div class="tool-group">
+          <span class="tool-label">보기</span>
+          <button id="toggleGrid" class="active">격자</button>
+          <button id="toggleAscii">ASCII</button>
+          <button id="toggleEntry" class="active">통로</button>
+          <button id="toggleBorderLock" class="active" title="외곽 # 테두리 실수 편집 방지">테두리 잠금</button>
+        </div>
+        <div class="tool-group">
+          <span class="tool-label">문 미리보기</span>
+          <button id="doorN" class="active">북</button>
+          <button id="doorS" class="active">남</button>
+          <button id="doorW" class="active">서</button>
+          <button id="doorE" class="active">동</button>
+        </div>
+      </div>
+      <div class="canvas-wrap">
+        <canvas id="mapCanvas" width="960" height="480"></canvas>
+      </div>
+    </main>
+
+    <aside class="right-panel">
+      <div class="panel-header">
+        <span>검증 및 ASCII</span>
+        <span id="validBadge" class="dot dot-ok"></span>
+      </div>
+      <div class="section">
+        <div id="validationList" class="status-list"></div>
+      </div>
+      <div class="section" style="flex: 1;">
+        <div class="row" style="justify-content: space-between;">
+          <span style="font-weight: 600; color: var(--white);">ASCII 텍스트 (20×10)</span>
+          <div class="row">
+            <button id="copyAsciiBtn">복사</button>
+            <button id="applyAsciiBtn">적용</button>
+          </div>
+        </div>
+        <textarea id="asciiInput" spellcheck="false"></textarea>
+        <div style="font-size: 11px; color: var(--slate-hi); line-height: 1.5;">
+          좌클릭: 그리기 · 우클릭: 지우개(.) · 숫자 1~8: 타일 선택<br />
+          저장 후 게임에서 <b>F5</b> 키를 누르면 즉시 핫 리로드된다.
+        </div>
+      </div>
+    </aside>
+
+    <footer class="statusbar">
+      <span id="hoverInfo">좌표: (-, -)</span>
+      <span>규격: 20×10 · 아틀라스: Game/Assets/atlas.png</span>
+    </footer>
+  </div>
+
+  <div id="toast" class="toast"></div>
+
+  <dialog id="newRoomDialog">
+    <form method="dialog" style="display: flex; flex-direction: column; gap: 10px;">
+      <div style="font-weight: 700; font-size: 14px;" id="dialogTitle">새 방 만들기</div>
+      <label style="display: flex; flex-direction: column; gap: 4px;">
+        <span>방 유형</span>
+        <select id="newRoomType">
+          <option value="combat">combat (전투 방)</option>
+          <option value="treasure">treasure (보물 방)</option>
+          <option value="start">start (시작 방)</option>
+          <option value="boss">boss (보스 방)</option>
+        </select>
+      </label>
+      <label style="display: flex; flex-direction: column; gap: 4px;">
+        <span>파일명 (.txt)</span>
+        <input id="newRoomName" type="text" required />
+      </label>
+      <div class="row" style="justify-content: flex-end; margin-top: 6px;">
+        <button value="cancel">취소</button>
+        <button id="confirmNewRoomBtn" class="primary" value="confirm">생성</button>
+      </div>
+    </form>
+  </dialog>
+
+  <script>
+    const W = 20;
+    const H = 10;
+    const TILE = 16;
+    const SCALE = 3;
+    const DOOR_ENTRIES = [
+      [9, 1], [10, 1], [9, 8], [10, 8],
+      [1, 4], [1, 5], [18, 4], [18, 5],
+    ];
+    const DOOR_ENTRY_SET = new Set(DOOR_ENTRIES.map(([x, y]) => `${x},${y}`));
+
+    const PALETTE = [
+      { ch: ".", name: "바닥", key: "1", color: "#26293c" },
+      { ch: "#", name: "벽", key: "2", color: "#58607e" },
+      { ch: "O", name: "기둥", key: "3", color: "#848fa8" },
+      { ch: "^", name: "가시", key: "4", color: "#d93848" },
+      { ch: "@", name: "시작", key: "5", color: "#7ee8fa" },
+      { ch: "E", name: "적", key: "6", color: "#5ec96e" },
+      { ch: "B", name: "보스", key: "7", color: "#a84ec9" },
+      { ch: "P", name: "받침대", key: "8", color: "#f5d451" },
+    ];
+    const VALID_CHARS = new Set(PALETTE.map((p) => p.ch));
+
+    const state = {
+      rooms: [],
+      currentName: null,
+      grid: [],
+      dirty: new Set(),
+      brush: "#",
+      tool: "brush",
+      symmetry: "none",
+      showGrid: true,
+      showAscii: false,
+      showEntry: true,
+      borderLock: true,
+      doors: { N: true, S: true, W: true, E: true },
+      undoStack: [],
+      redoStack: [],
+      dragging: false,
+      dragButton: 0,
+      rectStart: null,
+      hover: null,
+      validation: { errors: [], warnings: [], unreachable: [] },
+      atlas: null,
+      atlasReady: false,
+      dialogMode: "new",
+    };
+
+    const canvas = document.getElementById("mapCanvas");
+    const ctx = canvas.getContext("2d");
+    canvas.width = W * TILE * SCALE;
+    canvas.height = H * TILE * SCALE;
+    ctx.imageSmoothingEnabled = false;
+
+    const asciiInput = document.getElementById("asciiInput");
+    const roomListEl = document.getElementById("roomList");
+    const validationListEl = document.getElementById("validationList");
+
+    function showToast(msg) {
+      const el = document.getElementById("toast");
+      el.textContent = msg;
+      el.classList.add("show");
+      clearTimeout(el._timer);
+      el._timer = setTimeout(() => el.classList.remove("show"), 2200);
+    }
+
+    function emptyGrid() {
+      const g = [];
+      for (let y = 0; y < H; y++) {
+        const row = [];
+        for (let x = 0; x < W; x++) {
+          row.push(x === 0 || x === W - 1 || y === 0 || y === H - 1 ? "#" : ".");
+        }
+        g.push(row);
+      }
+      return g;
+    }
+
+    function gridToText(grid) {
+      return grid.map((r) => r.join("")).join("\n") + "\n";
+    }
+
+    function textToGrid(text) {
+      const lines = text.replace(/\r\n/g, "\n").replace(/\r/g, "\n").split("\n");
+      while (lines.length && lines[lines.length - 1] === "") lines.pop();
+      const g = emptyGrid();
+      for (let y = 0; y < Math.min(H, lines.length); y++) {
+        for (let x = 0; x < Math.min(W, lines[y].length); x++) {
+          const ch = lines[y][x];
+          g[y][x] = VALID_CHARS.has(ch) ? ch : ".";
+        }
+      }
+      return g;
+    }
+
+    function cloneGrid(grid) {
+      return grid.map((r) => r.slice());
+    }
+
+    function pushUndo() {
+      state.undoStack.push(cloneGrid(state.grid));
+      if (state.undoStack.length > 100) state.undoStack.shift();
+      state.redoStack = [];
+      updateUndoButtons();
+    }
+
+    function updateUndoButtons() {
+      document.getElementById("undoBtn").disabled = state.undoStack.length === 0;
+      document.getElementById("redoBtn").disabled = state.redoStack.length === 0;
+    }
+
+    function classifyRoom(name) {
+      const lower = (name || "").toLowerCase();
+      for (const t of ["start", "combat", "treasure", "boss"]) {
+        if (lower.startsWith(t)) return t;
+      }
+      return null;
+    }
+
+    function validateCurrent() {
+      const name = state.currentName || "";
+      const roomType = classifyRoom(name);
+      const errors = [];
+      const warnings = [];
+      const unreachable = [];
+
+      if (!roomType) {
+        errors.push(`${name}: 알 수 없는 방 템플릿 이름(start/combat/treasure/boss 접두사 필요)`);
+      }
+
+      let players = 0;
+      let pedestals = 0;
+      let bosses = 0;
+      const important = [];
+
+      for (let y = 0; y < H; y++) {
+        for (let x = 0; x < W; x++) {
+          const ch = state.grid[y][x];
+          const isBorder = x === 0 || x === W - 1 || y === 0 || y === H - 1;
+          if (isBorder && ch !== "#") {
+            errors.push(`${y + 1}:${x + 1}: 외곽 테두리는 '#' 벽이어야 한다`);
+          }
+          if (DOOR_ENTRY_SET.has(`${x},${y}`) && (ch === "#" || ch === "O")) {
+            errors.push(`${y + 1}:${x + 1}: 문 앞 통로는 비워야 한다`);
+          }
+          if (ch === "@") {
+            players++;
+            if (players > 1) errors.push(`${y + 1}:${x + 1}: '@' 시작 지점은 방당 하나만 둘 수 있다`);
+          } else if (ch === "P") {
+            pedestals++;
+          } else if (ch === "B") {
+            bosses++;
+          }
+          if (ch === "@" || ch === "E" || ch === "B" || ch === "P") {
+            important.push([x, y, ch]);
+          }
+        }
+      }
+
+      if (roomType === "treasure" && pedestals === 0) {
+        errors.push("보물 방에는 'P' 받침대가 최소 1개 필요하다");
+      }
+      if (roomType === "boss" && bosses === 0) {
+        errors.push("보스 방에는 'B' 스폰 지점이 최소 1개 필요하다");
+      }
+
+      const passable = (x, y) => {
+        if (x <= 0 || x >= W - 1 || y <= 0 || y >= H - 1) return false;
+        const ch = state.grid[y][x];
+        return ch !== "#" && ch !== "O";
+      };
+
+      const seeds = DOOR_ENTRIES.filter(([x, y]) => passable(x, y));
+      const visited = new Set();
+      if (seeds.length > 0) {
+        const q = [seeds[0]];
+        visited.add(`${seeds[0][0]},${seeds[0][1]}`);
+        while (q.length > 0) {
+          const [cx, cy] = q.shift();
+          for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+            const nx = cx + dx;
+            const ny = cy + dy;
+            const k = `${nx},${ny}`;
+            if (!visited.has(k) && passable(nx, ny)) {
+              visited.add(k);
+              q.push([nx, ny]);
+            }
+          }
+        }
+        for (const [x, y] of DOOR_ENTRIES) {
+          if (passable(x, y) && !visited.has(`${x},${y}`)) {
+            unreachable.push([x, y]);
+            warnings.push(`문 앞 통로 (${x}, ${y})가 다른 문과 연결되지 않는다`);
+          }
+        }
+        for (const [x, y, ch] of important) {
+          if (!visited.has(`${x},${y}`)) {
+            unreachable.push([x, y]);
+            warnings.push(`'${ch}' 타일 (${x}, ${y})에 문에서 도달할 수 없다`);
+          }
+        }
+      }
+
+      state.validation = { errors, warnings, unreachable };
+      renderValidation();
+    }
+
+    function renderValidation() {
+      const { errors, warnings } = state.validation;
+      validationListEl.innerHTML = "";
+      const badge = document.getElementById("validBadge");
+      const saveBtn = document.getElementById("saveBtn");
+
+      if (errors.length === 0 && warnings.length === 0) {
+        badge.className = "dot dot-ok";
+        const ok = document.createElement("div");
+        ok.className = "msg-ok";
+        ok.textContent = "모든 규칙 및 도달성 검사 통과";
+        validationListEl.appendChild(ok);
+      } else {
+        badge.className = errors.length > 0 ? "dot dot-err" : "dot dot-warn";
+        for (const e of errors) {
+          const div = document.createElement("div");
+          div.className = "msg-err";
+          div.textContent = e;
+          validationListEl.appendChild(div);
+        }
+        for (const w of warnings) {
+          const div = document.createElement("div");
+          div.className = "msg-warn";
+          div.textContent = w;
+          validationListEl.appendChild(div);
+        }
+      }
+      saveBtn.disabled = !state.currentName || errors.length > 0;
+    }
+
+    function floorVariant(tx, ty) {
+      const h = (Math.imul(tx, 73856093) ^ Math.imul(ty, 19349663)) >>> 0;
+      const m = h % 10;
+      return m < 7 ? 0 : 1 + (m - 7);
+    }
+
+    function drawAtlasCell(col, row, px, py, alpha = 1.0) {
+      if (!state.atlasReady) return;
+      ctx.save();
+      ctx.globalAlpha = alpha;
+      ctx.drawImage(
+        state.atlas,
+        col * TILE, row * TILE, TILE, TILE,
+        px, py, TILE * SCALE, TILE * SCALE
+      );
+      ctx.restore();
+    }
+
+    function renderCanvas() {
+      if (!state.grid || state.grid.length !== H) return;
+      ctx.clearRect(0, 0, canvas.width, canvas.height);
+      const cell = TILE * SCALE;
+      const unreachableSet = new Set(state.validation.unreachable.map(([x, y]) => `${x},${y}`));
+
+      for (let y = 0; y < H; y++) {
+        for (let x = 0; x < W; x++) {
+          const px = x * cell;
+          const py = y * cell;
+          const ch = state.grid[y][x];
+
+          let doorDir = null;
+          if (state.doors.N && y === 0 && (x === 9 || x === 10)) doorDir = "H";
+          if (state.doors.S && y === H - 1 && (x === 9 || x === 10)) doorDir = "H";
+          if (state.doors.W && x === 0 && (y === 4 || y === 5)) doorDir = "V";
+          if (state.doors.E && x === W - 1 && (y === 4 || y === 5)) doorDir = "V";
+
+          if (state.atlasReady) {
+            drawAtlasCell(floorVariant(x, y), 0, px, py);
+            if (doorDir) {
+              drawAtlasCell(doorDir === "H" ? 7 : 9, 0, px, py);
+            } else if (ch === "#") {
+              const southWall = y + 1 < H && state.grid[y + 1][x] === "#";
+              drawAtlasCell(southWall ? 4 : 5, 0, px, py);
+            } else if (ch === "O") {
+              drawAtlasCell(6, 0, px, py);
+            } else if (ch === "^") {
+              drawAtlasCell(13, 0, px, py);
+            } else if (ch === "P") {
+              drawAtlasCell(14, 0, px, py);
+              drawAtlasCell(0, 7, px, py - 4 * SCALE, 0.85);
+            } else if (ch === "E") {
+              drawAtlasCell(15, 0, px, py);
+              drawAtlasCell(0, 2, px, py, 0.75);
+            } else if (ch === "B") {
+              drawAtlasCell(15, 0, px, py);
+              ctx.save();
+              ctx.globalAlpha = 0.8;
+              ctx.drawImage(state.atlas, 0, 5 * TILE, 32, 32, px - cell * 0.5, py - cell * 0.5, cell * 2, cell * 2);
+              ctx.restore();
+            } else if (ch === "@") {
+              drawAtlasCell(0, 1, px, py);
+            }
+          } else {
+            const p = PALETTE.find((it) => it.ch === ch) || PALETTE[0];
+            ctx.fillStyle = doorDir ? "#4a90d9" : p.color;
+            ctx.fillRect(px, py, cell, cell);
+          }
+
+          if (state.showGrid) {
+            ctx.strokeStyle = "rgba(132, 143, 168, 0.22)";
+            ctx.lineWidth = 1;
+            ctx.strokeRect(px + 0.5, py + 0.5, cell - 1, cell - 1);
+          }
+
+          if (state.showEntry && DOOR_ENTRY_SET.has(`${x},${y}`)) {
+            ctx.save();
+            ctx.setLineDash([4, 3]);
+            ctx.strokeStyle = "rgba(126, 232, 250, 0.55)";
+            ctx.lineWidth = 1.5;
+            ctx.strokeRect(px + 2, py + 2, cell - 4, cell - 4);
+            ctx.restore();
+          }
+
+          if (unreachableSet.has(`${x},${y}`)) {
+            ctx.save();
+            ctx.setLineDash([4, 2]);
+            ctx.strokeStyle = "#d93848";
+            ctx.lineWidth = 2;
+            ctx.strokeRect(px + 2, py + 2, cell - 4, cell - 4);
+            ctx.restore();
+          }
+
+          if (state.showAscii || !state.atlasReady) {
+            ctx.fillStyle = ch === "." ? "rgba(194,201,214,0.35)" : "#f2f4f8";
+            ctx.font = "bold 15px Consolas, monospace";
+            ctx.textAlign = "center";
+            ctx.textBaseline = "middle";
+            ctx.fillText(ch, px + cell / 2, py + cell / 2);
+          }
+        }
+      }
+
+      if (state.tool === "rect" && state.rectStart && state.hover) {
+        const x0 = Math.min(state.rectStart[0], state.hover[0]);
+        const x1 = Math.max(state.rectStart[0], state.hover[0]);
+        const y0 = Math.min(state.rectStart[1], state.hover[1]);
+        const y1 = Math.max(state.rectStart[1], state.hover[1]);
+        ctx.save();
+        ctx.strokeStyle = "#7ee8fa";
+        ctx.lineWidth = 2;
+        ctx.fillStyle = "rgba(126, 232, 250, 0.15)";
+        ctx.fillRect(x0 * cell, y0 * cell, (x1 - x0 + 1) * cell, (y1 - y0 + 1) * cell);
+        ctx.strokeRect(x0 * cell, y0 * cell, (x1 - x0 + 1) * cell, (y1 - y0 + 1) * cell);
+        ctx.restore();
+      } else if (state.hover) {
+        const [hx, hy] = state.hover;
+        ctx.strokeStyle = "#f5d451";
+        ctx.lineWidth = 2;
+        ctx.strokeRect(hx * cell + 1, hy * cell + 1, cell - 2, cell - 2);
+      }
+    }
+
+    function syncTextFromGrid() {
+      asciiInput.value = gridToText(state.grid);
+    }
+
+    function applyGridChange(markDirty = true) {
+      if (markDirty && state.currentName) {
+        state.dirty.add(state.currentName);
+      }
+      syncTextFromGrid();
+      validateCurrent();
+      renderCanvas();
+      renderRoomList();
+    }
+
+    function setCellWithSymmetry(x, y, ch) {
+      const points = [[x, y]];
+      if (ch !== "@") {
+        if (state.symmetry === "H" || state.symmetry === "HV") points.push([W - 1 - x, y]);
+        if (state.symmetry === "V" || state.symmetry === "HV") points.push([x, H - 1 - y]);
+        if (state.symmetry === "HV") points.push([W - 1 - x, H - 1 - y]);
+      }
+      let changed = false;
+      for (const [px, py] of points) {
+        const isBorder = px === 0 || px === W - 1 || py === 0 || py === H - 1;
+        if (state.borderLock && isBorder) continue;
+        if (state.grid[py][px] !== ch) {
+          state.grid[py][px] = ch;
+          changed = true;
+        }
+      }
+      return changed;
+    }
+
+    function floodFill(sx, sy, targetCh) {
+      const isBorder = sx === 0 || sx === W - 1 || sy === 0 || sy === H - 1;
+      if (state.borderLock && isBorder) return;
+      const orig = state.grid[sy][sx];
+      if (orig === targetCh) return;
+      pushUndo();
+      const q = [[sx, sy]];
+      const seen = new Set([`${sx},${sy}`]);
+      while (q.length > 0) {
+        const [cx, cy] = q.shift();
+        state.grid[cy][cx] = targetCh;
+        for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+          const nx = cx + dx;
+          const ny = cy + dy;
+          if (nx < 0 || nx >= W || ny < 0 || ny >= H) continue;
+          const nbBorder = nx === 0 || nx === W - 1 || ny === 0 || ny === H - 1;
+          if (state.borderLock && nbBorder) continue;
+          const k = `${nx},${ny}`;
+          if (!seen.has(k) && state.grid[ny][nx] === orig) {
+            seen.add(k);
+            q.push([nx, ny]);
+          }
+        }
+      }
+      applyGridChange(true);
+    }
+
+    function selectRoom(name) {
+      const room = state.rooms.find((r) => r.name === name);
+      if (!room) return;
+      state.currentName = room.name;
+      state.grid = textToGrid(room.text);
+      state.undoStack = [];
+      state.redoStack = [];
+      updateUndoButtons();
+      document.getElementById("currentFileLabel").textContent = room.name;
+      syncTextFromGrid();
+      validateCurrent();
+      renderCanvas();
+      renderRoomList();
+    }
+
+    function renderRoomList() {
+      roomListEl.innerHTML = "";
+      document.getElementById("roomCount").textContent = `${state.rooms.length}개`;
+      for (const room of state.rooms) {
+        const item = document.createElement("div");
+        item.className = "room-item" + (room.name === state.currentName ? " selected" : "");
+        item.onclick = () => selectRoom(room.name);
+
+        const left = document.createElement("div");
+        left.className = "room-name";
+        const badge = document.createElement("span");
+        badge.className = `badge badge-${room.type || "combat"}`;
+        badge.textContent = (room.type || "?").slice(0, 4);
+        const label = document.createElement("span");
+        label.textContent = room.name + (state.dirty.has(room.name) ? " *" : "");
+        left.appendChild(badge);
+        left.appendChild(label);
+
+        const dot = document.createElement("span");
+        const v = room.name === state.currentName ? state.validation : room;
+        dot.className = "dot " + (v.errors?.length ? "dot-err" : v.warnings?.length ? "dot-warn" : "dot-ok");
+
+        item.appendChild(left);
+        item.appendChild(dot);
+        roomListEl.appendChild(item);
+      }
+
+      const cur = state.rooms.find((r) => r.name === state.currentName);
+      const sameTypeCount = cur ? state.rooms.filter((r) => r.type === cur.type).length : 0;
+      document.getElementById("delRoomBtn").disabled = !cur || sameTypeCount <= 1;
+    }
+
+    async function loadRooms(preferName = null) {
+      const res = await fetch("/api/rooms");
+      const data = await res.json();
+      state.rooms = data.rooms || [];
+      if (preferName && state.rooms.some((r) => r.name === preferName)) {
+        selectRoom(preferName);
+      } else if (state.rooms.length > 0) {
+        selectRoom(state.rooms[0].name);
+      } else {
+        renderRoomList();
+      }
+    }
+
+    async function saveCurrent() {
+      if (!state.currentName || state.validation.errors.length > 0) return;
+      const text = gridToText(state.grid);
+      const res = await fetch(`/api/rooms/${encodeURIComponent(state.currentName)}`, {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ text }),
+      });
+      const data = await res.json();
+      if (!res.ok || !data.ok) {
+        showToast("저장 실패: " + (data.errors || ["오류"]).join(", "));
+        return;
+      }
+      state.dirty.delete(state.currentName);
+      const existing = state.rooms.find((r) => r.name === state.currentName);
+      if (existing) {
+        existing.text = data.text;
+        existing.errors = data.errors;
+        existing.warnings = data.warnings;
+      } else {
+        state.rooms.push(data);
+        state.rooms.sort((a, b) => a.name.localeCompare(b.name));
+      }
+      renderRoomList();
+      showToast(`저장 완료 (${state.currentName}) — 게임에서 F5로 핫 리로드 가능`);
+    }
+
+    function suggestNextName(type) {
+      let maxNum = 0;
+      for (const r of state.rooms) {
+        const m = r.name.match(new RegExp(`^${type}_(\\d+)\\.txt$`, "i"));
+        if (m) maxNum = Math.max(maxNum, parseInt(m[1], 10));
+      }
+      return `${type}_${String(maxNum + 1).padStart(2, "0")}.txt`;
+    }
+
+    function openRoomDialog(mode) {
+      state.dialogMode = mode;
+      const dlg = document.getElementById("newRoomDialog");
+      const typeSel = document.getElementById("newRoomType");
+      const nameInp = document.getElementById("newRoomName");
+      document.getElementById("dialogTitle").textContent = mode === "dup" ? "현재 방 복제" : "새 방 만들기";
+      const cur = state.rooms.find((r) => r.name === state.currentName);
+      const initType = mode === "dup" && cur && cur.type ? cur.type : "combat";
+      typeSel.value = initType;
+      nameInp.value = suggestNextName(initType);
+      dlg.showModal();
+    }
+
+    // 팔레트 버튼 생성
+    const paletteGroup = document.getElementById("paletteGroup");
+    PALETTE.forEach((item) => {
+      const btn = document.createElement("button");
+      btn.className = "palette-btn" + (item.ch === state.brush ? " active" : "");
+      btn.dataset.ch = item.ch;
+      btn.title = `${item.name} (${item.key})`;
+      btn.innerHTML = `<span class="key">${item.key}</span><b>${item.ch}</b><span>${item.name}</span>`;
+      btn.onclick = () => selectBrush(item.ch);
+      paletteGroup.appendChild(btn);
+    });
+
+    function selectBrush(ch) {
+      state.brush = ch;
+      document.querySelectorAll(".palette-btn").forEach((b) => {
+        b.classList.toggle("active", b.dataset.ch === ch);
+      });
+    }
+
+    function cellFromEvent(ev) {
+      const rect = canvas.getBoundingClientRect();
+      const x = Math.floor(((ev.clientX - rect.left) / rect.width) * W);
+      const y = Math.floor(((ev.clientY - rect.top) / rect.height) * H);
+      if (x < 0 || x >= W || y < 0 || y >= H) return null;
+      return [x, y];
+    }
+
+    canvas.addEventListener("contextmenu", (e) => e.preventDefault());
+    canvas.addEventListener("mousedown", (e) => {
+      const pos = cellFromEvent(e);
+      if (!pos) return;
+      const [x, y] = pos;
+      const drawCh = e.button === 2 ? "." : state.brush;
+      if (state.tool === "fill" && e.button === 0) {
+        floodFill(x, y, drawCh);
+        return;
+      }
+      if (state.tool === "rect") {
+        state.dragging = true;
+        state.dragButton = e.button;
+        state.rectStart = [x, y];
+        renderCanvas();
+        return;
+      }
+      pushUndo();
+      state.dragging = true;
+      state.dragButton = e.button;
+      if (setCellWithSymmetry(x, y, drawCh)) {
+        applyGridChange(true);
+      }
+    });
+
+    canvas.addEventListener("mousemove", (e) => {
+      const pos = cellFromEvent(e);
+      state.hover = pos;
+      if (pos) {
+        const [x, y] = pos;
+        document.getElementById("hoverInfo").textContent = `좌표: (${x}, ${y}) · 타일: '${state.grid[y][x]}'`;
+        if (state.dragging && state.tool === "brush") {
+          const drawCh = state.dragButton === 2 ? "." : state.brush;
+          if (setCellWithSymmetry(x, y, drawCh)) {
+            applyGridChange(true);
+          }
+        } else {
+          renderCanvas();
+        }
+      }
+    });
+
+    window.addEventListener("mouseup", () => {
+      if (state.dragging && state.tool === "rect" && state.rectStart && state.hover) {
+        const x0 = Math.min(state.rectStart[0], state.hover[0]);
+        const x1 = Math.max(state.rectStart[0], state.hover[0]);
+        const y0 = Math.min(state.rectStart[1], state.hover[1]);
+        const y1 = Math.max(state.rectStart[1], state.hover[1]);
+        const drawCh = state.dragButton === 2 ? "." : state.brush;
+        pushUndo();
+        let changed = false;
+        for (let y = y0; y <= y1; y++) {
+          for (let x = x0; x <= x1; x++) {
+            if (setCellWithSymmetry(x, y, drawCh)) changed = true;
+          }
+        }
+        if (changed) applyGridChange(true);
+      }
+      state.dragging = false;
+      state.rectStart = null;
+      renderCanvas();
+    });
+
+    function setTool(t) {
+      state.tool = t;
+      document.getElementById("toolBrush").classList.toggle("active", t === "brush");
+      document.getElementById("toolFill").classList.toggle("active", t === "fill");
+      document.getElementById("toolRect").classList.toggle("active", t === "rect");
+    }
+    document.getElementById("toolBrush").onclick = () => setTool("brush");
+    document.getElementById("toolFill").onclick = () => setTool("fill");
+    document.getElementById("toolRect").onclick = () => setTool("rect");
+
+    function setSymmetry(s) {
+      state.symmetry = s;
+      document.getElementById("symNone").classList.toggle("active", s === "none");
+      document.getElementById("symH").classList.toggle("active", s === "H");
+      document.getElementById("symV").classList.toggle("active", s === "V");
+      document.getElementById("symHV").classList.toggle("active", s === "HV");
+    }
+    document.getElementById("symNone").onclick = () => setSymmetry("none");
+    document.getElementById("symH").onclick = () => setSymmetry("H");
+    document.getElementById("symV").onclick = () => setSymmetry("V");
+    document.getElementById("symHV").onclick = () => setSymmetry("HV");
+
+    document.getElementById("toggleGrid").onclick = (e) => {
+      state.showGrid = !state.showGrid;
+      e.target.classList.toggle("active", state.showGrid);
+      renderCanvas();
+    };
+    document.getElementById("toggleAscii").onclick = (e) => {
+      state.showAscii = !state.showAscii;
+      e.target.classList.toggle("active", state.showAscii);
+      renderCanvas();
+    };
+    document.getElementById("toggleEntry").onclick = (e) => {
+      state.showEntry = !state.showEntry;
+      e.target.classList.toggle("active", state.showEntry);
+      renderCanvas();
+    };
+    document.getElementById("toggleBorderLock").onclick = (e) => {
+      state.borderLock = !state.borderLock;
+      e.target.classList.toggle("active", state.borderLock);
+    };
+
+    for (const d of ["N", "S", "W", "E"]) {
+      document.getElementById("door" + d).onclick = (e) => {
+        state.doors[d] = !state.doors[d];
+        e.target.classList.toggle("active", state.doors[d]);
+        renderCanvas();
+      };
+    }
+
+    document.getElementById("undoBtn").onclick = () => {
+      if (state.undoStack.length === 0) return;
+      state.redoStack.push(cloneGrid(state.grid));
+      state.grid = state.undoStack.pop();
+      updateUndoButtons();
+      applyGridChange(true);
+    };
+    document.getElementById("redoBtn").onclick = () => {
+      if (state.redoStack.length === 0) return;
+      state.undoStack.push(cloneGrid(state.grid));
+      state.grid = state.redoStack.pop();
+      updateUndoButtons();
+      applyGridChange(true);
+    };
+
+    document.getElementById("flipHBtn").onclick = () => {
+      pushUndo();
+      state.grid = state.grid.map((row) => row.slice().reverse());
+      applyGridChange(true);
+    };
+    document.getElementById("flipVBtn").onclick = () => {
+      pushUndo();
+      state.grid = state.grid.slice().reverse();
+      applyGridChange(true);
+    };
+    document.getElementById("clearInnerBtn").onclick = () => {
+      pushUndo();
+      state.grid = emptyGrid();
+      applyGridChange(true);
+    };
+    document.getElementById("saveBtn").onclick = saveCurrent;
+
+    document.getElementById("newRoomBtn").onclick = () => openRoomDialog("new");
+    document.getElementById("dupRoomBtn").onclick = () => openRoomDialog("dup");
+    document.getElementById("newRoomType").onchange = (e) => {
+      document.getElementById("newRoomName").value = suggestNextName(e.target.value);
+    };
+
+    document.getElementById("confirmNewRoomBtn").onclick = async () => {
+      const name = document.getElementById("newRoomName").value.trim();
+      const type = document.getElementById("newRoomType").value;
+      if (!name) return;
+      let g = emptyGrid();
+      if (state.dialogMode === "dup") {
+        g = cloneGrid(state.grid);
+      } else if (type === "treasure") {
+        g[4][9] = "P";
+      } else if (type === "boss") {
+        g[3][9] = "B";
+      } else if (type === "start") {
+        g[5][9] = "@";
+      }
+      const text = gridToText(g);
+      const res = await fetch(`/api/rooms/${encodeURIComponent(name)}`, {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ text }),
+      });
+      const data = await res.json();
+      if (!res.ok || !data.ok) {
+        showToast("생성 실패: " + (data.errors || ["오류"]).join(", "));
+        return;
+      }
+      await loadRooms(name);
+      showToast(`방 생성 완료: ${name}`);
+    };
+
+    document.getElementById("delRoomBtn").onclick = async () => {
+      if (!state.currentName) return;
+      if (!confirm(`'${state.currentName}' 파일을 삭제할까?`)) return;
+      const res = await fetch(`/api/rooms/${encodeURIComponent(state.currentName)}`, { method: "DELETE" });
+      const data = await res.json();
+      if (!res.ok || !data.ok) {
+        showToast("삭제 실패: " + (data.errors || ["오류"]).join(", "));
+        return;
+      }
+      state.dirty.delete(state.currentName);
+      showToast(`삭제 완료: ${state.currentName}`);
+      await loadRooms();
+    };
+
+    document.getElementById("copyAsciiBtn").onclick = async () => {
+      await navigator.clipboard.writeText(asciiInput.value);
+      showToast("ASCII 텍스트 복사됨");
+    };
+    document.getElementById("applyAsciiBtn").onclick = () => {
+      pushUndo();
+      state.grid = textToGrid(asciiInput.value);
+      applyGridChange(true);
+    };
+    asciiInput.addEventListener("input", () => {
+      const lines = asciiInput.value.replace(/\r\n/g, "\n").split("\n").filter((l, i, arr) => i < arr.length - 1 || l !== "");
+      if (lines.length === H && lines.every((l) => l.length === W)) {
+        state.grid = textToGrid(asciiInput.value);
+        if (state.currentName) state.dirty.add(state.currentName);
+        validateCurrent();
+        renderCanvas();
+        renderRoomList();
+      }
+    });
+
+    window.addEventListener("keydown", (e) => {
+      if (e.target.tagName === "TEXTAREA" || e.target.tagName === "INPUT") {
+        if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "s") {
+          e.preventDefault();
+          saveCurrent();
+        }
+        return;
+      }
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "s") {
+        e.preventDefault();
+        saveCurrent();
+      } else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "z") {
+        e.preventDefault();
+        document.getElementById("undoBtn").click();
+      } else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "y") {
+        e.preventDefault();
+        document.getElementById("redoBtn").click();
+      } else if (e.key >= "1" && e.key <= "8") {
+        selectBrush(PALETTE[parseInt(e.key, 10) - 1].ch);
+      } else if (e.key.toLowerCase() === "b") {
+        setTool("brush");
+      } else if (e.key.toLowerCase() === "g") {
+        setTool("fill");
+      } else if (e.key.toLowerCase() === "r") {
+        setTool("rect");
+      }
+    });
+
+    // 아틀라스 이미지 로드 후 방 목록 불러오기
+    const atlasImg = new Image();
+    atlasImg.onload = () => {
+      state.atlas = atlasImg;
+      state.atlasReady = true;
+      renderCanvas();
+    };
+    atlasImg.onerror = () => {
+      state.atlasReady = false;
+      renderCanvas();
+    };
+    atlasImg.src = "/assets/atlas.png";
+    loadRooms();
+  </script>
+</body>
+</html>

@@ -1,0 +1,384 @@
+#!/usr/bin/env python3
+"""Loom ASCII 방 템플릿 웹 맵 에디터 로컬 서버 및 검증기."""
+
+from __future__ import annotations
+
+import argparse
+from collections import deque
+from functools import partial
+from http import HTTPStatus
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+import json
+import os
+from pathlib import Path
+import re
+import tempfile
+from typing import Any
+from urllib.parse import unquote, urlparse
+import webbrowser
+
+ROOM_WIDTH = 20
+ROOM_HEIGHT = 10
+VALID_CHARS = frozenset(".#O^@EBP")
+DOOR_ENTRY_TILES = (
+    (9, 1),
+    (10, 1),
+    (9, ROOM_HEIGHT - 2),
+    (10, ROOM_HEIGHT - 2),
+    (1, 4),
+    (1, 5),
+    (ROOM_WIDTH - 2, 4),
+    (ROOM_WIDTH - 2, 5),
+)
+DOOR_ENTRY_SET = frozenset(DOOR_ENTRY_TILES)
+ROOM_PREFIXES = ("start", "combat", "treasure", "boss")
+SAFE_FILENAME_RE = re.compile(r"^[A-Za-z0-9_.-]+$")
+
+
+def is_safe_room_filename(filename: str) -> bool:
+    """단일 .txt 파일명이며 경로 탈출 문자가 없는지 검사한다."""
+    if not filename or "/" in filename or "\\" in filename or ".." in filename:
+        return False
+    if not filename.lower().endswith(".txt"):
+        return False
+    return bool(SAFE_FILENAME_RE.match(filename))
+
+
+def classify_room_type(filename: str) -> str | None:
+    """파일명 접두사로 방 유형(start/combat/treasure/boss)을 판별한다."""
+    lower = Path(filename).name.lower()
+    for prefix in ROOM_PREFIXES:
+        if lower.startswith(prefix):
+            return prefix
+    return None
+
+
+def normalize_room_lines(text: str) -> list[str]:
+    """Game/Dungeon.cpp와 동일하게 줄바꿈을 정규화하고 끝 빈 줄을 제거한다."""
+    normalized = text.replace("\r\n", "\n").replace("\r", "\n")
+    lines = normalized.split("\n")
+    while lines and lines[-1] == "":
+        lines.pop()
+    return lines
+
+
+def canonicalize_room_text(text: str) -> str:
+    """저장용 정규화 텍스트(\\n 줄바꿈 + 끝 개행)를 만든다."""
+    lines = normalize_room_lines(text)
+    return "\n".join(lines) + "\n"
+
+
+def validate_room(filename: str, text: str) -> dict[str, Any]:
+    """방 템플릿의 필수 규칙(errors)과 BFS 도달성(warnings, unreachable)을 검사한다."""
+    errors: list[str] = []
+    warnings: list[str] = []
+    unreachable: list[list[int]] = []
+
+    if not is_safe_room_filename(filename):
+        errors.append(f"{filename}: 올바른 .txt 파일명이 아니다")
+        return {
+            "name": filename,
+            "type": None,
+            "errors": errors,
+            "warnings": warnings,
+            "unreachable": unreachable,
+        }
+
+    room_type = classify_room_type(filename)
+    if room_type is None:
+        errors.append(f"{filename}: 알 수 없는 방 템플릿 이름(start/combat/treasure/boss 접두사 필요)")
+
+    lines = normalize_room_lines(text)
+    if len(lines) != ROOM_HEIGHT:
+        errors.append(f"{filename}: 높이는 {ROOM_HEIGHT}줄이어야 한다 (현재 {len(lines)}줄)")
+        return {
+            "name": filename,
+            "type": room_type,
+            "errors": errors,
+            "warnings": warnings,
+            "unreachable": unreachable,
+        }
+
+    player_spawns = 0
+    pedestal_count = 0
+    boss_count = 0
+    important_tiles: list[tuple[int, int, str]] = []
+
+    for ty, line in enumerate(lines):
+        if len(line) != ROOM_WIDTH:
+            errors.append(f"{filename}:{ty + 1}: 가로 길이는 {ROOM_WIDTH}칸이어야 한다 (현재 {len(line)}칸)")
+            continue
+        is_row_border = ty == 0 or ty == ROOM_HEIGHT - 1
+        for tx, ch in enumerate(line):
+            is_border = is_row_border or tx == 0 or tx == ROOM_WIDTH - 1
+            if is_border and ch != "#":
+                errors.append(f"{filename}:{ty + 1}:{tx + 1}: 외곽 테두리는 '#' 벽이어야 한다")
+            if ch not in VALID_CHARS:
+                errors.append(f"{filename}:{ty + 1}:{tx + 1}: 알 수 없는 타일 문자 '{ch}'")
+                continue
+            if (tx, ty) in DOOR_ENTRY_SET and ch in ("#", "O"):
+                errors.append(f"{filename}:{ty + 1}:{tx + 1}: 문 앞 통로는 비워야 한다")
+            if ch == "@":
+                player_spawns += 1
+                if player_spawns > 1:
+                    errors.append(f"{filename}:{ty + 1}:{tx + 1}: '@' 시작 지점은 방당 하나만 둘 수 있다")
+            elif ch == "P":
+                pedestal_count += 1
+            elif ch == "B":
+                boss_count += 1
+            if ch in ("@", "E", "B", "P"):
+                important_tiles.append((tx, ty, ch))
+
+    if room_type == "treasure" and pedestal_count == 0:
+        errors.append(f"{filename}: 보물 방에는 'P' 받침대가 최소 1개 필요하다")
+    if room_type == "boss" and boss_count == 0:
+        errors.append(f"{filename}: 보스 방에는 'B' 스폰 지점이 최소 1개 필요하다")
+
+    # 가로 길이가 모두 맞을 때만 BFS 도달성 검사를 수행한다.
+    if all(len(line) == ROOM_WIDTH for line in lines):
+        def passable(x: int, y: int) -> bool:
+            if x <= 0 or x >= ROOM_WIDTH - 1 or y <= 0 or y >= ROOM_HEIGHT - 1:
+                return False
+            ch = lines[y][x]
+            return ch in VALID_CHARS and ch not in ("#", "O")
+
+        seeds = [(tx, ty) for (tx, ty) in DOOR_ENTRY_TILES if passable(tx, ty)]
+        visited: set[tuple[int, int]] = set()
+        if seeds:
+            queue = deque([seeds[0]])
+            visited.add(seeds[0])
+            while queue:
+                cx, cy = queue.popleft()
+                for dx, dy in ((1, 0), (-1, 0), (0, 1), (0, -1)):
+                    nx, ny = cx + dx, cy + dy
+                    if (nx, ny) not in visited and passable(nx, ny):
+                        visited.add((nx, ny))
+                        queue.append((nx, ny))
+
+            for tx, ty in DOOR_ENTRY_TILES:
+                if passable(tx, ty) and (tx, ty) not in visited:
+                    unreachable.append([tx, ty])
+                    warnings.append(f"문 앞 통로 ({tx}, {ty})가 다른 문과 연결되지 않는다")
+
+            for tx, ty, ch in important_tiles:
+                if (tx, ty) not in visited:
+                    unreachable.append([tx, ty])
+                    warnings.append(f"'{ch}' 타일 ({tx}, {ty})에 문에서 도달할 수 없다")
+
+    return {
+        "name": filename,
+        "type": room_type,
+        "errors": errors,
+        "warnings": warnings,
+        "unreachable": unreachable,
+    }
+
+
+def list_rooms(rooms_dir: Path) -> list[dict[str, Any]]:
+    """디렉터리 내 .txt 방 템플릿을 이름 순으로 읽어 검증 결과와 함께 반환한다."""
+    rooms: list[dict[str, Any]] = []
+    if not rooms_dir.is_dir():
+        return rooms
+    for path in sorted(rooms_dir.iterdir(), key=lambda p: p.name):
+        if not path.is_file() or path.suffix.lower() != ".txt":
+            continue
+        text = path.read_text(encoding="utf-8")
+        result = validate_room(path.name, text)
+        result["text"] = canonicalize_room_text(text) if len(normalize_room_lines(text)) == ROOM_HEIGHT else text
+        rooms.append(result)
+    return rooms
+
+
+class MapEditorHandler(BaseHTTPRequestHandler):
+    """맵 에디터 정적 파일 및 /api/rooms 요청 처리기."""
+
+    def __init__(
+        self,
+        *args: Any,
+        rooms_dir: Path,
+        atlas_path: Path,
+        html_path: Path,
+        **kwargs: Any,
+    ) -> None:
+        self.rooms_dir = rooms_dir
+        self.atlas_path = atlas_path
+        self.html_path = html_path
+        super().__init__(*args, **kwargs)
+
+    def log_message(self, format: str, *args: Any) -> None:
+        # 콘솔 로그를 조용히 유지한다.
+        return
+
+    def _send_json(self, status: HTTPStatus, payload: dict[str, Any]) -> None:
+        body = json.dumps(payload, ensure_ascii=False).encode("utf-8")
+        self.send_response(status)
+        self.send_header("Content-Type", "application/json; charset=utf-8")
+        self.send_header("Content-Length", str(len(body)))
+        self.send_header("Cache-Control", "no-store")
+        self.end_headers()
+        self.wfile.write(body)
+
+    def _send_file(self, path: Path, content_type: str) -> None:
+        if not path.is_file():
+            self.send_error(HTTPStatus.NOT_FOUND, "File not found")
+            return
+        data = path.read_bytes()
+        self.send_response(HTTPStatus.OK)
+        self.send_header("Content-Type", content_type)
+        self.send_header("Content-Length", str(len(data)))
+        self.send_header("Cache-Control", "no-store")
+        self.end_headers()
+        self.wfile.write(data)
+
+    def _read_json_body(self) -> dict[str, Any] | None:
+        try:
+            length = int(self.headers.get("Content-Length", "0"))
+        except ValueError:
+            return None
+        raw = self.rfile.read(length)
+        try:
+            data = json.loads(raw.decode("utf-8"))
+        except (UnicodeDecodeError, json.JSONDecodeError):
+            return None
+        return data if isinstance(data, dict) else None
+
+    def do_GET(self) -> None:
+        parsed = urlparse(self.path).path
+        if parsed == "/":
+            self._send_file(self.html_path, "text/html; charset=utf-8")
+            return
+        if parsed == "/assets/atlas.png":
+            self._send_file(self.atlas_path, "image/png")
+            return
+        if parsed == "/api/rooms":
+            self._send_json(HTTPStatus.OK, {"rooms": list_rooms(self.rooms_dir)})
+            return
+        self.send_error(HTTPStatus.NOT_FOUND, "Not found")
+
+    def do_POST(self) -> None:
+        parsed = urlparse(self.path).path
+        if parsed == "/api/validate":
+            body = self._read_json_body()
+            if body is None or not isinstance(body.get("name"), str) or not isinstance(body.get("text"), str):
+                self._send_json(HTTPStatus.BAD_REQUEST, {"ok": False, "errors": ["name과 text 문자열이 필요하다"]})
+                return
+            result = validate_room(body["name"], body["text"])
+            result["ok"] = len(result["errors"]) == 0
+            self._send_json(HTTPStatus.OK, result)
+            return
+        self.send_error(HTTPStatus.NOT_FOUND, "Not found")
+
+    def do_PUT(self) -> None:
+        parsed = urlparse(self.path).path
+        if not parsed.startswith("/api/rooms/"):
+            self.send_error(HTTPStatus.NOT_FOUND, "Not found")
+            return
+        name = unquote(parsed[len("/api/rooms/") :])
+        if not is_safe_room_filename(name):
+            self._send_json(HTTPStatus.BAD_REQUEST, {"ok": False, "errors": ["잘못된 파일명이다"]})
+            return
+        body = self._read_json_body()
+        if body is None or not isinstance(body.get("text"), str):
+            self._send_json(HTTPStatus.BAD_REQUEST, {"ok": False, "errors": ["text 문자열이 필요하다"]})
+            return
+
+        result = validate_room(name, body["text"])
+        if result["errors"]:
+            result["ok"] = False
+            self._send_json(HTTPStatus.BAD_REQUEST, result)
+            return
+
+        self.rooms_dir.mkdir(parents=True, exist_ok=True)
+        canonical = canonicalize_room_text(body["text"])
+        target = self.rooms_dir / name
+        fd, tmp_name = tempfile.mkstemp(prefix=".room_", suffix=".tmp", dir=str(self.rooms_dir))
+        try:
+            with os.fdopen(fd, "w", encoding="utf-8", newline="\n") as fp:
+                fp.write(canonical)
+            os.replace(tmp_name, target)
+        finally:
+            if os.path.exists(tmp_name):
+                os.unlink(tmp_name)
+
+        result["ok"] = True
+        result["text"] = canonical
+        self._send_json(HTTPStatus.OK, result)
+
+    def do_DELETE(self) -> None:
+        parsed = urlparse(self.path).path
+        if not parsed.startswith("/api/rooms/"):
+            self.send_error(HTTPStatus.NOT_FOUND, "Not found")
+            return
+        name = unquote(parsed[len("/api/rooms/") :])
+        if not is_safe_room_filename(name):
+            self._send_json(HTTPStatus.BAD_REQUEST, {"ok": False, "errors": ["잘못된 파일명이다"]})
+            return
+
+        target = self.rooms_dir / name
+        if not target.is_file():
+            self._send_json(HTTPStatus.NOT_FOUND, {"ok": False, "errors": ["파일이 존재하지 않는다"]})
+            return
+
+        room_type = classify_room_type(name)
+        if room_type is not None:
+            same_type = [
+                p
+                for p in self.rooms_dir.iterdir()
+                if p.is_file() and p.suffix.lower() == ".txt" and classify_room_type(p.name) == room_type
+            ]
+            if len(same_type) <= 1:
+                self._send_json(
+                    HTTPStatus.BAD_REQUEST,
+                    {"ok": False, "errors": [f"'{room_type}' 유형의 마지막 방은 삭제할 수 없다"]},
+                )
+                return
+
+        target.unlink()
+        self._send_json(HTTPStatus.OK, {"ok": True, "name": name})
+
+
+def create_server(
+    host: str = "127.0.0.1",
+    port: int = 8765,
+    rooms_dir: Path | None = None,
+    atlas_path: Path | None = None,
+    html_path: Path | None = None,
+) -> ThreadingHTTPServer:
+    """맵 에디터 HTTP 서버 인스턴스를 생성한다."""
+    root = Path(__file__).resolve().parent.parent
+    resolved_rooms = rooms_dir if rooms_dir is not None else root / "Game" / "Rooms"
+    resolved_atlas = atlas_path if atlas_path is not None else root / "Game" / "Assets" / "atlas.png"
+    resolved_html = html_path if html_path is not None else Path(__file__).resolve().parent / "map_editor.html"
+    handler = partial(
+        MapEditorHandler,
+        rooms_dir=resolved_rooms,
+        atlas_path=resolved_atlas,
+        html_path=resolved_html,
+    )
+    return ThreadingHTTPServer((host, port), handler)
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description="Loom ASCII 방 템플릿 웹 맵 에디터")
+    parser.add_argument("--host", default="127.0.0.1", help="바인드 호스트 (기본: 127.0.0.1)")
+    parser.add_argument("--port", type=int, default=8765, help="바인드 포트 (기본: 8765)")
+    parser.add_argument("--rooms-dir", type=Path, default=None, help="방 템플릿 디렉터리 경로")
+    parser.add_argument("--no-browser", action="store_true", help="실행 시 브라우저를 자동으로 열지 않는다")
+    args = parser.parse_args()
+
+    server = create_server(host=args.host, port=args.port, rooms_dir=args.rooms_dir)
+    actual_port = server.server_address[1]
+    url = f"http://{args.host}:{actual_port}"
+    print(f"Loom Map Editor 실행 중: {url}")
+    if not args.no_browser:
+        webbrowser.open(url)
+    try:
+        server.serve_forever()
+    except KeyboardInterrupt:
+        print("\n서버를 종료한다.")
+    finally:
+        server.server_close()
+
+
+if __name__ == "__main__":
+    main()

@@ -70,7 +70,7 @@ Loom과 `loom_runtime` + `game_framework` 위에서 만드는 고전 판타지 �
 
 ### 방 템플릿 (`Game/Rooms/*.txt`)
 
-파일명 접두사(`start`·`combat`·`treasure`·`boss`)로 방 유형을 구분하며, `20×10` 크기의 외곽 `#` 테두리와 문 앞 2타일 통로 비움을 검증한다.
+파일명 접두사(`start`·`combat`·`treasure`·`boss`)로 방 유형을 구분하며, `20×10` 크기의 외곽 `#` 테두리와 문 앞 2타일 통로 비움을 검증한다. `python Tools/map_editor.py`로 웹 기반 맵 에디터를 실행해 `Game/Rooms/`를 직접 편집·검증하고 게임에서 `F5`로 핫 리로드할 수 있다.
 
 | 문자 | 의미 |
 |---|---|
