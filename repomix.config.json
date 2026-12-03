@@ -1,0 +1,23 @@
+{
+  "output": {
+    "filePath": "repomix-output.xml",
+    "style": "xml"
+  },
+  "ignore": {
+    "useGitignore": true,
+    "useDefaultPatterns": true,
+    "customPatterns": [
+      "build/**",
+      "build-web/**",
+      "out/**",
+      ".vs/**",
+      ".sub-agents/**",
+      "Android/.gradle/**",
+      "Android/app/build/**",
+      "Android/app/.cxx/**",
+      "*.user",
+      "Tests/**/*.actual",
+      "repomix-output.xml"
+    ]
+  }
+}

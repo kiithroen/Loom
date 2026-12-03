@@ -8,3 +8,4 @@ Android/.gradle/
 Android/local.properties
 Android/app/build/
 Android/app/.cxx/
+repomix-output.xml
