@@ -295,3 +295,9 @@ host.Add(std::move(moveTo));
 - `kSupported`, `kCanReturn`, `kType` (`HostType`)
 - `FromValue(const Value&, const StringPool&)`
 - `ToValue(const T&, StringPool&)`
+
+## 호스트 enum (`Host::Enum` · `Host::AddEnum`)
+
+C++ `enum` / `enum class` 나 정수 상수 묶음을 `host.Enum("SpikeState", {{"Retracted", SpikePhase::Retracted}, ...})` 로 등록하면, 스크립트에서 별도 `enum` 선언 없이 `SpikeState.Retracted` 처럼 컴파일 타임 `int` 상수로 바로 읽을 수 있다.
+
+- 호스트 함수 및 다른 호스트 enum 과 이름이 겹칠 수 없으며, 스크립트에서 같은 이름의 `enum`·함수·전역 상수를 재선언하면 컴파일 오류다

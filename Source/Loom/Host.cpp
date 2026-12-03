@@ -40,6 +40,9 @@ int Host::Add(HostFunction function, std::string* error) {
     if (function.objectMember ? FindObjectMember(function.name) : Find(function.name)) {
         return fail("같은 이름의 호스트 함수가 이미 있다: " + function.name);
     }
+    if (!function.objectMember && FindEnum(function.name)) {
+        return fail("같은 이름의 호스트 enum 이 이미 있다: " + function.name);
+    }
     functions_.push_back(std::move(function));
     return static_cast<int>(functions_.size() - 1);
 }
@@ -75,6 +78,58 @@ int Host::IndexOfObjectMember(std::string_view name) const {
 std::string Host::DisplayName(int index) const {
     const HostFunction& fn = functions_[index];
     return fn.objectMember ? "object." + fn.name : fn.name;
+}
+
+bool Host::AddEnum(HostEnum def, std::string* error) {
+    auto fail = [&](std::string msg) -> bool {
+        if (error) {
+            *error = std::move(msg);
+        }
+        return false;
+    };
+    if (def.name.empty()) {
+        return fail("호스트 enum 이름이 비어 있다");
+    }
+    if (def.members.empty()) {
+        return fail("호스트 enum 멤버가 비어 있다: " + def.name);
+    }
+    if (Find(def.name)) {
+        return fail("같은 이름의 호스트 함수가 이미 있다: " + def.name);
+    }
+    if (FindEnum(def.name)) {
+        return fail("같은 이름의 호스트 enum 이 이미 있다: " + def.name);
+    }
+    for (size_t i = 0; i < def.members.size(); i++) {
+        if (def.members[i].first.empty()) {
+            return fail("호스트 enum 멤버 이름이 비어 있다: " + def.name);
+        }
+        for (size_t j = 0; j < i; j++) {
+            if (def.members[j].first == def.members[i].first) {
+                return fail("중복된 호스트 enum 멤버다: " + def.name + "." + def.members[i].first);
+            }
+        }
+    }
+    enums_.push_back(std::move(def));
+    return true;
+}
+
+bool Host::Enum(std::string name, std::initializer_list<HostEnumMember> members, std::string* error) {
+    HostEnum def;
+    def.name = std::move(name);
+    def.members.reserve(members.size());
+    for (const HostEnumMember& m : members) {
+        def.members.emplace_back(std::string(m.name), m.value);
+    }
+    return AddEnum(std::move(def), error);
+}
+
+const HostEnum* Host::FindEnum(std::string_view name) const {
+    for (const HostEnum& e : enums_) {
+        if (e.name == name) {
+            return &e;
+        }
+    }
+    return nullptr;
 }
 
 const char* HostTypeName(HostType type) {

@@ -217,14 +217,20 @@ void World::RegisterHost() {
         enemy->knockbackTicks = 0;
     });
 
+    host.Enum("SpikeState", {
+        {"Retracted", SpikePhase::Retracted},
+        {"Warning", SpikePhase::Warning},
+        {"Active", SpikePhase::Active},
+    });
+
     host.Bind("SetSpikeState", [this](loom::HostSelf self, int64_t state) {
         SpikeTrap* trap = FindSpikeByInstance(self.id);
         if (!trap) {
             return;
         }
-        if (state == 1) {
+        if (state == static_cast<int64_t>(SpikePhase::Warning)) {
             trap->phase = SpikePhase::Warning;
-        } else if (state == 2) {
+        } else if (state == static_cast<int64_t>(SpikePhase::Active)) {
             trap->phase = SpikePhase::Active;
         } else {
             trap->phase = SpikePhase::Retracted;

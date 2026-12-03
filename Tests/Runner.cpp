@@ -528,6 +528,87 @@ static bool TestObjectMemberHostApi(std::string& reason) {
     return true;
 }
 
+static bool TestHostEnum(std::string& reason) {
+    enum class Mode : uint8_t { Idle = 0, Alert = 2, Dead = 5 };
+
+    loom::Host host;
+    std::string err;
+    if (!host.Enum("Mode", {{"Idle", Mode::Idle}, {"Alert", Mode::Alert}, {"Dead", Mode::Dead}}, &err)) {
+        reason = "Mode enum 등록 실패: " + err;
+        return false;
+    }
+
+    // 잘못된 등록 거부 검증
+    if (host.Enum("", {{"A", 0}}, &err) || err.empty()) {
+        reason = "빈 이름 호스트 enum 이 거부되지 않았다";
+        return false;
+    }
+    if (host.Enum("Empty", {}, &err) || err.empty()) {
+        reason = "빈 멤버 호스트 enum 이 거부되지 않았다";
+        return false;
+    }
+    if (host.Enum("Mode", {{"X", 0}}, &err) || err.empty()) {
+        reason = "중복 이름 호스트 enum 이 거부되지 않았다";
+        return false;
+    }
+    if (host.Enum("DupMem", {{"A", 0}, {"A", 1}}, &err) || err.empty()) {
+        reason = "중복 멤버 호스트 enum 이 거부되지 않았다";
+        return false;
+    }
+    host.Bind("Ping", []() { return int64_t{1}; });
+    if (host.Enum("Ping", {{"One", 1}}, &err) || err.empty()) {
+        reason = "호스트 함수와 겹치는 enum 이 거부되지 않았다";
+        return false;
+    }
+    if (host.Bind("Mode", []() { return int64_t{1}; }, &err) >= 0 || err.empty()) {
+        reason = "호스트 enum 과 겹치는 함수가 거부되지 않았다";
+        return false;
+    }
+
+    // 스크립트에서 선언 없이 Mode.Idle, const 식, switch case 사용
+    std::string source = R"(
+const int ALERT_VAL = Mode.Alert;
+script Probe {
+    initial state S {
+        enter {
+            int m = Mode.Alert;
+            switch (m) {
+                case Mode.Idle: Log("10"); break;
+                case Mode.Alert: Log("20"); break;
+                case Mode.Dead: Log("30"); break;
+                default: Log("-1"); break;
+            }
+        }
+    }
+}
+)";
+    std::vector<std::string> logs;
+    host.Bind("Log", [&](std::string_view msg) { logs.emplace_back(msg); });
+    framework::ScriptRuntime rt;
+    rt.Host() = host;
+    if (!rt.LoadSource(source, err)) {
+        reason = "호스트 enum 사용 스크립트 컴파일 실패: " + err;
+        return false;
+    }
+    rt.Scheduler()->SpawnScript("Probe", {});
+    rt.Tick();
+    if (logs.size() != 1 || logs[0] != "20") {
+        reason = "호스트 enum switch 결과가 일치하지 않는다";
+        return false;
+    }
+
+    // 중복 재선언 및 없는 멤버 접근은 컴파일 오류
+    if (rt.LoadSource("enum Mode { A = 0 }", err)) {
+        reason = "호스트 enum 과 같은 이름 재선언이 허용되었다";
+        return false;
+    }
+    if (rt.LoadSource("int x = Mode.Missing;", err)) {
+        reason = "호스트 enum 에 없는 멤버 접근이 허용되었다";
+        return false;
+    }
+    return true;
+}
+
 static bool TestGameEnemyScript(std::string& reason) {
     auto spawnSampleEnemies = [](game::World& w) {
         w.SetPlayerPosition(3.5f, 6.5f);
@@ -3662,6 +3743,13 @@ script S {
         passed++;
     } else {
         std::printf("FAIL   Api/framework_runtime (%s)\n", apiReason.c_str());
+        failed++;
+    }
+    if (TestHostEnum(apiReason)) {
+        std::printf("PASS   Api/host_enum\n");
+        passed++;
+    } else {
+        std::printf("FAIL   Api/host_enum (%s)\n", apiReason.c_str());
         failed++;
     }
     std::string gameReason;

@@ -3175,6 +3175,17 @@ CompileResult CompileProgramWithFiles(const std::vector<StmtPtr>& program, std::
                                       StringPool& strings, const Host& host, const CompileOptions& options) {
     ModuleContext context{strings, host, options, {}, {}, {}, {}, {}, std::move(files)};
 
+    // 호스트가 등록한 enum 을 전역 enum 목록에 미리 올려 스크립트에서 선언 없이 쓰게 한다
+    for (const HostEnum& hostEnum : host.Enums()) {
+        EnumInfo info;
+        info.name = hostEnum.name;
+        info.members.reserve(hostEnum.members.size());
+        for (const auto& [memberName, memberValue] : hostEnum.members) {
+            info.members.emplace_back(memberName, memberValue);
+        }
+        context.enums.push_back(std::move(info));
+    }
+
     // 1단계: 함수를 먼저 다 모은다. 그래야 선언보다 앞에서 부르거나 서로 부를(재귀) 수 있다
     for (const StmtPtr& stmt : program) {
         if (stmt->kind != StmtKind::Function) {
@@ -3185,7 +3196,7 @@ CompileResult CompileProgramWithFiles(const std::vector<StmtPtr>& program, std::
         for (const FunctionInfo& fn : context.functions) {
             duplicate |= fn.name == name.text;
         }
-        if (duplicate || host.Find(name.text)) {
+        if (duplicate || host.Find(name.text) || host.FindEnum(name.text)) {
             context.AddError(name, std::format("이미 있는 이름이다: {}", name.text));
             continue;
         }

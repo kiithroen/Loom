@@ -97,7 +97,8 @@ Loom과 `loom_runtime` + `loom_platform` 위에서 만드는 고전 판타지 �
 | `MeleeAttack(range, damage)` | 함수 | 사거리 안에 플레이어가 있으면 가드·패링·피격 판정을 수행한다. 패링 시 적을 경직·넉백시키고 `Parried` 이벤트를 보낸다 |
 | `FireProjectile(dir, speed, damage)` | 함수 | 적 위치에서 `dir` 방향으로 적 투사체를 발사한다 |
 | `SetDead()` | 함수 | 적을 사망 상태로 표시한다 |
-| `SetSpikeState(state)` | 함수 | 가시 함정 상태(`Retracted`/`Warning`/`Active`)를 설정한다 |
+| `SpikeState` | 호스트 `enum` | 가시 함정 단계(`Retracted`, `Warning`, `Active`). C++ `SpikePhase` 와 단일 원본으로 동기화한다 |
+| `SetSpikeState(state)` | 함수 | 가시 함정 상태(`SpikeState`)를 설정한다 |
 | `LockDoors()` / `UnlockDoors()` | 함수 | 현재 방 문을 잠그거나 해제한다 |
 | `SpawnRoomEnemies()` | 함수 | 현재 방 스폰 지점에 결정적으로 적 3종을 스폰한다 |
 | `SpawnRoomBoss()` | 함수 | 현재 방 보스 스폰 지점에 `CryptGuardian` 을 스폰한다 |

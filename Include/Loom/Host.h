@@ -95,6 +95,21 @@ struct HostSelf {
 // 실패하면 오류 메시지를 돌려준다. 그 호출 자리의 런타임 오류가 된다
 using HostCallback = std::function<std::optional<std::string>(HostCall&)>;
 
+struct HostEnumMember {
+    std::string_view name;
+    int64_t value = 0;
+
+    constexpr HostEnumMember(std::string_view n, int64_t v) : name(n), value(v) {}
+    template <typename E>
+        requires std::is_enum_v<E>
+    constexpr HostEnumMember(std::string_view n, E v) : name(n), value(static_cast<int64_t>(v)) {}
+};
+
+struct HostEnum {
+    std::string name;
+    std::vector<std::pair<std::string, int64_t>> members;
+};
+
 struct HostFunction {
     std::string name;
     std::vector<HostType> params;
@@ -150,6 +165,12 @@ public:
     const HostFunction& At(int index) const { return functions_[index]; }
     size_t Size() const { return functions_.size(); }
 
+    // 컴파일 타임 호스트 enum 을 등록한다. 스크립트에서 선언 없이 `이름.멤버` 로 읽는다
+    bool AddEnum(HostEnum def, std::string* error = nullptr);
+    bool Enum(std::string name, std::initializer_list<HostEnumMember> members, std::string* error = nullptr);
+    const HostEnum* FindEnum(std::string_view name) const;
+    const std::vector<HostEnum>& Enums() const { return enums_; }
+
 private:
     template <typename F>
     static HostFunction MakeBinding(std::string name, F function);
@@ -158,6 +179,7 @@ private:
     static HostFunction MakeWaitBinding(std::string name, F function);
 
     std::vector<HostFunction> functions_;
+    std::vector<HostEnum> enums_;
 };
 
 // ---- HostTypeTraits: 엔진·커스텀 타입 바인딩 확장점 ----------------------------------------------------------------
