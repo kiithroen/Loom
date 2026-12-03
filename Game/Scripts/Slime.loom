@@ -35,10 +35,5 @@ script Slime : Mob
             wait 0.45s;
             go Chase;
         }
-
-        exit
-        {
-            SetTelegraph(false);
-        }
     }
 }

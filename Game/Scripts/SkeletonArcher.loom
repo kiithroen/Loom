@@ -37,10 +37,5 @@ script SkeletonArcher : Mob
             wait 0.65s;
             go Chase;
         }
-
-        exit
-        {
-            SetTelegraph(false);
-        }
     }
 }

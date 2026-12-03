@@ -35,10 +35,5 @@ script SkeletonKnight : Mob
             wait 0.6s;
             go Chase;
         }
-
-        exit
-        {
-            SetTelegraph(false);
-        }
     }
 }

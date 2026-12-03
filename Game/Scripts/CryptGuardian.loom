@@ -58,11 +58,10 @@ script CryptGuardian
         exit
         {
             StopMove();
-            SetTelegraph(false);
         }
     }
 
-    // 2페이즈: 병렬 track 으로 돌진·근접 압박과 부채꼴 탄막 견제를 동시에 수행한다
+    // 2페이즈 진입 연출: 예고를 띄운 뒤 2페이즈로 넘어간다
     state Phase2Intro
     {
         enter
@@ -72,11 +71,6 @@ script CryptGuardian
             Log("Crypt Guardian enrages!");
             Telegraph(0.5s);
             go Phase2;
-        }
-
-        exit
-        {
-            SetTelegraph(false);
         }
     }
 
@@ -116,7 +110,6 @@ script CryptGuardian
         exit
         {
             StopMove();
-            SetTelegraph(false);
         }
     }
 
@@ -127,7 +120,6 @@ script CryptGuardian
         enter
         {
             StopMove();
-            SetTelegraph(false);
             Log("Crypt Guardian staggered!");
             wait 1.6s;
             if (self.Hp <= _phase2Hp)

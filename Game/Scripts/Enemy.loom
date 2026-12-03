@@ -79,10 +79,5 @@ script Enemy : Mob
             wait 0.5s;
             go Chase;
         }
-
-        exit
-        {
-            SetTelegraph(false);
-        }
     }
 }

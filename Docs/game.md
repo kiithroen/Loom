@@ -116,7 +116,7 @@ Loom과 `loom_runtime` + `loom_platform` 위에서 만드는 고전 판타지 �
 | 함수 | 하는 일 |
 |---|---|
 | `IsWithin(dist, range)` / `IsBeyond(dist, range)` | 거리 비교 |
-| `Telegraph(ticks)` | 공격 예고 표시를 `ticks` 틱 동안 켰다가 끈다. 도중에 끊기면 끄지 못하므로 부르는 상태의 `exit` 에서 `SetTelegraph(false)` 를 둔다 |
+| `Telegraph(ticks)` | 공격 예고 표시를 `ticks` 틱 동안 켰다가 끈다. 끄는 것은 `defer` 라서 경직·패링·사망으로 도중에 끊겨도 꺼진다. 부르는 상태에 따로 정리를 두지 않는다 |
 
 ### 조작 및 검증
 
