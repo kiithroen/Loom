@@ -1,0 +1,392 @@
+#include "Audio.h"
+
+#include <algorithm>
+#include <array>
+#include <cmath>
+#include <cstdint>
+#include <vector>
+
+namespace game {
+namespace {
+
+constexpr int kSampleRate = 22050;
+constexpr int kStreamBufferFrames = 1024;
+constexpr float kMasterSfxGain = 0.34f;
+constexpr float kMasterBgmGain = 0.20f;
+
+int16_t FloatToPcm16(float sample) {
+    float clamped = std::clamp(sample, -1.0f, 1.0f);
+    return static_cast<int16_t>(std::lround(clamped * 32767.0f));
+}
+
+float PulseWave(float phase, float duty) {
+    float frac = phase - std::floor(phase);
+    return (frac < duty) ? 1.0f : -1.0f;
+}
+
+float TriangleWave(float phase) {
+    float frac = phase - std::floor(phase);
+    return 1.0f - 4.0f * std::abs(frac - 0.5f);
+}
+
+// 결정적 15-bit LFSR 노이즈
+struct LfsrNoise {
+    uint16_t state = 0x4001u;
+
+    float Next() {
+        uint16_t bit = static_cast<uint16_t>((state ^ (state >> 1)) & 1u);
+        state = static_cast<uint16_t>((state >> 1) | (bit << 14));
+        return (state & 1u) ? 1.0f : -1.0f;
+    }
+};
+
+float MidiToHz(int midiNote) {
+    return 440.0f * std::pow(2.0f, static_cast<float>(midiNote - 69) / 12.0f);
+}
+
+void ApplyEdgeFade(std::vector<float>& buf, int fadeInSamples = 32, int fadeOutSamples = 64) {
+    const int n = static_cast<int>(buf.size());
+    if (n <= 0) {
+        return;
+    }
+    const int fi = std::min(fadeInSamples, n / 2);
+    for (int i = 0; i < fi; ++i) {
+        buf[static_cast<size_t>(i)] *= static_cast<float>(i) / static_cast<float>(fi);
+    }
+    const int fo = std::min(fadeOutSamples, n / 2);
+    for (int i = 0; i < fo; ++i) {
+        buf[static_cast<size_t>(n - 1 - i)] *= static_cast<float>(i) / static_cast<float>(fo);
+    }
+}
+
+Sound BuildSoundFromFloat(const std::vector<float>& samples, float gain) {
+    std::vector<int16_t> pcm(samples.size());
+    for (size_t i = 0; i < samples.size(); ++i) {
+        pcm[i] = FloatToPcm16(samples[i] * gain);
+    }
+    Wave wave{};
+    wave.frameCount = static_cast<unsigned int>(pcm.size());
+    wave.sampleRate = static_cast<unsigned int>(kSampleRate);
+    wave.sampleSize = 16;
+    wave.channels = 1;
+    wave.data = pcm.data();
+    return LoadSoundFromWave(wave);
+}
+
+std::vector<float> SynthSweep(float durationSec, float f0, float f1, float duty, bool expSweep, float decayPow) {
+    const int count = std::max(1, static_cast<int>(std::lround(durationSec * static_cast<float>(kSampleRate))));
+    std::vector<float> out(static_cast<size_t>(count), 0.0f);
+    float phase = 0.0f;
+    for (int i = 0; i < count; ++i) {
+        float t = static_cast<float>(i) / static_cast<float>(count);
+        float freq = expSweep ? (f0 * std::pow(f1 / std::max(1.0f, f0), t)) : (f0 + (f1 - f0) * t);
+        phase += freq / static_cast<float>(kSampleRate);
+        float env = std::pow(1.0f - t, decayPow);
+        out[static_cast<size_t>(i)] = PulseWave(phase, duty) * env;
+    }
+    ApplyEdgeFade(out);
+    return out;
+}
+
+std::vector<float> SynthNotes(std::initializer_list<std::pair<int, float>> notes, float duty, float decayPow) {
+    std::vector<float> out;
+    for (const auto& [midi, durSec] : notes) {
+        const int count = std::max(1, static_cast<int>(std::lround(durSec * static_cast<float>(kSampleRate))));
+        const float freq = MidiToHz(midi);
+        float phase = 0.0f;
+        for (int i = 0; i < count; ++i) {
+            float t = static_cast<float>(i) / static_cast<float>(count);
+            phase += freq / static_cast<float>(kSampleRate);
+            float env = std::pow(1.0f - t, decayPow);
+            out.push_back(PulseWave(phase, duty) * env);
+        }
+    }
+    ApplyEdgeFade(out);
+    return out;
+}
+
+std::vector<float> SynthSfxSamples(SfxId sfx) {
+    switch (sfx) {
+        case SfxId::SwordSwing: {
+            std::vector<float> out = SynthSweep(0.085f, 520.0f, 160.0f, 0.25f, true, 1.5f);
+            LfsrNoise noise;
+            for (size_t i = 0; i < out.size(); ++i) {
+                float t = static_cast<float>(i) / static_cast<float>(out.size());
+                out[i] = out[i] * 0.55f + noise.Next() * (1.0f - t) * 0.35f;
+            }
+            ApplyEdgeFade(out);
+            return out;
+        }
+        case SfxId::SwordBeam:
+            return SynthSweep(0.18f, 780.0f, 1380.0f, 0.125f, true, 1.2f);
+        case SfxId::EnemyHit: {
+            std::vector<float> out = SynthSweep(0.09f, 260.0f, 95.0f, 0.5f, true, 1.8f);
+            LfsrNoise noise;
+            for (size_t i = 0; i < out.size(); ++i) {
+                float t = static_cast<float>(i) / static_cast<float>(out.size());
+                out[i] = out[i] * 0.65f + noise.Next() * (1.0f - t) * 0.30f;
+            }
+            ApplyEdgeFade(out);
+            return out;
+        }
+        case SfxId::EnemyDie: {
+            std::vector<float> out = SynthSweep(0.24f, 340.0f, 55.0f, 0.5f, true, 1.3f);
+            LfsrNoise noise;
+            for (size_t i = 0; i < out.size(); ++i) {
+                float t = static_cast<float>(i) / static_cast<float>(out.size());
+                out[i] = out[i] * 0.5f + noise.Next() * (1.0f - t) * 0.45f;
+            }
+            ApplyEdgeFade(out);
+            return out;
+        }
+        case SfxId::PlayerHurt:
+            return SynthSweep(0.16f, 210.0f, 78.0f, 0.5f, false, 1.1f);
+        case SfxId::ShieldGuard:
+            return SynthNotes({{64, 0.045f}, {69, 0.065f}}, 0.25f, 1.6f);
+        case SfxId::ParrySuccess: {
+            // 밝고 날카로운 금속 링 + 2화음 상승
+            const float dur = 0.24f;
+            const int count = static_cast<int>(std::lround(dur * static_cast<float>(kSampleRate)));
+            std::vector<float> out(static_cast<size_t>(count), 0.0f);
+            float p1 = 0.0f;
+            float p2 = 0.0f;
+            for (int i = 0; i < count; ++i) {
+                float t = static_cast<float>(i) / static_cast<float>(count);
+                float f1 = (t < 0.30f) ? 1046.5f : 1567.98f;  // C6 -> G6
+                float f2 = (t < 0.30f) ? 1318.5f : 2093.00f;  // E6 -> C7
+                p1 += f1 / static_cast<float>(kSampleRate);
+                p2 += f2 / static_cast<float>(kSampleRate);
+                float env = std::pow(1.0f - t, 1.35f);
+                out[static_cast<size_t>(i)] = (PulseWave(p1, 0.25f) * 0.6f + PulseWave(p2, 0.125f) * 0.4f) * env;
+            }
+            ApplyEdgeFade(out);
+            return out;
+        }
+        case SfxId::EnemyShoot:
+            return SynthSweep(0.11f, 660.0f, 280.0f, 0.125f, true, 1.5f);
+        case SfxId::DoorLock:
+            return SynthNotes({{50, 0.055f}, {43, 0.09f}}, 0.5f, 1.4f);
+        case SfxId::DoorUnlock:
+            return SynthNotes({{55, 0.055f}, {62, 0.055f}, {67, 0.10f}}, 0.25f, 1.3f);
+        case SfxId::RelicPickup:
+            return SynthNotes({{62, 0.07f}, {66, 0.07f}, {69, 0.07f}, {74, 0.18f}}, 0.25f, 1.1f);
+        case SfxId::RoomTransition:
+            return SynthSweep(0.14f, 220.0f, 392.0f, 0.125f, true, 1.4f);
+        case SfxId::BossPhase2:
+            return SynthNotes({{40, 0.09f}, {43, 0.09f}, {47, 0.09f}, {52, 0.22f}}, 0.5f, 1.0f);
+        case SfxId::Victory:
+            return SynthNotes({{62, 0.09f}, {66, 0.09f}, {69, 0.09f}, {74, 0.12f}, {78, 0.28f}}, 0.25f, 0.9f);
+        case SfxId::GameOver:
+            return SynthNotes({{57, 0.14f}, {55, 0.14f}, {53, 0.14f}, {50, 0.34f}}, 0.5f, 0.9f);
+    }
+    return {};
+}
+
+// 16분음표 스텝 기반 심리스 루프 BGM 합성기
+std::vector<int16_t> SynthBgmLoop(float bpm, const std::array<int, 16>& melodyPattern,
+                                  const std::array<int, 16>& bassPattern, const std::array<int, 16>& arpChordOffsets,
+                                  int rootMidi, bool bossMode) {
+    // 8마디 = 128 스텝 (한 마디 = 16분음표 16개)
+    constexpr int kSteps = 128;
+    const double stepDurSec = 60.0 / static_cast<double>(bpm) / 4.0;
+    const int samplesPerStep = static_cast<int>(std::lround(stepDurSec * static_cast<double>(kSampleRate)));
+    const int totalSamples = kSteps * samplesPerStep;
+
+    std::vector<int16_t> pcm(static_cast<size_t>(totalSamples), 0);
+    float melPhase = 0.0f;
+    float arpPhase = 0.0f;
+    float bassPhase = 0.0f;
+    LfsrNoise noise;
+
+    // 정수 주기 경계로 맞추지 않아도 위상 연속으로 심리스 루프 유지
+    for (int step = 0; step < kSteps; ++step) {
+        const int bar = step / 16;
+        const int local = step % 16;
+        // 2마디마다 루트 변화 (D단조/E단조 진행)
+        static constexpr std::array<int, 4> kBarTranspose = {0, -2, -4, -2};
+        const int transpose = kBarTranspose[(bar / 2) % 4];
+
+        const int melRel = melodyPattern[static_cast<size_t>(local)];
+        const int bassRel = bassPattern[static_cast<size_t>(local)];
+        const int arpRel = arpChordOffsets[static_cast<size_t>(local % 4)];
+
+        const float melFreq = (melRel >= 0) ? MidiToHz(rootMidi + 12 + melRel + transpose) : 0.0f;
+        const float bassFreq = (bassRel >= 0) ? MidiToHz(rootMidi - 12 + bassRel + transpose) : 0.0f;
+        const float arpFreq = MidiToHz(rootMidi + arpRel + transpose);
+
+        const bool kick = (local == 0 || local == 8 || (bossMode && (local == 4 || local == 12)));
+        const bool hat = (local % 2 == 1) || (bossMode && local % 4 == 2);
+
+        for (int i = 0; i < samplesPerStep; ++i) {
+            float t = static_cast<float>(i) / static_cast<float>(samplesPerStep);
+            float mix = 0.0f;
+
+            if (melFreq > 0.0f) {
+                melPhase += melFreq / static_cast<float>(kSampleRate);
+                float env = std::pow(1.0f - t, 1.15f);
+                mix += PulseWave(melPhase, 0.25f) * env * 0.34f;
+            }
+            if (bassFreq > 0.0f) {
+                bassPhase += bassFreq / static_cast<float>(kSampleRate);
+                float env = std::pow(1.0f - t, 0.65f);
+                mix += TriangleWave(bassPhase) * env * 0.42f;
+            }
+            arpPhase += arpFreq / static_cast<float>(kSampleRate);
+            mix += PulseWave(arpPhase, 0.125f) * std::pow(1.0f - t, 1.5f) * 0.16f;
+
+            if (kick) {
+                float kEnv = std::pow(1.0f - t, 2.8f);
+                mix += noise.Next() * kEnv * (bossMode ? 0.26f : 0.18f);
+            } else if (hat) {
+                float hEnv = std::pow(1.0f - t, 4.0f);
+                mix += noise.Next() * hEnv * 0.09f;
+            }
+
+            pcm[static_cast<size_t>(step * samplesPerStep + i)] = FloatToPcm16(mix * kMasterBgmGain);
+        }
+    }
+    return pcm;
+}
+
+}  // namespace
+
+AudioSystem::~AudioSystem() { Shutdown(); }
+
+void AudioSystem::Init() {
+    if (initialized_) {
+        return;
+    }
+
+    // D단조 던전 테마 (120 BPM)
+    static constexpr std::array<int, 16> kDungeonMel = {0, -1, 3, -1, 7, 5, 3, -1, 2, -1, 5, -1, 7, 8, 7, 3};
+    static constexpr std::array<int, 16> kDungeonBass = {0, -1, 0, -1, 7, -1, 0, -1, 5, -1, 5, -1, 7, -1, 3, -1};
+    static constexpr std::array<int, 16> kDungeonArp = {0, 3, 7, 12, 0, 3, 7, 12, 0, 3, 7, 12, 0, 3, 7, 12};
+    dungeonBgmPcm_ = SynthBgmLoop(120.0f, kDungeonMel, kDungeonBass, kDungeonArp, 62 /*D4*/, false);
+
+    // E단조/프리지안 보스 테마 (150 BPM)
+    static constexpr std::array<int, 16> kBossMel = {0, 1, 4, -1, 7, 8, 7, 4, 5, 4, 1, -1, 7, 10, 8, 7};
+    static constexpr std::array<int, 16> kBossBass = {0, 0, 12, 0, 0, 0, 12, 0, 1, 1, 13, 1, 7, 7, 12, 7};
+    static constexpr std::array<int, 16> kBossArp = {0, 4, 7, 12, 0, 4, 7, 12, 0, 4, 7, 12, 0, 4, 7, 12};
+    bossBgmPcm_ = SynthBgmLoop(150.0f, kBossMel, kBossBass, kBossArp, 64 /*E4*/, true);
+
+    streamChunk_.resize(kStreamBufferFrames, 0);
+
+    if (IsAudioDeviceReady()) {
+        for (size_t i = 0; i < kSfxCount; ++i) {
+            std::vector<float> samples = SynthSfxSamples(static_cast<SfxId>(i));
+            if (!samples.empty()) {
+                sfxSounds_[i] = BuildSoundFromFloat(samples, kMasterSfxGain);
+                sfxLoaded_[i] = (sfxSounds_[i].frameCount > 0);
+            }
+        }
+        SetAudioStreamBufferSizeDefault(kStreamBufferFrames);
+        bgmStream_ = LoadAudioStream(kSampleRate, 16, 1);
+        bgmStreamLoaded_ = (bgmStream_.buffer != nullptr);
+    }
+
+    initialized_ = true;
+    RefreshStreamState();
+}
+
+void AudioSystem::Shutdown() {
+    if (!initialized_) {
+        return;
+    }
+    if (IsAudioDeviceReady()) {
+        if (bgmStreamLoaded_) {
+            StopAudioStream(bgmStream_);
+            UnloadAudioStream(bgmStream_);
+        }
+        for (size_t i = 0; i < kSfxCount; ++i) {
+            if (sfxLoaded_[i]) {
+                UnloadSound(sfxSounds_[i]);
+            }
+        }
+    }
+    sfxLoaded_.fill(false);
+    sfxSounds_.fill(Sound{});
+    bgmStream_ = AudioStream{};
+    bgmStreamLoaded_ = false;
+    bgmPlaying_ = false;
+    dungeonBgmPcm_.clear();
+    bossBgmPcm_.clear();
+    streamChunk_.clear();
+    currentBgm_ = BgmTrack::None;
+    bgmCursor_ = 0;
+    initialized_ = false;
+}
+
+void AudioSystem::PlaySfx(SfxId sfx) {
+    if (!initialized_ || muted_ || !IsAudioDeviceReady()) {
+        return;
+    }
+    size_t idx = static_cast<size_t>(sfx);
+    if (idx < kSfxCount && sfxLoaded_[idx]) {
+        PlaySound(sfxSounds_[idx]);
+    }
+}
+
+void AudioSystem::SetBgm(BgmTrack track) {
+    if (currentBgm_ == track) {
+        return;
+    }
+    currentBgm_ = track;
+    bgmCursor_ = 0;
+    RefreshStreamState();
+}
+
+void AudioSystem::SetPaused(bool paused) {
+    if (paused_ == paused) {
+        return;
+    }
+    paused_ = paused;
+    RefreshStreamState();
+}
+
+void AudioSystem::ToggleMute() {
+    muted_ = !muted_;
+    RefreshStreamState();
+}
+
+void AudioSystem::RefreshStreamState() {
+    if (!initialized_ || !bgmStreamLoaded_ || !IsAudioDeviceReady()) {
+        return;
+    }
+    const bool shouldPlay = !muted_ && !paused_ && currentBgm_ != BgmTrack::None;
+    if (shouldPlay && !bgmPlaying_) {
+        PlayAudioStream(bgmStream_);
+        bgmPlaying_ = true;
+    } else if (!shouldPlay && bgmPlaying_) {
+        PauseAudioStream(bgmStream_);
+        bgmPlaying_ = false;
+    }
+}
+
+void AudioSystem::Update() {
+    if (!initialized_ || !bgmStreamLoaded_ || !bgmPlaying_ || !IsAudioDeviceReady()) {
+        return;
+    }
+    const std::vector<int16_t>* src = nullptr;
+    if (currentBgm_ == BgmTrack::Dungeon) {
+        src = &dungeonBgmPcm_;
+    } else if (currentBgm_ == BgmTrack::Boss) {
+        src = &bossBgmPcm_;
+    }
+    if (!src || src->empty()) {
+        return;
+    }
+
+    while (IsAudioStreamProcessed(bgmStream_)) {
+        const size_t total = src->size();
+        for (int i = 0; i < kStreamBufferFrames; ++i) {
+            streamChunk_[static_cast<size_t>(i)] = (*src)[bgmCursor_];
+            bgmCursor_++;
+            if (bgmCursor_ >= total) {
+                bgmCursor_ = 0;
+            }
+        }
+        UpdateAudioStream(bgmStream_, streamChunk_.data(), kStreamBufferFrames);
+    }
+}
+
+}  // namespace game

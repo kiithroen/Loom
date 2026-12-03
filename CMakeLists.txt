@@ -107,11 +107,11 @@ if(LOOM_BUILD_GAME)
 
     # 샘플 게임 실행 파일 / 공유 라이브러리
     if(ANDROID)
-        add_library(loom_game SHARED Game/Main.cpp Game/Art.cpp)
+        add_library(loom_game SHARED Game/Main.cpp Game/Art.cpp Game/Audio.cpp)
         target_link_libraries(loom_game PRIVATE loom_game_sim loom_platform loom_project_options)
         target_link_options(loom_game PRIVATE "-Wl,-u,ANativeActivity_onCreate")
     elseif(EMSCRIPTEN)
-        add_executable(loom_game Game/Main.cpp Game/Art.cpp)
+        add_executable(loom_game Game/Main.cpp Game/Art.cpp Game/Audio.cpp)
         target_link_libraries(loom_game PRIVATE loom_game_sim loom_platform loom_project_options)
         set_target_properties(loom_game PROPERTIES SUFFIX ".html")
         target_link_options(loom_game PRIVATE
@@ -122,7 +122,7 @@ if(LOOM_BUILD_GAME)
             "--preload-file" "${CMAKE_CURRENT_SOURCE_DIR}/Game/Assets@/Assets"
         )
     else()
-        add_executable(loom_game Game/Main.cpp Game/Art.cpp)
+        add_executable(loom_game Game/Main.cpp Game/Art.cpp Game/Audio.cpp)
         target_link_libraries(loom_game PRIVATE loom_game_sim loom_platform loom_project_options)
         target_compile_definitions(loom_game PRIVATE LOOM_GAME_DIR="${CMAKE_CURRENT_SOURCE_DIR}/Game")
     endif()

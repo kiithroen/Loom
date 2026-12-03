@@ -93,6 +93,24 @@ inline std::string_view RelicName(RelicId id) {
 
 enum class RunState : uint8_t { Playing, Dead, Victory };
 
+enum class SfxId : uint8_t {
+    SwordSwing,
+    SwordBeam,
+    EnemyHit,
+    EnemyDie,
+    PlayerHurt,
+    ShieldGuard,
+    ParrySuccess,
+    EnemyShoot,
+    DoorLock,
+    DoorUnlock,
+    RelicPickup,
+    RoomTransition,
+    BossPhase2,
+    Victory,
+    GameOver,
+};
+
 constexpr int ParryWindowForDecay(int decayCount) {
     int reduced = kBaseParryWindowTicks - (decayCount > 0 ? decayCount : 0) * kParryDecayStepTicks;
     return reduced > kMinParryWindowTicks ? reduced : kMinParryWindowTicks;
@@ -306,6 +324,8 @@ public:
     bool IsRoomWall(int roomIndex, int tx, int ty) const;
     int64_t TickCount() const { return tick_; }
     const std::vector<std::string>& Logs() const { return logs_; }
+    std::vector<SfxId> ConsumeSfxEvents();
+    const std::vector<SfxId>& PendingSfxEvents() const { return sfxEvents_; }
     const std::vector<loom::Diagnostic>& RuntimeErrors() const { return runtime_.RuntimeErrors(); }
     const loom::Module* ScriptModule() const { return runtime_.Module(); }
     const loom::Host& Host() const { return runtime_.Host(); }
@@ -346,6 +366,7 @@ private:
     const Enemy* FindEnemyByHandle(loom::ObjectHandle handle) const;
     void TryMove(float& x, float& y, float radius, float dx, float dy, bool blockDoors = false) const;
     bool CollidesCircleWithMap(float cx, float cy, float radius, bool blockDoors = false) const;
+    void EmitSfx(SfxId sfx);
 
     framework::ScriptRuntime runtime_;
     std::shared_ptr<loom::StandardRandom> random_;
@@ -371,6 +392,7 @@ private:
     bool bufferedGuardPress_ = false;
     int64_t tick_ = 0;
     std::vector<std::string> logs_;
+    std::vector<SfxId> sfxEvents_;
 };
 
 }  // namespace game

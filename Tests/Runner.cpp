@@ -2819,6 +2819,130 @@ script Counter {
     return true;
 }
 
+static bool TestGameAudioEvents(std::string& reason) {
+    const char* sfxSource = R"(
+script Enemy {
+    initial state Idle {
+        enter {
+            LockDoors();
+            wait 2;
+            FireProjectile(vec2(1.0, 0.0), 6.0, 1);
+            wait 2;
+            SetBossPhase(2);
+            wait 2;
+            UnlockDoors();
+        }
+        on Died {
+            SetDead();
+        }
+    }
+}
+)";
+    game::World world;
+    std::string err;
+    if (!world.LoadSource(sfxSource, err)) {
+        reason = "LoadSource 실패: " + err;
+        return false;
+    }
+
+    auto hasSfx = [](const std::vector<game::SfxId>& list, game::SfxId target) {
+        return std::find(list.begin(), list.end(), target) != list.end();
+    };
+
+    // 1. 근접 공격(SwordSwing) + 풀피 검기(SwordBeam) + 적 명중(EnemyHit) + 적 사망(EnemyDie)
+    world.SetPlayerPosition(8.0f, 5.5f);
+    world.Step({1.0f, 0.0f});  // East 바라보기
+    world.SetPlayerPosition(8.0f, 5.5f);
+    world.SpawnEnemy({"Enemy", 9.0f, 5.5f, 2, {}});
+    world.ConsumeSfxEvents();
+
+    world.Step({0.0f, 0.0f, true});
+    std::vector<game::SfxId> events = world.ConsumeSfxEvents();
+    if (!hasSfx(events, game::SfxId::SwordSwing) || !hasSfx(events, game::SfxId::SwordBeam) ||
+        !hasSfx(events, game::SfxId::EnemyHit)) {
+        reason = "근접 공격·검기·적 명중 SFX 이벤트가 누락되었다";
+        return false;
+    }
+    if (!world.PendingSfxEvents().empty()) {
+        reason = "ConsumeSfxEvents 호출 후 큐가 비워지지 않았다";
+        return false;
+    }
+
+    // 쿨다운 후 두 번째 공격으로 적 처치(EnemyDie) + 스크립트의 DoorLock/EnemyShoot/BossPhase2/DoorUnlock 확인
+    for (int i = 0; i < game::kPlayerAttackCooldownTicks + 10; ++i) {
+        world.Step({});
+    }
+    std::vector<game::SfxId> scriptEvents = world.ConsumeSfxEvents();
+    scriptEvents.insert(scriptEvents.end(), events.begin(), events.end());
+    if (!hasSfx(scriptEvents, game::SfxId::DoorLock) || !hasSfx(scriptEvents, game::SfxId::EnemyShoot) ||
+        !hasSfx(scriptEvents, game::SfxId::BossPhase2) || !hasSfx(scriptEvents, game::SfxId::DoorUnlock)) {
+        reason = "문 잠금/해제·적 발사·보스 2페이즈 SFX 이벤트가 누락되었다";
+        return false;
+    }
+
+    world.SetPlayerPosition(world.EnemyState(0).x - 0.9f, world.EnemyState(0).y);
+    world.Step({0.0f, 0.0f, true});
+    std::vector<game::SfxId> killEvents = world.ConsumeSfxEvents();
+    if (!hasSfx(killEvents, game::SfxId::EnemyDie)) {
+        reason = "적 사망(EnemyDie) SFX 이벤트가 누락되었다";
+        return false;
+    }
+
+    // 2. 패링(ParrySuccess), 가드(ShieldGuard), 피격(PlayerHurt), 사망(GameOver)
+    world.Reset();
+    if (!world.PendingSfxEvents().empty()) {
+        reason = "Reset 후 SFX 이벤트 큐가 비워지지 않았다";
+        return false;
+    }
+    world.SetPlayerPosition(10.0f, 5.5f);
+    world.Step({1.0f, 0.0f});  // East
+    world.SetPlayerPosition(10.0f, 5.5f);
+    world.SpawnProjectile({game::ProjectileFaction::Enemy, game::ProjectileKind::Arrow, 10.6f, 5.5f, -1.0f, 0.0f,
+                           6.0f, 0.16f, 1, 20.0f, 120, -1, 0});
+    world.ConsumeSfxEvents();
+    world.Step({0.0f, 0.0f, false, true, true});  // 패링 창
+    for (int i = 0; i < 3; ++i) {
+        world.Step({0.0f, 0.0f, false, true, false});
+    }
+    if (!hasSfx(world.ConsumeSfxEvents(), game::SfxId::ParrySuccess)) {
+        reason = "패링 성공(ParrySuccess) SFX 이벤트가 누락되었다";
+        return false;
+    }
+
+    // 가드 유지 중 정면 투사체 -> ShieldGuard
+    for (int i = 0; i < game::kBaseParryWindowTicks + 2; ++i) {
+        world.Step({0.0f, 0.0f, false, true, false});
+    }
+    world.SetPlayerPosition(10.0f, 5.5f);
+    world.SpawnProjectile({game::ProjectileFaction::Enemy, game::ProjectileKind::Arrow, 10.6f, 5.5f, -1.0f, 0.0f,
+                           6.0f, 0.16f, 1, 20.0f, 120, -1, 0});
+    world.ConsumeSfxEvents();
+    for (int i = 0; i < 4; ++i) {
+        world.Step({0.0f, 0.0f, false, true, false});
+    }
+    if (!hasSfx(world.ConsumeSfxEvents(), game::SfxId::ShieldGuard)) {
+        reason = "방패 가드(ShieldGuard) SFX 이벤트가 누락되었다";
+        return false;
+    }
+
+    // 무가드 피격 -> PlayerHurt, 체력 1에서 피격 -> GameOver
+    world.SetPlayerHp(1);
+    world.SetPlayerPosition(10.0f, 5.5f);
+    world.SpawnProjectile({game::ProjectileFaction::Enemy, game::ProjectileKind::Arrow, 10.5f, 5.5f, -1.0f, 0.0f,
+                           6.0f, 0.16f, 1, 20.0f, 120, -1, 0});
+    world.ConsumeSfxEvents();
+    for (int i = 0; i < 4; ++i) {
+        world.Step({});
+    }
+    std::vector<game::SfxId> hurtEvents = world.ConsumeSfxEvents();
+    if (!hasSfx(hurtEvents, game::SfxId::PlayerHurt) || !hasSfx(hurtEvents, game::SfxId::GameOver)) {
+        reason = "피격(PlayerHurt) 또는 사망(GameOver) SFX 이벤트가 누락되었다";
+        return false;
+    }
+
+    return true;
+}
+
 static bool TestGameRunLifecycle(std::string& reason) {
     game::World world;
     std::string err;
@@ -4556,6 +4680,13 @@ script S {
         passed++;
     } else {
         std::printf("FAIL   Game/run_lifecycle (%s)\n", gameReason.c_str());
+        failed++;
+    }
+    if (TestGameAudioEvents(gameReason)) {
+        std::printf("PASS   Game/audio_events\n");
+        passed++;
+    } else {
+        std::printf("FAIL   Game/audio_events (%s)\n", gameReason.c_str());
         failed++;
     }
     std::printf("\n%d 통과, %d 실패\n", passed, failed);

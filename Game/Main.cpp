@@ -8,6 +8,7 @@
 #include <vector>
 
 #include "Art.h"
+#include "Audio.h"
 #include "Framework/App.h"
 #include "World.h"
 
@@ -566,6 +567,7 @@ int main(int argc, char** argv) {
 
     game::World world;
     game::SpriteAtlas atlas;
+    game::AudioSystem audio;
     std::string loadError;
     int playerWalkTicks = 0;
     bool paused = false;
@@ -669,6 +671,7 @@ int main(int argc, char** argv) {
 
     framework::AppHooks hooks;
     hooks.onInit = [&]() {
+        audio.Init();
         loadGameAssets(true);
         std::string atlasErr;
         if (!atlas.Load(atlasErr) && loadError.empty()) {
@@ -679,7 +682,10 @@ int main(int argc, char** argv) {
             TraceLog(LOG_ERROR, "Failed to load assets: %s", loadError.c_str());
         }
     };
-    hooks.onShutdown = [&]() { atlas.Unload(); };
+    hooks.onShutdown = [&]() {
+        audio.Shutdown();
+        atlas.Unload();
+    };
     hooks.onTick = [&](const framework::InputState& input) {
         bool restartedByAction = false;
         if (input.IsPressed(framework::Button::Reset)) {
@@ -702,13 +708,18 @@ int main(int argc, char** argv) {
             debugHud = !debugHud;
             updateTraceHooks();
         }
+        if (input.IsPressed(framework::Button::Mute)) {
+            audio.ToggleMute();
+        }
         if (restartedByAction || world.State() != game::RunState::Playing) {
             paused = false;
         } else if (input.IsPressed(framework::Button::Pause)) {
             paused = !paused;
         }
+        audio.SetPaused(paused);
         if (paused) {
             playerWalkTicks = 0;
+            audio.Update();
             return;
         }
         const float prevX = world.PlayerState().x;
@@ -720,6 +731,17 @@ int main(int argc, char** argv) {
         gameInput.guard = input.IsDown(framework::Button::Secondary);
         gameInput.guardPressed = input.IsPressed(framework::Button::Secondary);
         world.Step(gameInput);
+        for (game::SfxId sfx : world.ConsumeSfxEvents()) {
+            audio.PlaySfx(sfx);
+        }
+        game::BgmTrack desiredBgm = game::BgmTrack::Dungeon;
+        if (world.State() != game::RunState::Playing) {
+            desiredBgm = game::BgmTrack::None;
+        } else if (world.CurrentRoom().type == game::RoomType::Boss && !world.CurrentRoom().cleared) {
+            desiredBgm = game::BgmTrack::Boss;
+        }
+        audio.SetBgm(desiredBgm);
+        audio.Update();
         const float dx = world.PlayerState().x - prevX;
         const float dy = world.PlayerState().y - prevY;
         if (dx * dx + dy * dy > 1e-6f) {
@@ -794,6 +816,11 @@ int main(int argc, char** argv) {
 
         // 상단 320x20 HUD
         DrawHud(atlas, world, width);
+
+        if (audio.IsMuted()) {
+            DrawRectangle(width - 32, kHudHeight + 2, 28, 10, Color{14, 15, 23, 200});
+            DrawText("MUTE", width - 30, kHudHeight + 3, 8, game::palette::kGold);
+        }
 
         // 보스 체력바 (살아 있는 보스가 있을 때)
         for (const game::Enemy& enemy : world.Enemies()) {

@@ -195,6 +195,7 @@ void World::RegisterHost() {
         desc.damage = static_cast<int>(damage);
         desc.sourceEnemyInstance = self.id;
         SpawnProjectile(desc);
+        EmitSfx(SfxId::EnemyShoot);
     });
 
     host.Bind("SetDead", [this](loom::HostSelf self) {
@@ -239,13 +240,20 @@ void World::RegisterHost() {
 
     host.Bind("LockDoors", [this]() {
         if (currentRoomIndex_ >= 0 && static_cast<size_t>(currentRoomIndex_) < floor_.rooms.size()) {
-            floor_.rooms[static_cast<size_t>(currentRoomIndex_)].doorsLocked = true;
+            DungeonRoom& room = floor_.rooms[static_cast<size_t>(currentRoomIndex_)];
+            if (!room.doorsLocked) {
+                room.doorsLocked = true;
+                EmitSfx(SfxId::DoorLock);
+            }
         }
     });
 
     host.Bind("UnlockDoors", [this]() {
         if (currentRoomIndex_ >= 0 && static_cast<size_t>(currentRoomIndex_) < floor_.rooms.size()) {
             DungeonRoom& room = floor_.rooms[static_cast<size_t>(currentRoomIndex_)];
+            if (room.doorsLocked) {
+                EmitSfx(SfxId::DoorUnlock);
+            }
             room.doorsLocked = false;
             room.cleared = true;
         }
@@ -300,7 +308,11 @@ void World::RegisterHost() {
 
     host.Bind("SetBossPhase", [this](loom::HostSelf self, int64_t phase) {
         if (Enemy* enemy = FindEnemyByInstance(self.id)) {
-            enemy->phase = static_cast<int>(phase);
+            int nextPhase = static_cast<int>(phase);
+            if (nextPhase >= 2 && enemy->phase < nextPhase) {
+                EmitSfx(SfxId::BossPhase2);
+            }
+            enemy->phase = nextPhase;
         }
     });
 
@@ -340,6 +352,7 @@ void World::RegisterHost() {
                       desc.sourceEnemyInstance = self.id;
                       SpawnProjectile(desc);
                   }
+                  EmitSfx(SfxId::EnemyShoot);
               });
 
     host.Bind("MarkFloorCleared", [this]() {
@@ -347,6 +360,7 @@ void World::RegisterHost() {
             runState_ = RunState::Victory;
             runEndTicks_ = 0;
             logs_.push_back("Floor 1 cleared!");
+            EmitSfx(SfxId::Victory);
         }
     });
 
@@ -553,6 +567,7 @@ void World::NewRun(uint64_t seed) {
 void World::Reset() {
     ClearEnemies();
     logs_.clear();
+    sfxEvents_.clear();
     tick_ = 0;
     hitstopTicks_ = 0;
     bufferedAttack_ = false;
@@ -797,6 +812,7 @@ bool World::TryPickupNearbyRelic() {
         }
     }
     player_.attackCooldownTicks = 12;
+    EmitSfx(SfxId::RelicPickup);
     return true;
 }
 
@@ -1178,6 +1194,7 @@ void World::Step(const Input& input) {
         if (logs_.size() > 8) {
             logs_.erase(logs_.begin());
         }
+        EmitSfx(SfxId::GameOver);
     }
 
     tick_++;
@@ -1205,6 +1222,7 @@ void World::UpdateSpikeTraps() {
             player_.invulnTicks = kPlayerInvulnTicks;
             ApplyPlayerKnockback(dx, dy, kHurtKnockbackSpeed * 0.7f);
             hitstopTicks_ = std::max(hitstopTicks_, kPlayerHurtHitstopTicks);
+            EmitSfx(SfxId::PlayerHurt);
             return;
         }
     }
@@ -1214,6 +1232,7 @@ void World::PerformPlayerAttack() {
     player_.attackCooldownTicks = kPlayerAttackCooldownTicks;
     player_.attackVisualTicks = kPlayerAttackVisualTicks;
     player_.attackSerial++;
+    EmitSfx(SfxId::SwordSwing);
 
     auto [fx, fy] = DirectionDelta(player_.facing);
     const float fxf = static_cast<float>(fx);
@@ -1257,6 +1276,7 @@ void World::PerformPlayerAttack() {
         beam.ignorePlayerAttackId = player_.attackSerial;
         if (!CollidesCircleWithMap(beam.x, beam.y, beam.radius, /*blockDoors=*/true)) {
             SpawnProjectile(beam);
+            EmitSfx(SfxId::SwordBeam);
         }
     }
 }
@@ -1360,6 +1380,7 @@ void World::DamageEnemy(Enemy& enemy, int damage, float knockDirX, float knockDi
     if (hitstopTicks > hitstopTicks_) {
         hitstopTicks_ = hitstopTicks;
     }
+    EmitSfx(lethal ? SfxId::EnemyDie : SfxId::EnemyHit);
     if (auto* sched = runtime_.Scheduler(); sched && enemy.instance >= 0) {
         // 체력을 0 으로 만드는 피격은 Hit 대신 Died 하나만 보낸다
         if (lethal) {
@@ -1393,12 +1414,14 @@ World::IncomingHitResult World::ResolvePlayerIncomingHit(Enemy* attacker, float 
                 sched->SendEvent(attacker->instance, "Parried", {});
             }
         }
+        EmitSfx(SfxId::ParrySuccess);
         return IncomingHitResult::Parried;
     }
 
     if (player_.guarding && frontal) {
         player_.guardFlashTicks = kGuardFlashTicks;
         ApplyPlayerKnockback(knockDirX, knockDirY, kGuardKnockbackSpeed);
+        EmitSfx(SfxId::ShieldGuard);
         return IncomingHitResult::Guarded;
     }
 
@@ -1411,6 +1434,7 @@ World::IncomingHitResult World::ResolvePlayerIncomingHit(Enemy* attacker, float 
     player_.invulnTicks = kPlayerInvulnTicks;
     ApplyPlayerKnockback(knockDirX, knockDirY, kHurtKnockbackSpeed);
     hitstopTicks_ = std::max(hitstopTicks_, kPlayerHurtHitstopTicks);
+    EmitSfx(SfxId::PlayerHurt);
     return IncomingHitResult::Hit;
 }
 
@@ -1492,6 +1516,7 @@ void World::StartTransition(Direction dir, float toX, float toY) {
         return;
     }
 
+    EmitSfx(SfxId::RoomTransition);
     ClearEnemies();
     bufferedAttack_ = false;
     bufferedGuardPress_ = false;
@@ -1610,6 +1635,14 @@ bool World::CollidesCircleWithMap(float cx, float cy, float radius, bool blockDo
         }
     }
     return false;
+}
+
+void World::EmitSfx(SfxId sfx) { sfxEvents_.push_back(sfx); }
+
+std::vector<SfxId> World::ConsumeSfxEvents() {
+    std::vector<SfxId> out;
+    out.swap(sfxEvents_);
+    return out;
 }
 
 }  // namespace game

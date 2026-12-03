@@ -177,6 +177,7 @@ InputState PollInput(bool touchOverlay) {
     readKey(Button::Reload, KEY_F5);
     readKey(Button::Pause, KEY_P, KEY_ESCAPE);
     readKey(Button::Debug, KEY_F3);
+    readKey(Button::Mute, KEY_M);
 
     if (IsGamepadAvailable(0)) {
         float gx = GetGamepadAxisMovement(0, GAMEPAD_AXIS_LEFT_X);
