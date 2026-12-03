@@ -65,8 +65,10 @@ class Reader {
 public:
     explicit Reader(std::span<const uint8_t> bytes) : bytes_(bytes) {}
 
+    bool HasBytes(size_t size) const { return size <= bytes_.size() - pos_; }
+
     bool ReadBytes(void* dst, size_t size) {
-        if (pos_ + size > bytes_.size()) {
+        if (!HasBytes(size)) {
             return false;
         }
         if (size > 0) {
@@ -77,7 +79,7 @@ public:
     }
 
     bool ReadU8(uint8_t& v) {
-        if (pos_ + 1 > bytes_.size()) {
+        if (!HasBytes(1)) {
             return false;
         }
         v = bytes_[pos_++];
@@ -85,7 +87,7 @@ public:
     }
 
     bool ReadU32(uint32_t& v) {
-        if (pos_ + 4 > bytes_.size()) {
+        if (!HasBytes(4)) {
             return false;
         }
         v = static_cast<uint32_t>(bytes_[pos_]) | (static_cast<uint32_t>(bytes_[pos_ + 1]) << 8) |
@@ -104,7 +106,7 @@ public:
     }
 
     bool ReadU64(uint64_t& v) {
-        if (pos_ + 8 > bytes_.size()) {
+        if (!HasBytes(8)) {
             return false;
         }
         v = 0;
@@ -147,7 +149,7 @@ public:
         if (!ReadU32(len)) {
             return false;
         }
-        if (pos_ + len > bytes_.size()) {
+        if (!HasBytes(len)) {
             return false;
         }
         out.assign(reinterpret_cast<const char*>(bytes_.data() + pos_), len);

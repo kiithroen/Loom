@@ -430,27 +430,23 @@ void AddTestFunctions(Host& host, std::string* out, const int64_t* clock, FakeWo
         {HostType::Object, HostType::Int},
         false,
         HostType::Int,
-        [world, clock](HostCall& call) -> std::optional<std::string> {
+        [world, waitToken](HostCall& call) -> std::optional<std::string> {
             ObjectHandle target = call.args[0].handle;
             int64_t ticks = call.args[1].integer;
             if (!world->scheduler->IsAlive(target) || ticks <= 0) {
                 call.result = Value::Int(0);
                 return std::nullopt;
             }
-            int64_t doneAt = *clock + ticks;
-            world->pendingWaits++;
-            call.waitUntil = [world, clock, doneAt, ticks](Value& result) {
-                if (*clock < doneAt) {
+            int64_t doneAt = world->steps + ticks;
+            auto token = waitToken();
+            call.waitUntil = [world, doneAt, ticks, token](Value& result) {
+                if (world->steps < doneAt) {
                     return false;
                 }
-                world->pendingWaits--;
                 result = Value::Int(ticks);
                 return true;
             };
-            call.onCancel = [world]() {
-                world->pendingWaits--;
-                world->cancelledWaits++;
-            };
+            call.onCancel = [world]() { world->cancelledWaits++; };
             return std::nullopt;
         },
     };

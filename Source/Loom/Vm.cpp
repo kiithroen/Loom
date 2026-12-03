@@ -30,14 +30,32 @@ bool CheckHost(const Module& module, const Host& host, std::string* error) {
             Instruction i = fn->code[pc];
             Op op = GetOp(i);
             if (op == Op::CallHostV) {
+                if (pc + 1 >= fn->code.size()) {
+                    if (error) {
+                        *error = std::format("{} 함수의 {} 번 명령이 잘못되었다(인자 수 누락)", fn->name, pc);
+                    }
+                    return false;
+                }
+                const HostFunction& hf = host.At(GetBx(i));
+                size_t argc = static_cast<size_t>(fn->code[pc + 1]);
+                size_t minArgs = hf.params.empty() ? 0 : hf.params.size() - 1;
+                if (!hf.variadic || argc < minArgs ||
+                    static_cast<size_t>(GetA(i)) > static_cast<size_t>(fn->maxRegisters) ||
+                    argc > static_cast<size_t>(fn->maxRegisters) - static_cast<size_t>(GetA(i))) {
+                    if (error) {
+                        *error = std::format("{} 함수의 {} 번 명령이 잘못된 가변 인자를 넘긴다", fn->name, pc);
+                    }
+                    return false;
+                }
                 pc++;  // 다음 워드는 인자 수다
                 continue;
             }
             if (op != Op::CallHost) {
                 continue;
             }
-            size_t argc = host.At(GetBx(i)).params.size();
-            if (static_cast<size_t>(GetA(i)) + argc > static_cast<size_t>(fn->maxRegisters)) {
+            const HostFunction& hf = host.At(GetBx(i));
+            size_t argc = hf.params.size();
+            if (hf.variadic || static_cast<size_t>(GetA(i)) + argc > static_cast<size_t>(fn->maxRegisters)) {
                 if (error) {
                     *error = std::format("{} 함수의 {} 번 명령이 레지스터 밖의 인자를 넘긴다", fn->name, pc);
                 }
@@ -252,7 +270,12 @@ bool Track::CheckWatches(const Host& host, StringPool& strings) {
 
 // 런타임 오류로 멈춘다. 자리는 방금 꺼낸 명령(pc - 1)이다. 그때의 호출 스택을 함께 남긴다
 TrackState Track::Fail(size_t pc, std::string message) {
-    const SourcePos& at = frames_.back().proto->positions[pc - 1];
+    const auto& positions = frames_.back().proto->positions;
+    SourcePos at{0, 0, -1};
+    if (!positions.empty()) {
+        size_t idx = (pc > 0 && pc <= positions.size()) ? pc - 1 : 0;
+        at = positions[idx];
+    }
     error_ = {at.line, at.column, std::move(message), {}, {}, FileNameOf(*module_, at.file)};
     AppendStack(error_.stack, pc);
     state_ = TrackState::Failed;
@@ -263,8 +286,13 @@ TrackState Track::Fail(size_t pc, std::string message) {
 void Track::AppendStack(std::vector<StackFrame>& stack, size_t topPc) const {
     for (size_t k = frames_.size(); k-- > 0;) {
         const Frame& frame = frames_[k];
+        if (frame.proto->positions.empty()) {
+            stack.push_back({FrameName(*frame.proto), 0, 0, {}});
+            continue;
+        }
         size_t pc = k + 1 == frames_.size() ? topPc : frame.pc;
-        const SourcePos& at = frame.proto->positions[pc - 1];
+        size_t idx = (pc > 0 && pc <= frame.proto->positions.size()) ? pc - 1 : 0;
+        const SourcePos& at = frame.proto->positions[idx];
         stack.push_back({FrameName(*frame.proto), at.line, at.column, FileNameOf(*module_, at.file)});
     }
 }

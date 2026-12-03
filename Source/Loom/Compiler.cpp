@@ -4,6 +4,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <deque>
 #include <format>
 #include <stdexcept>
 #include <optional>
@@ -351,7 +352,7 @@ struct ModuleContext {
     StringPool& strings;
     const Host& host;
     const CompileOptions& options;
-    std::vector<FunctionInfo> functions;
+    std::deque<FunctionInfo> functions;
     std::vector<Diagnostic> diagnostics;
     std::vector<ScriptContext> scripts;
     std::vector<ConstInfo> constants;
@@ -1571,6 +1572,9 @@ private:
     // 상수 조건은 검사 명령을 안 낸다: 늘 참이면 점프가 없고(nullopt), 늘 거짓이면 무조건 점프다. while (true) 가 공짜다
     std::optional<size_t> JumpIfFalse(const Expr& condition) {
         CheckCondition(condition, condition.token);
+        if (failed_) {
+            return std::nullopt;
+        }
         if (std::optional<Value> constant = ConstantValue(condition)) {
             if (constant->boolean) {
                 return std::nullopt;
@@ -2007,6 +2011,7 @@ private:
     void WaitStatement(const Stmt& s) {
         if (!noSuspend_.empty()) {
             Fail(s.token, std::format("{} 에서는 기다릴 수 없다", noSuspend_));
+            return;
         }
         if (s.value->kind == ExprKind::Name) {
             if (int signal = FindSignal(s.value->token.text); signal >= 0) {
@@ -2015,8 +2020,12 @@ private:
             }
         }
         Type type = TypeOf(*s.value);
+        if (failed_) {
+            return;
+        }
         if (type != StaticType::Int) {
             Fail(s.value->token, std::format("wait 의 틱 수는 int 여야 한다(받은 값: {})", TypeName(type)));
+            return;
         }
         int mark = freeRegister_;
         Emit(EncodeABC(Op::Wait, Operand(*s.value), 0, 0), s.token);
@@ -2097,6 +2106,9 @@ private:
                 return;
             }
             CheckAssignable(place.type, TypeOf(*s.value), s.value->token);
+            if (failed_) {
+                return;
+            }
             int mark = freeRegister_;
             int reg = Allocate(s.token);
             CompileAs(*s.value, place.type, reg);
@@ -2108,6 +2120,9 @@ private:
         Token opToken = s.token;
         opToken.kind = CompoundBase(s.token.kind);
         CheckAssignable(place.type, BinaryType(opToken, place.type, TypeOf(*s.value)), s.token);
+        if (failed_) {
+            return;
+        }
         TypedBinary binary = SelectBinary(opToken.kind, place.type, TypeOf(*s.value));
         int mark = freeRegister_;
         int reg = place.local ? place.local->reg : LoadField(*place.field, s.token);
@@ -2134,6 +2149,7 @@ private:
         }
         if (!IsNumber(place.type)) {
             Fail(s.token, std::format("계산할 수 없다: {}{}", TypeName(place.type), s.token.text));
+            return;
         }
         int mark = freeRegister_;
         bool isFloat = place.type == StaticType::Float;
@@ -2162,6 +2178,9 @@ private:
         if (self_ && !self_->isVoid && !s.value) {
             Fail(s.token, "값을 돌려줘야 한다");
         }
+        if (failed_) {
+            return;
+        }
         int mark = freeRegister_;
         if (s.value) {
             Emit(EncodeABC(Op::Return, ReturnValue(*s.value), 0, 0), s.token);
@@ -2187,6 +2206,7 @@ private:
         if (!Assignable(actual, want)) {
             Fail(value.token, std::format("돌려줄 수 없는 값이다(기대: {}, 받은 값: {})", TypeName(want),
                                           TypeName(actual)));
+            return 0;
         }
         // int 를 float 로 돌려주면 임시에 바꿔 넣는다. 지역 변수는 그대로 둔다
         if (want != actual) {
@@ -2721,6 +2741,7 @@ private:
                 if (!std::isfinite(ticks) || ticks < static_cast<double>(std::numeric_limits<int64_t>::min()) ||
                     ticks >= static_cast<double>(std::numeric_limits<int64_t>::max())) {
                     Fail(e.token, "초 리터럴이 너무 크다");
+                    return Value::Int(0);
                 }
                 return Value::Int(std::llround(ticks));
             }
@@ -2949,6 +2970,9 @@ private:
     // target 이 지역 변수면 마지막 명령 하나만 target 에 쓴다. 그래서 x = y + x 처럼 자기를 읽는 식이 안전하다
     void CompileInto(const Expr& e, int target) {
         TypeOf(e);  // 타입 검사. 틀리면 여기서 컴파일 오류다. 아래에서 안쪽 식의 타입을 다시 물어도 기억해 둔 값이다
+        if (failed_) {
+            return;
+        }
         // 상수 식은 계산한 값 하나를 싣는다. 10 * 60 * 60 은 LOADK 36000 하나다
         if (std::optional<Value> constant = ConstantValue(e)) {
             LoadValue(*constant, target, e.token);
@@ -3241,12 +3265,19 @@ static bool SameSlot(const Stmt& a, const Stmt& b) {
     }
 }
 
+static bool SameTypeToken(const Token& a, const Token& b) {
+    if (a.kind != b.kind) {
+        return false;
+    }
+    return a.kind != TokenKind::Identifier || a.text == b.text;
+}
+
 static bool SameSignature(const Stmt& a, const Stmt& b) {
-    if (a.token.kind != b.token.kind || a.params.size() != b.params.size()) {
+    if (!SameTypeToken(a.token, b.token) || a.params.size() != b.params.size()) {
         return false;
     }
     for (size_t i = 0; i < a.params.size(); i++) {
-        if (a.params[i].type.kind != b.params[i].type.kind) {
+        if (!SameTypeToken(a.params[i].type, b.params[i].type)) {
             return false;
         }
     }
@@ -3310,7 +3341,7 @@ static std::optional<MergedScript> MergeScript(ModuleContext& context, const Stm
                 continue;
             }
             const Stmt& inherited = *merged.members[slot];
-            if (member->kind == StmtKind::Var && inherited.token.kind != member->token.kind) {
+            if (member->kind == StmtKind::Var && !SameTypeToken(inherited.token, member->token)) {
                 context.AddError(member->name, std::format("필드 {} 의 타입이 상속한 것과 다르다", member->name.text));
                 continue;
             }
