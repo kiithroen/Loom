@@ -729,6 +729,68 @@ script Enemy {
         return false;
     }
 
+    // 7. nil 핸들: IsAlive/Send 는 false 로 안전 통과, Pos/Hp 접근은 런타임 오류
+    const char* nilProbeSource = R"(
+script Enemy {
+    initial state Idle { }
+}
+script NilSafe {
+    object _ally = nil;
+    initial state S {
+        enter {
+            if (_ally.IsAlive) {
+                Log("unexpected");
+            }
+            if (_ally.Send("Alert", self)) {
+                Log("unexpected");
+            }
+            Log("safe");
+        }
+    }
+}
+script NilBadHp {
+    object _ally = nil;
+    initial state S {
+        enter {
+            int h = _ally.Hp;
+            Log("{0}", h);
+        }
+    }
+}
+script NilBadPos {
+    object _ally = nil;
+    initial state S {
+        enter {
+            vec2 p = _ally.Pos;
+            Log("{0}", p);
+        }
+    }
+}
+)";
+    if (!world.LoadSource(nilProbeSource, err)) {
+        reason = "nilProbeSource LoadSource 실패: " + err;
+        return false;
+    }
+    world.SpawnEnemy({"NilSafe", 5.0f, 5.0f, 1, {}});
+    world.Step({});
+    if (!world.RuntimeErrors().empty() || world.Logs().empty() || world.Logs().back() != "safe") {
+        reason = "nil 핸들의 IsAlive/Send 가 안전하게 동작하지 않았다";
+        return false;
+    }
+    world.SpawnEnemy({"NilBadHp", 5.0f, 5.0f, 1, {}});
+    world.Step({});
+    if (world.RuntimeErrors().empty()) {
+        reason = "nil 핸들의 Hp 접근이 런타임 오류를 내지 않았다";
+        return false;
+    }
+    world.Reset();
+    world.SpawnEnemy({"NilBadPos", 5.0f, 5.0f, 1, {}});
+    world.Step({});
+    if (world.RuntimeErrors().empty()) {
+        reason = "nil 핸들의 Pos 접근이 런타임 오류를 내지 않았다";
+        return false;
+    }
+
     return true;
 }
 

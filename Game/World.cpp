@@ -58,14 +58,48 @@ void World::RegisterHost() {
     auto& host = runtime_.Host();
     random_ = loom::AddStandardLibrary(host);
 
-    host.ObjectProperty("Pos", [this](loom::ObjectHandle target) -> loom::Vec2 {
-        const Enemy* enemy = FindEnemyByHandle(target);
-        return enemy ? loom::Vec2{enemy->x, enemy->y} : loom::Vec2{};
-    });
-    host.ObjectProperty("Hp", [this](loom::ObjectHandle target) -> int64_t {
-        const Enemy* enemy = FindEnemyByHandle(target);
-        return enemy ? static_cast<int64_t>(enemy->hp) : 0;
-    });
+    {
+        loom::HostFunction posFn{
+            "Pos",
+            {loom::HostType::Object},
+            false,
+            loom::HostType::Vec2,
+            [this](loom::HostCall& call) -> std::optional<std::string> {
+                loom::ObjectHandle target =
+                    call.args[0].type == loom::ValueType::Handle ? call.args[0].handle : loom::ObjectHandle::Null();
+                const Enemy* enemy = FindEnemyByHandle(target);
+                if (!enemy) {
+                    return std::string("유효하지 않은 object 핸들의 Pos 에 접근했다");
+                }
+                call.result = loom::Value::Vec2({enemy->x, enemy->y});
+                return std::nullopt;
+            },
+        };
+        posFn.objectMember = true;
+        posFn.property = true;
+        host.Add(std::move(posFn));
+    }
+    {
+        loom::HostFunction hpFn{
+            "Hp",
+            {loom::HostType::Object},
+            false,
+            loom::HostType::Int,
+            [this](loom::HostCall& call) -> std::optional<std::string> {
+                loom::ObjectHandle target =
+                    call.args[0].type == loom::ValueType::Handle ? call.args[0].handle : loom::ObjectHandle::Null();
+                const Enemy* enemy = FindEnemyByHandle(target);
+                if (!enemy) {
+                    return std::string("유효하지 않은 object 핸들의 Hp 에 접근했다");
+                }
+                call.result = loom::Value::Int(enemy->hp);
+                return std::nullopt;
+            },
+        };
+        hpFn.objectMember = true;
+        hpFn.property = true;
+        host.Add(std::move(hpFn));
+    }
     host.ObjectProperty("IsAlive", [this](loom::ObjectHandle target) -> bool {
         auto* sched = runtime_.Scheduler();
         return sched && sched->IsAlive(target);
