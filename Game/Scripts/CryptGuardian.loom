@@ -122,6 +122,8 @@ script CryptGuardian
 
     state Groggy
     {
+        ignore Parried;
+
         enter
         {
             StopMove();
@@ -134,21 +136,15 @@ script CryptGuardian
             }
             go Phase1;
         }
-
-        on Parried
-        {
-        }
     }
 
     state Dead
     {
+        ignore Parried;
+
         enter
         {
             SetDead();
-        }
-
-        on Parried
-        {
         }
     }
 }

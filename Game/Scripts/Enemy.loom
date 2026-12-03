@@ -2,7 +2,7 @@
 const float ATTACK_MARGIN = 0.4;
 const int ATTACK_DAMAGE = 1;
 
-script Enemy
+script Enemy : Mob
 {
     float _aggroRange = 5.5;
     float _leashRange = 8.5;
@@ -12,22 +12,6 @@ script Enemy
     vec2 _patrolA = vec2(11.5, 3.5);
     vec2 _patrolB = vec2(11.5, 8.5);
     object _ally = nil;
-
-    on Hit(int damage)
-    {
-        go Stagger;
-    }
-
-    // 체력을 0 으로 만드는 피격은 Hit 대신 Died 로 온다
-    on Died
-    {
-        go Dead;
-    }
-
-    on Parried
-    {
-        go Stunned;
-    }
 
     initial state Patrol
     {
@@ -99,42 +83,6 @@ script Enemy
         exit
         {
             SetTelegraph(false);
-        }
-    }
-
-    state Stagger
-    {
-        enter
-        {
-            StopMove();
-            wait 0.25s;
-            go Chase;
-        }
-    }
-
-    state Stunned
-    {
-        enter
-        {
-            StopMove();
-            wait 0.8s;
-            go Chase;
-        }
-    }
-
-    state Dead
-    {
-        enter
-        {
-            SetDead();
-        }
-
-        on Hit(int damage)
-        {
-        }
-
-        on Parried
-        {
         }
     }
 }

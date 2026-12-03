@@ -1,29 +1,13 @@
 // 해골 궁수 AI: 적정 거리를 유지하며 조준 후 화살을 발사한다
-script SkeletonArcher
+script SkeletonArcher : Mob
 {
     float _moveSpeed = 1.9;
     float _retreatRange = 3.0;
     float _shootRange = 7.0;
     float _arrowSpeed = 5.6;
 
-    on Hit(int damage)
-    {
-        go Stagger;
-    }
-
-    // 체력을 0 으로 만드는 피격은 Hit 대신 Died 로 온다
-    on Died
-    {
-        go Dead;
-    }
-
-    on Parried
-    {
-        go Stunned;
-    }
-
-    // 너무 가까우면 물러나고 멀면 다가가 사거리 안에서 조준 상태로 전환한다
-    initial state Reposition
+    // 거리 맞추기: 너무 가까우면 물러나고 멀면 다가가 사거리 안에서 조준 상태로 전환한다
+    initial state Chase
     {
         update
         {
@@ -51,48 +35,12 @@ script SkeletonArcher
             Telegraph(0.55s);
             FireProjectile(PlayerPos() - self.Pos, _arrowSpeed, 1);
             wait 0.65s;
-            go Reposition;
+            go Chase;
         }
 
         exit
         {
             SetTelegraph(false);
-        }
-    }
-
-    state Stagger
-    {
-        enter
-        {
-            StopMove();
-            wait 0.25s;
-            go Reposition;
-        }
-    }
-
-    state Stunned
-    {
-        enter
-        {
-            StopMove();
-            wait 0.8s;
-            go Reposition;
-        }
-    }
-
-    state Dead
-    {
-        enter
-        {
-            SetDead();
-        }
-
-        on Hit(int damage)
-        {
-        }
-
-        on Parried
-        {
         }
     }
 }

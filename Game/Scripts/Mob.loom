@@ -1,0 +1,57 @@
+// 일반 적의 공통 반응: 피격 경직, 패링 기절, 사망. 상속한 스크립트가 Chase 상태를 채우고 경직·기절 틱을 바꾼다
+script Mob
+{
+    int _staggerTicks = 0.25s;
+    int _stunTicks = 0.8s;
+
+    on Hit(int damage)
+    {
+        go Stagger;
+    }
+
+    // 체력을 0 으로 만드는 피격은 Hit 대신 Died 로 온다
+    on Died
+    {
+        go Dead;
+    }
+
+    on Parried
+    {
+        go Stunned;
+    }
+
+    // 경직·기절이 끝나면 돌아가는 상태다. 상속한 스크립트가 덮어쓴다
+    initial state Chase
+    {
+    }
+
+    state Stagger
+    {
+        enter
+        {
+            StopMove();
+            wait _staggerTicks;
+            go Chase;
+        }
+    }
+
+    state Stunned
+    {
+        enter
+        {
+            StopMove();
+            wait _stunTicks;
+            go Chase;
+        }
+    }
+
+    state Dead
+    {
+        ignore Hit, Parried;
+
+        enter
+        {
+            SetDead();
+        }
+    }
+}

@@ -1,27 +1,12 @@
 // 슬라임 AI: 플레이어를 추적하다 사거리 안에 들면 예고 후 돌진한다
-script Slime
+script Slime : Mob
 {
     float _chaseSpeed = 1.8;
     float _dashTriggerRange = 4.2;
     float _dashSpeed = 6.4;
     int _dashTicks = 0.4s;
-
-    on Hit(int damage)
-    {
-        go Stagger;
-    }
-
-    // 체력을 0 으로 만드는 피격은 Hit 대신 Died 로 온다
-    on Died
-    {
-        go Dead;
-    }
-
-    // 돌진 중 패링당하면 긴 기절 상태로 전환한다
-    on Parried
-    {
-        go Stunned;
-    }
+    int _staggerTicks = 0.2s;
+    int _stunTicks = 0.9s;  // 돌진 중 패링당하면 길게 기절한다
 
     initial state Chase
     {
@@ -54,42 +39,6 @@ script Slime
         exit
         {
             SetTelegraph(false);
-        }
-    }
-
-    state Stagger
-    {
-        enter
-        {
-            StopMove();
-            wait 0.2s;
-            go Chase;
-        }
-    }
-
-    state Stunned
-    {
-        enter
-        {
-            StopMove();
-            wait 0.9s;
-            go Chase;
-        }
-    }
-
-    state Dead
-    {
-        enter
-        {
-            SetDead();
-        }
-
-        on Hit(int damage)
-        {
-        }
-
-        on Parried
-        {
         }
     }
 }

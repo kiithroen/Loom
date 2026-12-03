@@ -109,9 +109,11 @@ Loom과 `loom_runtime` + `loom_platform` 위에서 만드는 고전 판타지 �
 | `AliveEnemyCount()` | 함수 | 현재 방에 살아 있는 적 수를 돌려준다 |
 | `Log(fmt, ...)` | 함수 | 하단 로그 줄에 포맷된 메시지를 남긴다 |
 
-### 공용 스크립트 함수 (`Scripts/Common.loom`)
+### 공용 스크립트 (`Scripts/Common.loom`, `Scripts/Mob.loom`)
 
-| 이름 | 하는 일 |
+일반 적 4종(`Enemy`·`Slime`·`SkeletonArcher`·`SkeletonKnight`)은 `Mob` 을 상속한다. `Mob` 은 피격 경직(`Stagger`)·패링 기절(`Stunned`)·사망(`Dead`) 상태와 `Hit`·`Died`·`Parried` 반응을 갖고, 경직·기절이 끝나면 `Chase` 로 돌아간다. 상속한 스크립트는 `Chase` 와 제 공격 상태를 채우고 `_staggerTicks`·`_stunTicks` 를 바꾼다. 보스는 `Hit` 을 받지 않아 `Mob` 을 쓰지 않는다.
+
+| 함수 | 하는 일 |
 |---|---|
 | `IsWithin(dist, range)` / `IsBeyond(dist, range)` | 거리 비교 |
 | `Telegraph(ticks)` | 공격 예고 표시를 `ticks` 틱 동안 켰다가 끈다. 도중에 끊기면 끄지 못하므로 부르는 상태의 `exit` 에서 `SetTelegraph(false)` 를 둔다 |

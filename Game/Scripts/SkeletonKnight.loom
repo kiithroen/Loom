@@ -1,24 +1,10 @@
 // 해골 기사 AI: 추적 후 선딜이 긴 강타를 사용하며 공격 중에는 일반 피격으로 끊기지 않는다
-script SkeletonKnight
+script SkeletonKnight : Mob
 {
     float _chaseSpeed = 1.6;
     float _attackRange = 1.65;
-
-    on Hit(int damage)
-    {
-        go Stagger;
-    }
-
-    // 체력을 0 으로 만드는 피격은 Hit 대신 Died 로 온다
-    on Died
-    {
-        go Dead;
-    }
-
-    on Parried
-    {
-        go Stunned;
-    }
+    int _staggerTicks = 0.15s;
+    int _stunTicks = 1.2s;
 
     initial state Chase
     {
@@ -38,6 +24,9 @@ script SkeletonKnight
 
     state HeavySlash
     {
+        // 강타 중에는 슈퍼아머라 일반 피격을 무시한다. 사망(Died)은 Mob 의 핸들러가 받는다
+        ignore Hit;
+
         enter
         {
             StopMove();
@@ -50,48 +39,6 @@ script SkeletonKnight
         exit
         {
             SetTelegraph(false);
-        }
-
-        // 강타 준비 중에는 슈퍼아머라 일반 피격을 무시한다. 사망(Died)은 스크립트의 핸들러가 받는다
-        on Hit(int damage)
-        {
-        }
-    }
-
-    state Stagger
-    {
-        enter
-        {
-            StopMove();
-            wait 0.15s;
-            go Chase;
-        }
-    }
-
-    state Stunned
-    {
-        enter
-        {
-            StopMove();
-            wait 1.2s;
-            go Chase;
-        }
-    }
-
-    state Dead
-    {
-        enter
-        {
-            SetDead();
-        }
-
-        // 사망 후에는 피격·패링을 무시한다
-        on Hit(int damage)
-        {
-        }
-
-        on Parried
-        {
         }
     }
 }
