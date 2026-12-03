@@ -3873,6 +3873,7 @@ Record(ToString(Twice(2)));
             return find([kind, script](const loom::Proto& p) { return p.kind == kind && p.script == script; });
         };
         const int bot = m.FindScript("Bot");
+        const int mainDefer = ofKind(loom::ProtoKind::Defer, -1);
         const int other = m.FindScript("Other");
         const int done = bot < 0 ? -1 : m.scripts[bot].FindState("Done");
         const int deep = named("Deep");
@@ -3987,6 +3988,48 @@ Record(ToString(Twice(2)));
                        [&](loom::Module& c) { prepend(*c.functions[updateHandler], EncodeABx(Op::CallHost, 0, waitBeat)); });
         expectRejected("exit 의 멈추는 object 호스트 함수", "object.WaitTurn",
                        [&](loom::Module& c) { prepend(*c.functions[exitHandler], EncodeABx(Op::CallHost, 0, waitTurn)); });
+        expectRejected("걸린 watch 없이 UNWATCH", "걸린 watch 없이 UNWATCH 했다",
+                       [&](loom::Module& c) { prepend(*c.functions[0], EncodeABC(Op::Unwatch, 0, 0, 0)); });
+        expectRejected("건 defer 보다 많은 UNDEFER", "이 블록에서 건 defer 보다 많이 푼다",
+                       [&](loom::Module& c) { prepend(*c.functions[0], EncodeABC(Op::Undefer, 1, 0, 0)); });
+        expectRejected("watch 안에서 바깥 defer 해제", "이 블록에서 건 defer 보다 많이 푼다", [&](loom::Module& c) {
+            loom::Proto& mainFn = *c.functions[0];
+            for (size_t pc = 0; pc + 2 < mainFn.code.size(); pc++) {
+                if (loom::GetOp(mainFn.code[pc]) == Op::Watch) {
+                    mainFn.code.insert(mainFn.code.begin() + pc + 2, EncodeABC(Op::Undefer, 1, 0, 0));
+                    mainFn.positions.insert(mainFn.positions.begin() + pc + 2, mainFn.positions[pc]);
+                    // WATCH 바로 뒤 JMP 의 거리를 1 늘린다
+                    loom::Instruction& jmp = mainFn.code[pc + 1];
+                    jmp = EncodeAsBx(Op::Jmp, 0, loom::GetSBx(jmp) + 1);
+                    break;
+                }
+            }
+        });
+        expectRejected("watch 안 defer 미해제 UNWATCH", "watch 블록의 defer 가 풀리지 않은 채 UNWATCH 했다",
+                       [&](loom::Module& c) {
+                           loom::Proto& mainFn = *c.functions[0];
+                           for (size_t pc = 0; pc + 2 < mainFn.code.size(); pc++) {
+                               if (loom::GetOp(mainFn.code[pc]) == Op::Watch) {
+                                   mainFn.code.insert(mainFn.code.begin() + pc + 2,
+                                                      EncodeABx(Op::Defer, 0, mainDefer));
+                                   mainFn.positions.insert(mainFn.positions.begin() + pc + 2, mainFn.positions[pc]);
+                                   loom::Instruction& jmp = mainFn.code[pc + 1];
+                                   jmp = EncodeAsBx(Op::Jmp, 0, loom::GetSBx(jmp) + 1);
+                                   break;
+                               }
+                           }
+                       });
+        expectRejected("갈림길 watch·defer 불일치", "갈림길에서 watch·defer 수가 맞지 않는다", [&](loom::Module& c) {
+            loom::Proto& fn = *c.functions[twice];
+            loom::SourcePos pos = fn.positions[0];
+            fn.code = {
+                EncodeABC(Op::LoadBool, 0, 0, 0),
+                EncodeAsBx(Op::JmpF, 0, 1),
+                EncodeABx(Op::Defer, 0, mainDefer),
+                EncodeABC(Op::Return, 0, 0, 0),
+            };
+            fn.positions.assign(fn.code.size(), pos);
+        });
 
         if (!misses.empty()) {
             for (const std::string& miss : misses) {

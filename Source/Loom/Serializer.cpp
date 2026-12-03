@@ -399,12 +399,17 @@ std::optional<std::string> ValidateFunction(const Proto& fn, const Module& m) {
         return std::format("{} 함수의 {} 번 명령이 잘못되었다({})", fn.name, pc, what);
     };
     auto reg = [&](int r) { return r >= 0 && r < regs; };
-    // CALLHOSTV 다음 워드는 명령이 아니라 인자 수다. 점프가 그 자리에 떨어지면 안 된다
+    // CALLHOSTV 다음 워드는 명령이 아니라 인자 수다. WATCH 다음 워드는 끊겼을 때 갈 곳의 JMP 다. 점프가 그 자리에 떨어지면 안 된다
     std::vector<bool> dataWord(static_cast<size_t>(codeSize), false);
     for (int pc = 0; pc + 1 < codeSize; pc++) {
-        if ((fn.code[pc] & 0xFF) < static_cast<uint32_t>(kOpCount) && GetOp(fn.code[pc]) == Op::CallHostV) {
-            dataWord[static_cast<size_t>(pc + 1)] = true;
-            pc++;
+        if ((fn.code[pc] & 0xFF) < static_cast<uint32_t>(kOpCount)) {
+            Op op = GetOp(fn.code[pc]);
+            if (op == Op::CallHostV) {
+                dataWord[static_cast<size_t>(pc + 1)] = true;
+                pc++;
+            } else if (op == Op::Watch) {
+                dataWord[static_cast<size_t>(pc + 1)] = true;
+            }
         }
     }
     auto jumpOk = [&](int pc, int sbx) {
@@ -549,6 +554,84 @@ std::optional<std::string> ValidateFunction(const Proto& fn, const Module& m) {
     }
     if (codeSize == 0 || GetOp(fn.code.back()) != Op::Return) {
         return std::format("{} 함수가 RETURN 으로 끝나지 않는다", fn.name);
+    }
+
+    // watch·defer 짝 흐름 분석: 명령 위치마다 이 함수에서 건 defer 수와 watch 중첩을 추적해
+    // 갈림길에서 수가 맞는지, UNWATCH·UNDEFER 가 이 블록에서 건 것만 푸는지 본다
+    struct FlowState {
+        int defers = 0;
+        std::vector<int> watchDefers;
+        bool operator==(const FlowState&) const = default;
+    };
+    std::vector<std::optional<FlowState>> visited(static_cast<size_t>(codeSize));
+    std::vector<int> worklist;
+    auto pushState = [&](int nextPc, const FlowState& st) -> std::optional<std::string> {
+        if (!visited[static_cast<size_t>(nextPc)]) {
+            visited[static_cast<size_t>(nextPc)] = st;
+            worklist.push_back(nextPc);
+        } else if (*visited[static_cast<size_t>(nextPc)] != st) {
+            return bad(nextPc, "갈림길에서 watch·defer 수가 맞지 않는다");
+        }
+        return std::nullopt;
+    };
+    visited[0] = FlowState{};
+    worklist.push_back(0);
+    while (!worklist.empty()) {
+        int pc = worklist.back();
+        worklist.pop_back();
+        FlowState st = *visited[static_cast<size_t>(pc)];
+        Instruction i = fn.code[static_cast<size_t>(pc)];
+        Op op = GetOp(i);
+        int a = GetA(i);
+        switch (op) {
+            case Op::Defer:
+                st.defers++;
+                if (auto err = pushState(pc + 1, st)) return err;
+                break;
+            case Op::Undefer: {
+                int base = st.watchDefers.empty() ? 0 : st.watchDefers.back();
+                if (st.defers - a < base) {
+                    return bad(pc, "이 블록에서 건 defer 보다 많이 푼다");
+                }
+                st.defers -= a;
+                if (auto err = pushState(pc + 1, st)) return err;
+                break;
+            }
+            case Op::Watch: {
+                int cutPc = (pc + 1) + 1 + GetSBx(fn.code[static_cast<size_t>(pc + 1)]);
+                if (auto err = pushState(cutPc, st)) return err;
+                st.watchDefers.push_back(st.defers);
+                if (auto err = pushState(pc + 2, st)) return err;
+                break;
+            }
+            case Op::Unwatch:
+                if (st.watchDefers.empty()) {
+                    return bad(pc, "걸린 watch 없이 UNWATCH 했다");
+                }
+                if (st.defers != st.watchDefers.back()) {
+                    return bad(pc, "watch 블록의 defer 가 풀리지 않은 채 UNWATCH 했다");
+                }
+                st.watchDefers.pop_back();
+                if (auto err = pushState(pc + 1, st)) return err;
+                break;
+            case Op::Jmp:
+                if (auto err = pushState(pc + 1 + GetSBx(i), st)) return err;
+                break;
+            case Op::JmpF:
+            case Op::JmpT:
+                if (auto err = pushState(pc + 1 + GetSBx(i), st)) return err;
+                if (auto err = pushState(pc + 1, st)) return err;
+                break;
+            case Op::CallHostV:
+                if (auto err = pushState(pc + 2, st)) return err;
+                break;
+            case Op::Return:
+            case Op::Go:
+                break;
+            default:
+                if (auto err = pushState(pc + 1, st)) return err;
+                break;
+        }
     }
     return std::nullopt;
 }
