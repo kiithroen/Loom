@@ -36,6 +36,7 @@ bool ScriptRuntime::ActivateModule(std::unique_ptr<loom::Module> nextModule, std
         scheduler_->KillAll();
     }
     scheduler_ = std::move(nextScheduler);
+    scheduler_->SetTraceHooks(traceHooks_);
     module_ = std::move(nextModule);
     runtimeErrors_.clear();
     return true;
@@ -131,7 +132,15 @@ bool ScriptRuntime::ResetScheduler(std::string* error) {
         return false;
     }
     scheduler_ = std::move(nextScheduler);
+    scheduler_->SetTraceHooks(traceHooks_);
     return true;
+}
+
+void ScriptRuntime::SetTraceHooks(loom::TraceHooks hooks) {
+    traceHooks_ = std::move(hooks);
+    if (scheduler_) {
+        scheduler_->SetTraceHooks(traceHooks_);
+    }
 }
 
 void ScriptRuntime::Tick() {

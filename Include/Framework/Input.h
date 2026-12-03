@@ -10,6 +10,7 @@ enum class Button : uint32_t {
     Reset = 1u << 2,
     Reload = 1u << 3,
     Pause = 1u << 4,
+    Debug = 1u << 5,
 };
 
 constexpr uint32_t Mask(Button b) { return static_cast<uint32_t>(b); }

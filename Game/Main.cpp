@@ -2,6 +2,7 @@
 #include <array>
 #include <cmath>
 #include <filesystem>
+#include <fstream>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -548,12 +549,58 @@ bool LoadManifestFiles(const char* dirName, std::vector<std::string>& names, std
 
 }  // namespace
 
-int main() {
+int main(int argc, char** argv) {
+    for (int i = 1; i < argc; ++i) {
+        if (std::string_view(argv[i]) == "--dump-host" && i + 1 < argc) {
+            game::World world;
+            std::ofstream out(argv[i + 1], std::ios::binary);
+            if (!out) {
+                std::fprintf(stderr, "호스트 매니페스트 파일을 열 수 없다: %s\n", argv[i + 1]);
+                return 1;
+            }
+            std::string json = world.Host().ExportManifestJson();
+            out.write(json.data(), static_cast<std::streamsize>(json.size()));
+            return out ? 0 : 1;
+        }
+    }
+
     game::World world;
     game::SpriteAtlas atlas;
     std::string loadError;
     int playerWalkTicks = 0;
     bool paused = false;
+    bool debugHud = false;
+    std::vector<std::string> traceLogs;
+
+    auto pushTrace = [&](std::string msg) {
+        traceLogs.push_back(std::move(msg));
+        if (traceLogs.size() > 8) {
+            traceLogs.erase(traceLogs.begin());
+        }
+    };
+    auto updateTraceHooks = [&]() {
+        if (!debugHud) {
+            world.SetTraceHooks({});
+            return;
+        }
+        loom::TraceHooks th;
+        th.onTransition = [&](int64_t tick, int inst, std::string_view script, std::string_view from,
+                              std::string_view to) {
+            pushTrace(std::string(TextFormat("[%lld] #%d %.*s: %.*s -> %.*s", static_cast<long long>(tick), inst,
+                                             static_cast<int>(script.size()), script.data(),
+                                             static_cast<int>(from.size()), from.data(),
+                                             static_cast<int>(to.size()), to.data())));
+        };
+        th.onEvent = [&](int64_t tick, int inst, std::string_view ev, bool handled) {
+            pushTrace(std::string(TextFormat("[%lld] #%d on %.*s (%s)", static_cast<long long>(tick), inst,
+                                             static_cast<int>(ev.size()), ev.data(), handled ? "ok" : "ign")));
+        };
+        th.onEmit = [&](int64_t tick, int inst, std::string_view sig) {
+            pushTrace(std::string(TextFormat("[%lld] #%d emit %.*s", static_cast<long long>(tick), inst,
+                                             static_cast<int>(sig.size()), sig.data())));
+        };
+        world.SetTraceHooks(std::move(th));
+    };
 
     framework::AppConfig config;
     config.title = "Loom Dungeon";
@@ -651,6 +698,10 @@ int main() {
             }
         }
 #endif
+        if (input.IsPressed(framework::Button::Debug)) {
+            debugHud = !debugHud;
+            updateTraceHooks();
+        }
         if (restartedByAction || world.State() != game::RunState::Playing) {
             paused = false;
         } else if (input.IsPressed(framework::Button::Pause)) {
@@ -798,6 +849,65 @@ int main() {
         if (!loadError.empty()) {
             DrawRectangle(0, height - 12, width, 12, Color{120, 20, 20, 220});
             DrawText(loadError.c_str(), 4, height - 11, 10, WHITE);
+        }
+
+        if (debugHud) {
+            const loom::Scheduler* sched = world.ScriptScheduler();
+            if (sched) {
+                for (size_t i = 0; i < world.Enemies().size(); ++i) {
+                    const game::Enemy& e = world.Enemies()[i];
+                    if (e.dead) {
+                        continue;
+                    }
+                    std::string_view st = world.EnemyStateName(i);
+                    std::string label(st);
+                    for (const loom::TrackSnapshot& snap : sched->InspectTracks(e.instance)) {
+                        if (snap.state == loom::TrackState::Waiting) {
+                            label += TextFormat(" (%lldt)", static_cast<long long>(snap.remainingWaitTicks));
+                            break;
+                        }
+                        if (snap.state == loom::TrackState::HostWaiting && !snap.waitHost.empty()) {
+                            label += TextFormat(" (%.*s)", static_cast<int>(snap.waitHost.size()),
+                                                snap.waitHost.data());
+                            break;
+                        }
+                        if (snap.state == loom::TrackState::SignalWaiting && !snap.waitSignal.empty()) {
+                            label += TextFormat(" (sig:%.*s)", static_cast<int>(snap.waitSignal.size()),
+                                                snap.waitSignal.data());
+                            break;
+                        }
+                    }
+                    int ex = static_cast<int>(std::lround(e.x * kTileSize));
+                    int ey = kHudHeight + static_cast<int>(std::lround(e.y * kTileSize)) -
+                             static_cast<int>(e.radius * kTileSize) - 16;
+                    int tw = MeasureText(label.c_str(), 10);
+                    int tx = std::clamp(ex - tw / 2, 2, width - tw - 2);
+                    int ty = std::max(kHudHeight + 1, ey);
+                    DrawRectangle(tx - 1, ty - 1, tw + 2, 10, Color{10, 12, 18, 200});
+                    DrawText(label.c_str(), tx, ty, 10, game::palette::kGold);
+                }
+
+                const loom::TickStats& stats = sched->LastTickStats();
+                const char* line1 =
+                    TextFormat("T:%lld I:%d TR:%d EV:%d", static_cast<long long>(stats.tick), stats.activeInstances,
+                               stats.activeTracks, stats.eventsDispatched);
+                const char* line2 =
+                    TextFormat("OP:%lld %lldus STR:%zu(-%zu)", static_cast<long long>(stats.instructionsExecuted),
+                               static_cast<long long>(stats.tickTimeUs), stats.dynamicStrings, stats.gcFreedStrings);
+                DrawRectangle(2, kHudHeight + 2, 168, 22, Color{10, 12, 18, 190});
+                DrawText(line1, 4, kHudHeight + 3, 10, game::palette::kCyanMagic);
+                DrawText(line2, 4, kHudHeight + 13, 10, LIGHTGRAY);
+            }
+
+            if (!traceLogs.empty()) {
+                int baseBottom = loadError.empty() ? height : (height - 12);
+                int boxH = static_cast<int>(traceLogs.size()) * 10 + 4;
+                int boxY = baseBottom - boxH;
+                DrawRectangle(0, boxY, width, boxH, Color{10, 12, 18, 185});
+                for (size_t i = 0; i < traceLogs.size(); ++i) {
+                    DrawText(traceLogs[i].c_str(), 4, boxY + 2 + static_cast<int>(i) * 10, 10, RAYWHITE);
+                }
+            }
         } else if (!world.RuntimeErrors().empty()) {
             const auto& d = world.RuntimeErrors().back();
             DrawRectangle(0, height - 12, width, 12, Color{120, 20, 20, 220});

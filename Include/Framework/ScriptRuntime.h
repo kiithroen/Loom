@@ -46,6 +46,7 @@ public:
 
     const std::vector<loom::Diagnostic>& RuntimeErrors() const { return runtimeErrors_; }
     void ClearRuntimeErrors() { runtimeErrors_.clear(); }
+    void SetTraceHooks(loom::TraceHooks hooks);
 
 private:
     static std::string FormatDiagnostics(const std::vector<loom::Diagnostic>& diagnostics);
@@ -57,6 +58,7 @@ private:
     std::unique_ptr<loom::Module> module_;
     std::unique_ptr<loom::Scheduler> scheduler_;
     std::vector<loom::Diagnostic> runtimeErrors_;
+    loom::TraceHooks traceHooks_;
 };
 
 }  // namespace framework

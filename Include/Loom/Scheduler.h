@@ -2,6 +2,7 @@
 
 #include <cstdint>
 #include <deque>
+#include <functional>
 #include <memory>
 #include <optional>
 #include <span>
@@ -34,6 +35,37 @@ struct SpawnResult {
     int instance = -1;
     std::string error;
     bool Ok() const { return instance >= 0; }
+};
+
+struct TraceHooks {
+    std::function<void(int64_t tick, int instance, std::string_view script, std::string_view fromState,
+                       std::string_view toState)>
+        onTransition;
+    std::function<void(int64_t tick, int instance, std::string_view event, bool handled)> onEvent;
+    std::function<void(int64_t tick, int instance, std::string_view signal)> onEmit;
+};
+
+struct TrackSnapshot {
+    int trackId = -1;
+    int instance = -1;
+    TrackState state = TrackState::Ready;
+    int64_t remainingWaitTicks = 0;
+    std::string_view waitSignal;
+    std::string_view waitHost;
+    int liveChildren = 0;
+    std::string_view function;
+    int line = 0;
+};
+
+struct TickStats {
+    int64_t tick = 0;
+    int64_t instructionsExecuted = 0;
+    int activeInstances = 0;
+    int activeTracks = 0;
+    int eventsDispatched = 0;
+    size_t dynamicStrings = 0;
+    size_t gcFreedStrings = 0;
+    int64_t tickTimeUs = 0;
 };
 
 // 트랙들을 틱 단위로 돌린다. 게임은 프레임마다(고정 틱마다) Tick 을 한 번 부른다.
@@ -103,6 +135,10 @@ public:
     void SetGcThreshold(size_t threshold) { gcThreshold_ = threshold; }
     size_t GcThreshold() const { return gcThreshold_; }
 
+    void SetTraceHooks(TraceHooks hooks);
+    std::vector<TrackSnapshot> InspectTracks(int instanceFilter = -1) const;
+    const TickStats& LastTickStats() const { return lastTickStats_; }
+
 private:
     struct Entry {
         int id = 0;
@@ -156,6 +192,7 @@ private:
     void Kill(Entry& entry, bool unwind = true);
     void KillTracks(int instance, int event);
     void Sweep();
+    static void HandleEmit(void* user, int instance, int signal);
 
     // update·exit 처럼 끝까지 한 번 돌고 버리는 트랙의 버퍼를 재사용한다.
     // std::deque 라서 중첩 호출(update -> Despawn -> exit)로 뒤에 새 원소를 붙여도 바깥 Track& 참조가 무효화되지 않는다
@@ -189,6 +226,9 @@ private:
     int64_t now_ = 0;
     int64_t budget_ = kDefaultInstructionBudget;
     size_t gcThreshold_ = 256;
+    TraceHooks traceHooks_;
+    TickStats currentTickStats_{};
+    TickStats lastTickStats_{};
 };
 
 }  // namespace loom

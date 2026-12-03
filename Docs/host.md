@@ -301,3 +301,8 @@ host.Add(std::move(moveTo));
 C++ `enum` / `enum class` 나 정수 상수 묶음을 `host.Enum("SpikeState", {{"Retracted", SpikePhase::Retracted}, ...})` 로 등록하면, 스크립트에서 별도 `enum` 선언 없이 `SpikeState.Retracted` 처럼 컴파일 타임 `int` 상수로 바로 읽을 수 있다.
 
 - 호스트 함수 및 다른 호스트 enum 과 이름이 겹칠 수 없으며, 스크립트에서 같은 이름의 `enum`·함수·전역 상수를 재선언하면 컴파일 오류다
+
+
+## 호스트 매니페스트
+
+`Host::ExportManifestJson()` 은 등록된 `enum`·함수 시그니처를 결정적 순서(등록 순서)의 JSON 으로 내보낸다. `Host::ImportManifestJson()` 은 이를 읽어 컴파일·타입 검사 전용 `Host` 를 복원하며, 복원된 함수의 콜백은 호출 시 런타임 오류를 반환한다.

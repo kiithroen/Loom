@@ -16,6 +16,7 @@
 | `build-android.bat` | `Android/` Gradle 래퍼로 `assembleDebug` 를 돌려 디버그 APK 를 만든다 |
 | `run.bat` | PC 샘플 게임을 실행한다(없으면 먼저 `build.bat`) |
 | `run-web.bat` | 웹 샘플 게임 로컬 서버를 띄우고 브라우저로 연다(없으면 먼저 `build-web.bat`, 기본 포트 `8000`) |
+| `loom check` | 게임 빌드 없이 호스트 매니페스트(`--host`) 기준으로 `.loom` 파일·디렉터리를 컴파일 검사한다 |
 
 산출물은 `build\Debug\loom.exe`(CLI), `build\Debug\loom_game.exe`(PC 샘플 게임), `build\Debug\loom_tests.exe`(테스트 러너), `build-web\loom_game.html`(웹 샘플 게임), `Android\app\build\outputs\apk\debug\app-debug.apk`(안드로이드 APK)다.
 

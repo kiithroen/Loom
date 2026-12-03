@@ -148,6 +148,7 @@ void Track::Reset(const Module& module, int function, std::span<const Value> cap
     budget_ = kDefaultInstructionBudget;
     hostWait_ = nullptr;
     hostCancel_ = nullptr;
+    hostWaitName_.clear();
     hostResultSlot_ = 0;
     result_ = Value{};
     error_ = Diagnostic{};
@@ -162,6 +163,7 @@ void Track::ClearScratch() {
     defers_.clear();
     hostWait_ = nullptr;
     hostCancel_ = nullptr;
+    hostWaitName_.clear();
     result_ = Value{};
     error_ = Diagnostic{};
     concatScratch_.clear();
@@ -178,6 +180,7 @@ bool Track::PollHostWait() {
     stack_[hostResultSlot_] = result;
     hostWait_ = nullptr;
     hostCancel_ = nullptr;
+    hostWaitName_.clear();
     return true;
 }
 
@@ -190,9 +193,29 @@ void Track::MarkStrings(StringPool& strings) const {
 
 void Track::CancelHostWait() {
     hostWait_ = nullptr;
+    hostWaitName_.clear();
     if (HostCancel cancel = std::exchange(hostCancel_, nullptr)) {
         cancel();
     }
+}
+
+std::string_view Track::TopFunctionName() const {
+    if (frames_.empty()) {
+        return {};
+    }
+    return frames_.back().proto->name;
+}
+
+int Track::TopLine() const {
+    if (frames_.empty()) {
+        return 0;
+    }
+    const Frame& frame = frames_.back();
+    if (frame.proto->positions.empty()) {
+        return 0;
+    }
+    size_t idx = (frame.pc > 0 && frame.pc <= frame.proto->positions.size()) ? frame.pc - 1 : 0;
+    return frame.proto->positions[idx].line;
 }
 
 // 조건 함수를 따로 트랙으로 끝까지 돌린다. 건 함수의 지역 변수를 복사해 넘긴다(조건은 그것을 읽기만 한다).
@@ -567,6 +590,7 @@ TrackState Track::Resume(const Host& host, StringPool& strings) {
                     frames_.back().pc = pc;
                     hostWait_ = std::move(call.waitUntil);
                     hostCancel_ = std::move(call.onCancel);
+                    hostWaitName_ = function.name;
                     hostResultSlot_ = frames_.back().base + a;
                     state_ = TrackState::HostWaiting;
                     return state_;
@@ -616,7 +640,12 @@ TrackState Track::Resume(const Host& host, StringPool& strings) {
                 goTarget_ = GetBx(i);
                 state_ = TrackState::Going;
                 return state_;
-            case Op::Emit: (*owner_.signals)[GetBx(i)] = 1; break;
+            case Op::Emit:
+                (*owner_.signals)[GetBx(i)] = 1;
+                if (owner_.onEmit) {
+                    owner_.onEmit(owner_.traceUser, owner_.instance, GetBx(i));
+                }
+                break;
             // 다음 명령(JMP)이 끊겼을 때 갈 곳이다. 걸고 나서 바로 한 번 본다. 참이면 몸통을 한 줄도 돌리지 않는다
             case Op::Watch: {
                 size_t cutPc = pc + 1 + GetSBx(code[pc]);

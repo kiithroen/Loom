@@ -1,6 +1,7 @@
 #include "Loom/Scheduler.h"
 
 #include <algorithm>
+#include <chrono>
 #include <format>
 #include <utility>
 #include <vector>
@@ -183,9 +184,11 @@ void Scheduler::Kill(Entry& entry, bool unwind) {
         // 지난 틱에 예산을 다 쓰고 멈춘 트랙이어도 defer 는 이 틱의 예산으로 돈다
         Refill(entry);
         int instance = entry.instance;
+        int64_t before = entry.track.Budget();
         for (Diagnostic& error : entry.track.Unwind(host_, strings_)) {
             Report(std::move(error), instance);
         }
+        currentTickStats_.instructionsExecuted += (before - entry.track.Budget());
     }
 }
 
@@ -232,9 +235,11 @@ bool Scheduler::Despawn(int instance) {
             in.exiting = true;
             ScratchGuard scratch(*this, module_, exit, OwnerOf(instance), TrackMode::Exit);
             scratch.track.SetBudget(budget_);
+            int64_t before = scratch.track.Budget();
             if (scratch.track.Resume(host_, strings_) == TrackState::Failed) {
                 Report(scratch.track.Error(), instance);
             }
+            currentTickStats_.instructionsExecuted += (before - scratch.track.Budget());
             in.exiting = false;
         }
     }
@@ -331,7 +336,8 @@ SpawnResult Scheduler::SpawnScript(std::string_view name, std::span<const FieldI
 
 TrackOwner Scheduler::OwnerOf(int instance) {
     Instance& in = *instances_[instance].instance;
-    return {&in.fields, &in.signals, &in.alive, &in.state, instance, HandleOf(instance)};
+    return {&in.fields, &in.signals, &in.alive, &in.state, instance, HandleOf(instance),
+            traceHooks_.onEmit ? &Scheduler::HandleEmit : nullptr, traceHooks_.onEmit ? this : nullptr};
 }
 
 // 지금 상태의 enter 를 트랙으로 띄운다. 지금 틱에 돌고 있으면 이번 바퀴에 돈다(뒤에 붙으므로)
@@ -406,14 +412,18 @@ bool Scheduler::RunUpdateHandler(int instance, int update) {
             scheduler.updateInstance_ = instance;
         }
     } running(*this, scratch.track, instance);
+    int64_t before = scratch.track.Budget();
     TrackState state = scratch.track.Resume(host_, strings_);
+    currentTickStats_.instructionsExecuted += (before - scratch.track.Budget());
     if (state == TrackState::Failed) {
         Report(scratch.track.Error(), instance);
     } else if (state == TrackState::Going) {
         // update 는 트랙 목록에 없어 Transition 이 끊지 않는다. 걸린 defer 를 여기서 돌린다
+        int64_t unwindBefore = scratch.track.Budget();
         for (Diagnostic& error : scratch.track.Unwind(host_, strings_)) {
             Report(std::move(error), instance);
         }
+        currentTickStats_.instructionsExecuted += (unwindBefore - scratch.track.Budget());
         Transition(instance, scratch.track.GoTarget());
         return true;
     }
@@ -439,9 +449,11 @@ void Scheduler::Transition(int instance, int target) {
         in.exiting = true;
         ScratchGuard scratch(*this, module_, exit, OwnerOf(instance), TrackMode::Exit);
         scratch.track.SetBudget(budget_);
+        int64_t before = scratch.track.Budget();
         if (scratch.track.Resume(host_, strings_) == TrackState::Failed) {
             Report(scratch.track.Error(), instance);
         }
+        currentTickStats_.instructionsExecuted += (before - scratch.track.Budget());
         in.exiting = false;
     }
     if (!in.alive) {
@@ -449,7 +461,14 @@ void Scheduler::Transition(int instance, int target) {
     }
     // 시그널은 상태를 나갈 때까지 켜진 채다. 새 상태는 모두 꺼진 채로 시작한다
     std::fill(in.signals.begin(), in.signals.end(), char{0});
+    int fromState = in.state;
     in.state = target;
+    if (traceHooks_.onTransition) {
+        const ScriptInfo& script = module_.scripts[in.script];
+        std::string_view fromName = fromState >= 0 ? std::string_view(script.states[fromState].name) : std::string_view{};
+        std::string_view toName = target >= 0 ? std::string_view(script.states[target].name) : std::string_view{};
+        traceHooks_.onTransition(now_, instance, script.name, fromName, toName);
+    }
     EnterState(instance);
 }
 
@@ -520,18 +539,28 @@ void Scheduler::DispatchEvents() {
         if (instance < 0) {
             continue;
         }
+        currentTickStats_.eventsDispatched++;
         // 지금 상태의 on 핸들러가 이긴다. 없으면 모든 상태에 붙는 것을 쓴다. 상태가 ignore 로 막았으면 버린다
         Instance& in = *instances_[instance].instance;
         const ScriptInfo& script = module_.scripts[in.script];
         int handler = in.state >= 0 ? script.states[in.state].on[pending.event] : -1;
         if (handler == kIgnoredHandler) {
+            if (traceHooks_.onEvent) {
+                traceHooks_.onEvent(now_, instance, script.events[pending.event].name, false);
+            }
             continue;
         }
         if (handler < 0) {
             handler = script.any.on[pending.event];
         }
         if (handler < 0) {
+            if (traceHooks_.onEvent) {
+                traceHooks_.onEvent(now_, instance, script.events[pending.event].name, false);
+            }
             continue;
+        }
+        if (traceHooks_.onEvent) {
+            traceHooks_.onEvent(now_, instance, script.events[pending.event].name, true);
         }
         KillTracks(instance, pending.event);
         // 끊긴 핸들러의 defer 가 자기를 Despawn 했으면 새 핸들러를 띄우지 않는다
@@ -545,6 +574,10 @@ void Scheduler::DispatchEvents() {
 }
 
 void Scheduler::Tick() {
+    auto startTime = std::chrono::steady_clock::now();
+    currentTickStats_ = {};
+    currentTickStats_.tick = now_;
+
     struct TickGuard {
         bool& ticking;
         explicit TickGuard(bool& t) : ticking(t) { ticking = true; }
@@ -578,9 +611,25 @@ void Scheduler::Tick() {
         first = false;
     }
     Sweep();
-    if (gcThreshold_ > 0 && strings_.DynamicCount() >= gcThreshold_) {
-        CollectGarbage();
+    for (const Slot& slot : instances_) {
+        if (slot.instance && slot.instance->alive) {
+            currentTickStats_.activeInstances++;
+        }
     }
+    for (const Entry& entry : tracks_) {
+        TrackState st = entry.track.State();
+        if (!entry.killed && st != TrackState::Finished && st != TrackState::Failed) {
+            currentTickStats_.activeTracks++;
+        }
+    }
+    if (gcThreshold_ > 0 && strings_.DynamicCount() >= gcThreshold_) {
+        currentTickStats_.gcFreedStrings = CollectGarbage();
+    }
+    currentTickStats_.dynamicStrings = strings_.DynamicCount();
+    auto endTime = std::chrono::steady_clock::now();
+    currentTickStats_.tickTimeUs =
+        std::chrono::duration_cast<std::chrono::microseconds>(endTime - startTime).count();
+    lastTickStats_ = currentTickStats_;
     now_++;
 }
 
@@ -620,7 +669,10 @@ bool Scheduler::CheckWatches(int index) {
         return false;
     }
     Refill(entry);
-    if (!entry.track.CheckWatches(host_, strings_)) {
+    int64_t before = entry.track.Budget();
+    bool triggered = entry.track.CheckWatches(host_, strings_);
+    currentTickStats_.instructionsExecuted += (before - entry.track.Budget());
+    if (!triggered) {
         return false;
     }
     if (tracks_[index].killed) {
@@ -674,7 +726,9 @@ void Scheduler::End(int index) {
 void Scheduler::Run(int index) {
     Refill(tracks_[index]);
     for (;;) {
+        int64_t before = tracks_[index].track.Budget();
         TrackState state = tracks_[index].track.Resume(host_, strings_);
+        currentTickStats_.instructionsExecuted += (before - tracks_[index].track.Budget());
         switch (state) {
             case TrackState::Waiting:
                 // wait n 은 n 틱 뒤에 깬다. wait 1 이면 다음 틱이다
@@ -716,6 +770,64 @@ bool Scheduler::Idle() const {
         }
     }
     return true;
+}
+
+void Scheduler::HandleEmit(void* user, int instance, int signal) {
+    auto* self = static_cast<Scheduler*>(user);
+    if (!self || !self->traceHooks_.onEmit || instance < 0 ||
+        instance >= static_cast<int>(self->instances_.size()) || !self->instances_[instance].instance) {
+        return;
+    }
+    const ScriptInfo& script = self->module_.scripts[self->instances_[instance].instance->script];
+    if (signal >= 0 && signal < static_cast<int>(script.signals.size())) {
+        self->traceHooks_.onEmit(self->now_, instance, script.signals[signal]);
+    }
+}
+
+void Scheduler::SetTraceHooks(TraceHooks hooks) {
+    traceHooks_ = std::move(hooks);
+    auto fn = traceHooks_.onEmit ? &Scheduler::HandleEmit : nullptr;
+    void* user = traceHooks_.onEmit ? this : nullptr;
+    for (Entry& entry : tracks_) {
+        entry.track.SetEmitHook(fn, user);
+    }
+}
+
+std::vector<TrackSnapshot> Scheduler::InspectTracks(int instanceFilter) const {
+    std::vector<TrackSnapshot> out;
+    for (const Entry& entry : tracks_) {
+        if (entry.killed) {
+            continue;
+        }
+        TrackState state = entry.track.State();
+        if (state == TrackState::Finished || state == TrackState::Failed) {
+            continue;
+        }
+        if (instanceFilter >= 0 && entry.instance != instanceFilter) {
+            continue;
+        }
+        TrackSnapshot snap;
+        snap.trackId = entry.id;
+        snap.instance = entry.instance;
+        snap.state = state;
+        if (state == TrackState::Waiting) {
+            snap.remainingWaitTicks = entry.wakeTick > now_ ? (entry.wakeTick - now_) : 0;
+        } else if (state == TrackState::SignalWaiting && entry.instance >= 0 &&
+                   entry.instance < static_cast<int>(instances_.size()) && instances_[entry.instance].instance) {
+            const ScriptInfo& script = module_.scripts[instances_[entry.instance].instance->script];
+            int sig = entry.track.WaitSignal();
+            if (sig >= 0 && sig < static_cast<int>(script.signals.size())) {
+                snap.waitSignal = script.signals[sig];
+            }
+        } else if (state == TrackState::HostWaiting) {
+            snap.waitHost = entry.track.WaitHostName();
+        }
+        snap.liveChildren = entry.liveChildren;
+        snap.function = entry.track.TopFunctionName();
+        snap.line = entry.track.TopLine();
+        out.push_back(snap);
+    }
+    return out;
 }
 
 }  // namespace loom

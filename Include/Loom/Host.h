@@ -171,6 +171,9 @@ public:
     const HostEnum* FindEnum(std::string_view name) const;
     const std::vector<HostEnum>& Enums() const { return enums_; }
 
+    std::string ExportManifestJson() const;
+    bool ImportManifestJson(std::string_view json, std::string* error = nullptr);
+
 private:
     template <typename F>
     static HostFunction MakeBinding(std::string name, F function);

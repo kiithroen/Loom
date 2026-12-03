@@ -308,6 +308,9 @@ public:
     const std::vector<std::string>& Logs() const { return logs_; }
     const std::vector<loom::Diagnostic>& RuntimeErrors() const { return runtime_.RuntimeErrors(); }
     const loom::Module* ScriptModule() const { return runtime_.Module(); }
+    const loom::Host& Host() const { return runtime_.Host(); }
+    const loom::Scheduler* ScriptScheduler() const { return runtime_.Scheduler(); }
+    void SetTraceHooks(loom::TraceHooks hooks) { runtime_.SetTraceHooks(std::move(hooks)); }
 
 private:
     enum class IncomingHitResult : uint8_t { Hit, Guarded, Parried, Ignored };

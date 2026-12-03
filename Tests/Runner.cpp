@@ -2590,6 +2590,235 @@ static bool TestGameBossCryptGuardian(std::string& reason) {
     return true;
 }
 
+static bool TestCoreHostManifest(std::string& reason) {
+    loom::Host src;
+    loom::AddStandardLibrary(src);
+    src.Enum("TileKind", {{"Floor", 0}, {"Wall", 1}, {"Spike", 2}});
+    src.Bind("AddNums", [](int64_t a, int64_t b) { return a + b; });
+    src.BindWait("WaitCustom", [](int64_t ticks) -> loom::WaitResult<int64_t> {
+        if (ticks <= 0) return loom::WaitResult<int64_t>::Done(0);
+        return loom::WaitResult<int64_t>::Done(ticks);
+    });
+    src.Property("TickCount", []() -> int64_t { return 42; });
+    src.ObjectProperty("Hp", [](loom::ObjectHandle) -> int64_t { return 10; });
+
+    std::string json = src.ExportManifestJson();
+    loom::Host dst;
+    std::string err;
+    if (!dst.ImportManifestJson(json, &err)) {
+        reason = "ImportManifestJson 실패: " + err;
+        return false;
+    }
+    if (dst.ExportManifestJson() != json) {
+        reason = "매니페스트 라운드트립 JSON이 일치하지 않는다";
+        return false;
+    }
+    if (!dst.ImportManifestJson(json, &err)) {
+        reason = "중복 매니페스트 재임포트 실패: " + err;
+        return false;
+    }
+
+    if (dst.ImportManifestJson("{broken", &err)) {
+        reason = "잘못된 JSON을 거부하지 않았다";
+        return false;
+    }
+    if (dst.ImportManifestJson(R"({"version": 99, "enums": [], "functions": []})", &err)) {
+        reason = "지원하지 않는 버전을 거부하지 않았다";
+        return false;
+    }
+    if (dst.ImportManifestJson(
+            R"({"version": 1, "enums": [], "functions": [{"name": "AddNums", "params": ["string"], "variadic": false, "returns": "int", "waits": false, "property": false, "objectMember": false, "formatParam": -1}]})",
+            &err)) {
+        reason = "시그니처 불일치를 거부하지 않았다";
+        return false;
+    }
+
+    loom::StringPool strings;
+    loom::CompileResult cr = loom::CompileSource(
+        "int Main() { int t = TileKind.Wall; int c = TickCount; return AddNums(t, c); }", strings, dst);
+    if (!cr.module) {
+        reason = "매니페스트로 복원한 Host에서 컴파일 실패";
+        return false;
+    }
+    int mainFn = -1;
+    for (size_t i = 0; i < cr.module->functions.size(); ++i) {
+        if (cr.module->functions[i]->name == "Main") {
+            mainFn = static_cast<int>(i);
+            break;
+        }
+    }
+    if (mainFn < 0) {
+        reason = "Main 함수를 찾을 수 없다";
+        return false;
+    }
+    loom::Scheduler sched(*cr.module, dst, strings);
+    int tid = sched.Spawn(mainFn);
+    sched.Tick();
+    if (sched.At(tid).State() != loom::TrackState::Failed) {
+        reason = "매니페스트 더미 콜백이 실행 시 오류를 내지 않았다";
+        return false;
+    }
+
+    game::World world;
+    loom::Host gameHost;
+    if (!gameHost.ImportManifestJson(world.Host().ExportManifestJson(), &err)) {
+        reason = "game::World 매니페스트 임포트 실패: " + err;
+        return false;
+    }
+    std::vector<fs::path> scriptPaths;
+    for (const auto& entry : fs::directory_iterator(fs::path(LOOM_GAME_DIR) / "Scripts")) {
+        if (entry.is_regular_file() && entry.path().extension() == ".loom") {
+            scriptPaths.push_back(entry.path());
+        }
+    }
+    std::sort(scriptPaths.begin(), scriptPaths.end());
+    std::vector<std::string> contents(scriptPaths.size());
+    std::vector<loom::SourceUnit> units;
+    for (size_t i = 0; i < scriptPaths.size(); ++i) {
+        contents[i] = ReadAll(scriptPaths[i]);
+        units.push_back({scriptPaths[i].filename().string(), contents[i]});
+    }
+    loom::StringPool gameStrings;
+    loom::CompileResult gameCr = loom::CompileUnits(units, gameStrings, gameHost);
+    if (!gameCr.module) {
+        reason = "game::World 매니페스트로 Game/Scripts 컴파일 실패";
+        return false;
+    }
+    return true;
+}
+
+static bool TestCoreTraceAndInspector(std::string& reason) {
+    const char* src = R"(
+script Worker {
+    signal Ready;
+    initial state Idle {
+        enter {
+            track {
+                wait 5;
+            }
+            wait 3;
+            emit Ready;
+            wait Ready;
+        }
+        on Ping {
+            go Active;
+        }
+    }
+    state Active {
+        enter {
+            WaitAsync();
+        }
+    }
+}
+)";
+    loom::Host host;
+    loom::AddStandardLibrary(host);
+    bool asyncDone = false;
+    host.BindWait("WaitAsync", [&]() -> loom::WaitResult<> {
+        return loom::WaitResult<>::Pending([&]() { return asyncDone; });
+    });
+
+    loom::StringPool strings;
+    loom::CompileResult cr = loom::CompileSource(src, strings, host);
+    if (!cr.module) {
+        reason = "컴파일 실패";
+        return false;
+    }
+
+    loom::Scheduler sched(*cr.module, host, strings);
+    std::vector<std::string> events;
+    loom::TraceHooks hooks;
+    hooks.onTransition = [&](int64_t tick, int inst, std::string_view script, std::string_view from,
+                             std::string_view to) {
+        events.push_back(std::string(script) + ":" + std::string(from) + "->" + std::string(to) + "@" +
+                         std::to_string(tick) + "#" + std::to_string(inst));
+    };
+    hooks.onEvent = [&](int64_t tick, int inst, std::string_view ev, bool handled) {
+        events.push_back("ev:" + std::string(ev) + ":" + (handled ? "1" : "0") + "@" + std::to_string(tick) + "#" +
+                         std::to_string(inst));
+    };
+    hooks.onEmit = [&](int64_t tick, int inst, std::string_view sig) {
+        events.push_back("emit:" + std::string(sig) + "@" + std::to_string(tick) + "#" + std::to_string(inst));
+    };
+    sched.SetTraceHooks(std::move(hooks));
+
+    int inst = sched.SpawnScript("Worker");
+    sched.Tick();
+
+    auto snaps = sched.InspectTracks(inst);
+    if (snaps.size() != 2) {
+        reason = "InspectTracks 트랙 수가 2가 아니다";
+        return false;
+    }
+    if (snaps[0].state != loom::TrackState::Joining || snaps[0].liveChildren != 1 || snaps[0].line <= 0 ||
+        snaps[0].function.empty()) {
+        reason = "InspectTracks Joining 스냅샷이 기대와 다르다";
+        return false;
+    }
+    if (snaps[1].state != loom::TrackState::Waiting || snaps[1].remainingWaitTicks != 4) {
+        reason = "InspectTracks 자식 트랙 스냅샷이 기대와 다르다";
+        return false;
+    }
+
+    sched.SendEvent(inst, "Ping", {});
+    sched.Tick();
+    snaps = sched.InspectTracks(inst);
+    if (snaps.size() != 1 || snaps[0].state != loom::TrackState::HostWaiting || snaps[0].waitHost != "WaitAsync") {
+        reason = "InspectTracks HostWaiting 스냅샷이 기대와 다르다";
+        return false;
+    }
+
+    sched.SendEvent(inst, "Ping", {});
+    sched.Tick();
+
+    if (events.size() < 3 || events[0] != "ev:Ping:1@1#0" || events[1] != "Worker:Idle->Active@1#0" ||
+        events[2] != "ev:Ping:0@2#0") {
+        reason = "TraceHooks 이벤트 순서/내용이 기대와 다르다";
+        return false;
+    }
+    asyncDone = true;
+    sched.Tick();
+    return true;
+}
+
+static bool TestCoreTickStats(std::string& reason) {
+    const char* src = R"(
+script Counter {
+    initial state Run {
+        update {
+            string s = "a" + "b";
+        }
+        on Ping {
+            int x = 1 + 2;
+        }
+    }
+}
+)";
+    loom::Host host;
+    loom::AddStandardLibrary(host);
+    loom::StringPool strings;
+    loom::CompileResult cr = loom::CompileSource(src, strings, host);
+    if (!cr.module) {
+        reason = "컴파일 실패";
+        return false;
+    }
+
+    loom::Scheduler sched(*cr.module, host, strings);
+    sched.SetGcThreshold(1);
+    int inst = sched.SpawnScript("Counter");
+    sched.Tick();
+    sched.SendEvent(inst, "Ping", {});
+    sched.Tick();
+
+    const loom::TickStats& stats = sched.LastTickStats();
+    if (stats.tick != 1 || stats.instructionsExecuted <= 0 || stats.activeInstances != 1 ||
+        stats.eventsDispatched != 1 || stats.tickTimeUs < 0) {
+        reason = "TickStats 집계가 기대와 다르다";
+        return false;
+    }
+    return true;
+}
+
 static bool TestGameRunLifecycle(std::string& reason) {
     game::World world;
     std::string err;
@@ -4299,6 +4528,27 @@ script S {
         passed++;
     } else {
         std::printf("FAIL   Game/boss_crypt_guardian (%s)\n", gameReason.c_str());
+        failed++;
+    }
+    if (TestCoreHostManifest(gameReason)) {
+        std::printf("PASS   Core/host_manifest\n");
+        passed++;
+    } else {
+        std::printf("FAIL   Core/host_manifest (%s)\n", gameReason.c_str());
+        failed++;
+    }
+    if (TestCoreTraceAndInspector(gameReason)) {
+        std::printf("PASS   Core/trace_and_inspector\n");
+        passed++;
+    } else {
+        std::printf("FAIL   Core/trace_and_inspector (%s)\n", gameReason.c_str());
+        failed++;
+    }
+    if (TestCoreTickStats(gameReason)) {
+        std::printf("PASS   Core/tick_stats\n");
+        passed++;
+    } else {
+        std::printf("FAIL   Core/tick_stats (%s)\n", gameReason.c_str());
         failed++;
     }
     if (TestGameRunLifecycle(gameReason)) {

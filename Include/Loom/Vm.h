@@ -5,6 +5,7 @@
 #include <optional>
 #include <span>
 #include <string>
+#include <string_view>
 #include <vector>
 
 #include "Loom/Diagnostic.h"
@@ -44,6 +45,8 @@ struct TrackOwner {
     const int* state = nullptr;            // 인스턴스의 현재 상태 번호(Op::IsState)
     int instance = -1;                     // 인스턴스 번호. 호스트 함수에 HostCall::self 로 넘긴다
     ObjectHandle handle;                   // 인스턴스 핸들(세대 번호 포함). self 와 HostCall::selfHandle 에 넘긴다
+    void (*onEmit)(void* user, int instance, int signal) = nullptr;
+    void* traceUser = nullptr;
 };
 
 // 멈출 수 없는 핸들러를 도는 트랙이면 무엇인가. 컴파일러가 update·exit 에서 멈추는 것(exit 는 go 도)을 함수를 거치는 것까지 막으므로,
@@ -87,7 +90,14 @@ public:
     int SpawnFunction() const { return spawnFunction_; }  // Spawning 일 때 띄울 트랙 블록의 함수 번호
     int GoTarget() const { return goTarget_; }            // Going 일 때 갈 상태 번호
     int WaitSignal() const { return waitSignal_; }        // SignalWaiting 일 때 기다리는 시그널 번호
+    std::string_view WaitHostName() const { return hostWaitName_; }
+    std::string_view TopFunctionName() const;
+    int TopLine() const;
     const TrackOwner& Owner() const { return owner_; }
+    void SetEmitHook(void (*fn)(void*, int, int), void* user) {
+        owner_.onEmit = fn;
+        owner_.traceUser = user;
+    }
     std::span<const Value> Captured() const;               // Spawning 일 때 넘길 바깥 변수(지금 프레임의 r0..)
 
     // HostWaiting 일 때 호스트 함수가 끝났는지 묻는다. 끝났으면 돌려준 값을 호출의 결과 칸에 넣고 true 를 돌려준다(그러면 이어 돌 수 있다)
@@ -163,6 +173,7 @@ private:
     int64_t budget_ = kDefaultInstructionBudget;
     HostWait hostWait_;          // HostWaiting 일 때 끝났는지 묻는 함수
     HostCancel hostCancel_;      // 끝나기 전에 끊길 때 알리는 함수(선택 사항)
+    std::string hostWaitName_;   // HostWaiting 일 때 기다리는 호스트 함수 이름
     size_t hostResultSlot_ = 0;  // 그 호출의 결과를 넣을 값 스택 칸(CALLHOST 의 R[A])
     Value result_;
     Diagnostic error_;
