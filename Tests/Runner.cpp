@@ -3695,6 +3695,243 @@ script Bot {
         return true;
     };
 
+    // 번호는 범위 안이지만 함수 종류·스크립트·멈출 수 없는 자리가 맞지 않는 모듈을 역직렬화 검증이 거부하는지 본다.
+    // 사례마다 정상 모듈의 사본 하나를 고쳐 직렬화하고, 그 검사의 오류 메시지로 거부하는지 확인한다
+    auto TestBytecodeValidation = [](std::string& reason) -> bool {
+        loom::Host host;
+        loom::AddStandardLibrary(host);
+        host.Bind("Record", [](std::string_view) {});
+        const int waitBeat = host.BindWait("WaitBeat", []() -> loom::WaitResult<> { return loom::WaitResult<>::Done(); });
+        const int waitTurn =
+            host.ObjectBindWait("WaitTurn", [](loom::ObjectHandle) -> loom::WaitResult<> { return loom::WaitResult<>::Done(); });
+
+        const char* source = R"(
+void Deep() {
+    Mid();
+}
+void Mid() {
+    Nap();
+}
+void Nap() {
+    wait 1;
+}
+int Twice(int x) {
+    return x * 2;
+}
+
+script Bot {
+    int hp = 3;
+    signal Ready;
+    void Hurt() {
+        hp -= 1;
+    }
+    void Leave() {
+        go Done;
+    }
+    on Hit(int damage) {
+        hp -= damage;
+    }
+    update {
+        if (hp <= 0 && state != Done) {
+            go Done;
+        }
+    }
+    initial state Idle {
+        enter {
+            defer Record("defer");
+            track {
+                wait 1;
+                Record("track");
+            }
+            watch (hp <= 0) {
+                Nap();
+            } else {
+                Record("cut");
+            }
+            emit Ready;
+            Hurt();
+        }
+        exit {
+            Record("exit");
+        }
+    }
+    state Done {
+        enter {
+            Record("done");
+        }
+    }
+}
+
+script Other {
+    int a = 1;
+    int b = 2;
+    initial state Only {
+        enter {
+            Record("other");
+        }
+    }
+}
+
+defer Record("main defer");
+track {
+    wait 1;
+}
+watch (false) {
+    wait 1;
+}
+Record(ToString(Twice(2)));
+)";
+        loom::StringPool strings;
+        loom::CompileResult compiled = loom::CompileSource(source, strings, host);
+        if (!compiled.module) {
+            reason = "검증 테스트 컴파일 실패";
+            return false;
+        }
+        const std::vector<uint8_t> bytes = loom::SerializeModule(*compiled.module, strings);
+        loom::DeserializeResult original = loom::DeserializeModule(bytes, strings);
+        if (!original.Ok()) {
+            reason = "정상 모듈을 거부했다: " + original.error;
+            return false;
+        }
+
+        const loom::Module& m = *original.module;
+        auto find = [&m](auto pred) {
+            for (size_t f = 0; f < m.functions.size(); f++) {
+                if (pred(*m.functions[f])) {
+                    return static_cast<int>(f);
+                }
+            }
+            return -1;
+        };
+        auto named = [&](std::string_view name) { return find([name](const loom::Proto& p) { return p.name == name; }); };
+        auto ofKind = [&](loom::ProtoKind kind, int script) {
+            return find([kind, script](const loom::Proto& p) { return p.kind == kind && p.script == script; });
+        };
+        const int bot = m.FindScript("Bot");
+        const int other = m.FindScript("Other");
+        const int done = bot < 0 ? -1 : m.scripts[bot].FindState("Done");
+        const int deep = named("Deep");
+        const int nap = named("Nap");
+        const int twice = named("Twice");
+        const int hurt = named("Bot.Hurt");
+        const int leave = named("Bot.Leave");
+        const int updateHandler = named("Bot.update");
+        const int exitHandler = named("Bot.Idle.exit");
+        const int doneEnter = named("Bot.Done.enter");
+        const int mainTrack = ofKind(loom::ProtoKind::Track, -1);
+        const int botTrack = ofKind(loom::ProtoKind::Track, bot);
+        const int botCondition = ofKind(loom::ProtoKind::Condition, bot);
+        const int botDefer = ofKind(loom::ProtoKind::Defer, bot);
+        for (int index : {bot, other, done, deep, nap, twice, hurt, leave, updateHandler, exitHandler, doneEnter, mainTrack, botTrack,
+                          botCondition, botDefer, waitBeat, waitTurn}) {
+            if (index < 0) {
+                reason = "검증 테스트의 함수·스크립트를 찾지 못했다";
+                return false;
+            }
+        }
+
+        // 함수에서 처음 나오는 op 명령(CALLHOSTV 의 인자 수 워드는 건너뛴다)
+        auto findOp = [](loom::Proto& p, loom::Op op) -> loom::Instruction& {
+            static loom::Instruction none = 0;
+            for (size_t pc = 0; pc < p.code.size(); pc++) {
+                loom::Op at = loom::GetOp(p.code[pc]);
+                if (at == op) {
+                    return p.code[pc];
+                }
+                if (at == loom::Op::CallHostV) {
+                    pc++;
+                }
+            }
+            return none;
+        };
+        auto retarget = [&](loom::Proto& p, loom::Op op, int bx) {
+            loom::Instruction& i = findOp(p, op);
+            i = loom::EncodeABx(op, loom::GetA(i), bx);
+        };
+        // 맨 앞에 명령 하나를 넣는다. 점프 거리는 상대라 그대로 맞는다
+        auto prepend = [](loom::Proto& p, loom::Instruction i) {
+            p.code.insert(p.code.begin(), i);
+            p.positions.insert(p.positions.begin(), p.positions[0]);
+        };
+
+        std::vector<std::string> misses;
+        auto expectRejected = [&](const char* what, std::string_view needle, auto mutate) {
+            loom::DeserializeResult copy = loom::DeserializeModule(bytes, strings);
+            mutate(*copy.module);
+            std::vector<uint8_t> broken = loom::SerializeModule(*copy.module, strings);
+            loom::DeserializeResult result = loom::DeserializeModule(broken, strings);
+            if (result.Ok()) {
+                misses.push_back(std::format("{}: 거부하지 않았다", what));
+            } else if (result.error.find(needle) == std::string::npos) {
+                misses.push_back(std::format("{}: 다른 까닭으로 거부했다({})", what, result.error));
+            }
+        };
+        using loom::EncodeABC;
+        using loom::EncodeABx;
+        using loom::Op;
+        using loom::ProtoKind;
+
+        // 불리는 함수의 종류
+        expectRejected("CALL 이 트랙 블록을 부른다", "함수 종류",
+                       [&](loom::Module& c) { retarget(*c.functions[0], Op::Call, mainTrack); });
+        expectRejected("TRACK 이 일반 함수를 띄운다", "함수 종류",
+                       [&](loom::Module& c) { retarget(*c.functions[0], Op::Track, twice); });
+        expectRejected("WATCH 가 일반 함수를 조건으로 건다", "함수 종류",
+                       [&](loom::Module& c) { retarget(*c.functions[0], Op::Watch, twice); });
+        expectRejected("DEFER 가 일반 함수를 건다", "함수 종류",
+                       [&](loom::Module& c) { retarget(*c.functions[0], Op::Defer, twice); });
+
+        // 스크립트 일치
+        expectRejected("main 이 스크립트의 함수를 부른다", "다른 스크립트의 함수",
+                       [&](loom::Module& c) { retarget(*c.functions[0], Op::Call, hurt); });
+        expectRejected("다른 스크립트의 트랙 블록을 띄운다", "다른 스크립트의 함수",
+                       [&](loom::Module& c) { c.functions[botTrack]->script = other; });
+        expectRejected("다른 스크립트의 watch 조건을 건다", "다른 스크립트의 함수",
+                       [&](loom::Module& c) { c.functions[botCondition]->script = other; });
+        expectRejected("다른 스크립트의 defer 본문을 건다", "다른 스크립트의 함수",
+                       [&](loom::Module& c) { c.functions[botDefer]->script = other; });
+
+        // 상태의 핸들러와 main
+        expectRejected("다른 스크립트의 핸들러를 가리키는 상태", "핸들러가 아닌",
+                       [&](loom::Module& c) { c.scripts[other].states[0].enter = doneEnter; });
+        expectRejected("일반 함수를 가리키는 상태", "핸들러가 아닌",
+                       [&](loom::Module& c) { c.scripts[bot].states[done].enter = nap; });
+        expectRejected("이벤트와 인자 수가 다른 on 핸들러", "인자 수",
+                       [&](loom::Module& c) { c.scripts[bot].events[0].params.push_back(loom::ValueType::Int); });
+        expectRejected("스크립트에 속한 main", "main", [&](loom::Module& c) { c.functions[0]->script = bot; });
+        expectRejected("핸들러 종류인 main", "main", [&](loom::Module& c) { c.functions[0]->kind = ProtoKind::Handler; });
+
+        // 멈출 수 없는 자리
+        expectRejected("update 의 WAIT", "멈출 수 없는 자리(update)",
+                       [&](loom::Module& c) { prepend(*c.functions[updateHandler], EncodeABC(Op::Wait, 0, 0, 0)); });
+        expectRejected("exit 의 JOIN", "멈출 수 없는 자리(exit)",
+                       [&](loom::Module& c) { prepend(*c.functions[exitHandler], EncodeABC(Op::Join, 0, 0, 0)); });
+        expectRejected("exit 의 GO", "go 할 수 없는 자리(exit)",
+                       [&](loom::Module& c) { prepend(*c.functions[exitHandler], EncodeABx(Op::Go, 0, done)); });
+        expectRejected("watch 조건의 TRACK", "멈출 수 없는 자리(watch 조건)",
+                       [&](loom::Module& c) { prepend(*c.functions[botCondition], EncodeABx(Op::Track, 0, botTrack)); });
+        expectRejected("defer 의 WAITS", "멈출 수 없는 자리(defer)",
+                       [&](loom::Module& c) { prepend(*c.functions[botDefer], EncodeABx(Op::WaitSignal, 0, 0)); });
+        expectRejected("defer 의 GO", "go 할 수 없는 자리(defer)",
+                       [&](loom::Module& c) { prepend(*c.functions[botDefer], EncodeABx(Op::Go, 0, done)); });
+        expectRejected("update 가 멈추는 함수를 부른다", "Deep → Mid → Nap → WAIT",
+                       [&](loom::Module& c) { prepend(*c.functions[updateHandler], EncodeABx(Op::Call, 0, deep)); });
+        expectRejected("exit 가 go 하는 함수를 부른다", "Bot.Leave → GO",
+                       [&](loom::Module& c) { prepend(*c.functions[exitHandler], EncodeABx(Op::Call, 0, leave)); });
+        expectRejected("update 의 멈추는 호스트 함수", "WaitBeat",
+                       [&](loom::Module& c) { prepend(*c.functions[updateHandler], EncodeABx(Op::CallHost, 0, waitBeat)); });
+        expectRejected("exit 의 멈추는 object 호스트 함수", "object.WaitTurn",
+                       [&](loom::Module& c) { prepend(*c.functions[exitHandler], EncodeABx(Op::CallHost, 0, waitTurn)); });
+
+        if (!misses.empty()) {
+            for (const std::string& miss : misses) {
+                reason += (reason.empty() ? "" : "; ") + miss;
+            }
+            return false;
+        }
+        return true;
+    };
+
     auto TestHostTypeTraits = [](std::string& reason) -> bool {
         loom::Host host;
         host.Bind("AddCustomVec", [](CustomVec3 a, CustomVec3 b) -> CustomVec3 {
@@ -3811,6 +4048,14 @@ script S {
         passed++;
     } else {
         std::printf("FAIL   Api/bytecode_serialization (%s)\n", apiReason.c_str());
+        failed++;
+    }
+    std::string validationReason;
+    if (TestBytecodeValidation(validationReason)) {
+        std::printf("PASS   Api/bytecode_validation\n");
+        passed++;
+    } else {
+        std::printf("FAIL   Api/bytecode_validation (%s)\n", validationReason.c_str());
         failed++;
     }
     if (TestHostTypeTraits(apiReason)) {

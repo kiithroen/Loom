@@ -335,8 +335,10 @@ bool HandlerInRange(int handler, const Module& m) {
     return handler >= -1 && handler < static_cast<int>(m.functions.size());
 }
 
-// allowIgnore 는 상태에만 참이다. 모든 상태에 붙는 칸(ScriptInfo::any)은 ignore 를 가질 수 없다
-std::optional<std::string> ValidateState(const StateInfo& state, const ScriptInfo& script, const Module& m, bool allowIgnore) {
+// 상태의 핸들러 칸은 그 스크립트의 핸들러 함수를 가리켜야 한다. 스케줄러는 핸들러를 그 스크립트의 인스턴스 필드로 돌리고,
+// on 핸들러에는 이벤트의 인자를 r0 부터 넣는다. allowIgnore 는 상태에만 참이다. 모든 상태에 붙는 칸(ScriptInfo::any)은 ignore 를 가질 수 없다
+std::optional<std::string> ValidateState(const StateInfo& state, int scriptIndex, const Module& m, bool allowIgnore) {
+    const ScriptInfo& script = m.scripts[scriptIndex];
     if (!HandlerInRange(state.enter, m) || !HandlerInRange(state.exit, m) || !HandlerInRange(state.update, m)) {
         return std::format("{} 스크립트의 {} 상태가 없는 핸들러를 가리킨다", script.name, state.name);
     }
@@ -348,10 +350,46 @@ std::optional<std::string> ValidateState(const StateInfo& state, const ScriptInf
             return std::format("{} 스크립트의 {} 상태가 없는 이벤트 핸들러를 가리킨다", script.name, state.name);
         }
     }
+    auto check = [&](int handler, size_t params) -> std::optional<std::string> {
+        if (handler < 0) {
+            return std::nullopt;
+        }
+        const Proto& fn = *m.functions[handler];
+        if (fn.kind != ProtoKind::Handler || fn.script != scriptIndex) {
+            return std::format("{} 스크립트의 {} 상태가 그 스크립트의 핸들러가 아닌 {} 함수를 가리킨다", script.name,
+                               state.name, fn.name);
+        }
+        if (fn.numParams != static_cast<int>(params)) {
+            return std::format("{} 스크립트의 {} 상태의 {} 핸들러가 받는 인자 수가 맞지 않는다", script.name,
+                               state.name, fn.name);
+        }
+        return std::nullopt;
+    };
+    for (int handler : {state.enter, state.exit, state.update}) {
+        if (auto error = check(handler, 0)) {
+            return error;
+        }
+    }
+    for (size_t e = 0; e < state.on.size(); e++) {
+        if (auto error = check(state.on[e], script.events[e].params.size())) {
+            return error;
+        }
+    }
     return std::nullopt;
 }
 
-// 함수 하나의 명령이 가리키는 레지스터·상수·함수·필드·상태·시그널·배열 번호와 점프 대상이 범위 안인지 본다.
+// 멈출 수 있는 호스트 함수는 이름이 Wait 로 시작한다(Host::Add 가 지킨다). object 멤버의 이름은 앞에 "object." 가 붙는다.
+// 돌리는 호스트의 이름 목록이 모듈의 것과 같은지는 CheckHost 가 보므로 이름만으로 안다
+bool HostWaits(std::string_view name) {
+    constexpr std::string_view kObjectPrefix = "object.";
+    if (name.starts_with(kObjectPrefix)) {
+        name.remove_prefix(kObjectPrefix.size());
+    }
+    return name.starts_with("Wait");
+}
+
+// 함수 하나의 명령이 가리키는 레지스터·상수·함수·필드·상태·시그널·배열 번호와 점프 대상이 범위 안인지,
+// CALL·TRACK·WATCH·DEFER 가 부르는 함수의 종류와 스크립트가 맞는지 본다.
 // VM 은 컴파일러가 만든 코드를 믿고 검사 없이 돌리므로, 바이트코드에서 읽은 함수는 여기서 걸러 낸다
 std::optional<std::string> ValidateFunction(const Proto& fn, const Module& m) {
     const int regs = fn.maxRegisters;
@@ -376,6 +414,9 @@ std::optional<std::string> ValidateFunction(const Proto& fn, const Module& m) {
     auto function = [&](int index) -> const Proto* {
         return index < static_cast<int>(m.functions.size()) ? m.functions[index].get() : nullptr;
     };
+    // 불린 함수는 부른 트랙의 인스턴스에서 돈다. 스크립트 밖의 함수(-1)는 필드·상태·시그널을 쓰지 못하니 어디서든 불러도 되고,
+    // 스크립트의 함수는 같은 스크립트에서만 불러야 그 필드·상태·시그널 번호가 인스턴스와 맞는다
+    auto sameScript = [&](const Proto& callee) { return callee.script < 0 || callee.script == fn.script; };
 
     for (int pc = 0; pc < codeSize; pc++) {
         Instruction i = fn.code[pc];
@@ -430,18 +471,24 @@ std::optional<std::string> ValidateFunction(const Proto& fn, const Module& m) {
             case Op::Call: {
                 const Proto* callee = function(bx);
                 if (!callee) return bad(pc, "함수 번호");
+                if (callee->kind != ProtoKind::Function) return bad(pc, "함수 종류");
+                if (!sameScript(*callee)) return bad(pc, "다른 스크립트의 함수");
                 if (!reg(a) || a + callee->numParams > regs) return bad(pc, "레지스터");
                 break;
             }
             case Op::Track: {
                 const Proto* callee = function(bx);
                 if (!callee) return bad(pc, "함수 번호");
+                if (callee->kind != ProtoKind::Track) return bad(pc, "함수 종류");
+                if (!sameScript(*callee)) return bad(pc, "다른 스크립트의 함수");
                 if (a > regs || a > callee->maxRegisters) return bad(pc, "넘기는 변수 수");
                 break;
             }
             case Op::Watch: {
                 const Proto* condition = function(bx);
                 if (!condition) return bad(pc, "함수 번호");
+                if (condition->kind != ProtoKind::Condition) return bad(pc, "함수 종류");
+                if (!sameScript(*condition)) return bad(pc, "다른 스크립트의 함수");
                 if (a > regs || a > condition->maxRegisters) return bad(pc, "넘기는 변수 수");
                 if (pc + 1 >= codeSize || GetOp(fn.code[pc + 1]) != Op::Jmp ||
                     !jumpOk(pc + 1, GetSBx(fn.code[pc + 1]))) {
@@ -451,7 +498,9 @@ std::optional<std::string> ValidateFunction(const Proto& fn, const Module& m) {
             }
             case Op::Defer: {
                 const Proto* body = function(bx);
-                if (!body || body->kind != ProtoKind::Defer) return bad(pc, "함수 번호");
+                if (!body) return bad(pc, "함수 번호");
+                if (body->kind != ProtoKind::Defer) return bad(pc, "함수 종류");
+                if (!sameScript(*body)) return bad(pc, "다른 스크립트의 함수");
                 if (a > regs || a > body->maxRegisters) return bad(pc, "넘기는 변수 수");
                 break;
             }
@@ -501,10 +550,125 @@ std::optional<std::string> ValidateFunction(const Proto& fn, const Module& m) {
     return std::nullopt;
 }
 
+// 함수마다 멈출 수 있는지(WAIT·WAITS·TRACK·JOIN·멈추는 호스트 함수)와 go 할 수 있는지를 CALL 을 따라 전이적으로 정하고,
+// 멈출 수 없는 자리(update·exit 핸들러, watch 조건, defer 본문)의 함수가 그렇지 않은지 본다. exit·조건·defer 는 go 도 할 수 없다.
+// 컴파일러의 InferEffects 와 같은 규칙이고, VM 은 그 자리에서 멈추거나 go 하면 컴파일러의 버그로 보고 assert 로 멈춘다.
+// ValidateFunction 을 모두 통과한 뒤에 부른다(CALL 의 함수 번호가 범위 안이다)
+std::optional<std::string> ValidateEffects(const Module& m) {
+    const size_t count = m.functions.size();
+    struct Effect {
+        bool may = false;
+        int via = -1;           // 부른 함수 때문에 그렇다면 그 함수. 직접 그렇다면 -1
+        std::string_view what;  // 직접 그렇게 만든 명령 이름이나 호스트 함수 이름
+    };
+    std::vector<Effect> waits(count);
+    std::vector<Effect> goes(count);
+    std::vector<std::vector<int>> calls(count);
+    for (size_t f = 0; f < count; f++) {
+        const Proto& fn = *m.functions[f];
+        for (size_t pc = 0; pc < fn.code.size(); pc++) {
+            Op op = GetOp(fn.code[pc]);
+            int bx = GetBx(fn.code[pc]);
+            std::string_view what;
+            switch (op) {
+                case Op::Wait:
+                case Op::WaitSignal:
+                case Op::Track:
+                case Op::Join: what = OpName(op); break;
+                case Op::CallHost:
+                case Op::CallHostV:
+                    if (HostWaits(m.hostNames[bx])) {
+                        what = m.hostNames[bx];
+                    }
+                    break;
+                case Op::Go:
+                    if (!goes[f].may) {
+                        goes[f] = {true, -1, OpName(op)};
+                    }
+                    break;
+                case Op::Call: calls[f].push_back(bx); break;
+                default: break;
+            }
+            if (!what.empty() && !waits[f].may) {
+                waits[f] = {true, -1, what};
+            }
+            if (op == Op::CallHostV) {
+                pc++;  // 다음 워드는 인자 수다
+            }
+        }
+    }
+    // 성질은 거짓에서 참으로만 바뀌므로 함수 수만큼 돌기 전에 끝난다. 이미 그런 함수만 via 로 적으니 까닭의 길은 돌지 않는다
+    for (bool changed = true; changed;) {
+        changed = false;
+        for (size_t f = 0; f < count; f++) {
+            for (int callee : calls[f]) {
+                if (!waits[f].may && waits[callee].may) {
+                    waits[f] = {true, callee, {}};
+                    changed = true;
+                }
+                if (!goes[f].may && goes[callee].may) {
+                    goes[f] = {true, callee, {}};
+                    changed = true;
+                }
+            }
+        }
+    }
+    auto path = [&](const std::vector<Effect>& effects, size_t f) {
+        std::string out;
+        for (int at = effects[f].via; at >= 0; at = effects[at].via) {
+            out += m.functions[at]->name + " → ";
+            f = static_cast<size_t>(at);
+        }
+        return out + std::string(effects[f].what);
+    };
+
+    // 멈출 수 없는 자리와 그 이름. go 도 할 수 없는 자리는 noGo
+    std::vector<std::string_view> noWait(count);
+    std::vector<bool> noGo(count, false);
+    for (size_t f = 0; f < count; f++) {
+        if (m.functions[f]->kind == ProtoKind::Condition) {
+            noWait[f] = "watch 조건";
+            noGo[f] = true;
+        } else if (m.functions[f]->kind == ProtoKind::Defer) {
+            noWait[f] = "defer";
+            noGo[f] = true;
+        }
+    }
+    for (const ScriptInfo& script : m.scripts) {
+        auto mark = [&](const StateInfo& state) {
+            if (state.update >= 0) {
+                noWait[state.update] = "update";
+            }
+            if (state.exit >= 0) {
+                noWait[state.exit] = "exit";
+                noGo[state.exit] = true;
+            }
+        };
+        for (const StateInfo& state : script.states) {
+            mark(state);
+        }
+        mark(script.any);
+    }
+    for (size_t f = 0; f < count; f++) {
+        const std::string& name = m.functions[f]->name;
+        if (!noWait[f].empty() && waits[f].may) {
+            return std::format("{} 함수는 멈출 수 없는 자리({})인데 멈출 수 있다: {}", name, noWait[f], path(waits, f));
+        }
+        if (noGo[f] && goes[f].may) {
+            return std::format("{} 함수는 go 할 수 없는 자리({})인데 go 할 수 있다: {}", name, noWait[f], path(goes, f));
+        }
+    }
+    return std::nullopt;
+}
+
 // 읽은 모듈의 번호들이 서로 맞는지 본다. 틀리면 그 이유
 std::optional<std::string> ValidateModule(const Module& m) {
     if (m.functions.empty()) {
         return "함수가 하나도 없다(main 이 있어야 한다)";
+    }
+    // 호스트는 0 번 함수를 인스턴스 없이 띄운다(Scheduler::Spawn)
+    if (m.functions[0]->kind != ProtoKind::Function || m.functions[0]->script != -1) {
+        return "0 번 함수(main)가 스크립트 밖의 일반 함수가 아니다";
     }
     for (const auto& fn : m.functions) {
         if (fn->numParams < 0 || fn->maxRegisters < fn->numParams || fn->maxRegisters > kMaxRegisters) {
@@ -519,7 +683,8 @@ std::optional<std::string> ValidateModule(const Module& m) {
             }
         }
     }
-    for (const ScriptInfo& script : m.scripts) {
+    for (int s = 0; s < static_cast<int>(m.scripts.size()); s++) {
+        const ScriptInfo& script = m.scripts[s];
         if (script.initial < -1 || script.initial >= static_cast<int>(script.states.size()) ||
             (script.initial < 0 && !script.states.empty())) {
             return std::format("{} 스크립트의 처음 상태가 잘못되었다", script.name);
@@ -530,11 +695,11 @@ std::optional<std::string> ValidateModule(const Module& m) {
             }
         }
         for (const StateInfo& state : script.states) {
-            if (auto error = ValidateState(state, script, m, true)) {
+            if (auto error = ValidateState(state, s, m, true)) {
                 return error;
             }
         }
-        if (auto error = ValidateState(script.any, script, m, false)) {
+        if (auto error = ValidateState(script.any, s, m, false)) {
             return error;
         }
     }
@@ -543,7 +708,7 @@ std::optional<std::string> ValidateModule(const Module& m) {
             return error;
         }
     }
-    return std::nullopt;
+    return ValidateEffects(m);
 }
 
 }  // namespace

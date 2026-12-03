@@ -1,7 +1,7 @@
 # 바이트코드 직렬화
 
 코드: [`Include/Loom/Serializer.h`](../Include/Loom/Serializer.h), [`Source/Loom/Serializer.cpp`](../Source/Loom/Serializer.cpp).
-테스트: `Tests/Runner.cpp`(`Api/bytecode_serialization`).
+테스트: `Tests/Runner.cpp`(`Api/bytecode_serialization`, 검증 규칙마다 고친 모듈을 거부하는지 보는 `Api/bytecode_validation`).
 
 ## API
 
@@ -26,8 +26,13 @@
 손상된 입력에는 예외 없이 `DeserializeResult::Ok() == false` 와 오류 메시지를 돌려준다. VM 은 명령을 검사 없이 돌리므로 읽기는 두 단계로 막는다.
 
 - **읽는 동안**: 개수 필드는 항목 하나의 최소 바이트 수와 곱해 남은 바이트를 넘으면 거부한다(손상된 개수로 큰 메모리를 잡지 않는다). 열거형 값과 문자열 테이블 번호의 범위를 본다
-- **다 읽은 뒤**(`ValidateModule`): 명령마다 레지스터(`maxRegisters` 미만)·상수·함수·호스트 함수·필드·상태·시그널·상수 배열 번호와 점프 대상, `CALL` 인자 창, `CALLHOSTV` 인자 수 워드, `WATCH` 뒤 `JMP`, `DEFER` 의 함수가 defer 본문인지와 넘길 변수 수를 본다. 함수는 `RETURN` 으로 끝나야 한다. 상태의 핸들러 번호, 이벤트 핸들러 수, 처음 상태, 필드 초기값 타입도 본다
+- **다 읽은 뒤**(`ValidateModule`):
+  - **번호**: 명령마다 레지스터(`maxRegisters` 미만)·상수·함수·호스트 함수·필드·상태·시그널·상수 배열 번호와 점프 대상, `CALL` 인자 창, `CALLHOSTV` 인자 수 워드, `WATCH` 뒤 `JMP`, `TRACK`·`WATCH`·`DEFER` 가 넘길 변수 수를 본다. 함수는 `RETURN` 으로 끝나야 한다. 상태의 핸들러 번호, 이벤트 핸들러 수, 처음 상태, 필드 초기값 타입도 본다
+  - **함수 종류**: 0 번 함수(main)는 스크립트 밖(`script` 가 -1)의 `Function` 이다. `CALL` 은 `Function`, `TRACK` 은 `Track`, `WATCH` 는 `Condition`, `DEFER` 는 `Defer` 를 부른다. 상태의 핸들러 칸은 그 스크립트의 `Handler` 를 가리키고, 그 핸들러가 받는 인자 수는 `enter`·`exit`·`update` 면 0, `on` 이면 그 이벤트의 인자 수다
+  - **스크립트 일치**: `CALL`·`TRACK`·`WATCH`·`DEFER` 로 부르는 함수의 `script` 는 -1 이거나 부르는 함수의 것과 같다. 불린 함수는 부른 트랙의 인스턴스에서 돌기 때문이다. 스크립트 밖의 함수는 `GETF`·`SETF`·`GO`·`ISSTATE`·`EMIT`·`WAITS` 를 쓸 수 없다
+  - **멈출 수 없는 자리**: 함수마다 멈출 수 있는지(`WAIT`·`WAITS`·`TRACK`·`JOIN`·멈추는 호스트 함수)와 `go` 할 수 있는지(`GO`)를 `CALL` 을 따라 전이적으로 정한다(컴파일러의 `InferEffects` 와 같은 규칙). `update` 핸들러는 멈출 수 없고, `exit` 핸들러·`Condition`·`Defer` 는 멈출 수도 `go` 할 수도 없다. 오류는 까닭의 길(`Deep → Mid → Nap → WAIT`)을 보인다.
+    멈추는 호스트 함수는 이름이 `Wait`(object 멤버는 `object.Wait`)로 시작하는 것으로 안다. `Host::Add` 가 이름과 `waits` 표시를 맞추고, `CheckHost` 가 돌리는 호스트의 이름 목록이 모듈의 것과 같은지 보기 때문이다
 
-호스트 함수의 인자 수는 모듈만으로는 알 수 없어 보지 않는다(`Scheduler::Create` 의 `CheckHost` 가 호스트 이름 목록이 같은지만 본다).
+호스트 함수의 인자 수는 모듈만으로는 알 수 없어 여기서 보지 않는다. `Scheduler::Create` 의 `CheckHost` 가 호스트 이름 목록이 같은지와 `CALLHOST` 의 인자 레지스터가 범위 안인지 본다.
 
 골든 테스트의 `Compiler(바이트코드)`·`Vm(바이트코드)`·`Tracks(바이트코드)` 묶음이 컴파일한 모든 모듈을 직렬화했다가 다시 읽어 같은 기대 파일과 견준다.
