@@ -10,7 +10,7 @@
 #include <vector>
 
 #include "Dungeon.h"
-#include "Framework/ScriptRuntime.h"
+#include "Loom/ScriptRuntime.h"
 #include "GameData.h"
 #include "Loom/Diagnostic.h"
 #include "Loom/StdLib.h"
@@ -426,7 +426,7 @@ private:
     bool CollidesCircleWithMap(float cx, float cy, float radius, bool blockDoors = false) const;
     void EmitSfx(SfxId sfx);
 
-    framework::ScriptRuntime runtime_;
+    loom::ScriptRuntime runtime_;
     std::shared_ptr<loom::StandardRandom> random_;
     GameData data_ = GameData::BuiltinDefaults();
     std::string gameModeScript_ = "StandardMode";

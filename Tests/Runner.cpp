@@ -18,7 +18,7 @@
 
 #include "Framework/FixedLoop.h"
 #include "Framework/Input.h"
-#include "Framework/ScriptRuntime.h"
+#include "Loom/ScriptRuntime.h"
 #include "Loom/Compiler.h"
 #include "Loom/CompilerInternal.h"
 #include "Loom/Debug.h"
@@ -590,7 +590,7 @@ script Probe {
 )";
     std::vector<std::string> logs;
     host.Bind("Log", [&](std::string_view msg) { logs.emplace_back(msg); });
-    framework::ScriptRuntime rt;
+    loom::ScriptRuntime rt;
     rt.Host() = host;
     if (!rt.LoadSource(source, err)) {
         reason = "호스트 enum 사용 스크립트 컴파일 실패: " + err;
@@ -4324,7 +4324,7 @@ bool TestFrameworkRuntime(std::string& reason) {
         return false;
     }
 
-    framework::ScriptRuntime rt;
+    loom::ScriptRuntime rt;
     loom::AddStandardLibrary(rt.Host());
     int ticks = 0;
     rt.Host().Bind("StepMark", [&ticks]() { ticks++; });
@@ -4367,7 +4367,7 @@ bool TestFrameworkRuntime(std::string& reason) {
     }
 
     // 리로드·스케줄러 재생성은 옛 스케줄러에서 멈춘 호스트 함수의 onCancel 을 부른다
-    framework::ScriptRuntime waitRt;
+    loom::ScriptRuntime waitRt;
     int cancelled = 0;
     waitRt.Host().BindWait("WaitForever", [&cancelled]() -> loom::WaitResult<> {
         return loom::WaitResult<>::Pending([]() { return false; }, [&cancelled]() { cancelled++; });

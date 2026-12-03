@@ -1,4 +1,4 @@
-#include "Framework/ScriptRuntime.h"
+#include "Loom/ScriptRuntime.h"
 
 #include <algorithm>
 #include <format>
@@ -7,7 +7,7 @@
 
 #include "Loom/Serializer.h"
 
-namespace framework {
+namespace loom {
 
 std::string ScriptRuntime::FormatDiagnostics(const std::vector<loom::Diagnostic>& diagnostics) {
     if (diagnostics.empty()) {
@@ -156,4 +156,4 @@ void ScriptRuntime::Tick() {
     }
 }
 
-}  // namespace framework
+}  // namespace loom

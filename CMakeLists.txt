@@ -73,12 +73,19 @@ endif()
 
 if(LOOM_BUILD_GAME OR LOOM_BUILD_TESTS)
     # 2계층: 헤드리스 공통 런타임
-    add_library(loom_runtime STATIC Source/Framework/ScriptRuntime.cpp)
+    add_library(loom_runtime STATIC Source/Loom/ScriptRuntime.cpp)
     target_include_directories(loom_runtime PUBLIC Include)
     target_link_libraries(loom_runtime PUBLIC loom_core PRIVATE loom_project_options)
 
     # 헤드리스 게임 시뮬레이션. raylib 창과 테스트 러너가 같이 쓴다
-    add_library(loom_game_sim STATIC Game/Dungeon.cpp Game/GameData.cpp Game/World.cpp)
+    add_library(loom_game_sim STATIC
+        Game/Dungeon.cpp
+        Game/GameData.cpp
+        Game/World.cpp
+        Game/WorldHost.cpp
+        Game/WorldCombat.cpp
+        Game/WorldPhysics.cpp
+    )
     target_include_directories(loom_game_sim PUBLIC Game)
     target_link_libraries(loom_game_sim PUBLIC loom_runtime PRIVATE loom_project_options)
 endif()
@@ -100,19 +107,19 @@ if(LOOM_BUILD_GAME)
     )
     FetchContent_MakeAvailable(raylib)
 
-    # 2계층: raylib 플랫폼 셸
-    add_library(loom_platform STATIC Source/Framework/App.cpp)
-    target_include_directories(loom_platform PUBLIC Include)
-    target_link_libraries(loom_platform PUBLIC loom_runtime raylib PRIVATE loom_project_options)
+    # 게임 전용 raylib 플랫폼 셸
+    add_library(game_framework STATIC Game/Framework/App.cpp)
+    target_include_directories(game_framework PUBLIC Game)
+    target_link_libraries(game_framework PUBLIC loom_runtime raylib PRIVATE loom_project_options)
 
     # 샘플 게임 실행 파일 / 공유 라이브러리
     if(ANDROID)
-        add_library(loom_game SHARED Game/Main.cpp Game/Art.cpp Game/Audio.cpp)
-        target_link_libraries(loom_game PRIVATE loom_game_sim loom_platform loom_project_options)
+        add_library(loom_game SHARED Game/Main.cpp Game/Art.cpp Game/Audio.cpp Game/Renderer.cpp)
+        target_link_libraries(loom_game PRIVATE loom_game_sim game_framework loom_project_options)
         target_link_options(loom_game PRIVATE "-Wl,-u,ANativeActivity_onCreate")
     elseif(EMSCRIPTEN)
-        add_executable(loom_game Game/Main.cpp Game/Art.cpp Game/Audio.cpp)
-        target_link_libraries(loom_game PRIVATE loom_game_sim loom_platform loom_project_options)
+        add_executable(loom_game Game/Main.cpp Game/Art.cpp Game/Audio.cpp Game/Renderer.cpp)
+        target_link_libraries(loom_game PRIVATE loom_game_sim game_framework loom_project_options)
         set_target_properties(loom_game PROPERTIES SUFFIX ".html")
         target_link_options(loom_game PRIVATE
             "-sALLOW_MEMORY_GROWTH=1"
@@ -123,8 +130,8 @@ if(LOOM_BUILD_GAME)
             "--preload-file" "${CMAKE_CURRENT_SOURCE_DIR}/Game/Assets@/Assets"
         )
     else()
-        add_executable(loom_game Game/Main.cpp Game/Art.cpp Game/Audio.cpp)
-        target_link_libraries(loom_game PRIVATE loom_game_sim loom_platform loom_project_options)
+        add_executable(loom_game Game/Main.cpp Game/Art.cpp Game/Audio.cpp Game/Renderer.cpp)
+        target_link_libraries(loom_game PRIVATE loom_game_sim game_framework loom_project_options)
         target_compile_definitions(loom_game PRIVATE LOOM_GAME_DIR="${CMAKE_CURRENT_SOURCE_DIR}/Game")
     endif()
 endif()

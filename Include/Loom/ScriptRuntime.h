@@ -17,7 +17,7 @@
 #include "Loom/Scheduler.h"
 #include "Loom/Value.h"
 
-namespace framework {
+namespace loom {
 
 // Loom 모듈 컴파일/역직렬화와 스케줄러·오류 수집을 묶은 헤드리스 스크립트 런타임
 class ScriptRuntime {
@@ -61,4 +61,4 @@ private:
     loom::TraceHooks traceHooks_;
 };
 
-}  // namespace framework
+}  // namespace loom
