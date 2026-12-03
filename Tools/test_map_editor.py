@@ -146,6 +146,7 @@ class MapEditorHttpTests(unittest.TestCase):
         tiles_data = json.loads(tiles_raw)
         self.assertTrue(tiles_data["categories"])
         self.assertEqual({t["char"] for t in tiles_data["tiles"]}, set(map_editor.VALID_CHARS))
+        self.assertEqual({t["char"] for t in tiles_data["tiles"] if t.get("solid")}, set(map_editor.SOLID_CHARS))
 
         # 마지막 combat 파일 삭제는 차단(400)
         status, _ = self._request("DELETE", "/api/rooms/combat_01.txt")

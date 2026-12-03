@@ -25,11 +25,11 @@ TILE_CATEGORIES = [
     {"id": "entity", "label": "스폰·오브젝트"},
 ]
 TILE_CATALOG = [
-    {"char": ".", "name": "바닥", "category": "terrain", "key": "1", "color": "#26293c", "atlas": [0, 0]},
-    {"char": "#", "name": "벽", "category": "terrain", "key": "2", "color": "#58607e", "atlas": [5, 0]},
-    {"char": "O", "name": "기둥", "category": "terrain", "key": "3", "color": "#848fa8", "atlas": [6, 0]},
-    {"char": "^", "name": "가시", "category": "gimmick", "key": "4", "color": "#d93848", "atlas": [13, 0]},
-    {"char": "@", "name": "시작", "category": "entity", "key": "5", "color": "#7ee8fa", "atlas": [0, 1]},
+    {"char": ".", "name": "바닥", "category": "terrain", "key": "1", "color": "#26293c", "atlas": [0, 0], "solid": False, "important": False},
+    {"char": "#", "name": "벽", "category": "terrain", "key": "2", "color": "#58607e", "atlas": [5, 0], "solid": True, "important": False},
+    {"char": "O", "name": "기둥", "category": "terrain", "key": "3", "color": "#848fa8", "atlas": [6, 0], "solid": True, "important": False},
+    {"char": "^", "name": "가시", "category": "gimmick", "key": "4", "color": "#d93848", "atlas": [13, 0], "solid": False, "important": False},
+    {"char": "@", "name": "시작", "category": "entity", "key": "5", "color": "#7ee8fa", "atlas": [0, 1], "solid": False, "important": True},
     {
         "char": "E",
         "name": "적 스폰",
@@ -37,7 +37,9 @@ TILE_CATALOG = [
         "key": "6",
         "color": "#5ec96e",
         "atlas": [15, 0],
-        "overlay": [0, 2, 16, 16, 0.85],
+        "overlay": [0, 2, 16, 16, 0.85, 0],
+        "solid": False,
+        "important": True,
     },
     {
         "char": "B",
@@ -46,7 +48,9 @@ TILE_CATALOG = [
         "key": "7",
         "color": "#a84ec9",
         "atlas": [15, 0],
-        "overlay": [0, 5, 32, 32, 0.85],
+        "overlay": [0, 5, 32, 32, 0.85, 0],
+        "solid": False,
+        "important": True,
     },
     {
         "char": "P",
@@ -55,10 +59,14 @@ TILE_CATALOG = [
         "key": "8",
         "color": "#f5d451",
         "atlas": [14, 0],
-        "overlay": [0, 7, 16, 16, 0.9],
+        "overlay": [0, 7, 16, 16, 0.9, -4],
+        "solid": False,
+        "important": True,
     },
 ]
 VALID_CHARS = frozenset(t["char"] for t in TILE_CATALOG)
+SOLID_CHARS = frozenset(t["char"] for t in TILE_CATALOG if t.get("solid"))
+IMPORTANT_CHARS = frozenset(t["char"] for t in TILE_CATALOG if t.get("important"))
 DOOR_ENTRY_TILES = (
     (9, 1),
     (10, 1),
@@ -155,7 +163,7 @@ def validate_room(filename: str, text: str) -> dict[str, Any]:
             if ch not in VALID_CHARS:
                 errors.append(f"{filename}:{ty + 1}:{tx + 1}: 알 수 없는 타일 문자 '{ch}'")
                 continue
-            if (tx, ty) in DOOR_ENTRY_SET and ch in ("#", "O"):
+            if (tx, ty) in DOOR_ENTRY_SET and ch in SOLID_CHARS:
                 errors.append(f"{filename}:{ty + 1}:{tx + 1}: 문 앞 통로는 비워야 한다")
             if ch == "@":
                 player_spawns += 1
@@ -165,7 +173,7 @@ def validate_room(filename: str, text: str) -> dict[str, Any]:
                 pedestal_count += 1
             elif ch == "B":
                 boss_count += 1
-            if ch in ("@", "E", "B", "P"):
+            if ch in IMPORTANT_CHARS:
                 important_tiles.append((tx, ty, ch))
 
     if room_type == "treasure" and pedestal_count == 0:
@@ -179,7 +187,7 @@ def validate_room(filename: str, text: str) -> dict[str, Any]:
             if x <= 0 or x >= ROOM_WIDTH - 1 or y <= 0 or y >= ROOM_HEIGHT - 1:
                 return False
             ch = lines[y][x]
-            return ch in VALID_CHARS and ch not in ("#", "O")
+            return ch in VALID_CHARS and ch not in SOLID_CHARS
 
         seeds = [(tx, ty) for (tx, ty) in DOOR_ENTRY_TILES if passable(tx, ty)]
         visited: set[tuple[int, int]] = set()

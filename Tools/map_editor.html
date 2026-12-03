@@ -584,14 +584,14 @@
       { id: "entity", label: "스폰·오브젝트" },
     ];
     const DEFAULT_TILES = [
-      { char: ".", name: "바닥", category: "terrain", key: "1", color: "#26293c", atlas: [0, 0] },
-      { char: "#", name: "벽", category: "terrain", key: "2", color: "#58607e", atlas: [5, 0] },
-      { char: "O", name: "기둥", category: "terrain", key: "3", color: "#848fa8", atlas: [6, 0] },
-      { char: "^", name: "가시", category: "gimmick", key: "4", color: "#d93848", atlas: [13, 0] },
-      { char: "@", name: "시작", category: "entity", key: "5", color: "#7ee8fa", atlas: [0, 1] },
-      { char: "E", name: "적 스폰", category: "entity", key: "6", color: "#5ec96e", atlas: [15, 0], overlay: [0, 2, 16, 16, 0.85] },
-      { char: "B", name: "보스", category: "entity", key: "7", color: "#a84ec9", atlas: [15, 0], overlay: [0, 5, 32, 32, 0.85] },
-      { char: "P", name: "받침대", category: "entity", key: "8", color: "#f5d451", atlas: [14, 0], overlay: [0, 7, 16, 16, 0.9] },
+      { char: ".", name: "바닥", category: "terrain", key: "1", color: "#26293c", atlas: [0, 0], solid: false, important: false },
+      { char: "#", name: "벽", category: "terrain", key: "2", color: "#58607e", atlas: [5, 0], solid: true, important: false },
+      { char: "O", name: "기둥", category: "terrain", key: "3", color: "#848fa8", atlas: [6, 0], solid: true, important: false },
+      { char: "^", name: "가시", category: "gimmick", key: "4", color: "#d93848", atlas: [13, 0], solid: false, important: false },
+      { char: "@", name: "시작", category: "entity", key: "5", color: "#7ee8fa", atlas: [0, 1], solid: false, important: true },
+      { char: "E", name: "적 스폰", category: "entity", key: "6", color: "#5ec96e", atlas: [15, 0], overlay: [0, 2, 16, 16, 0.85, 0], solid: false, important: true },
+      { char: "B", name: "보스", category: "entity", key: "7", color: "#a84ec9", atlas: [15, 0], overlay: [0, 5, 32, 32, 0.85, 0], solid: false, important: true },
+      { char: "P", name: "받침대", category: "entity", key: "8", color: "#f5d451", atlas: [14, 0], overlay: [0, 7, 16, 16, 0.9, -4], solid: false, important: true },
     ];
     let VALID_CHARS = new Set(DEFAULT_TILES.map((p) => p.char));
 
@@ -599,6 +599,7 @@
       rooms: [],
       categories: DEFAULT_CATEGORIES,
       tiles: DEFAULT_TILES,
+      tileMap: new Map(DEFAULT_TILES.map((t) => [t.char, t])),
       currentName: null,
       grid: [],
       dirty: new Set(),
@@ -709,6 +710,9 @@
       let bosses = 0;
       const important = [];
 
+      const isSolid = (ch) => Boolean(state.tileMap.get(ch)?.solid);
+      const isImportant = (ch) => Boolean(state.tileMap.get(ch)?.important);
+
       for (let y = 0; y < H; y++) {
         for (let x = 0; x < W; x++) {
           const ch = state.grid[y][x];
@@ -716,7 +720,7 @@
           if (isBorder && ch !== "#") {
             errors.push(`${y + 1}:${x + 1}: 외곽 테두리는 '#' 벽이어야 한다`);
           }
-          if (DOOR_ENTRY_SET.has(`${x},${y}`) && (ch === "#" || ch === "O")) {
+          if (DOOR_ENTRY_SET.has(`${x},${y}`) && isSolid(ch)) {
             errors.push(`${y + 1}:${x + 1}: 문 앞 통로는 비워야 한다`);
           }
           if (ch === "@") {
@@ -727,7 +731,7 @@
           } else if (ch === "B") {
             bosses++;
           }
-          if (ch === "@" || ch === "E" || ch === "B" || ch === "P") {
+          if (isImportant(ch)) {
             important.push([x, y, ch]);
           }
         }
@@ -742,8 +746,7 @@
 
       const passable = (x, y) => {
         if (x <= 0 || x >= W - 1 || y <= 0 || y >= H - 1) return false;
-        const ch = state.grid[y][x];
-        return ch !== "#" && ch !== "O";
+        return !isSolid(state.grid[y][x]);
       };
 
       const seeds = DOOR_ENTRIES.filter(([x, y]) => passable(x, y));
@@ -854,24 +857,25 @@
             } else if (ch === "#") {
               const southWall = y + 1 < H && state.grid[y + 1][x] === "#";
               drawAtlasCell(southWall ? 4 : 5, 0, px, py);
-            } else if (ch === "O") {
-              drawAtlasCell(6, 0, px, py);
-            } else if (ch === "^") {
-              drawAtlasCell(13, 0, px, py);
-            } else if (ch === "P") {
-              drawAtlasCell(14, 0, px, py);
-              drawAtlasCell(0, 7, px, py - 4 * SCALE, 0.85);
-            } else if (ch === "E") {
-              drawAtlasCell(15, 0, px, py);
-              drawAtlasCell(0, 2, px, py, 0.75);
-            } else if (ch === "B") {
-              drawAtlasCell(15, 0, px, py);
-              ctx.save();
-              ctx.globalAlpha = 0.8;
-              ctx.drawImage(state.atlas, 0, 5 * TILE, 32, 32, px - cell * 0.5, py - cell * 0.5, cell * 2, cell * 2);
-              ctx.restore();
-            } else if (ch === "@") {
-              drawAtlasCell(0, 1, px, py);
+            } else {
+              const def = state.tileMap.get(ch);
+              if (def && def.atlas) {
+                const [col, row] = def.atlas;
+                if (!(col === 0 && row === 0)) {
+                  drawAtlasCell(col, row, px, py);
+                }
+              }
+              if (def && def.overlay) {
+                const [ocol, orow, ow, oh, alpha, oy = 0] = def.overlay;
+                const dw = ow * SCALE;
+                const dh = oh * SCALE;
+                const dx = px - (dw - cell) / 2;
+                const dy = py - (dh - cell) / 2 + oy * SCALE;
+                ctx.save();
+                ctx.globalAlpha = alpha ?? 0.85;
+                ctx.drawImage(state.atlas, ocol * TILE, orow * TILE, ow, oh, dx, dy, dw, dh);
+                ctx.restore();
+              }
             }
           } else {
             const p = state.tiles.find((it) => it.char === ch) || state.tiles[0];
@@ -1204,6 +1208,7 @@
           if (Array.isArray(data.categories) && Array.isArray(data.tiles)) {
             state.categories = data.categories;
             state.tiles = data.tiles;
+            state.tileMap = new Map(state.tiles.map((t) => [t.char, t]));
             VALID_CHARS = new Set(state.tiles.map((t) => t.char));
           }
         }
