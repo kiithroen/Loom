@@ -25,7 +25,7 @@ public:
     void Init();
     void Shutdown();
 
-    void UpdateAndRender(World& world, const framework::Canvas& canvas, bool integerScaling,
+    void UpdateAndRender(World& world, framework::Canvas& canvas, bool integerScaling,
                          DebugTimeControl& timeControl, bool& debugHud,
                          const std::vector<std::string>& traceLogs,
                          const std::function<void()>& onToggleTrace);
@@ -47,6 +47,7 @@ private:
                          const std::function<void()>& onToggleTrace);
 
     bool open_ = false;
+    bool prevOpen_ = false;
     bool clickToSpawn_ = false;
     int selectedEnemyIdx_ = 0;
     char seedInput_[32] = "1";

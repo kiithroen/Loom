@@ -54,12 +54,23 @@ bool DebugUi::WantsCaptureKeyboard() const {
     return open_ && ImGui::GetIO().WantCaptureKeyboard;
 }
 
-void DebugUi::UpdateAndRender(World& world, const framework::Canvas& canvas, bool integerScaling,
+void DebugUi::UpdateAndRender(World& world, framework::Canvas& canvas, bool integerScaling,
                               DebugTimeControl& timeControl, bool& debugHud,
                               const std::vector<std::string>& traceLogs,
                               const std::function<void()>& onToggleTrace) {
+    constexpr int kSidePanelWidth = 420;
     if (IsKeyPressed(KEY_F1) || IsKeyPressed(KEY_GRAVE)) {
         Toggle();
+    }
+    if (open_ != prevOpen_) {
+        if (open_) {
+            SetWindowSize(GetScreenWidth() + kSidePanelWidth, GetScreenHeight());
+            canvas.SetRightReserved(kSidePanelWidth);
+        } else {
+            SetWindowSize(std::max(320, GetScreenWidth() - kSidePanelWidth), GetScreenHeight());
+            canvas.SetRightReserved(0);
+        }
+        prevOpen_ = open_;
     }
     if (!open_) {
         return;
@@ -79,9 +90,13 @@ void DebugUi::UpdateAndRender(World& world, const framework::Canvas& canvas, boo
 
     rlImGuiBegin();
 
-    ImGui::SetNextWindowSize(ImVec2(420.0f, 480.0f), ImGuiCond_FirstUseEver);
-    ImGui::SetNextWindowBgAlpha(0.75f);
-    if (ImGui::Begin("Loom Debug UI (F1 / `)", &open_)) {
+    const int screenW = GetScreenWidth();
+    const int screenH = GetScreenHeight();
+    ImGui::SetNextWindowPos(ImVec2(static_cast<float>(screenW - kSidePanelWidth), 0.0f), ImGuiCond_Always);
+    ImGui::SetNextWindowSize(ImVec2(static_cast<float>(kSidePanelWidth), static_cast<float>(screenH)),
+                             ImGuiCond_Always);
+    const ImGuiWindowFlags flags = ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoResize | ImGuiWindowFlags_NoCollapse;
+    if (ImGui::Begin("Loom Debug UI (F1 / `)", &open_, flags)) {
         if (ImGui::BeginTabBar("DebugTabs")) {
             if (ImGui::BeginTabItem("Player")) {
                 DrawPlayerTab(world);

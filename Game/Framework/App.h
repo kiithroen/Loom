@@ -29,7 +29,7 @@ struct AppHooks {
     std::function<void()> onInit;
     std::function<void(const InputState&)> onTick;
     std::function<void(int virtualWidth, int virtualHeight)> onRender;
-    std::function<void(const Canvas&)> onOverlayRender;
+    std::function<void(Canvas&)> onOverlayRender;
     std::function<bool()> shouldBlockMouse;
     std::function<bool()> shouldBlockKeyboard;
     std::function<void()> onShutdown;
@@ -50,6 +50,8 @@ public:
 // 가상 해상도 화면 좌표를 실제 창 좌표에서 역변환해 마우스 조준 등에 사용한다
     Vector2 ScreenToCanvas(Vector2 screenPos, bool integerScaling = true) const;
 
+    void SetRightReserved(int px) { rightReserved_ = px > 0 ? px : 0; }
+    int RightReserved() const { return rightReserved_; }
     int Width() const { return width_; }
     int Height() const { return height_; }
 
@@ -58,6 +60,7 @@ private:
 
     int width_;
     int height_;
+    int rightReserved_ = 0;
     RenderTexture2D target_{};
 };
 

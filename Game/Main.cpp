@@ -304,7 +304,7 @@ int main(int argc, char** argv) {
     };
 
 #ifdef LOOM_ENABLE_DEBUG_UI
-    hooks.onOverlayRender = [&](const framework::Canvas& canvas) {
+    hooks.onOverlayRender = [&](framework::Canvas& canvas) {
         debugUi.UpdateAndRender(world, canvas, config.integerScaling, debugTime, debugHud, traceLogs,
                                 updateTraceHooks);
     };

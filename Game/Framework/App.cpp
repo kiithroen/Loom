@@ -159,12 +159,14 @@ Rectangle Canvas::ComputeDestRect(int screenW, int screenH, bool integerScaling)
 void Canvas::Present(Color letterboxColor, bool integerScaling) const {
     ClearBackground(letterboxColor);
     Rectangle src = {0.0f, 0.0f, static_cast<float>(width_), -static_cast<float>(height_)};
-    Rectangle dst = ComputeDestRect(GetScreenWidth(), GetScreenHeight(), integerScaling);
+    const int availW = std::max(1, GetScreenWidth() - rightReserved_);
+    Rectangle dst = ComputeDestRect(availW, GetScreenHeight(), integerScaling);
     DrawTexturePro(target_.texture, src, dst, {0.0f, 0.0f}, 0.0f, WHITE);
 }
 
 Vector2 Canvas::ScreenToCanvas(Vector2 screenPos, bool integerScaling) const {
-    Rectangle dst = ComputeDestRect(GetScreenWidth(), GetScreenHeight(), integerScaling);
+    const int availW = std::max(1, GetScreenWidth() - rightReserved_);
+    Rectangle dst = ComputeDestRect(availW, GetScreenHeight(), integerScaling);
     if (dst.width <= 0.0f || dst.height <= 0.0f) {
         return {0.0f, 0.0f};
     }
