@@ -50,7 +50,8 @@ Loom과 `loom_runtime` + `loom_platform` 위에서 만드는 고전 판타지 �
 | 항목 | 내용 |
 |---|---|
 | 엔진 | C++ + raylib (FetchContent 5.5) |
-| 자리 | `Game/` (`Dungeon.h`/`Dungeon.cpp`, `World.h`/`World.cpp`, `Main.cpp`, `Rooms/*.txt`, `Scripts/*.loom`) |
+| 자리 | `Game/` (`Art.h`/`Art.cpp`, `Dungeon.h`/`Dungeon.cpp`, `World.h`/`World.cpp`, `Main.cpp`, `Assets/atlas.png`, `Rooms/*.txt`, `Scripts/*.loom`) |
+| 아트·렌더링 | 지하묘지 20색 제한 팔레트(`game::palette`), `256×160` `16×16` 스프라이트 아틀라스(`Game/Assets/atlas.png`, `Tools/generate_atlas.py` 생성): 던전 타일셋(바닥 4변형·벽 오토타일링·수평/수직 문·가시 함정 3단계·받침대·스폰 마법진), 주인공 3방향(하·상·좌 + 좌우 반전), 적 3종 쿼터뷰 2방향(앞대각·뒤대각 + 좌우 반전), 보스 `32×32` 정면, 유물 5종·투사체·하트 HUD |
 | 로직 | 고정 틱(`game::kTickRate`). 헤드리스 `game::World` 를 창 루프와 테스트 러너가 같이 쓴다 |
 | 던전 및 방 | 시드 기반 1층 던전 트리(`Start`·`Combat`·막다른 `Treasure`·가장 먼 막다른 `Boss`), `20×10` ASCII 방 템플릿 로더, 슬라이드 방 전환, `CombatRoom.loom` 문 잠금/스폰/해제 연출, `SpikeTrap.loom` 주기 가시 함정, 상단 `20px` HUD(하트·유물 슬롯 5칸·미니맵) |
 | 전투·패링·적 | 4방향 스냅 근접 부채꼴 베기·넉백·풀피 검기(`SwordBeam`), B 가드 유지 + 연타 감쇠 저스트 패링(`ParryWindowForDecay`), 투사체(`Arrow`) 및 반사, 히트스톱(`hitstopTicks_`), 적 3종(`Slime`·`SkeletonArcher`·`SkeletonKnight`), 보스(`CryptGuardian`) 2페이즈·`BossRoom.loom` |

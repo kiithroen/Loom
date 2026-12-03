@@ -6,6 +6,7 @@
 #include <string_view>
 #include <vector>
 
+#include "Art.h"
 #include "Framework/App.h"
 #include "World.h"
 
@@ -16,31 +17,40 @@ constexpr int kHudHeight = 20;
 constexpr int kVirtualWidth = game::kMapWidth * kTileSize;
 constexpr int kVirtualHeight = kHudHeight + game::kMapHeight * kTileSize;
 
-constexpr std::array<uint8_t, 6> kHeartMask = {
-    0b0110110,
-    0b1111111,
-    0b1111111,
-    0b0111110,
-    0b0011100,
-    0b0001000,
-};
-
 Color RelicColor(game::RelicId id) {
     switch (id) {
         case game::RelicId::HeartVessel:
-            return Color{230, 72, 92, 255};
+            return game::palette::kRed;
         case game::RelicId::KeenEdge:
-            return Color{120, 210, 255, 255};
+            return game::palette::kCyanMagic;
         case game::RelicId::SwiftBoots:
-            return Color{96, 214, 134, 255};
+            return game::palette::kSlimeBright;
         case game::RelicId::AegisCrest:
-            return GOLD;
+            return game::palette::kGold;
         case game::RelicId::VampiricFang:
-            return Color{190, 96, 224, 255};
+            return game::palette::kPurple;
         case game::RelicId::None:
             break;
     }
-    return GOLD;
+    return game::palette::kGold;
+}
+
+int RelicAtlasCol(game::RelicId id) {
+    switch (id) {
+        case game::RelicId::HeartVessel:
+            return 0;
+        case game::RelicId::KeenEdge:
+            return 1;
+        case game::RelicId::SwiftBoots:
+            return 2;
+        case game::RelicId::AegisCrest:
+            return 3;
+        case game::RelicId::VampiricFang:
+            return 4;
+        case game::RelicId::None:
+            break;
+    }
+    return 0;
 }
 
 Color EnemyColor(const game::Enemy& enemy, std::string_view state) {
@@ -66,116 +76,83 @@ Color EnemyColor(const game::Enemy& enemy, std::string_view state) {
     return Color{190, 75, 75, 255};
 }
 
-void DrawHeartIcon(int x, int y, bool filled) {
-    Color body = filled ? Color{225, 56, 72, 255} : Color{48, 30, 40, 255};
-    Color highlight = filled ? Color{255, 140, 150, 255} : Color{72, 46, 58, 255};
-    for (int row = 0; row < 6; ++row) {
-        uint8_t bits = kHeartMask[static_cast<size_t>(row)];
-        for (int col = 0; col < 7; ++col) {
-            if ((bits & (1u << (6 - col))) == 0) {
-                continue;
-            }
-            bool isHighlight = (row == 1 && col == 1);
-            DrawPixel(x + col, y + row, isHighlight ? highlight : body);
-        }
-    }
+void DrawHeartIcon(const game::SpriteAtlas& atlas, int x, int y, bool filled) {
+    atlas.DrawCell(filled ? 8 : 9, 7, x, y);
 }
 
-void DrawRoom(const game::DungeonRoom& room, const game::World* world, int originX, int originY) {
+int FloorVariant(int tx, int ty, int roomIndex) {
+    uint32_t h = static_cast<uint32_t>(tx * 73856093) ^ static_cast<uint32_t>(ty * 19349663) ^
+                 static_cast<uint32_t>(roomIndex * 83492791);
+    uint32_t m = h % 10u;
+    if (m < 7u) return 0;
+    return static_cast<int>(1u + (m - 7u));
+}
+
+void DrawRoom(const game::SpriteAtlas& atlas, const game::DungeonRoom& room, const game::World* world, int originX,
+              int originY) {
     for (int ty = 0; ty < game::kRoomHeight; ++ty) {
         for (int tx = 0; tx < game::kRoomWidth; ++tx) {
             int px = originX + tx * kTileSize;
             int py = originY + ty * kTileSize;
-            Color floorCol = ((tx + ty) % 2 == 0) ? Color{26, 28, 36, 255} : Color{30, 32, 42, 255};
-            DrawRectangle(px, py, kTileSize, kTileSize, floorCol);
+            atlas.DrawCell(FloorVariant(tx, ty, room.index), 0, px, py);
 
             game::TileKind tile = room.TileAt(tx, ty);
             switch (tile) {
                 case game::TileKind::Floor:
                     break;
-                case game::TileKind::Wall:
-                    DrawRectangle(px, py, kTileSize, kTileSize, Color{56, 62, 78, 255});
-                    DrawRectangle(px, py, kTileSize, 3, Color{76, 84, 104, 255});
-                    DrawRectangleLines(px, py, kTileSize, kTileSize, Color{38, 42, 54, 255});
+                case game::TileKind::Wall: {
+                    bool southIsWall = (ty + 1 < game::kRoomHeight) &&
+                                       room.TileAt(tx, ty + 1) == game::TileKind::Wall;
+                    atlas.DrawCell(southIsWall ? 4 : 5, 0, px, py);
                     break;
+                }
                 case game::TileKind::Pillar:
-                    DrawRectangle(px + 2, py + 3, kTileSize - 4, kTileSize - 4, Color{74, 80, 98, 255});
-                    DrawRectangle(px + 2, py + 2, kTileSize - 4, 5, Color{108, 116, 138, 255});
-                    DrawRectangleLines(px + 2, py + 2, kTileSize - 4, kTileSize - 3, Color{42, 46, 58, 255});
+                    atlas.DrawCell(6, 0, px, py);
                     break;
-                case game::TileKind::Door:
-                    DrawRectangle(px, py, kTileSize, kTileSize, Color{36, 33, 44, 255});
-                    DrawRectangle(px + 1, py + 1, kTileSize - 2, kTileSize - 2,
-                                  room.doorsLocked ? Color{110, 62, 46, 255} : Color{48, 44, 58, 255});
-                    if (!room.doorsLocked) {
-                        DrawRectangleLines(px + 2, py + 2, kTileSize - 4, kTileSize - 4, Color{160, 138, 86, 255});
-                    } else {
-                        DrawRectangle(px + 3, py + 2, 2, kTileSize - 4, Color{155, 160, 175, 255});
-                        DrawRectangle(px + 7, py + 2, 2, kTileSize - 4, Color{155, 160, 175, 255});
-                        DrawRectangle(px + 11, py + 2, 2, kTileSize - 4, Color{155, 160, 175, 255});
-                    }
+                case game::TileKind::Door: {
+                    bool verticalDoor = (tx == 0 || tx == game::kRoomWidth - 1);
+                    int col = verticalDoor ? (room.doorsLocked ? 10 : 9) : (room.doorsLocked ? 8 : 7);
+                    atlas.DrawCell(col, 0, px, py);
                     break;
+                }
                 case game::TileKind::Spike: {
                     game::SpikePhase phase = world ? world->SpikePhaseAt(tx, ty) : game::SpikePhase::Retracted;
-                    DrawRectangle(px + 2, py + 2, kTileSize - 4, kTileSize - 4, Color{18, 20, 26, 255});
-                    if (phase == game::SpikePhase::Retracted) {
-                        for (int sy = 0; sy < 2; ++sy) {
-                            for (int sx = 0; sx < 2; ++sx) {
-                                DrawRectangle(px + 4 + sx * 6, py + 4 + sy * 6, 2, 2, Color{58, 64, 78, 255});
-                            }
-                        }
-                    } else if (phase == game::SpikePhase::Warning) {
-                        DrawRectangleLines(px + 2, py + 2, kTileSize - 4, kTileSize - 4, Color{220, 165, 65, 255});
-                        for (int sy = 0; sy < 2; ++sy) {
-                            for (int sx = 0; sx < 2; ++sx) {
-                                DrawRectangle(px + 4 + sx * 6, py + 4 + sy * 6, 2, 2, Color{235, 185, 80, 255});
-                            }
-                        }
-                    } else {
-                        for (int sy = 0; sy < 2; ++sy) {
-                            for (int sx = 0; sx < 2; ++sx) {
-                                int tipX = px + 5 + sx * 6;
-                                int tipY = py + 4 + sy * 6;
-                                DrawTriangle({static_cast<float>(tipX), static_cast<float>(tipY)},
-                                             {static_cast<float>(tipX - 2), static_cast<float>(tipY + 4)},
-                                             {static_cast<float>(tipX + 2), static_cast<float>(tipY + 4)},
-                                             Color{225, 232, 244, 255});
-                            }
-                        }
+                    int col = 11;
+                    if (phase == game::SpikePhase::Warning) {
+                        col = 12;
+                    } else if (phase == game::SpikePhase::Active) {
+                        col = 13;
                     }
+                    atlas.DrawCell(col, 0, px, py);
                     break;
                 }
             }
         }
     }
 
+    const int64_t tick = world ? world->TickCount() : 0;
+    const int bobOffset = ((tick / 20) % 2 == 0) ? 0 : -1;
     for (const game::TileCoord& p : room.pedestals) {
         int px = originX + p.x * kTileSize;
         int py = originY + p.y * kTileSize;
-        DrawRectangle(px + 3, py + 3, kTileSize - 6, kTileSize - 5, Color{96, 102, 118, 255});
-        DrawRectangle(px + 4, py + 2, kTileSize - 8, 5, Color{138, 146, 168, 255});
+        atlas.DrawCell(14, 0, px, py);
         const game::RelicPedestal* ped = world ? world->PedestalAt(room.index, p.x, p.y) : nullptr;
         if (ped && !ped->taken && ped->relic != game::RelicId::None) {
-            Color rc = RelicColor(ped->relic);
-            DrawRectangle(px + 5, py + 3, 6, 5, rc);
-            DrawRectangleLines(px + 5, py + 3, 6, 5, WHITE);
+            Rectangle dst = {static_cast<float>(px + 3), static_cast<float>(py - 3 + bobOffset), 10.0f, 10.0f};
+            atlas.DrawCellScaled(RelicAtlasCol(ped->relic), 7, dst);
         }
     }
 
     for (const game::TileCoord& s : room.enemySpawns) {
-        int cx = originX + s.x * kTileSize + kTileSize / 2;
-        int cy = originY + s.y * kTileSize + kTileSize / 2;
-        DrawCircleLines(cx, cy, 4.0f, Color{110, 56, 62, 140});
+        atlas.DrawCell(15, 0, originX + s.x * kTileSize, originY + s.y * kTileSize);
     }
 
     for (const game::TileCoord& b : room.bossSpawns) {
-        int cx = originX + b.x * kTileSize + kTileSize / 2;
-        int cy = originY + b.y * kTileSize + kTileSize / 2;
-        DrawCircleLines(cx, cy, 6.0f, Color{180, 58, 62, 180});
+        atlas.DrawCell(15, 0, originX + b.x * kTileSize, originY + b.y * kTileSize);
     }
 }
 
-void DrawPlayerSprite(int px, int py, const game::Player& player) {
+void DrawPlayerSprite(const game::SpriteAtlas& atlas, int px, int py, const game::Player& player, int walkTicks) {
     auto [dx, dy] = game::DirectionDelta(player.facing);
     const float baseAngle = std::atan2(static_cast<float>(dy), static_cast<float>(dx));
 
@@ -184,8 +161,8 @@ void DrawPlayerSprite(int px, int py, const game::Player& player) {
         const float outerR = player.attackRange * kTileSize;
         const float innerR = std::max(4.0f, player.radius * kTileSize + 2.0f);
         constexpr int kArcSegments = 8;
-        Color arcColor = (player.hp >= player.maxHp && player.maxHp > 0) ? Color{170, 240, 255, 220}
-                                                                         : Color{230, 240, 255, 210};
+        Color arcColor = (player.hp >= player.maxHp && player.maxHp > 0) ? game::palette::kCyanMagic
+                                                                         : game::palette::kWhite;
         for (int i = 0; i < kArcSegments; ++i) {
             float t0 = -halfArc + (2.0f * halfArc * static_cast<float>(i)) / static_cast<float>(kArcSegments);
             float t1 = -halfArc + (2.0f * halfArc * static_cast<float>(i + 1)) / static_cast<float>(kArcSegments);
@@ -200,68 +177,218 @@ void DrawPlayerSprite(int px, int py, const game::Player& player) {
             Vector2 i1 = {static_cast<float>(px) + std::cos(a1) * innerR,
                           static_cast<float>(py) + std::sin(a1) * innerR};
             DrawLineV(o0, o1, arcColor);
-            DrawLineV(i0, o0, Color{arcColor.r, arcColor.g, arcColor.b, 90});
+            DrawLineV(i0, o0, Color{arcColor.r, arcColor.g, arcColor.b, 100});
             if (i == kArcSegments - 1) {
-                DrawLineV(i1, o1, Color{arcColor.r, arcColor.g, arcColor.b, 90});
+                DrawLineV(i1, o1, Color{arcColor.r, arcColor.g, arcColor.b, 100});
             }
         }
     }
 
     if (player.parryFlashTicks > 0) {
         float t = 1.0f - static_cast<float>(player.parryFlashTicks) / static_cast<float>(game::kParryFlashTicks);
-        DrawCircleLines(px, py, (player.radius + 0.25f + t * 0.55f) * kTileSize, GOLD);
+        DrawCircleLines(px, py, (player.radius + 0.25f + t * 0.55f) * kTileSize, game::palette::kGold);
     }
 
-    Color bodyColor = SKYBLUE;
-    if (player.hp <= 0) {
-        bodyColor = DARKGRAY;
-    } else if (player.hurtFlashTicks > 0) {
-        bodyColor = RED;
+    atlas.DrawCell(14, 1, px - 8, py - 8, false, Color{255, 255, 255, 110});
+
+    Color tint = WHITE;
+    if (player.hurtFlashTicks > 0) {
+        tint = game::palette::kRed;
     } else if (player.invulnTicks > 0 && (player.invulnTicks / 3) % 2 == 0) {
-        bodyColor = Color{110, 165, 220, 160};
+        tint = Color{255, 255, 255, 140};
     }
-    int r = static_cast<int>(player.radius * kTileSize);
-    DrawCircle(px, py, static_cast<float>(r), bodyColor);
+
+    if (player.hp <= 0) {
+        atlas.DrawCell(12, 1, px - 8, py - 8, false, tint);
+        return;
+    }
+
+    int dirBase = 0;
+    bool flipX = false;
+    switch (player.facing) {
+        case game::Direction::South:
+            dirBase = 0;
+            break;
+        case game::Direction::North:
+            dirBase = 4;
+            break;
+        case game::Direction::West:
+            dirBase = 8;
+            break;
+        case game::Direction::East:
+            dirBase = 8;
+            flipX = true;
+            break;
+    }
+
+    int frameOffset = 0;
+    if (player.attackVisualTicks > 0) {
+        frameOffset = 2;
+    } else if (player.parryTicks > 0 || player.guarding) {
+        frameOffset = 3;
+    } else if (walkTicks > 0 && (walkTicks / 8) % 2 == 1) {
+        frameOffset = 1;
+    }
+
+    atlas.DrawCell(dirBase + frameOffset, 1, px - 8, py - 8, flipX, tint);
 
     if (player.parryTicks > 0 || player.guarding) {
-        Color shieldCol = player.parryTicks > 0 ? GOLD
-                                                : (player.guardFlashTicks > 0 ? WHITE : Color{130, 200, 255, 255});
+        Color shieldCol = player.parryTicks > 0
+                              ? game::palette::kGold
+                              : (player.guardFlashTicks > 0 ? game::palette::kWhite : game::palette::kCyanMagic);
+        int r = static_cast<int>(player.radius * kTileSize);
         int sx = px + dx * (r + 2);
         int sy = py + dy * (r + 2);
         if (dx != 0) {
-            DrawRectangle(sx - 1, sy - 5, 3, 11, shieldCol);
+            DrawRectangle(sx - 1, sy - 5, 2, 10, shieldCol);
         } else {
-            DrawRectangle(sx - 5, sy - 1, 11, 3, shieldCol);
+            DrawRectangle(sx - 5, sy - 1, 10, 2, shieldCol);
+        }
+    }
+}
+
+void DrawEnemySprite(const game::SpriteAtlas& atlas, const game::Enemy& enemy, std::string_view state,
+                     const game::Player& player, int64_t tick, int originY) {
+    int px = static_cast<int>(std::lround(enemy.x * kTileSize));
+    int py = originY + static_cast<int>(std::lround(enemy.y * kTileSize));
+
+    if (enemy.telegraph && !enemy.dead) {
+        DrawCircleLines(px, py, (enemy.radius + 0.35f) * kTileSize, game::palette::kGold);
+    }
+
+    Color tint = WHITE;
+    if (enemy.hurtFlashTicks > 0) {
+        tint = game::palette::kWhite;
+    } else if (enemy.attackFlashTicks > 0) {
+        tint = game::palette::kRed;
+    }
+
+    float lookX = player.x - enemy.x;
+    float lookY = player.y - enemy.y;
+    if (enemy.dashing && (std::abs(enemy.dashVx) > 1e-3f || std::abs(enemy.dashVy) > 1e-3f)) {
+        lookX = enemy.dashVx;
+        lookY = enemy.dashVy;
+    } else if (std::abs(enemy.chaseVx) > 1e-3f || std::abs(enemy.chaseVy) > 1e-3f) {
+        lookX = enemy.chaseVx;
+        lookY = enemy.chaseVy;
+    }
+    const bool backView = lookY < -0.25f;
+    const bool flipX = lookX < -0.1f;
+    const bool moving = std::abs(enemy.chaseVx) > 1e-3f || std::abs(enemy.chaseVy) > 1e-3f || enemy.hasMoveTarget;
+    const bool stunned = enemy.stunTicks > 0 || state == "Stunned" || state == "Groggy";
+
+    if (enemy.kind == game::EnemyKind::CryptGuardian) {
+        atlas.DrawCellScaled(14, 1, {static_cast<float>(px - 12), static_cast<float>(py + 4), 24.0f, 12.0f}, false,
+                             Color{255, 255, 255, 120});
+        int col = 0;
+        if (enemy.dead) {
+            col = 14;
+        } else if (stunned) {
+            col = 12;
+        } else {
+            int phaseBase = (enemy.phase >= 2) ? 6 : 0;
+            if (enemy.attackFlashTicks > 0 || enemy.telegraph || state == "Attack" || state == "HeavySlash") {
+                col = phaseBase + 4;
+            } else if (moving && (tick / 10) % 2 == 1) {
+                col = phaseBase + 2;
+            } else {
+                col = phaseBase;
+            }
+        }
+        atlas.DrawBoss(col, 5, px, py - 2, flipX, tint);
+    } else {
+        atlas.DrawCell(14, 1, px - 8, py - 8, false, Color{255, 255, 255, 110});
+
+        int row = 2;
+        int col = 0;
+        if (enemy.kind == game::EnemyKind::Slime) {
+            row = 2;
+            if (enemy.dead) {
+                col = 7;
+            } else if (stunned) {
+                col = 6;
+            } else {
+                int base = backView ? 3 : 0;
+                if (enemy.telegraph || state == "PrepareDash" || enemy.dashing) {
+                    col = base + 2;
+                } else if ((moving || enemy.dashing) && (tick / 10) % 2 == 1) {
+                    col = base + 1;
+                } else {
+                    col = base;
+                }
+            }
+        } else if (enemy.kind == game::EnemyKind::SkeletonArcher) {
+            row = 3;
+            if (enemy.dead) {
+                col = 7;
+            } else if (stunned) {
+                col = 6;
+            } else {
+                int base = backView ? 3 : 0;
+                if (enemy.telegraph || state == "Aim" || enemy.attackFlashTicks > 0) {
+                    col = base + 2;
+                } else if (moving && (tick / 10) % 2 == 1) {
+                    col = base + 1;
+                } else {
+                    col = base;
+                }
+            }
+        } else if (enemy.kind == game::EnemyKind::SkeletonKnight) {
+            row = 4;
+            if (enemy.dead) {
+                col = 9;
+            } else if (stunned) {
+                col = 8;
+            } else {
+                int base = backView ? 4 : 0;
+                if (enemy.attackFlashTicks > 0 || state == "HeavySlash") {
+                    col = base + 3;
+                } else if (enemy.telegraph || state == "Attack" || state == "Stagger") {
+                    col = base + 2;
+                } else if (moving && (tick / 10) % 2 == 1) {
+                    col = base + 1;
+                } else {
+                    col = base;
+                }
+            }
+        } else {
+            DrawCircle(px, py, enemy.radius * kTileSize, EnemyColor(enemy, state));
+        }
+
+        if (enemy.kind != game::EnemyKind::Generic) {
+            atlas.DrawCell(col, row, px - 8, py - 8, flipX, tint);
         }
     }
 
-    int eyeX = px + dx * (r - 1);
-    int eyeY = py + dy * (r - 1);
-    DrawRectangle(eyeX - 1, eyeY - 1, 3, 3, WHITE);
+    int barW = 14;
+    int barH = 2;
+    int barX = px - barW / 2;
+    int barY = py - static_cast<int>(enemy.radius * kTileSize) - 5;
+    DrawRectangle(barX, barY, barW, barH, game::palette::kCrimson);
+    if (enemy.maxHp > 0 && enemy.hp > 0) {
+        int fillW = (barW * enemy.hp) / enemy.maxHp;
+        DrawRectangle(barX, barY, fillW, barH, game::palette::kSlimeBright);
+    }
 }
 
-void DrawProjectileSprite(const game::Projectile& proj, int originY) {
-    int px = static_cast<int>(std::lround(proj.x * kTileSize));
-    int py = originY + static_cast<int>(std::lround(proj.y * kTileSize));
-    float pr = std::max(2.0f, proj.radius * kTileSize);
+void DrawProjectileSprite(const game::SpriteAtlas& atlas, const game::Projectile& proj, int originY) {
+    float cx = proj.x * kTileSize;
+    float cy = static_cast<float>(originY) + proj.y * kTileSize;
+    float angleDeg = std::atan2(proj.vy, proj.vx) * (180.0f / 3.14159265f);
     if (proj.kind == game::ProjectileKind::SwordBeam) {
-        DrawCircle(px, py, pr, Color{160, 245, 255, 255});
-        DrawCircleLines(px, py, pr + 1.0f, WHITE);
+        atlas.DrawCellRotated(7, 7, cx, cy, angleDeg);
         return;
     }
-    Color col = proj.reflected ? GOLD : Color{255, 110, 80, 255};
-    Color core = proj.reflected ? WHITE : Color{255, 220, 140, 255};
-    DrawCircle(px, py, pr, col);
-    DrawCircle(px, py, std::max(1.0f, pr * 0.5f), core);
+    atlas.DrawCellRotated(proj.reflected ? 6 : 5, 7, cx, cy, angleDeg);
 }
 
-void DrawHud(const game::World& world, int width) {
+void DrawHud(const game::SpriteAtlas& atlas, const game::World& world, int width) {
     const game::Player& player = world.PlayerState();
     const game::DungeonFloor& floor = world.Floor();
     const game::DungeonRoom& currentRoom = world.CurrentRoom();
 
-    DrawRectangle(0, 0, width, kHudHeight, Color{14, 15, 22, 255});
-    DrawLine(0, kHudHeight - 1, width, kHudHeight - 1, Color{52, 58, 76, 255});
+    DrawRectangle(0, 0, width, kHudHeight, game::palette::kVoid);
+    DrawLine(0, kHudHeight - 1, width, kHudHeight - 1, game::palette::kSlateMid);
 
     // 1. 좌측: 하트 및 층/방 표시
     const int heartsPerRow = 5;
@@ -271,22 +398,23 @@ void DrawHud(const game::World& world, int width) {
         int row = i / heartsPerRow;
         int hx = 6 + col * 9;
         int hy = twoRows ? (3 + row * 8) : 7;
-        DrawHeartIcon(hx, hy, i < player.hp);
+        DrawHeartIcon(atlas, hx, hy, i < player.hp);
     }
 
     std::string_view typeLabel = game::RoomTypeName(currentRoom.type);
     DrawText(TextFormat("1F %.*s", static_cast<int>(typeLabel.size()), typeLabel.data()), 56, 5, 10,
-             Color{185, 194, 214, 255});
+             game::palette::kBone);
 
     // 2. 중앙: 유물 슬롯 5칸
     const auto& relics = world.Relics();
     const int slotStartX = 122;
     for (size_t i = 0; i < game::kMaxRelicSlots; ++i) {
         int sx = slotStartX + static_cast<int>(i) * 17;
-        DrawRectangle(sx, 3, 14, 14, Color{22, 24, 34, 255});
-        DrawRectangleLines(sx, 3, 14, 14, Color{66, 72, 92, 255});
+        DrawRectangle(sx, 3, 14, 14, game::palette::kAbyss);
+        DrawRectangleLines(sx, 3, 14, 14, game::palette::kSlateLight);
         if (relics[i] != 0) {
-            DrawRectangle(sx + 3, 6, 8, 8, RelicColor(static_cast<game::RelicId>(relics[i])));
+            Rectangle dst = {static_cast<float>(sx + 2), static_cast<float>(5), 10.0f, 10.0f};
+            atlas.DrawCellScaled(RelicAtlasCol(static_cast<game::RelicId>(relics[i])), 7, dst);
         }
     }
 
@@ -422,7 +550,9 @@ bool LoadManifestFiles(const char* dirName, std::vector<std::string>& names, std
 
 int main() {
     game::World world;
+    game::SpriteAtlas atlas;
     std::string loadError;
+    int playerWalkTicks = 0;
 
     framework::AppConfig config;
     config.title = "Loom Dungeon";
@@ -431,6 +561,7 @@ int main() {
     config.initialScale = 3;
     config.tickRate = game::kTickRate;
     config.integerScaling = true;
+    config.letterboxColor = game::palette::kVoid;
 #if defined(__ANDROID__)
     config.enableTouchOverlay = true;
 #endif
@@ -490,11 +621,16 @@ int main() {
     framework::AppHooks hooks;
     hooks.onInit = [&]() {
         loadGameAssets(true);
+        std::string atlasErr;
+        if (!atlas.Load(atlasErr) && loadError.empty()) {
+            loadError = atlasErr;
+        }
         world.NewRun(1);
         if (!loadError.empty()) {
             TraceLog(LOG_ERROR, "Failed to load assets: %s", loadError.c_str());
         }
     };
+    hooks.onShutdown = [&]() { atlas.Unload(); };
     hooks.onTick = [&](const framework::InputState& input) {
         bool restartedByAction = false;
         if (input.IsPressed(framework::Button::Reset)) {
@@ -507,8 +643,14 @@ int main() {
 #if !defined(__ANDROID__) && !defined(__EMSCRIPTEN__)
         if (input.IsPressed(framework::Button::Reload)) {
             loadGameAssets(false);
+            std::string atlasErr;
+            if (!atlas.Load(atlasErr) && loadError.empty()) {
+                loadError = atlasErr;
+            }
         }
 #endif
+        const float prevX = world.PlayerState().x;
+        const float prevY = world.PlayerState().y;
         game::Input gameInput{};
         gameInput.moveX = input.moveX;
         gameInput.moveY = input.moveY;
@@ -516,10 +658,17 @@ int main() {
         gameInput.guard = input.IsDown(framework::Button::Secondary);
         gameInput.guardPressed = input.IsPressed(framework::Button::Secondary);
         world.Step(gameInput);
+        const float dx = world.PlayerState().x - prevX;
+        const float dy = world.PlayerState().y - prevY;
+        if (dx * dx + dy * dy > 1e-6f) {
+            playerWalkTicks++;
+        } else {
+            playerWalkTicks = 0;
+        }
     };
 
     hooks.onRender = [&](int width, int height) {
-        ClearBackground(Color{18, 18, 24, 255});
+        ClearBackground(game::palette::kVoid);
 
         const game::Player& player = world.PlayerState();
         const game::DungeonFloor& floor = world.Floor();
@@ -544,8 +693,8 @@ int main() {
             int toOffY = kHudHeight + static_cast<int>(
                                           std::lround(static_cast<float>(dy) * (1.0f - t) * static_cast<float>(roomH)));
 
-            DrawRoom(floor.rooms[static_cast<size_t>(tr.fromRoom)], nullptr, fromOffX, fromOffY);
-            DrawRoom(floor.rooms[static_cast<size_t>(tr.toRoom)], nullptr, toOffX, toOffY);
+            DrawRoom(atlas, floor.rooms[static_cast<size_t>(tr.fromRoom)], nullptr, fromOffX, fromOffY);
+            DrawRoom(atlas, floor.rooms[static_cast<size_t>(tr.toRoom)], nullptr, toOffX, toOffY);
 
             float startX = tr.fromX - static_cast<float>(dx * game::kRoomWidth);
             float startY = tr.fromY - static_cast<float>(dy * game::kRoomHeight);
@@ -553,45 +702,20 @@ int main() {
             float curY = startY + (tr.toY - startY) * t;
             int px = toOffX + static_cast<int>(std::lround(curX * kTileSize));
             int py = toOffY + static_cast<int>(std::lround(curY * kTileSize));
-            DrawPlayerSprite(px, py, player);
+            DrawPlayerSprite(atlas, px, py, player, playerWalkTicks);
         } else {
-            DrawRoom(world.CurrentRoom(), &world, 0, kHudHeight);
+            DrawRoom(atlas, world.CurrentRoom(), &world, 0, kHudHeight);
             int px = static_cast<int>(std::lround(player.x * kTileSize));
             int py = kHudHeight + static_cast<int>(std::lround(player.y * kTileSize));
-            DrawPlayerSprite(px, py, player);
+            DrawPlayerSprite(atlas, px, py, player, playerWalkTicks);
 
             const auto& enemies = world.Enemies();
             for (size_t i = 0; i < enemies.size(); ++i) {
-                const auto& enemy = enemies[i];
-                std::string_view stateName = world.EnemyStateName(i);
-                int enemyPx = static_cast<int>(std::lround(enemy.x * kTileSize));
-                int enemyPy = kHudHeight + static_cast<int>(std::lround(enemy.y * kTileSize));
-                if (enemy.telegraph && !enemy.dead) {
-                    DrawCircleLines(enemyPx, enemyPy, (enemy.radius + 0.35f) * kTileSize, GOLD);
-                }
-                DrawCircle(enemyPx, enemyPy, enemy.radius * kTileSize, EnemyColor(enemy, stateName));
-                if (!enemy.dead && enemy.kind == game::EnemyKind::SkeletonArcher) {
-                    DrawCircleLines(enemyPx, enemyPy, enemy.radius * kTileSize * 0.55f, WHITE);
-                } else if (!enemy.dead && enemy.kind == game::EnemyKind::SkeletonKnight) {
-                    DrawCircleLines(enemyPx, enemyPy, enemy.radius * kTileSize, LIGHTGRAY);
-                } else if (!enemy.dead && enemy.kind == game::EnemyKind::CryptGuardian) {
-                    DrawCircleLines(enemyPx, enemyPy, enemy.radius * kTileSize + 1.0f,
-                                    enemy.phase >= 2 ? Color{255, 110, 140, 255} : GOLD);
-                }
-
-                int barW = 14;
-                int barH = 2;
-                int barX = enemyPx - barW / 2;
-                int barY = enemyPy - static_cast<int>(enemy.radius * kTileSize) - 4;
-                DrawRectangle(barX, barY, barW, barH, Color{50, 20, 20, 255});
-                if (enemy.maxHp > 0 && enemy.hp > 0) {
-                    int fillW = (barW * enemy.hp) / enemy.maxHp;
-                    DrawRectangle(barX, barY, fillW, barH, GREEN);
-                }
+                DrawEnemySprite(atlas, enemies[i], world.EnemyStateName(i), player, world.TickCount(), kHudHeight);
             }
 
             for (const game::Projectile& proj : world.Projectiles()) {
-                DrawProjectileSprite(proj, kHudHeight);
+                DrawProjectileSprite(atlas, proj, kHudHeight);
             }
 
             if (const game::RelicPedestal* nearby = world.NearbyPedestal()) {
@@ -600,14 +724,14 @@ int main() {
                 int tw = MeasureText(prompt, 10);
                 int tx = std::clamp(nearby->tx * kTileSize + kTileSize / 2 - tw / 2, 4, width - tw - 4);
                 int ty = kHudHeight + std::max(2, nearby->ty * kTileSize - 12);
-                DrawRectangle(tx - 2, ty - 1, tw + 4, 11, Color{10, 12, 18, 210});
+                DrawRectangle(tx - 2, ty - 1, tw + 4, 11, Color{14, 15, 23, 220});
                 DrawText(prompt, tx, ty, 10, RelicColor(nearby->relic));
             }
         }
         EndScissorMode();
 
         // 상단 320x20 HUD
-        DrawHud(world, width);
+        DrawHud(atlas, world, width);
 
         // 보스 체력바 (살아 있는 보스가 있을 때)
         for (const game::Enemy& enemy : world.Enemies()) {

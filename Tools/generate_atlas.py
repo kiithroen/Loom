@@ -1,0 +1,897 @@
+#!/usr/bin/env python3
+"""지하묘지 제한 팔레트(20색+투명) 기반 256x160 16x16 스프라이트 아틀라스 생성기."""
+
+from pathlib import Path
+from PIL import Image
+
+CELL = 16
+COLS = 16
+ROWS = 10
+WIDTH = COLS * CELL
+HEIGHT = ROWS * CELL
+
+# 20색 지하묘지 제한 팔레트 (+ 투명 '.')
+PALETTE = {
+    ".": (0, 0, 0, 0),
+    # 어둠/석재 (6)
+    "0": (14, 15, 23, 255),     # #0e0f17 가장 어두운 먹색
+    "1": (27, 29, 43, 255),     # #1b1d2b 깊은 밤색
+    "2": (38, 41, 60, 255),     # #26293c 바닥 어둠
+    "3": (59, 64, 89, 255),     # #3b4059 석재 중간
+    "4": (88, 96, 126, 255),    # #58607e 석재 밝음
+    "5": (132, 143, 168, 255),  # #848fa8 석재 하이라이트
+    # 뼈/철/피부 (3)
+    "w": (194, 201, 214, 255),  # #c2c9d6 뼈/강철
+    "W": (242, 244, 248, 255),  # #f2f4f8 순백 하이라이트
+    "s": (232, 183, 150, 255),  # #e8b796 피부/살구
+    # 영웅/파랑/마법 (3)
+    "b": (40, 84, 140, 255),    # #28548c 파랑 어둠
+    "B": (74, 144, 217, 255),   # #4a90d9 파랑 밝음
+    "c": (126, 232, 250, 255),  # #7ee8fa 마법 청록
+    # 나무/경고/금 (3)
+    "n": (140, 82, 48, 255),    # #8c5230 나무/가죽
+    "o": (217, 138, 54, 255),   # #d98a36 주황/경고
+    "g": (245, 212, 81, 255),   # #f5d451 금색
+    # 슬라임/초록 (2)
+    "e": (45, 122, 77, 255),    # #2d7a4d 초록 어둠
+    "E": (94, 201, 110, 255),   # #5ec96e 초록 밝음
+    # 피/위험/보스/자주 (3)
+    "r": (122, 30, 56, 255),    # #7a1e38 검붉음
+    "R": (217, 56, 72, 255),    # #d93848 선홍/위험
+    "p": (168, 78, 201, 255),   # #a84ec9 보스 자주
+}
+
+
+def make_grid(w=CELL, h=CELL, fill="."):
+    return [[fill for _ in range(w)] for _ in range(h)]
+
+
+def put(grid, x, y, ch):
+    if 0 <= y < len(grid) and 0 <= x < len(grid[0]):
+        grid[y][x] = ch
+
+
+def rect(grid, x, y, w, h, ch):
+    for yy in range(y, y + h):
+        for xx in range(x, x + w):
+            put(grid, xx, yy, ch)
+
+
+def stamp_lines(grid, ox, oy, lines):
+    for dy, row in enumerate(lines):
+        for dx, ch in enumerate(row):
+            if ch != " ":
+                put(grid, ox + dx, oy + dy, ch)
+
+
+def blit(atlas, cell_col, cell_row, grid):
+    ox = cell_col * CELL
+    oy = cell_row * CELL
+    for y, row in enumerate(grid):
+        for x, ch in enumerate(row):
+            atlas.putpixel((ox + x, oy + y), PALETTE[ch])
+
+
+def draw_floor_tiles(atlas):
+    # 0..3: 바닥 4변형
+    for variant in range(4):
+        g = make_grid(fill="1")
+        # 은은한 석판 이음새
+        for x in range(CELL):
+            put(g, x, 0, "2")
+            put(g, x, 8, "2")
+        for y in range(0, 8):
+            put(g, 0, y, "2")
+        for y in range(8, 16):
+            put(g, 8, y, "2")
+        if variant == 1:
+            put(g, 4, 4, "3")
+            put(g, 5, 4, "2")
+            put(g, 12, 12, "3")
+        elif variant == 2:
+            put(g, 3, 11, "0")
+            put(g, 4, 12, "0")
+            put(g, 11, 3, "2")
+            put(g, 12, 3, "3")
+        elif variant == 3:
+            put(g, 6, 3, "2")
+            put(g, 13, 10, "3")
+            put(g, 2, 13, "0")
+        blit(atlas, variant, 0, g)
+
+    # 4: 벽 상단 (어두운 석재 + 테두리)
+    g = make_grid(fill="2")
+    rect(g, 1, 1, 14, 14, "3")
+    rect(g, 2, 2, 12, 2, "4")
+    for x in range(0, 16, 4):
+        put(g, x, 7, "2")
+    for x in range(2, 16, 4):
+        put(g, x, 12, "2")
+    blit(atlas, 4, 0, g)
+
+    # 5: 남쪽 노출 벽면 (입체감 있는 벽돌 면)
+    g = make_grid(fill="2")
+    rect(g, 0, 0, 16, 3, "4")
+    rect(g, 0, 3, 16, 10, "3")
+    rect(g, 0, 13, 16, 3, "1")
+    for x in range(0, 16, 8):
+        rect(g, x + 1, 4, 6, 3, "4")
+        rect(g, x + 1, 9, 6, 3, "2")
+    put(g, 3, 5, "5")
+    put(g, 11, 5, "5")
+    blit(atlas, 5, 0, g)
+
+    # 6: 기둥
+    g = make_grid(fill="1")
+    rect(g, 2, 1, 12, 14, "0")
+    rect(g, 3, 2, 10, 4, "5")
+    rect(g, 4, 3, 8, 2, "w")
+    rect(g, 3, 6, 10, 7, "3")
+    rect(g, 4, 7, 3, 5, "4")
+    rect(g, 3, 13, 10, 2, "2")
+    blit(atlas, 6, 0, g)
+
+    # 7: 열린 수평 문 / 8: 잠긴 수평 문
+    for locked in (False, True):
+        g = make_grid(fill="1")
+        rect(g, 0, 2, 16, 12, "2")
+        rect(g, 1, 3, 14, 10, "0")
+        if not locked:
+            rect(g, 2, 4, 12, 8, "1")
+            rect(g, 2, 3, 12, 1, "g")
+            rect(g, 2, 12, 12, 1, "g")
+        else:
+            rect(g, 2, 4, 12, 8, "n")
+            for bx in (3, 7, 11):
+                rect(g, bx, 3, 2, 10, "5")
+                put(g, bx, 4, "w")
+            rect(g, 6, 7, 4, 3, "g")
+        blit(atlas, 8 if locked else 7, 0, g)
+
+    # 9: 열린 수직 문 / 10: 잠긴 수직 문
+    for locked in (False, True):
+        g = make_grid(fill="1")
+        rect(g, 2, 0, 12, 16, "2")
+        rect(g, 3, 1, 10, 14, "0")
+        if not locked:
+            rect(g, 4, 2, 8, 12, "1")
+            rect(g, 3, 2, 1, 12, "g")
+            rect(g, 12, 2, 1, 12, "g")
+        else:
+            rect(g, 4, 2, 8, 12, "n")
+            for by in (3, 7, 11):
+                rect(g, 3, by, 10, 2, "5")
+                put(g, 4, by, "w")
+            rect(g, 7, 6, 3, 4, "g")
+        blit(atlas, 10 if locked else 9, 0, g)
+
+    # 11..13: 가시 함정 (Retracted, Warning, Active)
+    for phase in range(3):
+        g = make_grid(fill="1")
+        rect(g, 1, 1, 14, 14, "0")
+        rect(g, 2, 2, 12, 12, "2")
+        for sy in (4, 10):
+            for sx in (4, 10):
+                if phase == 0:
+                    rect(g, sx, sy, 2, 2, "3")
+                elif phase == 1:
+                    rect(g, sx, sy, 2, 2, "o")
+                    put(g, sx, sy, "g")
+                else:
+                    rect(g, sx - 1, sy, 4, 3, "4")
+                    rect(g, sx, sy - 2, 2, 4, "w")
+                    put(g, sx, sy - 3, "W")
+                    put(g, sx + 1, sy - 3, "W")
+        if phase == 1:
+            for i in range(2, 14):
+                put(g, i, 2, "o")
+                put(g, i, 13, "o")
+                put(g, 2, i, "o")
+                put(g, 13, i, "o")
+        blit(atlas, 11 + phase, 0, g)
+
+    # 14: 유물 받침대
+    g = make_grid(fill=".")
+    rect(g, 3, 3, 10, 11, "0")
+    rect(g, 4, 2, 8, 4, "5")
+    rect(g, 5, 3, 6, 2, "w")
+    rect(g, 4, 6, 8, 6, "3")
+    rect(g, 5, 7, 2, 4, "4")
+    rect(g, 3, 12, 10, 2, "2")
+    blit(atlas, 14, 0, g)
+
+    # 15: 스폰 마법진
+    g = make_grid(fill=".")
+    for x, y in [(6, 3), (7, 3), (8, 3), (9, 3), (4, 5), (11, 5), (3, 7), (12, 7),
+                 (3, 8), (12, 8), (4, 10), (11, 10), (6, 12), (7, 12), (8, 12), (9, 12)]:
+        put(g, x, y, "r")
+    put(g, 7, 7, "R")
+    put(g, 8, 8, "R")
+    blit(atlas, 15, 0, g)
+
+
+def draw_player(atlas):
+    # Row 1: 하(0..3), 상(4..7), 좌(8..11), 사망(12), 그림자(14)
+    down_idle = [
+        "....00000000....",
+        "...0bbbbbbbb0...",
+        "..0bBBBBBBBBb0..",
+        "..0bssssssssb0..",
+        "..0bs0WssW0sb0..",
+        "..0bssssssssb0..",
+        "...00bbbbbb00...",
+        "..0bbBBBBBBbb0..",
+        "..0bBbbggbbBb0..",
+        "..0bBbbbbbbBb0..",
+        "..00nBBBBBBn00..",
+        "...0nnnnnnnn0...",
+        "....0bb00bb0....",
+        "....0nn00nn0....",
+        ".....00..00.....",
+        "................",
+    ]
+    down_walk = list(down_idle)
+    down_walk[12] = "...0bb0..0bb0..."
+    down_walk[13] = "...0nn0...0nn0.."
+    down_walk[14] = "....00.....00..."
+
+    down_atk = list(down_idle)
+    down_atk[9] = "..0bBbbbbbbBb0.."
+    down_atk[10] = "..00nBBBBBBn0w0."
+    down_atk[11] = "...0nnnnnnnn0W0."
+    down_atk[12] = "....0bb00bb00W0."
+    down_atk[13] = "....0nn00nn0.0.."
+
+    down_guard = list(down_idle)
+    down_guard[7] = "..0bbBBBBBBbb0.."
+    down_guard[8] = "..0bBwwwwwwBb0.."
+    down_guard[9] = "..0bBwggggwBb0.."
+    down_guard[10] = "..00nwBBBBwn00.."
+    down_guard[11] = "...00wwwwww00..."
+
+    up_idle = [
+        "....00000000....",
+        "...0bbbbbbbb0...",
+        "..0bBBBBBBBBb0..",
+        "..0bBBBBBBBBb0..",
+        "..0bBBBBBBBBb0..",
+        "..0bbbbbbbbbb0..",
+        "...00bbbbbb00...",
+        "..0bbBBBBBBbb0..",
+        "..0bBBBBBBBBb0..",
+        "..0bBbbbbbbBb0..",
+        "..00nBBBBBBn00..",
+        "...0nnnnnnnn0...",
+        "....0bb00bb0....",
+        "....0nn00nn0....",
+        ".....00..00.....",
+        "................",
+    ]
+    up_walk = list(up_idle)
+    up_walk[12] = "...0bb0..0bb0..."
+    up_walk[13] = "...0nn0...0nn0.."
+
+    up_atk = list(up_idle)
+    up_atk[0] = "....000000000W0."
+    up_atk[1] = "...0bbbbbbbb0W0."
+    up_atk[2] = "..0bBBBBBBBBb0w."
+
+    up_guard = list(up_idle)
+    up_guard[6] = "...00bbbbbb00..."
+    up_guard[7] = "..0bbBBBBBBbb0.."
+
+    left_idle = [
+        "....00000000....",
+        "...0bbbbbbbb0...",
+        "..0bBBBBBBBBb0..",
+        "..0bssssssbbb0..",
+        "..0bs0Wsssbbb0..",
+        "..0bssssssbbb0..",
+        "...00bbbbbb00...",
+        "...0bbBBBBbb0...",
+        "...0bBgggBBb0...",
+        "...0bBbbbbBb0...",
+        "...00nBBBBn00...",
+        "....0nnnnnn0....",
+        "....0bb00bb0....",
+        "....0nn00nn0....",
+        ".....00..00.....",
+        "................",
+    ]
+    left_walk = list(left_idle)
+    left_walk[12] = "...0bb0..0bb0..."
+    left_walk[13] = "...0nn0...0nn0.."
+
+    left_atk = list(left_idle)
+    left_atk[8] = "0WWw0bBgggBBb0.."
+    left_atk[9] = ".0000bBbbbbBb0.."
+
+    left_guard = list(left_idle)
+    left_guard[7] = "..000bbBBBBbb0.."
+    left_guard[8] = ".0wg0bBgggBBb0.."
+    left_guard[9] = ".0wg0bBbbbbBb0.."
+    left_guard[10] = "..0000nBBBBn00.."
+
+    dead = [
+        "................",
+        "................",
+        "................",
+        "................",
+        "................",
+        "................",
+        "................",
+        "....0000........",
+        "...0bbbb000000..",
+        "..0bssssbbbbbb0.",
+        "..0bBBBBBBBBbb0.",
+        "...00nnnnnnbb00.",
+        ".....00000000...",
+        "................",
+        "................",
+        "................",
+    ]
+
+    shadow = make_grid()
+    rect(shadow, 4, 11, 8, 3, "0")
+    rect(shadow, 5, 10, 6, 1, "0")
+    rect(shadow, 5, 14, 6, 1, "0")
+
+    frames = [
+        down_idle, down_walk, down_atk, down_guard,
+        up_idle, up_walk, up_atk, up_guard,
+        left_idle, left_walk, left_atk, left_guard,
+        dead,
+    ]
+    for col, lines in enumerate(frames):
+        g = make_grid()
+        stamp_lines(g, 0, 0, lines)
+        blit(atlas, col, 1, g)
+    blit(atlas, 14, 1, shadow)
+
+
+def draw_slime(atlas):
+    # Row 2: 앞대각(0..2), 뒤대각(3..5), 기절(6), 사망(7)
+    front_idle = [
+        "................",
+        "................",
+        "................",
+        ".....000000.....",
+        "...00eeeeee00...",
+        "..0eEEEEEEEEe0..",
+        "..0eEEWEEWEEe0..",
+        ".0eEEEEEEEEEEe0.",
+        ".0eEE0EEEE0EEe0.",
+        ".0eEEEEEEEEEEe0.",
+        ".0eeeeeeeeeeee0.",
+        "..00eeeeeeee00..",
+        "....00000000....",
+        "................",
+        "................",
+        "................",
+    ]
+    front_move = [
+        "................",
+        "................",
+        "......0000......",
+        "....00eeee00....",
+        "...0eEEEEEEe0...",
+        "..0eEEWEEWEEe0..",
+        "..0eEEEEEEEEe0..",
+        "..0eE0EEEE0Ee0..",
+        "..0eEEEEEEEEe0..",
+        "...0eeeeeeee0...",
+        "...00eeeeee00...",
+        ".....000000.....",
+        "................",
+        "................",
+        "................",
+        "................",
+    ]
+    front_tele = [
+        "................",
+        "................",
+        "................",
+        ".....000000.....",
+        "...00oooooo00...",
+        "..0oEEEEEEEEo0..",
+        "..0oEEWEEWEEo0..",
+        ".0oEEgEEEEgEEo0.",
+        ".0oEEREEEEREEo0.",
+        ".0oEEEEEEEEEEo0.",
+        ".0oooooooooooo0.",
+        "..00oooooooo00..",
+        "....00000000....",
+        "................",
+        "................",
+        "................",
+    ]
+    back_idle = [
+        "................",
+        "................",
+        "................",
+        ".....000000.....",
+        "...00eeeeee00...",
+        "..0eEEEEEEEEe0..",
+        "..0eEEEEEEEEe0..",
+        ".0eEEEEEEEEEEe0.",
+        ".0eeeeeeeeeeee0.",
+        ".0eeeeeeeeeeee0.",
+        ".0eeeeeeeeeeee0.",
+        "..00eeeeeeee00..",
+        "....00000000....",
+        "................",
+        "................",
+        "................",
+    ]
+    back_move = list(front_move)
+    back_move[5] = "..0eEEEEEEEEe0.."
+    back_move[7] = "..0eeeeeeeeee0.."
+    back_tele = list(front_tele)
+    back_tele[6] = "..0oEEEEEEEEo0.."
+    back_tele[7] = ".0oEEEEEEEEEEo0."
+    back_tele[8] = ".0oeeeeeeeeeeo0."
+
+    stun = list(front_idle)
+    stun[6] = "..0eEEcEEcEEe0.."
+    stun[8] = ".0eEE0EEEE0EEe0."
+
+    dead = [
+        "................",
+        "................",
+        "................",
+        "................",
+        "................",
+        "................",
+        "................",
+        "................",
+        "...0000000000...",
+        "..0eeeeeeeeee0..",
+        ".0eEEeeeeeeEEe0.",
+        "..000000000000..",
+        "................",
+        "................",
+        "................",
+        "................",
+    ]
+
+    for col, lines in enumerate([front_idle, front_move, front_tele, back_idle, back_move, back_tele, stun, dead]):
+        g = make_grid()
+        stamp_lines(g, 0, 0, lines)
+        blit(atlas, col, 2, g)
+
+
+def draw_archer(atlas):
+    # Row 3: 해골 궁수 앞대각(0..2), 뒤대각(3..5), 기절(6), 사망(7)
+    front_idle = [
+        "....00000000....",
+        "...0pppppppp0...",
+        "..0pwwwwwwwwp0..",
+        "..0pw0WwwW0wp0..",
+        "..0pwwwwwwwwp0..",
+        "...00ww00ww00...",
+        "..0pppppppppp0..",
+        "..0pnnnnnnnnp0..",
+        "..0pnpwwwwpnp0..",
+        "..0nppppppppn0..",
+        "..0n0pppppp0n0..",
+        "...00wwwwww00...",
+        "....0ww00ww0....",
+        "....0nn00nn0....",
+        ".....00..00.....",
+        "................",
+    ]
+    front_move = list(front_idle)
+    front_move[12] = "...0ww0..0ww0..."
+    front_move[13] = "...0nn0...0nn0.."
+
+    front_aim = list(front_idle)
+    front_aim[7] = "..0pnnnnnnnnp0o."
+    front_aim[8] = "..0pnWWWWWWpnoR."
+    front_aim[9] = "..0nppppppppn0o."
+
+    back_idle = [
+        "....00000000....",
+        "...0pppppppp0...",
+        "..0pppppppppp0..",
+        "..0pppppppppp0..",
+        "..0pppppppppp0..",
+        "...00pppppp00...",
+        "..0ppnnnnnnpp0..",
+        "..0ppnwwwwnpp0..",
+        "..0pppppppppp0..",
+        "..0pppppppppp0..",
+        "...00pppppp00...",
+        "...00wwwwww00...",
+        "....0ww00ww0....",
+        "....0nn00nn0....",
+        ".....00..00.....",
+        "................",
+    ]
+    back_move = list(back_idle)
+    back_move[12] = "...0ww0..0ww0..."
+    back_move[13] = "...0nn0...0nn0.."
+    back_aim = list(back_idle)
+    back_aim[7] = "..0ppnwwwwnpp0o."
+    back_aim[8] = "..0pppppppppp0R."
+
+    stun = list(front_idle)
+    stun[3] = "..0pwcWwwWcw00.."
+
+    dead = [
+        "................",
+        "................",
+        "................",
+        "................",
+        "................",
+        "................",
+        "................",
+        "....0000........",
+        "...0wwww000000..",
+        "..0pw0w0pppppp0.",
+        "..0pwwwwpppppp0.",
+        "...00nnnnnn000..",
+        ".....000000.....",
+        "................",
+        "................",
+        "................",
+    ]
+
+    for col, lines in enumerate([front_idle, front_move, front_aim, back_idle, back_move, back_aim, stun, dead]):
+        g = make_grid()
+        stamp_lines(g, 0, 0, lines)
+        blit(atlas, col, 3, g)
+
+
+def draw_knight(atlas):
+    # Row 4: 해골 기사 앞대각(0..3), 뒤대각(4..7), 기절(8), 사망(9)
+    front_idle = [
+        "....00000000....",
+        "...0555555550...",
+        "..05wwwwwwww50..",
+        "..05w0RwwR0w50..",
+        "..05wwwwwwww50..",
+        "...0055555500...",
+        "..055wwwwww550..",
+        ".05w55555555w50.",
+        ".05w55wwww55w50.",
+        ".05w55555555w50.",
+        "..005555555500..",
+        "...0055555500...",
+        "....05500550....",
+        "....04400440....",
+        ".....00..00.....",
+        "................",
+    ]
+    front_move = list(front_idle)
+    front_move[12] = "...0550..0550..."
+    front_move[13] = "...0440...0440.."
+
+    front_windup = list(front_idle)
+    front_windup[1] = "...05555555500W."
+    front_windup[2] = "..05wwwwwwww50W."
+    front_windup[3] = "..05w0RwwR0w50w."
+
+    front_slash = list(front_idle)
+    front_slash[8] = ".05w55wwww55w0W0"
+    front_slash[9] = ".05w55555555w0W0"
+    front_slash[10] = "..005555555500w0"
+
+    back_idle = [
+        "....00000000....",
+        "...0555555550...",
+        "..055555555550..",
+        "..055555555550..",
+        "..055555555550..",
+        "...0055555500...",
+        "..055555555550..",
+        ".05555555555550.",
+        ".05555555555550.",
+        ".05555555555550.",
+        "..005555555500..",
+        "...0055555500...",
+        "....05500550....",
+        "....04400440....",
+        ".....00..00.....",
+        "................",
+    ]
+    back_move = list(back_idle)
+    back_move[12] = "...0550..0550..."
+    back_move[13] = "...0440...0440.."
+    back_windup = list(back_idle)
+    back_windup[1] = "...05555555500W."
+    back_windup[2] = "..055555555550W."
+    back_slash = list(back_idle)
+    back_slash[8] = ".0555555555550W0"
+    back_slash[9] = ".0555555555550W0"
+
+    stun = list(front_idle)
+    stun[3] = "..05wcRwwRc500.."
+
+    dead = [
+        "................",
+        "................",
+        "................",
+        "................",
+        "................",
+        "................",
+        "................",
+        "....0000........",
+        "...05555000000..",
+        "..05w0R05555550.",
+        "..05wwww5555550.",
+        "...00444444000..",
+        ".....000000.....",
+        "................",
+        "................",
+        "................",
+    ]
+
+    frames = [
+        front_idle, front_move, front_windup, front_slash,
+        back_idle, back_move, back_windup, back_slash,
+        stun, dead,
+    ]
+    for col, lines in enumerate(frames):
+        g = make_grid()
+        stamp_lines(g, 0, 0, lines)
+        blit(atlas, col, 4, g)
+
+
+def draw_boss(atlas):
+    # Row 5~6: 32x32 보스 (2x2 셀).
+    # (0,5) P1 Idle, (2,5) P1 Move, (4,5) P1 Atk,
+    # (6,5) P2 Idle, (8,5) P2 Move, (10,5) P2 Atk, (12,5) Groggy, (14,5) Dead
+    def make_boss(phase2=False, move=False, attack=False, groggy=False, dead=False):
+        g = make_grid(32, 32, ".")
+        body = "r" if phase2 else "p"
+        trim = "R" if phase2 else "g"
+        eye = "W" if phase2 else "c"
+        if dead:
+            rect(g, 5, 18, 22, 8, "0")
+            rect(g, 6, 19, 20, 6, "3")
+            rect(g, 8, 20, 16, 4, body)
+            rect(g, 11, 16, 10, 5, "w")
+            rect(g, 13, 18, 2, 2, "0")
+            rect(g, 17, 18, 2, 2, "0")
+            return g
+
+        # 왕관 / 뿔
+        rect(g, 10, 2, 12, 4, "0")
+        rect(g, 11, 3, 2, 2, trim)
+        rect(g, 15, 2, 2, 3, trim)
+        rect(g, 19, 3, 2, 2, trim)
+
+        # 해골 머리
+        rect(g, 9, 5, 14, 9, "0")
+        rect(g, 10, 6, 12, 7, "w")
+        rect(g, 12, 8, 2, 2, "0")
+        rect(g, 18, 8, 2, 2, "0")
+        put(g, 12, 8, "c" if groggy else eye)
+        put(g, 18, 8, "c" if groggy else eye)
+        rect(g, 13, 11, 6, 1, "4")
+
+        # 어깨 갑옷 & 망토
+        rect(g, 4, 13, 24, 12, "0")
+        rect(g, 5, 14, 22, 10, body)
+        rect(g, 5, 14, 5, 4, "5")
+        rect(g, 22, 14, 5, 4, "5")
+        rect(g, 10, 15, 12, 8, "3")
+        rect(g, 14, 16, 4, 6, trim)
+
+        # 팔 / 무기
+        arm_y = 16 if not attack else 13
+        rect(g, 2, arm_y, 3, 8, "0")
+        rect(g, 3, arm_y + 1, 1, 6, "w")
+        rect(g, 27, arm_y, 3, 8, "0")
+        rect(g, 28, arm_y + 1, 1, 6, "W" if attack else "w")
+
+        # 하단
+        leg_offset = 1 if move else 0
+        rect(g, 9 - leg_offset, 25, 5, 4, "0")
+        rect(g, 10 - leg_offset, 25, 3, 3, "4")
+        rect(g, 18 + leg_offset, 25, 5, 4, "0")
+        rect(g, 19 + leg_offset, 25, 3, 3, "4")
+        return g
+
+    configs = [
+        (0, dict(phase2=False)),
+        (2, dict(phase2=False, move=True)),
+        (4, dict(phase2=False, attack=True)),
+        (6, dict(phase2=True)),
+        (8, dict(phase2=True, move=True)),
+        (10, dict(phase2=True, attack=True)),
+        (12, dict(phase2=False, groggy=True)),
+        (14, dict(phase2=True, dead=True)),
+    ]
+    for base_col, kwargs in configs:
+        g32 = make_boss(**kwargs)
+        for dy in range(2):
+            for dx in range(2):
+                sub = [row[dx * CELL : (dx + 1) * CELL] for row in g32[dy * CELL : (dy + 1) * CELL]]
+                blit(atlas, base_col + dx, 5 + dy, sub)
+
+
+def draw_items_and_hud(atlas):
+    # Row 7: 유물 5종(0..4), 화살(5), 반사 화살(6), 검기(7), 채운 하트(8), 빈 하트(9)
+    relics = [
+        # 0: HeartVessel
+        [
+            "................",
+            "................",
+            "....000..000....",
+            "...0RRR00RRR0...",
+            "..0RWRRRRRRRR0..",
+            "..0RRRRRRRRRR0..",
+            "..0RRRRRRRRRR0..",
+            "...0RRRRRRRR0...",
+            "....0RRRRRR0....",
+            ".....0RRRR0.....",
+            "......0RR0......",
+            ".......00.......",
+            "................",
+            "................",
+            "................",
+            "................",
+        ],
+        # 1: KeenEdge
+        [
+            "................",
+            "...........000..",
+            "..........0WW0..",
+            ".........0WWw0..",
+            "........0WWw0...",
+            ".......0WWw0....",
+            "......0WWw0.....",
+            ".....0WWw0......",
+            "...00gWW0.......",
+            "..0gggw0........",
+            "...0ng0.........",
+            "..0n0...........",
+            "..00............",
+            "................",
+            "................",
+            "................",
+        ],
+        # 2: SwiftBoots
+        [
+            "................",
+            "................",
+            "......00000.....",
+            ".....0EEEEe0....",
+            ".....0EeeEe0....",
+            ".....0EeeEe0....",
+            "....0eEEEEe0....",
+            "...0eEEEEEE0....",
+            "..0eEEEEEEE0....",
+            "..0nnnnnnnn0....",
+            "...00000000.....",
+            "................",
+            "................",
+            "................",
+            "................",
+            "................",
+        ],
+        # 3: AegisCrest
+        [
+            "................",
+            "...0000000000...",
+            "..0gggggggggg0..",
+            "..0gBBBBBBBBg0..",
+            "..0gBBWWWWBBg0..",
+            "..0gBBWWWWBBg0..",
+            "..0gBBBBBBBBg0..",
+            "...0gBBBBBBg0...",
+            "....0gBBBBg0....",
+            ".....0gBBg0.....",
+            "......0gg0......",
+            ".......00.......",
+            "................",
+            "................",
+            "................",
+            "................",
+        ],
+        # 4: VampiricFang
+        [
+            "................",
+            ".....000000.....",
+            "....0pppppp0....",
+            "...0pWWWWWWp0...",
+            "...0pWWppWWp0...",
+            "....0pWppWp0....",
+            "....0pWppWp0....",
+            ".....0WppW0.....",
+            ".....0R..R0.....",
+            ".....00..00.....",
+            "................",
+            "................",
+            "................",
+            "................",
+            "................",
+            "................",
+        ],
+    ]
+    for col, lines in enumerate(relics):
+        g = make_grid()
+        stamp_lines(g, 0, 0, lines)
+        blit(atlas, col, 7, g)
+
+    # 5: 화살 (오른쪽 방향)
+    arrow = make_grid()
+    rect(arrow, 3, 7, 8, 2, "w")
+    rect(arrow, 10, 6, 3, 4, "R")
+    put(arrow, 13, 7, "W")
+    put(arrow, 13, 8, "W")
+    rect(arrow, 2, 6, 2, 1, "o")
+    rect(arrow, 2, 9, 2, 1, "o")
+    blit(atlas, 5, 7, arrow)
+
+    # 6: 반사 화살 (금빛)
+    ref_arrow = make_grid()
+    rect(ref_arrow, 3, 7, 8, 2, "W")
+    rect(ref_arrow, 10, 6, 3, 4, "g")
+    put(ref_arrow, 13, 7, "W")
+    put(ref_arrow, 13, 8, "W")
+    rect(ref_arrow, 2, 6, 2, 1, "c")
+    rect(ref_arrow, 2, 9, 2, 1, "c")
+    blit(atlas, 6, 7, ref_arrow)
+
+    # 7: 검기 (오른쪽 방향 초승달)
+    beam = make_grid()
+    for y in range(4, 12):
+        put(beam, 9, y, "c")
+        put(beam, 10, y, "W")
+    for y in range(5, 11):
+        put(beam, 11, y, "c")
+    put(beam, 7, 3, "B")
+    put(beam, 8, 4, "B")
+    put(beam, 8, 11, "B")
+    put(beam, 7, 12, "B")
+    blit(atlas, 7, 7, beam)
+
+    # 8: 채운 하트 / 9: 빈 하트 (상단 좌측 7x6 기준)
+    heart_mask = [
+        ".00.00.",
+        "0RR0RR0",
+        "0WRRRR0",
+        ".0RRR0.",
+        "..0R0..",
+        "...0...",
+    ]
+    for col, empty in ((8, False), (9, True)):
+        g = make_grid()
+        for y, row in enumerate(heart_mask):
+            for x, ch in enumerate(row):
+                if ch == ".":
+                    continue
+                if empty:
+                    put(g, x, y, "0" if ch == "0" else "2")
+                else:
+                    put(g, x, y, ch)
+        blit(atlas, col, 7, g)
+
+
+def main():
+    atlas = Image.new("RGBA", (WIDTH, HEIGHT), (0, 0, 0, 0))
+    draw_floor_tiles(atlas)
+    draw_player(atlas)
+    draw_slime(atlas)
+    draw_archer(atlas)
+    draw_knight(atlas)
+    draw_boss(atlas)
+    draw_items_and_hud(atlas)
+
+    out_path = Path(__file__).resolve().parent.parent / "Game" / "Assets" / "atlas.png"
+    out_path.parent.mkdir(parents=True, exist_ok=True)
+    atlas.save(out_path)
+
+    # 팔레트 검증: 투명 제외 20색 이내인지 확인
+    colors = {px for px in atlas.getdata() if px[3] != 0}
+    allowed = {v for k, v in PALETTE.items() if k != "."}
+    extra = colors - allowed
+    assert not extra, f"허용되지 않은 색상 발견: {extra}"
+    assert len(colors) <= 20, f"색상 수 초과: {len(colors)}"
+    print(f"Generated {out_path} ({WIDTH}x{HEIGHT}), unique opaque colors: {len(colors)}/20")
+
+
+if __name__ == "__main__":
+    main()

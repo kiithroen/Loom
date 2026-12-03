@@ -1,0 +1,60 @@
+#pragma once
+
+#include <string>
+
+#include "raylib.h"
+
+namespace game {
+
+inline constexpr int kAtlasCellSize = 16;
+
+// 지하묘지 제한 팔레트 (20색)
+namespace palette {
+
+inline constexpr Color kVoid = {14, 15, 23, 255};          // #0e0f17
+inline constexpr Color kAbyss = {27, 29, 43, 255};         // #1b1d2b
+inline constexpr Color kSlateDark = {38, 41, 60, 255};     // #26293c
+inline constexpr Color kSlateMid = {59, 64, 89, 255};      // #3b4059
+inline constexpr Color kSlateLight = {88, 96, 126, 255};   // #58607e
+inline constexpr Color kSlateHi = {132, 143, 168, 255};    // #848fa8
+
+inline constexpr Color kBone = {194, 201, 214, 255};       // #c2c9d6
+inline constexpr Color kWhite = {242, 244, 248, 255};      // #f2f4f8
+inline constexpr Color kSkin = {232, 183, 150, 255};       // #e8b796
+
+inline constexpr Color kBlueDark = {40, 84, 140, 255};     // #28548c
+inline constexpr Color kBlueBright = {74, 144, 217, 255};  // #4a90d9
+inline constexpr Color kCyanMagic = {126, 232, 250, 255};  // #7ee8fa
+
+inline constexpr Color kWood = {140, 82, 48, 255};         // #8c5230
+inline constexpr Color kAmber = {217, 138, 54, 255};       // #d98a36
+inline constexpr Color kGold = {245, 212, 81, 255};        // #f5d451
+
+inline constexpr Color kSlimeDark = {45, 122, 77, 255};    // #2d7a4d
+inline constexpr Color kSlimeBright = {94, 201, 110, 255}; // #5ec96e
+
+inline constexpr Color kCrimson = {122, 30, 56, 255};      // #7a1e38
+inline constexpr Color kRed = {217, 56, 72, 255};          // #d93848
+inline constexpr Color kPurple = {168, 78, 201, 255};      // #a84ec9
+
+}  // namespace palette
+
+class SpriteAtlas {
+public:
+    ~SpriteAtlas();
+
+    bool Load(std::string& error);
+    void Unload();
+    bool IsLoaded() const { return loaded_; }
+
+    void DrawCell(int col, int row, int px, int py, bool flipX = false, Color tint = WHITE) const;
+    void DrawCellScaled(int col, int row, Rectangle dst, bool flipX = false, Color tint = WHITE) const;
+    void DrawCellRotated(int col, int row, float cx, float cy, float angleDeg, Color tint = WHITE) const;
+    void DrawBoss(int col, int row, int cx, int cy, bool flipX = false, Color tint = WHITE) const;
+
+private:
+    Texture2D texture_{};
+    bool loaded_ = false;
+};
+
+}  // namespace game
