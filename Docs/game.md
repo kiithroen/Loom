@@ -45,7 +45,7 @@ Loom과 `loom_runtime` + `loom_platform` 위에서 만드는 고전 판타지 �
 
 ## 현재 구현 상태
 
-현재 저장소에는 `320×180` 가상 해상도(상단 `20px` HUD + 하단 `20×10` 방) 기반의 1층 던전 프로토타입과 전투·패링·투사체·히트스톱 시스템, 방 연출·가시 함정·적 3종 스크립트가 구현되어 있다.
+현재 저장소에는 `320×180` 가상 해상도(상단 `20px` HUD + 하단 `20×10` 방) 기반의 1층 던전 프로토타입과 전투·패링·투사체·히트스톱 시스템, 방 연출·가시 함정·적 3종·유물 5종·보스 2페이즈(`CryptGuardian`)·클리어/사망 및 재시작 흐름이 구현되어 있다.
 
 | 항목 | 내용 |
 |---|---|
@@ -53,7 +53,8 @@ Loom과 `loom_runtime` + `loom_platform` 위에서 만드는 고전 판타지 �
 | 자리 | `Game/` (`Dungeon.h`/`Dungeon.cpp`, `World.h`/`World.cpp`, `Main.cpp`, `Rooms/*.txt`, `Scripts/*.loom`) |
 | 로직 | 고정 틱(`game::kTickRate`). 헤드리스 `game::World` 를 창 루프와 테스트 러너가 같이 쓴다 |
 | 던전 및 방 | 시드 기반 1층 던전 트리(`Start`·`Combat`·막다른 `Treasure`·가장 먼 막다른 `Boss`), `20×10` ASCII 방 템플릿 로더, 슬라이드 방 전환, `CombatRoom.loom` 문 잠금/스폰/해제 연출, `SpikeTrap.loom` 주기 가시 함정, 상단 `20px` HUD(하트·유물 슬롯 5칸·미니맵) |
-| 전투·패링·적 | 4방향 스냅 근접 부채꼴 베기·넉백·풀피 검기(`SwordBeam`), B 가드 유지 + 연타 감쇠 저스트 패링(`ParryWindowForDecay`), 투사체(`Arrow`) 및 반사, 히트스톱(`hitstopTicks_`), 적 3종(`Slime`·`SkeletonArcher`·`SkeletonKnight`) AI |
+| 전투·패링·적 | 4방향 스냅 근접 부채꼴 베기·넉백·풀피 검기(`SwordBeam`), B 가드 유지 + 연타 감쇠 저스트 패링(`ParryWindowForDecay`), 투사체(`Arrow`) 및 반사, 히트스톱(`hitstopTicks_`), 적 3종(`Slime`·`SkeletonArcher`·`SkeletonKnight`), 보스(`CryptGuardian`) 2페이즈·`BossRoom.loom` |
+| 유물·런 상태 | 보물 방 받침대 택1 및 유물 5종(`HeartVessel`·`KeenEdge`·`SwiftBoots`·`AegisCrest`·`VampiricFang`), `RunState`(`Playing`·`Dead`·`Victory`) 및 새 시드 재시작 |
 
 ### 전투·패링 및 투사체 규칙 (`game::World`)
 
@@ -98,10 +99,14 @@ Loom과 `loom_runtime` + `loom_platform` 위에서 만드는 고전 판타지 �
 | `SetSpikeState(state)` | 함수 | 가시 함정 상태(`Retracted`/`Warning`/`Active`)를 설정한다 |
 | `LockDoors()` / `UnlockDoors()` | 함수 | 현재 방 문을 잠그거나 해제한다 |
 | `SpawnRoomEnemies()` | 함수 | 현재 방 스폰 지점에 결정적으로 적 3종을 스폰한다 |
+| `SpawnRoomBoss()` | 함수 | 현재 방 보스 스폰 지점에 `CryptGuardian` 을 스폰한다 |
+| `SetBossPhase(phase)` | 함수 | 보스의 현재 페이즈 표시를 갱신한다 |
+| `FireSpread(dir, count, spreadDeg, speed, damage)` | 함수 | 지정 방향 중심 부채꼴로 적 투사체 여러 발을 발사한다 |
+| `MarkFloorCleared()` | 함수 | 1층 클리어(`RunState::Victory`) 상태로 전환한다 |
 | `AliveEnemyCount()` | 함수 | 현재 방에 살아 있는 적 수를 돌려준다 |
 | `Log(fmt, ...)` | 함수 | 하단 로그 줄에 포맷된 메시지를 남긴다 |
 
 ### 조작 및 검증
 
 - **조작**: WASD/화살표 이동(8방향 이동, 4방향 바라보기 스냅), Space/Z 공격(A), X/Left Shift 방패 가드·저스트 패링(B), R 새 시드 1층 재시작, F5 `Scripts/` 및 `Rooms/` 핫 리로드(실패 시 기존 상태 유지)
-- **검증**: `Tests/Runner.cpp` 의 `Game/enemy_script`, `Game/dungeon_generator`, `Game/room_templates`, `Game/room_transition`, `Game/combat_melee`, `Game/parry_and_guard`, `Game/projectiles_and_hitstop`, `Game/room_encounter`, `Game/spike_trap`, `Game/enemy_archetypes` 가 `game::World` 와 `Dungeon` 을 헤드리스 틱 단위로 확인한다
+- **검증**: `Tests/Runner.cpp` 의 `Game/enemy_script`, `Game/dungeon_generator`, `Game/room_templates`, `Game/room_transition`, `Game/combat_melee`, `Game/parry_and_guard`, `Game/projectiles_and_hitstop`, `Game/room_encounter`, `Game/spike_trap`, `Game/enemy_archetypes`, `Game/treasure_relics`, `Game/boss_crypt_guardian`, `Game/run_lifecycle` 가 `game::World` 와 `Dungeon` 을 헤드리스 틱 단위로 확인한다

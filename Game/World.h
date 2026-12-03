@@ -58,6 +58,41 @@ inline constexpr int kParryStunTicks = 48;
 inline constexpr float kReflectedProjectileSpeedScale = 1.4f;
 inline constexpr int kReflectedProjectileDamageBonus = 1;
 
+inline constexpr float kRelicPickupRange = 1.35f;
+inline constexpr float kSwiftBootsSpeedScale = 1.15f;
+inline constexpr int kAegisParryBonusTicks = 3;
+inline constexpr int kRunEndRestartDelayTicks = 30;
+inline constexpr int kBossMaxHp = 16;
+
+enum class RelicId : uint8_t {
+    None = 0,
+    HeartVessel = 1,
+    KeenEdge = 2,
+    SwiftBoots = 3,
+    AegisCrest = 4,
+    VampiricFang = 5,
+};
+
+inline std::string_view RelicName(RelicId id) {
+    switch (id) {
+        case RelicId::HeartVessel:
+            return "Heart Vessel";
+        case RelicId::KeenEdge:
+            return "Keen Edge";
+        case RelicId::SwiftBoots:
+            return "Swift Boots";
+        case RelicId::AegisCrest:
+            return "Aegis Crest";
+        case RelicId::VampiricFang:
+            return "Vampiric Fang";
+        case RelicId::None:
+            break;
+    }
+    return "-";
+}
+
+enum class RunState : uint8_t { Playing, Dead, Victory };
+
 constexpr int ParryWindowForDecay(int decayCount) {
     int reduced = kBaseParryWindowTicks - (decayCount > 0 ? decayCount : 0) * kParryDecayStepTicks;
     return reduced > kMinParryWindowTicks ? reduced : kMinParryWindowTicks;
@@ -79,6 +114,8 @@ struct Player {
     Direction facing = Direction::South;
     int hp = 5;
     int maxHp = 5;
+    int attackDamage = 1;
+    int parryWindowBonusTicks = 0;
     int attackCooldownTicks = 0;
     float attackRange = 1.6f;
     int attackVisualTicks = 0;
@@ -99,11 +136,12 @@ struct Player {
     uint64_t attackSerial = 0;
 };
 
-enum class EnemyKind : uint8_t { Generic, Slime, SkeletonArcher, SkeletonKnight };
+enum class EnemyKind : uint8_t { Generic, Slime, SkeletonArcher, SkeletonKnight, CryptGuardian };
 
 struct Enemy {
     int instance = -1;
     EnemyKind kind = EnemyKind::Generic;
+    int phase = 1;
     float x = 11.5f;
     float y = 6.5f;
     float radius = 0.38f;
@@ -191,6 +229,14 @@ struct EnemySpawnDesc {
     std::vector<loom::FieldInit> fields;
 };
 
+struct RelicPedestal {
+    int roomIndex = -1;
+    int tx = 0;
+    int ty = 0;
+    RelicId relic = RelicId::None;
+    bool taken = false;
+};
+
 struct RoomTransition {
     bool active = false;
     int fromRoom = -1;
@@ -236,6 +282,16 @@ public:
     int CurrentRoomIndex() const { return currentRoomIndex_; }
     const RoomTransition& Transition() const { return transition_; }
     const std::array<int, kMaxRelicSlots>& Relics() const { return relicSlots_; }
+    RunState State() const { return runState_; }
+    bool CanRestartByAction() const {
+        return runState_ != RunState::Playing && runEndTicks_ >= kRunEndRestartDelayTicks;
+    }
+    bool GrantRelic(RelicId relic);
+    bool HasRelic(RelicId relic) const;
+    int RelicCount() const;
+    const std::vector<RelicPedestal>& Pedestals() const { return pedestals_; }
+    const RelicPedestal* PedestalAt(int roomIndex, int tx, int ty) const;
+    const RelicPedestal* NearbyPedestal() const;
 
     const Player& PlayerState() const { return player_; }
     const std::vector<Enemy>& Enemies() const { return enemies_; }
@@ -257,6 +313,8 @@ private:
 
     void RegisterHost();
     bool HasScript(std::string_view name) const;
+    void PopulatePedestals();
+    bool TryPickupNearbyRelic();
     void ApplyCurrentRoomSpawn();
     void EnterCurrentRoom();
     void ClearEnemies();
@@ -292,6 +350,9 @@ private:
     int currentRoomIndex_ = 0;
     RoomTransition transition_{};
     std::array<int, kMaxRelicSlots> relicSlots_{};
+    RunState runState_ = RunState::Playing;
+    int runEndTicks_ = 0;
+    std::vector<RelicPedestal> pedestals_;
 
     Player player_;
     std::vector<Enemy> enemies_;

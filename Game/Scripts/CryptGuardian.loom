@@ -1,0 +1,175 @@
+script CryptGuardian
+{
+    int _phase2Hp = 8;
+    float _chaseSpeed = 2.6;
+    float _dashSpeed = 9.2;
+    int _dashTicks = 0.35s;
+    float _arrowSpeed = 6.8;
+
+    on Hit(int damage)
+    {
+        if (self.Hp <= 0)
+        {
+            go Dead;
+        }
+    }
+
+    on Parried
+    {
+        go Groggy;
+    }
+
+    initial state Phase1
+    {
+        enter
+        {
+            SetBossPhase(1);
+            watch (self.Hp <= _phase2Hp)
+            {
+                while (true)
+                {
+                    for (int i = 0; i < 24; i++)
+                    {
+                        MoveTowardPlayer(_chaseSpeed);
+                        wait 1;
+                    }
+                    StopMove();
+                    SetTelegraph(true);
+                    wait 0.55s;
+                    SetTelegraph(false);
+                    MeleeAttack(2.3, 2);
+                    wait 0.4s;
+
+                    SetTelegraph(true);
+                    wait 0.5s;
+                    SetTelegraph(false);
+                    FireSpread(PlayerPos() - self.Pos, 3, 22.0, _arrowSpeed, 1);
+                    wait 0.45s;
+
+                    SetTelegraph(true);
+                    wait 0.5s;
+                    SetTelegraph(false);
+                    vec2 dashDir = Normalize(PlayerPos() - self.Pos);
+                    WaitDash(dashDir, _dashSpeed, _dashTicks, 2);
+                    wait 0.5s;
+                }
+            }
+            else
+            {
+                go Phase2Intro;
+            }
+        }
+
+        exit
+        {
+            StopMove();
+            SetTelegraph(false);
+        }
+    }
+
+    state Phase2Intro
+    {
+        enter
+        {
+            SetBossPhase(2);
+            StopMove();
+            SetTelegraph(true);
+            Log("Crypt Guardian enrages!");
+            wait 0.5s;
+            SetTelegraph(false);
+            go Phase2;
+        }
+
+        exit
+        {
+            SetTelegraph(false);
+        }
+    }
+
+    state Phase2
+    {
+        enter
+        {
+            SetBossPhase(2);
+            track
+            {
+                for (int i = 0; i < 18; i++)
+                {
+                    MoveTowardPlayer(_chaseSpeed + 0.5);
+                    wait 1;
+                }
+                StopMove();
+                SetTelegraph(true);
+                wait 0.4s;
+                SetTelegraph(false);
+                vec2 dashDir = Normalize(PlayerPos() - self.Pos);
+                WaitDash(dashDir, _dashSpeed + 1.0, _dashTicks, 2);
+                wait 0.25s;
+
+                SetTelegraph(true);
+                wait 0.4s;
+                SetTelegraph(false);
+                MeleeAttack(2.4, 2);
+            }
+            track
+            {
+                wait 0.45s;
+                FireSpread(PlayerPos() - self.Pos, 5, 18.0, _arrowSpeed + 0.8, 1);
+                wait 0.85s;
+                FireSpread(PlayerPos() - self.Pos, 4, 24.0, _arrowSpeed + 0.8, 1);
+            }
+            wait 0.35s;
+            go Phase2;
+        }
+
+        exit
+        {
+            StopMove();
+            SetTelegraph(false);
+        }
+    }
+
+    state Groggy
+    {
+        enter
+        {
+            StopMove();
+            SetTelegraph(false);
+            Log("Crypt Guardian staggered!");
+            wait 1.6s;
+            if (self.Hp <= _phase2Hp)
+            {
+                go Phase2;
+            }
+            go Phase1;
+        }
+
+        on Hit(int damage)
+        {
+            if (self.Hp <= 0)
+            {
+                go Dead;
+            }
+        }
+
+        on Parried
+        {
+        }
+    }
+
+    state Dead
+    {
+        enter
+        {
+            SetDead();
+        }
+
+        on Hit(int damage)
+        {
+        }
+
+        on Parried
+        {
+        }
+    }
+}

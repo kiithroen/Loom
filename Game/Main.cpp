@@ -25,11 +25,29 @@ constexpr std::array<uint8_t, 6> kHeartMask = {
     0b0001000,
 };
 
+Color RelicColor(game::RelicId id) {
+    switch (id) {
+        case game::RelicId::HeartVessel:
+            return Color{230, 72, 92, 255};
+        case game::RelicId::KeenEdge:
+            return Color{120, 210, 255, 255};
+        case game::RelicId::SwiftBoots:
+            return Color{96, 214, 134, 255};
+        case game::RelicId::AegisCrest:
+            return GOLD;
+        case game::RelicId::VampiricFang:
+            return Color{190, 96, 224, 255};
+        case game::RelicId::None:
+            break;
+    }
+    return GOLD;
+}
+
 Color EnemyColor(const game::Enemy& enemy, std::string_view state) {
     if (enemy.dead) return DARKGRAY;
     if (enemy.hurtFlashTicks > 0) return WHITE;
     if (enemy.attackFlashTicks > 0) return RED;
-    if (enemy.stunTicks > 0 || state == "Stunned") return Color{110, 210, 255, 255};
+    if (enemy.stunTicks > 0 || state == "Stunned" || state == "Groggy") return Color{110, 210, 255, 255};
     if (state == "Attack" || state == "PrepareDash" || state == "Aim" || state == "HeavySlash") return ORANGE;
     if (state == "Stagger") return YELLOW;
     switch (enemy.kind) {
@@ -39,6 +57,8 @@ Color EnemyColor(const game::Enemy& enemy, std::string_view state) {
             return Color{156, 106, 206, 255};
         case game::EnemyKind::SkeletonKnight:
             return Color{156, 166, 182, 255};
+        case game::EnemyKind::CryptGuardian:
+            return enemy.phase >= 2 ? Color{214, 52, 98, 255} : Color{148, 66, 186, 255};
         case game::EnemyKind::Generic:
             if (state == "Chase") return MAROON;
             return Color{190, 75, 75, 255};
@@ -134,7 +154,12 @@ void DrawRoom(const game::DungeonRoom& room, const game::World* world, int origi
         int py = originY + p.y * kTileSize;
         DrawRectangle(px + 3, py + 3, kTileSize - 6, kTileSize - 5, Color{96, 102, 118, 255});
         DrawRectangle(px + 4, py + 2, kTileSize - 8, 5, Color{138, 146, 168, 255});
-        DrawRectangle(px + 6, py + 4, 4, 3, GOLD);
+        const game::RelicPedestal* ped = world ? world->PedestalAt(room.index, p.x, p.y) : nullptr;
+        if (ped && !ped->taken && ped->relic != game::RelicId::None) {
+            Color rc = RelicColor(ped->relic);
+            DrawRectangle(px + 5, py + 3, 6, 5, rc);
+            DrawRectangleLines(px + 5, py + 3, 6, 5, WHITE);
+        }
     }
 
     for (const game::TileCoord& s : room.enemySpawns) {
@@ -261,7 +286,7 @@ void DrawHud(const game::World& world, int width) {
         DrawRectangle(sx, 3, 14, 14, Color{22, 24, 34, 255});
         DrawRectangleLines(sx, 3, 14, 14, Color{66, 72, 92, 255});
         if (relics[i] != 0) {
-            DrawRectangle(sx + 3, 6, 8, 8, GOLD);
+            DrawRectangle(sx + 3, 6, 8, 8, RelicColor(static_cast<game::RelicId>(relics[i])));
         }
     }
 
@@ -471,8 +496,13 @@ int main() {
         }
     };
     hooks.onTick = [&](const framework::InputState& input) {
+        bool restartedByAction = false;
         if (input.IsPressed(framework::Button::Reset)) {
             world.NewRun(world.Seed() + 1);
+            restartedByAction = true;
+        } else if (world.CanRestartByAction() && input.IsPressed(framework::Button::Action)) {
+            world.NewRun(world.Seed() + 1);
+            restartedByAction = true;
         }
 #if !defined(__ANDROID__) && !defined(__EMSCRIPTEN__)
         if (input.IsPressed(framework::Button::Reload)) {
@@ -482,7 +512,7 @@ int main() {
         game::Input gameInput{};
         gameInput.moveX = input.moveX;
         gameInput.moveY = input.moveY;
-        gameInput.attack = input.IsPressed(framework::Button::Action);
+        gameInput.attack = !restartedByAction && input.IsPressed(framework::Button::Action);
         gameInput.guard = input.IsDown(framework::Button::Secondary);
         gameInput.guardPressed = input.IsPressed(framework::Button::Secondary);
         world.Step(gameInput);
@@ -544,6 +574,9 @@ int main() {
                     DrawCircleLines(enemyPx, enemyPy, enemy.radius * kTileSize * 0.55f, WHITE);
                 } else if (!enemy.dead && enemy.kind == game::EnemyKind::SkeletonKnight) {
                     DrawCircleLines(enemyPx, enemyPy, enemy.radius * kTileSize, LIGHTGRAY);
+                } else if (!enemy.dead && enemy.kind == game::EnemyKind::CryptGuardian) {
+                    DrawCircleLines(enemyPx, enemyPy, enemy.radius * kTileSize + 1.0f,
+                                    enemy.phase >= 2 ? Color{255, 110, 140, 255} : GOLD);
                 }
 
                 int barW = 14;
@@ -560,11 +593,58 @@ int main() {
             for (const game::Projectile& proj : world.Projectiles()) {
                 DrawProjectileSprite(proj, kHudHeight);
             }
+
+            if (const game::RelicPedestal* nearby = world.NearbyPedestal()) {
+                std::string_view rname = game::RelicName(nearby->relic);
+                const char* prompt = TextFormat("A: %.*s", static_cast<int>(rname.size()), rname.data());
+                int tw = MeasureText(prompt, 10);
+                int tx = std::clamp(nearby->tx * kTileSize + kTileSize / 2 - tw / 2, 4, width - tw - 4);
+                int ty = kHudHeight + std::max(2, nearby->ty * kTileSize - 12);
+                DrawRectangle(tx - 2, ty - 1, tw + 4, 11, Color{10, 12, 18, 210});
+                DrawText(prompt, tx, ty, 10, RelicColor(nearby->relic));
+            }
         }
         EndScissorMode();
 
         // 상단 320x20 HUD
         DrawHud(world, width);
+
+        // 보스 체력바 (살아 있는 보스가 있을 때)
+        for (const game::Enemy& enemy : world.Enemies()) {
+            if (!enemy.dead && enemy.kind == game::EnemyKind::CryptGuardian) {
+                const int barW = 140;
+                const int barH = 5;
+                const int barX = (width - barW) / 2;
+                const int barY = kHudHeight + 12;
+                DrawText("CRYPT GUARDIAN", barX, kHudHeight + 2, 10, Color{230, 210, 240, 255});
+                DrawRectangle(barX, barY, barW, barH, Color{34, 14, 24, 220});
+                if (enemy.maxHp > 0 && enemy.hp > 0) {
+                    int fillW = (barW * enemy.hp) / enemy.maxHp;
+                    Color fillCol = enemy.phase >= 2 ? Color{226, 62, 108, 255} : Color{176, 86, 216, 255};
+                    DrawRectangle(barX, barY, fillW, barH, fillCol);
+                }
+                DrawLine(barX + barW / 2, barY, barX + barW / 2, barY + barH, Color{255, 220, 140, 180});
+                DrawRectangleLines(barX, barY, barW, barH, Color{90, 70, 110, 255});
+                break;
+            }
+        }
+
+        // 사망/클리어 오버레이
+        if (world.State() != game::RunState::Playing) {
+            const bool victory = world.State() == game::RunState::Victory;
+            const char* title = victory ? "FLOOR 1 CLEARED!" : "YOU DIED";
+            const char* sub = TextFormat("SEED #%llu  A/R: NEW RUN", static_cast<unsigned long long>(world.Seed()));
+            const int boxW = 196;
+            const int boxH = 44;
+            const int boxX = (width - boxW) / 2;
+            const int boxY = (height - boxH) / 2;
+            DrawRectangle(boxX, boxY, boxW, boxH, Color{12, 12, 18, 225});
+            DrawRectangleLines(boxX, boxY, boxW, boxH, victory ? GOLD : Color{210, 64, 72, 255});
+            int titleW = MeasureText(title, 10);
+            int subW = MeasureText(sub, 10);
+            DrawText(title, boxX + (boxW - titleW) / 2, boxY + 9, 10, victory ? GOLD : Color{240, 96, 104, 255});
+            DrawText(sub, boxX + (boxW - subW) / 2, boxY + 25, 10, LIGHTGRAY);
+        }
 
         // 오류·로그 오버레이 (있을 때만 표시)
         if (!loadError.empty()) {

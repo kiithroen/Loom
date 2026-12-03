@@ -2045,6 +2045,365 @@ static bool TestGameEnemyArchetypes(std::string& reason) {
     return true;
 }
 
+static bool NavigateToRoomType(game::World& world, game::RoomType targetType, std::string& reason) {
+    const auto& rooms = world.Floor().rooms;
+    int targetRoom = -1;
+    for (const auto& r : rooms) {
+        if (r.type == targetType) {
+            targetRoom = r.index;
+            break;
+        }
+    }
+    if (targetRoom < 0) {
+        reason = "목표 방 유형을 찾지 못했다";
+        return false;
+    }
+
+    std::vector<int> parent(rooms.size(), -1);
+    std::vector<int> parentDir(rooms.size(), -1);
+    std::vector<int> queue;
+    int start = world.CurrentRoomIndex();
+    parent[static_cast<size_t>(start)] = start;
+    queue.push_back(start);
+    for (size_t head = 0; head < queue.size(); ++head) {
+        int cur = queue[head];
+        if (cur == targetRoom) break;
+        for (int d = 0; d < 4; ++d) {
+            int nb = rooms[static_cast<size_t>(cur)].neighbors[static_cast<size_t>(d)];
+            if (nb >= 0 && parent[static_cast<size_t>(nb)] < 0) {
+                parent[static_cast<size_t>(nb)] = cur;
+                parentDir[static_cast<size_t>(nb)] = d;
+                queue.push_back(nb);
+            }
+        }
+    }
+    if (parent[static_cast<size_t>(targetRoom)] < 0) {
+        reason = "목표 방까지의 경로를 찾지 못했다";
+        return false;
+    }
+
+    std::vector<game::Direction> dirs;
+    for (int cur = targetRoom; cur != start; cur = parent[static_cast<size_t>(cur)]) {
+        dirs.push_back(static_cast<game::Direction>(parentDir[static_cast<size_t>(cur)]));
+    }
+    std::reverse(dirs.begin(), dirs.end());
+
+    for (game::Direction dir : dirs) {
+        world.Step({});
+        if (world.CurrentRoom().doorsLocked) {
+            for (int i = 0; i < 40 && world.AliveEnemyCount() == 0; ++i) {
+                world.Step({});
+            }
+            for (size_t ei = 0; ei < world.Enemies().size(); ++ei) {
+                if (world.EnemyState(ei).dead) continue;
+                for (int hit = 0; hit < 10 && !world.EnemyState(ei).dead; ++hit) {
+                    const game::Enemy& e = world.EnemyState(ei);
+                    world.SetPlayerHp(world.PlayerState().maxHp);
+                    const bool attackFromRight = e.x < 2.2f;
+                    const float px = attackFromRight ? e.x + 0.9f : e.x - 0.9f;
+                    const float faceX = attackFromRight ? -1.0f : 1.0f;
+                    world.SetPlayerPosition(px, e.y);
+                    world.Step({faceX, 0.0f});
+                    world.SetPlayerPosition(px, e.y);
+                    world.Step({0.0f, 0.0f, true});
+                    for (int w = 0; w < game::kPlayerAttackCooldownTicks + 2; ++w) {
+                        world.Step({});
+                    }
+                }
+            }
+            for (int i = 0; i < 40 && world.CurrentRoom().doorsLocked; ++i) {
+                world.Step({});
+            }
+            if (world.CurrentRoom().doorsLocked) {
+                reason = "경로상 전투 방 문이 열리지 않았다";
+                return false;
+            }
+        }
+
+        auto [odx, ody] = game::DirectionDelta(dir);
+        world.SetPlayerPosition(10.0f, 5.0f);
+        for (int i = 0; i < 180 && !world.Transition().active; ++i) {
+            world.Step({static_cast<float>(odx), static_cast<float>(ody)});
+        }
+        if (!world.Transition().active) {
+            reason = "경로 이동 중 방 전환이 시작되지 않았다";
+            return false;
+        }
+        while (world.Transition().active) {
+            world.Step({});
+        }
+    }
+    return world.CurrentRoom().type == targetType;
+}
+
+static bool TestGameTreasureRelics(std::string& reason) {
+    game::World world;
+    std::string err;
+    const fs::path roomsDir = fs::path(LOOM_GAME_DIR) / "Rooms";
+    const fs::path scriptsDir = fs::path(LOOM_GAME_DIR) / "Scripts";
+    if (!world.LoadRooms(roomsDir, err) || !world.LoadScripts(scriptsDir, err)) {
+        reason = "에셋 로드 실패: " + err;
+        return false;
+    }
+    world.NewRun(1);
+
+    if (!NavigateToRoomType(world, game::RoomType::Treasure, reason)) {
+        return false;
+    }
+
+    const int treasRoomIdx = world.CurrentRoomIndex();
+    const auto& pedCoords = world.CurrentRoom().pedestals;
+    if (pedCoords.size() < 2) {
+        reason = "보물 방 받침대가 2개 미만이다";
+        return false;
+    }
+    const game::RelicPedestal* p0 = world.PedestalAt(treasRoomIdx, pedCoords[0].x, pedCoords[0].y);
+    const game::RelicPedestal* p1 = world.PedestalAt(treasRoomIdx, pedCoords[1].x, pedCoords[1].y);
+    if (!p0 || !p1 || p0->relic == game::RelicId::None || p1->relic == game::RelicId::None || p0->relic == p1->relic) {
+        reason = "보물 방 받침대에 서로 다른 유물이 배치되지 않았다";
+        return false;
+    }
+
+    // 첫 번째 받침대 근처에서 A 입력 -> 검 베기 없이 유물 획득 + 나머지 받침대 비움
+    const game::RelicId chosen = p0->relic;
+    world.SetPlayerPosition(static_cast<float>(p0->tx) + 0.5f, static_cast<float>(p0->ty) + 1.0f);
+    world.Step({0.0f, 0.0f, true});
+    if (world.PlayerState().attackVisualTicks != 0) {
+        reason = "받침대 근처 A 입력 시 검 베기가 발동했다";
+        return false;
+    }
+    if (!world.HasRelic(chosen) || world.RelicCount() != 1 || !p0->taken || !p1->taken) {
+        reason = "유물 획득 또는 보물 방 받침대 택1 처리가 실패했다";
+        return false;
+    }
+
+    // 이웃 방으로 나갔다 돌아와도 받침대가 비어 있어야 한다
+    int exitDir = -1;
+    for (int d = 0; d < 4; ++d) {
+        if (world.CurrentRoom().neighbors[static_cast<size_t>(d)] >= 0) {
+            exitDir = d;
+            break;
+        }
+    }
+    auto [edx, edy] = game::DirectionDelta(static_cast<game::Direction>(exitDir));
+    world.SetPlayerPosition(10.0f, 5.0f);
+    for (int i = 0; i < 180 && !world.Transition().active; ++i) {
+        world.Step({static_cast<float>(edx), static_cast<float>(edy)});
+    }
+    while (world.Transition().active) world.Step({});
+
+    auto [bdx, bdy] = game::DirectionDelta(game::Opposite(static_cast<game::Direction>(exitDir)));
+    world.SetPlayerPosition(10.0f, 5.0f);
+    for (int i = 0; i < 180 && !world.Transition().active; ++i) {
+        world.Step({static_cast<float>(bdx), static_cast<float>(bdy)});
+    }
+    while (world.Transition().active) world.Step({});
+    if (world.CurrentRoomIndex() != treasRoomIdx || !p0->taken || !p1->taken) {
+        reason = "보물 방 재진입 시 받침대 상태가 유지되지 않았다";
+        return false;
+    }
+
+    // 유물 5종 개별 효과 검증
+    world.NewRun(2);
+    const int baseMaxHp = world.PlayerState().maxHp;
+    const float baseSpeed = world.PlayerState().speed;
+    if (!world.GrantRelic(game::RelicId::HeartVessel) || world.PlayerState().maxHp != baseMaxHp + 1) {
+        reason = "HeartVessel 최대 체력 증가 실패";
+        return false;
+    }
+    if (!world.GrantRelic(game::RelicId::KeenEdge) || world.PlayerState().attackDamage != 2) {
+        reason = "KeenEdge 공격력 증가 실패";
+        return false;
+    }
+    if (!world.GrantRelic(game::RelicId::SwiftBoots) || world.PlayerState().speed <= baseSpeed) {
+        reason = "SwiftBoots 이동 속도 증가 실패";
+        return false;
+    }
+    if (!world.GrantRelic(game::RelicId::AegisCrest) ||
+        world.PlayerState().parryWindowBonusTicks != game::kAegisParryBonusTicks) {
+        reason = "AegisCrest 패링 창 보너스 실패";
+        return false;
+    }
+    if (!world.GrantRelic(game::RelicId::VampiricFang)) {
+        reason = "VampiricFang 획득 실패";
+        return false;
+    }
+
+    // VampiricFang: 투사체 패링 성공 시 체력 1 회복
+    world.SetPlayerPosition(10.0f, 5.5f);
+    world.Step({1.0f, 0.0f});  // East
+    world.SetPlayerPosition(10.0f, 5.5f);
+    world.SetPlayerHp(world.PlayerState().maxHp - 2);
+    const int hpBeforeParry = world.PlayerState().hp;
+    world.SpawnProjectile({game::ProjectileFaction::Enemy, game::ProjectileKind::Arrow, 10.6f, 5.5f, -1.0f, 0.0f,
+                           6.0f, 0.16f, 1, 20.0f, 120, -1, 0});
+    world.Step({0.0f, 0.0f, false, true, true});
+    if (world.PlayerState().hp != hpBeforeParry + 1) {
+        reason = "VampiricFang 패링 회복이 동작하지 않았다";
+        return false;
+    }
+    return true;
+}
+
+static bool TestGameBossCryptGuardian(std::string& reason) {
+    game::World world;
+    std::string err;
+    const fs::path roomsDir = fs::path(LOOM_GAME_DIR) / "Rooms";
+    const fs::path scriptsDir = fs::path(LOOM_GAME_DIR) / "Scripts";
+    if (!world.LoadRooms(roomsDir, err) || !world.LoadScripts(scriptsDir, err)) {
+        reason = "에셋 로드 실패: " + err;
+        return false;
+    }
+    world.NewRun(1);
+
+    if (!NavigateToRoomType(world, game::RoomType::Boss, reason)) {
+        return false;
+    }
+
+    // BossRoom.loom: 문 잠금 후 0.3s 뒤 CryptGuardian 스폰
+    world.Step({});
+    if (!world.CurrentRoom().doorsLocked) {
+        reason = "보스 방 진입 후 문이 잠기지 않았다";
+        return false;
+    }
+    const int spawnWait = static_cast<int>(std::lround(0.3 * game::kTickRate)) + 2;
+    for (int i = 0; i < spawnWait; ++i) {
+        world.Step({});
+    }
+    if (world.Enemies().size() != 1 || world.EnemyState(0).kind != game::EnemyKind::CryptGuardian ||
+        world.EnemyState(0).phase != 1 || world.EnemyStateName(0) != "Phase1") {
+        reason = "CryptGuardian Phase1 스폰이 정상 동작하지 않았다";
+        return false;
+    }
+
+    // 반사 투사체 명중 시 Groggy 진입 확인
+    world.SetPlayerPosition(10.0f, 6.5f);
+    world.Step({0.0f, -1.0f});  // North (보스 방향)
+    world.SetPlayerPosition(10.0f, 6.5f);
+    world.SpawnProjectile({game::ProjectileFaction::Enemy, game::ProjectileKind::Arrow, 10.0f, 5.9f, 0.0f, 1.0f,
+                           6.0f, 0.16f, 1, 20.0f, 120, -1, 0});
+    world.Step({0.0f, 0.0f, false, true, true});
+    for (int i = 0; i < game::kParryHitstopTicks + 30 && world.EnemyStateName(0) != "Groggy"; ++i) {
+        world.Step({});
+    }
+    if (world.EnemyStateName(0) != "Groggy") {
+        reason = "반사 투사체 명중 시 보스가 Groggy 로 전환되지 않았다";
+        return false;
+    }
+
+    // Groggy 종료 후 HP 절반 이하로 깎아 watch -> Phase2Intro -> Phase2 전환 확인
+    for (int i = 0; i < 120 && world.EnemyStateName(0) == "Groggy"; ++i) {
+        world.Step({});
+    }
+    world.SetPlayerHp(world.PlayerState().maxHp);  // 풀피
+    for (int hit = 0; hit < 20 && world.EnemyState(0).hp > 8; ++hit) {
+        const game::Enemy& boss = world.EnemyState(0);
+        world.SetPlayerHp(world.PlayerState().maxHp);
+        const bool attackFromRight = boss.x < 2.2f;
+        const float px = attackFromRight ? boss.x + 1.0f : boss.x - 1.0f;
+        const float faceX = attackFromRight ? -1.0f : 1.0f;
+        world.SetPlayerPosition(px, boss.y);
+        world.Step({faceX, 0.0f});
+        world.SetPlayerPosition(px, boss.y);
+        world.Step({0.0f, 0.0f, true});
+        for (int w = 0; w < game::kPlayerAttackCooldownTicks + 2; ++w) {
+            world.Step({});
+        }
+    }
+    bool sawPhase2 = (world.EnemyState(0).phase == 2);
+    bool sawSpreadBarrage = false;
+    world.SetPlayerPosition(4.0f, 5.5f);
+    for (int i = 0; i < 240; ++i) {
+        world.Step({});
+        if (world.EnemyStateName(0) == "Phase2" && world.EnemyState(0).phase == 2) {
+            sawPhase2 = true;
+        }
+        if (sawPhase2 && world.Projectiles().size() >= 3) {
+            sawSpreadBarrage = true;
+            break;
+        }
+    }
+    if (!sawPhase2) {
+        reason = "보스 Phase2 전환이 관측되지 않았다 (state=" + std::string(world.EnemyStateName(0)) +
+                 ", hp=" + std::to_string(world.EnemyState(0).hp) + ")";
+        return false;
+    }
+    if (!sawSpreadBarrage) {
+        reason = "보스 Phase2 병렬 track 부채꼴 탄막이 관측되지 않았다";
+        return false;
+    }
+
+    // 보스 처치 -> 문 해제 + RunState::Victory
+    for (int hit = 0; hit < 24 && !world.EnemyState(0).dead; ++hit) {
+        const game::Enemy& boss = world.EnemyState(0);
+        world.SetPlayerHp(world.PlayerState().maxHp);
+        const bool attackFromRight = boss.x < 2.2f;
+        const float px = attackFromRight ? boss.x + 1.0f : boss.x - 1.0f;
+        const float faceX = attackFromRight ? -1.0f : 1.0f;
+        world.SetPlayerPosition(px, boss.y);
+        world.Step({faceX, 0.0f});
+        world.SetPlayerPosition(px, boss.y);
+        world.Step({0.0f, 0.0f, true});
+        for (int w = 0; w < game::kPlayerAttackCooldownTicks + 2; ++w) {
+            world.Step({});
+        }
+    }
+    for (int i = 0; i < 60 && world.State() != game::RunState::Victory; ++i) {
+        world.Step({});
+    }
+    if (!world.EnemyState(0).dead || world.CurrentRoom().doorsLocked || world.State() != game::RunState::Victory) {
+        reason = "보스 처치 후 문 해제 또는 Victory 상태 전환이 실패했다";
+        return false;
+    }
+    return true;
+}
+
+static bool TestGameRunLifecycle(std::string& reason) {
+    game::World world;
+    std::string err;
+    const fs::path roomsDir = fs::path(LOOM_GAME_DIR) / "Rooms";
+    const fs::path scriptsDir = fs::path(LOOM_GAME_DIR) / "Scripts";
+    if (!world.LoadRooms(roomsDir, err) || !world.LoadScripts(scriptsDir, err)) {
+        reason = "에셋 로드 실패: " + err;
+        return false;
+    }
+    world.NewRun(1);
+    world.GrantRelic(game::RelicId::KeenEdge);
+    world.SetPlayerPosition(10.0f, 5.5f);
+    world.SetPlayerHp(1);
+    world.SpawnProjectile({game::ProjectileFaction::Enemy, game::ProjectileKind::Arrow, 10.2f, 5.5f, -1.0f, 0.0f,
+                           6.0f, 0.16f, 1, 20.0f, 120, -1, 0});
+    world.Step({});
+    if (world.State() != game::RunState::Dead || world.CanRestartByAction()) {
+        reason = "사망 직후 RunState::Dead 또는 재시작 대기 상태가 올바르지 않다";
+        return false;
+    }
+
+    for (int i = 0; i < game::kPlayerHurtHitstopTicks + game::kKnockbackTicks; ++i) {
+        world.Step({});
+    }
+    const float deadX = world.PlayerState().x;
+    for (int i = 0; i < game::kRunEndRestartDelayTicks; ++i) {
+        world.Step({1.0f, 0.0f, true});
+    }
+    if (world.PlayerState().x != deadX || world.PlayerState().attackVisualTicks != 0) {
+        reason = "사망 상태에서 이동 또는 공격 입력이 무시되지 않았다";
+        return false;
+    }
+    if (!world.CanRestartByAction()) {
+        reason = "사망 후 재시작 대기 시간이 지나도 CanRestartByAction 이 true 가 되지 않았다";
+        return false;
+    }
+
+    world.NewRun(world.Seed() + 1);
+    if (world.State() != game::RunState::Playing || world.CurrentRoomIndex() != world.Floor().startRoom ||
+        world.PlayerState().hp != world.PlayerState().maxHp || world.RelicCount() != 0 || world.TickCount() != 0) {
+        reason = "새 시드 재시작 후 런 상태가 초기화되지 않았다";
+        return false;
+    }
+    return true;
+}
+
 static bool TestSpawnScriptFields(std::string& reason) {
     loom::Host host;
     std::vector<std::string> logs;
@@ -3312,6 +3671,27 @@ script S {
         passed++;
     } else {
         std::printf("FAIL   Game/enemy_archetypes (%s)\n", gameReason.c_str());
+        failed++;
+    }
+    if (TestGameTreasureRelics(gameReason)) {
+        std::printf("PASS   Game/treasure_relics\n");
+        passed++;
+    } else {
+        std::printf("FAIL   Game/treasure_relics (%s)\n", gameReason.c_str());
+        failed++;
+    }
+    if (TestGameBossCryptGuardian(gameReason)) {
+        std::printf("PASS   Game/boss_crypt_guardian\n");
+        passed++;
+    } else {
+        std::printf("FAIL   Game/boss_crypt_guardian (%s)\n", gameReason.c_str());
+        failed++;
+    }
+    if (TestGameRunLifecycle(gameReason)) {
+        std::printf("PASS   Game/run_lifecycle\n");
+        passed++;
+    } else {
+        std::printf("FAIL   Game/run_lifecycle (%s)\n", gameReason.c_str());
         failed++;
     }
     std::printf("\n%d 통과, %d 실패\n", passed, failed);

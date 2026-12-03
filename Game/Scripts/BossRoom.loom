@@ -1,0 +1,29 @@
+script BossRoom
+{
+    initial state Intro
+    {
+        enter
+        {
+            LockDoors();
+            wait 0.3s;
+            SpawnRoomBoss();
+            go Active;
+        }
+    }
+
+    state Active
+    {
+        enter
+        {
+            wait until AliveEnemyCount() == 0;
+            wait 0.4s;
+            UnlockDoors();
+            MarkFloorCleared();
+            go Cleared;
+        }
+    }
+
+    state Cleared
+    {
+    }
+}
