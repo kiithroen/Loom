@@ -2370,6 +2370,60 @@ static bool TestGameTreasureRelics(std::string& reason) {
         return false;
     }
 
+    // 방 템플릿을 핫 리로드하면 받침대가 새 위치로 옮겨지고, 이미 집은 방은 집은 상태로 남는다
+    {
+        std::vector<fs::path> roomPaths;
+        for (const auto& entry : fs::directory_iterator(roomsDir)) {
+            if (entry.path().extension() == ".txt") {
+                roomPaths.push_back(entry.path());
+            }
+        }
+        std::sort(roomPaths.begin(), roomPaths.end());
+        std::vector<std::string> names;
+        std::vector<std::string> texts;
+        for (const fs::path& path : roomPaths) {
+            std::ifstream in(path, std::ios::binary);
+            std::ostringstream ss;
+            ss << in.rdbuf();
+            names.push_back(path.filename().string());
+            texts.push_back(ss.str());
+        }
+        const game::TileCoord oldPed = world.CurrentRoom().pedestals[0];
+        bool moved = false;
+        for (size_t i = 0; i < names.size(); ++i) {
+            if (names[i].rfind("treasure", 0) != 0) {
+                continue;
+            }
+            // 첫 받침대를 왼쪽 빈 칸으로 한 칸 옮긴다
+            std::istringstream lines(texts[i]);
+            std::string line;
+            std::string rewritten;
+            int row = 0;
+            while (std::getline(lines, line)) {
+                if (row == oldPed.y && oldPed.x > 1 && line[static_cast<size_t>(oldPed.x - 1)] == '.') {
+                    std::swap(line[static_cast<size_t>(oldPed.x)], line[static_cast<size_t>(oldPed.x - 1)]);
+                    moved = true;
+                }
+                rewritten += line + "\n";
+                row++;
+            }
+            texts[i] = rewritten;
+        }
+        std::vector<game::RoomTemplateUnit> units;
+        for (size_t i = 0; i < names.size(); ++i) {
+            units.push_back({names[i], texts[i]});
+        }
+        if (!moved || !world.LoadRoomUnits(units, err)) {
+            reason = "받침대를 옮긴 방 템플릿 핫 리로드 실패: " + err;
+            return false;
+        }
+        const game::RelicPedestal* movedPed = world.PedestalAt(treasRoomIdx, oldPed.x - 1, oldPed.y);
+        if (!movedPed || !movedPed->taken || world.PedestalAt(treasRoomIdx, oldPed.x, oldPed.y)) {
+            reason = "방 템플릿 핫 리로드 후 받침대 위치나 집은 상태가 갱신되지 않았다";
+            return false;
+        }
+    }
+
     // 유물 5종 개별 효과 검증
     world.NewRun(2);
     const int baseMaxHp = world.PlayerState().maxHp;

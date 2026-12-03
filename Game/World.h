@@ -315,6 +315,7 @@ private:
     void RegisterHost();
     bool HasScript(std::string_view name) const;
     void PopulatePedestals();
+    void RefreshPedestals();
     bool TryPickupNearbyRelic();
     void ApplyCurrentRoomSpawn();
     void EnterCurrentRoom();

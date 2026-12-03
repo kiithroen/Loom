@@ -568,20 +568,10 @@ int main() {
 #endif
 
     auto loadGameAssets = [&](bool initial) {
+        // 방 템플릿을 먼저 읽는다. 스크립트를 읽으면서 현재 방을 다시 세울 때 새 템플릿을 쓰게 한다
         std::string scriptErr;
         std::string roomErr;
 #if defined(__ANDROID__)
-        std::vector<std::string> scriptNames;
-        std::vector<std::string> scriptContents;
-        if (LoadManifestFiles("Scripts", scriptNames, scriptContents, scriptErr)) {
-            std::vector<loom::SourceUnit> units;
-            units.reserve(scriptNames.size());
-            for (size_t i = 0; i < scriptNames.size(); ++i) {
-                units.push_back({scriptNames[i], scriptContents[i]});
-            }
-            world.LoadUnits(units, scriptErr);
-        }
-
         std::vector<std::string> roomNames;
         std::vector<std::string> roomContents;
         if (LoadManifestFiles("Rooms", roomNames, roomContents, roomErr)) {
@@ -592,23 +582,34 @@ int main() {
             }
             world.LoadRoomUnits(units, roomErr);
         }
+
+        std::vector<std::string> scriptNames;
+        std::vector<std::string> scriptContents;
+        if (LoadManifestFiles("Scripts", scriptNames, scriptContents, scriptErr)) {
+            std::vector<loom::SourceUnit> units;
+            units.reserve(scriptNames.size());
+            for (size_t i = 0; i < scriptNames.size(); ++i) {
+                units.push_back({scriptNames[i], scriptContents[i]});
+            }
+            world.LoadUnits(units, scriptErr);
+        }
         (void)initial;
 #elif defined(__EMSCRIPTEN__)
+        world.LoadRooms("/Rooms", roomErr);
         if (initial) {
             world.LoadScripts("/Scripts", scriptErr);
         } else {
             world.ReloadScripts("/Scripts", scriptErr);
         }
-        world.LoadRooms("/Rooms", roomErr);
 #else
         const std::filesystem::path scriptsDir = std::filesystem::path(LOOM_GAME_DIR) / "Scripts";
         const std::filesystem::path roomsDir = std::filesystem::path(LOOM_GAME_DIR) / "Rooms";
+        world.LoadRooms(roomsDir, roomErr);
         if (initial) {
             world.LoadScripts(scriptsDir, scriptErr);
         } else {
             world.ReloadScripts(scriptsDir, scriptErr);
         }
-        world.LoadRooms(roomsDir, roomErr);
 #endif
         if (!roomErr.empty()) {
             loadError = roomErr;

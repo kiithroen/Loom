@@ -468,6 +468,7 @@ bool World::LoadRooms(const std::filesystem::path& dir, std::string& error) {
     }
     roomTemplates_ = std::move(next);
     ApplyTemplatesToFloor(floor_, roomTemplates_);
+    RefreshPedestals();
     EnsurePlayerOutsideWalls();
     return true;
 }
@@ -479,6 +480,7 @@ bool World::LoadRoomUnits(std::span<const RoomTemplateUnit> units, std::string& 
     }
     roomTemplates_ = std::move(next);
     ApplyTemplatesToFloor(floor_, roomTemplates_);
+    RefreshPedestals();
     EnsurePlayerOutsideWalls();
     return true;
 }
@@ -671,6 +673,22 @@ void World::PopulatePedestals() {
         for (size_t i = 0; i < room.pedestals.size(); ++i) {
             RelicId chosen = pool[i % pool.size()];
             pedestals_.push_back({room.index, room.pedestals[i].x, room.pedestals[i].y, chosen, false});
+        }
+    }
+}
+
+// 템플릿을 바꾼 뒤 받침대를 새 위치로 다시 만든다. 이미 유물을 집은 방은 집은 상태를 그대로 둔다
+void World::RefreshPedestals() {
+    std::vector<int> takenRooms;
+    for (const RelicPedestal& p : pedestals_) {
+        if (p.taken) {
+            takenRooms.push_back(p.roomIndex);
+        }
+    }
+    PopulatePedestals();
+    for (RelicPedestal& p : pedestals_) {
+        if (std::find(takenRooms.begin(), takenRooms.end(), p.roomIndex) != takenRooms.end()) {
+            p.taken = true;
         }
     }
 }
