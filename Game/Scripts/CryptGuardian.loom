@@ -18,40 +18,20 @@ const Step[] PHASE1 = {
 };
 
 // 1층 보스(지하묘지 수호자): 2페이즈 구성과 패링 그로기를 갖는다
-script CryptGuardian
+script CryptGuardian : Boss
 {
-    float _chaseSpeed = 1.8;
+    string _enrageMsg = "Crypt Guardian enrages!";
+    string _staggerMsg = "Crypt Guardian staggered!";
+    string _pillarCrashMsg = "Crypt Guardian crashed into a pillar!";
     float _dashSpeed = 6.8;
     int _dashTicks = 0.35s;
     float _arrowSpeed = 5.4;
-
-    // 일반 피격으로는 패턴이 끊기지 않는다(Hit 을 받지 않는다). 체력을 0 으로 만드는 피격은 Died 로 온다
-    on Died
-    {
-        go Dead;
-    }
-
-    // 근접·돌진 패링 또는 반사 투사체 명중 시 그로기 상태로 전환한다
-    on Parried
-    {
-        go Groggy;
-    }
-
-    on PillarCrash
-    {
-        go PillarGroggy;
-    }
 
     void RunStep(Step s)
     {
         if (s.chaseTicks > 0)
         {
-            for (int i = 0; i < s.chaseTicks; i++)
-            {
-                MoveTowardPlayer(_chaseSpeed);
-                wait 1;
-            }
-            StopMove();
+            ChaseFor(s.chaseTicks, self.Speed);
         }
         Telegraph(s.telegraphTicks);
         switch (s.move)
@@ -63,8 +43,7 @@ script CryptGuardian
                 FireSpread(PlayerPos() - self.Pos, s.count, s.rangeOrSpread, s.speed, s.damage);
                 break;
             case Move.Dash:
-                vec2 dashDir = Normalize(PlayerPos() - self.Pos);
-                WaitDash(dashDir, s.speed, _dashTicks, s.damage, false);
+                DashToward(self.Pos, s.speed, _dashTicks, s.damage, false);
                 break;
         }
         wait s.recoveryTicks;
@@ -77,7 +56,7 @@ script CryptGuardian
         {
             SetBossPhase(1);
             int consecutiveMelee = 0;
-            watch (self.Hp * 2 <= self.MaxHp)
+            watch (IsHalfHp(self.Hp, self.MaxHp))
             {
                 while (true)
                 {
@@ -121,19 +100,6 @@ script CryptGuardian
         }
     }
 
-    // 2페이즈 진입 연출: 예고를 띄운 뒤 2페이즈로 넘어간다
-    state Phase2Intro
-    {
-        enter
-        {
-            SetBossPhase(2);
-            StopMove();
-            Log("Crypt Guardian enrages!");
-            Telegraph(0.5s);
-            go Phase2;
-        }
-    }
-
     // 2페이즈: 병렬 track 으로 돌진·근접 압박과 부채꼴 탄막 견제를 동시에 수행한다
     state Phase2
     {
@@ -142,19 +108,13 @@ script CryptGuardian
             SetBossPhase(2);
             track
             {
-                for (int i = 0; i < 18; i++)
-                {
-                    MoveTowardPlayer(_chaseSpeed + 0.4);
-                    wait 1;
-                }
-                StopMove();
+                ChaseFor(18, self.Speed + 0.4);
                 TelegraphUnparryable(0.45s);
-                vec2 dashDir = Normalize(PlayerPos() - self.Pos);
-                WaitDash(dashDir, _dashSpeed + 0.8, _dashTicks, 2, true);
+                DashToward(self.Pos, _dashSpeed + 0.8, _dashTicks, self.Damage, true);
                 wait 0.25s;
 
                 Telegraph(0.4s);
-                MeleeAttack(2.4, 2, false);
+                MeleeAttack(2.4, self.Damage, false);
             }
             track
             {
@@ -170,46 +130,6 @@ script CryptGuardian
         exit
         {
             StopMove();
-        }
-    }
-
-    state Groggy
-    {
-        ignore Parried;
-
-        enter
-        {
-            StopMove();
-            Log("Crypt Guardian staggered!");
-            wait 1.6s;
-            if (self.Hp * 2 <= self.MaxHp)
-            {
-                go Phase2;
-            }
-            go Phase1;
-        }
-    }
-
-    state PillarGroggy
-    {
-        ignore Parried, PillarCrash;
-
-        enter
-        {
-            StopMove();
-            Log("Crypt Guardian crashed into a pillar!");
-            wait 2.2s;
-            go Phase2;
-        }
-    }
-
-    state Dead
-    {
-        ignore Parried;
-
-        enter
-        {
-            SetDead();
         }
     }
 }

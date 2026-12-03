@@ -133,14 +133,15 @@ Loom과 `loom_runtime` + `game_framework` 위에서 만드는 고전 판타지 �
 | `PlayerBeginAttack(cd, vis)` / `BeginGuard()` / `EndGuard()` / `RegenGuardStamina()` | 함수 | 플레이어 공격 시작, 액터 가드/패링 시작·종료, 가드 스태미나 회복을 처리한다 |
 | `BeginRoll()` / `EndRoll()` / `WaitRoll()` / `PlayerCastSkill()` / `WaitGuardBreak()` | 함수 | 액터 구르기 시작·종료·대기, 스킬 시전, 가드 브레이크 대기를 처리한다 |
 
-### 공용 스크립트 (`Scripts/Common.loom`, `Scripts/Mob.loom`)
+### 공용 스크립트 (`Scripts/Common.loom`, `Scripts/Mob.loom`, `Scripts/Boss.loom`)
 
-일반 적 4종(`Enemy`·`Slime`·`SkeletonArcher`·`SkeletonKnight`)은 `Mob` 을 상속한다. `Mob` 은 피격 경직(`Stagger`)·패링 기절(`Stunned`)·사망(`Dead`) 상태와 `Hit`·`Died`·`Parried` 반응을 갖고, 경직·기절이 끝나면 `Chase` 로 돌아간다. 상속한 스크립트는 `Chase` 와 제 공격 상태를 채우고 `_staggerTicks`·`_stunTicks` 를 바꾼다. 보스는 `Hit` 을 받지 않아 `Mob` 을 쓰지 않는다.
+일반 적(`Enemy`·`Slime`·`SkeletonArcher`·`SkeletonKnight`·`BogToad`·`SporeMage`·`CinderImp`·`AbyssalWarden`)은 `Mob` 을 상속하고, 보스(`CryptGuardian`·`MireHydra`·`AbyssalLord`)는 `Boss` 를 상속한다. `Mob` 은 피격 경직(`Stagger`)·패링 기절(`Stunned`)·사망(`Dead`) 상태와 `Hit`·`Died`·`Parried` 반응을 갖고, `Boss` 는 `Hit` 을 받지 않으며 페이즈2 진입(`Phase2Intro`)·그로기(`Groggy`/`PillarGroggy`)·사망(`Dead`) 상태를 갖는다.
 
 | 함수 | 하는 일 |
 |---|---|
-| `IsWithin(dist, range)` / `IsBeyond(dist, range)` | 거리 비교 |
-| `Telegraph(ticks)` | 공격 예고 표시를 `ticks` 틱 동안 켰다가 끈다. 끄는 것은 `defer` 라서 경직·패링·사망으로 도중에 끊겨도 꺼진다. 부르는 상태에 따로 정리를 두지 않는다 |
+| `IsWithin(dist, range)` / `IsBeyond(dist, range)` / `IsHalfHp(hp, maxHp)` | 거리·체력 절반 비교 |
+| `Telegraph(ticks)` / `TelegraphUnparryable(ticks)` | 공격 예고 표시를 `ticks` 틱 동안 켰다가 끈다. 끄는 것은 `defer` 라서 도중에 끊겨도 꺼진다 |
+| `ChaseFor(ticks, speed)` / `DashToward(fromPos, speed, ticks, dmg, unparryable)` | 일정 틱 동안 추적(종료/중단 시 `StopMove`) 및 플레이어 방향 돌진 |
 
 ### 조작 및 검증
 

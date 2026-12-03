@@ -1,6 +1,5 @@
 // 기본 근접 적 AI (순찰 -> 추적 -> 근접 공격, 피격 경직 및 패링 기절 포함)
 const float ATTACK_MARGIN = 0.4;
-const int ATTACK_DAMAGE = 1;
 
 script Enemy : Mob
 {
@@ -75,7 +74,7 @@ script Enemy : Mob
         {
             StopMove();
             Telegraph(0.4s);
-            MeleeAttack(_attackRange + ATTACK_MARGIN, ATTACK_DAMAGE, false);
+            MeleeAttack(_attackRange + ATTACK_MARGIN, self.Damage, false);
             wait 0.5s;
             go Chase;
         }

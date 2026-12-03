@@ -13,12 +13,7 @@ script Slime : Mob
         {
             while (true)
             {
-                for (int i = 0; i < 0.3s; i++)
-                {
-                    MoveTowardPlayer(self.Speed);
-                    wait 1;
-                }
-                StopMove();
+                ChaseFor(0.3s, self.Speed);
                 wait _restTicks;
             }
         }

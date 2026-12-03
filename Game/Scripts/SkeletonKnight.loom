@@ -1,7 +1,6 @@
 // 해골 기사 AI: 일반 베기(패링 가능)와 내려찍기(패링 불가)를 교대로 사용하며 공격 중 슈퍼아머를 갖는다
 script SkeletonKnight : Mob
 {
-    float _chaseSpeed = 1.6;
     float _attackRange = 1.65;
     int _staggerTicks = 0.15s;
     int _stunTicks = 1.2s;
@@ -28,7 +27,7 @@ script SkeletonKnight : Mob
             }
             else
             {
-                MoveTowardPlayer(_chaseSpeed);
+                MoveTowardPlayer(self.Speed);
             }
         }
     }
@@ -41,7 +40,7 @@ script SkeletonKnight : Mob
         {
             StopMove();
             Telegraph(0.55s);
-            MeleeAttack(_attackRange + 0.5, 1, false);
+            MeleeAttack(_attackRange + 0.5, self.Damage, false);
             wait 0.5s;
             go Chase;
         }
@@ -59,7 +58,7 @@ script SkeletonKnight : Mob
                 _ally.Send("SyncShot");
             }
             TelegraphUnparryable(0.75s);
-            MeleeAttack(_attackRange + 0.6, 2, true);
+            MeleeAttack(_attackRange + 0.6, self.Damage + 1, true);
             wait 0.65s;
             go Chase;
         }

@@ -24,3 +24,24 @@ void TelegraphUnparryable(int ticks)
     defer SetTelegraph(TelegraphKind.None);
     wait ticks;
 }
+
+bool IsHalfHp(int hp, int maxHp)
+{
+    return hp * 2 <= maxHp;
+}
+
+void ChaseFor(int ticks, float speed)
+{
+    defer StopMove();
+    for (int i = 0; i < ticks; i++)
+    {
+        MoveTowardPlayer(speed);
+        wait 1;
+    }
+}
+
+void DashToward(vec2 fromPos, float speed, int ticks, int damage, bool unparryable)
+{
+    vec2 dir = Normalize(PlayerPos() - fromPos);
+    WaitDash(dir, speed, ticks, damage, unparryable);
+}

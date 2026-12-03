@@ -8,26 +8,21 @@ script SporeMage : Mob
 
     initial state Chase
     {
-        enter
+        update
         {
-            while (true)
+            vec2 toPlayer = PlayerPos() - self.Pos;
+            float dist = Length(toPlayer);
+            if (dist < _retreatDist && dist > 0.05)
             {
-                vec2 toPlayer = PlayerPos() - self.Pos;
-                float dist = Length(toPlayer);
-                if (dist < _retreatDist && dist > 0.05)
-                {
-                    MoveDir(-Normalize(toPlayer), self.Speed);
-                }
-                else if (dist > _preferredDist)
-                {
-                    MoveTowardPlayer(self.Speed);
-                }
-                else
-                {
-                    StopMove();
-                    go Volley;
-                }
-                wait 1;
+                MoveDir(-Normalize(toPlayer), self.Speed);
+            }
+            else if (dist > _preferredDist)
+            {
+                MoveTowardPlayer(self.Speed);
+            }
+            else
+            {
+                go Volley;
             }
         }
 

@@ -8,24 +8,18 @@ script BogToad : Mob
 
     initial state Chase
     {
-        enter
+        update
         {
-            while (true)
+            float dist = Distance(self.Pos, PlayerPos());
+            if (dist <= _attackRange)
             {
-                float dist = Distance(self.Pos, PlayerPos());
-                if (dist <= _attackRange)
-                {
-                    StopMove();
-                    go Bite;
-                }
-                if (dist <= _dashRange && dist >= 2.2 && RandomChance(_leapChance))
-                {
-                    StopMove();
-                    go Leap;
-                }
-                MoveTowardPlayer(self.Speed);
-                wait 1;
+                go Bite;
             }
+            if (dist <= _dashRange && dist >= 2.2 && RandomChance(_leapChance))
+            {
+                go Leap;
+            }
+            MoveTowardPlayer(self.Speed);
         }
 
         exit
@@ -50,8 +44,7 @@ script BogToad : Mob
         enter
         {
             Telegraph(0.45s);
-            vec2 dir = Normalize(PlayerPos() - self.Pos);
-            WaitDash(dir, _dashSpeed, 0.3s, self.Damage, false);
+            DashToward(self.Pos, _dashSpeed, 0.3s, self.Damage, false);
             wait 0.55s;
             go Chase;
         }

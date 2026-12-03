@@ -1,31 +1,18 @@
 // 2층 보스(수렁 히드라): 물 위를 자유롭게 이동하며 탄막·졸개 소환·전방위 탄막을 구사한다
-script MireHydra
+script MireHydra : Boss
 {
-    float _chaseSpeed = 2.0;
+    string _enrageMsg = "Mire Hydra unleashes the bog!";
+    string _staggerMsg = "Mire Hydra staggered!";
+    string _pillarCrashMsg = "Mire Hydra crashed into a pillar!";
     float _dashSpeed = 6.8;
     float _shotSpeed = 5.4;
-
-    on Died
-    {
-        go Dead;
-    }
-
-    on Parried
-    {
-        go Groggy;
-    }
-
-    on PillarCrash
-    {
-        go PillarGroggy;
-    }
 
     initial state Phase1
     {
         enter
         {
             SetBossPhase(1);
-            watch (self.Hp * 2 <= self.MaxHp)
+            watch (IsHalfHp(self.Hp, self.MaxHp))
             {
                 while (true)
                 {
@@ -33,7 +20,7 @@ script MireHydra
                     if (dist < 2.5)
                     {
                         Telegraph(0.45s);
-                        MeleeAttack(2.5, 2, false);
+                        MeleeAttack(2.5, self.Damage, false);
                         wait 0.45s;
                     }
                     else if (dist < 5.4)
@@ -45,8 +32,7 @@ script MireHydra
                     else
                     {
                         Telegraph(0.48s);
-                        vec2 dir = Normalize(PlayerPos() - self.Pos);
-                        WaitDash(dir, _dashSpeed, 0.35s, 2, false);
+                        DashToward(self.Pos, _dashSpeed, 0.35s, self.Damage, false);
                         wait 0.45s;
                     }
                 }
@@ -63,18 +49,6 @@ script MireHydra
         }
     }
 
-    state Phase2Intro
-    {
-        enter
-        {
-            SetBossPhase(2);
-            StopMove();
-            Log("Mire Hydra unleashes the bog!");
-            Telegraph(0.5s);
-            go Phase2;
-        }
-    }
-
     state Phase2
     {
         enter
@@ -82,15 +56,9 @@ script MireHydra
             SetBossPhase(2);
             track
             {
-                for (int i = 0; i < 16; i++)
-                {
-                    MoveTowardPlayer(_chaseSpeed + 0.4);
-                    wait 1;
-                }
-                StopMove();
+                ChaseFor(16, self.Speed + 0.4);
                 TelegraphUnparryable(0.45s);
-                vec2 dir = Normalize(PlayerPos() - self.Pos);
-                WaitDash(dir, _dashSpeed + 0.8, 0.35s, 2, true);
+                DashToward(self.Pos, _dashSpeed + 0.8, 0.35s, self.Damage, true);
                 wait 0.35s;
             }
             track
@@ -110,46 +78,6 @@ script MireHydra
         exit
         {
             StopMove();
-        }
-    }
-
-    state Groggy
-    {
-        ignore Parried;
-
-        enter
-        {
-            StopMove();
-            Log("Mire Hydra staggered!");
-            wait 1.6s;
-            if (self.Hp * 2 <= self.MaxHp)
-            {
-                go Phase2;
-            }
-            go Phase1;
-        }
-    }
-
-    state PillarGroggy
-    {
-        ignore Parried, PillarCrash;
-
-        enter
-        {
-            StopMove();
-            Log("Mire Hydra crashed into a pillar!");
-            wait 2.2s;
-            go Phase2;
-        }
-    }
-
-    state Dead
-    {
-        ignore Parried;
-
-        enter
-        {
-            SetDead();
         }
     }
 }
