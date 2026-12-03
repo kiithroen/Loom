@@ -10,3 +10,4 @@
 - 게임 스크립트(`.loom`)를 수정할 때는 C++ 호스트 코드를 뒤지지 말고 먼저 `Game/host_manifest.json`에서 사용 가능한 호스트 함수·속성·enum 시그니처를 확인한다
 - `.loom` 파일만 수정했다면 `build.bat` 전에 `build\Debug\loom.exe check --host Game/host_manifest.json Game/Scripts/`로 먼저 문법·타입을 검증한다
 - C++에서 호스트 함수·속성·enum을 추가하거나 바꿨다면 `build.bat` 실행 시 `Game/host_manifest.json`이 최신 상태로 갱신되었는지 확인한다
+- 게임 엔티티(C++)에 ECS·동적 컴포넌트 시스템이나 깊은 OOP 상속 계층을 도입하지 않는다. 엔티티는 단순 값 구조체(관련 필드는 하위 `struct`로 묶음)로 유지하고, 행동·상태 머신·다형성은 `.loom` 스크립트와 호스트 바인딩으로 제어한다
