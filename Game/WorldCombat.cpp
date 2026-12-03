@@ -31,6 +31,7 @@ void World::PerformPlayerAttack() {
     NotifyRelics("PlayerAttack");
 
     const bool counter = player_.parryCounterTicks > 0;
+    player_.lastAttackWasCounter = counter;
     if (counter) {
         player_.parryCounterTicks = 0;
     }
@@ -64,25 +65,33 @@ void World::PerformPlayerAttack() {
         DamageEnemy(enemy, meleeDamage, kdx, kdy, kSwordKnockbackSpeed, kSwordHitstopTicks);
     }
 
-    if (counter || (player_.hp >= player_.maxHp && player_.maxHp > 0)) {
-        ProjectileSpawnDesc beam;
-        beam.faction = ProjectileFaction::Player;
-        beam.kind = ProjectileKind::SwordBeam;
-        beam.x = player_.x + fxf * (player_.radius + 0.22f);
-        beam.y = player_.y + fyf * (player_.radius + 0.22f);
-        beam.dirX = fxf;
-        beam.dirY = fyf;
-        beam.speed = kPlayerBeamSpeed;
-        beam.radius = kPlayerBeamRadius;
-        beam.damage = meleeDamage;
-        beam.maxDistance = kPlayerBeamMaxDistance * (counter ? kParryCounterBeamRangeScale : 1.0f);
-        beam.lifeTicks = 120;
-        beam.ignorePlayerAttackId = player_.attackSerial;
-        beam.empowered = counter;
-        if (!CollidesCircleWithMap(beam.x, beam.y, beam.radius, /*blockDoors=*/true)) {
-            SpawnProjectile(beam);
-            EmitSfx(SfxId::SwordBeam);
-        }
+    NotifyGameMode("PlayerAttack");
+    if (gameModeInstance_ < 0 && (counter || (player_.hp >= player_.maxHp && player_.maxHp > 0))) {
+        FirePlayerSwordBeam(counter);
+    }
+}
+
+void World::FirePlayerSwordBeam(bool empowered) {
+    auto [fx, fy] = DirectionDelta(player_.facing);
+    const float fxf = static_cast<float>(fx);
+    const float fyf = static_cast<float>(fy);
+    ProjectileSpawnDesc beam;
+    beam.faction = ProjectileFaction::Player;
+    beam.kind = ProjectileKind::SwordBeam;
+    beam.x = player_.x + fxf * (player_.radius + 0.28f);
+    beam.y = player_.y + fyf * (player_.radius + 0.28f);
+    beam.dirX = fxf;
+    beam.dirY = fyf;
+    beam.speed = data_.combat.beamSpeed;
+    beam.radius = empowered ? (data_.combat.beamRadius * 1.2f) : data_.combat.beamRadius;
+    beam.damage = player_.attackDamage + (empowered ? kParryCounterDamageBonus : 0);
+    beam.maxDistance = data_.combat.beamMaxDistance * (empowered ? data_.combat.parryCounterBeamRangeScale : 1.0f);
+    beam.lifeTicks = 120;
+    beam.ignorePlayerAttackId = player_.attackSerial;
+    beam.empowered = empowered;
+    if (!CollidesCircleWithMap(beam.x, beam.y, beam.radius, /*blockDoors=*/true)) {
+        SpawnProjectile(beam);
+        EmitSfx(SfxId::SwordBeam);
     }
 }
 

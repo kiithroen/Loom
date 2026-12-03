@@ -18,5 +18,17 @@ script StandardMode
         on PlayerDamaged
         {
         }
+
+        on PlayerAttack
+        {
+            if (LastAttackWasCounter())
+            {
+                FireSwordBeam(true);
+            }
+            else if (PlayerHp() >= PlayerMaxHp() && PlayerMaxHp() > 0)
+            {
+                FireSwordBeam(false);
+            }
+        }
     }
 }

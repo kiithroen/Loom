@@ -33,9 +33,9 @@ inline constexpr float kAttackLungeSpeed = 6.5f;
 inline constexpr float kPlayerAttackArcCos = 0.38268343f;  // 전방 135도 부채꼴(cos 67.5도)
 inline constexpr float kPlayerAttackHalfWidth = 0.9f;
 inline constexpr float kPlayerAttackForwardOffset = 0.45f;
-inline constexpr float kPlayerBeamSpeed = 11.5f;
-inline constexpr float kPlayerBeamMaxDistance = 4.5f;
-inline constexpr float kPlayerBeamRadius = 0.22f;
+inline constexpr float kPlayerBeamSpeed = 9.5f;
+inline constexpr float kPlayerBeamMaxDistance = 6.5f;
+inline constexpr float kPlayerBeamRadius = 0.48f;
 
 inline constexpr float kGuardMoveSpeedScale = 0.5f;
 inline constexpr float kShieldFrontDotMin = 0.15f;
@@ -177,6 +177,7 @@ struct Player {
     int guardStaminaRegenTicks = 0;
     int guardBreakTicks = 0;
     int parryCounterTicks = 0;
+    bool lastAttackWasCounter = false;
 
     std::string equippedSkillId;
     int skillCooldownTicks = 0;
@@ -447,6 +448,7 @@ private:
     void StartTransition(Direction dir, float toX, float toY);
     void EnsurePlayerOutsideWalls();
     void PerformPlayerAttack();
+    void FirePlayerSwordBeam(bool empowered);
     void UpdateProjectiles();
     void DamageEnemy(Enemy& enemy, int damage, float knockDirX, float knockDirY, float knockSpeed, int hitstopTicks);
     IncomingHitResult ResolvePlayerIncomingHit(Enemy* attacker, float shieldDirX, float shieldDirY, float knockDirX,

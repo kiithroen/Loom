@@ -443,7 +443,39 @@ void DrawProjectileSprite(const game::SpriteAtlas& atlas, const game::Projectile
     float cy = static_cast<float>(originY) + proj.y * kTileSize;
     float angleDeg = std::atan2(proj.vy, proj.vx) * (180.0f / 3.14159265f);
     if (proj.kind == game::ProjectileKind::SwordBeam) {
-        atlas.DrawCellRotated(7, 7, cx, cy, angleDeg, proj.empowered ? game::palette::kGold : WHITE);
+        const float angle = std::atan2(proj.vy, proj.vx);
+        const float outerR = proj.radius * kTileSize * 1.25f;
+        const float innerR = outerR * 0.45f;
+        const float dirX = std::cos(angle);
+        const float dirY = std::sin(angle);
+        Color glow = proj.empowered ? game::palette::kGold : game::palette::kCyanMagic;
+        Color trailCol = glow;
+        trailCol.a = 90;
+
+        auto drawCrescent = [&](float ox, float oy, float rOut, float rIn, Color col) {
+            constexpr int kSegs = 8;
+            const float halfSpan = 1.30f;
+            for (int i = 0; i < kSegs; ++i) {
+                float u0 = static_cast<float>(i) / static_cast<float>(kSegs);
+                float u1 = static_cast<float>(i + 1) / static_cast<float>(kSegs);
+                float a0 = angle - halfSpan + 2.0f * halfSpan * u0;
+                float a1 = angle - halfSpan + 2.0f * halfSpan * u1;
+                float w0 = std::sin(u0 * 3.14159265f);
+                float w1 = std::sin(u1 * 3.14159265f);
+                float ri0 = rOut - (rOut - rIn) * w0;
+                float ri1 = rOut - (rOut - rIn) * w1;
+                Vector2 o0 = {ox + std::cos(a0) * rOut, oy + std::sin(a0) * rOut};
+                Vector2 o1 = {ox + std::cos(a1) * rOut, oy + std::sin(a1) * rOut};
+                Vector2 i0 = {ox + std::cos(a0) * ri0, oy + std::sin(a0) * ri0};
+                Vector2 i1 = {ox + std::cos(a1) * ri1, oy + std::sin(a1) * ri1};
+                DrawTriangle(i0, o0, o1, col);
+                DrawTriangle(i0, o1, i1, col);
+            }
+        };
+
+        drawCrescent(cx - dirX * 3.5f, cy - dirY * 3.5f, outerR * 0.95f, innerR * 0.9f, trailCol);
+        drawCrescent(cx, cy, outerR, innerR, glow);
+        drawCrescent(cx + dirX * 1.0f, cy + dirY * 1.0f, outerR * 0.85f, innerR * 1.15f, game::palette::kWhite);
         return;
     }
     atlas.DrawCellRotated(proj.reflected ? 6 : 5, 7, cx, cy, angleDeg);
