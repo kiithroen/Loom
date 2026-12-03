@@ -307,7 +307,7 @@ void DrawEnemySprite(const game::SpriteAtlas& atlas, const game::Enemy& enemy, s
     const bool backView = lookY < -0.25f;
     const bool flipX = lookX < -0.1f;
     const bool moving = std::abs(enemy.chaseVx) > 1e-3f || std::abs(enemy.chaseVy) > 1e-3f || enemy.hasMoveTarget;
-    const bool stunned = enemy.stunTicks > 0 || state == "Stunned" || state == "Groggy";
+    const bool stunned = enemy.stunTicks > 0 || state == "Stunned" || state == "Groggy" || state == "PillarGroggy";
 
     if (enemy.kind == game::EnemyKind::CryptGuardian) {
         atlas.DrawCellScaled(14, 1, {static_cast<float>(px - 12), static_cast<float>(py + 4), 24.0f, 12.0f}, false,
@@ -320,7 +320,7 @@ void DrawEnemySprite(const game::SpriteAtlas& atlas, const game::Enemy& enemy, s
         } else {
             int phaseBase = (enemy.phase >= 2) ? 6 : 0;
             if (enemy.attackFlashTicks > 0 || enemy.telegraph != game::TelegraphKind::None || state == "Attack" ||
-                state == "HeavySlash") {
+                state == "HeavySlash" || state == "NormalSlash" || state == "HeavySlam") {
                 col = phaseBase + 4;
             } else if (moving && (tick / 10) % 2 == 1) {
                 col = phaseBase + 2;
@@ -342,7 +342,8 @@ void DrawEnemySprite(const game::SpriteAtlas& atlas, const game::Enemy& enemy, s
                 col = 6;
             } else {
                 int base = backView ? 3 : 0;
-                if (enemy.telegraph != game::TelegraphKind::None || state == "PrepareDash" || enemy.dashing) {
+                if (enemy.telegraph != game::TelegraphKind::None || state == "PrepareDash" || state == "Attack" ||
+                    enemy.dashing) {
                     col = base + 2;
                 } else if ((moving || enemy.dashing) && (tick / 10) % 2 == 1) {
                     col = base + 1;
@@ -374,7 +375,8 @@ void DrawEnemySprite(const game::SpriteAtlas& atlas, const game::Enemy& enemy, s
                 col = 8;
             } else {
                 int base = backView ? 4 : 0;
-                if (enemy.attackFlashTicks > 0 || state == "HeavySlash") {
+                if (enemy.attackFlashTicks > 0 || state == "HeavySlash" || state == "NormalSlash" ||
+                    state == "HeavySlam") {
                     col = base + 3;
                 } else if (enemy.telegraph != game::TelegraphKind::None || state == "Attack" || state == "Stagger") {
                     col = base + 2;

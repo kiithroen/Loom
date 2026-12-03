@@ -128,6 +128,8 @@ enum class SfxId : uint8_t {
     TelegraphNormal,
     TelegraphUnparryable,
     GuardBreak,
+    WallSlam,
+    PillarCrash,
 };
 
 constexpr int ParryWindowForDecay(int decayCount) {
@@ -227,6 +229,9 @@ struct Enemy {
     float knockbackVy = 0.0f;
     int knockbackTicks = 0;
     uint64_t lastHitAttackId = 0;
+    int spikeInvulnTicks = 0;
+    bool wallSlamTriggered = false;
+    bool knockbackFromParry = false;
 };
 
 enum class SpikePhase : uint8_t { Retracted = 0, Warning = 1, Active = 2 };
@@ -393,9 +398,12 @@ private:
     bool IsFrontOfShield(float towardSourceX, float towardSourceY) const;
     void OnParrySuccess();
     void ApplyPlayerKnockback(float dirX, float dirY, float speed);
-    void ApplyEnemyKnockback(Enemy& enemy, float dirX, float dirY, float speed);
+    void ApplyEnemyKnockback(Enemy& enemy, float dirX, float dirY, float speed, bool fromParry = false);
     void StepKnockback(float& x, float& y, float radius, float& vx, float& vy, int& ticks,
                        bool blockDoors = false) const;
+    void StepEnemyKnockback(Enemy& enemy);
+    void ApplyDirectEnemyDamage(Enemy& enemy, int damage);
+    bool FindCollidingPillar(float cx, float cy, float radius, int& outTx, int& outTy) const;
     Enemy* FindEnemyByInstance(int instance);
     const Enemy* FindEnemyByInstance(int instance) const;
     SpikeTrap* FindSpikeByInstance(int instance);

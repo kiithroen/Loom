@@ -202,6 +202,18 @@ std::vector<float> SynthSfxSamples(SfxId sfx) {
             ApplyEdgeFade(out);
             return out;
         }
+        case SfxId::WallSlam:
+            return SynthSweep(0.09f, 180.0f, 70.0f, 0.5f, true, 1.5f);
+        case SfxId::PillarCrash: {
+            std::vector<float> out = SynthSweep(0.28f, 160.0f, 45.0f, 0.5f, true, 1.1f);
+            LfsrNoise noise;
+            for (size_t i = 0; i < out.size(); ++i) {
+                float t = static_cast<float>(i) / static_cast<float>(out.size());
+                out[i] = out[i] * 0.45f + noise.Next() * (1.0f - t) * 0.55f;
+            }
+            ApplyEdgeFade(out);
+            return out;
+        }
     }
     return {};
 }

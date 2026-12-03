@@ -1087,6 +1087,7 @@ void World::Step(const Input& input) {
         if (enemy.hurtFlashTicks > 0) enemy.hurtFlashTicks--;
         if (enemy.attackFlashTicks > 0) enemy.attackFlashTicks--;
         if (enemy.stunTicks > 0) enemy.stunTicks--;
+        if (enemy.spikeInvulnTicks > 0) enemy.spikeInvulnTicks--;
     }
 
     const bool playerAlive = player_.hp > 0;
@@ -1215,8 +1216,7 @@ void World::Step(const Input& input) {
         if (enemy.knockbackTicks > 0) {
             enemy.dashing = false;
             enemy.dashTicks = 0;
-            StepKnockback(enemy.x, enemy.y, enemy.radius, enemy.knockbackVx, enemy.knockbackVy, enemy.knockbackTicks,
-                          /*blockDoors=*/true);
+            StepEnemyKnockback(enemy);
             continue;
         }
         if (enemy.stunTicks > 0) {
@@ -1227,6 +1227,34 @@ void World::Step(const Input& input) {
         if (enemy.dashing) {
             float prevX = enemy.x;
             float prevY = enemy.y;
+            float nextX = enemy.x + enemy.dashVx * kDt;
+            float nextY = enemy.y + enemy.dashVy * kDt;
+            int pillarTx = -1;
+            int pillarTy = -1;
+            if (enemy.kind == EnemyKind::CryptGuardian &&
+                FindCollidingPillar(nextX, nextY, enemy.radius, pillarTx, pillarTy)) {
+                if (currentRoomIndex_ >= 0 && static_cast<size_t>(currentRoomIndex_) < floor_.rooms.size()) {
+                    floor_.rooms[static_cast<size_t>(currentRoomIndex_)]
+                        .tiles[static_cast<size_t>(pillarTy * kRoomWidth + pillarTx)] = TileKind::Floor;
+                }
+                enemy.dashing = false;
+                enemy.dashTicks = 0;
+                enemy.telegraph = TelegraphKind::None;
+                enemy.hasMoveTarget = false;
+                enemy.chaseVx = 0.0f;
+                enemy.chaseVy = 0.0f;
+                hitstopTicks_ = std::max(hitstopTicks_, kParryHitstopTicks);
+                EmitSfx(SfxId::PillarCrash);
+                const bool lethal = enemy.hp > 0 && enemy.hp <= 2;
+                ApplyDirectEnemyDamage(enemy, 2);
+                if (!lethal && !enemy.dead) {
+                    enemy.stunTicks = std::max(enemy.stunTicks, 132);
+                    if (auto* sched = runtime_.Scheduler(); sched && enemy.instance >= 0) {
+                        sched->SendEvent(enemy.instance, "PillarCrash", {});
+                    }
+                }
+                continue;
+            }
             TryMove(enemy.x, enemy.y, enemy.radius, enemy.dashVx * kDt, enemy.dashVy * kDt, /*blockDoors=*/true);
             if (!enemy.dashHitPlayer && player_.hp > 0 &&
                 Distance(enemy.x, enemy.y, player_.x, player_.y) <= enemy.radius + player_.radius + 0.1f) {
@@ -1289,29 +1317,52 @@ void World::Step(const Input& input) {
 }
 
 void World::UpdateSpikeTraps() {
-    if (player_.hp <= 0 || player_.invulnTicks > 0 || player_.IsRollInvuln()) {
-        return;
+    if (player_.hp > 0 && player_.invulnTicks == 0 && !player_.IsRollInvuln()) {
+        for (const SpikeTrap& trap : spikeTraps_) {
+            if (trap.phase != SpikePhase::Active) {
+                continue;
+            }
+            float minX = static_cast<float>(trap.tx) + 0.15f;
+            float maxX = static_cast<float>(trap.tx) + 0.85f;
+            float minY = static_cast<float>(trap.ty) + 0.15f;
+            float maxY = static_cast<float>(trap.ty) + 0.85f;
+            float closestX = std::clamp(player_.x, minX, maxX);
+            float closestY = std::clamp(player_.y, minY, maxY);
+            float dx = player_.x - closestX;
+            float dy = player_.y - closestY;
+            if (dx * dx + dy * dy < player_.radius * player_.radius) {
+                player_.hp = std::max(0, player_.hp - 1);
+                player_.hurtFlashTicks = kHurtFlashTicks;
+                player_.invulnTicks = kPlayerInvulnTicks;
+                ApplyPlayerKnockback(dx, dy, kHurtKnockbackSpeed * 0.7f);
+                hitstopTicks_ = std::max(hitstopTicks_, kPlayerHurtHitstopTicks);
+                EmitSfx(SfxId::PlayerHurt);
+                break;
+            }
+        }
     }
-    for (const SpikeTrap& trap : spikeTraps_) {
-        if (trap.phase != SpikePhase::Active) {
+
+    for (Enemy& enemy : enemies_) {
+        if (enemy.dead || enemy.spikeInvulnTicks > 0) {
             continue;
         }
-        float minX = static_cast<float>(trap.tx) + 0.15f;
-        float maxX = static_cast<float>(trap.tx) + 0.85f;
-        float minY = static_cast<float>(trap.ty) + 0.15f;
-        float maxY = static_cast<float>(trap.ty) + 0.85f;
-        float closestX = std::clamp(player_.x, minX, maxX);
-        float closestY = std::clamp(player_.y, minY, maxY);
-        float dx = player_.x - closestX;
-        float dy = player_.y - closestY;
-        if (dx * dx + dy * dy < player_.radius * player_.radius) {
-            player_.hp = std::max(0, player_.hp - 1);
-            player_.hurtFlashTicks = kHurtFlashTicks;
-            player_.invulnTicks = kPlayerInvulnTicks;
-            ApplyPlayerKnockback(dx, dy, kHurtKnockbackSpeed * 0.7f);
-            hitstopTicks_ = std::max(hitstopTicks_, kPlayerHurtHitstopTicks);
-            EmitSfx(SfxId::PlayerHurt);
-            return;
+        for (const SpikeTrap& trap : spikeTraps_) {
+            if (trap.phase != SpikePhase::Active) {
+                continue;
+            }
+            float minX = static_cast<float>(trap.tx) + 0.15f;
+            float maxX = static_cast<float>(trap.tx) + 0.85f;
+            float minY = static_cast<float>(trap.ty) + 0.15f;
+            float maxY = static_cast<float>(trap.ty) + 0.85f;
+            float closestX = std::clamp(enemy.x, minX, maxX);
+            float closestY = std::clamp(enemy.y, minY, maxY);
+            float dx = enemy.x - closestX;
+            float dy = enemy.y - closestY;
+            if (dx * dx + dy * dy < enemy.radius * enemy.radius) {
+                enemy.spikeInvulnTicks = 30;
+                DamageEnemy(enemy, 1, dx, dy, kSwordKnockbackSpeed * 0.5f, 0);
+                break;
+            }
         }
     }
 }
@@ -1500,7 +1551,7 @@ World::IncomingHitResult World::ResolvePlayerIncomingHit(Enemy* attacker, float 
         if (attacker && !attacker->dead) {
             float awayX = attacker->x - player_.x;
             float awayY = attacker->y - player_.y;
-            ApplyEnemyKnockback(*attacker, awayX, awayY, kParryEnemyKnockbackSpeed);
+            ApplyEnemyKnockback(*attacker, awayX, awayY, kParryEnemyKnockbackSpeed, /*fromParry=*/true);
             attacker->stunTicks = std::max(attacker->stunTicks, kParryStunTicks);
             attacker->telegraph = TelegraphKind::None;
             attacker->hasMoveTarget = false;
@@ -1576,10 +1627,93 @@ void World::ApplyPlayerKnockback(float dirX, float dirY, float speed) {
                  -static_cast<float>(fy), speed);
 }
 
-void World::ApplyEnemyKnockback(Enemy& enemy, float dirX, float dirY, float speed) {
+void World::ApplyEnemyKnockback(Enemy& enemy, float dirX, float dirY, float speed, bool fromParry) {
     auto [fx, fy] = DirectionDelta(player_.facing);
     SetKnockback(enemy.knockbackVx, enemy.knockbackVy, enemy.knockbackTicks, dirX, dirY, static_cast<float>(fx),
                  static_cast<float>(fy), speed);
+    enemy.wallSlamTriggered = false;
+    enemy.knockbackFromParry = fromParry;
+}
+
+void World::ApplyDirectEnemyDamage(Enemy& enemy, int damage) {
+    if (enemy.dead || damage <= 0) {
+        return;
+    }
+    const bool lethal = enemy.hp > 0 && enemy.hp <= damage;
+    enemy.hp = std::max(0, enemy.hp - damage);
+    enemy.hurtFlashTicks = kHurtFlashTicks;
+    EmitSfx(lethal ? SfxId::EnemyDie : SfxId::EnemyHit);
+    if (auto* sched = runtime_.Scheduler(); sched && enemy.instance >= 0) {
+        if (lethal) {
+            sched->SendEvent(enemy.instance, "Died", {});
+        } else {
+            std::array<loom::Value, 1> args = {loom::Value::Int(damage)};
+            sched->SendEvent(enemy.instance, "Hit", args);
+        }
+    }
+}
+
+void World::StepEnemyKnockback(Enemy& enemy) {
+    if (enemy.knockbackTicks <= 0) {
+        return;
+    }
+    float dx = enemy.knockbackVx * kDt;
+    float dy = enemy.knockbackVy * kDt;
+    bool hitX = dx != 0.0f && CollidesCircleWithMap(enemy.x + dx, enemy.y, enemy.radius, /*blockDoors=*/true);
+    bool hitY = dy != 0.0f && CollidesCircleWithMap(enemy.x, enemy.y + dy, enemy.radius, /*blockDoors=*/true);
+    if (!hitX) {
+        enemy.x += dx;
+    }
+    if (!hitY) {
+        enemy.y += dy;
+    }
+    if ((hitX || hitY) && !enemy.wallSlamTriggered) {
+        enemy.wallSlamTriggered = true;
+        hitstopTicks_ = std::max(hitstopTicks_, 3);
+        EmitSfx(SfxId::WallSlam);
+        if (hitX) enemy.knockbackVx = -enemy.knockbackVx;
+        if (hitY) enemy.knockbackVy = -enemy.knockbackVy;
+        enemy.knockbackVx *= 0.35f;
+        enemy.knockbackVy *= 0.35f;
+        enemy.knockbackTicks = std::min(enemy.knockbackTicks, 5);
+        if (enemy.knockbackFromParry || enemy.stunTicks > 0) {
+            enemy.stunTicks += 30;
+        }
+        ApplyDirectEnemyDamage(enemy, 1);
+        return;
+    }
+    enemy.knockbackVx *= kKnockbackDecay;
+    enemy.knockbackVy *= kKnockbackDecay;
+    enemy.knockbackTicks--;
+    if (enemy.knockbackTicks <= 0) {
+        enemy.knockbackVx = 0.0f;
+        enemy.knockbackVy = 0.0f;
+    }
+}
+
+bool World::FindCollidingPillar(float cx, float cy, float radius, int& outTx, int& outTy) const {
+    int minTx = static_cast<int>(std::floor(cx - radius));
+    int maxTx = static_cast<int>(std::floor(cx + radius));
+    int minTy = static_cast<int>(std::floor(cy - radius));
+    int maxTy = static_cast<int>(std::floor(cy + radius));
+    const DungeonRoom& room = CurrentRoom();
+    for (int ty = minTy; ty <= maxTy; ++ty) {
+        for (int tx = minTx; tx <= maxTx; ++tx) {
+            if (room.TileAt(tx, ty) != TileKind::Pillar) {
+                continue;
+            }
+            float closestX = std::clamp(cx, static_cast<float>(tx), static_cast<float>(tx + 1));
+            float closestY = std::clamp(cy, static_cast<float>(ty), static_cast<float>(ty + 1));
+            float dx = cx - closestX;
+            float dy = cy - closestY;
+            if (dx * dx + dy * dy < radius * radius) {
+                outTx = tx;
+                outTy = ty;
+                return true;
+            }
+        }
+    }
+    return false;
 }
 
 void World::StepKnockback(float& x, float& y, float radius, float& vx, float& vy, int& ticks,

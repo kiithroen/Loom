@@ -14,8 +14,9 @@ Loom과 `loom_runtime` + `loom_platform` 위에서 만드는 고전 판타지 �
 ## 핵심 조작 및 전투 규칙
 
 - **이동**: 8방향 이동, 4방향 바라보기 스냅
-- **A (`Action`)**: 근접 검 베기(전방 부채꼴 판정·넉백), 최대 체력 시 짧은 검기 발사, 보물 방 받침대 근처에서 유물 획득
-- **B (`Secondary`)**: 누르고 있으면 느리게 이동하며 정면 방패 가드(피격 시 밀려남). 누르는 첫 순간 짧은 저스트 패링 창이 열리며, 투사체 반사 또는 근접 적 경직과 히트스톱을 유발한다. 연속 입력 시 패링 창이 줄어들고, 패링 성공 또는 일정 대기 후 복구된다
+- **A (`Action`)**: 근접 검 베기(전방 부채꼴 판정·넉백), 최대 체력 시 짧은 검기 발사, 패링 카운터 버프 활성 시 근접 피해 +1 및 강화 검기 발사, 보물 방 받침대 근처에서 유물 획득
+- **B (`Secondary`)**: 누르고 있으면 느리게 이동하며 정면 방패 가드(가드 스태미나 소모, 0이 되면 가드 브레이크). 누르는 첫 순간 짧은 저스트 패링 창이 열리며, 투사체 반사 또는 근접 적 경직과 히트스톱·카운터 버프를 유발한다. 연속 입력 시 패링 창이 줄어들고, 패링 성공 또는 일정 대기 후 복구된다
+- **C (`Roll`)**: 14틱 구르기(초반 10틱 무적·투사체/가시 통과, 후반 4틱 후딜, 종료 후 40틱 쿨타임). 패링 불가(`Unparryable`) 공격 회피에 사용한다
 
 ## 런 및 맵 생성 규칙
 
@@ -28,10 +29,10 @@ Loom과 `loom_runtime` + `loom_platform` 위에서 만드는 고전 판타지 �
 
 | 대상 | 행동 및 패링 리턴 |
 |---|---|
-| **슬라임** | 예고 후 짧은 돌진. 패링 시 튕겨 나가며 기절한다 |
-| **해골 궁수** | 거리를 유지하며 조준 사격한다. 패링 시 화살을 반사한다 |
-| **해골 기사** | 추적 후 선딜이 큰 근접 베기를 사용한다. 패링 시 자세가 무너진다 |
-| **보스: 지하묘지 수호자** | 2페이즈 구성(`watch` 전환 + 병렬 `track` 패턴). 패링으로 그로기를 유도한다 |
+| **슬라임** | 리듬 추적 후 근접 박치기(`Normal`). 패링 시 튕겨 나가며 기절한다 |
+| **해골 궁수** | 거리를 유지하며 조준 사격한다(`Normal`). 패링 시 화살을 반사한다 |
+| **해골 기사** | 일반 베기(`Normal`)와 내려찍기(`Unparryable`)를 교대로 사용하며 공격 중 슈퍼아머를 갖는다 |
+| **보스: 지하묘지 수호자** | 2페이즈 구성(`watch` 전환 + 병렬 `track` 패턴). 2페이즈 돌진은 `Unparryable`이며 기둥 충돌 시 파괴·대그로기(`PillarGroggy`)에 빠진다 |
 
 ## 나눠 맡는 것
 
@@ -93,10 +94,11 @@ Loom과 `loom_runtime` + `loom_platform` 위에서 만드는 고전 판타지 �
 | `WaitMoveTo(target, speed)` | 멈추는 함수 | 목표 위치(`vec2`)까지 이동한다. 상태 전환 등으로 끊기면 `onCancel` 로 이동을 멈춘다 |
 | `MoveTowardPlayer(speed)` | 함수 | 한 틱 동안 플레이어 쪽으로 이동 속도를 준다 |
 | `MoveDir(dir, speed)` | 함수 | 한 틱 동안 지정 방향으로 이동 속도를 준다 |
-| `WaitDash(dir, speed, ticks, damage)` | 멈추는 함수 | 지정 방향으로 돌진하며 플레이어 접촉 시 가드·패링·피격 판정을 수행한다 |
+| `WaitDash(dir, speed, ticks, damage, unparryable)` | 멈추는 함수 | 지정 방향으로 돌진하며 플레이어 접촉 시 가드·패링·피격 판정을 수행한다. 보스가 기둥에 부딪히면 기둥을 파괴하고 `PillarCrash` 를 보낸다 |
 | `StopMove()` | 함수 | 이동 목표와 속도를 지운다 |
-| `SetTelegraph(on)` | 함수 | 공격 예고 표시를 켜고 끈다 |
-| `MeleeAttack(range, damage)` | 함수 | 사거리 안에 플레이어가 있으면 가드·패링·피격 판정을 수행한다. 패링 시 적을 경직·넉백시키고 `Parried` 이벤트를 보낸다 |
+| `TelegraphKind` | 호스트 `enum` | 공격 예고 종류(`None`, `Normal`, `Unparryable`) |
+| `SetTelegraph(kind)` | 함수 | 공격 예고 표시(`TelegraphKind`)를 설정한다 |
+| `MeleeAttack(range, damage, unparryable)` | 함수 | 사거리 안에 플레이어가 있으면 가드·패링·피격 판정을 수행한다 |
 | `FireProjectile(dir, speed, damage)` | 함수 | 적 위치에서 `dir` 방향으로 적 투사체를 발사한다 |
 | `SetDead()` | 함수 | 적을 사망 상태로 표시한다 |
 | `SpikeState` | 호스트 `enum` | 가시 함정 단계(`Retracted`, `Warning`, `Active`). C++ `SpikePhase` 와 단일 원본으로 동기화한다 |
@@ -121,6 +123,6 @@ Loom과 `loom_runtime` + `loom_platform` 위에서 만드는 고전 판타지 �
 
 ### 조작 및 검증
 
-- **조작**: WASD/화살표 이동(8방향 이동, 4방향 바라보기 스냅), Space/Z 공격(A), X/Left Shift 방패 가드·저스트 패링(B), M 음소거, R 새 시드 1층 재시작, F5 `Scripts/` 및 `Rooms/` 핫 리로드(실패 시 기존 상태 유지), F3 디버그 HUD(적 상태·대기 사유, `TickStats`, 최근 `TraceHooks` 로그)
+- **조작**: WASD/화살표 이동(8방향 이동, 4방향 바라보기 스냅), Space/Z 공격(A), X/Left Shift 방패 가드·저스트 패링(B), C/Left Ctrl 구르기(C), M 음소거, R 새 시드 1층 재시작, F5 `Scripts/` 및 `Rooms/` 핫 리로드(실패 시 기존 상태 유지), F3 디버그 HUD(적 상태·대기 사유, `TickStats`, 최근 `TraceHooks` 로그)
 - **호스트 매니페스트**: `loom_game --dump-host Game/host_manifest.json` 으로 호스트 시그니처를 덤프하고 `loom check --host Game/host_manifest.json Game/Scripts` 로 게임 빌드 없이 스크립트를 검증한다
-- **검증**: `Tests/Runner.cpp` 의 `Game/enemy_script`, `Game/dungeon_generator`, `Game/room_templates`, `Game/room_transition`, `Game/combat_melee`, `Game/parry_and_guard`, `Game/projectiles_and_hitstop`, `Game/room_encounter`, `Game/spike_trap`, `Game/enemy_archetypes`, `Game/treasure_relics`, `Game/boss_crypt_guardian`, `Game/run_lifecycle`, `Game/audio_events` 가 `game::World` 와 `Dungeon` 을 헤드리스 틱 단위로 확인한다
+- **검증**: `Tests/Runner.cpp` 의 `Game/enemy_script`, `Game/dungeon_generator`, `Game/room_templates`, `Game/room_transition`, `Game/combat_melee`, `Game/parry_and_guard`, `Game/projectiles_and_hitstop`, `Game/room_encounter`, `Game/spike_trap`, `Game/enemy_archetypes`, `Game/treasure_relics`, `Game/boss_crypt_guardian`, `Game/run_lifecycle`, `Game/audio_events`, `Game/player_roll`, `Game/guard_break_and_counter`, `Game/environment_synergy` 가 `game::World` 와 `Dungeon` 을 헤드리스 틱 단위로 확인한다

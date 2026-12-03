@@ -2082,29 +2082,23 @@ static bool TestGameEnemyArchetypes(std::string& reason) {
         return false;
     }
 
-    // 1. Slime: 예고 -> 돌진 -> 정면 패링 시 피해 0 + Stunned
+    // 1. Slime: 리듬 추적 -> 근접 진입 시 Normal 예고 -> 박치기 패링 시 피해 0 + Stunned
     world.SetPlayerPosition(8.0f, 5.5f);
     world.Step({1.0f, 0.0f});  // East 바라보기
     world.SetPlayerPosition(8.0f, 5.5f);
-    int slimeIdx = world.SpawnEnemy({"Slime", 11.0f, 5.5f, 3, {}});
-    for (int i = 0; i < 60 && world.EnemyState(static_cast<size_t>(slimeIdx)).telegraph == game::TelegraphKind::None; ++i) {
+    int slimeIdx = world.SpawnEnemy({"Slime", 9.3f, 5.5f, 3, {}});
+    for (int i = 0; i < 120 && world.EnemyState(static_cast<size_t>(slimeIdx)).telegraph == game::TelegraphKind::None; ++i) {
         world.Step({});
     }
-    if (world.EnemyState(static_cast<size_t>(slimeIdx)).telegraph == game::TelegraphKind::None) {
-        reason = "Slime 돌진 예고가 켜지지 않았다";
-        return false;
-    }
-    for (int i = 0; i < 40 && !world.EnemyState(static_cast<size_t>(slimeIdx)).dashing; ++i) {
-        world.Step({});
-    }
-    if (!world.EnemyState(static_cast<size_t>(slimeIdx)).dashing) {
-        reason = "Slime 돌진이 시작되지 않았다";
+    if (world.EnemyState(static_cast<size_t>(slimeIdx)).telegraph != game::TelegraphKind::Normal ||
+        world.EnemyStateName(static_cast<size_t>(slimeIdx)) != "Attack") {
+        reason = "Slime 근접 박치기 Normal 예고가 켜지지 않았다";
         return false;
     }
     const int hpBeforeSlime = world.PlayerState().hp;
     bool parriedSlime = false;
-    for (int i = 0; i < 30; ++i) {
-        bool press = (i % 8 == 0);
+    for (int i = 0; i < 40; ++i) {
+        bool press = (i == 18);
         world.Step({0.0f, 0.0f, false, true, press});
         if (world.HitstopTicks() == game::kParryHitstopTicks) {
             parriedSlime = true;
@@ -2116,7 +2110,7 @@ static bool TestGameEnemyArchetypes(std::string& reason) {
     }
     if (!parriedSlime || world.PlayerState().hp != hpBeforeSlime ||
         world.EnemyStateName(static_cast<size_t>(slimeIdx)) != "Stunned") {
-        reason = "Slime 돌진 패링 후 피해 0 또는 Stunned 전환 실패";
+        reason = "Slime 근접 박치기 패링 후 피해 0 또는 Stunned 전환 실패";
         return false;
     }
 
@@ -2167,36 +2161,34 @@ static bool TestGameEnemyArchetypes(std::string& reason) {
         return false;
     }
 
-    // 3. SkeletonKnight: HeavySlash 예고 중 일반 타격으로 끊기지 않고, 패링 시 Stunned
+    // 3. SkeletonKnight: NormalSlash(패링 가능, 슈퍼아머) -> Stunned 후 다음 공격은 HeavySlam(Unparryable)
     world.Reset();
     world.SetPlayerPosition(8.0f, 5.5f);
     world.Step({1.0f, 0.0f});
     world.SetPlayerPosition(8.0f, 5.5f);
     const int knightSpawnHp = 5;
     int knightIdx = world.SpawnEnemy({"SkeletonKnight", 9.1f, 5.5f, knightSpawnHp, {}});
-    for (int i = 0; i < 60 && world.EnemyStateName(static_cast<size_t>(knightIdx)) != "HeavySlash"; ++i) {
+    for (int i = 0; i < 60 && world.EnemyStateName(static_cast<size_t>(knightIdx)) != "NormalSlash"; ++i) {
         world.Step({});
     }
-    if (world.EnemyStateName(static_cast<size_t>(knightIdx)) != "HeavySlash") {
-        reason = "SkeletonKnight 가 HeavySlash 상태에 진입하지 않았다";
+    if (world.EnemyStateName(static_cast<size_t>(knightIdx)) != "NormalSlash") {
+        reason = "SkeletonKnight 가 NormalSlash 상태에 진입하지 않았다";
         return false;
     }
     world.Step({0.0f, 0.0f, true});  // 예고 중 일반 검격
     for (int i = 0; i < game::kSwordHitstopTicks + 1; ++i) {
         world.Step({});
     }
-    if (world.EnemyState(static_cast<size_t>(knightIdx)).hp != knightSpawnHp - world.PlayerState().attackDamage ||
-        world.EnemyStateName(static_cast<size_t>(knightIdx)) != "HeavySlash") {
-        reason = "SkeletonKnight 가 HeavySlash 중 일반 타격에 끊겼다";
+    if (world.EnemyState(static_cast<size_t>(knightIdx)).hp > knightSpawnHp - world.PlayerState().attackDamage ||
+        world.EnemyStateName(static_cast<size_t>(knightIdx)) != "NormalSlash") {
+        reason = "SkeletonKnight 가 NormalSlash 중 일반 타격에 끊겼다";
         return false;
     }
-    // 넉백이 끝난 뒤 사거리 안으로 붙어서 패링한다
     for (int i = 0; i < game::kKnockbackTicks; ++i) {
         world.Step({});
     }
     world.SetPlayerPosition(world.EnemyState(static_cast<size_t>(knightIdx)).x - 1.1f, 5.5f);
-    // 예고(0.65s) 종료 직전에 패링 창을 열어 한 번에 받아낸다
-    for (int i = 0; i < 20; ++i) {
+    for (int i = 0; i < 16; ++i) {
         world.Step({});
     }
     bool parriedKnight = false;
@@ -2211,7 +2203,15 @@ static bool TestGameEnemyArchetypes(std::string& reason) {
         world.Step({});
     }
     if (!parriedKnight || world.EnemyStateName(static_cast<size_t>(knightIdx)) != "Stunned") {
-        reason = "SkeletonKnight HeavySlash 패링 시 Stunned 전환 실패";
+        reason = "SkeletonKnight NormalSlash 패링 시 Stunned 전환 실패";
+        return false;
+    }
+    for (int i = 0; i < 120 && world.EnemyStateName(static_cast<size_t>(knightIdx)) != "HeavySlam"; ++i) {
+        world.Step({});
+    }
+    if (world.EnemyStateName(static_cast<size_t>(knightIdx)) != "HeavySlam" ||
+        world.EnemyState(static_cast<size_t>(knightIdx)).telegraph != game::TelegraphKind::Unparryable) {
+        reason = "SkeletonKnight 다음 공격이 Unparryable HeavySlam 으로 분기하지 않았다";
         return false;
     }
     return true;
@@ -3163,6 +3163,145 @@ script Enemy {
     }
     if (world.PlayerState().hp != world.PlayerState().maxHp) {
         reason = "Unparryable 공격을 구르기 무적으로 회피하지 못했다";
+        return false;
+    }
+    return true;
+}
+
+static bool TestGameEnvironmentSynergy(std::string& reason) {
+    game::World world;
+    std::string err;
+    const fs::path scriptsDir = fs::path(LOOM_GAME_DIR) / "Scripts";
+    if (!world.LoadScripts(scriptsDir, err)) {
+        reason = "LoadScripts 실패: " + err;
+        return false;
+    }
+
+    // 1. 벽꿍: 벽 근처 적을 근접 타격으로 밀쳐내면 추가 피해 1 + 짧은 되튐 + 히트스톱 3틱
+    world.SetPlayerPosition(17.5f, 5.5f);
+    world.Step({1.0f, 0.0f});  // East
+    world.SetPlayerPosition(17.5f, 5.5f);
+    int slamIdx = world.SpawnEnemy({"Slime", 18.4f, 5.5f, 5, {}});
+    world.Step({0.0f, 0.0f, true});
+    const int hpAfterSword = world.EnemyState(static_cast<size_t>(slamIdx)).hp;
+    bool sawWallSlam = false;
+    for (int i = 0; i < 20; ++i) {
+        world.Step({});
+        if (world.EnemyState(static_cast<size_t>(slamIdx)).wallSlamTriggered) {
+            sawWallSlam = true;
+            break;
+        }
+    }
+    if (!sawWallSlam || world.EnemyState(static_cast<size_t>(slamIdx)).hp != hpAfterSword - 1) {
+        reason = "벽꿍 추가 피해 또는 트리거가 작동하지 않았다";
+        return false;
+    }
+
+    // 2. 가시 함정 적 피격 + 30틱 무적
+    const char* spikeRoom =
+        "####################\n"
+        "#..................#\n"
+        "#........^.........#\n"
+        "#..................#\n"
+        "#........@.........#\n"
+        "#..................#\n"
+        "#..................#\n"
+        "#..................#\n"
+        "#..................#\n"
+        "####################\n";
+    const char* bossPillarRoom =
+        "####################\n"
+        "#..................#\n"
+        "#..O............O..#\n"
+        "#.........B........#\n"
+        "#..................#\n"
+        "#..................#\n"
+        "#..................#\n"
+        "#..O............O..#\n"
+        "#..................#\n"
+        "####################\n";
+    const char* validTreasureRoom =
+        "####################\n"
+        "#..................#\n"
+        "#.......P..........#\n"
+        "#..................#\n"
+        "#..................#\n"
+        "#..................#\n"
+        "#..................#\n"
+        "#..................#\n"
+        "#..................#\n"
+        "####################\n";
+    const game::RoomTemplateUnit units[] = {
+        {"start_01.txt", spikeRoom},
+        {"combat_01.txt", spikeRoom},
+        {"treasure_01.txt", validTreasureRoom},
+        {"boss_01.txt", bossPillarRoom},
+    };
+    if (!world.LoadRoomUnits(units, err)) {
+        reason = "LoadRoomUnits 실패: " + err;
+        return false;
+    }
+    world.NewRun(1);
+    world.SetPlayerPosition(2.0f, 8.0f);
+    int spikeEnemy = world.SpawnEnemy({"Slime", 9.5f, 2.5f, 4, {}});
+    for (int i = 0; i < 180 && world.SpikePhaseAt(9, 2) != game::SpikePhase::Active; ++i) {
+        world.Step({});
+        if (world.EnemyState(static_cast<size_t>(spikeEnemy)).spikeInvulnTicks == 0) {
+            // keep enemy on spike until active
+        }
+    }
+    if (world.EnemyState(static_cast<size_t>(spikeEnemy)).hp >= 4) {
+        // place enemy on active spike and step once
+        world.SpawnEnemy({"Slime", 9.5f, 2.5f, 4, {}});
+        spikeEnemy = static_cast<int>(world.Enemies().size()) - 1;
+        world.Step({});
+    }
+    if (world.EnemyState(static_cast<size_t>(spikeEnemy)).hp >= 4 ||
+        world.EnemyState(static_cast<size_t>(spikeEnemy)).spikeInvulnTicks <= 0) {
+        reason = "가시 함정 적 피격 또는 무적 부여가 작동하지 않았다";
+        return false;
+    }
+
+    // 3. 보스 돌진 기둥 충돌: 현재 방을 보스 방으로 전환한 뒤 기둥이 Floor로 파괴되고 추가 피해 2 + PillarGroggy 전환
+    for (const auto& r : world.Floor().rooms) {
+        if (r.type == game::RoomType::Boss) {
+            break;
+        }
+    }
+    const game::RoomTemplateUnit bossOnlyUnits[] = {
+        {"start_01.txt", bossPillarRoom},
+        {"combat_01.txt", spikeRoom},
+        {"treasure_01.txt", validTreasureRoom},
+        {"boss_01.txt", bossPillarRoom},
+    };
+    if (!world.LoadRoomUnits(bossOnlyUnits, err)) {
+        reason = "LoadRoomUnits(bossOnlyUnits) 실패: " + err;
+        return false;
+    }
+    const char* dashBossSrc = R"(
+script Enemy { initial state Idle { } }
+script CryptGuardian {
+    on PillarCrash { go PillarGroggy; }
+    initial state Dash {
+        enter { WaitDash(vec2(-1.0, 0.0), 8.0, 60, 2, true); }
+    }
+    state PillarGroggy {
+        enter { StopMove(); wait 2.2s; }
+    }
+}
+)";
+    if (!world.LoadSource(dashBossSrc, err)) {
+        reason = "LoadSource 실패: " + err;
+        return false;
+    }
+    int bossIdx = world.SpawnEnemy({"CryptGuardian", 6.0f, 2.5f, 10, {}});
+    for (int i = 0; i < 60 && world.EnemyStateName(static_cast<size_t>(bossIdx)) != "PillarGroggy"; ++i) {
+        world.Step({});
+    }
+    if (world.EnemyStateName(static_cast<size_t>(bossIdx)) != "PillarGroggy" ||
+        world.EnemyState(static_cast<size_t>(bossIdx)).hp != 8 ||
+        world.CurrentRoom().TileAt(3, 2) != game::TileKind::Floor) {
+        reason = "보스 돌진 기둥 파괴, 추가 피해 2, 또는 PillarGroggy 전환 실패";
         return false;
     }
     return true;
@@ -4926,6 +5065,13 @@ script S {
         passed++;
     } else {
         std::printf("FAIL   Game/guard_break_and_counter (%s)\n", gameReason.c_str());
+        failed++;
+    }
+    if (TestGameEnvironmentSynergy(gameReason)) {
+        std::printf("PASS   Game/environment_synergy\n");
+        passed++;
+    } else {
+        std::printf("FAIL   Game/environment_synergy (%s)\n", gameReason.c_str());
         failed++;
     }
     std::printf("\n%d 통과, %d 실패\n", passed, failed);

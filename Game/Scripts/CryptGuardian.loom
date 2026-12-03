@@ -38,6 +38,11 @@ script CryptGuardian
         go Groggy;
     }
 
+    on PillarCrash
+    {
+        go PillarGroggy;
+    }
+
     void RunStep(Step s)
     {
         if (s.chaseTicks > 0)
@@ -121,9 +126,9 @@ script CryptGuardian
                     wait 1;
                 }
                 StopMove();
-                Telegraph(0.4s);
+                TelegraphUnparryable(0.45s);
                 vec2 dashDir = Normalize(PlayerPos() - self.Pos);
-                WaitDash(dashDir, _dashSpeed + 0.8, _dashTicks, 2, false);
+                WaitDash(dashDir, _dashSpeed + 0.8, _dashTicks, 2, true);
                 wait 0.25s;
 
                 Telegraph(0.4s);
@@ -160,6 +165,19 @@ script CryptGuardian
                 go Phase2;
             }
             go Phase1;
+        }
+    }
+
+    state PillarGroggy
+    {
+        ignore Parried, PillarCrash;
+
+        enter
+        {
+            StopMove();
+            Log("Crypt Guardian crashed into a pillar!");
+            wait 2.2s;
+            go Phase2;
         }
     }
 

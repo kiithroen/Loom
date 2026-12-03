@@ -1,10 +1,11 @@
-// 해골 기사 AI: 추적 후 선딜이 긴 강타를 사용하며 공격 중에는 일반 피격으로 끊기지 않는다
+// 해골 기사 AI: 일반 베기(패링 가능)와 내려찍기(패링 불가)를 교대로 사용하며 공격 중 슈퍼아머를 갖는다
 script SkeletonKnight : Mob
 {
     float _chaseSpeed = 1.6;
     float _attackRange = 1.65;
     int _staggerTicks = 0.15s;
     int _stunTicks = 1.2s;
+    int _attackIndex = 0;
 
     initial state Chase
     {
@@ -13,7 +14,16 @@ script SkeletonKnight : Mob
             float dist = Distance(self.Pos, PlayerPos());
             if (IsWithin(dist, _attackRange))
             {
-                go HeavySlash;
+                int idx = _attackIndex;
+                _attackIndex++;
+                if (idx % 2 == 0)
+                {
+                    go NormalSlash;
+                }
+                else
+                {
+                    go HeavySlam;
+                }
             }
             else
             {
@@ -22,17 +32,30 @@ script SkeletonKnight : Mob
         }
     }
 
-    state HeavySlash
+    state NormalSlash
     {
-        // 강타 중에는 슈퍼아머라 일반 피격을 무시한다. 사망(Died)은 Mob 의 핸들러가 받는다
         ignore Hit;
 
         enter
         {
             StopMove();
-            Telegraph(0.65s);
-            MeleeAttack(_attackRange + 0.55, 2, false);
-            wait 0.6s;
+            Telegraph(0.55s);
+            MeleeAttack(_attackRange + 0.5, 1, false);
+            wait 0.5s;
+            go Chase;
+        }
+    }
+
+    state HeavySlam
+    {
+        ignore Hit;
+
+        enter
+        {
+            StopMove();
+            TelegraphUnparryable(0.75s);
+            MeleeAttack(_attackRange + 0.6, 2, true);
+            wait 0.65s;
             go Chase;
         }
     }
