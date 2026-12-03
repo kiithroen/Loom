@@ -4,6 +4,7 @@
 
 #include "World.h"
 
+// World*.cpp 분할 구현 파일 간 공유하는 내부 상수·기하 헬퍼
 namespace game::detail {
 
 inline constexpr float kDt = 1.0f / static_cast<float>(kTickRate);

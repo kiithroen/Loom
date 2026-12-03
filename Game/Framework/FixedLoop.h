@@ -17,6 +17,7 @@ public:
         if (dt < 0.0f) {
             dt = 0.0f;
         }
+        // 프레임 스파이크 시 스파이럴 오브 데스를 막기 위해 누적 시간을 상한으로 클램프한다
         const float maxDt = fixedDt_ * static_cast<float>(maxSubSteps_);
         accumulator_ = std::min(accumulator_ + dt, maxDt);
         int steps = 0;

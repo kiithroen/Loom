@@ -26,6 +26,7 @@ AttackHitbox World::PlayerAttackHitbox() const {
 void World::PerformPlayerAttack() {
     player_.attackCooldownTicks = kPlayerAttackCooldownTicks;
     player_.attackVisualTicks = kPlayerAttackVisualTicks;
+    // attackSerial을 증가시켜 같은 스윙에서 근접 적중 대상이 검기에 중복 피격되지 않게 한다
     player_.attackSerial++;
     EmitSfx(SfxId::SwordSwing);
     NotifyRelics("PlayerAttack");
@@ -108,6 +109,7 @@ void World::UpdateProjectiles() {
         }
         proj.lifeTicks--;
 
+        // 고속 투사체의 벽·엔티티 터널링을 막기 위해 이동 거리를 서브스텝으로 쪼개 검사한다
         float stepX = proj.vx * kDt;
         float stepY = proj.vy * kDt;
         float stepLen = std::sqrt(stepX * stepX + stepY * stepY);

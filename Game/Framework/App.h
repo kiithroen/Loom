@@ -22,6 +22,7 @@ struct AppConfig {
     Color letterboxColor = {12, 12, 16, 255};
 };
 
+// 게임 앱이 프레임워크 루프에 연결하는 수명주기 콜백
 struct AppHooks {
     std::function<void()> onInit;
     std::function<void(const InputState&)> onTick;
@@ -41,6 +42,7 @@ public:
     void Begin();
     void End();
     void Present(Color letterboxColor, bool integerScaling) const;
+// 가상 해상도 화면 좌표를 실제 창 좌표에서 역변환해 마우스 조준 등에 사용한다
     Vector2 ScreenToCanvas(Vector2 screenPos, bool integerScaling = true) const;
 
     int Width() const { return width_; }

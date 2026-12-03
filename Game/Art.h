@@ -39,6 +39,7 @@ inline constexpr Color kPurple = {168, 78, 201, 255};      // #a84ec9
 
 }  // namespace palette
 
+// 256x160 스프라이트 아틀라스(Game/Assets/atlas.png)를 16x16 셀 단위로 그린다
 class SpriteAtlas {
 public:
     ~SpriteAtlas();

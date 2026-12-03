@@ -86,8 +86,10 @@ inline constexpr int kAegisParryBonusTicks = 3;
 inline constexpr int kRunEndRestartDelayTicks = 30;
 inline constexpr int kBossMaxHp = 16;
 
+// 런 진행 상태. Dead/Victory 시 일정 틱 대기 후 새 시드로 1층부터 재시작한다
 enum class RunState : uint8_t { Playing, Dead, Victory };
 
+// 헤드리스 시뮬레이션에서 AudioSystem으로 전달하는 효과음 식별자
 enum class SfxId : uint8_t {
     SwordSwing,
     SwordBeam,

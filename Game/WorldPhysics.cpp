@@ -32,6 +32,7 @@ bool World::FindCollidingPillar(float cx, float cy, float radius, int& outTx, in
     return false;
 }
 
+// 플레이어 타일 기준 BFS 거리장을 갱신한다. 적이 벽·기둥을 우회해 추적할 때 사용한다
 void World::UpdatePlayerDistanceField() {
     const DungeonRoom& room = CurrentRoom();
     const int rw = room.width;

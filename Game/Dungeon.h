@@ -11,6 +11,7 @@
 
 namespace game {
 
+// 기본 방 타일 크기(가상 해상도 320x160 영역 기준 16px 타일)
 inline constexpr int kRoomWidth = 20;
 inline constexpr int kRoomHeight = 10;
 
@@ -116,7 +117,9 @@ Direction Opposite(Direction dir);
 std::pair<int, int> DirectionDelta(Direction dir);
 std::string_view RoomTypeName(RoomType type);
 
+// 시드 기반 결정적 던전 트리 생성. 시작 방, 전투 방, 막다른 보물 방, 가장 먼 보스 방으로 구성한다
 DungeonFloor GenerateDungeonFloor(uint64_t seed, const RoomTemplateSet& templates, int floorNumber = 1);
+// 생성된 방 레이아웃에 템플릿 타일·스폰 지점을 입히고 문 앞 2타일 통로를 보장한다
 void ApplyTemplatesToFloor(DungeonFloor& floor, const RoomTemplateSet& templates);
 
 }  // namespace game

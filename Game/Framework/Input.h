@@ -18,17 +18,19 @@ enum class Button : uint32_t {
 
 constexpr uint32_t Mask(Button b) { return static_cast<uint32_t>(b); }
 
+// 키보드·게임패드·터치 입력을 통합한 프레임/틱 단위 입력 상태
 struct InputState {
     float moveX = 0.0f;
     float moveY = 0.0f;
-    uint32_t down = 0;
-    uint32_t pressed = 0;
-    uint32_t released = 0;
+    uint32_t down = 0;      // 현재 눌려 있는 버튼 비트마스크
+    uint32_t pressed = 0;   // 이번 프레임/틱에 새로 눌린 상승 에지
+    uint32_t released = 0;  // 이번 프레임/틱에 떼어진 하강 에지
 
     bool IsDown(Button b) const { return (down & Mask(b)) != 0; }
     bool IsPressed(Button b) const { return (pressed & Mask(b)) != 0; }
     bool IsReleased(Button b) const { return (released & Mask(b)) != 0; }
 
+    // 여러 렌더 프레임에 걸친 에지 입력이 틱 사이에서 유실되지 않도록 누적한다
     void Accumulate(const InputState& frame) {
         moveX = frame.moveX;
         moveY = frame.moveY;

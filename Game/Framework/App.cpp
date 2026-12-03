@@ -62,6 +62,7 @@ void LoomAssertToRaylib(const char* expr, const char* message, const char* file,
     TraceLog(LOG_FATAL, "Loom assert failed (%s:%d): %s — %s", file, line, expr, message);
 }
 
+// 웹(Emscripten)과 데스크톱 모두에서 동일한 프레임/틱 루프를 공유하기 위한 런타임 상태
 struct AppState {
     AppConfig config;
     AppHooks hooks;

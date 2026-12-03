@@ -28,6 +28,7 @@ enum class EnemySpriteStyle : uint8_t {
     AbyssalLord,
 };
 
+// Data/enemies.json의 적 정의 1건
 struct EnemyDef {
     std::string id;
     std::string script;
@@ -47,6 +48,7 @@ struct EncounterEntry {
     std::vector<std::vector<std::string>> variants;
 };
 
+// Data/relics.json의 유물 정의. 정적 스탯 보너스와 선택적 Loom 훅 스크립트를 함께 가진다
 struct RelicDef {
     std::string id;
     std::string name;

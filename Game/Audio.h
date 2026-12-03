@@ -28,6 +28,7 @@ public:
     bool IsMuted() const { return muted_; }
     BgmTrack CurrentBgm() const { return currentBgm_; }
 
+    // 매 프레임 호출해 BGM AudioStream 버퍼를 채운다
     void Update();
 
 private:
