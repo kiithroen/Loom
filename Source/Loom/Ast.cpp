@@ -298,6 +298,10 @@ void WriteStmt(const Stmt& s, std::string& out, int indent) {
         case StmtKind::Script:
             out += "(script ";
             out += s.name.text;
+            if (!s.base.text.empty()) {
+                out += " : ";
+                out += s.base.text;
+            }
             for (const StmtPtr& member : s.body) {
                 WriteChild(member.get(), out, indent);
             }
@@ -329,6 +333,14 @@ void WriteStmt(const Stmt& s, std::string& out, int indent) {
                 }
             }
             WriteChild(s.branch.get(), out, indent);
+            out += ")";
+            return;
+        case StmtKind::Ignore:
+            out += "(ignore";
+            for (const Token& name : s.names) {
+                out += " ";
+                out += name.text;
+            }
             out += ")";
             return;
         case StmtKind::Signal:

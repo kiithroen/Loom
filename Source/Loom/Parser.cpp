@@ -87,6 +87,7 @@ bool IsStatementStart(TokenKind kind) {
         case TokenKind::KwExit:
         case TokenKind::KwUpdate:
         case TokenKind::KwOn:
+        case TokenKind::KwIgnore:
         case TokenKind::KwIf:
         case TokenKind::KwWhile:
         case TokenKind::KwFor:
@@ -510,7 +511,7 @@ StmtPtr Parser::ParseRecord(bool topLevel) {
     return rec;
 }
 
-// script 이름 { 필드와 상태 }. 맨 바깥에만 온다. 멤버마다 오류를 복구한다(한 멤버의 오류가 스크립트 전체를 버리지 않게)
+// script 이름 [: 상속할 스크립트] { 필드와 상태 }. 맨 바깥에만 온다. 멤버마다 오류를 복구한다(한 멤버의 오류가 스크립트 전체를 버리지 않게)
 StmtPtr Parser::ParseScript(bool topLevel) {
     const Token& keyword = Advance();
     if (!topLevel) {
@@ -519,6 +520,9 @@ StmtPtr Parser::ParseScript(bool topLevel) {
     }
     StmtPtr script = MakeStmt(StmtKind::Script, keyword);
     script->name = Expect(TokenKind::Identifier, "스크립트 이름이");
+    if (Match(TokenKind::Colon)) {
+        script->base = Expect(TokenKind::Identifier, "상속할 스크립트 이름이");
+    }
     Expect(TokenKind::LeftBrace, "'{' 가");
     while (!Check(TokenKind::RightBrace) && !AtEnd()) {
         if (StmtPtr member = Recover(&Parser::ParseScriptMember)) {
@@ -535,7 +539,8 @@ StmtPtr Parser::ParseScriptMember() {
         case TokenKind::KwUpdate:
         case TokenKind::KwOn: return ParseHandler();
         case TokenKind::KwEnter:
-        case TokenKind::KwExit: {
+        case TokenKind::KwExit:
+        case TokenKind::KwIgnore: {
             // 오류를 남기되 핸들러는 끝까지 읽어 버린다. 몸통의 '{' 에서 오류가 또 나지 않게
             const Token& keyword = Peek();
             diagnostics_.push_back({keyword.line, keyword.column, std::format("{} 는 상태 안에만 둘 수 있다", keyword.text), {}, {}, file_});
@@ -588,7 +593,7 @@ StmtPtr Parser::ParseState() {
     return state;
 }
 
-// enter { … }  exit { … }  update { … }
+// enter { … }  exit { … }  update { … }  on 이벤트 { … }  ignore 이벤트, …;
 StmtPtr Parser::ParseHandler() {
     switch (Peek().kind) {
         case TokenKind::KwEnter:
@@ -601,6 +606,15 @@ StmtPtr Parser::ParseHandler() {
             }
             handler->branch = ParseBlock();
             return handler;
+        }
+        // ignore 이벤트, …;
+        case TokenKind::KwIgnore: {
+            StmtPtr ignore = MakeStmt(StmtKind::Ignore, Advance());
+            do {
+                ignore->names.push_back(Expect(TokenKind::Identifier, "이벤트 이름이"));
+            } while (Match(TokenKind::Comma));
+            Expect(TokenKind::Semicolon, "';' 가");
+            return ignore;
         }
         // on 이벤트 { … }  on 이벤트(타입 인자, …) { … }
         case TokenKind::KwOn: {
@@ -617,7 +631,7 @@ StmtPtr Parser::ParseHandler() {
             return handler;
         }
         default:
-            Fail(Peek(), std::format("상태에는 핸들러(enter, exit, update, on)만 둘 수 있는데 {}", Found(Peek())));
+            Fail(Peek(), std::format("상태에는 핸들러(enter, exit, update, on)와 ignore 만 둘 수 있는데 {}", Found(Peek())));
             return nullptr;
     }
 }

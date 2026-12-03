@@ -1,0 +1,35 @@
+// 상속한 핸들러는 자손의 상태·필드·함수로 돈다. ignore 로 막은 상태에서는 스크립트 바로 아래의 on 이 돌지 않는다
+script Base {
+    int stun = 3;
+    void Cry() { print("base"); }
+    on Hit(int damage) {
+        Log("맞았다 {0}", damage);
+        go Stagger;
+    }
+    on Died { go Dead; }
+    initial state Idle { }
+    state Stagger {
+        enter {
+            Cry();
+            wait stun;
+            go Idle;
+        }
+    }
+    state Dead {
+        enter { print("쓰러졌다"); }
+        ignore Hit;
+    }
+}
+script Child : Base {
+    int stun = 1;
+    void Cry() { print("child"); }
+    state Idle {
+        enter { print("idle"); }
+    }
+}
+Send(1, "Hit", 2);
+wait 3;
+Send(1, "Died");
+wait 1;
+Send(1, "Hit", 5);
+wait 2;

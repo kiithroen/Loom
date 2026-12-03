@@ -19,7 +19,7 @@ namespace loom {
     /* 리터럴과 이름 */                                                                            \
     X(Identifier) X(Int) X(Float) X(Seconds) X(String)                                             \
     /* 키워드: 구조 */                                                                             \
-    X(KwScript) X(KwEnum) X(KwRecord) X(KwState) X(KwInitial) X(KwEnter) X(KwUpdate) X(KwExit) X(KwOn) X(KwTrack) \
+    X(KwScript) X(KwEnum) X(KwRecord) X(KwState) X(KwInitial) X(KwEnter) X(KwUpdate) X(KwExit) X(KwOn) X(KwIgnore) X(KwTrack) \
     /* 키워드: 흐름과 대기 */                                                                      \
     X(KwSignal) X(KwEmit) X(KwWait) X(KwUntil) X(KwWatch) X(KwGo)                                  \
     /* 키워드: 선언과 타입 */                                                                      \

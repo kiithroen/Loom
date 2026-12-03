@@ -132,6 +132,8 @@ std::string Disassemble(const Module& module, const StringPool& strings) {
             for (size_t e = 0; e < state.on.size(); e++) {
                 if (state.on[e] >= 0) {
                     on += std::format(" on {} {}", script.events[e].name, handler(state.on[e]));
+                } else if (state.on[e] == kIgnoredHandler) {
+                    on += std::format(" ignore {}", script.events[e].name);
                 }
             }
             return on;

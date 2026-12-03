@@ -335,7 +335,8 @@ bool HandlerInRange(int handler, const Module& m) {
     return handler >= -1 && handler < static_cast<int>(m.functions.size());
 }
 
-std::optional<std::string> ValidateState(const StateInfo& state, const ScriptInfo& script, const Module& m) {
+// allowIgnore 는 상태에만 참이다. 모든 상태에 붙는 칸(ScriptInfo::any)은 ignore 를 가질 수 없다
+std::optional<std::string> ValidateState(const StateInfo& state, const ScriptInfo& script, const Module& m, bool allowIgnore) {
     if (!HandlerInRange(state.enter, m) || !HandlerInRange(state.exit, m) || !HandlerInRange(state.update, m)) {
         return std::format("{} 스크립트의 {} 상태가 없는 핸들러를 가리킨다", script.name, state.name);
     }
@@ -343,7 +344,7 @@ std::optional<std::string> ValidateState(const StateInfo& state, const ScriptInf
         return std::format("{} 스크립트의 {} 상태의 이벤트 핸들러 수가 이벤트 수와 다르다", script.name, state.name);
     }
     for (int handler : state.on) {
-        if (!HandlerInRange(handler, m)) {
+        if (!HandlerInRange(handler, m) && !(allowIgnore && handler == kIgnoredHandler)) {
             return std::format("{} 스크립트의 {} 상태가 없는 이벤트 핸들러를 가리킨다", script.name, state.name);
         }
     }
@@ -522,11 +523,11 @@ std::optional<std::string> ValidateModule(const Module& m) {
             }
         }
         for (const StateInfo& state : script.states) {
-            if (auto error = ValidateState(state, script, m)) {
+            if (auto error = ValidateState(state, script, m, true)) {
                 return error;
             }
         }
-        if (auto error = ValidateState(script.any, script, m)) {
+        if (auto error = ValidateState(script.any, script, m, false)) {
             return error;
         }
     }

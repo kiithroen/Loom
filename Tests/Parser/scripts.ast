@@ -24,7 +24,7 @@
       (block)))
   (state B initial))
 오류 21:5 스크립트에는 필드, 함수, 시그널, 핸들러(update, on), 상태만 둘 수 있는데 'print' 가 왔다
-오류 23:9 상태에는 핸들러(enter, exit, update, on)만 둘 수 있는데 'print' 가 왔다
+오류 23:9 상태에는 핸들러(enter, exit, update, on)와 ignore 만 둘 수 있는데 'print' 가 왔다
 오류 29:5 핸들러 몸통 '{' 가 와야 하는데 '}' 가 왔다
 (block)
 오류 32:5 script 는 맨 바깥에서만 선언할 수 있다
@@ -48,3 +48,13 @@
     (block))
   (state Idle initial))
 오류 53:5 enter 는 상태 안에만 둘 수 있다
+---
+(script Slime : Enemy
+  (state Dead
+    (ignore Hit Parried)
+    (enter
+      (block))))
+(script Mob)
+오류 65:5 ignore 는 상태 안에만 둘 수 있다
+오류 67:14 상속할 스크립트 이름이 와야 하는데 '{' 가 왔다
+오류 69:1 '}' 가 와야 하는데 파일이 끝났다

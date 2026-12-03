@@ -148,9 +148,10 @@ ParseExpr(0)
 | `watch` | `watch (c) { … }`, `watch (c) { … } else 문장`. 몸통은 블록이어야 한다 | `Watch` — 조건(`value`), 몸통(`branch`), 끊겼을 때(`elseBranch`) ([`watch.md`](watch.md)) |
 | `go` | `go 상태;` | `Go` — 상태 이름(`name`) |
 | `emit` | `emit 시그널;` | `Emit` — 시그널 이름(`name`) |
-| `script` | `script 이름 { 필드… 함수… 시그널… 상태… }`. 맨 바깥에만 온다. 멤버마다 오류를 복구한다 | `Script` — 이름, 멤버(`body`: 필드는 `Var`, 함수는 `Function`, 시그널은 `Signal`, 상태는 `State`) |
+| `script` | `script 이름 [: 조상] { 필드… 함수… 시그널… 상태… }`. 맨 바깥에만 온다. 멤버마다 오류를 복구한다 | `Script` — 이름, 조상(`base`, 없으면 빈 토큰), 멤버(`body`: 필드는 `Var`, 함수는 `Function`, 시그널은 `Signal`, 상태는 `State`) |
 | (스크립트 안) `signal` | `signal 이름;` | `Signal` — 이름(`name`) |
-| (스크립트 안) `[initial] state` | `state 이름 { 핸들러… }` | `State` — 이름, `token` 이 `initial` 이면 처음 상태, 핸들러(`body`) |
+| (스크립트 안) `[initial] state` | `state 이름 { 핸들러… }` | `State` — 이름, `token` 이 `initial` 이면 처음 상태, 핸들러와 ignore(`body`) |
+| (상태 안) `ignore` | `ignore 이벤트, …;` | `Ignore` — 이벤트 이름들(`names`) |
 | (상태 안) `enter` `exit` `update` | `enter { … }` | `Handler` — 키워드(`token`), 몸통(`branch`) |
 | (상태 안) `on` | `on 이벤트 { … }`, `on 이벤트(타입 인자, …) { … }` | `Handler` — `on`(`token`), 이벤트 이름(`name`), 인자(`params`), 몸통 |
 | (스크립트 안) `update` `on` | 상태 안과 같다. 모든 상태에 붙는다. `enter`·`exit` 는 오류다 | `Handler` (`Script` 의 `body` 에 바로 들어간다) |

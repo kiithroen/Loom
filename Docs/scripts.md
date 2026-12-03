@@ -1,9 +1,9 @@
 # 스크립트와 상태
 
 코드: [`Source/Loom/Parser.cpp`](../Source/Loom/Parser.cpp)(`ParseScript`, `ParseState`, `ParseHandler`, `ParseGo`),
-[`Source/Loom/Compiler.cpp`](../Source/Loom/Compiler.cpp)(`CollectScript`, `CompileScripts`, `CompileHandler`, `FieldInitial`, `GoStatement`),
+[`Source/Loom/Compiler.cpp`](../Source/Loom/Compiler.cpp)(`MergeScript`, `CollectScript`, `CompileScripts`, `CompileHandler`, `FieldInitial`, `GoStatement`),
 [`Source/Loom/Scheduler.cpp`](../Source/Loom/Scheduler.cpp)(`SpawnScript`, `Transition`, `EnterState`), [`Source/Loom/Proto.h`](../Source/Loom/Proto.h)(`ScriptInfo`).
-테스트: `Tests/Parser/scripts.loom`, `Tests/Compiler/scripts.loom`·`script_members.loom`·`script_handlers.loom`·`script_errors.loom`·`effects.loom`, `Tests/Vm/scripts.loom`, `Tests/Tracks/scripts.loom`·`script_handlers.loom`.
+테스트: `Tests/Parser/scripts.loom`, `Tests/Compiler/scripts.loom`·`script_members.loom`·`script_handlers.loom`·`script_errors.loom`·`effects.loom`·`inherit.loom`·`inherit_errors.loom`, `Tests/Vm/scripts.loom`, `Tests/Tracks/scripts.loom`·`script_handlers.loom`·`inherit.loom`.
 
 ## 개념
 
@@ -102,12 +102,14 @@ script Enemy {
         on Hit(int damage) { hp -= damage * 2; }     Idle 에서는 이것이 받는다
     }
     state Dead {
-        on Hit(int damage) { }                       Dead 에서는 무시한다
+        ignore Hit;                                  Dead 에서는 버린다
     }
 }
 ```
 
-- **`on X` 는 지금 상태의 것이 이긴다.** 지금 상태에 그 이벤트의 핸들러가 없을 때만 스크립트의 것이 받는다. 막으려면 상태에 빈 핸들러를 둔다
+- **`on X` 는 지금 상태의 것이 이긴다.** 지금 상태에 그 이벤트의 핸들러가 없을 때만 스크립트의 것이 받는다
+- **`ignore X, Y;` 는 그 상태에서 스크립트의 `on X`·`on Y` 를 막는다.** 이벤트를 버리고 핸들러를 띄우지 않으므로 돌고 있는 같은 이벤트의 핸들러도 끊지 않는다.
+  스크립트가 받지 않는 이벤트, 같은 상태의 `on` 과 겹친 이벤트, 겹친 이름은 컴파일 오류다. 상태 안에만 둔다. `StateInfo::on` 의 그 칸이 `kIgnoredHandler` 다
 - **`update` 는 둘 다 돈다.** 스크립트의 것이 먼저 돌고, 그다음 지금 상태의 것이 돈다. 스크립트의 것이 `go` 하면 그 틱에는 (새) 상태의 `update` 도 돌지 않는다.
   상태의 `update` 가 `go` 하면 트랙이 그 틱에 돌지 않는 것과 같은 모양이다
 - 스크립트의 `update` 는 **`Dead` 에서도 돈다.** `if (hp <= 0) go Dead;` 만 적으면 `Dead` 에서 틱마다 다시 `go Dead` 해 `enter` 가 되풀이된다.
@@ -120,6 +122,28 @@ script Enemy {
 컴파일하면 핸들러 함수의 이름은 `스크립트.update`, `스크립트.on 이벤트` 이고, `ScriptInfo::any` 에 상태와 같은 꼴(`StateInfo`)로 들어간다.
 디스어셈블의 스크립트 표에는 `모든 상태 update f2 on Hit f1` 줄로 찍는다. 스케줄러는 이벤트를 처리할 때 지금 상태의 핸들러가 없으면 `any` 의 것을 쓰고(`DispatchEvents`),
 `update` 는 `any` 의 것을 먼저 돌린 뒤 `go` 하지 않았으면 지금 상태의 것을 돌린다(`RunUpdate`).
+
+## 상속
+
+```
+script Mob {
+    int stun = 0.8s;
+    on Hit(int damage) { go Stagger; }
+    initial state Chase { }                     자손이 덮어쓴다
+    state Stagger { enter { wait stun; go Chase; } }
+}
+script Slime : Mob {
+    int stun = 0.9s;                            초기값만 바꾼다
+    initial state Chase { update { … } }        상태를 통째로 바꾼다
+}
+```
+
+- **컴파일 타임에 펼친다**(`MergeScript`). 뿌리 조상부터 차례로 멤버를 겹쳐 쌓아 보통 스크립트 하나를 만든다. 런타임 디스패치가 없고 `ScriptInfo`·직렬화·핫 리로드는 상속을 모른다
+- **같은 자리면 덮어쓴다.** 필드·함수·상태는 이름, 스크립트 바로 아래의 `update`·`on` 은 종류(와 이벤트 이름)가 같은 자리다. 자리 순서(필드 번호·상태 번호)는 조상의 것이고 새 멤버는 뒤에 붙는다
+- 필드는 타입이, 함수는 인자·반환 타입이 같아야 한다. 상태와 핸들러는 통째로 바뀐다(핸들러끼리 섞지 않는다). 시그널·상수의 이름이 겹치면 오류다
+- **조상의 핸들러·함수는 자손마다 다시 컴파일한다.** 그래서 조상이 쓴 `go Chase`, 필드, 스크립트 함수 호출이 자손의 것을 가리킨다. 같은 자리에서 나는 진단은 한 번만 알린다
+- **처음 상태:** 어느 층이 `initial` 을 적으면 그 층의 것이 처음 상태다. 적지 않은 층은 조상의 처음 상태를 물려받는다(덮어쓴 상태여도 그 자리가 처음 상태다)
+- 조상은 선언 순서·파일과 상관없이 이름으로 찾는다. 조상도 그 자체로 보통 스크립트로 컴파일된다
 
 ## 호스트 속성
 
@@ -247,7 +271,11 @@ Transition(인스턴스, 새 상태):
 |---|---|
 | script 는 맨 바깥에서만 선언할 수 있다 | 블록·함수 안의 `script` |
 | 스크립트에는 필드, 함수, 상태만 둘 수 있는데 … | 스크립트 안의 다른 문장 |
-| 상태에는 핸들러(enter, exit, update)만 둘 수 있는데 … | 상태 안의 다른 문장 |
+| 상태에는 핸들러(enter, exit, update, on)와 ignore 만 둘 수 있는데 … | 상태 안의 다른 문장 |
+| ignore 는 상태 안에만 둘 수 있다 | 스크립트 바로 아래의 `ignore` |
+| 받지 않는 이벤트는 무시할 수 없다 / 이미 무시한 이벤트다 / on X 핸들러가 있는 상태에서는 X 를 무시할 수 없다 | `ignore` |
+| 없는 스크립트다 / 상속이 돈다 | 조상 이름 |
+| 필드 X 의 타입이 상속한 것과 다르다 / 함수 X 의 인자·반환 타입이 상속한 것과 다르다 | 덮어쓰는 필드·함수 |
 | initial 상태가 없다 / 둘 이상이다 | |
 | 이미 있는 이름이다 / 상태다 / 핸들러다 | 겹치는 스크립트·필드·상태 이름, 한 상태의 같은 핸들러 둘 |
 | 필드에는 var 를 쓸 수 없다 | |
@@ -266,4 +294,4 @@ Transition(인스턴스, 새 상태):
 
 | 것 | 언제 |
 |---|---|
-| 상속(`script KickableGate : GameObject`), 태그 | 정하지 않았다 |
+| 태그 | 정하지 않았다 |

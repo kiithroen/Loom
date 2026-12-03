@@ -14,7 +14,7 @@ struct Keyword {
 constexpr Keyword kKeywords[] = {
     {"script", TokenKind::KwScript},   {"enum", TokenKind::KwEnum},     {"record", TokenKind::KwRecord}, {"state", TokenKind::KwState},   {"initial", TokenKind::KwInitial},
     {"enter", TokenKind::KwEnter},     {"update", TokenKind::KwUpdate}, {"exit", TokenKind::KwExit},
-    {"on", TokenKind::KwOn},           {"track", TokenKind::KwTrack},   {"signal", TokenKind::KwSignal},
+    {"on", TokenKind::KwOn},           {"track", TokenKind::KwTrack},   {"signal", TokenKind::KwSignal}, {"ignore", TokenKind::KwIgnore},
     {"emit", TokenKind::KwEmit},       {"wait", TokenKind::KwWait},     {"until", TokenKind::KwUntil},
     {"watch", TokenKind::KwWatch},     {"go", TokenKind::KwGo},         {"const", TokenKind::KwConst},
     {"var", TokenKind::KwVar},         {"int", TokenKind::KwInt},       {"float", TokenKind::KwFloat},

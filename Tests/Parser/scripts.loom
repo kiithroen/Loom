@@ -53,3 +53,16 @@ script Enemy {
     enter { }
     initial state Idle { }
 }
+---
+// 상속과 ignore. ignore 는 상태 안에만 둔다
+script Slime : Enemy {
+    state Dead {
+        ignore Hit, Parried;
+        enter { }
+    }
+}
+script Mob {
+    ignore Hit;
+}
+script Bad : {
+}

@@ -483,10 +483,13 @@ void Scheduler::DispatchEvents() {
         if (instance < 0) {
             continue;
         }
-        // 지금 상태의 on 핸들러가 이긴다. 없으면 모든 상태에 붙는 것을 쓴다
+        // 지금 상태의 on 핸들러가 이긴다. 없으면 모든 상태에 붙는 것을 쓴다. 상태가 ignore 로 막았으면 버린다
         Instance& in = *instances_[instance].instance;
         const ScriptInfo& script = module_.scripts[in.script];
         int handler = in.state >= 0 ? script.states[in.state].on[pending.event] : -1;
+        if (handler == kIgnoredHandler) {
+            continue;
+        }
         if (handler < 0) {
             handler = script.any.on[pending.event];
         }

@@ -48,13 +48,16 @@ struct EventInfo {
     std::vector<ValueType> params;
 };
 
+// on 핸들러 칸의 값. 상태가 ignore 로 막은 이벤트다. 스크립트 바로 아래의 on 으로 넘기지 않고 버린다
+inline constexpr int kIgnoredHandler = -2;
+
 // 스크립트의 상태 하나. 핸들러는 Module::functions 의 번호이고, 없으면 -1
 struct StateInfo {
     std::string name;
     int enter = -1;
     int exit = -1;
     int update = -1;
-    std::vector<int> on;  // ScriptInfo::events 의 번호마다 on 핸들러. 이 상태가 받지 않는 이벤트는 -1
+    std::vector<int> on;  // ScriptInfo::events 의 번호마다 on 핸들러. 이 상태가 받지 않는 이벤트는 -1, ignore 로 막은 이벤트는 kIgnoredHandler
 };
 
 // 스크립트 하나. 호스트가 게임 오브젝트마다 인스턴스를 만든다(Scheduler::SpawnScript)

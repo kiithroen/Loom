@@ -1,0 +1,49 @@
+// 상속할 스크립트가 없다
+script A : Nope { }
+---
+// 상속이 돈다
+script X : Y { }
+script Y : X { }
+---
+// 덮어쓰는 필드는 타입이, 함수는 인자·반환 타입이 같아야 한다. 같은 층 안의 겹침은 그대로 오류다
+script B {
+    int hp = 1;
+    void F(int a) { }
+    initial state S { }
+}
+script C : B {
+    float hp = 1.0;
+    int F(int a) { return a; }
+    int x;
+    int x;
+}
+---
+// 한 층에 initial 이 둘이다
+script P {
+    initial state A { }
+}
+script Q : P {
+    initial state B { }
+    initial state C { }
+}
+---
+// ignore 의 오류: 받지 않는 이벤트, 겹친 이름, 그 상태의 on 핸들러와 함께
+script I {
+    on Hit { }
+    initial state S {
+        ignore Kick;
+        ignore Hit, Hit;
+    }
+    state T {
+        on Hit { }
+        ignore Hit;
+    }
+}
+---
+// 조상 핸들러의 오류는 자손마다 다시 컴파일해도 한 번만 알린다
+script E {
+    initial state S {
+        enter { Nope(); }
+    }
+}
+script F : E { }

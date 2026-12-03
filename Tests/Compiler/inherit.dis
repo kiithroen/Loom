@@ -1,0 +1,117 @@
+레지스터 1, 상수 0
+0000  30:1   LOADNIL   r0
+0001  30:1   RETURN    r0
+== 함수 f1 Base.Cry(인자 0)
+레지스터 1, 상수 1
+0000  7:24   LOADK     r0 k0       ; "base"
+0001  7:23   CALLHOST  r0 h59      ; print
+0002  7:10   LOADNIL   r0
+0003  7:10   RETURN    r0
+== 함수 f2 Child.Cry(인자 0)
+레지스터 1, 상수 1
+0000  25:24  LOADK     r0 k0       ; "child"
+0001  25:23  CALLHOST  r0 h59      ; print
+0002  25:10  LOADNIL   r0
+0003  25:10  RETURN    r0
+== 함수 f3 Grand.Cry(인자 0)
+레지스터 1, 상수 1
+0000  25:24  LOADK     r0 k0       ; "child"
+0001  25:23  CALLHOST  r0 h59      ; print
+0002  25:10  LOADNIL   r0
+0003  25:10  RETURN    r0
+== 핸들러 f4 Base.on Hit
+레지스터 2, 상수 0
+0000  8:26   GO        1           ; Stagger
+0001  8:5    LOADNIL   r1
+0002  8:5    RETURN    r1
+== 핸들러 f5 Base.on Died
+레지스터 1, 상수 0
+0000  9:15   GO        2           ; Dead
+0001  9:5    LOADNIL   r0
+0002  9:5    RETURN    r0
+== 핸들러 f6 Base.Stagger.enter
+레지스터 1, 상수 0
+0000  13:16  CALL      r0 f1       ; Base.Cry
+0001  14:18  GETF      r0 1        ; stun
+0002  14:13  WAIT      r0
+0003  15:13  GO        0           ; Idle
+0004  12:9   LOADNIL   r0
+0005  12:9   RETURN    r0
+== 핸들러 f7 Child.on Hit
+레지스터 2, 상수 0
+0000  8:26   GO        1           ; Stagger
+0001  8:5    LOADNIL   r1
+0002  8:5    RETURN    r1
+== 핸들러 f8 Child.on Died
+레지스터 1, 상수 0
+0000  9:15   GO        2           ; Dead
+0001  9:5    LOADNIL   r0
+0002  9:5    RETURN    r0
+== 핸들러 f9 Child.Idle.enter
+레지스터 1, 상수 0
+0000  27:23  GETF      r0 2        ; extra
+0001  27:22  CALLHOST  r0 h59      ; print
+0002  27:9   LOADNIL   r0
+0003  27:9   RETURN    r0
+== 핸들러 f10 Child.Stagger.enter
+레지스터 1, 상수 0
+0000  13:16  CALL      r0 f2       ; Child.Cry
+0001  14:18  GETF      r0 1        ; stun
+0002  14:13  WAIT      r0
+0003  15:13  GO        0           ; Idle
+0004  12:9   LOADNIL   r0
+0005  12:9   RETURN    r0
+== 핸들러 f11 Grand.on Hit
+레지스터 2, 상수 0
+0000  8:26   GO        1           ; Stagger
+0001  8:5    LOADNIL   r1
+0002  8:5    RETURN    r1
+== 핸들러 f12 Grand.on Died
+레지스터 1, 상수 0
+0000  9:15   GO        2           ; Dead
+0001  9:5    LOADNIL   r0
+0002  9:5    RETURN    r0
+== 핸들러 f13 Grand.Idle.enter
+레지스터 1, 상수 0
+0000  27:23  GETF      r0 2        ; extra
+0001  27:22  CALLHOST  r0 h59      ; print
+0002  27:9   LOADNIL   r0
+0003  27:9   RETURN    r0
+== 핸들러 f14 Grand.Stagger.enter
+레지스터 1, 상수 0
+0000  13:16  CALL      r0 f3       ; Grand.Cry
+0001  14:18  GETF      r0 1        ; stun
+0002  14:13  WAIT      r0
+0003  15:13  GO        0           ; Idle
+0004  12:9   LOADNIL   r0
+0005  12:9   RETURN    r0
+== 스크립트 Base
+필드 0 int hp = 3
+필드 1 int stun = 5
+이벤트 0 Hit(int)
+이벤트 1 Died()
+모든 상태 update - on Hit f4 on Died f5
+상태 0 Idle (initial) enter - exit - update -
+상태 1 Stagger enter f6 exit - update -
+상태 2 Dead enter - exit - update - ignore Hit
+== 스크립트 Child
+필드 0 int hp = 3
+필드 1 int stun = 2
+필드 2 int extra = 1
+이벤트 0 Hit(int)
+이벤트 1 Died()
+모든 상태 update - on Hit f7 on Died f8
+상태 0 Idle (initial) enter f9 exit - update -
+상태 1 Stagger enter f10 exit - update -
+상태 2 Dead enter - exit - update - ignore Hit
+== 스크립트 Grand
+필드 0 int hp = 3
+필드 1 int stun = 2
+필드 2 int extra = 1
+이벤트 0 Hit(int)
+이벤트 1 Died()
+모든 상태 update - on Hit f11 on Died f12
+상태 0 Idle enter f13 exit - update -
+상태 1 Stagger enter f14 exit - update -
+상태 2 Dead enter - exit - update - ignore Hit
+상태 3 Rest (initial) enter - exit - update -

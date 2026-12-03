@@ -68,11 +68,12 @@ enum class StmtKind {
     Wait,       // wait n;   n 틱 동안 트랙을 멈춘다
     Track,      // track { … }   나란히 도는 트랙 하나
     Function,   // int Add(int a, int b) { … }   맨 바깥에만 온다
-    Script,     // script Gate { 필드… 함수… 상태… }   맨 바깥에만 온다
+    Script,     // script Gate { 필드… 함수… 상태… }  script Slime : Enemy { … }   맨 바깥에만 온다
     Enum,       // enum Dir { Up, Down = 5 }   맨 바깥에만 온다
     Record,     // record Wave { string enemy; int count; }   맨 바깥에만 온다
     State,      // [initial] state Closed { 핸들러… }   스크립트 안에만 온다
     Handler,    // enter { … }  exit { … }  update { … }  on 이벤트(인자) { … }   상태 안에만 온다
+    Ignore,     // ignore Hit, Parried;   상태 안에만 온다. 스크립트 바로 아래의 on 을 그 상태에서 막는다
     Go,         // go Open;   다른 상태로 간다
     Signal,     // signal Arrived;   스크립트 안에만 온다
     Emit,       // emit Arrived;   시그널을 켠다
@@ -102,6 +103,8 @@ struct Stmt {
     StmtPtr step;               // For 의 매번 끝. 없을 수 있다
     std::vector<Param> params;  // Function 의 인자. token 은 반환 타입 키워드(void 포함)
     std::vector<ExprPtr> cases; // Case 섹션의 라벨 식 목록(nullptr 은 default)
+    Token base{};               // Script 가 상속하는 스크립트 이름. 상속하지 않으면 text 가 비어 있다
+    std::vector<Token> names;   // Ignore 의 이벤트 이름들
 };
 
 // 트리를 S-식으로 찍는다. (+ 1 (* 2 3)) 처럼 괄호가 곧 구조라서 우선순위가 눈에 보인다
