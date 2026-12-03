@@ -385,6 +385,21 @@ public:
 
     void SetPlayerPosition(float x, float y);
     void SetPlayerHp(int hp);
+    void SetPlayerMaxHp(int maxHp);
+    void SetGodMode(bool enabled) { godMode_ = enabled; }
+    bool GodMode() const { return godMode_; }
+    void SetNoCooldown(bool enabled);
+    bool NoCooldown() const { return noCooldown_; }
+    void GrantParryCounter();
+    bool RemoveRelic(std::string_view relicId);
+    void ClearRelics();
+    void KillAllEnemies();
+    void SetDoorsLocked(bool locked);
+    void ForceClearRoom();
+    bool TeleportToRoom(int roomIndex);
+    bool JumpToFloor(int floorNumber);
+    int SpawnEnemyById(std::string_view enemyId, float x, float y);
+    int SpawnEnemyNearPlayer(std::string_view enemyId);
     int SpawnEnemy(const EnemySpawnDesc& desc);
     int SpawnProjectile(const ProjectileSpawnDesc& desc);
     loom::ObjectHandle EnemyHandle(size_t index) const;
@@ -543,6 +558,8 @@ private:
     int rollBufferTicks_ = 0;
     int guardBufferTicks_ = 0;
     int64_t tick_ = 0;
+    bool godMode_ = false;
+    bool noCooldown_ = false;
     std::vector<std::string> logs_;
     std::vector<SfxId> sfxEvents_;
 };

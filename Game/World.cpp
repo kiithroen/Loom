@@ -811,6 +811,178 @@ void World::SetPlayerHp(int hp) {
     player_.hp = std::clamp(hp, 0, player_.maxHp);
 }
 
+void World::SetPlayerMaxHp(int maxHp) {
+    player_.maxHp = std::max(1, maxHp);
+    if (player_.hp > player_.maxHp) {
+        player_.hp = player_.maxHp;
+    }
+}
+
+void World::SetNoCooldown(bool enabled) {
+    noCooldown_ = enabled;
+    if (enabled) {
+        player_.skillCooldownTicks = 0;
+        player_.rollCooldownTicks = 0;
+        player_.guardStamina = player_.maxGuardStamina;
+        player_.guardBreakTicks = 0;
+    }
+}
+
+void World::GrantParryCounter() {
+    player_.parryCounterTicks = data_.combat.parryCounterTicks;
+}
+
+bool World::RemoveRelic(std::string_view relicId) {
+    if (relicId.empty()) {
+        return false;
+    }
+    for (size_t i = 0; i < kMaxRelicSlots; ++i) {
+        if (relicSlots_[i] == relicId) {
+            if (const RelicDef* def = data_.FindRelic(relicId)) {
+                player_.maxHp = std::max(1, player_.maxHp - def->maxHpBonus);
+                player_.hp = std::min(player_.hp, player_.maxHp);
+                player_.attackDamage = std::max(1, player_.attackDamage - def->attackDamageBonus);
+                if (def->speedScale > 0.0f) {
+                    player_.speed /= def->speedScale;
+                }
+                player_.parryWindowBonusTicks = std::max(0, player_.parryWindowBonusTicks - def->parryWindowBonusTicks);
+                player_.maxGuardStamina = std::max(1, player_.maxGuardStamina - def->guardStaminaBonus);
+                player_.guardStamina = std::min(player_.guardStamina, player_.maxGuardStamina);
+            }
+            relicSlots_[i].clear();
+            return true;
+        }
+    }
+    return false;
+}
+
+void World::ClearRelics() {
+    for (size_t i = 0; i < kMaxRelicSlots; ++i) {
+        if (!relicSlots_[i].empty()) {
+            std::string id = relicSlots_[i];
+            RemoveRelic(id);
+        }
+    }
+    if (auto* sched = runtime_.Scheduler()) {
+        for (int inst : relicInstances_) {
+            if (inst >= 0 && sched->IsAlive(inst)) {
+                sched->Despawn(inst);
+            }
+        }
+    }
+    relicInstances_.clear();
+}
+
+void World::KillAllEnemies() {
+    for (Enemy& enemy : enemies_) {
+        if (!enemy.dead) {
+            enemy.hp = 0;
+            enemy.dead = true;
+            if (auto* sched = runtime_.Scheduler(); sched && enemy.instance >= 0 && sched->IsAlive(enemy.instance)) {
+                sched->Despawn(enemy.instance);
+            }
+        }
+    }
+}
+
+void World::SetDoorsLocked(bool locked) {
+    if (currentRoomIndex_ >= 0 && static_cast<size_t>(currentRoomIndex_) < floor_.rooms.size()) {
+        floor_.rooms[static_cast<size_t>(currentRoomIndex_)].doorsLocked = locked;
+    }
+}
+
+void World::ForceClearRoom() {
+    KillAllEnemies();
+    if (currentRoomIndex_ >= 0 && static_cast<size_t>(currentRoomIndex_) < floor_.rooms.size()) {
+        DungeonRoom& room = floor_.rooms[static_cast<size_t>(currentRoomIndex_)];
+        room.cleared = true;
+        room.doorsLocked = false;
+        if (room.type == RoomType::Boss) {
+            OnBossFloorCleared();
+        }
+    }
+}
+
+bool World::TeleportToRoom(int roomIndex) {
+    if (roomIndex < 0 || static_cast<size_t>(roomIndex) >= floor_.rooms.size()) {
+        return false;
+    }
+    ClearEnemies();
+    projectiles_.clear();
+    hitstopTicks_ = 0;
+    transition_ = {};
+    currentRoomIndex_ = roomIndex;
+    ApplyCurrentRoomSpawn();
+    EnterCurrentRoom();
+    return true;
+}
+
+bool World::JumpToFloor(int floorNumber) {
+    if (floorNumber < 1 || floorNumber > kMaxFloors) {
+        return false;
+    }
+    floorNumber_ = floorNumber;
+    ClearEnemies();
+    projectiles_.clear();
+    pedestals_.clear();
+    skillPedestals_.clear();
+    weaponPedestals_.clear();
+    heartPickups_.clear();
+    stairs_ = {};
+    hitstopTicks_ = 0;
+    transition_ = {};
+
+    uint64_t nextSeed = seed_ ^ (0x9E3779B97F4A7C15ULL * static_cast<uint64_t>(floorNumber_));
+    floor_ = GenerateDungeonFloor(nextSeed, roomTemplates_, floorNumber_);
+    PopulatePedestals();
+    currentRoomIndex_ = floor_.startRoom;
+    ApplyCurrentRoomSpawn();
+    EnterCurrentRoom();
+    return true;
+}
+
+int World::SpawnEnemyById(std::string_view enemyId, float x, float y) {
+    const EnemyDef* def = data_.FindEnemy(enemyId);
+    if (!def) {
+        return -1;
+    }
+    float spawnX = x;
+    float spawnY = y;
+    const float r = def->radius;
+    if (CollidesCircleWithMap(spawnX, spawnY, r, false)) {
+        bool found = false;
+        const int baseTx = static_cast<int>(std::floor(x));
+        const int baseTy = static_cast<int>(std::floor(y));
+        for (int radius = 1; radius <= 4 && !found; ++radius) {
+            for (int dy = -radius; dy <= radius && !found; ++dy) {
+                for (int dx = -radius; dx <= radius && !found; ++dx) {
+                    float cx = static_cast<float>(baseTx + dx) + 0.5f;
+                    float cy = static_cast<float>(baseTy + dy) + 0.5f;
+                    if (!CollidesCircleWithMap(cx, cy, r, false)) {
+                        spawnX = cx;
+                        spawnY = cy;
+                        found = true;
+                    }
+                }
+            }
+        }
+    }
+    EnemySpawnDesc desc;
+    desc.defId = def->id;
+    desc.scriptName = def->script.empty() ? "Enemy" : def->script;
+    desc.x = spawnX;
+    desc.y = spawnY;
+    desc.hp = def->hp;
+    return SpawnEnemy(desc);
+}
+
+int World::SpawnEnemyNearPlayer(std::string_view enemyId) {
+    auto [fx, fy] = DirectionDelta(player_.facing);
+    float tx = player_.x + static_cast<float>(fx) * 2.0f;
+    float ty = player_.y + static_cast<float>(fy) * 2.0f;
+    return SpawnEnemyById(enemyId, tx, ty);
+}
+
 int World::SpawnProjectile(const ProjectileSpawnDesc& desc) {
     float len = std::sqrt(desc.dirX * desc.dirX + desc.dirY * desc.dirY);
     float nx = len > 1e-4f ? desc.dirX / len : 1.0f;
@@ -1053,14 +1225,21 @@ void World::Step(const Input& input) {
 
     if (player_.attackCooldownTicks > 0) player_.attackCooldownTicks--;
     if (player_.attackVisualTicks > 0) player_.attackVisualTicks--;
-    if (player_.skillCooldownTicks > 0) player_.skillCooldownTicks--;
+    if (noCooldown_) {
+        player_.skillCooldownTicks = 0;
+        player_.rollCooldownTicks = 0;
+        player_.guardStamina = player_.maxGuardStamina;
+        player_.guardBreakTicks = 0;
+    } else {
+        if (player_.skillCooldownTicks > 0) player_.skillCooldownTicks--;
+        if (player_.rollCooldownTicks > 0) player_.rollCooldownTicks--;
+    }
     if (player_.skillVisualTicks > 0) player_.skillVisualTicks--;
     if (player_.hurtFlashTicks > 0) player_.hurtFlashTicks--;
     if (player_.guardFlashTicks > 0) player_.guardFlashTicks--;
     if (player_.parryFlashTicks > 0) player_.parryFlashTicks--;
     if (player_.invulnTicks > 0) player_.invulnTicks--;
     if (player_.parryTicks > 0) player_.parryTicks--;
-    if (player_.rollCooldownTicks > 0) player_.rollCooldownTicks--;
     if (player_.parryCounterTicks > 0) player_.parryCounterTicks--;
     if (player_.guardBreakTicks > 0) {
         player_.guardBreakTicks--;

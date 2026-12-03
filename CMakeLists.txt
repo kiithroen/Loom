@@ -96,8 +96,12 @@ if(LOOM_BUILD_GAME)
     set(BUILD_GAMES OFF CACHE BOOL "" FORCE)
     if(EMSCRIPTEN)
         set(PLATFORM "Web" CACHE STRING "" FORCE)
+        set(LOOM_ENABLE_DEBUG_UI OFF CACHE BOOL "" FORCE)
     elseif(ANDROID)
         set(PLATFORM "Android" CACHE STRING "" FORCE)
+        set(LOOM_ENABLE_DEBUG_UI OFF CACHE BOOL "" FORCE)
+    else()
+        option(LOOM_ENABLE_DEBUG_UI "Enable Dear ImGui + rlImGui debug UI on desktop" ON)
     endif()
     FetchContent_Declare(
         raylib
@@ -133,6 +137,37 @@ if(LOOM_BUILD_GAME)
         add_executable(loom_game Game/Main.cpp Game/Art.cpp Game/Audio.cpp Game/Renderer.cpp)
         target_link_libraries(loom_game PRIVATE loom_game_sim game_framework loom_project_options)
         target_compile_definitions(loom_game PRIVATE LOOM_GAME_DIR="${CMAKE_CURRENT_SOURCE_DIR}/Game")
+        if(LOOM_ENABLE_DEBUG_UI)
+            FetchContent_Declare(
+                imgui
+                GIT_REPOSITORY https://github.com/ocornut/imgui.git
+                GIT_TAG master
+                GIT_SHALLOW TRUE
+            )
+            FetchContent_MakeAvailable(imgui)
+
+            FetchContent_Declare(
+                rlimgui
+                GIT_REPOSITORY https://github.com/raylib-extras/rlImGui.git
+                GIT_TAG main
+                GIT_SHALLOW TRUE
+            )
+            FetchContent_MakeAvailable(rlimgui)
+
+            add_library(rlimgui_lib STATIC
+                ${imgui_SOURCE_DIR}/imgui.cpp
+                ${imgui_SOURCE_DIR}/imgui_draw.cpp
+                ${imgui_SOURCE_DIR}/imgui_tables.cpp
+                ${imgui_SOURCE_DIR}/imgui_widgets.cpp
+                ${rlimgui_SOURCE_DIR}/rlImGui.cpp
+            )
+            target_include_directories(rlimgui_lib PUBLIC ${imgui_SOURCE_DIR} ${rlimgui_SOURCE_DIR})
+            target_link_libraries(rlimgui_lib PUBLIC raylib)
+
+            target_sources(loom_game PRIVATE Game/DebugUi.cpp)
+            target_link_libraries(loom_game PRIVATE rlimgui_lib)
+            target_compile_definitions(loom_game PRIVATE LOOM_ENABLE_DEBUG_UI=1)
+        endif()
     endif()
 endif()
 

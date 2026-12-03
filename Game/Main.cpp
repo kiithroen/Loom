@@ -7,6 +7,7 @@
 
 #include "Art.h"
 #include "Audio.h"
+#include "DebugUi.h"
 #include "Framework/App.h"
 #include "Renderer.h"
 #include "World.h"
@@ -69,6 +70,11 @@ int main(int argc, char** argv) {
     std::string loadError;
     int playerWalkTicks = 0;
     bool paused = false;
+    game::DebugTimeControl debugTime{};
+    float timeAccum = 0.0f;
+#ifdef LOOM_ENABLE_DEBUG_UI
+    game::DebugUi debugUi;
+#endif
     bool debugHud = false;
     std::vector<std::string> traceLogs;
 
@@ -196,8 +202,14 @@ int main(int argc, char** argv) {
         if (!loadError.empty()) {
             TraceLog(LOG_ERROR, "Failed to load assets: %s", loadError.c_str());
         }
+#ifdef LOOM_ENABLE_DEBUG_UI
+        debugUi.Init();
+#endif
     };
     hooks.onShutdown = [&]() {
+#ifdef LOOM_ENABLE_DEBUG_UI
+        debugUi.Shutdown();
+#endif
         audio.Shutdown();
         atlas.Unload();
     };
@@ -247,7 +259,22 @@ int main(int argc, char** argv) {
         gameInput.guardPressed = input.IsPressed(framework::Button::Secondary);
         gameInput.roll = !restartedByAction && input.IsPressed(framework::Button::Roll);
         gameInput.skill = !restartedByAction && input.IsPressed(framework::Button::Skill);
-        world.Step(gameInput);
+        int stepsToRun = 0;
+        if (debugTime.paused) {
+            if (debugTime.pendingStepTicks > 0) {
+                stepsToRun = 1;
+                debugTime.pendingStepTicks--;
+            }
+        } else {
+            timeAccum += debugTime.timeScale;
+            while (timeAccum >= 1.0f) {
+                stepsToRun++;
+                timeAccum -= 1.0f;
+            }
+        }
+        for (int s = 0; s < stepsToRun; ++s) {
+            world.Step(s == 0 ? gameInput : game::Input{});
+        }
         for (game::SfxId sfx : world.ConsumeSfxEvents()) {
             audio.PlaySfx(sfx);
         }
@@ -275,6 +302,15 @@ int main(int argc, char** argv) {
         game::RenderWorld(atlas, world, width, height,
                           {playerWalkTicks, paused, audio.IsMuted(), debugHud, loadError, traceLogs});
     };
+
+#ifdef LOOM_ENABLE_DEBUG_UI
+    hooks.onOverlayRender = [&](const framework::Canvas& canvas) {
+        debugUi.UpdateAndRender(world, canvas, config.integerScaling, debugTime, debugHud, traceLogs,
+                                updateTraceHooks);
+    };
+    hooks.shouldBlockMouse = [&]() { return debugUi.WantsCaptureMouse(); };
+    hooks.shouldBlockKeyboard = [&]() { return debugUi.WantsCaptureKeyboard(); };
+#endif
 
     return framework::RunApp(config, std::move(hooks));
 }

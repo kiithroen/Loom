@@ -87,6 +87,14 @@ struct AppState {
             frame.released |= (~touchDown & prevTouchDown);
             prevTouchDown = touchDown;
         }
+        if ((hooks.shouldBlockKeyboard && hooks.shouldBlockKeyboard()) ||
+            (hooks.shouldBlockMouse && hooks.shouldBlockMouse())) {
+            frame.down = 0;
+            frame.pressed = 0;
+            frame.released = 0;
+            frame.moveX = 0.0f;
+            frame.moveY = 0.0f;
+        }
         pendingInput.Accumulate(frame);
 
         loop.Advance(GetFrameTime(), [&]() {
@@ -106,6 +114,9 @@ struct AppState {
         canvas.Present(config.letterboxColor, config.integerScaling);
         if (config.enableTouchOverlay) {
             DrawTouchOverlay(GetScreenWidth(), GetScreenHeight());
+        }
+        if (hooks.onOverlayRender) {
+            hooks.onOverlayRender(canvas);
         }
         EndDrawing();
     }

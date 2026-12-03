@@ -22,11 +22,16 @@ struct AppConfig {
     Color letterboxColor = {12, 12, 16, 255};
 };
 
+class Canvas;
+
 // 게임 앱이 프레임워크 루프에 연결하는 수명주기 콜백
 struct AppHooks {
     std::function<void()> onInit;
     std::function<void(const InputState&)> onTick;
     std::function<void(int virtualWidth, int virtualHeight)> onRender;
+    std::function<void(const Canvas&)> onOverlayRender;
+    std::function<bool()> shouldBlockMouse;
+    std::function<bool()> shouldBlockKeyboard;
     std::function<void()> onShutdown;
 };
 

@@ -5558,6 +5558,7 @@ script S {
     bool RunGameInputBufferAndAimTest(std::string& reason);
     bool RunGameEnemyVariantsAndStatsTest(std::string& reason);
     bool RunGameWeaponScriptsTest(std::string& reason);
+    bool RunGameDebugApiTest(std::string& reason);
     if (RunGameFloorProgressionTest(gameReason)) {
         std::printf("PASS   Game/floor_progression\n");
         passed++;
@@ -5612,6 +5613,13 @@ script S {
         passed++;
     } else {
         std::printf("FAIL   Game/weapon_scripts (%s)\n", gameReason.c_str());
+        failed++;
+    }
+    if (RunGameDebugApiTest(gameReason)) {
+        std::printf("PASS   Game/debug_api\n");
+        passed++;
+    } else {
+        std::printf("FAIL   Game/debug_api (%s)\n", gameReason.c_str());
         failed++;
     }
     std::printf("\n%d 통과, %d 실패\n", passed, failed);
@@ -6072,6 +6080,92 @@ bool RunGameWeaponScriptsTest(std::string& reason) {
     world.Step({0.0f, 0.0f, true});
     if (world.PlayerState().equippedWeaponId != expectedWeapon || world.WeaponPedestals().front().weaponId != "Sword") {
         reason = "시작 방 무기 거치대 맞교환 실패";
+        return false;
+    }
+    return true;
+}
+
+bool RunGameDebugApiTest(std::string& reason) {
+    game::World world;
+    std::string err;
+    if (!world.LoadRooms("Game/Rooms", err) || !world.LoadData("Game/Data", err) ||
+        !world.LoadScripts("Game/Scripts", err)) {
+        reason = "게임 리소스 로드 실패: " + err;
+        return false;
+    }
+    world.NewRun(42);
+
+    // 1. MaxHP / HP / GodMode / NoCooldown
+    world.SetPlayerMaxHp(12);
+    world.SetPlayerHp(12);
+    if (world.PlayerState().maxHp != 12 || world.PlayerState().hp != 12) {
+        reason = "SetPlayerMaxHp/SetPlayerHp 실패";
+        return false;
+    }
+    world.SetGodMode(true);
+    world.SetNoCooldown(true);
+    world.GrantParryCounter();
+    if (!world.GodMode() || !world.NoCooldown() || world.PlayerState().parryCounterTicks <= 0) {
+        reason = "GodMode/NoCooldown/GrantParryCounter 상태 실패";
+        return false;
+    }
+
+    // 구르기 후에도 쿨다운 0 유지
+    game::Input rollInput{};
+    rollInput.moveX = 1.0f;
+    rollInput.roll = true;
+    world.Step(rollInput);
+    for (int t = 0; t < 25; ++t) {
+        world.Step({});
+    }
+    if (world.PlayerState().rollCooldownTicks != 0) {
+        reason = "NoCooldown 중 rollCooldownTicks가 0이 아님";
+        return false;
+    }
+
+    // 2. 유물 추가/제거/전체 해제
+    const int baseMaxHp = world.PlayerState().maxHp;
+    if (world.GrantRelic("VitalityRing")) {
+        if (!world.RemoveRelic("VitalityRing") || world.HasRelic("VitalityRing") ||
+            world.PlayerState().maxHp != baseMaxHp) {
+            reason = "RemoveRelic 실패";
+            return false;
+        }
+    }
+    world.GrantRelic("VitalityRing");
+    world.ClearRelics();
+    if (world.RelicCount() != 0) {
+        reason = "ClearRelics 실패";
+        return false;
+    }
+
+    // 3. 적 소환, 전체 처치, 문 잠금, 방 강제 클리어
+    int spawnedIdx = world.SpawnEnemyNearPlayer("Slime");
+    if (spawnedIdx < 0 || world.AliveEnemyCount() < 1) {
+        reason = "SpawnEnemyNearPlayer 실패";
+        return false;
+    }
+    world.SetDoorsLocked(true);
+    if (!world.CurrentRoom().doorsLocked) {
+        reason = "SetDoorsLocked(true) 실패";
+        return false;
+    }
+    world.ForceClearRoom();
+    if (world.AliveEnemyCount() != 0 || !world.CurrentRoom().cleared || world.CurrentRoom().doorsLocked) {
+        reason = "ForceClearRoom 실패";
+        return false;
+    }
+
+    // 4. 방 텔레포트 및 층 점프
+    if (world.Floor().rooms.size() > 1) {
+        int targetRoom = (world.CurrentRoomIndex() == 0) ? 1 : 0;
+        if (!world.TeleportToRoom(targetRoom) || world.CurrentRoomIndex() != targetRoom) {
+            reason = "TeleportToRoom 실패";
+            return false;
+        }
+    }
+    if (!world.JumpToFloor(2) || world.FloorNumber() != 2) {
+        reason = "JumpToFloor(2) 실패";
         return false;
     }
     return true;

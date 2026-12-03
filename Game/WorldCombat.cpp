@@ -252,7 +252,7 @@ void World::DamageEnemy(Enemy& enemy, int damage, float knockDirX, float knockDi
 World::IncomingHitResult World::ResolvePlayerIncomingHit(Enemy* attacker, float shieldDirX, float shieldDirY,
                                                          float knockDirX, float knockDirY, int damage,
                                                          bool unparryable) {
-    if (player_.hp <= 0) {
+    if (player_.hp <= 0 || godMode_) {
         return IncomingHitResult::Ignored;
     }
     if (player_.IsRollInvuln()) {
@@ -284,8 +284,10 @@ World::IncomingHitResult World::ResolvePlayerIncomingHit(Enemy* attacker, float 
     }
 
     if (!unparryable && player_.guarding && frontal) {
-        player_.guardStamina = std::max(0, player_.guardStamina - 1);
-        player_.guardStaminaRegenTicks = kGuardStaminaRegenDelayTicks;
+        if (!noCooldown_) {
+            player_.guardStamina = std::max(0, player_.guardStamina - 1);
+            player_.guardStaminaRegenTicks = kGuardStaminaRegenDelayTicks;
+        }
         if (player_.guardStamina == 0) {
             player_.guardBreakTicks = kGuardBreakStunTicks;
             player_.guarding = false;
