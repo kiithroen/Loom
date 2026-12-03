@@ -1,3 +1,4 @@
+// 바닥 가시 함정의 단계(숨김 -> 예고 -> 돌출)
 enum SpikeState
 {
     Retracted = 0,
@@ -5,9 +6,10 @@ enum SpikeState
     Active = 2
 }
 
+// 주기적으로 돌출과 숨김을 반복하는 바닥 가시 함정
 script SpikeTrap
 {
-    int _initialDelayTicks = 0;
+    int _initialDelayTicks = 0; // 스폰 시 교차 타이밍을 위한 초기 지연
     int _retractedTicks = 1.5s;
     int _warningTicks = 0.5s;
     int _activeTicks = 1.0s;

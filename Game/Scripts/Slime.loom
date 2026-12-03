@@ -1,3 +1,4 @@
+// 슬라임 AI: 플레이어를 추적하다 사거리 안에 들면 예고 후 돌진한다
 script Slime
 {
     float _chaseSpeed = 2.6;
@@ -14,6 +15,7 @@ script Slime
         go Stagger;
     }
 
+    // 돌진 중 패링당하면 긴 기절 상태로 전환한다
     on Parried
     {
         go Stunned;

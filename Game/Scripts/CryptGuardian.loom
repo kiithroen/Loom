@@ -1,3 +1,4 @@
+// 1층 보스(지하묘지 수호자): 2페이즈 구성과 패링 그로기를 갖는다
 script CryptGuardian
 {
     int _phase2Hp = 8;
@@ -6,6 +7,7 @@ script CryptGuardian
     int _dashTicks = 0.35s;
     float _arrowSpeed = 6.8;
 
+    // 일반 피격으로 패턴이 끊기지 않으며 체력이 다하면 사망한다
     on Hit(int damage)
     {
         if (self.Hp <= 0)
@@ -14,11 +16,13 @@ script CryptGuardian
         }
     }
 
+    // 근접·돌진 패링 또는 반사 투사체 명중 시 그로기 상태로 전환한다
     on Parried
     {
         go Groggy;
     }
 
+    // 1페이즈: 체력이 기준 이하로 떨어지면 watch 가 즉시 끊고 2페이즈로 넘긴다
     initial state Phase1
     {
         enter
@@ -67,6 +71,7 @@ script CryptGuardian
         }
     }
 
+    // 2페이즈: 병렬 track 으로 돌진·근접 압박과 부채꼴 탄막 견제를 동시에 수행한다
     state Phase2Intro
     {
         enter
@@ -86,6 +91,7 @@ script CryptGuardian
         }
     }
 
+    // 2페이즈: 병렬 track 으로 돌진·근접 압박과 부채꼴 탄막 견제를 동시에 수행한다
     state Phase2
     {
         enter

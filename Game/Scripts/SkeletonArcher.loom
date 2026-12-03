@@ -1,3 +1,4 @@
+// 해골 궁수 AI: 적정 거리를 유지하며 조준 후 화살을 발사한다
 script SkeletonArcher
 {
     float _moveSpeed = 2.8;
@@ -19,6 +20,7 @@ script SkeletonArcher
         go Stunned;
     }
 
+    // 너무 가까우면 물러나고 멀면 다가가 사거리 안에서 조준 상태로 전환한다
     initial state Reposition
     {
         update

@@ -1,3 +1,4 @@
+// 해골 기사 AI: 추적 후 선딜이 긴 강타를 사용하며 공격 중에는 일반 피격으로 끊기지 않는다
 script SkeletonKnight
 {
     float _chaseSpeed = 2.4;
@@ -51,6 +52,7 @@ script SkeletonKnight
             SetTelegraph(false);
         }
 
+        // 강타 준비 중에는 슈퍼아머를 유지하고 사망만 처리한다
         on Hit(int damage)
         {
             if (self.Hp <= 0)
@@ -87,6 +89,7 @@ script SkeletonKnight
             SetDead();
         }
 
+        // 강타 준비 중에는 슈퍼아머를 유지하고 사망만 처리한다
         on Hit(int damage)
         {
         }

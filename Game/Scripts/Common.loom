@@ -1,3 +1,5 @@
+// 적 AI 스크립트에서 공통으로 쓰는 거리 판정 유틸리티
+
 bool IsWithin(float dist, float range)
 {
     return dist < range;

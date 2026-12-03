@@ -1,3 +1,4 @@
+// 기본 근접 적 AI (순찰 -> 추적 -> 근접 공격, 피격 경직 및 패링 기절 포함)
 const float ATTACK_MARGIN = 0.4;
 const int ATTACK_DAMAGE = 1;
 

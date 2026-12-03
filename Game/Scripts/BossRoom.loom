@@ -1,3 +1,4 @@
+// 보스 방 진입 시 문을 잠그고 보스를 스폰한 뒤 처치 시 층 클리어를 알린다
 script BossRoom
 {
     initial state Intro
@@ -11,6 +12,7 @@ script BossRoom
         }
     }
 
+    // 보스 처치 후 문을 열고 층 클리어 상태로 전환한다
     state Active
     {
         enter
