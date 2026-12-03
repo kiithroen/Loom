@@ -620,12 +620,12 @@ class Compiler {
 public:
     // self 는 컴파일하는 함수. 맨 바깥 문장들(main)이면 nullptr
     Compiler(ModuleContext& module, const FunctionInfo* self)
-        : module_(module), strings_(module.strings), options_(module.options), self_(self),
-          proto_(std::make_unique<Proto>()) {}
+        : module_(module), strings_(module.strings), options_(module.options), self_(self) {}
 
     // 맨 바깥 문장들. 함수 선언은 따로 컴파일하므로 건너뛴다. 끝까지 오면 nil 을 돌려준다.
     // track 블록 뒤에 다른 문장이 오면 그 앞에 JOIN 을 낸다(앞선 트랙이 모두 끝난 뒤에 돈다). 끝에도 낸다
     std::unique_ptr<Proto> CompileMain(const std::vector<StmtPtr>& program) {
+        proto_ = std::make_unique<Proto>();
         proto_->name = "main";
         allowTrack_ = true;
         Token end{TokenKind::Eof, "", program.empty() ? 1 : program.back()->token.line, 1};
@@ -637,6 +637,7 @@ public:
     // 핸들러 하나(enter, exit, update). 본문은 맨 바깥 문장처럼 컴파일한다(track 블록과 합류). exit·update 는 멈출 수 없고, exit 는 go 할 수 없다
     // state 가 nullptr 이면 스크립트 바로 아래(모든 상태에 붙는) 핸들러다. 이름은 "스크립트.상태.핸들러", 그것은 "스크립트.핸들러"
     std::unique_ptr<Proto> CompileHandler(const ScriptContext& script, const Stmt* state, const Stmt& handler) {
+        proto_ = std::make_unique<Proto>();
         TokenKind kind = handler.token.kind;
         std::string owner = state ? std::format("{}.{}", script.name, state->name.text) : std::string(script.name);
         proto_->name = kind == TokenKind::KwOn ? std::format("{}.on {}", owner, handler.name.text)
@@ -731,26 +732,17 @@ public:
 
     // const 선언의 초기값을 컴파일 타임에 계산한다
     Value EvalConst(const Stmt& decl, const ScriptContext* script = nullptr, Type* outType = nullptr) {
-        bool savedFold = forceFold_;
-        const ScriptContext* savedScript = script_;
-        forceFold_ = true;
-        script_ = script;
+        ConstEvalGuard guard(*this, script);
         Type declared = ResolveType(decl.token);
         if (outType) {
             *outType = declared;
         }
         if (failed_) {
-            failed_ = false;
-            forceFold_ = savedFold;
-            script_ = savedScript;
             return Value::Int(0);
         }
         if (declared.Is(StaticType::Record)) {
             RecordInfo& rec = module_.records[declared.index];
             if (rec.hasError) {
-                failed_ = false;
-                forceFold_ = savedFold;
-                script_ = savedScript;
                 return Value::Int(0);
             }
             module_.EnsureRecordArrays(declared.index);
@@ -760,9 +752,6 @@ public:
                 for (size_t f = 0; f < rec.fields.size(); f++) {
                     module_.moduleArrays[rec.fieldArrayIndices[f]].elements.push_back(row[f]);
                 }
-                failed_ = false;
-                forceFold_ = savedFold;
-                script_ = savedScript;
                 return Value::Int(static_cast<int64_t>(rowIdx));
             }
             Type actual = TypeOf(*decl.value);
@@ -774,17 +763,10 @@ public:
             if (!failed_ && !constant) {
                 Fail(decl.value->token, "const 초기값은 상수여야 한다");
             }
-            Value result = failed_ ? Value::Int(0) : *constant;
-            failed_ = false;
-            forceFold_ = savedFold;
-            script_ = savedScript;
-            return result;
+            return failed_ ? Value::Int(0) : *constant;
         }
         if (decl.value->kind == ExprKind::RecordInit) {
             Fail(decl.value->token, "레코드 초기화는 레코드 상수에서만 쓸 수 있다");
-            failed_ = false;
-            forceFold_ = savedFold;
-            script_ = savedScript;
             return DefaultConstant(declared);
         }
         Type actual = TypeOf(*decl.value);
@@ -796,11 +778,7 @@ public:
         if (!failed_ && !constant) {
             Fail(decl.value->token, "const 초기값은 상수여야 한다");
         }
-        Value result = failed_ ? DefaultConstant(declared) : ConvertConstant(*constant, declared);
-        failed_ = false;
-        forceFold_ = savedFold;
-        script_ = savedScript;
-        return result;
+        return failed_ ? DefaultConstant(declared) : ConvertConstant(*constant, declared);
     }
 
     EnumInfo EvalEnum(const Stmt& decl) {
@@ -932,16 +910,10 @@ public:
 
     // const[] 선언의 요소들을 컴파일 타임에 계산한다. record 배열이면 같은 레코드 타입의 통합 SoA 상수 배열에 이어 붙인다
     ConstArrayInfo EvalConstArray(const Stmt& decl, int depth, const ScriptContext* script = nullptr) {
-        bool savedFold = forceFold_;
-        const ScriptContext* savedScript = script_;
-        forceFold_ = true;
-        script_ = script;
+        ConstEvalGuard guard(*this, script);
 
         if (decl.cases.size() >= static_cast<size_t>(kMaxConstants)) {
             Fail(decl.name, "상수 배열 길이가 한도를 넘었다");
-            failed_ = false;
-            forceFold_ = savedFold;
-            script_ = savedScript;
             return {decl.name.text, StaticType::Int, 0, 0, depth, -1, 0, true};
         }
 
@@ -949,16 +921,10 @@ public:
             int recIdx = module_.FindRecordIndex(decl.token.text);
             if (recIdx < 0) {
                 Fail(decl.token, std::format("선언하지 않은 레코드다: {}", decl.token.text));
-                failed_ = false;
-                forceFold_ = savedFold;
-                script_ = savedScript;
                 return {decl.name.text, StaticType::Int, 0, 0, depth, -1, 0, true};
             }
             RecordInfo& rec = module_.records[recIdx];
             if (rec.hasError) {
-                failed_ = false;
-                forceFold_ = savedFold;
-                script_ = savedScript;
                 return {decl.name.text, StaticType::Int, 0, 0, depth, recIdx, 0, true};
             }
             module_.EnsureRecordArrays(recIdx);
@@ -990,9 +956,6 @@ public:
                     module_.moduleArrays[rec.fieldArrayIndices[f]].elements.push_back(row[f]);
                 }
             }
-            failed_ = false;
-            forceFold_ = savedFold;
-            script_ = savedScript;
             return {decl.name.text, {StaticType::Record, recIdx}, 0, decl.cases.size(), depth, recIdx, rowStart};
         }
 
@@ -1017,9 +980,6 @@ public:
                 elems.push_back(ConvertConstant(*constant, elemType));
             }
         }
-        failed_ = false;
-        forceFold_ = savedFold;
-        script_ = savedScript;
         int idx = static_cast<int>(module_.moduleArrays.size());
         module_.moduleArrays.push_back({std::string(decl.name.text), ToValueType(elemType), std::move(elems)});
         return {decl.name.text, elemType, idx, decl.cases.size(), depth, -1, 0};
@@ -1028,6 +988,7 @@ public:
     // 인자는 호출한 쪽이 r0 부터 차례로 넣어 둔다. 그 레지스터에 이름을 붙이는 것으로 인자 받기가 끝난다.
     // 인자 타입은 호출한 쪽이 검사했으므로(EmitArgument) 여기서는 검사하지 않는다
     std::unique_ptr<Proto> CompileFunction() {
+        proto_ = std::make_unique<Proto>();
         const Stmt& decl = *self_->decl;
         proto_->name = std::string(decl.name.text);
         if (self_->script >= 0) {
@@ -1080,6 +1041,23 @@ private:
         ~NoSuspend() { compiler.noSuspend_ = saved; }
         NoSuspend(const NoSuspend&) = delete;
         NoSuspend& operator=(const NoSuspend&) = delete;
+    };
+    struct ConstEvalGuard {
+        Compiler& compiler;
+        bool savedFold;
+        const ScriptContext* savedScript;
+        ConstEvalGuard(Compiler& c, const ScriptContext* script)
+            : compiler(c), savedFold(c.forceFold_), savedScript(c.script_) {
+            c.forceFold_ = true;
+            c.script_ = script;
+        }
+        ~ConstEvalGuard() {
+            compiler.failed_ = false;
+            compiler.forceFold_ = savedFold;
+            compiler.script_ = savedScript;
+        }
+        ConstEvalGuard(const ConstEvalGuard&) = delete;
+        ConstEvalGuard& operator=(const ConstEvalGuard&) = delete;
     };
     bool forceFold_ = false;              // 옵션과 관계없이 상수를 접는다(필드 초기값)
     std::string_view returnValueError_;   // 값을 돌려줄 수 없는 본문(트랙 블록, 핸들러)이면 그 오류 메시지
@@ -1266,7 +1244,7 @@ private:
         int distance = static_cast<int>(target) - static_cast<int>(jump) - 1;
         if (distance < -kJumpBias || distance > 0xFFFF - kJumpBias) {
             SourcePos at = proto_->positions[jump];
-            Fail(Token{TokenKind::Eof, "", at.line, at.column}, "점프가 너무 멀다(명령 32767개를 넘는다)");
+            Fail(Token{TokenKind::Eof, "", at.line, at.column, at.file}, "점프가 너무 멀다(명령 32767개를 넘는다)");
         }
         Instruction& i = proto_->code[jump];
         i = EncodeAsBx(GetOp(i), GetA(i), distance);
@@ -1534,6 +1512,9 @@ private:
 
     void ConstStatement(const Stmt& s) {
         CheckNewName(s.name);
+        if (failed_) {
+            return;
+        }
         Type type;
         Value val = EvalConst(s, script_, &type);
         consts_.push_back({s.name.text, type, val, depth_});
@@ -1541,6 +1522,9 @@ private:
 
     void ConstArrayStatement(const Stmt& s) {
         CheckNewName(s.name);
+        if (failed_) {
+            return;
+        }
         localArrays_.push_back(EvalConstArray(s, depth_, script_));
     }
 
@@ -1837,6 +1821,7 @@ private:
     // watch 조건 하나를 Proto 로 컴파일한다. 건 쪽의 지역 변수를 같은 레지스터에 읽기 전용으로 받고 조건의 값을 돌려준다.
     // 조건은 멈출 수도 go 할 수도 없다(함수를 거쳐도)
     std::unique_ptr<Proto> CompileCondition(const Stmt& s, const std::vector<Local>& outer) {
+        proto_ = std::make_unique<Proto>();
         proto_->name = std::format("{}:{}", s.token.line, s.token.column);
         proto_->kind = ProtoKind::Condition;
         proto_->script = script_ ? script_->index : -1;
@@ -1879,6 +1864,7 @@ private:
 
     // defer 본문 하나를 Proto 로 컴파일한다. 바깥 변수는 같은 레지스터에 읽기 전용으로 둔다
     std::unique_ptr<Proto> CompileDefer(const Stmt& s, const std::vector<Local>& outer) {
+        proto_ = std::make_unique<Proto>();
         proto_->name = std::format("{}:{}", s.token.line, s.token.column);
         proto_->kind = ProtoKind::Defer;
         proto_->script = script_ ? script_->index : -1;
@@ -1936,6 +1922,7 @@ private:
 
     // 트랙 블록 하나를 Proto 로 컴파일한다. 바깥 변수는 같은 레지스터에 읽기 전용으로 둔다
     std::unique_ptr<Proto> CompileTrack(const Stmt& s, const std::vector<Local>& outer) {
+        proto_ = std::make_unique<Proto>();
         proto_->name = std::format("{}:{}", s.token.line, s.token.column);  // 트랙 블록은 이름이 없어 자리로 부른다
         proto_->kind = ProtoKind::Track;
         proto_->script = script_ ? script_->index : -1;
@@ -2554,7 +2541,7 @@ private:
                 return StaticType::Bool;
             }
             case ExprKind::Self:
-                if (proto_->script < 0) {
+                if (!script_) {
                     Fail(e.token, "self 는 스크립트 안에서만 쓸 수 있다");
                 }
                 return StaticType::Object;
@@ -2786,8 +2773,13 @@ private:
                 Value a = ConvertConstant(*left, typed.leftAs);
                 Value b = ConvertConstant(*right, typed.rightAs);
                 if (typed.op == Op::Concat) {
-                    return Value::String(strings_.Intern(std::string(strings_.Get(a.stringId)) +
-                                                         std::string(strings_.Get(b.stringId))));
+                    std::string_view lhs = strings_.Get(a.stringId);
+                    std::string_view rhs = strings_.Get(b.stringId);
+                    std::string combined;
+                    combined.reserve(lhs.size() + rhs.size());
+                    combined.append(lhs);
+                    combined.append(rhs);
+                    return Value::String(strings_.Intern(combined));
                 }
                 Value result;
                 if (std::optional<std::string> error =

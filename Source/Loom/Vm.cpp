@@ -134,6 +134,7 @@ void Track::ClearScratch() {
     hostCancel_ = nullptr;
     result_ = Value{};
     error_ = Diagnostic{};
+    concatScratch_.clear();
 }
 
 bool Track::PollHostWait() {
@@ -374,10 +375,16 @@ TrackState Track::Resume(const Host& host, StringPool& strings) {
             case Op::ModF: R[a] = Value::Float(FloatMod(R[GetB(i)].number, R[GetC(i)].number)); break;
             case Op::NegI: R[a] = Value::Int(IntNeg(R[GetB(i)].integer)); break;
             case Op::NegF: R[a] = Value::Float(-R[GetB(i)].number); break;
-            case Op::Concat:
-                R[a] = Value::String(strings.InternDynamic(std::string(strings.Get(R[GetB(i)].stringId)) +
-                                                           std::string(strings.Get(R[GetC(i)].stringId))));
+            case Op::Concat: {
+                std::string_view lhs = strings.Get(R[GetB(i)].stringId);
+                std::string_view rhs = strings.Get(R[GetC(i)].stringId);
+                concatScratch_.clear();
+                concatScratch_.reserve(lhs.size() + rhs.size());
+                concatScratch_.append(lhs);
+                concatScratch_.append(rhs);
+                R[a] = Value::String(strings.InternDynamic(concatScratch_));
                 break;
+            }
             case Op::NegV: EvaluateUnary(Op::NegV, R[GetB(i)], R[a]); break;
             case Op::MakeVec2:
                 R[a] = Value::Vec2(static_cast<float>(R[GetB(i)].number), static_cast<float>(R[GetC(i)].number));

@@ -1,7 +1,7 @@
 #pragma once
 
 #include <cstdint>
-#include <functional>
+#include <deque>
 #include <string>
 #include <string_view>
 #include <unordered_map>
@@ -150,17 +150,11 @@ private:
         bool marked = false;
     };
 
-    struct TransparentStringHash {
-        using is_transparent = void;
-        size_t operator()(std::string_view sv) const noexcept { return std::hash<std::string_view>{}(sv); }
-        size_t operator()(const std::string& s) const noexcept { return std::hash<std::string_view>{}(s); }
-    };
-
     StringId Insert(std::string_view text, bool pinned);
 
-    std::vector<Slot> slots_;  // 1-based StringId (slots_[id.index - 1])
+    std::deque<Slot> slots_;  // 1-based StringId (slots_[id.index - 1])
     std::vector<uint32_t> freeList_;
-    std::unordered_map<std::string, uint32_t, TransparentStringHash, std::equal_to<>> index_;
+    std::unordered_map<std::string_view, uint32_t> index_;
     size_t dynamicCount_ = 0;
     size_t totalCount_ = 0;
 };

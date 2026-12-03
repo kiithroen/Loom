@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <memory>
 
 #include "Framework/FixedLoop.h"
 #include "Loom/Assert.h"
@@ -145,8 +146,8 @@ void Canvas::Present(Color letterboxColor, bool integerScaling) const {
     DrawTexturePro(target_.texture, src, dst, {0.0f, 0.0f}, 0.0f, WHITE);
 }
 
-Vector2 Canvas::ScreenToCanvas(Vector2 screenPos) const {
-    Rectangle dst = ComputeDestRect(GetScreenWidth(), GetScreenHeight(), true);
+Vector2 Canvas::ScreenToCanvas(Vector2 screenPos, bool integerScaling) const {
+    Rectangle dst = ComputeDestRect(GetScreenWidth(), GetScreenHeight(), integerScaling);
     if (dst.width <= 0.0f || dst.height <= 0.0f) {
         return {0.0f, 0.0f};
     }
@@ -232,13 +233,11 @@ void DrawTouchOverlay(int screenW, int screenH) {
 
 std::optional<std::vector<uint8_t>> LoadAssetBytes(const char* path) {
     int size = 0;
-    unsigned char* data = LoadFileData(path, &size);
+    std::unique_ptr<unsigned char, decltype(&UnloadFileData)> data(LoadFileData(path, &size), &UnloadFileData);
     if (!data || size < 0) {
         return std::nullopt;
     }
-    std::vector<uint8_t> out(data, data + size);
-    UnloadFileData(data);
-    return out;
+    return std::vector<uint8_t>(data.get(), data.get() + size);
 }
 
 int RunApp(const AppConfig& config, AppHooks hooks) {

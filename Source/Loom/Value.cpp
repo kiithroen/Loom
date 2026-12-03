@@ -18,7 +18,7 @@ StringId StringPool::Insert(std::string_view text, bool pinned) {
         id = static_cast<uint32_t>(slots_.size() + 1);
         slots_.push_back({std::string(text), true, pinned, false});
     }
-    index_.emplace(slots_[id - 1].text, id);
+    index_.emplace(std::string_view(slots_[id - 1].text), id);
     totalCount_++;
     if (!pinned) {
         dynamicCount_++;

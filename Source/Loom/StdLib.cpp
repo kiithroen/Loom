@@ -40,6 +40,53 @@ size_t CodePointByteOffset(std::string_view s, int64_t index) {
 
 constexpr double kPi = 3.14159265358979323846;
 
+template <typename OnChar, typename OnArg>
+std::optional<std::string> ParseFormatString(std::string_view format, size_t argCount, OnChar&& onChar,
+                                             OnArg&& onArg) {
+    size_t i = 0;
+    while (i < format.size()) {
+        char c = format[i];
+        if (c == '}') {
+            if (i + 1 < format.size() && format[i + 1] == '}') {
+                onChar('}');
+                i += 2;
+                continue;
+            }
+            return "포맷 문자열이 잘못되었다(여는 { 가 없는 } 가 있다)";
+        }
+        if (c != '{') {
+            onChar(c);
+            i++;
+            continue;
+        }
+        if (i + 1 < format.size() && format[i + 1] == '{') {
+            onChar('{');
+            i += 2;
+            continue;
+        }
+        size_t close = format.find('}', i);
+        if (close == std::string_view::npos) {
+            return "포맷 문자열이 잘못되었다(닫는 } 가 없다)";
+        }
+        std::string_view digits = format.substr(i + 1, close - i - 1);
+        if (digits.empty() || digits.size() > 3 || !std::all_of(digits.begin(), digits.end(), [](char d) {
+                return d >= '0' && d <= '9';
+            })) {
+            return std::format("포맷 문자열이 잘못되었다({{{}}} 는 인자 번호가 아니다)", digits);
+        }
+        size_t index = 0;
+        for (char d : digits) {
+            index = index * 10 + static_cast<size_t>(d - '0');
+        }
+        if (index >= argCount) {
+            return std::format("포맷의 {{{}}} 에 넣을 인자가 없다(인자 {}개)", index, argCount);
+        }
+        onArg(index);
+        i = close + 1;
+    }
+    return std::nullopt;
+}
+
 }  // namespace
 
 uint64_t StandardRandom::Next() {
@@ -303,90 +350,13 @@ std::shared_ptr<StandardRandom> AddStandardLibrary(Host& host) {
 
 std::optional<std::string> FormatValues(std::string_view format, std::span<const Value> args,
                                         const StringPool& strings, std::string& out) {
-    size_t i = 0;
-    while (i < format.size()) {
-        char c = format[i];
-        if (c == '}') {
-            if (i + 1 < format.size() && format[i + 1] == '}') {
-                out += '}';
-                i += 2;
-                continue;
-            }
-            return "포맷 문자열이 잘못되었다(여는 { 가 없는 } 가 있다)";
-        }
-        if (c != '{') {
-            out += c;
-            i++;
-            continue;
-        }
-        if (i + 1 < format.size() && format[i + 1] == '{') {
-            out += '{';
-            i += 2;
-            continue;
-        }
-        // {숫자}
-        size_t close = format.find('}', i);
-        if (close == std::string_view::npos) {
-            return "포맷 문자열이 잘못되었다(닫는 } 가 없다)";
-        }
-        std::string_view digits = format.substr(i + 1, close - i - 1);
-        if (digits.empty() || digits.size() > 3 || !std::all_of(digits.begin(), digits.end(), [](char d) {
-                return d >= '0' && d <= '9';
-            })) {
-            return std::format("포맷 문자열이 잘못되었다({{{}}} 는 인자 번호가 아니다)", digits);
-        }
-        size_t index = 0;
-        for (char d : digits) {
-            index = index * 10 + static_cast<size_t>(d - '0');
-        }
-        if (index >= args.size()) {
-            return std::format("포맷의 {{{}}} 에 넣을 인자가 없다(인자 {}개)", index, args.size());
-        }
-        out += ToDisplayString(args[index], strings);
-        i = close + 1;
-    }
-    return std::nullopt;
+    return ParseFormatString(
+        format, args.size(), [&](char c) { out += c; },
+        [&](size_t index) { out += ToDisplayString(args[index], strings); });
 }
 
 std::optional<std::string> ValidateFormatString(std::string_view format, size_t argCount) {
-    size_t i = 0;
-    while (i < format.size()) {
-        char c = format[i];
-        if (c == '}') {
-            if (i + 1 < format.size() && format[i + 1] == '}') {
-                i += 2;
-                continue;
-            }
-            return "포맷 문자열이 잘못되었다(여는 { 가 없는 } 가 있다)";
-        }
-        if (c != '{') {
-            i++;
-            continue;
-        }
-        if (i + 1 < format.size() && format[i + 1] == '{') {
-            i += 2;
-            continue;
-        }
-        size_t close = format.find('}', i);
-        if (close == std::string_view::npos) {
-            return "포맷 문자열이 잘못되었다(닫는 } 가 없다)";
-        }
-        std::string_view digits = format.substr(i + 1, close - i - 1);
-        if (digits.empty() || digits.size() > 3 || !std::all_of(digits.begin(), digits.end(), [](char d) {
-                return d >= '0' && d <= '9';
-            })) {
-            return std::format("포맷 문자열이 잘못되었다({{{}}} 는 인자 번호가 아니다)", digits);
-        }
-        size_t index = 0;
-        for (char d : digits) {
-            index = index * 10 + static_cast<size_t>(d - '0');
-        }
-        if (index >= argCount) {
-            return std::format("포맷의 {{{}}} 에 넣을 인자가 없다(인자 {}개)", index, argCount);
-        }
-        i = close + 1;
-    }
-    return std::nullopt;
+    return ParseFormatString(format, argCount, [](char) {}, [](size_t) {});
 }
 
 }  // namespace loom

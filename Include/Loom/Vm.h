@@ -3,6 +3,7 @@
 #include <cstdint>
 #include <optional>
 #include <span>
+#include <string>
 #include <vector>
 
 #include "Loom/Diagnostic.h"
@@ -159,6 +160,7 @@ private:
     size_t hostResultSlot_ = 0;  // 그 호출의 결과를 넣을 값 스택 칸(CALLHOST 의 R[A])
     Value result_;
     Diagnostic error_;
+    std::string concatScratch_;
 };
 
 // CALLHOST 는 번호로 부르니 컴파일한 호스트와 다른 호스트로 돌리면 엉뚱한 함수를 부른다. 이름 목록이 다르면 false 를 돌려준다

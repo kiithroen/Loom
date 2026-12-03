@@ -470,7 +470,7 @@ HostFunction Host::MakeWaitBinding(std::string name, F function) {
     if constexpr (!std::is_void_v<ResultType>) {
         entry.returns = host_detail::TypeOf<std::decay_t<ResultType>>();
     }
-    entry.callback = [function](HostCall& call) mutable -> std::optional<std::string> {
+    entry.callback = [function = std::move(function)](HostCall& call) mutable -> std::optional<std::string> {
         auto res = host_detail::Invoke<F, Args, kHasSelf>(function, call, std::make_index_sequence<kParamCount>{});
         if (res.error) {
             return std::move(*res.error);
@@ -525,7 +525,7 @@ HostFunction Host::MakeBinding(std::string name, F function) {
     if constexpr (!std::is_void_v<Return>) {
         entry.returns = host_detail::TypeOf<std::decay_t<Return>>();
     }
-    entry.callback = [function](HostCall& call) mutable -> std::optional<std::string> {
+    entry.callback = [function = std::move(function)](HostCall& call) mutable -> std::optional<std::string> {
         if constexpr (std::is_void_v<Return>) {
             host_detail::Invoke<F, Args, kHasSelf>(function, call, std::make_index_sequence<kParamCount>{});
         } else {

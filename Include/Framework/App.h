@@ -41,7 +41,7 @@ public:
     void Begin();
     void End();
     void Present(Color letterboxColor, bool integerScaling) const;
-    Vector2 ScreenToCanvas(Vector2 screenPos) const;
+    Vector2 ScreenToCanvas(Vector2 screenPos, bool integerScaling = true) const;
 
     int Width() const { return width_; }
     int Height() const { return height_; }
