@@ -10,8 +10,9 @@
     "defaultWeapon": "Sword"
   },
   "attack": {
-    "cooldownTicks": 24,
+    "cooldownTicks": 16,
     "visualTicks": 10,
+    "sweepTicks": 6,
     "arcCos": 0.38268343,
     "beamSpeed": 11.5,
     "beamMaxDistance": 4.5,

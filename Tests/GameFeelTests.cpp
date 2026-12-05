@@ -127,6 +127,108 @@ bool TestFeelEffects(std::string& reason) {
     return true;
 }
 
+int CountSfx(const game::World& world, game::SfxId id) {
+    int n = 0;
+    for (game::SfxId s : world.PendingSfxEvents()) {
+        n += s == id ? 1 : 0;
+    }
+    return n;
+}
+
+// 근접 스윕: 연 틱에 맞히고, 스윙 도중 상자에 들어온 적도 맞히며, 같은 스윙에는 두 번 맞히지 않고, 창이 끝나면 맞히지 않는다.
+// 칼끝이 벽에 닿으면 스윙마다 한 번만 튕긴다
+bool TestFeelSweep(std::string& reason) {
+    game::World world;
+    std::string err;
+    if (!world.LoadScripts(std::filesystem::path(LOOM_GAME_DIR) / "Scripts", err)) {
+        reason = "스크립트 로드 실패: " + err;
+        return false;
+    }
+    world.NewRun(1);
+    world.SetGodMode(true);  // 적 반격으로 플레이어가 밀려 상자가 움직이지 않게 한다
+    world.SetPlayerHp(world.PlayerState().maxHp - 1);  // 검기를 빼고 근접 판정만 본다
+    const int damage = world.PlayerState().damage;
+    const int hp = 6;
+    world.Step({1.0f, 0.0f});
+    world.SetPlayerPosition(10.0f, 5.0f);
+
+    const int front = world.SpawnEnemy({"Enemy", 11.1f, 5.0f, hp});
+    world.Step({0.0f, 0.0f, true});
+    if (world.EnemyState(static_cast<size_t>(front)).hp != hp - damage) {
+        reason = "정면 적이 스윙 첫 틱에 맞지 않았다";
+        return false;
+    }
+    if (world.PlayerState().sweep.ticks != world.Combat().attackSweepTicks - 1) {
+        reason = "스윕 판정 창이 데이터 길이로 열리지 않았다";
+        return false;
+    }
+
+    // 히트스톱 동안 상자 안에 새 적을 넣으면 스윕이 이어질 때 맞는다
+    const int late = world.SpawnEnemy({"Enemy", 10.9f, 5.75f, hp});
+    const int windowBudget = world.Combat().attackSweepTicks * (world.Combat().swordHitstopTicks + 1) + 2;
+    for (int i = 0; i < windowBudget; ++i) {
+        world.Step({});
+    }
+    if (world.EnemyState(static_cast<size_t>(late)).hp != hp - damage) {
+        reason = "스윙 도중 판정 상자에 들어온 적이 정확히 한 번 맞지 않았다";
+        return false;
+    }
+    if (world.EnemyState(static_cast<size_t>(front)).hp != hp - damage) {
+        reason = "같은 스윙에 정면 적이 두 번 맞았다";
+        return false;
+    }
+    if (world.PlayerState().sweep.ticks != 0) {
+        reason = "스윕 판정 창이 끝나지 않았다";
+        return false;
+    }
+
+    // 창이 끝난 뒤 상자 자리에 들어온 적은 맞지 않는다
+    const float px = world.PlayerState().x;
+    const float py = world.PlayerState().y;
+    const int after = world.SpawnEnemy({"Enemy", px + 1.0f, py, hp});
+    world.Step({});
+    world.Step({});
+    if (world.EnemyState(static_cast<size_t>(after)).hp != hp) {
+        reason = "스윕 창이 끝난 뒤에도 근접 판정이 남았다";
+        return false;
+    }
+
+    // 칼끝이 동쪽 외벽(문이 없는 줄)에 닿으면 스윙 동안 한 번만 튕긴다
+    world.Reset();
+    world.SetGodMode(true);
+    world.Step({1.0f, 0.0f});
+    world.SetPlayerPosition(17.6f, 2.5f);
+    world.ConsumeSfxEvents();
+    world.Step({0.0f, 0.0f, true});
+    if (CountSfx(world, game::SfxId::Clank) != 1 || !HasParticle(world, game::ParticleKind::Spark)) {
+        reason = "칼끝이 벽에 닿은 첫 틱에 칼 튕김 소리·불꽃이 나지 않았다";
+        return false;
+    }
+    for (int i = 0; i < world.Combat().attackSweepTicks + 2; ++i) {
+        world.Step({});
+    }
+    if (CountSfx(world, game::SfxId::Clank) != 1) {
+        reason = "한 스윙에서 칼 튕김이 두 번 이상 났다";
+        return false;
+    }
+
+    // 트인 곳에서 휘두르면 튕기지 않는다
+    world.Reset();
+    world.SetGodMode(true);
+    world.Step({1.0f, 0.0f});
+    world.SetPlayerPosition(10.0f, 5.0f);
+    world.ConsumeSfxEvents();
+    world.Step({0.0f, 0.0f, true});
+    for (int i = 0; i < world.Combat().attackSweepTicks + 2; ++i) {
+        world.Step({});
+    }
+    if (CountSfx(world, game::SfxId::Clank) != 0) {
+        reason = "트인 곳에서 휘둘렀는데 칼 튕김이 났다";
+        return false;
+    }
+    return true;
+}
+
 struct FeelTest {
     const char* name;
     bool (*fn)(std::string&);
@@ -134,6 +236,7 @@ struct FeelTest {
 
 const FeelTest kFeelTests[] = {
     {"Game/feel_effects", TestFeelEffects},
+    {"Game/feel_sweep", TestFeelSweep},
 };
 
 }  // namespace

@@ -53,11 +53,44 @@ void World::PerformPlayerAttack() {
 void World::PlayerMeleeBox(float forwardOffset, float range, float halfWidth, int damageBonus, float knockbackScale,
                            int lungeTicks, float lungeSpeed) {
     auto [fx, fy] = DirectionDelta(player_.facing);
+    player_.attack.lungeTicks = lungeTicks;
+    player_.attack.lungeVx = static_cast<float>(fx) * lungeSpeed;
+    player_.attack.lungeVy = static_cast<float>(fy) * lungeSpeed;
+
+    MeleeSweep& sweep = player_.sweep;
+    sweep.ticks = std::max(1, data_.combat.attackSweepTicks);
+    sweep.startTick = tick_;
+    sweep.forwardOffset = forwardOffset;
+    sweep.range = range;
+    sweep.halfWidth = halfWidth;
+    sweep.damageBonus = damageBonus;
+    sweep.knockbackScale = knockbackScale;
+    sweep.clanked = false;
+    EvaluatePlayerMeleeSweep();
+    sweep.ticks--;
+}
+
+void World::StepPlayerMeleeSweep() {
+    MeleeSweep& sweep = player_.sweep;
+    if (sweep.ticks <= 0 || sweep.startTick == tick_) {
+        return;
+    }
+    if (player_.hp <= 0 || player_.IsRolling()) {
+        sweep.ticks = 0;
+        return;
+    }
+    EvaluatePlayerMeleeSweep();
+    sweep.ticks--;
+}
+
+void World::EvaluatePlayerMeleeSweep() {
+    MeleeSweep& sweep = player_.sweep;
+    auto [fx, fy] = DirectionDelta(player_.facing);
     const float fxf = static_cast<float>(fx);
     const float fyf = static_cast<float>(fy);
-    player_.attack.lungeTicks = lungeTicks;
-    player_.attack.lungeVx = fxf * lungeSpeed;
-    player_.attack.lungeVy = fyf * lungeSpeed;
+    const float forwardOffset = sweep.forwardOffset;
+    const float range = sweep.range;
+    const float halfWidth = sweep.halfWidth;
 
     AttackHitbox box;
     if (fx > 0) {
@@ -72,9 +105,9 @@ void World::PlayerMeleeBox(float forwardOffset, float range, float halfWidth, in
     lastAttackHitbox_ = box;
 
     const int meleeDamage =
-        player_.damage + (player_.lastAttackWasCounter ? data_.combat.parryCounterDamageBonus : 0) + damageBonus;
+        player_.damage + (player_.lastAttackWasCounter ? data_.combat.parryCounterDamageBonus : 0) + sweep.damageBonus;
     for (Enemy& enemy : enemies_) {
-        if (enemy.dead) {
+        if (enemy.dead || enemy.lastHitAttackId == player_.attack.serial) {
             continue;
         }
         float cx = std::clamp(enemy.x, box.minX, box.maxX);
@@ -90,7 +123,20 @@ void World::PlayerMeleeBox(float forwardOffset, float range, float halfWidth, in
         enemy.lastHitAttackId = player_.attack.serial;
         float kdx = dist > 1e-4f ? dx : fxf;
         float kdy = dist > 1e-4f ? dy : fyf;
-        DamageEnemy(enemy, meleeDamage, kdx, kdy, data_.combat.swordKnockbackSpeed * knockbackScale, data_.combat.swordHitstopTicks);
+        DamageEnemy(enemy, meleeDamage, kdx, kdy, data_.combat.swordKnockbackSpeed * sweep.knockbackScale,
+                    data_.combat.swordHitstopTicks);
+    }
+
+    // 칼끝이 벽·기둥(잠긴 문 포함)에 닿으면 스윙마다 한 번 금속음과 불꽃을 낸다. 열린 문은 지나간다
+    if (!sweep.clanked) {
+        constexpr float kTipRadius = 0.18f;
+        const float tipX = player_.x + fxf * (range - kTipRadius);
+        const float tipY = player_.y + fyf * (range - kTipRadius);
+        if (CollidesCircleWithMap(tipX, tipY, kTipRadius)) {
+            sweep.clanked = true;
+            EmitSfx(SfxId::Clank);
+            FxClank(tipX, tipY, fxf, fyf);
+        }
     }
 }
 
@@ -212,6 +258,10 @@ void World::UpdateProjectiles() {
                         continue;
                     }
                     if (Distance(proj.x, proj.y, enemy.x, enemy.y) <= proj.radius + enemy.radius) {
+                        // 스윙과 함께 나간 검기에 맞은 적은 같은 스윙의 근접 스윕에 다시 맞지 않는다
+                        if (proj.ignorePlayerAttackId != 0) {
+                            enemy.lastHitAttackId = proj.ignorePlayerAttackId;
+                        }
                         DamageEnemy(enemy, proj.damage, proj.vx, proj.vy, data_.combat.swordKnockbackSpeed, data_.combat.swordHitstopTicks);
                         if (proj.reflected && enemy.isBoss && !enemy.dead) {
                             enemy.stunTicks = std::max(enemy.stunTicks, data_.combat.parryStunTicks);

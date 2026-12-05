@@ -223,6 +223,20 @@ std::vector<float> SynthSfxSamples(SfxId sfx) {
             ApplyEdgeFade(out);
             return out;
         }
+        case SfxId::Clank: {
+            // 짧고 높은 금속 튕김: 하강하는 가는 펄스 두 개를 겹치고 앞머리에 잡음을 섞는다
+            std::vector<float> high = SynthSweep(0.07f, 2600.0f, 1900.0f, 0.125f, true, 2.2f);
+            std::vector<float> low = SynthSweep(0.07f, 1750.0f, 1400.0f, 0.25f, true, 2.0f);
+            LfsrNoise noise;
+            for (size_t i = 0; i < high.size(); ++i) {
+                float t = static_cast<float>(i) / static_cast<float>(high.size());
+                float l = i < low.size() ? low[i] : 0.0f;
+                float burst = t < 0.2f ? noise.Next() * (0.2f - t) * 2.0f : 0.0f;
+                high[i] = high[i] * 0.5f + l * 0.35f + burst * 0.3f;
+            }
+            ApplyEdgeFade(high);
+            return high;
+        }
     }
     return {};
 }

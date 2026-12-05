@@ -722,6 +722,7 @@ bool ParseCombatJson(std::string_view json, CombatConfig& out, std::string& erro
                 if (!parseObject([&](const std::string& k) {
                         if (k == "cooldownTicks") return p.ParseInt(cfg.attackCooldownTicks, error);
                         if (k == "visualTicks") return p.ParseInt(cfg.attackVisualTicks, error);
+                        if (k == "sweepTicks") return p.ParseInt(cfg.attackSweepTicks, error);
                         if (k == "arcCos") return p.ParseFloat(cfg.attackArcCos, error);
                         if (k == "beamSpeed") return p.ParseFloat(cfg.beamSpeed, error);
                         if (k == "beamMaxDistance") return p.ParseFloat(cfg.beamMaxDistance, error);
@@ -888,7 +889,7 @@ GameData GameData::BuiltinDefaults() {
         {"FlameWave", "Flame Wave", "SkillFlameWave", 90},
     };
     d.weapons = {
-        {"Sword", "Iron Sword", "PlayerSword", 24},
+        {"Sword", "Iron Sword", "PlayerSword", 16},
         {"Spear", "Iron Spear", "PlayerSpear", 18},
         {"Bow", "Hunter Bow", "PlayerBow", 22},
     };

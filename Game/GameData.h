@@ -101,8 +101,9 @@ struct CombatConfig {
     std::string defaultWeapon = "Sword";
 
     // attack
-    int attackCooldownTicks = 24;
+    int attackCooldownTicks = 16;
     int attackVisualTicks = 10;
+    int attackSweepTicks = 6;
     float attackArcCos = 0.38268343f;
     float beamSpeed = 11.5f;
     float beamMaxDistance = 4.5f;

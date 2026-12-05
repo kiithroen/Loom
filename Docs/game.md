@@ -14,7 +14,7 @@ Loom과 `loom_runtime` + `game_framework` 위에서 만드는 고전 판타지 �
 ## 핵심 조작 및 전투 규칙
 
 - **이동**: 8방향 이동, 4방향 바라보기 스냅
-- **A (`Action`)**: 근접 검 베기(전방 부채꼴 판정·넉백), 최대 체력 시 짧은 검기 발사, 패링 카운터 버프 활성 시 근접 피해 +1 및 강화 검기 발사, 보물 방 받침대 근처에서 유물 획득
+- **A (`Action`)**: 근접 검 베기(전방 사각형 판정을 짧은 스윕 동안 유지·넉백, 칼끝이 벽·기둥에 닿으면 튕김), 최대 체력 시 짧은 검기 발사, 패링 카운터 버프 활성 시 근접 피해 +1 및 강화 검기 발사, 보물 방 받침대 근처에서 유물 획득
 - **B (`Secondary`)**: 누르고 있으면 느리게 이동하며 정면 방패 가드(가드 스태미나 소모, 0이 되면 가드 브레이크). 누르는 첫 순간 짧은 저스트 패링 창이 열리며, 투사체 반사 또는 근접 적 경직과 히트스톱·카운터 버프를 유발한다. 연속 입력 시 패링 창이 줄어들고, 패링 성공 또는 일정 대기 후 복구된다
 - **C (`Roll`)**: 구르기(초반 무적 구간에는 투사체·가시를 통과하고, 후반 후딜 뒤 쿨타임이 돈다. 길이는 `Data/combat.json` 의 `roll.*`). 패링 불가(`Unparryable`) 공격 회피에 사용한다
 - **S (`Skill`)**: 장착된 액티브 스킬 발동(E/V 키, 쿨타임 기반). `Data/skills.json` 및 `Skill*.loom`으로 정의한다
@@ -65,7 +65,7 @@ Loom과 `loom_runtime` + `game_framework` 위에서 만드는 고전 판타지 �
 
 - **전투 수치의 원본**: 전투 밸런스 수치는 `Data/combat.json`(`GameData::combat`)이 단일 원본이고 C++ 은 `data_.combat` 만 읽는다. 데이터를 읽지 않은 헤드리스 월드는 같은 값을 담은 `CombatConfig` 기본값을 쓴다. 아래 괄호 안 이름은 `combat.json` 의 `섹션.키` 다
 - **플레이어 입력 처리**: `Player.loom` 스크립트 바로 아래의 `on Roll`·`on GuardDown` 이 기본 처리다(구를 수 있으면 바로 구르고, 휘두르기 후반이면 가드로 취소하고, 아니면 입력 버퍼에 남긴다). 상태는 다르게 처리할 때만 같은 이벤트를 덮어쓰고(`Idle`·후딜 상태의 즉시 가드, `Roll` 중 버퍼링), 무기 스크립트는 휘두르기 상태에 입력 핸들러를 따로 두지 않는다. 공격 쿨타임은 `WeaponCooldownTicks()` 로 `weapons.json` 에서 읽는다
-- **근접 베기 및 풀피 검기**: `facing` 기준 전방 사각형 히트박스(`PlayerMeleeBox`, 플레이어 무기 스크립트 `PlayerSword.loom` 3타 콤보·`PlayerSpear.loom`·원거리 `PlayerBow.loom` 등 `Player.loom`을 상속해 `Data/weapons.json`으로 정의; 시작 방 거치대 맞교환 및 1·2층 보스 처치 시 무기 받침대 획득) 범위의 적에게 피해와 넉백(`knockback.swordSpeed`)을 준다. 공격 시 `StandardMode.loom`의 `on PlayerAttack`에서 풀피 또는 패링 카운터 조건을 확인해 넓은 소닉붐 형태의 검기(`FireSwordBeam`)를 발사하며, `attackSerial` 로 같은 스윙에 이미 맞은 적을 검기가 다시 맞추지 않는다
+- **근접 베기 및 풀피 검기**: `facing` 기준 전방 사각형 히트박스(`PlayerMeleeBox`. 연 틱부터 `attack.sweepTicks` 틱 동안 히트스톱이 아닌 틱마다 현재 위치에서 같은 상자를 다시 보고, 같은 스윙(`attackSerial`)에 이미 맞은 적은 건너뛴다. 칼끝이 벽·기둥·잠긴 문에 닿으면 스윙마다 한 번 `Clank` 효과음과 불꽃을 낸다. 구르기·가드로 공격을 끊으면 스윕도 끝난다. 플레이어 무기 스크립트 `PlayerSword.loom` 3타 콤보·`PlayerSpear.loom`·원거리 `PlayerBow.loom` 등 `Player.loom`을 상속해 `Data/weapons.json`으로 정의; 시작 방 거치대 맞교환 및 1·2층 보스 처치 시 무기 받침대 획득) 범위의 적에게 피해와 넉백(`knockback.swordSpeed`)을 준다. 공격 시 `StandardMode.loom`의 `on PlayerAttack`에서 풀피 또는 패링 카운터 조건을 확인해 넓은 소닉붐 형태의 검기(`FireSwordBeam`)를 발사하며, `attackSerial` 로 같은 스윙의 근접 스윕과 검기가 한 적을 두 번 맞히지 않는다
 - **가드 유지 및 저스트 패링**: B 를 누른 첫 틱에 `ParryWindowForDecay(parryDecayCount)` 틱 길이의 패링 창이 열리고, 연속 입력 시 `guard.parryDecayStepTicks` 씩 `guard.minParryWindowTicks` 까지 줄어든다. 패링에 성공하거나 `guard.parryRecoveryTicks` 동안 재입력 없이 대기하면 기본 창으로 복구된다. 패링 창 뒤 B 를 유지하면 이동 속도가 `guard.moveSpeedScale` 배가 되고 바라보기가 고정되며, 정면(`guard.frontDotMin`) 피격을 피해 없이 막고 플레이어가 밀려난다
 - **패링 리턴 및 투사체 반사**: 근접 공격 패링 시 적에게 넉백·경직(`stunTicks`)과 `Parried` 이벤트를 보내며, 적 투사체 패링 시 진영(`ProjectileFaction::Player`)과 방향을 반전하고 속도(`knockback.reflectedProjectileSpeedScale` 배)·피해(`knockback.reflectedProjectileDamageBonus` 가산)를 높여 되돌린다. 투사체는 벽·기둥·문 타일에 닿으면 소멸한다
 - **적 피격 이벤트**: 체력이 남는 피격은 `Hit(damage)`, 체력을 0 으로 만드는 피격은 `Died` 하나만 보낸다. 적 스크립트는 `on Died` 에서 사망 상태로 가고 `on Hit` 은 경직만 다룬다. `Hit` 을 받지 않는 스크립트(보스)는 일반 피격에 패턴이 끊기지 않는다

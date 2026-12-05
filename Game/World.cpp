@@ -1361,6 +1361,9 @@ void World::Step(const Input& input) {
         StepPlayerLegacy(activeInput, attackPressed, guardRisingEdge, rollPressed, skillPressed, mx, my, len);
     }
 
+    // 근접 스윕 판정은 이동(전진 스텝)을 반영한 위치에서 본다
+    StepPlayerMeleeSweep();
+
     // 2. 열린 문 진입 시 슬라이드 방 전환 시작
     TryStartRoomTransition();
     if (transition_.active) {
@@ -1696,6 +1699,7 @@ void World::StepPlayerLegacy(const Input& activeInput, bool attackPressed, bool 
         rollBufferTicks_ = 0;
         player_.attack.visualTicks = 0;
         player_.attack.lungeTicks = 0;
+        player_.sweep.ticks = 0;
         float rdx = mx;
         float rdy = my;
         if (len > 1e-4f) {
@@ -1736,6 +1740,7 @@ void World::StepPlayerLegacy(const Input& activeInput, bool attackPressed, bool 
             guardBufferTicks_ = 0;
             player_.attack.visualTicks = 0;
             player_.attack.lungeTicks = 0;
+            player_.sweep.ticks = 0;
             player_.guard.parryTicks =
                 ParryWindowForDecay(player_.guard.parryDecayCount, data_.combat) + player_.guard.parryWindowBonusTicks;
             player_.guard.parryDecayCount = std::min(player_.guard.parryDecayCount + 1, kMaxParryDecayCount);

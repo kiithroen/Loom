@@ -80,6 +80,7 @@ enum class SfxId : uint8_t {
     GuardBreak,
     WallSlam,
     PillarCrash,
+    Clank,
 };
 
 // 연속 가드 입력 횟수(decayCount)만큼 줄어든 패링 창 길이. 하한은 minParryWindowTicks
@@ -220,6 +221,19 @@ struct Actor {
     bool IsRollInvuln() const { return roll.ticks > (roll.durationTicks - roll.iFrameTicks); }
 };
 
+// 플레이어 근접 판정의 지속 구간. PlayerMeleeBox 가 열고, 남은 틱 동안 현재 위치에서 같은 상자를 매 틱 다시 본다.
+// 같은 스윙(attack.serial)에 이미 맞은 적은 건너뛴다
+struct MeleeSweep {
+    int ticks = 0;
+    int64_t startTick = -1;  // 연 틱. 그 틱에는 다시 보지 않는다
+    float forwardOffset = 0.0f;
+    float range = 0.0f;
+    float halfWidth = 0.0f;
+    int damageBonus = 0;
+    float knockbackScale = 1.0f;
+    bool clanked = false;  // 이번 스윙에서 칼끝이 벽·기둥에 이미 튕겼는지
+};
+
 struct Player : Actor {
     Player() {
         faction = Faction::Player;
@@ -233,6 +247,7 @@ struct Player : Actor {
     }
 
     float attackRange = 1.6f;
+    MeleeSweep sweep;
     bool prevGuardInput = false;
     int parryCounterTicks = 0;
     bool lastAttackWasCounter = false;
@@ -548,8 +563,12 @@ private:
     void StartTransition(Direction dir, float toX, float toY);
     void EnsurePlayerOutsideWalls();
     void PerformPlayerAttack();
+    // 근접 판정을 연다. 연 틱에 한 번 보고, 남은 combat.attackSweepTicks - 1 틱은 StepPlayerMeleeSweep 이 본다
     void PlayerMeleeBox(float forwardOffset, float range, float halfWidth, int damageBonus, float knockbackScale,
                         int lungeTicks, float lungeSpeed);
+    // 플레이어 현재 위치·바라보기로 스윕 상자를 만들어 아직 맞지 않은 적을 때리고, 칼끝이 벽·기둥에 닿으면 한 번 튕긴다
+    void EvaluatePlayerMeleeSweep();
+    void StepPlayerMeleeSweep();
     void FirePlayerSwordBeam(bool empowered);
     void UpdateProjectiles();
     void DamageEnemy(Enemy& enemy, int damage, float knockDirX, float knockDirY, float knockSpeed, int hitstopTicks);

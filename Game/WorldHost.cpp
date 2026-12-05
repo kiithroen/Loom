@@ -875,6 +875,9 @@ void World::RegisterHost() {
         }
         actor->attack.visualTicks = 0;
         actor->attack.lungeTicks = 0;
+        if (actor == &player_) {
+            player_.sweep.ticks = 0;
+        }
         actor->guard.parryTicks =
             ParryWindowForDecay(actor->guard.parryDecayCount, data_.combat) + actor->guard.parryWindowBonusTicks;
         actor->guard.parryDecayCount = std::min(actor->guard.parryDecayCount + 1, kMaxParryDecayCount);
@@ -919,6 +922,9 @@ void World::RegisterHost() {
         }
         actor->attack.visualTicks = 0;
         actor->attack.lungeTicks = 0;
+        if (actor == &player_) {
+            player_.sweep.ticks = 0;
+        }
         float mx = actor->faction == Faction::Player ? currentInput_.moveX : actor->move.chaseVx;
         float my = actor->faction == Faction::Player ? currentInput_.moveY : actor->move.chaseVy;
         float len = std::sqrt(mx * mx + my * my);
