@@ -89,9 +89,12 @@ bool IsStatementStart(TokenKind kind) {
         case TokenKind::KwUpdate:
         case TokenKind::KwOn:
         case TokenKind::KwIgnore:
+        case TokenKind::KwConst:
+        case TokenKind::KwEnum:
         case TokenKind::KwIf:
         case TokenKind::KwWhile:
         case TokenKind::KwFor:
+        case TokenKind::KwSwitch:
         case TokenKind::KwBreak:
         case TokenKind::KwContinue: return true;
         default: return false;
@@ -255,6 +258,11 @@ StmtPtr Parser::Recover(StmtPtr (Parser::*parse)()) {
 // 문장은 첫 토큰으로 갈래를 정한다(재귀 하강). 키워드가 아니면 식으로 시작하는 문장이다
 StmtPtr Parser::ParseStatement() {
     bool topLevel = std::exchange(atTopLevel_, false);  // 이 문장 안의 문장들은 맨 바깥이 아니다
+    DepthGuard depth(*this);
+    if (!depth.ok) {
+        Fail(Peek(), std::format("문장과 식이 너무 깊게 겹쳤다({}단을 넘는다)", kMaxParseDepth));
+        return nullptr;
+    }
     switch (Peek().kind) {
         case TokenKind::LeftBrace: return ParseBlock();
         case TokenKind::KwInt:
@@ -892,6 +900,11 @@ void Parser::RequireAssignable(const Expr& target) {
 // Pratt 파서의 심장. 앞에 오는 것(전위)을 하나 읽고, 뒤에 오는 연산자가 minPrecedence 보다
 // 단단히 붙는 동안 그 연산자로 왼쪽 식을 키워 나간다
 ExprPtr Parser::ParseExpr(int minPrecedence) {
+    DepthGuard depth(*this);
+    if (!depth.ok) {
+        Fail(Peek(), std::format("문장과 식이 너무 깊게 겹쳤다({}단을 넘는다)", kMaxParseDepth));
+        return nullptr;
+    }
     ExprPtr left = ParsePrefix();
     if (failed_ || !left) {
         return nullptr;

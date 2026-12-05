@@ -65,7 +65,8 @@ UNDEFER k      블록 끝. 이 블록에서 건 k 개를 안쪽 것부터 풀며
 - 본문을 컴파일하는 동안 `noSuspend_`·`noGo_` 를 `"defer"` 로, `noReturn_` 을 켜 둔다. 바깥 변수에 대입하면 "defer 밖의 변수는 읽기만 한다" 다
 - 문장 목록(`CompileStatements`)은 들어갈 때 건 defer 수(`deferDepth_`)를 적어 두고, 끝에서 늘어난 만큼 `UNDEFER` 를 낸다. 핸들러 본문은 끝의 `JOIN` 뒤에 낸다.
   그래서 본문의 defer 는 트랙 블록이 모두 끝난 뒤에 돈다
-- **`break`·`continue` 는 빠져나가는 만큼 `UNDEFER` 를 낸다.** 고리마다 열 때의 수를 적어 두고(`Loop::deferDepth`) 차이만큼 낸다. `UNWATCH` 보다 먼저다
+- **`break`·`continue` 는 빠져나가는 만큼 `UNDEFER` 를 낸다.** 고리마다 열 때의 수를 적어 두고(`Loop::deferDepth`) 차이만큼 낸다.
+  사이에 watch 몸통이 있으면 안쪽부터 그 watch 안에서 건 것을 풀고(`UNDEFER`) 그 watch 를 푼다(`UNWATCH`). watch 몸통마다 들어갈 때의 수를 적어 둔다(`watchDeferMarks_`, `EmitLeave`)
 - **`return` 은 VM 이 돌린다.** 블록 안의 `return` 은 블록 끝의 `UNDEFER` 에 닿지 않기 때문이다
 - `UNDEFER` 의 수는 8비트라 255 개를 넘으면 나눠 낸다. 받을 지역 변수가 255 개를 넘으면 오류다
 

@@ -56,7 +56,9 @@ JMP 끝         (else 가 있을 때만)
 - 조건을 몸통과 같은 함수 안에 두지 않은 까닭: 조건은 몸통이 다른 함수 안에서 멈춰 있을 때도 돌아야 한다. 그때 건 함수의 레지스터 위에는
   불린 함수의 창이 겹쳐 있어서, 조건의 임시값을 거기 쓰면 그 창이 망가진다. 따로 된 트랙에서 돌리면 그런 일이 없다
 - 조건 함수를 컴파일하는 동안 `noSuspend_`·`noGo_` 를 `"watch"` 로 둔다. 멈추는 것·`go` 하는 것을 부르면 "watch 에서는 …" 오류다
-- **`break`·`continue` 가 몸통을 빠져나가면 그만큼 `UNWATCH` 를 낸다.** 고리마다 열 때의 watch 깊이를 적어 두고(`Loop::watchDepth`) 차이만큼 낸다
+- **`break`·`continue` 가 몸통을 빠져나가면 그만큼 `UNWATCH` 를 낸다.** 고리마다 열 때의 watch 깊이를 적어 두고(`Loop::watchDepth`) 차이만큼 낸다.
+  각 `UNWATCH` 앞에서 그 몸통에서 건 defer 를 먼저 푼다([`defer.md`](defer.md))
+- 한 함수 안에서 겹칠 수 있는 watch 몸통은 `kMaxWatchNesting`([`Opcode.h`](../Include/Loom/Opcode.h))단이다. 역직렬화 검증도 같은 상한을 지킨다
 - **`UNWATCH` 는 이 함수에서 건 watch 만 푼다.** 걸린 것이 없거나 맨 위가 부른 쪽의 것이면 아무것도 하지 않는다(조작된 바이트코드 대비)
 - **`return` 은 VM 이 푼다.** 함수가 돌아올 때 그 함수에서 건 watch 를 함께 버린다
 - 모든 경로에서 값을 돌려주는지 볼 때 watch 는 `if` 와 같다. 몸통은 끊길 수 있으니 `else` 도 돌려줘야 한다
@@ -109,6 +111,7 @@ struct Watch {
 | watch 에서는 멈출 수 있는 함수를 부를 수 없다: F → wait | 조건이 멈출 수 있는 함수를 부를 때. 멈추는 호스트 함수, 조건 안의 `wait … until` 도 막는다 |
 | watch 에서는 go 할 수 있는 함수를 부를 수 없다: F → go | 조건이 `go` 할 수 있는 함수를 부를 때 |
 | 모든 경로에서 값을 돌려줘야 한다 | 함수가 watch 몸통에서만 돌려줄 때(else 가 없거나 else 가 안 돌려줄 때) |
+| watch 가 너무 깊게 겹쳤다(N단을 넘는다) | 한 함수 안에서 watch 몸통이 `kMaxWatchNesting` 단을 넘게 겹칠 때 |
 | (런타임) 조건의 오류 | 조건을 볼 때 난 오류. 그 트랙이 오류로 멈춘다 |
 | (런타임) defer·watch 조건이 너무 깊게 겹쳤다(N단을 넘는다) | 조건 안에서 또 watch 조건·defer 가 겹쳐 도는 깊이가 `kMaxNestedTracks` 를 넘을 때([`defer.md`](defer.md)) |
 

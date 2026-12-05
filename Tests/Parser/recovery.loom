@@ -1,0 +1,8 @@
+// ';' 를 빠뜨린 문장 다음 줄의 switch·const·enum 은 복구가 건너뛰지 않는다
+int a = 1
+switch (a) { case 1: ok1; }
+int b = 2
+const int C = 3;
+int c = 3
+enum E { X }
+ok2;

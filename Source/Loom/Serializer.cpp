@@ -554,7 +554,8 @@ std::optional<std::string> ValidateFunction(const Proto& fn, const Module& m) {
                 break;
         }
     }
-    if (codeSize == 0 || GetOp(fn.code.back()) != Op::Return) {
+    // 마지막 워드가 CALLHOSTV 의 인자 수면 그 값이 RETURN 처럼 보여도 명령이 아니다
+    if (codeSize == 0 || dataWord[static_cast<size_t>(codeSize - 1)] || GetOp(fn.code.back()) != Op::Return) {
         return std::format("{} 함수가 RETURN 으로 끝나지 않는다", fn.name);
     }
 
@@ -568,6 +569,9 @@ std::optional<std::string> ValidateFunction(const Proto& fn, const Module& m) {
     std::vector<std::optional<FlowState>> visited(static_cast<size_t>(codeSize));
     std::vector<int> worklist;
     auto pushState = [&](int nextPc, const FlowState& st) -> std::optional<std::string> {
+        if (nextPc < 0 || nextPc >= codeSize || dataWord[static_cast<size_t>(nextPc)]) {
+            return bad(nextPc, "흐름이 명령 밖으로 나간다");
+        }
         if (!visited[static_cast<size_t>(nextPc)]) {
             visited[static_cast<size_t>(nextPc)] = st;
             worklist.push_back(nextPc);
@@ -600,6 +604,9 @@ std::optional<std::string> ValidateFunction(const Proto& fn, const Module& m) {
                 break;
             }
             case Op::Watch: {
+                if (st.watchDefers.size() >= static_cast<size_t>(kMaxWatchNesting)) {
+                    return bad(pc, "watch 가 너무 깊게 겹쳤다");
+                }
                 int cutPc = (pc + 1) + 1 + GetSBx(fn.code[static_cast<size_t>(pc + 1)]);
                 if (auto err = pushState(cutPc, st)) return err;
                 st.watchDefers.push_back(st.defers);
@@ -787,6 +794,10 @@ std::optional<std::string> ValidateModule(const Module& m) {
                 return error;
             }
         }
+        // 모든 상태에 붙는 칸은 update·on 만 가진다. 스케줄러는 그 enter·exit 를 돌리지 않는다
+        if (script.any.enter != -1 || script.any.exit != -1) {
+            return std::format("{} 스크립트의 모든 상태에 붙는 칸이 enter·exit 를 가진다", script.name);
+        }
         if (auto error = ValidateState(script.any, s, m, false)) {
             return error;
         }
@@ -940,14 +951,19 @@ DeserializeResult DeserializeModule(std::span<const uint8_t> bytes, StringPool& 
     if (!r.ReadCount(strCount, kMinString)) {
         return fail("문자열 테이블을 읽을 수 없다");
     }
+    // 읽는 동안은 테이블 순번(1 부터)을 임시 StringId 로 쓰고, 검증을 통과한 뒤에야 풀에 인터닝해 바꿔 끼운다.
+    // 거부한 입력의 문자열이 영구 문자열로 풀에 남지 않는다
+    std::vector<std::string> texts;
     std::vector<StringId> stringTable;
+    texts.reserve(strCount);
     stringTable.reserve(strCount);
     for (uint32_t i = 0; i < strCount; i++) {
         std::string text;
         if (!r.ReadString(text)) {
             return fail("문자열 테이블이 손상되었다");
         }
-        stringTable.push_back(strings.Intern(text));
+        texts.push_back(std::move(text));
+        stringTable.push_back(StringId{i + 1});
     }
 
     auto mod = std::make_unique<Module>();
@@ -1128,6 +1144,32 @@ DeserializeResult DeserializeModule(std::span<const uint8_t> bytes, StringPool& 
     }
     if (std::optional<std::string> error = ValidateModule(*mod)) {
         return fail(std::move(*error));
+    }
+    // 문자열 값은 상수, 필드 초기값, 상수 배열 원소에만 있다(SerializeModule 이 모으는 곳과 같다)
+    std::vector<StringId> interned;
+    interned.reserve(texts.size());
+    for (const std::string& text : texts) {
+        interned.push_back(strings.Intern(text));
+    }
+    auto remap = [&interned](Value& v) {
+        if (v.type == ValueType::String) {
+            v.stringId = interned[v.stringId.index - 1];
+        }
+    };
+    for (auto& fn : mod->functions) {
+        for (Value& constant : fn->constants) {
+            remap(constant);
+        }
+    }
+    for (ScriptInfo& script : mod->scripts) {
+        for (FieldInfo& field : script.fields) {
+            remap(field.initial);
+        }
+    }
+    for (ConstArray& array : mod->arrays) {
+        for (Value& element : array.elements) {
+            remap(element);
+        }
     }
     return {std::move(mod), {}};
 }

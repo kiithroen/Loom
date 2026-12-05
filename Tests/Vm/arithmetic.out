@@ -25,3 +25,6 @@ bool true
 bool true
 bool true
 int 3
+---
+float inf
+float -inf

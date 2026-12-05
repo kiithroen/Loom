@@ -98,6 +98,8 @@ enum class Op : uint8_t {
 };
 
 constexpr int kMaxRegisters = 256;
+// 함수 하나 안에서 겹칠 수 있는 watch 몸통 수. 컴파일러와 역직렬화 검증이 함께 지킨다(검증의 흐름 분석이 명령마다 이만큼의 표시를 든다)
+constexpr int kMaxWatchNesting = 64;
 constexpr int kMaxConstants = 65536;
 constexpr int kMaxHostFunctions = 65536;
 constexpr int kJumpBias = 32767;  // sBx 는 -32767 ~ 32768

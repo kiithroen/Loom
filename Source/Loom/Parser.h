@@ -30,8 +30,21 @@ private:
     size_t current_ = 0;
     bool atTopLevel_ = false;  // 지금 읽기 시작하는 문장이 맨 바깥 문장인가. 함수 선언은 맨 바깥에만 온다
     bool failed_ = false;
+    int depth_ = 0;  // 지금 겹쳐 읽는 문장·식의 수(ParseStatement·ParseExpr 재귀)
     std::string file_;
     std::vector<Diagnostic> diagnostics_;
+
+    // 문장·식이 겹칠 수 있는 깊이. 문장은 ParseStatement, 식은 ParseExpr 를 거쳐서만 재귀하므로 둘에서 센다.
+    // 넘으면 오류로 멈춘다. 깊은 입력이 파서와 AST 를 재귀로 도는 뒤 단계의 C++ 호출 스택을 넘기지 않게 한다
+    static constexpr int kMaxParseDepth = 200;
+    struct DepthGuard {
+        Parser& parser;
+        bool ok;
+        explicit DepthGuard(Parser& p) : parser(p), ok(++p.depth_ <= kMaxParseDepth) {}
+        ~DepthGuard() { parser.depth_--; }
+        DepthGuard(const DepthGuard&) = delete;
+        DepthGuard& operator=(const DepthGuard&) = delete;
+    };
 
     const Token& Peek() const { return tokens_[current_]; }
     const Token& Peek(size_t offset) const {

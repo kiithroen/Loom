@@ -4947,6 +4947,17 @@ script Bot {
             !expectRejected("없는 처음 상태", [](loom::Module& m) { m.scripts[0].initial = 7; })) {
             return false;
         }
+        // 거부한 입력의 문자열은 풀에 남지 않는다
+        {
+            loom::DeserializeResult copy = loom::DeserializeModule(bytes, runtimeStrings);
+            copy.module->scripts[0].initial = 7;
+            std::vector<uint8_t> broken = loom::SerializeModule(*copy.module, runtimeStrings);
+            loom::StringPool fresh;
+            if (loom::DeserializeModule(broken, fresh).Ok() || fresh.TotalCount() != 0) {
+                reason = std::format("거부한 바이트코드의 문자열이 풀에 남았다: {}개", fresh.TotalCount());
+                return false;
+            }
+        }
         // CALLHOST 의 인자 레지스터 범위는 호스트를 알아야 볼 수 있어 CheckHost 가 막는다
         {
             loom::DeserializeResult copy = loom::DeserializeModule(bytes, runtimeStrings);
@@ -5242,6 +5253,44 @@ Record(ToString(Twice(2)));
                                }
                            }
                        });
+        expectRejected("CALLHOSTV 인자 수 워드로 끝나는 함수", "RETURN 으로 끝나지 않는다", [&](loom::Module& c) {
+            // 인자 수 워드의 값이 RETURN 명령과 같아도 명령으로 보지 않는다
+            loom::Proto& fn = *c.functions[twice];
+            loom::SourcePos pos = fn.positions[0];
+            fn.code = {EncodeABx(Op::CallHostV, 0, 0), EncodeABC(Op::Return, 0, 0, 0)};
+            fn.positions.assign(fn.code.size(), pos);
+            fn.maxRegisters = loom::kMaxRegisters - 1;
+        });
+        expectRejected("enter 를 가진 모든 상태 칸", "모든 상태에 붙는 칸이 enter·exit 를 가진다",
+                       [&](loom::Module& c) { c.scripts[bot].any.enter = doneEnter; });
+        // watch 를 depth 단 겹친 함수: 바깥 watch 부터 WATCH·JMP 를 놓고, 안쪽부터 UNWATCH 한다. 끊기면 자기 UNWATCH 뒤로 간다
+        auto nestWatches = [&](loom::Module& c, int depth) {
+            loom::Instruction watch = findOp(*c.functions[0], Op::Watch);
+            loom::Proto& fn = *c.functions[twice];
+            loom::SourcePos pos = fn.positions[0];
+            fn.code.clear();
+            for (int k = 0; k < depth; k++) {
+                int jmpPc = 2 * k + 1;
+                int cutPc = 2 * depth + (depth - k);
+                fn.code.push_back(watch);
+                fn.code.push_back(loom::EncodeAsBx(Op::Jmp, 0, cutPc - (jmpPc + 1)));
+            }
+            for (int k = 0; k < depth; k++) {
+                fn.code.push_back(EncodeABC(Op::Unwatch, 0, 0, 0));
+            }
+            fn.code.push_back(EncodeABC(Op::Return, 0, 0, 0));
+            fn.positions.assign(fn.code.size(), pos);
+        };
+        {
+            loom::DeserializeResult copy = loom::DeserializeModule(bytes, strings);
+            nestWatches(*copy.module, loom::kMaxWatchNesting);
+            loom::DeserializeResult result = loom::DeserializeModule(loom::SerializeModule(*copy.module, strings), strings);
+            if (!result.Ok()) {
+                misses.push_back("상한만큼 겹친 watch: 거부했다(" + result.error + ")");
+            }
+        }
+        expectRejected("상한을 넘게 겹친 watch", "watch 가 너무 깊게 겹쳤다",
+                       [&](loom::Module& c) { nestWatches(c, loom::kMaxWatchNesting + 1); });
         expectRejected("갈림길 watch·defer 불일치", "갈림길에서 watch·defer 수가 맞지 않는다", [&](loom::Module& c) {
             loom::Proto& fn = *c.functions[twice];
             loom::SourcePos pos = fn.positions[0];
@@ -6371,6 +6420,8 @@ bool RunGamePlayerScriptTest(std::string& reason) {
 
 int main(int argc, char** argv) {
     DisableCrashDialogs();
+    // 테스트가 도중에 죽어도 어디까지 돌았는지 보이게 출력을 버퍼에 모으지 않는다
+    std::setvbuf(stdout, nullptr, _IONBF, 0);
     try {
         return Run(argc, argv);
     } catch (const std::exception& e) {

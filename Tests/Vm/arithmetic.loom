@@ -32,3 +32,9 @@ print(n < f);
 print(f <= 4.5);
 print(n == 3.0);
 print(n);
+---
+// 0.0 과 -0.0 은 다른 상수다. 상수를 접어도 부호가 남는다
+float z = 0.0;
+float n = -0.0;
+print(1 / z);
+print(1 / n);

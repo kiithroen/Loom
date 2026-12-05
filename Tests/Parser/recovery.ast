@@ -1,0 +1,9 @@
+오류 3:1 ';' 가 와야 하는데 'switch' 가 왔다
+(switch a
+  (case 1
+    ok1))
+오류 5:1 ';' 가 와야 하는데 'const' 가 왔다
+(const int C 3)
+오류 7:1 ';' 가 와야 하는데 'enum' 가 왔다
+(enum E (X))
+ok2

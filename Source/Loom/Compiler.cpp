@@ -3,7 +3,9 @@
 #include "Loom/CompilerInternal.h"
 
 #include <algorithm>
+#include <bit>
 #include <cmath>
+#include <cstring>
 #include <deque>
 #include <format>
 #include <optional>
@@ -1029,6 +1031,7 @@ private:
     std::string_view noGo_;               // go 할 수 없는 자리(exit 핸들러, watch 조건)면 그 이름
     int watchDepth_ = 0;                  // 지금 자리를 둘러싼 watch 몸통의 수. break·continue 가 빠져나가며 풀 수를 센다
     int deferDepth_ = 0;                  // 지금 자리까지 건 defer 의 수(둘러싼 블록들의 것). 블록 끝·break·continue 가 풀 수를 센다
+    std::vector<int> watchDeferMarks_;    // 둘러싼 watch 몸통마다 들어갈 때의 deferDepth_(바깥 것이 앞). 크기가 watchDepth_ 다
     bool inBlockList_ = false;            // 블록의 문장 목록에 바로 놓인 문장을 컴파일하는 중이다. defer 는 여기에만 온다
     std::string_view readOnlyOwner_ = "track 블록";  // 읽기 전용 바깥 변수에 넣으려 할 때 오류에 쓸 이름
     bool noReturn_ = false;               // return 을 쓸 수 없는 본문(defer)
@@ -1185,7 +1188,9 @@ private:
     // 레지스터는 스택처럼 준다. 맨 위 하나를 주고, 다 쓰면 잡기 전 높이로 되돌린다(Release)
     int Allocate(const Token& at) {
         if (freeRegister_ >= kMaxRegisters) {
+            // 이 컴파일은 실패로 끝나 모듈을 내지 않는다. 8비트 칸에 넘치는 번호를 담지 않게 마지막 레지스터를 준다
             Fail(at, "레지스터가 모자란다(256개를 넘는다)");
+            return kMaxRegisters - 1;
         }
         int reg = freeRegister_++;
         proto_->maxRegisters = std::max(proto_->maxRegisters, freeRegister_);
@@ -1196,11 +1201,27 @@ private:
 
     // ---- 상수와 명령 -------------------------------------------------------------------------------------------
 
+    // 상수 풀에서 같은 상수인가. 실수 성분은 비트로 견준다(0.0 과 -0.0 은 == 로는 같지만 1 / x 의 부호가 다르다)
+    static bool SameConstant(const Value& a, const Value& b) {
+        if (a.type != b.type) {
+            return false;
+        }
+        switch (a.type) {
+            case ValueType::Float: return std::bit_cast<uint64_t>(a.number) == std::bit_cast<uint64_t>(b.number);
+            case ValueType::Vec2: return std::memcmp(&a.vec2, &b.vec2, sizeof(a.vec2)) == 0;
+            case ValueType::Vec3: return std::memcmp(&a.vec3, &b.vec3, sizeof(a.vec3)) == 0;
+            case ValueType::Vec4: return std::memcmp(&a.vec4, &b.vec4, sizeof(a.vec4)) == 0;
+            case ValueType::Quat: return std::memcmp(&a.quat, &b.quat, sizeof(a.quat)) == 0;
+            case ValueType::Color: return std::memcmp(&a.color, &b.color, sizeof(a.color)) == 0;
+            default: return ValuesEqual(a, b);
+        }
+    }
+
     // 같은 상수는 한 번만 넣는다. 종류도 같아야 한다(정수 1 과 실수 1.0 은 다른 상수)
     int Constant(const Value& value, const Token& at) {
         std::vector<Value>& constants = proto_->constants;
         for (size_t i = 0; i < constants.size(); i++) {
-            if (constants[i].type == value.type && ValuesEqual(constants[i], value)) {
+            if (SameConstant(constants[i], value)) {
                 return static_cast<int>(i);
             }
         }
@@ -1622,6 +1643,19 @@ private:
         }
     }
 
+    // break·continue 가 고리 밖으로 나가며 그 사이에 건 것을 안쪽 것부터 푼다. watch 몸통마다 그 안에서 건 defer 를 먼저 풀고(UNDEFER)
+    // 그 watch 를 푼다(UNWATCH). 마지막으로 고리와 가장 바깥 watch 사이의 defer 를 푼다. 역직렬화 검증이 이 짝 순서를 요구한다
+    void EmitLeave(const Loop& loop, const Token& at) {
+        int defers = deferDepth_;
+        for (int w = watchDepth_; w > loop.watchDepth; w--) {
+            int mark = watchDeferMarks_[static_cast<size_t>(w - 1)];
+            EmitUndefer(defers - mark, at);
+            Emit(EncodeABC(Op::Unwatch, 0, 0, 0), at);
+            defers = mark;
+        }
+        EmitUndefer(defers - loop.deferDepth, at);
+    }
+
     void JumpStatement(const Stmt& s) {
         bool isBreak = s.kind == StmtKind::Break;
         if (isBreak) {
@@ -1629,19 +1663,13 @@ private:
                 Fail(s.token, "break 는 고리나 switch 안에서만 쓸 수 있다");
                 return;
             }
-            EmitUndefer(deferDepth_ - loops_.back().deferDepth, s.token);
-            for (int w = loops_.back().watchDepth; w < watchDepth_; w++) {
-                Emit(EncodeABC(Op::Unwatch, 0, 0, 0), s.token);
-            }
+            EmitLeave(loops_.back(), s.token);
             loops_.back().breaks.push_back(EmitJump(Op::Jmp, 0, s.token));
             return;
         }
         for (auto it = loops_.rbegin(); it != loops_.rend(); ++it) {
             if (!it->isSwitch) {
-                EmitUndefer(deferDepth_ - it->deferDepth, s.token);
-                for (int w = it->watchDepth; w < watchDepth_; w++) {
-                    Emit(EncodeABC(Op::Unwatch, 0, 0, 0), s.token);
-                }
+                EmitLeave(*it, s.token);
                 it->continues.push_back(EmitJump(Op::Jmp, 0, s.token));
                 return;
             }
@@ -1774,6 +1802,11 @@ private:
         int captured = static_cast<int>(locals_.size());
         if (captured > 255) {
             Fail(s.token, "watch 조건이 받을 변수가 너무 많다(255개를 넘는다)");
+            return;
+        }
+        if (watchDepth_ >= kMaxWatchNesting) {
+            Fail(s.token, std::format("watch 가 너무 깊게 겹쳤다({}단을 넘는다)", kMaxWatchNesting));
+            return;
         }
         Compiler condition(module_, nullptr);
         condition.script_ = script_;
@@ -1867,8 +1900,14 @@ private:
     // watch 몸통을 컴파일하는 동안 watchDepth_ 를 올려 둔다. 오류로 빠져나가도 내린다
     struct WatchGuard {
         Compiler& compiler;
-        explicit WatchGuard(Compiler& c) : compiler(c) { compiler.watchDepth_++; }
-        ~WatchGuard() { compiler.watchDepth_--; }
+        explicit WatchGuard(Compiler& c) : compiler(c) {
+            compiler.watchDepth_++;
+            compiler.watchDeferMarks_.push_back(compiler.deferDepth_);
+        }
+        ~WatchGuard() {
+            compiler.watchDepth_--;
+            compiler.watchDeferMarks_.pop_back();
+        }
         WatchGuard(const WatchGuard&) = delete;
         WatchGuard& operator=(const WatchGuard&) = delete;
     };
@@ -1889,6 +1928,7 @@ private:
         int captured = static_cast<int>(locals_.size());
         if (captured > 255) {
             Fail(s.token, "track 블록이 받을 변수가 너무 많다(255개를 넘는다)");
+            return;
         }
         Compiler block(module_, nullptr);
         block.script_ = script_;  // 트랙 블록도 그 스크립트의 필드를 읽고 쓰고, go 할 수 있다
