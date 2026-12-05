@@ -1,4 +1,4 @@
-// 스케줄러·핸들·despawn·필드 접근·대기 바인딩·바이트코드 헤더·프레임워크 런타임·호스트 매니페스트·추적 테스트 묶음이다.
+// 스케줄러·핸들·despawn·필드 접근·대기 바인딩·바이트코드 헤더·프레임워크 런타임·호스트 매니페스트·추적·개발 도구 테스트 묶음이다.
 
 #include <algorithm>
 #include <array>
@@ -22,6 +22,7 @@
 #include "Loom/Host.h"
 #include "Loom/Lexer.h"
 #include "Loom/Parser.h"
+#include "Loom/RuntimeTools.h"
 #include "Loom/Disassembler.h"
 #include "Loom/Scheduler.h"
 #include "Loom/Serializer.h"
@@ -219,6 +220,103 @@ script Worker {
     }
     asyncDone = true;
     sched.Tick();
+    return true;
+}
+
+// 2계층 개발 도구: 추적 기록기, 호스트 매니페스트 덤프, 소스 변경 감지
+static bool TestRuntimeTools(std::string& reason) {
+    loom::ScriptRuntime rt;
+    loom::AddStandardLibrary(rt.Host());
+    std::string err;
+    if (!rt.LoadSource(R"(
+script Lamp {
+    signal Lit;
+    initial state Off {
+        on Toggle { go On; }
+    }
+    state On {
+        enter { emit Lit; }
+        on Toggle { go Off; }
+    }
+}
+)",
+                       err)) {
+        reason = "추적용 스크립트 컴파일 실패: " + err;
+        return false;
+    }
+    loom::TraceRecorder trace;
+    rt.SetTraceHooks(trace.Hooks());
+    const int inst = rt.Scheduler()->SpawnScript("Lamp");
+    rt.Tick();
+    rt.Scheduler()->SendEvent(inst, "Toggle", {});
+    rt.Tick();
+    const std::vector<std::string>& lines = trace.Lines();
+    auto hasLine = [&](std::string_view line) { return std::find(lines.begin(), lines.end(), line) != lines.end(); };
+    if (!hasLine("[1] #0 on Toggle (ok)") || !hasLine("[1] #0 Lamp: Off -> On") || !hasLine("[1] #0 emit Lit")) {
+        reason = "TraceRecorder 가 이벤트·전환·시그널 줄을 기대 형식으로 남기지 않았다";
+        return false;
+    }
+    loom::TraceRecorder capped(2);
+    capped.Push("a");
+    capped.Push("b");
+    capped.Push("c");
+    if (capped.Lines() != std::vector<std::string>{"b", "c"}) {
+        reason = "TraceRecorder 가 최근 capacity 줄만 남기지 않았다";
+        return false;
+    }
+
+    char arg0[] = "game";
+    char arg1[] = "--dump-host";
+    char arg2[] = "out.json";
+    char* argvDump[] = {arg0, arg1, arg2};
+    std::optional<fs::path> dumpPath = loom::FindDumpHostArg(3, argvDump);
+    if (!dumpPath || *dumpPath != fs::path("out.json") || loom::FindDumpHostArg(2, argvDump)) {
+        reason = "FindDumpHostArg 가 --dump-host 경로를 바르게 찾지 못했다";
+        return false;
+    }
+
+    const fs::path dir = fs::temp_directory_path() / "loom_runtime_tools_test";
+    std::error_code ec;
+    fs::remove_all(dir, ec);
+    fs::create_directories(dir, ec);
+    if (!loom::WriteHostManifest(rt.Host(), dir / "host_manifest.json", err) ||
+        ReadAll(dir / "host_manifest.json") != rt.Host().ExportManifestJson()) {
+        reason = "WriteHostManifest 가 매니페스트를 그대로 쓰지 않았다: " + err;
+        return false;
+    }
+    err.clear();
+    if (loom::WriteHostManifest(rt.Host(), dir / "missing" / "host_manifest.json", err) || err.empty()) {
+        reason = "WriteHostManifest 가 쓸 수 없는 경로를 실패로 알리지 않았다";
+        return false;
+    }
+
+    auto writeFile = [](const fs::path& path, std::string_view text) {
+        std::ofstream out(path, std::ios::binary | std::ios::trunc);
+        out.write(text.data(), static_cast<std::streamsize>(text.size()));
+    };
+    writeFile(dir / "a.loom", "a");
+    loom::SourceWatcher watcher;
+    watcher.Watch({dir, dir / "missing"});
+    if (watcher.Poll()) {
+        reason = "SourceWatcher 가 바뀌지 않은 폴더를 바뀌었다고 했다";
+        return false;
+    }
+    writeFile(dir / "a.loom", "ab");
+    if (!watcher.Poll() || watcher.Poll()) {
+        reason = "SourceWatcher 가 파일 수정을 한 번만 알리지 않았다";
+        return false;
+    }
+    writeFile(dir / "b.txt", "b");
+    if (!watcher.Poll()) {
+        reason = "SourceWatcher 가 새 파일을 알리지 않았다";
+        return false;
+    }
+    fs::remove(dir / "b.txt", ec);
+    if (!watcher.Poll() || watcher.Poll()) {
+        reason = "SourceWatcher 가 지운 파일을 한 번만 알리지 않았다";
+        return false;
+    }
+    fs::remove_all(dir, ec);
     return true;
 }
 
@@ -1086,4 +1184,5 @@ void RunCoreRuntimeTests(int& passed, int& failed) {
     RunTest("Core/host_manifest", TestCoreHostManifest, passed, failed);
     RunTest("Core/trace_and_inspector", TestCoreTraceAndInspector, passed, failed);
     RunTest("Core/tick_stats", TestCoreTickStats, passed, failed);
+    RunTest("Api/runtime_tools", TestRuntimeTools, passed, failed);
 }

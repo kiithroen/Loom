@@ -79,7 +79,7 @@ Loom과 `loom_runtime` + `game_framework` 위에서 만드는 고전 판타지 �
 
 ### 방 템플릿 (`Game/Rooms/*.txt`)
 
-파일명 접두사(`start`·`combat`·`treasure`·`boss`)로 방 유형을 구분하며, `20×10` 크기의 외곽 `#` 테두리와 문 앞 2타일 통로 비움을 검증한다. `python Tools/map_editor.py`로 웹 기반 맵 에디터를 실행해 `Game/Rooms/`를 직접 편집·검증하고 게임에서 `F5`로 핫 리로드할 수 있다.
+파일명 접두사(`start`·`combat`·`treasure`·`boss`)로 방 유형을 구분하며, `20×10` 크기의 외곽 `#` 테두리와 문 앞 2타일 통로 비움을 검증한다. `python Tools/map_editor.py`로 웹 기반 맵 에디터를 실행해 `Game/Rooms/`를 직접 편집·검증하고 게임에서 저장하면(또는 `F5`) 핫 리로드된다.
 
 | 문자 | 의미 |
 |---|---|
@@ -155,7 +155,7 @@ Loom과 `loom_runtime` + `game_framework` 위에서 만드는 고전 판타지 �
 
 ### 조작 및 검증
 
-- **조작**: WASD/화살표 이동(8방향 이동, 4방향 바라보기 스냅), 마우스 좌클릭/Space/Z 공격(A, 소폭 전진 스텝, 검은 누르고 있으면 차지 후 회전 베기), 마우스 우클릭/X 방패 가드·저스트 패링(B), Left Shift/C/Left Ctrl 구르기·대시(C), E/V 액티브 스킬(S), M 음소거(설정 저장 파일에 남는다), P/ESC 일시정지(웹은 탭이 숨으면, 안드로이드는 화면에서 내려가면 저절로 일시정지), R 새 시드 1층 재시작, F5 `Scripts/` 및 `Rooms/` 핫 리로드(실패 시 기존 상태 유지), F3 디버그 HUD(적 상태·대기 사유, 사각형 히트박스, `TickStats`, 최근 `TraceHooks` 로그)
+- **조작**: WASD/화살표 이동(8방향 이동, 4방향 바라보기 스냅), 마우스 좌클릭/Space/Z 공격(A, 소폭 전진 스텝, 검은 누르고 있으면 차지 후 회전 베기), 마우스 우클릭/X 방패 가드·저스트 패링(B), Left Shift/C/Left Ctrl 구르기·대시(C), E/V 액티브 스킬(S), M 음소거(설정 저장 파일에 남는다), P/ESC 일시정지(웹은 탭이 숨으면, 안드로이드는 화면에서 내려가면 저절로 일시정지), R 새 시드 1층 재시작, F5 `Scripts/`·`Rooms/`·`Data/`·`Assets/` 핫 리로드(데스크톱은 파일이 바뀌면 저절로 다시 읽는다. 실패 시 기존 상태 유지), F3 디버그 HUD(적 상태·대기 사유, 사각형 히트박스, `TickStats`, 최근 `TraceHooks` 로그)
 - **터치 조작**(안드로이드, 첫 터치 뒤의 웹): 왼쪽 아래 D패드, 오른쪽 아래 A·B·C·S 버튼, 오른쪽 위 II 일시정지. 안드로이드 뒤로 가기 키도 일시정지다. 일시정지·사망 화면 안내 문구는 터치 버튼 이름으로 바뀐다. 웹을 터치 기기에서 세로로 들면 화면 위쪽에 가로로 돌리라는 안내가 뜬다(`Web/shell.html`)
 - **호스트 매니페스트**: `loom_game --dump-host Game/host_manifest.json` 으로 호스트 시그니처를 덤프하고 `loom check --host Game/host_manifest.json Game/Scripts` 로 게임 빌드 없이 스크립트를 검증한다
 - **검증**: `Tests/Game*Tests.cpp` 의 `Game/*` 테스트(`Game/enemy_script`, `Game/combat_melee`, `Game/parry_and_guard`, `Game/spike_trap`, `Game/run_lifecycle`, `Game/damage_events_and_relics`, `Game/run_flow`, `Game/fast_move` 등)가 `game::World` 와 `Dungeon` 을 헤드리스 틱 단위로 확인한다

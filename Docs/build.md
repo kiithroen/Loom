@@ -67,12 +67,12 @@ CMake `FetchContent` 로 받는다. raylib 는 릴리스 태그로, 디버그 UI
   `loom ast`·`dis`·`run`·`ticks` 도 같은 방식으로 나누므로 테스트 파일을 그대로 열어 볼 수 있다
 - 다르면 지금 출력을 `.actual` 로 남기고 처음 다른 줄 번호를 알린다(`.actual` 은 git 에 안 올라간다)
 - 묶음은 `Tests/Runner.cpp` 의 `suites` 표에 한 줄로 더한다(폴더, 기대 파일 확장자, 출력을 만드는 함수)
-- C++ API 테스트는 묶음별 파일에 둔다. 각 파일이 `RunXxxTests(passed, failed)` 를 내보내고 `Runner.cpp` 가 부른다(`TestSupport.h` 에 선언과 PASS/FAIL 을 찍는 `RunTest`)
+- C++ API 테스트는 묶음별 파일에 둔다. 각 파일이 `RunXxxTests(passed, failed)` 를 내보내고 `Runner.cpp` 가 부른다(`TestSupport.h` 에 선언, PASS/FAIL 을 찍는 `RunTest` 는 `Loom/HeadlessTest.h`)
 
 | 파일 | 맡은 테스트 |
 |---|---|
 | `CoreApiTests.cpp` | 호스트·컴파일러·직렬화 등 코어 공개 API |
-| `CoreRuntimeTests.cpp` | 스케줄러·핸들·despawn·필드 접근·대기 바인딩·바이트코드 헤더·프레임워크 런타임·호스트 매니페스트·추적 |
+| `CoreRuntimeTests.cpp` | 스케줄러·핸들·despawn·필드 접근·대기 바인딩·바이트코드 헤더·프레임워크 런타임·호스트 매니페스트·추적·개발 도구(`RuntimeTools`) |
 | `GameDungeonTests.cpp` | 던전 생성·방 템플릿·방 전환·조우·함정·층 진행·방 크기·피격 이벤트·런 흐름 |
 | `GameCombatTests.cpp` | 적 스크립트·근접·패링과 가드·투사체·적 원형·구르기·가드 브레이크·환경 시너지 |
 | `GameProgressTests.cpp` | 유물·보스·보상·스킬·무기·데이터·모드·오디오·디버그 API·플레이어 스크립트·입력 |

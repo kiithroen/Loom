@@ -32,6 +32,8 @@ flowchart TD
   - 고정 틱 누적기(`Step`)와 결정적 시뮬레이션 루프
   - 엔티티와 `loom::ObjectHandle` 수명 동기화(`SpawnScript` / `Despawn` / `GetField` / `SetField`)
   - 공통 호스트 바인딩(로그, 2D 이동/충돌 보조, 사운드/이펙트 트리거)
+  - 개발 도구(`Loom/RuntimeTools.h`): `TraceRecorder` 는 `TraceHooks` 로 상태 전환·이벤트·시그널을 한 줄씩 적어 최근 줄만 남기고(디버그 HUD·디버그 UI), `FindDumpHostArg`·`WriteHostManifest` 는 `--dump-host <경로>` 로 호스트 매니페스트를 쓰고, `SourceWatcher` 는 에셋 폴더의 파일 목록·크기·수정 시각을 경로 순으로 비교해 핫 리로드할 때를 알린다
+  - 헤드리스 테스트 도우미(`Loom/HeadlessTest.h`): PASS/FAIL 줄을 찍고 세는 `RunTest`, 파일을 바이트 그대로 읽는 `ReadAll`
   - 개발용 `.loom` 핫 리로드 및 릴리즈용 `.loomc`(또는 `EmitBytecodeHeader`) 바이트코드 로드. `ScriptRuntime` 은 새 모듈이 컴파일·`SetModuleCheck` 검사·`CheckHost` 를 모두 통과해야 바꾸고, 바꿀 때 옛 스케줄러를 `KillAll` 로 끊는다. 실패하면 돌던 모듈을 그대로 둔다. 모듈마다 문자열 풀을 새로 만들어 옛 모듈·실패한 컴파일의 문자열이 쌓이지 않는다. 컴파일 오류는 모두 한 줄씩 돌려준다
 
 이 분리를 유지하면 게임 로직과 스크립트 연동을 raylib 창 없이 틱 단위로 헤드리스 테스트할 수 있다.
@@ -43,6 +45,6 @@ flowchart TD
 | CMake 타깃 | 계층 | 경로 |
 |---|---|---|
 | `loom_core` | 1계층 (`Loom::Core`) | `Include/Loom/`, `Source/Loom/` |
-| `loom_runtime` | 2계층 헤드리스 공통 런타임 | `Include/Loom/ScriptRuntime.h`, `Source/Loom/ScriptRuntime.cpp` |
+| `loom_runtime` | 2계층 헤드리스 공통 런타임 | `Include/Loom/` (`ScriptRuntime.h`, `RuntimeTools.h`, `HeadlessTest.h`), `Source/Loom/` (`ScriptRuntime.cpp`, `RuntimeTools.cpp`) |
 | `game_framework` | 2계층 raylib 플랫폼 셸 | `Game/Framework/` (`Input.h`, `FixedLoop.h`, `App.*`, `Storage.*`, `Synth.*`, `AudioPlayer.*`) |
 | `loom_game_sim` / `loom_game` | 3계층 샘플 게임 | `Game/` |

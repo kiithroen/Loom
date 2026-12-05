@@ -1,6 +1,6 @@
 #include <algorithm>
+#include <cstdio>
 #include <filesystem>
-#include <fstream>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -11,6 +11,7 @@
 #include "DebugUi.h"
 #include "Framework/App.h"
 #include "Framework/Storage.h"
+#include "Loom/RuntimeTools.h"
 #include "Renderer.h"
 #include "World.h"
 #if !defined(__ANDROID__) && !defined(__EMSCRIPTEN__)
@@ -53,6 +54,8 @@ bool LoadManifestFiles(const char* dirName, std::vector<std::string>& names, std
 }
 
 constexpr const char* kSettingsFile = "settings.txt";
+// 데스크톱 개발 빌드가 에셋 폴더 변경을 살피는 간격(틱)
+constexpr int kAssetPollTicks = 30;
 
 // 런과 무관하게 남기는 사용자 설정. 저장 파일은 `키=값` 줄 모음이고 모르는 키는 건너뛴다
 struct GameSettings {
@@ -91,20 +94,18 @@ void SaveSettings(const GameSettings& settings) {
 }  // namespace
 
 int main(int argc, char** argv) {
-    for (int i = 1; i < argc; ++i) {
-        if (std::string_view(argv[i]) == "--dump-host" && i + 1 < argc) {
-            game::World world;
-            std::ofstream out(argv[i + 1], std::ios::binary);
-            if (!out) {
-                std::fprintf(stderr, "호스트 매니페스트 파일을 열 수 없다: %s\n", argv[i + 1]);
-                return 1;
-            }
-            std::string json = world.Host().ExportManifestJson();
-            out.write(json.data(), static_cast<std::streamsize>(json.size()));
-            return out ? 0 : 1;
+    if (std::optional<std::filesystem::path> manifestPath = loom::FindDumpHostArg(argc, argv)) {
+        game::World world;
+        std::string error;
+        if (!loom::WriteHostManifest(world.Host(), *manifestPath, error)) {
+            std::fprintf(stderr, "%s\n", error.c_str());
+            return 1;
         }
+        return 0;
     }
 
+    // 월드의 스케줄러가 기록기를 가리키므로 기록기를 먼저 만들어 나중에 사라지게 한다
+    loom::TraceRecorder trace;
     game::World world;
     game::SpriteAtlas atlas;
     game::AudioSystem audio;
@@ -117,37 +118,13 @@ int main(int argc, char** argv) {
     game::DebugUi debugUi;
 #endif
     bool debugHud = false;
-    std::vector<std::string> traceLogs;
+#if !defined(__ANDROID__) && !defined(__EMSCRIPTEN__)
+    loom::SourceWatcher assetWatcher;
+    int assetPollTicks = 0;
+#endif
 
-    auto pushTrace = [&](std::string msg) {
-        traceLogs.push_back(std::move(msg));
-        if (traceLogs.size() > 8) {
-            traceLogs.erase(traceLogs.begin());
-        }
-    };
-    auto updateTraceHooks = [&]() {
-        if (!debugHud) {
-            world.SetTraceHooks({});
-            return;
-        }
-        loom::TraceHooks th;
-        th.onTransition = [&](int64_t tick, int inst, std::string_view script, std::string_view from,
-                              std::string_view to) {
-            pushTrace(std::string(TextFormat("[%lld] #%d %.*s: %.*s -> %.*s", static_cast<long long>(tick), inst,
-                                             static_cast<int>(script.size()), script.data(),
-                                             static_cast<int>(from.size()), from.data(),
-                                             static_cast<int>(to.size()), to.data())));
-        };
-        th.onEvent = [&](int64_t tick, int inst, std::string_view ev, bool handled) {
-            pushTrace(std::string(TextFormat("[%lld] #%d on %.*s (%s)", static_cast<long long>(tick), inst,
-                                             static_cast<int>(ev.size()), ev.data(), handled ? "ok" : "ign")));
-        };
-        th.onEmit = [&](int64_t tick, int inst, std::string_view sig) {
-            pushTrace(std::string(TextFormat("[%lld] #%d emit %.*s", static_cast<long long>(tick), inst,
-                                             static_cast<int>(sig.size()), sig.data())));
-        };
-        world.SetTraceHooks(std::move(th));
-    };
+    // 추적 로그는 디버그 HUD 를 켰을 때만 모은다
+    auto updateTraceHooks = [&]() { world.SetTraceHooks(debugHud ? trace.Hooks() : loom::TraceHooks{}); };
 
     framework::AppConfig config;
     config.title = "Loom Dungeon";
@@ -220,6 +197,7 @@ int main(int argc, char** argv) {
         world.LoadData(dataDir, dataErr);
         if (initial) {
             world.LoadScripts(scriptsDir, scriptErr);
+            assetWatcher.Watch({scriptsDir, roomsDir, dataDir, gameDir / "Assets"});
         } else {
             world.ReloadScripts(scriptsDir, scriptErr);
         }
@@ -275,11 +253,22 @@ int main(int argc, char** argv) {
             restartedByAction = true;
         }
 #if !defined(__ANDROID__) && !defined(__EMSCRIPTEN__)
-        if (input.IsPressed(framework::Button::Reload)) {
+        // F5 를 누르거나 에셋 폴더의 파일이 바뀌면 다시 읽는다. 읽기에 실패하면 돌던 스크립트·데이터를 그대로 둔다
+        bool reloadAssets = input.IsPressed(framework::Button::Reload);
+        if (++assetPollTicks >= kAssetPollTicks) {
+            assetPollTicks = 0;
+            reloadAssets = assetWatcher.Poll() || reloadAssets;
+        }
+        if (reloadAssets) {
             loadGameAssets(false);
             std::string atlasErr;
             if (!atlas.Load(atlasErr) && loadError.empty()) {
                 loadError = atlasErr;
+            }
+            if (loadError.empty()) {
+                TraceLog(LOG_INFO, "Reloaded game assets");
+            } else {
+                TraceLog(LOG_WARNING, "Failed to reload assets: %s", loadError.c_str());
             }
         }
 #endif
@@ -360,13 +349,13 @@ int main(int argc, char** argv) {
 
     hooks.onRender = [&](int width, int height) {
         game::RenderWorld(atlas, world, width, height,
-                          {playerWalkTicks, paused, audio.IsMuted(), debugHud, loadError, traceLogs,
+                          {playerWalkTicks, paused, audio.IsMuted(), debugHud, loadError, trace.Lines(),
                            framework::IsTouchOverlayActive()});
     };
 
 #ifdef LOOM_ENABLE_DEBUG_UI
     hooks.onOverlayRender = [&](framework::Canvas& canvas) {
-        debugUi.UpdateAndRender(world, canvas, config.integerScaling, debugTime, debugHud, traceLogs,
+        debugUi.UpdateAndRender(world, canvas, config.integerScaling, debugTime, debugHud, trace.Lines(),
                                 updateTraceHooks);
     };
     hooks.shouldBlockMouse = [&]() { return debugUi.WantsCaptureMouse(); };

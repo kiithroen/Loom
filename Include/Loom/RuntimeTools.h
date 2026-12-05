@@ -1,0 +1,62 @@
+#pragma once
+
+#include <cstddef>
+#include <cstdint>
+#include <filesystem>
+#include <optional>
+#include <string>
+#include <vector>
+
+#include "Loom/Host.h"
+#include "Loom/Scheduler.h"
+
+// 게임마다 되풀이하지 않도록 2계층 헤드리스 런타임에 둔 개발 도구: 추적 로그, 호스트 매니페스트 덤프, 핫 리로드 감지
+namespace loom {
+
+// TraceHooks 로 받은 상태 전환·이벤트·시그널을 한 줄씩 적어 최근 capacity 줄만 남긴다(디버그 HUD·인스펙터 표시용)
+class TraceRecorder {
+public:
+    explicit TraceRecorder(size_t capacity = 8) : capacity_(capacity > 0 ? capacity : 1) {}
+
+    // 이 기록기에 줄을 쌓는 훅. 훅을 건 스케줄러보다 기록기가 오래 살아야 한다
+    TraceHooks Hooks();
+    void Push(std::string line);
+    void Clear() { lines_.clear(); }
+    // 오래된 줄이 앞에 온다
+    const std::vector<std::string>& Lines() const { return lines_; }
+
+private:
+    size_t capacity_;
+    std::vector<std::string> lines_;
+};
+
+// 명령줄에서 `--dump-host <경로>` 를 찾아 경로를 돌려준다. 빌드가 이 경로로 host_manifest.json 을 갱신한다
+std::optional<std::filesystem::path> FindDumpHostArg(int argc, char** argv);
+
+// 호스트 매니페스트 JSON(Host::ExportManifestJson)을 파일로 쓴다. 실패하면 error 에 사유를 적고 false 를 돌려준다
+bool WriteHostManifest(const Host& host, const std::filesystem::path& path, std::string& error);
+
+// 디렉터리들의 파일 목록과 파일마다 크기·수정 시각을 잡아 두고 바뀌었는지 본다(개발용 핫 리로드 감지).
+// 하위 디렉터리는 보지 않는다. 없는 디렉터리는 빈 디렉터리로 본다
+class SourceWatcher {
+public:
+    // 볼 디렉터리를 정하고 지금 상태를 기준으로 잡는다
+    void Watch(std::vector<std::filesystem::path> dirs);
+    // 기준을 잡은 뒤로 파일이 생기거나 지워지거나 크기·수정 시각이 바뀌었으면 true 를 돌려주고 지금 상태를 새 기준으로 잡는다
+    bool Poll();
+
+private:
+    struct FileStamp {
+        std::string path;
+        uintmax_t size = 0;
+        int64_t writeTime = 0;
+        bool operator==(const FileStamp&) const = default;
+    };
+    // 디렉터리 순회 순서에 기대지 않도록 경로 순으로 정렬해 돌려준다
+    static std::vector<FileStamp> Scan(const std::vector<std::filesystem::path>& dirs);
+
+    std::vector<std::filesystem::path> dirs_;
+    std::vector<FileStamp> stamps_;
+};
+
+}  // namespace loom

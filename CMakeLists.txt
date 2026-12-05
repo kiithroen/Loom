@@ -78,7 +78,7 @@ endif()
 
 if(LOOM_BUILD_GAME OR LOOM_BUILD_TESTS)
     # 2계층: 헤드리스 공통 런타임
-    add_library(loom_runtime STATIC Source/Loom/ScriptRuntime.cpp)
+    add_library(loom_runtime STATIC Source/Loom/ScriptRuntime.cpp Source/Loom/RuntimeTools.cpp)
     target_include_directories(loom_runtime PUBLIC Include)
     target_link_libraries(loom_runtime PUBLIC loom_core PRIVATE loom_project_options)
 
