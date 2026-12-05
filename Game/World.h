@@ -542,6 +542,13 @@ private:
     enum class IncomingHitResult : uint8_t { Hit, Guarded, Parried, Ignored };
 
     void RegisterHost();
+    void RegisterObjectHost();
+    void RegisterEnemyHost();
+    void RegisterRoomHost();
+    void RegisterPlayerStatHost();
+    void RegisterLogHost();
+    void RegisterEnemyWaitHost();
+    void RegisterPlayerActionHost();
     bool HasScript(std::string_view name) const;
     void PopulatePedestals();
     void RefreshPedestals();

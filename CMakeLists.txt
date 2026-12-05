@@ -82,7 +82,14 @@ if(LOOM_BUILD_GAME OR LOOM_BUILD_TESTS)
         Game/Dungeon.cpp
         Game/GameData.cpp
         Game/World.cpp
+        Game/WorldRun.cpp
+        Game/WorldRewards.cpp
+        Game/WorldPlayer.cpp
+        Game/WorldActors.cpp
         Game/WorldHost.cpp
+        Game/WorldHostEnemy.cpp
+        Game/WorldHostRoom.cpp
+        Game/WorldHostPlayer.cpp
         Game/WorldCombat.cpp
         Game/WorldPhysics.cpp
         Game/WorldFx.cpp

@@ -53,7 +53,7 @@ Loom과 `loom_runtime` + `game_framework` 위에서 만드는 고전 판타지 �
 | 항목 | 내용 |
 |---|---|
 | 엔진 | C++ + raylib (FetchContent 5.5) |
-| 자리 | `Game/` (`Framework/`, `Art.*`, `Audio.*`, `Dungeon.*`, `GameData.*`, `Renderer.*`, `World.*`, `WorldHost.cpp`, `WorldCombat.cpp`, `WorldPhysics.cpp`, `Main.cpp`, `Assets/atlas.png`, `Data/*.json`, `Rooms/*.txt`, `Scripts/*.loom`) |
+| 자리 | `Game/` (`Framework/`, `Art.*`, `Audio.*`, `Dungeon.*`, `GameData.*`, `Renderer.*`, `World.h`, `World*.cpp`(틱·스크립트 로드 `World`, 런·층·방 진행 `WorldRun`, 받침대·보상·유물 `WorldRewards`, 플레이어 틱 `WorldPlayer`, 스폰·액터 조회 `WorldActors`, 전투 판정 `WorldCombat`, 이동·충돌·방 전환 `WorldPhysics`, 연출 `WorldFx`, 호스트 바인딩 `WorldHost*`), `Main.cpp`, `Assets/atlas.png`, `Data/*.json`, `Rooms/*.txt`, `Scripts/*.loom`) |
 | 아트·렌더링 | 지하묘지 20색 제한 팔레트(`game::palette`), `256×160` `16×16` 스프라이트 아틀라스(`Game/Assets/atlas.png`, `Tools/generate_atlas.py` 생성): 던전 타일셋(바닥 4변형·벽 오토타일링·수평/수직 문·가시 함정 3단계·받침대·스폰 마법진), 주인공 3방향(하·상·좌 + 좌우 반전), 적 3종 쿼터뷰 2방향(앞대각·뒤대각 + 좌우 반전), 보스 `32×32` 정면, 유물 5종·투사체·하트 HUD |
 | 오디오 | 프로시저럴 칩튠 신디사이저(`Game/Audio.h`/`Audio.cpp`): 헤드리스 `SfxId` 15종(베기·검기·피격·사망·가드·패링·발사·문·유물·방 전환·보스 2페이즈·승리·패배) 및 심리스 루프 BGM 2종(던전·보스) |
 | 로직 | 고정 틱(`game::kTickRate`). 헤드리스 `game::World` 를 창 루프와 테스트 러너가 같이 쓴다 |
