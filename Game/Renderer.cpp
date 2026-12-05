@@ -1090,7 +1090,8 @@ void RenderWorld(const SpriteAtlas& atlas, const World& world, int width, int he
             const char* title = !victory                                  ? "YOU DIED"
                                 : world.FloorNumber() >= game::kMaxFloors ? "DUNGEON CLEARED!"
                                                                           : TextFormat("FLOOR %d CLEARED!", world.FloorNumber());
-            const char* sub = TextFormat("SEED #%llu  A/R: NEW RUN", static_cast<unsigned long long>(world.Seed()));
+            const char* sub = TextFormat(state.touchControls ? "SEED #%llu  A: NEW RUN" : "SEED #%llu  A/R: NEW RUN",
+                                         static_cast<unsigned long long>(world.Seed()));
             const int boxW = 196;
             const int boxH = 44;
             const int boxX = (width - boxW) / 2;
@@ -1105,7 +1106,7 @@ void RenderWorld(const SpriteAtlas& atlas, const World& world, int width, int he
 
         if (state.paused) {
             const char* title = "PAUSED";
-            const char* sub = "ESC/P: RESUME";
+            const char* sub = state.touchControls ? "II: RESUME" : "ESC/P: RESUME";
             const int boxW = 120;
             const int boxH = 36;
             const int boxX = (width - boxW) / 2;

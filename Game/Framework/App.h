@@ -11,7 +11,7 @@
 
 namespace framework {
 
-// 화면 터치 버튼(D패드·A·B·C·S) 표시 방식. OnFirstTouch 는 첫 터치가 들어온 뒤부터 켠다(웹 빌드 하나를 PC·모바일 브라우저가 함께 쓴다).
+// 화면 터치 버튼(D패드·A·B·C·S·일시정지) 표시 방식. OnFirstTouch 는 첫 터치가 들어온 뒤부터 켠다(웹 빌드 하나를 PC·모바일 브라우저가 함께 쓴다).
 // 켜져 있는 동안 마우스 버튼은 공격·가드로 읽지 않는다
 enum class TouchOverlay { Off, On, OnFirstTouch };
 
@@ -76,6 +76,8 @@ private:
 // 키보드·마우스(터치 오버레이 포함)는 디버그 UI 가 잡고 있을 때 따로 끌 수 있다. 게임패드는 항상 읽는다
 InputState PollInput(bool touchOverlay, bool readKeyboard = true, bool readMouse = true);
 void DrawTouchOverlay(int screenW, int screenH);
+// 터치 버튼을 그리는 중이면 true 다. 게임이 화면 안내 문구를 키보드 대신 터치 버튼 기준으로 고를 때 쓴다
+bool IsTouchOverlayActive();
 std::optional<std::vector<uint8_t>> LoadAssetBytes(const char* path);
 int RunApp(const AppConfig& config, AppHooks hooks);
 

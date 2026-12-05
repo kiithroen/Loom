@@ -11,10 +11,43 @@
 #ifdef __EMSCRIPTEN__
 #include <emscripten/emscripten.h>
 #include <emscripten/html5.h>
+
+// raylib 5.5 의 웹 터치 콜백은 손가락을 떼면 뗀 점이 아니라 목록의 마지막 점을 지운다. 먼저 누른 손가락을 떼면 남은
+// 손가락 대신 뗀 손가락 위치가 남아 버튼이 눌린 채로 보이므로, 터치 버튼은 캔버스 터치 이벤트의 touches 를 따로 읽는다.
+// 좌표는 raylib 화면 좌표(캔버스 픽셀)로 바꿔 [x0, y0, x1, y1, ...] 로 둔다
+EM_JS(void, loom_touch_install, (), {
+    var canvas = Module.canvas;
+    var state = { points: [] };
+    Module.loomTouch = state;
+    if (!canvas) return;
+    var update = function (e) {
+        var rect = canvas.getBoundingClientRect();
+        var sx = rect.width > 0 ? canvas.width / rect.width : 1;
+        var sy = rect.height > 0 ? canvas.height / rect.height : 1;
+        var points = [];
+        for (var i = 0; i < e.touches.length; ++i) {
+            var t = e.touches[i];
+            points.push((t.clientX - rect.left) * sx, (t.clientY - rect.top) * sy);
+        }
+        state.points = points;
+    };
+    ['touchstart', 'touchmove', 'touchend', 'touchcancel'].forEach(function (type) {
+        canvas.addEventListener(type, update, { passive: true });
+    });
+});
+
+EM_JS(int, loom_touch_count, (), { return Module.loomTouch ? (Module.loomTouch.points.length / 2) | 0 : 0; });
+
+EM_JS(float, loom_touch_coord, (int index), {
+    var points = Module.loomTouch ? Module.loomTouch.points : [];
+    return index < points.length ? points[index] : 0;
+});
 #endif
 
 namespace framework {
 namespace {
+
+bool g_touchOverlayActive = false;
 
 struct TouchLayout {
     Rectangle dpadUp;
@@ -25,6 +58,7 @@ struct TouchLayout {
     Rectangle secondary;
     Rectangle roll;
     Rectangle skill;
+    Rectangle pause;
 };
 
 TouchLayout ComputeTouchLayout(int screenW, int screenH) {
@@ -44,19 +78,40 @@ TouchLayout ComputeTouchLayout(int screenW, int screenH) {
         {rightX - unit * 1.35f, rightY - unit * 0.35f, unit * 1.0f, unit * 1.0f},
         {rightX - unit * 0.15f, rightY - unit * 1.35f, unit * 1.0f, unit * 1.0f},
         {rightX - unit * 1.35f, rightY - unit * 1.55f, unit * 1.0f, unit * 1.0f},
+        {static_cast<float>(screenW) - pad - unit * 0.8f, pad, unit * 0.8f, unit * 0.8f},
     };
 }
 
+// 지금 화면에 닿아 있는 터치 점의 수와 위치(창 좌표). 웹은 raylib 대신 loom_touch_install 의 추적을 읽는다
+int TouchPointCount() {
+#ifdef __EMSCRIPTEN__
+    return loom_touch_count();
+#else
+    return GetTouchPointCount();
+#endif
+}
+
+Vector2 TouchPointPosition(int index) {
+#ifdef __EMSCRIPTEN__
+    return {loom_touch_coord(index * 2), loom_touch_coord(index * 2 + 1)};
+#else
+    return GetTouchPosition(index);
+#endif
+}
+
 bool AnyPointerInRect(Rectangle rect) {
-    int count = GetTouchPointCount();
+    const int count = TouchPointCount();
     for (int i = 0; i < count; i++) {
-        if (CheckCollisionPointRec(GetTouchPosition(i), rect)) {
+        if (CheckCollisionPointRec(TouchPointPosition(i), rect)) {
             return true;
         }
     }
+    // 웹은 마우스를 보지 않는다. raylib 이 터치를 마우스 왼쪽 버튼으로도 흉내 내고 touchcancel 때 풀지 않아 눌린 채로 남는다
+#ifndef __EMSCRIPTEN__
     if (IsMouseButtonDown(MOUSE_BUTTON_LEFT) && CheckCollisionPointRec(GetMousePosition(), rect)) {
         return true;
     }
+#endif
     return false;
 }
 
@@ -105,15 +160,16 @@ struct AppState {
         if (!EnsureStarted()) {
             return;
         }
-        if (!touchOverlayActive && config.touchOverlay == TouchOverlay::OnFirstTouch && GetTouchPointCount() > 0) {
+        if (!touchOverlayActive && config.touchOverlay == TouchOverlay::OnFirstTouch && TouchPointCount() > 0) {
             touchOverlayActive = true;
         }
+        g_touchOverlayActive = touchOverlayActive;
         const bool blockKeyboard = hooks.shouldBlockKeyboard && hooks.shouldBlockKeyboard();
         const bool blockMouse = hooks.shouldBlockMouse && hooks.shouldBlockMouse();
         InputState frame = PollInput(touchOverlayActive, !blockKeyboard, !blockMouse);
         if (touchOverlayActive) {
-            uint32_t touchDown =
-                frame.down & (Mask(Button::Action) | Mask(Button::Secondary) | Mask(Button::Roll) | Mask(Button::Skill));
+            uint32_t touchDown = frame.down & (Mask(Button::Action) | Mask(Button::Secondary) | Mask(Button::Roll) |
+                                               Mask(Button::Skill) | Mask(Button::Pause));
             // 터치 엣지는 이전 프레임과 비교해 보완한다
             frame.pressed |= (touchDown & ~prevTouchDown);
             frame.released |= (~touchDown & prevTouchDown);
@@ -144,6 +200,7 @@ struct AppState {
         }
         EndDrawing();
     }
+
 };
 
 #ifdef __EMSCRIPTEN__
@@ -246,6 +303,7 @@ InputState PollInput(bool touchOverlay, bool readKeyboard, bool readMouse) {
     readKey(Button::Reset, KEY_R);
     readKey(Button::Reload, KEY_F5);
     readKey(Button::Pause, KEY_P, KEY_ESCAPE);
+    readKey(Button::Pause, KEY_BACK);  // 안드로이드 뒤로 가기. raylib 이 OS 에 넘기지 않고 키로만 남긴다
     readKey(Button::Debug, KEY_F3);
     readKey(Button::Mute, KEY_M);
 
@@ -282,6 +340,7 @@ InputState PollInput(bool touchOverlay, bool readKeyboard, bool readMouse) {
         if (AnyPointerInRect(layout.secondary)) state.down |= Mask(Button::Secondary);
         if (AnyPointerInRect(layout.roll)) state.down |= Mask(Button::Roll);
         if (AnyPointerInRect(layout.skill)) state.down |= Mask(Button::Skill);
+        if (AnyPointerInRect(layout.pause)) state.down |= Mask(Button::Pause);
     }
 
     state.moveX = std::clamp(state.moveX, -1.0f, 1.0f);
@@ -307,7 +366,10 @@ void DrawTouchOverlay(int screenW, int screenH) {
     drawBtn(layout.secondary, "B");
     drawBtn(layout.roll, "C");
     drawBtn(layout.skill, "S");
+    drawBtn(layout.pause, "II");
 }
+
+bool IsTouchOverlayActive() { return g_touchOverlayActive; }
 
 std::optional<std::vector<uint8_t>> LoadAssetBytes(const char* path) {
     int size = 0;
@@ -337,6 +399,7 @@ int RunApp(const AppConfig& config, AppHooks hooks) {
     {
         AppState state(config, std::move(hooks));
 #ifdef __EMSCRIPTEN__
+        loom_touch_install();
         emscripten_set_visibilitychange_callback(&state, EM_FALSE, OnVisibilityChange);
         emscripten_set_main_loop_arg(EmscriptenFrame, &state, 0, 1);
 #else

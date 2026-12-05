@@ -360,7 +360,8 @@ int main(int argc, char** argv) {
 
     hooks.onRender = [&](int width, int height) {
         game::RenderWorld(atlas, world, width, height,
-                          {playerWalkTicks, paused, audio.IsMuted(), debugHud, loadError, traceLogs});
+                          {playerWalkTicks, paused, audio.IsMuted(), debugHud, loadError, traceLogs,
+                           framework::IsTouchOverlayActive()});
     };
 
 #ifdef LOOM_ENABLE_DEBUG_UI

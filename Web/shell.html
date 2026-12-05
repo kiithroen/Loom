@@ -29,10 +29,32 @@
             -webkit-touch-callout: none;
             -webkit-tap-highlight-color: transparent;
         }
+        /* 터치 기기를 세로로 들면 화면이 작아지므로 가로로 돌리라고 안내한다. 게임은 계속 보이고 터치도 막지 않는다.
+           위치는 오른쪽 위 터치 일시정지 버튼(Framework/App.cpp ComputeTouchLayout) 아래다 */
+        #rotate-hint {
+            display: none;
+            position: fixed;
+            top: 96px;
+            left: 16px;
+            right: 16px;
+            padding: 8px 12px;
+            border: 1px solid #5a5a6e;
+            background: rgba(12, 12, 16, 0.85);
+            color: #d8d8e0;
+            font: 14px/1.4 monospace;
+            text-align: center;
+            pointer-events: none;
+        }
+        @media (orientation: portrait) and (pointer: coarse) {
+            #rotate-hint {
+                display: block;
+            }
+        }
     </style>
 </head>
 <body>
     <canvas class="emscripten" id="canvas" oncontextmenu="event.preventDefault()" tabindex="-1"></canvas>
+    <div id="rotate-hint">Turn your device sideways for a bigger screen</div>
     <script>
         window.addEventListener('keydown', function (e) {
             if (['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Space'].indexOf(e.code) !== -1) {

@@ -21,6 +21,8 @@ struct RenderState {
     bool debugHud = false;
     const std::string& loadError;
     const std::vector<std::string>& traceLogs;
+    // 화면 터치 버튼을 쓰는 중이면 안내 문구를 키보드 키 대신 터치 버튼 이름으로 쓴다
+    bool touchControls = false;
 };
 
 // 20x10 타일 뷰포트가 focus 를 가운데에 두도록 카메라 좌상단(px)을 구하고 방 경계 안으로 클램프한다.
