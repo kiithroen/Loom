@@ -14,8 +14,9 @@
 | `build.bat common` | `loom.exe` 와 `loom_tests_common` 만 빌드하고 돈다(Loom 언어·VM, 공통 런타임, 프레임워크) |
 | `build.bat topview` | 탑다운 샘플·캡처 도구·`loom_tests_topview` 만 빌드하고, 탑다운 매니페스트를 다시 쓰고, 그 테스트만 돈다 |
 | `build.bat sideview` | 횡스크롤 샘플·캡처 도구·`loom_tests_sideview` 만 빌드하고, 횡스크롤 매니페스트를 다시 쓰고, 그 테스트만 돈다 |
-| `build.bat survivor` | 서바이버 샘플·캡처 도구·`loom_tests_survivor` 만 빌드하고, 서바이버 매니페스트를 다시 쓰고, 그 테스트만 돈다 |
+| `build.bat survivor` | 서바이버 샘플·캡처 도구·벤치·`loom_tests_survivor` 만 빌드하고, 서바이버 매니페스트를 다시 쓰고, 그 테스트만 돈다 |
 | `build.bat --update` | 골든 기대 파일을 지금 출력으로 다시 쓴다(기대 파일은 공통 테스트에만 있다). 대상과 함께 줄 수 있다. 쓴 뒤 `git diff` 로 바뀐 줄을 눈으로 확인한다 |
+| `bench.bat [적 수...]` | 서바이버 적 층 비교 벤치(`loom_survivor_bench`)를 Release 로 빌드해 돌리고 층·적 수마다 마크다운 표 한 줄을 찍는다(기본 적 수 100·300·1000, [`sample_survivor.md`](sample_survivor.md) "층 비교 벤치") |
 | `build-web.bat` | 처음이면 `build-web/` 에 Emscripten/Ninja 로 구성하고 Release 로 빌드한다 |
 | `package-web.bat` | `build-web.bat` 을 돌린 뒤 올릴 파일(`index.html`·`loom_topview.js`·`.wasm`·`.data`)을 `dist\web\` 에 모으고 `dist\loom-web.zip` 으로 묶는다. zip 은 `index.html` 이 맨 위에 있어 HTML5 게임 호스팅에 그대로 올린다 |
 | `build-android.bat` | `Android/` Gradle 래퍼로 `assembleDebug` 를 돌려 디버그 APK 를 만든다 |
@@ -27,7 +28,7 @@
 | `build\Debug\loom_topview_capture.exe <장면> <출력.png>` | 숨긴 창에서 정해진 입력으로 게임 월드를 돌려 고른 틱의 화면을 한 장의 PNG 시트로 남긴다(PC 전용, `Game/TopView/Capture.cpp`). 인자 없이 실행하면 장면 목록이 나온다. 연출을 바꾸면 이것으로 화면을 확인한다 |
 | `build\Debug\loom_survivor_capture.exe <출력.png>` | 서바이버 샘플을 고정 시드로 원을 그리며 걷고 레벨업은 저절로 골라, 고른 틱과 첫 선택 화면을 PNG 시트로 남긴다(PC 전용, `Game/Survivor/Capture.cpp`) |
 
-산출물은 `build\Debug\loom.exe`(CLI), `build\Debug\loom_topview.exe`·`loom_topview_capture.exe`(PC 탑다운 샘플과 캡처 도구), `build\Debug\loom_sideview.exe`·`loom_sideview_capture.exe`(PC 횡스크롤 샘플과 캡처 도구), `build\Debug\loom_survivor.exe`·`loom_survivor_capture.exe`(PC 서바이버 샘플과 캡처 도구), `build\Debug\loom_tests_common.exe`·`loom_tests_topview.exe`·`loom_tests_sideview.exe`·`loom_tests_survivor.exe`(테스트 실행 파일), `build-web\loom_topview.html`(웹 탑다운 샘플), `dist\web\`·`dist\loom-web.zip`(웹 배포 묶음), `Android\app\build\outputs\apk\debug\app-debug.apk`(안드로이드 디버그 APK), `Android\app\build\outputs\bundle\release\app-release.aab`·`Android\app\build\outputs\apk\release\app-release.apk`(안드로이드 릴리스)다.
+산출물은 `build\Debug\loom.exe`(CLI), `build\Debug\loom_topview.exe`·`loom_topview_capture.exe`(PC 탑다운 샘플과 캡처 도구), `build\Debug\loom_sideview.exe`·`loom_sideview_capture.exe`(PC 횡스크롤 샘플과 캡처 도구), `build\Debug\loom_survivor.exe`·`loom_survivor_capture.exe`·`loom_survivor_bench.exe`(PC 서바이버 샘플과 캡처·벤치 도구), `build\Release\loom_survivor_bench.exe`(`bench.bat` 이 만드는 벤치), `build\Debug\loom_tests_common.exe`·`loom_tests_topview.exe`·`loom_tests_sideview.exe`·`loom_tests_survivor.exe`(테스트 실행 파일), `build-web\loom_topview.html`(웹 탑다운 샘플), `dist\web\`·`dist\loom-web.zip`(웹 배포 묶음), `Android\app\build\outputs\apk\debug\app-debug.apk`(안드로이드 디버그 APK), `Android\app\build\outputs\bundle\release\app-release.aab`·`Android\app\build\outputs\apk\release\app-release.apk`(안드로이드 릴리스)다.
 
 ## 안드로이드 릴리스 서명
 
@@ -89,7 +90,7 @@ CMake `FetchContent` 로 받는다. raylib 는 릴리스 태그로, 디버그 UI
 | `GameFeelTests.cpp` | topview | 타격감·조작감 |
 | `GameShopTests.cpp` | topview | 상점 방 생성·템플릿 규칙·골드 줍기와 드랍·상인 대화로 사기와 거절·말하던 상대가 떠나면 대화 닫기 |
 | `SideviewTests.cpp` | sideview | 횡스크롤 착지·점프·점프 버퍼·벽·대시·원웨이·잡몹 순찰·화면 밖 정리와 스폰·핫 리로드·문 전환·샷과 차지샷·잡몹 체력과 되살아나기·플레이어 피격과 다시 시작·막기와 적 탄·보스 방 잠금과 페이즈 전환·어빌리티 해금과 슬라이드·방 텍스트 오류 |
-| `SurvivorTests.cpp` | survivor | 서바이버 플레이어 이동·적 추적과 밀어내기·접촉 피해와 무적·히트박스 관통·재타격·`defer` 정리·처치 보석과 `Killed`·경험치와 레벨·보석 줍기·레벨업 선택·스킬 이벤트·`Bolt`·`Orbit`·`Aura`·패시브 보정치·게임 스크립트 한 판·핫 리로드 뒤 진행 유지·결정성 |
+| `SurvivorTests.cpp` | survivor | 서바이버 플레이어 이동·적 추적과 밀어내기·접촉 피해와 무적·히트박스 관통·재타격·`defer` 정리·처치 보석과 `Killed`·경험치와 레벨·보석 줍기·레벨업 선택·스킬 이벤트·`Bolt`·`Orbit`·`Aura`·패시브 보정치·게임 스크립트 한 판·핫 리로드 뒤 진행 유지·결정성·무리 목표와 대형·개체 적 속성과 이동·층별 처치 정리·층별 핫 리로드·벤치 시나리오·웨이브의 포위 무리 |
 
 | 묶음 | 기대 파일 | 출력 |
 |---|---|---|

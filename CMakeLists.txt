@@ -113,7 +113,7 @@ if(LOOM_BUILD_GAME OR LOOM_BUILD_TESTS)
     target_link_libraries(sideview_sim PUBLIC game_framework_headers PRIVATE loom_project_options)
 
     # 서바이버 샘플의 헤드리스 시뮬레이션
-    add_library(survivor_sim STATIC Game/Survivor/World.cpp Game/Survivor/WorldHost.cpp)
+    add_library(survivor_sim STATIC Game/Survivor/World.cpp Game/Survivor/WorldHost.cpp Game/Survivor/Bench.cpp)
     target_link_libraries(survivor_sim PUBLIC game_framework_headers PRIVATE loom_project_options)
 endif()
 
@@ -201,6 +201,10 @@ if(LOOM_BUILD_GAME)
         add_executable(loom_survivor_capture Game/Survivor/Capture.cpp Game/Survivor/Renderer.cpp)
         target_link_libraries(loom_survivor_capture PRIVATE survivor_sim game_framework loom_project_options)
         target_compile_definitions(loom_survivor_capture PRIVATE LOOM_SURVIVOR_DIR="${CMAKE_CURRENT_SOURCE_DIR}/Game/Survivor")
+        # 서바이버 적 층 비교 벤치. 창 없이 돌고 raylib 을 링크하지 않는다. 시간은 Release 로 잰다(bench.bat)
+        add_executable(loom_survivor_bench Game/Survivor/BenchMain.cpp)
+        target_link_libraries(loom_survivor_bench PRIVATE survivor_sim loom_project_options)
+        target_compile_definitions(loom_survivor_bench PRIVATE LOOM_SURVIVOR_DIR="${CMAKE_CURRENT_SOURCE_DIR}/Game/Survivor")
         if(LOOM_ENABLE_DEBUG_UI)
             # 재현 빌드를 위해 커밋을 고정한다. 올릴 때는 SHA 를 바꾸고 디버그 UI 를 빌드해 본다
             FetchContent_Declare(

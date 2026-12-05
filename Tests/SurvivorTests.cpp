@@ -8,6 +8,7 @@
 #include <string_view>
 #include <vector>
 
+#include "Game/Survivor/Bench.h"
 #include "Game/Survivor/Tuning.h"
 #include "Game/Survivor/World.h"
 #include "TestSupport.h"
@@ -725,6 +726,319 @@ bool RunDeterminismTest(std::string& reason) {
     return NoRuntimeErrors(a, reason);
 }
 
+// ---- 무리·개체 층 ----
+
+const fs::path& BenchDir() {
+    static const fs::path dir = fs::path(LOOM_SURVIVOR_DIR) / "Bench";
+    return dir;
+}
+
+float DistanceTo(const Enemy& e, float x, float y) { return std::sqrt((e.x - x) * (e.x - x) + (e.y - y) * (e.y - y)); }
+
+// 거리 dist 를 속도 speed 로 가는 틱에 여유를 더한다
+int TicksToCover(float dist, float speed) { return static_cast<int>(std::ceil(dist / speed)) + survivor::kTickRate; }
+
+bool RunSquadCenterTest(std::string& reason) {
+    // 무리 스크립트가 가운데를 한 자리에 두고 반지름을 0 으로 하면 구성원이 플레이어가 아니라 그 자리로 모인다
+    constexpr float kGoalX = 100.0f;
+    constexpr float kGoalY = 0.0f;
+    World world;
+    const std::string script = "script Hold { initial state S { enter { SetSquadCenter(vec2(" + std::to_string(kGoalX) +
+                               ", " + std::to_string(kGoalY) + ")); SetSquadRadius(0.0); } } }\n";
+    if (!Load(world, script, reason)) {
+        return false;
+    }
+    const int squad = world.CreateSquad("Hold", kBat);
+    if (squad < 0) {
+        reason = "무리를 만들지 못했다";
+        return false;
+    }
+    const float starts[][2] = {{0.0f, -50.0f}, {0.0f, 50.0f}, {150.0f, 40.0f}};
+    float far = 0.0f;
+    for (const auto& p : starts) {
+        world.SpawnSquadMember(squad, p[0], p[1], 0.0f);
+        far = std::max(far, std::sqrt((p[0] - kGoalX) * (p[0] - kGoalX) + (p[1] - kGoalY) * (p[1] - kGoalY)));
+    }
+    StepIdle(world, TicksToCover(far, kEnemyKinds[kBat].speed));
+    // 셋이 한 자리로 모이며 서로 밀어내므로 자리에서 반지름 두 배 안에 있으면 모인 것이다
+    const float slack = kEnemyKinds[kBat].radius * 2.0f;
+    for (const Enemy& e : world.Enemies()) {
+        if (e.brain != survivor::Brain::Squad || DistanceTo(e, kGoalX, kGoalY) > slack) {
+            reason = "구성원이 무리 가운데로 모이지 않았다: " + std::to_string(DistanceTo(e, kGoalX, kGoalY));
+            return false;
+        }
+    }
+    if (world.Squads()[0].members != 3) {
+        reason = "구성원 수가 3 이 아니다: " + std::to_string(world.Squads()[0].members);
+        return false;
+    }
+    return NoRuntimeErrors(world, reason);
+}
+
+bool RunSquadRingTest(std::string& reason) {
+    // SpawnSquad 는 스폰 고리에 고르게 띄우고, 따라가기 무리가 반지름을 줄이면 구성원이 플레이어 둘레 그 반지름 원에 선다
+    constexpr float kRing = 40.0f;
+    constexpr int kCount = 8;
+    World world;
+    const std::string script =
+        "script Ring { initial state S { enter { SetSquadRadius(" + std::to_string(kRing) + "); } } }\n";
+    if (!Load(world, script, reason)) {
+        return false;
+    }
+    if (world.SpawnSquad("Ring", kBat, kCount) != kCount) {
+        reason = "구성원을 모두 띄우지 못했다";
+        return false;
+    }
+    for (const Enemy& e : world.Enemies()) {
+        if (std::abs(DistanceTo(e, 0.0f, 0.0f) - kTuning.spawnRingRadius) > kTolerance) {
+            reason = "구성원이 스폰 고리에 있지 않다";
+            return false;
+        }
+    }
+    StepIdle(world, TicksToCover(kTuning.spawnRingRadius - kRing, kEnemyKinds[kBat].speed));
+    for (const Enemy& e : world.Enemies()) {
+        if (std::abs(DistanceTo(e, 0.0f, 0.0f) - kRing) > kTolerance) {
+            reason = "구성원이 대형 반지름에 서지 않았다: " + std::to_string(DistanceTo(e, 0.0f, 0.0f));
+            return false;
+        }
+    }
+    return NoRuntimeErrors(world, reason);
+}
+
+bool RunScriptedEnemyTest(std::string& reason) {
+    // 개체 적의 스크립트가 self 속성을 읽고 SetMove 로 정한 속도대로 간다
+    constexpr float kStartX = 200.0f;
+    constexpr float kStartY = 50.0f;
+    constexpr float kPosScale = 100.0f;
+    World world;
+    const std::string source = "script Stats { initial state S { enter { SetMove(vec2(self.Speed, self.Hp)); } } }\n"
+                               "script Where { initial state S { enter { SetMove(self.Pos / " +
+                               std::to_string(kPosScale) + "); } } }\n";
+    if (!Load(world, source, reason)) {
+        return false;
+    }
+    const int stats = world.SpawnScriptedEnemy("Stats", kBrute, -kStartX, kStartY);
+    const int where = world.SpawnScriptedEnemy("Where", kBat, kStartX, kStartY);
+    if (stats < 0 || where < 0 || world.SpawnScriptedEnemy("Missing", kBat, 0.0f, 0.0f) >= 0) {
+        reason = "개체 적 띄우기 결과가 틀렸다";
+        return false;
+    }
+    const int statsId = world.Enemies()[static_cast<size_t>(stats)].id;
+    const int whereId = world.Enemies()[static_cast<size_t>(where)].id;
+    world.Step({});
+    const Enemy* s = FindEnemy(world, statsId);
+    const Enemy* w = FindEnemy(world, whereId);
+    if (!s || !w) {
+        reason = "개체 적이 없어졌다";
+        return false;
+    }
+    if (std::abs(s->moveX - kEnemyKinds[kBrute].speed) > kTolerance ||
+        std::abs(s->moveY - static_cast<float>(kEnemyKinds[kBrute].hp)) > kTolerance) {
+        reason = "self.Speed·self.Hp 가 종류 표와 다르다";
+        return false;
+    }
+    if (std::abs(w->moveX - kStartX / kPosScale) > kTolerance || std::abs(w->moveY - kStartY / kPosScale) > kTolerance) {
+        reason = "self.Pos 가 띄운 자리와 다르다";
+        return false;
+    }
+    // 정한 속도는 다시 정할 때까지 이어진다
+    constexpr int kTicks = 10;
+    StepIdle(world, kTicks);
+    w = FindEnemy(world, whereId);
+    const float expectX = kStartX + kStartX / kPosScale * static_cast<float>(kTicks + 1);
+    if (!w || std::abs(w->x - expectX) > kTolerance) {
+        reason = "개체 적이 정한 속도로 가지 않았다";
+        return false;
+    }
+    return NoRuntimeErrors(world, reason);
+}
+
+bool RunTierKillTest(std::string& reason) {
+    // 무리 구성원과 개체 적이 쓰러지면 개체 스크립트가 없어지고, 구성원이 다 쓰러진 무리도 스크립트와 함께 없어진다
+    World world;
+    const std::string source = "script Hold { initial state S { } }\n"
+                               "script Walker { initial state S { } }\n"
+                               "script Killer { initial state S { enter { SpawnHitbox(HitboxLook.Aura, PlayerPos, "
+                               "500.0, 99999, 0); } } }\n";
+    if (!Load(world, source, reason)) {
+        return false;
+    }
+    const int squad = world.CreateSquad("Hold", kBat);
+    world.SpawnSquadMember(squad, 60.0f, 0.0f, 0.0f);
+    world.SpawnSquadMember(squad, -60.0f, 0.0f, 0.0f);
+    const int walker = world.SpawnScriptedEnemy("Walker", kBat, 0.0f, 60.0f);
+    const int squadInstance = world.Squads()[0].instance;
+    const int walkerInstance = world.Enemies()[static_cast<size_t>(walker)].instance;
+    StepIdle(world, 1);
+    if (world.SquadCount() != 1) {
+        reason = "구성원이 있는 무리가 없어졌다";
+        return false;
+    }
+    world.GrantSkill("Killer");
+    StepIdle(world, 2);
+    loom::Scheduler* sched = world.ScriptScheduler();
+    if (world.EnemyCount() != 0 || world.SquadCount() != 0 || sched->IsAlive(squadInstance) ||
+        sched->IsAlive(walkerInstance)) {
+        reason = "쓰러진 적·빈 무리의 스크립트가 남았다";
+        return false;
+    }
+    return NoRuntimeErrors(world, reason);
+}
+
+bool RunTierReloadTest(std::string& reason) {
+    // 핫 리로드 뒤에도 무리 구성원과 개체 적은 층을 지키고, 스크립트를 새 모듈로 다시 띄워 계속 쫓는다
+    World world;
+    std::string error;
+    if (!world.LoadScripts(BenchDir(), error)) {
+        reason = "벤치 스크립트 로드 실패: " + error;
+        return false;
+    }
+    const int squad = world.CreateSquad("BenchSquad", kBat);
+    world.SpawnSquadMember(squad, 150.0f, 0.0f, 0.0f);
+    world.SpawnSquadMember(squad, 0.0f, 150.0f, 0.0f);
+    world.SpawnScriptedEnemy("BenchChaser", kBat, -150.0f, 0.0f);
+    StepIdle(world, 10);
+    if (!world.ReloadScripts(BenchDir(), error)) {
+        reason = "핫 리로드 실패: " + error;
+        return false;
+    }
+    loom::Scheduler* sched = world.ScriptScheduler();
+    if (world.SquadCount() != 1 || world.Squads()[0].instance < 0 || !sched->IsAlive(world.Squads()[0].instance)) {
+        reason = "핫 리로드 뒤 무리 스크립트가 없다";
+        return false;
+    }
+    std::vector<float> before;
+    for (const Enemy& e : world.Enemies()) {
+        const bool scripted = e.brain == survivor::Brain::Scripted;
+        if (scripted && (e.instance < 0 || !sched->IsAlive(e.instance))) {
+            reason = "핫 리로드 뒤 개체 적의 스크립트가 없다";
+            return false;
+        }
+        if (!scripted && e.brain != survivor::Brain::Squad) {
+            reason = "핫 리로드가 무리 구성원의 층을 바꿨다";
+            return false;
+        }
+        before.push_back(DistanceTo(e, 0.0f, 0.0f));
+    }
+    if (before.size() != 3) {
+        reason = "핫 리로드가 적 수를 바꿨다";
+        return false;
+    }
+    StepIdle(world, survivor::kTickRate);
+    size_t i = 0;
+    for (const Enemy& e : world.Enemies()) {
+        if (DistanceTo(e, 0.0f, 0.0f) >= before[i++] - kTolerance) {
+            reason = "핫 리로드 뒤 적이 플레이어를 쫓지 않는다";
+            return false;
+        }
+    }
+    return NoRuntimeErrors(world, reason);
+}
+
+bool RunBenchTiersTest(std::string& reason) {
+    // 벤치 시나리오: 세 층이 같은 입력에서 같은 만큼 쫓고, 스크립트 수·명령 수가 층 구조대로이며 다시 돌려도 같다
+    survivor::BenchConfig base;
+    base.enemies = 60;
+    base.warmupTicks = 30;
+    base.ticks = 300;
+    survivor::BenchResult results[3];
+    const survivor::BenchTier tiers[3] = {survivor::BenchTier::Swarm, survivor::BenchTier::Squad,
+                                          survivor::BenchTier::Scripted};
+    for (int t = 0; t < 3; ++t) {
+        survivor::BenchConfig config = base;
+        config.tier = tiers[t];
+        std::string error;
+        if (!survivor::RunBench(BenchDir(), config, results[t], error)) {
+            reason = std::string(survivor::BenchTierName(tiers[t])) + ": " + error;
+            return false;
+        }
+        if (results[t].endDistance >= results[t].startDistance) {
+            reason = std::string(survivor::BenchTierName(tiers[t])) + " 층이 플레이어를 쫓지 않았다";
+            return false;
+        }
+    }
+    // 개체 층은 스크립트가 첫 틱에 아직 속도를 정하지 않아 한 틱 늦게 출발한다. 그만큼만 차이를 허용한다
+    float fastest = 0.0f;
+    for (const survivor::EnemyKindInfo& kind : kEnemyKinds) {
+        fastest = std::max(fastest, kind.speed);
+    }
+    const float slack = 2.0f * fastest;
+    for (int t = 1; t < 3; ++t) {
+        if (std::abs(results[t].endDistance - results[0].endDistance) > slack) {
+            reason = std::string(survivor::BenchTierName(tiers[t])) + " 층의 끝 거리가 군체와 다르다: " +
+                     std::to_string(results[t].endDistance) + " / " + std::to_string(results[0].endDistance);
+            return false;
+        }
+    }
+    const int squads = (base.enemies + base.squadSize - 1) / base.squadSize;
+    if (results[0].scripts != 0 || results[1].scripts != squads || results[2].scripts != base.enemies) {
+        reason = "층별 스크립트 수가 틀렸다";
+        return false;
+    }
+    if (results[0].totalInstructions != 0 || results[1].totalInstructions <= 0 ||
+        results[2].totalInstructions <= results[1].totalInstructions) {
+        reason = "층별 명령 수 순서가 틀렸다";
+        return false;
+    }
+    survivor::BenchConfig again = base;
+    again.tier = survivor::BenchTier::Scripted;
+    survivor::BenchResult repeat;
+    std::string error;
+    if (!survivor::RunBench(BenchDir(), again, repeat, error) ||
+        repeat.totalInstructions != results[2].totalInstructions || repeat.endDistance != results[2].endDistance) {
+        reason = "같은 시나리오를 다시 돌렸는데 결과가 다르다";
+        return false;
+    }
+    return true;
+}
+
+bool RunDirectorSquadWaveTest(std::string& reason) {
+    // 실제 웨이브 시간표에서 포위 무리가 나오고, 스폰 고리에서 안쪽으로 좁혀 들어온다. 스킬이 없어 적이 줄지 않고 선택 화면도 없다
+    World world;
+    if (!Load(world, GameScripts({"Director", "Encircle"}), reason)) {
+        return false;
+    }
+    world.SetGodMode(true);
+    constexpr int kSearchTicks = 180 * survivor::kTickRate;
+    int squadId = -1;
+    for (int tick = 0; tick < kSearchTicks && squadId < 0; ++tick) {
+        world.Step({});
+        if (world.SquadCount() > 0) {
+            squadId = (*world.Squads().begin()).id;
+        }
+    }
+    if (squadId < 0) {
+        reason = "웨이브 시간표에 포위 무리가 나오지 않았다";
+        return false;
+    }
+    auto meanDistance = [&world, squadId](int& members) {
+        double sum = 0.0;
+        members = 0;
+        for (const Enemy& e : world.Enemies()) {
+            if (e.brain == survivor::Brain::Squad && e.squad == squadId) {
+                sum += DistanceTo(e, world.PlayerState().x, world.PlayerState().y);
+                members++;
+            }
+        }
+        return members > 0 ? static_cast<float>(sum / members) : 0.0f;
+    };
+    int members = 0;
+    // 같은 틱에 띄운 다른 적과 겹치면 밀어내기로 조금 밀린다
+    if (std::abs(meanDistance(members) - kTuning.spawnRingRadius) > kEnemyKinds[kBat].radius || members == 0) {
+        reason = "포위 무리가 스폰 고리에서 시작하지 않았다";
+        return false;
+    }
+    constexpr int kCloseTicks = 30 * survivor::kTickRate;
+    for (int tick = 0; tick < kCloseTicks; ++tick) {
+        world.Step({});
+        if (meanDistance(members) < kTuning.spawnRingRadius * 0.5f && members > 0) {
+            return NoRuntimeErrors(world, reason);
+        }
+    }
+    reason = "포위 무리가 안쪽으로 좁혀 오지 않았다";
+    return false;
+}
+
 }  // namespace
 
 void RunSurvivorTests(int& passed, int& failed) {
@@ -747,4 +1061,11 @@ void RunSurvivorTests(int& passed, int& failed) {
     RunTest("Survivor/game_scripts", RunGameScriptsTest, passed, failed);
     RunTest("Survivor/reload_keeps_progress", RunReloadKeepsProgressTest, passed, failed);
     RunTest("Survivor/determinism", RunDeterminismTest, passed, failed);
+    RunTest("Survivor/squad_center", RunSquadCenterTest, passed, failed);
+    RunTest("Survivor/squad_ring", RunSquadRingTest, passed, failed);
+    RunTest("Survivor/scripted_enemy", RunScriptedEnemyTest, passed, failed);
+    RunTest("Survivor/tier_kill", RunTierKillTest, passed, failed);
+    RunTest("Survivor/tier_reload", RunTierReloadTest, passed, failed);
+    RunTest("Survivor/bench_tiers", RunBenchTiersTest, passed, failed);
+    RunTest("Survivor/director_squad_wave", RunDirectorSquadWaveTest, passed, failed);
 }

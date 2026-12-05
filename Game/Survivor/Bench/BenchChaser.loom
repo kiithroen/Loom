@@ -1,0 +1,21 @@
+// 벤치 개체 층. 적마다 매 틱 플레이어 쪽으로 자기 속도만큼 간다(군체 층의 C++ 추적과 같은 식)
+
+script BenchChaser
+{
+    initial state Chase
+    {
+        update
+        {
+            vec2 to = PlayerPos - self.Pos;
+            float dist = Length(to);
+            if (dist > 0.001)
+            {
+                SetMove(to / dist * Min(self.Speed, dist));
+            }
+            else
+            {
+                SetMove(vec2(0.0, 0.0));
+            }
+        }
+    }
+}

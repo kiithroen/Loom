@@ -1,0 +1,18 @@
+// 벤치 무리 층. 매 틱 무리 가운데를 플레이어 위치로 옮긴다. 대형 반지름이 0 이라 구성원은 모두 플레이어를 쫓는다.
+// 따라가기(SetSquadFollow)를 쓰면 매 틱 스크립트가 돌 필요가 없지만, 무리 스크립트가 매 틱 목표를 바꾸는 경우를 재려고 update 로 둔다
+
+script BenchSquad
+{
+    initial state Chase
+    {
+        enter
+        {
+            SetSquadRadius(0.0);
+        }
+    }
+
+    update
+    {
+        SetSquadCenter(PlayerPos);
+    }
+}

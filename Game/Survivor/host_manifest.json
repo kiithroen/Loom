@@ -874,6 +874,116 @@
       "property": false,
       "objectMember": false,
       "formatParam": -1
+    },
+    {
+      "name": "SpawnSquad",
+      "params": ["string", "int", "int"],
+      "variadic": false,
+      "returns": "int",
+      "waits": false,
+      "property": false,
+      "objectMember": false,
+      "formatParam": -1
+    },
+    {
+      "name": "SetSquadCenter",
+      "params": ["vec2"],
+      "variadic": false,
+      "returns": null,
+      "waits": false,
+      "property": false,
+      "objectMember": false,
+      "formatParam": -1
+    },
+    {
+      "name": "SetSquadFollow",
+      "params": ["bool"],
+      "variadic": false,
+      "returns": null,
+      "waits": false,
+      "property": false,
+      "objectMember": false,
+      "formatParam": -1
+    },
+    {
+      "name": "SetSquadRadius",
+      "params": ["float"],
+      "variadic": false,
+      "returns": null,
+      "waits": false,
+      "property": false,
+      "objectMember": false,
+      "formatParam": -1
+    },
+    {
+      "name": "SetSquadSpeed",
+      "params": ["float"],
+      "variadic": false,
+      "returns": null,
+      "waits": false,
+      "property": false,
+      "objectMember": false,
+      "formatParam": -1
+    },
+    {
+      "name": "SquadSize",
+      "params": [],
+      "variadic": false,
+      "returns": "int",
+      "waits": false,
+      "property": true,
+      "objectMember": false,
+      "formatParam": -1
+    },
+    {
+      "name": "SpawnScriptedEnemy",
+      "params": ["string", "int", "vec2"],
+      "variadic": false,
+      "returns": "bool",
+      "waits": false,
+      "property": false,
+      "objectMember": false,
+      "formatParam": -1
+    },
+    {
+      "name": "Pos",
+      "params": ["object"],
+      "variadic": false,
+      "returns": "vec2",
+      "waits": false,
+      "property": true,
+      "objectMember": true,
+      "formatParam": -1
+    },
+    {
+      "name": "Speed",
+      "params": ["object"],
+      "variadic": false,
+      "returns": "float",
+      "waits": false,
+      "property": true,
+      "objectMember": true,
+      "formatParam": -1
+    },
+    {
+      "name": "Hp",
+      "params": ["object"],
+      "variadic": false,
+      "returns": "int",
+      "waits": false,
+      "property": true,
+      "objectMember": true,
+      "formatParam": -1
+    },
+    {
+      "name": "SetMove",
+      "params": ["vec2"],
+      "variadic": false,
+      "returns": null,
+      "waits": false,
+      "property": false,
+      "objectMember": false,
+      "formatParam": -1
     }
   ]
 }

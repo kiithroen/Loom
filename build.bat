@@ -5,7 +5,7 @@ rem   no scope  everything: all targets, every sample manifest, every test execu
 rem   common    loom CLI and loom_tests_common (Loom language/VM, runtime, framework)
 rem   topview   top-down sample, its capture tool, manifest and loom_tests_topview
 rem   sideview  side-scroller sample, its capture tool, manifest and loom_tests_sideview
-rem   survivor  survivor sample, its capture tool, manifest and loom_tests_survivor
+rem   survivor  survivor sample, its capture and bench tools, manifest and loom_tests_survivor
 rem   --update  rewrite golden expected files (only the common tests have them)
 setlocal
 cd /d "%~dp0"
@@ -55,7 +55,7 @@ if "%SCOPE%"=="sideview" (
     set "TESTS=sideview"
 )
 if "%SCOPE%"=="survivor" (
-    set "TARGETS=--target loom_survivor loom_survivor_capture loom_tests_survivor"
+    set "TARGETS=--target loom_survivor loom_survivor_capture loom_survivor_bench loom_tests_survivor"
     set "TESTS=survivor"
 )
 "%CMAKE%" --build build --config Debug %TARGETS% || exit /b 1

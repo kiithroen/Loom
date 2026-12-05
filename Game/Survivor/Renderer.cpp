@@ -113,7 +113,15 @@ void DrawEnemies(const World& world, const FieldView& cam) {
             continue;
         }
         const Color c = e.flashTicks > 0 ? WHITE : EnemyColor(e.kind);
-        DrawCircle(static_cast<int>(std::lround(sx)), static_cast<int>(std::lround(sy)), e.radius, c);
+        const int ix = static_cast<int>(std::lround(sx));
+        const int iy = static_cast<int>(std::lround(sy));
+        DrawCircle(ix, iy, e.radius, c);
+        // 층을 표시로 가린다: 무리는 가운데 어두운 점, 개체는 밝은 테두리
+        if (e.brain == Brain::Squad) {
+            DrawCircle(ix, iy, std::max(1.0f, e.radius * 0.4f), {20, 16, 40, 255});
+        } else if (e.brain == Brain::Scripted) {
+            DrawCircleLines(ix, iy, e.radius + 1.0f, {255, 230, 120, 255});
+        }
     }
 }
 

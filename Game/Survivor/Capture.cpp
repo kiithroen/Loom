@@ -17,7 +17,8 @@ namespace {
 
 constexpr int kSheetColumns = 3;
 constexpr int kFrameScale = 2;
-constexpr int kCaptureTicks[] = {30, 600, 1200, 1800, 2400, 3000, 3600, 4200, 4800};
+// 3900 은 첫 포위 무리가 둘러싼 때다
+constexpr int kCaptureTicks[] = {30, 600, 1200, 1800, 2400, 3000, 3600, 3900, 4200, 4800};
 // 첫 선택 화면이 열린 뒤 이 틱째에도 한 장 찍는다
 constexpr int kChoiceCaptureOffset = 5;
 // 선택 화면을 이 틱 동안 열어 둔다. 중간에 아래를 한 번 누르고 끝에서 확정한다

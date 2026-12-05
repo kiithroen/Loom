@@ -1,6 +1,7 @@
 #include "World.h"
 
 #include <algorithm>
+#include <chrono>
 #include <cmath>
 
 #include "Loom/StdLib.h"
@@ -62,19 +63,13 @@ bool World::ReloadScripts(const std::filesystem::path& dir, std::string& error) 
         SpawnSkillScript(skill);
     }
     SpawnRunScripts();
+    RebuildEntityTables(true);
     return true;
 }
 
 void World::ForgetInstances() {
-    // 군체 적은 스크립트가 없으므로 오브젝트는 두고 테이블의 번호 대응만 버린다
-    std::vector<Enemy> keep;
-    for (const Enemy& enemy : enemies_) {
-        keep.push_back(enemy);
-    }
-    enemies_.Clear();
-    for (Enemy& enemy : keep) {
-        enemies_.Add(std::move(enemy));
-    }
+    // 오브젝트는 두고 옛 스케줄러의 번호 대응만 버린다
+    RebuildEntityTables(false);
     for (Skill& skill : skills_) {
         skill.instance = -1;
     }
@@ -96,6 +91,8 @@ void World::Reset() {
         }
     }
     enemies_.DespawnAll(runtime_.Scheduler());
+    squads_.DespawnAll(runtime_.Scheduler());
+    scriptNames_.clear();
     CloseChoice();
     skills_.clear();
     stats_.clear();
@@ -109,12 +106,64 @@ void World::Reset() {
     pendingLevelUps_ = 0;
     nextEnemyId_ = 1;
     nextHitboxId_ = 1;
+    nextSquadId_ = 1;
     kills_ = 0;
     runTicks_ = 0;
     tick_ = 0;
     rng_ = seed_;
     scriptRandom_->Reset();
     SpawnRunScripts();
+}
+
+void World::RebuildEntityTables(bool spawnScripts) {
+    loom::Scheduler* sched = spawnScripts ? runtime_.Scheduler() : nullptr;
+    const loom::Module* module = runtime_.Module();
+    auto canSpawn = [&](const std::string& name) { return sched && module && module->FindScript(name) >= 0; };
+
+    std::vector<Squad> squads;
+    for (const Squad& squad : squads_) {
+        squads.push_back(squad);
+    }
+    squads_.Clear();
+    for (Squad& squad : squads) {
+        squad.instance = -1;
+        const std::string name = squad.script;
+        if (canSpawn(name) && squads_.Spawn(*sched, name, {}, squad) >= 0) {
+            continue;
+        }
+        squads_.Add(std::move(squad));
+    }
+
+    std::vector<Enemy> enemies;
+    for (const Enemy& enemy : enemies_) {
+        enemies.push_back(enemy);
+    }
+    enemies_.Clear();
+    for (Enemy& enemy : enemies) {
+        enemy.instance = -1;
+        if (enemy.brain == Brain::Scripted) {
+            const std::string name = scriptNames_[static_cast<size_t>(enemy.script)];
+            if (canSpawn(name) && enemies_.Spawn(*sched, name, {}, enemy) >= 0) {
+                continue;
+            }
+            if (spawnScripts) {
+                enemy.brain = Brain::Swarm;
+                enemy.moveX = 0.0f;
+                enemy.moveY = 0.0f;
+            }
+        }
+        enemies_.Add(std::move(enemy));
+    }
+}
+
+int World::InternScript(std::string_view name) {
+    for (size_t i = 0; i < scriptNames_.size(); ++i) {
+        if (scriptNames_[i] == name) {
+            return static_cast<int>(i);
+        }
+    }
+    scriptNames_.emplace_back(name);
+    return static_cast<int>(scriptNames_.size()) - 1;
 }
 
 void World::SpawnRunScripts() {
@@ -189,7 +238,10 @@ void World::Step(const Input& input) {
     }
     ++runTicks_;
     MovePlayer(input);
+    const auto scriptStart = std::chrono::steady_clock::now();
     runtime_.Tick();
+    lastScriptTickNs_ =
+        std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now() - scriptStart).count();
     MoveEnemies();
     StepHitboxes();
     ContactDamage();
@@ -269,7 +321,7 @@ void World::TeleportPlayer(float x, float y) {
 }
 
 void World::DamagePlayer(int amount) {
-    if (player_.dead || amount <= 0) {
+    if (player_.dead || amount <= 0 || godMode_) {
         return;
     }
     player_.hp -= amount;
@@ -306,8 +358,14 @@ void World::ContactDamage() {
 
 // ---- 적 ----
 
-int World::SpawnEnemy(int kind, float x, float y) {
-    const int k = std::clamp(kind, 0, static_cast<int>(kEnemyKinds.size()) - 1);
+namespace {
+
+int ClampKind(int kind) { return std::clamp(kind, 0, static_cast<int>(kEnemyKinds.size()) - 1); }
+
+}  // namespace
+
+Enemy World::MakeEnemy(int kind, float x, float y) {
+    const int k = ClampKind(kind);
     const EnemyKindInfo& info = kEnemyKinds[static_cast<size_t>(k)];
     Enemy e;
     e.id = nextEnemyId_++;
@@ -319,7 +377,111 @@ int World::SpawnEnemy(int kind, float x, float y) {
     e.hp = info.hp;
     e.damage = info.damage;
     e.xp = info.xp;
+    return e;
+}
+
+int World::SpawnEnemy(int kind, float x, float y) { return enemies_.Add(MakeEnemy(kind, x, y)); }
+
+int World::CreateSquad(std::string_view script, int kind) {
+    loom::Scheduler* sched = runtime_.Scheduler();
+    if (!sched) {
+        return -1;
+    }
+    Squad squad;
+    squad.id = nextSquadId_++;
+    squad.script = std::string(script);
+    squad.kind = ClampKind(kind);
+    squad.centerX = player_.x;
+    squad.centerY = player_.y;
+    squad.radius = kTuning.spawnRingRadius;
+    squad.speed = kEnemyKinds[static_cast<size_t>(squad.kind)].speed;
+    const int id = squad.id;
+    return squads_.Spawn(*sched, script, {}, std::move(squad)) >= 0 ? id : -1;
+}
+
+int World::SpawnSquadMember(int squadId, float x, float y, float slotAngle) {
+    const int index = SquadIndex(squadId);
+    if (index < 0 || !squads_.IsLive(static_cast<size_t>(index))) {
+        return -1;
+    }
+    Squad& squad = squads_[static_cast<size_t>(index)];
+    Enemy e = MakeEnemy(squad.kind, x, y);
+    e.brain = Brain::Squad;
+    e.squad = squadId;
+    e.slotX = std::cos(slotAngle);
+    e.slotY = std::sin(slotAngle);
+    squad.members++;
     return enemies_.Add(std::move(e));
+}
+
+int World::SpawnSquad(std::string_view script, int kind, int count) {
+    const int n = std::min(count, kTuning.maxEnemies - EnemyCount());
+    if (n <= 0) {
+        return 0;
+    }
+    const int id = CreateSquad(script, kind);
+    if (id < 0) {
+        return 0;
+    }
+    // 자리 쪽을 띄운 쪽과 같게 두어, 무리 스크립트가 대형을 바꾸기 전에는 띄운 자리에 서 있다
+    const float base = NextRandom() * 2.0f * kPi;
+    for (int i = 0; i < n; ++i) {
+        const float angle = base + 2.0f * kPi * static_cast<float>(i) / static_cast<float>(n);
+        float x = 0.0f;
+        float y = 0.0f;
+        RingPosition(angle, x, y);
+        SpawnSquadMember(id, x, y, angle);
+    }
+    return n;
+}
+
+int World::SpawnScriptedEnemy(std::string_view script, int kind, float x, float y) {
+    loom::Scheduler* sched = runtime_.Scheduler();
+    if (!sched) {
+        return -1;
+    }
+    Enemy e = MakeEnemy(kind, x, y);
+    e.brain = Brain::Scripted;
+    e.script = InternScript(script);
+    return enemies_.Spawn(*sched, script, {}, std::move(e));
+}
+
+int World::SquadIndex(int id) const {
+    size_t lo = 0;
+    size_t hi = squads_.Size();
+    while (lo < hi) {
+        const size_t mid = (lo + hi) / 2;
+        if (squads_[mid].id < id) {
+            lo = mid + 1;
+        } else {
+            hi = mid;
+        }
+    }
+    return lo < squads_.Size() && squads_[lo].id == id ? static_cast<int>(lo) : -1;
+}
+
+int World::SquadCount() const {
+    int count = 0;
+    for (const Squad& squad : squads_) {
+        (void)squad;
+        count++;
+    }
+    return count;
+}
+
+void World::CountSquadMembers() {
+    for (Squad& squad : squads_) {
+        squad.members = 0;
+    }
+    for (const Enemy& e : enemies_) {
+        if (e.brain != Brain::Squad) {
+            continue;
+        }
+        const int index = SquadIndex(e.squad);
+        if (index >= 0 && squads_.IsLive(static_cast<size_t>(index))) {
+            squads_[static_cast<size_t>(index)].members++;
+        }
+    }
 }
 
 int World::EnemyCount() const {
@@ -375,9 +537,25 @@ const Enemy* World::NearestEnemy(float range) const {
     return best;
 }
 
-// 이번 틱 시작 위치로 바라는 이동과 밀어내기를 모두 계산한 뒤 한꺼번에 옮긴다. 그래서 결과가 처리 순서에 기대지 않는다
+// 이번 틱 시작 위치로 바라는 이동과 밀어내기를 모두 계산한 뒤 한꺼번에 옮긴다. 그래서 결과가 처리 순서에 기대지 않는다.
+// 바라는 이동은 층마다 다르다: 군체는 플레이어 쪽, 무리는 대형 자리 쪽(무리 속도), 개체는 스크립트가 정한 속도 그대로
 void World::MoveEnemies() {
     BuildGrid();
+    // 무리 목표는 이번 틱 스크립트가 정한 값을 무리마다 한 번 풀어 둔다(따라가기면 지금 플레이어 위치)
+    struct SquadGoal {
+        float x = 0.0f;
+        float y = 0.0f;
+        float radius = 0.0f;
+        float speed = 0.0f;
+    };
+    std::vector<SquadGoal> goals(squads_.Size());
+    for (size_t s = 0; s < squads_.Size(); ++s) {
+        if (!squads_.IsLive(s)) {
+            continue;
+        }
+        const Squad& q = squads_[s];
+        goals[s] = {q.follow ? player_.x : q.centerX, q.follow ? player_.y : q.centerY, q.radius, q.speed};
+    }
     const size_t n = enemies_.Size();
     std::vector<float> stepX(n, 0.0f);
     std::vector<float> stepY(n, 0.0f);
@@ -386,15 +564,32 @@ void World::MoveEnemies() {
             continue;
         }
         const Enemy& e = enemies_[i];
-        const float tx = player_.x - e.x;
-        const float ty = player_.y - e.y;
-        const float dist = Len(tx, ty);
         float sx = 0.0f;
         float sy = 0.0f;
-        if (dist > 0.001f) {
-            const float move = std::min(e.speed, dist);
-            sx = tx / dist * move;
-            sy = ty / dist * move;
+        if (e.brain == Brain::Scripted) {
+            sx = e.moveX;
+            sy = e.moveY;
+        } else {
+            float gx = player_.x;
+            float gy = player_.y;
+            float speed = e.speed;
+            if (e.brain == Brain::Squad) {
+                const int s = SquadIndex(e.squad);
+                if (s >= 0 && squads_.IsLive(static_cast<size_t>(s))) {
+                    const SquadGoal& g = goals[static_cast<size_t>(s)];
+                    gx = g.x + e.slotX * g.radius;
+                    gy = g.y + e.slotY * g.radius;
+                    speed = g.speed;
+                }
+            }
+            const float tx = gx - e.x;
+            const float ty = gy - e.y;
+            const float dist = Len(tx, ty);
+            if (dist > 0.001f) {
+                const float move = std::min(speed, dist);
+                sx = tx / dist * move;
+                sy = ty / dist * move;
+            }
         }
         QueryGrid(e.x, e.y, e.radius + kMaxEnemyRadius, queryScratch_);
         for (int j : queryScratch_) {
@@ -740,6 +935,14 @@ void World::NotifyStatsIfChanged() {
 
 void World::Cleanup() {
     enemies_.Compact();
+    // 구성원이 모두 쓰러진 무리는 스크립트와 함께 없앤다
+    CountSquadMembers();
+    for (size_t i = 0; i < squads_.Size(); ++i) {
+        if (squads_.IsLive(i) && squads_[i].members == 0) {
+            squads_.Despawn(runtime_.Scheduler(), i);
+        }
+    }
+    squads_.Compact();
     // 주인이 없어진 히트박스와 보정치 기여를 버린다. 번호는 다시 쓰이므로 세대까지 담은 핸들로 본다
     const loom::Scheduler* sched = runtime_.Scheduler();
     std::erase_if(hitboxes_, [sched](const Hitbox& h) {

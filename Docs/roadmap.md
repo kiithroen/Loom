@@ -45,15 +45,9 @@ Loom 스크립트 엔진과 raylib 기반 Pyxel 스타일 레트로 게임(PC·�
 
 ## 서바이버 (`Game/Survivor/`)
 
-설계와 지금 구현(1단계까지)은 [`sample_survivor.md`](sample_survivor.md)다. 단계마다 빌드·테스트·캡처로 확인하고 문서의 "지금 구현" 내용을 갱신한다.
+설계와 지금 구현(2단계까지)은 [`sample_survivor.md`](sample_survivor.md)다. 단계마다 빌드·테스트·캡처로 확인하고 문서의 "지금 구현" 내용을 갱신한다.
 
-### 2단계: 층 비교 (다음 작업)
-
-- 무리 층(무리 스크립트가 목표를 정하고 C++ 이 구성원을 몬다)과 개체 층(적마다 스크립트)
-- `loom_survivor_bench` 로 세 층의 틱 비용을 재고, 결과와 층 고르는 기준을 문서에 남긴다
-- 무리 웨이브 하나(포위 뒤 돌격)를 `Director.loom` 에 넣는다
-
-### 3단계: 스킬 확장
+### 3단계: 스킬 확장 (다음 작업)
 
 - `Slash`(병렬 트랙), `Firebomb`(`WaitHitboxEnd`), 패시브 `Reach`·`Swift`·`Magnet`·`Vigor`
 - 진화: 최대 레벨 + 짝 패시브 조건, 상속한 진화 스킬로 갈아 끼우기, 처치 반응(`on Killed`)

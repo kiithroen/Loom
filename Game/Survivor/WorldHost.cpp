@@ -216,6 +216,41 @@ void World::RegisterHost() {
         }
     });
     host.Bind("HitboxAlive", [this](int64_t id) { return FindHitbox(id) != nullptr; });
+
+    // 무리 층. SpawnSquad 는 플레이어 둘레 스폰 고리에 구성원을 고르게 띄우고 무리 스크립트를 붙인다. 띄운 구성원 수를 돌려준다.
+    // 무리 동사는 부른 무리 인스턴스의 목표를 바꾸고, 구성원 이동은 C++ 이 매 틱 그 목표로 한다
+    host.Bind("SpawnSquad", [this](std::string_view script, int64_t kind, int64_t count) -> int64_t {
+        return SpawnSquad(script, static_cast<int>(kind), static_cast<int>(std::clamp<int64_t>(count, 0, kTuning.maxEnemies)));
+    });
+    // 가운데를 한 자리에 둔다(따라가기를 끈다)
+    framework::BindSelf(host, "SetSquadCenter", squads_, [](Squad& squad, loom::Vec2 center) {
+        squad.centerX = center.x;
+        squad.centerY = center.y;
+        squad.follow = false;
+    });
+    framework::BindSelf(host, "SetSquadFollow", squads_, [](Squad& squad, bool on) { squad.follow = on; });
+    framework::BindSelf(host, "SetSquadRadius", squads_,
+                        [](Squad& squad, double radius) { squad.radius = static_cast<float>(std::max(radius, 0.0)); });
+    framework::BindSelf(host, "SetSquadSpeed", squads_,
+                        [](Squad& squad, double speed) { squad.speed = static_cast<float>(std::max(speed, 0.0)); });
+    // 부른 무리의 살아 있는 구성원 수. 무리가 아니면 0
+    host.Property("SquadSize", [this](loom::HostSelf self) -> int64_t {
+        const Squad* squad = squads_.Find(self.id);
+        return squad ? squad->members : 0;
+    });
+
+    // 개체 층. 적마다 그 이름의 스크립트를 붙여 띄운다. 스크립트가 없으면 거짓
+    host.Bind("SpawnScriptedEnemy", [this](std::string_view script, int64_t kind, loom::Vec2 pos) {
+        return SpawnScriptedEnemy(script, static_cast<int>(kind), pos.x, pos.y) >= 0;
+    });
+    framework::BindObjectProperty(runtime_, "Pos", enemies_, [](const Enemy& e) { return loom::Vec2{e.x, e.y}; });
+    framework::BindObjectProperty(runtime_, "Speed", enemies_, [](const Enemy& e) -> double { return e.speed; });
+    framework::BindObjectProperty(runtime_, "Hp", enemies_, [](const Enemy& e) -> int64_t { return e.hp; });
+    // 부른 개체 적이 다음에 다시 정할 때까지 틱마다 갈 속도(틱당 픽셀). 넉백·밀어내기는 C++ 이 더한다
+    framework::BindSelf(host, "SetMove", enemies_, [](Enemy& e, loom::Vec2 velocity) {
+        e.moveX = velocity.x;
+        e.moveY = velocity.y;
+    });
 }
 
 }  // namespace survivor

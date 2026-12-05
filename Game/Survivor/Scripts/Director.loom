@@ -33,13 +33,13 @@ script Director
                     wait 3s;
                 }
             }
-            // 박쥐 떼가 주기적으로 한꺼번에 둘러싼다. 상한을 보지 않는다
+            // 포위 무리가 주기적으로 둘러싼 뒤 덮친다(Encircle.loom). 상한을 보지 않는다
             track
             {
                 wait until RunTicks >= 60s;
                 while (true)
                 {
-                    SpawnRing(EnemyKind.Bat, 30);
+                    SpawnSquad("Encircle", EnemyKind.Bat, 30);
                     wait 20s;
                 }
             }

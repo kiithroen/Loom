@@ -23,7 +23,14 @@ inline constexpr int kVirtualWidth = 320;
 inline constexpr int kVirtualHeight = 180;
 inline constexpr int kHudHeight = 12;
 
-// 적. 테이블(framework::ObjectTable)에 넣는 값이다. 군체 적은 스크립트 없이(Add) 넣는다
+// 적의 이번 틱 움직임을 누가 정하는지. 히트박스 판정·밀어내기·보석은 층과 상관없이 같은 코드가 맡는다
+enum class Brain : uint8_t {
+    Swarm,     // C++ 이 종류 표대로 플레이어를 쫓는다. 스크립트 없음
+    Squad,     // 무리 스크립트가 정한 무리 목표(가운데·반지름·속도)로 C++ 이 몬다. 스크립트 없음
+    Scripted,  // 적마다 붙은 스크립트가 SetMove 로 속도를 정한다
+};
+
+// 적. 테이블(framework::ObjectTable)에 넣는 값이다. 군체·무리 적은 스크립트 없이(Add), 개체 적은 스크립트와 함께(Spawn) 넣는다
 struct Enemy {
     int instance = -1;
     int id = 0;    // 런 안에서 겹치지 않는 번호. 히트박스의 재타격 기록이 이것으로 적을 가리킨다(Compact 가 인덱스를 바꾼다)
@@ -38,6 +45,28 @@ struct Enemy {
     int damage = 0;
     int xp = 0;
     int flashTicks = 0;  // 맞고 번쩍이는 남은 틱(그리기용)
+    Brain brain = Brain::Swarm;
+    int squad = 0;           // 무리 층이면 속한 무리의 id
+    float slotX = 1.0f;      // 무리 대형에서 이 적의 자리 쪽. 무리 가운데에서 본 단위 벡터
+    float slotY = 0.0f;
+    int script = -1;         // 개체 층이면 스크립트 이름(scriptNames_ 인덱스). 핫 리로드 때 이 이름으로 다시 띄운다
+    float moveX = 0.0f;      // 개체 층이 SetMove 로 정한 속도(틱당 픽셀). 다시 정할 때까지 그대로 간다
+    float moveY = 0.0f;
+};
+
+// 무리. 무리 스크립트 하나가 무리 목표를 정하고, C++ 이 구성원을 저마다 대형 자리로 몬다.
+// 구성원 자리 = 가운데 + (slotX, slotY) × radius. 구성원이 모두 쓰러지면 틱 끝에 스크립트와 함께 없앤다
+struct Squad {
+    int instance = -1;
+    int id = 0;  // 런 안에서 겹치지 않는 번호. 늘어나는 순서로 테이블에 들어가므로 테이블 안에서 정렬되어 있다
+    std::string script;
+    int kind = 0;
+    float centerX = 0.0f;
+    float centerY = 0.0f;
+    bool follow = true;   // 켜면 가운데가 매 틱 플레이어 위치다
+    float radius = 0.0f;  // 대형 반지름(픽셀)
+    float speed = 0.0f;   // 구성원이 자리로 가는 속도(틱당 픽셀)
+    int members = 0;      // 살아 있는 구성원 수. 띄울 때 늘리고 틱 끝에 다시 센다
 };
 
 // 히트박스 모양. 그리기만 다르고 판정은 모두 원이다. 호스트 enum HitboxLook 의 멤버다
@@ -154,8 +183,17 @@ public:
     // 한 틱. 쓰러져 있거나 선택 화면이 떠 있으면 그 입력만 처리한다
     void Step(const Input& input);
 
-    // 테스트·벤치용
+    // 테스트·벤치용. 띄운 적의 테이블 인덱스를 돌려준다(실패하면 -1)
     int SpawnEnemy(int kind, float x, float y);
+    // 그 이름의 무리 스크립트를 띄우고 무리 id 를 돌려준다. 스크립트가 없으면 -1. 구성원은 SpawnSquadMember 로 넣는다
+    // (구성원 없이 틱 끝을 맞으면 없어진다)
+    int CreateSquad(std::string_view script, int kind);
+    int SpawnSquadMember(int squadId, float x, float y, float slotAngle);
+    // 플레이어 둘레 스폰 고리에 구성원을 고르게 띄운 무리 하나. 띄운 구성원 수(적 상한을 넘지 않는다)
+    int SpawnSquad(std::string_view script, int kind, int count);
+    int SpawnScriptedEnemy(std::string_view script, int kind, float x, float y);
+    // 켜면 플레이어가 피해를 받지 않는다(벤치용)
+    void SetGodMode(bool on) { godMode_ = on; }
     void TeleportPlayer(float x, float y);
     bool GrantSkill(std::string_view name);
     void AddXp(int amount);
@@ -164,6 +202,8 @@ public:
     const Player& PlayerState() const { return player_; }
     const framework::ObjectTable<Enemy>& Enemies() const { return enemies_; }
     int EnemyCount() const;
+    const framework::ObjectTable<Squad>& Squads() const { return squads_; }
+    int SquadCount() const;
     const std::vector<Hitbox>& Hitboxes() const { return hitboxes_; }
     const std::vector<Gem>& Gems() const { return gems_; }
     const std::vector<Effect>& Effects() const { return effects_; }
@@ -179,6 +219,8 @@ public:
     int Kills() const { return kills_; }
     int64_t RunTicks() const { return runTicks_; }
     int64_t TickCount() const { return tick_; }
+    // 지난 Step 의 스크립트 틱(ScriptRuntime::Tick)에 걸린 벽시계 시간. 벤치 출력용이고 시뮬레이션은 쓰지 않는다
+    int64_t LastScriptTickNs() const { return lastScriptTickNs_; }
     loom::Host& Host() { return runtime_.Host(); }
     loom::Scheduler* ScriptScheduler() { return runtime_.Scheduler(); }
     const std::vector<loom::Diagnostic>& RuntimeErrors() const { return runtime_.RuntimeErrors(); }
@@ -204,6 +246,13 @@ private:
     void RegisterHost();
     // 모듈을 바꾼 뒤 부른다. 새 스케줄러는 인스턴스 번호를 처음부터 매기므로 옛 번호를 Despawn 없이 버린다
     void ForgetInstances();
+    // 무리·적 테이블을 넣은 순서대로 다시 채운다. spawnScripts 면 무리와 개체 적의 스크립트를 새 모듈로 다시 띄우고,
+    // 아니면 스크립트 없이 넣는다. 개체 적의 스크립트가 새 모듈에 없으면 군체로 내린다
+    void RebuildEntityTables(bool spawnScripts);
+    int InternScript(std::string_view name);
+    // 무리 id 의 테이블 인덱스(비운 칸 포함). 없으면 -1. id 가 테이블 안에서 늘어나는 순서라 이분 탐색한다
+    int SquadIndex(int id) const;
+    void CountSquadMembers();
     void SpawnRunScripts();
     void SpawnSkillScript(Skill& skill);
     void Send(int instance, std::string_view event, std::span<const loom::Value> args = {});
@@ -213,6 +262,7 @@ private:
     uint64_t OpenChoice(std::vector<std::string> options);
     void CloseChoice();
     void MovePlayer(const Input& input);
+    Enemy MakeEnemy(int kind, float x, float y);
     void MoveEnemies();
     void StepHitboxes();
     void PlaceAttachedHitbox(Hitbox& hitbox) const;
@@ -241,6 +291,8 @@ private:
     uint64_t rng_ = 1;
     Player player_;
     framework::ObjectTable<Enemy> enemies_;
+    framework::ObjectTable<Squad> squads_;
+    std::vector<std::string> scriptNames_;  // 개체 적의 스크립트 이름. Enemy::script 가 가리킨다
     std::vector<Hitbox> hitboxes_;  // 띄운 순서
     std::vector<Gem> gems_;
     std::vector<Effect> effects_;
@@ -254,6 +306,9 @@ private:
     int pendingLevelUps_ = 0;
     int nextEnemyId_ = 1;
     int nextHitboxId_ = 1;
+    int nextSquadId_ = 1;
+    bool godMode_ = false;
+    int64_t lastScriptTickNs_ = 0;
     int kills_ = 0;
     int64_t runTicks_ = 0;
     int64_t tick_ = 0;
