@@ -681,6 +681,76 @@
       "property": false,
       "objectMember": false,
       "formatParam": -1
+    },
+    {
+      "name": "HoldingDown",
+      "params": [],
+      "variadic": false,
+      "returns": "bool",
+      "waits": false,
+      "property": false,
+      "objectMember": false,
+      "formatParam": -1
+    },
+    {
+      "name": "DropThrough",
+      "params": [],
+      "variadic": false,
+      "returns": "bool",
+      "waits": false,
+      "property": false,
+      "objectMember": false,
+      "formatParam": -1
+    },
+    {
+      "name": "Dash",
+      "params": [],
+      "variadic": false,
+      "returns": null,
+      "waits": false,
+      "property": false,
+      "objectMember": false,
+      "formatParam": -1
+    },
+    {
+      "name": "IsDashing",
+      "params": [],
+      "variadic": false,
+      "returns": "bool",
+      "waits": false,
+      "property": false,
+      "objectMember": false,
+      "formatParam": -1
+    },
+    {
+      "name": "PushingWall",
+      "params": [],
+      "variadic": false,
+      "returns": "int",
+      "waits": false,
+      "property": false,
+      "objectMember": false,
+      "formatParam": -1
+    },
+    {
+      "name": "SetWallSlide",
+      "params": ["bool"],
+      "variadic": false,
+      "returns": null,
+      "waits": false,
+      "property": false,
+      "objectMember": false,
+      "formatParam": -1
+    },
+    {
+      "name": "WallJump",
+      "params": [],
+      "variadic": false,
+      "returns": "bool",
+      "waits": false,
+      "property": false,
+      "objectMember": false,
+      "formatParam": -1
     }
   ]
 }

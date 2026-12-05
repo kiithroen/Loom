@@ -30,7 +30,14 @@ bool Room::IsSolid(int tx, int ty) const {
     if (ty < 0) {
         return false;
     }
-    return solid[static_cast<size_t>(ty * width + tx)] != 0;
+    return tiles[static_cast<size_t>(ty * width + tx)] == Tile::Solid;
+}
+
+bool Room::IsOneWay(int tx, int ty) const {
+    if (tx < 0 || tx >= width || ty < 0 || ty >= height) {
+        return false;
+    }
+    return tiles[static_cast<size_t>(ty * width + tx)] == Tile::OneWay;
 }
 
 bool ParseRoom(std::string_view name, std::string_view text, Room& out, std::string& error) {
@@ -65,7 +72,7 @@ bool ParseRoom(std::string_view name, std::string_view text, Room& out, std::str
         error = where + "방 너비는 " + std::to_string(kViewTilesX) + "칸 이상이어야 한다";
         return false;
     }
-    room.solid.assign(static_cast<size_t>(room.width * room.height), 0);
+    room.tiles.assign(static_cast<size_t>(room.width * room.height), Tile::Empty);
     int players = 0;
     for (int ty = 0; ty < room.height; ++ty) {
         const std::string_view line = lines[static_cast<size_t>(ty)];
@@ -76,7 +83,9 @@ bool ParseRoom(std::string_view name, std::string_view text, Room& out, std::str
         for (int tx = 0; tx < room.width; ++tx) {
             const char c = line[static_cast<size_t>(tx)];
             if (c == '#') {
-                room.solid[static_cast<size_t>(ty * room.width + tx)] = 1;
+                room.tiles[static_cast<size_t>(ty * room.width + tx)] = Tile::Solid;
+            } else if (c == '=') {
+                room.tiles[static_cast<size_t>(ty * room.width + tx)] = Tile::OneWay;
             } else if (c == 'P') {
                 room.playerTx = tx;
                 room.playerTy = ty;

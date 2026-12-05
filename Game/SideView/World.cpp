@@ -13,6 +13,8 @@ namespace {
 
 // 몸통 오른쪽·아래 모서리를 타일 칸으로 바꿀 때 빼는 값. 모서리가 타일 경계에 딱 붙어 있으면 다음 칸과 겹치지 않는다
 constexpr float kEdge = 0.001f;
+// DropThrough 가 몸통을 내리는 거리. kEdge 보다 커야 다음 틱에 발이 원웨이 윗면 아래에 있다고 본다
+constexpr float kDropNudge = 1.0f;
 
 int TileOf(float px) { return static_cast<int>(std::floor(px / static_cast<float>(kTileSize))); }
 
@@ -131,6 +133,7 @@ void World::Send(int instance, std::string_view event) {
 void World::Step(const Input& input) {
     ++tick_;
     player_.moveX = std::clamp(input.moveX, -1, 1);
+    player_.downHeld = input.downHeld;
     if (input.jumpPressed) {
         Send(player_.instance, "JumpPressed");
     }
@@ -138,22 +141,47 @@ void World::Step(const Input& input) {
         Send(player_.instance, "JumpReleased");
     }
     jumpWasHeld_ = input.jumpHeld;
+    if (input.dashPressed) {
+        Send(player_.instance, "DashPressed");
+    }
 
     runtime_.Tick();
 
-    // 달리기는 입력을 바로 속도로 옮긴다. 점프 시작·끊기는 스크립트 동사가 vy 를 바꿔 둔다
-    Body& pb = player_.body;
-    pb.vx = static_cast<float>(player_.moveX) * kTuning.runSpeed;
-    if (player_.moveX != 0) {
-        pb.facing = player_.moveX;
-    }
-    MoveBody(pb);
+    MovePlayer();
     for (Mob& mob : mobs_) {
         mob.body.vx = static_cast<float>(mob.body.facing) * mob.walkSpeed;
-        MoveBody(mob.body);
+        MoveBody(mob.body, kTuning.maxFallSpeed);
     }
     UpdateCamera();
     CullAndSpawnMobs();
+}
+
+// 좌우 속도는 대시 → 벽점프 밀림 → 입력 순으로 하나만 쓴다. 점프·대시·벽 미끄럼은 스크립트 동사가 vy 와 Player 필드를 바꿔 둔다
+void World::MovePlayer() {
+    Player& p = player_;
+    Body& b = p.body;
+    const bool dashing = p.dashTicks > 0;
+    if (dashing) {
+        b.vx = static_cast<float>(b.facing) * kTuning.dashSpeed;
+        --p.dashTicks;
+    } else if (p.kickTicks > 0) {
+        b.vx = static_cast<float>(b.facing) * kTuning.runSpeed;
+        --p.kickTicks;
+    } else {
+        const float speed = p.dashJump ? kTuning.dashSpeed : kTuning.runSpeed;
+        b.vx = static_cast<float>(p.moveX) * speed;
+        if (p.moveX != 0) {
+            b.facing = p.moveX;
+        }
+    }
+    MoveBody(b, p.wallSliding ? kTuning.wallSlideSpeed : kTuning.maxFallSpeed);
+    // MoveBody 는 막힌 축의 속도를 0 으로 만든다. 벽에 막힌 대시는 남은 틱을 버린다
+    if (dashing && b.vx == 0.0f) {
+        p.dashTicks = 0;
+    }
+    if (b.grounded) {
+        p.dashJump = false;
+    }
 }
 
 void World::TeleportPlayer(float x, float y) {
@@ -163,6 +191,7 @@ void World::TeleportPlayer(float x, float y) {
     player_.body.vy = 0.0f;
 }
 
+// 사각형이 고체 타일과 겹치는지. 원웨이는 보지 않는다
 bool World::Overlaps(float x, float y, float w, float h) const {
     const int tx0 = TileOf(x);
     const int tx1 = TileOf(x + w - kEdge);
@@ -178,9 +207,44 @@ bool World::Overlaps(float x, float y, float w, float h) const {
     return false;
 }
 
+// 사각형이 디딜 수 있는 타일(고체·원웨이)과 겹치는지. 발밑 탐침에 쓴다
+bool World::OverlapsFloor(float x, float y, float w, float h) const {
+    const int tx0 = TileOf(x);
+    const int tx1 = TileOf(x + w - kEdge);
+    const int ty0 = TileOf(y);
+    const int ty1 = TileOf(y + h - kEdge);
+    for (int ty = ty0; ty <= ty1; ++ty) {
+        for (int tx = tx0; tx <= tx1; ++tx) {
+            if (room_.IsSolid(tx, ty) || room_.IsOneWay(tx, ty)) {
+                return true;
+            }
+        }
+    }
+    return false;
+}
+
+// 내려가는 몸통의 발이 이번 틱에 원웨이 타일 윗면을 위에서 아래로 지나는지. 새 발 위치가 든 줄의 윗면만 보면 된다(한 틱 이동은 한 칸보다 짧다).
+// 지난 틱에 발이 이미 윗면 아래에 있었으면(아래에서 뛰어 지나는 중, DropThrough 뒤) 걸리지 않는다
+bool World::CrossesOneWay(const Body& body, float ny) const {
+    const int row = TileOf(ny + body.h - kEdge);
+    const float top = static_cast<float>(row * kTileSize);
+    if (body.y + body.h > top + kEdge) {
+        return false;
+    }
+    const int tx0 = TileOf(body.x);
+    const int tx1 = TileOf(body.x + body.w - kEdge);
+    for (int tx = tx0; tx <= tx1; ++tx) {
+        if (room_.IsOneWay(tx, row)) {
+            return true;
+        }
+    }
+    return false;
+}
+
 // x 축을 먼저 옮겨 고체 타일 면에 붙이고, 그다음 중력을 더한 y 축을 옮긴다. 축을 나눠야 바닥을 달리다 모서리에 걸리지 않는다.
+// 원웨이는 내려갈 때만 y 축을 막는다. 고체와 원웨이 모두 새 발 위치가 든 줄의 윗면에 붙인다.
 // 한 틱 이동이 타일 한 칸보다 짧다고 가정한다(속도 튜닝이 지킨다). grounded 는 이번 틱에 바닥에 막혔는지다
-void World::MoveBody(Body& body) const {
+void World::MoveBody(Body& body, float maxFallSpeed) const {
     if (body.vx != 0.0f) {
         const float nx = body.x + body.vx;
         if (Overlaps(nx, body.y, body.w, body.h)) {
@@ -191,10 +255,10 @@ void World::MoveBody(Body& body) const {
             body.x = nx;
         }
     }
-    body.vy = std::min(body.vy + kTuning.gravity, kTuning.maxFallSpeed);
+    body.vy = std::min(body.vy + kTuning.gravity, maxFallSpeed);
     const float ny = body.y + body.vy;
     body.grounded = false;
-    if (Overlaps(body.x, ny, body.w, body.h)) {
+    if (Overlaps(body.x, ny, body.w, body.h) || (body.vy > 0.0f && CrossesOneWay(body, ny))) {
         if (body.vy > 0.0f) {
             body.y = static_cast<float>(TileOf(ny + body.h - kEdge) * kTileSize) - body.h;
             body.grounded = true;
@@ -207,16 +271,59 @@ void World::MoveBody(Body& body) const {
     }
 }
 
-// 바라보는 쪽 앞 1픽셀 기둥이 고체와 겹치면 막혔다
-bool World::BlockedAhead(const Body& body) const {
-    const float probeX = body.facing > 0 ? body.x + body.w : body.x - 1.0f;
+// side 쪽(-1 왼쪽, 1 오른쪽) 1픽셀 기둥이 고체와 겹치면 벽이다. 원웨이는 벽이 아니다
+bool World::WallAt(const Body& body, int side) const {
+    const float probeX = side > 0 ? body.x + body.w : body.x - 1.0f;
     return Overlaps(probeX, body.y, 1.0f, body.h);
 }
 
-// 바라보는 쪽 앞 1픽셀, 발밑 1픽셀이 비어 있으면 낭떠러지다
+// 바라보는 쪽 앞 1픽셀, 발밑 1픽셀에 디딜 타일(고체·원웨이)이 없으면 낭떠러지다
 bool World::LedgeAhead(const Body& body) const {
     const float probeX = body.facing > 0 ? body.x + body.w : body.x - 1.0f;
-    return !Overlaps(probeX, body.y + body.h, 1.0f, 1.0f);
+    return !OverlapsFloor(probeX, body.y + body.h, 1.0f, 1.0f);
+}
+
+// 좌우 입력 쪽에 벽이 붙어 있으면 그쪽(-1, 1), 아니면 0
+int World::PushingWall(const Player& player) const {
+    return player.moveX != 0 && WallAt(player.body, player.moveX) ? player.moveX : 0;
+}
+
+// 붙어 있는 벽의 반대쪽으로 차고 오른다. 누르는 쪽 벽을 먼저 보고, 없으면 양옆에서 찾는다. 벽이 없으면 아무것도 하지 않는다
+bool World::WallJump(Player& player) const {
+    Body& b = player.body;
+    int side = PushingWall(player);
+    if (side == 0) {
+        side = WallAt(b, 1) ? 1 : (WallAt(b, -1) ? -1 : 0);
+    }
+    if (side == 0) {
+        return false;
+    }
+    b.facing = -side;
+    b.vy = -kTuning.wallJumpSpeed;
+    b.grounded = false;
+    player.kickTicks = kTuning.wallKickTicks;
+    player.dashTicks = 0;
+    player.dashJump = false;
+    player.wallSliding = false;
+    return true;
+}
+
+// 서 있는 발밑 줄에 고체가 없으면(그러면 발은 원웨이 위에 있다) 몸통을 kDropNudge 만큼 내려 다음 물리 단계에서 그 발판을 지나 떨어지게 한다
+bool World::DropThrough(Body& body) const {
+    if (!body.grounded) {
+        return false;
+    }
+    const int row = TileOf(body.y + body.h + kEdge);
+    const int tx0 = TileOf(body.x);
+    const int tx1 = TileOf(body.x + body.w - kEdge);
+    for (int tx = tx0; tx <= tx1; ++tx) {
+        if (room_.IsSolid(tx, row)) {
+            return false;
+        }
+    }
+    body.y += kDropNudge;
+    body.grounded = false;
+    return true;
 }
 
 // 플레이어 몸통 가운데를 화면 가운데에 두되 방 밖을 비추지 않게 자른다

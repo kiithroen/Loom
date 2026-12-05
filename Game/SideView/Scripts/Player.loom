@@ -1,12 +1,19 @@
-// 플레이어 상태 머신. 달리기는 호스트가 입력으로 바로 처리하고, 스크립트는 점프 시작·끊기와 지상·공중 전환을 정한다
+// 플레이어 상태 머신. 좌우 속도는 호스트가 입력·대시·벽점프 밀림으로 정하고, 스크립트는 점프·대시·벽 미끄럼의 시작과 끝, 상태 전환을 정한다
 script Player
 {
-    // 착지 직전에 누른 점프를 몇 틱 동안 기억했다가 땅에 닿으면 뛴다
+    // 착지·벽에 붙기 직전에 누른 점프를 몇 틱 동안 기억했다가 땅에 닿거나 벽에 붙으면 뛴다
+    const int JUMP_BUFFER = 6;
     int _jumpBuffer = 0;
 
     on JumpPressed
     {
-        _jumpBuffer = 6;
+        _jumpBuffer = JUMP_BUFFER;
+    }
+
+    // 오르는 중에 점프 키를 떼면 상승을 끊어 낮게 뛴다. 땅에서는 오르는 속도가 없어 아무 일도 없다
+    on JumpReleased
+    {
+        CutJump();
     }
 
     update
@@ -19,12 +26,18 @@ script Player
 
     initial state Ground
     {
+        on DashPressed
+        {
+            Dash();
+            go Dashing;
+        }
+
         update
         {
             if (_jumpBuffer > 0)
             {
                 _jumpBuffer = 0;
-                Jump();
+                JumpOrDrop();
                 go Air;
             }
             if (!IsGrounded())
@@ -34,12 +47,54 @@ script Player
         }
     }
 
-    // 오르는 중에 점프 키를 떼면 상승을 끊어 낮게 뛴다
+    // 땅 대시. 대시 중에 뛰면 착지할 때까지 대시 속도로 난다(대시 점프). 낭떠러지로 나가면 남은 대시를 공중에서 마저 달린다
+    state Dashing
+    {
+        update
+        {
+            if (_jumpBuffer > 0)
+            {
+                _jumpBuffer = 0;
+                JumpOrDrop();
+                go Air;
+            }
+            if (!IsGrounded())
+            {
+                go Air;
+            }
+            if (!IsDashing())
+            {
+                go Ground;
+            }
+        }
+    }
+
     state Air
     {
-        on JumpReleased
+        update
         {
-            CutJump();
+            if (IsGrounded())
+            {
+                go Ground;
+            }
+            if (PushingWall() != 0)
+            {
+                go WallSlide;
+            }
+        }
+    }
+
+    // 공중에서 벽 쪽으로 누르고 있으면 벽을 타고 천천히 미끄러진다. 뛰면 벽 반대쪽으로 차고 올라, 다시 벽 쪽으로 누르면 더 높이 붙는다
+    state WallSlide
+    {
+        enter
+        {
+            SetWallSlide(true);
+        }
+
+        exit
+        {
+            SetWallSlide(false);
         }
 
         update
@@ -48,6 +103,25 @@ script Player
             {
                 go Ground;
             }
+            if (_jumpBuffer > 0)
+            {
+                _jumpBuffer = 0;
+                WallJump();
+                go Air;
+            }
+            if (PushingWall() == 0)
+            {
+                go Air;
+            }
         }
+    }
+}
+
+// 아래를 누른 채 뛰면 원웨이 발판 아래로 내려간다. 고체 위에서는 그냥 뛴다
+void JumpOrDrop()
+{
+    if (!(HoldingDown() && DropThrough()))
+    {
+        Jump();
     }
 }

@@ -54,7 +54,34 @@ constexpr std::string_view kWideRoom =
     "#.P......................................w.................#\n"
     "############################################################\n";
 
+// 7번째 줄 6~11칸의 원웨이 발판(왼쪽 끝 5칸은 고체)과 그 위 잡몹, 플레이어 발 높이(8번째 줄 16칸)의 원웨이 한 칸
+constexpr std::string_view kOneWayRoom =
+    "####################\n"
+    "#..................#\n"
+    "#..................#\n"
+    "#..................#\n"
+    "#..................#\n"
+    "#..................#\n"
+    "#.......w..........#\n"
+    "#....#======.......#\n"
+    "#............P..=..#\n"
+    "####################\n";
+
+// 오른쪽 14칸부터 바닥에서 5칸 높이로 솟은 단. 한 번 뛰어서는 못 오르고 벽점프로 오른다. 단 위와 천장 사이는 벽점프로 넘을 만큼 띄운다
+constexpr std::string_view kLedgeRoom =
+    "####################\n"
+    "#..................#\n"
+    "#..................#\n"
+    "#..................#\n"
+    "#.............######\n"
+    "#.............######\n"
+    "#.............######\n"
+    "#.............######\n"
+    "#.P...........######\n"
+    "####################\n";
+
 constexpr float kFloorTop = 9.0f * kTileSize;
+constexpr float kRightWallLeft = 19.0f * kTileSize;
 constexpr float kEps = 0.001f;
 // 한계 틱. 기대 동작이 이 안에 끝나지 않으면 실패로 본다(자리 잡기 값)
 constexpr int kTickLimit = 2000;
@@ -87,6 +114,11 @@ size_t LiveMobs(const sideview::World& world) {
 
 sideview::Input Hold(int moveX, bool jump = false) { return {moveX, false, jump}; }
 sideview::Input PressJump(int moveX = 0) { return {moveX, true, true}; }
+sideview::Input PressDash(int moveX = 0) { return {moveX, false, false, false, true}; }
+sideview::Input PressDownJump() { return {0, true, true, true}; }
+
+// 끝까지 누른 점프가 오르는 높이 v^2/(2g). 틱 단위 적분 오차는 한 틱 이동(jumpSpeed) 안이다
+constexpr float FullJumpRise() { return kTuning.jumpSpeed * kTuning.jumpSpeed / (2.0f * kTuning.gravity); }
 
 // 착지할 때까지 돌리고 착지했는지 돌려준다
 bool StepUntilGrounded(sideview::World& world, const sideview::Input& input) {
@@ -358,6 +390,283 @@ bool RunReloadKeepsPlayerTest(std::string& reason) {
     return NoRuntimeErrors(world, reason);
 }
 
+bool RunOneWayPlatformTest(std::string& reason) {
+    sideview::World world;
+    if (!MakeWorld(world, kOneWayRoom, reason)) {
+        return false;
+    }
+    const sideview::Body& body = world.PlayerState().body;
+    const float standY = kFloorTop - kTuning.playerHeight;
+    if (!StepUntilGrounded(world, Hold(0))) {
+        reason = "시작 바닥에 서지 않았다";
+        return false;
+    }
+    // 발 높이의 원웨이 칸은 옆으로 지나가고, 지나는 동안 바닥에 그대로 붙어 있다
+    const float pastX = 17.0f * kTileSize;
+    for (int t = 0; t < kTickLimit && body.x < pastX; ++t) {
+        world.Step(Hold(1));
+        if (std::fabs(body.y - standY) > kEps) {
+            reason = "발 높이 원웨이를 지나며 바닥에서 떠났다";
+            return false;
+        }
+    }
+    if (body.x < pastX) {
+        reason = "발 높이 원웨이에 옆으로 막혔다";
+        return false;
+    }
+
+    // 발판 아래에서 뛰면 발판을 지나 올라가 그 위에 내려선다
+    const float platformTop = 7.0f * kTileSize;
+    if (kFloorTop - platformTop + kTuning.jumpSpeed >= FullJumpRise()) {
+        reason = "검사 배치가 틀렸다: 끝까지 뛰어도 발판 위로 못 오른다";
+        return false;
+    }
+    world.TeleportPlayer(8.0f * kTileSize, standY);
+    for (int t = 0; t < 3; ++t) {
+        world.Step(Hold(0));
+    }
+    world.Step(PressJump());
+    if (!StepUntilGrounded(world, Hold(0, true)) || std::fabs(body.y + body.h - platformTop) > kEps) {
+        reason = "아래에서 뛰어 원웨이 발판 위에 서지 않았다";
+        return false;
+    }
+    for (int t = 0; t < 30; ++t) {
+        world.Step(Hold(0));
+        if (!body.grounded || std::fabs(body.y + body.h - platformTop) > kEps) {
+            reason = "원웨이 발판 위에 서 있는 동안 빠졌다";
+            return false;
+        }
+    }
+
+    // 아래를 누른 채 뛰면 뛰지 않고 발판 아래 바닥까지 떨어진다
+    world.Step(PressDownJump());
+    bool rose = body.vy < 0.0f;
+    bool landed = false;
+    for (int t = 0; t < kTickLimit && !landed; ++t) {
+        world.Step(Hold(0));
+        rose = rose || body.vy < 0.0f;
+        landed = body.grounded;
+    }
+    if (rose || !landed || std::fabs(body.y + body.h - kFloorTop) > kEps) {
+        reason = "아래+점프로 원웨이 발판 아래 바닥에 내려가지 않았다";
+        return false;
+    }
+    // 고체 바닥에서는 아래+점프가 그냥 점프다
+    for (int t = 0; t < 3; ++t) {
+        world.Step(Hold(0));
+    }
+    world.Step(PressDownJump());
+    if (body.vy >= 0.0f) {
+        reason = "고체 바닥에서 아래+점프가 점프가 되지 않았다";
+        return false;
+    }
+    // 발이 원웨이와 고체에 걸쳐 있어도 아래+점프는 그냥 점프다
+    world.TeleportPlayer(6.0f * kTileSize - kTuning.playerWidth * 0.5f, platformTop - kTuning.playerHeight);
+    for (int t = 0; t < 3; ++t) {
+        world.Step(Hold(0));
+    }
+    world.Step(PressDownJump());
+    if (body.vy >= 0.0f) {
+        reason = "원웨이와 고체에 걸쳐 선 채 아래+점프가 점프가 되지 않았다";
+        return false;
+    }
+    if (!StepUntilGrounded(world, Hold(0))) {
+        reason = "걸쳐 선 자리에서 뛴 뒤 내려오지 않았다";
+        return false;
+    }
+
+    // 발판 위 잡몹은 빠지지 않고 발판(끝의 고체 칸까지) 양 끝까지 가서 돈다
+    const float platformLeft = 5.0f * kTileSize;
+    const float platformRight = 12.0f * kTileSize;
+    float restY = -1.0f;
+    float minCenter = platformRight;
+    float maxCenter = platformLeft;
+    int turns = 0;
+    int lastFacing = 0;
+    for (int t = 0; t < kTickLimit; ++t) {
+        world.Step(Hold(0));
+        if (LiveMobs(world) != 1) {
+            reason = "발판 잡몹이 하나가 아니다";
+            return false;
+        }
+        const sideview::Body& mb = world.Mobs()[0].body;
+        if (restY < 0.0f) {
+            restY = mb.y;
+            lastFacing = mb.facing;
+        }
+        if (std::fabs(mb.y - restY) > kEps || std::fabs(mb.y + mb.h - platformTop) > kEps) {
+            reason = "잡몹이 원웨이 발판에서 빠졌다";
+            return false;
+        }
+        const float center = mb.x + mb.w * 0.5f;
+        minCenter = std::min(minCenter, center);
+        maxCenter = std::max(maxCenter, center);
+        if (mb.facing != lastFacing) {
+            turns++;
+            lastFacing = mb.facing;
+        }
+    }
+    const float reach = kTuning.mobWidth * 0.5f + kTileSize * 0.5f;
+    if (turns < 2 || minCenter > platformLeft + reach || maxCenter < platformRight - reach) {
+        reason = "발판 잡몹이 양 끝까지 순찰하지 않았다";
+        return false;
+    }
+    return NoRuntimeErrors(world, reason);
+}
+
+bool RunWallSlideJumpTest(std::string& reason) {
+    sideview::World world;
+    if (!MakeWorld(world, kFlatRoom, reason)) {
+        return false;
+    }
+    if (kTuning.wallSlideSpeed >= kTuning.maxFallSpeed) {
+        reason = "검사가 의미 없다: 벽 미끄럼 한도가 최대 낙하 속도보다 작지 않다";
+        return false;
+    }
+    const sideview::Body& body = world.PlayerState().body;
+    // 공중에서 오른쪽 벽에 붙어 벽 쪽으로 누르면 몇 틱 안에 미끄럼이 켜지고, 그 뒤 낙하 속도가 한도를 넘지 않는다
+    world.TeleportPlayer(kRightWallLeft - kTuning.playerWidth, 2.0f * kTileSize);
+    for (int t = 0; t < 3; ++t) {
+        world.Step(Hold(1));
+    }
+    if (!world.PlayerState().wallSliding) {
+        reason = "공중에서 벽 쪽으로 눌렀는데 벽 미끄럼이 켜지지 않았다";
+        return false;
+    }
+    for (int t = 0; t < 30; ++t) {
+        world.Step(Hold(1));
+        if (body.grounded) {
+            reason = "검사 배치가 틀렸다: 미끄럼 중에 바닥에 닿았다";
+            return false;
+        }
+        if (body.vy > kTuning.wallSlideSpeed + kEps || std::fabs(body.x + body.w - kRightWallLeft) > kEps) {
+            reason = "벽 미끄럼 중 낙하 속도가 한도를 넘었거나 벽에서 떨어졌다";
+            return false;
+        }
+    }
+
+    // 뛰면 벽 반대쪽으로 차고 오르고, wallKickTicks 틱 동안은 벽 쪽 입력을 무시하고 runSpeed 로 밀려난다
+    const float x0 = body.x;
+    world.Step(PressJump(1));
+    if (std::fabs(body.vy - (kTuning.gravity - kTuning.wallJumpSpeed)) > kEps || body.facing != -1 ||
+        world.PlayerState().wallSliding) {
+        reason = "벽점프가 벽 반대쪽으로 차고 오르지 않았다";
+        return false;
+    }
+    for (int t = 1; t < kTuning.wallKickTicks; ++t) {
+        world.Step(Hold(1, true));
+    }
+    if (std::fabs(body.x - (x0 - kTuning.wallKickTicks * kTuning.runSpeed)) > kEps) {
+        reason = "벽점프 밀림 거리가 wallKickTicks * runSpeed 와 다르다";
+        return false;
+    }
+    world.Step(Hold(1, true));
+    if (std::fabs(body.x - (x0 - (kTuning.wallKickTicks - 1) * kTuning.runSpeed)) > kEps) {
+        reason = "밀림이 끝난 뒤 입력대로 달리지 않았다";
+        return false;
+    }
+    return NoRuntimeErrors(world, reason);
+}
+
+bool RunWallClimbTest(std::string& reason) {
+    sideview::World world;
+    if (!MakeWorld(world, kLedgeRoom, reason)) {
+        return false;
+    }
+    const float ledgeTop = 4.0f * kTileSize;
+    const float wallLeft = 14.0f * kTileSize;
+    if (kFloorTop - ledgeTop <= FullJumpRise() + kTuning.jumpSpeed) {
+        reason = "검사 배치가 틀렸다: 한 번 뛰어서 단에 오를 수 있다";
+        return false;
+    }
+    // 벽 쪽으로 계속 누르고 벽에 붙어 있을 때마다 점프를 누르면 벽점프를 되풀이해 단 위에 오른다
+    const sideview::Body& body = world.PlayerState().body;
+    for (int t = 0; t < kTickLimit; ++t) {
+        const bool touching = body.x + body.w >= wallLeft - kEps;
+        world.Step({1, touching, true});
+        if (body.grounded && std::fabs(body.y + body.h - ledgeTop) < kEps) {
+            return NoRuntimeErrors(world, reason);
+        }
+    }
+    reason = "벽점프를 되풀이해 단 위에 오르지 못했다";
+    return false;
+}
+
+bool RunDashTest(std::string& reason) {
+    sideview::World world;
+    if (!MakeWorld(world, kFlatRoom, reason)) {
+        return false;
+    }
+    const sideview::Body& body = world.PlayerState().body;
+    const float standY = kFloorTop - kTuning.playerHeight;
+    auto settle = [&](float x) {
+        world.TeleportPlayer(x, standY);
+        for (int t = 0; t < 3; ++t) {
+            world.Step(Hold(0));
+        }
+    };
+    settle(2.0f * kTileSize);
+    const float x0 = body.x;
+    const float dashDistance = kTuning.dashSpeed * static_cast<float>(kTuning.dashTicks);
+    if (x0 + dashDistance + kTuning.playerWidth >= kRightWallLeft) {
+        reason = "검사 배치가 틀렸다: 대시가 벽에 닿는다";
+        return false;
+    }
+    // 누른 틱부터 dashTicks 틱 동안 바라보는 쪽(처음은 오른쪽)으로 dashSpeed 로 달리고, 그동안 반대 입력을 무시한다
+    world.Step(PressDash());
+    for (int t = 1; t < kTuning.dashTicks; ++t) {
+        world.Step(Hold(-1));
+    }
+    if (std::fabs(body.x - (x0 + dashDistance)) > kEps || std::fabs(body.y - standY) > kEps) {
+        reason = "대시 거리가 dashSpeed * dashTicks 와 다르다";
+        return false;
+    }
+    world.Step(Hold(-1));
+    if (std::fabs(body.x - (x0 + dashDistance - kTuning.runSpeed)) > kEps) {
+        reason = "대시가 끝난 뒤 달리기로 돌아오지 않았다";
+        return false;
+    }
+
+    // 벽에 막힌 대시는 남은 틱을 버린다
+    settle(kRightWallLeft - kTuning.playerWidth - kTuning.dashSpeed * 2.5f);
+    world.Step(PressDash(1));
+    for (int t = 0; t < 3; ++t) {
+        world.Step(Hold(0));
+    }
+    if (world.PlayerState().dashTicks != 0 || std::fabs(body.x + body.w - kRightWallLeft) > kEps) {
+        reason = "벽에 막힌 대시가 끝나지 않았다";
+        return false;
+    }
+
+    // 대시 중에 뛰면 착지할 때까지 공중 좌우 속도가 dashSpeed 이고, 착지한 다음 틱부터 runSpeed 다
+    settle(2.0f * kTileSize);
+    world.Step(PressDash(1));
+    world.Step(Hold(1));
+    float lastX = body.x;
+    world.Step(PressJump(1));
+    bool landed = false;
+    for (int t = 0; t < kTickLimit && !landed; ++t) {
+        if (std::fabs(body.x - lastX - kTuning.dashSpeed) > kEps) {
+            reason = "대시 점프의 공중 좌우 속도가 dashSpeed 가 아니다";
+            return false;
+        }
+        lastX = body.x;
+        world.Step(Hold(1, true));
+        landed = body.grounded;
+    }
+    if (!landed || body.x + body.w >= kRightWallLeft - kEps) {
+        reason = "검사 배치가 틀렸다: 대시 점프가 벽 앞에서 내려오지 않았다";
+        return false;
+    }
+    lastX = body.x;
+    world.Step(Hold(1));
+    if (std::fabs(body.x - lastX - kTuning.runSpeed) > kEps) {
+        reason = "대시 점프 착지 뒤 달리기 속도로 돌아오지 않았다";
+        return false;
+    }
+    return NoRuntimeErrors(world, reason);
+}
+
 bool RunRoomParseErrorsTest(std::string& reason) {
     sideview::Room room;
     std::string err;
@@ -391,5 +700,9 @@ void RunSideviewTests(int& passed, int& failed) {
     RunTest("Sideview/walker_patrol", RunWalkerPatrolTest, passed, failed);
     RunTest("Sideview/offscreen_cull", RunOffscreenCullTest, passed, failed);
     RunTest("Sideview/reload_keeps_player", RunReloadKeepsPlayerTest, passed, failed);
+    RunTest("Sideview/one_way_platform", RunOneWayPlatformTest, passed, failed);
+    RunTest("Sideview/wall_slide_jump", RunWallSlideJumpTest, passed, failed);
+    RunTest("Sideview/wall_climb", RunWallClimbTest, passed, failed);
+    RunTest("Sideview/dash", RunDashTest, passed, failed);
     RunTest("Sideview/room_parse_errors", RunRoomParseErrorsTest, passed, failed);
 }

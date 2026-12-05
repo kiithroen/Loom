@@ -1,5 +1,5 @@
-// 횡스크롤 샘플 화면 확인용 캡처 도구(데스크톱 전용). 숨긴 창에서 시작 방을 오른쪽으로 달리며(막히면 점프) 정해진 틱의 화면을
-// 한 장의 PNG 시트로 모은다. 사용: loom_sideview_capture <출력.png>
+// 횡스크롤 샘플 화면 확인용 캡처 도구(데스크톱 전용). 숨긴 창에서 시작 방을 오른쪽으로 달리며(막히면 점프·벽점프, 정해진 틱에 대시)
+// 정해진 틱의 화면을 한 장의 PNG 시트로 모은다. 사용: loom_sideview_capture <출력.png>
 #include <array>
 #include <cstdio>
 #include <filesystem>
@@ -15,16 +15,20 @@ namespace {
 
 constexpr int kSheetColumns = 3;
 constexpr int kFrameScale = 2;
-constexpr std::array<int, 6> kCaptureTicks{1, 40, 110, 200, 300, 420};
+constexpr std::array<int, 9> kCaptureTicks{1, 110, 200, 300, 424, 432, 444, 462, 520};
+// 이 틱에 대시를 누른다(땅에 있을 때만 나간다)
+constexpr std::array<int, 2> kDashTicks{30, 280};
 
-// 오른쪽으로 달리다 바닥에서 앞으로 나아가지 못하면 점프하고, 착지할 때까지 점프 키를 누르고 있는다
-sideview::Input RunRightBot(const sideview::World& world, float lastX) {
+// 오른쪽으로 달리다 앞으로 나아가지 못하면 점프를 누른다. 땅에서는 점프, 벽에 붙은 공중에서는 벽점프가 된다. 점프 키는 계속 누르고 있는다
+sideview::Input RunRightBot(const sideview::World& world, float lastX, int tick) {
     const sideview::Body& body = world.PlayerState().body;
     sideview::Input in;
     in.moveX = 1;
-    const bool stalled = body.grounded && body.x <= lastX;
-    in.jumpPressed = stalled;
-    in.jumpHeld = stalled || !body.grounded;
+    in.jumpPressed = body.x <= lastX;
+    in.jumpHeld = true;
+    for (int at : kDashTicks) {
+        in.dashPressed = in.dashPressed || tick == at;
+    }
     return in;
 }
 
@@ -54,7 +58,7 @@ int main(int argc, char** argv) {
         framework::FrameSheet sheet(kSheetColumns, kFrameScale);
         float lastX = -1.0f;
         for (int tick = 1; tick <= kCaptureTicks.back(); ++tick) {
-            const sideview::Input in = RunRightBot(world, lastX);
+            const sideview::Input in = RunRightBot(world, lastX, tick);
             lastX = world.PlayerState().body.x;
             world.Step(in);
             for (int at : kCaptureTicks) {
@@ -69,8 +73,11 @@ int main(int argc, char** argv) {
                     (void)mob;
                     mobs++;
                 }
+                // D 대시(대시 점프 포함), W 벽 미끄럼
+                const sideview::Player& player = world.PlayerState();
+                const char* motion = player.dashTicks > 0 || player.dashJump ? " D" : (player.wallSliding ? " W" : "");
                 char label[64];
-                std::snprintf(label, sizeof(label), "t%d cam %d mobs %zu", tick, static_cast<int>(world.CameraX()), mobs);
+                std::snprintf(label, sizeof(label), "t%d cam %d mobs %zu%s", tick, static_cast<int>(world.CameraX()), mobs, motion);
                 sheet.Add(target, label);
             }
         }

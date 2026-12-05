@@ -29,10 +29,16 @@ struct Body {
     bool grounded = false;
 };
 
+// 플레이어. 스크립트 동사는 아래 틱 수와 플래그만 바꾸고, 좌우 속도는 물리 단계가 대시 → 벽점프 밀림 → 입력 순으로 정한다
 struct Player {
     int instance = -1;
     Body body;
-    int moveX = 0;  // 이번 틱의 좌우 입력(-1, 0, 1)
+    int moveX = 0;             // 이번 틱의 좌우 입력(-1, 0, 1)
+    bool downHeld = false;     // 이번 틱에 아래를 누르고 있는지
+    int dashTicks = 0;         // 남은 대시 틱. 벽에 막히면 0 이 된다
+    int kickTicks = 0;         // 벽점프 뒤 입력을 무시하고 밀려나는 남은 틱
+    bool dashJump = false;     // 대시 중에 뛴 점프. 착지할 때까지 공중 좌우 속도가 dashSpeed 다
+    bool wallSliding = false;  // 켜져 있으면 낙하 속도를 wallSlideSpeed 로 자른다
 };
 
 // 잡몹. 테이블(framework::ObjectTable)에 넣는 값이다
@@ -43,15 +49,17 @@ struct Mob {
     int spawnPoint = -1;     // 띄운 방 스폰 지점의 인덱스
 };
 
-// 한 틱의 입력. jumpPressed 는 누른 틱에만 참이다
+// 한 틱의 입력. ...Pressed 는 누른 틱에만 참이다
 struct Input {
     int moveX = 0;
     bool jumpPressed = false;
     bool jumpHeld = false;
+    bool downHeld = false;
+    bool dashPressed = false;
 };
 
-// 횡스크롤 샘플의 헤드리스 시뮬레이션. 방 하나의 타일 충돌, 플레이어·잡몹 몸통 물리, 카메라, 화면 밖 잡몹 정리를 맡고
-// 행동(점프 시작·끊기, 순찰·방향 전환)은 .loom 스크립트가 호스트 동사로 정한다
+// 횡스크롤 샘플의 헤드리스 시뮬레이션. 방 하나의 타일 충돌(고체·원웨이), 플레이어·잡몹 몸통 물리, 카메라, 화면 밖 잡몹 정리를 맡고
+// 행동(점프·대시·벽점프의 시작과 끝, 순찰·방향 전환)은 .loom 스크립트가 호스트 동사로 정한다
 class World {
 public:
     World();
@@ -93,9 +101,15 @@ private:
     void SpawnPlayerScript();
     void Send(int instance, std::string_view event);
     bool Overlaps(float x, float y, float w, float h) const;
-    void MoveBody(Body& body) const;
-    bool BlockedAhead(const Body& body) const;
+    bool OverlapsFloor(float x, float y, float w, float h) const;
+    bool CrossesOneWay(const Body& body, float ny) const;
+    void MoveBody(Body& body, float maxFallSpeed) const;
+    void MovePlayer();
+    bool WallAt(const Body& body, int side) const;
     bool LedgeAhead(const Body& body) const;
+    int PushingWall(const Player& player) const;
+    bool WallJump(Player& player) const;
+    bool DropThrough(Body& body) const;
     void UpdateCamera();
     void CullAndSpawnMobs();
     void SpawnMob(size_t spawnIndex);
