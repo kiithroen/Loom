@@ -1,24 +1,9 @@
 // 기본 던전 런 게임 모드 컨트롤러
 script StandardMode
 {
+    // 호스트는 RoomEntered·RoomCleared·EnemyDied·PlayerDamaged·Parry·PlayerAttack 을 보낸다. 핸들러가 없는 이벤트는 그냥 버려진다
     initial state Active
     {
-        on RoomEntered
-        {
-        }
-
-        on RoomCleared
-        {
-        }
-
-        on EnemyDied
-        {
-        }
-
-        on PlayerDamaged
-        {
-        }
-
         // 패링 성공 보상: 가드 스태미나 회복과 카운터 버프 부여
         on Parry
         {

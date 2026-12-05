@@ -14,10 +14,19 @@ script Player
         if (_guardBuffer > 0) { _guardBuffer--; }
     }
 
+    // 상태가 따로 정하지 않으면 가드 입력은 휘두르기 후반에만 가드로 취소하고, 그 전이면 버퍼에 남긴다
     on GuardDown
     {
         _guardHeld = true;
-        _guardBuffer = 8;
+        if (CanGuardCancel())
+        {
+            _guardBuffer = 0;
+            go Guard;
+        }
+        else
+        {
+            _guardBuffer = 8;
+        }
     }
 
     on GuardUp
@@ -30,9 +39,18 @@ script Player
         _attackBuffer = 8;
     }
 
+    // 상태가 따로 정하지 않으면 구를 수 있을 때 바로 구르고, 아니면 버퍼에 남긴다
     on Roll
     {
-        _rollBuffer = 8;
+        if (CanRoll())
+        {
+            _rollBuffer = 0;
+            go Roll;
+        }
+        else
+        {
+            _rollBuffer = 8;
+        }
     }
 
     on GuardBroken
@@ -79,19 +97,6 @@ script Player
             {
                 _guardBuffer = 0;
                 go Guard;
-            }
-        }
-
-        on Roll
-        {
-            if (CanRoll())
-            {
-                _rollBuffer = 0;
-                go Roll;
-            }
-            else
-            {
-                _rollBuffer = 8;
             }
         }
 
@@ -192,19 +197,6 @@ script Player
             }
         }
 
-        on Roll
-        {
-            if (CanRoll())
-            {
-                _rollBuffer = 0;
-                go Roll;
-            }
-            else
-            {
-                _rollBuffer = 8;
-            }
-        }
-
         on Skill
         {
             if (CanPlayerSkill())
@@ -221,37 +213,10 @@ script Player
         {
             SetMoveScale(1.0);
             SetLockFacing(true);
-            PlayerBeginAttack(24, 10);
+            PlayerBeginAttack(WeaponCooldownTicks(), 10);
             PlayerMeleeBox(0.45, 1.6, 0.9, 0, 1.0, 4, 6.5);
             wait 10;
             go Idle;
-        }
-
-        on Roll
-        {
-            if (CanRoll())
-            {
-                _rollBuffer = 0;
-                go Roll;
-            }
-            else
-            {
-                _rollBuffer = 8;
-            }
-        }
-
-        on GuardDown
-        {
-            _guardHeld = true;
-            if (CanGuardCancel())
-            {
-                _guardBuffer = 0;
-                go Guard;
-            }
-            else
-            {
-                _guardBuffer = 8;
-            }
         }
     }
 
@@ -268,11 +233,7 @@ script Player
             go Idle;
         }
 
-        on Attack
-        {
-            _attackBuffer = 8;
-        }
-
+        // 구르는 동안 구르기·가드 입력은 바로 쓰지 않고 버퍼에 남긴다
         on Roll
         {
             _rollBuffer = 8;
@@ -282,11 +243,6 @@ script Player
         {
             _guardHeld = true;
             _guardBuffer = 8;
-        }
-
-        on GuardUp
-        {
-            _guardHeld = false;
         }
     }
 
@@ -316,11 +272,6 @@ script Player
         on GuardDown
         {
             _guardHeld = true;
-        }
-
-        on GuardUp
-        {
-            _guardHeld = false;
         }
     }
 

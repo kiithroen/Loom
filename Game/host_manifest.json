@@ -1354,6 +1354,16 @@
       "formatParam": -1
     },
     {
+      "name": "WeaponCooldownTicks",
+      "params": [],
+      "variadic": false,
+      "returns": "int",
+      "waits": false,
+      "property": false,
+      "objectMember": false,
+      "formatParam": -1
+    },
+    {
       "name": "PlayerBeginAttack",
       "params": ["int", "int"],
       "variadic": false,

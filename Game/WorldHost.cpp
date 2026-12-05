@@ -843,6 +843,11 @@ void World::RegisterHost() {
             actor->move.lockFacing = locked;
         }
     });
+    // 장착 무기의 공격 쿨타임(weapons.json cooldownTicks). 무기 정의가 없으면 combat.json 기본값이다
+    host.Bind("WeaponCooldownTicks", [this]() -> int64_t {
+        const WeaponDef* wdef = data_.FindWeapon(player_.equippedWeaponId);
+        return wdef && wdef->cooldownTicks > 0 ? wdef->cooldownTicks : data_.combat.attackCooldownTicks;
+    });
     host.Bind("PlayerBeginAttack", [this](int64_t cooldownTicks, int64_t visualTicks) {
         player_.attack.cooldownTicks =
             cooldownTicks > 0 ? static_cast<int>(cooldownTicks) : data_.combat.attackCooldownTicks;

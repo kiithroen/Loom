@@ -64,6 +64,7 @@ Loom과 `loom_runtime` + `game_framework` 위에서 만드는 고전 판타지 �
 ### 전투·패링 및 투사체 규칙 (`game::World`)
 
 - **전투 수치의 원본**: 전투 밸런스 수치는 `Data/combat.json`(`GameData::combat`)이 단일 원본이고 C++ 은 `data_.combat` 만 읽는다. 데이터를 읽지 않은 헤드리스 월드는 같은 값을 담은 `CombatConfig` 기본값을 쓴다. 아래 괄호 안 이름은 `combat.json` 의 `섹션.키` 다
+- **플레이어 입력 처리**: `Player.loom` 스크립트 바로 아래의 `on Roll`·`on GuardDown` 이 기본 처리다(구를 수 있으면 바로 구르고, 휘두르기 후반이면 가드로 취소하고, 아니면 입력 버퍼에 남긴다). 상태는 다르게 처리할 때만 같은 이벤트를 덮어쓰고(`Idle`·후딜 상태의 즉시 가드, `Roll` 중 버퍼링), 무기 스크립트는 휘두르기 상태에 입력 핸들러를 따로 두지 않는다. 공격 쿨타임은 `WeaponCooldownTicks()` 로 `weapons.json` 에서 읽는다
 - **근접 베기 및 풀피 검기**: `facing` 기준 전방 사각형 히트박스(`PlayerMeleeBox`, 플레이어 무기 스크립트 `PlayerSword.loom` 3타 콤보·`PlayerSpear.loom`·원거리 `PlayerBow.loom` 등 `Player.loom`을 상속해 `Data/weapons.json`으로 정의; 시작 방 거치대 맞교환 및 1·2층 보스 처치 시 무기 받침대 획득) 범위의 적에게 피해와 넉백(`knockback.swordSpeed`)을 준다. 공격 시 `StandardMode.loom`의 `on PlayerAttack`에서 풀피 또는 패링 카운터 조건을 확인해 넓은 소닉붐 형태의 검기(`FireSwordBeam`)를 발사하며, `attackSerial` 로 같은 스윙에 이미 맞은 적을 검기가 다시 맞추지 않는다
 - **가드 유지 및 저스트 패링**: B 를 누른 첫 틱에 `ParryWindowForDecay(parryDecayCount)` 틱 길이의 패링 창이 열리고, 연속 입력 시 `guard.parryDecayStepTicks` 씩 `guard.minParryWindowTicks` 까지 줄어든다. 패링에 성공하거나 `guard.parryRecoveryTicks` 동안 재입력 없이 대기하면 기본 창으로 복구된다. 패링 창 뒤 B 를 유지하면 이동 속도가 `guard.moveSpeedScale` 배가 되고 바라보기가 고정되며, 정면(`guard.frontDotMin`) 피격을 피해 없이 막고 플레이어가 밀려난다
 - **패링 리턴 및 투사체 반사**: 근접 공격 패링 시 적에게 넉백·경직(`stunTicks`)과 `Parried` 이벤트를 보내며, 적 투사체 패링 시 진영(`ProjectileFaction::Player`)과 방향을 반전하고 속도(`knockback.reflectedProjectileSpeedScale` 배)·피해(`knockback.reflectedProjectileDamageBonus` 가산)를 높여 되돌린다. 투사체는 벽·기둥·문 타일에 닿으면 소멸한다
@@ -135,6 +136,7 @@ Loom과 `loom_runtime` + `game_framework` 위에서 만드는 고전 판타지 �
 | `TryPlayerInteract()` | 함수 | 주변 유물·스킬·무기 받침대 줍기 또는 계단 이동을 시도한다 |
 | `SetMoveScale(scale)` / `SetLockFacing(locked)` | 함수 | 액터 이동 속도 배율과 바라보기 고정을 제어한다 |
 | `PlayerBeginAttack(cd, vis)` / `BeginGuard()` / `EndGuard()` / `RegenGuardStamina()` | 함수 | 플레이어 공격 시작, 액터 가드/패링 시작·종료, 가드 스태미나 회복을 처리한다 |
+| `WeaponCooldownTicks()` | 함수 | 장착 무기의 공격 쿨타임(`weapons.json` `cooldownTicks`, 정의가 없으면 `combat.json` `attackCooldownTicks`). 무기 스크립트가 `PlayerBeginAttack` 에 넘긴다 |
 | `BeginRoll()` / `EndRoll()` / `WaitRoll()` / `PlayerCastSkill()` / `WaitGuardBreak()` | 함수 | 액터 구르기 시작·종료·대기, 스킬 시전, 가드 브레이크 대기를 처리한다. 플레이어 구르기는 다 굴렀을 때도, `EndRoll`·`WaitRoll` 취소로 끊겼을 때도 구르기 쿨타임을 받는다 |
 
 ### 공용 스크립트 (`Scripts/Common.loom`, `Scripts/Mob.loom`, `Scripts/Boss.loom`)

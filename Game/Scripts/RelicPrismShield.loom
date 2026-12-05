@@ -5,12 +5,8 @@ script RelicPrismShield
     {
         on ProjectileParried(vec2 pos, vec2 dir, float speed, int damage)
         {
-            float c = 0.9396926;
-            float s = 0.3420201;
-            vec2 leftDir = vec2(dir.x * c + dir.y * s, -dir.x * s + dir.y * c);
-            vec2 rightDir = vec2(dir.x * c - dir.y * s, dir.x * s + dir.y * c);
-            FirePlayerProjectile(pos, leftDir, speed, damage);
-            FirePlayerProjectile(pos, rightDir, speed, damage);
+            FirePlayerProjectile(pos, RotateVec2(dir, -20.0), speed, damage);
+            FirePlayerProjectile(pos, RotateVec2(dir, 20.0), speed, damage);
         }
     }
 }
