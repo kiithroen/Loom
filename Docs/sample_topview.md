@@ -78,14 +78,25 @@ Loom과 `loom_runtime` + `game_framework` 위에서 만드는 고전 판타지 �
 - **화면 흔들림·파티클** (`WorldFx.cpp`): 연출 전용 상태라 판정에 쓰지 않는다. 사건별 묶음(`FxEnemyHit`·`FxGuard`·`FxParry`·`FxWallSlam`·`FxPillarCrash`·`FxRollDust`·`FxClank`·`FxSpin`)이 파티클과 흔들림을 함께 건다. 흔들림은 약(평타 명중)·중(플레이어 피격·가드)·강(패링·벽꿍·기둥 파괴·회전 베기) 세 단계(`kShake*`)이고, 더 센 흔들림만 덮어쓰며 히트스톱 중에도 줄어든다. 파티클은 `kMaxParticles` 칸 고정 풀을 돌려 쓰고 히트스톱 동안 멈춘다. 연출 난수는 게임 난수와 따로 둬 판정 결과를 바꾸지 않는다. 렌더러는 흔들림 오프셋을 방 영역에만 더한다
 - **피격 섬광·적 예고 연출** (`Renderer.cpp`·`Art.cpp`): 피격 섬광은 아틀라스의 실루엣 셰이더(텍스처 알파만 쓰고 색은 tint 로 채움)로 몸 스프라이트를 흰색 한 색으로 칠한다. 적은 `hurtFlashTicks` 내내, 플레이어는 앞 절반만 흰색이고 남은 절반은 붉게 물든다. 셰이더를 만들지 못한 환경에서는 tint 곱으로 그린다. 적 예고는 `telegraphTicks / telegraphTotalTicks` 진행률만큼 플레이어 반대쪽으로 물러나며 발밑을 고정한 채 납작해지고, 예고 링이 줄어들며, 끝 몇 틱은 좌우로 떤다. `MeleeAttack` 직후에는 `strike` 방향으로 튀어 나갔다가 `attackFlashTicks` 가 줄며 돌아오고, 사거리 끝에 짧은 베기 호(패링 불가는 붉은색)를 그린다. 모두 그림만 옮기며 판정 위치는 그대로다
 
-### 상점·골드·대화 (`WorldShop.cpp`)
+### 상점·골드 (`WorldShop.cpp`)
 
 - **상점 방 배정**: 보스·보물·보상 전투 방을 정한 뒤 다음 난수로, 보상이 아닌 전투 방 하나(깊이 2 이상을 먼저)를 `RoomType::Shop` 으로 바꾼다. `shop` 템플릿이 하나도 없으면 상점을 두지 않으며, 다른 방 배정은 상점이 있든 없든 같다. 상점 방은 처음부터 클리어 상태라 문이 잠기지 않는다
 - **진열대**: 템플릿의 `$` 를 읽는 순서(위 줄부터, 왼쪽부터)가 진열대 번호(0 부터)다. `Data/shop.json` 의 `items` 중 `shelf` 가 그 번호인 물건을 층·방 시드로 섞어 하나 올리고, 해당 물건이 없는 번호는 유물 진열대(가격 `relicPrice`)로 가지지 않았고 다른 진열대에 없는 유물을 올린다. 진열한 유물을 다른 경로로 얻으면 다른 유물로 바꾸고, 남은 유물이 없으면 팔린 것으로 둔다. 핫 리로드해도 팔린 진열대는 팔린 채다
 - **사기** (`BuyShopItem`): 팔린 진열대는 `SoldOut`, 골드가 모자라면 `NotEnoughGold`, 유물 슬롯이 가득 차면 `CannotCarry` 를 돌려주고 아무것도 바꾸지 않는다. 사면 골드를 빼고 진열대를 팔린 것으로 표시한다. 물건 효과는 `shop.json` 의 `maxHp`(최대 체력 증가)·`heal`(회복)·`guardStamina`(가드 스태미나 최대치 증가) 필드다
 - **골드**: `Mob`·`Boss` 의 `Dead` 상태가 `DropGold(_goldDrop)` 을 부른다(`_goldDrop` 은 `enemies.json` 의 `fields` 로 적마다 덮어쓴다). 닢마다 바닥 픽업 하나이고, 플레이어가 `kGoldMagnetRange` 안에 오면 끌려와 `kGoldPickupRange` 에서 줍는다
 - **상인**: 상점 방에 들어갈 때 `N` 자리에 `Shopkeeper.loom` 인스턴스를 띄우고 방을 나가면 지운다. 플레이어와 겹치면 플레이어를 밀어낸다. A 를 누르면 진열대 근처에서는 방의 첫 상인에게 `Browse(slot)` 을, 아니면 `kNpcTalkRange` 안의 가장 가까운 상인에게 `Talk` 를 보낸다
-- **대화창**: `WaitSay`·`WaitChoose` 가 화면 아래 대화창을 연다(규칙은 [`dialogue.md`](dialogue.md) "탑다운 게임"). 대화창이 떠 있는 동안 플레이어 입력은 대화창만 받아 플레이어는 멈추고, 월드 틱은 그대로 돈다. 대화 중에는 하단 로그 줄과 줍기 안내를 숨긴다. 글자는 raylib 기본 글꼴이라 대사는 영어(ASCII)로 쓴다
+
+### 대화창 (`WorldShop.cpp`)
+
+`WaitSay`·`WaitChoose` 를 게임에 건 것이다. 시그니처, 선택지 숨기기, 대화 스크립트 짜는 법은 [`dialogue.md`](dialogue.md) 를 따른다. 글자는 raylib 기본 글꼴이라 대사는 영어(ASCII)로 쓴다.
+
+- **대화창은 하나다.** 화면 아래에 말하는 이 이름표와 대사 상자를 그린다. `WaitSay` 는 대사를 갈고, `WaitChoose` 는 직전 대사를 둔 채 그 위 오른쪽에 선택지 상자를 띄운다
+- **대사는 한 틱에 한 글자(UTF-8 코드포인트)씩 나온다.** 다 나오기 전에 A 를 누르면 한 번에 다 보이고, 다 나온 뒤 A 를 누르면 넘긴다
+- **선택지는 위아래로 고른다.** 커서는 처음 보이는 선택지에서 시작하고 숨긴 선택지를 건너뛰며 끝에서 반대쪽 끝으로 돈다. 대화창이 뜬 틱에 누르고 있던 방향은 무시하고 다음 방향 입력부터 움직인다. A 로 고른다
+- **답한 대화창은 그 틱 끝에 닫힌다.** 같은 틱에 스크립트가 다음 `WaitSay`·`WaitChoose` 를 부르면 닫지 않고 그대로 이어진다
+- **다른 질문에 밀려나면 끝난다.** 다른 트랙이 대화창을 열면 먼저 기다리던 `WaitSay` 는 끝나고 `WaitChoose` 는 `-1` 을 돌려준다
+- **말하던 트랙이 끊기면 대화창이 닫힌다.** 상태 전환이나 상인 인스턴스 제거(방을 나갈 때)로 트랙이 끊기면 그 트랙이 연 대화창만 닫는다
+- **대화창이 떠 있는 동안 플레이어 입력은 대화창만 받는다.** 플레이어는 멈추고 월드 틱은 그대로 돈다. 하단 로그 줄과 줍기 안내는 숨긴다
 
 ### 방 템플릿 (`Game/TopView/Rooms/*.txt`)
 
@@ -173,6 +184,17 @@ Loom과 `loom_runtime` + `game_framework` 위에서 만드는 고전 판타지 �
 | `IsWithin(dist, range)` / `IsBeyond(dist, range)` / `IsHalfHp(hp, maxHp)` | 거리·체력 절반 비교 |
 | `Telegraph(ticks)` / `TelegraphUnparryable(ticks)` | 공격 예고 표시를 `ticks` 틱 동안 켰다가 끈다. 끄는 것은 `defer` 라서 도중에 끊겨도 꺼진다 |
 | `ChaseFor(ticks, speed)` / `DashToward(fromPos, speed, ticks, dmg, unparryable)` | 일정 틱 동안 추적(종료/중단 시 `StopMove`) 및 플레이어 방향 돌진 |
+
+### 디버그 UI 탭 (`DebugUi.*`)
+
+`game::DebugUi` 가 `framework::DebugUi` 를 갖고 `World` 를 게임 탭에 넘기며, 캔버스 클릭 배치를 맡는다. 패널 셸·공통 Loom / Time 탭·입력 규칙은 [`debug_ui.md`](debug_ui.md) 다.
+
+| 탭 | 기능 |
+|---|---|
+| **Player** | 무적(God Mode, 적 공격·가드 브레이크·용암·가시 피해를 모두 막는다), HP/MaxHP 조절·풀회복, 스태미나·스킬·구르기 쿨타임 무시(No Cooldown), 패링 카운터 버프 부여, 플레이어 스크립트 상태·위치·스탯 |
+| **Gear** | 무기 교체(`Data/weapons.json`), 스킬 교체(`Data/skills.json`), 유물 개별 토글·전체 해제(`Data/relics.json`). 제거하면 그 유물 스크립트를 없애고 남은 유물 효과를 다시 건다 |
+| **Combat** | 적/보스(`Data/enemies.json`)를 플레이어 앞 안전 위치(벽·기둥 회피)에 소환, `Click to Spawn` 을 켜면 캔버스 클릭 타일에 배치(`Canvas::ScreenToCanvas` + 카메라 오프셋), 살아 있는 적 수, 전체 처치, 문 잠금/해제, 방 강제 클리어(방 컨트롤러 스크립트를 먼저 없애 스폰·보상이 나오지 않는다. 보스 방이면 계단·보상 또는 승리를 바로 처리한다) |
+| **Dungeon** | 층·방·시드·월드 틱 표시, 층 점프(1~`kMaxFloors`, 계단과 같은 경로), 현재 층 방 목록 선택 시 텔레포트, 시드 입력 새 런(`NewRun`) |
 
 ### 조작 및 검증
 

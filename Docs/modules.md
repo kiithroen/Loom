@@ -32,4 +32,4 @@
 ## CLI와 게임 연결
 
 - **CLI**: `loom dis|run|ticks [--no-fold] <파일> [파일...]`로 여러 파일을 넘겨 컴파일·실행할 수 있다.
-- **샘플 게임**: `game::World::LoadScripts(dir)`가 디렉터리 안의 `.loom` 파일을 파일명 오름차순으로 정렬해 결정적 순서로 `CompileUnits`에 넘긴다.
+- **게임 런타임**: `ScriptRuntime::LoadDirectory(dir)`(두 샘플의 `World::LoadScripts` 가 부른다)가 디렉터리 안의 `.loom` 파일을 파일명 오름차순으로 정렬해 결정적 순서로 `CompileUnits`에 넘긴다.
