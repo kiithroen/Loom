@@ -138,14 +138,19 @@ if(LOOM_BUILD_GAME)
         add_executable(loom_game Game/Main.cpp Game/Art.cpp Game/Audio.cpp Game/Renderer.cpp)
         target_link_libraries(loom_game PRIVATE loom_game_sim game_framework loom_project_options)
         set_target_properties(loom_game PROPERTIES SUFFIX ".html")
+        # 링크 옵션은 같은 토큰이 겹치면 CMake 가 하나만 남기므로, 인자를 받는 플래그는 SHELL: 로 묶는다
         target_link_options(loom_game PRIVATE
             "-sALLOW_MEMORY_GROWTH=1"
-            "--shell-file" "${CMAKE_CURRENT_SOURCE_DIR}/Web/shell.html"
-            "--preload-file" "${CMAKE_CURRENT_SOURCE_DIR}/Game/Scripts@/Scripts"
-            "--preload-file" "${CMAKE_CURRENT_SOURCE_DIR}/Game/Rooms@/Rooms"
-            "--preload-file" "${CMAKE_CURRENT_SOURCE_DIR}/Game/Data@/Data"
-            "--preload-file" "${CMAKE_CURRENT_SOURCE_DIR}/Game/Assets@/Assets"
+            # raylib 의 miniaudio 웹 오디오 콜백이 Module.HEAPF32 를 읽는다. 새 Emscripten 은 기본으로 내보내지 않는다
+            "-sEXPORTED_RUNTIME_METHODS=HEAPF32"
+            "SHELL:--shell-file \"${CMAKE_CURRENT_SOURCE_DIR}/Web/shell.html\""
+            "SHELL:--preload-file \"${CMAKE_CURRENT_SOURCE_DIR}/Game/Scripts@/Scripts\""
+            "SHELL:--preload-file \"${CMAKE_CURRENT_SOURCE_DIR}/Game/Rooms@/Rooms\""
+            "SHELL:--preload-file \"${CMAKE_CURRENT_SOURCE_DIR}/Game/Data@/Data\""
+            "SHELL:--preload-file \"${CMAKE_CURRENT_SOURCE_DIR}/Game/Assets@/Assets\""
         )
+        set_property(TARGET loom_game APPEND PROPERTY LINK_DEPENDS
+            "${CMAKE_CURRENT_SOURCE_DIR}/Web/shell.html")
     else()
         add_executable(loom_game Game/Main.cpp Game/Art.cpp Game/Audio.cpp Game/Renderer.cpp)
         target_link_libraries(loom_game PRIVATE loom_game_sim game_framework loom_project_options)

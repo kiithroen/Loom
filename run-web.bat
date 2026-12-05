@@ -3,7 +3,7 @@ rem Serve and open WebAssembly sample game in the default browser (builds first 
 setlocal
 cd /d "%~dp0"
 if not exist build-web\loom_game.html (
-    call build-web.bat || exit /b 1
+    call "%~dp0build-web.bat" || exit /b 1
 )
 
 set "PORT=%~1"

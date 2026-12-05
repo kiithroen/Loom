@@ -6,8 +6,10 @@ cd /d "%~dp0"
 if not defined EMSDK (
     if exist "C:\emsdk\emsdk_env.bat" (
         set "EMSDK=C:\emsdk"
+    ) else if exist "D:\emsdk\emsdk_env.bat" (
+        set "EMSDK=D:\emsdk"
     ) else (
-        echo EMSDK environment variable is not set and C:\emsdk\emsdk_env.bat was not found. 1>&2
+        echo EMSDK environment variable is not set and emsdk_env.bat was not found in C:\emsdk or D:\emsdk. 1>&2
         exit /b 1
     )
 )

@@ -3,7 +3,7 @@
 ## 요구
 
 - PC: Visual Studio 2026(C++ 데스크톱 워크로드). CMake 가 PATH 에 없으면 Visual Studio 에 든 것을 쓴다
-- 웹: Emscripten SDK(`EMSDK` 환경변수 또는 `C:\emsdk`)
+- 웹: Emscripten SDK(`EMSDK` 환경변수, 없으면 `C:\emsdk`·`D:\emsdk` 순서로 찾는다). SDK 위치를 바꾸면 `build-web/` 을 지우고 다시 구성한다
 - 안드로이드: Android SDK(API 35), NDK(`27.2.12479018`), CMake `3.22.1`, JDK 17+
 
 ## 명령
