@@ -1,7 +1,9 @@
 #include "Renderer.h"
 
 #include <algorithm>
+#include <cctype>
 #include <cmath>
+#include <cstdio>
 
 #include "Tuning.h"
 #include "raylib.h"
@@ -41,6 +43,8 @@ constexpr Color kExplosion{255, 196, 96, 255};
 constexpr Color kError{255, 96, 96, 255};
 constexpr Color kHpFull{252, 216, 120, 255};
 constexpr Color kHpEmpty{60, 60, 84, 255};
+constexpr Color kBannerBack{10, 10, 18, 220};
+constexpr Color kBannerTitle{255, 228, 96, 255};
 
 // HUD 체력 칸. 칸 하나가 체력 1 이다
 constexpr int kHpPipW = 3;
@@ -179,6 +183,28 @@ void DrawHpBar(int x, int y, const char* label, int hp, int maxHp, Color full) {
 
 }  // namespace
 
+// 어빌리티를 쓰는 조작
+const char* AbilityHint(Ability ability) {
+    switch (ability) {
+        case Ability::Slide: return "DOWN + DASH";
+    }
+    return "";
+}
+
+// 얻은 어빌리티 이름과 조작을 HUD 바로 아래 띠에 그린다(방 위쪽 두 줄쯤을 가린다)
+void DrawAbilityBanner(Ability ability) {
+    char title[48];
+    std::snprintf(title, sizeof(title), "%s UNLOCKED", AbilityName(ability));
+    for (char* c = title; *c; ++c) {
+        *c = static_cast<char>(std::toupper(static_cast<unsigned char>(*c)));
+    }
+    const char* hint = AbilityHint(ability);
+    const int y = kHudHeight + 2;
+    DrawRectangle(0, y, kVirtualWidth, 34, kBannerBack);
+    DrawText(title, (kVirtualWidth - MeasureText(title, 20)) / 2, y + 3, 20, kBannerTitle);
+    DrawText(hint, (kVirtualWidth - MeasureText(hint, 10)) / 2, y + 23, 10, kHudText);
+}
+
 void RenderWorld(const World& world, const RenderOverlay& overlay) {
     ClearBackground(kSky);
     const Room& room = world.CurrentRoom();
@@ -193,11 +219,12 @@ void RenderWorld(const World& world, const RenderOverlay& overlay) {
     for (const Mob& mob : world.Mobs()) {
         DrawMob(mob, camX, world.TickCount());
     }
-    // 대시 중이거나 대시 점프로 나는 동안은 밝게 그린다. 무적인 동안은 깜박이고, 쓰러져 있으면 그리지 않는다
+    // 대시·슬라이드 중이거나 대시 점프로 나는 동안은 밝게 그린다. 무적인 동안은 깜박이고, 쓰러져 있으면 그리지 않는다
     const Player& player = world.PlayerState();
     const bool blinkOff = player.invulnTicks > 0 && world.TickCount() % 4 >= 2;
     if (player.deadTicks == 0 && !blinkOff) {
-        DrawBody(player.body, camX, player.dashTicks > 0 || player.dashJump ? kPlayerDash : kPlayer);
+        const bool bright = player.dashTicks > 0 || player.dashJump || player.sliding;
+        DrawBody(player.body, camX, bright ? kPlayerDash : kPlayer);
     }
     if (player.deadTicks == 0) {
         DrawCharge(player, camX, world.TickCount());
@@ -220,6 +247,9 @@ void RenderWorld(const World& world, const RenderOverlay& overlay) {
         const int barW = boss->maxHp * (kHpPipW + kHpPipGap);
         const int x = kVirtualWidth - 6 - barW - MeasureText("BOSS", 10) - 4;
         DrawHpBar(x, 6, "BOSS", std::max(0, boss->hp), boss->maxHp, kBossHp);
+    }
+    if (world.AbilityBannerTicks() > 0) {
+        DrawAbilityBanner(world.BannerAbility());
     }
     if (overlay.paused) {
         const int w = MeasureText("PAUSE", 10);

@@ -12,6 +12,8 @@ constexpr std::array<SpawnGlyph, 3> kSpawnGlyphs{{
     {'B', "Boss", true},
 }};
 
+constexpr std::array<const char*, kAbilityCount> kAbilityNames{"Slide"};
+
 const SpawnGlyph* FindSpawnGlyph(char glyph) {
     for (const SpawnGlyph& entry : kSpawnGlyphs) {
         if (entry.glyph == glyph) {
@@ -66,6 +68,18 @@ bool CollectDoor(const std::vector<std::string_view>& map, int column, int side,
 }  // namespace
 
 std::span<const SpawnGlyph> SpawnGlyphs() { return kSpawnGlyphs; }
+
+const char* AbilityName(Ability ability) { return kAbilityNames[static_cast<size_t>(ability)]; }
+
+bool ParseAbility(std::string_view name, Ability& out) {
+    for (size_t i = 0; i < kAbilityNames.size(); ++i) {
+        if (name == kAbilityNames[i]) {
+            out = static_cast<Ability>(i);
+            return true;
+        }
+    }
+    return false;
+}
 
 bool Room::IsSolid(int tx, int ty) const {
     if (tx < 0 || tx >= width || ty >= height) {
@@ -181,7 +195,7 @@ bool ParseRoom(std::string_view name, std::string_view text, Room& out, std::str
         return false;
     }
 
-    // 지도 뒤의 연결 줄. 문이 있는 쪽에만 적고, 문마다 꼭 적는다
+    // 지도 뒤의 연결 줄. 문이 있는 쪽에만 적고, 문마다 꼭 적는다. 'ability = 이름' 은 보스를 쓰러뜨리면 얻는 어빌리티다
     for (size_t i = static_cast<size_t>(kRoomHeight); i < lines.size(); ++i) {
         const std::string_view line = Trim(lines[i]);
         if (line.empty()) {
@@ -191,9 +205,23 @@ bool ParseRoom(std::string_view name, std::string_view text, Room& out, std::str
         const size_t eq = line.find('=');
         const std::string_view key = eq == std::string_view::npos ? std::string_view{} : Trim(line.substr(0, eq));
         const std::string_view value = eq == std::string_view::npos ? std::string_view{} : Trim(line.substr(eq + 1));
+        if (key == "ability" && !value.empty()) {
+            Ability ability{};
+            if (!ParseAbility(value, ability)) {
+                error = where + lineNo + "모르는 어빌리티 '" + std::string(value) + "' 다";
+                return false;
+            }
+            if (room.reward) {
+                error = where + lineNo + "ability 줄이 두 번 있다";
+                return false;
+            }
+            room.reward = ability;
+            continue;
+        }
         const int side = key == "left" ? -1 : (key == "right" ? 1 : 0);
         if (side == 0 || value.empty()) {
-            error = where + lineNo + "지도 " + std::to_string(kRoomHeight) + "줄 뒤에는 빈 줄과 'left = 방이름'·'right = 방이름' 줄만 올 수 있다";
+            error = where + lineNo + "지도 " + std::to_string(kRoomHeight) +
+                    "줄 뒤에는 빈 줄과 'left = 방이름'·'right = 방이름'·'ability = 어빌리티' 줄만 올 수 있다";
             return false;
         }
         Door* door = nullptr;
@@ -217,6 +245,10 @@ bool ParseRoom(std::string_view name, std::string_view text, Room& out, std::str
             error = where + SideName(door.side) + " 문의 연결 줄('" + SideKey(door.side) + " = 방이름')이 없다";
             return false;
         }
+    }
+    if (room.reward && room.bossSpawn < 0) {
+        error = where + "ability 줄은 보스 스폰 'B' 가 있는 방에만 적는다";
+        return false;
     }
     out = std::move(room);
     return true;

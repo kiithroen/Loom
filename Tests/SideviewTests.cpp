@@ -1667,7 +1667,8 @@ constexpr std::string_view kBossArena =
     "|...........B......#\n"
     "####################\n"
     "\n"
-    "left = Start\n";
+    "left = Start\n"
+    "ability = Slide\n";
 constexpr int kArenaIndex = 1;
 
 std::vector<sideview::RoomSource> BossRooms() {
@@ -1832,6 +1833,258 @@ bool RunBossPhaseWatchTest(std::string& reason) {
     return NoRuntimeErrors(world, reason);
 }
 
+// 보상이 있는 보스 방의 보스를 쓰러뜨리면 어빌리티를 얻고 알림이 뜬다. 다시 시작해도 남고 Reset 이 지운다
+bool RunBossUnlocksAbilityTest(std::string& reason) {
+    sideview::World world;
+    std::string err;
+    if (!world.LoadScripts(fs::path(LOOM_SIDEVIEW_DIR) / "Scripts", err) || !world.LoadRooms(BossRooms(), err)) {
+        reason = err;
+        return false;
+    }
+    constexpr sideview::Ability kSlide = sideview::Ability::Slide;
+    if (world.HasAbility(kSlide) || world.AbilityBannerTicks() != 0) {
+        reason = "처음부터 어빌리티가 있거나 알림이 떠 있다";
+        return false;
+    }
+    const float standY = kFloorTop - kTuning.playerHeight;
+    const float doorX = static_cast<float>(kTileSize);
+    world.WarpTo(kArenaIndex, doorX, standY);
+    // 보스 체력은 스크립트가 처음 돌 때 정한다
+    world.Step(Hold(0));
+    const int boss = BossIndex(world);
+    if (boss < 0 || world.Mobs()[static_cast<size_t>(boss)].hp < 2) {
+        reason = "검사 배치가 틀렸다: 보스가 나오지 않았거나 체력이 너무 적다";
+        return false;
+    }
+    world.DamageMob(static_cast<size_t>(boss), 1);
+    if (world.HasAbility(kSlide)) {
+        reason = "보스가 쓰러지기 전에 어빌리티를 얻었다";
+        return false;
+    }
+    world.DamageMob(static_cast<size_t>(boss), world.Mobs()[static_cast<size_t>(boss)].hp);
+    if (!world.HasAbility(kSlide) || world.AbilityBannerTicks() != kTuning.abilityBannerTicks || world.BannerAbility() != kSlide) {
+        reason = "보스를 쓰러뜨렸는데 어빌리티를 얻지 않았거나 알림이 뜨지 않았다";
+        return false;
+    }
+    world.Step(Hold(0));
+    if (world.AbilityBannerTicks() != kTuning.abilityBannerTicks - 1) {
+        reason = "어빌리티 알림이 틱마다 줄지 않는다";
+        return false;
+    }
+    world.WarpTo(kArenaIndex, doorX, standY);
+    if (!world.HasAbility(kSlide)) {
+        reason = "다시 시작했더니 어빌리티가 사라졌다";
+        return false;
+    }
+    world.Reset();
+    if (world.HasAbility(kSlide) || world.AbilityBannerTicks() != 0) {
+        reason = "Reset 뒤에도 어빌리티나 알림이 남았다";
+        return false;
+    }
+    return NoRuntimeErrors(world, reason);
+}
+
+// 왼쪽에 한 칸 높이 통로(천장 2~7열)가 있고 플레이어 오른쪽은 트인 바닥이다
+constexpr std::string_view kSlideRoom =
+    "####################\n"
+    "#..................#\n"
+    "#..................#\n"
+    "#..................#\n"
+    "#..................#\n"
+    "#..................#\n"
+    "#..................#\n"
+    "#.######...........#\n"
+    "#...........P......#\n"
+    "####################\n";
+constexpr float kSlideTunnelLeft = 2.0f * kTileSize;
+constexpr float kSlideTunnelRight = 8.0f * kTileSize;
+
+sideview::Input PressSlide(int moveX) { return {moveX, false, false, true, true}; }
+
+bool FeetOnFloor(const sideview::Body& body) { return std::fabs(body.y + body.h - kFloorTop) < kEps; }
+
+bool IsSlideHeight(const sideview::Body& body) { return std::fabs(body.h - kTuning.slideHeight) < kEps; }
+
+// 슬라이드를 얻기 전에는 아래+대시가 대시이고 선 키로는 통로에 들어가지 못한다. 얻은 뒤에는 발을 둔 채 키가 slideHeight 로 낮아져
+// slideTicks 틱 동안 slideSpeed 로 미끄러지고, 천장 밑에서는 시간이 지나도 기어가 통로를 나온 뒤 일어선다
+bool RunSlideLowPassageTest(std::string& reason) {
+    sideview::World world;
+    if (!MakeWorld(world, kSlideRoom, reason)) {
+        return false;
+    }
+    const sideview::Player& player = world.PlayerState();
+    const sideview::Body& body = player.body;
+    if (!StepUntilGrounded(world, Hold(0))) {
+        reason = "검사 배치가 틀렸다: 바닥에 서지 않았다";
+        return false;
+    }
+    world.Step(PressSlide(-1));
+    if (player.sliding || player.dashTicks <= 0 || std::fabs(body.h - kTuning.playerHeight) > kEps) {
+        reason = "슬라이드를 얻기 전에 아래+대시가 대시가 아니었다";
+        return false;
+    }
+    for (int t = 0; t < kStayTicks; ++t) {
+        world.Step(Hold(-1));
+    }
+    if (body.x < kSlideTunnelRight - kEps || !FeetOnFloor(body)) {
+        reason = "선 키로 한 칸 높이 통로에 들어갔다";
+        return false;
+    }
+
+    world.UnlockAbility(sideview::Ability::Slide);
+    const float x0 = body.x;
+    world.Step(PressSlide(1));
+    for (int t = 1; t <= kTuning.slideTicks; ++t) {
+        if (!player.sliding || !IsSlideHeight(body) || !FeetOnFloor(body)) {
+            reason = "슬라이드 중에 키가 slideHeight 가 아니거나 발이 바닥에서 떨어졌다";
+            return false;
+        }
+        if (t < kTuning.slideTicks) {
+            world.Step(Hold(0));
+        }
+    }
+    const float slid = x0 + static_cast<float>(kTuning.slideTicks) * kTuning.slideSpeed;
+    if (std::fabs(body.x - slid) > kEps || body.facing != 1) {
+        reason = "slideTicks 틱 동안 누른 쪽으로 slideSpeed 로 미끄러지지 않았다";
+        return false;
+    }
+    world.Step(Hold(0));
+    if (player.sliding || std::fabs(body.h - kTuning.playerHeight) > kEps || !FeetOnFloor(body) || std::fabs(body.x - slid) > kEps) {
+        reason = "트인 곳에서 slideTicks 뒤에 제자리에서 일어서지 않았다";
+        return false;
+    }
+
+    world.TeleportPlayer(kSlideTunnelRight + 2.0f, kFloorTop - kTuning.playerHeight);
+    if (!StepUntilGrounded(world, Hold(0))) {
+        reason = "검사 배치가 틀렸다: 통로 입구에서 바닥에 서지 않았다";
+        return false;
+    }
+    world.Step(PressSlide(-1));
+    bool crawled = false;
+    for (int t = 0; t < kTickLimit && player.sliding; ++t) {
+        const bool underCeiling = body.x < kSlideTunnelRight && body.x + body.w > kSlideTunnelLeft;
+        if (underCeiling && (!IsSlideHeight(body) || !FeetOnFloor(body))) {
+            reason = "천장 밑에서 키가 slideHeight 가 아니거나 발이 바닥에서 떨어졌다";
+            return false;
+        }
+        crawled = crawled || (underCeiling && player.slideTicks == 0);
+        world.Step(Hold(0));
+    }
+    if (!crawled || player.sliding || std::fabs(body.h - kTuning.playerHeight) > kEps ||
+        body.x + body.w > kSlideTunnelLeft + kEps || !FeetOnFloor(body)) {
+        reason = "slideTicks 가 지나도 천장 밑에서 기어가 통로 반대쪽으로 나와 일어서지 않았다";
+        return false;
+    }
+    return NoRuntimeErrors(world, reason);
+}
+
+// A 왼쪽 문과 B 오른쪽 문이 한 칸 높이 통로 끝에 있다. A 시작점은 미끄러지면 통로에 닿는 자리이고, B 트인 곳에 잡몹 하나
+constexpr std::string_view kSlideDoorRoomA =
+    "####################\n"
+    "#..................#\n"
+    "#..................#\n"
+    "#..................#\n"
+    "#..................#\n"
+    "#..................#\n"
+    "#..................#\n"
+    "|#####.............#\n"
+    "|......P...........#\n"
+    "####################\n"
+    "\n"
+    "left = B\n";
+constexpr std::string_view kSlideDoorRoomB =
+    "####################\n"
+    "#..................#\n"
+    "#..................#\n"
+    "#..................#\n"
+    "#..................#\n"
+    "#..................#\n"
+    "#..................#\n"
+    "#..............####|\n"
+    "#..w...............|\n"
+    "####################\n"
+    "\n"
+    "right = A\n";
+constexpr float kSlideDoorTunnelEndA = 6.0f * kTileSize;    // A 통로 오른쪽 끝
+constexpr float kSlideDoorTunnelStartB = 15.0f * kTileSize;  // B 통로 왼쪽 끝
+
+// 기어가며 문을 지나면 건너편 통로에 기어가는 자세로 들어온다. 통로 안 입구에서 다시 시작하면 기어가는 자세로 시작하고,
+// 기어가는 동안은 누른 쪽으로 돌아 문으로 되돌아갈 수 있다
+bool RunSlideDoorTunnelTest(std::string& reason) {
+    sideview::World world;
+    std::string err;
+    if (!world.LoadScripts(fs::path(LOOM_SIDEVIEW_DIR) / "Scripts", err) ||
+        !world.LoadRooms({{"A", std::string(kSlideDoorRoomA)}, {"B", std::string(kSlideDoorRoomB)}}, err)) {
+        reason = err;
+        return false;
+    }
+    world.UnlockAbility(sideview::Ability::Slide);
+    const sideview::Player& player = world.PlayerState();
+    const sideview::Body& body = player.body;
+    if (!StepUntilGrounded(world, Hold(0))) {
+        reason = "검사 배치가 틀렸다: 바닥에 서지 않았다";
+        return false;
+    }
+    world.Step(PressSlide(-1));
+    if (!StepUntilTransition(world, -1)) {
+        reason = "통로 끝의 문으로 전환이 시작되지 않았다";
+        return false;
+    }
+    for (int t = 0; t < kTickLimit && Phase(world) != sideview::TransitionPhase::None; ++t) {
+        world.Step(Hold(0));
+    }
+    const float entryX = body.x;
+    if (world.CurrentRoom().name != "B" || !player.sliding || !IsSlideHeight(body) || !FeetOnFloor(body) || body.facing != -1) {
+        reason = "문을 지나 B 의 통로에 기어가는 자세로 들어오지 않았다";
+        return false;
+    }
+    for (int t = 0; t < kTickLimit && player.sliding; ++t) {
+        world.Step(Hold(0));
+    }
+    if (player.sliding || body.x + body.w > kSlideDoorTunnelStartB + kEps || !FeetOnFloor(body)) {
+        reason = "B 통로를 기어 나와 일어서지 않았다";
+        return false;
+    }
+    if (OverlapUntilDead(world, reason) < 0) {
+        return false;
+    }
+    for (int t = 0; t < kTuning.respawnTicks; ++t) {
+        world.Step(Hold(0));
+    }
+    if (player.deadTicks != 0 || world.CurrentRoom().name != "B" || !player.sliding || !IsSlideHeight(body) ||
+        !FeetOnFloor(body) || std::fabs(body.x - entryX) > kEps) {
+        reason = "서지 못하는 통로 안 입구에서 기어가는 자세로 다시 시작하지 않았다";
+        return false;
+    }
+    // 다시 시작한 스크립트도 기어가는 상태로 들어가 점프를 받지 않는다
+    world.Step(Hold(0));
+    world.Step(PressJump(0));
+    if (!player.sliding || !FeetOnFloor(body)) {
+        reason = "다시 시작한 뒤 기어가는 중에 누른 점프가 나갔다";
+        return false;
+    }
+    if (!StepUntilTransition(world, 1)) {
+        reason = "기어가는 중에 누른 쪽으로 돌아 문으로 가지 못했다";
+        return false;
+    }
+    for (int t = 0; t < kTickLimit && Phase(world) != sideview::TransitionPhase::None; ++t) {
+        world.Step(Hold(0));
+    }
+    if (world.CurrentRoom().name != "A" || !player.sliding || !IsSlideHeight(body) || !FeetOnFloor(body) || body.facing != 1) {
+        reason = "문을 지나 A 의 통로에 기어가는 자세로 돌아오지 않았다";
+        return false;
+    }
+    for (int t = 0; t < kTickLimit && player.sliding; ++t) {
+        world.Step(Hold(0));
+    }
+    if (player.sliding || body.x < kSlideDoorTunnelEndA - kEps || std::fabs(body.h - kTuning.playerHeight) > kEps ||
+        !FeetOnFloor(body)) {
+        reason = "A 통로를 기어 나와 일어서지 않았다";
+        return false;
+    }
+    return NoRuntimeErrors(world, reason);
+}
+
 bool RunRoomLinkErrorsTest(std::string& reason) {
     // 오류가 난 방 묶음은 받지 않고 돌던 묶음을 둔다
     sideview::World world;
@@ -1908,6 +2161,25 @@ bool RunRoomParseErrorsTest(std::string& reason) {
         reason = "보스 스폰이 둘인 방을 받아들였다";
         return false;
     }
+    std::string oneBoss(kFlatRoom);
+    oneBoss[oneBoss.find('.')] = 'B';
+    if (!sideview::ParseRoom("x", oneBoss + "\nability = Slide\n", room, err) || room.reward != sideview::Ability::Slide) {
+        reason = "보스 방의 ability 줄을 읽지 못했다: " + err;
+        return false;
+    }
+    if (sideview::ParseRoom("x", std::string(kFlatRoom) + "ability = Slide\n", room, err) || err.find("ability") == std::string::npos) {
+        reason = "보스가 없는 방의 ability 줄을 받아들였다";
+        return false;
+    }
+    if (sideview::ParseRoom("x", oneBoss + "ability = Fly\n", room, err) || err.find("'Fly'") == std::string::npos) {
+        reason = "모르는 어빌리티를 받아들였다";
+        return false;
+    }
+    if (sideview::ParseRoom("x", oneBoss + "ability = Slide\nability = Slide\n", room, err) ||
+        err.find("두 번") == std::string::npos) {
+        reason = "ability 줄이 둘인 방을 받아들였다";
+        return false;
+    }
     const std::string_view nineLines = kFlatRoom.substr(0, kFlatRoom.rfind('\n', kFlatRoom.size() - 2) + 1);
     if (sideview::ParseRoom("x", nineLines, room, err) || err.find("줄") == std::string::npos) {
         reason = "줄 수가 모자란 방을 받아들였다";
@@ -1944,6 +2216,9 @@ void RunSideviewTests(int& passed, int& failed) {
     RunTest("Sideview/enemy_shot_hits_player", RunEnemyShotHitsPlayerTest, passed, failed);
     RunTest("Sideview/boss_room_lock", RunBossRoomLockTest, passed, failed);
     RunTest("Sideview/boss_phase_watch", RunBossPhaseWatchTest, passed, failed);
+    RunTest("Sideview/boss_unlocks_ability", RunBossUnlocksAbilityTest, passed, failed);
+    RunTest("Sideview/slide_low_passage", RunSlideLowPassageTest, passed, failed);
+    RunTest("Sideview/slide_door_tunnel", RunSlideDoorTunnelTest, passed, failed);
     RunTest("Sideview/room_link_errors", RunRoomLinkErrorsTest, passed, failed);
     RunTest("Sideview/room_parse_errors", RunRoomParseErrorsTest, passed, failed);
 }

@@ -1,4 +1,5 @@
-// 플레이어 상태 머신. 좌우 속도는 호스트가 입력·대시·벽점프 밀림으로 정하고, 스크립트는 점프·대시·벽 미끄럼의 시작과 끝, 샷, 상태 전환을 정한다
+// 플레이어 상태 머신. 좌우 속도는 호스트가 입력·대시·슬라이드·벽점프 밀림으로 정하고, 스크립트는 점프·대시·슬라이드·벽 미끄럼의 시작과 끝,
+// 샷, 상태 전환을 정한다
 script Player
 {
     // 착지·벽에 붙기 직전에 누른 점프를 몇 틱 동안 기억했다가 땅에 닿거나 벽에 붙으면 뛴다
@@ -66,14 +67,28 @@ script Player
 
     initial state Ground
     {
+        // 슬라이드를 얻었으면 아래를 누른 채 대시해 미끄러진다
         on DashPressed
         {
-            Dash();
-            go Dashing;
+            if (HoldingDown() && HasAbility(Ability.Slide))
+            {
+                Slide();
+                go Sliding;
+            }
+            else
+            {
+                Dash();
+                go Dashing;
+            }
         }
 
         update
         {
+            // 낮은 천장 밑에서 다시 시작하거나 맞고 내려앉으면 기어가는 중이다
+            if (IsSliding())
+            {
+                go Sliding;
+            }
             if (_jumpBuffer > 0)
             {
                 _jumpBuffer = 0;
@@ -103,6 +118,20 @@ script Player
                 go Air;
             }
             if (!IsDashing())
+            {
+                go Ground;
+            }
+        }
+    }
+
+    // 슬라이드. 키가 낮아져 한 칸 높이 통로를 지난다. 호스트가 시간이 다 되고 머리 위가 비면 일으켜 세운다
+    state Sliding
+    {
+        ignore JumpPressed;
+
+        update
+        {
+            if (!IsSliding())
             {
                 go Ground;
             }

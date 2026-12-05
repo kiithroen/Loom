@@ -23,7 +23,7 @@
 | `run.bat` | PC 탑다운 샘플을 실행한다(없으면 먼저 `build.bat`) |
 | `run-web.bat` | 웹 탑다운 샘플 로컬 서버를 띄우고 브라우저로 연다(없으면 먼저 `build-web.bat`, 기본 포트 `8000`) |
 | `loom check` | 게임 빌드 없이 호스트 매니페스트(`--host`) 기준으로 `.loom` 파일·디렉터리를 컴파일 검사한다 |
-| `build\Debug\loom_sideview_capture.exe [boss] <출력.png>` | 횡스크롤 샘플을 정해진 입력으로 돌려 고른 틱의 화면을 PNG 시트로 남긴다(PC 전용, `Game/SideView/Capture.cpp`). 장면을 주지 않으면 시작 방을 달리고, `boss` 는 보스 방 전투다 |
+| `build\Debug\loom_sideview_capture.exe [boss\|slide] <출력.png>` | 횡스크롤 샘플을 정해진 입력으로 돌려 고른 틱의 화면을 PNG 시트로 남긴다(PC 전용, `Game/SideView/Capture.cpp`). 장면을 주지 않으면 시작 방을 달리고, `boss` 는 보스 방 전투, `slide` 는 슬라이드로 낮은 통로를 지나는 장면이다 |
 | `build\Debug\loom_topview_capture.exe <장면> <출력.png>` | 숨긴 창에서 정해진 입력으로 게임 월드를 돌려 고른 틱의 화면을 한 장의 PNG 시트로 남긴다(PC 전용, `Game/TopView/Capture.cpp`). 인자 없이 실행하면 장면 목록이 나온다. 연출을 바꾸면 이것으로 화면을 확인한다 |
 | `build\Debug\loom_survivor_capture.exe <출력.png>` | 서바이버 샘플을 고정 시드로 원을 그리며 걷고 레벨업은 저절로 골라, 고른 틱과 첫 선택 화면을 PNG 시트로 남긴다(PC 전용, `Game/Survivor/Capture.cpp`) |
 
@@ -88,7 +88,7 @@ CMake `FetchContent` 로 받는다. raylib 는 릴리스 태그로, 디버그 UI
 | `GameProgressTests.cpp` | topview | 유물·보스·보상·스킬·무기·데이터·모드·오디오·디버그 API·플레이어 스크립트·입력·게임 매니페스트만으로 스크립트 컴파일 |
 | `GameFeelTests.cpp` | topview | 타격감·조작감 |
 | `GameShopTests.cpp` | topview | 상점 방 생성·템플릿 규칙·골드 줍기와 드랍·상인 대화로 사기와 거절·말하던 상대가 떠나면 대화 닫기 |
-| `SideviewTests.cpp` | sideview | 횡스크롤 착지·점프·점프 버퍼·벽·대시·원웨이·잡몹 순찰·화면 밖 정리와 스폰·핫 리로드·문 전환·샷과 차지샷·잡몹 체력과 되살아나기·플레이어 피격과 다시 시작·막기와 적 탄·보스 방 잠금과 페이즈 전환·방 텍스트 오류 |
+| `SideviewTests.cpp` | sideview | 횡스크롤 착지·점프·점프 버퍼·벽·대시·원웨이·잡몹 순찰·화면 밖 정리와 스폰·핫 리로드·문 전환·샷과 차지샷·잡몹 체력과 되살아나기·플레이어 피격과 다시 시작·막기와 적 탄·보스 방 잠금과 페이즈 전환·어빌리티 해금과 슬라이드·방 텍스트 오류 |
 | `SurvivorTests.cpp` | survivor | 서바이버 플레이어 이동·적 추적과 밀어내기·접촉 피해와 무적·히트박스 관통·재타격·`defer` 정리·처치 보석과 `Killed`·경험치와 레벨·보석 줍기·레벨업 선택·스킬 이벤트·`Bolt`·`Orbit`·`Aura`·패시브 보정치·게임 스크립트 한 판·핫 리로드 뒤 진행 유지·결정성 |
 
 | 묶음 | 기대 파일 | 출력 |

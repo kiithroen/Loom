@@ -29,7 +29,7 @@ struct Body {
     bool grounded = false;
 };
 
-// 플레이어. 스크립트 동사는 아래 틱 수와 플래그만 바꾸고, 좌우 속도는 물리 단계가 대시 → 벽점프 밀림 → 입력 순으로 정한다
+// 플레이어. 스크립트 동사는 아래 틱 수와 플래그만 바꾸고, 좌우 속도는 물리 단계가 피격 밀림 → 슬라이드 → 대시 → 벽점프 밀림 → 입력 순으로 정한다
 struct Player {
     int instance = -1;
     Body body;
@@ -44,6 +44,8 @@ struct Player {
     int hurtTicks = 0;         // 맞고 입력 대신 밀려나는 남은 틱
     int invulnTicks = 0;       // 다시 맞지 않는 남은 틱(깜박임)
     int deadTicks = 0;         // 쓰러진 뒤 다시 시작하기까지 남은 틱. 0 보다 크면 쓰러져 있고 스크립트 인스턴스가 없다
+    bool sliding = false;      // 슬라이드 중이면 몸통 키가 slideHeight 다. 머리 위가 비어야 물리 단계가 일으켜 세운다
+    int slideTicks = 0;        // 남은 슬라이드 틱. 0 인데 sliding 이면 낮은 천장 밑을 기어가는 중이다
 };
 
 // 잡몹. 테이블(framework::ObjectTable)에 넣는 값이다
@@ -155,6 +157,13 @@ public:
     void WarpTo(int roomIndex, float x, float y);
     // 테스트·디버그용. 막기와 상관없이 index 칸 잡몹이 샷에 맞은 것처럼 체력을 깎는다(번쩍임, 쓰러짐, 보스 처치 포함)
     void DamageMob(size_t index, int damage);
+    // 어빌리티를 얻는다. 처음 얻으면 알림을 띄운다. 얻은 어빌리티는 다시 시작해도 남고 Reset 이 지운다.
+    // 보상이 있는 방의 보스가 쓰러질 때 부르고, 테스트·디버그에서도 부른다
+    void UnlockAbility(Ability ability);
+    bool HasAbility(Ability ability) const { return (abilities_ & AbilityBit(ability)) != 0; }
+    // 어빌리티 알림이 남은 틱과 그 어빌리티. 틱이 0 이면 알림이 없다
+    int AbilityBannerTicks() const { return bannerTicks_; }
+    Ability BannerAbility() const { return bannerAbility_; }
 
     const Room& CurrentRoom() const { return rooms_[static_cast<size_t>(current_)]; }
     int CurrentRoomIndex() const { return current_; }
@@ -184,13 +193,16 @@ private:
         bool wasInView = false;  // 지난 판정 때 범위 안이었는지. 밖에서 안으로 들어올 때만 띄운다
     };
 
-    // 쓰러진 뒤 다시 시작할 자리(몸통 왼쪽 위 모서리). Reset 은 시작점으로, 문 전환이 끝나면 들어온 자리로 정한다
+    // 쓰러진 뒤 다시 시작할 자리(몸통 왼쪽 x 와 발 높이). Reset 은 시작점으로, 문 전환이 끝나면 들어온 자리로 정한다.
+    // 발 높이로 적어 두어 슬라이드 중에 들어온 자리에서도 서서 다시 시작할 때 발이 같은 높이에 온다
     struct RespawnPoint {
         int room = 0;
         float x = 0.0f;
-        float y = 0.0f;
+        float feetY = 0.0f;
         int facing = 1;
     };
+
+    static uint32_t AbilityBit(Ability ability) { return 1u << static_cast<uint32_t>(ability); }
 
     void RegisterHost();
     // 모듈을 바꾼 뒤 부른다. 새 스케줄러는 인스턴스 번호를 처음부터 매기므로 옛 번호를 Despawn 없이 버린다
@@ -202,6 +214,11 @@ private:
     bool CrossesOneWay(const Body& body, float ny) const;
     void MoveBody(Body& body, float maxFallSpeed) const;
     void MovePlayer();
+    // 발을 그대로 두고 몸통 키를 바꾼다
+    static void SetPlayerHeight(Body& body, float height);
+    // 발을 그대로 둔 채 선 키(playerHeight)로 고체와 겹치지 않는지
+    bool CanStand(const Body& body) const;
+    void StartSlide(Player& player);
     bool WallAt(const Body& body, int side) const;
     bool LedgeAhead(const Body& body) const;
     int PushingWall(const Player& player) const;
@@ -240,6 +257,9 @@ private:
     std::vector<SpawnState> spawnStates_;  // 지금 방 spawns 와 같은 순서
     RespawnPoint respawn_;
     std::vector<uint8_t> bossDefeated_ = {0};  // rooms_ 와 같은 순서. Reset 이 지운다
+    uint32_t abilities_ = 0;                   // 얻은 어빌리티 비트(AbilityBit). Reset 이 지운다
+    int bannerTicks_ = 0;
+    Ability bannerAbility_ = Ability::Slide;
     float cameraX_ = 0.0f;
     bool jumpWasHeld_ = false;
     bool shotWasHeld_ = false;

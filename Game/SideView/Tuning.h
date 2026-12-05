@@ -52,6 +52,13 @@ struct Tuning {
     int invulnTicks = 60;
     // 체력이 다한 뒤 방 입구에서 다시 시작하기까지의 틱
     int respawnTicks = 90;
+    // 슬라이드는 slideTicks 틱 동안 바라보는 쪽으로 slideSpeed 로 미끄러지고, 그동안 몸통 키가 slideHeight 다(발은 그대로).
+    // 시간이 다 돼도 머리 위가 막혀 있으면 일어서지 못하고 같은 속도로 기어간다
+    float slideSpeed = 2.5f;
+    int slideTicks = 20;
+    float slideHeight = 12.0f;
+    // 어빌리티를 얻었을 때 화면 가운데 알림이 남는 틱
+    int abilityBannerTicks = 150;
 };
 
 inline constexpr Tuning kTuning{};

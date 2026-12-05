@@ -124,6 +124,19 @@ void World::RegisterHost() {
         m.body.grounded = false;
         return true;
     });
+
+    // 어빌리티와 슬라이드. 어빌리티는 보스를 쓰러뜨려 얻고(enum Ability), 언제 미끄러질지는 스크립트가 정한다.
+    // Slide 는 키를 낮추고 미끄러지기 시작하며, 일어서는 것은 물리 단계가 머리 위를 보고 정한다
+    loom::HostEnum abilities{"Ability", {}};
+    for (int i = 0; i < kAbilityCount; ++i) {
+        abilities.members.emplace_back(AbilityName(static_cast<Ability>(i)), i);
+    }
+    host.AddEnum(std::move(abilities));
+    host.Bind("HasAbility", [this](int64_t ability) {
+        return ability >= 0 && ability < kAbilityCount && HasAbility(static_cast<Ability>(ability));
+    });
+    framework::BindSelf(host, "Slide", players, [this](Player& p) { StartSlide(p); });
+    framework::BindSelf(host, "IsSliding", players, [](const Player& p) { return p.sliding; });
 }
 
 }  // namespace sideview

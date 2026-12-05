@@ -133,9 +133,11 @@ void World::Reset() {
     const Room& start = rooms_[static_cast<size_t>(start_)];
     respawn_.room = start_;
     respawn_.x = (static_cast<float>(start.playerTx) + 0.5f) * kTileSize - kTuning.playerWidth * 0.5f;
-    respawn_.y = static_cast<float>((start.playerTy + 1) * kTileSize) - kTuning.playerHeight;
+    respawn_.feetY = static_cast<float>((start.playerTy + 1) * kTileSize);
     respawn_.facing = 1;
     bossDefeated_.assign(rooms_.size(), 0);
+    abilities_ = 0;
+    bannerTicks_ = 0;
     jumpWasHeld_ = false;
     shotWasHeld_ = false;
     tick_ = 0;
@@ -157,8 +159,13 @@ void World::Respawn() {
     body.w = kTuning.playerWidth;
     body.h = kTuning.playerHeight;
     body.x = respawn_.x;
-    body.y = respawn_.y;
+    body.y = respawn_.feetY - body.h;
     body.facing = respawn_.facing;
+    // 낮은 천장 밑에서 다시 시작하면 서지 못하므로 기어가는 자세로 시작한다
+    if (!CanStand(body)) {
+        player_.sliding = true;
+        SetPlayerHeight(body, kTuning.slideHeight);
+    }
     shots_.clear();
     enemyShots_.clear();
     explosions_.clear();
@@ -279,7 +286,7 @@ void World::StepTransition() {
         case TransitionPhase::Closing:
             if (t.tick >= kTuning.doorTicks) {
                 transition_ = {};
-                respawn_ = {current_, player_.body.x, player_.body.y, player_.body.facing};
+                respawn_ = {current_, player_.body.x, player_.body.y + player_.body.h, player_.body.facing};
                 UpdateCamera();
                 CullAndSpawnMobs();
             }
@@ -338,15 +345,30 @@ float World::DoorOpenAmount(int roomIndex, int side) const {
     return 0.0f;
 }
 
-// 좌우 속도는 피격 밀림 → 대시 → 벽점프 밀림 → 입력 순으로 하나만 쓴다. 점프·대시·벽 미끄럼은 스크립트 동사가 vy 와 Player 필드를 바꿔 둔다
+// 좌우 속도는 피격 밀림 → 슬라이드 → 대시 → 벽점프 밀림 → 입력 순으로 하나만 쓴다. 점프·대시·벽 미끄럼·슬라이드는 스크립트 동사가
+// vy 와 Player 필드를 바꿔 둔다
 void World::MovePlayer() {
     Player& p = player_;
     Body& b = p.body;
+    // 슬라이드 시간이 다 됐거나 땅을 벗어났으면 머리 위가 빌 때 일어선다. 일어서지 못하면 계속 기어간다
+    if (p.sliding && (p.slideTicks <= 0 || !b.grounded) && CanStand(b)) {
+        p.sliding = false;
+        p.slideTicks = 0;
+        SetPlayerHeight(b, kTuning.playerHeight);
+    }
     const bool dashing = p.dashTicks > 0;
     if (p.hurtTicks > 0) {
         // 맞은 쪽을 본 채 뒤로 밀린다
         b.vx = static_cast<float>(-b.facing) * kTuning.hurtKnockSpeed;
         --p.hurtTicks;
+    } else if (p.sliding) {
+        // 기어가는 동안은 누른 쪽으로 돌 수 있다(막다른 천장 밑에 갇히지 않게). 누르지 않으면 보던 쪽으로 계속 간다
+        if (p.slideTicks > 0) {
+            --p.slideTicks;
+        } else if (p.moveX != 0) {
+            b.facing = p.moveX;
+        }
+        b.vx = static_cast<float>(b.facing) * kTuning.slideSpeed;
     } else if (dashing) {
         b.vx = static_cast<float>(b.facing) * kTuning.dashSpeed;
         --p.dashTicks;
@@ -385,8 +407,42 @@ void World::TeleportPlayer(float x, float y) {
 }
 
 void World::WarpTo(int roomIndex, float x, float y) {
-    respawn_ = {roomIndex, x, y, 1};
+    respawn_ = {roomIndex, x, y + kTuning.playerHeight, 1};
     Respawn();
+}
+
+void World::UnlockAbility(Ability ability) {
+    if (HasAbility(ability)) {
+        return;
+    }
+    abilities_ |= AbilityBit(ability);
+    bannerTicks_ = kTuning.abilityBannerTicks;
+    bannerAbility_ = ability;
+}
+
+void World::SetPlayerHeight(Body& body, float height) {
+    body.y += body.h - height;
+    body.h = height;
+}
+
+bool World::CanStand(const Body& body) const {
+    return !Overlaps(body.x, body.y + body.h - kTuning.playerHeight, body.w, kTuning.playerHeight);
+}
+
+// 누른 좌우 쪽으로, 누르지 않았으면 바라보는 쪽으로 미끄러진다. 대시·벽점프 밀림은 버린다
+void World::StartSlide(Player& player) {
+    Body& b = player.body;
+    if (player.moveX != 0) {
+        b.facing = player.moveX;
+    }
+    if (!player.sliding) {
+        SetPlayerHeight(b, kTuning.slideHeight);
+    }
+    player.sliding = true;
+    player.slideTicks = kTuning.slideTicks;
+    player.dashTicks = 0;
+    player.kickTicks = 0;
+    player.dashJump = false;
 }
 
 void World::DamageMob(size_t index, int damage) {
@@ -703,6 +759,9 @@ bool World::HitMob(size_t index, int damage) {
         }
         bossDefeated_[static_cast<size_t>(current_)] = 1;
         enemyShots_.clear();
+        if (CurrentRoom().reward) {
+            UnlockAbility(*CurrentRoom().reward);
+        }
     }
     if (mob.spawnPoint >= 0) {
         spawnStates_[static_cast<size_t>(mob.spawnPoint)].instance = -1;
@@ -759,6 +818,8 @@ void World::HurtPlayer(int damage, float sourceCenterX) {
     p.kickTicks = 0;
     p.dashJump = false;
     p.wallSliding = false;
+    // 슬라이드는 남은 시간을 버린다. 머리 위가 비면 다음 물리 단계에서 일어선다
+    p.slideTicks = 0;
     Send(p.instance, "Hurt");
 }
 
@@ -790,6 +851,9 @@ void World::UpdateEffects() {
         }
     }
     std::erase_if(explosions_, [](Explosion& e) { return --e.ticks <= 0; });
+    if (bannerTicks_ > 0) {
+        --bannerTicks_;
+    }
 }
 
 Player* World::FindPlayer(int instance) {

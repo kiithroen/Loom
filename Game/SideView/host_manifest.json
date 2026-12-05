@@ -1,6 +1,11 @@
 {
   "version": 1,
-  "enums": [],
+  "enums": [
+    {
+      "name": "Ability",
+      "members": { "Slide": 0 }
+    }
+  ],
   "functions": [
     {
       "name": "Abs",
@@ -875,6 +880,36 @@
     {
       "name": "Hop",
       "params": ["float"],
+      "variadic": false,
+      "returns": "bool",
+      "waits": false,
+      "property": false,
+      "objectMember": false,
+      "formatParam": -1
+    },
+    {
+      "name": "HasAbility",
+      "params": ["int"],
+      "variadic": false,
+      "returns": "bool",
+      "waits": false,
+      "property": false,
+      "objectMember": false,
+      "formatParam": -1
+    },
+    {
+      "name": "Slide",
+      "params": [],
+      "variadic": false,
+      "returns": null,
+      "waits": false,
+      "property": false,
+      "objectMember": false,
+      "formatParam": -1
+    },
+    {
+      "name": "IsSliding",
+      "params": [],
       "variadic": false,
       "returns": "bool",
       "waits": false,

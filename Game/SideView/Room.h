@@ -1,6 +1,7 @@
 #pragma once
 
 #include <cstdint>
+#include <optional>
 #include <span>
 #include <string>
 #include <string_view>
@@ -33,6 +34,14 @@ struct SpawnGlyph {
 };
 std::span<const SpawnGlyph> SpawnGlyphs();
 
+// 보스를 쓰러뜨려 얻는 어빌리티. 값은 스크립트 enum Ability 의 멤버 값이다
+enum class Ability : int { Slide };
+inline constexpr int kAbilityCount = 1;
+// 방 텍스트와 스크립트에 쓰는 이름
+const char* AbilityName(Ability ability);
+// 모르는 이름이면 false
+bool ParseAbility(std::string_view name, Ability& out);
+
 // 타일 종류. 원웨이는 위에서 내려오는 몸통만 받치는 발판이고, 옆이나 아래에서는 지나간다. 문은 물리에서 고체다
 enum class Tile : uint8_t { Empty, Solid, OneWay, Door };
 
@@ -57,6 +66,7 @@ struct Room {
     int playerTy = 0;
     std::vector<SpawnPoint> spawns;  // 방 텍스트를 위에서 아래로, 줄마다 왼쪽에서 오른쪽으로 읽은 순서
     int bossSpawn = -1;              // spawns 안의 보스 스폰 인덱스. 방마다 하나까지
+    std::optional<Ability> reward;   // 이 방 보스를 쓰러뜨리면 얻는 어빌리티. 보스가 있는 방에만 둔다
     std::vector<Door> doors;         // 왼쪽 문, 오른쪽 문 순서. 쪽마다 하나까지
 
     // 방 왼쪽·오른쪽·아래 바깥은 고체로 본다(벽과 바닥). 위쪽 바깥은 빈칸이다. 문 타일도 고체다
@@ -74,7 +84,8 @@ struct Room {
 // 방 텍스트는 kRoomHeight 줄의 지도와 그 뒤의 연결 줄이다. 끝의 빈 줄은 무시한다.
 // 지도 글자는 '#' 고체, '=' 원웨이 발판, '|' 문, '.' 빈칸, 'P' 플레이어 시작(한 개까지), 그 밖은 SpawnGlyphs 표의 스폰 지점이다(보스는 한 개까지).
 // 모든 지도 줄의 길이가 같아야 하고 너비는 kViewTilesX 이상이다. 문은 왼쪽·오른쪽 끝 열에 kMinDoorRows 줄 이상 세로로 이어 둔다(쪽마다 하나).
-// 연결 줄은 빈 줄이거나 'left = 방이름'·'right = 방이름' 이고, 문이 있는 쪽에만, 꼭 적는다
+// 연결 줄은 빈 줄이거나 'left = 방이름'·'right = 방이름' 이고, 문이 있는 쪽에만, 꼭 적는다.
+// 'ability = 어빌리티이름' 줄은 보스가 있는 방에 한 번까지 적고, 그 보스를 쓰러뜨리면 얻는 어빌리티다
 bool ParseRoom(std::string_view name, std::string_view text, Room& out, std::string& error);
 
 // 방 묶음의 문 연결을 확인하고 targetRoom 을 채운다. 시작점이 있는 방은 정확히 하나여야 하고, 문이 가리키는 방은 묶음에 있어야 하며,

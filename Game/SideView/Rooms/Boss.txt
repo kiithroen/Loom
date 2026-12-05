@@ -10,3 +10,4 @@
 ####################
 
 left = Stage3
+ability = Slide

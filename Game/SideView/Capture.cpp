@@ -1,7 +1,9 @@
 // 횡스크롤 샘플 화면 확인용 캡처 도구(데스크톱 전용). 숨긴 창에서 정해진 입력으로 월드를 돌려 정해진 틱의 화면을 한 장의 PNG 시트로 모은다.
-// 사용: loom_sideview_capture [boss] <출력.png>. 장면을 주지 않으면 시작 방을 오른쪽으로 달리고(막히면 점프·벽점프, 정해진 틱에 대시, 틈틈이 샷과 차지샷),
-// boss 는 보스 방 입구에서 시작해 제자리에서 샷을 쏘며 보스가 다가오면 뛰고, 정해진 틱에 보스를 쓰러뜨린다
+// 사용: loom_sideview_capture [boss|slide] <출력.png>. 장면을 주지 않으면 시작 방을 오른쪽으로 달리고(막히면 점프·벽점프, 정해진 틱에 대시,
+// 틈틈이 샷과 차지샷), boss 는 보스 방 입구에서 시작해 제자리에서 샷을 쏘며 보스가 다가오면 뛰고, 정해진 틱에 보스를 쓰러뜨린다.
+// slide 는 슬라이드를 얻은 채 시작점에서 왼쪽으로 달리다 앞에 한 칸 높이 통로가 보이면 아래+대시로 미끄러져 지나간다
 #include <array>
+#include <cmath>
 #include <cstdio>
 #include <filesystem>
 #include <span>
@@ -20,6 +22,9 @@ constexpr int kSheetColumns = 3;
 constexpr int kFrameScale = 2;
 constexpr std::array<int, 12> kRunTicks{1, 300, 433, 476, 500, 510, 523, 610, 633, 660, 690, 760};
 constexpr std::array<int, 9> kBossTicks{1, 120, 180, 300, 302, 360, 362, 380, 400};
+constexpr std::array<int, 9> kSlideTicks{1, 22, 50, 92, 104, 130, 170, 190, 230};
+// 슬라이드 장면에서 몸통 앞 이 거리(픽셀) 안에 한 칸 높이 통로 입구가 있으면 미끄러진다
+constexpr float kSlideLookAhead = 24.0f;
 // 보스 장면은 이 틱에 보스를 바로 쓰러뜨려 처치 폭발과 열린 문을 보인다
 constexpr int kBossFinishTick = 361;
 // 보스 장면에서 보스 몸통 가운데가 플레이어 몸통 가운데에서 이 거리(픽셀) 안에 들어오면 점프를 누른다
@@ -61,6 +66,24 @@ sideview::Input BossBot(const sideview::World& world, float /*lastX*/, int tick)
     return in;
 }
 
+// 왼쪽으로 달리다 서 있는 채로 앞(kSlideLookAhead 안)이 발 높이는 비고 머리 높이는 막힌 칸이면 아래+대시를 누른다
+sideview::Input SlideLeftBot(const sideview::World& world, float /*lastX*/, int /*tick*/) {
+    const sideview::Player& player = world.PlayerState();
+    const sideview::Body& body = player.body;
+    sideview::Input in;
+    in.moveX = -1;
+    if (body.grounded && !player.sliding) {
+        const sideview::Room& room = world.CurrentRoom();
+        const int tile = sideview::kTileSize;
+        const int column = static_cast<int>(std::floor((body.x - kSlideLookAhead) / static_cast<float>(tile)));
+        const int feetRow = static_cast<int>(std::floor((body.y + body.h - 1.0f) / static_cast<float>(tile)));
+        const bool lowPassage = !room.IsSolid(column, feetRow) && room.IsSolid(column, feetRow - 1);
+        in.downHeld = lowPassage;
+        in.dashPressed = lowPassage;
+    }
+    return in;
+}
+
 // 살아 있는 보스의 남은 체력만큼 피해를 준다
 void FinishBoss(sideview::World& world) {
     const auto& mobs = world.Mobs();
@@ -91,14 +114,23 @@ bool WarpToBossRoom(sideview::World& world) {
 }  // namespace
 
 int main(int argc, char** argv) {
-    const bool bossScene = argc == 3 && std::string_view(argv[1]) == "boss";
-    if (argc != 2 && !bossScene) {
-        std::fprintf(stderr, "사용: loom_sideview_capture [boss] <출력.png>\n");
+    const std::string_view scene = argc == 3 ? std::string_view(argv[1]) : std::string_view{};
+    const bool bossScene = scene == "boss";
+    const bool slideScene = scene == "slide";
+    if (argc < 2 || argc > 3 || (argc == 3 && !bossScene && !slideScene)) {
+        std::fprintf(stderr, "사용: loom_sideview_capture [boss|slide] <출력.png>\n");
         return 2;
     }
     const char* outPath = argv[argc - 1];
-    const std::span<const int> captureTicks = bossScene ? std::span<const int>(kBossTicks) : std::span<const int>(kRunTicks);
-    auto bot = bossScene ? BossBot : RunRightBot;
+    std::span<const int> captureTicks = kRunTicks;
+    auto bot = RunRightBot;
+    if (bossScene) {
+        captureTicks = kBossTicks;
+        bot = BossBot;
+    } else if (slideScene) {
+        captureTicks = kSlideTicks;
+        bot = SlideLeftBot;
+    }
     SetTraceLogLevel(LOG_WARNING);
     SetConfigFlags(FLAG_WINDOW_HIDDEN);
     InitWindow(sideview::kVirtualWidth, sideview::kVirtualHeight, "loom_sideview_capture");
@@ -116,6 +148,9 @@ int main(int argc, char** argv) {
         std::fprintf(stderr, "보스 방이 없다\n");
         CloseWindow();
         return 1;
+    }
+    if (slideScene) {
+        world.UnlockAbility(sideview::Ability::Slide);
     }
 
     int code = 0;
@@ -142,9 +177,12 @@ int main(int argc, char** argv) {
                     (void)mob;
                     mobs++;
                 }
-                // D 대시(대시 점프 포함), W 벽 미끄럼, 문 전환 중이면 O 열림·S 스크롤·C 닫힘
+                // D 대시(대시 점프 포함), W 벽 미끄럼, L 슬라이드(기어가기 포함), 문 전환 중이면 O 열림·S 스크롤·C 닫힘
                 const sideview::Player& player = world.PlayerState();
                 const char* motion = player.dashTicks > 0 || player.dashJump ? " D" : (player.wallSliding ? " W" : "");
+                if (player.sliding) {
+                    motion = " L";
+                }
                 switch (world.CurrentTransition().phase) {
                     case sideview::TransitionPhase::Opening: motion = " O"; break;
                     case sideview::TransitionPhase::Scrolling: motion = " S"; break;
