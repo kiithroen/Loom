@@ -34,7 +34,8 @@ class Canvas;
 struct AppHooks {
     // 저장 파일을 다 불러온 뒤(IsStorageReady) 첫 프레임에서 한 번 부른다. 여기서 저장 파일을 읽어도 된다
     std::function<void()> onInit;
-    // 앱이 화면에서 내려갈 때(웹 탭 숨김) 부른다. 숨은 동안은 프레임이 돌지 않으므로 게임은 여기서 일시정지 화면으로 간다
+    // 앱이 화면에서 내려갈 때(웹 탭 숨김, 안드로이드 포커스 잃음) 부른다. 그동안은 프레임이 돌지 않으므로 게임은 여기서
+    // 일시정지 화면으로 가고 BGM 을 멈춘다. 돌아왔을 때 자동으로 재개하지 않는다
     std::function<void()> onSuspend;
     std::function<void(const InputState&)> onTick;
     std::function<void(int virtualWidth, int virtualHeight)> onRender;

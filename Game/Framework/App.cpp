@@ -43,6 +43,9 @@ EM_JS(float, loom_touch_coord, (int index), {
     return index < points.length ? points[index] : 0;
 });
 #endif
+#ifdef __ANDROID__
+#include "Framework/AndroidGlue.h"
+#endif
 
 namespace framework {
 namespace {
@@ -201,6 +204,11 @@ struct AppState {
         EndDrawing();
     }
 
+    void Suspend() {
+        if (started && hooks.onSuspend) {
+            hooks.onSuspend();
+        }
+    }
 };
 
 #ifdef __EMSCRIPTEN__
@@ -210,11 +218,26 @@ void EmscriptenFrame(void* arg) {
 
 // 탭이 숨으면 브라우저가 requestAnimationFrame 을 멈춰 프레임이 돌지 않는다. 숨는 순간 게임에 알려 일시정지시킨다
 EM_BOOL OnVisibilityChange(int, const EmscriptenVisibilityChangeEvent* event, void* user) {
-    auto* state = static_cast<AppState*>(user);
-    if (event->hidden && state->started && state->hooks.onSuspend) {
-        state->hooks.onSuspend();
+    if (event->hidden) {
+        static_cast<AppState*>(user)->Suspend();
     }
     return EM_FALSE;
+}
+#endif
+
+#ifdef __ANDROID__
+// raylib 은 포커스를 잃으면(홈 버튼, 앱 전환, 알림창) EndDrawing 안의 이벤트 폴링에서 포커스가 돌아올 때까지 멈춘다.
+// 멈추기 전에 게임에 알리려고 raylib 의 명령 콜백을 감싼다. 콜백은 그 폴링 안에서 게임 루프와 같은 스레드로 불린다
+void (*g_raylibOnAppCmd)(android_app*, int32_t) = nullptr;
+AppState* g_androidState = nullptr;
+
+void OnAndroidAppCmd(android_app* app, int32_t cmd) {
+    if (g_raylibOnAppCmd != nullptr) {
+        g_raylibOnAppCmd(app, cmd);
+    }
+    if (cmd == APP_CMD_LOST_FOCUS && g_androidState != nullptr) {
+        g_androidState->Suspend();
+    }
 }
 #endif
 
@@ -398,6 +421,13 @@ int RunApp(const AppConfig& config, AppHooks hooks) {
     InitStorage(config.storageId);
     {
         AppState state(config, std::move(hooks));
+#ifdef __ANDROID__
+        if (android_app* app = GetAndroidApp(); app != nullptr) {
+            g_raylibOnAppCmd = app->onAppCmd;
+            g_androidState = &state;
+            app->onAppCmd = OnAndroidAppCmd;
+        }
+#endif
 #ifdef __EMSCRIPTEN__
         loom_touch_install();
         emscripten_set_visibilitychange_callback(&state, EM_FALSE, OnVisibilityChange);
@@ -410,6 +440,12 @@ int RunApp(const AppConfig& config, AppHooks hooks) {
         if (state.started && state.hooks.onShutdown) {
             state.hooks.onShutdown();
         }
+#ifdef __ANDROID__
+        if (android_app* app = GetAndroidApp(); app != nullptr && g_raylibOnAppCmd != nullptr) {
+            app->onAppCmd = g_raylibOnAppCmd;
+        }
+        g_androidState = nullptr;
+#endif
     }
 
     CloseAudioDevice();

@@ -128,6 +128,10 @@ if(LOOM_BUILD_GAME)
     add_library(game_framework STATIC Game/Framework/App.cpp Game/Framework/Storage.cpp)
     target_include_directories(game_framework PUBLIC Game)
     target_link_libraries(game_framework PUBLIC loom_runtime raylib PRIVATE loom_project_options)
+    if(ANDROID)
+        # raylib 은 native_app_glue 헤더 경로를 자기 디렉터리에만 건다(Framework/AndroidGlue.h)
+        target_include_directories(game_framework PRIVATE "${ANDROID_NDK}/sources/android/native_app_glue")
+    endif()
 
     # 샘플 게임 실행 파일 / 공유 라이브러리
     if(ANDROID)
