@@ -90,7 +90,8 @@ struct WeaponDef {
 };
 
 // Data/shop.json 의 상점 물건 1건. shelf 번호가 같은 물건 가운데 하나가 그 번호의 진열대에 오른다.
-// 효과 필드는 산 순간 한 번 적용한다(heal 은 maxHp 를 올린 뒤 채운다)
+// 효과 필드는 산 순간 한 번 적용한다(heal 은 maxHp 를 올린 뒤 채우고, shield 는 combat.json drops.maxShield 에서 멈추고,
+// rollCooldownScale 은 구르기 쿨타임 배율에 곱한다). price 는 1층 가격이고 층이 오르면 ShopPriceOnFloor 로 올린다
 struct ShopItemDef {
     std::string id;
     std::string name;
@@ -99,6 +100,8 @@ struct ShopItemDef {
     int heal = 0;
     int maxHp = 0;
     int guardStamina = 0;
+    int shield = 0;
+    float rollCooldownScale = 1.0f;
     int atlasCol = 0;
 };
 
@@ -118,11 +121,19 @@ struct UpgradeDef {
 // 체급 강화 효과를 화면 안내용 짧은 영어 문구로 만든다(예: "ATK +1, Max HP +2"). 효과가 없는 필드는 건너뛴다
 std::string DescribeUpgrade(const UpgradeDef& def);
 
-// 진열대 번호에 맞는 물건이 하나도 없으면 그 진열대는 유물을 relicPrice 에 판다
+// 진열대 번호에 맞는 물건이 하나도 없으면 그 진열대는 유물을 relicPrice(1층 가격)에 판다.
+// floorPriceStep 은 한 층 오를 때마다 1층 가격에 더하는 비율이다
 struct ShopConfig {
     int relicPrice = 25;
+    float floorPriceStep = 0.0f;
     std::vector<ShopItemDef> items;
 };
+
+// floorNumber 층의 가격: round(basePrice x (1 + floorPriceStep x (floorNumber - 1))), 1 이상
+int ShopPriceOnFloor(const ShopConfig& shop, int basePrice, int floorNumber);
+
+// 상점 물건 효과를 화면 안내용 짧은 영어 문구로 만든다(예: "Shield +2"). DescribeUpgrade 와 같은 표기를 쓴다
+std::string DescribeShopItem(const ShopItemDef& def);
 
 struct CombatConfig {
     // player

@@ -1,6 +1,11 @@
 // 샘플 게임의 상점 방·골드·상인 대화 테스트 묶음이다. 가격·효과 같은 튜닝 값은 Data/shop.json 을 읽어 기대를 계산한다.
 
+#include <algorithm>
+#include <array>
+#include <climits>
+#include <cmath>
 #include <format>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -275,7 +280,7 @@ bool TestShopBuyThroughDialogue(std::string& reason) {
     }
     const game::ShopItemDef* item = world.Data().FindShopItem(shelf->itemId);
     const int price = shelf->price;
-    if (!item || price != item->price) {
+    if (!item || price != game::ShopPriceOnFloor(world.Data().shop, item->price, world.Floor().floorNumber)) {
         reason = "진열대 가격이 shop.json 과 다르다";
         return false;
     }
@@ -283,6 +288,8 @@ bool TestShopBuyThroughDialogue(std::string& reason) {
     world.SetGold(price + 4);
     const int maxHpBefore = world.PlayerState().maxHp;
     const int staminaBefore = world.PlayerState().guard.maxStamina;
+    const int shieldBefore = world.PlayerState().shield;
+    const float rollScaleBefore = world.PlayerState().rollCooldownScale;
 
     if (!OpenOffer(world, *shelf, reason)) {
         return false;
@@ -318,7 +325,9 @@ bool TestShopBuyThroughDialogue(std::string& reason) {
     const int expectedMaxHp = maxHpBefore + item->maxHp;
     if (world.PlayerState().maxHp != expectedMaxHp ||
         world.PlayerState().hp != std::min(expectedMaxHp, 1 + item->heal) ||
-        world.PlayerState().guard.maxStamina != staminaBefore + item->guardStamina) {
+        world.PlayerState().guard.maxStamina != staminaBefore + item->guardStamina ||
+        world.PlayerState().shield != std::min(world.Combat().maxShield, shieldBefore + item->shield) ||
+        std::abs(world.PlayerState().rollCooldownScale - rollScaleBefore * item->rollCooldownScale) > 1e-5f) {
         reason = "산 물건의 효과가 shop.json 대로 적용되지 않았다";
         return false;
     }
@@ -454,6 +463,201 @@ bool TestDialogueClosesWhenSpeakerLeaves(std::string& reason) {
     return true;
 }
 
+// shop.json 의 물건마다 그 물건이 1층 상점에 오르는 시드를 찾아 사 보고, 효과가 필드대로 적용되는지 본다.
+// 방어막은 최대치 바로 아래에서 사서 combat.json drops.maxShield 에서 멈추는지도 본다. 잘못된 shop.json 은 거부한다
+bool TestShopItemEffects(std::string& reason) {
+    game::World world;
+    if (!LoadFullWorld(world, reason)) {
+        return false;
+    }
+    const int maxShield = world.Combat().maxShield;
+    for (const game::ShopItemDef& item : world.Data().shop.items) {
+        int slot = -1;
+        for (uint64_t seed = 1; seed <= 200 && slot < 0; ++seed) {
+            world.NewRun(seed);
+            for (const game::ShopShelf& shelf : world.ShopShelves()) {
+                if (shelf.itemId == item.id) {
+                    slot = shelf.slot;
+                }
+            }
+        }
+        if (slot < 0) {
+            reason = item.id + " 이(가) 시드 200 개 안에서 한 번도 진열되지 않았다";
+            return false;
+        }
+        world.Step({});
+        if (!EnterShop(world, reason)) {
+            return false;
+        }
+        world.SetGodMode(true);
+        if (maxShield > 0) {
+            const float px = world.PlayerState().x;
+            const float py = world.PlayerState().y;
+            for (int i = 0; i < maxShield - 1; ++i) {
+                world.SpawnDrop(game::DropKind::ShieldHeart, px, py);
+            }
+            for (int i = 0; i < game::kTickRate * 2 && world.PlayerState().shield < maxShield - 1; ++i) {
+                world.Step({});
+            }
+            if (world.PlayerState().shield != maxShield - 1) {
+                reason = std::format("{}: 사기 전 방어막을 최대치 바로 아래로 채우지 못했다 ({})", item.id,
+                                     world.PlayerState().shield);
+                return false;
+            }
+        }
+        world.SetPlayerHp(1);
+        const game::Player before = world.PlayerState();
+        const int price = ShelfAt(world, slot)->price;
+        world.SetGold(price);
+        if (world.BuyShopItem(slot) != game::BuyResult::Bought) {
+            reason = item.id + " 을(를) 사지 못했다";
+            return false;
+        }
+        const game::Player& after = world.PlayerState();
+        const int expectedMaxHp = before.maxHp + item.maxHp;
+        if (world.Gold() != 0 || after.maxHp != expectedMaxHp || after.hp != std::min(expectedMaxHp, 1 + item.heal) ||
+            after.guard.maxStamina != before.guard.maxStamina + item.guardStamina ||
+            after.shield != std::min(maxShield, before.shield + item.shield) ||
+            std::abs(after.rollCooldownScale - before.rollCooldownScale * item.rollCooldownScale) > 1e-5f) {
+            reason = std::format("{}: 효과가 shop.json 대로 적용되지 않았다 (최대 체력 {} 체력 {} 방어막 {} 구르기 배율 {:.3f})",
+                                 item.id, after.maxHp, after.hp, after.shield, after.rollCooldownScale);
+            return false;
+        }
+    }
+
+    struct BadCase {
+        const char* content;
+        const char* label;
+    };
+    const BadCase bad[] = {
+        {"{\"items\":[{\"id\":\"X\",\"name\":\"x\",\"shield\":-1}]}", "음수 shield"},
+        {"{\"items\":[{\"id\":\"X\",\"name\":\"x\",\"rollCooldownScale\":0}]}", "0 인 rollCooldownScale"},
+        {"{\"floorPriceStep\":-0.1,\"items\":[]}", "음수 floorPriceStep"},
+    };
+    for (const BadCase& c : bad) {
+        std::array<game::GameDataUnit, 1> units = {{{"shop.json", c.content}}};
+        std::string err;
+        if (world.LoadDataUnits(units, err) || err.rfind("shop.json:", 0) != 0) {
+            reason = std::format("{} 이 든 shop.json 이 거부되지 않았다 ({})", c.label, err);
+            return false;
+        }
+    }
+    return true;
+}
+
+// 상점 경제의 불변식. 층마다 진열대 가격은 ShopPriceOnFloor(1층 가격)이고, 시드 평균으로
+// (1) 첫 상점까지 버는 골드로 그 상점의 가장 싼 진열대 하나는 산다
+// (2) 한 층을 다 돌아 버는 골드로는 그 층 상점을 다 사지 못한다
+// (3) 1층 상점을 건너뛰고 모으면 2층 상점의 유물을 산다.
+// 골드는 적 스크립트의 _goldDrop 과 항아리·해골 더미를 실제로 깨서 나온 동전으로 재고, 가격은 Data/shop.json 에서 계산한다
+bool TestShopEconomy(std::string& reason) {
+    game::World world;
+    if (!LoadFullWorld(world, reason)) {
+        return false;
+    }
+    const game::ShopConfig& shop = world.Data().shop;
+    constexpr int kSeeds = 12;
+    struct FloorTotals {
+        int preShop = 0;
+        int fullClear = 0;
+        int stock = 0;
+        int cheapest = 0;
+    };
+    std::array<FloorTotals, game::kMaxFloors + 1> totals{};
+    // 가진 골드와 바닥에 남은 동전의 합. 동전이 끌려와 주워져도 값이 그대로다
+    auto goldInPlay = [](const game::World& w) {
+        int sum = w.Gold();
+        for (const game::GoldPickup& coin : w.GoldPickups()) {
+            sum += coin.taken ? 0 : coin.amount;
+        }
+        return sum;
+    };
+
+    for (int floorNo = 1; floorNo <= game::kMaxFloors; ++floorNo) {
+        FloorTotals& total = totals[static_cast<size_t>(floorNo)];
+        for (int seed = 1; seed <= kSeeds; ++seed) {
+            world.NewRun(static_cast<uint64_t>(seed));
+            if (floorNo > 1 && !world.JumpToFloor(floorNo)) {
+                reason = std::format("{}층으로 넘어가지 못했다", floorNo);
+                return false;
+            }
+            world.SetGodMode(true);
+            if (world.Floor().shopRoom < 0 || world.ShopShelves().empty()) {
+                reason = std::format("{}층 시드 {}: 상점 진열대가 없다", floorNo, seed);
+                return false;
+            }
+            int cheapest = INT_MAX;
+            for (const game::ShopShelf& shelf : world.ShopShelves()) {
+                const game::ShopItemDef* item = world.Data().FindShopItem(shelf.itemId);
+                const int base = shelf.itemId.empty() ? shop.relicPrice : (item ? item->price : 0);
+                if (shelf.price != game::ShopPriceOnFloor(shop, base, floorNo)) {
+                    reason = std::format("{}층 시드 {}: {}번 진열대 가격 {} 이 shop.json 의 층 가격과 다르다", floorNo, seed,
+                                         shelf.slot, shelf.price);
+                    return false;
+                }
+                total.stock += shelf.price;
+                cheapest = std::min(cheapest, shelf.price);
+            }
+            total.cheapest += cheapest;
+
+            const int shopDepth = world.Floor().rooms[static_cast<size_t>(world.Floor().shopRoom)].depth;
+            const std::vector<game::DungeonRoom> rooms = world.Floor().rooms;
+            for (const game::DungeonRoom& r : rooms) {
+                world.TeleportToRoom(r.index);
+                int roomGold = 0;
+                if (r.type == game::RoomType::Combat || r.type == game::RoomType::Boss) {
+                    for (int i = 0; i < game::kTickRate * 6 && world.AliveEnemyCount() == 0; ++i) {
+                        world.Step({});
+                    }
+                    world.Step({});
+                    for (size_t e = 0; e < world.Enemies().Size(); ++e) {
+                        const game::Enemy& enemy = world.EnemyState(e);
+                        if (enemy.dead || enemy.instance < 0) {
+                            continue;
+                        }
+                        const std::optional<loom::Value> drop = world.ScriptScheduler()->GetField(enemy.instance, "_goldDrop");
+                        roomGold += drop ? static_cast<int>(drop->AsDouble()) : 0;
+                    }
+                    world.KillAllEnemies();
+                }
+                const int before = goldInPlay(world);
+                const game::DungeonRoom& live = world.CurrentRoom();
+                for (int ty = 0; ty < live.height; ++ty) {
+                    for (int tx = 0; tx < live.width; ++tx) {
+                        if (game::IsBreakableTile(live.TileAt(tx, ty))) {
+                            world.BreakTile(tx, ty);
+                        }
+                    }
+                }
+                for (int i = 0; i < 3; ++i) {
+                    world.Step({});
+                }
+                roomGold += goldInPlay(world) - before;
+                total.fullClear += roomGold;
+                total.preShop += r.depth < shopDepth ? roomGold : 0;
+            }
+        }
+        const double avg = 1.0 / kSeeds;
+        if (total.preShop < total.cheapest) {
+            reason = std::format("{}층: 첫 상점까지 버는 골드 평균 {:.1f} 로 가장 싼 진열대 평균 {:.1f} 를 사지 못한다", floorNo,
+                                 total.preShop * avg, total.cheapest * avg);
+            return false;
+        }
+        if (total.fullClear >= total.stock) {
+            reason = std::format("{}층: 한 층을 다 돌아 버는 골드 평균 {:.1f} 로 상점 전체 평균 {:.1f} 를 다 산다", floorNo,
+                                 total.fullClear * avg, total.stock * avg);
+            return false;
+        }
+    }
+    const int floor2Relic = game::ShopPriceOnFloor(shop, shop.relicPrice, 2);
+    if (game::kMaxFloors >= 2 && totals[1].fullClear + totals[2].preShop < floor2Relic * kSeeds) {
+        reason = std::format("1층 상점을 건너뛰고 모은 골드 평균 {:.1f} 로 2층 유물 {} 을 사지 못한다",
+                             (totals[1].fullClear + totals[2].preShop) / static_cast<double>(kSeeds), floor2Relic);
+        return false;
+    }
+    return true;
+}
+
 }  // namespace
 
 void RunGameShopTests(int& passed, int& failed) {
@@ -462,5 +666,7 @@ void RunGameShopTests(int& passed, int& failed) {
     RunTest("Game/gold_pickup_and_drop", TestGoldPickupAndDrop, passed, failed);
     RunTest("Game/shop_buy_through_dialogue", TestShopBuyThroughDialogue, passed, failed);
     RunTest("Game/shop_refusal_and_menu", TestShopRefusalAndMenu, passed, failed);
+    RunTest("Game/shop_item_effects", TestShopItemEffects, passed, failed);
+    RunTest("Game/shop_economy", TestShopEconomy, passed, failed);
     RunTest("Game/dialogue_closes_when_speaker_leaves", TestDialogueClosesWhenSpeakerLeaves, passed, failed);
 }

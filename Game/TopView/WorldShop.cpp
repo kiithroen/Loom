@@ -59,9 +59,9 @@ void World::PopulateShops() {
         if (!candidates.empty()) {
             ShuffleDeterministic(candidates, roomSeed + i);
             shelf.itemId = candidates.front();
-            shelf.price = data_.FindShopItem(shelf.itemId)->price;
+            shelf.price = ShopPriceOnFloor(data_.shop, data_.FindShopItem(shelf.itemId)->price, floor_.floorNumber);
         } else {
-            shelf.price = data_.shop.relicPrice;
+            shelf.price = ShopPriceOnFloor(data_.shop, data_.shop.relicPrice, floor_.floorNumber);
         }
         shopShelves_.push_back(std::move(shelf));
     }
@@ -165,6 +165,8 @@ BuyResult World::BuyShopItem(int slot) {
         player_.hp = std::min(player_.maxHp, player_.hp + item->heal);
         player_.guard.maxStamina += item->guardStamina;
         player_.guard.stamina += item->guardStamina;
+        player_.shield = std::min(data_.combat.maxShield, player_.shield + item->shield);
+        player_.rollCooldownScale *= item->rollCooldownScale;
         PushLog("Bought: " + item->name);
     }
     player_.gold -= shelf->price;

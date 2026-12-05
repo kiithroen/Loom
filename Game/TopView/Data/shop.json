@@ -1,8 +1,11 @@
 {
-  "relicPrice": 25,
+  "relicPrice": 30,
+  "floorPriceStep": 0.25,
   "items": [
     {"id": "HealthPotion", "name": "Health Potion", "shelf": 0, "price": 6, "heal": 2, "atlasCol": 5},
+    {"id": "WardShard", "name": "Ward Shard", "shelf": 0, "price": 8, "shield": 2, "atlasCol": 11},
     {"id": "HeartPiece", "name": "Heart Piece", "shelf": 1, "price": 14, "maxHp": 1, "heal": 1, "atlasCol": 6},
-    {"id": "GuardCharm", "name": "Guard Charm", "shelf": 1, "price": 10, "guardStamina": 1, "atlasCol": 7}
+    {"id": "GuardCharm", "name": "Guard Charm", "shelf": 1, "price": 10, "guardStamina": 1, "atlasCol": 7},
+    {"id": "SwiftFeather", "name": "Swift Feather", "shelf": 1, "price": 12, "rollCooldownScale": 0.85, "atlasCol": 14}
   ]
 }

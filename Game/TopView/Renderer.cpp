@@ -1320,8 +1320,11 @@ void RenderWorld(const SpriteAtlas& atlas, const World& world, int width, int he
                 DrawInteractPrompt("A: Next Floor", tileCenterX(world.Stairs().tx), originY + world.Stairs().ty * kTileSize - 12,
                                    width, game::palette::kGold);
             } else if (const game::ShopShelf* shelf = world.NearbyShopShelf(); shelf && !world.Npcs().Empty()) {
-                std::string_view name = world.ShopShelfName(*shelf);
-                const char* prompt = TextFormat("A: %.*s", static_cast<int>(name.size()), name.data());
+                std::string label(world.ShopShelfName(*shelf));
+                if (const game::ShopItemDef* item = world.Data().FindShopItem(shelf->itemId)) {
+                    label += " (" + game::DescribeShopItem(*item) + ")";
+                }
+                const char* prompt = TextFormat("A: %s", label.c_str());
                 DrawInteractPrompt(prompt, tileCenterX(shelf->tx), originY + shelf->ty * kTileSize - 18, width,
                                    game::palette::kGold);
             } else if (const game::Npc* npc = world.NearbyNpc()) {

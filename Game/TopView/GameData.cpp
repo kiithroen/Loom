@@ -677,7 +677,8 @@ bool ParseSkillsJson(std::string_view json, std::vector<SkillDef>& out, std::str
     return true;
 }
 
-// shop.json: { "relicPrice": n, "items": [ { id, name, shelf, price, heal, maxHp, guardStamina, atlasCol }, ... ] }
+// shop.json: { "relicPrice": n, "floorPriceStep": f,
+//              "items": [ { id, name, shelf, price, heal, maxHp, guardStamina, shield, rollCooldownScale, atlasCol }, ... ] }
 bool ParseShopJson(std::string_view json, ShopConfig& out, std::string& error) {
     JsonParser p(json);
     if (!p.Consume('{', error)) return false;
@@ -705,6 +706,8 @@ bool ParseShopJson(std::string_view json, ShopConfig& out, std::string& error) {
                 else if (key == "heal") ok = p.ParseInt(item.heal, error);
                 else if (key == "maxHp") ok = p.ParseInt(item.maxHp, error);
                 else if (key == "guardStamina") ok = p.ParseInt(item.guardStamina, error);
+                else if (key == "shield") ok = p.ParseInt(item.shield, error);
+                else if (key == "rollCooldownScale") ok = p.ParseFloat(item.rollCooldownScale, error);
                 else if (key == "atlasCol") ok = p.ParseInt(item.atlasCol, error);
                 else ok = p.SkipValue(error);
                 if (!ok) return false;
@@ -717,6 +720,10 @@ bool ParseShopJson(std::string_view json, ShopConfig& out, std::string& error) {
         }
         if (item.price <= 0 || item.shelf < 0) {
             error = "shop.json: price 는 양수, shelf 는 0 이상이어야 한다 (" + item.id + ")";
+            return false;
+        }
+        if (item.shield < 0 || item.rollCooldownScale <= 0.0f) {
+            error = "shop.json: shield 는 0 이상, rollCooldownScale 은 양수여야 한다 (" + item.id + ")";
             return false;
         }
         if (!seenIds.insert(item.id).second) {
@@ -732,6 +739,8 @@ bool ParseShopJson(std::string_view json, ShopConfig& out, std::string& error) {
             if (!p.ParseString(key, error) || !p.Consume(':', error)) return false;
             if (key == "relicPrice") {
                 if (!p.ParseInt(cfg.relicPrice, error)) return false;
+            } else if (key == "floorPriceStep") {
+                if (!p.ParseFloat(cfg.floorPriceStep, error)) return false;
             } else if (key == "items") {
                 if (!p.Consume('[', error)) return false;
                 if (p.Peek() != ']') {
@@ -754,6 +763,10 @@ bool ParseShopJson(std::string_view json, ShopConfig& out, std::string& error) {
     }
     if (cfg.relicPrice <= 0) {
         error = "shop.json: relicPrice 는 양수여야 한다";
+        return false;
+    }
+    if (cfg.floorPriceStep < 0.0f) {
+        error = "shop.json: floorPriceStep 은 0 이상이어야 한다";
         return false;
     }
     out = std::move(cfg);
@@ -1173,7 +1186,15 @@ const UpgradeDef* GameData::FindUpgrade(std::string_view id) const {
     return nullptr;
 }
 
-std::string DescribeUpgrade(const UpgradeDef& def) {
+int ShopPriceOnFloor(const ShopConfig& shop, int basePrice, int floorNumber) {
+    const float scale = 1.0f + shop.floorPriceStep * static_cast<float>(std::max(0, floorNumber - 1));
+    return std::max(1, static_cast<int>(std::lround(static_cast<float>(basePrice) * scale)));
+}
+
+namespace {
+
+// 강화·상점 물건이 공유하는 효과 필드를 "ATK +1, Heal 2" 꼴 한 줄로 만든다. 0(배율은 1)인 효과는 뺀다
+std::string DescribeEffects(int attackDamage, int maxHp, int heal, int guardStamina, int shield, float rollCooldownScale) {
     std::string out;
     auto add = [&](std::string part) {
         if (!out.empty()) {
@@ -1181,13 +1202,24 @@ std::string DescribeUpgrade(const UpgradeDef& def) {
         }
         out += part;
     };
-    if (def.attackDamage > 0) add("ATK +" + std::to_string(def.attackDamage));
-    if (def.maxHp > 0) add("Max HP +" + std::to_string(def.maxHp));
-    if (def.heal > 0) add("Heal " + std::to_string(def.heal));
-    if (def.guardStamina > 0) add("Guard +" + std::to_string(def.guardStamina));
-    const int rollPercent = static_cast<int>(std::lround((1.0f - def.rollCooldownScale) * 100.0f));
+    if (attackDamage > 0) add("ATK +" + std::to_string(attackDamage));
+    if (maxHp > 0) add("Max HP +" + std::to_string(maxHp));
+    if (heal > 0) add("Heal " + std::to_string(heal));
+    if (guardStamina > 0) add("Guard +" + std::to_string(guardStamina));
+    if (shield > 0) add("Shield +" + std::to_string(shield));
+    const int rollPercent = static_cast<int>(std::lround((1.0f - rollCooldownScale) * 100.0f));
     if (rollPercent != 0) add("Roll CD " + std::string(rollPercent > 0 ? "-" : "+") + std::to_string(std::abs(rollPercent)) + "%");
     return out;
+}
+
+}  // namespace
+
+std::string DescribeUpgrade(const UpgradeDef& def) {
+    return DescribeEffects(def.attackDamage, def.maxHp, def.heal, def.guardStamina, 0, def.rollCooldownScale);
+}
+
+std::string DescribeShopItem(const ShopItemDef& def) {
+    return DescribeEffects(0, def.maxHp, def.heal, def.guardStamina, def.shield, def.rollCooldownScale);
 }
 
 const EnemyDef* GameData::FindEnemy(std::string_view id) const {

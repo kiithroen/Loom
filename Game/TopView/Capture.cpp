@@ -179,7 +179,8 @@ void SceneTelegraph(Recorder& r) {
     }
 }
 
-// 상점 방: 진열대·가격·상인, 바닥 동전과 HUD 골드, 흥정 대사(드러나는 중·다 보임), 선택지, 말을 걸어 연 물건 목록(팔린 칸 숨김)
+// 상점 방: 진열대·가격·상인, 바닥 동전과 HUD 골드, 흥정 대사(드러나는 중·다 보임), 선택지, 말을 걸어 연 물건 목록(팔린 칸 숨김),
+// 위층 상점의 오른 가격
 void SceneShop(Recorder& r) {
     game::World& w = r.World();
     w.SetGodMode(true);
@@ -230,6 +231,22 @@ void SceneShop(Recorder& r) {
     r.Capture("menu");
     r.Step(Attack(false));
     r.Capture("wares (sold hidden)");
+
+    // 위층 상점: 층마다 오른 가격과 1번 진열대 안내
+    for (int floorNumber = 2; floorNumber <= game::kMaxFloors; ++floorNumber) {
+        w.JumpToFloor(floorNumber);
+        w.TeleportToRoom(w.Floor().shopRoom);
+        r.Step({}, 3);
+        w.SetGold(40);
+        for (const game::ShopShelf& s : w.ShopShelves()) {
+            // 가격 글자를 가리지 않게 진열대 오른쪽 옆에 선다
+            if (s.roomIndex == w.CurrentRoomIndex() && s.slot == 1) {
+                w.SetPlayerPosition(static_cast<float>(s.tx) + 1.6f, static_cast<float>(s.ty) + 0.6f);
+            }
+        }
+        r.Step({});
+        r.Capture(TextFormat("%dF shop: shelf 1 prompt", floorNumber));
+    }
 }
 
 // 보스 처치 보상: 계단과 하트 2개, 스킬·무기·체급 받침대 묶음, 체급 받침대 안내, 체급을 집은 뒤 나머지가 사라진 모습

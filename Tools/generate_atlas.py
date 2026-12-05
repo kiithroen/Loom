@@ -1651,6 +1651,32 @@ def draw_breakables(atlas):
         blit(atlas, col, 9, g)
 
 
+def draw_shop_extras(atlas):
+    # Row 8 col 14: 상점 물건 날쌘 깃털(구르기 쿨타임). 진열대 위에 1배로 그린다. c 깃, B 깃 그림자, W 깃대, n 깃촉
+    feather = [
+        "................",
+        "............00..",
+        "..........00cc0.",
+        ".........0cccW0.",
+        "........0cccWB0.",
+        ".......0cccWcB0.",
+        "......0cccWcB0..",
+        ".....0cccWc00...",
+        "....0cccWccB0...",
+        "....0ccWccB0....",
+        "...0ccWcB00.....",
+        "...0cWcB0.......",
+        "...0Wc00........",
+        "..0n0...........",
+        ".0n0............",
+        "................",
+    ]
+    assert len(feather) == CELL and all(len(row) == CELL for row in feather), "feather size"
+    g = make_grid()
+    stamp_lines(g, 0, 0, feather)
+    blit(atlas, 14, 8, g)
+
+
 def main():
     atlas = Image.new("RGBA", (WIDTH, HEIGHT), (0, 0, 0, 0))
     draw_floor_tiles(atlas)
@@ -1671,6 +1697,7 @@ def main():
     draw_upgrades(atlas)
     draw_drops(atlas)
     draw_breakables(atlas)
+    draw_shop_extras(atlas)
 
     out_path = Path(__file__).resolve().parent.parent / "Game" / "TopView" / "Assets" / "atlas.png"
     out_path.parent.mkdir(parents=True, exist_ok=True)
