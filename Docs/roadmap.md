@@ -2,11 +2,7 @@
 
 Loom 스크립트 엔진과 raylib 기반 Pyxel 스타일 레트로 게임(PC·웹·안드로이드) 출시를 목표로 한다([`architecture.md`](architecture.md), [`game.md`](game.md)).
 
-## 3단계: 소스 정리 (다음 작업)
-
-- 큰 소스 파일을 역할별로 나눈다: `Source/Loom/Compiler.cpp`(식·문·스크립트/상태 방출), `Source/Loom/Serializer.cpp`, `Game/World.cpp`(런·층 관리, 받침대·보상, 플레이어 틱), `Game/WorldHost.cpp`(액터·전투·방·대기 바인딩), `Tests/Runner.cpp`(묶음별)
-
-## 4단계: 웹 출시 준비
+## 4단계: 웹 출시 준비 (다음 작업)
 
 - `build-web.bat` 산출물을 브라우저에서 점검한다: 첫 입력 오디오 잠금 해제, 터치 오버레이(`enableTouchOverlay`), 정수 스케일·레터박스, 탭 전환 시 정지
 - 저장 파일 위치를 IndexedDB 로 잡는다(메타 성장 저장의 선행 작업)
