@@ -1,0 +1,686 @@
+{
+  "version": 1,
+  "enums": [],
+  "functions": [
+    {
+      "name": "Abs",
+      "params": ["float"],
+      "variadic": false,
+      "returns": "float",
+      "waits": false,
+      "property": false,
+      "objectMember": false,
+      "formatParam": -1
+    },
+    {
+      "name": "Min",
+      "params": ["float", "float"],
+      "variadic": false,
+      "returns": "float",
+      "waits": false,
+      "property": false,
+      "objectMember": false,
+      "formatParam": -1
+    },
+    {
+      "name": "Max",
+      "params": ["float", "float"],
+      "variadic": false,
+      "returns": "float",
+      "waits": false,
+      "property": false,
+      "objectMember": false,
+      "formatParam": -1
+    },
+    {
+      "name": "Clamp",
+      "params": ["float", "float", "float"],
+      "variadic": false,
+      "returns": "float",
+      "waits": false,
+      "property": false,
+      "objectMember": false,
+      "formatParam": -1
+    },
+    {
+      "name": "Sqrt",
+      "params": ["float"],
+      "variadic": false,
+      "returns": "float",
+      "waits": false,
+      "property": false,
+      "objectMember": false,
+      "formatParam": -1
+    },
+    {
+      "name": "Floor",
+      "params": ["float"],
+      "variadic": false,
+      "returns": "int",
+      "waits": false,
+      "property": false,
+      "objectMember": false,
+      "formatParam": -1
+    },
+    {
+      "name": "Round",
+      "params": ["float"],
+      "variadic": false,
+      "returns": "int",
+      "waits": false,
+      "property": false,
+      "objectMember": false,
+      "formatParam": -1
+    },
+    {
+      "name": "Length",
+      "params": ["vec2"],
+      "variadic": false,
+      "returns": "float",
+      "waits": false,
+      "property": false,
+      "objectMember": false,
+      "formatParam": -1
+    },
+    {
+      "name": "Distance",
+      "params": ["vec2", "vec2"],
+      "variadic": false,
+      "returns": "float",
+      "waits": false,
+      "property": false,
+      "objectMember": false,
+      "formatParam": -1
+    },
+    {
+      "name": "Normalize",
+      "params": ["vec2"],
+      "variadic": false,
+      "returns": "vec2",
+      "waits": false,
+      "property": false,
+      "objectMember": false,
+      "formatParam": -1
+    },
+    {
+      "name": "Dot",
+      "params": ["vec2", "vec2"],
+      "variadic": false,
+      "returns": "float",
+      "waits": false,
+      "property": false,
+      "objectMember": false,
+      "formatParam": -1
+    },
+    {
+      "name": "AbsInt",
+      "params": ["int"],
+      "variadic": false,
+      "returns": "int",
+      "waits": false,
+      "property": false,
+      "objectMember": false,
+      "formatParam": -1
+    },
+    {
+      "name": "MinInt",
+      "params": ["int", "int"],
+      "variadic": false,
+      "returns": "int",
+      "waits": false,
+      "property": false,
+      "objectMember": false,
+      "formatParam": -1
+    },
+    {
+      "name": "MaxInt",
+      "params": ["int", "int"],
+      "variadic": false,
+      "returns": "int",
+      "waits": false,
+      "property": false,
+      "objectMember": false,
+      "formatParam": -1
+    },
+    {
+      "name": "ClampInt",
+      "params": ["int", "int", "int"],
+      "variadic": false,
+      "returns": "int",
+      "waits": false,
+      "property": false,
+      "objectMember": false,
+      "formatParam": -1
+    },
+    {
+      "name": "StrLen",
+      "params": ["string"],
+      "variadic": false,
+      "returns": "int",
+      "waits": false,
+      "property": false,
+      "objectMember": false,
+      "formatParam": -1
+    },
+    {
+      "name": "Substr",
+      "params": ["string", "int", "int"],
+      "variadic": false,
+      "returns": "string",
+      "waits": false,
+      "property": false,
+      "objectMember": false,
+      "formatParam": -1
+    },
+    {
+      "name": "Find",
+      "params": ["string", "string"],
+      "variadic": false,
+      "returns": "int",
+      "waits": false,
+      "property": false,
+      "objectMember": false,
+      "formatParam": -1
+    },
+    {
+      "name": "Contains",
+      "params": ["string", "string"],
+      "variadic": false,
+      "returns": "bool",
+      "waits": false,
+      "property": false,
+      "objectMember": false,
+      "formatParam": -1
+    },
+    {
+      "name": "StartsWith",
+      "params": ["string", "string"],
+      "variadic": false,
+      "returns": "bool",
+      "waits": false,
+      "property": false,
+      "objectMember": false,
+      "formatParam": -1
+    },
+    {
+      "name": "EndsWith",
+      "params": ["string", "string"],
+      "variadic": false,
+      "returns": "bool",
+      "waits": false,
+      "property": false,
+      "objectMember": false,
+      "formatParam": -1
+    },
+    {
+      "name": "ToString",
+      "params": ["any"],
+      "variadic": false,
+      "returns": "string",
+      "waits": false,
+      "property": false,
+      "objectMember": false,
+      "formatParam": -1
+    },
+    {
+      "name": "Lerp",
+      "params": ["float", "float", "float"],
+      "variadic": false,
+      "returns": "float",
+      "waits": false,
+      "property": false,
+      "objectMember": false,
+      "formatParam": -1
+    },
+    {
+      "name": "Length3",
+      "params": ["vec3"],
+      "variadic": false,
+      "returns": "float",
+      "waits": false,
+      "property": false,
+      "objectMember": false,
+      "formatParam": -1
+    },
+    {
+      "name": "Distance3",
+      "params": ["vec3", "vec3"],
+      "variadic": false,
+      "returns": "float",
+      "waits": false,
+      "property": false,
+      "objectMember": false,
+      "formatParam": -1
+    },
+    {
+      "name": "Normalize3",
+      "params": ["vec3"],
+      "variadic": false,
+      "returns": "vec3",
+      "waits": false,
+      "property": false,
+      "objectMember": false,
+      "formatParam": -1
+    },
+    {
+      "name": "Dot3",
+      "params": ["vec3", "vec3"],
+      "variadic": false,
+      "returns": "float",
+      "waits": false,
+      "property": false,
+      "objectMember": false,
+      "formatParam": -1
+    },
+    {
+      "name": "Cross",
+      "params": ["vec3", "vec3"],
+      "variadic": false,
+      "returns": "vec3",
+      "waits": false,
+      "property": false,
+      "objectMember": false,
+      "formatParam": -1
+    },
+    {
+      "name": "Lerp3",
+      "params": ["vec3", "vec3", "float"],
+      "variadic": false,
+      "returns": "vec3",
+      "waits": false,
+      "property": false,
+      "objectMember": false,
+      "formatParam": -1
+    },
+    {
+      "name": "Length4",
+      "params": ["vec4"],
+      "variadic": false,
+      "returns": "float",
+      "waits": false,
+      "property": false,
+      "objectMember": false,
+      "formatParam": -1
+    },
+    {
+      "name": "Dot4",
+      "params": ["vec4", "vec4"],
+      "variadic": false,
+      "returns": "float",
+      "waits": false,
+      "property": false,
+      "objectMember": false,
+      "formatParam": -1
+    },
+    {
+      "name": "Normalize4",
+      "params": ["vec4"],
+      "variadic": false,
+      "returns": "vec4",
+      "waits": false,
+      "property": false,
+      "objectMember": false,
+      "formatParam": -1
+    },
+    {
+      "name": "QuatIdentity",
+      "params": [],
+      "variadic": false,
+      "returns": "quat",
+      "waits": false,
+      "property": false,
+      "objectMember": false,
+      "formatParam": -1
+    },
+    {
+      "name": "QuatFromAxisAngle",
+      "params": ["vec3", "float"],
+      "variadic": false,
+      "returns": "quat",
+      "waits": false,
+      "property": false,
+      "objectMember": false,
+      "formatParam": -1
+    },
+    {
+      "name": "QuatNormalize",
+      "params": ["quat"],
+      "variadic": false,
+      "returns": "quat",
+      "waits": false,
+      "property": false,
+      "objectMember": false,
+      "formatParam": -1
+    },
+    {
+      "name": "QuatConjugate",
+      "params": ["quat"],
+      "variadic": false,
+      "returns": "quat",
+      "waits": false,
+      "property": false,
+      "objectMember": false,
+      "formatParam": -1
+    },
+    {
+      "name": "QuatSlerp",
+      "params": ["quat", "quat", "float"],
+      "variadic": false,
+      "returns": "quat",
+      "waits": false,
+      "property": false,
+      "objectMember": false,
+      "formatParam": -1
+    },
+    {
+      "name": "LerpColor",
+      "params": ["color", "color", "float"],
+      "variadic": false,
+      "returns": "color",
+      "waits": false,
+      "property": false,
+      "objectMember": false,
+      "formatParam": -1
+    },
+    {
+      "name": "Ceil",
+      "params": ["float"],
+      "variadic": false,
+      "returns": "int",
+      "waits": false,
+      "property": false,
+      "objectMember": false,
+      "formatParam": -1
+    },
+    {
+      "name": "Sign",
+      "params": ["float"],
+      "variadic": false,
+      "returns": "float",
+      "waits": false,
+      "property": false,
+      "objectMember": false,
+      "formatParam": -1
+    },
+    {
+      "name": "Pow",
+      "params": ["float", "float"],
+      "variadic": false,
+      "returns": "float",
+      "waits": false,
+      "property": false,
+      "objectMember": false,
+      "formatParam": -1
+    },
+    {
+      "name": "Sin",
+      "params": ["float"],
+      "variadic": false,
+      "returns": "float",
+      "waits": false,
+      "property": false,
+      "objectMember": false,
+      "formatParam": -1
+    },
+    {
+      "name": "Cos",
+      "params": ["float"],
+      "variadic": false,
+      "returns": "float",
+      "waits": false,
+      "property": false,
+      "objectMember": false,
+      "formatParam": -1
+    },
+    {
+      "name": "Tan",
+      "params": ["float"],
+      "variadic": false,
+      "returns": "float",
+      "waits": false,
+      "property": false,
+      "objectMember": false,
+      "formatParam": -1
+    },
+    {
+      "name": "Asin",
+      "params": ["float"],
+      "variadic": false,
+      "returns": "float",
+      "waits": false,
+      "property": false,
+      "objectMember": false,
+      "formatParam": -1
+    },
+    {
+      "name": "Acos",
+      "params": ["float"],
+      "variadic": false,
+      "returns": "float",
+      "waits": false,
+      "property": false,
+      "objectMember": false,
+      "formatParam": -1
+    },
+    {
+      "name": "Atan2",
+      "params": ["float", "float"],
+      "variadic": false,
+      "returns": "float",
+      "waits": false,
+      "property": false,
+      "objectMember": false,
+      "formatParam": -1
+    },
+    {
+      "name": "DegToRad",
+      "params": ["float"],
+      "variadic": false,
+      "returns": "float",
+      "waits": false,
+      "property": false,
+      "objectMember": false,
+      "formatParam": -1
+    },
+    {
+      "name": "RadToDeg",
+      "params": ["float"],
+      "variadic": false,
+      "returns": "float",
+      "waits": false,
+      "property": false,
+      "objectMember": false,
+      "formatParam": -1
+    },
+    {
+      "name": "Clamp01",
+      "params": ["float"],
+      "variadic": false,
+      "returns": "float",
+      "waits": false,
+      "property": false,
+      "objectMember": false,
+      "formatParam": -1
+    },
+    {
+      "name": "InverseLerp",
+      "params": ["float", "float", "float"],
+      "variadic": false,
+      "returns": "float",
+      "waits": false,
+      "property": false,
+      "objectMember": false,
+      "formatParam": -1
+    },
+    {
+      "name": "SmoothStep",
+      "params": ["float", "float", "float"],
+      "variadic": false,
+      "returns": "float",
+      "waits": false,
+      "property": false,
+      "objectMember": false,
+      "formatParam": -1
+    },
+    {
+      "name": "MoveTowards",
+      "params": ["float", "float", "float"],
+      "variadic": false,
+      "returns": "float",
+      "waits": false,
+      "property": false,
+      "objectMember": false,
+      "formatParam": -1
+    },
+    {
+      "name": "Lerp2",
+      "params": ["vec2", "vec2", "float"],
+      "variadic": false,
+      "returns": "vec2",
+      "waits": false,
+      "property": false,
+      "objectMember": false,
+      "formatParam": -1
+    },
+    {
+      "name": "RandomSeed",
+      "params": ["int"],
+      "variadic": false,
+      "returns": null,
+      "waits": false,
+      "property": false,
+      "objectMember": false,
+      "formatParam": -1
+    },
+    {
+      "name": "Random",
+      "params": [],
+      "variadic": false,
+      "returns": "float",
+      "waits": false,
+      "property": false,
+      "objectMember": false,
+      "formatParam": -1
+    },
+    {
+      "name": "RandomRange",
+      "params": ["float", "float"],
+      "variadic": false,
+      "returns": "float",
+      "waits": false,
+      "property": false,
+      "objectMember": false,
+      "formatParam": -1
+    },
+    {
+      "name": "RandomInt",
+      "params": ["int", "int"],
+      "variadic": false,
+      "returns": "int",
+      "waits": false,
+      "property": false,
+      "objectMember": false,
+      "formatParam": -1
+    },
+    {
+      "name": "RandomChance",
+      "params": ["float"],
+      "variadic": false,
+      "returns": "bool",
+      "waits": false,
+      "property": false,
+      "objectMember": false,
+      "formatParam": -1
+    },
+    {
+      "name": "Pos",
+      "params": ["object"],
+      "variadic": false,
+      "returns": "vec2",
+      "waits": false,
+      "property": true,
+      "objectMember": true,
+      "formatParam": -1
+    },
+    {
+      "name": "Facing",
+      "params": ["object"],
+      "variadic": false,
+      "returns": "int",
+      "waits": false,
+      "property": true,
+      "objectMember": true,
+      "formatParam": -1
+    },
+    {
+      "name": "IsGrounded",
+      "params": [],
+      "variadic": false,
+      "returns": "bool",
+      "waits": false,
+      "property": false,
+      "objectMember": false,
+      "formatParam": -1
+    },
+    {
+      "name": "Jump",
+      "params": [],
+      "variadic": false,
+      "returns": null,
+      "waits": false,
+      "property": false,
+      "objectMember": false,
+      "formatParam": -1
+    },
+    {
+      "name": "CutJump",
+      "params": [],
+      "variadic": false,
+      "returns": null,
+      "waits": false,
+      "property": false,
+      "objectMember": false,
+      "formatParam": -1
+    },
+    {
+      "name": "Walk",
+      "params": ["float"],
+      "variadic": false,
+      "returns": null,
+      "waits": false,
+      "property": false,
+      "objectMember": false,
+      "formatParam": -1
+    },
+    {
+      "name": "Turn",
+      "params": [],
+      "variadic": false,
+      "returns": null,
+      "waits": false,
+      "property": false,
+      "objectMember": false,
+      "formatParam": -1
+    },
+    {
+      "name": "BlockedAhead",
+      "params": [],
+      "variadic": false,
+      "returns": "bool",
+      "waits": false,
+      "property": false,
+      "objectMember": false,
+      "formatParam": -1
+    },
+    {
+      "name": "LedgeAhead",
+      "params": [],
+      "variadic": false,
+      "returns": "bool",
+      "waits": false,
+      "property": false,
+      "objectMember": false,
+      "formatParam": -1
+    }
+  ]
+}

@@ -11,4 +11,5 @@ if not exist build\CMakeCache.txt (
 )
 "%CMAKE%" --build build --config Debug || exit /b 1
 build\Debug\loom_game.exe --dump-host Game\host_manifest.json || exit /b 1
+build\Debug\loom_sideview.exe --dump-host Sideview\host_manifest.json || exit /b 1
 build\Debug\loom_tests.exe %*

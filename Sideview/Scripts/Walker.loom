@@ -1,0 +1,21 @@
+// 바닥을 걷다가 벽이나 낭떠러지 앞에서 돌아서는 잡몹
+script Walker
+{
+    const float SPEED = 0.5;
+
+    initial state Patrol
+    {
+        enter
+        {
+            Walk(SPEED);
+        }
+
+        update
+        {
+            if (IsGrounded() && (BlockedAhead() || LedgeAhead()))
+            {
+                Turn();
+            }
+        }
+    }
+}

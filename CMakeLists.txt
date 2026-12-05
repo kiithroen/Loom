@@ -106,6 +106,10 @@ if(LOOM_BUILD_GAME OR LOOM_BUILD_TESTS)
     )
     target_include_directories(loom_game_sim PUBLIC Game)
     target_link_libraries(loom_game_sim PUBLIC game_framework_headers PRIVATE loom_project_options)
+
+    # 횡스크롤 샘플의 헤드리스 시뮬레이션
+    add_library(sideview_sim STATIC Sideview/Room.cpp Sideview/World.cpp Sideview/WorldHost.cpp)
+    target_link_libraries(sideview_sim PUBLIC game_framework_headers PRIVATE loom_project_options)
 endif()
 
 if(LOOM_BUILD_GAME)
@@ -176,6 +180,14 @@ if(LOOM_BUILD_GAME)
         add_executable(loom_capture Tools/Capture.cpp Game/Art.cpp Game/Renderer.cpp)
         target_link_libraries(loom_capture PRIVATE loom_game_sim game_framework loom_project_options)
         target_compile_definitions(loom_capture PRIVATE LOOM_GAME_DIR="${CMAKE_CURRENT_SOURCE_DIR}/Game")
+
+        # 횡스크롤 샘플과 그 캡처 도구. 지금은 데스크톱에서만 빌드한다
+        add_executable(loom_sideview Sideview/Main.cpp Sideview/Renderer.cpp)
+        target_link_libraries(loom_sideview PRIVATE sideview_sim game_framework loom_project_options)
+        target_compile_definitions(loom_sideview PRIVATE LOOM_SIDEVIEW_DIR="${CMAKE_CURRENT_SOURCE_DIR}/Sideview")
+        add_executable(loom_sideview_capture Sideview/Capture.cpp Sideview/Renderer.cpp)
+        target_link_libraries(loom_sideview_capture PRIVATE sideview_sim game_framework loom_project_options)
+        target_compile_definitions(loom_sideview_capture PRIVATE LOOM_SIDEVIEW_DIR="${CMAKE_CURRENT_SOURCE_DIR}/Sideview")
         if(LOOM_ENABLE_DEBUG_UI)
             # 재현 빌드를 위해 커밋을 고정한다. 올릴 때는 SHA 를 바꾸고 디버그 UI 를 빌드해 본다
             FetchContent_Declare(
@@ -215,11 +227,12 @@ endif()
 
 if(LOOM_BUILD_TESTS)
     # 골든 테스트 러너
-    add_executable(loom_tests Tests/Runner.cpp Tests/CoreApiTests.cpp Tests/CoreRuntimeTests.cpp Tests/GameDungeonTests.cpp Tests/GameCombatTests.cpp Tests/GameProgressTests.cpp Tests/GameFeelTests.cpp Tests/FrameworkTests.cpp)
-    target_link_libraries(loom_tests PRIVATE loom_core loom_debug loom_game_sim loom_project_options)
+    add_executable(loom_tests Tests/Runner.cpp Tests/CoreApiTests.cpp Tests/CoreRuntimeTests.cpp Tests/GameDungeonTests.cpp Tests/GameCombatTests.cpp Tests/GameProgressTests.cpp Tests/GameFeelTests.cpp Tests/FrameworkTests.cpp Tests/SideviewTests.cpp)
+    target_link_libraries(loom_tests PRIVATE loom_core loom_debug loom_game_sim sideview_sim loom_project_options)
     target_compile_definitions(loom_tests PRIVATE
         LOOM_TESTS_DIR="${CMAKE_CURRENT_SOURCE_DIR}/Tests"
         LOOM_GAME_DIR="${CMAKE_CURRENT_SOURCE_DIR}/Game"
+        LOOM_SIDEVIEW_DIR="${CMAKE_CURRENT_SOURCE_DIR}/Sideview"
     )
 
     enable_testing()
