@@ -258,7 +258,19 @@
       image-rendering: pixelated;
       cursor: crosshair;
       background: var(--void);
+      max-width: 100%;
+      height: auto;
+      min-width: 0;
     }
+    .room-thumb {
+      width: 32px;
+      height: 32px;
+      flex-shrink: 0;
+      background: var(--void);
+      border: 1px solid var(--slate-mid);
+      image-rendering: pixelated;
+    }
+    .toolbar select { padding: 4px 6px; }
 
     .right-panel {
       background: var(--abyss);
@@ -390,6 +402,8 @@
       font-size: 13px;
       line-height: 1.35;
       letter-spacing: 1px;
+      white-space: pre;
+      overflow-x: auto;
     }
 
     .row {
@@ -444,7 +458,7 @@
     <header class="topbar">
       <div class="brand">
         <span>Loom ASCII 맵 에디터</span>
-        <span class="tag">20×10</span>
+        <span class="tag" id="sizeTag">-</span>
         <span id="currentFileLabel" style="color: var(--gold); font-weight: 600;">-</span>
       </div>
       <div class="top-actions">
@@ -493,6 +507,13 @@
           <button id="toggleBorderLock" class="active" title="외곽 # 테두리 실수 편집 방지">테두리 잠금</button>
         </div>
         <div class="tool-group">
+          <span class="tool-label">방 크기</span>
+          <select id="resizeW" title="가로"></select>
+          <span class="tool-label">×</span>
+          <select id="resizeH" title="세로"></select>
+          <button id="resizeBtn" title="안쪽 내용을 유지하며 방 크기를 바꾼다">적용</button>
+        </div>
+        <div class="tool-group">
           <span class="tool-label">문 미리보기</span>
           <button id="doorN" class="active">북</button>
           <button id="doorS" class="active">남</button>
@@ -522,13 +543,13 @@
       </div>
       <div class="section" style="flex: 1;">
         <div class="row" style="justify-content: space-between;">
-          <span style="font-weight: 600; color: var(--white);">ASCII 텍스트 (20×10)</span>
+          <span id="asciiLabel" style="font-weight: 600; color: var(--white);">ASCII 텍스트</span>
           <div class="row">
             <button id="copyAsciiBtn">복사</button>
             <button id="applyAsciiBtn">적용</button>
           </div>
         </div>
-        <textarea id="asciiInput" spellcheck="false"></textarea>
+        <textarea id="asciiInput" spellcheck="false" wrap="off"></textarea>
         <div style="font-size: 11px; color: var(--slate-hi); line-height: 1.5;">
           좌클릭: 그리기 · 우클릭: 지우개(.) · 숫자 1~8: 타일 선택<br />
           저장 후 게임에서 <b>F5</b> 키를 누르면 즉시 핫 리로드된다.
@@ -538,7 +559,7 @@
 
     <footer class="statusbar">
       <span id="hoverInfo">좌표: (-, -)</span>
-      <span>규격: 20×10 · 아틀라스: Game/TopView/Assets/atlas.png</span>
+      <span id="specInfo">규격: - · 아틀라스: Game/TopView/Assets/atlas.png</span>
     </footer>
   </div>
 
@@ -557,6 +578,24 @@
         </select>
       </label>
       <label style="display: flex; flex-direction: column; gap: 4px;">
+        <span>적용 층</span>
+        <select id="newRoomFloor">
+          <option value="">공용·1층</option>
+          <option value="f2_">2층 전용 (f2_)</option>
+          <option value="f3_">3층 전용 (f3_)</option>
+        </select>
+      </label>
+      <div class="row" style="gap: 10px;">
+        <label style="display: flex; flex-direction: column; gap: 4px; flex: 1;">
+          <span>가로</span>
+          <select id="newRoomW"></select>
+        </label>
+        <label style="display: flex; flex-direction: column; gap: 4px; flex: 1;">
+          <span>세로</span>
+          <select id="newRoomH"></select>
+        </label>
+      </div>
+      <label style="display: flex; flex-direction: column; gap: 4px;">
         <span>파일명 (.txt)</span>
         <input id="newRoomName" type="text" required />
       </label>
@@ -568,15 +607,19 @@
   </dialog>
 
   <script>
-    const W = 20;
-    const H = 10;
     const TILE = 16;
     const SCALE = 3;
-    const DOOR_ENTRIES = [
-      [9, 1], [10, 1], [9, 8], [10, 8],
-      [1, 4], [1, 5], [18, 4], [18, 5],
-    ];
-    const DOOR_ENTRY_SET = new Set(DOOR_ENTRIES.map(([x, y]) => `${x},${y}`));
+    // 크기 범위는 서버(/api/tiles)에서 받는다. 받지 못했을 때만 쓰는 대비 값이다.
+    const FALLBACK_SIZE = { minWidth: 20, maxWidth: 40, minHeight: 10, maxHeight: 20 };
+    let SIZE = null;
+    // 지금 편집 중인 방의 크기. setSize 로만 바꾼다.
+    let W = 0;
+    let H = 0;
+    let DOOR_ENTRIES = [];
+    let DOOR_ENTRY_SET = new Set();
+    // 문 위치(가운데 두 칸)의 시작 좌표. 북·남은 x, 서·동은 y 에 쓴다.
+    let DOOR_X0 = 0;
+    let DOOR_Y0 = 0;
 
     const DEFAULT_CATEGORIES = [
       { id: "terrain", label: "지형" },
@@ -621,13 +664,86 @@
       atlas: null,
       atlasReady: false,
       dialogMode: "new",
+      sizeNote: null,
     };
 
     const canvas = document.getElementById("mapCanvas");
     const ctx = canvas.getContext("2d");
-    canvas.width = W * TILE * SCALE;
-    canvas.height = H * TILE * SCALE;
-    ctx.imageSmoothingEnabled = false;
+
+    function evenValues(min, max) {
+      const out = [];
+      for (let v = min + (min % 2); v <= max; v += 2) out.push(v);
+      return out;
+    }
+
+    function fillSizeSelect(sel, values) {
+      const cur = sel.value;
+      sel.innerHTML = "";
+      for (const v of values) {
+        const o = document.createElement("option");
+        o.value = String(v);
+        o.textContent = String(v);
+        sel.appendChild(o);
+      }
+      if (cur && values.includes(Number(cur))) sel.value = cur;
+    }
+
+    function isValidSize(w, h) {
+      return Boolean(SIZE) && w % 2 === 0 && h % 2 === 0
+        && w >= SIZE.minWidth && w <= SIZE.maxWidth
+        && h >= SIZE.minHeight && h <= SIZE.maxHeight;
+    }
+
+    function clampEven(v, min, max) {
+      let r = Math.min(max, Math.max(min, v));
+      if (r % 2 !== 0) r = r + 1 <= max ? r + 1 : r - 1;
+      return r;
+    }
+
+    function updateSizeLabels() {
+      document.getElementById("sizeTag").textContent = `${W}×${H}`;
+      document.getElementById("asciiLabel").textContent = `ASCII 텍스트 (${W}×${H})`;
+      const rule = SIZE
+        ? ` · 가로 ${SIZE.minWidth}~${SIZE.maxWidth}, 세로 ${SIZE.minHeight}~${SIZE.maxHeight} 짝수`
+        : "";
+      document.getElementById("specInfo").textContent =
+        `규격: ${W}×${H}${rule} · 아틀라스: Game/TopView/Assets/atlas.png`;
+      document.getElementById("resizeW").value = String(W);
+      document.getElementById("resizeH").value = String(H);
+    }
+
+    // 편집 중인 방의 크기를 바꾸고 문 통로 칸과 캔버스 크기를 다시 계산한다.
+    // 문 통로는 C++ ParseRoomTemplate 과 같은 식(가운데 두 칸)이다.
+    function setSize(w, h) {
+      W = w;
+      H = h;
+      const dx0 = W / 2 - 1;
+      const dy0 = H / 2 - 1;
+      DOOR_X0 = dx0;
+      DOOR_Y0 = dy0;
+      DOOR_ENTRIES = [
+        [dx0, 1], [dx0 + 1, 1], [dx0, H - 2], [dx0 + 1, H - 2],
+        [1, dy0], [1, dy0 + 1], [W - 2, dy0], [W - 2, dy0 + 1],
+      ];
+      DOOR_ENTRY_SET = new Set(DOOR_ENTRIES.map(([x, y]) => `${x},${y}`));
+      if (canvas.width !== W * TILE * SCALE || canvas.height !== H * TILE * SCALE) {
+        canvas.width = W * TILE * SCALE;
+        canvas.height = H * TILE * SCALE;
+      }
+      ctx.imageSmoothingEnabled = false;
+      updateSizeLabels();
+    }
+
+    // 문 위치(테두리 위 가운데 두 칸)인지 방향별로 알려 준다. 해당 없으면 null.
+    function doorDirAt(x, y) {
+      const inX = x === DOOR_X0 || x === DOOR_X0 + 1;
+      const inY = y === DOOR_Y0 || y === DOOR_Y0 + 1;
+      if (state.doors.N && y === 0 && inX) return "H";
+      if (state.doors.S && y === H - 1 && inX) return "H";
+      if (state.doors.W && x === 0 && inY) return "V";
+      if (state.doors.E && x === W - 1 && inY) return "V";
+      return null;
+    }
 
     const asciiInput = document.getElementById("asciiInput");
     const roomListEl = document.getElementById("roomList");
@@ -641,12 +757,12 @@
       el._timer = setTimeout(() => el.classList.remove("show"), 2200);
     }
 
-    function emptyGrid() {
+    function emptyGrid(w = W, h = H) {
       const g = [];
-      for (let y = 0; y < H; y++) {
+      for (let y = 0; y < h; y++) {
         const row = [];
-        for (let x = 0; x < W; x++) {
-          row.push(x === 0 || x === W - 1 || y === 0 || y === H - 1 ? "#" : ".");
+        for (let x = 0; x < w; x++) {
+          row.push(x === 0 || x === w - 1 || y === 0 || y === h - 1 ? "#" : ".");
         }
         g.push(row);
       }
@@ -657,14 +773,43 @@
       return grid.map((r) => r.join("")).join("\n") + "\n";
     }
 
+    // 텍스트의 첫 줄 길이와 줄 수로 크기를 정한다. 규칙을 벗어나면 범위 안의 짝수로 보정하고
+    // 보정했다는 안내(state.sizeNote)를 남긴다. 호출한 쪽이 setSize 를 부른다.
     function textToGrid(text) {
       const lines = text.replace(/\r\n/g, "\n").replace(/\r/g, "\n").split("\n");
       while (lines.length && lines[lines.length - 1] === "") lines.pop();
-      const g = emptyGrid();
-      for (let y = 0; y < Math.min(H, lines.length); y++) {
-        for (let x = 0; x < Math.min(W, lines[y].length); x++) {
+      const rawW = lines.length ? lines[0].length : 0;
+      const rawH = lines.length;
+      const w = clampEven(rawW, SIZE.minWidth, SIZE.maxWidth);
+      const h = clampEven(rawH, SIZE.minHeight, SIZE.maxHeight);
+      const ragged = lines.some((l) => l.length !== rawW);
+      state.sizeNote = (rawW !== w || rawH !== h || ragged)
+        ? `크기 규칙에 맞지 않아 ${w}×${h} 로 보정했다(원본 ${rawW}×${rawH}${ragged ? ", 줄 길이 불일치" : ""})`
+        : null;
+      const g = emptyGrid(w, h);
+      for (let y = 0; y < Math.min(h, lines.length); y++) {
+        for (let x = 0; x < Math.min(w, lines[y].length); x++) {
           const ch = lines[y][x];
           g[y][x] = VALID_CHARS.has(ch) ? ch : ".";
+        }
+      }
+      return g;
+    }
+
+    // 격자의 크기에 맞춰 편집 크기를 바꾼다.
+    function adoptGrid(g) {
+      state.grid = g;
+      if (g.length !== H || g[0].length !== W) setSize(g[0].length, g.length);
+    }
+
+    // 안쪽 칸(테두리 제외)을 같은 좌표로 옮기고 새 테두리는 '#', 새 안쪽은 '.' 로 채운다.
+    function resizeGrid(old, nw, nh) {
+      const g = emptyGrid(nw, nh);
+      const oh = old.length;
+      const ow = old[0].length;
+      for (let y = 1; y < Math.min(oh, nh) - 1; y++) {
+        for (let x = 1; x < Math.min(ow, nw) - 1; x++) {
+          g[y][x] = old[y][x];
         }
       }
       return g;
@@ -675,6 +820,7 @@
     }
 
     function pushUndo() {
+      state.sizeNote = null;
       state.undoStack.push(cloneGrid(state.grid));
       if (state.undoStack.length > 100) state.undoStack.shift();
       state.redoStack = [];
@@ -687,7 +833,8 @@
     }
 
     function classifyRoom(name) {
-      const lower = (name || "").toLowerCase();
+      // 층 전용 접두사(f2_, f3_)는 유형 판별에서 뗀다.
+      const lower = (name || "").toLowerCase().replace(/^f[23]_/, "");
       for (const t of ["start", "combat", "treasure", "boss"]) {
         if (lower.startsWith(t)) return t;
       }
@@ -702,8 +849,9 @@
       const unreachable = [];
 
       if (!roomType) {
-        errors.push(`${name}: 알 수 없는 방 템플릿 이름(start/combat/treasure/boss 접두사 필요)`);
+        errors.push(`${name}: 알 수 없는 방 템플릿 이름(start/combat/treasure/boss 접두사 필요, 층 전용은 f2_·f3_ 를 앞에 붙인다)`);
       }
+      if (state.sizeNote) errors.push(state.sizeNote);
 
       let players = 0;
       let pedestals = 0;
@@ -833,7 +981,7 @@
     }
 
     function renderCanvas() {
-      if (!state.grid || state.grid.length !== H) return;
+      if (!H || !state.grid || state.grid.length !== H) return;
       ctx.clearRect(0, 0, canvas.width, canvas.height);
       const cell = TILE * SCALE;
       const unreachableSet = new Set(state.validation.unreachable.map(([x, y]) => `${x},${y}`));
@@ -844,11 +992,7 @@
           const py = y * cell;
           const ch = state.grid[y][x];
 
-          let doorDir = null;
-          if (state.doors.N && y === 0 && (x === 9 || x === 10)) doorDir = "H";
-          if (state.doors.S && y === H - 1 && (x === 9 || x === 10)) doorDir = "H";
-          if (state.doors.W && x === 0 && (y === 4 || y === 5)) doorDir = "V";
-          if (state.doors.E && x === W - 1 && (y === 4 || y === 5)) doorDir = "V";
+          const doorDir = doorDirAt(x, y);
 
           if (state.atlasReady) {
             drawAtlasCell(floorVariant(x, y), 0, px, py);
@@ -1001,7 +1145,8 @@
       const room = state.rooms.find((r) => r.name === name);
       if (!room) return;
       state.currentName = room.name;
-      state.grid = textToGrid(room.text);
+      const g = textToGrid(room.text);
+      adoptGrid(g);
       state.undoStack = [];
       state.redoStack = [];
       updateUndoButtons();
@@ -1010,6 +1155,31 @@
       validateCurrent();
       renderCanvas();
       renderRoomList();
+    }
+
+    function textToRows(text) {
+      const lines = (text || "").replace(/\r\n/g, "\n").split("\n");
+      while (lines.length && lines[lines.length - 1] === "") lines.pop();
+      return lines.map((l) => l.split(""));
+    }
+
+    // 방 전체를 32x32 안에 가로세로 비율을 지켜 가운데 정렬로 그린다.
+    function drawRoomThumb(thumbCanvas, rows) {
+      const tctx = thumbCanvas.getContext("2d");
+      tctx.clearRect(0, 0, 32, 32);
+      const h = rows.length;
+      const w = h ? rows[0].length : 0;
+      if (!w || !h) return;
+      const cs = Math.min(32 / w, 32 / h);
+      const ox = (32 - w * cs) / 2;
+      const oy = (32 - h * cs) / 2;
+      for (let y = 0; y < h; y++) {
+        for (let x = 0; x < w; x++) {
+          const def = state.tileMap.get(rows[y][x]);
+          tctx.fillStyle = def ? def.color : "#26293c";
+          tctx.fillRect(ox + x * cs, oy + y * cs, Math.ceil(cs), Math.ceil(cs));
+        }
+      }
     }
 
     function renderRoomList() {
@@ -1022,11 +1192,18 @@
 
         const left = document.createElement("div");
         left.className = "room-name";
+        const rtype = room.type || classifyRoom(room.name);
         const badge = document.createElement("span");
-        badge.className = `badge badge-${room.type || "combat"}`;
-        badge.textContent = (room.type || "?").slice(0, 4);
+        badge.className = `badge badge-${rtype || "combat"}`;
+        badge.textContent = (rtype || "?").slice(0, 4);
+        const thumb = document.createElement("canvas");
+        thumb.className = "room-thumb";
+        thumb.width = 32;
+        thumb.height = 32;
+        drawRoomThumb(thumb, room.name === state.currentName ? state.grid : textToRows(room.text));
         const label = document.createElement("span");
         label.textContent = room.name + (state.dirty.has(room.name) ? " *" : "");
+        left.appendChild(thumb);
         left.appendChild(badge);
         left.appendChild(label);
 
@@ -1081,16 +1258,23 @@
         state.rooms.sort((a, b) => a.name.localeCompare(b.name));
       }
       renderRoomList();
-      showToast(`저장 완료 (${state.currentName}) — 게임에서 F5로 핫 리로드 가능`);
+      showToast(`저장했다 (${state.currentName}). 게임에서 F5 를 누르면 다시 읽는다`);
     }
 
-    function suggestNextName(type) {
+    // 층 접두사(없음·f2_·f3_)별로 같은 유형의 다음 번호를 고른다.
+    function suggestNextName(type, prefix = "") {
       let maxNum = 0;
       for (const r of state.rooms) {
-        const m = r.name.match(new RegExp(`^${type}_(\\d+)\\.txt$`, "i"));
+        const m = r.name.match(new RegExp(`^${prefix}${type}_(\\d+)\\.txt$`, "i"));
         if (m) maxNum = Math.max(maxNum, parseInt(m[1], 10));
       }
-      return `${type}_${String(maxNum + 1).padStart(2, "0")}.txt`;
+      return `${prefix}${type}_${String(maxNum + 1).padStart(2, "0")}.txt`;
+    }
+
+    function refreshDialogName() {
+      const type = document.getElementById("newRoomType").value;
+      const prefix = document.getElementById("newRoomFloor").value;
+      document.getElementById("newRoomName").value = suggestNextName(type, prefix);
     }
 
     function openRoomDialog(mode) {
@@ -1100,9 +1284,18 @@
       const nameInp = document.getElementById("newRoomName");
       document.getElementById("dialogTitle").textContent = mode === "dup" ? "현재 방 복제" : "새 방 만들기";
       const cur = state.rooms.find((r) => r.name === state.currentName);
-      const initType = mode === "dup" && cur && cur.type ? cur.type : "combat";
+      const initType = mode === "dup" && cur && (cur.type || classifyRoom(cur.name)) ? (cur.type || classifyRoom(cur.name)) : "combat";
       typeSel.value = initType;
-      nameInp.value = suggestNextName(initType);
+      const floorSel = document.getElementById("newRoomFloor");
+      const wSel = document.getElementById("newRoomW");
+      const hSel = document.getElementById("newRoomH");
+      const m = mode === "dup" ? state.currentName.match(/^(f[23]_)/i) : null;
+      floorSel.value = m ? m[1].toLowerCase() : "";
+      // 복제는 현재 격자를 그대로 쓰므로 크기를 고를 수 없다.
+      wSel.value = String(mode === "dup" ? W : SIZE.minWidth);
+      hSel.value = String(mode === "dup" ? H : SIZE.minHeight);
+      wSel.disabled = hSel.disabled = mode === "dup";
+      refreshDialogName();
       dlg.showModal();
     }
 
@@ -1211,17 +1404,24 @@
             state.tileMap = new Map(state.tiles.map((t) => [t.char, t]));
             VALID_CHARS = new Set(state.tiles.map((t) => t.char));
           }
+          if (data.size) SIZE = data.size;
         }
       } catch (_) {
         // 기본값 fallback 사용
       }
+      if (!SIZE) SIZE = FALLBACK_SIZE;
+      const ws = evenValues(SIZE.minWidth, SIZE.maxWidth);
+      const hs = evenValues(SIZE.minHeight, SIZE.maxHeight);
+      for (const id of ["resizeW", "newRoomW"]) fillSizeSelect(document.getElementById(id), ws);
+      for (const id of ["resizeH", "newRoomH"]) fillSizeSelect(document.getElementById(id), hs);
       renderPalette();
     }
 
     function cellFromEvent(ev) {
+      // CSS 로 줄어든 크기와 테두리를 반영해 내용 영역 기준으로 계산한다.
       const rect = canvas.getBoundingClientRect();
-      const x = Math.floor(((ev.clientX - rect.left) / rect.width) * W);
-      const y = Math.floor(((ev.clientY - rect.top) / rect.height) * H);
+      const x = Math.floor(((ev.clientX - rect.left - canvas.clientLeft) / canvas.clientWidth) * W);
+      const y = Math.floor(((ev.clientY - rect.top - canvas.clientTop) / canvas.clientHeight) * H);
       if (x < 0 || x >= W || y < 0 || y >= H) return null;
       return [x, y];
     }
@@ -1342,14 +1542,14 @@
     document.getElementById("undoBtn").onclick = () => {
       if (state.undoStack.length === 0) return;
       state.redoStack.push(cloneGrid(state.grid));
-      state.grid = state.undoStack.pop();
+      adoptGrid(state.undoStack.pop());
       updateUndoButtons();
       applyGridChange(true);
     };
     document.getElementById("redoBtn").onclick = () => {
       if (state.redoStack.length === 0) return;
       state.undoStack.push(cloneGrid(state.grid));
-      state.grid = state.redoStack.pop();
+      adoptGrid(state.redoStack.pop());
       updateUndoButtons();
       applyGridChange(true);
     };
@@ -1369,27 +1569,38 @@
       state.grid = emptyGrid();
       applyGridChange(true);
     };
+    document.getElementById("resizeBtn").onclick = () => {
+      if (!state.currentName) return;
+      const nw = Number(document.getElementById("resizeW").value);
+      const nh = Number(document.getElementById("resizeH").value);
+      if (nw === W && nh === H) return;
+      pushUndo();
+      adoptGrid(resizeGrid(state.grid, nw, nh));
+      applyGridChange(true);
+    };
     document.getElementById("saveBtn").onclick = saveCurrent;
 
     document.getElementById("newRoomBtn").onclick = () => openRoomDialog("new");
     document.getElementById("dupRoomBtn").onclick = () => openRoomDialog("dup");
-    document.getElementById("newRoomType").onchange = (e) => {
-      document.getElementById("newRoomName").value = suggestNextName(e.target.value);
-    };
+    document.getElementById("newRoomType").onchange = refreshDialogName;
+    document.getElementById("newRoomFloor").onchange = refreshDialogName;
 
     document.getElementById("confirmNewRoomBtn").onclick = async () => {
       const name = document.getElementById("newRoomName").value.trim();
       const type = document.getElementById("newRoomType").value;
       if (!name) return;
-      let g = emptyGrid();
+      const nw = Number(document.getElementById("newRoomW").value);
+      const nh = Number(document.getElementById("newRoomH").value);
+      let g;
       if (state.dialogMode === "dup") {
         g = cloneGrid(state.grid);
-      } else if (type === "treasure") {
-        g[4][9] = "P";
-      } else if (type === "boss") {
-        g[3][9] = "B";
-      } else if (type === "start") {
-        g[5][9] = "@";
+      } else {
+        g = emptyGrid(nw, nh);
+        const cx = nw / 2;
+        const cy = nh / 2;
+        if (type === "treasure") g[cy][cx] = "P";
+        else if (type === "boss") g[cy - 2][cx] = "B";
+        else if (type === "start") g[cy][cx] = "@";
       }
       const text = gridToText(g);
       const res = await fetch(`/api/rooms/${encodeURIComponent(name)}`, {
@@ -1426,13 +1637,15 @@
     };
     document.getElementById("applyAsciiBtn").onclick = () => {
       pushUndo();
-      state.grid = textToGrid(asciiInput.value);
+      const g = textToGrid(asciiInput.value);
+      adoptGrid(g);
       applyGridChange(true);
     };
     asciiInput.addEventListener("input", () => {
       const lines = asciiInput.value.replace(/\r\n/g, "\n").split("\n").filter((l, i, arr) => i < arr.length - 1 || l !== "");
-      if (lines.length === H && lines.every((l) => l.length === W)) {
-        state.grid = textToGrid(asciiInput.value);
+      if (lines.length > 0 && isValidSize(lines[0].length, lines.length) && lines.every((l) => l.length === lines[0].length)) {
+        const g = textToGrid(asciiInput.value);
+        adoptGrid(g);
         if (state.currentName) state.dirty.add(state.currentName);
         validateCurrent();
         renderCanvas();

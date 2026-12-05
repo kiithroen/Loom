@@ -17,8 +17,17 @@ from typing import Any
 from urllib.parse import unquote, urlparse
 import webbrowser
 
-ROOM_WIDTH = 20
-ROOM_HEIGHT = 10
+# 방 크기 규칙. Game/TopView/Dungeon.cpp 의 ParseRoomTemplate 과 같다: 가로·세로 모두 짝수, 기본 크기가 최소다
+ROOM_MIN_WIDTH = 20
+ROOM_MAX_WIDTH = 40
+ROOM_MIN_HEIGHT = 10
+ROOM_MAX_HEIGHT = 20
+ROOM_SIZE_RULES = {
+    "minWidth": ROOM_MIN_WIDTH,
+    "maxWidth": ROOM_MAX_WIDTH,
+    "minHeight": ROOM_MIN_HEIGHT,
+    "maxHeight": ROOM_MAX_HEIGHT,
+}
 TILE_CATEGORIES = [
     {"id": "terrain", "label": "지형"},
     {"id": "gimmick", "label": "함정·기믹"},
@@ -29,6 +38,8 @@ TILE_CATALOG = [
     {"char": "#", "name": "벽", "category": "terrain", "key": "2", "color": "#58607e", "atlas": [5, 0], "solid": True, "important": False},
     {"char": "O", "name": "기둥", "category": "terrain", "key": "3", "color": "#848fa8", "atlas": [6, 0], "solid": True, "important": False},
     {"char": "^", "name": "가시", "category": "gimmick", "key": "4", "color": "#d93848", "atlas": [13, 0], "solid": False, "important": False},
+    {"char": "~", "name": "물", "category": "gimmick", "key": "9", "color": "#3a7bd5", "atlas": [7, 10], "solid": False, "important": False},
+    {"char": "*", "name": "용암", "category": "gimmick", "key": "0", "color": "#e8642c", "atlas": [7, 11], "solid": False, "important": False},
     {"char": "@", "name": "시작", "category": "entity", "key": "5", "color": "#7ee8fa", "atlas": [0, 1], "solid": False, "important": True},
     {
         "char": "E",
@@ -67,18 +78,25 @@ TILE_CATALOG = [
 VALID_CHARS = frozenset(t["char"] for t in TILE_CATALOG)
 SOLID_CHARS = frozenset(t["char"] for t in TILE_CATALOG if t.get("solid"))
 IMPORTANT_CHARS = frozenset(t["char"] for t in TILE_CATALOG if t.get("important"))
-DOOR_ENTRY_TILES = (
-    (9, 1),
-    (10, 1),
-    (9, ROOM_HEIGHT - 2),
-    (10, ROOM_HEIGHT - 2),
-    (1, 4),
-    (1, 5),
-    (ROOM_WIDTH - 2, 4),
-    (ROOM_WIDTH - 2, 5),
-)
-DOOR_ENTRY_SET = frozenset(DOOR_ENTRY_TILES)
 ROOM_PREFIXES = ("start", "combat", "treasure", "boss")
+# 유형 접두사 앞에 붙어 그 층 전용 방으로 만드는 층 접두사
+FLOOR_PREFIXES = ("f2_", "f3_")
+
+
+def door_entry_tiles(width: int, height: int) -> tuple[tuple[int, int], ...]:
+    """상/하/좌/우 중앙 2타일 문 바로 안쪽 통로 칸. 게임의 IsDoorEntryTile 과 같다."""
+    dx0, dx1 = width // 2 - 1, width // 2
+    dy0, dy1 = height // 2 - 1, height // 2
+    return (
+        (dx0, 1),
+        (dx1, 1),
+        (dx0, height - 2),
+        (dx1, height - 2),
+        (1, dy0),
+        (1, dy1),
+        (width - 2, dy0),
+        (width - 2, dy1),
+    )
 SAFE_FILENAME_RE = re.compile(r"^[A-Za-z0-9_.-]+$")
 
 
@@ -92,8 +110,12 @@ def is_safe_room_filename(filename: str) -> bool:
 
 
 def classify_room_type(filename: str) -> str | None:
-    """파일명 접두사로 방 유형(start/combat/treasure/boss)을 판별한다."""
+    """파일명 접두사로 방 유형(start/combat/treasure/boss)을 판별한다. 층 접두사(f2_/f3_)는 건너뛴다."""
     lower = Path(filename).name.lower()
+    for floor_prefix in FLOOR_PREFIXES:
+        if lower.startswith(floor_prefix):
+            lower = lower[len(floor_prefix) :]
+            break
     for prefix in ROOM_PREFIXES:
         if lower.startswith(prefix):
             return prefix
@@ -116,35 +138,43 @@ def canonicalize_room_text(text: str) -> str:
 
 
 def validate_room(filename: str, text: str) -> dict[str, Any]:
-    """방 템플릿의 필수 규칙(errors)과 BFS 도달성(warnings, unreachable)을 검사한다."""
+    """방 템플릿의 필수 규칙(errors)과 BFS 도달성(warnings, unreachable)을 검사한다.
+    크기는 첫 줄 길이와 줄 수로 정하고, 크기 규칙을 어기면 칸 검사 없이 돌려준다(width·height 는 None)."""
     errors: list[str] = []
     warnings: list[str] = []
     unreachable: list[list[int]] = []
+    result: dict[str, Any] = {
+        "name": filename,
+        "type": None,
+        "width": None,
+        "height": None,
+        "errors": errors,
+        "warnings": warnings,
+        "unreachable": unreachable,
+    }
 
     if not is_safe_room_filename(filename):
         errors.append(f"{filename}: 올바른 .txt 파일명이 아니다")
-        return {
-            "name": filename,
-            "type": None,
-            "errors": errors,
-            "warnings": warnings,
-            "unreachable": unreachable,
-        }
+        return result
 
     room_type = classify_room_type(filename)
+    result["type"] = room_type
     if room_type is None:
-        errors.append(f"{filename}: 알 수 없는 방 템플릿 이름(start/combat/treasure/boss 접두사 필요)")
+        errors.append(f"{filename}: 알 수 없는 방 템플릿 이름(start/combat/treasure/boss 접두사, 층 전용은 f2_/f3_ 를 앞에)")
 
     lines = normalize_room_lines(text)
-    if len(lines) != ROOM_HEIGHT:
-        errors.append(f"{filename}: 높이는 {ROOM_HEIGHT}줄이어야 한다 (현재 {len(lines)}줄)")
-        return {
-            "name": filename,
-            "type": room_type,
-            "errors": errors,
-            "warnings": warnings,
-            "unreachable": unreachable,
-        }
+    height = len(lines)
+    width = len(lines[0]) if lines else 0
+    if not (ROOM_MIN_HEIGHT <= height <= ROOM_MAX_HEIGHT and height % 2 == 0):
+        errors.append(f"{filename}: 높이는 {ROOM_MIN_HEIGHT}~{ROOM_MAX_HEIGHT} 사이의 짝수여야 한다 (현재 {height}줄)")
+        return result
+    if not (ROOM_MIN_WIDTH <= width <= ROOM_MAX_WIDTH and width % 2 == 0):
+        errors.append(f"{filename}: 가로 길이는 {ROOM_MIN_WIDTH}~{ROOM_MAX_WIDTH} 사이의 짝수여야 한다 (현재 {width}칸)")
+        return result
+    result["width"] = width
+    result["height"] = height
+    door_entries = door_entry_tiles(width, height)
+    door_entry_set = frozenset(door_entries)
 
     player_spawns = 0
     pedestal_count = 0
@@ -152,18 +182,18 @@ def validate_room(filename: str, text: str) -> dict[str, Any]:
     important_tiles: list[tuple[int, int, str]] = []
 
     for ty, line in enumerate(lines):
-        if len(line) != ROOM_WIDTH:
-            errors.append(f"{filename}:{ty + 1}: 가로 길이는 {ROOM_WIDTH}칸이어야 한다 (현재 {len(line)}칸)")
+        if len(line) != width:
+            errors.append(f"{filename}:{ty + 1}: 가로 길이는 {width}칸이어야 한다 (현재 {len(line)}칸)")
             continue
-        is_row_border = ty == 0 or ty == ROOM_HEIGHT - 1
+        is_row_border = ty == 0 or ty == height - 1
         for tx, ch in enumerate(line):
-            is_border = is_row_border or tx == 0 or tx == ROOM_WIDTH - 1
+            is_border = is_row_border or tx == 0 or tx == width - 1
             if is_border and ch != "#":
                 errors.append(f"{filename}:{ty + 1}:{tx + 1}: 외곽 테두리는 '#' 벽이어야 한다")
             if ch not in VALID_CHARS:
                 errors.append(f"{filename}:{ty + 1}:{tx + 1}: 알 수 없는 타일 문자 '{ch}'")
                 continue
-            if (tx, ty) in DOOR_ENTRY_SET and ch in SOLID_CHARS:
+            if (tx, ty) in door_entry_set and ch in SOLID_CHARS:
                 errors.append(f"{filename}:{ty + 1}:{tx + 1}: 문 앞 통로는 비워야 한다")
             if ch == "@":
                 player_spawns += 1
@@ -182,14 +212,14 @@ def validate_room(filename: str, text: str) -> dict[str, Any]:
         errors.append(f"{filename}: 보스 방에는 'B' 스폰 지점이 최소 1개 필요하다")
 
     # 가로 길이가 모두 맞을 때만 BFS 도달성 검사를 수행한다.
-    if all(len(line) == ROOM_WIDTH for line in lines):
+    if all(len(line) == width for line in lines):
         def passable(x: int, y: int) -> bool:
-            if x <= 0 or x >= ROOM_WIDTH - 1 or y <= 0 or y >= ROOM_HEIGHT - 1:
+            if x <= 0 or x >= width - 1 or y <= 0 or y >= height - 1:
                 return False
             ch = lines[y][x]
             return ch in VALID_CHARS and ch not in SOLID_CHARS
 
-        seeds = [(tx, ty) for (tx, ty) in DOOR_ENTRY_TILES if passable(tx, ty)]
+        seeds = [(tx, ty) for (tx, ty) in door_entries if passable(tx, ty)]
         visited: set[tuple[int, int]] = set()
         if seeds:
             queue = deque([seeds[0]])
@@ -202,7 +232,7 @@ def validate_room(filename: str, text: str) -> dict[str, Any]:
                         visited.add((nx, ny))
                         queue.append((nx, ny))
 
-            for tx, ty in DOOR_ENTRY_TILES:
+            for tx, ty in door_entries:
                 if passable(tx, ty) and (tx, ty) not in visited:
                     unreachable.append([tx, ty])
                     warnings.append(f"문 앞 통로 ({tx}, {ty})가 다른 문과 연결되지 않는다")
@@ -212,13 +242,7 @@ def validate_room(filename: str, text: str) -> dict[str, Any]:
                     unreachable.append([tx, ty])
                     warnings.append(f"'{ch}' 타일 ({tx}, {ty})에 문에서 도달할 수 없다")
 
-    return {
-        "name": filename,
-        "type": room_type,
-        "errors": errors,
-        "warnings": warnings,
-        "unreachable": unreachable,
-    }
+    return result
 
 
 def list_rooms(rooms_dir: Path) -> list[dict[str, Any]]:
@@ -231,7 +255,7 @@ def list_rooms(rooms_dir: Path) -> list[dict[str, Any]]:
             continue
         text = path.read_text(encoding="utf-8")
         result = validate_room(path.name, text)
-        result["text"] = canonicalize_room_text(text) if len(normalize_room_lines(text)) == ROOM_HEIGHT else text
+        result["text"] = canonicalize_room_text(text) if result["width"] is not None else text
         rooms.append(result)
     return rooms
 
@@ -301,7 +325,9 @@ class MapEditorHandler(BaseHTTPRequestHandler):
             self._send_json(HTTPStatus.OK, {"rooms": list_rooms(self.rooms_dir)})
             return
         if parsed == "/api/tiles":
-            self._send_json(HTTPStatus.OK, {"categories": TILE_CATEGORIES, "tiles": TILE_CATALOG})
+            self._send_json(
+                HTTPStatus.OK, {"categories": TILE_CATEGORIES, "tiles": TILE_CATALOG, "size": ROOM_SIZE_RULES}
+            )
             return
         self.send_error(HTTPStatus.NOT_FOUND, "Not found")
 

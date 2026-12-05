@@ -32,13 +32,68 @@ VALID_COMBAT = (
 )
 
 
+def make_room(width: int, height: int, cells: dict[tuple[int, int], str] | None = None) -> str:
+    """테두리 '#', 안쪽 '.' 인 방 텍스트를 만들고 cells 의 (x, y) 칸을 덮어쓴다."""
+    rows = []
+    for y in range(height):
+        row = []
+        for x in range(width):
+            border = x == 0 or y == 0 or x == width - 1 or y == height - 1
+            row.append((cells or {}).get((x, y), "#" if border else "."))
+        rows.append("".join(row))
+    return "\n".join(rows) + "\n"
+
+
 class MapEditorValidationTests(unittest.TestCase):
     def test_existing_game_rooms_all_valid(self) -> None:
+        # 게임이 실제로 읽는 방은 모두 에디터 검증도 통과해야 한다(크기·타일·층 접두사 규칙이 게임과 같은지)
         rooms = map_editor.list_rooms(ROOT_DIR / "Game" / "TopView" / "Rooms")
         self.assertGreaterEqual(len(rooms), 10)
         for room in rooms:
-            self.assertEqual(room["errors"], [], msg=f"{room['name']} 오류: {room['errors']}")
-            self.assertEqual(room["warnings"], [], msg=f"{room['name']} 경고: {room['warnings']}")
+            with self.subTest(room=room["name"]):
+                self.assertEqual(room["errors"], [])
+                self.assertEqual(room["warnings"], [])
+
+    def test_variable_size_rules(self) -> None:
+        min_w, max_w = map_editor.ROOM_MIN_WIDTH, map_editor.ROOM_MAX_WIDTH
+        min_h, max_h = map_editor.ROOM_MIN_HEIGHT, map_editor.ROOM_MAX_HEIGHT
+        for w, h in ((min_w, min_h), (max_w, max_h), (min_w + 4, min_h + 2)):
+            with self.subTest(size=(w, h)):
+                res = map_editor.validate_room("combat_99.txt", make_room(w, h))
+                self.assertEqual(res["errors"], [])
+                self.assertEqual((res["width"], res["height"]), (w, h))
+        # 홀수이거나 범위를 벗어나면 크기 오류만 내고 칸 검사는 하지 않는다
+        for w, h in ((min_w + 1, min_h), (min_w, min_h + 1), (max_w + 2, min_h), (min_w, max_h + 2), (min_w - 2, min_h)):
+            with self.subTest(size=(w, h)):
+                res = map_editor.validate_room("combat_99.txt", make_room(w, h))
+                self.assertEqual(len(res["errors"]), 1)
+                self.assertIsNone(res["width"])
+
+    def test_door_entries_follow_room_size(self) -> None:
+        w, h = map_editor.ROOM_MIN_WIDTH + 4, map_editor.ROOM_MIN_HEIGHT + 2
+        entries = map_editor.door_entry_tiles(w, h)
+        # 문 통로는 각 변의 가운데 두 칸 안쪽이다
+        self.assertIn((w // 2 - 1, 1), entries)
+        self.assertIn((w - 2, h // 2), entries)
+        for x, y in entries:
+            with self.subTest(entry=(x, y)):
+                res = map_editor.validate_room("combat_99.txt", make_room(w, h, {(x, y): "O"}))
+                self.assertTrue(any("문 앞 통로" in e for e in res["errors"]))
+        # 기본 크기 방의 문 통로 자리라도 큰 방에서는 막아도 된다
+        base = map_editor.door_entry_tiles(map_editor.ROOM_MIN_WIDTH, map_editor.ROOM_MIN_HEIGHT)
+        moved = [p for p in base if p not in entries]
+        self.assertTrue(moved)
+        res = map_editor.validate_room("combat_99.txt", make_room(w, h, {p: "O" for p in moved}))
+        self.assertEqual(res["errors"], [])
+
+    def test_floor_prefix_and_hazard_tiles(self) -> None:
+        room = make_room(map_editor.ROOM_MIN_WIDTH, map_editor.ROOM_MIN_HEIGHT, {(3, 3): "~", (4, 3): "*"})
+        for name, room_type in (("f2_combat_99.txt", "combat"), ("f3_boss_99.txt", "boss"), ("combat_99.txt", "combat")):
+            with self.subTest(name=name):
+                self.assertEqual(map_editor.classify_room_type(name), room_type)
+        self.assertEqual(map_editor.validate_room("f2_combat_99.txt", room)["errors"], [])
+        self.assertIsNone(map_editor.classify_room_type("f4_combat_99.txt"))
+        self.assertTrue(map_editor.validate_room("f4_combat_99.txt", room)["errors"])
 
     def test_invalid_height_width_border_char_and_entries(self) -> None:
         # 높이 9줄
@@ -147,6 +202,7 @@ class MapEditorHttpTests(unittest.TestCase):
         self.assertTrue(tiles_data["categories"])
         self.assertEqual({t["char"] for t in tiles_data["tiles"]}, set(map_editor.VALID_CHARS))
         self.assertEqual({t["char"] for t in tiles_data["tiles"] if t.get("solid")}, set(map_editor.SOLID_CHARS))
+        self.assertEqual(tiles_data["size"], map_editor.ROOM_SIZE_RULES)
 
         # 마지막 combat 파일 삭제는 차단(400)
         status, _ = self._request("DELETE", "/api/rooms/combat_01.txt")
