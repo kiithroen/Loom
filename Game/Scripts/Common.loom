@@ -13,15 +13,15 @@ bool IsBeyond(float dist, float range)
 // 공격 예고 표시를 ticks 틱 동안 켰다가 끈다. 도중에 끊겨도(경직·패링·사망) defer 가 끈다
 void Telegraph(int ticks)
 {
-    SetTelegraph(TelegraphKind.Normal);
-    defer SetTelegraph(TelegraphKind.None);
+    SetTelegraph(TelegraphKind.Normal, ticks);
+    defer SetTelegraph(TelegraphKind.None, 0);
     wait ticks;
 }
 
 void TelegraphUnparryable(int ticks)
 {
-    SetTelegraph(TelegraphKind.Unparryable);
-    defer SetTelegraph(TelegraphKind.None);
+    SetTelegraph(TelegraphKind.Unparryable, ticks);
+    defer SetTelegraph(TelegraphKind.None, 0);
     wait ticks;
 }
 

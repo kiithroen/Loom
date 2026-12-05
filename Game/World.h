@@ -218,6 +218,9 @@ struct Actor {
     DashState dash;
 
     TelegraphKind telegraph = TelegraphKind::None;
+    // 예고가 켜진 뒤 히트스톱이 아닌 틱 수와 스크립트가 알린 예고 길이(0 이면 모름). 렌더러가 후퇴·스쿼시 진행률로 쓴다
+    int telegraphTicks = 0;
+    int telegraphTotalTicks = 0;
     bool isBoss = false;
     int phase = 1;
 
@@ -276,6 +279,14 @@ struct Player : Actor {
     PlayerMods mods;
 };
 
+// 마지막 MeleeAttack 의 방향·사거리. 판정은 이미 끝났고 렌더러가 attackFlashTicks 동안 런지와 베기 호를 그릴 때만 쓴다
+struct EnemyStrike {
+    float dirX = 0.0f;
+    float dirY = 1.0f;
+    float range = 0.0f;
+    bool unparryable = false;
+};
+
 struct Enemy : Actor {
     Enemy() {
         faction = Faction::Enemy;
@@ -287,6 +298,8 @@ struct Enemy : Actor {
         maxHp = 3;
         damage = 1;
     }
+
+    EnemyStrike strike;
 };
 
 enum class SpikePhase : uint8_t { Retracted = 0, Warning = 1, Active = 2 };

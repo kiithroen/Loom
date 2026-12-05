@@ -52,10 +52,18 @@ public:
     void DrawCellScaled(int col, int row, Rectangle dst, bool flipX = false, Color tint = WHITE) const;
     void DrawCellRotated(int col, int row, float cx, float cy, float angleDeg, Color tint = WHITE) const;
     void DrawBoss(int col, int row, int cx, int cy, bool flipX = false, Color tint = WHITE) const;
+    void DrawBossScaled(int col, int row, Rectangle dst, bool flipX = false, Color tint = WHITE) const;
+
+    // Begin~End 사이에 그린 셀을 알파 모양 그대로 tint 한 색으로 칠한다(피격 섬광 실루엣).
+    // 셰이더를 만들지 못한 환경에서는 아무것도 하지 않아 평소처럼 tint 곱으로 그려진다
+    void BeginSilhouette() const;
+    void EndSilhouette() const;
 
 private:
     Texture2D texture_{};
+    Shader silhouette_{};
     bool loaded_ = false;
+    bool hasSilhouette_ = false;
 };
 
 }  // namespace game

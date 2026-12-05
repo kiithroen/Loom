@@ -344,8 +344,10 @@ void DrawPlayerSprite(const game::SpriteAtlas& atlas, int px, int py, const game
     atlas.DrawCell(14, 1, px - 8, py - 8, false, Color{255, 255, 255, 110});
 
     Color tint = WHITE;
+    // 맞은 직후 앞 절반은 흰 실루엣, 남은 절반은 붉게 물든다
+    const bool hurtSilhouette = player.hurtFlashTicks > game::kHurtFlashTicks / 2;
     if (player.hurtFlashTicks > 0) {
-        tint = game::palette::kRed;
+        tint = hurtSilhouette ? game::palette::kWhite : game::palette::kRed;
     } else if (player.IsRollInvuln()) {
         tint = Color{game::palette::kCyanMagic.r, game::palette::kCyanMagic.g, game::palette::kCyanMagic.b, 175};
         int trailX = px - static_cast<int>(std::lround(player.roll.dirX * 5.0f));
@@ -395,7 +397,13 @@ void DrawPlayerSprite(const game::SpriteAtlas& atlas, int px, int py, const game
         frameOffset = 1;
     }
 
+    if (hurtSilhouette) {
+        atlas.BeginSilhouette();
+    }
     atlas.DrawCell(dirBase + frameOffset, 1, px - 8, py - 8, flipX, tint);
+    if (hurtSilhouette) {
+        atlas.EndSilhouette();
+    }
 
     if (player.guard.parryTicks > 0 || player.guard.active) {
         Color shieldCol = player.guard.parryTicks > 0
@@ -426,14 +434,107 @@ void DrawPlayerSprite(const game::SpriteAtlas& atlas, int px, int py, const game
     }
 }
 
+// 적 예고·공격 연출 값(그림 전용, 판정과 무관)
+constexpr float kTelegraphBackoffPx = 2.5f;
+constexpr float kTelegraphSquash = 0.15f;
+constexpr int kTelegraphJitterTicks = 8;
+constexpr float kTelegraphRingShrinkTiles = 0.6f;
+constexpr float kStrikeLungePx = 4.0f;
+constexpr int kStrikeArcTicks = 6;
+constexpr float kStrikeArcHalfDeg = 55.0f;
+
+// 몸 스프라이트 한 장에 입히는 연출 자세. dx·dy 는 화면 픽셀 오프셋이고 배율은 발밑(아래 끝)을 고정한 채 늘인다
+struct SpritePose {
+    float dx = 0.0f;
+    float dy = 0.0f;
+    float scaleX = 1.0f;
+    float scaleY = 1.0f;
+};
+
+// 예고 진행률(0~1). 스크립트가 길이를 알리지 않았으면 다 찬 것으로 본다
+float TelegraphProgress(const game::Enemy& enemy) {
+    if (enemy.telegraphTotalTicks <= 0) {
+        return 1.0f;
+    }
+    return std::clamp(static_cast<float>(enemy.telegraphTicks) / static_cast<float>(enemy.telegraphTotalTicks), 0.0f, 1.0f);
+}
+
+// 예고 중에는 진행률만큼 플레이어 반대쪽으로 물러나며 납작해지고 끝 몇 틱은 좌우로 떤다.
+// MeleeAttack 직후에는 친 방향으로 튀어 나갔다가 attackFlashTicks 가 줄며 제자리로 돌아온다
+SpritePose EnemyPose(const game::Enemy& enemy, const game::Player& player) {
+    SpritePose pose;
+    if (enemy.dead) {
+        return pose;
+    }
+    if (enemy.telegraph != game::TelegraphKind::None) {
+        const float t = TelegraphProgress(enemy);
+        const float toX = player.x - enemy.x;
+        const float toY = player.y - enemy.y;
+        const float len = std::sqrt(toX * toX + toY * toY);
+        if (len > 1e-4f) {
+            pose.dx = -toX / len * kTelegraphBackoffPx * t;
+            pose.dy = -toY / len * kTelegraphBackoffPx * t;
+        }
+        pose.scaleX = 1.0f + kTelegraphSquash * t;
+        pose.scaleY = 1.0f - kTelegraphSquash * t;
+        const int remaining = enemy.telegraphTotalTicks - enemy.telegraphTicks;
+        if (enemy.telegraphTotalTicks > 0 && remaining <= kTelegraphJitterTicks) {
+            pose.dx += (enemy.telegraphTicks % 2 == 0) ? 1.0f : -1.0f;
+        }
+    } else if (enemy.attackFlashTicks > 0) {
+        const float k = static_cast<float>(enemy.attackFlashTicks) / static_cast<float>(game::kEnemyAttackFlashTicks);
+        pose.dx = enemy.strike.dirX * kStrikeLungePx * k;
+        pose.dy = enemy.strike.dirY * kStrikeLungePx * k;
+    }
+    return pose;
+}
+
+// size x size 픽셀 스프라이트가 (cx, cy) 를 중심으로 그려질 자리에 자세를 입힌 목적 사각형. 픽셀 격자에 맞춰 반올림한다
+Rectangle PosedRect(int cx, int cy, float size, const SpritePose& pose) {
+    const float w = std::round(size * pose.scaleX);
+    const float h = std::round(size * pose.scaleY);
+    const float left = std::round(static_cast<float>(cx) + pose.dx - w * 0.5f);
+    const float top = std::round(static_cast<float>(cy) + pose.dy + size * 0.5f - h);
+    return {left, top, w, h};
+}
+
+// 마지막 MeleeAttack 의 방향으로 사거리 끝에 짧은 초승달을 그린다. 패링 불가 공격은 붉다
+void DrawStrikeArc(const game::Enemy& enemy, int px, int py) {
+    const int age = game::kEnemyAttackFlashTicks - enemy.attackFlashTicks;
+    if (enemy.dead || enemy.attackFlashTicks <= 0 || age >= kStrikeArcTicks || enemy.strike.range <= 0.0f) {
+        return;
+    }
+    const float fade = 1.0f - static_cast<float>(age) / static_cast<float>(kStrikeArcTicks);
+    Color c = enemy.strike.unparryable ? game::palette::kRed : game::palette::kWhite;
+    c.a = static_cast<unsigned char>(70.0f + 170.0f * fade);
+    const float outer = enemy.strike.range * kTileSize;
+    const float inner = std::max(outer * 0.5f, outer - (2.0f + 4.0f * fade));
+    const float angle = std::atan2(enemy.strike.dirY, enemy.strike.dirX) * RAD2DEG;
+    DrawRing({static_cast<float>(px), static_cast<float>(py)}, inner, outer, angle - kStrikeArcHalfDeg,
+             angle + kStrikeArcHalfDeg, 14, c);
+}
+
 void DrawEnemySprite(const game::SpriteAtlas& atlas, const game::Enemy& enemy, const game::EnemyDef* def,
                      std::string_view state, const game::Player& player, int64_t tick, int originX, int originY) {
     int px = originX + static_cast<int>(std::lround(enemy.x * kTileSize));
     int py = originY + static_cast<int>(std::lround(enemy.y * kTileSize));
+    const SpritePose pose = EnemyPose(enemy, player);
+    // 피격 섬광은 몸 스프라이트만 흰 실루엣으로 칠한다(그림자·체력 막대 제외)
+    const bool hurtSilhouette = enemy.hurtFlashTicks > 0 && !enemy.dead;
+    auto drawBody = [&](auto&& draw) {
+        if (hurtSilhouette) {
+            atlas.BeginSilhouette();
+        }
+        draw();
+        if (hurtSilhouette) {
+            atlas.EndSilhouette();
+        }
+    };
 
     if (enemy.telegraph != game::TelegraphKind::None && !enemy.dead) {
         Color tCol = (enemy.telegraph == game::TelegraphKind::Unparryable) ? game::palette::kRed : game::palette::kGold;
-        DrawCircleLines(px, py, (enemy.radius + 0.35f) * kTileSize, tCol);
+        const float shrink = kTelegraphRingShrinkTiles * (1.0f - TelegraphProgress(enemy));
+        DrawCircleLines(px, py, (enemy.radius + 0.35f + shrink) * kTileSize, tCol);
         if (enemy.telegraph == game::TelegraphKind::Unparryable) {
             DrawText("!", px - 2, py - static_cast<int>(enemy.radius * kTileSize) - 16, 10, game::palette::kRed);
         }
@@ -483,7 +584,7 @@ void DrawEnemySprite(const game::SpriteAtlas& atlas, const game::Enemy& enemy, c
                 col = phaseBase;
             }
         }
-        atlas.DrawBoss(col, 5, px, py - 2, flipX, tint);
+        drawBody([&] { atlas.DrawBossScaled(col, 5, PosedRect(px, py - 2, 32.0f, pose), flipX, tint); });
     } else {
         if (deepBoss) {
             atlas.DrawCellScaled(14, 1, {static_cast<float>(px - 12), static_cast<float>(py + 4), 24.0f, 12.0f}, false,
@@ -556,15 +657,17 @@ void DrawEnemySprite(const game::SpriteAtlas& atlas, const game::Enemy& enemy, c
         } else if (style == game::EnemySpriteStyle::MireHydra || style == game::EnemySpriteStyle::AbyssalLord) {
             int baseCol = (style == game::EnemySpriteStyle::AbyssalLord) ? 8 : 0;
             int frame = (enemy.phase >= 2 ? 2 : 0) + (((tick / 15) % 2 == 1) ? 1 : 0);
-            atlas.DrawBoss(baseCol + frame * 2, 14, px, py, flipX, tint);
+            drawBody([&] { atlas.DrawBossScaled(baseCol + frame * 2, 14, PosedRect(px, py, 32.0f, pose), flipX, tint); });
         } else {
-            DrawCircle(px, py, enemy.radius * kTileSize, EnemyColor(enemy, state));
+            DrawCircle(px + static_cast<int>(std::lround(pose.dx)), py + static_cast<int>(std::lround(pose.dy)),
+                       enemy.radius * kTileSize, EnemyColor(enemy, state));
         }
 
         if (style != game::EnemySpriteStyle::Generic && style != game::EnemySpriteStyle::MireHydra && style != game::EnemySpriteStyle::AbyssalLord) {
-            atlas.DrawCell(col, row, px - 8, py - 8, flipX, tint);
+            drawBody([&] { atlas.DrawCellScaled(col, row, PosedRect(px, py, 16.0f, pose), flipX, tint); });
         }
     }
+    DrawStrikeArc(enemy, px, py);
 
     int barW = 14;
     int barH = 2;

@@ -75,6 +75,7 @@ Loom과 `loom_runtime` + `game_framework` 위에서 만드는 고전 판타지 �
 - **층 이동**: 계단과 디버그 층 점프는 같은 경로로 새 층을 만든다. 플레이어 가드·구르기·공격 연출·런지·넉백·가드 브레이크와 입력 버퍼를 비우고 런 상태를 `Playing` 으로 둔다
 - **히트스톱**: 근접 명중·패링 성공·플레이어 피격 시 `hitstopTicks_` 동안 이동·타이머·투사체·`ScriptRuntime::Tick` 을 정지하고(공격·가드 입력 에지는 버퍼에 보관), 틱 종료 후 이어서 진행한다
 - **화면 흔들림·파티클** (`WorldFx.cpp`): 연출 전용 상태라 판정에 쓰지 않는다. 사건별 묶음(`FxEnemyHit`·`FxGuard`·`FxParry`·`FxWallSlam`·`FxPillarCrash`·`FxRollDust`·`FxClank`·`FxSpin`)이 파티클과 흔들림을 함께 건다. 흔들림은 약(평타 명중)·중(플레이어 피격·가드)·강(패링·벽꿍·기둥 파괴·회전 베기) 세 단계(`kShake*`)이고, 더 센 흔들림만 덮어쓰며 히트스톱 중에도 줄어든다. 파티클은 `kMaxParticles` 칸 고정 풀을 돌려 쓰고 히트스톱 동안 멈춘다. 연출 난수는 게임 난수와 따로 둬 판정 결과를 바꾸지 않는다. 렌더러는 흔들림 오프셋을 방 영역에만 더한다
+- **피격 섬광·적 예고 연출** (`Renderer.cpp`·`Art.cpp`): 피격 섬광은 아틀라스의 실루엣 셰이더(텍스처 알파만 쓰고 색은 tint 로 채움)로 몸 스프라이트를 흰색 한 색으로 칠한다. 적은 `hurtFlashTicks` 내내, 플레이어는 앞 절반만 흰색이고 남은 절반은 붉게 물든다. 셰이더를 만들지 못한 환경에서는 tint 곱으로 그린다. 적 예고는 `telegraphTicks / telegraphTotalTicks` 진행률만큼 플레이어 반대쪽으로 물러나며 발밑을 고정한 채 납작해지고, 예고 링이 줄어들며, 끝 몇 틱은 좌우로 떤다. `MeleeAttack` 직후에는 `strike` 방향으로 튀어 나갔다가 `attackFlashTicks` 가 줄며 돌아오고, 사거리 끝에 짧은 베기 호(패링 불가는 붉은색)를 그린다. 모두 그림만 옮기며 판정 위치는 그대로다
 
 ### 방 템플릿 (`Game/Rooms/*.txt`)
 
@@ -106,8 +107,8 @@ Loom과 `loom_runtime` + `game_framework` 위에서 만드는 고전 판타지 �
 | `WaitDash(dir, speed, ticks, damage, unparryable)` | 멈추는 함수 | 지정 방향으로 돌진하며 플레이어 접촉 시 가드·패링·피격 판정을 수행한다. 보스가 기둥에 부딪히면 기둥을 파괴하고 `PillarCrash` 를 보낸다 |
 | `StopMove()` | 함수 | 이동 목표와 속도를 지운다 |
 | `TelegraphKind` | 호스트 `enum` | 공격 예고 종류(`None`, `Normal`, `Unparryable`) |
-| `SetTelegraph(kind)` | 함수 | 공격 예고 표시(`TelegraphKind`)를 설정한다 |
-| `MeleeAttack(range, damage, unparryable)` | 함수 | 사거리 안에 플레이어가 있으면 가드·패링·피격 판정을 수행한다 |
+| `SetTelegraph(kind, ticks)` | 함수 | 공격 예고 표시(`TelegraphKind`)와 예고 길이(틱, 모르면 0)를 설정한다. 종류가 바뀔 때 진행 틱을 0 으로 되돌린다 |
+| `MeleeAttack(range, damage, unparryable)` | 함수 | 사거리 안에 플레이어가 있으면 가드·패링·피격 판정을 수행한다. 연출용으로 플레이어 쪽 방향·사거리·패링 가능 여부를 `strike` 에 남긴다 |
 | `FireProjectile(dir, speed, damage)` | 함수 | 적 위치에서 `dir` 방향으로 적 투사체를 발사한다 |
 | `SetDead()` | 함수 | 적을 사망 상태로 표시한다 |
 | `SpikeState` | 호스트 `enum` | 가시 함정 단계(`Retracted`, `Warning`, `Active`). C++ `SpikePhase` 와 단일 원본으로 동기화한다 |

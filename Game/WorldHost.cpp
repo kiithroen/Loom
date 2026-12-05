@@ -182,7 +182,8 @@ void World::RegisterHost() {
         {"Unparryable", TelegraphKind::Unparryable},
     });
 
-    host.Bind("SetTelegraph", [this](loom::HostSelf self, int64_t kind) {
+    // ticks 는 예고 길이다. 종류가 바뀔 때만 진행 틱을 0 으로 되돌린다
+    host.Bind("SetTelegraph", [this](loom::HostSelf self, int64_t kind, int64_t ticks) {
         if (Enemy* enemy = FindEnemyByInstance(self.id)) {
             TelegraphKind next = TelegraphKind::None;
             if (kind == static_cast<int64_t>(TelegraphKind::Normal)) {
@@ -196,6 +197,8 @@ void World::RegisterHost() {
                 } else if (next == TelegraphKind::Unparryable) {
                     EmitSfx(SfxId::TelegraphUnparryable);
                 }
+                enemy->telegraphTicks = 0;
+                enemy->telegraphTotalTicks = static_cast<int>(std::max<int64_t>(0, ticks));
             }
             enemy->telegraph = next;
         }
@@ -207,6 +210,13 @@ void World::RegisterHost() {
             return;
         }
         enemy->attackFlashTicks = kEnemyAttackFlashTicks;
+        const float toX = player_.x - enemy->x;
+        const float toY = player_.y - enemy->y;
+        const float toLen = std::sqrt(toX * toX + toY * toY);
+        enemy->strike.dirX = toLen > 1e-4f ? toX / toLen : 0.0f;
+        enemy->strike.dirY = toLen > 1e-4f ? toY / toLen : 1.0f;
+        enemy->strike.range = static_cast<float>(range);
+        enemy->strike.unparryable = unparryable;
         if (Distance(enemy->x, enemy->y, player_.x, player_.y) <= static_cast<float>(range)) {
             float shieldDirX = enemy->x - player_.x;
             float shieldDirY = enemy->y - player_.y;

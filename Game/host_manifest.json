@@ -775,7 +775,7 @@
     },
     {
       "name": "SetTelegraph",
-      "params": ["int"],
+      "params": ["int", "int"],
       "variadic": false,
       "returns": null,
       "waits": false,

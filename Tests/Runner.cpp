@@ -3154,10 +3154,10 @@ static bool TestGameGuardBreakAndCounter(std::string& reason) {
 script Enemy {
     initial state Strike {
         enter {
-            SetTelegraph(TelegraphKind.Unparryable);
+            SetTelegraph(TelegraphKind.Unparryable, 4);
             wait 4;
             MeleeAttack(2.0, 2, true);
-            SetTelegraph(TelegraphKind.None);
+            SetTelegraph(TelegraphKind.None, 0);
         }
     }
 }

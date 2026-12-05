@@ -399,6 +399,69 @@ bool TestFeelCornerNudge(std::string& reason) {
     return true;
 }
 
+// 적 예고 진행 틱이 스크립트가 알린 예고 길이까지 한 틱씩 차고, 이어지는 MeleeAttack 이
+// 런지·베기 호용 방향(플레이어 쪽 단위 벡터)·사거리·패링 가능 여부를 남긴다
+bool TestFeelTelegraph(std::string& reason) {
+    game::World world;
+    if (!LoadGameWorld(world, reason)) {
+        return false;
+    }
+    world.SetGodMode(true);
+    world.Step({-1.0f, 0.0f});
+    world.SetPlayerPosition(9.0f, 5.0f);
+    const int idx = world.SpawnEnemyById("SkeletonKnight", 10.4f, 5.0f);
+    if (idx < 0) {
+        reason = "해골 기사를 소환하지 못했다";
+        return false;
+    }
+    auto enemy = [&]() -> const game::Enemy& { return world.EnemyState(static_cast<size_t>(idx)); };
+    for (int i = 0; i < 10 * game::kTickRate && enemy().telegraph == game::TelegraphKind::None; ++i) {
+        world.Step({});
+    }
+    if (enemy().telegraph == game::TelegraphKind::None) {
+        reason = "해골 기사가 공격 예고를 켜지 않았다";
+        return false;
+    }
+    const bool unparryable = enemy().telegraph == game::TelegraphKind::Unparryable;
+    const int total = enemy().telegraphTotalTicks;
+    if (total <= 0) {
+        reason = "스크립트가 예고 길이를 알리지 않았다";
+        return false;
+    }
+    if (enemy().telegraphTicks != 0) {
+        reason = "예고를 켠 틱의 진행 틱이 0 이 아니다";
+        return false;
+    }
+    int elapsed = 0;
+    while (enemy().telegraph != game::TelegraphKind::None && elapsed <= total) {
+        world.Step({});
+        elapsed++;
+        if (enemy().telegraph != game::TelegraphKind::None && enemy().telegraphTicks != elapsed) {
+            reason = "예고 진행 틱이 한 틱에 하나씩 늘지 않았다";
+            return false;
+        }
+    }
+    if (elapsed != total) {
+        reason = "예고가 알린 길이(" + std::to_string(total) + ")가 아니라 " + std::to_string(elapsed) + " 틱 만에 끝났다";
+        return false;
+    }
+    const game::Enemy& e = enemy();
+    if (e.attackFlashTicks != game::kEnemyAttackFlashTicks) {
+        reason = "예고가 끝난 틱에 MeleeAttack 이 나가지 않았다";
+        return false;
+    }
+    const float dirLen = std::sqrt(e.strike.dirX * e.strike.dirX + e.strike.dirY * e.strike.dirY);
+    if (std::abs(dirLen - 1.0f) > 1e-3f || e.strike.dirX > -0.9f) {
+        reason = "공격 방향이 서쪽의 플레이어를 가리키는 단위 벡터가 아니다";
+        return false;
+    }
+    if (e.strike.range <= 0.0f || e.strike.unparryable != unparryable) {
+        reason = "공격 사거리·패링 가능 여부가 기록되지 않았다";
+        return false;
+    }
+    return true;
+}
+
 struct FeelTest {
     const char* name;
     bool (*fn)(std::string&);
@@ -409,6 +472,7 @@ const FeelTest kFeelTests[] = {
     {"Game/feel_sweep", TestFeelSweep},
     {"Game/feel_charge_spin", TestFeelChargeSpin},
     {"Game/feel_corner_nudge", TestFeelCornerNudge},
+    {"Game/feel_telegraph", TestFeelTelegraph},
 };
 
 }  // namespace

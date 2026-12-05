@@ -183,16 +183,31 @@ void SceneParry(Recorder& r) {
     r.Capture("parry t7");
 }
 
-// 해골 기사의 예고(후퇴·스쿼시·떨림)와 공격 런지·베기 호를 본다
+// 해골 기사의 예고(시작·중간·끝 떨림)와 공격 런지·베기 호, 맞은 플레이어의 흰 실루엣을 본다
 void SceneTelegraph(Recorder& r) {
     FaceEastAtCenter(r);
+    r.World().SetGodMode(false);
     r.World().SpawnEnemyById("SkeletonKnight", 10.4f, 5.0f);
-    for (int i = 0; i < 90; i += 6) {
-        r.Step({}, 6);
+    std::string last;
+    int captured = 0;
+    for (int i = 0; i < 300 && captured < 9; ++i) {
+        r.Step({});
         const game::Enemy& e = r.World().EnemyState(0);
-        if (e.telegraph != game::TelegraphKind::None || e.attackFlashTicks > 0) {
-            r.Capture("t" + std::to_string(i + 6) + " " + std::string(r.World().EnemyStateName(0)));
+        const int remaining = e.telegraphTotalTicks - e.telegraphTicks;
+        const int age = game::kEnemyAttackFlashTicks - e.attackFlashTicks;
+        std::string label;
+        if (e.telegraph != game::TelegraphKind::None &&
+            (e.telegraphTicks == 1 || e.telegraphTicks == e.telegraphTotalTicks / 2 || remaining == 4 || remaining == 3)) {
+            label = "tele " + std::to_string(e.telegraphTicks) + "/" + std::to_string(e.telegraphTotalTicks);
+        } else if (e.telegraph == game::TelegraphKind::None && e.attackFlashTicks > 0 && (age == 0 || age == 2 || age == 5)) {
+            label = "strike +" + std::to_string(age) + (e.strike.unparryable ? " unparryable" : "");
         }
+        // 히트스톱 동안은 같은 화면이 이어지므로 한 번만 담는다
+        if (!label.empty() && label != last) {
+            r.Capture(label);
+            captured++;
+        }
+        last = label;
     }
 }
 

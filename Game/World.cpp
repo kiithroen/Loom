@@ -1329,6 +1329,7 @@ void World::Step(const Input& input) {
     for (Enemy& enemy : enemies_) {
         if (enemy.hurtFlashTicks > 0) enemy.hurtFlashTicks--;
         if (enemy.attackFlashTicks > 0) enemy.attackFlashTicks--;
+        if (enemy.telegraph != TelegraphKind::None) enemy.telegraphTicks++;
         if (enemy.stunTicks > 0) enemy.stunTicks--;
         if (enemy.spikeInvulnTicks > 0) enemy.spikeInvulnTicks--;
     }

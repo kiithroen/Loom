@@ -7,6 +7,34 @@
 
 namespace game {
 
+namespace {
+
+// raylib 기본 정점 셰이더와 짝을 이루는 조각 셰이더. 텍스처의 알파만 쓰고 색은 정점 색(tint)으로 채운다.
+// 데스크톱은 GL 3.3, 웹·안드로이드는 GLES2 가 raylib 기본이다
+#if defined(__ANDROID__) || defined(__EMSCRIPTEN__)
+constexpr const char* kSilhouetteFs = R"(#version 100
+precision mediump float;
+varying vec2 fragTexCoord;
+varying vec4 fragColor;
+uniform sampler2D texture0;
+void main() {
+    gl_FragColor = vec4(fragColor.rgb, texture2D(texture0, fragTexCoord).a * fragColor.a);
+}
+)";
+#else
+constexpr const char* kSilhouetteFs = R"(#version 330
+in vec2 fragTexCoord;
+in vec4 fragColor;
+uniform sampler2D texture0;
+out vec4 finalColor;
+void main() {
+    finalColor = vec4(fragColor.rgb, texture(texture0, fragTexCoord).a * fragColor.a);
+}
+)";
+#endif
+
+}  // namespace
+
 SpriteAtlas::~SpriteAtlas() { Unload(); }
 
 // 플랫폼마다 에셋 경로 규칙이 달라(안드로이드 번들, 웹 가상 FS, 데스크톱 DesktopGameDir) 바이트로 읽은 뒤 디코딩한다.
@@ -45,14 +73,34 @@ bool SpriteAtlas::Load(std::string& error) {
 
     SetTextureFilter(texture_, TEXTURE_FILTER_POINT);
     loaded_ = true;
+
+    silhouette_ = LoadShaderFromMemory(nullptr, kSilhouetteFs);
+    hasSilhouette_ = IsShaderValid(silhouette_);
     return true;
 }
 
 void SpriteAtlas::Unload() {
+    if (hasSilhouette_) {
+        UnloadShader(silhouette_);
+        silhouette_ = {};
+        hasSilhouette_ = false;
+    }
     if (loaded_) {
         UnloadTexture(texture_);
         texture_ = {};
         loaded_ = false;
+    }
+}
+
+void SpriteAtlas::BeginSilhouette() const {
+    if (hasSilhouette_) {
+        BeginShaderMode(silhouette_);
+    }
+}
+
+void SpriteAtlas::EndSilhouette() const {
+    if (hasSilhouette_) {
+        EndShaderMode();
     }
 }
 
@@ -123,6 +171,21 @@ void SpriteAtlas::DrawBoss(int col, int row, int cx, int cy, bool flipX, Color t
         static_cast<float>(cy - kBossSize / 2),
         static_cast<float>(kBossSize),
         static_cast<float>(kBossSize),
+    };
+    DrawTexturePro(texture_, src, dst, {0.0f, 0.0f}, 0.0f, tint);
+}
+
+// 2x2 셀 보스를 임의의 목적 사각형 크기로 늘려 그린다(예고 스쿼시용)
+void SpriteAtlas::DrawBossScaled(int col, int row, Rectangle dst, bool flipX, Color tint) const {
+    if (!loaded_) {
+        return;
+    }
+    constexpr float kBossSize = static_cast<float>(kAtlasCellSize * 2);
+    Rectangle src = {
+        static_cast<float>(col * kAtlasCellSize),
+        static_cast<float>(row * kAtlasCellSize),
+        flipX ? -kBossSize : kBossSize,
+        kBossSize,
     };
     DrawTexturePro(texture_, src, dst, {0.0f, 0.0f}, 0.0f, tint);
 }
