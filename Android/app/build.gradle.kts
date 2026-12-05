@@ -27,6 +27,7 @@ fun registerSyncAssetTask(taskName: String, sourcePath: String, targetSubdir: St
 val syncLoomScripts = registerSyncAssetTask("syncLoomScripts", "../../Game/Scripts", "Scripts", "loom")
 val syncLoomRooms = registerSyncAssetTask("syncLoomRooms", "../../Game/Rooms", "Rooms", "txt")
 val syncLoomAssets = registerSyncAssetTask("syncLoomAssets", "../../Game/Assets", "Assets", "png")
+val syncLoomData = registerSyncAssetTask("syncLoomData", "../../Game/Data", "Data", "json")
 
 android {
     namespace = "com.loom.game"
@@ -73,5 +74,5 @@ android {
 }
 
 tasks.named("preBuild") {
-    dependsOn(syncLoomScripts, syncLoomRooms, syncLoomAssets)
+    dependsOn(syncLoomScripts, syncLoomRooms, syncLoomAssets, syncLoomData)
 }
