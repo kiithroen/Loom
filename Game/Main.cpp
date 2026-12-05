@@ -21,7 +21,8 @@
 
 namespace {
 
-// 웹/안드로이드 번들에서도 동일하게 읽을 수 있도록 manifest.txt 목록 순서대로 에셋을 로드한다
+#if defined(__ANDROID__)
+// APK 에셋은 디렉터리를 순회할 수 없으므로 manifest.txt 목록 순서대로 에셋을 로드한다
 bool LoadManifestFiles(const char* dirName, std::vector<std::string>& names, std::vector<std::string>& contents,
                        std::string& error) {
     std::string manifestPath = std::string(dirName) + "/manifest.txt";
@@ -53,10 +54,12 @@ bool LoadManifestFiles(const char* dirName, std::vector<std::string>& names, std
     }
     return true;
 }
-
-constexpr const char* kSettingsFile = "settings.txt";
+#elif !defined(__EMSCRIPTEN__)
 // 데스크톱 개발 빌드가 에셋 폴더 변경을 살피는 간격(틱)
 constexpr int kAssetPollTicks = 30;
+#endif
+
+constexpr const char* kSettingsFile = "settings.txt";
 
 // 런과 무관하게 남기는 사용자 설정. 저장 파일은 `키=값` 줄 모음이고 모르는 키는 건너뛴다
 struct GameSettings {
