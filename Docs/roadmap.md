@@ -3,6 +3,15 @@
 Loom 스크립트 엔진과 raylib 기반 Pyxel 스타일 레트로 게임(PC·웹·안드로이드) 출시를 목표로 한다([`architecture.md`](architecture.md)).
 샘플 게임은 둘이다. 탑다운 던전([`game.md`](game.md), `Game/TopView/`)이 출시 대상이고, 횡스크롤([`sample_sideview.md`](sample_sideview.md), `Game/SideView/`)은 엔진 계층을 다른 장르로 검증하는 샘플이다.
 
+## 공통: Loom 언어·VM (`Include/Loom/`, `Source/Loom/`)
+
+지금 잡힌 작업은 없다. 미뤄 둔 기능은 각 문서의 "아직 안 하는 것" 표에 있다(멤버·첨자는 [`compiler.md`](compiler.md), 오버로드는 [`host.md`](host.md), 태그는 [`scripts.md`](scripts.md), 배열·`switch` 는 [`dialogue.md`](dialogue.md)). 게임 스크립트에서 필요해지면 그 표에서 꺼내 여기에 올린다.
+
+## 공통: 게임 프레임워크 (`Framework/`)
+
+- **한글 글꼴**: 두 샘플 모두 화면 글자를 raylib 기본 글꼴(ASCII)로 그린다. 한국어 대사·UI 를 쓰려면 비트맵 글꼴 로드와 그리기를 프레임워크에 더하고 웹·안드로이드 에셋 묶음에도 넣는다
+- **저장소 분리**: 두 번째 게임을 시작할 때 엔진(`loom_core`·`loom_runtime`)과 프레임워크를 별도 저장소로 뺀다([`architecture.md`](architecture.md) "저장소 전략")
+
 ## 탑다운 (`Game/TopView/`)
 
 ### 출시 준비: 안드로이드·모바일 브라우저 (다음 작업)
