@@ -24,6 +24,22 @@ bool CheckHost(const Module& module, const Host& host, std::string* error) {
         }
         return false;
     }
+    if (module.hostSignatures.size() != host.Size()) {
+        if (error) {
+            *error = "모듈에 호스트 함수 시그니처가 없다";
+        }
+        return false;
+    }
+    for (size_t i = 0; i < host.Size(); i++) {
+        std::string signature = host.Signature(static_cast<int>(i));
+        if (module.hostSignatures[i] != signature) {
+            if (error) {
+                *error = std::format("{} 호스트 함수의 시그니처가 컴파일할 때와 다르다(컴파일: {}, 지금: {})",
+                                     module.hostNames[i], module.hostSignatures[i], signature);
+            }
+            return false;
+        }
+    }
     // CALLHOST 는 인자 수를 호스트 함수에서 읽는다. 바이트코드에서 읽은 모듈은 호스트를 알 때에야 레지스터 범위를 볼 수 있다
     for (const auto& fn : module.functions) {
         for (size_t pc = 0; pc < fn->code.size(); pc++) {

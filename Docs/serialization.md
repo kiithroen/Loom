@@ -14,9 +14,9 @@
 
 리틀 엔디안 고정 바이너리 포맷이다.
 
-1. 매직 `"LOOM"` (4바이트) + 버전 `uint32_t` (`2`)
+1. 매직 `"LOOM"` (4바이트) + 버전 `uint32_t` (`kFormatVersion`). 버전이 다르면 읽지 않는다
 2. 문자열 테이블: `Proto::constants`, `FieldInfo::initial`, `ConstArray::elements` 에 등장하는 `ValueType::String` 을 중복 제거해 저장하고, 역직렬화 시 `strings.Intern` 으로 새 `StringId` 를 발급한다
-3. `hostNames`, `files`
+3. 호스트 함수마다 이름(`hostNames`)과 시그니처(`hostSignatures`), 그다음 `files`
 4. `functions`: `Proto` 메타데이터, 명령어(`Instruction`), 소스 위치(`SourcePos`), 상수 테이블
 5. `scripts`: `ScriptInfo` (`fields`, `states`, `any`, `events`, `signals`)
 6. `arrays`: `ConstArray` (`name`, `elementType`, `elements`)
@@ -33,6 +33,6 @@
   - **멈출 수 없는 자리**: 함수마다 멈출 수 있는지(`WAIT`·`WAITS`·`TRACK`·`JOIN`·멈추는 호스트 함수)와 `go` 할 수 있는지(`GO`)를 `CALL` 을 따라 전이적으로 정한다(컴파일러의 `InferEffects` 와 같은 규칙). `update` 핸들러는 멈출 수 없고, `exit` 핸들러·`Condition`·`Defer` 는 멈출 수도 `go` 할 수도 없다. 오류는 까닭의 길(`Deep → Mid → Nap → WAIT`)을 보인다.
     멈추는 호스트 함수는 이름이 `Wait`(object 멤버는 `object.Wait`)로 시작하는 것으로 안다. `Host::Add` 가 이름과 `waits` 표시를 맞추고, `CheckHost` 가 돌리는 호스트의 이름 목록이 모듈의 것과 같은지 보기 때문이다
 
-호스트 함수의 인자 수는 모듈만으로는 알 수 없어 여기서 보지 않는다. `Scheduler::Create` 의 `CheckHost` 가 호스트 이름 목록이 같은지와 `CALLHOST` 의 인자 레지스터가 범위 안인지 본다.
+호스트 함수의 인자 수는 돌릴 호스트를 알아야 하므로 여기서 보지 않는다. `Scheduler::Create` 의 `CheckHost` 가 호스트 이름 목록과 시그니처(인자·반환 타입, 가변 인자·멈춤·속성·포맷 인자 여부, `Host::Signature`)가 같은지와 `CALLHOST` 의 인자 레지스터가 범위 안인지 본다.
 
 골든 테스트의 `Compiler(바이트코드)`·`Vm(바이트코드)`·`Tracks(바이트코드)` 묶음이 컴파일한 모든 모듈을 직렬화했다가 다시 읽어 같은 기대 파일과 견준다.

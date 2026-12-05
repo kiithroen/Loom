@@ -3702,6 +3702,7 @@ CompileResult CompileProgramWithFiles(const std::vector<StmtPtr>& program, std::
     module->files = context.files;
     for (size_t i = 0; i < host.Size(); i++) {
         module->hostNames.push_back(host.DisplayName(static_cast<int>(i)));
+        module->hostSignatures.push_back(host.Signature(static_cast<int>(i)));
     }
     module->functions.push_back(Compiler(context, nullptr).CompileMain(program));
     for (const FunctionInfo& fn : context.functions) {

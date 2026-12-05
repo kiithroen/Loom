@@ -89,6 +89,34 @@ std::string Host::DisplayName(int index) const {
     return fn.objectMember ? "object." + fn.name : fn.name;
 }
 
+std::string Host::Signature(int index) const {
+    const HostFunction& fn = functions_[index];
+    std::string out = "(";
+    for (size_t i = 0; i < fn.params.size(); i++) {
+        if (i > 0) {
+            out += ", ";
+        }
+        out += HostTypeName(fn.params[i]);
+    }
+    if (fn.variadic) {
+        out += "...";
+    }
+    out += ")";
+    if (fn.returns) {
+        out += std::format(" -> {}", HostTypeName(*fn.returns));
+    }
+    if (fn.waits) {
+        out += " waits";
+    }
+    if (fn.property) {
+        out += " property";
+    }
+    if (fn.formatParam >= 0) {
+        out += std::format(" format{}", fn.formatParam);
+    }
+    return out;
+}
+
 bool Host::AddEnum(HostEnum def, std::string* error) {
     auto fail = [&](std::string msg) -> bool {
         if (error) {

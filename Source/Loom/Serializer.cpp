@@ -10,7 +10,7 @@ namespace loom {
 namespace {
 
 constexpr uint8_t kMagic[4] = {'L', 'O', 'O', 'M'};
-constexpr uint32_t kFormatVersion = 3;
+constexpr uint32_t kFormatVersion = 4;
 
 class Writer {
 public:
@@ -839,10 +839,11 @@ std::vector<uint8_t> SerializeModule(const Module& module, const StringPool& str
         w.WriteString(strings.Get(id));
     }
 
-    // hostNames
+    // hostNames 와 같은 순서의 hostSignatures
     w.WriteU32(static_cast<uint32_t>(module.hostNames.size()));
-    for (const std::string& name : module.hostNames) {
-        w.WriteString(name);
+    for (size_t i = 0; i < module.hostNames.size(); i++) {
+        w.WriteString(module.hostNames[i]);
+        w.WriteString(i < module.hostSignatures.size() ? std::string_view(module.hostSignatures[i]) : std::string_view{});
     }
 
     // files
@@ -952,12 +953,13 @@ DeserializeResult DeserializeModule(std::span<const uint8_t> bytes, StringPool& 
     auto mod = std::make_unique<Module>();
 
     uint32_t hostCount = 0;
-    if (!r.ReadCount(hostCount, kMinString)) {
+    if (!r.ReadCount(hostCount, 2 * kMinString)) {
         return fail("호스트 이름 목록을 읽을 수 없다");
     }
     mod->hostNames.resize(hostCount);
+    mod->hostSignatures.resize(hostCount);
     for (uint32_t i = 0; i < hostCount; i++) {
-        if (!r.ReadString(mod->hostNames[i])) {
+        if (!r.ReadString(mod->hostNames[i]) || !r.ReadString(mod->hostSignatures[i])) {
             return fail("호스트 이름이 손상되었다");
         }
     }

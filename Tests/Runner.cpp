@@ -4960,6 +4960,26 @@ script Bot {
                 return false;
             }
         }
+        // 이름과 순서가 같아도 인자·반환 타입이 다른 호스트로는 돌리지 않는다
+        {
+            loom::Host other;
+            loom::AddStandardLibrary(other);
+            other.Bind("Record", [](int64_t) {});
+            std::string err;
+            if (loom::CheckHost(*loaded.module, other, &err) || err.find("Record") == std::string::npos ||
+                loom::Scheduler::Create(*loaded.module, other, runtimeStrings)) {
+                reason = "시그니처가 다른 호스트를 CheckHost 가 거부하지 않았다: " + err;
+                return false;
+            }
+        }
+        // 이벤트 인자로 유효하지 않은 문자열 번호를 넘기면 쌓지 않고 거부한다
+        {
+            loom::Value badArg = loom::Value::String(loom::StringId{0xFFFFFF});
+            if (sched.SendEvent(id, "Ping", std::span<const loom::Value>(&badArg, 1)).status != loom::SendStatus::Error) {
+                reason = "유효하지 않은 문자열 인자를 SendEvent 가 거부하지 않았다";
+                return false;
+            }
+        }
         return true;
     };
 

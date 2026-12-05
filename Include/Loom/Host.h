@@ -162,6 +162,8 @@ public:
     const HostFunction* FindObjectMember(std::string_view name) const;
     int IndexOfObjectMember(std::string_view name) const;  // 없으면 -1
     std::string DisplayName(int index) const;
+    // 인자·반환 타입과 가변 인자·멈춤·속성·포맷 인자 여부를 한 줄로 적는다. 바이트코드를 돌릴 호스트가 컴파일한 호스트와 같은지 맞춰 본다
+    std::string Signature(int index) const;
     const HostFunction& At(int index) const { return functions_[index]; }
     size_t Size() const { return functions_.size(); }
 

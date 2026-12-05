@@ -103,6 +103,8 @@ struct Module {
     // 컴파일할 때 쓴 호스트의 함수 이름. CALLHOST 가 번호로 가리킨다. 디스어셈블이 이름을 보이고,
     // VM 은 돌리는 호스트가 컴파일한 호스트와 같은지 이것으로 맞춰 본다
     std::vector<std::string> hostNames;
+    // 같은 순서의 호스트 함수 시그니처(Host::Signature). 이름이 같아도 인자·반환 타입이 다르면 VM 이 값을 잘못 읽으므로 함께 맞춰 본다
+    std::vector<std::string> hostSignatures;
     std::vector<ScriptInfo> scripts;  // 선언한 순서
     std::vector<std::string> files;    // 다중 파일 컴파일 시 입력 파일 이름(단일 파일은 비어 있음)
     std::vector<ConstArray> arrays;    // 상수 배열 목록(LOADELEM 이 번호로 가리킨다)
