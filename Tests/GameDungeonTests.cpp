@@ -482,13 +482,13 @@ static bool TestGameRoomEncounter(std::string& reason) {
     for (int i = 0; i < spawnWait; ++i) {
         world.Step({});
     }
-    if (world.Enemies().size() != world.CurrentRoom().enemySpawns.size() || world.AliveEnemyCount() == 0) {
+    if (world.Enemies().Size() != world.CurrentRoom().enemySpawns.size() || world.AliveEnemyCount() == 0) {
         reason = "전투 방 적 스폰 개수가 템플릿과 다르다";
         return false;
     }
 
     // 3. 모든 적 처치 후 문 해제
-    for (size_t i = 0; i < world.Enemies().size(); ++i) {
+    for (size_t i = 0; i < world.Enemies().Size(); ++i) {
         const game::Enemy& e = world.EnemyState(i);
         if (e.dead) continue;
         world.SetPlayerPosition(e.x - 0.9f, e.y);
@@ -537,7 +537,7 @@ static bool TestGameRoomEncounter(std::string& reason) {
     for (int i = 0; i < 30; ++i) {
         world.Step({});
     }
-    if (world.CurrentRoomIndex() != combatRoomIdx || world.CurrentRoom().doorsLocked || !world.Enemies().empty()) {
+    if (world.CurrentRoomIndex() != combatRoomIdx || world.CurrentRoom().doorsLocked || !world.Enemies().Empty()) {
         reason = "클리어한 전투 방 재진입 시 문이 다시 잠기거나 적이 재스폰되었다";
         return false;
     }

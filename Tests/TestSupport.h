@@ -18,3 +18,4 @@ void RunGameDungeonTests(int& passed, int& failed);
 void RunGameCombatTests(int& passed, int& failed);
 void RunGameProgressTests(int& passed, int& failed);
 void RunGameFeelTests(int& passed, int& failed);
+void RunFrameworkTests(int& passed, int& failed);

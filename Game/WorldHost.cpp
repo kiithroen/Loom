@@ -25,27 +25,18 @@ void World::RegisterHost() {
 void World::RegisterObjectHost() {
     auto& host = runtime_.Host();
 
-    {
-        loom::HostFunction posFn{
-            "Pos",
-            {loom::HostType::Object},
-            false,
-            loom::HostType::Vec2,
-            [this](loom::HostCall& call) -> std::optional<std::string> {
-                loom::ObjectHandle target =
-                    call.args[0].type == loom::ValueType::Handle ? call.args[0].handle : loom::ObjectHandle::Null();
-                const Actor* actor = FindActorByHandle(target);
-                if (!actor) {
-                    return std::string("유효하지 않은 object 핸들의 Pos 에 접근했다");
-                }
-                call.result = loom::Value::Vec2({actor->x, actor->y});
-                return std::nullopt;
-            },
-        };
-        posFn.objectMember = true;
-        posFn.property = true;
-        host.Add(std::move(posFn));
-    }
+    // 게임들이 같이 쓰는 Pos·IsAlive. 플레이어·적·가시 함정 순으로 찾는다
+    framework::RegisterCommonObjectHost(runtime_, [this](loom::ObjectHandle target) -> std::optional<loom::Vec2> {
+        if (const Actor* actor = FindActorByHandle(target)) {
+            return loom::Vec2{actor->x, actor->y};
+        }
+        if (const auto* sched = runtime_.Scheduler()) {
+            if (const SpikeTrap* trap = spikeTraps_.Find(*sched, target)) {
+                return loom::Vec2{trap->x, trap->y};
+            }
+        }
+        return std::nullopt;
+    });
     {
         loom::HostFunction hpFn{
             "Hp",
@@ -67,10 +58,6 @@ void World::RegisterObjectHost() {
         hpFn.property = true;
         host.Add(std::move(hpFn));
     }
-    host.ObjectProperty("IsAlive", [this](loom::ObjectHandle target) -> bool {
-        auto* sched = runtime_.Scheduler();
-        return sched && sched->IsAlive(target);
-    });
     host.ObjectProperty("MaxHp", [this](loom::ObjectHandle target) -> int64_t {
         const Actor* actor = FindActorByHandle(target);
         return actor ? static_cast<int64_t>(actor->maxHp) : 0;

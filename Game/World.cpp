@@ -103,7 +103,10 @@ bool World::ReloadScripts(const std::filesystem::path& dir, std::string& error) 
         return false;
     }
     // 새 스케줄러는 인스턴스 번호를 처음부터 다시 매긴다. 옛 번호로 Despawn 하면 새로 띄운 인스턴스를 지우므로
-    // 무엇이든 띄우기 전에 들고 있던 번호를 모두 비운다(지금 스케줄러는 비어 있어 ClearEnemies 의 Despawn 은 아무것도 지우지 않는다)
+    // 무엇이든 띄우기 전에 들고 있던 번호를 Despawn 없이 모두 버린다
+    enemies_.Clear();
+    spikeTraps_.Clear();
+    roomControllerInstance_ = -1;
     ClearEnemies();
     gameModeInstance_ = -1;
     player_.instance = -1;

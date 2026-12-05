@@ -69,8 +69,8 @@ static bool TestGameEnemyScript(std::string& reason) {
     spawnSampleEnemies(world);
 
     // 1. 초기 상태 Patrol, 순찰 이동 확인 (적 2마리)
-    if (world.Enemies().size() != 2) {
-        reason = "expected 2 enemies, got " + std::to_string(world.Enemies().size());
+    if (world.Enemies().Size() != 2) {
+        reason = "expected 2 enemies, got " + std::to_string(world.Enemies().Size());
         return false;
     }
     if (world.EnemyStateName(0) != "Patrol" || world.EnemyStateName(1) != "Patrol") {
@@ -1330,7 +1330,7 @@ static bool TestGameEnvironmentSynergy(std::string& reason) {
     if (world.EnemyState(static_cast<size_t>(spikeEnemy)).hp >= 4) {
         // place enemy on active spike and step once
         world.SpawnEnemy({"Slime", 9.5f, 2.5f, 4, {}});
-        spikeEnemy = static_cast<int>(world.Enemies().size()) - 1;
+        spikeEnemy = static_cast<int>(world.Enemies().Size()) - 1;
         world.Step({});
     }
     if (world.EnemyState(static_cast<size_t>(spikeEnemy)).hp >= 4 ||

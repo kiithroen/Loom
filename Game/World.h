@@ -11,6 +11,7 @@
 #include <vector>
 
 #include "Dungeon.h"
+#include "Framework/ObjectTable.h"
 #include "Loom/ScriptRuntime.h"
 #include "GameData.h"
 #include "Loom/Diagnostic.h"
@@ -306,6 +307,8 @@ enum class SpikePhase : uint8_t { Retracted = 0, Warning = 1, Active = 2 };
 
 struct SpikeTrap {
     int instance = -1;
+    float x = 0.0f;  // 타일 중심 월드 좌표(ObjectTable 계약)
+    float y = 0.0f;
     int tx = 0;
     int ty = 0;
     SpikePhase phase = SpikePhase::Retracted;
@@ -510,10 +513,10 @@ public:
 
     const Player& PlayerState() const { return player_; }
     AttackHitbox PlayerAttackHitbox() const;
-    const std::vector<Enemy>& Enemies() const { return enemies_; }
-    const Enemy& EnemyState(size_t index = 0) const { return enemies_.at(index); }
+    const framework::ObjectTable<Enemy>& Enemies() const { return enemies_; }
+    const Enemy& EnemyState(size_t index = 0) const { return enemies_.At(index); }
     const std::vector<Projectile>& Projectiles() const { return projectiles_; }
-    const std::vector<SpikeTrap>& SpikeTraps() const { return spikeTraps_; }
+    const framework::ObjectTable<SpikeTrap>& SpikeTraps() const { return spikeTraps_; }
     SpikePhase SpikePhaseAt(int tx, int ty) const;
     int AliveEnemyCount() const;
     std::string_view EnemyStateName(size_t index = 0) const;
@@ -700,10 +703,8 @@ private:
     bool playerDistFieldDirty_ = true;
 
     Player player_;
-    std::vector<Enemy> enemies_;
-    std::vector<int> instanceToEnemy_;
-    std::vector<SpikeTrap> spikeTraps_;
-    std::vector<int> instanceToSpike_;
+    framework::ObjectTable<Enemy> enemies_;  // 방 단위. 죽은 적은 시체로 남고 방을 나갈 때 비운다
+    framework::ObjectTable<SpikeTrap> spikeTraps_;
     int roomControllerInstance_ = -1;
     std::vector<Projectile> projectiles_;
     int hitstopTicks_ = 0;

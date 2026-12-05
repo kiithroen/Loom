@@ -60,6 +60,9 @@ void World::RegisterRoomHost() {
             desc.x = static_cast<float>(pos.x) + 0.5f;
             desc.y = static_cast<float>(pos.y) + 0.5f;
             int idx = SpawnEnemy(desc);
+            if (idx < 0) {
+                continue;
+            }
             if (defId == "SkeletonKnight") {
                 knightIndices.push_back(idx);
             } else if (defId == "SkeletonArcher") {

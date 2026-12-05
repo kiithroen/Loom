@@ -1,4 +1,4 @@
-// 적·투사체 스폰과 액터 조회. 인스턴스 번호·핸들로 적·가시 함정을 찾는다
+// 적·투사체 스폰과 액터 조회. 인스턴스 번호·핸들로 적·가시 함정을 찾는다(번호 대응은 framework::ObjectTable 이 갖는다)
 
 #include "WorldInternal.h"
 
@@ -103,46 +103,35 @@ int World::SpawnEnemy(const EnemySpawnDesc& desc) {
         enemy.phase = 1;
     }
 
-    if (auto* sched = runtime_.Scheduler()) {
-        std::vector<loom::FieldInit> combinedFields;
-        if (def && !def->fields.empty()) {
-            combinedFields.reserve(def->fields.size() + desc.fields.size());
-            for (const EnemyFieldOverride& ov : def->fields) {
-                if (ov.kind == EnemyFieldOverride::Kind::Float) {
-                    combinedFields.push_back({ov.name, loom::Value::Float(ov.floatValue)});
-                } else if (ov.kind == EnemyFieldOverride::Kind::Bool) {
-                    combinedFields.push_back({ov.name, loom::Value::Bool(ov.boolValue)});
-                } else {
-                    combinedFields.push_back({ov.name, loom::Value::Int(ov.intValue)});
-                }
+    auto* sched = runtime_.Scheduler();
+    if (!sched) {
+        return enemies_.Add(std::move(enemy));  // 스크립트를 읽지 않은 헤드리스 월드
+    }
+    std::vector<loom::FieldInit> combinedFields;
+    if (def && !def->fields.empty()) {
+        combinedFields.reserve(def->fields.size() + desc.fields.size());
+        for (const EnemyFieldOverride& ov : def->fields) {
+            if (ov.kind == EnemyFieldOverride::Kind::Float) {
+                combinedFields.push_back({ov.name, loom::Value::Float(ov.floatValue)});
+            } else if (ov.kind == EnemyFieldOverride::Kind::Bool) {
+                combinedFields.push_back({ov.name, loom::Value::Bool(ov.boolValue)});
+            } else {
+                combinedFields.push_back({ov.name, loom::Value::Int(ov.intValue)});
             }
         }
-        for (const loom::FieldInit& fi : desc.fields) {
-            combinedFields.push_back(fi);
-        }
-        loom::SpawnResult spawned = sched->SpawnScript(scriptToRun, combinedFields);
-        if (spawned.Ok()) {
-            enemy.instance = spawned.instance;
-        }
     }
-    int enemyIndex = static_cast<int>(enemies_.size());
-    if (enemy.instance >= 0) {
-        size_t inst = static_cast<size_t>(enemy.instance);
-        if (inst >= instanceToEnemy_.size()) {
-            instanceToEnemy_.resize(inst + 1, -1);
-        }
-        instanceToEnemy_[inst] = enemyIndex;
+    for (const loom::FieldInit& fi : desc.fields) {
+        combinedFields.push_back(fi);
     }
-    enemies_.push_back(std::move(enemy));
-    return enemyIndex;
+    return enemies_.Spawn(*sched, scriptToRun, combinedFields, std::move(enemy));
 }
 
 loom::ObjectHandle World::EnemyHandle(size_t index) const {
     const auto* sched = runtime_.Scheduler();
-    if (!sched || index >= enemies_.size() || enemies_[index].instance < 0) {
+    if (!sched) {
         return {};
     }
-    return sched->HandleOf(enemies_[index].instance);
+    return enemies_.HandleOf(*sched, index);
 }
 
 Actor* World::FindActorByInstance(int instance) {
@@ -181,65 +170,13 @@ const Actor* World::FindActorByHandle(loom::ObjectHandle handle) const {
     return FindActorByInstance(sched->ResolveHandle(handle));
 }
 
-Enemy* World::FindEnemyByInstance(int instance) {
-    if (instance < 0) {
-        return nullptr;
-    }
-    size_t inst = static_cast<size_t>(instance);
-    if (inst >= instanceToEnemy_.size()) {
-        return nullptr;
-    }
-    int index = instanceToEnemy_[inst];
-    if (index < 0 || static_cast<size_t>(index) >= enemies_.size()) {
-        return nullptr;
-    }
-    return &enemies_[static_cast<size_t>(index)];
-}
+Enemy* World::FindEnemyByInstance(int instance) { return enemies_.Find(instance); }
 
-const Enemy* World::FindEnemyByInstance(int instance) const {
-    if (instance < 0) {
-        return nullptr;
-    }
-    size_t inst = static_cast<size_t>(instance);
-    if (inst >= instanceToEnemy_.size()) {
-        return nullptr;
-    }
-    int index = instanceToEnemy_[inst];
-    if (index < 0 || static_cast<size_t>(index) >= enemies_.size()) {
-        return nullptr;
-    }
-    return &enemies_[static_cast<size_t>(index)];
-}
+const Enemy* World::FindEnemyByInstance(int instance) const { return enemies_.Find(instance); }
 
-SpikeTrap* World::FindSpikeByInstance(int instance) {
-    if (instance < 0) {
-        return nullptr;
-    }
-    size_t inst = static_cast<size_t>(instance);
-    if (inst >= instanceToSpike_.size()) {
-        return nullptr;
-    }
-    int index = instanceToSpike_[inst];
-    if (index < 0 || static_cast<size_t>(index) >= spikeTraps_.size()) {
-        return nullptr;
-    }
-    return &spikeTraps_[static_cast<size_t>(index)];
-}
+SpikeTrap* World::FindSpikeByInstance(int instance) { return spikeTraps_.Find(instance); }
 
-const SpikeTrap* World::FindSpikeByInstance(int instance) const {
-    if (instance < 0) {
-        return nullptr;
-    }
-    size_t inst = static_cast<size_t>(instance);
-    if (inst >= instanceToSpike_.size()) {
-        return nullptr;
-    }
-    int index = instanceToSpike_[inst];
-    if (index < 0 || static_cast<size_t>(index) >= spikeTraps_.size()) {
-        return nullptr;
-    }
-    return &spikeTraps_[static_cast<size_t>(index)];
-}
+const SpikeTrap* World::FindSpikeByInstance(int instance) const { return spikeTraps_.Find(instance); }
 
 SpikePhase World::SpikePhaseAt(int tx, int ty) const {
     for (const SpikeTrap& trap : spikeTraps_) {
@@ -278,7 +215,7 @@ const Enemy* World::FindEnemyByHandle(loom::ObjectHandle handle) const {
 
 std::string_view World::EnemyStateName(size_t index) const {
     const auto* sched = runtime_.Scheduler();
-    if (!sched || index >= enemies_.size() || enemies_[index].instance < 0) {
+    if (!sched || !enemies_.IsLive(index) || enemies_[index].instance < 0) {
         return "-";
     }
     return sched->StateNameOf(enemies_[index].instance);

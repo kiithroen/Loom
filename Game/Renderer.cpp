@@ -999,7 +999,10 @@ void RenderWorld(const SpriteAtlas& atlas, const World& world, int width, int he
             DrawPlayerSprite(atlas, px, py, player, state.playerWalkTicks, world.Combat());
 
             const auto& enemies = world.Enemies();
-            for (size_t i = 0; i < enemies.size(); ++i) {
+            for (size_t i = 0; i < enemies.Size(); ++i) {
+                if (!enemies.IsLive(i)) {
+                    continue;
+                }
                 DrawEnemySprite(atlas, enemies[i], world.FindEnemyDef(enemies[i].defId), world.EnemyStateName(i),
                                 player, world.TickCount(), originX, originY);
             }
@@ -1142,9 +1145,9 @@ void RenderWorld(const SpriteAtlas& atlas, const World& world, int width, int he
             }
             const loom::Scheduler* sched = world.ScriptScheduler();
             if (sched) {
-                for (size_t i = 0; i < world.Enemies().size(); ++i) {
+                for (size_t i = 0; i < world.Enemies().Size(); ++i) {
                     const game::Enemy& e = world.Enemies()[i];
-                    if (e.dead) {
+                    if (!world.Enemies().IsLive(i) || e.dead) {
                         continue;
                     }
                     std::string_view st = world.EnemyStateName(i);

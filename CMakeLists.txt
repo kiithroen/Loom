@@ -210,7 +210,7 @@ endif()
 
 if(LOOM_BUILD_TESTS)
     # 골든 테스트 러너
-    add_executable(loom_tests Tests/Runner.cpp Tests/CoreApiTests.cpp Tests/CoreRuntimeTests.cpp Tests/GameDungeonTests.cpp Tests/GameCombatTests.cpp Tests/GameProgressTests.cpp Tests/GameFeelTests.cpp)
+    add_executable(loom_tests Tests/Runner.cpp Tests/CoreApiTests.cpp Tests/CoreRuntimeTests.cpp Tests/GameDungeonTests.cpp Tests/GameCombatTests.cpp Tests/GameProgressTests.cpp Tests/GameFeelTests.cpp Tests/FrameworkTests.cpp)
     target_link_libraries(loom_tests PRIVATE loom_core loom_debug loom_game_sim loom_project_options)
     target_compile_definitions(loom_tests PRIVATE
         LOOM_TESTS_DIR="${CMAKE_CURRENT_SOURCE_DIR}/Tests"

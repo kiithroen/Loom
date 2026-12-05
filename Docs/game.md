@@ -96,7 +96,7 @@ Loom과 `loom_runtime` + `game_framework` 위에서 만드는 고전 판타지 �
 
 | 이름 | 종류 | 하는 일 |
 |---|---|---|
-| `obj.Pos` | `object` 속성 | 액터(플레이어·적)의 위치(`vec2`). `self.Pos` 로 읽는다. 유효하지 않은 핸들이면 런타임 오류 |
+| `obj.Pos` | `object` 속성 | 오브젝트(플레이어·적·가시 함정)의 위치(`vec2`). `self.Pos` 로 읽는다. 유효하지 않은 핸들이면 런타임 오류. `IsAlive` 와 함께 프레임워크 `RegisterCommonObjectHost` 가 건다 |
 | `obj.MaxHp` / `obj.Speed` / `obj.Damage` / `obj.Facing` | `object` 속성 | 액터의 최대 체력·기본 이속·기본 공격력·바라보는 방향(`vec2`) |
 | `obj.IsAlive` | `object` 속성 | 대상 오브젝트 핸들이 아직 살아 있는지 돌려준다 |
 | `obj.Send(fmt, ...)` | `object` 메서드 | 대상 오브젝트에 이벤트를 보낸다. 대상이 사라졌으면 `false` |

@@ -177,6 +177,7 @@ int Run(int argc, char** argv) {
 
     RunCoreApiTests(passed, failed);
     RunCoreRuntimeTests(passed, failed);
+    RunFrameworkTests(passed, failed);
     RunGameDungeonTests(passed, failed);
     RunGameCombatTests(passed, failed);
     RunGameProgressTests(passed, failed);

@@ -19,7 +19,7 @@ flowchart TD
 
 ## 2계층 내부 분리: 플랫폼 셸 / 공통 런타임
 
-2계층은 `Loom::Core` 와 밀접하게 붙되, 테스트와 3플랫폼 이식성을 위해 내부를 둘로 나눈다.
+2계층은 `Loom::Core` 와 밀접하게 붙되, 테스트와 3플랫폼 이식성을 위해 내부를 둘로 나눈다. Loom 쪽(`loom_core`·`loom_runtime`)은 스크립트 컴파일·실행과 개발 도구만 갖는 순수 스크립트 계층이고, 게임 오브젝트(위치, 스크립트 인스턴스와의 수명 대응)는 게임 쪽 `Game/Framework/` 에 둔다.
 
 - **플랫폼 셸 (raylib)**:
   - 고정 저해상도 `RenderTexture2D`(`TEXTURE_FILTER_POINT`) 기반 가상 해상도 캔버스 및 정수 스케일링/레터박스 출력. 정수 배율은 화면(기기) 픽셀 기준이다. 웹은 raylib 5.5 가 캔버스 버퍼를 CSS 픽셀 크기로 잡으므로 창 크기 조절을 raylib(`FLAG_WINDOW_RESIZABLE`) 대신 매 프레임 `SyncWebCanvas` 가 한다: 표시 크기는 창 안쪽 크기(CSS), 버퍼는 그 기기 픽셀 크기(`ResizeObserver` 의 `device-pixel-content-box` 로 반올림을 보정, 없으면 CSS 크기 x `devicePixelRatio`)로 맞추고 `SetWindowSize` 로 raylib 에 알린다
@@ -31,7 +31,7 @@ flowchart TD
   - 저장 파일(`Framework/Storage.h`): `AppConfig::storageId` 이름의 플랫폼별 저장 폴더(Windows `%APPDATA%`, 그 밖의 데스크톱 `$XDG_DATA_HOME`, 웹은 IndexedDB 와 동기화하는 IDBFS 폴더, 안드로이드는 앱 내부 저장소 `internalDataPath`)에 파일 이름으로 읽고 쓴다. 쓰기는 임시 파일을 거쳐 바꿔치기하고, 웹은 쓴 뒤 IndexedDB 에 반영한다. 웹은 IndexedDB 에서 불러오기를 마친 첫 프레임에 `onInit` 을 부른다
 - **공통 런타임 (헤드리스 가능)**:
   - 고정 틱 누적기(`Step`)와 결정적 시뮬레이션 루프
-  - 엔티티와 `loom::ObjectHandle` 수명 동기화(`SpawnScript` / `Despawn` / `GetField` / `SetField`)
+  - 게임 오브젝트 테이블(`Framework/ObjectTable.h`, 헤더만): `framework::ObjectTable<T>` 가 스크립트 인스턴스와 게임 값 구조체를 짝지어 스폰·디스폰·인스턴스 번호/핸들 조회·넣은 순서 순회(range-for 는 살아 있는 칸만)를 맡는다. `T` 는 상속 없이 `int instance`·`float x, y` 만 가지면 되고(`TableObject` concept) 나머지 필드는 게임이 정한다. `Despawn` 은 칸만 비우고 `Compact` 가 순서를 지키며 빈 칸을 걷어 내며, `DetachScript` 는 오브젝트를 남기고 스크립트만 없앤다(스케줄러가 빈 번호를 다시 쓰므로 `instance` 를 -1 로 바꾼다). 번호 대응은 Despawn 뒤에 지워 `exit` 안의 `HostSelf` 동사가 자기를 찾는다. 스케줄러를 바꾸면 `Clear` 로 Despawn 없이 대응을 버린다. 원소는 `deque` 라 도는 중에 스폰해도 참조가 살아 있다. 공통 속성 `Pos`·`IsAlive` 는 `RegisterCommonObjectHost` 가 건다
   - 공통 호스트 바인딩(로그, 2D 이동/충돌 보조, 사운드/이펙트 트리거)
   - 개발 도구(`Loom/RuntimeTools.h`): `TraceRecorder` 는 `TraceHooks` 로 상태 전환·이벤트·시그널을 한 줄씩 적어 최근 줄만 남기고(디버그 HUD·디버그 UI), `DescribeTrackWait` 는 트랙 대기 사유를 짧게 적고, `FindDumpHostArg`·`WriteHostManifest` 는 `--dump-host <경로>` 로 호스트 매니페스트를 쓰고, `SourceWatcher` 는 에셋 폴더의 파일 목록·크기·수정 시각을 경로 순으로 비교해 핫 리로드할 때를 알린다
   - 헤드리스 테스트 도우미(`Loom/HeadlessTest.h`): PASS/FAIL 줄을 찍고 세는 `RunTest`, 파일을 바이트 그대로 읽는 `ReadAll`
@@ -47,6 +47,6 @@ flowchart TD
 |---|---|---|
 | `loom_core` | 1계층 (`Loom::Core`) | `Include/Loom/`, `Source/Loom/` |
 | `loom_runtime` | 2계층 헤드리스 공통 런타임 | `Include/Loom/` (`ScriptRuntime.h`, `RuntimeTools.h`, `HeadlessTest.h`), `Source/Loom/` (`ScriptRuntime.cpp`, `RuntimeTools.cpp`) |
-| `game_framework` | 2계층 raylib 플랫폼 셸 | `Game/Framework/` (`Input.h`, `FixedLoop.h`, `App.*`, `Storage.*`, `Synth.*`, `AudioPlayer.*`, `DebugTime.h`) |
+| `game_framework` | 2계층 raylib 플랫폼 셸과 게임 공통 도구 | `Game/Framework/` (`Input.h`, `FixedLoop.h`, `App.*`, `Storage.*`, `Synth.*`, `AudioPlayer.*`, `DebugTime.h`, `ObjectTable.h`). `ObjectTable.h` 는 헤더만이라 raylib 없는 `loom_game_sim`·테스트도 쓴다 |
 | `game_debug_ui` | 2계층 디버그 패널(데스크톱, `LOOM_ENABLE_DEBUG_UI`) | `Game/Framework/DebugUi.*` |
 | `loom_game_sim` / `loom_game` | 3계층 샘플 게임 | `Game/` |

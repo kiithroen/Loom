@@ -80,7 +80,7 @@ static bool NavigateToRoomType(game::World& world, game::RoomType targetType, st
             for (int i = 0; i < 40 && world.AliveEnemyCount() == 0; ++i) {
                 world.Step({});
             }
-            for (size_t ei = 0; ei < world.Enemies().size(); ++ei) {
+            for (size_t ei = 0; ei < world.Enemies().Size(); ++ei) {
                 if (world.EnemyState(ei).dead) continue;
                 for (int hit = 0; hit < 10 && !world.EnemyState(ei).dead; ++hit) {
                     const game::Enemy& e = world.EnemyState(ei);
@@ -314,7 +314,7 @@ static bool TestGameBossCryptGuardian(std::string& reason) {
     for (int i = 0; i < spawnWait; ++i) {
         world.Step({});
     }
-    if (world.Enemies().size() != 1 || !world.EnemyState(0).isBoss || world.EnemyState(0).defId != "CryptGuardian" ||
+    if (world.Enemies().Size() != 1 || !world.EnemyState(0).isBoss || world.EnemyState(0).defId != "CryptGuardian" ||
         world.EnemyState(0).phase != 1 || world.EnemyStateName(0) != "Phase1") {
         reason = "CryptGuardian Phase1 스폰이 정상 동작하지 않았다";
         return false;
@@ -699,7 +699,7 @@ static bool TestGameDataDriven(std::string& reason) {
     world.SetGameMode("TestSpawner");
     world.NewRun(1);
     world.Step({});
-    if (world.Enemies().size() != 1) {
+    if (world.Enemies().Size() != 1) {
         reason = "TestGolem 스폰 실패";
         return false;
     }
@@ -758,7 +758,7 @@ static bool TestGameModeScript(std::string& reason) {
         reason = "CustomMode 초기 플레이어 스탯/유물 적용 실패";
         return false;
     }
-    if (world.Enemies().size() != 1) {
+    if (world.Enemies().Size() != 1) {
         reason = "CustomMode RoomEntered 스폰 실패";
         return false;
     }

@@ -100,17 +100,12 @@ void World::EnterCurrentRoom() {
             const TileCoord& coord = room.spikes[i];
             int delayTicks = static_cast<int>((i % 2) * (kTickRate / 2));
             std::array<loom::FieldInit, 1> fields = {{{"_initialDelayTicks", loom::Value::Int(delayTicks)}}};
-            loom::SpawnResult spawned = sched->SpawnScript("SpikeTrap", fields);
-            if (!spawned.Ok()) {
-                continue;
-            }
-            int spikeIndex = static_cast<int>(spikeTraps_.size());
-            size_t inst = static_cast<size_t>(spawned.instance);
-            if (inst >= instanceToSpike_.size()) {
-                instanceToSpike_.resize(inst + 1, -1);
-            }
-            instanceToSpike_[inst] = spikeIndex;
-            spikeTraps_.push_back({spawned.instance, coord.x, coord.y, SpikePhase::Retracted});
+            SpikeTrap trap;
+            trap.x = static_cast<float>(coord.x) + 0.5f;
+            trap.y = static_cast<float>(coord.y) + 0.5f;
+            trap.tx = coord.x;
+            trap.ty = coord.y;
+            spikeTraps_.Spawn(*sched, "SpikeTrap", fields, trap);
         }
     }
 
@@ -129,25 +124,12 @@ void World::EnterCurrentRoom() {
 }
 
 void World::ClearEnemies() {
-    if (auto* sched = runtime_.Scheduler()) {
-        for (const Enemy& enemy : enemies_) {
-            if (enemy.instance >= 0 && sched->IsAlive(enemy.instance)) {
-                sched->Despawn(enemy.instance);
-            }
-        }
-        for (const SpikeTrap& trap : spikeTraps_) {
-            if (trap.instance >= 0 && sched->IsAlive(trap.instance)) {
-                sched->Despawn(trap.instance);
-            }
-        }
-        if (roomControllerInstance_ >= 0 && sched->IsAlive(roomControllerInstance_)) {
-            sched->Despawn(roomControllerInstance_);
-        }
+    auto* sched = runtime_.Scheduler();
+    enemies_.DespawnAll(sched);
+    spikeTraps_.DespawnAll(sched);
+    if (sched && roomControllerInstance_ >= 0 && sched->IsAlive(roomControllerInstance_)) {
+        sched->Despawn(roomControllerInstance_);
     }
-    enemies_.clear();
-    instanceToEnemy_.clear();
-    spikeTraps_.clear();
-    instanceToSpike_.clear();
     roomControllerInstance_ = -1;
     projectiles_.clear();
     hitstopTicks_ = 0;
@@ -260,15 +242,15 @@ void World::OnBossFloorCleared() {
     SpawnWeaponReward();
 }
 
+// 살아 있는 적을 모두 시체로 만든다. 스크립트만 없애고 시체는 방을 나갈 때까지 그린다
 void World::KillAllEnemies() {
-    for (Enemy& enemy : enemies_) {
-        if (!enemy.dead) {
-            enemy.hp = 0;
-            enemy.dead = true;
-            if (auto* sched = runtime_.Scheduler(); sched && enemy.instance >= 0 && sched->IsAlive(enemy.instance)) {
-                sched->Despawn(enemy.instance);
-            }
+    for (size_t i = 0; i < enemies_.Size(); ++i) {
+        if (!enemies_.IsLive(i) || enemies_[i].dead) {
+            continue;
         }
+        enemies_[i].hp = 0;
+        enemies_[i].dead = true;
+        enemies_.DetachScript(runtime_.Scheduler(), i);
     }
 }
 
