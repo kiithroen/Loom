@@ -12,3 +12,4 @@ repomix-*.xml
 imgui.ini
 *.pyc
 __pycache__/
+dist/

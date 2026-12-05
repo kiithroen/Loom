@@ -13,13 +13,14 @@
 | `build.bat` | 처음이면 `build/` 에 구성하고, Debug 로 빌드하고, 골든 테스트를 돌린다. 끝 줄이 `N 통과, 0 실패` 여야 한다 |
 | `build.bat --update` | 테스트 기대 파일을 지금 출력으로 다시 쓴다. 쓴 뒤 `git diff` 로 바뀐 줄을 눈으로 확인한다 |
 | `build-web.bat` | 처음이면 `build-web/` 에 Emscripten/Ninja 로 구성하고 Release 로 빌드한다 |
+| `package-web.bat` | `build-web.bat` 을 돌린 뒤 올릴 파일(`index.html`·`loom_game.js`·`.wasm`·`.data`)을 `dist\web\` 에 모으고 `dist\loom-web.zip` 으로 묶는다. zip 은 `index.html` 이 맨 위에 있어 HTML5 게임 호스팅에 그대로 올린다 |
 | `build-android.bat` | `Android/` Gradle 래퍼로 `assembleDebug` 를 돌려 디버그 APK 를 만든다 |
 | `run.bat` | PC 샘플 게임을 실행한다(없으면 먼저 `build.bat`) |
 | `run-web.bat` | 웹 샘플 게임 로컬 서버를 띄우고 브라우저로 연다(없으면 먼저 `build-web.bat`, 기본 포트 `8000`) |
 | `loom check` | 게임 빌드 없이 호스트 매니페스트(`--host`) 기준으로 `.loom` 파일·디렉터리를 컴파일 검사한다 |
 | `build\Debug\loom_capture.exe <장면> <출력.png>` | 숨긴 창에서 정해진 입력으로 게임 월드를 돌려 고른 틱의 화면을 한 장의 PNG 시트로 남긴다(PC 전용, `Tools/Capture.cpp`). 인자 없이 실행하면 장면 목록이 나온다. 연출을 바꾸면 이것으로 화면을 확인한다 |
 
-산출물은 `build\Debug\loom.exe`(CLI), `build\Debug\loom_game.exe`(PC 샘플 게임), `build\Debug\loom_capture.exe`(화면 캡처 도구), `build\Debug\loom_tests.exe`(테스트 러너), `build-web\loom_game.html`(웹 샘플 게임), `Android\app\build\outputs\apk\debug\app-debug.apk`(안드로이드 APK)다.
+산출물은 `build\Debug\loom.exe`(CLI), `build\Debug\loom_game.exe`(PC 샘플 게임), `build\Debug\loom_capture.exe`(화면 캡처 도구), `build\Debug\loom_tests.exe`(테스트 러너), `build-web\loom_game.html`(웹 샘플 게임), `dist\web\`·`dist\loom-web.zip`(웹 배포 묶음), `Android\app\build\outputs\apk\debug\app-debug.apk`(안드로이드 APK)다.
 
 ## 저장 파일 위치
 
