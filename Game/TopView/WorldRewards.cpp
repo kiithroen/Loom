@@ -1,4 +1,5 @@
-// 받침대·보상·유물. 유물·무기·스킬 받침대 배치와 줍기, 보상 생성, 유물 장착·제거와 유물 스크립트 수명을 맡는다
+// 받침대·보상·유물. 유물·무기·스킬 받침대 배치와 줍기, 보상 생성, 유물 장착·제거와 유물 스크립트 수명,
+// 메타 성장(해금 제단·영혼 조각)을 맡는다. 보상 풀은 모두 IsUnlocked 를 거른다
 
 #include "WorldInternal.h"
 
@@ -56,14 +57,19 @@ void World::PopulatePedestals() {
         std::vector<std::string> pool;
         pool.reserve(data_.relics.size());
         for (const RelicDef& r : data_.relics) {
-            if (!HasRelic(r.id)) {
+            if (!HasRelic(r.id) && IsUnlocked(r.id)) {
                 pool.push_back(r.id);
             }
         }
         if (pool.empty()) {
             for (const RelicDef& r : data_.relics) {
-                pool.push_back(r.id);
+                if (IsUnlocked(r.id)) {
+                    pool.push_back(r.id);
+                }
             }
+        }
+        if (pool.empty()) {
+            continue;
         }
         const uint64_t shuffleSeed = floor_.seed ^ (static_cast<uint64_t>(room.index + 1) * 0x9E3779B97F4A7C15ULL);
         detail::ShuffleDeterministic(pool, shuffleSeed);
@@ -233,7 +239,7 @@ void World::PopulateStartWeapons() {
     const DungeonRoom& room = floor_.rooms[static_cast<size_t>(floor_.startRoom)];
     std::vector<std::string> others;
     for (const WeaponDef& w : data_.weapons) {
-        if (w.id != player_.equippedWeaponId) {
+        if (w.id != player_.equippedWeaponId && IsUnlocked(w.id)) {
             others.push_back(w.id);
         }
     }
@@ -273,7 +279,7 @@ void World::SpawnWeaponReward(int choiceGroup) {
     const DungeonRoom& room = CurrentRoom();
     std::vector<std::string> candidates;
     for (const WeaponDef& w : data_.weapons) {
-        if (w.id != player_.equippedWeaponId) {
+        if (w.id != player_.equippedWeaponId && IsUnlocked(w.id)) {
             candidates.push_back(w.id);
         }
     }
@@ -315,7 +321,7 @@ void World::SpawnSkillReward(int choiceGroup) {
     const DungeonRoom& room = CurrentRoom();
     std::vector<std::string> candidates;
     for (const SkillDef& s : data_.skills) {
-        if (s.id != player_.equippedSkillId) {
+        if (s.id != player_.equippedSkillId && IsUnlocked(s.id)) {
             candidates.push_back(s.id);
         }
     }
@@ -466,6 +472,9 @@ void World::ApplyDrop(DropKind kind) {
 }
 
 void World::OnRoomCleared() {
+    if (CurrentRoom().type == RoomType::Combat) {
+        runRoomsCleared_++;
+    }
     NotifyGameMode("RoomCleared");
     if (player_.orb.active && player_.orb.pickupRoom != currentRoomIndex_) {
         player_.orb.active = false;
@@ -474,7 +483,121 @@ void World::OnRoomCleared() {
 }
 
 bool World::TryPickupNearbyReward() {
-    return TryPickupNearbyRelic() || TryPickupNearbySkill() || TryPickupNearbyWeapon() || TryPickupNearbyUpgrade();
+    return TryPickupNearbyRelic() || TryPickupNearbySkill() || TryPickupNearbyWeapon() || TryPickupNearbyUpgrade() ||
+           TryUnlockNearbyAltar();
+}
+
+bool World::ConsumeMetaChanged() {
+    const bool changed = metaChanged_;
+    metaChanged_ = false;
+    return changed;
+}
+
+bool World::IsUnlocked(std::string_view id) const {
+    return data_.FindUnlock(id) == nullptr || meta_.HasUnlocked(id);
+}
+
+int World::RunShards() const {
+    return runRoomsCleared_ * data_.meta.shardsPerRoom + runBossesKilled_ * data_.meta.shardsPerBoss;
+}
+
+void World::AwardRunShards() {
+    const int earned = RunShards();
+    if (earned > 0) {
+        meta_.shards += earned;
+        metaChanged_ = true;
+        PushLog("Soul shards +" + std::to_string(earned));
+    }
+}
+
+void World::PopulateUnlockAltars() {
+    unlockAltars_.clear();
+    if (floorNumber_ != 1 || floor_.startRoom < 0 || currentRoomIndex_ != floor_.startRoom ||
+        static_cast<size_t>(floor_.startRoom) >= floor_.rooms.size()) {
+        return;
+    }
+    const DungeonRoom& room = floor_.rooms[static_cast<size_t>(floor_.startRoom)];
+    // 무기 거치대(위쪽 두 자리) 아래에 같은 열로 둔다
+    static constexpr std::array<std::pair<int, int>, 2> kAltarSpots = {{{6, 7}, {13, 7}}};
+    const std::vector<UnlockDef>& unlocks = data_.meta.unlocks;
+    size_t next = 0;
+    for (const auto& [spotX, spotY] : kAltarSpots) {
+        while (next < unlocks.size() && meta_.HasUnlocked(unlocks[next].id)) {
+            ++next;
+        }
+        if (next >= unlocks.size()) {
+            break;
+        }
+        const int tx = std::clamp(spotX, 2, room.width - 3);
+        const int ty = std::clamp(spotY, 2, room.height - 3);
+        if (room.TileAt(tx, ty) != TileKind::Floor) {
+            continue;
+        }
+        unlockAltars_.push_back({floor_.startRoom, tx, ty, unlocks[next].id});
+        ++next;
+    }
+}
+
+const UnlockAltar* World::NearbyUnlockAltar() const {
+    const UnlockAltar* best = nullptr;
+    float bestDist = kRelicPickupRange;
+    for (const UnlockAltar& altar : unlockAltars_) {
+        if (altar.roomIndex != currentRoomIndex_) {
+            continue;
+        }
+        const float d = Distance(player_.x, player_.y, static_cast<float>(altar.tx) + 0.5f, static_cast<float>(altar.ty) + 0.5f);
+        if (d <= bestDist) {
+            bestDist = d;
+            best = &altar;
+        }
+    }
+    return best;
+}
+
+UnlockResult World::UnlockAtAltar(const UnlockAltar& altar) {
+    const UnlockDef* def = data_.FindUnlock(altar.unlockId);
+    if (!def || meta_.HasUnlocked(def->id)) {
+        return UnlockResult::NotAvailable;
+    }
+    if (meta_.shards < def->cost) {
+        return UnlockResult::NotEnoughShards;
+    }
+    meta_.shards -= def->cost;
+    meta_.unlocked.push_back(def->id);
+    metaChanged_ = true;
+    PushLog("Unlocked: " + std::string(data_.UnlockName(*def)));
+    EmitSfx(SfxId::RelicPickup);
+    // altar 는 unlockAltars_ 안을 가리키므로 여기부터는 쓰지 않는다
+    PopulatePedestals();
+    PopulateShops();
+    std::erase_if(weaponPedestals_, [&](const WeaponPedestal& p) { return p.roomIndex == floor_.startRoom && p.choiceGroup < 0; });
+    PopulateStartWeapons();
+    PopulateUnlockAltars();
+    return UnlockResult::Unlocked;
+}
+
+bool World::TryUnlockNearbyAltar() {
+    auto* sched = runtime_.Scheduler();
+    const UnlockAltar* altar = NearbyUnlockAltar();
+    if (!sched || !altar || dialogue_.active || altarInstance_ < 0 || !sched->IsAlive(altarInstance_)) {
+        return false;
+    }
+    const loom::Value index = loom::Value::Int(static_cast<int64_t>(altar - unlockAltars_.data()));
+    if (sched->SendEvent(sched->HandleOf(altarInstance_), "Offer", std::span(&index, 1)).status != loom::SendStatus::Queued) {
+        return false;
+    }
+    player_.attack.cooldownTicks = 12;
+    return true;
+}
+
+void World::SpawnAltarScript() {
+    auto* sched = runtime_.Scheduler();
+    if (!sched || unlockAltars_.empty() || !HasScript("Altar") ||
+        (altarInstance_ >= 0 && sched->IsAlive(altarInstance_))) {
+        return;
+    }
+    loom::SpawnResult spawned = sched->SpawnScript("Altar", {});
+    altarInstance_ = spawned.Ok() ? spawned.instance : -1;
 }
 
 void World::SpawnRelicChoice(int count) {
@@ -484,13 +607,13 @@ void World::SpawnRelicChoice(int count) {
     DungeonRoom& room = floor_.rooms[static_cast<size_t>(currentRoomIndex_)];
     std::vector<std::string> pool;
     for (const RelicDef& r : data_.relics) {
-        if (!HasRelic(r.id)) {
+        if (!HasRelic(r.id) && IsUnlocked(r.id)) {
             pool.push_back(r.id);
         }
     }
     if (pool.size() < static_cast<size_t>(count)) {
         for (const RelicDef& r : data_.relics) {
-            if (std::find(pool.begin(), pool.end(), r.id) == pool.end()) {
+            if (IsUnlocked(r.id) && std::find(pool.begin(), pool.end(), r.id) == pool.end()) {
                 pool.push_back(r.id);
             }
         }

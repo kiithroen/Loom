@@ -28,6 +28,10 @@
     {
       "name": "BuyResult",
       "members": { "Bought": 0, "NotEnoughGold": 1, "SoldOut": 2, "CannotCarry": 3 }
+    },
+    {
+      "name": "UnlockResult",
+      "members": { "Unlocked": 0, "NotEnoughShards": 1, "NotAvailable": 2 }
     }
   ],
   "functions": [
@@ -1633,6 +1637,46 @@
     },
     {
       "name": "BuyShopItem",
+      "params": ["int"],
+      "variadic": false,
+      "returns": "int",
+      "waits": false,
+      "property": false,
+      "objectMember": false,
+      "formatParam": -1
+    },
+    {
+      "name": "UnlockAltarName",
+      "params": ["int"],
+      "variadic": false,
+      "returns": "string",
+      "waits": false,
+      "property": false,
+      "objectMember": false,
+      "formatParam": -1
+    },
+    {
+      "name": "UnlockAltarCost",
+      "params": ["int"],
+      "variadic": false,
+      "returns": "int",
+      "waits": false,
+      "property": false,
+      "objectMember": false,
+      "formatParam": -1
+    },
+    {
+      "name": "MetaShards",
+      "params": [],
+      "variadic": false,
+      "returns": "int",
+      "waits": false,
+      "property": false,
+      "objectMember": false,
+      "formatParam": -1
+    },
+    {
+      "name": "UnlockAltar",
       "params": ["int"],
       "variadic": false,
       "returns": "int",

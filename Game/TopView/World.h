@@ -14,6 +14,7 @@
 #include "Framework/ObjectTable.h"
 #include "Loom/ScriptRuntime.h"
 #include "GameData.h"
+#include "MetaProgress.h"
 #include "Loom/Diagnostic.h"
 #include "Loom/StdLib.h"
 #include "Loom/Value.h"
@@ -480,6 +481,17 @@ struct Npc {
 // BuyShopItem 의 결과. 값은 호스트 enum BuyResult 와 같다
 enum class BuyResult : uint8_t { Bought = 0, NotEnoughGold = 1, SoldOut = 2, CannotCarry = 3 };
 
+// 시작 방 해금 제단. 1층 시작 방을 처음 떠나기 전까지만 있고, Data/unlocks.json 순서대로 아직 해금하지 않은 것을 올린다
+struct UnlockAltar {
+    int roomIndex = -1;
+    int tx = 0;
+    int ty = 0;
+    std::string unlockId;
+};
+
+// UnlockAtAltar 의 결과. 값은 호스트 enum UnlockResult 와 같다
+enum class UnlockResult : uint8_t { Unlocked = 0, NotEnoughShards = 1, NotAvailable = 2 };
+
 // 대화창. WaitSay 가 연 대사나 WaitChoose 가 연 선택지 하나를 보여 주고 플레이어의 답을 받는다.
 // serial 은 질문마다 늘어 대기가 자기 질문의 답만 받게 한다. 답한 질문 뒤에 같은 틱에 새 질문이 오지 않으면 그 틱 끝에 닫힌다
 struct DialogueState {
@@ -635,6 +647,21 @@ public:
     const DialogueState& Dialogue() const { return dialogue_; }
     const RelicPedestal* PedestalAt(int roomIndex, int tx, int ty) const;
     const RelicPedestal* NearbyPedestal() const;
+
+    // 메타 진행(영혼 조각·해금 목록). 다음 NewRun 부터 보상 풀과 제단에 쓰이고, 런이 끝날 때와 제단에서 해금할 때 바뀐다
+    void SetMetaProgress(MetaProgress progress) { meta_ = std::move(progress); }
+    const MetaProgress& Meta() const { return meta_; }
+    // 마지막으로 부른 뒤 메타 진행이 바뀌었으면 true 를 돌려주고 표시를 지운다. 창 루프가 이것으로 저장 시점을 안다
+    bool ConsumeMetaChanged();
+    // unlocks.json 에 없거나 이미 해금한 id 면 true. 보상 풀은 이것이 true 인 것만 담는다
+    bool IsUnlocked(std::string_view id) const;
+    const std::vector<UnlockAltar>& UnlockAltars() const { return unlockAltars_; }
+    const UnlockAltar* NearbyUnlockAltar() const;
+    // 제단의 해금을 산다. 조각을 빼고 해금 목록에 더한 뒤, 1층 보상 풀·무기 거치대·제단을 새 해금 목록으로 다시 만든다.
+    // 시작 방을 떠나기 전에만 제단이 있으므로 결과는 그 해금 목록으로 NewRun 한 런과 같다
+    UnlockResult UnlockAtAltar(const UnlockAltar& altar);
+    // 이번 런에서 지금까지 번 영혼 조각. 런이 사망·클리어로 끝나는 순간 Meta().shards 에 한 번 더한다
+    int RunShards() const;
     const SkillPedestal* NearbySkillPedestal() const;
     const WeaponPedestal* NearbyWeaponPedestal() const;
     const UpgradePedestal* NearbyUpgradePedestal() const;
@@ -713,8 +740,16 @@ private:
     bool TryPickupNearbySkill();
     bool TryPickupNearbyWeapon();
     bool TryPickupNearbyUpgrade();
-    // 받침대 줍기를 우선순위(유물, 스킬, 무기, 체급) 순서로 시도한다. A 입력과 TryPlayerInteract 가 같이 쓴다
+    // 근처 제단이 있으면 제단 스크립트(Altar.loom)에 Offer(제단 번호)를 보낸다. 해금은 스크립트가 대화창에서 확인받은 뒤 한다
+    bool TryUnlockNearbyAltar();
+    // 제단이 있는 시작 방에 들어갈 때 제단 스크립트를 하나 띄운다. 방을 나가면 ClearEnemies 가 지운다
+    void SpawnAltarScript();
+    // 받침대 줍기를 우선순위(유물, 스킬, 무기, 체급, 해금 제단) 순서로 시도한다. A 입력과 TryPlayerInteract 가 같이 쓴다
     bool TryPickupNearbyReward();
+    // 1층 시작 방에 해금 제단을 놓는다. 다른 방·층이면 비운다
+    void PopulateUnlockAltars();
+    // 런이 사망·클리어로 끝나는 순간 이번 런의 영혼 조각을 메타 진행에 더한다
+    void AwardRunShards();
     // choiceGroup 묶음의 받침대를 모두 집은 것으로 둔다. keep 은 방금 맞바꾼 무기 받침대라 남긴다
     void ResolveChoiceGroup(int group, const WeaponPedestal* keep = nullptr);
     bool TryUseStairs();
@@ -868,6 +903,12 @@ private:
     std::vector<GoldPickup> goldPickups_;
     std::vector<DropPickup> dropPickups_;
     std::vector<ShopShelf> shopShelves_;
+    std::vector<UnlockAltar> unlockAltars_;
+    MetaProgress meta_;
+    bool metaChanged_ = false;
+    int altarInstance_ = -1;
+    int runRoomsCleared_ = 0;   // 이번 런에서 클리어한 전투 방 수
+    int runBossesKilled_ = 0;
     framework::ObjectTable<Npc> npcs_;  // 방 단위. 방을 나갈 때 비운다
     DialogueState dialogue_;
     bool roomDamaged_ = false;

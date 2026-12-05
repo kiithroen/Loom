@@ -773,6 +773,95 @@ bool ParseShopJson(std::string_view json, ShopConfig& out, std::string& error) {
     return true;
 }
 
+// unlocks.json: { "shardsPerRoom": n, "shardsPerBoss": n, "unlocks": [ { id, kind("relic"|"weapon"|"skill"), cost }, ... ] }.
+// id 가 가리키는 정의가 있는지는 모든 파일을 읽은 뒤 LoadUnits 가 본다
+bool ParseUnlocksJson(std::string_view json, MetaConfig& out, std::string& error) {
+    JsonParser p(json);
+    if (!p.Consume('{', error)) return false;
+    MetaConfig cfg;
+    std::unordered_set<std::string> seenIds;
+    auto next = [&]() {
+        if (p.Peek() == ',') {
+            std::string dummy;
+            p.Consume(',', dummy);
+            return true;
+        }
+        return false;
+    };
+    auto parseUnlock = [&](UnlockDef& def) -> bool {
+        if (!p.Consume('{', error)) return false;
+        std::string kind;
+        if (p.Peek() != '}') {
+            do {
+                std::string key;
+                if (!p.ParseString(key, error) || !p.Consume(':', error)) return false;
+                bool ok = true;
+                if (key == "id") ok = p.ParseString(def.id, error);
+                else if (key == "kind") ok = p.ParseString(kind, error);
+                else if (key == "cost") ok = p.ParseInt(def.cost, error);
+                else ok = p.SkipValue(error);
+                if (!ok) return false;
+            } while (next());
+        }
+        if (!p.Consume('}', error)) return false;
+        if (def.id.empty()) {
+            error = "unlocks.json: 해금의 id 는 필수다";
+            return false;
+        }
+        if (kind == "relic") def.kind = UnlockKind::Relic;
+        else if (kind == "weapon") def.kind = UnlockKind::Weapon;
+        else if (kind == "skill") def.kind = UnlockKind::Skill;
+        else {
+            error = "unlocks.json: kind 는 relic·weapon·skill 중 하나여야 한다 (" + def.id + ")";
+            return false;
+        }
+        if (def.cost <= 0) {
+            error = "unlocks.json: cost 는 양수여야 한다 (" + def.id + ")";
+            return false;
+        }
+        if (!seenIds.insert(def.id).second) {
+            error = "unlocks.json: 중복된 해금 id: " + def.id;
+            return false;
+        }
+        return true;
+    };
+
+    if (p.Peek() != '}') {
+        do {
+            std::string key;
+            if (!p.ParseString(key, error) || !p.Consume(':', error)) return false;
+            if (key == "shardsPerRoom") {
+                if (!p.ParseInt(cfg.shardsPerRoom, error)) return false;
+            } else if (key == "shardsPerBoss") {
+                if (!p.ParseInt(cfg.shardsPerBoss, error)) return false;
+            } else if (key == "unlocks") {
+                if (!p.Consume('[', error)) return false;
+                if (p.Peek() != ']') {
+                    do {
+                        UnlockDef def;
+                        if (!parseUnlock(def)) return false;
+                        cfg.unlocks.push_back(std::move(def));
+                    } while (next());
+                }
+                if (!p.Consume(']', error)) return false;
+            } else if (!p.SkipValue(error)) {
+                return false;
+            }
+        } while (next());
+    }
+    if (!p.Consume('}', error)) return false;
+    if (!p.AtEnd()) {
+        error = "unlocks.json: 객체 뒤에 불필요한 문자가 있다";
+        return false;
+    }
+    if (cfg.shardsPerRoom < 0 || cfg.shardsPerBoss < 0) {
+        error = "unlocks.json: shardsPerRoom·shardsPerBoss 는 0 이상이어야 한다";
+        return false;
+    }
+    out = std::move(cfg);
+    return true;
+}
+
 // upgrades.json: [ { id, name, atlasCol, attackDamage, maxHp, heal, guardStamina, rollCooldownScale }, ... ]
 bool ParseUpgradesJson(std::string_view json, std::vector<UpgradeDef>& out, std::string& error) {
     JsonParser p(json);
@@ -1163,9 +1252,51 @@ bool GameData::LoadUnits(std::span<const GameDataUnit> units, std::string& error
             if (!ParseUpgradesJson(u.content, upgrades, error)) {
                 return false;
             }
+        } else if (u.name == "unlocks.json") {
+            if (!ParseUnlocksJson(u.content, meta, error)) {
+                return false;
+            }
+        }
+    }
+    // 해금은 모든 정의를 읽은 뒤에야 대상이 있는지 알 수 있다
+    for (const UnlockDef& def : meta.unlocks) {
+        const bool exists = (def.kind == UnlockKind::Relic && FindRelic(def.id)) ||
+                            (def.kind == UnlockKind::Weapon && FindWeapon(def.id)) ||
+                            (def.kind == UnlockKind::Skill && FindSkill(def.id));
+        if (!exists) {
+            error = "unlocks.json: 해금 대상 정의가 없다: " + def.id;
+            return false;
+        }
+        if (def.id == combat.defaultWeapon || def.id == combat.defaultSkill) {
+            error = "unlocks.json: 기본 무기·기본 스킬은 해금 목록에 올릴 수 없다: " + def.id;
+            return false;
         }
     }
     return true;
+}
+
+const UnlockDef* GameData::FindUnlock(std::string_view id) const {
+    for (const UnlockDef& def : meta.unlocks) {
+        if (def.id == id) {
+            return &def;
+        }
+    }
+    return nullptr;
+}
+
+std::string_view GameData::UnlockName(const UnlockDef& def) const {
+    switch (def.kind) {
+        case UnlockKind::Relic:
+            if (const RelicDef* r = FindRelic(def.id)) return r->name;
+            break;
+        case UnlockKind::Weapon:
+            if (const WeaponDef* w = FindWeapon(def.id)) return w->name;
+            break;
+        case UnlockKind::Skill:
+            if (const SkillDef* s = FindSkill(def.id)) return s->name;
+            break;
+    }
+    return def.id;
 }
 
 const ShopItemDef* GameData::FindShopItem(std::string_view id) const {

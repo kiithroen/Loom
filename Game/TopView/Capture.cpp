@@ -338,6 +338,72 @@ void SceneBreakables(Recorder& r) {
     r.Capture("after roll");
 }
 
+// 해금 제단: 시작 방 제단 둘과 HUD 영혼 조각, 제단 안내, 확인 대사·선택지, 해금한 뒤 다음 제단으로 넘어간 모습,
+// 조각이 모자란 제단, 사망 화면의 조각 줄
+void SceneAltars(Recorder& r) {
+    game::World& w = r.World();
+    game::MetaProgress meta;
+    meta.shards = 7;
+    w.SetMetaProgress(meta);
+    w.NewRun(1);
+    w.SetGodMode(true);
+    r.Step({});
+    if (w.UnlockAltars().size() < 2) {
+        return;
+    }
+    const game::UnlockAltar first = w.UnlockAltars()[0];
+    w.SetPlayerPosition(9.5f, 5.0f);
+    r.Step({});
+    r.Capture("start room altars");
+    // 값 글자를 가리지 않게 제단 오른쪽 옆에 선다
+    w.SetPlayerPosition(static_cast<float>(first.tx) + 1.6f, static_cast<float>(first.ty) + 0.6f);
+    r.Step({});
+    r.Capture("altar prompt");
+    r.Step(Attack(false));
+    r.Step({}, 30);
+    r.Capture("offer revealing");
+    r.Step(Attack(false));
+    r.Step(Attack(false));
+    r.Capture("unlock / leave");
+    r.Step(Attack(false));
+    r.Step({}, 60);
+    r.Capture("unlocked");
+    for (int i = 0; i < 4 && w.Dialogue().active; ++i) {
+        r.Step(Attack(false));
+    }
+    r.Step({}, 13);
+    r.Capture("after unlock");
+    const game::UnlockAltar second = w.UnlockAltars()[1];
+    w.SetPlayerPosition(static_cast<float>(second.tx) + 1.6f, static_cast<float>(second.ty) + 0.6f);
+    r.Step({});
+    r.Step(Attack(false));
+    r.Step({}, 3);
+    r.Step(Attack(false));
+    r.Step(Attack(false));
+    r.Step(Attack(false));
+    r.Step({}, 60);
+    r.Capture("not enough shards");
+    for (int i = 0; i < 4 && w.Dialogue().active; ++i) {
+        r.Step(Attack(false));
+    }
+
+    // 전투 방 둘을 클리어한 뒤 죽어 조각을 받는다
+    int cleared = 0;
+    for (size_t i = 0; i < w.Floor().rooms.size() && cleared < 2; ++i) {
+        if (w.Floor().rooms[i].type == game::RoomType::Combat) {
+            w.TeleportToRoom(static_cast<int>(i));
+            r.Step({}, 3);
+            w.ForceClearRoom();
+            r.Step({});
+            ++cleared;
+        }
+    }
+    w.SetGodMode(false);
+    w.SetPlayerHp(0);
+    r.Step({}, 30);
+    r.Capture("death: shards earned");
+}
+
 struct Scene {
     const char* name;
     void (*run)(Recorder&);
@@ -352,6 +418,7 @@ const Scene kScenes[] = {
     {"bossreward", SceneBossReward},
     {"drops", SceneDrops},
     {"breakables", SceneBreakables},
+    {"altars", SceneAltars},
 };
 
 }  // namespace

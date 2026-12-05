@@ -28,6 +28,7 @@ Loom과 `loom_runtime` + `game_framework` 위에서 만드는 고전 판타지 �
 - **보스 처치 보상**: 계단 옆에 하트 2개와 스킬 교체·무기 교체·체급 강화 받침대 셋이 나오고, 셋 중 하나만 집는다
 - **드랍 아이템**: 체력이 가득 찬 채 노히트로 방을 끝내면 하트 대신 파란 하트(방어막)가 나오고, 적은 낮은 확률로 강화 구슬(공격력 또는 이동 속도)을 떨어뜨린다
 - **골드와 상점**: 적이 죽으면 골드를 떨어뜨리고, 상점 방의 상인에게서 소모품·소형 강화·유물을 골드로 산다. 골드는 층을 넘어가도 남고 새 런에서 0 이 된다
+- **메타 성장**: 런이 끝나면 영혼 조각을 받고, 1층 시작 방의 해금 제단에서 조각을 바쳐 유물·무기·스킬을 보상 풀에 더한다. 영구 스탯은 오르지 않는다
 
 ## 적·보스 구성 (목표)
 
@@ -51,18 +52,18 @@ Loom과 `loom_runtime` + `game_framework` 위에서 만드는 고전 판타지 �
 
 ## 현재 구현 상태
 
-현재 저장소에는 `320×180` 가상 해상도(상단 `20px` HUD + 하단 `20×10` 방) 기반의 3층 던전(1층 지하묘지·2층 침수 동굴·3층 심연 성소)과 전투·패링·투사체·히트스톱 시스템, 방 연출·가시/물/용암 함정·상점 방(상인 대화·진열대)과 골드·적 7종(`Slime`·`SkeletonArcher`·`SkeletonKnight`·`BogToad`·`SporeMage`·`CinderImp`·`AbyssalWarden`)·보스 3종(`CryptGuardian`·`MireHydra`·`AbyssalLord`)·유물 14종(6칸 슬롯)·스킬 3종(`WhirlwindSlash`·`DashStrike`·`FlameWave`)·클리어/사망 및 재시작 흐름이 구현되어 있다.
+현재 저장소에는 `320×180` 가상 해상도(상단 `20px` HUD + 하단 `20×10` 방) 기반의 3층 던전(1층 지하묘지·2층 침수 동굴·3층 심연 성소)과 전투·패링·투사체·히트스톱 시스템, 방 연출·가시/물/용암 함정·상점 방(상인 대화·진열대)과 골드·해금 제단과 영혼 조각(메타 성장)·적 7종(`Slime`·`SkeletonArcher`·`SkeletonKnight`·`BogToad`·`SporeMage`·`CinderImp`·`AbyssalWarden`)·보스 3종(`CryptGuardian`·`MireHydra`·`AbyssalLord`)·유물 14종(6칸 슬롯)·스킬 3종(`WhirlwindSlash`·`DashStrike`·`FlameWave`)·클리어/사망 및 재시작 흐름이 구현되어 있다.
 
 | 항목 | 내용 |
 |---|---|
 | 엔진 | C++ + raylib (FetchContent 5.5) |
-| 자리 | `Game/TopView/` (`Art.*`, `Audio.*`, `Dungeon.*`, `GameData.*`, `Renderer.*`, `World.h`, `World*.cpp`(틱·스크립트 로드 `World`, 런·층·방 진행 `WorldRun`, 받침대·보상·유물 `WorldRewards`, 상점·골드·대화창 `WorldShop`, 플레이어 틱 `WorldPlayer`, 스폰·액터 조회 `WorldActors`, 전투 판정 `WorldCombat`, 이동·충돌·방 전환 `WorldPhysics`, 연출 `WorldFx`, 호스트 바인딩 `WorldHost*`), `Main.cpp`, `Assets/atlas.png`, `Data/*.json`, `Rooms/*.txt`, `Scripts/*.loom`) |
-| 아트·렌더링 | 지하묘지 20색 제한 팔레트(`game::palette`), `256×160` `16×16` 스프라이트 아틀라스(`Game/TopView/Assets/atlas.png`, `Tools/generate_atlas.py` 생성): 던전 타일셋(바닥 4변형·벽 오토타일링·수평/수직 문·가시 함정 3단계·받침대·스폰 마법진), 주인공 3방향(하·상·좌 + 좌우 반전), 적 3종 쿼터뷰 2방향(앞대각·뒤대각 + 좌우 반전), 보스 `32×32` 정면, 유물 5종·투사체·하트 HUD, 상점(상인·금화 각 2프레임, 진열대, 8행 5~7열 상점 물건과 14열 깃털), 체급 강화 아이콘 3종(돌판 테두리, 10×10 축소에서 남는 줄·열에 맞춰 그림), 드랍 아이콘(8행 11열 파란 하트, 12·13열 공격·속도 구슬), 부서지는 타일(9행 0열 항아리, 1열 해골 더미) |
+| 자리 | `Game/TopView/` (`Art.*`, `Audio.*`, `Dungeon.*`, `GameData.*`, `MetaProgress.*`, `Renderer.*`, `World.h`, `World*.cpp`(틱·스크립트 로드 `World`, 런·층·방 진행 `WorldRun`, 받침대·보상·유물 `WorldRewards`, 상점·골드·대화창 `WorldShop`, 플레이어 틱 `WorldPlayer`, 스폰·액터 조회 `WorldActors`, 전투 판정 `WorldCombat`, 이동·충돌·방 전환 `WorldPhysics`, 연출 `WorldFx`, 호스트 바인딩 `WorldHost*`), `Main.cpp`, `Assets/atlas.png`, `Data/*.json`, `Rooms/*.txt`, `Scripts/*.loom`) |
+| 아트·렌더링 | 지하묘지 20색 제한 팔레트(`game::palette`), `256×256` `16×16` 스프라이트 아틀라스(`Game/TopView/Assets/atlas.png`, `Tools/generate_atlas.py` 생성): 던전 타일셋(바닥 4변형·벽 오토타일링·수평/수직 문·가시 함정 3단계·받침대·스폰 마법진), 주인공 3방향(하·상·좌 + 좌우 반전), 적 3종 쿼터뷰 2방향(앞대각·뒤대각 + 좌우 반전), 보스 `32×32` 정면, 유물 5종·투사체·하트 HUD, 상점(상인·금화 각 2프레임, 진열대, 8행 5~7열 상점 물건과 14열 깃털), 체급 강화 아이콘 3종(돌판 테두리, 10×10 축소에서 남는 줄·열에 맞춰 그림), 드랍 아이콘(8행 11열 파란 하트, 12·13열 공격·속도 구슬), 부서지는 타일(9행 0열 항아리, 1열 해골 더미), 영혼 조각(9행 2열, 금화와 같은 자리 크기), 무기 아이콘(9행 3~5열 검·창·활, 받침대·제단에 10×10 으로 줄여 그린다) |
 | 오디오 | `Game/TopView/Audio.*` 가 `SfxId` 마다 효과음 레시피와 BGM 곡 데이터(층별 던전 테마·보스 테마)를 갖고, 프레임워크 칩튠 합성(`Framework/Synth.h`)으로 만들어 `Framework/AudioPlayer.h` 로 튼다. 월드는 헤드리스로 `SfxId` 이벤트만 쌓는다 |
 | 로직 | 고정 틱(`game::kTickRate`). 헤드리스 `game::World` 를 창 루프와 테스트 러너가 같이 쓴다 |
 | 던전 및 방 | 시드 기반 1층 던전 트리(`Start`·`Combat`·막다른 `Treasure`·가장 먼 막다른 `Boss`·`Shop`), `20×10` ASCII 방 템플릿 로더, 슬라이드 방 전환, `CombatRoom.loom` 문 잠금/스폰/해제 연출, `SpikeTrap.loom` 주기 가시 함정, 상단 `20px` HUD(하트·골드·유물 슬롯 5칸·미니맵) |
 | 전투·패링·적 | 4방향 스냅 근접 부채꼴 베기·넉백·풀피 검기(`SwordBeam`), B 가드 유지 + 연타 감쇠 저스트 패링(`ParryWindowForDecay`), 투사체(`Arrow`) 및 반사, 히트스톱(`hitstopTicks_`), 적 3종(`Slime`·`SkeletonArcher`·`SkeletonKnight`), 보스(`CryptGuardian`) 2페이즈·`BossRoom.loom` |
-| 유물·런 상태 | 보스 처치 보상 묶음(스킬·무기·체급 택1, `Data/upgrades.json`), 보물 방·보상 전투 방 받침대 택1 및 유물 10종(`HeartVessel`·`KeenEdge`·`SwiftBoots`·`AegisCrest`·`VampiricFang`·`PrismShield`·`ShockBuckler`·`IronBoots`·`ShadowCloak`·`CrushingGauntlet`), 전투 방 하트 드랍(노히트 확정, 체력이 가득 차면 파란 하트), 강화 구슬 드랍, `RunState`(`Playing`·`Dead`·`Victory`) 및 새 시드 재시작 |
+| 유물·런 상태 | 보스 처치 보상 묶음(스킬·무기·체급 택1, `Data/upgrades.json`), 보물 방·보상 전투 방 받침대 택1 및 유물 10종(`HeartVessel`·`KeenEdge`·`SwiftBoots`·`AegisCrest`·`VampiricFang`·`PrismShield`·`ShockBuckler`·`IronBoots`·`ShadowCloak`·`CrushingGauntlet`), 전투 방 하트 드랍(노히트 확정, 체력이 가득 차면 파란 하트), 강화 구슬 드랍, 해금 제단과 영혼 조각(`Data/unlocks.json`, 저장 파일 `progress.txt`), `RunState`(`Playing`·`Dead`·`Victory`) 및 새 시드 재시작 |
 
 ### 전투·패링 및 투사체 규칙 (`game::World`)
 
@@ -86,7 +87,7 @@ Loom과 `loom_runtime` + `game_framework` 위에서 만드는 고전 판타지 �
 - **셋 중 하나**: 세 받침대는 보스 방 번호를 `choiceGroup` 으로 갖는 한 묶음이다. 하나를 집으면 `ResolveChoiceGroup` 이 같은 묶음의 나머지를 집은 것으로 둔다. 무기 받침대는 집으면 든 무기와 맞바꾸고 내려놓은 무기가 남아 다시 바꿀 수 있다. 시작 방 무기 거치대는 묶음이 아니다(`choiceGroup` -1)
 - **고르는 법**: 스킬은 장착하지 않은 스킬 중 `(시드 + 층) % 개수`, 무기는 들지 않은 무기 중 `(시드 + 층 x 3) % 개수`, 체급은 `upgrades.json` 의 `(시드 + 층 x 5) % 개수` 번째다
 - **체급 강화** (`ApplyUpgrade`): `upgrades.json` 의 `attackDamage`(공격력)·`maxHp`(최대 체력, 그 뒤 `heal` 만큼 회복)·`guardStamina`(가드 스태미나 최대치)·`rollCooldownScale`(구르기 쿨타임 배율, 곱해서 쌓인다)를 플레이어 기본 값에 바로 더한다. 구르기 배율은 `Player::rollCooldownScale` 에 두어 유물 보정(`mods`)을 다시 걸 때 지워지지 않는다. 받침대 안내 문구는 효과 필드로 만든다(`DescribeUpgrade`)
-- **줍기 순서**: A 와 `TryPlayerInteract` 는 유물, 스킬, 무기, 체급 받침대 순으로 줍기를 시도하고(`TryPickupNearbyReward`), 없으면 계단, 상점 순이다. 화면 안내도 같은 순서로 하나만 띄운다
+- **줍기 순서**: A 와 `TryPlayerInteract` 는 유물, 스킬, 무기, 체급 받침대, 해금 제단 순으로 시도하고(`TryPickupNearbyReward`), 없으면 계단, 상점 순이다. 화면 안내도 같은 순서로 하나만 띄운다
 
 ### 파괴 오브젝트 (`WorldPhysics.cpp`)
 
@@ -112,6 +113,18 @@ Loom과 `loom_runtime` + `game_framework` 위에서 만드는 고전 판타지 �
 - **골드**: `Mob`·`Boss` 의 `Dead` 상태가 `DropGold(_goldDrop)` 을 부른다(`_goldDrop` 은 `enemies.json` 의 `fields` 로 적마다 덮어쓴다). 닢마다 바닥 픽업 하나이고, 플레이어가 `kGoldMagnetRange` 안에 오면 끌려와 `kGoldPickupRange` 에서 줍는다
 - **경제 불변식** (`Game/shop_economy`): 골드는 잡몹·보스의 `_goldDrop` 과 부서지는 타일에서만 나온다. 시드 평균으로 첫 상점보다 얕은 방에서 버는 골드는 그 상점의 가장 싼 진열대 값 이상이고, 한 층을 다 돌아 버는 골드는 그 층 진열대 값 합보다 적으며, 1층을 다 돌고 2층 첫 상점까지 모은 골드는 2층 유물 값 이상이어야 한다. 가격을 바꾸면 이 테스트로 확인한다
 - **상인**: 상점 방에 들어갈 때 `N` 자리에 `Shopkeeper.loom` 인스턴스를 띄우고 방을 나가면 지운다. 플레이어와 겹치면 플레이어를 밀어낸다. A 를 누르면 진열대 근처에서는 방의 첫 상인에게 `Browse(slot)` 을, 아니면 `kNpcTalkRange` 안의 가장 가까운 상인에게 `Talk` 를 보낸다
+
+### 메타 성장 (`WorldRewards.cpp`, `MetaProgress.*`, `Scripts/Altar.loom`)
+
+영구 스탯은 오르지 않는다. 런 사이에 남는 것은 영혼 조각과 해금 목록뿐이고, 해금은 보상 풀에 유물·무기·스킬을 더하기만 한다.
+
+- **해금 목록** (`Data/unlocks.json`): `shardsPerRoom`·`shardsPerBoss` 와 `unlocks` 배열이다. 항목은 `id`(유물·무기·스킬 ID), `kind`(`relic`·`weapon`·`skill`), `cost`(영혼 조각, 1 이상)다. 목록에 있는 ID 는 해금하기 전까지 어느 보상 풀(보물 방·보상 전투 방 받침대, 보스 보상 묶음, 상점 유물 진열대, 시작 방 무기 거치대)에도 나오지 않고, 목록에 없는 것은 처음부터 열려 있다. 없는 ID, 중복, 알 수 없는 `kind`, 기본 무기·기본 스킬(`combat.json` 의 `defaultWeapon`·`defaultSkill`)은 로드 오류다
+- **영혼 조각**: 런이 끝나면(사망 또는 클리어) `RunShards()`(클리어한 전투 방 수 x `shardsPerRoom` + 잡은 보스 수 x `shardsPerBoss`)를 가진 조각에 더한다(`AwardRunShards`). R 로 런 도중에 다시 시작하면 받지 않는다. 사망·클리어 화면에 받은 조각과 합계를 띄운다
+- **해금 제단**: 1층 시작 방에만 있고, 시작 방을 처음 떠나면 사라져 그 런에서는 다시 나오지 않는다. 정해진 제단 자리 둘에 아직 해금하지 않은 항목을 데이터 순서대로 올린다(바닥이 아닌 자리는 건너뛴다). 제단이 있는 방에 들어가면 `Altar.loom` 인스턴스를 하나 띄우고 방을 나가면 지운다
+- **해금하기**: 제단 앞에서 A 를 누르면 `Altar.loom` 에 `Offer(제단 번호)` 를 보내고, 스크립트가 값과 가진 조각을 말한 뒤 `Unlock`/`Leave` 를 묻는다. 영구 화폐라 확인 없이 사지 않는다. `UnlockAtAltar` 는 조각이 모자라면 `NotEnoughShards` 를 돌려주고 아무것도 바꾸지 않는다. 해금하면 조각을 빼고 해금 목록에 더한 뒤 1층 보상 풀(받침대·상점·시작 방 무기 거치대)과 제단을 다시 만든다. 그래서 한 런의 풀은 (시드, 시작 방을 떠날 때의 해금 목록)으로 정해진다
+- **저장** (`progress.txt`): `Main.cpp` 가 시작할 때 읽어 `SetMetaProgress` 로 넘기고, `ConsumeMetaChanged()` 가 참이면(조각을 받았거나 해금했을 때) `WriteSaveFile` 로 쓴다. 형식은 줄마다 `key=value` 이고 `version`, `shards`, 해금마다 `unlock=<id>` 한 줄이다(`SerializeMetaProgress`). 읽을 때(`ParseMetaProgress`) 모르는 키, `=` 없는 줄, 숫자가 아닌 조각, 빈 ID·중복 ID 는 건너뛰고 음수 조각은 0 으로 둔다
+- **HUD·안내**: 제단이 있는 동안 HUD 의 골드 자리에 영혼 조각 수를 띄운다. 제단 위에 해금할 것의 아이콘을, 아래에 값을 띄우고 값은 가진 조각으로 살 수 있으면 보라, 아니면 회색이다. 제단 앞 안내는 `A: Unlock <이름> (<값> shards)` 다
+- **불변식** (`Game/meta_unlocks`): 잠긴 ID 는 어느 풀에도 나오지 않고, 제단에서 해금한 뒤의 1층 풀은 같은 시드·같은 해금 목록으로 시작한 새 런의 풀과 같다. 시드 평균으로 1층을 보스까지 다 돌아 받는 조각은 목록 첫 항목의 값 이상이고, 세 층을 다 돈 런 한 번으로 받는 조각은 전체 해금 값의 합보다 적어야 한다. 값을 바꾸면 이 테스트로 확인한다
 
 ### 대화창 (`WorldShop.cpp`)
 
@@ -191,7 +204,7 @@ Loom과 `loom_runtime` + `game_framework` 위에서 만드는 고전 판타지 �
 | `PlayerShockwave(r, dmg, kb)` / `FirePlayerProjectile(pos, dir, speed, dmg)` / `DashPlayer(dir, dist)` | 함수 | 플레이어 주변 충격파, 플레이어 투사체 발사, 방향 돌진 이동 |
 | `EquipSkill(id)` | 함수 | `Data/skills.json` ID로 액티브 스킬을 장착한다 |
 | `CanAttack()` / `CanRoll()` / `CanPlayerSkill()` / `CanGuardCancel()` | 함수 | 액터의 공격·구르기·스킬·가드 캔슬 가능 여부를 조회한다 |
-| `TryPlayerInteract()` | 함수 | 주변 유물·스킬·무기 받침대 줍기, 계단 이동, 상점 진열대 흥정·상인 말 걸기를 시도한다 |
+| `TryPlayerInteract()` | 함수 | 주변 유물·스킬·무기 받침대 줍기, 해금 제단 확인 대화, 계단 이동, 상점 진열대 흥정·상인 말 걸기를 시도한다 |
 | `SetMoveScale(scale)` / `SetLockFacing(locked)` | 함수 | 액터 이동 속도 배율과 바라보기 고정을 제어한다 |
 | `PlayerBeginAttack(cd, vis)` / `BeginGuard()` / `EndGuard()` / `RegenGuardStamina()` | 함수 | 플레이어 공격 시작, 액터 가드/패링 시작·종료, 가드 스태미나 회복을 처리한다 |
 | `IsAttackHeld()` / `BeginCharge()` / `EndCharge()` / `IsChargeReady()` | 함수 | A 홀드 여부 조회, 차지 시작(이동 `charge.moveSpeedScale` 배·바라보기 고정)·종료, 차지 완료 여부. 차지는 히트스톱이 아닌 틱마다 차고 `charge.ticks` 에 닿는 틱에 `ChargeReady` 효과음을 낸다 |
@@ -205,6 +218,9 @@ Loom과 `loom_runtime` + `game_framework` 위에서 만드는 고전 판타지 �
 | `ShopItemLabel(slot)` | 함수 | 선택지에 바로 넘기는 `"이름 - 가격G"`. 없거나 팔린 진열대는 빈 문자열(숨긴 선택지) |
 | `BuyResult` | 호스트 `enum` | 사기 결과(`Bought`, `NotEnoughGold`, `SoldOut`, `CannotCarry`) |
 | `BuyShopItem(slot)` | 함수 | 현재 방 진열대 물건을 사고 `BuyResult` 를 돌려준다 |
+| `UnlockAltarName(index)` / `UnlockAltarCost(index)` / `MetaShards()` | 함수 | 해금 제단 번호별 이름·값(없는 번호는 빈 문자열·0), 가진 영혼 조각 |
+| `UnlockResult` | 호스트 `enum` | 해금 결과(`Unlocked`, `NotEnoughShards`, `NotAvailable`) |
+| `UnlockAltar(index)` | 함수 | 그 제단의 해금을 사고 `UnlockResult` 를 돌려준다. 해금하면 제단 목록을 다시 만들어 번호가 바뀌므로 이름·값은 그 전에 읽는다 |
 
 ### 공용 스크립트 (`Scripts/Common.loom`, `Scripts/Mob.loom`, `Scripts/Boss.loom`)
 
@@ -232,4 +248,4 @@ Loom과 `loom_runtime` + `game_framework` 위에서 만드는 고전 판타지 �
 - **조작**: WASD/화살표 이동(8방향 이동, 4방향 바라보기 스냅, 대화 선택지 위아래), 마우스 좌클릭/Space/Z 공격(A, 소폭 전진 스텝, 검은 누르고 있으면 차지 후 회전 베기), 마우스 우클릭/X 방패 가드·저스트 패링(B), Left Shift/C/Left Ctrl 구르기·대시(C), E/V 액티브 스킬(S), M 음소거(설정 저장 파일에 남는다), P/ESC 일시정지(웹은 탭이 숨으면, 안드로이드는 화면에서 내려가면 저절로 일시정지), R 새 시드 1층 재시작, F5 `Scripts/`·`Rooms/`·`Data/`·`Assets/` 핫 리로드(데스크톱은 파일이 바뀌면 저절로 다시 읽는다. 실패 시 기존 상태 유지), F3 디버그 HUD(적 상태·대기 사유, 사각형 히트박스, `TickStats`, 최근 `TraceHooks` 로그)
 - **터치 조작**(안드로이드, 첫 터치 뒤의 웹): 왼쪽 아래 D패드, 오른쪽 아래 A·B·C·S 버튼, 오른쪽 위 II 일시정지. 안드로이드 뒤로 가기 키도 일시정지다. 일시정지·사망 화면 안내 문구는 터치 버튼 이름으로 바뀐다. 웹을 터치 기기에서 세로로 들면 화면 위쪽에 가로로 돌리라는 안내가 뜬다(`Web/shell.html`)
 - **호스트 매니페스트**: `loom_topview --dump-host Game/TopView/host_manifest.json` 으로 호스트 시그니처를 덤프하고 `loom check --host Game/TopView/host_manifest.json Game/TopView/Scripts` 로 게임 빌드 없이 스크립트를 검증한다
-- **검증**: `Tests/Game*Tests.cpp` 의 `Game/*` 테스트(`Game/enemy_script`, `Game/combat_melee`, `Game/parry_and_guard`, `Game/spike_trap`, `Game/run_lifecycle`, `Game/damage_events_and_relics`, `Game/run_flow`, `Game/boss_reward_choice`, `Game/drop_pickups`, `Game/breakables`, `Game/fast_move`, `Game/shop_buy_through_dialogue`, `Game/shop_item_effects`, `Game/shop_economy` 등)가 `game::World` 와 `Dungeon` 을 헤드리스 틱 단위로 확인한다
+- **검증**: `Tests/Game*Tests.cpp` 의 `Game/*` 테스트(`Game/enemy_script`, `Game/combat_melee`, `Game/parry_and_guard`, `Game/spike_trap`, `Game/run_lifecycle`, `Game/damage_events_and_relics`, `Game/run_flow`, `Game/boss_reward_choice`, `Game/drop_pickups`, `Game/breakables`, `Game/fast_move`, `Game/shop_buy_through_dialogue`, `Game/shop_item_effects`, `Game/shop_economy`, `Game/meta_unlocks` 등)가 `game::World` 와 `Dungeon` 을 헤드리스 틱 단위로 확인한다

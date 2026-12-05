@@ -1225,6 +1225,9 @@ bool RunGamePlayerScriptTest(std::string& reason) {
         reason = "Bow 무기 스크립트 전환 실패";
         return false;
     }
+    // 구르기·런지로 밀려난 자리가 시작 방 제단 앞이면 A 가 제단으로 가므로 방 가운데로 옮겨 쏜다
+    world.SetPlayerPosition(static_cast<float>(world.CurrentRoom().width) * 0.5f,
+                            static_cast<float>(world.CurrentRoom().height) * 0.5f - 1.0f);
     while (world.PlayerState().attack.cooldownTicks > 0) {
         world.Step({});
     }
@@ -1701,6 +1704,353 @@ bool RunGameDropPickupsTest(std::string& reason) {
     return true;
 }
 
+// 메타 성장. unlocks.json 에 오른 유물·무기·스킬은 해금 전에는 어느 보상 풀에도 나오지 않고, 1층 시작 방 제단에서 대화로 확인받아
+// 영혼 조각으로 해금하면 그 해금 목록으로 새로 시작한 런과 같은 풀이 된다. 제단은 시작 방을 떠나면 사라지고, 런이 사망·클리어로
+// 끝나면 클리어한 전투 방과 보스 수만큼 조각을 받는다. 값과 순서는 Data/unlocks.json 을 읽어 계산한다
+bool RunGameMetaUnlocksTest(std::string& reason) {
+    const fs::path gameDir(LOOM_TOPVIEW_DIR);
+    auto load = [&](game::World& w) {
+        std::string err;
+        if (!w.LoadRooms(gameDir / "Rooms", err) || !w.LoadData(gameDir / "Data", err) ||
+            !w.LoadScripts(gameDir / "Scripts", err)) {
+            reason = "게임 리소스 로드 실패: " + err;
+            return false;
+        }
+        return true;
+    };
+    game::World world;
+    if (!load(world)) {
+        return false;
+    }
+    const game::MetaConfig& meta = world.Data().meta;
+    if (meta.unlocks.size() < 3) {
+        reason = "unlocks.json 의 해금이 셋 미만이라 제단 순서를 확인할 수 없다";
+        return false;
+    }
+    const game::Input pressA{0.0f, 0.0f, true};
+    auto stepUntil = [](game::World& w, auto done, int ticks) {
+        for (int i = 0; i < ticks && !done(); ++i) {
+            w.Step({});
+        }
+        return done();
+    };
+
+    // 1. 해금하지 않은 것은 보물·보상 방 유물, 상점 유물, 시작 방 무기 거치대, 보스 보상 어디에도 나오지 않는다
+    auto findLocked = [&](const game::World& w) -> std::string {
+        for (const game::RelicPedestal& p : w.Pedestals()) {
+            if (!p.relicId.empty() && !w.IsUnlocked(p.relicId)) return "유물 받침대 " + p.relicId;
+        }
+        for (const game::ShopShelf& s : w.ShopShelves()) {
+            if (!s.relicId.empty() && !w.IsUnlocked(s.relicId)) return "상점 유물 " + s.relicId;
+        }
+        for (const game::WeaponPedestal& p : w.WeaponPedestals()) {
+            if (!p.weaponId.empty() && !w.IsUnlocked(p.weaponId)) return "무기 받침대 " + p.weaponId;
+        }
+        for (const game::SkillPedestal& p : w.SkillPedestals()) {
+            if (!p.skillId.empty() && !w.IsUnlocked(p.skillId)) return "스킬 받침대 " + p.skillId;
+        }
+        return {};
+    };
+    world.SetGodMode(true);
+    for (uint64_t seed = 1; seed <= 12; ++seed) {
+        world.SetMetaProgress({});
+        world.NewRun(seed);
+        world.SetGodMode(true);
+        for (int floorNo = 1; floorNo <= game::kMaxFloors; ++floorNo) {
+            if (floorNo > 1 && !world.JumpToFloor(floorNo)) {
+                reason = std::format("{}층으로 넘어가지 못했다", floorNo);
+                return false;
+            }
+            // 보상 전투 방은 스크립트가 전멸을 보고 유물 고르기를 내놓을 때까지 돌린다
+            if (const int rewardRoom = world.Floor().rewardCombatRoom; rewardRoom >= 0) {
+                world.TeleportToRoom(rewardRoom);
+                stepUntil(world, [&] { return world.AliveEnemyCount() > 0; }, game::kTickRate * 2);
+                world.KillAllEnemies();
+                stepUntil(world, [&] { return world.CurrentRoom().cleared; }, game::kTickRate * 4);
+            }
+            world.TeleportToRoom(world.Floor().bossRoom);
+            world.ForceClearRoom();
+            if (const std::string found = findLocked(world); !found.empty()) {
+                reason = std::format("시드 {} {}층: 해금하지 않은 {} 가 보상 풀에 나왔다", seed, floorNo, found);
+                return false;
+            }
+        }
+    }
+
+    // 2. 제단은 1층 시작 방에 unlocks 순서대로 아직 해금하지 않은 것부터 놓이고, 조각이 모자라면 확인해도 아무것도 바뀌지 않는다
+    auto waitDialogue = [&](game::World& w) {
+        return stepUntil(w, [&] { return w.Dialogue().active; }, 6);
+    };
+    auto advanceLine = [&](game::World& w) {
+        if (!w.Dialogue().active || w.Dialogue().choosing) {
+            return;
+        }
+        if (w.Dialogue().revealed < w.Dialogue().textLength) {
+            w.Step(pressA);
+        }
+        w.Step(pressA);
+    };
+    // 제단 앞에서 A 로 대화를 열고, 묻는 대사를 넘겨 첫 선택지(Unlock)를 고른 뒤 남은 대사를 넘겨 대화창을 닫는다
+    auto unlockViaAltar = [&](game::World& w, size_t altarIndex) {
+        const game::UnlockAltar altar = w.UnlockAltars()[altarIndex];
+        const game::UnlockDef* def = w.Data().FindUnlock(altar.unlockId);
+        w.SetPlayerPosition(static_cast<float>(altar.tx) + 0.5f, static_cast<float>(altar.ty) - 0.6f);
+        w.Step({});
+        w.Step(pressA);
+        if (!waitDialogue(w) || w.Dialogue().speaker != "Altar" || !def ||
+            w.Dialogue().text.find(std::string(w.Data().UnlockName(*def))) == std::string::npos) {
+            reason = "제단 앞 A 로 해금 이름이 든 제단 대사가 뜨지 않았다: " + w.Dialogue().text;
+            return false;
+        }
+        advanceLine(w);
+        if (!w.Dialogue().choosing || w.Dialogue().cursor != 0) {
+            reason = "제단 대사 뒤에 Unlock 선택지가 뜨지 않았다";
+            return false;
+        }
+        w.Step(pressA);
+        for (int i = 0; i < 6 && w.Dialogue().active; ++i) {
+            advanceLine(w);
+        }
+        w.Step({});
+        if (w.Dialogue().active) {
+            reason = "제단 대화가 끝나지 않았다";
+            return false;
+        }
+        return true;
+    };
+    world.SetMetaProgress({});
+    world.NewRun(5);
+    if (world.UnlockAltars().size() < 2 || world.UnlockAltars()[0].unlockId != meta.unlocks[0].id ||
+        world.UnlockAltars()[1].unlockId != meta.unlocks[1].id || world.UnlockAltars()[0].roomIndex != world.Floor().startRoom) {
+        reason = "시작 방 제단이 unlocks.json 순서의 앞 두 해금이 아니다";
+        return false;
+    }
+    world.ConsumeMetaChanged();
+    if (!unlockViaAltar(world, 0)) {
+        return false;
+    }
+    if (world.Meta().shards != 0 || !world.Meta().unlocked.empty() || world.ConsumeMetaChanged()) {
+        reason = "조각이 없는데 제단에서 해금되었거나 메타 진행이 바뀌었다";
+        return false;
+    }
+
+    // 3. 조각이 있으면 확인한 해금이 조각을 빼고 목록에 들고, 1층 풀·거치대·제단은 그 해금 목록으로 새로 시작한 런과 같다
+    int totalCost = 0;
+    for (const game::UnlockDef& def : meta.unlocks) {
+        totalCost += def.cost;
+    }
+    game::MetaProgress rich;
+    rich.shards = totalCost + 3;
+    world.SetMetaProgress(rich);
+    world.NewRun(5);
+    world.ConsumeMetaChanged();
+    if (!unlockViaAltar(world, 0) || !unlockViaAltar(world, 0)) {
+        return false;
+    }
+    const std::vector<std::string> expectedUnlocked = {meta.unlocks[0].id, meta.unlocks[1].id};
+    if (world.Meta().unlocked != expectedUnlocked || world.Meta().shards != rich.shards - meta.unlocks[0].cost - meta.unlocks[1].cost ||
+        !world.ConsumeMetaChanged()) {
+        reason = std::format("제단 해금 두 번의 결과가 다르다 (조각 {}, 해금 {}개)", world.Meta().shards, world.Meta().unlocked.size());
+        return false;
+    }
+    if (world.UnlockAltars().empty() || world.UnlockAltars()[0].unlockId != meta.unlocks[2].id) {
+        reason = "해금 뒤 제단이 다음 해금으로 넘어가지 않았다";
+        return false;
+    }
+    for (const std::string& id : expectedUnlocked) {
+        const game::UnlockDef* def = world.Data().FindUnlock(id);
+        const bool onRack = std::any_of(world.WeaponPedestals().begin(), world.WeaponPedestals().end(),
+                                        [&](const game::WeaponPedestal& p) { return p.weaponId == id; });
+        if (def && def->kind == game::UnlockKind::Weapon && !onRack) {
+            reason = "해금한 무기 " + id + " 가 시작 방 거치대에 오르지 않았다";
+            return false;
+        }
+    }
+    game::World fresh;
+    if (!load(fresh)) {
+        return false;
+    }
+    fresh.SetMetaProgress(world.Meta());
+    fresh.NewRun(5);
+    auto samePools = [](const game::World& a, const game::World& b) {
+        if (a.Pedestals().size() != b.Pedestals().size() || a.ShopShelves().size() != b.ShopShelves().size() ||
+            a.WeaponPedestals().size() != b.WeaponPedestals().size() || a.UnlockAltars().size() != b.UnlockAltars().size()) {
+            return false;
+        }
+        for (size_t i = 0; i < a.Pedestals().size(); ++i) {
+            const game::RelicPedestal& p = a.Pedestals()[i];
+            const game::RelicPedestal& q = b.Pedestals()[i];
+            if (p.roomIndex != q.roomIndex || p.tx != q.tx || p.ty != q.ty || p.relicId != q.relicId) return false;
+        }
+        for (size_t i = 0; i < a.ShopShelves().size(); ++i) {
+            const game::ShopShelf& p = a.ShopShelves()[i];
+            const game::ShopShelf& q = b.ShopShelves()[i];
+            if (p.slot != q.slot || p.itemId != q.itemId || p.relicId != q.relicId || p.price != q.price) return false;
+        }
+        for (size_t i = 0; i < a.WeaponPedestals().size(); ++i) {
+            const game::WeaponPedestal& p = a.WeaponPedestals()[i];
+            const game::WeaponPedestal& q = b.WeaponPedestals()[i];
+            if (p.tx != q.tx || p.ty != q.ty || p.weaponId != q.weaponId) return false;
+        }
+        for (size_t i = 0; i < a.UnlockAltars().size(); ++i) {
+            if (a.UnlockAltars()[i].unlockId != b.UnlockAltars()[i].unlockId) return false;
+        }
+        return true;
+    };
+    if (!samePools(world, fresh)) {
+        reason = "제단에서 해금한 런의 1층 풀이 같은 해금 목록으로 새로 시작한 런과 다르다";
+        return false;
+    }
+
+    // 4. 해금하면 기본으로 잠긴 유물이 보상 풀에 들어온다
+    game::MetaProgress all;
+    for (const game::UnlockDef& def : meta.unlocks) {
+        all.unlocked.push_back(def.id);
+    }
+    bool unlockedRelicSeen = false;
+    for (uint64_t seed = 1; seed <= 20 && !unlockedRelicSeen; ++seed) {
+        fresh.SetMetaProgress(all);
+        fresh.NewRun(seed);
+        for (const game::RelicPedestal& p : fresh.Pedestals()) {
+            const game::UnlockDef* def = fresh.Data().FindUnlock(p.relicId);
+            unlockedRelicSeen = unlockedRelicSeen || (def && def->kind == game::UnlockKind::Relic);
+        }
+    }
+    if (!unlockedRelicSeen) {
+        reason = "모두 해금해도 기본으로 잠긴 유물이 시드 20 개의 보물 받침대에 한 번도 나오지 않았다";
+        return false;
+    }
+
+    // 5. 시작 방을 떠나면 제단은 사라지고 돌아와도 다시 생기지 않는다
+    world.NewRun(6);
+    int otherRoom = -1;
+    for (const game::DungeonRoom& r : world.Floor().rooms) {
+        if (r.index != world.Floor().startRoom && otherRoom < 0) {
+            otherRoom = r.index;
+        }
+    }
+    world.TeleportToRoom(otherRoom);
+    const bool goneAway = world.UnlockAltars().empty();
+    world.TeleportToRoom(world.Floor().startRoom);
+    if (!goneAway || !world.UnlockAltars().empty()) {
+        reason = "시작 방을 떠난 뒤에도 제단이 남았거나 돌아오니 다시 생겼다";
+        return false;
+    }
+
+    // 6. 런이 사망으로 끝나면 클리어한 전투 방 x shardsPerRoom + 보스 x shardsPerBoss 를 받고, 클리어로 끝나도 받는다
+    game::MetaProgress start;
+    start.shards = 2;
+    world.SetMetaProgress(start);
+    world.NewRun(8);
+    world.SetGodMode(true);
+    int combatRooms = 0;
+    const std::vector<game::DungeonRoom> rooms = world.Floor().rooms;
+    for (const game::DungeonRoom& r : rooms) {
+        if (r.type == game::RoomType::Combat) {
+            world.TeleportToRoom(r.index);
+            world.ForceClearRoom();
+            combatRooms++;
+        }
+    }
+    world.TeleportToRoom(world.Floor().bossRoom);
+    world.ForceClearRoom();
+    const int earned = combatRooms * meta.shardsPerRoom + meta.shardsPerBoss;
+    world.ConsumeMetaChanged();
+    if (world.RunShards() != earned || world.Meta().shards != start.shards) {
+        reason = std::format("런 도중 조각 계산이 다르다 (기대 {} 실제 {}) 또는 끝나기 전에 더해졌다", earned, world.RunShards());
+        return false;
+    }
+    world.SetGodMode(false);
+    world.SetPlayerHp(0);
+    world.Step({});
+    if (world.State() != game::RunState::Dead || world.Meta().shards != start.shards + earned || !world.ConsumeMetaChanged()) {
+        reason = std::format("사망한 런의 조각이 더해지지 않았다 (조각 {} 기대 {})", world.Meta().shards, start.shards + earned);
+        return false;
+    }
+    const int afterDeath = world.Meta().shards;
+    world.NewRun(9);
+    if (world.Meta().shards != afterDeath || world.RunShards() != 0) {
+        reason = "새 런에서 조각이 남지 않았거나 런 조각이 0 으로 돌아가지 않았다";
+        return false;
+    }
+    world.SetGodMode(true);
+    world.JumpToFloor(game::kMaxFloors);
+    world.TeleportToRoom(world.Floor().bossRoom);
+    world.ForceClearRoom();
+    if (world.State() != game::RunState::Victory || world.Meta().shards != afterDeath + meta.shardsPerBoss) {
+        reason = "마지막 보스를 잡아 끝난 런의 조각이 더해지지 않았다";
+        return false;
+    }
+
+    // 7. 저장 파일은 그대로 되읽히고, 잘못된 줄은 건너뛴다
+    game::MetaProgress saved;
+    saved.shards = 17;
+    saved.unlocked = {meta.unlocks[1].id, meta.unlocks[0].id};
+    const game::MetaProgress reread = game::ParseMetaProgress(game::SerializeMetaProgress(saved));
+    if (reread.shards != saved.shards || reread.unlocked != saved.unlocked) {
+        reason = "메타 진행 저장 내용이 그대로 되읽히지 않았다";
+        return false;
+    }
+    const game::MetaProgress messy =
+        game::ParseMetaProgress("version=1\r\nshards=abc\nshards=-5\nunlock=\nunlock=X\nunlock=X\nfoo=bar\nnoequals\n");
+    if (messy.shards != 0 || messy.unlocked != std::vector<std::string>{"X"}) {
+        reason = "메타 진행 저장 파일의 잘못된 줄을 건너뛰지 않았다";
+        return false;
+    }
+
+    // 8. 첫 해금은 1층을 다 돈 런 한 번으로 사고, 전부는 세 층을 다 돈 런 한 번으로 살 수 없다(시드 평균의 전투 방 수로 계산)
+    constexpr int kSeeds = 12;
+    int floor1Rooms = 0;
+    int runRooms = 0;
+    for (uint64_t seed = 1; seed <= kSeeds; ++seed) {
+        world.NewRun(seed);
+        for (int floorNo = 1; floorNo <= game::kMaxFloors; ++floorNo) {
+            if (floorNo > 1) {
+                world.JumpToFloor(floorNo);
+            }
+            for (const game::DungeonRoom& r : world.Floor().rooms) {
+                const int combat = r.type == game::RoomType::Combat ? 1 : 0;
+                runRooms += combat;
+                floor1Rooms += floorNo == 1 ? combat : 0;
+            }
+        }
+    }
+    const double floor1Shards = static_cast<double>(floor1Rooms) / kSeeds * meta.shardsPerRoom + meta.shardsPerBoss;
+    const double runShards = static_cast<double>(runRooms) / kSeeds * meta.shardsPerRoom + game::kMaxFloors * meta.shardsPerBoss;
+    if (floor1Shards < meta.unlocks[0].cost || runShards >= totalCost) {
+        reason = std::format("해금 값이 맞지 않다: 1층 클리어 {:.1f} / 첫 해금 {}, 전체 클리어 {:.1f} / 전체 해금 {}", floor1Shards,
+                             meta.unlocks[0].cost, runShards, totalCost);
+        return false;
+    }
+
+    // 9. 잘못된 unlocks.json 은 거부한다(나머지 데이터는 그대로 두고 unlocks.json 만 바꿔 읽는다)
+    std::vector<game::GameDataUnit> baseUnits;
+    for (const auto& entry : fs::directory_iterator(gameDir / "Data")) {
+        if (entry.path().extension() == ".json" && entry.path().filename() != "unlocks.json") {
+            baseUnits.push_back({entry.path().filename().string(), ReadAll(entry.path())});
+        }
+    }
+    std::sort(baseUnits.begin(), baseUnits.end(), [](const auto& a, const auto& b) { return a.name < b.name; });
+    const std::string defaultWeapon = world.Combat().defaultWeapon;
+    const std::vector<std::pair<std::string, const char*>> bad = {
+        {R"({"unlocks":[{"id":"NoSuchRelic","kind":"relic","cost":3}]})", "없는 유물"},
+        {R"({"unlocks":[{"id":")" + meta.unlocks[0].id + R"(","kind":"hat","cost":3}]})", "모르는 kind"},
+        {R"({"unlocks":[{"id":")" + meta.unlocks[0].id + R"(","kind":"relic","cost":0}]})", "0 인 cost"},
+        {R"({"unlocks":[{"id":")" + defaultWeapon + R"(","kind":"weapon","cost":3}]})", "기본 무기"},
+    };
+    for (const auto& [content, label] : bad) {
+        std::vector<game::GameDataUnit> units = baseUnits;
+        units.push_back({"unlocks.json", content});
+        game::World badWorld;
+        std::string err;
+        if (badWorld.LoadDataUnits(units, err) || err.rfind("unlocks.json:", 0) != 0) {
+            reason = std::format("{} 이 든 unlocks.json 이 거부되지 않았다 ({})", label, err);
+            return false;
+        }
+    }
+    return true;
+}
+
 }  // namespace
 
 void RunGameProgressTests(int& passed, int& failed) {
@@ -1708,6 +2058,7 @@ void RunGameProgressTests(int& passed, int& failed) {
     RunTest("Game/boss_crypt_guardian", TestGameBossCryptGuardian, passed, failed);
     RunTest("Game/boss_reward_choice", RunGameBossRewardChoiceTest, passed, failed);
     RunTest("Game/drop_pickups", RunGameDropPickupsTest, passed, failed);
+    RunTest("Game/meta_unlocks", RunGameMetaUnlocksTest, passed, failed);
     RunTest("Game/audio_events", TestGameAudioEvents, passed, failed);
     RunTest("Game/combat_rewards_and_relics", TestGameCombatRewardsAndRelics, passed, failed);
     RunTest("Game/data_driven", TestGameDataDriven, passed, failed);

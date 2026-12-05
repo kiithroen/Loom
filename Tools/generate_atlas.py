@@ -1677,6 +1677,100 @@ def draw_shop_extras(atlas):
     blit(atlas, 14, 8, g)
 
 
+def draw_meta_icons(atlas):
+    # Row 9 col 2: 영혼 조각(메타 성장 화폐). 금화와 같은 자리(칸 가운데 8x9)에 그려 HUD 의 동전 자리에 그대로 놓는다
+    shard = [
+        "................",
+        "................",
+        "................",
+        ".......00.......",
+        "......0Wp0......",
+        ".....0Wppp0.....",
+        "....0Wpppp10....",
+        "....0pWppp10....",
+        "....0ppWpp10....",
+        ".....0ppp10.....",
+        "......0p10......",
+        ".......00.......",
+        "................",
+        "................",
+        "................",
+        "................",
+    ]
+    assert len(shard) == CELL and all(len(row) == CELL for row in shard), "shard size"
+    g = make_grid()
+    stamp_lines(g, 0, 0, shard)
+    blit(atlas, 2, 9, g)
+
+
+def draw_weapon_icons(atlas):
+    # Row 9 col 3..5: 무기 아이콘(검·창·활). 받침대·제단 위에 10x10 으로 줄여 그리므로 선을 두 칸 굵기로 둔다
+    icons = [
+        # 3: Sword
+        [
+            "................",
+            "............000.",
+            "...........0ww0.",
+            "..........0w5w0.",
+            ".........0w5w0..",
+            "........0w5w0...",
+            ".......0w5w0....",
+            "......0w5w0.....",
+            "..00.0w5w0......",
+            "..0B0w5w0.......",
+            "...0BB50........",
+            "...0nBB0........",
+            "..0n00BB0.......",
+            ".0n0..000.......",
+            ".00.............",
+            "................",
+        ],
+        # 4: Spear
+        [
+            "................",
+            "...........0000.",
+            "..........0WWw0.",
+            ".........0WWw0..",
+            "........0wWw00..",
+            "........0Rw0....",
+            ".......0nR0.....",
+            "......0nn0......",
+            ".....0nn0.......",
+            "....0nn0........",
+            "...0nn0.........",
+            "..0nn0..........",
+            ".0nn0...........",
+            ".0n0............",
+            ".00.............",
+            "................",
+        ],
+        # 5: Bow (시위는 줄여도 남는 5열에 둔다)
+        [
+            "................",
+            "...000..........",
+            "...0nn00........",
+            "....0wno0.......",
+            "....0w0no0......",
+            "....0w.0no0.....",
+            "....0w..0no0....",
+            "....0w..0no0....",
+            "....0w..0no0....",
+            "....0w..0no0....",
+            "....0w.0no0.....",
+            "....0w0no0......",
+            "....0wno0.......",
+            "...0nn00........",
+            "...000..........",
+            "................",
+        ],
+    ]
+    for i, lines in enumerate(icons):
+        assert len(lines) == CELL and all(len(row) == CELL for row in lines), ("weapon icon size", i)
+        g = make_grid()
+        stamp_lines(g, 0, 0, lines)
+        blit(atlas, 3 + i, 9, g)
+
+
 def main():
     atlas = Image.new("RGBA", (WIDTH, HEIGHT), (0, 0, 0, 0))
     draw_floor_tiles(atlas)
@@ -1698,6 +1792,8 @@ def main():
     draw_drops(atlas)
     draw_breakables(atlas)
     draw_shop_extras(atlas)
+    draw_meta_icons(atlas)
+    draw_weapon_icons(atlas)
 
     out_path = Path(__file__).resolve().parent.parent / "Game" / "TopView" / "Assets" / "atlas.png"
     out_path.parent.mkdir(parents=True, exist_ok=True)

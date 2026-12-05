@@ -98,7 +98,7 @@ void World::RestockOwnedRelics() {
         }
         std::vector<std::string> pool;
         for (const RelicDef& r : data_.relics) {
-            if (!HasRelic(r.id) && std::find(offered.begin(), offered.end(), r.id) == offered.end()) {
+            if (!HasRelic(r.id) && IsUnlocked(r.id) && std::find(offered.begin(), offered.end(), r.id) == offered.end()) {
                 pool.push_back(r.id);
             }
         }
@@ -454,6 +454,36 @@ void World::RegisterShopHost() {
     });
     host.Bind("BuyShopItem", [this](int64_t slot) -> int64_t {
         return static_cast<int64_t>(BuyShopItem(static_cast<int>(slot)));
+    });
+
+    // 해금 제단(Altar.loom). index 는 UnlockAltars() 의 번호이고, 없는 번호면 빈 이름·0·NotAvailable 이다
+    auto altarDef = [this](int64_t index) -> const UnlockDef* {
+        if (index < 0 || static_cast<size_t>(index) >= unlockAltars_.size()) {
+            return nullptr;
+        }
+        return data_.FindUnlock(unlockAltars_[static_cast<size_t>(index)].unlockId);
+    };
+    host.Bind("UnlockAltarName", [this, altarDef](int64_t index) -> std::string {
+        const UnlockDef* def = altarDef(index);
+        return def ? std::string(data_.UnlockName(*def)) : std::string();
+    });
+    host.Bind("UnlockAltarCost", [altarDef](int64_t index) -> int64_t {
+        const UnlockDef* def = altarDef(index);
+        return def ? def->cost : 0;
+    });
+    host.Bind("MetaShards", [this]() -> int64_t { return meta_.shards; });
+    host.Enum("UnlockResult", {
+        {"Unlocked", UnlockResult::Unlocked},
+        {"NotEnoughShards", UnlockResult::NotEnoughShards},
+        {"NotAvailable", UnlockResult::NotAvailable},
+    });
+    // 해금하면 제단 목록이 다시 만들어지므로 번호는 그 전에 읽은 것만 믿는다
+    host.Bind("UnlockAltar", [this](int64_t index) -> int64_t {
+        if (index < 0 || static_cast<size_t>(index) >= unlockAltars_.size()) {
+            return static_cast<int64_t>(UnlockResult::NotAvailable);
+        }
+        const UnlockAltar altar = unlockAltars_[static_cast<size_t>(index)];
+        return static_cast<int64_t>(UnlockAtAltar(altar));
     });
 }
 

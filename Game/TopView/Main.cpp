@@ -60,6 +60,8 @@ constexpr int kAssetPollTicks = 30;
 #endif
 
 constexpr const char* kSettingsFile = "settings.txt";
+// 메타 진행(영혼 조각·해금) 저장 파일. 형식은 game::SerializeMetaProgress 가 정한다
+constexpr const char* kProgressFile = "progress.txt";
 
 // 런과 무관하게 남기는 사용자 설정. 저장 파일은 `키=값` 줄 모음이고 모르는 키는 건너뛴다
 struct GameSettings {
@@ -92,6 +94,17 @@ void SaveSettings(const GameSettings& settings) {
     std::string text = std::string("muted=") + (settings.muted ? "1" : "0") + "\n";
     if (!framework::WriteSaveFile(kSettingsFile, text) && framework::IsStorageAvailable()) {
         TraceLog(LOG_WARNING, "Failed to write %s", kSettingsFile);
+    }
+}
+
+game::MetaProgress LoadMetaProgress() {
+    std::optional<std::string> text = framework::ReadSaveFile(kProgressFile);
+    return text ? game::ParseMetaProgress(*text) : game::MetaProgress{};
+}
+
+void SaveMetaProgress(const game::MetaProgress& progress) {
+    if (!framework::WriteSaveFile(kProgressFile, game::SerializeMetaProgress(progress)) && framework::IsStorageAvailable()) {
+        TraceLog(LOG_WARNING, "Failed to write %s", kProgressFile);
     }
 }
 
@@ -225,6 +238,7 @@ int main(int argc, char** argv) {
         if (!atlas.Load(atlasErr) && loadError.empty()) {
             loadError = atlasErr;
         }
+        world.SetMetaProgress(LoadMetaProgress());
         world.NewRun(1);
         if (!loadError.empty()) {
             TraceLog(LOG_ERROR, "Failed to load assets: %s", loadError.c_str());
@@ -317,6 +331,10 @@ int main(int argc, char** argv) {
         }
         for (game::SfxId sfx : world.ConsumeSfxEvents()) {
             audio.PlaySfx(sfx);
+        }
+        // 런이 끝나 조각을 받았거나 제단에서 해금했으면 바로 저장한다
+        if (world.ConsumeMetaChanged()) {
+            SaveMetaProgress(world.Meta());
         }
         game::BgmTrack desiredBgm = world.FloorNumber() == 1
                                         ? game::BgmTrack::Dungeon

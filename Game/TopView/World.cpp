@@ -31,6 +31,9 @@ bool World::LoadRooms(const std::filesystem::path& dir, std::string& error) {
     ApplyTemplatesToFloor(floor_, roomTemplates_);
     RefreshPedestals();
     RefreshShops();
+    if (!unlockAltars_.empty()) {
+        PopulateUnlockAltars();
+    }
     EnsurePlayerOutsideWalls();
     return true;
 }
@@ -44,6 +47,9 @@ bool World::LoadRoomUnits(std::span<const RoomTemplateUnit> units, std::string& 
     ApplyTemplatesToFloor(floor_, roomTemplates_);
     RefreshPedestals();
     RefreshShops();
+    if (!unlockAltars_.empty()) {
+        PopulateUnlockAltars();
+    }
     EnsurePlayerOutsideWalls();
     return true;
 }
@@ -119,6 +125,7 @@ bool World::ReloadScripts(const std::filesystem::path& dir, std::string& error) 
     npcs_.Clear();
     CloseDialogue();
     roomControllerInstance_ = -1;
+    altarInstance_ = -1;
     ClearEnemies();
     gameModeInstance_ = -1;
     player_.instance = -1;
@@ -477,6 +484,7 @@ void World::Step(const Input& input) {
         SendPlayerEvent("Died");
         PushLog("You died.");
         EmitSfx(SfxId::GameOver);
+        AwardRunShards();
     }
 
     tick_++;

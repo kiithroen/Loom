@@ -135,6 +135,24 @@ int ShopPriceOnFloor(const ShopConfig& shop, int basePrice, int floorNumber);
 // 상점 물건 효과를 화면 안내용 짧은 영어 문구로 만든다(예: "Shield +2"). DescribeUpgrade 와 같은 표기를 쓴다
 std::string DescribeShopItem(const ShopItemDef& def);
 
+// Data/unlocks.json 의 해금 1건. 목록에 오른 유물·무기·스킬은 해금하기 전까지 보상 풀(보물·보상 방 유물, 상점 유물,
+// 보스 보상, 시작 방 무기 거치대)에서 빠진다. 기본 무기·기본 스킬은 올릴 수 없다
+enum class UnlockKind : uint8_t { Relic, Weapon, Skill };
+
+struct UnlockDef {
+    std::string id;
+    UnlockKind kind = UnlockKind::Relic;
+    int cost = 1;
+};
+
+// 메타 성장 설정. 런이 끝나면 shardsPerRoom x 클리어한 전투 방 수 + shardsPerBoss x 쓰러뜨린 보스 수만큼 영혼 조각을 준다.
+// 시작 방 해금 제단은 unlocks 순서대로 아직 해금하지 않은 것부터 올린다
+struct MetaConfig {
+    int shardsPerRoom = 1;
+    int shardsPerBoss = 5;
+    std::vector<UnlockDef> unlocks;
+};
+
 struct CombatConfig {
     // player
     int playerMaxHp = 5;
@@ -213,6 +231,7 @@ struct GameData {
     CombatConfig combat;
     ShopConfig shop;
     std::vector<UpgradeDef> upgrades;
+    MetaConfig meta;
 
     static GameData BuiltinDefaults();
 
@@ -225,6 +244,9 @@ struct GameData {
     const WeaponDef* FindWeapon(std::string_view id) const;
     const ShopItemDef* FindShopItem(std::string_view id) const;
     const UpgradeDef* FindUpgrade(std::string_view id) const;
+    const UnlockDef* FindUnlock(std::string_view id) const;
+    // 해금 대상의 표시 이름(유물·무기·스킬 정의의 name). 정의가 없으면 id
+    std::string_view UnlockName(const UnlockDef& def) const;
     std::vector<std::string> PickEncounter(std::string_view tier, size_t slotCount, uint64_t variantSeed) const;
     std::vector<std::string> PickEncounter(int floor, std::string_view tier, size_t slotCount,
                                            uint64_t variantSeed) const;

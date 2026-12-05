@@ -66,15 +66,29 @@ void DrawHeartIcon(const game::SpriteAtlas& atlas, int x, int y, bool filled) {
     atlas.DrawCell(0, 7, x, y, false, tint);
 }
 
-// 아틀라스 8행: 상인 2프레임(0·1), 동전 2프레임(2·3), 진열대(4), 상점 물건(5~7), 체급 강화(8~10, upgrades.json atlasCol), 드랍(11~13)
+// 아틀라스 8행: 상인 2프레임(0·1), 동전 2프레임(2·3), 진열대(4), 상점 물건(5~7, 14), 체급 강화(8~10, upgrades.json atlasCol), 드랍(11~13)
 constexpr int kShopAtlasRow = 8;
 constexpr int kMerchantCol = 0;
 constexpr int kCoinCol = 2;
 constexpr int kShelfCol = 4;
-// 아틀라스 9행: 부서지는 타일(항아리 0, 해골 더미 1). 바닥 칸 위에 겹쳐 그린다
+// 아틀라스 9행: 부서지는 타일(항아리 0, 해골 더미 1)과 영혼 조각(2). 영혼 조각은 동전과 같은 자리에 그려져 있다
 constexpr int kBreakableAtlasRow = 9;
 constexpr int kPotCol = 0;
 constexpr int kBonesCol = 1;
+constexpr int kShardCol = 2;
+
+// 무기 아이콘은 아틀라스 9행 3~5칸(검·창·활)이다. 모르는 무기는 검으로 그린다
+constexpr int kWeaponAtlasRow = 9;
+int WeaponIconCol(std::string_view weaponId) {
+    return weaponId == "Spear" ? 4 : (weaponId == "Bow" ? 5 : 3);
+}
+
+// 아틀라스에 스킬 아이콘이 없어 HUD 스킬 칸과 같은 S 표식을 (x, y) 의 10x10 칸에 그린다
+void DrawSkillMark(int x, int y) {
+    DrawRectangle(x, y, 10, 10, game::palette::kAbyss);
+    DrawRectangleLines(x, y, 10, 10, game::palette::kGold);
+    DrawText("S", x + 3, y + 1, 10, game::palette::kGold);
+}
 // 8행의 드랍 아이콘 칸: 파란 하트, 강화 구슬(공격력·이동 속도)
 constexpr int kShieldHeartCol = 11;
 constexpr int kAttackOrbCol = 12;
@@ -321,9 +335,8 @@ void DrawRoom(const game::SpriteAtlas& atlas, const game::DungeonRoom& room, con
             int wpx = originX + wp.tx * kTileSize;
             int wpy = originY + wp.ty * kTileSize;
             atlas.DrawCell(14, 0, wpx, wpy);
-            int iconCol = (wp.weaponId == "Spear") ? 1 : ((wp.weaponId == "Bow") ? 2 : 0);
             Rectangle dst = {static_cast<float>(wpx + 3), static_cast<float>(wpy - 3 + wbob), 10.0f, 10.0f};
-            atlas.DrawCellScaled(iconCol, 7, dst);
+            atlas.DrawCellScaled(WeaponIconCol(wp.weaponId), kWeaponAtlasRow, dst);
         }
     }
     const int64_t tick = world ? world->TickCount() : 0;
@@ -337,9 +350,7 @@ void DrawRoom(const game::SpriteAtlas& atlas, const game::DungeonRoom& room, con
             const int spx = originX + sp.tx * kTileSize;
             const int spy = originY + sp.ty * kTileSize;
             atlas.DrawCell(14, 0, spx, spy);
-            DrawRectangle(spx + 3, spy - 4 + bobOffset, 10, 10, game::palette::kAbyss);
-            DrawRectangleLines(spx + 3, spy - 4 + bobOffset, 10, 10, game::palette::kGold);
-            DrawText("S", spx + 6, spy - 3 + bobOffset, 10, game::palette::kGold);
+            DrawSkillMark(spx + 3, spy - 4 + bobOffset);
         }
         for (const game::UpgradePedestal& up : world->UpgradePedestals()) {
             if (up.roomIndex != room.index || up.taken) {
@@ -351,6 +362,41 @@ void DrawRoom(const game::SpriteAtlas& atlas, const game::DungeonRoom& room, con
             const game::UpgradeDef* udef = world->Data().FindUpgrade(up.upgradeId);
             Rectangle dst = {static_cast<float>(upx + 3), static_cast<float>(upy - 3 + bobOffset), 10.0f, 10.0f};
             atlas.DrawCellScaled(udef ? udef->atlasCol : 0, 8, dst);
+        }
+        // 해금 제단: 받침대 위에 해금할 것의 아이콘, 아래에 영혼 조각 값. 조각이 모자라면 값을 흐리게 쓴다
+        for (const game::UnlockAltar& altar : world->UnlockAltars()) {
+            if (altar.roomIndex != room.index) {
+                continue;
+            }
+            const game::UnlockDef* def = world->Data().FindUnlock(altar.unlockId);
+            if (!def) {
+                continue;
+            }
+            const int ax = originX + altar.tx * kTileSize;
+            const int ay = originY + altar.ty * kTileSize;
+            atlas.DrawCell(14, 0, ax, ay);
+            Rectangle dst = {static_cast<float>(ax + 3), static_cast<float>(ay - 3 + bobOffset), 10.0f, 10.0f};
+            switch (def->kind) {
+                case game::UnlockKind::Relic: {
+                    const game::RelicDef* rdef = world->Data().FindRelic(def->id);
+                    atlas.DrawCellScaled(rdef ? rdef->atlasCol : 0, 7, dst);
+                    break;
+                }
+                case game::UnlockKind::Weapon:
+                    atlas.DrawCellScaled(WeaponIconCol(def->id), kWeaponAtlasRow, dst);
+                    break;
+                case game::UnlockKind::Skill:
+                    DrawSkillMark(ax + 3, ay - 4 + bobOffset);
+                    break;
+            }
+            const char* cost = TextFormat("%d", def->cost);
+            const int tw = MeasureText(cost, 10);
+            const int labelW = 8 + tw;
+            const int lx = ax + kTileSize / 2 - labelW / 2;
+            DrawRectangle(lx - 1, ay + kTileSize, labelW + 2, 9, Color{14, 15, 23, 200});
+            atlas.DrawCell(kShardCol, kBreakableAtlasRow, lx - 4, ay + kTileSize - 3);
+            DrawText(cost, lx + 8, ay + kTileSize, 10,
+                     world->Meta().shards >= def->cost ? game::palette::kPurple : game::palette::kSlateHi);
         }
     }
     for (const game::TileCoord& p : room.pedestals) {
@@ -1061,8 +1107,14 @@ void DrawHud(const game::SpriteAtlas& atlas, const game::World& world, int width
     std::string_view typeLabel = game::RoomTypeName(currentRoom.type);
     DrawText(TextFormat("%dF %.*s", world.FloorNumber(), static_cast<int>(typeLabel.size()), typeLabel.data()), 56, 1,
              10, game::palette::kBone);
-    atlas.DrawCell(kCoinCol, kShopAtlasRow, 52, 6);
-    DrawText(TextFormat("%d", world.Gold()), 66, 10, 10, game::palette::kGold);
+    // 해금 제단이 있는 동안(1층 시작 방을 떠나기 전)에는 골드 자리에 영혼 조각을 보인다
+    if (!world.UnlockAltars().empty()) {
+        atlas.DrawCell(kShardCol, kBreakableAtlasRow, 52, 6);
+        DrawText(TextFormat("%d", world.Meta().shards), 66, 10, 10, game::palette::kPurple);
+    } else {
+        atlas.DrawCell(kCoinCol, kShopAtlasRow, 52, 6);
+        DrawText(TextFormat("%d", world.Gold()), 66, 10, 10, game::palette::kGold);
+    }
     // 강화 구슬 효과가 켜져 있으면 골드 오른쪽에 그 구슬을 동전과 같은 높이로 띄운다
     if (player.orb.active) {
         atlas.DrawCell(DropAtlasCol(player.orb.kind), kShopAtlasRow, 96, 6);
@@ -1316,6 +1368,13 @@ void RenderWorld(const SpriteAtlas& atlas, const World& world, int width, int he
                 const char* prompt = TextFormat("A: %s", label.c_str());
                 DrawInteractPrompt(prompt, tileCenterX(nearbyUpgrade->tx), originY + nearbyUpgrade->ty * kTileSize - 12,
                                    width, game::palette::kSlimeBright);
+            } else if (const game::UnlockAltar* altar = world.NearbyUnlockAltar()) {
+                const game::UnlockDef* def = world.Data().FindUnlock(altar->unlockId);
+                std::string_view name = def ? world.Data().UnlockName(*def) : std::string_view(altar->unlockId);
+                const char* prompt = TextFormat("A: Unlock %.*s (%d shards)", static_cast<int>(name.size()), name.data(),
+                                                def ? def->cost : 0);
+                DrawInteractPrompt(prompt, tileCenterX(altar->tx), originY + altar->ty * kTileSize - 12, width,
+                                   game::palette::kPurple);
             } else if (world.IsNearStairs()) {
                 DrawInteractPrompt("A: Next Floor", tileCenterX(world.Stairs().tx), originY + world.Stairs().ty * kTileSize - 12,
                                    width, game::palette::kGold);
@@ -1376,7 +1435,7 @@ void RenderWorld(const SpriteAtlas& atlas, const World& world, int width, int he
             const char* sub = TextFormat(state.touchControls ? "SEED #%llu  A: NEW RUN" : "SEED #%llu  A/R: NEW RUN",
                                          static_cast<unsigned long long>(world.Seed()));
             const int boxW = 196;
-            const int boxH = 44;
+            const int boxH = 58;
             const int boxX = (width - boxW) / 2;
             const int boxY = (height - boxH) / 2;
             DrawRectangle(boxX, boxY, boxW, boxH, Color{12, 12, 18, 225});
@@ -1384,7 +1443,13 @@ void RenderWorld(const SpriteAtlas& atlas, const World& world, int width, int he
             int titleW = MeasureText(title, 10);
             int subW = MeasureText(sub, 10);
             DrawText(title, boxX + (boxW - titleW) / 2, boxY + 9, 10, victory ? GOLD : Color{240, 96, 104, 255});
-            DrawText(sub, boxX + (boxW - subW) / 2, boxY + 25, 10, LIGHTGRAY);
+            // 이번 런에 번 영혼 조각과 쌓인 조각. 런이 끝나는 순간 이미 Meta().shards 에 더해져 있다
+            const char* shards = TextFormat("+%d  (%d)", world.RunShards(), world.Meta().shards);
+            const int shardsW = 10 + MeasureText(shards, 10);
+            const int shardsX = boxX + (boxW - shardsW) / 2;
+            atlas.DrawCell(kShardCol, kBreakableAtlasRow, shardsX - 4, boxY + 20);
+            DrawText(shards, shardsX + 10, boxY + 24, 10, game::palette::kPurple);
+            DrawText(sub, boxX + (boxW - subW) / 2, boxY + 40, 10, LIGHTGRAY);
         }
 
         if (state.paused) {

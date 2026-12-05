@@ -91,6 +91,7 @@ if(LOOM_BUILD_GAME OR LOOM_BUILD_TESTS)
     add_library(topview_sim STATIC
         Game/TopView/Dungeon.cpp
         Game/TopView/GameData.cpp
+        Game/TopView/MetaProgress.cpp
         Game/TopView/World.cpp
         Game/TopView/WorldRun.cpp
         Game/TopView/WorldRewards.cpp

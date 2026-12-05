@@ -49,6 +49,8 @@ void World::Reset() {
     roomDamaged_ = false;
     runState_ = RunState::Playing;
     runEndTicks_ = 0;
+    runRoomsCleared_ = 0;
+    runBossesKilled_ = 0;
 
     floor_ = GenerateDungeonFloor(seed_, roomTemplates_, floorNumber_);
     PopulatePedestals();
@@ -74,6 +76,7 @@ void World::Reset() {
     gameModeInstance_ = -1;
     EquipWeapon(data_.combat.defaultWeapon);
     PopulateStartWeapons();  // 장착한 기본 무기를 빼고 놓아야 하므로 EquipWeapon 뒤에 둔다
+    PopulateUnlockAltars();
     SpawnGameMode();
     EnterCurrentRoom();
 }
@@ -94,6 +97,11 @@ void World::ApplyCurrentRoomSpawn() {
 // 가시는 홀짝 순서로 반 초 어긋나게 시작해 한꺼번에 솟지 않게 한다
 void World::EnterCurrentRoom() {
     roomDamaged_ = false;
+    // 제단은 1층 시작 방을 처음 떠나는 순간 사라진다. 그 뒤로는 이번 런의 해금 목록이 바뀌지 않는다
+    if (floorNumber_ != 1 || currentRoomIndex_ != floor_.startRoom) {
+        unlockAltars_.clear();
+    }
+    SpawnAltarScript();
     auto* sched = runtime_.Scheduler();
     if (!sched || currentRoomIndex_ < 0 || static_cast<size_t>(currentRoomIndex_) >= floor_.rooms.size()) {
         return;
@@ -134,6 +142,10 @@ void World::ClearEnemies() {
     enemies_.DespawnAll(sched);
     spikeTraps_.DespawnAll(sched);
     npcs_.DespawnAll(sched);
+    if (sched && altarInstance_ >= 0 && sched->IsAlive(altarInstance_)) {
+        sched->Despawn(altarInstance_);
+    }
+    altarInstance_ = -1;
     if (sched && roomControllerInstance_ >= 0 && sched->IsAlive(roomControllerInstance_)) {
         sched->Despawn(roomControllerInstance_);
     }
@@ -209,6 +221,7 @@ void World::TriggerVictory() {
         runState_ = RunState::Victory;
         runEndTicks_ = 0;
         EmitSfx(SfxId::Victory);
+        AwardRunShards();
     }
 }
 
@@ -242,6 +255,7 @@ void World::OpenFloorStairs() {
 
 // 보스 층 클리어의 유일한 보상 경로다. BossRoom 스크립트(MarkFloorCleared)와 디버그 강제 클리어가 함께 쓴다
 void World::OnBossFloorCleared() {
+    runBossesKilled_++;
     if (floorNumber_ >= kMaxFloors) {
         TriggerVictory();
         return;
