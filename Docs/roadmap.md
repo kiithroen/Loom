@@ -1,7 +1,7 @@
 # 로드맵
 
 Loom 스크립트 엔진과 raylib 기반 Pyxel 스타일 레트로 게임(PC·웹·안드로이드) 출시를 목표로 한다([`architecture.md`](architecture.md)).
-샘플 게임은 둘이다. 탑다운 던전([`sample_topview.md`](sample_topview.md), `Game/TopView/`)이 출시 대상이고, 횡스크롤([`sample_sideview.md`](sample_sideview.md), `Game/SideView/`)은 엔진 계층을 다른 장르로 검증하는 샘플이다.
+샘플 게임은 셋이다. 탑다운 던전([`sample_topview.md`](sample_topview.md), `Game/TopView/`)이 출시 대상이고, 횡스크롤([`sample_sideview.md`](sample_sideview.md), `Game/SideView/`)은 엔진 계층을 다른 장르로 검증하는 샘플, 서바이버([`sample_survivor.md`](sample_survivor.md), `Game/Survivor/`)는 스킬 스크립트와 대량 몬스터의 스크립트·C++ 층 나누기를 검증하는 샘플이다.
 
 ## 공통: Loom 언어·VM (`Include/Loom/`, `Source/Loom/`)
 
@@ -9,7 +9,7 @@ Loom 스크립트 엔진과 raylib 기반 Pyxel 스타일 레트로 게임(PC·�
 
 ## 공통: 게임 프레임워크 (`Framework/`)
 
-- **한글 글꼴**: 두 샘플 모두 화면 글자를 raylib 기본 글꼴(ASCII)로 그린다. 한국어 대사·UI 를 쓰려면 비트맵 글꼴 로드와 그리기를 프레임워크에 더하고 웹·안드로이드 에셋 묶음에도 넣는다
+- **한글 글꼴**: 세 샘플 모두 화면 글자를 raylib 기본 글꼴(ASCII)로 그린다. 한국어 대사·UI 를 쓰려면 비트맵 글꼴 로드와 그리기를 프레임워크에 더하고 웹·안드로이드 에셋 묶음에도 넣는다
 - **저장소 분리**: 두 번째 게임을 시작할 때 엔진(`loom_core`·`loom_runtime`)과 프레임워크를 별도 저장소로 뺀다([`architecture.md`](architecture.md) "저장소 전략")
 
 ## 탑다운 (`Game/TopView/`)
@@ -49,6 +49,36 @@ Loom 스크립트 엔진과 raylib 기반 Pyxel 스타일 레트로 게임(PC·�
 
 - 잡몹 2종과 보스 1종을 `.loom` 상태 머신으로 만들고 보스 페이즈를 `watch` 로 전환한다
 - 보스를 쓰러뜨리면 어빌리티 하나가 해금되어 막힌 구간을 지나갈 수 있게 한다
+
+## 서바이버 (`Game/Survivor/`)
+
+설계는 [`sample_survivor.md`](sample_survivor.md)다. 단계마다 빌드·테스트·캡처로 확인하고 문서의 "지금 구현" 내용을 갱신한다.
+
+### 1단계: 뼈대와 스킬 기반 (다음 작업)
+
+- 타깃 `survivor_sim`·`loom_survivor`·`loom_survivor_capture`·`loom_tests_survivor`, `build.bat survivor`, 호스트 매니페스트
+- 끝없는 필드와 카메라, 플레이어 이동·피격·무적·사망·다시 시작, HUD
+- 군체 적 2종(종류 표), 공간 격자 밀어내기, 멀어진 적 앞으로 옮기기, `Director.loom` 시간표 스폰
+- 히트박스 원시 기능과 스킬 실행 모델(`GrantSkill`·`Level`·`Upgraded`·`Killed`), 보정치 기여(`SetStat`·`StatsChanged`)
+- 경험치 보석·자석·레벨, `Progression.loom` 레벨업 선택(`WaitChooseSkill`)
+- 스킬 `Bolt`·`Orbit`·`Aura`, 패시브 `Might`·`Haste`
+
+### 2단계: 층 비교
+
+- 무리 층(무리 스크립트가 목표를 정하고 C++ 이 구성원을 몬다)과 개체 층(적마다 스크립트)
+- `loom_survivor_bench` 로 세 층의 틱 비용을 재고, 결과와 층 고르는 기준을 문서에 남긴다
+- 무리 웨이브 하나(포위 뒤 돌격)를 `Director.loom` 에 넣는다
+
+### 3단계: 스킬 확장
+
+- `Slash`(병렬 트랙), `Firebomb`(`WaitHitboxEnd`), 패시브 `Reach`·`Swift`·`Magnet`·`Vigor`
+- 진화: 최대 레벨 + 짝 패시브 조건, 상속한 진화 스킬로 갈아 끼우기, 처치 반응(`on Killed`)
+
+### 4단계: 엘리트·보스와 한 판
+
+- 개체 스크립트 엘리트(예고·돌진)와 보스(`watch` 페이즈), 보물 상자 드랍
+- 정해진 시간 생존 시 클리어, 결과 화면(시간·처치 수·스킬 목록)
+- 웹·안드로이드 빌드
 
 ## 참고
 
