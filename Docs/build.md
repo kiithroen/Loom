@@ -15,12 +15,29 @@
 | `build-web.bat` | 처음이면 `build-web/` 에 Emscripten/Ninja 로 구성하고 Release 로 빌드한다 |
 | `package-web.bat` | `build-web.bat` 을 돌린 뒤 올릴 파일(`index.html`·`loom_game.js`·`.wasm`·`.data`)을 `dist\web\` 에 모으고 `dist\loom-web.zip` 으로 묶는다. zip 은 `index.html` 이 맨 위에 있어 HTML5 게임 호스팅에 그대로 올린다 |
 | `build-android.bat` | `Android/` Gradle 래퍼로 `assembleDebug` 를 돌려 디버그 APK 를 만든다 |
+| `build-android.bat --release` | 서명한 릴리스 AAB(스토어 업로드용, `bundleRelease`)와 APK(기기 설치 확인용, `assembleRelease`)를 만든다. 서명 정보가 없으면 네이티브 빌드 전에 멈춘다(아래 "안드로이드 릴리스 서명") |
 | `run.bat` | PC 샘플 게임을 실행한다(없으면 먼저 `build.bat`) |
 | `run-web.bat` | 웹 샘플 게임 로컬 서버를 띄우고 브라우저로 연다(없으면 먼저 `build-web.bat`, 기본 포트 `8000`) |
 | `loom check` | 게임 빌드 없이 호스트 매니페스트(`--host`) 기준으로 `.loom` 파일·디렉터리를 컴파일 검사한다 |
 | `build\Debug\loom_capture.exe <장면> <출력.png>` | 숨긴 창에서 정해진 입력으로 게임 월드를 돌려 고른 틱의 화면을 한 장의 PNG 시트로 남긴다(PC 전용, `Tools/Capture.cpp`). 인자 없이 실행하면 장면 목록이 나온다. 연출을 바꾸면 이것으로 화면을 확인한다 |
 
-산출물은 `build\Debug\loom.exe`(CLI), `build\Debug\loom_game.exe`(PC 샘플 게임), `build\Debug\loom_capture.exe`(화면 캡처 도구), `build\Debug\loom_tests.exe`(테스트 러너), `build-web\loom_game.html`(웹 샘플 게임), `dist\web\`·`dist\loom-web.zip`(웹 배포 묶음), `Android\app\build\outputs\apk\debug\app-debug.apk`(안드로이드 APK)다.
+산출물은 `build\Debug\loom.exe`(CLI), `build\Debug\loom_game.exe`(PC 샘플 게임), `build\Debug\loom_capture.exe`(화면 캡처 도구), `build\Debug\loom_tests.exe`(테스트 러너), `build-web\loom_game.html`(웹 샘플 게임), `dist\web\`·`dist\loom-web.zip`(웹 배포 묶음), `Android\app\build\outputs\apk\debug\app-debug.apk`(안드로이드 디버그 APK), `Android\app\build\outputs\bundle\release\app-release.aab`·`Android\app\build\outputs\apk\release\app-release.apk`(안드로이드 릴리스)다.
+
+## 안드로이드 릴리스 서명
+
+`Android/app/build.gradle.kts` 가 서명 정보를 `Android/keystore.properties` 에서 먼저 읽고, 거기 없는 키는 환경변수에서 읽는다. 키 저장소 파일과 `keystore.properties` 는 git 에 올리지 않는다(`.gitignore`).
+
+| `keystore.properties` 키 | 환경변수 | 뜻 |
+|---|---|---|
+| `storeFile` | `LOOM_KEYSTORE_FILE` | 키 저장소(`.jks`) 경로. 상대 경로는 `Android/` 기준 |
+| `storePassword` | `LOOM_KEYSTORE_PASSWORD` | 키 저장소 비밀번호 |
+| `keyAlias` | `LOOM_KEY_ALIAS` | 키 별칭 |
+| `keyPassword` | `LOOM_KEY_PASSWORD` | 키 비밀번호 |
+
+- 업로드 키는 JDK 의 `keytool -genkeypair -v -keystore upload.jks -alias upload -keyalg RSA -keysize 2048 -validity 10000` 으로 만든다. 잃어버리면 같은 앱으로 업데이트를 올릴 수 없으므로 저장소 밖에 따로 보관한다
+- 스토어에 올릴 때마다 `build.gradle.kts` 의 `versionCode` 를 올린다. 사용자에게 보이는 버전은 `versionName` 이다
+- 릴리스 빌드는 네이티브 심볼 표(`ndk.debugSymbolLevel = SYMBOL_TABLE`)를 AAB 에 넣어 스토어 콘솔이 크래시 스택을 함수 이름으로 보여 준다
+- 안드로이드 에셋은 빌드 때 `Game/Scripts`(`.loom`)·`Rooms`(`.txt`)·`Assets`(`.png`)·`Data`(`.json`) 를 `manifest.txt` 와 함께 APK 의 `assets/` 로 복사한다. 새 에셋 폴더나 확장자를 쓰면 `build.gradle.kts` 의 동기화 작업도 더한다
 
 ## 저장 파일 위치
 

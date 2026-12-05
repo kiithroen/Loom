@@ -1,3 +1,5 @@
+import java.util.Properties
+
 plugins {
     id("com.android.application")
 }
@@ -29,6 +31,17 @@ val syncLoomRooms = registerSyncAssetTask("syncLoomRooms", "../../Game/Rooms", "
 val syncLoomAssets = registerSyncAssetTask("syncLoomAssets", "../../Game/Assets", "Assets", "png")
 val syncLoomData = registerSyncAssetTask("syncLoomData", "../../Game/Data", "Data", "json")
 
+// 릴리스 서명 정보. Android/keystore.properties(git 에 올리지 않는다)를 먼저 보고, 거기 없는 키는 환경변수에서 읽는다
+val keystoreProps = Properties().apply {
+    val file = rootProject.file("keystore.properties")
+    if (file.isFile) {
+        file.inputStream().use { load(it) }
+    }
+}
+fun signingValue(key: String, env: String): String? =
+    (keystoreProps.getProperty(key) ?: System.getenv(env))?.takeIf { it.isNotBlank() }
+val releaseStoreFile = signingValue("storeFile", "LOOM_KEYSTORE_FILE")
+
 android {
     namespace = "com.loom.game"
     compileSdk = 35
@@ -57,9 +70,26 @@ android {
         }
     }
 
+    signingConfigs {
+        if (releaseStoreFile != null) {
+            create("release") {
+                // 상대 경로는 Android/ 기준이다
+                storeFile = rootProject.file(releaseStoreFile)
+                storePassword = signingValue("storePassword", "LOOM_KEYSTORE_PASSWORD")
+                keyAlias = signingValue("keyAlias", "LOOM_KEY_ALIAS")
+                keyPassword = signingValue("keyPassword", "LOOM_KEY_PASSWORD")
+            }
+        }
+    }
+
     buildTypes {
         release {
             isMinifyEnabled = false
+            signingConfig = signingConfigs.findByName("release")
+            // 스토어 콘솔이 네이티브 크래시 스택을 함수 이름으로 풀도록 심볼 표를 AAB 에 넣는다
+            ndk {
+                debugSymbolLevel = "SYMBOL_TABLE"
+            }
         }
     }
 
@@ -75,4 +105,19 @@ android {
 
 tasks.named("preBuild") {
     dependsOn(syncLoomScripts, syncLoomRooms, syncLoomAssets, syncLoomData)
+}
+
+// 서명하지 않은 릴리스 묶음은 스토어에 올릴 수 없으므로, 네이티브 빌드에 들어가기 전에 멈춘다
+val checkReleaseSigning = tasks.register("checkReleaseSigning") {
+    val configured = releaseStoreFile != null
+    doLast {
+        if (!configured) {
+            throw GradleException(
+                "릴리스 서명 정보가 없다. Android/keystore.properties 나 LOOM_KEYSTORE_* 환경변수를 설정한다(Docs/build.md)"
+            )
+        }
+    }
+}
+tasks.matching { it.name == "preReleaseBuild" }.configureEach {
+    dependsOn(checkReleaseSigning)
 }

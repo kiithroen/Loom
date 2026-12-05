@@ -13,3 +13,6 @@ imgui.ini
 *.pyc
 __pycache__/
 dist/
+Android/keystore.properties
+*.jks
+*.keystore
