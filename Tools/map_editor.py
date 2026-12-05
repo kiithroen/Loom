@@ -40,6 +40,8 @@ TILE_CATALOG = [
     {"char": "^", "name": "가시", "category": "gimmick", "key": "4", "color": "#d93848", "atlas": [13, 0], "solid": False, "important": False},
     {"char": "~", "name": "물", "category": "gimmick", "key": "9", "color": "#3a7bd5", "atlas": [7, 10], "solid": False, "important": False},
     {"char": "*", "name": "용암", "category": "gimmick", "key": "0", "color": "#e8642c", "atlas": [7, 11], "solid": False, "important": False},
+    {"char": "u", "name": "항아리", "category": "gimmick", "key": None, "color": "#8c5230", "atlas": [0, 9], "solid": True, "important": False},
+    {"char": "%", "name": "해골 더미", "category": "gimmick", "key": None, "color": "#c2c9d6", "atlas": [1, 9], "solid": True, "important": False},
     {"char": "@", "name": "시작", "category": "entity", "key": "5", "color": "#7ee8fa", "atlas": [0, 1], "solid": False, "important": True},
     {
         "char": "E",

@@ -2,6 +2,7 @@
 #include <cmath>
 #include <cstdio>
 #include <filesystem>
+#include <format>
 #include <string>
 
 #include "World.h"
@@ -462,6 +463,139 @@ bool TestFeelTelegraph(std::string& reason) {
     return true;
 }
 
+// 부서지는 타일: 베기(칼끝 튕김보다 먼저)·플레이어 투사체·구르기·벽꿍으로 부서져 바닥이 되고, 드랍은 게임 모드 스크립트가 정한다
+bool TestFeelBreakables(std::string& reason) {
+    game::World world;
+    std::string err;
+    if (!world.LoadScripts(std::filesystem::path(LOOM_TOPVIEW_DIR) / "Scripts", err)) {
+        reason = "스크립트 로드 실패: " + err;
+        return false;
+    }
+    world.Reset();
+    world.SetGodMode(true);
+    world.SetPlayerHp(world.PlayerState().maxHp - 1);  // 검기를 빼고 근접 판정만 본다
+    // 우연히 나온 하트를 주워 체력이 차면 검기가 나가므로 드랍은 5 단계 전까지 끈다
+    if (!world.SetGameModeField("_breakHeartChance", loom::Value::Float(0.0)) ||
+        !world.SetGameModeField("_breakGoldChance", loom::Value::Float(0.0))) {
+        reason = "게임 모드에 드랍 확률 필드가 없다";
+        return false;
+    }
+    world.Step({1.0f, 0.0f});
+    auto tileIs = [&](int tx, int ty, game::TileKind kind) { return world.CurrentRoom().TileAt(tx, ty) == kind; };
+    auto idle = [&](int ticks) {
+        for (int i = 0; i < ticks; ++i) {
+            world.Step({});
+        }
+    };
+
+    // 1. 칼끝 자리의 항아리는 부서지고, 부서진 자리는 바닥이라 칼끝이 튕기지 않는다
+    world.SetPlayerPosition(10.0f, 5.5f);
+    world.SetTile(11, 5, game::TileKind::Pot);
+    if (!tileIs(11, 5, game::TileKind::Pot) || !world.IsWall(11, 5)) {
+        reason = "항아리 타일이 막는 타일로 놓이지 않았다";
+        return false;
+    }
+    world.ConsumeSfxEvents();
+    world.Step({0.0f, 0.0f, true});
+    if (!tileIs(11, 5, game::TileKind::Floor) || CountSfx(world, game::SfxId::Shatter) != 1 ||
+        !HasParticle(world, game::ParticleKind::Shard)) {
+        reason = "베기 판정 안의 항아리가 부서지지 않았다";
+        return false;
+    }
+    if (CountSfx(world, game::SfxId::Clank) != 0) {
+        reason = "항아리를 부순 스윙에서 칼끝 튕김이 났다";
+        return false;
+    }
+    idle(world.Combat().attackCooldownTicks + world.Combat().attackSweepTicks * (world.Combat().swordHitstopTicks + 1));
+
+    // 2. 플레이어 투사체는 맞은 해골 더미를 부순다. 적 투사체는 부수지 못하고 막힌다
+    world.SetTile(15, 3, game::TileKind::Bones);
+    world.SetTile(15, 6, game::TileKind::Bones);
+    world.SpawnProjectile({game::ProjectileFaction::Player, game::ProjectileKind::Arrow, 13.5f, 3.5f, 1.0f, 0.0f, 8.0f,
+                           0.16f, 1, 20.0f, 120, -1, 0});
+    world.SpawnProjectile({game::ProjectileFaction::Enemy, game::ProjectileKind::Arrow, 13.5f, 6.5f, 1.0f, 0.0f, 8.0f,
+                           0.16f, 1, 20.0f, 120, -1, 0});
+    for (int i = 0; i < game::kTickRate / 2 && !tileIs(15, 3, game::TileKind::Floor); ++i) {
+        world.Step({});
+    }
+    if (!tileIs(15, 3, game::TileKind::Floor) || !HasParticle(world, game::ParticleKind::BoneChip)) {
+        reason = "플레이어 투사체가 해골 더미를 부수지 못했다";
+        return false;
+    }
+    idle(game::kTickRate / 2);
+    if (!tileIs(15, 6, game::TileKind::Bones) || !world.Projectiles().empty()) {
+        reason = "적 투사체가 해골 더미를 부수거나 지나갔다";
+        return false;
+    }
+
+    // 3. 구르기는 앞을 막은 항아리를 부수고 지나간다
+    world.SetPlayerPosition(6.0f, 2.5f);
+    world.SetTile(8, 2, game::TileKind::Pot);
+    idle(world.Combat().rollCooldownTicks);
+    game::Input roll{};
+    roll.moveX = 1.0f;
+    roll.roll = true;
+    world.Step(roll);
+    idle(world.Combat().rollDurationTicks);
+    const float blockedX = 8.0f - world.PlayerState().radius;
+    if (!tileIs(8, 2, game::TileKind::Floor) || world.PlayerState().x <= blockedX + 0.05f) {
+        reason = std::format("구르기가 항아리를 부수고 지나가지 못했다 (x {:.2f})", world.PlayerState().x);
+        return false;
+    }
+
+    // 4. 넉백으로 밀린 적이 부딪히면 부서지고, 적은 벽꿍 피해를 받는다. 공격 내딛기로 칼끝이 닿지 않게 투사체로 민다
+    world.SetPlayerPosition(4.5f, 5.5f);
+    world.SetTile(12, 2, game::TileKind::Pot);
+    const int hp = 9;
+    const int target = world.SpawnEnemy({"Enemy", 11.1f, 2.5f, hp});
+    const int shotDamage = 1;
+    world.SpawnProjectile({game::ProjectileFaction::Player, game::ProjectileKind::Arrow, 10.2f, 2.5f, 1.0f, 0.0f, 8.0f,
+                           0.16f, shotDamage, 20.0f, 120, -1, 0});
+    idle(world.Combat().knockbackTicks + world.Combat().swordHitstopTicks + 4);
+    if (!tileIs(12, 2, game::TileKind::Floor)) {
+        reason = "넉백으로 부딪힌 적이 항아리를 부수지 못했다";
+        return false;
+    }
+    if (world.EnemyState(static_cast<size_t>(target)).hp != hp - shotDamage - 1) {
+        reason = std::format("항아리에 부딪힌 적이 벽꿍 피해를 받지 않았다 (체력 {})",
+                             world.EnemyState(static_cast<size_t>(target)).hp);
+        return false;
+    }
+    world.KillAllEnemies();
+
+    // 5. 드랍은 게임 모드 스크립트가 BreakableBroken 을 받아 정한다(확률을 0·1 로 덮어 확인한다)
+    world.SetGameModeField("_breakGoldChance", loom::Value::Float(1.0));
+    auto goldAt = [&](float x, float y) {
+        for (const game::GoldPickup& g : world.GoldPickups()) {
+            if (!g.taken && std::abs(g.x - x) < 0.01f && std::abs(g.y - y) < 0.01f) {
+                return true;
+            }
+        }
+        return false;
+    };
+    world.SetPlayerPosition(16.5f, 5.0f);  // 드랍이 끌려오지 않게 멀리 둔다
+    world.SetTile(3, 7, game::TileKind::Pot);
+    if (!world.BreakTile(3, 7) || world.BreakTile(3, 7)) {
+        reason = "항아리는 한 번만 부서져야 한다";
+        return false;
+    }
+    idle(2);
+    if (!goldAt(3.5f, 7.5f)) {
+        reason = "골드 확률 1 인데 부서진 항아리 자리에 골드가 나오지 않았다";
+        return false;
+    }
+    world.SetGameModeField("_breakHeartChance", loom::Value::Float(1.0));
+    const size_t heartsBefore = world.HeartPickups().size();
+    world.SetTile(5, 7, game::TileKind::Bones);
+    world.BreakTile(5, 7);
+    idle(2);
+    if (world.HeartPickups().size() != heartsBefore + 1 || goldAt(5.5f, 7.5f)) {
+        reason = "하트 확률 1 인데 부서진 해골 더미가 하트 하나만 떨어뜨리지 않았다";
+        return false;
+    }
+    return true;
+}
+
 struct FeelTest {
     const char* name;
     bool (*fn)(std::string&);
@@ -473,6 +607,7 @@ const FeelTest kFeelTests[] = {
     {"Game/feel_charge_spin", TestFeelChargeSpin},
     {"Game/feel_corner_nudge", TestFeelCornerNudge},
     {"Game/feel_telegraph", TestFeelTelegraph},
+    {"Game/breakables", TestFeelBreakables},
 };
 
 }  // namespace

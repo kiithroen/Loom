@@ -71,6 +71,10 @@ constexpr int kShopAtlasRow = 8;
 constexpr int kMerchantCol = 0;
 constexpr int kCoinCol = 2;
 constexpr int kShelfCol = 4;
+// 아틀라스 9행: 부서지는 타일(항아리 0, 해골 더미 1). 바닥 칸 위에 겹쳐 그린다
+constexpr int kBreakableAtlasRow = 9;
+constexpr int kPotCol = 0;
+constexpr int kBonesCol = 1;
 // 8행의 드랍 아이콘 칸: 파란 하트, 강화 구슬(공격력·이동 속도)
 constexpr int kShieldHeartCol = 11;
 constexpr int kAttackOrbCol = 12;
@@ -294,6 +298,12 @@ void DrawRoom(const game::SpriteAtlas& atlas, const game::DungeonRoom& room, con
                     break;
                 case game::TileKind::Lava:
                     atlas.DrawCell(7 + hazardFrame, 11, px, py);
+                    break;
+                case game::TileKind::Pot:
+                    atlas.DrawCell(kPotCol, kBreakableAtlasRow, px, py);
+                    break;
+                case game::TileKind::Bones:
+                    atlas.DrawCell(kBonesCol, kBreakableAtlasRow, px, py);
                     break;
             }
         }
@@ -950,8 +960,12 @@ void DrawParticles(const game::World& world, int originX, int originY) {
                 DrawCircle(sx, sy, 1.0f + (1.0f - t) * 2.5f, c);
                 break;
             }
-            case game::ParticleKind::Debris: {
-                Color c = game::palette::kSlateLight;
+            case game::ParticleKind::Debris:
+            case game::ParticleKind::Shard:
+            case game::ParticleKind::BoneChip: {
+                Color c = p.kind == game::ParticleKind::Shard      ? game::palette::kAmber
+                          : p.kind == game::ParticleKind::BoneChip ? game::palette::kBone
+                                                                   : game::palette::kSlateLight;
                 c.a = alpha;
                 DrawRectangle(sx - 1, sy - 1, 2, 2, c);
                 break;

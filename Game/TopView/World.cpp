@@ -90,12 +90,20 @@ void World::SpawnGameMode() {
 }
 
 // 게임 모드 스크립트 인스턴스가 살아 있을 때만 이벤트를 보낸다
-void World::NotifyGameMode(std::string_view eventName) {
+void World::NotifyGameMode(std::string_view eventName, std::span<const loom::Value> args) {
     auto* sched = runtime_.Scheduler();
     if (!sched || gameModeInstance_ < 0 || !sched->IsAlive(gameModeInstance_)) {
         return;
     }
-    sched->SendEvent(sched->HandleOf(gameModeInstance_), eventName, {});
+    sched->SendEvent(sched->HandleOf(gameModeInstance_), eventName, args);
+}
+
+bool World::SetGameModeField(std::string_view name, loom::Value value) {
+    auto* sched = runtime_.Scheduler();
+    if (!sched || gameModeInstance_ < 0 || !sched->IsAlive(gameModeInstance_)) {
+        return false;
+    }
+    return sched->SetField(gameModeInstance_, name, value);
 }
 
 // 핫 리로드. 새 모듈 로드가 실패하면 돌던 상태를 그대로 두고, 성공하면 던전·플레이어 상태는 유지한 채

@@ -188,6 +188,12 @@ bool ParseRoomTemplate(std::string_view name, std::string_view text, RoomTemplat
                 case '*':
                     tile = TileKind::Lava;
                     break;
+                case 'u':
+                    tile = TileKind::Pot;
+                    break;
+                case '%':
+                    tile = TileKind::Bones;
+                    break;
                 case '@':
                     if (parsed.hasPlayerSpawn) {
                         error = std::format("{}:{}:{}: '@' 시작 지점은 방당 하나만 둘 수 있다", name, ty + 1,
@@ -221,7 +227,7 @@ bool ParseRoomTemplate(std::string_view name, std::string_view text, RoomTemplat
             }
 
             if (IsDoorEntryTile(tx, ty, parsedWidth, parsedHeight) &&
-                (tile == TileKind::Wall || tile == TileKind::Pillar)) {
+                (tile == TileKind::Wall || tile == TileKind::Pillar || IsBreakableTile(tile))) {
                 error = std::format("{}:{}:{}: 문 앞 통로는 비워야 한다", name, ty + 1, tx + 1);
                 return false;
             }
@@ -629,7 +635,7 @@ TileKind DungeonRoom::TileAt(int tx, int ty) const {
 
 bool DungeonRoom::IsWall(int tx, int ty) const {
     TileKind tile = TileAt(tx, ty);
-    return tile == TileKind::Wall || tile == TileKind::Pillar;
+    return tile == TileKind::Wall || tile == TileKind::Pillar || IsBreakableTile(tile);
 }
 
 // 격자 위에 방을 하나씩 붙여 트리를 만든다. 후보 탐색은 좁은 범위(단일 인접)에서 시작해 막히면 범위를 넓히고,

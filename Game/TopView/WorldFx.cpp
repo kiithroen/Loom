@@ -97,6 +97,13 @@ void World::FxPillarCrash(float x, float y) {
     AddShake(kShakeHeavyPx, kShakeHeavyTicks);
 }
 
+void World::FxShatter(float x, float y, TileKind kind) {
+    const ParticleKind chip = kind == TileKind::Bones ? ParticleKind::BoneChip : ParticleKind::Shard;
+    SpawnParticles(chip, x, y, 9, 0.0f, 0.0f, 0.0f, 2.5f, 6.5f, 14);
+    SpawnParticles(ParticleKind::Dust, x, y, 3, 0.0f, 0.0f, 0.0f, 0.6f, 1.6f, 14);
+    AddShake(kShakeLightPx, kShakeLightTicks);
+}
+
 void World::FxRollDust(float x, float y, float dirX, float dirY) {
     const int count = 3 + (FxRandom01() < 0.5f ? 1 : 0);
     SpawnParticles(ParticleKind::Dust, x, y, count, -dirX, -dirY, 1.2f, 0.6f, 1.8f, 12);

@@ -95,6 +95,16 @@ class MapEditorValidationTests(unittest.TestCase):
         self.assertIsNone(map_editor.classify_room_type("f4_combat_99.txt"))
         self.assertTrue(map_editor.validate_room("f4_combat_99.txt", room)["errors"])
 
+    def test_breakable_tiles(self) -> None:
+        w, h = map_editor.ROOM_MIN_WIDTH, map_editor.ROOM_MIN_HEIGHT
+        room = make_room(w, h, {(3, 3): "u", (4, 3): "%"})
+        self.assertEqual(map_editor.validate_room("combat_99.txt", room)["errors"], [])
+        # 부서지는 타일도 막는 타일이라 문 앞 통로에 둘 수 없다
+        entry = map_editor.door_entry_tiles(w, h)[0]
+        for ch in ("u", "%"):
+            with self.subTest(ch=ch):
+                self.assertTrue(map_editor.validate_room("combat_99.txt", make_room(w, h, {entry: ch}))["errors"])
+
     def test_invalid_height_width_border_char_and_entries(self) -> None:
         # 높이 9줄
         bad_height = "\n".join(VALID_COMBAT.splitlines()[:-1])

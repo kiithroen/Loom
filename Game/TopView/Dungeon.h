@@ -24,7 +24,10 @@ inline constexpr size_t kMaxShopShelves = 3;
 
 enum class FloorTheme : uint8_t { Crypt = 0, Cavern = 1, Sanctum = 2 };
 
-enum class TileKind : uint8_t { Floor, Wall, Pillar, Door, Spike, Water, Lava };
+// Pot('u' 항아리)·Bones('%' 해골 더미)는 기둥처럼 막지만 부서지면 그 칸이 Floor 가 된다
+enum class TileKind : uint8_t { Floor, Wall, Pillar, Door, Spike, Water, Lava, Pot, Bones };
+
+constexpr bool IsBreakableTile(TileKind tile) { return tile == TileKind::Pot || tile == TileKind::Bones; }
 
 struct TileCoord {
     int x = 0;

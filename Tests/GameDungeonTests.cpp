@@ -292,6 +292,16 @@ static bool TestGameRoomTemplates(std::string& reason) {
             {"treasure_01.txt", validTreasure}, {"boss_01.txt", validBoss},
         };
         if (!expectRejected("문 앞 통로 막힘", u)) return false;
+        // 부서지는 항아리·해골 더미도 막는 타일이라 문 앞 통로에 둘 수 없다
+        for (const char breakable : {'u', '%'}) {
+            std::string blocked = blockedDoor;
+            blocked[blocked.find('O')] = breakable;
+            const game::RoomTemplateUnit b[] = {
+                {"start_01.txt", blocked}, {"combat_01.txt", validCombat},
+                {"treasure_01.txt", validTreasure}, {"boss_01.txt", validBoss},
+            };
+            if (!expectRejected(std::format("문 앞 통로 막힘 ('{}')", breakable).c_str(), b)) return false;
+        }
     }
     {
         const game::RoomTemplateUnit u[] = {
@@ -332,7 +342,7 @@ static bool TestGameRoomTemplates(std::string& reason) {
         "#..................#\n"
         "#..................#\n"
         "#..................#\n"
-        "#..................#\n"
+        "#..u...%...........#\n"
         "#....O.............#\n"
         "#..................#\n"
         "#..................#\n"
@@ -349,6 +359,11 @@ static bool TestGameRoomTemplates(std::string& reason) {
     }
     if (world.CurrentRoom().TileAt(5, 5) != game::TileKind::Pillar) {
         reason = "핫 리로드된 기둥 타일이 현재 방에 반영되지 않았다";
+        return false;
+    }
+    if (world.CurrentRoom().TileAt(3, 4) != game::TileKind::Pot || world.CurrentRoom().TileAt(7, 4) != game::TileKind::Bones ||
+        !world.IsWall(3, 4) || !world.IsWall(7, 4)) {
+        reason = "'u' 항아리·'%' 해골 더미가 막는 타일로 읽히지 않았다";
         return false;
     }
     if (static_cast<int>(world.PlayerState().x) == 5 && static_cast<int>(world.PlayerState().y) == 5) {

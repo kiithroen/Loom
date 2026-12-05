@@ -91,6 +91,7 @@ enum class SfxId : uint8_t {
     SpinSlash,
     CoinPickup,
     DialogueAdvance,
+    Shatter,
 };
 
 // 연속 가드 입력 횟수(decayCount)만큼 줄어든 패링 창 길이. 하한은 minParryWindowTicks
@@ -496,7 +497,8 @@ struct DialogueState {
 };
 
 // 연출 전용 픽셀 파티클. 게임 판정에는 쓰지 않는다. life 가 0 이면 빈 칸이다
-enum class ParticleKind : uint8_t { Spark, GoldSpark, Dust, ParryCross, Debris, HitFlash };
+// Shard 는 항아리 조각(주황), BoneChip 은 해골 더미 조각(뼈색)이다
+enum class ParticleKind : uint8_t { Spark, GoldSpark, Dust, ParryCross, Debris, HitFlash, Shard, BoneChip };
 
 struct Particle {
     ParticleKind kind = ParticleKind::Spark;
@@ -566,6 +568,13 @@ public:
     void ClearRelics();
     void KillAllEnemies();
     void SetDoorsLocked(bool locked);
+    // 현재 방 한 칸의 타일을 바꾼다(테스트·디버그용). 문 칸과 방 밖은 바꾸지 않는다
+    void SetTile(int tx, int ty, TileKind kind);
+    // 게임 모드 스크립트 인스턴스의 필드를 덮어쓴다(테스트·디버그용). 인스턴스나 필드가 없으면 false
+    bool SetGameModeField(std::string_view name, loom::Value value);
+    // 현재 방 (tx, ty) 의 항아리·해골 더미를 부순다. 그 칸을 바닥으로 바꾸고 파편·효과음을 낸 뒤
+    // 게임 모드에 BreakableBroken(칸 가운데 좌표)를 보낸다(드랍은 게임 모드 스크립트가 정한다). 부서질 것이 없으면 false
+    bool BreakTile(int tx, int ty);
     void ForceClearRoom();
     bool TeleportToRoom(int roomIndex);
     bool JumpToFloor(int floorNumber);
@@ -727,7 +736,7 @@ private:
     void UpdateHazardTiles();
     void ApplyCurrentRoomSpawn();
     void SpawnGameMode();
-    void NotifyGameMode(std::string_view eventName);
+    void NotifyGameMode(std::string_view eventName, std::span<const loom::Value> args = {});
     void NotifyRelics(std::string_view eventName, std::span<const loom::Value> args = {});
     // 유물 스크립트가 enter 에서 건 효과(mods)를 지우고 장착한 유물 스크립트를 슬롯 순서대로 다시 띄운다
     void RespawnRelicScripts();
@@ -738,6 +747,8 @@ private:
     void SpawnPlayerScript();
     void SendPlayerEvent(std::string_view eventName);
     void StepPlayerPhysics(const Input& activeInput, float mx, float my, float len);
+    // 구르기 한 틱 이동. 구르는 앞쪽에 닿는 항아리·해골 더미를 먼저 부수고 지나간다
+    void StepPlayerRollMove();
     // 플레이어 구르기를 끝내고 유물 보정을 반영한 쿨타임을 건다. 다 굴렀을 때와 도중에 끊었을 때 모두 거친다
     void FinishPlayerRoll();
     // 액터의 구르기를 끊는다(EndRoll·WaitRoll 취소). 구르던 중이 아니면 아무것도 하지 않는다
@@ -780,6 +791,9 @@ private:
     void StepEnemyKnockback(Enemy& enemy);
     void ApplyDirectEnemyDamage(Enemy& enemy, int damage);
     bool FindCollidingPillar(float cx, float cy, float radius, int& outTx, int& outTy) const;
+    // 원·사각형과 겹치는 현재 방의 항아리·해골 더미를 위 줄부터, 왼쪽부터 모두 부수고 부순 개수를 돌려준다
+    int BreakTilesInCircle(float cx, float cy, float radius);
+    int BreakTilesInBox(const AttackHitbox& box);
     void UpdatePlayerDistanceField();
     bool HasLineOfSight(float ax, float ay, float bx, float by, float radius) const;
     Actor* FindActorByInstance(int instance);
@@ -816,6 +830,7 @@ private:
     void FxParry(float x, float y);
     void FxWallSlam(float x, float y);
     void FxPillarCrash(float x, float y);
+    void FxShatter(float x, float y, TileKind kind);
     void FxRollDust(float x, float y, float dirX, float dirY);
     void FxClank(float x, float y, float dirX, float dirY);
     void FxSpin(float x, float y);

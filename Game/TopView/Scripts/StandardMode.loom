@@ -1,7 +1,11 @@
 // 기본 던전 런 게임 모드 컨트롤러
 script StandardMode
 {
-    // 호스트는 RoomEntered·RoomCleared·EnemyDied·PlayerDamaged·Parry·PlayerAttack 을 보낸다. 핸들러가 없는 이벤트는 그냥 버려진다
+    float _breakHeartChance = 0.04;  // 부서진 항아리·해골 더미가 하트를 떨어뜨릴 확률(체력이 가득 차 있으면 파란 하트)
+    float _breakGoldChance = 0.3;    // 하트가 나오지 않았을 때 골드 한 닢을 떨어뜨릴 확률
+
+    // 호스트는 RoomEntered·RoomCleared·EnemyDied·PlayerDamaged·Parry·PlayerAttack·BreakableBroken 을 보낸다.
+    // 핸들러가 없는 이벤트는 그냥 버려진다
     initial state Active
     {
         // 패링 성공 보상: 가드 스태미나 회복과 카운터 버프 부여
@@ -9,6 +13,26 @@ script StandardMode
         {
             RestoreGuardStamina(1);
             GrantParryCounter();
+        }
+
+        // 항아리·해골 더미가 부서지면 낮은 확률로 하트나 골드를 그 자리에 떨어뜨린다
+        on BreakableBroken(vec2 pos)
+        {
+            if (RandomChance(_breakHeartChance))
+            {
+                if (PlayerHp() >= PlayerMaxHp())
+                {
+                    SpawnDrop(DropKind.ShieldHeart, pos);
+                }
+                else
+                {
+                    SpawnHeart(pos);
+                }
+            }
+            else if (RandomChance(_breakGoldChance))
+            {
+                SpawnGold(pos, 1);
+            }
         }
 
         // 공격 시 검기 발사 조건: 패링 카운터 직후 공격은 강화 검기, 최대 체력 상태의 공격은 일반 검기

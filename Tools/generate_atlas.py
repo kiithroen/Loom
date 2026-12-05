@@ -1606,6 +1606,51 @@ def draw_drops(atlas):
         blit(atlas, col, 8, g)
 
 
+def draw_breakables(atlas):
+    # Row 9: 부서지는 타일. 바닥 칸 위에 겹쳐 그리므로 바탕은 투명이다. 0 항아리('u'), 1 해골 더미('%')
+    pot = [
+        "................",
+        "................",
+        ".....000000.....",
+        "....0oooooo0....",
+        "....0n0000n0....",
+        ".....0nnnn0.....",
+        "....0nonnnn0....",
+        "...0nogonnnn0...",
+        "...0noonnnnn0...",
+        "...0noonnnnn0...",
+        "...0nonnnnnn0...",
+        "....0nnnnnn0....",
+        "....00nnnn00....",
+        "...0000000000...",
+        "................",
+        "................",
+    ]
+    bones = [
+        "................",
+        "................",
+        "................",
+        "......00000.....",
+        ".....0wWWww0....",
+        ".....0wwwww0....",
+        ".....0w0w0w0....",
+        "..00.0wwwww0.00.",
+        ".0Ww0.0w0w0.0wW0",
+        ".0ww000000000ww0",
+        "..00wwWwwWwww00.",
+        ".0Ww0w0ww0w0wW0.",
+        ".0ww00wwwww00ww0",
+        "..000000000000..",
+        "................",
+        "................",
+    ]
+    for col, sprite in ((0, pot), (1, bones)):
+        assert len(sprite) == CELL and all(len(row) == CELL for row in sprite), "breakable size"
+        g = make_grid()
+        stamp_lines(g, 0, 0, sprite)
+        blit(atlas, col, 9, g)
+
+
 def main():
     atlas = Image.new("RGBA", (WIDTH, HEIGHT), (0, 0, 0, 0))
     draw_floor_tiles(atlas)
@@ -1625,6 +1670,7 @@ def main():
     draw_shop(atlas)
     draw_upgrades(atlas)
     draw_drops(atlas)
+    draw_breakables(atlas)
 
     out_path = Path(__file__).resolve().parent.parent / "Game" / "TopView" / "Assets" / "atlas.png"
     out_path.parent.mkdir(parents=True, exist_ok=True)

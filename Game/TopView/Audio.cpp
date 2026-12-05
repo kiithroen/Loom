@@ -14,7 +14,7 @@ namespace synth = framework::synth;
 // 마스터 게인은 SFX 가 BGM 을 덮지 않게 둘의 비율을 정한다
 constexpr float kMasterSfxGain = 0.34f;
 constexpr float kMasterBgmGain = 0.20f;
-constexpr size_t kSfxCount = static_cast<size_t>(SfxId::DialogueAdvance) + 1;
+constexpr size_t kSfxCount = static_cast<size_t>(SfxId::Shatter) + 1;
 
 std::vector<float> SfxSamples(SfxId sfx) {
     switch (sfx) {
@@ -127,6 +127,12 @@ std::vector<float> SfxSamples(SfxId sfx) {
         case SfxId::DialogueAdvance:
             // 대사 넘김: 아주 짧고 작은 딸깍
             return synth::Notes({{76, 0.025f}}, 0.5f, 2.0f);
+        case SfxId::Shatter: {
+            // 항아리·해골 더미 깨짐: 짧게 떨어지는 둔탁한 톡에 잡음을 많이 섞는다
+            std::vector<float> out = synth::Sweep(0.12f, 700.0f, 260.0f, 0.5f, true, 1.8f);
+            synth::MixDecayingNoise(out, 0.7f, 0.35f);
+            return out;
+        }
     }
     return {};
 }

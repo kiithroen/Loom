@@ -14,7 +14,7 @@ Loom과 `loom_runtime` + `game_framework` 위에서 만드는 고전 판타지 �
 ## 핵심 조작 및 전투 규칙
 
 - **이동**: 8방향 이동, 4방향 바라보기 스냅
-- **A (`Action`)**: 근접 검 베기(전방 사각형 판정을 짧은 스윕 동안 유지·넉백, 칼끝이 벽·기둥에 닿으면 튕김), 최대 체력 시 짧은 검기 발사, 패링 카운터 버프 활성 시 근접 피해 +1 및 강화 검기 발사, 보물 방·보스 보상 받침대 근처에서 줍기, 상점 진열대 앞에서 흥정·상인에게 말 걸기. 검은 휘두른 뒤 A 를 누르고 있으면 차지(바라보기 고정·느린 이동)로 가고, 다 찬 뒤 떼면 플레이어 중심 회전 베기(배율 피해·사방 넉백)를 쓴다(`combat.json` 의 `charge.*`)
+- **A (`Action`)**: 근접 검 베기(전방 사각형 판정을 짧은 스윕 동안 유지·넉백, 칼끝이 벽·기둥에 닿으면 튕김, 판정 안의 항아리·해골 더미는 부숨), 최대 체력 시 짧은 검기 발사, 패링 카운터 버프 활성 시 근접 피해 +1 및 강화 검기 발사, 보물 방·보스 보상 받침대 근처에서 줍기, 상점 진열대 앞에서 흥정·상인에게 말 걸기. 검은 휘두른 뒤 A 를 누르고 있으면 차지(바라보기 고정·느린 이동)로 가고, 다 찬 뒤 떼면 플레이어 중심 회전 베기(배율 피해·사방 넉백)를 쓴다(`combat.json` 의 `charge.*`)
 - **B (`Secondary`)**: 누르고 있으면 느리게 이동하며 정면 방패 가드(가드 스태미나 소모, 0이 되면 가드 브레이크). 누르는 첫 순간 짧은 저스트 패링 창이 열리며, 투사체 반사 또는 근접 적 경직과 히트스톱·카운터 버프를 유발한다. 연속 입력 시 패링 창이 줄어들고, 패링 성공 또는 일정 대기 후 복구된다
 - **C (`Roll`)**: 구르기(초반 무적 구간에는 투사체·가시를 통과하고, 후반 후딜 뒤 쿨타임이 돈다. 길이는 `Data/combat.json` 의 `roll.*`). 패링 불가(`Unparryable`) 공격 회피에 사용한다
 - **S (`Skill`)**: 장착된 액티브 스킬 발동(E/V 키, 쿨타임 기반). `Data/skills.json` 및 `Skill*.loom`으로 정의한다
@@ -57,7 +57,7 @@ Loom과 `loom_runtime` + `game_framework` 위에서 만드는 고전 판타지 �
 |---|---|
 | 엔진 | C++ + raylib (FetchContent 5.5) |
 | 자리 | `Game/TopView/` (`Art.*`, `Audio.*`, `Dungeon.*`, `GameData.*`, `Renderer.*`, `World.h`, `World*.cpp`(틱·스크립트 로드 `World`, 런·층·방 진행 `WorldRun`, 받침대·보상·유물 `WorldRewards`, 상점·골드·대화창 `WorldShop`, 플레이어 틱 `WorldPlayer`, 스폰·액터 조회 `WorldActors`, 전투 판정 `WorldCombat`, 이동·충돌·방 전환 `WorldPhysics`, 연출 `WorldFx`, 호스트 바인딩 `WorldHost*`), `Main.cpp`, `Assets/atlas.png`, `Data/*.json`, `Rooms/*.txt`, `Scripts/*.loom`) |
-| 아트·렌더링 | 지하묘지 20색 제한 팔레트(`game::palette`), `256×160` `16×16` 스프라이트 아틀라스(`Game/TopView/Assets/atlas.png`, `Tools/generate_atlas.py` 생성): 던전 타일셋(바닥 4변형·벽 오토타일링·수평/수직 문·가시 함정 3단계·받침대·스폰 마법진), 주인공 3방향(하·상·좌 + 좌우 반전), 적 3종 쿼터뷰 2방향(앞대각·뒤대각 + 좌우 반전), 보스 `32×32` 정면, 유물 5종·투사체·하트 HUD, 상점(상인·금화 각 2프레임, 진열대, 상점 물건 3종), 체급 강화 아이콘 3종(돌판 테두리, 10×10 축소에서 남는 줄·열에 맞춰 그림), 드랍 아이콘(8행 11열 파란 하트, 12·13열 공격·속도 구슬) |
+| 아트·렌더링 | 지하묘지 20색 제한 팔레트(`game::palette`), `256×160` `16×16` 스프라이트 아틀라스(`Game/TopView/Assets/atlas.png`, `Tools/generate_atlas.py` 생성): 던전 타일셋(바닥 4변형·벽 오토타일링·수평/수직 문·가시 함정 3단계·받침대·스폰 마법진), 주인공 3방향(하·상·좌 + 좌우 반전), 적 3종 쿼터뷰 2방향(앞대각·뒤대각 + 좌우 반전), 보스 `32×32` 정면, 유물 5종·투사체·하트 HUD, 상점(상인·금화 각 2프레임, 진열대, 상점 물건 3종), 체급 강화 아이콘 3종(돌판 테두리, 10×10 축소에서 남는 줄·열에 맞춰 그림), 드랍 아이콘(8행 11열 파란 하트, 12·13열 공격·속도 구슬), 부서지는 타일(9행 0열 항아리, 1열 해골 더미) |
 | 오디오 | `Game/TopView/Audio.*` 가 `SfxId` 마다 효과음 레시피와 BGM 곡 데이터(층별 던전 테마·보스 테마)를 갖고, 프레임워크 칩튠 합성(`Framework/Synth.h`)으로 만들어 `Framework/AudioPlayer.h` 로 튼다. 월드는 헤드리스로 `SfxId` 이벤트만 쌓는다 |
 | 로직 | 고정 틱(`game::kTickRate`). 헤드리스 `game::World` 를 창 루프와 테스트 러너가 같이 쓴다 |
 | 던전 및 방 | 시드 기반 1층 던전 트리(`Start`·`Combat`·막다른 `Treasure`·가장 먼 막다른 `Boss`·`Shop`), `20×10` ASCII 방 템플릿 로더, 슬라이드 방 전환, `CombatRoom.loom` 문 잠금/스폰/해제 연출, `SpikeTrap.loom` 주기 가시 함정, 상단 `20px` HUD(하트·골드·유물 슬롯 5칸·미니맵) |
@@ -68,7 +68,7 @@ Loom과 `loom_runtime` + `game_framework` 위에서 만드는 고전 판타지 �
 
 - **전투 수치의 원본**: 전투 밸런스 수치는 `Data/combat.json`(`GameData::combat`)이 단일 원본이고 C++ 은 `data_.combat` 만 읽는다. 데이터를 읽지 않은 헤드리스 월드는 같은 값을 담은 `CombatConfig` 기본값을 쓴다. 아래 괄호 안 이름은 `combat.json` 의 `섹션.키` 다
 - **플레이어 입력 처리**: `Player.loom` 스크립트 바로 아래의 `on Roll`·`on GuardDown` 이 기본 처리다(구를 수 있으면 바로 구르고, 휘두르기 후반이면 가드로 취소하고, 아니면 입력 버퍼에 남긴다). 상태는 다르게 처리할 때만 같은 이벤트를 덮어쓰고(`Idle`·후딜 상태의 즉시 가드, `Roll` 중 버퍼링), 무기 스크립트는 휘두르기 상태에 입력 핸들러를 따로 두지 않는다. 공격 쿨타임은 `WeaponCooldownTicks()` 로 `weapons.json` 에서 읽는다
-- **근접 베기 및 풀피 검기**: `facing` 기준 전방 사각형 히트박스(`PlayerMeleeBox`. 연 틱부터 `attack.sweepTicks` 틱 동안 히트스톱이 아닌 틱마다 현재 위치에서 같은 상자를 다시 보고, 같은 스윙(`attackSerial`)에 이미 맞은 적은 건너뛴다. 칼끝이 벽·기둥·잠긴 문에 닿으면 스윙마다 한 번 `Clank` 효과음과 불꽃을 낸다. 구르기·가드로 공격을 끊으면 스윕도 끝난다. 플레이어 무기 스크립트 `PlayerSword.loom` 3타 콤보·`PlayerSpear.loom`·원거리 `PlayerBow.loom` 등 `Player.loom`을 상속해 `Data/weapons.json`으로 정의; 시작 방 거치대 맞교환 및 1·2층 보스 처치 시 무기 받침대 획득) 범위의 적에게 피해와 넉백(`knockback.swordSpeed`)을 준다. 공격 시 `StandardMode.loom`의 `on PlayerAttack`에서 풀피 또는 패링 카운터 조건을 확인해 넓은 소닉붐 형태의 검기(`FireSwordBeam`)를 발사하며, `attackSerial` 로 같은 스윙의 근접 스윕과 검기가 한 적을 두 번 맞히지 않는다
+- **근접 베기 및 풀피 검기**: `facing` 기준 전방 사각형 히트박스(`PlayerMeleeBox`. 연 틱부터 `attack.sweepTicks` 틱 동안 히트스톱이 아닌 틱마다 현재 위치에서 같은 상자를 다시 보고, 같은 스윙(`attackSerial`)에 이미 맞은 적은 건너뛴다. 판정 안의 항아리·해골 더미를 먼저 부수고, 그다음 칼끝이 벽·기둥·잠긴 문에 닿으면 스윙마다 한 번 `Clank` 효과음과 불꽃을 낸다. 구르기·가드로 공격을 끊으면 스윕도 끝난다. 플레이어 무기 스크립트 `PlayerSword.loom` 3타 콤보·`PlayerSpear.loom`·원거리 `PlayerBow.loom` 등 `Player.loom`을 상속해 `Data/weapons.json`으로 정의; 시작 방 거치대 맞교환 및 1·2층 보스 처치 시 무기 받침대 획득) 범위의 적에게 피해와 넉백(`knockback.swordSpeed`)을 준다. 공격 시 `StandardMode.loom`의 `on PlayerAttack`에서 풀피 또는 패링 카운터 조건을 확인해 넓은 소닉붐 형태의 검기(`FireSwordBeam`)를 발사하며, `attackSerial` 로 같은 스윙의 근접 스윕과 검기가 한 적을 두 번 맞히지 않는다
 - **가드 유지 및 저스트 패링**: B 를 누른 첫 틱에 `ParryWindowForDecay(parryDecayCount)` 틱 길이의 패링 창이 열리고, 연속 입력 시 `guard.parryDecayStepTicks` 씩 `guard.minParryWindowTicks` 까지 줄어든다. 패링에 성공하거나 `guard.parryRecoveryTicks` 동안 재입력 없이 대기하면 기본 창으로 복구된다. 패링 창 뒤 B 를 유지하면 이동 속도가 `guard.moveSpeedScale` 배가 되고 바라보기가 고정되며, 정면(`guard.frontDotMin`) 피격을 피해 없이 막고 플레이어가 밀려난다
 - **패링 리턴 및 투사체 반사**: 근접 공격 패링 시 적에게 넉백·경직(`stunTicks`)과 `Parried` 이벤트를 보내며, 적 투사체 패링 시 진영(`ProjectileFaction::Player`)과 방향을 반전하고 속도(`knockback.reflectedProjectileSpeedScale` 배)·피해(`knockback.reflectedProjectileDamageBonus` 가산)를 높여 되돌린다. 투사체는 벽·기둥·문 타일에 닿으면 소멸한다
 - **적 피격 이벤트**: 체력이 남는 피격은 `Hit(damage)`, 체력을 0 으로 만드는 피격은 `Died` 하나만 보낸다. 적 스크립트는 `on Died` 에서 사망 상태로 가고 `on Hit` 은 경직만 다룬다. `Hit` 을 받지 않는 스크립트(보스)는 일반 피격에 패턴이 끊기지 않는다
@@ -77,7 +77,7 @@ Loom과 `loom_runtime` + `game_framework` 위에서 만드는 고전 판타지 �
 - **이동 충돌**: 한 틱 이동(플레이어 이동·구르기·런지·넉백, 적 넉백)은 반지름 절반 이하 조각으로 나눠 조각마다 축별 충돌을 본다. 막힌 축은 벽 앞까지만 가고 다른 축은 계속 간다. 적 넉백은 그 틱에 막힌 축이 있으면 벽꿍으로 처리한다. 플레이어 걷기·구르기(`MovePlayer`)는 거의 한 축으로 움직이다 모서리에 `kCornerNudgeMax` 이하로 걸려 멈추면 한쪽만 열린 수직 방향으로 같은 속도만큼 미끄러진다(코너 슬라이딩). 대각 입력과 평평한 벽에는 걸지 않는다
 - **층 이동**: 계단과 디버그 층 점프는 같은 경로로 새 층을 만든다. 플레이어 가드·구르기·공격 연출·런지·넉백·가드 브레이크와 입력 버퍼를 비우고 런 상태를 `Playing` 으로 둔다
 - **히트스톱**: 근접 명중·패링 성공·플레이어 피격 시 `hitstopTicks_` 동안 이동·타이머·투사체·`ScriptRuntime::Tick` 을 정지하고(공격·가드 입력 에지는 버퍼에 보관), 틱 종료 후 이어서 진행한다
-- **화면 흔들림·파티클** (`WorldFx.cpp`): 연출 전용 상태라 판정에 쓰지 않는다. 사건별 묶음(`FxEnemyHit`·`FxGuard`·`FxParry`·`FxWallSlam`·`FxPillarCrash`·`FxRollDust`·`FxClank`·`FxSpin`)이 파티클과 흔들림을 함께 건다. 흔들림은 약(평타 명중)·중(플레이어 피격·가드)·강(패링·벽꿍·기둥 파괴·회전 베기) 세 단계(`kShake*`)이고, 더 센 흔들림만 덮어쓰며 히트스톱 중에도 줄어든다. 파티클은 `kMaxParticles` 칸 고정 풀을 돌려 쓰고 히트스톱 동안 멈춘다. 연출 난수는 게임 난수와 따로 둬 판정 결과를 바꾸지 않는다. 렌더러는 흔들림 오프셋을 방 영역에만 더한다
+- **화면 흔들림·파티클** (`WorldFx.cpp`): 연출 전용 상태라 판정에 쓰지 않는다. 사건별 묶음(`FxEnemyHit`·`FxGuard`·`FxParry`·`FxWallSlam`·`FxPillarCrash`·`FxShatter`·`FxRollDust`·`FxClank`·`FxSpin`)이 파티클과 흔들림을 함께 건다. 흔들림은 약(평타 명중)·중(플레이어 피격·가드)·강(패링·벽꿍·기둥 파괴·회전 베기) 세 단계(`kShake*`)이고, 더 센 흔들림만 덮어쓰며 히트스톱 중에도 줄어든다. 파티클은 `kMaxParticles` 칸 고정 풀을 돌려 쓰고 히트스톱 동안 멈춘다. 연출 난수는 게임 난수와 따로 둬 판정 결과를 바꾸지 않는다. 렌더러는 흔들림 오프셋을 방 영역에만 더한다
 - **피격 섬광·적 예고 연출** (`Renderer.cpp`·`Art.cpp`): 피격 섬광은 아틀라스의 실루엣 셰이더(텍스처 알파만 쓰고 색은 tint 로 채움)로 몸 스프라이트를 흰색 한 색으로 칠한다. 적은 `hurtFlashTicks` 내내, 플레이어는 앞 절반만 흰색이고 남은 절반은 붉게 물든다. 셰이더를 만들지 못한 환경에서는 tint 곱으로 그린다. 적 예고는 `telegraphTicks / telegraphTotalTicks` 진행률만큼 플레이어 반대쪽으로 물러나며 발밑을 고정한 채 납작해지고, 예고 링이 줄어들며, 끝 몇 틱은 좌우로 떤다. `MeleeAttack` 직후에는 `strike` 방향으로 튀어 나갔다가 `attackFlashTicks` 가 줄며 돌아오고, 사거리 끝에 짧은 베기 호(패링 불가는 붉은색)를 그린다. 모두 그림만 옮기며 판정 위치는 그대로다
 
 ### 보스 처치 보상 (`WorldRewards.cpp`)
@@ -87,6 +87,13 @@ Loom과 `loom_runtime` + `game_framework` 위에서 만드는 고전 판타지 �
 - **고르는 법**: 스킬은 장착하지 않은 스킬 중 `(시드 + 층) % 개수`, 무기는 들지 않은 무기 중 `(시드 + 층 x 3) % 개수`, 체급은 `upgrades.json` 의 `(시드 + 층 x 5) % 개수` 번째다
 - **체급 강화** (`ApplyUpgrade`): `upgrades.json` 의 `attackDamage`(공격력)·`maxHp`(최대 체력, 그 뒤 `heal` 만큼 회복)·`guardStamina`(가드 스태미나 최대치)·`rollCooldownScale`(구르기 쿨타임 배율, 곱해서 쌓인다)를 플레이어 기본 값에 바로 더한다. 구르기 배율은 `Player::rollCooldownScale` 에 두어 유물 보정(`mods`)을 다시 걸 때 지워지지 않는다. 받침대 안내 문구는 효과 필드로 만든다(`DescribeUpgrade`)
 - **줍기 순서**: A 와 `TryPlayerInteract` 는 유물, 스킬, 무기, 체급 받침대 순으로 줍기를 시도하고(`TryPickupNearbyReward`), 없으면 계단, 상점 순이다. 화면 안내도 같은 순서로 하나만 띄운다
+
+### 파괴 오브젝트 (`WorldPhysics.cpp`)
+
+- **타일**: 방 템플릿의 `u` 는 `TileKind::Pot`(항아리), `%` 는 `TileKind::Bones`(해골 더미)다. 기둥처럼 이동·투사체·시야·적 길찾기를 막고(`IsWall`), 문 앞 통로에는 둘 수 없다. 부서지면 그 칸이 `Floor` 가 되고 그 층에 있는 동안 그대로 남는다
+- **부수는 것**: 근접 스윕 판정 상자(회전 베기는 원) 안의 칸, 벽에 막힌 플레이어 투사체(검기·화살)가 닿은 칸, 구르기 한 틱 이동 앞쪽 원(몸 반경 + 0.05)에 닿은 칸, 넉백으로 밀린 적이 벽꿍한 자리의 칸. 적 투사체는 부수지 못하고 막힌다. 벽꿍한 적은 벽과 똑같이 벽꿍 피해·튕김을 받는다
+- **부서질 때** (`BreakTile`): 바닥으로 바꾸고 `Shatter` 효과음과 조각 파티클(항아리 `Shard`, 해골 더미 `BoneChip`)·약한 흔들림을 내고 게임 모드에 `BreakableBroken(pos)`(칸 가운데)를 보낸다. 한 영역의 여러 칸은 위 줄부터, 왼쪽부터 부순다
+- **드랍**: `StandardMode.loom` 의 `on BreakableBroken` 이 `_breakHeartChance` 확률로 하트(체력이 가득 차 있으면 파란 하트)를, 아니면 `_breakGoldChance` 확률로 골드 한 닢을 그 자리에 놓는다
 
 ### 드랍 아이템 (`WorldRewards.cpp`)
 
@@ -129,6 +136,8 @@ Loom과 `loom_runtime` + `game_framework` 위에서 만드는 고전 판타지 �
 | `^` | 가시 함정 |
 | `~` | 물(지나가면 느려진다) |
 | `*` | 용암(밟으면 피해를 입는다) |
+| `u` | 항아리(막지만 부서진다) |
+| `%` | 해골 더미(막지만 부서진다) |
 | `@` | 플레이어 시작 지점 |
 | `E` | 적 스폰 지점 |
 | `B` | 보스 스폰 지점 |
@@ -222,4 +231,4 @@ Loom과 `loom_runtime` + `game_framework` 위에서 만드는 고전 판타지 �
 - **조작**: WASD/화살표 이동(8방향 이동, 4방향 바라보기 스냅, 대화 선택지 위아래), 마우스 좌클릭/Space/Z 공격(A, 소폭 전진 스텝, 검은 누르고 있으면 차지 후 회전 베기), 마우스 우클릭/X 방패 가드·저스트 패링(B), Left Shift/C/Left Ctrl 구르기·대시(C), E/V 액티브 스킬(S), M 음소거(설정 저장 파일에 남는다), P/ESC 일시정지(웹은 탭이 숨으면, 안드로이드는 화면에서 내려가면 저절로 일시정지), R 새 시드 1층 재시작, F5 `Scripts/`·`Rooms/`·`Data/`·`Assets/` 핫 리로드(데스크톱은 파일이 바뀌면 저절로 다시 읽는다. 실패 시 기존 상태 유지), F3 디버그 HUD(적 상태·대기 사유, 사각형 히트박스, `TickStats`, 최근 `TraceHooks` 로그)
 - **터치 조작**(안드로이드, 첫 터치 뒤의 웹): 왼쪽 아래 D패드, 오른쪽 아래 A·B·C·S 버튼, 오른쪽 위 II 일시정지. 안드로이드 뒤로 가기 키도 일시정지다. 일시정지·사망 화면 안내 문구는 터치 버튼 이름으로 바뀐다. 웹을 터치 기기에서 세로로 들면 화면 위쪽에 가로로 돌리라는 안내가 뜬다(`Web/shell.html`)
 - **호스트 매니페스트**: `loom_topview --dump-host Game/TopView/host_manifest.json` 으로 호스트 시그니처를 덤프하고 `loom check --host Game/TopView/host_manifest.json Game/TopView/Scripts` 로 게임 빌드 없이 스크립트를 검증한다
-- **검증**: `Tests/Game*Tests.cpp` 의 `Game/*` 테스트(`Game/enemy_script`, `Game/combat_melee`, `Game/parry_and_guard`, `Game/spike_trap`, `Game/run_lifecycle`, `Game/damage_events_and_relics`, `Game/run_flow`, `Game/boss_reward_choice`, `Game/drop_pickups`, `Game/fast_move`, `Game/shop_buy_through_dialogue` 등)가 `game::World` 와 `Dungeon` 을 헤드리스 틱 단위로 확인한다
+- **검증**: `Tests/Game*Tests.cpp` 의 `Game/*` 테스트(`Game/enemy_script`, `Game/combat_melee`, `Game/parry_and_guard`, `Game/spike_trap`, `Game/run_lifecycle`, `Game/damage_events_and_relics`, `Game/run_flow`, `Game/boss_reward_choice`, `Game/drop_pickups`, `Game/breakables`, `Game/fast_move`, `Game/shop_buy_through_dialogue` 등)가 `game::World` 와 `Dungeon` 을 헤드리스 틱 단위로 확인한다

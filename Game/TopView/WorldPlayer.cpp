@@ -100,17 +100,27 @@ loom::ObjectHandle World::PlayerHandle() const {
     return sched->HandleOf(player_.instance);
 }
 
+void World::StepPlayerRollMove() {
+    // 막 닿은 칸도 잡도록 몸 반경보다 조금 넓게 본다
+    constexpr float kBreakContactSlop = 0.05f;
+    const float rollSpeed =
+        PlayerMoveSpeed() * (player_.IsRollInvuln() ? data_.combat.rollSpeedScale : data_.combat.rollRecoverySpeedScale);
+    const float dx = player_.roll.dirX * rollSpeed * kDt;
+    const float dy = player_.roll.dirY * rollSpeed * kDt;
+    BreakTilesInCircle(player_.x + dx, player_.y + dy, player_.radius + kBreakContactSlop);
+    MovePlayer(dx, dy);
+    player_.roll.ticks--;
+    if (player_.roll.ticks == 0) {
+        FinishPlayerRoll();
+    }
+}
+
 void World::StepPlayerPhysics(const Input& /*activeInput*/, float mx, float my, float len) {
     const bool playerAlive = player_.hp > 0;
     const bool guardBroken = player_.guard.breakTicks > 0;
     if (playerAlive) {
         if (player_.IsRolling()) {
-            float rollSpeed = PlayerMoveSpeed() * (player_.IsRollInvuln() ? data_.combat.rollSpeedScale : data_.combat.rollRecoverySpeedScale);
-            MovePlayer(player_.roll.dirX * rollSpeed * kDt, player_.roll.dirY * rollSpeed * kDt);
-            player_.roll.ticks--;
-            if (player_.roll.ticks == 0) {
-                FinishPlayerRoll();
-            }
+            StepPlayerRollMove();
         } else {
             const bool lockFacing = player_.move.lockFacing && !player_.guard.justStarted;
             player_.guard.justStarted = false;
@@ -239,12 +249,7 @@ void World::StepPlayerLegacy(const Input& activeInput, bool attackPressed, bool 
 
     if (playerAlive) {
         if (player_.IsRolling()) {
-            float rollSpeed = PlayerMoveSpeed() * (player_.IsRollInvuln() ? data_.combat.rollSpeedScale : data_.combat.rollRecoverySpeedScale);
-            MovePlayer(player_.roll.dirX * rollSpeed * kDt, player_.roll.dirY * rollSpeed * kDt);
-            player_.roll.ticks--;
-            if (player_.roll.ticks == 0) {
-                FinishPlayerRoll();
-            }
+            StepPlayerRollMove();
         } else {
             const bool lockFacing = (!startedAttackThisTick && player_.attack.visualTicks > 0) ||
                                     (player_.guard.active && wasGuarding && !guardRisingEdge);

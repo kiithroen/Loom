@@ -291,6 +291,36 @@ void SceneDrops(Recorder& r) {
     r.Capture("shield took the hit");
 }
 
+// 부서지는 타일: 항아리·해골 더미, 베어서 조각이 튀는 모습, 구르기로 부수는 순간과 지나간 뒤
+void SceneBreakables(Recorder& r) {
+    game::World& w = r.World();
+    w.SetGodMode(true);
+    w.SetPlayerHp(w.PlayerState().maxHp - 1);  // 검기 없이 베기만 본다
+    w.SetGameModeField("_breakHeartChance", loom::Value::Float(0.0));
+    w.SetGameModeField("_breakGoldChance", loom::Value::Float(1.0));
+    r.Step(Move(1.0f, 0.0f));
+    w.SetPlayerPosition(7.0f, 4.5f);
+    w.SetTile(8, 4, game::TileKind::Pot);
+    w.SetTile(8, 6, game::TileKind::Bones);
+    w.SetTile(12, 4, game::TileKind::Pot);
+    w.SetTile(13, 4, game::TileKind::Bones);
+    r.Step({});
+    r.Capture("pots and bones");
+    r.Step(Attack(false));
+    r.Step({}, 3);
+    r.Capture("slash shatters pot");
+    r.Step({}, 30);
+    w.SetPlayerPosition(10.0f, 4.5f);
+    game::Input roll{};
+    roll.moveX = 1.0f;
+    roll.roll = true;
+    r.Step(roll);
+    r.Step({}, 9);
+    r.Capture("roll shatters pot");
+    r.Step({}, 6);
+    r.Capture("after roll");
+}
+
 struct Scene {
     const char* name;
     void (*run)(Recorder&);
@@ -304,6 +334,7 @@ const Scene kScenes[] = {
     {"shop", SceneShop},
     {"bossreward", SceneBossReward},
     {"drops", SceneDrops},
+    {"breakables", SceneBreakables},
 };
 
 }  // namespace

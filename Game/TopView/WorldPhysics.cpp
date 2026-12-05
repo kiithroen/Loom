@@ -32,6 +32,79 @@ bool World::FindCollidingPillar(float cx, float cy, float radius, int& outTx, in
     return false;
 }
 
+void World::SetTile(int tx, int ty, TileKind kind) {
+    if (currentRoomIndex_ < 0 || static_cast<size_t>(currentRoomIndex_) >= floor_.rooms.size()) {
+        return;
+    }
+    DungeonRoom& room = floor_.rooms[static_cast<size_t>(currentRoomIndex_)];
+    if (tx < 0 || ty < 0 || tx >= room.width || ty >= room.height || room.TileAt(tx, ty) == TileKind::Door ||
+        kind == TileKind::Door) {
+        return;
+    }
+    room.tiles[static_cast<size_t>(ty * room.width + tx)] = kind;
+    playerDistFieldDirty_ = true;
+}
+
+bool World::BreakTile(int tx, int ty) {
+    if (currentRoomIndex_ < 0 || static_cast<size_t>(currentRoomIndex_) >= floor_.rooms.size()) {
+        return false;
+    }
+    DungeonRoom& room = floor_.rooms[static_cast<size_t>(currentRoomIndex_)];
+    const TileKind kind = room.TileAt(tx, ty);
+    if (!IsBreakableTile(kind)) {
+        return false;
+    }
+    room.tiles[static_cast<size_t>(ty * room.width + tx)] = TileKind::Floor;
+    playerDistFieldDirty_ = true;
+    const float cx = static_cast<float>(tx) + 0.5f;
+    const float cy = static_cast<float>(ty) + 0.5f;
+    EmitSfx(SfxId::Shatter);
+    FxShatter(cx, cy, kind);
+    std::array<loom::Value, 1> args = {loom::Value::Vec2({cx, cy})};
+    NotifyGameMode("BreakableBroken", args);
+    return true;
+}
+
+int World::BreakTilesInCircle(float cx, float cy, float radius) {
+    const int minTx = static_cast<int>(std::floor(cx - radius));
+    const int maxTx = static_cast<int>(std::floor(cx + radius));
+    const int minTy = static_cast<int>(std::floor(cy - radius));
+    const int maxTy = static_cast<int>(std::floor(cy + radius));
+    int broken = 0;
+    for (int ty = minTy; ty <= maxTy; ++ty) {
+        for (int tx = minTx; tx <= maxTx; ++tx) {
+            if (!IsBreakableTile(CurrentRoom().TileAt(tx, ty))) {
+                continue;
+            }
+            const float closestX = std::clamp(cx, static_cast<float>(tx), static_cast<float>(tx + 1));
+            const float closestY = std::clamp(cy, static_cast<float>(ty), static_cast<float>(ty + 1));
+            const float dx = cx - closestX;
+            const float dy = cy - closestY;
+            if (dx * dx + dy * dy < radius * radius && BreakTile(tx, ty)) {
+                broken++;
+            }
+        }
+    }
+    return broken;
+}
+
+int World::BreakTilesInBox(const AttackHitbox& box) {
+    const int minTx = static_cast<int>(std::floor(box.minX));
+    // 경계가 칸 모서리에 딱 닿기만 한 이웃 칸은 넣지 않는다
+    const int maxTx = static_cast<int>(std::floor(box.maxX - 1e-4f));
+    const int minTy = static_cast<int>(std::floor(box.minY));
+    const int maxTy = static_cast<int>(std::floor(box.maxY - 1e-4f));
+    int broken = 0;
+    for (int ty = minTy; ty <= maxTy; ++ty) {
+        for (int tx = minTx; tx <= maxTx; ++tx) {
+            if (BreakTile(tx, ty)) {
+                broken++;
+            }
+        }
+    }
+    return broken;
+}
+
 // 플레이어 타일 기준 BFS 거리장을 갱신한다. 적이 벽·기둥을 우회해 추적할 때 사용한다
 void World::UpdatePlayerDistanceField() {
     const DungeonRoom& room = CurrentRoom();

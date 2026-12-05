@@ -169,6 +169,13 @@ void World::EvaluatePlayerMeleeSweep() {
         DamageEnemy(enemy, sweep.damage, kdx, kdy, sweep.knockbackSpeed, data_.combat.swordHitstopTicks);
     }
 
+    // 판정 안의 항아리·해골 더미를 먼저 부순다. 부서진 칸은 바닥이 되어 아래 칼끝 튕김 검사에 걸리지 않는다
+    if (sweep.radial) {
+        BreakTilesInCircle(player_.x, player_.y, sweep.radius);
+    } else {
+        BreakTilesInBox(box);
+    }
+
     // 칼끝이 벽·기둥(잠긴 문 포함)에 닿으면 스윙마다 한 번 금속음과 불꽃을 낸다. 열린 문은 지나간다
     if (!sweep.clanked) {
         constexpr float kTipRadius = 0.18f;
@@ -257,6 +264,10 @@ void World::UpdateProjectiles() {
                 break;
             }
             if (CollidesCircleWithMap(proj.x, proj.y, proj.radius, /*blockDoors=*/true)) {
+                // 플레이어 투사체(검기·화살)는 맞은 항아리·해골 더미를 부수고 사라진다
+                if (proj.faction == ProjectileFaction::Player) {
+                    BreakTilesInCircle(proj.x, proj.y, proj.radius);
+                }
                 proj.alive = false;
                 break;
             }
@@ -528,10 +539,13 @@ void World::StepEnemyKnockback(Enemy& enemy) {
     const float sy = dy / static_cast<float>(steps);
     bool hitX = false;
     bool hitY = false;
+    float blockedX = enemy.x;
+    float blockedY = enemy.y;
     for (int i = 0; i < steps && !(hitX && hitY); ++i) {
         if (sx != 0.0f && !hitX) {
             if (CollidesCircleWithMap(enemy.x + sx, enemy.y, enemy.radius, /*blockDoors=*/true)) {
                 hitX = true;
+                blockedX = enemy.x + sx;
             } else {
                 enemy.x += sx;
             }
@@ -539,6 +553,7 @@ void World::StepEnemyKnockback(Enemy& enemy) {
         if (sy != 0.0f && !hitY) {
             if (CollidesCircleWithMap(enemy.x, enemy.y + sy, enemy.radius, /*blockDoors=*/true)) {
                 hitY = true;
+                blockedY = enemy.y + sy;
             } else {
                 enemy.y += sy;
             }
@@ -546,6 +561,8 @@ void World::StepEnemyKnockback(Enemy& enemy) {
     }
     if ((hitX || hitY) && !enemy.knockback.wallSlamTriggered) {
         enemy.knockback.wallSlamTriggered = true;
+        // 벽꿍 자리의 항아리·해골 더미는 부서진다. 적은 그대로 벽꿍 피해와 튕김을 받는다
+        BreakTilesInCircle(hitX ? blockedX : enemy.x, hitY ? blockedY : enemy.y, enemy.radius);
         hitstopTicks_ = std::max(hitstopTicks_, 3);
         EmitSfx(SfxId::WallSlam);
         FxWallSlam(enemy.x, enemy.y);
