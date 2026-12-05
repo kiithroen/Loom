@@ -125,7 +125,12 @@ if(LOOM_BUILD_GAME)
     FetchContent_MakeAvailable(raylib)
 
     # 게임 전용 raylib 플랫폼 셸
-    add_library(game_framework STATIC Game/Framework/App.cpp Game/Framework/Storage.cpp)
+    add_library(game_framework STATIC
+        Game/Framework/App.cpp
+        Game/Framework/Storage.cpp
+        Game/Framework/Synth.cpp
+        Game/Framework/AudioPlayer.cpp
+    )
     target_include_directories(game_framework PUBLIC Game)
     target_link_libraries(game_framework PUBLIC loom_runtime raylib PRIVATE loom_project_options)
     if(ANDROID)

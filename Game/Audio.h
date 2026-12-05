@@ -1,66 +1,33 @@
 #pragma once
 
-#include <array>
-#include <cstddef>
 #include <cstdint>
-#include <vector>
 
+#include "Framework/AudioPlayer.h"
 #include "World.h"
-#include "raylib.h"
 
 namespace game {
 
 enum class BgmTrack : uint8_t { None, Dungeon, DungeonFloor2, DungeonFloor3, Boss };
 
-// raylib Wave/Sound/AudioStream 기반 프로시저럴 칩튠 신디사이저
+// 게임의 효과음·BGM 곡 데이터를 합성해 framework::AudioPlayer 로 튼다. SfxId·BgmTrack 값이 플레이어 칸 번호다
 class AudioSystem {
 public:
-    AudioSystem() = default;
-    ~AudioSystem();
-
-    // raylib Sound·AudioStream 핸들을 소유하므로 복사하면 이중 해제된다
-    AudioSystem(const AudioSystem&) = delete;
-    AudioSystem& operator=(const AudioSystem&) = delete;
-
+    // 오디오 장치가 없으면 합성하지 않고 이후 호출은 아무 일도 하지 않는다
     void Init();
-    void Shutdown();
+    void Shutdown() { player_.Shutdown(); }
 
-    void PlaySfx(SfxId sfx);
+    void PlaySfx(SfxId sfx) { player_.PlaySfx(static_cast<int>(sfx)); }
     void SetBgm(BgmTrack track);
-    void SetPaused(bool paused);
-    void ToggleMute();
-    void SetMuted(bool muted);
+    void SetPaused(bool paused) { player_.SetPaused(paused); }
+    void ToggleMute() { player_.ToggleMute(); }
+    void SetMuted(bool muted) { player_.SetMuted(muted); }
+    bool IsMuted() const { return player_.IsMuted(); }
 
-    bool IsMuted() const { return muted_; }
-    BgmTrack CurrentBgm() const { return currentBgm_; }
-
-    // 매 프레임 호출해 BGM AudioStream 버퍼를 채운다
-    void Update();
+    // 매 프레임 불러 BGM 스트림 버퍼를 채운다
+    void Update() { player_.Update(); }
 
 private:
-    static constexpr size_t kSfxCount = static_cast<size_t>(SfxId::SpinSlash) + 1;
-
-    void RefreshStreamState();
-
-    std::array<Sound, kSfxCount> sfxSounds_{};
-    std::array<bool, kSfxCount> sfxLoaded_{};
-
-    std::vector<int16_t> dungeonBgmPcm_;
-    std::vector<int16_t> dungeon2BgmPcm_;
-    std::vector<int16_t> dungeon3BgmPcm_;
-    std::vector<int16_t> bossBgmPcm_;
-    std::vector<int16_t> streamChunk_;
-
-    AudioStream bgmStream_{};
-    bool bgmStreamLoaded_ = false;
-    bool bgmPlaying_ = false;
-
-    BgmTrack currentBgm_ = BgmTrack::None;
-    size_t bgmCursor_ = 0;
-
-    bool initialized_ = false;
-    bool paused_ = false;
-    bool muted_ = false;
+    framework::AudioPlayer player_;
 };
 
 }  // namespace game

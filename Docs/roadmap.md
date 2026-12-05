@@ -13,7 +13,6 @@ Loom 스크립트 엔진과 raylib 기반 Pyxel 스타일 레트로 게임(PC·�
 
 탑다운 게임의 빌드·테스트를 유지한 채 게임에 묶이지 않는 부분을 2계층으로 옮긴다([`sample_sideview.md`](sample_sideview.md)의 계층 분리 기준).
 
-- 칩튠 신디사이저 코어(`Game/Audio.cpp` 의 `AudioSystem`)를 프레임워크로 옮기고, `SfxId`·`BgmTrack`·곡 데이터는 게임에 남긴다
 - 디버그 UI 의 Loom 스크립트·트랙·틱 통계 탭을 프레임워크로 옮기고, 플레이어·장비·전투·던전 탭은 게임에 남긴다
 - 핫 리로드·`--dump-host` 매니페스트 덤프·헤드리스 테스트 헬퍼를 `loom_runtime` 쪽으로 모은다
 
