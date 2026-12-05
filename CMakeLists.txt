@@ -82,6 +82,11 @@ if(LOOM_BUILD_GAME OR LOOM_BUILD_TESTS)
     target_include_directories(loom_runtime PUBLIC Include)
     target_link_libraries(loom_runtime PUBLIC loom_core PRIVATE loom_project_options)
 
+    # 2계층 게임 공통 헤더 경로("Framework/X.h"). 헤더만인 도구(ObjectTable.h)는 raylib 없는 헤드리스 타깃도 쓴다
+    add_library(game_framework_headers INTERFACE)
+    target_include_directories(game_framework_headers INTERFACE ${CMAKE_CURRENT_SOURCE_DIR})
+    target_link_libraries(game_framework_headers INTERFACE loom_runtime)
+
     # 헤드리스 게임 시뮬레이션. raylib 창과 테스트 러너가 같이 쓴다
     add_library(loom_game_sim STATIC
         Game/Dungeon.cpp
@@ -100,7 +105,7 @@ if(LOOM_BUILD_GAME OR LOOM_BUILD_TESTS)
         Game/WorldFx.cpp
     )
     target_include_directories(loom_game_sim PUBLIC Game)
-    target_link_libraries(loom_game_sim PUBLIC loom_runtime PRIVATE loom_project_options)
+    target_link_libraries(loom_game_sim PUBLIC game_framework_headers PRIVATE loom_project_options)
 endif()
 
 if(LOOM_BUILD_GAME)
@@ -124,15 +129,14 @@ if(LOOM_BUILD_GAME)
     )
     FetchContent_MakeAvailable(raylib)
 
-    # 게임 전용 raylib 플랫폼 셸
+    # 2계층 raylib 플랫폼 셸(Framework/). 두 샘플 게임이 같이 쓴다
     add_library(game_framework STATIC
-        Game/Framework/App.cpp
-        Game/Framework/Storage.cpp
-        Game/Framework/Synth.cpp
-        Game/Framework/AudioPlayer.cpp
+        Framework/App.cpp
+        Framework/Storage.cpp
+        Framework/Synth.cpp
+        Framework/AudioPlayer.cpp
     )
-    target_include_directories(game_framework PUBLIC Game)
-    target_link_libraries(game_framework PUBLIC loom_runtime raylib PRIVATE loom_project_options)
+    target_link_libraries(game_framework PUBLIC game_framework_headers raylib PRIVATE loom_project_options)
     if(ANDROID)
         # raylib 은 native_app_glue 헤더 경로를 자기 디렉터리에만 건다(Framework/AndroidGlue.h)
         target_include_directories(game_framework PRIVATE "${ANDROID_NDK}/sources/android/native_app_glue")
@@ -198,7 +202,7 @@ if(LOOM_BUILD_GAME)
             target_link_libraries(rlimgui_lib PUBLIC raylib)
 
             # 2계층 디버그 패널(공통 Loom / Time 탭). 게임은 자기 탭을 더한다
-            add_library(game_debug_ui STATIC Game/Framework/DebugUi.cpp)
+            add_library(game_debug_ui STATIC Framework/DebugUi.cpp)
             target_link_libraries(game_debug_ui PUBLIC game_framework rlimgui_lib PRIVATE loom_project_options)
             target_compile_definitions(game_debug_ui PUBLIC LOOM_ENABLE_DEBUG_UI=1)
 

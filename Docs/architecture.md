@@ -19,7 +19,7 @@ flowchart TD
 
 ## 2계층 내부 분리: 플랫폼 셸 / 공통 런타임
 
-2계층은 `Loom::Core` 와 밀접하게 붙되, 테스트와 3플랫폼 이식성을 위해 내부를 둘로 나눈다. Loom 쪽(`loom_core`·`loom_runtime`)은 스크립트 컴파일·실행과 개발 도구만 갖는 순수 스크립트 계층이고, 게임 오브젝트(위치, 스크립트 인스턴스와의 수명 대응)는 게임 쪽 `Game/Framework/` 에 둔다.
+2계층은 `Loom::Core` 와 밀접하게 붙되, 테스트와 3플랫폼 이식성을 위해 내부를 둘로 나눈다. Loom 쪽(`loom_core`·`loom_runtime`)은 스크립트 컴파일·실행과 개발 도구만 갖는 순수 스크립트 계층이고, 게임 오브젝트(스크립트 인스턴스와의 수명 대응)는 게임 쪽 `Framework/` 에 둔다. `Framework/` 는 샘플 게임들이 같이 쓰고, 게임 폴더를 포함 경로로 열지 않는다.
 
 - **플랫폼 셸 (raylib)**:
   - 고정 저해상도 `RenderTexture2D`(`TEXTURE_FILTER_POINT`) 기반 가상 해상도 캔버스 및 정수 스케일링/레터박스 출력. 정수 배율은 화면(기기) 픽셀 기준이다. 웹은 raylib 5.5 가 캔버스 버퍼를 CSS 픽셀 크기로 잡으므로 창 크기 조절을 raylib(`FLAG_WINDOW_RESIZABLE`) 대신 매 프레임 `SyncWebCanvas` 가 한다: 표시 크기는 창 안쪽 크기(CSS), 버퍼는 그 기기 픽셀 크기(`ResizeObserver` 의 `device-pixel-content-box` 로 반올림을 보정, 없으면 CSS 크기 x `devicePixelRatio`)로 맞추고 `SetWindowSize` 로 raylib 에 알린다
@@ -47,6 +47,7 @@ flowchart TD
 |---|---|---|
 | `loom_core` | 1계층 (`Loom::Core`) | `Include/Loom/`, `Source/Loom/` |
 | `loom_runtime` | 2계층 헤드리스 공통 런타임 | `Include/Loom/` (`ScriptRuntime.h`, `RuntimeTools.h`, `HeadlessTest.h`), `Source/Loom/` (`ScriptRuntime.cpp`, `RuntimeTools.cpp`) |
-| `game_framework` | 2계층 raylib 플랫폼 셸과 게임 공통 도구 | `Game/Framework/` (`Input.h`, `FixedLoop.h`, `App.*`, `Storage.*`, `Synth.*`, `AudioPlayer.*`, `DebugTime.h`, `ObjectTable.h`). `ObjectTable.h` 는 헤더만이라 raylib 없는 `loom_game_sim`·테스트도 쓴다 |
-| `game_debug_ui` | 2계층 디버그 패널(데스크톱, `LOOM_ENABLE_DEBUG_UI`) | `Game/Framework/DebugUi.*` |
+| `game_framework_headers` | 2계층 공통 헤더 경로(`"Framework/X.h"`, 저장소 루트) | 헤더만 쓰는 헤드리스 타깃(`loom_game_sim`·테스트)이 링크한다 |
+| `game_framework` | 2계층 raylib 플랫폼 셸과 게임 공통 도구 | `Framework/` (`Input.h`, `FixedLoop.h`, `App.*`, `Storage.*`, `Synth.*`, `AudioPlayer.*`, `DebugTime.h`, `ObjectTable.h`). `ObjectTable.h` 는 헤더만이라 raylib 없는 `loom_game_sim`·테스트도 쓴다 |
+| `game_debug_ui` | 2계층 디버그 패널(데스크톱, `LOOM_ENABLE_DEBUG_UI`) | `Framework/DebugUi.*` |
 | `loom_game_sim` / `loom_game` | 3계층 샘플 게임 | `Game/` |

@@ -4,7 +4,8 @@
     "style": "xml"
   },
   "include": [
-    "Game/**"
+    "Game/**",
+    "Framework/**"
   ],
   "ignore": {
     "useGitignore": true,

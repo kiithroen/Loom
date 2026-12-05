@@ -8,7 +8,7 @@ Dear ImGui와 rlImGui 기반의 인게임 디버그 패널이다. 2계층이 패
 - **CMake 옵션**: `LOOM_ENABLE_DEBUG_UI`
   - PC 데스크톱 빌드는 기본 `ON` 이다. 웹·안드로이드 빌드는 항상 `OFF` 다.
   - `-DLOOM_ENABLE_DEBUG_UI=OFF` 면 관련 코드와 의존성이 빠진다.
-  - 켜면 `game_debug_ui` 타깃(`Game/Framework/DebugUi.*`, `rlimgui_lib` 링크)이 생기고 `LOOM_ENABLE_DEBUG_UI` 매크로를 공개로 정의한다. 게임 실행 파일은 이 타깃과 게임 탭(`Game/DebugUi.*`)을 링크한다.
+  - 켜면 `game_debug_ui` 타깃(`Framework/DebugUi.*`, `rlimgui_lib` 링크)이 생기고 `LOOM_ENABLE_DEBUG_UI` 매크로를 공개로 정의한다. 게임 실행 파일은 이 타깃과 게임 탭(`Game/DebugUi.*`)을 링크한다.
 
 ## 계층 분리
 
