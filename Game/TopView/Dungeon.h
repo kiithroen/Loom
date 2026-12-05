@@ -17,7 +17,10 @@ inline constexpr int kRoomHeight = 10;
 
 enum class Direction : uint8_t { North = 0, South = 1, West = 2, East = 3 };
 
-enum class RoomType : uint8_t { Start, Combat, Treasure, Boss };
+// 값은 호스트 enum RoomKind 와 같다. 새 유형은 끝에 붙인다
+enum class RoomType : uint8_t { Start, Combat, Treasure, Boss, Shop };
+inline constexpr size_t kRoomTypeCount = 5;
+inline constexpr size_t kMaxShopShelves = 3;
 
 enum class FloorTheme : uint8_t { Crypt = 0, Cavern = 1, Sanctum = 2 };
 
@@ -42,6 +45,8 @@ struct RoomTemplate {
     std::vector<TileCoord> bossSpawns;
     std::vector<TileCoord> pedestals;
     std::vector<TileCoord> spikes;
+    std::vector<TileCoord> npcSpawns;    // 'N'. 상점 방에 정확히 하나
+    std::vector<TileCoord> shopShelves;  // '$'. 상점 방에 1~3개, 읽는 순서(위→아래, 왼→오)가 진열대 번호다
 };
 
 struct RoomTemplateUnit {
@@ -49,7 +54,7 @@ struct RoomTemplateUnit {
     std::string_view text;
 };
 
-// 20x10 ASCII 방 템플릿 묶음을 검증하고 유형별로 보관한다
+// ASCII 방 템플릿 묶음을 검증하고 유형별로 보관한다. 상점 템플릿만 없어도 되고(층에 상점을 두지 않는다) 나머지 유형은 하나 이상 있어야 한다
 class RoomTemplateSet {
 public:
     static RoomTemplateSet CreateDefault();
@@ -62,7 +67,7 @@ public:
     size_t TotalCount() const;
 
 private:
-    std::array<std::vector<RoomTemplate>, 4> byType_;
+    std::array<std::vector<RoomTemplate>, kRoomTypeCount> byType_;
 };
 
 struct DungeonRoom {
@@ -83,6 +88,8 @@ struct DungeonRoom {
     std::vector<TileCoord> bossSpawns;
     std::vector<TileCoord> pedestals;
     std::vector<TileCoord> spikes;
+    std::vector<TileCoord> npcSpawns;
+    std::vector<TileCoord> shopShelves;
     bool visited = false;
     bool discovered = false;
     bool cleared = true;
@@ -107,6 +114,7 @@ struct DungeonFloor {
     int treasureRoom = -1;
     int bossRoom = -1;
     int rewardCombatRoom = -1;
+    int shopRoom = -1;
     int minGx = 0;
     int maxGx = 0;
     int minGy = 0;
@@ -117,7 +125,7 @@ Direction Opposite(Direction dir);
 std::pair<int, int> DirectionDelta(Direction dir);
 std::string_view RoomTypeName(RoomType type);
 
-// 시드 기반 결정적 던전 트리 생성. 시작 방, 전투 방, 막다른 보물 방, 가장 먼 보스 방으로 구성한다
+// 시드 기반 결정적 던전 트리 생성. 시작 방, 전투 방, 막다른 보물 방, 가장 먼 보스 방, (상점 템플릿이 있으면) 상점 방 하나로 구성한다
 DungeonFloor GenerateDungeonFloor(uint64_t seed, const RoomTemplateSet& templates, int floorNumber = 1);
 // 생성된 방 배치에 템플릿 타일·스폰 지점을 다시 입힌다(핫 리로드용). 배치와 방 유형은 바꾸지 않는다
 void ApplyTemplatesToFloor(DungeonFloor& floor, const RoomTemplateSet& templates);

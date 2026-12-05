@@ -186,7 +186,8 @@ void World::RegisterPlayerActionHost() {
         return actor.attack.visualTicks <= 5;
     });
     host.Bind("TryPlayerInteract", [this]() -> bool {
-        return TryPickupNearbyRelic() || TryPickupNearbySkill() || TryPickupNearbyWeapon() || TryUseStairs();
+        return TryPickupNearbyRelic() || TryPickupNearbySkill() || TryPickupNearbyWeapon() || TryUseStairs() ||
+               TryShopInteract();
     });
     framework::BindSelf(host, "SetMoveScale", actors, [](Actor& actor, double scale) {
         actor.move.scale = static_cast<float>(scale);

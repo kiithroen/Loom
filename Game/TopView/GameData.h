@@ -89,6 +89,25 @@ struct WeaponDef {
     int cooldownTicks = 24;
 };
 
+// Data/shop.json 의 상점 물건 1건. shelf 번호가 같은 물건 가운데 하나가 그 번호의 진열대에 오른다.
+// 효과 필드는 산 순간 한 번 적용한다(heal 은 maxHp 를 올린 뒤 채운다)
+struct ShopItemDef {
+    std::string id;
+    std::string name;
+    int shelf = 0;
+    int price = 1;
+    int heal = 0;
+    int maxHp = 0;
+    int guardStamina = 0;
+    int atlasCol = 0;
+};
+
+// 진열대 번호에 맞는 물건이 하나도 없으면 그 진열대는 유물을 relicPrice 에 판다
+struct ShopConfig {
+    int relicPrice = 25;
+    std::vector<ShopItemDef> items;
+};
+
 struct CombatConfig {
     // player
     int playerMaxHp = 5;
@@ -160,6 +179,7 @@ struct GameData {
     std::vector<SkillDef> skills;
     std::vector<WeaponDef> weapons;
     CombatConfig combat;
+    ShopConfig shop;
 
     static GameData BuiltinDefaults();
 
@@ -170,6 +190,7 @@ struct GameData {
     const RelicDef* FindRelic(std::string_view id) const;
     const SkillDef* FindSkill(std::string_view id) const;
     const WeaponDef* FindWeapon(std::string_view id) const;
+    const ShopItemDef* FindShopItem(std::string_view id) const;
     std::vector<std::string> PickEncounter(std::string_view tier, size_t slotCount, uint64_t variantSeed) const;
     std::vector<std::string> PickEncounter(int floor, std::string_view tier, size_t slotCount,
                                            uint64_t variantSeed) const;

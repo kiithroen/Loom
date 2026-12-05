@@ -14,7 +14,7 @@ namespace synth = framework::synth;
 // 마스터 게인은 SFX 가 BGM 을 덮지 않게 둘의 비율을 정한다
 constexpr float kMasterSfxGain = 0.34f;
 constexpr float kMasterBgmGain = 0.20f;
-constexpr size_t kSfxCount = static_cast<size_t>(SfxId::SpinSlash) + 1;
+constexpr size_t kSfxCount = static_cast<size_t>(SfxId::DialogueAdvance) + 1;
 
 std::vector<float> SfxSamples(SfxId sfx) {
     switch (sfx) {
@@ -121,6 +121,12 @@ std::vector<float> SfxSamples(SfxId sfx) {
             synth::MixDecayingNoise(rise, 0.55f, 0.3f);
             return rise;
         }
+        case SfxId::CoinPickup:
+            // 동전: 짧은 고음 두 번
+            return synth::Notes({{88, 0.03f}, {93, 0.06f}}, 0.25f, 1.6f);
+        case SfxId::DialogueAdvance:
+            // 대사 넘김: 아주 짧고 작은 딸깍
+            return synth::Notes({{76, 0.025f}}, 0.5f, 2.0f);
     }
     return {};
 }

@@ -1,0 +1,466 @@
+// 샘플 게임의 상점 방·골드·상인 대화 테스트 묶음이다. 가격·효과 같은 튜닝 값은 Data/shop.json 을 읽어 기대를 계산한다.
+
+#include <format>
+#include <string>
+#include <vector>
+
+#include "TestSupport.h"
+#include "World.h"
+
+namespace {
+
+const game::Input kPressA{0.0f, 0.0f, true};
+
+bool LoadFullWorld(game::World& world, std::string& reason) {
+    std::string err;
+    const fs::path gameDir(LOOM_GAME_DIR);
+    if (!world.LoadRooms(gameDir / "Rooms", err) || !world.LoadData(gameDir / "Data", err) ||
+        !world.LoadScripts(gameDir / "Scripts", err)) {
+        reason = "게임 리소스 로드 실패: " + err;
+        return false;
+    }
+    return true;
+}
+
+// 상점 방으로 옮기고 상인 스크립트의 enter 가 돌 때까지 몇 틱 돌린다
+bool EnterShop(game::World& world, std::string& reason) {
+    if (world.Floor().shopRoom < 0 || !world.TeleportToRoom(world.Floor().shopRoom)) {
+        reason = "상점 방으로 옮기지 못했다";
+        return false;
+    }
+    for (int i = 0; i < 3; ++i) {
+        world.Step({});
+    }
+    if (world.Npcs().Empty()) {
+        reason = "상점 방에 상인이 없다";
+        return false;
+    }
+    return true;
+}
+
+const game::ShopShelf* ShelfAt(const game::World& world, int slot) {
+    for (const game::ShopShelf& s : world.ShopShelves()) {
+        if (s.roomIndex == world.CurrentRoomIndex() && s.slot == slot) {
+            return &s;
+        }
+    }
+    return nullptr;
+}
+
+bool WaitDialogueOpen(game::World& world) {
+    for (int i = 0; i < 6 && !world.Dialogue().active; ++i) {
+        world.Step({});
+    }
+    return world.Dialogue().active;
+}
+
+// 대사가 떠 있으면 A 로 다 드러낸 뒤 넘긴다. 선택지가 뜨거나 대화창이 닫히면 멈춘다
+void AdvanceLine(game::World& world) {
+    if (!world.Dialogue().active || world.Dialogue().choosing) {
+        return;
+    }
+    if (world.Dialogue().revealed < world.Dialogue().textLength) {
+        world.Step(kPressA);
+    }
+    world.Step(kPressA);
+}
+
+// 진열대 앞에 서서 A 를 눌러 흥정 대사를 연다
+bool OpenOffer(game::World& world, const game::ShopShelf& shelf, std::string& reason) {
+    world.SetPlayerPosition(static_cast<float>(shelf.tx) + 0.5f, static_cast<float>(shelf.ty) + 1.2f);
+    world.Step(kPressA);
+    if (!WaitDialogueOpen(world) || world.Dialogue().choosing) {
+        reason = "진열대 앞 A 로 흥정 대사가 뜨지 않았다";
+        return false;
+    }
+    if (world.Dialogue().text.find(std::string(world.ShopShelfName(shelf))) == std::string::npos) {
+        reason = "흥정 대사에 물건 이름이 없다: " + world.Dialogue().text;
+        return false;
+    }
+    return true;
+}
+
+bool TestShopGeneration(std::string& reason) {
+    game::RoomTemplateSet withShop;
+    std::string err;
+    if (!withShop.LoadDirectory(fs::path(LOOM_GAME_DIR) / "Rooms", err)) {
+        reason = "방 템플릿 로드 실패: " + err;
+        return false;
+    }
+    // 상점 템플릿만 뺀 묶음. 상점이 없어도 보스·보물·보상 방은 같은 자리에 나와야 한다
+    std::vector<std::string> names;
+    std::vector<std::string> texts;
+    for (size_t t = 0; t < game::kRoomTypeCount; ++t) {
+        if (static_cast<game::RoomType>(t) == game::RoomType::Shop) {
+            continue;
+        }
+        for (const game::RoomTemplate& tpl : withShop.Templates(static_cast<game::RoomType>(t))) {
+            names.push_back(tpl.name);
+            texts.push_back(ReadAll(fs::path(LOOM_GAME_DIR) / "Rooms" / tpl.name));
+        }
+    }
+    std::vector<game::RoomTemplateUnit> units;
+    for (size_t i = 0; i < names.size(); ++i) {
+        units.push_back({names[i], texts[i]});
+    }
+    game::RoomTemplateSet noShop;
+    if (!noShop.LoadUnits(units, err)) {
+        reason = "상점 없는 템플릿 묶음 로드 실패: " + err;
+        return false;
+    }
+
+    for (int floorNumber = 1; floorNumber <= game::kMaxFloors; ++floorNumber) {
+        for (uint64_t seed = 0; seed < 200; ++seed) {
+            const game::DungeonFloor floor = game::GenerateDungeonFloor(seed, withShop, floorNumber);
+            const game::DungeonFloor plain = game::GenerateDungeonFloor(seed, noShop, floorNumber);
+            int shops = 0;
+            for (const game::DungeonRoom& r : floor.rooms) {
+                shops += r.type == game::RoomType::Shop ? 1 : 0;
+            }
+            if (shops != 1 || floor.shopRoom < 0) {
+                reason = std::format("{}층 시드 {}: 상점 방이 하나가 아니다 ({}개)", floorNumber, seed, shops);
+                return false;
+            }
+            const game::DungeonRoom& shop = floor.rooms[static_cast<size_t>(floor.shopRoom)];
+            if (shop.type != game::RoomType::Shop || shop.rewardCombat || !shop.cleared ||
+                shop.npcSpawns.size() != 1 || shop.shopShelves.empty()) {
+                reason = std::format("{}층 시드 {}: 상점 방 상태가 틀렸다", floorNumber, seed);
+                return false;
+            }
+            if (plain.shopRoom != -1 || plain.bossRoom != floor.bossRoom || plain.treasureRoom != floor.treasureRoom ||
+                plain.rewardCombatRoom != floor.rewardCombatRoom ||
+                plain.rooms[static_cast<size_t>(floor.shopRoom)].type != game::RoomType::Combat) {
+                reason = std::format("{}층 시드 {}: 상점 유무에 따라 다른 방 배정이 바뀌었다", floorNumber, seed);
+                return false;
+            }
+            if (game::GenerateDungeonFloor(seed, withShop, floorNumber).shopRoom != floor.shopRoom) {
+                reason = std::format("{}층 시드 {}: 같은 시드의 상점 자리가 다르다", floorNumber, seed);
+                return false;
+            }
+        }
+    }
+    return true;
+}
+
+bool TestShopTemplateRules(std::string& reason) {
+    const std::string start =
+        "####################\n#..................#\n#..................#\n#..................#\n#..................#\n"
+        "#.........@........#\n#..................#\n#..................#\n#..................#\n####################\n";
+    const std::string treasure =
+        "####################\n#..................#\n#..................#\n#..................#\n#.......P..P.......#\n"
+        "#..................#\n#..................#\n#..................#\n#..................#\n####################\n";
+    const std::string boss =
+        "####################\n#..................#\n#..................#\n#.........B........#\n#..................#\n"
+        "#..................#\n#..................#\n#..................#\n#..................#\n####################\n";
+    auto room = [](std::string row3, std::string row4) {
+        return "####################\n#..................#\n#..................#\n" + row3 + "\n" + row4 +
+               "\n#..................#\n#..................#\n#..................#\n#..................#\n"
+               "####################\n";
+    };
+    const std::string plainCombat = room("#..................#", "#..................#");
+    struct Case {
+        const char* label;
+        std::string combat;
+        std::string shop;
+        bool ok;
+    };
+    const std::vector<Case> cases = {
+        {"정상 상점", plainCombat, room("#.........N........#", "#.....$...$...$....#"), true},
+        {"상인 없음", plainCombat, room("#..................#", "#.....$...$...$....#"), false},
+        {"상인 둘", plainCombat, room("#........NN........#", "#.....$...$...$....#"), false},
+        {"진열대 없음", plainCombat, room("#.........N........#", "#..................#"), false},
+        {"진열대 넷", plainCombat, room("#.........N........#", "#....$..$...$..$...#"), false},
+        {"전투 방의 진열대", room("#..................#", "#.........$........#"),
+         room("#.........N........#", "#.....$...$...$....#"), false},
+    };
+    for (const Case& c : cases) {
+        const game::RoomTemplateUnit units[] = {
+            {"start_01.txt", start}, {"combat_01.txt", c.combat}, {"treasure_01.txt", treasure},
+            {"boss_01.txt", boss},   {"shop_01.txt", c.shop},
+        };
+        game::RoomTemplateSet set;
+        std::string err;
+        if (set.LoadUnits(units, err) != c.ok) {
+            reason = std::format("{}: 로드 결과가 기대와 다르다 ({})", c.label, err);
+            return false;
+        }
+    }
+    return true;
+}
+
+bool TestGoldPickupAndDrop(std::string& reason) {
+    game::World world;
+    if (!LoadFullWorld(world, reason)) {
+        return false;
+    }
+    world.NewRun(7);
+    world.SetGodMode(true);
+    world.Step({});
+    if (world.Gold() != 0) {
+        reason = "새 런의 골드가 0 이 아니다";
+        return false;
+    }
+
+    // 끌림 범위 밖의 동전은 그대로 있고, 안으로 들어가면 끌려와 주워진다
+    const float px = world.PlayerState().x;
+    const float py = world.PlayerState().y;
+    const float pileX = px + game::kGoldMagnetRange + 1.5f;
+    world.SpawnGold(pileX, py, 3);
+    const std::vector<game::GoldPickup> before = world.GoldPickups();
+    world.Step({});
+    for (size_t i = 0; i < before.size(); ++i) {
+        if (world.GoldPickups()[i].x != before[i].x || world.GoldPickups()[i].y != before[i].y) {
+            reason = "끌림 범위 밖의 동전이 움직였다";
+            return false;
+        }
+    }
+    // 흩어진 동전이 모두 끌림 범위에 들도록 무더기 한가운데에서 범위 절반쯤 떨어져 선다
+    world.SetPlayerPosition(pileX - game::kGoldMagnetRange * 0.5f, py);
+    for (int i = 0; i < game::kTickRate && world.Gold() < 3; ++i) {
+        world.Step({});
+    }
+    if (world.Gold() != 3) {
+        reason = std::format("끌려온 동전을 다 줍지 못했다 (골드 {})", world.Gold());
+        return false;
+    }
+
+    // 쓰러뜨린 잡몹은 스크립트(Mob 의 Dead)에서 골드를 흘린다
+    world.SetPlayerPosition(4.0f, 5.0f);
+    world.Step({1.0f, 0.0f});
+    const size_t coinsBefore = world.GoldPickups().size();
+    world.SpawnEnemyById("Slime", 5.0f, 5.0f);
+    for (int hit = 0; hit < 20 && !world.EnemyState(0).dead; ++hit) {
+        world.SetPlayerPosition(4.1f, world.EnemyState(0).y);
+        world.Step({1.0f, 0.0f});
+        world.Step(kPressA);
+        for (int w = 0; w < world.Combat().attackCooldownTicks + 2; ++w) {
+            world.Step({});
+        }
+    }
+    world.Step({});
+    if (!world.EnemyState(0).dead || world.GoldPickups().size() <= coinsBefore) {
+        reason = "쓰러뜨린 슬라임이 골드를 흘리지 않았다";
+        return false;
+    }
+
+    // 골드는 층을 넘어가도 남고 새 런에서 0 이 된다
+    world.SetGold(11);
+    world.JumpToFloor(2);
+    if (world.Gold() != 11 || !world.GoldPickups().empty()) {
+        reason = "층을 넘어갈 때 골드가 남지 않았거나 바닥 동전이 남았다";
+        return false;
+    }
+    world.NewRun(8);
+    if (world.Gold() != 0) {
+        reason = "새 런에서 골드가 0 으로 돌아가지 않았다";
+        return false;
+    }
+    return true;
+}
+
+bool TestShopBuyThroughDialogue(std::string& reason) {
+    game::World world;
+    if (!LoadFullWorld(world, reason)) {
+        return false;
+    }
+    world.NewRun(3);
+    world.Step({});
+    if (!EnterShop(world, reason)) {
+        return false;
+    }
+    const game::ShopShelf* shelf = ShelfAt(world, 0);
+    if (!shelf || shelf->sold || shelf->itemId.empty()) {
+        reason = "0 번 진열대에 물건이 없다";
+        return false;
+    }
+    const game::ShopItemDef* item = world.Data().FindShopItem(shelf->itemId);
+    const int price = shelf->price;
+    if (!item || price != item->price) {
+        reason = "진열대 가격이 shop.json 과 다르다";
+        return false;
+    }
+    world.SetPlayerHp(1);
+    world.SetGold(price + 4);
+    const int maxHpBefore = world.PlayerState().maxHp;
+    const int staminaBefore = world.PlayerState().guard.maxStamina;
+
+    if (!OpenOffer(world, *shelf, reason)) {
+        return false;
+    }
+    if (world.Dialogue().speaker != "Merchant") {
+        reason = "말하는 이가 Merchant 가 아니다";
+        return false;
+    }
+    // 대화 중에는 플레이어가 움직이지도 휘두르지도 않는다
+    const float lockX = world.PlayerState().x;
+    world.Step({1.0f, 0.0f});
+    if (world.PlayerState().x != lockX || world.PlayerState().attack.visualTicks != 0) {
+        reason = "대화 중에 플레이어가 움직였거나 공격했다";
+        return false;
+    }
+    // 대사가 다 드러나기 전의 A 는 넘기지 않고 다 보이기만 한다
+    world.Step(kPressA);
+    if (!world.Dialogue().active || world.Dialogue().choosing ||
+        world.Dialogue().revealed != world.Dialogue().textLength) {
+        reason = "드러나는 중의 A 가 대사를 다 보이지 않았거나 넘겼다";
+        return false;
+    }
+    world.Step(kPressA);
+    if (!world.Dialogue().choosing || world.Dialogue().cursor != 0 || world.Dialogue().text.empty()) {
+        reason = "흥정 대사 다음에 선택지(바로 앞 대사 포함)가 뜨지 않았다";
+        return false;
+    }
+    world.Step(kPressA);
+    if (world.Gold() != 4 || !ShelfAt(world, 0)->sold) {
+        reason = std::format("사기가 골드·진열대에 반영되지 않았다 (골드 {})", world.Gold());
+        return false;
+    }
+    const int expectedMaxHp = maxHpBefore + item->maxHp;
+    if (world.PlayerState().maxHp != expectedMaxHp ||
+        world.PlayerState().hp != std::min(expectedMaxHp, 1 + item->heal) ||
+        world.PlayerState().guard.maxStamina != staminaBefore + item->guardStamina) {
+        reason = "산 물건의 효과가 shop.json 대로 적용되지 않았다";
+        return false;
+    }
+    for (int i = 0; i < 4 && world.Dialogue().active; ++i) {
+        AdvanceLine(world);
+    }
+    world.Step({});
+    if (world.Dialogue().active) {
+        reason = "마지막 대사를 넘긴 뒤 대화창이 닫히지 않았다";
+        return false;
+    }
+    // 닫힌 뒤에는 다시 움직인다
+    const float freeX = world.PlayerState().x;
+    for (int i = 0; i < 5; ++i) {
+        world.Step({1.0f, 0.0f});
+    }
+    if (world.PlayerState().x <= freeX) {
+        reason = "대화가 끝난 뒤에도 플레이어가 움직이지 않는다";
+        return false;
+    }
+    return true;
+}
+
+bool TestShopRefusalAndMenu(std::string& reason) {
+    game::World world;
+    if (!LoadFullWorld(world, reason)) {
+        return false;
+    }
+    world.NewRun(3);
+    world.Step({});
+    if (!EnterShop(world, reason)) {
+        return false;
+    }
+    const game::ShopShelf* shelf0 = ShelfAt(world, 0);
+    const game::ShopShelf* shelf1 = ShelfAt(world, 1);
+    if (!shelf0 || !shelf1) {
+        reason = "진열대가 둘 미만이다";
+        return false;
+    }
+
+    // 골드가 모자라면 사지 못하고 아무것도 바뀌지 않는다
+    world.SetGold(shelf0->price - 1);
+    if (!OpenOffer(world, *shelf0, reason)) {
+        return false;
+    }
+    AdvanceLine(world);
+    world.Step(kPressA);  // "Buy it"
+    if (world.Gold() != shelf0->price - 1 || shelf0->sold) {
+        reason = "골드가 모자란데 샀다";
+        return false;
+    }
+    if (world.Dialogue().text.find("short") == std::string::npos) {
+        reason = "모자란 골드를 알리는 대사가 아니다: " + world.Dialogue().text;
+        return false;
+    }
+    for (int i = 0; i < 4 && world.Dialogue().active; ++i) {
+        AdvanceLine(world);
+    }
+    world.Step({});
+
+    // 0 번을 판 뒤 말을 걸어 물건 목록을 열면 0 번은 숨긴 선택지라 커서가 1 번에서 시작한다
+    world.SetGold(shelf0->price);
+    if (!OpenOffer(world, *shelf0, reason)) {
+        return false;
+    }
+    AdvanceLine(world);
+    world.Step(kPressA);
+    for (int i = 0; i < 4 && world.Dialogue().active; ++i) {
+        AdvanceLine(world);
+    }
+    world.Step({});
+    if (!shelf0->sold) {
+        reason = "0 번 진열대를 사지 못했다";
+        return false;
+    }
+    // 진열대에서 떨어진 상인 옆에 서서 말을 건다
+    float npcX = 0.0f;
+    float npcY = 0.0f;
+    for (const game::Npc& npc : world.Npcs()) {
+        npcX = npc.x;
+        npcY = npc.y;
+    }
+    world.SetPlayerPosition(npcX - 1.2f, npcY);
+    if (world.NearbyShopShelf() != nullptr || world.NearbyNpc() == nullptr) {
+        reason = "진열대와 떨어져 상인에게만 닿는 자리를 찾지 못했다";
+        return false;
+    }
+    world.Step(kPressA);
+    if (!WaitDialogueOpen(world)) {
+        reason = "상인에게 말을 걸어도 대화창이 뜨지 않았다";
+        return false;
+    }
+    AdvanceLine(world);  // 인사
+    if (!world.Dialogue().choosing || world.Dialogue().cursor != 0) {
+        reason = "인사 뒤에 메뉴 선택지가 뜨지 않았다";
+        return false;
+    }
+    world.Step(kPressA);  // "Show me your wares"
+    if (!world.Dialogue().choosing || world.Dialogue().options.size() != 4 || !world.Dialogue().options[0].empty() ||
+        world.Dialogue().cursor != 1) {
+        reason = "물건 목록에서 팔린 0 번이 숨겨지지 않았거나 커서가 1 번이 아니다";
+        return false;
+    }
+    // 위로 한 번 누르면 숨긴 0 번을 건너뛰고 맨 아래(Never mind)로 돈다
+    world.Step({0.0f, 0.0f});
+    world.Step({0.0f, -1.0f});
+    if (world.Dialogue().cursor != 3) {
+        reason = std::format("위 입력이 숨긴 선택지를 건너뛰어 맨 아래로 돌지 않았다 (커서 {})", world.Dialogue().cursor);
+        return false;
+    }
+    return true;
+}
+
+bool TestDialogueClosesWhenSpeakerLeaves(std::string& reason) {
+    game::World world;
+    if (!LoadFullWorld(world, reason)) {
+        return false;
+    }
+    world.NewRun(3);
+    world.Step({});
+    if (!EnterShop(world, reason)) {
+        return false;
+    }
+    if (!OpenOffer(world, *ShelfAt(world, 0), reason)) {
+        return false;
+    }
+    // 상인 스크립트가 없어지면(방을 옮김) 기다리던 대사가 끊기며 대화창이 닫힌다
+    world.TeleportToRoom(world.Floor().startRoom);
+    if (world.Dialogue().active || !world.Npcs().Empty()) {
+        reason = "말하던 상인이 사라졌는데 대화창이 남았다";
+        return false;
+    }
+    return true;
+}
+
+}  // namespace
+
+void RunGameShopTests(int& passed, int& failed) {
+    RunTest("Game/shop_generation", TestShopGeneration, passed, failed);
+    RunTest("Game/shop_template_rules", TestShopTemplateRules, passed, failed);
+    RunTest("Game/gold_pickup_and_drop", TestGoldPickupAndDrop, passed, failed);
+    RunTest("Game/shop_buy_through_dialogue", TestShopBuyThroughDialogue, passed, failed);
+    RunTest("Game/shop_refusal_and_menu", TestShopRefusalAndMenu, passed, failed);
+    RunTest("Game/dialogue_closes_when_speaker_leaves", TestDialogueClosesWhenSpeakerLeaves, passed, failed);
+}

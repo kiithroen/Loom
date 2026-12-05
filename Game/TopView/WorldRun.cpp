@@ -38,6 +38,8 @@ void World::Reset() {
     skillInstance_ = -1;
     lastAttackHitbox_ = {};
     heartPickups_.clear();
+    goldPickups_.clear();
+    dialogue_ = {};
     skillPedestals_.clear();
     weaponPedestals_.clear();
     stairs_ = {};
@@ -48,6 +50,7 @@ void World::Reset() {
 
     floor_ = GenerateDungeonFloor(seed_, roomTemplates_, floorNumber_);
     PopulatePedestals();
+    PopulateShops();
     currentRoomIndex_ = floor_.startRoom;
     transition_ = {};
     player_ = Player{};
@@ -117,6 +120,9 @@ void World::EnterCurrentRoom() {
         if (spawned.Ok()) {
             roomControllerInstance_ = spawned.instance;
         }
+    } else if (room.type == RoomType::Shop) {
+        RestockOwnedRelics();
+        SpawnRoomNpcs();
     }
     NotifyGameMode("RoomEntered");
 }
@@ -125,6 +131,7 @@ void World::ClearEnemies() {
     auto* sched = runtime_.Scheduler();
     enemies_.DespawnAll(sched);
     spikeTraps_.DespawnAll(sched);
+    npcs_.DespawnAll(sched);
     if (sched && roomControllerInstance_ >= 0 && sched->IsAlive(roomControllerInstance_)) {
         sched->Despawn(roomControllerInstance_);
     }
@@ -167,6 +174,8 @@ void World::EnterFloor(int floorNumber) {
     skillPedestals_.clear();
     weaponPedestals_.clear();
     heartPickups_.clear();
+    goldPickups_.clear();
+    CloseDialogue();
     stairs_ = {};
     hitstopTicks_ = 0;
     particles_ = {};
@@ -184,6 +193,7 @@ void World::EnterFloor(int floorNumber) {
     uint64_t nextSeed = seed_ ^ (0x9E3779B97F4A7C15ULL * static_cast<uint64_t>(floorNumber_));
     floor_ = GenerateDungeonFloor(nextSeed, roomTemplates_, floorNumber_);
     PopulatePedestals();
+    PopulateShops();
     currentRoomIndex_ = floor_.startRoom;
     ApplyCurrentRoomSpawn();
     EnterCurrentRoom();

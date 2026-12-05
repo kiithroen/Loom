@@ -30,6 +30,7 @@ bool World::LoadRooms(const std::filesystem::path& dir, std::string& error) {
     roomTemplates_ = std::move(next);
     ApplyTemplatesToFloor(floor_, roomTemplates_);
     RefreshPedestals();
+    RefreshShops();
     EnsurePlayerOutsideWalls();
     return true;
 }
@@ -42,6 +43,7 @@ bool World::LoadRoomUnits(std::span<const RoomTemplateUnit> units, std::string& 
     roomTemplates_ = std::move(next);
     ApplyTemplatesToFloor(floor_, roomTemplates_);
     RefreshPedestals();
+    RefreshShops();
     EnsurePlayerOutsideWalls();
     return true;
 }
@@ -106,6 +108,8 @@ bool World::ReloadScripts(const std::filesystem::path& dir, std::string& error) 
     // 무엇이든 띄우기 전에 들고 있던 번호를 Despawn 없이 모두 버린다
     enemies_.Clear();
     spikeTraps_.Clear();
+    npcs_.Clear();
+    CloseDialogue();
     roomControllerInstance_ = -1;
     ClearEnemies();
     gameModeInstance_ = -1;
@@ -200,7 +204,12 @@ void World::Step(const Input& input) {
         runEndTicks_++;
     }
 
-    const Input activeInput = (runState_ == RunState::Dead) ? Input{} : input;
+    // 대화창이 열려 있으면 입력은 대화창이 받고 플레이어는 빈 입력으로 멈춘다(누르고 있던 가드는 뗀 것이 된다)
+    const bool inDialogue = dialogue_.active;
+    if (inDialogue) {
+        StepDialogueInput(input);
+    }
+    const Input activeInput = (runState_ == RunState::Dead || inDialogue) ? Input{} : input;
     const bool prevGuardHeld = player_.prevGuardInput;
     bool risingGuardFromInput = (activeInput.guard && !prevGuardHeld) || activeInput.guardPressed;
     player_.prevGuardInput = activeInput.guard;
@@ -299,6 +308,7 @@ void World::Step(const Input& input) {
     } else {
         StepPlayerLegacy(activeInput, attackPressed, guardRisingEdge, rollPressed, skillPressed, mx, my, len);
     }
+    ResolveNpcOverlap();
 
     // 근접 스윕 판정은 이동(전진 스텝)을 반영한 위치에서 본다
     StepPlayerMeleeSweep();
@@ -321,6 +331,7 @@ void World::Step(const Input& input) {
         enemy.move.chaseVy = 0.0f;
     }
     runtime_.Tick();
+    CloseAnsweredDialogue();
 
     // 6. 적 넉백 및 이동 적용. 우선순위는 넉백, 기절, 돌진, 목표 이동, 추적 속도 순이다
     for (Enemy& enemy : enemies_) {
@@ -445,6 +456,7 @@ void World::Step(const Input& input) {
             }
         }
     }
+    UpdateGoldPickups();
 
     if (attackBufferTicks_ > 0) attackBufferTicks_--;
     if (rollBufferTicks_ > 0) rollBufferTicks_--;

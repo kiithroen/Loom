@@ -1,0 +1,8 @@
+{
+  "relicPrice": 25,
+  "items": [
+    {"id": "HealthPotion", "name": "Health Potion", "shelf": 0, "price": 6, "heal": 2, "atlasCol": 5},
+    {"id": "HeartPiece", "name": "Heart Piece", "shelf": 1, "price": 14, "maxHp": 1, "heal": 1, "atlasCol": 6},
+    {"id": "GuardCharm", "name": "Guard Charm", "shelf": 1, "price": 10, "guardStamina": 1, "atlasCol": 7}
+  ]
+}

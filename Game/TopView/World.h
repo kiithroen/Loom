@@ -51,6 +51,10 @@ inline constexpr int kShakeHeavyTicks = 10;
 inline constexpr size_t kMaxParticles = 64;
 
 inline constexpr float kRelicPickupRange = 1.35f;
+inline constexpr float kNpcTalkRange = 1.6f;
+inline constexpr float kGoldMagnetRange = 2.5f;   // 플레이어가 이 거리 안에 오면 바닥 골드가 끌려온다(타일)
+inline constexpr float kGoldMagnetSpeed = 9.0f;   // 끌려오는 속도(타일/초)
+inline constexpr float kGoldPickupRange = 0.45f;  // 이 거리 안에서 줍는다(타일)
 inline constexpr float kSwiftBootsSpeedScale = 1.15f;
 inline constexpr int kAegisParryBonusTicks = 3;
 inline constexpr int kRunEndRestartDelayTicks = 30;
@@ -85,6 +89,8 @@ enum class SfxId : uint8_t {
     Clank,
     ChargeReady,
     SpinSlash,
+    CoinPickup,
+    DialogueAdvance,
 };
 
 // 연속 가드 입력 횟수(decayCount)만큼 줄어든 패링 창 길이. 하한은 minParryWindowTicks
@@ -271,6 +277,7 @@ struct Player : Actor {
     int parryCounterTicks = 0;
     bool lastAttackWasCounter = false;
 
+    int gold = 0;
     std::string equippedSkillId;
     std::string equippedWeaponId;
     int skillCooldownTicks = 0;
@@ -398,6 +405,55 @@ struct HeartPickup {
     bool taken = false;
 };
 
+// 바닥 골드 한 닢. 방 단위로 남고, 플레이어가 kGoldMagnetRange 안에 오면 끌려와 kGoldPickupRange 에서 줍는다
+struct GoldPickup {
+    int roomIndex = -1;
+    float x = 0.0f;
+    float y = 0.0f;
+    int amount = 1;
+    bool taken = false;
+};
+
+// 상점 진열대. 방 템플릿의 '$' 하나이고 slot 은 읽는 순서의 번호다. itemId 가 비어 있으면 relicId 의 유물을 판다.
+// 팔 것이 없는 진열대는 처음부터 sold 다
+struct ShopShelf {
+    int roomIndex = -1;
+    int tx = 0;
+    int ty = 0;
+    int slot = 0;
+    std::string itemId;
+    std::string relicId;
+    int price = 0;
+    bool sold = false;
+};
+
+// 말을 거는 스크립트 오브젝트(상인). 방에 들어갈 때 템플릿의 'N' 자리에 만들고 방을 나가면 없앤다. 플레이어가 몸을 지나가지 못한다
+struct Npc {
+    int instance = -1;
+    float x = 0.0f;
+    float y = 0.0f;
+    float radius = 0.4f;
+};
+
+// BuyShopItem 의 결과. 값은 호스트 enum BuyResult 와 같다
+enum class BuyResult : uint8_t { Bought = 0, NotEnoughGold = 1, SoldOut = 2, CannotCarry = 3 };
+
+// 대화창. WaitSay 가 연 대사나 WaitChoose 가 연 선택지 하나를 보여 주고 플레이어의 답을 받는다.
+// serial 은 질문마다 늘어 대기가 자기 질문의 답만 받게 한다. 답한 질문 뒤에 같은 틱에 새 질문이 오지 않으면 그 틱 끝에 닫힌다
+struct DialogueState {
+    bool active = false;
+    bool choosing = false;             // 선택지를 띄웠는지. 바로 앞 대사(text)는 함께 남는다
+    std::string speaker;
+    std::string text;
+    int textLength = 0;                // 대사의 글자(UTF-8 코드포인트) 수
+    int revealed = 0;                  // 지금까지 드러낸 글자 수. 한 틱에 한 글자씩 는다
+    std::vector<std::string> options;  // 빈 문자열은 숨긴 선택지
+    int cursor = 0;                    // 커서가 가리키는 선택지의 인자 자리
+    int navPrev = 0;                   // 지난 틱의 위아래 입력(-1, 0, 1). 2 면 아직 모른다(처음 입력은 커서를 옮기지 않는다)
+    uint64_t serial = 0;
+    bool answered = false;
+};
+
 // 연출 전용 픽셀 파티클. 게임 판정에는 쓰지 않는다. life 가 0 이면 빈 칸이다
 enum class ParticleKind : uint8_t { Spark, GoldSpark, Dust, ParryCross, Debris, HitFlash };
 
@@ -504,6 +560,20 @@ public:
     int FloorNumber() const { return floorNumber_; }
     bool IsNearStairs() const;
     const std::vector<HeartPickup>& HeartPickups() const { return heartPickups_; }
+    const std::vector<GoldPickup>& GoldPickups() const { return goldPickups_; }
+    int Gold() const { return player_.gold; }
+    void SetGold(int gold) { player_.gold = gold > 0 ? gold : 0; }
+    // (x, y) 둘레에 1 골드짜리 동전 amount 개를 흩어 놓는다. 벽에 묻히는 자리는 (x, y) 에 둔다
+    void SpawnGold(float x, float y, int amount);
+    const std::vector<ShopShelf>& ShopShelves() const { return shopShelves_; }
+    const ShopShelf* NearbyShopShelf() const;
+    // 진열대 이름·가격. 없는 번호면 빈 이름·0
+    std::string_view ShopShelfName(const ShopShelf& shelf) const;
+    // 현재 방 slot 번호 진열대의 물건을 산다. 골드를 빼고 효과를 적용하고 sold 로 둔다
+    BuyResult BuyShopItem(int slot);
+    const framework::ObjectTable<Npc>& Npcs() const { return npcs_; }
+    const Npc* NearbyNpc() const;
+    const DialogueState& Dialogue() const { return dialogue_; }
     const RelicPedestal* PedestalAt(int roomIndex, int tx, int ty) const;
     const RelicPedestal* NearbyPedestal() const;
     const SkillPedestal* NearbySkillPedestal() const;
@@ -550,7 +620,28 @@ private:
     void RegisterLogHost();
     void RegisterEnemyWaitHost();
     void RegisterPlayerActionHost();
+    // 상점·골드·대화(WaitSay·WaitChoose) 바인딩. RegisterHost 의 맨 끝에 둔다
+    void RegisterShopHost();
     bool HasScript(std::string_view name) const;
+    // 층의 상점 방 진열대에 물건을 올린다. 같은 층 시드면 언제나 같은 물건이다
+    void PopulateShops();
+    // 템플릿을 바꾼 뒤 진열대를 새 위치로 다시 만든다. 팔린 번호는 그대로 팔린 상태로 둔다
+    void RefreshShops();
+    // 상점 방에 들어갈 때, 그 사이 다른 곳에서 얻은 유물을 진열대에서 아직 없는 유물로 바꾼다
+    void RestockOwnedRelics();
+    void SpawnRoomNpcs();
+    // 근처 진열대가 있으면 상인에게 Browse(slot) 을, 근처 상인이 있으면 Talk 을 보낸다
+    bool TryShopInteract();
+    // 대화창이 열린 틱의 입력 처리. 대사를 한 글자 더 드러내고, A 로 대사를 다 보이거나 넘기고, 위아래로 커서를 옮긴다
+    void StepDialogueInput(const Input& input);
+    // 스크립트 틱 뒤에 부른다. 답한 질문 뒤에 새 질문이 오지 않았으면 대화창을 닫는다
+    void CloseAnsweredDialogue();
+    uint64_t OpenDialogueLine(std::string speaker, std::string text);
+    uint64_t OpenDialogueChoice(std::vector<std::string> options);
+    void CloseDialogue();
+    void UpdateGoldPickups();
+    // 플레이어가 상인 몸과 겹치면 겹친 만큼 밀어낸다. 벽 쪽으로는 밀지 않는다
+    void ResolveNpcOverlap();
     void PopulatePedestals();
     void RefreshPedestals();
     bool TryPickupNearbyRelic();
@@ -695,6 +786,10 @@ private:
     std::vector<WeaponPedestal> weaponPedestals_;
     FloorStairs stairs_{};
     std::vector<HeartPickup> heartPickups_;
+    std::vector<GoldPickup> goldPickups_;
+    std::vector<ShopShelf> shopShelves_;
+    framework::ObjectTable<Npc> npcs_;  // 방 단위. 방을 나갈 때 비운다
+    DialogueState dialogue_;
     bool roomDamaged_ = false;
     std::vector<int> playerDistField_;
     std::vector<int> playerDistQueue_;

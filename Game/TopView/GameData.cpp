@@ -677,6 +677,89 @@ bool ParseSkillsJson(std::string_view json, std::vector<SkillDef>& out, std::str
     return true;
 }
 
+// shop.json: { "relicPrice": n, "items": [ { id, name, shelf, price, heal, maxHp, guardStamina, atlasCol }, ... ] }
+bool ParseShopJson(std::string_view json, ShopConfig& out, std::string& error) {
+    JsonParser p(json);
+    if (!p.Consume('{', error)) return false;
+    ShopConfig cfg;
+    std::unordered_set<std::string> seenIds;
+    auto next = [&]() {
+        if (p.Peek() == ',') {
+            std::string dummy;
+            p.Consume(',', dummy);
+            return true;
+        }
+        return false;
+    };
+    auto parseItem = [&](ShopItemDef& item) -> bool {
+        if (!p.Consume('{', error)) return false;
+        if (p.Peek() != '}') {
+            do {
+                std::string key;
+                if (!p.ParseString(key, error) || !p.Consume(':', error)) return false;
+                bool ok = true;
+                if (key == "id") ok = p.ParseString(item.id, error);
+                else if (key == "name") ok = p.ParseString(item.name, error);
+                else if (key == "shelf") ok = p.ParseInt(item.shelf, error);
+                else if (key == "price") ok = p.ParseInt(item.price, error);
+                else if (key == "heal") ok = p.ParseInt(item.heal, error);
+                else if (key == "maxHp") ok = p.ParseInt(item.maxHp, error);
+                else if (key == "guardStamina") ok = p.ParseInt(item.guardStamina, error);
+                else if (key == "atlasCol") ok = p.ParseInt(item.atlasCol, error);
+                else ok = p.SkipValue(error);
+                if (!ok) return false;
+            } while (next());
+        }
+        if (!p.Consume('}', error)) return false;
+        if (item.id.empty() || item.name.empty()) {
+            error = "shop.json: 물건의 id 와 name 은 필수다";
+            return false;
+        }
+        if (item.price <= 0 || item.shelf < 0) {
+            error = "shop.json: price 는 양수, shelf 는 0 이상이어야 한다 (" + item.id + ")";
+            return false;
+        }
+        if (!seenIds.insert(item.id).second) {
+            error = "shop.json: 중복된 물건 id: " + item.id;
+            return false;
+        }
+        return true;
+    };
+
+    if (p.Peek() != '}') {
+        do {
+            std::string key;
+            if (!p.ParseString(key, error) || !p.Consume(':', error)) return false;
+            if (key == "relicPrice") {
+                if (!p.ParseInt(cfg.relicPrice, error)) return false;
+            } else if (key == "items") {
+                if (!p.Consume('[', error)) return false;
+                if (p.Peek() != ']') {
+                    do {
+                        ShopItemDef item;
+                        if (!parseItem(item)) return false;
+                        cfg.items.push_back(std::move(item));
+                    } while (next());
+                }
+                if (!p.Consume(']', error)) return false;
+            } else if (!p.SkipValue(error)) {
+                return false;
+            }
+        } while (next());
+    }
+    if (!p.Consume('}', error)) return false;
+    if (!p.AtEnd()) {
+        error = "shop.json: 객체 뒤에 불필요한 문자가 있다";
+        return false;
+    }
+    if (cfg.relicPrice <= 0) {
+        error = "shop.json: relicPrice 는 양수여야 한다";
+        return false;
+    }
+    out = std::move(cfg);
+    return true;
+}
+
 bool ParseCombatJson(std::string_view json, CombatConfig& out, std::string& error) {
     JsonParser p(json);
     if (!p.Consume('{', error)) return false;
@@ -985,9 +1068,22 @@ bool GameData::LoadUnits(std::span<const GameDataUnit> units, std::string& error
             if (!ParseCombatJson(u.content, combat, error)) {
                 return false;
             }
+        } else if (u.name == "shop.json") {
+            if (!ParseShopJson(u.content, shop, error)) {
+                return false;
+            }
         }
     }
     return true;
+}
+
+const ShopItemDef* GameData::FindShopItem(std::string_view id) const {
+    for (const ShopItemDef& item : shop.items) {
+        if (item.id == id) {
+            return &item;
+        }
+    }
+    return nullptr;
 }
 
 const EnemyDef* GameData::FindEnemy(std::string_view id) const {

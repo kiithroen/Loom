@@ -179,6 +179,59 @@ void SceneTelegraph(Recorder& r) {
     }
 }
 
+// 상점 방: 진열대·가격·상인, 바닥 동전과 HUD 골드, 흥정 대사(드러나는 중·다 보임), 선택지, 말을 걸어 연 물건 목록(팔린 칸 숨김)
+void SceneShop(Recorder& r) {
+    game::World& w = r.World();
+    w.SetGodMode(true);
+    r.Step({});
+    w.TeleportToRoom(w.Floor().shopRoom);
+    r.Step({}, 3);
+    w.SetGold(23);
+    w.SpawnGold(4.5f, 7.0f, 5);
+    const game::ShopShelf* shelf0 = nullptr;
+    for (const game::ShopShelf& s : w.ShopShelves()) {
+        if (s.roomIndex == w.CurrentRoomIndex() && s.slot == 0) {
+            shelf0 = &s;
+        }
+    }
+    if (!shelf0) {
+        return;
+    }
+    w.SetPlayerPosition(static_cast<float>(shelf0->tx) + 0.5f, static_cast<float>(shelf0->ty) + 1.2f);
+    r.Step({});
+    r.Capture("shop: shelf prompt");
+    r.Step(Attack(false));
+    r.Step({}, 12);
+    r.Capture("offer revealing");
+    r.Step(Attack(false));
+    r.Capture("offer shown");
+    r.Step(Attack(false));
+    r.Capture("buy / no thanks");
+    r.Step(Attack(false));
+    r.Step(Attack(false));
+    r.Capture("after buy");
+    for (int i = 0; i < 4 && w.Dialogue().active; ++i) {
+        r.Step(Attack(false));
+    }
+    r.Step({});
+    float npcX = 0.0f;
+    float npcY = 0.0f;
+    for (const game::Npc& npc : w.Npcs()) {
+        npcX = npc.x;
+        npcY = npc.y;
+    }
+    w.SetPlayerPosition(npcX - 1.2f, npcY);
+    r.Step({});
+    r.Capture("talk prompt");
+    r.Step(Attack(false));
+    r.Step({}, 3);
+    r.Step(Attack(false));
+    r.Step(Attack(false));
+    r.Capture("menu");
+    r.Step(Attack(false));
+    r.Capture("wares (sold hidden)");
+}
+
 struct Scene {
     const char* name;
     void (*run)(Recorder&);
@@ -189,6 +242,7 @@ const Scene kScenes[] = {
     {"charge", SceneChargeSpin},
     {"parry", SceneParry},
     {"telegraph", SceneTelegraph},
+    {"shop", SceneShop},
 };
 
 }  // namespace

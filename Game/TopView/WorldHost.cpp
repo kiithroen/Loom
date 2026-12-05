@@ -19,6 +19,7 @@ void World::RegisterHost() {
     RegisterLogHost();
     RegisterEnemyWaitHost();
     RegisterPlayerActionHost();
+    RegisterShopHost();
 }
 
 // 오브젝트 속성(Pos·Hp·IsAlive 등)과 플레이어 기본 조회

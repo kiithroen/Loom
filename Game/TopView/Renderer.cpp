@@ -57,6 +57,142 @@ void DrawHeartIcon(const game::SpriteAtlas& atlas, int x, int y, bool filled) {
     atlas.DrawCell(0, 7, x, y, false, tint);
 }
 
+// 상점·대화 스프라이트는 아틀라스 8행에 있다: 상인 2프레임(0·1), 동전 2프레임(2·3), 진열대(4), 물건 아이콘(5~)
+constexpr int kShopAtlasRow = 8;
+constexpr int kMerchantCol = 0;
+constexpr int kCoinCol = 2;
+constexpr int kShelfCol = 4;
+
+// 보이는 글자 수(UTF-8 코드포인트)까지만 남긴 앞부분
+std::string_view TruncateCodepoints(std::string_view text, int count) {
+    size_t i = 0;
+    int seen = 0;
+    while (i < text.size()) {
+        if ((static_cast<unsigned char>(text[i]) & 0xC0) != 0x80) {
+            if (seen == count) {
+                break;
+            }
+            seen++;
+        }
+        i++;
+    }
+    return text.substr(0, i);
+}
+
+int CountCodepoints(std::string_view text) {
+    int count = 0;
+    for (unsigned char c : text) {
+        if ((c & 0xC0) != 0x80) {
+            count++;
+        }
+    }
+    return count;
+}
+
+// 낱말 단위로 maxWidth(px) 안에 들게 줄을 나눈다. 한 낱말이 너무 길면 그 낱말만으로 한 줄이다.
+// 다 드러나기 전에도 전체 글로 나눠 두어 글자가 드러나는 동안 줄이 바뀌지 않게 한다
+std::vector<std::string> WrapText(std::string_view text, int maxWidth, int fontSize) {
+    std::vector<std::string> lines;
+    std::string current;
+    size_t pos = 0;
+    while (pos < text.size()) {
+        size_t end = text.find(' ', pos);
+        if (end == std::string_view::npos) {
+            end = text.size();
+        }
+        std::string word(text.substr(pos, end - pos));
+        std::string candidate = current.empty() ? word : current + " " + word;
+        if (!current.empty() && MeasureText(candidate.c_str(), fontSize) > maxWidth) {
+            lines.push_back(std::move(current));
+            current = std::move(word);
+        } else {
+            current = std::move(candidate);
+        }
+        pos = end + 1;
+    }
+    if (!current.empty() || lines.empty()) {
+        lines.push_back(std::move(current));
+    }
+    return lines;
+}
+
+// 아래쪽 대화창(말하는 이 꼬리표·줄바꿈한 대사·넘김 표시)과 그 위 오른쪽의 선택지 상자를 그린다
+void DrawDialogue(const game::DialogueState& dialogue, int width, int height, int64_t tick) {
+    constexpr int kFont = 10;
+    constexpr int kLineH = 11;
+    constexpr int kMaxLines = 3;
+    const Color back = Color{14, 15, 23, 238};
+    const int boxX = 6;
+    const int boxW = width - 12;
+    const int boxH = 12 + kLineH * kMaxLines - 4;
+    const int boxY = height - boxH - 4;
+
+    if (!dialogue.text.empty()) {
+        DrawRectangle(boxX, boxY, boxW, boxH, back);
+        DrawRectangleLines(boxX, boxY, boxW, boxH, game::palette::kSlateHi);
+        DrawRectangleLines(boxX + 1, boxY + 1, boxW - 2, boxH - 2, game::palette::kSlateDark);
+        if (!dialogue.speaker.empty()) {
+            const int tagW = MeasureText(dialogue.speaker.c_str(), kFont) + 8;
+            DrawRectangle(boxX + 6, boxY - 11, tagW, 12, back);
+            DrawRectangleLines(boxX + 6, boxY - 11, tagW, 12, game::palette::kSlateHi);
+            DrawText(dialogue.speaker.c_str(), boxX + 10, boxY - 9, kFont, game::palette::kGold);
+        }
+        const std::vector<std::string> lines = WrapText(dialogue.text, boxW - 14, kFont);
+        int remaining = dialogue.choosing ? dialogue.textLength : dialogue.revealed;
+        for (size_t i = 0; i < lines.size() && i < static_cast<size_t>(kMaxLines) && remaining > 0; ++i) {
+            std::string shown(TruncateCodepoints(lines[i], remaining));
+            remaining -= CountCodepoints(lines[i]) + 1;  // 줄을 나눈 자리의 빈칸 한 글자
+            DrawText(shown.c_str(), boxX + 7, boxY + 6 + static_cast<int>(i) * kLineH, kFont, game::palette::kBone);
+        }
+        const bool waiting = !dialogue.choosing && dialogue.revealed >= dialogue.textLength && !dialogue.answered;
+        if (waiting && (tick / 20) % 2 == 0) {
+            const float ax = static_cast<float>(boxX + boxW - 10);
+            const float ay = static_cast<float>(boxY + boxH - 8);
+            DrawTriangle({ax, ay}, {ax + 3.0f, ay + 4.0f}, {ax + 6.0f, ay}, game::palette::kGold);
+        }
+    }
+
+    if (dialogue.choosing) {
+        int visible = 0;
+        int widest = 0;
+        for (const std::string& option : dialogue.options) {
+            if (!option.empty()) {
+                visible++;
+                widest = std::max(widest, MeasureText(option.c_str(), kFont));
+            }
+        }
+        const int chW = widest + 20;
+        const int chH = visible * kLineH + 7;
+        const int chX = width - 6 - chW;
+        const int chY = (dialogue.text.empty() ? height - 4 : boxY - 4) - chH;
+        DrawRectangle(chX, chY, chW, chH, back);
+        DrawRectangleLines(chX, chY, chW, chH, game::palette::kSlateHi);
+        int row = 0;
+        for (size_t i = 0; i < dialogue.options.size(); ++i) {
+            if (dialogue.options[i].empty()) {
+                continue;
+            }
+            const bool selected = static_cast<int>(i) == dialogue.cursor;
+            const int ty = chY + 4 + row * kLineH;
+            if (selected) {
+                DrawText(">", chX + 5, ty, kFont, game::palette::kGold);
+            }
+            DrawText(dialogue.options[i].c_str(), chX + 14, ty, kFont,
+                     selected ? game::palette::kWhite : game::palette::kSlateHi);
+            row++;
+        }
+    }
+}
+
+void DrawNpcSprite(const game::SpriteAtlas& atlas, const game::Npc& npc, const game::Player& player, int64_t tick,
+                   int originX, int originY) {
+    const int px = originX + static_cast<int>(std::lround(npc.x * kTileSize));
+    const int py = originY + static_cast<int>(std::lround(npc.y * kTileSize));
+    atlas.DrawCell(14, 1, px - 8, py - 8, false, Color{255, 255, 255, 110});
+    const int frame = static_cast<int>((tick / 30) % 2);
+    atlas.DrawCell(kMerchantCol + frame, kShopAtlasRow, px - 8, py - 12, player.x < npc.x - 0.1f);
+}
+
 // 타일·방 인덱스로 만든 해시로 바닥 변형을 정한다. 프레임이 달라도 같은 칸은 늘 같은 변형이 나온다(0이 70%)
 // 적 정의 ID(CamelCase)를 보스 체력바 제목으로 바꾼다. "CryptGuardian" -> "CRYPT GUARDIAN"
 std::string BossTitle(std::string_view id) {
@@ -200,6 +336,45 @@ void DrawRoom(const game::SpriteAtlas& atlas, const game::DungeonRoom& room, con
             int hx = originX + static_cast<int>(std::lround(hp.x * kTileSize)) - 4;
             int hy = originY + static_cast<int>(std::lround(hp.y * kTileSize)) - 4 + bobOffset;
             DrawHeartIcon(atlas, hx, hy, true);
+        }
+
+        // 상점 진열대: 받침과 그 위에 뜬 물건, 아래에 가격. 팔린 진열대는 받침만 남긴다
+        for (const game::ShopShelf& shelf : world->ShopShelves()) {
+            if (shelf.roomIndex != room.index) {
+                continue;
+            }
+            const int sx = originX + shelf.tx * kTileSize;
+            const int sy = originY + shelf.ty * kTileSize;
+            atlas.DrawCell(kShelfCol, kShopAtlasRow, sx, sy);
+            if (shelf.sold) {
+                continue;
+            }
+            // 유물은 받침대와 같이 10x10 으로 줄여 그리고, 상점 물건 칸은 축소하면 윤곽이 빠지므로 1배로 그린다
+            if (shelf.itemId.empty()) {
+                const game::RelicDef* rdef = world->Data().FindRelic(shelf.relicId);
+                Rectangle dst = {static_cast<float>(sx + 3), static_cast<float>(sy - 6 + bobOffset), 10.0f, 10.0f};
+                atlas.DrawCellScaled(rdef ? rdef->atlasCol : 0, 7, dst);
+            } else {
+                const game::ShopItemDef* item = world->Data().FindShopItem(shelf.itemId);
+                atlas.DrawCell(item ? item->atlasCol : 5, kShopAtlasRow, sx, sy - 9 + bobOffset);
+            }
+            const char* price = TextFormat("%dG", shelf.price);
+            const int tw = MeasureText(price, 10);
+            const int tx = sx + kTileSize / 2 - tw / 2;
+            DrawRectangle(tx - 1, sy + kTileSize, tw + 2, 9, Color{14, 15, 23, 200});
+            DrawText(price, tx, sy + kTileSize, 10,
+                     world->Gold() >= shelf.price ? game::palette::kGold : game::palette::kSlateHi);
+        }
+
+        for (size_t i = 0; i < world->GoldPickups().size(); ++i) {
+            const game::GoldPickup& coin = world->GoldPickups()[i];
+            if (coin.taken || coin.roomIndex != room.index) {
+                continue;
+            }
+            const int frame = static_cast<int>(((tick + static_cast<int64_t>(i) * 5) / 12) % 2);
+            const int cx = originX + static_cast<int>(std::lround(coin.x * kTileSize));
+            const int cy = originY + static_cast<int>(std::lround(coin.y * kTileSize));
+            atlas.DrawCell(kCoinCol + frame, kShopAtlasRow, cx - 8, cy - 8);
         }
     }
 }
@@ -813,8 +988,10 @@ void DrawHud(const game::SpriteAtlas& atlas, const game::World& world, int width
     }
 
     std::string_view typeLabel = game::RoomTypeName(currentRoom.type);
-    DrawText(TextFormat("%dF %.*s", world.FloorNumber(), static_cast<int>(typeLabel.size()), typeLabel.data()), 56, 5,
+    DrawText(TextFormat("%dF %.*s", world.FloorNumber(), static_cast<int>(typeLabel.size()), typeLabel.data()), 56, 1,
              10, game::palette::kBone);
+    atlas.DrawCell(kCoinCol, kShopAtlasRow, 52, 6);
+    DrawText(TextFormat("%d", world.Gold()), 66, 10, 10, game::palette::kGold);
 
     // 2. 중앙: 유물 슬롯 5칸
     const auto& relics = world.Relics();
@@ -927,6 +1104,9 @@ void DrawHud(const game::SpriteAtlas& atlas, const game::World& world, int width
                 case game::RoomType::Boss:
                     cellColor = Color{206, 66, 72, 255};
                     break;
+                case game::RoomType::Shop:
+                    cellColor = Color{88, 196, 168, 255};
+                    break;
             }
         } else if (r.type == game::RoomType::Boss) {
             cellColor = Color{128, 46, 52, 255};
@@ -994,9 +1174,20 @@ void RenderWorld(const SpriteAtlas& atlas, const World& world, int width, int he
             const int originX = -camX + static_cast<int>(std::lround(shakeX));
             const int originY = kHudHeight - camY + static_cast<int>(std::lround(shakeY));
             DrawRoom(atlas, world.CurrentRoom(), &world, originX, originY);
+            // 상인은 플레이어보다 위(뒤)에 있으면 먼저, 아래(앞)에 있으면 나중에 그린다
+            for (const game::Npc& npc : world.Npcs()) {
+                if (npc.y <= player.y) {
+                    DrawNpcSprite(atlas, npc, player, world.TickCount(), originX, originY);
+                }
+            }
             int px = originX + static_cast<int>(std::lround(player.x * kTileSize));
             int py = originY + static_cast<int>(std::lround(player.y * kTileSize));
             DrawPlayerSprite(atlas, px, py, player, state.playerWalkTicks, world.Combat());
+            for (const game::Npc& npc : world.Npcs()) {
+                if (npc.y > player.y) {
+                    DrawNpcSprite(atlas, npc, player, world.TickCount(), originX, originY);
+                }
+            }
 
             const auto& enemies = world.Enemies();
             for (size_t i = 0; i < enemies.Size(); ++i) {
@@ -1020,7 +1211,9 @@ void RenderWorld(const SpriteAtlas& atlas, const World& world, int width, int he
                 DrawRectangleLines(rx, ry, rw, rh, game::palette::kGold);
             }
 
-            if (const game::RelicPedestal* nearby = world.NearbyPedestal()) {
+            if (world.Dialogue().active) {
+                // 대화 중에는 상호작용 안내를 띄우지 않는다
+            } else if (const game::RelicPedestal* nearby = world.NearbyPedestal()) {
                 const game::RelicDef* rdef = world.Data().FindRelic(nearby->relicId);
                 std::string_view rname = rdef ? std::string_view(rdef->name) : std::string_view(nearby->relicId);
                 Color rcol = rdef ? RelicColor(rdef->color) : game::palette::kGold;
@@ -1057,12 +1250,31 @@ void RenderWorld(const SpriteAtlas& atlas, const World& world, int width, int he
                 int ty = std::max(kHudHeight + 2, originY + world.Stairs().ty * kTileSize - 12);
                 DrawRectangle(tx - 2, ty - 1, tw + 4, 11, Color{14, 15, 23, 220});
                 DrawText(prompt, tx, ty, 10, game::palette::kGold);
+            } else if (const game::ShopShelf* shelf = world.NearbyShopShelf(); shelf && !world.Npcs().Empty()) {
+                std::string_view name = world.ShopShelfName(*shelf);
+                const char* prompt = TextFormat("A: %.*s", static_cast<int>(name.size()), name.data());
+                int tw = MeasureText(prompt, 10);
+                int tx = std::clamp(originX + shelf->tx * kTileSize + kTileSize / 2 - tw / 2, 4, width - tw - 4);
+                int ty = std::max(kHudHeight + 2, originY + shelf->ty * kTileSize - 18);
+                DrawRectangle(tx - 2, ty - 1, tw + 4, 11, Color{14, 15, 23, 220});
+                DrawText(prompt, tx, ty, 10, game::palette::kGold);
+            } else if (const game::Npc* npc = world.NearbyNpc()) {
+                const char* prompt = "A: Talk";
+                int tw = MeasureText(prompt, 10);
+                int tx = std::clamp(originX + static_cast<int>(std::lround(npc->x * kTileSize)) - tw / 2, 4, width - tw - 4);
+                int ty = std::max(kHudHeight + 2, originY + static_cast<int>(std::lround(npc->y * kTileSize)) - 26);
+                DrawRectangle(tx - 2, ty - 1, tw + 4, 11, Color{14, 15, 23, 220});
+                DrawText(prompt, tx, ty, 10, game::palette::kGold);
             }
         }
         EndScissorMode();
 
         // 상단 320x20 HUD
         DrawHud(atlas, world, width);
+
+        if (world.Dialogue().active) {
+            DrawDialogue(world.Dialogue(), width, height, world.TickCount());
+        }
 
         if (state.muted) {
             DrawRectangle(width - 32, kHudHeight + 2, 28, 10, Color{14, 15, 23, 200});
@@ -1196,7 +1408,8 @@ void RenderWorld(const SpriteAtlas& atlas, const World& world, int width, int he
             std::string msg = (d.file.empty() ? std::string() : d.file + ":") + std::to_string(d.line) + ":" +
                               std::to_string(d.column) + ": " + d.message;
             DrawText(msg.c_str(), 4, height - 11, 10, WHITE);
-        } else if (!world.Logs().empty()) {
+        } else if (!world.Logs().empty() && !world.Dialogue().active) {
+            // 대화창이 화면 아래를 차지하는 동안에는 마지막 로그 줄을 숨긴다
             DrawRectangle(0, height - 12, width, 12, Color{16, 16, 22, 180});
             DrawText(world.Logs().back().c_str(), 4, height - 11, 10, LIGHTGRAY);
         }

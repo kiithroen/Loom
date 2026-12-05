@@ -3,6 +3,7 @@ script Mob
 {
     int _staggerTicks = 0.25s;
     int _stunTicks = 0.8s;
+    int _goldDrop = 2;  // 죽을 때 흘리는 골드. enemies.json 의 fields 로 적마다 덮어쓴다
 
     on Hit(int damage)
     {
@@ -52,6 +53,7 @@ script Mob
         enter
         {
             SetDead();
+            DropGold(_goldDrop);
         }
     }
 }

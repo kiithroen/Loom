@@ -186,7 +186,8 @@ void World::RegisterRoomHost() {
     static_assert(static_cast<int>(RoomType::Combat) == 1);
     static_assert(static_cast<int>(RoomType::Treasure) == 2);
     static_assert(static_cast<int>(RoomType::Boss) == 3);
-    host.Enum("RoomKind", {{"Start", 0}, {"Combat", 1}, {"Treasure", 2}, {"Boss", 3}});
+    static_assert(static_cast<int>(RoomType::Shop) == 4);
+    host.Enum("RoomKind", {{"Start", 0}, {"Combat", 1}, {"Treasure", 2}, {"Boss", 3}, {"Shop", 4}});
 
     // 벽 안 좌표면 SpawnEnemyById 가 가까운 빈 칸으로 옮겨 스폰한다
     host.Bind("SpawnEnemy", [this](std::string_view id, loom::Vec2 pos) -> loom::ObjectHandle {

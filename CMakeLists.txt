@@ -94,6 +94,7 @@ if(LOOM_BUILD_GAME OR LOOM_BUILD_TESTS)
         Game/TopView/World.cpp
         Game/TopView/WorldRun.cpp
         Game/TopView/WorldRewards.cpp
+        Game/TopView/WorldShop.cpp
         Game/TopView/WorldPlayer.cpp
         Game/TopView/WorldActors.cpp
         Game/TopView/WorldHost.cpp
@@ -227,7 +228,7 @@ endif()
 
 if(LOOM_BUILD_TESTS)
     # 골든 테스트 러너
-    add_executable(loom_tests Tests/Runner.cpp Tests/CoreApiTests.cpp Tests/CoreRuntimeTests.cpp Tests/GameDungeonTests.cpp Tests/GameCombatTests.cpp Tests/GameProgressTests.cpp Tests/GameFeelTests.cpp Tests/FrameworkTests.cpp Tests/SideviewTests.cpp)
+    add_executable(loom_tests Tests/Runner.cpp Tests/CoreApiTests.cpp Tests/CoreRuntimeTests.cpp Tests/GameDungeonTests.cpp Tests/GameCombatTests.cpp Tests/GameProgressTests.cpp Tests/GameFeelTests.cpp Tests/GameShopTests.cpp Tests/FrameworkTests.cpp Tests/SideviewTests.cpp)
     target_link_libraries(loom_tests PRIVATE loom_core loom_debug loom_game_sim sideview_sim loom_project_options)
     target_compile_definitions(loom_tests PRIVATE
         LOOM_TESTS_DIR="${CMAKE_CURRENT_SOURCE_DIR}/Tests"

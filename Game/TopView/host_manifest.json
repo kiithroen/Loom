@@ -11,7 +11,7 @@
     },
     {
       "name": "RoomKind",
-      "members": { "Start": 0, "Combat": 1, "Treasure": 2, "Boss": 3 }
+      "members": { "Start": 0, "Combat": 1, "Treasure": 2, "Boss": 3, "Shop": 4 }
     },
     {
       "name": "PlayerFlag",
@@ -20,6 +20,10 @@
     {
       "name": "PlayerMod",
       "members": { "EnemySpikeDamageBonus": 0, "KnockbackScaleBonus": 1, "WallSlamDamageBonus": 2, "RollCooldownScale": 3, "SkillCooldownScale": 4 }
+    },
+    {
+      "name": "BuyResult",
+      "members": { "Bought": 0, "NotEnoughGold": 1, "SoldOut": 2, "CannotCarry": 3 }
     }
   ],
   "functions": [
@@ -1499,6 +1503,116 @@
       "variadic": false,
       "returns": null,
       "waits": true,
+      "property": false,
+      "objectMember": false,
+      "formatParam": -1
+    },
+    {
+      "name": "WaitSay",
+      "params": ["string", "string", "any"],
+      "variadic": true,
+      "returns": null,
+      "waits": true,
+      "property": false,
+      "objectMember": false,
+      "formatParam": 1
+    },
+    {
+      "name": "WaitChoose",
+      "params": ["string"],
+      "variadic": true,
+      "returns": "int",
+      "waits": true,
+      "property": false,
+      "objectMember": false,
+      "formatParam": -1
+    },
+    {
+      "name": "PlayerGold",
+      "params": [],
+      "variadic": false,
+      "returns": "int",
+      "waits": false,
+      "property": false,
+      "objectMember": false,
+      "formatParam": -1
+    },
+    {
+      "name": "SpawnGold",
+      "params": ["vec2", "int"],
+      "variadic": false,
+      "returns": null,
+      "waits": false,
+      "property": false,
+      "objectMember": false,
+      "formatParam": -1
+    },
+    {
+      "name": "DropGold",
+      "params": ["int"],
+      "variadic": false,
+      "returns": null,
+      "waits": false,
+      "property": false,
+      "objectMember": false,
+      "formatParam": -1
+    },
+    {
+      "name": "ShopShelfCount",
+      "params": [],
+      "variadic": false,
+      "returns": "int",
+      "waits": false,
+      "property": false,
+      "objectMember": false,
+      "formatParam": -1
+    },
+    {
+      "name": "ShopItemName",
+      "params": ["int"],
+      "variadic": false,
+      "returns": "string",
+      "waits": false,
+      "property": false,
+      "objectMember": false,
+      "formatParam": -1
+    },
+    {
+      "name": "ShopItemPrice",
+      "params": ["int"],
+      "variadic": false,
+      "returns": "int",
+      "waits": false,
+      "property": false,
+      "objectMember": false,
+      "formatParam": -1
+    },
+    {
+      "name": "IsShopItemSold",
+      "params": ["int"],
+      "variadic": false,
+      "returns": "bool",
+      "waits": false,
+      "property": false,
+      "objectMember": false,
+      "formatParam": -1
+    },
+    {
+      "name": "ShopItemLabel",
+      "params": ["int"],
+      "variadic": false,
+      "returns": "string",
+      "waits": false,
+      "property": false,
+      "objectMember": false,
+      "formatParam": -1
+    },
+    {
+      "name": "BuyShopItem",
+      "params": ["int"],
+      "variadic": false,
+      "returns": "int",
+      "waits": false,
       "property": false,
       "objectMember": false,
       "formatParam": -1

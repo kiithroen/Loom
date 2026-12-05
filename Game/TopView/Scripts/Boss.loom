@@ -6,6 +6,7 @@ script Boss
     string _pillarCrashMsg = "Boss crashed into a pillar!";
     int _groggyTicks = 1.6s;
     int _pillarGroggyTicks = 2.2s;
+    int _goldDrop = 15;  // 죽을 때 흘리는 골드
 
     on Died
     {
@@ -82,6 +83,7 @@ script Boss
         enter
         {
             SetDead();
+            DropGold(_goldDrop);
         }
     }
 }

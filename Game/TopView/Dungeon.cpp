@@ -61,6 +61,9 @@ std::optional<RoomType> ClassifyTemplateName(std::string_view name) {
     if (view.starts_with("boss")) {
         return RoomType::Boss;
     }
+    if (view.starts_with("shop")) {
+        return RoomType::Shop;
+    }
     return std::nullopt;
 }
 
@@ -76,7 +79,7 @@ int ClassifyTemplateFloorMask(std::string_view name, RoomType type) {
     if (type == RoomType::Combat || type == RoomType::Boss) {
         return 1 << 0;
     }
-    return 0;  // start, treasure 는 전 층 공용
+    return 0;  // start, treasure, shop 은 전 층 공용
 }
 
 // 문 바로 안쪽 통로 타일인지 판정한다. 템플릿 검증에서 이 칸에 벽·기둥을 허용하지 않는다
@@ -96,11 +99,11 @@ bool IsDoorEntryTile(int tx, int ty, int width, int height) {
 }
 
 // ASCII 템플릿 한 장을 검증하며 파싱한다. 크기(짝수, 기본~최대), 외곽 벽, 문 앞 통로, 시작 지점 단일성,
-// 유형별 필수 마커(보물 방 받침대, 보스 방 스폰)를 확인하고 오류에는 파일명:줄:칸을 붙인다
+// 유형별 필수 마커(보물 방 받침대, 보스 방 스폰, 상점 방 상인·진열대)를 확인하고 오류에는 파일명:줄:칸을 붙인다
 bool ParseRoomTemplate(std::string_view name, std::string_view text, RoomTemplate& out, std::string& error) {
     std::optional<RoomType> type = ClassifyTemplateName(name);
     if (!type) {
-        error = std::format("{}: 알 수 없는 방 템플릿 이름(start/combat/treasure/boss 접두사 필요)", name);
+        error = std::format("{}: 알 수 없는 방 템플릿 이름(start/combat/treasure/boss/shop 접두사 필요)", name);
         return false;
     }
 
@@ -204,6 +207,14 @@ bool ParseRoomTemplate(std::string_view name, std::string_view text, RoomTemplat
                 case 'P':
                     parsed.pedestals.push_back({tx, ty});
                     break;
+                case 'N':
+                case '$':
+                    if (parsed.type != RoomType::Shop) {
+                        error = std::format("{}:{}:{}: '{}' 는 상점 방(shop)에서만 쓸 수 있다", name, ty + 1, tx + 1, ch);
+                        return false;
+                    }
+                    (ch == 'N' ? parsed.npcSpawns : parsed.shopShelves).push_back({tx, ty});
+                    break;
                 default:
                     error = std::format("{}:{}:{}: 알 수 없는 타일 문자 '{}'", name, ty + 1, tx + 1, ch);
                     return false;
@@ -226,6 +237,16 @@ bool ParseRoomTemplate(std::string_view name, std::string_view text, RoomTemplat
         error = std::format("{}: 보스 방에는 'B' 스폰 지점이 최소 1개 필요하다", name);
         return false;
     }
+    if (parsed.type == RoomType::Shop && parsed.npcSpawns.size() != 1) {
+        error = std::format("{}: 상점 방에는 'N' 상인 자리가 정확히 1개 있어야 한다 (현재 {}개)", name,
+                            parsed.npcSpawns.size());
+        return false;
+    }
+    if (parsed.type == RoomType::Shop && (parsed.shopShelves.empty() || parsed.shopShelves.size() > kMaxShopShelves)) {
+        error = std::format("{}: 상점 방에는 '$' 진열대가 1~{}개 있어야 한다 (현재 {}개)", name, kMaxShopShelves,
+                            parsed.shopShelves.size());
+        return false;
+    }
 
     out = std::move(parsed);
     return true;
@@ -244,6 +265,8 @@ void ApplyTemplateAndDoors(DungeonRoom& room, const RoomTemplate& tpl) {
     room.bossSpawns = tpl.bossSpawns;
     room.pedestals = tpl.pedestals;
     room.spikes = tpl.spikes;
+    room.npcSpawns = tpl.npcSpawns;
+    room.shopShelves = tpl.shopShelves;
 
     auto openDoor = [&](int tx, int ty) {
         room.tiles[static_cast<size_t>(ty * room.width + tx)] = TileKind::Door;
@@ -397,6 +420,8 @@ std::string_view RoomTypeName(RoomType type) {
             return "TREAS";
         case RoomType::Boss:
             return "BOSS";
+        case RoomType::Shop:
+            return "SHOP";
     }
     return "-";
 }
@@ -450,11 +475,24 @@ RoomTemplateSet RoomTemplateSet::CreateDefault() {
         "#..................#\n"
         "####################\n";
 
+    static constexpr const char* kDefaultShop =
+        "####################\n"
+        "#..................#\n"
+        "#.....O......O.....#\n"
+        "#.........N........#\n"
+        "#..................#\n"
+        "#......$..$..$.....#\n"
+        "#..................#\n"
+        "#.....O......O.....#\n"
+        "#..................#\n"
+        "####################\n";
+
     const RoomTemplateUnit units[] = {
         {"start_default.txt", kDefaultStart},
         {"combat_default.txt", kDefaultCombat},
         {"treasure_default.txt", kDefaultTreasure},
         {"boss_default.txt", kDefaultBoss},
+        {"shop_default.txt", kDefaultShop},
     };
     RoomTemplateSet set;
     std::string ignored;
@@ -520,7 +558,7 @@ bool RoomTemplateSet::LoadUnits(std::span<const RoomTemplateUnit> units, std::st
         return false;
     }
 
-    std::array<std::vector<RoomTemplate>, 4> nextByType;
+    std::array<std::vector<RoomTemplate>, kRoomTypeCount> nextByType;
     std::vector<std::string> seenNames;
     seenNames.reserve(units.size());
 
@@ -537,6 +575,7 @@ bool RoomTemplateSet::LoadUnits(std::span<const RoomTemplateUnit> units, std::st
         nextByType[static_cast<size_t>(parsed.type)].push_back(std::move(parsed));
     }
 
+    // 상점 템플릿은 없어도 된다. 그러면 층에 상점을 두지 않는다
     constexpr std::array<std::pair<RoomType, const char*>, 4> kRequired = {{
         {RoomType::Start, "start"},
         {RoomType::Combat, "combat"},
@@ -854,18 +893,45 @@ DungeonFloor GenerateDungeonFloor(uint64_t seed, const RoomTemplateSet& template
         floor.rooms[static_cast<size_t>(bestRewardIdx)].rewardCombat = true;
     }
 
+    // 보상 방이 아닌 전투 방 하나를 상점 방으로 바꾼다. 들르기 전에 골드를 모을 수 있게 깊이 2 이상을 먼저 고른다.
+    // 보스·보물·보상 방을 다 정한 뒤 같은 난수열의 다음 값을 쓰므로 그 결과는 상점 유무와 상관없이 같다
+    if (!templates.Templates(RoomType::Shop).empty()) {
+        std::vector<int> deepCombat;
+        std::vector<int> anyCombat;
+        for (const DungeonRoom& r : floor.rooms) {
+            if (r.type != RoomType::Combat || r.rewardCombat) {
+                continue;
+            }
+            anyCombat.push_back(r.index);
+            if (r.depth >= 2) {
+                deepCombat.push_back(r.index);
+            }
+        }
+        const std::vector<int>& shopPool = deepCombat.empty() ? anyCombat : deepCombat;
+        if (!shopPool.empty()) {
+            floor.shopRoom = shopPool[rng.NextIndex(shopPool.size())];
+            DungeonRoom& shop = floor.rooms[static_cast<size_t>(floor.shopRoom)];
+            shop.type = RoomType::Shop;
+            shop.cleared = true;
+            ApplyTemplateAndDoors(shop, PickTemplate(templates, RoomType::Shop, seed, shop.index, floorNumber));
+        }
+    }
+
     return floor;
 }
 
 // 핫 리로드 뒤 기존 방 배치를 유지한 채 템플릿 타일만 다시 입힌다. 같은 이름의 템플릿이 아직 있으면 그대로
-// 쓰고, 없어졌거나 유형이 바뀌었으면 시드 기반으로 다시 고른다
+// 쓰고, 없어졌거나 유형이 바뀌었으면 시드 기반으로 다시 고른다. 상점 템플릿이 모두 사라졌으면 상점 방에는
+// 표시 없는 시작 방 템플릿을 입힌다(상인·진열대가 없는 빈 방이 된다)
 void ApplyTemplatesToFloor(DungeonFloor& floor, const RoomTemplateSet& templates) {
     for (DungeonRoom& r : floor.rooms) {
         const RoomTemplate* match = templates.FindByName(r.templateName);
         if (match && match->type == r.type) {
             ApplyTemplateAndDoors(r, *match);
         } else {
-            const RoomTemplate& picked = PickTemplate(templates, r.type, floor.seed, r.index, floor.floorNumber);
+            const RoomType tplType =
+                (r.type == RoomType::Shop && templates.Templates(RoomType::Shop).empty()) ? RoomType::Start : r.type;
+            const RoomTemplate& picked = PickTemplate(templates, tplType, floor.seed, r.index, floor.floorNumber);
             ApplyTemplateAndDoors(r, picked);
         }
     }

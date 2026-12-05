@@ -1,0 +1,147 @@
+// 상점 방의 상인. 말을 걸면(Talk) 인사와 메뉴, 진열대 앞에서 A 를 누르면(Browse) 그 물건을 흥정한다
+// - 대화 한 번은 상태 하나의 enter 에 위에서 아래로 적는다. 대화창이 떠 있는 동안 플레이어는 멈춘다
+// - 메뉴의 물건 선택지는 ShopItemLabel 을 그대로 넘긴다. 팔린 진열대는 빈 문자열이라 숨겨지고 번호(진열대 번호)는 그대로다
+// - 방에 들어갈 때마다 새로 만들어지므로 필드는 한 번 머무는 동안만 남는다
+script Shopkeeper
+{
+    bool _greeted = false;
+    bool _toldRumor = false;
+    int _browseSlot = 0;
+
+    initial state Idle
+    {
+        on Talk
+        {
+            go Talking;
+        }
+
+        on Browse(int slot)
+        {
+            _browseSlot = slot;
+            go Browsing;
+        }
+    }
+
+    state Talking
+    {
+        enter
+        {
+            if (!_greeted)
+            {
+                _greeted = true;
+                WaitSay("Merchant", "Ah, a customer! Coin for goods, goods for coin.");
+            }
+            else
+            {
+                WaitSay("Merchant", "Back again? Have another look.");
+            }
+            Menu();
+            WaitSay("Merchant", "Mind the dark down there.");
+            go Idle;
+        }
+
+        on Talk { }
+        on Browse(int slot) { }
+    }
+
+    state Browsing
+    {
+        enter
+        {
+            Offer(_browseSlot);
+            go Idle;
+        }
+
+        on Talk { }
+        on Browse(int slot) { }
+    }
+
+    // "Goodbye" 를 고를 때까지 되풀이한다. 소문은 한 번 들으면 숨긴다
+    void Menu()
+    {
+        while (true)
+        {
+            int pick = WaitChoose("Show me your wares", _toldRumor ? "" : "Any news?", "Goodbye");
+            if (pick == 0)
+            {
+                Wares();
+            }
+            else if (pick == 1)
+            {
+                Rumor();
+            }
+            else
+            {
+                return;
+            }
+        }
+    }
+
+    // 진열대 물건을 선택지로 늘어놓는다. 선택지 번호가 곧 진열대 번호이고 마지막 자리는 "Never mind" 다
+    void Wares()
+    {
+        bool anyLeft = false;
+        for (int i = 0; i < ShopShelfCount(); i++)
+        {
+            if (!IsShopItemSold(i))
+            {
+                anyLeft = true;
+            }
+        }
+        if (!anyLeft)
+        {
+            WaitSay("Merchant", "Sold out! You've cleaned me out, friend.");
+            return;
+        }
+        int pick = WaitChoose(ShopItemLabel(0), ShopItemLabel(1), ShopItemLabel(2), "Never mind");
+        if (pick >= 0 && pick < 3)
+        {
+            Offer(pick);
+        }
+    }
+
+    void Offer(int slot)
+    {
+        if (IsShopItemSold(slot))
+        {
+            WaitSay("Merchant", "That one's already gone.");
+            return;
+        }
+        WaitSay("Merchant", "The {0}? That'll be {1} gold.", ShopItemName(slot), ShopItemPrice(slot));
+        if (WaitChoose("Buy it", "No thanks") != 0)
+        {
+            WaitSay("Merchant", "Suit yourself.");
+            return;
+        }
+        int result = BuyShopItem(slot);
+        if (result == BuyResult.Bought)
+        {
+            WaitSay("Merchant", "A fine choice!");
+        }
+        else if (result == BuyResult.NotEnoughGold)
+        {
+            WaitSay("Merchant", "You're {0} gold short, friend.", ShopItemPrice(slot) - PlayerGold());
+        }
+        else if (result == BuyResult.CannotCarry)
+        {
+            WaitSay("Merchant", "Your pack is full. You can't carry another relic.");
+        }
+        else
+        {
+            WaitSay("Merchant", "That one's already gone.");
+        }
+    }
+
+    void Rumor()
+    {
+        _toldRumor = true;
+        if (FloorNumber() == 1)
+        {
+            WaitSay("Merchant", "They say the guardian below charges blind. Lure it into a pillar.");
+        }
+        else
+        {
+            WaitSay("Merchant", "Raise your shield at the last moment and arrows fly back where they came from.");
+        }
+    }
+}

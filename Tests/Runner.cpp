@@ -183,6 +183,7 @@ int Run(int argc, char** argv) {
     RunGameCombatTests(passed, failed);
     RunGameProgressTests(passed, failed);
     RunGameFeelTests(passed, failed);
+    RunGameShopTests(passed, failed);
     std::printf("\n%d 통과, %d 실패\n", passed, failed);
     return failed == 0 ? 0 : 1;
 }
