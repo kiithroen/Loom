@@ -971,6 +971,29 @@ void World::RegisterHost() {
             });
     });
     host.Bind("PlayerCastSkill", [this]() { CastEquippedSkill(); });
+    host.Bind("IsAttackHeld", [this]() -> bool { return currentInput_.attackHeld; });
+    // 차지 시작. 이동을 combat.chargeMoveSpeedScale 배로 늦추고 바라보기를 고정한다(게걸음)
+    host.Bind("BeginCharge", [this]() {
+        player_.charge = {true, false, 0};
+        player_.move.scale = data_.combat.chargeMoveSpeedScale;
+        player_.move.lockFacing = true;
+    });
+    host.Bind("EndCharge", [this]() { player_.charge = {}; });
+    host.Bind("IsChargeReady", [this]() -> bool { return player_.charge.active && player_.charge.ready; });
+    // 회전 베기를 열고 판정이 끝날 때까지 기다린다. 도중에 끊기면 판정도 끝낸다
+    host.BindWait("WaitSpinAttack", [this]() -> loom::WaitResult<> {
+        if (player_.hp <= 0) {
+            return loom::WaitResult<>::Done();
+        }
+        StartPlayerSpin();
+        return loom::WaitResult<>::Pending(
+            [this]() { return !player_.sweep.radial || player_.sweep.ticks <= 0; },
+            [this]() {
+                if (player_.sweep.radial) {
+                    player_.sweep.ticks = 0;
+                }
+            });
+    });
     host.BindWait("WaitGuardBreak", [this](loom::HostSelf self) -> loom::WaitResult<> {
         const Actor* actor = FindActorByInstance(self.id);
         if (!actor || actor->guard.breakTicks <= 0) {

@@ -220,6 +220,82 @@ script Player
         }
     }
 
+    // A 홀드 차지. 바라보기를 고정한 채 느리게 움직이며(게걸음) 검기를 모은다. 다 찬 뒤 A 를 떼면 회전 베기,
+    // 덜 찬 채로 떼면 그냥 끝난다. 구르기·가드·스킬 입력은 차지를 끊는다. 무기 스크립트가 휘두른 뒤 A 를 누르고 있으면 들어온다
+    state Charge
+    {
+        enter
+        {
+            BeginCharge();
+        }
+
+        exit
+        {
+            EndCharge();
+        }
+
+        update
+        {
+            RegenGuardStamina();
+            if (!IsAttackHeld())
+            {
+                if (IsChargeReady())
+                {
+                    go SpinAttack;
+                }
+                go Idle;
+            }
+            if (_rollBuffer > 0 && CanRoll())
+            {
+                _rollBuffer = 0;
+                go Roll;
+            }
+            if (_guardBuffer > 0 && _guardHeld)
+            {
+                _guardBuffer = 0;
+                go Guard;
+            }
+        }
+
+        on GuardDown
+        {
+            _guardHeld = true;
+            _guardBuffer = 0;
+            go Guard;
+        }
+
+        on Skill
+        {
+            if (CanPlayerSkill())
+            {
+                go Skill;
+            }
+        }
+    }
+
+    // 회전 베기. 호스트가 판정·연출을 끝낼 때까지 서 있고, 그동안 구르기·가드 입력은 버퍼에만 남긴다
+    state SpinAttack
+    {
+        enter
+        {
+            SetMoveScale(0.0);
+            SetLockFacing(true);
+            WaitSpinAttack();
+            go Idle;
+        }
+
+        on Roll
+        {
+            _rollBuffer = 8;
+        }
+
+        on GuardDown
+        {
+            _guardHeld = true;
+            _guardBuffer = 8;
+        }
+    }
+
     // 구르기. 이동 입력은 호스트가 구르기 속도로 대신 처리하고, 도중 입력은 버퍼에 쌓아 두었다가 끝난 뒤 쓴다
     state Roll
     {

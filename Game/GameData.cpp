@@ -731,6 +731,18 @@ bool ParseCombatJson(std::string_view json, CombatConfig& out, std::string& erro
                     })) {
                     return false;
                 }
+            } else if (section == "charge") {
+                if (!parseObject([&](const std::string& k) {
+                        if (k == "ticks") return p.ParseInt(cfg.chargeTicks, error);
+                        if (k == "moveSpeedScale") return p.ParseFloat(cfg.chargeMoveSpeedScale, error);
+                        if (k == "spinTicks") return p.ParseInt(cfg.spinTicks, error);
+                        if (k == "spinRadius") return p.ParseFloat(cfg.spinRadius, error);
+                        if (k == "spinDamageScale") return p.ParseInt(cfg.spinDamageScale, error);
+                        if (k == "spinKnockbackScale") return p.ParseFloat(cfg.spinKnockbackScale, error);
+                        return p.SkipValue(error);
+                    })) {
+                    return false;
+                }
             } else if (section == "guard") {
                 if (!parseObject([&](const std::string& k) {
                         if (k == "moveSpeedScale") return p.ParseFloat(cfg.guardMoveSpeedScale, error);

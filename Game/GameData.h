@@ -104,6 +104,14 @@ struct CombatConfig {
     int attackCooldownTicks = 16;
     int attackVisualTicks = 10;
     int attackSweepTicks = 6;
+
+    // charge (A 홀드 차지와 회전 베기)
+    int chargeTicks = 30;
+    float chargeMoveSpeedScale = 0.75f;
+    int spinTicks = 12;
+    float spinRadius = 2.0f;
+    int spinDamageScale = 2;
+    float spinKnockbackScale = 1.6f;
     float attackArcCos = 0.38268343f;
     float beamSpeed = 11.5f;
     float beamMaxDistance = 4.5f;

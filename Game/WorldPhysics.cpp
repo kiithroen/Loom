@@ -164,6 +164,7 @@ void World::ResetPlayerTransientState() {
     player_.attack.visualTicks = 0;
     player_.attack.lungeTicks = 0;
     player_.sweep = {};
+    player_.charge = {};
     player_.knockback.vx = 0.0f;
     player_.knockback.vy = 0.0f;
     player_.knockback.ticks = 0;

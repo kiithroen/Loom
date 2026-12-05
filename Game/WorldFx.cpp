@@ -68,7 +68,8 @@ void World::SpawnParticles(ParticleKind kind, float x, float y, int count, float
 
 void World::FxEnemyHit(float x, float y, float dirX, float dirY, bool shake) {
     const int count = 5 + (FxRandom01() < 0.5f ? 1 : 0);
-    SpawnParticles(ParticleKind::Spark, x, y, count, dirX, dirY, 1.0f, 3.0f, 7.5f, 8);
+    SpawnParticles(ParticleKind::HitFlash, x, y, 1, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 6);
+    SpawnParticles(ParticleKind::Spark, x, y, count, dirX, dirY, 1.0f, 5.0f, 11.0f, 9);
     if (shake) {
         AddShake(kShakeLightPx, kShakeLightTicks);
     }

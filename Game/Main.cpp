@@ -259,6 +259,7 @@ int main(int argc, char** argv) {
         gameInput.moveX = input.moveX;
         gameInput.moveY = input.moveY;
         gameInput.attack = !restartedByAction && input.IsPressed(framework::Button::Action);
+        gameInput.attackHeld = !restartedByAction && input.IsDown(framework::Button::Action);
         gameInput.guard = input.IsDown(framework::Button::Secondary);
         gameInput.guardPressed = input.IsPressed(framework::Button::Secondary);
         gameInput.roll = !restartedByAction && input.IsPressed(framework::Button::Roll);

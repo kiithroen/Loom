@@ -14,7 +14,7 @@ Loom과 `loom_runtime` + `game_framework` 위에서 만드는 고전 판타지 �
 ## 핵심 조작 및 전투 규칙
 
 - **이동**: 8방향 이동, 4방향 바라보기 스냅
-- **A (`Action`)**: 근접 검 베기(전방 사각형 판정을 짧은 스윕 동안 유지·넉백, 칼끝이 벽·기둥에 닿으면 튕김), 최대 체력 시 짧은 검기 발사, 패링 카운터 버프 활성 시 근접 피해 +1 및 강화 검기 발사, 보물 방 받침대 근처에서 유물 획득
+- **A (`Action`)**: 근접 검 베기(전방 사각형 판정을 짧은 스윕 동안 유지·넉백, 칼끝이 벽·기둥에 닿으면 튕김), 최대 체력 시 짧은 검기 발사, 패링 카운터 버프 활성 시 근접 피해 +1 및 강화 검기 발사, 보물 방 받침대 근처에서 유물 획득. 검은 휘두른 뒤 A 를 누르고 있으면 차지(바라보기 고정·느린 이동)로 가고, 다 찬 뒤 떼면 플레이어 중심 회전 베기(배율 피해·사방 넉백)를 쓴다(`combat.json` 의 `charge.*`)
 - **B (`Secondary`)**: 누르고 있으면 느리게 이동하며 정면 방패 가드(가드 스태미나 소모, 0이 되면 가드 브레이크). 누르는 첫 순간 짧은 저스트 패링 창이 열리며, 투사체 반사 또는 근접 적 경직과 히트스톱·카운터 버프를 유발한다. 연속 입력 시 패링 창이 줄어들고, 패링 성공 또는 일정 대기 후 복구된다
 - **C (`Roll`)**: 구르기(초반 무적 구간에는 투사체·가시를 통과하고, 후반 후딜 뒤 쿨타임이 돈다. 길이는 `Data/combat.json` 의 `roll.*`). 패링 불가(`Unparryable`) 공격 회피에 사용한다
 - **S (`Skill`)**: 장착된 액티브 스킬 발동(E/V 키, 쿨타임 기반). `Data/skills.json` 및 `Skill*.loom`으로 정의한다
@@ -137,6 +137,8 @@ Loom과 `loom_runtime` + `game_framework` 위에서 만드는 고전 판타지 �
 | `TryPlayerInteract()` | 함수 | 주변 유물·스킬·무기 받침대 줍기 또는 계단 이동을 시도한다 |
 | `SetMoveScale(scale)` / `SetLockFacing(locked)` | 함수 | 액터 이동 속도 배율과 바라보기 고정을 제어한다 |
 | `PlayerBeginAttack(cd, vis)` / `BeginGuard()` / `EndGuard()` / `RegenGuardStamina()` | 함수 | 플레이어 공격 시작, 액터 가드/패링 시작·종료, 가드 스태미나 회복을 처리한다 |
+| `IsAttackHeld()` / `BeginCharge()` / `EndCharge()` / `IsChargeReady()` | 함수 | A 홀드 여부 조회, 차지 시작(이동 `charge.moveSpeedScale` 배·바라보기 고정)·종료, 차지 완료 여부. 차지는 히트스톱이 아닌 틱마다 차고 `charge.ticks` 에 닿는 틱에 `ChargeReady` 효과음을 낸다 |
+| `WaitSpinAttack()` | 멈추는 함수 | 회전 베기를 열고(새 스윙 번호, 플레이어 중심 반경 `charge.spinRadius`, 피해 `charge.spinDamageScale` 배) `charge.spinTicks` 동안 판정을 유지한 뒤 끝난다. 끊기면 판정도 끝낸다 |
 | `WeaponCooldownTicks()` | 함수 | 장착 무기의 공격 쿨타임(`weapons.json` `cooldownTicks`, 정의가 없으면 `combat.json` `attackCooldownTicks`). 무기 스크립트가 `PlayerBeginAttack` 에 넘긴다 |
 | `BeginRoll()` / `EndRoll()` / `WaitRoll()` / `PlayerCastSkill()` / `WaitGuardBreak()` | 함수 | 액터 구르기 시작·종료·대기, 스킬 시전, 가드 브레이크 대기를 처리한다. 플레이어 구르기는 다 굴렀을 때도, `EndRoll`·`WaitRoll` 취소로 끊겼을 때도 구르기 쿨타임을 받는다 |
 
@@ -152,6 +154,6 @@ Loom과 `loom_runtime` + `game_framework` 위에서 만드는 고전 판타지 �
 
 ### 조작 및 검증
 
-- **조작**: WASD/화살표 이동(8방향 이동, 4방향 바라보기 스냅), 마우스 좌클릭/Space/Z 공격(A, 소폭 전진 스텝), 마우스 우클릭/X 방패 가드·저스트 패링(B), Left Shift/C/Left Ctrl 구르기·대시(C), E/V 액티브 스킬(S), M 음소거, R 새 시드 1층 재시작, F5 `Scripts/` 및 `Rooms/` 핫 리로드(실패 시 기존 상태 유지), F3 디버그 HUD(적 상태·대기 사유, 사각형 히트박스, `TickStats`, 최근 `TraceHooks` 로그)
+- **조작**: WASD/화살표 이동(8방향 이동, 4방향 바라보기 스냅), 마우스 좌클릭/Space/Z 공격(A, 소폭 전진 스텝, 검은 누르고 있으면 차지 후 회전 베기), 마우스 우클릭/X 방패 가드·저스트 패링(B), Left Shift/C/Left Ctrl 구르기·대시(C), E/V 액티브 스킬(S), M 음소거, R 새 시드 1층 재시작, F5 `Scripts/` 및 `Rooms/` 핫 리로드(실패 시 기존 상태 유지), F3 디버그 HUD(적 상태·대기 사유, 사각형 히트박스, `TickStats`, 최근 `TraceHooks` 로그)
 - **호스트 매니페스트**: `loom_game --dump-host Game/host_manifest.json` 으로 호스트 시그니처를 덤프하고 `loom check --host Game/host_manifest.json Game/Scripts` 로 게임 빌드 없이 스크립트를 검증한다
 - **검증**: `Tests/Runner.cpp` 의 `Game/*` 테스트(`Game/enemy_script`, `Game/combat_melee`, `Game/parry_and_guard`, `Game/spike_trap`, `Game/run_lifecycle`, `Game/damage_events_and_relics`, `Game/run_flow`, `Game/fast_move` 등)가 `game::World` 와 `Dungeon` 을 헤드리스 틱 단위로 확인한다

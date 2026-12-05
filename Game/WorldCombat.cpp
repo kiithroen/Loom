@@ -58,16 +58,53 @@ void World::PlayerMeleeBox(float forwardOffset, float range, float halfWidth, in
     player_.attack.lungeVy = static_cast<float>(fy) * lungeSpeed;
 
     MeleeSweep& sweep = player_.sweep;
-    sweep.ticks = std::max(1, data_.combat.attackSweepTicks);
+    sweep = {};
+    sweep.ticks = sweep.totalTicks = std::max(1, data_.combat.attackSweepTicks);
     sweep.startTick = tick_;
     sweep.forwardOffset = forwardOffset;
     sweep.range = range;
     sweep.halfWidth = halfWidth;
-    sweep.damageBonus = damageBonus;
-    sweep.knockbackScale = knockbackScale;
-    sweep.clanked = false;
+    sweep.damage =
+        player_.damage + (player_.lastAttackWasCounter ? data_.combat.parryCounterDamageBonus : 0) + damageBonus;
+    sweep.knockbackSpeed = data_.combat.swordKnockbackSpeed * knockbackScale;
     EvaluatePlayerMeleeSweep();
     sweep.ticks--;
+}
+
+void World::StartPlayerSpin() {
+    const CombatConfig& c = data_.combat;
+    player_.attack.serial++;
+    player_.attack.visualTicks = 0;
+    player_.attack.lungeTicks = 0;
+    const WeaponDef* wdef = data_.FindWeapon(player_.equippedWeaponId);
+    player_.attack.cooldownTicks = wdef && wdef->cooldownTicks > 0 ? wdef->cooldownTicks : c.attackCooldownTicks;
+
+    MeleeSweep& sweep = player_.sweep;
+    sweep = {};
+    sweep.radial = true;
+    sweep.radius = c.spinRadius;
+    sweep.ticks = sweep.totalTicks = std::max(1, c.spinTicks);
+    sweep.startTick = tick_;
+    sweep.damage = player_.damage * std::max(1, c.spinDamageScale);
+    sweep.knockbackSpeed = c.swordKnockbackSpeed * c.spinKnockbackScale;
+    sweep.clanked = true;  // 회전 베기는 벽 튕김을 내지 않는다
+    EmitSfx(SfxId::SpinSlash);
+    FxSpin(player_.x, player_.y);
+    EvaluatePlayerMeleeSweep();
+    sweep.ticks--;
+}
+
+void World::StepPlayerCharge() {
+    ChargeState& charge = player_.charge;
+    if (!charge.active) {
+        return;
+    }
+    charge.ticks++;
+    if (!charge.ready && charge.ticks >= data_.combat.chargeTicks) {
+        charge.ready = true;
+        EmitSfx(SfxId::ChargeReady);
+        SpawnParticles(ParticleKind::GoldSpark, player_.x, player_.y, 8, 0.0f, 0.0f, 0.0f, 2.5f, 4.5f, 10);
+    }
 }
 
 void World::StepPlayerMeleeSweep() {
@@ -93,7 +130,9 @@ void World::EvaluatePlayerMeleeSweep() {
     const float halfWidth = sweep.halfWidth;
 
     AttackHitbox box;
-    if (fx > 0) {
+    if (sweep.radial) {
+        box = {player_.x - sweep.radius, player_.y - sweep.radius, player_.x + sweep.radius, player_.y + sweep.radius};
+    } else if (fx > 0) {
         box = {player_.x + forwardOffset, player_.y - halfWidth, player_.x + range, player_.y + halfWidth};
     } else if (fx < 0) {
         box = {player_.x - range, player_.y - halfWidth, player_.x - forwardOffset, player_.y + halfWidth};
@@ -104,27 +143,30 @@ void World::EvaluatePlayerMeleeSweep() {
     }
     lastAttackHitbox_ = box;
 
-    const int meleeDamage =
-        player_.damage + (player_.lastAttackWasCounter ? data_.combat.parryCounterDamageBonus : 0) + sweep.damageBonus;
     for (Enemy& enemy : enemies_) {
         if (enemy.dead || enemy.lastHitAttackId == player_.attack.serial) {
-            continue;
-        }
-        float cx = std::clamp(enemy.x, box.minX, box.maxX);
-        float cy = std::clamp(enemy.y, box.minY, box.maxY);
-        float ox = enemy.x - cx;
-        float oy = enemy.y - cy;
-        if (ox * ox + oy * oy > enemy.radius * enemy.radius) {
             continue;
         }
         float dx = enemy.x - player_.x;
         float dy = enemy.y - player_.y;
         float dist = std::sqrt(dx * dx + dy * dy);
+        if (sweep.radial) {
+            if (dist > sweep.radius + enemy.radius) {
+                continue;
+            }
+        } else {
+            float cx = std::clamp(enemy.x, box.minX, box.maxX);
+            float cy = std::clamp(enemy.y, box.minY, box.maxY);
+            float ox = enemy.x - cx;
+            float oy = enemy.y - cy;
+            if (ox * ox + oy * oy > enemy.radius * enemy.radius) {
+                continue;
+            }
+        }
         enemy.lastHitAttackId = player_.attack.serial;
         float kdx = dist > 1e-4f ? dx : fxf;
         float kdy = dist > 1e-4f ? dy : fyf;
-        DamageEnemy(enemy, meleeDamage, kdx, kdy, data_.combat.swordKnockbackSpeed * sweep.knockbackScale,
-                    data_.combat.swordHitstopTicks);
+        DamageEnemy(enemy, sweep.damage, kdx, kdy, sweep.knockbackSpeed, data_.combat.swordHitstopTicks);
     }
 
     // 칼끝이 벽·기둥(잠긴 문 포함)에 닿으면 스윙마다 한 번 금속음과 불꽃을 낸다. 열린 문은 지나간다
@@ -299,7 +341,14 @@ void World::DamageEnemy(Enemy& enemy, int damage, float knockDirX, float knockDi
     if (hitstopTicks > hitstopTicks_) {
         hitstopTicks_ = hitstopTicks;
     }
-    FxEnemyHit(enemy.x, enemy.y, knockDirX, knockDirY, hitstopTicks > 0);
+    {
+        // 불꽃은 맞은 쪽 몸 가장자리(때린 방향의 반대편 둘레)에서 튄다
+        const float len = std::sqrt(knockDirX * knockDirX + knockDirY * knockDirY);
+        const float nx = len > 1e-4f ? knockDirX / len : 0.0f;
+        const float ny = len > 1e-4f ? knockDirY / len : 0.0f;
+        FxEnemyHit(enemy.x - nx * enemy.radius * 0.8f, enemy.y - ny * enemy.radius * 0.8f, knockDirX, knockDirY,
+                   hitstopTicks > 0);
+    }
     EmitSfx(lethal ? SfxId::EnemyDie : SfxId::EnemyHit);
     if (auto* sched = runtime_.Scheduler(); sched && enemy.instance >= 0) {
         // 체력을 0 으로 만드는 피격은 Hit 대신 Died 하나만 보낸다

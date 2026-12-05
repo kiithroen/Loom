@@ -1363,6 +1363,7 @@ void World::Step(const Input& input) {
 
     // 근접 스윕 판정은 이동(전진 스텝)을 반영한 위치에서 본다
     StepPlayerMeleeSweep();
+    StepPlayerCharge();
 
     // 2. 열린 문 진입 시 슬라이드 방 전환 시작
     TryStartRoomTransition();

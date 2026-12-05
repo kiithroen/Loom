@@ -1,4 +1,4 @@
-// 검 플레이어: 3타 콤보(1·2타 일반 베기, 3타 넓은 강타)
+// 검 플레이어: 3타 콤보(1·2타 일반 베기, 3타 넓은 강타). 휘두른 뒤 A 를 누르고 있으면 차지(Player.Charge)로 간다
 script PlayerSword : Player
 {
     // 콤보 진입점. 항상 1타부터 시작한다
@@ -20,6 +20,10 @@ script PlayerSword : Player
             PlayerBeginAttack(WeaponCooldownTicks(), 10);
             PlayerMeleeBox(0.45, 1.6, 0.9, 0, 1.0, 4, 6.5);
             wait 10;
+            if (IsAttackHeld())
+            {
+                go Charge;
+            }
             go Slash1End;
         }
     }
@@ -100,6 +104,10 @@ script PlayerSword : Player
             PlayerBeginAttack(WeaponCooldownTicks(), 10);
             PlayerMeleeBox(0.45, 1.6, 0.9, 0, 1.0, 4, 6.5);
             wait 10;
+            if (IsAttackHeld())
+            {
+                go Charge;
+            }
             go Slash2End;
         }
     }
@@ -180,6 +188,10 @@ script PlayerSword : Player
             PlayerBeginAttack(WeaponCooldownTicks(), 10);
             PlayerMeleeBox(0.45, 1.85, 1.15, 1, 1.35, 5, 7.5);
             wait 10;
+            if (IsAttackHeld())
+            {
+                go Charge;
+            }
             go Idle;
         }
     }

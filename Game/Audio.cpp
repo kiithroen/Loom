@@ -237,6 +237,22 @@ std::vector<float> SynthSfxSamples(SfxId sfx) {
             ApplyEdgeFade(high);
             return high;
         }
+        case SfxId::ChargeReady:
+            // 차지 완료: 짧게 반짝이는 고음 3연타
+            return SynthNotes({{84, 0.035f}, {91, 0.035f}, {96, 0.09f}}, 0.125f, 1.3f);
+        case SfxId::SpinSlash: {
+            // 회전 베기: 길게 올라갔다 내려오는 휘두름에 잡음을 섞는다
+            std::vector<float> rise = SynthSweep(0.12f, 300.0f, 900.0f, 0.25f, true, 0.8f);
+            std::vector<float> fall = SynthSweep(0.14f, 900.0f, 220.0f, 0.25f, true, 1.4f);
+            rise.insert(rise.end(), fall.begin(), fall.end());
+            LfsrNoise noise;
+            for (size_t i = 0; i < rise.size(); ++i) {
+                float t = static_cast<float>(i) / static_cast<float>(rise.size());
+                rise[i] = rise[i] * 0.55f + noise.Next() * (1.0f - t) * 0.3f;
+            }
+            ApplyEdgeFade(rise);
+            return rise;
+        }
     }
     return {};
 }

@@ -1,6 +1,7 @@
 #include "Renderer.h"
 
 #include <algorithm>
+#include <array>
 #include <cctype>
 #include <cmath>
 #include <string>
@@ -201,14 +202,93 @@ void DrawRoom(const game::SpriteAtlas& atlas, const game::DungeonRoom& room, con
     }
 }
 
-// attackVisualTicks 는 전투 데이터의 기본 공격 연출 길이. 무기 그래픽의 진행도를 잰다
+// 회전 베기 중 몸이 도는 순서(남→동→북→서). 방향마다 kSpinFrameTicks 틱씩 보여 준다
+constexpr std::array<game::Direction, 4> kSpinOrder = {game::Direction::South, game::Direction::East,
+                                                       game::Direction::North, game::Direction::West};
+constexpr int kSpinFrameTicks = 3;
+
+bool IsSpinning(const game::Player& player) { return player.sweep.radial && player.sweep.ticks > 0; }
+
+// 칼날 궤적 면. a0 에서 a1 까지 innerR~outerR 띠를 조각내 그리고, 앞쪽(a1) 조각일수록 진하게 칠한다
+void DrawBladeTrail(float px, float py, float a0, float a1, float innerR, float outerR, Color color, int baseAlpha,
+                    int alphaRange) {
+    constexpr int kTrailSegs = 8;
+    for (int i = 0; i < kTrailSegs; ++i) {
+        const float u0 = static_cast<float>(i) / static_cast<float>(kTrailSegs);
+        const float u1 = static_cast<float>(i + 1) / static_cast<float>(kTrailSegs);
+        const float s0 = a0 + (a1 - a0) * u0;
+        const float s1 = a0 + (a1 - a0) * u1;
+        const Vector2 o0 = {px + std::cos(s0) * outerR, py + std::sin(s0) * outerR};
+        const Vector2 o1 = {px + std::cos(s1) * outerR, py + std::sin(s1) * outerR};
+        const Vector2 i0 = {px + std::cos(s0) * innerR, py + std::sin(s0) * innerR};
+        const Vector2 i1 = {px + std::cos(s1) * innerR, py + std::sin(s1) * innerR};
+        Color fill = color;
+        fill.a = static_cast<unsigned char>(std::clamp(baseAlpha + static_cast<int>(alphaRange * u1), 0, 255));
+        // raylib DrawTriangle 은 반시계 꼭짓점만 그리므로 각도 진행 방향에 맞춰 순서를 바꾼다
+        if (a1 >= a0) {
+            DrawTriangle(i0, o1, o0, fill);
+            DrawTriangle(i0, i1, o1, fill);
+        } else {
+            DrawTriangle(i0, o0, o1, fill);
+            DrawTriangle(i0, o1, i1, fill);
+        }
+    }
+}
+
+void DrawBlade(float px, float py, float angle, float length, Color bladeColor) {
+    const float c = std::cos(angle);
+    const float s = std::sin(angle);
+    const Vector2 hilt = {px + c * 5.0f, py + s * 5.0f};
+    const Vector2 guard = {px + c * 9.0f, py + s * 9.0f};
+    const Vector2 tip = {px + c * length, py + s * length};
+    DrawLineEx(hilt, guard, 3.0f, game::palette::kWood);
+    DrawLineEx(guard, tip, 3.0f, bladeColor);
+    DrawLineV(guard, tip, game::palette::kWhite);
+}
+
+// combat 은 전투 데이터. 무기 연출 길이·차지 시간·회전 베기 반경으로 그래픽 진행도를 잰다
 void DrawPlayerSprite(const game::SpriteAtlas& atlas, int px, int py, const game::Player& player, int walkTicks,
-                      int attackVisualTicks) {
-    const float visualTotal = static_cast<float>(std::max(1, attackVisualTicks));
+                      const game::CombatConfig& combat) {
+    const float visualTotal = static_cast<float>(std::max(1, combat.attackVisualTicks));
     auto [dx, dy] = game::DirectionDelta(player.facing);
     const float baseAngle = std::atan2(static_cast<float>(dy), static_cast<float>(dx));
+    const float fpx = static_cast<float>(px);
+    const float fpy = static_cast<float>(py);
 
-    if (player.attack.visualTicks > 0 && player.equippedWeaponId == "Spear") {
+    if (IsSpinning(player)) {
+        // 남쪽에서 시작해 화면 기준 시계 방향(남→동→북→서)으로 한 바퀴 돈다
+        const float total = static_cast<float>(std::max(1, player.sweep.totalTicks));
+        const float progress = 1.0f - static_cast<float>(player.sweep.ticks) / total;
+        const float angle = 1.5707963f - 6.2831853f * progress;
+        const float outerR = player.sweep.radius * kTileSize;
+        const float innerR = std::max(5.0f, player.radius * kTileSize + 2.0f);
+        const float span = std::min(3.1415926f, 6.2831853f * progress);
+        Color ring = game::palette::kCyanMagic;
+        ring.a = 70;
+        DrawCircleLines(px, py, outerR, ring);
+        DrawBladeTrail(fpx, fpy, angle + span, angle, innerR, outerR, game::palette::kCyanMagic, 20, 120);
+        DrawBladeTrail(fpx, fpy, angle + span * 0.45f, angle, outerR * 0.7f, outerR, game::palette::kWhite, 40, 150);
+        DrawBlade(fpx, fpy, angle, outerR + 1.0f, game::palette::kWhite);
+    } else if (player.charge.active) {
+        // 칼을 앞으로 겨눈 채 모은다. 다 차면 금색·흰색으로 깜박인다
+        const float p = std::clamp(static_cast<float>(player.charge.ticks) / static_cast<float>(std::max(1, combat.chargeTicks)),
+                                   0.0f, 1.0f);
+        Color bladeColor = game::palette::kWhite;
+        if (player.charge.ready) {
+            bladeColor = (player.charge.ticks / 3) % 2 == 0 ? game::palette::kGold : game::palette::kWhite;
+        } else {
+            const Color a = game::palette::kWhite;
+            const Color b = game::palette::kCyanMagic;
+            bladeColor = Color{static_cast<unsigned char>(a.r + (b.r - a.r) * p), static_cast<unsigned char>(a.g + (b.g - a.g) * p),
+                               static_cast<unsigned char>(a.b + (b.b - a.b) * p), 255};
+        }
+        const float length = player.attackRange * kTileSize * 0.75f;
+        DrawBlade(fpx, fpy, baseAngle, length, bladeColor);
+        Color glow = player.charge.ready ? game::palette::kGold : game::palette::kCyanMagic;
+        glow.a = static_cast<unsigned char>(60 + 120 * p);
+        DrawCircle(static_cast<int>(fpx + std::cos(baseAngle) * length), static_cast<int>(fpy + std::sin(baseAngle) * length),
+                   1.0f + p * 2.0f, glow);
+    } else if (player.attack.visualTicks > 0 && player.equippedWeaponId == "Spear") {
         const float progress =
             1.0f - static_cast<float>(player.attack.visualTicks) / visualTotal;
         const float thrust = std::sin(progress * 3.14159265f);
@@ -239,39 +319,14 @@ void DrawPlayerSprite(const game::SpriteAtlas& atlas, int px, int py, const game
                                : ((player.hp >= player.maxHp && player.maxHp > 0) ? game::palette::kCyanMagic
                                                                                   : game::palette::kWhite);
 
+        // 두 겹 초승달: 바깥 넓은 면(칼 색) 위에 칼끝 쪽 좁고 밝은 면(흰색)을 덧그린다
         const float trailSpan = 0.85f * std::min(1.0f, progress * 2.0f);
-        const float trailStart = curAngle - swingSign * trailSpan;
-        constexpr int kTrailSegs = 6;
         const float outerR = player.attackRange * kTileSize;
         const float innerR = std::max(5.0f, player.radius * kTileSize + 2.0f);
-        for (int i = 0; i < kTrailSegs; ++i) {
-            float u0 = static_cast<float>(i) / static_cast<float>(kTrailSegs);
-            float u1 = static_cast<float>(i + 1) / static_cast<float>(kTrailSegs);
-            float a0 = trailStart + (curAngle - trailStart) * u0;
-            float a1 = trailStart + (curAngle - trailStart) * u1;
-            Vector2 o0 = {static_cast<float>(px) + std::cos(a0) * outerR,
-                          static_cast<float>(py) + std::sin(a0) * outerR};
-            Vector2 o1 = {static_cast<float>(px) + std::cos(a1) * outerR,
-                          static_cast<float>(py) + std::sin(a1) * outerR};
-            Vector2 i0 = {static_cast<float>(px) + std::cos(a0) * innerR,
-                          static_cast<float>(py) + std::sin(a0) * innerR};
-            Vector2 i1 = {static_cast<float>(px) + std::cos(a1) * innerR,
-                          static_cast<float>(py) + std::sin(a1) * innerR};
-            Color fill = bladeColor;
-            fill.a = static_cast<unsigned char>(40 + 130 * u1);
-            DrawTriangle(i0, o0, o1, fill);
-            DrawTriangle(i0, o1, i1, fill);
-        }
-
-        const float cosA = std::cos(curAngle);
-        const float sinA = std::sin(curAngle);
-        Vector2 hilt = {static_cast<float>(px) + cosA * 5.0f, static_cast<float>(py) + sinA * 5.0f};
-        Vector2 guard = {static_cast<float>(px) + cosA * 9.0f, static_cast<float>(py) + sinA * 9.0f};
-        Vector2 tip = {static_cast<float>(px) + cosA * (outerR + 1.0f),
-                       static_cast<float>(py) + sinA * (outerR + 1.0f)};
-        DrawLineEx(hilt, guard, 3.0f, game::palette::kWood);
-        DrawLineEx(guard, tip, 3.0f, bladeColor);
-        DrawLineV(guard, tip, game::palette::kWhite);
+        DrawBladeTrail(fpx, fpy, curAngle - swingSign * trailSpan, curAngle, innerR, outerR, bladeColor, 40, 130);
+        DrawBladeTrail(fpx, fpy, curAngle - swingSign * trailSpan * 0.55f, curAngle, outerR * 0.72f, outerR + 1.0f,
+                       game::palette::kWhite, 30, 160);
+        DrawBlade(fpx, fpy, curAngle, outerR + 1.0f, bladeColor);
     }
 
     if (player.skillVisualTicks > 0) {
@@ -309,7 +364,12 @@ void DrawPlayerSprite(const game::SpriteAtlas& atlas, int px, int py, const game
 
     int dirBase = 0;
     bool flipX = false;
-    switch (player.facing) {
+    game::Direction bodyFacing = player.facing;
+    if (IsSpinning(player)) {
+        const int elapsed = player.sweep.totalTicks - player.sweep.ticks;
+        bodyFacing = kSpinOrder[static_cast<size_t>((elapsed / kSpinFrameTicks) % static_cast<int>(kSpinOrder.size()))];
+    }
+    switch (bodyFacing) {
         case game::Direction::South:
             dirBase = 0;
             break;
@@ -327,7 +387,7 @@ void DrawPlayerSprite(const game::SpriteAtlas& atlas, int px, int py, const game
 
     // 무기 그래픽은 위에서 한 번 그렸다. 여기서는 본체 포즈만 고른다(모든 무기가 공격 포즈를 쓴다)
     int frameOffset = 0;
-    if (player.attack.visualTicks > 0) {
+    if (player.attack.visualTicks > 0 || player.charge.active || IsSpinning(player)) {
         frameOffset = 2;
     } else if (player.guard.parryTicks > 0 || player.guard.active) {
         frameOffset = 3;
@@ -532,10 +592,26 @@ void DrawParticles(const game::World& world, int originX, int originY) {
         switch (p.kind) {
             case game::ParticleKind::Spark:
             case game::ParticleKind::GoldSpark: {
+                // 속도 반대쪽으로 늘인 짧은 줄. 히트스톱으로 멈춘 틱에도 튀는 방향이 보인다
                 Color c = p.kind == game::ParticleKind::GoldSpark ? game::palette::kGold : game::palette::kWhite;
                 c.a = alpha;
-                const int size = t > 0.5f ? 2 : 1;
-                DrawRectangle(sx, sy, size, size, c);
+                const float streak = std::clamp(std::sqrt(p.vx * p.vx + p.vy * p.vy) * 0.35f, 1.0f, 5.0f);
+                const float sp = std::sqrt(p.vx * p.vx + p.vy * p.vy);
+                const float ux = sp > 1e-4f ? p.vx / sp : 0.0f;
+                const float uy = sp > 1e-4f ? p.vy / sp : 0.0f;
+                DrawLineEx({fx, fy}, {fx - ux * streak, fy - uy * streak}, t > 0.5f ? 2.0f : 1.0f, c);
+                break;
+            }
+            case game::ParticleKind::HitFlash: {
+                // 타격 접점의 흰 별. 처음엔 크고 수명 동안 줄어든다
+                Color c = game::palette::kWhite;
+                c.a = alpha;
+                const float len = 2.0f + t * 4.5f;
+                const float diag = len * 0.55f;
+                DrawLineEx({fx - len, fy}, {fx + len, fy}, 2.0f, c);
+                DrawLineEx({fx, fy - len}, {fx, fy + len}, 2.0f, c);
+                DrawLineEx({fx - diag, fy - diag}, {fx + diag, fy + diag}, 1.0f, c);
+                DrawLineEx({fx - diag, fy + diag}, {fx + diag, fy - diag}, 1.0f, c);
                 break;
             }
             case game::ParticleKind::Dust: {
@@ -551,12 +627,15 @@ void DrawParticles(const game::World& world, int originX, int originY) {
                 break;
             }
             case game::ParticleKind::ParryCross: {
-                // 금색 십자 섬광이 수명 동안 커지며 사라진다
+                // 금색 십자 섬광. 패링 히트스톱으로 멈춘 동안 가장 크게 보이도록 태어날 때 크고 수명 동안 줄어든다
                 Color c = game::palette::kGold;
                 c.a = alpha;
-                const float len = 4.0f + (1.0f - t) * 11.0f;
+                const float len = 4.0f + t * 11.0f;
+                const float diag = len * 0.45f;
                 DrawLineEx({fx - len, fy}, {fx + len, fy}, 2.0f, c);
                 DrawLineEx({fx, fy - len}, {fx, fy + len}, 2.0f, c);
+                DrawLineEx({fx - diag, fy - diag}, {fx + diag, fy + diag}, 1.0f, c);
+                DrawLineEx({fx - diag, fy + diag}, {fx + diag, fy - diag}, 1.0f, c);
                 Color core = game::palette::kWhite;
                 core.a = alpha;
                 DrawCircle(sx, sy, 2.0f * t + 1.0f, core);
@@ -803,7 +882,7 @@ void RenderWorld(const SpriteAtlas& atlas, const World& world, int width, int he
             float curScreenY = (fromScreenY - static_cast<float>(dy * roomH)) * (1.0f - t) + toScreenY * t;
             int px = static_cast<int>(std::lround(curScreenX));
             int py = kHudHeight + static_cast<int>(std::lround(curScreenY));
-            DrawPlayerSprite(atlas, px, py, player, state.playerWalkTicks, world.Combat().attackVisualTicks);
+            DrawPlayerSprite(atlas, px, py, player, state.playerWalkTicks, world.Combat());
         } else {
             auto [camX, camY] = ComputeCameraOffset(world.CurrentRoom(), player.x, player.y);
             auto [shakeX, shakeY] = world.ShakeOffset();
@@ -812,7 +891,7 @@ void RenderWorld(const SpriteAtlas& atlas, const World& world, int width, int he
             DrawRoom(atlas, world.CurrentRoom(), &world, originX, originY);
             int px = originX + static_cast<int>(std::lround(player.x * kTileSize));
             int py = originY + static_cast<int>(std::lround(player.y * kTileSize));
-            DrawPlayerSprite(atlas, px, py, player, state.playerWalkTicks, world.Combat().attackVisualTicks);
+            DrawPlayerSprite(atlas, px, py, player, state.playerWalkTicks, world.Combat());
 
             const auto& enemies = world.Enemies();
             for (size_t i = 0; i < enemies.size(); ++i) {

@@ -37,7 +37,7 @@ public:
     void Update();
 
 private:
-    static constexpr size_t kSfxCount = static_cast<size_t>(SfxId::Clank) + 1;
+    static constexpr size_t kSfxCount = static_cast<size_t>(SfxId::SpinSlash) + 1;
 
     void RefreshStreamState();
 

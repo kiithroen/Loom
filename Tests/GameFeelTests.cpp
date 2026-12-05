@@ -229,6 +229,119 @@ bool TestFeelSweep(std::string& reason) {
     return true;
 }
 
+// A 홀드 차지와 회전 베기: 휘두른 뒤 누르고 있으면 차지(바라보기 고정·느린 이동), 다 차면 알림, 떼면 사방 회전 베기.
+// 덜 찬 채로 떼거나 짧게 누르면 회전 베기가 나가지 않는다
+bool TestFeelChargeSpin(std::string& reason) {
+    game::World world;
+    std::string err;
+    if (!world.LoadScripts(std::filesystem::path(LOOM_GAME_DIR) / "Scripts", err)) {
+        reason = "스크립트 로드 실패: " + err;
+        return false;
+    }
+    world.NewRun(1);
+    world.SetGodMode(true);
+    const game::CombatConfig& c = world.Combat();
+    const int visualTicks = c.attackVisualTicks;
+
+    world.Step({1.0f, 0.0f});
+    world.SetPlayerPosition(10.0f, 5.0f);
+    game::Input press{};
+    press.attack = true;
+    press.attackHeld = true;
+    world.Step(press);
+    game::Input hold{};
+    hold.attackHeld = true;
+    for (int i = 0; i < visualTicks + 1; ++i) {
+        world.Step(hold);
+    }
+    if (world.PlayerStateName() != "Charge" || !world.PlayerState().charge.active) {
+        reason = "휘두른 뒤 A 를 누르고 있었는데 차지로 가지 않았다: " + std::string(world.PlayerStateName());
+        return false;
+    }
+
+    // 게걸음: 반대쪽으로 움직여도 바라보기는 그대로이고 이동은 차지 배율만큼 느리다
+    hold.moveX = -1.0f;
+    const float beforeX = world.PlayerState().x;
+    world.Step(hold);
+    const float moved = beforeX - world.PlayerState().x;
+    const float expected = c.playerSpeed * c.chargeMoveSpeedScale / static_cast<float>(game::kTickRate);
+    if (world.PlayerState().facing != game::Direction::East || std::abs(moved - expected) > 1e-3f) {
+        reason = "차지 중 게걸음(바라보기 고정·감속 이동)이 맞지 않다";
+        return false;
+    }
+    hold.moveX = 0.0f;
+
+    world.ConsumeSfxEvents();
+    for (int i = 0; i < c.chargeTicks && !world.PlayerState().charge.ready; ++i) {
+        world.Step(hold);
+    }
+    if (!world.PlayerState().charge.ready || CountSfx(world, game::SfxId::ChargeReady) != 1) {
+        reason = "차지 시간이 지났는데 차지 완료(알림음)가 되지 않았다";
+        return false;
+    }
+
+    // 떼는 틱에 사방 회전 베기: 뒤쪽 반경 안 적은 맞고 반경 밖 적은 맞지 않는다
+    const float px = world.PlayerState().x;
+    const float py = world.PlayerState().y;
+    const int hp = 10;
+    const int behind = world.SpawnEnemy({"Enemy", px - (c.spinRadius - 0.2f), py, hp});
+    const int far = world.SpawnEnemy({"Enemy", px + c.spinRadius + 1.0f, py, hp});
+    world.ConsumeSfxEvents();
+    world.Step({});
+    if (world.PlayerStateName() != "SpinAttack" || !world.PlayerState().sweep.radial) {
+        reason = "차지 완료 뒤 A 를 뗐는데 회전 베기로 가지 않았다";
+        return false;
+    }
+    const int spinDamage = world.PlayerState().damage * c.spinDamageScale;
+    if (world.EnemyState(static_cast<size_t>(behind)).hp != hp - spinDamage) {
+        reason = "회전 베기가 뒤쪽 반경 안 적에게 배율 피해를 주지 않았다";
+        return false;
+    }
+    if (world.EnemyState(static_cast<size_t>(far)).hp != hp) {
+        reason = "회전 베기가 반경 밖 적을 맞혔다";
+        return false;
+    }
+    if (CountSfx(world, game::SfxId::SpinSlash) != 1 || world.Shake().magnitude != game::kShakeHeavyPx) {
+        reason = "회전 베기 효과음·강한 흔들림이 없다";
+        return false;
+    }
+    const int spinBudget = c.spinTicks * (c.swordHitstopTicks + 1) + 2;
+    for (int i = 0; i < spinBudget && world.PlayerStateName() == "SpinAttack"; ++i) {
+        world.Step({});
+    }
+    if (world.PlayerStateName() != "Idle" || world.EnemyState(static_cast<size_t>(behind)).hp != hp - spinDamage) {
+        reason = "회전 베기가 끝나고 Idle 로 돌아가지 않았거나 같은 적을 두 번 맞혔다";
+        return false;
+    }
+
+    // 덜 찬 채로 떼면 회전 베기 없이 끝난다
+    world.Reset();
+    world.SetGodMode(true);
+    world.Step(press);
+    for (int i = 0; i < visualTicks + 2; ++i) {
+        world.Step(hold);
+    }
+    world.ConsumeSfxEvents();
+    world.Step({});
+    if (world.PlayerStateName() == "SpinAttack" || CountSfx(world, game::SfxId::SpinSlash) != 0) {
+        reason = "차지가 덜 찼는데 회전 베기가 나갔다";
+        return false;
+    }
+
+    // 짧게 누르면 차지로 가지 않는다
+    world.Reset();
+    world.SetGodMode(true);
+    world.Step({0.0f, 0.0f, true});
+    for (int i = 0; i < visualTicks + 2; ++i) {
+        world.Step({});
+    }
+    if (world.PlayerStateName() == "Charge" || world.PlayerState().charge.active) {
+        reason = "짧게 눌렀는데 차지로 갔다";
+        return false;
+    }
+    return true;
+}
+
 struct FeelTest {
     const char* name;
     bool (*fn)(std::string&);
@@ -237,6 +350,7 @@ struct FeelTest {
 const FeelTest kFeelTests[] = {
     {"Game/feel_effects", TestFeelEffects},
     {"Game/feel_sweep", TestFeelSweep},
+    {"Game/feel_charge_spin", TestFeelChargeSpin},
 };
 
 }  // namespace

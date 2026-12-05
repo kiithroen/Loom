@@ -81,6 +81,8 @@ enum class SfxId : uint8_t {
     WallSlam,
     PillarCrash,
     Clank,
+    ChargeReady,
+    SpinSlash,
 };
 
 // 연속 가드 입력 횟수(decayCount)만큼 줄어든 패링 창 길이. 하한은 minParryWindowTicks
@@ -97,6 +99,7 @@ struct Input {
     bool guardPressed = false;
     bool roll = false;
     bool skill = false;
+    bool attackHeld = false;  // A 를 누르고 있는지(누른 첫 틱 포함). 차지에 쓴다
 };
 
 struct AttackHitbox {
@@ -221,17 +224,27 @@ struct Actor {
     bool IsRollInvuln() const { return roll.ticks > (roll.durationTicks - roll.iFrameTicks); }
 };
 
-// 플레이어 근접 판정의 지속 구간. PlayerMeleeBox 가 열고, 남은 틱 동안 현재 위치에서 같은 상자를 매 틱 다시 본다.
-// 같은 스윙(attack.serial)에 이미 맞은 적은 건너뛴다
+// 플레이어 근접 판정의 지속 구간. PlayerMeleeBox(전방 상자)나 회전 베기(원)가 열고, 남은 틱 동안 현재 위치에서
+// 같은 판정을 매 틱 다시 본다. 같은 스윙(attack.serial)에 이미 맞은 적은 건너뛴다. 피해·넉백은 연 순간에 정한다
 struct MeleeSweep {
     int ticks = 0;
+    int totalTicks = 0;
     int64_t startTick = -1;  // 연 틱. 그 틱에는 다시 보지 않는다
+    bool radial = false;     // true 면 플레이어 중심 원(radius), 아니면 바라보는 쪽 상자
     float forwardOffset = 0.0f;
     float range = 0.0f;
     float halfWidth = 0.0f;
-    int damageBonus = 0;
-    float knockbackScale = 1.0f;
+    float radius = 0.0f;
+    int damage = 0;
+    float knockbackSpeed = 0.0f;
     bool clanked = false;  // 이번 스윙에서 칼끝이 벽·기둥에 이미 튕겼는지
+};
+
+// A 홀드 차지. 스크립트가 BeginCharge 로 열고 히트스톱이 아닌 틱마다 ticks 가 늘며, combat.chargeTicks 에 닿으면 ready 가 선다
+struct ChargeState {
+    bool active = false;
+    bool ready = false;
+    int ticks = 0;
 };
 
 struct Player : Actor {
@@ -248,6 +261,7 @@ struct Player : Actor {
 
     float attackRange = 1.6f;
     MeleeSweep sweep;
+    ChargeState charge;
     bool prevGuardInput = false;
     int parryCounterTicks = 0;
     bool lastAttackWasCounter = false;
@@ -370,7 +384,7 @@ struct HeartPickup {
 };
 
 // 연출 전용 픽셀 파티클. 게임 판정에는 쓰지 않는다. life 가 0 이면 빈 칸이다
-enum class ParticleKind : uint8_t { Spark, GoldSpark, Dust, ParryCross, Debris };
+enum class ParticleKind : uint8_t { Spark, GoldSpark, Dust, ParryCross, Debris, HitFlash };
 
 struct Particle {
     ParticleKind kind = ParticleKind::Spark;
@@ -569,6 +583,10 @@ private:
     // 플레이어 현재 위치·바라보기로 스윕 상자를 만들어 아직 맞지 않은 적을 때리고, 칼끝이 벽·기둥에 닿으면 한 번 튕긴다
     void EvaluatePlayerMeleeSweep();
     void StepPlayerMeleeSweep();
+    // 회전 베기를 연다. 새 스윙 번호로 플레이어 중심 원 판정을 combat.spinTicks 동안 유지한다
+    void StartPlayerSpin();
+    // 차지 중이면 한 틱 채우고, 다 찬 틱에 알림음과 섬광을 낸다
+    void StepPlayerCharge();
     void FirePlayerSwordBeam(bool empowered);
     void UpdateProjectiles();
     void DamageEnemy(Enemy& enemy, int damage, float knockDirX, float knockDirY, float knockSpeed, int hitstopTicks);

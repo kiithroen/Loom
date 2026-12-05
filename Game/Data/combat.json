@@ -18,6 +18,14 @@
     "beamMaxDistance": 4.5,
     "beamRadius": 0.22
   },
+  "charge": {
+    "ticks": 30,
+    "moveSpeedScale": 0.75,
+    "spinTicks": 12,
+    "spinRadius": 2.0,
+    "spinDamageScale": 2,
+    "spinKnockbackScale": 1.6
+  },
   "guard": {
     "moveSpeedScale": 0.5,
     "frontDotMin": 0.15,
