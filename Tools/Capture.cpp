@@ -8,6 +8,7 @@
 
 #include "Art.h"
 #include "AssetDir.h"
+#include "Framework/FrameSheet.h"
 #include "Renderer.h"
 #include "World.h"
 #include "raylib.h"
@@ -16,11 +17,6 @@ namespace {
 
 constexpr int kSheetColumns = 3;
 constexpr int kFrameScale = 2;
-
-struct Frame {
-    std::string label;
-    Image image{};
-};
 
 // 장면이 쓰는 도우미. Step 은 틱을 돌리고, Capture 는 지금 화면을 시트에 한 칸 더한다
 class Recorder {
@@ -42,38 +38,10 @@ public:
         game::RenderWorld(atlas_, world_, game::kVirtualWidth, game::kVirtualHeight,
                           {0, false, false, false, kNoError, kNoLogs});
         EndTextureMode();
-        Image img = LoadImageFromTexture(target_.texture);
-        ImageFlipVertical(&img);
-        ImageResizeNN(&img, game::kVirtualWidth * kFrameScale, game::kVirtualHeight * kFrameScale);
-        frames_.push_back({std::move(label), img});
+        sheet_.Add(target_, std::move(label));
     }
 
-    bool Export(const char* path) {
-        if (frames_.empty()) {
-            return false;
-        }
-        const int fw = game::kVirtualWidth * kFrameScale;
-        const int fh = game::kVirtualHeight * kFrameScale;
-        const int cols = std::min(kSheetColumns, static_cast<int>(frames_.size()));
-        const int rows = (static_cast<int>(frames_.size()) + cols - 1) / cols;
-        Image sheet = GenImageColor(cols * fw, rows * fh, BLACK);
-        for (size_t i = 0; i < frames_.size(); ++i) {
-            const int cx = static_cast<int>(i) % cols * fw;
-            const int cy = static_cast<int>(i) / cols * fh;
-            ImageDraw(&sheet, frames_[i].image, {0, 0, static_cast<float>(fw), static_cast<float>(fh)},
-                      {static_cast<float>(cx), static_cast<float>(cy), static_cast<float>(fw), static_cast<float>(fh)}, WHITE);
-            ImageDrawRectangle(&sheet, cx, cy + fh - 14, MeasureText(frames_[i].label.c_str(), 10) + 6, 14, Color{0, 0, 0, 200});
-            ImageDrawText(&sheet, frames_[i].label.c_str(), cx + 3, cy + fh - 12, 10, YELLOW);
-            ImageDrawRectangleLines(&sheet, {static_cast<float>(cx), static_cast<float>(cy), static_cast<float>(fw),
-                                             static_cast<float>(fh)},
-                                    1, DARKGRAY);
-            UnloadImage(frames_[i].image);
-        }
-        frames_.clear();
-        const bool ok = ExportImage(sheet, path);
-        UnloadImage(sheet);
-        return ok;
-    }
+    bool Export(const char* path) { return sheet_.Export(path); }
 
     game::World& World() { return world_; }
 
@@ -81,7 +49,7 @@ private:
     game::World& world_;
     const game::SpriteAtlas& atlas_;
     RenderTexture2D target_;
-    std::vector<Frame> frames_;
+    framework::FrameSheet sheet_{kSheetColumns, kFrameScale};
 };
 
 game::Input Move(float x, float y) {

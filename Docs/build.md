@@ -51,7 +51,7 @@
 
 ## PC 게임 에셋 경로
 
-`loom_game.exe` 는 실행 파일 옆에 `Scripts/` 폴더가 있으면 그 폴더를 에셋 루트로 쓰고(배포 묶음), 없으면 빌드 때 박은 소스 트리의 `Game/` 을 쓴다(`Game/AssetDir.h`).
+`loom_game.exe` 는 실행 파일 옆에 `Scripts/` 폴더가 있으면 그 폴더를 에셋 루트로 쓰고(배포 묶음), 없으면 빌드 때 박은 소스 트리의 `Game/` 을 쓴다(`framework::DesktopAssetDir`, `Framework/AssetDir.h`).
 배포할 때는 `Scripts/`·`Rooms/`·`Data/`·`Assets/` 를 실행 파일 옆에 함께 둔다.
 
 ## 외부 의존성

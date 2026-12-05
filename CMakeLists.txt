@@ -135,6 +135,7 @@ if(LOOM_BUILD_GAME)
         Framework/Storage.cpp
         Framework/Synth.cpp
         Framework/AudioPlayer.cpp
+        Framework/FrameSheet.cpp
     )
     target_link_libraries(game_framework PUBLIC game_framework_headers raylib PRIVATE loom_project_options)
     if(ANDROID)
@@ -168,7 +169,7 @@ if(LOOM_BUILD_GAME)
     else()
         add_executable(loom_game Game/Main.cpp Game/Art.cpp Game/Audio.cpp Game/Renderer.cpp)
         target_link_libraries(loom_game PRIVATE loom_game_sim game_framework loom_project_options)
-        # 개발용 에셋 폴더. 실행 파일 옆에 Scripts 폴더가 있으면 그쪽을 먼저 쓴다(Game/AssetDir.h)
+        # 개발용 에셋 폴더. 실행 파일 옆에 Scripts 폴더가 있으면 그쪽을 먼저 쓴다(Framework/AssetDir.h)
         target_compile_definitions(loom_game PRIVATE LOOM_GAME_DIR="${CMAKE_CURRENT_SOURCE_DIR}/Game")
 
         # 화면 확인용 캡처 도구. 숨긴 창에서 장면을 돌려 프레임 시트 PNG 를 남긴다
