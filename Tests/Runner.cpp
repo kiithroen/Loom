@@ -1379,13 +1379,13 @@ script Enemy {
         reason = "측면 또는 후방 적이 근접 부채꼴 판정에 잘못 맞았다";
         return false;
     }
-    if (world.HitstopTicks() != game::kSwordHitstopTicks) {
+    if (world.HitstopTicks() != world.Combat().swordHitstopTicks) {
         reason = "근접 적중 후 검 히트스톱이 걸리지 않았다";
         return false;
     }
 
     const float frontStartX = world.EnemyState(static_cast<size_t>(frontIdx)).x;
-    for (int i = 0; i < game::kSwordHitstopTicks + game::kKnockbackTicks; ++i) {
+    for (int i = 0; i < world.Combat().swordHitstopTicks + world.Combat().knockbackTicks; ++i) {
         world.Step({});
     }
     if (world.EnemyState(static_cast<size_t>(frontIdx)).x <= frontStartX + 0.4f) {
@@ -1401,7 +1401,7 @@ script Enemy {
     world.SetPlayerPosition(17.3f, 5.5f);
     int wallEnemyIdx = world.SpawnEnemy({"Enemy", 18.4f, 5.5f, 3, {}});
     world.Step({0.0f, 0.0f, true});
-    for (int i = 0; i < game::kSwordHitstopTicks + game::kKnockbackTicks + 2; ++i) {
+    for (int i = 0; i < world.Combat().swordHitstopTicks + world.Combat().knockbackTicks + 2; ++i) {
         world.Step({});
     }
     const game::Enemy& wallEnemy = world.EnemyState(static_cast<size_t>(wallEnemyIdx));
@@ -1420,7 +1420,7 @@ script Enemy {
     int closeIdx = world.SpawnEnemy({"Enemy", 9.0f, 5.5f, beamSpawnHp, {}});
     int midIdx = world.SpawnEnemy({"Enemy", 11.2f, 5.5f, beamSpawnHp, {}});
     int farIdx = world.SpawnEnemy(
-        {"Enemy", 8.0f + world.PlayerState().radius + game::kPlayerBeamMaxDistance + 2.5f, 5.5f, beamSpawnHp, {}});
+        {"Enemy", 8.0f + world.PlayerState().radius + world.Combat().beamMaxDistance + 2.5f, 5.5f, beamSpawnHp, {}});
 
     world.Step({0.0f, 0.0f, true});
     if (world.EnemyState(static_cast<size_t>(closeIdx)).hp != beamHitHp) {
@@ -1433,8 +1433,8 @@ script Enemy {
     }
 
     const int maxBeamTicks =
-        static_cast<int>(std::ceil(game::kPlayerBeamMaxDistance * game::kTickRate / game::kPlayerBeamSpeed)) +
-        game::kSwordHitstopTicks * 2 + 6;
+        static_cast<int>(std::ceil(world.Combat().beamMaxDistance * game::kTickRate / world.Combat().beamSpeed)) +
+        world.Combat().swordHitstopTicks * 2 + 6;
     for (int i = 0; i < maxBeamTicks; ++i) {
         world.Step({});
     }
@@ -1449,7 +1449,7 @@ script Enemy {
 
     // 체력이 깎이면 검기가 나가지 않고, 다시 최대 체력이 되면 나간다
     world.SetPlayerHp(world.PlayerState().maxHp - 1);
-    for (int i = 0; i < game::kPlayerAttackCooldownTicks + 4; ++i) {
+    for (int i = 0; i < world.Combat().attackCooldownTicks + 4; ++i) {
         world.Step({});
     }
     world.Step({0.0f, 0.0f, true});
@@ -1458,7 +1458,7 @@ script Enemy {
         return false;
     }
     world.SetPlayerHp(world.PlayerState().maxHp);
-    for (int i = 0; i < game::kPlayerAttackCooldownTicks + 6; ++i) {
+    for (int i = 0; i < world.Combat().attackCooldownTicks + 6; ++i) {
         world.Step({});
     }
     world.SetPlayerPosition(10.0f, 5.0f);
@@ -1512,7 +1512,7 @@ script Enemy {
     world.SetPlayerPosition(10.0f, 5.5f);
     world.Step({1.0f, 0.0f});  // 다시 East 바라보기
     const float guardStartX = world.PlayerState().x;
-    for (int i = 0; i < game::kBaseParryWindowTicks + 4; ++i) {
+    for (int i = 0; i < world.Combat().baseParryWindowTicks + 4; ++i) {
         // 가드 유지 상태로 뒤로 이동할 때 속도가 줄고 East 바라보기가 유지되어야 한다
         game::Input in{};
         if (i > 0 && i <= 10) {
@@ -1526,7 +1526,7 @@ script Enemy {
         reason = "가드 유지 이동 중 바라보기가 고정되지 않았다";
         return false;
     }
-    if (std::abs(guardDist - freeDist * game::kGuardMoveSpeedScale) > 0.05f) {
+    if (std::abs(guardDist - freeDist * world.Combat().guardMoveSpeedScale) > 0.05f) {
         reason = "가드 유지 중 이동 감속 비율이 어긋난다";
         return false;
     }
@@ -1539,7 +1539,7 @@ script Enemy {
     world.SetPlayerPosition(10.0f, 5.5f);
     int meleeIdx = world.SpawnEnemy({"Enemy", 11.2f, 5.5f, 3, {}});
     const float xBeforeMeleeGuard = world.PlayerState().x;
-    for (int i = 0; i < 16 + game::kKnockbackTicks; ++i) {
+    for (int i = 0; i < 16 + world.Combat().knockbackTicks; ++i) {
         world.Step({0.0f, 0.0f, false, true});
     }
     if (world.PlayerState().hp != world.PlayerState().maxHp ||
@@ -1556,14 +1556,14 @@ script Enemy {
     world.Reset();
     world.SetPlayerPosition(10.0f, 5.5f);
     world.Step({1.0f, 0.0f});  // East 바라보기
-    for (int i = 0; i < game::kBaseParryWindowTicks + 2; ++i) {
+    for (int i = 0; i < world.Combat().baseParryWindowTicks + 2; ++i) {
         world.Step({0.0f, 0.0f, false, true});
     }
     world.SetPlayerPosition(10.0f, 5.5f);
     const float xBeforeProjGuard = world.PlayerState().x;
     world.SpawnProjectile({game::ProjectileFaction::Enemy, game::ProjectileKind::Arrow, 10.6f, 5.5f, -1.0f, 0.0f,
                            6.0f, 0.16f, 1, 20.0f, 120, -1, 0});
-    for (int i = 0; i < game::kKnockbackTicks + 2; ++i) {
+    for (int i = 0; i < world.Combat().knockbackTicks + 2; ++i) {
         world.Step({0.0f, 0.0f, false, true});
     }
     if (world.PlayerState().hp != world.PlayerState().maxHp || !world.Projectiles().empty()) {
@@ -1608,16 +1608,16 @@ script Enemy {
     }
     // 예고(0.4s) 중반 이후에 B 를 눌러 패링 창 안에서 MeleeAttack 을 맞는다
     const int attackWindupTicks = static_cast<int>(std::lround(0.4 * game::kTickRate));
-    const int waitBeforeParry = std::max(0, attackWindupTicks - game::kBaseParryWindowTicks / 2);
+    const int waitBeforeParry = std::max(0, attackWindupTicks - parryWorld.Combat().baseParryWindowTicks / 2);
     for (int i = 0; i < waitBeforeParry; ++i) {
         parryWorld.Step({});
     }
     const int hpBeforeParry = parryWorld.PlayerState().hp;
     const float enemyXBeforeParry = parryWorld.EnemyState().x;
     bool sawParryHitstop = false;
-    for (int i = 0; i < game::kBaseParryWindowTicks + 2; ++i) {
+    for (int i = 0; i < parryWorld.Combat().baseParryWindowTicks + 2; ++i) {
         parryWorld.Step({0.0f, 0.0f, false, true});
-        if (parryWorld.HitstopTicks() == game::kParryHitstopTicks) {
+        if (parryWorld.HitstopTicks() == parryWorld.Combat().parryHitstopTicks) {
             sawParryHitstop = true;
             break;
         }
@@ -1626,12 +1626,12 @@ script Enemy {
         reason = "근접 공격 저스트 패링과 패링 히트스톱이 발동하지 않았다";
         return false;
     }
-    if (parryWorld.PlayerState().hp != hpBeforeParry || parryWorld.EnemyState().stunTicks != game::kParryStunTicks ||
+    if (parryWorld.PlayerState().hp != hpBeforeParry || parryWorld.EnemyState().stunTicks != parryWorld.Combat().parryStunTicks ||
         parryWorld.EnemyState().telegraph != game::TelegraphKind::None) {
         reason = "근접 패링 후 피해 0 / 적 경직 / 예고 해제가 맞지 않는다";
         return false;
     }
-    for (int i = 0; i < game::kParryHitstopTicks + game::kKnockbackTicks + 2; ++i) {
+    for (int i = 0; i < parryWorld.Combat().parryHitstopTicks + parryWorld.Combat().knockbackTicks + 2; ++i) {
         parryWorld.Step({});
     }
     if (parryWorld.EnemyStateName() != "Stunned" || parryWorld.EnemyState().x <= enemyXBeforeParry + 0.4f) {
@@ -1644,7 +1644,7 @@ script Enemy {
     game::World decayWorld;
     for (int mash = 0; mash < 5; ++mash) {
         decayWorld.Step({0.0f, 0.0f, false, true});
-        const int expected = game::ParryWindowForDecay(mash);
+        const int expected = game::ParryWindowForDecay(mash, decayWorld.Combat());
         if (decayWorld.PlayerState().guard.parryTicks != expected) {
             reason = std::format("연타 {}회차 패링 창 불일치 ({} != {})", mash, decayWorld.PlayerState().guard.parryTicks,
                                  expected);
@@ -1653,7 +1653,7 @@ script Enemy {
         decayWorld.Step({0.0f, 0.0f, false, false});
     }
     decayWorld.Step({0.0f, 0.0f, false, true});
-    if (decayWorld.PlayerState().guard.parryTicks != game::kMinParryWindowTicks) {
+    if (decayWorld.PlayerState().guard.parryTicks != decayWorld.Combat().minParryWindowTicks) {
         reason = "연타 후 패링 창이 최소값으로 줄지 않았다";
         return false;
     }
@@ -1664,7 +1664,7 @@ script Enemy {
     decayWorld.Step({1.0f, 0.0f});
     decayWorld.SetPlayerPosition(10.0f, 5.5f);
     decayWorld.Step({0.0f, 0.0f, false, true});  // 최소 창(kMinParryWindowTicks) 개방
-    for (int i = 0; i < game::kMinParryWindowTicks; ++i) {
+    for (int i = 0; i < decayWorld.Combat().minParryWindowTicks; ++i) {
         decayWorld.Step({0.0f, 0.0f, false, true});
     }
     decayWorld.SpawnProjectile({game::ProjectileFaction::Enemy, game::ProjectileKind::Arrow, 10.6f, 5.5f, -1.0f,
@@ -1676,11 +1676,11 @@ script Enemy {
     }
 
     // 일정 대기 후 패링 창 복구
-    for (int i = 0; i < game::kParryRecoveryTicks; ++i) {
+    for (int i = 0; i < decayWorld.Combat().parryRecoveryTicks; ++i) {
         decayWorld.Step({});
     }
     decayWorld.Step({0.0f, 0.0f, false, true});
-    if (decayWorld.PlayerState().guard.parryTicks != game::kBaseParryWindowTicks) {
+    if (decayWorld.PlayerState().guard.parryTicks != decayWorld.Combat().baseParryWindowTicks) {
         reason = "대기 시간 경과 후 패링 창이 기본값으로 복구되지 않았다";
         return false;
     }
@@ -1690,7 +1690,7 @@ script Enemy {
     decayWorld.Step({0.0f, 0.0f, false, true});
     decayWorld.Step({});
     decayWorld.Step({0.0f, 0.0f, false, true});  // 2회 이상 연타 -> 감쇠 상태
-    if (decayWorld.PlayerState().guard.parryTicks >= game::kBaseParryWindowTicks) {
+    if (decayWorld.PlayerState().guard.parryTicks >= decayWorld.Combat().baseParryWindowTicks) {
         reason = "성공 복구 전 연타 감쇠 상태 진입 실패";
         return false;
     }
@@ -1702,11 +1702,11 @@ script Enemy {
         reason = "감쇠 상태에서 날아온 투사체 패링 성공 검증 실패";
         return false;
     }
-    for (int i = 0; i < game::kParryHitstopTicks + 1; ++i) {
+    for (int i = 0; i < decayWorld.Combat().parryHitstopTicks + 1; ++i) {
         decayWorld.Step({});
     }
     decayWorld.Step({0.0f, 0.0f, false, true});
-    if (decayWorld.PlayerState().guard.parryTicks != game::kBaseParryWindowTicks) {
+    if (decayWorld.PlayerState().guard.parryTicks != decayWorld.Combat().baseParryWindowTicks) {
         reason = "패링 성공 직후 패링 창이 즉시 복구되지 않았다";
         return false;
     }
@@ -1803,11 +1803,11 @@ script Archer {
         reason = "투사체가 플레이어 패링으로 반사되지 않았다";
         return false;
     }
-    if (world.Projectiles()[0].damage != 1 + game::kReflectedProjectileDamageBonus) {
+    if (world.Projectiles()[0].damage != 1 + world.Combat().reflectedProjectileDamageBonus) {
         reason = "반사된 투사체 피해 보너스가 적용되지 않았다";
         return false;
     }
-    if (world.HitstopTicks() != game::kParryHitstopTicks) {
+    if (world.HitstopTicks() != world.Combat().parryHitstopTicks) {
         reason = "투사체 반사 시 패링 히트스톱이 걸리지 않았다";
         return false;
     }
@@ -1818,7 +1818,7 @@ script Archer {
     const float frozenArcherX = world.EnemyState(static_cast<size_t>(archerIdx)).x;
     const int frozenFlash = world.PlayerState().guard.parryFlashTicks;
     const int64_t tickAtFreeze = world.TickCount();
-    for (int i = 0; i < game::kParryHitstopTicks; ++i) {
+    for (int i = 0; i < world.Combat().parryHitstopTicks; ++i) {
         world.Step({});
         if (world.Projectiles().empty() || world.Projectiles()[0].x != frozenProjX ||
             world.EnemyState(static_cast<size_t>(archerIdx)).x != frozenArcherX ||
@@ -1827,7 +1827,7 @@ script Archer {
             return false;
         }
     }
-    if (world.TickCount() != tickAtFreeze + game::kParryHitstopTicks || world.HitstopTicks() != 0) {
+    if (world.TickCount() != tickAtFreeze + world.Combat().parryHitstopTicks || world.HitstopTicks() != 0) {
         reason = "히트스톱 종료 틱 수가 일치하지 않는다";
         return false;
     }
@@ -1853,12 +1853,12 @@ script Archer {
         world.Step({});
     }
     if (world.EnemyState(static_cast<size_t>(archerIdx)).hp !=
-            archerHpBefore - (1 + game::kReflectedProjectileDamageBonus) ||
+            archerHpBefore - (1 + world.Combat().reflectedProjectileDamageBonus) ||
         world.EnemyStateName(static_cast<size_t>(archerIdx)) != "Stagger") {
         reason = "반사 투사체가 적에게 피해/경직을 주지 못했다";
         return false;
     }
-    for (int i = 0; i < game::kSwordHitstopTicks + game::kKnockbackTicks + 2; ++i) {
+    for (int i = 0; i < world.Combat().swordHitstopTicks + world.Combat().knockbackTicks + 2; ++i) {
         world.Step({});
     }
     if (world.EnemyState(static_cast<size_t>(archerIdx)).x <= frozenArcherX + 0.3f) {
@@ -1938,7 +1938,7 @@ static bool TestGameRoomEncounter(std::string& reason) {
         for (int hit = 0; hit < 6 && !world.EnemyState(i).dead; ++hit) {
             world.SetPlayerPosition(world.EnemyState(i).x - 0.9f, world.EnemyState(i).y);
             world.Step({0.0f, 0.0f, true});
-            for (int w = 0; w < game::kPlayerAttackCooldownTicks + 2; ++w) {
+            for (int w = 0; w < world.Combat().attackCooldownTicks + 2; ++w) {
                 world.Step({});
             }
         }
@@ -2114,12 +2114,12 @@ static bool TestGameEnemyArchetypes(std::string& reason) {
     for (int i = 0; i < 40; ++i) {
         bool press = (i == 18);
         world.Step({0.0f, 0.0f, false, true, press});
-        if (world.HitstopTicks() == game::kParryHitstopTicks) {
+        if (world.HitstopTicks() == world.Combat().parryHitstopTicks) {
             parriedSlime = true;
             break;
         }
     }
-    for (int i = 0; i < game::kParryHitstopTicks + 2; ++i) {
+    for (int i = 0; i < world.Combat().parryHitstopTicks + 2; ++i) {
         world.Step({});
     }
     if (!parriedSlime || world.PlayerState().hp != hpBeforeSlime ||
@@ -2190,7 +2190,7 @@ static bool TestGameEnemyArchetypes(std::string& reason) {
         return false;
     }
     world.Step({0.0f, 0.0f, true});  // 예고 중 일반 검격
-    for (int i = 0; i < game::kSwordHitstopTicks + 1; ++i) {
+    for (int i = 0; i < world.Combat().swordHitstopTicks + 1; ++i) {
         world.Step({});
     }
     if (world.EnemyState(static_cast<size_t>(knightIdx)).hp > knightSpawnHp - world.PlayerState().damage ||
@@ -2198,7 +2198,7 @@ static bool TestGameEnemyArchetypes(std::string& reason) {
         reason = "SkeletonKnight 가 NormalSlash 중 일반 타격에 끊겼다";
         return false;
     }
-    for (int i = 0; i < game::kKnockbackTicks; ++i) {
+    for (int i = 0; i < world.Combat().knockbackTicks; ++i) {
         world.Step({});
     }
     world.SetPlayerPosition(world.EnemyState(static_cast<size_t>(knightIdx)).x - 1.1f, 5.5f);
@@ -2208,12 +2208,12 @@ static bool TestGameEnemyArchetypes(std::string& reason) {
     bool parriedKnight = false;
     for (int i = 0; i < 20; ++i) {
         world.Step({0.0f, 0.0f, false, true, i == 0});
-        if (world.HitstopTicks() == game::kParryHitstopTicks) {
+        if (world.HitstopTicks() == world.Combat().parryHitstopTicks) {
             parriedKnight = true;
             break;
         }
     }
-    for (int i = 0; i < game::kParryHitstopTicks + 2; ++i) {
+    for (int i = 0; i < world.Combat().parryHitstopTicks + 2; ++i) {
         world.Step({});
     }
     if (!parriedKnight || world.EnemyStateName(static_cast<size_t>(knightIdx)) != "Stunned") {
@@ -2292,7 +2292,7 @@ static bool NavigateToRoomType(game::World& world, game::RoomType targetType, st
                     world.Step({faceX, 0.0f});
                     world.SetPlayerPosition(px, e.y);
                     world.Step({0.0f, 0.0f, true});
-                    for (int w = 0; w < game::kPlayerAttackCooldownTicks + 2; ++w) {
+                    for (int w = 0; w < world.Combat().attackCooldownTicks + 2; ++w) {
                         world.Step({});
                     }
                 }
@@ -2529,7 +2529,7 @@ static bool TestGameBossCryptGuardian(std::string& reason) {
     world.SpawnProjectile({game::ProjectileFaction::Enemy, game::ProjectileKind::Arrow, bx, by + 1.9f, 0.0f, 1.0f,
                            6.0f, 0.16f, 1, 20.0f, 120, -1, 0});
     world.Step({0.0f, 0.0f, false, true, true});
-    for (int i = 0; i < game::kParryHitstopTicks + 30 && world.EnemyStateName(0) != "Groggy"; ++i) {
+    for (int i = 0; i < world.Combat().parryHitstopTicks + 30 && world.EnemyStateName(0) != "Groggy"; ++i) {
         world.Step({});
     }
     if (world.EnemyStateName(0) != "Groggy") {
@@ -2558,7 +2558,7 @@ static bool TestGameBossCryptGuardian(std::string& reason) {
         world.Step({faceX, 0.0f});
         world.SetPlayerPosition(px, boss.y);
         world.Step({0.0f, 0.0f, true});
-        for (int w = 0; w < game::kPlayerAttackCooldownTicks + 2; ++w) {
+        for (int w = 0; w < world.Combat().attackCooldownTicks + 2; ++w) {
             world.Step({});
         }
     }
@@ -2596,7 +2596,7 @@ static bool TestGameBossCryptGuardian(std::string& reason) {
         world.Step({faceX, 0.0f});
         world.SetPlayerPosition(px, boss.y);
         world.Step({0.0f, 0.0f, true});
-        for (int w = 0; w < game::kPlayerAttackCooldownTicks + 2; ++w) {
+        for (int w = 0; w < world.Combat().attackCooldownTicks + 2; ++w) {
             world.Step({});
         }
     }
@@ -2889,7 +2889,7 @@ script Enemy {
     }
 
     // 쿨다운 후 두 번째 공격으로 적 처치(EnemyDie) + 스크립트의 DoorLock/EnemyShoot/BossPhase2/DoorUnlock 확인
-    for (int i = 0; i < game::kPlayerAttackCooldownTicks + 10; ++i) {
+    for (int i = 0; i < world.Combat().attackCooldownTicks + 10; ++i) {
         world.Step({});
     }
     std::vector<game::SfxId> scriptEvents = world.ConsumeSfxEvents();
@@ -2930,7 +2930,7 @@ script Enemy {
     }
 
     // 가드 유지 중 정면 투사체 -> ShieldGuard
-    for (int i = 0; i < game::kBaseParryWindowTicks + 2; ++i) {
+    for (int i = 0; i < world.Combat().baseParryWindowTicks + 2; ++i) {
         world.Step({0.0f, 0.0f, false, true, false});
     }
     world.SetPlayerPosition(10.0f, 5.5f);
@@ -2984,7 +2984,7 @@ static bool TestGamePlayerRoll(std::string& reason) {
         reason = "구르기 시작 직후 롤 상태 또는 무적 구간이 활성화되지 않았다";
         return false;
     }
-    for (int i = 1; i < game::kRollIFrameTicks; ++i) {
+    for (int i = 1; i < world.Combat().rollIFrameTicks; ++i) {
         // 구르기 중 공격·가드 입력은 무시되어야 한다
         world.Step({0.0f, 0.0f, true, true, true, false});
         if (world.PlayerState().attack.visualTicks > 0 || world.PlayerState().guard.active) {
@@ -2997,10 +2997,10 @@ static bool TestGamePlayerRoll(std::string& reason) {
         return false;
     }
     // 후반 4틱(후딜) 진행 -> 총 14틱 종료 후 쿨타임 40틱 부여
-    for (int i = game::kRollIFrameTicks; i < game::kRollDurationTicks; ++i) {
+    for (int i = world.Combat().rollIFrameTicks; i < world.Combat().rollDurationTicks; ++i) {
         world.Step({});
     }
-    if (world.PlayerState().IsRolling() || world.PlayerState().roll.cooldownTicks != game::kRollCooldownTicks) {
+    if (world.PlayerState().IsRolling() || world.PlayerState().roll.cooldownTicks != world.Combat().rollCooldownTicks) {
         reason = "구르기 종료 후 상태 또는 쿨타임이 맞지 않는다";
         return false;
     }
@@ -3014,7 +3014,7 @@ static bool TestGamePlayerRoll(std::string& reason) {
     world.SetPlayerPosition(6.0f, 5.5f);
     world.Step({1.0f, 0.0f});
     world.Step({0.0f, 0.0f, false, false, false, true});
-    for (int i = 1; i < game::kRollIFrameTicks; ++i) {
+    for (int i = 1; i < world.Combat().rollIFrameTicks; ++i) {
         world.Step({});
     }
     if (world.PlayerState().IsRollInvuln() || !world.PlayerState().IsRolling()) {
@@ -3033,7 +3033,7 @@ static bool TestGamePlayerRoll(std::string& reason) {
     world.Reset();
     world.SetPlayerPosition(6.0f, 5.5f);
     world.Step({0.0f, 0.0f, false, false, false, true});
-    for (int i = 1; i < game::kRollDurationTicks; ++i) {
+    for (int i = 1; i < world.Combat().rollDurationTicks; ++i) {
         world.Step({});
     }
     world.Step({0.0f, 0.0f, false, false, false, true});
@@ -3041,7 +3041,7 @@ static bool TestGamePlayerRoll(std::string& reason) {
         reason = "구르기 쿨타임 중 재구르기가 발동했다";
         return false;
     }
-    for (int i = 1; i < game::kRollCooldownTicks; ++i) {
+    for (int i = 1; i < world.Combat().rollCooldownTicks; ++i) {
         world.Step({});
     }
     world.Step({0.0f, 0.0f, false, false, false, true});
@@ -3063,7 +3063,7 @@ static bool TestGameGuardBreakAndCounter(std::string& reason) {
     world.Step({1.0f, 0.0f});  // East 바라보기
 
     // 1. 가드 스태미나 3 -> 2 -> 1 -> 0 브레이크(피해 1 + 36틱 경직) -> 경직 종료 후 3 회복
-    for (int i = 0; i < game::kBaseParryWindowTicks + 2; ++i) {
+    for (int i = 0; i < world.Combat().baseParryWindowTicks + 2; ++i) {
         world.Step({0.0f, 0.0f, false, true});
     }
     for (int hit = 0; hit < 2; ++hit) {
@@ -3072,7 +3072,7 @@ static bool TestGameGuardBreakAndCounter(std::string& reason) {
                                0.0f, 12.0f, 0.16f, 1, 20.0f, 120, -1, 0});
         world.Step({0.0f, 0.0f, false, true});
         world.Step({0.0f, 0.0f, false, true});
-        if (world.PlayerState().guard.stamina != game::kBaseGuardStamina - (hit + 1) ||
+        if (world.PlayerState().guard.stamina != world.Combat().playerGuardStamina - (hit + 1) ||
             world.PlayerState().hp != world.PlayerState().maxHp) {
             reason = "일반 가드 스태미나 차감이 어긋난다";
             return false;
@@ -3084,13 +3084,13 @@ static bool TestGameGuardBreakAndCounter(std::string& reason) {
                            12.0f, 0.16f, 1, 20.0f, 120, -1, 0});
     world.Step({0.0f, 0.0f, false, true});
     world.Step({0.0f, 0.0f, false, true});
-    if (world.PlayerState().guard.breakTicks != game::kGuardBreakStunTicks ||
-        world.PlayerState().hp != world.PlayerState().maxHp - game::kGuardBreakDamage ||
+    if (world.PlayerState().guard.breakTicks != world.Combat().guardBreakStunTicks ||
+        world.PlayerState().hp != world.PlayerState().maxHp - world.Combat().guardBreakDamage ||
         world.PlayerState().guard.active) {
         reason = "가드 브레이크 발동 조건 또는 피해·경직이 어긋난다";
         return false;
     }
-    for (int i = 0; i < game::kPlayerHurtHitstopTicks + game::kGuardBreakStunTicks; ++i) {
+    for (int i = 0; i < world.Combat().playerHurtHitstopTicks + world.Combat().guardBreakStunTicks; ++i) {
         world.Step({});
     }
     if (world.PlayerState().guard.breakTicks != 0 ||
@@ -3103,16 +3103,16 @@ static bool TestGameGuardBreakAndCounter(std::string& reason) {
     world.Reset();
     world.SetPlayerPosition(10.0f, 5.5f);
     world.Step({1.0f, 0.0f});
-    for (int i = 0; i < game::kBaseParryWindowTicks + 2; ++i) {
+    for (int i = 0; i < world.Combat().baseParryWindowTicks + 2; ++i) {
         world.Step({0.0f, 0.0f, false, true});
     }
     world.SpawnProjectile({game::ProjectileFaction::Enemy, game::ProjectileKind::Arrow, 10.6f, 5.5f, -1.0f, 0.0f,
                            12.0f, 0.16f, 1, 20.0f, 120, -1, 0});
     world.Step({0.0f, 0.0f, false, true});
-    for (int i = 0; i <= game::kGuardStaminaRegenDelayTicks; ++i) {
+    for (int i = 0; i <= world.Combat().guardStaminaRegenDelayTicks; ++i) {
         world.Step({});
     }
-    if (world.PlayerState().guard.stamina != game::kBaseGuardStamina) {
+    if (world.PlayerState().guard.stamina != world.Combat().playerGuardStamina) {
         reason = "120틱 비가드 대기 후 가드 스태미나가 회복되지 않았다";
         return false;
     }
@@ -3125,11 +3125,11 @@ static bool TestGameGuardBreakAndCounter(std::string& reason) {
     world.SpawnProjectile({game::ProjectileFaction::Enemy, game::ProjectileKind::Arrow, 10.6f, 5.5f, -1.0f, 0.0f,
                            12.0f, 0.16f, 1, 20.0f, 120, -1, 0});
     world.Step({0.0f, 0.0f, false, true, true});
-    if (world.PlayerState().parryCounterTicks != game::kParryCounterTicks) {
+    if (world.PlayerState().parryCounterTicks != world.Combat().parryCounterTicks) {
         reason = "패링 성공 후 카운터 버프가 부여되지 않았다";
         return false;
     }
-    for (int i = 0; i < game::kParryHitstopTicks; ++i) {
+    for (int i = 0; i < world.Combat().parryHitstopTicks; ++i) {
         world.Step({});
     }
     int enemyIdx = world.SpawnEnemy({"Enemy", 11.1f, 5.5f, 5, {}});
@@ -3139,7 +3139,7 @@ static bool TestGameGuardBreakAndCounter(std::string& reason) {
         return false;
     }
     if (world.EnemyState(static_cast<size_t>(enemyIdx)).hp >
-        5 - (world.PlayerState().damage + game::kParryCounterDamageBonus)) {
+        5 - (world.PlayerState().damage + world.Combat().parryCounterDamageBonus)) {
         reason = "카운터 근접 공격 추가 피해가 적용되지 않았다";
         return false;
     }
@@ -3405,7 +3405,7 @@ static bool TestGameCombatRewardsAndRelics(std::string& reason) {
     world.SpawnProjectile({game::ProjectileFaction::Enemy, game::ProjectileKind::Arrow, 10.6f, 5.5f, -1.0f, 0.0f,
                            12.0f, 0.16f, 1, 20.0f, 120, -1, 0});
     world.Step({0.0f, 0.0f, false, false, false, true});
-    if (world.PlayerState().parryCounterTicks != game::kParryCounterTicks) {
+    if (world.PlayerState().parryCounterTicks != world.Combat().parryCounterTicks) {
         reason = "ShadowCloak 구르기 저스트 회피 시 카운터 버프가 부여되지 않았다";
         return false;
     }
@@ -3772,7 +3772,7 @@ static bool TestGameRunLifecycle(std::string& reason) {
         return false;
     }
 
-    for (int i = 0; i < game::kPlayerHurtHitstopTicks + game::kKnockbackTicks; ++i) {
+    for (int i = 0; i < world.Combat().playerHurtHitstopTicks + world.Combat().knockbackTicks; ++i) {
         world.Step({});
     }
     const float deadX = world.PlayerState().x;
@@ -5713,6 +5713,7 @@ script S {
     bool RunGameDamageEventsAndRelicsTest(std::string& reason);
     bool RunGameRunFlowTest(std::string& reason);
     bool RunGameFastMoveTest(std::string& reason);
+    bool RunGameDataParsingTest(std::string& reason);
     if (RunGameFloorProgressionTest(gameReason)) {
         std::printf("PASS   Game/floor_progression\n");
         passed++;
@@ -5802,6 +5803,13 @@ script S {
         passed++;
     } else {
         std::printf("FAIL   Game/fast_move (%s)\n", gameReason.c_str());
+        failed++;
+    }
+    if (RunGameDataParsingTest(gameReason)) {
+        std::printf("PASS   Game/data_parsing\n");
+        passed++;
+    } else {
+        std::printf("FAIL   Game/data_parsing (%s)\n", gameReason.c_str());
         failed++;
     }
     std::printf("\n%d 통과, %d 실패\n", passed, failed);
@@ -6436,7 +6444,7 @@ bool RunGamePlayerScriptTest(std::string& reason) {
         reason = "Roll 상태 전이 실패: " + std::string(world.PlayerStateName());
         return false;
     }
-    for (int i = 1; i <= game::kRollDurationTicks; ++i) {
+    for (int i = 1; i <= world.Combat().rollDurationTicks; ++i) {
         world.Step({});
     }
     if (world.PlayerStateName() != "Idle" || world.PlayerState().IsRolling()) {
@@ -6735,6 +6743,64 @@ bool RunGameFastMoveTest(std::string& reason) {
     if (gap < -0.001f || gap > radius * 0.5f + 0.001f) {
         reason = "고속 이동이 벽 앞에서 멈췄다(남은 틈 " + std::to_string(gap) + ")";
         return false;
+    }
+    return true;
+}
+
+// 데이터 JSON 의 지수 표기·int 범위 검사, combat.json 의 defaultWeapon, weapons.json 오류 문구를 본다
+bool RunGameDataParsingTest(std::string& reason) {
+    game::World world;
+    std::string err;
+    const std::string otherWeapon = [&] {
+        for (const game::WeaponDef& w : world.Data().weapons) {
+            if (w.id != world.Combat().defaultWeapon) {
+                return w.id;
+            }
+        }
+        return std::string();
+    }();
+    if (otherWeapon.empty()) {
+        reason = "기본 무기 말고 다른 무기 정의가 없다";
+        return false;
+    }
+    const std::string combat =
+        "{\"player\":{\"speed\":2.5e0,\"radius\":3.5E-1,\"defaultWeapon\":\"" + otherWeapon + "\"}}";
+    std::array<game::GameDataUnit, 1> good = {{{"combat.json", combat}}};
+    if (!world.LoadDataUnits(good, err)) {
+        reason = "지수 표기 combat.json 로드 실패: " + err;
+        return false;
+    }
+    if (std::abs(world.Combat().playerSpeed - 2.5f) > 1e-6f || std::abs(world.Combat().playerRadius - 0.35f) > 1e-6f) {
+        reason = "지수 표기 실수 값이 어긋났다";
+        return false;
+    }
+    if (!world.LoadSource("script Enemy { initial state Idle {} } script Player { initial state Idle {} }", err)) {
+        reason = "LoadSource 실패: " + err;
+        return false;
+    }
+    world.NewRun(1);
+    if (world.PlayerState().equippedWeaponId != otherWeapon) {
+        reason = "combat.json defaultWeapon 이 새 런의 장착 무기에 반영되지 않았다";
+        return false;
+    }
+
+    struct BadCase {
+        const char* name;
+        const char* content;
+        const char* expectPrefix;
+    };
+    const BadCase bad[] = {
+        {"combat.json", "{\"player\":{\"maxHp\":99999999999}}", "JSON 정수가 int 범위"},
+        {"combat.json", "{\"player\":{\"speed\":1e}}", "JSON 지수 뒤"},
+        {"weapons.json", "[{\"id\":\"\",\"name\":\"x\",\"script\":\"y\"}]", "weapons.json:"},
+    };
+    for (const BadCase& c : bad) {
+        std::array<game::GameDataUnit, 1> units = {{{c.name, c.content}}};
+        std::string badErr;
+        if (world.LoadDataUnits(units, badErr) || badErr.rfind(c.expectPrefix, 0) != 0) {
+            reason = std::string("잘못된 데이터가 거부되지 않았거나 오류 문구가 다르다: ") + c.content + " -> " + badErr;
+            return false;
+        }
     }
     return true;
 }

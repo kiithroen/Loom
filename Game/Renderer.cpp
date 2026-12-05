@@ -1,7 +1,9 @@
 ﻿#include "Renderer.h"
 
 #include <algorithm>
+#include <cctype>
 #include <cmath>
+#include <string>
 #include <string_view>
 
 namespace game {
@@ -38,6 +40,20 @@ void DrawHeartIcon(const game::SpriteAtlas& atlas, int x, int y, bool filled) {
 }
 
 // 타일·방 인덱스로 만든 해시로 바닥 변형을 정한다. 프레임이 달라도 같은 칸은 늘 같은 변형이 나온다(0이 70%)
+// 적 정의 ID(CamelCase)를 보스 체력바 제목으로 바꾼다. "CryptGuardian" -> "CRYPT GUARDIAN"
+std::string BossTitle(std::string_view id) {
+    std::string out;
+    out.reserve(id.size() + 4);
+    for (size_t i = 0; i < id.size(); ++i) {
+        const unsigned char c = static_cast<unsigned char>(id[i]);
+        if (i > 0 && std::isupper(c) && !std::isupper(static_cast<unsigned char>(id[i - 1]))) {
+            out.push_back(' ');
+        }
+        out.push_back(static_cast<char>(std::toupper(c)));
+    }
+    return out;
+}
+
 int FloorVariant(int tx, int ty, int roomIndex) {
     uint32_t h = static_cast<uint32_t>(tx * 73856093) ^ static_cast<uint32_t>(ty * 19349663) ^
                  static_cast<uint32_t>(roomIndex * 83492791);
@@ -137,6 +153,20 @@ void DrawRoom(const game::SpriteAtlas& atlas, const game::DungeonRoom& room, con
     }
     const int64_t tick = world ? world->TickCount() : 0;
     const int bobOffset = ((tick / 20) % 2 == 0) ? 0 : -1;
+    if (world) {
+        // 스킬 받침대는 아틀라스에 스킬 아이콘이 없어 HUD 스킬 칸과 같은 S 표식을 받침대 위에 띄운다
+        for (const game::SkillPedestal& sp : world->SkillPedestals()) {
+            if (sp.roomIndex != room.index || sp.taken) {
+                continue;
+            }
+            const int spx = originX + sp.tx * kTileSize;
+            const int spy = originY + sp.ty * kTileSize;
+            atlas.DrawCell(14, 0, spx, spy);
+            DrawRectangle(spx + 3, spy - 4 + bobOffset, 10, 10, game::palette::kAbyss);
+            DrawRectangleLines(spx + 3, spy - 4 + bobOffset, 10, 10, game::palette::kGold);
+            DrawText("S", spx + 6, spy - 3 + bobOffset, 10, game::palette::kGold);
+        }
+    }
     for (const game::TileCoord& p : room.pedestals) {
         int px = originX + p.x * kTileSize;
         int py = originY + p.y * kTileSize;
@@ -170,13 +200,16 @@ void DrawRoom(const game::SpriteAtlas& atlas, const game::DungeonRoom& room, con
     }
 }
 
-void DrawPlayerSprite(const game::SpriteAtlas& atlas, int px, int py, const game::Player& player, int walkTicks) {
+// attackVisualTicks 는 전투 데이터의 기본 공격 연출 길이. 무기 그래픽의 진행도를 잰다
+void DrawPlayerSprite(const game::SpriteAtlas& atlas, int px, int py, const game::Player& player, int walkTicks,
+                      int attackVisualTicks) {
+    const float visualTotal = static_cast<float>(std::max(1, attackVisualTicks));
     auto [dx, dy] = game::DirectionDelta(player.facing);
     const float baseAngle = std::atan2(static_cast<float>(dy), static_cast<float>(dx));
 
     if (player.attack.visualTicks > 0 && player.equippedWeaponId == "Spear") {
         const float progress =
-            1.0f - static_cast<float>(player.attack.visualTicks) / static_cast<float>(game::kPlayerAttackVisualTicks);
+            1.0f - static_cast<float>(player.attack.visualTicks) / visualTotal;
         const float thrust = std::sin(progress * 3.14159265f);
         const float fdx = static_cast<float>(dx);
         const float fdy = static_cast<float>(dy);
@@ -193,7 +226,7 @@ void DrawPlayerSprite(const game::SpriteAtlas& atlas, int px, int py, const game
         DrawCircleLines(static_cast<int>(bowCenter.x), static_cast<int>(bowCenter.y), 5.0f, game::palette::kGold);
     } else if (player.attack.visualTicks > 0) {
         const float progress =
-            1.0f - static_cast<float>(player.attack.visualTicks) / static_cast<float>(game::kPlayerAttackVisualTicks);
+            1.0f - static_cast<float>(player.attack.visualTicks) / visualTotal;
         const float eased = 1.0f - (1.0f - progress) * (1.0f - progress);
         const float swingSign = (player.attack.serial % 2 == 0) ? 1.0f : -1.0f;
         const float startAngle = baseAngle - swingSign * 1.25f;
@@ -291,25 +324,9 @@ void DrawPlayerSprite(const game::SpriteAtlas& atlas, int px, int py, const game
             break;
     }
 
+    // 무기 그래픽은 위에서 한 번 그렸다. 여기서는 본체 포즈만 고른다(모든 무기가 공격 포즈를 쓴다)
     int frameOffset = 0;
-    if (player.attack.visualTicks > 0 && player.equippedWeaponId == "Spear") {
-        const float progress =
-            1.0f - static_cast<float>(player.attack.visualTicks) / static_cast<float>(game::kPlayerAttackVisualTicks);
-        const float thrust = std::sin(progress * 3.14159265f);
-        const float fdx = static_cast<float>(dx);
-        const float fdy = static_cast<float>(dy);
-        Vector2 base = {static_cast<float>(px) + fdx * 4.0f, static_cast<float>(py) + fdy * 4.0f};
-        Vector2 tip = {static_cast<float>(px) + fdx * (10.0f + thrust * 24.0f),
-                       static_cast<float>(py) + fdy * (10.0f + thrust * 24.0f)};
-        DrawLineEx(base, tip, 2.5f, game::palette::kWood);
-        Vector2 headStart = {tip.x - fdx * 6.0f, tip.y - fdy * 6.0f};
-        DrawLineEx(headStart, tip, 3.5f, game::palette::kWhite);
-    } else if (player.attack.visualTicks > 0 && player.equippedWeaponId == "Bow") {
-        const float fdx = static_cast<float>(dx);
-        const float fdy = static_cast<float>(dy);
-        Vector2 bowCenter = {static_cast<float>(px) + fdx * 9.0f, static_cast<float>(py) + fdy * 9.0f};
-        DrawCircleLines(static_cast<int>(bowCenter.x), static_cast<int>(bowCenter.y), 5.0f, game::palette::kGold);
-    } else if (player.attack.visualTicks > 0) {
+    if (player.attack.visualTicks > 0) {
         frameOffset = 2;
     } else if (player.guard.parryTicks > 0 || player.guard.active) {
         frameOffset = 3;
@@ -382,7 +399,11 @@ void DrawEnemySprite(const game::SpriteAtlas& atlas, const game::Enemy& enemy, c
     const bool moving = std::abs(enemy.move.chaseVx) > 1e-3f || std::abs(enemy.move.chaseVy) > 1e-3f || enemy.move.hasTarget;
     const bool stunned = enemy.stunTicks > 0 || state == "Stunned" || state == "Groggy" || state == "PillarGroggy";
 
-    if (enemy.isBoss) {
+    const game::EnemySpriteStyle style = def ? def->spriteStyle : game::EnemySpriteStyle::Generic;
+    // 2·3층 보스는 전용 행(14)의 스타일 분기에서 그리고, 그 밖의 보스는 지하묘지 수호자 행(5)으로 그린다
+    const bool deepBoss =
+        style == game::EnemySpriteStyle::MireHydra || style == game::EnemySpriteStyle::AbyssalLord;
+    if (enemy.isBoss && !deepBoss) {
         atlas.DrawCellScaled(14, 1, {static_cast<float>(px - 12), static_cast<float>(py + 4), 24.0f, 12.0f}, false,
                              Color{255, 255, 255, 120});
         int col = 0;
@@ -403,11 +424,15 @@ void DrawEnemySprite(const game::SpriteAtlas& atlas, const game::Enemy& enemy, c
         }
         atlas.DrawBoss(col, 5, px, py - 2, flipX, tint);
     } else {
-        atlas.DrawCell(14, 1, px - 8, py - 8, false, Color{255, 255, 255, 110});
+        if (deepBoss) {
+            atlas.DrawCellScaled(14, 1, {static_cast<float>(px - 12), static_cast<float>(py + 4), 24.0f, 12.0f}, false,
+                                 Color{255, 255, 255, 120});
+        } else {
+            atlas.DrawCell(14, 1, px - 8, py - 8, false, Color{255, 255, 255, 110});
+        }
 
         int row = def ? def->spriteRow : 2;
         int col = 0;
-        game::EnemySpriteStyle style = def ? def->spriteStyle : game::EnemySpriteStyle::Generic;
         if (style == game::EnemySpriteStyle::Slime) {
             if (!def) row = 2;
             if (enemy.dead) {
@@ -554,8 +579,8 @@ void DrawHud(const game::SpriteAtlas& atlas, const game::World& world, int width
     }
 
     std::string_view typeLabel = game::RoomTypeName(currentRoom.type);
-    DrawText(TextFormat("1F %.*s", static_cast<int>(typeLabel.size()), typeLabel.data()), 56, 5, 10,
-             game::palette::kBone);
+    DrawText(TextFormat("%dF %.*s", world.FloorNumber(), static_cast<int>(typeLabel.size()), typeLabel.data()), 56, 5,
+             10, game::palette::kBone);
 
     // 2. 중앙: 유물 슬롯 5칸
     const auto& relics = world.Relics();
@@ -717,8 +742,8 @@ void RenderWorld(const SpriteAtlas& atlas, const World& world, int width, int he
             int toOffY = kHudHeight + static_cast<int>(
                                           std::lround(static_cast<float>(dy) * (1.0f - t) * static_cast<float>(roomH))) - toCamY;
 
-            DrawRoom(atlas, fromRoom, nullptr, fromOffX, fromOffY);
-            DrawRoom(atlas, toRoom, nullptr, toOffX, toOffY);
+            DrawRoom(atlas, fromRoom, &world, fromOffX, fromOffY);
+            DrawRoom(atlas, toRoom, &world, toOffX, toOffY);
 
             float fromScreenX = tr.fromX * kTileSize - static_cast<float>(fromCamX);
             float fromScreenY = tr.fromY * kTileSize - static_cast<float>(fromCamY);
@@ -728,7 +753,7 @@ void RenderWorld(const SpriteAtlas& atlas, const World& world, int width, int he
             float curScreenY = (fromScreenY - static_cast<float>(dy * roomH)) * (1.0f - t) + toScreenY * t;
             int px = static_cast<int>(std::lround(curScreenX));
             int py = kHudHeight + static_cast<int>(std::lround(curScreenY));
-            DrawPlayerSprite(atlas, px, py, player, state.playerWalkTicks);
+            DrawPlayerSprite(atlas, px, py, player, state.playerWalkTicks, world.Combat().attackVisualTicks);
         } else {
             auto [camX, camY] = ComputeCameraOffset(world.CurrentRoom(), player.x, player.y);
             const int originX = -camX;
@@ -736,7 +761,7 @@ void RenderWorld(const SpriteAtlas& atlas, const World& world, int width, int he
             DrawRoom(atlas, world.CurrentRoom(), &world, originX, originY);
             int px = originX + static_cast<int>(std::lround(player.x * kTileSize));
             int py = originY + static_cast<int>(std::lround(player.y * kTileSize));
-            DrawPlayerSprite(atlas, px, py, player, state.playerWalkTicks);
+            DrawPlayerSprite(atlas, px, py, player, state.playerWalkTicks, world.Combat().attackVisualTicks);
 
             const auto& enemies = world.Enemies();
             for (size_t i = 0; i < enemies.size(); ++i) {
@@ -812,7 +837,7 @@ void RenderWorld(const SpriteAtlas& atlas, const World& world, int width, int he
                 const int barH = 5;
                 const int barX = (width - barW) / 2;
                 const int barY = kHudHeight + 12;
-                DrawText("CRYPT GUARDIAN", barX, kHudHeight + 2, 10, Color{230, 210, 240, 255});
+                DrawText(BossTitle(enemy.defId).c_str(), barX, kHudHeight + 2, 10, Color{230, 210, 240, 255});
                 DrawRectangle(barX, barY, barW, barH, Color{34, 14, 24, 220});
                 if (enemy.maxHp > 0 && enemy.hp > 0) {
                     int fillW = (barW * enemy.hp) / enemy.maxHp;
@@ -828,7 +853,9 @@ void RenderWorld(const SpriteAtlas& atlas, const World& world, int width, int he
         // 사망/클리어 오버레이
         if (world.State() != game::RunState::Playing) {
             const bool victory = world.State() == game::RunState::Victory;
-            const char* title = victory ? "FLOOR 1 CLEARED!" : "YOU DIED";
+            const char* title = !victory                                  ? "YOU DIED"
+                                : world.FloorNumber() >= game::kMaxFloors ? "DUNGEON CLEARED!"
+                                                                          : TextFormat("FLOOR %d CLEARED!", world.FloorNumber());
             const char* sub = TextFormat("SEED #%llu  A/R: NEW RUN", static_cast<unsigned long long>(world.Seed()));
             const int boxW = 196;
             const int boxH = 44;
@@ -862,10 +889,12 @@ void RenderWorld(const SpriteAtlas& atlas, const World& world, int width, int he
         }
 
         if (state.debugHud) {
+            // 방 그리기와 같은 카메라 오프셋을 빼야 대형 방에서 라벨이 액터 위에 붙는다
+            auto [dbgCamX, dbgCamY] = ComputeCameraOffset(world.CurrentRoom(), player.x, player.y);
             std::string_view pst = world.PlayerStateName();
             if (!pst.empty() && pst != "-") {
-                int px = static_cast<int>(std::lround(player.x * kTileSize));
-                int py = kHudHeight + static_cast<int>(std::lround(player.y * kTileSize)) -
+                int px = static_cast<int>(std::lround(player.x * kTileSize)) - dbgCamX;
+                int py = kHudHeight + static_cast<int>(std::lround(player.y * kTileSize)) - dbgCamY -
                          static_cast<int>(player.radius * kTileSize) - 16;
                 std::string pLabel(pst);
                 int ptw = MeasureText(pLabel.c_str(), 10);
@@ -899,8 +928,8 @@ void RenderWorld(const SpriteAtlas& atlas, const World& world, int width, int he
                             break;
                         }
                     }
-                    int ex = static_cast<int>(std::lround(e.x * kTileSize));
-                    int ey = kHudHeight + static_cast<int>(std::lround(e.y * kTileSize)) -
+                    int ex = static_cast<int>(std::lround(e.x * kTileSize)) - dbgCamX;
+                    int ey = kHudHeight + static_cast<int>(std::lround(e.y * kTileSize)) - dbgCamY -
                              static_cast<int>(e.radius * kTileSize) - 16;
                     int tw = MeasureText(label.c_str(), 10);
                     int tx = std::clamp(ex - tw / 2, 2, width - tw - 2);

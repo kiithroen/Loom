@@ -25,60 +25,18 @@ inline constexpr int kRoomSlideTicks = 20;
 inline constexpr size_t kMaxRelicSlots = 6;
 inline constexpr int kMaxFloors = 3;
 
-inline constexpr int kPlayerAttackCooldownTicks = 24;
-inline constexpr int kPlayerAttackVisualTicks = 10;
+// 전투 밸런스 수치는 GameData::combat(Data/combat.json)이 단일 원본이다. 여기에는 데이터로 빼지 않은 연출·입력 상수만 둔다
 inline constexpr int kInputBufferTicks = 8;
 inline constexpr int kAttackLungeTicks = 4;
 inline constexpr float kAttackLungeSpeed = 6.5f;
-inline constexpr float kPlayerAttackArcCos = 0.38268343f;  // 전방 135도 부채꼴(cos 67.5도)
 inline constexpr float kPlayerAttackHalfWidth = 0.9f;
 inline constexpr float kPlayerAttackForwardOffset = 0.45f;
-inline constexpr float kPlayerBeamSpeed = 9.5f;
-inline constexpr float kPlayerBeamMaxDistance = 6.5f;
-inline constexpr float kPlayerBeamRadius = 0.48f;
-
-inline constexpr float kGuardMoveSpeedScale = 0.5f;
-inline constexpr float kShieldFrontDotMin = 0.15f;
-inline constexpr int kBaseParryWindowTicks = 10;
-inline constexpr int kMinParryWindowTicks = 2;
-inline constexpr int kParryDecayStepTicks = 3;
-inline constexpr int kParryRecoveryTicks = 45;
-
-inline constexpr int kRollDurationTicks = 14;
-inline constexpr int kRollIFrameTicks = 10;
-inline constexpr float kRollSpeedScale = 2.2f;
-inline constexpr float kRollRecoverySpeedScale = 0.5f;
-inline constexpr int kRollCooldownTicks = 40;
-
-inline constexpr int kBaseGuardStamina = 3;
-inline constexpr int kGuardStaminaRegenDelayTicks = 120;
-inline constexpr int kGuardBreakStunTicks = 36;
-inline constexpr int kGuardBreakDamage = 1;
-
-inline constexpr int kParryCounterTicks = 120;
-inline constexpr int kParryCounterDamageBonus = 1;
-inline constexpr float kParryCounterBeamRangeScale = 1.5f;
 
 inline constexpr int kHurtFlashTicks = 8;
 inline constexpr int kGuardFlashTicks = 8;
 inline constexpr int kParryFlashTicks = 12;
 inline constexpr int kPlayerInvulnTicks = 24;
 inline constexpr int kEnemyAttackFlashTicks = 10;
-
-inline constexpr int kSwordHitstopTicks = 3;
-inline constexpr int kParryHitstopTicks = 6;
-inline constexpr int kPlayerHurtHitstopTicks = 3;
-
-inline constexpr int kKnockbackTicks = 10;
-inline constexpr float kKnockbackDecay = 0.80f;
-inline constexpr float kSwordKnockbackSpeed = 11.0f;
-inline constexpr float kGuardKnockbackSpeed = 8.0f;
-inline constexpr float kHurtKnockbackSpeed = 9.0f;
-inline constexpr float kParryEnemyKnockbackSpeed = 13.0f;
-inline constexpr int kParryStunTicks = 48;
-
-inline constexpr float kReflectedProjectileSpeedScale = 1.4f;
-inline constexpr int kReflectedProjectileDamageBonus = 1;
 
 inline constexpr float kRelicPickupRange = 1.35f;
 inline constexpr float kSwiftBootsSpeedScale = 1.15f;
@@ -114,9 +72,10 @@ enum class SfxId : uint8_t {
     PillarCrash,
 };
 
-constexpr int ParryWindowForDecay(int decayCount) {
-    int reduced = kBaseParryWindowTicks - (decayCount > 0 ? decayCount : 0) * kParryDecayStepTicks;
-    return reduced > kMinParryWindowTicks ? reduced : kMinParryWindowTicks;
+// 연속 가드 입력 횟수(decayCount)만큼 줄어든 패링 창 길이. 하한은 minParryWindowTicks
+constexpr int ParryWindowForDecay(int decayCount, const CombatConfig& combat) {
+    int reduced = combat.baseParryWindowTicks - (decayCount > 0 ? decayCount : 0) * combat.parryDecayStepTicks;
+    return reduced > combat.minParryWindowTicks ? reduced : combat.minParryWindowTicks;
 }
 
 struct Input {
@@ -165,8 +124,8 @@ struct GuardState {
     int parryDecayCount = 0;
     int parryRecoveryTicks = 0;
     int parryWindowBonusTicks = 0;
-    int stamina = kBaseGuardStamina;
-    int maxStamina = kBaseGuardStamina;
+    int stamina = 0;  // 플레이어는 Reset 에서 전투 데이터로 채운다
+    int maxStamina = 0;
     int staminaRegenTicks = 0;
     int breakTicks = 0;
 };
@@ -174,8 +133,8 @@ struct GuardState {
 struct RollState {
     int ticks = 0;
     int cooldownTicks = 0;
-    int durationTicks = kRollDurationTicks;
-    int iFrameTicks = kRollIFrameTicks;
+    int durationTicks = 0;  // 플레이어는 Reset 에서 전투 데이터로 채운다
+    int iFrameTicks = 0;
     float dirX = 0.0f;
     float dirY = 0.0f;
     bool dodgeTriggered = false;

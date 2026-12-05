@@ -6,7 +6,8 @@
     "attackDamage": 1,
     "attackRange": 1.6,
     "guardStamina": 3,
-    "defaultSkill": "WhirlwindSlash"
+    "defaultSkill": "WhirlwindSlash",
+    "defaultWeapon": "Sword"
   },
   "attack": {
     "cooldownTicks": 24,

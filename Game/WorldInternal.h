@@ -25,13 +25,13 @@ inline Direction SnapFacing(float mx, float my) {
 }
 
 inline void SetKnockback(float& outVx, float& outVy, int& outTicks, float dirX, float dirY, float fallbackX,
-                         float fallbackY, float speed) {
+                         float fallbackY, float speed, int ticks) {
     float len = std::sqrt(dirX * dirX + dirY * dirY);
     float nx = len > 1e-4f ? dirX / len : fallbackX;
     float ny = len > 1e-4f ? dirY / len : fallbackY;
     outVx = nx * speed;
     outVy = ny * speed;
-    outTicks = kKnockbackTicks;
+    outTicks = ticks;
 }
 
 }  // namespace game::detail

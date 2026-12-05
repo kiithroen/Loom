@@ -981,9 +981,9 @@ void World::RegisterHost() {
     });
     host.Bind("PlayerBeginAttack", [this](int64_t cooldownTicks, int64_t visualTicks) {
         player_.attack.cooldownTicks =
-            cooldownTicks > 0 ? static_cast<int>(cooldownTicks) : kPlayerAttackCooldownTicks;
+            cooldownTicks > 0 ? static_cast<int>(cooldownTicks) : data_.combat.attackCooldownTicks;
         player_.attack.visualTicks =
-            visualTicks > 0 ? static_cast<int>(visualTicks) : kPlayerAttackVisualTicks;
+            visualTicks > 0 ? static_cast<int>(visualTicks) : data_.combat.attackVisualTicks;
         player_.attack.serial++;
         EmitSfx(SfxId::SwordSwing);
         NotifyRelics("PlayerAttack");
@@ -1006,9 +1006,10 @@ void World::RegisterHost() {
         }
         actor->attack.visualTicks = 0;
         actor->attack.lungeTicks = 0;
-        actor->guard.parryTicks = ParryWindowForDecay(actor->guard.parryDecayCount) + actor->guard.parryWindowBonusTicks;
+        actor->guard.parryTicks =
+            ParryWindowForDecay(actor->guard.parryDecayCount, data_.combat) + actor->guard.parryWindowBonusTicks;
         actor->guard.parryDecayCount = std::min(actor->guard.parryDecayCount + 1, kMaxParryDecayCount);
-        actor->guard.parryRecoveryTicks = kParryRecoveryTicks;
+        actor->guard.parryRecoveryTicks = data_.combat.parryRecoveryTicks;
         actor->guard.active = true;
         actor->guard.justStarted = true;
     });
@@ -1027,7 +1028,7 @@ void World::RegisterHost() {
         }
         if (actor->guard.active) {
             if (actor->guard.stamina < actor->guard.maxStamina) {
-                actor->guard.staminaRegenTicks = kGuardStaminaRegenDelayTicks;
+                actor->guard.staminaRegenTicks = data_.combat.guardStaminaRegenDelayTicks;
             }
         } else if (actor->guard.breakTicks == 0 && actor->guard.stamina < actor->guard.maxStamina) {
             if (actor->guard.staminaRegenTicks > 0) {
@@ -1036,7 +1037,7 @@ void World::RegisterHost() {
             if (actor->guard.staminaRegenTicks == 0) {
                 actor->guard.stamina++;
                 if (actor->guard.stamina < actor->guard.maxStamina) {
-                    actor->guard.staminaRegenTicks = kGuardStaminaRegenDelayTicks;
+                    actor->guard.staminaRegenTicks = data_.combat.guardStaminaRegenDelayTicks;
                 }
             }
         }

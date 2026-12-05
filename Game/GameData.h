@@ -104,9 +104,9 @@ struct CombatConfig {
     int attackCooldownTicks = 24;
     int attackVisualTicks = 10;
     float attackArcCos = 0.38268343f;
-    float beamSpeed = 9.5f;
-    float beamMaxDistance = 6.5f;
-    float beamRadius = 0.48f;
+    float beamSpeed = 11.5f;
+    float beamMaxDistance = 4.5f;
+    float beamRadius = 0.22f;
 
     // guard
     float guardMoveSpeedScale = 0.5f;

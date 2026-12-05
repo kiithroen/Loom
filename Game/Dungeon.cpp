@@ -469,10 +469,13 @@ bool RoomTemplateSet::LoadDirectory(const std::filesystem::path& dir, std::strin
         return false;
     }
 
+    // 순회·파일 검사 오류를 예외 대신 error_code 로 받는다
     std::vector<std::filesystem::path> paths;
-    for (const auto& entry : std::filesystem::directory_iterator(dir, ec)) {
-        if (entry.is_regular_file() && entry.path().extension() == ".txt") {
-            paths.push_back(entry.path());
+    std::filesystem::directory_iterator it(dir, ec);
+    for (; !ec && it != std::filesystem::directory_iterator(); it.increment(ec)) {
+        std::error_code fileEc;
+        if (it->is_regular_file(fileEc) && it->path().extension() == ".txt") {
+            paths.push_back(it->path());
         }
     }
     if (ec) {
@@ -739,6 +742,25 @@ DungeonFloor GenerateDungeonFloor(uint64_t seed, const RoomTemplateSet& template
     ComputeDepths(floor.rooms, 0);
     UpdateBounds(floor);
 
+    // 분기를 붙일 자리가 없어 막다른 방이 모자라면 시작 방(과 exclude)을 뺀 방 가운데 가장 깊은 방들로 넓혀 고른다
+    auto deepestRooms = [&](int exclude) {
+        std::vector<int> out;
+        int bestDepth = -1;
+        for (const DungeonRoom& r : floor.rooms) {
+            if (r.index == 0 || r.index == exclude) {
+                continue;
+            }
+            if (r.depth > bestDepth) {
+                bestDepth = r.depth;
+                out.clear();
+                out.push_back(r.index);
+            } else if (r.depth == bestDepth) {
+                out.push_back(r.index);
+            }
+        }
+        return out;
+    };
+
     // 가장 먼 막다른 방 -> 보스 방
     int maxDepth = -1;
     std::vector<int> bossCandidates;
@@ -754,7 +776,10 @@ DungeonFloor GenerateDungeonFloor(uint64_t seed, const RoomTemplateSet& template
             bossCandidates.push_back(r.index);
         }
     }
-    floor.bossRoom = bossCandidates[rng.NextIndex(bossCandidates.size())];
+    if (bossCandidates.empty()) {
+        bossCandidates = deepestRooms(-1);
+    }
+    floor.bossRoom = bossCandidates.empty() ? -1 : bossCandidates[rng.NextIndex(bossCandidates.size())];
 
     // 보스 방과 시작 방을 제외한 막다른 방 -> 보물 방
     std::vector<int> deepLeaves;
@@ -768,8 +793,11 @@ DungeonFloor GenerateDungeonFloor(uint64_t seed, const RoomTemplateSet& template
             deepLeaves.push_back(r.index);
         }
     }
-    const std::vector<int>& treasurePool = deepLeaves.empty() ? allLeaves : deepLeaves;
-    floor.treasureRoom = treasurePool[rng.NextIndex(treasurePool.size())];
+    std::vector<int> treasurePool = deepLeaves.empty() ? allLeaves : deepLeaves;
+    if (treasurePool.empty()) {
+        treasurePool = deepestRooms(floor.bossRoom);
+    }
+    floor.treasureRoom = treasurePool.empty() ? -1 : treasurePool[rng.NextIndex(treasurePool.size())];
 
     floor.startRoom = 0;
     for (DungeonRoom& r : floor.rooms) {

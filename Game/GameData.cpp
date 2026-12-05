@@ -2,6 +2,8 @@
 
 #include <algorithm>
 #include <cctype>
+#include <cerrno>
+#include <climits>
 #include <cmath>
 #include <cstdlib>
 #include <fstream>
@@ -135,9 +137,14 @@ public:
         }
         std::string numStr(src_.substr(start, pos_ - start));
         char* endPtr = nullptr;
-        long val = std::strtol(numStr.c_str(), &endPtr, 10);
+        errno = 0;
+        long long val = std::strtoll(numStr.c_str(), &endPtr, 10);
         if (endPtr != numStr.c_str() + numStr.size()) {
             error = "JSON 정수 파싱 실패 (위치 " + std::to_string(start) + ")";
+            return false;
+        }
+        if (errno == ERANGE || val < INT_MIN || val > INT_MAX) {
+            error = "JSON 정수가 int 범위를 넘는다 (위치 " + std::to_string(start) + ")";
             return false;
         }
         out = static_cast<int>(val);
@@ -161,6 +168,19 @@ public:
             pos_++;
             if (pos_ >= src_.size() || !std::isdigit(static_cast<unsigned char>(src_[pos_]))) {
                 error = "JSON 소수점 뒤 숫자가 필요하다 (위치 " + std::to_string(start) + ")";
+                return false;
+            }
+            while (pos_ < src_.size() && std::isdigit(static_cast<unsigned char>(src_[pos_]))) {
+                pos_++;
+            }
+        }
+        if (pos_ < src_.size() && (src_[pos_] == 'e' || src_[pos_] == 'E')) {
+            pos_++;
+            if (pos_ < src_.size() && (src_[pos_] == '+' || src_[pos_] == '-')) {
+                pos_++;
+            }
+            if (pos_ >= src_.size() || !std::isdigit(static_cast<unsigned char>(src_[pos_]))) {
+                error = "JSON 지수 뒤 숫자가 필요하다 (위치 " + std::to_string(start) + ")";
                 return false;
             }
             while (pos_ < src_.size() && std::isdigit(static_cast<unsigned char>(src_[pos_]))) {
@@ -584,7 +604,10 @@ bool ParseRelicsJson(std::string_view json, std::vector<RelicDef>& out, std::str
     return true;
 }
 
-bool ParseSkillsJson(std::string_view json, std::vector<SkillDef>& out, std::string& error) {
+// skills.json 과 같은 스키마(weapons.json)도 읽는다. fileName 은 오류 문구 앞에 붙는다
+bool ParseSkillsJson(std::string_view json, std::vector<SkillDef>& out, std::string& error,
+                     std::string_view fileName = "skills.json") {
+    const std::string prefix = std::string(fileName) + ": ";
     JsonParser p(json);
     if (!p.Consume('[', error)) return false;
     std::vector<SkillDef> parsed;
@@ -625,15 +648,15 @@ bool ParseSkillsJson(std::string_view json, std::vector<SkillDef>& out, std::str
             }
             if (!p.Consume('}', error)) return false;
             if (!hasId || !hasName || !hasScript) {
-                error = "skills.json: id, name, script 는 필수다";
+                error = prefix + "id, name, script 는 필수다";
                 return false;
             }
             if (def.cooldownTicks < 0) {
-                error = "skills.json: cooldownTicks 는 0 이상이어야 한다 (" + def.id + ")";
+                error = prefix + "cooldownTicks 는 0 이상이어야 한다 (" + def.id + ")";
                 return false;
             }
             if (!seenIds.insert(def.id).second) {
-                error = "skills.json: 중복된 스킬 id: " + def.id;
+                error = prefix + "중복된 id: " + def.id;
                 return false;
             }
             parsed.push_back(std::move(def));
@@ -647,7 +670,7 @@ bool ParseSkillsJson(std::string_view json, std::vector<SkillDef>& out, std::str
     }
     if (!p.Consume(']', error)) return false;
     if (!p.AtEnd()) {
-        error = "skills.json: 배열 뒤에 불필요한 문자가 있다";
+        error = prefix + "배열 뒤에 불필요한 문자가 있다";
         return false;
     }
     out = std::move(parsed);
@@ -690,6 +713,7 @@ bool ParseCombatJson(std::string_view json, CombatConfig& out, std::string& erro
                         if (k == "attackRange") return p.ParseFloat(cfg.playerAttackRange, error);
                         if (k == "guardStamina") return p.ParseInt(cfg.playerGuardStamina, error);
                         if (k == "defaultSkill") return p.ParseString(cfg.defaultSkill, error);
+                        if (k == "defaultWeapon") return p.ParseString(cfg.defaultWeapon, error);
                         return p.SkipValue(error);
                     })) {
                     return false;
@@ -878,10 +902,13 @@ bool GameData::LoadDirectory(const std::filesystem::path& dir, std::string& erro
         error = "데이터 디렉터리를 열 수 없다: " + dir.string();
         return false;
     }
+    // 순회·파일 검사 오류를 예외 대신 error_code 로 받는다
     std::vector<std::filesystem::path> paths;
-    for (const auto& entry : std::filesystem::directory_iterator(dir, ec)) {
-        if (entry.is_regular_file() && entry.path().extension() == ".json") {
-            paths.push_back(entry.path());
+    std::filesystem::directory_iterator it(dir, ec);
+    for (; !ec && it != std::filesystem::directory_iterator(); it.increment(ec)) {
+        std::error_code fileEc;
+        if (it->is_regular_file(fileEc) && it->path().extension() == ".json") {
+            paths.push_back(it->path());
         }
     }
     if (ec) {
@@ -933,7 +960,7 @@ bool GameData::LoadUnits(std::span<const GameDataUnit> units, std::string& error
             }
         } else if (u.name == "weapons.json") {
             std::vector<SkillDef> parsedWeapons;
-            if (!ParseSkillsJson(u.content, parsedWeapons, error)) {
+            if (!ParseSkillsJson(u.content, parsedWeapons, error, "weapons.json")) {
                 return false;
             }
             weapons.clear();
