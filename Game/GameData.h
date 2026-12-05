@@ -97,7 +97,7 @@ struct CombatConfig {
     int playerAttackDamage = 1;
     float playerAttackRange = 1.6f;
     int playerGuardStamina = 3;
-    std::string defaultSkill = "WhirlwindSlash";
+    std::string defaultSkill = "DashStrike";
     std::string defaultWeapon = "Sword";
 
     // attack

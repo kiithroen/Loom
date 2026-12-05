@@ -6,7 +6,7 @@
     "attackDamage": 1,
     "attackRange": 1.6,
     "guardStamina": 3,
-    "defaultSkill": "WhirlwindSlash",
+    "defaultSkill": "DashStrike",
     "defaultWeapon": "Sword"
   },
   "attack": {
