@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <cmath>
 
+#include "Tuning.h"
 #include "raylib.h"
 
 namespace sideview {
@@ -22,7 +23,14 @@ constexpr Color kShutterLine{120, 104, 52, 255};
 constexpr Color kPlayer{84, 196, 255, 255};
 constexpr Color kPlayerDash{196, 240, 255, 255};
 constexpr Color kMob{236, 128, 64, 255};
+constexpr Color kMobFlash{255, 255, 255, 255};
 constexpr Color kEye{250, 250, 250, 255};
+constexpr Color kShot{255, 228, 96, 255};
+constexpr Color kChargedShot{120, 255, 200, 255};
+constexpr Color kChargedCore{236, 255, 248, 255};
+constexpr Color kCharging{255, 228, 96, 255};
+constexpr Color kCharged{120, 255, 200, 255};
+constexpr Color kExplosion{255, 196, 96, 255};
 constexpr Color kError{255, 96, 96, 255};
 
 // 몸통 사각형과 바라보는 쪽 위에 눈 한 점을 그린다. 카메라 좌표는 정수로 내려 도트가 흔들리지 않게 한다
@@ -34,6 +42,47 @@ void DrawBody(const Body& body, int camX, Color color) {
     DrawRectangle(x, y, w, h, color);
     const int eyeX = body.facing > 0 ? x + w - 4 : x + 2;
     DrawRectangle(eyeX, y + 3, 2, 3, kEye);
+}
+
+// 충전 중이면 몸통 둘레에 깜박이는 테를 두른다. 다 모으면 색이 바뀌고 더 빨리 깜박인다
+void DrawCharge(const Player& player, int camX, int64_t tick) {
+    if (player.charge <= 0) {
+        return;
+    }
+    const int period = player.charge >= 2 ? 4 : 8;
+    if (tick % period >= period / 2) {
+        return;
+    }
+    const Body& b = player.body;
+    const int x = static_cast<int>(std::floor(b.x)) - camX - 1;
+    const int y = static_cast<int>(std::floor(b.y)) + kHudHeight - 1;
+    DrawRectangleLines(x, y, static_cast<int>(b.w) + 2, static_cast<int>(b.h) + 2, player.charge >= 2 ? kCharged : kCharging);
+}
+
+void DrawShot(const Shot& shot, int camX) {
+    const int x = static_cast<int>(std::floor(shot.x)) - camX;
+    const int y = static_cast<int>(std::floor(shot.y)) + kHudHeight;
+    const int w = static_cast<int>(shot.w);
+    const int h = static_cast<int>(shot.h);
+    if (!shot.charged) {
+        DrawRectangle(x, y, w, h, kShot);
+        return;
+    }
+    DrawRectangle(x, y, w, h, kChargedShot);
+    DrawRectangle(x + 2, y + 2, w - 4, h - 4, kChargedCore);
+}
+
+// 폭발은 남은 틱에 따라 퍼지며 옅어지는 고리다. 앞 절반에는 가운데에 불덩이를 함께 그린다
+void DrawExplosion(const Explosion& e, int camX, int totalTicks) {
+    const float age = 1.0f - static_cast<float>(e.ticks) / static_cast<float>(std::max(1, totalTicks));
+    const int cx = static_cast<int>(std::lround(e.x)) - camX;
+    const int cy = static_cast<int>(std::lround(e.y)) + kHudHeight;
+    const float radius = 3.0f + age * 9.0f;
+    const Color color = Fade(kExplosion, 1.0f - age * 0.7f);
+    if (age < 0.5f) {
+        DrawCircle(cx, cy, radius * 0.6f, color);
+    }
+    DrawCircleLines(cx, cy, radius, color);
 }
 
 // 셔터 문. 양옆 기둥은 늘 그리고, 셔터는 열린 만큼 위로 말려 올라가 아래부터 비운다
@@ -93,11 +142,18 @@ void RenderWorld(const World& world, const RenderOverlay& overlay) {
     }
     DrawRoom(world, world.CurrentRoomIndex(), camX);
     for (const Mob& mob : world.Mobs()) {
-        DrawBody(mob.body, camX, kMob);
+        DrawBody(mob.body, camX, mob.flashTicks > 0 ? kMobFlash : kMob);
     }
     // 대시 중이거나 대시 점프로 나는 동안은 밝게 그린다
     const Player& player = world.PlayerState();
     DrawBody(player.body, camX, player.dashTicks > 0 || player.dashJump ? kPlayerDash : kPlayer);
+    DrawCharge(player, camX, world.TickCount());
+    for (const Shot& shot : world.Shots()) {
+        DrawShot(shot, camX);
+    }
+    for (const Explosion& e : world.Explosions()) {
+        DrawExplosion(e, camX, kTuning.explosionTicks);
+    }
 
     DrawRectangle(0, 0, kVirtualWidth, kHudHeight, kHudBack);
     DrawText(room.name.c_str(), 6, 6, 10, kHudText);

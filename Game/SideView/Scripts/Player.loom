@@ -1,9 +1,15 @@
-// 플레이어 상태 머신. 좌우 속도는 호스트가 입력·대시·벽점프 밀림으로 정하고, 스크립트는 점프·대시·벽 미끄럼의 시작과 끝, 상태 전환을 정한다
+// 플레이어 상태 머신. 좌우 속도는 호스트가 입력·대시·벽점프 밀림으로 정하고, 스크립트는 점프·대시·벽 미끄럼의 시작과 끝, 샷, 상태 전환을 정한다
 script Player
 {
     // 착지·벽에 붙기 직전에 누른 점프를 몇 틱 동안 기억했다가 땅에 닿거나 벽에 붙으면 뛴다
     const int JUMP_BUFFER = 6;
     int _jumpBuffer = 0;
+
+    // 샷 키를 누르면 바로 일반 샷을 쏘고 누르고 있는 틱을 센다. CHARGE_START 부터 모으는 중, CHARGE_FULL 부터 다 모은 것이고,
+    // 다 모은 채 떼면 차지샷이 나간다. 어느 상태에서나 쏘고 모은다
+    const int CHARGE_START = 0.25s;
+    const int CHARGE_FULL = 1.0s;
+    int _shotHeld = -1;  // 샷 키를 누르고 있는 틱. 떼고 있으면 -1
 
     on JumpPressed
     {
@@ -16,11 +22,39 @@ script Player
         CutJump();
     }
 
+    on ShotPressed
+    {
+        Fire(false);
+        _shotHeld = 0;
+    }
+
+    on ShotReleased
+    {
+        if (_shotHeld >= CHARGE_FULL)
+        {
+            Fire(true);
+        }
+        _shotHeld = -1;
+        SetCharge(0);
+    }
+
     update
     {
         if (_jumpBuffer > 0)
         {
             _jumpBuffer--;
+        }
+        if (_shotHeld >= 0)
+        {
+            _shotHeld++;
+            if (_shotHeld >= CHARGE_FULL)
+            {
+                SetCharge(2);
+            }
+            else if (_shotHeld >= CHARGE_START)
+            {
+                SetCharge(1);
+            }
         }
     }
 

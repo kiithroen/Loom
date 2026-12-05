@@ -99,6 +99,8 @@ int main(int argc, char** argv) {
         in.jumpHeld = input.IsDown(framework::Button::Action);
         in.downHeld = input.moveY > 0.5f;
         in.dashPressed = input.IsPressed(framework::Button::Roll);
+        in.shotPressed = input.IsPressed(framework::Button::Secondary);
+        in.shotHeld = input.IsDown(framework::Button::Secondary);
         world.Step(in);
     };
     hooks.onRender = [&](int, int) { sideview::RenderWorld(world, overlay); };

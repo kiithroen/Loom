@@ -1,4 +1,4 @@
-// 횡스크롤 샘플 화면 확인용 캡처 도구(데스크톱 전용). 숨긴 창에서 시작 방을 오른쪽으로 달리며(막히면 점프·벽점프, 정해진 틱에 대시)
+// 횡스크롤 샘플 화면 확인용 캡처 도구(데스크톱 전용). 숨긴 창에서 시작 방을 오른쪽으로 달리며(막히면 점프·벽점프, 정해진 틱에 대시, 틈틈이 샷과 차지샷)
 // 정해진 틱의 화면을 한 장의 PNG 시트로 모은다. 사용: loom_sideview_capture <출력.png>
 #include <array>
 #include <cstdio>
@@ -15,9 +15,13 @@ namespace {
 
 constexpr int kSheetColumns = 3;
 constexpr int kFrameScale = 2;
-constexpr std::array<int, 9> kCaptureTicks{1, 300, 444, 610, 633, 645, 660, 690, 760};
+constexpr std::array<int, 12> kCaptureTicks{1, 300, 433, 476, 500, 510, 523, 610, 633, 660, 690, 760};
 // 이 틱에 대시를 누른다(땅에 있을 때만 나간다)
 constexpr std::array<int, 2> kDashTicks{30, 280};
+// kChargeStart 틱부터 샷 키를 누르고 있다가 kChargeRelease 틱에 떼어 차지샷을 쏜다. 그 밖에는 kShotPeriod 틱마다 샷 키를 한 번씩 누른다
+constexpr int kChargeStart = 400;
+constexpr int kChargeRelease = 491;
+constexpr int kShotPeriod = 12;
 
 // 오른쪽으로 달리다 앞으로 나아가지 못하면 점프를 누른다. 땅에서는 점프, 벽에 붙은 공중에서는 벽점프가 된다. 점프 키는 계속 누르고 있는다
 sideview::Input RunRightBot(const sideview::World& world, float lastX, int tick) {
@@ -29,6 +33,9 @@ sideview::Input RunRightBot(const sideview::World& world, float lastX, int tick)
     for (int at : kDashTicks) {
         in.dashPressed = in.dashPressed || tick == at;
     }
+    const bool charging = tick >= kChargeStart && tick < kChargeRelease;
+    in.shotPressed = tick == kChargeStart || (!charging && tick % kShotPeriod == 0);
+    in.shotHeld = charging || in.shotPressed;
     return in;
 }
 

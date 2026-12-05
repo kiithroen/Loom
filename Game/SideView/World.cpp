@@ -146,6 +146,9 @@ void World::Reset() {
     body.x = (static_cast<float>(room.playerTx) + 0.5f) * kTileSize - body.w * 0.5f;
     body.y = static_cast<float>((room.playerTy + 1) * kTileSize) - body.h;
     jumpWasHeld_ = false;
+    shotWasHeld_ = false;
+    shots_.clear();
+    explosions_.clear();
     tick_ = 0;
     SpawnPlayerScript();
     UpdateCamera();
@@ -167,8 +170,8 @@ void World::Send(int instance, std::string_view event) {
 void World::Step(const Input& input) {
     ++tick_;
     if (transition_.phase != TransitionPhase::None) {
-        // 전환 중에는 스크립트와 물리를 멈추고 입력 이벤트를 버린다. 점프 키 상태만 따라가 전환 뒤에 뗀 이벤트가 엉뚱하게 가지 않게 한다
-        jumpWasHeld_ = input.jumpHeld;
+        // 전환 중에는 스크립트와 물리를 멈추고 누른 이벤트를 버린다. 키 이전 상태는 그대로 두어 전환 중에 뗀 키는 전환 뒤 첫 틱에 뗀 이벤트로 간다.
+        // 그래서 스크립트가 받는 누름·뗌은 짝이 맞는다(모으던 차지가 풀리지 않은 채 남지 않는다)
         StepTransition();
         return;
     }
@@ -184,6 +187,13 @@ void World::Step(const Input& input) {
     if (input.dashPressed) {
         Send(player_.instance, "DashPressed");
     }
+    if (input.shotPressed) {
+        Send(player_.instance, "ShotPressed");
+    }
+    if (shotWasHeld_ && !input.shotHeld) {
+        Send(player_.instance, "ShotReleased");
+    }
+    shotWasHeld_ = input.shotHeld;
 
     runtime_.Tick();
 
@@ -194,6 +204,8 @@ void World::Step(const Input& input) {
     }
     TryEnterDoor();
     UpdateCamera();
+    UpdateEffects();
+    MoveShots();
     CullAndSpawnMobs();
 }
 
@@ -258,6 +270,8 @@ void World::BeginScroll() {
     const Room& from = rooms_[static_cast<size_t>(t.fromRoom)];
     const Room& to = rooms_[static_cast<size_t>(t.toRoom)];
     mobs_.DespawnAll(runtime_.Scheduler());
+    shots_.clear();
+    explosions_.clear();
     Player& p = player_;
     Body& b = p.body;
     t.prevOffsetX = t.side > 0 ? -from.PixelWidth() : to.PixelWidth();
@@ -322,6 +336,13 @@ void World::MovePlayer() {
     }
     if (b.grounded) {
         p.dashJump = false;
+    }
+    // 벽 미끄럼 중에는 벽 반대쪽을 본다. 다음 틱 스크립트가 쏘는 샷이 벽 반대쪽으로 나간다
+    if (p.wallSliding) {
+        const int wall = PushingWall(p);
+        if (wall != 0) {
+            b.facing = -wall;
+        }
     }
 }
 
@@ -528,6 +549,86 @@ void World::SpawnMob(size_t spawnIndex) {
     if (index >= 0) {
         spawnStates_[spawnIndex].instance = mobs_[static_cast<size_t>(index)].instance;
     }
+}
+
+// 바라보는 쪽 몸통 바로 옆, 몸통 가운데 높이에 샷을 낸다. 일반 샷은 화면에 maxShots 발이 있으면 나가지 않고,
+// 차지샷은 모은 것을 잃지 않게 그 제한을 받지 않는다. 벽에 붙어 쏘면 첫 이동에서 벽에 닿아 사라진다
+bool World::Fire(const Player& player, bool charged) {
+    if (!charged) {
+        const auto normal = std::count_if(shots_.begin(), shots_.end(), [](const Shot& s) { return !s.charged; });
+        if (normal >= kTuning.maxShots) {
+            return false;
+        }
+    }
+    const Body& b = player.body;
+    Shot shot;
+    shot.w = charged ? kTuning.chargedShotWidth : kTuning.shotWidth;
+    shot.h = charged ? kTuning.chargedShotHeight : kTuning.shotHeight;
+    shot.x = b.facing > 0 ? b.x + b.w : b.x - shot.w;
+    shot.y = b.y + (b.h - shot.h) * 0.5f;
+    shot.vx = static_cast<float>(b.facing) * kTuning.shotSpeed;
+    shot.damage = charged ? kTuning.chargedShotDamage : kTuning.shotDamage;
+    shot.charged = charged;
+    shots_.push_back(shot);
+    return true;
+}
+
+// 샷을 옮기고, 화면 밖으로 나가거나 고체 타일에 닿은 샷을 지운다(원웨이는 지나간다). 남은 샷은 잡몹 표 순서로
+// 처음 겹친 살아 있는 잡몹 하나를 맞히고 사라진다. 쓰러진 잡몹 칸은 샷을 다 돈 뒤 Compact 로 걷어 낸다
+void World::MoveShots() {
+    const float left = cameraX_;
+    const float right = cameraX_ + static_cast<float>(kVirtualWidth);
+    bool killed = false;
+    size_t write = 0;
+    for (size_t i = 0; i < shots_.size(); ++i) {
+        Shot shot = shots_[i];
+        shot.x += shot.vx;
+        bool gone = shot.x + shot.w < left || shot.x > right || Overlaps(shot.x, shot.y, shot.w, shot.h);
+        for (size_t m = 0; !gone && m < mobs_.Size(); ++m) {
+            if (!mobs_.IsLive(m)) {
+                continue;
+            }
+            const Body& mb = mobs_[m].body;
+            if (shot.x < mb.x + mb.w && shot.x + shot.w > mb.x && shot.y < mb.y + mb.h && shot.y + shot.h > mb.y) {
+                killed = HitMob(m, shot.damage) || killed;
+                gone = true;
+            }
+        }
+        if (!gone) {
+            shots_[write++] = shot;
+        }
+    }
+    shots_.resize(write);
+    if (killed) {
+        mobs_.Compact();
+    }
+}
+
+// 잡몹 체력을 깎고 번쩍이게 한다. 체력이 다하면 가운데에 폭발을 남기고 지운다. 그 스폰 지점은 비지만 wasInView 는 그대로라서
+// 지점이 범위를 벗어났다가 다시 들어와야 잡몹이 다시 나온다. 지운 칸은 부른 쪽이 Compact 로 걷어 낸다
+bool World::HitMob(size_t index, int damage) {
+    Mob& mob = mobs_[index];
+    mob.hp -= damage;
+    mob.flashTicks = kTuning.hitFlashTicks;
+    if (mob.hp > 0) {
+        return false;
+    }
+    explosions_.push_back({mob.body.x + mob.body.w * 0.5f, mob.body.y + mob.body.h * 0.5f, kTuning.explosionTicks});
+    if (mob.spawnPoint >= 0) {
+        spawnStates_[static_cast<size_t>(mob.spawnPoint)].instance = -1;
+    }
+    mobs_.Despawn(runtime_.Scheduler(), index);
+    return true;
+}
+
+// 번쩍임과 폭발의 남은 틱을 줄인다. 샷보다 먼저 돌아서 이번 틱에 생긴 번쩍임·폭발은 온전한 틱 수만큼 그려진다
+void World::UpdateEffects() {
+    for (Mob& mob : mobs_) {
+        if (mob.flashTicks > 0) {
+            --mob.flashTicks;
+        }
+    }
+    std::erase_if(explosions_, [](Explosion& e) { return --e.ticks <= 0; });
 }
 
 Player* World::FindPlayer(int instance) {

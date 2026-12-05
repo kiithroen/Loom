@@ -29,6 +29,18 @@ struct Tuning {
     // 문 전환: 셔터가 열리고 닫히는 틱, 카메라가 새 방으로 한 화면 흐르는 틱
     int doorTicks = 12;
     int scrollTicks = 48;
+    // 샷. 화면에 maxShots 발까지 있을 수 있다. 차지샷은 크기와 피해가 다르다
+    float shotSpeed = 4.0f;
+    int maxShots = 3;
+    float shotWidth = 6.0f;
+    float shotHeight = 4.0f;
+    int shotDamage = 1;
+    float chargedShotWidth = 12.0f;
+    float chargedShotHeight = 10.0f;
+    int chargedShotDamage = 3;
+    // 맞은 잡몹이 번쩍이는 틱, 쓰러진 자리의 폭발이 남는 틱
+    int hitFlashTicks = 6;
+    int explosionTicks = 18;
 };
 
 inline constexpr Tuning kTuning{};

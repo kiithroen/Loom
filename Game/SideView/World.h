@@ -38,7 +38,8 @@ struct Player {
     int dashTicks = 0;         // 남은 대시 틱. 벽에 막히면 0 이 된다
     int kickTicks = 0;         // 벽점프 뒤 입력을 무시하고 밀려나는 남은 틱
     bool dashJump = false;     // 대시 중에 뛴 점프. 착지할 때까지 공중 좌우 속도가 dashSpeed 다
-    bool wallSliding = false;  // 켜져 있으면 낙하 속도를 wallSlideSpeed 로 자른다
+    bool wallSliding = false;  // 켜져 있으면 낙하 속도를 wallSlideSpeed 로 자르고 벽 반대쪽을 본다
+    int charge = 0;            // 그리기용 충전 단계(0 없음, 1 모으는 중, 2 다 모음). 스크립트가 SetCharge 로 정한다
 };
 
 // 잡몹. 테이블(framework::ObjectTable)에 넣는 값이다
@@ -47,6 +48,26 @@ struct Mob {
     Body body;
     float walkSpeed = 0.0f;  // 바라보는 쪽으로 걷는 속도. 스크립트가 Walk 로 정한다
     int spawnPoint = -1;     // 띄운 방 스폰 지점의 인덱스
+    int hp = 1;              // 스크립트가 SetHp 로 정한다. 0 이하가 되면 쓰러진다
+    int flashTicks = 0;      // 맞고 번쩍이는 남은 틱(그리기용)
+};
+
+// 플레이어 샷. 스크립트 없이 호스트가 옮기고 맞힌다
+struct Shot {
+    float x = 0.0f;  // 왼쪽 위 모서리(픽셀)
+    float y = 0.0f;
+    float w = 0.0f;
+    float h = 0.0f;
+    float vx = 0.0f;  // 틱당 픽셀
+    int damage = 0;
+    bool charged = false;
+};
+
+// 잡몹이 쓰러진 자리의 폭발. 그리기 전용이다
+struct Explosion {
+    float x = 0.0f;  // 가운데(픽셀)
+    float y = 0.0f;
+    int ticks = 0;   // 남은 틱
 };
 
 // 한 틱의 입력. ...Pressed 는 누른 틱에만 참이다
@@ -56,6 +77,8 @@ struct Input {
     bool jumpHeld = false;
     bool downHeld = false;
     bool dashPressed = false;
+    bool shotPressed = false;
+    bool shotHeld = false;
 };
 
 // 방 텍스트 하나. name 은 문 연결에 쓰는 방 이름(파일 이름에서 확장자를 뺀 것)이다
@@ -102,7 +125,7 @@ public:
 
     // 시작 방으로 돌아가 플레이어를 시작점에 두고, 잡몹을 모두 지운 뒤 플레이어 스크립트를 다시 띄운다
     void Reset();
-    // 한 틱: 입력 이벤트 → 스크립트 → 몸통 물리 → 문 → 카메라 → 화면 밖 잡몹 정리·스폰. 문 전환 중에는 전환만 진행한다
+    // 한 틱: 입력 이벤트 → 스크립트 → 몸통 물리 → 문 → 카메라 → 효과 틱 → 샷 → 화면 밖 잡몹 정리·스폰. 문 전환 중에는 전환만 진행한다
     void Step(const Input& input);
     // 테스트·디버그용. 플레이어 몸통을 옮기고 멈춘다. 카메라와 스폰은 다음 Step 에서 따라온다
     void TeleportPlayer(float x, float y);
@@ -115,6 +138,8 @@ public:
     float DoorOpenAmount(int roomIndex, int side) const;
     const Player& PlayerState() const { return player_; }
     const framework::ObjectTable<Mob>& Mobs() const { return mobs_; }
+    const std::vector<Shot>& Shots() const { return shots_; }
+    const std::vector<Explosion>& Explosions() const { return explosions_; }
     float CameraX() const { return cameraX_; }
     int64_t TickCount() const { return tick_; }
     loom::Host& Host() { return runtime_.Host(); }
@@ -142,6 +167,10 @@ private:
     int PushingWall(const Player& player) const;
     bool WallJump(Player& player) const;
     bool DropThrough(Body& body) const;
+    bool Fire(const Player& player, bool charged);
+    void MoveShots();
+    bool HitMob(size_t index, int damage);
+    void UpdateEffects();
     void TryEnterDoor();
     void StepTransition();
     void BeginScroll();
@@ -158,9 +187,12 @@ private:
     Transition transition_;
     Player player_;
     framework::ObjectTable<Mob> mobs_;
+    std::vector<Shot> shots_;            // 쏜 순서
+    std::vector<Explosion> explosions_;  // 생긴 순서
     std::vector<SpawnState> spawnStates_;  // 지금 방 spawns 와 같은 순서
     float cameraX_ = 0.0f;
     bool jumpWasHeld_ = false;
+    bool shotWasHeld_ = false;
     int64_t tick_ = 0;
 };
 

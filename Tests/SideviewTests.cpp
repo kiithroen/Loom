@@ -55,6 +55,19 @@ constexpr std::string_view kWideRoom =
     "#.P......................................w.................#\n"
     "############################################################\n";
 
+// 바닥 잡몹 하나가 플레이어 오른쪽에 있다
+constexpr std::string_view kShotRoom =
+    "####################\n"
+    "#..................#\n"
+    "#..................#\n"
+    "#..................#\n"
+    "#..................#\n"
+    "#..................#\n"
+    "#..................#\n"
+    "#..................#\n"
+    "#.P.........w......#\n"
+    "####################\n";
+
 // 7번째 줄 6~11칸의 원웨이 발판(왼쪽 끝 5칸은 고체)과 그 위 잡몹, 플레이어 발 높이(8번째 줄 16칸)의 원웨이 한 칸
 constexpr std::string_view kOneWayRoom =
     "####################\n"
@@ -133,6 +146,8 @@ constexpr float kRightWallLeft = 19.0f * kTileSize;
 constexpr float kEps = 0.001f;
 // 한계 틱. 기대 동작이 이 안에 끝나지 않으면 실패로 본다(자리 잡기 값)
 constexpr int kTickLimit = 2000;
+// 아무 일도 없어야 하는 동안 지켜보는 틱(자리 잡기 값)
+constexpr int kStayTicks = 120;
 
 bool MakeWorld(sideview::World& world, std::string_view room, std::string& reason) {
     std::string err;
@@ -164,6 +179,22 @@ sideview::Input Hold(int moveX, bool jump = false) { return {moveX, false, jump}
 sideview::Input PressJump(int moveX = 0) { return {moveX, true, true}; }
 sideview::Input PressDash(int moveX = 0) { return {moveX, false, false, false, true}; }
 sideview::Input PressDownJump() { return {0, true, true, true}; }
+sideview::Input PressShot(int moveX = 0) {
+    sideview::Input in = Hold(moveX);
+    in.shotPressed = true;
+    in.shotHeld = true;
+    return in;
+}
+sideview::Input HoldShot(int moveX = 0) {
+    sideview::Input in = Hold(moveX);
+    in.shotHeld = true;
+    return in;
+}
+
+size_t ChargedShots(const sideview::World& world) {
+    return static_cast<size_t>(std::count_if(world.Shots().begin(), world.Shots().end(),
+                                             [](const sideview::Shot& s) { return s.charged; }));
+}
 
 // 끝까지 누른 점프가 오르는 높이 v^2/(2g). 틱 단위 적분 오차는 한 틱 이동(jumpSpeed) 안이다
 constexpr float FullJumpRise() { return kTuning.jumpSpeed * kTuning.jumpSpeed / (2.0f * kTuning.gravity); }
@@ -898,6 +929,379 @@ bool RunDoorTransitionTest(std::string& reason) {
     return NoRuntimeErrors(world, reason);
 }
 
+// 날아가는 샷이 없을 때만 새로 누르고(누른 다음 틱은 뗀다) 잡몹이 다 쓰러질 때까지 돌린다. 쏜 발 수를 돌려준다(-1 이면 한계 틱 안에 못 쓰러뜨림)
+int ShootUntilMobsGone(sideview::World& world) {
+    bool pressed = false;
+    int fired = 0;
+    for (int t = 0; t < kTickLimit; ++t) {
+        if (LiveMobs(world) == 0) {
+            return fired;
+        }
+        const bool fire = world.Shots().empty() && !pressed;
+        world.Step(fire ? PressShot() : Hold(0));
+        pressed = fire;
+        fired += fire ? 1 : 0;
+    }
+    return -1;
+}
+
+bool RunShotFireTest(std::string& reason) {
+    sideview::World world;
+    if (!MakeWorld(world, kFlatRoom, reason)) {
+        return false;
+    }
+    if (!StepUntilGrounded(world, Hold(0))) {
+        reason = "시작 바닥에 서지 않았다";
+        return false;
+    }
+    const sideview::Body& body = world.PlayerState().body;
+    const std::vector<sideview::Shot>& shots = world.Shots();
+    if (body.facing != 1) {
+        reason = "검사 배치가 틀렸다: 플레이어가 오른쪽을 보고 시작하지 않는다";
+        return false;
+    }
+    // 누른 틱에 바라보는 쪽 몸통 바로 옆, 몸통 가운데 높이에서 나와 그 틱에 shotSpeed 만큼 간다
+    world.Step(PressShot());
+    if (shots.size() != 1) {
+        reason = "샷 키를 눌렀는데 샷이 한 발 나가지 않았다";
+        return false;
+    }
+    const sideview::Shot& first = shots.front();
+    if (std::fabs(first.x - (body.x + body.w + kTuning.shotSpeed)) > kEps ||
+        std::fabs(first.y - (body.y + (body.h - kTuning.shotHeight) * 0.5f)) > kEps || first.vx != kTuning.shotSpeed ||
+        first.w != kTuning.shotWidth || first.h != kTuning.shotHeight || first.damage != kTuning.shotDamage || first.charged) {
+        reason = "샷이 몸통 오른쪽 가운데 높이에서 일반 샷 크기·피해로 shotSpeed 만큼 나가지 않았다";
+        return false;
+    }
+    // 일반 샷은 화면에 maxShots 발까지다. 떼고 다시 누르기를 되풀이해도 더 늘지 않는다
+    const int presses = kTuning.maxShots + 2;
+    if (body.x + body.w + 2.0f * static_cast<float>(presses) * kTuning.shotSpeed >= kRightWallLeft) {
+        reason = "검사 배치가 틀렸다: 첫 샷이 벽에 닿기 전에 다 누르지 못한다";
+        return false;
+    }
+    for (int i = 1; i < presses; ++i) {
+        world.Step(Hold(0));
+        world.Step(PressShot());
+    }
+    if (static_cast<int>(shots.size()) != kTuning.maxShots) {
+        reason = "일반 샷이 " + std::to_string(shots.size()) + " 발로 maxShots 제한을 지키지 않았다";
+        return false;
+    }
+    // 오른쪽 벽에 닿으면 사라지고, 남아 있는 동안 벽을 파고들지 않는다
+    const int wallTicks = static_cast<int>(std::ceil((kRightWallLeft - body.x) / kTuning.shotSpeed)) + 2;
+    for (int t = 0; t < wallTicks && !shots.empty(); ++t) {
+        world.Step(Hold(0));
+        for (const sideview::Shot& shot : shots) {
+            if (shot.x + shot.w > kRightWallLeft + kEps) {
+                reason = "샷이 벽을 파고든 채 남았다";
+                return false;
+            }
+        }
+    }
+    if (!shots.empty()) {
+        reason = "벽에 닿은 샷이 사라지지 않았다";
+        return false;
+    }
+    // 왼쪽을 보면 몸통 왼쪽에서 왼쪽으로 나간다
+    world.Step(Hold(-1));
+    world.Step(PressShot());
+    if (shots.size() != 1 || std::fabs(shots.front().x - (body.x - kTuning.shotWidth - kTuning.shotSpeed)) > kEps ||
+        shots.front().vx != -kTuning.shotSpeed) {
+        reason = "왼쪽을 볼 때 샷이 몸통 왼쪽에서 왼쪽으로 나가지 않았다";
+        return false;
+    }
+    world.Reset();
+    if (!world.Shots().empty()) {
+        reason = "Reset 뒤에 샷이 남았다";
+        return false;
+    }
+    return NoRuntimeErrors(world, reason);
+}
+
+bool RunChargeShotTest(std::string& reason) {
+    sideview::World world;
+    if (!MakeWorld(world, kFlatRoom, reason)) {
+        return false;
+    }
+    if (!StepUntilGrounded(world, Hold(0))) {
+        reason = "시작 바닥에 서지 않았다";
+        return false;
+    }
+    const sideview::Player& player = world.PlayerState();
+    // 눌렀다 바로 떼면 일반 샷만 나간다
+    world.Step(PressShot());
+    world.Step(Hold(0));
+    if (ChargedShots(world) != 0 || player.charge != 0) {
+        reason = "바로 뗀 샷 키가 차지샷을 쏘았거나 충전이 남았다";
+        return false;
+    }
+    // 누르고 있으면 모으는 중(1)을 먼저 거친다. 다 모으기 전에 떼면 차지샷이 나가지 않는다
+    world.Step(PressShot());
+    for (int t = 0; t < kTickLimit && player.charge == 0; ++t) {
+        world.Step(HoldShot());
+    }
+    if (player.charge != 1) {
+        reason = "샷 키를 누르고 있는데 충전이 모으는 중(1)을 거치지 않았다";
+        return false;
+    }
+    world.Step(Hold(0));
+    if (ChargedShots(world) != 0 || player.charge != 0) {
+        reason = "다 모으기 전에 뗐는데 차지샷이 나갔거나 충전이 남았다";
+        return false;
+    }
+    // 다 모은 뒤 떼면 차지샷이 한 발 나가고 충전이 풀린다. 모으는 동안 충전 단계는 내려가지 않는다
+    world.Step(PressShot());
+    int last = 0;
+    for (int t = 0; t < kTickLimit && player.charge < 2; ++t) {
+        world.Step(HoldShot());
+        if (player.charge < last) {
+            reason = "모으는 동안 충전 단계가 내려갔다";
+            return false;
+        }
+        last = player.charge;
+    }
+    if (player.charge != 2) {
+        reason = "샷 키를 누르고 있어도 충전이 다 차지 않았다";
+        return false;
+    }
+    world.Step(Hold(0));
+    if (ChargedShots(world) != 1 || player.charge != 0) {
+        reason = "다 모은 뒤 뗐는데 차지샷이 한 발 나가지 않았거나 충전이 남았다";
+        return false;
+    }
+    for (const sideview::Shot& shot : world.Shots()) {
+        if (shot.charged && (shot.w != kTuning.chargedShotWidth || shot.h != kTuning.chargedShotHeight ||
+                             shot.damage != kTuning.chargedShotDamage)) {
+            reason = "차지샷의 크기나 피해가 튜닝 값과 다르다";
+            return false;
+        }
+    }
+    return NoRuntimeErrors(world, reason);
+}
+
+bool RunShotKillsMobTest(std::string& reason) {
+    sideview::World world;
+    if (!MakeWorld(world, kShotRoom, reason)) {
+        return false;
+    }
+    if (!StepUntilGrounded(world, Hold(0)) || LiveMobs(world) != 1) {
+        reason = "검사 배치가 틀렸다: 바닥에 서지 않았거나 잡몹이 하나 나오지 않았다";
+        return false;
+    }
+    const int hp0 = (*world.Mobs().begin()).hp;
+    if (hp0 <= kTuning.shotDamage) {
+        reason = "검사가 의미 없다: 잡몹 체력이 일반 샷 한 발 피해 이하다";
+        return false;
+    }
+    // 한 발씩 쏜다. 맞힌 샷은 그 틱에 사라지고, 잡몹 체력은 shotDamage 씩 줄며 hitFlashTicks 동안 번쩍인다
+    const int needed = (hp0 + kTuning.shotDamage - 1) / kTuning.shotDamage;
+    int hp = hp0;
+    int fired = 0;
+    bool pressed = false;
+    float centerX = 0.0f;
+    float centerY = 0.0f;
+    for (int t = 0; t < kTickLimit && LiveMobs(world) > 0; ++t) {
+        const bool fire = world.Shots().empty() && !pressed;
+        world.Step(fire ? PressShot() : Hold(0));
+        pressed = fire;
+        fired += fire ? 1 : 0;
+        if (LiveMobs(world) == 0) {
+            break;
+        }
+        const sideview::Mob& mob = *world.Mobs().begin();
+        if (mob.hp != hp) {
+            if (mob.hp != hp - kTuning.shotDamage || mob.flashTicks != kTuning.hitFlashTicks || !world.Shots().empty()) {
+                reason = "맞은 잡몹 체력이 shotDamage 만큼 줄지 않았거나, hitFlashTicks 로 번쩍이지 않았거나, 맞힌 샷이 남았다";
+                return false;
+            }
+            hp = mob.hp;
+        }
+        centerX = mob.body.x + mob.body.w * 0.5f;
+        centerY = mob.body.y + mob.body.h * 0.5f;
+    }
+    if (LiveMobs(world) != 0 || fired != needed) {
+        reason = "잡몹이 체력/shotDamage 발(" + std::to_string(needed) + ")에 쓰러지지 않았다: " + std::to_string(fired) + " 발";
+        return false;
+    }
+    // 쓰러지면 칸을 걷어 내고 그 자리에 폭발을 explosionTicks 틱 동안 남긴다. 위치 허용 오차는 한 틱 걸음 안이다
+    const std::vector<sideview::Explosion>& explosions = world.Explosions();
+    if (world.Mobs().Size() != 0 || explosions.size() != 1 || explosions.front().ticks != kTuning.explosionTicks ||
+        std::fabs(explosions.front().x - centerX) > 1.0f || std::fabs(explosions.front().y - centerY) > kEps) {
+        reason = "쓰러진 잡몹 칸이 남았거나 그 자리에 폭발이 explosionTicks 로 생기지 않았다";
+        return false;
+    }
+    for (int t = 1; t < kTuning.explosionTicks; ++t) {
+        world.Step(Hold(0));
+    }
+    if (explosions.size() != 1) {
+        reason = "폭발이 explosionTicks 보다 일찍 사라졌다";
+        return false;
+    }
+    world.Step(Hold(0));
+    if (!explosions.empty()) {
+        reason = "폭발이 explosionTicks 가 지나도 남았다";
+        return false;
+    }
+
+    // 차지샷은 chargedShotDamage 만큼 깎는다. 모으기 시작할 때 나가는 일반 샷은 반대쪽 벽으로 보내 잡몹 체력을 처음 그대로 둔다
+    if (kTuning.chargedShotDamage == kTuning.shotDamage) {
+        reason = "검사가 의미 없다: 차지샷 피해가 일반 샷과 같다";
+        return false;
+    }
+    world.Reset();
+    world.Step(Hold(-1));
+    world.Step(PressShot());
+    for (int t = 0; t < kTickLimit && (world.PlayerState().charge < 2 || !world.Shots().empty()); ++t) {
+        world.Step(HoldShot());
+    }
+    world.Step(HoldShot(1));
+    if (LiveMobs(world) != 1 || world.PlayerState().charge != 2 || !world.Shots().empty() ||
+        world.PlayerState().body.facing != 1 || (*world.Mobs().begin()).hp != hp0) {
+        reason = "검사 배치가 틀렸다: 다 모으기 전에 잡몹이 맞았거나 샷이 끝나지 않았거나 잡몹 쪽을 보지 않는다";
+        return false;
+    }
+    const int hpBefore = hp0;
+    world.Step(Hold(0));
+    for (int t = 0; t < kTickLimit && !world.Shots().empty(); ++t) {
+        world.Step(Hold(0));
+    }
+    const int hpAfter = hpBefore - kTuning.chargedShotDamage;
+    const bool ok = hpAfter <= 0 ? LiveMobs(world) == 0 : LiveMobs(world) == 1 && (*world.Mobs().begin()).hp == hpAfter;
+    if (!ok) {
+        reason = "차지샷이 잡몹 체력을 chargedShotDamage 만큼 깎지 않았다";
+        return false;
+    }
+    return NoRuntimeErrors(world, reason);
+}
+
+bool RunKilledSpawnRespawnTest(std::string& reason) {
+    sideview::World world;
+    if (!MakeWorld(world, kWideRoom, reason)) {
+        return false;
+    }
+    const float standY = kFloorTop - kTuning.playerHeight;
+    const float spawnX = 41.5f * kTileSize;
+    auto spawnInRange = [&]() {
+        const float left = world.CameraX() - kTuning.cullMargin;
+        const float right = world.CameraX() + static_cast<float>(sideview::kVirtualWidth) + kTuning.cullMargin;
+        return spawnX >= left && spawnX <= right;
+    };
+    world.TeleportPlayer(spawnX - 4.0f * kTileSize, standY);
+    world.Step(Hold(0));
+    world.Step(Hold(0));
+    if (LiveMobs(world) != 1) {
+        reason = "스폰 지점에 다가갔는데 잡몹이 나오지 않았다";
+        return false;
+    }
+    const int hp0 = (*world.Mobs().begin()).hp;
+    if (ShootUntilMobsGone(world) < 0 || world.Mobs().Size() != 0) {
+        reason = "쏘아도 잡몹이 쓰러지지 않았거나 쓰러진 칸이 남았다";
+        return false;
+    }
+    // 스폰 지점이 화면 범위에 머무는 동안에는 다시 나오지 않는다. 범위 안에서 자리를 옮겨도 마찬가지다
+    for (int t = 0; t < kStayTicks; ++t) {
+        world.Step(Hold(0));
+    }
+    world.TeleportPlayer(spawnX - 6.0f * kTileSize, standY);
+    world.Step(Hold(0));
+    if (!spawnInRange()) {
+        reason = "검사 배치가 틀렸다: 옮긴 자리에서 스폰 지점이 화면 범위를 벗어났다";
+        return false;
+    }
+    if (LiveMobs(world) != 0) {
+        reason = "스폰 지점이 화면 범위를 벗어나지 않았는데 쓰러진 잡몹이 되살아났다";
+        return false;
+    }
+    // 범위를 벗어났다가 다시 들어오면 처음 체력으로 되살아난다
+    world.TeleportPlayer(2.0f * kTileSize, standY);
+    world.Step(Hold(0));
+    if (spawnInRange()) {
+        reason = "검사 배치가 틀렸다: 왼쪽 끝에서도 스폰 지점이 화면 범위에 있다";
+        return false;
+    }
+    world.TeleportPlayer(spawnX - 4.0f * kTileSize, standY);
+    world.Step(Hold(0));
+    world.Step(Hold(0));
+    if (LiveMobs(world) != 1 || (*world.Mobs().begin()).hp != hp0) {
+        reason = "범위를 벗어났다 들어왔는데 쓰러진 잡몹이 처음 체력으로 되살아나지 않았다";
+        return false;
+    }
+    return NoRuntimeErrors(world, reason);
+}
+
+bool RunWallSlideShotTest(std::string& reason) {
+    sideview::World world;
+    if (!MakeWorld(world, kFlatRoom, reason)) {
+        return false;
+    }
+    const sideview::Body& body = world.PlayerState().body;
+    // 오른쪽 벽을 타고 미끄러지는 동안은 벽 반대쪽(왼쪽)을 보고, 벽 쪽을 누른 채 쏴도 샷이 왼쪽으로 나간다
+    world.TeleportPlayer(kRightWallLeft - kTuning.playerWidth, 2.0f * kTileSize);
+    for (int t = 0; t < 3; ++t) {
+        world.Step(Hold(1));
+    }
+    if (!world.PlayerState().wallSliding) {
+        reason = "검사 배치가 틀렸다: 벽 미끄럼이 켜지지 않았다";
+        return false;
+    }
+    if (body.facing != -1) {
+        reason = "벽 미끄럼 중에 벽 반대쪽을 보지 않는다";
+        return false;
+    }
+    world.Step(PressShot(1));
+    const std::vector<sideview::Shot>& shots = world.Shots();
+    if (shots.size() != 1 || shots.front().vx != -kTuning.shotSpeed || shots.front().x + shots.front().w > body.x + kEps) {
+        reason = "벽 미끄럼 중 쏜 샷이 벽 반대쪽으로 나가지 않았다";
+        return false;
+    }
+    return NoRuntimeErrors(world, reason);
+}
+
+bool RunShotAcrossDoorTest(std::string& reason) {
+    sideview::World world;
+    std::string err;
+    if (!world.LoadScripts(fs::path(LOOM_SIDEVIEW_DIR) / "Scripts", err) || !world.LoadRooms(DoorRooms(), err)) {
+        reason = err;
+        return false;
+    }
+    const sideview::Player& player = world.PlayerState();
+    // A 오른쪽 문 두 칸 앞에서 다 모은 뒤 샷 키를 누른 채 문으로 들어간다
+    world.TeleportPlayer(kRightWallLeft - kTuning.playerWidth - 2.0f * kTileSize, kFloorTop - kTuning.playerHeight);
+    world.Step(PressShot());
+    for (int t = 0; t < kTickLimit && player.charge < 2; ++t) {
+        world.Step(HoldShot());
+    }
+    for (int t = 0; t < kTickLimit && Phase(world) == sideview::TransitionPhase::None; ++t) {
+        world.Step(HoldShot(1));
+    }
+    if (player.charge != 2 || Phase(world) == sideview::TransitionPhase::None) {
+        reason = "검사 배치가 틀렸다: 다 모으지 못했거나 문 전환이 시작되지 않았다";
+        return false;
+    }
+    // 전환 중에 뗀 샷 키는 전환이 끝난 다음 틱에 뗀 것으로 가서 차지샷이 나가고 충전이 풀린다
+    for (int t = 0; t < kTickLimit && Phase(world) != sideview::TransitionPhase::None; ++t) {
+        world.Step(Hold(0));
+    }
+    world.Step(Hold(0));
+    if (world.CurrentRoom().name != "B" || player.charge != 0 || ChargedShots(world) != 1) {
+        reason = "전환 중에 뗀 샷 키가 전환 뒤에 차지샷으로 나가지 않았거나 충전이 남았다";
+        return false;
+    }
+    // 샷이 날아가는 중에 다른 방으로 옮기면 스크롤이 시작될 때 샷을 지운다
+    if (!StepUntilTransition(world, -1) || world.Shots().empty()) {
+        reason = "검사 배치가 틀렸다: B 왼쪽 문 전환이 시작되지 않았거나 그 전에 샷이 사라졌다";
+        return false;
+    }
+    for (int t = 0; t < kTickLimit && Phase(world) == sideview::TransitionPhase::Opening; ++t) {
+        world.Step(Hold(-1));
+    }
+    if (Phase(world) != sideview::TransitionPhase::Scrolling || !world.Shots().empty()) {
+        reason = "방을 옮기는데 옛 방의 샷이 남았다";
+        return false;
+    }
+    return NoRuntimeErrors(world, reason);
+}
+
 bool RunRoomLinkErrorsTest(std::string& reason) {
     // 오류가 난 방 묶음은 받지 않고 돌던 묶음을 둔다
     sideview::World world;
@@ -990,6 +1394,12 @@ void RunSideviewTests(int& passed, int& failed) {
     RunTest("Sideview/wall_climb", RunWallClimbTest, passed, failed);
     RunTest("Sideview/dash", RunDashTest, passed, failed);
     RunTest("Sideview/door_transition", RunDoorTransitionTest, passed, failed);
+    RunTest("Sideview/shot_fire", RunShotFireTest, passed, failed);
+    RunTest("Sideview/charge_shot", RunChargeShotTest, passed, failed);
+    RunTest("Sideview/shot_kills_mob", RunShotKillsMobTest, passed, failed);
+    RunTest("Sideview/killed_spawn_respawn", RunKilledSpawnRespawnTest, passed, failed);
+    RunTest("Sideview/wall_slide_shot", RunWallSlideShotTest, passed, failed);
+    RunTest("Sideview/shot_across_door", RunShotAcrossDoorTest, passed, failed);
     RunTest("Sideview/room_link_errors", RunRoomLinkErrorsTest, passed, failed);
     RunTest("Sideview/room_parse_errors", RunRoomParseErrorsTest, passed, failed);
 }
