@@ -44,7 +44,7 @@ if "%SCOPE%"=="common" (
     set "TESTS=common"
 )
 if "%SCOPE%"=="topview" (
-    set "TARGETS=--target loom_game loom_capture loom_tests_topview"
+    set "TARGETS=--target loom_topview loom_topview_capture loom_tests_topview"
     set "TESTS=topview"
 )
 if "%SCOPE%"=="sideview" (
@@ -58,7 +58,7 @@ if "%SCOPE%"=="topview" set "DUMP_TOPVIEW=1"
 if "%SCOPE%"=="all" set "DUMP_SIDEVIEW=1"
 if "%SCOPE%"=="sideview" set "DUMP_SIDEVIEW=1"
 if defined DUMP_TOPVIEW (
-    build\Debug\loom_game.exe --dump-host Game\TopView\host_manifest.json || exit /b 1
+    build\Debug\loom_topview.exe --dump-host Game\TopView\host_manifest.json || exit /b 1
 )
 if defined DUMP_SIDEVIEW (
     build\Debug\loom_sideview.exe --dump-host Game\SideView\host_manifest.json || exit /b 1

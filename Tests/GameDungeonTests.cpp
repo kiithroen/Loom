@@ -140,7 +140,7 @@ static bool TestGameDungeonGenerator(std::string& reason) {
 }
 
 static bool TestGameRoomTemplates(std::string& reason) {
-    const fs::path roomsDir = fs::path(LOOM_GAME_DIR) / "Rooms";
+    const fs::path roomsDir = fs::path(LOOM_TOPVIEW_DIR) / "Rooms";
     game::RoomTemplateSet diskSet;
     std::string err;
     if (!diskSet.LoadDirectory(roomsDir, err)) {
@@ -361,7 +361,7 @@ static bool TestGameRoomTemplates(std::string& reason) {
 static bool TestGameRoomTransition(std::string& reason) {
     game::World world;
     std::string err;
-    const fs::path roomsDir = fs::path(LOOM_GAME_DIR) / "Rooms";
+    const fs::path roomsDir = fs::path(LOOM_TOPVIEW_DIR) / "Rooms";
     if (!world.LoadRooms(roomsDir, err)) {
         reason = "LoadRooms 실패: " + err;
         return false;
@@ -434,8 +434,8 @@ static bool TestGameRoomTransition(std::string& reason) {
 static bool TestGameRoomEncounter(std::string& reason) {
     game::World world;
     std::string err;
-    const fs::path roomsDir = fs::path(LOOM_GAME_DIR) / "Rooms";
-    const fs::path scriptsDir = fs::path(LOOM_GAME_DIR) / "Scripts";
+    const fs::path roomsDir = fs::path(LOOM_TOPVIEW_DIR) / "Rooms";
+    const fs::path scriptsDir = fs::path(LOOM_TOPVIEW_DIR) / "Scripts";
     if (!world.LoadRooms(roomsDir, err) || !world.LoadScripts(scriptsDir, err)) {
         reason = "에셋 로드 실패: " + err;
         return false;
@@ -547,7 +547,7 @@ static bool TestGameRoomEncounter(std::string& reason) {
 static bool TestGameSpikeTrap(std::string& reason) {
     game::World world;
     std::string err;
-    const fs::path scriptsDir = fs::path(LOOM_GAME_DIR) / "Scripts";
+    const fs::path scriptsDir = fs::path(LOOM_TOPVIEW_DIR) / "Scripts";
     if (!world.LoadScripts(scriptsDir, err)) {
         reason = "LoadScripts 실패: " + err;
         return false;
@@ -653,7 +653,7 @@ static bool TestGameSpikeTrap(std::string& reason) {
 static bool TestGameEncounterAndCoop(std::string& reason) {
     game::World world;
     std::string err;
-    const fs::path scriptsDir = fs::path(LOOM_GAME_DIR) / "Scripts";
+    const fs::path scriptsDir = fs::path(LOOM_TOPVIEW_DIR) / "Scripts";
     if (!world.LoadScripts(scriptsDir, err)) {
         reason = "LoadScripts 실패: " + err;
         return false;
@@ -693,7 +693,7 @@ static bool TestGameEncounterAndCoop(std::string& reason) {
 static bool TestGameEnemyPathfinding(std::string& reason) {
     game::World world;
     std::string err;
-    const fs::path scriptsDir = fs::path(LOOM_GAME_DIR) / "Scripts";
+    const fs::path scriptsDir = fs::path(LOOM_TOPVIEW_DIR) / "Scripts";
     if (!world.LoadScripts(scriptsDir, err)) {
         reason = "LoadScripts 실패: " + err;
         return false;
@@ -757,8 +757,8 @@ static bool TestGameEnemyPathfinding(std::string& reason) {
 static bool TestGameRunLifecycle(std::string& reason) {
     game::World world;
     std::string err;
-    const fs::path roomsDir = fs::path(LOOM_GAME_DIR) / "Rooms";
-    const fs::path scriptsDir = fs::path(LOOM_GAME_DIR) / "Scripts";
+    const fs::path roomsDir = fs::path(LOOM_TOPVIEW_DIR) / "Rooms";
+    const fs::path scriptsDir = fs::path(LOOM_TOPVIEW_DIR) / "Scripts";
     if (!world.LoadRooms(roomsDir, err) || !world.LoadScripts(scriptsDir, err)) {
         reason = "에셋 로드 실패: " + err;
         return false;
@@ -804,9 +804,9 @@ static bool TestGameRunLifecycle(std::string& reason) {
 bool RunGameFloorProgressionTest(std::string& reason) {
     game::World world;
     std::string err;
-    if (!world.LoadRooms(std::filesystem::path(LOOM_GAME_DIR) / "Rooms", err) ||
-        !world.LoadData(std::filesystem::path(LOOM_GAME_DIR) / "Data", err) ||
-        !world.LoadScripts(std::filesystem::path(LOOM_GAME_DIR) / "Scripts", err)) {
+    if (!world.LoadRooms(std::filesystem::path(LOOM_TOPVIEW_DIR) / "Rooms", err) ||
+        !world.LoadData(std::filesystem::path(LOOM_TOPVIEW_DIR) / "Data", err) ||
+        !world.LoadScripts(std::filesystem::path(LOOM_TOPVIEW_DIR) / "Scripts", err)) {
         reason = "에셋 로드 실패: " + err;
         return false;
     }
@@ -880,7 +880,7 @@ bool RunGameFloorHazardsTest(std::string& reason) {
          "####################\n"},
     }};
     if (!world.LoadRoomUnits(rooms, err) ||
-        !world.LoadScripts(std::filesystem::path(LOOM_GAME_DIR) / "Scripts", err)) {
+        !world.LoadScripts(std::filesystem::path(LOOM_TOPVIEW_DIR) / "Scripts", err)) {
         reason = "로드 실패: " + err;
         return false;
     }
@@ -927,8 +927,8 @@ bool RunGameFloorHazardsTest(std::string& reason) {
 bool RunGameFloor23EnemiesAndBossesTest(std::string& reason) {
     game::World world;
     std::string err;
-    if (!world.LoadData(std::filesystem::path(LOOM_GAME_DIR) / "Data", err) ||
-        !world.LoadScripts(std::filesystem::path(LOOM_GAME_DIR) / "Scripts", err)) {
+    if (!world.LoadData(std::filesystem::path(LOOM_TOPVIEW_DIR) / "Data", err) ||
+        !world.LoadScripts(std::filesystem::path(LOOM_TOPVIEW_DIR) / "Scripts", err)) {
         reason = "로드 실패: " + err;
         return false;
     }
@@ -957,9 +957,9 @@ bool RunGameFloor23EnemiesAndBossesTest(std::string& reason) {
 bool RunGameVariableRoomSizesTest(std::string& reason) {
     game::World world;
     std::string err;
-    if (!world.LoadRooms(std::filesystem::path(LOOM_GAME_DIR) / "Rooms", err) ||
-        !world.LoadData(std::filesystem::path(LOOM_GAME_DIR) / "Data", err) ||
-        !world.LoadScripts(std::filesystem::path(LOOM_GAME_DIR) / "Scripts", err)) {
+    if (!world.LoadRooms(std::filesystem::path(LOOM_TOPVIEW_DIR) / "Rooms", err) ||
+        !world.LoadData(std::filesystem::path(LOOM_TOPVIEW_DIR) / "Data", err) ||
+        !world.LoadScripts(std::filesystem::path(LOOM_TOPVIEW_DIR) / "Scripts", err)) {
         reason = "에셋 로드 실패: " + err;
         return false;
     }
@@ -1070,7 +1070,7 @@ bool WaitSpikeActiveOnTrap(game::World& world) {
 bool RunGameDamageEventsAndRelicsTest(std::string& reason) {
     game::World world;
     std::string err;
-    const auto scriptsDir = std::filesystem::path(LOOM_GAME_DIR) / "Scripts";
+    const auto scriptsDir = std::filesystem::path(LOOM_TOPVIEW_DIR) / "Scripts";
     if (!world.LoadRoomUnits(kHazardRooms, err) || !world.LoadScripts(scriptsDir, err)) {
         reason = "로드 실패: " + err;
         return false;
@@ -1159,9 +1159,9 @@ bool RunGameDamageEventsAndRelicsTest(std::string& reason) {
 bool RunGameRunFlowTest(std::string& reason) {
     game::World world;
     std::string err;
-    if (!world.LoadRooms(std::filesystem::path(LOOM_GAME_DIR) / "Rooms", err) ||
-        !world.LoadData(std::filesystem::path(LOOM_GAME_DIR) / "Data", err) ||
-        !world.LoadScripts(std::filesystem::path(LOOM_GAME_DIR) / "Scripts", err)) {
+    if (!world.LoadRooms(std::filesystem::path(LOOM_TOPVIEW_DIR) / "Rooms", err) ||
+        !world.LoadData(std::filesystem::path(LOOM_TOPVIEW_DIR) / "Data", err) ||
+        !world.LoadScripts(std::filesystem::path(LOOM_TOPVIEW_DIR) / "Scripts", err)) {
         reason = "로드 실패: " + err;
         return false;
     }
@@ -1248,7 +1248,7 @@ bool RunGameFastMoveTest(std::string& reason) {
                                std::to_string(stepPerTick * static_cast<float>(game::kTickRate)) + "}}";
     std::array<game::GameDataUnit, 1> units = {{{"combat.json", combat}}};
     if (!world.LoadRoomUnits(kHazardRooms, err) || !world.LoadDataUnits(units, err) ||
-        !world.LoadScripts(std::filesystem::path(LOOM_GAME_DIR) / "Scripts", err)) {
+        !world.LoadScripts(std::filesystem::path(LOOM_TOPVIEW_DIR) / "Scripts", err)) {
         reason = "로드 실패: " + err;
         return false;
     }

@@ -10,7 +10,7 @@ namespace {
 
 bool LoadGameWorld(game::World& world, std::string& reason) {
     std::string err;
-    const std::filesystem::path dir(LOOM_GAME_DIR);
+    const std::filesystem::path dir(LOOM_TOPVIEW_DIR);
     if (!world.LoadRooms(dir / "Rooms", err) || !world.LoadData(dir / "Data", err) ||
         !world.LoadScripts(dir / "Scripts", err)) {
         reason = "게임 리소스 로드 실패: " + err;
@@ -140,7 +140,7 @@ int CountSfx(const game::World& world, game::SfxId id) {
 bool TestFeelSweep(std::string& reason) {
     game::World world;
     std::string err;
-    if (!world.LoadScripts(std::filesystem::path(LOOM_GAME_DIR) / "Scripts", err)) {
+    if (!world.LoadScripts(std::filesystem::path(LOOM_TOPVIEW_DIR) / "Scripts", err)) {
         reason = "스크립트 로드 실패: " + err;
         return false;
     }
@@ -234,7 +234,7 @@ bool TestFeelSweep(std::string& reason) {
 bool TestFeelChargeSpin(std::string& reason) {
     game::World world;
     std::string err;
-    if (!world.LoadScripts(std::filesystem::path(LOOM_GAME_DIR) / "Scripts", err)) {
+    if (!world.LoadScripts(std::filesystem::path(LOOM_TOPVIEW_DIR) / "Scripts", err)) {
         reason = "스크립트 로드 실패: " + err;
         return false;
     }
@@ -347,7 +347,7 @@ bool TestFeelChargeSpin(std::string& reason) {
 bool TestFeelCornerNudge(std::string& reason) {
     game::World world;
     std::string err;
-    if (!world.LoadScripts(std::filesystem::path(LOOM_GAME_DIR) / "Scripts", err)) {
+    if (!world.LoadScripts(std::filesystem::path(LOOM_TOPVIEW_DIR) / "Scripts", err)) {
         reason = "스크립트 로드 실패: " + err;
         return false;
     }

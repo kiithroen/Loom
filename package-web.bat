@@ -10,8 +10,8 @@ set "ZIP=dist\loom-web.zip"
 if exist "%OUT%" rmdir /s /q "%OUT%"
 mkdir "%OUT%" || exit /b 1
 
-copy /y "build-web\loom_game.html" "%OUT%\index.html" >nul || exit /b 1
-for %%F in (loom_game.js loom_game.wasm loom_game.data) do (
+copy /y "build-web\loom_topview.html" "%OUT%\index.html" >nul || exit /b 1
+for %%F in (loom_topview.js loom_topview.wasm loom_topview.data) do (
     copy /y "build-web\%%F" "%OUT%\%%F" >nul || exit /b 1
 )
 

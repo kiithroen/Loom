@@ -65,7 +65,7 @@ android {
                     "-DLOOM_BUILD_TESTS=OFF",
                     "-DLOOM_BUILD_GAME=ON"
                 )
-                targets += listOf("loom_game")
+                targets += listOf("loom_topview")
             }
         }
     }

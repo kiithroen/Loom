@@ -61,7 +61,7 @@ static bool TestGameEnemyScript(std::string& reason) {
 
     game::World world;
     std::string err;
-    const fs::path scriptsDir = fs::path(LOOM_GAME_DIR) / "Scripts";
+    const fs::path scriptsDir = fs::path(LOOM_TOPVIEW_DIR) / "Scripts";
     if (!world.LoadScripts(scriptsDir, err)) {
         reason = "LoadScripts failed: " + err;
         return false;
@@ -587,7 +587,7 @@ script Enemy {
 
     // 2. 실제 Enemy.loom 근접 공격 저스트 패링: 피해 0, 적 경직(Stunned) + 넉백 + 패링 히트스톱
     game::World parryWorld;
-    const fs::path scriptsDir = fs::path(LOOM_GAME_DIR) / "Scripts";
+    const fs::path scriptsDir = fs::path(LOOM_TOPVIEW_DIR) / "Scripts";
     if (!parryWorld.LoadScripts(scriptsDir, err)) {
         reason = "LoadScripts 실패: " + err;
         return false;
@@ -869,7 +869,7 @@ script Archer {
 static bool TestGameEnemyArchetypes(std::string& reason) {
     game::World world;
     std::string err;
-    const fs::path scriptsDir = fs::path(LOOM_GAME_DIR) / "Scripts";
+    const fs::path scriptsDir = fs::path(LOOM_TOPVIEW_DIR) / "Scripts";
     if (!world.LoadScripts(scriptsDir, err)) {
         reason = "LoadScripts 실패: " + err;
         return false;
@@ -1013,7 +1013,7 @@ static bool TestGameEnemyArchetypes(std::string& reason) {
 static bool TestGamePlayerRoll(std::string& reason) {
     game::World world;
     std::string err;
-    if (!world.LoadScripts(std::filesystem::path(LOOM_GAME_DIR) / "Scripts", err)) {
+    if (!world.LoadScripts(std::filesystem::path(LOOM_TOPVIEW_DIR) / "Scripts", err)) {
         reason = "LoadScripts 실패: " + err;
         return false;
     }
@@ -1102,7 +1102,7 @@ static bool TestGamePlayerRoll(std::string& reason) {
 static bool TestGameGuardBreakAndCounter(std::string& reason) {
     game::World world;
     std::string err;
-    if (!world.LoadScripts(std::filesystem::path(LOOM_GAME_DIR) / "Scripts", err)) {
+    if (!world.LoadScripts(std::filesystem::path(LOOM_TOPVIEW_DIR) / "Scripts", err)) {
         reason = "LoadScripts 실패: " + err;
         return false;
     }
@@ -1248,7 +1248,7 @@ script Enemy {
 static bool TestGameEnvironmentSynergy(std::string& reason) {
     game::World world;
     std::string err;
-    const fs::path scriptsDir = fs::path(LOOM_GAME_DIR) / "Scripts";
+    const fs::path scriptsDir = fs::path(LOOM_TOPVIEW_DIR) / "Scripts";
     if (!world.LoadScripts(scriptsDir, err)) {
         reason = "LoadScripts 실패: " + err;
         return false;
@@ -1387,8 +1387,8 @@ script CryptGuardian {
 bool RunGameEnemyVariantsAndStatsTest(std::string& reason) {
     game::World world;
     std::string err;
-    if (!world.LoadData(std::filesystem::path(LOOM_GAME_DIR) / "Data", err) ||
-        !world.LoadScripts(std::filesystem::path(LOOM_GAME_DIR) / "Scripts", err)) {
+    if (!world.LoadData(std::filesystem::path(LOOM_TOPVIEW_DIR) / "Data", err) ||
+        !world.LoadScripts(std::filesystem::path(LOOM_TOPVIEW_DIR) / "Scripts", err)) {
         reason = "로드 실패: " + err;
         return false;
     }

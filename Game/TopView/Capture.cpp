@@ -1,5 +1,5 @@
 // 화면 확인용 캡처 도구(데스크톱 전용). 숨긴 창에서 게임 월드를 정해진 입력으로 돌리며 고른 틱의 가상 해상도 화면을
-// 한 장의 PNG 시트로 모은다. 사용: loom_capture <장면> <출력.png>. 장면 목록은 인자 없이 실행하면 나온다
+// 한 장의 PNG 시트로 모은다. 사용: loom_topview_capture <장면> <출력.png>. 장면 목록은 인자 없이 실행하면 나온다
 #include <cstdio>
 #include <functional>
 #include <string>
@@ -249,7 +249,7 @@ const Scene kScenes[] = {
 
 int main(int argc, char** argv) {
     if (argc < 3) {
-        std::fprintf(stderr, "사용: loom_capture <장면> <출력.png>\n장면:");
+        std::fprintf(stderr, "사용: loom_topview_capture <장면> <출력.png>\n장면:");
         for (const Scene& s : kScenes) {
             std::fprintf(stderr, " %s", s.name);
         }
@@ -269,7 +269,7 @@ int main(int argc, char** argv) {
 
     SetTraceLogLevel(LOG_WARNING);
     SetConfigFlags(FLAG_WINDOW_HIDDEN);
-    InitWindow(game::kVirtualWidth, game::kVirtualHeight, "loom_capture");
+    InitWindow(game::kVirtualWidth, game::kVirtualHeight, "loom_topview_capture");
 
     game::World world;
     std::string err;

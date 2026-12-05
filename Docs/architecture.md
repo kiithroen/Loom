@@ -41,15 +41,15 @@ flowchart TD
 
 ## 저장소 전략
 
-첫 번째 게임 출시까지는 단일 저장소 안에서 CMake 타깃(`loom_core`, `loom_runtime`, `game_framework`, `loom_game_sim`·`loom_game`, `sideview_sim`·`loom_sideview`)으로 계층을 분리해 개발 속도를 우선한다. 두 번째 게임을 시작하는 시점에 프레임워크와 엔진을 별도 저장소로 분리한다.
+첫 번째 게임 출시까지는 단일 저장소 안에서 CMake 타깃(`loom_core`, `loom_runtime`, `game_framework`, `topview_sim`·`loom_topview`, `sideview_sim`·`loom_sideview`)으로 계층을 분리해 개발 속도를 우선한다. 두 번째 게임을 시작하는 시점에 프레임워크와 엔진을 별도 저장소로 분리한다.
 
 | CMake 타깃 | 계층 | 경로 |
 |---|---|---|
 | `loom_core` | 1계층 (`Loom::Core`) | `Include/Loom/`, `Source/Loom/` |
 | `loom_runtime` | 2계층 헤드리스 공통 런타임 | `Include/Loom/` (`ScriptRuntime.h`, `RuntimeTools.h`, `HeadlessTest.h`), `Source/Loom/` (`ScriptRuntime.cpp`, `RuntimeTools.cpp`) |
-| `game_framework_headers` | 2계층 공통 헤더 경로(`"Framework/X.h"`, 저장소 루트) | 헤더만 쓰는 헤드리스 타깃(`loom_game_sim`·테스트)이 링크한다 |
-| `game_framework` | 2계층 raylib 플랫폼 셸과 게임 공통 도구 | `Framework/` (`Input.h`, `FixedLoop.h`, `App.*`, `Storage.*`, `Synth.*`, `AudioPlayer.*`, `DebugTime.h`, `ObjectTable.h`, 데스크톱 개발용 `AssetDir.h`·`FrameSheet.*`). `ObjectTable.h` 는 헤더만이라 raylib 없는 `loom_game_sim`·테스트도 쓴다 |
+| `game_framework_headers` | 2계층 공통 헤더 경로(`"Framework/X.h"`, 저장소 루트) | 헤더만 쓰는 헤드리스 타깃(`topview_sim`·테스트)이 링크한다 |
+| `game_framework` | 2계층 raylib 플랫폼 셸과 게임 공통 도구 | `Framework/` (`Input.h`, `FixedLoop.h`, `App.*`, `Storage.*`, `Synth.*`, `AudioPlayer.*`, `DebugTime.h`, `ObjectTable.h`, 데스크톱 개발용 `AssetDir.h`·`FrameSheet.*`). `ObjectTable.h` 는 헤더만이라 raylib 없는 `topview_sim`·테스트도 쓴다 |
 | `game_debug_ui` | 2계층 디버그 패널(데스크톱, `LOOM_ENABLE_DEBUG_UI`) | `Framework/DebugUi.*` |
-| `loom_game_sim` / `loom_game` | 3계층 탑다운 샘플 게임 | `Game/TopView/` ([`sample_topview.md`](sample_topview.md)) |
+| `topview_sim` / `loom_topview` | 3계층 탑다운 샘플 게임 | `Game/TopView/` ([`sample_topview.md`](sample_topview.md)) |
 | `sideview_sim` / `loom_sideview` | 3계층 횡스크롤 샘플 게임(데스크톱만) | `Game/SideView/` ([`sample_sideview.md`](sample_sideview.md)) |
 | `loom_tests_common` / `loom_tests_topview` / `loom_tests_sideview` | 테스트(계층·게임별 실행 파일) | `Tests/`. 공통은 1·2계층만 링크하고, 게임 테스트는 그 게임의 `*_sim` 만 링크한다. 그래서 한 게임 코드가 깨져도 다른 쪽을 빌드·검증할 수 있다 |

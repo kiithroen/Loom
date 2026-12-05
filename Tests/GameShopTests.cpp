@@ -13,7 +13,7 @@ const game::Input kPressA{0.0f, 0.0f, true};
 
 bool LoadFullWorld(game::World& world, std::string& reason) {
     std::string err;
-    const fs::path gameDir(LOOM_GAME_DIR);
+    const fs::path gameDir(LOOM_TOPVIEW_DIR);
     if (!world.LoadRooms(gameDir / "Rooms", err) || !world.LoadData(gameDir / "Data", err) ||
         !world.LoadScripts(gameDir / "Scripts", err)) {
         reason = "게임 리소스 로드 실패: " + err;
@@ -83,7 +83,7 @@ bool OpenOffer(game::World& world, const game::ShopShelf& shelf, std::string& re
 bool TestShopGeneration(std::string& reason) {
     game::RoomTemplateSet withShop;
     std::string err;
-    if (!withShop.LoadDirectory(fs::path(LOOM_GAME_DIR) / "Rooms", err)) {
+    if (!withShop.LoadDirectory(fs::path(LOOM_TOPVIEW_DIR) / "Rooms", err)) {
         reason = "방 템플릿 로드 실패: " + err;
         return false;
     }
@@ -96,7 +96,7 @@ bool TestShopGeneration(std::string& reason) {
         }
         for (const game::RoomTemplate& tpl : withShop.Templates(static_cast<game::RoomType>(t))) {
             names.push_back(tpl.name);
-            texts.push_back(ReadAll(fs::path(LOOM_GAME_DIR) / "Rooms" / tpl.name));
+            texts.push_back(ReadAll(fs::path(LOOM_TOPVIEW_DIR) / "Rooms" / tpl.name));
         }
     }
     std::vector<game::RoomTemplateUnit> units;
