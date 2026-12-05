@@ -2,7 +2,7 @@
 <html lang="ko">
 <head>
     <meta charset="utf-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
     <title>Loom Game</title>
     <style>
         html, body {
@@ -15,6 +15,7 @@
             align-items: center;
             justify-content: center;
             overflow: hidden;
+            overscroll-behavior: none;
         }
         canvas.emscripten {
             display: block;
@@ -22,8 +23,11 @@
             outline: none;
             image-rendering: pixelated;
             image-rendering: crisp-edges;
-            max-width: 100vw;
-            max-height: 100vh;
+            touch-action: none;
+            -webkit-user-select: none;
+            user-select: none;
+            -webkit-touch-callout: none;
+            -webkit-tap-highlight-color: transparent;
         }
     </style>
 </head>
@@ -35,6 +39,28 @@
                 e.preventDefault();
             }
         }, { passive: false });
+
+        // raylib 의 miniaudio 는 click·touchend 에서만 AudioContext 를 깨운다. 키보드로만 시작해도 소리가 나도록
+        // keydown 에서도 깨우고, 모든 장치가 running 이 되면 리스너를 뗀다
+        function loomUnlockAudio() {
+            var ma = window.miniaudio;
+            if (!ma || !ma.devices) {
+                return;
+            }
+            var pending = false;
+            for (var i = 0; i < ma.devices.length; ++i) {
+                var device = ma.devices[i];
+                if (device && device.webaudio && device.webaudio.state !== 'running') {
+                    pending = true;
+                }
+            }
+            if (pending) {
+                ma.unlock();
+            } else {
+                window.removeEventListener('keydown', loomUnlockAudio, true);
+            }
+        }
+        window.addEventListener('keydown', loomUnlockAudio, true);
 
         var Module = {
             canvas: document.getElementById('canvas')

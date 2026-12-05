@@ -159,7 +159,9 @@ int main(int argc, char** argv) {
     config.integerScaling = true;
     config.letterboxColor = game::palette::kVoid;
 #if defined(__ANDROID__)
-    config.enableTouchOverlay = true;
+    config.touchOverlay = framework::TouchOverlay::On;
+#elif defined(__EMSCRIPTEN__)
+    config.touchOverlay = framework::TouchOverlay::OnFirstTouch;
 #endif
 
     auto loadGameAssets = [&](bool initial) {
@@ -256,6 +258,12 @@ int main(int argc, char** argv) {
 #endif
         audio.Shutdown();
         atlas.Unload();
+    };
+    hooks.onSuspend = [&]() {
+        if (world.State() == game::RunState::Playing) {
+            paused = true;
+            audio.SetPaused(true);
+        }
     };
     hooks.onTick = [&](const framework::InputState& input) {
         bool restartedByAction = false;

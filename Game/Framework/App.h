@@ -11,6 +11,10 @@
 
 namespace framework {
 
+// 화면 터치 버튼(D패드·A·B·C·S) 표시 방식. OnFirstTouch 는 첫 터치가 들어온 뒤부터 켠다(웹 빌드 하나를 PC·모바일 브라우저가 함께 쓴다).
+// 켜져 있는 동안 마우스 버튼은 공격·가드로 읽지 않는다
+enum class TouchOverlay { Off, On, OnFirstTouch };
+
 struct AppConfig {
     std::string title = "Loom Game";
     // 저장 폴더 이름(Framework/Storage.h). 비우면 저장하지 않는다
@@ -20,7 +24,7 @@ struct AppConfig {
     int initialScale = 3;
     int tickRate = 60;
     bool integerScaling = true;
-    bool enableTouchOverlay = false;
+    TouchOverlay touchOverlay = TouchOverlay::Off;
     Color letterboxColor = {12, 12, 16, 255};
 };
 
@@ -30,6 +34,8 @@ class Canvas;
 struct AppHooks {
     // 저장 파일을 다 불러온 뒤(IsStorageReady) 첫 프레임에서 한 번 부른다. 여기서 저장 파일을 읽어도 된다
     std::function<void()> onInit;
+    // 앱이 화면에서 내려갈 때(웹 탭 숨김) 부른다. 숨은 동안은 프레임이 돌지 않으므로 게임은 여기서 일시정지 화면으로 간다
+    std::function<void()> onSuspend;
     std::function<void(const InputState&)> onTick;
     std::function<void(int virtualWidth, int virtualHeight)> onRender;
     std::function<void(Canvas&)> onOverlayRender;

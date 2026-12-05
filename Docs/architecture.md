@@ -23,9 +23,9 @@ flowchart TD
 
 - **플랫폼 셸 (raylib)**:
   - 고정 저해상도 `RenderTexture2D`(`TEXTURE_FILTER_POINT`) 기반 가상 해상도 캔버스 및 정수 스케일링/레터박스 출력
-  - 플랫폼별 메인 루프(PC 창 루프, 웹 `emscripten_set_main_loop`, 안드로이드 라이프사이클 pause/resume)
-  - 입력 추상화(키보드·게임패드·모바일 터치 버튼을 단일 입력 구조체로 통합)
-  - 오디오 재생(웹 첫 입력 잠금 해제, 안드로이드 백그라운드 정지 대응) 및 리소스 로더(`LoadFileData` / 임베드 헤더)
+  - 플랫폼별 메인 루프(PC 창 루프, 웹 `emscripten_set_main_loop`, 안드로이드 라이프사이클 pause/resume). 웹은 탭이 숨으면 프레임이 멈추므로 숨는 순간 `AppHooks::onSuspend` 로 게임에 알린다
+  - 입력 추상화(키보드·게임패드·모바일 터치 버튼을 단일 입력 구조체로 통합). 터치 버튼은 `AppConfig::touchOverlay` 로 끄거나(PC), 항상 켜거나(안드로이드), 첫 터치 뒤에 켠다(웹)
+  - 오디오 재생(웹 첫 입력 잠금 해제, 안드로이드 백그라운드 정지 대응) 및 리소스 로더(`LoadFileData` / 임베드 헤더). 웹 오디오 잠금은 miniaudio 가 click·touchend 에서, `Web/shell.html` 이 keydown 에서 푼다
   - 저장 파일(`Framework/Storage.h`): `AppConfig::storageId` 이름의 플랫폼별 저장 폴더(Windows `%APPDATA%`, 그 밖의 데스크톱 `$XDG_DATA_HOME`, 웹은 IndexedDB 와 동기화하는 IDBFS 폴더, 안드로이드는 아직 없음)에 파일 이름으로 읽고 쓴다. 쓰기는 임시 파일을 거쳐 바꿔치기하고, 웹은 쓴 뒤 IndexedDB 에 반영한다. 웹은 IndexedDB 에서 불러오기를 마친 첫 프레임에 `onInit` 을 부른다
 - **공통 런타임 (헤드리스 가능)**:
   - 고정 틱 누적기(`Step`)와 결정적 시뮬레이션 루프

@@ -10,6 +10,7 @@
 
 #ifdef __EMSCRIPTEN__
 #include <emscripten/emscripten.h>
+#include <emscripten/html5.h>
 #endif
 
 namespace framework {
@@ -72,12 +73,14 @@ struct AppState {
     InputState pendingInput{};
     uint32_t prevTouchDown = 0;
     bool started = false;
+    bool touchOverlayActive = false;
 
     AppState(const AppConfig& cfg, AppHooks h)
         : config(cfg),
           hooks(std::move(h)),
           canvas(cfg.virtualWidth, cfg.virtualHeight),
-          loop(cfg.tickRate) {}
+          loop(cfg.tickRate),
+          touchOverlayActive(cfg.touchOverlay == TouchOverlay::On) {}
 
     // 저장 파일을 불러오는 동안(웹 IndexedDB)은 레터박스 색만 칠하고, 끝난 첫 프레임에 onInit 을 부른다
     bool EnsureStarted() {
@@ -102,10 +105,13 @@ struct AppState {
         if (!EnsureStarted()) {
             return;
         }
+        if (!touchOverlayActive && config.touchOverlay == TouchOverlay::OnFirstTouch && GetTouchPointCount() > 0) {
+            touchOverlayActive = true;
+        }
         const bool blockKeyboard = hooks.shouldBlockKeyboard && hooks.shouldBlockKeyboard();
         const bool blockMouse = hooks.shouldBlockMouse && hooks.shouldBlockMouse();
-        InputState frame = PollInput(config.enableTouchOverlay, !blockKeyboard, !blockMouse);
-        if (config.enableTouchOverlay) {
+        InputState frame = PollInput(touchOverlayActive, !blockKeyboard, !blockMouse);
+        if (touchOverlayActive) {
             uint32_t touchDown =
                 frame.down & (Mask(Button::Action) | Mask(Button::Secondary) | Mask(Button::Roll) | Mask(Button::Skill));
             // 터치 엣지는 이전 프레임과 비교해 보완한다
@@ -130,7 +136,7 @@ struct AppState {
 
         BeginDrawing();
         canvas.Present(config.letterboxColor, config.integerScaling);
-        if (config.enableTouchOverlay) {
+        if (touchOverlayActive) {
             DrawTouchOverlay(GetScreenWidth(), GetScreenHeight());
         }
         if (hooks.onOverlayRender) {
@@ -143,6 +149,15 @@ struct AppState {
 #ifdef __EMSCRIPTEN__
 void EmscriptenFrame(void* arg) {
     static_cast<AppState*>(arg)->Frame();
+}
+
+// 탭이 숨으면 브라우저가 requestAnimationFrame 을 멈춰 프레임이 돌지 않는다. 숨는 순간 게임에 알려 일시정지시킨다
+EM_BOOL OnVisibilityChange(int, const EmscriptenVisibilityChangeEvent* event, void* user) {
+    auto* state = static_cast<AppState*>(user);
+    if (event->hidden && state->started && state->hooks.onSuspend) {
+        state->hooks.onSuspend();
+    }
+    return EM_FALSE;
 }
 #endif
 
@@ -322,6 +337,7 @@ int RunApp(const AppConfig& config, AppHooks hooks) {
     {
         AppState state(config, std::move(hooks));
 #ifdef __EMSCRIPTEN__
+        emscripten_set_visibilitychange_callback(&state, EM_FALSE, OnVisibilityChange);
         emscripten_set_main_loop_arg(EmscriptenFrame, &state, 0, 1);
 #else
         while (!WindowShouldClose()) {
