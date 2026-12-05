@@ -6,6 +6,10 @@
 #include <iterator>
 #include <system_error>
 
+#ifdef __ANDROID__
+#include "Framework/AndroidGlue.h"
+#endif
+
 #ifdef __EMSCRIPTEN__
 #include <emscripten/emscripten.h>
 
@@ -71,8 +75,13 @@ std::filesystem::path PlatformSaveDir(const std::string& storageId) {
 #if defined(__EMSCRIPTEN__)
     return std::filesystem::path("/") / storageId;
 #elif defined(__ANDROID__)
+    // 앱 전용 내부 저장소라 다른 앱과 겹치지 않으므로 storageId 폴더를 따로 두지 않는다. 앱을 지우면 함께 지워진다
     (void)storageId;
-    return {};
+    android_app* app = GetAndroidApp();
+    if (app == nullptr || app->activity == nullptr || app->activity->internalDataPath == nullptr) {
+        return {};
+    }
+    return std::filesystem::path(app->activity->internalDataPath);
 #elif defined(_WIN32)
     // 사용자 이름에 한글이 들어갈 수 있어 넓은 문자로 읽는다
     wchar_t* appData = nullptr;

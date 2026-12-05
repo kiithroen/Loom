@@ -9,7 +9,7 @@ namespace framework {
 // 플랫폼별 저장 폴더에 작은 저장 파일(설정·진행)을 이름으로 읽고 쓴다. RunApp 이 첫 프레임 전에 InitStorage 를 부르고,
 // IsStorageReady 가 true 가 된 뒤에 onInit 을 부른다.
 // 저장 위치: Windows 는 %APPDATA%\<storageId>, 그 밖의 데스크톱은 $XDG_DATA_HOME(없으면 ~/.local/share)/<storageId>,
-// 웹은 IndexedDB 와 동기화하는 메모리 FS 폴더 /<storageId>. 안드로이드는 아직 정하지 않아 저장하지 않는다
+// 웹은 IndexedDB 와 동기화하는 메모리 FS 폴더 /<storageId>, 안드로이드는 앱 내부 저장소(internalDataPath)
 void InitStorage(const std::string& storageId);
 
 // 저장 파일을 불러오는 중이 아니면 true 다. 웹은 IndexedDB 에서 불러오기를 마칠 때까지 false 다

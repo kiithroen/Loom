@@ -30,7 +30,7 @@
 |---|---|
 | Windows | `%APPDATA%\LoomDungeon\` |
 | 웹 | 메모리 FS `/LoomDungeon` 을 IDBFS 로 마운트한다. 브라우저 IndexedDB 의 데이터베이스 `/LoomDungeon` 에 남는다(출처별) |
-| 안드로이드 | 아직 저장하지 않는다 |
+| 안드로이드 | 앱 전용 내부 저장소(`ANativeActivity::internalDataPath`). 앱을 지우면 함께 지워진다 |
 
 ## PC 게임 에셋 경로
 
