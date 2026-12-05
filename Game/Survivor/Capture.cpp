@@ -1,10 +1,12 @@
 // 서바이버 샘플 화면 확인용 캡처 도구(데스크톱 전용). 숨긴 창에서 느린 원을 그리며 걷고(레벨업 선택은 아래로 한 칸 옮겨 고른다)
-// 정해진 틱의 화면을 한 장의 PNG 시트로 모은다. 사용: loom_survivor_capture <출력.png>
+// 정해진 틱의 화면을 한 장의 PNG 시트로 모은다. 사용: loom_survivor_capture [skills] <출력.png>
+// skills 장면은 시작하자마자 공격 스킬을 최대 레벨로 올리고 진화까지 시켜 둔 채 같은 길을 걷는다
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
 #include <filesystem>
 #include <string>
+#include <string_view>
 #include <vector>
 
 #include "Framework/AssetDir.h"
@@ -25,14 +27,34 @@ constexpr int kChoiceCaptureOffset = 5;
 constexpr int kChoiceHoldTicks = 20;
 constexpr int kChoiceDownTick = 10;
 constexpr float kLoopSeconds = 12.0f;
+// skills 장면에서 찍는 틱. 화염병이 날아가는 장면이 걸리도록 몇 틱 간격으로 묶어 찍는다
+constexpr int kSkillsCaptureTicks[] = {600, 610, 620, 1500, 1510, 1520, 2400, 2410, 2420};
+// skills 장면에서 최대 레벨까지 올릴 만큼 준다(최대 레벨은 스킬 스크립트의 표가 정한다)
+constexpr int kSkillsGrants = 5;
+
+// 공격 스킬 넷을 올리고 Bolt·Aura 를 진화시킨다. 진화 조건과 칸 수는 레벨업 스크립트 몫이라 여기서는 따지지 않는다
+void GrantShowcaseSkills(survivor::World& world) {
+    for (const char* skill : {"Bolt", "Aura", "Slash", "Firebomb"}) {
+        while (world.SkillLevel(skill) < kSkillsGrants) {
+            world.GrantSkill(skill);
+        }
+    }
+    world.GrantSkill("Might");
+    world.GrantSkill("Vigor");
+    world.EvolveSkill("Bolt", "HolyBolt");
+    world.EvolveSkill("Aura", "SoulAura");
+}
 
 }  // namespace
 
 int main(int argc, char** argv) {
-    if (argc < 2) {
-        std::fprintf(stderr, "사용: loom_survivor_capture <출력.png>\n");
+    const std::string_view scene = argc == 3 ? std::string_view(argv[1]) : std::string_view{};
+    const bool skillsScene = scene == "skills";
+    if (argc < 2 || argc > 3 || (argc == 3 && !skillsScene)) {
+        std::fprintf(stderr, "사용: loom_survivor_capture [skills] <출력.png>\n");
         return 2;
     }
+    const char* outPath = argv[argc - 1];
     SetTraceLogLevel(LOG_WARNING);
     SetConfigFlags(FLAG_WINDOW_HIDDEN);
     InitWindow(survivor::kVirtualWidth, survivor::kVirtualHeight, "loom_survivor_capture");
@@ -46,15 +68,21 @@ int main(int argc, char** argv) {
         CloseWindow();
         return 1;
     }
+    if (skillsScene) {
+        world.Step({});
+        GrantShowcaseSkills(world);
+    }
 
     int code = 0;
     RenderTexture2D target = LoadRenderTexture(survivor::kVirtualWidth, survivor::kVirtualHeight);
     {
         framework::FrameSheet sheet(kSheetColumns, kFrameScale);
-        std::vector<int> captureTicks(std::begin(kCaptureTicks), std::end(kCaptureTicks));
+        std::vector<int> captureTicks = skillsScene
+                                            ? std::vector<int>(std::begin(kSkillsCaptureTicks), std::end(kSkillsCaptureTicks))
+                                            : std::vector<int>(std::begin(kCaptureTicks), std::end(kCaptureTicks));
         const float omega = 6.2831853f / (kLoopSeconds * survivor::kTickRate);
         int choiceTicks = 0;
-        bool choiceCaptured = false;
+        bool choiceCaptured = skillsScene;
         const int lastTick = *std::max_element(captureTicks.begin(), captureTicks.end());
         for (int tick = 1; tick <= lastTick + kChoiceCaptureOffset; ++tick) {
             survivor::Input in;
@@ -99,11 +127,11 @@ int main(int argc, char** argv) {
             std::fprintf(stderr, "런타임 오류: %s\n", world.RuntimeErrors().front().message.c_str());
             code = 1;
         }
-        if (!sheet.Export(argv[1])) {
-            std::fprintf(stderr, "PNG 저장 실패: %s\n", argv[1]);
+        if (!sheet.Export(outPath)) {
+            std::fprintf(stderr, "PNG 저장 실패: %s\n", outPath);
             code = 1;
         } else {
-            std::printf("저장: %s\n", argv[1]);
+            std::printf("저장: %s\n", outPath);
         }
     }
     UnloadRenderTexture(target);

@@ -1,4 +1,5 @@
-// 레벨업. 스킬 목록에서 후보를 뽑아 묻고 고른 스킬을 준다. 후보 규칙(최대 레벨, 공격·패시브 칸 수)은 여기서 정한다
+// 레벨업. 스킬 목록에서 후보를 뽑아 묻고 고른 스킬을 준다. 후보 규칙(최대 레벨, 공격·패시브 칸 수, 진화 조건)은 여기서 정한다.
+// 후보 번호는 SKILLS 와 EVOLUTIONS 를 이어 센다: SKILLS.Length 보다 작으면 스킬, 아니면 진화다
 
 enum SkillKind { Attack, Passive }
 
@@ -15,8 +16,29 @@ const SkillEntry[] SKILLS = {
     { "Bolt", "Magic Bolt", "Shoots the nearest enemy", SkillKind.Attack, 5 },
     { "Orbit", "Orbit Blades", "Blades circle around you", SkillKind.Attack, 5 },
     { "Aura", "Ward Aura", "Hurts enemies near you", SkillKind.Attack, 5 },
+    { "Slash", "Slash", "Cuts in front, then behind", SkillKind.Attack, 5 },
+    { "Firebomb", "Firebomb", "Leaves fire where it lands", SkillKind.Attack, 5 },
     { "Might", "Might", "+10% damage", SkillKind.Passive, 5 },
-    { "Haste", "Haste", "Skills recharge faster", SkillKind.Passive, 5 }
+    { "Haste", "Haste", "Skills recharge faster", SkillKind.Passive, 5 },
+    { "Reach", "Reach", "Bigger attacks", SkillKind.Passive, 5 },
+    { "Swift", "Swift", "Move faster", SkillKind.Passive, 5 },
+    { "Magnet", "Magnet", "Pick up gems from afar", SkillKind.Passive, 5 },
+    { "Vigor", "Vigor", "+20 max health", SkillKind.Passive, 5 }
+};
+
+// 진화. from 이 최대 레벨이고 with 를 가졌으면 후보 맨 앞에 나오고, 고르면 from 을 to 로 갈아 끼운다(레벨은 그대로)
+record Evolution
+{
+    string from;
+    string with;
+    string to;
+    string name;
+    string desc;
+}
+
+const Evolution[] EVOLUTIONS = {
+    { "Bolt", "Might", "HolyBolt", "Holy Bolt", "Bolts burst on kill" },
+    { "Aura", "Vigor", "SoulAura", "Soul Aura", "Kills heal you" }
 };
 
 const string START_SKILL = "Bolt";
@@ -25,12 +47,38 @@ const int MAX_PASSIVE = 4;
 // 줄 수 있는 스킬이 없을 때 대신 채우는 체력
 const int FALLBACK_HEAL = 20;
 
+int MaxLevelOf(string id)
+{
+    for (int i = 0; i < SKILLS.Length; i++)
+    {
+        if (SKILLS[i].id == id)
+        {
+            return SKILLS[i].maxLevel;
+        }
+    }
+    return 0;
+}
+
+// id 스킬을 진화시켜 갈아 끼웠는지
+bool Evolved(string id)
+{
+    for (int e = 0; e < EVOLUTIONS.Length; e++)
+    {
+        if (EVOLUTIONS[e].from == id && SkillLevel(EVOLUTIONS[e].to) > 0)
+        {
+            return true;
+        }
+    }
+    return false;
+}
+
+// 가진 스킬 수. 진화한 스킬은 공격 칸을 그대로 차지한다
 int OwnedCount(int kind)
 {
     int count = 0;
     for (int i = 0; i < SKILLS.Length; i++)
     {
-        if (SKILLS[i].kind == kind && SkillLevel(SKILLS[i].id) > 0)
+        if (SKILLS[i].kind == kind && (SkillLevel(SKILLS[i].id) > 0 || Evolved(SKILLS[i].id)))
         {
             count++;
         }
@@ -38,8 +86,32 @@ int OwnedCount(int kind)
     return count;
 }
 
+bool EvolutionReady(int e)
+{
+    string from = EVOLUTIONS[e].from;
+    return SkillLevel(from) >= MaxLevelOf(from) && SkillLevel(EVOLUTIONS[e].with) > 0 &&
+           SkillLevel(EVOLUTIONS[e].to) == 0;
+}
+
+// 조건이 맞은 첫 진화의 후보 번호. 없으면 -1
+int PickEvolution()
+{
+    for (int e = 0; e < EVOLUTIONS.Length; e++)
+    {
+        if (EvolutionReady(e))
+        {
+            return SKILLS.Length + e;
+        }
+    }
+    return -1;
+}
+
 bool Eligible(int i)
 {
+    if (Evolved(SKILLS[i].id))
+    {
+        return false;
+    }
     int level = SkillLevel(SKILLS[i].id);
     if (level >= SKILLS[i].maxLevel)
     {
@@ -91,15 +163,25 @@ string Label(int i)
     {
         return "";
     }
+    if (i >= SKILLS.Length)
+    {
+        int e = i - SKILLS.Length;
+        return "EVOLVE " + EVOLUTIONS[e].name + "\n" + EVOLUTIONS[e].desc;
+    }
     int next = SkillLevel(SKILLS[i].id) + 1;
     string head = next == 1 ? "NEW " : "Lv" + ToString(next) + " ";
     return head + SKILLS[i].name + "\n" + SKILLS[i].desc;
 }
 
-// 후보 셋을 묻고 고른 스킬을 준다. 줄 것이 없으면 체력을 채운다. 답을 받지 못하고 화면이 닫혔으면 거짓
+// 후보 셋을 묻고 고른 스킬을 주거나 진화시킨다. 조건이 맞은 진화가 있으면 첫 칸이다.
+// 줄 것이 없으면 체력을 채운다. 답을 받지 못하고 화면이 닫혔으면 거짓
 bool Offer()
 {
-    int a = PickEligible(-1, -1);
+    int a = PickEvolution();
+    if (a < 0)
+    {
+        a = PickEligible(-1, -1);
+    }
     if (a < 0)
     {
         HealPlayer(FALLBACK_HEAL);
@@ -119,7 +201,15 @@ bool Offer()
     {
         return false;
     }
-    GrantSkill(SKILLS[chosen].id);
+    if (chosen >= SKILLS.Length)
+    {
+        int e = chosen - SKILLS.Length;
+        EvolveSkill(EVOLUTIONS[e].from, EVOLUTIONS[e].to);
+    }
+    else
+    {
+        GrantSkill(SKILLS[chosen].id);
+    }
     return true;
 }
 

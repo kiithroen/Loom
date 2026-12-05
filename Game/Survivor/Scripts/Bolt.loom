@@ -24,6 +24,16 @@ script Bolt
     const int GAP = 0.1s;  // 연사 간격
     const float KNOCKBACK = 1.0;
 
+    // 진화 스킬이 덮어쓰는 값
+    int _extraPierce = 0;
+    float _sizeScale = 1.0;
+
+    // 한 번에 쏘는 발 수. 진화 스킬이 덮어쓴다
+    int ShotCount(BoltLevel lv)
+    {
+        return lv.count;
+    }
+
     void Shoot(BoltLevel lv)
     {
         vec2 from = PlayerPos;
@@ -32,9 +42,9 @@ script Bolt
         {
             dir = PlayerAim;
         }
-        int bolt = SpawnHitbox(HitboxLook.Bolt, from, Area(SIZE), Damage(lv.damage), LIFE);
+        int bolt = SpawnHitbox(HitboxLook.Bolt, from, Area(SIZE * _sizeScale), Damage(lv.damage), LIFE);
         SetHitboxVelocity(bolt, dir * SPEED);
-        SetHitboxPierce(bolt, lv.pierce);
+        SetHitboxPierce(bolt, lv.pierce + _extraPierce);
         SetHitboxKnockback(bolt, KNOCKBACK);
     }
 
@@ -47,7 +57,7 @@ script Bolt
                 wait until HasEnemyWithin(RANGE);
                 // 레벨은 사격마다 다시 읽는다. 그래서 Upgraded 를 받지 않아도 다음 사격부터 새 수치다
                 BoltLevel lv = LEVELS[ClampInt(Level, 1, LEVELS.Length) - 1];
-                for (int i = 0; i < lv.count; i++)
+                for (int i = 0; i < ShotCount(lv); i++)
                 {
                     Shoot(lv);
                     wait GAP;
@@ -55,5 +65,25 @@ script Bolt
                 wait Cooldown(lv.cooldown);
             }
         }
+    }
+}
+
+// 진화: 성스러운 탄(Bolt 최대 레벨 + Might). 더 크고 더 많이 쏘고 더 꿰뚫으며, 탄이 적을 쓰러뜨린 자리에서 터진다
+script HolyBolt : Bolt
+{
+    int _extraPierce = 2;
+    float _sizeScale = 1.6;
+    const float BURST = 18.0;     // 터지는 원의 반지름
+    const int BURST_DAMAGE = 4;
+    const int BURST_TICKS = 0.1s;
+
+    int ShotCount(BoltLevel lv)
+    {
+        return lv.count + 2;
+    }
+
+    on Killed(vec2 pos)
+    {
+        SpawnHitbox(HitboxLook.Burst, pos, Area(BURST), Damage(BURST_DAMAGE), BURST_TICKS);
     }
 }

@@ -31,3 +31,27 @@ script Haste : Passive
     int _stat = Stat.Haste;
     int _perLevel = 8;
 }
+
+script Reach : Passive
+{
+    int _stat = Stat.Area;
+    int _perLevel = 10;
+}
+
+script Swift : Passive
+{
+    int _stat = Stat.Speed;
+    int _perLevel = 8;
+}
+
+script Magnet : Passive
+{
+    int _stat = Stat.Magnet;
+    int _perLevel = 30;
+}
+
+script Vigor : Passive
+{
+    int _stat = Stat.MaxHp;
+    int _perLevel = 20;
+}

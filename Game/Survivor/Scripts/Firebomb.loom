@@ -1,0 +1,55 @@
+// 화염병. 범위 안 무작위 적 쪽으로 병을 던지고, 병이 떨어진 자리에 불 장판을 남긴다.
+// 병은 피해 없는 히트박스이고, WaitHitboxEnd 가 떨어진 자리를 돌려줄 때까지 기다린다(던지기 → 떨어짐 → 불 장판 사슬)
+
+record FirebombLevel
+{
+    int damage;
+    float radius;  // 불 장판 반지름
+    int burn;      // 불 장판이 남는 틱
+    int count;     // 한 번에 차례로 던지는 병 수
+    int cooldown;  // 다음 던지기까지(틱)
+}
+
+script Firebomb
+{
+    const FirebombLevel[] LEVELS = {
+        { damage = 2, radius = 14.0, burn = 2.0s, count = 1, cooldown = 3.0s },
+        { damage = 2, radius = 16.0, burn = 2.5s, count = 1, cooldown = 2.8s },
+        { damage = 3, radius = 18.0, burn = 2.5s, count = 2, cooldown = 2.8s },
+        { damage = 3, radius = 20.0, burn = 3.0s, count = 2, cooldown = 2.5s },
+        { damage = 4, radius = 24.0, burn = 3.0s, count = 3, cooldown = 2.5s }
+    };
+    const float RANGE = 140.0;
+    const int FLIGHT = 0.5s;  // 병이 날아가는 틱
+    const float BOTTLE_SIZE = 3.0;
+    const int REHIT = 0.5s;   // 불 장판이 같은 적을 다시 태우기까지
+
+    void Throw(FirebombLevel lv)
+    {
+        vec2 from = PlayerPos;
+        vec2 target = RandomEnemyPos(RANGE);
+        int bottle = SpawnHitbox(HitboxLook.Bottle, from, BOTTLE_SIZE, 0, FLIGHT);
+        SetHitboxVelocity(bottle, (target - from) / FLIGHT);
+        vec2 landed = WaitHitboxEnd(bottle);
+        int fire = SpawnHitbox(HitboxLook.Flame, landed, Area(lv.radius), Damage(lv.damage), lv.burn);
+        SetHitboxRehit(fire, REHIT);
+    }
+
+    initial state Throwing
+    {
+        enter
+        {
+            while (true)
+            {
+                wait until HasEnemyWithin(RANGE);
+                // 레벨은 던질 때마다 다시 읽는다
+                FirebombLevel lv = LEVELS[ClampInt(Level, 1, LEVELS.Length) - 1];
+                for (int i = 0; i < lv.count; i++)
+                {
+                    Throw(lv);
+                }
+                wait Cooldown(lv.cooldown);
+            }
+        }
+    }
+}

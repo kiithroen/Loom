@@ -18,12 +18,15 @@ script Aura
     };
     const float KNOCKBACK = 0.6;
 
+    // 진화 스킬이 덮어쓰는 반지름 배수
+    float _radiusScale = 1.0;
+
     initial state On
     {
         enter
         {
             AuraLevel lv = LEVELS[ClampInt(Level, 1, LEVELS.Length) - 1];
-            int aura = SpawnHitbox(HitboxLook.Aura, PlayerPos, Area(lv.radius), Damage(lv.damage), 0);
+            int aura = SpawnHitbox(HitboxLook.Aura, PlayerPos, Area(lv.radius * _radiusScale), Damage(lv.damage), 0);
             defer RemoveHitbox(aura);
             SetHitboxFollow(aura, true);
             SetHitboxRehit(aura, Cooldown(lv.rehit));
@@ -44,5 +47,17 @@ script Aura
     on StatsChanged
     {
         go On;
+    }
+}
+
+// 진화: 영혼 오라(Aura 최대 레벨 + Vigor). 더 넓고, 오라가 적을 쓰러뜨릴 때마다 체력을 조금 채운다
+script SoulAura : Aura
+{
+    float _radiusScale = 1.4;
+    const int HEAL = 1;
+
+    on Killed(vec2 pos)
+    {
+        HealPlayer(HEAL);
     }
 }

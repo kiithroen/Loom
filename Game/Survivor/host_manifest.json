@@ -7,7 +7,7 @@
     },
     {
       "name": "HitboxLook",
-      "members": { "Bolt": 0, "Blade": 1, "Aura": 2, "Flame": 3, "Slash": 4 }
+      "members": { "Bolt": 0, "Blade": 1, "Aura": 2, "Flame": 3, "Slash": 4, "Bottle": 5, "Burst": 6 }
     },
     {
       "name": "Stat",
@@ -980,6 +980,36 @@
       "params": ["vec2"],
       "variadic": false,
       "returns": null,
+      "waits": false,
+      "property": false,
+      "objectMember": false,
+      "formatParam": -1
+    },
+    {
+      "name": "RandomEnemyPos",
+      "params": ["float"],
+      "variadic": false,
+      "returns": "vec2",
+      "waits": false,
+      "property": false,
+      "objectMember": false,
+      "formatParam": -1
+    },
+    {
+      "name": "WaitHitboxEnd",
+      "params": ["int"],
+      "variadic": false,
+      "returns": "vec2",
+      "waits": true,
+      "property": false,
+      "objectMember": false,
+      "formatParam": -1
+    },
+    {
+      "name": "EvolveSkill",
+      "params": ["string", "string"],
+      "variadic": false,
+      "returns": "bool",
       "waits": false,
       "property": false,
       "objectMember": false,

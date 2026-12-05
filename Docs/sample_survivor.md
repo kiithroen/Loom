@@ -11,7 +11,7 @@
 
 ## 지금 구현
 
-2단계(스킬 기반과 적 세 층, 층 비교 벤치)까지 있다. `Slash`·`Firebomb`·진화·엘리트·보스는 [`roadmap.md`](roadmap.md) "서바이버" 단계에 있다.
+3단계(스킬 기반과 적 세 층, 층 비교 벤치, 스킬 확장과 진화)까지 있다. 엘리트·보스는 [`roadmap.md`](roadmap.md) "서바이버" 단계에 있다.
 
 | 파일 | 맡은 것 |
 |---|---|
@@ -20,7 +20,7 @@
 | `WorldHost.cpp` | 호스트 함수·enum 등록(아래 표) |
 | `Renderer.cpp` | 도형 그리기, HUD·가진 스킬 목록·선택 화면·사망·일시정지·스크립트 오류 줄 |
 | `Main.cpp` | 데스크톱 실행 파일(`loom_survivor`). 실행과 R 마다 새 시드, 스크립트 폴더가 바뀌거나 F5 면 핫 리로드 |
-| `Capture.cpp` | 캡처 도구(`loom_survivor_capture`). 시드를 고정하고 원을 그리며 걷고, 레벨업은 저절로 골라 정해진 틱의 화면을 PNG 시트로 남긴다 |
+| `Capture.cpp` | 캡처 도구(`loom_survivor_capture [skills]`). 시드를 고정하고 원을 그리며 걷고, 레벨업은 저절로 골라 정해진 틱의 화면을 PNG 시트로 남긴다. `skills` 장면은 공격 스킬 넷을 최대 레벨로 올리고 진화시킨 채 걷는다 |
 | `Bench.h`·`Bench.cpp`·`BenchMain.cpp` | 층 비교 벤치 시나리오(`survivor_sim` 에 들어 있어 테스트도 돌린다)와 벤치 실행 파일(`loom_survivor_bench`) |
 
 | 스크립트 (`Scripts/`) | 내용 |
@@ -28,9 +28,9 @@
 | `Common.loom` | `TAU`, 보정치를 적용하는 `Damage`·`Cooldown`·`Area` |
 | `Director.loom` | 웨이브 시간표. 물결마다 트랙 하나로 런 시각을 기다렸다가 `SpawnRing`·`SpawnSquad` 한다. 적이 많으면 상시 물결을 쉰다 |
 | `Encircle.loom` | 포위 무리. 스폰 고리에서 대형 반지름을 줄여 둘러싼 뒤 반지름 0·빠른 속도로 덮친다 |
-| `Progression.loom` | 스킬 표(`SKILLS`), 시작 스킬, 후보 뽑기와 `WaitChooseSkill`. 고를 후보가 없으면 회복한다 |
-| `Bolt.loom`·`Orbit.loom`·`Aura.loom` | 공격 스킬(아래 "스킬과 검증하는 Loom 기능") |
-| `Passives.loom` | 패시브 바탕 `Passive` 와 그것을 상속해 필드만 바꾼 `Might`·`Haste` |
+| `Progression.loom` | 스킬 표(`SKILLS`), 진화 표(`EVOLUTIONS`), 시작 스킬, 후보 뽑기와 `WaitChooseSkill`. 고를 후보가 없으면 회복한다 |
+| `Bolt.loom`·`Orbit.loom`·`Aura.loom`·`Slash.loom`·`Firebomb.loom` | 공격 스킬(아래 "스킬과 검증하는 Loom 기능"). 진화 스킬은 원래 스킬 파일 끝에 상속으로 둔다(`Bolt.loom` 의 `HolyBolt`, `Aura.loom` 의 `SoulAura`) |
+| `Passives.loom` | 패시브 바탕 `Passive` 와 그것을 상속해 필드만 바꾼 `Might`·`Haste`·`Reach`·`Swift`·`Magnet`·`Vigor` |
 
 - `Director`·`Progression` 은 런 스크립트다. 리셋과 핫 리로드 때 모듈에 그 스크립트가 있으면 띄운다
 - 벤치 스크립트(`Bench/BenchSquad.loom`·`BenchChaser.loom`)는 게임 모듈과 따로 읽는다
@@ -41,17 +41,19 @@
 | 함수 | 뜻 |
 |---|---|
 | `PlayerPos`·`PlayerAim`·`RunTicks`·`EnemyCount` (속성) | 플레이어 위치, 바라보는 쪽(단위 벡터), 이번 런의 틱(선택 화면 동안 멈춘다), 살아 있는 적 수 |
-| `HasEnemyWithin(range)`·`NearestEnemyPos(range)` | 범위 안에 적이 있는지, 가장 가까운 적 위치(없으면 플레이어 위치) |
+| `HasEnemyWithin(range)`·`NearestEnemyPos(range)`·`RandomEnemyPos(range)` | 범위 안에 적이 있는지, 가장 가까운 적 위치, 범위 안 적 하나의 위치(표준 라이브러리 난수로 고른다). 적이 없으면 위치는 플레이어 위치 |
 | `SpawnRing(kind, count) → int` | `EnemyKind` 적을 플레이어 둘레 고리에 고르게 띄우고 띄운 수를 돌려준다. 적 상한을 넘지 않는다 |
 | `GrantSkill(name) → bool`·`SkillLevel(name) → int`·`Level` (속성) | 스킬 주기·올리기(그 이름의 스크립트가 없으면 거짓), 가진 레벨(없으면 0), 부른 스킬 인스턴스의 레벨 |
+| `EvolveSkill(from, to) → bool` | 가진 스킬 `from` 을 스크립트 `to` 로 갈아 끼운다(레벨은 그대로). `to` 스크립트가 없거나 이미 가졌거나 `from` 이 없으면 거짓 |
 | `SetStat(stat, value)`·`StatBonus(stat) → int` | 부른 인스턴스의 보정치 기여 덮어쓰기, 보정치 합 |
 | `HealPlayer(amount)` | 최대 체력까지 회복 |
 | `PendingLevelUps` (속성)·`ConsumeLevelUp()` | 밀린 레벨업 수, 하나 쓰기 |
 | `WaitChooseSkill(label, ...) → int` | 선택 화면을 열고 고른 번호를 기다린다. 빈 문자열 칸은 보이지 않고, 모두 비면 런타임 오류다. 선택 화면이 다른 까닭으로 닫히면 -1 |
-| `SpawnHitbox(look, pos, radius, damage, ticks) → int` | 부른 인스턴스 소유 히트박스를 띄우고 번호를 돌려준다. `ticks` 가 0 이하면 무한 |
+| `SpawnHitbox(look, pos, radius, damage, ticks) → int` | 부른 인스턴스 소유 히트박스를 띄우고 번호를 돌려준다. `ticks` 가 0 이하면 무한, `damage` 가 0 이하면 적을 판정하지 않는다(그리기만 하는 투사체) |
 | `SetHitboxVelocity(id, v)`·`SetHitboxPierce(id, n)`·`SetHitboxRehit(id, ticks)`·`SetHitboxKnockback(id, f)` | 속도, 관통 수(0 이하면 무한), 같은 적 재타격 간격, 넉백 세기 |
 | `SetHitboxFollow(id, on)`·`SetHitboxOrbit(id, radius, angle, speed)`·`SetHitboxPos(id, pos)` | 따라가기(켜는 순간 위치가 오프셋이 된다), 플레이어 둘레 궤도(각속도는 틱당 라디안), 위치(따라가기면 오프셋) |
 | `RemoveHitbox(id)`·`ClearHitboxes()`·`HitboxAlive(id) → bool` | 하나 지우기, 부른 인스턴스 것을 모두 지우기, 살아 있는지 |
+| `WaitHitboxEnd(id) → vec2` | 멈추는 함수. 히트박스가 수명·관통·`RemoveHitbox` 로 없어질 때까지 기다렸다가 없어진 자리를 돌려준다. 없는 번호면 마지막으로 본 자리(처음부터 없으면 플레이어 위치)를 바로 돌려준다 |
 | `SpawnSquad(script, kind, count) → int` | 무리 스크립트를 띄우고 구성원을 스폰 고리에 고르게 띄운다. 띄운 구성원 수(적 상한을 넘지 않는다, 스크립트가 없으면 0) |
 | `SetSquadCenter(pos)`·`SetSquadFollow(on)`·`SetSquadRadius(r)`·`SetSquadSpeed(v)` | 부른 무리의 목표: 가운데(따라가기를 끈다), 가운데를 플레이어로 따라가기, 대형 반지름, 구성원 속도(틱당 픽셀) |
 | `SquadSize` (속성) | 부른 무리의 살아 있는 구성원 수 |
@@ -135,6 +137,7 @@ enum 은 `EnemyKind`(종류 표 순서), `HitboxLook`, `Stat` 이다.
 - **스킬 하나 = 스크립트 하나.** 플레이어가 가진 스킬마다 그 이름의 스크립트 인스턴스가 하나 돈다. 레벨은 호스트가 갖고, 스크립트는 자기 레벨을 `Level` 로 읽는다
 - `GrantSkill(이름)` 이 없던 스킬이면 인스턴스를 띄우고(레벨 1), 있던 스킬이면 레벨을 올리고 `Upgraded(int level)` 을 보낸다. 보통 스킬은 `on Upgraded` 에서 `go` 로 상태를 다시 시작해 새 레벨 수치로 다시 띄운다
 - 공격 스킬은 히트박스를 띄운다. 히트박스는 띄운 인스턴스의 것이고, 인스턴스가 없어지면(리셋·핫 리로드·진화로 바뀜) 함께 없어진다. 끊겨도 남지 않게 오래 사는 히트박스는 `defer` 로 지운다
+- `EvolveSkill` 은 스킬 칸 하나의 스크립트 이름만 바꾼다. 옛 인스턴스를 없애고 새 이름으로 띄우며 레벨은 그대로라, 진화 스크립트는 원래 스크립트의 레벨 표를 그대로 읽는다
 - 호스트가 스킬에 보내는 이벤트: `Upgraded(int level)`, 보정치가 바뀌면 `StatsChanged`, 그 스킬의 히트박스가 적을 쓰러뜨리면 `Killed(vec2 pos)`, 플레이어가 맞으면 `PlayerHurt(int damage)`. 받지 않는 스킬은 무시된다
 
 ### 히트박스
@@ -142,6 +145,7 @@ enum 은 `EnemyKind`(종류 표 순서), `HitboxLook`, `Stat` 이다.
 스크립트 없는 호스트 오브젝트다. 원 하나로 적과 겹침을 본다.
 
 - 위치·속도·반지름·피해·남은 틱(무한 가능)·관통 수(무한 가능)·재타격 간격(0 이면 적마다 한 번)·넉백·모양(`HitboxLook`, 그리기용)을 갖는다
+- 피해가 0 이하면 적을 찾지 않는다. 날아가는 병처럼 이동·수명만 쓰고 `WaitHitboxEnd` 로 끝을 기다리는 데 쓴다
 - 따라가기를 켜면 위치가 플레이어 기준 오프셋이 되고, 궤도를 켜면 플레이어 둘레를 정해진 반지름·각속도로 돈다
 - 적마다 마지막으로 때린 틱을 기억해 재타격 간격 안에는 다시 때리지 않는다. 관통 수를 다 쓰면 사라진다
 
@@ -158,6 +162,8 @@ enum 은 `EnemyKind`(종류 표 순서), `HitboxLook`, `Stat` 이다.
 
 - 경험치가 다음 레벨 필요량을 넘으면 레벨을 올리고 밀린 레벨업 수(`PendingLevelUps`)를 늘린다
 - `Progression.loom` 이 `wait until PendingLevelUps > 0` 으로 기다렸다가 스킬 목록(레코드 표)에서 후보 3개를 뽑아 `WaitChooseSkill` 로 묻고, 고른 스킬을 `GrantSkill` 한 뒤 `ConsumeLevelUp` 한다. 후보 규칙(최대 레벨, 공격·패시브 칸 수, 진화 조건)은 스크립트에 있다
+- 진화: 진화 표(`EVOLUTIONS`: 원래 스킬·짝 패시브·진화 스크립트·화면 이름)에서 원래 스킬이 최대 레벨이고 짝 패시브를 가진 첫 줄이 후보 첫 칸에 나온다. 고르면 `EvolveSkill` 한다. 진화한 원래 스킬은 다시 후보에 나오지 않고, 진화 스킬은 원래 스킬의 공격 칸을 그대로 차지한다
+- 후보 번호는 스킬 표와 진화 표를 이어 센다(스킬 표 길이보다 작으면 스킬, 아니면 진화)
 - `WaitChooseSkill` 이 선택 화면을 여는 동안 월드는 멈추고 스크립트도 돌지 않는다. 고르면 다음 틱에 스크립트가 고른 번호를 받는다
 - 시작 스킬도 `Progression` 이 처음에 `GrantSkill` 로 준다
 
@@ -168,11 +174,11 @@ enum 은 `EnemyKind`(종류 표 순서), `HitboxLook`, `Stat` 이다.
 | `Bolt` (Magic Bolt) | 가장 가까운 적에게 탄을 쏜다. 레벨마다 발 수·관통·피해 | `wait until`(대상이 생길 때까지), `for` 연사와 `wait`, 레벨 표 `const record[]` |
 | `Orbit` (Orbit Blades) | 칼날 여러 개가 정해진 시간 동안 플레이어 둘레를 돌고 쉰다 | 블록 `defer`(칼날 지우기), `go` 같은 상태로 다시 시작(`Upgraded`·`StatsChanged`) |
 | `Aura` (Ward Aura) | 플레이어를 따라다니며 주변 적을 주기적으로 때린다 | 따라가기 히트박스, 재타격 간격, `defer` |
-| `Slash` (Slash) | 바라보는 쪽과 반대쪽을 엇박으로 벤다 | 병렬 `track` 두 개 |
-| `Firebomb` (Firebomb) | 무작위 적 쪽으로 병을 던지고 떨어진 자리에 불 장판을 남긴다 | 멈추는 호스트 함수(`WaitHitboxEnd` 가 떨어진 자리를 돌려준다), 대기 사슬 |
-| `Might`·`Haste`·`Reach`·`Swift`·`Magnet`·`Vigor` | 패시브. 보정치를 건다 | 상속(`script Might : Passive`, 필드 초기값 덮어쓰기), 인스턴스별 보정치 기여 |
-| 진화 (`HolyBolt` 등) | 최대 레벨 공격 스킬 + 짝 패시브가 있으면 후보에 진화가 나오고, 고르면 원래 스킬을 갈아 끼운다 | 상속(`script HolyBolt : Bolt`, 필드 초기값·함수 덮어쓰기) |
-| 처치 반응 | 적을 쓰러뜨린 자리에서 터지는 효과(진화 스킬) | `on Killed(vec2 pos)` |
+| `Slash` (Slash) | 바라보는 쪽을 주기적으로 벤다. 레벨이 오르면 반대쪽도 반 주기 엇갈려 벤다 | 병렬 `track` 두 개가 `enter` 지역 변수(레벨 수치)를 함께 읽는다, 레코드 `bool` 필드 |
+| `Firebomb` (Firebomb) | 범위 안 무작위 적 쪽으로 피해 없는 병을 던지고, 병이 떨어진 자리에 불 장판을 남긴다. 레벨이 오르면 여러 병을 차례로 던진다 | 멈추는 호스트 함수(`WaitHitboxEnd` 가 떨어진 자리를 돌려준다)를 스크립트 함수 안에서 기다리는 사슬 |
+| `Might`·`Haste`·`Reach`·`Swift`·`Magnet`·`Vigor` | 패시브. 피해·쿨타임·범위·이동 속도·자석 범위·최대 체력 보정치를 건다 | 상속(`script Might : Passive`, 필드 초기값 덮어쓰기), 인스턴스별 보정치 기여 |
+| `HolyBolt` (Bolt + Might) | 더 굵고 더 많이 관통하는 탄을 더 많이 쏘고, 탄이 쓰러뜨린 자리에서 터진다 | 상속(`script HolyBolt : Bolt`): 필드 초기값(크기·관통 배율)과 함수(`ShotCount`) 덮어쓰기, 상수 더하기, `on Killed(vec2 pos)` 더하기 |
+| `SoulAura` (Aura + Vigor) | 더 넓은 오라가 적을 쓰러뜨리면 체력을 채운다 | 상속(`script SoulAura : Aura`): 필드 초기값 덮어쓰기, `on Killed` 더하기 |
 | 레벨업 선택 | 후보 뽑기·적용 | 레코드 표 순회, 스크립트 함수, 표준 난수, 문자열 잇기 |
 | 웨이브 | 시간표대로 적을 띄운다 | `track` 병렬, 절대 시각 `wait until RunTicks >= 30s`(핫 리로드 뒤에도 시간표가 맞는다) |
 | 포위 무리 (`Encircle`) | 둘러싼 뒤 덮친다 | 무리 스크립트가 상태(`Close` → `Charge`)와 `wait` 로 단계만 바꾸고 이동은 C++ 이 한다 |
@@ -188,10 +194,10 @@ enum 은 `EnemyKind`(종류 표 순서), `HitboxLook`, `Stat` 이다.
 4. 히트박스: 옮기고 수명을 줄이고, 격자로 겹친 적을 때린다. 쓰러진 적은 보석을 떨어뜨리고 그 히트박스 주인에게 `Killed` 를 보낸다
 5. 접촉 피해: 무적이 아니면 겹친 적의 피해를 받고 무적 틱을 건다. 스킬에 `PlayerHurt` 를 보낸다
 6. 보석: 자석 범위 안의 보석이 끌려오고 닿으면 경험치가 된다. 레벨이 오르면 밀린 레벨업 수를 늘린다
-7. 정리: 쓰러진 적을 지우고(`Compact`), 구성원이 없는 무리를 없애고, 너무 멀어진 적을 플레이어 앞쪽으로 옮기고, 그리기 효과 틱을 줄이고, 보정치가 바뀌었으면 `StatsChanged` 를 보낸다
+7. 정리: 쓰러진 적을 지우고(`Compact`), 구성원이 없는 무리를 없애고, 끝난 히트박스를 지우며 그 자리를 다음 틱 `WaitHitboxEnd` 용으로 남기고, 너무 멀어진 적을 플레이어 앞쪽으로 옮기고, 그리기 효과 틱을 줄이고, 보정치가 바뀌었으면 `StatsChanged` 를 보낸다
 
 - 격자는 칸마다 적 인덱스를 테이블 순서대로 담는다(계수 정렬). 겹침 후보는 인덱스 순으로 처리하고, 밀어내기는 이번 틱 시작 위치로 모두 계산한 뒤 한꺼번에 옮겨 순서에 기대지 않는다
-- 난수는 둘이다. C++ 의 스폰 위치는 월드 난수, 스크립트의 후보 뽑기 등은 표준 라이브러리 난수(`StandardRandom`)다. 리셋할 때 둘 다 처음 상태로 되돌린다
+- 난수는 둘이다. C++ 의 스폰 위치는 월드 난수, 스크립트의 후보 뽑기와 `RandomEnemyPos` 는 표준 라이브러리 난수(`StandardRandom`)다. 리셋할 때 둘 다 처음 상태로 되돌린다
 
 ## 핫 리로드
 

@@ -159,6 +159,14 @@ void DrawHitbox(const Hitbox& h, const FieldView& cam, int64_t tick) {
         case HitboxLook::Slash:
             DrawEllipse(ix, iy, h.radius, h.radius * 0.5f, Fade(WHITE, 0.5f));
             break;
+        case HitboxLook::Bottle:
+            DrawCircle(ix, iy, std::max(2.0f, h.radius), {90, 180, 110, 255});
+            DrawPixel(ix - 1, iy - 1, {220, 255, 220, 255});
+            break;
+        case HitboxLook::Burst:
+            DrawCircle(ix, iy, h.radius, Fade({255, 250, 200, 255}, 0.35f));
+            DrawCircleLines(ix, iy, h.radius, Fade({255, 255, 255, 255}, 0.8f));
+            break;
         case HitboxLook::Count:
             break;
     }

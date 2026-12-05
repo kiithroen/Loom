@@ -1,0 +1,74 @@
+// 베기. 바라보는 쪽을 주기적으로 베고, 레벨이 오르면 반대쪽도 반 박자 엇갈려 벤다. 두 쪽은 병렬 트랙 둘이 맡는다
+
+record SlashLevel
+{
+    int damage;
+    float size;  // 베는 원의 반지름
+    int period;  // 한쪽을 다시 베기까지(틱)
+    bool back;   // 반대쪽도 벤다
+}
+
+script Slash
+{
+    const SlashLevel[] LEVELS = {
+        { damage = 5, size = 14.0, period = 1.2s, back = false },
+        { damage = 5, size = 14.0, period = 1.2s, back = true },
+        { damage = 7, size = 16.0, period = 1.1s, back = true },
+        { damage = 7, size = 18.0, period = 1.0s, back = true },
+        { damage = 10, size = 20.0, period = 0.9s, back = true }
+    };
+    const float REACH = 16.0;  // 플레이어 가운데에서 베는 원 가운데까지
+    const int SWING = 0.15s;   // 베는 원이 남는 틱
+    const float KNOCKBACK = 2.0;
+
+    // side 가 1 이면 바라보는 쪽, -1 이면 반대쪽을 벤다. 베는 동안 플레이어를 따라간다
+    void Cut(int damage, float size, float side)
+    {
+        int cut = SpawnHitbox(HitboxLook.Slash, PlayerPos + PlayerAim * (side * Area(REACH)), Area(size), Damage(damage), SWING);
+        SetHitboxFollow(cut, true);
+        SetHitboxKnockback(cut, KNOCKBACK);
+    }
+
+    initial state Swing
+    {
+        enter
+        {
+            SlashLevel lv = LEVELS[ClampInt(Level, 1, LEVELS.Length) - 1];
+            int damage = lv.damage;
+            float size = lv.size;
+            bool back = lv.back;
+            int period = Cooldown(lv.period);
+            track
+            {
+                while (true)
+                {
+                    Cut(damage, size, 1.0);
+                    wait period;
+                }
+            }
+            track
+            {
+                if (back)
+                {
+                    wait period / 2;
+                    while (true)
+                    {
+                        Cut(damage, size, -1.0);
+                        wait period;
+                    }
+                }
+            }
+        }
+    }
+
+    // 새 레벨·보정치로 두 트랙을 다시 띄운다
+    on Upgraded(int level)
+    {
+        go Swing;
+    }
+
+    on StatsChanged
+    {
+        go Swing;
+    }
+}

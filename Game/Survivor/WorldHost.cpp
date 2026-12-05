@@ -24,6 +24,8 @@ void World::RegisterHost() {
         {"Aura", HitboxLook::Aura},
         {"Flame", HitboxLook::Flame},
         {"Slash", HitboxLook::Slash},
+        {"Bottle", HitboxLook::Bottle},
+        {"Burst", HitboxLook::Burst},
     });
     host.Enum("Stat", {
         {"Might", Stat::Might},
@@ -251,6 +253,51 @@ void World::RegisterHost() {
         e.moveX = velocity.x;
         e.moveY = velocity.y;
     });
+
+    // 범위 안 적 하나를 표준 라이브러리 난수로 고른 위치. 없으면 플레이어 위치
+    host.Bind("RandomEnemyPos", [this](double range) {
+        const Enemy* e = RandomEnemy(static_cast<float>(range));
+        return e ? loom::Vec2{e->x, e->y} : loom::Vec2{player_.x, player_.y};
+    });
+    // 히트박스가 없어질 때(수명·관통을 다 쓰거나 지워질 때)까지 기다렸다가 마지막 자리를 돌려준다.
+    // 지운 히트박스의 자리는 틱 끝 정리가 남기고 다음 틱에 읽는다. 없는 번호면 바로 플레이어 위치를 돌려준다
+    loom::HostFunction waitEnd{
+        "WaitHitboxEnd",
+        {loom::HostType::Int},
+        false,
+        loom::HostType::Vec2,
+        [this](loom::HostCall& call) -> std::optional<std::string> {
+            const int64_t id = call.args[0].integer;
+            loom::Vec2 last{player_.x, player_.y};
+            if (const Hitbox* h = FindHitbox(id)) {
+                last = {h->x, h->y};
+            }
+            // 같은 틱에 지운 히트박스는 dead 표시만 된 채 남아 있고, 정리된 뒤에는 그 틱의 endedHitboxes_ 에 자리가 남는다
+            call.waitUntil = [this, id, last](loom::Value& result) mutable {
+                auto live = std::find_if(hitboxes_.begin(), hitboxes_.end(), [id](const Hitbox& h) { return h.id == id; });
+                if (live != hitboxes_.end()) {
+                    last = {live->x, live->y};
+                    if (!live->dead) {
+                        return false;
+                    }
+                } else {
+                    for (const EndedHitbox& ended : endedHitboxes_) {
+                        if (ended.id == id) {
+                            last = {ended.x, ended.y};
+                            break;
+                        }
+                    }
+                }
+                result = loom::Value::Vec2(last.x, last.y);
+                return true;
+            };
+            return std::nullopt;
+        },
+    };
+    waitEnd.waits = true;
+    host.Add(std::move(waitEnd));
+    // 진화. 가진 스킬 from 을 스크립트 to 로 갈아 끼운다(레벨은 그대로)
+    host.Bind("EvolveSkill", [this](std::string_view from, std::string_view to) { return EvolveSkill(from, to); });
 }
 
 }  // namespace survivor

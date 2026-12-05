@@ -75,6 +75,7 @@ void World::ForgetInstances() {
     }
     runInstances_.clear();
     std::erase_if(hitboxes_, [](const Hitbox& h) { return h.owner >= 0; });
+    endedHitboxes_.clear();
     stats_.clear();
     CloseChoice();
 }
@@ -99,6 +100,7 @@ void World::Reset() {
     notifiedStats_ = {};
     runInstances_.clear();
     hitboxes_.clear();
+    endedHitboxes_.clear();
     gems_.clear();
     effects_.clear();
     player_ = {};
@@ -213,6 +215,26 @@ bool World::GrantSkill(std::string_view name) {
     skills_.push_back({std::string(name), 1, -1});
     SpawnSkillScript(skills_.back());
     return true;
+}
+
+bool World::EvolveSkill(std::string_view from, std::string_view to) {
+    const loom::Module* module = runtime_.Module();
+    if (!module || module->FindScript(to) < 0 || SkillLevel(to) > 0) {
+        return false;
+    }
+    for (Skill& skill : skills_) {
+        if (skill.name != from) {
+            continue;
+        }
+        // 옛 인스턴스의 히트박스·보정치 기여는 틱 끝 정리가 주인 핸들로 걷어 낸다
+        if (loom::Scheduler* sched = runtime_.Scheduler(); sched && skill.instance >= 0) {
+            sched->Despawn(skill.instance);
+        }
+        skill.name = std::string(to);
+        SpawnSkillScript(skill);
+        return true;
+    }
+    return false;
 }
 
 int World::SkillLevel(std::string_view name) const {
@@ -524,6 +546,25 @@ int World::SpawnRing(int kind, int count) {
     return n;
 }
 
+const Enemy* World::RandomEnemy(float range) {
+    int count = 0;
+    for (const Enemy& e : enemies_) {
+        if (Len(e.x - player_.x, e.y - player_.y) <= range) {
+            count++;
+        }
+    }
+    if (count == 0) {
+        return nullptr;
+    }
+    int target = std::min(count - 1, static_cast<int>(scriptRandom_->NextDouble() * count));
+    for (const Enemy& e : enemies_) {
+        if (Len(e.x - player_.x, e.y - player_.y) <= range && target-- == 0) {
+            return &e;
+        }
+    }
+    return nullptr;
+}
+
 const Enemy* World::NearestEnemy(float range) const {
     const Enemy* best = nullptr;
     float bestDist = range;
@@ -773,7 +814,11 @@ void World::StepHitboxes() {
             h.y += h.vy;
         }
         PlaceAttachedHitbox(h);
-        QueryGrid(h.x, h.y, h.radius + kMaxEnemyRadius, queryScratch_);
+        if (h.damage <= 0) {
+            queryScratch_.clear();
+        } else {
+            QueryGrid(h.x, h.y, h.radius + kMaxEnemyRadius, queryScratch_);
+        }
         for (int index : queryScratch_) {
             const size_t i = static_cast<size_t>(index);
             if (!enemies_.IsLive(i)) {
@@ -945,9 +990,16 @@ void World::Cleanup() {
     squads_.Compact();
     // 주인이 없어진 히트박스와 보정치 기여를 버린다. 번호는 다시 쓰이므로 세대까지 담은 핸들로 본다
     const loom::Scheduler* sched = runtime_.Scheduler();
-    std::erase_if(hitboxes_, [sched](const Hitbox& h) {
+    auto ended = [sched](const Hitbox& h) {
         return h.dead || (h.owner >= 0 && (!sched || !sched->IsAlive(h.ownerHandle)));
-    });
+    };
+    endedHitboxes_.clear();
+    for (const Hitbox& h : hitboxes_) {
+        if (ended(h)) {
+            endedHitboxes_.push_back({h.id, h.x, h.y});
+        }
+    }
+    std::erase_if(hitboxes_, ended);
     std::erase_if(stats_, [sched](const StatContribution& c) { return !sched || !sched->IsAlive(c.owner); });
     for (Effect& fx : effects_) {
         fx.ticks--;

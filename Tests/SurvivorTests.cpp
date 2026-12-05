@@ -1039,6 +1039,339 @@ bool RunDirectorSquadWaveTest(std::string& reason) {
     return false;
 }
 
+// ---- 스킬 확장·진화 ----
+
+bool RunSlashTracksTest(std::string& reason) {
+    // 베기는 레벨이 오르면 바라보는 쪽과 반대쪽을 두 트랙이 엇박으로 벤다(같은 틱에 두 쪽이 함께 나오지 않는다)
+    World world;
+    if (!Load(world, GameScripts({"Common", "Slash"}) + GrantOnStart("Slash"), reason)) {
+        return false;
+    }
+    StepIdle(world, 1);
+    constexpr int kMaxGrants = 10;
+    constexpr int kWatchTicks = 4 * survivor::kTickRate;
+    const float aimX = world.PlayerState().aimX;
+    const float aimY = world.PlayerState().aimY;
+    for (int grant = 0; grant < kMaxGrants; ++grant) {
+        std::vector<int> seen;
+        std::vector<int64_t> frontTicks;
+        std::vector<int64_t> backTicks;
+        for (int t = 0; t < kWatchTicks; ++t) {
+            world.Step({});
+            for (const Hitbox* h : HitboxesOf(world, HitboxLook::Slash)) {
+                if (std::find(seen.begin(), seen.end(), h->id) != seen.end()) {
+                    continue;
+                }
+                seen.push_back(h->id);
+                const float side = h->offsetX * aimX + h->offsetY * aimY;
+                (side > 0.0f ? frontTicks : backTicks).push_back(world.TickCount());
+            }
+        }
+        if (frontTicks.empty()) {
+            reason = "바라보는 쪽을 베지 않았다";
+            return false;
+        }
+        if (!backTicks.empty()) {
+            for (int64_t t : backTicks) {
+                if (std::find(frontTicks.begin(), frontTicks.end(), t) != frontTicks.end()) {
+                    reason = "두 쪽을 같은 틱에 벴다(엇박이 아니다)";
+                    return false;
+                }
+            }
+            return NoRuntimeErrors(world, reason);
+        }
+        world.GrantSkill("Slash");
+    }
+    reason = "레벨을 올려도 반대쪽을 베지 않았다";
+    return false;
+}
+
+bool RunFirebombChainTest(std::string& reason) {
+    // 화염병: 피해 없는 병이 적 쪽으로 날아가고, 병이 없어진 다음 틱에 병의 마지막 자리에 불 장판이 생겨 적을 태운다
+    World world;
+    if (!Load(world, GameScripts({"Common", "Firebomb"}) + GrantOnStart("Firebomb"), reason)) {
+        return false;
+    }
+    const int target = world.SpawnEnemy(kBrute, 60.0f, 0.0f);
+    const int targetId = world.Enemies()[static_cast<size_t>(target)].id;
+    const int fullHp = kEnemyKinds[kBrute].hp;
+    constexpr int kLimit = 5 * survivor::kTickRate;
+    bool sawBottle = false;
+    float lastX = 0.0f;
+    float lastY = 0.0f;
+    float prevX = 0.0f;
+    float prevY = 0.0f;
+    float throwX = 0.0f;
+    float throwY = 0.0f;
+    for (int t = 0; t < kLimit; ++t) {
+        world.Step({});
+        const Enemy* e = FindEnemy(world, targetId);
+        const std::vector<const Hitbox*> bottles = HitboxesOf(world, HitboxLook::Bottle);
+        const std::vector<const Hitbox*> flames = HitboxesOf(world, HitboxLook::Flame);
+        if (!flames.empty()) {
+            if (!sawBottle) {
+                reason = "병 없이 불 장판이 생겼다";
+                return false;
+            }
+            // 병은 지워지기 전 마지막 틱에 한 번 더 움직였다
+            const float endX = lastX + (lastX - prevX);
+            const float endY = lastY + (lastY - prevY);
+            const Hitbox* fire = flames.front();
+            if (std::abs(fire->x - endX) > kTolerance || std::abs(fire->y - endY) > kTolerance) {
+                reason = "불 장판이 병의 마지막 자리에 생기지 않았다";
+                return false;
+            }
+            if (std::abs(fire->x - throwX) > 1.0f || std::abs(fire->y - throwY) > 1.0f) {
+                reason = "병이 던질 때의 적 자리로 날아가지 않았다";
+                return false;
+            }
+            StepIdle(world, 2);
+            e = FindEnemy(world, targetId);
+            if (!e || e->hp >= fullHp) {
+                reason = "불 장판이 적을 태우지 않았다";
+                return false;
+            }
+            return NoRuntimeErrors(world, reason);
+        }
+        if (!bottles.empty()) {
+            if (!sawBottle && e) {
+                throwX = e->x;
+                throwY = e->y;
+            }
+            sawBottle = true;
+            prevX = lastX;
+            prevY = lastY;
+            lastX = bottles.front()->x;
+            lastY = bottles.front()->y;
+        }
+        if (e && (e->hp != fullHp || e->flashTicks > 0)) {
+            reason = "피해 없는 병이 적을 때렸다";
+            return false;
+        }
+    }
+    reason = sawBottle ? "병이 떨어진 뒤 불 장판이 생기지 않았다" : "병을 던지지 않았다";
+    return false;
+}
+
+bool RunWaitHitboxEndTest(std::string& reason) {
+    // WaitHitboxEnd 는 수명이 끝나지 않아도 지워진 때의 자리를 돌려준다
+    World world;
+    const std::string source =
+        "script Director { initial state S { enter {\n"
+        "    int h = SpawnHitbox(HitboxLook.Bolt, vec2(30.0, 0.0), 2.0, 0, 0);\n"
+        "    SetHitboxVelocity(h, vec2(1.0, 0.5));\n"
+        "    track { wait 5; RemoveHitbox(h); }\n"
+        "    track { vec2 p = WaitHitboxEnd(h); SpawnHitbox(HitboxLook.Flame, p, 3.0, 0, 0); }\n"
+        "} } }\n";
+    if (!Load(world, source, reason)) {
+        return false;
+    }
+    float lastX = 0.0f;
+    float lastY = 0.0f;
+    for (int t = 0; t < survivor::kTickRate; ++t) {
+        world.Step({});
+        const std::vector<const Hitbox*> bolts = HitboxesOf(world, HitboxLook::Bolt);
+        const std::vector<const Hitbox*> flames = HitboxesOf(world, HitboxLook::Flame);
+        if (!flames.empty()) {
+            if (std::abs(flames.front()->x - lastX) > kTolerance || std::abs(flames.front()->y - lastY) > kTolerance) {
+                reason = "지운 히트박스의 자리를 돌려주지 않았다";
+                return false;
+            }
+            return NoRuntimeErrors(world, reason);
+        }
+        if (!bolts.empty()) {
+            lastX = bolts.front()->x;
+            lastY = bolts.front()->y;
+        }
+    }
+    reason = "WaitHitboxEnd 가 풀리지 않았다";
+    return false;
+}
+
+bool RunMorePassivesTest(std::string& reason) {
+    // 범위·이동 속도·자석·최대 체력 패시브가 보정치를 걸고, C++ 이 쓰는 보정치는 바로 적용된다
+    World world;
+    const std::string progression =
+        "script Progression { initial state Run { enter { GrantSkill(\"Reach\"); GrantSkill(\"Swift\"); "
+        "GrantSkill(\"Magnet\"); GrantSkill(\"Vigor\"); } } }\n";
+    if (!Load(world, GameScripts({"Passives"}) + progression, reason)) {
+        return false;
+    }
+    StepIdle(world, 2);
+    if (world.StatTotal(Stat::Area) <= 0 || world.StatTotal(Stat::Speed) <= 0 || world.StatTotal(Stat::Magnet) <= 0 ||
+        world.StatTotal(Stat::MaxHp) <= 0) {
+        reason = "패시브가 보정치를 걸지 않았다";
+        return false;
+    }
+    if (world.MoveSpeed() <= kTuning.playerSpeed || world.MagnetRange() <= kTuning.magnetRadius ||
+        world.MaxHp() != kTuning.playerMaxHp + world.StatTotal(Stat::MaxHp) || world.PlayerState().hp != world.MaxHp()) {
+        reason = "이동 속도·자석·최대 체력 보정치가 적용되지 않았다";
+        return false;
+    }
+    return NoRuntimeErrors(world, reason);
+}
+
+bool RunEvolutionTest(std::string& reason) {
+    // 최대 레벨 Bolt 와 Might 를 가지면 진화가 첫 후보로 나오고, 고르면 같은 레벨의 HolyBolt 로 갈아 끼운다.
+    // 진화한 뒤에는 원래 스킬도 진화도 다시 후보에 나오지 않는다
+    World world;
+    if (!Load(world, GameScripts({"Common", "Bolt", "Passives", "Progression"}), reason)) {
+        return false;
+    }
+    StepIdle(world, 1);
+    constexpr int kGrants = 10;  // 최대 레벨을 넘길 만큼 올린다(최대 레벨은 Progression 의 표가 정한다)
+    for (int i = 0; i < kGrants; ++i) {
+        world.GrantSkill("Bolt");
+    }
+    world.GrantSkill("Might");
+    const int boltLevel = world.SkillLevel("Bolt");
+    world.AddXp(world.XpToNext());
+    StepIdle(world, 2);
+    if (!world.CurrentChoice().open || world.CurrentChoice().options.empty() ||
+        world.CurrentChoice().options[0].rfind("EVOLVE", 0) != 0) {
+        reason = "진화가 첫 후보로 나오지 않았다";
+        return false;
+    }
+    Input confirm;
+    confirm.confirmPressed = true;
+    world.Step(confirm);
+    StepIdle(world, 2);
+    if (world.SkillLevel("Bolt") != 0 || world.SkillLevel("HolyBolt") != boltLevel) {
+        reason = "진화가 Bolt 를 같은 레벨의 HolyBolt 로 갈아 끼우지 않았다";
+        return false;
+    }
+    for (const survivor::Skill& skill : world.Skills()) {
+        if (skill.name == "HolyBolt" && (skill.instance < 0 || !world.ScriptScheduler()->IsAlive(skill.instance))) {
+            reason = "HolyBolt 스크립트가 돌지 않는다";
+            return false;
+        }
+    }
+    constexpr int kMoreLevels = 6;
+    for (int i = 0; i < kMoreLevels; ++i) {
+        world.AddXp(world.XpToNext());
+        StepIdle(world, 2);
+        if (!world.CurrentChoice().open) {
+            continue;  // 줄 것이 없으면 회복으로 대신한다
+        }
+        for (const std::string& option : world.CurrentChoice().options) {
+            if (option.find("Magic Bolt") != std::string::npos || option.find("Holy Bolt") != std::string::npos) {
+                reason = "진화한 뒤 원래 스킬이나 같은 진화가 다시 후보에 나왔다: " + option;
+                return false;
+            }
+        }
+        world.Step(confirm);
+    }
+    return NoRuntimeErrors(world, reason);
+}
+
+struct VolleyStats {
+    int count = 0;
+    float radius = 0.0f;
+    int pierce = 0;
+};
+
+// 첫 사격 한 번 동안 띄운 탄 수와 크기·관통. 표적은 멀리 둔 덩치 하나라 첫 사격 안에 쓰러지지 않는다
+bool FirstVolley(std::string_view skill, VolleyStats& out, std::string& reason) {
+    World world;
+    if (!Load(world, GameScripts({"Common", "Bolt"}) + GrantOnStart(skill), reason)) {
+        return false;
+    }
+    world.SetGodMode(true);
+    world.SpawnEnemy(kBrute, 100.0f, 0.0f);
+    std::vector<int> seen;
+    constexpr int kWindow = survivor::kTickRate / 2;  // 연사가 끝나고 다음 사격 전
+    for (int t = 0; t < kWindow; ++t) {
+        world.Step({});
+        for (const Hitbox* h : HitboxesOf(world, HitboxLook::Bolt)) {
+            if (std::find(seen.begin(), seen.end(), h->id) == seen.end()) {
+                seen.push_back(h->id);
+                out.radius = h->radius;
+                out.pierce = h->pierce;
+            }
+        }
+    }
+    out.count = static_cast<int>(seen.size());
+    return NoRuntimeErrors(world, reason);
+}
+
+bool RunHolyBoltOverrideTest(std::string& reason) {
+    // 상속한 진화 스킬은 필드 초기값(크기·관통)과 함수(ShotCount)를 덮어써 같은 레벨에서 원래 스킬보다 세다
+    VolleyStats bolt;
+    VolleyStats holy;
+    if (!FirstVolley("Bolt", bolt, reason) || !FirstVolley("HolyBolt", holy, reason)) {
+        return false;
+    }
+    if (bolt.count == 0 || holy.count <= bolt.count) {
+        reason = "ShotCount 덮어쓰기가 발 수를 늘리지 않았다: " + std::to_string(bolt.count) + " / " + std::to_string(holy.count);
+        return false;
+    }
+    if (holy.radius <= bolt.radius || holy.pierce <= bolt.pierce) {
+        reason = "필드 덮어쓰기가 크기·관통을 바꾸지 않았다";
+        return false;
+    }
+    return true;
+}
+
+bool RunKillReactionTest(std::string& reason) {
+    // 처치 반응: HolyBolt 탄이 적을 쓰러뜨린 자리에서 터지고, SoulAura 가 쓰러뜨리면 체력이 찬다
+    {
+        World world;
+        if (!Load(world, GameScripts({"Common", "Bolt"}) + GrantOnStart("HolyBolt"), reason)) {
+            return false;
+        }
+        world.SetGodMode(true);
+        const int bat = world.SpawnEnemy(kBat, 50.0f, 0.0f);
+        const int batId = world.Enemies()[static_cast<size_t>(bat)].id;
+        float lastX = 0.0f;
+        float lastY = 0.0f;
+        bool killed = false;
+        for (int t = 0; t < 3 * survivor::kTickRate && !killed; ++t) {
+            world.Step({});
+            if (const Enemy* e = FindEnemy(world, batId)) {
+                lastX = e->x;
+                lastY = e->y;
+            } else {
+                killed = true;
+            }
+        }
+        if (!killed) {
+            reason = "HolyBolt 가 박쥐를 쓰러뜨리지 못했다";
+            return false;
+        }
+        StepIdle(world, 1);
+        bool burst = false;
+        for (const Hitbox* h : HitboxesOf(world, HitboxLook::Burst)) {
+            // 쓰러진 틱에 한 번 더 움직였을 수 있다
+            burst = burst || std::abs(h->x - lastX) + std::abs(h->y - lastY) <= 2.0f * kEnemyKinds[kBat].speed + kTolerance;
+        }
+        if (!burst) {
+            reason = "쓰러진 자리에서 터지지 않았다";
+            return false;
+        }
+        if (!NoRuntimeErrors(world, reason)) {
+            return false;
+        }
+    }
+    World world;
+    if (!Load(world, GameScripts({"Common", "Aura"}) + GrantOnStart("SoulAura"), reason)) {
+        return false;
+    }
+    constexpr int kHurt = 30;
+    world.DamagePlayer(kHurt);
+    world.SetGodMode(true);
+    const int hurtHp = world.PlayerState().hp;
+    constexpr int kBats = 4;
+    for (int i = 0; i < kBats; ++i) {
+        world.SpawnEnemy(kBat, 8.0f * static_cast<float>(i % 2 == 0 ? 1 : -1), 8.0f * static_cast<float>(i / 2 == 0 ? 1 : -1));
+    }
+    StepIdle(world, 3 * survivor::kTickRate);
+    if (world.Kills() == 0 || world.PlayerState().hp <= hurtHp) {
+        reason = "SoulAura 처치가 체력을 채우지 않았다";
+        return false;
+    }
+    return NoRuntimeErrors(world, reason);
+}
+
 }  // namespace
 
 void RunSurvivorTests(int& passed, int& failed) {
@@ -1068,4 +1401,11 @@ void RunSurvivorTests(int& passed, int& failed) {
     RunTest("Survivor/tier_reload", RunTierReloadTest, passed, failed);
     RunTest("Survivor/bench_tiers", RunBenchTiersTest, passed, failed);
     RunTest("Survivor/director_squad_wave", RunDirectorSquadWaveTest, passed, failed);
+    RunTest("Survivor/slash_tracks", RunSlashTracksTest, passed, failed);
+    RunTest("Survivor/firebomb_chain", RunFirebombChainTest, passed, failed);
+    RunTest("Survivor/wait_hitbox_end", RunWaitHitboxEndTest, passed, failed);
+    RunTest("Survivor/more_passives", RunMorePassivesTest, passed, failed);
+    RunTest("Survivor/evolution", RunEvolutionTest, passed, failed);
+    RunTest("Survivor/holybolt_override", RunHolyBoltOverrideTest, passed, failed);
+    RunTest("Survivor/kill_reaction", RunKillReactionTest, passed, failed);
 }

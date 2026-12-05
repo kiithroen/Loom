@@ -70,7 +70,7 @@ struct Squad {
 };
 
 // 히트박스 모양. 그리기만 다르고 판정은 모두 원이다. 호스트 enum HitboxLook 의 멤버다
-enum class HitboxLook { Bolt, Blade, Aura, Flame, Slash, Count };
+enum class HitboxLook { Bolt, Blade, Aura, Flame, Slash, Bottle, Burst, Count };
 
 // 히트박스가 어느 적을 언제 다시 때릴 수 있는지
 struct HitRecord {
@@ -89,7 +89,7 @@ struct Hitbox {
     float vx = 0.0f;  // 틱당 픽셀. 따라가기면 오프셋을 옮긴다
     float vy = 0.0f;
     float radius = 0.0f;
-    int damage = 0;
+    int damage = 0;   // 0 이하면 적을 판정하지 않는다(날아가는 병처럼 보이기만 하는 것)
     int ticks = -1;   // 남은 틱. -1 이면 지울 때까지 산다
     int pierce = -1;  // 남은 맞힐 수. -1 이면 끝이 없다
     int rehit = 0;    // 같은 적을 다시 때리기까지의 틱. 0 이면 적마다 한 번
@@ -196,6 +196,9 @@ public:
     void SetGodMode(bool on) { godMode_ = on; }
     void TeleportPlayer(float x, float y);
     bool GrantSkill(std::string_view name);
+    // 가진 스킬 from 을 스크립트 to 로 갈아 끼운다(진화). 레벨은 그대로 두고 옛 인스턴스와 그 히트박스는 없앤다.
+    // from 이 없거나, to 를 이미 가졌거나, 모듈에 to 가 없으면 거짓
+    bool EvolveSkill(std::string_view from, std::string_view to);
     void AddXp(int amount);
     void DamagePlayer(int amount);
 
@@ -235,6 +238,13 @@ private:
         int rows = 0;
         std::vector<int> start;    // 칸 c 의 인덱스는 items[start[c] .. start[c + 1])
         std::vector<int> items;
+    };
+
+    // 지난 틱 끝에 지운 히트박스의 마지막 자리. WaitHitboxEnd 가 다음 틱에 읽는다
+    struct EndedHitbox {
+        int id = 0;
+        float x = 0.0f;
+        float y = 0.0f;
     };
 
     struct StatContribution {
@@ -283,6 +293,8 @@ private:
     float NextRandom();  // [0, 1)
     Hitbox* FindHitbox(int64_t id);
     const Enemy* NearestEnemy(float range) const;
+    // 범위 안 적 가운데 하나를 표준 라이브러리 난수로 고른다(테이블 순서로 센다). 없으면 nullptr
+    const Enemy* RandomEnemy(float range);
     int SpawnRing(int kind, int count);
 
     loom::ScriptRuntime runtime_;
@@ -294,6 +306,7 @@ private:
     framework::ObjectTable<Squad> squads_;
     std::vector<std::string> scriptNames_;  // 개체 적의 스크립트 이름. Enemy::script 가 가리킨다
     std::vector<Hitbox> hitboxes_;  // 띄운 순서
+    std::vector<EndedHitbox> endedHitboxes_;
     std::vector<Gem> gems_;
     std::vector<Effect> effects_;
     std::vector<Skill> skills_;     // 얻은 순서
