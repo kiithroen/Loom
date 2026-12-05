@@ -169,36 +169,30 @@ void World::RegisterPlayerStatHost() {
 // 플레이어 동작(공격·가드·구르기·차지·스킬)과 그 대기(Wait*)
 void World::RegisterPlayerActionHost() {
     auto& host = runtime_.Host();
+    auto actors = [this](int instance) { return FindActorByInstance(instance); };
 
-    host.Bind("CanAttack", [this](loom::HostSelf self) -> bool {
-        const Actor* actor = FindActorByInstance(self.id);
-        return actor && actor->hp > 0 && actor->attack.cooldownTicks == 0;
+    framework::BindSelf(host, "CanAttack", actors, [](const Actor& actor) -> bool {
+        return actor.hp > 0 && actor.attack.cooldownTicks == 0;
     });
-    host.Bind("CanRoll", [this](loom::HostSelf self) -> bool {
-        const Actor* actor = FindActorByInstance(self.id);
-        return actor && actor->hp > 0 && actor->roll.cooldownTicks == 0 && actor->knockback.ticks == 0 &&
-               !actor->IsRolling();
+    framework::BindSelf(host, "CanRoll", actors, [](const Actor& actor) -> bool {
+        return actor.hp > 0 && actor.roll.cooldownTicks == 0 && actor.knockback.ticks == 0 &&
+               !actor.IsRolling();
     });
     host.Bind("CanPlayerSkill", [this]() -> bool {
         return player_.hp > 0 && player_.skillCooldownTicks == 0 &&
                data_.FindSkill(player_.equippedSkillId) != nullptr;
     });
-    host.Bind("CanGuardCancel", [this](loom::HostSelf self) -> bool {
-        const Actor* actor = FindActorByInstance(self.id);
-        return actor && actor->attack.visualTicks <= 5;
+    framework::BindSelf(host, "CanGuardCancel", actors, [](const Actor& actor) -> bool {
+        return actor.attack.visualTicks <= 5;
     });
     host.Bind("TryPlayerInteract", [this]() -> bool {
         return TryPickupNearbyRelic() || TryPickupNearbySkill() || TryPickupNearbyWeapon() || TryUseStairs();
     });
-    host.Bind("SetMoveScale", [this](loom::HostSelf self, double scale) {
-        if (Actor* actor = FindActorByInstance(self.id)) {
-            actor->move.scale = static_cast<float>(scale);
-        }
+    framework::BindSelf(host, "SetMoveScale", actors, [](Actor& actor, double scale) {
+        actor.move.scale = static_cast<float>(scale);
     });
-    host.Bind("SetLockFacing", [this](loom::HostSelf self, bool locked) {
-        if (Actor* actor = FindActorByInstance(self.id)) {
-            actor->move.lockFacing = locked;
-        }
+    framework::BindSelf(host, "SetLockFacing", actors, [](Actor& actor, bool locked) {
+        actor.move.lockFacing = locked;
     });
     // 장착 무기의 공격 쿨타임(weapons.json cooldownTicks). 무기 정의가 없으면 combat.json 기본값이다
     host.Bind("WeaponCooldownTicks", [this]() -> int64_t {
@@ -225,90 +219,74 @@ void World::RegisterPlayerActionHost() {
         }
     });
     // 가드 시작. 연속 입력할수록 패링 창이 줄고(감쇠 횟수는 상한까지), 복구 타이머가 감쇠 횟수를 되돌린다
-    host.Bind("BeginGuard", [this](loom::HostSelf self) {
-        Actor* actor = FindActorByInstance(self.id);
-        if (!actor) {
-            return;
-        }
-        actor->attack.visualTicks = 0;
-        actor->attack.lungeTicks = 0;
-        if (actor == &player_) {
+    framework::BindSelf(host, "BeginGuard", actors, [this](Actor& actor) {
+        actor.attack.visualTicks = 0;
+        actor.attack.lungeTicks = 0;
+        if (&actor == &player_) {
             player_.sweep.ticks = 0;
         }
-        actor->guard.parryTicks =
-            ParryWindowForDecay(actor->guard.parryDecayCount, data_.combat) + actor->guard.parryWindowBonusTicks;
-        actor->guard.parryDecayCount = std::min(actor->guard.parryDecayCount + 1, kMaxParryDecayCount);
-        actor->guard.parryRecoveryTicks = data_.combat.parryRecoveryTicks;
-        actor->guard.active = true;
-        actor->guard.justStarted = true;
+        actor.guard.parryTicks =
+            ParryWindowForDecay(actor.guard.parryDecayCount, data_.combat) + actor.guard.parryWindowBonusTicks;
+        actor.guard.parryDecayCount = std::min(actor.guard.parryDecayCount + 1, kMaxParryDecayCount);
+        actor.guard.parryRecoveryTicks = data_.combat.parryRecoveryTicks;
+        actor.guard.active = true;
+        actor.guard.justStarted = true;
     });
-    host.Bind("EndGuard", [this](loom::HostSelf self) {
-        if (Actor* actor = FindActorByInstance(self.id)) {
-            actor->guard.active = false;
-            actor->guard.parryTicks = 0;
-            actor->guard.justStarted = false;
-        }
+    framework::BindSelf(host, "EndGuard", actors, [](Actor& actor) {
+        actor.guard.active = false;
+        actor.guard.parryTicks = 0;
+        actor.guard.justStarted = false;
     });
     // 가드 중에는 회복 대기 시간을 다시 채우고, 가드를 풀고 브레이크 상태가 아닐 때만 대기가 끝날 때마다 한 칸씩 회복한다
-    host.Bind("RegenGuardStamina", [this](loom::HostSelf self) {
-        Actor* actor = FindActorByInstance(self.id);
-        if (!actor) {
-            return;
-        }
-        if (actor->guard.active) {
-            if (actor->guard.stamina < actor->guard.maxStamina) {
-                actor->guard.staminaRegenTicks = data_.combat.guardStaminaRegenDelayTicks;
+    framework::BindSelf(host, "RegenGuardStamina", actors, [this](Actor& actor) {
+        if (actor.guard.active) {
+            if (actor.guard.stamina < actor.guard.maxStamina) {
+                actor.guard.staminaRegenTicks = data_.combat.guardStaminaRegenDelayTicks;
             }
-        } else if (actor->guard.breakTicks == 0 && actor->guard.stamina < actor->guard.maxStamina) {
-            if (actor->guard.staminaRegenTicks > 0) {
-                actor->guard.staminaRegenTicks--;
+        } else if (actor.guard.breakTicks == 0 && actor.guard.stamina < actor.guard.maxStamina) {
+            if (actor.guard.staminaRegenTicks > 0) {
+                actor.guard.staminaRegenTicks--;
             }
-            if (actor->guard.staminaRegenTicks == 0) {
-                actor->guard.stamina++;
-                if (actor->guard.stamina < actor->guard.maxStamina) {
-                    actor->guard.staminaRegenTicks = data_.combat.guardStaminaRegenDelayTicks;
+            if (actor.guard.staminaRegenTicks == 0) {
+                actor.guard.stamina++;
+                if (actor.guard.stamina < actor.guard.maxStamina) {
+                    actor.guard.staminaRegenTicks = data_.combat.guardStaminaRegenDelayTicks;
                 }
             }
         }
     });
     // 구르기 시작. 플레이어는 입력 방향, 적은 추적 속도 방향으로 구르고 방향이 없으면 바라보는 방향으로 구른다
-    host.Bind("BeginRoll", [this](loom::HostSelf self) {
-        Actor* actor = FindActorByInstance(self.id);
-        if (!actor) {
-            return;
-        }
-        actor->attack.visualTicks = 0;
-        actor->attack.lungeTicks = 0;
-        if (actor == &player_) {
+    framework::BindSelf(host, "BeginRoll", actors, [this](Actor& actor) {
+        actor.attack.visualTicks = 0;
+        actor.attack.lungeTicks = 0;
+        if (&actor == &player_) {
             player_.sweep.ticks = 0;
         }
-        float mx = actor->faction == Faction::Player ? currentInput_.moveX : actor->move.chaseVx;
-        float my = actor->faction == Faction::Player ? currentInput_.moveY : actor->move.chaseVy;
+        float mx = actor.faction == Faction::Player ? currentInput_.moveX : actor.move.chaseVx;
+        float my = actor.faction == Faction::Player ? currentInput_.moveY : actor.move.chaseVy;
         float len = std::sqrt(mx * mx + my * my);
         float rdx = mx;
         float rdy = my;
         if (len > 1e-4f) {
             rdx /= len;
             rdy /= len;
-            actor->facing = SnapFacing(rdx, rdy);
+            actor.facing = SnapFacing(rdx, rdy);
         } else {
-            auto [fx, fy] = DirectionDelta(actor->facing);
+            auto [fx, fy] = DirectionDelta(actor.facing);
             rdx = static_cast<float>(fx);
             rdy = static_cast<float>(fy);
         }
-        actor->roll.dirX = rdx;
-        actor->roll.dirY = rdy;
-        actor->roll.ticks = actor->roll.durationTicks;
-        actor->roll.dodgeTriggered = false;
-        actor->guard.active = false;
-        actor->guard.parryTicks = 0;
+        actor.roll.dirX = rdx;
+        actor.roll.dirY = rdy;
+        actor.roll.ticks = actor.roll.durationTicks;
+        actor.roll.dodgeTriggered = false;
+        actor.guard.active = false;
+        actor.guard.parryTicks = 0;
         EmitSfx(SfxId::Roll);
-        FxRollDust(actor->x, actor->y + actor->radius * 0.6f, rdx, rdy);
+        FxRollDust(actor.x, actor.y + actor.radius * 0.6f, rdx, rdy);
     });
-    host.Bind("EndRoll", [this](loom::HostSelf self) {
-        if (Actor* actor = FindActorByInstance(self.id)) {
-            CancelRoll(*actor);
-        }
+    framework::BindSelf(host, "EndRoll", actors, [this](Actor& actor) {
+        CancelRoll(actor);
     });
     host.BindWait("WaitRoll", [this](loom::HostSelf self) -> loom::WaitResult<> {
         const Actor* actor = FindActorByInstance(self.id);

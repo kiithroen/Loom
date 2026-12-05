@@ -1,17 +1,18 @@
 #pragma once
 
-// 스크립트 인스턴스와 게임 오브젝트(값 구조체)를 짝지어 수명·조회·순회를 맡는다. 헤드리스(raylib 없음)라
-// 시뮬레이션과 테스트가 같이 쓴다. 오브젝트의 필드는 게임이 정하고, 테이블은 아래 계약만 본다
+// 스크립트 인스턴스와 게임 오브젝트(값 구조체)를 짝지어 두고 순회·조회와 호스트 바인딩 도우미만 제공한다.
+// ECS 라이브러리의 저장소처럼 넣기·빼기·순회·조회만 하며, 컴포넌트 없이 테이블 하나에 값 구조체 한 종류를 담는다.
+// 오브젝트 필드의 의미(위치·체력 등)는 모르고 게임이 정한다. 헤드리스(raylib 없음)라 시뮬레이션과 테스트가 같이 쓴다
 
 #include <concepts>
 #include <cstddef>
 #include <cstdint>
 #include <deque>
-#include <functional>
 #include <optional>
 #include <span>
 #include <string>
 #include <string_view>
+#include <tuple>
 #include <type_traits>
 #include <utility>
 #include <vector>
@@ -23,11 +24,10 @@
 
 namespace framework {
 
-// ObjectTable 에 넣는 게임 오브젝트의 계약. 상속 없이 이 세 필드를 가진 값 구조체면 된다.
-// instance 는 테이블이 채운다(스크립트가 없으면 -1). x·y 는 공통 속성 Pos 가 읽는 월드 좌표다
+// ObjectTable 에 넣는 게임 오브젝트의 계약. 상속 없이 int instance 필드 하나만 있으면 된다.
+// instance 는 테이블이 채운다(스크립트가 없으면 -1)
 template <typename T>
-concept TableObject = std::movable<T> && std::same_as<decltype(T::instance), int> &&
-                      std::same_as<decltype(T::x), float> && std::same_as<decltype(T::y), float>;
+concept TableObject = std::movable<T> && std::same_as<decltype(T::instance), int>;
 
 // 스크립트 인스턴스와 짝지은 게임 오브젝트 묶음.
 // - 칸 순서는 넣은 순서다. 해시·주소에 기대지 않으므로 순회가 결정적이다
@@ -224,37 +224,97 @@ private:
     std::vector<int> instanceToIndex_;  // 인스턴스 번호 -> objects_ 인덱스. 스케줄러 번호가 작고 촘촘해서 벡터로 둔다
 };
 
-// object 핸들의 월드 좌표를 찾는다. 게임이 자기 오브젝트(플레이어, 테이블들)를 차례로 찾아 돌려준다. 못 찾으면 nullopt
-using ObjectPosResolver = std::function<std::optional<loom::Vec2>(loom::ObjectHandle)>;
+namespace detail {
 
-// 게임들이 같은 이름·시그니처로 쓰는 object 공통 속성 Pos(vec2)·IsAlive(bool)를 건다.
-// 등록 순서가 호스트 시그니처 순서이므로 게임은 이 함수를 호스트 등록의 늘 같은 자리에서 부른다
-inline void RegisterCommonObjectHost(loom::ScriptRuntime& runtime, ObjectPosResolver resolvePos) {
-    loom::Host& host = runtime.Host();
-    loom::HostFunction pos{
-        "Pos",
+// 람다·함수 포인터의 반환 타입과 인자 타입(decay)
+template <typename F>
+struct Signature : Signature<decltype(&F::operator())> {};
+template <typename C, typename R, typename... A>
+struct Signature<R (C::*)(A...) const> {
+    using Return = R;
+    using Args = std::tuple<std::decay_t<A>...>;
+};
+template <typename C, typename R, typename... A>
+struct Signature<R (C::*)(A...)> : Signature<R (C::*)(A...) const> {};
+template <typename R, typename... A>
+struct Signature<R (*)(A...)> {
+    using Return = R;
+    using Args = std::tuple<std::decay_t<A>...>;
+};
+
+template <typename T>
+struct IsObjectTable : std::false_type {};
+template <typename T>
+struct IsObjectTable<ObjectTable<T>> : std::true_type {};
+
+// 인스턴스 번호 -> 오브젝트 포인터 함수로 맞춘다. 테이블이면 그 Find 를 쓰고(테이블 참조를 잡는다), 아니면 그대로 쓴다
+template <typename L>
+auto MakeLookup(L&& lookup) {
+    if constexpr (IsObjectTable<std::remove_cvref_t<L>>::value) {
+        return [table = &lookup](int instance) { return table->Find(instance); };
+    } else {
+        return std::forward<L>(lookup);
+    }
+}
+
+template <typename Find, typename F, typename R, typename Obj, typename... A>
+int BindSelfAs(loom::Host& host, std::string name, Find find, F fn, std::type_identity<R>, std::tuple<Obj, A...>*) {
+    return host.Bind(std::move(name), [find = std::move(find), fn = std::move(fn)](loom::HostSelf self, A... args) -> R {
+        auto* obj = find(self.id);
+        if (!obj) {
+            if constexpr (std::is_void_v<R>) {
+                return;
+            } else {
+                return R{};
+            }
+        }
+        return fn(*obj, args...);
+    });
+}
+
+}  // namespace detail
+
+// self 동사(괄호로 부르는 전역 호스트 함수)를 건다. fn(T& 오브젝트, 인자...) 로 쓰면 부른 스크립트 인스턴스의 오브젝트를
+// lookup(테이블, 또는 인스턴스 번호 -> 포인터 함수)으로 찾아 넘긴다. 찾지 못하면(스크립트 밖 호출, 테이블에 없는 인스턴스)
+// fn 을 부르지 않고 반환형의 기본값을 돌려준다. 멈추는 함수(Wait*)는 대기 중에 번호로 다시 찾아야 하므로 이 도우미를 쓰지 않는다
+template <typename Lookup, typename F>
+int BindSelf(loom::Host& host, std::string name, Lookup&& lookup, F fn) {
+    using Sig = detail::Signature<std::decay_t<F>>;
+    static_assert(std::tuple_size_v<typename Sig::Args> >= 1, "BindSelf 함수는 첫 인자로 오브젝트를 받아야 한다");
+    return detail::BindSelfAs(host, std::move(name), detail::MakeLookup(std::forward<Lookup>(lookup)), std::move(fn),
+                              std::type_identity<typename Sig::Return>{}, static_cast<typename Sig::Args*>(nullptr));
+}
+
+// object 속성(obj.Name)을 건다. get(const T& 오브젝트) 의 반환이 속성 값이다. 핸들을 인스턴스 번호로 풀어 lookup 으로 찾고,
+// 찾지 못하면(사라진 핸들, 테이블에 없는 인스턴스) 런타임 오류다. Despawn 의 exit 안에서는 Core 가 자기 핸들도 무효로 본다
+template <typename Lookup, typename F>
+int BindObjectProperty(loom::ScriptRuntime& runtime, std::string name, Lookup&& lookup, F get) {
+    using Sig = detail::Signature<std::decay_t<F>>;
+    using R = std::decay_t<typename Sig::Return>;
+    static_assert(std::tuple_size_v<typename Sig::Args> == 1, "속성 함수는 오브젝트 하나만 받아야 한다");
+    static_assert(loom::HostTypeTraits<R>::kCanReturn, "호스트 함수가 돌려줄 수 없는 타입이다");
+    std::string message = "유효하지 않은 object 핸들의 " + name + " 에 접근했다";
+    loom::HostFunction entry{
+        std::move(name),
         {loom::HostType::Object},
         false,
-        loom::HostType::Vec2,
-        [resolve = std::move(resolvePos)](loom::HostCall& call) -> std::optional<std::string> {
+        loom::HostTypeTraits<R>::kType,
+        [&runtime, find = detail::MakeLookup(std::forward<Lookup>(lookup)), get = std::move(get),
+         message = std::move(message)](loom::HostCall& call) -> std::optional<std::string> {
+            const loom::Scheduler* sched = runtime.Scheduler();
             const loom::ObjectHandle target =
                 call.args[0].type == loom::ValueType::Handle ? call.args[0].handle : loom::ObjectHandle::Null();
-            const std::optional<loom::Vec2> p = resolve(target);
-            if (!p) {
-                return std::string("유효하지 않은 object 핸들의 Pos 에 접근했다");
+            auto* obj = sched ? find(sched->ResolveHandle(target)) : nullptr;
+            if (!obj) {
+                return message;
             }
-            call.result = loom::Value::Vec2(*p);
+            call.result = loom::HostTypeTraits<R>::ToValue(get(*obj), call.strings);
             return std::nullopt;
         },
     };
-    pos.objectMember = true;
-    pos.property = true;
-    host.Add(std::move(pos));
-
-    host.ObjectProperty("IsAlive", [&runtime](loom::ObjectHandle target) -> bool {
-        const loom::Scheduler* sched = runtime.Scheduler();
-        return sched && sched->IsAlive(target);
-    });
+    entry.objectMember = true;
+    entry.property = true;
+    return runtime.Host().Add(std::move(entry));
 }
 
 }  // namespace framework

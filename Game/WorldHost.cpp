@@ -25,58 +25,20 @@ void World::RegisterHost() {
 void World::RegisterObjectHost() {
     auto& host = runtime_.Host();
 
-    // 게임들이 같이 쓰는 Pos·IsAlive. 플레이어·적·가시 함정 순으로 찾는다
-    framework::RegisterCommonObjectHost(runtime_, [this](loom::ObjectHandle target) -> std::optional<loom::Vec2> {
-        if (const Actor* actor = FindActorByHandle(target)) {
-            return loom::Vec2{actor->x, actor->y};
-        }
-        if (const auto* sched = runtime_.Scheduler()) {
-            if (const SpikeTrap* trap = spikeTraps_.Find(*sched, target)) {
-                return loom::Vec2{trap->x, trap->y};
-            }
-        }
-        return std::nullopt;
+    // object 속성은 플레이어·적(Actor)에서 찾는다. 못 찾으면 런타임 오류
+    auto actors = [this](int instance) { return FindActorByInstance(instance); };
+    framework::BindObjectProperty(runtime_, "Pos", actors, [](const Actor& a) { return loom::Vec2{a.x, a.y}; });
+    framework::BindObjectProperty(runtime_, "Hp", actors, [](const Actor& a) -> int64_t { return a.hp; });
+    host.ObjectProperty("IsAlive", [this](loom::ObjectHandle target) -> bool {
+        auto* sched = runtime_.Scheduler();
+        return sched && sched->IsAlive(target);
     });
-    {
-        loom::HostFunction hpFn{
-            "Hp",
-            {loom::HostType::Object},
-            false,
-            loom::HostType::Int,
-            [this](loom::HostCall& call) -> std::optional<std::string> {
-                loom::ObjectHandle target =
-                    call.args[0].type == loom::ValueType::Handle ? call.args[0].handle : loom::ObjectHandle::Null();
-                const Actor* actor = FindActorByHandle(target);
-                if (!actor) {
-                    return std::string("유효하지 않은 object 핸들의 Hp 에 접근했다");
-                }
-                call.result = loom::Value::Int(actor->hp);
-                return std::nullopt;
-            },
-        };
-        hpFn.objectMember = true;
-        hpFn.property = true;
-        host.Add(std::move(hpFn));
-    }
-    host.ObjectProperty("MaxHp", [this](loom::ObjectHandle target) -> int64_t {
-        const Actor* actor = FindActorByHandle(target);
-        return actor ? static_cast<int64_t>(actor->maxHp) : 0;
-    });
-    host.ObjectProperty("Speed", [this](loom::ObjectHandle target) -> double {
-        const Actor* actor = FindActorByHandle(target);
-        return actor ? static_cast<double>(actor->speed) : 0.0;
-    });
-    host.ObjectProperty("Damage", [this](loom::ObjectHandle target) -> int64_t {
-        const Actor* actor = FindActorByHandle(target);
-        return actor ? static_cast<int64_t>(actor->damage) : 0;
-    });
-    host.ObjectProperty("Facing", [this](loom::ObjectHandle target) -> loom::Vec2 {
-        const Actor* actor = FindActorByHandle(target);
-        if (!actor) {
-            return {0.0f, 1.0f};
-        }
-        auto [fx, fy] = DirectionDelta(actor->facing);
-        return {static_cast<float>(fx), static_cast<float>(fy)};
+    framework::BindObjectProperty(runtime_, "MaxHp", actors, [](const Actor& a) -> int64_t { return a.maxHp; });
+    framework::BindObjectProperty(runtime_, "Speed", actors, [](const Actor& a) -> double { return a.speed; });
+    framework::BindObjectProperty(runtime_, "Damage", actors, [](const Actor& a) -> int64_t { return a.damage; });
+    framework::BindObjectProperty(runtime_, "Facing", actors, [](const Actor& a) {
+        auto [fx, fy] = DirectionDelta(a.facing);
+        return loom::Vec2{static_cast<float>(fx), static_cast<float>(fy)};
     });
     host.Bind("PlayerPos", [this]() -> loom::Vec2 { return {player_.x, player_.y}; });
     host.Bind("PlayerHp", [this]() -> int64_t { return player_.hp; });

@@ -624,20 +624,20 @@
       "formatParam": -1
     },
     {
-      "name": "IsAlive",
+      "name": "Hp",
       "params": ["object"],
       "variadic": false,
-      "returns": "bool",
+      "returns": "int",
       "waits": false,
       "property": true,
       "objectMember": true,
       "formatParam": -1
     },
     {
-      "name": "Hp",
+      "name": "IsAlive",
       "params": ["object"],
       "variadic": false,
-      "returns": "int",
+      "returns": "bool",
       "waits": false,
       "property": true,
       "objectMember": true,

@@ -1,7 +1,7 @@
 // 2계층 프레임워크 헤드리스 테스트. framework::ObjectTable 의 수명·조회·순회를 게임과 무관한 작은 오브젝트로 확인한다
 
 #include <cstdio>
-#include <optional>
+#include <cstdint>
 #include <string>
 #include <vector>
 
@@ -11,7 +11,7 @@
 
 namespace {
 
-// 테이블 계약(instance·x·y)만 갖춘 오브젝트. 나머지 필드는 게임마다 다르다는 것을 보이려고 하나 더 둔다
+// 테이블 계약은 instance 하나다. 나머지 필드는 게임이 정한다
 struct Mob {
     int instance = -1;
     float x = 0.0f;
@@ -19,42 +19,53 @@ struct Mob {
     int hp = 1;
 };
 
-struct NoPosition {
+struct InstanceOnly {
     int instance = -1;
+};
+struct NoInstance {
+    float x = 0.0f;
 };
 struct WrongInstanceType {
     long long instance = -1;
-    float x = 0.0f;
-    float y = 0.0f;
 };
 static_assert(framework::TableObject<Mob>);
-static_assert(!framework::TableObject<NoPosition>);
+static_assert(framework::TableObject<InstanceOnly>);
+static_assert(!framework::TableObject<NoInstance>);
 static_assert(!framework::TableObject<WrongInstanceType>);
 
+// Probe 는 테이블에 넣어 띄우면 자기를 찾고, 테이블 밖에서 띄우면 못 찾는다(BindSelf 기본값, 속성 오류)
 constexpr const char* kMobSource = R"(
 script Mob {
     initial state Patrol {
         exit { ReportX(); }
     }
 }
+script Probe {
+    initial state Run {
+        enter {
+            NoteTracked(IsTracked());
+            NoteHp(self.Hp);
+        }
+    }
+}
 )";
 
-// 스크립트 런타임과 Mob 테이블 하나. exit 가 부르는 ReportX 는 HostSelf 번호로 자기를 찾아 x 를 남긴다
+// 스크립트 런타임과 Mob 테이블 하나. 호스트 함수는 바인딩 도우미로 건다
 struct MobWorld {
     loom::ScriptRuntime runtime;
     framework::ObjectTable<Mob> mobs;
     std::vector<double> reports;
+    std::vector<bool> tracked;
+    std::vector<int64_t> hps;
 
     bool Init(std::string& reason) {
-        framework::RegisterCommonObjectHost(runtime, [this](loom::ObjectHandle h) -> std::optional<loom::Vec2> {
-            const loom::Scheduler* sched = runtime.Scheduler();
-            const Mob* mob = sched ? mobs.Find(*sched, h) : nullptr;
-            return mob ? std::optional<loom::Vec2>(loom::Vec2{mob->x, mob->y}) : std::nullopt;
-        });
-        runtime.Host().Bind("ReportX", [this](loom::HostSelf self) {
-            const Mob* mob = mobs.Find(self.id);
-            reports.push_back(mob ? mob->x : -1.0);
-        });
+        loom::Host& host = runtime.Host();
+        // exit 의 ReportX 는 HostSelf 번호로 지워지는 중인 자기를 찾아 x 를 남긴다
+        framework::BindSelf(host, "ReportX", mobs, [this](const Mob& mob) { reports.push_back(mob.x); });
+        framework::BindSelf(host, "IsTracked", mobs, [](const Mob&) -> bool { return true; });
+        framework::BindObjectProperty(runtime, "Hp", mobs, [](const Mob& mob) -> int64_t { return mob.hp; });
+        host.Bind("NoteTracked", [this](bool v) { tracked.push_back(v); });
+        host.Bind("NoteHp", [this](int64_t v) { hps.push_back(v); });
         std::string err;
         if (!runtime.LoadSource(kMobSource, err)) {
             reason = "스크립트 로드 실패: " + err;
@@ -214,6 +225,36 @@ bool RunObjectTableReloadClearTest(std::string& reason) {
     return true;
 }
 
+bool RunObjectTableBindHelpersTest(std::string& reason) {
+    MobWorld w;
+    if (!w.Init(reason)) {
+        return false;
+    }
+    Mob mob;
+    mob.hp = 7;
+    w.mobs.Spawn(*w.runtime.Scheduler(), "Probe", {}, mob);
+    // 테이블 밖에서 띄운 같은 스크립트. BindSelf 는 fn 을 부르지 않고 false, 속성은 런타임 오류다
+    if (w.runtime.Scheduler()->SpawnScript("Probe") < 0) {
+        reason = "테이블 밖 Probe 를 띄우지 못했다";
+        return false;
+    }
+    w.runtime.Tick();
+    if (w.tracked != std::vector<bool>{true, false}) {
+        reason = "BindSelf 가 테이블 안팎을 가르지 못했다";
+        return false;
+    }
+    if (w.hps != std::vector<int64_t>{7}) {
+        reason = "BindObjectProperty 값이 다르다";
+        return false;
+    }
+    const auto& errors = w.runtime.RuntimeErrors();
+    if (errors.size() != 1 || errors[0].message.find("Hp") == std::string::npos) {
+        reason = "테이블에 없는 핸들의 속성이 런타임 오류가 아니다";
+        return false;
+    }
+    return true;
+}
+
 }  // namespace
 
 void RunFrameworkTests(int& passed, int& failed) {
@@ -221,4 +262,5 @@ void RunFrameworkTests(int& passed, int& failed) {
     RunTest("Framework/object_table_detach_script", RunObjectTableDetachScriptTest, passed, failed);
     RunTest("Framework/object_table_iteration_compact", RunObjectTableIterationAndCompactTest, passed, failed);
     RunTest("Framework/object_table_reload_clear", RunObjectTableReloadClearTest, passed, failed);
+    RunTest("Framework/object_table_bind_helpers", RunObjectTableBindHelpersTest, passed, failed);
 }

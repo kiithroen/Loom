@@ -307,8 +307,6 @@ enum class SpikePhase : uint8_t { Retracted = 0, Warning = 1, Active = 2 };
 
 struct SpikeTrap {
     int instance = -1;
-    float x = 0.0f;  // 타일 중심 월드 좌표(ObjectTable 계약)
-    float y = 0.0f;
     int tx = 0;
     int ty = 0;
     SpikePhase phase = SpikePhase::Retracted;

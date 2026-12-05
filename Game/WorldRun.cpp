@@ -101,8 +101,6 @@ void World::EnterCurrentRoom() {
             int delayTicks = static_cast<int>((i % 2) * (kTickRate / 2));
             std::array<loom::FieldInit, 1> fields = {{{"_initialDelayTicks", loom::Value::Int(delayTicks)}}};
             SpikeTrap trap;
-            trap.x = static_cast<float>(coord.x) + 0.5f;
-            trap.y = static_cast<float>(coord.y) + 0.5f;
             trap.tx = coord.x;
             trap.ty = coord.y;
             spikeTraps_.Spawn(*sched, "SpikeTrap", fields, trap);

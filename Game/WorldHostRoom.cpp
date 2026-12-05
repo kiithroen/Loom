@@ -82,37 +82,33 @@ void World::RegisterRoomHost() {
 
     host.Bind("AliveEnemyCount", [this]() -> int64_t { return static_cast<int64_t>(AliveEnemyCount()); });
 
-    host.Bind("SetBossPhase", [this](loom::HostSelf self, int64_t phase) {
-        if (Enemy* enemy = FindEnemyByInstance(self.id)) {
-            int nextPhase = static_cast<int>(phase);
-            if (nextPhase >= 2 && enemy->phase < nextPhase) {
-                EmitSfx(SfxId::BossPhase2);
-            }
-            enemy->phase = nextPhase;
+    framework::BindSelf(host, "SetBossPhase", enemies_, [this](Enemy& enemy, int64_t phase) {
+        int nextPhase = static_cast<int>(phase);
+        if (nextPhase >= 2 && enemy.phase < nextPhase) {
+            EmitSfx(SfxId::BossPhase2);
         }
+        enemy.phase = nextPhase;
     });
 
-    host.Bind("FireSpread",
-              [this](loom::HostSelf self, loom::Vec2 dir, int64_t count, double spreadDeg, double speed,
-                     int64_t damage) {
-                  Enemy* enemy = FindEnemyByInstance(self.id);
-                  if (!enemy || enemy->dead || enemy->stunTicks > 0 || count <= 0 || speed <= 0.0 || damage <= 0) {
-                      return;
-                  }
-                  float len = std::sqrt(dir.x * dir.x + dir.y * dir.y);
-                  if (len <= 1e-4f) {
-                      return;
-                  }
-                  const float baseAngle = std::atan2(dir.y, dir.x);
-                  const float stepRad = static_cast<float>(spreadDeg) * (3.14159265f / 180.0f);
-                  const float halfSpan = stepRad * 0.5f * static_cast<float>(count - 1);
-                  for (int64_t i = 0; i < count; ++i) {
-                      float angle = baseAngle - halfSpan + stepRad * static_cast<float>(i);
-                      SpawnEnemyArrow(*enemy, self.id, std::cos(angle), std::sin(angle), static_cast<float>(speed),
-                                      static_cast<int>(damage));
-                  }
-                  EmitSfx(SfxId::EnemyShoot);
-              });
+    framework::BindSelf(host, "FireSpread", enemies_, [this](Enemy& enemy, loom::Vec2 dir, int64_t count,
+                                                             double spreadDeg, double speed, int64_t damage) {
+        if (enemy.dead || enemy.stunTicks > 0 || count <= 0 || speed <= 0.0 || damage <= 0) {
+            return;
+        }
+        float len = std::sqrt(dir.x * dir.x + dir.y * dir.y);
+        if (len <= 1e-4f) {
+            return;
+        }
+        const float baseAngle = std::atan2(dir.y, dir.x);
+        const float stepRad = static_cast<float>(spreadDeg) * (3.14159265f / 180.0f);
+        const float halfSpan = stepRad * 0.5f * static_cast<float>(count - 1);
+        for (int64_t i = 0; i < count; ++i) {
+            float angle = baseAngle - halfSpan + stepRad * static_cast<float>(i);
+            SpawnEnemyArrow(enemy, enemy.instance, std::cos(angle), std::sin(angle), static_cast<float>(speed),
+                            static_cast<int>(damage));
+        }
+        EmitSfx(SfxId::EnemyShoot);
+    });
 
     host.Bind("MarkFloorCleared", [this]() {
         if (runState_ == RunState::Playing) {
@@ -134,28 +130,27 @@ void World::RegisterRoomHost() {
     host.Bind("TriggerVictory", [this]() { TriggerVictory(); });
     host.Bind("RestoreGuardStamina", [this](int64_t amount) { RestoreGuardStamina(static_cast<int>(amount)); });
 
-    host.Bind("FireRing",
-              [this](loom::HostSelf self, int64_t count, double speed, int64_t damage, double angleOffsetDeg) {
-                  Enemy* enemy = FindEnemyByInstance(self.id);
-                  if (!enemy || enemy->dead || enemy->stunTicks > 0 || count <= 0 || speed <= 0.0 || damage <= 0) {
-                      return;
-                  }
-                  const float stepRad = (2.0f * 3.14159265f) / static_cast<float>(count);
-                  const float baseRad = static_cast<float>(angleOffsetDeg) * (3.14159265f / 180.0f);
-                  for (int64_t i = 0; i < count; ++i) {
-                      float angle = baseRad + stepRad * static_cast<float>(i);
-                      SpawnEnemyArrow(*enemy, self.id, std::cos(angle), std::sin(angle), static_cast<float>(speed),
-                                      static_cast<int>(damage));
-                  }
-                  EmitSfx(SfxId::EnemyShoot);
-              });
+    framework::BindSelf(host, "FireRing", enemies_, [this](Enemy& enemy, int64_t count, double speed, int64_t damage,
+                                                           double angleOffsetDeg) {
+        if (enemy.dead || enemy.stunTicks > 0 || count <= 0 || speed <= 0.0 || damage <= 0) {
+            return;
+        }
+        const float stepRad = (2.0f * 3.14159265f) / static_cast<float>(count);
+        const float baseRad = static_cast<float>(angleOffsetDeg) * (3.14159265f / 180.0f);
+        for (int64_t i = 0; i < count; ++i) {
+            float angle = baseRad + stepRad * static_cast<float>(i);
+            SpawnEnemyArrow(enemy, enemy.instance, std::cos(angle), std::sin(angle), static_cast<float>(speed),
+                            static_cast<int>(damage));
+        }
+        EmitSfx(SfxId::EnemyShoot);
+    });
 
-    host.Bind("TeleportNearPlayer", [this](loom::HostSelf self, double minDist, double maxDist) -> bool {
-        Enemy* enemy = FindEnemyByInstance(self.id);
-        if (!enemy || enemy->dead || enemy->stunTicks > 0) {
+    framework::BindSelf(host, "TeleportNearPlayer", enemies_, [this](Enemy& enemy, double minDist,
+                                                                     double maxDist) -> bool {
+        if (enemy.dead || enemy.stunTicks > 0) {
             return false;
         }
-        const EnemyDef* edef = data_.FindEnemy(enemy->defId);
+        const EnemyDef* edef = data_.FindEnemy(enemy.defId);
         const bool allowLava = edef && edef->ignoresLava;
         const DungeonRoom& room = CurrentRoom();
         std::vector<TileCoord> candidates;
@@ -169,7 +164,7 @@ void World::RegisterRoomHost() {
                 float cy = static_cast<float>(ty) + 0.5f;
                 float d = Distance(cx, cy, player_.x, player_.y);
                 if (d >= static_cast<float>(minDist) && d <= static_cast<float>(maxDist) &&
-                    !CollidesCircleWithMap(cx, cy, enemy->radius, true)) {
+                    !CollidesCircleWithMap(cx, cy, enemy.radius, true)) {
                     candidates.push_back({tx, ty});
                 }
             }
@@ -179,11 +174,11 @@ void World::RegisterRoomHost() {
         }
         size_t pick = static_cast<size_t>(random_->Next() % candidates.size());
         const TileCoord& chosen = candidates[pick];
-        enemy->x = static_cast<float>(chosen.x) + 0.5f;
-        enemy->y = static_cast<float>(chosen.y) + 0.5f;
-        enemy->move.hasTarget = false;
-        enemy->move.chaseVx = 0.0f;
-        enemy->move.chaseVy = 0.0f;
+        enemy.x = static_cast<float>(chosen.x) + 0.5f;
+        enemy.y = static_cast<float>(chosen.y) + 0.5f;
+        enemy.move.hasTarget = false;
+        enemy.move.chaseVx = 0.0f;
+        enemy.move.chaseVy = 0.0f;
         return true;
     });
 

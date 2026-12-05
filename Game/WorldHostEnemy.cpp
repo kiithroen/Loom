@@ -11,27 +11,27 @@ using namespace detail;
 // 적 이동·예고·공격·사망, 가시 함정 상태
 void World::RegisterEnemyHost() {
     auto& host = runtime_.Host();
+    auto actors = [this](int instance) { return FindActorByInstance(instance); };
 
     // 시야가 가려지면 플레이어 BFS 거리장에서 더 가까운 이웃 타일로 향해 모서리를 우회한다.
     // 대각 이동은 인접한 두 직교 타일이 모두 막히지 않은 경우에만 후보로 삼는다
-    host.Bind("MoveTowardPlayer", [this](loom::HostSelf self, double speed) {
-        Enemy* enemy = FindEnemyByInstance(self.id);
-        if (!enemy || enemy->dead || enemy->stunTicks > 0 || speed <= 0.0) {
+    framework::BindSelf(host, "MoveTowardPlayer", enemies_, [this](Enemy& enemy, double speed) {
+        if (enemy.dead || enemy.stunTicks > 0 || speed <= 0.0) {
             return;
         }
-        float dx = player_.x - enemy->x;
-        float dy = player_.y - enemy->y;
+        float dx = player_.x - enemy.x;
+        float dy = player_.y - enemy.y;
         float dist = std::sqrt(dx * dx + dy * dy);
         if (dist <= 1e-4f) {
             return;
         }
-        if (!HasLineOfSight(enemy->x, enemy->y, player_.x, player_.y, enemy->radius)) {
+        if (!HasLineOfSight(enemy.x, enemy.y, player_.x, player_.y, enemy.radius)) {
             if (playerDistFieldDirty_) {
                 UpdatePlayerDistanceField();
             }
             const DungeonRoom& room = CurrentRoom();
-            const int etx = std::clamp(static_cast<int>(std::floor(enemy->x)), 0, room.width - 1);
-            const int ety = std::clamp(static_cast<int>(std::floor(enemy->y)), 0, room.height - 1);
+            const int etx = std::clamp(static_cast<int>(std::floor(enemy.x)), 0, room.width - 1);
+            const int ety = std::clamp(static_cast<int>(std::floor(enemy.y)), 0, room.height - 1);
             static constexpr std::array<std::pair<int, int>, 8> kDirs = {{
                 {0, -1}, {0, 1}, {-1, 0}, {1, 0}, {-1, -1}, {1, -1}, {-1, 1}, {1, 1},
             }};
@@ -61,8 +61,8 @@ void World::RegisterEnemyHost() {
             if (bestTx >= 0) {
                 float tx = static_cast<float>(bestTx) + 0.5f;
                 float ty = static_cast<float>(bestTy) + 0.5f;
-                float fdx = tx - enemy->x;
-                float fdy = ty - enemy->y;
+                float fdx = tx - enemy.x;
+                float fdy = ty - enemy.y;
                 float fdist = std::sqrt(fdx * fdx + fdy * fdy);
                 if (fdist > 1e-4f) {
                     dx = fdx;
@@ -72,13 +72,12 @@ void World::RegisterEnemyHost() {
             }
         }
         float v = static_cast<float>(speed);
-        enemy->move.chaseVx = (dx / dist) * v;
-        enemy->move.chaseVy = (dy / dist) * v;
+        enemy.move.chaseVx = (dx / dist) * v;
+        enemy.move.chaseVy = (dy / dist) * v;
     });
 
-    host.Bind("MoveDir", [this](loom::HostSelf self, loom::Vec2 dir, double speed) {
-        Actor* actor = FindActorByInstance(self.id);
-        if (!actor || actor->dead || actor->stunTicks > 0 || speed <= 0.0) {
+    framework::BindSelf(host, "MoveDir", actors, [](Actor& actor, loom::Vec2 dir, double speed) {
+        if (actor.dead || actor.stunTicks > 0 || speed <= 0.0) {
             return;
         }
         float len = std::sqrt(dir.x * dir.x + dir.y * dir.y);
@@ -86,18 +85,14 @@ void World::RegisterEnemyHost() {
             return;
         }
         float v = static_cast<float>(speed);
-        actor->move.chaseVx = (dir.x / len) * v;
-        actor->move.chaseVy = (dir.y / len) * v;
+        actor.move.chaseVx = (dir.x / len) * v;
+        actor.move.chaseVy = (dir.y / len) * v;
     });
 
-    host.Bind("StopMove", [this](loom::HostSelf self) {
-        Actor* actor = FindActorByInstance(self.id);
-        if (!actor) {
-            return;
-        }
-        actor->move.hasTarget = false;
-        actor->move.chaseVx = 0.0f;
-        actor->move.chaseVy = 0.0f;
+    framework::BindSelf(host, "StopMove", actors, [](Actor& actor) {
+        actor.move.hasTarget = false;
+        actor.move.chaseVx = 0.0f;
+        actor.move.chaseVy = 0.0f;
     });
 
     host.Enum("TelegraphKind", {
@@ -107,53 +102,51 @@ void World::RegisterEnemyHost() {
     });
 
     // ticks 는 예고 길이다. 종류가 바뀔 때만 진행 틱을 0 으로 되돌린다
-    host.Bind("SetTelegraph", [this](loom::HostSelf self, int64_t kind, int64_t ticks) {
-        if (Enemy* enemy = FindEnemyByInstance(self.id)) {
-            TelegraphKind next = TelegraphKind::None;
-            if (kind == static_cast<int64_t>(TelegraphKind::Normal)) {
-                next = TelegraphKind::Normal;
-            } else if (kind == static_cast<int64_t>(TelegraphKind::Unparryable)) {
-                next = TelegraphKind::Unparryable;
-            }
-            if (enemy->telegraph != next) {
-                if (next == TelegraphKind::Normal) {
-                    EmitSfx(SfxId::TelegraphNormal);
-                } else if (next == TelegraphKind::Unparryable) {
-                    EmitSfx(SfxId::TelegraphUnparryable);
-                }
-                enemy->telegraphTicks = 0;
-                enemy->telegraphTotalTicks = static_cast<int>(std::max<int64_t>(0, ticks));
-            }
-            enemy->telegraph = next;
+    framework::BindSelf(host, "SetTelegraph", enemies_, [this](Enemy& enemy, int64_t kind, int64_t ticks) {
+        TelegraphKind next = TelegraphKind::None;
+        if (kind == static_cast<int64_t>(TelegraphKind::Normal)) {
+            next = TelegraphKind::Normal;
+        } else if (kind == static_cast<int64_t>(TelegraphKind::Unparryable)) {
+            next = TelegraphKind::Unparryable;
         }
+        if (enemy.telegraph != next) {
+            if (next == TelegraphKind::Normal) {
+                EmitSfx(SfxId::TelegraphNormal);
+            } else if (next == TelegraphKind::Unparryable) {
+                EmitSfx(SfxId::TelegraphUnparryable);
+            }
+            enemy.telegraphTicks = 0;
+            enemy.telegraphTotalTicks = static_cast<int>(std::max<int64_t>(0, ticks));
+        }
+        enemy.telegraph = next;
     });
 
-    host.Bind("MeleeAttack", [this](loom::HostSelf self, double range, int64_t damage, bool unparryable) {
-        Enemy* enemy = FindEnemyByInstance(self.id);
-        if (!enemy || enemy->dead || enemy->stunTicks > 0 || damage <= 0) {
+    framework::BindSelf(host, "MeleeAttack", enemies_, [this](Enemy& enemy, double range, int64_t damage,
+                                                              bool unparryable) {
+        if (enemy.dead || enemy.stunTicks > 0 || damage <= 0) {
             return;
         }
-        enemy->attackFlashTicks = kEnemyAttackFlashTicks;
-        const float toX = player_.x - enemy->x;
-        const float toY = player_.y - enemy->y;
+        enemy.attackFlashTicks = kEnemyAttackFlashTicks;
+        const float toX = player_.x - enemy.x;
+        const float toY = player_.y - enemy.y;
         const float toLen = std::sqrt(toX * toX + toY * toY);
-        enemy->strike.dirX = toLen > 1e-4f ? toX / toLen : 0.0f;
-        enemy->strike.dirY = toLen > 1e-4f ? toY / toLen : 1.0f;
-        enemy->strike.range = static_cast<float>(range);
-        enemy->strike.unparryable = unparryable;
-        if (Distance(enemy->x, enemy->y, player_.x, player_.y) <= static_cast<float>(range)) {
-            float shieldDirX = enemy->x - player_.x;
-            float shieldDirY = enemy->y - player_.y;
-            float knockDirX = player_.x - enemy->x;
-            float knockDirY = player_.y - enemy->y;
-            ResolvePlayerIncomingHit(enemy, shieldDirX, shieldDirY, knockDirX, knockDirY, static_cast<int>(damage),
+        enemy.strike.dirX = toLen > 1e-4f ? toX / toLen : 0.0f;
+        enemy.strike.dirY = toLen > 1e-4f ? toY / toLen : 1.0f;
+        enemy.strike.range = static_cast<float>(range);
+        enemy.strike.unparryable = unparryable;
+        if (Distance(enemy.x, enemy.y, player_.x, player_.y) <= static_cast<float>(range)) {
+            float shieldDirX = enemy.x - player_.x;
+            float shieldDirY = enemy.y - player_.y;
+            float knockDirX = player_.x - enemy.x;
+            float knockDirY = player_.y - enemy.y;
+            ResolvePlayerIncomingHit(&enemy, shieldDirX, shieldDirY, knockDirX, knockDirY, static_cast<int>(damage),
                                      unparryable);
         }
     });
 
-    host.Bind("FireProjectile", [this](loom::HostSelf self, loom::Vec2 dir, double speed, int64_t damage) {
-        Actor* actor = FindActorByInstance(self.id);
-        if (!actor || actor->dead || actor->stunTicks > 0 || speed <= 0.0 || damage <= 0) {
+    framework::BindSelf(host, "FireProjectile", actors, [this](Actor& actor, loom::Vec2 dir, double speed,
+                                                               int64_t damage) {
+        if (actor.dead || actor.stunTicks > 0 || speed <= 0.0 || damage <= 0) {
             return;
         }
         float len = std::sqrt(dir.x * dir.x + dir.y * dir.y);
@@ -163,55 +156,51 @@ void World::RegisterEnemyHost() {
         float nx = dir.x / len;
         float ny = dir.y / len;
         ProjectileSpawnDesc desc;
-        desc.faction = actor->faction == Faction::Player ? ProjectileFaction::Player : ProjectileFaction::Enemy;
+        desc.faction = actor.faction == Faction::Player ? ProjectileFaction::Player : ProjectileFaction::Enemy;
         desc.kind = ProjectileKind::Arrow;
-        if (actor->faction == Faction::Player) {
-            desc.x = actor->x;
-            desc.y = actor->y;
+        if (actor.faction == Faction::Player) {
+            desc.x = actor.x;
+            desc.y = actor.y;
             desc.empowered = true;
             desc.maxDistance = 24.0f;
             desc.lifeTicks = 180;
         } else {
-            float spawnX = actor->x + nx * (actor->radius + 0.18f);
-            float spawnY = actor->y + ny * (actor->radius + 0.18f);
+            float spawnX = actor.x + nx * (actor.radius + 0.18f);
+            float spawnY = actor.y + ny * (actor.radius + 0.18f);
             if (CollidesCircleWithMap(spawnX, spawnY, 0.16f, true)) {
-                spawnX = actor->x;
-                spawnY = actor->y;
+                spawnX = actor.x;
+                spawnY = actor.y;
             }
             desc.x = spawnX;
             desc.y = spawnY;
-            desc.sourceEnemyInstance = self.id;
+            desc.sourceEnemyInstance = actor.instance;
         }
         desc.dirX = nx;
         desc.dirY = ny;
         desc.speed = static_cast<float>(speed);
         desc.damage = static_cast<int>(damage);
         SpawnProjectile(desc);
-        EmitSfx(actor->faction == Faction::Player ? SfxId::SwordBeam : SfxId::EnemyShoot);
+        EmitSfx(actor.faction == Faction::Player ? SfxId::SwordBeam : SfxId::EnemyShoot);
     });
 
-    host.Bind("SetDead", [this](loom::HostSelf self) {
-        Actor* actor = FindActorByInstance(self.id);
-        if (!actor) {
-            return;
-        }
-        const bool wasDead = actor->dead;
-        actor->dead = true;
-        actor->guard.active = false;
-        actor->guard.parryTicks = 0;
-        actor->telegraph = TelegraphKind::None;
-        actor->stunTicks = 0;
-        actor->move.hasTarget = false;
-        actor->move.chaseVx = 0.0f;
-        actor->move.chaseVy = 0.0f;
-        actor->dash.active = false;
-        actor->dash.vx = 0.0f;
-        actor->dash.vy = 0.0f;
-        actor->dash.ticks = 0;
-        actor->knockback.vx = 0.0f;
-        actor->knockback.vy = 0.0f;
-        actor->knockback.ticks = 0;
-        if (actor->faction == Faction::Enemy && !wasDead) {
+    framework::BindSelf(host, "SetDead", actors, [this](Actor& actor) {
+        const bool wasDead = actor.dead;
+        actor.dead = true;
+        actor.guard.active = false;
+        actor.guard.parryTicks = 0;
+        actor.telegraph = TelegraphKind::None;
+        actor.stunTicks = 0;
+        actor.move.hasTarget = false;
+        actor.move.chaseVx = 0.0f;
+        actor.move.chaseVy = 0.0f;
+        actor.dash.active = false;
+        actor.dash.vx = 0.0f;
+        actor.dash.vy = 0.0f;
+        actor.dash.ticks = 0;
+        actor.knockback.vx = 0.0f;
+        actor.knockback.vy = 0.0f;
+        actor.knockback.ticks = 0;
+        if (actor.faction == Faction::Enemy && !wasDead) {
             NotifyGameMode("EnemyDied");
         }
     });
@@ -222,17 +211,13 @@ void World::RegisterEnemyHost() {
         {"Active", SpikePhase::Active},
     });
 
-    host.Bind("SetSpikeState", [this](loom::HostSelf self, int64_t state) {
-        SpikeTrap* trap = FindSpikeByInstance(self.id);
-        if (!trap) {
-            return;
-        }
+    framework::BindSelf(host, "SetSpikeState", spikeTraps_, [](SpikeTrap& trap, int64_t state) {
         if (state == static_cast<int64_t>(SpikePhase::Warning)) {
-            trap->phase = SpikePhase::Warning;
+            trap.phase = SpikePhase::Warning;
         } else if (state == static_cast<int64_t>(SpikePhase::Active)) {
-            trap->phase = SpikePhase::Active;
+            trap.phase = SpikePhase::Active;
         } else {
-            trap->phase = SpikePhase::Retracted;
+            trap.phase = SpikePhase::Retracted;
         }
     });
 }
