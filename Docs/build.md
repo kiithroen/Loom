@@ -10,8 +10,11 @@
 
 | 명령 | 하는 일 |
 |---|---|
-| `build.bat` | 처음이면 `build/` 에 구성하고, Debug 로 빌드하고, 두 샘플의 호스트 매니페스트(`Game/TopView/`·`Game/SideView/host_manifest.json`)를 다시 쓴 뒤 골든 테스트를 돌린다. 끝 줄이 `N 통과, 0 실패` 여야 한다 |
-| `build.bat --update` | 테스트 기대 파일을 지금 출력으로 다시 쓴다. 쓴 뒤 `git diff` 로 바뀐 줄을 눈으로 확인한다 |
+| `build.bat` | 처음이면 `build/` 에 구성하고, 모든 타깃을 Debug 로 빌드하고, 두 샘플의 호스트 매니페스트(`Game/TopView/`·`Game/SideView/host_manifest.json`)를 다시 쓴 뒤 테스트 실행 파일 셋을 모두 돌린다. 실행 파일마다 `N 통과, 0 실패` 줄을 찍고, 끝 줄이 `build.bat: tests passed [...]` 여야 한다. 하나라도 실패하면 나머지도 돌린 뒤 `build.bat: tests FAILED [...]` 로 끝난다 |
+| `build.bat common` | `loom.exe` 와 `loom_tests_common` 만 빌드하고 돈다(Loom 언어·VM, 공통 런타임, 프레임워크) |
+| `build.bat topview` | 탑다운 샘플·캡처 도구·`loom_tests_topview` 만 빌드하고, 탑다운 매니페스트를 다시 쓰고, 그 테스트만 돈다 |
+| `build.bat sideview` | 횡스크롤 샘플·캡처 도구·`loom_tests_sideview` 만 빌드하고, 횡스크롤 매니페스트를 다시 쓰고, 그 테스트만 돈다 |
+| `build.bat --update` | 골든 기대 파일을 지금 출력으로 다시 쓴다(기대 파일은 공통 테스트에만 있다). 대상과 함께 줄 수 있다. 쓴 뒤 `git diff` 로 바뀐 줄을 눈으로 확인한다 |
 | `build-web.bat` | 처음이면 `build-web/` 에 Emscripten/Ninja 로 구성하고 Release 로 빌드한다 |
 | `package-web.bat` | `build-web.bat` 을 돌린 뒤 올릴 파일(`index.html`·`loom_game.js`·`.wasm`·`.data`)을 `dist\web\` 에 모으고 `dist\loom-web.zip` 으로 묶는다. zip 은 `index.html` 이 맨 위에 있어 HTML5 게임 호스팅에 그대로 올린다 |
 | `build-android.bat` | `Android/` Gradle 래퍼로 `assembleDebug` 를 돌려 디버그 APK 를 만든다 |
@@ -22,7 +25,7 @@
 | `build\Debug\loom_sideview_capture.exe <출력.png>` | 횡스크롤 샘플의 시작 방을 정해진 입력으로 달리며 고른 틱의 화면을 PNG 시트로 남긴다(PC 전용, `Game/SideView/Capture.cpp`) |
 | `build\Debug\loom_capture.exe <장면> <출력.png>` | 숨긴 창에서 정해진 입력으로 게임 월드를 돌려 고른 틱의 화면을 한 장의 PNG 시트로 남긴다(PC 전용, `Game/TopView/Capture.cpp`). 인자 없이 실행하면 장면 목록이 나온다. 연출을 바꾸면 이것으로 화면을 확인한다 |
 
-산출물은 `build\Debug\loom.exe`(CLI), `build\Debug\loom_game.exe`(PC 샘플 게임), `build\Debug\loom_capture.exe`(화면 캡처 도구), `build\Debug\loom_sideview.exe`·`loom_sideview_capture.exe`(PC 횡스크롤 샘플과 캡처 도구), `build\Debug\loom_tests.exe`(테스트 러너), `build-web\loom_game.html`(웹 샘플 게임), `dist\web\`·`dist\loom-web.zip`(웹 배포 묶음), `Android\app\build\outputs\apk\debug\app-debug.apk`(안드로이드 디버그 APK), `Android\app\build\outputs\bundle\release\app-release.aab`·`Android\app\build\outputs\apk\release\app-release.apk`(안드로이드 릴리스)다.
+산출물은 `build\Debug\loom.exe`(CLI), `build\Debug\loom_game.exe`(PC 샘플 게임), `build\Debug\loom_capture.exe`(화면 캡처 도구), `build\Debug\loom_sideview.exe`·`loom_sideview_capture.exe`(PC 횡스크롤 샘플과 캡처 도구), `build\Debug\loom_tests_common.exe`·`loom_tests_topview.exe`·`loom_tests_sideview.exe`(테스트 실행 파일), `build-web\loom_game.html`(웹 샘플 게임), `dist\web\`·`dist\loom-web.zip`(웹 배포 묶음), `Android\app\build\outputs\apk\debug\app-debug.apk`(안드로이드 디버그 APK), `Android\app\build\outputs\bundle\release\app-release.aab`·`Android\app\build\outputs\apk\release\app-release.apk`(안드로이드 릴리스)다.
 
 ## 안드로이드 릴리스 서명
 
@@ -67,19 +70,23 @@ CMake `FetchContent` 로 받는다. raylib 는 릴리스 태그로, 디버그 UI
   런타임 오류는 프로그램을 멈추므로 오류 사례는 하나씩 나눈다. 사례마다 다른 사례의 줄은 빈 줄로 바꿔 돌려서, 오류의 줄 번호가 파일의 줄 번호와 같다.
   `loom ast`·`dis`·`run`·`ticks` 도 같은 방식으로 나누므로 테스트 파일을 그대로 열어 볼 수 있다
 - 다르면 지금 출력을 `.actual` 로 남기고 처음 다른 줄 번호를 알린다(`.actual` 은 git 에 안 올라간다)
-- 묶음은 `Tests/Runner.cpp` 의 `suites` 표에 한 줄로 더한다(폴더, 기대 파일 확장자, 출력을 만드는 함수)
-- C++ API 테스트는 묶음별 파일에 둔다. 각 파일이 `RunXxxTests(passed, failed)` 를 내보내고 `Runner.cpp` 가 부른다(`TestSupport.h` 에 선언, PASS/FAIL 을 찍는 `RunTest` 는 `Loom/HeadlessTest.h`)
+- 묶음은 `Tests/GoldenTests.cpp` 의 `suites` 표에 한 줄로 더한다(폴더, 기대 파일 확장자, 출력을 만드는 함수)
+- C++ API 테스트는 묶음별 파일에 둔다. 각 파일이 `RunXxxTests(passed, failed)` 를 내보낸다(`TestSupport.h` 에 선언, PASS/FAIL 을 찍는 `RunTest` 는 `Loom/HeadlessTest.h`)
+- 테스트 실행 파일은 셋이다. 공통 `main`(`TestMain.cpp`)에 실행 파일마다 묶음 파일 하나(`CommonBundle.cpp`·`TopViewBundle.cpp`·`SideviewBundle.cpp`)를 링크하고, 그 파일의 `RunTestBundle` 이 부를 `RunXxxTests` 를 정한다. 새 묶음 파일은 맞는 실행 파일의 소스 목록(`CMakeLists.txt`)과 묶음 파일에 더한다
+- 공통 실행 파일은 게임 코드를 링크하지 않는다. 공통 테스트와 `TestSupport.h` 에서 게임 헤더를 include 하지 않는다
 
-| 파일 | 맡은 테스트 |
-|---|---|
-| `CoreApiTests.cpp` | 호스트·컴파일러·직렬화 등 코어 공개 API |
-| `CoreRuntimeTests.cpp` | 스케줄러·핸들·despawn·필드 접근·대기 바인딩·바이트코드 헤더·프레임워크 런타임·호스트 매니페스트·추적·개발 도구(`RuntimeTools`) |
-| `GameDungeonTests.cpp` | 던전 생성·방 템플릿·방 전환·조우·함정·층 진행·방 크기·피격 이벤트·런 흐름 |
-| `GameCombatTests.cpp` | 적 스크립트·근접·패링과 가드·투사체·적 원형·구르기·가드 브레이크·환경 시너지 |
-| `GameProgressTests.cpp` | 유물·보스·보상·스킬·무기·데이터·모드·오디오·디버그 API·플레이어 스크립트·입력 |
-| `GameFeelTests.cpp` | 타격감·조작감 |
-| `FrameworkTests.cpp` | 2계층 `ObjectTable` 수명·조회·순회와 바인딩 도우미 |
-| `SideviewTests.cpp` | 횡스크롤 착지·점프·점프 버퍼·벽·잡몹 순찰·화면 밖 정리와 스폰·핫 리로드·방 텍스트 오류 |
+| 파일 | 실행 파일 | 맡은 테스트 |
+|---|---|---|
+| `GoldenTests.cpp` | common | 위 골든 묶음 |
+| `CoreApiTests.cpp` | common | 호스트·컴파일러·직렬화 등 코어 공개 API |
+| `CoreRuntimeTests.cpp` | common | 스케줄러·핸들·despawn·필드 접근·대기 바인딩·바이트코드 헤더·프레임워크 런타임·호스트 매니페스트·추적·개발 도구(`RuntimeTools`) |
+| `FrameworkTests.cpp` | common | 2계층 `ObjectTable` 수명·조회·순회와 바인딩 도우미 |
+| `GameDungeonTests.cpp` | topview | 던전 생성·방 템플릿·방 전환·조우·함정·층 진행·방 크기·피격 이벤트·런 흐름 |
+| `GameCombatTests.cpp` | topview | 적 스크립트·근접·패링과 가드·투사체·적 원형·구르기·가드 브레이크·환경 시너지 |
+| `GameProgressTests.cpp` | topview | 유물·보스·보상·스킬·무기·데이터·모드·오디오·디버그 API·플레이어 스크립트·입력·게임 매니페스트만으로 스크립트 컴파일 |
+| `GameFeelTests.cpp` | topview | 타격감·조작감 |
+| `GameShopTests.cpp` | topview | 상점 방 생성·템플릿 규칙·골드 줍기와 드랍·상인 대화로 사기와 거절·말하던 상대가 떠나면 대화 닫기 |
+| `SideviewTests.cpp` | sideview | 횡스크롤 착지·점프·점프 버퍼·벽·대시·원웨이·잡몹 순찰·화면 밖 정리와 스폰·핫 리로드·문 전환·샷과 차지샷·잡몹 체력과 되살아나기·방 텍스트 오류 |
 
 | 묶음 | 기대 파일 | 출력 |
 |---|---|---|
@@ -101,7 +108,7 @@ CMake `FetchContent` 로 받는다. raylib 는 릴리스 태그로, 디버그 UI
 | `Framework/` | 두 샘플 게임이 같이 쓰는 2계층 플랫폼 셸과 공통 도구(`game_framework`) |
 | `Game/TopView/` | 탑다운 샘플 게임(`loom_game_sim`, `loom_game.exe`, `Scripts/Enemy.loom`, `LOOM_BUILD_GAME`) |
 | `Game/SideView/` | 횡스크롤 샘플 게임(`sideview_sim`, `loom_sideview.exe`) |
-| `Tests/` | 골든 테스트 러너와 묶음별 입력·기대 파일(`LOOM_BUILD_TESTS`) |
+| `Tests/` | 계층·게임별 테스트 실행 파일 셋과 골든 묶음별 입력·기대 파일(`LOOM_BUILD_TESTS`) |
 | `Web/` | Emscripten HTML 셸(`shell.html`) |
 | `Android/` | Android NDK/Gradle 프로젝트(`app/build.gradle.kts`, `AndroidManifest.xml`) |
 | `Docs/` | 언어 명세, 부분별 구현 설명, 로드맵 |

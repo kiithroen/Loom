@@ -27,7 +27,6 @@
 #include "Loom/Serializer.h"
 #include "Loom/StdLib.h"
 #include "TestSupport.h"
-#include "World.h"
 
 namespace {
 

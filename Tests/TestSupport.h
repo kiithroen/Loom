@@ -1,16 +1,21 @@
-// 테스트 묶음 파일들이 함께 쓰는 선언. 묶음마다 RunXxxTests(passed, failed) 가 PASS/FAIL 줄을 찍고 집계한다
+// 테스트 묶음 파일들이 함께 쓰는 선언. 묶음마다 RunXxxTests(passed, failed) 가 PASS/FAIL 줄을 찍고 집계한다.
+// 게임 헤더는 여기서 include 하지 않는다. 공통 테스트 실행 파일은 게임 코드를 링크하지 않는다
 #pragma once
 
 #include <filesystem>
 #include <string>
 
 #include "Loom/HeadlessTest.h"
-#include "World.h"
 
 namespace fs = std::filesystem;
 
 using loom::test::ReadAll;
 using loom::test::RunTest;
+
+// 실행 파일마다 하나씩 정의한다(CommonBundle.cpp, TopViewBundle.cpp, SideviewBundle.cpp). update 는 --update 가 주어졌는지다
+void RunTestBundle(bool update, int& passed, int& failed);
+// Tests/<단계>/*.loom 골든 비교. update 면 기대 파일을 다시 쓴다
+void RunGoldenTests(bool update, int& passed, int& failed);
 
 void RunCoreApiTests(int& passed, int& failed);
 void RunCoreRuntimeTests(int& passed, int& failed);

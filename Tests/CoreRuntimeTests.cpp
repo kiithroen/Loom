@@ -29,7 +29,6 @@
 #include "Loom/Serializer.h"
 #include "Loom/StdLib.h"
 #include "TestSupport.h"
-#include "World.h"
 
 namespace {
 
@@ -99,32 +98,6 @@ static bool TestCoreHostManifest(std::string& reason) {
     sched.Tick();
     if (sched.At(tid).State() != loom::TrackState::Failed) {
         reason = "매니페스트 더미 콜백이 실행 시 오류를 내지 않았다";
-        return false;
-    }
-
-    game::World world;
-    loom::Host gameHost;
-    if (!gameHost.ImportManifestJson(world.Host().ExportManifestJson(), &err)) {
-        reason = "game::World 매니페스트 임포트 실패: " + err;
-        return false;
-    }
-    std::vector<fs::path> scriptPaths;
-    for (const auto& entry : fs::directory_iterator(fs::path(LOOM_GAME_DIR) / "Scripts")) {
-        if (entry.is_regular_file() && entry.path().extension() == ".loom") {
-            scriptPaths.push_back(entry.path());
-        }
-    }
-    std::sort(scriptPaths.begin(), scriptPaths.end());
-    std::vector<std::string> contents(scriptPaths.size());
-    std::vector<loom::SourceUnit> units;
-    for (size_t i = 0; i < scriptPaths.size(); ++i) {
-        contents[i] = ReadAll(scriptPaths[i]);
-        units.push_back({scriptPaths[i].filename().string(), contents[i]});
-    }
-    loom::StringPool gameStrings;
-    loom::CompileResult gameCr = loom::CompileUnits(units, gameStrings, gameHost);
-    if (!gameCr.module) {
-        reason = "game::World 매니페스트로 Game/TopView/Scripts 컴파일 실패";
         return false;
     }
     return true;

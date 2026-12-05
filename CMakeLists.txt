@@ -227,15 +227,24 @@ if(LOOM_BUILD_GAME)
 endif()
 
 if(LOOM_BUILD_TESTS)
-    # 골든 테스트 러너
-    add_executable(loom_tests Tests/Runner.cpp Tests/CoreApiTests.cpp Tests/CoreRuntimeTests.cpp Tests/GameDungeonTests.cpp Tests/GameCombatTests.cpp Tests/GameProgressTests.cpp Tests/GameFeelTests.cpp Tests/GameShopTests.cpp Tests/FrameworkTests.cpp Tests/SideviewTests.cpp)
-    target_link_libraries(loom_tests PRIVATE loom_core loom_debug loom_game_sim sideview_sim loom_project_options)
-    target_compile_definitions(loom_tests PRIVATE
-        LOOM_TESTS_DIR="${CMAKE_CURRENT_SOURCE_DIR}/Tests"
-        LOOM_GAME_DIR="${CMAKE_CURRENT_SOURCE_DIR}/Game/TopView"
-        LOOM_SIDEVIEW_DIR="${CMAKE_CURRENT_SOURCE_DIR}/Game/SideView"
-    )
+    # 테스트 실행 파일은 계층·게임마다 따로 둔다. 한 게임의 코드가 깨져 있어도 다른 쪽은 빌드·검증할 수 있다.
+    # 셋 다 Tests/TestMain.cpp 의 main 을 쓰고, 묶음 파일(*Bundle.cpp)이 돌릴 테스트를 정한다
+    add_executable(loom_tests_common Tests/TestMain.cpp Tests/CommonBundle.cpp Tests/GoldenTests.cpp
+        Tests/CoreApiTests.cpp Tests/CoreRuntimeTests.cpp Tests/FrameworkTests.cpp)
+    target_link_libraries(loom_tests_common PRIVATE loom_core loom_debug game_framework_headers loom_project_options)
+    target_compile_definitions(loom_tests_common PRIVATE LOOM_TESTS_DIR="${CMAKE_CURRENT_SOURCE_DIR}/Tests")
+
+    add_executable(loom_tests_topview Tests/TestMain.cpp Tests/TopViewBundle.cpp Tests/GameDungeonTests.cpp
+        Tests/GameCombatTests.cpp Tests/GameProgressTests.cpp Tests/GameFeelTests.cpp Tests/GameShopTests.cpp)
+    target_link_libraries(loom_tests_topview PRIVATE loom_debug loom_game_sim loom_project_options)
+    target_compile_definitions(loom_tests_topview PRIVATE LOOM_GAME_DIR="${CMAKE_CURRENT_SOURCE_DIR}/Game/TopView")
+
+    add_executable(loom_tests_sideview Tests/TestMain.cpp Tests/SideviewBundle.cpp Tests/SideviewTests.cpp)
+    target_link_libraries(loom_tests_sideview PRIVATE sideview_sim loom_project_options)
+    target_compile_definitions(loom_tests_sideview PRIVATE LOOM_SIDEVIEW_DIR="${CMAKE_CURRENT_SOURCE_DIR}/Game/SideView")
 
     enable_testing()
-    add_test(NAME golden COMMAND loom_tests)
+    add_test(NAME common COMMAND loom_tests_common)
+    add_test(NAME topview COMMAND loom_tests_topview)
+    add_test(NAME sideview COMMAND loom_tests_sideview)
 endif()

@@ -1,15 +1,80 @@
 @echo off
-rem Configure (first time) -> Debug build -> golden tests. Pass --update to overwrite expected files.
+rem Configure (first time) -> Debug build -> host manifests -> tests.
+rem Usage: build.bat [common|topview|sideview] [--update]
+rem   no scope  everything: all targets, both manifests, all three test executables
+rem   common    loom CLI and loom_tests_common (Loom language/VM, runtime, framework)
+rem   topview   top-down sample, its capture tool, manifest and loom_tests_topview
+rem   sideview  side-scroller sample, its capture tool, manifest and loom_tests_sideview
+rem   --update  rewrite golden expected files (only the common tests have them)
 setlocal
 cd /d "%~dp0"
 set "CMAKE=cmake"
 where cmake >nul 2>nul
 if errorlevel 1 set "CMAKE=C:\Program Files\Microsoft Visual Studio\18\Community\Common7\IDE\CommonExtensions\Microsoft\CMake\CMake\bin\cmake.exe"
 
+set "SCOPE=all"
+set "UPDATE="
+:args
+if "%~1"=="" goto args_done
+if /i "%~1"=="--update" (
+    set "UPDATE=--update"
+) else if /i "%~1"=="common" (
+    set "SCOPE=common"
+) else if /i "%~1"=="topview" (
+    set "SCOPE=topview"
+) else if /i "%~1"=="sideview" (
+    set "SCOPE=sideview"
+) else (
+    echo unknown argument: %~1
+    echo usage: build.bat [common^|topview^|sideview] [--update]
+    exit /b 2
+)
+shift
+goto args
+:args_done
+
 if not exist build\CMakeCache.txt (
     "%CMAKE%" -S . -B build -G "Visual Studio 18 2026" -A x64 || exit /b 1
 )
-"%CMAKE%" --build build --config Debug || exit /b 1
-build\Debug\loom_game.exe --dump-host Game\TopView\host_manifest.json || exit /b 1
-build\Debug\loom_sideview.exe --dump-host Game\SideView\host_manifest.json || exit /b 1
-build\Debug\loom_tests.exe %*
+
+set "TARGETS="
+set "TESTS=common topview sideview"
+if "%SCOPE%"=="common" (
+    set "TARGETS=--target loom_cli loom_tests_common"
+    set "TESTS=common"
+)
+if "%SCOPE%"=="topview" (
+    set "TARGETS=--target loom_game loom_capture loom_tests_topview"
+    set "TESTS=topview"
+)
+if "%SCOPE%"=="sideview" (
+    set "TARGETS=--target loom_sideview loom_sideview_capture loom_tests_sideview"
+    set "TESTS=sideview"
+)
+"%CMAKE%" --build build --config Debug %TARGETS% || exit /b 1
+
+if "%SCOPE%"=="all" set "DUMP_TOPVIEW=1"
+if "%SCOPE%"=="topview" set "DUMP_TOPVIEW=1"
+if "%SCOPE%"=="all" set "DUMP_SIDEVIEW=1"
+if "%SCOPE%"=="sideview" set "DUMP_SIDEVIEW=1"
+if defined DUMP_TOPVIEW (
+    build\Debug\loom_game.exe --dump-host Game\TopView\host_manifest.json || exit /b 1
+)
+if defined DUMP_SIDEVIEW (
+    build\Debug\loom_sideview.exe --dump-host Game\SideView\host_manifest.json || exit /b 1
+)
+
+rem Run every selected test executable even if an earlier one fails, then report once
+set "FAILED="
+for %%t in (%TESTS%) do (
+    build\Debug\loom_tests_%%t.exe %UPDATE% || set "FAILED=1"
+)
+if defined UPDATE (
+    echo build.bat: expected files rewritten, review them with git diff
+    exit /b 0
+)
+if defined FAILED (
+    echo build.bat: tests FAILED [%TESTS%]
+    exit /b 1
+)
+echo build.bat: tests passed [%TESTS%]

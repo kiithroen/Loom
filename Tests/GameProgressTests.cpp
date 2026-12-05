@@ -1244,6 +1244,37 @@ bool RunGamePlayerScriptTest(std::string& reason) {
 }
 
 // 데이터 JSON 의 지수 표기·int 범위 검사, combat.json 의 defaultWeapon, weapons.json 오류 문구를 본다
+// 게임이 내보낸 호스트 매니페스트만으로(게임 빌드 없이, loom check 처럼) Game/TopView/Scripts 가 컴파일된다
+static bool TestGameHostManifestScripts(std::string& reason) {
+    game::World world;
+    loom::Host gameHost;
+    std::string err;
+    if (!gameHost.ImportManifestJson(world.Host().ExportManifestJson(), &err)) {
+        reason = "game::World 매니페스트 임포트 실패: " + err;
+        return false;
+    }
+    std::vector<fs::path> scriptPaths;
+    for (const auto& entry : fs::directory_iterator(fs::path(LOOM_GAME_DIR) / "Scripts")) {
+        if (entry.is_regular_file() && entry.path().extension() == ".loom") {
+            scriptPaths.push_back(entry.path());
+        }
+    }
+    std::sort(scriptPaths.begin(), scriptPaths.end());
+    std::vector<std::string> contents(scriptPaths.size());
+    std::vector<loom::SourceUnit> units;
+    for (size_t i = 0; i < scriptPaths.size(); ++i) {
+        contents[i] = ReadAll(scriptPaths[i]);
+        units.push_back({scriptPaths[i].filename().string(), contents[i]});
+    }
+    loom::StringPool gameStrings;
+    loom::CompileResult gameCr = loom::CompileUnits(units, gameStrings, gameHost);
+    if (!gameCr.module) {
+        reason = "game::World 매니페스트로 Game/TopView/Scripts 컴파일 실패";
+        return false;
+    }
+    return true;
+}
+
 bool RunGameDataParsingTest(std::string& reason) {
     game::World world;
     std::string err;
@@ -1317,4 +1348,5 @@ void RunGameProgressTests(int& passed, int& failed) {
     RunTest("Game/debug_api", RunGameDebugApiTest, passed, failed);
     RunTest("Game/player_script", RunGamePlayerScriptTest, passed, failed);
     RunTest("Game/data_parsing", RunGameDataParsingTest, passed, failed);
+    RunTest("Game/host_manifest_scripts", TestGameHostManifestScripts, passed, failed);
 }

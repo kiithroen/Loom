@@ -1,11 +1,10 @@
-// 골든 테스트 러너. Tests/<단계>/*.loom 마다 출력을 만들어 옆의 기대 파일과 글자 그대로 비교한다.
+// 골든 테스트. Tests/<단계>/*.loom 마다 출력을 만들어 옆의 기대 파일과 글자 그대로 비교한다.
 //   Tests/Lexer/foo.loom  →  Tests/Lexer/foo.tokens
 // 파일 안에 "---" 만 있는 줄이 있으면 그 줄로 사례를 나눠 따로 돌리고, 출력도 "---" 줄로 이어 붙인다(loom::ForEachCase)
-// 다르면 지금 출력을 foo.actual 로 남긴다. --update 를 주면 기대 파일을 지금 출력으로 다시 쓴다(쓴 뒤 눈으로 확인한다)
+// 다르면 지금 출력을 foo.actual 로 남긴다. update 면 기대 파일을 지금 출력으로 다시 쓴다(쓴 뒤 눈으로 확인한다)
 
 #include <algorithm>
 #include <cstdio>
-#include <exception>
 #include <filesystem>
 #include <fstream>
 #include <functional>
@@ -17,17 +16,6 @@
 #include "Loom/Debug.h"
 #include "Loom/Lexer.h"
 #include "TestSupport.h"
-
-#ifdef _WIN32
-#define NOMINMAX
-#define WIN32_LEAN_AND_MEAN
-#include <windows.h>
-#endif
-
-#ifdef _MSC_VER
-#include <crtdbg.h>
-#include <cstdlib>
-#endif
 
 namespace {
 
@@ -77,30 +65,9 @@ int FirstDifferentLine(const std::string& a, const std::string& b) {
     return 0;
 }
 
-void DisableCrashDialogs() {
-#ifdef _MSC_VER
-    _CrtSetReportMode(_CRT_ASSERT, _CRTDBG_MODE_FILE | _CRTDBG_MODE_DEBUG);
-    _CrtSetReportFile(_CRT_ASSERT, _CRTDBG_FILE_STDERR);
-    _CrtSetReportMode(_CRT_ERROR, _CRTDBG_MODE_FILE | _CRTDBG_MODE_DEBUG);
-    _CrtSetReportFile(_CRT_ERROR, _CRTDBG_FILE_STDERR);
-    _CrtSetReportMode(_CRT_WARN, _CRTDBG_MODE_FILE | _CRTDBG_MODE_DEBUG);
-    _CrtSetReportFile(_CRT_WARN, _CRTDBG_FILE_STDERR);
-    _set_abort_behavior(0, _WRITE_ABORT_MSG | _CALL_REPORTFAULT);
-    _set_error_mode(_OUT_TO_STDERR);
-#endif
-#ifdef _WIN32
-    SetErrorMode(SEM_FAILCRITICALERRORS | SEM_NOGPFAULTERRORBOX);
-#endif
-}
-
 }  // namespace
 
-int Run(int argc, char** argv) {
-#ifdef _WIN32
-    SetConsoleOutputCP(CP_UTF8);
-#endif
-    bool update = argc > 1 && std::string(argv[1]) == "--update";
-
+void RunGoldenTests(bool update, int& passed, int& failed) {
     const Suite suites[] = {
         {"Lexer", ".tokens", [](const std::string& source) { return loom::DumpTokens(loom::Lex(source)); }},
         {"Parser", ".ast", [](const std::string& source) { return loom::DumpAst(source); }},
@@ -121,8 +88,6 @@ int Run(int argc, char** argv) {
          "Tracks(바이트코드)", false},
     };
 
-    int passed = 0;
-    int failed = 0;
     for (const Suite& suite : suites) {
         fs::path folder = fs::path(LOOM_TESTS_DIR) / suite.folder;
         // 디렉터리 순회 순서는 정해져 있지 않으니 이름순으로 정렬해 돈다
@@ -169,33 +134,5 @@ int Run(int argc, char** argv) {
                 failed++;
             }
         }
-    }
-
-    if (update) {
-        return 0;
-    }
-
-    RunCoreApiTests(passed, failed);
-    RunCoreRuntimeTests(passed, failed);
-    RunFrameworkTests(passed, failed);
-    RunSideviewTests(passed, failed);
-    RunGameDungeonTests(passed, failed);
-    RunGameCombatTests(passed, failed);
-    RunGameProgressTests(passed, failed);
-    RunGameFeelTests(passed, failed);
-    RunGameShopTests(passed, failed);
-    std::printf("\n%d 통과, %d 실패\n", passed, failed);
-    return failed == 0 ? 0 : 1;
-}
-
-int main(int argc, char** argv) {
-    DisableCrashDialogs();
-    // 테스트가 도중에 죽어도 어디까지 돌았는지 보이게 출력을 버퍼에 모으지 않는다
-    std::setvbuf(stdout, nullptr, _IONBF, 0);
-    try {
-        return Run(argc, argv);
-    } catch (const std::exception& e) {
-        std::fprintf(stderr, "예외: %s\n", e.what());
-        return 3;
     }
 }
