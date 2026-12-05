@@ -125,7 +125,7 @@ if(LOOM_BUILD_GAME)
     FetchContent_MakeAvailable(raylib)
 
     # 게임 전용 raylib 플랫폼 셸
-    add_library(game_framework STATIC Game/Framework/App.cpp)
+    add_library(game_framework STATIC Game/Framework/App.cpp Game/Framework/Storage.cpp)
     target_include_directories(game_framework PUBLIC Game)
     target_link_libraries(game_framework PUBLIC loom_runtime raylib PRIVATE loom_project_options)
 
@@ -143,6 +143,7 @@ if(LOOM_BUILD_GAME)
             "-sALLOW_MEMORY_GROWTH=1"
             # raylib 의 miniaudio 웹 오디오 콜백이 Module.HEAPF32 를 읽는다. 새 Emscripten 은 기본으로 내보내지 않는다
             "-sEXPORTED_RUNTIME_METHODS=HEAPF32"
+            "-lidbfs.js"
             "SHELL:--shell-file \"${CMAKE_CURRENT_SOURCE_DIR}/Web/shell.html\""
             "SHELL:--preload-file \"${CMAKE_CURRENT_SOURCE_DIR}/Game/Scripts@/Scripts\""
             "SHELL:--preload-file \"${CMAKE_CURRENT_SOURCE_DIR}/Game/Rooms@/Rooms\""

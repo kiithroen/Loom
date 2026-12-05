@@ -424,8 +424,10 @@ void AudioSystem::SetPaused(bool paused) {
     RefreshStreamState();
 }
 
-void AudioSystem::ToggleMute() {
-    muted_ = !muted_;
+void AudioSystem::ToggleMute() { SetMuted(!muted_); }
+
+void AudioSystem::SetMuted(bool muted) {
+    muted_ = muted;
     RefreshStreamState();
 }
 

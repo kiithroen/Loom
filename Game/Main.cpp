@@ -1,6 +1,7 @@
 #include <algorithm>
 #include <filesystem>
 #include <fstream>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -9,6 +10,7 @@
 #include "Audio.h"
 #include "DebugUi.h"
 #include "Framework/App.h"
+#include "Framework/Storage.h"
 #include "Renderer.h"
 #include "World.h"
 #if !defined(__ANDROID__) && !defined(__EMSCRIPTEN__)
@@ -48,6 +50,42 @@ bool LoadManifestFiles(const char* dirName, std::vector<std::string>& names, std
         contents.emplace_back(bytes->begin(), bytes->end());
     }
     return true;
+}
+
+constexpr const char* kSettingsFile = "settings.txt";
+
+// 런과 무관하게 남기는 사용자 설정. 저장 파일은 `키=값` 줄 모음이고 모르는 키는 건너뛴다
+struct GameSettings {
+    bool muted = false;
+};
+
+GameSettings LoadSettings() {
+    GameSettings settings;
+    std::optional<std::string> text = framework::ReadSaveFile(kSettingsFile);
+    if (!text) {
+        return settings;
+    }
+    size_t pos = 0;
+    while (pos < text->size()) {
+        size_t end = text->find('\n', pos);
+        if (end == std::string::npos) end = text->size();
+        std::string_view line(text->data() + pos, end - pos);
+        if (!line.empty() && line.back() == '\r') line.remove_suffix(1);
+        pos = end + 1;
+        if (line == "muted=1") {
+            settings.muted = true;
+        } else if (line == "muted=0") {
+            settings.muted = false;
+        }
+    }
+    return settings;
+}
+
+void SaveSettings(const GameSettings& settings) {
+    std::string text = std::string("muted=") + (settings.muted ? "1" : "0") + "\n";
+    if (!framework::WriteSaveFile(kSettingsFile, text) && framework::IsStorageAvailable()) {
+        TraceLog(LOG_WARNING, "Failed to write %s", kSettingsFile);
+    }
 }
 
 }  // namespace
@@ -113,6 +151,7 @@ int main(int argc, char** argv) {
 
     framework::AppConfig config;
     config.title = "Loom Dungeon";
+    config.storageId = "LoomDungeon";
     config.virtualWidth = game::kVirtualWidth;
     config.virtualHeight = game::kVirtualHeight;
     config.initialScale = 3;
@@ -197,6 +236,7 @@ int main(int argc, char** argv) {
     framework::AppHooks hooks;
     hooks.onInit = [&]() {
         audio.Init();
+        audio.SetMuted(LoadSettings().muted);
         loadGameAssets(true);
         std::string atlasErr;
         if (!atlas.Load(atlasErr) && loadError.empty()) {
@@ -241,6 +281,7 @@ int main(int argc, char** argv) {
         }
         if (input.IsPressed(framework::Button::Mute)) {
             audio.ToggleMute();
+            SaveSettings({audio.IsMuted()});
         }
         if (restartedByAction || world.State() != game::RunState::Playing) {
             paused = false;

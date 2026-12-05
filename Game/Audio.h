@@ -29,6 +29,7 @@ public:
     void SetBgm(BgmTrack track);
     void SetPaused(bool paused);
     void ToggleMute();
+    void SetMuted(bool muted);
 
     bool IsMuted() const { return muted_; }
     BgmTrack CurrentBgm() const { return currentBgm_; }

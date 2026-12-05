@@ -21,6 +21,16 @@
 
 산출물은 `build\Debug\loom.exe`(CLI), `build\Debug\loom_game.exe`(PC 샘플 게임), `build\Debug\loom_capture.exe`(화면 캡처 도구), `build\Debug\loom_tests.exe`(테스트 러너), `build-web\loom_game.html`(웹 샘플 게임), `Android\app\build\outputs\apk\debug\app-debug.apk`(안드로이드 APK)다.
 
+## 저장 파일 위치
+
+설정·진행 저장 파일은 `Framework/Storage.h` 로 읽고 쓴다. 샘플 게임은 `storageId` 가 `LoomDungeon` 이고 지금은 `settings.txt`(음소거) 하나를 쓴다.
+
+| 플랫폼 | 위치 |
+|---|---|
+| Windows | `%APPDATA%\LoomDungeon\` |
+| 웹 | 메모리 FS `/LoomDungeon` 을 IDBFS 로 마운트한다. 브라우저 IndexedDB 의 데이터베이스 `/LoomDungeon` 에 남는다(출처별) |
+| 안드로이드 | 아직 저장하지 않는다 |
+
 ## PC 게임 에셋 경로
 
 `loom_game.exe` 는 실행 파일 옆에 `Scripts/` 폴더가 있으면 그 폴더를 에셋 루트로 쓰고(배포 묶음), 없으면 빌드 때 박은 소스 트리의 `Game/` 을 쓴다(`Game/AssetDir.h`).

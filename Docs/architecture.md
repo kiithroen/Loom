@@ -26,6 +26,7 @@ flowchart TD
   - 플랫폼별 메인 루프(PC 창 루프, 웹 `emscripten_set_main_loop`, 안드로이드 라이프사이클 pause/resume)
   - 입력 추상화(키보드·게임패드·모바일 터치 버튼을 단일 입력 구조체로 통합)
   - 오디오 재생(웹 첫 입력 잠금 해제, 안드로이드 백그라운드 정지 대응) 및 리소스 로더(`LoadFileData` / 임베드 헤더)
+  - 저장 파일(`Framework/Storage.h`): `AppConfig::storageId` 이름의 플랫폼별 저장 폴더(Windows `%APPDATA%`, 그 밖의 데스크톱 `$XDG_DATA_HOME`, 웹은 IndexedDB 와 동기화하는 IDBFS 폴더, 안드로이드는 아직 없음)에 파일 이름으로 읽고 쓴다. 쓰기는 임시 파일을 거쳐 바꿔치기하고, 웹은 쓴 뒤 IndexedDB 에 반영한다. 웹은 IndexedDB 에서 불러오기를 마친 첫 프레임에 `onInit` 을 부른다
 - **공통 런타임 (헤드리스 가능)**:
   - 고정 틱 누적기(`Step`)와 결정적 시뮬레이션 루프
   - 엔티티와 `loom::ObjectHandle` 수명 동기화(`SpawnScript` / `Despawn` / `GetField` / `SetField`)
@@ -42,5 +43,5 @@ flowchart TD
 |---|---|---|
 | `loom_core` | 1계층 (`Loom::Core`) | `Include/Loom/`, `Source/Loom/` |
 | `loom_runtime` | 2계층 헤드리스 공통 런타임 | `Include/Loom/ScriptRuntime.h`, `Source/Loom/ScriptRuntime.cpp` |
-| `game_framework` | 2계층 raylib 플랫폼 셸 | `Game/Framework/Input.h`, `FixedLoop.h`, `App.h`, `App.cpp` |
+| `game_framework` | 2계층 raylib 플랫폼 셸 | `Game/Framework/Input.h`, `FixedLoop.h`, `App.h`, `App.cpp`, `Storage.h`, `Storage.cpp` |
 | `loom_game_sim` / `loom_game` | 3계층 샘플 게임 | `Game/` |

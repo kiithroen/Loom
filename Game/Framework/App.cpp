@@ -5,6 +5,7 @@
 #include <memory>
 
 #include "Framework/FixedLoop.h"
+#include "Framework/Storage.h"
 #include "Loom/Assert.h"
 
 #ifdef __EMSCRIPTEN__
@@ -70,6 +71,7 @@ struct AppState {
     FixedLoop loop;
     InputState pendingInput{};
     uint32_t prevTouchDown = 0;
+    bool started = false;
 
     AppState(const AppConfig& cfg, AppHooks h)
         : config(cfg),
@@ -77,7 +79,29 @@ struct AppState {
           canvas(cfg.virtualWidth, cfg.virtualHeight),
           loop(cfg.tickRate) {}
 
+    // 저장 파일을 불러오는 동안(웹 IndexedDB)은 레터박스 색만 칠하고, 끝난 첫 프레임에 onInit 을 부른다
+    bool EnsureStarted() {
+        if (started) {
+            return true;
+        }
+        if (!IsStorageReady()) {
+            BeginDrawing();
+            ClearBackground(config.letterboxColor);
+            EndDrawing();
+            return false;
+        }
+        started = true;
+        if (hooks.onInit) {
+            hooks.onInit();
+        }
+        loop.Reset();
+        return true;
+    }
+
     void Frame() {
+        if (!EnsureStarted()) {
+            return;
+        }
         const bool blockKeyboard = hooks.shouldBlockKeyboard && hooks.shouldBlockKeyboard();
         const bool blockMouse = hooks.shouldBlockMouse && hooks.shouldBlockMouse();
         InputState frame = PollInput(config.enableTouchOverlay, !blockKeyboard, !blockMouse);
@@ -294,11 +318,9 @@ int RunApp(const AppConfig& config, AppHooks hooks) {
     SetTargetFPS(config.tickRate);
 #endif
 
+    InitStorage(config.storageId);
     {
         AppState state(config, std::move(hooks));
-        if (state.hooks.onInit) {
-            state.hooks.onInit();
-        }
 #ifdef __EMSCRIPTEN__
         emscripten_set_main_loop_arg(EmscriptenFrame, &state, 0, 1);
 #else
@@ -306,7 +328,7 @@ int RunApp(const AppConfig& config, AppHooks hooks) {
             state.Frame();
         }
 #endif
-        if (state.hooks.onShutdown) {
+        if (state.started && state.hooks.onShutdown) {
             state.hooks.onShutdown();
         }
     }

@@ -13,6 +13,8 @@ namespace framework {
 
 struct AppConfig {
     std::string title = "Loom Game";
+    // 저장 폴더 이름(Framework/Storage.h). 비우면 저장하지 않는다
+    std::string storageId;
     int virtualWidth = 320;
     int virtualHeight = 180;
     int initialScale = 3;
@@ -26,6 +28,7 @@ class Canvas;
 
 // 게임 앱이 프레임워크 루프에 연결하는 수명주기 콜백
 struct AppHooks {
+    // 저장 파일을 다 불러온 뒤(IsStorageReady) 첫 프레임에서 한 번 부른다. 여기서 저장 파일을 읽어도 된다
     std::function<void()> onInit;
     std::function<void(const InputState&)> onTick;
     std::function<void(int virtualWidth, int virtualHeight)> onRender;
