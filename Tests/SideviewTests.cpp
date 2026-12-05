@@ -1484,6 +1484,163 @@ bool RunRespawnAtRoomEntryTest(std::string& reason) {
     return NoRuntimeErrors(world, reason);
 }
 
+// 플레이어 오른쪽 바닥에 포탑 하나. 시작점에서는 포탑이 여는 거리 밖이다
+constexpr std::string_view kTurretRoom =
+    "####################\n"
+    "#..................#\n"
+    "#..................#\n"
+    "#..................#\n"
+    "#..................#\n"
+    "#..................#\n"
+    "#..................#\n"
+    "#..................#\n"
+    "#.P..........t.....#\n"
+    "####################\n";
+
+// kTurretRoom 에 더해, 바닥 포탑에서 뒤쪽 위로 튕긴 샷이 지나는 자리의 원웨이 발판 위에 포탑 하나를 더 둔다. 둘 다 여는 거리 밖이다
+constexpr std::string_view kDeflectRoom =
+    "####################\n"
+    "#..................#\n"
+    "#..................#\n"
+    "#..................#\n"
+    "#..................#\n"
+    "#.........t........#\n"
+    "#.........=........#\n"
+    "#..................#\n"
+    "#.P..........t.....#\n"
+    "####################\n";
+
+// 적 탄이 고체 타일과 겹친 채 남아 있지 않은지(지워졌어야 한다)
+bool EnemyShotsClearOfWalls(const sideview::World& world) {
+    const sideview::Room& room = world.CurrentRoom();
+    for (const sideview::EnemyShot& shot : world.EnemyShots()) {
+        const int tx0 = static_cast<int>(std::floor(shot.x / kTileSize));
+        const int tx1 = static_cast<int>(std::floor((shot.x + shot.w - kEps) / kTileSize));
+        const int ty0 = static_cast<int>(std::floor(shot.y / kTileSize));
+        const int ty1 = static_cast<int>(std::floor((shot.y + shot.h - kEps) / kTileSize));
+        for (int ty = ty0; ty <= ty1; ++ty) {
+            for (int tx = tx0; tx <= tx1; ++tx) {
+                if (room.IsSolid(tx, ty)) {
+                    return false;
+                }
+            }
+        }
+    }
+    return true;
+}
+
+// 막는 동안의 포탑은 샷을 피해 없이 튕겨 낸다
+bool RunGuardDeflectsShotTest(std::string& reason) {
+    sideview::World world;
+    if (!MakeWorld(world, kDeflectRoom, reason)) {
+        return false;
+    }
+    if (!StepUntilGrounded(world, Hold(0)) || LiveMobs(world) != 2) {
+        reason = "검사 배치가 틀렸다: 바닥에 서지 않았거나 포탑이 둘 나오지 않았다";
+        return false;
+    }
+    // 스폰 순서는 방 텍스트 위 줄부터다. 둘째가 바닥 포탑이다
+    auto it = world.Mobs().begin();
+    const sideview::Mob& upper = *it;
+    const sideview::Mob& turret = *++it;
+    const int hp0 = turret.hp;
+    const int upperHp0 = upper.hp;
+    if (!turret.guarded || !upper.guarded) {
+        reason = "멀리 있는 플레이어를 두고 포탑이 막고 있지 않다";
+        return false;
+    }
+    world.Step(PressShot());
+    const sideview::Shot* shot = world.Shots().empty() ? nullptr : &world.Shots().front();
+    for (int t = 0; t < kTickLimit && shot && !shot->deflected; ++t) {
+        world.Step(Hold(0));
+        shot = world.Shots().empty() ? nullptr : &world.Shots().front();
+    }
+    if (!shot || shot->vx >= 0.0f || shot->vy >= 0.0f || turret.hp != hp0 || turret.flashTicks != 0) {
+        reason = "막는 포탑에 맞은 샷이 피해 없이 뒤쪽 위로 튕겨 나가지 않았다";
+        return false;
+    }
+    // 튕긴 샷은 길에 있는 다른 포탑을 지나가며 다시 튕기거나 맞히지 않고, 벽이나 화면 밖에서 사라진다
+    bool crossedUpper = false;
+    for (int t = 0; t < kTickLimit && !world.Shots().empty(); ++t) {
+        world.Step(Hold(0));
+        if (world.Shots().empty()) {
+            break;
+        }
+        const sideview::Shot& s = world.Shots().front();
+        const sideview::Body& ub = upper.body;
+        crossedUpper = crossedUpper || (s.x < ub.x + ub.w && s.x + s.w > ub.x && s.y < ub.y + ub.h && s.y + s.h > ub.y);
+        if (s.vx >= 0.0f) {
+            reason = "튕긴 샷이 다른 포탑에 다시 튕겼다";
+            return false;
+        }
+    }
+    if (!crossedUpper) {
+        reason = "검사가 의미 없다: 튕긴 샷이 위쪽 포탑을 지나지 않았다";
+        return false;
+    }
+    if (!world.Shots().empty() || turret.hp != hp0 || upper.hp != upperHp0) {
+        reason = "튕긴 샷이 사라지지 않았거나 포탑을 맞혔다";
+        return false;
+    }
+    return NoRuntimeErrors(world, reason);
+}
+
+// 플레이어가 가까이 가면 포탑이 열고 플레이어 쪽으로 탄을 쏜다. 맞힌 탄은 사라지고 체력이 탄 피해만큼 준다. 탄은 벽에서 사라진다
+bool RunEnemyShotHitsPlayerTest(std::string& reason) {
+    sideview::World world;
+    if (!MakeWorld(world, kTurretRoom, reason)) {
+        return false;
+    }
+    if (!StepUntilGrounded(world, Hold(0)) || LiveMobs(world) != 1) {
+        reason = "검사 배치가 틀렸다: 바닥에 서지 않았거나 포탑이 하나 나오지 않았다";
+        return false;
+    }
+    const sideview::Player& player = world.PlayerState();
+    for (int t = 0; t < kStayTicks; ++t) {
+        world.Step(Hold(0));
+    }
+    if (!world.EnemyShots().empty()) {
+        reason = "멀리 있는 플레이어에게 포탑이 쏘았다";
+        return false;
+    }
+    world.TeleportPlayer(8.0f * kTileSize, kFloorTop - kTuning.playerHeight);
+    for (int t = 0; t < kTickLimit && world.EnemyShots().empty(); ++t) {
+        world.Step(Hold(0));
+    }
+    if (world.EnemyShots().empty() || (*world.Mobs().begin()).guarded) {
+        reason = "가까이 간 플레이어에게 포탑이 열고 쏘지 않았다";
+        return false;
+    }
+    for (const sideview::EnemyShot& shot : world.EnemyShots()) {
+        if (shot.vx >= 0.0f) {
+            reason = "포탑 탄이 왼쪽의 플레이어 쪽으로 가지 않는다";
+            return false;
+        }
+    }
+    const int damage = world.EnemyShots().front().damage;
+    bool hit = false;
+    for (int t = 0; t < kTickLimit && !hit; ++t) {
+        const size_t before = world.EnemyShots().size();
+        world.Step(Hold(0));
+        if (!EnemyShotsClearOfWalls(world)) {
+            reason = "벽에 닿은 적 탄이 사라지지 않았다";
+            return false;
+        }
+        if (player.hp != kTuning.playerMaxHp) {
+            hit = true;
+            if (player.hp != kTuning.playerMaxHp - damage || world.EnemyShots().size() >= before) {
+                reason = "적 탄에 맞았을 때 체력이 탄 피해만큼 줄지 않았거나 맞힌 탄이 남았다";
+                return false;
+            }
+        }
+    }
+    if (!hit) {
+        reason = "포탑 탄이 플레이어를 맞히지 않았다";
+        return false;
+    }
+    return NoRuntimeErrors(world, reason);
+}
+
 bool RunRoomLinkErrorsTest(std::string& reason) {
     // 오류가 난 방 묶음은 받지 않고 돌던 묶음을 둔다
     sideview::World world;
@@ -1585,6 +1742,8 @@ void RunSideviewTests(int& passed, int& failed) {
     RunTest("Sideview/player_hurt", RunPlayerHurtTest, passed, failed);
     RunTest("Sideview/player_death_respawn", RunPlayerDeathRespawnTest, passed, failed);
     RunTest("Sideview/respawn_at_room_entry", RunRespawnAtRoomEntryTest, passed, failed);
+    RunTest("Sideview/guard_deflects_shot", RunGuardDeflectsShotTest, passed, failed);
+    RunTest("Sideview/enemy_shot_hits_player", RunEnemyShotHitsPlayerTest, passed, failed);
     RunTest("Sideview/room_link_errors", RunRoomLinkErrorsTest, passed, failed);
     RunTest("Sideview/room_parse_errors", RunRoomParseErrorsTest, passed, failed);
 }

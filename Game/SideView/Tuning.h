@@ -38,6 +38,8 @@ struct Tuning {
     float chargedShotWidth = 12.0f;
     float chargedShotHeight = 10.0f;
     int chargedShotDamage = 3;
+    // 잡몹이 쏘는 탄의 한 변(정사각형). 속도와 피해는 스크립트가 쏠 때 정한다
+    float enemyShotSize = 6.0f;
     // 맞은 잡몹이 번쩍이는 틱, 쓰러진 자리의 폭발이 남는 틱
     int hitFlashTicks = 6;
     int explosionTicks = 18;

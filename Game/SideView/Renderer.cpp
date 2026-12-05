@@ -24,6 +24,9 @@ constexpr Color kPlayer{84, 196, 255, 255};
 constexpr Color kPlayerDash{196, 240, 255, 255};
 constexpr Color kMob{236, 128, 64, 255};
 constexpr Color kMobFlash{255, 255, 255, 255};
+constexpr Color kMobShell{132, 136, 156, 255};
+constexpr Color kEnemyShot{255, 92, 140, 255};
+constexpr Color kEnemyShotCore{255, 220, 232, 255};
 constexpr Color kEye{250, 250, 250, 255};
 constexpr Color kShot{255, 228, 96, 255};
 constexpr Color kChargedShot{120, 255, 200, 255};
@@ -40,15 +43,37 @@ constexpr int kHpPipW = 3;
 constexpr int kHpPipH = 8;
 constexpr int kHpPipGap = 1;
 
-// 몸통 사각형과 바라보는 쪽 위에 눈 한 점을 그린다. 카메라 좌표는 정수로 내려 도트가 흔들리지 않게 한다
-void DrawBody(const Body& body, int camX, Color color) {
+// 몸통 사각형과 바라보는 쪽 위에 눈 한 점을 그린다(eye 가 거짓이면 눈을 감춘다). 카메라 좌표는 정수로 내려 도트가 흔들리지 않게 한다
+void DrawBody(const Body& body, int camX, Color color, bool eye = true) {
     const int x = static_cast<int>(std::floor(body.x)) - camX;
     const int y = static_cast<int>(std::floor(body.y)) + kHudHeight;
     const int w = static_cast<int>(body.w);
     const int h = static_cast<int>(body.h);
     DrawRectangle(x, y, w, h, color);
-    const int eyeX = body.facing > 0 ? x + w - 4 : x + 2;
-    DrawRectangle(eyeX, y + 3, 2, 3, kEye);
+    if (eye) {
+        const int eyeX = body.facing > 0 ? x + w - 4 : x + 2;
+        DrawRectangle(eyeX, y + 3, 2, 3, kEye);
+    }
+}
+
+// 막는 잡몹은 눈을 감춘 껍질 색으로 그린다
+void DrawMob(const Mob& mob, int camX) {
+    if (mob.flashTicks > 0) {
+        DrawBody(mob.body, camX, kMobFlash);
+    } else if (mob.guarded) {
+        DrawBody(mob.body, camX, kMobShell, false);
+    } else {
+        DrawBody(mob.body, camX, kMob);
+    }
+}
+
+void DrawEnemyShot(const EnemyShot& shot, int camX) {
+    const int x = static_cast<int>(std::floor(shot.x)) - camX;
+    const int y = static_cast<int>(std::floor(shot.y)) + kHudHeight;
+    const int w = static_cast<int>(shot.w);
+    const int h = static_cast<int>(shot.h);
+    DrawRectangle(x, y, w, h, kEnemyShot);
+    DrawRectangle(x + 2, y + 2, w - 4, h - 4, kEnemyShotCore);
 }
 
 // 충전 중이면 몸통 둘레에 깜박이는 테를 두른다. 다 모으면 색이 바뀌고 더 빨리 깜박인다
@@ -158,7 +183,7 @@ void RenderWorld(const World& world, const RenderOverlay& overlay) {
     }
     DrawRoom(world, world.CurrentRoomIndex(), camX);
     for (const Mob& mob : world.Mobs()) {
-        DrawBody(mob.body, camX, mob.flashTicks > 0 ? kMobFlash : kMob);
+        DrawMob(mob, camX);
     }
     // 대시 중이거나 대시 점프로 나는 동안은 밝게 그린다. 무적인 동안은 깜박이고, 쓰러져 있으면 그리지 않는다
     const Player& player = world.PlayerState();
@@ -171,6 +196,9 @@ void RenderWorld(const World& world, const RenderOverlay& overlay) {
     }
     for (const Shot& shot : world.Shots()) {
         DrawShot(shot, camX);
+    }
+    for (const EnemyShot& shot : world.EnemyShots()) {
+        DrawEnemyShot(shot, camX);
     }
     for (const Explosion& e : world.Explosions()) {
         DrawExplosion(e, camX, kTuning.explosionTicks);

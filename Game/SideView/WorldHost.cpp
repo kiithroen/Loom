@@ -77,6 +77,24 @@ void World::RegisterHost() {
         m.contactDamage = static_cast<int>(std::max<int64_t>(damage, 0));
     });
     framework::BindSelf(host, "IsHurt", players, [](const Player& p) { return p.hurtTicks > 0; });
+
+    // 잡몹 사격과 막기. PlayerPos 는 플레이어 몸통 가운데(픽셀)이고, Shoot 은 몸통 가운데에서 velocity(틱당 픽셀)로 적 탄을 낸다
+    host.Bind("PlayerPos", [this]() {
+        const Body& b = player_.body;
+        return loom::Vec2{b.x + b.w * 0.5f, b.y + b.h * 0.5f};
+    });
+    framework::BindSelf(host, "Shoot", mobs_, [this](const Mob& m, loom::Vec2 velocity, int64_t damage) {
+        EnemyShot shot;
+        shot.w = kTuning.enemyShotSize;
+        shot.h = kTuning.enemyShotSize;
+        shot.x = m.body.x + (m.body.w - shot.w) * 0.5f;
+        shot.y = m.body.y + (m.body.h - shot.h) * 0.5f;
+        shot.vx = velocity.x;
+        shot.vy = velocity.y;
+        shot.damage = static_cast<int>(std::max<int64_t>(damage, 0));
+        enemyShots_.push_back(shot);
+    });
+    framework::BindSelf(host, "SetGuard", mobs_, [](Mob& m, bool on) { m.guarded = on; });
 }
 
 }  // namespace sideview

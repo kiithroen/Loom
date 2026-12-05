@@ -55,6 +55,7 @@ struct Mob {
     int hp = 1;              // 스크립트가 SetHp 로 정한다. 0 이하가 되면 쓰러진다
     int flashTicks = 0;      // 맞고 번쩍이는 남은 틱(그리기용)
     int contactDamage = 0;   // 플레이어와 겹치면 주는 피해. 스크립트가 SetContactDamage 로 정한다
+    bool guarded = false;    // 켜져 있으면 맞은 샷을 피해 없이 튕겨 낸다. 스크립트가 SetGuard 로 정한다
 };
 
 // 플레이어 샷. 스크립트 없이 호스트가 옮기고 맞힌다
@@ -64,8 +65,21 @@ struct Shot {
     float w = 0.0f;
     float h = 0.0f;
     float vx = 0.0f;  // 틱당 픽셀
+    float vy = 0.0f;  // 튕겨 나간 샷만 0 이 아니다
     int damage = 0;
     bool charged = false;
+    bool deflected = false;  // 막는 잡몹에 튕겨 나간 샷. 더는 잡몹을 맞히지 않는다
+};
+
+// 잡몹이 쏜 탄. 스크립트 없이 호스트가 곧게 옮기고 플레이어를 맞힌다
+struct EnemyShot {
+    float x = 0.0f;  // 왼쪽 위 모서리(픽셀)
+    float y = 0.0f;
+    float w = 0.0f;
+    float h = 0.0f;
+    float vx = 0.0f;  // 틱당 픽셀
+    float vy = 0.0f;
+    int damage = 0;
 };
 
 // 잡몹이 쓰러진 자리의 폭발. 그리기 전용이다
@@ -145,6 +159,7 @@ public:
     const Player& PlayerState() const { return player_; }
     const framework::ObjectTable<Mob>& Mobs() const { return mobs_; }
     const std::vector<Shot>& Shots() const { return shots_; }
+    const std::vector<EnemyShot>& EnemyShots() const { return enemyShots_; }
     const std::vector<Explosion>& Explosions() const { return explosions_; }
     float CameraX() const { return cameraX_; }
     int64_t TickCount() const { return tick_; }
@@ -183,6 +198,8 @@ private:
     bool DropThrough(Body& body) const;
     bool Fire(const Player& player, bool charged);
     void MoveShots();
+    void MoveEnemyShots();
+    bool OutOfView(float x, float y, float w, float h) const;
     bool HitMob(size_t index, int damage);
     void CheckPlayerHits();
     void HurtPlayer(int damage, float sourceCenterX);
@@ -207,6 +224,7 @@ private:
     Player player_;
     framework::ObjectTable<Mob> mobs_;
     std::vector<Shot> shots_;            // 쏜 순서
+    std::vector<EnemyShot> enemyShots_;  // 쏜 순서
     std::vector<Explosion> explosions_;  // 생긴 순서
     std::vector<SpawnState> spawnStates_;  // 지금 방 spawns 와 같은 순서
     RespawnPoint respawn_;

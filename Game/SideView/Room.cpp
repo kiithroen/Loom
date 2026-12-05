@@ -6,8 +6,9 @@ namespace sideview {
 
 namespace {
 
-constexpr std::array<SpawnGlyph, 1> kSpawnGlyphs{{
+constexpr std::array<SpawnGlyph, 2> kSpawnGlyphs{{
     {'w', "Walker"},
+    {'t', "Turret"},
 }};
 
 const char* FindSpawnScript(char glyph) {

@@ -159,6 +159,7 @@ void World::Respawn() {
     body.y = respawn_.y;
     body.facing = respawn_.facing;
     shots_.clear();
+    enemyShots_.clear();
     explosions_.clear();
     SpawnPlayerScript();
     UpdateCamera();
@@ -220,6 +221,7 @@ void World::Step(const Input& input) {
     UpdateCamera();
     UpdateEffects();
     MoveShots();
+    MoveEnemyShots();
     CheckPlayerHits();
     CullAndSpawnMobs();
     // 쓰러진 틱에는 줄이지 않는다. 그래서 쓰러진 틱 뒤 respawnTicks 번째 틱에 다시 시작한다
@@ -291,6 +293,7 @@ void World::BeginScroll() {
     const Room& to = rooms_[static_cast<size_t>(t.toRoom)];
     mobs_.DespawnAll(runtime_.Scheduler());
     shots_.clear();
+    enemyShots_.clear();
     explosions_.clear();
     Player& p = player_;
     Body& b = p.body;
@@ -597,25 +600,40 @@ bool World::Fire(const Player& player, bool charged) {
     return true;
 }
 
-// 샷을 옮기고, 화면 밖으로 나가거나 고체 타일에 닿은 샷을 지운다(원웨이는 지나간다). 남은 샷은 잡몹 표 순서로
-// 처음 겹친 살아 있는 잡몹 하나를 맞히고 사라진다. 쓰러진 잡몹 칸은 샷을 다 돈 뒤 Compact 로 걷어 낸다
-void World::MoveShots() {
+// 사각형이 카메라 화면(가로)이나 방 높이(세로)를 벗어났는지
+bool World::OutOfView(float x, float y, float w, float h) const {
     const float left = cameraX_;
     const float right = cameraX_ + static_cast<float>(kVirtualWidth);
+    const float bottom = static_cast<float>(kRoomHeight * kTileSize);
+    return x + w < left || x > right || y + h < 0.0f || y > bottom;
+}
+
+// 샷을 옮기고, 화면 밖으로 나가거나 고체 타일에 닿은 샷을 지운다(원웨이는 지나간다). 남은 샷은 잡몹 표 순서로
+// 처음 겹친 살아 있는 잡몹 하나를 맞히고 사라진다. 막는 잡몹에 맞으면 피해 없이 뒤쪽 위로 튕겨 나가고, 튕긴 샷은 잡몹을 더 맞히지 않는다.
+// 쓰러진 잡몹 칸은 샷을 다 돈 뒤 Compact 로 걷어 낸다
+void World::MoveShots() {
     bool killed = false;
     size_t write = 0;
     for (size_t i = 0; i < shots_.size(); ++i) {
         Shot shot = shots_[i];
         shot.x += shot.vx;
-        bool gone = shot.x + shot.w < left || shot.x > right || Overlaps(shot.x, shot.y, shot.w, shot.h);
-        for (size_t m = 0; !gone && m < mobs_.Size(); ++m) {
+        shot.y += shot.vy;
+        bool gone = OutOfView(shot.x, shot.y, shot.w, shot.h) || Overlaps(shot.x, shot.y, shot.w, shot.h);
+        for (size_t m = 0; !gone && !shot.deflected && m < mobs_.Size(); ++m) {
             if (!mobs_.IsLive(m)) {
                 continue;
             }
             const Body& mb = mobs_[m].body;
             if (shot.x < mb.x + mb.w && shot.x + shot.w > mb.x && shot.y < mb.y + mb.h && shot.y + shot.h > mb.y) {
-                killed = HitMob(m, shot.damage) || killed;
-                gone = true;
+                if (mobs_[m].guarded) {
+                    shot.vx = -shot.vx;
+                    shot.vy = -std::fabs(shot.vx);
+                    shot.deflected = true;
+                } else {
+                    killed = HitMob(m, shot.damage) || killed;
+                    gone = true;
+                }
+                break;
             }
         }
         if (!gone) {
@@ -626,6 +644,15 @@ void World::MoveShots() {
     if (killed) {
         mobs_.Compact();
     }
+}
+
+// 적 탄을 곧게 옮기고, 화면 밖으로 나가거나 고체 타일에 닿으면 지운다(원웨이는 지나간다). 플레이어를 맞히는 것은 CheckPlayerHits 가 한다
+void World::MoveEnemyShots() {
+    std::erase_if(enemyShots_, [this](EnemyShot& shot) {
+        shot.x += shot.vx;
+        shot.y += shot.vy;
+        return OutOfView(shot.x, shot.y, shot.w, shot.h) || Overlaps(shot.x, shot.y, shot.w, shot.h);
+    });
 }
 
 // 잡몹 체력을 깎고 번쩍이게 한다. 체력이 다하면 가운데에 폭발을 남기고 지운다. 그 스폰 지점은 비지만 wasInView 는 그대로라서
@@ -645,8 +672,8 @@ bool World::HitMob(size_t index, int damage) {
     return true;
 }
 
-// 살아 있는 플레이어가 피해를 주는 잡몹과 겹치면 맞는다. 잡몹 테이블 순서로 처음 겹친 하나에만 맞는다.
-// 무적 틱은 여기서 줄여서, 맞은 틱 뒤 invulnTicks 번의 판정을 건너뛴다
+// 살아 있는 플레이어가 피해를 주는 잡몹이나 적 탄과 겹치면 맞는다. 잡몹 테이블 순서로 처음 겹친 잡몹 하나, 없으면 쏜 순서로
+// 처음 겹친 적 탄 하나에만 맞고, 맞힌 탄은 사라진다. 무적 틱은 여기서 줄여서, 맞은 틱 뒤 invulnTicks 번의 판정을 건너뛴다(그동안 탄은 지나간다)
 void World::CheckPlayerHits() {
     Player& p = player_;
     if (p.deadTicks > 0) {
@@ -661,6 +688,14 @@ void World::CheckPlayerHits() {
         const Body& mb = mob.body;
         if (mob.contactDamage > 0 && b.x < mb.x + mb.w && b.x + b.w > mb.x && b.y < mb.y + mb.h && b.y + b.h > mb.y) {
             HurtPlayer(mob.contactDamage, mb.x + mb.w * 0.5f);
+            return;
+        }
+    }
+    for (size_t i = 0; i < enemyShots_.size(); ++i) {
+        const EnemyShot shot = enemyShots_[i];
+        if (b.x < shot.x + shot.w && b.x + b.w > shot.x && b.y < shot.y + shot.h && b.y + b.h > shot.y) {
+            enemyShots_.erase(enemyShots_.begin() + static_cast<std::ptrdiff_t>(i));
+            HurtPlayer(shot.damage, shot.x + shot.w * 0.5f);
             return;
         }
     }

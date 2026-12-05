@@ -1,0 +1,46 @@
+// 포탑: 닫힌 채로(샷을 튕겨 낸다) 기다리다 플레이어가 가까이 오면 열고, 플레이어 쪽으로 부채꼴 탄을 쏜 뒤 다시 닫는다. 열려 있을 때만 맞는다
+script Turret
+{
+    const int HP = 3;
+    const int DAMAGE = 2;
+    const int SHOT_DAMAGE = 2;
+    const float SHOT_SPEED = 1.5;
+    // 플레이어 몸통 가운데가 이 거리(픽셀) 안에 들어오면 연다
+    const float RANGE = 120.0;
+    // 부채꼴 탄의 수와 탄 사이 각도(도)
+    const int SHOTS = 3;
+    const float SPREAD = 20.0;
+
+    initial state Appear
+    {
+        enter
+        {
+            SetHp(HP);
+            SetContactDamage(DAMAGE);
+            go Closed;
+        }
+    }
+
+    state Closed
+    {
+        enter
+        {
+            SetGuard(true);
+            wait 1.0s;
+            wait until Distance(self.Pos, PlayerPos()) < RANGE;
+            go Open;
+        }
+    }
+
+    state Open
+    {
+        enter
+        {
+            SetGuard(false);
+            wait 0.25s;
+            FireSpread(PlayerPos() - self.Pos, SHOTS, SPREAD, SHOT_SPEED, SHOT_DAMAGE);
+            wait 0.5s;
+            go Closed;
+        }
+    }
+}
