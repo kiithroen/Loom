@@ -54,7 +54,9 @@ struct Mob {
     int spawnPoint = -1;     // 띄운 방 스폰 지점의 인덱스
     int hp = 1;              // 스크립트가 SetHp 로 정한다. 0 이하가 되면 쓰러진다
     int flashTicks = 0;      // 맞고 번쩍이는 남은 틱(그리기용)
+    int maxHp = 1;           // SetHp 가 hp 와 함께 정한다(보스 체력 칸, 페이즈 조건)
     int contactDamage = 0;   // 플레이어와 겹치면 주는 피해. 스크립트가 SetContactDamage 로 정한다
+    bool boss = false;       // 보스 스폰에서 띄웠는지. 보스는 화면 밖으로 나가도 지우지 않는다
     bool guarded = false;    // 켜져 있으면 맞은 샷을 피해 없이 튕겨 낸다. 스크립트가 SetGuard 로 정한다
 };
 
@@ -149,11 +151,20 @@ public:
     void Step(const Input& input);
     // 테스트·디버그용. 플레이어 몸통을 옮기고 멈춘다. 카메라와 스폰은 다음 Step 에서 따라온다
     void TeleportPlayer(float x, float y);
+    // 테스트·디버그용. roomIndex 방의 (x, y)(몸통 왼쪽 위 모서리)를 다시 시작 자리로 삼고 그 자리에서 다시 시작한다. 진행(쓰러뜨린 보스)은 그대로다
+    void WarpTo(int roomIndex, float x, float y);
+    // 테스트·디버그용. 막기와 상관없이 index 칸 잡몹이 샷에 맞은 것처럼 체력을 깎는다(번쩍임, 쓰러짐, 보스 처치 포함)
+    void DamageMob(size_t index, int damage);
 
     const Room& CurrentRoom() const { return rooms_[static_cast<size_t>(current_)]; }
     int CurrentRoomIndex() const { return current_; }
     const std::vector<Room>& Rooms() const { return rooms_; }
     const Transition& CurrentTransition() const { return transition_; }
+    // 지금 방에 쓰러뜨리지 않은 보스 스폰이 있으면 문이 잠긴다(전환이 시작되지 않는다)
+    bool DoorsLocked() const;
+    bool BossDefeated(int roomIndex) const { return bossDefeated_[static_cast<size_t>(roomIndex)] != 0; }
+    // 지금 방에 살아 있는 보스. 없으면 nullptr
+    const Mob* FindBoss() const;
     // 그릴 때 쓰는 문 열림 정도(0 닫힘 ~ 1 열림). 지금 전환이 지나는 문만 열린다
     float DoorOpenAmount(int roomIndex, int side) const;
     const Player& PlayerState() const { return player_; }
@@ -228,6 +239,7 @@ private:
     std::vector<Explosion> explosions_;  // 생긴 순서
     std::vector<SpawnState> spawnStates_;  // 지금 방 spawns 와 같은 순서
     RespawnPoint respawn_;
+    std::vector<uint8_t> bossDefeated_ = {0};  // rooms_ 와 같은 순서. Reset 이 지운다
     float cameraX_ = 0.0f;
     bool jumpWasHeld_ = false;
     bool shotWasHeld_ = false;

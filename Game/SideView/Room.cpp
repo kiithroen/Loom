@@ -6,15 +6,16 @@ namespace sideview {
 
 namespace {
 
-constexpr std::array<SpawnGlyph, 2> kSpawnGlyphs{{
-    {'w', "Walker"},
-    {'t', "Turret"},
+constexpr std::array<SpawnGlyph, 3> kSpawnGlyphs{{
+    {'w', "Walker", false},
+    {'t', "Turret", false},
+    {'B', "Boss", true},
 }};
 
-const char* FindSpawnScript(char glyph) {
+const SpawnGlyph* FindSpawnGlyph(char glyph) {
     for (const SpawnGlyph& entry : kSpawnGlyphs) {
         if (entry.glyph == glyph) {
-            return entry.script;
+            return &entry;
         }
     }
     return nullptr;
@@ -161,8 +162,15 @@ bool ParseRoom(std::string_view name, std::string_view text, Room& out, std::str
                 room.hasStart = true;
                 room.playerTx = tx;
                 room.playerTy = ty;
-            } else if (const char* script = FindSpawnScript(c)) {
-                room.spawns.push_back({tx, ty, script});
+            } else if (const SpawnGlyph* glyph = FindSpawnGlyph(c)) {
+                if (glyph->boss) {
+                    if (room.bossSpawn >= 0) {
+                        error = where + "보스 스폰은 한 개까지다";
+                        return false;
+                    }
+                    room.bossSpawn = static_cast<int>(room.spawns.size());
+                }
+                room.spawns.push_back({tx, ty, glyph->script, glyph->boss});
             } else if (c != '.') {
                 error = where + std::to_string(ty + 1) + "번째 줄에 모르는 글자 '" + std::string(1, c) + "' 가 있다";
                 return false;

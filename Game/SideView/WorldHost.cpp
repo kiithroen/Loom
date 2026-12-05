@@ -70,7 +70,10 @@ void World::RegisterHost() {
     });
 
     // 잡몹 체력. 띄운 뒤 스크립트가 정한다
-    framework::BindSelf(host, "SetHp", mobs_, [](Mob& m, int64_t hp) { m.hp = static_cast<int>(hp); });
+    framework::BindSelf(host, "SetHp", mobs_, [](Mob& m, int64_t hp) {
+        m.hp = static_cast<int>(hp);
+        m.maxHp = m.hp;
+    });
 
     // 피격. 잡몹이 플레이어와 겹치면 주는 피해는 스크립트가 정한다. IsHurt 는 플레이어가 맞고 밀려나는 중인지다
     framework::BindSelf(host, "SetContactDamage", mobs_, [](Mob& m, int64_t damage) {
@@ -95,6 +98,32 @@ void World::RegisterHost() {
         enemyShots_.push_back(shot);
     });
     framework::BindSelf(host, "SetGuard", mobs_, [](Mob& m, bool on) { m.guarded = on; });
+
+    // 보스용. Hp·MaxHp 는 잡몹 체력(페이즈 조건), SetSize 는 발 가운데를 그대로 두고 몸통 크기를 바꾼다.
+    // FacePlayer 는 플레이어 쪽을 보게 하고, Hop 은 서 있으면 위쪽 속도를 speed 로 정해 뛴다(뛰었는지 돌려준다)
+    framework::BindObjectProperty(runtime_, "Hp", mobs_, [](const Mob& m) -> int64_t { return m.hp; });
+    framework::BindObjectProperty(runtime_, "MaxHp", mobs_, [](const Mob& m) -> int64_t { return m.maxHp; });
+    framework::BindSelf(host, "SetSize", mobs_, [](Mob& m, double w, double h) {
+        Body& b = m.body;
+        const float centerX = b.x + b.w * 0.5f;
+        const float bottom = b.y + b.h;
+        b.w = static_cast<float>(w);
+        b.h = static_cast<float>(h);
+        b.x = centerX - b.w * 0.5f;
+        b.y = bottom - b.h;
+    });
+    framework::BindSelf(host, "FacePlayer", mobs_, [this](Mob& m) {
+        const float playerCenter = player_.body.x + player_.body.w * 0.5f;
+        m.body.facing = playerCenter < m.body.x + m.body.w * 0.5f ? -1 : 1;
+    });
+    framework::BindSelf(host, "Hop", mobs_, [](Mob& m, double speed) {
+        if (!m.body.grounded) {
+            return false;
+        }
+        m.body.vy = -static_cast<float>(speed);
+        m.body.grounded = false;
+        return true;
+    });
 }
 
 }  // namespace sideview

@@ -1641,6 +1641,197 @@ bool RunEnemyShotHitsPlayerTest(std::string& reason) {
     return NoRuntimeErrors(world, reason);
 }
 
+// 시작 방(오른쪽 문)과 보스 방(왼쪽 문, 보스 하나)
+constexpr std::string_view kBossStartRoom =
+    "####################\n"
+    "#..................#\n"
+    "#..................#\n"
+    "#..................#\n"
+    "#..................#\n"
+    "#..................|\n"
+    "#..................|\n"
+    "#..................|\n"
+    "#.P................|\n"
+    "####################\n"
+    "\n"
+    "right = Arena\n";
+constexpr std::string_view kBossArena =
+    "####################\n"
+    "#..................#\n"
+    "#..................#\n"
+    "#..................#\n"
+    "#..................#\n"
+    "|..................#\n"
+    "|..................#\n"
+    "|..................#\n"
+    "|...........B......#\n"
+    "####################\n"
+    "\n"
+    "left = Start\n";
+constexpr int kArenaIndex = 1;
+
+std::vector<sideview::RoomSource> BossRooms() {
+    return {{"Start", std::string(kBossStartRoom)}, {"Arena", std::string(kBossArena)}};
+}
+
+// 플레이어는 왼쪽 위 벽으로 막힌 칸에 있어 보스의 뛰어들기와 탄이 닿지 않는다
+constexpr std::string_view kBossPhaseRoom =
+    "####################\n"
+    "#...#..............#\n"
+    "#.P.#..............#\n"
+    "#####..............#\n"
+    "#..................#\n"
+    "#..................#\n"
+    "#..................#\n"
+    "#..................#\n"
+    "#...........B......#\n"
+    "####################\n";
+
+// 살아 있는 보스의 칸 인덱스. 없으면 -1
+int BossIndex(const sideview::World& world) {
+    for (size_t i = 0; i < world.Mobs().Size(); ++i) {
+        if (world.Mobs().IsLive(i) && world.Mobs()[i].boss) {
+            return static_cast<int>(i);
+        }
+    }
+    return -1;
+}
+
+// 보스 방에 들어오면 보스가 나오고 문이 잠긴다. 쓰러뜨리면 문이 열리고, 다시 들어오거나 다시 시작해도 보스가 나오지 않는다. Reset 은 처음으로 돌린다
+bool RunBossRoomLockTest(std::string& reason) {
+    sideview::World world;
+    std::string err;
+    if (!world.LoadScripts(fs::path(LOOM_SIDEVIEW_DIR) / "Scripts", err) || !world.LoadRooms(BossRooms(), err)) {
+        reason = err;
+        return false;
+    }
+    const float standY = kFloorTop - kTuning.playerHeight;
+    const float doorX = static_cast<float>(kTileSize);
+    world.WarpTo(kArenaIndex, doorX, standY);
+    if (BossIndex(world) < 0 || !world.DoorsLocked()) {
+        reason = "보스 방에 들어왔는데 보스가 나오지 않았거나 문이 잠기지 않았다";
+        return false;
+    }
+    for (int t = 0; t < kStayTicks; ++t) {
+        world.TeleportPlayer(doorX, standY);
+        world.Step(Hold(-1));
+        if (Phase(world) != sideview::TransitionPhase::None) {
+            reason = "보스가 살아 있는데 문으로 나갔다";
+            return false;
+        }
+    }
+    // 적 탄이 날아가는 중에 쓰러뜨려야 탄이 함께 지워지는지 볼 수 있다
+    for (int t = 0; t < kTickLimit && world.EnemyShots().empty(); ++t) {
+        world.TeleportPlayer(doorX, standY);
+        world.Step(Hold(-1));
+    }
+    if (world.EnemyShots().empty() || world.PlayerState().deadTicks != 0) {
+        reason = "검사 배치가 틀렸다: 보스가 적 탄을 쏘지 않았거나 그 전에 플레이어가 쓰러졌다";
+        return false;
+    }
+    const int boss = BossIndex(world);
+    world.DamageMob(static_cast<size_t>(boss), world.Mobs()[static_cast<size_t>(boss)].hp);
+    if (BossIndex(world) >= 0 || !world.BossDefeated(kArenaIndex) || world.DoorsLocked() || !world.EnemyShots().empty() ||
+        world.Explosions().empty()) {
+        reason = "보스를 쓰러뜨렸는데 처치가 적히지 않았거나 문이 그대로 잠겼거나 적 탄이 남았다";
+        return false;
+    }
+    world.TeleportPlayer(doorX, standY);
+    if (!StepUntilTransition(world, -1)) {
+        reason = "보스를 쓰러뜨린 뒤 문으로 나가지 못했다";
+        return false;
+    }
+    for (int t = 0; t < kTickLimit && Phase(world) != sideview::TransitionPhase::None; ++t) {
+        world.Step(Hold(0));
+    }
+    if (world.CurrentRoom().name != "Start" || !StepUntilTransition(world, 1)) {
+        reason = "시작 방으로 나갔다가 보스 방으로 돌아가지 못했다";
+        return false;
+    }
+    for (int t = 0; t < kTickLimit && Phase(world) != sideview::TransitionPhase::None; ++t) {
+        world.Step(Hold(0));
+    }
+    if (world.CurrentRoom().name != "Arena" || BossIndex(world) >= 0 || world.DoorsLocked()) {
+        reason = "쓰러뜨린 보스가 다시 들어온 방에 다시 나왔거나 문이 잠겼다";
+        return false;
+    }
+    world.WarpTo(kArenaIndex, doorX, standY);
+    if (BossIndex(world) >= 0) {
+        reason = "다시 시작했더니 쓰러뜨린 보스가 다시 나왔다";
+        return false;
+    }
+    world.Reset();
+    world.WarpTo(kArenaIndex, doorX, standY);
+    if (BossIndex(world) < 0 || world.BossDefeated(kArenaIndex)) {
+        reason = "Reset 뒤에도 보스 처치가 남았다";
+        return false;
+    }
+    return NoRuntimeErrors(world, reason);
+}
+
+// 보스는 체력이 절반 이하가 되는 다음 틱에 하던 일을 끊고 몸부림(막기)에 들어갔다가 2페이즈로 간다. 2페이즈에서는 다시 막지 않는다
+bool RunBossPhaseWatchTest(std::string& reason) {
+    sideview::World world;
+    if (!MakeWorld(world, kBossPhaseRoom, reason)) {
+        return false;
+    }
+    if (BossIndex(world) < 0) {
+        reason = "검사 배치가 틀렸다: 보스가 나오지 않았다";
+        return false;
+    }
+    // 등장 연출이 끝나고 1페이즈 행동(걷기)을 시작할 때까지 돌린다
+    const sideview::Mob* boss = nullptr;
+    for (int t = 0; t < kTickLimit; ++t) {
+        world.Step(Hold(0));
+        boss = &world.Mobs()[static_cast<size_t>(BossIndex(world))];
+        if (boss->walkSpeed != 0.0f) {
+            break;
+        }
+    }
+    const size_t index = static_cast<size_t>(BossIndex(world));
+    const int maxHp = boss->maxHp;
+    if (boss->walkSpeed == 0.0f || maxHp < 4 || boss->hp != maxHp || boss->guarded) {
+        reason = "검사 배치가 틀렸다: 보스가 1페이즈에서 걷지 않거나 체력이 너무 적거나 이미 막고 있다";
+        return false;
+    }
+    // 절반보다 1 많게 깎아 두면 페이즈가 바뀌지 않는다
+    world.DamageMob(index, maxHp - (maxHp / 2 + 1));
+    for (int t = 0; t < kStayTicks; ++t) {
+        world.Step(Hold(0));
+        if (world.Mobs()[index].guarded) {
+            reason = "체력이 절반보다 많은데 보스가 몸부림에 들어갔다";
+            return false;
+        }
+    }
+    world.DamageMob(index, 1);
+    world.Step(Hold(0));
+    if (!world.Mobs()[index].guarded || world.Mobs()[index].walkSpeed != 0.0f) {
+        reason = "체력이 절반 이하가 된 다음 틱에 보스가 하던 일을 끊고 몸부림에 들어가지 않았다";
+        return false;
+    }
+    bool phase2 = false;
+    for (int t = 0; t < kTickLimit && !phase2; ++t) {
+        world.Step(Hold(0));
+        phase2 = !world.Mobs()[index].guarded;
+    }
+    if (!phase2) {
+        reason = "몸부림이 끝나지 않았다";
+        return false;
+    }
+    for (int t = 0; t < kStayTicks * 3; ++t) {
+        world.Step(Hold(0));
+        if (world.Mobs()[index].guarded) {
+            reason = "2페이즈에서 보스가 다시 몸부림에 들어갔다";
+            return false;
+        }
+    }
+    if (world.PlayerState().hp != kTuning.playerMaxHp) {
+        reason = "검사 배치가 틀렸다: 막힌 칸의 플레이어가 맞았다";
+        return false;
+    }
+    return NoRuntimeErrors(world, reason);
+}
+
 bool RunRoomLinkErrorsTest(std::string& reason) {
     // 오류가 난 방 묶음은 받지 않고 돌던 묶음을 둔다
     sideview::World world;
@@ -1710,6 +1901,13 @@ bool RunRoomParseErrorsTest(std::string& reason) {
         reason = "모르는 글자가 있는 방을 받아들였다";
         return false;
     }
+    std::string twoBosses(kFlatRoom);
+    twoBosses[twoBosses.find('.')] = 'B';
+    twoBosses[twoBosses.find('.')] = 'B';
+    if (sideview::ParseRoom("x", twoBosses, room, err) || err.find("보스") == std::string::npos) {
+        reason = "보스 스폰이 둘인 방을 받아들였다";
+        return false;
+    }
     const std::string_view nineLines = kFlatRoom.substr(0, kFlatRoom.rfind('\n', kFlatRoom.size() - 2) + 1);
     if (sideview::ParseRoom("x", nineLines, room, err) || err.find("줄") == std::string::npos) {
         reason = "줄 수가 모자란 방을 받아들였다";
@@ -1744,6 +1942,8 @@ void RunSideviewTests(int& passed, int& failed) {
     RunTest("Sideview/respawn_at_room_entry", RunRespawnAtRoomEntryTest, passed, failed);
     RunTest("Sideview/guard_deflects_shot", RunGuardDeflectsShotTest, passed, failed);
     RunTest("Sideview/enemy_shot_hits_player", RunEnemyShotHitsPlayerTest, passed, failed);
+    RunTest("Sideview/boss_room_lock", RunBossRoomLockTest, passed, failed);
+    RunTest("Sideview/boss_phase_watch", RunBossPhaseWatchTest, passed, failed);
     RunTest("Sideview/room_link_errors", RunRoomLinkErrorsTest, passed, failed);
     RunTest("Sideview/room_parse_errors", RunRoomParseErrorsTest, passed, failed);
 }

@@ -1,0 +1,109 @@
+// 보스. 1페이즈는 플레이어 쪽으로 걷기·뛰어들기·부채꼴 탄을 되풀이한다. 체력이 절반 이하가 되면 watch 가 하던 일을 그 자리에서 끊고,
+// 잠시 샷을 튕겨 내며 몸부림친 뒤(Enrage) 2페이즈로 간다. 2페이즈는 두 트랙이 동시에 돈다: 한쪽은 연속 뛰어들기, 다른 쪽은 더 넓은 부채꼴 탄이다
+script Boss
+{
+    const int HP = 24;
+    const int DAMAGE = 4;
+    const float WIDTH = 24.0;
+    const float HEIGHT = 28.0;
+    const float WALK_SPEED = 0.6;
+    // 뛰어들기의 위쪽 속도와 공중 가로 속도
+    const float HOP_SPEED = 5.0;
+    const float HOP_RUN = 1.6;
+    const int SHOT_DAMAGE = 3;
+    const float SHOT_SPEED = 1.6;
+
+    initial state Intro
+    {
+        enter
+        {
+            SetSize(WIDTH, HEIGHT);
+            SetHp(HP);
+            SetContactDamage(DAMAGE);
+            wait 1.0s;
+            go Phase1;
+        }
+    }
+
+    state Phase1
+    {
+        enter
+        {
+            watch (self.Hp * 2 <= self.MaxHp)
+            {
+                while (true)
+                {
+                    FacePlayer();
+                    Walk(WALK_SPEED);
+                    wait 0.8s;
+                    Walk(0.0);
+                    wait 0.2s;
+                    HopAtPlayer(HOP_SPEED, HOP_RUN);
+                    wait 0.3s;
+                    FacePlayer();
+                    FireSpread(PlayerPos() - self.Pos, 3, 25.0, SHOT_SPEED, SHOT_DAMAGE);
+                    wait 0.7s;
+                }
+            }
+            else
+            {
+                go Enrage;
+            }
+        }
+
+        exit
+        {
+            Walk(0.0);
+        }
+    }
+
+    // 2페이즈로 넘어가는 몸부림. 그동안 샷을 튕겨 낸다
+    state Enrage
+    {
+        enter
+        {
+            SetGuard(true);
+            wait 1.0s;
+            SetGuard(false);
+            go Phase2;
+        }
+    }
+
+    state Phase2
+    {
+        enter
+        {
+            track
+            {
+                HopAtPlayer(HOP_SPEED + 0.5, HOP_RUN + 0.6);
+                wait 0.4s;
+                HopAtPlayer(HOP_SPEED, HOP_RUN + 0.6);
+                wait 0.6s;
+            }
+            track
+            {
+                wait 0.3s;
+                FacePlayer();
+                FireSpread(PlayerPos() - self.Pos, 5, 18.0, SHOT_SPEED + 0.4, SHOT_DAMAGE);
+                wait 0.9s;
+            }
+            go Phase2;
+        }
+
+        exit
+        {
+            Walk(0.0);
+        }
+    }
+}
+
+// 착지해 있을 때 플레이어 쪽으로 뛰어들고, 다시 착지하면 멈춘다
+void HopAtPlayer(float speed, float run)
+{
+    wait until IsGrounded();
+    FacePlayer();
+    Walk(run);
+    Hop(speed);
+    wait until IsGrounded();
+    Walk(0.0);
+}

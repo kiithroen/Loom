@@ -135,6 +135,7 @@ void World::Reset() {
     respawn_.x = (static_cast<float>(start.playerTx) + 0.5f) * kTileSize - kTuning.playerWidth * 0.5f;
     respawn_.y = static_cast<float>((start.playerTy + 1) * kTileSize) - kTuning.playerHeight;
     respawn_.facing = 1;
+    bossDefeated_.assign(rooms_.size(), 0);
     jumpWasHeld_ = false;
     shotWasHeld_ = false;
     tick_ = 0;
@@ -232,6 +233,9 @@ void World::Step(const Input& input) {
 
 // 몸통 전체가 문 높이 안에 든 채로 문에 붙어 그쪽으로 밀고 있으면 전환을 시작한다
 void World::TryEnterDoor() {
+    if (DoorsLocked()) {
+        return;
+    }
     const int side = player_.moveX;
     const Room& room = CurrentRoom();
     const Door* door = side != 0 ? room.DoorOn(side) : nullptr;
@@ -378,6 +382,30 @@ void World::TeleportPlayer(float x, float y) {
     player_.body.y = y;
     player_.body.vx = 0.0f;
     player_.body.vy = 0.0f;
+}
+
+void World::WarpTo(int roomIndex, float x, float y) {
+    respawn_ = {roomIndex, x, y, 1};
+    Respawn();
+}
+
+void World::DamageMob(size_t index, int damage) {
+    if (index < mobs_.Size() && mobs_.IsLive(index) && HitMob(index, damage)) {
+        mobs_.Compact();
+    }
+}
+
+bool World::DoorsLocked() const {
+    return CurrentRoom().bossSpawn >= 0 && !BossDefeated(current_);
+}
+
+const Mob* World::FindBoss() const {
+    for (const Mob& mob : mobs_) {
+        if (mob.boss) {
+            return &mob;
+        }
+    }
+    return nullptr;
 }
 
 // 사각형이 고체 타일과 겹치는지. 원웨이는 보지 않는다
@@ -534,7 +562,7 @@ void World::CullAndSpawnMobs() {
             continue;
         }
         const Body& body = mobs_[i].body;
-        if (body.x + body.w < left || body.x > right) {
+        if (!mobs_[i].boss && (body.x + body.w < left || body.x > right)) {
             const int spawnPoint = mobs_[i].spawnPoint;
             if (spawnPoint >= 0) {
                 spawnStates_[static_cast<size_t>(spawnPoint)].instance = -1;
@@ -550,7 +578,8 @@ void World::CullAndSpawnMobs() {
         const float sx = (static_cast<float>(CurrentRoom().spawns[s].tx) + 0.5f) * kTileSize;
         const bool inView = sx >= left && sx <= right;
         SpawnState& state = spawnStates_[s];
-        if (inView && !state.wasInView && state.instance < 0) {
+        const bool defeated = CurrentRoom().spawns[s].boss && BossDefeated(current_);
+        if (inView && !state.wasInView && state.instance < 0 && !defeated) {
             SpawnMob(s);
         }
         state.wasInView = inView;
@@ -565,6 +594,7 @@ void World::SpawnMob(size_t spawnIndex) {
     const SpawnPoint& point = CurrentRoom().spawns[spawnIndex];
     Mob mob;
     mob.spawnPoint = static_cast<int>(spawnIndex);
+    mob.boss = point.boss;
     mob.body.w = kTuning.mobWidth;
     mob.body.h = kTuning.mobHeight;
     mob.body.x = (static_cast<float>(point.tx) + 0.5f) * kTileSize - mob.body.w * 0.5f;
@@ -656,7 +686,8 @@ void World::MoveEnemyShots() {
 }
 
 // 잡몹 체력을 깎고 번쩍이게 한다. 체력이 다하면 가운데에 폭발을 남기고 지운다. 그 스폰 지점은 비지만 wasInView 는 그대로라서
-// 지점이 범위를 벗어났다가 다시 들어와야 잡몹이 다시 나온다. 지운 칸은 부른 쪽이 Compact 로 걷어 낸다
+// 지점이 범위를 벗어났다가 다시 들어와야 잡몹이 다시 나온다. 보스가 쓰러지면 몸통 가운데와 네 귀퉁이에 폭발을 남기고, 그 방의 보스를
+// 쓰러뜨린 것으로 적어(문이 열리고 다시 나오지 않는다) 남은 적 탄을 지운다. 지운 칸은 부른 쪽이 Compact 로 걷어 낸다
 bool World::HitMob(size_t index, int damage) {
     Mob& mob = mobs_[index];
     mob.hp -= damage;
@@ -664,7 +695,15 @@ bool World::HitMob(size_t index, int damage) {
     if (mob.hp > 0) {
         return false;
     }
-    explosions_.push_back({mob.body.x + mob.body.w * 0.5f, mob.body.y + mob.body.h * 0.5f, kTuning.explosionTicks});
+    const Body& mb = mob.body;
+    explosions_.push_back({mb.x + mb.w * 0.5f, mb.y + mb.h * 0.5f, kTuning.explosionTicks});
+    if (mob.boss) {
+        for (int corner = 0; corner < 4; ++corner) {
+            explosions_.push_back({mb.x + (corner % 2 == 0 ? 0.0f : mb.w), mb.y + (corner < 2 ? 0.0f : mb.h), kTuning.explosionTicks});
+        }
+        bossDefeated_[static_cast<size_t>(current_)] = 1;
+        enemyShots_.clear();
+    }
     if (mob.spawnPoint >= 0) {
         spawnStates_[static_cast<size_t>(mob.spawnPoint)].instance = -1;
     }

@@ -25,6 +25,10 @@ constexpr Color kPlayerDash{196, 240, 255, 255};
 constexpr Color kMob{236, 128, 64, 255};
 constexpr Color kMobFlash{255, 255, 255, 255};
 constexpr Color kMobShell{132, 136, 156, 255};
+constexpr Color kBoss{200, 84, 220, 255};
+constexpr Color kShutterLocked{200, 72, 72, 255};
+constexpr Color kShutterLockedLine{110, 36, 36, 255};
+constexpr Color kBossHp{236, 120, 255, 255};
 constexpr Color kEnemyShot{255, 92, 140, 255};
 constexpr Color kEnemyShotCore{255, 220, 232, 255};
 constexpr Color kEye{250, 250, 250, 255};
@@ -56,9 +60,12 @@ void DrawBody(const Body& body, int camX, Color color, bool eye = true) {
     }
 }
 
-// 막는 잡몹은 눈을 감춘 껍질 색으로 그린다
-void DrawMob(const Mob& mob, int camX) {
-    if (mob.flashTicks > 0) {
+// 막는 잡몹은 눈을 감춘 껍질 색으로 그린다. 보스는 따로 색이 있고, 막는 동안은 번쩍인다
+void DrawMob(const Mob& mob, int camX, int64_t tick) {
+    if (mob.boss) {
+        const bool blink = mob.guarded && tick % 4 < 2;
+        DrawBody(mob.body, camX, mob.flashTicks > 0 || blink ? kMobFlash : kBoss);
+    } else if (mob.flashTicks > 0) {
         DrawBody(mob.body, camX, kMobFlash);
     } else if (mob.guarded) {
         DrawBody(mob.body, camX, kMobShell, false);
@@ -117,15 +124,15 @@ void DrawExplosion(const Explosion& e, int camX, int totalTicks) {
     DrawCircleLines(cx, cy, radius, color);
 }
 
-// 셔터 문. 양옆 기둥은 늘 그리고, 셔터는 열린 만큼 위로 말려 올라가 아래부터 비운다
-void DrawDoor(const Door& door, int column, int camX, float open) {
+// 셔터 문. 양옆 기둥은 늘 그리고, 셔터는 열린 만큼 위로 말려 올라가 아래부터 비운다. 잠긴 문은 붉게 그린다
+void DrawDoor(const Door& door, int column, int camX, float open, bool locked) {
     const int x = column * kTileSize - camX;
     const int y = kHudHeight + door.ty0 * kTileSize;
     const int h = (door.ty1 - door.ty0 + 1) * kTileSize;
     const int shutter = static_cast<int>(std::lround((1.0f - open) * static_cast<float>(h)));
-    DrawRectangle(x + 2, y, kTileSize - 4, shutter, kShutter);
+    DrawRectangle(x + 2, y, kTileSize - 4, shutter, locked ? kShutterLocked : kShutter);
     for (int line = 3; line < shutter; line += 4) {
-        DrawRectangle(x + 2, y + line, kTileSize - 4, 1, kShutterLine);
+        DrawRectangle(x + 2, y + line, kTileSize - 4, 1, locked ? kShutterLockedLine : kShutterLine);
     }
     DrawRectangle(x, y, 2, h, kDoorPost);
     DrawRectangle(x + kTileSize - 2, y, 2, h, kDoorPost);
@@ -155,17 +162,18 @@ void DrawRoom(const World& world, int roomIndex, int camX) {
             }
         }
     }
+    const bool locked = roomIndex == world.CurrentRoomIndex() && world.DoorsLocked();
     for (const Door& door : room.doors) {
-        DrawDoor(door, door.side > 0 ? room.width - 1 : 0, camX, world.DoorOpenAmount(roomIndex, door.side));
+        DrawDoor(door, door.side > 0 ? room.width - 1 : 0, camX, world.DoorOpenAmount(roomIndex, door.side), locked);
     }
 }
 
 // 라벨 뒤에 체력 칸을 왼쪽부터 채워 그린다
-void DrawHpBar(int x, int y, const char* label, int hp, int maxHp) {
+void DrawHpBar(int x, int y, const char* label, int hp, int maxHp, Color full) {
     DrawText(label, x, y, 10, kHudText);
     const int barX = x + MeasureText(label, 10) + 4;
     for (int i = 0; i < maxHp; ++i) {
-        DrawRectangle(barX + i * (kHpPipW + kHpPipGap), y, kHpPipW, kHpPipH, i < hp ? kHpFull : kHpEmpty);
+        DrawRectangle(barX + i * (kHpPipW + kHpPipGap), y, kHpPipW, kHpPipH, i < hp ? full : kHpEmpty);
     }
 }
 
@@ -183,7 +191,7 @@ void RenderWorld(const World& world, const RenderOverlay& overlay) {
     }
     DrawRoom(world, world.CurrentRoomIndex(), camX);
     for (const Mob& mob : world.Mobs()) {
-        DrawMob(mob, camX);
+        DrawMob(mob, camX, world.TickCount());
     }
     // 대시 중이거나 대시 점프로 나는 동안은 밝게 그린다. 무적인 동안은 깜박이고, 쓰러져 있으면 그리지 않는다
     const Player& player = world.PlayerState();
@@ -206,9 +214,16 @@ void RenderWorld(const World& world, const RenderOverlay& overlay) {
 
     DrawRectangle(0, 0, kVirtualWidth, kHudHeight, kHudBack);
     DrawText(room.name.c_str(), 6, 6, 10, kHudText);
-    DrawHpBar(80, 6, "HP", player.hp, kTuning.playerMaxHp);
+    DrawHpBar(80, 6, "HP", player.hp, kTuning.playerMaxHp, kHpFull);
+    if (const Mob* boss = world.FindBoss()) {
+        // 보스 칸은 오른쪽 끝에 맞춘다
+        const int barW = boss->maxHp * (kHpPipW + kHpPipGap);
+        const int x = kVirtualWidth - 6 - barW - MeasureText("BOSS", 10) - 4;
+        DrawHpBar(x, 6, "BOSS", std::max(0, boss->hp), boss->maxHp, kBossHp);
+    }
     if (overlay.paused) {
-        DrawText("PAUSE", kVirtualWidth - 40, 6, 10, kHudText);
+        const int w = MeasureText("PAUSE", 10);
+        DrawText("PAUSE", (kVirtualWidth - w) / 2, kHudHeight + 8, 10, kHudText);
     }
     if (!overlay.loadError.empty()) {
         DrawRectangle(0, kVirtualHeight - 14, kVirtualWidth, 14, kHudBack);
