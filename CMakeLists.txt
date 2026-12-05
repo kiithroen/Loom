@@ -139,6 +139,11 @@ if(LOOM_BUILD_GAME)
         target_link_libraries(loom_game PRIVATE loom_game_sim game_framework loom_project_options)
         # 개발용 에셋 폴더. 실행 파일 옆에 Scripts 폴더가 있으면 그쪽을 먼저 쓴다(Game/AssetDir.h)
         target_compile_definitions(loom_game PRIVATE LOOM_GAME_DIR="${CMAKE_CURRENT_SOURCE_DIR}/Game")
+
+        # 화면 확인용 캡처 도구. 숨긴 창에서 장면을 돌려 프레임 시트 PNG 를 남긴다
+        add_executable(loom_capture Tools/Capture.cpp Game/Art.cpp Game/Renderer.cpp)
+        target_link_libraries(loom_capture PRIVATE loom_game_sim game_framework loom_project_options)
+        target_compile_definitions(loom_capture PRIVATE LOOM_GAME_DIR="${CMAKE_CURRENT_SOURCE_DIR}/Game")
         if(LOOM_ENABLE_DEBUG_UI)
             # 재현 빌드를 위해 커밋을 고정한다. 올릴 때는 SHA 를 바꾸고 디버그 UI 를 빌드해 본다
             FetchContent_Declare(

@@ -1,0 +1,268 @@
+// 화면 확인용 캡처 도구(데스크톱 전용). 숨긴 창에서 게임 월드를 정해진 입력으로 돌리며 고른 틱의 가상 해상도 화면을
+// 한 장의 PNG 시트로 모은다. 사용: loom_capture <장면> <출력.png>. 장면 목록은 인자 없이 실행하면 나온다
+#include <cstdio>
+#include <functional>
+#include <string>
+#include <string_view>
+#include <vector>
+
+#include "Art.h"
+#include "AssetDir.h"
+#include "Renderer.h"
+#include "World.h"
+#include "raylib.h"
+
+namespace {
+
+constexpr int kSheetColumns = 3;
+constexpr int kFrameScale = 2;
+
+struct Frame {
+    std::string label;
+    Image image{};
+};
+
+// 장면이 쓰는 도우미. Step 은 틱을 돌리고, Capture 는 지금 화면을 시트에 한 칸 더한다
+class Recorder {
+public:
+    Recorder(game::World& world, const game::SpriteAtlas& atlas, RenderTexture2D target)
+        : world_(world), atlas_(atlas), target_(target) {}
+
+    void Step(const game::Input& input, int ticks = 1) {
+        for (int i = 0; i < ticks; ++i) {
+            world_.Step(input);
+            world_.ConsumeSfxEvents();
+        }
+    }
+
+    void Capture(std::string label) {
+        static const std::string kNoError;
+        static const std::vector<std::string> kNoLogs;
+        BeginTextureMode(target_);
+        game::RenderWorld(atlas_, world_, game::kVirtualWidth, game::kVirtualHeight,
+                          {0, false, false, false, kNoError, kNoLogs});
+        EndTextureMode();
+        Image img = LoadImageFromTexture(target_.texture);
+        ImageFlipVertical(&img);
+        ImageResizeNN(&img, game::kVirtualWidth * kFrameScale, game::kVirtualHeight * kFrameScale);
+        frames_.push_back({std::move(label), img});
+    }
+
+    bool Export(const char* path) {
+        if (frames_.empty()) {
+            return false;
+        }
+        const int fw = game::kVirtualWidth * kFrameScale;
+        const int fh = game::kVirtualHeight * kFrameScale;
+        const int cols = std::min(kSheetColumns, static_cast<int>(frames_.size()));
+        const int rows = (static_cast<int>(frames_.size()) + cols - 1) / cols;
+        Image sheet = GenImageColor(cols * fw, rows * fh, BLACK);
+        for (size_t i = 0; i < frames_.size(); ++i) {
+            const int cx = static_cast<int>(i) % cols * fw;
+            const int cy = static_cast<int>(i) / cols * fh;
+            ImageDraw(&sheet, frames_[i].image, {0, 0, static_cast<float>(fw), static_cast<float>(fh)},
+                      {static_cast<float>(cx), static_cast<float>(cy), static_cast<float>(fw), static_cast<float>(fh)}, WHITE);
+            ImageDrawRectangle(&sheet, cx, cy + fh - 14, MeasureText(frames_[i].label.c_str(), 10) + 6, 14, Color{0, 0, 0, 200});
+            ImageDrawText(&sheet, frames_[i].label.c_str(), cx + 3, cy + fh - 12, 10, YELLOW);
+            ImageDrawRectangleLines(&sheet, {static_cast<float>(cx), static_cast<float>(cy), static_cast<float>(fw),
+                                             static_cast<float>(fh)},
+                                    1, DARKGRAY);
+            UnloadImage(frames_[i].image);
+        }
+        frames_.clear();
+        const bool ok = ExportImage(sheet, path);
+        UnloadImage(sheet);
+        return ok;
+    }
+
+    game::World& World() { return world_; }
+
+private:
+    game::World& world_;
+    const game::SpriteAtlas& atlas_;
+    RenderTexture2D target_;
+    std::vector<Frame> frames_;
+};
+
+game::Input Move(float x, float y) {
+    game::Input in{};
+    in.moveX = x;
+    in.moveY = y;
+    return in;
+}
+
+game::Input Attack(bool held) {
+    game::Input in{};
+    in.attack = true;
+    in.attackHeld = held;
+    return in;
+}
+
+game::Input Hold() {
+    game::Input in{};
+    in.attackHeld = true;
+    return in;
+}
+
+// 시작 방 가운데에서 동쪽을 보고 선다. 적 반격이 화면을 흐트러뜨리지 않게 무적으로 둔다
+void FaceEastAtCenter(Recorder& r) {
+    r.World().SetGodMode(true);
+    r.Step(Move(1.0f, 0.0f));
+    r.World().SetPlayerPosition(9.0f, 5.0f);
+}
+
+// 두 번 휘둘러 좌우로 번갈아 도는 검 궤적과 명중 불꽃·흰색 피격 섬광을 본다
+void SceneSwing(Recorder& r) {
+    FaceEastAtCenter(r);
+    r.World().SetPlayerHp(r.World().PlayerState().maxHp - 1);
+    r.World().SpawnEnemyById("Slime", 10.3f, 5.2f);
+    r.Step(Attack(false));
+    r.Capture("swing1 t1");
+    r.Step({}, 3);
+    r.Capture("swing1 t4 (hitstop)");
+    r.Step({}, 3);
+    r.Capture("swing1 t7");
+    r.Step({}, r.World().Combat().attackCooldownTicks);
+    r.World().SetPlayerPosition(9.0f, 5.0f);
+    r.Step(Attack(false));
+    r.Capture("swing2 t1");
+    r.Step({}, 3);
+    r.Capture("swing2 t4");
+    r.Step({}, 3);
+    r.Capture("swing2 t7");
+}
+
+// A 홀드 차지(모으는 중·완료)와 회전 베기 진행을 본다
+void SceneChargeSpin(Recorder& r) {
+    FaceEastAtCenter(r);
+    const game::CombatConfig& c = r.World().Combat();
+    r.Step(Attack(true));
+    r.Step(Hold(), c.attackVisualTicks + 1 + c.chargeTicks / 2);
+    r.Capture("charging");
+    r.Step(Hold(), c.chargeTicks);
+    r.Capture("charge ready");
+    r.World().SpawnEnemyById("Slime", 7.6f, 5.0f);
+    r.World().SpawnEnemyById("Slime", 9.0f, 3.6f);
+    r.World().SpawnEnemyById("Slime", 10.4f, 6.2f);
+    r.Step({});
+    r.Capture("spin t1");
+    r.Step({}, 4);
+    r.Capture("spin t5");
+    r.Step({}, 4);
+    r.Capture("spin t9");
+    r.Step({}, 4);
+    r.Capture("spin t13");
+}
+
+// 화살 패링의 십자 섬광·금색 불꽃·강한 흔들림을 본다
+void SceneParry(Recorder& r) {
+    FaceEastAtCenter(r);
+    r.World().SetGodMode(false);
+    game::ProjectileSpawnDesc arrow;
+    arrow.faction = game::ProjectileFaction::Enemy;
+    arrow.kind = game::ProjectileKind::Arrow;
+    arrow.x = 10.4f;
+    arrow.y = 5.0f;
+    arrow.dirX = -1.0f;
+    arrow.dirY = 0.0f;
+    r.World().SpawnProjectile(arrow);
+    game::Input guard{};
+    guard.guard = true;
+    guard.guardPressed = true;
+    for (int i = 0; i < 12; ++i) {
+        r.Step(guard);
+        guard.guardPressed = false;
+        if (!r.World().Projectiles().empty() && r.World().Projectiles()[0].reflected) {
+            break;
+        }
+    }
+    r.Capture("parry t0");
+    r.Step(guard, 3);
+    r.Capture("parry t3 (hitstop)");
+    r.Step(guard, 4);
+    r.Capture("parry t7");
+}
+
+// 해골 기사의 예고(후퇴·스쿼시·떨림)와 공격 런지·베기 호를 본다
+void SceneTelegraph(Recorder& r) {
+    FaceEastAtCenter(r);
+    r.World().SpawnEnemyById("SkeletonKnight", 10.4f, 5.0f);
+    for (int i = 0; i < 90; i += 6) {
+        r.Step({}, 6);
+        const game::Enemy& e = r.World().EnemyState(0);
+        if (e.telegraph != game::TelegraphKind::None || e.attackFlashTicks > 0) {
+            r.Capture("t" + std::to_string(i + 6) + " " + std::string(r.World().EnemyStateName(0)));
+        }
+    }
+}
+
+struct Scene {
+    const char* name;
+    void (*run)(Recorder&);
+};
+
+const Scene kScenes[] = {
+    {"swing", SceneSwing},
+    {"charge", SceneChargeSpin},
+    {"parry", SceneParry},
+    {"telegraph", SceneTelegraph},
+};
+
+}  // namespace
+
+int main(int argc, char** argv) {
+    if (argc < 3) {
+        std::fprintf(stderr, "사용: loom_capture <장면> <출력.png>\n장면:");
+        for (const Scene& s : kScenes) {
+            std::fprintf(stderr, " %s", s.name);
+        }
+        std::fprintf(stderr, "\n");
+        return 2;
+    }
+    const Scene* scene = nullptr;
+    for (const Scene& s : kScenes) {
+        if (std::string_view(argv[1]) == s.name) {
+            scene = &s;
+        }
+    }
+    if (!scene) {
+        std::fprintf(stderr, "모르는 장면: %s\n", argv[1]);
+        return 2;
+    }
+
+    SetTraceLogLevel(LOG_WARNING);
+    SetConfigFlags(FLAG_WINDOW_HIDDEN);
+    InitWindow(game::kVirtualWidth, game::kVirtualHeight, "loom_capture");
+
+    game::World world;
+    std::string err;
+    const std::filesystem::path dir = game::DesktopGameDir();
+    if (!world.LoadRooms(dir / "Rooms", err) || !world.LoadData(dir / "Data", err) ||
+        !world.LoadScripts(dir / "Scripts", err)) {
+        std::fprintf(stderr, "게임 리소스 로드 실패: %s\n", err.c_str());
+        CloseWindow();
+        return 1;
+    }
+    world.NewRun(1);
+    int code = 0;
+    {
+        game::SpriteAtlas atlas;
+        if (!atlas.Load(err)) {
+            std::fprintf(stderr, "%s\n", err.c_str());
+            CloseWindow();
+            return 1;
+        }
+        RenderTexture2D target = LoadRenderTexture(game::kVirtualWidth, game::kVirtualHeight);
+        Recorder recorder(world, atlas, target);
+        scene->run(recorder);
+        if (!recorder.Export(argv[2])) {
+            std::fprintf(stderr, "PNG 저장 실패: %s\n", argv[2]);
+            code = 1;
+        } else {
+            std::printf("저장: %s\n", argv[2]);
+        }
+        UnloadRenderTexture(target);
+    }
+    CloseWindow();
+    return code;
+}
