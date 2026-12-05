@@ -136,21 +136,21 @@ if(LOOM_BUILD_GAME)
     else()
         add_executable(loom_game Game/Main.cpp Game/Art.cpp Game/Audio.cpp Game/Renderer.cpp)
         target_link_libraries(loom_game PRIVATE loom_game_sim game_framework loom_project_options)
+        # 개발용 에셋 폴더. 실행 파일 옆에 Scripts 폴더가 있으면 그쪽을 먼저 쓴다(Game/AssetDir.h)
         target_compile_definitions(loom_game PRIVATE LOOM_GAME_DIR="${CMAKE_CURRENT_SOURCE_DIR}/Game")
         if(LOOM_ENABLE_DEBUG_UI)
+            # 재현 빌드를 위해 커밋을 고정한다. 올릴 때는 SHA 를 바꾸고 디버그 UI 를 빌드해 본다
             FetchContent_Declare(
                 imgui
                 GIT_REPOSITORY https://github.com/ocornut/imgui.git
-                GIT_TAG master
-                GIT_SHALLOW TRUE
+                GIT_TAG 9b0df6c9b64b125db21dc9276cb502eae8fd7302
             )
             FetchContent_MakeAvailable(imgui)
 
             FetchContent_Declare(
                 rlimgui
                 GIT_REPOSITORY https://github.com/raylib-extras/rlImGui.git
-                GIT_TAG main
-                GIT_SHALLOW TRUE
+                GIT_TAG 5c17e70e98ae9f50ca94bdcad0e3b3536b46a203
             )
             FetchContent_MakeAvailable(rlimgui)
 

@@ -11,6 +11,9 @@
 #include "Framework/App.h"
 #include "Renderer.h"
 #include "World.h"
+#if !defined(__ANDROID__) && !defined(__EMSCRIPTEN__)
+#include "AssetDir.h"
+#endif
 
 namespace {
 
@@ -168,9 +171,10 @@ int main(int argc, char** argv) {
             world.ReloadScripts("/Scripts", scriptErr);
         }
 #else
-        const std::filesystem::path scriptsDir = std::filesystem::path(LOOM_GAME_DIR) / "Scripts";
-        const std::filesystem::path roomsDir = std::filesystem::path(LOOM_GAME_DIR) / "Rooms";
-        const std::filesystem::path dataDir = std::filesystem::path(LOOM_GAME_DIR) / "Data";
+        const std::filesystem::path gameDir = game::DesktopGameDir();
+        const std::filesystem::path scriptsDir = gameDir / "Scripts";
+        const std::filesystem::path roomsDir = gameDir / "Rooms";
+        const std::filesystem::path dataDir = gameDir / "Data";
         world.LoadRooms(roomsDir, roomErr);
         world.LoadData(dataDir, dataErr);
         if (initial) {
@@ -272,8 +276,14 @@ int main(int argc, char** argv) {
                 timeAccum -= 1.0f;
             }
         }
+        // 한 프레임에 여러 틱을 돌리면(배속) 누름 에지는 첫 틱에만 넘기고, 이동·가드 유지 같은 지속 입력은 모든 틱에 넘긴다
+        game::Input heldInput = gameInput;
+        heldInput.attack = false;
+        heldInput.guardPressed = false;
+        heldInput.roll = false;
+        heldInput.skill = false;
         for (int s = 0; s < stepsToRun; ++s) {
-            world.Step(s == 0 ? gameInput : game::Input{});
+            world.Step(s == 0 ? gameInput : heldInput);
         }
         for (game::SfxId sfx : world.ConsumeSfxEvents()) {
             audio.PlaySfx(sfx);

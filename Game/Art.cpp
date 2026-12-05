@@ -1,12 +1,15 @@
 #include "Art.h"
 
 #include "Framework/App.h"
+#if !defined(__ANDROID__) && !defined(__EMSCRIPTEN__)
+#include "AssetDir.h"
+#endif
 
 namespace game {
 
 SpriteAtlas::~SpriteAtlas() { Unload(); }
 
-// 플랫폼마다 에셋 경로 규칙이 달라(안드로이드 번들, 웹 가상 FS, 데스크톱 소스 경로) 바이트로 읽은 뒤 디코딩한다.
+// 플랫폼마다 에셋 경로 규칙이 달라(안드로이드 번들, 웹 가상 FS, 데스크톱 DesktopGameDir) 바이트로 읽은 뒤 디코딩한다.
 // 텍스처는 도트가 번지지 않게 포인트 필터를 쓴다
 bool SpriteAtlas::Load(std::string& error) {
     Unload();
@@ -18,7 +21,7 @@ bool SpriteAtlas::Load(std::string& error) {
     const char* assetPath = "/Assets/atlas.png";
     std::optional<std::vector<uint8_t>> bytes = framework::LoadAssetBytes(assetPath);
 #else
-    std::string fullPath = std::string(LOOM_GAME_DIR) + "/Assets/atlas.png";
+    const std::string fullPath = (DesktopGameDir() / "Assets" / "atlas.png").string();
     std::optional<std::vector<uint8_t>> bytes = framework::LoadAssetBytes(fullPath.c_str());
 #endif
 

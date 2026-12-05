@@ -20,6 +20,15 @@
 
 산출물은 `build\Debug\loom.exe`(CLI), `build\Debug\loom_game.exe`(PC 샘플 게임), `build\Debug\loom_tests.exe`(테스트 러너), `build-web\loom_game.html`(웹 샘플 게임), `Android\app\build\outputs\apk\debug\app-debug.apk`(안드로이드 APK)다.
 
+## PC 게임 에셋 경로
+
+`loom_game.exe` 는 실행 파일 옆에 `Scripts/` 폴더가 있으면 그 폴더를 에셋 루트로 쓰고(배포 묶음), 없으면 빌드 때 박은 소스 트리의 `Game/` 을 쓴다(`Game/AssetDir.h`).
+배포할 때는 `Scripts/`·`Rooms/`·`Data/`·`Assets/` 를 실행 파일 옆에 함께 둔다.
+
+## 외부 의존성
+
+CMake `FetchContent` 로 받는다. raylib 는 릴리스 태그로, 디버그 UI 용 imgui·rlImGui 는 커밋 SHA 로 고정한다. 올릴 때는 `CMakeLists.txt` 의 `GIT_TAG` 를 바꾸고 디버그 UI 를 켠 빌드로 확인한다.
+
 ## 골든 테스트
 
 `Tests/<묶음>/*.loom` 마다 출력을 만들어 옆의 기대 파일과 글자 그대로 비교한다. 줄 끝(CRLF)과 앞의 BOM 은 비교 전에 맞춘다.
