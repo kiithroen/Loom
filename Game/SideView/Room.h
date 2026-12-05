@@ -12,6 +12,8 @@ inline constexpr int kTileSize = 16;
 // 방 높이는 화면 한 장이다. 너비는 화면 너비 이상에서 방마다 다르다(타일)
 inline constexpr int kRoomHeight = 10;
 inline constexpr int kViewTilesX = 20;
+// 문은 이만큼 이상의 줄을 차지해야 한다(플레이어 키보다 커야 몸통이 문 높이 안에 든다)
+inline constexpr int kMinDoorRows = 2;
 
 // 적 스폰 지점. 카메라 범위 밖에 있던 지점이 범위 안으로 들어오면 script 인스턴스를 하나 띄운다
 struct SpawnPoint {
@@ -29,29 +31,51 @@ struct SpawnGlyph {
 };
 std::span<const SpawnGlyph> SpawnGlyphs();
 
-// 타일 종류. 원웨이는 위에서 내려오는 몸통만 받치는 발판이고, 옆이나 아래에서는 지나간다
-enum class Tile : uint8_t { Empty, Solid, OneWay };
+// 타일 종류. 원웨이는 위에서 내려오는 몸통만 받치는 발판이고, 옆이나 아래에서는 지나간다. 문은 물리에서 고체다
+enum class Tile : uint8_t { Empty, Solid, OneWay, Door };
+
+// 방 왼쪽·오른쪽 끝 열의 셔터 문. 이어진 방의 반대쪽 문과 같은 줄을 차지한다
+struct Door {
+    int side = 0;           // -1 왼쪽 끝 열, 1 오른쪽 끝 열
+    int ty0 = 0;            // 문이 차지하는 첫 줄
+    int ty1 = 0;            // 문이 차지하는 끝 줄(포함)
+    std::string target;     // 이어지는 방 이름
+    int targetRoom = -1;    // LinkRooms 가 채우는 이어지는 방의 인덱스
+
+    bool operator==(const Door&) const = default;
+};
 
 struct Room {
     std::string name;
     int width = 0;
     int height = 0;
     std::vector<Tile> tiles;  // 행 우선
+    bool hasStart = false;    // 플레이어 시작점 'P' 가 있는지. 방 묶음에서 한 방만 갖는다
     int playerTx = 0;
     int playerTy = 0;
     std::vector<SpawnPoint> spawns;  // 방 텍스트를 위에서 아래로, 줄마다 왼쪽에서 오른쪽으로 읽은 순서
+    std::vector<Door> doors;         // 왼쪽 문, 오른쪽 문 순서. 쪽마다 하나까지
 
-    // 방 왼쪽·오른쪽·아래 바깥은 고체로 본다(벽과 바닥). 위쪽 바깥은 빈칸이다
+    // 방 왼쪽·오른쪽·아래 바깥은 고체로 본다(벽과 바닥). 위쪽 바깥은 빈칸이다. 문 타일도 고체다
     bool IsSolid(int tx, int ty) const;
     // 방 바깥은 원웨이가 아니다
     bool IsOneWay(int tx, int ty) const;
+    bool IsDoor(int tx, int ty) const;
+    // side 쪽 문. 없으면 nullptr
+    const Door* DoorOn(int side) const;
     float PixelWidth() const { return static_cast<float>(width * kTileSize); }
 
     bool operator==(const Room&) const = default;
 };
 
-// 글자는 '#' 고체, '=' 원웨이 발판, '.' 빈칸, 'P' 플레이어 시작(꼭 한 개), 그 밖은 SpawnGlyphs 표의 스폰 지점이다.
-// 모든 줄의 길이가 같아야 하고, 줄 수는 kRoomHeight, 너비는 kViewTilesX 이상이다. 끝의 빈 줄은 무시한다
+// 방 텍스트는 kRoomHeight 줄의 지도와 그 뒤의 연결 줄이다. 끝의 빈 줄은 무시한다.
+// 지도 글자는 '#' 고체, '=' 원웨이 발판, '|' 문, '.' 빈칸, 'P' 플레이어 시작(한 개까지), 그 밖은 SpawnGlyphs 표의 스폰 지점이다.
+// 모든 지도 줄의 길이가 같아야 하고 너비는 kViewTilesX 이상이다. 문은 왼쪽·오른쪽 끝 열에 kMinDoorRows 줄 이상 세로로 이어 둔다(쪽마다 하나).
+// 연결 줄은 빈 줄이거나 'left = 방이름'·'right = 방이름' 이고, 문이 있는 쪽에만, 꼭 적는다
 bool ParseRoom(std::string_view name, std::string_view text, Room& out, std::string& error);
+
+// 방 묶음의 문 연결을 확인하고 targetRoom 을 채운다. 시작점이 있는 방은 정확히 하나여야 하고, 문이 가리키는 방은 묶음에 있어야 하며,
+// 그 방의 반대쪽 문이 같은 줄을 차지하고 이 방을 가리켜야 한다. start 에 시작 방 인덱스를 돌려준다
+bool LinkRooms(std::vector<Room>& rooms, int& start, std::string& error);
 
 }  // namespace sideview

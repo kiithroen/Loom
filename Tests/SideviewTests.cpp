@@ -5,6 +5,7 @@
 #include <filesystem>
 #include <string>
 #include <string_view>
+#include <vector>
 
 #include "Game/SideView/Tuning.h"
 #include "Game/SideView/World.h"
@@ -79,6 +80,53 @@ constexpr std::string_view kLedgeRoom =
     "#.............######\n"
     "#.P...........######\n"
     "####################\n";
+
+// 문으로 이어진 세 방 A(시작, 20칸) - B(40칸) - C(20칸). 문은 모두 5~8번째 줄이다. A·B 에 잡몹이 하나씩 있다
+constexpr std::string_view kDoorRoomA =
+    "####################\n"
+    "#..................#\n"
+    "#..................#\n"
+    "#..................#\n"
+    "#..................#\n"
+    "#..................|\n"
+    "#..................|\n"
+    "#..................|\n"
+    "#.P......w.........|\n"
+    "####################\n"
+    "\n"
+    "right = B\n";
+constexpr std::string_view kDoorRoomB =
+    "########################################\n"
+    "#......................................#\n"
+    "#......................................#\n"
+    "#......................................#\n"
+    "#......................................#\n"
+    "|......................................|\n"
+    "|......................................|\n"
+    "|......................................|\n"
+    "|....w.................................|\n"
+    "########################################\n"
+    "\n"
+    "left = A\n"
+    "right = C\n";
+constexpr std::string_view kDoorRoomC =
+    "####################\n"
+    "#..................#\n"
+    "#..................#\n"
+    "#..................#\n"
+    "#..................#\n"
+    "|..................#\n"
+    "|..................#\n"
+    "|..................#\n"
+    "|..................#\n"
+    "####################\n"
+    "\n"
+    "left = B\n";
+constexpr float kDoorTop = 5.0f * kTileSize;
+
+std::vector<sideview::RoomSource> DoorRooms() {
+    return {{"A", std::string(kDoorRoomA)}, {"B", std::string(kDoorRoomB)}, {"C", std::string(kDoorRoomC)}};
+}
 
 constexpr float kFloorTop = 9.0f * kTileSize;
 constexpr float kRightWallLeft = 19.0f * kTileSize;
@@ -667,13 +715,250 @@ bool RunDashTest(std::string& reason) {
     return NoRuntimeErrors(world, reason);
 }
 
+sideview::TransitionPhase Phase(const sideview::World& world) { return world.CurrentTransition().phase; }
+
+// 문 쪽으로 누른 채 전환이 시작될 때까지 돌린다
+bool StepUntilTransition(sideview::World& world, int moveX) {
+    for (int t = 0; t < kTickLimit; ++t) {
+        world.Step(Hold(moveX));
+        if (Phase(world) != sideview::TransitionPhase::None) {
+            return true;
+        }
+    }
+    return false;
+}
+
+// 전환 하나를 끝까지 확인한다. 열림 doorTicks → 스크롤 scrollTicks → 닫힘 doorTicks 틱이고, 그동안 플레이어 y 와 입력 이벤트는 그대로 버린다.
+// 스크롤이 끝나면 플레이어는 새 방 들어온 문 바로 안쪽, 카메라는 새 방 그쪽 끝이다
+bool CheckTransition(sideview::World& world, const std::string& toName, std::string& reason) {
+    const sideview::Player& player = world.PlayerState();
+    const int instance = player.instance;
+    const float y = player.body.y;
+    const int side = world.CurrentTransition().side;
+    const std::string where = toName + " 로 가는 전환: ";
+    // 열리는 동안 방·잡몹·플레이어가 멈춰 있다. 첫 틱에 누른 점프는 버린다
+    std::vector<float> mobXs;
+    for (const sideview::Mob& mob : world.Mobs()) {
+        mobXs.push_back(mob.body.x);
+    }
+    const float playerX = player.body.x;
+    world.Step(PressJump(side));
+    for (int t = 1; t < kTuning.doorTicks - 1; ++t) {
+        world.Step(Hold(side));
+    }
+    size_t i = 0;
+    for (const sideview::Mob& mob : world.Mobs()) {
+        if (i >= mobXs.size() || mob.body.x != mobXs[i]) {
+            reason = where + "문이 열리는 동안 잡몹이 움직였다";
+            return false;
+        }
+        i++;
+    }
+    if (Phase(world) != sideview::TransitionPhase::Opening || player.body.x != playerX) {
+        reason = where + "doorTicks 가 지나기 전에 열림이 끝났거나 플레이어가 움직였다";
+        return false;
+    }
+    world.Step(Hold(side));
+    const sideview::Room& to = world.CurrentRoom();
+    if (Phase(world) != sideview::TransitionPhase::Scrolling || to.name != toName || LiveMobs(world) != 0) {
+        reason = where + "doorTicks 뒤에 스크롤이 시작되지 않았거나 옛 방 잡몹이 남았다";
+        return false;
+    }
+    const sideview::Transition& tr = world.CurrentTransition();
+    if (std::fabs(std::fabs(tr.endCamera - tr.startCamera) - static_cast<float>(sideview::kVirtualWidth)) > kEps) {
+        reason = where + "카메라가 한 화면만큼 흐르지 않는다";
+        return false;
+    }
+    float lastCamera = world.CameraX();
+    for (int t = 0; t < kTuning.scrollTicks; ++t) {
+        world.Step(Hold(side));
+        if ((world.CameraX() - lastCamera) * static_cast<float>(side) < 0.0f || player.body.y != y) {
+            reason = where + "스크롤 중 카메라가 거꾸로 갔거나 플레이어 높이가 바뀌었다";
+            return false;
+        }
+        lastCamera = world.CameraX();
+    }
+    const float entryX = side > 0 ? static_cast<float>(kTileSize) : to.PixelWidth() - kTileSize - kTuning.playerWidth;
+    const float entryCamera = side > 0 ? 0.0f : to.PixelWidth() - static_cast<float>(sideview::kVirtualWidth);
+    if (Phase(world) != sideview::TransitionPhase::Closing || std::fabs(player.body.x - entryX) > kEps ||
+        std::fabs(world.CameraX() - entryCamera) > kEps) {
+        reason = where + "스크롤이 끝났을 때 플레이어가 들어온 문 안쪽에 없거나 카메라가 새 방 끝에 있지 않다";
+        return false;
+    }
+    for (int t = 0; t < kTuning.doorTicks; ++t) {
+        world.Step(Hold(0));
+    }
+    if (Phase(world) != sideview::TransitionPhase::None || player.instance != instance) {
+        reason = where + "doorTicks 뒤에 닫힘이 끝나지 않았거나 플레이어 인스턴스가 바뀌었다";
+        return false;
+    }
+    // 전환 중에 누른 점프는 나가지 않는다
+    world.Step(Hold(0));
+    if (player.body.vy < 0.0f) {
+        reason = where + "전환 중에 누른 점프가 전환 뒤에 나갔다";
+        return false;
+    }
+    return true;
+}
+
+bool RunDoorTransitionTest(std::string& reason) {
+    sideview::World world;
+    std::string err;
+    if (!world.LoadScripts(fs::path(LOOM_SIDEVIEW_DIR) / "Scripts", err) || !world.LoadRooms(DoorRooms(), err)) {
+        reason = err;
+        return false;
+    }
+    const sideview::Body& body = world.PlayerState().body;
+    const float standY = kFloorTop - kTuning.playerHeight;
+    if (world.CurrentRoom().name != "A" || LiveMobs(world) != 1) {
+        reason = "시작 방 A 에서 시작하지 않았거나 잡몹이 없다";
+        return false;
+    }
+    // 몸통이 문 높이 위로 삐져나와 있으면 문에 붙어 밀어도 열리지 않고, 내려와 문 높이 안에 들면 열린다
+    const float rightDoorLeft = 19.0f * kTileSize;
+    world.TeleportPlayer(rightDoorLeft - kTuning.playerWidth, kDoorTop - 4.0f);
+    world.Step(Hold(1));
+    if (Phase(world) != sideview::TransitionPhase::None) {
+        reason = "몸통이 문 높이를 벗어났는데 문이 열렸다";
+        return false;
+    }
+    if (!StepUntilTransition(world, 1) || body.y < kDoorTop - kEps ||
+        std::fabs(body.x + body.w - rightDoorLeft) > kEps) {
+        reason = "문 높이 안에서 문에 붙어 밀었는데 열리지 않았다";
+        return false;
+    }
+    // 바닥에서 처음부터 다시 연다. 문 높이 안이라도 문에 붙기 전에는 열리지 않는다
+    world.Reset();
+    for (int t = 0; t < 10; ++t) {
+        world.Step(Hold(1));
+        if (Phase(world) != sideview::TransitionPhase::None) {
+            reason = "문에 붙기 전에 문이 열렸다";
+            return false;
+        }
+    }
+    world.TeleportPlayer(rightDoorLeft - kTuning.playerWidth - 2.0f, standY);
+    if (!StepUntilTransition(world, 1) || !CheckTransition(world, "B", reason)) {
+        if (reason.empty()) {
+            reason = "A 오른쪽 문이 열리지 않았다";
+        }
+        return false;
+    }
+    // B 에 들어오면 화면 안 스폰 지점에서 잡몹이 나오고, 플레이어 스크립트가 그대로 입력을 받는다
+    if (LiveMobs(world) != 1) {
+        reason = "B 에 들어온 뒤 잡몹이 나오지 않았다";
+        return false;
+    }
+    for (int t = 0; t < 3; ++t) {
+        world.Step(Hold(0));
+    }
+    world.Step(PressJump());
+    if (body.vy >= 0.0f) {
+        reason = "B 에 들어온 뒤 점프가 나가지 않았다";
+        return false;
+    }
+    StepUntilGrounded(world, Hold(0));
+
+    // 같은 방 묶음을 다시 읽으면(핫 리로드) 진행을 둔다
+    const float xInB = body.x;
+    if (!world.LoadRooms(DoorRooms(), err) || world.CurrentRoom().name != "B" || body.x != xInB) {
+        reason = "같은 방 묶음을 다시 읽었는데 진행이 바뀌었다";
+        return false;
+    }
+
+    // 다시 왼쪽 문으로 A 에 돌아가면 A 의 오른쪽 문 안쪽에 서고, A 의 잡몹이 되살아난다
+    if (!StepUntilTransition(world, -1) || !CheckTransition(world, "A", reason)) {
+        if (reason.empty()) {
+            reason = "B 왼쪽 문이 열리지 않았다";
+        }
+        return false;
+    }
+    if (LiveMobs(world) != 1) {
+        reason = "A 로 돌아온 뒤 잡몹이 되살아나지 않았다";
+        return false;
+    }
+
+    // B 를 지나 C 로 가고, C 에서 B 로 돌아오면 B 의 오른쪽 끝에서 카메라가 잘린다
+    if (!StepUntilTransition(world, 1) || !CheckTransition(world, "B", reason)) {
+        return false;
+    }
+    world.TeleportPlayer(39.0f * kTileSize - kTuning.playerWidth - 2.0f, standY);
+    if (!StepUntilTransition(world, 1) || !CheckTransition(world, "C", reason)) {
+        if (reason.empty()) {
+            reason = "B 오른쪽 문이 열리지 않았다";
+        }
+        return false;
+    }
+    if (!StepUntilTransition(world, -1) || !CheckTransition(world, "B", reason)) {
+        return false;
+    }
+    if (std::fabs(body.y - standY) > kEps) {
+        reason = "전환 뒤 플레이어가 바닥 높이에 있지 않다";
+        return false;
+    }
+    return NoRuntimeErrors(world, reason);
+}
+
+bool RunRoomLinkErrorsTest(std::string& reason) {
+    // 오류가 난 방 묶음은 받지 않고 돌던 묶음을 둔다
+    sideview::World world;
+    std::string err;
+    if (!world.LoadScripts(fs::path(LOOM_SIDEVIEW_DIR) / "Scripts", err) || !world.LoadRooms(DoorRooms(), err)) {
+        reason = err;
+        return false;
+    }
+    auto replaced = [](std::string_view text, std::string_view from, std::string_view to) {
+        std::string s(text);
+        const size_t at = s.find(from);
+        s.replace(at, from.size(), to);
+        return s;
+    };
+    struct Case {
+        const char* what;
+        std::vector<sideview::RoomSource> rooms;
+        const char* expect;
+    };
+    const std::string a(kDoorRoomA);
+    const std::string b(kDoorRoomB);
+    const std::string c(kDoorRoomC);
+    // 오른쪽 문도 B 로 잇는 C. B 의 왼쪽 문을 C 로 돌리면 B·C 끼리는 서로 맞물리고 A 의 오른쪽 문만 어긋난다
+    std::string cWithRightDoor = c;
+    for (int i = 0; i < 4; ++i) {
+        cWithRightDoor = replaced(cWithRightDoor, "|..................#", "|..................|");
+    }
+    cWithRightDoor += "right = B\n";
+    const std::vector<Case> cases = {
+        {"가운데 열의 문", {{"A", replaced(a, "#.P......w", "#.P..|...w")}, {"B", b}, {"C", c}}, "끝 열"},
+        {"한 줄짜리 문", {{"A", replaced(replaced(replaced(a, "#..................|", "#..................#"), "#..................|", "#..................#"), "#..................|", "#..................#")}, {"B", b}, {"C", c}}, "줄 이상"},
+        {"연결 줄 없는 문", {{"A", replaced(a, "right = B", "")}, {"B", b}, {"C", c}}, "연결 줄"},
+        {"문 없는 연결", {{"A", a + "left = B\n"}, {"B", b}, {"C", c}}, "문 '|' 이 없는데"},
+        {"모르는 연결 줄", {{"A", a + "up = B\n"}, {"B", b}, {"C", c}}, "빈 줄과"},
+        {"없는 방", {{"A", replaced(a, "right = B", "right = Z")}, {"B", b}, {"C", c}}, "찾을 수 없다"},
+        {"한쪽만 이은 문", {{"A", a}, {"B", replaced(b, "left = A", "left = C")}, {"C", cWithRightDoor}}, "이어지지 않는다"},
+        {"줄이 다른 문", {{"A", replaced(a, "#..................|", "#..................#")}, {"B", b}, {"C", c}}, "줄이 다르다"},
+        {"시작점 없음", {{"A", replaced(a, "#.P", "#..")}, {"B", b}, {"C", c}}, "있는 방이 없다"},
+        {"시작점 둘", {{"A", a}, {"B", replaced(b, "|....w", "|.P..w")}, {"C", c}}, "두 방"},
+    };
+    for (const Case& test : cases) {
+        err.clear();
+        if (world.LoadRooms(test.rooms, err) || err.find(test.expect) == std::string::npos) {
+            reason = std::string(test.what) + ": 받아들였거나 오류가 다르다(" + err + ")";
+            return false;
+        }
+        if (world.Rooms().size() != 3 || world.CurrentRoom().name != "A") {
+            reason = std::string(test.what) + ": 실패한 묶음이 돌던 묶음을 바꿨다";
+            return false;
+        }
+    }
+    return true;
+}
+
 bool RunRoomParseErrorsTest(std::string& reason) {
     sideview::Room room;
     std::string err;
-    std::string noPlayer(kFlatRoom);
-    noPlayer[noPlayer.find('P')] = '.';
-    if (sideview::ParseRoom("x", noPlayer, room, err) || err.find("'P'") == std::string::npos) {
-        reason = "플레이어 시작점이 없는 방을 받아들였다";
+    std::string twoPlayers(kFlatRoom);
+    twoPlayers[twoPlayers.find('.')] = 'P';
+    if (sideview::ParseRoom("x", twoPlayers, room, err) || err.find("'P'") == std::string::npos) {
+        reason = "플레이어 시작점이 둘인 방을 받아들였다";
         return false;
     }
     std::string badGlyph(kFlatRoom);
@@ -704,5 +989,7 @@ void RunSideviewTests(int& passed, int& failed) {
     RunTest("Sideview/wall_slide_jump", RunWallSlideJumpTest, passed, failed);
     RunTest("Sideview/wall_climb", RunWallClimbTest, passed, failed);
     RunTest("Sideview/dash", RunDashTest, passed, failed);
+    RunTest("Sideview/door_transition", RunDoorTransitionTest, passed, failed);
+    RunTest("Sideview/room_link_errors", RunRoomLinkErrorsTest, passed, failed);
     RunTest("Sideview/room_parse_errors", RunRoomParseErrorsTest, passed, failed);
 }

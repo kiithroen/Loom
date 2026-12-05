@@ -14,7 +14,6 @@ namespace {
 
 // 개발 빌드가 에셋 폴더 변경을 살피는 간격(틱)
 constexpr int kAssetPollTicks = 30;
-constexpr const char* kStartRoom = "Stage.txt";
 
 // 아날로그 스틱이 반쯤 넘어가야 달린다
 int DigitalMoveX(float moveX) {
@@ -46,11 +45,11 @@ int main(int argc, char** argv) {
     int assetPollTicks = 0;
     const std::filesystem::path assetDir = framework::DesktopAssetDir(LOOM_SIDEVIEW_DIR);
 
-    // 방을 먼저 읽고 스크립트를 읽는다. 다시 읽을 때 방이 그대로면 진행을 두고 스크립트만 바꾼다
+    // 방 묶음을 먼저 읽고 스크립트를 읽는다. 다시 읽을 때 방 묶음이 그대로면 진행을 두고 스크립트만 바꾼다
     auto loadAssets = [&](bool initial) {
         std::string roomErr;
         std::string scriptErr;
-        world.LoadRoomFile(assetDir / "Rooms" / kStartRoom, roomErr);
+        world.LoadRoomDirectory(assetDir / "Rooms", roomErr);
         if (initial) {
             world.LoadScripts(assetDir / "Scripts", scriptErr);
             assetWatcher.Watch({assetDir / "Scripts", assetDir / "Rooms"});

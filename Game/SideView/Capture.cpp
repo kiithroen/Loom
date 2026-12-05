@@ -15,7 +15,7 @@ namespace {
 
 constexpr int kSheetColumns = 3;
 constexpr int kFrameScale = 2;
-constexpr std::array<int, 9> kCaptureTicks{1, 110, 200, 300, 424, 432, 444, 462, 520};
+constexpr std::array<int, 9> kCaptureTicks{1, 300, 444, 610, 633, 645, 660, 690, 760};
 // 이 틱에 대시를 누른다(땅에 있을 때만 나간다)
 constexpr std::array<int, 2> kDashTicks{30, 280};
 
@@ -46,7 +46,7 @@ int main(int argc, char** argv) {
     sideview::World world;
     std::string err;
     const std::filesystem::path dir = framework::DesktopAssetDir(LOOM_SIDEVIEW_DIR);
-    if (!world.LoadRoomFile(dir / "Rooms" / "Stage.txt", err) || !world.LoadScripts(dir / "Scripts", err)) {
+    if (!world.LoadRoomDirectory(dir / "Rooms", err) || !world.LoadScripts(dir / "Scripts", err)) {
         std::fprintf(stderr, "리소스 로드 실패: %s\n", err.c_str());
         CloseWindow();
         return 1;
@@ -73,9 +73,15 @@ int main(int argc, char** argv) {
                     (void)mob;
                     mobs++;
                 }
-                // D 대시(대시 점프 포함), W 벽 미끄럼
+                // D 대시(대시 점프 포함), W 벽 미끄럼, 문 전환 중이면 O 열림·S 스크롤·C 닫힘
                 const sideview::Player& player = world.PlayerState();
                 const char* motion = player.dashTicks > 0 || player.dashJump ? " D" : (player.wallSliding ? " W" : "");
+                switch (world.CurrentTransition().phase) {
+                    case sideview::TransitionPhase::Opening: motion = " O"; break;
+                    case sideview::TransitionPhase::Scrolling: motion = " S"; break;
+                    case sideview::TransitionPhase::Closing: motion = " C"; break;
+                    case sideview::TransitionPhase::None: break;
+                }
                 char label[64];
                 std::snprintf(label, sizeof(label), "t%d cam %d mobs %zu%s", tick, static_cast<int>(world.CameraX()), mobs, motion);
                 sheet.Add(target, label);

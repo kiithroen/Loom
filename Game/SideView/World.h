@@ -58,8 +58,31 @@ struct Input {
     bool dashPressed = false;
 };
 
-// 횡스크롤 샘플의 헤드리스 시뮬레이션. 방 하나의 타일 충돌(고체·원웨이), 플레이어·잡몹 몸통 물리, 카메라, 화면 밖 잡몹 정리를 맡고
-// 행동(점프·대시·벽점프의 시작과 끝, 순찰·방향 전환)은 .loom 스크립트가 호스트 동사로 정한다
+// 방 텍스트 하나. name 은 문 연결에 쓰는 방 이름(파일 이름에서 확장자를 뺀 것)이다
+struct RoomSource {
+    std::string name;
+    std::string text;
+};
+
+// 문 전환 단계. Opening 옛 방 문이 열린다 → Scrolling 카메라가 새 방으로 한 화면 흐르고 플레이어가 문을 지난다 → Closing 새 방 문이 닫힌다.
+// 전환 중에는 스크립트와 몸통 물리가 멈춘다
+enum class TransitionPhase { None, Opening, Scrolling, Closing };
+
+struct Transition {
+    TransitionPhase phase = TransitionPhase::None;
+    int tick = 0;              // 이 단계에서 지난 틱
+    int side = 0;              // 나가는 문 쪽(옛 방 기준). 1 이면 옛 방 오른쪽 문으로 나가 새 방 왼쪽 문으로 들어온다
+    int fromRoom = -1;
+    int toRoom = -1;
+    float prevOffsetX = 0.0f;  // Scrolling 부터: 새 방 좌표에서 옛 방 왼쪽 끝의 x
+    float startX = 0.0f;       // Scrolling 중 플레이어 x 의 처음과 끝(새 방 좌표)
+    float endX = 0.0f;
+    float startCamera = 0.0f;  // Scrolling 중 카메라 x 의 처음과 끝(새 방 좌표)
+    float endCamera = 0.0f;
+};
+
+// 횡스크롤 샘플의 헤드리스 시뮬레이션. 셔터 문으로 이어진 방 묶음, 타일 충돌(고체·원웨이), 플레이어·잡몹 몸통 물리, 카메라,
+// 화면 밖 잡몹 정리와 문 전환을 맡고, 행동(점프·대시·벽점프의 시작과 끝, 순찰·방향 전환)은 .loom 스크립트가 호스트 동사로 정한다
 class World {
 public:
     World();
@@ -69,18 +92,27 @@ public:
     bool LoadSource(std::string_view source, std::string& error);
     // 핫 리로드. 플레이어 몸통은 두고 스크립트 인스턴스를 새 모듈로 다시 띄운다. 잡몹은 스폰 지점에서 새로 띄운다
     bool ReloadScripts(const std::filesystem::path& dir, std::string& error);
-    // 방을 바꾸고 처음 상태로 되돌린다. 지금 방과 같으면 아무것도 하지 않는다(핫 리로드가 방을 다시 읽어도 진행을 두게)
-    bool LoadRoomFile(const std::filesystem::path& path, std::string& error);
+    // 방 묶음을 바꾸고 시작 방에서 처음 상태로 되돌린다. 읽기·연결 검사(LinkRooms)에 실패하면 돌던 묶음을 그대로 두고,
+    // 지금 묶음과 같으면 아무것도 하지 않는다(핫 리로드가 방을 다시 읽어도 진행을 두게)
+    bool LoadRooms(const std::vector<RoomSource>& sources, std::string& error);
+    // dir 의 *.txt 를 파일 이름 순서로 읽어 LoadRooms 한다
+    bool LoadRoomDirectory(const std::filesystem::path& dir, std::string& error);
+    // 방 하나짜리 묶음
     bool LoadRoomText(std::string_view name, std::string_view text, std::string& error);
 
-    // 플레이어를 시작점에 두고 잡몹을 모두 지운 뒤 플레이어 스크립트를 다시 띄운다
+    // 시작 방으로 돌아가 플레이어를 시작점에 두고, 잡몹을 모두 지운 뒤 플레이어 스크립트를 다시 띄운다
     void Reset();
-    // 한 틱: 입력 이벤트 → 스크립트 → 몸통 물리 → 카메라 → 화면 밖 잡몹 정리·스폰
+    // 한 틱: 입력 이벤트 → 스크립트 → 몸통 물리 → 문 → 카메라 → 화면 밖 잡몹 정리·스폰. 문 전환 중에는 전환만 진행한다
     void Step(const Input& input);
     // 테스트·디버그용. 플레이어 몸통을 옮기고 멈춘다. 카메라와 스폰은 다음 Step 에서 따라온다
     void TeleportPlayer(float x, float y);
 
-    const Room& CurrentRoom() const { return room_; }
+    const Room& CurrentRoom() const { return rooms_[static_cast<size_t>(current_)]; }
+    int CurrentRoomIndex() const { return current_; }
+    const std::vector<Room>& Rooms() const { return rooms_; }
+    const Transition& CurrentTransition() const { return transition_; }
+    // 그릴 때 쓰는 문 열림 정도(0 닫힘 ~ 1 열림). 지금 전환이 지나는 문만 열린다
+    float DoorOpenAmount(int roomIndex, int side) const;
     const Player& PlayerState() const { return player_; }
     const framework::ObjectTable<Mob>& Mobs() const { return mobs_; }
     float CameraX() const { return cameraX_; }
@@ -110,6 +142,9 @@ private:
     int PushingWall(const Player& player) const;
     bool WallJump(Player& player) const;
     bool DropThrough(Body& body) const;
+    void TryEnterDoor();
+    void StepTransition();
+    void BeginScroll();
     void UpdateCamera();
     void CullAndSpawnMobs();
     void SpawnMob(size_t spawnIndex);
@@ -117,10 +152,13 @@ private:
     Body* FindBody(int instance);
 
     loom::ScriptRuntime runtime_;
-    Room room_;
+    std::vector<Room> rooms_{Room{}};  // 방을 읽기 전에도 지금 방이 있게 빈 방 하나로 시작한다
+    int start_ = 0;
+    int current_ = 0;
+    Transition transition_;
     Player player_;
     framework::ObjectTable<Mob> mobs_;
-    std::vector<SpawnState> spawnStates_;  // room_.spawns 와 같은 순서
+    std::vector<SpawnState> spawnStates_;  // 지금 방 spawns 와 같은 순서
     float cameraX_ = 0.0f;
     bool jumpWasHeld_ = false;
     int64_t tick_ = 0;

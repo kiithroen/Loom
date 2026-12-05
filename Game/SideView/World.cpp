@@ -64,37 +64,68 @@ bool World::ReloadScripts(const std::filesystem::path& dir, std::string& error) 
     return true;
 }
 
-bool World::LoadRoomFile(const std::filesystem::path& path, std::string& error) {
-    std::ifstream in(path, std::ios::binary);
-    if (!in) {
-        error = "방 파일을 열 수 없다: " + path.string();
+bool World::LoadRooms(const std::vector<RoomSource>& sources, std::string& error) {
+    std::vector<Room> next;
+    next.reserve(sources.size());
+    for (const RoomSource& source : sources) {
+        Room room;
+        if (!ParseRoom(source.name, source.text, room, error)) {
+            return false;
+        }
+        next.push_back(std::move(room));
+    }
+    int start = -1;
+    if (!LinkRooms(next, start, error)) {
         return false;
     }
-    std::ostringstream ss;
-    ss << in.rdbuf();
-    return LoadRoomText(path.stem().string(), ss.str(), error);
-}
-
-bool World::LoadRoomText(std::string_view name, std::string_view text, std::string& error) {
-    Room next;
-    if (!ParseRoom(name, text, next, error)) {
-        return false;
-    }
-    if (next == room_) {
+    if (next == rooms_) {
         return true;
     }
     // 옛 방의 스폰 지점을 가리키는 잡몹을 먼저 지운다
     mobs_.DespawnAll(runtime_.Scheduler());
-    room_ = std::move(next);
-    spawnStates_.assign(room_.spawns.size(), {});
+    rooms_ = std::move(next);
+    start_ = start;
+    current_ = start;
     Reset();
     return true;
+}
+
+bool World::LoadRoomDirectory(const std::filesystem::path& dir, std::string& error) {
+    std::error_code ec;
+    std::vector<std::filesystem::path> paths;
+    for (const auto& entry : std::filesystem::directory_iterator(dir, ec)) {
+        if (entry.is_regular_file() && entry.path().extension() == ".txt") {
+            paths.push_back(entry.path());
+        }
+    }
+    if (ec) {
+        error = "방 폴더를 읽을 수 없다: " + dir.string();
+        return false;
+    }
+    // 디렉터리 순회 순서는 정해져 있지 않으므로 파일 이름으로 정렬해 방 인덱스를 결정적으로 만든다
+    std::sort(paths.begin(), paths.end());
+    std::vector<RoomSource> sources;
+    for (const std::filesystem::path& path : paths) {
+        std::ifstream in(path, std::ios::binary);
+        if (!in) {
+            error = "방 파일을 열 수 없다: " + path.string();
+            return false;
+        }
+        std::ostringstream ss;
+        ss << in.rdbuf();
+        sources.push_back({path.stem().string(), ss.str()});
+    }
+    return LoadRooms(sources, error);
+}
+
+bool World::LoadRoomText(std::string_view name, std::string_view text, std::string& error) {
+    return LoadRooms({{std::string(name), std::string(text)}}, error);
 }
 
 void World::ForgetInstances() {
     mobs_.Clear();
     player_.instance = -1;
-    spawnStates_.assign(room_.spawns.size(), {});
+    spawnStates_.assign(CurrentRoom().spawns.size(), {});
 }
 
 void World::Reset() {
@@ -103,14 +134,17 @@ void World::Reset() {
     if (sched && player_.instance >= 0) {
         sched->Despawn(player_.instance);
     }
-    spawnStates_.assign(room_.spawns.size(), {});
+    transition_ = {};
+    current_ = start_;
+    const Room& room = CurrentRoom();
+    spawnStates_.assign(room.spawns.size(), {});
     player_ = {};
     Body& body = player_.body;
     body.w = kTuning.playerWidth;
     body.h = kTuning.playerHeight;
     // 시작 칸의 가운데 바닥에 발을 둔다
-    body.x = (static_cast<float>(room_.playerTx) + 0.5f) * kTileSize - body.w * 0.5f;
-    body.y = static_cast<float>((room_.playerTy + 1) * kTileSize) - body.h;
+    body.x = (static_cast<float>(room.playerTx) + 0.5f) * kTileSize - body.w * 0.5f;
+    body.y = static_cast<float>((room.playerTy + 1) * kTileSize) - body.h;
     jumpWasHeld_ = false;
     tick_ = 0;
     SpawnPlayerScript();
@@ -132,6 +166,12 @@ void World::Send(int instance, std::string_view event) {
 
 void World::Step(const Input& input) {
     ++tick_;
+    if (transition_.phase != TransitionPhase::None) {
+        // 전환 중에는 스크립트와 물리를 멈추고 입력 이벤트를 버린다. 점프 키 상태만 따라가 전환 뒤에 뗀 이벤트가 엉뚱하게 가지 않게 한다
+        jumpWasHeld_ = input.jumpHeld;
+        StepTransition();
+        return;
+    }
     player_.moveX = std::clamp(input.moveX, -1, 1);
     player_.downHeld = input.downHeld;
     if (input.jumpPressed) {
@@ -152,8 +192,109 @@ void World::Step(const Input& input) {
         mob.body.vx = static_cast<float>(mob.body.facing) * mob.walkSpeed;
         MoveBody(mob.body, kTuning.maxFallSpeed);
     }
+    TryEnterDoor();
     UpdateCamera();
     CullAndSpawnMobs();
+}
+
+// 몸통 전체가 문 높이 안에 든 채로 문에 붙어 그쪽으로 밀고 있으면 전환을 시작한다
+void World::TryEnterDoor() {
+    const int side = player_.moveX;
+    const Room& room = CurrentRoom();
+    const Door* door = side != 0 ? room.DoorOn(side) : nullptr;
+    if (!door) {
+        return;
+    }
+    const Body& b = player_.body;
+    const bool touching = side > 0 ? b.x + b.w >= static_cast<float>((room.width - 1) * kTileSize) - kEdge
+                                   : b.x <= static_cast<float>(kTileSize) + kEdge;
+    const bool inside = b.y >= static_cast<float>(door->ty0 * kTileSize) - kEdge &&
+                        b.y + b.h <= static_cast<float>((door->ty1 + 1) * kTileSize) + kEdge;
+    if (!touching || !inside) {
+        return;
+    }
+    transition_ = {};
+    transition_.phase = TransitionPhase::Opening;
+    transition_.side = side;
+    transition_.fromRoom = current_;
+    transition_.toRoom = door->targetRoom;
+}
+
+void World::StepTransition() {
+    Transition& t = transition_;
+    ++t.tick;
+    switch (t.phase) {
+        case TransitionPhase::Opening:
+            if (t.tick >= kTuning.doorTicks) {
+                BeginScroll();
+            }
+            break;
+        case TransitionPhase::Scrolling: {
+            const float progress = std::min(1.0f, static_cast<float>(t.tick) / static_cast<float>(kTuning.scrollTicks));
+            player_.body.x = t.startX + (t.endX - t.startX) * progress;
+            cameraX_ = t.startCamera + (t.endCamera - t.startCamera) * progress;
+            if (t.tick >= kTuning.scrollTicks) {
+                t.phase = TransitionPhase::Closing;
+                t.tick = 0;
+            }
+            break;
+        }
+        case TransitionPhase::Closing:
+            if (t.tick >= kTuning.doorTicks) {
+                transition_ = {};
+                UpdateCamera();
+                CullAndSpawnMobs();
+            }
+            break;
+        case TransitionPhase::None:
+            break;
+    }
+}
+
+// 방을 바꾸고 플레이어·카메라 좌표를 새 방 기준으로 옮긴다. 오른쪽 문으로 나가면 옛 방이 새 방 왼쪽에, 왼쪽 문이면 오른쪽에 붙어 있다고 보고,
+// 카메라는 이 이어 붙인 좌표에서 정확히 한 화면 흐른다(문 앞의 카메라는 옛 방 끝에서 잘려 있다). 플레이어 y 는 그대로다(이어진 문은 같은 줄이다)
+void World::BeginScroll() {
+    Transition& t = transition_;
+    const Room& from = rooms_[static_cast<size_t>(t.fromRoom)];
+    const Room& to = rooms_[static_cast<size_t>(t.toRoom)];
+    mobs_.DespawnAll(runtime_.Scheduler());
+    Player& p = player_;
+    Body& b = p.body;
+    t.prevOffsetX = t.side > 0 ? -from.PixelWidth() : to.PixelWidth();
+    b.x += t.prevOffsetX;
+    t.startX = b.x;
+    t.endX = t.side > 0 ? static_cast<float>(kTileSize) : to.PixelWidth() - static_cast<float>(kTileSize) - b.w;
+    t.startCamera = cameraX_ + t.prevOffsetX;
+    t.endCamera = t.side > 0 ? 0.0f : std::max(0.0f, to.PixelWidth() - static_cast<float>(kVirtualWidth));
+    cameraX_ = t.startCamera;
+    b.vx = 0.0f;
+    b.vy = 0.0f;
+    b.facing = t.side;
+    p.dashTicks = 0;
+    p.kickTicks = 0;
+    p.dashJump = false;
+    current_ = t.toRoom;
+    spawnStates_.assign(to.spawns.size(), {});
+    t.phase = TransitionPhase::Scrolling;
+    t.tick = 0;
+}
+
+float World::DoorOpenAmount(int roomIndex, int side) const {
+    const Transition& t = transition_;
+    const bool exitDoor = roomIndex == t.fromRoom && side == t.side;
+    const bool entryDoor = roomIndex == t.toRoom && side == -t.side;
+    const float doorProgress = std::min(1.0f, static_cast<float>(t.tick) / static_cast<float>(kTuning.doorTicks));
+    switch (t.phase) {
+        case TransitionPhase::Opening:
+            return exitDoor ? doorProgress : 0.0f;
+        case TransitionPhase::Scrolling:
+            return exitDoor || entryDoor ? 1.0f : 0.0f;
+        case TransitionPhase::Closing:
+            return entryDoor ? 1.0f - doorProgress : 0.0f;
+        case TransitionPhase::None:
+            break;
+    }
+    return 0.0f;
 }
 
 // 좌우 속도는 대시 → 벽점프 밀림 → 입력 순으로 하나만 쓴다. 점프·대시·벽 미끄럼은 스크립트 동사가 vy 와 Player 필드를 바꿔 둔다
@@ -199,7 +340,7 @@ bool World::Overlaps(float x, float y, float w, float h) const {
     const int ty1 = TileOf(y + h - kEdge);
     for (int ty = ty0; ty <= ty1; ++ty) {
         for (int tx = tx0; tx <= tx1; ++tx) {
-            if (room_.IsSolid(tx, ty)) {
+            if (CurrentRoom().IsSolid(tx, ty)) {
                 return true;
             }
         }
@@ -215,7 +356,7 @@ bool World::OverlapsFloor(float x, float y, float w, float h) const {
     const int ty1 = TileOf(y + h - kEdge);
     for (int ty = ty0; ty <= ty1; ++ty) {
         for (int tx = tx0; tx <= tx1; ++tx) {
-            if (room_.IsSolid(tx, ty) || room_.IsOneWay(tx, ty)) {
+            if (CurrentRoom().IsSolid(tx, ty) || CurrentRoom().IsOneWay(tx, ty)) {
                 return true;
             }
         }
@@ -234,7 +375,7 @@ bool World::CrossesOneWay(const Body& body, float ny) const {
     const int tx0 = TileOf(body.x);
     const int tx1 = TileOf(body.x + body.w - kEdge);
     for (int tx = tx0; tx <= tx1; ++tx) {
-        if (room_.IsOneWay(tx, row)) {
+        if (CurrentRoom().IsOneWay(tx, row)) {
             return true;
         }
     }
@@ -317,7 +458,7 @@ bool World::DropThrough(Body& body) const {
     const int tx0 = TileOf(body.x);
     const int tx1 = TileOf(body.x + body.w - kEdge);
     for (int tx = tx0; tx <= tx1; ++tx) {
-        if (room_.IsSolid(tx, row)) {
+        if (CurrentRoom().IsSolid(tx, row)) {
             return false;
         }
     }
@@ -329,7 +470,7 @@ bool World::DropThrough(Body& body) const {
 // 플레이어 몸통 가운데를 화면 가운데에 두되 방 밖을 비추지 않게 자른다
 void World::UpdateCamera() {
     const float viewW = static_cast<float>(kVirtualWidth);
-    const float maxX = std::max(0.0f, room_.PixelWidth() - viewW);
+    const float maxX = std::max(0.0f, CurrentRoom().PixelWidth() - viewW);
     cameraX_ = std::clamp(player_.body.x + player_.body.w * 0.5f - viewW * 0.5f, 0.0f, maxX);
 }
 
@@ -357,8 +498,8 @@ void World::CullAndSpawnMobs() {
     if (culled) {
         mobs_.Compact();
     }
-    for (size_t s = 0; s < room_.spawns.size(); ++s) {
-        const float sx = (static_cast<float>(room_.spawns[s].tx) + 0.5f) * kTileSize;
+    for (size_t s = 0; s < CurrentRoom().spawns.size(); ++s) {
+        const float sx = (static_cast<float>(CurrentRoom().spawns[s].tx) + 0.5f) * kTileSize;
         const bool inView = sx >= left && sx <= right;
         SpawnState& state = spawnStates_[s];
         if (inView && !state.wasInView && state.instance < 0) {
@@ -373,7 +514,7 @@ void World::SpawnMob(size_t spawnIndex) {
     if (!sched) {
         return;
     }
-    const SpawnPoint& point = room_.spawns[spawnIndex];
+    const SpawnPoint& point = CurrentRoom().spawns[spawnIndex];
     Mob mob;
     mob.spawnPoint = static_cast<int>(spawnIndex);
     mob.body.w = kTuning.mobWidth;

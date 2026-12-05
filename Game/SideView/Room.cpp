@@ -19,6 +19,48 @@ const char* FindSpawnScript(char glyph) {
     return nullptr;
 }
 
+const char* SideName(int side) { return side < 0 ? "왼쪽" : "오른쪽"; }
+const char* SideKey(int side) { return side < 0 ? "left" : "right"; }
+
+std::string_view Trim(std::string_view s) {
+    while (!s.empty() && (s.front() == ' ' || s.front() == '\t')) {
+        s.remove_prefix(1);
+    }
+    while (!s.empty() && (s.back() == ' ' || s.back() == '\t')) {
+        s.remove_suffix(1);
+    }
+    return s;
+}
+
+// 끝 열(column)의 문 글자를 세로로 이어진 한 덩어리로 묶어 side 쪽 문으로 더한다. 문 글자가 없으면 아무것도 하지 않는다
+bool CollectDoor(const std::vector<std::string_view>& map, int column, int side, const std::string& where, Room& room,
+                 std::string& error) {
+    int first = -1;
+    int last = -1;
+    for (int ty = 0; ty < kRoomHeight; ++ty) {
+        if (map[static_cast<size_t>(ty)][static_cast<size_t>(column)] != '|') {
+            continue;
+        }
+        if (first >= 0 && last != ty - 1) {
+            error = where + SideName(side) + " 문 '|' 은 세로로 끊기지 않게 하나만 둔다";
+            return false;
+        }
+        if (first < 0) {
+            first = ty;
+        }
+        last = ty;
+    }
+    if (first < 0) {
+        return true;
+    }
+    if (last - first + 1 < kMinDoorRows) {
+        error = where + SideName(side) + " 문은 " + std::to_string(kMinDoorRows) + "줄 이상이어야 한다";
+        return false;
+    }
+    room.doors.push_back({side, first, last, {}, -1});
+    return true;
+}
+
 }  // namespace
 
 std::span<const SpawnGlyph> SpawnGlyphs() { return kSpawnGlyphs; }
@@ -30,7 +72,8 @@ bool Room::IsSolid(int tx, int ty) const {
     if (ty < 0) {
         return false;
     }
-    return tiles[static_cast<size_t>(ty * width + tx)] == Tile::Solid;
+    const Tile tile = tiles[static_cast<size_t>(ty * width + tx)];
+    return tile == Tile::Solid || tile == Tile::Door;
 }
 
 bool Room::IsOneWay(int tx, int ty) const {
@@ -38,6 +81,22 @@ bool Room::IsOneWay(int tx, int ty) const {
         return false;
     }
     return tiles[static_cast<size_t>(ty * width + tx)] == Tile::OneWay;
+}
+
+bool Room::IsDoor(int tx, int ty) const {
+    if (tx < 0 || tx >= width || ty < 0 || ty >= height) {
+        return false;
+    }
+    return tiles[static_cast<size_t>(ty * width + tx)] == Tile::Door;
+}
+
+const Door* Room::DoorOn(int side) const {
+    for (const Door& door : doors) {
+        if (door.side == side) {
+            return &door;
+        }
+    }
+    return nullptr;
 }
 
 bool ParseRoom(std::string_view name, std::string_view text, Room& out, std::string& error) {
@@ -60,36 +119,47 @@ bool ParseRoom(std::string_view name, std::string_view text, Room& out, std::str
     }
 
     const std::string where = std::string(name) + ": ";
-    if (static_cast<int>(lines.size()) != kRoomHeight) {
-        error = where + "방은 " + std::to_string(kRoomHeight) + "줄이어야 한다";
+    if (static_cast<int>(lines.size()) < kRoomHeight) {
+        error = where + "방 지도는 " + std::to_string(kRoomHeight) + "줄이어야 한다";
         return false;
     }
+    const std::vector<std::string_view> map(lines.begin(), lines.begin() + kRoomHeight);
     Room room;
     room.name = std::string(name);
-    room.width = static_cast<int>(lines.front().size());
+    room.width = static_cast<int>(map.front().size());
     room.height = kRoomHeight;
     if (room.width < kViewTilesX) {
         error = where + "방 너비는 " + std::to_string(kViewTilesX) + "칸 이상이어야 한다";
         return false;
     }
     room.tiles.assign(static_cast<size_t>(room.width * room.height), Tile::Empty);
-    int players = 0;
     for (int ty = 0; ty < room.height; ++ty) {
-        const std::string_view line = lines[static_cast<size_t>(ty)];
+        const std::string_view line = map[static_cast<size_t>(ty)];
         if (static_cast<int>(line.size()) != room.width) {
             error = where + std::to_string(ty + 1) + "번째 줄의 길이가 첫 줄과 다르다";
             return false;
         }
         for (int tx = 0; tx < room.width; ++tx) {
             const char c = line[static_cast<size_t>(tx)];
+            Tile& tile = room.tiles[static_cast<size_t>(ty * room.width + tx)];
             if (c == '#') {
-                room.tiles[static_cast<size_t>(ty * room.width + tx)] = Tile::Solid;
+                tile = Tile::Solid;
             } else if (c == '=') {
-                room.tiles[static_cast<size_t>(ty * room.width + tx)] = Tile::OneWay;
+                tile = Tile::OneWay;
+            } else if (c == '|') {
+                if (tx != 0 && tx != room.width - 1) {
+                    error = where + std::to_string(ty + 1) + "번째 줄: 문 '|' 은 왼쪽·오른쪽 끝 열에만 둘 수 있다";
+                    return false;
+                }
+                tile = Tile::Door;
             } else if (c == 'P') {
+                if (room.hasStart) {
+                    error = where + "플레이어 시작점 'P' 는 한 개까지다";
+                    return false;
+                }
+                room.hasStart = true;
                 room.playerTx = tx;
                 room.playerTy = ty;
-                players++;
             } else if (const char* script = FindSpawnScript(c)) {
                 room.spawns.push_back({tx, ty, script});
             } else if (c != '.') {
@@ -98,11 +168,94 @@ bool ParseRoom(std::string_view name, std::string_view text, Room& out, std::str
             }
         }
     }
-    if (players != 1) {
-        error = where + "플레이어 시작점 'P' 는 한 개여야 한다";
+    if (!CollectDoor(map, 0, -1, where, room, error) || !CollectDoor(map, room.width - 1, 1, where, room, error)) {
         return false;
     }
+
+    // 지도 뒤의 연결 줄. 문이 있는 쪽에만 적고, 문마다 꼭 적는다
+    for (size_t i = static_cast<size_t>(kRoomHeight); i < lines.size(); ++i) {
+        const std::string_view line = Trim(lines[i]);
+        if (line.empty()) {
+            continue;
+        }
+        const std::string lineNo = std::to_string(i + 1) + "번째 줄: ";
+        const size_t eq = line.find('=');
+        const std::string_view key = eq == std::string_view::npos ? std::string_view{} : Trim(line.substr(0, eq));
+        const std::string_view value = eq == std::string_view::npos ? std::string_view{} : Trim(line.substr(eq + 1));
+        const int side = key == "left" ? -1 : (key == "right" ? 1 : 0);
+        if (side == 0 || value.empty()) {
+            error = where + lineNo + "지도 " + std::to_string(kRoomHeight) + "줄 뒤에는 빈 줄과 'left = 방이름'·'right = 방이름' 줄만 올 수 있다";
+            return false;
+        }
+        Door* door = nullptr;
+        for (Door& d : room.doors) {
+            if (d.side == side) {
+                door = &d;
+            }
+        }
+        if (!door) {
+            error = where + lineNo + SideName(side) + " 끝 열에 문 '|' 이 없는데 " + SideKey(side) + " 연결이 있다";
+            return false;
+        }
+        if (!door->target.empty()) {
+            error = where + lineNo + SideKey(side) + " 연결이 두 번 있다";
+            return false;
+        }
+        door->target = std::string(value);
+    }
+    for (const Door& door : room.doors) {
+        if (door.target.empty()) {
+            error = where + SideName(door.side) + " 문의 연결 줄('" + SideKey(door.side) + " = 방이름')이 없다";
+            return false;
+        }
+    }
     out = std::move(room);
+    return true;
+}
+
+bool LinkRooms(std::vector<Room>& rooms, int& start, std::string& error) {
+    start = -1;
+    for (size_t i = 0; i < rooms.size(); ++i) {
+        if (!rooms[i].hasStart) {
+            continue;
+        }
+        if (start >= 0) {
+            error = "플레이어 시작점 'P' 가 " + rooms[static_cast<size_t>(start)].name + ", " + rooms[i].name + " 두 방에 있다";
+            return false;
+        }
+        start = static_cast<int>(i);
+    }
+    if (start < 0) {
+        error = "플레이어 시작점 'P' 가 있는 방이 없다";
+        return false;
+    }
+    for (Room& room : rooms) {
+        for (Door& door : room.doors) {
+            const std::string where = room.name + ": " + SideName(door.side) + " 문이 ";
+            int target = -1;
+            for (size_t i = 0; i < rooms.size(); ++i) {
+                if (rooms[i].name == door.target) {
+                    target = static_cast<int>(i);
+                    break;
+                }
+            }
+            if (target < 0) {
+                error = where + "가리키는 방 '" + door.target + "' 를 찾을 수 없다";
+                return false;
+            }
+            const Room& other = rooms[static_cast<size_t>(target)];
+            const Door* back = other.DoorOn(-door.side);
+            if (!back || back->target != room.name) {
+                error = where + door.target + " 로 이어지는데, " + door.target + " 의 " + SideName(-door.side) + " 문이 이 방으로 이어지지 않는다";
+                return false;
+            }
+            if (back->ty0 != door.ty0 || back->ty1 != door.ty1) {
+                error = where + door.target + " 의 " + SideName(-door.side) + " 문과 차지하는 줄이 다르다";
+                return false;
+            }
+            door.targetRoom = target;
+        }
+    }
     return true;
 }
 

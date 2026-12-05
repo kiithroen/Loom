@@ -1,5 +1,6 @@
 #include "Renderer.h"
 
+#include <algorithm>
 #include <cmath>
 
 #include "raylib.h"
@@ -15,6 +16,9 @@ constexpr Color kWall{78, 84, 120, 255};
 constexpr Color kWallTop{136, 146, 196, 255};
 constexpr Color kOneWay{170, 132, 92, 255};
 constexpr Color kOneWayTop{226, 190, 140, 255};
+constexpr Color kDoorPost{52, 56, 84, 255};
+constexpr Color kShutter{196, 176, 96, 255};
+constexpr Color kShutterLine{120, 104, 52, 255};
 constexpr Color kPlayer{84, 196, 255, 255};
 constexpr Color kPlayerDash{196, 240, 255, 255};
 constexpr Color kMob{236, 128, 64, 255};
@@ -32,26 +36,36 @@ void DrawBody(const Body& body, int camX, Color color) {
     DrawRectangle(eyeX, y + 3, 2, 3, kEye);
 }
 
-}  // namespace
+// 셔터 문. 양옆 기둥은 늘 그리고, 셔터는 열린 만큼 위로 말려 올라가 아래부터 비운다
+void DrawDoor(const Door& door, int column, int camX, float open) {
+    const int x = column * kTileSize - camX;
+    const int y = kHudHeight + door.ty0 * kTileSize;
+    const int h = (door.ty1 - door.ty0 + 1) * kTileSize;
+    const int shutter = static_cast<int>(std::lround((1.0f - open) * static_cast<float>(h)));
+    DrawRectangle(x + 2, y, kTileSize - 4, shutter, kShutter);
+    for (int line = 3; line < shutter; line += 4) {
+        DrawRectangle(x + 2, y + line, kTileSize - 4, 1, kShutterLine);
+    }
+    DrawRectangle(x, y, 2, h, kDoorPost);
+    DrawRectangle(x + kTileSize - 2, y, 2, h, kDoorPost);
+}
 
-void RenderWorld(const World& world, const RenderOverlay& overlay) {
-    ClearBackground(kSky);
-    const Room& room = world.CurrentRoom();
-    const int camX = static_cast<int>(std::floor(world.CameraX()));
-
-    const int firstTx = camX / kTileSize;
-    const int lastTx = (camX + kVirtualWidth) / kTileSize;
+// 방 하나를 그린다. camX 는 그 방 좌표에서의 카메라 x 다
+void DrawRoom(const World& world, int roomIndex, int camX) {
+    const Room& room = world.Rooms()[static_cast<size_t>(roomIndex)];
+    const int firstTx = std::max(0, static_cast<int>(std::floor(static_cast<float>(camX) / kTileSize)));
+    const int lastTx = std::min(room.width - 1, static_cast<int>(std::floor(static_cast<float>(camX + kVirtualWidth) / kTileSize)));
     for (int ty = 0; ty < room.height; ++ty) {
-        for (int tx = firstTx; tx <= lastTx && tx < room.width; ++tx) {
+        for (int tx = firstTx; tx <= lastTx; ++tx) {
             const int x = tx * kTileSize - camX;
             const int y = kHudHeight + ty * kTileSize;
-            // 원웨이는 윗면만 있는 얇은 판으로 그린다
+            // 원웨이는 윗면만 있는 얇은 판으로 그린다. 문은 아래에서 따로 그린다
             if (room.IsOneWay(tx, ty)) {
                 DrawRectangle(x, y, kTileSize, 5, kOneWay);
                 DrawRectangle(x, y, kTileSize, 1, kOneWayTop);
                 continue;
             }
-            if (!room.IsSolid(tx, ty)) {
+            if (room.IsDoor(tx, ty) || !room.IsSolid(tx, ty)) {
                 continue;
             }
             DrawRectangle(x, y, kTileSize, kTileSize, kWall);
@@ -60,6 +74,24 @@ void RenderWorld(const World& world, const RenderOverlay& overlay) {
             }
         }
     }
+    for (const Door& door : room.doors) {
+        DrawDoor(door, door.side > 0 ? room.width - 1 : 0, camX, world.DoorOpenAmount(roomIndex, door.side));
+    }
+}
+
+}  // namespace
+
+void RenderWorld(const World& world, const RenderOverlay& overlay) {
+    ClearBackground(kSky);
+    const Room& room = world.CurrentRoom();
+    const int camX = static_cast<int>(std::floor(world.CameraX()));
+
+    // 스크롤 중에는 새 방 좌표에서 prevOffsetX 에 붙은 옛 방도 함께 그린다
+    const Transition& transition = world.CurrentTransition();
+    if (transition.phase == TransitionPhase::Scrolling) {
+        DrawRoom(world, transition.fromRoom, camX - static_cast<int>(std::lround(transition.prevOffsetX)));
+    }
+    DrawRoom(world, world.CurrentRoomIndex(), camX);
     for (const Mob& mob : world.Mobs()) {
         DrawBody(mob.body, camX, kMob);
     }
