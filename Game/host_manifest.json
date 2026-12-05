@@ -854,30 +854,10 @@
       "formatParam": -1
     },
     {
-      "name": "SpawnRoomReward",
-      "params": [],
-      "variadic": false,
-      "returns": null,
-      "waits": false,
-      "property": false,
-      "objectMember": false,
-      "formatParam": -1
-    },
-    {
       "name": "AliveEnemyCount",
       "params": [],
       "variadic": false,
       "returns": "int",
-      "waits": false,
-      "property": false,
-      "objectMember": false,
-      "formatParam": -1
-    },
-    {
-      "name": "SpawnRoomBoss",
-      "params": [],
-      "variadic": false,
-      "returns": null,
       "waits": false,
       "property": false,
       "objectMember": false,

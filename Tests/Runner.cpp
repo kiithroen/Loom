@@ -2607,6 +2607,18 @@ static bool TestGameBossCryptGuardian(std::string& reason) {
         reason = "보스 처치 후 문 해제 또는 Victory 상태 전환이 실패했다";
         return false;
     }
+    // 보스 보상 하트 두 개는 서로 다른 자리에 놓인다(디버그 강제 클리어와 같은 보상 경로)
+    std::vector<const game::HeartPickup*> bossHearts;
+    for (const game::HeartPickup& h : world.HeartPickups()) {
+        if (h.roomIndex == world.CurrentRoomIndex()) {
+            bossHearts.push_back(&h);
+        }
+    }
+    if (bossHearts.size() != 2 ||
+        (bossHearts[0]->x == bossHearts[1]->x && bossHearts[0]->y == bossHearts[1]->y)) {
+        reason = "보스 보상 하트가 두 개가 아니거나 같은 자리에 겹쳤다";
+        return false;
+    }
     return true;
 }
 

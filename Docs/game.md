@@ -112,16 +112,15 @@ Loom과 `loom_runtime` + `game_framework` 위에서 만드는 고전 판타지 �
 | `SetSpikeState(state)` | 함수 | 가시 함정 상태(`SpikeState`)를 설정한다 |
 | `LockDoors()` / `UnlockDoors()` | 함수 | 현재 방 문을 잠그거나 해제한다 |
 | `SpawnRoomEnemies()` | 함수 | 현재 방 스폰 지점에 깊이(`depth`)·개수 기반 프리셋으로 적을 스폰하고 기사-궁수 `_ally` 를 연결한다 |
-| `SpawnRoomReward()` | 함수 | 보상 전투 방이면 유물 받침대 2개(택1), 일반 전투 방이면 노히트 확정/기본 50% 하트 픽업을 생성한다 |
-| `SpawnRoomBoss()` | 함수 | 현재 방 보스 스폰 지점에 `CryptGuardian` 을 스폰한다 |
 | `SetBossPhase(phase)` | 함수 | 보스의 현재 페이즈 표시를 갱신한다 |
 | `FireSpread(dir, count, spreadDeg, speed, damage)` | 함수 | 지정 방향 중심 부채꼴로 적 투사체 여러 발을 발사한다 |
-| `MarkFloorCleared()` | 함수 | 1층 클리어(`RunState::Victory`) 상태로 전환한다 |
+| `MarkFloorCleared()` | 함수 | 보스 층 클리어를 처리한다. 마지막 층이면 승리로, 아니면 계단을 열고 계단 양옆 하트 2개와 스킬·무기 받침대를 놓는다. 디버그 강제 클리어도 같은 경로를 쓴다 |
 | `AliveEnemyCount()` | 함수 | 현재 방에 살아 있는 적 수를 돌려준다 |
 | `Log(fmt, ...)` | 함수 | 하단 로그 줄에 포맷된 메시지를 남긴다 |
 | `RoomKind` | 호스트 `enum` | 방 종류(`Start`, `Combat`, `Treasure`, `Boss`) |
 | `SpawnEnemy(id, pos)` | 함수 | `Data/enemies.json` 정의 ID로 적을 스폰하고 핸들을 돌려준다. 벽 안 좌표면 가까운 빈 칸으로 옮긴다 |
 | `RoomKindCurrent()` / `RoomDepth()` / `IsRewardRoom()` | 함수 | 현재 방 종류·깊이·보상 방 여부를 조회한다 |
+| `PlayerAttackDamage()` | 함수 | 플레이어 기본 공격력을 돌려준다 |
 | `RoomSpawnCount()` / `RoomSpawnPos(i)` | 함수 | 현재 방 일반 적 스폰 지점 개수와 좌표를 조회한다 |
 | `RoomBossSpawnCount()` / `RoomBossSpawnPos(i)` | 함수 | 현재 방 보스 스폰 지점 개수와 좌표를 조회한다. 번호가 범위 밖이면 방 가운데 근처 좌표를 돌려준다 |
 | `SetPlayerStats(maxHp, hp, atk, speed)` | 함수 | 양수 인자에 한해 플레이어 기본 스탯을 설정한다 |

@@ -34,19 +34,8 @@ script BossRoom
             wait until AliveEnemyCount() == 0;
             wait 0.4s;
             UnlockDoors();
-            if (FloorNumber() >= MaxFloors())
-            {
-                TriggerVictory();
-            }
-            else
-            {
-                OpenFloorStairs();
-                vec2 center = RoomCenter();
-                SpawnHeart(center);
-                SpawnHeart(center);
-                SpawnSkillReward();
-                SpawnWeaponReward();
-            }
+            // 마지막 층이면 승리, 아니면 계단과 보상을 놓는다. 디버그 강제 클리어와 같은 호스트 경로다
+            MarkFloorCleared();
             go Cleared;
         }
     }

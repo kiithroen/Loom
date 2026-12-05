@@ -821,6 +821,7 @@ void World::SpawnRelicChoice(int count) {
     EmitSfx(SfxId::RelicPickup);
 }
 
+// 보스 층 클리어의 유일한 보상 경로다. BossRoom 스크립트(MarkFloorCleared)와 디버그 강제 클리어가 함께 쓴다
 void World::OnBossFloorCleared() {
     if (floorNumber_ >= kMaxFloors) {
         TriggerVictory();
@@ -832,6 +833,7 @@ void World::OnBossFloorCleared() {
     heartPickups_.push_back({currentRoomIndex_, static_cast<float>(stairs_.tx) + 1.0f + 0.5f,
                              static_cast<float>(stairs_.ty) + 1.5f, false});
     SpawnSkillReward();
+    SpawnWeaponReward();
 }
 
 void World::SetPlayerPosition(float x, float y) {
