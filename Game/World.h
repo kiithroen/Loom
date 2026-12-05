@@ -32,6 +32,7 @@ inline constexpr int kAttackLungeTicks = 4;
 inline constexpr float kAttackLungeSpeed = 6.5f;
 inline constexpr float kPlayerAttackHalfWidth = 0.9f;
 inline constexpr float kPlayerAttackForwardOffset = 0.45f;
+inline constexpr float kCornerNudgeMax = 0.3f;  // 코너 슬라이딩이 비켜 줄 수 있는 최대 걸림 깊이(타일)
 
 inline constexpr int kHurtFlashTicks = 8;
 inline constexpr int kGuardFlashTicks = 8;
@@ -619,6 +620,9 @@ private:
     // 이동을 반지름의 절반 이하 조각으로 나눠 조각마다 축별 충돌을 본다. 막힌 축은 벽 앞까지만 가고 다른 축은 계속 간다
     // (모서리를 지나 다시 열리면 남은 조각에서 다시 간다)
     void TryMove(float& x, float& y, float radius, float dx, float dy, bool blockDoors = false) const;
+    // 플레이어 이동·구르기. 거의 한 축으로 움직이다 벽·기둥 모서리에 kCornerNudgeMax 이하로 걸려 멈추면,
+    // 한쪽만 열린 수직 방향으로 같은 속도만큼 미끄러뜨린다. 대각 입력과 평평한 벽은 건드리지 않는다
+    void MovePlayer(float dx, float dy);
     // TryMove·적 넉백이 한 틱 이동을 나눌 조각 수. 1 이상, 상한이 있다
     static int MoveSubsteps(float dx, float dy, float radius);
     bool CollidesCircleWithMap(float cx, float cy, float radius, bool blockDoors = false) const;

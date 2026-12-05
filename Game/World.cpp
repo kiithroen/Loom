@@ -1639,8 +1639,7 @@ void World::StepPlayerPhysics(const Input& /*activeInput*/, float mx, float my, 
     if (playerAlive) {
         if (player_.IsRolling()) {
             float rollSpeed = player_.speed * (player_.IsRollInvuln() ? data_.combat.rollSpeedScale : data_.combat.rollRecoverySpeedScale);
-            TryMove(player_.x, player_.y, player_.radius, player_.roll.dirX * rollSpeed * kDt,
-                    player_.roll.dirY * rollSpeed * kDt);
+            MovePlayer(player_.roll.dirX * rollSpeed * kDt, player_.roll.dirY * rollSpeed * kDt);
             player_.roll.ticks--;
             if (player_.roll.ticks == 0) {
                 FinishPlayerRoll();
@@ -1670,7 +1669,7 @@ void World::StepPlayerPhysics(const Input& /*activeInput*/, float mx, float my, 
                 if (underPlayer == TileKind::Water && !player_.mods.waterImmune) {
                     moveSpeed *= 0.55f;
                 }
-                TryMove(player_.x, player_.y, player_.radius, mx * moveSpeed * kDt, my * moveSpeed * kDt);
+                MovePlayer(mx * moveSpeed * kDt, my * moveSpeed * kDt);
             }
         }
     } else if (player_.knockback.ticks > 0) {
@@ -1774,8 +1773,7 @@ void World::StepPlayerLegacy(const Input& activeInput, bool attackPressed, bool 
     if (playerAlive) {
         if (player_.IsRolling()) {
             float rollSpeed = player_.speed * (player_.IsRollInvuln() ? data_.combat.rollSpeedScale : data_.combat.rollRecoverySpeedScale);
-            TryMove(player_.x, player_.y, player_.radius, player_.roll.dirX * rollSpeed * kDt,
-                    player_.roll.dirY * rollSpeed * kDt);
+            MovePlayer(player_.roll.dirX * rollSpeed * kDt, player_.roll.dirY * rollSpeed * kDt);
             player_.roll.ticks--;
             if (player_.roll.ticks == 0) {
                 FinishPlayerRoll();
@@ -1805,7 +1803,7 @@ void World::StepPlayerLegacy(const Input& activeInput, bool attackPressed, bool 
                 if (underPlayer == TileKind::Water && !player_.mods.waterImmune) {
                     moveSpeed *= 0.55f;
                 }
-                TryMove(player_.x, player_.y, player_.radius, mx * moveSpeed * kDt, my * moveSpeed * kDt);
+                MovePlayer(mx * moveSpeed * kDt, my * moveSpeed * kDt);
             }
         }
     } else if (player_.knockback.ticks > 0) {

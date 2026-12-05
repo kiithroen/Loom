@@ -342,6 +342,63 @@ bool TestFeelChargeSpin(std::string& reason) {
     return true;
 }
 
+// 코너 슬라이딩: 기둥 모서리에 살짝 걸리면 열린 쪽으로 비켜 지나가고, 평평한 벽에는 옆으로 흐르지 않으며,
+// kCornerNudgeMax 보다 깊이 걸리면 비키지 않는다. 기본 시작 방의 (4,2) 기둥을 쓴다
+bool TestFeelCornerNudge(std::string& reason) {
+    game::World world;
+    std::string err;
+    if (!world.LoadScripts(std::filesystem::path(LOOM_GAME_DIR) / "Scripts", err)) {
+        reason = "스크립트 로드 실패: " + err;
+        return false;
+    }
+    world.NewRun(1);
+    world.SetGodMode(true);
+    if (!world.IsWall(4, 2) || world.IsWall(4, 1)) {
+        reason = "기본 시작 방 (4,2) 기둥 배치가 테스트 가정과 다르다";
+        return false;
+    }
+    const float r = world.PlayerState().radius;
+    const float pillarTop = 2.0f;
+    const int walkTicks = game::kTickRate;
+
+    // 기둥 위 모서리에 걸림 깊이가 한도보다 얕게 걸치도록 서서 동쪽으로 걷는다
+    const float shallowY = pillarTop - r + game::kCornerNudgeMax * 0.6f;
+    world.SetPlayerPosition(3.0f, shallowY);
+    for (int i = 0; i < walkTicks; ++i) {
+        world.Step({1.0f, 0.0f});
+    }
+    if (world.PlayerState().x < 5.0f + r) {
+        reason = "기둥 모서리에 살짝 걸렸는데 비켜 지나가지 못했다";
+        return false;
+    }
+
+    // 한도보다 깊게 걸치면 비키지 않고 기둥 앞에서 멈춘다
+    world.Reset();
+    world.SetGodMode(true);
+    const float deepY = pillarTop - r + game::kCornerNudgeMax + 0.15f;
+    world.SetPlayerPosition(3.0f, deepY);
+    for (int i = 0; i < walkTicks; ++i) {
+        world.Step({1.0f, 0.0f});
+    }
+    if (world.PlayerState().x > 4.0f || std::abs(world.PlayerState().y - deepY) > 1e-3f) {
+        reason = "한도보다 깊게 걸렸는데 기둥을 비켜 갔다";
+        return false;
+    }
+
+    // 문이 없는 줄의 동쪽 외벽에 부딪히면 옆으로 흐르지 않는다
+    world.Reset();
+    world.SetGodMode(true);
+    world.SetPlayerPosition(17.5f, 2.5f);
+    for (int i = 0; i < walkTicks; ++i) {
+        world.Step({1.0f, 0.0f});
+    }
+    if (std::abs(world.PlayerState().y - 2.5f) > 1e-3f) {
+        reason = "평평한 벽에 부딪혔는데 옆으로 미끄러졌다";
+        return false;
+    }
+    return true;
+}
+
 struct FeelTest {
     const char* name;
     bool (*fn)(std::string&);
@@ -351,6 +408,7 @@ const FeelTest kFeelTests[] = {
     {"Game/feel_effects", TestFeelEffects},
     {"Game/feel_sweep", TestFeelSweep},
     {"Game/feel_charge_spin", TestFeelChargeSpin},
+    {"Game/feel_corner_nudge", TestFeelCornerNudge},
 };
 
 }  // namespace

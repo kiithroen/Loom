@@ -274,6 +274,48 @@ void World::TryMove(float& x, float& y, float radius, float dx, float dy, bool b
     }
 }
 
+void World::MovePlayer(float dx, float dy) {
+    const float startX = player_.x;
+    const float startY = player_.y;
+    TryMove(player_.x, player_.y, player_.radius, dx, dy);
+
+    const bool horizontal = std::abs(dx) >= std::abs(dy);
+    const float primary = horizontal ? dx : dy;
+    const float secondary = horizontal ? dy : dx;
+    if (std::abs(primary) < 1e-6f || std::abs(secondary) > std::abs(primary) * 0.35f) {
+        return;
+    }
+    const float moved = horizontal ? player_.x - startX : player_.y - startY;
+    if (std::abs(moved) >= std::abs(primary) * 0.5f) {
+        return;
+    }
+    // 수직으로 조금씩 비켜 서 보며 주축으로 나아갈 수 있는 쪽을 찾는다. 양쪽이 같으면(기둥 한가운데) 비키지 않는다
+    constexpr float kProbeStep = 0.05f;
+    const float probe = primary > 0.0f ? kProbeStep : -kProbeStep;
+    auto freeAt = [&](float offset) {
+        const float ox = horizontal ? player_.x : player_.x + offset;
+        const float oy = horizontal ? player_.y + offset : player_.y;
+        const float ax = horizontal ? ox + probe : ox;
+        const float ay = horizontal ? oy : oy + probe;
+        return !CollidesCircleWithMap(ox, oy, player_.radius) && !CollidesCircleWithMap(ax, ay, player_.radius);
+    };
+    int side = 0;
+    for (float o = kProbeStep; o <= kCornerNudgeMax + 1e-4f && side == 0; o += kProbeStep) {
+        const bool neg = freeAt(-o);
+        const bool pos = freeAt(o);
+        if (neg != pos) {
+            side = neg ? -1 : 1;
+        } else if (neg) {
+            break;
+        }
+    }
+    if (side == 0) {
+        return;
+    }
+    const float slide = static_cast<float>(side) * std::abs(primary);
+    TryMove(player_.x, player_.y, player_.radius, horizontal ? 0.0f : slide, horizontal ? slide : 0.0f);
+}
+
 bool World::CollidesCircleWithMap(float cx, float cy, float radius, bool blockDoors) const {
     int minTx = static_cast<int>(std::floor(cx - radius));
     int maxTx = static_cast<int>(std::floor(cx + radius));
