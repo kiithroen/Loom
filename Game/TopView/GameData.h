@@ -102,6 +102,22 @@ struct ShopItemDef {
     int atlasCol = 0;
 };
 
+// Data/upgrades.json 의 체급 강화 1건. 보스 처치 보상 받침대에서 집는 순간 한 번 적용하고 런이 끝날 때까지 남는다.
+// heal 은 maxHp 를 올린 뒤 채우고, rollCooldownScale 은 구르기 쿨타임에 곱한다(1 이면 그대로). 아이콘은 아틀라스 8행 atlasCol 칸이다
+struct UpgradeDef {
+    std::string id;
+    std::string name;
+    int atlasCol = 0;
+    int attackDamage = 0;
+    int maxHp = 0;
+    int heal = 0;
+    int guardStamina = 0;
+    float rollCooldownScale = 1.0f;
+};
+
+// 체급 강화 효과를 화면 안내용 짧은 영어 문구로 만든다(예: "ATK +1, Max HP +2"). 효과가 없는 필드는 건너뛴다
+std::string DescribeUpgrade(const UpgradeDef& def);
+
 // 진열대 번호에 맞는 물건이 하나도 없으면 그 진열대는 유물을 relicPrice 에 판다
 struct ShopConfig {
     int relicPrice = 25;
@@ -180,6 +196,7 @@ struct GameData {
     std::vector<WeaponDef> weapons;
     CombatConfig combat;
     ShopConfig shop;
+    std::vector<UpgradeDef> upgrades;
 
     static GameData BuiltinDefaults();
 
@@ -191,6 +208,7 @@ struct GameData {
     const SkillDef* FindSkill(std::string_view id) const;
     const WeaponDef* FindWeapon(std::string_view id) const;
     const ShopItemDef* FindShopItem(std::string_view id) const;
+    const UpgradeDef* FindUpgrade(std::string_view id) const;
     std::vector<std::string> PickEncounter(std::string_view tier, size_t slotCount, uint64_t variantSeed) const;
     std::vector<std::string> PickEncounter(int floor, std::string_view tier, size_t slotCount,
                                            uint64_t variantSeed) const;

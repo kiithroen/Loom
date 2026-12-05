@@ -232,6 +232,35 @@ void SceneShop(Recorder& r) {
     r.Capture("wares (sold hidden)");
 }
 
+// 보스 처치 보상: 계단과 하트 2개, 스킬·무기·체급 받침대 묶음, 체급 받침대 안내, 체급을 집은 뒤 나머지가 사라진 모습
+void SceneBossReward(Recorder& r) {
+    game::World& w = r.World();
+    w.SetGodMode(true);
+    r.Step({});
+    w.TeleportToRoom(w.Floor().bossRoom);
+    w.ForceClearRoom();
+    if (w.UpgradePedestals().empty()) {
+        return;
+    }
+    const game::UpgradePedestal up = w.UpgradePedestals().front();
+    w.SetPlayerPosition(static_cast<float>(up.tx) + 0.5f, static_cast<float>(up.ty) + 2.5f);
+    r.Step({});
+    r.Capture("boss reward");
+    w.SetPlayerPosition(static_cast<float>(up.tx) + 0.5f, static_cast<float>(up.ty) + 1.2f);
+    r.Step({});
+    r.Capture("upgrade prompt");
+    if (!w.SkillPedestals().empty()) {
+        const game::SkillPedestal& sp = w.SkillPedestals().front();
+        w.SetPlayerPosition(static_cast<float>(sp.tx) + 0.5f, static_cast<float>(sp.ty) + 1.2f);
+        r.Step({});
+        r.Capture("skill prompt");
+    }
+    w.SetPlayerPosition(static_cast<float>(up.tx) + 0.5f, static_cast<float>(up.ty) + 1.2f);
+    r.Step(Attack(false));
+    r.Step({}, 4);
+    r.Capture("after upgrade");
+}
+
 struct Scene {
     const char* name;
     void (*run)(Recorder&);
@@ -243,6 +272,7 @@ const Scene kScenes[] = {
     {"parry", SceneParry},
     {"telegraph", SceneTelegraph},
     {"shop", SceneShop},
+    {"bossreward", SceneBossReward},
 };
 
 }  // namespace

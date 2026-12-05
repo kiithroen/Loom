@@ -8,6 +8,29 @@
 namespace game {
 using namespace detail;
 
+namespace {
+
+// roomIndex 방에서 아직 집지 않았고 hasItem 이 참인 받침대 가운데 (px, py) 에서 kRelicPickupRange 안의 가장 가까운 것.
+// 거리가 같으면 목록 앞의 것이다
+template <typename Pedestal, typename HasItem>
+const Pedestal* NearestPedestal(const std::vector<Pedestal>& list, int roomIndex, float px, float py, HasItem hasItem) {
+    const Pedestal* best = nullptr;
+    float bestDist = kRelicPickupRange;
+    for (const Pedestal& p : list) {
+        if (p.roomIndex != roomIndex || p.taken || !hasItem(p)) {
+            continue;
+        }
+        const float d = Distance(px, py, static_cast<float>(p.tx) + 0.5f, static_cast<float>(p.ty) + 0.5f);
+        if (d <= bestDist) {
+            bestDist = d;
+            best = &p;
+        }
+    }
+    return best;
+}
+
+}  // namespace
+
 // 장착한 유물 스크립트 인스턴스 전체에 같은 이벤트를 슬롯 순서대로 보낸다
 void World::NotifyRelics(std::string_view eventName, std::span<const loom::Value> args) {
     auto* sched = runtime_.Scheduler();
@@ -180,19 +203,8 @@ const RelicPedestal* World::PedestalAt(int roomIndex, int tx, int ty) const {
 }
 
 const RelicPedestal* World::NearbyPedestal() const {
-    const RelicPedestal* best = nullptr;
-    float bestDist = kRelicPickupRange;
-    for (const RelicPedestal& p : pedestals_) {
-        if (p.roomIndex != currentRoomIndex_ || p.taken || p.relicId.empty()) {
-            continue;
-        }
-        float d = Distance(player_.x, player_.y, static_cast<float>(p.tx) + 0.5f, static_cast<float>(p.ty) + 0.5f);
-        if (d <= bestDist) {
-            bestDist = d;
-            best = &p;
-        }
-    }
-    return best;
+    return NearestPedestal(pedestals_, currentRoomIndex_, player_.x, player_.y,
+                           [](const RelicPedestal& p) { return !p.relicId.empty(); });
 }
 
 bool World::TryPickupNearbyRelic() {
@@ -236,19 +248,8 @@ void World::PopulateStartWeapons() {
 }
 
 const WeaponPedestal* World::NearbyWeaponPedestal() const {
-    const WeaponPedestal* best = nullptr;
-    float bestDist = kRelicPickupRange;
-    for (const WeaponPedestal& p : weaponPedestals_) {
-        if (p.roomIndex != currentRoomIndex_ || p.taken || p.weaponId.empty()) {
-            continue;
-        }
-        float d = Distance(player_.x, player_.y, static_cast<float>(p.tx) + 0.5f, static_cast<float>(p.ty) + 0.5f);
-        if (d <= bestDist) {
-            bestDist = d;
-            best = &p;
-        }
-    }
-    return best;
+    return NearestPedestal(weaponPedestals_, currentRoomIndex_, player_.x, player_.y,
+                           [](const WeaponPedestal& p) { return !p.weaponId.empty(); });
 }
 
 bool World::TryPickupNearbyWeapon() {
@@ -256,23 +257,19 @@ bool World::TryPickupNearbyWeapon() {
     if (!nearby) {
         return false;
     }
-    std::string nextWeapon = nearby->weaponId;
     std::string prevWeapon = player_.equippedWeaponId;
-    if (!EquipWeapon(nextWeapon)) {
+    if (!EquipWeapon(nearby->weaponId)) {
         return false;
     }
-    for (WeaponPedestal& p : weaponPedestals_) {
-        if (p.roomIndex == currentRoomIndex_ && p.tx == nearby->tx && p.ty == nearby->ty) {
-            p.weaponId = prevWeapon;
-            break;
-        }
-    }
+    WeaponPedestal& picked = weaponPedestals_[static_cast<size_t>(nearby - weaponPedestals_.data())];
+    picked.weaponId = prevWeapon;
+    ResolveChoiceGroup(picked.choiceGroup, &picked);
     player_.attack.cooldownTicks = 12;
     EmitSfx(SfxId::RelicPickup);
     return true;
 }
 
-void World::SpawnWeaponReward() {
+void World::SpawnWeaponReward(int choiceGroup) {
     const DungeonRoom& room = CurrentRoom();
     std::vector<std::string> candidates;
     for (const WeaponDef& w : data_.weapons) {
@@ -293,45 +290,28 @@ void World::SpawnWeaponReward() {
         pedTx = std::clamp(baseTx + 1, 2, room.width - 3);
         pedTy = std::clamp(baseTy + 1, 2, room.height - 3);
     }
-    weaponPedestals_.push_back({currentRoomIndex_, pedTx, pedTy, candidates[idx], false});
+    weaponPedestals_.push_back({currentRoomIndex_, pedTx, pedTy, candidates[idx], false, choiceGroup});
 }
 
 const SkillPedestal* World::NearbySkillPedestal() const {
-    const SkillPedestal* best = nullptr;
-    float bestDist = kRelicPickupRange;
-    for (const SkillPedestal& p : skillPedestals_) {
-        if (p.roomIndex != currentRoomIndex_ || p.taken || p.skillId.empty()) {
-            continue;
-        }
-        float d = Distance(player_.x, player_.y, static_cast<float>(p.tx) + 0.5f, static_cast<float>(p.ty) + 0.5f);
-        if (d <= bestDist) {
-            bestDist = d;
-            best = &p;
-        }
-    }
-    return best;
+    return NearestPedestal(skillPedestals_, currentRoomIndex_, player_.x, player_.y,
+                           [](const SkillPedestal& p) { return !p.skillId.empty(); });
 }
 
 bool World::TryPickupNearbySkill() {
     const SkillPedestal* nearby = NearbySkillPedestal();
-    if (!nearby) {
+    if (!nearby || !EquipSkill(nearby->skillId)) {
         return false;
     }
-    std::string chosen = nearby->skillId;
-    if (!EquipSkill(chosen)) {
-        return false;
-    }
-    for (SkillPedestal& p : skillPedestals_) {
-        if (p.roomIndex == currentRoomIndex_ && p.tx == nearby->tx && p.ty == nearby->ty) {
-            p.taken = true;
-        }
-    }
+    SkillPedestal& picked = skillPedestals_[static_cast<size_t>(nearby - skillPedestals_.data())];
+    picked.taken = true;
+    ResolveChoiceGroup(picked.choiceGroup);
     player_.attack.cooldownTicks = 12;
     EmitSfx(SfxId::RelicPickup);
     return true;
 }
 
-void World::SpawnSkillReward() {
+void World::SpawnSkillReward(int choiceGroup) {
     const DungeonRoom& room = CurrentRoom();
     std::vector<std::string> candidates;
     for (const SkillDef& s : data_.skills) {
@@ -352,7 +332,89 @@ void World::SpawnSkillReward() {
         pedTx = baseTx;
         pedTy = std::clamp(baseTy + 1, 2, room.height - 3);
     }
-    skillPedestals_.push_back({currentRoomIndex_, pedTx, pedTy, candidates[idx], false});
+    skillPedestals_.push_back({currentRoomIndex_, pedTx, pedTy, candidates[idx], false, choiceGroup});
+}
+
+const UpgradePedestal* World::NearbyUpgradePedestal() const {
+    return NearestPedestal(upgradePedestals_, currentRoomIndex_, player_.x, player_.y,
+                           [](const UpgradePedestal& p) { return !p.upgradeId.empty(); });
+}
+
+bool World::ApplyUpgrade(std::string_view upgradeId) {
+    const UpgradeDef* def = data_.FindUpgrade(upgradeId);
+    if (!def) {
+        return false;
+    }
+    player_.damage += def->attackDamage;
+    player_.maxHp += def->maxHp;
+    player_.hp = std::min(player_.maxHp, player_.hp + def->heal);
+    player_.guard.maxStamina += def->guardStamina;
+    player_.guard.stamina += def->guardStamina;
+    player_.rollCooldownScale *= def->rollCooldownScale;
+    PushLog("Upgrade: " + def->name);
+    return true;
+}
+
+bool World::TryPickupNearbyUpgrade() {
+    const UpgradePedestal* nearby = NearbyUpgradePedestal();
+    if (!nearby || !ApplyUpgrade(nearby->upgradeId)) {
+        return false;
+    }
+    UpgradePedestal& picked = upgradePedestals_[static_cast<size_t>(nearby - upgradePedestals_.data())];
+    picked.taken = true;
+    ResolveChoiceGroup(picked.choiceGroup);
+    player_.attack.cooldownTicks = 12;
+    EmitSfx(SfxId::RelicPickup);
+    return true;
+}
+
+// 체급 종류는 시드와 층으로 하나 고른다. 계단 바로 아래 두 칸(막혔으면 위 두 칸, 그다음 아래 한 칸)에 놓는다
+void World::SpawnUpgradeReward(int choiceGroup) {
+    if (data_.upgrades.empty()) {
+        return;
+    }
+    const DungeonRoom& room = CurrentRoom();
+    const size_t idx = static_cast<size_t>((seed_ + static_cast<uint64_t>(floorNumber_) * 5ULL) % data_.upgrades.size());
+    const int baseTx = stairs_.active ? stairs_.tx : (room.width / 2);
+    const int baseTy = stairs_.active ? stairs_.ty : (room.height / 2 - 1);
+    int pedTy = std::clamp(baseTy + 2, 2, room.height - 3);
+    for (int dy : {2, -2, 1}) {
+        const int ty = baseTy + dy;
+        if (ty < 2 || ty > room.height - 3) {
+            continue;
+        }
+        const TileKind t = room.TileAt(baseTx, ty);
+        if (t == TileKind::Floor || t == TileKind::Water) {
+            pedTy = ty;
+            break;
+        }
+    }
+    upgradePedestals_.push_back({currentRoomIndex_, baseTx, pedTy, data_.upgrades[idx].id, false, choiceGroup});
+}
+
+void World::ResolveChoiceGroup(int group, const WeaponPedestal* keep) {
+    if (group < 0) {
+        return;
+    }
+    for (SkillPedestal& p : skillPedestals_) {
+        if (p.choiceGroup == group) {
+            p.taken = true;
+        }
+    }
+    for (WeaponPedestal& p : weaponPedestals_) {
+        if (p.choiceGroup == group && &p != keep) {
+            p.taken = true;
+        }
+    }
+    for (UpgradePedestal& p : upgradePedestals_) {
+        if (p.choiceGroup == group) {
+            p.taken = true;
+        }
+    }
+}
+
+bool World::TryPickupNearbyReward() {
+    return TryPickupNearbyRelic() || TryPickupNearbySkill() || TryPickupNearbyWeapon() || TryPickupNearbyUpgrade();
 }
 
 void World::SpawnRelicChoice(int count) {

@@ -760,6 +760,67 @@ bool ParseShopJson(std::string_view json, ShopConfig& out, std::string& error) {
     return true;
 }
 
+// upgrades.json: [ { id, name, atlasCol, attackDamage, maxHp, heal, guardStamina, rollCooldownScale }, ... ]
+bool ParseUpgradesJson(std::string_view json, std::vector<UpgradeDef>& out, std::string& error) {
+    JsonParser p(json);
+    if (!p.Consume('[', error)) return false;
+    std::vector<UpgradeDef> parsed;
+    std::unordered_set<std::string> seenIds;
+    auto next = [&]() {
+        if (p.Peek() == ',') {
+            std::string dummy;
+            p.Consume(',', dummy);
+            return true;
+        }
+        return false;
+    };
+    if (p.Peek() != ']') {
+        do {
+            if (!p.Consume('{', error)) return false;
+            UpgradeDef def;
+            if (p.Peek() != '}') {
+                do {
+                    std::string key;
+                    if (!p.ParseString(key, error) || !p.Consume(':', error)) return false;
+                    bool ok = true;
+                    if (key == "id") ok = p.ParseString(def.id, error);
+                    else if (key == "name") ok = p.ParseString(def.name, error);
+                    else if (key == "atlasCol") ok = p.ParseInt(def.atlasCol, error);
+                    else if (key == "attackDamage") ok = p.ParseInt(def.attackDamage, error);
+                    else if (key == "maxHp") ok = p.ParseInt(def.maxHp, error);
+                    else if (key == "heal") ok = p.ParseInt(def.heal, error);
+                    else if (key == "guardStamina") ok = p.ParseInt(def.guardStamina, error);
+                    else if (key == "rollCooldownScale") ok = p.ParseFloat(def.rollCooldownScale, error);
+                    else ok = p.SkipValue(error);
+                    if (!ok) return false;
+                } while (next());
+            }
+            if (!p.Consume('}', error)) return false;
+            if (def.id.empty() || def.name.empty()) {
+                error = "upgrades.json: id 와 name 은 필수다";
+                return false;
+            }
+            if (def.rollCooldownScale <= 0.0f || def.attackDamage < 0 || def.maxHp < 0 || def.heal < 0 ||
+                def.guardStamina < 0) {
+                error = "upgrades.json: 효과는 0 이상, rollCooldownScale 은 양수여야 한다 (" + def.id + ")";
+                return false;
+            }
+            if (!seenIds.insert(def.id).second) {
+                error = "upgrades.json: 중복된 강화 id: " + def.id;
+                return false;
+            }
+            parsed.push_back(std::move(def));
+        } while (next());
+    }
+    if (!p.Consume(']', error)) return false;
+    if (!p.AtEnd()) {
+        error = "upgrades.json: 배열 뒤에 불필요한 문자가 있다";
+        return false;
+    }
+    out = std::move(parsed);
+    return true;
+}
+
 bool ParseCombatJson(std::string_view json, CombatConfig& out, std::string& error) {
     JsonParser p(json);
     if (!p.Consume('{', error)) return false;
@@ -1072,6 +1133,10 @@ bool GameData::LoadUnits(std::span<const GameDataUnit> units, std::string& error
             if (!ParseShopJson(u.content, shop, error)) {
                 return false;
             }
+        } else if (u.name == "upgrades.json") {
+            if (!ParseUpgradesJson(u.content, upgrades, error)) {
+                return false;
+            }
         }
     }
     return true;
@@ -1084,6 +1149,32 @@ const ShopItemDef* GameData::FindShopItem(std::string_view id) const {
         }
     }
     return nullptr;
+}
+
+const UpgradeDef* GameData::FindUpgrade(std::string_view id) const {
+    for (const UpgradeDef& u : upgrades) {
+        if (u.id == id) {
+            return &u;
+        }
+    }
+    return nullptr;
+}
+
+std::string DescribeUpgrade(const UpgradeDef& def) {
+    std::string out;
+    auto add = [&](std::string part) {
+        if (!out.empty()) {
+            out += ", ";
+        }
+        out += part;
+    };
+    if (def.attackDamage > 0) add("ATK +" + std::to_string(def.attackDamage));
+    if (def.maxHp > 0) add("Max HP +" + std::to_string(def.maxHp));
+    if (def.heal > 0) add("Heal " + std::to_string(def.heal));
+    if (def.guardStamina > 0) add("Guard +" + std::to_string(def.guardStamina));
+    const int rollPercent = static_cast<int>(std::lround((1.0f - def.rollCooldownScale) * 100.0f));
+    if (rollPercent != 0) add("Roll CD " + std::string(rollPercent > 0 ? "-" : "+") + std::to_string(std::abs(rollPercent)) + "%");
+    return out;
 }
 
 const EnemyDef* GameData::FindEnemy(std::string_view id) const {

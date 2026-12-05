@@ -136,6 +136,20 @@ void DebugUi::DrawGearTab(World& world) {
         ImGui::EndCombo();
     }
 
+    if (!data.upgrades.empty()) {
+        ImGui::Separator();
+        ImGui::Text("Upgrades (ATK %d  MaxHP %d  Guard %d  Roll CD x%.2f)", p.damage, p.maxHp, p.guard.maxStamina,
+                    p.rollCooldownScale);
+        for (size_t i = 0; i < data.upgrades.size(); ++i) {
+            if (i > 0) {
+                ImGui::SameLine();
+            }
+            if (ImGui::Button(data.upgrades[i].id.c_str())) {
+                world.ApplyUpgrade(data.upgrades[i].id);
+            }
+        }
+    }
+
     ImGui::Separator();
     ImGui::Text("Relics (%d / %zu)", world.RelicCount(), kMaxRelicSlots);
     ImGui::SameLine();

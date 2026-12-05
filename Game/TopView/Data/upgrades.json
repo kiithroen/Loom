@@ -1,0 +1,5 @@
+[
+  { "id": "Might", "name": "Might", "atlasCol": 8, "attackDamage": 1 },
+  { "id": "Vitality", "name": "Vitality", "atlasCol": 9, "maxHp": 2, "heal": 2 },
+  { "id": "Stalwart", "name": "Stalwart", "atlasCol": 10, "guardStamina": 1, "rollCooldownScale": 0.75 }
+]

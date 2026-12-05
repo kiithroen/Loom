@@ -279,7 +279,7 @@ void World::StepPlayerLegacy(const Input& activeInput, bool attackPressed, bool 
     }
 
     if (startedAttackThisTick) {
-        if (!TryPickupNearbyRelic() && !TryPickupNearbySkill() && !TryPickupNearbyWeapon() && !TryUseStairs()) {
+        if (!TryPickupNearbyReward() && !TryUseStairs()) {
             PerformPlayerAttack();
         }
     }
@@ -287,7 +287,7 @@ void World::StepPlayerLegacy(const Input& activeInput, bool attackPressed, bool 
 
 void World::FinishPlayerRoll() {
     player_.roll.ticks = 0;
-    const float rollScale = std::max(0.3f, 1.0f + player_.mods.rollCooldownScale);
+    const float rollScale = std::max(0.3f, (1.0f + player_.mods.rollCooldownScale) * player_.rollCooldownScale);
     player_.roll.cooldownTicks =
         std::max(1, static_cast<int>(std::lround(static_cast<float>(data_.combat.rollCooldownTicks) * rollScale)));
 }

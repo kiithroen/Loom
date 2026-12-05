@@ -1320,6 +1320,8 @@ bool RunGameDataParsingTest(std::string& reason) {
         {"combat.json", "{\"player\":{\"maxHp\":99999999999}}", "JSON 정수가 int 범위"},
         {"combat.json", "{\"player\":{\"speed\":1e}}", "JSON 지수 뒤"},
         {"weapons.json", "[{\"id\":\"\",\"name\":\"x\",\"script\":\"y\"}]", "weapons.json:"},
+        {"upgrades.json", "[{\"id\":\"X\",\"name\":\"x\",\"rollCooldownScale\":0}]", "upgrades.json:"},
+        {"upgrades.json", "[{\"id\":\"X\",\"name\":\"x\"},{\"id\":\"X\",\"name\":\"y\"}]", "upgrades.json:"},
     };
     for (const BadCase& c : bad) {
         std::array<game::GameDataUnit, 1> units = {{{c.name, c.content}}};
@@ -1332,11 +1334,170 @@ bool RunGameDataParsingTest(std::string& reason) {
     return true;
 }
 
+
+// 보스를 잡으면 스킬·무기·체급 받침대가 한 묶음으로 나오고, 하나를 집으면 나머지가 사라진다.
+// 체급 효과와 구르기 쿨타임 배율은 Data/upgrades.json 을 읽어 기대를 계산한다
+bool RunGameBossRewardChoiceTest(std::string& reason) {
+    const fs::path gameDir(LOOM_TOPVIEW_DIR);
+    auto load = [&](game::World& world) {
+        std::string err;
+        if (!world.LoadRooms(gameDir / "Rooms", err) || !world.LoadData(gameDir / "Data", err) ||
+            !world.LoadScripts(gameDir / "Scripts", err)) {
+            reason = "게임 리소스 로드 실패: " + err;
+            return false;
+        }
+        return true;
+    };
+    // 시작 방 무기 거치대는 묶음이 아니므로 보스 방의 무기 받침대만 찾는다
+    auto bossWeapon = [](const game::World& world) -> const game::WeaponPedestal* {
+        const game::WeaponPedestal* found = nullptr;
+        for (const game::WeaponPedestal& p : world.WeaponPedestals()) {
+            if (p.roomIndex == world.Floor().bossRoom) {
+                if (found) {
+                    return nullptr;
+                }
+                found = &p;
+            }
+        }
+        return found;
+    };
+    // 1층 보스 방에 들어가 강제 클리어한다(BossRoom 스크립트의 MarkFloorCleared 와 같은 보상 경로)
+    auto clearBoss = [&](game::World& world, uint64_t seed) {
+        world.NewRun(seed);
+        if (world.Floor().bossRoom < 0 || !world.TeleportToRoom(world.Floor().bossRoom)) {
+            reason = "보스 방 이동 실패";
+            return false;
+        }
+        world.ForceClearRoom();
+        if (world.SkillPedestals().size() != 1 || !bossWeapon(world) || world.UpgradePedestals().size() != 1) {
+            reason = std::format("보스 보상 받침대 수가 다르다: 스킬 {} 무기 {} 체급 {}", world.SkillPedestals().size(),
+                                 world.WeaponPedestals().size(), world.UpgradePedestals().size());
+            return false;
+        }
+        const int group = world.SkillPedestals()[0].choiceGroup;
+        if (group < 0 || bossWeapon(world)->choiceGroup != group || world.UpgradePedestals()[0].choiceGroup != group) {
+            reason = "보스 보상 받침대가 한 묶음이 아니다";
+            return false;
+        }
+        return true;
+    };
+    auto pressAAt = [](game::World& world, int tx, int ty) {
+        while (world.PlayerState().attack.cooldownTicks > 0 || world.HitstopTicks() > 0) {
+            world.Step({});
+        }
+        world.SetPlayerPosition(static_cast<float>(tx) + 0.5f, static_cast<float>(ty) + 0.5f);
+        world.Step({0.0f, 0.0f, true});
+    };
+
+    // 1. 체급 받침대를 집으면 효과가 붙고 스킬·무기 받침대가 사라진다
+    game::World world;
+    if (!load(world) || !clearBoss(world, 7)) {
+        return false;
+    }
+    const game::UpgradePedestal up = world.UpgradePedestals()[0];
+    const game::UpgradeDef* def = world.Data().FindUpgrade(up.upgradeId);
+    if (!def) {
+        reason = "체급 받침대의 강화가 upgrades.json 에 없다: " + up.upgradeId;
+        return false;
+    }
+    world.SetPlayerHp(1);
+    const game::Player before = world.PlayerState();
+    const std::string skillBefore = before.equippedSkillId;
+    const std::string weaponBefore = before.equippedWeaponId;
+    pressAAt(world, up.tx, up.ty);
+    const game::Player& after = world.PlayerState();
+    const int expectMaxHp = before.maxHp + def->maxHp;
+    if (after.damage != before.damage + def->attackDamage || after.maxHp != expectMaxHp ||
+        after.hp != std::min(expectMaxHp, before.hp + def->heal) ||
+        after.guard.maxStamina != before.guard.maxStamina + def->guardStamina ||
+        std::abs(after.rollCooldownScale - before.rollCooldownScale * def->rollCooldownScale) > 1e-5f) {
+        reason = "체급 받침대 효과가 upgrades.json 과 다르다: " + def->id;
+        return false;
+    }
+    if (!world.UpgradePedestals()[0].taken || !world.SkillPedestals()[0].taken || !bossWeapon(world)->taken) {
+        reason = "체급을 집은 뒤 묶음의 다른 받침대가 남았다";
+        return false;
+    }
+    if (after.equippedSkillId != skillBefore || after.equippedWeaponId != weaponBefore) {
+        reason = "체급을 집었는데 스킬·무기가 바뀌었다";
+        return false;
+    }
+
+    // 2. 무기 받침대를 집으면 스킬·체급 받침대가 사라지고, 무기 받침대는 내려놓은 무기로 남아 다시 바꿀 수 있다
+    game::World weaponWorld;
+    if (!load(weaponWorld) || !clearBoss(weaponWorld, 7)) {
+        return false;
+    }
+    const game::WeaponPedestal wp = *bossWeapon(weaponWorld);
+    const std::string startWeapon = weaponWorld.PlayerState().equippedWeaponId;
+    const int damageBefore = weaponWorld.PlayerState().damage;
+    pressAAt(weaponWorld, wp.tx, wp.ty);
+    if (weaponWorld.PlayerState().equippedWeaponId != wp.weaponId || bossWeapon(weaponWorld)->taken ||
+        bossWeapon(weaponWorld)->weaponId != startWeapon) {
+        reason = "보스 무기 받침대 맞교환 실패";
+        return false;
+    }
+    if (!weaponWorld.SkillPedestals()[0].taken || !weaponWorld.UpgradePedestals()[0].taken ||
+        weaponWorld.PlayerState().damage != damageBefore) {
+        reason = "무기를 집은 뒤 스킬·체급 받침대가 남았다";
+        return false;
+    }
+    pressAAt(weaponWorld, wp.tx, wp.ty);
+    if (weaponWorld.PlayerState().equippedWeaponId != startWeapon) {
+        reason = "보스 무기 받침대에서 원래 무기로 되돌리지 못했다";
+        return false;
+    }
+
+    // 3. 체급의 구르기 쿨타임 배율은 유물을 바꿔도 남고, 구르기 쿨타임에 곱해진다
+    const game::UpgradeDef* rollDef = nullptr;
+    for (const game::UpgradeDef& u : world.Data().upgrades) {
+        if (u.rollCooldownScale != 1.0f) {
+            rollDef = &u;
+            break;
+        }
+    }
+    if (rollDef) {
+        auto maxRollCooldown = [](game::World& w) {
+            game::Input rollInput{};
+            rollInput.moveX = 1.0f;
+            rollInput.roll = true;
+            w.SetPlayerPosition(10.0f, 5.5f);
+            w.Step(rollInput);
+            int maxCd = 0;
+            for (int t = 0; t < 120; ++t) {
+                w.Step({});
+                maxCd = std::max(maxCd, w.PlayerState().roll.cooldownTicks);
+            }
+            return maxCd;
+        };
+        game::World rollWorld;
+        if (!load(rollWorld)) {
+            return false;
+        }
+        rollWorld.NewRun(3);
+        rollWorld.ApplyUpgrade(rollDef->id);
+        if (!rollWorld.Data().relics.empty()) {
+            const std::string relicId = rollWorld.Data().relics.front().id;
+            rollWorld.GrantRelic(relicId);
+            rollWorld.RemoveRelic(relicId);
+        }
+        const int expected = static_cast<int>(
+            std::lround(static_cast<float>(rollWorld.Combat().rollCooldownTicks) * rollDef->rollCooldownScale));
+        const int observed = maxRollCooldown(rollWorld);
+        if (observed < expected - 1 || observed > expected) {
+            reason = std::format("체급 구르기 쿨타임이 다르다: 기대 {} 실제 {}", expected, observed);
+            return false;
+        }
+    }
+    return true;
+}
+
 }  // namespace
 
 void RunGameProgressTests(int& passed, int& failed) {
     RunTest("Game/treasure_relics", TestGameTreasureRelics, passed, failed);
     RunTest("Game/boss_crypt_guardian", TestGameBossCryptGuardian, passed, failed);
+    RunTest("Game/boss_reward_choice", RunGameBossRewardChoiceTest, passed, failed);
     RunTest("Game/audio_events", TestGameAudioEvents, passed, failed);
     RunTest("Game/combat_rewards_and_relics", TestGameCombatRewardsAndRelics, passed, failed);
     RunTest("Game/data_driven", TestGameDataDriven, passed, failed);

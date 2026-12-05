@@ -36,6 +36,15 @@ Color RelicColor(std::string_view colorName) {
     return game::palette::kGold;
 }
 
+// 상호작용 안내 한 줄. centerX 에 가운데 맞추되 화면 좌우와 HUD 에 잘리지 않게 붙이고 반투명 바탕을 깐다
+void DrawInteractPrompt(const char* text, int centerX, int y, int screenWidth, Color color) {
+    const int tw = MeasureText(text, 10);
+    const int tx = std::clamp(centerX - tw / 2, 4, screenWidth - tw - 4);
+    const int ty = std::max(kHudHeight + 2, y);
+    DrawRectangle(tx - 2, ty - 1, tw + 4, 11, Color{14, 15, 23, 220});
+    DrawText(text, tx, ty, 10, color);
+}
+
 // 적 상태 이름과 타이머에 따라 몸 색을 정한다. 피격·공격 번쩍임, 기절, 공격 준비, 경직 순으로 우선하고 그 뒤에 종류별 기본색이다
 Color EnemyColor(const game::Enemy& enemy, std::string_view state) {
     if (enemy.dead) return DARKGRAY;
@@ -305,6 +314,17 @@ void DrawRoom(const game::SpriteAtlas& atlas, const game::DungeonRoom& room, con
             DrawRectangle(spx + 3, spy - 4 + bobOffset, 10, 10, game::palette::kAbyss);
             DrawRectangleLines(spx + 3, spy - 4 + bobOffset, 10, 10, game::palette::kGold);
             DrawText("S", spx + 6, spy - 3 + bobOffset, 10, game::palette::kGold);
+        }
+        for (const game::UpgradePedestal& up : world->UpgradePedestals()) {
+            if (up.roomIndex != room.index || up.taken) {
+                continue;
+            }
+            const int upx = originX + up.tx * kTileSize;
+            const int upy = originY + up.ty * kTileSize;
+            atlas.DrawCell(14, 0, upx, upy);
+            const game::UpgradeDef* udef = world->Data().FindUpgrade(up.upgradeId);
+            Rectangle dst = {static_cast<float>(upx + 3), static_cast<float>(upy - 3 + bobOffset), 10.0f, 10.0f};
+            atlas.DrawCellScaled(udef ? udef->atlasCol : 0, 8, dst);
         }
     }
     for (const game::TileCoord& p : room.pedestals) {
@@ -1211,6 +1231,7 @@ void RenderWorld(const SpriteAtlas& atlas, const World& world, int width, int he
                 DrawRectangleLines(rx, ry, rw, rh, game::palette::kGold);
             }
 
+            auto tileCenterX = [&](int tx) { return originX + tx * kTileSize + kTileSize / 2; };
             if (world.Dialogue().active) {
                 // 대화 중에는 상호작용 안내를 띄우지 않는다
             } else if (const game::RelicPedestal* nearby = world.NearbyPedestal()) {
@@ -1218,53 +1239,40 @@ void RenderWorld(const SpriteAtlas& atlas, const World& world, int width, int he
                 std::string_view rname = rdef ? std::string_view(rdef->name) : std::string_view(nearby->relicId);
                 Color rcol = rdef ? RelicColor(rdef->color) : game::palette::kGold;
                 const char* prompt = TextFormat("A: %.*s", static_cast<int>(rname.size()), rname.data());
-                int tw = MeasureText(prompt, 10);
-                int tx = std::clamp(originX + nearby->tx * kTileSize + kTileSize / 2 - tw / 2, 4, width - tw - 4);
-                int ty = std::max(kHudHeight + 2, originY + nearby->ty * kTileSize - 12);
-                DrawRectangle(tx - 2, ty - 1, tw + 4, 11, Color{14, 15, 23, 220});
-                DrawText(prompt, tx, ty, 10, rcol);
+                DrawInteractPrompt(prompt, tileCenterX(nearby->tx), originY + nearby->ty * kTileSize - 12, width, rcol);
             } else if (const game::SkillPedestal* nearbySkill = world.NearbySkillPedestal()) {
                 const game::SkillDef* sdef = world.Data().FindSkill(nearbySkill->skillId);
                 std::string_view sname =
                     sdef ? std::string_view(sdef->name) : std::string_view(nearbySkill->skillId);
                 const char* prompt = TextFormat("A: Skill %.*s", static_cast<int>(sname.size()), sname.data());
-                int tw = MeasureText(prompt, 10);
-                int tx = std::clamp(originX + nearbySkill->tx * kTileSize + kTileSize / 2 - tw / 2, 4, width - tw - 4);
-                int ty = std::max(kHudHeight + 2, originY + nearbySkill->ty * kTileSize - 12);
-                DrawRectangle(tx - 2, ty - 1, tw + 4, 11, Color{14, 15, 23, 220});
-                DrawText(prompt, tx, ty, 10, game::palette::kCyanMagic);
+                DrawInteractPrompt(prompt, tileCenterX(nearbySkill->tx), originY + nearbySkill->ty * kTileSize - 12, width,
+                                   game::palette::kCyanMagic);
             } else if (const game::WeaponPedestal* nearbyWeapon = world.NearbyWeaponPedestal()) {
                 const game::WeaponDef* wdef = world.Data().FindWeapon(nearbyWeapon->weaponId);
                 std::string_view wname =
                     wdef ? std::string_view(wdef->name) : std::string_view(nearbyWeapon->weaponId);
                 const char* prompt = TextFormat("A: Weapon %.*s", static_cast<int>(wname.size()), wname.data());
-                int tw = MeasureText(prompt, 10);
-                int tx = std::clamp(originX + nearbyWeapon->tx * kTileSize + kTileSize / 2 - tw / 2, 4, width - tw - 4);
-                int ty = std::max(kHudHeight + 2, originY + nearbyWeapon->ty * kTileSize - 12);
-                DrawRectangle(tx - 2, ty - 1, tw + 4, 11, Color{14, 15, 23, 220});
-                DrawText(prompt, tx, ty, 10, game::palette::kGold);
+                DrawInteractPrompt(prompt, tileCenterX(nearbyWeapon->tx), originY + nearbyWeapon->ty * kTileSize - 12, width,
+                                   game::palette::kGold);
+            } else if (const game::UpgradePedestal* nearbyUpgrade = world.NearbyUpgradePedestal()) {
+                const game::UpgradeDef* udef = world.Data().FindUpgrade(nearbyUpgrade->upgradeId);
+                const std::string label =
+                    udef ? udef->name + " (" + game::DescribeUpgrade(*udef) + ")" : nearbyUpgrade->upgradeId;
+                const char* prompt = TextFormat("A: %s", label.c_str());
+                DrawInteractPrompt(prompt, tileCenterX(nearbyUpgrade->tx), originY + nearbyUpgrade->ty * kTileSize - 12,
+                                   width, game::palette::kSlimeBright);
             } else if (world.IsNearStairs()) {
-                const char* prompt = "A: Next Floor";
-                int tw = MeasureText(prompt, 10);
-                int tx = std::clamp(originX + world.Stairs().tx * kTileSize + kTileSize / 2 - tw / 2, 4, width - tw - 4);
-                int ty = std::max(kHudHeight + 2, originY + world.Stairs().ty * kTileSize - 12);
-                DrawRectangle(tx - 2, ty - 1, tw + 4, 11, Color{14, 15, 23, 220});
-                DrawText(prompt, tx, ty, 10, game::palette::kGold);
+                DrawInteractPrompt("A: Next Floor", tileCenterX(world.Stairs().tx), originY + world.Stairs().ty * kTileSize - 12,
+                                   width, game::palette::kGold);
             } else if (const game::ShopShelf* shelf = world.NearbyShopShelf(); shelf && !world.Npcs().Empty()) {
                 std::string_view name = world.ShopShelfName(*shelf);
                 const char* prompt = TextFormat("A: %.*s", static_cast<int>(name.size()), name.data());
-                int tw = MeasureText(prompt, 10);
-                int tx = std::clamp(originX + shelf->tx * kTileSize + kTileSize / 2 - tw / 2, 4, width - tw - 4);
-                int ty = std::max(kHudHeight + 2, originY + shelf->ty * kTileSize - 18);
-                DrawRectangle(tx - 2, ty - 1, tw + 4, 11, Color{14, 15, 23, 220});
-                DrawText(prompt, tx, ty, 10, game::palette::kGold);
+                DrawInteractPrompt(prompt, tileCenterX(shelf->tx), originY + shelf->ty * kTileSize - 18, width,
+                                   game::palette::kGold);
             } else if (const game::Npc* npc = world.NearbyNpc()) {
-                const char* prompt = "A: Talk";
-                int tw = MeasureText(prompt, 10);
-                int tx = std::clamp(originX + static_cast<int>(std::lround(npc->x * kTileSize)) - tw / 2, 4, width - tw - 4);
-                int ty = std::max(kHudHeight + 2, originY + static_cast<int>(std::lround(npc->y * kTileSize)) - 26);
-                DrawRectangle(tx - 2, ty - 1, tw + 4, 11, Color{14, 15, 23, 220});
-                DrawText(prompt, tx, ty, 10, game::palette::kGold);
+                DrawInteractPrompt("A: Talk", originX + static_cast<int>(std::lround(npc->x * kTileSize)),
+                                   originY + static_cast<int>(std::lround(npc->y * kTileSize)) - 26, width,
+                                   game::palette::kGold);
             }
         }
         EndScissorMode();

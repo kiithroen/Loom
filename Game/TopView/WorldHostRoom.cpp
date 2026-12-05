@@ -124,8 +124,8 @@ void World::RegisterRoomHost() {
     });
     host.Bind("WasRoomDamaged", [this]() -> bool { return roomDamaged_; });
     host.Bind("OpenFloorStairs", [this]() { OpenFloorStairs(); });
-    host.Bind("SpawnSkillReward", [this]() { SpawnSkillReward(); });
-    host.Bind("SpawnWeaponReward", [this]() { SpawnWeaponReward(); });
+    host.Bind("SpawnSkillReward", [this]() { SpawnSkillReward(-1); });
+    host.Bind("SpawnWeaponReward", [this]() { SpawnWeaponReward(-1); });
     host.Bind("SpawnRelicChoice", [this](int64_t count) { SpawnRelicChoice(static_cast<int>(count)); });
     host.Bind("TriggerVictory", [this]() { TriggerVictory(); });
     host.Bind("RestoreGuardStamina", [this](int64_t amount) { RestoreGuardStamina(static_cast<int>(amount)); });

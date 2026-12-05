@@ -284,6 +284,9 @@ struct Player : Actor {
     int skillMaxCooldownTicks = 0;
     int skillVisualTicks = 0;
 
+    // 체급 강화가 곱해 둔 구르기 쿨타임 배율. 유물 보정(mods)과 달리 유물을 바꿔도 지워지지 않고 런 끝까지 남는다
+    float rollCooldownScale = 1.0f;
+
     PlayerMods mods;
 };
 
@@ -375,20 +378,34 @@ struct RelicPedestal {
     bool taken = false;
 };
 
+// choiceGroup 이 0 이상인 스킬·무기·체급 받침대는 한 묶음이다. 하나를 집으면 같은 번호의 나머지는 사라진다(보스 처치 보상)
 struct SkillPedestal {
     int roomIndex = -1;
     int tx = 0;
     int ty = 0;
     std::string skillId;
     bool taken = false;
+    int choiceGroup = -1;
 };
 
+// 집으면 든 무기와 맞바꾸고 받침대에는 내려놓은 무기가 남는다. 묶음의 다른 받침대가 사라진 뒤에도 다시 바꿀 수 있다
 struct WeaponPedestal {
     int roomIndex = -1;
     int tx = 0;
     int ty = 0;
     std::string weaponId;
     bool taken = false;
+    int choiceGroup = -1;
+};
+
+// 체급 강화(Data/upgrades.json) 받침대. 집으면 효과를 바로 적용하고 사라진다
+struct UpgradePedestal {
+    int roomIndex = -1;
+    int tx = 0;
+    int ty = 0;
+    std::string upgradeId;
+    bool taken = false;
+    int choiceGroup = -1;
 };
 
 struct FloorStairs {
@@ -556,6 +573,9 @@ public:
     const std::vector<RelicPedestal>& Pedestals() const { return pedestals_; }
     const std::vector<SkillPedestal>& SkillPedestals() const { return skillPedestals_; }
     const std::vector<WeaponPedestal>& WeaponPedestals() const { return weaponPedestals_; }
+    const std::vector<UpgradePedestal>& UpgradePedestals() const { return upgradePedestals_; }
+    // Data/upgrades.json 의 체급 강화를 바로 적용한다. 받침대 줍기와 디버그 UI 가 쓴다. 정의가 없으면 false
+    bool ApplyUpgrade(std::string_view upgradeId);
     const FloorStairs& Stairs() const { return stairs_; }
     int FloorNumber() const { return floorNumber_; }
     bool IsNearStairs() const;
@@ -578,6 +598,7 @@ public:
     const RelicPedestal* NearbyPedestal() const;
     const SkillPedestal* NearbySkillPedestal() const;
     const WeaponPedestal* NearbyWeaponPedestal() const;
+    const UpgradePedestal* NearbyUpgradePedestal() const;
 
     const Player& PlayerState() const { return player_; }
     AttackHitbox PlayerAttackHitbox() const;
@@ -647,6 +668,11 @@ private:
     bool TryPickupNearbyRelic();
     bool TryPickupNearbySkill();
     bool TryPickupNearbyWeapon();
+    bool TryPickupNearbyUpgrade();
+    // 받침대 줍기를 우선순위(유물, 스킬, 무기, 체급) 순서로 시도한다. A 입력과 TryPlayerInteract 가 같이 쓴다
+    bool TryPickupNearbyReward();
+    // choiceGroup 묶음의 받침대를 모두 집은 것으로 둔다. keep 은 방금 맞바꾼 무기 받침대라 남긴다
+    void ResolveChoiceGroup(int group, const WeaponPedestal* keep = nullptr);
     bool TryUseStairs();
     void AdvanceToNextFloor();
     // 새 층을 만들고 시작 방에 들어간다. 이전 층의 적·보상·투사체, 플레이어 일시 상태·입력 버퍼를 비우고 런 상태를 Playing 으로 둔다
@@ -655,8 +681,10 @@ private:
     void ResetPlayerTransientState();
     void OnBossFloorCleared();
     void OpenFloorStairs();
-    void SpawnSkillReward();
-    void SpawnWeaponReward();
+    // 보스 처치 보상 받침대. 계단 기준 자리에 놓고 choiceGroup 으로 묶는다
+    void SpawnSkillReward(int choiceGroup);
+    void SpawnWeaponReward(int choiceGroup);
+    void SpawnUpgradeReward(int choiceGroup);
     void PopulateStartWeapons();
     void SpawnRelicChoice(int count);
     void TriggerVictory();
@@ -784,6 +812,7 @@ private:
     std::vector<RelicPedestal> pedestals_;
     std::vector<SkillPedestal> skillPedestals_;
     std::vector<WeaponPedestal> weaponPedestals_;
+    std::vector<UpgradePedestal> upgradePedestals_;
     FloorStairs stairs_{};
     std::vector<HeartPickup> heartPickups_;
     std::vector<GoldPickup> goldPickups_;

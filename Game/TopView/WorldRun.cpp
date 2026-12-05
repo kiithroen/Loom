@@ -42,6 +42,7 @@ void World::Reset() {
     dialogue_ = {};
     skillPedestals_.clear();
     weaponPedestals_.clear();
+    upgradePedestals_.clear();
     stairs_ = {};
     floorNumber_ = 1;
     roomDamaged_ = false;
@@ -173,6 +174,7 @@ void World::EnterFloor(int floorNumber) {
     pedestals_.clear();
     skillPedestals_.clear();
     weaponPedestals_.clear();
+    upgradePedestals_.clear();
     heartPickups_.clear();
     goldPickups_.clear();
     CloseDialogue();
@@ -246,8 +248,10 @@ void World::OnBossFloorCleared() {
                              static_cast<float>(stairs_.ty) + 1.5f, false});
     heartPickups_.push_back({currentRoomIndex_, static_cast<float>(stairs_.tx) + 1.0f + 0.5f,
                              static_cast<float>(stairs_.ty) + 1.5f, false});
-    SpawnSkillReward();
-    SpawnWeaponReward();
+    // 스킬·무기·체급 받침대는 셋 중 하나만 집는다. 묶음 번호는 층 안에서 겹치지 않는 보스 방 번호다
+    SpawnSkillReward(currentRoomIndex_);
+    SpawnWeaponReward(currentRoomIndex_);
+    SpawnUpgradeReward(currentRoomIndex_);
 }
 
 // 살아 있는 적을 모두 시체로 만든다. 스크립트만 없애고 시체는 방을 나갈 때까지 그린다

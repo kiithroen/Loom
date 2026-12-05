@@ -1511,6 +1511,66 @@ def draw_shop(atlas):
         blit(atlas, col, 8, g)
 
 
+def draw_upgrades(atlas):
+    # Row 8 col 8..10: 체급 강화(Data/upgrades.json atlasCol) 아이콘. 같은 돌판 테두리 안에 문양만 바꿔 한 종류로 읽히게 한다.
+    # 게임은 이 칸을 10x10 으로만 그린다. 16->10 최근접 축소에서 남는 줄·열은 0·2·4·5·7·8·10·12·13·15 이므로
+    # 테두리는 0·15, 빛·그림자 면은 2·13 에 두고, 문양은 6x6 으로 그려 4·5·7·8·10·12 에 놓은 뒤 빠지는 줄·열은 이웃을 복사한다
+    kept = [4, 5, 7, 8, 10, 12]
+    glyph_index = {3: None, 4: 0, 5: 1, 6: 1, 7: 2, 8: 3, 9: 3, 10: 4, 11: 4, 12: 5}
+    glyphs = {
+        8: [  # Might: 위를 향한 검
+            "..WW..",
+            "..Wo..",
+            "..Wo..",
+            ".gggg.",
+            "..nn..",
+            "..gg..",
+        ],
+        9: [  # Vitality: 십자가 박힌 하트
+            "RR..RR",
+            "RRWWRr",
+            "RWWWWr",
+            "RRWWRr",
+            ".RRRr.",
+            "..Rr..",
+        ],
+        10: [  # Stalwart: 위 화살표가 새겨진 방패
+            "BBBBBB",
+            "BcWWBb",
+            "BWBBWb",
+            "BBBBBb",
+            ".BBBb.",
+            "..bb..",
+        ],
+    }
+    assert len(kept) == 6
+    for col, glyph in glyphs.items():
+        assert len(glyph) == 6 and all(len(row) == 6 for row in glyph), f"upgrade glyph {col} size"
+        g = make_grid()
+        for y in range(CELL):
+            for x in range(CELL):
+                edge_y = y in (0, 15)
+                edge_x = x in (0, 15)
+                if edge_y and edge_x:
+                    continue  # 둥근 모서리
+                if edge_y or edge_x:
+                    ch = "0"
+                elif (x, y) in ((2, 2), (13, 2), (2, 13), (13, 13)):
+                    ch = "g"
+                elif y in (1, 2) or x in (1, 2):
+                    ch = "5"
+                elif y in (13, 14) or x in (13, 14):
+                    ch = "3"
+                else:
+                    ch = "1"
+                    gy = glyph_index.get(y)
+                    gx = glyph_index.get(x)
+                    if gy is not None and gx is not None and glyph[gy][gx] != ".":
+                        ch = glyph[gy][gx]
+                put(g, x, y, ch)
+        blit(atlas, col, 8, g)
+
+
 def main():
     atlas = Image.new("RGBA", (WIDTH, HEIGHT), (0, 0, 0, 0))
     draw_floor_tiles(atlas)
@@ -1528,6 +1588,7 @@ def main():
     draw_simple_mob(atlas, 8, 13, "3", "p", "R")
     draw_new_bosses(atlas)
     draw_shop(atlas)
+    draw_upgrades(atlas)
 
     out_path = Path(__file__).resolve().parent.parent / "Game" / "TopView" / "Assets" / "atlas.png"
     out_path.parent.mkdir(parents=True, exist_ok=True)
