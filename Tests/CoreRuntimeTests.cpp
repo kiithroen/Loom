@@ -1,0 +1,1089 @@
+// 스케줄러·핸들·despawn·필드 접근·대기 바인딩·바이트코드 헤더·프레임워크 런타임·호스트 매니페스트·추적 테스트 묶음이다.
+
+#include <algorithm>
+#include <array>
+#include <cmath>
+#include <cstdio>
+#include <filesystem>
+#include <format>
+#include <fstream>
+#include <functional>
+#include <optional>
+#include <sstream>
+#include <string>
+#include <vector>
+
+#include "Framework/FixedLoop.h"
+#include "Framework/Input.h"
+#include "Loom/ScriptRuntime.h"
+#include "Loom/Compiler.h"
+#include "Loom/CompilerInternal.h"
+#include "Loom/Debug.h"
+#include "Loom/Host.h"
+#include "Loom/Lexer.h"
+#include "Loom/Parser.h"
+#include "Loom/Disassembler.h"
+#include "Loom/Scheduler.h"
+#include "Loom/Serializer.h"
+#include "Loom/StdLib.h"
+#include "TestSupport.h"
+#include "World.h"
+
+namespace {
+
+static bool TestCoreHostManifest(std::string& reason) {
+    loom::Host src;
+    loom::AddStandardLibrary(src);
+    src.Enum("TileKind", {{"Floor", 0}, {"Wall", 1}, {"Spike", 2}});
+    src.Bind("AddNums", [](int64_t a, int64_t b) { return a + b; });
+    src.BindWait("WaitCustom", [](int64_t ticks) -> loom::WaitResult<int64_t> {
+        if (ticks <= 0) return loom::WaitResult<int64_t>::Done(0);
+        return loom::WaitResult<int64_t>::Done(ticks);
+    });
+    src.Property("TickCount", []() -> int64_t { return 42; });
+    src.ObjectProperty("Hp", [](loom::ObjectHandle) -> int64_t { return 10; });
+
+    std::string json = src.ExportManifestJson();
+    loom::Host dst;
+    std::string err;
+    if (!dst.ImportManifestJson(json, &err)) {
+        reason = "ImportManifestJson 실패: " + err;
+        return false;
+    }
+    if (dst.ExportManifestJson() != json) {
+        reason = "매니페스트 라운드트립 JSON이 일치하지 않는다";
+        return false;
+    }
+    if (!dst.ImportManifestJson(json, &err)) {
+        reason = "중복 매니페스트 재임포트 실패: " + err;
+        return false;
+    }
+
+    if (dst.ImportManifestJson("{broken", &err)) {
+        reason = "잘못된 JSON을 거부하지 않았다";
+        return false;
+    }
+    if (dst.ImportManifestJson(R"({"version": 99, "enums": [], "functions": []})", &err)) {
+        reason = "지원하지 않는 버전을 거부하지 않았다";
+        return false;
+    }
+    if (dst.ImportManifestJson(
+            R"({"version": 1, "enums": [], "functions": [{"name": "AddNums", "params": ["string"], "variadic": false, "returns": "int", "waits": false, "property": false, "objectMember": false, "formatParam": -1}]})",
+            &err)) {
+        reason = "시그니처 불일치를 거부하지 않았다";
+        return false;
+    }
+
+    loom::StringPool strings;
+    loom::CompileResult cr = loom::CompileSource(
+        "int Main() { int t = TileKind.Wall; int c = TickCount; return AddNums(t, c); }", strings, dst);
+    if (!cr.module) {
+        reason = "매니페스트로 복원한 Host에서 컴파일 실패";
+        return false;
+    }
+    int mainFn = -1;
+    for (size_t i = 0; i < cr.module->functions.size(); ++i) {
+        if (cr.module->functions[i]->name == "Main") {
+            mainFn = static_cast<int>(i);
+            break;
+        }
+    }
+    if (mainFn < 0) {
+        reason = "Main 함수를 찾을 수 없다";
+        return false;
+    }
+    loom::Scheduler sched(*cr.module, dst, strings);
+    int tid = sched.Spawn(mainFn);
+    sched.Tick();
+    if (sched.At(tid).State() != loom::TrackState::Failed) {
+        reason = "매니페스트 더미 콜백이 실행 시 오류를 내지 않았다";
+        return false;
+    }
+
+    game::World world;
+    loom::Host gameHost;
+    if (!gameHost.ImportManifestJson(world.Host().ExportManifestJson(), &err)) {
+        reason = "game::World 매니페스트 임포트 실패: " + err;
+        return false;
+    }
+    std::vector<fs::path> scriptPaths;
+    for (const auto& entry : fs::directory_iterator(fs::path(LOOM_GAME_DIR) / "Scripts")) {
+        if (entry.is_regular_file() && entry.path().extension() == ".loom") {
+            scriptPaths.push_back(entry.path());
+        }
+    }
+    std::sort(scriptPaths.begin(), scriptPaths.end());
+    std::vector<std::string> contents(scriptPaths.size());
+    std::vector<loom::SourceUnit> units;
+    for (size_t i = 0; i < scriptPaths.size(); ++i) {
+        contents[i] = ReadAll(scriptPaths[i]);
+        units.push_back({scriptPaths[i].filename().string(), contents[i]});
+    }
+    loom::StringPool gameStrings;
+    loom::CompileResult gameCr = loom::CompileUnits(units, gameStrings, gameHost);
+    if (!gameCr.module) {
+        reason = "game::World 매니페스트로 Game/Scripts 컴파일 실패";
+        return false;
+    }
+    return true;
+}
+
+static bool TestCoreTraceAndInspector(std::string& reason) {
+    const char* src = R"(
+script Worker {
+    signal Ready;
+    initial state Idle {
+        enter {
+            track {
+                wait 5;
+            }
+            wait 3;
+            emit Ready;
+            wait Ready;
+        }
+        on Ping {
+            go Active;
+        }
+    }
+    state Active {
+        enter {
+            WaitAsync();
+        }
+    }
+}
+)";
+    loom::Host host;
+    loom::AddStandardLibrary(host);
+    bool asyncDone = false;
+    host.BindWait("WaitAsync", [&]() -> loom::WaitResult<> {
+        return loom::WaitResult<>::Pending([&]() { return asyncDone; });
+    });
+
+    loom::StringPool strings;
+    loom::CompileResult cr = loom::CompileSource(src, strings, host);
+    if (!cr.module) {
+        reason = "컴파일 실패";
+        return false;
+    }
+
+    loom::Scheduler sched(*cr.module, host, strings);
+    std::vector<std::string> events;
+    loom::TraceHooks hooks;
+    hooks.onTransition = [&](int64_t tick, int inst, std::string_view script, std::string_view from,
+                             std::string_view to) {
+        events.push_back(std::string(script) + ":" + std::string(from) + "->" + std::string(to) + "@" +
+                         std::to_string(tick) + "#" + std::to_string(inst));
+    };
+    hooks.onEvent = [&](int64_t tick, int inst, std::string_view ev, bool handled) {
+        events.push_back("ev:" + std::string(ev) + ":" + (handled ? "1" : "0") + "@" + std::to_string(tick) + "#" +
+                         std::to_string(inst));
+    };
+    hooks.onEmit = [&](int64_t tick, int inst, std::string_view sig) {
+        events.push_back("emit:" + std::string(sig) + "@" + std::to_string(tick) + "#" + std::to_string(inst));
+    };
+    sched.SetTraceHooks(std::move(hooks));
+
+    int inst = sched.SpawnScript("Worker");
+    sched.Tick();
+
+    auto snaps = sched.InspectTracks(inst);
+    if (snaps.size() != 2) {
+        reason = "InspectTracks 트랙 수가 2가 아니다";
+        return false;
+    }
+    if (snaps[0].state != loom::TrackState::Joining || snaps[0].liveChildren != 1 || snaps[0].line <= 0 ||
+        snaps[0].function.empty()) {
+        reason = "InspectTracks Joining 스냅샷이 기대와 다르다";
+        return false;
+    }
+    if (snaps[1].state != loom::TrackState::Waiting || snaps[1].remainingWaitTicks != 4) {
+        reason = "InspectTracks 자식 트랙 스냅샷이 기대와 다르다";
+        return false;
+    }
+
+    sched.SendEvent(inst, "Ping", {});
+    sched.Tick();
+    snaps = sched.InspectTracks(inst);
+    if (snaps.size() != 1 || snaps[0].state != loom::TrackState::HostWaiting || snaps[0].waitHost != "WaitAsync") {
+        reason = "InspectTracks HostWaiting 스냅샷이 기대와 다르다";
+        return false;
+    }
+
+    sched.SendEvent(inst, "Ping", {});
+    sched.Tick();
+
+    if (events.size() < 3 || events[0] != "ev:Ping:1@1#0" || events[1] != "Worker:Idle->Active@1#0" ||
+        events[2] != "ev:Ping:0@2#0") {
+        reason = "TraceHooks 이벤트 순서/내용이 기대와 다르다";
+        return false;
+    }
+    asyncDone = true;
+    sched.Tick();
+    return true;
+}
+
+static bool TestCoreTickStats(std::string& reason) {
+    const char* src = R"(
+script Counter {
+    initial state Run {
+        update {
+            string s = "a" + "b";
+        }
+        on Ping {
+            int x = 1 + 2;
+        }
+    }
+}
+)";
+    loom::Host host;
+    loom::AddStandardLibrary(host);
+    loom::StringPool strings;
+    loom::CompileResult cr = loom::CompileSource(src, strings, host);
+    if (!cr.module) {
+        reason = "컴파일 실패";
+        return false;
+    }
+
+    loom::Scheduler sched(*cr.module, host, strings);
+    sched.SetGcThreshold(1);
+    int inst = sched.SpawnScript("Counter");
+    sched.Tick();
+    sched.SendEvent(inst, "Ping", {});
+    sched.Tick();
+
+    const loom::TickStats& stats = sched.LastTickStats();
+    if (stats.tick != 1 || stats.instructionsExecuted <= 0 || stats.activeInstances != 1 ||
+        stats.eventsDispatched != 1 || stats.tickTimeUs < 0) {
+        reason = "TickStats 집계가 기대와 다르다";
+        return false;
+    }
+    return true;
+}
+
+static bool TestSpawnScriptFields(std::string& reason) {
+    loom::Host host;
+    std::vector<std::string> logs;
+    host.Bind("Record", [&](loom::HostSelf self, std::string msg) {
+        logs.push_back(std::to_string(self.id) + ":" + msg);
+    });
+
+    const char* source = R"(
+script Unit {
+    int hp = 10;
+    float speed = 1.5;
+    bool elite = false;
+    string tag = "none";
+    vec2 home = vec2(0, 0);
+
+    initial state Idle {
+        enter {
+            if (tag == "boss") {
+                Record("boss");
+            }
+            if (elite) {
+                Record("elite");
+            }
+            if (hp == 25 && speed == 4.0) {
+                Record("stats");
+            }
+            if (home == vec2(3, 4)) {
+                Record("home");
+            }
+            if (hp == 10 && speed == 1.5 && !elite && tag == "none") {
+                Record("defaults");
+            }
+        }
+    }
+}
+)";
+    loom::StringPool strings;
+    loom::Parser parser(loom::Lex(source));
+    auto program = parser.Program();
+    if (!parser.Diagnostics().empty()) {
+        reason = "파싱 실패";
+        return false;
+    }
+    loom::CompileResult compiled = loom::CompileProgram(program, strings, host);
+    if (!compiled.module) {
+        reason = "컴파일 실패";
+        return false;
+    }
+    const loom::Module& mod = *compiled.module;
+    loom::Scheduler scheduler(mod, host, strings);
+
+    // 1. 동적 문자열 인터닝 전달 + int->float 승격 + bool/int/vec2 덮어쓰기
+    const std::array<loom::FieldInit, 5> init0 = {{
+        {"hp", loom::Value::Int(25)},
+        {"speed", loom::Value::Int(4)},
+        {"elite", loom::Value::Bool(true)},
+        {"tag", loom::Value::String(strings.InternDynamic("boss"))},
+        {"home", loom::Value::Vec2(3.0f, 4.0f)},
+    }};
+    auto res0 = scheduler.SpawnScript("Unit", init0);
+    if (!res0.Ok() || res0.instance != 0) {
+        reason = "초기 필드값 스폰 실패: " + res0.error;
+        return false;
+    }
+
+    // 2. 오류 케이스: 실패 시 인스턴스가 생성되지 않아야 한다
+    auto errMissingScript = scheduler.SpawnScript("Unknown", {});
+    if (errMissingScript.Ok() || errMissingScript.error.empty()) {
+        reason = "없는 스크립트 스폰이 실패하지 않았다";
+        return false;
+    }
+    auto errOutOfRange = scheduler.SpawnScript(99, {});
+    if (errOutOfRange.Ok() || errOutOfRange.error.empty()) {
+        reason = "범위 밖 스크립트 번호 스폰이 실패하지 않았다";
+        return false;
+    }
+    const std::array<loom::FieldInit, 1> badField = {{{"missing", loom::Value::Int(1)}}};
+    auto errField = scheduler.SpawnScript("Unit", badField);
+    if (errField.Ok() || errField.error.empty()) {
+        reason = "없는 필드 지정이 실패하지 않았다";
+        return false;
+    }
+    const std::array<loom::FieldInit, 1> badType1 = {{{"hp", loom::Value::Float(1.5)}}};
+    auto errType1 = scheduler.SpawnScript("Unit", badType1);
+    if (errType1.Ok() || errType1.error.empty()) {
+        reason = "int 필드에 float 전달이 실패하지 않았다";
+        return false;
+    }
+    const std::array<loom::FieldInit, 1> badType2 = {{{"tag", loom::Value::Int(1)}}};
+    auto errType2 = scheduler.SpawnScript("Unit", badType2);
+    if (errType2.Ok() || errType2.error.empty()) {
+        reason = "string 필드에 int 전달이 실패하지 않았다";
+        return false;
+    }
+    const std::array<loom::FieldInit, 1> badTypeVec2 = {{{"home", loom::Value::Int(1)}}};
+    auto errTypeVec2 = scheduler.SpawnScript("Unit", badTypeVec2);
+    if (errTypeVec2.Ok() || errTypeVec2.error.empty()) {
+        reason = "vec2 필드에 int 전달이 실패하지 않았다";
+        return false;
+    }
+    const std::array<loom::FieldInit, 2> dupField = {{
+        {"hp", loom::Value::Int(5)},
+        {"hp", loom::Value::Int(6)},
+    }};
+    auto errDup = scheduler.SpawnScript("Unit", dupField);
+    if (errDup.Ok() || errDup.error.empty()) {
+        reason = "중복 필드 지정이 실패하지 않았다";
+        return false;
+    }
+    const std::array<loom::FieldInit, 1> nullStr = {{{"tag", loom::Value::String(loom::StringId::Null())}}};
+    auto errNull = scheduler.SpawnScript("Unit", nullStr);
+    if (errNull.Ok() || errNull.error.empty()) {
+        reason = "nullptr 문자열 전달이 실패하지 않았다";
+        return false;
+    }
+
+    // 3. 실패한 스폰들이 인스턴스 번호를 소비하지 않았는지 확인 + 기본값 유지 확인
+    auto res1 = scheduler.SpawnScript("Unit", {});
+    if (!res1.Ok() || res1.instance != 1) {
+        reason = "실패 후 다음 스폰 인스턴스 번호가 밀렸다: " + std::to_string(res1.instance);
+        return false;
+    }
+
+    scheduler.Tick();
+    const std::vector<std::string> expected = {"0:boss", "0:elite", "0:stats", "0:home", "1:defaults"};
+    if (logs != expected) {
+        reason = "초기 필드값 실행 결과 불일치";
+        return false;
+    }
+    return true;
+}
+
+static bool TestObjectHandlesApi(std::string& reason) {
+    loom::Host host;
+    const char* source = R"(
+script Node {
+    object peer = nil;
+    initial state Idle {
+        on Ping(object from) { }
+    }
+}
+)";
+    loom::StringPool strings;
+    loom::Parser parser(loom::Lex(source));
+    auto program = parser.Program();
+    if (!parser.Diagnostics().empty()) {
+        reason = "파싱 실패";
+        return false;
+    }
+    loom::CompileResult compiled = loom::CompileProgram(program, strings, host);
+    if (!compiled.module) {
+        reason = "컴파일 실패";
+        return false;
+    }
+    loom::Scheduler scheduler(*compiled.module, host, strings);
+
+    auto s0 = scheduler.SpawnScript("Node", {});
+    if (!s0.Ok()) {
+        reason = "초기 스폰 실패";
+        return false;
+    }
+    loom::ObjectHandle h0 = scheduler.HandleOf(s0.instance);
+    if (!h0.IsValid() || h0.id != 0 || h0.generation != 1 || !scheduler.IsAlive(h0) ||
+        scheduler.ResolveHandle(h0) != 0) {
+        reason = "초기 핸들 상태 불일치";
+        return false;
+    }
+
+    if (!scheduler.Despawn(h0) || scheduler.IsAlive(h0) || scheduler.ResolveHandle(h0) != -1 ||
+        scheduler.Despawn(h0)) {
+        reason = "Despawn 후 옛 핸들이 거부되지 않았다";
+        return false;
+    }
+    if (scheduler.SendEvent(h0, "Ping", {}).Ok()) {
+        reason = "죽은 핸들에 SendEvent 가 실패하지 않았다";
+        return false;
+    }
+
+    // 같은 슬롯 재사용 시 generation 증가 확인
+    const std::array<loom::FieldInit, 1> nilInit = {{{"peer", loom::Value::Nil()}}};
+    auto s1 = scheduler.SpawnScript("Node", nilInit);
+    if (!s1.Ok() || s1.instance != 0) {
+        reason = "빈 슬롯 재사용 실패";
+        return false;
+    }
+    loom::ObjectHandle h1 = scheduler.HandleOf(s1.instance);
+    if (h1.id != 0 || h1.generation != 2 || !scheduler.IsAlive(h1) || scheduler.IsAlive(h0)) {
+        reason = "세대 번호 증가 또는 옛 핸들 무효화 불일치";
+        return false;
+    }
+
+    const std::array<loom::FieldInit, 1> handleInit = {{{"peer", loom::Value::Handle(h1)}}};
+    auto s2 = scheduler.SpawnScript("Node", handleInit);
+    if (!s2.Ok() || s2.instance != 1) {
+        reason = "ObjectHandle 초기 필드값 전달 실패";
+        return false;
+    }
+    return true;
+}
+
+// 틱 밖에서 Despawn 한 인스턴스의 exit 가 다른 인스턴스를 Despawn 해도, 안쪽 Despawn 이 바깥 인스턴스를 정리하지 않는다.
+// 바깥 exit 는 안쪽 Despawn 뒤에도 자기 필드를 읽는다. 정리됐다면 해제된 필드를 읽어 값이 틀어진다
+static bool TestNestedDespawn(std::string& reason) {
+    loom::Host host;
+    loom::Scheduler* scheduler = nullptr;
+    std::vector<int64_t> notes;
+    host.Bind("DespawnObject", [&scheduler](loom::ObjectHandle target) -> bool { return scheduler->Despawn(target); });
+    host.Bind("Note", [&notes](int64_t value) { notes.push_back(value); });
+    const char* source = R"(
+script Minion {
+    initial state S {
+        exit { Note(1); }
+    }
+}
+script Boss {
+    object minion = nil;
+    int n = 41;
+    initial state S {
+        exit {
+            DespawnObject(minion);
+            Note(n + 1);
+        }
+    }
+}
+)";
+    loom::StringPool strings;
+    loom::Parser parser(loom::Lex(source));
+    auto program = parser.Program();
+    loom::CompileResult compiled = loom::CompileProgram(program, strings, host);
+    if (!parser.Diagnostics().empty() || !compiled.module) {
+        reason = "컴파일 실패";
+        return false;
+    }
+    loom::Scheduler sched(*compiled.module, host, strings);
+    scheduler = &sched;
+    int minion = sched.SpawnScript("Minion");
+    const std::array<loom::FieldInit, 1> fields = {{{"minion", loom::Value::Handle(sched.HandleOf(minion))}}};
+    loom::SpawnResult boss = sched.SpawnScript("Boss", fields);
+    if (minion < 0 || !boss.Ok()) {
+        reason = "스폰 실패";
+        return false;
+    }
+    if (!sched.Despawn(boss.instance)) {
+        reason = "Despawn 실패";
+        return false;
+    }
+    if (notes != std::vector<int64_t>{1, 42}) {
+        reason = "바깥 exit 가 안쪽 Despawn 뒤에 자기 필드를 제대로 읽지 못했다";
+        return false;
+    }
+    if (sched.IsAlive(minion) || sched.IsAlive(boss.instance) || !sched.TakeErrors().empty()) {
+        reason = "둘 다 파괴되지 않았거나 오류가 났다";
+        return false;
+    }
+    return true;
+}
+
+// 짝이 맞지 않는 UNWATCH·UNDEFER 를 넣은 바이트코드도 VM 을 망가뜨리지 않는다.
+// 빈 목록에서 꺼내지 않고, 불린 함수가 부른 쪽이 건 watch·defer 를 풀지 않는다
+static bool TestUnbalancedUnwatchUndefer(std::string& reason) {
+    loom::Host host;
+    loom::AddStandardLibrary(host);
+    std::vector<std::string> log;
+    host.Bind("Record", [&log](std::string_view s) { log.emplace_back(s); });
+    const char* src = R"(
+void F() {
+    Record("f");
+}
+bool stop = false;
+{
+    defer Record("defer");
+    watch (stop) {
+        F();
+        Record("body");
+    }
+}
+)";
+    loom::StringPool strings;
+    loom::CompileResult res = loom::CompileSource(src, strings, host);
+    if (!res.module) {
+        reason = "컴파일 실패";
+        return false;
+    }
+    // 앞에 끼워 넣는다. 점프는 상대 거리라 그대로 맞는다(맨 앞으로 돌아오는 점프가 없다)
+    auto prepend = [](loom::Proto& fn, std::initializer_list<loom::Instruction> code) {
+        fn.code.insert(fn.code.begin(), code);
+        fn.positions.insert(fn.positions.begin(), code.size(), fn.positions[0]);
+    };
+    loom::Proto* f = nullptr;
+    for (auto& fn : res.module->functions) {
+        if (fn->name == "F") {
+            f = fn.get();
+        }
+    }
+    if (!f) {
+        reason = "함수 F 를 찾지 못했다";
+        return false;
+    }
+    prepend(*res.module->functions[0],
+            {loom::EncodeABC(loom::Op::Unwatch, 0, 0, 0), loom::EncodeABC(loom::Op::Undefer, 3, 0, 0)});
+    prepend(*f, {loom::EncodeABC(loom::Op::Unwatch, 0, 0, 0), loom::EncodeABC(loom::Op::Undefer, 5, 0, 0)});
+    loom::Track track(*res.module, 0);
+    if (track.Resume(host, strings) != loom::TrackState::Finished) {
+        reason = "끝까지 돌지 않았다: " + track.Error().message;
+        return false;
+    }
+    const std::vector<std::string> expected = {"f", "body", "defer"};
+    if (log != expected) {
+        reason = "순서가 다르다:";
+        for (const std::string& s : log) {
+            reason += " " + s;
+        }
+        return false;
+    }
+    return true;
+}
+
+bool TestFieldAccess(std::string& reason) {
+    loom::Host host;
+    loom::AddStandardLibrary(host);
+    loom::StringPool strings;
+    const char* src = R"(
+script Actor {
+    int hp = 10;
+    float speed = 1.5;
+    string name = "hero";
+    vec2 pos = vec2(1, 2);
+    object target = nil;
+
+    initial state Idle {
+        enter {
+            hp += 5;
+        }
+    }
+}
+)";
+    loom::CompileResult res = loom::CompileSource(src, strings, host);
+    if (!res.module) {
+        reason = "컴파일 실패";
+        return false;
+    }
+    loom::Scheduler sched(*res.module, host, strings);
+    int id = sched.SpawnScript("Actor");
+    loom::ObjectHandle h = sched.HandleOf(id);
+    sched.Tick();
+
+    auto hp = sched.GetField(id, "hp");
+    if (!hp || hp->type != loom::ValueType::Int || hp->integer != 15) {
+        reason = "GetField(hp) 불일치";
+        return false;
+    }
+    auto pos = sched.GetField(h, "pos");
+    if (!pos || pos->type != loom::ValueType::Vec2 || pos->vec2 != loom::Vec2{1.0f, 2.0f}) {
+        reason = "GetField(pos) 불일치";
+        return false;
+    }
+
+    std::string err;
+    if (!sched.SetField(id, "speed", loom::Value::Int(4), &err)) {
+        reason = "SetField(speed, int) 실패: " + err;
+        return false;
+    }
+    auto speed = sched.GetField(h, "speed");
+    if (!speed || speed->type != loom::ValueType::Float || speed->number != 4.0) {
+        reason = "speed 승격 확인 실패";
+        return false;
+    }
+
+    if (!sched.SetField(h, "name", loom::Value::String(strings.InternDynamic("boss")), &err)) {
+        reason = "SetField(name) 실패: " + err;
+        return false;
+    }
+    auto name = sched.GetField(id, "name");
+    if (!name || name->type != loom::ValueType::String || strings.Get(name->stringId) != "boss") {
+        reason = "GetField(name) 불일치";
+        return false;
+    }
+    if (!sched.SetField(id, "target", loom::Value::Nil(), &err)) {
+        reason = "SetField(target, nil) 실패: " + err;
+        return false;
+    }
+    auto target = sched.GetField(id, "target");
+    if (!target || target->type != loom::ValueType::Handle || target->handle.IsValid()) {
+        reason = "GetField(target) 불일치";
+        return false;
+    }
+
+    if (sched.GetField(id, "missing").has_value()) {
+        reason = "없는 필드에 값이 반환됨";
+        return false;
+    }
+    if (sched.SetField(id, "missing", loom::Value::Int(1), &err) || err.empty()) {
+        reason = "없는 필드 SetField 가 실패하지 않음";
+        return false;
+    }
+    err.clear();
+    if (sched.SetField(id, "hp", loom::Value::Bool(true), &err) || err.empty()) {
+        reason = "타입 불일치 SetField 가 실패하지 않음";
+        return false;
+    }
+    sched.Despawn(id);
+    if (sched.GetField(id, "hp").has_value()) {
+        reason = "죽은 인스턴스 GetField 가 값을 반환함";
+        return false;
+    }
+    err.clear();
+    if (sched.SetField(h, "hp", loom::Value::Int(1), &err) || err.empty()) {
+        reason = "죽은 인스턴스 SetField 가 실패하지 않음";
+        return false;
+    }
+    return true;
+}
+
+bool TestBindWait(std::string& reason) {
+    loom::Host host;
+    loom::AddStandardLibrary(host);
+    int ticks = 0;
+    bool cancelled = false;
+    int lastSelf = -1;
+
+    host.BindWait("WaitZero", [](int64_t v) -> loom::WaitResult<int64_t> {
+        return loom::WaitResult<int64_t>::Done(v * 2);
+    });
+    host.BindWait("WaitTicks", [&ticks, &cancelled, &lastSelf](loom::HostSelf self, int64_t n) -> loom::WaitResult<> {
+        lastSelf = self.id;
+        if (n <= 0) {
+            return loom::WaitResult<>::Done();
+        }
+        int target = ticks + static_cast<int>(n);
+        return loom::WaitResult<>::Pending([&ticks, target]() { return ticks >= target; },
+                                           [&cancelled]() { cancelled = true; });
+    });
+    host.BindWait("WaitValue", [&ticks](int64_t n) -> loom::WaitResult<int64_t> {
+        int target = ticks + static_cast<int>(n);
+        return loom::WaitResult<int64_t>::Pending([&ticks, target]() -> std::optional<int64_t> {
+            if (ticks >= target) {
+                return int64_t{42};
+            }
+            return std::nullopt;
+        });
+    });
+    host.BindWait("WaitFail", []() -> loom::WaitResult<> { return loom::WaitResult<>::Fail("강제 실패"); });
+
+    loom::StringPool strings;
+    const char* src = R"(
+script Worker {
+    int result = 0;
+    initial state Run {
+        enter {
+            result = WaitZero(5);
+            result += WaitValue(2);
+            WaitTicks(5);
+        }
+        on Stop {
+            go Done;
+        }
+    }
+    state Done {
+    }
+}
+)";
+    loom::CompileResult res = loom::CompileSource(src, strings, host);
+    if (!res.module) {
+        reason = "컴파일 실패";
+        return false;
+    }
+    loom::Scheduler sched(*res.module, host, strings);
+    int id = sched.SpawnScript("Worker");
+    sched.Tick();  // WaitValue(2) 대기 시작
+    ticks++;
+    sched.Tick();  // 아직 대기
+    ticks++;
+    sched.Tick();  // WaitValue 완료(10 + 42 = 52), WaitTicks(5) 대기 시작
+    if (lastSelf != id) {
+        reason = "HostSelf 전달 실패";
+        return false;
+    }
+    auto val = sched.GetField(id, "result");
+    if (!val || val->integer != 52) {
+        reason = "WaitZero/WaitValue 결과 불일치";
+        return false;
+    }
+    sched.SendEvent(id, "Stop", {});
+    sched.Tick();  // go Done 으로 WaitTicks 취소
+    if (!cancelled) {
+        reason = "onCancel 이 호출되지 않음";
+        return false;
+    }
+
+    // WaitFail 런타임 오류 확인
+    loom::CompileResult failRes = loom::CompileSource("WaitFail();", strings, host);
+    if (!failRes.module) {
+        reason = "WaitFail 컴파일 실패";
+        return false;
+    }
+    loom::Scheduler failSched(*failRes.module, host, strings);
+    failSched.Spawn(0);
+    failSched.Tick();
+    auto errs = failSched.TakeErrors();
+    if (errs.empty() || errs[0].message != "강제 실패") {
+        reason = "WaitFail 오류 전파 실패";
+        return false;
+    }
+    return true;
+}
+
+bool TestBytecodeHeader(std::string& reason) {
+    const std::array<uint8_t, 4> sample = {0x4C, 0x4F, 0x4F, 0x4D};
+    std::string header = loom::EmitBytecodeHeader(sample, "kGameBytecode", "game");
+    if (header.find("namespace game {") == std::string::npos ||
+        header.find("inline constexpr uint8_t kGameBytecode[] = {") == std::string::npos ||
+        header.find("0x4C, 0x4F, 0x4F, 0x4D") == std::string::npos ||
+        header.find("inline constexpr size_t kGameBytecodeSize = 4;") == std::string::npos ||
+        header.find("}  // namespace game") == std::string::npos) {
+        reason = "헤더 출력 형식 불일치:\n" + header;
+        return false;
+    }
+
+    std::string emptyHeader = loom::EmitBytecodeHeader({}, "kEmpty");
+    if (emptyHeader.find("inline constexpr uint8_t kEmpty[1] = { 0x00 };") == std::string::npos ||
+        emptyHeader.find("inline constexpr size_t kEmptySize = 0;") == std::string::npos) {
+        reason = "빈 바이트코드 헤더 출력 불일치:\n" + emptyHeader;
+        return false;
+    }
+    return true;
+}
+
+bool TestFrameworkRuntime(std::string& reason) {
+    framework::FixedLoop loop(60, 3);
+    int steps = 0;
+    if (loop.Advance(-0.5f, [&]() { steps++; }) != 0 || steps != 0) {
+        reason = "음수 dt 처리 실패";
+        return false;
+    }
+    // maxSubSteps=3 상한 클램프
+    if (loop.Advance(1.0f, [&]() { steps++; }) != 3 || steps != 3) {
+        reason = "maxSubSteps 상한 클램프 실패";
+        return false;
+    }
+
+    framework::InputState acc;
+    framework::InputState f1{1.0f, 0.0f, framework::Mask(framework::Button::Action),
+                             framework::Mask(framework::Button::Action), 0};
+    framework::InputState f2{0.0f, -1.0f, 0, 0, framework::Mask(framework::Button::Action)};
+    acc.Accumulate(f1);
+    acc.Accumulate(f2);
+    if (!acc.IsPressed(framework::Button::Action) || !acc.IsReleased(framework::Button::Action) ||
+        acc.moveY != -1.0f) {
+        reason = "InputState 엣지 누적 실패";
+        return false;
+    }
+    acc.ConsumeEdges();
+    if (acc.IsPressed(framework::Button::Action) || acc.IsReleased(framework::Button::Action)) {
+        reason = "InputState ConsumeEdges 실패";
+        return false;
+    }
+
+    loom::ScriptRuntime rt;
+    loom::AddStandardLibrary(rt.Host());
+    int ticks = 0;
+    rt.Host().Bind("StepMark", [&ticks]() { ticks++; });
+
+    std::string err;
+    if (!rt.LoadSource("script S { initial state A { update { StepMark(); } } }", err)) {
+        reason = "ScriptRuntime LoadSource 실패: " + err;
+        return false;
+    }
+    rt.Scheduler()->SpawnScript("S");
+    rt.Tick();
+    rt.Tick();
+    if (ticks != 1) {
+        reason = "ScriptRuntime 틱 실행 수 불일치";
+        return false;
+    }
+
+    std::vector<uint8_t> bc = loom::SerializeModule(*rt.Module(), rt.Strings());
+    if (!rt.LoadBytecode(bc, err)) {
+        reason = "ScriptRuntime LoadBytecode 실패: " + err;
+        return false;
+    }
+    rt.Scheduler()->SpawnScript("S");
+    rt.Tick();
+    rt.Tick();
+    if (ticks != 2) {
+        reason = "ScriptRuntime 바이트코드 틱 실행 실패";
+        return false;
+    }
+
+    // 모듈 검사가 거부하면 돌던 모듈·스케줄러를 그대로 둔다
+    rt.SetModuleCheck([](const loom::Module& m) -> std::optional<std::string> {
+        return m.FindScript("S") < 0 ? std::optional<std::string>("S 가 없다") : std::nullopt;
+    });
+    const loom::Module* before = rt.Module();
+    if (rt.LoadSource("script T { initial state A { enter { } } }", err) || err != "S 가 없다" ||
+        rt.Module() != before) {
+        reason = "모듈 검사 거부 뒤 모듈이 바뀌었다: " + err;
+        return false;
+    }
+
+    // 컴파일 오류는 모두 보고한다. 실패한 컴파일과 바꾼 모듈의 문자열은 지금 모듈의 풀에 남지 않는다
+    {
+        loom::ScriptRuntime fresh;
+        loom::AddStandardLibrary(fresh.Host());
+        const char* plain = "script S { initial state A { enter { } } }";
+        if (!fresh.LoadSource(plain, err)) {
+            reason = "문자열 풀 비교용 모듈 컴파일 실패: " + err;
+            return false;
+        }
+        size_t plainCount = fresh.Strings().TotalCount();
+        loom::ScriptRuntime reload;
+        loom::AddStandardLibrary(reload.Host());
+        if (!reload.LoadSource("string a = \"옛 모듈만 쓴다\"; script S { initial state A { enter { } } }", err) ||
+            !reload.LoadSource(plain, err)) {
+            reason = "리로드 실패: " + err;
+            return false;
+        }
+        if (reload.LoadSource("int x = y; int z = w; string b = \"실패한 컴파일\";", err) ||
+            err.find("y") == std::string::npos || err.find("w") == std::string::npos || err.find('\n') == std::string::npos) {
+            reason = "컴파일 오류를 모두 보고하지 않았다: " + err;
+            return false;
+        }
+        if (reload.Strings().TotalCount() != plainCount) {
+            reason = std::format("옛 모듈·실패한 컴파일의 문자열이 남았다: {} (새로 읽으면 {})", reload.Strings().TotalCount(),
+                                 plainCount);
+            return false;
+        }
+    }
+
+    // 리로드·스케줄러 재생성은 옛 스케줄러에서 멈춘 호스트 함수의 onCancel 을 부른다
+    loom::ScriptRuntime waitRt;
+    int cancelled = 0;
+    waitRt.Host().BindWait("WaitForever", [&cancelled]() -> loom::WaitResult<> {
+        return loom::WaitResult<>::Pending([]() { return false; }, [&cancelled]() { cancelled++; });
+    });
+    const char* waitSource = "script S { initial state A { enter { WaitForever(); } } }";
+    if (!waitRt.LoadSource(waitSource, err)) {
+        reason = "WaitForever 스크립트 로드 실패: " + err;
+        return false;
+    }
+    waitRt.Scheduler()->SpawnScript("S");
+    waitRt.Tick();
+    if (!waitRt.LoadSource(waitSource, err) || cancelled != 1) {
+        reason = std::format("리로드가 대기를 취소하지 않았다(취소 {}회)", cancelled);
+        return false;
+    }
+    waitRt.Scheduler()->SpawnScript("S");
+    waitRt.Tick();
+    if (!waitRt.ResetScheduler() || cancelled != 2) {
+        reason = std::format("ResetScheduler 가 대기를 취소하지 않았다(취소 {}회)", cancelled);
+        return false;
+    }
+    return true;
+}
+
+static bool TestSchedulerScratchReuse(std::string& reason) {
+    // 1. 다수 인스턴스가 update, go, 런타임 오류를 섞어 돌려도 레지스터와 오류 상태가 섞이지 않아야 한다
+    {
+        loom::Host host;
+        std::vector<int64_t> sums(200, 0);
+        host.Bind("logVal", [&](int64_t id, int64_t v) {
+            if (id >= 0 && id < 200) {
+                sums[static_cast<size_t>(id)] += v;
+            }
+        });
+        const char* src = R"(
+            script Worker {
+                int id = 0;
+                int step = 0;
+                initial state A {
+                    update {
+                        int cur = step;
+                        step = step + 1;
+                        int a = id * 10 + cur;
+                        if (id % 5 == 0 && cur == 1) {
+                            int boom = 1 / (cur - 1);
+                        }
+                        logVal(id, a);
+                        if (step == 2) {
+                            go B;
+                        }
+                    }
+                    exit {
+                        logVal(id, 1000);
+                    }
+                }
+                state B {
+                    update {
+                        logVal(id, 100 + step);
+                        step = step + 1;
+                    }
+                }
+            }
+        )";
+        loom::StringPool strings;
+        loom::Parser parser(loom::Lex(src));
+        auto program = parser.Program();
+        if (!parser.Diagnostics().empty()) {
+            reason = "다수 인스턴스 스크립트 파싱 실패";
+            return false;
+        }
+        loom::CompileResult compiled = loom::CompileProgram(program, strings, host);
+        if (!compiled.module) {
+            reason = "다수 인스턴스 스크립트 컴파일 실패";
+            return false;
+        }
+        loom::Scheduler sched(*compiled.module, host, strings);
+        for (int i = 0; i < 200; i++) {
+            int inst = sched.SpawnScript("Worker");
+            if (inst < 0 || !sched.SetField(inst, "id", loom::Value::Int(i))) {
+                reason = "Worker 스폰 또는 필드 설정 실패";
+                return false;
+            }
+        }
+        for (int t = 0; t < 4; t++) {
+            sched.Tick();
+        }
+        std::vector<loom::Diagnostic> errors = sched.TakeErrors();
+        if (errors.size() != 40) {
+            reason = std::format("기대한 오류 수(40)와 다름: {}", errors.size());
+            return false;
+        }
+        for (int i = 0; i < 200; i++) {
+            int64_t expected = (i % 5 == 0)
+                ? ((static_cast<int64_t>(i) * 10) + (static_cast<int64_t>(i) * 10 + 2))
+                : (static_cast<int64_t>(i) * 10 + (static_cast<int64_t>(i) * 10 + 1) + 1000 + 102);
+            if (sums[static_cast<size_t>(i)] != expected) {
+                reason = std::format("인스턴스 {} 합계 불일치: 기대 {}, 실제 {}", i, expected, sums[static_cast<size_t>(i)]);
+                return false;
+            }
+        }
+    }
+
+    // 2. update -> 호스트 Despawn -> exit -> 호스트 Despawn -> exit 중첩 재진입
+    {
+        loom::Host host;
+        loom::Scheduler* schedPtr = nullptr;
+        int midInst = -1;
+        int leafInst = -1;
+        std::vector<std::string> log;
+        host.Bind("killMid", [&]() {
+            log.push_back("killMid");
+            schedPtr->Despawn(midInst);
+        });
+        host.Bind("killLeaf", [&]() {
+            log.push_back("killLeaf");
+            schedPtr->Despawn(leafInst);
+        });
+        host.Bind("trace", [&](std::string s) { log.push_back(std::move(s)); });
+        const char* src = R"(
+            script Outer {
+                initial state S {
+                    update {
+                        int keep = 42;
+                        killMid();
+                        if (keep == 42) {
+                            trace("outer_after");
+                        }
+                    }
+                }
+            }
+            script Mid {
+                initial state S {
+                    exit {
+                        int keep = 7;
+                        killLeaf();
+                        if (keep == 7) {
+                            trace("mid_exit_after");
+                        }
+                    }
+                }
+            }
+            script Leaf {
+                initial state S {
+                    exit {
+                        trace("leaf_exit");
+                    }
+                }
+            }
+        )";
+        loom::StringPool strings;
+        loom::Parser parser(loom::Lex(src));
+        auto program = parser.Program();
+        if (!parser.Diagnostics().empty()) {
+            reason = "중첩 재진입 스크립트 파싱 실패";
+            return false;
+        }
+        loom::CompileResult compiled = loom::CompileProgram(program, strings, host);
+        if (!compiled.module) {
+            reason = "중첩 재진입 스크립트 컴파일 실패";
+            return false;
+        }
+        loom::Scheduler sched(*compiled.module, host, strings);
+        schedPtr = &sched;
+        sched.SpawnScript("Outer");
+        midInst = sched.SpawnScript("Mid");
+        leafInst = sched.SpawnScript("Leaf");
+        sched.Tick();
+        sched.Tick();
+        if (!sched.TakeErrors().empty()) {
+            reason = "중첩 재진입 중 런타임 오류 발생";
+            return false;
+        }
+        std::vector<std::string> expectedLog = {"killMid", "killLeaf", "leaf_exit", "mid_exit_after", "outer_after"};
+        if (log != expectedLog) {
+            reason = "중첩 재진입 실행 순서 불일치";
+            return false;
+        }
+    }
+    return true;
+}
+
+}  // namespace
+
+void RunCoreRuntimeTests(int& passed, int& failed) {
+    RunTest("Api/object_handles", TestObjectHandlesApi, passed, failed);
+    RunTest("Api/nested_despawn", TestNestedDespawn, passed, failed);
+    RunTest("Scheduler/update_scratch_reuse", TestSchedulerScratchReuse, passed, failed);
+    RunTest("Api/spawn_script_fields", TestSpawnScriptFields, passed, failed);
+    RunTest("Vm/unbalanced_unwatch_undefer", TestUnbalancedUnwatchUndefer, passed, failed);
+    RunTest("Api/field_access", TestFieldAccess, passed, failed);
+    RunTest("Api/bind_wait", TestBindWait, passed, failed);
+    RunTest("Api/bytecode_header", TestBytecodeHeader, passed, failed);
+    RunTest("Api/framework_runtime", TestFrameworkRuntime, passed, failed);
+    RunTest("Core/host_manifest", TestCoreHostManifest, passed, failed);
+    RunTest("Core/trace_and_inspector", TestCoreTraceAndInspector, passed, failed);
+    RunTest("Core/tick_stats", TestCoreTickStats, passed, failed);
+}
