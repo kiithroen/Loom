@@ -615,24 +615,6 @@ script Probe {
     return true;
 }
 
-// 게임 스크립트 필드의 int 초기값을 모듈에서 읽는다. 테스트가 튜닝 값을 옮겨 적지 않게 한다
-static std::optional<int64_t> ScriptIntField(const game::World& world, std::string_view script, std::string_view field) {
-    const loom::Module* module = world.ScriptModule();
-    if (!module) {
-        return std::nullopt;
-    }
-    int scriptIndex = module->FindScript(script);
-    if (scriptIndex < 0) {
-        return std::nullopt;
-    }
-    const loom::ScriptInfo& info = module->scripts[static_cast<size_t>(scriptIndex)];
-    int fieldIndex = info.FindField(field);
-    if (fieldIndex < 0 || info.fields[static_cast<size_t>(fieldIndex)].initial.type != loom::ValueType::Int) {
-        return std::nullopt;
-    }
-    return info.fields[static_cast<size_t>(fieldIndex)].initial.integer;
-}
-
 static bool TestGameEnemyScript(std::string& reason) {
     auto spawnSampleEnemies = [](game::World& w) {
         w.SetPlayerPosition(3.5f, 6.5f);
