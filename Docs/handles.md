@@ -1,6 +1,6 @@
 # 오브젝트 핸들
 
-코드: [`Source/Loom/Value.h`](../Source/Loom/Value.h)(`ObjectHandle`), [`Source/Loom/Scheduler.cpp`](../Source/Loom/Scheduler.cpp)(`HandleOf`, `ResolveHandle`, `SendEvent`),
+코드: [`Include/Loom/Value.h`](../Include/Loom/Value.h)(`ObjectHandle`), [`Source/Loom/Scheduler.cpp`](../Source/Loom/Scheduler.cpp)(`HandleOf`, `ResolveHandle`, `SendEvent`),
 [`Source/Loom/CompilerDetail.h`](../Source/Loom/CompilerDetail.h)(`StaticType::Object`), [`Source/Loom/CompilerExpr.cpp`](../Source/Loom/CompilerExpr.cpp)(`ExprKind::Self`), [`Source/Loom/Vm.cpp`](../Source/Loom/Vm.cpp)(`Op::Self`).
 테스트: `Tests/Compiler/handles.loom`, `Tests/Tracks/handles.loom`, `Tests/CoreRuntimeTests.cpp`(`Api/object_handles`).
 

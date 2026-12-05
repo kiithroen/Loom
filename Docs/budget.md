@@ -27,7 +27,7 @@ track { wait 2; print("계속 돈다"); }     [2] string "계속 돈다"
 | `watch` 조건 | 건 트랙의 남은 예산을 받아 쓰고, 쓴 만큼 건 트랙에서 빠진다 |
 | `defer` 본문 | watch 조건과 같다. 트랙을 끊을 때 도는 것은 건 트랙의 예산을 그 틱의 것으로 채운 뒤 쓴다 |
 
-예산의 크기는 `Scheduler::SetInstructionBudget` 으로 정한다. 기본값은 `kDefaultInstructionBudget`([`Vm.h`](../Source/Loom/Vm.h))다.
+예산의 크기는 `Scheduler::SetInstructionBudget` 으로 정한다. 기본값은 `kDefaultInstructionBudget`([`Vm.h`](../Include/Loom/Vm.h))다.
 테스트 호스트의 `InstructionBudget` 속성이 지금 값을 읽는다. 테스트는 이 값으로 고리 횟수를 계산하고 숫자를 적지 않는다.
 
 ## 구현

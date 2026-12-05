@@ -1,6 +1,6 @@
 # 오류 보고
 
-코드: [`Source/Loom/Diagnostic.h`](../Source/Loom/Diagnostic.h)(`Diagnostic`, `StackFrame`), [`Source/Loom/Vm.cpp`](../Source/Loom/Vm.cpp)(`Fail`, `AppendStack`, `RunCondition`),
+코드: [`Include/Loom/Diagnostic.h`](../Include/Loom/Diagnostic.h)(`Diagnostic`, `StackFrame`), [`Source/Loom/Vm.cpp`](../Source/Loom/Vm.cpp)(`Fail`, `AppendStack`, `RunCondition`),
 [`Source/Loom/Scheduler.cpp`](../Source/Loom/Scheduler.cpp)(`Report`), [`Source/Loom/Debug.cpp`](../Source/Loom/Debug.cpp)(`AppendDiagnostic`).
 테스트: `Tests/Tracks/trace.loom`, 그리고 런타임 오류를 찍는 모든 기대 파일.
 

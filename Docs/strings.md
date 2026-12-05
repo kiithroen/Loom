@@ -1,6 +1,6 @@
 # 문자열과 GC
 
-코드: [`Source/Loom/Value.h`](../Source/Loom/Value.h)·[`Value.cpp`](../Source/Loom/Value.cpp)(`StringPool`), [`Source/Loom/StdLib.cpp`](../Source/Loom/StdLib.cpp), [`Source/Loom/Scheduler.cpp`](../Source/Loom/Scheduler.cpp)(`CollectGarbage`).
+코드: [`Include/Loom/Value.h`](../Include/Loom/Value.h)·[`Value.cpp`](../Source/Loom/Value.cpp)(`StringPool`), [`Source/Loom/StdLib.cpp`](../Source/Loom/StdLib.cpp), [`Source/Loom/Scheduler.cpp`](../Source/Loom/Scheduler.cpp)(`CollectGarbage`).
 테스트: `Tests/Vm/strings.loom`, `Tests/CoreApiTests.cpp`(`Api/string_gc`).
 
 ## 연산과 표준 함수

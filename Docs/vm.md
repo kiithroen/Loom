@@ -1,7 +1,7 @@
 # VM
 
-코드: [`Source/Loom/Value.h`](../Source/Loom/Value.h), [`Source/Loom/Opcode.h`](../Source/Loom/Opcode.h),
-[`Source/Loom/Proto.h`](../Source/Loom/Proto.h), [`Source/Loom/Vm.cpp`](../Source/Loom/Vm.cpp). 테스트: `Tests/Vm/`.
+코드: [`Include/Loom/Value.h`](../Include/Loom/Value.h), [`Include/Loom/Opcode.h`](../Include/Loom/Opcode.h),
+[`Include/Loom/Proto.h`](../Include/Loom/Proto.h), [`Source/Loom/Vm.cpp`](../Source/Loom/Vm.cpp). 테스트: `Tests/Vm/`.
 
 지금은 **모듈 하나**를 main 부터 돌린다. 점프로 조건과 고리를 돌고, 함수를 부르면 값 스택 위에 레지스터 창을 하나 더 연다([`calls.md`](calls.md)).
 
