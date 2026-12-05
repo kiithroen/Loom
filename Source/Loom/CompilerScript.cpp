@@ -1,0 +1,469 @@
+// 함수 효과 추론(멈출 수 있는가·go 할 수 있는가)과 스크립트 상속 펼치기·수집, 스크립트·상태 핸들러 방출을 맡는다
+#include "Loom/CompilerDetail.h"
+
+#include <algorithm>
+#include <format>
+#include <optional>
+#include <span>
+#include <utility>
+
+namespace loom::detail {
+
+// "Deep → Sleep → wait" 처럼 멈추는(wait 가 거짓이면 go 하는) 까닭까지 가는 길. 부른 함수를 따라가 직접 까닭에서 끝난다
+std::string EffectPath(const FunctionInfo& fn, bool wait) {
+    std::string path(fn.name);
+    const FunctionInfo* current = &fn;
+    while (const FunctionInfo* via = wait ? current->waitVia : current->goVia) {
+        path += " → ";
+        path += via->name;
+        current = via;
+    }
+    path += " → ";
+    path += wait ? current->waitCause : "go";
+    return path;
+}
+
+namespace {
+
+// 함수 본문을 훑어 직접 효과(wait, go, 멈추는 호스트 함수)와 부르는 스크립트 함수를 모은다
+void CollectEffects(const ModuleContext& context, FunctionInfo& fn, const Expr* e) {
+    if (!e) {
+        return;
+    }
+    if (e->kind == ExprKind::Wait && !fn.mayWait) {
+        fn.mayWait = true;
+        fn.waitCause = "wait";
+    }
+    if (e->kind == ExprKind::Call && e->left->kind == ExprKind::Name) {
+        std::string_view name = e->left->token.text;
+        if (const FunctionInfo* callee = LookupFunction(context, name, fn.script)) {
+            fn.callees.push_back(callee);
+        } else if (const HostFunction* host = context.host.Find(name); host && host->waits && !fn.mayWait) {
+            fn.mayWait = true;
+            fn.waitCause = host->name;
+        }
+    } else if (e->kind == ExprKind::Call && e->left->kind == ExprKind::Member) {
+        if (const HostFunction* host = context.host.FindObjectMember(e->left->token.text);
+            host && host->waits && !fn.mayWait) {
+            fn.mayWait = true;
+            fn.waitCause = host->name;
+        }
+    }
+    CollectEffects(context, fn, e->left.get());
+    CollectEffects(context, fn, e->right.get());
+    CollectEffects(context, fn, e->third.get());
+    for (const ExprPtr& arg : e->args) {
+        CollectEffects(context, fn, arg.get());
+    }
+}
+
+void CollectEffects(const ModuleContext& context, FunctionInfo& fn, const Stmt* s) {
+    if (!s) {
+        return;
+    }
+    if (s->kind == StmtKind::Wait && !fn.mayWait) {
+        fn.mayWait = true;
+        fn.waitCause = "wait";
+    }
+    if (s->kind == StmtKind::Go) {
+        fn.mayGo = true;
+    }
+    CollectEffects(context, fn, s->target.get());
+    CollectEffects(context, fn, s->value.get());
+    for (const StmtPtr& child : s->body) {
+        CollectEffects(context, fn, child.get());
+    }
+    CollectEffects(context, fn, s->branch.get());
+    CollectEffects(context, fn, s->elseBranch.get());
+    CollectEffects(context, fn, s->init.get());
+    CollectEffects(context, fn, s->step.get());
+}
+
+}  // namespace
+
+// 함수마다 멈출 수 있는지·go 할 수 있는지 정한다. 직접 효과를 모은 뒤, 그런 함수를 부르는 함수로 더 바뀌지 않을 때까지 퍼뜨린다(고정점).
+// 재귀가 있어도 끝난다: 성질은 거짓에서 참으로만 바뀌고 함수 수가 유한하다. 함수 순서대로 돌므로 결과와 까닭의 길이 결정적이다
+void InferEffects(ModuleContext& context) {
+    for (FunctionInfo& fn : context.functions) {
+        CollectEffects(context, fn, fn.decl->branch.get());
+    }
+    bool changed = true;
+    while (changed) {
+        changed = false;
+        for (FunctionInfo& fn : context.functions) {
+            for (const FunctionInfo* callee : fn.callees) {
+                if (callee->mayWait && !fn.mayWait) {
+                    fn.mayWait = true;
+                    fn.waitVia = callee;
+                    changed = true;
+                }
+                if (callee->mayGo && !fn.mayGo) {
+                    fn.mayGo = true;
+                    fn.goVia = callee;
+                    changed = true;
+                }
+            }
+        }
+    }
+}
+
+// 상속을 펼친 스크립트의 멤버. 조상부터 차례로 겹쳐 쌓는다
+struct MergedScript {
+    std::vector<const Stmt*> members;
+    std::vector<char> initial;  // members 와 짝. initial 상태인가
+};
+
+// 같은 자리를 차지하는 멤버인가. 필드·함수·상태는 이름, 스크립트 바로 아래의 핸들러는 종류(와 on 의 이벤트 이름)로 본다
+static bool SameSlot(const Stmt& a, const Stmt& b) {
+    if (a.kind != b.kind) {
+        return false;
+    }
+    switch (a.kind) {
+        case StmtKind::Var:
+        case StmtKind::Function:
+        case StmtKind::State: return a.name.text == b.name.text;
+        case StmtKind::Handler:
+            return a.token.kind == b.token.kind && (a.token.kind != TokenKind::KwOn || a.name.text == b.name.text);
+        default: return false;
+    }
+}
+
+static bool SameTypeToken(const Token& a, const Token& b) {
+    if (a.kind != b.kind) {
+        return false;
+    }
+    return a.kind != TokenKind::Identifier || a.text == b.text;
+}
+
+static bool SameSignature(const Stmt& a, const Stmt& b) {
+    if (!SameTypeToken(a.token, b.token) || a.params.size() != b.params.size()) {
+        return false;
+    }
+    for (size_t i = 0; i < a.params.size(); i++) {
+        if (!SameTypeToken(a.params[i].type, b.params[i].type)) {
+            return false;
+        }
+    }
+    return true;
+}
+
+// 상속 사슬을 뿌리부터 펼친다. 조상의 필드·함수·상태·핸들러를 같은 자리의 자손 것이 덮어쓴다(자리 순서는 조상의 것).
+// 필드는 타입이, 함수는 인자·반환 타입이 같아야 한다. 어느 층이 initial 상태를 적으면 그 층의 것이 처음 상태다.
+// 같은 층 안에서 겹친 것은 덮어쓰지 않고 그대로 두어 CollectScript 가 중복 오류를 낸다
+static std::optional<MergedScript> MergeScript(ModuleContext& context, const Stmt& decl,
+                                               std::span<const Stmt* const> scripts) {
+    std::vector<const Stmt*> chain{&decl};
+    while (!chain.back()->base.text.empty()) {
+        const Token& baseName = chain.back()->base;
+        const Stmt* base = nullptr;
+        for (const Stmt* s : scripts) {
+            if (s->name.text == baseName.text) {
+                base = s;
+                break;
+            }
+        }
+        if (!base) {
+            context.AddError(baseName, std::format("없는 스크립트다: {}", baseName.text));
+            return std::nullopt;
+        }
+        if (std::find(chain.begin(), chain.end(), base) != chain.end()) {
+            std::string path;
+            for (const Stmt* s : chain) {
+                path += std::format("{} → ", s->name.text);
+            }
+            context.AddError(decl.base, std::format("상속이 돈다: {}{}", path, base->name.text));
+            return std::nullopt;
+        }
+        chain.push_back(base);
+    }
+    std::reverse(chain.begin(), chain.end());
+
+    MergedScript merged;
+    std::vector<size_t> layerOf;
+    for (size_t layer = 0; layer < chain.size(); layer++) {
+        bool declaresInitial = false;
+        for (const StmtPtr& member : chain[layer]->body) {
+            declaresInitial |= member->kind == StmtKind::State && member->token.kind == TokenKind::KwInitial;
+        }
+        if (declaresInitial) {
+            std::fill(merged.initial.begin(), merged.initial.end(), char{0});
+        }
+        for (const StmtPtr& member : chain[layer]->body) {
+            char initial = member->kind == StmtKind::State && member->token.kind == TokenKind::KwInitial ? 1 : 0;
+            size_t slot = merged.members.size();
+            for (size_t i = 0; i < merged.members.size(); i++) {
+                if (layerOf[i] < layer && SameSlot(*merged.members[i], *member)) {
+                    slot = i;
+                    break;
+                }
+            }
+            if (slot == merged.members.size()) {
+                merged.members.push_back(member.get());
+                merged.initial.push_back(initial);
+                layerOf.push_back(layer);
+                continue;
+            }
+            const Stmt& inherited = *merged.members[slot];
+            if (member->kind == StmtKind::Var && !SameTypeToken(inherited.token, member->token)) {
+                context.AddError(member->name, std::format("필드 {} 의 타입이 상속한 것과 다르다", member->name.text));
+                continue;
+            }
+            if (member->kind == StmtKind::Function && !SameSignature(inherited, *member)) {
+                context.AddError(member->name,
+                                 std::format("함수 {} 의 인자·반환 타입이 상속한 것과 다르다", member->name.text));
+                continue;
+            }
+            merged.members[slot] = member.get();
+            layerOf[slot] = layer;
+            if (declaresInitial) {
+                merged.initial[slot] = initial;
+            }
+        }
+    }
+    return merged;
+}
+
+// 스크립트 하나의 이름·필드·상태를 모은다. 이름이 겹치면 오류다
+void CollectScript(ModuleContext& context, const Stmt& decl, std::span<const Stmt* const> scripts) {
+    auto taken = [&](std::string_view name) {
+        for (const FunctionInfo& fn : context.functions) {
+            if (fn.name == name && fn.script < 0) {
+                return true;
+            }
+        }
+        for (const ConstInfo& c : context.constants) {
+            if (c.name == name) {
+                return true;
+            }
+        }
+        for (const ConstArrayInfo& a : context.arrays) {
+            if (a.name == name) {
+                return true;
+            }
+        }
+        for (const RecordInfo& r : context.records) {
+            if (r.name == name) {
+                return true;
+            }
+        }
+        return context.host.Find(name) != nullptr;
+    };
+    auto error = [&](const Token& at, std::string message) {
+        context.AddError(at, std::move(message));
+    };
+    for (const ScriptContext& other : context.scripts) {
+        if (other.name == decl.name.text) {
+            error(decl.name, std::format("이미 있는 이름이다: {}", decl.name.text));
+            return;
+        }
+    }
+    if (taken(decl.name.text)) {
+        error(decl.name, std::format("이미 있는 이름이다: {}", decl.name.text));
+        return;
+    }
+    std::optional<MergedScript> merged = MergeScript(context, decl, scripts);
+    if (!merged) {
+        return;
+    }
+    ScriptContext script{decl.name.text, static_cast<int>(context.scripts.size()), &decl, {}, {}};
+    // 필드와 함수는 이름 공간 하나를 쓴다. 맨 바깥 함수·호스트 함수와도 겹칠 수 없다(가리기 금지)
+    std::vector<std::string_view> names;
+    auto duplicateName = [&](std::string_view name) {
+        bool duplicate = taken(name) || std::find(names.begin(), names.end(), name) != names.end();
+        names.push_back(name);
+        return duplicate;
+    };
+    for (size_t m = 0; m < merged->members.size(); m++) {
+        const Stmt* member = merged->members[m];
+        const Token& name = member->name;
+        if (member->kind == StmtKind::Function) {
+            if (duplicateName(name.text)) {
+                error(name, std::format("이미 있는 이름이다: {}", name.text));
+                continue;
+            }
+            Compiler tc(context, nullptr);
+            std::vector<Type> params;
+            for (const Param& param : member->params) {
+                tc.ClearFailed();
+                params.push_back(tc.ResolveType(param.type));
+            }
+            tc.ClearFailed();
+            Type retType = tc.ResolveType(member->token, true);
+            context.functions.push_back({name.text, static_cast<int>(context.functions.size()) + 1, std::move(params),
+                                         retType, member->token.kind == TokenKind::KwVoid,
+                                         member, script.index});
+        } else if (member->kind == StmtKind::Var) {
+            if (duplicateName(name.text)) {
+                error(name, std::format("이미 있는 이름이다: {}", name.text));
+            } else if (member->token.kind == TokenKind::KwVar) {
+                error(member->token, "필드에는 var 를 쓸 수 없다. 타입을 적는다");
+            } else if (script.fields.size() >= kMaxRegisters) {
+                error(name, "필드가 너무 많다(256개를 넘는다)");
+            } else {
+                Compiler tc(context, nullptr);
+                Type fieldType = tc.ResolveType(member->token);
+                if (fieldType.Is(StaticType::Record) && !member->value) {
+                    error(name, std::format("{} 변수는 초기값이 있어야 한다", tc.TypeName(fieldType)));
+                }
+                script.fields.push_back({name.text, static_cast<int>(script.fields.size()), fieldType, member});
+            }
+        } else if (member->kind == StmtKind::Const) {
+            if (duplicateName(name.text)) {
+                error(name, std::format("이미 있는 이름이다: {}", name.text));
+            } else {
+                Type constType;
+                Value val = Compiler(context, nullptr).EvalConst(*member, &script, &constType);
+                script.constants.push_back({name.text, constType, val, 0});
+            }
+        } else if (member->kind == StmtKind::ConstArray) {
+            if (duplicateName(name.text)) {
+                error(name, std::format("이미 있는 이름이다: {}", name.text));
+            } else {
+                script.arrays.push_back(Compiler(context, nullptr).EvalConstArray(*member, 0, &script));
+            }
+        } else if (member->kind == StmtKind::Signal) {
+            if (duplicateName(name.text)) {
+                error(name, std::format("이미 있는 이름이다: {}", name.text));
+            } else if (script.signals.size() > 0xFFFF) {
+                error(name, "시그널이 너무 많다");
+            } else {
+                script.signals.push_back(name.text);
+            }
+        } else if (member->kind == StmtKind::Handler) {
+            script.handlers.push_back(member);
+        } else if (member->kind == StmtKind::State) {
+            bool duplicate = false;
+            for (const Stmt* state : script.states) {
+                duplicate |= state->name.text == name.text;
+            }
+            if (duplicate) {
+                error(name, std::format("이미 있는 상태다: {}", name.text));
+            } else {
+                script.states.push_back(member);
+                script.stateInitial.push_back(merged->initial[m]);
+            }
+        }
+    }
+    context.scripts.push_back(std::move(script));
+}
+
+// on 핸들러의 이벤트 번호. 처음 나온 이벤트면 이벤트 표에 더한다. 인자가 앞서 나온 같은 이벤트와 다르면 오류이고 -1
+template <typename ErrorFn>
+int EventIndex(ScriptInfo& info, const Stmt& handler, ErrorFn& error) {
+    std::vector<ValueType> params;
+    for (const Param& param : handler.params) {
+        params.push_back(param.type.kind == TokenKind::Identifier ? ValueType::Int
+                                                                  : ToValueType(DeclaredType(param.type.kind)));
+    }
+    for (size_t i = 0; i < info.events.size(); i++) {
+        if (info.events[i].name == handler.name.text) {
+            if (info.events[i].params != params) {
+                error(handler.name, std::format("이벤트 {} 의 인자가 다른 상태의 것과 다르다", handler.name.text));
+                return -1;
+            }
+            return static_cast<int>(i);
+        }
+    }
+    info.events.push_back({std::string(handler.name.text), std::move(params)});
+    return static_cast<int>(info.events.size() - 1);
+}
+
+// 스크립트마다 필드 초기값을 계산하고 핸들러를 컴파일해 Module::scripts 에 넣는다
+void CompileScripts(ModuleContext& context, Module& module) {
+    auto error = [&](const Token& at, std::string message) {
+        context.AddError(at, std::move(message));
+    };
+    for (const ScriptContext& script : context.scripts) {
+        ScriptInfo info;
+        info.name = std::string(script.name);
+        for (std::string_view signal : script.signals) {
+            info.signals.push_back(std::string(signal));
+        }
+        for (const FieldContext& field : script.fields) {
+            Value initial = Compiler(context, nullptr).FieldInitial(script, field);
+            info.fields.push_back({std::string(field.name), ToValueType(field.type), initial});
+        }
+        // 핸들러 하나를 컴파일해 그 상태(state 가 nullptr 이면 모든 상태에 붙는 칸)의 자리에 넣는다
+        auto addHandler = [&](StateInfo& slots, const Stmt* state, const Stmt& handler) {
+            TokenKind kind = handler.token.kind;
+            if (kind == TokenKind::KwOn) {
+                int event = EventIndex(info, handler, error);
+                if (event < 0) {
+                    return;
+                }
+                slots.on.resize(info.events.size(), -1);
+                if (slots.on[event] >= 0) {
+                    error(handler.token, std::format("이미 있는 핸들러다: on {}", handler.name.text));
+                    return;
+                }
+                slots.on[event] = context.AddProto(Compiler(context, nullptr).CompileHandler(script, state, handler));
+                return;
+            }
+            int& slot = kind == TokenKind::KwEnter  ? slots.enter
+                        : kind == TokenKind::KwExit ? slots.exit
+                                                    : slots.update;
+            if (slot >= 0) {
+                error(handler.token, std::format("이미 있는 핸들러다: {}", handler.token.text));
+                return;
+            }
+            slot = context.AddProto(Compiler(context, nullptr).CompileHandler(script, state, handler));
+        };
+        // 모든 상태에 붙는 핸들러를 먼저 컴파일한다
+        for (const Stmt* handler : script.handlers) {
+            addHandler(info.any, nullptr, *handler);
+        }
+        // ignore 는 이벤트 표가 다 모인 뒤에 푼다. 뒤 상태에서 처음 나온 이벤트도 막을 수 있게
+        std::vector<std::pair<size_t, const Token*>> ignores;
+        for (size_t i = 0; i < script.states.size(); i++) {
+            const Stmt* state = script.states[i];
+            StateInfo stateInfo{std::string(state->name.text)};
+            if (script.stateInitial[i]) {
+                if (info.initial >= 0) {
+                    error(state->token, "initial 상태가 둘 이상이다");
+                }
+                info.initial = static_cast<int>(info.states.size());
+            }
+            for (const StmtPtr& handler : state->body) {
+                if (handler->kind == StmtKind::Ignore) {
+                    for (const Token& name : handler->names) {
+                        ignores.emplace_back(info.states.size(), &name);
+                    }
+                    continue;
+                }
+                addHandler(stateInfo, state, *handler);
+            }
+            info.states.push_back(std::move(stateInfo));
+        }
+        // 이벤트 표가 다 모인 뒤 상태마다 길이를 맞춘다(뒤 상태에서 처음 나온 이벤트는 앞 상태에서 -1)
+        for (StateInfo& state : info.states) {
+            state.on.resize(info.events.size(), -1);
+        }
+        info.any.on.resize(info.events.size(), -1);
+        for (const auto& [stateIndex, name] : ignores) {
+            int event = -1;
+            for (size_t e = 0; e < info.events.size(); e++) {
+                if (info.events[e].name == name->text) {
+                    event = static_cast<int>(e);
+                }
+            }
+            if (event < 0) {
+                error(*name, std::format("받지 않는 이벤트는 무시할 수 없다: {}", name->text));
+                continue;
+            }
+            int& slot = info.states[stateIndex].on[event];
+            if (slot == kIgnoredHandler) {
+                error(*name, std::format("이미 무시한 이벤트다: {}", name->text));
+            } else if (slot >= 0) {
+                error(*name, std::format("on {} 핸들러가 있는 상태에서는 {} 를 무시할 수 없다", name->text, name->text));
+            } else {
+                slot = kIgnoredHandler;
+            }
+        }
+        if (!info.states.empty() && info.initial < 0) {
+            error(script.decl->name, std::format("initial 상태가 없다: {}", script.name));
+        }
+        module.scripts.push_back(std::move(info));
+    }
+}
+
+}  // namespace loom::detail

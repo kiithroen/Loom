@@ -1,6 +1,9 @@
 # 컴파일러
 
-코드: [`Source/Loom/Compiler.cpp`](../Source/Loom/Compiler.cpp), [`Source/Loom/Disassembler.cpp`](../Source/Loom/Disassembler.cpp). 테스트: `Tests/Compiler/`.
+코드: [`Source/Loom/Compiler.cpp`](../Source/Loom/Compiler.cpp)(진입점, 모듈 컴파일 순서, main·함수·핸들러, 레지스터·상수·점프 방출, 이름 찾기),
+[`Source/Loom/CompilerStmt.cpp`](../Source/Loom/CompilerStmt.cpp)(문장), [`Source/Loom/CompilerExpr.cpp`](../Source/Loom/CompilerExpr.cpp)(호출, 타입 계산, 식),
+[`Source/Loom/CompilerConst.cpp`](../Source/Loom/CompilerConst.cpp)(상수 평가·접기), [`Source/Loom/CompilerScript.cpp`](../Source/Loom/CompilerScript.cpp)(효과 추론, 스크립트 수집·방출),
+[`Source/Loom/CompilerDetail.h`](../Source/Loom/CompilerDetail.h)(내부 타입·헬퍼, `Compiler` 선언), [`Source/Loom/Disassembler.cpp`](../Source/Loom/Disassembler.cpp). 테스트: `Tests/Compiler/`.
 
 지금은 **프로그램 하나**를 `Module` 하나로 컴파일한다. 맨 바깥 문장들이 0 번 함수(main)이고, 선언한 함수가 1 번부터다. 함수와 호출은 [`calls.md`](calls.md) 에 따로 적는다.
 아래는 함수 하나를 컴파일하는 이야기다. 선언, 대입, 증감, 블록, `return`, 제어문(`if`·`while`·`for`·`break`·`continue`),

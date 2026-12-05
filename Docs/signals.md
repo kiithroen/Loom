@@ -1,6 +1,6 @@
 # 시그널
 
-코드: [`Source/Loom/Parser.cpp`](../Source/Loom/Parser.cpp)(`ParseScriptMember` 의 `signal`, `emit` 문장), [`Source/Loom/Compiler.cpp`](../Source/Loom/Compiler.cpp)(`EmitStatement`, `WaitStatement`, `FindSignal`),
+코드: [`Source/Loom/Parser.cpp`](../Source/Loom/Parser.cpp)(`ParseScriptMember` 의 `signal`, `emit` 문장), [`Source/Loom/CompilerStmt.cpp`](../Source/Loom/CompilerStmt.cpp)(`EmitStatement`, `WaitStatement`, `FindSignal`),
 [`Source/Loom/Vm.cpp`](../Source/Loom/Vm.cpp)(`EMIT`, `WAITS`), [`Source/Loom/Scheduler.cpp`](../Source/Loom/Scheduler.cpp)(`Runnable`, `Transition`).
 테스트: `Tests/Parser/scripts.loom`, `Tests/Compiler/signals.loom`·`script_errors.loom`, `Tests/Tracks/signals.loom`.
 

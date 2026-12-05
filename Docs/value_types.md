@@ -1,6 +1,6 @@
 # 값 타입 (vec2 · vec3 · vec4 · quat · color)
 
-코드: [`Include/Loom/Value.h`](../Include/Loom/Value.h), [`Source/Loom/Compiler.cpp`](../Source/Loom/Compiler.cpp), [`Source/Loom/Operations.cpp`](../Source/Loom/Operations.cpp), [`Source/Loom/Vm.cpp`](../Source/Loom/Vm.cpp), [`Source/Loom/StdLib.cpp`](../Source/Loom/StdLib.cpp). 테스트: `Tests/Compiler/vec2.loom`, `Tests/Vm/vec2.loom`, `Tests/Compiler/value_types.loom`, `Tests/Vm/value_types.loom`.
+코드: [`Include/Loom/Value.h`](../Include/Loom/Value.h), [`Source/Loom/CompilerDetail.h`](../Source/Loom/CompilerDetail.h)(정적 타입), [`Source/Loom/CompilerExpr.cpp`](../Source/Loom/CompilerExpr.cpp)(타입 계산·식 방출), [`Source/Loom/Operations.cpp`](../Source/Loom/Operations.cpp), [`Source/Loom/Vm.cpp`](../Source/Loom/Vm.cpp), [`Source/Loom/StdLib.cpp`](../Source/Loom/StdLib.cpp). 테스트: `Tests/Compiler/vec2.loom`, `Tests/Vm/vec2.loom`, `Tests/Compiler/value_types.loom`, `Tests/Vm/value_types.loom`.
 
 ## 개념
 

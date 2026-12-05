@@ -1,6 +1,6 @@
 # 이벤트
 
-코드: [`Source/Loom/Parser.cpp`](../Source/Loom/Parser.cpp)(`ParseHandler` 의 `on`), [`Source/Loom/Compiler.cpp`](../Source/Loom/Compiler.cpp)(`EventIndex`, `CompileHandler`),
+코드: [`Source/Loom/Parser.cpp`](../Source/Loom/Parser.cpp)(`ParseHandler` 의 `on`), [`Source/Loom/CompilerScript.cpp`](../Source/Loom/CompilerScript.cpp)(`EventIndex`), [`Source/Loom/Compiler.cpp`](../Source/Loom/Compiler.cpp)(`CompileHandler`),
 [`Source/Loom/Scheduler.cpp`](../Source/Loom/Scheduler.cpp)(`SendEvent`, `DispatchEvents`). 테스트: `Tests/Compiler/events.loom`, `Tests/Compiler/script_errors.loom`, `Tests/Tracks/events.loom`.
 
 ## 개념

@@ -1,6 +1,6 @@
 # watch
 
-코드: [`Source/Loom/Parser.cpp`](../Source/Loom/Parser.cpp)(`ParseWatch`), [`Source/Loom/Compiler.cpp`](../Source/Loom/Compiler.cpp)(`WatchStatement`, `CompileCondition`, `JumpStatement`, `AlwaysReturns`),
+코드: [`Source/Loom/Parser.cpp`](../Source/Loom/Parser.cpp)(`ParseWatch`), [`Source/Loom/CompilerStmt.cpp`](../Source/Loom/CompilerStmt.cpp)(`WatchStatement`, `CompileCondition`, `JumpStatement`), [`Source/Loom/CompilerDetail.h`](../Source/Loom/CompilerDetail.h)(`AlwaysReturns`),
 [`Source/Loom/Vm.cpp`](../Source/Loom/Vm.cpp)(`WATCH`·`UNWATCH`, `CheckWatches`, `Cut`), [`Source/Loom/Scheduler.cpp`](../Source/Loom/Scheduler.cpp)(`Tick`, `CheckWatches`).
 테스트: `Tests/Parser/watch.loom`, `Tests/Compiler/watch.loom`, `Tests/Tracks/watch.loom`.
 

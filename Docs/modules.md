@@ -1,6 +1,6 @@
 # 다중 파일 컴파일
 
-코드: [`Source/Loom/Compiler.h`](../Source/Loom/Compiler.h), [`Source/Loom/Compiler.cpp`](../Source/Loom/Compiler.cpp). 테스트: [`Tests/Runner.cpp`](../Tests/Runner.cpp) (`Api/multi_file`).
+코드: [`Source/Loom/Compiler.h`](../Source/Loom/Compiler.h), [`Source/Loom/Compiler.cpp`](../Source/Loom/Compiler.cpp). 테스트: [`Tests/CoreApiTests.cpp`](../Tests/CoreApiTests.cpp) (`Api/multi_file`).
 
 여러 `.loom` 소스 파일을 하나의 `Module`로 합쳐 컴파일한다.
 

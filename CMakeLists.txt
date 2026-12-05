@@ -44,11 +44,16 @@ add_library(loom_core STATIC
     Source/Loom/Value.cpp
     Source/Loom/Opcode.cpp
     Source/Loom/Compiler.cpp
+    Source/Loom/CompilerConst.cpp
+    Source/Loom/CompilerStmt.cpp
+    Source/Loom/CompilerExpr.cpp
+    Source/Loom/CompilerScript.cpp
     Source/Loom/Disassembler.cpp
     Source/Loom/Operations.cpp
     Source/Loom/Vm.cpp
     Source/Loom/Scheduler.cpp
     Source/Loom/Serializer.cpp
+    Source/Loom/SerializerValidate.cpp
     Source/Loom/Host.cpp
     Source/Loom/StdLib.cpp
 )

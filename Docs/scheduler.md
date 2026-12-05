@@ -1,7 +1,7 @@
 # 대기와 트랙
 
 코드: [`Source/Loom/Vm.h`](../Source/Loom/Vm.h)·[`Vm.cpp`](../Source/Loom/Vm.cpp)(`Track`, `WAIT`·`TRACK`·`JOIN`), [`Source/Loom/Scheduler.h`](../Source/Loom/Scheduler.h)·[`Scheduler.cpp`](../Source/Loom/Scheduler.cpp),
-[`Source/Loom/Compiler.cpp`](../Source/Loom/Compiler.cpp)(`WaitStatement`, `TrackStatement`, `CompileTrack`, `CompileMain` 의 합류).
+[`Source/Loom/CompilerStmt.cpp`](../Source/Loom/CompilerStmt.cpp)(`WaitStatement`, `TrackStatement`, `CompileTrack`), [`Source/Loom/Compiler.cpp`](../Source/Loom/Compiler.cpp)(`CompileMain` 의 합류).
 테스트: `Tests/Parser/wait.loom`·`track.loom`, `Tests/Compiler/wait.loom`·`tracks.loom`·`track_errors.loom`, `Tests/Tracks/`.
 
 ## 개념

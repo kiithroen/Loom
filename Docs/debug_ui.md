@@ -38,7 +38,7 @@ Dear ImGui와 rlImGui 기반의 인게임 디버그 패널을 추가해 전투·
 
 ## 구현 순서 및 검증 계획
 
-1. **1단계 (`World` 헤드리스 API)**: `World`에 디버그 제어 API를 추가하고 `Tests/Runner.cpp`에 헤드리스 틱 테스트를 작성해 `build.bat` 통과를 확인한다.
+1. **1단계 (`World` 헤드리스 API)**: `World`에 디버그 제어 API를 추가하고 `Tests/GameProgressTests.cpp`(`Game/debug_api`)에 헤드리스 틱 테스트를 작성해 `build.bat` 통과를 확인한다.
 2. **2단계 (빌드 및 프레임워크 훅)**: `CMakeLists.txt`에 `imgui` + `rlImGui`를 연결하고 `App.*`에 오버레이·입력 필터 훅을 추가한다.
 3. **3단계 (`DebugUi` 및 `Main.cpp` 연동)**: `DebugUi.*`에 5개 탭을 구현하고 `Main.cpp`에서 수명주기·배속·1틱 스텝을 연결한다.
 4. **4단계 (빌드·동작 검증)**: PC Debug/Release 빌드와 `-DLOOM_ENABLE_DEBUG_UI=OFF` 빌드를 모두 검증하고, 인게임에서 각 탭 동작을 수동 확인한다.

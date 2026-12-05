@@ -1,6 +1,6 @@
 # 함수와 호출
 
-코드: [`Source/Loom/Compiler.cpp`](../Source/Loom/Compiler.cpp)(`CompileProgram`, `CompileFunction`, `EmitCall`, `ReturnValue`),
+코드: [`Source/Loom/Compiler.cpp`](../Source/Loom/Compiler.cpp)(`CompileProgram`, `CompileFunction`), [`Source/Loom/CompilerExpr.cpp`](../Source/Loom/CompilerExpr.cpp)(`EmitCall`), [`Source/Loom/CompilerStmt.cpp`](../Source/Loom/CompilerStmt.cpp)(`ReturnValue`),
 [`Source/Loom/Vm.cpp`](../Source/Loom/Vm.cpp)(`Frame`, `CALL`, `RETURN`). 테스트: `Tests/Parser/functions.loom`, `Tests/Compiler/functions.loom`,
 `Tests/Compiler/function_errors.loom`, `Tests/Vm/functions.loom`.
 

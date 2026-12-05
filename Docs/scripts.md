@@ -1,7 +1,7 @@
 # 스크립트와 상태
 
 코드: [`Source/Loom/Parser.cpp`](../Source/Loom/Parser.cpp)(`ParseScript`, `ParseState`, `ParseHandler`, `ParseGo`),
-[`Source/Loom/Compiler.cpp`](../Source/Loom/Compiler.cpp)(`MergeScript`, `CollectScript`, `CompileScripts`, `CompileHandler`, `FieldInitial`, `GoStatement`),
+[`Source/Loom/CompilerScript.cpp`](../Source/Loom/CompilerScript.cpp)(`MergeScript`, `CollectScript`, `CompileScripts`), [`Source/Loom/Compiler.cpp`](../Source/Loom/Compiler.cpp)(`CompileHandler`), [`Source/Loom/CompilerConst.cpp`](../Source/Loom/CompilerConst.cpp)(`FieldInitial`), [`Source/Loom/CompilerStmt.cpp`](../Source/Loom/CompilerStmt.cpp)(`GoStatement`),
 [`Source/Loom/Scheduler.cpp`](../Source/Loom/Scheduler.cpp)(`SpawnScript`, `Transition`, `EnterState`), [`Source/Loom/Proto.h`](../Source/Loom/Proto.h)(`ScriptInfo`).
 테스트: `Tests/Parser/scripts.loom`, `Tests/Compiler/scripts.loom`·`script_members.loom`·`script_handlers.loom`·`script_errors.loom`·`effects.loom`·`inherit.loom`·`inherit_errors.loom`, `Tests/Vm/scripts.loom`, `Tests/Tracks/scripts.loom`·`script_handlers.loom`·`inherit.loom`.
 

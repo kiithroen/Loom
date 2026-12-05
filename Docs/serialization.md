@@ -1,7 +1,8 @@
 # 바이트코드 직렬화
 
-코드: [`Include/Loom/Serializer.h`](../Include/Loom/Serializer.h), [`Source/Loom/Serializer.cpp`](../Source/Loom/Serializer.cpp).
-테스트: `Tests/Runner.cpp`(`Api/bytecode_serialization`, 검증 규칙마다 고친 모듈을 거부하는지 보는 `Api/bytecode_validation`).
+코드: [`Include/Loom/Serializer.h`](../Include/Loom/Serializer.h), [`Source/Loom/Serializer.cpp`](../Source/Loom/Serializer.cpp)(쓰기·읽기),
+[`Source/Loom/SerializerValidate.cpp`](../Source/Loom/SerializerValidate.cpp)(읽은 모듈 검증, `ValidateModule`).
+테스트: `Tests/CoreApiTests.cpp`(`Api/bytecode_serialization`, 검증 규칙마다 고친 모듈을 거부하는지 보는 `Api/bytecode_validation`).
 
 ## API
 

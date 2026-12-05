@@ -1,6 +1,6 @@
 # 호스트 함수
 
-코드: [`Source/Loom/Host.h`](../Source/Loom/Host.h)(`Host`, `Bind`), [`Source/Loom/Compiler.cpp`](../Source/Loom/Compiler.cpp)(`FindCallee`, `CheckedCall`, `EmitArgument`),
+코드: [`Source/Loom/Host.h`](../Source/Loom/Host.h)(`Host`, `Bind`), [`Source/Loom/Compiler.cpp`](../Source/Loom/Compiler.cpp)(`FindCallee`), [`Source/Loom/CompilerExpr.cpp`](../Source/Loom/CompilerExpr.cpp)(`CheckedCall`, `EmitArgument`),
 [`Source/Loom/Vm.cpp`](../Source/Loom/Vm.cpp)(`CALLHOST`), [`Source/Loom/StdLib.cpp`](../Source/Loom/StdLib.cpp)(표준 함수, `FormatValues`),
 [`Source/Loom/Debug.cpp`](../Source/Loom/Debug.cpp)(테스트 호스트). 테스트: `Tests/Compiler/host.loom`, `Tests/Compiler/host_errors.loom`, `Tests/Vm/host.loom`.
 

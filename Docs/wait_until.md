@@ -1,7 +1,7 @@
 # 조건 대기
 
 코드: [`Source/Loom/Parser.cpp`](../Source/Loom/Parser.cpp)(`ParseWait`, `ParseWaitUntil`, `ParsePrefix` 의 `wait`),
-[`Source/Loom/Compiler.cpp`](../Source/Loom/Compiler.cpp)(`CompileWaitUntil`, `ComputeType` 의 `Wait`, `NoSuspend`, `CollectEffects`).
+[`Source/Loom/CompilerExpr.cpp`](../Source/Loom/CompilerExpr.cpp)(`CompileWaitUntil`, `ComputeType` 의 `Wait`), [`Source/Loom/CompilerDetail.h`](../Source/Loom/CompilerDetail.h)(`NoSuspend`), [`Source/Loom/CompilerScript.cpp`](../Source/Loom/CompilerScript.cpp)(`CollectEffects`).
 테스트: `Tests/Parser/wait.loom`, `Tests/Compiler/wait.loom`, `Tests/Tracks/until.loom`.
 
 ## 개념

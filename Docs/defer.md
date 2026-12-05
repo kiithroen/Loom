@@ -1,6 +1,6 @@
 # defer
 
-코드: [`Source/Loom/Parser.cpp`](../Source/Loom/Parser.cpp)(`ParseDefer`), [`Source/Loom/Compiler.cpp`](../Source/Loom/Compiler.cpp)(`DeferStatement`, `CompileDefer`, `CompileStatements`, `JumpStatement`),
+코드: [`Source/Loom/Parser.cpp`](../Source/Loom/Parser.cpp)(`ParseDefer`), [`Source/Loom/CompilerStmt.cpp`](../Source/Loom/CompilerStmt.cpp)(`DeferStatement`, `CompileDefer`, `CompileStatements`, `JumpStatement`),
 [`Source/Loom/Vm.cpp`](../Source/Loom/Vm.cpp)(`DEFER`·`UNDEFER`·`RETURN`, `RunDefer`, `Cut`, `Unwind`), [`Source/Loom/Scheduler.cpp`](../Source/Loom/Scheduler.cpp)(`Kill`, `KillTracks`, `RunUpdateHandler`).
 테스트: `Tests/Parser/defer.loom`, `Tests/Compiler/defer.loom`, `Tests/Compiler/defer_errors.loom`, `Tests/Tracks/defer.loom`.
 
