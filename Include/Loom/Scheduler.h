@@ -143,6 +143,8 @@ public:
 
     void SetTraceHooks(TraceHooks hooks);
     std::vector<TrackSnapshot> InspectTracks(int instanceFilter = -1) const;
+    // 살아 있는 스크립트 인스턴스 번호를 오름차순으로 돌려준다(트랙이 없는 인스턴스도 넣는다)
+    std::vector<int> LiveInstances() const;
     const TickStats& LastTickStats() const { return lastTickStats_; }
 
 private:

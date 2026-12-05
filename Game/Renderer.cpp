@@ -7,6 +7,8 @@
 #include <string>
 #include <string_view>
 
+#include "Loom/RuntimeTools.h"
+
 namespace game {
 
 // 20x10 타일 뷰포트가 focus 를 가운데에 두도록 카메라 좌상단(px)을 구하고 방 경계 안으로 클램프한다.
@@ -1148,18 +1150,9 @@ void RenderWorld(const SpriteAtlas& atlas, const World& world, int width, int he
                     std::string_view st = world.EnemyStateName(i);
                     std::string label(st);
                     for (const loom::TrackSnapshot& snap : sched->InspectTracks(e.instance)) {
-                        if (snap.state == loom::TrackState::Waiting) {
-                            label += TextFormat(" (%lldt)", static_cast<long long>(snap.remainingWaitTicks));
-                            break;
-                        }
-                        if (snap.state == loom::TrackState::HostWaiting && !snap.waitHost.empty()) {
-                            label += TextFormat(" (%.*s)", static_cast<int>(snap.waitHost.size()),
-                                                snap.waitHost.data());
-                            break;
-                        }
-                        if (snap.state == loom::TrackState::SignalWaiting && !snap.waitSignal.empty()) {
-                            label += TextFormat(" (sig:%.*s)", static_cast<int>(snap.waitSignal.size()),
-                                                snap.waitSignal.data());
+                        const std::string wait = loom::DescribeTrackWait(snap);
+                        if (!wait.empty()) {
+                            label += " (" + wait + ")";
                             break;
                         }
                     }

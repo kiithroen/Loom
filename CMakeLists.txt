@@ -197,9 +197,13 @@ if(LOOM_BUILD_GAME)
             target_include_directories(rlimgui_lib PUBLIC ${imgui_SOURCE_DIR} ${rlimgui_SOURCE_DIR})
             target_link_libraries(rlimgui_lib PUBLIC raylib)
 
+            # 2계층 디버그 패널(공통 Loom / Time 탭). 게임은 자기 탭을 더한다
+            add_library(game_debug_ui STATIC Game/Framework/DebugUi.cpp)
+            target_link_libraries(game_debug_ui PUBLIC game_framework rlimgui_lib PRIVATE loom_project_options)
+            target_compile_definitions(game_debug_ui PUBLIC LOOM_ENABLE_DEBUG_UI=1)
+
             target_sources(loom_game PRIVATE Game/DebugUi.cpp)
-            target_link_libraries(loom_game PRIVATE rlimgui_lib)
-            target_compile_definitions(loom_game PRIVATE LOOM_ENABLE_DEBUG_UI=1)
+            target_link_libraries(loom_game PRIVATE game_debug_ui)
         endif()
     endif()
 endif()

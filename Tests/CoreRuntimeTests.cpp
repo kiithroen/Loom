@@ -13,6 +13,7 @@
 #include <string>
 #include <vector>
 
+#include "Framework/DebugTime.h"
 #include "Framework/FixedLoop.h"
 #include "Framework/Input.h"
 #include "Loom/ScriptRuntime.h"
@@ -201,12 +202,20 @@ script Worker {
         reason = "InspectTracks 자식 트랙 스냅샷이 기대와 다르다";
         return false;
     }
+    if (loom::DescribeTrackWait(snaps[1]) != "4t" || !loom::DescribeTrackWait(snaps[0]).empty()) {
+        reason = "DescribeTrackWait 가 wait·합류 트랙을 기대대로 적지 않았다";
+        return false;
+    }
 
     sched.SendEvent(inst, "Ping", {});
     sched.Tick();
     snaps = sched.InspectTracks(inst);
     if (snaps.size() != 1 || snaps[0].state != loom::TrackState::HostWaiting || snaps[0].waitHost != "WaitAsync") {
         reason = "InspectTracks HostWaiting 스냅샷이 기대와 다르다";
+        return false;
+    }
+    if (loom::DescribeTrackWait(snaps[0]) != "WaitAsync") {
+        reason = "DescribeTrackWait 가 호스트 대기를 함수 이름으로 적지 않았다";
         return false;
     }
 
@@ -254,6 +263,12 @@ script Lamp {
     auto hasLine = [&](std::string_view line) { return std::find(lines.begin(), lines.end(), line) != lines.end(); };
     if (!hasLine("[1] #0 on Toggle (ok)") || !hasLine("[1] #0 Lamp: Off -> On") || !hasLine("[1] #0 emit Lit")) {
         reason = "TraceRecorder 가 이벤트·전환·시그널 줄을 기대 형식으로 남기지 않았다";
+        return false;
+    }
+    const int second = rt.Scheduler()->SpawnScript("Lamp");
+    rt.Scheduler()->Despawn(inst);
+    if (rt.Scheduler()->LiveInstances() != std::vector<int>{second}) {
+        reason = "LiveInstances 가 살아 있는 인스턴스만 돌려주지 않았다";
         return false;
     }
     loom::TraceRecorder capped(2);
@@ -912,6 +927,22 @@ bool TestFrameworkRuntime(std::string& reason) {
     acc.ConsumeEdges();
     if (acc.IsPressed(framework::Button::Action) || acc.IsReleased(framework::Button::Action)) {
         reason = "InputState ConsumeEdges 실패";
+        return false;
+    }
+
+    // 디버그 시간 조절: 멈춤이면 밀린 걸음만 한 틱씩, 아니면 배속을 쌓아 1 이 찰 때마다 한 틱
+    framework::DebugTimeControl time;
+    time.paused = true;
+    time.pendingStepTicks = 2;
+    const int pausedSteps[] = {time.ConsumeSteps(), time.ConsumeSteps(), time.ConsumeSteps()};
+    time.paused = false;
+    time.timeScale = 0.5f;
+    const int halfSteps[] = {time.ConsumeSteps(), time.ConsumeSteps()};
+    time.timeScale = 2.0f;
+    const int doubleSteps = time.ConsumeSteps();
+    if (pausedSteps[0] != 1 || pausedSteps[1] != 1 || pausedSteps[2] != 0 || halfSteps[0] + halfSteps[1] != 1 ||
+        doubleSteps != 2) {
+        reason = "DebugTimeControl::ConsumeSteps 가 멈춤·배속을 기대대로 세지 않았다";
         return false;
     }
 

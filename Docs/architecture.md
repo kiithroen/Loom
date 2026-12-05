@@ -27,12 +27,13 @@ flowchart TD
   - 입력 추상화(키보드·게임패드·모바일 터치 버튼을 단일 입력 구조체로 통합). 터치 버튼은 `AppConfig::touchOverlay` 로 끄거나(PC), 항상 켜거나(안드로이드), 첫 터치 뒤에 켠다(웹). 오른쪽 위 일시정지 버튼과 안드로이드 뒤로 가기 키는 `Pause` 다. 버튼 크기는 화면 짧은 변에 비례하되 논리 픽셀(웹 CSS 픽셀, 안드로이드 dp) 범위로 묶는다. 화면 픽셀/논리 픽셀 배율은 웹 `devicePixelRatio`, 안드로이드 화면 밀도/160 이다(`DisplayScale`). 게임은 `IsTouchOverlayActive` 로 화면 안내 문구를 터치 버튼 기준으로 바꾼다. 웹은 raylib 웹 터치 콜백이 손가락을 뗄 때 뗀 점 대신 마지막 점을 지우므로, 터치 버튼은 캔버스 터치 이벤트의 `touches` 를 JS 에서 따로 추적해 읽는다
   - 칩튠 오디오: `Framework/Synth.h` 는 raylib 없는 결정적 파형 합성(펄스·삼각파·LFSR 노이즈, 주파수 스윕, 노트 열, 16스텝 패턴 루프 곡 `LoopSong`)이고, `Framework/AudioPlayer.h` 는 게임이 정한 번호로 효과음(`Sound`)을 틀고 BGM 루프 하나를 `AudioStream` 으로 이어 채운다. 효과음 레시피와 곡 데이터, 마스터 게인은 게임이 갖는다. 웹은 첫 입력에서 오디오 잠금을 풀고, 화면에서 내려가면 게임이 `onSuspend` 에서 BGM 을 멈춘다
   - 리소스 로더(`LoadFileData` / 임베드 헤더). 웹 오디오 잠금은 miniaudio 가 click·touchend 에서, `Web/shell.html` 이 keydown 에서 푼다
+  - 디버그 UI(데스크톱, `LOOM_ENABLE_DEBUG_UI`): `game_debug_ui` 타깃의 `Framework/DebugUi.h` 가 Dear ImGui 사이드 패널과 공통 Loom / Time 탭(시간 조절, 틱 통계, 런타임 오류, 인스턴스·트랙 인스펙터, 추적 로그)을 갖고 게임은 자기 탭을 더한다. 시간 조절 `Framework/DebugTime.h` 는 디버그 UI 없이도 쓴다([`debug_ui.md`](debug_ui.md))
   - 저장 파일(`Framework/Storage.h`): `AppConfig::storageId` 이름의 플랫폼별 저장 폴더(Windows `%APPDATA%`, 그 밖의 데스크톱 `$XDG_DATA_HOME`, 웹은 IndexedDB 와 동기화하는 IDBFS 폴더, 안드로이드는 앱 내부 저장소 `internalDataPath`)에 파일 이름으로 읽고 쓴다. 쓰기는 임시 파일을 거쳐 바꿔치기하고, 웹은 쓴 뒤 IndexedDB 에 반영한다. 웹은 IndexedDB 에서 불러오기를 마친 첫 프레임에 `onInit` 을 부른다
 - **공통 런타임 (헤드리스 가능)**:
   - 고정 틱 누적기(`Step`)와 결정적 시뮬레이션 루프
   - 엔티티와 `loom::ObjectHandle` 수명 동기화(`SpawnScript` / `Despawn` / `GetField` / `SetField`)
   - 공통 호스트 바인딩(로그, 2D 이동/충돌 보조, 사운드/이펙트 트리거)
-  - 개발 도구(`Loom/RuntimeTools.h`): `TraceRecorder` 는 `TraceHooks` 로 상태 전환·이벤트·시그널을 한 줄씩 적어 최근 줄만 남기고(디버그 HUD·디버그 UI), `FindDumpHostArg`·`WriteHostManifest` 는 `--dump-host <경로>` 로 호스트 매니페스트를 쓰고, `SourceWatcher` 는 에셋 폴더의 파일 목록·크기·수정 시각을 경로 순으로 비교해 핫 리로드할 때를 알린다
+  - 개발 도구(`Loom/RuntimeTools.h`): `TraceRecorder` 는 `TraceHooks` 로 상태 전환·이벤트·시그널을 한 줄씩 적어 최근 줄만 남기고(디버그 HUD·디버그 UI), `DescribeTrackWait` 는 트랙 대기 사유를 짧게 적고, `FindDumpHostArg`·`WriteHostManifest` 는 `--dump-host <경로>` 로 호스트 매니페스트를 쓰고, `SourceWatcher` 는 에셋 폴더의 파일 목록·크기·수정 시각을 경로 순으로 비교해 핫 리로드할 때를 알린다
   - 헤드리스 테스트 도우미(`Loom/HeadlessTest.h`): PASS/FAIL 줄을 찍고 세는 `RunTest`, 파일을 바이트 그대로 읽는 `ReadAll`
   - 개발용 `.loom` 핫 리로드 및 릴리즈용 `.loomc`(또는 `EmitBytecodeHeader`) 바이트코드 로드. `ScriptRuntime` 은 새 모듈이 컴파일·`SetModuleCheck` 검사·`CheckHost` 를 모두 통과해야 바꾸고, 바꿀 때 옛 스케줄러를 `KillAll` 로 끊는다. 실패하면 돌던 모듈을 그대로 둔다. 모듈마다 문자열 풀을 새로 만들어 옛 모듈·실패한 컴파일의 문자열이 쌓이지 않는다. 컴파일 오류는 모두 한 줄씩 돌려준다
 
@@ -46,5 +47,6 @@ flowchart TD
 |---|---|---|
 | `loom_core` | 1계층 (`Loom::Core`) | `Include/Loom/`, `Source/Loom/` |
 | `loom_runtime` | 2계층 헤드리스 공통 런타임 | `Include/Loom/` (`ScriptRuntime.h`, `RuntimeTools.h`, `HeadlessTest.h`), `Source/Loom/` (`ScriptRuntime.cpp`, `RuntimeTools.cpp`) |
-| `game_framework` | 2계층 raylib 플랫폼 셸 | `Game/Framework/` (`Input.h`, `FixedLoop.h`, `App.*`, `Storage.*`, `Synth.*`, `AudioPlayer.*`) |
+| `game_framework` | 2계층 raylib 플랫폼 셸 | `Game/Framework/` (`Input.h`, `FixedLoop.h`, `App.*`, `Storage.*`, `Synth.*`, `AudioPlayer.*`, `DebugTime.h`) |
+| `game_debug_ui` | 2계층 디버그 패널(데스크톱, `LOOM_ENABLE_DEBUG_UI`) | `Game/Framework/DebugUi.*` |
 | `loom_game_sim` / `loom_game` | 3계층 샘플 게임 | `Game/` |

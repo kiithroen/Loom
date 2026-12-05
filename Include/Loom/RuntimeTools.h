@@ -30,6 +30,9 @@ private:
     std::vector<std::string> lines_;
 };
 
+// 트랙이 멈춘 까닭을 짧게 적는다: wait 면 "남은 틱t", 호스트 대기면 호스트 함수 이름, 시그널 대기면 "sig:이름". 그 밖에는 빈 문자열
+std::string DescribeTrackWait(const TrackSnapshot& snapshot);
+
 // 명령줄에서 `--dump-host <경로>` 를 찾아 경로를 돌려준다. 빌드가 이 경로로 host_manifest.json 을 갱신한다
 std::optional<std::filesystem::path> FindDumpHostArg(int argc, char** argv);
 

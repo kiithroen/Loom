@@ -10,6 +10,7 @@
 #include "Audio.h"
 #include "DebugUi.h"
 #include "Framework/App.h"
+#include "Framework/DebugTime.h"
 #include "Framework/Storage.h"
 #include "Loom/RuntimeTools.h"
 #include "Renderer.h"
@@ -112,8 +113,7 @@ int main(int argc, char** argv) {
     std::string loadError;
     int playerWalkTicks = 0;
     bool paused = false;
-    game::DebugTimeControl debugTime{};
-    float timeAccum = 0.0f;
+    framework::DebugTimeControl debugTime;
 #ifdef LOOM_ENABLE_DEBUG_UI
     game::DebugUi debugUi;
 #endif
@@ -302,19 +302,7 @@ int main(int argc, char** argv) {
         gameInput.guardPressed = input.IsPressed(framework::Button::Secondary);
         gameInput.roll = !restartedByAction && input.IsPressed(framework::Button::Roll);
         gameInput.skill = !restartedByAction && input.IsPressed(framework::Button::Skill);
-        int stepsToRun = 0;
-        if (debugTime.paused) {
-            if (debugTime.pendingStepTicks > 0) {
-                stepsToRun = 1;
-                debugTime.pendingStepTicks--;
-            }
-        } else {
-            timeAccum += debugTime.timeScale;
-            while (timeAccum >= 1.0f) {
-                stepsToRun++;
-                timeAccum -= 1.0f;
-            }
-        }
+        const int stepsToRun = debugTime.ConsumeSteps();
         // 한 프레임에 여러 틱을 돌리면(배속) 누름 에지는 첫 틱에만 넘기고, 이동·가드 유지 같은 지속 입력은 모든 틱에 넘긴다
         game::Input heldInput = gameInput;
         heldInput.attack = false;
@@ -355,8 +343,15 @@ int main(int argc, char** argv) {
 
 #ifdef LOOM_ENABLE_DEBUG_UI
     hooks.onOverlayRender = [&](framework::Canvas& canvas) {
-        debugUi.UpdateAndRender(world, canvas, config.integerScaling, debugTime, debugHud, trace.Lines(),
-                                updateTraceHooks);
+        framework::LoomDebugView loom;
+        loom.scheduler = world.ScriptScheduler();
+        loom.runtimeErrors = &world.RuntimeErrors();
+        loom.traceLines = &trace.Lines();
+        loom.time = &debugTime;
+        loom.overlay = &debugHud;
+        loom.overlayLabel = "F3 Hitbox & State Overlay";
+        loom.onOverlayToggled = updateTraceHooks;
+        debugUi.UpdateAndRender(world, canvas, config.integerScaling, loom);
     };
     hooks.shouldBlockMouse = [&]() { return debugUi.WantsCaptureMouse(); };
     hooks.shouldBlockKeyboard = [&]() { return debugUi.WantsCaptureKeyboard(); };

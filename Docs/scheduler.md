@@ -214,5 +214,6 @@ print("30 틱 뒤");      [30] string "30 틱 뒤"
 ## 트레이스·인스펙터·틱 통계
 
 - `Scheduler::SetTraceHooks(TraceHooks)` 는 상태 전환(`onTransition`), 이벤트 처리(`onEvent`), 시그널 방출(`onEmit`) 콜백을 등록한다. 미등록 시 런타임 오버헤드가 없다.
+- `Scheduler::LiveInstances()` 는 살아 있는 스크립트 인스턴스 번호를 오름차순으로 반환한다(트랙이 없는 인스턴스 포함).
 - `Scheduler::InspectTracks(instanceFilter)` 는 살아 있는 트랙의 상태·대기 사유(`remainingWaitTicks`, `waitSignal`, `waitHost`, `liveChildren`)·최상위 함수·줄 번호 스냅샷을 반환한다.
 - `Scheduler::LastTickStats()` 는 최근 틱의 실행 명령 수(`instructionsExecuted`), 활성 인스턴스/트랙 수, 처리 이벤트 수, 동적 문자열·GC 회수 수, 소요 시간(`tickTimeUs`)을 반환한다.

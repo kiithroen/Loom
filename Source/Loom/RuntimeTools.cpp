@@ -31,6 +31,19 @@ void TraceRecorder::Push(std::string line) {
     }
 }
 
+std::string DescribeTrackWait(const TrackSnapshot& snapshot) {
+    switch (snapshot.state) {
+        case TrackState::Waiting:
+            return std::format("{}t", snapshot.remainingWaitTicks);
+        case TrackState::HostWaiting:
+            return std::string(snapshot.waitHost);
+        case TrackState::SignalWaiting:
+            return snapshot.waitSignal.empty() ? std::string() : std::format("sig:{}", snapshot.waitSignal);
+        default:
+            return {};
+    }
+}
+
 std::optional<std::filesystem::path> FindDumpHostArg(int argc, char** argv) {
     for (int i = 1; i + 1 < argc; ++i) {
         if (std::string_view(argv[i]) == "--dump-host") {

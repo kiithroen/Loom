@@ -3,15 +3,14 @@
 #ifdef LOOM_ENABLE_DEBUG_UI
 
 #include <algorithm>
+#include <cstdio>
 #include <cstdlib>
 
 #include "Framework/App.h"
-#include "Loom/Scheduler.h"
 #include "Renderer.h"
 #include "World.h"
 #include "imgui.h"
 #include "raylib.h"
-#include "rlImGui.h"
 
 namespace game {
 namespace {
@@ -32,101 +31,39 @@ const char* RoomTypeLabel(RoomType type) {
 
 }  // namespace
 
-void DebugUi::Init() {
-    rlImGuiSetup(true);
-}
-
-void DebugUi::Shutdown() {
-    rlImGuiShutdown();
-}
-
-bool DebugUi::WantsCaptureMouse() const {
-    if (!open_) {
-        return false;
-    }
-    // 클릭 스폰 중에는 캔버스 클릭도 디버그 UI 가 쓰므로 게임의 마우스 입력(공격·가드)을 막는다
-    return clickToSpawn_ || ImGui::GetIO().WantCaptureMouse;
-}
-
-bool DebugUi::WantsCaptureKeyboard() const {
-    return open_ && ImGui::GetIO().WantCaptureKeyboard;
-}
-
 void DebugUi::UpdateAndRender(World& world, framework::Canvas& canvas, bool integerScaling,
-                              DebugTimeControl& timeControl, bool& debugHud,
-                              const std::vector<std::string>& traceLogs,
-                              const std::function<void()>& onToggleTrace) {
-    constexpr int kSidePanelWidth = 420;
-    if (IsKeyPressed(KEY_F1) || IsKeyPressed(KEY_GRAVE)) {
-        Toggle();
-    }
-    if (open_ != prevOpen_) {
-        if (open_) {
-            SetWindowSize(GetScreenWidth() + kSidePanelWidth, GetScreenHeight());
-            canvas.SetRightReserved(kSidePanelWidth);
-        } else {
-            SetWindowSize(std::max(320, GetScreenWidth() - kSidePanelWidth), GetScreenHeight());
-            canvas.SetRightReserved(0);
-        }
-        prevOpen_ = open_;
-    }
-    if (!open_) {
+                              const framework::LoomDebugView& loom) {
+    if (!shell_.Update(canvas)) {
         return;
     }
-
-    if (clickToSpawn_ && IsMouseButtonPressed(MOUSE_BUTTON_LEFT) && !ImGui::GetIO().WantCaptureMouse) {
-        const auto& enemies = world.Data().enemies;
-        if (selectedEnemyIdx_ >= 0 && static_cast<size_t>(selectedEnemyIdx_) < enemies.size()) {
-            // 캔버스 좌표에 렌더러와 같은 카메라 오프셋을 더해 방 타일 좌표로 바꾼다
-            const DungeonRoom& room = world.CurrentRoom();
-            const auto [camX, camY] = ComputeCameraOffset(room, world.PlayerState().x, world.PlayerState().y);
-            Vector2 cpos = canvas.ScreenToCanvas(GetMousePosition(), integerScaling);
-            float tileX = (cpos.x + static_cast<float>(camX)) / static_cast<float>(kTileSize);
-            float tileY = (cpos.y - static_cast<float>(kHudHeight) + static_cast<float>(camY)) /
-                          static_cast<float>(kTileSize);
-            if (tileX >= 0.0f && tileY >= 0.0f && tileX < static_cast<float>(room.width) &&
-                tileY < static_cast<float>(room.height)) {
-                world.SpawnEnemyById(enemies[static_cast<size_t>(selectedEnemyIdx_)].id, tileX, tileY);
-            }
-        }
+    if (clickToSpawn_ && IsMouseButtonPressed(MOUSE_BUTTON_LEFT) && !framework::DebugUi::IsMouseOverPanel()) {
+        SpawnAtMouse(world, canvas, integerScaling);
     }
+    const framework::DebugTab tabs[] = {
+        {"Player", [&] { DrawPlayerTab(world); }},
+        {"Gear", [&] { DrawGearTab(world); }},
+        {"Combat", [&] { DrawCombatTab(world); }},
+        {"Dungeon", [&] { DrawDungeonTab(world); }},
+    };
+    shell_.Render(tabs, loom);
+}
 
-    rlImGuiBegin();
-
-    const int screenW = GetScreenWidth();
-    const int screenH = GetScreenHeight();
-    ImGui::SetNextWindowPos(ImVec2(static_cast<float>(screenW - kSidePanelWidth), 0.0f), ImGuiCond_Always);
-    ImGui::SetNextWindowSize(ImVec2(static_cast<float>(kSidePanelWidth), static_cast<float>(screenH)),
-                             ImGuiCond_Always);
-    const ImGuiWindowFlags flags = ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoResize | ImGuiWindowFlags_NoCollapse;
-    if (ImGui::Begin("Loom Debug UI (F1 / `)", &open_, flags)) {
-        if (ImGui::BeginTabBar("DebugTabs")) {
-            if (ImGui::BeginTabItem("Player")) {
-                DrawPlayerTab(world);
-                ImGui::EndTabItem();
-            }
-            if (ImGui::BeginTabItem("Gear")) {
-                DrawGearTab(world);
-                ImGui::EndTabItem();
-            }
-            if (ImGui::BeginTabItem("Combat")) {
-                DrawCombatTab(world, canvas, integerScaling);
-                ImGui::EndTabItem();
-            }
-            if (ImGui::BeginTabItem("Dungeon")) {
-                DrawDungeonTab(world);
-                ImGui::EndTabItem();
-            }
-            if (ImGui::BeginTabItem("Loom / Time")) {
-                DrawLoomTimeTab(world, timeControl, debugHud, traceLogs, onToggleTrace);
-                ImGui::EndTabItem();
-            }
-            ImGui::EndTabBar();
-        }
+// 캔버스 좌표에 렌더러와 같은 카메라 오프셋을 더해 방 타일 좌표로 바꾸고, 방 안이면 고른 적을 그 자리에 놓는다
+void DebugUi::SpawnAtMouse(World& world, const framework::Canvas& canvas, bool integerScaling) {
+    const auto& enemies = world.Data().enemies;
+    if (selectedEnemyIdx_ < 0 || static_cast<size_t>(selectedEnemyIdx_) >= enemies.size()) {
+        return;
     }
-    ImGui::End();
-
-    rlImGuiEnd();
+    const DungeonRoom& room = world.CurrentRoom();
+    const auto [camX, camY] = ComputeCameraOffset(room, world.PlayerState().x, world.PlayerState().y);
+    Vector2 cpos = canvas.ScreenToCanvas(GetMousePosition(), integerScaling);
+    float tileX = (cpos.x + static_cast<float>(camX)) / static_cast<float>(kTileSize);
+    float tileY =
+        (cpos.y - static_cast<float>(kHudHeight) + static_cast<float>(camY)) / static_cast<float>(kTileSize);
+    if (tileX >= 0.0f && tileY >= 0.0f && tileX < static_cast<float>(room.width) &&
+        tileY < static_cast<float>(room.height)) {
+        world.SpawnEnemyById(enemies[static_cast<size_t>(selectedEnemyIdx_)].id, tileX, tileY);
+    }
 }
 
 void DebugUi::DrawPlayerTab(World& world) {
@@ -217,7 +154,7 @@ void DebugUi::DrawGearTab(World& world) {
     }
 }
 
-void DebugUi::DrawCombatTab(World& world, const framework::Canvas&, bool) {
+void DebugUi::DrawCombatTab(World& world) {
     const auto& enemies = world.Data().enemies;
     if (!enemies.empty()) {
         selectedEnemyIdx_ = std::clamp(selectedEnemyIdx_, 0, static_cast<int>(enemies.size()) - 1);
@@ -258,9 +195,9 @@ void DebugUi::DrawCombatTab(World& world, const framework::Canvas&, bool) {
 }
 
 void DebugUi::DrawDungeonTab(World& world) {
-    ImGui::Text("Floor: %d / %d  Room: %d  Seed: %llu",
+    ImGui::Text("Floor: %d / %d  Room: %d  Seed: %llu  Tick: %lld",
                 world.FloorNumber(), kMaxFloors, world.CurrentRoomIndex(),
-                static_cast<unsigned long long>(world.Seed()));
+                static_cast<unsigned long long>(world.Seed()), static_cast<long long>(world.TickCount()));
 
     for (int f = 1; f <= kMaxFloors; ++f) {
         if (f > 1) {
@@ -297,53 +234,6 @@ void DebugUi::DrawDungeonTab(World& world) {
             world.TeleportToRoom(static_cast<int>(i));
         }
     }
-}
-
-void DebugUi::DrawLoomTimeTab(World& world, DebugTimeControl& timeControl, bool& debugHud,
-                              const std::vector<std::string>& traceLogs,
-                              const std::function<void()>& onToggleTrace) {
-    ImGui::Checkbox("Pause Simulation", &timeControl.paused);
-    ImGui::SameLine();
-    if (ImGui::Button("Step 1 Tick")) {
-        timeControl.paused = true;
-        timeControl.pendingStepTicks++;
-    }
-
-    const float scales[] = {0.25f, 0.5f, 1.0f, 2.0f};
-    const char* scaleLabels[] = {"0.25x", "0.5x", "1x", "2x"};
-    for (int i = 0; i < 4; ++i) {
-        if (i > 0) {
-            ImGui::SameLine();
-        }
-        bool active = (timeControl.timeScale == scales[i]);
-        if (active) {
-            ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.25f, 0.55f, 0.85f, 1.0f));
-        }
-        if (ImGui::Button(scaleLabels[i])) {
-            timeControl.timeScale = scales[i];
-        }
-        if (active) {
-            ImGui::PopStyleColor();
-        }
-    }
-
-    if (ImGui::Checkbox("F3 Hitbox & State Overlay", &debugHud)) {
-        if (onToggleTrace) {
-            onToggleTrace();
-        }
-    }
-
-    ImGui::Separator();
-    ImGui::Text("Tick: %lld", static_cast<long long>(world.TickCount()));
-    ImGui::Text("Enemies: %zu (Alive: %d)", world.Enemies().size(), world.AliveEnemyCount());
-
-    ImGui::Separator();
-    ImGui::Text("Recent Trace Logs (%zu):", traceLogs.size());
-    ImGui::BeginChild("TraceLogScroll", ImVec2(0.0f, 160.0f), true);
-    for (const std::string& line : traceLogs) {
-        ImGui::TextUnformatted(line.c_str());
-    }
-    ImGui::EndChild();
 }
 
 }  // namespace game

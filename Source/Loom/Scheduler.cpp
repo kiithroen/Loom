@@ -848,6 +848,16 @@ void Scheduler::SetTraceHooks(TraceHooks hooks) {
     }
 }
 
+std::vector<int> Scheduler::LiveInstances() const {
+    std::vector<int> out;
+    for (int i = 0; i < static_cast<int>(instances_.size()); ++i) {
+        if (IsAlive(i)) {
+            out.push_back(i);
+        }
+    }
+    return out;
+}
+
 std::vector<TrackSnapshot> Scheduler::InspectTracks(int instanceFilter) const {
     std::vector<TrackSnapshot> out;
     for (const Entry& entry : tracks_) {

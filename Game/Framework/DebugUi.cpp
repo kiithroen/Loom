@@ -1,0 +1,234 @@
+#include "Framework/DebugUi.h"
+
+#ifdef LOOM_ENABLE_DEBUG_UI
+
+#include <algorithm>
+#include <cstdint>
+#include <cstdio>
+
+#include "Framework/App.h"
+#include "Loom/RuntimeTools.h"
+#include "Loom/Scheduler.h"
+#include "imgui.h"
+#include "raylib.h"
+#include "rlImGui.h"
+
+namespace framework {
+namespace {
+
+constexpr int kSidePanelWidth = 420;
+constexpr size_t kShownRuntimeErrors = 4;
+
+const char* TrackStateLabel(loom::TrackState state) {
+    switch (state) {
+        case loom::TrackState::Ready:
+            return "Ready";
+        case loom::TrackState::Waiting:
+            return "Wait";
+        case loom::TrackState::Spawning:
+            return "Spawn";
+        case loom::TrackState::Joining:
+            return "Join";
+        case loom::TrackState::HostWaiting:
+            return "Host";
+        case loom::TrackState::Going:
+            return "Go";
+        case loom::TrackState::SignalWaiting:
+            return "Signal";
+        case loom::TrackState::Finished:
+            return "Done";
+        case loom::TrackState::Failed:
+            return "Failed";
+    }
+    return "?";
+}
+
+void DrawTimeControls(DebugTimeControl& time) {
+    ImGui::Checkbox("Pause Simulation", &time.paused);
+    ImGui::SameLine();
+    if (ImGui::Button("Step 1 Tick")) {
+        time.paused = true;
+        time.pendingStepTicks++;
+    }
+
+    const float scales[] = {0.25f, 0.5f, 1.0f, 2.0f};
+    const char* scaleLabels[] = {"0.25x", "0.5x", "1x", "2x"};
+    for (int i = 0; i < 4; ++i) {
+        if (i > 0) {
+            ImGui::SameLine();
+        }
+        bool active = (time.timeScale == scales[i]);
+        if (active) {
+            ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.25f, 0.55f, 0.85f, 1.0f));
+        }
+        if (ImGui::Button(scaleLabels[i])) {
+            time.timeScale = scales[i];
+        }
+        if (active) {
+            ImGui::PopStyleColor();
+        }
+    }
+}
+
+// 인스턴스 하나(inst 가 -1 이면 인스턴스가 없는 main 등의 트랙)를 접을 수 있는 노드로 그리고 그 트랙들을 나열한다.
+// snaps 는 instance 순으로 정렬돼 있어야 한다
+void DrawTrackGroup(const loom::Scheduler& scheduler, const std::vector<loom::TrackSnapshot>& snaps, int inst) {
+    auto first = std::lower_bound(snaps.begin(), snaps.end(), inst,
+                                  [](const loom::TrackSnapshot& s, int i) { return s.instance < i; });
+    auto last = first;
+    while (last != snaps.end() && last->instance == inst) {
+        ++last;
+    }
+    const size_t count = static_cast<size_t>(last - first);
+    char label[192];
+    if (inst < 0) {
+        if (count == 0) {
+            return;
+        }
+        std::snprintf(label, sizeof(label), "Free tracks (%zu)", count);
+    } else {
+        const std::string_view script = scheduler.ScriptNameOf(inst);
+        const std::string_view state = scheduler.StateNameOf(inst);
+        std::snprintf(label, sizeof(label), "#%d %.*s : %.*s (%zu)", inst, static_cast<int>(script.size()),
+                      script.data(), static_cast<int>(state.size()), state.data(), count);
+    }
+    // 상태가 바뀌어도 펼친 노드가 접히지 않게 ID 는 인스턴스 번호로 준다
+    if (ImGui::TreeNode(reinterpret_cast<void*>(static_cast<intptr_t>(inst)), "%s", label)) {
+        for (auto it = first; it != last; ++it) {
+            const std::string wait = loom::DescribeTrackWait(*it);
+            ImGui::Text("t%d %-6s %.*s:%d %s", it->trackId, TrackStateLabel(it->state),
+                        static_cast<int>(it->function.size()), it->function.data(), it->line, wait.c_str());
+        }
+        ImGui::TreePop();
+    }
+}
+
+// 살아 있는 인스턴스를 번호 순으로, 그 뒤에 인스턴스 없는 트랙 묶음을 그린다
+void DrawInstanceInspector(const loom::Scheduler& scheduler) {
+    std::vector<loom::TrackSnapshot> snaps = scheduler.InspectTracks();
+    std::stable_sort(snaps.begin(), snaps.end(),
+                     [](const loom::TrackSnapshot& a, const loom::TrackSnapshot& b) { return a.instance < b.instance; });
+    const std::vector<int> instances = scheduler.LiveInstances();
+    ImGui::Text("Script Instances: %zu  Live Tracks: %zu", instances.size(), snaps.size());
+    ImGui::BeginChild("InstanceScroll", ImVec2(0.0f, 220.0f), true);
+    for (int inst : instances) {
+        DrawTrackGroup(scheduler, snaps, inst);
+    }
+    DrawTrackGroup(scheduler, snaps, -1);
+    ImGui::EndChild();
+}
+
+}  // namespace
+
+void DebugUi::Init() { rlImGuiSetup(true); }
+
+void DebugUi::Shutdown() { rlImGuiShutdown(); }
+
+bool DebugUi::WantsCaptureMouse(bool canvasClicks) const {
+    if (!open_) {
+        return false;
+    }
+    return canvasClicks || ImGui::GetIO().WantCaptureMouse;
+}
+
+bool DebugUi::WantsCaptureKeyboard() const { return open_ && ImGui::GetIO().WantCaptureKeyboard; }
+
+bool DebugUi::IsMouseOverPanel() { return ImGui::GetIO().WantCaptureMouse; }
+
+bool DebugUi::Update(Canvas& canvas) {
+    if (IsKeyPressed(KEY_F1) || IsKeyPressed(KEY_GRAVE)) {
+        open_ = !open_;
+    }
+    if (open_ != prevOpen_) {
+        if (open_) {
+            SetWindowSize(GetScreenWidth() + kSidePanelWidth, GetScreenHeight());
+            canvas.SetRightReserved(kSidePanelWidth);
+        } else {
+            SetWindowSize(std::max(320, GetScreenWidth() - kSidePanelWidth), GetScreenHeight());
+            canvas.SetRightReserved(0);
+        }
+        prevOpen_ = open_;
+    }
+    return open_;
+}
+
+void DebugUi::Render(std::span<const DebugTab> tabs, const LoomDebugView& loom) {
+    rlImGuiBegin();
+
+    const int screenW = GetScreenWidth();
+    const int screenH = GetScreenHeight();
+    ImGui::SetNextWindowPos(ImVec2(static_cast<float>(screenW - kSidePanelWidth), 0.0f), ImGuiCond_Always);
+    ImGui::SetNextWindowSize(ImVec2(static_cast<float>(kSidePanelWidth), static_cast<float>(screenH)),
+                             ImGuiCond_Always);
+    const ImGuiWindowFlags flags = ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoResize | ImGuiWindowFlags_NoCollapse;
+    // 창의 닫기 버튼은 open_ 만 끈다. 창 폭은 다음 Update 가 되돌린다
+    if (ImGui::Begin("Loom Debug UI (F1 / `)", &open_, flags)) {
+        if (ImGui::BeginTabBar("DebugTabs")) {
+            for (const DebugTab& tab : tabs) {
+                if (ImGui::BeginTabItem(tab.name)) {
+                    if (tab.draw) {
+                        tab.draw();
+                    }
+                    ImGui::EndTabItem();
+                }
+            }
+            if (ImGui::BeginTabItem("Loom / Time")) {
+                DrawLoomTab(loom);
+                ImGui::EndTabItem();
+            }
+            ImGui::EndTabBar();
+        }
+    }
+    ImGui::End();
+
+    rlImGuiEnd();
+}
+
+void DebugUi::DrawLoomTab(const LoomDebugView& loom) {
+    if (loom.time) {
+        DrawTimeControls(*loom.time);
+    }
+    if (loom.overlay && ImGui::Checkbox(loom.overlayLabel, loom.overlay) && loom.onOverlayToggled) {
+        loom.onOverlayToggled();
+    }
+
+    if (loom.scheduler) {
+        const loom::TickStats& stats = loom.scheduler->LastTickStats();
+        ImGui::Separator();
+        ImGui::Text("Tick: %lld  Instances: %d  Tracks: %d  Events: %d", static_cast<long long>(stats.tick),
+                    stats.activeInstances, stats.activeTracks, stats.eventsDispatched);
+        ImGui::Text("Ops: %lld  Time: %lld us  Strings: %zu (GC -%zu)",
+                    static_cast<long long>(stats.instructionsExecuted), static_cast<long long>(stats.tickTimeUs),
+                    stats.dynamicStrings, stats.gcFreedStrings);
+    }
+
+    if (loom.runtimeErrors && !loom.runtimeErrors->empty()) {
+        const std::vector<loom::Diagnostic>& errors = *loom.runtimeErrors;
+        ImGui::Separator();
+        ImGui::TextColored(ImVec4(1.0f, 0.4f, 0.4f, 1.0f), "Runtime Errors (%zu):", errors.size());
+        const size_t first = errors.size() > kShownRuntimeErrors ? errors.size() - kShownRuntimeErrors : 0;
+        for (size_t i = first; i < errors.size(); ++i) {
+            const loom::Diagnostic& d = errors[i];
+            ImGui::TextWrapped("%s:%d: %s", d.file.c_str(), d.line, d.message.c_str());
+        }
+    }
+
+    if (loom.scheduler) {
+        ImGui::Separator();
+        DrawInstanceInspector(*loom.scheduler);
+    }
+
+    if (loom.traceLines) {
+        ImGui::Separator();
+        ImGui::Text("Recent Trace Logs (%zu):", loom.traceLines->size());
+        ImGui::BeginChild("TraceLogScroll", ImVec2(0.0f, 160.0f), true);
+        for (const std::string& line : *loom.traceLines) {
+            ImGui::TextUnformatted(line.c_str());
+        }
+        ImGui::EndChild();
+    }
+}
+
+}  // namespace framework
+
+#endif  // LOOM_ENABLE_DEBUG_UI
