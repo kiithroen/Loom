@@ -26,7 +26,8 @@ public:
     using ModuleCheck = std::function<std::optional<std::string>(const loom::Module&)>;
     void SetModuleCheck(ModuleCheck check) { moduleCheck_ = std::move(check); }
 
-    // Load* 는 실패하면 지금 모듈·스케줄러를 그대로 둔다. 성공하면 옛 스케줄러의 트랙을 끊고(KillAll) 바꾼다
+    // Load* 는 실패하면 지금 모듈·스케줄러를 그대로 둔다. 성공하면 옛 스케줄러의 트랙을 끊고(KillAll) 바꾼다.
+    // 모듈마다 문자열 풀을 새로 만든다. 바꾸면 옛 모듈의 문자열(옛 StringId)은 풀과 함께 버려진다. 실패한 모듈의 문자열도 남지 않는다
     bool LoadSource(std::string_view source, std::string& error, int tickRate = 60);
     bool LoadUnits(std::span<const loom::SourceUnit> units, std::string& error, int tickRate = 60);
     bool LoadDirectory(const std::filesystem::path& dir, std::string& error, int tickRate = 60);
@@ -38,8 +39,9 @@ public:
 
     loom::Host& Host() { return host_; }
     const loom::Host& Host() const { return host_; }
-    loom::StringPool& Strings() { return strings_; }
-    const loom::StringPool& Strings() const { return strings_; }
+    // 지금 모듈의 문자열 풀. 다음 Load* 가 성공하면 다른 풀로 바뀐다
+    loom::StringPool& Strings() { return *strings_; }
+    const loom::StringPool& Strings() const { return *strings_; }
     const loom::Module* Module() const { return module_.get(); }
     loom::Scheduler* Scheduler() { return scheduler_.get(); }
     const loom::Scheduler* Scheduler() const { return scheduler_.get(); }
@@ -50,11 +52,12 @@ public:
 
 private:
     static std::string FormatDiagnostics(const std::vector<loom::Diagnostic>& diagnostics);
-    bool ActivateModule(std::unique_ptr<loom::Module> nextModule, std::string& error);
+    bool ActivateModule(std::unique_ptr<loom::Module> nextModule, std::unique_ptr<loom::StringPool> nextStrings,
+                        std::string& error);
 
     ModuleCheck moduleCheck_;
     loom::Host host_;
-    loom::StringPool strings_;
+    std::unique_ptr<loom::StringPool> strings_ = std::make_unique<loom::StringPool>();  // scheduler_ 보다 먼저 선언해 나중에 사라진다
     std::unique_ptr<loom::Module> module_;
     std::unique_ptr<loom::Scheduler> scheduler_;
     std::vector<loom::Diagnostic> runtimeErrors_;

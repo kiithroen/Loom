@@ -174,7 +174,7 @@ std::string ToDisplayString(const Value& value, const StringPool& strings);
 // 디버그 표현. 문자열은 따옴표로 감싼다
 std::string Repr(const Value& value, const StringPool& strings);
 
-// ==. 정수와 실수는 수로 비교하고(1 == 1.0), 종류가 다르면 거짓이다. 문자열은 인터닝 덕에 포인터 비교다
+// ==. 정수와 실수는 수로 정확히 비교하고(1 == 1.0, 2^53 을 넘는 정수도 정확하다), 종류가 다르면 거짓이다. 문자열은 인터닝 덕에 포인터 비교다
 bool ValuesEqual(const Value& a, const Value& b);
 
 }  // namespace loom

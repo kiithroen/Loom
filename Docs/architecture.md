@@ -30,7 +30,7 @@ flowchart TD
   - 고정 틱 누적기(`Step`)와 결정적 시뮬레이션 루프
   - 엔티티와 `loom::ObjectHandle` 수명 동기화(`SpawnScript` / `Despawn` / `GetField` / `SetField`)
   - 공통 호스트 바인딩(로그, 2D 이동/충돌 보조, 사운드/이펙트 트리거)
-  - 개발용 `.loom` 핫 리로드 및 릴리즈용 `.loomc`(또는 `EmitBytecodeHeader`) 바이트코드 로드. `ScriptRuntime` 은 새 모듈이 컴파일·`SetModuleCheck` 검사·`CheckHost` 를 모두 통과해야 바꾸고, 바꿀 때 옛 스케줄러를 `KillAll` 로 끊는다. 실패하면 돌던 모듈을 그대로 둔다
+  - 개발용 `.loom` 핫 리로드 및 릴리즈용 `.loomc`(또는 `EmitBytecodeHeader`) 바이트코드 로드. `ScriptRuntime` 은 새 모듈이 컴파일·`SetModuleCheck` 검사·`CheckHost` 를 모두 통과해야 바꾸고, 바꿀 때 옛 스케줄러를 `KillAll` 로 끊는다. 실패하면 돌던 모듈을 그대로 둔다. 모듈마다 문자열 풀을 새로 만들어 옛 모듈·실패한 컴파일의 문자열이 쌓이지 않는다. 컴파일 오류는 모두 한 줄씩 돌려준다
 
 이 분리를 유지하면 게임 로직과 스크립트 연동을 raylib 창 없이 틱 단위로 헤드리스 테스트할 수 있다.
 

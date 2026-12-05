@@ -1,5 +1,6 @@
 #include "Loom/Value.h"
 
+#include <cmath>
 #include <format>
 
 namespace loom {
@@ -184,12 +185,31 @@ std::string Repr(const Value& value, const StringPool& strings) {
     return value.type == ValueType::String ? QuoteString(strings.Get(value.stringId)) : ToDisplayString(value, strings);
 }
 
+namespace {
+
+// int 와 실수를 정확히 견준다. double 로 바꿔 견주면 2^53 을 넘는 int 가 이웃한 수와 같아진다.
+// 실수가 정수가 아니거나 int64 범위 밖(NaN 포함)이면 같을 수 없다
+bool IntEqualsFloat(int64_t i, double d) {
+    if (!(d >= -9223372036854775808.0 && d < 9223372036854775808.0) || std::trunc(d) != d) {
+        return false;
+    }
+    return static_cast<int64_t>(d) == i;
+}
+
+}  // namespace
+
 bool ValuesEqual(const Value& a, const Value& b) {
     if (a.IsNumber() && b.IsNumber()) {
         if (a.type == ValueType::Int && b.type == ValueType::Int) {
             return a.integer == b.integer;
         }
-        return a.AsDouble() == b.AsDouble();
+        if (a.type == ValueType::Int) {
+            return IntEqualsFloat(a.integer, b.number);
+        }
+        if (b.type == ValueType::Int) {
+            return IntEqualsFloat(b.integer, a.number);
+        }
+        return a.number == b.number;
     }
     if (a.type == ValueType::Handle && b.type == ValueType::Nil) {
         return !a.handle.IsValid();

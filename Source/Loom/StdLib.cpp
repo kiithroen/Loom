@@ -142,8 +142,11 @@ std::shared_ptr<StandardRandom> AddStandardLibrary(Host& host) {
             return {};
         }
         int64_t clampedStart = std::max<int64_t>(0, start);
+        // clampedStart + len 이 넘치지 않게 끝을 int64 최댓값에서 자른다(끝이 문자열보다 뒤면 문자열 끝이다)
+        int64_t end = len > std::numeric_limits<int64_t>::max() - clampedStart ? std::numeric_limits<int64_t>::max()
+                                                                                 : clampedStart + len;
         size_t beginByte = CodePointByteOffset(s, clampedStart);
-        size_t endByte = CodePointByteOffset(s, clampedStart + len);
+        size_t endByte = CodePointByteOffset(s, end);
         return std::string(s.substr(beginByte, endByte - beginByte));
     });
     host.Bind("Find", [](std::string_view s, std::string_view needle) -> int64_t {
@@ -247,16 +250,17 @@ std::shared_ptr<StandardRandom> AddStandardLibrary(Host& host) {
             dot = -dot;
         }
         if (dot > 0.9995) {
-            double len = std::sqrt(
-                std::pow(a.x + (b.x - a.x) * t, 2) + std::pow(a.y + (b.y - a.y) * t, 2) +
-                std::pow(a.z + (b.z - a.z) * t, 2) + std::pow(a.w + (b.w - a.w) * t, 2));
+            // 거의 같은 방향이면 선형 보간 뒤 정규화한다
+            double x = a.x + (b.x - a.x) * t;
+            double y = a.y + (b.y - a.y) * t;
+            double z = a.z + (b.z - a.z) * t;
+            double w = a.w + (b.w - a.w) * t;
+            double len = std::sqrt(x * x + y * y + z * z + w * w);
             if (len <= 1e-6) {
                 return {};
             }
-            return {static_cast<float>((a.x + (b.x - a.x) * t) / len),
-                    static_cast<float>((a.y + (b.y - a.y) * t) / len),
-                    static_cast<float>((a.z + (b.z - a.z) * t) / len),
-                    static_cast<float>((a.w + (b.w - a.w) * t) / len)};
+            return {static_cast<float>(x / len), static_cast<float>(y / len), static_cast<float>(z / len),
+                    static_cast<float>(w / len)};
         }
         double theta0 = std::acos(std::clamp(dot, -1.0, 1.0));
         double theta = theta0 * t;

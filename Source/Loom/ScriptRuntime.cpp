@@ -9,17 +9,23 @@
 
 namespace loom {
 
+// 진단을 모두 한 줄씩 적는다
 std::string ScriptRuntime::FormatDiagnostics(const std::vector<loom::Diagnostic>& diagnostics) {
-    if (diagnostics.empty()) {
-        return {};
+    std::string out;
+    for (const loom::Diagnostic& d : diagnostics) {
+        if (!out.empty()) {
+            out += '\n';
+        }
+        out += d.file.empty() ? std::format("{}:{}: {}", d.line, d.column, d.message)
+                              : std::format("{}:{}:{}: {}", d.file, d.line, d.column, d.message);
     }
-    const auto& d = diagnostics.front();
-    return d.file.empty() ? std::format("{}:{}: {}", d.line, d.column, d.message)
-                          : std::format("{}:{}:{}: {}", d.file, d.line, d.column, d.message);
+    return out;
 }
 
-// 모듈 검사(moduleCheck_)와 스케줄러 생성이 모두 성공한 뒤에만 기존 스케줄러를 끊고 교체한다
-bool ScriptRuntime::ActivateModule(std::unique_ptr<loom::Module> nextModule, std::string& error) {
+// 모듈 검사(moduleCheck_)와 스케줄러 생성이 모두 성공한 뒤에만 기존 스케줄러를 끊고 교체한다.
+// 옛 스케줄러 → 옛 모듈 → 옛 문자열 풀 순서로 버린다(앞의 것이 뒤의 것을 가리킨다)
+bool ScriptRuntime::ActivateModule(std::unique_ptr<loom::Module> nextModule,
+                                   std::unique_ptr<loom::StringPool> nextStrings, std::string& error) {
     if (moduleCheck_) {
         if (std::optional<std::string> rejected = moduleCheck_(*nextModule)) {
             error = std::move(*rejected);
@@ -27,7 +33,7 @@ bool ScriptRuntime::ActivateModule(std::unique_ptr<loom::Module> nextModule, std
         }
     }
     std::string schedError;
-    auto nextScheduler = loom::Scheduler::Create(*nextModule, host_, strings_, &schedError);
+    auto nextScheduler = loom::Scheduler::Create(*nextModule, host_, *nextStrings, &schedError);
     if (!nextScheduler) {
         error = std::move(schedError);
         return false;
@@ -39,6 +45,7 @@ bool ScriptRuntime::ActivateModule(std::unique_ptr<loom::Module> nextModule, std
     scheduler_ = std::move(nextScheduler);
     scheduler_->SetTraceHooks(traceHooks_);
     module_ = std::move(nextModule);
+    strings_ = std::move(nextStrings);
     runtimeErrors_.clear();
     return true;
 }
@@ -46,23 +53,25 @@ bool ScriptRuntime::ActivateModule(std::unique_ptr<loom::Module> nextModule, std
 bool ScriptRuntime::LoadSource(std::string_view source, std::string& error, int tickRate) {
     loom::CompileOptions options;
     options.tickRate = tickRate;
-    loom::CompileResult compiled = loom::CompileSource(source, strings_, host_, options);
+    auto nextStrings = std::make_unique<loom::StringPool>();
+    loom::CompileResult compiled = loom::CompileSource(source, *nextStrings, host_, options);
     if (!compiled.module) {
         error = FormatDiagnostics(compiled.diagnostics);
         return false;
     }
-    return ActivateModule(std::move(compiled.module), error);
+    return ActivateModule(std::move(compiled.module), std::move(nextStrings), error);
 }
 
 bool ScriptRuntime::LoadUnits(std::span<const loom::SourceUnit> units, std::string& error, int tickRate) {
     loom::CompileOptions options;
     options.tickRate = tickRate;
-    loom::CompileResult compiled = loom::CompileUnits(units, strings_, host_, options);
+    auto nextStrings = std::make_unique<loom::StringPool>();
+    loom::CompileResult compiled = loom::CompileUnits(units, *nextStrings, host_, options);
     if (!compiled.module) {
         error = FormatDiagnostics(compiled.diagnostics);
         return false;
     }
-    return ActivateModule(std::move(compiled.module), error);
+    return ActivateModule(std::move(compiled.module), std::move(nextStrings), error);
 }
 
 bool ScriptRuntime::LoadDirectory(const std::filesystem::path& dir, std::string& error, int tickRate) {
@@ -71,10 +80,13 @@ bool ScriptRuntime::LoadDirectory(const std::filesystem::path& dir, std::string&
         error = "스크립트 디렉터리를 열 수 없다: " + dir.string();
         return false;
     }
+    // 순회 중 오류(권한, 끊긴 링크)를 예외 대신 ec 로 받는다
     std::vector<std::filesystem::path> paths;
-    for (const auto& entry : std::filesystem::directory_iterator(dir, ec)) {
-        if (entry.is_regular_file() && entry.path().extension() == ".loom") {
-            paths.push_back(entry.path());
+    std::filesystem::directory_iterator it(dir, ec);
+    for (; !ec && it != std::filesystem::directory_iterator(); it.increment(ec)) {
+        std::error_code fileEc;
+        if (it->is_regular_file(fileEc) && it->path().extension() == ".loom") {
+            paths.push_back(it->path());
         }
     }
     if (ec) {
@@ -101,6 +113,10 @@ bool ScriptRuntime::LoadDirectory(const std::filesystem::path& dir, std::string&
         }
         std::ostringstream ss;
         ss << in.rdbuf();
+        if (in.bad()) {
+            error = "스크립트 파일을 읽을 수 없다: " + paths[i].string();
+            return false;
+        }
         contents[i] = ss.str();
         units.push_back({paths[i].filename().string(), contents[i]});
     }
@@ -108,12 +124,13 @@ bool ScriptRuntime::LoadDirectory(const std::filesystem::path& dir, std::string&
 }
 
 bool ScriptRuntime::LoadBytecode(std::span<const uint8_t> bytes, std::string& error) {
-    loom::DeserializeResult loaded = loom::DeserializeModule(bytes, strings_);
+    auto nextStrings = std::make_unique<loom::StringPool>();
+    loom::DeserializeResult loaded = loom::DeserializeModule(bytes, *nextStrings);
     if (!loaded.Ok()) {
         error = std::move(loaded.error);
         return false;
     }
-    return ActivateModule(std::move(loaded.module), error);
+    return ActivateModule(std::move(loaded.module), std::move(nextStrings), error);
 }
 
 bool ScriptRuntime::ResetScheduler(std::string* error) {
@@ -126,7 +143,7 @@ bool ScriptRuntime::ResetScheduler(std::string* error) {
         return true;
     }
     std::string err;
-    auto nextScheduler = loom::Scheduler::Create(*module_, host_, strings_, &err);
+    auto nextScheduler = loom::Scheduler::Create(*module_, host_, *strings_, &err);
     if (!nextScheduler) {
         if (error) {
             *error = std::move(err);

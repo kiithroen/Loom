@@ -4396,6 +4396,35 @@ bool TestFrameworkRuntime(std::string& reason) {
         return false;
     }
 
+    // 컴파일 오류는 모두 보고한다. 실패한 컴파일과 바꾼 모듈의 문자열은 지금 모듈의 풀에 남지 않는다
+    {
+        loom::ScriptRuntime fresh;
+        loom::AddStandardLibrary(fresh.Host());
+        const char* plain = "script S { initial state A { enter { } } }";
+        if (!fresh.LoadSource(plain, err)) {
+            reason = "문자열 풀 비교용 모듈 컴파일 실패: " + err;
+            return false;
+        }
+        size_t plainCount = fresh.Strings().TotalCount();
+        loom::ScriptRuntime reload;
+        loom::AddStandardLibrary(reload.Host());
+        if (!reload.LoadSource("string a = \"옛 모듈만 쓴다\"; script S { initial state A { enter { } } }", err) ||
+            !reload.LoadSource(plain, err)) {
+            reason = "리로드 실패: " + err;
+            return false;
+        }
+        if (reload.LoadSource("int x = y; int z = w; string b = \"실패한 컴파일\";", err) ||
+            err.find("y") == std::string::npos || err.find("w") == std::string::npos || err.find('\n') == std::string::npos) {
+            reason = "컴파일 오류를 모두 보고하지 않았다: " + err;
+            return false;
+        }
+        if (reload.Strings().TotalCount() != plainCount) {
+            reason = std::format("옛 모듈·실패한 컴파일의 문자열이 남았다: {} (새로 읽으면 {})", reload.Strings().TotalCount(),
+                                 plainCount);
+            return false;
+        }
+    }
+
     // 리로드·스케줄러 재생성은 옛 스케줄러에서 멈춘 호스트 함수의 onCancel 을 부른다
     loom::ScriptRuntime waitRt;
     int cancelled = 0;
