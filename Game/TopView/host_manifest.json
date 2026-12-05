@@ -22,6 +22,10 @@
       "members": { "EnemySpikeDamageBonus": 0, "KnockbackScaleBonus": 1, "WallSlamDamageBonus": 2, "RollCooldownScale": 3, "SkillCooldownScale": 4 }
     },
     {
+      "name": "DropKind",
+      "members": { "ShieldHeart": 0, "AttackOrb": 1, "SpeedOrb": 2 }
+    },
+    {
       "name": "BuyResult",
       "members": { "Bought": 0, "NotEnoughGold": 1, "SoldOut": 2, "CannotCarry": 3 }
     }
@@ -1242,6 +1246,26 @@
       "params": ["vec2"],
       "variadic": false,
       "returns": null,
+      "waits": false,
+      "property": false,
+      "objectMember": false,
+      "formatParam": -1
+    },
+    {
+      "name": "SpawnDrop",
+      "params": ["int", "vec2"],
+      "variadic": false,
+      "returns": null,
+      "waits": false,
+      "property": false,
+      "objectMember": false,
+      "formatParam": -1
+    },
+    {
+      "name": "PlayerShield",
+      "params": [],
+      "variadic": false,
+      "returns": "int",
       "waits": false,
       "property": false,
       "objectMember": false,

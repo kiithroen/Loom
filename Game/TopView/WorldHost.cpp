@@ -44,7 +44,7 @@ void World::RegisterObjectHost() {
     host.Bind("PlayerPos", [this]() -> loom::Vec2 { return {player_.x, player_.y}; });
     host.Bind("PlayerHp", [this]() -> int64_t { return player_.hp; });
     host.Bind("PlayerMaxHp", [this]() -> int64_t { return player_.maxHp; });
-    host.Bind("PlayerAttackDamage", [this]() -> int64_t { return player_.damage; });
+    host.Bind("PlayerAttackDamage", [this]() -> int64_t { return PlayerAttackPower(); });
     host.Bind("LastAttackWasCounter", [this]() -> bool { return player_.lastAttackWasCounter; });
     host.Bind("FireSwordBeam", [this](bool empowered) { FirePlayerSwordBeam(empowered); });
 }

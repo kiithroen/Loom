@@ -164,6 +164,18 @@ void World::RegisterPlayerStatHost() {
             heartPickups_.push_back({currentRoomIndex_, pos.x, pos.y, false});
         }
     });
+    host.Enum("DropKind", {
+        {"ShieldHeart", DropKind::ShieldHeart},
+        {"AttackOrb", DropKind::AttackOrb},
+        {"SpeedOrb", DropKind::SpeedOrb},
+    });
+    host.Bind("SpawnDrop", [this](int64_t kind, loom::Vec2 pos) {
+        if (kind < 0 || kind > static_cast<int64_t>(DropKind::SpeedOrb)) {
+            return;
+        }
+        SpawnDrop(static_cast<DropKind>(kind), pos.x, pos.y);
+    });
+    host.Bind("PlayerShield", [this]() -> int64_t { return player_.shield; });
 }
 
 // 플레이어 동작(공격·가드·구르기·차지·스킬)과 그 대기(Wait*)

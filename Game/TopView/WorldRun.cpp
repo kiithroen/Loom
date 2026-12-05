@@ -39,6 +39,7 @@ void World::Reset() {
     lastAttackHitbox_ = {};
     heartPickups_.clear();
     goldPickups_.clear();
+    dropPickups_.clear();
     dialogue_ = {};
     skillPedestals_.clear();
     weaponPedestals_.clear();
@@ -177,6 +178,8 @@ void World::EnterFloor(int floorNumber) {
     upgradePedestals_.clear();
     heartPickups_.clear();
     goldPickups_.clear();
+    dropPickups_.clear();
+    player_.orb.pickupRoom = -1;  // 방 번호는 층마다 새로 매기므로 새 층의 첫 클리어에서 끝나게 한다
     CloseDialogue();
     stairs_ = {};
     hitstopTicks_ = 0;
@@ -282,8 +285,12 @@ void World::ForceClearRoom() {
     KillAllEnemies();
     if (currentRoomIndex_ >= 0 && static_cast<size_t>(currentRoomIndex_) < floor_.rooms.size()) {
         DungeonRoom& room = floor_.rooms[static_cast<size_t>(currentRoomIndex_)];
+        const bool wasCleared = room.cleared;
         room.cleared = true;
         room.doorsLocked = false;
+        if (!wasCleared) {
+            OnRoomCleared();
+        }
         if (room.type == RoomType::Boss) {
             OnBossFloorCleared();
         }

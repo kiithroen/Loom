@@ -261,6 +261,36 @@ void SceneBossReward(Recorder& r) {
     r.Capture("after upgrade");
 }
 
+// 드랍 아이템: 바닥의 파란 하트·공격 구슬·속도 구슬, 주운 뒤 HUD 의 방어막 하트와 구슬 아이콘, 화살을 방어막이 받은 모습
+void SceneDrops(Recorder& r) {
+    game::World& w = r.World();
+    r.Step({});
+    w.SetPlayerPosition(4.0f, 6.0f);
+    w.SpawnDrop(game::DropKind::ShieldHeart, 11.5f, 3.5f);
+    w.SpawnDrop(game::DropKind::AttackOrb, 13.5f, 3.5f);
+    w.SpawnDrop(game::DropKind::SpeedOrb, 15.5f, 3.5f);
+    r.Step({}, 6);
+    r.Capture("drops on floor");
+    const float px = w.PlayerState().x;
+    const float py = w.PlayerState().y;
+    w.SpawnDrop(game::DropKind::ShieldHeart, px, py);
+    w.SpawnDrop(game::DropKind::ShieldHeart, px, py);
+    w.SpawnDrop(game::DropKind::SpeedOrb, px, py);
+    r.Step({}, 4);
+    r.Capture("shield 2 + speed orb");
+    game::ProjectileSpawnDesc arrow;
+    arrow.x = px + 2.0f;
+    arrow.y = py;
+    arrow.dirX = -1.0f;
+    arrow.dirY = 0.0f;
+    w.SpawnProjectile(arrow);
+    for (int i = 0; i < 30 && w.PlayerState().shield == 2; ++i) {
+        r.Step({});
+    }
+    r.Step({}, 2);
+    r.Capture("shield took the hit");
+}
+
 struct Scene {
     const char* name;
     void (*run)(Recorder&);
@@ -273,6 +303,7 @@ const Scene kScenes[] = {
     {"telegraph", SceneTelegraph},
     {"shop", SceneShop},
     {"bossreward", SceneBossReward},
+    {"drops", SceneDrops},
 };
 
 }  // namespace

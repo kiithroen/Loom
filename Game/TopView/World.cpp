@@ -457,6 +457,7 @@ void World::Step(const Input& input) {
         }
     }
     UpdateGoldPickups();
+    UpdateDropPickups();
 
     if (attackBufferTicks_ > 0) attackBufferTicks_--;
     if (rollBufferTicks_ > 0) rollBufferTicks_--;

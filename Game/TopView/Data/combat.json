@@ -60,5 +60,10 @@
     "swordHitstopTicks": 3,
     "parryHitstopTicks": 6,
     "playerHurtHitstopTicks": 3
+  },
+  "drops": {
+    "maxShield": 3,
+    "orbAttackBonus": 1,
+    "orbSpeedScale": 1.25
   }
 }

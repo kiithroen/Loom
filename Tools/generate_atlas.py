@@ -1571,6 +1571,41 @@ def draw_upgrades(atlas):
         blit(atlas, col, 8, g)
 
 
+def draw_drops(atlas):
+    # Row 8 col 11: 파란 하트(방어막). HUD·바닥 하트(7행 0칸)와 같은 모양을 파랑으로 다시 칠한다
+    recolor = {PALETTE["R"]: PALETTE["B"]}
+    for y in range(CELL):
+        for x in range(CELL):
+            px = atlas.getpixel((x, 7 * CELL + y))
+            atlas.putpixel((11 * CELL + x, 8 * CELL + y), recolor.get(px, px))
+
+    # Row 8 col 12..13: 강화 구슬(공격력·이동 속도). 바닥에서는 1배로, HUD 에서는 10x10 으로 그린다.
+    # H 반짝임, M 몸, S 그림자, C 빛나는 속
+    orb = [
+        "................",
+        "................",
+        "................",
+        "......0000......",
+        ".....0HMMM0.....",
+        "....0HMMMMS0....",
+        "....0MMCCMS0....",
+        "....0MCCCCS0....",
+        "....0MMCCMS0....",
+        "....0SMMMSS0....",
+        ".....0SSSS0.....",
+        "......0000......",
+        "................",
+        "................",
+        "................",
+        "................",
+    ]
+    assert len(orb) == CELL and all(len(row) == CELL for row in orb), "orb size"
+    for col, colors in ((12, {"H": "W", "M": "R", "S": "r", "C": "o"}), (13, {"H": "W", "M": "E", "S": "e", "C": "c"})):
+        g = make_grid()
+        stamp_lines(g, 0, 0, ["".join(colors.get(ch, ch) for ch in row) for row in orb])
+        blit(atlas, col, 8, g)
+
+
 def main():
     atlas = Image.new("RGBA", (WIDTH, HEIGHT), (0, 0, 0, 0))
     draw_floor_tiles(atlas)
@@ -1589,6 +1624,7 @@ def main():
     draw_new_bosses(atlas)
     draw_shop(atlas)
     draw_upgrades(atlas)
+    draw_drops(atlas)
 
     out_path = Path(__file__).resolve().parent.parent / "Game" / "TopView" / "Assets" / "atlas.png"
     out_path.parent.mkdir(parents=True, exist_ok=True)

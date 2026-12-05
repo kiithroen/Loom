@@ -7,7 +7,7 @@ Loom과 `loom_runtime` + `game_framework` 위에서 만드는 고전 판타지 �
 | 항목 | 규격 |
 |---|---|
 | 가상 해상도 | `320×180` (16:9, `16×16` 타일) |
-| 화면 배치 | 상단 `320×20` HUD(하트·골드·미니맵·유물 슬롯) + 하단 `320×160` 방 영역(`20×10` 타일) |
+| 화면 배치 | 상단 `320×20` HUD(하트·방어막·강화 구슬·골드·미니맵·유물 슬롯) + 하단 `320×160` 방 영역(`20×10` 타일) |
 | 문 배치 | 외벽 상·하·좌·우 중앙 2타일 폭 |
 | 아트 방향성 | 주인공 3방향(하·상·좌 + 좌우 반전), 일반 적 쿼터뷰 2방향(앞대각·뒤대각 + 좌우 반전), 보스 정면 + 좌우 반전 |
 
@@ -26,6 +26,7 @@ Loom과 `loom_runtime` + `game_framework` 위에서 만드는 고전 판타지 �
 - **방 템플릿**: `20×10` 기본 1×1 방(성소·팔각형 등 내부 `#` 실루엣 변주 포함)과 최대 `40×20` 가변 크기 대형 방(`30×10`·`30×12` 전투 방, `30×16` 보스 방)을 지원하며, `320×160` 뷰포트에서 플레이어 중심 카메라 추적과 문 슬라이드 전환을 수행한다
 - **지형 및 유물**: 지형은 외벽·기둥과 `.loom`으로 제어하는 주기적 가시 함정으로 구성한다. 보물 방 유물은 받침대 중 하나에 다가가 A로 직접 줍는다
 - **보스 처치 보상**: 계단 옆에 하트 2개와 스킬 교체·무기 교체·체급 강화 받침대 셋이 나오고, 셋 중 하나만 집는다
+- **드랍 아이템**: 체력이 가득 찬 채 노히트로 방을 끝내면 하트 대신 파란 하트(방어막)가 나오고, 적은 낮은 확률로 강화 구슬(공격력 또는 이동 속도)을 떨어뜨린다
 - **골드와 상점**: 적이 죽으면 골드를 떨어뜨리고, 상점 방의 상인에게서 소모품·소형 강화·유물을 골드로 산다. 골드는 층을 넘어가도 남고 새 런에서 0 이 된다
 
 ## 적·보스 구성 (목표)
@@ -56,12 +57,12 @@ Loom과 `loom_runtime` + `game_framework` 위에서 만드는 고전 판타지 �
 |---|---|
 | 엔진 | C++ + raylib (FetchContent 5.5) |
 | 자리 | `Game/TopView/` (`Art.*`, `Audio.*`, `Dungeon.*`, `GameData.*`, `Renderer.*`, `World.h`, `World*.cpp`(틱·스크립트 로드 `World`, 런·층·방 진행 `WorldRun`, 받침대·보상·유물 `WorldRewards`, 상점·골드·대화창 `WorldShop`, 플레이어 틱 `WorldPlayer`, 스폰·액터 조회 `WorldActors`, 전투 판정 `WorldCombat`, 이동·충돌·방 전환 `WorldPhysics`, 연출 `WorldFx`, 호스트 바인딩 `WorldHost*`), `Main.cpp`, `Assets/atlas.png`, `Data/*.json`, `Rooms/*.txt`, `Scripts/*.loom`) |
-| 아트·렌더링 | 지하묘지 20색 제한 팔레트(`game::palette`), `256×160` `16×16` 스프라이트 아틀라스(`Game/TopView/Assets/atlas.png`, `Tools/generate_atlas.py` 생성): 던전 타일셋(바닥 4변형·벽 오토타일링·수평/수직 문·가시 함정 3단계·받침대·스폰 마법진), 주인공 3방향(하·상·좌 + 좌우 반전), 적 3종 쿼터뷰 2방향(앞대각·뒤대각 + 좌우 반전), 보스 `32×32` 정면, 유물 5종·투사체·하트 HUD, 상점(상인·금화 각 2프레임, 진열대, 상점 물건 3종), 체급 강화 아이콘 3종(돌판 테두리, 10×10 축소에서 남는 줄·열에 맞춰 그림) |
+| 아트·렌더링 | 지하묘지 20색 제한 팔레트(`game::palette`), `256×160` `16×16` 스프라이트 아틀라스(`Game/TopView/Assets/atlas.png`, `Tools/generate_atlas.py` 생성): 던전 타일셋(바닥 4변형·벽 오토타일링·수평/수직 문·가시 함정 3단계·받침대·스폰 마법진), 주인공 3방향(하·상·좌 + 좌우 반전), 적 3종 쿼터뷰 2방향(앞대각·뒤대각 + 좌우 반전), 보스 `32×32` 정면, 유물 5종·투사체·하트 HUD, 상점(상인·금화 각 2프레임, 진열대, 상점 물건 3종), 체급 강화 아이콘 3종(돌판 테두리, 10×10 축소에서 남는 줄·열에 맞춰 그림), 드랍 아이콘(8행 11열 파란 하트, 12·13열 공격·속도 구슬) |
 | 오디오 | `Game/TopView/Audio.*` 가 `SfxId` 마다 효과음 레시피와 BGM 곡 데이터(층별 던전 테마·보스 테마)를 갖고, 프레임워크 칩튠 합성(`Framework/Synth.h`)으로 만들어 `Framework/AudioPlayer.h` 로 튼다. 월드는 헤드리스로 `SfxId` 이벤트만 쌓는다 |
 | 로직 | 고정 틱(`game::kTickRate`). 헤드리스 `game::World` 를 창 루프와 테스트 러너가 같이 쓴다 |
 | 던전 및 방 | 시드 기반 1층 던전 트리(`Start`·`Combat`·막다른 `Treasure`·가장 먼 막다른 `Boss`·`Shop`), `20×10` ASCII 방 템플릿 로더, 슬라이드 방 전환, `CombatRoom.loom` 문 잠금/스폰/해제 연출, `SpikeTrap.loom` 주기 가시 함정, 상단 `20px` HUD(하트·골드·유물 슬롯 5칸·미니맵) |
 | 전투·패링·적 | 4방향 스냅 근접 부채꼴 베기·넉백·풀피 검기(`SwordBeam`), B 가드 유지 + 연타 감쇠 저스트 패링(`ParryWindowForDecay`), 투사체(`Arrow`) 및 반사, 히트스톱(`hitstopTicks_`), 적 3종(`Slime`·`SkeletonArcher`·`SkeletonKnight`), 보스(`CryptGuardian`) 2페이즈·`BossRoom.loom` |
-| 유물·런 상태 | 보스 처치 보상 묶음(스킬·무기·체급 택1, `Data/upgrades.json`), 보물 방·보상 전투 방 받침대 택1 및 유물 10종(`HeartVessel`·`KeenEdge`·`SwiftBoots`·`AegisCrest`·`VampiricFang`·`PrismShield`·`ShockBuckler`·`IronBoots`·`ShadowCloak`·`CrushingGauntlet`), 전투 방 하트 드랍(노히트 확정), `RunState`(`Playing`·`Dead`·`Victory`) 및 새 시드 재시작 |
+| 유물·런 상태 | 보스 처치 보상 묶음(스킬·무기·체급 택1, `Data/upgrades.json`), 보물 방·보상 전투 방 받침대 택1 및 유물 10종(`HeartVessel`·`KeenEdge`·`SwiftBoots`·`AegisCrest`·`VampiricFang`·`PrismShield`·`ShockBuckler`·`IronBoots`·`ShadowCloak`·`CrushingGauntlet`), 전투 방 하트 드랍(노히트 확정, 체력이 가득 차면 파란 하트), 강화 구슬 드랍, `RunState`(`Playing`·`Dead`·`Victory`) 및 새 시드 재시작 |
 
 ### 전투·패링 및 투사체 규칙 (`game::World`)
 
@@ -86,6 +87,15 @@ Loom과 `loom_runtime` + `game_framework` 위에서 만드는 고전 판타지 �
 - **고르는 법**: 스킬은 장착하지 않은 스킬 중 `(시드 + 층) % 개수`, 무기는 들지 않은 무기 중 `(시드 + 층 x 3) % 개수`, 체급은 `upgrades.json` 의 `(시드 + 층 x 5) % 개수` 번째다
 - **체급 강화** (`ApplyUpgrade`): `upgrades.json` 의 `attackDamage`(공격력)·`maxHp`(최대 체력, 그 뒤 `heal` 만큼 회복)·`guardStamina`(가드 스태미나 최대치)·`rollCooldownScale`(구르기 쿨타임 배율, 곱해서 쌓인다)를 플레이어 기본 값에 바로 더한다. 구르기 배율은 `Player::rollCooldownScale` 에 두어 유물 보정(`mods`)을 다시 걸 때 지워지지 않는다. 받침대 안내 문구는 효과 필드로 만든다(`DescribeUpgrade`)
 - **줍기 순서**: A 와 `TryPlayerInteract` 는 유물, 스킬, 무기, 체급 받침대 순으로 줍기를 시도하고(`TryPickupNearbyReward`), 없으면 계단, 상점 순이다. 화면 안내도 같은 순서로 하나만 띄운다
+
+### 드랍 아이템 (`WorldRewards.cpp`)
+
+- **종류** (`DropKind`): `ShieldHeart`(파란 하트), `AttackOrb`(공격 구슬), `SpeedOrb`(속도 구슬). 바닥 픽업은 방 단위로 남고(`DropPickups`), 골드처럼 `kGoldMagnetRange` 안에서 끌려와 `kGoldPickupRange` 에서 줍는 즉시 적용한다. 층을 옮기거나 새 런이면 지운다
+- **파란 하트**: 주우면 `Player::shield` 가 1 오르고 `combat.json` `drops.maxShield` 에서 멈춘다. 방어막이 가득 차면 파란 하트는 끌려오지도 주워지지도 않고 그 자리에 남는다. 받는 피해는 방어막에서 먼저 빼고 남은 만큼 체력에서 뺀다(`ApplyPlayerDamage`). 방어막은 층을 넘어가도 남는다
+- **강화 구슬**: 한 번에 하나만 걸리고(`Player::orb`), 새로 주우면 바꿔 건다. 공격 구슬은 `PlayerAttackPower()` 에 `drops.orbAttackBonus` 를 더하고(근접·회전 베기·검기와 `PlayerAttackDamage()` 가 이 값을 쓴다), 속도 구슬은 `PlayerMoveSpeed()` 에 `drops.orbSpeedScale` 을 곱한다. 주운 방이 아닌 방을 클리어하면(`OnRoomCleared`) 꺼진다. 층을 옮기면 주운 방 기록을 지워 그 층의 첫 클리어에 꺼진다
+- **방 클리어 훅** (`OnRoomCleared`): `UnlockDoors` 와 디버그 강제 클리어가 부른다. 게임 모드에 `RoomCleared` 를 알리고 강화 구슬 만료를 본다
+- **스크립트 쪽**: `CombatRoom.loom` 은 노히트 하트를 줄 때 체력이 가득 차 있으면 `SpawnDrop(DropKind.ShieldHeart, ...)` 를 부른다. `Mob.loom` 의 `Dead` 상태는 `_orbDropChance` 확률로 공격·속도 구슬 중 하나를 반반으로 떨어뜨린다(`enemies.json` `fields` 로 적마다 덮어쓴다)
+- **HUD**: 빨간 하트 뒤에 방어막만큼 파란 하트를 잇고, 강화 구슬이 걸려 있으면 하트 줄 오른쪽에 그 구슬 아이콘을 띄운다
 
 ### 상점·골드 (`WorldShop.cpp`)
 
@@ -157,12 +167,14 @@ Loom과 `loom_runtime` + `game_framework` 위에서 만드는 고전 판타지 �
 | `RoomKind` | 호스트 `enum` | 방 종류(`Start`, `Combat`, `Treasure`, `Boss`, `Shop`) |
 | `SpawnEnemy(id, pos)` | 함수 | `Data/enemies.json` 정의 ID로 적을 스폰하고 핸들을 돌려준다. 벽 안 좌표면 가까운 빈 칸으로 옮긴다 |
 | `RoomKindCurrent()` / `RoomDepth()` / `IsRewardRoom()` | 함수 | 현재 방 종류·깊이·보상 방 여부를 조회한다 |
-| `PlayerAttackDamage()` | 함수 | 플레이어 기본 공격력을 돌려준다 |
+| `PlayerAttackDamage()` | 함수 | 플레이어 공격력(공격 구슬 보너스 포함)을 돌려준다 |
 | `RoomSpawnCount()` / `RoomSpawnPos(i)` | 함수 | 현재 방 일반 적 스폰 지점 개수와 좌표를 조회한다 |
 | `RoomBossSpawnCount()` / `RoomBossSpawnPos(i)` | 함수 | 현재 방 보스 스폰 지점 개수와 좌표를 조회한다. 번호가 범위 밖이면 방 가운데 근처 좌표를 돌려준다 |
 | `SetPlayerStats(maxHp, hp, atk, speed)` | 함수 | 양수 인자에 한해 플레이어 기본 스탯을 설정한다 |
 | `GrantRelicById(id)` | 함수 | `Data/relics.json` ID로 유물을 지급한다 |
 | `SpawnHeart(pos)` | 함수 | 현재 방 지정 위치에 하트 픽업을 생성한다 |
+| `DropKind` | 호스트 `enum` | 드랍 아이템 종류(`ShieldHeart`, `AttackOrb`, `SpeedOrb`) |
+| `SpawnDrop(kind, pos)` / `PlayerShield()` | 함수 | 현재 방 지정 위치에 드랍 픽업 생성, 플레이어 방어막(파란 하트) 수 조회 |
 | `PlayerFlag` / `PlayerMod` | 호스트 `enum` | 플레이어 플래그(`SpikeImmune`, `WaterImmune`, `LavaImmune`)와 누적 보정치(`EnemySpikeDamageBonus`, `KnockbackScaleBonus`, `WallSlamDamageBonus`, `RollCooldownScale`, `SkillCooldownScale`) |
 | `SetPlayerFlag(flag, enabled)` / `AddPlayerMod(mod, delta)` | 함수 | 유물 스크립트의 `enter` 에서 플레이어 플래그와 보정치를 건다 |
 | `PlayerFacing()` / `HealPlayer(n)` / `GrantParryCounter()` | 함수 | 플레이어 바라보기 벡터 조회, 체력 회복, 패링 카운터 버프 부여 |
@@ -210,4 +222,4 @@ Loom과 `loom_runtime` + `game_framework` 위에서 만드는 고전 판타지 �
 - **조작**: WASD/화살표 이동(8방향 이동, 4방향 바라보기 스냅, 대화 선택지 위아래), 마우스 좌클릭/Space/Z 공격(A, 소폭 전진 스텝, 검은 누르고 있으면 차지 후 회전 베기), 마우스 우클릭/X 방패 가드·저스트 패링(B), Left Shift/C/Left Ctrl 구르기·대시(C), E/V 액티브 스킬(S), M 음소거(설정 저장 파일에 남는다), P/ESC 일시정지(웹은 탭이 숨으면, 안드로이드는 화면에서 내려가면 저절로 일시정지), R 새 시드 1층 재시작, F5 `Scripts/`·`Rooms/`·`Data/`·`Assets/` 핫 리로드(데스크톱은 파일이 바뀌면 저절로 다시 읽는다. 실패 시 기존 상태 유지), F3 디버그 HUD(적 상태·대기 사유, 사각형 히트박스, `TickStats`, 최근 `TraceHooks` 로그)
 - **터치 조작**(안드로이드, 첫 터치 뒤의 웹): 왼쪽 아래 D패드, 오른쪽 아래 A·B·C·S 버튼, 오른쪽 위 II 일시정지. 안드로이드 뒤로 가기 키도 일시정지다. 일시정지·사망 화면 안내 문구는 터치 버튼 이름으로 바뀐다. 웹을 터치 기기에서 세로로 들면 화면 위쪽에 가로로 돌리라는 안내가 뜬다(`Web/shell.html`)
 - **호스트 매니페스트**: `loom_topview --dump-host Game/TopView/host_manifest.json` 으로 호스트 시그니처를 덤프하고 `loom check --host Game/TopView/host_manifest.json Game/TopView/Scripts` 로 게임 빌드 없이 스크립트를 검증한다
-- **검증**: `Tests/Game*Tests.cpp` 의 `Game/*` 테스트(`Game/enemy_script`, `Game/combat_melee`, `Game/parry_and_guard`, `Game/spike_trap`, `Game/run_lifecycle`, `Game/damage_events_and_relics`, `Game/run_flow`, `Game/boss_reward_choice`, `Game/fast_move`, `Game/shop_buy_through_dialogue` 등)가 `game::World` 와 `Dungeon` 을 헤드리스 틱 단위로 확인한다
+- **검증**: `Tests/Game*Tests.cpp` 의 `Game/*` 테스트(`Game/enemy_script`, `Game/combat_melee`, `Game/parry_and_guard`, `Game/spike_trap`, `Game/run_lifecycle`, `Game/damage_events_and_relics`, `Game/run_flow`, `Game/boss_reward_choice`, `Game/drop_pickups`, `Game/fast_move`, `Game/shop_buy_through_dialogue` 등)가 `game::World` 와 `Dungeon` 을 헤드리스 틱 단위로 확인한다

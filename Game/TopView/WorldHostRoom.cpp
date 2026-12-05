@@ -31,7 +31,7 @@ void World::RegisterRoomHost() {
             room.doorsLocked = false;
             room.cleared = true;
             if (!wasCleared) {
-                NotifyGameMode("RoomCleared");
+                OnRoomCleared();
             }
         }
     });

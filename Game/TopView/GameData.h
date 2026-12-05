@@ -186,6 +186,11 @@ struct CombatConfig {
     int swordHitstopTicks = 3;
     int parryHitstopTicks = 6;
     int playerHurtHitstopTicks = 3;
+
+    // drops (파란 하트 방어막·강화 구슬)
+    int maxShield = 3;
+    int orbAttackBonus = 1;
+    float orbSpeedScale = 1.25f;
 };
 
 struct GameData {

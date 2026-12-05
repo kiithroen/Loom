@@ -105,7 +105,7 @@ void World::StepPlayerPhysics(const Input& /*activeInput*/, float mx, float my, 
     const bool guardBroken = player_.guard.breakTicks > 0;
     if (playerAlive) {
         if (player_.IsRolling()) {
-            float rollSpeed = player_.speed * (player_.IsRollInvuln() ? data_.combat.rollSpeedScale : data_.combat.rollRecoverySpeedScale);
+            float rollSpeed = PlayerMoveSpeed() * (player_.IsRollInvuln() ? data_.combat.rollSpeedScale : data_.combat.rollRecoverySpeedScale);
             MovePlayer(player_.roll.dirX * rollSpeed * kDt, player_.roll.dirY * rollSpeed * kDt);
             player_.roll.ticks--;
             if (player_.roll.ticks == 0) {
@@ -130,7 +130,7 @@ void World::StepPlayerPhysics(const Input& /*activeInput*/, float mx, float my, 
                     mx /= len;
                     my /= len;
                 }
-                float moveSpeed = player_.speed * player_.move.scale;
+                float moveSpeed = PlayerMoveSpeed() * player_.move.scale;
                 TileKind underPlayer = CurrentRoom().TileAt(static_cast<int>(std::floor(player_.x)),
                                                               static_cast<int>(std::floor(player_.y)));
                 if (underPlayer == TileKind::Water && !player_.mods.waterImmune) {
@@ -239,7 +239,7 @@ void World::StepPlayerLegacy(const Input& activeInput, bool attackPressed, bool 
 
     if (playerAlive) {
         if (player_.IsRolling()) {
-            float rollSpeed = player_.speed * (player_.IsRollInvuln() ? data_.combat.rollSpeedScale : data_.combat.rollRecoverySpeedScale);
+            float rollSpeed = PlayerMoveSpeed() * (player_.IsRollInvuln() ? data_.combat.rollSpeedScale : data_.combat.rollRecoverySpeedScale);
             MovePlayer(player_.roll.dirX * rollSpeed * kDt, player_.roll.dirY * rollSpeed * kDt);
             player_.roll.ticks--;
             if (player_.roll.ticks == 0) {
@@ -264,7 +264,7 @@ void World::StepPlayerLegacy(const Input& activeInput, bool attackPressed, bool 
                     mx /= len;
                     my /= len;
                 }
-                float moveSpeed = player_.speed * (player_.guard.active ? data_.combat.guardMoveSpeedScale : 1.0f);
+                float moveSpeed = PlayerMoveSpeed() * (player_.guard.active ? data_.combat.guardMoveSpeedScale : 1.0f);
                 TileKind underPlayer = CurrentRoom().TileAt(static_cast<int>(std::floor(player_.x)),
                                                               static_cast<int>(std::floor(player_.y)));
                 if (underPlayer == TileKind::Water && !player_.mods.waterImmune) {

@@ -26,7 +26,15 @@ script CombatRoom
             }
             else if (!WasRoomDamaged() || RandomChance(0.5))
             {
-                SpawnHeart(RoomCenter());
+                // 체력이 가득 차 있으면 하트 대신 파란 하트(방어막)를 놓는다
+                if (PlayerHp() >= PlayerMaxHp())
+                {
+                    SpawnDrop(DropKind.ShieldHeart, RoomCenter());
+                }
+                else
+                {
+                    SpawnHeart(RoomCenter());
+                }
             }
             go Cleared;
         }

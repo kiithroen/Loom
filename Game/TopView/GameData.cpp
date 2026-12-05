@@ -936,6 +936,15 @@ bool ParseCombatJson(std::string_view json, CombatConfig& out, std::string& erro
                     })) {
                     return false;
                 }
+            } else if (section == "drops") {
+                if (!parseObject([&](const std::string& k) {
+                        if (k == "maxShield") return p.ParseInt(cfg.maxShield, error);
+                        if (k == "orbAttackBonus") return p.ParseInt(cfg.orbAttackBonus, error);
+                        if (k == "orbSpeedScale") return p.ParseFloat(cfg.orbSpeedScale, error);
+                        return p.SkipValue(error);
+                    })) {
+                    return false;
+                }
             } else {
                 if (!p.SkipValue(error)) return false;
             }
@@ -955,6 +964,10 @@ bool ParseCombatJson(std::string_view json, CombatConfig& out, std::string& erro
     if (cfg.playerMaxHp <= 0 || cfg.playerSpeed <= 0.0f || cfg.playerRadius <= 0.0f ||
         cfg.playerAttackDamage <= 0 || cfg.playerAttackRange <= 0.0f || cfg.rollDurationTicks <= 0) {
         error = "combat.json: 기본 플레이어/구르기 수치는 양수여야 한다";
+        return false;
+    }
+    if (cfg.maxShield < 0 || cfg.orbAttackBonus < 0 || cfg.orbSpeedScale <= 0.0f) {
+        error = "combat.json: drops 의 maxShield·orbAttackBonus 는 0 이상, orbSpeedScale 은 양수여야 한다";
         return false;
     }
     out = std::move(cfg);

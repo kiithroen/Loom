@@ -65,7 +65,7 @@ void World::PlayerMeleeBox(float forwardOffset, float range, float halfWidth, in
     sweep.range = range;
     sweep.halfWidth = halfWidth;
     sweep.damage =
-        player_.damage + (player_.lastAttackWasCounter ? data_.combat.parryCounterDamageBonus : 0) + damageBonus;
+        PlayerAttackPower() + (player_.lastAttackWasCounter ? data_.combat.parryCounterDamageBonus : 0) + damageBonus;
     sweep.knockbackSpeed = data_.combat.swordKnockbackSpeed * knockbackScale;
     EvaluatePlayerMeleeSweep();
     sweep.ticks--;
@@ -85,7 +85,7 @@ void World::StartPlayerSpin() {
     sweep.radius = c.spinRadius;
     sweep.ticks = sweep.totalTicks = std::max(1, c.spinTicks);
     sweep.startTick = tick_;
-    sweep.damage = player_.damage * std::max(1, c.spinDamageScale);
+    sweep.damage = PlayerAttackPower() * std::max(1, c.spinDamageScale);
     sweep.knockbackSpeed = c.swordKnockbackSpeed * c.spinKnockbackScale;
     sweep.clanked = true;  // 회전 베기는 벽 튕김을 내지 않는다
     EmitSfx(SfxId::SpinSlash);
@@ -195,7 +195,7 @@ void World::FirePlayerSwordBeam(bool empowered) {
     beam.dirY = fyf;
     beam.speed = data_.combat.beamSpeed;
     beam.radius = empowered ? (data_.combat.beamRadius * 1.2f) : data_.combat.beamRadius;
-    beam.damage = player_.damage + (empowered ? data_.combat.parryCounterDamageBonus : 0);
+    beam.damage = PlayerAttackPower() + (empowered ? data_.combat.parryCounterDamageBonus : 0);
     beam.maxDistance = data_.combat.beamMaxDistance * (empowered ? data_.combat.parryCounterBeamRangeScale : 1.0f);
     beam.lifeTicks = 120;
     beam.ignorePlayerAttackId = player_.attack.serial;
@@ -439,7 +439,10 @@ bool World::ApplyPlayerDamage(int damage) {
     if (godMode_ || player_.hp <= 0 || damage <= 0) {
         return false;
     }
-    player_.hp = std::max(0, player_.hp - damage);
+    // 파란 하트가 먼저 받고 남은 피해만 체력에서 뺀다. 방어막으로 막아도 피격 연출·무적·노히트 판정은 같다
+    const int absorbed = std::min(player_.shield, damage);
+    player_.shield -= absorbed;
+    player_.hp = std::max(0, player_.hp - (damage - absorbed));
     player_.hurtFlashTicks = kHurtFlashTicks;
     player_.invulnTicks = kPlayerInvulnTicks;
     roomDamaged_ = true;

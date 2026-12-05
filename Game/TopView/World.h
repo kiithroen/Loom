@@ -184,6 +184,16 @@ struct DashState {
     int damage = 1;
 };
 
+// 바닥 드랍 종류. 값은 호스트 enum DropKind 와 같다
+enum class DropKind : uint8_t { ShieldHeart = 0, AttackOrb = 1, SpeedOrb = 2 };
+
+// 강화 구슬 효과. 주운 방이 아닌 방을 하나 클리어하면 끝난다. 새 구슬을 주우면 종류와 주운 방을 갈아 끼운다
+struct PowerOrbBuff {
+    bool active = false;
+    DropKind kind = DropKind::AttackOrb;
+    int pickupRoom = -1;  // 층을 옮기면 -1 로 지워 새 층의 첫 클리어에서 끝난다
+};
+
 struct PlayerMods {
     bool spikeImmune = false;
     bool waterImmune = false;
@@ -283,6 +293,10 @@ struct Player : Actor {
     int skillCooldownTicks = 0;
     int skillMaxCooldownTicks = 0;
     int skillVisualTicks = 0;
+
+    // 파란 하트 수. 피해를 체력보다 먼저 받고 런 끝까지 남는다(최대 combat.maxShield)
+    int shield = 0;
+    PowerOrbBuff orb;
 
     // 체급 강화가 곱해 둔 구르기 쿨타임 배율. 유물 보정(mods)과 달리 유물을 바꿔도 지워지지 않고 런 끝까지 남는다
     float rollCooldownScale = 1.0f;
@@ -413,6 +427,16 @@ struct FloorStairs {
     int tx = 0;
     int ty = 0;
     bool active = false;
+};
+
+// 끌려와 바로 적용하는 바닥 드랍(파란 하트·강화 구슬). 방 단위로 남고, 골드와 같은 거리에서 끌려와 주워진다.
+// 방어막이 가득 찼으면 파란 하트는 끌려오지 않고 남는다
+struct DropPickup {
+    int roomIndex = -1;
+    float x = 0.0f;
+    float y = 0.0f;
+    DropKind kind = DropKind::ShieldHeart;
+    bool taken = false;
 };
 
 struct HeartPickup {
@@ -581,6 +605,12 @@ public:
     bool IsNearStairs() const;
     const std::vector<HeartPickup>& HeartPickups() const { return heartPickups_; }
     const std::vector<GoldPickup>& GoldPickups() const { return goldPickups_; }
+    const std::vector<DropPickup>& DropPickups() const { return dropPickups_; }
+    // 현재 방 (x, y) 에 드랍 하나를 놓는다
+    void SpawnDrop(DropKind kind, float x, float y);
+    // 강화 구슬을 반영한 플레이어 공격력과 이동 속도. 근접·검기·회전 베기·PlayerAttackDamage 와 걷기·구르기가 쓴다
+    int PlayerAttackPower() const;
+    float PlayerMoveSpeed() const;
     int Gold() const { return player_.gold; }
     void SetGold(int gold) { player_.gold = gold > 0 ? gold : 0; }
     // (x, y) 둘레에 1 골드짜리 동전 amount 개를 흩어 놓는다. 벽에 묻히는 자리는 (x, y) 에 둔다
@@ -661,6 +691,11 @@ private:
     uint64_t OpenDialogueChoice(std::vector<std::string> options);
     void CloseDialogue();
     void UpdateGoldPickups();
+    // 현재 방 드랍을 끌어당기고 닿으면 적용한다
+    void UpdateDropPickups();
+    void ApplyDrop(DropKind kind);
+    // 방을 처음 클리어한 순간. 게임 모드에 RoomCleared 를 보내고 다른 방에서 주운 강화 구슬을 끝낸다
+    void OnRoomCleared();
     // 플레이어가 상인 몸과 겹치면 겹친 만큼 밀어낸다. 벽 쪽으로는 밀지 않는다
     void ResolveNpcOverlap();
     void PopulatePedestals();
@@ -816,6 +851,7 @@ private:
     FloorStairs stairs_{};
     std::vector<HeartPickup> heartPickups_;
     std::vector<GoldPickup> goldPickups_;
+    std::vector<DropPickup> dropPickups_;
     std::vector<ShopShelf> shopShelves_;
     framework::ObjectTable<Npc> npcs_;  // 방 단위. 방을 나갈 때 비운다
     DialogueState dialogue_;

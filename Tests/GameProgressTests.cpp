@@ -1492,12 +1492,222 @@ bool RunGameBossRewardChoiceTest(std::string& reason) {
     return true;
 }
 
+
+// 파란 하트(방어막)와 강화 구슬: 끌려와 바로 적용되고, 방어막은 체력보다 먼저 깎이고, 구슬은 다른 방 하나를 클리어하면 끝난다.
+// 최대치·보너스·배율은 Data/combat.json 의 drops 를 읽어 기대를 계산한다
+bool RunGameDropPickupsTest(std::string& reason) {
+    const fs::path gameDir(LOOM_TOPVIEW_DIR);
+    game::World world;
+    std::string err;
+    if (!world.LoadRooms(gameDir / "Rooms", err) || !world.LoadData(gameDir / "Data", err) ||
+        !world.LoadScripts(gameDir / "Scripts", err)) {
+        reason = "게임 리소스 로드 실패: " + err;
+        return false;
+    }
+    const game::CombatConfig& cfg = world.Combat();
+    if (cfg.maxShield < 1) {
+        reason = "combat.json drops.maxShield 가 1 보다 작아 방어막을 확인할 수 없다";
+        return false;
+    }
+    world.NewRun(11);
+    world.Step({});
+    auto stepUntil = [&](auto done, int ticks) {
+        for (int i = 0; i < ticks && !done(); ++i) {
+            world.Step({});
+        }
+        return done();
+    };
+
+    // 1. 파란 하트는 끌려와 방어막이 되고, 가득 차면 남은 파란 하트는 끌려오지 않는다
+    const float px = world.PlayerState().x;
+    const float py = world.PlayerState().y;
+    for (int i = 0; i <= cfg.maxShield; ++i) {
+        world.SpawnDrop(game::DropKind::ShieldHeart, px + game::kGoldMagnetRange * 0.5f, py);
+    }
+    if (!stepUntil([&] { return world.PlayerState().shield == cfg.maxShield; }, game::kTickRate * 2)) {
+        reason = std::format("파란 하트를 주워 방어막이 차지 않았다 ({})", world.PlayerState().shield);
+        return false;
+    }
+    // 다 같이 끌려오던 마지막 하나는 방어막이 찬 뒤로 그 자리에 멈춘다
+    const game::DropPickup leftover = world.DropPickups().back();
+    for (int i = 0; i < 10; ++i) {
+        world.Step({});
+    }
+    const game::DropPickup& after = world.DropPickups().back();
+    if (leftover.taken || after.taken || after.x != leftover.x || after.y != leftover.y) {
+        reason = "방어막이 가득 찼는데 남은 파란 하트가 끌려오거나 주워졌다";
+        return false;
+    }
+
+    // 2. 방어막은 체력보다 먼저 깎이고, 빈 칸이 생기면 옆에 멈춰 있던 파란 하트가 다시 주워진다
+    const int hpBefore = world.PlayerState().hp;
+    game::ProjectileSpawnDesc arrow;
+    arrow.x = world.PlayerState().x - 1.0f;
+    arrow.y = world.PlayerState().y;
+    arrow.dirX = 1.0f;
+    arrow.dirY = 0.0f;
+    arrow.damage = 1;
+    world.SpawnProjectile(arrow);
+    if (!stepUntil([&] { return world.DropPickups().back().taken; }, game::kTickRate)) {
+        reason = std::format("적 화살을 맞은 뒤 남은 파란 하트가 주워지지 않았다 (방어막 {} 체력 {} -> {})",
+                             world.PlayerState().shield, hpBefore, world.PlayerState().hp);
+        return false;
+    }
+    if (world.PlayerState().shield != cfg.maxShield || world.PlayerState().hp != hpBefore) {
+        reason = std::format("방어막이 먼저 깎이지 않았다 (방어막 {} 체력 {} -> {})", world.PlayerState().shield, hpBefore,
+                             world.PlayerState().hp);
+        return false;
+    }
+
+    // 3. 강화 구슬은 효과를 켜고, 주운 방 클리어로는 끝나지 않고 다른 방을 클리어하면 끝난다
+    std::vector<int> combatRooms;
+    for (const game::DungeonRoom& r : world.Floor().rooms) {
+        if (r.type == game::RoomType::Combat) {
+            combatRooms.push_back(r.index);
+        }
+    }
+    if (combatRooms.size() < 2) {
+        reason = "전투 방이 둘 미만이라 강화 구슬 수명을 확인할 수 없다";
+        return false;
+    }
+    world.SetGodMode(true);
+    world.TeleportToRoom(combatRooms[0]);
+    world.SpawnDrop(game::DropKind::AttackOrb, world.PlayerState().x, world.PlayerState().y);
+    if (!stepUntil([&] { return world.PlayerState().orb.active; }, game::kTickRate)) {
+        reason = "강화 구슬을 줍지 못했다";
+        return false;
+    }
+    if (world.PlayerAttackPower() != world.PlayerState().damage + cfg.orbAttackBonus) {
+        reason = "공격력 구슬이 공격력에 더해지지 않았다";
+        return false;
+    }
+    world.ForceClearRoom();
+    if (!world.PlayerState().orb.active) {
+        reason = "주운 방을 클리어했는데 강화 구슬이 꺼졌다";
+        return false;
+    }
+    world.TeleportToRoom(combatRooms[1]);
+    world.ForceClearRoom();
+    if (world.PlayerState().orb.active || world.PlayerAttackPower() != world.PlayerState().damage) {
+        reason = "다른 방을 클리어했는데 강화 구슬이 남았다";
+        return false;
+    }
+
+    // 이동 속도 구슬은 걷는 거리를 배율만큼 늘린다(남은 넉백이 끝난 뒤 열린 바닥에서 출발 틱을 뺀 정속 구간만 잰다)
+    auto walk = [&]() {
+        world.TeleportToRoom(world.Floor().startRoom);
+        for (int i = 0; i < cfg.knockbackTicks + 2; ++i) {
+            world.Step({});
+        }
+        world.SetPlayerPosition(9.0f, 5.5f);
+        for (int i = 0; i < 4; ++i) {
+            world.Step({1.0f, 0.0f});
+        }
+        const float x0 = world.PlayerState().x;
+        for (int i = 0; i < 6; ++i) {
+            world.Step({1.0f, 0.0f});
+        }
+        return world.PlayerState().x - x0;
+    };
+    const float baseWalk = walk();
+    world.SpawnDrop(game::DropKind::SpeedOrb, world.PlayerState().x, world.PlayerState().y);
+    world.Step({});
+    if (!world.PlayerState().orb.active || world.PlayerState().orb.kind != game::DropKind::SpeedOrb) {
+        reason = "이동 속도 구슬을 줍지 못했다";
+        return false;
+    }
+    const float orbWalk = walk();
+    if (baseWalk <= 0.0f || std::abs(orbWalk / baseWalk - cfg.orbSpeedScale) > 0.05f) {
+        reason = std::format("이동 속도 구슬 배율이 다르다 (기본 {:.3f} 구슬 {:.3f})", baseWalk, orbWalk);
+        return false;
+    }
+
+    // 층을 옮기면 새 층의 첫 클리어에서 끝난다
+    world.JumpToFloor(2);
+    for (const game::DungeonRoom& r : world.Floor().rooms) {
+        if (r.type == game::RoomType::Combat) {
+            world.TeleportToRoom(r.index);
+            break;
+        }
+    }
+    world.ForceClearRoom();
+    if (world.PlayerState().orb.active) {
+        reason = "층을 옮긴 뒤 첫 클리어에서 강화 구슬이 끝나지 않았다";
+        return false;
+    }
+
+    // 4. 맞지 않고 클리어한 방은 체력이 가득 차 있으면 하트 대신 파란 하트를 놓는다
+    world.NewRun(11);
+    int plainRoom = -1;
+    for (const game::DungeonRoom& r : world.Floor().rooms) {
+        if (r.type == game::RoomType::Combat && !r.rewardCombat) {
+            plainRoom = r.index;
+            break;
+        }
+    }
+    world.SetGodMode(true);
+    world.TeleportToRoom(plainRoom);
+    if (!stepUntil([&] { return world.AliveEnemyCount() > 0; }, game::kTickRate)) {
+        reason = "전투 방에 적이 나오지 않았다";
+        return false;
+    }
+    world.KillAllEnemies();
+    auto shieldHeartIn = [&](int room) {
+        for (const game::DropPickup& d : world.DropPickups()) {
+            if (d.roomIndex == room && d.kind == game::DropKind::ShieldHeart) {
+                return true;
+            }
+        }
+        return false;
+    };
+    if (!stepUntil([&] { return world.CurrentRoom().cleared; }, game::kTickRate * 2) || !shieldHeartIn(plainRoom)) {
+        reason = "체력이 가득 찬 채 노히트로 클리어했는데 파란 하트가 나오지 않았다";
+        return false;
+    }
+    for (const game::HeartPickup& h : world.HeartPickups()) {
+        if (h.roomIndex == plainRoom) {
+            reason = "체력이 가득 찼는데 빨간 하트가 나왔다";
+            return false;
+        }
+    }
+
+    // 5. 잡몹은 Mob 의 Dead 에서 _orbDropChance 확률로 강화 구슬을 떨어뜨린다(확률 1 로 덮어 확인한다)
+    world.NewRun(7);
+    world.SetGodMode(true);
+    world.SetPlayerPosition(4.0f, 5.0f);
+    world.Step({1.0f, 0.0f});
+    game::EnemySpawnDesc slime;
+    slime.defId = "Slime";
+    slime.x = 5.0f;
+    slime.y = 5.0f;
+    slime.fields.push_back({"_orbDropChance", loom::Value::Float(1.0)});
+    const int idx = world.SpawnEnemy(slime);
+    for (int hit = 0; hit < 20 && idx >= 0 && !world.EnemyState(static_cast<size_t>(idx)).dead; ++hit) {
+        world.SetPlayerPosition(4.1f, world.EnemyState(static_cast<size_t>(idx)).y);
+        world.Step({1.0f, 0.0f});
+        world.Step({0.0f, 0.0f, true});
+        for (int w = 0; w < world.Combat().attackCooldownTicks + 2; ++w) {
+            world.Step({});
+        }
+    }
+    bool orbDropped = false;
+    for (const game::DropPickup& d : world.DropPickups()) {
+        orbDropped = orbDropped || d.kind == game::DropKind::AttackOrb || d.kind == game::DropKind::SpeedOrb;
+    }
+    if (idx < 0 || !world.EnemyState(static_cast<size_t>(idx)).dead || !orbDropped) {
+        reason = "구슬 확률 1 인 슬라임이 죽으면서 강화 구슬을 떨어뜨리지 않았다";
+        return false;
+    }
+    return true;
+}
+
 }  // namespace
 
 void RunGameProgressTests(int& passed, int& failed) {
     RunTest("Game/treasure_relics", TestGameTreasureRelics, passed, failed);
     RunTest("Game/boss_crypt_guardian", TestGameBossCryptGuardian, passed, failed);
     RunTest("Game/boss_reward_choice", RunGameBossRewardChoiceTest, passed, failed);
+    RunTest("Game/drop_pickups", RunGameDropPickupsTest, passed, failed);
     RunTest("Game/audio_events", TestGameAudioEvents, passed, failed);
     RunTest("Game/combat_rewards_and_relics", TestGameCombatRewardsAndRelics, passed, failed);
     RunTest("Game/data_driven", TestGameDataDriven, passed, failed);

@@ -66,11 +66,27 @@ void DrawHeartIcon(const game::SpriteAtlas& atlas, int x, int y, bool filled) {
     atlas.DrawCell(0, 7, x, y, false, tint);
 }
 
-// 상점·대화 스프라이트는 아틀라스 8행에 있다: 상인 2프레임(0·1), 동전 2프레임(2·3), 진열대(4), 물건 아이콘(5~)
+// 아틀라스 8행: 상인 2프레임(0·1), 동전 2프레임(2·3), 진열대(4), 상점 물건(5~7), 체급 강화(8~10, upgrades.json atlasCol), 드랍(11~13)
 constexpr int kShopAtlasRow = 8;
 constexpr int kMerchantCol = 0;
 constexpr int kCoinCol = 2;
 constexpr int kShelfCol = 4;
+// 8행의 드랍 아이콘 칸: 파란 하트, 강화 구슬(공격력·이동 속도)
+constexpr int kShieldHeartCol = 11;
+constexpr int kAttackOrbCol = 12;
+constexpr int kSpeedOrbCol = 13;
+
+int DropAtlasCol(game::DropKind kind) {
+    switch (kind) {
+        case game::DropKind::ShieldHeart:
+            return kShieldHeartCol;
+        case game::DropKind::AttackOrb:
+            return kAttackOrbCol;
+        case game::DropKind::SpeedOrb:
+            return kSpeedOrbCol;
+    }
+    return kShieldHeartCol;
+}
 
 // 보이는 글자 수(UTF-8 코드포인트)까지만 남긴 앞부분
 std::string_view TruncateCodepoints(std::string_view text, int count) {
@@ -395,6 +411,20 @@ void DrawRoom(const game::SpriteAtlas& atlas, const game::DungeonRoom& room, con
             const int cx = originX + static_cast<int>(std::lround(coin.x * kTileSize));
             const int cy = originY + static_cast<int>(std::lround(coin.y * kTileSize));
             atlas.DrawCell(kCoinCol + frame, kShopAtlasRow, cx - 8, cy - 8);
+        }
+
+        // 파란 하트는 바닥 하트와 같은 자리 맞춤으로, 강화 구슬은 동전처럼 가운데 맞춤으로 그린다
+        for (const game::DropPickup& drop : world->DropPickups()) {
+            if (drop.taken || drop.roomIndex != room.index) {
+                continue;
+            }
+            const int dx = originX + static_cast<int>(std::lround(drop.x * kTileSize));
+            const int dy = originY + static_cast<int>(std::lround(drop.y * kTileSize));
+            if (drop.kind == game::DropKind::ShieldHeart) {
+                atlas.DrawCell(kShieldHeartCol, kShopAtlasRow, dx - 4, dy - 4 + bobOffset);
+            } else {
+                atlas.DrawCell(DropAtlasCol(drop.kind), kShopAtlasRow, dx - 8, dy - 8 + bobOffset);
+            }
         }
     }
 }
@@ -997,14 +1027,21 @@ void DrawHud(const game::SpriteAtlas& atlas, const game::World& world, int width
     DrawLine(0, kHudHeight - 1, width, kHudHeight - 1, game::palette::kSlateMid);
 
     // 1. 좌측: 하트 및 층/방 표시
+    // 빨간 하트(최대 체력) 뒤에 파란 하트(방어막)를 이어 그린다. 하트 그림은 칸 안 2~11행이라
+    // 한 줄이면 HUD 아래쪽(9~18), 두 줄이면 9px 간격(0~9, 9~18)으로 HUD 구분선 위에 맞춘다
     const int heartsPerRow = 5;
-    const bool twoRows = player.maxHp > heartsPerRow;
-    for (int i = 0; i < player.maxHp; ++i) {
+    const int heartCount = player.maxHp + player.shield;
+    const bool twoRows = heartCount > heartsPerRow;
+    for (int i = 0; i < heartCount; ++i) {
         int col = i % heartsPerRow;
         int row = i / heartsPerRow;
         int hx = 6 + col * 9;
-        int hy = twoRows ? (3 + row * 8) : 7;
-        DrawHeartIcon(atlas, hx, hy, i < player.hp);
+        int hy = twoRows ? (-2 + row * 9) : 7;
+        if (i < player.maxHp) {
+            DrawHeartIcon(atlas, hx, hy, i < player.hp);
+        } else {
+            atlas.DrawCell(kShieldHeartCol, kShopAtlasRow, hx, hy);
+        }
     }
 
     std::string_view typeLabel = game::RoomTypeName(currentRoom.type);
@@ -1012,6 +1049,10 @@ void DrawHud(const game::SpriteAtlas& atlas, const game::World& world, int width
              10, game::palette::kBone);
     atlas.DrawCell(kCoinCol, kShopAtlasRow, 52, 6);
     DrawText(TextFormat("%d", world.Gold()), 66, 10, 10, game::palette::kGold);
+    // 강화 구슬 효과가 켜져 있으면 골드 오른쪽에 그 구슬을 동전과 같은 높이로 띄운다
+    if (player.orb.active) {
+        atlas.DrawCell(DropAtlasCol(player.orb.kind), kShopAtlasRow, 96, 6);
+    }
 
     // 2. 중앙: 유물 슬롯 5칸
     const auto& relics = world.Relics();

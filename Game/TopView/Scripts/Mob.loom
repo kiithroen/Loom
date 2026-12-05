@@ -4,6 +4,7 @@ script Mob
     int _staggerTicks = 0.25s;
     int _stunTicks = 0.8s;
     int _goldDrop = 2;  // 죽을 때 흘리는 골드. enemies.json 의 fields 로 적마다 덮어쓴다
+    float _orbDropChance = 0.08;  // 죽을 때 강화 구슬을 떨어뜨릴 확률. 구슬 종류(공격력·이동 속도)는 따로 무작위로 고른다
 
     on Hit(int damage)
     {
@@ -54,6 +55,10 @@ script Mob
         {
             SetDead();
             DropGold(_goldDrop);
+            if (RandomChance(_orbDropChance))
+            {
+                SpawnDrop(RandomChance(0.5) ? DropKind.AttackOrb : DropKind.SpeedOrb, self.Pos);
+            }
         }
     }
 }

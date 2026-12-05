@@ -413,6 +413,66 @@ void World::ResolveChoiceGroup(int group, const WeaponPedestal* keep) {
     }
 }
 
+void World::SpawnDrop(DropKind kind, float x, float y) {
+    if (currentRoomIndex_ < 0 || static_cast<size_t>(currentRoomIndex_) >= floor_.rooms.size()) {
+        return;
+    }
+    dropPickups_.push_back({currentRoomIndex_, x, y, kind, false});
+}
+
+int World::PlayerAttackPower() const {
+    const bool attackOrb = player_.orb.active && player_.orb.kind == DropKind::AttackOrb;
+    return player_.damage + (attackOrb ? data_.combat.orbAttackBonus : 0);
+}
+
+float World::PlayerMoveSpeed() const {
+    const bool speedOrb = player_.orb.active && player_.orb.kind == DropKind::SpeedOrb;
+    return player_.speed * (speedOrb ? data_.combat.orbSpeedScale : 1.0f);
+}
+
+// 골드와 같은 끌림 거리·속도·줍는 거리를 쓴다
+void World::UpdateDropPickups() {
+    if (player_.hp <= 0) {
+        return;
+    }
+    for (DropPickup& drop : dropPickups_) {
+        if (drop.taken || drop.roomIndex != currentRoomIndex_) {
+            continue;
+        }
+        if (drop.kind == DropKind::ShieldHeart && player_.shield >= data_.combat.maxShield) {
+            continue;
+        }
+        const float d = Distance(drop.x, drop.y, player_.x, player_.y);
+        if (d <= kGoldPickupRange) {
+            drop.taken = true;
+            ApplyDrop(drop.kind);
+        } else if (d <= kGoldMagnetRange) {
+            const float step = std::min(d, kGoldMagnetSpeed * kDt);
+            drop.x += (player_.x - drop.x) / d * step;
+            drop.y += (player_.y - drop.y) / d * step;
+        }
+    }
+}
+
+void World::ApplyDrop(DropKind kind) {
+    if (kind == DropKind::ShieldHeart) {
+        player_.shield = std::min(data_.combat.maxShield, player_.shield + 1);
+        PushLog("Shield Heart");
+    } else {
+        player_.orb = {true, kind, currentRoomIndex_};
+        PushLog(kind == DropKind::AttackOrb ? "Power Orb: ATK up" : "Power Orb: Speed up");
+    }
+    EmitSfx(SfxId::RelicPickup);
+}
+
+void World::OnRoomCleared() {
+    NotifyGameMode("RoomCleared");
+    if (player_.orb.active && player_.orb.pickupRoom != currentRoomIndex_) {
+        player_.orb.active = false;
+        PushLog("Power Orb faded");
+    }
+}
+
 bool World::TryPickupNearbyReward() {
     return TryPickupNearbyRelic() || TryPickupNearbySkill() || TryPickupNearbyWeapon() || TryPickupNearbyUpgrade();
 }
