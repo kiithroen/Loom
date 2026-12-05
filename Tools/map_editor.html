@@ -187,6 +187,7 @@
     .badge-start { background: #28548c; color: var(--cyan); }
     .badge-combat { background: #4d2633; color: #ff9aa4; }
     .badge-treasure { background: #4f3e19; color: var(--gold); }
+    .badge-shop { background: #1f4a42; color: #7fe3cc; }
     .badge-boss { background: #432254; color: #e2a9ff; }
 
     .dot {
@@ -575,6 +576,7 @@
           <option value="treasure">treasure (보물 방)</option>
           <option value="start">start (시작 방)</option>
           <option value="boss">boss (보스 방)</option>
+          <option value="shop">shop (상점 방)</option>
         </select>
       </label>
       <label style="display: flex; flex-direction: column; gap: 4px;">
@@ -635,6 +637,8 @@
       { char: "E", name: "적 스폰", category: "entity", key: "6", color: "#5ec96e", atlas: [15, 0], overlay: [0, 2, 16, 16, 0.85, 0], solid: false, important: true },
       { char: "B", name: "보스", category: "entity", key: "7", color: "#a84ec9", atlas: [15, 0], overlay: [0, 5, 32, 32, 0.85, 0], solid: false, important: true },
       { char: "P", name: "받침대", category: "entity", key: "8", color: "#f5d451", atlas: [14, 0], overlay: [0, 7, 16, 16, 0.9, -4], solid: false, important: true },
+      { char: "N", name: "상인", category: "entity", key: null, color: "#4fd1b5", atlas: [0, 0], overlay: [0, 8, 16, 16, 1.0, -4], solid: false, important: true },
+      { char: "$", name: "상점 진열대", category: "entity", key: null, color: "#e89a3c", atlas: [4, 8], solid: false, important: true },
     ];
     let VALID_CHARS = new Set(DEFAULT_TILES.map((p) => p.char));
 
@@ -835,7 +839,7 @@
     function classifyRoom(name) {
       // 층 전용 접두사(f2_, f3_)는 유형 판별에서 뗀다.
       const lower = (name || "").toLowerCase().replace(/^f[23]_/, "");
-      for (const t of ["start", "combat", "treasure", "boss"]) {
+      for (const t of ["start", "combat", "treasure", "boss", "shop"]) {
         if (lower.startsWith(t)) return t;
       }
       return null;
@@ -849,13 +853,15 @@
       const unreachable = [];
 
       if (!roomType) {
-        errors.push(`${name}: 알 수 없는 방 템플릿 이름(start/combat/treasure/boss 접두사 필요, 층 전용은 f2_·f3_ 를 앞에 붙인다)`);
+        errors.push(`${name}: 알 수 없는 방 템플릿 이름(start/combat/treasure/boss/shop 접두사 필요, 층 전용은 f2_·f3_ 를 앞에 붙인다)`);
       }
       if (state.sizeNote) errors.push(state.sizeNote);
 
       let players = 0;
       let pedestals = 0;
       let bosses = 0;
+      let merchants = 0;
+      let shelves = 0;
       const important = [];
 
       const isSolid = (ch) => Boolean(state.tileMap.get(ch)?.solid);
@@ -878,6 +884,14 @@
             pedestals++;
           } else if (ch === "B") {
             bosses++;
+          } else if (ch === "N" || ch === "$") {
+            if (roomType !== "shop") {
+              errors.push(`${y + 1}:${x + 1}: '${ch}' 는 상점 방(shop)에서만 쓸 수 있다`);
+            } else if (ch === "N") {
+              merchants++;
+            } else {
+              shelves++;
+            }
           }
           if (isImportant(ch)) {
             important.push([x, y, ch]);
@@ -890,6 +904,11 @@
       }
       if (roomType === "boss" && bosses === 0) {
         errors.push("보스 방에는 'B' 스폰 지점이 최소 1개 필요하다");
+      }
+
+      if (roomType === "shop") {
+        if (merchants !== 1) errors.push(`상점 방에는 'N' 상인이 정확히 1개 필요하다 (현재 ${merchants}개)`);
+        if (shelves < 1 || shelves > 3) errors.push(`상점 방에는 '$' 진열대가 1~3개 필요하다 (현재 ${shelves}개)`);
       }
 
       const passable = (x, y) => {
@@ -1601,6 +1620,11 @@
         if (type === "treasure") g[cy][cx] = "P";
         else if (type === "boss") g[cy - 2][cx] = "B";
         else if (type === "start") g[cy][cx] = "@";
+        else if (type === "shop") {
+          g[cy - 2][cx] = "N";
+          g[cy][cx - 2] = "$";
+          g[cy][cx + 1] = "$";
+        }
       }
       const text = gridToText(g);
       const res = await fetch(`/api/rooms/${encodeURIComponent(name)}`, {

@@ -74,11 +74,35 @@ TILE_CATALOG = [
         "solid": False,
         "important": True,
     },
+    {
+        "char": "N",
+        "name": "상인",
+        "category": "entity",
+        "key": None,
+        "color": "#4fd1b5",
+        "atlas": [0, 0],
+        "overlay": [0, 8, 16, 16, 1.0, -4],
+        "solid": False,
+        "important": True,
+    },
+    {
+        "char": "$",
+        "name": "상점 진열대",
+        "category": "entity",
+        "key": None,
+        "color": "#e89a3c",
+        "atlas": [4, 8],
+        "solid": False,
+        "important": True,
+    },
 ]
 VALID_CHARS = frozenset(t["char"] for t in TILE_CATALOG)
 SOLID_CHARS = frozenset(t["char"] for t in TILE_CATALOG if t.get("solid"))
 IMPORTANT_CHARS = frozenset(t["char"] for t in TILE_CATALOG if t.get("important"))
-ROOM_PREFIXES = ("start", "combat", "treasure", "boss")
+ROOM_PREFIXES = ("start", "combat", "treasure", "boss", "shop")
+# 상점 방의 진열대 '$' 개수 범위(상인 'N' 은 정확히 1개)
+SHOP_SHELF_MIN = 1
+SHOP_SHELF_MAX = 3
 # 유형 접두사 앞에 붙어 그 층 전용 방으로 만드는 층 접두사
 FLOOR_PREFIXES = ("f2_", "f3_")
 
@@ -110,7 +134,7 @@ def is_safe_room_filename(filename: str) -> bool:
 
 
 def classify_room_type(filename: str) -> str | None:
-    """파일명 접두사로 방 유형(start/combat/treasure/boss)을 판별한다. 층 접두사(f2_/f3_)는 건너뛴다."""
+    """파일명 접두사로 방 유형(start/combat/treasure/boss/shop)을 판별한다. 층 접두사(f2_/f3_)는 건너뛴다."""
     lower = Path(filename).name.lower()
     for floor_prefix in FLOOR_PREFIXES:
         if lower.startswith(floor_prefix):
@@ -160,7 +184,7 @@ def validate_room(filename: str, text: str) -> dict[str, Any]:
     room_type = classify_room_type(filename)
     result["type"] = room_type
     if room_type is None:
-        errors.append(f"{filename}: 알 수 없는 방 템플릿 이름(start/combat/treasure/boss 접두사, 층 전용은 f2_/f3_ 를 앞에)")
+        errors.append(f"{filename}: 알 수 없는 방 템플릿 이름(start/combat/treasure/boss/shop 접두사, 층 전용은 f2_/f3_ 를 앞에)")
 
     lines = normalize_room_lines(text)
     height = len(lines)
@@ -179,6 +203,8 @@ def validate_room(filename: str, text: str) -> dict[str, Any]:
     player_spawns = 0
     pedestal_count = 0
     boss_count = 0
+    merchant_count = 0
+    shelf_count = 0
     important_tiles: list[tuple[int, int, str]] = []
 
     for ty, line in enumerate(lines):
@@ -203,6 +229,13 @@ def validate_room(filename: str, text: str) -> dict[str, Any]:
                 pedestal_count += 1
             elif ch == "B":
                 boss_count += 1
+            elif ch in ("N", "$"):
+                if room_type != "shop":
+                    errors.append(f"{filename}:{ty + 1}:{tx + 1}: '{ch}' 는 상점 방(shop)에서만 쓸 수 있다")
+                elif ch == "N":
+                    merchant_count += 1
+                else:
+                    shelf_count += 1
             if ch in IMPORTANT_CHARS:
                 important_tiles.append((tx, ty, ch))
 
@@ -210,6 +243,13 @@ def validate_room(filename: str, text: str) -> dict[str, Any]:
         errors.append(f"{filename}: 보물 방에는 'P' 받침대가 최소 1개 필요하다")
     if room_type == "boss" and boss_count == 0:
         errors.append(f"{filename}: 보스 방에는 'B' 스폰 지점이 최소 1개 필요하다")
+    if room_type == "shop":
+        if merchant_count != 1:
+            errors.append(f"{filename}: 상점 방에는 'N' 상인이 정확히 1개 필요하다 (현재 {merchant_count}개)")
+        if not (SHOP_SHELF_MIN <= shelf_count <= SHOP_SHELF_MAX):
+            errors.append(
+                f"{filename}: 상점 방에는 '$' 진열대가 {SHOP_SHELF_MIN}~{SHOP_SHELF_MAX}개 필요하다 (현재 {shelf_count}개)"
+            )
 
     # 가로 길이가 모두 맞을 때만 BFS 도달성 검사를 수행한다.
     if all(len(line) == width for line in lines):

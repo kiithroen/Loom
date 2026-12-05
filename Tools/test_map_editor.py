@@ -133,6 +133,30 @@ class MapEditorValidationTests(unittest.TestCase):
         self.assertTrue(map_editor.validate_room("unknown_01.txt", VALID_COMBAT)["errors"])
         self.assertTrue(map_editor.validate_room("../combat_01.txt", VALID_COMBAT)["errors"])
 
+    def test_shop_room_rules(self) -> None:
+        w, h = map_editor.ROOM_MIN_WIDTH, map_editor.ROOM_MIN_HEIGHT
+        valid = {(5, 4): "N", (8, 6): "$", (11, 6): "$"}
+        for name in ("shop_99.txt", "f2_shop_99.txt"):
+            self.assertEqual(map_editor.classify_room_type(name), "shop")
+            self.assertEqual(map_editor.validate_room(name, make_room(w, h, valid))["errors"], [])
+        # N 없음
+        res = map_editor.validate_room("shop_99.txt", make_room(w, h, {(8, 6): "$"}))
+        self.assertTrue(any("'N'" in e for e in res["errors"]))
+        # N 2개
+        res = map_editor.validate_room("shop_99.txt", make_room(w, h, {**valid, (6, 4): "N"}))
+        self.assertTrue(any("'N'" in e for e in res["errors"]))
+        # $ 4개 / 0개
+        four = {**valid, (13, 6): "$", (14, 6): "$"}
+        res = map_editor.validate_room("shop_99.txt", make_room(w, h, four))
+        self.assertTrue(any("'$'" in e for e in res["errors"]))
+        res = map_editor.validate_room("shop_99.txt", make_room(w, h, {(5, 4): "N"}))
+        self.assertTrue(any("'$'" in e for e in res["errors"]))
+        # 상점 외 방에서는 N·$ 금지
+        for ch in ("N", "$"):
+            for name in ("combat_99.txt", "start_99.txt", "f3_boss_99.txt"):
+                res = map_editor.validate_room(name, make_room(w, h, {(5, 4): ch}))
+                self.assertTrue(any("상점 방" in e for e in res["errors"]), (ch, name))
+
     def test_unreachable_spawn_warns_only(self) -> None:
         isolated = (
             "####################\n"
