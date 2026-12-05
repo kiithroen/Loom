@@ -40,6 +40,10 @@ struct Player {
     bool dashJump = false;     // 대시 중에 뛴 점프. 착지할 때까지 공중 좌우 속도가 dashSpeed 다
     bool wallSliding = false;  // 켜져 있으면 낙하 속도를 wallSlideSpeed 로 자르고 벽 반대쪽을 본다
     int charge = 0;            // 그리기용 충전 단계(0 없음, 1 모으는 중, 2 다 모음). 스크립트가 SetCharge 로 정한다
+    int hp = 0;                // Reset·Respawn 이 playerMaxHp 로 채운다
+    int hurtTicks = 0;         // 맞고 입력 대신 밀려나는 남은 틱
+    int invulnTicks = 0;       // 다시 맞지 않는 남은 틱(깜박임)
+    int deadTicks = 0;         // 쓰러진 뒤 다시 시작하기까지 남은 틱. 0 보다 크면 쓰러져 있고 스크립트 인스턴스가 없다
 };
 
 // 잡몹. 테이블(framework::ObjectTable)에 넣는 값이다
@@ -50,6 +54,7 @@ struct Mob {
     int spawnPoint = -1;     // 띄운 방 스폰 지점의 인덱스
     int hp = 1;              // 스크립트가 SetHp 로 정한다. 0 이하가 되면 쓰러진다
     int flashTicks = 0;      // 맞고 번쩍이는 남은 틱(그리기용)
+    int contactDamage = 0;   // 플레이어와 겹치면 주는 피해. 스크립트가 SetContactDamage 로 정한다
 };
 
 // 플레이어 샷. 스크립트 없이 호스트가 옮기고 맞힌다
@@ -125,7 +130,8 @@ public:
 
     // 시작 방으로 돌아가 플레이어를 시작점에 두고, 잡몹을 모두 지운 뒤 플레이어 스크립트를 다시 띄운다
     void Reset();
-    // 한 틱: 입력 이벤트 → 스크립트 → 몸통 물리 → 문 → 카메라 → 효과 틱 → 샷 → 화면 밖 잡몹 정리·스폰. 문 전환 중에는 전환만 진행한다
+    // 한 틱: 입력 이벤트 → 스크립트 → 몸통 물리 → 문 → 카메라 → 효과 틱 → 샷 → 피격 → 화면 밖 잡몹 정리·스폰.
+    // 문 전환 중에는 전환만 진행한다. 쓰러져 있는 동안은 플레이어 입력·물리·문·피격을 건너뛰고, respawnTicks 가 지나면 Respawn 한다
     void Step(const Input& input);
     // 테스트·디버그용. 플레이어 몸통을 옮기고 멈춘다. 카메라와 스폰은 다음 Step 에서 따라온다
     void TeleportPlayer(float x, float y);
@@ -152,6 +158,14 @@ private:
         bool wasInView = false;  // 지난 판정 때 범위 안이었는지. 밖에서 안으로 들어올 때만 띄운다
     };
 
+    // 쓰러진 뒤 다시 시작할 자리(몸통 왼쪽 위 모서리). Reset 은 시작점으로, 문 전환이 끝나면 들어온 자리로 정한다
+    struct RespawnPoint {
+        int room = 0;
+        float x = 0.0f;
+        float y = 0.0f;
+        int facing = 1;
+    };
+
     void RegisterHost();
     // 모듈을 바꾼 뒤 부른다. 새 스케줄러는 인스턴스 번호를 처음부터 매기므로 옛 번호를 Despawn 없이 버린다
     void ForgetInstances();
@@ -170,6 +184,11 @@ private:
     bool Fire(const Player& player, bool charged);
     void MoveShots();
     bool HitMob(size_t index, int damage);
+    void CheckPlayerHits();
+    void HurtPlayer(int damage, float sourceCenterX);
+    void KillPlayer();
+    // 마지막 다시 시작 자리에서 체력을 채운 플레이어로 시작한다. 잡몹·샷·폭발을 지우고 그 방의 범위 안 스폰 지점에서 잡몹을 새로 띄운다
+    void Respawn();
     void UpdateEffects();
     void TryEnterDoor();
     void StepTransition();
@@ -190,6 +209,7 @@ private:
     std::vector<Shot> shots_;            // 쏜 순서
     std::vector<Explosion> explosions_;  // 생긴 순서
     std::vector<SpawnState> spawnStates_;  // 지금 방 spawns 와 같은 순서
+    RespawnPoint respawn_;
     float cameraX_ = 0.0f;
     bool jumpWasHeld_ = false;
     bool shotWasHeld_ = false;

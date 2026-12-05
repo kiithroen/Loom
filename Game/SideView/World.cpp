@@ -129,27 +129,37 @@ void World::ForgetInstances() {
 }
 
 void World::Reset() {
+    // 시작 칸의 가운데 바닥에 발을 둔다
+    const Room& start = rooms_[static_cast<size_t>(start_)];
+    respawn_.room = start_;
+    respawn_.x = (static_cast<float>(start.playerTx) + 0.5f) * kTileSize - kTuning.playerWidth * 0.5f;
+    respawn_.y = static_cast<float>((start.playerTy + 1) * kTileSize) - kTuning.playerHeight;
+    respawn_.facing = 1;
+    jumpWasHeld_ = false;
+    shotWasHeld_ = false;
+    tick_ = 0;
+    Respawn();
+}
+
+void World::Respawn() {
     loom::Scheduler* sched = runtime_.Scheduler();
     mobs_.DespawnAll(sched);
     if (sched && player_.instance >= 0) {
         sched->Despawn(player_.instance);
     }
     transition_ = {};
-    current_ = start_;
-    const Room& room = CurrentRoom();
-    spawnStates_.assign(room.spawns.size(), {});
+    current_ = respawn_.room;
+    spawnStates_.assign(CurrentRoom().spawns.size(), {});
     player_ = {};
+    player_.hp = kTuning.playerMaxHp;
     Body& body = player_.body;
     body.w = kTuning.playerWidth;
     body.h = kTuning.playerHeight;
-    // 시작 칸의 가운데 바닥에 발을 둔다
-    body.x = (static_cast<float>(room.playerTx) + 0.5f) * kTileSize - body.w * 0.5f;
-    body.y = static_cast<float>((room.playerTy + 1) * kTileSize) - body.h;
-    jumpWasHeld_ = false;
-    shotWasHeld_ = false;
+    body.x = respawn_.x;
+    body.y = respawn_.y;
+    body.facing = respawn_.facing;
     shots_.clear();
     explosions_.clear();
-    tick_ = 0;
     SpawnPlayerScript();
     UpdateCamera();
     CullAndSpawnMobs();
@@ -175,8 +185,10 @@ void World::Step(const Input& input) {
         StepTransition();
         return;
     }
-    player_.moveX = std::clamp(input.moveX, -1, 1);
-    player_.downHeld = input.downHeld;
+    // 쓰러져 있는 동안은 플레이어 스크립트가 없으므로 이벤트를 보내지 않는다(Send 가 걸러 낸다). 키 이전 상태는 그대로 따라간다
+    const bool alive = player_.deadTicks == 0;
+    player_.moveX = alive ? std::clamp(input.moveX, -1, 1) : 0;
+    player_.downHeld = alive && input.downHeld;
     if (input.jumpPressed) {
         Send(player_.instance, "JumpPressed");
     }
@@ -197,7 +209,9 @@ void World::Step(const Input& input) {
 
     runtime_.Tick();
 
-    MovePlayer();
+    if (alive) {
+        MovePlayer();
+    }
     for (Mob& mob : mobs_) {
         mob.body.vx = static_cast<float>(mob.body.facing) * mob.walkSpeed;
         MoveBody(mob.body, kTuning.maxFallSpeed);
@@ -206,7 +220,12 @@ void World::Step(const Input& input) {
     UpdateCamera();
     UpdateEffects();
     MoveShots();
+    CheckPlayerHits();
     CullAndSpawnMobs();
+    // 쓰러진 틱에는 줄이지 않는다. 그래서 쓰러진 틱 뒤 respawnTicks 번째 틱에 다시 시작한다
+    if (!alive && --player_.deadTicks == 0) {
+        Respawn();
+    }
 }
 
 // 몸통 전체가 문 높이 안에 든 채로 문에 붙어 그쪽으로 밀고 있으면 전환을 시작한다
@@ -254,6 +273,7 @@ void World::StepTransition() {
         case TransitionPhase::Closing:
             if (t.tick >= kTuning.doorTicks) {
                 transition_ = {};
+                respawn_ = {current_, player_.body.x, player_.body.y, player_.body.facing};
                 UpdateCamera();
                 CullAndSpawnMobs();
             }
@@ -311,12 +331,16 @@ float World::DoorOpenAmount(int roomIndex, int side) const {
     return 0.0f;
 }
 
-// 좌우 속도는 대시 → 벽점프 밀림 → 입력 순으로 하나만 쓴다. 점프·대시·벽 미끄럼은 스크립트 동사가 vy 와 Player 필드를 바꿔 둔다
+// 좌우 속도는 피격 밀림 → 대시 → 벽점프 밀림 → 입력 순으로 하나만 쓴다. 점프·대시·벽 미끄럼은 스크립트 동사가 vy 와 Player 필드를 바꿔 둔다
 void World::MovePlayer() {
     Player& p = player_;
     Body& b = p.body;
     const bool dashing = p.dashTicks > 0;
-    if (dashing) {
+    if (p.hurtTicks > 0) {
+        // 맞은 쪽을 본 채 뒤로 밀린다
+        b.vx = static_cast<float>(-b.facing) * kTuning.hurtKnockSpeed;
+        --p.hurtTicks;
+    } else if (dashing) {
         b.vx = static_cast<float>(b.facing) * kTuning.dashSpeed;
         --p.dashTicks;
     } else if (p.kickTicks > 0) {
@@ -619,6 +643,69 @@ bool World::HitMob(size_t index, int damage) {
     }
     mobs_.Despawn(runtime_.Scheduler(), index);
     return true;
+}
+
+// 살아 있는 플레이어가 피해를 주는 잡몹과 겹치면 맞는다. 잡몹 테이블 순서로 처음 겹친 하나에만 맞는다.
+// 무적 틱은 여기서 줄여서, 맞은 틱 뒤 invulnTicks 번의 판정을 건너뛴다
+void World::CheckPlayerHits() {
+    Player& p = player_;
+    if (p.deadTicks > 0) {
+        return;
+    }
+    if (p.invulnTicks > 0) {
+        --p.invulnTicks;
+        return;
+    }
+    const Body& b = p.body;
+    for (const Mob& mob : mobs_) {
+        const Body& mb = mob.body;
+        if (mob.contactDamage > 0 && b.x < mb.x + mb.w && b.x + b.w > mb.x && b.y < mb.y + mb.h && b.y + b.h > mb.y) {
+            HurtPlayer(mob.contactDamage, mb.x + mb.w * 0.5f);
+            return;
+        }
+    }
+}
+
+// 체력을 깎고 무적을 건다. 체력이 다하면 쓰러진다. 아니면 맞은 쪽을 보고 위로 튀며 hurtTicks 동안 뒤로 밀리고,
+// 대시·벽점프 밀림·벽 미끄럼을 버린 뒤 스크립트에 Hurt 를 보낸다(다음 틱 스크립트가 받는다)
+void World::HurtPlayer(int damage, float sourceCenterX) {
+    Player& p = player_;
+    p.hp -= damage;
+    p.invulnTicks = kTuning.invulnTicks;
+    if (p.hp <= 0) {
+        KillPlayer();
+        return;
+    }
+    Body& b = p.body;
+    b.facing = sourceCenterX < b.x + b.w * 0.5f ? -1 : 1;
+    b.vy = -kTuning.hurtLiftSpeed;
+    b.grounded = false;
+    p.hurtTicks = kTuning.hurtTicks;
+    p.dashTicks = 0;
+    p.kickTicks = 0;
+    p.dashJump = false;
+    p.wallSliding = false;
+    Send(p.instance, "Hurt");
+}
+
+// 몸통 가운데에 폭발을 남기고 스크립트 인스턴스를 지운다. 몸통은 그 자리에 둔 채 respawnTicks 뒤 Respawn 한다
+void World::KillPlayer() {
+    Player& p = player_;
+    const Body& b = p.body;
+    explosions_.push_back({b.x + b.w * 0.5f, b.y + b.h * 0.5f, kTuning.explosionTicks});
+    if (loom::Scheduler* sched = runtime_.Scheduler(); sched && p.instance >= 0) {
+        sched->Despawn(p.instance);
+    }
+    p.instance = -1;
+    p.hp = 0;
+    p.hurtTicks = 0;
+    p.invulnTicks = 0;
+    p.dashTicks = 0;
+    p.kickTicks = 0;
+    p.dashJump = false;
+    p.wallSliding = false;
+    p.charge = 0;
+    p.deadTicks = kTuning.respawnTicks;
 }
 
 // 번쩍임과 폭발의 남은 틱을 줄인다. 샷보다 먼저 돌아서 이번 틱에 생긴 번쩍임·폭발은 온전한 틱 수만큼 그려진다

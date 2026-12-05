@@ -3,12 +3,14 @@ script Walker
 {
     const float SPEED = 0.5;
     const int HP = 2;
+    const int DAMAGE = 2;
 
     initial state Patrol
     {
         enter
         {
             SetHp(HP);
+            SetContactDamage(DAMAGE);
             Walk(SPEED);
         }
 

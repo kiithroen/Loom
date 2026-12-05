@@ -781,6 +781,26 @@
       "property": false,
       "objectMember": false,
       "formatParam": -1
+    },
+    {
+      "name": "SetContactDamage",
+      "params": ["int"],
+      "variadic": false,
+      "returns": null,
+      "waits": false,
+      "property": false,
+      "objectMember": false,
+      "formatParam": -1
+    },
+    {
+      "name": "IsHurt",
+      "params": [],
+      "variadic": false,
+      "returns": "bool",
+      "waits": false,
+      "property": false,
+      "objectMember": false,
+      "formatParam": -1
     }
   ]
 }

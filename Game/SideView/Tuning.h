@@ -41,6 +41,15 @@ struct Tuning {
     // 맞은 잡몹이 번쩍이는 틱, 쓰러진 자리의 폭발이 남는 틱
     int hitFlashTicks = 6;
     int explosionTicks = 18;
+    // 플레이어 체력과 피격. 맞으면 hurtTicks 틱 동안 입력 대신 맞은 쪽 반대로 hurtKnockSpeed 로 밀리고(처음에 위로 hurtLiftSpeed 로 튄다),
+    // 맞은 뒤 invulnTicks 틱 동안 다시 맞지 않는다
+    int playerMaxHp = 10;
+    float hurtKnockSpeed = 1.0f;
+    float hurtLiftSpeed = 2.0f;
+    int hurtTicks = 16;
+    int invulnTicks = 60;
+    // 체력이 다한 뒤 방 입구에서 다시 시작하기까지의 틱
+    int respawnTicks = 90;
 };
 
 inline constexpr Tuning kTuning{};

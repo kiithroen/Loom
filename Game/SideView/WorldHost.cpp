@@ -71,6 +71,12 @@ void World::RegisterHost() {
 
     // 잡몹 체력. 띄운 뒤 스크립트가 정한다
     framework::BindSelf(host, "SetHp", mobs_, [](Mob& m, int64_t hp) { m.hp = static_cast<int>(hp); });
+
+    // 피격. 잡몹이 플레이어와 겹치면 주는 피해는 스크립트가 정한다. IsHurt 는 플레이어가 맞고 밀려나는 중인지다
+    framework::BindSelf(host, "SetContactDamage", mobs_, [](Mob& m, int64_t damage) {
+        m.contactDamage = static_cast<int>(std::max<int64_t>(damage, 0));
+    });
+    framework::BindSelf(host, "IsHurt", players, [](const Player& p) { return p.hurtTicks > 0; });
 }
 
 }  // namespace sideview

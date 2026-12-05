@@ -32,6 +32,13 @@ constexpr Color kCharging{255, 228, 96, 255};
 constexpr Color kCharged{120, 255, 200, 255};
 constexpr Color kExplosion{255, 196, 96, 255};
 constexpr Color kError{255, 96, 96, 255};
+constexpr Color kHpFull{252, 216, 120, 255};
+constexpr Color kHpEmpty{60, 60, 84, 255};
+
+// HUD 체력 칸. 칸 하나가 체력 1 이다
+constexpr int kHpPipW = 3;
+constexpr int kHpPipH = 8;
+constexpr int kHpPipGap = 1;
 
 // 몸통 사각형과 바라보는 쪽 위에 눈 한 점을 그린다. 카메라 좌표는 정수로 내려 도트가 흔들리지 않게 한다
 void DrawBody(const Body& body, int camX, Color color) {
@@ -128,6 +135,15 @@ void DrawRoom(const World& world, int roomIndex, int camX) {
     }
 }
 
+// 라벨 뒤에 체력 칸을 왼쪽부터 채워 그린다
+void DrawHpBar(int x, int y, const char* label, int hp, int maxHp) {
+    DrawText(label, x, y, 10, kHudText);
+    const int barX = x + MeasureText(label, 10) + 4;
+    for (int i = 0; i < maxHp; ++i) {
+        DrawRectangle(barX + i * (kHpPipW + kHpPipGap), y, kHpPipW, kHpPipH, i < hp ? kHpFull : kHpEmpty);
+    }
+}
+
 }  // namespace
 
 void RenderWorld(const World& world, const RenderOverlay& overlay) {
@@ -144,10 +160,15 @@ void RenderWorld(const World& world, const RenderOverlay& overlay) {
     for (const Mob& mob : world.Mobs()) {
         DrawBody(mob.body, camX, mob.flashTicks > 0 ? kMobFlash : kMob);
     }
-    // 대시 중이거나 대시 점프로 나는 동안은 밝게 그린다
+    // 대시 중이거나 대시 점프로 나는 동안은 밝게 그린다. 무적인 동안은 깜박이고, 쓰러져 있으면 그리지 않는다
     const Player& player = world.PlayerState();
-    DrawBody(player.body, camX, player.dashTicks > 0 || player.dashJump ? kPlayerDash : kPlayer);
-    DrawCharge(player, camX, world.TickCount());
+    const bool blinkOff = player.invulnTicks > 0 && world.TickCount() % 4 >= 2;
+    if (player.deadTicks == 0 && !blinkOff) {
+        DrawBody(player.body, camX, player.dashTicks > 0 || player.dashJump ? kPlayerDash : kPlayer);
+    }
+    if (player.deadTicks == 0) {
+        DrawCharge(player, camX, world.TickCount());
+    }
     for (const Shot& shot : world.Shots()) {
         DrawShot(shot, camX);
     }
@@ -157,6 +178,7 @@ void RenderWorld(const World& world, const RenderOverlay& overlay) {
 
     DrawRectangle(0, 0, kVirtualWidth, kHudHeight, kHudBack);
     DrawText(room.name.c_str(), 6, 6, 10, kHudText);
+    DrawHpBar(80, 6, "HP", player.hp, kTuning.playerMaxHp);
     if (overlay.paused) {
         DrawText("PAUSE", kVirtualWidth - 40, 6, 10, kHudText);
     }

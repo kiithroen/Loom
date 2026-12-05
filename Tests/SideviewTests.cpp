@@ -1302,6 +1302,188 @@ bool RunShotAcrossDoorTest(std::string& reason) {
     return NoRuntimeErrors(world, reason);
 }
 
+// 플레이어 몸통 가운데를 첫 잡몹 몸통 가운데에 맞추고 발을 잡몹 발 높이에 둔다
+void OverlapPlayerWithMob(sideview::World& world) {
+    const sideview::Body& mb = (*world.Mobs().begin()).body;
+    world.TeleportPlayer(mb.x + mb.w * 0.5f - kTuning.playerWidth * 0.5f, mb.y + mb.h - kTuning.playerHeight);
+}
+
+// 잡몹에 겹쳐 둔 채 쓰러질 때까지 돌린다. 맞은 틱마다 체력이 피해만큼 줄고, 맞은 뒤 invulnTicks 틱 동안은 다시 맞지 않는다.
+// 맞은 횟수를 돌려준다(-1 이면 실패, reason 에 까닭)
+int OverlapUntilDead(sideview::World& world, std::string& reason) {
+    const sideview::Player& player = world.PlayerState();
+    int hits = 0;
+    int lastHit = 0;
+    for (int t = 0; t < kTickLimit && player.deadTicks == 0; ++t) {
+        if (LiveMobs(world) == 0) {
+            reason = "검사 배치가 틀렸다: 겹칠 잡몹이 없다";
+            return -1;
+        }
+        OverlapPlayerWithMob(world);
+        const int hpBefore = player.hp;
+        world.Step(Hold(0));
+        if (player.hp == hpBefore) {
+            continue;
+        }
+        // 피해는 잡몹 스크립트가 처음 돈 뒤에 정해지므로 맞은 뒤에 읽는다. 쓰러뜨린 잡몹은 남아 있다
+        const int damage = (*world.Mobs().begin()).contactDamage;
+        if (player.hp != std::max(0, hpBefore - damage)) {
+            reason = "맞았을 때 체력이 잡몹 contactDamage 만큼 줄지 않았다";
+            return -1;
+        }
+        if (hits > 0 && t - lastHit != kTuning.invulnTicks + 1) {
+            reason = "겹친 채로 다시 맞기까지 invulnTicks + 1 틱이 아니다: " + std::to_string(t - lastHit);
+            return -1;
+        }
+        lastHit = t;
+        hits++;
+    }
+    return hits;
+}
+
+bool RunPlayerHurtTest(std::string& reason) {
+    sideview::World world;
+    if (!MakeWorld(world, kShotRoom, reason)) {
+        return false;
+    }
+    const sideview::Player& player = world.PlayerState();
+    if (!StepUntilGrounded(world, Hold(0)) || LiveMobs(world) != 1 || player.hp != kTuning.playerMaxHp) {
+        reason = "검사 배치가 틀렸다: 바닥에 서지 않았거나 잡몹이 하나 나오지 않았거나 체력이 가득 차 있지 않다";
+        return false;
+    }
+    const int damage = (*world.Mobs().begin()).contactDamage;
+    if (damage <= 0 || damage >= kTuning.playerMaxHp) {
+        reason = "검사가 의미 없다: 잡몹이 피해를 주지 않거나 한 번에 쓰러뜨린다";
+        return false;
+    }
+    // 오른쪽 잡몹에게 달려가 부딪힌다. 맞은 틱에 체력이 줄고 무적·밀림 틱이 걸리며, 잡몹 쪽을 보고 위로 튄다
+    bool hit = false;
+    for (int t = 0; t < kTickLimit && !hit; ++t) {
+        world.Step(Hold(1));
+        hit = player.hp != kTuning.playerMaxHp;
+    }
+    if (!hit || player.hp != kTuning.playerMaxHp - damage || player.invulnTicks != kTuning.invulnTicks ||
+        player.hurtTicks != kTuning.hurtTicks || player.body.facing != 1 ||
+        std::fabs(player.body.vy + kTuning.hurtLiftSpeed) > kEps) {
+        reason = "부딪혔을 때 체력·무적·밀림·바라보는 쪽·튀는 속도가 틀렸다";
+        return false;
+    }
+    // 밀리는 hurtTicks 틱 동안은 앞으로 달리는 입력과 점프를 받지 않고 틱마다 hurtKnockSpeed 로 물러난다
+    const float x0 = player.body.x;
+    world.Step(PressJump(1));
+    float minVy = player.body.vy;
+    for (int t = 1; t < kTuning.hurtTicks; ++t) {
+        world.Step(Hold(1, true));
+        minVy = std::min(minVy, player.body.vy);
+    }
+    const float knocked = x0 - static_cast<float>(kTuning.hurtTicks) * kTuning.hurtKnockSpeed;
+    if (std::fabs(player.body.x - knocked) > kEps || player.hurtTicks != 0 || player.body.facing != 1) {
+        reason = "밀리는 동안 hurtKnockSpeed 로 물러나지 않았거나 입력을 받았다";
+        return false;
+    }
+    if (minVy <= -kTuning.jumpSpeed + kEps) {
+        reason = "밀리는 동안 누른 점프가 나갔다";
+        return false;
+    }
+    // 밀림이 끝나면 다시 입력대로 달린다
+    const float x1 = player.body.x;
+    world.Step(Hold(-1));
+    if (std::fabs(player.body.x - (x1 - kTuning.runSpeed)) > kEps) {
+        reason = "밀림이 끝난 뒤 입력대로 달리지 않는다";
+        return false;
+    }
+    return NoRuntimeErrors(world, reason);
+}
+
+bool RunPlayerDeathRespawnTest(std::string& reason) {
+    sideview::World world;
+    if (!MakeWorld(world, kShotRoom, reason)) {
+        return false;
+    }
+    const sideview::Player& player = world.PlayerState();
+    if (!StepUntilGrounded(world, Hold(0)) || LiveMobs(world) != 1) {
+        reason = "검사 배치가 틀렸다: 바닥에 서지 않았거나 잡몹이 하나 나오지 않았다";
+        return false;
+    }
+    const float startX = player.body.x;
+    const float startY = player.body.y;
+    const int damage = (*world.Mobs().begin()).contactDamage;
+    const int hitsToDie = (kTuning.playerMaxHp + damage - 1) / std::max(1, damage);
+    if (damage <= 0 || hitsToDie < 2) {
+        reason = "검사가 의미 없다: 잡몹이 피해를 주지 않거나 한 번에 쓰러뜨린다";
+        return false;
+    }
+    const int hits = OverlapUntilDead(world, reason);
+    if (hits < 0) {
+        return false;
+    }
+    // 체력이 다하면 쓰러진다. 스크립트 인스턴스가 없어지고 그 자리에 폭발이 남는다
+    if (hits != hitsToDie || player.deadTicks != kTuning.respawnTicks || player.instance != -1 || player.hp != 0 ||
+        world.Explosions().size() != 1) {
+        reason = "체력/피해 번(" + std::to_string(hitsToDie) + ")에 쓰러지지 않았거나 쓰러진 상태가 틀렸다: " +
+                 std::to_string(hits) + " 번";
+        return false;
+    }
+    // 쓰러져 있는 동안은 입력을 받지 않는다. respawnTicks 번째 틱에 시작점에서 체력을 채워 다시 시작하고 잡몹도 새로 나온다
+    const float deadX = player.body.x;
+    const float deadY = player.body.y;
+    for (int t = 1; t < kTuning.respawnTicks; ++t) {
+        world.Step(PressJump(1));
+    }
+    if (player.deadTicks != 1 || player.body.x != deadX || player.body.y != deadY) {
+        reason = "respawnTicks 가 지나기 전에 다시 시작했거나 쓰러진 몸통이 움직였다";
+        return false;
+    }
+    world.Step(Hold(0));
+    if (player.deadTicks != 0 || player.hp != kTuning.playerMaxHp || player.instance < 0 || player.invulnTicks != 0 ||
+        std::fabs(player.body.x - startX) > kEps || std::fabs(player.body.y - startY) > kEps || LiveMobs(world) != 1) {
+        reason = "respawnTicks 뒤에 시작점에서 체력을 채워 다시 시작하지 않았거나 잡몹이 새로 나오지 않았다";
+        return false;
+    }
+    return NoRuntimeErrors(world, reason);
+}
+
+// 문으로 들어온 방에서 쓰러지면 그 방 입구에서 다시 시작한다. Reset 은 시작 방으로 돌아간다
+bool RunRespawnAtRoomEntryTest(std::string& reason) {
+    sideview::World world;
+    std::string err;
+    if (!world.LoadScripts(fs::path(LOOM_SIDEVIEW_DIR) / "Scripts", err) || !world.LoadRooms(DoorRooms(), err)) {
+        reason = err;
+        return false;
+    }
+    if (!StepUntilTransition(world, 1)) {
+        reason = "검사 배치가 틀렸다: 오른쪽 문으로 전환이 시작되지 않았다";
+        return false;
+    }
+    for (int t = 0; t < kTickLimit && Phase(world) != sideview::TransitionPhase::None; ++t) {
+        world.Step(Hold(0));
+    }
+    const sideview::Player& player = world.PlayerState();
+    const float entryX = player.body.x;
+    const float entryY = player.body.y;
+    if (world.CurrentRoom().name != "B" || LiveMobs(world) != 1) {
+        reason = "검사 배치가 틀렸다: 전환 뒤 B 방이 아니거나 잡몹이 하나 나오지 않았다";
+        return false;
+    }
+    if (OverlapUntilDead(world, reason) < 0) {
+        return false;
+    }
+    for (int t = 0; t < kTuning.respawnTicks; ++t) {
+        world.Step(Hold(0));
+    }
+    if (player.deadTicks != 0 || world.CurrentRoom().name != "B" || std::fabs(player.body.x - entryX) > kEps ||
+        std::fabs(player.body.y - entryY) > kEps || player.hp != kTuning.playerMaxHp) {
+        reason = "들어온 방 입구에서 다시 시작하지 않았다";
+        return false;
+    }
+    world.Reset();
+    if (world.CurrentRoom().name != "A") {
+        reason = "Reset 이 시작 방으로 돌아가지 않았다";
+        return false;
+    }
+    return NoRuntimeErrors(world, reason);
+}
+
 bool RunRoomLinkErrorsTest(std::string& reason) {
     // 오류가 난 방 묶음은 받지 않고 돌던 묶음을 둔다
     sideview::World world;
@@ -1400,6 +1582,9 @@ void RunSideviewTests(int& passed, int& failed) {
     RunTest("Sideview/killed_spawn_respawn", RunKilledSpawnRespawnTest, passed, failed);
     RunTest("Sideview/wall_slide_shot", RunWallSlideShotTest, passed, failed);
     RunTest("Sideview/shot_across_door", RunShotAcrossDoorTest, passed, failed);
+    RunTest("Sideview/player_hurt", RunPlayerHurtTest, passed, failed);
+    RunTest("Sideview/player_death_respawn", RunPlayerDeathRespawnTest, passed, failed);
+    RunTest("Sideview/respawn_at_room_entry", RunRespawnAtRoomEntryTest, passed, failed);
     RunTest("Sideview/room_link_errors", RunRoomLinkErrorsTest, passed, failed);
     RunTest("Sideview/room_parse_errors", RunRoomParseErrorsTest, passed, failed);
 }

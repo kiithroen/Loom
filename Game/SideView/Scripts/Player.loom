@@ -28,6 +28,12 @@ script Player
         _shotHeld = 0;
     }
 
+    // 맞으면 밀려나는 동안 조작을 받지 않는다(호스트가 대시·벽점프 밀림·벽 미끄럼을 이미 버렸다). 모으던 충전은 이어 간다
+    on Hurt
+    {
+        go Hurt;
+    }
+
     on ShotReleased
     {
         if (_shotHeld >= CHARGE_FULL)
@@ -114,6 +120,19 @@ script Player
             if (PushingWall() != 0)
             {
                 go WallSlide;
+            }
+        }
+    }
+
+    state Hurt
+    {
+        ignore JumpPressed, JumpReleased, ShotPressed;
+
+        update
+        {
+            if (!IsHurt())
+            {
+                go Air;
             }
         }
     }
