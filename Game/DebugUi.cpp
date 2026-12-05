@@ -44,10 +44,8 @@ bool DebugUi::WantsCaptureMouse() const {
     if (!open_) {
         return false;
     }
-    if (clickToSpawn_) {
-        return ImGui::GetIO().WantCaptureMouse;
-    }
-    return ImGui::GetIO().WantCaptureMouse;
+    // 클릭 스폰 중에는 캔버스 클릭도 디버그 UI 가 쓰므로 게임의 마우스 입력(공격·가드)을 막는다
+    return clickToSpawn_ || ImGui::GetIO().WantCaptureMouse;
 }
 
 bool DebugUi::WantsCaptureKeyboard() const {
@@ -79,10 +77,15 @@ void DebugUi::UpdateAndRender(World& world, framework::Canvas& canvas, bool inte
     if (clickToSpawn_ && IsMouseButtonPressed(MOUSE_BUTTON_LEFT) && !ImGui::GetIO().WantCaptureMouse) {
         const auto& enemies = world.Data().enemies;
         if (selectedEnemyIdx_ >= 0 && static_cast<size_t>(selectedEnemyIdx_) < enemies.size()) {
+            // 캔버스 좌표에 렌더러와 같은 카메라 오프셋을 더해 방 타일 좌표로 바꾼다
+            const DungeonRoom& room = world.CurrentRoom();
+            const auto [camX, camY] = ComputeCameraOffset(room, world.PlayerState().x, world.PlayerState().y);
             Vector2 cpos = canvas.ScreenToCanvas(GetMousePosition(), integerScaling);
-            float tileX = cpos.x / static_cast<float>(kTileSize);
-            float tileY = (cpos.y - static_cast<float>(kHudHeight)) / static_cast<float>(kTileSize);
-            if (tileX >= 0.0f && tileY >= 0.0f) {
+            float tileX = (cpos.x + static_cast<float>(camX)) / static_cast<float>(kTileSize);
+            float tileY = (cpos.y - static_cast<float>(kHudHeight) + static_cast<float>(camY)) /
+                          static_cast<float>(kTileSize);
+            if (tileX >= 0.0f && tileY >= 0.0f && tileX < static_cast<float>(room.width) &&
+                tileY < static_cast<float>(room.height)) {
                 world.SpawnEnemyById(enemies[static_cast<size_t>(selectedEnemyIdx_)].id, tileX, tileY);
             }
         }

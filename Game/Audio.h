@@ -15,7 +15,12 @@ enum class BgmTrack : uint8_t { None, Dungeon, DungeonFloor2, DungeonFloor3, Bos
 // raylib Wave/Sound/AudioStream 기반 프로시저럴 칩튠 신디사이저
 class AudioSystem {
 public:
+    AudioSystem() = default;
     ~AudioSystem();
+
+    // raylib Sound·AudioStream 핸들을 소유하므로 복사하면 이중 해제된다
+    AudioSystem(const AudioSystem&) = delete;
+    AudioSystem& operator=(const AudioSystem&) = delete;
 
     void Init();
     void Shutdown();

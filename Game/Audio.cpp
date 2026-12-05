@@ -301,6 +301,10 @@ void AudioSystem::Init() {
     if (initialized_) {
         return;
     }
+    // 장치가 없으면 재생 경로가 모두 IsAudioDeviceReady 로 막히므로 PCM 합성도 하지 않는다
+    if (!IsAudioDeviceReady()) {
+        return;
+    }
 
     // D단조 던전 테마 (120 BPM)
     static constexpr std::array<int, 16> kDungeonMel = {0, -1, 3, -1, 7, 5, 3, -1, 2, -1, 5, -1, 7, 8, 7, 3};
@@ -318,18 +322,16 @@ void AudioSystem::Init() {
 
     streamChunk_.resize(kStreamBufferFrames, 0);
 
-    if (IsAudioDeviceReady()) {
-        for (size_t i = 0; i < kSfxCount; ++i) {
-            std::vector<float> samples = SynthSfxSamples(static_cast<SfxId>(i));
-            if (!samples.empty()) {
-                sfxSounds_[i] = BuildSoundFromFloat(samples, kMasterSfxGain);
-                sfxLoaded_[i] = (sfxSounds_[i].frameCount > 0);
-            }
+    for (size_t i = 0; i < kSfxCount; ++i) {
+        std::vector<float> samples = SynthSfxSamples(static_cast<SfxId>(i));
+        if (!samples.empty()) {
+            sfxSounds_[i] = BuildSoundFromFloat(samples, kMasterSfxGain);
+            sfxLoaded_[i] = (sfxSounds_[i].frameCount > 0);
         }
-        SetAudioStreamBufferSizeDefault(kStreamBufferFrames);
-        bgmStream_ = LoadAudioStream(kSampleRate, 16, 1);
-        bgmStreamLoaded_ = (bgmStream_.buffer != nullptr);
     }
+    SetAudioStreamBufferSizeDefault(kStreamBufferFrames);
+    bgmStream_ = LoadAudioStream(kSampleRate, 16, 1);
+    bgmStreamLoaded_ = (bgmStream_.buffer != nullptr);
 
     initialized_ = true;
     RefreshStreamState();

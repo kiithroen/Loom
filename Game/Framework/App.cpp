@@ -78,7 +78,9 @@ struct AppState {
           loop(cfg.tickRate) {}
 
     void Frame() {
-        InputState frame = PollInput(config.enableTouchOverlay);
+        const bool blockKeyboard = hooks.shouldBlockKeyboard && hooks.shouldBlockKeyboard();
+        const bool blockMouse = hooks.shouldBlockMouse && hooks.shouldBlockMouse();
+        InputState frame = PollInput(config.enableTouchOverlay, !blockKeyboard, !blockMouse);
         if (config.enableTouchOverlay) {
             uint32_t touchDown =
                 frame.down & (Mask(Button::Action) | Mask(Button::Secondary) | Mask(Button::Roll) | Mask(Button::Skill));
@@ -86,14 +88,6 @@ struct AppState {
             frame.pressed |= (touchDown & ~prevTouchDown);
             frame.released |= (~touchDown & prevTouchDown);
             prevTouchDown = touchDown;
-        }
-        if ((hooks.shouldBlockKeyboard && hooks.shouldBlockKeyboard()) ||
-            (hooks.shouldBlockMouse && hooks.shouldBlockMouse())) {
-            frame.down = 0;
-            frame.pressed = 0;
-            frame.released = 0;
-            frame.moveX = 0.0f;
-            frame.moveY = 0.0f;
         }
         pendingInput.Accumulate(frame);
 
@@ -176,14 +170,19 @@ Vector2 Canvas::ScreenToCanvas(Vector2 screenPos, bool integerScaling) const {
     };
 }
 
-InputState PollInput(bool touchOverlay) {
+InputState PollInput(bool touchOverlay, bool readKeyboard, bool readMouse) {
     InputState state{};
-    if (IsKeyDown(KEY_A) || IsKeyDown(KEY_LEFT)) state.moveX -= 1.0f;
-    if (IsKeyDown(KEY_D) || IsKeyDown(KEY_RIGHT)) state.moveX += 1.0f;
-    if (IsKeyDown(KEY_W) || IsKeyDown(KEY_UP)) state.moveY -= 1.0f;
-    if (IsKeyDown(KEY_S) || IsKeyDown(KEY_DOWN)) state.moveY += 1.0f;
+    if (readKeyboard) {
+        if (IsKeyDown(KEY_A) || IsKeyDown(KEY_LEFT)) state.moveX -= 1.0f;
+        if (IsKeyDown(KEY_D) || IsKeyDown(KEY_RIGHT)) state.moveX += 1.0f;
+        if (IsKeyDown(KEY_W) || IsKeyDown(KEY_UP)) state.moveY -= 1.0f;
+        if (IsKeyDown(KEY_S) || IsKeyDown(KEY_DOWN)) state.moveY += 1.0f;
+    }
 
     auto readKey = [&](Button b, KeyboardKey k1, KeyboardKey k2 = KEY_NULL) {
+        if (!readKeyboard) {
+            return;
+        }
         uint32_t m = Mask(b);
         if (IsKeyDown(k1) || (k2 != KEY_NULL && IsKeyDown(k2))) state.down |= m;
         if (IsKeyPressed(k1) || (k2 != KEY_NULL && IsKeyPressed(k2))) state.pressed |= m;
@@ -193,18 +192,16 @@ InputState PollInput(bool touchOverlay) {
     readKey(Button::Action, KEY_SPACE, KEY_Z);
     readKey(Button::Secondary, KEY_X);
     readKey(Button::Roll, KEY_LEFT_SHIFT, KEY_C);
-    if (IsKeyDown(KEY_LEFT_CONTROL)) state.down |= Mask(Button::Roll);
-    if (IsKeyPressed(KEY_LEFT_CONTROL)) state.pressed |= Mask(Button::Roll);
-    if (IsKeyReleased(KEY_LEFT_CONTROL)) state.released |= Mask(Button::Roll);
-    if (!touchOverlay) {
-        auto readMouse = [&](Button b, MouseButton mb) {
+    readKey(Button::Roll, KEY_LEFT_CONTROL);
+    if (!touchOverlay && readMouse) {
+        auto readMouseButton = [&](Button b, MouseButton mb) {
             uint32_t m = Mask(b);
             if (IsMouseButtonDown(mb)) state.down |= m;
             if (IsMouseButtonPressed(mb)) state.pressed |= m;
             if (IsMouseButtonReleased(mb)) state.released |= m;
         };
-        readMouse(Button::Action, MOUSE_BUTTON_LEFT);
-        readMouse(Button::Secondary, MOUSE_BUTTON_RIGHT);
+        readMouseButton(Button::Action, MOUSE_BUTTON_LEFT);
+        readMouseButton(Button::Secondary, MOUSE_BUTTON_RIGHT);
     }
     readKey(Button::Skill, KEY_E, KEY_V);
     readKey(Button::Reset, KEY_R);
@@ -236,7 +233,7 @@ InputState PollInput(bool touchOverlay) {
         readPad(Button::Pause, GAMEPAD_BUTTON_MIDDLE_RIGHT);
     }
 
-    if (touchOverlay) {
+    if (touchOverlay && readMouse) {
         TouchLayout layout = ComputeTouchLayout(GetScreenWidth(), GetScreenHeight());
         if (AnyPointerInRect(layout.dpadLeft)) state.moveX -= 1.0f;
         if (AnyPointerInRect(layout.dpadRight)) state.moveX += 1.0f;

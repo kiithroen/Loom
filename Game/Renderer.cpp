@@ -7,6 +7,21 @@
 #include <string_view>
 
 namespace game {
+
+// 20x10 타일 뷰포트가 focus 를 가운데에 두도록 카메라 좌상단(px)을 구하고 방 경계 안으로 클램프한다.
+// 방이 뷰포트보다 작으면 0 에 고정된다
+std::pair<int, int> ComputeCameraOffset(const game::DungeonRoom& room, float focusX, float focusY) {
+    const int viewW = game::kRoomWidth * kTileSize;
+    const int viewH = game::kRoomHeight * kTileSize;
+    const int roomPxW = room.width * kTileSize;
+    const int roomPxH = room.height * kTileSize;
+    int maxX = std::max(0, roomPxW - viewW);
+    int maxY = std::max(0, roomPxH - viewH);
+    int camX = std::clamp(static_cast<int>(std::lround(focusX * kTileSize)) - viewW / 2, 0, maxX);
+    int camY = std::clamp(static_cast<int>(std::lround(focusY * kTileSize)) - viewH / 2, 0, maxY);
+    return {camX, camY};
+}
+
 namespace {
 
 Color RelicColor(std::string_view colorName) {
@@ -60,20 +75,6 @@ int FloorVariant(int tx, int ty, int roomIndex) {
     uint32_t m = h % 10u;
     if (m < 7u) return 0;
     return static_cast<int>(1u + (m - 7u));
-}
-
-// 20x10 타일 뷰포트가 focus 를 가운데에 두도록 카메라 좌상단(px)을 구하고 방 경계 안으로 클램프한다.
-// 방이 뷰포트보다 작으면 0 에 고정된다
-std::pair<int, int> ComputeCameraOffset(const game::DungeonRoom& room, float focusX, float focusY) {
-    const int viewW = game::kRoomWidth * kTileSize;
-    const int viewH = game::kRoomHeight * kTileSize;
-    const int roomPxW = room.width * kTileSize;
-    const int roomPxH = room.height * kTileSize;
-    int maxX = std::max(0, roomPxW - viewW);
-    int maxY = std::max(0, roomPxH - viewH);
-    int camX = std::clamp(static_cast<int>(std::lround(focusX * kTileSize)) - viewW / 2, 0, maxX);
-    int camY = std::clamp(static_cast<int>(std::lround(focusY * kTileSize)) - viewH / 2, 0, maxY);
-    return {camX, camY};
 }
 
 void DrawRoom(const game::SpriteAtlas& atlas, const game::DungeonRoom& room, const game::World* world, int originX,

@@ -64,7 +64,8 @@ private:
     RenderTexture2D target_{};
 };
 
-InputState PollInput(bool touchOverlay);
+// 키보드·마우스(터치 오버레이 포함)는 디버그 UI 가 잡고 있을 때 따로 끌 수 있다. 게임패드는 항상 읽는다
+InputState PollInput(bool touchOverlay, bool readKeyboard = true, bool readMouse = true);
 void DrawTouchOverlay(int screenW, int screenH);
 std::optional<std::vector<uint8_t>> LoadAssetBytes(const char* path);
 int RunApp(const AppConfig& config, AppHooks hooks);
