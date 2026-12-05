@@ -57,6 +57,9 @@ struct TrackSnapshot {
     int line = 0;
 };
 
+// 인스턴스 하나가 한 틱에 할 수 있는 상태 전환(go) 수. 넘으면 그 go 를 런타임 오류로 막는다(같은 틱에 상태가 서로 go 하는 무한 순환을 끊는다)
+constexpr int kMaxTransitionsPerTick = 64;
+
 struct TickStats {
     int64_t tick = 0;
     int64_t instructionsExecuted = 0;
@@ -133,6 +136,7 @@ public:
     const Track& At(int id) const;
     int Size() const { return static_cast<int>(tracks_.size()); }  // 현재 보관 중인 트랙 수(살아 있는 트랙 + Spawn 으로 띄운 트랙)
 
+    // 동적 문자열을 회수하고 회수한 수를 돌려준다. 틱 도중(호스트 함수 안)에 부르면 회수를 이번 틱 끝으로 미루고 0 을 돌려준다
     size_t CollectGarbage();
     void SetGcThreshold(size_t threshold) { gcThreshold_ = threshold; }
     size_t GcThreshold() const { return gcThreshold_; }
@@ -164,6 +168,8 @@ private:
         int64_t enteredTick = -1;   // 지금 상태에 들어온 틱. 이 틱에는 update 를 돌리지 않는다
         bool alive = true;
         bool exiting = false;       // exit 를 도는 중이다. 그 exit 가 자기를 Despawn 해도 exit 를 다시 돌리지 않는다
+        int64_t transitionTick = -1;  // transitionCount 를 센 틱
+        int transitionCount = 0;      // 그 틱에 한 상태 전환 수
     };
 
     struct Slot {
@@ -172,6 +178,10 @@ private:
     };
 
     void Transition(int instance, int target);
+    // 이번 틱의 상태 전환을 하나 센다. 상한(kMaxTransitionsPerTick)을 넘으면 false
+    bool CountTransition(int instance);
+    std::string TransitionLimitMessage() const;
+    size_t CollectGarbageNow();
     void EnterState(int instance);
     void RunUpdate(int instance);
     void DispatchEvents();
@@ -224,6 +234,7 @@ private:
     std::vector<PendingEvent> events_;  // 보낸 순서
     int nextTrackId_ = 0;
     bool ticking_ = false;
+    bool gcPending_ = false;  // 틱 도중에 CollectGarbage 를 불렀다. 틱 끝에 회수한다
     int despawnDepth_ = 0;  // Despawn 이 겹친 깊이(exit 안에서 또 Despawn). 가장 바깥 Despawn 만 틱 밖에서 Sweep 한다
     int64_t now_ = 0;
     int64_t budget_ = kDefaultInstructionBudget;

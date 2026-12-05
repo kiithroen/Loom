@@ -44,3 +44,4 @@ track { wait 2; print("계속 돈다"); }     [2] string "계속 돈다"
 | 오류 | 언제 |
 |---|---|
 | 한 틱의 명령 예산을 다 써서 멈췄다 | 런타임. 트랙(또는 `update`·`exit`·watch 조건·defer 본문)이 한 틱의 예산을 넘을 때. 자리는 예산이 떨어진 명령이다 |
+| 한 틱에 상태를 너무 많이 바꿨다 | 런타임. 인스턴스 하나가 한 틱에 `kMaxTransitionsPerTick`([`Scheduler.h`](../Include/Loom/Scheduler.h))번을 넘게 `go` 할 때. 그 `go` 를 한 트랙(enter·on 핸들러·`update`)만 오류로 멈추고 상태는 그대로다. 전환마다 새 enter 트랙이 새 예산으로 돌아 명령 예산으로는 같은 틱의 순환(`A → B → A`)을 끊지 못한다 |

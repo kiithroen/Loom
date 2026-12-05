@@ -29,7 +29,7 @@ script Ping {
 
 `ObjectHandle`은 32비트 슬롯 번호(`id`)와 32비트 세대 번호(`generation`)로 이루어진다. `generation == 0`이면 빈 핸들이다.
 
-- `Scheduler`는 파괴된(`Despawn`) 인스턴스 슬롯을 `Sweep`에서 비워 두고, 다음 `SpawnScript` 때 가장 앞 빈 슬롯을 재사용하면서 `generation`을 1 올린다
+- `Scheduler`는 파괴된(`Despawn`) 인스턴스 슬롯을 `Sweep`에서 비워 두고, 다음 `SpawnScript` 때 가장 앞 빈 슬롯을 재사용하면서 `generation`을 1 올린다. 넘쳐서 0 이 되면 1 로 건너뛴다
 - `ResolveHandle`은 슬롯이 살아 있고 `slot.generation == handle.generation`일 때만 유효한 인스턴스 번호를 돌려준다. 파괴된 인스턴스의 옛 핸들은 슬롯이 재사용된 뒤에도 무효다
 
 ## 호스트와 이벤트 연동

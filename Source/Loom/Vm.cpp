@@ -316,12 +316,22 @@ bool Track::CheckWatches(const Host& host, StringPool& strings) {
             CancelHostWait();
             return true;
         }
+        // 조건이 자기 인스턴스를 Despawn 했다. 스케줄러가 이 트랙을 끊고 defer 를 이미 돌렸으니 남은 조건을 보지 않고 끝낸다
+        if (OwnerGone()) {
+            state_ = TrackState::Finished;
+            return true;
+        }
         if (*fired) {
             Cut(w, host, strings);
             return true;
         }
     }
     return false;
+}
+
+TrackState Track::FailAtGo(std::string message) {
+    LOOM_ASSERT(state_ == TrackState::Going, "go 하지 않은 트랙을 go 자리에서 멈추려 한다");
+    return Fail(frames_.back().pc, std::move(message));
 }
 
 // 런타임 오류로 멈춘다. 자리는 방금 꺼낸 명령(pc - 1)이다. 그때의 호출 스택을 함께 남긴다

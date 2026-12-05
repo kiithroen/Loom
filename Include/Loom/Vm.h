@@ -117,6 +117,8 @@ public:
     // 조건이 런타임 오류면 이 트랙이 Failed 가 되고 true 를 돌려준다
     bool CheckWatches(const Host& host, StringPool& strings);
     void MarkStrings(StringPool& strings) const;
+    // Going 인 트랙을 그 go 자리의 런타임 오류로 멈춘다. 스케줄러가 상태 전환을 막을 때 쓴다
+    TrackState FailAtGo(std::string message);
 
 private:
     // 부르는 중인 함수 하나. 레지스터는 값 스택의 base 부터 maxRegisters 칸이다(레지스터 창)

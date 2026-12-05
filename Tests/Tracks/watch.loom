@@ -119,3 +119,30 @@ track {
     }
 }
 wait 3;
+---
+// 틱마다 보는 watch 조건이 자기 인스턴스를 Despawn 하면 안쪽 watch 의 조건은 더 보지 않는다
+script Vanish {
+    int checks = 0;
+    bool Outer() {
+        checks++;
+        if (checks >= 2) {
+            DespawnObject(self);
+        }
+        return false;
+    }
+    bool Inner() {
+        Log("안쪽 조건 {0}", checks);
+        return false;
+    }
+    initial state S {
+        enter {
+            watch (Outer()) {
+                watch (Inner()) {
+                    wait 5;
+                }
+            }
+        }
+        exit { print("exit"); }
+    }
+}
+wait 3;

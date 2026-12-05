@@ -311,7 +311,9 @@ SpawnResult Scheduler::SpawnScript(int script, std::span<const FieldInit> fields
     for (size_t i = 0; i < instances_.size(); i++) {
         if (!instances_[i].instance) {
             instances_[i].instance = std::move(instance);
-            instances_[i].generation = instances_[i].generation == 0 ? 1 : instances_[i].generation + 1;
+            // 세대 0 은 빈 핸들 몫이다. 넘쳐서 0 이 되면 1 로 건너뛴다
+            uint32_t next = instances_[i].generation + 1;
+            instances_[i].generation = next == 0 ? 1 : next;
             index = static_cast<int>(i);
             break;
         }
@@ -415,6 +417,9 @@ bool Scheduler::RunUpdateHandler(int instance, int update) {
     int64_t before = scratch.track.Budget();
     TrackState state = scratch.track.Resume(host_, strings_);
     currentTickStats_.instructionsExecuted += (before - scratch.track.Budget());
+    if (state == TrackState::Going && !CountTransition(instance)) {
+        state = scratch.track.FailAtGo(TransitionLimitMessage());
+    }
     if (state == TrackState::Failed) {
         Report(scratch.track.Error(), instance);
     } else if (state == TrackState::Going) {
@@ -428,6 +433,19 @@ bool Scheduler::RunUpdateHandler(int instance, int update) {
         return true;
     }
     return false;
+}
+
+bool Scheduler::CountTransition(int instance) {
+    Instance& in = *instances_[instance].instance;
+    if (in.transitionTick != now_) {
+        in.transitionTick = now_;
+        in.transitionCount = 0;
+    }
+    return ++in.transitionCount <= kMaxTransitionsPerTick;
+}
+
+std::string Scheduler::TransitionLimitMessage() const {
+    return std::format("한 틱에 상태를 너무 많이 바꿨다({}번을 넘는다)", kMaxTransitionsPerTick);
 }
 
 // go: 인스턴스의 트랙을 모두 끊고, 지금 상태의 exit 를 그 자리에서 끝까지 돌린 뒤, 새 상태의 enter 를 띄운다.
@@ -513,6 +531,9 @@ SendResult Scheduler::SendEvent(int instance, std::string_view event, std::span<
                 return {SendStatus::Error,
                         std::format("{} 이벤트의 인자 타입이 맞지 않는다(기대: {}, 받은 값: {})", event,
                                     TypeName(want), TypeName(values[a].type))};
+            }
+            if (want == ValueType::String && !strings_.IsValid(values[a].stringId)) {
+                return {SendStatus::Error, std::format("{} 이벤트의 {}번째 인자 문자열이 유효하지 않다", event, a + 1)};
             }
         }
         events_.push_back({HandleOf(instance), static_cast<int>(i), std::move(values)});
@@ -638,8 +659,8 @@ void Scheduler::Tick() {
             currentTickStats_.activeTracks++;
         }
     }
-    if (gcThreshold_ > 0 && strings_.DynamicCount() >= gcThreshold_) {
-        currentTickStats_.gcFreedStrings = CollectGarbage();
+    if (gcPending_ || (gcThreshold_ > 0 && strings_.DynamicCount() >= gcThreshold_)) {
+        currentTickStats_.gcFreedStrings = CollectGarbageNow();
     }
     currentTickStats_.dynamicStrings = strings_.DynamicCount();
     auto endTime = std::chrono::steady_clock::now();
@@ -650,6 +671,17 @@ void Scheduler::Tick() {
 }
 
 size_t Scheduler::CollectGarbage() {
+    // 틱 도중에는 돌고 있는 update·exit·defer 의 임시 트랙과 꺼내 둔 이벤트 인자가 루트에 없다. 틱 끝으로 미룬다
+    if (ticking_) {
+        gcPending_ = true;
+        return 0;
+    }
+    return CollectGarbageNow();
+}
+
+// 루트(트랙의 레지스터·결과, 살아 있는 인스턴스의 필드, 쌓인 이벤트 인자)에서 닿는 문자열만 남긴다. 틱 밖에서만 부른다
+size_t Scheduler::CollectGarbageNow() {
+    gcPending_ = false;
     for (const Entry& entry : tracks_) {
         if (entry.killed) {
             continue;
@@ -770,7 +802,14 @@ void Scheduler::Run(int index) {
                 // 오류로 멈춘 트랙도 끝난 것으로 친다
                 End(index);
                 return;
-            case TrackState::Going: Transition(tracks_[index].instance, tracks_[index].track.GoTarget()); return;
+            case TrackState::Going:
+                if (!CountTransition(tracks_[index].instance)) {
+                    tracks_[index].track.FailAtGo(TransitionLimitMessage());
+                    End(index);
+                    return;
+                }
+                Transition(tracks_[index].instance, tracks_[index].track.GoTarget());
+                return;
             case TrackState::HostWaiting:
             case TrackState::SignalWaiting:
             case TrackState::Ready: return;

@@ -335,3 +335,11 @@ script Vanish {
     state T { enter { print("안 찍힌다"); } }
 }
 wait 1;
+---
+// 같은 틱에 두 상태가 서로 go 하면 상한에서 그 go 를 런타임 오류로 막는다. 다른 트랙은 이어 돈다
+script PingPong {
+    initial state A { enter { go B; } }
+    state B { enter { go A; } }
+}
+wait 2;
+print("계속 돈다");

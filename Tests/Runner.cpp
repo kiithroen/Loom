@@ -4774,6 +4774,48 @@ int Run(int argc, char** argv) {
                 return false;
             }
         }
+
+        // 6. 틱 도중(호스트 함수 안)에 부른 GC 는 틱 끝으로 미룬다. 도는 update 의 지역 문자열이 그 자리에서 회수되지 않는다
+        {
+            loom::Host tickHost;
+            loom::StringPool tickStrings;
+            loom::Scheduler* active = nullptr;
+            int tickSeq = 0;
+            size_t inTickFreed = 99;
+            std::string seen;
+            tickHost.Bind("MakeDyn", [&tickSeq]() -> std::string { return std::format("tick_{}", ++tickSeq); });
+            tickHost.Bind("Collect", [&]() { inTickFreed = active->CollectGarbage(); });
+            tickHost.Bind("TakeStr", [&seen](std::string_view s) { seen = std::string(s); });
+            loom::CompileResult upd = loom::CompileSource(R"(
+                script U {
+                    initial state A {
+                        update {
+                            string s = MakeDyn();
+                            Collect();
+                            TakeStr(s);
+                        }
+                    }
+                }
+            )", tickStrings, tickHost);
+            if (!upd.module) {
+                reason = "틱 도중 GC 프로그램 컴파일 실패";
+                return false;
+            }
+            loom::Scheduler sched(*upd.module, tickHost, tickStrings);
+            active = &sched;
+            sched.SetGcThreshold(0);
+            sched.SpawnScript("U");
+            sched.Tick();  // 들어온 틱에는 update 가 돌지 않는다
+            sched.Tick();
+            if (inTickFreed != 0 || seen != "tick_1") {
+                reason = std::format("틱 도중 GC 가 미뤄지지 않았다: freed={}, 읽은 값={}", inTickFreed, seen);
+                return false;
+            }
+            if (tickStrings.DynamicCount() != 0 || sched.LastTickStats().gcFreedStrings != 1) {
+                reason = std::format("미룬 GC 가 틱 끝에 돌지 않았다: DynamicCount={}", tickStrings.DynamicCount());
+                return false;
+            }
+        }
         return true;
     };
 

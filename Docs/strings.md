@@ -26,5 +26,6 @@
   - `Spawn` 으로 띄워 끝난 트랙의 결과(`Track::Result`, 호스트가 `At(id)` 로 읽는다)
   - 살아있는 스크립트 인스턴스의 필드(`Instance::fields`)
   - 이벤트 큐에 대기 중인 인자(`PendingEvent::args`)
-- **실행 시점**: `Scheduler::Tick()` 끝에서 `DynamicCount() >= gcThreshold_`(기본 256)이면 자동으로 `CollectGarbage()` 를 돌린다. `SetGcThreshold(0)` 으로 끄고 수동으로 부를 수도 있다.
+- **실행 시점**: `Scheduler::Tick()` 끝에서 `DynamicCount() >= gcThreshold_`이면 자동으로 회수한다. `SetGcThreshold(0)` 으로 끄고 `CollectGarbage()` 를 수동으로 부를 수도 있다.
+  틱 도중(호스트 함수 안, `FlushEvents` 중)에 부르면 회수하지 않고 0 을 돌려준 뒤 그 틱 끝에 회수한다. 도는 `update`·`exit`·defer 의 임시 트랙과 꺼내 둔 이벤트 인자는 루트에 없기 때문이다.
 - **호스트가 든 StringId 는 루트가 아니다**: 회수된 칸은 세대 번호 없이 다시 쓰이므로, `GetField` 따위로 받은 동적 문자열을 틱을 넘겨 쓰려면 그 자리에서 `std::string` 으로 복사하거나 `Intern` 으로 영구 등록한다.
