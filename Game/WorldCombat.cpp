@@ -1,4 +1,4 @@
-﻿#include "WorldInternal.h"
+#include "WorldInternal.h"
 
 #include <algorithm>
 #include <cmath>
@@ -118,8 +118,28 @@ void World::FirePlayerSwordBeam(bool empowered) {
     }
 }
 
+void World::SpawnEnemyArrow(const Enemy& enemy, int sourceInstance, float dirX, float dirY, float speed,
+                            int damage) {
+    float spawnX = enemy.x + dirX * (enemy.radius + 0.18f);
+    float spawnY = enemy.y + dirY * (enemy.radius + 0.18f);
+    if (CollidesCircleWithMap(spawnX, spawnY, 0.16f, true)) {
+        spawnX = enemy.x;
+        spawnY = enemy.y;
+    }
+    ProjectileSpawnDesc desc;
+    desc.faction = ProjectileFaction::Enemy;
+    desc.kind = ProjectileKind::Arrow;
+    desc.x = spawnX;
+    desc.y = spawnY;
+    desc.dirX = dirX;
+    desc.dirY = dirY;
+    desc.speed = speed;
+    desc.damage = damage;
+    desc.sourceEnemyInstance = sourceInstance;
+    SpawnProjectile(desc);
+}
+
 void World::UpdateProjectiles() {
-    std::vector<ProjectileSpawnDesc> pendingSplits;
     for (size_t i = 0; i < projectiles_.size(); ++i) {
         Projectile& proj = projectiles_[i];
         if (!proj.alive) {
@@ -215,10 +235,6 @@ void World::UpdateProjectiles() {
     }
 
     std::erase_if(projectiles_, [](const Projectile& p) { return !p.alive; });
-    for (const ProjectileSpawnDesc& split : pendingSplits) {
-        int idx = SpawnProjectile(split);
-        projectiles_[static_cast<size_t>(idx)].reflected = true;
-    }
 }
 
 void World::DamageEnemy(Enemy& enemy, int damage, float knockDirX, float knockDirY, float knockSpeed,

@@ -1,4 +1,4 @@
-﻿#include "WorldInternal.h"
+#include "WorldInternal.h"
 
 #include <algorithm>
 #include <array>
@@ -342,16 +342,8 @@ void World::PopulatePedestals() {
                 pool.push_back(r.id);
             }
         }
-        uint64_t state = floor_.seed ^ (static_cast<uint64_t>(room.index + 1) * 0x9E3779B97F4A7C15ULL);
-        for (size_t i = pool.size() - 1; i > 0; --i) {
-            state += 0x9E3779B97F4A7C15ULL;
-            uint64_t z = state;
-            z = (z ^ (z >> 30)) * 0xBF58476D1CE4E5B9ULL;
-            z = (z ^ (z >> 27)) * 0x94D049BB133111EBULL;
-            z ^= (z >> 31);
-            size_t j = static_cast<size_t>(z % (i + 1));
-            std::swap(pool[i], pool[j]);
-        }
+        const uint64_t shuffleSeed = floor_.seed ^ (static_cast<uint64_t>(room.index + 1) * 0x9E3779B97F4A7C15ULL);
+        detail::ShuffleDeterministic(pool, shuffleSeed);
         for (size_t i = 0; i < room.pedestals.size(); ++i) {
             const std::string& chosen = pool[i % pool.size()];
             pedestals_.push_back({room.index, room.pedestals[i].x, room.pedestals[i].y, chosen, false});
@@ -818,16 +810,8 @@ void World::SpawnRelicChoice(int count) {
     if (pool.empty()) {
         return;
     }
-    uint64_t state = seed_ ^ (static_cast<uint64_t>(room.index + 17) * 0x9E3779B97F4A7C15ULL);
-    for (size_t i = pool.size() - 1; i > 0; --i) {
-        state += 0x9E3779B97F4A7C15ULL;
-        uint64_t z = state;
-        z = (z ^ (z >> 30)) * 0xBF58476D1CE4E5B9ULL;
-        z = (z ^ (z >> 27)) * 0x94D049BB133111EBULL;
-        z ^= (z >> 31);
-        size_t j = static_cast<size_t>(z % (i + 1));
-        std::swap(pool[i], pool[j]);
-    }
+    const uint64_t shuffleSeed = seed_ ^ (static_cast<uint64_t>(room.index + 17) * 0x9E3779B97F4A7C15ULL);
+    detail::ShuffleDeterministic(pool, shuffleSeed);
     for (int i = 0; i < count; ++i) {
         int tx = std::clamp(room.width / 2 - 2 + i * 3, 2, room.width - 3);
         int ty = room.height / 2;
@@ -876,8 +860,9 @@ void World::SetNoCooldown(bool enabled) {
     }
 }
 
+// 이미 더 긴 반격 창이 열려 있으면 줄이지 않는다
 void World::GrantParryCounter() {
-    player_.parryCounterTicks = data_.combat.parryCounterTicks;
+    player_.parryCounterTicks = std::max(player_.parryCounterTicks, data_.combat.parryCounterTicks);
 }
 
 bool World::RemoveRelic(std::string_view relicId) {

@@ -1,4 +1,4 @@
-﻿#include "WorldInternal.h"
+#include "WorldInternal.h"
 
 #include <algorithm>
 #include <cmath>
@@ -496,25 +496,8 @@ void World::RegisterHost() {
                   const float halfSpan = stepRad * 0.5f * static_cast<float>(count - 1);
                   for (int64_t i = 0; i < count; ++i) {
                       float angle = baseAngle - halfSpan + stepRad * static_cast<float>(i);
-                      float nx = std::cos(angle);
-                      float ny = std::sin(angle);
-                      float spawnX = enemy->x + nx * (enemy->radius + 0.18f);
-                      float spawnY = enemy->y + ny * (enemy->radius + 0.18f);
-                      if (CollidesCircleWithMap(spawnX, spawnY, 0.16f, true)) {
-                          spawnX = enemy->x;
-                          spawnY = enemy->y;
-                      }
-                      ProjectileSpawnDesc desc;
-                      desc.faction = ProjectileFaction::Enemy;
-                      desc.kind = ProjectileKind::Arrow;
-                      desc.x = spawnX;
-                      desc.y = spawnY;
-                      desc.dirX = nx;
-                      desc.dirY = ny;
-                      desc.speed = static_cast<float>(speed);
-                      desc.damage = static_cast<int>(damage);
-                      desc.sourceEnemyInstance = self.id;
-                      SpawnProjectile(desc);
+                      SpawnEnemyArrow(*enemy, self.id, std::cos(angle), std::sin(angle), static_cast<float>(speed),
+                                      static_cast<int>(damage));
                   }
                   EmitSfx(SfxId::EnemyShoot);
               });
@@ -549,25 +532,8 @@ void World::RegisterHost() {
                   const float baseRad = static_cast<float>(angleOffsetDeg) * (3.14159265f / 180.0f);
                   for (int64_t i = 0; i < count; ++i) {
                       float angle = baseRad + stepRad * static_cast<float>(i);
-                      float nx = std::cos(angle);
-                      float ny = std::sin(angle);
-                      float spawnX = enemy->x + nx * (enemy->radius + 0.18f);
-                      float spawnY = enemy->y + ny * (enemy->radius + 0.18f);
-                      if (CollidesCircleWithMap(spawnX, spawnY, 0.16f, true)) {
-                          spawnX = enemy->x;
-                          spawnY = enemy->y;
-                      }
-                      ProjectileSpawnDesc desc;
-                      desc.faction = ProjectileFaction::Enemy;
-                      desc.kind = ProjectileKind::Arrow;
-                      desc.x = spawnX;
-                      desc.y = spawnY;
-                      desc.dirX = nx;
-                      desc.dirY = ny;
-                      desc.speed = static_cast<float>(speed);
-                      desc.damage = static_cast<int>(damage);
-                      desc.sourceEnemyInstance = self.id;
-                      SpawnProjectile(desc);
+                      SpawnEnemyArrow(*enemy, self.id, std::cos(angle), std::sin(angle), static_cast<float>(speed),
+                                      static_cast<int>(damage));
                   }
                   EmitSfx(SfxId::EnemyShoot);
               });
@@ -751,9 +717,7 @@ void World::RegisterHost() {
         }
     });
 
-    host.Bind("GrantParryCounter", [this]() {
-        player_.parryCounterTicks = std::max(player_.parryCounterTicks, data_.combat.parryCounterTicks);
-    });
+    host.Bind("GrantParryCounter", [this]() { GrantParryCounter(); });
 
     host.Bind("PlayerShockwave", [this](double radius, int64_t damage, double knockbackSpeed) {
         if (radius <= 0.0 || damage <= 0) {

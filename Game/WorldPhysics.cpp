@@ -1,4 +1,4 @@
-﻿#include "WorldInternal.h"
+#include "WorldInternal.h"
 
 #include <algorithm>
 #include <array>
@@ -42,7 +42,9 @@ void World::UpdatePlayerDistanceField() {
     const int pty = std::clamp(static_cast<int>(std::floor(player_.y)), 0, rh - 1);
     const int startIdx = pty * rw + ptx;
 
-    std::vector<int> queue(static_cast<size_t>(rw * rh));
+    // 큐 버퍼는 멤버로 재사용한다. 각 칸은 한 번만 들어가므로 칸 수만큼이면 넘치지 않는다
+    std::vector<int>& queue = playerDistQueue_;
+    queue.resize(static_cast<size_t>(rw * rh));
     int head = 0;
     int tail = 0;
     playerDistField_[static_cast<size_t>(startIdx)] = 0;

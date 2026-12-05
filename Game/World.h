@@ -402,6 +402,8 @@ public:
     int SpawnEnemyNearPlayer(std::string_view enemyId);
     int SpawnEnemy(const EnemySpawnDesc& desc);
     int SpawnProjectile(const ProjectileSpawnDesc& desc);
+    // 적 몸 둘레에서 (dirX, dirY) 단위 방향으로 적 화살을 쏜다. 둘레가 벽에 묻히면 적 중심에서 쏜다
+    void SpawnEnemyArrow(const Enemy& enemy, int sourceInstance, float dirX, float dirY, float speed, int damage);
     loom::ObjectHandle EnemyHandle(size_t index) const;
 
     uint64_t Seed() const { return seed_; }
@@ -581,6 +583,7 @@ private:
     std::vector<HeartPickup> heartPickups_;
     bool roomDamaged_ = false;
     std::vector<int> playerDistField_;
+    std::vector<int> playerDistQueue_;
     bool playerDistFieldDirty_ = true;
 
     Player player_;
