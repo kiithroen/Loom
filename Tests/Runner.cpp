@@ -5806,6 +5806,8 @@ script S {
         std::printf("FAIL   Game/data_parsing (%s)\n", gameReason.c_str());
         failed++;
     }
+    void RunGameFeelTests(int& passed, int& failed);
+    RunGameFeelTests(passed, failed);
     std::printf("\n%d 통과, %d 실패\n", passed, failed);
     return failed == 0 ? 0 : 1;
 }

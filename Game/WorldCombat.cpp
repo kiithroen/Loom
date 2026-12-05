@@ -249,6 +249,7 @@ void World::DamageEnemy(Enemy& enemy, int damage, float knockDirX, float knockDi
     if (hitstopTicks > hitstopTicks_) {
         hitstopTicks_ = hitstopTicks;
     }
+    FxEnemyHit(enemy.x, enemy.y, knockDirX, knockDirY, hitstopTicks > 0);
     EmitSfx(lethal ? SfxId::EnemyDie : SfxId::EnemyHit);
     if (auto* sched = runtime_.Scheduler(); sched && enemy.instance >= 0) {
         // 체력을 0 으로 만드는 피격은 Hit 대신 Died 하나만 보낸다
@@ -315,6 +316,12 @@ World::IncomingHitResult World::ResolvePlayerIncomingHit(Enemy* attacker, float 
         player_.guard.flashTicks = kGuardFlashTicks;
         ApplyPlayerKnockback(knockDirX, knockDirY, data_.combat.guardKnockbackSpeed);
         EmitSfx(SfxId::ShieldGuard);
+        {
+            auto [fx, fy] = DirectionDelta(player_.facing);
+            const float reach = player_.radius + 0.15f;
+            FxGuard(player_.x + static_cast<float>(fx) * reach, player_.y + static_cast<float>(fy) * reach,
+                    static_cast<float>(fx), static_cast<float>(fy));
+        }
         return IncomingHitResult::Guarded;
     }
 
@@ -337,6 +344,7 @@ bool World::ApplyPlayerDamage(int damage) {
     player_.hurtFlashTicks = kHurtFlashTicks;
     player_.invulnTicks = kPlayerInvulnTicks;
     roomDamaged_ = true;
+    AddShake(kShakeMediumPx, kShakeMediumTicks);
     NotifyGameMode("PlayerDamaged");
     NotifyRelics("PlayerDamaged");
     if (player_.hp == 0) {
@@ -360,6 +368,11 @@ void World::OnParrySuccess() {
     player_.guard.parryRecoveryTicks = 0;
     player_.guard.parryFlashTicks = kParryFlashTicks;
     hitstopTicks_ = std::max(hitstopTicks_, data_.combat.parryHitstopTicks);
+    {
+        auto [fx, fy] = DirectionDelta(player_.facing);
+        const float reach = player_.radius + 0.2f;
+        FxParry(player_.x + static_cast<float>(fx) * reach, player_.y + static_cast<float>(fy) * reach);
+    }
     NotifyGameMode("Parry");
     if (gameModeInstance_ < 0) {
         RestoreGuardStamina(1);
@@ -433,6 +446,7 @@ void World::StepEnemyKnockback(Enemy& enemy) {
         enemy.knockback.wallSlamTriggered = true;
         hitstopTicks_ = std::max(hitstopTicks_, 3);
         EmitSfx(SfxId::WallSlam);
+        FxWallSlam(enemy.x, enemy.y);
         if (hitX) enemy.knockback.vx = -enemy.knockback.vx;
         if (hitY) enemy.knockback.vy = -enemy.knockback.vy;
         enemy.knockback.vx *= 0.35f;

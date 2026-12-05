@@ -177,6 +177,8 @@ void World::StartTransition(Direction dir, float toX, float toY) {
     EmitSfx(SfxId::RoomTransition);
     ClearEnemies();
     ResetPlayerTransientState();
+    particles_ = {};
+    shake_ = {};
     transition_.active = true;
     transition_.fromRoom = currentRoomIndex_;
     transition_.toRoom = targetRoom;

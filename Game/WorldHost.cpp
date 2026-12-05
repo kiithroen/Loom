@@ -940,6 +940,7 @@ void World::RegisterHost() {
         actor->guard.active = false;
         actor->guard.parryTicks = 0;
         EmitSfx(SfxId::Roll);
+        FxRollDust(actor->x, actor->y + actor->radius * 0.6f, rdx, rdy);
     });
     host.Bind("EndRoll", [this](loom::HostSelf self) {
         if (Actor* actor = FindActorByInstance(self.id)) {

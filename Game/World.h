@@ -7,6 +7,7 @@
 #include <span>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 #include "Dungeon.h"
@@ -37,6 +38,15 @@ inline constexpr int kGuardFlashTicks = 8;
 inline constexpr int kParryFlashTicks = 12;
 inline constexpr int kPlayerInvulnTicks = 24;
 inline constexpr int kEnemyAttackFlashTicks = 10;
+
+// 화면 흔들림 세기(px)와 길이(틱). 약: 평타 명중, 중: 피격·가드, 강: 패링·벽꿍·기둥 파괴·회전 베기
+inline constexpr float kShakeLightPx = 1.5f;
+inline constexpr int kShakeLightTicks = 4;
+inline constexpr float kShakeMediumPx = 2.5f;
+inline constexpr int kShakeMediumTicks = 6;
+inline constexpr float kShakeHeavyPx = 4.0f;
+inline constexpr int kShakeHeavyTicks = 10;
+inline constexpr size_t kMaxParticles = 64;
 
 inline constexpr float kRelicPickupRange = 1.35f;
 inline constexpr float kSwiftBootsSpeedScale = 1.15f;
@@ -344,6 +354,26 @@ struct HeartPickup {
     bool taken = false;
 };
 
+// 연출 전용 픽셀 파티클. 게임 판정에는 쓰지 않는다. life 가 0 이면 빈 칸이다
+enum class ParticleKind : uint8_t { Spark, GoldSpark, Dust, ParryCross, Debris };
+
+struct Particle {
+    ParticleKind kind = ParticleKind::Spark;
+    float x = 0.0f;
+    float y = 0.0f;
+    float vx = 0.0f;
+    float vy = 0.0f;
+    int life = 0;
+    int maxLife = 0;
+};
+
+// 방 렌더링 오프셋 진동. 남은 틱에 비례해 세기가 줄어든다
+struct ScreenShake {
+    float magnitude = 0.0f;
+    int ticks = 0;
+    int totalTicks = 0;
+};
+
 struct RoomTransition {
     bool active = false;
     int fromRoom = -1;
@@ -448,6 +478,11 @@ public:
     std::string_view PlayerScriptName() const;
     loom::ObjectHandle PlayerHandle() const;
     int HitstopTicks() const { return hitstopTicks_; }
+    const ScreenShake& Shake() const { return shake_; }
+    // 이번 틱의 방 렌더링 흔들림 오프셋(px). 남은 틱 수만으로 정해지는 결정적 값이다
+    std::pair<float, float> ShakeOffset() const;
+    const std::array<Particle, kMaxParticles>& Particles() const { return particles_; }
+    int LiveParticleCount() const;
     bool IsWall(int tx, int ty) const;
     bool IsRoomWall(int roomIndex, int tx, int ty) const;
     int64_t TickCount() const { return tick_; }
@@ -551,6 +586,23 @@ private:
     static int MoveSubsteps(float dx, float dy, float radius);
     bool CollidesCircleWithMap(float cx, float cy, float radius, bool blockDoors = false) const;
     void EmitSfx(SfxId sfx);
+    // 지금 흔들림보다 센 흔들림만 덮어쓴다(남은 세기 기준)
+    void AddShake(float magnitude, int ticks);
+    // (dirX, dirY) 를 중심으로 ±spreadRad 범위에 count 개를 뿌린다. 방향이 0 이면 사방으로 뿌린다.
+    // 풀이 차면 가장 오래 전에 쓴 칸부터 덮어쓴다. 연출 전용 난수(fxRng_)만 쓰므로 게임 난수 순서에 영향이 없다
+    void SpawnParticles(ParticleKind kind, float x, float y, int count, float dirX, float dirY, float spreadRad,
+                        float speedMin, float speedMax, int life);
+    void StepParticles();
+    float FxRandom01();
+    // 사건별 연출 묶음. 파티클과 화면 흔들림을 함께 건다. 좌표는 타일 단위다
+    void FxEnemyHit(float x, float y, float dirX, float dirY, bool shake);
+    void FxGuard(float x, float y, float dirX, float dirY);
+    void FxParry(float x, float y);
+    void FxWallSlam(float x, float y);
+    void FxPillarCrash(float x, float y);
+    void FxRollDust(float x, float y, float dirX, float dirY);
+    void FxClank(float x, float y, float dirX, float dirY);
+    void FxSpin(float x, float y);
 
     loom::ScriptRuntime runtime_;
     std::shared_ptr<loom::StandardRandom> random_;
@@ -594,6 +646,10 @@ private:
     int roomControllerInstance_ = -1;
     std::vector<Projectile> projectiles_;
     int hitstopTicks_ = 0;
+    ScreenShake shake_{};
+    std::array<Particle, kMaxParticles> particles_{};
+    size_t nextParticle_ = 0;
+    uint32_t fxRng_ = 1;
     bool bufferedAttack_ = false;
     bool bufferedGuardPress_ = false;
     bool bufferedRoll_ = false;

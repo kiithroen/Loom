@@ -517,6 +517,55 @@ void DrawEnemySprite(const game::SpriteAtlas& atlas, const game::Enemy& enemy, c
     }
 }
 
+// 연출 파티클. 남은 수명 비율로 알파와 크기를 줄인다
+void DrawParticles(const game::World& world, int originX, int originY) {
+    for (const game::Particle& p : world.Particles()) {
+        if (p.life <= 0) {
+            continue;
+        }
+        const float t = static_cast<float>(p.life) / static_cast<float>(std::max(1, p.maxLife));
+        const float fx = static_cast<float>(originX) + p.x * kTileSize;
+        const float fy = static_cast<float>(originY) + p.y * kTileSize;
+        const int sx = static_cast<int>(std::lround(fx));
+        const int sy = static_cast<int>(std::lround(fy));
+        const auto alpha = static_cast<unsigned char>(std::clamp(t * 1.5f, 0.0f, 1.0f) * 255.0f);
+        switch (p.kind) {
+            case game::ParticleKind::Spark:
+            case game::ParticleKind::GoldSpark: {
+                Color c = p.kind == game::ParticleKind::GoldSpark ? game::palette::kGold : game::palette::kWhite;
+                c.a = alpha;
+                const int size = t > 0.5f ? 2 : 1;
+                DrawRectangle(sx, sy, size, size, c);
+                break;
+            }
+            case game::ParticleKind::Dust: {
+                Color c = game::palette::kSlateHi;
+                c.a = static_cast<unsigned char>(alpha * 0.6f);
+                DrawCircle(sx, sy, 1.0f + (1.0f - t) * 2.5f, c);
+                break;
+            }
+            case game::ParticleKind::Debris: {
+                Color c = game::palette::kSlateLight;
+                c.a = alpha;
+                DrawRectangle(sx - 1, sy - 1, 2, 2, c);
+                break;
+            }
+            case game::ParticleKind::ParryCross: {
+                // 금색 십자 섬광이 수명 동안 커지며 사라진다
+                Color c = game::palette::kGold;
+                c.a = alpha;
+                const float len = 4.0f + (1.0f - t) * 11.0f;
+                DrawLineEx({fx - len, fy}, {fx + len, fy}, 2.0f, c);
+                DrawLineEx({fx, fy - len}, {fx, fy + len}, 2.0f, c);
+                Color core = game::palette::kWhite;
+                core.a = alpha;
+                DrawCircle(sx, sy, 2.0f * t + 1.0f, core);
+                break;
+            }
+        }
+    }
+}
+
 void DrawProjectileSprite(const game::SpriteAtlas& atlas, const game::Projectile& proj, int originX, int originY) {
     float cx = static_cast<float>(originX) + proj.x * kTileSize;
     float cy = static_cast<float>(originY) + proj.y * kTileSize;
@@ -757,8 +806,9 @@ void RenderWorld(const SpriteAtlas& atlas, const World& world, int width, int he
             DrawPlayerSprite(atlas, px, py, player, state.playerWalkTicks, world.Combat().attackVisualTicks);
         } else {
             auto [camX, camY] = ComputeCameraOffset(world.CurrentRoom(), player.x, player.y);
-            const int originX = -camX;
-            const int originY = kHudHeight - camY;
+            auto [shakeX, shakeY] = world.ShakeOffset();
+            const int originX = -camX + static_cast<int>(std::lround(shakeX));
+            const int originY = kHudHeight - camY + static_cast<int>(std::lround(shakeY));
             DrawRoom(atlas, world.CurrentRoom(), &world, originX, originY);
             int px = originX + static_cast<int>(std::lround(player.x * kTileSize));
             int py = originY + static_cast<int>(std::lround(player.y * kTileSize));
@@ -773,6 +823,7 @@ void RenderWorld(const SpriteAtlas& atlas, const World& world, int width, int he
             for (const game::Projectile& proj : world.Projectiles()) {
                 DrawProjectileSprite(atlas, proj, originX, originY);
             }
+            DrawParticles(world, originX, originY);
             if (state.debugHud && player.attack.visualTicks > 0) {
                 game::AttackHitbox box = world.PlayerAttackHitbox();
                 int rx = originX + static_cast<int>(std::lround(box.minX * kTileSize));

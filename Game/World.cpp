@@ -191,6 +191,10 @@ void World::Reset() {
     sfxEvents_.clear();
     tick_ = 0;
     hitstopTicks_ = 0;
+    shake_ = {};
+    particles_ = {};
+    nextParticle_ = 0;
+    fxRng_ = 1;
     bufferedAttack_ = false;
     bufferedGuardPress_ = false;
     bufferedRoll_ = false;
@@ -705,6 +709,8 @@ void World::EnterFloor(int floorNumber) {
     heartPickups_.clear();
     stairs_ = {};
     hitstopTicks_ = 0;
+    particles_ = {};
+    shake_ = {};
     transition_ = {};
     ResetPlayerTransientState();
     if (player_.guard.breakTicks > 0) {
@@ -1236,6 +1242,10 @@ const Enemy* World::FindEnemyByHandle(loom::ObjectHandle handle) const {
 //  4) 방 전환 시작 판정, 투사체 갱신, 스크립트 틱(적 AI 포함) 순으로 진행한다
 //  5) 적 넉백·돌진·이동 적용, 가시/지형 피해, 하트 회수, 사망 판정을 마지막에 처리한다
 void World::Step(const Input& input) {
+    // 흔들림은 히트스톱·방 전환 중에도 줄어든다. 파티클은 히트스톱 동안 함께 멈춘다
+    if (shake_.ticks > 0) {
+        shake_.ticks--;
+    }
     if (transition_.active) {
         transition_.tick++;
         if (transition_.tick >= transition_.durationTicks) {
@@ -1274,6 +1284,7 @@ void World::Step(const Input& input) {
         tick_++;
         return;
     }
+    StepParticles();
 
     bool attackPressed = activeInput.attack || bufferedAttack_;
     bool guardRisingEdge = risingGuardFromInput || bufferedGuardPress_;
@@ -1407,6 +1418,7 @@ void World::Step(const Input& input) {
                 enemy.move.chaseVy = 0.0f;
                 hitstopTicks_ = std::max(hitstopTicks_, data_.combat.parryHitstopTicks);
                 EmitSfx(SfxId::PillarCrash);
+                FxPillarCrash(static_cast<float>(pillarTx) + 0.5f, static_cast<float>(pillarTy) + 0.5f);
                 const bool lethal = enemy.hp > 0 && enemy.hp <= 2;
                 ApplyDirectEnemyDamage(enemy, 2);
                 if (!lethal && !enemy.dead) {
@@ -1702,6 +1714,7 @@ void World::StepPlayerLegacy(const Input& activeInput, bool attackPressed, bool 
         player_.guard.active = false;
         player_.guard.parryTicks = 0;
         EmitSfx(SfxId::Roll);
+        FxRollDust(player_.x, player_.y + player_.radius * 0.6f, rdx, rdy);
     }
 
     if (skillPressed && playerAlive && !guardBroken && !player_.IsRolling() && player_.skillCooldownTicks == 0) {
