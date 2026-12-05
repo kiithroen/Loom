@@ -288,17 +288,12 @@ World::IncomingHitResult World::ResolvePlayerIncomingHit(Enemy* attacker, float 
             player_.guard.breakTicks = kGuardBreakStunTicks;
             player_.guard.active = false;
             player_.guard.parryTicks = 0;
-            player_.hp = std::max(0, player_.hp - kGuardBreakDamage);
-            player_.hurtFlashTicks = kHurtFlashTicks;
-            player_.invulnTicks = kPlayerInvulnTicks;
-            roomDamaged_ = true;
+            // GuardBroken 이 Died 보다 먼저 가야 플레이어 스크립트가 GuardBreak 를 거쳐 Dead 로 간다
+            SendPlayerEvent("GuardBroken");
+            ApplyPlayerDamage(kGuardBreakDamage);
             ApplyPlayerKnockback(knockDirX, knockDirY, kHurtKnockbackSpeed);
             hitstopTicks_ = std::max(hitstopTicks_, kPlayerHurtHitstopTicks);
             EmitSfx(SfxId::GuardBreak);
-            SendPlayerEvent("GuardBroken");
-            if (player_.hp == 0) {
-                SendPlayerEvent("Died");
-            }
             return IncomingHitResult::Hit;
         }
         player_.guard.flashTicks = kGuardFlashTicks;
@@ -311,18 +306,27 @@ World::IncomingHitResult World::ResolvePlayerIncomingHit(Enemy* attacker, float 
         return IncomingHitResult::Ignored;
     }
 
+    ApplyPlayerDamage(damage);
+    ApplyPlayerKnockback(knockDirX, knockDirY, kHurtKnockbackSpeed);
+    hitstopTicks_ = std::max(hitstopTicks_, kPlayerHurtHitstopTicks);
+    EmitSfx(SfxId::PlayerHurt);
+    return IncomingHitResult::Hit;
+}
+
+bool World::ApplyPlayerDamage(int damage) {
+    if (godMode_ || player_.hp <= 0 || damage <= 0) {
+        return false;
+    }
     player_.hp = std::max(0, player_.hp - damage);
     player_.hurtFlashTicks = kHurtFlashTicks;
     player_.invulnTicks = kPlayerInvulnTicks;
     roomDamaged_ = true;
-    ApplyPlayerKnockback(knockDirX, knockDirY, kHurtKnockbackSpeed);
-    hitstopTicks_ = std::max(hitstopTicks_, kPlayerHurtHitstopTicks);
-    EmitSfx(SfxId::PlayerHurt);
     NotifyGameMode("PlayerDamaged");
+    NotifyRelics("PlayerDamaged");
     if (player_.hp == 0) {
         SendPlayerEvent("Died");
     }
-    return IncomingHitResult::Hit;
+    return true;
 }
 
 bool World::IsFrontOfShield(float towardSourceX, float towardSourceY) const {
@@ -385,15 +389,29 @@ void World::StepEnemyKnockback(Enemy& enemy) {
     if (enemy.knockback.ticks <= 0) {
         return;
     }
-    float dx = enemy.knockback.vx * kDt;
-    float dy = enemy.knockback.vy * kDt;
-    bool hitX = dx != 0.0f && CollidesCircleWithMap(enemy.x + dx, enemy.y, enemy.radius, /*blockDoors=*/true);
-    bool hitY = dy != 0.0f && CollidesCircleWithMap(enemy.x, enemy.y + dy, enemy.radius, /*blockDoors=*/true);
-    if (!hitX) {
-        enemy.x += dx;
-    }
-    if (!hitY) {
-        enemy.y += dy;
+    // TryMove 와 같은 조각으로 나눠 움직인다. 처음 막힌 축은 거기서 멈추고, 이 틱에 막힌 축이 있으면 벽 충돌로 본다
+    const float dx = enemy.knockback.vx * kDt;
+    const float dy = enemy.knockback.vy * kDt;
+    const int steps = MoveSubsteps(dx, dy, enemy.radius);
+    const float sx = dx / static_cast<float>(steps);
+    const float sy = dy / static_cast<float>(steps);
+    bool hitX = false;
+    bool hitY = false;
+    for (int i = 0; i < steps && !(hitX && hitY); ++i) {
+        if (sx != 0.0f && !hitX) {
+            if (CollidesCircleWithMap(enemy.x + sx, enemy.y, enemy.radius, /*blockDoors=*/true)) {
+                hitX = true;
+            } else {
+                enemy.x += sx;
+            }
+        }
+        if (sy != 0.0f && !hitY) {
+            if (CollidesCircleWithMap(enemy.x, enemy.y + sy, enemy.radius, /*blockDoors=*/true)) {
+                hitY = true;
+            } else {
+                enemy.y += sy;
+            }
+        }
     }
     if ((hitX || hitY) && !enemy.knockback.wallSlamTriggered) {
         enemy.knockback.wallSlamTriggered = true;

@@ -615,15 +615,9 @@ void World::RegisterHost() {
     static_assert(static_cast<int>(RoomType::Boss) == 3);
     host.Enum("RoomKind", {{"Start", 0}, {"Combat", 1}, {"Treasure", 2}, {"Boss", 3}});
 
+    // 벽 안 좌표면 SpawnEnemyById 가 가까운 빈 칸으로 옮겨 스폰한다
     host.Bind("SpawnEnemy", [this](std::string_view id, loom::Vec2 pos) -> loom::ObjectHandle {
-        if (!data_.FindEnemy(id)) {
-            return loom::ObjectHandle::Null();
-        }
-        EnemySpawnDesc desc;
-        desc.defId = std::string(id);
-        desc.x = pos.x;
-        desc.y = pos.y;
-        int idx = SpawnEnemy(desc);
+        int idx = SpawnEnemyById(id, pos.x, pos.y);
         return idx >= 0 ? EnemyHandle(static_cast<size_t>(idx)) : loom::ObjectHandle::Null();
     });
 
@@ -655,13 +649,15 @@ void World::RegisterHost() {
         return static_cast<int64_t>(floor_.rooms[static_cast<size_t>(currentRoomIndex_)].enemySpawns.size());
     });
 
+    // 방 번호나 슬롯 번호가 범위 밖이면 방 가운데를 돌려준다. 방이 없으면 기본 방 크기로 잡는다
     host.Bind("RoomSpawnPos", [this](int64_t index) -> loom::Vec2 {
         if (currentRoomIndex_ < 0 || static_cast<size_t>(currentRoomIndex_) >= floor_.rooms.size()) {
-            return {static_cast<float>(CurrentRoom().width) * 0.5f, static_cast<float>(CurrentRoom().height) * 0.5f};
+            return {static_cast<float>(kRoomWidth) * 0.5f, static_cast<float>(kRoomHeight) * 0.5f};
         }
-        const auto& spawns = floor_.rooms[static_cast<size_t>(currentRoomIndex_)].enemySpawns;
+        const DungeonRoom& room = floor_.rooms[static_cast<size_t>(currentRoomIndex_)];
+        const auto& spawns = room.enemySpawns;
         if (index < 0 || static_cast<size_t>(index) >= spawns.size()) {
-            return {static_cast<float>(CurrentRoom().width) * 0.5f, static_cast<float>(CurrentRoom().height) * 0.5f};
+            return {static_cast<float>(room.width) * 0.5f, static_cast<float>(room.height) * 0.5f};
         }
         const TileCoord& c = spawns[static_cast<size_t>(index)];
         return {static_cast<float>(c.x) + 0.5f, static_cast<float>(c.y) + 0.5f};
@@ -676,11 +672,12 @@ void World::RegisterHost() {
 
     host.Bind("RoomBossSpawnPos", [this](int64_t index) -> loom::Vec2 {
         if (currentRoomIndex_ < 0 || static_cast<size_t>(currentRoomIndex_) >= floor_.rooms.size()) {
-            return {static_cast<float>(CurrentRoom().width) * 0.5f, static_cast<float>(CurrentRoom().height) * 0.35f};
+            return {static_cast<float>(kRoomWidth) * 0.5f, static_cast<float>(kRoomHeight) * 0.35f};
         }
-        const auto& spawns = floor_.rooms[static_cast<size_t>(currentRoomIndex_)].bossSpawns;
+        const DungeonRoom& room = floor_.rooms[static_cast<size_t>(currentRoomIndex_)];
+        const auto& spawns = room.bossSpawns;
         if (index < 0 || static_cast<size_t>(index) >= spawns.size()) {
-            return {static_cast<float>(CurrentRoom().width) * 0.5f, static_cast<float>(CurrentRoom().height) * 0.35f};
+            return {static_cast<float>(room.width) * 0.5f, static_cast<float>(room.height) * 0.35f};
         }
         const TileCoord& c = spawns[static_cast<size_t>(index)];
         return {static_cast<float>(c.x) + 0.5f, static_cast<float>(c.y) + 0.5f};
@@ -877,17 +874,14 @@ void World::RegisterHost() {
                                               call.strings, out)) {
                 return err;
             }
-            logs_.push_back(std::move(out));
-            if (logs_.size() > 8) {
-                logs_.erase(logs_.begin());
-            }
+            PushLog(std::move(out));
             return std::nullopt;
         },
     };
     logFn.formatParam = 0;
     host.Add(std::move(logFn));
 
-    // 이동 대기. 도착하거나 대상이 사라지면 끝나고, 상태 전환 등으로 끊기면 취소 콜백이 이동 목표를 지운다
+    // 이동 대기. 도착하거나 대상이 사라지거나 죽으면 끝나고, 상태 전환 등으로 끊기면 취소 콜백이 이동 목표를 지운다
     host.BindWait("WaitMoveTo", [this](loom::HostSelf self, loom::Vec2 to, double speed) -> loom::WaitResult<> {
         Enemy* enemy = FindEnemyByInstance(self.id);
         if (!enemy) {
@@ -909,7 +903,7 @@ void World::RegisterHost() {
         return loom::WaitResult<>::Pending(
             [this, id]() {
                 const Enemy* target = FindEnemyByInstance(id);
-                return !target || target->move.arrived;
+                return !target || target->dead || target->move.arrived;
             },
             [this, id]() {
                 if (Enemy* target = FindEnemyByInstance(id)) {
@@ -1079,7 +1073,7 @@ void World::RegisterHost() {
     });
     host.Bind("EndRoll", [this](loom::HostSelf self) {
         if (Actor* actor = FindActorByInstance(self.id)) {
-            actor->roll.ticks = 0;
+            CancelRoll(*actor);
         }
     });
     host.BindWait("WaitRoll", [this](loom::HostSelf self) -> loom::WaitResult<> {
@@ -1095,28 +1089,11 @@ void World::RegisterHost() {
             },
             [this, id]() {
                 if (Actor* target = FindActorByInstance(id)) {
-                    target->roll.ticks = 0;
+                    CancelRoll(*target);
                 }
             });
     });
-    // 장착 스킬 스크립트를 새로 띄운다(돌던 스킬 인스턴스는 먼저 없앤다). 쿨타임은 유물 보정 배율을 반영하되 하한이 있다
-    host.Bind("PlayerCastSkill", [this]() {
-        if (const SkillDef* sdef = data_.FindSkill(player_.equippedSkillId); sdef && HasScript(sdef->script)) {
-            if (auto* sched = runtime_.Scheduler()) {
-                if (skillInstance_ >= 0 && sched->IsAlive(skillInstance_)) {
-                    sched->Despawn(skillInstance_);
-                }
-                loom::SpawnResult spawned = sched->SpawnScript(sdef->script, {});
-                if (spawned.Ok()) {
-                    skillInstance_ = spawned.instance;
-                }
-                float skillScale = std::max(0.3f, 1.0f + player_.mods.skillCooldownScale);
-                player_.skillCooldownTicks =
-                    std::max(1, static_cast<int>(std::lround(static_cast<float>(sdef->cooldownTicks) * skillScale)));
-                player_.skillMaxCooldownTicks = sdef->cooldownTicks;
-            }
-        }
-    });
+    host.Bind("PlayerCastSkill", [this]() { CastEquippedSkill(); });
     host.BindWait("WaitGuardBreak", [this](loom::HostSelf self) -> loom::WaitResult<> {
         const Actor* actor = FindActorByInstance(self.id);
         if (!actor || actor->guard.breakTicks <= 0) {

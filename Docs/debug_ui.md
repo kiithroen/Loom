@@ -20,10 +20,10 @@ Dear ImGui와 rlImGui 기반의 인게임 디버그 패널을 추가해 전투·
 
 | 탭 | 기능 | 비고 |
 |---|---|---|
-| **Player** | 무적(God Mode), HP/MaxHP 조절·풀회복, 스태미나·스킬·구르기 쿨타임 무시(No Cooldown), 패링 카운터 버프 부여 | `World` 디버그 플래그 및 상태 갱신 |
-| **Gear** | 무기 즉시 교체(`Data/weapons.json`), 스킬 즉시 교체(`Data/skills.json`), 유물 개별 토글(획득/제거)·전체 해제(`Data/relics.json`) | `World::Data()`에서 목록 동적 생성 |
-| **Combat** | 적/보스 목록(`Data/enemies.json`) 클릭 시 플레이어 앞 안전 위치(벽·기둥 회피)에 즉시 소환, `Click to Spawn` 토글 활성화 시 게임 화면 클릭 타일에 배치, 현재 방 몹 전체 정리(Kill All), 문 강제 잠금/해제, 방 강제 클리어 | `Canvas::ScreenToCanvas` + 카메라 오프셋으로 타일 좌표 변환 |
-| **Dungeon** | 층 점프(1~`kMaxFloors`), 현재 층 방 목록(`Start`/`Combat`/`Treasure`/`Boss`) 선택 시 즉시 텔레포트, 시드 직접 입력해 새 런 시작(`NewRun`) | 방 전환 시 기존 방 상태 정리 |
+| **Player** | 무적(God Mode, 적 공격·가드 브레이크·용암·가시 피해를 모두 막는다), HP/MaxHP 조절·풀회복, 스태미나·스킬·구르기 쿨타임 무시(No Cooldown), 패링 카운터 버프 부여 | `World` 디버그 플래그 및 상태 갱신 |
+| **Gear** | 무기 즉시 교체(`Data/weapons.json`), 스킬 즉시 교체(`Data/skills.json`), 유물 개별 토글(획득/제거)·전체 해제(`Data/relics.json`). 제거하면 그 유물 스크립트를 없애고 남은 유물 효과를 다시 건다 | `World::Data()`에서 목록 동적 생성 |
+| **Combat** | 적/보스 목록(`Data/enemies.json`) 클릭 시 플레이어 앞 안전 위치(벽·기둥 회피)에 즉시 소환, `Click to Spawn` 토글 활성화 시 게임 화면 클릭 타일에 배치, 현재 방 몹 전체 정리(Kill All), 문 강제 잠금/해제, 방 강제 클리어(방 컨트롤러 스크립트를 먼저 없애 컨트롤러의 스폰·보상이 나오지 않는다. 보스 방이면 계단·보상 또는 승리를 바로 처리한다) | `Canvas::ScreenToCanvas` + 카메라 오프셋으로 타일 좌표 변환 |
+| **Dungeon** | 층 점프(1~`kMaxFloors`, 계단과 같은 경로로 플레이어 일시 상태를 비우고 런 상태를 `Playing` 으로 되돌린다), 현재 층 방 목록(`Start`/`Combat`/`Treasure`/`Boss`) 선택 시 즉시 텔레포트, 시드 직접 입력해 새 런 시작(`NewRun`) | 방 전환 시 기존 방 상태 정리 |
 | **Loom / Time** | 일시정지 + 1틱 스텝, 배속 조절(`0.25x`/`0.5x`/`1x`/`2x`), 기존 `F3` 히트박스·적 상태 오버레이 연동 토글, 활성 `.loom` 인스턴스 상태·필드·최근 `TraceHooks` 로그 뷰어 | `ScriptRuntime`·`Scheduler` 상태 조회 |
 
 ## 계층별 변경 계획

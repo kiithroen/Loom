@@ -67,6 +67,10 @@ Loom과 `loom_runtime` + `game_framework` 위에서 만드는 고전 판타지 �
 - **가드 유지 및 저스트 패링**: B 를 누른 첫 틱에 `ParryWindowForDecay(parryDecayCount)` 틱 길이의 패링 창이 열리고, 연속 입력 시 `kParryDecayStepTicks` 씩 `kMinParryWindowTicks` 까지 줄어든다. 패링에 성공하거나 `kParryRecoveryTicks` 동안 재입력 없이 대기하면 기본 창으로 복구된다. 패링 창 뒤 B 를 유지하면 이동 속도가 `kGuardMoveSpeedScale` 배가 되고 바라보기가 고정되며, 정면(`kShieldFrontDotMin`) 피격을 피해 없이 막고 플레이어가 밀려난다
 - **패링 리턴 및 투사체 반사**: 근접 공격 패링 시 적에게 넉백·경직(`stunTicks`)과 `Parried` 이벤트를 보내며, 적 투사체 패링 시 진영(`ProjectileFaction::Player`)과 방향을 반전하고 속도(`kReflectedProjectileSpeedScale` 배)·피해(`kReflectedProjectileDamageBonus` 가산)를 높여 되돌린다. 투사체는 벽·기둥·문 타일에 닿으면 소멸한다
 - **적 피격 이벤트**: 체력이 남는 피격은 `Hit(damage)`, 체력을 0 으로 만드는 피격은 `Died` 하나만 보낸다. 적 스크립트는 `on Died` 에서 사망 상태로 가고 `on Hit` 은 경직만 다룬다. `Hit` 을 받지 않는 스크립트(보스)는 일반 피격에 패턴이 끊기지 않는다
+- **플레이어 피격 이벤트**: 적 공격·가드 브레이크·용암·가시 피격은 모두 `World::ApplyPlayerDamage` 를 거쳐 게임 모드와 장착한 유물 스크립트에 `PlayerDamaged` 를 보내고, 체력이 0 이 되면 플레이어 스크립트에 `Died` 를 보낸다. 가드 브레이크는 `GuardBroken` 을 `Died` 보다 먼저 보낸다. 디버그 무적은 이 경로 전체를 막는다
+- **유물 스크립트 수명**: 유물 슬롯마다 유물 스크립트 인스턴스를 하나 둔다. 유물 스크립트는 `enter` 에서 플레이어 플래그·보정치(`PlayerMods`)를 건다. 유물을 빼거나 스크립트를 핫 리로드하면 보정치를 모두 지우고 남은 유물 스크립트를 슬롯 순서대로 다시 띄워 다시 건다
+- **이동 충돌**: 한 틱 이동(플레이어 이동·구르기·런지·넉백, 적 넉백)은 반지름 절반 이하 조각으로 나눠 조각마다 축별 충돌을 본다. 막힌 축은 벽 앞까지만 가고 다른 축은 계속 간다. 적 넉백은 그 틱에 막힌 축이 있으면 벽꿍으로 처리한다
+- **층 이동**: 계단과 디버그 층 점프는 같은 경로로 새 층을 만든다. 플레이어 가드·구르기·공격 연출·런지·넉백·가드 브레이크와 입력 버퍼를 비우고 런 상태를 `Playing` 으로 둔다
 - **히트스톱**: 근접 명중·패링 성공·플레이어 피격 시 `hitstopTicks_` 동안 이동·타이머·투사체·`ScriptRuntime::Tick` 을 정지하고(공격·가드 입력 에지는 버퍼에 보관), 틱 종료 후 이어서 진행한다
 
 ### 방 템플릿 (`Game/Rooms/*.txt`)
@@ -93,7 +97,7 @@ Loom과 `loom_runtime` + `game_framework` 위에서 만드는 고전 판타지 �
 | `obj.IsAlive` | `object` 속성 | 대상 오브젝트 핸들이 아직 살아 있는지 돌려준다 |
 | `obj.Send(fmt, ...)` | `object` 메서드 | 대상 오브젝트에 이벤트를 보낸다. 대상이 사라졌으면 `false` |
 | `PlayerPos()` | 함수 | 플레이어 위치(`vec2`) |
-| `WaitMoveTo(target, speed)` | 멈추는 함수 | 목표 위치(`vec2`)까지 이동한다. 상태 전환 등으로 끊기면 `onCancel` 로 이동을 멈춘다 |
+| `WaitMoveTo(target, speed)` | 멈추는 함수 | 목표 위치(`vec2`)까지 이동한다. 도착하거나 적이 사라지거나 죽으면 끝나고, 상태 전환 등으로 끊기면 `onCancel` 로 이동을 멈춘다 |
 | `MoveTowardPlayer(speed)` | 함수 | 한 틱 동안 플레이어 쪽으로 이동 속도를 준다. 벽·기둥에 가려지면 BFS 거리장으로 모서리를 우회한다 |
 | `MoveDir(dir, speed)` | 함수 | 한 틱 동안 지정 방향으로 이동 속도를 준다 |
 | `WaitDash(dir, speed, ticks, damage, unparryable)` | 멈추는 함수 | 지정 방향으로 돌진하며 플레이어 접촉 시 가드·패링·피격 판정을 수행한다. 보스가 기둥에 부딪히면 기둥을 파괴하고 `PillarCrash` 를 보낸다 |
@@ -115,15 +119,15 @@ Loom과 `loom_runtime` + `game_framework` 위에서 만드는 고전 판타지 �
 | `AliveEnemyCount()` | 함수 | 현재 방에 살아 있는 적 수를 돌려준다 |
 | `Log(fmt, ...)` | 함수 | 하단 로그 줄에 포맷된 메시지를 남긴다 |
 | `RoomKind` | 호스트 `enum` | 방 종류(`Start`, `Combat`, `Treasure`, `Boss`) |
-| `SpawnEnemy(id, pos)` | 함수 | `Data/enemies.json` 정의 ID로 적을 스폰하고 핸들을 돌려준다 |
+| `SpawnEnemy(id, pos)` | 함수 | `Data/enemies.json` 정의 ID로 적을 스폰하고 핸들을 돌려준다. 벽 안 좌표면 가까운 빈 칸으로 옮긴다 |
 | `RoomKindCurrent()` / `RoomDepth()` / `IsRewardRoom()` | 함수 | 현재 방 종류·깊이·보상 방 여부를 조회한다 |
 | `RoomSpawnCount()` / `RoomSpawnPos(i)` | 함수 | 현재 방 일반 적 스폰 지점 개수와 좌표를 조회한다 |
-| `RoomBossSpawnCount()` / `RoomBossSpawnPos(i)` | 함수 | 현재 방 보스 스폰 지점 개수와 좌표를 조회한다 |
+| `RoomBossSpawnCount()` / `RoomBossSpawnPos(i)` | 함수 | 현재 방 보스 스폰 지점 개수와 좌표를 조회한다. 번호가 범위 밖이면 방 가운데 근처 좌표를 돌려준다 |
 | `SetPlayerStats(maxHp, hp, atk, speed)` | 함수 | 양수 인자에 한해 플레이어 기본 스탯을 설정한다 |
 | `GrantRelicById(id)` | 함수 | `Data/relics.json` ID로 유물을 지급한다 |
 | `SpawnHeart(pos)` | 함수 | 현재 방 지정 위치에 하트 픽업을 생성한다 |
-| `PlayerFlag` / `PlayerMod` | 호스트 `enum` | 플레이어 플래그(`SpikeImmune`)와 누적 보정치(`EnemySpikeDamageBonus`, `KnockbackScaleBonus`, `WallSlamDamageBonus`) |
-| `SetPlayerFlag(flag, enabled)` / `AddPlayerMod(mod, delta)` | 함수 | 유물·스킬 스크립트에서 플레이어 플래그와 보정치를 설정한다 |
+| `PlayerFlag` / `PlayerMod` | 호스트 `enum` | 플레이어 플래그(`SpikeImmune`, `WaterImmune`, `LavaImmune`)와 누적 보정치(`EnemySpikeDamageBonus`, `KnockbackScaleBonus`, `WallSlamDamageBonus`, `RollCooldownScale`, `SkillCooldownScale`) |
+| `SetPlayerFlag(flag, enabled)` / `AddPlayerMod(mod, delta)` | 함수 | 유물 스크립트의 `enter` 에서 플레이어 플래그와 보정치를 건다 |
 | `PlayerFacing()` / `HealPlayer(n)` / `GrantParryCounter()` | 함수 | 플레이어 바라보기 벡터 조회, 체력 회복, 패링 카운터 버프 부여 |
 | `PlayerShockwave(r, dmg, kb)` / `FirePlayerProjectile(pos, dir, speed, dmg)` / `DashPlayer(dir, dist)` | 함수 | 플레이어 주변 충격파, 플레이어 투사체 발사, 방향 돌진 이동 |
 | `EquipSkill(id)` | 함수 | `Data/skills.json` ID로 액티브 스킬을 장착한다 |
@@ -131,7 +135,7 @@ Loom과 `loom_runtime` + `game_framework` 위에서 만드는 고전 판타지 �
 | `TryPlayerInteract()` | 함수 | 주변 유물·스킬·무기 받침대 줍기 또는 계단 이동을 시도한다 |
 | `SetMoveScale(scale)` / `SetLockFacing(locked)` | 함수 | 액터 이동 속도 배율과 바라보기 고정을 제어한다 |
 | `PlayerBeginAttack(cd, vis)` / `BeginGuard()` / `EndGuard()` / `RegenGuardStamina()` | 함수 | 플레이어 공격 시작, 액터 가드/패링 시작·종료, 가드 스태미나 회복을 처리한다 |
-| `BeginRoll()` / `EndRoll()` / `WaitRoll()` / `PlayerCastSkill()` / `WaitGuardBreak()` | 함수 | 액터 구르기 시작·종료·대기, 스킬 시전, 가드 브레이크 대기를 처리한다 |
+| `BeginRoll()` / `EndRoll()` / `WaitRoll()` / `PlayerCastSkill()` / `WaitGuardBreak()` | 함수 | 액터 구르기 시작·종료·대기, 스킬 시전, 가드 브레이크 대기를 처리한다. 플레이어 구르기는 다 굴렀을 때도, `EndRoll`·`WaitRoll` 취소로 끊겼을 때도 구르기 쿨타임을 받는다 |
 
 ### 공용 스크립트 (`Scripts/Common.loom`, `Scripts/Mob.loom`, `Scripts/Boss.loom`)
 
@@ -147,4 +151,4 @@ Loom과 `loom_runtime` + `game_framework` 위에서 만드는 고전 판타지 �
 
 - **조작**: WASD/화살표 이동(8방향 이동, 4방향 바라보기 스냅), 마우스 좌클릭/Space/Z 공격(A, 소폭 전진 스텝), 마우스 우클릭/X 방패 가드·저스트 패링(B), Left Shift/C/Left Ctrl 구르기·대시(C), E/V 액티브 스킬(S), M 음소거, R 새 시드 1층 재시작, F5 `Scripts/` 및 `Rooms/` 핫 리로드(실패 시 기존 상태 유지), F3 디버그 HUD(적 상태·대기 사유, 사각형 히트박스, `TickStats`, 최근 `TraceHooks` 로그)
 - **호스트 매니페스트**: `loom_game --dump-host Game/host_manifest.json` 으로 호스트 시그니처를 덤프하고 `loom check --host Game/host_manifest.json Game/Scripts` 로 게임 빌드 없이 스크립트를 검증한다
-- **검증**: `Tests/Runner.cpp` 의 `Game/enemy_script`, `Game/dungeon_generator`, `Game/room_templates`, `Game/room_transition`, `Game/combat_melee`, `Game/parry_and_guard`, `Game/projectiles_and_hitstop`, `Game/room_encounter`, `Game/spike_trap`, `Game/enemy_archetypes`, `Game/treasure_relics`, `Game/boss_crypt_guardian`, `Game/run_lifecycle`, `Game/audio_events`, `Game/player_roll`, `Game/guard_break_and_counter`, `Game/environment_synergy`, `Game/combat_rewards_and_relics`, `Game/encounter_and_coop`, `Game/enemy_pathfinding` 이 `game::World` 와 `Dungeon` 을 헤드리스 틱 단위로 확인한다
+- **검증**: `Tests/Runner.cpp` 의 `Game/*` 테스트(`Game/enemy_script`, `Game/combat_melee`, `Game/parry_and_guard`, `Game/spike_trap`, `Game/run_lifecycle`, `Game/damage_events_and_relics`, `Game/run_flow`, `Game/fast_move` 등)가 `game::World` 와 `Dungeon` 을 헤드리스 틱 단위로 확인한다

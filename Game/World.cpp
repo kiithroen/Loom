@@ -118,28 +118,15 @@ bool World::ReloadScripts(const std::filesystem::path& dir, std::string& error) 
     if (!runtime_.LoadDirectory(dir, error, kTickRate)) {
         return false;
     }
+    // 새 스케줄러는 인스턴스 번호를 처음부터 다시 매긴다. 옛 번호로 Despawn 하면 새로 띄운 인스턴스를 지우므로
+    // 무엇이든 띄우기 전에 들고 있던 번호를 모두 비운다(지금 스케줄러는 비어 있어 ClearEnemies 의 Despawn 은 아무것도 지우지 않는다)
     ClearEnemies();
     gameModeInstance_ = -1;
-    relicInstances_.clear();
+    player_.instance = -1;
+    relicInstances_.fill(-1);
     skillInstance_ = -1;
     lastAttackHitbox_ = {};
-    player_.mods.spikeImmune = false;
-    player_.mods.enemySpikeDamageBonus = 0;
-    player_.mods.knockbackScaleBonus = 0.0f;
-    player_.mods.wallSlamDamageBonus = 0;
-    if (auto* sched = runtime_.Scheduler()) {
-        for (const std::string& rid : relicSlots_) {
-            if (rid.empty()) {
-                continue;
-            }
-            if (const RelicDef* def = data_.FindRelic(rid); def && !def->script.empty() && HasScript(def->script)) {
-                loom::SpawnResult spawned = sched->SpawnScript(def->script, {});
-                if (spawned.Ok()) {
-                    relicInstances_.push_back(spawned.instance);
-                }
-            }
-        }
-    }
+    RespawnRelicScripts();
     SpawnPlayerScript();
     SpawnGameMode();
     if (currentRoomIndex_ >= 0 && static_cast<size_t>(currentRoomIndex_) < floor_.rooms.size()) {
@@ -215,7 +202,7 @@ void World::Reset() {
     for (std::string& slot : relicSlots_) {
         slot.clear();
     }
-    relicInstances_.clear();
+    relicInstances_.fill(-1);
     skillInstance_ = -1;
     lastAttackHitbox_ = {};
     heartPickups_.clear();
@@ -229,7 +216,6 @@ void World::Reset() {
 
     floor_ = GenerateDungeonFloor(seed_, roomTemplates_, floorNumber_);
     PopulatePedestals();
-    PopulateStartWeapons();
     currentRoomIndex_ = floor_.startRoom;
     transition_ = {};
     player_ = Player{};
@@ -250,6 +236,7 @@ void World::Reset() {
     runtime_.ResetScheduler(&err);
     gameModeInstance_ = -1;
     EquipWeapon(data_.combat.defaultWeapon);
+    PopulateStartWeapons();  // 장착한 기본 무기를 빼고 놓아야 하므로 EquipWeapon 뒤에 둔다
     SpawnGameMode();
     EnterCurrentRoom();
 }
@@ -456,6 +443,39 @@ void World::SpawnPlayerScript() {
     }
 }
 
+void World::PushLog(std::string line) {
+    logs_.push_back(std::move(line));
+    if (logs_.size() > 8) {
+        logs_.erase(logs_.begin());
+    }
+}
+
+void World::SpawnRelicScript(size_t slot) {
+    auto* sched = runtime_.Scheduler();
+    if (!sched || slot >= kMaxRelicSlots) {
+        return;
+    }
+    int& inst = relicInstances_[slot];
+    if (inst >= 0 && sched->IsAlive(inst)) {
+        sched->Despawn(inst);
+    }
+    inst = -1;
+    const RelicDef* def = relicSlots_[slot].empty() ? nullptr : data_.FindRelic(relicSlots_[slot]);
+    if (def && !def->script.empty() && HasScript(def->script)) {
+        loom::SpawnResult spawned = sched->SpawnScript(def->script, {});
+        if (spawned.Ok()) {
+            inst = spawned.instance;
+        }
+    }
+}
+
+void World::RespawnRelicScripts() {
+    player_.mods = PlayerMods{};
+    for (size_t i = 0; i < kMaxRelicSlots; ++i) {
+        SpawnRelicScript(i);
+    }
+}
+
 void World::SendPlayerEvent(std::string_view eventName) {
     if (auto* sched = runtime_.Scheduler(); sched && player_.instance >= 0 && sched->IsAlive(player_.instance)) {
         sched->SendEvent(player_.instance, eventName, {});
@@ -491,18 +511,8 @@ bool World::GrantRelic(std::string_view relicId) {
     player_.guard.maxStamina += def->guardStaminaBonus;
     player_.guard.stamina += def->guardStaminaBonus;
 
-    if (!def->script.empty() && HasScript(def->script)) {
-        if (auto* sched = runtime_.Scheduler()) {
-            loom::SpawnResult spawned = sched->SpawnScript(def->script, {});
-            if (spawned.Ok()) {
-                relicInstances_.push_back(spawned.instance);
-            }
-        }
-    }
-    logs_.push_back("Relic: " + def->name);
-    if (logs_.size() > 8) {
-        logs_.erase(logs_.begin());
-    }
+    SpawnRelicScript(targetSlot);
+    PushLog("Relic: " + def->name);
     return true;
 }
 
@@ -690,7 +700,11 @@ void World::AdvanceToNextFloor() {
     if (floorNumber_ >= kMaxFloors) {
         return;
     }
-    floorNumber_++;
+    EnterFloor(floorNumber_ + 1);
+}
+
+void World::EnterFloor(int floorNumber) {
+    floorNumber_ = floorNumber;
     ClearEnemies();
     projectiles_.clear();
     pedestals_.clear();
@@ -700,6 +714,14 @@ void World::AdvanceToNextFloor() {
     stairs_ = {};
     hitstopTicks_ = 0;
     transition_ = {};
+    ResetPlayerTransientState();
+    if (player_.guard.breakTicks > 0) {
+        player_.guard.breakTicks = 0;
+        player_.guard.stamina = player_.guard.maxStamina;
+        player_.guard.staminaRegenTicks = 0;
+    }
+    runState_ = RunState::Playing;
+    runEndTicks_ = 0;
 
     uint64_t nextSeed = seed_ ^ (0x9E3779B97F4A7C15ULL * static_cast<uint64_t>(floorNumber_));
     floor_ = GenerateDungeonFloor(nextSeed, roomTemplates_, floorNumber_);
@@ -748,7 +770,7 @@ void World::OpenFloorStairs() {
         }
     }
     stairs_ = {currentRoomIndex_, stairsTx, stairsTy, true};
-    logs_.push_back("Floor cleared! Stairs opened.");
+    PushLog("Floor cleared! Stairs opened.");
 }
 
 void World::SpawnSkillReward() {
@@ -876,6 +898,8 @@ bool World::RemoveRelic(std::string_view relicId) {
                 player_.guard.stamina = std::min(player_.guard.stamina, player_.guard.maxStamina);
             }
             relicSlots_[i].clear();
+            // mods 는 유물마다 따로 되돌릴 수 없으니 비우고 남은 유물 스크립트를 다시 띄워 enter 로 다시 걸게 한다
+            RespawnRelicScripts();
             return true;
         }
     }
@@ -889,14 +913,6 @@ void World::ClearRelics() {
             RemoveRelic(id);
         }
     }
-    if (auto* sched = runtime_.Scheduler()) {
-        for (int inst : relicInstances_) {
-            if (inst >= 0 && sched->IsAlive(inst)) {
-                sched->Despawn(inst);
-            }
-        }
-    }
-    relicInstances_.clear();
 }
 
 void World::KillAllEnemies() {
@@ -917,7 +933,13 @@ void World::SetDoorsLocked(bool locked) {
     }
 }
 
+// 방을 즉시 클리어한다. 방 컨트롤러 스크립트를 먼저 없애 컨트롤러가 전멸을 보고 보상을 한 번 더 만들거나
+// 막 들어온 방에 적을 스폰하지 않게 한다
 void World::ForceClearRoom() {
+    if (auto* sched = runtime_.Scheduler(); sched && roomControllerInstance_ >= 0 && sched->IsAlive(roomControllerInstance_)) {
+        sched->Despawn(roomControllerInstance_);
+    }
+    roomControllerInstance_ = -1;
     KillAllEnemies();
     if (currentRoomIndex_ >= 0 && static_cast<size_t>(currentRoomIndex_) < floor_.rooms.size()) {
         DungeonRoom& room = floor_.rooms[static_cast<size_t>(currentRoomIndex_)];
@@ -947,23 +969,7 @@ bool World::JumpToFloor(int floorNumber) {
     if (floorNumber < 1 || floorNumber > kMaxFloors) {
         return false;
     }
-    floorNumber_ = floorNumber;
-    ClearEnemies();
-    projectiles_.clear();
-    pedestals_.clear();
-    skillPedestals_.clear();
-    weaponPedestals_.clear();
-    heartPickups_.clear();
-    stairs_ = {};
-    hitstopTicks_ = 0;
-    transition_ = {};
-
-    uint64_t nextSeed = seed_ ^ (0x9E3779B97F4A7C15ULL * static_cast<uint64_t>(floorNumber_));
-    floor_ = GenerateDungeonFloor(nextSeed, roomTemplates_, floorNumber_);
-    PopulatePedestals();
-    currentRoomIndex_ = floor_.startRoom;
-    ApplyCurrentRoomSpawn();
-    EnterCurrentRoom();
+    EnterFloor(floorNumber);
     return true;
 }
 
@@ -993,9 +999,8 @@ int World::SpawnEnemyById(std::string_view enemyId, float x, float y) {
             }
         }
     }
-    EnemySpawnDesc desc;
+    EnemySpawnDesc desc;  // scriptName 은 기본값으로 두어 SpawnEnemy 가 정의의 스크립트, 없으면 Enemy 를 고르게 한다
     desc.defId = def->id;
-    desc.scriptName = def->script.empty() ? "Enemy" : def->script;
     desc.x = spawnX;
     desc.y = spawnY;
     desc.hp = def->hp;
@@ -1346,7 +1351,7 @@ void World::Step(const Input& input) {
         if (attackPressed) {
             SendPlayerEvent("Attack");
         }
-        if (risingGuardFromInput) {
+        if (guardRisingEdge) {
             SendPlayerEvent("GuardDown");
         }
         if (!activeInput.guard && prevGuardHeld) {
@@ -1354,45 +1359,27 @@ void World::Step(const Input& input) {
         }
         sched->FlushEvents();
         StepPlayerPhysics(activeInput, mx, my, len);
-
-        // 2. 열린 문 진입 시 슬라이드 방 전환 시작
-        TryStartRoomTransition();
-        if (transition_.active) {
-            tick_++;
-            return;
-        }
-
-        // 3. 투사체 이동 및 충돌/반사 처리
-        UpdateProjectiles();
-
-        // 4. 스크립트 틱 실행 (플레이어 + 적 + 유물 + 게임모드)
-        playerDistFieldDirty_ = true;
-        for (Enemy& enemy : enemies_) {
-            enemy.move.chaseVx = 0.0f;
-            enemy.move.chaseVy = 0.0f;
-        }
-        runtime_.Tick();
     } else {
         StepPlayerLegacy(activeInput, attackPressed, guardRisingEdge, rollPressed, skillPressed, mx, my, len);
-
-        // 2. 열린 문 진입 시 슬라이드 방 전환 시작
-        TryStartRoomTransition();
-        if (transition_.active) {
-            tick_++;
-            return;
-        }
-
-        // 3. 투사체 이동 및 충돌/반사 처리
-        UpdateProjectiles();
-
-        // 4. 스크립트 틱 실행
-        playerDistFieldDirty_ = true;
-        for (Enemy& enemy : enemies_) {
-            enemy.move.chaseVx = 0.0f;
-            enemy.move.chaseVy = 0.0f;
-        }
-        runtime_.Tick();
     }
+
+    // 2. 열린 문 진입 시 슬라이드 방 전환 시작
+    TryStartRoomTransition();
+    if (transition_.active) {
+        tick_++;
+        return;
+    }
+
+    // 3. 투사체 이동 및 충돌/반사 처리
+    UpdateProjectiles();
+
+    // 4. 스크립트 틱 실행 (플레이어 + 적 + 유물 + 게임모드)
+    playerDistFieldDirty_ = true;
+    for (Enemy& enemy : enemies_) {
+        enemy.move.chaseVx = 0.0f;
+        enemy.move.chaseVy = 0.0f;
+    }
+    runtime_.Tick();
 
     // 6. 적 넉백 및 이동 적용. 우선순위는 넉백, 기절, 돌진, 목표 이동, 추적 속도 순이다
     for (Enemy& enemy : enemies_) {
@@ -1525,10 +1512,7 @@ void World::Step(const Input& input) {
         runState_ = RunState::Dead;
         runEndTicks_ = 0;
         SendPlayerEvent("Died");
-        logs_.push_back("You died.");
-        if (logs_.size() > 8) {
-            logs_.erase(logs_.begin());
-        }
+        PushLog("You died.");
         EmitSfx(SfxId::GameOver);
     }
 
@@ -1537,16 +1521,12 @@ void World::Step(const Input& input) {
 
 void World::UpdateHazardTiles() {
     const DungeonRoom& room = CurrentRoom();
-    if (player_.hp > 0 && !player_.IsRollInvuln() && player_.invulnTicks <= 0 && !player_.mods.lavaImmune) {
+    if (!godMode_ && player_.hp > 0 && !player_.IsRollInvuln() && player_.invulnTicks <= 0 && !player_.mods.lavaImmune) {
         int ptx = static_cast<int>(std::floor(player_.x));
         int pty = static_cast<int>(std::floor(player_.y));
         if (room.TileAt(ptx, pty) == TileKind::Lava) {
-            player_.hp = std::max(0, player_.hp - 1);
-            player_.hurtFlashTicks = kHurtFlashTicks;
-            player_.invulnTicks = kPlayerInvulnTicks;
-            roomDamaged_ = true;
+            ApplyPlayerDamage(1);
             EmitSfx(SfxId::PlayerHurt);
-            NotifyRelics("PlayerDamaged");
         }
     }
 
@@ -1568,7 +1548,7 @@ void World::UpdateHazardTiles() {
 }
 
 void World::UpdateSpikeTraps() {
-    if (player_.hp > 0 && player_.invulnTicks == 0 && !player_.IsRollInvuln() && !player_.mods.spikeImmune) {
+    if (!godMode_ && player_.hp > 0 && player_.invulnTicks == 0 && !player_.IsRollInvuln() && !player_.mods.spikeImmune) {
         for (const SpikeTrap& trap : spikeTraps_) {
             if (trap.phase != SpikePhase::Active) {
                 continue;
@@ -1582,10 +1562,7 @@ void World::UpdateSpikeTraps() {
             float dx = player_.x - closestX;
             float dy = player_.y - closestY;
             if (dx * dx + dy * dy < player_.radius * player_.radius) {
-                player_.hp = std::max(0, player_.hp - 1);
-                player_.hurtFlashTicks = kHurtFlashTicks;
-                player_.invulnTicks = kPlayerInvulnTicks;
-                roomDamaged_ = true;
+                ApplyPlayerDamage(1);
                 ApplyPlayerKnockback(dx, dy, kHurtKnockbackSpeed * 0.7f);
                 hitstopTicks_ = std::max(hitstopTicks_, kPlayerHurtHitstopTicks);
                 EmitSfx(SfxId::PlayerHurt);
@@ -1663,9 +1640,7 @@ void World::StepPlayerPhysics(const Input& /*activeInput*/, float mx, float my, 
                     player_.roll.dirY * rollSpeed * kDt);
             player_.roll.ticks--;
             if (player_.roll.ticks == 0) {
-                float rollScale = std::max(0.3f, 1.0f + player_.mods.rollCooldownScale);
-                player_.roll.cooldownTicks =
-                    std::max(1, static_cast<int>(std::lround(static_cast<float>(kRollCooldownTicks) * rollScale)));
+                FinishPlayerRoll();
             }
         } else {
             const bool lockFacing = player_.move.lockFacing && !player_.guard.justStarted;
@@ -1735,7 +1710,7 @@ void World::StepPlayerLegacy(const Input& activeInput, bool attackPressed, bool 
         }
         player_.roll.dirX = rdx;
         player_.roll.dirY = rdy;
-        player_.roll.ticks = kRollDurationTicks;
+        player_.roll.ticks = player_.roll.durationTicks;
         player_.roll.dodgeTriggered = false;
         player_.guard.active = false;
         player_.guard.parryTicks = 0;
@@ -1743,21 +1718,7 @@ void World::StepPlayerLegacy(const Input& activeInput, bool attackPressed, bool 
     }
 
     if (skillPressed && playerAlive && !guardBroken && !player_.IsRolling() && player_.skillCooldownTicks == 0) {
-        if (const SkillDef* sdef = data_.FindSkill(player_.equippedSkillId); sdef && HasScript(sdef->script)) {
-            if (auto* sched = runtime_.Scheduler()) {
-                if (skillInstance_ >= 0 && sched->IsAlive(skillInstance_)) {
-                    sched->Despawn(skillInstance_);
-                }
-                loom::SpawnResult spawned = sched->SpawnScript(sdef->script, {});
-                if (spawned.Ok()) {
-                    skillInstance_ = spawned.instance;
-                }
-                float skillScale = std::max(0.3f, 1.0f + player_.mods.skillCooldownScale);
-                player_.skillCooldownTicks =
-                    std::max(1, static_cast<int>(std::lround(static_cast<float>(sdef->cooldownTicks) * skillScale)));
-                player_.skillMaxCooldownTicks = sdef->cooldownTicks;
-            }
-        }
+        CastEquippedSkill();
     }
 
     const bool wantAttack = attackPressed || attackBufferTicks_ > 0;
@@ -1810,9 +1771,7 @@ void World::StepPlayerLegacy(const Input& activeInput, bool attackPressed, bool 
                     player_.roll.dirY * rollSpeed * kDt);
             player_.roll.ticks--;
             if (player_.roll.ticks == 0) {
-                float rollScale = std::max(0.3f, 1.0f + player_.mods.rollCooldownScale);
-                player_.roll.cooldownTicks =
-                    std::max(1, static_cast<int>(std::lround(static_cast<float>(kRollCooldownTicks) * rollScale)));
+                FinishPlayerRoll();
             }
         } else {
             const bool lockFacing = (!startedAttackThisTick && player_.attack.visualTicks > 0) ||
@@ -1854,6 +1813,44 @@ void World::StepPlayerLegacy(const Input& activeInput, bool attackPressed, bool 
     }
 }
 
+
+void World::FinishPlayerRoll() {
+    player_.roll.ticks = 0;
+    const float rollScale = std::max(0.3f, 1.0f + player_.mods.rollCooldownScale);
+    player_.roll.cooldownTicks =
+        std::max(1, static_cast<int>(std::lround(static_cast<float>(kRollCooldownTicks) * rollScale)));
+}
+
+void World::CancelRoll(Actor& actor) {
+    if (!actor.IsRolling()) {
+        return;
+    }
+    if (&actor == &player_) {
+        FinishPlayerRoll();
+    } else {
+        actor.roll.ticks = 0;
+    }
+}
+
+void World::CastEquippedSkill() {
+    const SkillDef* sdef = data_.FindSkill(player_.equippedSkillId);
+    auto* sched = runtime_.Scheduler();
+    if (!sdef || !HasScript(sdef->script) || !sched) {
+        return;
+    }
+    if (skillInstance_ >= 0 && sched->IsAlive(skillInstance_)) {
+        sched->Despawn(skillInstance_);
+    }
+    loom::SpawnResult spawned = sched->SpawnScript(sdef->script, {});
+    if (spawned.Ok()) {
+        skillInstance_ = spawned.instance;
+    }
+    const float skillScale = std::max(0.3f, 1.0f + player_.mods.skillCooldownScale);
+    player_.skillCooldownTicks =
+        std::max(1, static_cast<int>(std::lround(static_cast<float>(sdef->cooldownTicks) * skillScale)));
+    // HUD 의 쿨타임 비율이 1 을 넘지 않도록 보정된 쿨타임을 최대값으로 둔다
+    player_.skillMaxCooldownTicks = player_.skillCooldownTicks;
+}
 
 void World::EmitSfx(SfxId sfx) { sfxEvents_.push_back(sfx); }
 

@@ -5710,6 +5710,9 @@ script S {
     bool RunGameWeaponScriptsTest(std::string& reason);
     bool RunGameDebugApiTest(std::string& reason);
     bool RunGamePlayerScriptTest(std::string& reason);
+    bool RunGameDamageEventsAndRelicsTest(std::string& reason);
+    bool RunGameRunFlowTest(std::string& reason);
+    bool RunGameFastMoveTest(std::string& reason);
     if (RunGameFloorProgressionTest(gameReason)) {
         std::printf("PASS   Game/floor_progression\n");
         passed++;
@@ -5778,6 +5781,27 @@ script S {
         passed++;
     } else {
         std::printf("FAIL   Game/player_script (%s)\n", gameReason.c_str());
+        failed++;
+    }
+    if (RunGameDamageEventsAndRelicsTest(gameReason)) {
+        std::printf("PASS   Game/damage_events_and_relics\n");
+        passed++;
+    } else {
+        std::printf("FAIL   Game/damage_events_and_relics (%s)\n", gameReason.c_str());
+        failed++;
+    }
+    if (RunGameRunFlowTest(gameReason)) {
+        std::printf("PASS   Game/run_flow\n");
+        passed++;
+    } else {
+        std::printf("FAIL   Game/run_flow (%s)\n", gameReason.c_str());
+        failed++;
+    }
+    if (RunGameFastMoveTest(gameReason)) {
+        std::printf("PASS   Game/fast_move\n");
+        passed++;
+    } else {
+        std::printf("FAIL   Game/fast_move (%s)\n", gameReason.c_str());
         failed++;
     }
     std::printf("\n%d 통과, %d 실패\n", passed, failed);
@@ -6442,6 +6466,274 @@ bool RunGamePlayerScriptTest(std::string& reason) {
     world.Step({});
     if (world.PlayerStateName() != "Dead" || !world.PlayerState().dead) {
         reason = "플레이어 사망 시 Dead 상태/dead 플래그 전환 실패";
+        return false;
+    }
+    return true;
+}
+
+namespace {
+
+// 시작 방에 가시 함정(9,4)과 용암(12~13,6)을 둔 방 세트
+const std::array<game::RoomTemplateUnit, 4> kHazardRooms = {{
+    {"start_01",
+     "####################\n"
+     "#..................#\n"
+     "#..................#\n"
+     "#..................#\n"
+     "#........^.........#\n"
+     "#..................#\n"
+     "#...........**.....#\n"
+     "#..................#\n"
+     "#..................#\n"
+     "####################\n"},
+    {"combat_01",
+     "####################\n"
+     "#..................#\n"
+     "#........E.........#\n"
+     "#..................#\n"
+     "#..................#\n"
+     "#..................#\n"
+     "#..................#\n"
+     "#..................#\n"
+     "#..................#\n"
+     "####################\n"},
+    {"treasure_01",
+     "####################\n"
+     "#..................#\n"
+     "#..................#\n"
+     "#..................#\n"
+     "#........P.........#\n"
+     "#..................#\n"
+     "#..................#\n"
+     "#..................#\n"
+     "#..................#\n"
+     "####################\n"},
+    {"boss_01",
+     "####################\n"
+     "#..................#\n"
+     "#........B.........#\n"
+     "#..................#\n"
+     "#..................#\n"
+     "#..................#\n"
+     "#..................#\n"
+     "#..................#\n"
+     "#..................#\n"
+     "####################\n"},
+}};
+
+// 가시 함정 (9,4) 위에 서서 Active 가 될 때까지 기다린다. 틱 상한 안에 Active 가 오면 true
+bool WaitSpikeActiveOnTrap(game::World& world) {
+    for (int i = 0; i < 400; ++i) {
+        world.SetPlayerPosition(9.5f, 4.5f);
+        world.Step({});
+        if (world.SpikePhaseAt(9, 4) == game::SpikePhase::Active) {
+            return true;
+        }
+    }
+    return false;
+}
+
+}  // namespace
+
+// 모든 피격 경로가 유물에 PlayerDamaged 를 보내는지, 갓 모드가 바닥 피해도 막는지,
+// 핫 리로드·유물 제거 뒤에도 유물 스크립트와 효과(mods)가 한 번씩만 걸려 있는지 본다
+bool RunGameDamageEventsAndRelicsTest(std::string& reason) {
+    game::World world;
+    std::string err;
+    const auto scriptsDir = std::filesystem::path(LOOM_GAME_DIR) / "Scripts";
+    if (!world.LoadRoomUnits(kHazardRooms, err) || !world.LoadScripts(scriptsDir, err)) {
+        reason = "로드 실패: " + err;
+        return false;
+    }
+    world.NewRun(1);
+    world.GrantRelic("EmberWard");
+    world.GrantRelic("ChronoCharm");
+    world.Step({});
+    const game::PlayerMods granted = world.PlayerState().mods;
+    if (!granted.lavaImmune || granted.skillCooldownScale == 0.0f) {
+        reason = "EmberWard/ChronoCharm 효과가 걸리지 않았다";
+        return false;
+    }
+
+    // 핫 리로드를 거듭해도 효과가 겹치지 않고 유물 스크립트가 살아 있어야 한다
+    for (int i = 0; i < 2; ++i) {
+        if (!world.ReloadScripts(scriptsDir, err)) {
+            reason = "ReloadScripts 실패: " + err;
+            return false;
+        }
+        world.Step({});
+    }
+    if (world.PlayerState().mods.skillCooldownScale != granted.skillCooldownScale ||
+        !world.PlayerState().mods.lavaImmune) {
+        reason = "핫 리로드 뒤 유물 효과가 겹치거나 사라졌다";
+        return false;
+    }
+
+    // 가시 피격도 유물에 PlayerDamaged 를 보내 EmberWard 충격파가 터져야 한다(충격파는 스킬 연출 타이머를 켠다)
+    const int hpBeforeSpike = world.PlayerState().hp;
+    if (!WaitSpikeActiveOnTrap(world) || world.PlayerState().hp >= hpBeforeSpike) {
+        reason = "가시 함정 피격이 일어나지 않았다";
+        return false;
+    }
+    // 피격 히트스톱이 끝나야 스크립트 틱이 돌아 유물이 이벤트를 받는다
+    bool sawShockwave = false;
+    for (int i = 0; i < 30 && !sawShockwave; ++i) {
+        world.Step({});
+        sawShockwave = world.PlayerState().skillVisualTicks > 0;
+    }
+    if (!sawShockwave) {
+        reason = "가시 피격 뒤 EmberWard 충격파가 터지지 않았다(리로드 뒤 유물 인스턴스 유실 또는 PlayerDamaged 누락)";
+        return false;
+    }
+
+    // 유물을 빼면 그 유물 효과만 사라지고 남은 유물 효과는 한 번만 다시 걸린다
+    if (!world.RemoveRelic("EmberWard")) {
+        reason = "RemoveRelic 실패";
+        return false;
+    }
+    world.Step({});
+    if (world.PlayerState().mods.lavaImmune ||
+        world.PlayerState().mods.skillCooldownScale != granted.skillCooldownScale) {
+        reason = "RemoveRelic 뒤 유물 효과가 남거나 남은 유물 효과가 어긋났다";
+        return false;
+    }
+
+    // 갓 모드에서는 용암도 가시도 체력을 깎지 않는다
+    world.SetGodMode(true);
+    const int hpGod = world.PlayerState().hp;
+    for (int i = 0; i < 60; ++i) {
+        world.SetPlayerPosition(12.5f, 6.5f);
+        world.Step({});
+    }
+    if (world.PlayerState().hp != hpGod) {
+        reason = "갓 모드에서 용암 피해를 입었다";
+        return false;
+    }
+    if (!WaitSpikeActiveOnTrap(world) || world.PlayerState().hp != hpGod) {
+        reason = "갓 모드에서 가시 피해를 입었다";
+        return false;
+    }
+    world.SetGodMode(false);
+
+    // ClearRelics 는 남은 유물 효과까지 모두 지운다
+    world.ClearRelics();
+    world.Step({});
+    if (world.PlayerState().mods.skillCooldownScale != 0.0f || world.RelicCount() != 0) {
+        reason = "ClearRelics 뒤 유물 효과가 남았다";
+        return false;
+    }
+    return true;
+}
+
+// 새 런의 시작 무기 받침대, 보스 방 강제 클리어, 층 이동 시 런 상태 복구를 본다
+bool RunGameRunFlowTest(std::string& reason) {
+    game::World world;
+    std::string err;
+    if (!world.LoadRooms(std::filesystem::path(LOOM_GAME_DIR) / "Rooms", err) ||
+        !world.LoadData(std::filesystem::path(LOOM_GAME_DIR) / "Data", err) ||
+        !world.LoadScripts(std::filesystem::path(LOOM_GAME_DIR) / "Scripts", err)) {
+        reason = "로드 실패: " + err;
+        return false;
+    }
+    const std::string defaultWeapon = world.Combat().defaultWeapon;
+    auto startPedestalsExclude = [&](const std::string& id) {
+        for (const game::WeaponPedestal& p : world.WeaponPedestals()) {
+            if (p.weaponId == id) {
+                return false;
+            }
+        }
+        return !world.WeaponPedestals().empty();
+    };
+    world.NewRun(1);
+    if (world.PlayerState().equippedWeaponId != defaultWeapon || !startPedestalsExclude(defaultWeapon)) {
+        reason = "시작 무기 받침대에 장착한 기본 무기가 놓였다";
+        return false;
+    }
+    // 다른 무기를 든 채 새 런을 시작해도 받침대는 새 런의 기본 무기를 기준으로 고른다
+    std::string otherWeapon;
+    for (const game::WeaponDef& w : world.Data().weapons) {
+        if (w.id != defaultWeapon) {
+            otherWeapon = w.id;
+            break;
+        }
+    }
+    if (otherWeapon.empty() || !world.EquipWeapon(otherWeapon)) {
+        reason = "다른 무기 장착 실패";
+        return false;
+    }
+    world.NewRun(2);
+    if (world.PlayerState().equippedWeaponId != defaultWeapon || !startPedestalsExclude(defaultWeapon)) {
+        reason = "직전 런의 무기를 기준으로 시작 무기 받침대를 골랐다";
+        return false;
+    }
+
+    auto findBossRoom = [&]() {
+        for (size_t i = 0; i < world.Floor().rooms.size(); ++i) {
+            if (world.Floor().rooms[i].type == game::RoomType::Boss) {
+                return static_cast<int>(i);
+            }
+        }
+        return -1;
+    };
+    // 보스 방에 들어가자마자 강제 클리어하면 방 컨트롤러가 보스를 스폰하거나 보상을 한 번 더 만들지 않는다
+    const int bossRoom = findBossRoom();
+    if (bossRoom < 0 || !world.TeleportToRoom(bossRoom)) {
+        reason = "보스 방 이동 실패";
+        return false;
+    }
+    world.ForceClearRoom();
+    const size_t heartsAfterClear = world.HeartPickups().size();
+    for (int i = 0; i < 120; ++i) {
+        world.Step({});
+    }
+    if (world.AliveEnemyCount() != 0 || world.HeartPickups().size() != heartsAfterClear) {
+        reason = "강제 클리어 뒤 보스 방 컨트롤러가 적이나 보상을 더 만들었다";
+        return false;
+    }
+
+    // 마지막 층 보스를 클리어해 승리한 뒤 층을 옮기면 런이 다시 진행 중이 된다
+    if (!world.JumpToFloor(game::kMaxFloors) || !world.TeleportToRoom(findBossRoom())) {
+        reason = "마지막 층 보스 방 이동 실패";
+        return false;
+    }
+    world.ForceClearRoom();
+    if (world.State() != game::RunState::Victory) {
+        reason = "마지막 층 보스 강제 클리어가 승리로 이어지지 않았다";
+        return false;
+    }
+    if (!world.JumpToFloor(1) || world.State() != game::RunState::Playing || world.FloorNumber() != 1) {
+        reason = "승리 뒤 JumpToFloor 가 런 상태를 Playing 으로 되돌리지 않았다";
+        return false;
+    }
+    return true;
+}
+
+// 한 틱 이동량이 반지름보다 커도 벽 앞 틈에서 멈추지 않고 벽에 닿을 때까지 간다
+bool RunGameFastMoveTest(std::string& reason) {
+    game::World world;
+    std::string err;
+    // 한 틱에 0.8칸 움직이는 속도. 서브스텝이 없으면 벽에서 0.8칸 안쪽 어딘가에서 멈춘다
+    const float stepPerTick = 0.8f;
+    const std::string combat = "{\"player\":{\"speed\":" +
+                               std::to_string(stepPerTick * static_cast<float>(game::kTickRate)) + "}}";
+    std::array<game::GameDataUnit, 1> units = {{{"combat.json", combat}}};
+    if (!world.LoadRoomUnits(kHazardRooms, err) || !world.LoadDataUnits(units, err) ||
+        !world.LoadScripts(std::filesystem::path(LOOM_GAME_DIR) / "Scripts", err)) {
+        reason = "로드 실패: " + err;
+        return false;
+    }
+    world.NewRun(1);
+    const float radius = world.PlayerState().radius;
+    // 왼쪽 벽 면은 x = 1. 서브스텝이 없으면 벽에서 (stepPerTick - 작은 여유) 떨어진 곳에서 멈추도록 출발점을 잡는다
+    const float wallFace = 1.0f;
+    const float startX = wallFace + radius + 0.75f + stepPerTick * 5.0f;
+    world.SetPlayerPosition(startX, 7.5f);
+    for (int i = 0; i < 20; ++i) {
+        world.Step({-1.0f, 0.0f});
+    }
+    const float gap = world.PlayerState().x - radius - wallFace;
+    if (gap < -0.001f || gap > radius * 0.5f + 0.001f) {
+        reason = "고속 이동이 벽 앞에서 멈췄다(남은 틈 " + std::to_string(gap) + ")";
         return false;
     }
     return true;

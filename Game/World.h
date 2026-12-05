@@ -511,6 +511,10 @@ private:
     bool TryPickupNearbyWeapon();
     bool TryUseStairs();
     void AdvanceToNextFloor();
+    // 새 층을 만들고 시작 방에 들어간다. 이전 층의 적·보상·투사체, 플레이어 일시 상태·입력 버퍼를 비우고 런 상태를 Playing 으로 둔다
+    void EnterFloor(int floorNumber);
+    // 방·층을 옮길 때 이어지면 안 되는 플레이어 일시 상태(가드·구르기·공격 연출·런지·넉백)와 입력 버퍼를 비운다
+    void ResetPlayerTransientState();
     void OnBossFloorCleared();
     void OpenFloorStairs();
     void SpawnSkillReward();
@@ -524,9 +528,21 @@ private:
     void SpawnGameMode();
     void NotifyGameMode(std::string_view eventName);
     void NotifyRelics(std::string_view eventName, std::span<const loom::Value> args = {});
+    // 유물 스크립트가 enter 에서 건 효과(mods)를 지우고 장착한 유물 스크립트를 슬롯 순서대로 다시 띄운다
+    void RespawnRelicScripts();
+    // 슬롯에 돌던 유물 스크립트 인스턴스를 없애고 그 슬롯 유물의 스크립트를 새로 띄운다
+    void SpawnRelicScript(size_t slot);
+    // 화면 로그에 한 줄을 더한다. 최근 8줄만 남긴다
+    void PushLog(std::string line);
     void SpawnPlayerScript();
     void SendPlayerEvent(std::string_view eventName);
     void StepPlayerPhysics(const Input& activeInput, float mx, float my, float len);
+    // 플레이어 구르기를 끝내고 유물 보정을 반영한 쿨타임을 건다. 다 굴렀을 때와 도중에 끊었을 때 모두 거친다
+    void FinishPlayerRoll();
+    // 액터의 구르기를 끊는다(EndRoll·WaitRoll 취소). 구르던 중이 아니면 아무것도 하지 않는다
+    void CancelRoll(Actor& actor);
+    // 장착 스킬 스크립트를 새로 띄우고(돌던 스킬 인스턴스는 먼저 없앤다) 유물 보정을 반영한 쿨타임을 건다
+    void CastEquippedSkill();
     void StepPlayerLegacy(const Input& activeInput, bool attackPressed, bool guardRisingEdge, bool rollPressed,
                           bool skillPressed, float mx, float my, float len);
     void EnterCurrentRoom();
@@ -546,6 +562,9 @@ private:
     bool IsFrontOfShield(float towardSourceX, float towardSourceY) const;
     void OnParrySuccess();
     void ApplyPlayerKnockback(float dirX, float dirY, float speed);
+    // 모든 플레이어 피격 경로(적 공격·가드 브레이크·용암·가시)가 거치는 피해 적용. 게임 모드와 유물에 PlayerDamaged 를 보내고
+    // 체력이 0 이 되면 플레이어 스크립트에 Died 를 보낸다. 갓 모드이거나 이미 죽었으면 아무것도 하지 않고 false
+    bool ApplyPlayerDamage(int damage);
     void ApplyEnemyKnockback(Enemy& enemy, float dirX, float dirY, float speed, bool fromParry = false);
     void StepKnockback(float& x, float& y, float radius, float& vx, float& vy, int& ticks,
                        bool blockDoors = false) const;
@@ -564,7 +583,11 @@ private:
     const SpikeTrap* FindSpikeByInstance(int instance) const;
     Enemy* FindEnemyByHandle(loom::ObjectHandle handle);
     const Enemy* FindEnemyByHandle(loom::ObjectHandle handle) const;
+    // 이동을 반지름의 절반 이하 조각으로 나눠 조각마다 축별 충돌을 본다. 막힌 축은 벽 앞까지만 가고 다른 축은 계속 간다
+    // (모서리를 지나 다시 열리면 남은 조각에서 다시 간다)
     void TryMove(float& x, float& y, float radius, float dx, float dy, bool blockDoors = false) const;
+    // TryMove·적 넉백이 한 틱 이동을 나눌 조각 수. 1 이상, 상한이 있다
+    static int MoveSubsteps(float dx, float dy, float radius);
     bool CollidesCircleWithMap(float cx, float cy, float radius, bool blockDoors = false) const;
     void EmitSfx(SfxId sfx);
 
@@ -573,7 +596,13 @@ private:
     GameData data_ = GameData::BuiltinDefaults();
     std::string gameModeScript_ = "StandardMode";
     int gameModeInstance_ = -1;
-    std::vector<int> relicInstances_;
+    // 슬롯마다 그 유물 스크립트 인스턴스 번호. 스크립트가 없으면 -1
+    std::array<int, kMaxRelicSlots> relicInstances_ = MakeEmptyRelicInstances();
+    static constexpr std::array<int, kMaxRelicSlots> MakeEmptyRelicInstances() {
+        std::array<int, kMaxRelicSlots> out{};
+        out.fill(-1);
+        return out;
+    }
     int skillInstance_ = -1;
     Input currentInput_{};
     AttackHitbox lastAttackHitbox_{};

@@ -147,6 +147,25 @@ void World::TryStartRoomTransition() {
     }
 }
 
+void World::ResetPlayerTransientState() {
+    bufferedAttack_ = false;
+    bufferedGuardPress_ = false;
+    bufferedRoll_ = false;
+    bufferedSkill_ = false;
+    attackBufferTicks_ = 0;
+    rollBufferTicks_ = 0;
+    guardBufferTicks_ = 0;
+    player_.guard.active = false;
+    player_.guard.parryTicks = 0;
+    player_.roll.ticks = 0;
+    player_.roll.cooldownTicks = 0;
+    player_.attack.visualTicks = 0;
+    player_.attack.lungeTicks = 0;
+    player_.knockback.vx = 0.0f;
+    player_.knockback.vy = 0.0f;
+    player_.knockback.ticks = 0;
+}
+
 void World::StartTransition(Direction dir, float toX, float toY) {
     int targetRoom = CurrentRoom().neighbors[static_cast<size_t>(dir)];
     if (targetRoom < 0) {
@@ -155,17 +174,7 @@ void World::StartTransition(Direction dir, float toX, float toY) {
 
     EmitSfx(SfxId::RoomTransition);
     ClearEnemies();
-    bufferedAttack_ = false;
-    bufferedGuardPress_ = false;
-    bufferedRoll_ = false;
-    player_.guard.active = false;
-    player_.guard.parryTicks = 0;
-    player_.roll.ticks = 0;
-    player_.roll.cooldownTicks = 0;
-    player_.attack.visualTicks = 0;
-    player_.knockback.vx = 0.0f;
-    player_.knockback.vy = 0.0f;
-    player_.knockback.ticks = 0;
+    ResetPlayerTransientState();
     transition_.active = true;
     transition_.fromRoom = currentRoomIndex_;
     transition_.toRoom = targetRoom;
@@ -237,12 +246,25 @@ bool World::IsRoomWall(int roomIndex, int tx, int ty) const {
     return room.IsWall(tx, ty);
 }
 
+int World::MoveSubsteps(float dx, float dy, float radius) {
+    constexpr int kMaxSubsteps = 16;
+    const float maxStep = std::max(radius * 0.5f, 0.05f);
+    const float dist = std::max(std::fabs(dx), std::fabs(dy));
+    return std::clamp(static_cast<int>(std::ceil(dist / maxStep)), 1, kMaxSubsteps);
+}
+
 void World::TryMove(float& x, float& y, float radius, float dx, float dy, bool blockDoors) const {
-    if (dx != 0.0f && !CollidesCircleWithMap(x + dx, y, radius, blockDoors)) {
-        x += dx;
-    }
-    if (dy != 0.0f && !CollidesCircleWithMap(x, y + dy, radius, blockDoors)) {
-        y += dy;
+    // 조각마다 두 축을 다시 시도한다. 한 축이 막혀도 다른 축으로 모서리를 지나면 다음 조각에서 다시 열린다
+    const int steps = MoveSubsteps(dx, dy, radius);
+    const float sx = dx / static_cast<float>(steps);
+    const float sy = dy / static_cast<float>(steps);
+    for (int i = 0; i < steps; ++i) {
+        if (sx != 0.0f && !CollidesCircleWithMap(x + sx, y, radius, blockDoors)) {
+            x += sx;
+        }
+        if (sy != 0.0f && !CollidesCircleWithMap(x, y + sy, radius, blockDoors)) {
+            y += sy;
+        }
     }
 }
 
