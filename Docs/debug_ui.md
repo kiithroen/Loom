@@ -8,7 +8,7 @@ Dear ImGui와 rlImGui 기반의 인게임 디버그 패널이다. 2계층이 패
 - **CMake 옵션**: `LOOM_ENABLE_DEBUG_UI`
   - PC 데스크톱 빌드는 기본 `ON` 이다. 웹·안드로이드 빌드는 항상 `OFF` 다.
   - `-DLOOM_ENABLE_DEBUG_UI=OFF` 면 관련 코드와 의존성이 빠진다.
-  - 켜면 `game_debug_ui` 타깃(`Framework/DebugUi.*`, `rlimgui_lib` 링크)이 생기고 `LOOM_ENABLE_DEBUG_UI` 매크로를 공개로 정의한다. 게임 실행 파일은 이 타깃과 게임 탭(`Game/DebugUi.*`)을 링크한다.
+  - 켜면 `game_debug_ui` 타깃(`Framework/DebugUi.*`, `rlimgui_lib` 링크)이 생기고 `LOOM_ENABLE_DEBUG_UI` 매크로를 공개로 정의한다. 게임 실행 파일은 이 타깃과 게임 탭(`Game/TopView/DebugUi.*`)을 링크한다.
 
 ## 계층 분리
 
@@ -16,7 +16,7 @@ Dear ImGui와 rlImGui 기반의 인게임 디버그 패널이다. 2계층이 패
 |---|---|---|
 | `Framework/DebugTime.h` (`DebugTimeControl`) | 2계층, 디버그 UI 를 꺼도 쓴다 | 시뮬레이션 일시정지·1틱 걸음·배속. 게임은 프레임마다 `ConsumeSteps()` 로 돌릴 틱 수를 받는다 |
 | `Framework/DebugUi.h` (`framework::DebugUi`) | 2계층 | 토글·창 폭·캔버스 여백, 사이드 패널, 탭 바. 게임 탭(`DebugTab`) 뒤에 공통 Loom / Time 탭을 붙인다. 공통 탭이 읽는 상태는 `LoomDebugView` 로 받는다 |
-| `Game/DebugUi.h` (`game::DebugUi`) | 3계층 | 게임 탭과 클릭 배치. `framework::DebugUi` 를 갖고 `World` 를 탭에 넘긴다 |
+| `Game/TopView/DebugUi.h` (`game::DebugUi`) | 3계층 | 게임 탭과 클릭 배치. `framework::DebugUi` 를 갖고 `World` 를 탭에 넘긴다 |
 
 ## UX · 입력 · 레이아웃 규칙
 

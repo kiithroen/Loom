@@ -144,7 +144,7 @@ static bool TestGameRoomTemplates(std::string& reason) {
     game::RoomTemplateSet diskSet;
     std::string err;
     if (!diskSet.LoadDirectory(roomsDir, err)) {
-        reason = "Game/Rooms 로드 실패: " + err;
+        reason = "Game/TopView/Rooms 로드 실패: " + err;
         return false;
     }
 

@@ -89,26 +89,26 @@ if(LOOM_BUILD_GAME OR LOOM_BUILD_TESTS)
 
     # 헤드리스 게임 시뮬레이션. raylib 창과 테스트 러너가 같이 쓴다
     add_library(loom_game_sim STATIC
-        Game/Dungeon.cpp
-        Game/GameData.cpp
-        Game/World.cpp
-        Game/WorldRun.cpp
-        Game/WorldRewards.cpp
-        Game/WorldPlayer.cpp
-        Game/WorldActors.cpp
-        Game/WorldHost.cpp
-        Game/WorldHostEnemy.cpp
-        Game/WorldHostRoom.cpp
-        Game/WorldHostPlayer.cpp
-        Game/WorldCombat.cpp
-        Game/WorldPhysics.cpp
-        Game/WorldFx.cpp
+        Game/TopView/Dungeon.cpp
+        Game/TopView/GameData.cpp
+        Game/TopView/World.cpp
+        Game/TopView/WorldRun.cpp
+        Game/TopView/WorldRewards.cpp
+        Game/TopView/WorldPlayer.cpp
+        Game/TopView/WorldActors.cpp
+        Game/TopView/WorldHost.cpp
+        Game/TopView/WorldHostEnemy.cpp
+        Game/TopView/WorldHostRoom.cpp
+        Game/TopView/WorldHostPlayer.cpp
+        Game/TopView/WorldCombat.cpp
+        Game/TopView/WorldPhysics.cpp
+        Game/TopView/WorldFx.cpp
     )
-    target_include_directories(loom_game_sim PUBLIC Game)
+    target_include_directories(loom_game_sim PUBLIC Game/TopView)
     target_link_libraries(loom_game_sim PUBLIC game_framework_headers PRIVATE loom_project_options)
 
     # 횡스크롤 샘플의 헤드리스 시뮬레이션
-    add_library(sideview_sim STATIC Sideview/Room.cpp Sideview/World.cpp Sideview/WorldHost.cpp)
+    add_library(sideview_sim STATIC Game/SideView/Room.cpp Game/SideView/World.cpp Game/SideView/WorldHost.cpp)
     target_link_libraries(sideview_sim PUBLIC game_framework_headers PRIVATE loom_project_options)
 endif()
 
@@ -149,11 +149,11 @@ if(LOOM_BUILD_GAME)
 
     # 샘플 게임 실행 파일 / 공유 라이브러리
     if(ANDROID)
-        add_library(loom_game SHARED Game/Main.cpp Game/Art.cpp Game/Audio.cpp Game/Renderer.cpp)
+        add_library(loom_game SHARED Game/TopView/Main.cpp Game/TopView/Art.cpp Game/TopView/Audio.cpp Game/TopView/Renderer.cpp)
         target_link_libraries(loom_game PRIVATE loom_game_sim game_framework loom_project_options)
         target_link_options(loom_game PRIVATE "-Wl,-u,ANativeActivity_onCreate")
     elseif(EMSCRIPTEN)
-        add_executable(loom_game Game/Main.cpp Game/Art.cpp Game/Audio.cpp Game/Renderer.cpp)
+        add_executable(loom_game Game/TopView/Main.cpp Game/TopView/Art.cpp Game/TopView/Audio.cpp Game/TopView/Renderer.cpp)
         target_link_libraries(loom_game PRIVATE loom_game_sim game_framework loom_project_options)
         set_target_properties(loom_game PROPERTIES SUFFIX ".html")
         # 링크 옵션은 같은 토큰이 겹치면 CMake 가 하나만 남기므로, 인자를 받는 플래그는 SHELL: 로 묶는다
@@ -163,31 +163,31 @@ if(LOOM_BUILD_GAME)
             "-sEXPORTED_RUNTIME_METHODS=HEAPF32"
             "-lidbfs.js"
             "SHELL:--shell-file \"${CMAKE_CURRENT_SOURCE_DIR}/Web/shell.html\""
-            "SHELL:--preload-file \"${CMAKE_CURRENT_SOURCE_DIR}/Game/Scripts@/Scripts\""
-            "SHELL:--preload-file \"${CMAKE_CURRENT_SOURCE_DIR}/Game/Rooms@/Rooms\""
-            "SHELL:--preload-file \"${CMAKE_CURRENT_SOURCE_DIR}/Game/Data@/Data\""
-            "SHELL:--preload-file \"${CMAKE_CURRENT_SOURCE_DIR}/Game/Assets@/Assets\""
+            "SHELL:--preload-file \"${CMAKE_CURRENT_SOURCE_DIR}/Game/TopView/Scripts@/Scripts\""
+            "SHELL:--preload-file \"${CMAKE_CURRENT_SOURCE_DIR}/Game/TopView/Rooms@/Rooms\""
+            "SHELL:--preload-file \"${CMAKE_CURRENT_SOURCE_DIR}/Game/TopView/Data@/Data\""
+            "SHELL:--preload-file \"${CMAKE_CURRENT_SOURCE_DIR}/Game/TopView/Assets@/Assets\""
         )
         set_property(TARGET loom_game APPEND PROPERTY LINK_DEPENDS
             "${CMAKE_CURRENT_SOURCE_DIR}/Web/shell.html")
     else()
-        add_executable(loom_game Game/Main.cpp Game/Art.cpp Game/Audio.cpp Game/Renderer.cpp)
+        add_executable(loom_game Game/TopView/Main.cpp Game/TopView/Art.cpp Game/TopView/Audio.cpp Game/TopView/Renderer.cpp)
         target_link_libraries(loom_game PRIVATE loom_game_sim game_framework loom_project_options)
         # 개발용 에셋 폴더. 실행 파일 옆에 Scripts 폴더가 있으면 그쪽을 먼저 쓴다(Framework/AssetDir.h)
-        target_compile_definitions(loom_game PRIVATE LOOM_GAME_DIR="${CMAKE_CURRENT_SOURCE_DIR}/Game")
+        target_compile_definitions(loom_game PRIVATE LOOM_GAME_DIR="${CMAKE_CURRENT_SOURCE_DIR}/Game/TopView")
 
         # 화면 확인용 캡처 도구. 숨긴 창에서 장면을 돌려 프레임 시트 PNG 를 남긴다
-        add_executable(loom_capture Tools/Capture.cpp Game/Art.cpp Game/Renderer.cpp)
+        add_executable(loom_capture Game/TopView/Capture.cpp Game/TopView/Art.cpp Game/TopView/Renderer.cpp)
         target_link_libraries(loom_capture PRIVATE loom_game_sim game_framework loom_project_options)
-        target_compile_definitions(loom_capture PRIVATE LOOM_GAME_DIR="${CMAKE_CURRENT_SOURCE_DIR}/Game")
+        target_compile_definitions(loom_capture PRIVATE LOOM_GAME_DIR="${CMAKE_CURRENT_SOURCE_DIR}/Game/TopView")
 
         # 횡스크롤 샘플과 그 캡처 도구. 지금은 데스크톱에서만 빌드한다
-        add_executable(loom_sideview Sideview/Main.cpp Sideview/Renderer.cpp)
+        add_executable(loom_sideview Game/SideView/Main.cpp Game/SideView/Renderer.cpp)
         target_link_libraries(loom_sideview PRIVATE sideview_sim game_framework loom_project_options)
-        target_compile_definitions(loom_sideview PRIVATE LOOM_SIDEVIEW_DIR="${CMAKE_CURRENT_SOURCE_DIR}/Sideview")
-        add_executable(loom_sideview_capture Sideview/Capture.cpp Sideview/Renderer.cpp)
+        target_compile_definitions(loom_sideview PRIVATE LOOM_SIDEVIEW_DIR="${CMAKE_CURRENT_SOURCE_DIR}/Game/SideView")
+        add_executable(loom_sideview_capture Game/SideView/Capture.cpp Game/SideView/Renderer.cpp)
         target_link_libraries(loom_sideview_capture PRIVATE sideview_sim game_framework loom_project_options)
-        target_compile_definitions(loom_sideview_capture PRIVATE LOOM_SIDEVIEW_DIR="${CMAKE_CURRENT_SOURCE_DIR}/Sideview")
+        target_compile_definitions(loom_sideview_capture PRIVATE LOOM_SIDEVIEW_DIR="${CMAKE_CURRENT_SOURCE_DIR}/Game/SideView")
         if(LOOM_ENABLE_DEBUG_UI)
             # 재현 빌드를 위해 커밋을 고정한다. 올릴 때는 SHA 를 바꾸고 디버그 UI 를 빌드해 본다
             FetchContent_Declare(
@@ -219,7 +219,7 @@ if(LOOM_BUILD_GAME)
             target_link_libraries(game_debug_ui PUBLIC game_framework rlimgui_lib PRIVATE loom_project_options)
             target_compile_definitions(game_debug_ui PUBLIC LOOM_ENABLE_DEBUG_UI=1)
 
-            target_sources(loom_game PRIVATE Game/DebugUi.cpp)
+            target_sources(loom_game PRIVATE Game/TopView/DebugUi.cpp)
             target_link_libraries(loom_game PRIVATE game_debug_ui)
         endif()
     endif()
@@ -231,8 +231,8 @@ if(LOOM_BUILD_TESTS)
     target_link_libraries(loom_tests PRIVATE loom_core loom_debug loom_game_sim sideview_sim loom_project_options)
     target_compile_definitions(loom_tests PRIVATE
         LOOM_TESTS_DIR="${CMAKE_CURRENT_SOURCE_DIR}/Tests"
-        LOOM_GAME_DIR="${CMAKE_CURRENT_SOURCE_DIR}/Game"
-        LOOM_SIDEVIEW_DIR="${CMAKE_CURRENT_SOURCE_DIR}/Sideview"
+        LOOM_GAME_DIR="${CMAKE_CURRENT_SOURCE_DIR}/Game/TopView"
+        LOOM_SIDEVIEW_DIR="${CMAKE_CURRENT_SOURCE_DIR}/Game/SideView"
     )
 
     enable_testing()

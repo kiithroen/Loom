@@ -37,7 +37,7 @@ Loom과 `loom_runtime` + `game_framework` 위에서 만드는 고전 판타지 �
 
 ## 나눠 맡는 것
 
-| Loom 스크립트 (`.loom`) | C++ (`Game/`) |
+| Loom 스크립트 (`.loom`) | C++ (`Game/TopView/`) |
 |---|---|
 | 방 연출(문 잠금, 스폰, 해제) | 시드 기반 층 생성, 방 슬라이드 전환 |
 | 주기적 가시 함정 사이클 | 타일 충돌, 히트박스, 넉백, 히트스톱, 패링 판정 |
@@ -53,9 +53,9 @@ Loom과 `loom_runtime` + `game_framework` 위에서 만드는 고전 판타지 �
 | 항목 | 내용 |
 |---|---|
 | 엔진 | C++ + raylib (FetchContent 5.5) |
-| 자리 | `Game/` (`Framework/`, `Art.*`, `Audio.*`, `Dungeon.*`, `GameData.*`, `Renderer.*`, `World.h`, `World*.cpp`(틱·스크립트 로드 `World`, 런·층·방 진행 `WorldRun`, 받침대·보상·유물 `WorldRewards`, 플레이어 틱 `WorldPlayer`, 스폰·액터 조회 `WorldActors`, 전투 판정 `WorldCombat`, 이동·충돌·방 전환 `WorldPhysics`, 연출 `WorldFx`, 호스트 바인딩 `WorldHost*`), `Main.cpp`, `Assets/atlas.png`, `Data/*.json`, `Rooms/*.txt`, `Scripts/*.loom`) |
-| 아트·렌더링 | 지하묘지 20색 제한 팔레트(`game::palette`), `256×160` `16×16` 스프라이트 아틀라스(`Game/Assets/atlas.png`, `Tools/generate_atlas.py` 생성): 던전 타일셋(바닥 4변형·벽 오토타일링·수평/수직 문·가시 함정 3단계·받침대·스폰 마법진), 주인공 3방향(하·상·좌 + 좌우 반전), 적 3종 쿼터뷰 2방향(앞대각·뒤대각 + 좌우 반전), 보스 `32×32` 정면, 유물 5종·투사체·하트 HUD |
-| 오디오 | `Game/Audio.*` 가 `SfxId` 마다 효과음 레시피와 BGM 곡 데이터(층별 던전 테마·보스 테마)를 갖고, 프레임워크 칩튠 합성(`Framework/Synth.h`)으로 만들어 `Framework/AudioPlayer.h` 로 튼다. 월드는 헤드리스로 `SfxId` 이벤트만 쌓는다 |
+| 자리 | `Game/TopView/` (`Art.*`, `Audio.*`, `Dungeon.*`, `GameData.*`, `Renderer.*`, `World.h`, `World*.cpp`(틱·스크립트 로드 `World`, 런·층·방 진행 `WorldRun`, 받침대·보상·유물 `WorldRewards`, 플레이어 틱 `WorldPlayer`, 스폰·액터 조회 `WorldActors`, 전투 판정 `WorldCombat`, 이동·충돌·방 전환 `WorldPhysics`, 연출 `WorldFx`, 호스트 바인딩 `WorldHost*`), `Main.cpp`, `Assets/atlas.png`, `Data/*.json`, `Rooms/*.txt`, `Scripts/*.loom`) |
+| 아트·렌더링 | 지하묘지 20색 제한 팔레트(`game::palette`), `256×160` `16×16` 스프라이트 아틀라스(`Game/TopView/Assets/atlas.png`, `Tools/generate_atlas.py` 생성): 던전 타일셋(바닥 4변형·벽 오토타일링·수평/수직 문·가시 함정 3단계·받침대·스폰 마법진), 주인공 3방향(하·상·좌 + 좌우 반전), 적 3종 쿼터뷰 2방향(앞대각·뒤대각 + 좌우 반전), 보스 `32×32` 정면, 유물 5종·투사체·하트 HUD |
+| 오디오 | `Game/TopView/Audio.*` 가 `SfxId` 마다 효과음 레시피와 BGM 곡 데이터(층별 던전 테마·보스 테마)를 갖고, 프레임워크 칩튠 합성(`Framework/Synth.h`)으로 만들어 `Framework/AudioPlayer.h` 로 튼다. 월드는 헤드리스로 `SfxId` 이벤트만 쌓는다 |
 | 로직 | 고정 틱(`game::kTickRate`). 헤드리스 `game::World` 를 창 루프와 테스트 러너가 같이 쓴다 |
 | 던전 및 방 | 시드 기반 1층 던전 트리(`Start`·`Combat`·막다른 `Treasure`·가장 먼 막다른 `Boss`), `20×10` ASCII 방 템플릿 로더, 슬라이드 방 전환, `CombatRoom.loom` 문 잠금/스폰/해제 연출, `SpikeTrap.loom` 주기 가시 함정, 상단 `20px` HUD(하트·유물 슬롯 5칸·미니맵) |
 | 전투·패링·적 | 4방향 스냅 근접 부채꼴 베기·넉백·풀피 검기(`SwordBeam`), B 가드 유지 + 연타 감쇠 저스트 패링(`ParryWindowForDecay`), 투사체(`Arrow`) 및 반사, 히트스톱(`hitstopTicks_`), 적 3종(`Slime`·`SkeletonArcher`·`SkeletonKnight`), 보스(`CryptGuardian`) 2페이즈·`BossRoom.loom` |
@@ -77,9 +77,9 @@ Loom과 `loom_runtime` + `game_framework` 위에서 만드는 고전 판타지 �
 - **화면 흔들림·파티클** (`WorldFx.cpp`): 연출 전용 상태라 판정에 쓰지 않는다. 사건별 묶음(`FxEnemyHit`·`FxGuard`·`FxParry`·`FxWallSlam`·`FxPillarCrash`·`FxRollDust`·`FxClank`·`FxSpin`)이 파티클과 흔들림을 함께 건다. 흔들림은 약(평타 명중)·중(플레이어 피격·가드)·강(패링·벽꿍·기둥 파괴·회전 베기) 세 단계(`kShake*`)이고, 더 센 흔들림만 덮어쓰며 히트스톱 중에도 줄어든다. 파티클은 `kMaxParticles` 칸 고정 풀을 돌려 쓰고 히트스톱 동안 멈춘다. 연출 난수는 게임 난수와 따로 둬 판정 결과를 바꾸지 않는다. 렌더러는 흔들림 오프셋을 방 영역에만 더한다
 - **피격 섬광·적 예고 연출** (`Renderer.cpp`·`Art.cpp`): 피격 섬광은 아틀라스의 실루엣 셰이더(텍스처 알파만 쓰고 색은 tint 로 채움)로 몸 스프라이트를 흰색 한 색으로 칠한다. 적은 `hurtFlashTicks` 내내, 플레이어는 앞 절반만 흰색이고 남은 절반은 붉게 물든다. 셰이더를 만들지 못한 환경에서는 tint 곱으로 그린다. 적 예고는 `telegraphTicks / telegraphTotalTicks` 진행률만큼 플레이어 반대쪽으로 물러나며 발밑을 고정한 채 납작해지고, 예고 링이 줄어들며, 끝 몇 틱은 좌우로 떤다. `MeleeAttack` 직후에는 `strike` 방향으로 튀어 나갔다가 `attackFlashTicks` 가 줄며 돌아오고, 사거리 끝에 짧은 베기 호(패링 불가는 붉은색)를 그린다. 모두 그림만 옮기며 판정 위치는 그대로다
 
-### 방 템플릿 (`Game/Rooms/*.txt`)
+### 방 템플릿 (`Game/TopView/Rooms/*.txt`)
 
-파일명 접두사(`start`·`combat`·`treasure`·`boss`)로 방 유형을 구분하며, `20×10` 크기의 외곽 `#` 테두리와 문 앞 2타일 통로 비움을 검증한다. `python Tools/map_editor.py`로 웹 기반 맵 에디터를 실행해 `Game/Rooms/`를 직접 편집·검증하고 게임에서 저장하면(또는 `F5`) 핫 리로드된다.
+파일명 접두사(`start`·`combat`·`treasure`·`boss`)로 방 유형을 구분하며, `20×10` 크기의 외곽 `#` 테두리와 문 앞 2타일 통로 비움을 검증한다. `python Tools/map_editor.py`로 웹 기반 맵 에디터를 실행해 `Game/TopView/Rooms/`를 직접 편집·검증하고 게임에서 저장하면(또는 `F5`) 핫 리로드된다.
 
 | 문자 | 의미 |
 |---|---|
@@ -157,5 +157,5 @@ Loom과 `loom_runtime` + `game_framework` 위에서 만드는 고전 판타지 �
 
 - **조작**: WASD/화살표 이동(8방향 이동, 4방향 바라보기 스냅), 마우스 좌클릭/Space/Z 공격(A, 소폭 전진 스텝, 검은 누르고 있으면 차지 후 회전 베기), 마우스 우클릭/X 방패 가드·저스트 패링(B), Left Shift/C/Left Ctrl 구르기·대시(C), E/V 액티브 스킬(S), M 음소거(설정 저장 파일에 남는다), P/ESC 일시정지(웹은 탭이 숨으면, 안드로이드는 화면에서 내려가면 저절로 일시정지), R 새 시드 1층 재시작, F5 `Scripts/`·`Rooms/`·`Data/`·`Assets/` 핫 리로드(데스크톱은 파일이 바뀌면 저절로 다시 읽는다. 실패 시 기존 상태 유지), F3 디버그 HUD(적 상태·대기 사유, 사각형 히트박스, `TickStats`, 최근 `TraceHooks` 로그)
 - **터치 조작**(안드로이드, 첫 터치 뒤의 웹): 왼쪽 아래 D패드, 오른쪽 아래 A·B·C·S 버튼, 오른쪽 위 II 일시정지. 안드로이드 뒤로 가기 키도 일시정지다. 일시정지·사망 화면 안내 문구는 터치 버튼 이름으로 바뀐다. 웹을 터치 기기에서 세로로 들면 화면 위쪽에 가로로 돌리라는 안내가 뜬다(`Web/shell.html`)
-- **호스트 매니페스트**: `loom_game --dump-host Game/host_manifest.json` 으로 호스트 시그니처를 덤프하고 `loom check --host Game/host_manifest.json Game/Scripts` 로 게임 빌드 없이 스크립트를 검증한다
+- **호스트 매니페스트**: `loom_game --dump-host Game/TopView/host_manifest.json` 으로 호스트 시그니처를 덤프하고 `loom check --host Game/TopView/host_manifest.json Game/TopView/Scripts` 로 게임 빌드 없이 스크립트를 검증한다
 - **검증**: `Tests/Game*Tests.cpp` 의 `Game/*` 테스트(`Game/enemy_script`, `Game/combat_melee`, `Game/parry_and_guard`, `Game/spike_trap`, `Game/run_lifecycle`, `Game/damage_events_and_relics`, `Game/run_flow`, `Game/fast_move` 등)가 `game::World` 와 `Dungeon` 을 헤드리스 틱 단위로 확인한다

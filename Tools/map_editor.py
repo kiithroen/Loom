@@ -101,7 +101,7 @@ def classify_room_type(filename: str) -> str | None:
 
 
 def normalize_room_lines(text: str) -> list[str]:
-    """Game/Dungeon.cpp와 동일하게 줄바꿈을 정규화하고 끝 빈 줄을 제거한다."""
+    """Game/TopView/Dungeon.cpp와 동일하게 줄바꿈을 정규화하고 끝 빈 줄을 제거한다."""
     normalized = text.replace("\r\n", "\n").replace("\r", "\n")
     lines = normalized.split("\n")
     while lines and lines[-1] == "":
@@ -396,8 +396,8 @@ def create_server(
 ) -> ThreadingHTTPServer:
     """맵 에디터 HTTP 서버 인스턴스를 생성한다."""
     root = Path(__file__).resolve().parent.parent
-    resolved_rooms = rooms_dir if rooms_dir is not None else root / "Game" / "Rooms"
-    resolved_atlas = atlas_path if atlas_path is not None else root / "Game" / "Assets" / "atlas.png"
+    resolved_rooms = rooms_dir if rooms_dir is not None else root / "Game" / "TopView" / "Rooms"
+    resolved_atlas = atlas_path if atlas_path is not None else root / "Game" / "TopView" / "Assets" / "atlas.png"
     resolved_html = html_path if html_path is not None else Path(__file__).resolve().parent / "map_editor.html"
     handler = partial(
         MapEditorHandler,

@@ -1,4 +1,4 @@
-// 횡스크롤 샘플 헤드리스 테스트. 기대값은 Sideview/Tuning.h 의 튜닝 값으로 계산하고, 시간은 틱 수로 잰다
+// 횡스크롤 샘플 헤드리스 테스트. 기대값은 Game/SideView/Tuning.h 의 튜닝 값으로 계산하고, 시간은 틱 수로 잰다
 
 #include <algorithm>
 #include <cmath>
@@ -6,8 +6,8 @@
 #include <string>
 #include <string_view>
 
-#include "Sideview/Tuning.h"
-#include "Sideview/World.h"
+#include "Game/SideView/Tuning.h"
+#include "Game/SideView/World.h"
 #include "TestSupport.h"
 
 namespace {

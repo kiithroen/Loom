@@ -2,7 +2,7 @@
 
 ## 목적
 
-기존 탑다운 던전 게임(`Game/`)을 유지한 채, 물리 축이 다른 두 번째 샘플(록맨 스타일 횡스크롤 액션 + 최소 메트로바니아 요소)을 `Sideview/` 에 만들며 2계층 프레임워크 경계를 검증하고 모듈화한다.
+기존 탑다운 던전 게임(`Game/TopView/`)을 유지한 채, 물리 축이 다른 두 번째 샘플(록맨 스타일 횡스크롤 액션 + 최소 메트로바니아 요소)을 `Game/SideView/` 에 만들며 2계층 프레임워크 경계를 검증하고 모듈화한다.
 
 ## 계층 분리 기준
 
@@ -32,7 +32,7 @@
 | `loom_sideview_capture` | `Capture.cpp`, `Renderer.*` | 숨긴 창에서 시작 방을 오른쪽으로 달리며(막히면 점프) 정해진 틱의 화면을 PNG 시트로 남긴다 |
 
 - 에셋은 `Scripts/*.loom`, `Rooms/*.txt` 다. 실행 파일은 `Rooms/Stage.txt` 하나를 읽는다
-- 호스트 매니페스트는 `Sideview/host_manifest.json` 이고 `build.bat` 이 `loom_sideview.exe --dump-host` 로 갱신한다
+- 호스트 매니페스트는 `Game/SideView/host_manifest.json` 이고 `build.bat` 이 `loom_sideview.exe --dump-host` 로 갱신한다
 - 화면은 320x180 이다. 위 20px 은 HUD 이고 그 아래 16px 타일 20x10 칸을 카메라가 비춘다. 아직 스프라이트 없이 도형으로 그린다
 
 ## 한 틱의 순서 (`World::Step`)

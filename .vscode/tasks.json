@@ -8,8 +8,8 @@
       "args": [
         "check",
         "--host",
-        "${workspaceFolder}/Game/host_manifest.json",
-        "${workspaceFolder}/Game/Scripts"
+        "${workspaceFolder}/Game/TopView/host_manifest.json",
+        "${workspaceFolder}/Game/TopView/Scripts"
       ],
       "group": {
         "kind": "test",

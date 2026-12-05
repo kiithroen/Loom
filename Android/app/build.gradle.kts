@@ -26,10 +26,10 @@ fun registerSyncAssetTask(taskName: String, sourcePath: String, targetSubdir: St
         }
     }
 
-val syncLoomScripts = registerSyncAssetTask("syncLoomScripts", "../../Game/Scripts", "Scripts", "loom")
-val syncLoomRooms = registerSyncAssetTask("syncLoomRooms", "../../Game/Rooms", "Rooms", "txt")
-val syncLoomAssets = registerSyncAssetTask("syncLoomAssets", "../../Game/Assets", "Assets", "png")
-val syncLoomData = registerSyncAssetTask("syncLoomData", "../../Game/Data", "Data", "json")
+val syncLoomScripts = registerSyncAssetTask("syncLoomScripts", "../../Game/TopView/Scripts", "Scripts", "loom")
+val syncLoomRooms = registerSyncAssetTask("syncLoomRooms", "../../Game/TopView/Rooms", "Rooms", "txt")
+val syncLoomAssets = registerSyncAssetTask("syncLoomAssets", "../../Game/TopView/Assets", "Assets", "png")
+val syncLoomData = registerSyncAssetTask("syncLoomData", "../../Game/TopView/Data", "Data", "json")
 
 // 릴리스 서명 정보. Android/keystore.properties(git 에 올리지 않는다)를 먼저 보고, 거기 없는 키는 환경변수에서 읽는다
 val keystoreProps = Properties().apply {

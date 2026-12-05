@@ -1379,7 +1379,7 @@ def main():
     draw_simple_mob(atlas, 8, 13, "3", "p", "R")
     draw_new_bosses(atlas)
 
-    out_path = Path(__file__).resolve().parent.parent / "Game" / "Assets" / "atlas.png"
+    out_path = Path(__file__).resolve().parent.parent / "Game" / "TopView" / "Assets" / "atlas.png"
     out_path.parent.mkdir(parents=True, exist_ok=True)
     atlas.save(out_path)
 

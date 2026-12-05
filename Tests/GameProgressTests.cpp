@@ -1041,8 +1041,9 @@ bool RunGameWeaponScriptsTest(std::string& reason) {
 bool RunGameDebugApiTest(std::string& reason) {
     game::World world;
     std::string err;
-    if (!world.LoadRooms("Game/Rooms", err) || !world.LoadData("Game/Data", err) ||
-        !world.LoadScripts("Game/Scripts", err)) {
+    const fs::path gameDir(LOOM_GAME_DIR);
+    if (!world.LoadRooms(gameDir / "Rooms", err) || !world.LoadData(gameDir / "Data", err) ||
+        !world.LoadScripts(gameDir / "Scripts", err)) {
         reason = "게임 리소스 로드 실패: " + err;
         return false;
     }

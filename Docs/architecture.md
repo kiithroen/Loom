@@ -50,5 +50,5 @@ flowchart TD
 | `game_framework_headers` | 2계층 공통 헤더 경로(`"Framework/X.h"`, 저장소 루트) | 헤더만 쓰는 헤드리스 타깃(`loom_game_sim`·테스트)이 링크한다 |
 | `game_framework` | 2계층 raylib 플랫폼 셸과 게임 공통 도구 | `Framework/` (`Input.h`, `FixedLoop.h`, `App.*`, `Storage.*`, `Synth.*`, `AudioPlayer.*`, `DebugTime.h`, `ObjectTable.h`, 데스크톱 개발용 `AssetDir.h`·`FrameSheet.*`). `ObjectTable.h` 는 헤더만이라 raylib 없는 `loom_game_sim`·테스트도 쓴다 |
 | `game_debug_ui` | 2계층 디버그 패널(데스크톱, `LOOM_ENABLE_DEBUG_UI`) | `Framework/DebugUi.*` |
-| `loom_game_sim` / `loom_game` | 3계층 탑다운 샘플 게임 | `Game/` ([`game.md`](game.md)) |
-| `sideview_sim` / `loom_sideview` | 3계층 횡스크롤 샘플 게임(데스크톱만) | `Sideview/` ([`sample_sideview.md`](sample_sideview.md)) |
+| `loom_game_sim` / `loom_game` | 3계층 탑다운 샘플 게임 | `Game/TopView/` ([`game.md`](game.md)) |
+| `sideview_sim` / `loom_sideview` | 3계층 횡스크롤 샘플 게임(데스크톱만) | `Game/SideView/` ([`sample_sideview.md`](sample_sideview.md)) |

@@ -34,7 +34,7 @@ VALID_COMBAT = (
 
 class MapEditorValidationTests(unittest.TestCase):
     def test_existing_game_rooms_all_valid(self) -> None:
-        rooms = map_editor.list_rooms(ROOT_DIR / "Game" / "Rooms")
+        rooms = map_editor.list_rooms(ROOT_DIR / "Game" / "TopView" / "Rooms")
         self.assertGreaterEqual(len(rooms), 10)
         for room in rooms:
             self.assertEqual(room["errors"], [], msg=f"{room['name']} 오류: {room['errors']}")
@@ -106,7 +106,7 @@ class MapEditorHttpTests(unittest.TestCase):
             host="127.0.0.1",
             port=0,
             rooms_dir=self.rooms_dir,
-            atlas_path=ROOT_DIR / "Game" / "Assets" / "atlas.png",
+            atlas_path=ROOT_DIR / "Game" / "TopView" / "Assets" / "atlas.png",
             html_path=TOOLS_DIR / "map_editor.html",
         )
         self.port = self.server.server_address[1]

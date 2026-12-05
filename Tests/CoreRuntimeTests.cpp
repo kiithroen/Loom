@@ -124,7 +124,7 @@ static bool TestCoreHostManifest(std::string& reason) {
     loom::StringPool gameStrings;
     loom::CompileResult gameCr = loom::CompileUnits(units, gameStrings, gameHost);
     if (!gameCr.module) {
-        reason = "game::World 매니페스트로 Game/Scripts 컴파일 실패";
+        reason = "game::World 매니페스트로 Game/TopView/Scripts 컴파일 실패";
         return false;
     }
     return true;

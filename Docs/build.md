@@ -10,7 +10,7 @@
 
 | 명령 | 하는 일 |
 |---|---|
-| `build.bat` | 처음이면 `build/` 에 구성하고, Debug 로 빌드하고, 두 샘플의 호스트 매니페스트(`Game/`·`Sideview/host_manifest.json`)를 다시 쓴 뒤 골든 테스트를 돌린다. 끝 줄이 `N 통과, 0 실패` 여야 한다 |
+| `build.bat` | 처음이면 `build/` 에 구성하고, Debug 로 빌드하고, 두 샘플의 호스트 매니페스트(`Game/TopView/`·`Game/SideView/host_manifest.json`)를 다시 쓴 뒤 골든 테스트를 돌린다. 끝 줄이 `N 통과, 0 실패` 여야 한다 |
 | `build.bat --update` | 테스트 기대 파일을 지금 출력으로 다시 쓴다. 쓴 뒤 `git diff` 로 바뀐 줄을 눈으로 확인한다 |
 | `build-web.bat` | 처음이면 `build-web/` 에 Emscripten/Ninja 로 구성하고 Release 로 빌드한다 |
 | `package-web.bat` | `build-web.bat` 을 돌린 뒤 올릴 파일(`index.html`·`loom_game.js`·`.wasm`·`.data`)을 `dist\web\` 에 모으고 `dist\loom-web.zip` 으로 묶는다. zip 은 `index.html` 이 맨 위에 있어 HTML5 게임 호스팅에 그대로 올린다 |
@@ -19,8 +19,8 @@
 | `run.bat` | PC 샘플 게임을 실행한다(없으면 먼저 `build.bat`) |
 | `run-web.bat` | 웹 샘플 게임 로컬 서버를 띄우고 브라우저로 연다(없으면 먼저 `build-web.bat`, 기본 포트 `8000`) |
 | `loom check` | 게임 빌드 없이 호스트 매니페스트(`--host`) 기준으로 `.loom` 파일·디렉터리를 컴파일 검사한다 |
-| `build\Debug\loom_sideview_capture.exe <출력.png>` | 횡스크롤 샘플의 시작 방을 정해진 입력으로 달리며 고른 틱의 화면을 PNG 시트로 남긴다(PC 전용, `Sideview/Capture.cpp`) |
-| `build\Debug\loom_capture.exe <장면> <출력.png>` | 숨긴 창에서 정해진 입력으로 게임 월드를 돌려 고른 틱의 화면을 한 장의 PNG 시트로 남긴다(PC 전용, `Tools/Capture.cpp`). 인자 없이 실행하면 장면 목록이 나온다. 연출을 바꾸면 이것으로 화면을 확인한다 |
+| `build\Debug\loom_sideview_capture.exe <출력.png>` | 횡스크롤 샘플의 시작 방을 정해진 입력으로 달리며 고른 틱의 화면을 PNG 시트로 남긴다(PC 전용, `Game/SideView/Capture.cpp`) |
+| `build\Debug\loom_capture.exe <장면> <출력.png>` | 숨긴 창에서 정해진 입력으로 게임 월드를 돌려 고른 틱의 화면을 한 장의 PNG 시트로 남긴다(PC 전용, `Game/TopView/Capture.cpp`). 인자 없이 실행하면 장면 목록이 나온다. 연출을 바꾸면 이것으로 화면을 확인한다 |
 
 산출물은 `build\Debug\loom.exe`(CLI), `build\Debug\loom_game.exe`(PC 샘플 게임), `build\Debug\loom_capture.exe`(화면 캡처 도구), `build\Debug\loom_sideview.exe`·`loom_sideview_capture.exe`(PC 횡스크롤 샘플과 캡처 도구), `build\Debug\loom_tests.exe`(테스트 러너), `build-web\loom_game.html`(웹 샘플 게임), `dist\web\`·`dist\loom-web.zip`(웹 배포 묶음), `Android\app\build\outputs\apk\debug\app-debug.apk`(안드로이드 디버그 APK), `Android\app\build\outputs\bundle\release\app-release.aab`·`Android\app\build\outputs\apk\release\app-release.apk`(안드로이드 릴리스)다.
 
@@ -38,7 +38,7 @@
 - 업로드 키는 JDK 의 `keytool -genkeypair -v -keystore upload.jks -alias upload -keyalg RSA -keysize 2048 -validity 10000` 으로 만든다. 잃어버리면 같은 앱으로 업데이트를 올릴 수 없으므로 저장소 밖에 따로 보관한다
 - 스토어에 올릴 때마다 `build.gradle.kts` 의 `versionCode` 를 올린다. 사용자에게 보이는 버전은 `versionName` 이다
 - 릴리스 빌드는 네이티브 심볼 표(`ndk.debugSymbolLevel = SYMBOL_TABLE`)를 AAB 에 넣어 스토어 콘솔이 크래시 스택을 함수 이름으로 보여 준다
-- 안드로이드 에셋은 빌드 때 `Game/Scripts`(`.loom`)·`Rooms`(`.txt`)·`Assets`(`.png`)·`Data`(`.json`) 를 `manifest.txt` 와 함께 APK 의 `assets/` 로 복사한다. 새 에셋 폴더나 확장자를 쓰면 `build.gradle.kts` 의 동기화 작업도 더한다
+- 안드로이드 에셋은 빌드 때 `Game/TopView/Scripts`(`.loom`)·`Rooms`(`.txt`)·`Assets`(`.png`)·`Data`(`.json`) 를 `manifest.txt` 와 함께 APK 의 `assets/` 로 복사한다. 새 에셋 폴더나 확장자를 쓰면 `build.gradle.kts` 의 동기화 작업도 더한다
 
 ## 저장 파일 위치
 
@@ -52,8 +52,8 @@
 
 ## PC 게임 에셋 경로
 
-`loom_game.exe` 는 실행 파일 옆에 `Scripts/` 폴더가 있으면 그 폴더를 에셋 루트로 쓰고(배포 묶음), 없으면 빌드 때 박은 소스 트리의 `Game/` 을 쓴다(`framework::DesktopAssetDir`, `Framework/AssetDir.h`).
-배포할 때는 `Scripts/`·`Rooms/`·`Data/`·`Assets/` 를 실행 파일 옆에 함께 둔다. `loom_sideview.exe` 도 같은 규칙으로 `Sideview/` 를 쓴다.
+`loom_game.exe` 는 실행 파일 옆에 `Scripts/` 폴더가 있으면 그 폴더를 에셋 루트로 쓰고(배포 묶음), 없으면 빌드 때 박은 소스 트리의 `Game/TopView/` 를 쓴다(`framework::DesktopAssetDir`, `Framework/AssetDir.h`).
+배포할 때는 `Scripts/`·`Rooms/`·`Data/`·`Assets/` 를 실행 파일 옆에 함께 둔다. `loom_sideview.exe` 도 같은 규칙으로 `Game/SideView/` 를 쓴다.
 
 ## 외부 의존성
 
@@ -99,8 +99,8 @@ CMake `FetchContent` 로 받는다. raylib 는 릴리스 태그로, 디버그 UI
 | `Source/Loom/` | 언어 본체 구현 및 내부 헤더(`loom_core`), 테스트·CLI용 디버그 유틸리티(`loom_debug`) |
 | `Source/Cli/` | `loom.exe` (`LOOM_BUILD_CLI`) |
 | `Framework/` | 두 샘플 게임이 같이 쓰는 2계층 플랫폼 셸과 공통 도구(`game_framework`) |
-| `Game/` | 탑다운 샘플 게임(`loom_game_sim`, `loom_game.exe`, `Scripts/Enemy.loom`, `LOOM_BUILD_GAME`) |
-| `Sideview/` | 횡스크롤 샘플 게임(`sideview_sim`, `loom_sideview.exe`) |
+| `Game/TopView/` | 탑다운 샘플 게임(`loom_game_sim`, `loom_game.exe`, `Scripts/Enemy.loom`, `LOOM_BUILD_GAME`) |
+| `Game/SideView/` | 횡스크롤 샘플 게임(`sideview_sim`, `loom_sideview.exe`) |
 | `Tests/` | 골든 테스트 러너와 묶음별 입력·기대 파일(`LOOM_BUILD_TESTS`) |
 | `Web/` | Emscripten HTML 셸(`shell.html`) |
 | `Android/` | Android NDK/Gradle 프로젝트(`app/build.gradle.kts`, `AndroidManifest.xml`) |
