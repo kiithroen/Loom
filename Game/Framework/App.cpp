@@ -42,6 +42,56 @@ EM_JS(float, loom_touch_coord, (int index), {
     var points = Module.loomTouch ? Module.loomTouch.points : [];
     return index < points.length ? points[index] : 0;
 });
+
+// raylib 5.5 웹은 캔버스 버퍼를 CSS 픽셀 크기로 잡아 devicePixelRatio 가 정수가 아니면 브라우저가 비정수 배로 늘린다.
+// 그래서 창 크기 조절은 raylib(FLAG_WINDOW_RESIZABLE) 대신 SyncWebCanvas 가 하고, 버퍼를 기기 픽셀 크기로 잡는다.
+// 정확한 기기 픽셀 크기는 ResizeObserver 의 device-pixel-content-box 로 받고, 모르는 브라우저는 CSS 크기 x devicePixelRatio 로 셈한다
+EM_JS(void, loom_canvas_install, (), {
+    var canvas = Module.canvas;
+    var state = { deviceW: 0, deviceH: 0, cssW: 0, cssH: 0, dpr: 0 };
+    Module.loomCanvas = state;
+    if (!canvas || typeof ResizeObserver === 'undefined') return;
+    try {
+        new ResizeObserver(function (entries) {
+            var entry = entries[entries.length - 1];
+            var box = entry.devicePixelContentBoxSize && entry.devicePixelContentBoxSize[0];
+            if (!box) return;
+            state.deviceW = Math.round(box.inlineSize);
+            state.deviceH = Math.round(box.blockSize);
+            state.cssW = canvas.clientWidth;
+            state.cssH = canvas.clientHeight;
+            state.dpr = window.devicePixelRatio || 1;
+        }).observe(canvas, { box: 'device-pixel-content-box' });
+    } catch (e) {
+        // device-pixel-content-box 를 모르는 브라우저는 관찰하지 않고 계산값만 쓴다
+    }
+});
+
+// 캔버스 표시 크기(CSS)를 창 안쪽 크기로 맞추고, 버퍼가 될 기기 픽셀 크기를 (너비 << 16) | 높이 로 돌려준다.
+// 관찰값은 지금 표시 크기·배율에서 잰 것이고 계산값과 2px 안으로 가까울 때만 반올림 보정으로 쓴다(기기 에뮬레이션처럼
+// 둘이 어긋나는 환경이 있다). 크기가 막 바뀐 프레임은 계산값을 쓰고 관찰이 오면 다음 프레임에 고친다
+EM_JS(int, loom_canvas_sync, (), {
+    var canvas = Module.canvas;
+    var state = Module.loomCanvas;
+    if (!canvas || !state) return 0;
+    var cssW = Math.max(1, window.innerWidth | 0);
+    var cssH = Math.max(1, window.innerHeight | 0);
+    if (canvas.style.width !== cssW + 'px') canvas.style.width = cssW + 'px';
+    if (canvas.style.height !== cssH + 'px') canvas.style.height = cssH + 'px';
+    var dpr = window.devicePixelRatio || 1;
+    var w = Math.round(cssW * dpr);
+    var h = Math.round(cssH * dpr);
+    if (state.deviceW > 0 && state.cssW === cssW && state.cssH === cssH && state.dpr === dpr &&
+        Math.abs(state.deviceW - w) <= 2 && Math.abs(state.deviceH - h) <= 2) {
+        w = state.deviceW;
+        h = state.deviceH;
+    }
+    w = Math.min(Math.max(w, 1), 32767);
+    h = Math.min(Math.max(h, 1), 65535);
+    return (w << 16) | h;
+});
+
+EM_JS(float, loom_device_pixel_ratio, (), { return window.devicePixelRatio || 1; });
 #endif
 #ifdef __ANDROID__
 #include "Framework/AndroidGlue.h"
@@ -64,8 +114,26 @@ struct TouchLayout {
     Rectangle pause;
 };
 
+// 화면 픽셀이 논리 픽셀(웹 CSS 픽셀, 안드로이드 dp)의 몇 배인지. 손가락 크기에 맞출 UI(터치 버튼)의 픽셀 크기에 곱한다
+float DisplayScale() {
+#if defined(__EMSCRIPTEN__)
+    return loom_device_pixel_ratio();
+#elif defined(__ANDROID__)
+    android_app* app = GetAndroidApp();
+    const int32_t density = (app != nullptr && app->config != nullptr) ? AConfiguration_getDensity(app->config) : 0;
+    if (density <= 0 || density >= ACONFIGURATION_DENSITY_ANY) {
+        return 1.0f;
+    }
+    return static_cast<float>(density) / static_cast<float>(ACONFIGURATION_DENSITY_MEDIUM);
+#else
+    return 1.0f;
+#endif
+}
+
+// 버튼 크기는 화면 짧은 변에 비례하되 논리 픽셀로 일정한 범위 안에 둔다
 TouchLayout ComputeTouchLayout(int screenW, int screenH) {
-    float unit = std::clamp(static_cast<float>(std::min(screenW, screenH)) * 0.11f, 36.0f, 64.0f);
+    const float scale = DisplayScale();
+    float unit = std::clamp(static_cast<float>(std::min(screenW, screenH)) * 0.11f, 36.0f * scale, 64.0f * scale);
     float pad = unit * 0.45f;
     float cx = pad + unit * 1.5f;
     float cy = static_cast<float>(screenH) - pad - unit * 1.5f;
@@ -118,6 +186,22 @@ bool AnyPointerInRect(Rectangle rect) {
     return false;
 }
 
+#ifdef __EMSCRIPTEN__
+// 캔버스 버퍼를 기기 픽셀 크기로 맞춘다. SetWindowSize 는 GLFW 를 거쳐 raylib 의 화면 크기와 마우스 좌표 배율도 바꾼다
+void SyncWebCanvas() {
+    const int packed = loom_canvas_sync();
+    if (packed == 0) {
+        return;
+    }
+    const int w = (packed >> 16) & 0x7fff;
+    const int h = packed & 0xffff;
+    if (w != GetScreenWidth() || h != GetScreenHeight()) {
+        SetWindowSize(w, h);
+        loom_canvas_sync();  // GLFW 가 크기를 바꾸며 지운 표시 크기(style)를 되돌린다
+    }
+}
+#endif
+
 void LoomAssertToRaylib(const char* expr, const char* message, const char* file, int line) {
     TraceLog(LOG_FATAL, "Loom assert failed (%s:%d): %s — %s", file, line, expr, message);
 }
@@ -160,6 +244,9 @@ struct AppState {
     }
 
     void Frame() {
+#ifdef __EMSCRIPTEN__
+        SyncWebCanvas();
+#endif
         if (!EnsureStarted()) {
             return;
         }
@@ -373,13 +460,16 @@ InputState PollInput(bool touchOverlay, bool readKeyboard, bool readMouse) {
 
 void DrawTouchOverlay(int screenW, int screenH) {
     TouchLayout layout = ComputeTouchLayout(screenW, screenH);
+    const float scale = DisplayScale();
+    const int fontSize = std::max(10, static_cast<int>(std::lround(16.0f * scale)));
     Color fill{255, 255, 255, 40};
     Color border{255, 255, 255, 110};
     auto drawBtn = [&](Rectangle r, const char* label) {
         DrawRectangleRec(r, fill);
-        DrawRectangleLinesEx(r, 2.0f, border);
-        DrawText(label, static_cast<int>(r.x + r.width * 0.35f), static_cast<int>(r.y + r.height * 0.3f), 16,
-                 WHITE);
+        DrawRectangleLinesEx(r, std::max(1.0f, 2.0f * scale), border);
+        const int textW = MeasureText(label, fontSize);
+        DrawText(label, static_cast<int>(r.x + (r.width - static_cast<float>(textW)) * 0.5f),
+                 static_cast<int>(r.y + (r.height - static_cast<float>(fontSize)) * 0.5f), fontSize, WHITE);
     };
     drawBtn(layout.dpadUp, "^");
     drawBtn(layout.dpadDown, "v");
@@ -408,7 +498,9 @@ int RunApp(const AppConfig& config, AppHooks hooks) {
 #if defined(__ANDROID__)
     InitWindow(0, 0, config.title.c_str());
 #else
-    SetConfigFlags(FLAG_WINDOW_RESIZABLE);
+#ifndef __EMSCRIPTEN__
+    SetConfigFlags(FLAG_WINDOW_RESIZABLE);  // 웹은 SyncWebCanvas 가 창 크기를 맞춘다
+#endif
     InitWindow(config.virtualWidth * config.initialScale, config.virtualHeight * config.initialScale,
                config.title.c_str());
 #endif
@@ -430,6 +522,7 @@ int RunApp(const AppConfig& config, AppHooks hooks) {
 #endif
 #ifdef __EMSCRIPTEN__
         loom_touch_install();
+        loom_canvas_install();
         emscripten_set_visibilitychange_callback(&state, EM_FALSE, OnVisibilityChange);
         emscripten_set_main_loop_arg(EmscriptenFrame, &state, 0, 1);
 #else

@@ -22,9 +22,9 @@ flowchart TD
 2계층은 `Loom::Core` 와 밀접하게 붙되, 테스트와 3플랫폼 이식성을 위해 내부를 둘로 나눈다.
 
 - **플랫폼 셸 (raylib)**:
-  - 고정 저해상도 `RenderTexture2D`(`TEXTURE_FILTER_POINT`) 기반 가상 해상도 캔버스 및 정수 스케일링/레터박스 출력
+  - 고정 저해상도 `RenderTexture2D`(`TEXTURE_FILTER_POINT`) 기반 가상 해상도 캔버스 및 정수 스케일링/레터박스 출력. 정수 배율은 화면(기기) 픽셀 기준이다. 웹은 raylib 5.5 가 캔버스 버퍼를 CSS 픽셀 크기로 잡으므로 창 크기 조절을 raylib(`FLAG_WINDOW_RESIZABLE`) 대신 매 프레임 `SyncWebCanvas` 가 한다: 표시 크기는 창 안쪽 크기(CSS), 버퍼는 그 기기 픽셀 크기(`ResizeObserver` 의 `device-pixel-content-box` 로 반올림을 보정, 없으면 CSS 크기 x `devicePixelRatio`)로 맞추고 `SetWindowSize` 로 raylib 에 알린다
   - 플랫폼별 메인 루프(PC 창 루프, 웹 `emscripten_set_main_loop`, 안드로이드 `NativeActivity`). 웹은 탭이 숨으면, 안드로이드는 포커스를 잃으면(`APP_CMD_LOST_FOCUS`, raylib 이 포커스가 돌아올 때까지 이벤트 폴링에서 멈춘다) 프레임이 멈추므로 그 순간 `AppHooks::onSuspend` 로 게임에 알린다. 안드로이드는 raylib 의 명령 콜백(`android_app::onAppCmd`)을 감싸서 받는다
-  - 입력 추상화(키보드·게임패드·모바일 터치 버튼을 단일 입력 구조체로 통합). 터치 버튼은 `AppConfig::touchOverlay` 로 끄거나(PC), 항상 켜거나(안드로이드), 첫 터치 뒤에 켠다(웹). 오른쪽 위 일시정지 버튼과 안드로이드 뒤로 가기 키는 `Pause` 다. 게임은 `IsTouchOverlayActive` 로 화면 안내 문구를 터치 버튼 기준으로 바꾼다. 웹은 raylib 웹 터치 콜백이 손가락을 뗄 때 뗀 점 대신 마지막 점을 지우므로, 터치 버튼은 캔버스 터치 이벤트의 `touches` 를 JS 에서 따로 추적해 읽는다
+  - 입력 추상화(키보드·게임패드·모바일 터치 버튼을 단일 입력 구조체로 통합). 터치 버튼은 `AppConfig::touchOverlay` 로 끄거나(PC), 항상 켜거나(안드로이드), 첫 터치 뒤에 켠다(웹). 오른쪽 위 일시정지 버튼과 안드로이드 뒤로 가기 키는 `Pause` 다. 버튼 크기는 화면 짧은 변에 비례하되 논리 픽셀(웹 CSS 픽셀, 안드로이드 dp) 범위로 묶는다. 화면 픽셀/논리 픽셀 배율은 웹 `devicePixelRatio`, 안드로이드 화면 밀도/160 이다(`DisplayScale`). 게임은 `IsTouchOverlayActive` 로 화면 안내 문구를 터치 버튼 기준으로 바꾼다. 웹은 raylib 웹 터치 콜백이 손가락을 뗄 때 뗀 점 대신 마지막 점을 지우므로, 터치 버튼은 캔버스 터치 이벤트의 `touches` 를 JS 에서 따로 추적해 읽는다
   - 오디오 재생(웹 첫 입력 잠금 해제, 화면에서 내려가면 게임이 `onSuspend` 에서 BGM 을 멈춘다) 및 리소스 로더(`LoadFileData` / 임베드 헤더). 웹 오디오 잠금은 miniaudio 가 click·touchend 에서, `Web/shell.html` 이 keydown 에서 푼다
   - 저장 파일(`Framework/Storage.h`): `AppConfig::storageId` 이름의 플랫폼별 저장 폴더(Windows `%APPDATA%`, 그 밖의 데스크톱 `$XDG_DATA_HOME`, 웹은 IndexedDB 와 동기화하는 IDBFS 폴더, 안드로이드는 앱 내부 저장소 `internalDataPath`)에 파일 이름으로 읽고 쓴다. 쓰기는 임시 파일을 거쳐 바꿔치기하고, 웹은 쓴 뒤 IndexedDB 에 반영한다. 웹은 IndexedDB 에서 불러오기를 마친 첫 프레임에 `onInit` 을 부른다
 - **공통 런타임 (헤드리스 가능)**:
