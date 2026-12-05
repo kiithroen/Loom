@@ -1,0 +1,21 @@
+// 스킬이 함께 쓰는 보정치 계산. Might·Haste·Area 보정치는 C++ 이 적용하지 않고 스킬이 이 함수로 쓴다
+
+const float TAU = 6.2831853;
+
+// 피해에 Might 백분율을 곱한다. 1 보다 작아지지 않는다
+int Damage(int base)
+{
+    return MaxInt(1, Round(base * (100 + StatBonus(Stat.Might)) / 100.0));
+}
+
+// 쿨타임(틱)을 Haste 백분율만큼 줄인다. 보정치가 쌓여도 0 이 되지 않게 나눈다
+int Cooldown(int ticks)
+{
+    return MaxInt(1, Round(ticks * 100.0 / (100 + StatBonus(Stat.Haste))));
+}
+
+// 반지름·크기에 Area 백분율을 곱한다
+float Area(float size)
+{
+    return size * (100 + StatBonus(Stat.Area)) / 100.0;
+}

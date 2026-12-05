@@ -1,0 +1,147 @@
+// 레벨업. 스킬 목록에서 후보를 뽑아 묻고 고른 스킬을 준다. 후보 규칙(최대 레벨, 공격·패시브 칸 수)은 여기서 정한다
+
+enum SkillKind { Attack, Passive }
+
+record SkillEntry
+{
+    string id;    // 스킬 스크립트 이름
+    string name;  // 화면 이름
+    string desc;
+    int kind;
+    int maxLevel;
+}
+
+const SkillEntry[] SKILLS = {
+    { "Bolt", "Magic Bolt", "Shoots the nearest enemy", SkillKind.Attack, 5 },
+    { "Orbit", "Orbit Blades", "Blades circle around you", SkillKind.Attack, 5 },
+    { "Aura", "Ward Aura", "Hurts enemies near you", SkillKind.Attack, 5 },
+    { "Might", "Might", "+10% damage", SkillKind.Passive, 5 },
+    { "Haste", "Haste", "Skills recharge faster", SkillKind.Passive, 5 }
+};
+
+const string START_SKILL = "Bolt";
+const int MAX_ATTACK = 4;
+const int MAX_PASSIVE = 4;
+// 줄 수 있는 스킬이 없을 때 대신 채우는 체력
+const int FALLBACK_HEAL = 20;
+
+int OwnedCount(int kind)
+{
+    int count = 0;
+    for (int i = 0; i < SKILLS.Length; i++)
+    {
+        if (SKILLS[i].kind == kind && SkillLevel(SKILLS[i].id) > 0)
+        {
+            count++;
+        }
+    }
+    return count;
+}
+
+bool Eligible(int i)
+{
+    int level = SkillLevel(SKILLS[i].id);
+    if (level >= SKILLS[i].maxLevel)
+    {
+        return false;
+    }
+    if (level > 0)
+    {
+        return true;
+    }
+    int cap = SKILLS[i].kind == SkillKind.Attack ? MAX_ATTACK : MAX_PASSIVE;
+    return OwnedCount(SKILLS[i].kind) < cap;
+}
+
+// skipA·skipB 를 뺀 후보 가운데 하나를 고르게 뽑는다. 없으면 -1
+int PickEligible(int skipA, int skipB)
+{
+    int count = 0;
+    for (int i = 0; i < SKILLS.Length; i++)
+    {
+        if (i != skipA && i != skipB && Eligible(i))
+        {
+            count++;
+        }
+    }
+    if (count == 0)
+    {
+        return -1;
+    }
+    int target = RandomInt(0, count - 1);
+    for (int i = 0; i < SKILLS.Length; i++)
+    {
+        if (i == skipA || i == skipB || !Eligible(i))
+        {
+            continue;
+        }
+        if (target == 0)
+        {
+            return i;
+        }
+        target--;
+    }
+    return -1;
+}
+
+// 선택지 글. 줄바꿈 앞은 제목, 뒤는 설명이다. 후보가 없으면 빈 문자열(숨긴 선택지)
+string Label(int i)
+{
+    if (i < 0)
+    {
+        return "";
+    }
+    int next = SkillLevel(SKILLS[i].id) + 1;
+    string head = next == 1 ? "NEW " : "Lv" + ToString(next) + " ";
+    return head + SKILLS[i].name + "\n" + SKILLS[i].desc;
+}
+
+// 후보 셋을 묻고 고른 스킬을 준다. 줄 것이 없으면 체력을 채운다. 답을 받지 못하고 화면이 닫혔으면 거짓
+bool Offer()
+{
+    int a = PickEligible(-1, -1);
+    if (a < 0)
+    {
+        HealPlayer(FALLBACK_HEAL);
+        return true;
+    }
+    int b = PickEligible(a, -1);
+    int c = PickEligible(a, b);
+    int pick = WaitChooseSkill(Label(a), Label(b), Label(c));
+    int chosen = -1;
+    switch (pick)
+    {
+        case 0: chosen = a; break;
+        case 1: chosen = b; break;
+        case 2: chosen = c; break;
+    }
+    if (chosen < 0)
+    {
+        return false;
+    }
+    GrantSkill(SKILLS[chosen].id);
+    return true;
+}
+
+script Progression
+{
+    initial state Run
+    {
+        enter
+        {
+            // 핫 리로드로 다시 띄워도 시작 스킬을 또 올리지 않는다
+            if (SkillLevel(START_SKILL) == 0)
+            {
+                GrantSkill(START_SKILL);
+            }
+            while (true)
+            {
+                wait until PendingLevelUps > 0;
+                if (Offer())
+                {
+                    ConsumeLevelUp();
+                }
+            }
+        }
+    }
+}

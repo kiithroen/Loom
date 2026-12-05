@@ -1,0 +1,757 @@
+#include "World.h"
+
+#include <algorithm>
+#include <cmath>
+
+#include "Loom/StdLib.h"
+#include "Tuning.h"
+
+namespace survivor {
+
+namespace {
+
+constexpr float kPi = 3.14159265358979f;
+// 겹친 적이 거의 같은 자리일 때 밀어낼 쪽을 정하는 황금각. 인덱스마다 다른 쪽으로 흩어진다
+constexpr float kGoldenAngle = 2.39996323f;
+// 격자 한 변의 칸 수 한도. 적이 넓게 흩어지면 칸을 키운다
+constexpr int kMaxGridSide = 256;
+// 모듈에 있으면 Reset 이 띄우는 런 스크립트. 띄우는 순서가 스크립트 실행 순서다
+constexpr std::array<std::string_view, 2> kRunScripts{"Director", "Progression"};
+
+float Len(float x, float y) { return std::sqrt(x * x + y * y); }
+
+constexpr float MaxEnemyRadius() {
+    float r = 0.0f;
+    for (const EnemyKindInfo& kind : kEnemyKinds) {
+        r = kind.radius > r ? kind.radius : r;
+    }
+    return r;
+}
+constexpr float kMaxEnemyRadius = MaxEnemyRadius();
+
+}  // namespace
+
+World::World() { RegisterHost(); }
+
+World::~World() = default;
+
+bool World::LoadScripts(const std::filesystem::path& dir, std::string& error) {
+    if (!runtime_.LoadDirectory(dir, error, kTickRate)) {
+        return false;
+    }
+    ForgetInstances();
+    Reset();
+    return true;
+}
+
+bool World::LoadSource(std::string_view source, std::string& error) {
+    if (!runtime_.LoadSource(source, error, kTickRate)) {
+        return false;
+    }
+    ForgetInstances();
+    Reset();
+    return true;
+}
+
+bool World::ReloadScripts(const std::filesystem::path& dir, std::string& error) {
+    if (!runtime_.LoadDirectory(dir, error, kTickRate)) {
+        return false;
+    }
+    ForgetInstances();
+    for (Skill& skill : skills_) {
+        SpawnSkillScript(skill);
+    }
+    SpawnRunScripts();
+    return true;
+}
+
+void World::ForgetInstances() {
+    // 군체 적은 스크립트가 없으므로 오브젝트는 두고 테이블의 번호 대응만 버린다
+    std::vector<Enemy> keep;
+    for (const Enemy& enemy : enemies_) {
+        keep.push_back(enemy);
+    }
+    enemies_.Clear();
+    for (Enemy& enemy : keep) {
+        enemies_.Add(std::move(enemy));
+    }
+    for (Skill& skill : skills_) {
+        skill.instance = -1;
+    }
+    runInstances_.clear();
+    std::erase_if(hitboxes_, [](const Hitbox& h) { return h.owner >= 0; });
+    stats_.clear();
+    CloseChoice();
+}
+
+void World::Reset() {
+    if (loom::Scheduler* sched = runtime_.Scheduler()) {
+        for (const Skill& skill : skills_) {
+            if (skill.instance >= 0) {
+                sched->Despawn(skill.instance);
+            }
+        }
+        for (int instance : runInstances_) {
+            sched->Despawn(instance);
+        }
+    }
+    enemies_.DespawnAll(runtime_.Scheduler());
+    CloseChoice();
+    skills_.clear();
+    stats_.clear();
+    notifiedStats_ = {};
+    runInstances_.clear();
+    hitboxes_.clear();
+    gems_.clear();
+    effects_.clear();
+    player_ = {};
+    player_.hp = MaxHp();
+    pendingLevelUps_ = 0;
+    nextEnemyId_ = 1;
+    nextHitboxId_ = 1;
+    kills_ = 0;
+    runTicks_ = 0;
+    tick_ = 0;
+    rng_ = seed_;
+    scriptRandom_->Reset();
+    SpawnRunScripts();
+}
+
+void World::SpawnRunScripts() {
+    loom::Scheduler* sched = runtime_.Scheduler();
+    const loom::Module* module = runtime_.Module();
+    if (!sched || !module) {
+        return;
+    }
+    for (std::string_view name : kRunScripts) {
+        if (module->FindScript(name) >= 0) {
+            runInstances_.push_back(sched->SpawnScript(name));
+        }
+    }
+}
+
+void World::SpawnSkillScript(Skill& skill) {
+    loom::Scheduler* sched = runtime_.Scheduler();
+    skill.instance = sched ? sched->SpawnScript(skill.name) : -1;
+}
+
+void World::Send(int instance, std::string_view event, std::span<const loom::Value> args) {
+    loom::Scheduler* sched = runtime_.Scheduler();
+    if (sched && instance >= 0 && sched->IsAlive(instance)) {
+        sched->SendEvent(instance, event, args);
+    }
+}
+
+void World::SendToSkills(std::string_view event, std::span<const loom::Value> args) {
+    for (const Skill& skill : skills_) {
+        Send(skill.instance, event, args);
+    }
+}
+
+bool World::GrantSkill(std::string_view name) {
+    for (Skill& skill : skills_) {
+        if (skill.name == name) {
+            skill.level++;
+            const loom::Value level = loom::Value::Int(skill.level);
+            Send(skill.instance, "Upgraded", {&level, 1});
+            return true;
+        }
+    }
+    const loom::Module* module = runtime_.Module();
+    if (!module || module->FindScript(name) < 0) {
+        return false;
+    }
+    skills_.push_back({std::string(name), 1, -1});
+    SpawnSkillScript(skills_.back());
+    return true;
+}
+
+int World::SkillLevel(std::string_view name) const {
+    for (const Skill& skill : skills_) {
+        if (skill.name == name) {
+            return skill.level;
+        }
+    }
+    return 0;
+}
+
+void World::Step(const Input& input) {
+    ++tick_;
+    if (player_.dead) {
+        if (input.confirmPressed) {
+            Reset();
+        }
+        return;
+    }
+    if (choice_.open) {
+        StepChoice(input);
+        return;
+    }
+    ++runTicks_;
+    MovePlayer(input);
+    runtime_.Tick();
+    MoveEnemies();
+    StepHitboxes();
+    ContactDamage();
+    StepGems();
+    Cleanup();
+}
+
+// ---- 레벨업 선택 화면 ----
+
+namespace {
+
+// options 에서 from 다음(step 방향)의 보이는 선택지. 끝에서 반대쪽 끝으로 돈다. 보이는 것이 없으면 from
+int StepVisible(const std::vector<std::string>& options, int from, int step) {
+    const int n = static_cast<int>(options.size());
+    for (int i = 1; i <= n; ++i) {
+        const int index = ((from + step * i) % n + n) % n;
+        if (!options[static_cast<size_t>(index)].empty()) {
+            return index;
+        }
+    }
+    return from;
+}
+
+}  // namespace
+
+void World::StepChoice(const Input& input) {
+    if (input.upPressed) {
+        choice_.cursor = StepVisible(choice_.options, choice_.cursor, -1);
+    }
+    if (input.downPressed) {
+        choice_.cursor = StepVisible(choice_.options, choice_.cursor, 1);
+    }
+    if (input.confirmPressed && !choice_.options[static_cast<size_t>(choice_.cursor)].empty()) {
+        choice_.answered = true;
+        choice_.open = false;
+    }
+}
+
+uint64_t World::OpenChoice(std::vector<std::string> options) {
+    choice_.serial++;
+    choice_.open = true;
+    choice_.answered = false;
+    choice_.options = std::move(options);
+    choice_.cursor = StepVisible(choice_.options, -1, 1);
+    return choice_.serial;
+}
+
+void World::CloseChoice() {
+    choice_.open = false;
+    choice_.answered = false;
+    choice_.serial++;
+}
+
+// ---- 플레이어 ----
+
+void World::MovePlayer(const Input& input) {
+    float mx = std::clamp(input.moveX, -1.0f, 1.0f);
+    float my = std::clamp(input.moveY, -1.0f, 1.0f);
+    const float len = Len(mx, my);
+    if (len > 0.01f) {
+        player_.aimX = mx / len;
+        player_.aimY = my / len;
+    }
+    // 대각 키 입력(1, 1)도 한 축과 같은 속도로 간다. 아날로그 스틱은 기울인 만큼 느리다
+    if (len > 1.0f) {
+        mx /= len;
+        my /= len;
+    }
+    const float speed = MoveSpeed();
+    player_.x += mx * speed;
+    player_.y += my * speed;
+}
+
+void World::TeleportPlayer(float x, float y) {
+    player_.x = x;
+    player_.y = y;
+}
+
+void World::DamagePlayer(int amount) {
+    if (player_.dead || amount <= 0) {
+        return;
+    }
+    player_.hp -= amount;
+    player_.invulnTicks = kTuning.invulnTicks;
+    const loom::Value damage = loom::Value::Int(amount);
+    SendToSkills("PlayerHurt", {&damage, 1});
+    if (player_.hp <= 0) {
+        player_.hp = 0;
+        player_.dead = true;
+    }
+}
+
+// 맞은 틱 다음부터 invulnTicks 틱 동안은 다시 맞지 않는다
+void World::ContactDamage() {
+    if (player_.invulnTicks > 0) {
+        player_.invulnTicks--;
+        return;
+    }
+    if (player_.dead) {
+        return;
+    }
+    QueryGrid(player_.x, player_.y, kTuning.playerRadius + kMaxEnemyRadius, queryScratch_);
+    for (int index : queryScratch_) {
+        if (!enemies_.IsLive(static_cast<size_t>(index))) {
+            continue;
+        }
+        const Enemy& e = enemies_[static_cast<size_t>(index)];
+        if (Len(e.x - player_.x, e.y - player_.y) < kTuning.playerRadius + e.radius) {
+            DamagePlayer(e.damage);
+            return;
+        }
+    }
+}
+
+// ---- 적 ----
+
+int World::SpawnEnemy(int kind, float x, float y) {
+    const int k = std::clamp(kind, 0, static_cast<int>(kEnemyKinds.size()) - 1);
+    const EnemyKindInfo& info = kEnemyKinds[static_cast<size_t>(k)];
+    Enemy e;
+    e.id = nextEnemyId_++;
+    e.kind = k;
+    e.x = x;
+    e.y = y;
+    e.radius = info.radius;
+    e.speed = info.speed;
+    e.hp = info.hp;
+    e.damage = info.damage;
+    e.xp = info.xp;
+    return enemies_.Add(std::move(e));
+}
+
+int World::EnemyCount() const {
+    int count = 0;
+    for (const Enemy& e : enemies_) {
+        (void)e;
+        count++;
+    }
+    return count;
+}
+
+float World::NextRandom() {
+    // SplitMix64. 월드 난수는 C++ 이 정하는 스폰 위치에만 쓴다
+    uint64_t z = (rng_ += 0x9E3779B97F4A7C15ULL);
+    z = (z ^ (z >> 30)) * 0xBF58476D1CE4E5B9ULL;
+    z = (z ^ (z >> 27)) * 0x94D049BB133111EBULL;
+    z ^= z >> 31;
+    return static_cast<float>(z >> 40) / static_cast<float>(1ULL << 24);
+}
+
+void World::RingPosition(float angle, float& x, float& y) const {
+    x = player_.x + std::cos(angle) * kTuning.spawnRingRadius;
+    y = player_.y + std::sin(angle) * kTuning.spawnRingRadius;
+}
+
+int World::SpawnRing(int kind, int count) {
+    const int room = kTuning.maxEnemies - EnemyCount();
+    const int n = std::min(count, room);
+    if (n <= 0) {
+        return 0;
+    }
+    const float base = NextRandom() * 2.0f * kPi;
+    for (int i = 0; i < n; ++i) {
+        const float jitter = (NextRandom() - 0.5f) * (kPi / static_cast<float>(n));
+        float x = 0.0f;
+        float y = 0.0f;
+        RingPosition(base + 2.0f * kPi * static_cast<float>(i) / static_cast<float>(n) + jitter, x, y);
+        SpawnEnemy(kind, x, y);
+    }
+    return n;
+}
+
+const Enemy* World::NearestEnemy(float range) const {
+    const Enemy* best = nullptr;
+    float bestDist = range;
+    for (const Enemy& e : enemies_) {
+        const float d = Len(e.x - player_.x, e.y - player_.y);
+        if (d <= bestDist) {
+            bestDist = d;
+            best = &e;
+        }
+    }
+    return best;
+}
+
+// 이번 틱 시작 위치로 바라는 이동과 밀어내기를 모두 계산한 뒤 한꺼번에 옮긴다. 그래서 결과가 처리 순서에 기대지 않는다
+void World::MoveEnemies() {
+    BuildGrid();
+    const size_t n = enemies_.Size();
+    std::vector<float> stepX(n, 0.0f);
+    std::vector<float> stepY(n, 0.0f);
+    for (size_t i = 0; i < n; ++i) {
+        if (!enemies_.IsLive(i)) {
+            continue;
+        }
+        const Enemy& e = enemies_[i];
+        const float tx = player_.x - e.x;
+        const float ty = player_.y - e.y;
+        const float dist = Len(tx, ty);
+        float sx = 0.0f;
+        float sy = 0.0f;
+        if (dist > 0.001f) {
+            const float move = std::min(e.speed, dist);
+            sx = tx / dist * move;
+            sy = ty / dist * move;
+        }
+        QueryGrid(e.x, e.y, e.radius + kMaxEnemyRadius, queryScratch_);
+        for (int j : queryScratch_) {
+            if (static_cast<size_t>(j) == i || !enemies_.IsLive(static_cast<size_t>(j))) {
+                continue;
+            }
+            const Enemy& o = enemies_[static_cast<size_t>(j)];
+            float ox = e.x - o.x;
+            float oy = e.y - o.y;
+            float d = Len(ox, oy);
+            const float minDist = e.radius + o.radius;
+            if (d >= minDist) {
+                continue;
+            }
+            if (d < 0.001f) {
+                const float a = kGoldenAngle * static_cast<float>(i);
+                ox = std::cos(a);
+                oy = std::sin(a);
+                d = 1.0f;
+            }
+            const float push = (minDist - d) * kTuning.separationStrength * 0.5f;
+            sx += ox / d * push;
+            sy += oy / d * push;
+        }
+        stepX[i] = sx + e.knockX;
+        stepY[i] = sy + e.knockY;
+    }
+    for (size_t i = 0; i < n; ++i) {
+        if (!enemies_.IsLive(i)) {
+            continue;
+        }
+        Enemy& e = enemies_[i];
+        e.x += stepX[i];
+        e.y += stepY[i];
+        e.knockX *= kTuning.knockbackDecay;
+        e.knockY *= kTuning.knockbackDecay;
+        if (std::abs(e.knockX) + std::abs(e.knockY) < 0.01f) {
+            e.knockX = 0.0f;
+            e.knockY = 0.0f;
+        }
+        if (e.flashTicks > 0) {
+            e.flashTicks--;
+        }
+    }
+}
+
+void World::KillEnemy(Enemy& enemy, int killer) {
+    DropGem(enemy.x, enemy.y, enemy.xp);
+    effects_.push_back({enemy.x, enemy.y, enemy.radius, kTuning.deathFxTicks});
+    kills_++;
+    if (killer >= 0) {
+        const loom::Value pos = loom::Value::Vec2(enemy.x, enemy.y);
+        Send(killer, "Killed", {&pos, 1});
+    }
+}
+
+// 플레이어에게서 너무 멀어진 적을 플레이어가 가는 쪽 스폰 고리로 옮긴다. 뒤처진 적이 다시 앞에서 나타난다
+void World::RelocateFarEnemies() {
+    const float aim = std::atan2(player_.aimY, player_.aimX);
+    for (Enemy& e : enemies_) {
+        if (Len(e.x - player_.x, e.y - player_.y) <= kTuning.relocateDistance) {
+            continue;
+        }
+        RingPosition(aim + (NextRandom() - 0.5f) * (kPi * 0.5f), e.x, e.y);
+        e.knockX = 0.0f;
+        e.knockY = 0.0f;
+    }
+}
+
+// ---- 공간 격자 ----
+
+void World::BuildGrid() {
+    Grid& g = grid_;
+    g.cols = 0;
+    g.rows = 0;
+    bool any = false;
+    float minX = 0.0f;
+    float minY = 0.0f;
+    float maxX = 0.0f;
+    float maxY = 0.0f;
+    for (const Enemy& e : enemies_) {
+        if (!any) {
+            minX = maxX = e.x;
+            minY = maxY = e.y;
+            any = true;
+            continue;
+        }
+        minX = std::min(minX, e.x);
+        minY = std::min(minY, e.y);
+        maxX = std::max(maxX, e.x);
+        maxY = std::max(maxY, e.y);
+    }
+    if (!any) {
+        return;
+    }
+    g.cell = std::max(kTuning.gridCell, std::max(maxX - minX, maxY - minY) / static_cast<float>(kMaxGridSide - 1));
+    g.originX = minX;
+    g.originY = minY;
+    g.cols = static_cast<int>((maxX - minX) / g.cell) + 1;
+    g.rows = static_cast<int>((maxY - minY) / g.cell) + 1;
+    const size_t cells = static_cast<size_t>(g.cols) * static_cast<size_t>(g.rows);
+    g.start.assign(cells + 1, 0);
+    auto cellOf = [&g](const Enemy& e) {
+        const int cx = std::min(g.cols - 1, static_cast<int>((e.x - g.originX) / g.cell));
+        const int cy = std::min(g.rows - 1, static_cast<int>((e.y - g.originY) / g.cell));
+        return static_cast<size_t>(cy) * static_cast<size_t>(g.cols) + static_cast<size_t>(cx);
+    };
+    for (size_t i = 0; i < enemies_.Size(); ++i) {
+        if (enemies_.IsLive(i)) {
+            g.start[cellOf(enemies_[i]) + 1]++;
+        }
+    }
+    for (size_t c = 0; c < cells; ++c) {
+        g.start[c + 1] += g.start[c];
+    }
+    g.items.assign(static_cast<size_t>(g.start[cells]), 0);
+    std::vector<int> fill(g.start.begin(), g.start.end() - 1);
+    for (size_t i = 0; i < enemies_.Size(); ++i) {
+        if (enemies_.IsLive(i)) {
+            g.items[static_cast<size_t>(fill[cellOf(enemies_[i])]++)] = static_cast<int>(i);
+        }
+    }
+}
+
+void World::QueryGrid(float x, float y, float radius, std::vector<int>& out) const {
+    out.clear();
+    const Grid& g = grid_;
+    if (g.cols == 0) {
+        return;
+    }
+    const int cx0 = std::max(0, static_cast<int>(std::floor((x - radius - g.originX) / g.cell)));
+    const int cy0 = std::max(0, static_cast<int>(std::floor((y - radius - g.originY) / g.cell)));
+    const int cx1 = std::min(g.cols - 1, static_cast<int>(std::floor((x + radius - g.originX) / g.cell)));
+    const int cy1 = std::min(g.rows - 1, static_cast<int>(std::floor((y + radius - g.originY) / g.cell)));
+    for (int cy = cy0; cy <= cy1; ++cy) {
+        for (int cx = cx0; cx <= cx1; ++cx) {
+            const size_t c = static_cast<size_t>(cy) * static_cast<size_t>(g.cols) + static_cast<size_t>(cx);
+            for (int k = g.start[c]; k < g.start[c + 1]; ++k) {
+                out.push_back(g.items[static_cast<size_t>(k)]);
+            }
+        }
+    }
+    std::sort(out.begin(), out.end());
+}
+
+// ---- 히트박스 ----
+
+Hitbox* World::FindHitbox(int64_t id) {
+    for (Hitbox& h : hitboxes_) {
+        if (h.id == id && !h.dead) {
+            return &h;
+        }
+    }
+    return nullptr;
+}
+
+void World::PlaceAttachedHitbox(Hitbox& h) const {
+    if (h.orbit) {
+        h.x = player_.x + std::cos(h.orbitAngle) * h.orbitRadius;
+        h.y = player_.y + std::sin(h.orbitAngle) * h.orbitRadius;
+    } else if (h.follow) {
+        h.x = player_.x + h.offsetX;
+        h.y = player_.y + h.offsetY;
+    }
+}
+
+// 히트박스마다 옮기고, 겹친 적을 인덱스 순으로 때리고, 수명을 줄인다. 관통 수를 다 쓰면 그 자리에서 멈춘다
+void World::StepHitboxes() {
+    BuildGrid();
+    for (Hitbox& h : hitboxes_) {
+        if (h.dead) {
+            continue;
+        }
+        if (h.orbit) {
+            h.orbitAngle += h.orbitSpeed;
+        } else if (h.follow) {
+            h.offsetX += h.vx;
+            h.offsetY += h.vy;
+        } else {
+            h.x += h.vx;
+            h.y += h.vy;
+        }
+        PlaceAttachedHitbox(h);
+        QueryGrid(h.x, h.y, h.radius + kMaxEnemyRadius, queryScratch_);
+        for (int index : queryScratch_) {
+            const size_t i = static_cast<size_t>(index);
+            if (!enemies_.IsLive(i)) {
+                continue;
+            }
+            Enemy& e = enemies_[i];
+            if (Len(e.x - h.x, e.y - h.y) >= h.radius + e.radius || !HitEnemy(h, e)) {
+                continue;
+            }
+            if (e.hp <= 0) {
+                KillEnemy(e, h.owner);
+                enemies_.Despawn(runtime_.Scheduler(), i);
+            }
+            if (h.pierce > 0 && --h.pierce == 0) {
+                h.dead = true;
+                break;
+            }
+        }
+        if (!h.dead && h.ticks > 0 && --h.ticks == 0) {
+            h.dead = true;
+        }
+    }
+}
+
+bool World::HitEnemy(Hitbox& h, Enemy& e) {
+    auto record = std::find_if(h.hits.begin(), h.hits.end(), [&e](const HitRecord& r) { return r.enemyId == e.id; });
+    if (record != h.hits.end()) {
+        if (h.rehit <= 0 || runTicks_ < record->readyTick) {
+            return false;
+        }
+        record->readyTick = runTicks_ + h.rehit;
+    } else {
+        if (h.rehit > 0 && h.hits.size() >= 64) {
+            // 재타격 간격이 지난 기록은 기록이 없는 것과 같다
+            std::erase_if(h.hits, [this](const HitRecord& r) { return r.readyTick <= runTicks_; });
+        }
+        h.hits.push_back({e.id, runTicks_ + h.rehit});
+    }
+    e.hp -= h.damage;
+    e.flashTicks = kTuning.hitFlashTicks;
+    if (h.knockback > 0.0f) {
+        const float dx = e.x - h.x;
+        const float dy = e.y - h.y;
+        const float d = Len(dx, dy);
+        if (d > 0.001f) {
+            e.knockX = dx / d * h.knockback;
+            e.knockY = dy / d * h.knockback;
+        }
+    }
+    return true;
+}
+
+// ---- 보석·레벨 ----
+
+void World::DropGem(float x, float y, int value) {
+    if (value <= 0) {
+        return;
+    }
+    if (static_cast<int>(gems_.size()) < kTuning.maxGems) {
+        gems_.push_back({x, y, value, false, 0.0f});
+        return;
+    }
+    // 보석이 너무 많으면 가장 가까운 보석에 합친다
+    Gem* nearest = &gems_.front();
+    float best = Len(nearest->x - x, nearest->y - y);
+    for (Gem& g : gems_) {
+        const float d = Len(g.x - x, g.y - y);
+        if (d < best) {
+            best = d;
+            nearest = &g;
+        }
+    }
+    nearest->value += value;
+}
+
+void World::StepGems() {
+    const float magnet = MagnetRange();
+    const float pickup = kTuning.playerRadius + kTuning.gemRadius;
+    for (Gem& g : gems_) {
+        float dx = player_.x - g.x;
+        float dy = player_.y - g.y;
+        float d = Len(dx, dy);
+        if (!g.attracted && d <= magnet) {
+            g.attracted = true;
+        }
+        if (g.attracted) {
+            g.speed = std::min(g.speed + kTuning.gemAccel, kTuning.gemMaxSpeed);
+            if (d <= g.speed) {
+                g.x = player_.x;
+                g.y = player_.y;
+                d = 0.0f;
+            } else {
+                g.x += dx / d * g.speed;
+                g.y += dy / d * g.speed;
+                d -= g.speed;
+            }
+        }
+        if (d <= pickup) {
+            AddXp(g.value);
+            g.value = 0;
+        }
+    }
+    std::erase_if(gems_, [](const Gem& g) { return g.value == 0; });
+}
+
+void World::AddXp(int amount) {
+    player_.xp += amount;
+    for (int need = XpToNext(); player_.xp >= need; need = XpToNext()) {
+        player_.xp -= need;
+        player_.level++;
+        pendingLevelUps_++;
+    }
+}
+
+int World::XpToNext() const { return kTuning.xpBase + kTuning.xpGrowth * (player_.level - 1); }
+
+// ---- 보정치 ----
+
+int World::StatTotal(Stat stat) const {
+    int total = 0;
+    for (const StatContribution& c : stats_) {
+        if (c.stat == stat) {
+            total += c.value;
+        }
+    }
+    return total;
+}
+
+int World::MaxHp() const { return kTuning.playerMaxHp + StatTotal(Stat::MaxHp); }
+
+float World::MoveSpeed() const {
+    return kTuning.playerSpeed * static_cast<float>(100 + StatTotal(Stat::Speed)) / 100.0f;
+}
+
+float World::MagnetRange() const {
+    return kTuning.magnetRadius * static_cast<float>(100 + StatTotal(Stat::Magnet)) / 100.0f;
+}
+
+// 합이 바뀌었으면 최대 체력이 늘어난 만큼 체력을 채우고 모든 스킬에 StatsChanged 를 보낸다
+void World::NotifyStatsIfChanged() {
+    std::array<int, kStatCount> now{};
+    for (int s = 0; s < kStatCount; ++s) {
+        now[static_cast<size_t>(s)] = StatTotal(static_cast<Stat>(s));
+    }
+    if (now == notifiedStats_) {
+        return;
+    }
+    const size_t maxHp = static_cast<size_t>(Stat::MaxHp);
+    const int hpGain = now[maxHp] - notifiedStats_[maxHp];
+    if (hpGain > 0) {
+        player_.hp += hpGain;
+    }
+    player_.hp = std::min(player_.hp, MaxHp());
+    notifiedStats_ = now;
+    SendToSkills("StatsChanged");
+}
+
+// ---- 틱 끝 정리 ----
+
+void World::Cleanup() {
+    enemies_.Compact();
+    // 주인이 없어진 히트박스와 보정치 기여를 버린다. 번호는 다시 쓰이므로 세대까지 담은 핸들로 본다
+    const loom::Scheduler* sched = runtime_.Scheduler();
+    std::erase_if(hitboxes_, [sched](const Hitbox& h) {
+        return h.dead || (h.owner >= 0 && (!sched || !sched->IsAlive(h.ownerHandle)));
+    });
+    std::erase_if(stats_, [sched](const StatContribution& c) { return !sched || !sched->IsAlive(c.owner); });
+    for (Effect& fx : effects_) {
+        fx.ticks--;
+    }
+    std::erase_if(effects_, [](const Effect& fx) { return fx.ticks <= 0; });
+    RelocateFarEnemies();
+    NotifyStatsIfChanged();
+}
+
+}  // namespace survivor

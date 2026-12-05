@@ -1,0 +1,60 @@
+// 회전 칼날. 칼날 여러 개가 정해진 시간 동안 플레이어 둘레를 돌고 사라졌다가 쉰 뒤 다시 돈다
+
+record OrbitLevel
+{
+    int damage;
+    int blades;
+    float spin;    // 틱당 라디안
+    int duration;  // 도는 틱
+    int rest;      // 쉬는 틱
+}
+
+script Orbit
+{
+    const OrbitLevel[] LEVELS = {
+        { damage = 4, blades = 2, spin = 0.06, duration = 3s, rest = 3s },
+        { damage = 4, blades = 3, spin = 0.06, duration = 3s, rest = 3s },
+        { damage = 5, blades = 3, spin = 0.07, duration = 4s, rest = 2.5s },
+        { damage = 5, blades = 4, spin = 0.07, duration = 4s, rest = 2.5s },
+        { damage = 7, blades = 5, spin = 0.08, duration = 5s, rest = 2s }
+    };
+    const float RADIUS = 30.0;
+    const float SIZE = 5.0;
+    const int REHIT = 0.5s;
+    const float KNOCKBACK = 1.5;
+
+    initial state Spin
+    {
+        enter
+        {
+            OrbitLevel lv = LEVELS[ClampInt(Level, 1, LEVELS.Length) - 1];
+            while (true)
+            {
+                {
+                    // 도는 동안만 칼날이 있다. 레벨업으로 상태가 다시 시작되며 끊겨도 이 defer 가 옛 칼날을 지운다
+                    defer ClearHitboxes();
+                    for (int i = 0; i < lv.blades; i++)
+                    {
+                        int blade = SpawnHitbox(HitboxLook.Blade, PlayerPos, Area(SIZE), Damage(lv.damage), 0);
+                        SetHitboxOrbit(blade, Area(RADIUS), TAU * i / lv.blades, lv.spin);
+                        SetHitboxRehit(blade, REHIT);
+                        SetHitboxKnockback(blade, KNOCKBACK);
+                    }
+                    wait lv.duration;
+                }
+                wait Cooldown(lv.rest);
+            }
+        }
+    }
+
+    // 새 레벨·보정치로 칼날을 다시 띄운다
+    on Upgraded(int level)
+    {
+        go Spin;
+    }
+
+    on StatsChanged
+    {
+        go Spin;
+    }
+}

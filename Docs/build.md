@@ -10,10 +10,11 @@
 
 | 명령 | 하는 일 |
 |---|---|
-| `build.bat` | 처음이면 `build/` 에 구성하고, 모든 타깃을 Debug 로 빌드하고, 두 샘플의 호스트 매니페스트(`Game/TopView/`·`Game/SideView/host_manifest.json`)를 다시 쓴 뒤 테스트 실행 파일 셋을 모두 돌린다. 실행 파일마다 `N 통과, 0 실패` 줄을 찍고, 끝 줄이 `build.bat: tests passed [...]` 여야 한다. 하나라도 실패하면 나머지도 돌린 뒤 `build.bat: tests FAILED [...]` 로 끝난다 |
+| `build.bat` | 처음이면 `build/` 에 구성하고, 모든 타깃을 Debug 로 빌드하고, 샘플마다 호스트 매니페스트(`Game/TopView/`·`Game/SideView/`·`Game/Survivor/host_manifest.json`)를 다시 쓴 뒤 테스트 실행 파일을 모두 돌린다. 실행 파일마다 `N 통과, 0 실패` 줄을 찍고, 끝 줄이 `build.bat: tests passed [...]` 여야 한다. 하나라도 실패하면 나머지도 돌린 뒤 `build.bat: tests FAILED [...]` 로 끝난다 |
 | `build.bat common` | `loom.exe` 와 `loom_tests_common` 만 빌드하고 돈다(Loom 언어·VM, 공통 런타임, 프레임워크) |
 | `build.bat topview` | 탑다운 샘플·캡처 도구·`loom_tests_topview` 만 빌드하고, 탑다운 매니페스트를 다시 쓰고, 그 테스트만 돈다 |
 | `build.bat sideview` | 횡스크롤 샘플·캡처 도구·`loom_tests_sideview` 만 빌드하고, 횡스크롤 매니페스트를 다시 쓰고, 그 테스트만 돈다 |
+| `build.bat survivor` | 서바이버 샘플·캡처 도구·`loom_tests_survivor` 만 빌드하고, 서바이버 매니페스트를 다시 쓰고, 그 테스트만 돈다 |
 | `build.bat --update` | 골든 기대 파일을 지금 출력으로 다시 쓴다(기대 파일은 공통 테스트에만 있다). 대상과 함께 줄 수 있다. 쓴 뒤 `git diff` 로 바뀐 줄을 눈으로 확인한다 |
 | `build-web.bat` | 처음이면 `build-web/` 에 Emscripten/Ninja 로 구성하고 Release 로 빌드한다 |
 | `package-web.bat` | `build-web.bat` 을 돌린 뒤 올릴 파일(`index.html`·`loom_topview.js`·`.wasm`·`.data`)을 `dist\web\` 에 모으고 `dist\loom-web.zip` 으로 묶는다. zip 은 `index.html` 이 맨 위에 있어 HTML5 게임 호스팅에 그대로 올린다 |
@@ -24,8 +25,9 @@
 | `loom check` | 게임 빌드 없이 호스트 매니페스트(`--host`) 기준으로 `.loom` 파일·디렉터리를 컴파일 검사한다 |
 | `build\Debug\loom_sideview_capture.exe [boss] <출력.png>` | 횡스크롤 샘플을 정해진 입력으로 돌려 고른 틱의 화면을 PNG 시트로 남긴다(PC 전용, `Game/SideView/Capture.cpp`). 장면을 주지 않으면 시작 방을 달리고, `boss` 는 보스 방 전투다 |
 | `build\Debug\loom_topview_capture.exe <장면> <출력.png>` | 숨긴 창에서 정해진 입력으로 게임 월드를 돌려 고른 틱의 화면을 한 장의 PNG 시트로 남긴다(PC 전용, `Game/TopView/Capture.cpp`). 인자 없이 실행하면 장면 목록이 나온다. 연출을 바꾸면 이것으로 화면을 확인한다 |
+| `build\Debug\loom_survivor_capture.exe <출력.png>` | 서바이버 샘플을 고정 시드로 원을 그리며 걷고 레벨업은 저절로 골라, 고른 틱과 첫 선택 화면을 PNG 시트로 남긴다(PC 전용, `Game/Survivor/Capture.cpp`) |
 
-산출물은 `build\Debug\loom.exe`(CLI), `build\Debug\loom_topview.exe`·`loom_topview_capture.exe`(PC 탑다운 샘플과 캡처 도구), `build\Debug\loom_sideview.exe`·`loom_sideview_capture.exe`(PC 횡스크롤 샘플과 캡처 도구), `build\Debug\loom_tests_common.exe`·`loom_tests_topview.exe`·`loom_tests_sideview.exe`(테스트 실행 파일), `build-web\loom_topview.html`(웹 탑다운 샘플), `dist\web\`·`dist\loom-web.zip`(웹 배포 묶음), `Android\app\build\outputs\apk\debug\app-debug.apk`(안드로이드 디버그 APK), `Android\app\build\outputs\bundle\release\app-release.aab`·`Android\app\build\outputs\apk\release\app-release.apk`(안드로이드 릴리스)다.
+산출물은 `build\Debug\loom.exe`(CLI), `build\Debug\loom_topview.exe`·`loom_topview_capture.exe`(PC 탑다운 샘플과 캡처 도구), `build\Debug\loom_sideview.exe`·`loom_sideview_capture.exe`(PC 횡스크롤 샘플과 캡처 도구), `build\Debug\loom_survivor.exe`·`loom_survivor_capture.exe`(PC 서바이버 샘플과 캡처 도구), `build\Debug\loom_tests_common.exe`·`loom_tests_topview.exe`·`loom_tests_sideview.exe`·`loom_tests_survivor.exe`(테스트 실행 파일), `build-web\loom_topview.html`(웹 탑다운 샘플), `dist\web\`·`dist\loom-web.zip`(웹 배포 묶음), `Android\app\build\outputs\apk\debug\app-debug.apk`(안드로이드 디버그 APK), `Android\app\build\outputs\bundle\release\app-release.aab`·`Android\app\build\outputs\apk\release\app-release.apk`(안드로이드 릴리스)다.
 
 ## 안드로이드 릴리스 서명
 
@@ -56,7 +58,7 @@
 ## PC 게임 에셋 경로
 
 `loom_topview.exe` 는 실행 파일 옆에 `Scripts/` 폴더가 있으면 그 폴더를 에셋 루트로 쓰고(배포 묶음), 없으면 빌드 때 박은 소스 트리의 `Game/TopView/` 를 쓴다(`framework::DesktopAssetDir`, `Framework/AssetDir.h`).
-배포할 때는 `Scripts/`·`Rooms/`·`Data/`·`Assets/` 를 실행 파일 옆에 함께 둔다. `loom_sideview.exe` 도 같은 규칙으로 `Game/SideView/` 를 쓴다.
+배포할 때는 `Scripts/`·`Rooms/`·`Data/`·`Assets/` 를 실행 파일 옆에 함께 둔다. `loom_sideview.exe`·`loom_survivor.exe` 도 같은 규칙으로 각각 `Game/SideView/`·`Game/Survivor/` 를 쓴다.
 
 ## 외부 의존성
 
@@ -72,7 +74,7 @@ CMake `FetchContent` 로 받는다. raylib 는 릴리스 태그로, 디버그 UI
 - 다르면 지금 출력을 `.actual` 로 남기고 처음 다른 줄 번호를 알린다(`.actual` 은 git 에 안 올라간다)
 - 묶음은 `Tests/GoldenTests.cpp` 의 `suites` 표에 한 줄로 더한다(폴더, 기대 파일 확장자, 출력을 만드는 함수)
 - C++ API 테스트는 묶음별 파일에 둔다. 각 파일이 `RunXxxTests(passed, failed)` 를 내보낸다(`TestSupport.h` 에 선언, PASS/FAIL 을 찍는 `RunTest` 는 `Loom/HeadlessTest.h`)
-- 테스트 실행 파일은 셋이다. 공통 `main`(`TestMain.cpp`)에 실행 파일마다 묶음 파일 하나(`CommonBundle.cpp`·`TopViewBundle.cpp`·`SideviewBundle.cpp`)를 링크하고, 그 파일의 `RunTestBundle` 이 부를 `RunXxxTests` 를 정한다. 새 묶음 파일은 맞는 실행 파일의 소스 목록(`CMakeLists.txt`)과 묶음 파일에 더한다
+- 테스트 실행 파일은 넷이다. 공통 `main`(`TestMain.cpp`)에 실행 파일마다 묶음 파일 하나(`CommonBundle.cpp`·`TopViewBundle.cpp`·`SideviewBundle.cpp`·`SurvivorBundle.cpp`)를 링크하고, 그 파일의 `RunTestBundle` 이 부를 `RunXxxTests` 를 정한다. 새 묶음 파일은 맞는 실행 파일의 소스 목록(`CMakeLists.txt`)과 묶음 파일에 더한다
 - 공통 실행 파일은 게임 코드를 링크하지 않는다. 공통 테스트와 `TestSupport.h` 에서 게임 헤더를 include 하지 않는다
 
 | 파일 | 실행 파일 | 맡은 테스트 |
@@ -87,6 +89,7 @@ CMake `FetchContent` 로 받는다. raylib 는 릴리스 태그로, 디버그 UI
 | `GameFeelTests.cpp` | topview | 타격감·조작감 |
 | `GameShopTests.cpp` | topview | 상점 방 생성·템플릿 규칙·골드 줍기와 드랍·상인 대화로 사기와 거절·말하던 상대가 떠나면 대화 닫기 |
 | `SideviewTests.cpp` | sideview | 횡스크롤 착지·점프·점프 버퍼·벽·대시·원웨이·잡몹 순찰·화면 밖 정리와 스폰·핫 리로드·문 전환·샷과 차지샷·잡몹 체력과 되살아나기·플레이어 피격과 다시 시작·막기와 적 탄·보스 방 잠금과 페이즈 전환·방 텍스트 오류 |
+| `SurvivorTests.cpp` | survivor | 서바이버 플레이어 이동·적 추적과 밀어내기·접촉 피해와 무적·히트박스 관통·재타격·`defer` 정리·처치 보석과 `Killed`·경험치와 레벨·보석 줍기·레벨업 선택·스킬 이벤트·`Bolt`·`Orbit`·`Aura`·패시브 보정치·게임 스크립트 한 판·핫 리로드 뒤 진행 유지·결정성 |
 
 | 묶음 | 기대 파일 | 출력 |
 |---|---|---|
@@ -105,10 +108,11 @@ CMake `FetchContent` 로 받는다. raylib 는 릴리스 태그로, 디버그 UI
 | `Include/Loom/` | 공개 API 헤더(`Loom.h` 등). 외부 프로젝트는 `Loom::Core` 를 링크해 쓴다 |
 | `Source/Loom/` | 언어 본체 구현 및 내부 헤더(`loom_core`), 테스트·CLI용 디버그 유틸리티(`loom_debug`) |
 | `Source/Cli/` | `loom.exe` (`LOOM_BUILD_CLI`) |
-| `Framework/` | 두 샘플 게임이 같이 쓰는 2계층 플랫폼 셸과 공통 도구(`game_framework`). 두 샘플과 함께 `LOOM_BUILD_GAME` 으로 켠다 |
+| `Framework/` | 샘플 게임들이 같이 쓰는 2계층 플랫폼 셸과 공통 도구(`game_framework`). 샘플과 함께 `LOOM_BUILD_GAME` 으로 켠다 |
 | `Game/TopView/` | 탑다운 샘플 게임(`topview_sim`, `loom_topview.exe`, `Scripts/Enemy.loom`) |
 | `Game/SideView/` | 횡스크롤 샘플 게임(`sideview_sim`, `loom_sideview.exe`) |
-| `Tests/` | 계층·게임별 테스트 실행 파일 셋과 골든 묶음별 입력·기대 파일(`LOOM_BUILD_TESTS`) |
+| `Game/Survivor/` | 서바이버 샘플 게임(`survivor_sim`, `loom_survivor.exe`) |
+| `Tests/` | 계층·게임별 테스트 실행 파일과 골든 묶음별 입력·기대 파일(`LOOM_BUILD_TESTS`) |
 | `Web/` | Emscripten HTML 셸(`shell.html`) |
 | `Android/` | Android NDK/Gradle 프로젝트(`app/build.gradle.kts`, `AndroidManifest.xml`) |
 | `Docs/` | 언어 명세, 부분별 구현 설명, 로드맵 |

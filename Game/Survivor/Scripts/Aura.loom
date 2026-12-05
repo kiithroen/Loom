@@ -1,0 +1,48 @@
+// 수호 오라. 플레이어를 따라다니는 원이 안의 적을 주기적으로 때린다
+
+record AuraLevel
+{
+    int damage;
+    float radius;
+    int rehit;  // 같은 적을 다시 때리기까지(틱)
+}
+
+script Aura
+{
+    const AuraLevel[] LEVELS = {
+        { damage = 2, radius = 22.0, rehit = 0.8s },
+        { damage = 2, radius = 26.0, rehit = 0.7s },
+        { damage = 3, radius = 28.0, rehit = 0.7s },
+        { damage = 3, radius = 32.0, rehit = 0.6s },
+        { damage = 4, radius = 36.0, rehit = 0.5s }
+    };
+    const float KNOCKBACK = 0.6;
+
+    initial state On
+    {
+        enter
+        {
+            AuraLevel lv = LEVELS[ClampInt(Level, 1, LEVELS.Length) - 1];
+            int aura = SpawnHitbox(HitboxLook.Aura, PlayerPos, Area(lv.radius), Damage(lv.damage), 0);
+            defer RemoveHitbox(aura);
+            SetHitboxFollow(aura, true);
+            SetHitboxRehit(aura, Cooldown(lv.rehit));
+            SetHitboxKnockback(aura, KNOCKBACK);
+            // 레벨업·보정치 변경으로 상태가 다시 시작될 때까지 그대로 둔다
+            while (true)
+            {
+                wait 10s;
+            }
+        }
+    }
+
+    on Upgraded(int level)
+    {
+        go On;
+    }
+
+    on StatsChanged
+    {
+        go On;
+    }
+}

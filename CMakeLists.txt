@@ -111,6 +111,10 @@ if(LOOM_BUILD_GAME OR LOOM_BUILD_TESTS)
     # 횡스크롤 샘플의 헤드리스 시뮬레이션
     add_library(sideview_sim STATIC Game/SideView/Room.cpp Game/SideView/World.cpp Game/SideView/WorldHost.cpp)
     target_link_libraries(sideview_sim PUBLIC game_framework_headers PRIVATE loom_project_options)
+
+    # 서바이버 샘플의 헤드리스 시뮬레이션
+    add_library(survivor_sim STATIC Game/Survivor/World.cpp Game/Survivor/WorldHost.cpp)
+    target_link_libraries(survivor_sim PUBLIC game_framework_headers PRIVATE loom_project_options)
 endif()
 
 if(LOOM_BUILD_GAME)
@@ -189,6 +193,14 @@ if(LOOM_BUILD_GAME)
         add_executable(loom_sideview_capture Game/SideView/Capture.cpp Game/SideView/Renderer.cpp)
         target_link_libraries(loom_sideview_capture PRIVATE sideview_sim game_framework loom_project_options)
         target_compile_definitions(loom_sideview_capture PRIVATE LOOM_SIDEVIEW_DIR="${CMAKE_CURRENT_SOURCE_DIR}/Game/SideView")
+
+        # 서바이버 샘플과 그 캡처 도구. 지금은 데스크톱에서만 빌드한다
+        add_executable(loom_survivor Game/Survivor/Main.cpp Game/Survivor/Renderer.cpp)
+        target_link_libraries(loom_survivor PRIVATE survivor_sim game_framework loom_project_options)
+        target_compile_definitions(loom_survivor PRIVATE LOOM_SURVIVOR_DIR="${CMAKE_CURRENT_SOURCE_DIR}/Game/Survivor")
+        add_executable(loom_survivor_capture Game/Survivor/Capture.cpp Game/Survivor/Renderer.cpp)
+        target_link_libraries(loom_survivor_capture PRIVATE survivor_sim game_framework loom_project_options)
+        target_compile_definitions(loom_survivor_capture PRIVATE LOOM_SURVIVOR_DIR="${CMAKE_CURRENT_SOURCE_DIR}/Game/Survivor")
         if(LOOM_ENABLE_DEBUG_UI)
             # 재현 빌드를 위해 커밋을 고정한다. 올릴 때는 SHA 를 바꾸고 디버그 UI 를 빌드해 본다
             FetchContent_Declare(
@@ -243,8 +255,13 @@ if(LOOM_BUILD_TESTS)
     target_link_libraries(loom_tests_sideview PRIVATE sideview_sim loom_project_options)
     target_compile_definitions(loom_tests_sideview PRIVATE LOOM_SIDEVIEW_DIR="${CMAKE_CURRENT_SOURCE_DIR}/Game/SideView")
 
+    add_executable(loom_tests_survivor Tests/TestMain.cpp Tests/SurvivorBundle.cpp Tests/SurvivorTests.cpp)
+    target_link_libraries(loom_tests_survivor PRIVATE survivor_sim loom_project_options)
+    target_compile_definitions(loom_tests_survivor PRIVATE LOOM_SURVIVOR_DIR="${CMAKE_CURRENT_SOURCE_DIR}/Game/Survivor")
+
     enable_testing()
     add_test(NAME common COMMAND loom_tests_common)
     add_test(NAME topview COMMAND loom_tests_topview)
     add_test(NAME sideview COMMAND loom_tests_sideview)
+    add_test(NAME survivor COMMAND loom_tests_survivor)
 endif()

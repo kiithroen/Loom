@@ -1,0 +1,33 @@
+// 패시브. enter 에서 레벨만큼 보정치 기여를 건다. SetStat 은 더하지 않고 덮어쓰므로 다시 들어와도 두 번 걸리지 않는다
+
+script Passive
+{
+    // 자손이 고른다
+    int _stat = Stat.Might;
+    int _perLevel = 0;
+
+    initial state On
+    {
+        enter
+        {
+            SetStat(_stat, _perLevel * Level);
+        }
+    }
+
+    on Upgraded(int level)
+    {
+        go On;
+    }
+}
+
+script Might : Passive
+{
+    int _stat = Stat.Might;
+    int _perLevel = 10;
+}
+
+script Haste : Passive
+{
+    int _stat = Stat.Haste;
+    int _perLevel = 8;
+}

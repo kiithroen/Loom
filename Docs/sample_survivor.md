@@ -9,6 +9,49 @@
 
 탑다운·횡스크롤 샘플과 같은 2계층 프레임워크(`game_framework`, `ObjectTable`, 입력·캔버스·핫 리로드) 위에서 만든다.
 
+## 지금 구현
+
+1단계(군체 층과 스킬 기반)까지 있다. 적은 모두 군체 층이고(`Enemy` 에 층 필드가 아직 없다), 무리·개체 층과 벤치, `Slash`·`Firebomb`·진화·엘리트·보스는 [`roadmap.md`](roadmap.md) "서바이버" 단계에 있다.
+
+| 파일 | 맡은 것 |
+|---|---|
+| `Tuning.h` | 적 종류 표(`kEnemyKinds`: 이름·반경·속도·체력·피해·경험치)와 월드 수치(`kTuning`) |
+| `World.h`·`World.cpp` | 헤드리스 시뮬레이션(`survivor_sim`). 아래 "한 틱의 순서" |
+| `WorldHost.cpp` | 호스트 함수·enum 등록(아래 표) |
+| `Renderer.cpp` | 도형 그리기, HUD·가진 스킬 목록·선택 화면·사망·일시정지·스크립트 오류 줄 |
+| `Main.cpp` | 데스크톱 실행 파일(`loom_survivor`). 실행과 R 마다 새 시드, 스크립트 폴더가 바뀌거나 F5 면 핫 리로드 |
+| `Capture.cpp` | 캡처 도구(`loom_survivor_capture`). 시드를 고정하고 원을 그리며 걷고, 레벨업은 저절로 골라 정해진 틱의 화면을 PNG 시트로 남긴다 |
+
+| 스크립트 (`Scripts/`) | 내용 |
+|---|---|
+| `Common.loom` | `TAU`, 보정치를 적용하는 `Damage`·`Cooldown`·`Area` |
+| `Director.loom` | 웨이브 시간표. 물결마다 트랙 하나로 런 시각을 기다렸다가 `SpawnRing` 한다. 적이 많으면 상시 물결을 쉰다 |
+| `Progression.loom` | 스킬 표(`SKILLS`), 시작 스킬, 후보 뽑기와 `WaitChooseSkill`. 고를 후보가 없으면 회복한다 |
+| `Bolt.loom`·`Orbit.loom`·`Aura.loom` | 공격 스킬(아래 "스킬과 검증하는 Loom 기능") |
+| `Passives.loom` | 패시브 바탕 `Passive` 와 그것을 상속해 필드만 바꾼 `Might`·`Haste` |
+
+- `Director`·`Progression` 은 런 스크립트다. 리셋과 핫 리로드 때 모듈에 그 스크립트가 있으면 띄운다
+- 스크립트는 `loom check --host Game/Survivor/host_manifest.json Game/Survivor/Scripts/` 로 검사한다
+
+### 호스트 함수
+
+| 함수 | 뜻 |
+|---|---|
+| `PlayerPos`·`PlayerAim`·`RunTicks`·`EnemyCount` (속성) | 플레이어 위치, 바라보는 쪽(단위 벡터), 이번 런의 틱(선택 화면 동안 멈춘다), 살아 있는 적 수 |
+| `HasEnemyWithin(range)`·`NearestEnemyPos(range)` | 범위 안에 적이 있는지, 가장 가까운 적 위치(없으면 플레이어 위치) |
+| `SpawnRing(kind, count) → int` | `EnemyKind` 적을 플레이어 둘레 고리에 고르게 띄우고 띄운 수를 돌려준다. 적 상한을 넘지 않는다 |
+| `GrantSkill(name) → bool`·`SkillLevel(name) → int`·`Level` (속성) | 스킬 주기·올리기(그 이름의 스크립트가 없으면 거짓), 가진 레벨(없으면 0), 부른 스킬 인스턴스의 레벨 |
+| `SetStat(stat, value)`·`StatBonus(stat) → int` | 부른 인스턴스의 보정치 기여 덮어쓰기, 보정치 합 |
+| `HealPlayer(amount)` | 최대 체력까지 회복 |
+| `PendingLevelUps` (속성)·`ConsumeLevelUp()` | 밀린 레벨업 수, 하나 쓰기 |
+| `WaitChooseSkill(label, ...) → int` | 선택 화면을 열고 고른 번호를 기다린다. 빈 문자열 칸은 보이지 않고, 모두 비면 런타임 오류다. 선택 화면이 다른 까닭으로 닫히면 -1 |
+| `SpawnHitbox(look, pos, radius, damage, ticks) → int` | 부른 인스턴스 소유 히트박스를 띄우고 번호를 돌려준다. `ticks` 가 0 이하면 무한 |
+| `SetHitboxVelocity(id, v)`·`SetHitboxPierce(id, n)`·`SetHitboxRehit(id, ticks)`·`SetHitboxKnockback(id, f)` | 속도, 관통 수(0 이하면 무한), 같은 적 재타격 간격, 넉백 세기 |
+| `SetHitboxFollow(id, on)`·`SetHitboxOrbit(id, radius, angle, speed)`·`SetHitboxPos(id, pos)` | 따라가기(켜는 순간 위치가 오프셋이 된다), 플레이어 둘레 궤도(각속도는 틱당 라디안), 위치(따라가기면 오프셋) |
+| `RemoveHitbox(id)`·`ClearHitboxes()`·`HitboxAlive(id) → bool` | 하나 지우기, 부른 인스턴스 것을 모두 지우기, 살아 있는지 |
+
+enum 은 `EnemyKind`(종류 표 순서), `HitboxLook`, `Stat` 이다.
+
 ## 화면과 조작
 
 | 항목 | 규격 |
@@ -76,7 +119,8 @@
 `Stat` 호스트 enum(`Might` 피해, `Haste` 쿨타임, `Area` 범위, `Speed` 이동 속도, `Magnet` 자석 범위, `MaxHp` 최대 체력)마다 인스턴스별 기여를 둔다.
 
 - `SetStat(stat, value)` 는 부른 인스턴스의 그 보정치 기여를 바꾼다(더하지 않고 덮어쓴다). 합은 모든 인스턴스 기여의 합이고, 인스턴스가 없어지면 그 기여도 빠진다. 그래서 패시브는 `enter` 에서 `SetStat(..., 레벨 × 값)` 만 하면 핫 리로드·레벨업에도 두 번 걸리지 않는다
-- `Speed`·`Magnet`·`MaxHp` 는 C++ 이 직접 쓴다. `Might`·`Haste`·`Area` 는 스크립트가 `Common.loom` 의 `Damage`·`Cooldown`·`Area` 함수로 쓴다
+- `Speed`·`Magnet`·`MaxHp` 는 C++ 이 직접 쓴다. `Might`·`Haste`·`Area` 는 스크립트가 `Common.loom` 의 `Damage`·`Cooldown`·`Area` 함수로 쓴다(합은 `StatBonus` 로 읽는다)
+- `MaxHp` 합이 늘면 늘어난 만큼 체력도 채운다
 - 합이 바뀐 틱 끝에 모든 스킬에 `StatsChanged` 를 보낸다
 
 ### 레벨업
@@ -95,7 +139,7 @@
 | `Aura` (Ward Aura) | 플레이어를 따라다니며 주변 적을 주기적으로 때린다 | 따라가기 히트박스, 재타격 간격, `defer` |
 | `Slash` (Slash) | 바라보는 쪽과 반대쪽을 엇박으로 벤다 | 병렬 `track` 두 개 |
 | `Firebomb` (Firebomb) | 무작위 적 쪽으로 병을 던지고 떨어진 자리에 불 장판을 남긴다 | 멈추는 호스트 함수(`WaitHitboxEnd` 가 떨어진 자리를 돌려준다), 대기 사슬 |
-| `Might`·`Haste`·`Reach`·`Swift`·`Magnet`·`Vigor` | 패시브. 보정치를 건다 | 인스턴스별 보정치 기여, 이벤트 인자 |
+| `Might`·`Haste`·`Reach`·`Swift`·`Magnet`·`Vigor` | 패시브. 보정치를 건다 | 상속(`script Might : Passive`, 필드 초기값 덮어쓰기), 인스턴스별 보정치 기여 |
 | 진화 (`HolyBolt` 등) | 최대 레벨 공격 스킬 + 짝 패시브가 있으면 후보에 진화가 나오고, 고르면 원래 스킬을 갈아 끼운다 | 상속(`script HolyBolt : Bolt`, 필드 초기값·함수 덮어쓰기) |
 | 처치 반응 | 적을 쓰러뜨린 자리에서 터지는 효과(진화 스킬) | `on Killed(vec2 pos)` |
 | 레벨업 선택 | 후보 뽑기·적용 | 레코드 표 순회, 스크립트 함수, 표준 난수, 문자열 잇기 |

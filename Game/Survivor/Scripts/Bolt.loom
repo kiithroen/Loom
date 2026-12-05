@@ -1,0 +1,59 @@
+// 마법탄. 가장 가까운 적에게 레벨의 발 수만큼 잇달아 쏜다. 적이 범위에 없으면 생길 때까지 기다린다
+
+record BoltLevel
+{
+    int damage;
+    int count;     // 한 번에 쏘는 발 수
+    int pierce;    // 한 발이 맞히는 적 수
+    int cooldown;  // 다음 사격까지(틱)
+}
+
+script Bolt
+{
+    const BoltLevel[] LEVELS = {
+        { damage = 3, count = 1, pierce = 1, cooldown = 1.0s },
+        { damage = 3, count = 2, pierce = 1, cooldown = 1.0s },
+        { damage = 4, count = 2, pierce = 2, cooldown = 0.9s },
+        { damage = 4, count = 3, pierce = 2, cooldown = 0.8s },
+        { damage = 6, count = 3, pierce = 3, cooldown = 0.7s }
+    };
+    const float RANGE = 150.0;
+    const float SPEED = 3.5;
+    const float SIZE = 2.5;
+    const int LIFE = 1.5s;
+    const int GAP = 0.1s;  // 연사 간격
+    const float KNOCKBACK = 1.0;
+
+    void Shoot(BoltLevel lv)
+    {
+        vec2 from = PlayerPos;
+        vec2 dir = Normalize(NearestEnemyPos(RANGE) - from);
+        if (dir == vec2(0.0, 0.0))
+        {
+            dir = PlayerAim;
+        }
+        int bolt = SpawnHitbox(HitboxLook.Bolt, from, Area(SIZE), Damage(lv.damage), LIFE);
+        SetHitboxVelocity(bolt, dir * SPEED);
+        SetHitboxPierce(bolt, lv.pierce);
+        SetHitboxKnockback(bolt, KNOCKBACK);
+    }
+
+    initial state Fire
+    {
+        enter
+        {
+            while (true)
+            {
+                wait until HasEnemyWithin(RANGE);
+                // 레벨은 사격마다 다시 읽는다. 그래서 Upgraded 를 받지 않아도 다음 사격부터 새 수치다
+                BoltLevel lv = LEVELS[ClampInt(Level, 1, LEVELS.Length) - 1];
+                for (int i = 0; i < lv.count; i++)
+                {
+                    Shoot(lv);
+                    wait GAP;
+                }
+                wait Cooldown(lv.cooldown);
+            }
+        }
+    }
+}

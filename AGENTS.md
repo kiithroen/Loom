@@ -4,11 +4,11 @@
 
 - 일하기 전에 [`Docs/architecture.md`](Docs/architecture.md)(계층 구조), [`Docs/language.md`](Docs/language.md)(언어·실행 모델), [`Docs/sample_topview.md`](Docs/sample_topview.md)(탑다운 샘플), [`Docs/sample_sideview.md`](Docs/sample_sideview.md)(횡스크롤 샘플), [`Docs/sample_survivor.md`](Docs/sample_survivor.md)(서바이버 샘플), [`Docs/roadmap.md`](Docs/roadmap.md)(다음 작업)를 읽는다
 - 시스템별 문서는 `Docs/` 아래에 두고 최신 상태만 간결하게 유지한다. 게임 전용 내용은 `sample_topview`·`sample_sideview`·`sample_survivor` 접두사 문서에 두고, 접두사 없는 문서(언어·VM·프레임워크·빌드·로드맵)는 게임 공통이다
-- 빌드와 테스트는 `build.bat` 이다([`Docs/build.md`](Docs/build.md)). `build.bat sideview` 처럼 대상(`common`·`topview`·`sideview`)을 주면 그것만 빌드·검증한다. 고친 쪽 대상으로 검증하되, 공통 계층(`Include/`·`Source/`·`Framework/`)이나 테스트 공용 파일(`Tests/TestMain.cpp`·`TestSupport.h`)을 고쳤으면 대상 없이 전체로 검증한다. 테스트 실행 파일마다 나오는 `N 통과, 0 실패` 줄과 끝 줄 `build.bat: tests passed` 를 확인한다. `--update` 로 기대 파일을 다시 썼으면 `git diff` 로 눈으로 본다
+- 빌드와 테스트는 `build.bat` 이다([`Docs/build.md`](Docs/build.md)). `build.bat sideview` 처럼 대상(`common`·`topview`·`sideview`·`survivor`)을 주면 그것만 빌드·검증한다. 고친 쪽 대상으로 검증하되, 공통 계층(`Include/`·`Source/`·`Framework/`)이나 테스트 공용 파일(`Tests/TestMain.cpp`·`TestSupport.h`)을 고쳤으면 대상 없이 전체로 검증한다. 테스트 실행 파일마다 나오는 `N 통과, 0 실패` 줄과 끝 줄 `build.bat: tests passed` 를 확인한다. `--update` 로 기대 파일을 다시 썼으면 `git diff` 로 눈으로 본다
 - 테스트의 시간은 틱 수로 잰다. 벽시계를 쓰지 않는다
 - 실행 순서는 결정적이어야 한다. 해시 순서·포인터 주소·디렉터리 순회 순서에 기대는 반복을 쓰지 않는다
-- 게임 스크립트(`.loom`)를 수정할 때는 C++ 호스트 코드를 뒤지지 말고 먼저 그 게임의 `host_manifest.json`(`Game/TopView/`, `Game/SideView/`)에서 사용 가능한 호스트 함수·속성·enum 시그니처를 확인한다
-- `.loom` 파일만 수정했다면 `build.bat` 전에 `build\Debug\loom.exe check --host Game/TopView/host_manifest.json Game/TopView/Scripts/`(횡스크롤은 `Game/SideView/`)로 먼저 문법·타입을 검증한다
+- 게임 스크립트(`.loom`)를 수정할 때는 C++ 호스트 코드를 뒤지지 말고 먼저 그 게임의 `host_manifest.json`(`Game/TopView/`, `Game/SideView/`, `Game/Survivor/`)에서 사용 가능한 호스트 함수·속성·enum 시그니처를 확인한다
+- `.loom` 파일만 수정했다면 `build.bat` 전에 `build\Debug\loom.exe check --host Game/TopView/host_manifest.json Game/TopView/Scripts/`(횡스크롤은 `Game/SideView/`, 서바이버는 `Game/Survivor/`)로 먼저 문법·타입을 검증한다
 - C++에서 호스트 함수·속성·enum을 추가하거나 바꿨다면 `build.bat` 실행 시 그 게임의 `host_manifest.json`이 최신 상태로 갱신되었는지 확인한다
 - 게임 엔티티(C++)에 ECS·동적 컴포넌트 시스템이나 깊은 OOP 상속 계층을 도입하지 않는다. 엔티티는 단순 값 구조체(관련 필드는 하위 `struct`로 묶음)로 유지하고, 행동·상태 머신·다형성은 `.loom` 스크립트와 호스트 바인딩으로 제어한다
 - C++ 코드를 새로 쓰거나 고칠 때는 공개 타입·함수 계약과 비자명한 알고리즘·불변식·순서 의존성에 해라체 `//` 한두 줄 주석을 함께 남긴다(자명한 줄별 설명·튜닝 상수 값 복붙 금지)

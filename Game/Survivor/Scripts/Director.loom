@@ -1,0 +1,58 @@
+// 웨이브 시간표. 물결마다 트랙 하나다. 시작 시각은 런 시간(RunTicks)으로 기다리므로 핫 리로드로 다시 띄워도 시간표가 맞는다
+
+const int SOFT_CAP = 250;  // 이보다 많으면 상시 물결을 쉰다
+
+script Director
+{
+    initial state Run
+    {
+        enter
+        {
+            // 상시 박쥐: 시간이 갈수록 한 번에 더 많이
+            track
+            {
+                while (true)
+                {
+                    if (EnemyCount < SOFT_CAP)
+                    {
+                        SpawnRing(EnemyKind.Bat, 3 + RunTicks / 20s);
+                    }
+                    wait 1s;
+                }
+            }
+            // 좀비 물결
+            track
+            {
+                wait until RunTicks >= 30s;
+                while (true)
+                {
+                    if (EnemyCount < SOFT_CAP)
+                    {
+                        SpawnRing(EnemyKind.Zombie, 2 + RunTicks / 60s);
+                    }
+                    wait 3s;
+                }
+            }
+            // 박쥐 떼가 주기적으로 한꺼번에 둘러싼다. 상한을 보지 않는다
+            track
+            {
+                wait until RunTicks >= 60s;
+                while (true)
+                {
+                    SpawnRing(EnemyKind.Bat, 30);
+                    wait 20s;
+                }
+            }
+            // 덩치 물결
+            track
+            {
+                wait until RunTicks >= 120s;
+                while (true)
+                {
+                    SpawnRing(EnemyKind.Brute, 1 + RunTicks / 120s);
+                    wait 10s;
+                }
+            }
+        }
+    }
+}
