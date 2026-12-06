@@ -66,8 +66,11 @@ void World::Reset() {
     for (std::string& slot : relicSlots_) {
         slot.clear();
     }
-    relicInstances_.fill(-1);
-    skillInstance_ = -1;
+    // 아래 ResetScheduler 가 스크립트 인스턴스를 모두 끊으므로 지우지 않고 칸만 비운다
+    for (framework::ScriptSlot& relic : relicScripts_) {
+        relic.Forget();
+    }
+    skillScript_.Forget();
     lastAttackHitbox_ = {};
     heartPickups_.clear();
     goldPickups_.clear();
@@ -106,7 +109,7 @@ void World::Reset() {
 
     std::string err;
     runtime_.ResetScheduler(&err);
-    gameModeInstance_ = -1;
+    gameMode_.Forget();
     EquipWeapon(data_.combat.defaultWeapon);
     PopulateStartWeapons();  // 장착한 기본 무기를 빼고 놓아야 하므로 EquipWeapon 뒤에 둔다
     PopulateUnlockAltars();
@@ -156,15 +159,9 @@ void World::EnterCurrentRoom() {
     }
 
     if (room.type == RoomType::Combat && !room.cleared && HasScript("CombatRoom")) {
-        loom::SpawnResult spawned = sched->SpawnScript("CombatRoom", {});
-        if (spawned.Ok()) {
-            roomControllerInstance_ = spawned.instance;
-        }
+        roomController_.Spawn(*sched, "CombatRoom");
     } else if (room.type == RoomType::Boss && !room.cleared && HasScript("BossRoom")) {
-        loom::SpawnResult spawned = sched->SpawnScript("BossRoom", {});
-        if (spawned.Ok()) {
-            roomControllerInstance_ = spawned.instance;
-        }
+        roomController_.Spawn(*sched, "BossRoom");
     } else if (room.type == RoomType::Shop) {
         RestockOwnedRelics();
         SpawnRoomNpcs();
@@ -177,18 +174,10 @@ void World::ClearEnemies() {
     enemies_.DespawnAll(sched);
     spikeTraps_.DespawnAll(sched);
     npcs_.DespawnAll(sched);
-    if (sched && altarInstance_ >= 0 && sched->IsAlive(altarInstance_)) {
-        sched->Despawn(altarInstance_);
-    }
-    altarInstance_ = -1;
-    if (sched && roomControllerInstance_ >= 0 && sched->IsAlive(roomControllerInstance_)) {
-        sched->Despawn(roomControllerInstance_);
-    }
-    roomControllerInstance_ = -1;
-    if (sched && skillInstance_ >= 0 && sched->IsAlive(skillInstance_)) {
-        sched->Despawn(skillInstance_);
-    }
-    skillInstance_ = -1;
+    // 지우는 순서가 exit 순서다
+    altarScript_.Despawn(sched);
+    roomController_.Despawn(sched);
+    skillScript_.Despawn(sched);
     projectiles_.clear();
     hitstopTicks_ = 0;
 }
@@ -330,10 +319,7 @@ void World::SetDoorsLocked(bool locked) {
 // 방을 즉시 클리어한다. 방 컨트롤러 스크립트를 먼저 없애 컨트롤러가 전멸을 보고 보상을 한 번 더 만들거나
 // 막 들어온 방에 적을 스폰하지 않게 한다
 void World::ForceClearRoom() {
-    if (auto* sched = runtime_.Scheduler(); sched && roomControllerInstance_ >= 0 && sched->IsAlive(roomControllerInstance_)) {
-        sched->Despawn(roomControllerInstance_);
-    }
-    roomControllerInstance_ = -1;
+    roomController_.Despawn(runtime_.Scheduler());
     KillAllEnemies();
     if (DungeonRoom* room = CurrentRoomOrNull()) {
         const bool wasCleared = room->cleared;

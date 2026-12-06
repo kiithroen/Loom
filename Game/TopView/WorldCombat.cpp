@@ -45,7 +45,7 @@ void World::PerformPlayerAttack() {
                    kAttackLungeTicks, kAttackLungeSpeed);
 
     NotifyGameMode("PlayerAttack");
-    if (gameModeInstance_ < 0 && (counter || (player_.hp >= player_.maxHp && player_.maxHp > 0))) {
+    if (!gameMode_.Holds() && (counter || (player_.hp >= player_.maxHp && player_.maxHp > 0))) {
         FirePlayerSwordBeam(counter);
     }
 }
@@ -498,7 +498,7 @@ void World::OnParrySuccess() {
         FxParry(player_.x + static_cast<float>(fx) * reach, player_.y + static_cast<float>(fy) * reach);
     }
     NotifyGameMode("Parry");
-    if (gameModeInstance_ < 0) {
+    if (!gameMode_.Holds()) {
         RestoreGuardStamina(1);
         player_.parryCounterTicks = data_.combat.parryCounterTicks;
     }

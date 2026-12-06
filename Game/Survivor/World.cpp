@@ -69,7 +69,7 @@ void World::ForgetInstances() {
     // 오브젝트는 두고 옛 스케줄러의 번호 대응만 버린다
     RebuildEntityTables(false);
     for (Skill& skill : skills_) {
-        skill.instance = -1;
+        skill.script.Forget();
     }
     runInstances_.clear();
     std::erase_if(hitboxes_, [](const Hitbox& h) { return h.owner >= 0; });
@@ -80,10 +80,8 @@ void World::ForgetInstances() {
 
 void World::Reset() {
     if (loom::Scheduler* sched = runtime_.Scheduler()) {
-        for (const Skill& skill : skills_) {
-            if (skill.instance >= 0) {
-                sched->Despawn(skill.instance);
-            }
+        for (Skill& skill : skills_) {
+            skill.script.Despawn(sched);
         }
         for (int instance : runInstances_) {
             sched->Despawn(instance);
@@ -184,20 +182,16 @@ void World::SpawnRunScripts() {
 }
 
 void World::SpawnSkillScript(Skill& skill) {
-    loom::Scheduler* sched = runtime_.Scheduler();
-    skill.instance = sched ? sched->SpawnScript(skill.name) : -1;
-}
-
-void World::Send(int instance, std::string_view event, std::span<const loom::Value> args) {
-    loom::Scheduler* sched = runtime_.Scheduler();
-    if (sched && instance >= 0 && sched->IsAlive(instance)) {
-        sched->SendEvent(instance, event, args);
+    if (loom::Scheduler* sched = runtime_.Scheduler()) {
+        skill.script.Spawn(*sched, skill.name);
+    } else {
+        skill.script.Forget();
     }
 }
 
 void World::SendToSkills(std::string_view event, std::span<const loom::Value> args) {
     for (const Skill& skill : skills_) {
-        Send(skill.instance, event, args);
+        skill.script.Send(runtime_.Scheduler(), event, args);
     }
 }
 
@@ -206,7 +200,7 @@ bool World::GrantSkill(std::string_view name) {
         if (skill.name == name) {
             skill.level++;
             const loom::Value level = loom::Value::Int(skill.level);
-            Send(skill.instance, "Upgraded", {&level, 1});
+            skill.script.Send(runtime_.Scheduler(), "Upgraded", {&level, 1});
             return true;
         }
     }
@@ -214,7 +208,7 @@ bool World::GrantSkill(std::string_view name) {
     if (!module || module->FindScript(name) < 0) {
         return false;
     }
-    skills_.push_back({std::string(name), 1, -1});
+    skills_.push_back({std::string(name), 1, {}});
     SpawnSkillScript(skills_.back());
     return true;
 }
@@ -229,9 +223,7 @@ bool World::EvolveSkill(std::string_view from, std::string_view to) {
             continue;
         }
         // 옛 인스턴스의 히트박스·보정치 기여는 틱 끝 정리가 주인 핸들로 걷어 낸다
-        if (loom::Scheduler* sched = runtime_.Scheduler(); sched && skill.instance >= 0) {
-            sched->Despawn(skill.instance);
-        }
+        skill.script.Despawn(runtime_.Scheduler());
         skill.name = std::string(to);
         SpawnSkillScript(skill);
         return true;

@@ -61,7 +61,7 @@ void World::RegisterHost() {
     // 부른 스킬 인스턴스의 레벨. 스킬이 아니면 0
     host.Property("Level", [this](loom::HostSelf self) -> int64_t {
         for (const Skill& skill : skills_) {
-            if (skill.instance == self.id) {
+            if (skill.script.Instance() == self.id) {
                 return skill.level;
             }
         }

@@ -34,14 +34,8 @@ const Pedestal* NearestPedestal(const std::vector<Pedestal>& list, int roomIndex
 
 // 장착한 유물 스크립트 인스턴스 전체에 같은 이벤트를 슬롯 순서대로 보낸다
 void World::NotifyRelics(std::string_view eventName, std::span<const loom::Value> args) {
-    auto* sched = runtime_.Scheduler();
-    if (!sched) {
-        return;
-    }
-    for (int inst : relicInstances_) {
-        if (inst >= 0 && sched->IsAlive(inst)) {
-            sched->SendEvent(sched->HandleOf(inst), eventName, args);
-        }
+    for (const framework::ScriptSlot& relic : relicScripts_) {
+        relic.Send(runtime_.Scheduler(), eventName, args);
     }
 }
 
@@ -149,17 +143,11 @@ void World::SpawnRelicScript(size_t slot) {
     if (!sched || slot >= kMaxRelicSlots) {
         return;
     }
-    int& inst = relicInstances_[slot];
-    if (inst >= 0 && sched->IsAlive(inst)) {
-        sched->Despawn(inst);
-    }
-    inst = -1;
+    framework::ScriptSlot& relic = relicScripts_[slot];
+    relic.Despawn(sched);
     const RelicDef* def = relicSlots_[slot].empty() ? nullptr : data_.FindRelic(relicSlots_[slot]);
     if (def && !def->script.empty() && HasScript(def->script)) {
-        loom::SpawnResult spawned = sched->SpawnScript(def->script, {});
-        if (spawned.Ok()) {
-            inst = spawned.instance;
-        }
+        relic.Spawn(*sched, def->script);
     }
 }
 
@@ -584,10 +572,7 @@ CurseResult World::AcceptCurse(CurseChoice choice) {
 
 bool World::TryCurseNearbyAltar() {
     auto* sched = runtime_.Scheduler();
-    if (!sched || !NearCurseAltar() || dialogue_.active || altarInstance_ < 0 || !sched->IsAlive(altarInstance_)) {
-        return false;
-    }
-    if (sched->SendEvent(sched->HandleOf(altarInstance_), "Offer", {}).status != loom::SendStatus::Queued) {
+    if (!sched || !NearCurseAltar() || dialogue_.active || !altarScript_.Send(sched, "Offer")) {
         return false;
     }
     player_.attack.cooldownTicks = 12;
@@ -692,11 +677,11 @@ UnlockResult World::UnlockAtAltar(const UnlockAltar& altar) {
 bool World::TryUnlockNearbyAltar() {
     auto* sched = runtime_.Scheduler();
     const UnlockAltar* altar = NearbyUnlockAltar();
-    if (!sched || !altar || dialogue_.active || altarInstance_ < 0 || !sched->IsAlive(altarInstance_)) {
+    if (!sched || !altar || dialogue_.active) {
         return false;
     }
     const loom::Value index = loom::Value::Int(static_cast<int64_t>(altar - unlockAltars_.data()));
-    if (sched->SendEvent(sched->HandleOf(altarInstance_), "Offer", std::span(&index, 1)).status != loom::SendStatus::Queued) {
+    if (!altarScript_.Send(sched, "Offer", std::span(&index, 1))) {
         return false;
     }
     player_.attack.cooldownTicks = 12;
@@ -705,7 +690,7 @@ bool World::TryUnlockNearbyAltar() {
 
 void World::SpawnAltarScript() {
     auto* sched = runtime_.Scheduler();
-    if (!sched || (altarInstance_ >= 0 && sched->IsAlive(altarInstance_))) {
+    if (!sched || altarScript_.IsAlive(sched)) {
         return;
     }
     const bool curseHere = curseAltar_.roomIndex >= 0 && curseAltar_.roomIndex == currentRoomIndex_;
@@ -713,8 +698,7 @@ void World::SpawnAltarScript() {
     if (!script || !HasScript(script)) {
         return;
     }
-    loom::SpawnResult spawned = sched->SpawnScript(script, {});
-    altarInstance_ = spawned.Ok() ? spawned.instance : -1;
+    altarScript_.Spawn(*sched, script);
 }
 
 void World::SpawnRelicChoice(int count) {

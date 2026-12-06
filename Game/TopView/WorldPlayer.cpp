@@ -312,13 +312,8 @@ void World::CastEquippedSkill() {
     if (!sdef || !HasScript(sdef->script) || !sched) {
         return;
     }
-    if (skillInstance_ >= 0 && sched->IsAlive(skillInstance_)) {
-        sched->Despawn(skillInstance_);
-    }
-    loom::SpawnResult spawned = sched->SpawnScript(sdef->script, {});
-    if (spawned.Ok()) {
-        skillInstance_ = spawned.instance;
-    }
+    // 앞 스킬이 아직 돌고 있으면 끊고 새로 띄운다
+    skillScript_.Spawn(*sched, sdef->script);
     const float skillScale = std::max(0.3f, 1.0f + player_.mods.skillCooldownScale);
     player_.skillCooldownTicks =
         std::max(1, static_cast<int>(std::lround(static_cast<float>(sdef->cooldownTicks) * skillScale)));

@@ -10,6 +10,7 @@
 #include <vector>
 
 #include "Framework/ObjectTable.h"
+#include "Framework/ScriptSlot.h"
 #include "Framework/WorldSpace.h"
 #include "Loom/RuntimeTools.h"
 #include "Loom/ScriptRuntime.h"
@@ -158,7 +159,7 @@ inline constexpr int kStatCount = static_cast<int>(Stat::Count);
 struct Skill {
     std::string name;
     int level = 0;
-    int instance = -1;
+    framework::ScriptSlot script;
 };
 
 // 레벨업 선택 화면. 떠 있는 동안 월드와 스크립트가 멈춘다
@@ -317,7 +318,6 @@ private:
     void CountSquadMembers();
     void SpawnRunScripts();
     void SpawnSkillScript(Skill& skill);
-    void Send(int instance, std::string_view event, std::span<const loom::Value> args = {});
     void SendToSkills(std::string_view event, std::span<const loom::Value> args = {});
 
     void StepChoice(const Input& input);

@@ -805,7 +805,7 @@ bool RunReloadKeepsProgressTest(std::string& reason) {
     }
     for (size_t i = 0; i < before.size(); ++i) {
         if (world.Skills()[i].name != before[i].name || world.Skills()[i].level != before[i].level ||
-            world.Skills()[i].instance < 0) {
+            !world.Skills()[i].script.IsAlive(world.ScriptScheduler())) {
             reason = "핫 리로드 뒤 스킬 " + before[i].name + " 의 레벨이 바뀌었거나 인스턴스가 없다";
             return false;
         }
@@ -1363,7 +1363,7 @@ bool RunEvolutionTest(std::string& reason) {
         return false;
     }
     for (const survivor::Skill& skill : world.Skills()) {
-        if (skill.name == "HolyBolt" && (skill.instance < 0 || !world.ScriptScheduler()->IsAlive(skill.instance))) {
+        if (skill.name == "HolyBolt" && !skill.script.IsAlive(world.ScriptScheduler())) {
             reason = "HolyBolt 스크립트가 돌지 않는다";
             return false;
         }

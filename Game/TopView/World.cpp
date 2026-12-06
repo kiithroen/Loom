@@ -87,30 +87,19 @@ void World::SpawnGameMode() {
     if (!sched || gameModeScript_.empty() || !HasScript(gameModeScript_)) {
         return;
     }
-    if (gameModeInstance_ >= 0 && sched->IsAlive(gameModeInstance_)) {
+    if (gameMode_.IsAlive(sched)) {
         return;
     }
-    loom::SpawnResult spawned = sched->SpawnScript(gameModeScript_, {});
-    if (spawned.Ok()) {
-        gameModeInstance_ = spawned.instance;
-    }
+    gameMode_.Spawn(*sched, gameModeScript_);
 }
 
 // 게임 모드 스크립트 인스턴스가 살아 있을 때만 이벤트를 보낸다
 void World::NotifyGameMode(std::string_view eventName, std::span<const loom::Value> args) {
-    auto* sched = runtime_.Scheduler();
-    if (!sched || gameModeInstance_ < 0 || !sched->IsAlive(gameModeInstance_)) {
-        return;
-    }
-    sched->SendEvent(sched->HandleOf(gameModeInstance_), eventName, args);
+    gameMode_.Send(runtime_.Scheduler(), eventName, args);
 }
 
 bool World::SetGameModeField(std::string_view name, loom::Value value) {
-    auto* sched = runtime_.Scheduler();
-    if (!sched || gameModeInstance_ < 0 || !sched->IsAlive(gameModeInstance_)) {
-        return false;
-    }
-    return sched->SetField(gameModeInstance_, name, value);
+    return gameMode_.SetField(runtime_.Scheduler(), name, value);
 }
 
 // 핫 리로드. 새 모듈 로드가 실패하면 돌던 상태를 그대로 두고, 성공하면 던전·플레이어 상태는 유지한 채
@@ -125,13 +114,15 @@ bool World::ReloadScripts(const std::filesystem::path& dir, std::string& error, 
     spikeTraps_.Clear();
     npcs_.Clear();
     CloseDialogue();
-    roomControllerInstance_ = -1;
-    altarInstance_ = -1;
+    roomController_.Forget();
+    altarScript_.Forget();
+    skillScript_.Forget();
     ClearEnemies();
-    gameModeInstance_ = -1;
+    gameMode_.Forget();
     player_.instance = -1;
-    relicInstances_.fill(-1);
-    skillInstance_ = -1;
+    for (framework::ScriptSlot& relic : relicScripts_) {
+        relic.Forget();
+    }
     lastAttackHitbox_ = {};
     RespawnRelicScripts();
     SpawnPlayerScript();

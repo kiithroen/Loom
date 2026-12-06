@@ -1,4 +1,5 @@
 // 2계층 프레임워크 헤드리스 테스트. framework::ObjectTable 의 수명·조회·순회를 게임과 무관한 작은 오브젝트로 확인하고,
+// framework::ScriptSlot 이 끝난 인스턴스의 번호를 다시 받은 인스턴스를 건드리지 않는지,
 // framework::Profiler 의 구역 트리·호출 수·자기 시간·기다리는 구역·카운터·켜고 끄기 규칙(시간 값 자체는 보지 않는다)과
 // framework::AppendSilhouette 의 실루엣 사본 규칙, framework::FitToWidth 의 글줄 줄이기 규칙, framework::HotReload 의 다시 읽기 판단,
 // 월드 좌표 규약 도우미(Framework/WorldSpace.h)의 반올림·칸 번호·틱 변환을 확인한다
@@ -15,6 +16,7 @@
 
 #include "Framework/HotReload.h"
 #include "Framework/ObjectTable.h"
+#include "Framework/ScriptSlot.h"
 #include "Framework/Profiler.h"
 #include "Framework/Silhouette.h"
 #include "Framework/TextFit.h"
@@ -297,6 +299,86 @@ script S {
     table.Despawn(runtime.Scheduler(), static_cast<size_t>(idx));
     if (!foundInExit) {
         reason = "exit 내 재진입 Despawn 시 자기 조회 실패";
+        return false;
+    }
+    return true;
+}
+
+// ---- 스크립트 칸 ----
+
+// ScriptSlot 은 세대 핸들로 살아 있는지를 본다. 칸이 든 인스턴스가 칸 밖에서 끝나고 그 번호를 다른 인스턴스가 다시 받아도
+// 칸은 그 인스턴스에 이벤트를 보내거나 그것을 지우지 않는다
+bool RunScriptSlotTest(std::string& reason) {
+    loom::ScriptRuntime runtime;
+    std::vector<std::string> log;
+    runtime.Host().Bind("Note", [&log](std::string_view text) { log.emplace_back(text); });
+    const char* src = R"(
+script Skill {
+    initial state Run {
+        on Hit() { Note("skill"); }
+    }
+}
+script Other {
+    initial state Run {
+        on Hit() { Note("other"); }
+    }
+}
+)";
+    std::string err;
+    if (!runtime.LoadSource(src, err, 60)) {
+        reason = "스크립트 칸 테스트 컴파일 실패: " + err;
+        return false;
+    }
+    loom::Scheduler* sched = runtime.Scheduler();
+    framework::ScriptSlot slot;
+    if (!slot.Spawn(*sched, "Skill") || !slot.IsAlive(sched)) {
+        reason = "칸에 스크립트를 띄우지 못했다";
+        return false;
+    }
+    runtime.Tick();
+    if (!slot.Send(sched, "Hit")) {
+        reason = "살아 있는 칸에 이벤트를 보내지 못했다";
+        return false;
+    }
+    runtime.Tick();
+
+    // 칸 밖에서 끝난 번호를 Other 가 다시 받는다
+    const int old = slot.Instance();
+    sched->Despawn(old);
+    runtime.Tick();
+    const int other = sched->SpawnScript("Other");
+    if (other != old) {
+        reason = "끝난 번호를 다시 쓰지 않아 이 검사가 성립하지 않는다";
+        return false;
+    }
+    runtime.Tick();
+    if (!slot.Holds() || slot.IsAlive(sched) || slot.Send(sched, "Hit")) {
+        reason = "끝난 칸이 번호를 다시 받은 인스턴스를 살아 있는 칸으로 봤다";
+        return false;
+    }
+    slot.Despawn(sched);
+    runtime.Tick();
+    if (slot.Holds() || !sched->IsAlive(other)) {
+        reason = "칸의 Despawn 이 번호를 다시 받은 인스턴스를 지웠다";
+        return false;
+    }
+
+    // 다시 띄우면 앞 인스턴스를 지운다. Forget 은 지우지 않고 칸만 비운다
+    slot.Spawn(*sched, "Skill");
+    const loom::ObjectHandle first = sched->HandleOf(slot.Instance());
+    slot.Spawn(*sched, "Skill");
+    const loom::ObjectHandle second = sched->HandleOf(slot.Instance());
+    if (sched->IsAlive(first) || !sched->IsAlive(second)) {
+        reason = "다시 띄울 때 앞 인스턴스를 지우지 않았다";
+        return false;
+    }
+    slot.Forget();
+    if (slot.Holds() || !sched->IsAlive(second)) {
+        reason = "Forget 이 인스턴스를 지웠거나 칸을 비우지 않았다";
+        return false;
+    }
+    if (log != std::vector<std::string>{"skill"}) {
+        reason = "이벤트가 엉뚱한 인스턴스에 갔다";
         return false;
     }
     return true;
@@ -751,6 +833,7 @@ void RunFrameworkTests(int& passed, int& failed) {
     RunTest("Framework/object_table_reload_clear", RunObjectTableReloadClearTest, passed, failed);
     RunTest("Framework/object_table_bind_helpers", RunObjectTableBindHelpersTest, passed, failed);
     RunTest("Framework/object_table_reentry", RunObjectTableReentryTest, passed, failed);
+    RunTest("Framework/script_slot", RunScriptSlotTest, passed, failed);
     RunTest("Framework/profiler_toggle", RunProfilerToggleTest, passed, failed);
     RunTest("Framework/profiler_tree", RunProfilerTreeTest, passed, failed);
     RunTest("Framework/profiler_unbalanced", RunProfilerUnbalancedTest, passed, failed);

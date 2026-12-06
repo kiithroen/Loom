@@ -12,6 +12,7 @@
 
 #include "Dungeon.h"
 #include "Framework/ObjectTable.h"
+#include "Framework/ScriptSlot.h"
 #include "Loom/ScriptRuntime.h"
 #include "GameData.h"
 #include "MetaProgress.h"
@@ -952,15 +953,10 @@ private:
     std::shared_ptr<loom::StandardRandom> random_;
     GameData data_ = GameData::BuiltinDefaults();
     std::string gameModeScript_ = "StandardMode";
-    int gameModeInstance_ = -1;
-    // 슬롯마다 그 유물 스크립트 인스턴스 번호. 스크립트가 없으면 -1
-    std::array<int, kMaxRelicSlots> relicInstances_ = MakeEmptyRelicInstances();
-    static constexpr std::array<int, kMaxRelicSlots> MakeEmptyRelicInstances() {
-        std::array<int, kMaxRelicSlots> out{};
-        out.fill(-1);
-        return out;
-    }
-    int skillInstance_ = -1;
+    framework::ScriptSlot gameMode_;
+    // 유물 슬롯마다 그 유물 스크립트. 스크립트가 없는 유물이면 비어 있다
+    std::array<framework::ScriptSlot, kMaxRelicSlots> relicScripts_{};
+    framework::ScriptSlot skillScript_;
     Input currentInput_{};
     AttackHitbox lastAttackHitbox_{};
     RoomTemplateSet roomTemplates_;
@@ -984,7 +980,7 @@ private:
     std::vector<UnlockAltar> unlockAltars_;
     MetaProgress meta_;
     bool metaChanged_ = false;
-    int altarInstance_ = -1;    // 지금 방의 제단 스크립트(Altar 또는 CurseAltar)
+    framework::ScriptSlot altarScript_;  // 지금 방의 제단 스크립트(Altar 또는 CurseAltar)
     CurseAltar curseAltar_;
     int runRoomsCleared_ = 0;   // 이번 런에서 클리어한 전투 방 수
     int runBossesKilled_ = 0;
@@ -1005,7 +1001,7 @@ private:
     Player player_;
     framework::ObjectTable<Enemy> enemies_;  // 방 단위. 죽은 적은 시체로 남고 방을 나갈 때 비운다
     framework::ObjectTable<SpikeTrap> spikeTraps_;
-    int roomControllerInstance_ = -1;
+    framework::ScriptSlot roomController_;
     std::vector<Projectile> projectiles_;
     int hitstopTicks_ = 0;
     ScreenShake shake_{};

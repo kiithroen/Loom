@@ -226,7 +226,7 @@ void World::RegisterPlayerActionHost() {
             player_.parryCounterTicks = 0;
         }
         NotifyGameMode("PlayerAttack");
-        if (gameModeInstance_ < 0 && (counter || (player_.hp >= player_.maxHp && player_.maxHp > 0))) {
+        if (!gameMode_.Holds() && (counter || (player_.hp >= player_.maxHp && player_.maxHp > 0))) {
             FirePlayerSwordBeam(counter);
         }
     });
