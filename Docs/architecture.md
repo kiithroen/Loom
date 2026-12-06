@@ -47,6 +47,15 @@ flowchart TD
 
 이 분리를 유지하면 게임 로직과 스크립트 연동을 raylib 창 없이 틱 단위로 헤드리스 테스트할 수 있다.
 
+## 스레드
+
+게임 코드는 메인 스레드 하나에서 돈다. 프레임 루프(`framework::RunApp`)가 입력 → 고정 틱(월드 시뮬레이션과 스크립트 VM) → 그리기 → 화면 출력을 차례로 하고, 스크립트의 동시성은 틱 안에서 정해진 순서로 번갈아 도는 코루틴(트랙)이다. 그래서 실행 순서가 결정적이고, 웹은 스레드에 필요한 SharedArrayBuffer(COOP·COEP 헤더) 없이 배포한다.
+
+- 게임 코드 밖의 스레드는 데스크톱·안드로이드의 raylib 오디오(miniaudio) 장치 스레드다. 게임은 메인 스레드에서 `UpdateAudioStream` 으로 BGM 을 채우고, 스레드 사이 동기화는 raylib 이 한다
+- 안드로이드는 `native_app_glue` 가 게임 루프를 자바 UI 스레드와 다른 네이티브 스레드에서 돌린다. 수명주기 콜백도 그 스레드의 이벤트 폴링 안에서 불린다
+- 웹은 pthread 없이 빌드해 브라우저 메인 스레드에서 돈다. 저장(IndexedDB)은 스레드가 아니라 비동기 콜백이다
+- 스레드를 새로 쓰지 않는다. 결정성과 무관한 일(에셋 로드·저장)을 나눠야 할 때도 상태를 공유하지 않고 메시지로만 주고받는다
+
 ## 저장소 전략
 
 첫 번째 게임 출시까지는 단일 저장소 안에서 CMake 타깃(`loom_core`, `loom_runtime`, `game_framework`, `topview_sim`·`loom_topview`, `sideview_sim`·`loom_sideview`, `survivor_sim`·`loom_survivor`)으로 계층을 분리해 개발 속도를 우선한다. 두 번째 게임을 시작하는 시점에 프레임워크와 엔진을 별도 저장소로 분리한다.
