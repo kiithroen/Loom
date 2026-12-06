@@ -56,6 +56,7 @@ script Lich
                     _hold = true;
                     SetMove(vec2(0.0, 0.0));
                     Telegraph(WARN);
+                    defer Telegraph(0);
                     wait WARN;
                     for (int i = 0; i < RING_SHOTS; i++)
                     {

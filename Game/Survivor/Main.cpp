@@ -113,9 +113,11 @@ int main(int argc, char** argv) {
         in.downPressed = input.moveY > kStickThreshold && prevMoveY <= kStickThreshold;
         in.confirmPressed = input.IsPressed(framework::Button::Action);
         prevMoveY = input.moveY;
+#if !defined(NDEBUG)
         if (framework::Profiler::Instance().Enabled() && input.IsPressed(framework::Button::Skill)) {
             survivor::SpawnStressRing(world, kStressSpawn);
         }
+#endif
         world.Step(in);
         SetProfilerCounters(world);
     };

@@ -68,6 +68,7 @@ struct Enemy {
     int xp = 0;
     int flashTicks = 0;  // 맞고 번쩍이는 남은 틱(그리기용)
     int shotCooldown = 0;  // 종류 표 원거리 공격(ranged)까지 남은 틱. 스크립트 없는 적만 쓴다
+    int attackPoseTicks = 0;
     Brain brain = Brain::Swarm;
     SquadSlot squad;
     ScriptedMove scripted;
@@ -384,6 +385,7 @@ private:
     int nextHitboxId_ = 1;
     int nextSquadId_ = 1;
     bool godMode_ = false;
+    bool bossSpawned_ = false;
     int64_t lastScriptTickNs_ = 0;
     int kills_ = 0;
     int64_t runTicks_ = 0;

@@ -89,8 +89,11 @@ script Director
             track
             {
                 wait until RunTicks >= BOSS_TIME;
-                SpawnScriptedEnemy("Lich", EnemyKind.Lich, RandomRingPos());
-                Announce("The Lich has come", BANNER);
+                if (!BossSpawned)
+                {
+                    SpawnScriptedEnemy("Lich", EnemyKind.Lich, RandomRingPos());
+                    Announce("The Lich has come", BANNER);
+                }
             }
             // 클리어 시각까지 버티면 런을 끝낸다. 보스를 쓰러뜨렸는지는 보지 않는다
             track

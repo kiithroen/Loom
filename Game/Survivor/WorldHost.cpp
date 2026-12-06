@@ -42,6 +42,7 @@ void World::RegisterHost() {
     host.Property("PlayerPos", [this]() { return loom::Vec2{player_.x, player_.y}; });
     host.Property("PlayerAim", [this]() { return loom::Vec2{player_.aimX, player_.aimY}; });
     host.Property("RunTicks", [this]() -> int64_t { return runTicks_; });
+    host.Property("BossSpawned", [this]() -> bool { return bossSpawned_; });
     host.Property("EnemyCount", [this]() -> int64_t { return EnemyCount(); });
     host.Bind("HasEnemyWithin", [this](double range) { return NearestEnemy(static_cast<float>(range)) != nullptr; });
     // 범위 안에 적이 없으면 플레이어 위치를 돌려준다
@@ -68,7 +69,7 @@ void World::RegisterHost() {
         return 0;
     });
     host.Bind("HealPlayer", [this](int64_t amount) {
-        if (player_.dead) {
+        if (RunOver()) {
             return;
         }
         player_.hp = std::min(MaxHp(), player_.hp + static_cast<int>(std::max<int64_t>(amount, 0)));

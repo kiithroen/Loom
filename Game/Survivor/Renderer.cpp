@@ -238,10 +238,8 @@ void DrawEnemies(const World& world, const SpriteSheet& art, const FieldView& ca
         const EnemyKindInfo& info = kEnemyKinds[static_cast<size_t>(e.kind)];
         const bool warning = e.scripted.warnTicks > 0;
         const bool raging = kindArt.rage != nullptr && e.hp * 2 < info.hp;
-        // 쿨타임은 쏜 틱에 cooldown 으로 돌아가므로, 거기서 덜 줄었으면 막 쏜 참이다
         const bool scriptless = e.brain != Brain::Scripted;
-        const bool threw = scriptless && kindArt.attack != nullptr && info.ranged.range > 0.0f &&
-                           e.shotCooldown > info.ranged.cooldown - kThrowPoseTicks;
+        const bool threw = scriptless && kindArt.attack != nullptr && info.ranged.range > 0.0f && e.attackPoseTicks > 0;
         // 멈춰 서는 거리 안의 군체 원거리 적은 걷지 않으므로 첫 프레임에 둔다
         const bool holding = e.brain == Brain::Swarm && info.ranged.holdDistance > 0.0f &&
                              std::hypot(p.x - e.x, p.y - e.y) <= info.ranged.holdDistance + 1.0f;
@@ -544,11 +542,10 @@ void RenderWorld(const World& world, const SpriteSheet& art, const RenderOverlay
     DrawHud(world);
     DrawBanner(world);
 
-    if (world.CurrentChoice().open) {
-        DrawChoicePanel(world);
-    }
     if (world.RunOver()) {
         DrawResult(world);
+    } else if (world.CurrentChoice().open) {
+        DrawChoicePanel(world);
     }
     if (overlay.paused) {
         DrawTextCentered("PAUSED", kVirtualWidth / 2, kVirtualHeight / 2 - 5, WHITE);

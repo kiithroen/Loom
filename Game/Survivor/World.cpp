@@ -94,6 +94,8 @@ void World::Reset() {
     skills_.clear();
     stats_.clear();
     notifiedStats_ = {};
+    forceNotifyStats_ = false;
+    bossSpawned_ = false;
     runInstances_.clear();
     runtime_.ClearRuntimeErrors();
     hitboxes_.clear();
@@ -261,6 +263,10 @@ void World::Step(const Input& input) {
         lastScriptTickNs_ =
             std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now() - scriptStart).count();
     }
+    if (RunOver()) {
+        CloseChoice();
+        return;
+    }
     {
         LOOM_PROFILE_SCOPE("MoveEnemies");
         MoveEnemies();
@@ -337,7 +343,7 @@ void World::TeleportPlayer(float x, float y) {
 }
 
 void World::DamagePlayer(int amount) {
-    if (player_.dead || amount <= 0 || godMode_) {
+    if (RunOver() || amount <= 0 || godMode_) {
         return;
     }
     player_.hp -= amount;
@@ -460,7 +466,11 @@ int World::SpawnScriptedEnemy(std::string_view script, int kind, float x, float 
     Enemy e = MakeEnemy(kind, x, y);
     e.brain = Brain::Scripted;
     e.scripted.script = InternScript(script);
-    return enemies_.Spawn(*sched, script, {}, std::move(e));
+    const int idx = enemies_.Spawn(*sched, script, {}, std::move(e));
+    if (idx >= 0 && kEnemyKinds[static_cast<size_t>(kind)].boss) {
+        bossSpawned_ = true;
+    }
+    return idx;
 }
 
 int World::SquadIndex(int id) const {
@@ -662,6 +672,9 @@ void World::EnemyShots() {
         if (e.brain == Brain::Scripted || r.range <= 0.0f) {
             continue;
         }
+        if (e.attackPoseTicks > 0) {
+            --e.attackPoseTicks;
+        }
         if (e.shotCooldown > 0) {
             --e.shotCooldown;
         }
@@ -677,6 +690,7 @@ void World::EnemyShots() {
         SpawnShot(e.x, e.y, dx / dist * r.shotSpeed, dy / dist * r.shotSpeed, r.shotRadius, r.shotDamage, r.shotTicks,
                   -1, {}, r.shotLook);
         e.shotCooldown = r.cooldown;
+        e.attackPoseTicks = 10;
     }
 }
 

@@ -636,6 +636,16 @@
       "formatParam": -1
     },
     {
+      "name": "BossSpawned",
+      "params": [],
+      "variadic": false,
+      "returns": "bool",
+      "waits": false,
+      "property": true,
+      "objectMember": false,
+      "formatParam": -1
+    },
+    {
       "name": "EnemyCount",
       "params": [],
       "variadic": false,
