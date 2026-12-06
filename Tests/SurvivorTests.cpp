@@ -568,7 +568,7 @@ script Progression
     const int enemy = world.Enemies()[world.SpawnEnemy(kBat, 100.0f, 0.0f)].id;
     world.AddXp(world.XpToNext());
     world.Step({});
-    const survivor::Choice& choice = world.CurrentChoice();
+    const framework::ChoicePrompt& choice = world.CurrentChoice();
     if (!choice.open || choice.options.size() != 3 || choice.cursor != 0) {
         reason = "선택 화면이 첫 선택지에 커서를 두고 뜨지 않았다";
         return false;

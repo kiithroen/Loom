@@ -290,48 +290,24 @@ void World::Step(const Input& input) {
 
 // ---- 레벨업 선택 화면 ----
 
-namespace {
-
-// options 에서 from 다음(step 방향)의 보이는 선택지. 끝에서 반대쪽 끝으로 돈다. 보이는 것이 없으면 from
-int StepVisible(const std::vector<std::string>& options, int from, int step) {
-    const int n = static_cast<int>(options.size());
-    for (int i = 1; i <= n; ++i) {
-        const int index = ((from + step * i) % n + n) % n;
-        if (!options[static_cast<size_t>(index)].empty()) {
-            return index;
-        }
-    }
-    return from;
-}
-
-}  // namespace
-
 void World::StepChoice(const Input& input) {
     if (input.upPressed) {
-        choice_.cursor = StepVisible(choice_.options, choice_.cursor, -1);
+        choice_.MoveCursor(-1);
     }
     if (input.downPressed) {
-        choice_.cursor = StepVisible(choice_.options, choice_.cursor, 1);
+        choice_.MoveCursor(1);
     }
-    if (input.confirmPressed && !choice_.options[static_cast<size_t>(choice_.cursor)].empty()) {
-        choice_.answered = true;
-        choice_.open = false;
+    if (input.confirmPressed) {
+        choice_.Answer();
     }
 }
 
 uint64_t World::OpenChoice(std::vector<std::string> options) {
-    choice_.serial++;
-    choice_.open = true;
-    choice_.answered = false;
-    choice_.options = std::move(options);
-    choice_.cursor = StepVisible(choice_.options, -1, 1);
-    return choice_.serial;
+    return choice_.Ask(std::move(options));
 }
 
 void World::CloseChoice() {
-    choice_.open = false;
-    choice_.answered = false;
-    choice_.serial++;
+    choice_.Close();
 }
 
 // ---- 플레이어 ----

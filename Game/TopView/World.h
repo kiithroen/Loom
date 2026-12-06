@@ -11,6 +11,7 @@
 #include <vector>
 
 #include "Dungeon.h"
+#include "Framework/ChoicePrompt.h"
 #include "Framework/ObjectTable.h"
 #include "Framework/ScriptSlot.h"
 #include "Loom/ScriptRuntime.h"
@@ -529,7 +530,7 @@ enum class CurseChoice : uint8_t { Relic = 0, Gold = 1 };
 enum class CurseResult : uint8_t { Accepted = 0, TooWeak = 1, Unavailable = 2, CannotCarry = 3 };
 
 // 대화창. WaitSay 가 연 대사나 WaitChoose 가 연 선택지 하나를 보여 주고 플레이어의 답을 받는다.
-// serial 은 질문마다 늘어 대기가 자기 질문의 답만 받게 한다. 답한 질문 뒤에 같은 틱에 새 질문이 오지 않으면 그 틱 끝에 닫힌다
+// 답한 질문 뒤에 같은 틱에 새 질문이 오지 않으면 그 틱 끝에 닫힌다
 struct DialogueState {
     bool active = false;
     bool choosing = false;             // 선택지를 띄웠는지. 바로 앞 대사(text)는 함께 남는다
@@ -537,11 +538,8 @@ struct DialogueState {
     std::string text;
     int textLength = 0;                // 대사의 글자(UTF-8 코드포인트) 수
     int revealed = 0;                  // 지금까지 드러낸 글자 수. 한 틱에 한 글자씩 는다
-    std::vector<std::string> options;  // 빈 문자열은 숨긴 선택지
-    int cursor = 0;                    // 커서가 가리키는 선택지의 인자 자리
     int navPrev = 0;                   // 지난 틱의 위아래 입력(-1, 0, 1). 2 면 아직 모른다(처음 입력은 커서를 옮기지 않는다)
-    uint64_t serial = 0;
-    bool answered = false;
+    framework::ChoicePrompt prompt;    // 지금 질문(대사면 선택지가 비어 있다). serial 은 대사와 선택지가 함께 쓴다
 };
 
 // 연출 전용 픽셀 파티클. 게임 판정에는 쓰지 않는다. life 가 0 이면 빈 칸이다

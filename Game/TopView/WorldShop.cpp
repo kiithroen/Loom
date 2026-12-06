@@ -10,22 +10,6 @@
 namespace game {
 using namespace detail;
 
-namespace {
-
-// 선택지에서 from 다음(step 방향)의 보이는 선택지. 끝에서 반대쪽 끝으로 돈다. 보이는 것이 없으면 from
-int StepVisibleOption(const std::vector<std::string>& options, int from, int step) {
-    const int n = static_cast<int>(options.size());
-    for (int i = 1; i <= n; ++i) {
-        int idx = ((from + step * i) % n + n) % n;
-        if (!options[static_cast<size_t>(idx)].empty()) {
-            return idx;
-        }
-    }
-    return from;
-}
-
-}  // namespace
-
 void World::PopulateShops() {
     shopShelves_.clear();
     if (floor_.shopRoom < 0 || static_cast<size_t>(floor_.shopRoom) >= floor_.rooms.size()) {
@@ -276,30 +260,25 @@ uint64_t World::OpenDialogueLine(std::string speaker, std::string text) {
     dialogue_.text = std::move(text);
     dialogue_.textLength = static_cast<int>(loom::CountCodePoints(dialogue_.text));
     dialogue_.revealed = 0;
-    dialogue_.options.clear();
-    dialogue_.cursor = 0;
-    dialogue_.answered = false;
-    return ++dialogue_.serial;
+    return dialogue_.prompt.Ask({});
 }
 
 uint64_t World::OpenDialogueChoice(std::vector<std::string> options) {
     dialogue_.active = true;
     dialogue_.choosing = true;
-    dialogue_.options = std::move(options);
-    dialogue_.cursor = StepVisibleOption(dialogue_.options, -1, 1);
     dialogue_.navPrev = 2;
-    dialogue_.answered = false;
-    return ++dialogue_.serial;
+    return dialogue_.prompt.Ask(std::move(options));
 }
 
 void World::CloseDialogue() {
-    const uint64_t serial = dialogue_.serial;
+    // 대사와 선택지가 함께 쓰는 serial 은 이어 간다
+    const uint64_t serial = dialogue_.prompt.serial;
     dialogue_ = {};
-    dialogue_.serial = serial;
+    dialogue_.prompt.serial = serial;
 }
 
 void World::StepDialogueInput(const Input& input) {
-    if (dialogue_.answered) {
+    if (dialogue_.prompt.answered) {
         return;
     }
     if (!dialogue_.choosing && dialogue_.revealed < dialogue_.textLength) {
@@ -309,18 +288,18 @@ void World::StepDialogueInput(const Input& input) {
     if (dialogue_.choosing) {
         const int nav = input.moveY < -0.5f ? -1 : (input.moveY > 0.5f ? 1 : 0);
         if (dialogue_.navPrev != 2 && nav != 0 && nav != dialogue_.navPrev) {
-            dialogue_.cursor = StepVisibleOption(dialogue_.options, dialogue_.cursor, nav);
+            dialogue_.prompt.MoveCursor(nav);
         }
         dialogue_.navPrev = nav;
     }
     if (input.attack) {
-        dialogue_.answered = true;
+        dialogue_.prompt.Answer();
         EmitSfx(SfxId::DialogueAdvance);
     }
 }
 
 void World::CloseAnsweredDialogue() {
-    if (dialogue_.active && dialogue_.answered) {
+    if (dialogue_.active && dialogue_.prompt.answered) {
         CloseDialogue();
     }
 }
@@ -343,10 +322,10 @@ void World::RegisterShopHost() {
             }
             const uint64_t serial = OpenDialogueLine(call.strings.GetString(call.args[0].stringId), std::move(line));
             call.waitUntil = [this, serial](loom::Value&) {
-                return dialogue_.serial != serial || dialogue_.answered;
+                return dialogue_.prompt.serial != serial || dialogue_.prompt.answered;
             };
             call.onCancel = [this, serial]() {
-                if (dialogue_.serial == serial) {
+                if (dialogue_.prompt.serial == serial) {
                     CloseDialogue();
                 }
             };
@@ -359,43 +338,10 @@ void World::RegisterShopHost() {
 
     // 선택지를 띄우고 플레이어가 고를 때까지 멈춘 뒤 고른 선택지의 인자 자리(0 부터)를 돌려준다.
     // 빈 문자열은 숨긴 선택지라 번호는 숨겨도 바뀌지 않는다. 다른 질문에 밀려나면 -1
-    loom::HostFunction choose{
-        "WaitChoose",
-        {loom::HostType::String},
-        true,
-        loom::HostType::Int,
-        [this](loom::HostCall& call) -> std::optional<std::string> {
-            std::vector<std::string> options;
-            bool anyVisible = false;
-            for (const loom::Value& option : call.args) {
-                options.push_back(call.strings.GetString(option.stringId));
-                anyVisible = anyVisible || !options.back().empty();
-            }
-            if (!anyVisible) {
-                return "보여 줄 선택지가 없다(모두 숨겼다)";
-            }
-            const uint64_t serial = OpenDialogueChoice(std::move(options));
-            call.waitUntil = [this, serial](loom::Value& result) {
-                if (dialogue_.serial != serial) {
-                    result = loom::Value::Int(-1);
-                    return true;
-                }
-                if (!dialogue_.answered) {
-                    return false;
-                }
-                result = loom::Value::Int(dialogue_.cursor);
-                return true;
-            };
-            call.onCancel = [this, serial]() {
-                if (dialogue_.serial == serial) {
-                    CloseDialogue();
-                }
-            };
-            return std::nullopt;
-        },
-    };
-    choose.waits = true;
-    host.Add(std::move(choose));
+    host.Add(framework::MakeWaitChoose(
+        "WaitChoose", dialogue_.prompt,
+        [this](std::vector<std::string> options) { return OpenDialogueChoice(std::move(options)); },
+        [this]() { CloseDialogue(); }));
 
     host.Bind("PlayerGold", [this]() -> int64_t { return player_.gold; });
     host.Bind("SpawnGold", [this](loom::Vec2 pos, int64_t amount) { SpawnGold(pos.x, pos.y, static_cast<int>(amount)); });

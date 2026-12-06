@@ -1,5 +1,6 @@
 // 2계층 프레임워크 헤드리스 테스트. framework::ObjectTable 의 수명·조회·순회를 게임과 무관한 작은 오브젝트로 확인하고,
 // framework::ScriptSlot 이 끝난 인스턴스의 번호를 다시 받은 인스턴스를 건드리지 않는지,
+// framework::ChoicePrompt 의 커서 규칙과 MakeWaitChoose 대기의 답·밀려남·끊김 처리,
 // framework::Profiler 의 구역 트리·호출 수·자기 시간·기다리는 구역·카운터·켜고 끄기 규칙(시간 값 자체는 보지 않는다)과
 // framework::AppendSilhouette 의 실루엣 사본 규칙, framework::FitToWidth 의 글줄 줄이기 규칙, framework::HotReload 의 다시 읽기 판단,
 // 월드 좌표 규약 도우미(Framework/WorldSpace.h)의 반올림·칸 번호·틱 변환을 확인한다
@@ -9,11 +10,13 @@
 #include <cstdio>
 #include <cstdint>
 #include <filesystem>
+#include <format>
 #include <fstream>
 #include <string>
 #include <string_view>
 #include <vector>
 
+#include "Framework/ChoicePrompt.h"
 #include "Framework/HotReload.h"
 #include "Framework/ObjectTable.h"
 #include "Framework/ScriptSlot.h"
@@ -379,6 +382,83 @@ script Other {
     }
     if (log != std::vector<std::string>{"skill"}) {
         reason = "이벤트가 엉뚱한 인스턴스에 갔다";
+        return false;
+    }
+    return true;
+}
+
+// ---- 질문 칸 ----
+
+// ChoicePrompt 는 숨긴 선택지를 건너뛰며 커서를 돌리고, MakeWaitChoose 대기는 자기 질문의 답(인자 자리)만 받고
+// 다른 질문에 밀리면 -1 을 받으며, 대기가 끊기면 그 질문이 떠 있을 때만 close 를 부른다
+bool RunChoicePromptTest(std::string& reason) {
+    framework::ChoicePrompt prompt;
+    loom::ScriptRuntime runtime;
+    std::vector<int64_t> got;
+    int closes = 0;
+    loom::Host& host = runtime.Host();
+    host.Add(framework::MakeWaitChoose(
+        "WaitPick", prompt, [&prompt](std::vector<std::string> options) { return prompt.Ask(std::move(options)); },
+        [&prompt, &closes]() {
+            ++closes;
+            prompt.Close();
+        }));
+    host.Bind("Got", [&got](int64_t v) { got.push_back(v); });
+    const char* src = R"(
+script Asker {
+    initial state Run {
+        enter {
+            Got(WaitPick("", "B", "", "D"));
+            Got(WaitPick("X", "Y"));
+        }
+    }
+}
+)";
+    std::string err;
+    if (!runtime.LoadSource(src, err, 60)) {
+        reason = "질문 칸 테스트 컴파일 실패: " + err;
+        return false;
+    }
+    loom::Scheduler* sched = runtime.Scheduler();
+    sched->SpawnScript("Asker");
+    runtime.Tick();
+    if (!prompt.open || prompt.options.size() != 4 || prompt.cursor != 1) {
+        reason = "질문이 뜨지 않았거나 커서가 처음 보이는 선택지가 아니다";
+        return false;
+    }
+    // 숨긴 선택지를 건너뛰고 끝에서 반대쪽으로 돈다
+    prompt.MoveCursor(1);
+    const int down = prompt.cursor;
+    prompt.MoveCursor(1);
+    const int wrapped = prompt.cursor;
+    prompt.MoveCursor(-1);
+    if (down != 3 || wrapped != 1 || prompt.cursor != 3) {
+        reason = std::format("커서 이동이 틀렸다 ({} {} {})", down, wrapped, prompt.cursor);
+        return false;
+    }
+    prompt.Answer();
+    runtime.Tick();
+    runtime.Tick();
+    if (got != std::vector<int64_t>{3} || !prompt.open || prompt.options.size() != 2) {
+        reason = "답한 인자 자리를 받지 못했거나 다음 질문이 뜨지 않았다";
+        return false;
+    }
+    // 밖에서 질문을 닫으면(다른 질문에 밀린 것과 같다) 기다리던 쪽은 -1 을 받는다
+    prompt.Close();
+    runtime.Tick();
+    runtime.Tick();
+    if (got != std::vector<int64_t>{3, -1} || closes != 0) {
+        reason = "밀려난 대기가 -1 을 받지 못했다";
+        return false;
+    }
+    // 기다리는 인스턴스가 지워지면 떠 있는 자기 질문을 닫는다
+    const int second = sched->SpawnScript("Asker");
+    runtime.Tick();
+    const uint64_t asked = prompt.serial;
+    sched->Despawn(second);
+    runtime.Tick();
+    if (closes != 1 || prompt.open || prompt.serial == asked) {
+        reason = "끊긴 대기가 떠 있는 질문을 닫지 않았다";
         return false;
     }
     return true;
@@ -834,6 +914,7 @@ void RunFrameworkTests(int& passed, int& failed) {
     RunTest("Framework/object_table_bind_helpers", RunObjectTableBindHelpersTest, passed, failed);
     RunTest("Framework/object_table_reentry", RunObjectTableReentryTest, passed, failed);
     RunTest("Framework/script_slot", RunScriptSlotTest, passed, failed);
+    RunTest("Framework/choice_prompt", RunChoicePromptTest, passed, failed);
     RunTest("Framework/profiler_toggle", RunProfilerToggleTest, passed, failed);
     RunTest("Framework/profiler_tree", RunProfilerTreeTest, passed, failed);
     RunTest("Framework/profiler_unbalanced", RunProfilerUnbalancedTest, passed, failed);

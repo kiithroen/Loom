@@ -99,43 +99,10 @@ void World::RegisterHost() {
             pendingLevelUps_--;
         }
     });
-    loom::HostFunction choose{
-        "WaitChooseSkill",
-        {loom::HostType::String},
-        true,
-        loom::HostType::Int,
-        [this](loom::HostCall& call) -> std::optional<std::string> {
-            std::vector<std::string> options;
-            bool anyVisible = false;
-            for (const loom::Value& option : call.args) {
-                options.push_back(std::string(call.strings.GetString(option.stringId)));
-                anyVisible = anyVisible || !options.back().empty();
-            }
-            if (!anyVisible) {
-                return "보여 줄 선택지가 없다(모두 숨겼다)";
-            }
-            const uint64_t serial = OpenChoice(std::move(options));
-            call.waitUntil = [this, serial](loom::Value& result) {
-                if (choice_.serial == serial && choice_.answered) {
-                    result = loom::Value::Int(choice_.cursor);
-                    return true;
-                }
-                if (choice_.serial != serial || !choice_.open) {
-                    result = loom::Value::Int(-1);
-                    return true;
-                }
-                return false;
-            };
-            call.onCancel = [this, serial]() {
-                if (choice_.serial == serial) {
-                    CloseChoice();
-                }
-            };
-            return std::nullopt;
-        },
-    };
-    choose.waits = true;
-    host.Add(std::move(choose));
+    host.Add(framework::MakeWaitChoose(
+        "WaitChooseSkill", choice_,
+        [this](std::vector<std::string> options) { return OpenChoice(std::move(options)); },
+        [this]() { CloseChoice(); }));
 
     // 히트박스. 부른 인스턴스의 것이 되고, 그 인스턴스가 없어지면 함께 지운다. ticks 가 0 이하면 지울 때까지 산다.
     // 기본은 멈춰 있고, 관통 무한, 적마다 한 번 때리고, 넉백이 없다. 없는(이미 사라진) 번호에 대한 설정·지우기는 아무것도 하지 않는다

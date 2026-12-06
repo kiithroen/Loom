@@ -313,7 +313,7 @@ bool TestShopBuyThroughDialogue(std::string& reason) {
         return false;
     }
     world.Step(kPressA);
-    if (!world.Dialogue().choosing || world.Dialogue().cursor != 0 || world.Dialogue().text.empty()) {
+    if (!world.Dialogue().choosing || world.Dialogue().prompt.cursor != 0 || world.Dialogue().text.empty()) {
         reason = "흥정 대사 다음에 선택지(바로 앞 대사 포함)가 뜨지 않았다";
         return false;
     }
@@ -421,21 +421,21 @@ bool TestShopRefusalAndMenu(std::string& reason) {
         return false;
     }
     AdvanceLine(world);  // 인사
-    if (!world.Dialogue().choosing || world.Dialogue().cursor != 0) {
+    if (!world.Dialogue().choosing || world.Dialogue().prompt.cursor != 0) {
         reason = "인사 뒤에 메뉴 선택지가 뜨지 않았다";
         return false;
     }
     world.Step(kPressA);  // "Show me your wares"
-    if (!world.Dialogue().choosing || world.Dialogue().options.size() != 4 || !world.Dialogue().options[0].empty() ||
-        world.Dialogue().cursor != 1) {
+    if (!world.Dialogue().choosing || world.Dialogue().prompt.options.size() != 4 || !world.Dialogue().prompt.options[0].empty() ||
+        world.Dialogue().prompt.cursor != 1) {
         reason = "물건 목록에서 팔린 0 번이 숨겨지지 않았거나 커서가 1 번이 아니다";
         return false;
     }
     // 위로 한 번 누르면 숨긴 0 번을 건너뛰고 맨 아래(Never mind)로 돈다
     world.Step({0.0f, 0.0f});
     world.Step({0.0f, -1.0f});
-    if (world.Dialogue().cursor != 3) {
-        reason = std::format("위 입력이 숨긴 선택지를 건너뛰어 맨 아래로 돌지 않았다 (커서 {})", world.Dialogue().cursor);
+    if (world.Dialogue().prompt.cursor != 3) {
+        reason = std::format("위 입력이 숨긴 선택지를 건너뛰어 맨 아래로 돌지 않았다 (커서 {})", world.Dialogue().prompt.cursor);
         return false;
     }
     return true;

@@ -9,6 +9,7 @@
 #include <string_view>
 #include <vector>
 
+#include "Framework/ChoicePrompt.h"
 #include "Framework/ObjectTable.h"
 #include "Framework/ScriptSlot.h"
 #include "Framework/WorldSpace.h"
@@ -162,15 +163,6 @@ struct Skill {
     framework::ScriptSlot script;
 };
 
-// 레벨업 선택 화면. 떠 있는 동안 월드와 스크립트가 멈춘다
-struct Choice {
-    bool open = false;
-    uint64_t serial = 0;               // 열 때마다 늘린다. 기다리는 쪽이 자기 질문인지 가린다
-    std::vector<std::string> options;  // 빈 문자열은 숨긴 선택지. 줄바꿈 앞은 제목, 뒤는 설명이다
-    int cursor = 0;
-    bool answered = false;
-};
-
 struct Player {
     float x = 0.0f;  // 가운데(월드 픽셀)
     float y = 0.0f;
@@ -253,7 +245,8 @@ public:
     bool RunOver() const { return player_.dead || player_.cleared; }
     const std::vector<Skill>& Skills() const { return skills_; }
     int SkillLevel(std::string_view name) const;
-    const Choice& CurrentChoice() const { return choice_; }
+    // 레벨업 선택 화면(WaitChooseSkill). 선택지의 줄바꿈 앞은 제목, 뒤는 설명이다
+    const framework::ChoicePrompt& CurrentChoice() const { return choice_; }
     int PendingLevelUps() const { return pendingLevelUps_; }
     int XpToNext() const;
     int StatTotal(Stat stat) const;
@@ -372,7 +365,7 @@ private:
     std::array<int, kStatCount> notifiedStats_{};  // 스킬에 StatsChanged 로 알린 마지막 합
     bool forceNotifyStats_ = false;
     std::vector<int> runInstances_;  // Director·Progression
-    Choice choice_;
+    framework::ChoicePrompt choice_;  // 떠 있는 동안 월드와 스크립트가 멈춘다
     Grid grid_;
     mutable std::vector<int> queryScratch_;
     struct SquadGoal {

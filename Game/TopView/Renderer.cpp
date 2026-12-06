@@ -169,7 +169,7 @@ void DrawDialogue(const game::SpriteAtlas& atlas, const game::DialogueState& dia
             remaining -= static_cast<int>(loom::CountCodePoints(lines[i])) + 1;  // 줄을 나눈 자리의 빈칸 한 글자
             DrawText(shown.c_str(), boxX + 7, boxY + 6 + static_cast<int>(i) * kLineH, kFont, game::palette::kBone);
         }
-        const bool waiting = !dialogue.choosing && dialogue.revealed >= dialogue.textLength && !dialogue.answered;
+        const bool waiting = !dialogue.choosing && dialogue.revealed >= dialogue.textLength && !dialogue.prompt.answered;
         if (waiting && (tick / 20) % 2 == 0) {
             atlas.DrawRegion(game::fx::kDialogArrow, boxX + boxW - 10, boxY + boxH - 8);
         }
@@ -178,7 +178,7 @@ void DrawDialogue(const game::SpriteAtlas& atlas, const game::DialogueState& dia
     if (dialogue.choosing) {
         int visible = 0;
         int widest = 0;
-        for (const std::string& option : dialogue.options) {
+        for (const std::string& option : dialogue.prompt.options) {
             if (!option.empty()) {
                 visible++;
                 widest = std::max(widest, MeasureText(option.c_str(), kFont));
@@ -191,16 +191,16 @@ void DrawDialogue(const game::SpriteAtlas& atlas, const game::DialogueState& dia
         DrawRectangle(chX, chY, chW, chH, back);
         DrawRectangleLines(chX, chY, chW, chH, game::palette::kSlateHi);
         int row = 0;
-        for (size_t i = 0; i < dialogue.options.size(); ++i) {
-            if (dialogue.options[i].empty()) {
+        for (size_t i = 0; i < dialogue.prompt.options.size(); ++i) {
+            if (dialogue.prompt.options[i].empty()) {
                 continue;
             }
-            const bool selected = static_cast<int>(i) == dialogue.cursor;
+            const bool selected = static_cast<int>(i) == dialogue.prompt.cursor;
             const int ty = chY + 4 + row * kLineH;
             if (selected) {
                 DrawText(">", chX + 5, ty, kFont, game::palette::kGold);
             }
-            DrawText(dialogue.options[i].c_str(), chX + 14, ty, kFont,
+            DrawText(dialogue.prompt.options[i].c_str(), chX + 14, ty, kFont,
                      selected ? game::palette::kWhite : game::palette::kSlateHi);
             row++;
         }

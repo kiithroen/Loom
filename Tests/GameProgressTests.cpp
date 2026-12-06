@@ -1828,7 +1828,7 @@ bool RunGameMetaUnlocksTest(std::string& reason) {
             return false;
         }
         advanceLine(w);
-        if (!w.Dialogue().choosing || w.Dialogue().cursor != 0) {
+        if (!w.Dialogue().choosing || w.Dialogue().prompt.cursor != 0) {
             reason = "제단 대사 뒤에 Unlock 선택지가 뜨지 않았다";
             return false;
         }
@@ -2266,7 +2266,7 @@ bool RunGameCurseAltarTest(std::string& reason) {
     world.Step(pressA);
     stepUntil(world, [&] { return world.Dialogue().active; }, 6);
     advanceLine(world);
-    if (!world.Dialogue().choosing || world.Dialogue().cursor != 1) {
+    if (!world.Dialogue().choosing || world.Dialogue().prompt.cursor != 1) {
         reason = "유물 슬롯이 가득 찼는데 저주 제단 선택지 커서가 골드에서 시작하지 않았다";
         return false;
     }
