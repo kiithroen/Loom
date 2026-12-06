@@ -974,10 +974,11 @@ bool RunGameWeaponScriptsTest(std::string& reason) {
 
     // 1. WeaponSword 3타 콤보(1·2타 1피해, 3타 2피해) 확인
     world.Step({1.0f, 0.0f});  // East
-    int dummyIdx = world.SpawnEnemy({"Enemy", 11.2f, 5.0f, 10});
+    // 타마다 칼끝 자리(기본 사거리)에 새 허수아비를 둔다. 앞 타의 허수아비는 넉백으로 밀려난다
+    const float tipX = 10.0f + world.PlayerState().attackRange;
     for (int hit = 1; hit <= 3; ++hit) {
         world.SetPlayerPosition(10.0f, 5.0f);
-        world.SpawnEnemy({"Enemy", 11.2f, 5.0f, 10});
+        const int dummyIdx = world.SpawnEnemy({"Enemy", tipX, 5.0f, 10});
         int hpBefore = world.EnemyState(static_cast<size_t>(dummyIdx)).hp;
         world.Step({0.0f, 0.0f, true});
         int expectedDmg = (hit == 3) ? 2 : 1;

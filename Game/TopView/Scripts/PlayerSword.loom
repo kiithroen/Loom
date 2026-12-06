@@ -18,7 +18,7 @@ script PlayerSword : Player
             SetMoveScale(1.0);
             SetLockFacing(true);
             PlayerBeginAttack(WeaponCooldownTicks(), 10);
-            PlayerMeleeBox(0.45, 1.6, 0.9, 0, 1.0, 4, 6.5);
+            PlayerMeleeBox(0.45, 1.0, 1.0, 0, 1.0, 4, 6.5);
             wait 10;
             if (IsAttackHeld())
             {
@@ -102,7 +102,7 @@ script PlayerSword : Player
             SetMoveScale(1.0);
             SetLockFacing(true);
             PlayerBeginAttack(WeaponCooldownTicks(), 10);
-            PlayerMeleeBox(0.45, 1.6, 0.9, 0, 1.0, 4, 6.5);
+            PlayerMeleeBox(0.45, 1.0, 1.0, 0, 1.0, 4, 6.5);
             wait 10;
             if (IsAttackHeld())
             {
@@ -178,7 +178,7 @@ script PlayerSword : Player
         }
     }
 
-    // 3타 강타. 판정 상자가 더 넓고 길며 콤보를 마치고 Idle 로 돌아간다
+    // 3타 강타. 판정 상자가 조금 더 길며 콤보를 마치고 Idle 로 돌아간다
     state Slash3
     {
         enter
@@ -186,7 +186,7 @@ script PlayerSword : Player
             SetMoveScale(1.0);
             SetLockFacing(true);
             PlayerBeginAttack(WeaponCooldownTicks(), 10);
-            PlayerMeleeBox(0.45, 1.85, 1.15, 1, 1.35, 5, 7.5);
+            PlayerMeleeBox(0.45, 1.2, 1.0, 1, 1.35, 5, 7.5);
             wait 10;
             if (IsAttackHeld())
             {

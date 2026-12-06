@@ -4,7 +4,7 @@
     "speed": 5.0,
     "radius": 0.35,
     "attackDamage": 1,
-    "attackRange": 1.6,
+    "attackRange": 1.0,
     "guardStamina": 3,
     "defaultSkill": "DashStrike",
     "defaultWeapon": "Sword"

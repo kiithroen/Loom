@@ -32,7 +32,7 @@ inline constexpr int kMaxFloors = 3;
 inline constexpr int kInputBufferTicks = 8;
 inline constexpr int kAttackLungeTicks = 4;
 inline constexpr float kAttackLungeSpeed = 6.5f;
-inline constexpr float kPlayerAttackHalfWidth = 0.9f;
+inline constexpr float kPlayerAttackHalfWidth = 1.0f;
 inline constexpr float kPlayerAttackForwardOffset = 0.45f;
 inline constexpr float kCornerNudgeMax = 0.3f;  // 코너 슬라이딩이 비켜 줄 수 있는 최대 걸림 깊이(타일)
 
@@ -137,6 +137,8 @@ struct AttackState {
     float lungeVx = 0.0f;
     float lungeVy = 0.0f;
     uint64_t serial = 0;
+    // 마지막 근접 휘두르기 상자의 앞쪽 끝(타일). 0 이면 아직 휘두르지 않았다. 휘두르기 연출 길이에 쓴다
+    float range = 0.0f;
 };
 
 struct GuardState {
@@ -282,7 +284,7 @@ struct Player : Actor {
         damage = 1;
     }
 
-    float attackRange = 1.6f;
+    float attackRange = 1.0f;
     MeleeSweep sweep;
     ChargeState charge;
     bool prevGuardInput = false;

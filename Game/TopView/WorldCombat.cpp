@@ -64,6 +64,7 @@ void World::PlayerMeleeBox(float forwardOffset, float range, float halfWidth, in
     sweep.forwardOffset = forwardOffset;
     sweep.range = range;
     sweep.halfWidth = halfWidth;
+    player_.attack.range = range;
     sweep.damage =
         PlayerAttackPower() + (player_.lastAttackWasCounter ? data_.combat.parryCounterDamageBonus : 0) + damageBonus;
     sweep.knockbackSpeed = data_.combat.swordKnockbackSpeed * knockbackScale;

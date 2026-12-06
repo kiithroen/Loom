@@ -198,7 +198,8 @@ bool TestFeelSweep(std::string& reason) {
     world.Reset();
     world.SetGodMode(true);
     world.Step({1.0f, 0.0f});
-    world.SetPlayerPosition(17.6f, 2.5f);
+    // 칼끝(기본 사거리)이 동쪽 외벽 칸(x 19) 안으로 들어가는 자리
+    world.SetPlayerPosition(19.4f - world.PlayerState().attackRange, 2.5f);
     world.ConsumeSfxEvents();
     world.Step({0.0f, 0.0f, true});
     if (CountSfx(world, game::SfxId::Clank) != 1 || !HasParticle(world, game::ParticleKind::Spark)) {
@@ -488,8 +489,8 @@ bool TestFeelBreakables(std::string& reason) {
         }
     };
 
-    // 1. 칼끝 자리의 항아리는 부서지고, 부서진 자리는 바닥이라 칼끝이 튕기지 않는다
-    world.SetPlayerPosition(10.0f, 5.5f);
+    // 1. 칼끝 자리의 항아리는 부서지고, 부서진 자리는 바닥이라 칼끝이 튕기지 않는다. 칼끝(기본 사거리)이 11 칸 가운데에 오게 선다
+    world.SetPlayerPosition(11.5f - world.PlayerState().attackRange, 5.5f);
     world.SetTile(11, 5, game::TileKind::Pot);
     if (!tileIs(11, 5, game::TileKind::Pot) || !world.IsWall(11, 5)) {
         reason = "항아리 타일이 막는 타일로 놓이지 않았다";

@@ -172,7 +172,7 @@ struct CombatConfig {
     float playerSpeed = 5.0f;
     float playerRadius = 0.35f;
     int playerAttackDamage = 1;
-    float playerAttackRange = 1.6f;
+    float playerAttackRange = 1.0f;
     int playerGuardStamina = 3;
     std::string defaultSkill = "DashStrike";
     std::string defaultWeapon = "Sword";

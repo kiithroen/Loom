@@ -628,7 +628,7 @@ void DrawPlayerSprite(const game::SpriteAtlas& atlas, int px, int py, const game
 
         // 두 겹 초승달: 바깥 넓은 면(칼 색) 위에 칼끝 쪽 좁고 밝은 면(흰색)을 덧그린다
         const float trailSpan = 0.85f * std::min(1.0f, progress * 2.0f);
-        const float outerR = player.attackRange * kTileSize;
+        const float outerR = (player.attack.range > 0.0f ? player.attack.range : player.attackRange) * kTileSize;
         const float innerR = std::max(5.0f, player.radius * kTileSize + 2.0f);
         DrawBladeTrail(fpx, fpy, curAngle - swingSign * trailSpan, curAngle, innerR, outerR, bladeColor, 40, 130);
         DrawBladeTrail(fpx, fpy, curAngle - swingSign * trailSpan * 0.55f, curAngle, outerR * 0.72f, outerR + 1.0f,
