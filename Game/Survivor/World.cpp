@@ -32,7 +32,10 @@ constexpr float kMaxEnemyRadius = MaxEnemyRadius();
 
 }  // namespace
 
-World::World() { RegisterHost(); }
+World::World() {
+    RegisterHost();
+    player_.hp = MaxHp();
+}
 
 World::~World() = default;
 
@@ -59,6 +62,7 @@ bool World::ReloadScripts(const std::filesystem::path& dir, std::string& error) 
         return false;
     }
     ForgetInstances();
+    forceNotifyStats_ = true;
     for (Skill& skill : skills_) {
         SpawnSkillScript(skill);
     }
@@ -99,6 +103,7 @@ void World::Reset() {
     stats_.clear();
     notifiedStats_ = {};
     runInstances_.clear();
+    runtime_.ClearRuntimeErrors();
     hitboxes_.clear();
     endedHitboxes_.clear();
     gems_.clear();
@@ -583,23 +588,21 @@ const Enemy* World::NearestEnemy(float range) const {
 void World::MoveEnemies() {
     BuildGrid();
     // 무리 목표는 이번 틱 스크립트가 정한 값을 무리마다 한 번 풀어 둔다(따라가기면 지금 플레이어 위치)
-    struct SquadGoal {
-        float x = 0.0f;
-        float y = 0.0f;
-        float radius = 0.0f;
-        float speed = 0.0f;
-    };
-    std::vector<SquadGoal> goals(squads_.Size());
+    squadGoalsScratch_.resize(squads_.Size());
     for (size_t s = 0; s < squads_.Size(); ++s) {
         if (!squads_.IsLive(s)) {
+            squadGoalsScratch_[s] = {};
             continue;
         }
         const Squad& q = squads_[s];
-        goals[s] = {q.follow ? player_.x : q.centerX, q.follow ? player_.y : q.centerY, q.radius, q.speed};
+        squadGoalsScratch_[s] = {q.follow ? player_.x : q.centerX, q.follow ? player_.y : q.centerY, q.radius, q.speed};
     }
     const size_t n = enemies_.Size();
-    std::vector<float> stepX(n, 0.0f);
-    std::vector<float> stepY(n, 0.0f);
+    stepXScratch_.assign(n, 0.0f);
+    stepYScratch_.assign(n, 0.0f);
+    auto& goals = squadGoalsScratch_;
+    auto& stepX = stepXScratch_;
+    auto& stepY = stepYScratch_;
     for (size_t i = 0; i < n; ++i) {
         if (!enemies_.IsLive(i)) {
             continue;
@@ -677,13 +680,15 @@ void World::MoveEnemies() {
     }
 }
 
-void World::KillEnemy(Enemy& enemy, int killer) {
+void World::KillEnemy(Enemy& enemy, loom::ObjectHandle killer) {
     DropGem(enemy.x, enemy.y, enemy.xp);
     effects_.push_back({enemy.x, enemy.y, enemy.radius, kTuning.deathFxTicks});
     kills_++;
-    if (killer >= 0) {
-        const loom::Value pos = loom::Value::Vec2(enemy.x, enemy.y);
-        Send(killer, "Killed", {&pos, 1});
+    if (killer.IsValid()) {
+        if (loom::Scheduler* sched = runtime_.Scheduler(); sched && sched->IsAlive(killer)) {
+            const loom::Value pos = loom::Value::Vec2(enemy.x, enemy.y);
+            sched->SendEvent(killer, "Killed", {&pos, 1});
+        }
     }
 }
 
@@ -747,10 +752,10 @@ void World::BuildGrid() {
         g.start[c + 1] += g.start[c];
     }
     g.items.assign(static_cast<size_t>(g.start[cells]), 0);
-    std::vector<int> fill(g.start.begin(), g.start.end() - 1);
+    gridFillScratch_.assign(g.start.begin(), g.start.end() - 1);
     for (size_t i = 0; i < enemies_.Size(); ++i) {
         if (enemies_.IsLive(i)) {
-            g.items[static_cast<size_t>(fill[cellOf(enemies_[i])]++)] = static_cast<int>(i);
+            g.items[static_cast<size_t>(gridFillScratch_[cellOf(enemies_[i])]++)] = static_cast<int>(i);
         }
     }
 }
@@ -800,9 +805,17 @@ void World::PlaceAttachedHitbox(Hitbox& h) const {
 // 히트박스마다 옮기고, 겹친 적을 인덱스 순으로 때리고, 수명을 줄인다. 관통 수를 다 쓰면 그 자리에서 멈춘다
 void World::StepHitboxes() {
     BuildGrid();
+    loom::Scheduler* sched = runtime_.Scheduler();
     for (Hitbox& h : hitboxes_) {
         if (h.dead) {
             continue;
+        }
+        if (h.owner >= 0 && (!sched || !sched->IsAlive(h.ownerHandle))) {
+            h.dead = true;
+            continue;
+        }
+        if (h.rehit > 0 && h.hits.size() >= 64) {
+            std::erase_if(h.hits, [this](const HitRecord& r) { return r.readyTick <= runTicks_; });
         }
         if (h.orbit) {
             h.orbitAngle += h.orbitSpeed;
@@ -829,7 +842,7 @@ void World::StepHitboxes() {
                 continue;
             }
             if (e.hp <= 0) {
-                KillEnemy(e, h.owner);
+                KillEnemy(e, h.ownerHandle);
                 enemies_.Despawn(runtime_.Scheduler(), i);
             }
             if (h.pierce > 0 && --h.pierce == 0) {
@@ -851,10 +864,6 @@ bool World::HitEnemy(Hitbox& h, Enemy& e) {
         }
         record->readyTick = runTicks_ + h.rehit;
     } else {
-        if (h.rehit > 0 && h.hits.size() >= 64) {
-            // 재타격 간격이 지난 기록은 기록이 없는 것과 같다
-            std::erase_if(h.hits, [this](const HitRecord& r) { return r.readyTick <= runTicks_; });
-        }
         h.hits.push_back({e.id, runTicks_ + h.rehit});
     }
     e.hp -= h.damage;
@@ -895,6 +904,9 @@ void World::DropGem(float x, float y, int value) {
 }
 
 void World::StepGems() {
+    if (player_.dead) {
+        return;
+    }
     const float magnet = MagnetRange();
     const float pickup = kTuning.playerRadius + kTuning.gemRadius;
     for (Gem& g : gems_) {
@@ -963,12 +975,13 @@ void World::NotifyStatsIfChanged() {
     for (int s = 0; s < kStatCount; ++s) {
         now[static_cast<size_t>(s)] = StatTotal(static_cast<Stat>(s));
     }
-    if (now == notifiedStats_) {
+    if (now == notifiedStats_ && !forceNotifyStats_) {
         return;
     }
+    forceNotifyStats_ = false;
     const size_t maxHp = static_cast<size_t>(Stat::MaxHp);
     const int hpGain = now[maxHp] - notifiedStats_[maxHp];
-    if (hpGain > 0) {
+    if (hpGain > 0 && !player_.dead) {
         player_.hp += hpGain;
     }
     player_.hp = std::min(player_.hp, MaxHp());

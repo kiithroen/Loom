@@ -44,11 +44,12 @@ int main(int argc, char** argv) {
     float prevMoveY = 0.0f;
     const std::filesystem::path assetDir = framework::DesktopAssetDir(LOOM_SURVIVOR_DIR);
 
+    bool loaded = false;
     auto loadAssets = [&](bool initial) {
         std::string error;
-        if (initial) {
+        if (initial || !loaded) {
             world.SetSeed(NewSeed());
-            world.LoadScripts(assetDir / "Scripts", error);
+            loaded = world.LoadScripts(assetDir / "Scripts", error);
             assetWatcher.Watch({assetDir / "Scripts"});
         } else {
             world.ReloadScripts(assetDir / "Scripts", error);

@@ -46,6 +46,10 @@ script Firebomb
                 FirebombLevel lv = LEVELS[ClampInt(Level, 1, LEVELS.Length) - 1];
                 for (int i = 0; i < lv.count; i++)
                 {
+                    if (!HasEnemyWithin(RANGE))
+                    {
+                        break;
+                    }
                     Throw(lv);
                 }
                 wait Cooldown(lv.cooldown);

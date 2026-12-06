@@ -66,6 +66,9 @@ void World::RegisterHost() {
         return 0;
     });
     host.Bind("HealPlayer", [this](int64_t amount) {
+        if (player_.dead) {
+            return;
+        }
         player_.hp = std::min(MaxHp(), player_.hp + static_cast<int>(std::max<int64_t>(amount, 0)));
     });
     // 부른 인스턴스의 보정치 기여를 value 로 바꾼다. 합은 기여의 합이고 인스턴스가 없어지면 그 기여도 빠진다
@@ -243,6 +246,9 @@ void World::RegisterHost() {
 
     // 개체 층. 적마다 그 이름의 스크립트를 붙여 띄운다. 스크립트가 없으면 거짓
     host.Bind("SpawnScriptedEnemy", [this](std::string_view script, int64_t kind, loom::Vec2 pos) {
+        if (EnemyCount() >= kTuning.maxEnemies) {
+            return false;
+        }
         return SpawnScriptedEnemy(script, static_cast<int>(kind), pos.x, pos.y) >= 0;
     });
     framework::BindObjectProperty(runtime_, "Pos", enemies_, [](const Enemy& e) { return loom::Vec2{e.x, e.y}; });

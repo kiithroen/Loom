@@ -220,7 +220,7 @@ script Progression
         enter
         {
             // 핫 리로드로 다시 띄워도 시작 스킬을 또 올리지 않는다
-            if (SkillLevel(START_SKILL) == 0)
+            if (SkillLevel(START_SKILL) == 0 && !Evolved(START_SKILL))
             {
                 GrantSkill(START_SKILL);
             }

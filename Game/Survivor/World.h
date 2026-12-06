@@ -277,13 +277,12 @@ private:
     void StepHitboxes();
     void PlaceAttachedHitbox(Hitbox& hitbox) const;
     bool HitEnemy(Hitbox& hitbox, Enemy& enemy);
-    void KillEnemy(Enemy& enemy, int killer);
+    void KillEnemy(Enemy& enemy, loom::ObjectHandle killer);
     void ContactDamage();
     void StepGems();
     void DropGem(float x, float y, int value);
     void Cleanup();
     void RelocateFarEnemies();
-    void RemoveOwnerState(int owner);
     void NotifyStatsIfChanged();
 
     void BuildGrid();
@@ -312,10 +311,21 @@ private:
     std::vector<Skill> skills_;     // 얻은 순서
     std::vector<StatContribution> stats_;
     std::array<int, kStatCount> notifiedStats_{};  // 스킬에 StatsChanged 로 알린 마지막 합
+    bool forceNotifyStats_ = false;
     std::vector<int> runInstances_;  // Director·Progression
     Choice choice_;
     Grid grid_;
     mutable std::vector<int> queryScratch_;
+    struct SquadGoal {
+        float x = 0.0f;
+        float y = 0.0f;
+        float radius = 0.0f;
+        float speed = 0.0f;
+    };
+    std::vector<SquadGoal> squadGoalsScratch_;
+    std::vector<float> stepXScratch_;
+    std::vector<float> stepYScratch_;
+    std::vector<int> gridFillScratch_;
     int pendingLevelUps_ = 0;
     int nextEnemyId_ = 1;
     int nextHitboxId_ = 1;
