@@ -1,5 +1,5 @@
 // 서바이버 샘플 화면 확인용 캡처 도구(데스크톱 전용). 숨긴 창에서 느린 원을 그리며 걷고(레벨업 선택은 아래로 한 칸 옮겨 고른다)
-// 정해진 틱의 화면을 한 장의 PNG 시트로 모은다. 사용: loom_survivor_capture [skills|boss|stress|stress-skills] <출력.png>
+// 정해진 틱의 화면을 한 장의 PNG 시트로 모은다. 게임과 같은 HDR 캔버스에 그리고 블룸을 더해 화면 배율로 출력한 것을 찍는다. 사용: loom_survivor_capture [skills|boss|stress|stress-skills] <출력.png>
 // skills 장면은 시작하자마자 공격 스킬을 최대 레벨로 올리고 진화까지 시켜 둔 채 같은 길을 걷는다.
 // boss 장면은 시작하자마자 엘리트와 보스를 띄우고, 상자가 생기면 플레이어를 옮겨 줍게 하고, 마지막에 런을 클리어로 끝내 결과 화면을 찍는다
 // stress 장면은 부하 시험 좀비를 깔아 몰려들게 둔 뒤 틱과 그리기를 프레임 프로파일러로 재 보고서를 찍는다(Release 로 잰다).
@@ -12,6 +12,7 @@
 #include <string_view>
 #include <vector>
 
+#include "Framework/App.h"
 #include "Framework/AssetDir.h"
 #include "Framework/FrameSheet.h"
 #include "Framework/Profiler.h"
@@ -81,12 +82,31 @@ void SetupBossScene(survivor::World& world) {
     world.SpawnScriptedEnemy("Lich", lich, -120.0f, -30.0f);
 }
 
+// HDR 캔버스에 그리고(블룸까지) 화면 배율 타깃에 출력해 시트에 한 칸 더한다
+struct Shot {
+    framework::Canvas& canvas;
+    RenderTexture2D& screen;
+    framework::FrameSheet& sheet;
+
+    void Render(const survivor::World& world, const survivor::SpriteSheet& art) {
+        canvas.Begin();
+        survivor::RenderWorld(world, art, {});
+        canvas.End();
+    }
+    void Take(std::string label) {
+        canvas.ApplyPostFx();
+        BeginTextureMode(screen);
+        canvas.PresentTo(screen.texture.width, screen.texture.height, BLACK, true);
+        EndTextureMode();
+        sheet.Add(screen, std::move(label));
+    }
+};
+
 // stress 장면. 무적으로 원을 그리며 걷고(선택 화면은 바로 확정) 마지막 kHistory 틱만 프로파일러로 잰다.
-// 구역 이름은 앱 루프와 같게 Tick·Render 로 둬 게임 안 HUD 와 같은 표로 읽는다.
+// 구역 이름은 앱 루프와 같게 Tick·Render·PostFx 로 둬 게임 안 HUD 와 같은 표로 읽는다.
 // withSkills 면 공격 스킬을 최대로 주고, 처음부터 틱마다 스폰 고리(spawnRingRadius)에 적 상한(maxEnemies)까지 좀비를 채운다.
 // 상한이 늘 차 있고 쓰러지는 만큼 바로 들어오므로 실제 웨이브가 낼 수 있는 가장 무거운 유입이다
-void RunStressScene(survivor::World& world, const survivor::SpriteSheet& art, const RenderTexture2D& target,
-                    framework::FrameSheet& sheet, bool withSkills) {
+void RunStressScene(survivor::World& world, const survivor::SpriteSheet& art, Shot& shot, bool withSkills) {
     world.SetGodMode(true);
     world.Step({});
     int zombie = 0;
@@ -127,9 +147,11 @@ void RunStressScene(survivor::World& world, const survivor::SpriteSheet& art, co
         }
         {
             LOOM_PROFILE_SCOPE("Render");
-            BeginTextureMode(target);
-            survivor::RenderWorld(world, art, {});
-            EndTextureMode();
+            shot.Render(world, art);
+        }
+        {
+            LOOM_PROFILE_SCOPE("PostFx");
+            shot.canvas.ApplyPostFx();
         }
         prof.SetCounter("enemies", world.EnemyCount());
         prof.SetCounter("hitboxes", static_cast<int64_t>(world.Hitboxes().size()));
@@ -138,7 +160,7 @@ void RunStressScene(survivor::World& world, const survivor::SpriteSheet& art, co
         if (tick > kStressSettleTicks && (tick - kStressSettleTicks) % kStressCaptureEvery == 0) {
             char label[64];
             std::snprintf(label, sizeof(label), "t%d e%d", tick, world.EnemyCount());
-            sheet.Add(target, label);
+            shot.Take(label);
         }
     }
     std::printf("stress: %d zombies spawned\n%s", spawned, prof.FormatReport().c_str());
@@ -185,11 +207,13 @@ int main(int argc, char** argv) {
     }
 
     int code = 0;
-    RenderTexture2D target = LoadRenderTexture(survivor::kVirtualWidth, survivor::kVirtualHeight);
+    RenderTexture2D screen = LoadRenderTexture(survivor::kVirtualWidth * kFrameScale, survivor::kVirtualHeight * kFrameScale);
     {
-        framework::FrameSheet sheet(kSheetColumns, kFrameScale);
+        framework::Canvas canvas(survivor::kVirtualWidth, survivor::kVirtualHeight, true, survivor::BloomSettings());
+        framework::FrameSheet sheet(kSheetColumns, 1);
+        Shot shot{canvas, screen, sheet};
         if (stressScene) {
-            RunStressScene(world, art, target, sheet, stressSkillsScene);
+            RunStressScene(world, art, shot, stressSkillsScene);
         } else {
             std::vector<int> captureTicks(std::begin(kCaptureTicks), std::end(kCaptureTicks));
             if (skillsScene) {
@@ -254,9 +278,7 @@ int main(int argc, char** argv) {
                 if (std::find(captureTicks.begin(), captureTicks.end(), tick) == captureTicks.end()) {
                     continue;
                 }
-                BeginTextureMode(target);
-                survivor::RenderWorld(world, art, {});
-                EndTextureMode();
+                shot.Render(world, art);
                 int enemies = 0;
                 for (const survivor::Enemy& e : world.Enemies()) {
                     (void)e;
@@ -265,7 +287,7 @@ int main(int argc, char** argv) {
                 char label[64];
                 std::snprintf(label, sizeof(label), "t%d lv%d e%d hb%d", tick, world.PlayerState().level, enemies,
                               static_cast<int>(world.Hitboxes().size()));
-                sheet.Add(target, label);
+                shot.Take(label);
             }
         }
         if (!world.RuntimeErrors().empty()) {
@@ -279,7 +301,7 @@ int main(int argc, char** argv) {
             std::printf("저장: %s\n", outPath);
         }
     }
-    UnloadRenderTexture(target);
+    UnloadRenderTexture(screen);
     art.Unload();
     CloseWindow();
     return code;

@@ -62,9 +62,9 @@ inline constexpr Sprite kGroundDecor[6] = {{90, 76, 8, 8}, {99, 76, 8, 8}, {108,
 namespace palette {
 inline constexpr Rgba kInk = {13, 10, 20, 255};
 inline constexpr Rgba kNight = {26, 22, 42, 255};
-inline constexpr Rgba kGroundDark = {31, 40, 46, 255};
-inline constexpr Rgba kGroundMid = {40, 53, 54, 255};
-inline constexpr Rgba kGroundLight = {62, 84, 66, 255};
+inline constexpr Rgba kGroundDark = {17, 27, 34, 255};
+inline constexpr Rgba kGroundMid = {23, 38, 39, 255};
+inline constexpr Rgba kGroundLight = {37, 62, 42, 255};
 inline constexpr Rgba kBone = {214, 202, 170, 255};
 inline constexpr Rgba kWhite = {245, 243, 235, 255};
 inline constexpr Rgba kSkin = {226, 170, 128, 255};

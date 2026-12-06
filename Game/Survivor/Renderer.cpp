@@ -12,6 +12,7 @@
 #include "Art.h"
 #include "Framework/ErrorStrip.h"
 #include "Framework/Profiler.h"
+#include "Framework/SceneShader.h"
 #include "Framework/WorldSpace.h"
 #include "Tuning.h"
 #include "raylib.h"
@@ -55,6 +56,28 @@ constexpr float kFlamesPerArea = 1.0f / 110.0f;
 constexpr float kSmallFlamesPerArea = 1.0f / 70.0f;
 constexpr float kGoldenAngle = 2.39996323f;
 constexpr float kTau = 6.2831853f;
+
+// 빛나는 효과의 머티리얼 밝기(알베도 배율). 1.0 을 넘은 픽셀이 블룸으로 번진다. 모양마다 하나다
+constexpr float kLookBrightness[] = {
+    2.0f,  // Bolt
+    1.0f,  // Blade
+    1.4f,  // Aura
+    1.5f,  // Flame
+    1.5f,  // Slash
+    1.0f,  // Bottle
+    2.0f,  // Burst
+    1.8f,  // Shot
+    1.0f,  // Bone
+};
+static_assert(std::size(kLookBrightness) == static_cast<size_t>(HitboxLook::Count));
+constexpr float kTelegraphBrightness = 2.0f;
+// 덮는 판·흐린 글자의 알파. 블렌딩이 선형 공간이라 sRGB 공간에서 섞던 때와 같은 어둡기·흐림을 내는 값이다
+constexpr float kBannerBackAlpha = 0.87f;
+constexpr float kChoiceBackAlpha = 0.9f;
+constexpr float kResultBackAlpha = 0.95f;
+constexpr float kSkillTextAlpha = 0.72f;
+constexpr float kBossBarFrameAlpha = 0.37f;
+constexpr float kBottomStripAlpha = 0.99f;
 
 constexpr Color kHudBack = ToColor(atlas::palette::kInk);
 constexpr Color kHudText = ToColor(atlas::palette::kWhite);
@@ -154,8 +177,14 @@ const EnemyArt& ArtForKind(int kind) {
     return table[static_cast<size_t>(std::clamp(kind, 0, static_cast<int>(kEnemyKinds.size()) - 1))];
 }
 
+void UseBrightness(float k) {
+    framework::SpriteMaterial material;
+    material.brightness = k;
+    framework::SetSpriteMaterial(material);
+}
+
 void DrawGround(const SpriteSheet& art, const FieldView& cam) {
-    ClearBackground(ToColor(atlas::palette::kNight));
+    framework::ClearCanvas(ToColor(atlas::palette::kNight));
     const int tx0 = framework::WorldToTile(static_cast<float>(cam.x), kGroundTile);
     const int ty0 = framework::WorldToTile(static_cast<float>(cam.y + kHudHeight), kGroundTile);
     const int tx1 = framework::WorldToTile(static_cast<float>(cam.x + kVirtualWidth), kGroundTile);
@@ -255,16 +284,28 @@ void DrawEnemies(const World& world, const SpriteSheet& art, const FieldView& ca
         const bool movesItself = e.brain == Brain::Scripted && std::abs(e.scripted.moveX) > kFacingMinSpeed;
         const bool faceLeft = movesItself ? e.scripted.moveX < 0.0f : p.x < e.x;
         art.Draw(*sprite, ix, iy, faceLeft, false, e.flashTicks > 0);
-        // 예고: 몸 둘레를 도는 경고 불똥. 맞아 번쩍여도 보이도록 끄지 않는다
-        if (warning) {
-            const float r = e.radius + kTelegraphGap;
-            for (int i = 0; i < kTelegraphSparks; ++i) {
-                const float a = kTau * static_cast<float>(i) / kTelegraphSparks +
-                                static_cast<float>(tick) * framework::PerTick(kTelegraphSpin);
-                art.Draw(Frame(atlas::kTelegraph, tick / 4 + i), ix + Round(std::cos(a) * r), iy + Round(std::sin(a) * r));
-            }
+    }
+}
+
+// 예고: 몸 둘레를 도는 경고 불똥. 빛나는 머티리얼로 모아 그리려고 적을 다 그린 뒤 따로 그린다(모든 적 위에 온다).
+// 맞아 번쩍여도 보이도록 끄지 않는다
+void DrawTelegraphs(const World& world, const SpriteSheet& art, const FieldView& cam) {
+    const int64_t tick = world.TickCount();
+    UseBrightness(kTelegraphBrightness);
+    for (const Enemy& e : world.Enemies()) {
+        if (e.scripted.warnTicks <= 0 || !OnScreen(e.x - cam.x, e.y - cam.y, 20.0f)) {
+            continue;
+        }
+        const int ix = framework::ToScreen(e.x, cam.x);
+        const int iy = framework::ToScreen(e.y, cam.y);
+        const float r = e.radius + kTelegraphGap;
+        for (int i = 0; i < kTelegraphSparks; ++i) {
+            const float a = kTau * static_cast<float>(i) / kTelegraphSparks +
+                            static_cast<float>(tick) * framework::PerTick(kTelegraphSpin);
+            art.Draw(Frame(atlas::kTelegraph, tick / 4 + i), ix + Round(std::cos(a) * r), iy + Round(std::sin(a) * r));
         }
     }
+    framework::ResetSpriteMaterial();
 }
 
 // 원 둘레에 조각 그림을 같은 간격으로 늘어놓는다. 조각 수는 둘레 길이로 정한다
@@ -375,6 +416,30 @@ void DrawHitbox(const Hitbox& h, const World& world, const SpriteSheet& art, con
     }
 }
 
+// 히트박스를 모양별로 모아 모양의 밝기로 그린다(머티리얼을 바꿀 때마다 배치가 끊긴다). 순서는 모양 순서, 같은 모양은 테이블 순서다
+void DrawHitboxes(const World& world, const SpriteSheet& art, const FieldView& cam) {
+    static std::array<std::vector<const Hitbox*>, static_cast<size_t>(HitboxLook::Count)> byLook;
+    for (std::vector<const Hitbox*>& list : byLook) {
+        list.clear();
+    }
+    for (const Hitbox& h : world.Hitboxes()) {
+        const size_t look = static_cast<size_t>(h.look);
+        if (look < byLook.size()) {
+            byLook[look].push_back(&h);
+        }
+    }
+    for (size_t look = 0; look < byLook.size(); ++look) {
+        if (byLook[look].empty()) {
+            continue;
+        }
+        UseBrightness(kLookBrightness[look]);
+        for (const Hitbox* h : byLook[look]) {
+            DrawHitbox(*h, world, art, cam);
+        }
+    }
+    framework::ResetSpriteMaterial();
+}
+
 void DrawPlayer(const World& world, const SpriteSheet& art, const FieldView& cam) {
     const Player& p = world.PlayerState();
     const int sx = framework::ToScreen(p.x, cam.x);
@@ -422,7 +487,7 @@ void DrawHud(const World& world) {
     const int lines = std::min<int>(kMaxSkillLines, static_cast<int>(skills.size()));
     for (int i = 0; i < lines; ++i) {
         const std::string line = skills[static_cast<size_t>(i)].name + " " + std::to_string(skills[static_cast<size_t>(i)].level);
-        DrawText(line.c_str(), 3, kHudHeight + 3 + i * kFont, kFont, Fade(kHudText, 0.85f));
+        DrawText(line.c_str(), 3, kHudHeight + 3 + i * kFont, kFont, Fade(kHudText, kSkillTextAlpha));
     }
 
     // 보스가 살아 있으면 HUD 바로 아래 오른쪽에 체력 막대
@@ -438,7 +503,7 @@ void DrawHud(const World& world) {
         DrawText(kind.name, x - MeasureText(kind.name, kFont) - 4, y - 1, kFont, kHudText);
         DrawRectangle(x, y, kBarW, 6, kHpBack);
         DrawRectangle(x, y, static_cast<int>(std::lround(kBarW * hp)), 6, {200, 60, 200, 255});
-        DrawRectangleLines(x, y, kBarW, 6, Fade(kHudText, 0.6f));
+        DrawRectangleLines(x, y, kBarW, 6, Fade(kHudText, kBossBarFrameAlpha));
         break;
     }
 }
@@ -450,13 +515,13 @@ void DrawBanner(const World& world) {
     }
     const int w = MeasureText(banner.text.c_str(), kFont) + 16;
     const int y = kHudHeight + 30;
-    DrawRectangle((kVirtualWidth - w) / 2, y - 4, w, kFont + 8, Fade(BLACK, 0.6f));
+    DrawRectangle((kVirtualWidth - w) / 2, y - 4, w, kFont + 8, Fade(BLACK, kBannerBackAlpha));
     DrawTextCentered(banner.text, kVirtualWidth / 2, y, {255, 220, 90, 255});
 }
 
 void DrawChoicePanel(const World& world) {
     const framework::ChoicePrompt& choice = world.CurrentChoice();
-    DrawRectangle(0, kHudHeight, kVirtualWidth, kVirtualHeight - kHudHeight, Fade(BLACK, 0.65f));
+    DrawRectangle(0, kHudHeight, kVirtualWidth, kVirtualHeight - kHudHeight, Fade(BLACK, kChoiceBackAlpha));
     DrawTextCentered("LEVEL UP", kVirtualWidth / 2, 24, {255, 220, 90, 255});
 
     constexpr int kBoxW = 220;
@@ -484,7 +549,7 @@ void DrawChoicePanel(const World& world) {
 
 // 런 결과: 쓰러짐·클리어 제목, 시간·처치 수·레벨, 가진 스킬 두 줄
 void DrawResult(const World& world) {
-    DrawRectangle(0, kHudHeight, kVirtualWidth, kVirtualHeight - kHudHeight, Fade(BLACK, 0.75f));
+    DrawRectangle(0, kHudHeight, kVirtualWidth, kVirtualHeight - kHudHeight, Fade(BLACK, kResultBackAlpha));
     const int cx = kVirtualWidth / 2;
     const bool cleared = world.PlayerState().cleared;
     DrawTextCentered(cleared ? "CLEAR" : "GAME OVER", cx, 36, cleared ? Color{255, 220, 90, 255} : kError);
@@ -510,10 +575,15 @@ void DrawResult(const World& world) {
 }
 
 void DrawBottomStrip(std::string_view text, Color color) {
-    framework::DrawErrorStrip(text, kVirtualWidth, kVirtualHeight, 12, kFont, Fade(kHudBack, 0.92f), color);
+    framework::DrawErrorStrip(text, kVirtualWidth, kVirtualHeight, 12, kFont, Fade(kHudBack, kBottomStripAlpha), color);
 }
 
 }  // namespace
+
+framework::PostFxSettings BloomSettings() {
+    framework::PostFxSettings settings;
+    return settings;
+}
 
 void RenderWorld(const World& world, const SpriteSheet& art, const RenderOverlay& overlay) {
     const FieldView cam = MakeView(world.PlayerState());
@@ -530,12 +600,11 @@ void RenderWorld(const World& world, const SpriteSheet& art, const RenderOverlay
     {
         LOOM_PROFILE_SCOPE("Enemies");
         DrawEnemies(world, art, cam);
+        DrawTelegraphs(world, art, cam);
     }
     {
         LOOM_PROFILE_SCOPE("Hitboxes");
-        for (const Hitbox& h : world.Hitboxes()) {
-            DrawHitbox(h, world, art, cam);
-        }
+        DrawHitboxes(world, art, cam);
     }
     LOOM_PROFILE_SCOPE("Hud");
     DrawPlayer(world, art, cam);

@@ -22,7 +22,7 @@
 | `Art.h`·`Art.cpp` | 아틀라스 텍스처(`SpriteSheet`). `framework::AtlasTexture` 로 `Assets/atlas.png` 를 읽어 크기를 `AtlasLayout.h` 와 맞춰 보고, 가운데 기준 정수 픽셀에 좌우·상하 반전과 흰 실루엣(맞은 적)으로 그린다 |
 | `AtlasLayout.h`·`Assets/atlas.png` | 생성 파일(`Tools/generate_survivor_atlas.py`). 스프라이트 사각형(`atlas::k*`, 프레임은 배열)과 팔레트(`atlas::palette::k*`). 손으로 고치지 않는다 |
 | `Main.cpp` | 실행 파일(`loom_survivor`, 데스크톱·웹·안드로이드). 실행과 R 마다 새 시드. 데스크톱은 스크립트·에셋 폴더가 바뀌거나 F5 면 핫 리로드, 웹은 미리 실은 `/Scripts`·`/Assets`, 안드로이드는 APK 에셋을 읽는다(세 플랫폼 모두 `GameAssetRoot` 아래 폴더를 `framework::ReadAssetFolder` 로 읽는 같은 코드). 웹·안드로이드는 프레임워크 터치 오버레이(이동 스틱, 확정은 `Action` 버튼)를 켠다 |
-| `Capture.cpp` | 캡처 도구(`loom_survivor_capture [skills\|boss\|stress\|stress-skills]`). 시드를 고정하고 원을 그리며 걷고, 레벨업은 저절로 골라 정해진 틱의 화면을 PNG 시트로 남긴다. `skills` 장면은 공격 스킬 넷을 최대 레벨로 올리고 진화시킨 채 걷는다. `boss` 장면은 같은 스킬로 기사와 리치를 바로 띄우고, 종류마다 첫 예고·상자 알림을 따라 찍고, 끝에 클리어시켜 결과 화면을 찍는다. `stress` 장면은 무적으로 좀비 `kStressCount` 마리를 깔아 몰려들게 둔 뒤, 프로파일러 기록 창만큼 틱과 그리기를 재 보고서를 찍는다(Release 로 잰다). `stress-skills` 는 `skills` 장면의 스킬을 주고 매 틱 스폰 고리에서 적 상한까지 좀비를 채운다. 실제 웨이브보다 훨씬 많이 들어오는 상한 시험으로, 처치 이벤트·히트박스 판정·히트박스 그리기를 잰다 |
+| `Capture.cpp` | 캡처 도구(`loom_survivor_capture [skills\|boss\|stress\|stress-skills]`). 시드를 고정하고 원을 그리며 걷고, 레벨업은 저절로 골라 정해진 틱의 화면을 PNG 시트로 남긴다. 앱과 같은 HDR 캔버스·블룸 설정(`BloomSettings`)으로 그리고 화면 배율(`kFrameScale`)에서 최종 패스를 거친 화면을 찍는다. `skills` 장면은 공격 스킬 넷을 최대 레벨로 올리고 진화시킨 채 걷는다. `boss` 장면은 같은 스킬로 기사와 리치를 바로 띄우고, 종류마다 첫 예고·상자 알림을 따라 찍고, 끝에 클리어시켜 결과 화면을 찍는다. `stress` 장면은 무적으로 좀비 `kStressCount` 마리를 깔아 몰려들게 둔 뒤, 프로파일러 기록 창만큼 틱과 그리기를 재 보고서를 찍는다(Release 로 잰다). `stress-skills` 는 `skills` 장면의 스킬을 주고 매 틱 스폰 고리에서 적 상한까지 좀비를 채운다. 실제 웨이브보다 훨씬 많이 들어오는 상한 시험으로, 처치 이벤트·히트박스 판정·히트박스 그리기를 잰다 |
 | `Bench.h`·`Bench.cpp`·`BenchMain.cpp` | 층 비교 벤치 시나리오(`survivor_sim` 에 들어 있어 테스트도 돌린다), 부하 시험 스폰(`SpawnStressRing`: 플레이어 둘레 고리에 상한 없이 좀비를 깐다)과 벤치 실행 파일(`loom_survivor_bench`, 데스크톱과 node 로 도는 웹어셈블리 판) |
 
 | 스크립트 (`Scripts/`) | 내용 |
@@ -99,6 +99,14 @@
 - 바닥은 16 픽셀 칸마다 칸 좌표 해시로 바닥 타일 변형과 드문 장식을 고른다(카메라가 움직여도 무늬가 따라 움직이지 않는다)
 - 보석은 경험치 값으로 작은·중간·큰 그림을 고른다
 - 크기가 스크립트 값으로 바뀌는 범위 효과는 큰 그림을 늘이지 않고 작은 조각을 늘어놓는다. 둘레 효과(오라 룬, 폭발 연기, 베기 호)는 원둘레 길이로, 면 효과(오라 티끌, 화염 지대의 불꽃·그을음)는 원판 넓이로 조각 수를 정해 황금각 나선으로 흩뿌린다. 베기 호는 플레이어 반대쪽으로 볼록한 반원이고 조각 방향은 호의 접선이다
+
+### 렌더링
+
+- HDR 캔버스와 블룸을 켠다(`AppConfig::hdr`, [`architecture.md`](architecture.md) HDR 캔버스·HDR 후처리). 블룸 설정은 앱과 캡처 도구가 같이 쓰는 `BloomSettings()` 이고, 캔버스는 `ClearCanvas` 로 팔레트 `kNight` 색으로 지운다
+- 무엇이 빛나는지는 스프라이트 머티리얼의 밝기(`SpriteMaterial::brightness`)로 정한다. 밝기는 알베도에 곱하므로 픽셀아트의 색 단계가 남은 채 1.0 을 넘는 픽셀만 번진다. 히트박스는 모양(`HitboxLook`)마다 밝기(`kLookBrightness`)가 있고 같은 모양끼리 모아 그려 머티리얼 전환(배치 끊김)을 모양 수만큼으로 줄인다. 개체 적의 경고 불똥은 적을 다 그린 뒤 따로 모아 `kTelegraphBrightness` 로 그린다. 바닥·적·보석·HUD 는 밝기 1 이라 번지지 않는다
+- 차가운 색(시안·파랑·보라) 효과는 밝기가 높으면 채널별 클램프에서 흰색으로 타므로 캡처로 보며 밝기를 잡는다
+- 반투명 오버레이(알림 띠·선택 화면·결과 화면 배경, 스킬 목록 글자, 보스 막대 테두리, 아래 띠)는 선형 공간에서 블렌딩하므로 sRGB 공간에서 섞을 때보다 검은 덮개가 옅다. 알파 상수(`k*Alpha`)는 sRGB 공간에서 섞을 때와 같은 어둡기가 나게 잡은 값이다
+- 바닥 타일 색(`kGroundDark`·`kGroundMid`·`kGroundLight`)은 블룸 아래에서 안개처럼 떠 보이지 않게 어둡고 채도를 조금 올린 색이다
 
 ### 프로파일러 구역
 

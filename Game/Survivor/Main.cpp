@@ -85,6 +85,8 @@ int main(int argc, char** argv) {
     config.virtualWidth = survivor::kVirtualWidth;
     config.virtualHeight = survivor::kVirtualHeight;
     config.tickRate = framework::kTickRate;
+    config.hdr = true;
+    config.postFx = survivor::BloomSettings();
 
     framework::AppHooks hooks;
     hooks.onInit = [&]() { loadAssets(true); };

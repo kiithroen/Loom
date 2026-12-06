@@ -28,9 +28,9 @@ HEADER_PATH = ROOT / "Game" / "Survivor" / "AtlasLayout.h"
 PALETTE_TABLE = [
     ("0", "kInk", (13, 10, 20)),
     ("1", "kNight", (26, 22, 42)),
-    ("2", "kGroundDark", (31, 40, 46)),
-    ("3", "kGroundMid", (40, 53, 54)),
-    ("4", "kGroundLight", (62, 84, 66)),
+    ("2", "kGroundDark", (17, 27, 34)),
+    ("3", "kGroundMid", (23, 38, 39)),
+    ("4", "kGroundLight", (37, 62, 42)),
     ("b", "kBone", (214, 202, 170)),
     ("W", "kWhite", (245, 243, 235)),
     ("s", "kSkin", (226, 170, 128)),
