@@ -138,7 +138,8 @@ int main(int argc, char** argv) {
     sideview::World world;
     std::string err;
     const std::filesystem::path dir = framework::DesktopAssetDir(LOOM_SIDEVIEW_DIR);
-    if (!world.LoadRoomDirectory(dir / "Rooms", err) || !world.LoadScripts(dir / "Scripts", err)) {
+    sideview::SpriteSheet art;
+    if (!world.LoadRoomDirectory(dir / "Rooms", err) || !world.LoadScripts(dir / "Scripts", err) || !art.Load(dir, err)) {
         std::fprintf(stderr, "리소스 로드 실패: %s\n", err.c_str());
         CloseWindow();
         return 1;
@@ -146,6 +147,7 @@ int main(int argc, char** argv) {
 
     if (bossScene && !WarpToBossRoom(world)) {
         std::fprintf(stderr, "보스 방이 없다\n");
+        art.Unload();
         CloseWindow();
         return 1;
     }
@@ -170,7 +172,7 @@ int main(int argc, char** argv) {
                     continue;
                 }
                 BeginTextureMode(target);
-                sideview::RenderWorld(world, {});
+                sideview::RenderWorld(world, art, {});
                 EndTextureMode();
                 size_t mobs = 0;
                 for (const sideview::Mob& mob : world.Mobs()) {
@@ -212,6 +214,7 @@ int main(int argc, char** argv) {
         }
     }
     UnloadRenderTexture(target);
+    art.Unload();
     CloseWindow();
     return code;
 }

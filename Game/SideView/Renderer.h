@@ -2,6 +2,7 @@
 
 #include <string>
 
+#include "Art.h"
 #include "World.h"
 
 namespace sideview {
@@ -12,7 +13,8 @@ struct RenderOverlay {
     std::string loadError;
 };
 
-// 가상 해상도(kVirtualWidth x kVirtualHeight) 렌더 타깃에 HUD 와 카메라가 비추는 방을 그린다. 아직 스프라이트 없이 도형만 쓴다
-void RenderWorld(const World& world, const RenderOverlay& overlay);
+// 가상 해상도(kVirtualWidth x kVirtualHeight) 렌더 타깃에 HUD 와 카메라가 비추는 방을 그린다.
+// 아틀라스가 없으면(불러오기 실패) 판정 사각형을 도형으로 그린다
+void RenderWorld(const World& world, const SpriteSheet& sheet, const RenderOverlay& overlay);
 
 }  // namespace sideview

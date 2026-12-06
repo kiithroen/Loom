@@ -9,6 +9,7 @@
 #if !defined(__ANDROID__) && !defined(__EMSCRIPTEN__)
 #include "Framework/AssetDir.h"
 #endif
+#include "Art.h"
 #include "Loom/RuntimeTools.h"
 #include "Renderer.h"
 #include "World.h"
@@ -45,6 +46,7 @@ int main(int argc, char** argv) {
     }
 
     sideview::World world;
+    sideview::SpriteSheet sheet;
     sideview::RenderOverlay overlay;
 #if !defined(__ANDROID__) && !defined(__EMSCRIPTEN__)
     loom::SourceWatcher assetWatcher;
@@ -52,10 +54,12 @@ int main(int argc, char** argv) {
     const std::filesystem::path assetDir = framework::DesktopAssetDir(LOOM_SIDEVIEW_DIR);
 #endif
 
-    // 방 묶음을 먼저 읽고 스크립트를 읽는다. 다시 읽을 때 방 묶음이 그대로면 진행을 두고 스크립트만 바꾼다
+    // 방 묶음을 먼저 읽고 스크립트를 읽는다. 다시 읽을 때 방 묶음이 그대로면 진행을 두고 스크립트만 바꾼다.
+    // 아틀라스는 창이 생긴 뒤(onInit) 읽고, 실패하면 돌던 그림을 그대로 둔다
     auto loadAssets = [&](bool initial) {
         std::string roomErr;
         std::string scriptErr;
+        std::string atlasErr;
 #if defined(__ANDROID__)
         // 방 이름은 파일 이름에서 확장자를 뺀 것이다(LoadRoomDirectory 와 같다)
         std::vector<framework::AssetFile> roomFiles;
@@ -78,21 +82,24 @@ int main(int argc, char** argv) {
             world.LoadUnits(units, scriptErr);
         }
         (void)initial;
+        sheet.Load({}, atlasErr);
 #elif defined(__EMSCRIPTEN__)
         // --preload-file 이 Rooms·Scripts 를 가상 파일 시스템 루트에 둔다
         world.LoadRoomDirectory("/Rooms", roomErr);
         world.LoadScripts("/Scripts", scriptErr);
         (void)initial;
+        sheet.Load({}, atlasErr);
 #else
         world.LoadRoomDirectory(assetDir / "Rooms", roomErr);
         if (initial) {
             world.LoadScripts(assetDir / "Scripts", scriptErr);
-            assetWatcher.Watch({assetDir / "Scripts", assetDir / "Rooms"});
+            assetWatcher.Watch({assetDir / "Scripts", assetDir / "Rooms", assetDir / "Assets"});
         } else {
             world.ReloadScripts(assetDir / "Scripts", scriptErr);
         }
+        sheet.Load(assetDir, atlasErr);
 #endif
-        overlay.loadError = !roomErr.empty() ? roomErr : scriptErr;
+        overlay.loadError = !roomErr.empty() ? roomErr : (!scriptErr.empty() ? scriptErr : atlasErr);
         if (!overlay.loadError.empty()) {
             TraceLog(LOG_WARNING, "Failed to load assets: %s", overlay.loadError.c_str());
         }
@@ -113,6 +120,8 @@ int main(int argc, char** argv) {
 
     framework::AppHooks hooks;
     hooks.onInit = [&]() { loadAssets(true); };
+    // 텍스처는 창(GL 문맥)이 닫히기 전에 놓는다
+    hooks.onShutdown = [&]() { sheet.Unload(); };
     hooks.onSuspend = [&]() { overlay.paused = true; };
     hooks.onTick = [&](const framework::InputState& input) {
 #if !defined(__ANDROID__) && !defined(__EMSCRIPTEN__)
@@ -146,7 +155,7 @@ int main(int argc, char** argv) {
         in.shotHeld = input.IsDown(framework::Button::Secondary);
         world.Step(in);
     };
-    hooks.onRender = [&](int, int) { sideview::RenderWorld(world, overlay); };
+    hooks.onRender = [&](int, int) { sideview::RenderWorld(world, sheet, overlay); };
 
     return framework::RunApp(config, std::move(hooks));
 }
