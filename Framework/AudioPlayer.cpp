@@ -136,7 +136,7 @@ void AudioPlayer::RefreshStreamState() {
         return;
     }
     const bool validTrack =
-        currentBgm_ >= 0 && static_cast<size_t>(currentBgm_) < bgms_.size() && !bgms_[static_cast<size_t>(currentBgm_)].empty();
+        currentBgm_ >= 0 && static_cast<size_t>(currentBgm_) < bgm_.size() && !bgm_[static_cast<size_t>(currentBgm_)].empty();
     const bool shouldPlay = !muted_ && !paused_ && validTrack;
     if (shouldPlay && !streamPlaying_) {
         PlayAudioStream(stream_);

@@ -297,7 +297,7 @@ struct AppState {
     }
 
     void Suspend() {
-        pendingInput = Input{};
+        pendingInput = {};
         prevTouchDown = {};
         if (started && hooks.onSuspend) {
             hooks.onSuspend();
