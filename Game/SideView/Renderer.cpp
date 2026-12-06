@@ -64,8 +64,8 @@ constexpr float kCharacterRimWidth = 1.5f;
 constexpr float kBackWallBrightness = 0.45f;
 constexpr float kBackWallDiffuse = 1.0f;
 // 고체·발판·문 밝기 배율과 횃불 빛 확산 세기. 뒷벽보다 밝게 두되 횃불 근처에서 뒷벽처럼 밝아지게 한다
-constexpr float kTileBrightness = 0.75f;
-constexpr float kTileDiffuse = 1.0f;
+constexpr float kTileBrightness = 0.65f;
+constexpr float kTileDiffuse = 1.3f;
 
 // HUD 체력 칸. 칸 하나가 체력 1 이다
 constexpr int kHpPipW = 3;
