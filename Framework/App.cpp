@@ -5,6 +5,7 @@
 #include <memory>
 
 #include "Framework/FixedLoop.h"
+#include "Framework/Profiler.h"
 #include "Framework/Storage.h"
 #include "Loom/Assert.h"
 
@@ -207,6 +208,80 @@ void SyncWebCanvas() {
 }
 #endif
 
+// 프로파일러를 켜고 끄는 터치 손가락 수. 키보드는 F2 다
+constexpr int kProfilerTouchCount = 3;
+
+// 프로파일러 HUD 를 창 왼쪽 위에 그린다: 머리줄, 바쁜 시간 그래프(위쪽 끝은 틱 예산의 두 배), 구역 표, 카운터
+void DrawProfilerOverlay(int tickRate) {
+    const Profiler& prof = Profiler::Instance();
+    const float scale = DisplayScale();
+    const int font = std::max(10, static_cast<int>(std::lround(10.0f * scale)));
+    const int lineH = font + 2;
+    const int pad = font / 2;
+    const double budgetMs = 1000.0 / static_cast<double>(tickRate > 0 ? tickRate : 60);
+    const std::vector<Profiler::ZoneStat> zones = prof.Zones();
+    const std::vector<Profiler::CounterStat> counters = prof.Counters();
+    const int colName = pad;
+    const int colAvg = pad + font * 14;
+    const int colSelf = colAvg + font * 4;
+    const int colMax = colSelf + font * 4;
+    const int colCalls = colMax + font * 4;
+    const int width = colCalls + font * 3 + pad;
+    const int graphH = font * 4;
+    const int rows = 2 + static_cast<int>(zones.size()) + static_cast<int>(counters.size());
+    const int height = pad * 3 + rows * lineH + graphH;
+    DrawRectangle(0, 0, width, height, Color{0, 0, 0, 190});
+
+    const Color text{230, 230, 240, 255};
+    const Color dim{150, 150, 165, 255};
+    const Color warn{255, 120, 90, 255};
+    int y = pad;
+    const double busy = prof.AvgBusyMs();
+    const double interval = prof.AvgIntervalMs();
+    const std::string head = TextFormat("busy %.2f / %.1f ms   frame %.2f ms (%.0f fps)", busy, budgetMs, interval,
+                                        interval > 0.0 ? 1000.0 / interval : 0.0);
+    DrawText(head.c_str(), colName, y, font, busy > budgetMs ? warn : text);
+    y += lineH;
+
+    // 최근 프레임의 바쁜 시간 막대. 창이 낮아 표가 잘려도 보이도록 머리줄 바로 아래에 둔다.
+    // 오른쪽이 가장 최근이고 가운데 선이 틱 예산이다
+    const int frames = prof.RecordedFrames();
+    const int graphW = width - pad * 2;
+    const float barW = static_cast<float>(graphW) / static_cast<float>(Profiler::kHistory);
+    DrawRectangle(pad, y, graphW, graphH, Color{30, 30, 40, 220});
+    for (int ago = 0; ago < frames; ++ago) {
+        const double ms = prof.BusyMs(ago);
+        const float h = static_cast<float>(std::min(ms / (budgetMs * 2.0), 1.0)) * static_cast<float>(graphH);
+        const float x = static_cast<float>(pad + graphW) - barW * static_cast<float>(ago + 1);
+        DrawRectangleRec({x, static_cast<float>(y + graphH) - h, std::max(1.0f, barW), h},
+                         ms > budgetMs ? warn : Color{120, 200, 140, 255});
+    }
+    DrawLine(pad, y + graphH / 2, pad + graphW, y + graphH / 2, Color{255, 220, 90, 160});
+    y += graphH + pad;
+    DrawText("zone", colName, y, font, dim);
+    DrawText("avg", colAvg, y, font, dim);
+    DrawText("self", colSelf, y, font, dim);
+    DrawText("max", colMax, y, font, dim);
+    DrawText("calls", colCalls, y, font, dim);
+    y += lineH;
+    for (const Profiler::ZoneStat& z : zones) {
+        const Color c = z.idle ? dim : (z.maxMs > budgetMs ? warn : text);
+        DrawText(z.name, colName + z.depth * font, y, font, c);
+        DrawText(TextFormat("%.3f", z.avgMs), colAvg, y, font, c);
+        DrawText(TextFormat("%.3f", z.selfAvgMs), colSelf, y, font, c);
+        DrawText(TextFormat("%.3f", z.maxMs), colMax, y, font, c);
+        DrawText(TextFormat("%.1f", z.avgCalls), colCalls, y, font, c);
+        y += lineH;
+    }
+    for (const Profiler::CounterStat& cs : counters) {
+        DrawText(cs.name, colName, y, font, dim);
+        DrawText(TextFormat("%.1f", cs.avg), colAvg, y, font, text);
+        DrawText(TextFormat("%lld", static_cast<long long>(cs.max)), colMax, y, font, text);
+        y += lineH;
+    }
+
+}
+
 void LoomAssertToRaylib(const char* expr, const char* message, const char* file, int line) {
     TraceLog(LOG_FATAL, "Loom assert failed (%s:%d): %s — %s", file, line, expr, message);
 }
@@ -219,6 +294,7 @@ struct AppState {
     FixedLoop loop;
     InputState pendingInput{};
     uint32_t prevTouchDown = 0;
+    int prevTouchCount = 0;
     bool started = false;
     bool touchOverlayActive = false;
 
@@ -248,52 +324,105 @@ struct AppState {
         return true;
     }
 
+    // F2 나 세 손가락 터치로 프로파일러를 켜고 끈다. 끌 때 그동안의 보고서를 로그로 남긴다(안드로이드는 logcat)
+    void ToggleProfiler() {
+        const int touches = TouchPointCount();
+        const bool touchToggle = touches >= kProfilerTouchCount && prevTouchCount < kProfilerTouchCount;
+        prevTouchCount = touches;
+        if (!IsKeyPressed(KEY_F2) && !touchToggle) {
+            return;
+        }
+        Profiler& prof = Profiler::Instance();
+        if (prof.Enabled()) {
+            const std::string report = prof.FormatReport();
+            size_t pos = 0;
+            while (pos < report.size()) {
+                const size_t end = report.find('\n', pos);
+                TraceLog(LOG_INFO, "%s", report.substr(pos, end - pos).c_str());
+                pos = end == std::string::npos ? report.size() : end + 1;
+            }
+        }
+        prof.SetEnabled(!prof.Enabled());
+    }
+
+    // 한 프레임: 입력 → 고정 틱(0번 이상) → 가상 해상도 캔버스에 그리기 → 창에 늘려 그리고 HUD → 버퍼 교체.
+    // 프로파일러 구역도 이 단계대로 나눈다. 버퍼 교체(EndDrawing)는 프레임 제한·수직 동기 대기를 포함하므로 기다리는 구역이다
     void Frame() {
+        Profiler& prof = Profiler::Instance();
+        prof.BeginFrame();
 #ifdef __EMSCRIPTEN__
         SyncWebCanvas();
 #endif
         if (!EnsureStarted()) {
+            prof.EndFrame(GetFrameTime());
             return;
         }
-        if (!touchOverlayActive && config.touchOverlay == TouchOverlay::OnFirstTouch && TouchPointCount() > 0) {
-            touchOverlayActive = true;
-        }
-        g_touchOverlayActive = touchOverlayActive;
-        const bool blockKeyboard = hooks.shouldBlockKeyboard && hooks.shouldBlockKeyboard();
-        const bool blockMouse = hooks.shouldBlockMouse && hooks.shouldBlockMouse();
-        InputState frame = PollInput(touchOverlayActive, !blockKeyboard, !blockMouse);
-        if (touchOverlayActive) {
-            uint32_t touchDown = frame.down & (Mask(Button::Action) | Mask(Button::Secondary) | Mask(Button::Roll) |
-                                               Mask(Button::Skill) | Mask(Button::Pause));
-            // 터치 엣지는 이전 프레임과 비교해 보완한다
-            frame.pressed |= (touchDown & ~prevTouchDown);
-            frame.released |= (~touchDown & prevTouchDown);
-            prevTouchDown = touchDown;
-        }
-        pendingInput.Accumulate(frame);
-
-        loop.Advance(GetFrameTime(), [&]() {
-            if (hooks.onTick) {
-                hooks.onTick(pendingInput);
+        {
+            LOOM_PROFILE_SCOPE("Input");
+            ToggleProfiler();
+            if (!touchOverlayActive && config.touchOverlay == TouchOverlay::OnFirstTouch && TouchPointCount() > 0) {
+                touchOverlayActive = true;
             }
-            pendingInput.ConsumeEdges();
-        });
+            g_touchOverlayActive = touchOverlayActive;
+            const bool blockKeyboard = hooks.shouldBlockKeyboard && hooks.shouldBlockKeyboard();
+            const bool blockMouse = hooks.shouldBlockMouse && hooks.shouldBlockMouse();
+            InputState frame = PollInput(touchOverlayActive, !blockKeyboard, !blockMouse);
+            if (touchOverlayActive) {
+                uint32_t touchDown = frame.down & (Mask(Button::Action) | Mask(Button::Secondary) | Mask(Button::Roll) |
+                                                   Mask(Button::Skill) | Mask(Button::Pause));
+                // 터치 엣지는 이전 프레임과 비교해 보완한다
+                frame.pressed |= (touchDown & ~prevTouchDown);
+                frame.released |= (~touchDown & prevTouchDown);
+                prevTouchDown = touchDown;
+            }
+            pendingInput.Accumulate(frame);
+        }
 
-        canvas.Begin();
-        if (hooks.onRender) {
-            hooks.onRender(canvas.Width(), canvas.Height());
+        {
+            LOOM_PROFILE_SCOPE("Update");
+            loop.Advance(GetFrameTime(), [&]() {
+                LOOM_PROFILE_SCOPE("Tick");
+                if (hooks.onTick) {
+                    hooks.onTick(pendingInput);
+                }
+                pendingInput.ConsumeEdges();
+            });
         }
-        canvas.End();
 
-        BeginDrawing();
-        canvas.Present(config.letterboxColor, config.integerScaling);
-        if (touchOverlayActive) {
-            DrawTouchOverlay(GetScreenWidth(), GetScreenHeight());
+        {
+            // raylib 은 그리기를 모았다가 캔버스를 닫을 때(EndTextureMode) GPU 로 보낸다. 게임의 그리기 구역은 정점을 쌓는
+            // CPU 시간이고, 모은 그리기를 보내는 시간은 Flush 에 들어간다
+            LOOM_PROFILE_SCOPE("Render");
+            canvas.Begin();
+            if (hooks.onRender) {
+                hooks.onRender(canvas.Width(), canvas.Height());
+            }
+            {
+                LOOM_PROFILE_SCOPE("Flush");
+                canvas.End();
+            }
         }
-        if (hooks.onOverlayRender) {
-            hooks.onOverlayRender(canvas);
+
+        {
+            LOOM_PROFILE_SCOPE("Present");
+            BeginDrawing();
+            canvas.Present(config.letterboxColor, config.integerScaling);
+            if (touchOverlayActive) {
+                DrawTouchOverlay(GetScreenWidth(), GetScreenHeight());
+            }
+            if (hooks.onOverlayRender) {
+                hooks.onOverlayRender(canvas);
+            }
+            if (prof.Enabled()) {
+                LOOM_PROFILE_SCOPE("ProfilerHud");
+                DrawProfilerOverlay(config.tickRate);
+            }
         }
-        EndDrawing();
+        {
+            LOOM_PROFILE_IDLE_SCOPE("Swap+Wait");
+            EndDrawing();
+        }
+        prof.EndFrame(GetFrameTime());
     }
 
     void Suspend() {

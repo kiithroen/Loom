@@ -84,7 +84,7 @@ CMake `FetchContent` 로 받는다. raylib 는 릴리스 태그로, 디버그 UI
 | `GoldenTests.cpp` | common | 위 골든 묶음 |
 | `CoreApiTests.cpp` | common | 호스트·컴파일러·직렬화 등 코어 공개 API |
 | `CoreRuntimeTests.cpp` | common | 스케줄러·핸들·despawn·필드 접근·대기 바인딩·바이트코드 헤더·프레임워크 런타임·호스트 매니페스트·추적·개발 도구(`RuntimeTools`) |
-| `FrameworkTests.cpp` | common | 2계층 `ObjectTable` 수명·조회·순회와 바인딩 도우미 |
+| `FrameworkTests.cpp` | common | 2계층 `ObjectTable` 수명·조회·순회와 바인딩 도우미, 프레임 프로파일러의 켜고 끄기·구역 트리·자기 시간·기다리는 구역·카운터 |
 | `GameDungeonTests.cpp` | topview | 던전 생성·방 템플릿·방 전환·조우·함정·층 진행·방 크기·피격 이벤트·런 흐름 |
 | `GameCombatTests.cpp` | topview | 적 스크립트·근접·패링과 가드·투사체·적 원형·구르기·가드 브레이크·환경 시너지 |
 | `GameProgressTests.cpp` | topview | 유물·보스·보상·스킬·무기·데이터·모드·오디오·디버그 API·플레이어 스크립트·입력·게임 매니페스트만으로 스크립트 컴파일 |

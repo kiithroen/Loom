@@ -28,6 +28,7 @@ flowchart TD
   - 칩튠 오디오: `Framework/Synth.h` 는 raylib 없는 결정적 파형 합성(펄스·삼각파·LFSR 노이즈, 주파수 스윕, 노트 열, 16스텝 패턴 루프 곡 `LoopSong`)이고, `Framework/AudioPlayer.h` 는 게임이 정한 번호로 효과음(`Sound`)을 틀고 BGM 루프 하나를 `AudioStream` 으로 이어 채운다. 효과음 레시피와 곡 데이터, 마스터 게인은 게임이 갖는다. 웹은 첫 입력에서 오디오 잠금을 풀고, 화면에서 내려가면 게임이 `onSuspend` 에서 BGM 을 멈춘다
   - 리소스 로더(`LoadFileData` / 임베드 헤더). 웹 오디오 잠금은 miniaudio 가 click·touchend 에서, `Web/shell.html` 이 keydown 에서 푼다
   - 디버그 UI(데스크톱, `LOOM_ENABLE_DEBUG_UI`): `game_debug_ui` 타깃의 `Framework/DebugUi.h` 가 Dear ImGui 사이드 패널과 공통 Loom / Time 탭(시간 조절, 틱 통계, 런타임 오류, 인스턴스·트랙 인스펙터, 추적 로그)을 갖고 게임은 자기 탭을 더한다. 시간 조절 `Framework/DebugTime.h` 는 디버그 UI 없이도 쓴다([`debug_ui.md`](debug_ui.md))
+  - 프레임 프로파일러(`Framework/Profiler.h`, 헤더만): 이름 붙은 구역을 계층으로 재 최근 프레임의 평균·최대·자기 시간과 카운터를 모은다. 앱 루프가 입력·틱·그리기·출력·버퍼 교체(기다림) 구역을 스스로 나누고, `F2`·세 손가락 터치로 창 HUD 를 켜며 끌 때 보고서를 로그에 남긴다. 헤더만이라 시뮬레이션 계층도 구역을 건다([`profiler.md`](profiler.md))
   - 저장 파일(`Framework/Storage.h`): `AppConfig::storageId` 이름의 플랫폼별 저장 폴더(Windows `%APPDATA%`, 그 밖의 데스크톱 `$XDG_DATA_HOME`, 웹은 IndexedDB 와 동기화하는 IDBFS 폴더, 안드로이드는 앱 내부 저장소 `internalDataPath`)에 파일 이름으로 읽고 쓴다. 쓰기는 임시 파일을 거쳐 바꿔치기하고, 웹은 쓴 뒤 IndexedDB 에 반영한다. 웹은 IndexedDB 에서 불러오기를 마친 첫 프레임에 `onInit` 을 부른다
 - **공통 런타임 (헤드리스 가능)**:
   - 고정 틱 누적기(`Step`)와 결정적 시뮬레이션 루프
@@ -48,7 +49,7 @@ flowchart TD
 | `loom_core` | 1계층 (`Loom::Core`) | `Include/Loom/`, `Source/Loom/` |
 | `loom_runtime` | 2계층 헤드리스 공통 런타임 | `Include/Loom/` (`ScriptRuntime.h`, `RuntimeTools.h`, `HeadlessTest.h`), `Source/Loom/` (`ScriptRuntime.cpp`, `RuntimeTools.cpp`) |
 | `game_framework_headers` | 2계층 공통 헤더 경로(`"Framework/X.h"`, 저장소 루트) | 헤더만 쓰는 헤드리스 타깃(`topview_sim`·테스트)이 링크한다 |
-| `game_framework` | 2계층 raylib 플랫폼 셸과 게임 공통 도구 | `Framework/` (`Input.h`, `FixedLoop.h`, `App.*`, `Storage.*`, `Synth.*`, `AudioPlayer.*`, `DebugTime.h`, `ObjectTable.h`, 데스크톱 개발용 `AssetDir.h`·`FrameSheet.*`). `ObjectTable.h` 는 헤더만이라 raylib 없는 `topview_sim`·테스트도 쓴다 |
+| `game_framework` | 2계층 raylib 플랫폼 셸과 게임 공통 도구 | `Framework/` (`Input.h`, `FixedLoop.h`, `App.*`, `Storage.*`, `Synth.*`, `AudioPlayer.*`, `DebugTime.h`, `ObjectTable.h`, `Profiler.h`, 데스크톱 개발용 `AssetDir.h`·`FrameSheet.*`). `ObjectTable.h`·`Profiler.h` 는 헤더만이라 raylib 없는 `topview_sim`·테스트도 쓴다 |
 | `game_debug_ui` | 2계층 디버그 패널(데스크톱, `LOOM_ENABLE_DEBUG_UI`) | `Framework/DebugUi.*` |
 | `topview_sim` / `loom_topview` | 3계층 탑다운 샘플 게임 | `Game/TopView/` ([`sample_topview.md`](sample_topview.md)) |
 | `sideview_sim` / `loom_sideview` | 3계층 횡스크롤 샘플 게임(데스크톱만) | `Game/SideView/` ([`sample_sideview.md`](sample_sideview.md)) |

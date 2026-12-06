@@ -1,11 +1,14 @@
-// 2계층 프레임워크 헤드리스 테스트. framework::ObjectTable 의 수명·조회·순회를 게임과 무관한 작은 오브젝트로 확인한다
+// 2계층 프레임워크 헤드리스 테스트. framework::ObjectTable 의 수명·조회·순회를 게임과 무관한 작은 오브젝트로 확인하고,
+// framework::Profiler 의 구역 트리·호출 수·자기 시간·기다리는 구역·카운터·켜고 끄기 규칙을 확인한다(시간 값 자체는 보지 않는다)
 
+#include <cmath>
 #include <cstdio>
 #include <cstdint>
 #include <string>
 #include <vector>
 
 #include "Framework/ObjectTable.h"
+#include "Framework/Profiler.h"
 #include "Loom/ScriptRuntime.h"
 #include "TestSupport.h"
 
@@ -289,6 +292,215 @@ script S {
     return true;
 }
 
+// ---- 프로파일러 ----
+
+// 같은 시각 값으로 낸 합끼리 견줄 때의 허용 오차(밀리초). 나노초 정수를 실수로 나눈 반올림만 남는다
+constexpr double kProfileEpsilon = 1e-6;
+
+const framework::Profiler::ZoneStat* FindZone(const std::vector<framework::Profiler::ZoneStat>& zones, const char* name,
+                                              int depth) {
+    for (const framework::Profiler::ZoneStat& z : zones) {
+        if (std::string(z.name) == name && z.depth == depth) {
+            return &z;
+        }
+    }
+    return nullptr;
+}
+
+bool RunProfilerToggleTest(std::string& reason) {
+    // 꺼져 있으면 구역을 열지 않고, 켜기는 다음 BeginFrame 부터 적용한다. 다시 켜면 지난 기록을 지운다
+    framework::Profiler prof;
+    prof.BeginFrame();
+    if (prof.Push("A")) {
+        reason = "꺼져 있는데 구역을 열었다";
+        return false;
+    }
+    prof.EndFrame(0.0f);
+    prof.SetEnabled(true);
+    if (prof.Enabled() || prof.Push("A")) {
+        reason = "BeginFrame 전에 켜졌다";
+        return false;
+    }
+    prof.BeginFrame();
+    if (!prof.Enabled() || !prof.Push("A")) {
+        reason = "켠 뒤 BeginFrame 에서 구역을 열지 못했다";
+        return false;
+    }
+    prof.Pop();
+    prof.EndFrame(0.0f);
+    if (prof.Push("A")) {
+        reason = "EndFrame 뒤에 구역을 열었다";
+        return false;
+    }
+    if (prof.RecordedFrames() != 1) {
+        reason = "기록된 프레임 수가 1 이 아니다";
+        return false;
+    }
+    prof.SetEnabled(false);
+    prof.BeginFrame();
+    prof.EndFrame(0.0f);
+    prof.SetEnabled(true);
+    prof.BeginFrame();
+    if (prof.RecordedFrames() != 0) {
+        reason = "다시 켰는데 지난 기록이 남았다";
+        return false;
+    }
+    prof.EndFrame(0.0f);
+    return true;
+}
+
+bool RunProfilerTreeTest(std::string& reason) {
+    // 프레임마다 A{B, B}, 기다리는 C, 그리고 다른 부모 아래의 B 를 연다
+    constexpr int kFrames = 3;
+    framework::Profiler prof;
+    prof.SetEnabled(true);
+    const std::string sameName = "B";  // 리터럴과 주소가 다른 같은 이름도 한 노드다
+    for (int f = 0; f < kFrames; ++f) {
+        prof.BeginFrame();
+        prof.Push("A");
+        prof.Push("B");
+        prof.Pop();
+        prof.Push(sameName.c_str());
+        prof.Pop();
+        prof.Pop();
+        prof.Push("C", true);
+        prof.Pop();
+        prof.Push("B");
+        prof.Pop();
+        prof.EndFrame(0.016f);
+    }
+    const std::vector<framework::Profiler::ZoneStat> zones = prof.Zones();
+    const char* order[] = {"Frame", "A", "B", "C", "B"};
+    const int depths[] = {0, 1, 2, 1, 1};
+    if (zones.size() != std::size(order)) {
+        reason = "구역 수가 다르다: " + std::to_string(zones.size());
+        return false;
+    }
+    for (size_t i = 0; i < zones.size(); ++i) {
+        if (std::string(zones[i].name) != order[i] || zones[i].depth != depths[i]) {
+            reason = "구역 순서나 깊이가 다르다: " + std::to_string(i);
+            return false;
+        }
+    }
+    const auto* a = FindZone(zones, "A", 1);
+    const auto* ab = FindZone(zones, "B", 2);
+    const auto* c = FindZone(zones, "C", 1);
+    const auto* b = FindZone(zones, "B", 1);
+    const auto* frame = FindZone(zones, "Frame", 0);
+    if (a->avgCalls != 1.0 || ab->avgCalls != 2.0 || c->avgCalls != 1.0 || b->avgCalls != 1.0 || frame->avgCalls != 1.0) {
+        reason = "호출 수가 다르다";
+        return false;
+    }
+    if (!c->idle || a->idle || ab->idle) {
+        reason = "기다리는 구역 표시가 다르다";
+        return false;
+    }
+    if (std::abs(a->selfAvgMs - (a->avgMs - ab->avgMs)) > kProfileEpsilon ||
+        std::abs(frame->selfAvgMs - (frame->avgMs - a->avgMs - c->avgMs - b->avgMs)) > kProfileEpsilon) {
+        reason = "자기 시간이 자식을 뺀 값이 아니다";
+        return false;
+    }
+    if (frame->selfAvgMs < -kProfileEpsilon || a->selfAvgMs < -kProfileEpsilon || a->maxMs + kProfileEpsilon < a->avgMs) {
+        reason = "자기 시간이 음수이거나 최대가 평균보다 작다";
+        return false;
+    }
+    if (std::abs(prof.AvgBusyMs() - (frame->avgMs - c->avgMs)) > kProfileEpsilon) {
+        reason = "바쁜 시간이 프레임에서 기다리는 구역을 뺀 값이 아니다";
+        return false;
+    }
+    if (std::abs(prof.AvgIntervalMs() - 16.0) > 1e-3) {
+        reason = "프레임 간격 평균이 다르다";
+        return false;
+    }
+    return true;
+}
+
+bool RunProfilerUnbalancedTest(std::string& reason) {
+    // 닫지 않은 구역은 EndFrame 이 닫고, 프레임 밖의 Pop 은 아무것도 하지 않는다
+    framework::Profiler prof;
+    prof.SetEnabled(true);
+    prof.BeginFrame();
+    prof.Pop();
+    prof.Push("Open");
+    prof.Push("Inner");
+    prof.EndFrame(0.0f);
+    prof.Pop();
+    prof.BeginFrame();
+    prof.Push("Open");
+    prof.Pop();
+    prof.EndFrame(0.0f);
+    const std::vector<framework::Profiler::ZoneStat> zones = prof.Zones();
+    const auto* open = FindZone(zones, "Open", 1);
+    const auto* inner = FindZone(zones, "Inner", 2);
+    if (zones.size() != 3 || open == nullptr || inner == nullptr || open->avgCalls != 1.0 || inner->avgCalls != 0.5) {
+        reason = "닫지 않은 구역 처리가 다르다";
+        return false;
+    }
+    return true;
+}
+
+bool RunProfilerCountersHistoryTest(std::string& reason) {
+    // 부르지 않은 프레임은 지난 값이 남고, 기록은 최근 kHistory 프레임만 남는다
+    constexpr int64_t kFirst = 5;
+    constexpr int64_t kThird = 9;
+    framework::Profiler prof;
+    prof.SetEnabled(true);
+    prof.BeginFrame();
+    prof.SetCounter("n", kFirst);
+    prof.EndFrame(0.0f);
+    prof.BeginFrame();
+    prof.EndFrame(0.0f);
+    prof.BeginFrame();
+    prof.SetCounter("n", kThird);
+    prof.EndFrame(0.0f);
+    const std::vector<framework::Profiler::CounterStat> counters = prof.Counters();
+    if (counters.size() != 1 || counters[0].max != kThird || counters[0].last != kThird ||
+        std::abs(counters[0].avg - static_cast<double>(kFirst * 2 + kThird) / 3.0) > kProfileEpsilon) {
+        reason = "카운터 값이 다르다";
+        return false;
+    }
+    for (int i = 0; i < framework::Profiler::kHistory; ++i) {
+        prof.BeginFrame();
+        prof.EndFrame(0.0f);
+    }
+    if (prof.RecordedFrames() != framework::Profiler::kHistory || prof.Counters()[0].max != kThird ||
+        prof.Counters()[0].avg != static_cast<double>(kThird)) {
+        reason = "기록 창이 최근 프레임만 남기지 않는다";
+        return false;
+    }
+    return true;
+}
+
+bool RunProfilerScopeTest(std::string& reason) {
+    // 전역 프로파일러와 구역 매크로. 꺼져 있으면 매크로는 아무것도 열지 않는다
+    framework::Profiler& prof = framework::Profiler::Instance();
+    prof.SetEnabled(true);
+    prof.BeginFrame();
+    {
+        LOOM_PROFILE_SCOPE("Outer");
+        LOOM_PROFILE_IDLE_SCOPE("Wait");
+    }
+    prof.EndFrame(0.0f);
+    const std::vector<framework::Profiler::ZoneStat> zones = prof.Zones();
+    const auto* wait = FindZone(zones, "Wait", 2);
+    const bool ok = FindZone(zones, "Outer", 1) != nullptr && wait != nullptr && wait->idle;
+    prof.SetEnabled(false);
+    prof.BeginFrame();
+    {
+        LOOM_PROFILE_SCOPE("Ignored");
+    }
+    prof.EndFrame(0.0f);
+    if (!ok) {
+        reason = "구역 매크로가 트리를 만들지 않았다";
+        return false;
+    }
+    if (FindZone(prof.Zones(), "Ignored", 1) != nullptr) {
+        reason = "꺼진 프로파일러가 구역을 열었다";
+        return false;
+    }
+    return true;
+}
+
 }  // namespace
 
 void RunFrameworkTests(int& passed, int& failed) {
@@ -298,4 +510,9 @@ void RunFrameworkTests(int& passed, int& failed) {
     RunTest("Framework/object_table_reload_clear", RunObjectTableReloadClearTest, passed, failed);
     RunTest("Framework/object_table_bind_helpers", RunObjectTableBindHelpersTest, passed, failed);
     RunTest("Framework/object_table_reentry", RunObjectTableReentryTest, passed, failed);
+    RunTest("Framework/profiler_toggle", RunProfilerToggleTest, passed, failed);
+    RunTest("Framework/profiler_tree", RunProfilerTreeTest, passed, failed);
+    RunTest("Framework/profiler_unbalanced", RunProfilerUnbalancedTest, passed, failed);
+    RunTest("Framework/profiler_counters_history", RunProfilerCountersHistoryTest, passed, failed);
+    RunTest("Framework/profiler_scope", RunProfilerScopeTest, passed, failed);
 }
