@@ -59,7 +59,7 @@ public:
             return;
         }
         if (nodes_.empty()) {
-            nodes_.push_back(Node{"Frame", -1, 0, false});
+            nodes_.push_back(Node{"Frame", -1, 0, false, {}});
         }
         for (Node& n : nodes_) {
             n.frameNs = 0;
@@ -257,7 +257,7 @@ private:
             }
         }
         const int index = static_cast<int>(nodes_.size());
-        nodes_.push_back(Node{name, parent, nodes_[static_cast<size_t>(parent)].depth + 1, idle});
+        nodes_.push_back(Node{name, parent, nodes_[static_cast<size_t>(parent)].depth + 1, idle, {}});
         nodes_[static_cast<size_t>(parent)].children.push_back(index);
         return index;
     }
