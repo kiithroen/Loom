@@ -21,14 +21,6 @@ constexpr std::array<std::string_view, 2> kRunScripts{"Director", "Progression"}
 
 float Len(float x, float y) { return std::sqrt(x * x + y * y); }
 
-constexpr float MaxEnemyRadius() {
-    float r = 0.0f;
-    for (const EnemyKindInfo& kind : kEnemyKinds) {
-        r = kind.radius > r ? kind.radius : r;
-    }
-    return r;
-}
-constexpr float kMaxEnemyRadius = MaxEnemyRadius();
 
 }  // namespace
 
@@ -383,7 +375,7 @@ void World::ContactDamage() {
     if (player_.dead) {
         return;
     }
-    QueryGrid(player_.x, player_.y, kTuning.playerRadius + kMaxEnemyRadius, queryScratch_);
+    QueryGrid(player_.x, player_.y, kTuning.playerRadius + grid_.maxRadius, queryScratch_);
     for (int index : queryScratch_) {
         if (!enemies_.IsLive(static_cast<size_t>(index))) {
             continue;
@@ -616,6 +608,7 @@ void World::MoveEnemies() {
     auto& goals = squadGoalsScratch_;
     auto& stepX = stepXScratch_;
     auto& stepY = stepYScratch_;
+    AccumulateSeparation(stepX, stepY);
     for (size_t i = 0; i < n; ++i) {
         if (!enemies_.IsLive(i)) {
             continue;
@@ -648,31 +641,8 @@ void World::MoveEnemies() {
                 sy = ty / dist * move;
             }
         }
-        QueryGrid(e.x, e.y, e.radius + kMaxEnemyRadius, queryScratch_);
-        for (int j : queryScratch_) {
-            if (static_cast<size_t>(j) == i || !enemies_.IsLive(static_cast<size_t>(j))) {
-                continue;
-            }
-            const Enemy& o = enemies_[static_cast<size_t>(j)];
-            float ox = e.x - o.x;
-            float oy = e.y - o.y;
-            float d = Len(ox, oy);
-            const float minDist = e.radius + o.radius;
-            if (d >= minDist) {
-                continue;
-            }
-            if (d < 0.001f) {
-                const float a = kGoldenAngle * static_cast<float>(i);
-                ox = std::cos(a);
-                oy = std::sin(a);
-                d = 1.0f;
-            }
-            const float push = (minDist - d) * kTuning.separationStrength * 0.5f;
-            sx += ox / d * push;
-            sy += oy / d * push;
-        }
-        stepX[i] = sx + e.knockX;
-        stepY[i] = sy + e.knockY;
+        stepX[i] += sx + e.knockX;
+        stepY[i] += sy + e.knockY;
     }
     for (size_t i = 0; i < n; ++i) {
         if (!enemies_.IsLive(i)) {
@@ -811,10 +781,68 @@ void World::BuildGrid() {
         g.start[c + 1] += g.start[c];
     }
     g.items.assign(static_cast<size_t>(g.start[cells]), 0);
+    g.bodies.resize(g.items.size());
+    g.maxRadius = 0.0f;
     gridFillScratch_.assign(g.start.begin(), g.start.end() - 1);
     for (size_t i = 0; i < enemies_.Size(); ++i) {
         if (enemies_.IsLive(i)) {
-            g.items[static_cast<size_t>(gridFillScratch_[cellOf(enemies_[i])]++)] = static_cast<int>(i);
+            const Enemy& e = enemies_[i];
+            const size_t k = static_cast<size_t>(gridFillScratch_[cellOf(e)]++);
+            g.items[k] = static_cast<int>(i);
+            g.bodies[k] = {e.x, e.y, e.radius, static_cast<int>(i)};
+            g.maxRadius = std::max(g.maxRadius, e.radius);
+        }
+    }
+}
+
+// 칸마다 그 칸의 적을 차례로 두고, 둘레 칸의 bodies 를 칸 순서대로 더한다. 더하는 순서는 위치와 테이블 순서로만 정해진다
+void World::AccumulateSeparation(std::vector<float>& pushX, std::vector<float>& pushY) const {
+    const Grid& g = grid_;
+    const float half = kTuning.separationStrength * 0.5f;
+    for (int cy = 0; cy < g.rows; ++cy) {
+        for (int cx = 0; cx < g.cols; ++cx) {
+            const size_t c = static_cast<size_t>(cy) * static_cast<size_t>(g.cols) + static_cast<size_t>(cx);
+            for (int k = g.start[c]; k < g.start[c + 1]; ++k) {
+                const GridBody& a = g.bodies[static_cast<size_t>(k)];
+                const float reach = a.radius + g.maxRadius;
+                const int qx0 = std::max(0, static_cast<int>(std::floor((a.x - reach - g.originX) / g.cell)));
+                const int qy0 = std::max(0, static_cast<int>(std::floor((a.y - reach - g.originY) / g.cell)));
+                const int qx1 = std::min(g.cols - 1, static_cast<int>(std::floor((a.x + reach - g.originX) / g.cell)));
+                const int qy1 = std::min(g.rows - 1, static_cast<int>(std::floor((a.y + reach - g.originY) / g.cell)));
+                float sx = 0.0f;
+                float sy = 0.0f;
+                for (int qy = qy0; qy <= qy1; ++qy) {
+                    const size_t row = static_cast<size_t>(qy) * static_cast<size_t>(g.cols);
+                    const int b0 = g.start[row + static_cast<size_t>(qx0)];
+                    const int b1 = g.start[row + static_cast<size_t>(qx1) + 1];
+                    // 한 줄의 칸들은 bodies 에서 이어져 있다
+                    for (int m = b0; m < b1; ++m) {
+                        const GridBody& o = g.bodies[static_cast<size_t>(m)];
+                        if (m == k) {
+                            continue;
+                        }
+                        float ox = a.x - o.x;
+                        float oy = a.y - o.y;
+                        const float minDist = a.radius + o.radius;
+                        const float d2 = ox * ox + oy * oy;
+                        if (d2 >= minDist * minDist) {
+                            continue;
+                        }
+                        float d = std::sqrt(d2);
+                        if (d < 0.001f) {
+                            const float ang = kGoldenAngle * static_cast<float>(a.index);
+                            ox = std::cos(ang);
+                            oy = std::sin(ang);
+                            d = 1.0f;
+                        }
+                        const float push = (minDist - d) * half;
+                        sx += ox / d * push;
+                        sy += oy / d * push;
+                    }
+                }
+                pushX[static_cast<size_t>(a.index)] += sx;
+                pushY[static_cast<size_t>(a.index)] += sy;
+            }
         }
     }
 }
@@ -893,7 +921,7 @@ void World::StepHitboxes() {
         if (h.damage <= 0) {
             queryScratch_.clear();
         } else {
-            QueryGrid(h.x, h.y, h.radius + kMaxEnemyRadius, queryScratch_);
+            QueryGrid(h.x, h.y, h.radius + grid_.maxRadius, queryScratch_);
         }
         for (int index : queryScratch_) {
             const size_t i = static_cast<size_t>(index);

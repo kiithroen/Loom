@@ -60,7 +60,7 @@ struct Tuning {
     int xpGrowth = 4;
 
     // 공간 격자 칸 크기
-    float gridCell = 32.0f;
+    float gridCell = 16.0f;
 };
 
 inline constexpr Tuning kTuning{};

@@ -3,6 +3,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstdint>
 #include <filesystem>
 #include <string>
 #include <string_view>
@@ -196,6 +197,82 @@ bool RunSeparationTest(std::string& reason) {
     return true;
 }
 
+bool RunSeparationMixedTest(std::string& reason) {
+    // 크기가 다른 적을 촘촘히 깔고 한 틱 움직인 결과를 모든 쌍을 보는 계산과 견준다. 격자가 이웃을 빠뜨리면 어긋난다
+    constexpr int kCount = 40;
+    constexpr float kBoxX = 120.0f;
+    constexpr float kBoxY = 40.0f;
+    constexpr float kBoxSize = 50.0f;
+    constexpr float kTolerance = 1e-3f;
+    World world;
+    if (!Load(world, std::string(kIdleScript), reason)) {
+        return false;
+    }
+    uint32_t lcg = 12345u;
+    auto next = [&lcg]() {
+        lcg = lcg * 1664525u + 1013904223u;
+        return static_cast<float>(lcg >> 8) / static_cast<float>(1u << 24);
+    };
+    for (int i = 0; i < kCount; ++i) {
+        const int kind = i % static_cast<int>(kEnemyKinds.size());
+        world.SpawnEnemy(kind, kBoxX + next() * kBoxSize, kBoxY + next() * kBoxSize);
+    }
+    std::vector<Enemy> before;
+    for (const Enemy& e : world.Enemies()) {
+        before.push_back(e);
+    }
+    const survivor::Player& p = world.PlayerState();
+    const float px = p.x;
+    const float py = p.y;
+    StepIdle(world, 1);
+    std::vector<Enemy> after;
+    for (const Enemy& e : world.Enemies()) {
+        after.push_back(e);
+    }
+    if (after.size() != before.size()) {
+        reason = "적 수가 바뀌었다";
+        return false;
+    }
+    int overlaps = 0;
+    for (size_t i = 0; i < before.size(); ++i) {
+        const Enemy& e = before[i];
+        float ex = 0.0f;
+        float ey = 0.0f;
+        const float tx = px - e.x;
+        const float ty = py - e.y;
+        const float dist = std::hypot(tx, ty);
+        const float move = std::min(e.speed, dist);
+        ex += tx / dist * move;
+        ey += ty / dist * move;
+        for (size_t j = 0; j < before.size(); ++j) {
+            const Enemy& o = before[j];
+            const float ox = e.x - o.x;
+            const float oy = e.y - o.y;
+            const float d = std::hypot(ox, oy);
+            const float minDist = e.radius + o.radius;
+            if (j == i || d >= minDist) {
+                continue;
+            }
+            ++overlaps;
+            const float push = (minDist - d) * kTuning.separationStrength * 0.5f;
+            ex += ox / d * push;
+            ey += oy / d * push;
+        }
+        const float dx = after[i].x - e.x;
+        const float dy = after[i].y - e.y;
+        if (std::abs(dx - ex) > kTolerance || std::abs(dy - ey) > kTolerance) {
+            reason = "적 " + std::to_string(i) + " 의 이동이 모든 쌍 계산과 다르다: (" + std::to_string(dx) + ", " +
+                     std::to_string(dy) + ") 기대 (" + std::to_string(ex) + ", " + std::to_string(ey) + ")";
+            return false;
+        }
+    }
+    if (overlaps == 0) {
+        reason = "겹친 쌍이 없어 검사가 되지 않았다";
+        return false;
+    }
+    return true;
+}
+
 bool RunContactDamageTest(std::string& reason) {
     World world;
     if (!Load(world, std::string(kIdleScript), reason)) {
@@ -232,6 +309,54 @@ bool RunContactDamageTest(std::string& reason) {
         return false;
     }
     return true;
+}
+
+bool RunGridReachTest(std::string& reason) {
+    // 가장 큰 적은 가운데가 조회 반경 밖이어도 몸이 닿으면 플레이어·히트박스와 겹친 것이다
+    constexpr float kInside = 0.9f;
+    constexpr float kHitboxRadius = 1.0f;
+    constexpr float kHitboxY = 100.0f;
+    int big = 0;
+    for (size_t i = 0; i < kEnemyKinds.size(); ++i) {
+        big = kEnemyKinds[i].radius > kEnemyKinds[static_cast<size_t>(big)].radius ? static_cast<int>(i) : big;
+    }
+    const float r = kEnemyKinds[static_cast<size_t>(big)].radius;
+    {
+        World world;
+        if (!Load(world, std::string(kIdleScript), reason)) {
+            return false;
+        }
+        world.SpawnEnemy(big, (kTuning.playerRadius + r) * kInside, 0.0f);
+        world.Step({});
+        if (world.PlayerState().hp != kTuning.playerMaxHp - kEnemyKinds[static_cast<size_t>(big)].damage) {
+            reason = "몸이 닿은 큰 적의 피해를 받지 않았다";
+            return false;
+        }
+    }
+    const std::string source = R"(
+script Poker
+{
+    initial state S
+    {
+        enter { SpawnHitbox(HitboxLook.Bolt, vec2(0.0, )" + std::to_string(kHitboxY) + R"(), )" +
+                               std::to_string(kHitboxRadius) + R"(, 1, 0); }
+    }
+}
+script Progression { initial state S { enter { GrantSkill("Poker"); } } }
+)";
+    World world;
+    if (!Load(world, source, reason)) {
+        return false;
+    }
+    world.TeleportPlayer(0.0f, -200.0f);
+    const int id = world.Enemies()[world.SpawnEnemy(big, (kHitboxRadius + r) * kInside, kHitboxY)].id;
+    StepIdle(world, 2);
+    const Enemy* e = FindEnemy(world, id);
+    if (e == nullptr || e->hp != kEnemyKinds[static_cast<size_t>(big)].hp - 1) {
+        reason = "몸이 닿은 큰 적을 히트박스가 때리지 않았다";
+        return false;
+    }
+    return NoRuntimeErrors(world, reason);
 }
 
 bool RunHitboxPierceTest(std::string& reason) {
@@ -1779,6 +1904,8 @@ void RunSurvivorTests(int& passed, int& failed) {
     RunTest("Survivor/player_move", RunPlayerMoveTest, passed, failed);
     RunTest("Survivor/enemy_chase", RunEnemyChaseTest, passed, failed);
     RunTest("Survivor/separation", RunSeparationTest, passed, failed);
+    RunTest("Survivor/separation_mixed", RunSeparationMixedTest, passed, failed);
+    RunTest("Survivor/grid_reach", RunGridReachTest, passed, failed);
     RunTest("Survivor/contact_damage", RunContactDamageTest, passed, failed);
     RunTest("Survivor/hitbox_pierce", RunHitboxPierceTest, passed, failed);
     RunTest("Survivor/hitbox_rehit", RunHitboxRehitTest, passed, failed);

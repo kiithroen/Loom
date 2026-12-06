@@ -267,15 +267,25 @@ public:
     const std::vector<loom::Diagnostic>& RuntimeErrors() const { return runtime_.RuntimeErrors(); }
 
 private:
-    // 공간 격자. 칸마다 적 인덱스를 테이블 순서대로 담는다(계수 정렬)
+    // 밀어내기가 읽는 적의 뜨거운 값만 모은 사본. 격자를 만들 때 칸 순서로 채운다
+    struct GridBody {
+        float x = 0.0f;
+        float y = 0.0f;
+        float radius = 0.0f;
+        int index = 0;  // enemies_ 인덱스
+    };
+
+    // 공간 격자. 칸마다 적 인덱스를 테이블 순서대로 담는다(계수 정렬). bodies 는 items 와 같은 순서다
     struct Grid {
         float originX = 0.0f;
         float originY = 0.0f;
         float cell = 32.0f;
         int cols = 0;
         int rows = 0;
+        float maxRadius = 0.0f;    // 격자에 든 적 반지름의 최댓값. 겹침 조회 반경을 이것으로 잡는다
         std::vector<int> start;    // 칸 c 의 인덱스는 items[start[c] .. start[c + 1])
         std::vector<int> items;
+        std::vector<GridBody> bodies;
     };
 
     // 지난 틱 끝에 지운 히트박스의 마지막 자리. WaitHitboxEnd 가 다음 틱에 읽는다
@@ -329,6 +339,8 @@ private:
     void BuildGrid();
     // 원과 겹칠 수 있는 칸의 적 인덱스를 오름차순으로 out 에 담는다
     void QueryGrid(float x, float y, float radius, std::vector<int>& out) const;
+    // 겹친 적끼리 밀어내는 이동을 push 에 더한다(인덱스별). 격자를 칸 순서로 돌며 bodies 만 읽는다
+    void AccumulateSeparation(std::vector<float>& pushX, std::vector<float>& pushY) const;
     void RingPosition(float angle, float& x, float& y) const;
     float NextRandom();  // [0, 1)
     Hitbox* FindHitbox(int64_t id);
