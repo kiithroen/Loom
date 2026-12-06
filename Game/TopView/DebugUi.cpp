@@ -23,6 +23,8 @@ const char* RoomTypeLabel(RoomType type) {
             return "Combat";
         case RoomType::Treasure:
             return "Treasure";
+        case RoomType::Shop:
+            return "Shop";
         case RoomType::Boss:
             return "Boss";
     }

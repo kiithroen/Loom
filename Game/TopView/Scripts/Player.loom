@@ -63,6 +63,14 @@ script Player
         go Dead;
     }
 
+    on ResetState
+    {
+        _attackBuffer = 0;
+        _rollBuffer = 0;
+        _guardBuffer = 0;
+        go Idle;
+    }
+
     // 기본 상태. 구르기, 공격(근처 상호작용이 있으면 공격 대신 상호작용), 스킬, 가드로 갈라진다
     initial state Idle
     {
@@ -353,7 +361,7 @@ script Player
 
     state Dead
     {
-        ignore Attack, GuardDown, GuardUp, Roll, Skill, GuardBroken, Died;
+        ignore Attack, GuardDown, GuardUp, Roll, Skill, GuardBroken, Died, ResetState;
 
         enter
         {

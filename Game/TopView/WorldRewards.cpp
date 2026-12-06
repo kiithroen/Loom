@@ -502,9 +502,14 @@ int World::RunShards() const {
 }
 
 void World::AwardRunShards() {
+    if (runShardsAwarded_) {
+        return;
+    }
+    runShardsAwarded_ = true;
     const int earned = RunShards();
     if (earned > 0) {
-        meta_.shards += earned;
+        const int maxInt = std::numeric_limits<int>::max();
+        meta_.shards = (earned > maxInt - meta_.shards) ? maxInt : (meta_.shards + earned);
         metaChanged_ = true;
         PushLog("Soul shards +" + std::to_string(earned));
     }

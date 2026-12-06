@@ -909,6 +909,7 @@ private:
     int altarInstance_ = -1;
     int runRoomsCleared_ = 0;   // 이번 런에서 클리어한 전투 방 수
     int runBossesKilled_ = 0;
+    bool runShardsAwarded_ = false;
     framework::ObjectTable<Npc> npcs_;  // 방 단위. 방을 나갈 때 비운다
     DialogueState dialogue_;
     bool roomDamaged_ = false;

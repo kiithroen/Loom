@@ -170,7 +170,7 @@ bool World::HasLineOfSight(float ax, float ay, float bx, float by, float radius)
 
 void World::TryStartRoomTransition() {
     const DungeonRoom& room = CurrentRoom();
-    if (room.doorsLocked) {
+    if (room.doorsLocked || player_.hp <= 0 || runState_ != RunState::Playing) {
         return;
     }
 
@@ -241,6 +241,13 @@ void World::ResetPlayerTransientState() {
     player_.knockback.vx = 0.0f;
     player_.knockback.vy = 0.0f;
     player_.knockback.ticks = 0;
+    player_.move.scale = 1.0f;
+    player_.move.lockFacing = false;
+    if (player_.hp > 0 && player_.instance >= 0) {
+        if (auto* sched = runtime_.Scheduler(); sched && sched->IsAlive(player_.instance)) {
+            sched->SendEvent(player_.instance, "ResetState", {});
+        }
+    }
 }
 
 void World::StartTransition(Direction dir, float toX, float toY) {

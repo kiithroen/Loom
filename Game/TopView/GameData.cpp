@@ -722,8 +722,10 @@ bool ParseShopJson(std::string_view json, ShopConfig& out, std::string& error) {
             error = "shop.json: price 는 양수, shelf 는 0 이상이어야 한다 (" + item.id + ")";
             return false;
         }
-        if (item.shield < 0 || item.rollCooldownScale <= 0.0f) {
-            error = "shop.json: shield 는 0 이상, rollCooldownScale 은 양수여야 한다 (" + item.id + ")";
+        if (item.shield < 0 || item.maxHp < 0 || item.heal < 0 || item.guardStamina < 0 ||
+            item.rollCooldownScale <= 0.0f) {
+            error = "shop.json: shield/maxHp/heal/guardStamina 는 0 이상, rollCooldownScale 은 양수여야 한다 (" +
+                    item.id + ")";
             return false;
         }
         if (!seenIds.insert(item.id).second) {

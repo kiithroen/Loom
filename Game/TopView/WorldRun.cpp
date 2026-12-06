@@ -69,6 +69,7 @@ void World::Reset() {
     player_.roll.durationTicks = data_.combat.rollDurationTicks;
     player_.roll.iFrameTicks = data_.combat.rollIFrameTicks;
     EquipSkill(data_.combat.defaultSkill);
+    runShardsAwarded_ = false;
     ApplyCurrentRoomSpawn();
 
     std::string err;
@@ -150,6 +151,10 @@ void World::ClearEnemies() {
         sched->Despawn(roomControllerInstance_);
     }
     roomControllerInstance_ = -1;
+    if (sched && skillInstance_ >= 0 && sched->IsAlive(skillInstance_)) {
+        sched->Despawn(skillInstance_);
+    }
+    skillInstance_ = -1;
     projectiles_.clear();
     hitstopTicks_ = 0;
 }
@@ -192,6 +197,7 @@ void World::EnterFloor(int floorNumber) {
     goldPickups_.clear();
     dropPickups_.clear();
     player_.orb.pickupRoom = -1;  // 방 번호는 층마다 새로 매기므로 새 층의 첫 클리어에서 끝나게 한다
+    ResetPlayerTransientState();
     CloseDialogue();
     stairs_ = {};
     hitstopTicks_ = 0;
@@ -304,9 +310,9 @@ void World::ForceClearRoom() {
         room.doorsLocked = false;
         if (!wasCleared) {
             OnRoomCleared();
-        }
-        if (room.type == RoomType::Boss) {
-            OnBossFloorCleared();
+            if (room.type == RoomType::Boss) {
+                OnBossFloorCleared();
+            }
         }
     }
 }

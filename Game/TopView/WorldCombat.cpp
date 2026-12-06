@@ -179,12 +179,20 @@ void World::EvaluatePlayerMeleeSweep() {
     // 칼끝이 벽·기둥(잠긴 문 포함)에 닿으면 스윙마다 한 번 금속음과 불꽃을 낸다. 열린 문은 지나간다
     if (!sweep.clanked) {
         constexpr float kTipRadius = 0.18f;
-        const float tipX = player_.x + fxf * (range - kTipRadius);
-        const float tipY = player_.y + fyf * (range - kTipRadius);
-        if (CollidesCircleWithMap(tipX, tipY, kTipRadius)) {
-            sweep.clanked = true;
-            EmitSfx(SfxId::Clank);
-            FxClank(tipX, tipY, fxf, fyf);
+        const float maxDist = std::max(kTipRadius, range - kTipRadius);
+        const float startDist = std::min(maxDist, sweep.forwardOffset);
+        for (float d = startDist;; d = std::min(maxDist, d + 0.35f)) {
+            const float tipX = player_.x + fxf * d;
+            const float tipY = player_.y + fyf * d;
+            if (CollidesCircleWithMap(tipX, tipY, kTipRadius)) {
+                sweep.clanked = true;
+                EmitSfx(SfxId::Clank);
+                FxClank(tipX, tipY, fxf, fyf);
+                break;
+            }
+            if (d >= maxDist) {
+                break;
+            }
         }
     }
 }
