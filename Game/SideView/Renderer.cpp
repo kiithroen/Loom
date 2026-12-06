@@ -50,7 +50,7 @@ constexpr Color kShot{255, 228, 96, 255};
 constexpr Color kChargedShot{120, 255, 200, 255};
 constexpr Color kExplosion{255, 196, 96, 255};
 
-// 월드의 빛은 뒷벽 횃불마다 하나인 점광원뿐이고 캐릭터의 림 라이트만 이 빛을 받는다. 깜빡임은 세기에 곱하는 배율의 진폭이다
+// 월드의 빛은 뒷벽 횃불마다 하나인 점광원뿐이다. 뒷벽·타일은 확산으로, 캐릭터는 림 라이트로 받는다. 깜빡임은 세기에 곱하는 배율의 진폭이다
 constexpr Color kTorchLightColor{255, 150, 70, 255};
 constexpr float kTorchLightIntensity = 2.0f;
 constexpr float kTorchLightRadius = 72.0f;
@@ -60,8 +60,12 @@ constexpr float kTorchFlameY = 4.5f;
 // 캐릭터(플레이어·잡몹·보스) 스프라이트의 림 라이트 세기와 안쪽으로 번지는 띠 폭. 덧그리는 금·잔상·불꽃은 받지 않는다
 constexpr float kCharacterRim = 1.0f;
 constexpr float kCharacterRimWidth = 1.5f;
-// 뒷벽(빈칸·원웨이·문 뒤) 밝기 배율. 횃불과 캐릭터가 도드라지게 어둡게 둔다
+// 뒷벽(빈칸·원웨이·문 뒤) 밝기 배율과 횃불 빛 확산 세기. 어둡게 깔고 횃불 근처만 밝힌다
 constexpr float kBackWallBrightness = 0.45f;
+constexpr float kBackWallDiffuse = 1.0f;
+// 고체·발판·문 밝기 배율과 횃불 빛 확산 세기. 뒷벽보다 밝게 두되 횃불 근처에서 뒷벽처럼 밝아지게 한다
+constexpr float kTileBrightness = 0.75f;
+constexpr float kTileDiffuse = 1.0f;
 
 // HUD 체력 칸. 칸 하나가 체력 1 이다
 constexpr int kHpPipW = 3;
@@ -342,14 +346,15 @@ void AddTorchLights(const World& world, int roomIndex, int camX, std::span<frame
     }
 }
 
-// 방 하나를 그린다. camX 는 그 방 좌표에서의 카메라 x 다. 뒷벽, 횃불, 고체·발판 순서로 층마다 모아 그린다
-// (뒷벽만 머티리얼이 달라 층을 섞으면 칸마다 배치가 끊긴다)
+// 방 하나를 그린다. camX 는 그 방 좌표에서의 카메라 x 다. 뒷벽, 횃불, 고체·발판·문 순서로 층마다 모아 그린다
+// (층마다 머티리얼이 달라 층을 섞으면 칸마다 배치가 끊긴다). 뒷벽과 고체·발판·문은 지금 점광원을 확산으로 받는다
 void DrawRoom(const SpriteSheet& sheet, const World& world, int roomIndex, int camX) {
     const Room& room = world.Rooms()[static_cast<size_t>(roomIndex)];
     const int firstTx = std::max(0, framework::WorldToTile(static_cast<float>(camX), kTileSize));
     const int lastTx = std::min(room.width - 1, framework::WorldToTile(static_cast<float>(camX + kVirtualWidth), kTileSize));
     framework::SpriteMaterial backWall;
     backWall.brightness = kBackWallBrightness;
+    backWall.diffuse = kBackWallDiffuse;
     framework::SetSpriteMaterial(backWall);
     for (int ty = 0; ty < room.height; ++ty) {
         for (int tx = firstTx; tx <= lastTx; ++tx) {
@@ -375,6 +380,10 @@ void DrawRoom(const SpriteSheet& sheet, const World& world, int roomIndex, int c
             sheet.Draw(atlas::kTorch[frame], TorchScreenX(torch, camX), TorchScreenY(torch));
         }
     }
+    framework::SpriteMaterial tiles;
+    tiles.brightness = kTileBrightness;
+    tiles.diffuse = kTileDiffuse;
+    framework::SetSpriteMaterial(tiles);
     for (int ty = 0; ty < room.height; ++ty) {
         for (int tx = firstTx; tx <= lastTx; ++tx) {
             const int x = TileScreenX(tx, camX);
@@ -398,6 +407,7 @@ void DrawRoom(const SpriteSheet& sheet, const World& world, int roomIndex, int c
     for (const Door& door : room.doors) {
         DrawDoor(sheet, door, door.side > 0 ? room.width - 1 : 0, camX, world.DoorOpenAmount(roomIndex, door.side), locked);
     }
+    framework::ResetSpriteMaterial();
 }
 
 void DrawActors(const SpriteSheet& sheet, const World& world, int camX) {
@@ -471,6 +481,16 @@ void RenderWorld(const World& world, const SpriteSheet& sheet, const RenderOverl
     const Transition& transition = world.CurrentTransition();
     const int prevCamX = camX - framework::SnapToPixel(transition.prevOffsetX);
     {
+        // 방과 캐릭터가 같은 빛을 받는다. 지금 방의 횃불이 먼저고, 스크롤 중이면 옛 방 횃불을 남은 칸에 더한다
+        std::array<framework::PointLight, framework::kMaxPointLights> lights{};
+        int count = 0;
+        AddTorchLights(world, world.CurrentRoomIndex(), camX, lights, count);
+        if (transition.phase == TransitionPhase::Scrolling) {
+            AddTorchLights(world, transition.fromRoom, prevCamX, lights, count);
+        }
+        framework::SetPointLights(std::span(lights.data(), static_cast<size_t>(count)));
+    }
+    {
         LOOM_PROFILE_SCOPE("Room");
         if (transition.phase == TransitionPhase::Scrolling) {
             if (sheet.IsLoaded()) {
@@ -484,16 +504,6 @@ void RenderWorld(const World& world, const SpriteSheet& sheet, const RenderOverl
         } else {
             DrawRoomShapes(world, world.CurrentRoomIndex(), camX);
         }
-    }
-    {
-        // 지금 방의 횃불이 먼저다. 스크롤 중이면 옛 방 횃불을 남은 칸에 더한다
-        std::array<framework::PointLight, framework::kMaxPointLights> lights{};
-        int count = 0;
-        AddTorchLights(world, world.CurrentRoomIndex(), camX, lights, count);
-        if (transition.phase == TransitionPhase::Scrolling) {
-            AddTorchLights(world, transition.fromRoom, prevCamX, lights, count);
-        }
-        framework::SetPointLights(std::span(lights.data(), static_cast<size_t>(count)));
     }
     {
         LOOM_PROFILE_SCOPE("Actors");

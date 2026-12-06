@@ -784,6 +784,69 @@ bool TestPointLightRim(std::string& error) {
     return true;
 }
 
+// 점광원 확산: diffuse 를 준 픽셀은 알베도 × (밝기 + diffuse × Σ 빛 색 × 세기 × (1 - (d / 반지름)^2)^2) 이고 방향은 보지 않는다.
+// diffuse 가 0 인 픽셀은 빛 반지름 안이어도 알베도 × 밝기 그대로다
+bool TestPointLightDiffuse(std::string& error) {
+    constexpr int kW = 32;
+    constexpr int kH = 16;
+    constexpr int kLitW = 24;
+    const Color albedo = {150, 110, 70, 255};
+    std::vector<Color> texels(4, albedo);
+    Texture2D texture = LoadPixels(texels, 2, 2);
+    const framework::PointLight lights[] = {{{8.0f, 4.0f}, 12.0f, {255, 160, 80, 255}, 2.0f},
+                                            {{22.0f, 13.0f}, 10.0f, {120, 200, 255, 255}, 1.5f}};
+    SpriteMaterial litMaterial;
+    litMaterial.brightness = 0.5f;
+    litMaterial.diffuse = 0.6f;
+    SpriteMaterial plainMaterial;
+    plainMaterial.brightness = 0.5f;
+    Canvas canvas(kW, kH, true);
+    canvas.Begin();
+    framework::ClearCanvas(BLACK);
+    framework::SetPointLights(lights);
+    framework::SetSpriteMaterial(litMaterial);
+    DrawTexturePro(texture, {0, 0, 2, 2}, {0, 0, kLitW, kH}, {0, 0}, 0.0f, WHITE);
+    framework::SetSpriteMaterial(plainMaterial);
+    DrawTexturePro(texture, {0, 0, 2, 2}, {kLitW, 0, kW - kLitW, kH}, {0, 0}, 0.0f, WHITE);
+    framework::ResetSpriteMaterial();
+    canvas.End();
+    const std::vector<Half4> pixels = ReadTexture<Half4>(canvas.ColorTexture());
+    UnloadTexture(texture);
+
+    int lit = 0;
+    for (int y = 0; y < kH; ++y) {
+        for (int x = 0; x < kW; ++x) {
+            const SpriteMaterial& m = x < kLitW ? litMaterial : plainMaterial;
+            float light[3] = {m.brightness, m.brightness, m.brightness};
+            for (const framework::PointLight& l : lights) {
+                const float dx = l.position.x - (x + 0.5f);
+                const float dy = l.position.y - (y + 0.5f);
+                const float fall = std::clamp(1.0f - (dx * dx + dy * dy) / (l.radius * l.radius), 0.0f, 1.0f);
+                const float k = m.diffuse * l.intensity * fall * fall;
+                light[0] += Lin(l.color.r) * k;
+                light[1] += Lin(l.color.g) * k;
+                light[2] += Lin(l.color.b) * k;
+            }
+            lit += light[0] > m.brightness ? 1 : 0;
+            const float expected[3] = {Lin(albedo.r) * light[0], Lin(albedo.g) * light[1], Lin(albedo.b) * light[2]};
+            const Half4& px = pixels[static_cast<size_t>(y) * kW + x];
+            const float actual[3] = {HalfToFloat(px.r), HalfToFloat(px.g), HalfToFloat(px.b)};
+            for (int ch = 0; ch < 3; ++ch) {
+                if (std::fabs(actual[ch] - expected[ch]) > 0.004f + expected[ch] * 0.004f) {
+                    error = "(" + std::to_string(x) + "," + std::to_string(y) + ") 채널 " + std::to_string(ch) + " 기대 " +
+                            std::to_string(expected[ch]) + " 실제 " + std::to_string(actual[ch]);
+                    return false;
+                }
+            }
+        }
+    }
+    if (lit == 0) {
+        error = "빛을 받은 픽셀이 없다";
+        return false;
+    }
+    return true;
+}
+
 // CRT 출력 검사용 LDR 캔버스. 칸마다 다른 색(빨강은 열, 초록은 줄, 파랑은 둘의 섞음)을 칠한다
 Color CrtCell(int x, int y) {
     return {static_cast<unsigned char>(x * 7 % 256), static_cast<unsigned char>(y * 13 % 256),
@@ -972,6 +1035,7 @@ void RunRenderTests(int& passed, int& failed) {
     RunTest("Render/outline", TestOutline, passed, failed);
     RunTest("Render/rim_light", TestRimLight, passed, failed);
     RunTest("Render/point_light_rim", TestPointLightRim, passed, failed);
+    RunTest("Render/point_light_diffuse", TestPointLightDiffuse, passed, failed);
     RunTest("Render/clamp", TestClamp, passed, failed);
     RunTest("Render/bloom", TestBloom, passed, failed);
     RunTest("Render/crt_identity", TestCrtIdentity, passed, failed);

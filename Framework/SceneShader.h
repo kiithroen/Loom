@@ -14,7 +14,7 @@ inline float SrgbToLinear(float c) {
 }
 
 // 표준 스프라이트 셰이더의 머티리얼. 색은 sRGB 8비트로 주고 셰이더가 선형으로 바꾼다.
-// 픽셀 출력은 알베도 × 틴트 × 밝기 + 이미시브 색 × 세기다. 1.0 을 넘는 값만 블룸으로 번지므로 팔레트 색은 밝기 1·세기 0
+// 픽셀 출력은 알베도 × 틴트 × (밝기 + 점광원 확산) + 이미시브 색 × 세기 + 림 라이트다. 1.0 을 넘는 값만 블룸으로 번지므로 팔레트 색은 밝기 1·세기 0
 // 그대로 둔다. 밝기를 1 보다 크게 주면 스프라이트가 제 색으로 밝아져(픽셀아트의 색 단계가 남는다) 1.0 을 넘는 픽셀이 번진다.
 // 이미시브는 모든 불투명 픽셀에 같은 색을 더한다. 스프라이트 일부만 빛나게 하려면 아틀라스의 발광 텍셀(SpriteGlow.h)을 쓴다.
 // 외곽선은 세기가 0보다 클 때 DrawSprite 로 그린 스프라이트의 불투명 텍셀 상하좌우 바깥 한 텍셀에 외곽선 색 × 세기를 그린다.
@@ -22,7 +22,9 @@ inline float SrgbToLinear(float c) {
 // 텍셀까지 거리 d(텍셀 가운데 사이)를 재 띠 가중치 clamp(1 - (d - 1) / rimWidth, 0, 1)를 정하고(바깥 줄이 1, rimWidth 는 1 ~ 2),
 // 불투명 이웃을 거리 제곱으로 나눠 더한 안쪽 방향의 반대를 바깥 노말로 본다. 그 노말이 빛이 오는 쪽을 향한 정도(코사인, 음수는 0)
 // × 띠 가중치만큼 빛마다 색 × 세기(점광원은 거리 감쇠도 곱한다) × rim 을 더한다. 노말은 화면 미분으로 캔버스 방향으로 옮기므로 뒤집기·회전·확대를 따른다.
-// 이웃은 텍스처에서 바로 읽으므로 림 라이트를 쓰는 스프라이트는 아틀라스에서 둘레 두 텍셀이 비어 있어야 한다(외곽선 패스에는 림을 더하지 않는다)
+// 이웃은 텍스처에서 바로 읽으므로 림 라이트를 쓰는 스프라이트는 아틀라스에서 둘레 두 텍셀이 비어 있어야 한다(외곽선 패스에는 림을 더하지 않는다).
+// diffuse 가 0보다 크면 픽셀이 점광원을 정면을 보는 평면처럼 받는다: 그 픽셀에 닿는 점광원 빛(색 × 세기 × 거리 감쇠)의 합 × diffuse 를
+// 밝기에 더해 알베도 × 틴트에 곱한다(방향과 노말은 보지 않고 방향광은 받지 않는다). 어둡게 깐 배경을 빛 근처만 밝힐 때 쓴다
 struct SpriteMaterial {
     float brightness = 1.0f;
     Color emissive = {0, 0, 0, 255};
@@ -31,6 +33,7 @@ struct SpriteMaterial {
     float outlineIntensity = 0.0f;
     float rim = 0.0f;
     float rimWidth = 1.0f;
+    float diffuse = 0.0f;
 };
 
 // 캔버스 전체에 하나 있는 가상 방향광. 림 라이트(SpriteMaterial::rim)만 이 빛을 받고 알베도는 그대로다.
@@ -41,7 +44,7 @@ struct DirectionalLight {
     float intensity = 0.0f;
 };
 
-// 캔버스 위 한 점에서 퍼지는 점광원. 림 라이트(SpriteMaterial::rim)만 이 빛을 받고 알베도는 그대로다.
+// 캔버스 위 한 점에서 퍼지는 점광원. 림 라이트(SpriteMaterial::rim)와 확산(SpriteMaterial::diffuse)이 이 빛을 받는다.
 // position 은 캔버스 픽셀 좌표(그리기 좌표와 같다), radius 는 빛이 닿는 거리(픽셀)다. 캔버스 픽셀 가운데까지 거리 d 에서
 // 세기는 (1 - (d / radius)^2)^2 로 줄어 radius 에서 0 이 된다. 색은 sRGB 8비트, 세기는 선형 배율이다
 struct PointLight {
@@ -94,6 +97,7 @@ private:
     int spriteRectLoc_ = -1;
     int rimLoc_ = -1;
     int rimWidthLoc_ = -1;
+    int diffuseLoc_ = -1;
     int lightDirLoc_ = -1;
     int lightColorLoc_ = -1;
     int canvasHeightLoc_ = -1;

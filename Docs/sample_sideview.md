@@ -38,7 +38,7 @@
 ## 아트
 
 - 아틀라스는 `Tools/generate_sideview_atlas.py` 가 만든다. 그림을 고치면 이 생성기를 돌려 `Assets/atlas.png` 와 사각형 표 `AtlasLayout.h`(`sideview::atlas::k이름`, 팔레트 `atlas::palette`)를 함께 바꾼다. `--preview 경로` 를 주면 4배로 키운 미리보기를 남긴다. 그림 크기가 표와 다르면 `SpriteSheet::Load` 가 실패한다. 림 라이트가 텍셀마다 두 칸 안의 이웃을 읽으므로 스프라이트 사이와 아틀라스 가장자리를 `SPRITE_GAP` 텍셀씩 비운다
-- 렌더링: HDR 캔버스와 블룸(`BloomSettings`)을 켠다([`architecture.md`](architecture.md) HDR 캔버스·HDR 후처리). 뒷벽은 어둡게(`kBackWallBrightness`) 깔고, 빛은 뒷벽 횃불마다 하나인 점광원(`kTorchLight*`, 불꽃 가운데에 두고 횃불마다 위상이 다르게 깜빡인다)뿐이다. 캐릭터(플레이어·잡몹·보스) 스프라이트만 림 라이트(세기 `kCharacterRim`, 띠 폭 `kCharacterRimWidth`)로 그 빛을 받으므로 횃불 근처를 지날 때만 횃불 쪽 윤곽이 밝아진다. 화면에 빛이 닿는 횃불을 지금 방부터, 스크롤 중이면 옛 방까지 `kMaxPointLights` 개까지 쓴다. 보스의 금·대시 잔상·충전 불꽃·탄·폭발은 림을 받지 않는다. 횃불 불꽃과 탄·폭발·충전 불꽃은 아틀라스 생성기의 `SPRITE_GLOW`(묶음 이름 → 팔레트 문자별 발광 배율)로 표시한 발광 텍셀이라 제 색으로 빛나고, 폭발 끝의 연기는 빛나지 않는다. 어빌리티 띠 배경 알파는 선형 블렌딩 기준이다
+- 렌더링: HDR 캔버스와 블룸(`BloomSettings`)을 켠다([`architecture.md`](architecture.md) HDR 캔버스·HDR 후처리). 뒷벽은 어둡게(`kBackWallBrightness`) 깔고, 빛은 뒷벽 횃불마다 하나인 점광원(`kTorchLight*`, 불꽃 가운데에 두고 횃불마다 위상이 다르게 깜빡인다)뿐이다. 뒷벽(`kBackWallDiffuse`)과 고체·발판·문(`kTileBrightness` 로 조금 어둡게, `kTileDiffuse`)은 그 빛을 확산으로 받아 횃불 둘레에 빛 웅덩이가 생긴다. 캐릭터(플레이어·잡몹·보스) 스프라이트는 확산 없이 림 라이트(세기 `kCharacterRim`, 띠 폭 `kCharacterRimWidth`)로만 받으므로 횃불 근처를 지날 때만 횃불 쪽 윤곽이 밝아진다. 횃불 스프라이트는 빛을 받지 않는다. 화면에 빛이 닿는 횃불을 지금 방부터, 스크롤 중이면 옛 방까지 `kMaxPointLights` 개까지 쓴다. 보스의 금·대시 잔상·충전 불꽃·탄·폭발은 림을 받지 않는다. 횃불 불꽃과 탄·폭발·충전 불꽃은 아틀라스 생성기의 `SPRITE_GLOW`(묶음 이름 → 팔레트 문자별 발광 배율)로 표시한 발광 텍셀이라 제 색으로 빛나고, 폭발 끝의 연기는 빛나지 않는다. 어빌리티 띠 배경 알파는 선형 블렌딩 기준이다
 - 맞은 순간과 대시 잔상은 흰 실루엣 사본을 그린다. 사본은 불러올 때 `framework::AtlasTexture` 가 아틀라스 아래에 붙인다
 - 팔레트는 이끼 낀 유적 색이다. 캐릭터는 윤곽 없이 그린 뒤 생성기가 바깥 윤곽을 두르고, 모두 오른쪽을 보고 그려 왼쪽은 그릴 때 뒤집는다
 - 캐릭터는 몸통 판정의 아래 가운데에 스프라이트 아래 가운데를 맞추고, 탄·폭발은 가운데를 맞춘다

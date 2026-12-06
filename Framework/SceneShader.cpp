@@ -47,6 +47,7 @@ void main() {
 // 화면 y 가 위라 y 를 뒤집는다)로 옮겨, 빛마다 빛이 오는 쪽과의 코사인 × 감쇠 × 띠 가중치만큼 빛 색(선형 색 × 세기)을 더한다.
 // 방향광은 lightDir(빛이 오는 쪽, 정규화)·lightColor 이고, 점광원은 pointLights(xy 캔버스 위치, z 반지름)·pointColors 다
 // (쓰지 않는 칸은 색이 0 이다). 점광원 쪽 방향과 거리는 캔버스 픽셀 가운데(gl_FragCoord 를 canvasHeight 로 뒤집은 것)에서 잰다.
+// 확산(diffuse > 0)은 점광원 빛의 합(감쇠만, 방향은 보지 않는다) × diffuse 를 밝기에 더해 알베도 × 틴트에 곱한다.
 // 미분은 텍셀마다 갈리는 분기 앞에서 구한다(분기 안의 미분은 정의되지 않는다)
 constexpr const char* kSpriteFragment = R"(
 in vec2 fragTexCoord;
@@ -58,6 +59,7 @@ uniform vec4 outline;
 uniform ivec4 spriteRect;
 uniform float rim;
 uniform float rimWidth;
+uniform float diffuse;
 uniform vec2 lightDir;
 uniform vec3 lightColor;
 uniform float canvasHeight;
@@ -85,6 +87,27 @@ float opacityAt(ivec2 p) {
     return opacity(texelFetch(texture0, p, 0).a);
 }
 
+// 지금 프래그먼트의 캔버스 픽셀 가운데. 렌더 텍스처는 화면 y 가 위라 뒤집는다
+vec2 canvasPos() {
+    return vec2(gl_FragCoord.x, canvasHeight - gl_FragCoord.y);
+}
+
+// 점광원 i 의 (1 - (d / 반지름)^2)^2 감쇠. toLight 는 frag 에서 빛까지다
+float pointFalloff(int i, vec2 toLight) {
+    float radius = pointLights[i].z;
+    float fall = clamp(1.0 - dot(toLight, toLight) / max(radius * radius, 1e-4), 0.0, 1.0);
+    return fall * fall;
+}
+
+// 캔버스 위치 frag 에 닿는 점광원 빛의 합. 정면을 보는 평면처럼 방향은 보지 않는다
+vec3 pointLightAt(vec2 frag) {
+    vec3 sum = vec3(0.0);
+    for (int i = 0; i < MAX_POINT_LIGHTS; ++i) {
+        sum += pointColors[i] * pointFalloff(i, pointLights[i].xy - frag);
+    }
+    return sum;
+}
+
 // 텍셀 p 가 림 띠 안이면 캔버스 좌표의 바깥 노말 쪽에서 오는 빛(방향광과 점광원)을 돌려준다. dtdx·dtdy 는 텍셀 좌표의 화면 미분이다.
 // 5x5 이웃에서 가장 가까운 투명 텍셀까지 거리(dist)와, 불투명 이웃을 거리 제곱으로 나눠 더한 안쪽 방향을 구한다.
 // 이른 return·continue 없이 곱으로 합친다(WebGL(ANGLE)에서 이른 return 을 둔 판이 늘 0 을 돌려준 적이 있다)
@@ -105,14 +128,11 @@ vec3 rimLight(ivec2 p, vec2 dtdx, vec2 dtdy) {
     float len = length(n);
     vec2 normal = len > 1e-5 ? n / len : vec2(0.0);
     vec3 light = lightColor * max(dot(normal, lightDir), 0.0);
-    vec2 frag = vec2(gl_FragCoord.x, canvasHeight - gl_FragCoord.y);
+    vec2 frag = canvasPos();
     for (int i = 0; i < MAX_POINT_LIGHTS; ++i) {
         vec2 toLight = pointLights[i].xy - frag;
-        float d2 = dot(toLight, toLight);
-        float radius = pointLights[i].z;
-        float fall = clamp(1.0 - d2 / max(radius * radius, 1e-4), 0.0, 1.0);
-        float facing = max(dot(normal, toLight * inversesqrt(max(d2, 1e-4))), 0.0);
-        light += pointColors[i] * (fall * fall * facing);
+        float facing = max(dot(normal, toLight * inversesqrt(max(dot(toLight, toLight), 1e-4))), 0.0);
+        light += pointColors[i] * (pointFalloff(i, toLight) * facing);
     }
     return light * (rim * band);
 }
@@ -144,7 +164,11 @@ void main() {
     }
     float glow = glowLevel(texel.a);
     float alpha = glow > 0.0 ? 1.0 : texel.a;
-    vec3 color = srgbToLinear(texel.rgb) * tint * brightness * (1.0 + glow * GLOW_STEP) + emissive;
+    vec3 lit = vec3(brightness * (1.0 + glow * GLOW_STEP));
+    if (diffuse > 0.0) {
+        lit += diffuse * pointLightAt(canvasPos());
+    }
+    vec3 color = srgbToLinear(texel.rgb) * tint * lit + emissive;
     if (rim > 0.0 && outline.w < 0.5) {
         color += rimLight(ivec2(floor(t)), dtdx, dtdy);
     }
@@ -180,7 +204,7 @@ bool operator==(const SpriteMaterial& a, const SpriteMaterial& b) {
     auto same = [](Color x, Color y) { return x.r == y.r && x.g == y.g && x.b == y.b && x.a == y.a; };
     return a.brightness == b.brightness && same(a.emissive, b.emissive) && a.emissiveIntensity == b.emissiveIntensity &&
            same(a.outline, b.outline) && a.outlineIntensity == b.outlineIntensity && a.rim == b.rim &&
-           a.rimWidth == b.rimWidth;
+           a.rimWidth == b.rimWidth && a.diffuse == b.diffuse;
 }
 
 SceneShaders::SceneShaders()
@@ -191,6 +215,7 @@ SceneShaders::SceneShaders()
     spriteRectLoc_ = GetShaderLocation(sprite_, "spriteRect");
     rimLoc_ = GetShaderLocation(sprite_, "rim");
     rimWidthLoc_ = GetShaderLocation(sprite_, "rimWidth");
+    diffuseLoc_ = GetShaderLocation(sprite_, "diffuse");
     lightDirLoc_ = GetShaderLocation(sprite_, "lightDir");
     lightColorLoc_ = GetShaderLocation(sprite_, "lightColor");
     canvasHeightLoc_ = GetShaderLocation(sprite_, "canvasHeight");
@@ -248,6 +273,8 @@ void SceneShaders::UploadMaterial() {
     SetShaderValue(sprite_, rimLoc_, &material_.rim, SHADER_UNIFORM_FLOAT);
     const float rimWidth = std::clamp(material_.rimWidth, 1.0f, 2.0f);
     SetShaderValue(sprite_, rimWidthLoc_, &rimWidth, SHADER_UNIFORM_FLOAT);
+    const float diffuse = std::max(0.0f, material_.diffuse);
+    SetShaderValue(sprite_, diffuseLoc_, &diffuse, SHADER_UNIFORM_FLOAT);
 }
 
 void SceneShaders::SetLight(const DirectionalLight& light) {
