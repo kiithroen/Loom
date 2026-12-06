@@ -6,11 +6,11 @@
 
 #include "Framework/FixedLoop.h"
 #include "Framework/GraphicsBaseline.h"
+#include "Framework/PostFx.h"
 #include "Framework/Profiler.h"
 #include "Framework/SceneShader.h"
 #include "Framework/Storage.h"
 #include "Loom/Assert.h"
-#include "rlgl.h"
 
 #ifdef __EMSCRIPTEN__
 #include <emscripten/emscripten.h>
@@ -396,7 +396,7 @@ struct AppState {
     AppState(const AppConfig& cfg, AppHooks h)
         : config(ResolvePlatformDefaults(cfg)),
           hooks(std::move(h)),
-          canvas(cfg.virtualWidth, cfg.virtualHeight, cfg.hdr),
+          canvas(cfg.virtualWidth, cfg.virtualHeight, cfg.hdr, cfg.postFx),
           loop(cfg.tickRate),
           touchOverlayActive(config.touchOverlay == TouchOverlay::On) {}
 
@@ -502,6 +502,10 @@ struct AppState {
             }
             canvasDrawn = true;
         }
+        if (canvas.PostFxPending()) {
+            LOOM_PROFILE_SCOPE("PostFx");
+            canvas.ApplyPostFx();
+        }
 
 #ifdef __EMSCRIPTEN__
         // 브라우저는 그 프레임에 무언가 그렸을 때만 캔버스를 화면에 올리고, 아니면 지난 그림을 그대로 둔다. 그래서 캔버스가
@@ -580,31 +584,12 @@ void OnAndroidAppCmd(android_app* app, int32_t cmd) {
 
 }  // namespace
 
-namespace {
-
-// HDR 캔버스의 색 버퍼. RGBA16F 텍스처 하나를 붙인 프레임버퍼이고 2D 라 깊이 첨부는 두지 않는다.
-// 그래픽 기준(GraphicsBaseline)을 통과했으면 완전해야 하므로 아니면 멈춘다
-RenderTexture2D LoadHdrTarget(int width, int height) {
-    RenderTexture2D target{};
-    target.texture.id = rlLoadTexture(nullptr, width, height, RL_PIXELFORMAT_UNCOMPRESSED_R16G16B16A16, 1);
-    target.texture.width = width;
-    target.texture.height = height;
-    target.texture.mipmaps = 1;
-    target.texture.format = PIXELFORMAT_UNCOMPRESSED_R16G16B16A16;
-    target.id = rlLoadFramebuffer();
-    rlFramebufferAttach(target.id, target.texture.id, RL_ATTACHMENT_COLOR_CHANNEL0, RL_ATTACHMENT_TEXTURE2D, 0);
-    if (target.texture.id == 0 || target.id == 0 || !rlFramebufferComplete(target.id)) {
-        TraceLog(LOG_FATAL, "CANVAS: failed to create the RGBA16F scene buffer");
-    }
-    return target;
-}
-
-}  // namespace
-
-Canvas::Canvas(int width, int height, bool hdr) : width_(width), height_(height) {
+Canvas::Canvas(int width, int height, bool hdr, const PostFxSettings& postFx)
+    : width_(width), height_(height), postFxSettings_(postFx) {
     if (hdr) {
         target_ = LoadHdrTarget(width_, height_);
         shaders_ = std::make_unique<SceneShaders>();
+        postFx_ = std::make_unique<PostFxPipeline>(width_, height_, postFxSettings_);
     } else {
         target_ = LoadRenderTexture(width_, height_);
     }
@@ -613,9 +598,9 @@ Canvas::Canvas(int width, int height, bool hdr) : width_(width), height_(height)
 
 Canvas::~Canvas() {
     if (shaders_) {
+        postFx_.reset();
         shaders_.reset();
-        rlUnloadFramebuffer(target_.id);
-        rlUnloadTexture(target_.texture.id);
+        UnloadHdrTarget(target_);
     } else {
         UnloadRenderTexture(target_);
     }
@@ -631,8 +616,24 @@ void Canvas::Begin() {
 void Canvas::End() {
     if (shaders_) {
         shaders_->EndScene();
+        bloomDirty_ = true;
     }
     EndTextureMode();
+}
+
+void Canvas::ApplyPostFx() {
+    if (postFx_ && bloomDirty_) {
+        postFx_->UpdateBloom(target_.texture);
+        bloomDirty_ = false;
+    }
+}
+
+void Canvas::SetPostFx(const PostFxSettings& settings) {
+    postFxSettings_ = settings;
+    if (postFx_) {
+        postFx_->SetSettings(settings);
+        bloomDirty_ = true;
+    }
 }
 
 Rectangle Canvas::ComputeDestRect(int screenW, int screenH, bool integerScaling) const {
@@ -658,13 +659,11 @@ void Canvas::PresentTo(int targetWidth, int targetHeight, Color letterboxColor, 
     ClearBackground(letterboxColor);
     Rectangle src = {0.0f, 0.0f, static_cast<float>(width_), -static_cast<float>(height_)};
     Rectangle dst = ComputeDestRect(targetWidth, targetHeight, integerScaling);
-    if (shaders_) {
-        shaders_->BeginPresent();
+    if (postFx_) {
+        postFx_->Composite(target_.texture, dst);
+        return;
     }
     DrawTexturePro(target_.texture, src, dst, {0.0f, 0.0f}, 0.0f, WHITE);
-    if (shaders_) {
-        shaders_->EndPresent();
-    }
 }
 
 Vector2 Canvas::ScreenToCanvas(Vector2 screenPos, bool integerScaling) const {

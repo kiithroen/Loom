@@ -23,8 +23,12 @@ struct SpriteMaterial {
 
 bool operator==(const SpriteMaterial& a, const SpriteMaterial& b);
 
-// HDR 캔버스(Canvas, AppConfig::hdr)의 셰이더 묶음. 캔버스 패스 동안 모든 raylib 그리기가 표준 스프라이트 셰이더를 거쳐
-// 텍스처·정점 색을 선형으로 바꾼 뒤 RGBA16F 버퍼에 블렌딩한다. 출력 패스는 선형 값을 [0, 1] 로 자르고 sRGB 로 바꾼다.
+// 공통 머리말(GLSL ES 3.00 / 데스크톱 330, GLES 는 highp)과 raylib 정점 셰이더에 fragment 를 붙여 셰이더를 만든다.
+// 프래그먼트 셰이더는 fragTexCoord·fragColor 를 받고 finalColor 로 낸다. 만들지 못하면 멈춘다
+Shader LoadSceneShader(const char* fragment, const char* name);
+
+// HDR 캔버스(Canvas, AppConfig::hdr)의 스프라이트 셰이더. 캔버스 패스 동안 모든 raylib 그리기가 표준 스프라이트 셰이더를
+// 거쳐 텍스처·정점 색을 선형으로 바꾼 뒤 RGBA16F 버퍼에 블렌딩한다. 출력은 PostFxPipeline 이 한다.
 // 캔버스 패스 안에서 게임이 BeginShaderMode 를 쓰면 표준 셰이더가 풀리므로 머티리얼로 그린다. 메인 스레드에서만 쓴다
 class SceneShaders {
 public:
@@ -36,9 +40,6 @@ public:
     // 캔버스 패스를 연다. 기본 머티리얼로 되돌리고 이 묶음을 아래 자유 함수의 대상으로 둔다
     void BeginScene();
     void EndScene();
-    // 출력 패스: 이 사이에 캔버스 텍스처를 그리면 선형 → sRGB 로 바꿔 그린다
-    void BeginPresent() const;
-    void EndPresent() const;
 
     void SetMaterial(const SpriteMaterial& material);
     const SpriteMaterial& CurrentMaterial() const { return material_; }
@@ -49,7 +50,6 @@ private:
     void SetOutlinePass(bool on, Rectangle src);
 
     Shader sprite_{};
-    Shader present_{};
     int emissiveLoc_ = -1;
     int outlineLoc_ = -1;
     int spriteRectLoc_ = -1;

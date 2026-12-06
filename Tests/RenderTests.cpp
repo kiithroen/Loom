@@ -1,9 +1,11 @@
-// 2계층 그리기 GPU 테스트: HDR 캔버스(RGBA16F 선형)와 표준 스프라이트 셰이더(sRGB 변환·이미시브·외곽선).
-// 숨긴 창으로 데스크톱 GL 컨텍스트를 만들고, 그린 결과를 GPU 에서 읽어 기대값과 비교한다
+// 2계층 그리기 GPU 테스트: HDR 캔버스(RGBA16F 선형), 표준 스프라이트 셰이더(sRGB 변환·이미시브·외곽선),
+// 후처리(블룸·톤매핑·최종 패스). 숨긴 창으로 데스크톱 GL 컨텍스트를 만들고, 그린 결과를 GPU 에서 읽어 기대값과 비교한다
 
+#include <algorithm>
 #include <cmath>
 #include <cstdint>
 #include <cstdio>
+#include <cstdlib>
 #include <string>
 #include <vector>
 
@@ -16,7 +18,9 @@
 namespace {
 
 using framework::Canvas;
+using framework::PostFxSettings;
 using framework::SpriteMaterial;
+using framework::ToneMap;
 
 bool SameColor(Color a, Color b) { return a.r == b.r && a.g == b.g && a.b == b.b && a.a == b.a; }
 
@@ -49,11 +53,14 @@ std::vector<Pixel> ReadTexture(const Texture2D& texture) {
     return out;
 }
 
-// 캔버스를 같은 크기의 RGBA8 렌더 텍스처에 출력해(선형 → sRGB) 8비트 값으로 읽는다
-std::vector<Color> PresentedPixels(const Canvas& canvas) {
-    RenderTexture2D out = LoadRenderTexture(canvas.Width(), canvas.Height());
+// 블룸을 만든 뒤 캔버스를 scale 배 크기의 RGBA8 렌더 텍스처에 출력해(최종 패스) 8비트 값으로 읽는다
+std::vector<Color> PresentedPixels(Canvas& canvas, int scale = 1) {
+    canvas.ApplyPostFx();
+    const int w = canvas.Width() * scale;
+    const int h = canvas.Height() * scale;
+    RenderTexture2D out = LoadRenderTexture(w, h);
     BeginTextureMode(out);
-    canvas.PresentTo(canvas.Width(), canvas.Height(), BLACK, true);
+    canvas.PresentTo(w, h, BLACK, true);
     EndTextureMode();
     std::vector<Color> pixels = ReadTexture<Color>(out.texture);
     UnloadRenderTexture(out);
@@ -113,26 +120,32 @@ bool TestPaletteRoundtrip(std::string& error) {
         }
     }
     canvas.End();
-    const std::vector<Color> pixels = PresentedPixels(canvas);
     UnloadTexture(texture);
 
-    int mismatches = 0;
-    for (int y = 0; y < 8; ++y) {
-        for (int x = 0; x < kW; ++x) {
-            const Color expected = LevelColor(y % 4, x);
-            const Color actual = pixels[static_cast<size_t>(y) * kW + x];
-            if (!SameColor(expected, actual)) {
-                if (mismatches == 0) {
-                    error = "(" + std::to_string(x) + "," + std::to_string(y) + ") 기대 " + ColorText(expected) +
-                            " 실제 " + ColorText(actual);
+    // 블룸은 켠 채로 둔다. 1.0 이하 값은 블룸에 하나도 남지 않아야 한다
+    for (const ToneMap toneMap : {ToneMap::NeutralHighlights, ToneMap::None}) {
+        PostFxSettings settings;
+        settings.toneMap = toneMap;
+        canvas.SetPostFx(settings);
+        const std::vector<Color> pixels = PresentedPixels(canvas);
+        int mismatches = 0;
+        for (int y = 0; y < 8; ++y) {
+            for (int x = 0; x < kW; ++x) {
+                const Color expected = LevelColor(y % 4, x);
+                const Color actual = pixels[static_cast<size_t>(y) * kW + x];
+                if (!SameColor(expected, actual)) {
+                    if (mismatches == 0) {
+                        error = "톤매핑 " + std::to_string(static_cast<int>(toneMap)) + " (" + std::to_string(x) + "," +
+                                std::to_string(y) + ") 기대 " + ColorText(expected) + " 실제 " + ColorText(actual);
+                    }
+                    ++mismatches;
                 }
-                ++mismatches;
             }
         }
-    }
-    if (mismatches > 0) {
-        error += ", 어긋난 픽셀 " + std::to_string(mismatches) + "개";
-        return false;
+        if (mismatches > 0) {
+            error += ", 어긋난 픽셀 " + std::to_string(mismatches) + "개";
+            return false;
+        }
     }
     return true;
 }
@@ -287,6 +300,237 @@ bool TestOutline(std::string& error) {
     return true;
 }
 
+float EncodeSrgb(float c) { return c <= 0.0031308f ? c * 12.92f : 1.055f * std::pow(c, 1.0f / 2.4f) - 0.055f; }
+
+// 셰이더와 따로 옮겨 적은 톤매핑 기준 구현. 입력·출력은 선형 RGB 다
+constexpr float kDesaturation = 0.15f;
+
+void NeutralHighlightsRef(float c[3]) {
+    const float peak = std::fmax(c[0], std::fmax(c[1], c[2]));
+    if (peak <= 1.0f) {
+        return;
+    }
+    const float g = 1.0f - 1.0f / (kDesaturation * (peak - 1.0f) + 1.0f);
+    for (int i = 0; i < 3; ++i) {
+        c[i] = c[i] / peak * (1.0f - g) + g;
+    }
+}
+
+void PbrNeutralRef(float c[3]) {
+    const float start = 0.8f - 0.04f;
+    const float x = std::fmin(c[0], std::fmin(c[1], c[2]));
+    const float offset = x < 0.08f ? x - 6.25f * x * x : 0.04f;
+    for (int i = 0; i < 3; ++i) {
+        c[i] -= offset;
+    }
+    const float peak = std::fmax(c[0], std::fmax(c[1], c[2]));
+    if (peak < start) {
+        return;
+    }
+    const float d = 1.0f - start;
+    const float newPeak = 1.0f - d * d / (peak + d - start);
+    const float g = 1.0f - 1.0f / (kDesaturation * (peak - newPeak) + 1.0f);
+    for (int i = 0; i < 3; ++i) {
+        c[i] = c[i] * (newPeak / peak) * (1.0f - g) + newPeak * g;
+    }
+}
+
+int Expected8(float linear) {
+    const float v = EncodeSrgb(std::fmin(std::fmax(linear, 0.0f), 1.0f));
+    return static_cast<int>(std::lround(v * 255.0f));
+}
+
+// 톤매핑 세 방식이 기준 구현과 맞는지(최종 패스의 노이즈와 반정밀도 오차로 1 단계까지 허용) 보고,
+// NeutralHighlights·None 은 1.0 이하 팔레트 색을 정확히 그대로 두는지 본다. 블룸은 끈다
+bool TestToneMap(std::string& error) {
+    const Color hues[] = {{255, 120, 30, 255}, {60, 200, 255, 255}, {180, 80, 255, 255}, {255, 255, 255, 255}};
+    const float intensities[] = {0.5f, 1.0f, 2.0f, 4.0f, 8.0f, 16.0f};
+    const Color palette[] = {{31, 40, 46, 255}, {128, 128, 128, 255}, {255, 255, 255, 255}, {255, 0, 0, 255}};
+    constexpr int kHdrCount = 4 * 6;
+    constexpr int kW = kHdrCount + 4;
+    Canvas canvas(kW, 1, true);
+
+    canvas.Begin();
+    framework::ClearCanvas(BLACK);
+    int x = 0;
+    for (const Color& hue : hues) {
+        for (const float k : intensities) {
+            SpriteMaterial glow;
+            glow.emissive = hue;
+            glow.emissiveIntensity = k;
+            framework::SetSpriteMaterial(glow);
+            DrawRectangle(x++, 0, 1, 1, BLACK);
+        }
+    }
+    framework::ResetSpriteMaterial();
+    for (const Color& c : palette) {
+        DrawRectangle(x++, 0, 1, 1, c);
+    }
+    canvas.End();
+    // 기준 구현의 입력은 버퍼에 실제로 들어간 반정밀도 값이다
+    const std::vector<Half4> hdr = ReadTexture<Half4>(canvas.ColorTexture());
+
+    const ToneMap toneMaps[] = {ToneMap::NeutralHighlights, ToneMap::Neutral, ToneMap::None};
+    for (const ToneMap toneMap : toneMaps) {
+        PostFxSettings settings;
+        settings.bloom = false;
+        settings.toneMap = toneMap;
+        canvas.SetPostFx(settings);
+        const std::vector<Color> pixels = PresentedPixels(canvas);
+        for (int i = 0; i < kW; ++i) {
+            float c[3] = {HalfToFloat(hdr[i].r), HalfToFloat(hdr[i].g), HalfToFloat(hdr[i].b)};
+            if (toneMap == ToneMap::NeutralHighlights) {
+                NeutralHighlightsRef(c);
+            } else if (toneMap == ToneMap::Neutral) {
+                PbrNeutralRef(c);
+            }
+            const int actual[3] = {pixels[i].r, pixels[i].g, pixels[i].b};
+            const bool paletteExact = i >= kHdrCount && toneMap != ToneMap::Neutral;
+            for (int ch = 0; ch < 3; ++ch) {
+                const unsigned char original = ch == 0 ? palette[std::max(0, i - kHdrCount)].r
+                                               : ch == 1 ? palette[std::max(0, i - kHdrCount)].g
+                                                         : palette[std::max(0, i - kHdrCount)].b;
+                const int expected = paletteExact ? original : Expected8(c[ch]);
+                const int tolerance = paletteExact ? 0 : 1;
+                if (std::abs(actual[ch] - expected) > tolerance) {
+                    error = "톤매핑 " + std::to_string(static_cast<int>(toneMap)) + " 픽셀 " + std::to_string(i) +
+                            " 채널 " + std::to_string(ch) + " 기대 " + std::to_string(expected) + " 실제 " +
+                            std::to_string(actual[ch]);
+                    return false;
+                }
+            }
+        }
+    }
+    return true;
+}
+
+// 화면 배율 출력에서 캔버스 픽셀 (cx, cy) 가 덮는 scale x scale 칸의 빨강 채널 평균(반올림). 블룸은 선형 샘플링이라
+// 칸 안의 한 화면 픽셀만 읽으면 캔버스 픽셀 가운데에서 비껴 읽는다
+int RedAt(const std::vector<Color>& pixels, int screenW, int scale, int cx, int cy) {
+    int sum = 0;
+    for (int y = 0; y < scale; ++y) {
+        for (int x = 0; x < scale; ++x) {
+            sum += pixels[static_cast<size_t>(cy * scale + y) * screenW + cx * scale + x].r;
+        }
+    }
+    return (sum + scale * scale / 2) / (scale * scale);
+}
+
+// 블룸: 밝은 점 둘레가 밝아지고 멀수록 약해지며 방향마다 비슷하다. 가장자리는 반대편으로 넘어가지 않는다.
+// 1.0 이하 색은 번지지 않고, 블룸을 끄면 씬이 화면 배율로 포인트 샘플링된 그대로다
+bool TestBloom(std::string& error) {
+    constexpr int kW = 160;
+    constexpr int kH = 90;
+    constexpr int kScale = 2;
+    constexpr int kScreenW = kW * kScale;
+    const Color background = {60, 60, 60, 255};
+    const int bg = background.r;
+    Canvas canvas(kW, kH, true);
+    SpriteMaterial hot;
+    hot.emissive = WHITE;
+    hot.emissiveIntensity = 16.0f;
+
+    auto drawScene = [&](int hotX, int hotY, bool paletteOnly) {
+        canvas.Begin();
+        framework::ClearCanvas(background);
+        if (paletteOnly) {
+            DrawRectangle(hotX, hotY, 1, 1, WHITE);
+            DrawRectangle(hotX + 1, hotY, 1, 1, RED);
+        } else {
+            framework::SetSpriteMaterial(hot);
+            DrawRectangle(hotX, hotY, 1, 1, BLACK);
+            framework::ResetSpriteMaterial();
+        }
+        canvas.End();
+    };
+    auto fail = [&](const std::string& what, int value) {
+        error = what + " (값 " + std::to_string(value) + ", 배경 " + std::to_string(bg) + ")";
+        return false;
+    };
+
+    canvas.SetPostFx(PostFxSettings{});
+    drawScene(80, 45, false);
+    std::vector<Color> pixels = PresentedPixels(canvas, kScale);
+    auto glow = [&](int dx, int dy) { return RedAt(pixels, kScreenW, kScale, 80 + dx, 45 + dy) - bg; };
+    const int near[4] = {glow(2, 0), glow(-2, 0), glow(0, 2), glow(0, -2)};
+    for (const int g : near) {
+        if (g <= 10) {
+            return fail("밝은 점 두 픽셀 옆이 충분히 밝지 않다", g + bg);
+        }
+    }
+    const int nearMax = std::max(std::max(near[0], near[1]), std::max(near[2], near[3]));
+    const int nearMin = std::min(std::min(near[0], near[1]), std::min(near[2], near[3]));
+    if (nearMax - nearMin > std::max(3, nearMax / 10)) {
+        return fail("방향마다 번짐이 다르다(최대-최소)", nearMax - nearMin);
+    }
+    if (!(glow(2, 0) > glow(6, 0) && glow(6, 0) > glow(14, 0))) {
+        return fail("멀어질수록 약해지지 않는다(6 픽셀)", glow(6, 0) + bg);
+    }
+    if (std::abs(RedAt(pixels, kScreenW, kScale, 2, 2) - bg) > 2) {
+        return fail("먼 구석까지 번졌다", RedAt(pixels, kScreenW, kScale, 2, 2));
+    }
+
+    // 점이 2x2 묶음의 다른 자리(홀수 좌표)에 있어도 가까운 번짐이 같다
+    drawScene(81, 46, false);
+    pixels = PresentedPixels(canvas, kScale);
+    const int shifted[4] = {RedAt(pixels, kScreenW, kScale, 83, 46) - bg, RedAt(pixels, kScreenW, kScale, 79, 46) - bg,
+                            RedAt(pixels, kScreenW, kScale, 81, 48) - bg, RedAt(pixels, kScreenW, kScale, 81, 44) - bg};
+    for (int i = 0; i < 4; ++i) {
+        if (std::abs(shifted[i] - near[i]) > std::max(3, near[i] / 10)) {
+            return fail("점 위치의 짝·홀에 따라 번짐이 다르다", shifted[i] + bg);
+        }
+    }
+
+    // 왼쪽 끝 점은 오른쪽 끝으로 넘어가지 않는다(텍스처 반복 없음)
+    drawScene(0, 45, false);
+    pixels = PresentedPixels(canvas, kScale);
+    if (RedAt(pixels, kScreenW, kScale, 2, 45) - bg <= 10) {
+        return fail("왼쪽 끝 점 옆이 밝지 않다", RedAt(pixels, kScreenW, kScale, 2, 45));
+    }
+    if (std::abs(RedAt(pixels, kScreenW, kScale, kW - 1, 45) - bg) > 2) {
+        return fail("왼쪽 끝 점이 오른쪽 끝으로 번졌다", RedAt(pixels, kScreenW, kScale, kW - 1, 45));
+    }
+
+    // 1.0 이하 색(흰색·빨강)은 블룸을 켜도 번지지 않는다
+    drawScene(80, 45, true);
+    pixels = PresentedPixels(canvas, kScale);
+    for (int y = 0; y < kH * kScale; ++y) {
+        for (int x = 0; x < kScreenW; ++x) {
+            const int cx = x / kScale;
+            const int cy = y / kScale;
+            const Color expected = cy == 45 && cx == 80 ? WHITE : cy == 45 && cx == 81 ? RED : background;
+            const Color actual = pixels[static_cast<size_t>(y) * kScreenW + x];
+            if (!SameColor(expected, actual)) {
+                error = "팔레트 색이 번졌다 (" + std::to_string(x) + "," + std::to_string(y) + ") 기대 " +
+                        ColorText(expected) + " 실제 " + ColorText(actual);
+                return false;
+            }
+        }
+    }
+
+    // 블룸을 끄면(다시 그리지 않아도) 밝은 점 칸만 흰색이고 나머지는 배경 그대로다. 캔버스 한 픽셀이 화면 2x2 칸을 채운다
+    canvas.SetPostFx(PostFxSettings{});
+    drawScene(80, 45, false);
+    PresentedPixels(canvas, kScale);
+    PostFxSettings off;
+    off.bloom = false;
+    canvas.SetPostFx(off);
+    pixels = PresentedPixels(canvas, kScale);
+    for (int y = 0; y < kH * kScale; ++y) {
+        for (int x = 0; x < kScreenW; ++x) {
+            const bool hotCell = x / kScale == 80 && y / kScale == 45;
+            const Color expected = hotCell ? WHITE : background;
+            const Color actual = pixels[static_cast<size_t>(y) * kScreenW + x];
+            if (!SameColor(expected, actual)) {
+                error = "블룸을 껐는데 (" + std::to_string(x) + "," + std::to_string(y) + ") 기대 " +
+                        ColorText(expected) + " 실제 " + ColorText(actual);
+                return false;
+            }
+        }
+    }
+    return true;
+}
+
 bool NoWindow(std::string& error) {
     error = "숨긴 창의 그래픽 컨텍스트를 만들지 못했다";
     return false;
@@ -305,5 +549,7 @@ void RunRenderTests(int& passed, int& failed) {
     RunTest("Render/palette_roundtrip", TestPaletteRoundtrip, passed, failed);
     RunTest("Render/emissive", TestEmissive, passed, failed);
     RunTest("Render/outline", TestOutline, passed, failed);
+    RunTest("Render/tone_map", TestToneMap, passed, failed);
+    RunTest("Render/bloom", TestBloom, passed, failed);
     CloseWindow();
 }

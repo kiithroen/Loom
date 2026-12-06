@@ -10,6 +10,7 @@
 #include <vector>
 
 #include "Framework/Input.h"
+#include "Framework/PostFx.h"
 #include "Loom/RuntimeTools.h"
 #include "raylib.h"
 
@@ -32,6 +33,8 @@ struct AppConfig {
     Color letterboxColor = {12, 12, 16, 255};
     // 캔버스를 HDR 선형 버퍼(RGBA16F)로 그린다(Framework/SceneShader.h). 게임은 ClearBackground 대신 ClearCanvas 로 지운다
     bool hdr = false;
+    // HDR 캔버스의 블룸·톤매핑(Framework/PostFx.h). 실행 중에는 Canvas::SetPostFx 로 바꾼다
+    PostFxSettings postFx;
 };
 
 class Canvas;
@@ -53,10 +56,11 @@ struct AppHooks {
 };
 
 // 고정 저해상도 RenderTexture2D 에 그리고 정수 스케일링/레터박스로 창에 출력한다.
-// hdr 이면 색 버퍼가 RGBA16F 선형 값이고, Begin ~ End 동안 표준 스프라이트 셰이더로 그리며, 출력할 때 선형 → sRGB 로 바꾼다
+// hdr 이면 색 버퍼가 RGBA16F 선형 값이고, Begin ~ End 동안 표준 스프라이트 셰이더로 그린다. End 뒤 ApplyPostFx 로 블룸을
+// 만들고, 출력할 때 최종 패스가 블룸을 더해 톤매핑과 sRGB 변환을 한다
 class Canvas {
 public:
-    Canvas(int width, int height, bool hdr = false);
+    Canvas(int width, int height, bool hdr = false, const PostFxSettings& postFx = {});
     ~Canvas();
 
     Canvas(const Canvas&) = delete;
@@ -64,6 +68,11 @@ public:
 
     void Begin();
     void End();
+    // 캔버스를 다시 그렸거나 후처리 설정이 바뀌었으면 블룸을 다시 만든다. 렌더 텍스처 모드 밖에서 출력 전에 부른다
+    void ApplyPostFx();
+    bool PostFxPending() const { return postFx_ != nullptr && bloomDirty_; }
+    void SetPostFx(const PostFxSettings& settings);
+    const PostFxSettings& CurrentPostFx() const { return postFxSettings_; }
     void Present(Color letterboxColor, bool integerScaling) const;
     // 지금 그리는 대상(창이나 렌더 텍스처)의 targetWidth x targetHeight 영역에 레터박스를 칠하고 캔버스를 늘려 그린다
     void PresentTo(int targetWidth, int targetHeight, Color letterboxColor, bool integerScaling) const;
@@ -86,6 +95,9 @@ private:
     int rightReserved_ = 0;
     RenderTexture2D target_{};
     std::unique_ptr<SceneShaders> shaders_;
+    std::unique_ptr<PostFxPipeline> postFx_;
+    PostFxSettings postFxSettings_;
+    bool bloomDirty_ = false;
 };
 
 // 키보드·마우스(터치 오버레이 포함)는 디버그 UI 가 잡고 있을 때 따로 끌 수 있다. 게임패드는 항상 읽는다

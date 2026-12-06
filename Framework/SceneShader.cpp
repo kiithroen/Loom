@@ -79,22 +79,12 @@ void main() {
 }
 )";
 
-// 출력 패스. 선형 HDR 값을 [0, 1] 로 자르고(톤매핑 없음) sRGB 로 바꾼다. 1.0 이하 팔레트 색은 원래 8비트 값으로 돌아온다
-constexpr const char* kPresentFragment = R"(
-in vec2 fragTexCoord;
-in vec4 fragColor;
-uniform sampler2D texture0;
-out vec4 finalColor;
-
-vec3 linearToSrgb(vec3 c) {
-    return mix(c * 12.92, 1.055 * pow(c, vec3(1.0 / 2.4)) - 0.055, step(vec3(0.0031308), c));
+void SetShaderVec4(Shader shader, int loc, float x, float y, float z, float w) {
+    const float v[4] = {x, y, z, w};
+    SetShaderValue(shader, loc, v, SHADER_UNIFORM_VEC4);
 }
 
-void main() {
-    vec3 c = clamp(texture(texture0, fragTexCoord).rgb, 0.0, 1.0);
-    finalColor = vec4(linearToSrgb(c), 1.0);
-}
-)";
+}  // namespace
 
 // 컴파일·링크에 실패하면 raylib 은 기본 셰이더를 돌려준다. 그래픽 기준을 통과한 환경에서 실패하면 코드 결함이라 멈춘다
 Shader LoadSceneShader(const char* fragment, const char* name) {
@@ -107,13 +97,6 @@ Shader LoadSceneShader(const char* fragment, const char* name) {
     return shader;
 }
 
-void SetShaderVec4(Shader shader, int loc, float x, float y, float z, float w) {
-    const float v[4] = {x, y, z, w};
-    SetShaderValue(shader, loc, v, SHADER_UNIFORM_VEC4);
-}
-
-}  // namespace
-
 bool operator==(const SpriteMaterial& a, const SpriteMaterial& b) {
     auto same = [](Color x, Color y) { return x.r == y.r && x.g == y.g && x.b == y.b && x.a == y.a; };
     return same(a.emissive, b.emissive) && a.emissiveIntensity == b.emissiveIntensity && same(a.outline, b.outline) &&
@@ -121,7 +104,7 @@ bool operator==(const SpriteMaterial& a, const SpriteMaterial& b) {
 }
 
 SceneShaders::SceneShaders()
-    : sprite_(LoadSceneShader(kSpriteFragment, "sprite")), present_(LoadSceneShader(kPresentFragment, "present")) {
+    : sprite_(LoadSceneShader(kSpriteFragment, "sprite")) {
     emissiveLoc_ = GetShaderLocation(sprite_, "emissive");
     outlineLoc_ = GetShaderLocation(sprite_, "outline");
     spriteRectLoc_ = GetShaderLocation(sprite_, "spriteRect");
@@ -133,7 +116,6 @@ SceneShaders::~SceneShaders() {
     if (g_activeScene == this) {
         g_activeScene = nullptr;
     }
-    UnloadShader(present_);
     UnloadShader(sprite_);
 }
 
@@ -150,10 +132,6 @@ void SceneShaders::EndScene() {
     EndShaderMode();
     g_activeScene = nullptr;
 }
-
-void SceneShaders::BeginPresent() const { BeginShaderMode(present_); }
-
-void SceneShaders::EndPresent() const { EndShaderMode(); }
 
 void SceneShaders::SetMaterial(const SpriteMaterial& material) {
     if (material == material_) {

@@ -27,6 +27,7 @@
 | `Update` / `Tick` | 고정 틱 누적기. 프레임마다 틱이 0번 이상 돌므로 `Tick` 의 `calls` 가 1 이 아닐 수 있다. 게임의 `onTick` 이 여기에 든다 |
 | `Render` | 가상 해상도 캔버스에 그리기(게임의 `onRender`). 틱이 돈 프레임에만 있다 |
 | `Render` / `Flush` | 캔버스 닫기(`EndTextureMode`). raylib 은 그리기를 모았다가 여기서 GPU 로 보낸다 |
+| `PostFx` | HDR 캔버스의 블룸 다시 만들기. 캔버스를 다시 그린 프레임에만 있다 |
 | `Present` | 캔버스를 창에 늘려 그리기, 터치 버튼, 게임 오버레이(`onOverlayRender`). 웹은 캔버스가 그대로인 프레임에서 건너뛴다 |
 | `Present` / `ProfilerHud` | 프로파일러 HUD 자체를 그리는 비용 |
 | `Swap+Wait` (기다림) | `EndDrawing`. 버퍼 교체와 프레임 제한(데스크톱·안드로이드 `SetTargetFPS`)·수직 동기 대기, 이벤트 폴링 |
