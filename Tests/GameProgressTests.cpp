@@ -2625,6 +2625,85 @@ bool RunGameWeaponVariantsTest(std::string& reason) {
     return true;
 }
 
+// 부하 시험 스폰: 플레이어 둘레 밖 바닥 칸을 돌며 보스가 아닌 적을 데이터 순서대로 번갈아 띄우고, 몸이 칸 안에 들며 스크립트가 오류 없이 돈다
+bool RunGameStressSpawnTest(std::string& reason) {
+    const fs::path gameDir(LOOM_TOPVIEW_DIR);
+    game::World world;
+    {
+        std::string err;
+        if (!world.LoadRooms(gameDir / "Rooms", err) || !world.LoadData(gameDir / "Data", err) ||
+            !world.LoadScripts(gameDir / "Scripts", err)) {
+            reason = "게임 리소스 로드 실패: " + err;
+            return false;
+        }
+    }
+    world.NewRun(3);
+    world.SetGodMode(true);
+    world.Step({});
+    const game::DungeonRoom& room = world.CurrentRoom();
+    const game::Player& player = world.PlayerState();
+    auto spawnable = [&](int tx, int ty) {
+        return room.TileAt(tx, ty) == game::TileKind::Floor &&
+               std::hypot(static_cast<float>(tx) + 0.5f - player.x, static_cast<float>(ty) + 0.5f - player.y) >=
+                   game::kStressClearRadius;
+    };
+    size_t cells = 0;
+    for (int ty = 0; ty < room.height; ++ty) {
+        for (int tx = 0; tx < room.width; ++tx) {
+            cells += spawnable(tx, ty) ? 1 : 0;
+        }
+    }
+    std::vector<std::string> defs;
+    for (const game::EnemyDef& def : world.Data().enemies) {
+        if (!def.isBoss) {
+            defs.push_back(def.id);
+        }
+    }
+    auto liveEnemies = [&]() {
+        size_t n = 0;
+        for (const game::Enemy& enemy : world.Enemies()) {
+            n += enemy.dead ? 0 : 1;
+        }
+        return n;
+    };
+    const size_t before = liveEnemies();
+    if (cells == 0 || defs.empty() || before != 0) {
+        reason = std::format("시작 방이 부하 시험에 맞지 않다: 설 칸 {} 적 정의 {} 이미 있는 적 {}", cells, defs.size(), before);
+        return false;
+    }
+    // 설 칸을 두 바퀴 넘게 돌 만큼 띄운다
+    const int count = static_cast<int>(cells * 2 + 1);
+    const int spawned = world.SpawnStressEnemies(count);
+    if (spawned != count || liveEnemies() != static_cast<size_t>(count)) {
+        reason = std::format("부하 시험 적이 {} 마리 나오지 않았다: {} (살아 있는 적 {})", count, spawned, liveEnemies());
+        return false;
+    }
+    constexpr float kEps = 1e-4f;
+    size_t order = 0;
+    for (const game::Enemy& enemy : world.Enemies()) {
+        const int tx = static_cast<int>(std::floor(enemy.x));
+        const int ty = static_cast<int>(std::floor(enemy.y));
+        const float slack = 0.5f - enemy.radius + kEps;
+        if (enemy.defId != defs[order % defs.size()] || !spawnable(tx, ty) ||
+            std::fabs(enemy.x - (static_cast<float>(tx) + 0.5f)) > slack ||
+            std::fabs(enemy.y - (static_cast<float>(ty) + 0.5f)) > slack) {
+            reason = std::format("{} 번째 부하 시험 적({}, {:.2f}, {:.2f})이 순서나 설 칸에 맞지 않다", order, enemy.defId,
+                                 enemy.x, enemy.y);
+            return false;
+        }
+        ++order;
+    }
+    // 띄운 적의 스크립트가 오류 없이 돈다(자리 잡기 값)
+    for (int t = 0; t < 30; ++t) {
+        world.Step({});
+    }
+    if (!world.RuntimeErrors().empty()) {
+        reason = "부하 시험 적 스크립트 오류: " + world.RuntimeErrors().front().message;
+        return false;
+    }
+    return true;
+}
+
 }  // namespace
 
 void RunGameProgressTests(int& passed, int& failed) {
@@ -2637,6 +2716,7 @@ void RunGameProgressTests(int& passed, int& failed) {
     RunTest("Game/run_results", RunGameRunResultsTest, passed, failed);
     RunTest("Game/minimap_leftovers", RunGameMinimapLeftoversTest, passed, failed);
     RunTest("Game/weapon_variants", RunGameWeaponVariantsTest, passed, failed);
+    RunTest("Game/stress_spawn", RunGameStressSpawnTest, passed, failed);
     RunTest("Game/audio_events", TestGameAudioEvents, passed, failed);
     RunTest("Game/combat_rewards_and_relics", TestGameCombatRewardsAndRelics, passed, failed);
     RunTest("Game/data_driven", TestGameDataDriven, passed, failed);

@@ -50,6 +50,8 @@ inline constexpr int kShakeMediumTicks = 6;
 inline constexpr float kShakeHeavyPx = 4.0f;
 inline constexpr int kShakeHeavyTicks = 10;
 inline constexpr size_t kMaxParticles = 64;
+// 부하 시험 적(World::SpawnStressEnemies)을 띄우지 않는 플레이어 둘레 반지름(타일)
+inline constexpr float kStressClearRadius = 3.0f;
 
 inline constexpr float kRelicPickupRange = 1.35f;
 inline constexpr float kNpcTalkRange = 1.6f;
@@ -626,6 +628,9 @@ public:
     int SpawnEnemyById(std::string_view enemyId, float x, float y);
     int SpawnEnemyNearPlayer(std::string_view enemyId);
     int SpawnEnemy(const EnemySpawnDesc& desc);
+    // 부하 시험용. 지금 방의 바닥 칸 중 플레이어에서 kStressClearRadius 밖인 칸을 왼쪽 위부터 돌아가며 보스가 아닌 적을
+    // 데이터 순서대로 번갈아 count 마리 띄운다. 방 스크립트·적 상한과 무관하다. 띄운 수를 돌려준다(방 전환 중이거나 설 칸이 없으면 0)
+    int SpawnStressEnemies(int count);
     int SpawnProjectile(const ProjectileSpawnDesc& desc);
     // 적 몸 둘레에서 (dirX, dirY) 단위 방향으로 적 화살을 쏜다. 둘레가 벽에 묻히면 적 중심에서 쏜다
     void SpawnEnemyArrow(const Enemy& enemy, int sourceInstance, float dirX, float dirY, float speed, int damage);
@@ -871,6 +876,8 @@ private:
     void StepPlayerCharge();
     void FirePlayerSwordBeam(bool empowered);
     void UpdateProjectiles();
+    // 적 넉백·기절·돌진·목표 이동·추적 속도를 적용한다. 스크립트 틱 뒤에 부른다
+    void MoveEnemies();
     void DamageEnemy(Enemy& enemy, int damage, float knockDirX, float knockDirY, float knockSpeed, int hitstopTicks);
     IncomingHitResult ResolvePlayerIncomingHit(Enemy* attacker, float shieldDirX, float shieldDirY, float knockDirX,
                                                float knockDirY, int damage, bool unparryable = false);

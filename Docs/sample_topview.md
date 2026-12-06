@@ -269,5 +269,16 @@ Loom과 `loom_runtime` + `game_framework` 위에서 만드는 고전 판타지 �
 
 - **조작**: WASD/화살표 이동(8방향 이동, 4방향 바라보기 스냅, 대화 선택지 위아래), 마우스 좌클릭/Space/Z 공격(A, 소폭 전진 스텝, 검은 누르고 있으면 차지 후 회전 베기), 마우스 우클릭/X 방패 가드·저스트 패링(B), Left Shift/C/Left Ctrl 구르기·대시(C), E/V 액티브 스킬(S), M 음소거(설정 저장 파일에 남는다), P/ESC 일시정지(웹은 탭이 숨으면, 안드로이드는 화면에서 내려가면 저절로 일시정지), R 새 시드 1층 재시작, F5 `Scripts/`·`Rooms/`·`Data/`·`Assets/` 핫 리로드(데스크톱은 파일이 바뀌면 저절로 다시 읽는다. 실패 시 기존 상태 유지), F3 디버그 HUD(적 상태·대기 사유, 사각형 히트박스, `TickStats`, 최근 `TraceHooks` 로그)
 - **터치 조작**(안드로이드, 첫 터치 뒤의 웹): 왼쪽 아래 D패드, 오른쪽 아래 A·B·C·S 버튼, 오른쪽 위 II 일시정지. 안드로이드 뒤로 가기 키도 일시정지다. 일시정지·사망 화면 안내 문구는 터치 버튼 이름으로 바뀐다. 웹을 터치 기기에서 세로로 들면 화면 위쪽에 가로로 돌리라는 안내가 뜬다(`Web/shell.html`)
+- **부하 시험**: 프로파일러([`profiler.md`](profiler.md), F2·세 손가락 터치)를 켜 두면 스킬 버튼(`Skill`: E·V, 터치 S)이 스킬 대신 지금 방에 부하 시험 적 `kStressSpawn` 마리를 띄운다(`World::SpawnStressEnemies`). 플레이어 둘레 `kStressClearRadius` 밖의 바닥 칸을 왼쪽 위부터 돌아가며 보스가 아닌 적을 `Data/enemies.json` 순서대로 번갈아 띄우고, 한 바퀴를 돌 때마다 칸 안에서 조금씩 비켜 세운다. 방 스크립트·적 상한과 상관없이 띄운다
 - **호스트 매니페스트**: `loom_topview --dump-host Game/TopView/host_manifest.json` 으로 호스트 시그니처를 덤프하고 `loom check --host Game/TopView/host_manifest.json Game/TopView/Scripts` 로 게임 빌드 없이 스크립트를 검증한다
-- **검증**: `Tests/Game*Tests.cpp` 의 `Game/*` 테스트(`Game/enemy_script`, `Game/combat_melee`, `Game/parry_and_guard`, `Game/spike_trap`, `Game/run_lifecycle`, `Game/damage_events_and_relics`, `Game/run_flow`, `Game/boss_reward_choice`, `Game/drop_pickups`, `Game/breakables`, `Game/fast_move`, `Game/shop_buy_through_dialogue`, `Game/shop_item_effects`, `Game/shop_economy`, `Game/meta_unlocks`, `Game/curse_altar`, `Game/run_results`, `Game/minimap_leftovers`, `Game/weapon_variants` 등)가 `game::World` 와 `Dungeon` 을 헤드리스 틱 단위로 확인한다
+- **검증**: `Tests/Game*Tests.cpp` 의 `Game/*` 테스트(`Game/enemy_script`, `Game/combat_melee`, `Game/parry_and_guard`, `Game/spike_trap`, `Game/run_lifecycle`, `Game/damage_events_and_relics`, `Game/run_flow`, `Game/boss_reward_choice`, `Game/drop_pickups`, `Game/breakables`, `Game/fast_move`, `Game/shop_buy_through_dialogue`, `Game/shop_item_effects`, `Game/shop_economy`, `Game/meta_unlocks`, `Game/curse_altar`, `Game/run_results`, `Game/minimap_leftovers`, `Game/weapon_variants`, `Game/stress_spawn` 등)가 `game::World` 와 `Dungeon` 을 헤드리스 틱 단위로 확인한다
+
+### 프로파일러 구역
+
+앱 루프 구역 아래에 탑다운이 더하는 구역과 카운터다. 히트스톱 틱에는 `Tick` 아래 구역이 돌지 않는다.
+
+| 자리 | 구역 |
+|---|---|
+| `Tick` 아래 (`World::Step`) | `Transition`(방 슬라이드 중에는 이것만 돈다), `Player`(입력 이벤트를 보내 그 자리에서 도는 플레이어 스크립트 핸들러, 플레이어 물리, 상인 밀어내기, 근접 스윕, 차지), `Projectiles`, `Script`(모든 스크립트 틱과 그 안의 호스트 호출. 시야가 막힌 적의 길찾기 거리장 갱신도 여기다), `EnemyMove`(넉백·기절·돌진·목표 이동·추적), `Hazards`(가시·용암), `Pickups`(하트·골드·드랍). 타이머 감소·파티클·방 전환 시작은 `Tick` 의 자기 시간이다 |
+| `Render` 아래 (`RenderWorld`) | `Room`(슬라이드 중에는 두 방), `Actors`(상인·플레이어·적·투사체), `Particles`, `Hud`(HUD 와 그 위 대화창·보스 체력바·결과·일시정지·오류·디버그 오버레이). 상호작용 안내는 `Render` 의 자기 시간이다 |
+| 카운터 (`Main.cpp`) | `enemies`(쓰러지지 않은 적), `projectiles`, `particles`, `script instances`, `script instructions`(틱당 VM 명령) |

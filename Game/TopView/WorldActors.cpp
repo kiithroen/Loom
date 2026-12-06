@@ -2,7 +2,10 @@
 
 #include "WorldInternal.h"
 
+#include <algorithm>
 #include <cmath>
+#include <utility>
+#include <vector>
 
 namespace game {
 using namespace detail;
@@ -46,6 +49,53 @@ int World::SpawnEnemyNearPlayer(std::string_view enemyId) {
     float tx = player_.x + static_cast<float>(fx) * 2.0f;
     float ty = player_.y + static_cast<float>(fy) * 2.0f;
     return SpawnEnemyById(enemyId, tx, ty);
+}
+
+int World::SpawnStressEnemies(int count) {
+    if (count <= 0 || transition_.active || currentRoomIndex_ < 0 ||
+        static_cast<size_t>(currentRoomIndex_) >= floor_.rooms.size()) {
+        return 0;
+    }
+    std::vector<const EnemyDef*> defs;
+    for (const EnemyDef& def : data_.enemies) {
+        if (!def.isBoss) {
+            defs.push_back(&def);
+        }
+    }
+    // 바닥 칸만 쓴다. 함정·물·용암·부서질 것과 문 칸, 플레이어 둘레는 뺀다
+    const DungeonRoom& room = CurrentRoom();
+    std::vector<std::pair<int, int>> cells;
+    for (int ty = 0; ty < room.height; ++ty) {
+        for (int tx = 0; tx < room.width; ++tx) {
+            const float cx = static_cast<float>(tx) + 0.5f;
+            const float cy = static_cast<float>(ty) + 0.5f;
+            if (room.TileAt(tx, ty) == TileKind::Floor && Distance(cx, cy, player_.x, player_.y) >= kStressClearRadius) {
+                cells.emplace_back(tx, ty);
+            }
+        }
+    }
+    if (defs.empty() || cells.empty()) {
+        return 0;
+    }
+    // 칸을 한 바퀴 돌 때마다 칸 안에서 무리수 간격만큼 비켜 세운다. 몸이 칸 밖으로 나가지 않을 만큼만 움직인다
+    int spawned = 0;
+    for (int i = 0; i < count; ++i) {
+        const auto [tx, ty] = cells[static_cast<size_t>(i) % cells.size()];
+        const size_t lap = static_cast<size_t>(i) / cells.size();
+        const EnemyDef& def = *defs[static_cast<size_t>(i) % defs.size()];
+        const float slack = std::max(0.0f, 0.5f - def.radius);
+        const float fx = std::fmod(static_cast<float>(lap) * 0.618034f, 1.0f) * 2.0f - 1.0f;
+        const float fy = std::fmod(static_cast<float>(lap) * 0.414214f, 1.0f) * 2.0f - 1.0f;
+        EnemySpawnDesc desc;
+        desc.defId = def.id;
+        desc.x = static_cast<float>(tx) + 0.5f + slack * fx;
+        desc.y = static_cast<float>(ty) + 0.5f + slack * fy;
+        if (SpawnEnemy(desc) < 0) {
+            break;
+        }
+        ++spawned;
+    }
+    return spawned;
 }
 
 int World::SpawnProjectile(const ProjectileSpawnDesc& desc) {

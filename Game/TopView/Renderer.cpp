@@ -7,6 +7,7 @@
 #include <string>
 #include <string_view>
 
+#include "Framework/Profiler.h"
 #include "Loom/RuntimeTools.h"
 
 namespace game {
@@ -1250,8 +1251,11 @@ void RenderWorld(const SpriteAtlas& atlas, const World& world, int width, int he
             int toOffY = kHudHeight + static_cast<int>(
                                           std::lround(static_cast<float>(dy) * (1.0f - t) * static_cast<float>(roomH))) - toCamY;
 
-            DrawRoom(atlas, fromRoom, &world, fromOffX, fromOffY);
-            DrawRoom(atlas, toRoom, &world, toOffX, toOffY);
+            {
+                LOOM_PROFILE_SCOPE("Room");
+                DrawRoom(atlas, fromRoom, &world, fromOffX, fromOffY);
+                DrawRoom(atlas, toRoom, &world, toOffX, toOffY);
+            }
 
             float fromScreenX = tr.fromX * kTileSize - static_cast<float>(fromCamX);
             float fromScreenY = tr.fromY * kTileSize - static_cast<float>(fromCamY);
@@ -1261,41 +1265,51 @@ void RenderWorld(const SpriteAtlas& atlas, const World& world, int width, int he
             float curScreenY = (fromScreenY - static_cast<float>(dy * roomH)) * (1.0f - t) + toScreenY * t;
             int px = static_cast<int>(std::lround(curScreenX));
             int py = kHudHeight + static_cast<int>(std::lround(curScreenY));
+            LOOM_PROFILE_SCOPE("Actors");
             DrawPlayerSprite(atlas, px, py, player, state.playerWalkTicks, world.Combat());
         } else {
             auto [camX, camY] = ComputeCameraOffset(world.CurrentRoom(), player.x, player.y);
             auto [shakeX, shakeY] = world.ShakeOffset();
             const int originX = -camX + static_cast<int>(std::lround(shakeX));
             const int originY = kHudHeight - camY + static_cast<int>(std::lround(shakeY));
-            DrawRoom(atlas, world.CurrentRoom(), &world, originX, originY);
-            // 상인은 플레이어보다 위(뒤)에 있으면 먼저, 아래(앞)에 있으면 나중에 그린다
-            for (const game::Npc& npc : world.Npcs()) {
-                if (npc.y <= player.y) {
-                    DrawNpcSprite(atlas, npc, player, world.TickCount(), originX, originY);
-                }
+            {
+                LOOM_PROFILE_SCOPE("Room");
+                DrawRoom(atlas, world.CurrentRoom(), &world, originX, originY);
             }
-            int px = originX + static_cast<int>(std::lround(player.x * kTileSize));
-            int py = originY + static_cast<int>(std::lround(player.y * kTileSize));
-            DrawPlayerSprite(atlas, px, py, player, state.playerWalkTicks, world.Combat());
-            for (const game::Npc& npc : world.Npcs()) {
-                if (npc.y > player.y) {
-                    DrawNpcSprite(atlas, npc, player, world.TickCount(), originX, originY);
+            {
+                LOOM_PROFILE_SCOPE("Actors");
+                // 상인은 플레이어보다 위(뒤)에 있으면 먼저, 아래(앞)에 있으면 나중에 그린다
+                for (const game::Npc& npc : world.Npcs()) {
+                    if (npc.y <= player.y) {
+                        DrawNpcSprite(atlas, npc, player, world.TickCount(), originX, originY);
+                    }
                 }
-            }
+                int px = originX + static_cast<int>(std::lround(player.x * kTileSize));
+                int py = originY + static_cast<int>(std::lround(player.y * kTileSize));
+                DrawPlayerSprite(atlas, px, py, player, state.playerWalkTicks, world.Combat());
+                for (const game::Npc& npc : world.Npcs()) {
+                    if (npc.y > player.y) {
+                        DrawNpcSprite(atlas, npc, player, world.TickCount(), originX, originY);
+                    }
+                }
 
-            const auto& enemies = world.Enemies();
-            for (size_t i = 0; i < enemies.Size(); ++i) {
-                if (!enemies.IsLive(i)) {
-                    continue;
+                const auto& enemies = world.Enemies();
+                for (size_t i = 0; i < enemies.Size(); ++i) {
+                    if (!enemies.IsLive(i)) {
+                        continue;
+                    }
+                    DrawEnemySprite(atlas, enemies[i], world.FindEnemyDef(enemies[i].defId), world.EnemyStateName(i),
+                                    player, world.TickCount(), originX, originY);
                 }
-                DrawEnemySprite(atlas, enemies[i], world.FindEnemyDef(enemies[i].defId), world.EnemyStateName(i),
-                                player, world.TickCount(), originX, originY);
-            }
 
-            for (const game::Projectile& proj : world.Projectiles()) {
-                DrawProjectileSprite(atlas, proj, originX, originY);
+                for (const game::Projectile& proj : world.Projectiles()) {
+                    DrawProjectileSprite(atlas, proj, originX, originY);
+                }
             }
-            DrawParticles(atlas, world, originX, originY);
+            {
+                LOOM_PROFILE_SCOPE("Particles");
+                DrawParticles(atlas, world, originX, originY);
+            }
             if (state.debugHud && player.attack.visualTicks > 0) {
                 game::AttackHitbox box = world.PlayerAttackHitbox();
                 int rx = originX + static_cast<int>(std::lround(box.minX * kTileSize));
@@ -1366,6 +1380,8 @@ void RenderWorld(const SpriteAtlas& atlas, const World& world, int width, int he
         }
         EndScissorMode();
 
+        // HUD 와 그 위 오버레이(대화창·보스 체력바·결과·일시정지·디버그)는 함수 끝까지 Hud 구역이다
+        LOOM_PROFILE_SCOPE("Hud");
         // 상단 320x20 HUD
         DrawHud(atlas, world, width);
 

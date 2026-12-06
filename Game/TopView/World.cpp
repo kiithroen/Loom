@@ -5,6 +5,7 @@
 #include <fstream>
 #include <sstream>
 
+#include "Framework/Profiler.h"
 #include "Loom/Compiler.h"
 
 namespace game {
@@ -207,6 +208,7 @@ void World::Step(const Input& input) {
         shake_.ticks--;
     }
     if (transition_.active) {
+        LOOM_PROFILE_SCOPE("Transition");
         transition_.tick++;
         if (transition_.tick >= transition_.durationTicks) {
             transition_.active = false;
@@ -304,33 +306,36 @@ void World::Step(const Input& input) {
     float len = std::sqrt(mx * mx + my * my);
 
     auto* sched = runtime_.Scheduler();
-    if (sched && player_.instance >= 0 && sched->IsAlive(player_.instance)) {
-        currentInput_ = activeInput;
-        if (rollPressed) {
-            SendPlayerEvent("Roll");
+    {
+        LOOM_PROFILE_SCOPE("Player");
+        if (sched && player_.instance >= 0 && sched->IsAlive(player_.instance)) {
+            currentInput_ = activeInput;
+            if (rollPressed) {
+                SendPlayerEvent("Roll");
+            }
+            if (skillPressed) {
+                SendPlayerEvent("Skill");
+            }
+            if (attackPressed) {
+                SendPlayerEvent("Attack");
+            }
+            if (guardRisingEdge) {
+                SendPlayerEvent("GuardDown");
+            }
+            if (!activeInput.guard && prevGuardHeld) {
+                SendPlayerEvent("GuardUp");
+            }
+            sched->FlushEvents();
+            StepPlayerPhysics(activeInput, mx, my, len);
+        } else {
+            StepPlayerLegacy(activeInput, attackPressed, guardRisingEdge, rollPressed, skillPressed, mx, my, len);
         }
-        if (skillPressed) {
-            SendPlayerEvent("Skill");
-        }
-        if (attackPressed) {
-            SendPlayerEvent("Attack");
-        }
-        if (guardRisingEdge) {
-            SendPlayerEvent("GuardDown");
-        }
-        if (!activeInput.guard && prevGuardHeld) {
-            SendPlayerEvent("GuardUp");
-        }
-        sched->FlushEvents();
-        StepPlayerPhysics(activeInput, mx, my, len);
-    } else {
-        StepPlayerLegacy(activeInput, attackPressed, guardRisingEdge, rollPressed, skillPressed, mx, my, len);
-    }
-    ResolveNpcOverlap();
+        ResolveNpcOverlap();
 
-    // 근접 스윕 판정은 이동(전진 스텝)을 반영한 위치에서 본다
-    StepPlayerMeleeSweep();
-    StepPlayerCharge();
+        // 근접 스윕 판정은 이동(전진 스텝)을 반영한 위치에서 본다
+        StepPlayerMeleeSweep();
+        StepPlayerCharge();
+    }
 
     // 2. 열린 문 진입 시 슬라이드 방 전환 시작
     TryStartRoomTransition();
@@ -340,18 +345,76 @@ void World::Step(const Input& input) {
     }
 
     // 3. 투사체 이동 및 충돌/반사 처리
-    UpdateProjectiles();
+    {
+        LOOM_PROFILE_SCOPE("Projectiles");
+        UpdateProjectiles();
+    }
 
     // 4. 스크립트 틱 실행 (플레이어 + 적 + 유물 + 게임모드)
-    playerDistFieldDirty_ = true;
-    for (Enemy& enemy : enemies_) {
-        enemy.move.chaseVx = 0.0f;
-        enemy.move.chaseVy = 0.0f;
+    {
+        LOOM_PROFILE_SCOPE("Script");
+        playerDistFieldDirty_ = true;
+        for (Enemy& enemy : enemies_) {
+            enemy.move.chaseVx = 0.0f;
+            enemy.move.chaseVy = 0.0f;
+        }
+        runtime_.Tick();
+        CloseAnsweredDialogue();
     }
-    runtime_.Tick();
-    CloseAnsweredDialogue();
 
-    // 6. 적 넉백 및 이동 적용. 우선순위는 넉백, 기절, 돌진, 목표 이동, 추적 속도 순이다
+    // 6. 적 넉백 및 이동 적용
+    {
+        LOOM_PROFILE_SCOPE("EnemyMove");
+        MoveEnemies();
+    }
+
+    // 7. 가시 함정 피격 판정
+    {
+        LOOM_PROFILE_SCOPE("Hazards");
+        UpdateSpikeTraps();
+        UpdateHazardTiles();
+    }
+
+    // 8. 방 단위 하트 픽업 회수
+    {
+        LOOM_PROFILE_SCOPE("Pickups");
+        if (player_.hp > 0 && player_.hp < player_.maxHp) {
+            for (HeartPickup& pickup : heartPickups_) {
+                if (pickup.taken || pickup.roomIndex != currentRoomIndex_) {
+                    continue;
+                }
+                if (Distance(player_.x, player_.y, pickup.x, pickup.y) <= 0.7f) {
+                    pickup.taken = true;
+                    player_.hp = std::min(player_.maxHp, player_.hp + 1);
+                    EmitSfx(SfxId::RelicPickup);
+                    break;
+                }
+            }
+        }
+        UpdateGoldPickups();
+        UpdateDropPickups();
+    }
+
+    if (attackBufferTicks_ > 0) attackBufferTicks_--;
+    if (rollBufferTicks_ > 0) rollBufferTicks_--;
+    if (guardBufferTicks_ > 0) guardBufferTicks_--;
+
+    if (player_.hp <= 0 && runState_ == RunState::Playing) {
+        runState_ = RunState::Dead;
+        runEndTicks_ = 0;
+        SendPlayerEvent("Died");
+        PushLog("You died.");
+        EmitSfx(SfxId::GameOver);
+        AwardRunShards();
+    }
+
+    tick_++;
+}
+
+// 적 넉백 및 이동 적용. 우선순위는 넉백, 기절, 돌진, 목표 이동, 추적 속도 순이다.
+// 스크립트 틱 뒤에 불러 이번 틱 스크립트가 정한 돌진·목표·추적 속도를 반영한다
+void World::MoveEnemies() {
+    auto* sched = runtime_.Scheduler();
     for (Enemy& enemy : enemies_) {
         if (enemy.dead) {
             continue;
@@ -455,42 +518,6 @@ void World::Step(const Input& input) {
                     enemy.move.chaseVy * enemySpeedScale * kDt, /*blockDoors=*/true);
         }
     }
-
-    // 7. 가시 함정 피격 판정
-    UpdateSpikeTraps();
-    UpdateHazardTiles();
-
-    // 8. 방 단위 하트 픽업 회수
-    if (player_.hp > 0 && player_.hp < player_.maxHp) {
-        for (HeartPickup& pickup : heartPickups_) {
-            if (pickup.taken || pickup.roomIndex != currentRoomIndex_) {
-                continue;
-            }
-            if (Distance(player_.x, player_.y, pickup.x, pickup.y) <= 0.7f) {
-                pickup.taken = true;
-                player_.hp = std::min(player_.maxHp, player_.hp + 1);
-                EmitSfx(SfxId::RelicPickup);
-                break;
-            }
-        }
-    }
-    UpdateGoldPickups();
-    UpdateDropPickups();
-
-    if (attackBufferTicks_ > 0) attackBufferTicks_--;
-    if (rollBufferTicks_ > 0) rollBufferTicks_--;
-    if (guardBufferTicks_ > 0) guardBufferTicks_--;
-
-    if (player_.hp <= 0 && runState_ == RunState::Playing) {
-        runState_ = RunState::Dead;
-        runEndTicks_ = 0;
-        SendPlayerEvent("Died");
-        PushLog("You died.");
-        EmitSfx(SfxId::GameOver);
-        AwardRunShards();
-    }
-
-    tick_++;
 }
 
 void World::UpdateHazardTiles() {

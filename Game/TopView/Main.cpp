@@ -1,4 +1,5 @@
 #include <algorithm>
+#include <cstdint>
 #include <cstdio>
 #include <filesystem>
 #include <optional>
@@ -11,6 +12,7 @@
 #include "DebugUi.h"
 #include "Framework/App.h"
 #include "Framework/DebugTime.h"
+#include "Framework/Profiler.h"
 #include "Framework/Storage.h"
 #include "Loom/RuntimeTools.h"
 #include "Renderer.h"
@@ -61,6 +63,29 @@ void SaveSettings(const GameSettings& settings) {
     std::string text = std::string("muted=") + (settings.muted ? "1" : "0") + "\n";
     if (!framework::WriteSaveFile(kSettingsFile, text) && framework::IsStorageAvailable()) {
         TraceLog(LOG_WARNING, "Failed to write %s", kSettingsFile);
+    }
+}
+
+// 프로파일러가 켜져 있을 때 스킬 버튼 한 번에 띄우는 부하 시험용 적 수
+constexpr int kStressSpawn = 200;
+
+// 프로파일러 카운터. 프레임의 마지막 틱 값이 남는다
+void SetProfilerCounters(const game::World& world) {
+    framework::Profiler& prof = framework::Profiler::Instance();
+    int64_t enemies = 0;
+    for (const game::Enemy& enemy : world.Enemies()) {
+        enemies += enemy.dead ? 0 : 1;
+    }
+    int64_t projectiles = 0;
+    for (const game::Projectile& proj : world.Projectiles()) {
+        projectiles += proj.alive ? 1 : 0;
+    }
+    prof.SetCounter("enemies", enemies);
+    prof.SetCounter("projectiles", projectiles);
+    prof.SetCounter("particles", static_cast<int64_t>(world.LiveParticleCount()));
+    if (const loom::Scheduler* sched = world.ScriptScheduler()) {
+        prof.SetCounter("script instances", static_cast<int64_t>(sched->LastTickStats().activeInstances));
+        prof.SetCounter("script instructions", static_cast<int64_t>(sched->LastTickStats().instructionsExecuted));
     }
 }
 
@@ -284,7 +309,12 @@ int main(int argc, char** argv) {
         gameInput.guard = input.IsDown(framework::Button::Secondary);
         gameInput.guardPressed = input.IsPressed(framework::Button::Secondary);
         gameInput.roll = !restartedByAction && input.IsPressed(framework::Button::Roll);
-        gameInput.skill = !restartedByAction && input.IsPressed(framework::Button::Skill);
+        // 프로파일러가 켜져 있으면 스킬 버튼은 스킬 대신 부하 시험 적을 띄운다
+        const bool stressSpawn = framework::Profiler::Instance().Enabled() && input.IsPressed(framework::Button::Skill);
+        if (stressSpawn) {
+            world.SpawnStressEnemies(kStressSpawn);
+        }
+        gameInput.skill = !restartedByAction && !stressSpawn && input.IsPressed(framework::Button::Skill);
         const int stepsToRun = debugTime.ConsumeSteps();
         // 한 프레임에 여러 틱을 돌리면(배속) 누름 에지는 첫 틱에만 넘기고, 이동·가드 유지 같은 지속 입력은 모든 틱에 넘긴다
         game::Input heldInput = gameInput;
@@ -295,6 +325,7 @@ int main(int argc, char** argv) {
         for (int s = 0; s < stepsToRun; ++s) {
             world.Step(s == 0 ? gameInput : heldInput);
         }
+        SetProfilerCounters(world);
         for (game::SfxId sfx : world.ConsumeSfxEvents()) {
             audio.PlaySfx(sfx);
         }

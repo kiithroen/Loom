@@ -1,5 +1,6 @@
 // 화면 확인용 캡처 도구(데스크톱 전용). 숨긴 창에서 게임 월드를 정해진 입력으로 돌리며 고른 틱의 가상 해상도 화면을
 // 한 장의 PNG 시트로 모은다. 사용: loom_topview_capture <장면> <출력.png>. 장면 목록은 인자 없이 실행하면 나온다
+#include <cstdint>
 #include <cstdio>
 #include <functional>
 #include <string>
@@ -9,6 +10,7 @@
 #include "Art.h"
 #include "AssetDir.h"
 #include "Framework/FrameSheet.h"
+#include "Framework/Profiler.h"
 #include "Renderer.h"
 #include "World.h"
 #include "raylib.h"
@@ -17,6 +19,11 @@ namespace {
 
 constexpr int kSheetColumns = 3;
 constexpr int kFrameScale = 2;
+// stress 장면: 띄우는 부하 시험 적 수(게임 안 스킬 버튼 한 번과 같게), 재기 전에 몰려드는 틱, 재는 동안 몇 틱마다 한 장 찍는지.
+// 재는 틱 수는 프로파일러 기록 창이다
+constexpr int kStressCount = 200;
+constexpr int kStressSettleTicks = 120;
+constexpr int kStressCaptureEvery = 40;
 
 // 장면이 쓰는 도우미. Step 은 틱을 돌리고, Capture 는 지금 화면을 시트에 한 칸 더한다
 class Recorder {
@@ -31,14 +38,22 @@ public:
         }
     }
 
-    void Capture(std::string label) {
+    // 지금 화면을 렌더 텍스처에 그리기만 한다
+    void Render() {
         static const std::string kNoError;
         static const std::vector<std::string> kNoLogs;
         BeginTextureMode(target_);
         game::RenderWorld(atlas_, world_, game::kVirtualWidth, game::kVirtualHeight,
                           {0, false, false, false, kNoError, kNoLogs});
         EndTextureMode();
-        sheet_.Add(target_, std::move(label));
+    }
+
+    // 마지막으로 그린 화면을 시트에 한 칸 더한다
+    void AddFrame(std::string label) { sheet_.Add(target_, std::move(label)); }
+
+    void Capture(std::string label) {
+        Render();
+        AddFrame(std::move(label));
     }
 
     bool Export(const char* path) { return sheet_.Export(path); }
@@ -605,6 +620,51 @@ void SceneFx(Recorder& r) {
     r.Capture("bow north t1");
 }
 
+// stress 장면: 무적으로 시작 방에 서서 부하 시험 적 kStressCount 마리를 띄우고, 몰려드는 kStressSettleTicks 틱 뒤
+// 마지막 kHistory 틱만 프로파일러로 잰다. 구역 이름은 앱 루프와 같게 Tick·Render 로 둬 게임 안 HUD 와 같은 표로 읽는다
+void SceneStress(Recorder& r) {
+    game::World& w = r.World();
+    w.SetGodMode(true);
+    r.Step({});
+    const int spawned = w.SpawnStressEnemies(kStressCount);
+    framework::Profiler& prof = framework::Profiler::Instance();
+    const int total = kStressSettleTicks + framework::Profiler::kHistory;
+    for (int tick = 1; tick <= total; ++tick) {
+        if (tick == kStressSettleTicks + 1) {
+            prof.SetEnabled(true);
+        }
+        prof.BeginFrame();
+        {
+            LOOM_PROFILE_SCOPE("Tick");
+            r.Step({});
+        }
+        {
+            LOOM_PROFILE_SCOPE("Render");
+            r.Render();
+        }
+        int64_t enemies = 0;
+        for (const game::Enemy& enemy : w.Enemies()) {
+            enemies += enemy.dead ? 0 : 1;
+        }
+        int64_t projectiles = 0;
+        for (const game::Projectile& proj : w.Projectiles()) {
+            projectiles += proj.alive ? 1 : 0;
+        }
+        prof.SetCounter("enemies", enemies);
+        prof.SetCounter("projectiles", projectiles);
+        prof.SetCounter("particles", static_cast<int64_t>(w.LiveParticleCount()));
+        if (const loom::Scheduler* sched = w.ScriptScheduler()) {
+            prof.SetCounter("script instances", static_cast<int64_t>(sched->LastTickStats().activeInstances));
+            prof.SetCounter("script instructions", static_cast<int64_t>(sched->LastTickStats().instructionsExecuted));
+        }
+        prof.EndFrame(1.0f / static_cast<float>(game::kTickRate));
+        if (tick > kStressSettleTicks && (tick - kStressSettleTicks) % kStressCaptureEvery == 0) {
+            r.AddFrame("t" + std::to_string(tick) + " e" + std::to_string(enemies) + " p" + std::to_string(projectiles));
+        }
+    }
+    std::printf("stress: %d enemies spawned\n%s", spawned, prof.FormatReport().c_str());
+}
+
 struct Scene {
     const char* name;
     void (*run)(Recorder&);
@@ -625,6 +685,7 @@ const Scene kScenes[] = {
     {"minimap", SceneMinimap},
     {"weapons", SceneWeapons},
     {"fx", SceneFx},
+    {"stress", SceneStress},
 };
 
 }  // namespace
