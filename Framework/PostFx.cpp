@@ -78,8 +78,8 @@ void main() {
 )";
 
 // 최종 패스. toneMap 값은 ToneMap 열거 순서다. 8비트로 줄일 때 생기는 블룸 그러데이션의 띠는 1 LSB 미만의 고정 패턴
-// 노이즈로 흩고 셰이더가 직접 8비트 단계로 반올림한다. 노이즈 폭은 반 LSB 에서 RGBA16F 왕복 오차(팔레트 색에서 0.04 LSB
-// 이하)를 뺀 것보다 작아서 팔레트 색은 원래 8비트 값 그대로다
+// 노이즈로 흩고 셰이더가 직접 8비트 단계로 반올림한다. 노이즈 폭은 반 LSB 에서 RGBA16F 왕복 오차를 뺀 것보다 작아서
+// 팔레트 색은 원래 8비트 값 그대로다. GPU 가 반정밀도로 쓸 때 0 쪽으로 버리면 왕복 오차가 팔레트 색에서 0.08 LSB 까지 난다
 constexpr const char* kCompositeFragment = R"(
 in vec2 fragTexCoord;
 in vec4 fragColor;
@@ -130,7 +130,7 @@ void main() {
     }
     vec3 srgb = linearToSrgb(clamp(c, 0.0, 1.0));
     float noise = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))));
-    srgb = floor(srgb * 255.0 + 0.5 + (noise - 0.5) * 0.88) / 255.0;
+    srgb = floor(srgb * 255.0 + 0.5 + (noise - 0.5) * 0.8) / 255.0;
     finalColor = vec4(clamp(srgb, 0.0, 1.0), 1.0);
 }
 )";

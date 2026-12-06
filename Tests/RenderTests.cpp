@@ -99,9 +99,11 @@ Color LevelColor(int channel, int level) {
 }
 
 // 불투명 팔레트 색은 선형 변환·RGBA16F·출력 변환을 거쳐도 원래 8비트 값으로 돌아와야 한다.
-// 모든 채널 단계를 텍스처 경로(위 4줄)와 정점 색 경로(아래 4줄)로 그려 정확히 비교한다
+// 모든 채널 단계를 텍스처 경로(위 4줄)와 정점 색 경로(아래 4줄)로 그려 정확히 비교한다. 최종 패스의 디더 노이즈는
+// 화면 픽셀 위치로 정해지므로 크게 늘려 출력해 단계마다 노이즈 값의 양 끝까지 거치게 한다
 bool TestPaletteRoundtrip(std::string& error) {
     constexpr int kW = 256;
+    constexpr int kScale = 16;
     Canvas canvas(kW, 8, true);
     std::vector<Color> texels(kW * 4);
     for (int c = 0; c < 4; ++c) {
@@ -127,16 +129,16 @@ bool TestPaletteRoundtrip(std::string& error) {
         PostFxSettings settings;
         settings.toneMap = toneMap;
         canvas.SetPostFx(settings);
-        const std::vector<Color> pixels = PresentedPixels(canvas);
+        const std::vector<Color> pixels = PresentedPixels(canvas, kScale);
         int mismatches = 0;
-        for (int y = 0; y < 8; ++y) {
-            for (int x = 0; x < kW; ++x) {
-                const Color expected = LevelColor(y % 4, x);
-                const Color actual = pixels[static_cast<size_t>(y) * kW + x];
+        for (int y = 0; y < 8 * kScale; ++y) {
+            for (int x = 0; x < kW * kScale; ++x) {
+                const Color expected = LevelColor((y / kScale) % 4, x / kScale);
+                const Color actual = pixels[static_cast<size_t>(y) * kW * kScale + x];
                 if (!SameColor(expected, actual)) {
                     if (mismatches == 0) {
-                        error = "톤매핑 " + std::to_string(static_cast<int>(toneMap)) + " (" + std::to_string(x) + "," +
-                                std::to_string(y) + ") 기대 " + ColorText(expected) + " 실제 " + ColorText(actual);
+                        error = "톤매핑 " + std::to_string(static_cast<int>(toneMap)) + " 화면 (" + std::to_string(x) +
+                                "," + std::to_string(y) + ") 기대 " + ColorText(expected) + " 실제 " + ColorText(actual);
                     }
                     ++mismatches;
                 }
