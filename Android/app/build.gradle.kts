@@ -162,6 +162,6 @@ val checkReleaseSigning = tasks.register("checkReleaseSigning") {
         }
     }
 }
-tasks.matching { it.name == "preReleaseBuild" }.configureEach {
+tasks.matching { it.name.startsWith("pre") && it.name.endsWith("ReleaseBuild") }.configureEach {
     dependsOn(checkReleaseSigning)
 }

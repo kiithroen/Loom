@@ -5,6 +5,7 @@ setlocal
 cd /d "%~dp0"
 
 set "GAME=topview"
+if "%~1"=="" goto :game_done
 if /i "%~1"=="topview" (
     shift
 ) else if /i "%~1"=="sideview" (
@@ -13,7 +14,13 @@ if /i "%~1"=="topview" (
 ) else if /i "%~1"=="survivor" (
     set "GAME=survivor"
     shift
+) else (
+    for /f "delims=0123456789" %%A in ("%~1") do (
+        echo run-web.bat: unknown game "%~1" ^(expected topview, sideview or survivor^)
+        exit /b 2
+    )
 )
+:game_done
 set "PAGE=loom_%GAME%.html"
 if not exist build-web\%PAGE% (
     call "%~dp0build-web.bat" || exit /b 1

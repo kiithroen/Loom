@@ -7,12 +7,15 @@ cd /d "%~dp0"
 set "GAME=%~1"
 if not defined GAME set "GAME=topview"
 if /i "%GAME%"=="topview" (
+    set "GAME=topview"
     set "OUT=dist\web"
     set "ZIP=dist\loom-web.zip"
 ) else if /i "%GAME%"=="sideview" (
+    set "GAME=sideview"
     set "OUT=dist\web-sideview"
     set "ZIP=dist\loom-sideview-web.zip"
 ) else if /i "%GAME%"=="survivor" (
+    set "GAME=survivor"
     set "OUT=dist\web-survivor"
     set "ZIP=dist\loom-survivor-web.zip"
 ) else (

@@ -212,7 +212,7 @@ bool SyncWebCanvas() {
 #endif
 
 // 프로파일러를 켜고 끄는 터치 손가락 수. 키보드는 F2 다
-constexpr int kProfilerTouchCount = 3;
+constexpr int kProfilerTouchCount = 4;
 
 // 프로파일러 HUD 를 창 왼쪽 위에 그린다: 머리줄, 바쁜 시간 그래프(위쪽 끝은 틱 예산의 두 배), 구역 표, 카운터
 void DrawProfilerOverlay(int tickRate) {
@@ -254,7 +254,8 @@ void DrawProfilerOverlay(int tickRate) {
     DrawRectangle(pad, y, graphW, graphH, Color{30, 30, 40, 220});
     for (int ago = 0; ago < frames; ++ago) {
         const double ms = prof.BusyMs(ago);
-        const float h = static_cast<float>(std::min(ms / (budgetMs * 2.0), 1.0)) * static_cast<float>(graphH);
+        const float h =
+            static_cast<float>(std::clamp(ms / (budgetMs * 2.0), 0.0, 1.0)) * static_cast<float>(graphH);
         const float x = static_cast<float>(pad + graphW) - barW * static_cast<float>(ago + 1);
         DrawRectangleRec({x, static_cast<float>(y + graphH) - h, std::max(1.0f, barW), h},
                          ms > budgetMs ? warn : Color{120, 200, 140, 255});
@@ -314,6 +315,8 @@ struct AppState {
     int prevTouchCount = 0;
     bool started = false;
     bool touchOverlayActive = false;
+    bool prevTouchOverlayActive = false;
+    bool prevProfEnabled = false;
     bool canvasDrawn = false;  // 캔버스에 게임 화면을 한 번이라도 그렸는지
 
     AppState(const AppConfig& cfg, AppHooks h)
@@ -430,11 +433,14 @@ struct AppState {
         // 브라우저는 그 프레임에 무언가 그렸을 때만 캔버스를 화면에 올리고, 아니면 지난 그림을 그대로 둔다. 그래서 캔버스가
         // 그대로면 창 출력도 건너뛴다. 버퍼 크기가 바뀌면 지워졌으니 다시 낸다. 디버그 오버레이와 프로파일러 HUD 는
         // 프레임마다 입력을 받거나 값이 바뀌므로 켜져 있으면 늘 낸다
-        const bool present = redraw || resized || static_cast<bool>(hooks.onOverlayRender) || prof.Enabled();
+        const bool present = redraw || resized || static_cast<bool>(hooks.onOverlayRender) || prof.Enabled() ||
+                             (prof.Enabled() != prevProfEnabled) || (touchOverlayActive != prevTouchOverlayActive);
 #else
         // 데스크톱·안드로이드는 버퍼를 교체하면 뒤 버퍼 내용이 정해져 있지 않으므로 늘 새로 낸다
         const bool present = true;
 #endif
+        prevProfEnabled = prof.Enabled();
+        prevTouchOverlayActive = touchOverlayActive;
         {
             LOOM_PROFILE_SCOPE("Present");
             BeginDrawing();

@@ -36,10 +36,13 @@ public:
 
     // 살아 있으면 지우고(exit 를 돈다) 칸을 비운다. exit 동안에는 아직 칸을 들고 있다
     void Despawn(loom::Scheduler* sched) {
+        const loom::ObjectHandle prev = handle_;
         if (sched) {
-            sched->Despawn(handle_);
+            sched->Despawn(prev);
         }
-        Forget();
+        if (handle_ == prev) {
+            Forget();
+        }
     }
 
     // 지우지 않고 칸만 비운다. 스크립트를 다시 읽어 스케줄러가 바뀌었을 때 쓴다(새 스케줄러에서는 옛 번호·핸들이 다른 인스턴스와 맞을 수 있다)

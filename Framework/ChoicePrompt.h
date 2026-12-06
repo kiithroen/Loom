@@ -56,7 +56,11 @@ struct ChoicePrompt {
 
     // 떠 있는 질문에 지금 커서로 답한다
     void Answer() {
-        if (open && (options.empty() || !options[static_cast<size_t>(cursor)].empty())) {
+        if (!open) {
+            return;
+        }
+        if (options.empty() ||
+            (cursor >= 0 && static_cast<size_t>(cursor) < options.size() && !options[static_cast<size_t>(cursor)].empty())) {
             answered = true;
             open = false;
         }
@@ -105,7 +109,7 @@ inline loom::HostFunction MakeWaitChoose(std::string name, const ChoicePrompt& p
                 return true;
             };
             call.onCancel = [&prompt, serial, close]() {
-                if (prompt.serial == serial) {
+                if (prompt.serial == serial && prompt.open && close) {
                     close();
                 }
             };

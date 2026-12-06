@@ -904,6 +904,43 @@ bool RunWorldSpaceTest(std::string& reason) {
     return true;
 }
 
+bool RunChoicePromptAndSlotReentryEdgeTest(std::string& reason) {
+    // ChoicePrompt: 모두 빈 문자열일 때 Answer() 가 OOB 없이 미응답으로 남는다
+    framework::ChoicePrompt prompt;
+    prompt.Ask({"", ""});
+    prompt.Answer();
+    if (prompt.answered || !prompt.open) {
+        reason = "모든 선택지가 빈 문자열인데 Answer() 가 응답됨";
+        return false;
+    }
+
+    // ScriptSlot: exit 안 재진입 Spawn 시 새 핸들을 지우지 않는다
+    loom::ScriptRuntime runtime;
+    framework::ScriptSlot slot;
+    runtime.Host().Bind("RespawnSlot", [&]() { slot.Spawn(*runtime.Scheduler(), "Next"); });
+    const char* src = R"(
+script First {
+    initial state Run { exit { RespawnSlot(); } }
+}
+script Next {
+    initial state Run { update { } }
+}
+)";
+    std::string err;
+    if (!runtime.LoadSource(src, err, 60)) {
+        reason = "ScriptSlot 재진입 테스트 컴파일 실패: " + err;
+        return false;
+    }
+    slot.Spawn(*runtime.Scheduler(), "First");
+    runtime.Tick();
+    slot.Despawn(runtime.Scheduler());
+    if (!slot.IsAlive(runtime.Scheduler())) {
+        reason = "exit 재진입 Spawn 후 새 핸들이 지워짐";
+        return false;
+    }
+    return true;
+}
+
 }  // namespace
 
 void RunFrameworkTests(int& passed, int& failed) {
@@ -915,6 +952,7 @@ void RunFrameworkTests(int& passed, int& failed) {
     RunTest("Framework/object_table_reentry", RunObjectTableReentryTest, passed, failed);
     RunTest("Framework/script_slot", RunScriptSlotTest, passed, failed);
     RunTest("Framework/choice_prompt", RunChoicePromptTest, passed, failed);
+    RunTest("Framework/choice_prompt_and_slot_reentry", RunChoicePromptAndSlotReentryEdgeTest, passed, failed);
     RunTest("Framework/profiler_toggle", RunProfilerToggleTest, passed, failed);
     RunTest("Framework/profiler_tree", RunProfilerTreeTest, passed, failed);
     RunTest("Framework/profiler_unbalanced", RunProfilerUnbalancedTest, passed, failed);
