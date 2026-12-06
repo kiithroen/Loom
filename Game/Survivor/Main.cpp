@@ -10,6 +10,7 @@
 
 #include "Framework/App.h"
 #include "Framework/AssetDir.h"
+#include "Framework/DebugUi.h"
 #include "Framework/ErrorStrip.h"
 #include "Framework/HotReload.h"
 #include "Framework/Profiler.h"
@@ -56,6 +57,9 @@ int main(int argc, char** argv) {
     survivor::SpriteSheet art;
     float prevMoveY = 0.0f;
     framework::HotReload hotReload;
+#ifdef LOOM_ENABLE_DEBUG_UI
+    framework::DebugUi debugUi;
+#endif
     const std::filesystem::path assetRoot = framework::GameAssetRoot(LOOM_SURVIVOR_DIR);
     bool loaded = false;
 
@@ -89,7 +93,12 @@ int main(int argc, char** argv) {
     config.postFx = survivor::BloomSettings();
 
     framework::AppHooks hooks;
-    hooks.onInit = [&]() { loadAssets(true); };
+    hooks.onInit = [&]() {
+        loadAssets(true);
+#ifdef LOOM_ENABLE_DEBUG_UI
+        debugUi.Init();
+#endif
+    };
     hooks.onSuspend = [&]() { overlay.paused = true; };
     hooks.onTick = [&](const framework::InputState& input) {
         // F5 를 누르거나 스크립트·에셋 폴더의 파일이 바뀌면 다시 읽는다(데스크톱만). 읽기에 실패하면 돌던 스크립트를 그대로 둔다
@@ -125,7 +134,27 @@ int main(int argc, char** argv) {
     };
     hooks.onRender = [&](int, int) { survivor::RenderWorld(world, art, overlay); };
     // 텍스처는 창(GL 문맥)이 닫히기 전에 내려야 한다
-    hooks.onShutdown = [&]() { art.Unload(); };
+    hooks.onShutdown = [&]() {
+#ifdef LOOM_ENABLE_DEBUG_UI
+        debugUi.Shutdown();
+#endif
+        art.Unload();
+    };
+
+#ifdef LOOM_ENABLE_DEBUG_UI
+    // 게임 탭 없이 공통 Loom / Time 탭과 Render 탭만 보인다
+    hooks.onOverlayRender = [&](framework::Canvas& canvas) {
+        if (!debugUi.Update(canvas)) {
+            return;
+        }
+        framework::LoomDebugView loom;
+        loom.scheduler = world.ScriptScheduler();
+        loom.runtimeErrors = &world.RuntimeErrors();
+        debugUi.Render({}, loom, {&canvas, config.postFx, config.crt});
+    };
+    hooks.shouldBlockMouse = [&]() { return debugUi.WantsCaptureMouse(); };
+    hooks.shouldBlockKeyboard = [&]() { return debugUi.WantsCaptureKeyboard(); };
+#endif
 
     return framework::RunApp(config, std::move(hooks));
 }

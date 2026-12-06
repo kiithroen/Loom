@@ -33,8 +33,9 @@ const char* RoomTypeLabel(RoomType type) {
 
 }  // namespace
 
-void DebugUi::UpdateAndRender(World& world, framework::Canvas& canvas, bool integerScaling,
+void DebugUi::UpdateAndRender(World& world, const framework::RenderDebugView& render, bool integerScaling,
                               const framework::LoomDebugView& loom) {
+    framework::Canvas& canvas = *render.canvas;
     if (!shell_.Update(canvas)) {
         return;
     }
@@ -47,7 +48,7 @@ void DebugUi::UpdateAndRender(World& world, framework::Canvas& canvas, bool inte
         {"Combat", [&] { DrawCombatTab(world); }},
         {"Dungeon", [&] { DrawDungeonTab(world); }},
     };
-    shell_.Render(tabs, loom);
+    shell_.Render(tabs, loom, render);
 }
 
 // 캔버스 좌표에 렌더러와 같은 카메라 오프셋을 더해 월드 좌표로 바꾸고, 방 안이면 고른 적을 그 자리에 놓는다

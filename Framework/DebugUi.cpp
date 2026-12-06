@@ -5,6 +5,7 @@
 #include <algorithm>
 #include <cstdint>
 #include <cstdio>
+#include <string>
 
 #include "Framework/App.h"
 #include "Loom/RuntimeTools.h"
@@ -120,6 +121,70 @@ void DrawInstanceInspector(const loom::Scheduler& scheduler) {
     ImGui::EndChild();
 }
 
+// float 를 C++ 리터럴로 적는다(소수 셋째 자리까지, 끝의 0 은 지우되 소수점 아래 한 자리는 남긴다)
+std::string FloatLiteral(float v) {
+    char buf[32];
+    std::snprintf(buf, sizeof(buf), "%.3f", v);
+    std::string s = buf;
+    while (s.size() > 1 && s.back() == '0' && s[s.size() - 2] != '.') {
+        s.pop_back();
+    }
+    return s + "f";
+}
+
+// 구조체 기본값과 다른 필드만 "settings.field = 값;" 줄로 모은다. 게임의 설정 함수(BloomSettings·CrtLook)에 붙여 넣는 꼴이다
+void AppendOverride(std::string& out, const char* field, float value, float base) {
+    if (FloatLiteral(value) != FloatLiteral(base)) {
+        out += std::string("settings.") + field + " = " + FloatLiteral(value) + ";\n";
+    }
+}
+
+void AppendOverride(std::string& out, const char* field, bool value, bool base) {
+    if (value != base) {
+        out += std::string("settings.") + field + " = " + (value ? "true" : "false") + ";\n";
+    }
+}
+
+std::string FormatOverrides(const PostFxSettings& s) {
+    const PostFxSettings base;
+    std::string out;
+    AppendOverride(out, "bloom", s.bloom, base.bloom);
+    AppendOverride(out, "bloomIntensity", s.bloomIntensity, base.bloomIntensity);
+    AppendOverride(out, "bloomThreshold", s.bloomThreshold, base.bloomThreshold);
+    AppendOverride(out, "bloomKnee", s.bloomKnee, base.bloomKnee);
+    AppendOverride(out, "bloomScatter", s.bloomScatter, base.bloomScatter);
+    return out;
+}
+
+std::string FormatOverrides(const CrtSettings& s) {
+    const CrtSettings base;
+    std::string out;
+    AppendOverride(out, "enabled", s.enabled, base.enabled);
+    AppendOverride(out, "scanline", s.scanline, base.scanline);
+    AppendOverride(out, "scanlineGain", s.scanlineGain, base.scanlineGain);
+    AppendOverride(out, "mask", s.mask, base.mask);
+    AppendOverride(out, "curvature", s.curvature, base.curvature);
+    AppendOverride(out, "vignette", s.vignette, base.vignette);
+    AppendOverride(out, "sharpness", s.sharpness, base.sharpness);
+    return out;
+}
+
+// Reset 은 게임 기본값으로 되돌리고, Copy 는 지금 값을 클립보드에 넣는다. 바꾸면 true
+template <typename Settings>
+bool DrawResetCopy(Settings& settings, const Settings& defaults) {
+    bool changed = false;
+    if (ImGui::Button("Reset to Game Default")) {
+        settings = defaults;
+        changed = true;
+    }
+    ImGui::SameLine();
+    if (ImGui::Button("Copy as C++")) {
+        const std::string text = FormatOverrides(settings);
+        SetClipboardText(text.empty() ? "// framework defaults\n" : text.c_str());
+    }
+    return changed;
+}
+
 }  // namespace
 
 void DebugUi::Init() {
@@ -168,7 +233,7 @@ bool DebugUi::Update(Canvas& canvas) {
     return open_;
 }
 
-void DebugUi::Render(std::span<const DebugTab> tabs, const LoomDebugView& loom) {
+void DebugUi::Render(std::span<const DebugTab> tabs, const LoomDebugView& loom, const RenderDebugView& render) {
     if (!initialized_) {
         return;
     }
@@ -193,6 +258,10 @@ void DebugUi::Render(std::span<const DebugTab> tabs, const LoomDebugView& loom) 
             }
             if (ImGui::BeginTabItem("Loom / Time")) {
                 DrawLoomTab(loom);
+                ImGui::EndTabItem();
+            }
+            if (render.canvas && ImGui::BeginTabItem("Render")) {
+                DrawRenderTab(render);
                 ImGui::EndTabItem();
             }
             ImGui::EndTabBar();
@@ -246,6 +315,46 @@ void DebugUi::DrawLoomTab(const LoomDebugView& loom) {
         }
         ImGui::EndChild();
     }
+}
+
+// 슬라이더 범위는 실험용 폭이다. 설정 구조체가 받는 범위를 넘지 않게 잡고, 정한 값은 Copy 로 게임 코드에 옮긴다.
+// 프로파일러의 렌더 모드 전환(F4)이 캔버스를 바꿔도 매 프레임 지금 캔버스의 값을 읽어 그린다
+void DebugUi::DrawRenderTab(const RenderDebugView& render) {
+    Canvas& canvas = *render.canvas;
+    if (canvas.Hdr()) {
+        ImGui::TextUnformatted("Canvas: HDR (RGBA16F linear)");
+        ImGui::Separator();
+        PostFxSettings s = canvas.CurrentPostFx();
+        bool changed = ImGui::Checkbox("Bloom", &s.bloom);
+        ImGui::BeginDisabled(!s.bloom);
+        changed |= ImGui::SliderFloat("Intensity", &s.bloomIntensity, 0.0f, 3.0f, "%.2f");
+        changed |= ImGui::SliderFloat("Threshold", &s.bloomThreshold, 0.0f, 4.0f, "%.2f");
+        changed |= ImGui::SliderFloat("Knee", &s.bloomKnee, 0.0f, 2.0f, "%.2f");
+        changed |= ImGui::SliderFloat("Scatter", &s.bloomScatter, 0.0f, 1.0f, "%.2f");
+        ImGui::EndDisabled();
+        changed |= DrawResetCopy(s, render.defaultPostFx);
+        if (changed) {
+            canvas.SetPostFx(s);
+        }
+        return;
+    }
+    ImGui::TextUnformatted("Canvas: LDR (RGBA8)");
+    ImGui::Separator();
+    CrtSettings s = canvas.CurrentCrt();
+    bool changed = ImGui::Checkbox("CRT", &s.enabled);
+    ImGui::BeginDisabled(!s.enabled);
+    changed |= ImGui::SliderFloat("Scanline", &s.scanline, 0.0f, 1.0f, "%.2f");
+    changed |= ImGui::SliderFloat("Scanline Gain", &s.scanlineGain, 0.5f, 2.0f, "%.2f");
+    changed |= ImGui::SliderFloat("Mask", &s.mask, 0.0f, 1.0f, "%.2f");
+    changed |= ImGui::SliderFloat("Curvature", &s.curvature, 0.0f, 0.15f, "%.3f");
+    changed |= ImGui::SliderFloat("Vignette", &s.vignette, 0.0f, 1.0f, "%.2f");
+    changed |= ImGui::SliderFloat("Sharpness", &s.sharpness, 1.0f, 8.0f, "%.2f");
+    ImGui::EndDisabled();
+    changed |= DrawResetCopy(s, render.defaultCrt);
+    if (changed) {
+        canvas.SetCrt(s);
+    }
+    ImGui::TextDisabled("Scanline and mask fade in between 2x and 3x screen scale.");
 }
 
 }  // namespace framework

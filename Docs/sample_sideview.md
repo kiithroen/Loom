@@ -10,7 +10,7 @@
 |---|---|---|
 | 실행·입출력 | 가상 해상도 캔버스, 고정 틱 루프, 통합 입력(`game_framework`) | 게임별 입력 의미 |
 | 오디오 | 칩튠 신디사이저·파형 생성·재생 코어 | 게임별 `SfxId`·BGM 데이터 |
-| 디버그 UI | Loom 스크립트·상태·트랙·틱 통계 인스펙터 | 게임별 치트·엔티티 패널 |
+| 디버그 UI | Loom 스크립트·상태·트랙·틱 통계 인스펙터, 블룸·CRT 슬라이더 | 게임별 치트·엔티티 패널(횡스크롤은 두지 않고 공통 탭만 쓴다) |
 | 런타임 연동 | 핫 리로드, `host_manifest` 덤프, 헤드리스 테스트 헬퍼 | 게임별 호스트 바인딩(`WorldHost`) |
 | 게임 오브젝트 | `framework::ObjectTable`(스크립트 인스턴스 대응·순회·조회), 바인딩 도우미(`BindSelf`·`BindObjectProperty`) | 오브젝트 값 구조체의 필드(`instance` 외 전부), 호스트 함수 이름과 동작 |
 | 에셋·개발 도구 | 에셋 뿌리(`AssetDir.h` 의 `GameAssetRoot`)와 폴더 읽기(`ReadAssetFolder`), 캡처 프레임 시트(`FrameSheet`) | 캡처 장면 |

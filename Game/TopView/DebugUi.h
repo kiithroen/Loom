@@ -18,7 +18,8 @@ public:
     void Init() { shell_.Init(); }
     void Shutdown() { shell_.Shutdown(); }
 
-    void UpdateAndRender(World& world, framework::Canvas& canvas, bool integerScaling,
+    // render.canvas 는 이번 프레임의 캔버스다(비어 있으면 안 된다)
+    void UpdateAndRender(World& world, const framework::RenderDebugView& render, bool integerScaling,
                          const framework::LoomDebugView& loom);
 
     // 클릭 배치 중에는 캔버스 클릭도 디버그 UI 가 쓰므로 게임의 마우스 입력(공격·가드)을 막는다

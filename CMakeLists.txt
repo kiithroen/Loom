@@ -332,6 +332,12 @@ if(LOOM_BUILD_GAME)
             # 출시 구성(Release·MinSizeRel)은 패널을 링크하지 않는다. 그러면 LOOM_ENABLE_DEBUG_UI 가 정의되지 않아 패널 코드와 ImGui 가 실행 파일에서 빠진다
             target_sources(loom_topview PRIVATE Game/TopView/DebugUi.cpp)
             target_link_libraries(loom_topview PRIVATE $<$<NOT:$<CONFIG:Release,MinSizeRel>>:game_debug_ui>)
+            # 횡스크롤·서바이버는 게임 탭 없이 공통 탭만 쓴다
+            foreach(_game loom_sideview loom_survivor)
+                if(TARGET ${_game})
+                    target_link_libraries(${_game} PRIVATE $<$<NOT:$<CONFIG:Release,MinSizeRel>>:game_debug_ui>)
+                endif()
+            endforeach()
         endif()
     endif()
 
