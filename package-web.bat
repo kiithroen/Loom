@@ -1,6 +1,6 @@
 @echo off
 rem Build the WebAssembly targets and gather one game's upload bundle (index.html at the root) and its zip.
-rem   package-web.bat [topview|sideview]   topview (default): dist\web, dist\loom-web.zip / sideview: dist\web-sideview, dist\loom-sideview-web.zip
+rem   package-web.bat [topview|sideview|survivor]   topview (default): dist\web, dist\loom-web.zip / others: dist\web-<game>, dist\loom-<game>-web.zip
 setlocal
 cd /d "%~dp0"
 
@@ -12,8 +12,11 @@ if /i "%GAME%"=="topview" (
 ) else if /i "%GAME%"=="sideview" (
     set "OUT=dist\web-sideview"
     set "ZIP=dist\loom-sideview-web.zip"
+) else if /i "%GAME%"=="survivor" (
+    set "OUT=dist\web-survivor"
+    set "ZIP=dist\loom-survivor-web.zip"
 ) else (
-    echo package-web.bat: unknown game "%GAME%" ^(expected topview or sideview^)
+    echo package-web.bat: unknown game "%GAME%" ^(expected topview, sideview or survivor^)
     exit /b 2
 )
 set "TARGET=loom_%GAME%"

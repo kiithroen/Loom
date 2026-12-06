@@ -1,6 +1,6 @@
 @echo off
 rem Serve and open a WebAssembly sample game in the default browser (builds first if missing).
-rem   run-web.bat [topview|sideview] [port]   defaults: topview, 8000
+rem   run-web.bat [topview|sideview|survivor] [port]   defaults: topview, 8000
 setlocal
 cd /d "%~dp0"
 
@@ -9,6 +9,9 @@ if /i "%~1"=="topview" (
     shift
 ) else if /i "%~1"=="sideview" (
     set "GAME=sideview"
+    shift
+) else if /i "%~1"=="survivor" (
+    set "GAME=survivor"
     shift
 )
 set "PAGE=loom_%GAME%.html"

@@ -1,21 +1,26 @@
-// 서바이버 샘플 실행 파일(데스크톱 전용). 스크립트를 읽어 프레임워크 앱 루프에 연결한다
+// 서바이버 샘플 실행 파일(데스크톱·웹·안드로이드). 스크립트를 읽어 프레임워크 앱 루프에 연결한다
 #include <chrono>
 #include <cstdint>
 #include <cstdio>
 #include <filesystem>
 #include <optional>
 #include <string>
+#include <vector>
 
 #include "Framework/App.h"
+#if !defined(__ANDROID__) && !defined(__EMSCRIPTEN__)
 #include "Framework/AssetDir.h"
+#endif
 #include "Loom/RuntimeTools.h"
 #include "Renderer.h"
 #include "World.h"
 
 namespace {
 
-// 개발 빌드가 스크립트 폴더 변경을 살피는 간격(틱)
+#if !defined(__ANDROID__) && !defined(__EMSCRIPTEN__)
+// 데스크톱 개발 빌드가 스크립트 폴더 변경을 살피는 간격(틱)
 constexpr int kAssetPollTicks = 30;
+#endif
 // 위아래 입력으로 치는 아날로그 문턱
 constexpr float kStickThreshold = 0.5f;
 
@@ -39,14 +44,35 @@ int main(int argc, char** argv) {
 
     survivor::World world;
     survivor::RenderOverlay overlay;
+    float prevMoveY = 0.0f;
+#if !defined(__ANDROID__) && !defined(__EMSCRIPTEN__)
     loom::SourceWatcher assetWatcher;
     int assetPollTicks = 0;
-    float prevMoveY = 0.0f;
     const std::filesystem::path assetDir = framework::DesktopAssetDir(LOOM_SURVIVOR_DIR);
-
     bool loaded = false;
+#endif
+
     auto loadAssets = [&](bool initial) {
         std::string error;
+#if defined(__ANDROID__)
+        // SourceUnit 은 원문을 빌려 쓰므로 scriptFiles 가 LoadUnits 가 끝날 때까지 살아 있어야 한다
+        std::vector<framework::AssetFile> scriptFiles;
+        if (framework::LoadManifestAssets("Scripts", scriptFiles, error)) {
+            std::vector<loom::SourceUnit> units;
+            units.reserve(scriptFiles.size());
+            for (const framework::AssetFile& file : scriptFiles) {
+                units.push_back({file.name, file.text});
+            }
+            world.SetSeed(NewSeed());
+            world.LoadUnits(units, error);
+        }
+        (void)initial;
+#elif defined(__EMSCRIPTEN__)
+        // --preload-file 이 Scripts 를 가상 파일 시스템 루트에 둔다
+        world.SetSeed(NewSeed());
+        world.LoadScripts("/Scripts", error);
+        (void)initial;
+#else
         if (initial || !loaded) {
             world.SetSeed(NewSeed());
             loaded = world.LoadScripts(assetDir / "Scripts", error);
@@ -54,6 +80,7 @@ int main(int argc, char** argv) {
         } else {
             world.ReloadScripts(assetDir / "Scripts", error);
         }
+#endif
         overlay.loadError = error;
         if (!overlay.loadError.empty()) {
             TraceLog(LOG_WARNING, "Failed to load assets: %s", overlay.loadError.c_str());
@@ -67,11 +94,17 @@ int main(int argc, char** argv) {
     config.initialScale = 3;
     config.tickRate = survivor::kTickRate;
     config.integerScaling = true;
+#if defined(__ANDROID__)
+    config.touchOverlay = framework::TouchOverlay::On;
+#elif defined(__EMSCRIPTEN__)
+    config.touchOverlay = framework::TouchOverlay::OnFirstTouch;
+#endif
 
     framework::AppHooks hooks;
     hooks.onInit = [&]() { loadAssets(true); };
     hooks.onSuspend = [&]() { overlay.paused = true; };
     hooks.onTick = [&](const framework::InputState& input) {
+#if !defined(__ANDROID__) && !defined(__EMSCRIPTEN__)
         // F5 를 누르거나 스크립트 폴더의 파일이 바뀌면 다시 읽는다. 읽기에 실패하면 돌던 스크립트를 그대로 둔다
         bool reload = input.IsPressed(framework::Button::Reload);
         if (++assetPollTicks >= kAssetPollTicks) {
@@ -81,6 +114,7 @@ int main(int argc, char** argv) {
         if (reload) {
             loadAssets(false);
         }
+#endif
         if (input.IsPressed(framework::Button::Reset)) {
             world.SetSeed(NewSeed());
             world.Reset();

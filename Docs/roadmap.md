@@ -38,14 +38,10 @@ Loom 스크립트 엔진과 raylib 기반 Pyxel 스타일 레트로 게임(PC·�
 
 설계와 지금 구현은 [`sample_survivor.md`](sample_survivor.md)다. 단계마다 빌드·테스트·캡처로 확인하고 문서의 "지금 구현" 내용을 갱신한다.
 
-### 4단계 마무리: 웹·안드로이드 빌드 (다음 작업)
+계획한 네 단계가 끝났다. 남은 확인과 필요해지면 할 일이다.
 
-웹·안드로이드 빌드는 게임마다 대상·플레이버를 두는 구조이고 탑다운·횡스크롤이 들어가 있다([`build.md`](build.md)). 서바이버를 같은 방식으로 더한다.
-
-- `Game/Survivor/Main.cpp` 가 웹·안드로이드에서 스크립트를 `framework::LoadManifestAssets("Scripts", ...)` 로 읽게 하고, CMake 웹·안드로이드 대상과 `build.gradle.kts` 의 `loomGames` 에 `survivor` 를 더한다
-- `package-web.bat`·`run-web.bat`·`build-android.bat` 의 게임 인자에 `survivor` 를 더한다
-- 터치 조작: 이동 스틱과 선택 화면·결과 화면의 확정 버튼
-- 웹에서 층 비교 벤치를 한 번 돌려 데스크톱 결과와 견준다
+- **안드로이드 기기 확인**: `build-android.bat survivor` 로 APK(arm64)는 만들어지고 스크립트 에셋이 들어 있지만 기기에서 돌려 보지 않았다. 기기에서 터치 스틱·확정 버튼(선택 화면·결과 화면)과 적이 많은 후반 프레임을 본다. 기기에서 층 비교 벤치를 돌릴 방법도 함께 정한다
+- **C++ 밀어내기 비용**: 층 비교 벤치에서 적 수보다 빠르게 는다([`sample_survivor.md`](sample_survivor.md) "층 비교 벤치"). 기기에서 프레임이 모자라면 여기부터 줄인다
 
 ## 참고
 
