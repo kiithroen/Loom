@@ -101,6 +101,8 @@ class Grid:
         self.w = w
         self.h = h
         self.px = [[fill] * w for _ in range(h)]
+        # 둘레 띠(with_apron)의 폭. 레이아웃 사각형은 띠를 뺀 안쪽이다
+        self.inset = 0
 
     def get(self, x, y):
         if 0 <= x < self.w and 0 <= y < self.h:
@@ -127,7 +129,24 @@ class Grid:
     def copy(self):
         g = Grid(self.w, self.h)
         g.px = [row[:] for row in self.px]
+        g.inset = self.inset
         return g
+
+
+def with_apron(g, top, right, bottom, left):
+    """g 둘레에 SPRITE_GAP 폭의 띠를 두른 사본. 림 라이트는 스프라이트 밖 이웃 텍셀로 가장자리를 찾으므로, 다른 칸으로
+    이어지는 쪽(True)은 가장자리 픽셀을 늘려 채워 경계로 보이지 않게 하고 트인 쪽은 비운다. 모서리는 맞닿은 두 쪽이 다
+    이어질 때만 채운다(칸 이웃 네 방향만 알므로 대각선만 빈 안쪽 모서리는 채운 것으로 본다)."""
+    a = SPRITE_GAP
+    out = Grid(g.w + 2 * a, g.h + 2 * a)
+    out.inset = a
+    for y in range(-a, g.h + a):
+        for x in range(-a, g.w + a):
+            joined_x = 0 <= x < g.w or (x < 0 and left) or (x >= g.w and right)
+            joined_y = 0 <= y < g.h or (y < 0 and top) or (y >= g.h and bottom)
+            if joined_x and joined_y:
+                out.put(x + a, y + a, g.px[min(max(y, 0), g.h - 1)][min(max(x, 0), g.w - 1)])
+    return out
 
 
 def grid_from(lines):
@@ -730,7 +749,12 @@ def platform_tiles():
     right = mid.copy().layer(["6", "5", "5", "5", "0"], 15, 0)
     right.layer(["66.", "6.."], 13, 5)
     right.layer(["5", "5"], 14, 5)
-    return {"PlatformLeft": left, "PlatformMid": mid, "PlatformRight": right}
+    # 발판은 가로로 이어 깔므로 이어지는 쪽 띠를 채운다(한 칸짜리 발판은 왼쪽 끝 그림을 쓴다)
+    return {
+        "PlatformLeft": with_apron(left, False, True, False, False),
+        "PlatformMid": with_apron(mid, False, True, False, True),
+        "PlatformRight": with_apron(right, False, False, False, True),
+    }
 
 
 def door_sprites():
@@ -761,7 +785,12 @@ def torch_sprites():
 
 def tile_sprites():
     sprites = {}
-    sprites["Stone"] = [stone_tile(mask, variant) for variant in range(2) for mask in range(16)]
+    # 고체는 트인 쪽(mask 비트) 띠만 비워 림 라이트가 덩어리 바깥 윤곽에만 생기게 한다
+    sprites["Stone"] = [
+        with_apron(stone_tile(mask, variant), not mask & 1, not mask & 2, not mask & 4, not mask & 8)
+        for variant in range(2)
+        for mask in range(16)
+    ]
     sprites["Back"] = [back_tile(v) for v in range(3)]
     # 고체 바로 밑 빈칸에 덧그리는 그림자
     shadow = Grid(16, 4)
@@ -855,11 +884,15 @@ def write_layout(placed, height):
     ]
     for name, (is_list, rects) in placed.items():
         if is_list:
-            body = ", ".join(f"{{{x}, {y}, {g.w}, {g.h}}}" for (x, y, g) in rects)
+            body = ", ".join(
+                f"{{{x + g.inset}, {y + g.inset}, {g.w - 2 * g.inset}, {g.h - 2 * g.inset}}}" for (x, y, g) in rects
+            )
             lines.append(f"inline constexpr Sprite k{name}[{len(rects)}] = {{{body}}};")
         else:
             x, y, g = rects[0]
-            lines.append(f"inline constexpr Sprite k{name}{{{x}, {y}, {g.w}, {g.h}}};")
+            lines.append(
+                f"inline constexpr Sprite k{name}{{{x + g.inset}, {y + g.inset}, {g.w - 2 * g.inset}, {g.h - 2 * g.inset}}};"
+            )
     lines.append("")
     lines.append("namespace palette {")
     for ch, (name, rgba) in PALETTE.items():

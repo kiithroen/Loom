@@ -66,6 +66,9 @@ constexpr float kBackWallDiffuse = 1.0f;
 // 고체·발판·문 밝기 배율과 횃불 빛 확산 세기. 뒷벽보다 밝게 두되 횃불 근처에서 뒷벽처럼 밝아지게 한다
 constexpr float kTileBrightness = 0.65f;
 constexpr float kTileDiffuse = 1.3f;
+// 고체·발판의 림 라이트 세기와 띠 폭. 아틀라스의 타일 둘레 띠가 이어지는 쪽을 채워 두므로 덩어리 바깥 윤곽만 받는다(문은 받지 않는다)
+constexpr float kTileRim = 1.0f;
+constexpr float kTileRimWidth = 1.5f;
 
 // HUD 체력 칸. 칸 하나가 체력 1 이다
 constexpr int kHpPipW = 3;
@@ -347,7 +350,8 @@ void AddTorchLights(const World& world, int roomIndex, int camX, std::span<frame
 }
 
 // 방 하나를 그린다. camX 는 그 방 좌표에서의 카메라 x 다. 뒷벽, 횃불, 고체·발판·문 순서로 층마다 모아 그린다
-// (층마다 머티리얼이 달라 층을 섞으면 칸마다 배치가 끊긴다). 뒷벽과 고체·발판·문은 지금 점광원을 확산으로 받는다
+// (층마다 머티리얼이 달라 층을 섞으면 칸마다 배치가 끊긴다). 뒷벽과 고체·발판·문은 지금 점광원을 확산으로 받고,
+// 고체·발판은 림 라이트도 받는다
 void DrawRoom(const SpriteSheet& sheet, const World& world, int roomIndex, int camX) {
     const Room& room = world.Rooms()[static_cast<size_t>(roomIndex)];
     const int firstTx = std::max(0, framework::WorldToTile(static_cast<float>(camX), kTileSize));
@@ -383,6 +387,8 @@ void DrawRoom(const SpriteSheet& sheet, const World& world, int roomIndex, int c
     framework::SpriteMaterial tiles;
     tiles.brightness = kTileBrightness;
     tiles.diffuse = kTileDiffuse;
+    tiles.rim = kTileRim;
+    tiles.rimWidth = kTileRimWidth;
     framework::SetSpriteMaterial(tiles);
     for (int ty = 0; ty < room.height; ++ty) {
         for (int tx = firstTx; tx <= lastTx; ++tx) {
@@ -403,6 +409,9 @@ void DrawRoom(const SpriteSheet& sheet, const World& world, int roomIndex, int c
             }
         }
     }
+    // 문 기둥·셔터는 조각을 이어 그리므로 조각 경계가 윤곽으로 보이지 않게 림을 끈다
+    tiles.rim = 0.0f;
+    framework::SetSpriteMaterial(tiles);
     const bool locked = roomIndex == world.CurrentRoomIndex() && world.DoorsLocked();
     for (const Door& door : room.doors) {
         DrawDoor(sheet, door, door.side > 0 ? room.width - 1 : 0, camX, world.DoorOpenAmount(roomIndex, door.side), locked);
