@@ -37,13 +37,16 @@ Loom 스크립트 엔진과 raylib 기반 Pyxel 스타일 레트로 게임(PC·�
 
 ## 서바이버 (`Game/Survivor/`)
 
-설계와 지금 구현(3단계까지)은 [`sample_survivor.md`](sample_survivor.md)다. 단계마다 빌드·테스트·캡처로 확인하고 문서의 "지금 구현" 내용을 갱신한다.
+설계와 지금 구현은 [`sample_survivor.md`](sample_survivor.md)다. 단계마다 빌드·테스트·캡처로 확인하고 문서의 "지금 구현" 내용을 갱신한다.
 
-### 4단계: 엘리트·보스와 한 판 (다음 작업)
+### 4단계 마무리: 웹·안드로이드 빌드 (다음 작업)
 
-- 개체 스크립트 엘리트(예고·돌진)와 보스(`watch` 페이즈), 보물 상자 드랍
-- 정해진 시간 생존 시 클리어, 결과 화면(시간·처치 수·스킬 목록)
-- 웹·안드로이드 빌드
+웹·안드로이드 빌드는 게임마다 대상·플레이버를 두는 구조이고 탑다운·횡스크롤이 들어가 있다([`build.md`](build.md)). 서바이버를 같은 방식으로 더한다.
+
+- `Game/Survivor/Main.cpp` 가 웹·안드로이드에서 스크립트를 `framework::LoadManifestAssets("Scripts", ...)` 로 읽게 하고, CMake 웹·안드로이드 대상과 `build.gradle.kts` 의 `loomGames` 에 `survivor` 를 더한다
+- `package-web.bat`·`run-web.bat`·`build-android.bat` 의 게임 인자에 `survivor` 를 더한다
+- 터치 조작: 이동 스틱과 선택 화면·결과 화면의 확정 버튼
+- 웹에서 층 비교 벤치를 한 번 돌려 데스크톱 결과와 견준다
 
 ## 참고
 

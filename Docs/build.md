@@ -26,7 +26,7 @@
 | `loom check` | 게임 빌드 없이 호스트 매니페스트(`--host`) 기준으로 `.loom` 파일·디렉터리를 컴파일 검사한다 |
 | `build\Debug\loom_sideview_capture.exe [boss\|slide] <출력.png>` | 횡스크롤 샘플을 정해진 입력으로 돌려 고른 틱의 화면을 PNG 시트로 남긴다(PC 전용, `Game/SideView/Capture.cpp`). 장면을 주지 않으면 시작 방을 달리고, `boss` 는 보스 방 전투, `slide` 는 슬라이드로 낮은 통로를 지나는 장면이다 |
 | `build\Debug\loom_topview_capture.exe <장면> <출력.png>` | 숨긴 창에서 정해진 입력으로 게임 월드를 돌려 고른 틱의 화면을 한 장의 PNG 시트로 남긴다(PC 전용, `Game/TopView/Capture.cpp`). 인자 없이 실행하면 장면 목록이 나온다. 연출을 바꾸면 이것으로 화면을 확인한다 |
-| `build\Debug\loom_survivor_capture.exe [skills] <출력.png>` | 서바이버 샘플을 고정 시드로 원을 그리며 걷고 레벨업은 저절로 골라, 고른 틱과 첫 선택 화면을 PNG 시트로 남긴다(PC 전용, `Game/Survivor/Capture.cpp`). `skills` 는 공격 스킬 넷을 최대 레벨로 올리고 진화시킨 장면이다 |
+| `build\Debug\loom_survivor_capture.exe [skills\|boss] <출력.png>` | 서바이버 샘플을 고정 시드로 원을 그리며 걷고 레벨업은 저절로 골라, 고른 틱과 첫 선택 화면을 PNG 시트로 남긴다(PC 전용, `Game/Survivor/Capture.cpp`). `skills` 는 공격 스킬 넷을 최대 레벨로 올리고 진화시킨 장면, `boss` 는 엘리트·보스의 예고·탄·상자 알림과 클리어 결과 화면이다 |
 
 산출물은 `build\Debug\loom.exe`(CLI), `build\Debug\loom_topview.exe`·`loom_topview_capture.exe`(PC 탑다운 샘플과 캡처 도구), `build\Debug\loom_sideview.exe`·`loom_sideview_capture.exe`(PC 횡스크롤 샘플과 캡처 도구), `build\Debug\loom_survivor.exe`·`loom_survivor_capture.exe`·`loom_survivor_bench.exe`(PC 서바이버 샘플과 캡처·벤치 도구), `build\Release\loom_survivor_bench.exe`(`bench.bat` 이 만드는 벤치), `build\Debug\loom_tests_common.exe`·`loom_tests_topview.exe`·`loom_tests_sideview.exe`·`loom_tests_survivor.exe`(테스트 실행 파일), `build-web\loom_topview.html`·`loom_sideview.html`(웹 샘플), `dist\web\`·`dist\loom-web.zip`·`dist\web-sideview\`·`dist\loom-sideview-web.zip`(웹 배포 묶음), `Android\app\build\outputs\apk\<게임>\debug\app-<게임>-debug.apk`(안드로이드 디버그 APK), `Android\app\build\outputs\bundle\<게임>Release\app-<게임>-release.aab`·`Android\app\build\outputs\apk\<게임>\release\app-<게임>-release.apk`(안드로이드 릴리스)다. `<게임>` 은 `topview`·`sideview` 다.
 
@@ -91,7 +91,7 @@ CMake `FetchContent` 로 받는다. raylib 는 릴리스 태그로, 디버그 UI
 | `GameFeelTests.cpp` | topview | 타격감·조작감 |
 | `GameShopTests.cpp` | topview | 상점 방 생성·템플릿 규칙·골드 줍기와 드랍·상인 대화로 사기와 거절·말하던 상대가 떠나면 대화 닫기 |
 | `SideviewTests.cpp` | sideview | 횡스크롤 착지·점프·점프 버퍼·벽·대시·원웨이·잡몹 순찰·화면 밖 정리와 스폰·핫 리로드·문 전환·샷과 차지샷·잡몹 체력과 되살아나기·플레이어 피격과 다시 시작·막기와 적 탄·보스 방 잠금과 페이즈 전환·어빌리티 해금과 슬라이드·방 텍스트 오류 |
-| `SurvivorTests.cpp` | survivor | 서바이버 플레이어 이동·적 추적과 밀어내기·접촉 피해와 무적·히트박스 관통·재타격·`defer` 정리·처치 보석과 `Killed`·경험치와 레벨·보석 줍기·레벨업 선택·스킬 이벤트·`Bolt`·`Orbit`·`Aura`·패시브 보정치·`Slash` 엇박 트랙·`Firebomb` 병과 불 장판 사슬·`WaitHitboxEnd`·패시브 넷·진화 후보와 갈아 끼우기·진화 스킬 덮어쓰기와 처치 반응·게임 스크립트 한 판·핫 리로드 뒤 진행 유지·결정성·무리 목표와 대형·개체 적 속성과 이동·층별 처치 정리·층별 핫 리로드·벤치 시나리오·웨이브의 포위 무리 |
+| `SurvivorTests.cpp` | survivor | 서바이버 플레이어 이동·적 추적과 밀어내기·접촉 피해와 무적·히트박스 관통·재타격·`defer` 정리·처치 보석과 `Killed`·경험치와 레벨·보석 줍기·레벨업 선택·스킬 이벤트·`Bolt`·`Orbit`·`Aura`·패시브 보정치·`Slash` 엇박 트랙·`Firebomb` 병과 불 장판 사슬·`WaitHitboxEnd`·패시브 넷·진화 후보와 갈아 끼우기·진화 스킬 덮어쓰기와 처치 반응·엘리트 예고와 돌진·상자 드랍과 열기·적 탄·보스 페이즈·클리어와 다시 시작·웨이브의 엘리트·보스·클리어 순서·게임 스크립트 한 판·핫 리로드 뒤 진행 유지·결정성·무리 목표와 대형·개체 적 속성과 이동·층별 처치 정리·층별 핫 리로드·벤치 시나리오·웨이브의 포위 무리 |
 
 | 묶음 | 기대 파일 | 출력 |
 |---|---|---|
