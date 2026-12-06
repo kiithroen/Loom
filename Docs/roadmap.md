@@ -2,6 +2,7 @@
 
 Loom 스크립트 엔진과 raylib 기반 Pyxel 스타일 레트로 게임(PC·웹·안드로이드) 출시를 목표로 한다([`architecture.md`](architecture.md)).
 샘플 게임은 셋이다. 탑다운 던전([`sample_topview.md`](sample_topview.md), `Game/TopView/`)이 출시 대상이고, 횡스크롤([`sample_sideview.md`](sample_sideview.md), `Game/SideView/`)은 엔진 계층을 다른 장르로 검증하는 샘플, 서바이버([`sample_survivor.md`](sample_survivor.md), `Game/Survivor/`)는 스킬 스크립트와 대량 몬스터의 스크립트·C++ 층 나누기를 검증하는 샘플이다.
+렌더링은 샘플마다 결을 나눠 프레임워크가 낼 수 있는 화면의 폭을 보인다. 탑다운은 레트로 샘플(HDR 없는 LDR 캔버스와 CRT 출력), 횡스크롤은 모던 샘플(HDR 캔버스·블룸에 점광원 림 라이트와 확산), 서바이버는 기본 샘플(HDR 캔버스와 블룸)이다. 렌더링 기능을 더할 때는 이 결에 맞는 샘플에 붙인다.
 
 ## 공통: Loom 언어·VM (`Include/Loom/`, `Source/Loom/`)
 
