@@ -38,12 +38,13 @@ void main() {
 )";
 
 // 표준 스프라이트 셰이더. 텍스처와 정점 색(틴트)은 sRGB 8비트라 선형으로 바꾼다. 알파는 선형 그대로다.
-// emissive 는 선형 색 × 세기, outline.rgb 는 선형 색 × 세기이고 outline.w 가 1 이면 외곽선 패스다.
+// brightness 는 알베도 × 틴트에 곱하는 배율, emissive 는 선형 색 × 세기, outline.rgb 는 선형 색 × 세기이고 outline.w 가 1 이면 외곽선 패스다.
 // 외곽선 패스는 spriteRect(텍셀, 끝 제외) 바깥을 투명으로 보고, 비어 있는 텍셀은 상하좌우 이웃의 최대 알파로 외곽선을 그린다
 constexpr const char* kSpriteFragment = R"(
 in vec2 fragTexCoord;
 in vec4 fragColor;
 uniform sampler2D texture0;
+uniform float brightness;
 uniform vec3 emissive;
 uniform vec4 outline;
 uniform ivec4 spriteRect;
@@ -75,7 +76,7 @@ void main() {
     } else {
         texel = texture(texture0, fragTexCoord);
     }
-    finalColor = vec4(srgbToLinear(texel.rgb) * tint + emissive, texel.a * fragColor.a);
+    finalColor = vec4(srgbToLinear(texel.rgb) * tint * brightness + emissive, texel.a * fragColor.a);
 }
 )";
 
@@ -99,12 +100,13 @@ Shader LoadSceneShader(const char* fragment, const char* name) {
 
 bool operator==(const SpriteMaterial& a, const SpriteMaterial& b) {
     auto same = [](Color x, Color y) { return x.r == y.r && x.g == y.g && x.b == y.b && x.a == y.a; };
-    return same(a.emissive, b.emissive) && a.emissiveIntensity == b.emissiveIntensity && same(a.outline, b.outline) &&
-           a.outlineIntensity == b.outlineIntensity;
+    return a.brightness == b.brightness && same(a.emissive, b.emissive) && a.emissiveIntensity == b.emissiveIntensity &&
+           same(a.outline, b.outline) && a.outlineIntensity == b.outlineIntensity;
 }
 
 SceneShaders::SceneShaders()
     : sprite_(LoadSceneShader(kSpriteFragment, "sprite")) {
+    brightnessLoc_ = GetShaderLocation(sprite_, "brightness");
     emissiveLoc_ = GetShaderLocation(sprite_, "emissive");
     outlineLoc_ = GetShaderLocation(sprite_, "outline");
     spriteRectLoc_ = GetShaderLocation(sprite_, "spriteRect");
@@ -144,6 +146,7 @@ void SceneShaders::SetMaterial(const SpriteMaterial& material) {
 }
 
 void SceneShaders::UploadMaterial() {
+    SetShaderValue(sprite_, brightnessLoc_, &material_.brightness, SHADER_UNIFORM_FLOAT);
     const float k = material_.emissiveIntensity;
     const float emissive[3] = {SrgbToLinear(material_.emissive.r / 255.0f) * k,
                                SrgbToLinear(material_.emissive.g / 255.0f) * k,

@@ -146,10 +146,10 @@ bool TestPaletteRoundtrip(std::string& error) {
     return true;
 }
 
-// 출력은 알베도 × 틴트 + 이미시브 × 세기(선형)이고 1.0 을 넘는 값이 버퍼에 남아야 한다.
+// 출력은 알베도 × 틴트 × 밝기 + 이미시브 × 세기(선형)이고 1.0 을 넘는 값이 버퍼에 남아야 한다.
 // 머티리얼을 바꿀 때 모아 둔 그리기를 먼저 보내지 않으면 앞 픽셀에 다음 머티리얼이 묻는다
 bool TestEmissive(std::string& error) {
-    constexpr int kW = 5;
+    constexpr int kW = 6;
     Canvas canvas(kW, 1, true);
     const Color base = {90, 160, 230, 255};
     const Color albedo = {200, 120, 40, 255};
@@ -160,6 +160,9 @@ bool TestEmissive(std::string& error) {
     SpriteMaterial glowB;
     glowB.emissive = {32, 200, 255, 255};
     glowB.emissiveIntensity = 2.5f;
+    // 밝기만 다른 머티리얼로 바꿔도 배치가 끊겨야 한다
+    SpriteMaterial brightB = glowB;
+    brightB.brightness = 3.0f;
     std::vector<Color> texel = {albedo};
     Texture2D texture = LoadPixels(texel, 1, 1);
 
@@ -171,8 +174,10 @@ bool TestEmissive(std::string& error) {
     framework::SetSpriteMaterial(glowB);
     DrawRectangle(2, 0, 1, 1, base);
     framework::DrawSprite(texture, {0, 0, 1, 1}, {3, 0, 1, 1}, {0, 0}, 0.0f, tint);
+    framework::SetSpriteMaterial(brightB);
+    framework::DrawSprite(texture, {0, 0, 1, 1}, {4, 0, 1, 1}, {0, 0}, 0.0f, tint);
     framework::ResetSpriteMaterial();
-    DrawRectangle(4, 0, 1, 1, base);
+    DrawRectangle(5, 0, 1, 1, base);
     canvas.End();
     const std::vector<Half4> pixels = ReadTexture<Half4>(canvas.ColorTexture());
     UnloadTexture(texture);
@@ -189,7 +194,8 @@ bool TestEmissive(std::string& error) {
         expected[1][ch] = b + glow(glowA, ch);
         expected[2][ch] = b + glow(glowB, ch);
         expected[3][ch] = Lin(channel(albedo, ch)) * Lin(channel(tint, ch)) + glow(glowB, ch);
-        expected[4][ch] = b;
+        expected[4][ch] = Lin(channel(albedo, ch)) * Lin(channel(tint, ch)) * brightB.brightness + glow(glowB, ch);
+        expected[5][ch] = b;
     }
     float brightest = 0.0f;
     for (int x = 0; x < kW; ++x) {

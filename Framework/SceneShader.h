@@ -12,9 +12,12 @@ inline float SrgbToLinear(float c) {
 }
 
 // 표준 스프라이트 셰이더의 머티리얼. 색은 sRGB 8비트로 주고 셰이더가 선형으로 바꾼다.
-// 픽셀 출력은 알베도 × 틴트 + 이미시브 색 × 세기다. 1.0 을 넘는 값만 블룸으로 번지므로 팔레트 색은 세기 0 그대로 둔다.
+// 픽셀 출력은 알베도 × 틴트 × 밝기 + 이미시브 색 × 세기다. 1.0 을 넘는 값만 블룸으로 번지므로 팔레트 색은 밝기 1·세기 0
+// 그대로 둔다. 밝기를 1 보다 크게 주면 스프라이트가 제 색으로 밝아져(픽셀아트의 색 단계가 남는다) 1.0 을 넘는 픽셀이 번진다.
+// 이미시브는 모든 불투명 픽셀에 같은 색을 더한다.
 // 외곽선은 세기가 0보다 클 때 DrawSprite 로 그린 스프라이트의 불투명 텍셀 상하좌우 바깥 한 텍셀에 외곽선 색 × 세기를 그린다
 struct SpriteMaterial {
+    float brightness = 1.0f;
     Color emissive = {0, 0, 0, 255};
     float emissiveIntensity = 0.0f;
     Color outline = {0, 0, 0, 255};
@@ -50,6 +53,7 @@ private:
     void SetOutlinePass(bool on, Rectangle src);
 
     Shader sprite_{};
+    int brightnessLoc_ = -1;
     int emissiveLoc_ = -1;
     int outlineLoc_ = -1;
     int spriteRectLoc_ = -1;
