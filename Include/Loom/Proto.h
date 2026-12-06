@@ -43,6 +43,12 @@ struct FieldInfo {
     Value initial;
 };
 
+// 호스트가 넣는 값(스폰 필드 초기값, SetField)의 타입을 field 타입의 필드가 받는지. 같은 타입이거나 int -> float, nil -> handle 이면 받는다
+inline bool FieldAcceptsType(ValueType field, ValueType value) {
+    return value == field || (field == ValueType::Float && value == ValueType::Int) ||
+           (field == ValueType::Handle && value == ValueType::Nil);
+}
+
 // 스크립트가 받는 이벤트 하나. 모든 상태에서 인자가 같다
 struct EventInfo {
     std::string name;

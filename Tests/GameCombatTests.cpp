@@ -1435,6 +1435,72 @@ bool RunGameEnemyVariantsAndStatsTest(std::string& reason) {
     return true;
 }
 
+// 적 정의의 fields 는 스크립트를 읽을 때 정의 스크립트의 필드 이름·타입과 대조하고, 맞지 않으면 모듈을 바꾸지 않는다
+bool TestGameEnemyFieldCheck(std::string& reason) {
+    game::World world;
+    std::string err;
+    // 실제 데이터와 스크립트는 서로 맞는다
+    if (!world.LoadData(std::filesystem::path(LOOM_TOPVIEW_DIR) / "Data", err) ||
+        !world.LoadScripts(std::filesystem::path(LOOM_TOPVIEW_DIR) / "Scripts", err)) {
+        reason = "실제 데이터·스크립트 로드 실패: " + err;
+        return false;
+    }
+
+    const std::string probeSource = R"(
+script Enemy { initial state Idle { } }
+script Probe {
+    int _count = 1;
+    float _scale = 1.0;
+    initial state Idle { }
+}
+)";
+    // fields 만 바꾼 적 정의 하나를 데이터로 읽고 probeSource 를 다시 읽는다
+    auto reload = [&](std::string_view script, std::string_view fields, std::string_view source) {
+        const std::string json = std::format(
+            R"([{{ "id": "ProbeDef", "script": "{}", "hp": 1, "radius": 1.0, "fields": {{ {} }} }}])", script, fields);
+        const std::array<game::GameDataUnit, 1> units = {{{"enemies.json", json}}};
+        err.clear();
+        if (!world.LoadDataUnits(units, err)) {
+            reason = "LoadDataUnits 실패: " + err;
+            return false;
+        }
+        return world.LoadSource(source, err);
+    };
+
+    // 정수는 float 필드에도 들어간다
+    if (!reload("Probe", R"("_count": 2, "_scale": 3)", probeSource)) {
+        reason = "맞는 fields 가 거부됐다: " + err;
+        return false;
+    }
+    if (reload("Probe", R"("_cuont": 2)", probeSource) || err.find("ProbeDef") == std::string::npos ||
+        err.find("_cuont") == std::string::npos) {
+        reason = "없는 필드 이름이 거부되지 않았다: " + err;
+        return false;
+    }
+    if (reload("Probe", R"("_count": 2.5)", probeSource) || err.find("_count") == std::string::npos ||
+        err.find("타입") == std::string::npos) {
+        reason = "int 필드에 넣은 실수가 거부되지 않았다: " + err;
+        return false;
+    }
+    if (reload("Probe", R"("_scale": true)", probeSource) || err.find("_scale") == std::string::npos) {
+        reason = "float 필드에 넣은 bool 이 거부되지 않았다: " + err;
+        return false;
+    }
+    // 정의 스크립트가 모듈에 없으면 대조하지 않는다
+    if (!reload("Missing", R"("_cuont": 2)", probeSource)) {
+        reason = "모듈에 없는 정의 스크립트의 fields 를 대조했다: " + err;
+        return false;
+    }
+    // 데이터와 스크립트에서 함께 바꾼 필드 이름은 데이터를 먼저 읽으면 통과한다
+    std::string renamedSource = probeSource;
+    renamedSource.replace(renamedSource.find("_count"), std::string_view("_count").size(), "_amount");
+    if (!reload("Probe", R"("_amount": 2)", renamedSource)) {
+        reason = "함께 바꾼 필드 이름이 거부됐다: " + err;
+        return false;
+    }
+    return true;
+}
+
 }  // namespace
 
 void RunGameCombatTests(int& passed, int& failed) {
@@ -1447,4 +1513,5 @@ void RunGameCombatTests(int& passed, int& failed) {
     RunTest("Game/guard_break_and_counter", TestGameGuardBreakAndCounter, passed, failed);
     RunTest("Game/environment_synergy", TestGameEnvironmentSynergy, passed, failed);
     RunTest("Game/enemy_variants_and_stats", RunGameEnemyVariantsAndStatsTest, passed, failed);
+    RunTest("Game/enemy_field_check", TestGameEnemyFieldCheck, passed, failed);
 }

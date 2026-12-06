@@ -13,10 +13,14 @@ using namespace detail;
 
 World::World() : roomTemplates_(RoomTemplateSet::CreateDefault()) {
     RegisterHost();
-    // Enemy 스크립트가 없는 모듈은 쓰지 않는다. 리로드가 실패하면 돌던 모듈·스케줄러를 그대로 둔다
-    runtime_.SetModuleCheck([](const loom::Module& module) -> std::optional<std::string> {
+    // Enemy 스크립트가 없거나 지금 데이터의 적 fields 와 맞지 않는 모듈은 쓰지 않는다. 리로드가 실패하면 돌던 모듈·스케줄러를 그대로 둔다.
+    // 데이터와 스크립트는 따로 바뀌므로 대조는 여기 한 곳에서 한다. 데이터를 먼저 읽고 스크립트를 읽으면 양쪽을 함께 고친 리로드도 통과한다
+    runtime_.SetModuleCheck([this](const loom::Module& module) -> std::optional<std::string> {
         if (module.FindScript("Enemy") < 0) {
             return "Enemy 스크립트가 없다";
+        }
+        if (std::string error = data_.CheckEnemyFields(module); !error.empty()) {
+            return error;
         }
         return std::nullopt;
     });

@@ -7,6 +7,7 @@
 #include <string_view>
 #include <vector>
 
+#include "Loom/Proto.h"
 #include "Loom/RuntimeTools.h"
 
 namespace game {
@@ -38,6 +39,16 @@ struct EnemyFieldOverride {
     int64_t intValue = 0;
     double floatValue = 0.0;
     bool boolValue = false;
+
+    // 스폰할 때 스크립트 필드 초기값으로 넣는 값. kind 가 값의 타입이다
+    loom::Value ToValue() const {
+        switch (kind) {
+            case Kind::Float: return loom::Value::Float(floatValue);
+            case Kind::Bool: return loom::Value::Bool(boolValue);
+            case Kind::Int: break;
+        }
+        return loom::Value::Int(intValue);
+    }
 };
 
 // speed 는 px/s, radius 는 월드 픽셀이다
@@ -258,6 +269,10 @@ struct GameData {
     bool LoadDirectory(const std::filesystem::path& dir, std::string& error,
                        loom::FolderReader read = loom::ReadFolderFiles);
     bool LoadUnits(std::span<const GameDataUnit> units, std::string& error);
+
+    // 적 정의의 fields 가 그 정의 스크립트에 있는 필드이고 타입이 맞는지 module 에 대조한다. 맞지 않으면 첫 오류를, 맞으면 빈 문자열을 돌려준다.
+    // 정의 스크립트가 module 에 없는 정의는 건너뛴다
+    std::string CheckEnemyFields(const loom::Module& module) const;
 
     const EnemyDef* FindEnemy(std::string_view id) const;
     const RelicDef* FindRelic(std::string_view id) const;

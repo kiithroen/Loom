@@ -15,15 +15,16 @@ namespace {
 bool CoerceFieldValue(const FieldInfo& field, Value input, StringPool& strings, bool pinString, Value& out,
                       std::string& error) {
     ValueType want = field.type;
+    if (!FieldAcceptsType(want, input.type)) {
+        error = std::format("{} 필드의 타입이 맞지 않는다(기대: {}, 받은 값: {})", field.name, TypeName(want),
+                            TypeName(input.type));
+        return false;
+    }
     Value val = input;
     if (want == ValueType::Float && val.type == ValueType::Int) {
         val = Value::Float(static_cast<double>(val.integer));
     } else if (want == ValueType::Handle && val.type == ValueType::Nil) {
         val = Value::Handle(ObjectHandle::Null());
-    } else if (val.type != want) {
-        error = std::format("{} 필드의 타입이 맞지 않는다(기대: {}, 받은 값: {})", field.name, TypeName(want),
-                            TypeName(val.type));
-        return false;
     }
     if (want == ValueType::String) {
         if (!strings.IsValid(val.stringId)) {

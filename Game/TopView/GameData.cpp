@@ -1353,6 +1353,32 @@ bool GameData::LoadUnits(std::span<const GameDataUnit> units, std::string& error
     return true;
 }
 
+// 스케줄러가 스폰할 때 보는 것(필드 이름, FieldAcceptsType)을 로드할 때 미리 본다
+std::string GameData::CheckEnemyFields(const loom::Module& module) const {
+    for (const EnemyDef& def : enemies) {
+        const int script = module.FindScript(def.script);
+        if (script < 0) {
+            continue;
+        }
+        const loom::ScriptInfo& info = module.scripts[static_cast<size_t>(script)];
+        for (const EnemyFieldOverride& ov : def.fields) {
+            const int field = info.FindField(ov.name);
+            if (field < 0) {
+                return "enemies.json: " + def.id + " 의 fields 에 " + def.script + " 스크립트에 없는 필드가 있다: " +
+                       ov.name;
+            }
+            const loom::ValueType want = info.fields[static_cast<size_t>(field)].type;
+            const loom::ValueType given = ov.ToValue().type;
+            if (!loom::FieldAcceptsType(want, given)) {
+                return "enemies.json: " + def.id + " 의 fields." + ov.name + " 타입이 " + def.script +
+                       " 스크립트 필드와 맞지 않는다(기대: " + loom::TypeName(want) + ", 받은 값: " +
+                       loom::TypeName(given) + ")";
+            }
+        }
+    }
+    return {};
+}
+
 const UnlockDef* GameData::FindUnlock(std::string_view id) const {
     for (const UnlockDef& def : meta.unlocks) {
         if (def.id == id) {

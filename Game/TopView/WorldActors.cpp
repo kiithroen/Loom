@@ -160,13 +160,7 @@ int World::SpawnEnemy(const EnemySpawnDesc& desc) {
     if (def && !def->fields.empty()) {
         combinedFields.reserve(def->fields.size() + desc.fields.size());
         for (const EnemyFieldOverride& ov : def->fields) {
-            if (ov.kind == EnemyFieldOverride::Kind::Float) {
-                combinedFields.push_back({ov.name, loom::Value::Float(ov.floatValue)});
-            } else if (ov.kind == EnemyFieldOverride::Kind::Bool) {
-                combinedFields.push_back({ov.name, loom::Value::Bool(ov.boolValue)});
-            } else {
-                combinedFields.push_back({ov.name, loom::Value::Int(ov.intValue)});
-            }
+            combinedFields.push_back({ov.name, ov.ToValue()});
         }
     }
     for (const loom::FieldInit& fi : desc.fields) {
