@@ -4,12 +4,15 @@
 Game/SideView/Assets/atlas.png 와 사각형 표 Game/SideView/AtlasLayout.h 를 만든다.
 맞은 순간 번쩍임에 쓰는 흰 실루엣 사본은 실행 때 framework::AtlasTexture 가 붙인다.
 캐릭터는 윤곽선 없이 그린 뒤 auto_outline 이 바깥 윤곽을 두른다. 모두 오른쪽을 보고 그리며 왼쪽은 그릴 때 뒤집는다.
+빛나는 픽셀(탄·폭발·충전 불꽃)은 SPRITE_GLOW 의 스프라이트·팔레트 문자에 발광 배율을 주면 발광 텍셀(알파 255 - n,
+Framework/SpriteGlow.h)로 쓴다.
 
 사용: python Tools/generate_sideview_atlas.py [--preview 미리보기.png]
 """
 
 import argparse
 import math
+import re
 from pathlib import Path
 
 from PIL import Image
@@ -17,6 +20,7 @@ from PIL import Image
 ROOT = Path(__file__).resolve().parent.parent
 ATLAS_PATH = ROOT / "Game" / "SideView" / "Assets" / "atlas.png"
 LAYOUT_PATH = ROOT / "Game" / "SideView" / "AtlasLayout.h"
+GLOW_HEADER_PATH = ROOT / "Framework" / "SpriteGlow.h"
 ATLAS_WIDTH = 256
 # 스프라이트 둘레와 아틀라스 가장자리에 비워 두는 텍셀 수. 림 라이트(SpriteMaterial::rim)가 가장자리 텍셀의 이웃을
 # 읽으므로 옆 스프라이트가 이웃으로 읽히지 않게 한다
@@ -50,6 +54,45 @@ PALETTE = {
     "P": ("Purple", (192, 102, 224, 255)),
     "k": ("Pink", (255, 110, 160, 255)),
 }
+
+
+# 빛나는 픽셀. 스프라이트 묶음 이름(all_sprites 의 키, 프레임 모두에 적용) → {팔레트 문자: 발광 배율}.
+# 배율은 1 + n × kGlowStep 꼴이어야 한다
+SPRITE_GLOW = {
+    "Shot": {"W": 3.0, "y": 2.0, "o": 1.5},
+    "ChargedShot": {"W": 3.0, "C": 2.0, "c": 1.5},
+    "EnemyShot": {"W": 3.0, "k": 2.0, "r": 1.5},
+    "Explosion": {"W": 4.0, "y": 3.0, "o": 2.0, "R": 1.5},
+    "Spark": {"W": 3.0, "y": 2.0, "C": 2.0},
+}
+
+
+def read_glow_rule():
+    """Framework/SpriteGlow.h 의 (kGlowLevels, kGlowStep). 알파 255 - n 텍셀은 알베도에 1 + n × kGlowStep 을 곱한다."""
+    text = GLOW_HEADER_PATH.read_text(encoding="utf-8")
+    levels = re.search(r"constexpr int kGlowLevels = (\d+);", text)
+    step = re.search(r"constexpr float kGlowStep = ([0-9.]+)f;", text)
+    if not levels or not step:
+        raise SystemExit(f"{GLOW_HEADER_PATH.relative_to(ROOT)} 에서 kGlowLevels·kGlowStep 을 찾지 못했다")
+    return int(levels.group(1)), float(step.group(1))
+
+
+def glow_alphas(group_names):
+    """{묶음 이름: {팔레트 문자: 알파}}. 배율이 발광 단계에 맞지 않거나 이름·문자가 없으면 멈춘다."""
+    levels, step = read_glow_rule()
+    out = {}
+    for name, table in SPRITE_GLOW.items():
+        if name not in group_names:
+            raise SystemExit(f"SPRITE_GLOW: 없는 스프라이트 {name}")
+        out[name] = {}
+        for ch, multiplier in table.items():
+            if ch not in PALETTE or ch == ".":
+                raise SystemExit(f"SPRITE_GLOW {name}: 팔레트 밖 문자 {ch!r}")
+            level = (multiplier - 1.0) / step
+            if abs(level - round(level)) > 1e-6 or not 1 <= round(level) <= levels:
+                raise SystemExit(f"SPRITE_GLOW {name} {ch!r}: 배율 {multiplier} 는 1 + n × {step} (n = 1 ~ {levels}) 꼴이 아니다")
+            out[name][ch] = 255 - round(level)
+    return out
 
 
 class Grid:
@@ -755,17 +798,20 @@ def pack(groups):
     return placed, y + row_h + SPRITE_GAP
 
 
-def render(placed, height):
+# glows 는 {묶음 이름: {팔레트 문자: 발광 텍셀 알파}}. 그 문자 픽셀은 알파만 바꿔 쓴다
+def render(placed, height, glows):
     img = Image.new("RGBA", (ATLAS_WIDTH, height), (0, 0, 0, 0))
     pix = img.load()
-    for _, (_, rects) in placed.items():
+    for name, (_, rects) in placed.items():
+        glow = glows.get(name, {})
         for (ox, oy, g) in rects:
             for yy in range(g.h):
                 for xx in range(g.w):
                     ch = g.px[yy][xx]
                     if ch == ".":
                         continue
-                    pix[ox + xx, oy + yy] = PALETTE[ch][1]
+                    r, gr, b, a = PALETTE[ch][1]
+                    pix[ox + xx, oy + yy] = (r, gr, b, glow.get(ch, a))
     return img
 
 
@@ -824,8 +870,9 @@ def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--preview", help="확대한 미리보기 PNG 경로")
     args = parser.parse_args()
-    placed, height = pack(all_sprites())
-    img = render(placed, height)
+    groups = all_sprites()
+    placed, height = pack(groups)
+    img = render(placed, height, glow_alphas(set(groups)))
     ATLAS_PATH.parent.mkdir(parents=True, exist_ok=True)
     img.save(ATLAS_PATH)
     write_layout(placed, height)
