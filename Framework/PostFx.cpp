@@ -77,8 +77,8 @@ void main() {
 }
 )";
 
-// 최종 패스. toneMap 값은 ToneMap 열거 순서다. 8비트로 줄일 때 생기는 블룸 그러데이션의 띠는 1 LSB 미만의 고정 패턴
-// 노이즈로 흩고 셰이더가 직접 8비트 단계로 반올림한다. 노이즈 폭은 반 LSB 에서 RGBA16F 왕복 오차를 뺀 것보다 작아서
+// 최종 패스. 채널마다 [0, 1] 로 자르고 sRGB 로 바꾼다. 8비트로 줄일 때 생기는 블룸 그러데이션의 띠는 1 LSB 미만의 고정
+// 패턴 노이즈로 흩고 셰이더가 직접 8비트 단계로 반올림한다. 노이즈 폭은 반 LSB 에서 RGBA16F 왕복 오차를 뺀 것보다 작아서
 // 팔레트 색은 원래 8비트 값 그대로다. GPU 가 반정밀도로 쓸 때 0 쪽으로 버리면 왕복 오차가 팔레트 색에서 0.08 LSB 까지 난다
 constexpr const char* kCompositeFragment = R"(
 in vec2 fragTexCoord;
@@ -86,35 +86,7 @@ in vec4 fragColor;
 uniform sampler2D texture0;
 uniform sampler2D bloomTexture;
 uniform float bloomIntensity;
-uniform int toneMap;
 out vec4 finalColor;
-
-const float kDesaturation = 0.15;
-
-vec3 neutralHighlights(vec3 c) {
-    float peak = max(c.r, max(c.g, c.b));
-    if (peak <= 1.0) {
-        return c;
-    }
-    float g = 1.0 - 1.0 / (kDesaturation * (peak - 1.0) + 1.0);
-    return mix(c / peak, vec3(1.0), g);
-}
-
-vec3 pbrNeutral(vec3 c) {
-    const float startCompression = 0.8 - 0.04;
-    float x = min(c.r, min(c.g, c.b));
-    float offset = x < 0.08 ? x - 6.25 * x * x : 0.04;
-    c -= offset;
-    float peak = max(c.r, max(c.g, c.b));
-    if (peak < startCompression) {
-        return c;
-    }
-    const float d = 1.0 - startCompression;
-    float newPeak = 1.0 - d * d / (peak + d - startCompression);
-    c *= newPeak / peak;
-    float g = 1.0 - 1.0 / (kDesaturation * (peak - newPeak) + 1.0);
-    return mix(c, vec3(newPeak), g);
-}
 
 vec3 linearToSrgb(vec3 c) {
     return mix(c * 12.92, 1.055 * pow(c, vec3(1.0 / 2.4)) - 0.055, step(vec3(0.0031308), c));
@@ -122,12 +94,6 @@ vec3 linearToSrgb(vec3 c) {
 
 void main() {
     vec3 c = texture(texture0, fragTexCoord).rgb + texture(bloomTexture, fragTexCoord).rgb * bloomIntensity;
-    c = max(c, vec3(0.0));
-    if (toneMap == 0) {
-        c = neutralHighlights(c);
-    } else if (toneMap == 1) {
-        c = pbrNeutral(c);
-    }
     vec3 srgb = linearToSrgb(clamp(c, 0.0, 1.0));
     float noise = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))));
     srgb = floor(srgb * 255.0 + 0.5 + (noise - 0.5) * 0.8) / 255.0;
@@ -194,7 +160,6 @@ PostFxPipeline::PostFxPipeline(int width, int height, const PostFxSettings& sett
     scatterLoc_ = GetShaderLocation(upsample_, "scatter");
     bloomTextureLoc_ = GetShaderLocation(composite_, "bloomTexture");
     bloomIntensityLoc_ = GetShaderLocation(composite_, "bloomIntensity");
-    toneMapLoc_ = GetShaderLocation(composite_, "toneMap");
 }
 
 PostFxPipeline::~PostFxPipeline() {
@@ -249,8 +214,6 @@ void PostFxPipeline::Composite(const Texture2D& scene, Rectangle dst) const {
     // 추가 샘플러는 raylib 이 다음 배치를 보낼 때 묶고 지우므로 셰이더를 켠 뒤 그리기 바로 앞에 건다
     SetShaderValueTexture(composite_, bloomTextureLoc_, BloomTexture());
     SetFloat(composite_, bloomIntensityLoc_, BloomActive() ? settings_.bloomIntensity : 0.0f);
-    const int toneMap = static_cast<int>(settings_.toneMap);
-    SetShaderValue(composite_, toneMapLoc_, &toneMap, SHADER_UNIFORM_INT);
     DrawTexturePro(scene, {0.0f, 0.0f, static_cast<float>(scene.width), -static_cast<float>(scene.height)}, dst,
                    {0.0f, 0.0f}, 0.0f, WHITE);
     EndShaderMode();

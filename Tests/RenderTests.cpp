@@ -20,7 +20,6 @@ namespace {
 using framework::Canvas;
 using framework::PostFxSettings;
 using framework::SpriteMaterial;
-using framework::ToneMap;
 
 bool SameColor(Color a, Color b) { return a.r == b.r && a.g == b.g && a.b == b.b && a.a == b.a; }
 
@@ -124,30 +123,25 @@ bool TestPaletteRoundtrip(std::string& error) {
     canvas.End();
     UnloadTexture(texture);
 
-    // 블룸은 켠 채로 둔다. 1.0 이하 값은 블룸에 하나도 남지 않아야 한다
-    for (const ToneMap toneMap : {ToneMap::NeutralHighlights, ToneMap::None}) {
-        PostFxSettings settings;
-        settings.toneMap = toneMap;
-        canvas.SetPostFx(settings);
-        const std::vector<Color> pixels = PresentedPixels(canvas, kScale);
-        int mismatches = 0;
-        for (int y = 0; y < 8 * kScale; ++y) {
-            for (int x = 0; x < kW * kScale; ++x) {
-                const Color expected = LevelColor((y / kScale) % 4, x / kScale);
-                const Color actual = pixels[static_cast<size_t>(y) * kW * kScale + x];
-                if (!SameColor(expected, actual)) {
-                    if (mismatches == 0) {
-                        error = "톤매핑 " + std::to_string(static_cast<int>(toneMap)) + " 화면 (" + std::to_string(x) +
-                                "," + std::to_string(y) + ") 기대 " + ColorText(expected) + " 실제 " + ColorText(actual);
-                    }
-                    ++mismatches;
+    // 블룸은 켠 채로 둔다(기본 설정). 1.0 이하 값은 블룸에 하나도 남지 않아야 한다
+    const std::vector<Color> pixels = PresentedPixels(canvas, kScale);
+    int mismatches = 0;
+    for (int y = 0; y < 8 * kScale; ++y) {
+        for (int x = 0; x < kW * kScale; ++x) {
+            const Color expected = LevelColor((y / kScale) % 4, x / kScale);
+            const Color actual = pixels[static_cast<size_t>(y) * kW * kScale + x];
+            if (!SameColor(expected, actual)) {
+                if (mismatches == 0) {
+                    error = "화면 (" + std::to_string(x) + "," + std::to_string(y) + ") 기대 " + ColorText(expected) +
+                            " 실제 " + ColorText(actual);
                 }
+                ++mismatches;
             }
         }
-        if (mismatches > 0) {
-            error += ", 어긋난 픽셀 " + std::to_string(mismatches) + "개";
-            return false;
-        }
+    }
+    if (mismatches > 0) {
+        error += ", 어긋난 픽셀 " + std::to_string(mismatches) + "개";
+        return false;
     }
     return true;
 }
@@ -304,47 +298,15 @@ bool TestOutline(std::string& error) {
 
 float EncodeSrgb(float c) { return c <= 0.0031308f ? c * 12.92f : 1.055f * std::pow(c, 1.0f / 2.4f) - 0.055f; }
 
-// 셰이더와 따로 옮겨 적은 톤매핑 기준 구현. 입력·출력은 선형 RGB 다
-constexpr float kDesaturation = 0.15f;
-
-void NeutralHighlightsRef(float c[3]) {
-    const float peak = std::fmax(c[0], std::fmax(c[1], c[2]));
-    if (peak <= 1.0f) {
-        return;
-    }
-    const float g = 1.0f - 1.0f / (kDesaturation * (peak - 1.0f) + 1.0f);
-    for (int i = 0; i < 3; ++i) {
-        c[i] = c[i] / peak * (1.0f - g) + g;
-    }
-}
-
-void PbrNeutralRef(float c[3]) {
-    const float start = 0.8f - 0.04f;
-    const float x = std::fmin(c[0], std::fmin(c[1], c[2]));
-    const float offset = x < 0.08f ? x - 6.25f * x * x : 0.04f;
-    for (int i = 0; i < 3; ++i) {
-        c[i] -= offset;
-    }
-    const float peak = std::fmax(c[0], std::fmax(c[1], c[2]));
-    if (peak < start) {
-        return;
-    }
-    const float d = 1.0f - start;
-    const float newPeak = 1.0f - d * d / (peak + d - start);
-    const float g = 1.0f - 1.0f / (kDesaturation * (peak - newPeak) + 1.0f);
-    for (int i = 0; i < 3; ++i) {
-        c[i] = c[i] * (newPeak / peak) * (1.0f - g) + newPeak * g;
-    }
-}
-
 int Expected8(float linear) {
     const float v = EncodeSrgb(std::fmin(std::fmax(linear, 0.0f), 1.0f));
     return static_cast<int>(std::lround(v * 255.0f));
 }
 
-// 톤매핑 세 방식이 기준 구현과 맞는지(최종 패스의 노이즈와 반정밀도 오차로 1 단계까지 허용) 보고,
-// NeutralHighlights·None 은 1.0 이하 팔레트 색을 정확히 그대로 두는지 본다. 블룸은 끈다
-bool TestToneMap(std::string& error) {
+// 최종 패스는 1.0 을 넘는 값을 채널마다 따로 자른다(색 비율을 지키지 않아 주황이 노랑·흰색 쪽으로 간다). 이미시브로
+// 1.0 을 넘긴 색은 기준 식과 맞는지(최종 패스의 노이즈와 반정밀도 오차로 1 단계까지 허용), 팔레트 색은 정확히 그대로인지
+// 본다. 블룸은 끈다
+bool TestClamp(std::string& error) {
     const Color hues[] = {{255, 120, 30, 255}, {60, 200, 255, 255}, {180, 80, 255, 255}, {255, 255, 255, 255}};
     const float intensities[] = {0.5f, 1.0f, 2.0f, 4.0f, 8.0f, 16.0f};
     const Color palette[] = {{31, 40, 46, 255}, {128, 128, 128, 255}, {255, 255, 255, 255}, {255, 0, 0, 255}};
@@ -369,37 +331,26 @@ bool TestToneMap(std::string& error) {
         DrawRectangle(x++, 0, 1, 1, c);
     }
     canvas.End();
-    // 기준 구현의 입력은 버퍼에 실제로 들어간 반정밀도 값이다
+    // 기준 식의 입력은 버퍼에 실제로 들어간 반정밀도 값이다
     const std::vector<Half4> hdr = ReadTexture<Half4>(canvas.ColorTexture());
 
-    const ToneMap toneMaps[] = {ToneMap::NeutralHighlights, ToneMap::PbrNeutral, ToneMap::None};
-    for (const ToneMap toneMap : toneMaps) {
-        PostFxSettings settings;
-        settings.bloom = false;
-        settings.toneMap = toneMap;
-        canvas.SetPostFx(settings);
-        const std::vector<Color> pixels = PresentedPixels(canvas);
-        for (int i = 0; i < kW; ++i) {
-            float c[3] = {HalfToFloat(hdr[i].r), HalfToFloat(hdr[i].g), HalfToFloat(hdr[i].b)};
-            if (toneMap == ToneMap::NeutralHighlights) {
-                NeutralHighlightsRef(c);
-            } else if (toneMap == ToneMap::PbrNeutral) {
-                PbrNeutralRef(c);
-            }
-            const int actual[3] = {pixels[i].r, pixels[i].g, pixels[i].b};
-            const bool paletteExact = i >= kHdrCount && toneMap != ToneMap::PbrNeutral;
-            for (int ch = 0; ch < 3; ++ch) {
-                const unsigned char original = ch == 0 ? palette[std::max(0, i - kHdrCount)].r
-                                               : ch == 1 ? palette[std::max(0, i - kHdrCount)].g
-                                                         : palette[std::max(0, i - kHdrCount)].b;
-                const int expected = paletteExact ? original : Expected8(c[ch]);
-                const int tolerance = paletteExact ? 0 : 1;
-                if (std::abs(actual[ch] - expected) > tolerance) {
-                    error = "톤매핑 " + std::to_string(static_cast<int>(toneMap)) + " 픽셀 " + std::to_string(i) +
-                            " 채널 " + std::to_string(ch) + " 기대 " + std::to_string(expected) + " 실제 " +
-                            std::to_string(actual[ch]);
-                    return false;
-                }
+    PostFxSettings settings;
+    settings.bloom = false;
+    canvas.SetPostFx(settings);
+    const std::vector<Color> pixels = PresentedPixels(canvas);
+    for (int i = 0; i < kW; ++i) {
+        const float c[3] = {HalfToFloat(hdr[i].r), HalfToFloat(hdr[i].g), HalfToFloat(hdr[i].b)};
+        const int actual[3] = {pixels[i].r, pixels[i].g, pixels[i].b};
+        const bool paletteExact = i >= kHdrCount;
+        const Color& original = palette[std::max(0, i - kHdrCount)];
+        const int originals[3] = {original.r, original.g, original.b};
+        for (int ch = 0; ch < 3; ++ch) {
+            const int expected = paletteExact ? originals[ch] : Expected8(c[ch]);
+            const int tolerance = paletteExact ? 0 : 1;
+            if (std::abs(actual[ch] - expected) > tolerance) {
+                error = "픽셀 " + std::to_string(i) + " 채널 " + std::to_string(ch) + " 기대 " + std::to_string(expected) +
+                        " 실제 " + std::to_string(actual[ch]);
+                return false;
             }
         }
     }
@@ -551,7 +502,7 @@ void RunRenderTests(int& passed, int& failed) {
     RunTest("Render/palette_roundtrip", TestPaletteRoundtrip, passed, failed);
     RunTest("Render/emissive", TestEmissive, passed, failed);
     RunTest("Render/outline", TestOutline, passed, failed);
-    RunTest("Render/tone_map", TestToneMap, passed, failed);
+    RunTest("Render/clamp", TestClamp, passed, failed);
     RunTest("Render/bloom", TestBloom, passed, failed);
     CloseWindow();
 }
