@@ -4,6 +4,22 @@
 
 namespace survivor {
 
+// 히트박스 모양. 그리기만 다르고 판정은 모두 원이다. 호스트 enum HitboxLook 의 멤버다
+enum class HitboxLook { Bolt, Blade, Aura, Flame, Slash, Bottle, Burst, Shot, Bone, Count };
+
+// 스크립트 없는 적(군체·무리)의 원거리 공격. range 가 0 이면 쏘지 않고 몸통 박치기만 한다.
+// 쿨타임이 끝났고 플레이어가 range 안이면 플레이어 쪽으로 적 탄을 하나 쏜다. 군체 적은 holdDistance 안으로 다가가지 않는다
+struct RangedAttack {
+    float range = 0.0f;         // 쏘기 시작하는 거리(가운데끼리)
+    float holdDistance = 0.0f;  // 군체 적이 멈춰 서는 거리. 0 이면 끝까지 쫓는다
+    int cooldown = 0;           // 쏘는 간격(틱). 띄운 뒤 첫 발도 이만큼 기다린다
+    float shotSpeed = 0.0f;     // 틱당 픽셀
+    float shotRadius = 0.0f;
+    int shotDamage = 0;
+    int shotTicks = 0;          // 탄 수명(틱)
+    HitboxLook shotLook = HitboxLook::Shot;
+};
+
 // 적 종류. 호스트 enum EnemyKind 의 멤버가 이 표의 이름과 순서다. 어느 층으로 띄우든 이 수치로 시작한다
 struct EnemyKindInfo {
     const char* name;
@@ -14,14 +30,16 @@ struct EnemyKindInfo {
     int xp;        // 쓰러지면 떨어뜨리는 보석의 경험치
     bool chest = false;  // 쓰러지면 보물 상자를 떨어뜨린다
     bool boss = false;   // 살아 있으면 화면 위에 체력 막대를 그린다
+    RangedAttack ranged{};  // 스크립트 없는 적의 원거리 공격. 개체 적은 스크립트가 쏜다
 };
 
-inline constexpr std::array<EnemyKindInfo, 5> kEnemyKinds{{
+inline constexpr std::array<EnemyKindInfo, 6> kEnemyKinds{{
     {"Bat", 4.0f, 0.75f, 3, 1, 1},
     {"Zombie", 6.0f, 0.4f, 12, 2, 3},
     {"Brute", 9.0f, 0.3f, 40, 4, 10},
     {"Knight", 8.0f, 0.5f, 150, 6, 20, true},
     {"Lich", 14.0f, 0.35f, 2500, 10, 50, false, true},
+    {"Skeleton", 6.0f, 0.45f, 8, 2, 4, false, false, {110.0f, 80.0f, 150, 1.4f, 3.0f, 3, 120, HitboxLook::Bone}},
 }};
 
 // 서바이버 튜닝 값. 길이는 픽셀, 속도는 틱당 픽셀이다. 테스트는 이 값을 읽어 기대를 계산한다

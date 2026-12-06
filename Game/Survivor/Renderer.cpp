@@ -35,6 +35,8 @@ constexpr int kTelegraphSparks = 8;
 constexpr float kTelegraphGap = 5.0f;
 // 베기 호가 사라져 가는 그림으로 바뀌는 남은 틱
 constexpr int kSlashFadeTicks = 4;
+// 원거리 적이 쏜 뒤 던지는 자세로 그리는 틱
+constexpr int kThrowPoseTicks = 10;
 // 범위 효과 조각 사이 간격(원 둘레 픽셀)
 constexpr float kRuneSpacing = 14.0f;
 constexpr float kPuffSpacing = 9.0f;
@@ -114,6 +116,7 @@ struct EnemyArt {
     const atlas::Sprite* walk = atlas::kZombie;
     const atlas::Sprite* warn = nullptr;  // 예고 중(개체 적)
     const atlas::Sprite* rage = nullptr;  // 체력이 반 아래(보스)
+    const atlas::Sprite* attack = nullptr;  // 원거리 공격(종류 표 ranged)을 쏜 직후
 };
 
 const EnemyArt& ArtForKind(int kind) {
@@ -132,6 +135,9 @@ const EnemyArt& ArtForKind(int kind) {
                 out[i].walk = atlas::kLich;
                 out[i].warn = &atlas::kLichCast;
                 out[i].rage = atlas::kLichRage;
+            } else if (name == "Skeleton") {
+                out[i].walk = atlas::kSkeleton;
+                out[i].attack = &atlas::kSkeletonThrow;
             }
         }
         return out;
@@ -220,11 +226,21 @@ void DrawEnemies(const World& world, const SpriteSheet& art, const FieldView& ca
         const int ix = Round(e.x - cam.x);
         const int iy = Round(e.y - cam.y);
         const EnemyArt& kindArt = ArtForKind(e.kind);
+        const EnemyKindInfo& info = kEnemyKinds[static_cast<size_t>(e.kind)];
         const bool warning = e.scripted.warnTicks > 0;
-        const bool raging = kindArt.rage != nullptr && e.hp * 2 < kEnemyKinds[static_cast<size_t>(e.kind)].hp;
-        const atlas::Sprite* sprite = &kindArt.walk[(tick / kWalkFrameTicks + e.id) % 2];
+        const bool raging = kindArt.rage != nullptr && e.hp * 2 < info.hp;
+        // 쿨타임은 쏜 틱에 cooldown 으로 돌아가므로, 거기서 덜 줄었으면 막 쏜 참이다
+        const bool scriptless = e.brain != Brain::Scripted;
+        const bool threw = scriptless && kindArt.attack != nullptr && info.ranged.range > 0.0f &&
+                           e.shotCooldown > info.ranged.cooldown - kThrowPoseTicks;
+        // 멈춰 서는 거리 안의 군체 원거리 적은 걷지 않으므로 첫 프레임에 둔다
+        const bool holding = e.brain == Brain::Swarm && info.ranged.holdDistance > 0.0f &&
+                             std::hypot(p.x - e.x, p.y - e.y) <= info.ranged.holdDistance + 1.0f;
+        const atlas::Sprite* sprite = &kindArt.walk[holding ? 0 : (tick / kWalkFrameTicks + e.id) % 2];
         if (warning && kindArt.warn != nullptr) {
             sprite = kindArt.warn;
+        } else if (threw) {
+            sprite = kindArt.attack;
         } else if (raging) {
             sprite = &kindArt.rage[(tick / kWalkFrameTicks + e.id) % 2];
         }
@@ -288,6 +304,9 @@ void DrawHitbox(const Hitbox& h, const World& world, const SpriteSheet& art, con
             break;
         case HitboxLook::Shot:
             art.Draw(Frame(atlas::kShot, tick / 6 + h.id), ix, iy);
+            break;
+        case HitboxLook::Bone:
+            art.Draw(Frame(atlas::kBoneShot, tick / kSpinFrameTicks + h.id), ix, iy);
             break;
         case HitboxLook::Aura: {
             ForEachInDisc(h.radius * 0.9f, kMotesPerArea, seed + static_cast<float>(tick) * 0.01f,

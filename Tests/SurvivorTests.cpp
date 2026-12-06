@@ -1758,6 +1758,105 @@ bool RunEnemyShotTest(std::string& reason) {
     return NoRuntimeErrors(world, reason);
 }
 
+bool RunRangedSwarmTest(std::string& reason) {
+    // 종류 표 원거리 공격: 군체 적이 멈춰 서는 거리까지만 다가가고, 띄운 뒤 쿨타임이 지나면 쿨타임마다 플레이어 쪽으로
+    // 적 탄을 쏘며, 탄이 맞으면 그 피해만큼 준다. 원거리 공격이 없는 종류는 쏘지 않는다. 기대는 모두 종류 표에서 계산한다
+    int kind = -1;
+    for (size_t i = 0; i < kEnemyKinds.size(); ++i) {
+        if (kEnemyKinds[i].ranged.range > 0.0f && kEnemyKinds[i].ranged.holdDistance > 0.0f) {
+            kind = static_cast<int>(i);
+            break;
+        }
+    }
+    if (kind < 0) {
+        reason = "원거리 공격과 멈춰 서는 거리가 있는 종류가 없다";
+        return false;
+    }
+    const survivor::EnemyKindInfo& info = kEnemyKinds[static_cast<size_t>(kind)];
+    const survivor::RangedAttack& r = info.ranged;
+    if (r.holdDistance > r.range || r.holdDistance <= info.radius + kTuning.playerRadius || r.cooldown <= 0 ||
+        kEnemyKinds[kBrute].ranged.range > 0.0f) {
+        reason = "종류 표가 이 테스트의 전제(멈춰 서는 거리가 사거리 안이고 몸이 닿지 않음, 덩치는 근접)와 다르다";
+        return false;
+    }
+    constexpr float kBeyondRange = 30.0f;
+    constexpr float kBruteStart = -300.0f;
+    constexpr int kShots = 3;
+    World world;
+    if (!Load(world, std::string(kIdleScript), reason)) {
+        return false;
+    }
+    const float start = r.range + kBeyondRange;
+    const int id = world.Enemies()[static_cast<size_t>(world.SpawnEnemy(kind, start, 0.0f))].id;
+    world.SpawnEnemy(kBrute, kBruteStart, 0.0f);
+    const int full = world.PlayerState().hp;
+    const int settleTicks = static_cast<int>(std::ceil((start - r.holdDistance) / info.speed)) + 1;
+    const int total = std::max(settleTicks, r.cooldown) + r.cooldown * kShots;
+    std::vector<int> seen;
+    std::vector<int> fireTicks;
+    int firstHitTick = -1;
+    for (int t = 1; t <= total; ++t) {
+        world.Step({});
+        const Enemy* e = FindEnemy(world, id);
+        if (!e) {
+            reason = "원거리 적이 사라졌다";
+            return false;
+        }
+        const float dist = DistanceTo(*e, 0.0f, 0.0f);
+        if (dist < r.holdDistance - kTolerance) {
+            reason = "멈춰 서는 거리 안으로 다가왔다: " + std::to_string(dist);
+            return false;
+        }
+        if (t >= settleTicks && dist > r.holdDistance + kTolerance) {
+            reason = "멈춰 서는 거리까지 다가가지 않았다: " + std::to_string(dist);
+            return false;
+        }
+        if (!HitboxesOf(world, HitboxLook::Shot).empty()) {
+            reason = "원거리 공격이 없는 종류가 쐈다";
+            return false;
+        }
+        for (const Hitbox* h : HitboxesOf(world, r.shotLook)) {
+            if (std::find(seen.begin(), seen.end(), h->id) != seen.end()) {
+                continue;
+            }
+            seen.push_back(h->id);
+            fireTicks.push_back(t);
+            const float speed = std::hypot(h->vx, h->vy);
+            if (!h->hostile || std::abs(speed - r.shotSpeed) > kTolerance || h->vx >= 0.0f ||
+                std::abs(h->vy) > kTolerance || h->radius != r.shotRadius || h->damage != r.shotDamage) {
+                reason = "적 탄의 속도·방향·크기·피해가 종류 표와 다르다";
+                return false;
+            }
+            if (dist > r.range + kTolerance) {
+                reason = "사거리 밖에서 쐈다: " + std::to_string(dist);
+                return false;
+            }
+        }
+        if (firstHitTick < 0 && world.PlayerState().hp != full) {
+            firstHitTick = t;
+            if (world.PlayerState().hp != full - r.shotDamage) {
+                reason = "적 탄 피해가 종류 표와 다르다";
+                return false;
+            }
+        }
+    }
+    if (fireTicks.size() < static_cast<size_t>(kShots) || fireTicks.front() < r.cooldown) {
+        reason = "띄운 뒤 쿨타임이 지나 쏘지 않았다(쏜 수 " + std::to_string(fireTicks.size()) + ")";
+        return false;
+    }
+    for (size_t i = 1; i < fireTicks.size(); ++i) {
+        if (fireTicks[i] - fireTicks[i - 1] != r.cooldown) {
+            reason = "쏘는 간격이 쿨타임과 다르다: " + std::to_string(fireTicks[i] - fireTicks[i - 1]);
+            return false;
+        }
+    }
+    if (firstHitTick < 0 || firstHitTick <= fireTicks.front()) {
+        reason = "적 탄이 플레이어를 맞히지 않았다";
+        return false;
+    }
+    return NoRuntimeErrors(world, reason);
+}
+
 bool RunBossPhasesTest(std::string& reason) {
     // 보스: 체력이 절반보다 많으면 예고한 뒤 한 틱에 여러 탄을 사방으로 뿌리고 박쥐를 부르지 않는다.
     // 절반 아래로 깎이면 화를 내고(알림) 박쥐를 부르며 탄을 계속 쏜다
@@ -1940,6 +2039,7 @@ void RunSurvivorTests(int& passed, int& failed) {
     RunTest("Survivor/elite_chest", RunEliteChestTest, passed, failed);
     RunTest("Survivor/chest_opens", RunChestOpensTest, passed, failed);
     RunTest("Survivor/enemy_shot", RunEnemyShotTest, passed, failed);
+    RunTest("Survivor/ranged_swarm", RunRangedSwarmTest, passed, failed);
     RunTest("Survivor/boss_phases", RunBossPhasesTest, passed, failed);
     RunTest("Survivor/clear_run", RunClearRunTest, passed, failed);
     RunTest("Survivor/director_run_rules", RunDirectorRunRulesTest, passed, failed);

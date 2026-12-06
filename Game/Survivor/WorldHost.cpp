@@ -27,6 +27,7 @@ void World::RegisterHost() {
         {"Bottle", HitboxLook::Bottle},
         {"Burst", HitboxLook::Burst},
         {"Shot", HitboxLook::Shot},
+        {"Bone", HitboxLook::Bone},
     });
     host.Enum("Stat", {
         {"Might", Stat::Might},

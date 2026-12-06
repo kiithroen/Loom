@@ -282,6 +282,10 @@ void World::Step(const Input& input) {
         MoveEnemies();
     }
     {
+        LOOM_PROFILE_SCOPE("EnemyShots");
+        EnemyShots();
+    }
+    {
         LOOM_PROFILE_SCOPE("Hitboxes");
         StepHitboxes();
     }
@@ -429,6 +433,7 @@ Enemy World::MakeEnemy(int kind, float x, float y) {
     e.hp = info.hp;
     e.damage = info.damage;
     e.xp = info.xp;
+    e.shotCooldown = info.ranged.cooldown;
     return e;
 }
 
@@ -649,6 +654,8 @@ void World::MoveEnemies() {
             float gx = player_.x;
             float gy = player_.y;
             float speed = e.speed;
+            // 군체 원거리 적은 플레이어에게서 holdDistance 만큼 떨어진 자리까지만 간다
+            float hold = e.brain == Brain::Swarm ? kEnemyKinds[static_cast<size_t>(e.kind)].ranged.holdDistance : 0.0f;
             if (e.brain == Brain::Squad) {
                 const int s = SquadIndex(e.squad.id);
                 if (s >= 0 && squads_.IsLive(static_cast<size_t>(s))) {
@@ -661,8 +668,8 @@ void World::MoveEnemies() {
             const float tx = gx - e.x;
             const float ty = gy - e.y;
             const float dist = Len(tx, ty);
-            if (dist > 0.001f) {
-                const float move = std::min(speed, dist);
+            if (dist > hold && dist > 0.001f) {
+                const float move = std::min(speed, dist - hold);
                 sx = tx / dist * move;
                 sy = ty / dist * move;
             }
@@ -692,6 +699,36 @@ void World::MoveEnemies() {
     }
 }
 
+// 스크립트 없는 원거리 적(종류 표 ranged.range > 0)의 쿨타임을 줄이고, 끝났으면 플레이어가 사거리 안일 때 플레이어 쪽으로
+// 적 탄을 쏜다. 쿨타임이 끝난 적은 사거리에 들어오는 틱에 바로 쏜다. 테이블 순서로 돌아 탄 번호가 결정적이다
+void World::EnemyShots() {
+    for (size_t i = 0; i < enemies_.Size(); ++i) {
+        if (!enemies_.IsLive(i)) {
+            continue;
+        }
+        Enemy& e = enemies_[i];
+        const RangedAttack& r = kEnemyKinds[static_cast<size_t>(e.kind)].ranged;
+        if (e.brain == Brain::Scripted || r.range <= 0.0f) {
+            continue;
+        }
+        if (e.shotCooldown > 0) {
+            --e.shotCooldown;
+        }
+        if (e.shotCooldown > 0) {
+            continue;
+        }
+        const float dx = player_.x - e.x;
+        const float dy = player_.y - e.y;
+        const float dist = Len(dx, dy);
+        if (dist > r.range || dist < 0.001f) {
+            continue;
+        }
+        SpawnShot(e.x, e.y, dx / dist * r.shotSpeed, dy / dist * r.shotSpeed, r.shotRadius, r.shotDamage, r.shotTicks,
+                  -1, {}, r.shotLook);
+        e.shotCooldown = r.cooldown;
+    }
+}
+
 void World::StepShot(Hitbox& shot) {
     shot.x += shot.vx;
     shot.y += shot.vy;
@@ -707,12 +744,12 @@ void World::StepShot(Hitbox& shot) {
 }
 
 int World::SpawnShot(float x, float y, float vx, float vy, float radius, int damage, int ticks, int owner,
-                     loom::ObjectHandle ownerHandle) {
+                     loom::ObjectHandle ownerHandle, HitboxLook look) {
     Hitbox h;
     h.id = nextHitboxId_++;
     h.owner = owner;
     h.ownerHandle = ownerHandle;
-    h.look = HitboxLook::Shot;
+    h.look = look;
     h.hostile = true;
     h.x = x;
     h.y = y;

@@ -3,11 +3,11 @@
   "enums": [
     {
       "name": "EnemyKind",
-      "members": { "Bat": 0, "Zombie": 1, "Brute": 2, "Knight": 3, "Lich": 4 }
+      "members": { "Bat": 0, "Zombie": 1, "Brute": 2, "Knight": 3, "Lich": 4, "Skeleton": 5 }
     },
     {
       "name": "HitboxLook",
-      "members": { "Bolt": 0, "Blade": 1, "Aura": 2, "Flame": 3, "Slash": 4, "Bottle": 5, "Burst": 6, "Shot": 7 }
+      "members": { "Bolt": 0, "Blade": 1, "Aura": 2, "Flame": 3, "Slash": 4, "Bottle": 5, "Burst": 6, "Shot": 7, "Bone": 8 }
     },
     {
       "name": "Stat",

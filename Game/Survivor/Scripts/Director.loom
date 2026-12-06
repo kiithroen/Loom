@@ -39,6 +39,19 @@ script Director
                     wait 3s;
                 }
             }
+            // 해골 투척병 물결. 멈춰 서서 뼈를 던진다(종류 표 원거리 공격이라 스크립트가 없다)
+            track
+            {
+                wait until RunTicks >= 45s;
+                while (true)
+                {
+                    if (EnemyCount < SOFT_CAP)
+                    {
+                        SpawnRing(EnemyKind.Skeleton, 1 + RunTicks / 90s);
+                    }
+                    wait 5s;
+                }
+            }
             // 포위 무리가 주기적으로 둘러싼 뒤 덮친다(Encircle.loom). 상한을 보지 않는다
             track
             {

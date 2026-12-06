@@ -11,6 +11,7 @@
 
 #include "Framework/ObjectTable.h"
 #include "Loom/ScriptRuntime.h"
+#include "Tuning.h"
 
 namespace loom {
 class StandardRandom;
@@ -61,6 +62,7 @@ struct Enemy {
     int damage = 0;
     int xp = 0;
     int flashTicks = 0;  // 맞고 번쩍이는 남은 틱(그리기용)
+    int shotCooldown = 0;  // 종류 표 원거리 공격(ranged)까지 남은 틱. 스크립트 없는 적만 쓴다
     Brain brain = Brain::Swarm;
     SquadSlot squad;
     ScriptedMove scripted;
@@ -80,9 +82,6 @@ struct Squad {
     float speed = 0.0f;   // 구성원이 자리로 가는 속도(틱당 픽셀)
     int members = 0;      // 살아 있는 구성원 수. 띄울 때 늘리고 틱 끝에 다시 센다
 };
-
-// 히트박스 모양. 그리기만 다르고 판정은 모두 원이다. 호스트 enum HitboxLook 의 멤버다
-enum class HitboxLook { Bolt, Blade, Aura, Flame, Slash, Bottle, Burst, Shot, Count };
 
 // 히트박스가 어느 적을 언제 다시 때릴 수 있는지
 struct HitRecord {
@@ -235,7 +234,7 @@ public:
     void ClearRun();
     // (x, y) 에서 틱마다 (vx, vy) 로 가는 적 탄. 띄운 히트박스 번호를 돌려준다. owner 가 없어지면 함께 지운다(-1 이면 주인 없음)
     int SpawnShot(float x, float y, float vx, float vy, float radius, int damage, int ticks, int owner = -1,
-                  loom::ObjectHandle ownerHandle = {});
+                  loom::ObjectHandle ownerHandle = {}, HitboxLook look = HitboxLook::Shot);
 
     const Player& PlayerState() const { return player_; }
     const framework::ObjectTable<Enemy>& Enemies() const { return enemies_; }
@@ -323,6 +322,7 @@ private:
     void MovePlayer(const Input& input);
     Enemy MakeEnemy(int kind, float x, float y);
     void MoveEnemies();
+    void EnemyShots();
     void StepHitboxes();
     void PlaceAttachedHitbox(Hitbox& hitbox) const;
     bool HitEnemy(Hitbox& hitbox, Enemy& enemy);

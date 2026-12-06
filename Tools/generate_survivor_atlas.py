@@ -306,6 +306,58 @@ def knight_frames():
     return [walk0, walk1], [windup]
 
 
+def skeleton_frames():
+    # 해골 투척병. 뒤팔을 머리 뒤로 치켜들어 던질 뼈를 쥐고 걷는다. 밝은 뼈색이라 밤 바닥 위에서 잘 보인다
+    walk0 = [
+        "................",
+        ".00....0000.....",
+        "0WW0..0WWbb0....",
+        "0WWW00WWbbbb0...",
+        ".00W00Wb11b10...",
+        "...0b0bb11b10...",
+        "...0b0bbbbbb0...",
+        "....0b0b0b0b0...",
+        "....0b000000....",
+        ".....0bWbbbb0...",
+        "......01b110b0..",
+        "......0Wbbb0b0..",
+        ".......0bb00bb0.",
+        "......0b00b0.00.",
+        ".....0bb0.0bb0..",
+        "......00...00...",
+    ]
+    # 둘째 프레임은 다리를 모으며 몸 전체가 한 칸 떠오르고 앞팔이 뒤로 흔들린다
+    walk1 = replace_rows(shift(walk0, 0, -1), {
+        9: "......01b10b0...",
+        10: "......0Wbb0b0...",
+        11: ".......0bb0b0...",
+        12: ".......0b00b0...",
+        13: ".......0b0b0....",
+        14: "......0bb0bb0...",
+        15: ".......00.00....",
+    })
+    # 던진 자세. 머리·몸·다리는 walk0 과 같은 자리이고, 뼈를 놓은 팔은 앞으로 뻗고 앞팔은 뒤로 젖힌다
+    throw = [
+        "................",
+        ".......0000.....",
+        "......0WWbb0....",
+        ".....0WWbbbb0...",
+        ".....0Wb11b10...",
+        ".....0bb11b10...",
+        ".....0bbbbbb0...",
+        "......0b0b0b0...",
+        ".......00000000.",
+        ".....00Wbbbbbbb0",
+        "....0b01b11000b0",
+        "...0b00Wbbb0.00.",
+        "...00..0bb0.....",
+        "......0b00b0....",
+        ".....0bb0.0bb0..",
+        "......00...00...",
+    ]
+    return [walk0, walk1], [throw]
+
+
 def lich_base():
     return [
         "................................",
@@ -602,6 +654,32 @@ def shot_frames():
         ".p....p.",
     ]
     return [f0, f1]
+
+
+def bone_shot_frames():
+    # 해골 투척병이 던지는 뼈. 가로(0도)와 비스듬히(45도) 두 장을 그리고 90도 돌려 네 방향을 만든다.
+    # 반시계로 돌려 붙여야 축과 밝은 면이 한 방향으로 돈다
+    flat = [
+        "........",
+        ".00..00.",
+        "0WW00WW0",
+        ".0WWWW0.",
+        ".0bbbb0.",
+        "0bb00bb0",
+        ".00..00.",
+        "........",
+    ]
+    tilted = [
+        "....00..",
+        "...0WW0.",
+        "...0WWb0",
+        ".00WWbb0",
+        "0WWWb00.",
+        "0WWb0...",
+        ".0bb0...",
+        "..00....",
+    ]
+    return [flat, tilted, rot_ccw(flat), rot_ccw(tilted)]
 
 
 def aura_frames():
@@ -990,24 +1068,15 @@ def decor_frames():
         ".0kkkk10",
         "..00000.",
     ]
-    bone = [
-        "........",
-        "........",
-        "........",
-        ".b.....b",
-        "0bb000bb",
-        ".0bbbbb0",
-        "b0.000.b",
-        "........",
-    ]
+    # 바닥 뼈는 해골이 던지는 뼈 탄(kBone·kWhite)과 헷갈리지 않게 낡은 회색으로 칠한다
     bone = [
         "........",
         "........",
         "........",
         ".00...00",
-        "0bb000b0",
-        "0bbbbbb0",
-        ".00000b0",
+        "0SS000S0",
+        "0SkkkSS0",
+        ".00000k0",
         "......0.",
     ]
     tomb = [
@@ -1040,6 +1109,7 @@ def build_sprites():
     """(이름, w, h, 프레임 목록, 배열 여부, flash 여부) 목록. 순서가 AtlasLayout.h 의 순서다."""
     p_idle, p_walk = player_frames()
     k_walk, k_windup = knight_frames()
+    s_walk, s_throw = skeleton_frames()
     l_float, l_cast, l_rage = lich_frames()
     bolt_h, bolt_d, bolt_v = bolt_sprites()
     runes, motes = aura_frames()
@@ -1054,6 +1124,8 @@ def build_sprites():
         ("kBrute", 24, 24, brute_frames(), True, True),
         ("kKnight", 16, 16, k_walk, True, True),
         ("kKnightWindup", 16, 16, k_windup, False, True),
+        ("kSkeleton", 16, 16, s_walk, True, True),
+        ("kSkeletonThrow", 16, 16, s_throw, False, True),
         ("kLich", 32, 32, l_float, True, True),
         ("kLichCast", 32, 32, l_cast, False, True),
         ("kLichRage", 32, 32, l_rage, True, True),
@@ -1068,6 +1140,7 @@ def build_sprites():
         ("kBlade", 16, 16, blade_frames(), True, False),
         ("kBottle", 8, 8, bottle_frames(), True, False),
         ("kShot", 8, 8, shot_frames(), True, False),
+        ("kBoneShot", 8, 8, bone_shot_frames(), True, False),
         ("kAuraRune", 8, 8, runes, True, False),
         ("kAuraMote", 4, 4, motes, True, False),
         ("kFlame", 16, 16, flames, True, False),
