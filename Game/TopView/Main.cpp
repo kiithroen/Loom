@@ -13,6 +13,7 @@
 #include "Framework/ErrorStrip.h"
 #include "Framework/DebugTime.h"
 #include "Framework/HotReload.h"
+#include "Framework/OptionsMenu.h"
 #include "Framework/Profiler.h"
 #include "Framework/ScriptCounters.h"
 #include "Framework/Storage.h"
@@ -73,6 +74,8 @@ int main(int argc, char** argv) {
     std::string loadError;
     int playerWalkTicks = 0;
     bool paused = false;
+    // 일시정지 화면의 설정 줄. 일시정지할 때마다 지원 옵션으로 다시 열고 커서를 맨 위에 둔다
+    framework::OptionsMenu optionsMenu;
     framework::DebugTimeControl debugTime;
 #ifdef LOOM_ENABLE_DEBUG_UI
     game::DebugUi debugUi;
@@ -147,6 +150,9 @@ int main(int argc, char** argv) {
     };
     hooks.onSuspend = [&]() {
         if (world.State() == game::RunState::Playing) {
+            if (!paused) {
+                optionsMenu.Open(framework::SupportedOptions());
+            }
             paused = true;
             audio.SetPaused(true);
         }
@@ -191,9 +197,17 @@ int main(int argc, char** argv) {
             paused = false;
         } else if (input.IsPressed(framework::Button::Pause)) {
             paused = !paused;
+            if (paused) {
+                optionsMenu.Open(framework::SupportedOptions(), input.moveX, input.moveY);
+            }
         }
         audio.SetPaused(paused);
         if (paused) {
+            // 일시정지 화면에서 공통 옵션을 바꾼다. 바로 적용하고 저장한다
+            framework::GameOptions options = framework::CurrentOptions();
+            if (optionsMenu.Step(input.moveX, input.moveY, input.IsPressed(framework::Button::Action), options)) {
+                framework::SetOptions(options);
+            }
             playerWalkTicks = 0;
             audio.Update();
             return;
@@ -259,7 +273,7 @@ int main(int argc, char** argv) {
     hooks.onRender = [&](int width, int height) {
         game::RenderWorld(atlas, world, width, height,
                           {playerWalkTicks, paused, framework::CurrentOptions().muted, debugHud, loadError, trace.Lines(),
-                           framework::IsTouchOverlayActive()});
+                           framework::IsTouchOverlayActive(), &optionsMenu, framework::CurrentOptions()});
     };
 
 #ifdef LOOM_ENABLE_DEBUG_UI

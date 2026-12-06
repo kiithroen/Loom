@@ -4,7 +4,7 @@
 // framework::Profiler 의 구역 트리·호출 수·자기 시간·기다리는 구역·카운터·켜고 끄기 규칙(시간 값 자체는 보지 않는다)과
 // framework::AppendSilhouette 의 실루엣 사본 규칙, framework::FitToWidth 의 글줄 줄이기 규칙, framework::HotReload 의 다시 읽기 판단,
 // framework::GraphicsBaselineFailure 의 그래픽 기준 판정,
-// framework::OptionsText 의 키=값 줄 규칙과 공통 옵션(GameOptions) 읽기·쓰기·마스터 볼륨 곡선,
+// framework::OptionsText 의 키=값 줄 규칙과 공통 옵션(GameOptions) 읽기·쓰기·마스터 볼륨 곡선, framework::OptionsMenu 의 줄·커서·값 바꾸기 규칙,
 // 월드 좌표 규약 도우미(Framework/WorldSpace.h)의 반올림·칸 번호·틱 변환을 확인한다
 
 #include <algorithm>
@@ -23,6 +23,7 @@
 #include "Framework/HotReload.h"
 #include "Framework/ObjectTable.h"
 #include "Framework/Options.h"
+#include "Framework/OptionsMenu.h"
 #include "Framework/ScriptSlot.h"
 #include "Framework/Profiler.h"
 #include "Framework/Silhouette.h"
@@ -1127,6 +1128,115 @@ bool RunGameOptionsTest(std::string& reason) {
     return true;
 }
 
+// 설정 화면: 지원하는 옵션만 줄이 되고, 방향은 문턱을 넘는 순간에만 한 칸 움직이며, 음량은 범위 안에서 한 단계씩,
+// 켜고 끄는 줄은 좌우·확정으로 뒤집는다
+bool RunOptionsMenuTest(std::string& reason) {
+    using framework::OptionRow;
+    if (framework::OptionRows({}) != std::vector<OptionRow>{OptionRow::Volume, OptionRow::Sound}) {
+        reason = "지원 옵션이 없으면 음량·소리 줄만 있어야 한다";
+        return false;
+    }
+    const framework::OptionsSupport all{true, true, true};
+    const std::vector<OptionRow> allRows = {OptionRow::Volume, OptionRow::Sound, OptionRow::Fullscreen, OptionRow::Bloom,
+                                            OptionRow::Crt};
+    if (framework::OptionRows(all) != allRows) {
+        reason = "모두 지원하면 음량·소리·전체 화면·블룸·CRT 순서여야 한다";
+        return false;
+    }
+
+    framework::OptionsMenu menu;
+    framework::GameOptions options;
+    // 연 순간 누르고 있던 아래 방향은 뗄 때까지 커서를 옮기지 않는다
+    menu.Open(all, 0.0f, 1.0f);
+    menu.Step(0.0f, 1.0f, false, options);
+    if (menu.cursor != 0) {
+        reason = "연 순간 누르고 있던 방향으로 커서가 움직였다";
+        return false;
+    }
+    menu.Step(0.0f, 0.0f, false, options);
+    menu.Step(0.0f, 1.0f, false, options);
+    menu.Step(0.0f, 1.0f, false, options);
+    if (menu.Current() != OptionRow::Sound) {
+        reason = "아래를 누르고 있는 동안 한 칸만 움직여야 한다";
+        return false;
+    }
+    // 위로 두 번 누르면 맨 위를 지나 맨 아래로 돈다
+    menu.Step(0.0f, 0.0f, false, options);
+    menu.Step(0.0f, -1.0f, false, options);
+    menu.Step(0.0f, 0.0f, false, options);
+    menu.Step(0.0f, -1.0f, false, options);
+    if (menu.Current() != OptionRow::Crt) {
+        reason = "맨 위에서 위로 가면 맨 아래 줄로 돌아야 한다";
+        return false;
+    }
+    // 문턱을 넘지 않는 기울임은 무시한다
+    menu.Step(0.0f, 0.0f, false, options);
+    menu.Step(0.0f, framework::OptionsMenu::kMenuAxisThreshold, false, options);
+    if (menu.Current() != OptionRow::Crt) {
+        reason = "문턱 이하 기울임으로 커서가 움직였다";
+        return false;
+    }
+
+    // 음량: 오른쪽은 kVolumeSteps 에서 멈추고 바뀌지 않으면 거짓, 왼쪽은 0 에서 멈춘다
+    menu.Open(all);
+    options = {};
+    if (menu.Step(1.0f, 0.0f, false, options) || options.volume != framework::kVolumeSteps) {
+        reason = "최대 음량에서 오른쪽은 아무것도 바꾸지 않아야 한다";
+        return false;
+    }
+    for (int i = 0; i < framework::kVolumeSteps + 2; ++i) {
+        menu.Step(0.0f, 0.0f, false, options);
+        menu.Step(-1.0f, 0.0f, false, options);
+    }
+    if (options.volume != 0) {
+        reason = "왼쪽을 거듭 누르면 음량이 0 에서 멈춰야 한다: " + std::to_string(options.volume);
+        return false;
+    }
+    menu.Step(0.0f, 0.0f, false, options);
+    if (!menu.Step(1.0f, 0.0f, false, options) || options.volume != 1) {
+        reason = "오른쪽 한 번에 음량이 한 단계 올라야 한다";
+        return false;
+    }
+    if (menu.Step(1.0f, 0.0f, false, options) || menu.Step(0.0f, 0.0f, true, options) || options.volume != 1) {
+        reason = "음량 줄은 누르고 있는 오른쪽과 확정으로 바뀌지 않아야 한다";
+        return false;
+    }
+
+    // 켜고 끄는 줄: 소리는 muted 의 반대이고, 왼쪽·오른쪽·확정 모두 뒤집는다
+    menu.Step(0.0f, 0.0f, false, options);
+    menu.Step(0.0f, 1.0f, false, options);
+    menu.Step(0.0f, 0.0f, false, options);
+    if (menu.Current() != OptionRow::Sound || !framework::OptionRowOn(OptionRow::Sound, options)) {
+        reason = "기본값에서 소리 줄은 켜짐이어야 한다";
+        return false;
+    }
+    if (!menu.Step(0.0f, 0.0f, true, options) || !options.muted) {
+        reason = "확정으로 소리를 꺼야 한다";
+        return false;
+    }
+    if (!menu.Step(-1.0f, 0.0f, false, options) || options.muted) {
+        reason = "왼쪽으로 소리를 다시 켜야 한다";
+        return false;
+    }
+    if (menu.Step(-1.0f, 0.0f, false, options) || options.muted) {
+        reason = "누르고 있는 왼쪽으로 다시 뒤집혔다";
+        return false;
+    }
+    // 위아래와 좌우가 같은 틱에 들어오면 커서만 옮긴다
+    menu.Step(0.0f, 0.0f, false, options);
+    const framework::GameOptions before = options;
+    if (menu.Step(1.0f, 1.0f, false, options) || options != before || menu.Current() != OptionRow::Fullscreen) {
+        reason = "대각 입력은 커서만 옮기고 값을 바꾸지 않아야 한다";
+        return false;
+    }
+    menu.Step(0.0f, 0.0f, false, options);
+    if (!menu.Step(0.0f, 0.0f, true, options) || !options.fullscreen) {
+        reason = "확정으로 전체 화면을 켜야 한다";
+        return false;
+    }
+    return true;
+}
+
 }  // namespace
 
 void RunFrameworkTests(int& passed, int& failed) {
@@ -1151,4 +1261,5 @@ void RunFrameworkTests(int& passed, int& failed) {
     RunTest("Framework/world_space", RunWorldSpaceTest, passed, failed);
     RunTest("Framework/options_text", RunOptionsTextTest, passed, failed);
     RunTest("Framework/game_options", RunGameOptionsTest, passed, failed);
+    RunTest("Framework/options_menu", RunOptionsMenuTest, passed, failed);
 }

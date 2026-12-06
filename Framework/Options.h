@@ -120,6 +120,13 @@ struct GameOptions {
     bool operator==(const GameOptions&) const = default;
 };
 
+// 이 플랫폼과 게임에서 뜻이 있는 공통 옵션(SupportedOptions, Framework/App.h). 설정 화면이 보일 줄을 고를 때 쓴다
+struct OptionsSupport {
+    bool fullscreen = false;  // 데스크톱
+    bool bloom = false;       // 블룸을 켠 HDR 게임(AppConfig::hdr·postFx.bloom)
+    bool crt = false;         // CRT 를 켠 LDR 게임(AppConfig::crt.enabled)
+};
+
 // 공통 옵션의 저장 파일 이름(Framework/Storage.h). 키는 GameOptions 필드 이름과 같다
 inline constexpr const char* kOptionsFile = "settings.txt";
 

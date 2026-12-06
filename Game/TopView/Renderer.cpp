@@ -209,6 +209,69 @@ void DrawDialogue(const game::SpriteAtlas& atlas, const game::DialogueState& dia
     }
 }
 
+const char* OptionRowLabel(framework::OptionRow row) {
+    switch (row) {
+        case framework::OptionRow::Volume: return "VOLUME";
+        case framework::OptionRow::Sound: return "SOUND";
+        case framework::OptionRow::Fullscreen: return "FULLSCREEN";
+        case framework::OptionRow::Bloom: return "BLOOM";
+        case framework::OptionRow::Crt: return "CRT";
+    }
+    return "";
+}
+
+// 화면 가운데 일시정지 상자: 제목, 설정 줄(커서 줄은 금색, 음량은 칸 막대, 나머지는 ON/OFF), 조작 안내
+void DrawPauseMenu(const RenderState& state, int width, int height) {
+    constexpr int kFont = 10;
+    constexpr int kRowH = 12;
+    constexpr int kCell = 4;  // 음량 막대 한 칸 너비. 칸 사이는 1 픽셀 띄운다
+    const char* title = "PAUSED";
+    const char* choose = state.touchControls ? "D-PAD: SELECT / CHANGE" : "UP/DOWN: SELECT  LEFT/RIGHT: CHANGE";
+    const char* resume = state.touchControls ? "II: RESUME" : "ESC/P: RESUME";
+    const std::vector<framework::OptionRow> noRows;
+    const std::vector<framework::OptionRow>& rows = state.optionsMenu ? state.optionsMenu->rows : noRows;
+    const int rowCount = static_cast<int>(rows.size());
+
+    const int boxW = std::max(150, (rows.empty() ? MeasureText(resume, kFont) : MeasureText(choose, kFont)) + 16);
+    const int boxH = 21 + rowCount * kRowH + (rows.empty() ? 14 : 30);
+    const int boxX = (width - boxW) / 2;
+    const int boxY = (height - boxH) / 2;
+    DrawRectangle(boxX, boxY, boxW, boxH, Color{12, 12, 18, 225});
+    DrawRectangleLines(boxX, boxY, boxW, boxH, game::palette::kSlateHi);
+    DrawText(title, boxX + (boxW - MeasureText(title, kFont)) / 2, boxY + 7, kFont, game::palette::kWhite);
+
+    for (int i = 0; i < rowCount; ++i) {
+        const framework::OptionRow row = rows[static_cast<size_t>(i)];
+        const bool selected = i == state.optionsMenu->cursor;
+        const Color labelCol = selected ? game::palette::kGold : game::palette::kSlateHi;
+        const int ty = boxY + 23 + i * kRowH;
+        if (selected) {
+            DrawText(">", boxX + 8, ty, kFont, game::palette::kGold);
+        }
+        DrawText(OptionRowLabel(row), boxX + 18, ty, kFont, labelCol);
+        const int rightX = boxX + boxW - 12;
+        if (row == framework::OptionRow::Volume) {
+            // 음소거 중에도 음량은 그대로 보이되 어둡게 그린다
+            const Color on = state.options.muted ? game::palette::kSlateLight : labelCol;
+            const int barW = framework::kVolumeSteps * (kCell + 1) - 1;
+            for (int s = 0; s < framework::kVolumeSteps; ++s) {
+                const int cx = rightX - barW + s * (kCell + 1);
+                DrawRectangle(cx, ty + 1, kCell, 7, s < state.options.volume ? on : game::palette::kSlateDark);
+            }
+        } else {
+            const char* value = framework::OptionRowOn(row, state.options) ? "ON" : "OFF";
+            DrawText(value, rightX - MeasureText(value, kFont), ty, kFont, selected ? game::palette::kWhite : labelCol);
+        }
+    }
+
+    const int hintY = boxY + 23 + rowCount * kRowH + (rows.empty() ? -2 : 4);
+    if (!rows.empty()) {
+        DrawText(choose, boxX + (boxW - MeasureText(choose, kFont)) / 2, hintY, kFont, game::palette::kSlateLight);
+    }
+    const int resumeY = rows.empty() ? hintY : hintY + kRowH;
+    DrawText(resume, boxX + (boxW - MeasureText(resume, kFont)) / 2, resumeY, kFont, game::palette::kSlateLight);
+}
+
 void DrawNpcSprite(const game::SpriteAtlas& atlas, const game::Npc& npc, const game::Player& player, int64_t tick,
                    int originX, int originY) {
     const int px = originX + framework::SnapToPixel(npc.x);
@@ -1528,16 +1591,7 @@ void RenderWorld(const SpriteAtlas& atlas, const World& world, int width, int he
         }
 
         if (state.paused) {
-            const char* title = "PAUSED";
-            const char* sub = state.touchControls ? "II: RESUME" : "ESC/P: RESUME";
-            const int boxW = 120;
-            const int boxH = 36;
-            const int boxX = (width - boxW) / 2;
-            const int boxY = (height - boxH) / 2;
-            DrawRectangle(boxX, boxY, boxW, boxH, Color{12, 12, 18, 225});
-            DrawRectangleLines(boxX, boxY, boxW, boxH, LIGHTGRAY);
-            DrawText(title, boxX + (boxW - MeasureText(title, 10)) / 2, boxY + 7, 10, WHITE);
-            DrawText(sub, boxX + (boxW - MeasureText(sub, 10)) / 2, boxY + 21, 10, LIGHTGRAY);
+            DrawPauseMenu(state, width, height);
         }
 
         // 오류·로그 오버레이 (있을 때만 표시)

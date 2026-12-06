@@ -72,6 +72,18 @@ public:
         AddFrame(std::move(label));
     }
 
+    // 일시정지 화면(설정 줄)을 얹어 찍는다
+    void CapturePaused(std::string label, const framework::OptionsMenu& menu, const framework::GameOptions& options,
+                       bool touch) {
+        static const std::string kNoError;
+        static const std::vector<std::string> kNoLogs;
+        canvas_.Begin();
+        game::RenderWorld(atlas_, world_, game::kVirtualWidth, game::kVirtualHeight,
+                          {0, true, options.muted, false, kNoError, kNoLogs, touch, &menu, options});
+        canvas_.End();
+        AddFrame(std::move(label));
+    }
+
     bool Export(const char* path) { return sheet_.Export(path); }
 
     game::World& World() { return world_; }
@@ -719,6 +731,29 @@ void SceneStress(Recorder& r) {
     std::printf("stress: %d enemies spawned\n%s", spawned, prof.FormatReport().c_str());
 }
 
+// 일시정지 설정 화면: 데스크톱 줄(음량·소리·전체 화면·CRT), 음량을 내리고 소리를 끄고 CRT 줄로 내려간 모습, 터치 안내
+void ScenePause(Recorder& r) {
+    FaceEastAtCenter(r);
+    framework::OptionsSupport support;
+    support.fullscreen = true;
+    support.crt = true;
+    framework::OptionsMenu menu;
+    framework::GameOptions options;
+    menu.Open(support);
+    r.CapturePaused("paused: settings", menu, options, false);
+    for (int i = 0; i < 3; ++i) {
+        menu.Step(-1.0f, 0.0f, false, options);
+        menu.Step(0.0f, 0.0f, false, options);
+    }
+    menu.Step(0.0f, 1.0f, false, options);
+    menu.Step(0.0f, 0.0f, true, options);
+    menu.Step(0.0f, 1.0f, false, options);
+    menu.Step(0.0f, 0.0f, false, options);
+    menu.Step(0.0f, 1.0f, false, options);
+    r.CapturePaused("volume down, sound off, on CRT", menu, options, false);
+    r.CapturePaused("touch hints", menu, options, true);
+}
+
 struct Scene {
     const char* name;
     void (*run)(Recorder&);
@@ -741,6 +776,7 @@ const Scene kScenes[] = {
     {"weapons", SceneWeapons},
     {"fx", SceneFx},
     {"stress", SceneStress},
+    {"pause", ScenePause},
 };
 
 }  // namespace

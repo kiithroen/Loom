@@ -6,6 +6,7 @@
 
 #include "Art.h"
 #include "Framework/Crt.h"
+#include "Framework/OptionsMenu.h"
 #include "World.h"
 
 namespace game {
@@ -23,6 +24,9 @@ struct RenderState {
     const std::vector<std::string>& traceLogs;
     // 화면 터치 버튼을 쓰는 중이면 안내 문구를 키보드 키 대신 터치 버튼 이름으로 쓴다
     bool touchControls = false;
+    // 일시정지 화면의 설정 줄과 그 값. 없으면 일시정지 화면에 설정 줄을 그리지 않는다
+    const framework::OptionsMenu* optionsMenu = nullptr;
+    framework::GameOptions options{};
 };
 
 // 20x10 타일 뷰포트가 focus(월드 픽셀)를 가운데에 두도록 카메라(캔버스 왼쪽 위에 오는 월드 정수 픽셀)를 구하고
