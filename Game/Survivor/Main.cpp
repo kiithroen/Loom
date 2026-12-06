@@ -9,13 +9,11 @@
 #include <vector>
 
 #include "Framework/App.h"
+#include "Framework/AssetDir.h"
 #include "Framework/ErrorStrip.h"
 #include "Framework/HotReload.h"
 #include "Framework/Profiler.h"
 #include "Framework/ScriptCounters.h"
-#if !defined(__ANDROID__) && !defined(__EMSCRIPTEN__)
-#include "Framework/AssetDir.h"
-#endif
 #include "Loom/RuntimeTools.h"
 #include "Art.h"
 #include "Bench.h"
@@ -58,47 +56,21 @@ int main(int argc, char** argv) {
     survivor::SpriteSheet art;
     float prevMoveY = 0.0f;
     framework::HotReload hotReload;
-#if !defined(__ANDROID__) && !defined(__EMSCRIPTEN__)
-    const std::filesystem::path assetDir = framework::DesktopAssetDir(LOOM_SURVIVOR_DIR);
+    const std::filesystem::path assetRoot = framework::GameAssetRoot(LOOM_SURVIVOR_DIR);
     bool loaded = false;
-#endif
 
     auto loadAssets = [&](bool initial) {
         std::string error;
-#if defined(__ANDROID__)
-        // SourceUnit 은 원문을 빌려 쓰므로 scriptFiles 가 LoadUnits 가 끝날 때까지 살아 있어야 한다
-        std::vector<framework::AssetFile> scriptFiles;
-        if (framework::LoadManifestAssets("Scripts", scriptFiles, error)) {
-            std::vector<loom::SourceUnit> units;
-            units.reserve(scriptFiles.size());
-            for (const framework::AssetFile& file : scriptFiles) {
-                units.push_back({file.name, file.text});
-            }
-            world.SetSeed(NewSeed());
-            world.LoadUnits(units, error);
-        }
-        (void)initial;
-#elif defined(__EMSCRIPTEN__)
-        // --preload-file 이 Scripts 를 가상 파일 시스템 루트에 둔다
-        world.SetSeed(NewSeed());
-        world.LoadScripts("/Scripts", error);
-        (void)initial;
-#else
         if (initial || !loaded) {
             world.SetSeed(NewSeed());
-            loaded = world.LoadScripts(assetDir / "Scripts", error);
-            hotReload.Watch({assetDir / "Scripts", assetDir / "Assets"});
+            loaded = world.LoadScripts(assetRoot / "Scripts", error, framework::ReadAssetFolder);
+            hotReload.Watch({assetRoot / "Scripts", assetRoot / "Assets"});
         } else {
-            world.ReloadScripts(assetDir / "Scripts", error);
+            world.ReloadScripts(assetRoot / "Scripts", error, framework::ReadAssetFolder);
         }
-#endif
         // 아틀라스도 함께 다시 읽는다. 실패하면 돌던 텍스처를 그대로 두고 스크립트 오류를 먼저 보인다
         std::string artError;
-#if !defined(__ANDROID__) && !defined(__EMSCRIPTEN__)
-        art.Load(assetDir, artError);
-#else
-        art.Load({}, artError);
-#endif
+        art.Load(assetRoot, artError);
         if (error.empty()) {
             error = artError;
         }

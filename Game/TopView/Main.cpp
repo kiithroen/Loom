@@ -10,6 +10,7 @@
 #include "Audio.h"
 #include "DebugUi.h"
 #include "Framework/App.h"
+#include "Framework/AssetDir.h"
 #include "Framework/ErrorStrip.h"
 #include "Framework/DebugTime.h"
 #include "Framework/HotReload.h"
@@ -19,9 +20,6 @@
 #include "Loom/RuntimeTools.h"
 #include "Renderer.h"
 #include "World.h"
-#if !defined(__ANDROID__) && !defined(__EMSCRIPTEN__)
-#include "AssetDir.h"
-#endif
 
 namespace {
 
@@ -117,6 +115,7 @@ int main(int argc, char** argv) {
 #endif
     bool debugHud = false;
     framework::HotReload hotReload;
+    const std::filesystem::path assetRoot = framework::GameAssetRoot(LOOM_TOPVIEW_DIR);
 
     // 추적 로그는 디버그 HUD 를 켰을 때만 모은다
     auto updateTraceHooks = [&]() { world.SetTraceHooks(debugHud ? trace.Hooks() : loom::TraceHooks{}); };
@@ -135,54 +134,17 @@ int main(int argc, char** argv) {
         std::string scriptErr;
         std::string roomErr;
         std::string dataErr;
-#if defined(__ANDROID__)
-        std::vector<framework::AssetFile> files;
-        if (framework::LoadManifestAssets("Rooms", files, roomErr)) {
-            std::vector<game::RoomTemplateUnit> units;
-            units.reserve(files.size());
-            for (const framework::AssetFile& file : files) {
-                units.push_back({file.name, file.text});
-            }
-            world.LoadRoomUnits(units, roomErr);
-        }
-        if (framework::LoadManifestAssets("Data", files, dataErr)) {
-            std::vector<game::GameDataUnit> units;
-            units.reserve(files.size());
-            for (const framework::AssetFile& file : files) {
-                units.push_back({file.name, file.text});
-            }
-            world.LoadDataUnits(units, dataErr);
-        }
-        // SourceUnit 은 원문을 빌려 쓰므로 scriptFiles 가 LoadUnits 가 끝날 때까지 살아 있어야 한다
-        std::vector<framework::AssetFile> scriptFiles;
-        if (framework::LoadManifestAssets("Scripts", scriptFiles, scriptErr)) {
-            std::vector<loom::SourceUnit> units;
-            units.reserve(scriptFiles.size());
-            for (const framework::AssetFile& file : scriptFiles) {
-                units.push_back({file.name, file.text});
-            }
-            world.LoadUnits(units, scriptErr);
-        }
-        (void)initial;
-#elif defined(__EMSCRIPTEN__)
-        world.LoadRooms("/Rooms", roomErr);
-        world.LoadData("/Data", dataErr);
-        world.LoadScripts("/Scripts", scriptErr);
-        (void)initial;
-#else
-        const std::filesystem::path gameDir = game::DesktopGameDir();
-        const std::filesystem::path scriptsDir = gameDir / "Scripts";
-        const std::filesystem::path roomsDir = gameDir / "Rooms";
-        const std::filesystem::path dataDir = gameDir / "Data";
-        world.LoadRooms(roomsDir, roomErr);
-        world.LoadData(dataDir, dataErr);
+        const std::filesystem::path scriptsDir = assetRoot / "Scripts";
+        const std::filesystem::path roomsDir = assetRoot / "Rooms";
+        const std::filesystem::path dataDir = assetRoot / "Data";
+        world.LoadRooms(roomsDir, roomErr, framework::ReadAssetFolder);
+        world.LoadData(dataDir, dataErr, framework::ReadAssetFolder);
         if (initial) {
-            world.LoadScripts(scriptsDir, scriptErr);
-            hotReload.Watch({scriptsDir, roomsDir, dataDir, gameDir / "Assets"});
+            world.LoadScripts(scriptsDir, scriptErr, framework::ReadAssetFolder);
+            hotReload.Watch({scriptsDir, roomsDir, dataDir, assetRoot / "Assets"});
         } else {
-            world.ReloadScripts(scriptsDir, scriptErr);
+            world.ReloadScripts(scriptsDir, scriptErr, framework::ReadAssetFolder);
         }
-#endif
         if (!roomErr.empty()) {
             loadError = roomErr;
         } else if (!dataErr.empty()) {
@@ -200,7 +162,7 @@ int main(int argc, char** argv) {
         audio.SetMuted(LoadSettings().muted);
         loadGameAssets(true);
         std::string atlasErr;
-        if (!atlas.Load(atlasErr) && loadError.empty()) {
+        if (!atlas.Load(assetRoot, atlasErr) && loadError.empty()) {
             loadError = atlasErr;
         }
         world.SetMetaProgress(LoadMetaProgress());
@@ -242,7 +204,7 @@ int main(int argc, char** argv) {
         if (hotReload.Update(input)) {
             loadGameAssets(false);
             std::string atlasErr;
-            if (!atlas.Load(atlasErr) && loadError.empty()) {
+            if (!atlas.Load(assetRoot, atlasErr) && loadError.empty()) {
                 loadError = atlasErr;
             }
             if (loadError.empty()) {

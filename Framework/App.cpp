@@ -643,15 +643,19 @@ std::optional<std::vector<uint8_t>> LoadAssetBytes(const char* path) {
     return std::vector<uint8_t>(data.get(), data.get() + size);
 }
 
-bool LoadManifestAssets(const char* dirName, std::vector<AssetFile>& files, std::string& error) {
-    const std::string manifestPath = std::string(dirName) + "/manifest.txt";
+bool ReadAssetFolder(const std::filesystem::path& dir, std::string_view ext, std::string_view noun,
+                     std::vector<loom::FolderFile>& files, std::string& error) {
+#if defined(__ANDROID__)
+    (void)ext;
+    const std::string dirName = dir.generic_string();
+    const std::string manifestPath = dirName + "/manifest.txt";
     auto manifest = LoadAssetBytes(manifestPath.c_str());
     if (!manifest) {
-        error = manifestPath + " 를 열 수 없다";
+        error = std::string(noun) + " 목록 파일을 열 수 없다: " + manifestPath;
         return false;
     }
     const std::string text(manifest->begin(), manifest->end());
-    std::vector<AssetFile> next;
+    std::vector<loom::FolderFile> next;
     size_t pos = 0;
     while (pos < text.size()) {
         size_t end = text.find('\n', pos);
@@ -666,16 +670,23 @@ bool LoadManifestAssets(const char* dirName, std::vector<AssetFile>& files, std:
         if (name.empty()) {
             continue;
         }
-        const std::string assetPath = std::string(dirName) + "/" + name;
+        const std::string assetPath = dirName + "/" + name;
         auto bytes = LoadAssetBytes(assetPath.c_str());
         if (!bytes) {
-            error = "에셋을 열 수 없다: " + assetPath;
+            error = std::string(noun) + " 파일을 열 수 없다: " + assetPath;
             return false;
         }
         next.push_back({std::move(name), std::string(bytes->begin(), bytes->end())});
     }
+    if (next.empty()) {
+        error = std::string(noun) + " 파일이 없다: " + dirName;
+        return false;
+    }
     files = std::move(next);
     return true;
+#else
+    return loom::ReadFolderFiles(dir, ext, noun, files, error);
+#endif
 }
 
 int RunApp(const AppConfig& config, AppHooks hooks) {

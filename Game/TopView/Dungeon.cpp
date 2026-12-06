@@ -486,9 +486,9 @@ RoomTemplateSet RoomTemplateSet::CreateDefault() {
     return set;
 }
 
-bool RoomTemplateSet::LoadDirectory(const std::filesystem::path& dir, std::string& error) {
+bool RoomTemplateSet::LoadDirectory(const std::filesystem::path& dir, std::string& error, loom::FolderReader read) {
     std::vector<loom::FolderFile> files;
-    if (!loom::ReadFolderFiles(dir, ".txt", "방 템플릿", files, error)) {
+    if (!read(dir, ".txt", "방 템플릿", files, error)) {
         return false;
     }
     // 유닛은 files 의 이름·원문을 빌려 쓴다

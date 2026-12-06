@@ -10,6 +10,7 @@
 #include <vector>
 
 #include "Framework/WorldSpace.h"
+#include "Loom/RuntimeTools.h"
 
 namespace game {
 
@@ -70,7 +71,9 @@ class RoomTemplateSet {
 public:
     static RoomTemplateSet CreateDefault();
 
-    bool LoadDirectory(const std::filesystem::path& dir, std::string& error);
+    // dir 의 *.txt 를 read 로 파일 이름 순서대로 읽어 LoadUnits 한다
+    bool LoadDirectory(const std::filesystem::path& dir, std::string& error,
+                       loom::FolderReader read = loom::ReadFolderFiles);
     bool LoadUnits(std::span<const RoomTemplateUnit> units, std::string& error);
 
     const std::vector<RoomTemplate>& Templates(RoomType type) const;

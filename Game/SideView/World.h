@@ -9,6 +9,7 @@
 
 #include "Framework/ObjectTable.h"
 #include "Framework/WorldSpace.h"
+#include "Loom/RuntimeTools.h"
 #include "Loom/ScriptRuntime.h"
 #include "Room.h"
 
@@ -144,18 +145,18 @@ public:
     World(const World&) = delete;
     World& operator=(const World&) = delete;
 
-    // 스크립트를 컴파일해 바꾸고 방을 처음 상태로 되돌린다. 실패하면 돌던 모듈·상태를 그대로 둔다
-    bool LoadScripts(const std::filesystem::path& dir, std::string& error);
+    // dir 의 스크립트를 read 로 읽어 컴파일해 바꾸고 방을 처음 상태로 되돌린다. 실패하면 돌던 모듈·상태를 그대로 둔다
+    bool LoadScripts(const std::filesystem::path& dir, std::string& error, loom::FolderReader read = loom::ReadFolderFiles);
     bool LoadSource(std::string_view source, std::string& error);
-    // 디렉터리를 순회할 수 없는 플랫폼(안드로이드 APK 에셋)용. units 순서대로 합쳐 LoadScripts 와 같이 바꾼다
-    bool LoadUnits(std::span<const loom::SourceUnit> units, std::string& error);
     // 핫 리로드. 플레이어 몸통은 두고 스크립트 인스턴스를 새 모듈로 다시 띄운다. 잡몹은 스폰 지점에서 새로 띄운다
-    bool ReloadScripts(const std::filesystem::path& dir, std::string& error);
+    bool ReloadScripts(const std::filesystem::path& dir, std::string& error,
+                       loom::FolderReader read = loom::ReadFolderFiles);
     // 방 묶음을 바꾸고 시작 방에서 처음 상태로 되돌린다. 읽기·연결 검사(LinkRooms)에 실패하면 돌던 묶음을 그대로 두고,
     // 지금 묶음과 같으면 아무것도 하지 않는다(핫 리로드가 방을 다시 읽어도 진행을 두게)
     bool LoadRooms(const std::vector<RoomSource>& sources, std::string& error);
-    // dir 의 *.txt 를 파일 이름 순서로 읽어 LoadRooms 한다
-    bool LoadRoomDirectory(const std::filesystem::path& dir, std::string& error);
+    // dir 의 *.txt 를 read 로 파일 이름 순서대로 읽어 LoadRooms 한다
+    bool LoadRoomDirectory(const std::filesystem::path& dir, std::string& error,
+                           loom::FolderReader read = loom::ReadFolderFiles);
     // 방 하나짜리 묶음
     bool LoadRoomText(std::string_view name, std::string_view text, std::string& error);
 

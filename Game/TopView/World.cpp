@@ -23,9 +23,9 @@ World::World() : roomTemplates_(RoomTemplateSet::CreateDefault()) {
     NewRun(1);
 }
 
-bool World::LoadRooms(const std::filesystem::path& dir, std::string& error) {
+bool World::LoadRooms(const std::filesystem::path& dir, std::string& error, loom::FolderReader read) {
     RoomTemplateSet next;
-    if (!next.LoadDirectory(dir, error)) {
+    if (!next.LoadDirectory(dir, error, read)) {
         return false;
     }
     roomTemplates_ = std::move(next);
@@ -60,9 +60,9 @@ bool World::HasScript(std::string_view name) const {
     return mod && mod->FindScript(name) >= 0;
 }
 
-bool World::LoadData(const std::filesystem::path& dir, std::string& error) {
+bool World::LoadData(const std::filesystem::path& dir, std::string& error, loom::FolderReader read) {
     GameData next = GameData::BuiltinDefaults();
-    if (!next.LoadDirectory(dir, error)) {
+    if (!next.LoadDirectory(dir, error, read)) {
         return false;
     }
     data_ = std::move(next);
@@ -115,8 +115,8 @@ bool World::SetGameModeField(std::string_view name, loom::Value value) {
 
 // 핫 리로드. 새 모듈 로드가 실패하면 돌던 상태를 그대로 두고, 성공하면 던전·플레이어 상태는 유지한 채
 // 스크립트 인스턴스(적·유물·플레이어·게임 모드)만 새 모듈로 다시 만든다
-bool World::ReloadScripts(const std::filesystem::path& dir, std::string& error) {
-    if (!runtime_.LoadDirectory(dir, error, framework::kTickRate)) {
+bool World::ReloadScripts(const std::filesystem::path& dir, std::string& error, loom::FolderReader read) {
+    if (!runtime_.LoadDirectory(dir, error, framework::kTickRate, read)) {
         return false;
     }
     // 새 스케줄러는 인스턴스 번호를 처음부터 다시 매긴다. 옛 번호로 Despawn 하면 새로 띄운 인스턴스를 지우므로
@@ -154,16 +154,8 @@ bool World::LoadScript(const std::filesystem::path& path, std::string& error) {
     return LoadSource(ss.str(), error);
 }
 
-bool World::LoadScripts(const std::filesystem::path& dir, std::string& error) {
-    if (!runtime_.LoadDirectory(dir, error, framework::kTickRate)) {
-        return false;
-    }
-    Reset();
-    return true;
-}
-
-bool World::LoadUnits(std::span<const loom::SourceUnit> units, std::string& error) {
-    if (!runtime_.LoadUnits(units, error, framework::kTickRate)) {
+bool World::LoadScripts(const std::filesystem::path& dir, std::string& error, loom::FolderReader read) {
+    if (!runtime_.LoadDirectory(dir, error, framework::kTickRate, read)) {
         return false;
     }
     Reset();

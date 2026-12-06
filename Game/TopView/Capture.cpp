@@ -9,7 +9,7 @@
 #include <vector>
 
 #include "Art.h"
-#include "AssetDir.h"
+#include "Framework/AssetDir.h"
 #include "Framework/FrameSheet.h"
 #include "Framework/Profiler.h"
 #include "Framework/ScriptCounters.h"
@@ -729,7 +729,7 @@ int main(int argc, char** argv) {
 
     game::World world;
     std::string err;
-    const std::filesystem::path dir = game::DesktopGameDir();
+    const std::filesystem::path dir = framework::DesktopAssetDir(LOOM_TOPVIEW_DIR);
     if (!world.LoadRooms(dir / "Rooms", err) || !world.LoadData(dir / "Data", err) ||
         !world.LoadScripts(dir / "Scripts", err)) {
         std::fprintf(stderr, "게임 리소스 로드 실패: %s\n", err.c_str());
@@ -740,7 +740,7 @@ int main(int argc, char** argv) {
     int code = 0;
     {
         game::SpriteAtlas atlas;
-        if (!atlas.Load(err)) {
+        if (!atlas.Load(dir, err)) {
             std::fprintf(stderr, "%s\n", err.c_str());
             CloseWindow();
             return 1;

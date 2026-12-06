@@ -1,12 +1,15 @@
 #pragma once
 
 #include <cstdint>
+#include <filesystem>
 #include <functional>
 #include <optional>
 #include <string>
+#include <string_view>
 #include <vector>
 
 #include "Framework/Input.h"
+#include "Loom/RuntimeTools.h"
 #include "raylib.h"
 
 namespace framework {
@@ -80,13 +83,10 @@ void DrawTouchOverlay(int screenW, int screenH);
 // 터치 버튼을 그리는 중이면 true 다. 게임이 화면 안내 문구를 키보드 대신 터치 버튼 기준으로 고를 때 쓴다
 bool IsTouchOverlayActive();
 std::optional<std::vector<uint8_t>> LoadAssetBytes(const char* path);
-// 에셋 파일 하나. name 은 폴더 안의 파일 이름이다
-struct AssetFile {
-    std::string name;
-    std::string text;
-};
-// dirName/manifest.txt 에 한 줄에 하나씩 적힌 파일을 적힌 순서대로 읽는다. APK 에셋은 디렉터리를 순회할 수 없어 목록 파일을 쓴다
-bool LoadManifestAssets(const char* dirName, std::vector<AssetFile>& files, std::string& error);
+// 게임 에셋 폴더 하나를 loom::FolderReader 계약으로 읽는다. 데스크톱·웹은 loom::ReadFolderFiles 로 폴더를 직접 읽는다.
+// 안드로이드는 APK 에셋을 순회할 수 없어 빌드가 이름 순서로 적어 둔 dir/manifest.txt 의 파일을 그 순서로 읽는다(확장자는 빌드가 거른다)
+bool ReadAssetFolder(const std::filesystem::path& dir, std::string_view ext, std::string_view noun,
+                     std::vector<loom::FolderFile>& files, std::string& error);
 int RunApp(const AppConfig& config, AppHooks hooks);
 
 }  // namespace framework

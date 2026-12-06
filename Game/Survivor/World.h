@@ -11,6 +11,7 @@
 
 #include "Framework/ObjectTable.h"
 #include "Framework/WorldSpace.h"
+#include "Loom/RuntimeTools.h"
 #include "Loom/ScriptRuntime.h"
 #include "Loom/StdLib.h"
 #include "Tuning.h"
@@ -199,13 +200,12 @@ public:
     World();
     ~World();
 
-    // 스크립트를 컴파일해 바꾸고 처음 상태로 되돌린다. 실패하면 돌던 모듈·상태를 그대로 둔다
-    bool LoadScripts(const std::filesystem::path& dir, std::string& error);
+    // dir 의 스크립트를 read 로 읽어 컴파일해 바꾸고 처음 상태로 되돌린다. 실패하면 돌던 모듈·상태를 그대로 둔다
+    bool LoadScripts(const std::filesystem::path& dir, std::string& error, loom::FolderReader read = loom::ReadFolderFiles);
     bool LoadSource(std::string_view source, std::string& error);
-    // 디렉터리를 순회할 수 없는 플랫폼(안드로이드 APK 에셋)용. units 순서대로 합쳐 LoadScripts 와 같이 바꾼다
-    bool LoadUnits(std::span<const loom::SourceUnit> units, std::string& error);
     // 핫 리로드. 플레이어·적·보석·스킬 레벨은 두고 스크립트 인스턴스만 새 모듈로 다시 띄운다
-    bool ReloadScripts(const std::filesystem::path& dir, std::string& error);
+    bool ReloadScripts(const std::filesystem::path& dir, std::string& error,
+                       loom::FolderReader read = loom::ReadFolderFiles);
 
     // 처음 상태로 되돌린다: 적·히트박스·보석·스킬을 비우고 두 난수를 처음 상태로 돌린 뒤 런 스크립트(Director·Progression)를 띄운다
     void Reset();

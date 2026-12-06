@@ -6,13 +6,11 @@
 #include <vector>
 
 #include "Framework/App.h"
+#include "Framework/AssetDir.h"
 #include "Framework/ErrorStrip.h"
 #include "Framework/HotReload.h"
 #include "Framework/Profiler.h"
 #include "Framework/ScriptCounters.h"
-#if !defined(__ANDROID__) && !defined(__EMSCRIPTEN__)
-#include "Framework/AssetDir.h"
-#endif
 #include "Art.h"
 #include "Loom/RuntimeTools.h"
 #include "Renderer.h"
@@ -57,9 +55,7 @@ int main(int argc, char** argv) {
     sideview::SpriteSheet sheet;
     sideview::RenderOverlay overlay;
     framework::HotReload hotReload;
-#if !defined(__ANDROID__) && !defined(__EMSCRIPTEN__)
-    const std::filesystem::path assetDir = framework::DesktopAssetDir(LOOM_SIDEVIEW_DIR);
-#endif
+    const std::filesystem::path assetRoot = framework::GameAssetRoot(LOOM_SIDEVIEW_DIR);
 
     // 방 묶음을 먼저 읽고 스크립트를 읽는다. 다시 읽을 때 방 묶음이 그대로면 진행을 두고 스크립트만 바꾼다.
     // 아틀라스는 창이 생긴 뒤(onInit) 읽고, 실패하면 돌던 그림을 그대로 둔다
@@ -67,45 +63,14 @@ int main(int argc, char** argv) {
         std::string roomErr;
         std::string scriptErr;
         std::string atlasErr;
-#if defined(__ANDROID__)
-        // 방 이름은 파일 이름에서 확장자를 뺀 것이다(LoadRoomDirectory 와 같다)
-        std::vector<framework::AssetFile> roomFiles;
-        if (framework::LoadManifestAssets("Rooms", roomFiles, roomErr)) {
-            std::vector<sideview::RoomSource> rooms;
-            rooms.reserve(roomFiles.size());
-            for (framework::AssetFile& file : roomFiles) {
-                rooms.push_back({std::filesystem::path(file.name).stem().string(), std::move(file.text)});
-            }
-            world.LoadRooms(rooms, roomErr);
-        }
-        // SourceUnit 은 원문을 빌려 쓰므로 scriptFiles 가 LoadUnits 가 끝날 때까지 살아 있어야 한다
-        std::vector<framework::AssetFile> scriptFiles;
-        if (framework::LoadManifestAssets("Scripts", scriptFiles, scriptErr)) {
-            std::vector<loom::SourceUnit> units;
-            units.reserve(scriptFiles.size());
-            for (const framework::AssetFile& file : scriptFiles) {
-                units.push_back({file.name, file.text});
-            }
-            world.LoadUnits(units, scriptErr);
-        }
-        (void)initial;
-        sheet.Load({}, atlasErr);
-#elif defined(__EMSCRIPTEN__)
-        // --preload-file 이 Rooms·Scripts 를 가상 파일 시스템 루트에 둔다
-        world.LoadRoomDirectory("/Rooms", roomErr);
-        world.LoadScripts("/Scripts", scriptErr);
-        (void)initial;
-        sheet.Load({}, atlasErr);
-#else
-        world.LoadRoomDirectory(assetDir / "Rooms", roomErr);
+        world.LoadRoomDirectory(assetRoot / "Rooms", roomErr, framework::ReadAssetFolder);
         if (initial) {
-            world.LoadScripts(assetDir / "Scripts", scriptErr);
-            hotReload.Watch({assetDir / "Scripts", assetDir / "Rooms", assetDir / "Assets"});
+            world.LoadScripts(assetRoot / "Scripts", scriptErr, framework::ReadAssetFolder);
+            hotReload.Watch({assetRoot / "Scripts", assetRoot / "Rooms", assetRoot / "Assets"});
         } else {
-            world.ReloadScripts(assetDir / "Scripts", scriptErr);
+            world.ReloadScripts(assetRoot / "Scripts", scriptErr, framework::ReadAssetFolder);
         }
-        sheet.Load(assetDir, atlasErr);
-#endif
+        sheet.Load(assetRoot, atlasErr);
         overlay.loadError = !roomErr.empty() ? roomErr : (!scriptErr.empty() ? scriptErr : atlasErr);
         if (!overlay.loadError.empty()) {
             TraceLog(LOG_WARNING, "Failed to load assets: %s", overlay.loadError.c_str());

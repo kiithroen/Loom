@@ -1,5 +1,6 @@
 #pragma once
 
+#include <filesystem>
 #include <string>
 
 #include "AtlasFx.h"
@@ -44,8 +45,9 @@ inline constexpr Color kPurple = {168, 78, 201, 255};      // #a84ec9
 // 512x512 스프라이트 아틀라스(Assets/atlas.png)를 그린다. 왼쪽 위 256x256 은 16x16 셀 단위이고, 연출 스프라이트는 AtlasFx.h 의 영역으로 그린다
 class SpriteAtlas {
 public:
-    // 실패하면 돌던 텍스처를 그대로 두고 false 다. 창(GL 문맥)이 있어야 한다
-    bool Load(std::string& error);
+    // 에셋 뿌리 assetRoot(framework::GameAssetRoot)의 Assets/atlas.png 를 읽는다. 실패하면 돌던 텍스처를 그대로 두고 false 다.
+    // 창(GL 문맥)이 있어야 한다
+    bool Load(const std::filesystem::path& assetRoot, std::string& error);
     void Unload() { atlas_.Unload(); }
     bool IsLoaded() const { return atlas_.IsLoaded(); }
 

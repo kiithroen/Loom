@@ -2,10 +2,6 @@
 
 #include <filesystem>
 
-#if !defined(__ANDROID__) && !defined(__EMSCRIPTEN__)
-#include "AssetDir.h"
-#endif
-
 namespace game {
 
 namespace {
@@ -18,13 +14,8 @@ Rectangle Cells(int col, int row, int cells) {
 }  // namespace
 
 // 아틀라스는 생성기의 셀 격자와 연출 영역(AtlasFx.h)으로 가리키므로 크기 검사는 하지 않는다
-bool SpriteAtlas::Load(std::string& error) {
-#if defined(__ANDROID__) || defined(__EMSCRIPTEN__)
-    const std::filesystem::path gameDir;
-#else
-    const std::filesystem::path gameDir = DesktopGameDir();
-#endif
-    return atlas_.Load(gameDir, "Assets/atlas.png", 0, 0, WHITE, error);
+bool SpriteAtlas::Load(const std::filesystem::path& assetRoot, std::string& error) {
+    return atlas_.Load(assetRoot, "Assets/atlas.png", 0, 0, WHITE, error);
 }
 
 void SpriteAtlas::DrawCell(int col, int row, int px, int py, bool flipX, Color tint) const {

@@ -72,9 +72,10 @@ bool ScriptRuntime::LoadUnits(std::span<const loom::SourceUnit> units, std::stri
     return ActivateModule(std::move(compiled.module), std::move(nextStrings), error);
 }
 
-bool ScriptRuntime::LoadDirectory(const std::filesystem::path& dir, std::string& error, int tickRate) {
+bool ScriptRuntime::LoadDirectory(const std::filesystem::path& dir, std::string& error, int tickRate,
+                                  FolderReader read) {
     std::vector<FolderFile> files;
-    if (!ReadFolderFiles(dir, ".loom", "스크립트", files, error)) {
+    if (!read(dir, ".loom", "스크립트", files, error)) {
         return false;
     }
     // 유닛은 files 의 원문을 빌려 쓴다. LoadUnits 가 끝날 때까지 files 가 살아 있다

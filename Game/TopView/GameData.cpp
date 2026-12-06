@@ -1269,10 +1269,10 @@ GameData GameData::BuiltinDefaults() {
     return d;
 }
 
-// 디렉터리의 *.json 을 파일 이름 순으로 읽어 LoadUnits 에 넘긴다
-bool GameData::LoadDirectory(const std::filesystem::path& dir, std::string& error) {
+// 디렉터리의 *.json 을 read 로 파일 이름 순서대로 읽어 LoadUnits 에 넘긴다
+bool GameData::LoadDirectory(const std::filesystem::path& dir, std::string& error, loom::FolderReader read) {
     std::vector<loom::FolderFile> files;
-    if (!loom::ReadFolderFiles(dir, ".json", "데이터", files, error)) {
+    if (!read(dir, ".json", "데이터", files, error)) {
         return false;
     }
     std::vector<GameDataUnit> units;

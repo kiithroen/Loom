@@ -13,7 +13,7 @@
 | 디버그 UI | Loom 스크립트·상태·트랙·틱 통계 인스펙터 | 게임별 치트·엔티티 패널 |
 | 런타임 연동 | 핫 리로드, `host_manifest` 덤프, 헤드리스 테스트 헬퍼 | 게임별 호스트 바인딩(`WorldHost`) |
 | 게임 오브젝트 | `framework::ObjectTable`(스크립트 인스턴스 대응·순회·조회), 바인딩 도우미(`BindSelf`·`BindObjectProperty`) | 오브젝트 값 구조체의 필드(`instance` 외 전부), 호스트 함수 이름과 동작 |
-| 개발 도구 | 데스크톱 에셋 폴더 찾기(`AssetDir.h`), 캡처 프레임 시트(`FrameSheet`) | 캡처 장면 |
+| 에셋·개발 도구 | 에셋 뿌리(`AssetDir.h` 의 `GameAssetRoot`)와 폴더 읽기(`ReadAssetFolder`), 캡처 프레임 시트(`FrameSheet`) | 캡처 장면 |
 | 시뮬레이션 | — | `World`, 장르별 물리(중력·점프·벽타기·원웨이 플랫폼), 충돌 모양, 맵·카메라 |
 
 ## 목표 스코프
@@ -31,7 +31,7 @@
 | `loom_sideview` | `Main.cpp`, `Renderer.*`, `Art.*`, `AtlasLayout.h` | 데스크톱 실행 파일, 웹 페이지(`loom_sideview.html`), 안드로이드 공유 라이브러리(`sideview` 플레이버) |
 | `loom_sideview_capture` | `Capture.cpp`, `Renderer.*` | 숨긴 창에서 정해진 입력으로 월드를 돌려 정해진 틱의 화면을 PNG 시트로 남긴다. 기본 장면은 시작 방부터 오른쪽으로 달리고(막히면 점프·벽점프, 정해진 틱에 대시, 틈틈이 샷과 한 번의 차지샷, 문을 지나 다음 방으로), `boss` 장면은 보스 방 입구에서 제자리 샷을 쏘다가 보스가 다가오면 뛰고 정해진 틱에 보스를 쓰러뜨리며, `slide` 장면은 슬라이드를 얻은 채 시작점에서 왼쪽으로 달리다 한 칸 높이 통로 앞에서 미끄러져 `Vault` 로 간다 |
 
-- 에셋은 `Scripts/*.loom`, `Rooms/*.txt`, `Assets/atlas.png` 다. 실행 파일은 `Rooms/` 의 `*.txt` 를 파일 이름 순서로 모두 읽어 방 묶음으로 쓰고, 시작점 `P` 가 있는 방에서 시작한다. 웹은 세 폴더를 가상 파일 시스템의 `/Scripts`·`/Rooms`·`/Assets` 에 미리 싣고, 안드로이드는 빌드 때 APK 에 복사한 `manifest.txt` 목록 순서대로 읽는다(`World::LoadUnits`)
+- 에셋은 `Scripts/*.loom`, `Rooms/*.txt`, `Assets/atlas.png` 다. 실행 파일은 `Rooms/` 의 `*.txt` 를 파일 이름 순서로 모두 읽어 방 묶음으로 쓰고, 시작점 `P` 가 있는 방에서 시작한다. 웹은 세 폴더를 가상 파일 시스템의 `/Scripts`·`/Rooms`·`/Assets` 에 미리 싣고, 안드로이드는 빌드 때 APK 에 복사한 `manifest.txt` 목록 순서대로 읽는다. 실행 파일은 세 플랫폼 모두 같은 코드로 `GameAssetRoot` 아래 폴더를 `framework::ReadAssetFolder` 로 읽는다
 - 호스트 매니페스트는 `Game/SideView/host_manifest.json` 이고 `build.bat` 이 `loom_sideview.exe --dump-host` 로 갱신한다
 - 화면은 320x180 이다. 위 20px 은 HUD(지금 방 이름, 플레이어 체력 칸, 보스가 있으면 오른쪽 끝에 보스 체력 칸)이고 어빌리티를 얻으면 HUD 바로 아래 띠에 이름과 조작이 잠시 뜬다. 그 아래 16px 타일 20x10 칸을 카메라가 비춘다. 그림은 아래 "아트" 를 따른다
 

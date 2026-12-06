@@ -582,9 +582,10 @@ class World {
 public:
     World();
 
-    bool LoadRooms(const std::filesystem::path& dir, std::string& error);
+    // 폴더를 읽는 Load* 는 read 로 파일을 읽는다(웹·안드로이드는 framework::ReadAssetFolder)
+    bool LoadRooms(const std::filesystem::path& dir, std::string& error, loom::FolderReader read = loom::ReadFolderFiles);
     bool LoadRoomUnits(std::span<const RoomTemplateUnit> units, std::string& error);
-    bool LoadData(const std::filesystem::path& dir, std::string& error);
+    bool LoadData(const std::filesystem::path& dir, std::string& error, loom::FolderReader read = loom::ReadFolderFiles);
     bool LoadDataUnits(std::span<const GameDataUnit> units, std::string& error);
     const GameData& Data() const { return data_; }
     const EnemyDef* FindEnemyDef(std::string_view id) const { return data_.FindEnemy(id); }
@@ -592,10 +593,10 @@ public:
     void SetGameMode(std::string scriptName);
     std::string_view GameMode() const { return gameModeScript_; }
 
-    bool ReloadScripts(const std::filesystem::path& dir, std::string& error);
+    bool ReloadScripts(const std::filesystem::path& dir, std::string& error,
+                       loom::FolderReader read = loom::ReadFolderFiles);
     bool LoadScript(const std::filesystem::path& path, std::string& error);
-    bool LoadScripts(const std::filesystem::path& dir, std::string& error);
-    bool LoadUnits(std::span<const loom::SourceUnit> units, std::string& error);
+    bool LoadScripts(const std::filesystem::path& dir, std::string& error, loom::FolderReader read = loom::ReadFolderFiles);
     bool LoadSource(std::string_view source, std::string& error);
     bool LoadBytecode(std::span<const uint8_t> bytes, std::string& error);
 

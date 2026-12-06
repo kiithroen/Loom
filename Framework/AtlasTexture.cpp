@@ -12,19 +12,12 @@ namespace framework {
 
 AtlasTexture::~AtlasTexture() { Unload(); }
 
-// 플랫폼마다 에셋 경로 규칙이 달라 바이트로 읽은 뒤 디코딩한다
-bool AtlasTexture::Load(const std::filesystem::path& desktopGameDir, std::string_view relPath, int expectedWidth,
+// 안드로이드 APK 에셋도 읽도록 파일 시스템 대신 LoadAssetBytes 로 바이트를 읽은 뒤 디코딩한다.
+// 안드로이드 뿌리는 빈 경로라 assetRoot / name 이 APK 에셋 이름 그대로가 된다
+bool AtlasTexture::Load(const std::filesystem::path& assetRoot, std::string_view relPath, int expectedWidth,
                         int expectedHeight, Color silhouetteColor, std::string& error) {
     const std::string name(relPath);
-#if defined(__ANDROID__)
-    (void)desktopGameDir;
-    const std::string path = name;
-#elif defined(__EMSCRIPTEN__)
-    (void)desktopGameDir;
-    const std::string path = "/" + name;
-#else
-    const std::string path = (desktopGameDir / std::filesystem::path(name)).string();
-#endif
+    const std::string path = (assetRoot / std::filesystem::path(name)).string();
     const std::optional<std::vector<uint8_t>> bytes = LoadAssetBytes(path.c_str());
     if (!bytes || bytes->empty()) {
         error = "스프라이트 아틀라스(" + name + ")를 열 수 없다";

@@ -17,10 +17,10 @@ public:
     AtlasTexture(const AtlasTexture&) = delete;
     AtlasTexture& operator=(const AtlasTexture&) = delete;
 
-    // relPath(예: "Assets/atlas.png")를 데스크톱은 desktopGameDir 아래, 웹은 가상 파일 시스템 루트, 안드로이드는 APK 에셋에서 읽는다.
+    // relPath(예: "Assets/atlas.png")를 에셋 뿌리 assetRoot(GameAssetRoot) 아래에서 읽는다.
     // expectedWidth 가 0 보다 크면 원본 크기가 (expectedWidth, expectedHeight) 여야 한다(그림과 사각형 표를 생성기가 함께 만드는 아틀라스).
     // 실패하면 돌던 텍스처를 그대로 두고 false 다. 창(GL 문맥)이 있어야 한다
-    bool Load(const std::filesystem::path& desktopGameDir, std::string_view relPath, int expectedWidth,
+    bool Load(const std::filesystem::path& assetRoot, std::string_view relPath, int expectedWidth,
               int expectedHeight, Color silhouetteColor, std::string& error);
     void Unload();
     bool IsLoaded() const { return loaded_; }

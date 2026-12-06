@@ -14,6 +14,7 @@
 #include "Loom/Diagnostic.h"
 #include "Loom/Host.h"
 #include "Loom/Proto.h"
+#include "Loom/RuntimeTools.h"
 #include "Loom/Scheduler.h"
 #include "Loom/Value.h"
 
@@ -30,7 +31,9 @@ public:
     // 모듈마다 문자열 풀을 새로 만든다. 바꾸면 옛 모듈의 문자열(옛 StringId)은 풀과 함께 버려진다. 실패한 모듈의 문자열도 남지 않는다
     bool LoadSource(std::string_view source, std::string& error, int tickRate = 60);
     bool LoadUnits(std::span<const loom::SourceUnit> units, std::string& error, int tickRate = 60);
-    bool LoadDirectory(const std::filesystem::path& dir, std::string& error, int tickRate = 60);
+    // dir 의 *.loom 을 read 로 읽어 파일 이름 순서대로 합친다
+    bool LoadDirectory(const std::filesystem::path& dir, std::string& error, int tickRate = 60,
+                       FolderReader read = ReadFolderFiles);
     bool LoadBytecode(std::span<const uint8_t> bytes, std::string& error);
 
     // 같은 모듈로 스케줄러를 새로 만든다. 옛 스케줄러의 트랙은 끊는다(KillAll)

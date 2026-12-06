@@ -33,8 +33,8 @@ World::World() {
 
 World::~World() = default;
 
-bool World::LoadScripts(const std::filesystem::path& dir, std::string& error) {
-    if (!runtime_.LoadDirectory(dir, error, framework::kTickRate)) {
+bool World::LoadScripts(const std::filesystem::path& dir, std::string& error, loom::FolderReader read) {
+    if (!runtime_.LoadDirectory(dir, error, framework::kTickRate, read)) {
         return false;
     }
     ForgetInstances();
@@ -51,17 +51,8 @@ bool World::LoadSource(std::string_view source, std::string& error) {
     return true;
 }
 
-bool World::LoadUnits(std::span<const loom::SourceUnit> units, std::string& error) {
-    if (!runtime_.LoadUnits(units, error, framework::kTickRate)) {
-        return false;
-    }
-    ForgetInstances();
-    Reset();
-    return true;
-}
-
-bool World::ReloadScripts(const std::filesystem::path& dir, std::string& error) {
-    if (!runtime_.LoadDirectory(dir, error, framework::kTickRate)) {
+bool World::ReloadScripts(const std::filesystem::path& dir, std::string& error, loom::FolderReader read) {
+    if (!runtime_.LoadDirectory(dir, error, framework::kTickRate, read)) {
         return false;
     }
     ForgetInstances();

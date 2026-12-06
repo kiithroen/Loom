@@ -7,6 +7,8 @@
 #include <string_view>
 #include <vector>
 
+#include "Loom/RuntimeTools.h"
+
 namespace game {
 
 struct GameDataUnit {
@@ -253,7 +255,8 @@ struct GameData {
 
     static GameData BuiltinDefaults();
 
-    bool LoadDirectory(const std::filesystem::path& dir, std::string& error);
+    bool LoadDirectory(const std::filesystem::path& dir, std::string& error,
+                       loom::FolderReader read = loom::ReadFolderFiles);
     bool LoadUnits(std::span<const GameDataUnit> units, std::string& error);
 
     const EnemyDef* FindEnemy(std::string_view id) const;

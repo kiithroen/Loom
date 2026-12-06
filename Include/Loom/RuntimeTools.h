@@ -50,6 +50,11 @@ struct FolderFile {
 bool ReadFolderFiles(const std::filesystem::path& dir, std::string_view ext, std::string_view noun,
                      std::vector<FolderFile>& out, std::string& error);
 
+// ReadFolderFiles 와 같은 계약(이름 순서, 실패하면 out 을 건드리지 않음)으로 폴더 하나를 읽는 함수.
+// 플랫폼마다 에셋을 읽는 방법이 달라 폴더를 읽는 로드 함수가 받는다(안드로이드 APK 에셋: framework::ReadAssetFolder)
+using FolderReader = bool (*)(const std::filesystem::path& dir, std::string_view ext, std::string_view noun,
+                              std::vector<FolderFile>& out, std::string& error);
+
 // 명령줄에서 `--dump-host <경로>` 를 찾아 경로를 돌려준다. 빌드가 이 경로로 host_manifest.json 을 갱신한다
 std::optional<std::filesystem::path> FindDumpHostArg(int argc, char** argv);
 

@@ -38,8 +38,8 @@ World::World() {
     });
 }
 
-bool World::LoadScripts(const std::filesystem::path& dir, std::string& error) {
-    if (!runtime_.LoadDirectory(dir, error, framework::kTickRate)) {
+bool World::LoadScripts(const std::filesystem::path& dir, std::string& error, loom::FolderReader read) {
+    if (!runtime_.LoadDirectory(dir, error, framework::kTickRate, read)) {
         return false;
     }
     ForgetInstances();
@@ -56,17 +56,8 @@ bool World::LoadSource(std::string_view source, std::string& error) {
     return true;
 }
 
-bool World::LoadUnits(std::span<const loom::SourceUnit> units, std::string& error) {
-    if (!runtime_.LoadUnits(units, error, framework::kTickRate)) {
-        return false;
-    }
-    ForgetInstances();
-    Reset();
-    return true;
-}
-
-bool World::ReloadScripts(const std::filesystem::path& dir, std::string& error) {
-    if (!runtime_.LoadDirectory(dir, error, framework::kTickRate)) {
+bool World::ReloadScripts(const std::filesystem::path& dir, std::string& error, loom::FolderReader read) {
+    if (!runtime_.LoadDirectory(dir, error, framework::kTickRate, read)) {
         return false;
     }
     ForgetInstances();
@@ -107,9 +98,9 @@ bool World::LoadRooms(const std::vector<RoomSource>& sources, std::string& error
     return true;
 }
 
-bool World::LoadRoomDirectory(const std::filesystem::path& dir, std::string& error) {
+bool World::LoadRoomDirectory(const std::filesystem::path& dir, std::string& error, loom::FolderReader read) {
     std::vector<loom::FolderFile> files;
-    if (!loom::ReadFolderFiles(dir, ".txt", "방", files, error)) {
+    if (!read(dir, ".txt", "방", files, error)) {
         return false;
     }
     // 파일 이름 순서가 방 인덱스다. 방 이름은 확장자를 뗀 파일 이름이다
