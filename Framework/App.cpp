@@ -286,6 +286,20 @@ void LoomAssertToRaylib(const char* expr, const char* message, const char* file,
     TraceLog(LOG_FATAL, "Loom assert failed (%s:%d): %s — %s", file, line, expr, message);
 }
 
+// TouchOverlay::Auto 를 이 플랫폼의 기본값으로 바꾼 설정
+AppConfig ResolvePlatformDefaults(AppConfig cfg) {
+    if (cfg.touchOverlay == TouchOverlay::Auto) {
+#if defined(__ANDROID__)
+        cfg.touchOverlay = TouchOverlay::On;
+#elif defined(__EMSCRIPTEN__)
+        cfg.touchOverlay = TouchOverlay::OnFirstTouch;
+#else
+        cfg.touchOverlay = TouchOverlay::Off;
+#endif
+    }
+    return cfg;
+}
+
 // 웹(Emscripten)과 데스크톱 모두에서 동일한 프레임/틱 루프를 공유하기 위한 런타임 상태
 struct AppState {
     AppConfig config;
@@ -299,11 +313,11 @@ struct AppState {
     bool touchOverlayActive = false;
 
     AppState(const AppConfig& cfg, AppHooks h)
-        : config(cfg),
+        : config(ResolvePlatformDefaults(cfg)),
           hooks(std::move(h)),
           canvas(cfg.virtualWidth, cfg.virtualHeight),
           loop(cfg.tickRate),
-          touchOverlayActive(cfg.touchOverlay == TouchOverlay::On) {}
+          touchOverlayActive(config.touchOverlay == TouchOverlay::On) {}
 
     // 저장 파일을 불러오는 동안(웹 IndexedDB)은 레터박스 색만 칠하고, 끝난 첫 프레임에 onInit 을 부른다
     bool EnsureStarted() {

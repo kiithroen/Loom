@@ -1,14 +1,18 @@
 // 2계층 프레임워크 헤드리스 테스트. framework::ObjectTable 의 수명·조회·순회를 게임과 무관한 작은 오브젝트로 확인하고,
 // framework::Profiler 의 구역 트리·호출 수·자기 시간·기다리는 구역·카운터·켜고 끄기 규칙(시간 값 자체는 보지 않는다)과
-// framework::AppendSilhouette 의 실루엣 사본 규칙, framework::FitToWidth 의 글줄 줄이기 규칙을 확인한다
+// framework::AppendSilhouette 의 실루엣 사본 규칙, framework::FitToWidth 의 글줄 줄이기 규칙, framework::HotReload 의 다시 읽기 판단을 확인한다
 
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
 #include <cstdint>
+#include <filesystem>
+#include <fstream>
 #include <string>
+#include <string_view>
 #include <vector>
 
+#include "Framework/HotReload.h"
 #include "Framework/ObjectTable.h"
 #include "Framework/Profiler.h"
 #include "Framework/Silhouette.h"
@@ -604,6 +608,55 @@ bool RunFitToWidthTest(std::string& reason) {
     return true;
 }
 
+// framework::HotReload: 바뀐 것이 없으면 false, F5 는 바로 true, 파일이 바뀌면 다음 살피는 틱에 한 번만 true
+bool RunHotReloadTest(std::string& reason) {
+    const fs::path dir = fs::temp_directory_path() / "loom_hot_reload_test";
+    std::error_code ec;
+    fs::remove_all(dir, ec);
+    fs::create_directories(dir, ec);
+    auto writeFile = [](const fs::path& path, std::string_view text) {
+        std::ofstream out(path, std::ios::binary | std::ios::trunc);
+        out.write(text.data(), static_cast<std::streamsize>(text.size()));
+    };
+    auto fail = [&](const char* why) {
+        reason = why;
+        fs::remove_all(dir, ec);
+        return false;
+    };
+    writeFile(dir / "a.loom", "a");
+    const int pollTicks = 3;  // 자리 잡기 값
+    framework::HotReload reload(pollTicks);
+    reload.Watch({dir});
+    const framework::InputState idle{};
+    framework::InputState f5{};
+    f5.pressed = framework::Mask(framework::Button::Reload);
+    for (int t = 0; t < pollTicks * 2; ++t) {
+        if (reload.Update(idle)) {
+            return fail("바뀐 것이 없는데 다시 읽으라고 했다");
+        }
+    }
+    if (!reload.Update(f5)) {
+        return fail("F5 를 눌렀는데 다시 읽으라고 하지 않았다");
+    }
+    // 크기가 바뀌므로 다음 폴링이 알아챈다
+    writeFile(dir / "a.loom", "ab");
+    int fired = 0;
+    int firstTick = -1;
+    for (int t = 1; t <= pollTicks * 2; ++t) {
+        if (reload.Update(idle)) {
+            ++fired;
+            if (firstTick < 0) {
+                firstTick = t;
+            }
+        }
+    }
+    if (fired != 1 || firstTick > pollTicks) {
+        return fail("파일이 바뀐 뒤 한 간격 안에 한 번만 다시 읽으라고 하지 않았다");
+    }
+    fs::remove_all(dir, ec);
+    return true;
+}
+
 }  // namespace
 
 void RunFrameworkTests(int& passed, int& failed) {
@@ -620,4 +673,5 @@ void RunFrameworkTests(int& passed, int& failed) {
     RunTest("Framework/profiler_scope", RunProfilerScopeTest, passed, failed);
     RunTest("Framework/append_silhouette", RunAppendSilhouetteTest, passed, failed);
     RunTest("Framework/fit_to_width", RunFitToWidthTest, passed, failed);
+    RunTest("Framework/hot_reload", RunHotReloadTest, passed, failed);
 }

@@ -1,6 +1,5 @@
 #include <algorithm>
 #include <cstdint>
-#include <cstdio>
 #include <filesystem>
 #include <optional>
 #include <string>
@@ -12,7 +11,9 @@
 #include "DebugUi.h"
 #include "Framework/App.h"
 #include "Framework/DebugTime.h"
+#include "Framework/HotReload.h"
 #include "Framework/Profiler.h"
+#include "Framework/ScriptCounters.h"
 #include "Framework/Storage.h"
 #include "Loom/RuntimeTools.h"
 #include "Renderer.h"
@@ -22,11 +23,6 @@
 #endif
 
 namespace {
-
-#if !defined(__ANDROID__) && !defined(__EMSCRIPTEN__)
-// 데스크톱 개발 빌드가 에셋 폴더 변경을 살피는 간격(틱)
-constexpr int kAssetPollTicks = 30;
-#endif
 
 constexpr const char* kSettingsFile = "settings.txt";
 // 메타 진행(영혼 조각·해금) 저장 파일. 형식은 game::SerializeMetaProgress 가 정한다
@@ -83,10 +79,7 @@ void SetProfilerCounters(const game::World& world) {
     prof.SetCounter("enemies", enemies);
     prof.SetCounter("projectiles", projectiles);
     prof.SetCounter("particles", static_cast<int64_t>(world.LiveParticleCount()));
-    if (const loom::Scheduler* sched = world.ScriptScheduler()) {
-        prof.SetCounter("script instances", static_cast<int64_t>(sched->LastTickStats().activeInstances));
-        prof.SetCounter("script instructions", static_cast<int64_t>(sched->LastTickStats().instructionsExecuted));
-    }
+    framework::SetScriptCounters(world.ScriptScheduler());
 }
 
 game::MetaProgress LoadMetaProgress() {
@@ -105,12 +98,7 @@ void SaveMetaProgress(const game::MetaProgress& progress) {
 int main(int argc, char** argv) {
     if (std::optional<std::filesystem::path> manifestPath = loom::FindDumpHostArg(argc, argv)) {
         game::World world;
-        std::string error;
-        if (!loom::WriteHostManifest(world.Host(), *manifestPath, error)) {
-            std::fprintf(stderr, "%s\n", error.c_str());
-            return 1;
-        }
-        return 0;
+        return loom::DumpHostManifest(world.Host(), *manifestPath);
     }
 
     // 월드의 스케줄러가 기록기를 가리키므로 기록기를 먼저 만들어 나중에 사라지게 한다
@@ -126,10 +114,7 @@ int main(int argc, char** argv) {
     game::DebugUi debugUi;
 #endif
     bool debugHud = false;
-#if !defined(__ANDROID__) && !defined(__EMSCRIPTEN__)
-    loom::SourceWatcher assetWatcher;
-    int assetPollTicks = 0;
-#endif
+    framework::HotReload hotReload;
 
     // 추적 로그는 디버그 HUD 를 켰을 때만 모은다
     auto updateTraceHooks = [&]() { world.SetTraceHooks(debugHud ? trace.Hooks() : loom::TraceHooks{}); };
@@ -139,15 +124,8 @@ int main(int argc, char** argv) {
     config.storageId = "LoomDungeon";
     config.virtualWidth = game::kVirtualWidth;
     config.virtualHeight = game::kVirtualHeight;
-    config.initialScale = 3;
     config.tickRate = game::kTickRate;
-    config.integerScaling = true;
     config.letterboxColor = game::palette::kVoid;
-#if defined(__ANDROID__)
-    config.touchOverlay = framework::TouchOverlay::On;
-#elif defined(__EMSCRIPTEN__)
-    config.touchOverlay = framework::TouchOverlay::OnFirstTouch;
-#endif
 
     auto loadGameAssets = [&](bool initial) {
         // 방 템플릿과 게임 데이터를 먼저 읽는다. 스크립트를 읽으면서 현재 방을 다시 세울 때 새 데이터를 쓰게 한다
@@ -200,7 +178,7 @@ int main(int argc, char** argv) {
         world.LoadData(dataDir, dataErr);
         if (initial) {
             world.LoadScripts(scriptsDir, scriptErr);
-            assetWatcher.Watch({scriptsDir, roomsDir, dataDir, gameDir / "Assets"});
+            hotReload.Watch({scriptsDir, roomsDir, dataDir, gameDir / "Assets"});
         } else {
             world.ReloadScripts(scriptsDir, scriptErr);
         }
@@ -260,14 +238,8 @@ int main(int argc, char** argv) {
             menuInput.attack = input.IsPressed(framework::Button::Action);
             restartedByAction = world.StepEndMenu(menuInput);
         }
-#if !defined(__ANDROID__) && !defined(__EMSCRIPTEN__)
-        // F5 를 누르거나 에셋 폴더의 파일이 바뀌면 다시 읽는다. 읽기에 실패하면 돌던 스크립트·데이터를 그대로 둔다
-        bool reloadAssets = input.IsPressed(framework::Button::Reload);
-        if (++assetPollTicks >= kAssetPollTicks) {
-            assetPollTicks = 0;
-            reloadAssets = assetWatcher.Poll() || reloadAssets;
-        }
-        if (reloadAssets) {
+        // F5 를 누르거나 에셋 폴더의 파일이 바뀌면 다시 읽는다(데스크톱만). 읽기에 실패하면 돌던 스크립트·데이터를 그대로 둔다
+        if (hotReload.Update(input)) {
             loadGameAssets(false);
             std::string atlasErr;
             if (!atlas.Load(atlasErr) && loadError.empty()) {
@@ -279,7 +251,6 @@ int main(int argc, char** argv) {
                 TraceLog(LOG_WARNING, "Failed to reload assets: %s", loadError.c_str());
             }
         }
-#endif
         if (input.IsPressed(framework::Button::Debug)) {
             debugHud = !debugHud;
             updateTraceHooks();

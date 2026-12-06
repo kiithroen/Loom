@@ -52,6 +52,9 @@ std::optional<std::filesystem::path> FindDumpHostArg(int argc, char** argv);
 // 호스트 매니페스트 JSON(Host::ExportManifestJson)을 파일로 쓴다. 실패하면 error 에 사유를 적고 false 를 돌려준다
 bool WriteHostManifest(const Host& host, const std::filesystem::path& path, std::string& error);
 
+// --dump-host 처리: WriteHostManifest 로 쓰고 실패하면 사유를 stderr 에 찍는다. main 이 그대로 돌려줄 종료 코드(성공 0, 실패 1)다
+int DumpHostManifest(const Host& host, const std::filesystem::path& path);
+
 // 디렉터리들의 파일 목록과 파일마다 크기·수정 시각을 잡아 두고 바뀌었는지 본다(개발용 핫 리로드 감지).
 // 하위 디렉터리는 보지 않는다. 없는 디렉터리는 빈 디렉터리로 본다
 class SourceWatcher {

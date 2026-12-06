@@ -1,6 +1,7 @@
 #include "Loom/RuntimeTools.h"
 
 #include <algorithm>
+#include <cstdio>
 #include <format>
 #include <fstream>
 #include <sstream>
@@ -116,6 +117,15 @@ bool WriteHostManifest(const Host& host, const std::filesystem::path& path, std:
         return false;
     }
     return true;
+}
+
+int DumpHostManifest(const Host& host, const std::filesystem::path& path) {
+    std::string error;
+    if (!WriteHostManifest(host, path, error)) {
+        std::fprintf(stderr, "%s\n", error.c_str());
+        return 1;
+    }
+    return 0;
 }
 
 void SourceWatcher::Watch(std::vector<std::filesystem::path> dirs) {

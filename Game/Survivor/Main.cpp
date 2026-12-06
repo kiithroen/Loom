@@ -2,7 +2,6 @@
 #include <chrono>
 #include <cmath>
 #include <cstdint>
-#include <cstdio>
 #include <filesystem>
 #include <optional>
 #include <string>
@@ -10,7 +9,9 @@
 #include <vector>
 
 #include "Framework/App.h"
+#include "Framework/HotReload.h"
 #include "Framework/Profiler.h"
+#include "Framework/ScriptCounters.h"
 #if !defined(__ANDROID__) && !defined(__EMSCRIPTEN__)
 #include "Framework/AssetDir.h"
 #endif
@@ -23,10 +24,6 @@
 
 namespace {
 
-#if !defined(__ANDROID__) && !defined(__EMSCRIPTEN__)
-// 데스크톱 개발 빌드가 스크립트 폴더 변경을 살피는 간격(틱)
-constexpr int kAssetPollTicks = 30;
-#endif
 // 위아래 입력으로 치는 아날로그 문턱
 constexpr float kStickThreshold = 0.5f;
 
@@ -38,10 +35,7 @@ void SetProfilerCounters(survivor::World& world) {
     prof.SetCounter("enemies", static_cast<int64_t>(world.Enemies().Size()));
     prof.SetCounter("hitboxes", static_cast<int64_t>(world.Hitboxes().size()));
     prof.SetCounter("gems", static_cast<int64_t>(world.Gems().size()));
-    if (const loom::Scheduler* sched = world.ScriptScheduler()) {
-        prof.SetCounter("script instances", static_cast<int64_t>(sched->LastTickStats().activeInstances));
-        prof.SetCounter("script instructions", static_cast<int64_t>(sched->LastTickStats().instructionsExecuted));
-    }
+    framework::SetScriptCounters(world.ScriptScheduler());
 }
 
 // 실행마다 다른 시드를 만든다
@@ -54,21 +48,15 @@ uint64_t NewSeed() {
 int main(int argc, char** argv) {
     if (std::optional<std::filesystem::path> manifestPath = loom::FindDumpHostArg(argc, argv)) {
         survivor::World world;
-        std::string error;
-        if (!loom::WriteHostManifest(world.Host(), *manifestPath, error)) {
-            std::fprintf(stderr, "%s\n", error.c_str());
-            return 1;
-        }
-        return 0;
+        return loom::DumpHostManifest(world.Host(), *manifestPath);
     }
 
     survivor::World world;
     survivor::RenderOverlay overlay;
     survivor::SpriteSheet art;
     float prevMoveY = 0.0f;
+    framework::HotReload hotReload;
 #if !defined(__ANDROID__) && !defined(__EMSCRIPTEN__)
-    loom::SourceWatcher assetWatcher;
-    int assetPollTicks = 0;
     const std::filesystem::path assetDir = framework::DesktopAssetDir(LOOM_SURVIVOR_DIR);
     bool loaded = false;
 #endif
@@ -97,7 +85,7 @@ int main(int argc, char** argv) {
         if (initial || !loaded) {
             world.SetSeed(NewSeed());
             loaded = world.LoadScripts(assetDir / "Scripts", error);
-            assetWatcher.Watch({assetDir / "Scripts", assetDir / "Assets"});
+            hotReload.Watch({assetDir / "Scripts", assetDir / "Assets"});
         } else {
             world.ReloadScripts(assetDir / "Scripts", error);
         }
@@ -122,30 +110,16 @@ int main(int argc, char** argv) {
     config.title = "Loom Survivor";
     config.virtualWidth = survivor::kVirtualWidth;
     config.virtualHeight = survivor::kVirtualHeight;
-    config.initialScale = 3;
     config.tickRate = survivor::kTickRate;
-    config.integerScaling = true;
-#if defined(__ANDROID__)
-    config.touchOverlay = framework::TouchOverlay::On;
-#elif defined(__EMSCRIPTEN__)
-    config.touchOverlay = framework::TouchOverlay::OnFirstTouch;
-#endif
 
     framework::AppHooks hooks;
     hooks.onInit = [&]() { loadAssets(true); };
     hooks.onSuspend = [&]() { overlay.paused = true; };
     hooks.onTick = [&](const framework::InputState& input) {
-#if !defined(__ANDROID__) && !defined(__EMSCRIPTEN__)
-        // F5 를 누르거나 스크립트·에셋 폴더의 파일이 바뀌면 다시 읽는다. 읽기에 실패하면 돌던 스크립트를 그대로 둔다
-        bool reload = input.IsPressed(framework::Button::Reload);
-        if (++assetPollTicks >= kAssetPollTicks) {
-            assetPollTicks = 0;
-            reload = assetWatcher.Poll() || reload;
-        }
-        if (reload) {
+        // F5 를 누르거나 스크립트·에셋 폴더의 파일이 바뀌면 다시 읽는다(데스크톱만). 읽기에 실패하면 돌던 스크립트를 그대로 둔다
+        if (hotReload.Update(input)) {
             loadAssets(false);
         }
-#endif
         if (input.IsPressed(framework::Button::Reset)) {
             world.SetSeed(NewSeed());
             world.Reset();

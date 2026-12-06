@@ -12,6 +12,7 @@
 #include "AssetDir.h"
 #include "Framework/FrameSheet.h"
 #include "Framework/Profiler.h"
+#include "Framework/ScriptCounters.h"
 #include "Renderer.h"
 #include "World.h"
 #include "raylib.h"
@@ -668,10 +669,7 @@ void SceneStress(Recorder& r) {
         prof.SetCounter("enemies", enemies);
         prof.SetCounter("projectiles", projectiles);
         prof.SetCounter("particles", static_cast<int64_t>(w.LiveParticleCount()));
-        if (const loom::Scheduler* sched = w.ScriptScheduler()) {
-            prof.SetCounter("script instances", static_cast<int64_t>(sched->LastTickStats().activeInstances));
-            prof.SetCounter("script instructions", static_cast<int64_t>(sched->LastTickStats().instructionsExecuted));
-        }
+        framework::SetScriptCounters(w.ScriptScheduler());
         prof.EndFrame(1.0f / static_cast<float>(game::kTickRate));
         if (tick > kStressSettleTicks && (tick - kStressSettleTicks) % kStressCaptureEvery == 0) {
             r.AddFrame("t" + std::to_string(tick) + " e" + std::to_string(enemies) + " p" + std::to_string(projectiles));

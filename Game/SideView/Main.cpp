@@ -1,13 +1,14 @@
 // 횡스크롤 샘플 실행 파일(데스크톱·웹·안드로이드). 방 묶음과 스크립트를 읽어 프레임워크 앱 루프에 연결한다
 #include <cstdint>
-#include <cstdio>
 #include <filesystem>
 #include <optional>
 #include <string>
 #include <vector>
 
 #include "Framework/App.h"
+#include "Framework/HotReload.h"
 #include "Framework/Profiler.h"
+#include "Framework/ScriptCounters.h"
 #if !defined(__ANDROID__) && !defined(__EMSCRIPTEN__)
 #include "Framework/AssetDir.h"
 #endif
@@ -17,11 +18,6 @@
 #include "World.h"
 
 namespace {
-
-#if !defined(__ANDROID__) && !defined(__EMSCRIPTEN__)
-// 데스크톱 개발 빌드가 에셋 폴더 변경을 살피는 간격(틱)
-constexpr int kAssetPollTicks = 30;
-#endif
 
 // 프로파일러가 켜져 있을 때 스킬 버튼 한 번에 띄우는 부하 시험용 Walker 수
 constexpr int kStressSpawn = 200;
@@ -33,10 +29,7 @@ void SetProfilerCounters(sideview::World& world) {
     prof.SetCounter("shots", static_cast<int64_t>(world.Shots().size()));
     prof.SetCounter("enemy shots", static_cast<int64_t>(world.EnemyShots().size()));
     prof.SetCounter("explosions", static_cast<int64_t>(world.Explosions().size()));
-    if (const loom::Scheduler* sched = world.ScriptScheduler()) {
-        prof.SetCounter("script instances", static_cast<int64_t>(sched->LastTickStats().activeInstances));
-        prof.SetCounter("script instructions", static_cast<int64_t>(sched->LastTickStats().instructionsExecuted));
-    }
+    framework::SetScriptCounters(world.ScriptScheduler());
 }
 
 // 아날로그 스틱이 반쯤 넘어가야 달린다
@@ -55,20 +48,14 @@ int DigitalMoveX(float moveX) {
 int main(int argc, char** argv) {
     if (std::optional<std::filesystem::path> manifestPath = loom::FindDumpHostArg(argc, argv)) {
         sideview::World world;
-        std::string error;
-        if (!loom::WriteHostManifest(world.Host(), *manifestPath, error)) {
-            std::fprintf(stderr, "%s\n", error.c_str());
-            return 1;
-        }
-        return 0;
+        return loom::DumpHostManifest(world.Host(), *manifestPath);
     }
 
     sideview::World world;
     sideview::SpriteSheet sheet;
     sideview::RenderOverlay overlay;
+    framework::HotReload hotReload;
 #if !defined(__ANDROID__) && !defined(__EMSCRIPTEN__)
-    loom::SourceWatcher assetWatcher;
-    int assetPollTicks = 0;
     const std::filesystem::path assetDir = framework::DesktopAssetDir(LOOM_SIDEVIEW_DIR);
 #endif
 
@@ -111,7 +98,7 @@ int main(int argc, char** argv) {
         world.LoadRoomDirectory(assetDir / "Rooms", roomErr);
         if (initial) {
             world.LoadScripts(assetDir / "Scripts", scriptErr);
-            assetWatcher.Watch({assetDir / "Scripts", assetDir / "Rooms", assetDir / "Assets"});
+            hotReload.Watch({assetDir / "Scripts", assetDir / "Rooms", assetDir / "Assets"});
         } else {
             world.ReloadScripts(assetDir / "Scripts", scriptErr);
         }
@@ -127,14 +114,7 @@ int main(int argc, char** argv) {
     config.title = "Loom Sideview";
     config.virtualWidth = sideview::kVirtualWidth;
     config.virtualHeight = sideview::kVirtualHeight;
-    config.initialScale = 3;
     config.tickRate = sideview::kTickRate;
-    config.integerScaling = true;
-#if defined(__ANDROID__)
-    config.touchOverlay = framework::TouchOverlay::On;
-#elif defined(__EMSCRIPTEN__)
-    config.touchOverlay = framework::TouchOverlay::OnFirstTouch;
-#endif
 
     framework::AppHooks hooks;
     hooks.onInit = [&]() { loadAssets(true); };
@@ -142,17 +122,10 @@ int main(int argc, char** argv) {
     hooks.onShutdown = [&]() { sheet.Unload(); };
     hooks.onSuspend = [&]() { overlay.paused = true; };
     hooks.onTick = [&](const framework::InputState& input) {
-#if !defined(__ANDROID__) && !defined(__EMSCRIPTEN__)
-        // F5 를 누르거나 에셋 폴더의 파일이 바뀌면 다시 읽는다. 읽기에 실패하면 돌던 스크립트·방을 그대로 둔다
-        bool reload = input.IsPressed(framework::Button::Reload);
-        if (++assetPollTicks >= kAssetPollTicks) {
-            assetPollTicks = 0;
-            reload = assetWatcher.Poll() || reload;
-        }
-        if (reload) {
+        // F5 를 누르거나 에셋 폴더의 파일이 바뀌면 다시 읽는다(데스크톱만). 읽기에 실패하면 돌던 스크립트·방을 그대로 둔다
+        if (hotReload.Update(input)) {
             loadAssets(false);
         }
-#endif
         if (input.IsPressed(framework::Button::Reset)) {
             world.Reset();
             overlay.paused = false;

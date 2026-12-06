@@ -12,8 +12,8 @@
 namespace framework {
 
 // 화면 터치 버튼(D패드·A·B·C·S·일시정지) 표시 방식. OnFirstTouch 는 첫 터치가 들어온 뒤부터 켠다(웹 빌드 하나를 PC·모바일 브라우저가 함께 쓴다).
-// 켜져 있는 동안 마우스 버튼은 공격·가드로 읽지 않는다
-enum class TouchOverlay { Off, On, OnFirstTouch };
+// Auto 는 플랫폼 기본값이다: 안드로이드 On, 웹 OnFirstTouch, 데스크톱 Off. 켜져 있는 동안 마우스 버튼은 공격·가드로 읽지 않는다
+enum class TouchOverlay { Off, On, OnFirstTouch, Auto };
 
 struct AppConfig {
     std::string title = "Loom Game";
@@ -24,7 +24,7 @@ struct AppConfig {
     int initialScale = 3;
     int tickRate = 60;
     bool integerScaling = true;
-    TouchOverlay touchOverlay = TouchOverlay::Off;
+    TouchOverlay touchOverlay = TouchOverlay::Auto;
     Color letterboxColor = {12, 12, 16, 255};
 };
 
