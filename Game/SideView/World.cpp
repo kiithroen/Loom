@@ -4,7 +4,9 @@
 #include <cmath>
 #include <fstream>
 #include <sstream>
+#include <utility>
 
+#include "Framework/Profiler.h"
 #include "Tuning.h"
 
 namespace sideview {
@@ -206,6 +208,7 @@ void World::Step(const Input& input) {
     if (transition_.phase != TransitionPhase::None) {
         // 전환 중에는 스크립트와 물리를 멈추고 누른 이벤트를 버린다. 키 이전 상태는 그대로 두어 전환 중에 뗀 키는 전환 뒤 첫 틱에 뗀 이벤트로 간다.
         // 그래서 스크립트가 받는 누름·뗌은 짝이 맞는다(모으던 차지가 풀리지 않은 채 남지 않는다)
+        LOOM_PROFILE_SCOPE("Transition");
         StepTransition();
         return;
     }
@@ -231,24 +234,36 @@ void World::Step(const Input& input) {
     }
     shotWasHeld_ = input.shotHeld;
 
-    runtime_.Tick();
-
-    if (alive) {
-        MovePlayer();
+    {
+        LOOM_PROFILE_SCOPE("Script");
+        runtime_.Tick();
     }
-    for (Mob& mob : mobs_) {
-        mob.body.vx = static_cast<float>(mob.body.facing) * mob.walkSpeed;
-        MoveBody(mob.body, kTuning.maxFallSpeed);
+    {
+        LOOM_PROFILE_SCOPE("Physics");
+        if (alive) {
+            MovePlayer();
+        }
+        for (Mob& mob : mobs_) {
+            mob.body.vx = static_cast<float>(mob.body.facing) * mob.walkSpeed;
+            MoveBody(mob.body, kTuning.maxFallSpeed);
+        }
     }
     TryEnterDoor();
     UpdateCamera();
     UpdateEffects();
-    MoveShots();
-    MoveEnemyShots();
+    {
+        LOOM_PROFILE_SCOPE("Shots");
+        MoveShots();
+        MoveEnemyShots();
+    }
     if (transition_.phase == TransitionPhase::None) {
+        LOOM_PROFILE_SCOPE("PlayerHits");
         CheckPlayerHits();
     }
-    CullAndSpawnMobs();
+    {
+        LOOM_PROFILE_SCOPE("CullSpawn");
+        CullAndSpawnMobs();
+    }
     // 쓰러진 틱에는 줄이지 않는다. 그래서 쓰러진 틱 뒤 respawnTicks 번째 틱에 다시 시작한다
     if (!alive && --player_.deadTicks == 0) {
         Respawn();
@@ -681,6 +696,53 @@ void World::SpawnMob(size_t spawnIndex) {
     if (index >= 0) {
         spawnStates_[spawnIndex].instance = mobs_[static_cast<size_t>(index)].instance;
     }
+}
+
+int World::SpawnStressMobs(int count) {
+    loom::Scheduler* sched = runtime_.Scheduler();
+    if (!sched || count <= 0) {
+        return 0;
+    }
+    // 화면 안에 몸통 전체가 드는 칸 중에서, 몸통 높이만큼 비어 있고 바로 아래가 고체·원웨이인 칸을 모은다. 양 끝 열(벽·문)은 뺀다
+    const Room& room = CurrentRoom();
+    const int rows = static_cast<int>(std::ceil(kTuning.mobHeight / static_cast<float>(kTileSize)));
+    const int firstTx = std::max(1, static_cast<int>(std::ceil(cameraX_ / static_cast<float>(kTileSize))));
+    const int lastTx = std::min(room.width - 2, TileOf(cameraX_ + static_cast<float>(kVirtualWidth)) - 1);
+    std::vector<std::pair<int, int>> cells;
+    for (int ty = rows - 1; ty + 1 < room.height; ++ty) {
+        for (int tx = firstTx; tx <= lastTx; ++tx) {
+            bool clear = room.IsSolid(tx, ty + 1) || room.IsOneWay(tx, ty + 1);
+            for (int r = 0; r < rows && clear; ++r) {
+                clear = !room.IsSolid(tx, ty - r) && !room.IsOneWay(tx, ty - r);
+            }
+            if (clear) {
+                cells.emplace_back(tx, ty);
+            }
+        }
+    }
+    if (cells.empty()) {
+        return 0;
+    }
+    // 칸을 한 바퀴 돌 때마다 칸 안에서 황금비 간격만큼 비켜 세운다
+    const float slack = std::max(0.0f, static_cast<float>(kTileSize) - kTuning.mobWidth);
+    int spawned = 0;
+    for (int i = 0; i < count; ++i) {
+        const auto [tx, ty] = cells[static_cast<size_t>(i) % cells.size()];
+        const size_t lap = static_cast<size_t>(i) / cells.size();
+        const float frac = std::fmod(static_cast<float>(lap) * 0.618034f, 1.0f);
+        Mob mob;
+        mob.stress = true;
+        mob.body.w = kTuning.mobWidth;
+        mob.body.h = kTuning.mobHeight;
+        mob.body.x = static_cast<float>(tx * kTileSize) + slack * frac;
+        mob.body.y = static_cast<float>((ty + 1) * kTileSize) - mob.body.h;
+        mob.body.facing = i % 2 == 0 ? 1 : -1;
+        if (mobs_.Spawn(*sched, "Walker", {}, std::move(mob)) < 0) {
+            break;
+        }
+        ++spawned;
+    }
+    return spawned;
 }
 
 // 바라보는 쪽 몸통 바로 옆, 몸통 가운데 높이에 샷을 낸다. 일반 샷은 화면에 maxShots 발이 있으면 나가지 않고,

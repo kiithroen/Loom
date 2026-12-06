@@ -391,6 +391,85 @@ bool RunWalkerPatrolTest(std::string& reason) {
     return NoRuntimeErrors(world, reason);
 }
 
+// 부하 시험 스폰용 방. 바닥, 고체 덩어리 위, 원웨이 위에 설 칸이 있다
+constexpr std::string_view kStressRoom =
+    "####################\n"
+    "#..................#\n"
+    "#..................#\n"
+    "#..................#\n"
+    "#.....====.........#\n"
+    "#..................#\n"
+    "#..................#\n"
+    "#..........###.....#\n"
+    "#.P........###.....#\n"
+    "####################\n";
+
+// 몸통이 고체·원웨이 칸과 겹치지 않고, 발밑이 칸 윗면에 붙어 있으며 그 아래 칸이 고체·원웨이인지
+bool StandsClear(const sideview::Room& room, const sideview::Body& b) {
+    const int tx0 = static_cast<int>(std::floor(b.x / kTileSize));
+    const int tx1 = static_cast<int>(std::floor((b.x + b.w - kEps) / kTileSize));
+    const int ty0 = static_cast<int>(std::floor(b.y / kTileSize));
+    const int ty1 = static_cast<int>(std::floor((b.y + b.h - kEps) / kTileSize));
+    for (int ty = ty0; ty <= ty1; ++ty) {
+        for (int tx = tx0; tx <= tx1; ++tx) {
+            if (room.IsSolid(tx, ty) || room.IsOneWay(tx, ty)) {
+                return false;
+            }
+        }
+    }
+    const float bottom = b.y + b.h;
+    const int below = static_cast<int>(std::lround(bottom / kTileSize));
+    if (std::fabs(bottom - static_cast<float>(below * kTileSize)) > kEps) {
+        return false;
+    }
+    for (int tx = tx0; tx <= tx1; ++tx) {
+        if (room.IsSolid(tx, below) || room.IsOneWay(tx, below)) {
+            return true;
+        }
+    }
+    return false;
+}
+
+bool RunStressSpawnTest(std::string& reason) {
+    sideview::World world;
+    if (!MakeWorld(world, kStressRoom, reason)) {
+        return false;
+    }
+    world.Step(Hold(0));
+    // 설 칸을 몇 바퀴 돌 만큼 띄운다(자리 잡기 값)
+    constexpr int kCount = 70;
+    const int spawned = world.SpawnStressMobs(kCount);
+    if (spawned != kCount || LiveMobs(world) != static_cast<size_t>(kCount)) {
+        reason = "부하 시험 잡몹이 " + std::to_string(kCount) + " 마리 나오지 않았다: " + std::to_string(spawned);
+        return false;
+    }
+    const sideview::Room& room = world.CurrentRoom();
+    for (const sideview::Mob& mob : world.Mobs()) {
+        if (!mob.stress || mob.spawnPoint >= 0 || !StandsClear(room, mob.body)) {
+            reason = "부하 시험 잡몹이 설 칸이 아닌 곳에 나왔거나 스폰 지점에 묶였다";
+            return false;
+        }
+    }
+    // Walker 스크립트로 걸으며 화면 안에 남는다(자리 잡기 값)
+    for (int t = 0; t < 20; ++t) {
+        world.Step(Hold(0));
+    }
+    if (!NoRuntimeErrors(world, reason)) {
+        return false;
+    }
+    if (LiveMobs(world) != static_cast<size_t>(kCount)) {
+        reason = "부하 시험 잡몹이 걷는 동안 사라졌다";
+        return false;
+    }
+    for (const sideview::Mob& mob : world.Mobs()) {
+        if (mob.walkSpeed <= 0.0f || !StandsClear(room, mob.body)) {
+            reason = "부하 시험 잡몹이 Walker 처럼 걷지 않거나 발판에서 벗어났다";
+            return false;
+        }
+    }
+    return true;
+}
+
 bool RunOffscreenCullTest(std::string& reason) {
     sideview::World world;
     if (!MakeWorld(world, kWideRoom, reason)) {
@@ -2197,6 +2276,7 @@ void RunSideviewTests(int& passed, int& failed) {
     RunTest("Sideview/wall_stops_run", RunWallStopsRunTest, passed, failed);
     RunTest("Sideview/walker_patrol", RunWalkerPatrolTest, passed, failed);
     RunTest("Sideview/offscreen_cull", RunOffscreenCullTest, passed, failed);
+    RunTest("Sideview/stress_spawn", RunStressSpawnTest, passed, failed);
     RunTest("Sideview/reload_keeps_player", RunReloadKeepsPlayerTest, passed, failed);
     RunTest("Sideview/one_way_platform", RunOneWayPlatformTest, passed, failed);
     RunTest("Sideview/wall_slide_jump", RunWallSlideJumpTest, passed, failed);

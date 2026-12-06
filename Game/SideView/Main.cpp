@@ -1,4 +1,5 @@
 // 횡스크롤 샘플 실행 파일(데스크톱·웹·안드로이드). 방 묶음과 스크립트를 읽어 프레임워크 앱 루프에 연결한다
+#include <cstdint>
 #include <cstdio>
 #include <filesystem>
 #include <optional>
@@ -6,6 +7,7 @@
 #include <vector>
 
 #include "Framework/App.h"
+#include "Framework/Profiler.h"
 #if !defined(__ANDROID__) && !defined(__EMSCRIPTEN__)
 #include "Framework/AssetDir.h"
 #endif
@@ -20,6 +22,22 @@ namespace {
 // 데스크톱 개발 빌드가 에셋 폴더 변경을 살피는 간격(틱)
 constexpr int kAssetPollTicks = 30;
 #endif
+
+// 프로파일러가 켜져 있을 때 스킬 버튼 한 번에 띄우는 부하 시험용 Walker 수
+constexpr int kStressSpawn = 200;
+
+// 프로파일러 카운터. 틱마다 마지막 값이 남는다
+void SetProfilerCounters(sideview::World& world) {
+    framework::Profiler& prof = framework::Profiler::Instance();
+    prof.SetCounter("mobs", static_cast<int64_t>(world.Mobs().Size()));
+    prof.SetCounter("shots", static_cast<int64_t>(world.Shots().size()));
+    prof.SetCounter("enemy shots", static_cast<int64_t>(world.EnemyShots().size()));
+    prof.SetCounter("explosions", static_cast<int64_t>(world.Explosions().size()));
+    if (const loom::Scheduler* sched = world.ScriptScheduler()) {
+        prof.SetCounter("script instances", static_cast<int64_t>(sched->LastTickStats().activeInstances));
+        prof.SetCounter("script instructions", static_cast<int64_t>(sched->LastTickStats().instructionsExecuted));
+    }
+}
 
 // 아날로그 스틱이 반쯤 넘어가야 달린다
 int DigitalMoveX(float moveX) {
@@ -153,7 +171,11 @@ int main(int argc, char** argv) {
         in.dashPressed = input.IsPressed(framework::Button::Roll);
         in.shotPressed = input.IsPressed(framework::Button::Secondary);
         in.shotHeld = input.IsDown(framework::Button::Secondary);
+        if (framework::Profiler::Instance().Enabled() && input.IsPressed(framework::Button::Skill)) {
+            world.SpawnStressMobs(kStressSpawn);
+        }
         world.Step(in);
+        SetProfilerCounters(world);
     };
     hooks.onRender = [&](int, int) { sideview::RenderWorld(world, sheet, overlay); };
 

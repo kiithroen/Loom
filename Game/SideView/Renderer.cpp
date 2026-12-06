@@ -7,6 +7,7 @@
 #include <cstdio>
 #include <string_view>
 
+#include "Framework/Profiler.h"
 #include "Tuning.h"
 #include "raylib.h"
 
@@ -48,7 +49,7 @@ constexpr int kHpPipW = 3;
 constexpr int kHpPipH = 8;
 constexpr int kHpPipGap = 1;
 
-// 잡몹 종류. 그 잡몹을 띄운 스폰 지점의 스크립트로 정한다
+// 잡몹 종류. 그 잡몹을 띄운 스폰 지점의 스크립트로 정한다. 부하 시험 잡몹은 Walker 다
 enum class MobKind { Walker, Turret, Boss, Other };
 
 // 카메라 좌표는 정수로 내려 도트가 흔들리지 않게 한다
@@ -74,6 +75,9 @@ bool Exposed(const Room& room, int tx, int ty) {
 MobKind KindOf(const World& world, const Mob& mob) {
     if (mob.boss) {
         return MobKind::Boss;
+    }
+    if (mob.stress) {
+        return MobKind::Walker;
     }
     const Room& room = world.CurrentRoom();
     if (mob.spawnPoint < 0 || mob.spawnPoint >= static_cast<int>(room.spawns.size())) {
@@ -383,20 +387,31 @@ void RenderWorld(const World& world, const SpriteSheet& sheet, const RenderOverl
     // 스크롤 중에는 새 방 좌표에서 prevOffsetX 에 붙은 옛 방도 함께 그린다
     const Transition& transition = world.CurrentTransition();
     const int prevCamX = camX - static_cast<int>(std::lround(transition.prevOffsetX));
-    if (sheet.IsLoaded()) {
+    {
+        LOOM_PROFILE_SCOPE("Room");
         if (transition.phase == TransitionPhase::Scrolling) {
-            DrawRoom(sheet, world, transition.fromRoom, prevCamX);
+            if (sheet.IsLoaded()) {
+                DrawRoom(sheet, world, transition.fromRoom, prevCamX);
+            } else {
+                DrawRoomShapes(world, transition.fromRoom, prevCamX);
+            }
         }
-        DrawRoom(sheet, world, world.CurrentRoomIndex(), camX);
-        DrawActors(sheet, world, camX);
-    } else {
-        if (transition.phase == TransitionPhase::Scrolling) {
-            DrawRoomShapes(world, transition.fromRoom, prevCamX);
+        if (sheet.IsLoaded()) {
+            DrawRoom(sheet, world, world.CurrentRoomIndex(), camX);
+        } else {
+            DrawRoomShapes(world, world.CurrentRoomIndex(), camX);
         }
-        DrawRoomShapes(world, world.CurrentRoomIndex(), camX);
-        DrawActorShapes(world, camX);
+    }
+    {
+        LOOM_PROFILE_SCOPE("Actors");
+        if (sheet.IsLoaded()) {
+            DrawActors(sheet, world, camX);
+        } else {
+            DrawActorShapes(world, camX);
+        }
     }
 
+    LOOM_PROFILE_SCOPE("Hud");
     const Player& player = world.PlayerState();
     DrawRectangle(0, 0, kVirtualWidth, kHudHeight, kHudBack);
     DrawText(room.name.c_str(), 6, 6, 10, kHudText);

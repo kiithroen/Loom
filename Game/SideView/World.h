@@ -61,6 +61,7 @@ struct Mob {
     int contactDamage = 0;   // 플레이어와 겹치면 주는 피해. 스크립트가 SetContactDamage 로 정한다
     bool boss = false;       // 보스 스폰에서 띄웠는지. 보스는 화면 밖으로 나가도 지우지 않는다
     bool guarded = false;    // 켜져 있으면 맞은 샷을 피해 없이 튕겨 낸다. 스크립트가 SetGuard 로 정한다
+    bool stress = false;     // 부하 시험으로 띄운 Walker. 스폰 지점이 없다(spawnPoint = -1)
 };
 
 // 플레이어 샷. 스크립트 없이 호스트가 옮기고 맞힌다
@@ -162,6 +163,9 @@ public:
     void WarpTo(int roomIndex, float x, float y);
     // 테스트·디버그용. 막기와 상관없이 index 칸 잡몹이 샷에 맞은 것처럼 체력을 깎는다(번쩍임, 쓰러짐, 보스 처치 포함)
     void DamageMob(size_t index, int damage);
+    // 부하 시험용. 지금 화면에서 설 수 있는 빈칸(아래가 고체·원웨이)을 왼쪽 위부터 돌아가며 Walker 를 count 마리 띄운다.
+    // 스폰 지점에 묶이지 않고 상한도 보지 않는다. 띄운 수를 돌려준다(설 칸이 없거나 스크립트가 없으면 0)
+    int SpawnStressMobs(int count);
     // 어빌리티를 얻는다. 처음 얻으면 알림을 띄운다. 얻은 어빌리티는 다시 시작해도 남고 Reset 이 지운다.
     // 보상이 있는 방의 보스가 쓰러질 때 부르고, 테스트·디버그에서도 부른다
     void UnlockAbility(Ability ability);
