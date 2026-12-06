@@ -8,9 +8,12 @@
 생성기는 스스로 검사한다. 줄 길이·줄 수가 선언한 크기와 다르거나, 팔레트 밖 문자·색이 있거나,
 사각형이 겹치거나 아틀라스 밖으로 나가면 예외로 멈춘다. 같은 입력이면 같은 바이트를 쓴다.
 맞은 적을 그리는 흰 실루엣 사본은 실행 때 framework::AtlasTexture 가 팔레트 kWhite 색으로 붙인다.
+빛나는 픽셀(박쥐 눈, 효과의 불씨·마력)은 SPRITE_GLOW 의 스프라이트·팔레트 문자에 발광 배율을 주면
+그 픽셀 알파를 발광 텍셀 표시(Framework/SpriteGlow.h, 상수는 그 헤더에서 읽는다)로 쓴다.
 """
 
 import argparse
+import re
 from pathlib import Path
 
 from PIL import Image
@@ -23,6 +26,7 @@ GUTTER = 1
 ROOT = Path(__file__).resolve().parent.parent
 ATLAS_PATH = ROOT / "Game" / "Survivor" / "Assets" / "atlas.png"
 HEADER_PATH = ROOT / "Game" / "Survivor" / "AtlasLayout.h"
+GLOW_HEADER_PATH = ROOT / "Framework" / "SpriteGlow.h"
 
 # 밤 들판·묘지 제한 팔레트. (문자, C++ 이름, RGB) 순서가 AtlasLayout.h 의 순서다
 PALETTE_TABLE = [
@@ -59,6 +63,58 @@ PALETTE[TRANSPARENT] = (0, 0, 0, 0)
 
 class AtlasError(Exception):
     """아틀라스 검사 실패."""
+
+
+def read_glow_rule():
+    """Framework/SpriteGlow.h 의 (kGlowLevels, kGlowStep). 알파 255 - n 텍셀은 알베도에 1 + n × kGlowStep 을 곱한다."""
+    text = GLOW_HEADER_PATH.read_text(encoding="utf-8")
+    levels = re.search(r"constexpr int kGlowLevels = (\d+);", text)
+    step = re.search(r"constexpr float kGlowStep = ([0-9.]+)f;", text)
+    if not levels or not step:
+        raise AtlasError(f"{GLOW_HEADER_PATH.relative_to(ROOT)} 에서 kGlowLevels·kGlowStep 을 찾지 못했다")
+    return int(levels.group(1)), float(step.group(1))
+
+
+# 빛나는 픽셀. 스프라이트 이름 → {팔레트 문자: 발광 배율}. 배율은 1 + n × kGlowStep 꼴이어야 한다
+FIRE_GLOW = {"W": 4.0, "e": 3.0, "f": 2.0}
+MAGIC_GLOW = {"W": 3.0, "m": 2.0}
+SOUL_GLOW = {"W": 3.0, "m": 2.0, "u": 1.75}
+SPRITE_GLOW = {
+    "kBat": {"e": 4.0},
+    "kBoltH": MAGIC_GLOW,
+    "kBoltD": MAGIC_GLOW,
+    "kBoltV": MAGIC_GLOW,
+    "kBlade": {"W": 2.0},
+    "kShot": {"W": 3.0, "p": 2.0, "v": 1.5},
+    "kAuraRune": SOUL_GLOW,
+    "kAuraMote": SOUL_GLOW,
+    "kFlame": FIRE_GLOW,
+    "kFlameSmall": FIRE_GLOW,
+    "kBurstCore": FIRE_GLOW,
+    "kBurstPuff": FIRE_GLOW,
+    "kSlashH": MAGIC_GLOW,
+    "kSlashD": MAGIC_GLOW,
+    "kSlashV": MAGIC_GLOW,
+    "kTelegraph": FIRE_GLOW,
+}
+
+
+def glow_alphas(sprite_names):
+    """{스프라이트 이름: {팔레트 문자: 알파}}. 배율이 발광 단계에 맞지 않거나 이름·문자가 없으면 멈춘다."""
+    levels, step = read_glow_rule()
+    out = {}
+    for name, table in SPRITE_GLOW.items():
+        if name not in sprite_names:
+            raise AtlasError(f"SPRITE_GLOW: 없는 스프라이트 {name}")
+        out[name] = {}
+        for ch, multiplier in table.items():
+            if ch not in PALETTE or ch == TRANSPARENT:
+                raise AtlasError(f"SPRITE_GLOW {name}: 팔레트 밖 문자 {ch!r}")
+            level = (multiplier - 1.0) / step
+            if abs(level - round(level)) > 1e-6 or not 1 <= round(level) <= levels:
+                raise AtlasError(f"SPRITE_GLOW {name} {ch!r}: 배율 {multiplier} 는 1 + n × {step} (n = 1 ~ {levels}) 꼴이 아니다")
+            out[name][ch] = 255 - round(level)
+    return out
 
 
 # ---------------------------------------------------------------- 그리드 도우미
@@ -1210,11 +1266,13 @@ def check_rects(rects):
                 raise AtlasError(f"{ni} 와 {nj} 의 사각형이 겹친다")
 
 
-def stamp(atlas, x, y, lines):
+def stamp(atlas, x, y, lines, glow):
+    """glow 는 {팔레트 문자: 발광 텍셀 알파}. 그 문자 픽셀은 알파만 바꿔 쓴다."""
     for dy, row in enumerate(lines):
         for dx, ch in enumerate(row):
             if ch != TRANSPARENT:
-                atlas.putpixel((x + dx, y + dy), PALETTE[ch])
+                r, g, b, a = PALETTE[ch]
+                atlas.putpixel((x + dx, y + dy), (r, g, b, glow.get(ch, a)))
 
 
 def build():
@@ -1230,6 +1288,7 @@ def build():
     names = [s[0] for s in sprites]
     if len(set(names)) != len(names):
         raise AtlasError("스프라이트 이름이 겹친다")
+    glows = glow_alphas(set(names))
 
     items = []
     images = {}
@@ -1245,9 +1304,10 @@ def build():
     atlas = Image.new("RGBA", (WIDTH, HEIGHT), PALETTE[TRANSPARENT])
     for key, _, _ in items:
         x, y = placed[key]
-        stamp(atlas, x, y, images[key])
+        stamp(atlas, x, y, images[key], glows.get(key[0], {}))
 
     allowed = set(PALETTE.values())
+    allowed |= {PALETTE[ch][:3] + (a,) for table in glows.values() for ch, a in table.items()}
     bad = {px for px in atlas.getdata() if px not in allowed}
     if bad:
         raise AtlasError(f"팔레트 밖 색이 있다: {sorted(bad)}")
@@ -1310,8 +1370,12 @@ def render_header(layout):
 
 def save_preview(atlas, path):
     scale = 4
+    # 발광 텍셀 알파는 불투명으로 보고 섞는다
+    levels, _ = read_glow_rule()
+    opaque = atlas.copy()
+    opaque.putalpha(atlas.getchannel("A").point(lambda a: 255 if 255 - levels <= a < 255 else a))
     bg = Image.new("RGBA", atlas.size, (52, 50, 62, 255))
-    bg.alpha_composite(atlas)
+    bg.alpha_composite(opaque)
     big = bg.resize((atlas.width * scale, atlas.height * scale), Image.NEAREST)
     path = Path(path)
     path.parent.mkdir(parents=True, exist_ok=True)
@@ -1327,7 +1391,7 @@ def main():
     ATLAS_PATH.parent.mkdir(parents=True, exist_ok=True)
     atlas.save(ATLAS_PATH, optimize=False)
     HEADER_PATH.write_bytes(render_header(layout).encode("utf-8"))
-    used = len({px for px in atlas.getdata() if px[3] != 0})
+    used = len({px[:3] for px in atlas.getdata() if px[3] != 0})
     print(f"wrote {ATLAS_PATH.relative_to(ROOT)} ({WIDTH}x{HEIGHT}, {used}/{len(PALETTE_TABLE)} colors)")
     print(f"wrote {HEADER_PATH.relative_to(ROOT)} ({len(layout)} sprites)")
     if args.preview:

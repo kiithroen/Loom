@@ -57,21 +57,7 @@ constexpr float kSmallFlamesPerArea = 1.0f / 70.0f;
 constexpr float kGoldenAngle = 2.39996323f;
 constexpr float kTau = 6.2831853f;
 
-// 빛나는 효과의 머티리얼 밝기(알베도 배율). 1.0 을 넘은 픽셀이 블룸으로 번진다. 모양마다 하나다
-constexpr float kLookBrightness[] = {
-    2.0f,  // Bolt
-    1.0f,  // Blade
-    1.4f,  // Aura
-    1.5f,  // Flame
-    1.5f,  // Slash
-    1.0f,  // Bottle
-    2.0f,  // Burst
-    1.8f,  // Shot
-    1.0f,  // Bone
-};
-static_assert(std::size(kLookBrightness) == static_cast<size_t>(HitboxLook::Count));
-constexpr float kTelegraphBrightness = 2.0f;
-// 덮는 판·흐린 글자의 알파. 블렌딩이 선형 공간이라 sRGB 공간에서 섞던 때와 같은 어둡기·흐림을 내는 값이다
+// 덮는 판·흐린 글자의 알파. 블렌딩이 선형 공간이라 sRGB 공간에서 섞을 때와 같은 어둡기·흐림을 내는 값이다
 constexpr float kBannerBackAlpha = 0.87f;
 constexpr float kChoiceBackAlpha = 0.9f;
 constexpr float kResultBackAlpha = 0.95f;
@@ -177,12 +163,6 @@ const EnemyArt& ArtForKind(int kind) {
     return table[static_cast<size_t>(std::clamp(kind, 0, static_cast<int>(kEnemyKinds.size()) - 1))];
 }
 
-void UseBrightness(float k) {
-    framework::SpriteMaterial material;
-    material.brightness = k;
-    framework::SetSpriteMaterial(material);
-}
-
 void DrawGround(const SpriteSheet& art, const FieldView& cam) {
     framework::ClearCanvas(ToColor(atlas::palette::kNight));
     const int tx0 = framework::WorldToTile(static_cast<float>(cam.x), kGroundTile);
@@ -284,28 +264,16 @@ void DrawEnemies(const World& world, const SpriteSheet& art, const FieldView& ca
         const bool movesItself = e.brain == Brain::Scripted && std::abs(e.scripted.moveX) > kFacingMinSpeed;
         const bool faceLeft = movesItself ? e.scripted.moveX < 0.0f : p.x < e.x;
         art.Draw(*sprite, ix, iy, faceLeft, false, e.flashTicks > 0);
-    }
-}
-
-// 예고: 몸 둘레를 도는 경고 불똥. 빛나는 머티리얼로 모아 그리려고 적을 다 그린 뒤 따로 그린다(모든 적 위에 온다).
-// 맞아 번쩍여도 보이도록 끄지 않는다
-void DrawTelegraphs(const World& world, const SpriteSheet& art, const FieldView& cam) {
-    const int64_t tick = world.TickCount();
-    UseBrightness(kTelegraphBrightness);
-    for (const Enemy& e : world.Enemies()) {
-        if (e.scripted.warnTicks <= 0 || !OnScreen(e.x - cam.x, e.y - cam.y, 20.0f)) {
-            continue;
-        }
-        const int ix = framework::ToScreen(e.x, cam.x);
-        const int iy = framework::ToScreen(e.y, cam.y);
-        const float r = e.radius + kTelegraphGap;
-        for (int i = 0; i < kTelegraphSparks; ++i) {
-            const float a = kTau * static_cast<float>(i) / kTelegraphSparks +
-                            static_cast<float>(tick) * framework::PerTick(kTelegraphSpin);
-            art.Draw(Frame(atlas::kTelegraph, tick / 4 + i), ix + Round(std::cos(a) * r), iy + Round(std::sin(a) * r));
+        // 예고: 몸 둘레를 도는 경고 불똥. 맞아 번쩍여도 보이도록 끄지 않는다
+        if (warning) {
+            const float r = e.radius + kTelegraphGap;
+            for (int i = 0; i < kTelegraphSparks; ++i) {
+                const float a = kTau * static_cast<float>(i) / kTelegraphSparks +
+                                static_cast<float>(tick) * framework::PerTick(kTelegraphSpin);
+                art.Draw(Frame(atlas::kTelegraph, tick / 4 + i), ix + Round(std::cos(a) * r), iy + Round(std::sin(a) * r));
+            }
         }
     }
-    framework::ResetSpriteMaterial();
 }
 
 // 원 둘레에 조각 그림을 같은 간격으로 늘어놓는다. 조각 수는 둘레 길이로 정한다
@@ -414,30 +382,6 @@ void DrawHitbox(const Hitbox& h, const World& world, const SpriteSheet& art, con
         case HitboxLook::Count:
             break;
     }
-}
-
-// 히트박스를 모양별로 모아 모양의 밝기로 그린다(머티리얼을 바꿀 때마다 배치가 끊긴다). 순서는 모양 순서, 같은 모양은 테이블 순서다
-void DrawHitboxes(const World& world, const SpriteSheet& art, const FieldView& cam) {
-    static std::array<std::vector<const Hitbox*>, static_cast<size_t>(HitboxLook::Count)> byLook;
-    for (std::vector<const Hitbox*>& list : byLook) {
-        list.clear();
-    }
-    for (const Hitbox& h : world.Hitboxes()) {
-        const size_t look = static_cast<size_t>(h.look);
-        if (look < byLook.size()) {
-            byLook[look].push_back(&h);
-        }
-    }
-    for (size_t look = 0; look < byLook.size(); ++look) {
-        if (byLook[look].empty()) {
-            continue;
-        }
-        UseBrightness(kLookBrightness[look]);
-        for (const Hitbox* h : byLook[look]) {
-            DrawHitbox(*h, world, art, cam);
-        }
-    }
-    framework::ResetSpriteMaterial();
 }
 
 void DrawPlayer(const World& world, const SpriteSheet& art, const FieldView& cam) {
@@ -600,11 +544,12 @@ void RenderWorld(const World& world, const SpriteSheet& art, const RenderOverlay
     {
         LOOM_PROFILE_SCOPE("Enemies");
         DrawEnemies(world, art, cam);
-        DrawTelegraphs(world, art, cam);
     }
     {
         LOOM_PROFILE_SCOPE("Hitboxes");
-        DrawHitboxes(world, art, cam);
+        for (const Hitbox& h : world.Hitboxes()) {
+            DrawHitbox(h, world, art, cam);
+        }
     }
     LOOM_PROFILE_SCOPE("Hud");
     DrawPlayer(world, art, cam);
