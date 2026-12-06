@@ -1,6 +1,8 @@
 // 2계층 프레임워크 헤드리스 테스트. framework::ObjectTable 의 수명·조회·순회를 게임과 무관한 작은 오브젝트로 확인하고,
-// framework::Profiler 의 구역 트리·호출 수·자기 시간·기다리는 구역·카운터·켜고 끄기 규칙을 확인한다(시간 값 자체는 보지 않는다)
+// framework::Profiler 의 구역 트리·호출 수·자기 시간·기다리는 구역·카운터·켜고 끄기 규칙(시간 값 자체는 보지 않는다)과
+// framework::AppendSilhouette 의 실루엣 사본 규칙을 확인한다
 
+#include <algorithm>
 #include <cmath>
 #include <cstdio>
 #include <cstdint>
@@ -9,6 +11,7 @@
 
 #include "Framework/ObjectTable.h"
 #include "Framework/Profiler.h"
+#include "Framework/Silhouette.h"
 #include "Loom/ScriptRuntime.h"
 #include "TestSupport.h"
 
@@ -501,6 +504,43 @@ bool RunProfilerScopeTest(std::string& reason) {
     return true;
 }
 
+// 원본 픽셀은 그대로 두고, 뒤에 붙은 사본은 알파만 원본을 따르고(사본 알파를 곱해서) 색은 사본 색이며 알파 0 은 완전 투명이다
+bool RunAppendSilhouetteTest(std::string& reason) {
+    // 3x2 RGBA8. 알파가 0·불투명·반투명인 픽셀이 섞여 있다(자리 잡기 값)
+    const std::vector<uint8_t> source = {
+        10, 20, 30, 255, 40, 50, 60, 0,   70, 80, 90, 128,
+        1,  2,  3,  0,   4,  5,  6,  255, 7,  8,  9,  1,
+    };
+    constexpr int kW = 3;
+    constexpr int kH = 2;
+    struct Case {
+        uint8_t r, g, b, a;
+    };
+    for (const Case c : {Case{255, 255, 255, 255}, Case{245, 243, 235, 128}}) {
+        std::vector<uint8_t> pixels = source;
+        framework::AppendSilhouette(pixels, kW, kH, c.r, c.g, c.b, c.a);
+        if (pixels.size() != source.size() * 2) {
+            reason = "사본을 붙인 크기가 원본의 두 배가 아니다: " + std::to_string(pixels.size());
+            return false;
+        }
+        if (!std::equal(source.begin(), source.end(), pixels.begin())) {
+            reason = "원본 픽셀이 바뀌었다";
+            return false;
+        }
+        for (size_t i = 0; i < source.size(); i += 4) {
+            const unsigned alpha = static_cast<unsigned>(source[i + 3]) * c.a / 255u;
+            const uint8_t* out = &pixels[source.size() + i];
+            const bool ok = alpha == 0 ? (out[0] == 0 && out[1] == 0 && out[2] == 0 && out[3] == 0)
+                                       : (out[0] == c.r && out[1] == c.g && out[2] == c.b && out[3] == alpha);
+            if (!ok) {
+                reason = "사본 픽셀 " + std::to_string(i / 4) + " 이 실루엣 규칙과 다르다";
+                return false;
+            }
+        }
+    }
+    return true;
+}
+
 }  // namespace
 
 void RunFrameworkTests(int& passed, int& failed) {
@@ -515,4 +555,5 @@ void RunFrameworkTests(int& passed, int& failed) {
     RunTest("Framework/profiler_unbalanced", RunProfilerUnbalancedTest, passed, failed);
     RunTest("Framework/profiler_counters_history", RunProfilerCountersHistoryTest, passed, failed);
     RunTest("Framework/profiler_scope", RunProfilerScopeTest, passed, failed);
+    RunTest("Framework/append_silhouette", RunAppendSilhouetteTest, passed, failed);
 }

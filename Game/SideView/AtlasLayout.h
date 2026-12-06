@@ -18,9 +18,7 @@ struct Rgba {
 };
 
 inline constexpr int kWidth = 256;
-inline constexpr int kHeight = 232;
-// 모든 스프라이트는 이만큼 아래에 흰 실루엣 사본이 있다
-inline constexpr int kFlashOffsetY = 116;
+inline constexpr int kHeight = 116;
 
 inline constexpr Sprite kPlayerIdle[2] = {{0, 0, 16, 24}, {16, 0, 16, 24}};
 inline constexpr Sprite kPlayerRun[4] = {{32, 0, 16, 24}, {48, 0, 16, 24}, {64, 0, 16, 24}, {80, 0, 16, 24}};

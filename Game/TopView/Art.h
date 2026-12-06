@@ -3,6 +3,7 @@
 #include <string>
 
 #include "AtlasFx.h"
+#include "Framework/AtlasTexture.h"
 #include "raylib.h"
 
 namespace game {
@@ -43,11 +44,10 @@ inline constexpr Color kPurple = {168, 78, 201, 255};      // #a84ec9
 // 512x512 스프라이트 아틀라스(Assets/atlas.png)를 그린다. 왼쪽 위 256x256 은 16x16 셀 단위이고, 연출 스프라이트는 AtlasFx.h 의 영역으로 그린다
 class SpriteAtlas {
 public:
-    ~SpriteAtlas();
-
+    // 실패하면 돌던 텍스처를 그대로 두고 false 다. 창(GL 문맥)이 있어야 한다
     bool Load(std::string& error);
-    void Unload();
-    bool IsLoaded() const { return loaded_; }
+    void Unload() { atlas_.Unload(); }
+    bool IsLoaded() const { return atlas_.IsLoaded(); }
 
     void DrawCell(int col, int row, int px, int py, bool flipX = false, Color tint = WHITE) const;
     void DrawCellScaled(int col, int row, Rectangle dst, bool flipX = false, Color tint = WHITE) const;
@@ -57,16 +57,13 @@ public:
     void DrawBoss(int col, int row, int cx, int cy, bool flipX = false, Color tint = WHITE) const;
     void DrawBossScaled(int col, int row, Rectangle dst, bool flipX = false, Color tint = WHITE) const;
 
-    // Begin~End 사이에 그린 셀을 알파 모양 그대로 tint 한 색으로 칠한다(피격 섬광 실루엣).
-    // 셰이더를 만들지 못한 환경에서는 아무것도 하지 않아 평소처럼 tint 곱으로 그려진다
-    void BeginSilhouette() const;
-    void EndSilhouette() const;
+    // Begin~End 사이에 그린 셀은 흰 실루엣 사본에서 읽어 알파 모양 그대로 tint 한 색으로 칠한다(피격 섬광 실루엣)
+    void BeginSilhouette() const { silhouette_ = true; }
+    void EndSilhouette() const { silhouette_ = false; }
 
 private:
-    Texture2D texture_{};
-    Shader silhouette_{};
-    bool loaded_ = false;
-    bool hasSilhouette_ = false;
+    framework::AtlasTexture atlas_;
+    mutable bool silhouette_ = false;  // 그리기 상태라 const 그리기 함수에서도 켜고 끈다
 };
 
 }  // namespace game

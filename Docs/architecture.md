@@ -27,6 +27,7 @@ flowchart TD
   - 입력 추상화(키보드·게임패드·모바일 터치 버튼을 단일 입력 구조체로 통합). 터치 버튼은 `AppConfig::touchOverlay` 로 끄거나(PC), 항상 켜거나(안드로이드), 첫 터치 뒤에 켠다(웹). 오른쪽 위 일시정지 버튼과 안드로이드 뒤로 가기 키는 `Pause` 다. 버튼 크기는 화면 짧은 변에 비례하되 논리 픽셀(웹 CSS 픽셀, 안드로이드 dp) 범위로 묶는다. 화면 픽셀/논리 픽셀 배율은 웹 `devicePixelRatio`, 안드로이드 화면 밀도/160 이다(`DisplayScale`). 게임은 `IsTouchOverlayActive` 로 화면 안내 문구를 터치 버튼 기준으로 바꾼다. 웹은 raylib 웹 터치 콜백이 손가락을 뗄 때 뗀 점 대신 마지막 점을 지우므로, 터치 버튼은 캔버스 터치 이벤트의 `touches` 를 JS 에서 따로 추적해 읽는다
   - 칩튠 오디오: `Framework/Synth.h` 는 raylib 없는 결정적 파형 합성(펄스·삼각파·LFSR 노이즈, 주파수 스윕, 노트 열, 16스텝 패턴 루프 곡 `LoopSong`)이고, `Framework/AudioPlayer.h` 는 게임이 정한 번호로 효과음(`Sound`)을 틀고 BGM 루프 하나를 `AudioStream` 으로 이어 채운다. 효과음 레시피와 곡 데이터, 마스터 게인은 게임이 갖는다. 웹은 첫 입력에서 오디오 잠금을 풀고, 화면에서 내려가면 게임이 `onSuspend` 에서 BGM 을 멈춘다
   - 리소스 로더(`LoadFileData` / 임베드 헤더). 웹 오디오 잠금은 miniaudio 가 click·touchend 에서, `Web/shell.html` 이 keydown 에서 푼다
+  - 스프라이트 아틀라스(`Framework/AtlasTexture.h`): 게임 폴더의 PNG 를 플랫폼별 경로(데스크톱 게임 폴더, 웹 가상 파일 시스템 루트, 안드로이드 APK 에셋)로 읽어 디코딩하고, 아래에 같은 크기의 실루엣 사본(`Framework/Silhouette.h` 의 `AppendSilhouette`, 헤더만)을 붙인 높이 두 배 텍스처로 포인트 필터를 걸어 올린다. 그릴 때는 원본 좌표 사각형과 뒤집기·실루엣 여부를 주며, 실루엣 사본에 tint 를 곱하면 한 색 실루엣(피격 섬광·잔상)이다. GPU 텍스처 압축·밉맵은 쓰지 않는다. 사각형 표와 게임별 그리기 도우미는 게임의 `Art.*` 가 갖는다
   - 디버그 UI(데스크톱, `LOOM_ENABLE_DEBUG_UI`): `game_debug_ui` 타깃의 `Framework/DebugUi.h` 가 Dear ImGui 사이드 패널과 공통 Loom / Time 탭(시간 조절, 틱 통계, 런타임 오류, 인스턴스·트랙 인스펙터, 추적 로그)을 갖고 게임은 자기 탭을 더한다. 시간 조절 `Framework/DebugTime.h` 는 디버그 UI 없이도 쓴다([`debug_ui.md`](debug_ui.md))
   - 프레임 프로파일러(`Framework/Profiler.h`, 헤더만): 이름 붙은 구역을 계층으로 재 최근 프레임의 평균·최대·자기 시간과 카운터를 모은다. 앱 루프가 입력·틱·그리기·출력·버퍼 교체(기다림) 구역을 스스로 나누고, `F2`·세 손가락 터치로 창 HUD 를 켜며 끌 때 보고서를 로그에 남긴다. 헤더만이라 시뮬레이션 계층도 구역을 건다([`profiler.md`](profiler.md))
   - 저장 파일(`Framework/Storage.h`): `AppConfig::storageId` 이름의 플랫폼별 저장 폴더(Windows `%APPDATA%`, 그 밖의 데스크톱 `$XDG_DATA_HOME`, 웹은 IndexedDB 와 동기화하는 IDBFS 폴더, 안드로이드는 앱 내부 저장소 `internalDataPath`)에 파일 이름으로 읽고 쓴다. 쓰기는 임시 파일을 거쳐 바꿔치기하고, 웹은 쓴 뒤 IndexedDB 에 반영한다. 웹은 IndexedDB 에서 불러오기를 마친 첫 프레임에 `onInit` 을 부른다
@@ -49,7 +50,7 @@ flowchart TD
 | `loom_core` | 1계층 (`Loom::Core`) | `Include/Loom/`, `Source/Loom/` |
 | `loom_runtime` | 2계층 헤드리스 공통 런타임 | `Include/Loom/` (`ScriptRuntime.h`, `RuntimeTools.h`, `HeadlessTest.h`), `Source/Loom/` (`ScriptRuntime.cpp`, `RuntimeTools.cpp`) |
 | `game_framework_headers` | 2계층 공통 헤더 경로(`"Framework/X.h"`, 저장소 루트) | 헤더만 쓰는 헤드리스 타깃(`topview_sim`·테스트)이 링크한다 |
-| `game_framework` | 2계층 raylib 플랫폼 셸과 게임 공통 도구 | `Framework/` (`Input.h`, `FixedLoop.h`, `App.*`, `Storage.*`, `Synth.*`, `AudioPlayer.*`, `DebugTime.h`, `ObjectTable.h`, `Profiler.h`, 데스크톱 개발용 `AssetDir.h`·`FrameSheet.*`). `ObjectTable.h`·`Profiler.h` 는 헤더만이라 raylib 없는 `topview_sim`·테스트도 쓴다 |
+| `game_framework` | 2계층 raylib 플랫폼 셸과 게임 공통 도구 | `Framework/` (`Input.h`, `FixedLoop.h`, `App.*`, `Storage.*`, `Synth.*`, `AudioPlayer.*`, `AtlasTexture.*`, `Silhouette.h`, `DebugTime.h`, `ObjectTable.h`, `Profiler.h`, 데스크톱 개발용 `AssetDir.h`·`FrameSheet.*`). `ObjectTable.h`·`Profiler.h`·`Silhouette.h` 는 헤더만이라 raylib 없는 `topview_sim`·테스트도 쓴다 |
 | `game_debug_ui` | 2계층 디버그 패널(데스크톱, `LOOM_ENABLE_DEBUG_UI`) | `Framework/DebugUi.*` |
 | `topview_sim` / `loom_topview` | 3계층 탑다운 샘플 게임 | `Game/TopView/` ([`sample_topview.md`](sample_topview.md)) |
 | `sideview_sim` / `loom_sideview` | 3계층 횡스크롤 샘플 게임(데스크톱만) | `Game/SideView/` ([`sample_sideview.md`](sample_sideview.md)) |

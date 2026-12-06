@@ -159,6 +159,7 @@ if(LOOM_BUILD_GAME)
         Framework/Synth.cpp
         Framework/AudioPlayer.cpp
         Framework/FrameSheet.cpp
+        Framework/AtlasTexture.cpp
     )
     target_link_libraries(game_framework PUBLIC game_framework_headers raylib PRIVATE loom_project_options)
     if(ANDROID)

@@ -10,6 +10,7 @@ Loom 스크립트 엔진과 raylib 기반 Pyxel 스타일 레트로 게임(PC·�
 ## 공통: 게임 프레임워크 (`Framework/`)
 
 - **한글 글꼴**: 세 샘플 모두 화면 글자를 raylib 기본 글꼴(ASCII)로 그린다. 한국어 대사·UI 를 쓰려면 비트맵 글꼴 로드와 그리기를 프레임워크에 더하고 웹·안드로이드 에셋 묶음에도 넣는다
+- **서바이버 아틀라스를 `AtlasTexture` 로 옮기기**: 횡스크롤·탑다운은 `framework::AtlasTexture` 가 불러올 때 붙이는 실루엣 사본을 쓴다. 서바이버는 아직 `SpriteSheet` 가 PNG 를 직접 읽고, 생성기가 스프라이트별 흰 실루엣 사본을 따로 패킹한다(`atlas::Sprite::flashX`·`flashY`). `Art.*` 를 `AtlasTexture` 위로 옮기고(사본 색은 팔레트 `kWhite` 를 넘긴다), 생성기에서 사본 패킹과 두 필드를 뺀 뒤 아틀라스를 다시 만든다. 캡처 장면 픽셀 비교로 그림이 같은지 본다
 - **저장소 분리**: 두 번째 게임을 시작할 때 엔진(`loom_core`·`loom_runtime`)과 프레임워크를 별도 저장소로 뺀다([`architecture.md`](architecture.md) "저장소 전략")
 
 ## 탑다운 (`Game/TopView/`)

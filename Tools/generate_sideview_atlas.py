@@ -2,7 +2,7 @@
 """횡스크롤 샘플 스프라이트 아틀라스 생성기.
 
 Game/SideView/Assets/atlas.png 와 사각형 표 Game/SideView/AtlasLayout.h 를 만든다.
-아틀라스 위 절반은 원본, 아래 절반은 같은 자리의 흰 실루엣 사본(맞은 순간 번쩍임)이다.
+맞은 순간 번쩍임에 쓰는 흰 실루엣 사본은 실행 때 framework::AtlasTexture 가 붙인다.
 캐릭터는 윤곽선 없이 그린 뒤 auto_outline 이 바깥 윤곽을 두른다. 모두 오른쪽을 보고 그리며 왼쪽은 그릴 때 뒤집는다.
 
 사용: python Tools/generate_sideview_atlas.py [--preview 미리보기.png]
@@ -750,8 +750,8 @@ def pack(groups):
     return placed, y + row_h
 
 
-def render(placed, half_h):
-    img = Image.new("RGBA", (ATLAS_WIDTH, half_h * 2), (0, 0, 0, 0))
+def render(placed, height):
+    img = Image.new("RGBA", (ATLAS_WIDTH, height), (0, 0, 0, 0))
     pix = img.load()
     for _, (_, rects) in placed.items():
         for (ox, oy, g) in rects:
@@ -761,11 +761,10 @@ def render(placed, half_h):
                     if ch == ".":
                         continue
                     pix[ox + xx, oy + yy] = PALETTE[ch][1]
-                    pix[ox + xx, oy + yy + half_h] = (255, 255, 255, 255)
     return img
 
 
-def write_layout(placed, half_h):
+def write_layout(placed, height):
     lines = [
         "// 생성 파일이다. Tools/generate_sideview_atlas.py 가 만들고 손으로 고치지 않는다",
         "#pragma once",
@@ -787,9 +786,7 @@ def write_layout(placed, half_h):
         "};",
         "",
         f"inline constexpr int kWidth = {ATLAS_WIDTH};",
-        f"inline constexpr int kHeight = {half_h * 2};",
-        "// 모든 스프라이트는 이만큼 아래에 흰 실루엣 사본이 있다",
-        f"inline constexpr int kFlashOffsetY = {half_h};",
+        f"inline constexpr int kHeight = {height};",
         "",
     ]
     for name, (is_list, rects) in placed.items():
@@ -812,25 +809,24 @@ def write_layout(placed, half_h):
     LAYOUT_PATH.write_text("\n".join(lines), encoding="utf-8", newline="\n")
 
 
-def write_preview(img, half_h, path, scale=4):
-    top = img.crop((0, 0, ATLAS_WIDTH, half_h))
-    bg = Image.new("RGBA", top.size, (60, 60, 70, 255))
-    bg.alpha_composite(top)
-    bg.resize((ATLAS_WIDTH * scale, half_h * scale), Image.NEAREST).save(path)
+def write_preview(img, path, scale=4):
+    bg = Image.new("RGBA", img.size, (60, 60, 70, 255))
+    bg.alpha_composite(img)
+    bg.resize((img.width * scale, img.height * scale), Image.NEAREST).save(path)
 
 
 def main():
     parser = argparse.ArgumentParser()
-    parser.add_argument("--preview", help="원본 절반을 확대한 미리보기 PNG 경로")
+    parser.add_argument("--preview", help="확대한 미리보기 PNG 경로")
     args = parser.parse_args()
-    placed, half_h = pack(all_sprites())
-    img = render(placed, half_h)
+    placed, height = pack(all_sprites())
+    img = render(placed, height)
     ATLAS_PATH.parent.mkdir(parents=True, exist_ok=True)
     img.save(ATLAS_PATH)
-    write_layout(placed, half_h)
+    write_layout(placed, height)
     if args.preview:
-        write_preview(img, half_h, args.preview)
-    print(f"{ATLAS_PATH.relative_to(ROOT)} ({ATLAS_WIDTH}x{half_h * 2}), {LAYOUT_PATH.relative_to(ROOT)}")
+        write_preview(img, args.preview)
+    print(f"{ATLAS_PATH.relative_to(ROOT)} ({ATLAS_WIDTH}x{height}), {LAYOUT_PATH.relative_to(ROOT)}")
 
 
 if __name__ == "__main__":
