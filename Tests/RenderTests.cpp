@@ -1,5 +1,5 @@
-// 2계층 그리기 GPU 테스트: HDR 캔버스(RGBA16F 선형), 표준 스프라이트 셰이더(sRGB 변환·이미시브·외곽선),
-// 후처리(블룸·톤매핑·최종 패스). 숨긴 창으로 데스크톱 GL 컨텍스트를 만들고, 그린 결과를 GPU 에서 읽어 기대값과 비교한다
+// 2계층 그리기 GPU 테스트: HDR 캔버스(RGBA16F 선형), 표준 스프라이트 셰이더(sRGB 변환·이미시브·발광 텍셀·외곽선),
+// 후처리(블룸·최종 패스). 숨긴 창으로 데스크톱 GL 컨텍스트를 만들고, 그린 결과를 GPU 에서 읽어 기대값과 비교한다
 
 #include <algorithm>
 #include <cmath>
@@ -11,6 +11,7 @@
 
 #include "Framework/App.h"
 #include "Framework/SceneShader.h"
+#include "Framework/SpriteGlow.h"
 #include "TestSupport.h"
 #include "raylib.h"
 #include "rlgl.h"
@@ -215,6 +216,88 @@ bool TestEmissive(std::string& error) {
     if (brightest <= 1.0f) {
         error = "1.0 을 넘는 값이 버퍼에 남지 않았다";
         return false;
+    }
+    return true;
+}
+
+// 알파 255 - n 텍셀은 불투명 발광 텍셀이다: 알베도에 발광 배율을 곱하고(머티리얼 밝기와도 곱한다) 배경이 비치지 않는다.
+// 발광 표시 범위 밖 알파는 보통 반투명이고, 외곽선은 발광 텍셀을 불투명으로 본다
+bool TestGlowTexel(std::string& error) {
+    constexpr int kW = 8;
+    constexpr int kH = 3;
+    const Color albedo = {200, 150, 60, 255};
+    const Color background = {40, 80, 120, 255};
+    const Color outline = {255, 0, 255, 255};
+    // 텍셀 0 보통 불투명, 1 가장 약한 발광, 2 가장 센 발광, 3 반투명
+    const unsigned char alphas[] = {255, framework::GlowAlpha(1), framework::GlowAlpha(framework::kGlowLevels), 128};
+    std::vector<Color> texels;
+    for (unsigned char a : alphas) {
+        texels.push_back({albedo.r, albedo.g, albedo.b, a});
+    }
+    Texture2D texture = LoadPixels(texels, static_cast<int>(texels.size()), 1);
+    SpriteMaterial bright;
+    bright.brightness = 2.0f;
+    SpriteMaterial outlined;
+    outlined.outline = outline;
+    outlined.outlineIntensity = 1.0f;
+    auto draw = [&](int texel, int x, int y) {
+        framework::DrawSprite(texture, {static_cast<float>(texel), 0, 1, 1}, {static_cast<float>(x), static_cast<float>(y), 1, 1},
+                              {0, 0}, 0.0f, WHITE);
+    };
+
+    Canvas canvas(kW, kH, true);
+    canvas.Begin();
+    framework::ClearCanvas(background);
+    for (int i = 0; i < 4; ++i) {
+        draw(i, i, 1);
+    }
+    framework::SetSpriteMaterial(bright);
+    draw(2, 4, 1);
+    framework::SetSpriteMaterial(outlined);
+    draw(2, 6, 1);
+    framework::ResetSpriteMaterial();
+    canvas.End();
+    const std::vector<Half4> pixels = ReadTexture<Half4>(canvas.ColorTexture());
+    UnloadTexture(texture);
+
+    auto channel = [](Color c, int ch) { return ch == 0 ? c.r : ch == 1 ? c.g : c.b; };
+    auto expectedAt = [&](int x, int y, int ch) {
+        const float body = Lin(channel(albedo, ch));
+        const float bg = Lin(channel(background, ch));
+        const float strongest = framework::GlowMultiplier(alphas[2]);
+        if (y == 1 && x < 4) {
+            if (x == 3) {
+                const float a = alphas[3] / 255.0f;
+                return body * a + bg * (1.0f - a);
+            }
+            return body * framework::GlowMultiplier(alphas[x]);
+        }
+        if (y == 1 && x == 4) {
+            return body * strongest * bright.brightness;
+        }
+        if (y == 1 && x == 6) {
+            return body * strongest;
+        }
+        if ((y == 1 && (x == 5 || x == 7)) || (x == 6 && y != 1)) {
+            return Lin(channel(outline, ch)) * outlined.outlineIntensity;
+        }
+        return bg;
+    };
+    for (int y = 0; y < kH; ++y) {
+        for (int x = 0; x < kW; ++x) {
+            const Half4& px = pixels[static_cast<size_t>(y) * kW + x];
+            const uint16_t raw[3] = {px.r, px.g, px.b};
+            for (int ch = 0; ch < 3; ++ch) {
+                const float expected = expectedAt(x, y, ch);
+                const float actual = HalfToFloat(raw[ch]);
+                const float tolerance = 1e-4f + std::fabs(expected) * 2e-3f;
+                if (!(std::fabs(actual - expected) <= tolerance)) {
+                    error = "(" + std::to_string(x) + "," + std::to_string(y) + ") 채널 " + std::to_string(ch) + " 기대 " +
+                            std::to_string(expected) + " 실제 " + std::to_string(actual);
+                    return false;
+                }
+            }
+        }
     }
     return true;
 }
@@ -507,6 +590,7 @@ void RunRenderTests(int& passed, int& failed) {
     }
     RunTest("Render/palette_roundtrip", TestPaletteRoundtrip, passed, failed);
     RunTest("Render/emissive", TestEmissive, passed, failed);
+    RunTest("Render/glow_texel", TestGlowTexel, passed, failed);
     RunTest("Render/outline", TestOutline, passed, failed);
     RunTest("Render/clamp", TestClamp, passed, failed);
     RunTest("Render/bloom", TestBloom, passed, failed);

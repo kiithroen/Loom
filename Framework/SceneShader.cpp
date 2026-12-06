@@ -2,6 +2,7 @@
 
 #include <string>
 
+#include "Framework/SpriteGlow.h"
 #include "rlgl.h"
 
 namespace framework {
@@ -39,7 +40,8 @@ void main() {
 
 // 표준 스프라이트 셰이더. 텍스처와 정점 색(틴트)은 sRGB 8비트라 선형으로 바꾼다. 알파는 선형 그대로다.
 // brightness 는 알베도 × 틴트에 곱하는 배율, emissive 는 선형 색 × 세기, outline.rgb 는 선형 색 × 세기이고 outline.w 가 1 이면 외곽선 패스다.
-// 외곽선 패스는 spriteRect(텍셀, 끝 제외) 바깥을 투명으로 보고, 비어 있는 텍셀은 상하좌우 이웃의 최대 알파로 외곽선을 그린다
+// 발광 텍셀(SpriteGlow.h, GLOW_LEVELS·GLOW_STEP 은 앞에 붙이는 정의)은 불투명으로 보고 알베도에 발광 배율을 곱한다.
+// 외곽선 패스는 spriteRect(텍셀, 끝 제외) 바깥을 투명으로 보고, 비어 있는 텍셀은 상하좌우 이웃의 최대 불투명도로 외곽선을 그린다
 constexpr const char* kSpriteFragment = R"(
 in vec2 fragTexCoord;
 in vec4 fragColor;
@@ -53,6 +55,14 @@ out vec4 finalColor;
 vec3 srgbToLinear(vec3 c) {
     return mix(c / 12.92, pow((c + 0.055) / 1.055, vec3(2.4)), step(vec3(0.04045), c));
 }
+
+// 알파 255 - n(1 <= n <= GLOW_LEVELS)의 n. 발광 텍셀이 아니면 0 이다
+float glowLevel(float a) {
+    float n = floor((1.0 - a) * 255.0 + 0.5);
+    return (n >= 1.0 && n <= GLOW_LEVELS) ? n : 0.0;
+}
+
+float opacity(float a) { return glowLevel(a) > 0.0 ? 1.0 : a; }
 
 vec4 fetchInRect(ivec2 p) {
     if (any(lessThan(p, spriteRect.xy)) || any(greaterThanEqual(p, spriteRect.zw))) {
@@ -68,17 +78,25 @@ void main() {
         ivec2 p = ivec2(floor(fragTexCoord * vec2(textureSize(texture0, 0))));
         texel = fetchInRect(p);
         if (texel.a <= 0.0) {
-            float edge = max(max(fetchInRect(p + ivec2(1, 0)).a, fetchInRect(p - ivec2(1, 0)).a),
-                             max(fetchInRect(p + ivec2(0, 1)).a, fetchInRect(p - ivec2(0, 1)).a));
+            float edge = max(max(opacity(fetchInRect(p + ivec2(1, 0)).a), opacity(fetchInRect(p - ivec2(1, 0)).a)),
+                             max(opacity(fetchInRect(p + ivec2(0, 1)).a), opacity(fetchInRect(p - ivec2(0, 1)).a)));
             finalColor = vec4(outline.rgb, edge * fragColor.a);
             return;
         }
     } else {
         texel = texture(texture0, fragTexCoord);
     }
-    finalColor = vec4(srgbToLinear(texel.rgb) * tint * brightness + emissive, texel.a * fragColor.a);
+    float glow = glowLevel(texel.a);
+    float alpha = glow > 0.0 ? 1.0 : texel.a;
+    finalColor = vec4(srgbToLinear(texel.rgb) * tint * brightness * (1.0 + glow * GLOW_STEP) + emissive, alpha * fragColor.a);
 }
 )";
+
+// 스프라이트 셰이더 앞에 발광 텍셀 규칙(SpriteGlow.h)을 정의로 붙인다
+std::string SpriteFragmentSource() {
+    return "#define GLOW_LEVELS " + std::to_string(kGlowLevels) + ".0\n#define GLOW_STEP " + std::to_string(kGlowStep) +
+           "\n" + kSpriteFragment;
+}
 
 void SetShaderVec4(Shader shader, int loc, float x, float y, float z, float w) {
     const float v[4] = {x, y, z, w};
@@ -105,7 +123,7 @@ bool operator==(const SpriteMaterial& a, const SpriteMaterial& b) {
 }
 
 SceneShaders::SceneShaders()
-    : sprite_(LoadSceneShader(kSpriteFragment, "sprite")) {
+    : sprite_(LoadSceneShader(SpriteFragmentSource().c_str(), "sprite")) {
     brightnessLoc_ = GetShaderLocation(sprite_, "brightness");
     emissiveLoc_ = GetShaderLocation(sprite_, "emissive");
     outlineLoc_ = GetShaderLocation(sprite_, "outline");

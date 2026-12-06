@@ -24,6 +24,7 @@
 #include "Framework/ScriptSlot.h"
 #include "Framework/Profiler.h"
 #include "Framework/Silhouette.h"
+#include "Framework/SpriteGlow.h"
 #include "Framework/TextFit.h"
 #include "Framework/WorldSpace.h"
 #include "Loom/ScriptRuntime.h"
@@ -675,19 +676,22 @@ bool RunProfilerScopeTest(std::string& reason) {
     return true;
 }
 
-// 원본 픽셀은 그대로 두고, 뒤에 붙은 사본은 알파만 원본을 따르고(사본 알파를 곱해서) 색은 사본 색이며 알파 0 은 완전 투명이다
+// 원본 픽셀은 그대로 두고, 뒤에 붙은 사본은 알파만 원본을 따르고(사본 알파를 곱해서) 색은 사본 색이며 알파 0 은 완전 투명이다.
+// 발광 텍셀은 불투명으로 보고, 사본 알파가 발광 표시 범위에 들면 255 로 올려 사본이 빛나지 않게 한다
 bool RunAppendSilhouetteTest(std::string& reason) {
-    // 3x2 RGBA8. 알파가 0·불투명·반투명인 픽셀이 섞여 있다(자리 잡기 값)
+    // 4x2 RGBA8. 알파가 0·불투명·반투명·발광 텍셀인 픽셀이 섞여 있다(자리 잡기 값)
+    const uint8_t glow = framework::GlowAlpha(3);
     const std::vector<uint8_t> source = {
-        10, 20, 30, 255, 40, 50, 60, 0,   70, 80, 90, 128,
-        1,  2,  3,  0,   4,  5,  6,  255, 7,  8,  9,  1,
+        10, 20, 30, 255, 40, 50, 60, 0,   70, 80, 90, 128, 11, 12, 13, glow,
+        1,  2,  3,  0,   4,  5,  6,  255, 7,  8,  9,  1,   14, 15, 16, 200,
     };
-    constexpr int kW = 3;
+    constexpr int kW = 4;
     constexpr int kH = 2;
     struct Case {
         uint8_t r, g, b, a;
     };
-    for (const Case c : {Case{255, 255, 255, 255}, Case{245, 243, 235, 128}}) {
+    // 마지막 경우는 불투명 픽셀의 사본 알파(250)가 발광 표시 범위에 든다
+    for (const Case c : {Case{255, 255, 255, 255}, Case{245, 243, 235, 128}, Case{255, 255, 255, 250}}) {
         std::vector<uint8_t> pixels = source;
         framework::AppendSilhouette(pixels, kW, kH, c.r, c.g, c.b, c.a);
         if (pixels.size() != source.size() * 2) {
@@ -699,7 +703,11 @@ bool RunAppendSilhouetteTest(std::string& reason) {
             return false;
         }
         for (size_t i = 0; i < source.size(); i += 4) {
-            const unsigned alpha = static_cast<unsigned>(source[i + 3]) * c.a / 255u;
+            const uint8_t opacity = source[i + 3] == glow ? 255 : source[i + 3];
+            unsigned alpha = static_cast<unsigned>(opacity) * c.a / 255u;
+            if (alpha < 255 && alpha >= 255u - framework::kGlowLevels) {
+                alpha = 255;
+            }
             const uint8_t* out = &pixels[source.size() + i];
             const bool ok = alpha == 0 ? (out[0] == 0 && out[1] == 0 && out[2] == 0 && out[3] == 0)
                                        : (out[0] == c.r && out[1] == c.g && out[2] == c.b && out[3] == alpha);
