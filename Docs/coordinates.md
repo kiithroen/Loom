@@ -10,7 +10,7 @@
 | 축·각도 | +x 오른쪽, +y 아래. 각도는 라디안이고 0 이 +x 방향, 화면에서 시계 방향이 양수다 |
 | 기준점 | 오브젝트 위치는 충돌 모양(원·사각형)의 가운데다. 모서리는 `MinEdge`·`MaxEdge`, 면에 붙인 가운데는 `CenterFromMinEdge`·`CenterFromMaxEdge` 로 구한다. `x`·`y`(가운데)·`w`·`h` 필드를 가진 구조체는 가운데 기준 사각형(`CenterBox`)이라 `Left`·`Right`·`Top`·`Bottom`·`BoxesOverlap`(변이 맞닿기만 하면 겹치지 않는다)을 바로 쓴다 |
 | 비율 | 속도 px/s, 가속도 px/s², 각속도 rad/s. 한 틱에 더할 양은 `PerTick` 으로 바꾼다(`v += PerTick(a); x += PerTick(v)`) |
-| 시간 길이 | 틱(`int`). 고정 틱 레이트는 `framework::kTickRate` 다. 데이터 파일에 초로 적은 값은 읽을 때 `SecondsToTicks` 로 바꾸고, 스크립트는 초 리터럴(`0.5s`)을 쓴다 |
+| 시간 길이 | 틱(`int`). 고정 틱 레이트는 `framework::kTickRate` 다. 데이터 파일에 초로 적은 값은 읽을 때 `SecondsToTicks` 로 바꾼다. 스크립트는 초 리터럴(`0.5s`)을 쓰고, 틱 수를 초로 바꿀 때는 `Seconds(틱)`, 틱 레이트가 필요하면 `TickRate` 를 쓴다 |
 | 타일 | 맵 데이터의 정수 칸 번호다. 칸 크기는 게임이 정한다. 월드 좌표와는 `TileOrigin`(칸 왼쪽 위)·`TileCenter`(칸 가운데)·`WorldToTile`(음수도 아래로 내림)로 오간다 |
 | 화면 | 카메라는 캔버스 왼쪽 위에 오는 월드 정수 픽셀이다. 그릴 자리는 `ToScreen(월드, 카메라)` 이고, 카메라를 정할 때도 `SnapToPixel` 로 반올림한다 |
 

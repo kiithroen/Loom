@@ -27,7 +27,7 @@
 
 | 스크립트 (`Scripts/`) | 내용 |
 |---|---|
-| `Common.loom` | `TAU`, 보정치를 적용하는 `Damage`·`Cooldown`·`Area`, 틱 수를 초로 바꾸는 `Seconds`(거리 / `Seconds(틱)` 이 초당 속도다) |
+| `Common.loom` | `TAU`, 보정치를 적용하는 `Damage`·`Cooldown`·`Area` |
 | `Director.loom` | 웨이브 시간표와 런 규칙. 물결마다 트랙 하나로 런 시각을 기다렸다가 `SpawnRing`·`SpawnSquad`·`SpawnScriptedEnemy` 한다. 적이 많으면 상시 물결을 쉰다. 박쥐·좀비·해골 투척병·덩치는 군체 물결, 포위 박쥐는 무리다. 엘리트는 보스가 나올 때까지 주기적으로, 보스는 정한 시각에 한 번 나오고, 클리어 시각이 되면 `ClearRun` 한다 |
 | `Encircle.loom` | 포위 무리. 스폰 고리에서 대형 반지름을 줄여 둘러싼 뒤 반지름 0·빠른 속도로 덮친다 |
 | `Charger.loom` | 엘리트 돌격 기사(개체). 다가오다 가까워지면 멈춰 예고하고, 예고를 시작할 때 본 쪽으로 돌진한 뒤 쉰다(`Approach` → `Windup` → `Dash`) |

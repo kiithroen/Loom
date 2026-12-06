@@ -1,0 +1,29 @@
+// Seconds 호출의 컴파일 오류. 인자는 틱 수(int) 하나다
+Seconds();
+Seconds(1, 2);
+Seconds(1.5);
+Seconds("a");
+var v = Seconds;
+TickRate = 30;
+---
+// 언어 내장 이름으로는 지역 변수를 선언할 수 없다
+int TickRate = 1;
+float Seconds = 1.0;
+---
+// 언어 내장 이름으로는 함수·상수·enum·record·스크립트를 선언할 수 없다
+float Seconds(int ticks) { return 0.0; }
+const int TickRate = 30;
+enum Seconds { A }
+record TickRate {
+    int a;
+}
+script Seconds {
+    initial state S { }
+}
+---
+// 스크립트 멤버도 언어 내장 이름을 쓸 수 없다
+script Probe {
+    int TickRate;
+    float Seconds() { return 1.0; }
+    initial state S { }
+}

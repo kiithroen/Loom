@@ -325,8 +325,8 @@ void Compiler::CheckNewName(const Token& name) {
             Fail(name, std::format("이미 있는 이름이다: {}", name.text));
         }
     }
-    if (FindCallee(name.text) || FindField(name.text) || FindSignal(name.text) >= 0 || FindConst(name.text) ||
-        FindConstArray(name.text)) {
+    if (IsBuiltinName(name.text) || FindCallee(name.text) || FindField(name.text) || FindSignal(name.text) >= 0 ||
+        FindConst(name.text) || FindConstArray(name.text)) {
         Fail(name, std::format("이미 있는 이름이다: {}", name.text));
     }
 }
@@ -380,13 +380,16 @@ CompileResult CompileProgramWithFiles(const std::vector<StmtPtr>& program, std::
         context.enums.push_back(std::move(info));
     }
 
+    // 언어 내장 상수 TickRate. 초 리터럴과 같은 options.tickRate 를 쓴다. 선언과 겹치면 아래 중복 검사가 막는다
+    context.constants.push_back({kTickRateName, StaticType::Int, Value::Int(options.tickRate), 0});
+
     // 1단계: 전역 enum, record 를 먼저 모은다 (함수의 인자·반환 타입에서 쓸 수 있다)
     for (const StmtPtr& stmt : program) {
         if (stmt->kind != StmtKind::Enum && stmt->kind != StmtKind::Record) {
             continue;
         }
         const Token& name = stmt->name;
-        bool duplicate = host.Find(name.text) != nullptr;
+        bool duplicate = IsBuiltinName(name.text) || host.Find(name.text) != nullptr;
         for (const EnumInfo& en : context.enums) {
             duplicate |= en.name == name.text;
         }
@@ -410,7 +413,7 @@ CompileResult CompileProgramWithFiles(const std::vector<StmtPtr>& program, std::
             continue;
         }
         const Token& name = stmt->name;
-        bool duplicate = false;
+        bool duplicate = IsBuiltinName(name.text);
         for (const FunctionInfo& fn : context.functions) {
             duplicate |= fn.name == name.text;
         }
@@ -443,7 +446,7 @@ CompileResult CompileProgramWithFiles(const std::vector<StmtPtr>& program, std::
             continue;
         }
         const Token& name = stmt->name;
-        bool duplicate = host.Find(name.text) != nullptr;
+        bool duplicate = IsBuiltinName(name.text) || host.Find(name.text) != nullptr;
         for (const FunctionInfo& fn : context.functions) {
             duplicate |= fn.name == name.text;
         }

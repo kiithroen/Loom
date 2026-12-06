@@ -508,6 +508,23 @@ std::optional<Value> Compiler::ConstantValue(const Expr& e) {
             }
             return std::nullopt;
         }
+        // Seconds(상수 틱) 은 VM 이 할 계산(TOFLOAT 뒤 DIVF)을 그대로 해서 실수 상수 하나로 접는다
+        case ExprKind::Call: {
+            if ((!options_.foldConstants && !forceFold_) || !IsSecondsCall(e) || e.args.size() != 1) {
+                return std::nullopt;
+            }
+            std::optional<Value> ticks = ConstantValue(*e.args[0]);
+            if (!ticks || ticks->type != ValueType::Int) {
+                return std::nullopt;
+            }
+            Value result;
+            if (std::optional<std::string> error =
+                    EvaluateBinary(Op::DivF, Value::Float(static_cast<double>(ticks->integer)),
+                                   Value::Float(static_cast<double>(options_.tickRate)), result)) {
+                Fail(e.token, *error);
+            }
+            return result;
+        }
         default: return std::nullopt;
     }
 }

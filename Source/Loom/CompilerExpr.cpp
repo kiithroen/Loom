@@ -179,6 +179,33 @@ void Compiler::CompileCall(const Expr& call, int target) {
     Release(mark);
 }
 
+// 언어 내장 함수 Seconds(ticks): 인자는 틱 수(int) 하나다
+void Compiler::CheckSecondsCall(const Expr& call) {
+    if (call.args.size() != 1) {
+        Fail(call.token, std::format("{} 는 인자를 1개 받는다(받은 수: {})", kSecondsName, call.args.size()));
+        return;
+    }
+    if (Type ticks = TypeOf(*call.args[0]); ticks != StaticType::Int) {
+        Fail(call.args[0]->token,
+             std::format("{} 의 틱 수는 int 여야 한다(받은 값: {})", kSecondsName, TypeName(ticks)));
+    }
+}
+
+// Seconds(ticks) 는 ticks 를 실수로 바꿔 TickRate 로 나눈다(TOFLOAT, LOADK, DIVF). 인자가 상수면 CompileInto 가 이미 접었다.
+// target 이 지역 변수여도 마지막 DIVF 만 target 에 쓴다
+void Compiler::CompileSeconds(const Expr& call, int target) {
+    int mark = freeRegister_;
+    int ticks = FirstOperand(*call.args[0], StaticType::Float, target);
+    int rate = Allocate(call.token);
+    if (failed_) {
+        Release(mark);
+        return;
+    }
+    LoadConstant(Value::Float(static_cast<double>(options_.tickRate)), rate, call.token);
+    Emit(EncodeABC(Op::DivF, target, ticks, rate), call.token);
+    Release(mark);
+}
+
 // ---- 지역 변수에 넣기와 타입 검사 ---------------------------------------------------------------------------------
 
 // 값을 지역 변수의 레지스터에 바로 계산한다. MOVE 가 필요 없다
@@ -305,6 +332,10 @@ Type Compiler::ComputeType(const Expr& e) {
             return a;
         }
         case ExprKind::Call: {
+            if (IsSecondsCall(e)) {
+                CheckSecondsCall(e);
+                return StaticType::Float;
+            }
             Callee callee = CheckedCall(e);
             if (callee.isVoid) {
                 Fail(e.token, std::format("void 함수는 값을 돌려주지 않는다: {}", callee.name));
@@ -599,7 +630,13 @@ void Compiler::CompileInto(const Expr& e, int target) {
             }
             return;
         case ExprKind::Ternary: CompileTernary(e, target); return;
-        case ExprKind::Call: CompileCall(e, target); return;
+        case ExprKind::Call:
+            if (IsSecondsCall(e)) {
+                CompileSeconds(e, target);
+            } else {
+                CompileCall(e, target);
+            }
+            return;
         case ExprKind::Wait: CompileWaitUntil(e, target); return;
         case ExprKind::Self: Emit(EncodeABC(Op::Self, target, 0, 0), e.token); return;
         case ExprKind::IsState: {

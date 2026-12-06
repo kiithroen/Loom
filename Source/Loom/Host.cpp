@@ -5,6 +5,7 @@
 #include <cstdio>
 #include <format>
 
+#include "Loom/Builtins.h"
 #include "Loom/Opcode.h"
 
 namespace loom {
@@ -44,6 +45,9 @@ int Host::Add(HostFunction function, std::string* error) {
         if (!validParams || function.variadic || !function.returns || function.waits) {
             return fail("속성은 인자 없이 값을 돌려주고 멈추지 않아야 한다: " + function.name);
         }
+    }
+    if (!function.objectMember && IsBuiltinName(function.name)) {
+        return fail("언어 내장 이름이라 호스트 함수 이름으로 쓸 수 없다: " + function.name);
     }
     if (function.objectMember ? FindObjectMember(function.name) : Find(function.name)) {
         return fail("같은 이름의 호스트 함수가 이미 있다: " + function.name);
@@ -129,6 +133,9 @@ bool Host::AddEnum(HostEnum def, std::string* error) {
     }
     if (def.members.empty()) {
         return fail("호스트 enum 멤버가 비어 있다: " + def.name);
+    }
+    if (IsBuiltinName(def.name)) {
+        return fail("언어 내장 이름이라 호스트 enum 이름으로 쓸 수 없다: " + def.name);
     }
     if (Find(def.name)) {
         return fail("같은 이름의 호스트 함수가 이미 있다: " + def.name);

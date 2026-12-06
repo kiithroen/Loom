@@ -827,7 +827,8 @@ int Compiler::ReturnValue(const Expr& value) {
 // C# 처럼 값만 계산하고 버리는 문장은 쓸 수 없다. 식 문장은 호출이어야 하고, 돌려준 값은 버린다
 void Compiler::ExprStatement(const Stmt& s) {
     const Expr& e = *s.value;
-    if (e.kind == ExprKind::Wait) {
+    // 값만 내는 내장 호출(Seconds)도 임시 레지스터에 계산하고 버린다
+    if (e.kind == ExprKind::Wait || (e.kind == ExprKind::Call && IsSecondsCall(e))) {
         int mark = freeRegister_;
         CompileInto(e, Allocate(e.token));
         Release(mark);

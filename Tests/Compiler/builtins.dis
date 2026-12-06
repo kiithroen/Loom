@@ -1,0 +1,32 @@
+레지스터 1, 상수 1
+0000  2:20   LOADK     r0 k0       ; 60.5
+0001  2:1    RETURN    r0
+0002  2:1    LOADNIL   r0
+0003  2:1    RETURN    r0
+---
+레지스터 3, 상수 2
+0000  5:9    LOADK     r0 k0       ; 45
+0001  6:19   TOFLOAT   r1 r0
+0002  6:18   LOADK     r2 k1       ; 60.0
+0003  6:18   DIVF      r1 r1 r2
+0004  7:1    RETURN    r1
+0005  7:1    LOADNIL   r2
+0006  7:1    RETURN    r2
+---
+레지스터 4, 상수 3
+0000  10:9   LOADK     r0 k0       ; 45
+0001  11:11  LOADK     r1 k1       ; 0.0
+0002  12:13  TOFLOAT   r2 r0
+0003  12:12  LOADK     r3 k2       ; 60.0
+0004  12:12  DIVF      r1 r2 r3
+0005  13:1   RETURN    r1
+0006  13:1   LOADNIL   r2
+0007  13:1   RETURN    r2
+---
+레지스터 3, 상수 2
+0000  16:9   LOADK     r0 k0       ; 1
+0001  17:9   TOFLOAT   r1 r0
+0002  17:8   LOADK     r2 k1       ; 60.0
+0003  17:8   DIVF      r1 r1 r2
+0004  17:1   LOADNIL   r1
+0005  17:1   RETURN    r1

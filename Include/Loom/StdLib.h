@@ -13,7 +13,7 @@
 
 namespace loom {
 
-// 어느 호스트에나 거는 표준 함수
+// 어느 호스트에나 거는 표준 함수. TickRate·Seconds 는 컴파일러가 처리하는 언어 내장이라 여기 없다(Builtins.h)
 //   Abs(x)  Min(a, b)  Max(a, b)  Clamp(x, lo, hi)  Sqrt(x)  Pow(b, e)  Sign(x)  → float
 //   Floor(x)  Round(x)  Ceil(x)                                                   → int
 //   Sin/Cos/Tan/Asin/Acos/Atan2  DegToRad/RadToDeg                                → float

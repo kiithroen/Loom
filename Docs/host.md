@@ -250,6 +250,8 @@ host.Add(std::move(moveTo));
 
 실수판은 인자가 `float` 라서 `int` 를 넘기면 실수로 바뀌고, 결과도 `float` 다. `int hp = Min(hp, 100);` 은 컴파일 오류이므로 정수 결과가 필요하면 `MinInt`·`MaxInt`·`ClampInt`·`AbsInt` 를 쓴다.
 
+`TickRate`·`Seconds(ticks)` 는 호스트 함수가 아니라 컴파일러가 처리하는 언어 내장이다([`language.md`](language.md), [`Builtins.h`](../Include/Loom/Builtins.h)). 틱 레이트를 컴파일 옵션 하나에서만 가져오려는 것이다. 이 이름으로는 호스트 함수·enum 을 걸 수 없다(`Add`·`AddEnum` 이 거부한다).
+
 ## 테스트 호스트
 
 `loom` CLI 와 골든 테스트는 표준 함수에 테스트용 함수를 더한 호스트를 쓴다(`AddTestFunctions`, [`Debug.h`](../Source/Loom/Debug.h)).

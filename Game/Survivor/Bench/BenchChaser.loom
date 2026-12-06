@@ -1,5 +1,5 @@
 // 벤치 개체 층. 적마다 매 틱 플레이어 쪽으로 자기 속도만큼 간다(군체 층의 C++ 추적과 같은 식).
-// 속도는 초당 픽셀이라, 이번 틱에 플레이어에 닿는 속도(거리 × 1s)를 넘지 않게 자른다
+// 속도는 초당 픽셀이라, 이번 틱에 플레이어에 닿는 속도(거리 × TickRate)를 넘지 않게 자른다
 
 script BenchChaser
 {
@@ -11,7 +11,7 @@ script BenchChaser
             float dist = Length(to);
             if (dist > 0.001)
             {
-                SetMove(to / dist * Min(self.Speed, dist * 1s));
+                SetMove(to / dist * Min(self.Speed, dist * TickRate));
             }
             else
             {

@@ -12,6 +12,7 @@
 #include <vector>
 
 #include "Loom/Ast.h"
+#include "Loom/Builtins.h"
 #include "Loom/Compiler.h"
 
 // Compiler*.cpp 가 같이 쓰는 컴파일러 내부 타입·헬퍼와 Compiler 클래스 선언이다. 공개 진입점은 Loom/Compiler.h·CompilerInternal.h 다.
@@ -783,6 +784,12 @@ private:
 
     // 정의: CompilerExpr.cpp
     Callee CheckedCall(const Expr& call);
+    // 언어 내장 함수 Seconds(ticks) 호출인지. 이 이름은 선언할 수 없어서 이름만 보면 된다
+    static bool IsSecondsCall(const Expr& call) {
+        return call.left->kind == ExprKind::Name && call.left->token.text == kSecondsName;
+    }
+    void CheckSecondsCall(const Expr& call);
+    void CompileSeconds(const Expr& call, int target);
     void EmitCall(const Expr& call, const Callee& callee, int base);
     void EmitArgument(const Expr& arg, Type expected, int reg);
     void CompileCall(const Expr& call, int target);

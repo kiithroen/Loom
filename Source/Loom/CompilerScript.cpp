@@ -226,6 +226,9 @@ static std::optional<MergedScript> MergeScript(ModuleContext& context, const Stm
 // 스크립트 하나의 이름·필드·상태를 모은다. 이름이 겹치면 오류다
 void CollectScript(ModuleContext& context, const Stmt& decl, std::span<const Stmt* const> scripts) {
     auto taken = [&](std::string_view name) {
+        if (IsBuiltinName(name)) {
+            return true;
+        }
         for (const FunctionInfo& fn : context.functions) {
             if (fn.name == name && fn.script < 0) {
                 return true;

@@ -1,0 +1,18 @@
+오류 2:8 Seconds 는 인자를 1개 받는다(받은 수: 0)
+오류 3:8 Seconds 는 인자를 1개 받는다(받은 수: 2)
+오류 4:9 Seconds 의 틱 수는 int 여야 한다(받은 값: float)
+오류 5:9 Seconds 의 틱 수는 int 여야 한다(받은 값: string)
+오류 6:9 선언하지 않은 이름이다: Seconds
+오류 7:1 상수에는 넣을 수 없다: TickRate
+---
+오류 10:5 이미 있는 이름이다: TickRate
+오류 11:7 이미 있는 이름이다: Seconds
+---
+오류 14:7 이미 있는 이름이다: Seconds
+오류 15:11 이미 있는 이름이다: TickRate
+오류 16:6 이미 있는 이름이다: Seconds
+오류 17:8 이미 있는 이름이다: TickRate
+오류 20:8 이미 있는 이름이다: Seconds
+---
+오류 26:9 이미 있는 이름이다: TickRate
+오류 27:11 이미 있는 이름이다: Seconds

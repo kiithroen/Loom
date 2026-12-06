@@ -1,0 +1,17 @@
+// 상수 인자의 Seconds 는 실수 상수 하나로 접는다. TickRate 도 상수다
+return Seconds(30) + TickRate;
+---
+// 변수 인자는 TOFLOAT, LOADK(틱 레이트), DIVF 로 계산한다
+int t = 45;
+float s = Seconds(t);
+return s;
+---
+// 이미 있는 지역 변수에 넣을 때는 마지막 DIVF 만 그 자리에 쓴다
+int t = 45;
+float s = 0.0;
+s = Seconds(t);
+return s;
+---
+// 결과를 쓰지 않는 Seconds 호출도 문장으로 쓸 수 있다
+int t = 1;
+Seconds(t);

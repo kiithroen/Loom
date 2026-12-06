@@ -1,0 +1,19 @@
+// TickRate 는 초당 틱 수(int)이고, 초 리터럴을 틱으로 바꿀 때와 같은 값이다
+print(TickRate);
+print(1s == TickRate);
+---
+// Seconds 는 틱 수를 초(float)로 바꾼다. 상수 인자는 컴파일 타임에 접고 변수 인자는 VM 이 계산한다. 두 결과가 같다
+print(Seconds(30));
+print(Seconds(0));
+print(Seconds(-90));
+print(Seconds(2s));
+int t = 45;
+print(Seconds(t));
+float s = Seconds(t);
+print(s);
+print(Seconds(t) * 2);
+print(Seconds(t + 15));
+---
+// 거리 / Seconds(틱) 은 그 틱 동안 그 거리를 가는 속도(초당)다
+int flight = 30;
+print(120 / Seconds(flight));

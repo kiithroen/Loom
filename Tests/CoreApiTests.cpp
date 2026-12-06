@@ -24,6 +24,7 @@
 #include "Loom/Lexer.h"
 #include "Loom/Parser.h"
 #include "Loom/Disassembler.h"
+#include "Loom/Builtins.h"
 #include "Loom/Scheduler.h"
 #include "Loom/Serializer.h"
 #include "Loom/StdLib.h"
@@ -1383,6 +1384,35 @@ bool TestStandardRandomDerived(std::string& reason) {
 
 }  // namespace
 
+// 언어 내장 이름: TickRate·Seconds 는 CompileOptions::tickRate 를 따르고(접기를 켜도 꺼도 같다), 호스트 이름으로 쓸 수 없다
+static bool TestBuiltinNames(std::string& reason) {
+    loom::CompileOptions options;
+    options.tickRate = 30;
+    const char* source = "print(TickRate); print(1s == TickRate); int t = 15; print(Seconds(t)); print(Seconds(15));";
+    for (bool fold : {true, false}) {
+        options.foldConstants = fold;
+        bool hadError = false;
+        std::string out = loom::DumpRun(source, &hadError, options);
+        if (hadError || out != "int 30\nbool true\nfloat 0.5\nfloat 0.5\n") {
+            reason = std::format("틱 레이트 30 에서 내장 이름 결과가 다르다(접기 {}): {}", fold, out);
+            return false;
+        }
+    }
+
+    loom::Host host;
+    std::string err;
+    if (host.Bind(std::string(loom::kSecondsName), [](int64_t ticks) { return ticks; }, &err) >= 0 || err.empty()) {
+        reason = "내장 이름 Seconds 의 호스트 함수가 거부되지 않았다";
+        return false;
+    }
+    err.clear();
+    if (host.Enum(std::string(loom::kTickRateName), {{"A", 0}}, &err) || err.empty()) {
+        reason = "내장 이름 TickRate 의 호스트 enum 이 거부되지 않았다";
+        return false;
+    }
+    return true;
+}
+
 void RunCoreApiTests(int& passed, int& failed) {
     RunTest("Api/host_and_scheduler", TestHostAndSchedulerApi, passed, failed);
     RunTest("Api/multi_file", TestMultiFileCompilation, passed, failed);
@@ -1396,4 +1426,5 @@ void RunCoreApiTests(int& passed, int& failed) {
     RunTest("Api/enum_float_conversion", TestEnumFloatConversion, passed, failed);
     RunTest("Api/enum_int64_max_and_format_inf", TestEnumInt64MaxAndFormatInf, passed, failed);
     RunTest("Api/standard_random_derived", TestStandardRandomDerived, passed, failed);
+    RunTest("Api/builtin_names", TestBuiltinNames, passed, failed);
 }
