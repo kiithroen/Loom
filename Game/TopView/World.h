@@ -836,6 +836,8 @@ private:
     // 화면 로그에 한 줄을 더한다. 최근 8줄만 남긴다
     void PushLog(std::string line);
     void SpawnPlayerScript();
+    // 플레이어 패링 창에 더하는 틱. 유물 보너스(guard.parryWindowBonusTicks)와 든 무기의 parryWindowBonusTicks 를 더한다
+    int PlayerParryBonusTicks() const;
     void SendPlayerEvent(std::string_view eventName);
     void StepPlayerPhysics(const Input& activeInput, float mx, float my, float len);
     // 구르기 한 틱 이동. 구르는 앞쪽에 닿는 항아리·해골 더미를 먼저 부수고 지나간다

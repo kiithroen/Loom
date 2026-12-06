@@ -2510,6 +2510,120 @@ bool RunGameMinimapLeftoversTest(std::string& reason) {
     return true;
 }
 
+// 변형 무기: 대검은 검 1타보다 세게 베고, 버클러는 든 동안 패링 창이 weapons.json 만큼 길며, 둘 다 해금 전에는 보상 풀에 없다
+bool RunGameWeaponVariantsTest(std::string& reason) {
+    const fs::path gameDir(LOOM_TOPVIEW_DIR);
+    game::World world;
+    {
+        std::string err;
+        if (!world.LoadRooms(gameDir / "Rooms", err) || !world.LoadData(gameDir / "Data", err) ||
+            !world.LoadScripts(gameDir / "Scripts", err)) {
+            reason = "게임 리소스 로드 실패: " + err;
+            return false;
+        }
+    }
+    const game::GameData& data = world.Data();
+    const game::WeaponDef* greatsword = data.FindWeapon("Greatsword");
+    const game::WeaponDef* buckler = data.FindWeapon("Buckler");
+    if (!greatsword || !buckler || buckler->parryWindowBonusTicks <= 0) {
+        reason = "weapons.json 에 Greatsword·Buckler(패링 보너스 있음)가 없다";
+        return false;
+    }
+    for (size_t i = 0; i < data.weapons.size(); ++i) {
+        for (size_t j = i + 1; j < data.weapons.size(); ++j) {
+            if (data.weapons[i].atlasCol == data.weapons[j].atlasCol) {
+                reason = "무기 아이콘 칸이 겹친다: " + data.weapons[i].id + ", " + data.weapons[j].id;
+                return false;
+            }
+        }
+    }
+
+    // 1. 첫 한 방의 피해: 대검 > 검 1타
+    auto firstHitDamage = [&](std::string_view weaponId) {
+        world.NewRun(1);
+        world.SetPlayerHp(3);  // 풀피 검기 비활성
+        world.EquipWeapon(weaponId);
+        world.Step({1.0f, 0.0f});
+        world.SetPlayerPosition(10.0f, 5.0f);
+        const int idx = world.SpawnEnemy({"Enemy", 11.1f, 5.0f, 10});
+        world.Step({0.0f, 0.0f, true});
+        for (int t = 0; t < 4; ++t) {
+            world.Step({});
+        }
+        return 10 - world.EnemyState(static_cast<size_t>(idx)).hp;
+    };
+    const int swordDamage = firstHitDamage("Sword");
+    const int greatswordDamage = firstHitDamage("Greatsword");
+    const int bucklerDamage = firstHitDamage("Buckler");
+    if (swordDamage <= 0 || bucklerDamage <= 0 || greatswordDamage <= swordDamage) {
+        reason = std::format("첫 한 방 피해가 맞지 않다: 검 {}, 대검 {}, 버클러 {}", swordDamage, greatswordDamage, bucklerDamage);
+        return false;
+    }
+
+    // 2. 패링 창: 버클러를 든 동안 weapons.json parryWindowBonusTicks 만큼 길다. 플레이어 스크립트(BeginGuard)와
+    //    스크립트 없는 C++ 처리 둘 다 본다
+    game::World bare;
+    {
+        std::string err;
+        if (!bare.LoadRooms(gameDir / "Rooms", err) || !bare.LoadData(gameDir / "Data", err)) {
+            reason = "스크립트 없는 월드 로드 실패: " + err;
+            return false;
+        }
+    }
+    auto parryWindow = [&](game::World& w, std::string_view weaponId) {
+        w.NewRun(1);
+        w.EquipWeapon(weaponId);
+        w.Step({});
+        game::Input press{};
+        press.guard = true;
+        press.guardPressed = true;
+        w.Step(press);
+        return w.PlayerState().guard.parryTicks;
+    };
+    for (game::World* w : {&world, &bare}) {
+        const int swordWindow = parryWindow(*w, "Sword");
+        const int bucklerWindow = parryWindow(*w, "Buckler");
+        if (swordWindow <= 0 || bucklerWindow - swordWindow != buckler->parryWindowBonusTicks) {
+            reason = std::format("{} 버클러 패링 창이 {} 틱 길어야 하는데 검 {}, 버클러 {} 이다", w == &world ? "스크립트" : "C++",
+                                 buckler->parryWindowBonusTicks, swordWindow, bucklerWindow);
+            return false;
+        }
+    }
+
+    // 3. 해금 전에는 시작 방 거치대에 나오지 않고, 해금하면 나올 수 있다
+    for (const char* id : {"Greatsword", "Buckler"}) {
+        const game::UnlockDef* def = data.FindUnlock(id);
+        if (!def || def->kind != game::UnlockKind::Weapon) {
+            reason = std::string("unlocks.json 에 무기 해금이 없다: ") + id;
+            return false;
+        }
+    }
+    auto rackOffers = [&](std::string_view id) {
+        for (uint64_t seed = 1; seed <= 40; ++seed) {
+            world.NewRun(seed);
+            for (const game::WeaponPedestal& p : world.WeaponPedestals()) {
+                if (p.weaponId == id) return true;
+            }
+        }
+        return false;
+    };
+    world.SetMetaProgress({});
+    if (rackOffers("Greatsword") || rackOffers("Buckler")) {
+        reason = "해금하지 않은 변형 무기가 시작 방 거치대에 나왔다";
+        return false;
+    }
+    game::MetaProgress all;
+    for (const game::UnlockDef& def : data.meta.unlocks) {
+        all.unlocked.push_back(def.id);
+    }
+    world.SetMetaProgress(all);
+    if (!rackOffers("Greatsword") || !rackOffers("Buckler")) {
+        reason = "해금한 변형 무기가 어느 시드의 시작 방 거치대에도 나오지 않았다";
+        return false;
+    }
+    return true;
+}
+
 }  // namespace
 
 void RunGameProgressTests(int& passed, int& failed) {
@@ -2521,6 +2635,7 @@ void RunGameProgressTests(int& passed, int& failed) {
     RunTest("Game/curse_altar", RunGameCurseAltarTest, passed, failed);
     RunTest("Game/run_results", RunGameRunResultsTest, passed, failed);
     RunTest("Game/minimap_leftovers", RunGameMinimapLeftoversTest, passed, failed);
+    RunTest("Game/weapon_variants", RunGameWeaponVariantsTest, passed, failed);
     RunTest("Game/audio_events", TestGameAudioEvents, passed, failed);
     RunTest("Game/combat_rewards_and_relics", TestGameCombatRewardsAndRelics, passed, failed);
     RunTest("Game/data_driven", TestGameDataDriven, passed, failed);

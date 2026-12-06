@@ -604,19 +604,22 @@ bool ParseRelicsJson(std::string_view json, std::vector<RelicDef>& out, std::str
     return true;
 }
 
-// skills.json 과 같은 스키마(weapons.json)도 읽는다. fileName 은 오류 문구 앞에 붙는다
-bool ParseSkillsJson(std::string_view json, std::vector<SkillDef>& out, std::string& error,
-                     std::string_view fileName = "skills.json") {
+// skills.json·weapons.json 처럼 id, name, script, cooldownTicks 를 공유하는 배열을 읽는다. fileName 은 오류 문구 앞에 붙는다.
+// extra(key, parser, def, error) 는 그 파일만의 키를 읽고 1(읽음)·0(모르는 키)·-1(오류)을 돌려주며, validate(def, error) 는
+// 항목 하나를 다 읽은 뒤 그 파일만의 범위를 확인한다
+template <class Def, class Extra, class Validate>
+bool ParseScriptDefsJson(std::string_view json, std::vector<Def>& out, std::string& error, std::string_view fileName,
+                         Extra extra, Validate validate) {
     const std::string prefix = std::string(fileName) + ": ";
     JsonParser p(json);
     if (!p.Consume('[', error)) return false;
-    std::vector<SkillDef> parsed;
+    std::vector<Def> parsed;
     std::unordered_set<std::string> seenIds;
 
     if (p.Peek() != ']') {
         while (true) {
             if (!p.Consume('{', error)) return false;
-            SkillDef def;
+            Def def;
             bool hasId = false;
             bool hasName = false;
             bool hasScript = false;
@@ -636,7 +639,9 @@ bool ParseSkillsJson(std::string_view json, std::vector<SkillDef>& out, std::str
                     } else if (key == "cooldownTicks") {
                         if (!p.ParseInt(def.cooldownTicks, error)) return false;
                     } else {
-                        if (!p.SkipValue(error)) return false;
+                        const int handled = extra(key, p, def, error);
+                        if (handled < 0) return false;
+                        if (handled == 0 && !p.SkipValue(error)) return false;
                     }
                     if (p.Peek() == ',') {
                         std::string dummy;
@@ -653,6 +658,9 @@ bool ParseSkillsJson(std::string_view json, std::vector<SkillDef>& out, std::str
             }
             if (def.cooldownTicks < 0) {
                 error = prefix + "cooldownTicks 는 0 이상이어야 한다 (" + def.id + ")";
+                return false;
+            }
+            if (!validate(def, error)) {
                 return false;
             }
             if (!seenIds.insert(def.id).second) {
@@ -675,6 +683,34 @@ bool ParseSkillsJson(std::string_view json, std::vector<SkillDef>& out, std::str
     }
     out = std::move(parsed);
     return true;
+}
+
+bool ParseSkillsJson(std::string_view json, std::vector<SkillDef>& out, std::string& error) {
+    return ParseScriptDefsJson(
+        json, out, error, "skills.json", [](const std::string&, JsonParser&, SkillDef&, std::string&) { return 0; },
+        [](const SkillDef&, std::string&) { return true; });
+}
+
+// weapons.json: 공통 키에 atlasCol(0~15)과 parryWindowBonusTicks(0 이상)를 더 읽는다
+bool ParseWeaponsJson(std::string_view json, std::vector<WeaponDef>& out, std::string& error) {
+    return ParseScriptDefsJson(
+        json, out, error, "weapons.json",
+        [](const std::string& key, JsonParser& p, WeaponDef& def, std::string& err) {
+            if (key == "atlasCol") return p.ParseInt(def.atlasCol, err) ? 1 : -1;
+            if (key == "parryWindowBonusTicks") return p.ParseInt(def.parryWindowBonusTicks, err) ? 1 : -1;
+            return 0;
+        },
+        [](const WeaponDef& def, std::string& err) {
+            if (def.atlasCol < 0 || def.atlasCol > 15) {
+                err = "weapons.json: atlasCol 은 0~15 여야 한다 (" + def.id + ")";
+                return false;
+            }
+            if (def.parryWindowBonusTicks < 0) {
+                err = "weapons.json: parryWindowBonusTicks 는 0 이상이어야 한다 (" + def.id + ")";
+                return false;
+            }
+            return true;
+        });
 }
 
 // shop.json: { "relicPrice": n, "floorPriceStep": f,
@@ -1265,8 +1301,7 @@ bool GameData::LoadDirectory(const std::filesystem::path& dir, std::string& erro
     return LoadUnits(units, error);
 }
 
-// 파일 이름으로 종류를 가려 각 파서에 맡긴다. 목록에 없는 이름은 무시한다.
-// weapons.json 은 스킬과 같은 스키마(id, name, script, cooldown)라서 스킬 파서를 재사용한다
+// 파일 이름으로 종류를 가려 각 파서에 맡긴다. 목록에 없는 이름은 무시한다
 bool GameData::LoadUnits(std::span<const GameDataUnit> units, std::string& error) {
     for (const GameDataUnit& u : units) {
         if (u.name == "enemies.json") {
@@ -1286,14 +1321,8 @@ bool GameData::LoadUnits(std::span<const GameDataUnit> units, std::string& error
                 return false;
             }
         } else if (u.name == "weapons.json") {
-            std::vector<SkillDef> parsedWeapons;
-            if (!ParseSkillsJson(u.content, parsedWeapons, error, "weapons.json")) {
+            if (!ParseWeaponsJson(u.content, weapons, error)) {
                 return false;
-            }
-            weapons.clear();
-            weapons.reserve(parsedWeapons.size());
-            for (const SkillDef& w : parsedWeapons) {
-                weapons.push_back({w.id, w.name, w.script, w.cooldownTicks});
             }
         } else if (u.name == "combat.json") {
             if (!ParseCombatJson(u.content, combat, error)) {

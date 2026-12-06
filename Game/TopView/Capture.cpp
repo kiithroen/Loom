@@ -527,6 +527,53 @@ void SceneMinimap(Recorder& r) {
     r.Capture("minimap: hearts in boss room, gold in start room");
 }
 
+// 변형 무기: 모두 해금한 런의 시작 방 거치대(대검·버클러가 나오는 시드)와 대검 휘두르기, 버클러 찌르기
+void SceneWeapons(Recorder& r) {
+    game::World& w = r.World();
+    game::MetaProgress meta;
+    for (const game::UnlockDef& def : w.Data().meta.unlocks) {
+        meta.unlocked.push_back(def.id);
+    }
+    w.SetMetaProgress(meta);
+    for (uint64_t seed = 1; seed <= 200; ++seed) {
+        w.NewRun(seed);
+        bool greatsword = false;
+        bool buckler = false;
+        for (const game::WeaponPedestal& p : w.WeaponPedestals()) {
+            greatsword = greatsword || p.weaponId == "Greatsword";
+            buckler = buckler || p.weaponId == "Buckler";
+        }
+        if (greatsword && buckler) {
+            break;
+        }
+    }
+    w.SetGodMode(true);
+    w.SetPlayerHp(3);  // 풀피 검기 없이 휘두르기만 본다
+    w.SetPlayerPosition(9.5f, 3.4f);
+    r.Step({});
+    r.Capture("start rack: greatsword and buckler");
+    w.EquipWeapon("Greatsword");
+    w.SetPlayerPosition(9.5f, 5.5f);
+    r.Step({1.0f, 0.0f});
+    r.Step(Attack(false));
+    r.Step({}, 3);
+    r.Capture("greatsword cleave");
+    r.Step({}, 40);
+    w.EquipWeapon("Buckler");
+    r.Step({1.0f, 0.0f});
+    r.Step(Attack(false));
+    r.Step({}, 2);
+    r.Capture("buckler stab");
+    r.Step({}, 20);
+    game::Input guard{};
+    guard.guard = true;
+    guard.guardPressed = true;
+    r.Step(guard);
+    guard.guardPressed = false;
+    r.Step(guard, 12);
+    r.Capture("buckler guard");
+}
+
 struct Scene {
     const char* name;
     void (*run)(Recorder&);
@@ -545,6 +592,7 @@ const Scene kScenes[] = {
     {"curse", SceneCurse},
     {"results", SceneResults},
     {"minimap", SceneMinimap},
+    {"weapons", SceneWeapons},
 };
 
 }  // namespace

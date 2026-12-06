@@ -78,10 +78,11 @@ constexpr int kBonesCol = 1;
 constexpr int kShardCol = 2;
 constexpr int kCurseAltarCol = 6;  // 9행 6칸: 저주 제단
 
-// 무기 아이콘은 아틀라스 9행 3~5칸(검·창·활)이다. 모르는 무기는 검으로 그린다
+// 무기 아이콘은 아틀라스 9행의 weapons.json atlasCol 칸이다. 모르는 무기는 검(3칸)으로 그린다
 constexpr int kWeaponAtlasRow = 9;
-int WeaponIconCol(std::string_view weaponId) {
-    return weaponId == "Spear" ? 4 : (weaponId == "Bow" ? 5 : 3);
+int WeaponIconCol(const game::GameData& data, std::string_view weaponId) {
+    const game::WeaponDef* def = data.FindWeapon(weaponId);
+    return def ? def->atlasCol : 3;
 }
 
 // 아틀라스에 스킬 아이콘이 없어 HUD 스킬 칸과 같은 S 표식을 (x, y) 의 10x10 칸에 그린다
@@ -337,7 +338,7 @@ void DrawRoom(const game::SpriteAtlas& atlas, const game::DungeonRoom& room, con
             int wpy = originY + wp.ty * kTileSize;
             atlas.DrawCell(14, 0, wpx, wpy);
             Rectangle dst = {static_cast<float>(wpx + 3), static_cast<float>(wpy - 3 + wbob), 10.0f, 10.0f};
-            atlas.DrawCellScaled(WeaponIconCol(wp.weaponId), kWeaponAtlasRow, dst);
+            atlas.DrawCellScaled(WeaponIconCol(world->Data(), wp.weaponId), kWeaponAtlasRow, dst);
         }
     }
     const int64_t tick = world ? world->TickCount() : 0;
@@ -384,7 +385,7 @@ void DrawRoom(const game::SpriteAtlas& atlas, const game::DungeonRoom& room, con
                     break;
                 }
                 case game::UnlockKind::Weapon:
-                    atlas.DrawCellScaled(WeaponIconCol(def->id), kWeaponAtlasRow, dst);
+                    atlas.DrawCellScaled(WeaponIconCol(world->Data(), def->id), kWeaponAtlasRow, dst);
                     break;
                 case game::UnlockKind::Skill:
                     DrawSkillMark(ax + 3, ay - 4 + bobOffset);
@@ -541,14 +542,14 @@ void DrawBladeTrail(float px, float py, float a0, float a1, float innerR, float 
     }
 }
 
-void DrawBlade(float px, float py, float angle, float length, Color bladeColor) {
+void DrawBlade(float px, float py, float angle, float length, Color bladeColor, float width = 3.0f) {
     const float c = std::cos(angle);
     const float s = std::sin(angle);
     const Vector2 hilt = {px + c * 5.0f, py + s * 5.0f};
     const Vector2 guard = {px + c * 9.0f, py + s * 9.0f};
     const Vector2 tip = {px + c * length, py + s * length};
     DrawLineEx(hilt, guard, 3.0f, game::palette::kWood);
-    DrawLineEx(guard, tip, 3.0f, bladeColor);
+    DrawLineEx(guard, tip, width, bladeColor);
     DrawLineV(guard, tip, game::palette::kWhite);
 }
 
@@ -632,7 +633,8 @@ void DrawPlayerSprite(const game::SpriteAtlas& atlas, int px, int py, const game
         DrawBladeTrail(fpx, fpy, curAngle - swingSign * trailSpan, curAngle, innerR, outerR, bladeColor, 40, 130);
         DrawBladeTrail(fpx, fpy, curAngle - swingSign * trailSpan * 0.55f, curAngle, outerR * 0.72f, outerR + 1.0f,
                        game::palette::kWhite, 30, 160);
-        DrawBlade(fpx, fpy, curAngle, outerR + 1.0f, bladeColor);
+        // 대검은 날을 두껍게 그린다
+        DrawBlade(fpx, fpy, curAngle, outerR + 1.0f, bladeColor, player.equippedWeaponId == "Greatsword" ? 5.0f : 3.0f);
     }
 
     if (player.skillVisualTicks > 0) {
@@ -718,7 +720,11 @@ void DrawPlayerSprite(const game::SpriteAtlas& atlas, int px, int py, const game
         int r = static_cast<int>(player.radius * kTileSize);
         int sx = px + dx * (r + 2);
         int sy = py + dy * (r + 2);
-        if (dx != 0) {
+        if (player.equippedWeaponId == "Buckler") {
+            // 버클러는 막대 대신 둥근 방패를 앞에 든다
+            DrawCircle(sx + dx, sy + dy, 4.0f, game::palette::kBlueDark);
+            DrawCircleLines(sx + dx, sy + dy, 4.0f, shieldCol);
+        } else if (dx != 0) {
             DrawRectangle(sx - 1, sy - 5, 2, 10, shieldCol);
         } else {
             DrawRectangle(sx - 5, sy - 1, 10, 2, shieldCol);
@@ -1271,10 +1277,10 @@ void DrawHud(const game::SpriteAtlas& atlas, const game::World& world, int width
             // 남겨 둔 바닥 하트는 왼쪽, 골드는 오른쪽 점. 가운데 점은 현재 방 표시다
             const game::RoomLeftovers left = world.LeftoversInRoom(r.index);
             if (left.heart) {
-                DrawPixel(rx + 1, ry + 1, Color{255, 176, 196, 255});
+                DrawPixel(rx + 1, ry + 1, game::palette::kSkin);
             }
             if (left.gold) {
-                DrawPixel(rx + 3, ry + 1, Color{255, 236, 120, 255});
+                DrawPixel(rx + 3, ry + 1, game::palette::kGold);
             }
         }
     }

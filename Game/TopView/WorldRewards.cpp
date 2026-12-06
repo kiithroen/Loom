@@ -139,6 +139,11 @@ bool World::EquipWeapon(std::string_view weaponId) {
     return true;
 }
 
+int World::PlayerParryBonusTicks() const {
+    const WeaponDef* wdef = data_.FindWeapon(player_.equippedWeaponId);
+    return player_.guard.parryWindowBonusTicks + (wdef ? wdef->parryWindowBonusTicks : 0);
+}
+
 void World::SpawnRelicScript(size_t slot) {
     auto* sched = runtime_.Scheduler();
     if (!sched || slot >= kMaxRelicSlots) {
@@ -243,6 +248,8 @@ void World::PopulateStartWeapons() {
             others.push_back(w.id);
         }
     }
+    // 해금한 무기가 거치대 수보다 많으면 층 시드로 섞은 순서의 앞에서 고른다
+    detail::ShuffleDeterministic(others, floor_.seed ^ 0x9E6C63D0676A9A99ULL);
     static constexpr std::array<std::pair<int, int>, 2> kSpots = {{{6, 2}, {13, 2}}};
     for (size_t i = 0; i < others.size() && i < kSpots.size(); ++i) {
         int tx = std::clamp(kSpots[i].first, 2, room.width - 3);

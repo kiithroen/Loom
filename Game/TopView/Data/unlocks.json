@@ -4,9 +4,11 @@
   "unlocks": [
     {"id": "TempestRing", "kind": "relic", "cost": 4},
     {"id": "Bow", "kind": "weapon", "cost": 6},
+    {"id": "Buckler", "kind": "weapon", "cost": 6},
     {"id": "ShockBuckler", "kind": "relic", "cost": 6},
     {"id": "FlameWave", "kind": "skill", "cost": 8},
     {"id": "ChronoCharm", "kind": "relic", "cost": 8},
+    {"id": "Greatsword", "kind": "weapon", "cost": 8},
     {"id": "PrismShield", "kind": "relic", "cost": 10},
     {"id": "ShadowCloak", "kind": "relic", "cost": 10},
     {"id": "CrushingGauntlet", "kind": "relic", "cost": 12}

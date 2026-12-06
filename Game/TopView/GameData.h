@@ -82,11 +82,15 @@ struct SkillDef {
     int cooldownTicks = 120;
 };
 
+// Data/weapons.json 의 무기 1건. atlasCol 은 아틀라스 무기 아이콘 행의 열이고, parryWindowBonusTicks 는 이 무기를 든 동안
+// 패링 창에 더하는 틱이다(유물 보너스와 더한다)
 struct WeaponDef {
     std::string id;
     std::string name;
     std::string script;
     int cooldownTicks = 24;
+    int atlasCol = 3;
+    int parryWindowBonusTicks = 0;
 };
 
 // Data/shop.json 의 상점 물건 1건. shelf 번호가 같은 물건 가운데 하나가 그 번호의 진열대에 오른다.

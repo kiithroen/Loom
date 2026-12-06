@@ -237,8 +237,8 @@ void World::RegisterPlayerActionHost() {
         if (&actor == &player_) {
             player_.sweep.ticks = 0;
         }
-        actor.guard.parryTicks =
-            ParryWindowForDecay(actor.guard.parryDecayCount, data_.combat) + actor.guard.parryWindowBonusTicks;
+        actor.guard.parryTicks = ParryWindowForDecay(actor.guard.parryDecayCount, data_.combat) +
+                                 (&actor == &player_ ? PlayerParryBonusTicks() : actor.guard.parryWindowBonusTicks);
         actor.guard.parryDecayCount = std::min(actor.guard.parryDecayCount + 1, kMaxParryDecayCount);
         actor.guard.parryRecoveryTicks = data_.combat.parryRecoveryTicks;
         actor.guard.active = true;

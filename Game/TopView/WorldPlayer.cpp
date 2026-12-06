@@ -219,7 +219,7 @@ void World::StepPlayerLegacy(const Input& activeInput, bool attackPressed, bool 
             player_.attack.lungeTicks = 0;
             player_.sweep.ticks = 0;
             player_.guard.parryTicks =
-                ParryWindowForDecay(player_.guard.parryDecayCount, data_.combat) + player_.guard.parryWindowBonusTicks;
+                ParryWindowForDecay(player_.guard.parryDecayCount, data_.combat) + PlayerParryBonusTicks();
             player_.guard.parryDecayCount = std::min(player_.guard.parryDecayCount + 1, kMaxParryDecayCount);
             player_.guard.parryRecoveryTicks = data_.combat.parryRecoveryTicks;
         }

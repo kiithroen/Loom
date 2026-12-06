@@ -1,0 +1,33 @@
+// 대검 플레이어: 느리고 넓은 한 방 베기. 휘두르는 동안과 뒤의 회복 구간에는 천천히 움직인다. 휘두른 뒤 A 를 누르고 있으면 차지로 간다
+script PlayerGreatsword : Player
+{
+    // 판정 상자가 넓고 길며 피해와 넉백이 크다. 콤보 없이 한 번 벤다
+    state Attack
+    {
+        enter
+        {
+            SetMoveScale(0.45);
+            SetLockFacing(true);
+            PlayerBeginAttack(WeaponCooldownTicks(), 12);
+            PlayerMeleeBox(0.5, 2.0, 1.3, 1, 1.6, 6, 6.0);
+            wait 12;
+            if (IsAttackHeld())
+            {
+                go Charge;
+            }
+            go Recover;
+        }
+    }
+
+    // 회복 구간. 이동만 느리고 구르기·가드(Player 의 공통 핸들러)는 받는다
+    state Recover
+    {
+        enter
+        {
+            SetMoveScale(0.6);
+            SetLockFacing(false);
+            wait 10;
+            go Idle;
+        }
+    }
+}

@@ -1704,7 +1704,7 @@ def draw_meta_icons(atlas):
 
 
 def draw_weapon_icons(atlas):
-    # Row 9 col 3..5: 무기 아이콘(검·창·활). 받침대·제단 위에 10x10 으로 줄여 그리므로 선을 두 칸 굵기로 둔다
+    # Row 9 col 3..5, 7..8: 무기 아이콘(검·창·활, 대검·버클러). 받침대·제단 위에 10x10 으로 줄여 그리므로 선을 두 칸 굵기로 둔다
     icons = [
         # 3: Sword
         [
@@ -1764,11 +1764,56 @@ def draw_weapon_icons(atlas):
             "................",
         ],
     ]
+    extra = [
+        # 7: Greatsword (넓은 날과 긴 자루)
+        [
+            "..........00000.",
+            ".........0WWww0.",
+            "........0WWw5w0.",
+            ".......0WWw5w00.",
+            "......0WWw5w0...",
+            ".....0WWw5w0....",
+            "....0WWw5w0.....",
+            "...0WWw5w0......",
+            ".000Ww5w0.......",
+            "0gg0w5w0........",
+            "00gg050.........",
+            "..0ngg0.........",
+            ".0nn00g0........",
+            "0nn0..00........",
+            "0n0.............",
+            "000.............",
+        ],
+        # 8: Buckler (둥근 방패 앞에 짧은 칼)
+        [
+            "................",
+            "...........000..",
+            "..........0Ww0..",
+            ".....0000Ww50...",
+            "...00bBB0w50....",
+            "..0bBBB0w500....",
+            "..0bBg0w50B0....",
+            ".0bBgg0500BB0...",
+            ".0bBg0n00gBB0...",
+            ".0bB0n0ggBBB0...",
+            ".0bBBgggBBBb0...",
+            "..0bBBgBBBb0....",
+            "..0bbBBBBbb0....",
+            "...00bbbb00.....",
+            ".....0000.......",
+            "................",
+        ],
+    ]
     for i, lines in enumerate(icons):
         assert len(lines) == CELL and all(len(row) == CELL for row in lines), ("weapon icon size", i)
         g = make_grid()
         stamp_lines(g, 0, 0, lines)
         blit(atlas, 3 + i, 9, g)
+    for i, lines in enumerate(extra):
+        assert len(lines) == CELL and all(len(row) == CELL for row in lines), ("weapon icon size", 7 + i)
+        g = make_grid()
+        stamp_lines(g, 0, 0, lines)
+        blit(atlas, 7 + i, 9, g)
 
 
 def draw_curse_altar(atlas):
