@@ -113,32 +113,6 @@ int DropAtlasCol(game::DropKind kind) {
     return kShieldHeartCol;
 }
 
-// 보이는 글자 수(UTF-8 코드포인트)까지만 남긴 앞부분
-std::string_view TruncateCodepoints(std::string_view text, int count) {
-    size_t i = 0;
-    int seen = 0;
-    while (i < text.size()) {
-        if ((static_cast<unsigned char>(text[i]) & 0xC0) != 0x80) {
-            if (seen == count) {
-                break;
-            }
-            seen++;
-        }
-        i++;
-    }
-    return text.substr(0, i);
-}
-
-int CountCodepoints(std::string_view text) {
-    int count = 0;
-    for (unsigned char c : text) {
-        if ((c & 0xC0) != 0x80) {
-            count++;
-        }
-    }
-    return count;
-}
-
 // 낱말 단위로 maxWidth(px) 안에 들게 줄을 나눈다. 한 낱말이 너무 길면 그 낱말만으로 한 줄이다.
 // 다 드러나기 전에도 전체 글로 나눠 두어 글자가 드러나는 동안 줄이 바뀌지 않게 한다
 std::vector<std::string> WrapText(std::string_view text, int maxWidth, int fontSize) {
@@ -190,8 +164,9 @@ void DrawDialogue(const game::SpriteAtlas& atlas, const game::DialogueState& dia
         const std::vector<std::string> lines = WrapText(dialogue.text, boxW - 14, kFont);
         int remaining = dialogue.choosing ? dialogue.textLength : dialogue.revealed;
         for (size_t i = 0; i < lines.size() && i < static_cast<size_t>(kMaxLines) && remaining > 0; ++i) {
-            std::string shown(TruncateCodepoints(lines[i], remaining));
-            remaining -= CountCodepoints(lines[i]) + 1;  // 줄을 나눈 자리의 빈칸 한 글자
+            // 보이는 글자 수(UTF-8 코드 포인트)까지만 남긴다
+            std::string shown(lines[i].substr(0, loom::CodePointByteOffset(lines[i], remaining)));
+            remaining -= static_cast<int>(loom::CountCodePoints(lines[i])) + 1;  // 줄을 나눈 자리의 빈칸 한 글자
             DrawText(shown.c_str(), boxX + 7, boxY + 6 + static_cast<int>(i) * kLineH, kFont, game::palette::kBone);
         }
         const bool waiting = !dialogue.choosing && dialogue.revealed >= dialogue.textLength && !dialogue.answered;

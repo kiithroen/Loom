@@ -12,17 +12,6 @@ using namespace detail;
 
 namespace {
 
-// UTF-8 문자열의 코드포인트 수. 이어지는 바이트(10xxxxxx)는 세지 않는다
-int CountCodepoints(std::string_view text) {
-    int count = 0;
-    for (unsigned char c : text) {
-        if ((c & 0xC0) != 0x80) {
-            count++;
-        }
-    }
-    return count;
-}
-
 // 선택지에서 from 다음(step 방향)의 보이는 선택지. 끝에서 반대쪽 끝으로 돈다. 보이는 것이 없으면 from
 int StepVisibleOption(const std::vector<std::string>& options, int from, int step) {
     const int n = static_cast<int>(options.size());
@@ -285,7 +274,7 @@ uint64_t World::OpenDialogueLine(std::string speaker, std::string text) {
     dialogue_.choosing = false;
     dialogue_.speaker = std::move(speaker);
     dialogue_.text = std::move(text);
-    dialogue_.textLength = CountCodepoints(dialogue_.text);
+    dialogue_.textLength = static_cast<int>(loom::CountCodePoints(dialogue_.text));
     dialogue_.revealed = 0;
     dialogue_.options.clear();
     dialogue_.cursor = 0;

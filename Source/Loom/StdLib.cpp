@@ -13,7 +13,8 @@ namespace {
 // UTF-8 연속 바이트(10xxxxxx)가 아닌 시작 바이트인지 판별한다
 bool IsUtf8Start(char c) { return (static_cast<unsigned char>(c) & 0xC0) != 0x80; }
 
-// UTF-8 문자열의 코드포인트(문자) 개수를 센다
+}  // namespace
+
 int64_t CountCodePoints(std::string_view s) {
     int64_t count = 0;
     for (char c : s) {
@@ -24,7 +25,6 @@ int64_t CountCodePoints(std::string_view s) {
     return count;
 }
 
-// index번째 코드포인트의 바이트 오프셋을 돌려준다. 범위를 넘으면 문자열 끝을 돌려준다
 size_t CodePointByteOffset(std::string_view s, int64_t index) {
     if (index <= 0) {
         return 0;
@@ -40,6 +40,8 @@ size_t CodePointByteOffset(std::string_view s, int64_t index) {
     }
     return s.size();
 }
+
+namespace {
 
 constexpr double kPi = 3.14159265358979323846;
 

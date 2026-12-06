@@ -56,6 +56,11 @@ void Shuffle(std::span<T> items, StandardRandom& rng) {
     }
 }
 
+// UTF-8 글의 코드 포인트(글자) 수. 이어지는 바이트(10xxxxxx)는 세지 않는다. 스크립트 StrLen 과 같은 규칙이다
+int64_t CountCodePoints(std::string_view s);
+// s 의 index 번째(0 부터) 코드 포인트가 시작하는 바이트 자리. index 가 0 이하면 0, 글자 수 이상이면 s.size() 다
+size_t CodePointByteOffset(std::string_view s, int64_t index);
+
 // C# 의 string.Format 처럼 "{0}" 자리에 args[0] 을 넣어 out 에 쓴다. "{{" 와 "}}" 는 중괄호 하나다.
 // 값은 ToDisplayString 으로 찍는다(문자열은 따옴표 없이). 잘못된 포맷이면 오류 메시지를 돌려준다.
 // 포맷한 글은 호스트 함수가 바로 쓴다(로그·대사 출력)
