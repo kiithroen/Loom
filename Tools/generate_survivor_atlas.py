@@ -7,6 +7,7 @@
 
 생성기는 스스로 검사한다. 줄 길이·줄 수가 선언한 크기와 다르거나, 팔레트 밖 문자·색이 있거나,
 사각형이 겹치거나 아틀라스 밖으로 나가면 예외로 멈춘다. 같은 입력이면 같은 바이트를 쓴다.
+맞은 적을 그리는 흰 실루엣 사본은 실행 때 framework::AtlasTexture 가 팔레트 kWhite 색으로 붙인다.
 """
 
 import argparse
@@ -54,7 +55,6 @@ MAX_COLORS = 24
 TRANSPARENT = "."
 PALETTE = {ch: rgb + (255,) for ch, _, rgb in PALETTE_TABLE}
 PALETTE[TRANSPARENT] = (0, 0, 0, 0)
-FLASH_CHAR = "W"
 
 
 class AtlasError(Exception):
@@ -1106,7 +1106,7 @@ def decor_frames():
 
 
 def build_sprites():
-    """(이름, w, h, 프레임 목록, 배열 여부, flash 여부) 목록. 순서가 AtlasLayout.h 의 순서다."""
+    """(이름, w, h, 프레임 목록, 배열 여부) 목록. 순서가 AtlasLayout.h 의 순서다."""
     p_idle, p_walk = player_frames()
     k_walk, k_windup = knight_frames()
     s_walk, s_throw = skeleton_frames()
@@ -1117,43 +1117,43 @@ def build_sprites():
     burst_core, burst_puff = burst_frames()
     slash_h, slash_d, slash_v = slash_frames()
     return [
-        ("kPlayerIdle", 16, 16, p_idle, False, True),
-        ("kPlayerWalk", 16, 16, p_walk, True, True),
-        ("kBat", 16, 16, bat_frames(), True, True),
-        ("kZombie", 16, 16, zombie_frames(), True, True),
-        ("kBrute", 24, 24, brute_frames(), True, True),
-        ("kKnight", 16, 16, k_walk, True, True),
-        ("kKnightWindup", 16, 16, k_windup, False, True),
-        ("kSkeleton", 16, 16, s_walk, True, True),
-        ("kSkeletonThrow", 16, 16, s_throw, False, True),
-        ("kLich", 32, 32, l_float, True, True),
-        ("kLichCast", 32, 32, l_cast, False, True),
-        ("kLichRage", 32, 32, l_rage, True, True),
-        ("kGemSmall", 8, 8, gem_frames("u", "m", "W"), True, False),
-        ("kGemMid", 8, 8, gem_mid_frames(), True, False),
-        ("kGemLarge", 8, 8, gem_large_frames(), True, False),
-        ("kChest", 16, 16, chest_frames(), True, False),
-        ("kDeathPoof", 16, 16, poof_frames(), True, False),
-        ("kBoltH", 8, 8, bolt_h, False, False),
-        ("kBoltD", 8, 8, bolt_d, False, False),
-        ("kBoltV", 8, 8, bolt_v, False, False),
-        ("kBlade", 16, 16, blade_frames(), True, False),
-        ("kBottle", 8, 8, bottle_frames(), True, False),
-        ("kShot", 8, 8, shot_frames(), True, False),
-        ("kBoneShot", 8, 8, bone_shot_frames(), True, False),
-        ("kAuraRune", 8, 8, runes, True, False),
-        ("kAuraMote", 4, 4, motes, True, False),
-        ("kFlame", 16, 16, flames, True, False),
-        ("kFlameSmall", 8, 8, flames_small, True, False),
-        ("kScorch", 8, 8, scorch, False, False),
-        ("kBurstCore", 16, 16, burst_core, True, False),
-        ("kBurstPuff", 8, 8, burst_puff, True, False),
-        ("kSlashH", 8, 8, slash_h, True, False),
-        ("kSlashD", 8, 8, slash_d, True, False),
-        ("kSlashV", 8, 8, slash_v, True, False),
-        ("kTelegraph", 8, 8, telegraph_frames(), True, False),
-        ("kGroundTile", 16, 16, ground_frames(), True, False),
-        ("kGroundDecor", 8, 8, decor_frames(), True, False),
+        ("kPlayerIdle", 16, 16, p_idle, False),
+        ("kPlayerWalk", 16, 16, p_walk, True),
+        ("kBat", 16, 16, bat_frames(), True),
+        ("kZombie", 16, 16, zombie_frames(), True),
+        ("kBrute", 24, 24, brute_frames(), True),
+        ("kKnight", 16, 16, k_walk, True),
+        ("kKnightWindup", 16, 16, k_windup, False),
+        ("kSkeleton", 16, 16, s_walk, True),
+        ("kSkeletonThrow", 16, 16, s_throw, False),
+        ("kLich", 32, 32, l_float, True),
+        ("kLichCast", 32, 32, l_cast, False),
+        ("kLichRage", 32, 32, l_rage, True),
+        ("kGemSmall", 8, 8, gem_frames("u", "m", "W"), True),
+        ("kGemMid", 8, 8, gem_mid_frames(), True),
+        ("kGemLarge", 8, 8, gem_large_frames(), True),
+        ("kChest", 16, 16, chest_frames(), True),
+        ("kDeathPoof", 16, 16, poof_frames(), True),
+        ("kBoltH", 8, 8, bolt_h, False),
+        ("kBoltD", 8, 8, bolt_d, False),
+        ("kBoltV", 8, 8, bolt_v, False),
+        ("kBlade", 16, 16, blade_frames(), True),
+        ("kBottle", 8, 8, bottle_frames(), True),
+        ("kShot", 8, 8, shot_frames(), True),
+        ("kBoneShot", 8, 8, bone_shot_frames(), True),
+        ("kAuraRune", 8, 8, runes, True),
+        ("kAuraMote", 4, 4, motes, True),
+        ("kFlame", 16, 16, flames, True),
+        ("kFlameSmall", 8, 8, flames_small, True),
+        ("kScorch", 8, 8, scorch, False),
+        ("kBurstCore", 16, 16, burst_core, True),
+        ("kBurstPuff", 8, 8, burst_puff, True),
+        ("kSlashH", 8, 8, slash_h, True),
+        ("kSlashD", 8, 8, slash_d, True),
+        ("kSlashV", 8, 8, slash_v, True),
+        ("kTelegraph", 8, 8, telegraph_frames(), True),
+        ("kGroundTile", 16, 16, ground_frames(), True),
+        ("kGroundDecor", 8, 8, decor_frames(), True),
     ]
 
 
@@ -1217,12 +1217,8 @@ def stamp(atlas, x, y, lines):
                 atlas.putpixel((x + dx, y + dy), PALETTE[ch])
 
 
-def flash_of(lines):
-    return ["".join(FLASH_CHAR if ch != TRANSPARENT else ch for ch in row) for row in lines]
-
-
 def build():
-    """(아틀라스 이미지, [(이름, 배열 여부, [(x, y, w, h, fx, fy)])]) 를 만든다."""
+    """(아틀라스 이미지, [(이름, 배열 여부, [(x, y, w, h)])]) 를 만든다."""
     if len(PALETTE_TABLE) > MAX_COLORS:
         raise AtlasError(f"팔레트가 {len(PALETTE_TABLE)} 색이다. 최대 {MAX_COLORS} 색이다")
     if len({ch for ch, _, _ in PALETTE_TABLE}) != len(PALETTE_TABLE) or TRANSPARENT in {ch for ch, _, _ in PALETTE_TABLE}:
@@ -1237,18 +1233,14 @@ def build():
 
     items = []
     images = {}
-    for name, w, h, frames, is_array, has_flash in sprites:
+    for name, w, h, frames, is_array in sprites:
         check_sprite(name, w, h, frames, is_array)
         for fi, lines in enumerate(frames):
-            items.append(((name, fi, False), w, h))
-            images[(name, fi, False)] = lines
-        if has_flash:
-            for fi, lines in enumerate(frames):
-                items.append(((name, fi, True), w, h))
-                images[(name, fi, True)] = flash_of(lines)
+            items.append(((name, fi), w, h))
+            images[(name, fi)] = lines
 
     placed = pack(items)
-    check_rects([(f"{k[0]}[{k[1]}]{' flash' if k[2] else ''}", placed[k][0], placed[k][1], w, h) for k, w, h in items])
+    check_rects([(f"{k[0]}[{k[1]}]", placed[k][0], placed[k][1], w, h) for k, w, h in items])
 
     atlas = Image.new("RGBA", (WIDTH, HEIGHT), PALETTE[TRANSPARENT])
     for key, _, _ in items:
@@ -1261,12 +1253,11 @@ def build():
         raise AtlasError(f"팔레트 밖 색이 있다: {sorted(bad)}")
 
     layout = []
-    for name, w, h, frames, is_array, has_flash in sprites:
+    for name, w, h, frames, is_array in sprites:
         rects = []
         for fi in range(len(frames)):
-            x, y = placed[(name, fi, False)]
-            fx, fy = placed[(name, fi, True)] if has_flash else (-1, -1)
-            rects.append((x, y, w, h, fx, fy))
+            x, y = placed[(name, fi)]
+            rects.append((x, y, w, h))
         layout.append((name, is_array, rects))
     return atlas, layout
 
@@ -1278,14 +1269,12 @@ def render_header(layout):
         "",
         "namespace survivor::atlas {",
         "",
-        "// 아틀라스 안의 사각형(픽셀). flashX < 0 이면 흰 실루엣 사본이 없다. 사본은 같은 크기다",
+        "// 아틀라스 안의 사각형(픽셀)",
         "struct Sprite {",
         "    int x;",
         "    int y;",
         "    int w;",
         "    int h;",
-        "    int flashX;",
-        "    int flashY;",
         "};",
         "",
         "struct Rgba {",
