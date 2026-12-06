@@ -22,7 +22,7 @@
 | `package-web.bat [topview\|sideview\|survivor]` | `build-web.bat` 을 돌린 뒤 한 게임의 올릴 파일(`index.html`·`loom_<게임>.js`·`.wasm`·`.data`)과 서드파티 고지(`THIRD_PARTY_LICENSES.txt`)를 모아 zip 으로 묶는다. 탑다운(기본)은 `dist\web\`·`dist\loom-web.zip`, 나머지는 `dist\web-<게임>\`·`dist\loom-<게임>-web.zip` 이다. zip 은 `index.html` 이 맨 위에 있어 HTML5 게임 호스팅에 그대로 올린다 |
 | `build-android.bat [topview\|sideview\|survivor]` | `Android/` Gradle 래퍼로 디버그 APK 를 만든다. 게임마다 제품 플레이버 하나이고, 게임을 주지 않으면 모든 플레이버를 빌드한다(`assembleDebug`, 주면 `assemble<게임>Debug`) |
 | `build-android.bat [topview\|sideview\|survivor] --release` | 서명한 릴리스 AAB(스토어 업로드용, `bundle…Release`)와 APK(기기 설치 확인용, `assemble…Release`)를 만든다. 서명 정보가 없으면 네이티브 빌드 전에 멈춘다(아래 "안드로이드 릴리스 서명") |
-| `run.bat` | PC 탑다운 샘플을 실행한다(없으면 먼저 `build.bat`) |
+| `run-topview.bat`·`run-sideview.bat`·`run-survivor.bat` | PC 샘플(탑다운·횡스크롤·서바이버)을 실행한다. 실행 파일이 없으면 먼저 그 게임 대상으로 `build.bat <게임>` 을 돌린다. 인자는 게임에 그대로 넘긴다 |
 | `run-web.bat [topview\|sideview\|survivor] [포트]` | 웹 샘플 로컬 서버를 띄우고 브라우저로 연다(없으면 먼저 `build-web.bat`, 기본은 탑다운·포트 `8000`) |
 | `python Tools/generate_survivor_atlas.py [--preview <경로>]` | 서바이버 픽셀아트 아틀라스(`Game/Survivor/Assets/atlas.png`)와 사각형·팔레트 헤더(`Game/Survivor/AtlasLayout.h`)를 다시 만든다(Pillow 필요). 스프라이트를 고친 뒤 돌리고 두 파일을 함께 커밋한다 |
 | `py -3 Tools/generate_atlas.py` | 탑다운 픽셀아트 아틀라스(`Game/TopView/Assets/atlas.png`)와 연출 스프라이트 영역 헤더(`Game/TopView/AtlasFx.h`)를 다시 만든다(Pillow 필요, 연출은 `Tools/atlas_fx.py`). 스프라이트를 고치면 이것을 돌리고 둘을 함께 커밋한다 |
