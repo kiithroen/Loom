@@ -13,7 +13,7 @@ enum class ToneMap {
     NeutralHighlights,
     // Khronos PBR Neutral 원래 식. 1.0 이하 색도 조금 바뀐다
     Neutral,
-    // 채널마다 [0, 1] 로 자른다
+    // 채널마다 [0, 1] 로 자른다(기본값). 1.0 을 넘는 색은 채널이 하나씩 차올라 흰색 쪽으로 간다
     None,
 };
 
@@ -25,7 +25,7 @@ struct PostFxSettings {
     float bloomThreshold = 1.0f;
     float bloomKnee = 0.5f;
     float bloomScatter = 0.65f;
-    ToneMap toneMap = ToneMap::NeutralHighlights;
+    ToneMap toneMap = ToneMap::None;
 };
 
 // RGBA16F 텍스처 하나를 붙인 프레임버퍼(깊이 첨부 없음). 만들지 못하면 멈춘다(그래픽 기준을 통과했으면 만들 수 있어야 한다)
