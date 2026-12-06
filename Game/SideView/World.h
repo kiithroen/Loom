@@ -115,7 +115,7 @@ struct Input {
     bool shotHeld = false;
 };
 
-// 방 텍스트 하나. name 은 문 연결에 쓰는 방 이름(파일 이름에서 확장자를 뺀 것)이다
+// 방 텍스트 하나(테스트 고정 데이터). name 은 문 연결에 쓰는 방 이름이다
 struct RoomSource {
     std::string name;
     std::string text;
@@ -152,10 +152,14 @@ public:
     // 핫 리로드. 플레이어 몸통은 두고 스크립트 인스턴스를 새 모듈로 다시 띄운다. 잡몹은 스폰 지점에서 새로 띄운다
     bool ReloadScripts(const std::filesystem::path& dir, std::string& error,
                        loom::FolderReader read = loom::ReadFolderFiles);
-    // 방 묶음을 바꾸고 시작 방에서 처음 상태로 되돌린다. 읽기·연결 검사(LinkRooms)에 실패하면 돌던 묶음을 그대로 두고,
+    // 방 묶음을 바꾸고 시작 방에서 처음 상태로 되돌린다. 연결 검사(LinkRooms)에 실패하면 돌던 묶음을 그대로 두고,
     // 지금 묶음과 같으면 아무것도 하지 않는다(핫 리로드가 방을 다시 읽어도 진행을 두게)
+    bool SetRooms(std::vector<Room> rooms, std::string& error);
+    // 방 텍스트들을 ParseRoom 으로 읽어 SetRooms 한다. 읽기에 실패하면 돌던 묶음을 그대로 둔다
     bool LoadRooms(const std::vector<RoomSource>& sources, std::string& error);
-    // dir 의 *.txt 를 read 로 파일 이름 순서대로 읽어 LoadRooms 한다
+    // LDtk 프로젝트 JSON 하나의 레벨들을 방으로 읽어(AppendLdtkRooms) SetRooms 한다. source 는 오류 앞에 붙는 파일 이름이다
+    bool LoadLdtkRooms(std::string_view source, std::string_view json, std::string& error);
+    // dir 의 *.ldtk 를 read 로 파일 이름 순서대로 읽고, 파일마다 레벨 순서대로 방을 이어 SetRooms 한다
     bool LoadRoomDirectory(const std::filesystem::path& dir, std::string& error,
                            loom::FolderReader read = loom::ReadFolderFiles);
     // 방 하나짜리 묶음

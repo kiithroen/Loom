@@ -2206,8 +2206,8 @@ bool RunRoomLinkErrorsTest(std::string& reason) {
     const std::vector<Case> cases = {
         {"가운데 열의 문", {{"A", replaced(a, "#.P......w", "#.P..|...w")}, {"B", b}, {"C", c}}, "끝 열"},
         {"한 줄짜리 문", {{"A", replaced(replaced(replaced(a, "#..................|", "#..................#"), "#..................|", "#..................#"), "#..................|", "#..................#")}, {"B", b}, {"C", c}}, "줄 이상"},
-        {"연결 줄 없는 문", {{"A", replaced(a, "right = B", "")}, {"B", b}, {"C", c}}, "연결 줄"},
-        {"문 없는 연결", {{"A", a + "left = B\n"}, {"B", b}, {"C", c}}, "문 '|' 이 없는데"},
+        {"연결 줄 없는 문", {{"A", replaced(a, "right = B", "")}, {"B", b}, {"C", c}}, "이어지는 방"},
+        {"문 없는 연결", {{"A", a + "left = B\n"}, {"B", b}, {"C", c}}, "문이 없는데"},
         {"모르는 연결 줄", {{"A", a + "up = B\n"}, {"B", b}, {"C", c}}, "빈 줄과"},
         {"없는 방", {{"A", replaced(a, "right = B", "right = Z")}, {"B", b}, {"C", c}}, "찾을 수 없다"},
         {"한쪽만 이은 문", {{"A", a}, {"B", replaced(b, "left = A", "left = C")}, {"C", cWithRightDoor}}, "이어지지 않는다"},
@@ -2303,6 +2303,237 @@ bool RunRoomParseErrorsTest(std::string& reason) {
     return true;
 }
 
+// LDtk 프로젝트 고정 데이터. 로더가 읽는 필드만 적은 최소 JSON 을 만든다
+struct LdtkEntity {
+    std::string name;
+    int px = 0;
+    int py = 0;
+    float pivotX = 0.5f;
+    float pivotY = 1.0f;
+    int w = kTileSize;
+    int h = kTileSize;
+};
+
+struct LdtkLevel {
+    std::string name;
+    std::vector<std::string> rows;  // '#' Solid(1), '=' OneWay(2), '|' Door(3), '~' Lava(4, 정의에만 있는 값), 그 밖은 빈칸
+    std::vector<LdtkEntity> entities;
+    std::vector<std::string> fields;  // fieldInstances 원소 JSON
+    std::string collisionName = "Collision";
+};
+
+std::string LdtkStringField(std::string_view id, std::string_view type, std::string_view value) {
+    return "{\"__identifier\":\"" + std::string(id) + "\",\"__type\":\"" + std::string(type) + "\",\"__value\":\"" +
+           std::string(value) + "\"}";
+}
+
+// 아래 가운데가 칸 (tx, ty)의 바닥 가운데에 오도록 기준점·크기에 맞춰 px 를 정한 엔티티
+LdtkEntity LdtkEntityAt(std::string name, int tx, int ty, float pivotX, float pivotY, int w = kTileSize, int h = kTileSize) {
+    const float left = static_cast<float>(tx * kTileSize + kTileSize / 2) - static_cast<float>(w) * 0.5f;
+    const float top = static_cast<float>((ty + 1) * kTileSize - h);
+    return {std::move(name), static_cast<int>(left + pivotX * static_cast<float>(w)),
+            static_cast<int>(top + pivotY * static_cast<float>(h)), pivotX, pivotY, w, h};
+}
+
+std::string LdtkProjectJson(const std::vector<LdtkLevel>& levels, int grid = kTileSize) {
+    const std::string g = std::to_string(grid);
+    std::string json = "{\"jsonVersion\":\"1.5.3\",\"defs\":{\"layers\":["
+                       "{\"uid\":1,\"identifier\":\"Collision\",\"__type\":\"IntGrid\",\"gridSize\":" + g +
+                       ",\"intGridValues\":[{\"value\":1,\"identifier\":\"Solid\"},{\"value\":2,\"identifier\":\"OneWay\"},"
+                       "{\"value\":3,\"identifier\":\"Door\"},{\"value\":4,\"identifier\":\"Lava\"}]},"
+                       "{\"uid\":2,\"identifier\":\"Entities\",\"__type\":\"Entities\",\"gridSize\":" + g +
+                       ",\"intGridValues\":[]}]},\"levels\":[";
+    for (size_t li = 0; li < levels.size(); ++li) {
+        const LdtkLevel& level = levels[li];
+        const int height = static_cast<int>(level.rows.size());
+        const int width = height > 0 ? static_cast<int>(level.rows.front().size()) : 0;
+        std::string csv;
+        for (const std::string& row : level.rows) {
+            for (const char c : row) {
+                const char* value = c == '#' ? "1" : c == '=' ? "2" : c == '|' ? "3" : c == '~' ? "4" : "0";
+                csv += (csv.empty() ? "" : ",") + std::string(value);
+            }
+        }
+        std::string entities;
+        for (const LdtkEntity& e : level.entities) {
+            entities += (entities.empty() ? "" : ",") + std::string("{\"__identifier\":\"") + e.name + "\",\"iid\":\"e\",\"px\":[" +
+                        std::to_string(e.px) + "," + std::to_string(e.py) + "],\"__pivot\":[" + std::to_string(e.pivotX) + "," +
+                        std::to_string(e.pivotY) + "],\"width\":" + std::to_string(e.w) + ",\"height\":" + std::to_string(e.h) +
+                        ",\"__grid\":[" + std::to_string(e.px / grid) + "," + std::to_string(e.py / grid) + "],\"fieldInstances\":[]}";
+        }
+        std::string fields;
+        for (const std::string& f : level.fields) {
+            fields += (fields.empty() ? "" : ",") + f;
+        }
+        const std::string size = ",\"__gridSize\":" + g + ",\"__cWid\":" + std::to_string(width) + ",\"__cHei\":" +
+                                 std::to_string(height) + ",\"__pxTotalOffsetX\":0,\"__pxTotalOffsetY\":0";
+        json += (li == 0 ? "" : ",") + std::string("{\"identifier\":\"") + level.name + "\",\"iid\":\"l" + std::to_string(li) +
+                "\",\"worldX\":0,\"worldY\":0,\"pxWid\":" + std::to_string(width * grid) + ",\"pxHei\":" +
+                std::to_string(height * grid) + ",\"fieldInstances\":[" + fields + "],\"layerInstances\":["
+                "{\"__identifier\":\"Entities\",\"__type\":\"Entities\",\"layerDefUid\":2" + size +
+                ",\"intGridCsv\":[],\"entityInstances\":[" + entities + "]},"
+                "{\"__identifier\":\"" + level.collisionName + "\",\"__type\":\"IntGrid\",\"layerDefUid\":1" + size +
+                ",\"intGridCsv\":[" + csv + "],\"entityInstances\":[]}]}";
+    }
+    return json + "]}";
+}
+
+// 방 텍스트를 같은 내용의 LDtk 레벨로 옮긴다. 엔티티는 거꾸로 넣어 읽기 순서 정렬을 거치게 하고, 종류마다 기준점·크기를 달리해
+// 칸 계산이 기준점·크기와 상관없는지 본다
+LdtkLevel LdtkLevelFromText(std::string_view name, std::string_view text) {
+    LdtkLevel level;
+    level.name = std::string(name);
+    size_t pos = 0;
+    int lineNo = 0;
+    while (pos < text.size()) {
+        size_t end = text.find('\n', pos);
+        if (end == std::string_view::npos) {
+            end = text.size();
+        }
+        const std::string line(text.substr(pos, end - pos));
+        pos = end + 1;
+        if (lineNo++ < sideview::kRoomHeight) {
+            level.rows.push_back(line);
+            continue;
+        }
+        const size_t eq = line.find(" = ");
+        if (eq == std::string::npos) {
+            continue;
+        }
+        const std::string key = line.substr(0, eq);
+        const std::string value = line.substr(eq + 3);
+        if (key == "ability") {
+            level.fields.push_back(LdtkStringField("Ability", "LocalEnum.Ability", value));
+        } else {
+            level.fields.push_back(LdtkStringField(key == "left" ? "Left" : "Right", "String", value));
+        }
+    }
+    for (int ty = 0; ty < static_cast<int>(level.rows.size()); ++ty) {
+        for (int tx = 0; tx < static_cast<int>(level.rows[static_cast<size_t>(ty)].size()); ++tx) {
+            switch (level.rows[static_cast<size_t>(ty)][static_cast<size_t>(tx)]) {
+                case 'P': level.entities.push_back(LdtkEntityAt("Player", tx, ty, 0.5f, 0.5f)); break;
+                case '*': level.entities.push_back(LdtkEntityAt("Torch", tx, ty, 0.0f, 0.0f)); break;
+                case 'w': level.entities.push_back(LdtkEntityAt("Walker", tx, ty, 0.5f, 1.0f)); break;
+                case 't': level.entities.push_back(LdtkEntityAt("Turret", tx, ty, 1.0f, 1.0f, 8, 12)); break;
+                case 'B': level.entities.push_back(LdtkEntityAt("Boss", tx, ty, 0.5f, 1.0f, 2 * kTileSize, 2 * kTileSize)); break;
+                default: break;
+            }
+        }
+    }
+    std::reverse(level.entities.begin(), level.entities.end());
+    return level;
+}
+
+bool ParseTextRooms(const std::vector<sideview::RoomSource>& sources, std::vector<sideview::Room>& out, std::string& error) {
+    for (const sideview::RoomSource& source : sources) {
+        sideview::Room room;
+        if (!sideview::ParseRoom(source.name, source.text, room, error)) {
+            return false;
+        }
+        out.push_back(std::move(room));
+    }
+    return true;
+}
+
+bool RunLdtkMatchesTextTest(std::string& reason) {
+    // 같은 내용을 방 텍스트와 LDtk 레벨로 적으면 같은 방이 된다(타일, 시작점, 스폰 순서와 보스, 횃불, 문 연결, 어빌리티)
+    std::string torches(kDeflectRoom);
+    torches[torches.find("#...") + 3] = '*';
+    torches[torches.rfind("..#") + 1] = '*';
+    const std::vector<std::vector<sideview::RoomSource>> sets = {
+        DoorRooms(), BossRooms(), {{"T", torches}}, {{"P", std::string(kPatrolRoom)}}, {{"O", std::string(kOneWayRoom)}}};
+    for (const std::vector<sideview::RoomSource>& sources : sets) {
+        std::vector<sideview::Room> fromText;
+        std::vector<sideview::Room> fromLdtk;
+        std::vector<LdtkLevel> levels;
+        for (const sideview::RoomSource& source : sources) {
+            levels.push_back(LdtkLevelFromText(source.name, source.text));
+        }
+        std::string err;
+        if (!ParseTextRooms(sources, fromText, err) || !sideview::AppendLdtkRooms("test.ldtk", LdtkProjectJson(levels), fromLdtk, err)) {
+            reason = sources.front().name + ": " + err;
+            return false;
+        }
+        if (fromText != fromLdtk) {
+            reason = sources.front().name + " 묶음: 방 텍스트와 LDtk 레벨에서 읽은 방이 다르다";
+            return false;
+        }
+    }
+    return true;
+}
+
+bool RunLdtkRoomErrorsTest(std::string& reason) {
+    const LdtkLevel flat = LdtkLevelFromText("F", kFlatRoom);
+    LdtkLevel boss = flat;
+    boss.entities.push_back(LdtkEntityAt("Boss", 10, 8, 0.5f, 1.0f));
+    const LdtkLevel doorA = LdtkLevelFromText("A", kDoorRoomA);
+    auto with = [](LdtkLevel level, auto&& edit) {
+        edit(level);
+        return level;
+    };
+    struct Case {
+        const char* what;
+        std::string json;
+        const char* expect;
+    };
+    const std::vector<Case> cases = {
+        {"모르는 엔티티", LdtkProjectJson({with(flat, [](LdtkLevel& l) { l.entities.push_back(LdtkEntityAt("Ghost", 5, 8, 0.5f, 1.0f)); })}), "모르는 엔티티 Ghost"},
+        {"고체 칸의 엔티티", LdtkProjectJson({with(flat, [](LdtkLevel& l) { l.entities.push_back(LdtkEntityAt("Walker", 5, 9, 0.5f, 1.0f)); })}), "빈칸이 아닌"},
+        {"방 밖 엔티티", LdtkProjectJson({with(flat, [](LdtkLevel& l) { l.entities.push_back(LdtkEntityAt("Torch", 25, 3, 0.0f, 0.0f)); })}), "방 밖"},
+        {"시작점 둘", LdtkProjectJson({with(flat, [](LdtkLevel& l) { l.entities.push_back(LdtkEntityAt("Player", 5, 8, 0.5f, 1.0f)); })}), "Player 엔티티는 한 개까지"},
+        {"보스 둘", LdtkProjectJson({with(boss, [](LdtkLevel& l) { l.entities.push_back(LdtkEntityAt("Boss", 14, 8, 0.5f, 1.0f)); })}), "보스 스폰은 한 개까지"},
+        {"모르는 Collision 값", LdtkProjectJson({with(flat, [](LdtkLevel& l) { l.rows[8][5] = '~'; })}), "Lava"},
+        {"Collision 레이어 없음", LdtkProjectJson({with(flat, [](LdtkLevel& l) { l.collisionName = "Walls"; })}), "Collision 이 없다"},
+        {"칸 크기", LdtkProjectJson({flat}, kTileSize / 2), "칸 크기"},
+        {"방 높이", LdtkProjectJson({with(flat, [](LdtkLevel& l) { l.rows.pop_back(); })}), "높이"},
+        {"방 너비", LdtkProjectJson({with(flat, [](LdtkLevel& l) { for (std::string& r : l.rows) r.pop_back(); })}), "너비"},
+        {"가운데 열의 문", LdtkProjectJson({with(flat, [](LdtkLevel& l) { l.rows[7][5] = '|'; l.rows[6][5] = '|'; })}), "끝 열"},
+        {"문자열이 아닌 연결", LdtkProjectJson({with(doorA, [](LdtkLevel& l) { l.fields = {"{\"__identifier\":\"Right\",\"__type\":\"Int\",\"__value\":3}"}; })}), "문자열"},
+        {"연결 없는 문", LdtkProjectJson({with(doorA, [](LdtkLevel& l) { l.fields.clear(); })}), "이어지는 방(Right)"},
+        {"문 없는 연결", LdtkProjectJson({with(flat, [](LdtkLevel& l) { l.fields.push_back(LdtkStringField("Left", "String", "B")); })}), "Left 연결"},
+        {"보스 없는 어빌리티", LdtkProjectJson({with(flat, [](LdtkLevel& l) { l.fields.push_back(LdtkStringField("Ability", "LocalEnum.Ability", "Slide")); })}), "Ability 는 보스"},
+        {"모르는 어빌리티", LdtkProjectJson({with(boss, [](LdtkLevel& l) { l.fields.push_back(LdtkStringField("Ability", "LocalEnum.Ability", "Fly")); })}), "'Fly'"},
+        {"JSON 오류", "{\"jsonVersion\":", "test.ldtk: 1:"},
+    };
+    for (const Case& test : cases) {
+        std::vector<sideview::Room> rooms;
+        std::string err;
+        if (sideview::AppendLdtkRooms("test.ldtk", test.json, rooms, err) || err.find(test.expect) == std::string::npos ||
+            err.rfind("test.ldtk: ", 0) != 0 || !rooms.empty()) {
+            reason = std::string(test.what) + ": 받아들였거나 오류가 다르다(" + err + ")";
+            return false;
+        }
+    }
+    // 읽기에 실패하면 돌던 방 묶음을 그대로 둔다
+    sideview::World world;
+    std::string err;
+    if (!world.LoadScripts(fs::path(LOOM_SIDEVIEW_DIR) / "Scripts", err) || !world.LoadRooms(DoorRooms(), err)) {
+        reason = err;
+        return false;
+    }
+    if (world.LoadLdtkRooms("test.ldtk", cases.front().json, err) || world.Rooms().size() != 3 || world.CurrentRoom().name != "A") {
+        reason = "실패한 LDtk 프로젝트가 돌던 묶음을 바꿨다";
+        return false;
+    }
+    return true;
+}
+
+bool RunLdtkSampleProjectTest(std::string& reason) {
+    // 샘플 방 묶음(Rooms/*.ldtk)이 읽히고 문 연결 검사를 통과하며, 시작 방에서 시작한다
+    sideview::World world;
+    std::string err;
+    if (!world.LoadScripts(fs::path(LOOM_SIDEVIEW_DIR) / "Scripts", err) ||
+        !world.LoadRoomDirectory(fs::path(LOOM_SIDEVIEW_DIR) / "Rooms", err)) {
+        reason = err;
+        return false;
+    }
+    if (world.Rooms().empty() || !world.CurrentRoom().hasStart) {
+        reason = "시작 방이 없다";
+        return false;
+    }
+    return true;
+}
+
 }  // namespace
 
 void RunSideviewTests(int& passed, int& failed) {
@@ -2338,4 +2569,7 @@ void RunSideviewTests(int& passed, int& failed) {
     RunTest("Sideview/room_link_errors", RunRoomLinkErrorsTest, passed, failed);
     RunTest("Sideview/room_parse_errors", RunRoomParseErrorsTest, passed, failed);
     RunTest("Sideview/room_torches", RunRoomTorchTest, passed, failed);
+    RunTest("Sideview/ldtk_matches_text", RunLdtkMatchesTextTest, passed, failed);
+    RunTest("Sideview/ldtk_room_errors", RunLdtkRoomErrorsTest, passed, failed);
+    RunTest("Sideview/ldtk_sample_project", RunLdtkSampleProjectTest, passed, failed);
 }

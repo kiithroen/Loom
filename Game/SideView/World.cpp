@@ -72,16 +72,7 @@ bool World::ReloadScripts(const std::filesystem::path& dir, std::string& error, 
     return true;
 }
 
-bool World::LoadRooms(const std::vector<RoomSource>& sources, std::string& error) {
-    std::vector<Room> next;
-    next.reserve(sources.size());
-    for (const RoomSource& source : sources) {
-        Room room;
-        if (!ParseRoom(source.name, source.text, room, error)) {
-            return false;
-        }
-        next.push_back(std::move(room));
-    }
+bool World::SetRooms(std::vector<Room> next, std::string& error) {
     int start = -1;
     if (!LinkRooms(next, start, error)) {
         return false;
@@ -98,18 +89,40 @@ bool World::LoadRooms(const std::vector<RoomSource>& sources, std::string& error
     return true;
 }
 
-bool World::LoadRoomDirectory(const std::filesystem::path& dir, std::string& error, loom::FolderReader read) {
-    std::vector<loom::FolderFile> files;
-    if (!read(dir, ".txt", "방", files, error)) {
+bool World::LoadRooms(const std::vector<RoomSource>& sources, std::string& error) {
+    std::vector<Room> next;
+    next.reserve(sources.size());
+    for (const RoomSource& source : sources) {
+        Room room;
+        if (!ParseRoom(source.name, source.text, room, error)) {
+            return false;
+        }
+        next.push_back(std::move(room));
+    }
+    return SetRooms(std::move(next), error);
+}
+
+bool World::LoadLdtkRooms(std::string_view source, std::string_view json, std::string& error) {
+    std::vector<Room> next;
+    if (!AppendLdtkRooms(source, json, next, error)) {
         return false;
     }
-    // 파일 이름 순서가 방 인덱스다. 방 이름은 확장자를 뗀 파일 이름이다
-    std::vector<RoomSource> sources;
-    sources.reserve(files.size());
-    for (loom::FolderFile& file : files) {
-        sources.push_back({std::filesystem::path(file.name).stem().string(), std::move(file.text)});
+    return SetRooms(std::move(next), error);
+}
+
+bool World::LoadRoomDirectory(const std::filesystem::path& dir, std::string& error, loom::FolderReader read) {
+    std::vector<loom::FolderFile> files;
+    if (!read(dir, ".ldtk", "LDtk 프로젝트", files, error)) {
+        return false;
     }
-    return LoadRooms(sources, error);
+    // 파일 이름 순서, 파일 안에서는 레벨 순서가 방 인덱스다
+    std::vector<Room> next;
+    for (const loom::FolderFile& file : files) {
+        if (!AppendLdtkRooms(file.name, file.text, next, error)) {
+            return false;
+        }
+    }
+    return SetRooms(std::move(next), error);
 }
 
 bool World::LoadRoomText(std::string_view name, std::string_view text, std::string& error) {
