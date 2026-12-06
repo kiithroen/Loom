@@ -52,7 +52,7 @@
 
 ## 저장 파일 위치
 
-설정·진행 저장 파일은 `Framework/Storage.h` 로 읽고 쓴다. 탑다운 샘플은 `storageId` 가 `LoomDungeon` 이고 지금은 `settings.txt`(음소거) 하나를 쓴다.
+설정·진행 저장 파일은 `Framework/Storage.h` 로 읽고 쓴다. 프레임워크 공통 옵션은 `settings.txt` 에 남는다([`architecture.md`](architecture.md) 공통 옵션). 탑다운 샘플은 `storageId` 가 `LoomDungeon` 이고 `settings.txt` 와 메타 진행 `progress.txt` 를 쓴다. 횡스크롤·서바이버는 `storageId` 를 두지 않아 옵션이 실행 중에만 남는다.
 
 | 플랫폼 | 위치 |
 |---|---|

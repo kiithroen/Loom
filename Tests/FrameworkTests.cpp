@@ -4,6 +4,7 @@
 // framework::Profiler 의 구역 트리·호출 수·자기 시간·기다리는 구역·카운터·켜고 끄기 규칙(시간 값 자체는 보지 않는다)과
 // framework::AppendSilhouette 의 실루엣 사본 규칙, framework::FitToWidth 의 글줄 줄이기 규칙, framework::HotReload 의 다시 읽기 판단,
 // framework::GraphicsBaselineFailure 의 그래픽 기준 판정,
+// framework::OptionsText 의 키=값 줄 규칙과 공통 옵션(GameOptions) 읽기·쓰기·마스터 볼륨 곡선,
 // 월드 좌표 규약 도우미(Framework/WorldSpace.h)의 반올림·칸 번호·틱 변환을 확인한다
 
 #include <algorithm>
@@ -21,6 +22,7 @@
 #include "Framework/GraphicsBaseline.h"
 #include "Framework/HotReload.h"
 #include "Framework/ObjectTable.h"
+#include "Framework/Options.h"
 #include "Framework/ScriptSlot.h"
 #include "Framework/Profiler.h"
 #include "Framework/Silhouette.h"
@@ -1013,6 +1015,118 @@ script Next {
     return true;
 }
 
+// 키=값 줄: 버리는 줄, 같은 키의 마지막 값과 처음 자리, 값 바꾸기·더하기, 불·정수 읽기 규칙
+bool RunOptionsTextTest(std::string& reason) {
+    framework::OptionsText text =
+        framework::OptionsText::Parse("b=2\r\n# note\nno equals\n=nokey\na=1\nb=3\nempty=\nlast=x");
+    if (text.Size() != 4) {
+        reason = "키 4개(b, a, empty, last)여야 하는데 " + std::to_string(text.Size()) + "개다";
+        return false;
+    }
+    if (text.Serialize() != "b=3\na=1\nempty=\nlast=x\n") {
+        reason = "같은 키는 마지막 값이 처음 자리에 남아야 한다: " + text.Serialize();
+        return false;
+    }
+    text.Set("a", "9");
+    text.Set("new", "v\nrest");
+    if (text.Serialize() != "b=3\na=9\nempty=\nlast=x\nnew=v\n") {
+        reason = "있는 키는 자리를 지키고 새 키는 끝에 붙어야 한다(값의 줄바꿈 뒤는 버린다): " + text.Serialize();
+        return false;
+    }
+    if (!text.GetBool("missing", true) || text.GetBool("missing", false) || text.GetBool("last", false)) {
+        reason = "없는 키와 1·0 이 아닌 값은 fallback 이어야 한다";
+        return false;
+    }
+    text.SetBool("on", true);
+    text.SetBool("off", false);
+    if (!text.GetBool("on", false) || text.GetBool("off", true)) {
+        reason = "SetBool 로 쓴 값을 GetBool 이 그대로 읽어야 한다";
+        return false;
+    }
+    struct IntCase {
+        const char* value;
+        int expected;
+    };
+    // [0, 10] 범위, fallback 5: 범위 안, 위·아래로 넘침(자른다), 숫자 아님·뒤에 글자·빈 값(fallback)
+    const IntCase intCases[] = {{"7", 7}, {"99", 10}, {"-3", 0}, {"x", 5}, {"4x", 5}, {"", 5}};
+    for (const IntCase& c : intCases) {
+        text.Set("n", c.value);
+        const int got = text.GetInt("n", 5, 0, 10);
+        if (got != c.expected) {
+            reason = std::string("GetInt(\"") + c.value + "\") 은 " + std::to_string(c.expected) + " 이어야 하는데 " +
+                     std::to_string(got) + " 다";
+            return false;
+        }
+    }
+    return true;
+}
+
+// 공통 옵션: 기본값, 왕복, 다른 키 보존, 옛 음소거 파일, 음량 자르기, 마스터 볼륨 곡선
+bool RunGameOptionsTest(std::string& reason) {
+    framework::GameOptions defaults;
+    defaults.volume = framework::kVolumeSteps / 2;
+    defaults.bloom = false;
+    if (framework::ReadGameOptions(framework::OptionsText{}, defaults) != defaults) {
+        reason = "빈 파일은 넘긴 기본값을 그대로 돌려줘야 한다";
+        return false;
+    }
+
+    framework::GameOptions changed;
+    changed.volume = framework::kVolumeSteps - 1;
+    changed.muted = !changed.muted;
+    changed.fullscreen = !changed.fullscreen;
+    changed.bloom = !changed.bloom;
+    changed.crt = !changed.crt;
+    framework::OptionsText text = framework::OptionsText::Parse("game.difficulty=hard\n");
+    framework::WriteGameOptions(text, changed);
+    const framework::OptionsText reread = framework::OptionsText::Parse(text.Serialize());
+    if (framework::ReadGameOptions(reread) != changed) {
+        reason = "쓴 옵션을 다시 읽으면 같아야 한다: " + text.Serialize();
+        return false;
+    }
+    if (reread.Get("game.difficulty") != "hard" || text.Serialize().rfind("game.difficulty=hard\n", 0) != 0) {
+        reason = "공통 옵션을 써도 다른 키는 제자리에 남아야 한다: " + text.Serialize();
+        return false;
+    }
+
+    const framework::GameOptions legacy = framework::ReadGameOptions(framework::OptionsText::Parse("muted=1\n"));
+    framework::GameOptions expectedLegacy;
+    expectedLegacy.muted = true;
+    if (legacy != expectedLegacy) {
+        reason = "muted 만 있는 파일은 음소거만 켜고 나머지는 기본값이어야 한다";
+        return false;
+    }
+    if (framework::ReadGameOptions(framework::OptionsText::Parse("volume=99\n")).volume != framework::kVolumeSteps) {
+        reason = "음량은 kVolumeSteps 로 잘라야 한다";
+        return false;
+    }
+
+    framework::GameOptions o;
+    o.volume = framework::kVolumeSteps;
+    if (framework::MasterVolumeGain(o) != 1.0f) {
+        reason = "최대 음량은 마스터 볼륨 1 이어야 한다";
+        return false;
+    }
+    o.muted = true;
+    if (framework::MasterVolumeGain(o) != 0.0f) {
+        reason = "음소거면 마스터 볼륨 0 이어야 한다";
+        return false;
+    }
+    o.muted = false;
+    float prev = -1.0f;
+    for (int v = 0; v <= framework::kVolumeSteps; ++v) {
+        o.volume = v;
+        const float gain = framework::MasterVolumeGain(o);
+        if ((v == 0 && gain != 0.0f) || gain <= prev || gain > 1.0f) {
+            reason = "음량 단계 " + std::to_string(v) + " 의 마스터 볼륨 " + std::to_string(gain) +
+                     " 이 0 에서 1 까지 단계마다 늘지 않는다";
+            return false;
+        }
+        prev = gain;
+    }
+    return true;
+}
+
 }  // namespace
 
 void RunFrameworkTests(int& passed, int& failed) {
@@ -1035,4 +1149,6 @@ void RunFrameworkTests(int& passed, int& failed) {
     RunTest("Framework/hot_reload", RunHotReloadTest, passed, failed);
     RunTest("Framework/graphics_baseline", RunGraphicsBaselineTest, passed, failed);
     RunTest("Framework/world_space", RunWorldSpaceTest, passed, failed);
+    RunTest("Framework/options_text", RunOptionsTextTest, passed, failed);
+    RunTest("Framework/game_options", RunGameOptionsTest, passed, failed);
 }

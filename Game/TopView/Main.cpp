@@ -3,7 +3,6 @@
 #include <filesystem>
 #include <optional>
 #include <string>
-#include <string_view>
 #include <vector>
 
 #include "Art.h"
@@ -23,43 +22,8 @@
 
 namespace {
 
-constexpr const char* kSettingsFile = "settings.txt";
 // 메타 진행(영혼 조각·해금) 저장 파일. 형식은 game::SerializeMetaProgress 가 정한다
 constexpr const char* kProgressFile = "progress.txt";
-
-// 런과 무관하게 남기는 사용자 설정. 저장 파일은 `키=값` 줄 모음이고 모르는 키는 건너뛴다
-struct GameSettings {
-    bool muted = false;
-};
-
-GameSettings LoadSettings() {
-    GameSettings settings;
-    std::optional<std::string> text = framework::ReadSaveFile(kSettingsFile);
-    if (!text) {
-        return settings;
-    }
-    size_t pos = 0;
-    while (pos < text->size()) {
-        size_t end = text->find('\n', pos);
-        if (end == std::string::npos) end = text->size();
-        std::string_view line(text->data() + pos, end - pos);
-        if (!line.empty() && line.back() == '\r') line.remove_suffix(1);
-        pos = end + 1;
-        if (line == "muted=1") {
-            settings.muted = true;
-        } else if (line == "muted=0") {
-            settings.muted = false;
-        }
-    }
-    return settings;
-}
-
-void SaveSettings(const GameSettings& settings) {
-    std::string text = std::string("muted=") + (settings.muted ? "1" : "0") + "\n";
-    if (!framework::WriteSaveFile(kSettingsFile, text) && framework::IsStorageAvailable()) {
-        TraceLog(LOG_WARNING, "Failed to write %s", kSettingsFile);
-    }
-}
 
 // 프로파일러가 켜져 있을 때 스킬 버튼 한 번에 띄우는 부하 시험용 적 수
 constexpr int kStressSpawn = 200;
@@ -160,7 +124,6 @@ int main(int argc, char** argv) {
     framework::AppHooks hooks;
     hooks.onInit = [&]() {
         audio.Init();
-        audio.SetMuted(LoadSettings().muted);
         loadGameAssets(true);
         std::string atlasErr;
         if (!atlas.Load(assetRoot, atlasErr) && loadError.empty()) {
@@ -218,9 +181,11 @@ int main(int argc, char** argv) {
             debugHud = !debugHud;
             updateTraceHooks();
         }
+        // 음소거는 프레임워크 공통 옵션이다. 마스터 볼륨으로 적용되고 저장 파일에 남는다
         if (input.IsPressed(framework::Button::Mute)) {
-            audio.ToggleMute();
-            SaveSettings({audio.IsMuted()});
+            framework::GameOptions options = framework::CurrentOptions();
+            options.muted = !options.muted;
+            framework::SetOptions(options);
         }
         if (restartedByAction || world.State() != game::RunState::Playing) {
             paused = false;
@@ -293,7 +258,7 @@ int main(int argc, char** argv) {
 
     hooks.onRender = [&](int width, int height) {
         game::RenderWorld(atlas, world, width, height,
-                          {playerWalkTicks, paused, audio.IsMuted(), debugHud, loadError, trace.Lines(),
+                          {playerWalkTicks, paused, framework::CurrentOptions().muted, debugHud, loadError, trace.Lines(),
                            framework::IsTouchOverlayActive()});
     };
 

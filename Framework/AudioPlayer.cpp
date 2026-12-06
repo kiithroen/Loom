@@ -100,7 +100,7 @@ void AudioPlayer::LoadBgm(int track, std::vector<int16_t> pcm) {
 }
 
 void AudioPlayer::PlaySfx(int id) {
-    if (!initialized_ || muted_ || !IsAudioDeviceReady()) {
+    if (!initialized_ || !IsAudioDeviceReady()) {
         return;
     }
     if (id >= 0 && static_cast<size_t>(id) < sfx_.size() && sfx_[static_cast<size_t>(id)].frameCount > 0) {
@@ -125,19 +125,14 @@ void AudioPlayer::SetPaused(bool paused) {
     RefreshStreamState();
 }
 
-void AudioPlayer::SetMuted(bool muted) {
-    muted_ = muted;
-    RefreshStreamState();
-}
-
-// 음소거·일시정지·트랙 없음 중 하나라도 해당하면 스트림을 멈추고, 아니면 재생한다
+// 일시정지거나 트랙이 없으면 스트림을 멈추고, 아니면 재생한다
 void AudioPlayer::RefreshStreamState() {
     if (!initialized_ || !streamLoaded_ || !IsAudioDeviceReady()) {
         return;
     }
     const bool validTrack =
         currentBgm_ >= 0 && static_cast<size_t>(currentBgm_) < bgm_.size() && !bgm_[static_cast<size_t>(currentBgm_)].empty();
-    const bool shouldPlay = !muted_ && !paused_ && validTrack;
+    const bool shouldPlay = !paused_ && validTrack;
     if (shouldPlay && !streamPlaying_) {
         PlayAudioStream(stream_);
         streamPlaying_ = true;

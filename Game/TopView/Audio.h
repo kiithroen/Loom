@@ -19,9 +19,6 @@ public:
     void PlaySfx(SfxId sfx) { player_.PlaySfx(static_cast<int>(sfx)); }
     void SetBgm(BgmTrack track);
     void SetPaused(bool paused) { player_.SetPaused(paused); }
-    void ToggleMute() { player_.ToggleMute(); }
-    void SetMuted(bool muted) { player_.SetMuted(muted); }
-    bool IsMuted() const { return player_.IsMuted(); }
 
     // 매 프레임 불러 BGM 스트림 버퍼를 채운다
     void Update() { player_.Update(); }

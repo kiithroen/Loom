@@ -11,6 +11,7 @@
 
 #include "Framework/Crt.h"
 #include "Framework/Input.h"
+#include "Framework/Options.h"
 #include "Framework/PostFx.h"
 #include "Loom/RuntimeTools.h"
 #include "raylib.h"
@@ -23,7 +24,7 @@ enum class TouchOverlay { Off, On, OnFirstTouch, Auto };
 
 struct AppConfig {
     std::string title = "Loom Game";
-    // 저장 폴더 이름(Framework/Storage.h). 비우면 저장하지 않는다
+    // 저장 폴더 이름(Framework/Storage.h). 비우면 저장하지 않는다(공통 옵션도 실행 중에만 남는다)
     std::string storageId;
     int virtualWidth = 320;
     int virtualHeight = 180;
@@ -120,5 +121,20 @@ std::optional<std::vector<uint8_t>> LoadAssetBytes(const char* path);
 bool ReadAssetFolder(const std::filesystem::path& dir, std::string_view ext, std::string_view noun,
                      std::vector<loom::FolderFile>& files, std::string& error);
 int RunApp(const AppConfig& config, AppHooks hooks);
+
+// 이 플랫폼과 게임에서 뜻이 있는 공통 옵션. 설정 화면이 보일 줄을 고를 때 쓴다
+struct OptionsSupport {
+    bool fullscreen = false;  // 데스크톱
+    bool bloom = false;       // 블룸을 켠 HDR 게임(AppConfig::hdr·postFx.bloom)
+    bool crt = false;         // CRT 를 켠 LDR 게임(AppConfig::crt.enabled)
+};
+
+// 지금 공통 옵션(Framework/Options.h). RunApp 이 onInit 전에 저장 파일 kOptionsFile 에서 읽어 적용한다.
+// RunApp 밖에서는 기본값이다
+const GameOptions& CurrentOptions();
+// 옵션을 바로 적용하고(마스터 볼륨, 전체 화면, 블룸·CRT) 바뀌었으면 저장한다. 저장 파일의 다른 키는 남긴다.
+// RunApp 의 훅 안에서 부른다. 데스크톱은 F11 로 전체 화면을 바꿔 같은 길로 저장한다
+void SetOptions(const GameOptions& options);
+OptionsSupport SupportedOptions();
 
 }  // namespace framework

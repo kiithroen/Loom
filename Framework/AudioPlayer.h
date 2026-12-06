@@ -9,7 +9,8 @@
 namespace framework {
 
 // 미리 합성한 효과음(raylib Sound)과 루프 BGM(AudioStream 하나)을 재생한다.
-// 효과음·BGM 은 게임이 정한 정수 번호로 부른다. 오디오 장치가 없으면 모든 호출이 아무 일도 하지 않는다
+// 효과음·BGM 은 게임이 정한 정수 번호로 부른다. 오디오 장치가 없으면 모든 호출이 아무 일도 하지 않는다.
+// 음량·음소거는 공통 옵션(Framework/Options.h)이 마스터 볼륨으로 정한다
 class AudioPlayer {
 public:
     static constexpr int kNoBgm = -1;
@@ -34,10 +35,7 @@ public:
     // 다른 트랙으로 바꾸면 처음부터 튼다. kNoBgm 이면 멈춘다
     void SetBgm(int track);
     void SetPaused(bool paused);
-    void SetMuted(bool muted);
-    void ToggleMute() { SetMuted(!muted_); }
 
-    bool IsMuted() const { return muted_; }
     int CurrentBgm() const { return currentBgm_; }
 
     // 매 프레임 불러 BGM 스트림 버퍼를 채운다
@@ -59,7 +57,6 @@ private:
 
     bool initialized_ = false;
     bool paused_ = false;
-    bool muted_ = false;
 };
 
 }  // namespace framework

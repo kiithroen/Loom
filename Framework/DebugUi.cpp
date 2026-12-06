@@ -221,11 +221,17 @@ bool DebugUi::Update(Canvas& canvas) {
         open_ = !open_;
     }
     if (open_ != prevOpen_) {
+        // 전체 화면(테두리 없는 창)은 모니터 크기라 창을 넓히지 않고 캔버스만 비킨다
+        const bool resizeWindow = !IsWindowState(FLAG_BORDERLESS_WINDOWED_MODE);
         if (open_) {
-            SetWindowSize(GetScreenWidth() + kSidePanelWidth, GetScreenHeight());
+            if (resizeWindow) {
+                SetWindowSize(GetScreenWidth() + kSidePanelWidth, GetScreenHeight());
+            }
             canvas.SetRightReserved(kSidePanelWidth);
         } else {
-            SetWindowSize(std::max(320, GetScreenWidth() - kSidePanelWidth), GetScreenHeight());
+            if (resizeWindow) {
+                SetWindowSize(std::max(320, GetScreenWidth() - kSidePanelWidth), GetScreenHeight());
+            }
             canvas.SetRightReserved(0);
         }
         prevOpen_ = open_;

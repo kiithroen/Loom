@@ -132,6 +132,9 @@ namespace framework {
 namespace {
 
 bool g_touchOverlayActive = false;
+struct AppState;
+// 공통 옵션 API(CurrentOptions·SetOptions)가 닿는 실행 중인 앱. RunApp 안에서만 비어 있지 않다
+AppState* g_app = nullptr;
 
 struct TouchLayout {
     Rectangle dpadUp;
@@ -433,6 +436,8 @@ struct AppState {
     bool prevTouchOverlayActive = false;
     bool prevProfEnabled = false;
     bool canvasDrawn = false;  // 캔버스에 게임 화면을 한 번이라도 그렸는지
+    OptionsText optionsText;   // 저장 파일 내용. 공통 키만 바꿔 쓰고 다른 키는 그대로 둔다
+    GameOptions options;
 
     AppState(const AppConfig& cfg, AppHooks h)
         : config(ResolvePlatformDefaults(cfg)),
@@ -457,11 +462,80 @@ struct AppState {
             return false;
         }
         started = true;
+        LoadOptions();
         if (hooks.onInit) {
             hooks.onInit();
         }
         loop.Reset();
         return true;
+    }
+
+    // 저장 파일에서 공통 옵션을 읽어 적용한다. 파일이 없거나 저장하지 않는 게임이면 기본값이다
+    void LoadOptions() {
+        const std::optional<std::string> text = ReadSaveFile(kOptionsFile);
+        optionsText = text ? OptionsText::Parse(*text) : OptionsText{};
+        options = ReadGameOptions(optionsText);
+        ApplyOptions();
+    }
+
+    void SetOptions(const GameOptions& next) {
+        GameOptions clamped = next;
+        clamped.volume = std::clamp(clamped.volume, 0, kVolumeSteps);
+        if (clamped == options) {
+            return;
+        }
+        options = clamped;
+        ApplyOptions();
+        WriteGameOptions(optionsText, options);
+        if (!WriteSaveFile(kOptionsFile, optionsText.Serialize()) && IsStorageAvailable()) {
+            TraceLog(LOG_WARNING, "Failed to write %s", kOptionsFile);
+        }
+    }
+
+    OptionsSupport Support() const {
+        OptionsSupport s;
+#if !defined(__EMSCRIPTEN__) && !defined(__ANDROID__)
+        s.fullscreen = true;
+#endif
+        s.bloom = config.hdr && config.postFx.bloom;
+        s.crt = !config.hdr && config.crt.enabled;
+        return s;
+    }
+
+    // 옵션을 오디오 장치·창·캔버스에 맞춘다. 같은 값을 다시 적용해도 된다. 블룸·CRT 는 게임이 켠 효과만 끄고 켠다
+    void ApplyOptions() {
+        if (IsAudioDeviceReady()) {
+            SetMasterVolume(MasterVolumeGain(options));
+        }
+        TraceLog(LOG_INFO, "OPTIONS: volume %d/%d%s, fullscreen %d, bloom %d, crt %d (master volume %.2f)", options.volume,
+                 kVolumeSteps, options.muted ? " muted" : "", options.fullscreen ? 1 : 0, options.bloom ? 1 : 0,
+                 options.crt ? 1 : 0, IsAudioDeviceReady() ? GetMasterVolume() : 0.0f);
+        const OptionsSupport support = Support();
+#if !defined(__EMSCRIPTEN__) && !defined(__ANDROID__)
+        if (options.fullscreen != IsWindowState(FLAG_BORDERLESS_WINDOWED_MODE)) {
+            ToggleBorderlessWindowed();
+        }
+#endif
+        if (support.bloom && canvas->Hdr() && canvas->CurrentPostFx().bloom != options.bloom) {
+            PostFxSettings settings = canvas->CurrentPostFx();
+            settings.bloom = options.bloom;
+            canvas->SetPostFx(settings);
+        }
+        if (support.crt && !canvas->Hdr() && canvas->CurrentCrt().enabled != options.crt) {
+            CrtSettings crt = canvas->CurrentCrt();
+            crt.enabled = options.crt;
+            canvas->SetCrt(crt);
+        }
+        SyncRenderMode();
+    }
+
+    // 프로파일러 HUD 의 렌더 모드 표기를 지금 캔버스에 맞춘다
+    void SyncRenderMode() {
+        if (canvas->Hdr()) {
+            renderMode = canvas->CurrentPostFx().bloom ? RenderMode::Bloom : RenderMode::NoBloom;
+        } else {
+            renderMode = canvas->CrtActive() ? RenderMode::Crt : RenderMode::Ldr;
+        }
     }
 
     // F2 나 네 손가락 터치로 프로파일러를 켜고 끈다. 끌 때 그동안의 보고서를 로그로 남긴다(안드로이드는 logcat)
@@ -575,6 +649,13 @@ struct AppState {
             const int touches = TouchPointCount();
             const bool touchBegan = touches > 0 && prevTouchCount == 0;
             ToggleProfiler(touches);
+#if !defined(__EMSCRIPTEN__) && !defined(__ANDROID__)
+            if (IsKeyPressed(KEY_F11)) {
+                GameOptions next = options;
+                next.fullscreen = !next.fullscreen;
+                SetOptions(next);
+            }
+#endif
             const bool consumedMouse = HandleProfilerControls(touchBegan);
             prevTouchCount = touches;
             if (!touchOverlayActive && config.touchOverlay == TouchOverlay::OnFirstTouch && TouchPointCount() > 0) {
@@ -924,6 +1005,19 @@ void DrawTouchOverlay(int screenW, int screenH) {
 
 bool IsTouchOverlayActive() { return g_touchOverlayActive; }
 
+const GameOptions& CurrentOptions() {
+    static const GameOptions kDefaults;
+    return g_app != nullptr ? g_app->options : kDefaults;
+}
+
+void SetOptions(const GameOptions& options) {
+    if (g_app != nullptr) {
+        g_app->SetOptions(options);
+    }
+}
+
+OptionsSupport SupportedOptions() { return g_app != nullptr ? g_app->Support() : OptionsSupport{}; }
+
 std::optional<std::vector<uint8_t>> LoadAssetBytes(const char* path) {
     int size = 0;
     std::unique_ptr<unsigned char, decltype(&UnloadFileData)> data(LoadFileData(path, &size), &UnloadFileData);
@@ -1025,6 +1119,7 @@ int RunApp(const AppConfig& config, AppHooks hooks) {
     InitStorage(config.storageId);
     {
         AppState state(config, std::move(hooks));
+        g_app = &state;
 #ifdef __ANDROID__
         if (android_app* app = GetAndroidApp(); app != nullptr) {
             g_raylibOnAppCmd = app->onAppCmd;
@@ -1045,6 +1140,7 @@ int RunApp(const AppConfig& config, AppHooks hooks) {
         if (state.started && state.hooks.onShutdown) {
             state.hooks.onShutdown();
         }
+        g_app = nullptr;
 #ifdef __ANDROID__
         if (android_app* app = GetAndroidApp(); app != nullptr && g_raylibOnAppCmd != nullptr) {
             app->onAppCmd = g_raylibOnAppCmd;
