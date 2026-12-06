@@ -1449,6 +1449,11 @@ bool RunPlayerHurtTest(std::string& reason) {
         reason = "부딪혔을 때 체력·무적·밀림·바라보는 쪽·튀는 속도가 틀렸다";
         return false;
     }
+    const framework::FxPulse& aberration = world.Aberration();
+    if (aberration.ticks != kTuning.hurtAberrationTicks || std::fabs(aberration.Amplitude() - kTuning.hurtAberrationPx) > kEps) {
+        reason = "맞은 틱에 피격 색수차가 걸리지 않았다";
+        return false;
+    }
     // 밀리는 hurtTicks 틱 동안은 앞으로 달리는 입력과 점프를 받지 않고 hurtKnockSpeed 로 물러난다
     const float x0 = player.body.x;
     world.Step(PressJump(1));
@@ -1460,6 +1465,10 @@ bool RunPlayerHurtTest(std::string& reason) {
     const float knocked = x0 - static_cast<float>(kTuning.hurtTicks) * PerTick(kTuning.hurtKnockSpeed);
     if (std::fabs(player.body.x - knocked) > kEps || player.hurtTicks != 0 || player.body.facing != 1) {
         reason = "밀리는 동안 hurtKnockSpeed 로 물러나지 않았거나 입력을 받았다";
+        return false;
+    }
+    if (aberration.ticks != std::max(0, kTuning.hurtAberrationTicks - kTuning.hurtTicks)) {
+        reason = "피격 색수차가 틱마다 하나씩 줄지 않았다";
         return false;
     }
     if (minVy <= -kTuning.jumpSpeed + kEps) {

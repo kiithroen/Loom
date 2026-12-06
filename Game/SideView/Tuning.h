@@ -50,6 +50,9 @@ struct Tuning {
     float hurtLiftSpeed = 120.0f;
     int hurtTicks = 16;
     int invulnTicks = 60;
+    // 피격 색수차. 맞으면(쓰러지는 피격 포함) 화면 색수차가 hurtAberrationPx(캔버스 픽셀)에서 hurtAberrationTicks 틱 동안 0 까지 줄어든다
+    float hurtAberrationPx = 2.0f;
+    int hurtAberrationTicks = 20;
     // 체력이 다한 뒤 방 입구에서 다시 시작하기까지의 틱
     int respawnTicks = 90;
     // 슬라이드는 slideTicks 틱 동안 바라보는 쪽으로 slideSpeed 로 미끄러지고, 그동안 몸통 키가 slideHeight 다(발은 그대로).

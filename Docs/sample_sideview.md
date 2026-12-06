@@ -29,7 +29,7 @@
 |---|---|---|
 | `sideview_sim` | `Room.*`, `World.*`, `WorldHost.cpp`, `Tuning.h` | 헤드리스 시뮬레이션. 테스트(`Tests/SideviewTests.cpp`)도 링크한다 |
 | `loom_sideview` | `Main.cpp`, `Renderer.*`, `Art.*`, `AtlasLayout.h` | 데스크톱 실행 파일, 웹 페이지(`loom_sideview.html`), 안드로이드 공유 라이브러리(`sideview` 플레이버) |
-| `loom_sideview_capture` | `Capture.cpp`, `Renderer.*` | 숨긴 창에서 정해진 입력으로 월드를 돌려 정해진 틱의 화면을 PNG 시트로 남긴다. 게임과 같은 HDR 캔버스·블룸으로 그리고 화면 배율(`kFrameScale`)에서 최종 패스를 거친 화면을 찍는다. 기본 장면은 시작 방부터 오른쪽으로 달리고(막히면 점프·벽점프, 정해진 틱에 대시, 틈틈이 샷과 한 번의 차지샷, 문을 지나 다음 방으로), `boss` 장면은 보스 방 입구에서 제자리 샷을 쏘다가 보스가 다가오면 뛰고 정해진 틱에 보스를 쓰러뜨리며, `slide` 장면은 슬라이드를 얻은 채 시작점에서 왼쪽으로 달리다 한 칸 높이 통로 앞에서 미끄러져 `Vault` 로 간다 |
+| `loom_sideview_capture` | `Capture.cpp`, `Renderer.*` | 숨긴 창에서 정해진 입력으로 월드를 돌려 정해진 틱의 화면을 PNG 시트로 남긴다. 게임과 같은 HDR 캔버스·블룸으로 그리고 화면 배율(`kFrameScale`)에서 최종 패스를 거친 화면을 찍는다. 기본 장면은 시작 방부터 오른쪽으로 달리고(막히면 점프·벽점프, 정해진 틱에 대시, 틈틈이 샷과 한 번의 차지샷, 문을 지나 다음 방으로), `boss` 장면은 보스 방 입구에서 제자리 샷을 쏘다가 보스가 다가오면 뛰고 정해진 틱에 보스를 쓰러뜨리며, `slide` 장면은 슬라이드를 얻은 채 시작점에서 왼쪽으로 달리다 한 칸 높이 통로 앞에서 미끄러져 `Vault` 로 가고, `hurt` 장면은 시작점에서 샷 없이 오른쪽으로 달려 잡몹과 부딪힌 뒤 처음 맞은 틱부터 정해진 틱 뒤의 화면(피격 색수차가 줄어드는 모습)을 찍는다 |
 
 - 에셋은 `Scripts/*.loom`, `Rooms/*.txt`, `Assets/atlas.png` 다. 실행 파일은 `Rooms/` 의 `*.txt` 를 파일 이름 순서로 모두 읽어 방 묶음으로 쓰고, 시작점 `P` 가 있는 방에서 시작한다. 웹은 세 폴더를 가상 파일 시스템의 `/Scripts`·`/Rooms`·`/Assets` 에 미리 싣고, 안드로이드는 빌드 때 APK 에 복사한 `manifest.txt` 목록 순서대로 읽는다. 실행 파일은 세 플랫폼 모두 같은 코드로 `GameAssetRoot` 아래 폴더를 `framework::ReadAssetFolder` 로 읽는다
 - 호스트 매니페스트는 `Game/SideView/host_manifest.json` 이고 `build.bat` 이 `loom_sideview.exe --dump-host` 로 갱신한다
@@ -138,6 +138,7 @@ right = Stage2
 - 플레이어 체력은 `playerMaxHp` 로 시작한다. 잡몹은 스크립트가 `SetContactDamage` 로 정한 피해가 0 보다 크면 몸통이 겹친 플레이어를 맞힌다. 잡몹 테이블 순서로 처음 겹친 잡몹 하나, 없으면 쏜 순서로 처음 겹친 적 탄 하나에만 맞는다
 - 맞으면 체력이 그 피해만큼 줄고 맞은 쪽을 보며 위로 `hurtLiftSpeed` 로 튄다. `hurtTicks` 틱 동안 입력 대신 뒤로 `hurtKnockSpeed` 로 밀리고, 대시·벽점프 밀림·벽 미끄럼과 남은 슬라이드 시간은 버린다(천장 밑이면 계속 기어간다). 스크립트는 다음 틱에 `Hurt` 이벤트를 받는다
 - 맞은 뒤 `invulnTicks` 틱 동안은 다시 맞지 않는다. 겹친 채로 있으면 맞은 틱 뒤 `invulnTicks + 1` 번째 틱에 다시 맞는다
+- 맞으면(쓰러지는 피격 포함) 화면에 피격 색수차를 건다. 세기는 `hurtAberrationPx` 에서 `hurtAberrationTicks` 틱 동안 0 까지 줄고(`framework::FxPulse`, 문 전환 중에도 줄며 다시 시작하면 지운다), 그릴 때마다 지금 세기를 캔버스 출력에 넘긴다(`framework::SetAberration`)
 - 체력이 0 이하가 되면 쓰러진다. 몸통 가운데에 폭발을 남기고 플레이어 스크립트 인스턴스를 지운다. 쓰러진 틱 뒤 `respawnTicks` 번째 틱에 다시 시작한다
 - 다시 시작하는 자리는 마지막으로 문 전환을 마친 자리(처음에는 시작점)다. 발 높이로 적어 두어 슬라이드 중에 들어온 자리에서도 발이 같은 높이에 오고, 그 자리에서 서지 못하면 기어가는 자세로 시작한다. 체력을 채우고 스크립트를 새로 띄우며, 잡몹·샷·폭발을 지우고 그 방의 범위 안 스폰 지점에서 잡몹을 새로 띄운다. `Reset` 은 다시 시작 자리를 시작점으로 되돌린다
 

@@ -135,7 +135,10 @@ int main(int argc, char** argv) {
         world.Step(in);
         SetProfilerCounters(world);
     };
-    hooks.onRender = [&](int, int) { sideview::RenderWorld(world, sheet, overlay); };
+    hooks.onRender = [&](int, int) {
+        framework::SetAberration(world.Aberration().Amplitude());
+        sideview::RenderWorld(world, sheet, overlay);
+    };
 
 #ifdef LOOM_ENABLE_DEBUG_UI
     // 게임 탭 없이 공통 Loom / Time 탭과 Render 탭만 보인다

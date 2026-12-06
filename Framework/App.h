@@ -81,6 +81,10 @@ public:
     void SetCrt(const CrtSettings& settings);
     const CrtSettings& CurrentCrt() const { return crtSettings_; }
     bool CrtActive() const { return crt_ != nullptr && crtSettings_.enabled; }
+    // HDR 캔버스 출력의 색수차 세기(캔버스 픽셀, PostFxPipeline::Composite). 0 이면 끈다. LDR 캔버스는 저장만 하고 쓰지 않는다.
+    // 다음 출력부터 적용한다
+    void SetAberration(float canvasPixels) { aberration_ = canvasPixels > 0.0f ? canvasPixels : 0.0f; }
+    float Aberration() const { return aberration_; }
     void Present(Color letterboxColor, bool integerScaling) const;
     // 지금 그리는 대상(창이나 렌더 텍스처)의 targetWidth x targetHeight 영역에 레터박스를 칠하고 캔버스를 늘려 그린다
     void PresentTo(int targetWidth, int targetHeight, Color letterboxColor, bool integerScaling) const;
@@ -108,6 +112,7 @@ private:
     bool bloomDirty_ = false;
     std::unique_ptr<CrtFilter> crt_;
     CrtSettings crtSettings_;
+    float aberration_ = 0.0f;
 };
 
 // 키보드·마우스(터치 오버레이 포함)는 디버그 UI 가 잡고 있을 때 따로 끌 수 있다. 게임패드는 항상 읽는다
@@ -129,5 +134,8 @@ const GameOptions& CurrentOptions();
 // RunApp 의 훅 안에서 부른다. 데스크톱은 F11 로 전체 화면을 바꿔 같은 길로 저장한다
 void SetOptions(const GameOptions& options);
 OptionsSupport SupportedOptions();
+// 실행 중인 앱 캔버스의 색수차 세기(Canvas::SetAberration). 게임이 캔버스를 그릴 때마다 지금 값을 넣는다(렌더 모드를 바꿔
+// 캔버스를 새로 만들면 0 으로 돌아간다). RunApp 밖에서는 아무것도 하지 않는다
+void SetAberration(float canvasPixels);
 
 }  // namespace framework

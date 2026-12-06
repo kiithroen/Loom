@@ -37,8 +37,10 @@ public:
 
     // scene 에서 블룸을 다시 만든다. 캔버스 패스 밖에서 부른다
     void UpdateBloom(const Texture2D& scene);
-    // 지금 그리는 대상의 dst 사각형에 씬 + 블룸 × 세기를 [0, 1] 로 자르고 sRGB 로 바꿔 그린다. 씬은 포인트, 블룸은 선형 샘플링이다
-    void Composite(const Texture2D& scene, Rectangle dst) const;
+    // 지금 그리는 대상의 dst 사각형에 씬 + 블룸 × 세기를 [0, 1] 로 자르고 sRGB 로 바꿔 그린다. 씬은 포인트, 블룸은 선형 샘플링이다.
+    // aberration 은 색수차 세기(씬 픽셀)이고 0 이면 끈다: 화면 가운데는 그대로이고, 가운데에서 멀어질수록 비례해 R 은 바깥쪽,
+    // B 는 안쪽 위치의 씬 + 블룸을 읽어 화면 가장자리 가운데에서 aberration 픽셀만큼 어긋난다
+    void Composite(const Texture2D& scene, Rectangle dst, float aberration = 0.0f) const;
     // 모은 블룸(씬 크기, 선형 값)
     const Texture2D& BloomTexture() const { return full_.texture; }
 
@@ -60,6 +62,8 @@ private:
     int scatterLoc_ = -1;
     int bloomTextureLoc_ = -1;
     int bloomIntensityLoc_ = -1;
+    int sourceTexelLoc_ = -1;
+    int aberrationLoc_ = -1;
 };
 
 }  // namespace framework

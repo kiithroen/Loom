@@ -874,7 +874,7 @@ void Canvas::PresentTo(int targetWidth, int targetHeight, Color letterboxColor, 
     Rectangle src = {0.0f, 0.0f, static_cast<float>(width_), -static_cast<float>(height_)};
     Rectangle dst = ComputeDestRect(targetWidth, targetHeight, integerScaling);
     if (postFx_) {
-        postFx_->Composite(target_.texture, dst);
+        postFx_->Composite(target_.texture, dst, aberration_);
         return;
     }
     if (CrtActive()) {
@@ -1017,6 +1017,12 @@ void SetOptions(const GameOptions& options) {
 }
 
 OptionsSupport SupportedOptions() { return g_app != nullptr ? g_app->Support() : OptionsSupport{}; }
+
+void SetAberration(float canvasPixels) {
+    if (g_app != nullptr && g_app->canvas) {
+        g_app->canvas->SetAberration(canvasPixels);
+    }
+}
 
 std::optional<std::vector<uint8_t>> LoadAssetBytes(const char* path) {
     int size = 0;

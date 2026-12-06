@@ -8,6 +8,7 @@
 #include <vector>
 
 #include "Framework/ObjectTable.h"
+#include "Framework/ScreenFx.h"
 #include "Framework/WorldSpace.h"
 #include "Loom/RuntimeTools.h"
 #include "Loom/ScriptRuntime.h"
@@ -198,6 +199,8 @@ public:
     const std::vector<Shot>& Shots() const { return shots_; }
     const std::vector<EnemyShot>& EnemyShots() const { return enemyShots_; }
     const std::vector<Explosion>& Explosions() const { return explosions_; }
+    // 피격 색수차 세기(캔버스 픽셀). 렌더링 쪽이 Amplitude() 를 캔버스 출력에 넘긴다
+    const framework::FxPulse& Aberration() const { return aberration_; }
     // 캔버스 왼쪽 끝에 오는 월드 x(정수 픽셀). 잡몹이 사는 범위와 샷이 사라지는 화면도 이 값으로 정한다
     int CameraX() const { return cameraX_; }
     int64_t TickCount() const { return tick_; }
@@ -276,6 +279,7 @@ private:
     std::vector<Shot> shots_;            // 쏜 순서
     std::vector<EnemyShot> enemyShots_;  // 쏜 순서
     std::vector<Explosion> explosions_;  // 생긴 순서
+    framework::FxPulse aberration_;      // 문 전환 중에도 줄어든다. Respawn 이 지운다
     std::vector<SpawnState> spawnStates_;  // 지금 방 spawns 와 같은 순서
     RespawnPoint respawn_;
     std::vector<uint8_t> bossDefeated_ = {0};  // rooms_ 와 같은 순서. Reset 이 지운다

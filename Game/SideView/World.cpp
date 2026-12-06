@@ -163,6 +163,7 @@ void World::Respawn() {
     shots_.clear();
     enemyShots_.clear();
     explosions_.clear();
+    aberration_.Clear();
     SpawnPlayerScript();
     UpdateCamera();
     CullAndSpawnMobs();
@@ -182,6 +183,7 @@ void World::Send(int instance, std::string_view event) {
 
 void World::Step(const Input& input) {
     ++tick_;
+    aberration_.Step();
     if (transition_.phase != TransitionPhase::None) {
         // 전환 중에는 스크립트와 물리를 멈추고 누른 이벤트를 버린다. 키 이전 상태는 그대로 두어 전환 중에 뗀 키는 전환 뒤 첫 틱에 뗀 이벤트로 간다.
         // 그래서 스크립트가 받는 누름·뗌은 짝이 맞는다(모으던 차지가 풀리지 않은 채 남지 않는다)
@@ -867,6 +869,7 @@ void World::HurtPlayer(int damage, float sourceCenterX) {
     Player& p = player_;
     p.hp -= damage;
     p.invulnTicks = kTuning.invulnTicks;
+    aberration_.Add(kTuning.hurtAberrationPx, kTuning.hurtAberrationTicks);
     if (p.hp <= 0) {
         KillPlayer();
         return;
