@@ -367,6 +367,14 @@ namespace {
 
 CompileResult CompileProgramWithFiles(const std::vector<StmtPtr>& program, std::vector<std::string> files,
                                       StringPool& strings, const Host& host, const CompileOptions& options) {
+    if (options.tickRate <= 0) {
+        CompileResult result;
+        Diagnostic d;
+        d.file = files.empty() ? "" : files.front();
+        d.message = "tickRate 는 1 이상이어야 한다";
+        result.diagnostics.push_back(std::move(d));
+        return result;
+    }
     ModuleContext context{strings, host, options, {}, {}, {}, {}, {}, std::move(files)};
 
     // 호스트가 등록한 enum 을 전역 enum 목록에 미리 올려 스크립트에서 선언 없이 쓰게 한다

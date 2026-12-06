@@ -74,6 +74,9 @@ bool ScriptRuntime::LoadUnits(std::span<const loom::SourceUnit> units, std::stri
 
 bool ScriptRuntime::LoadDirectory(const std::filesystem::path& dir, std::string& error, int tickRate,
                                   FolderReader read) {
+    if (!read) {
+        read = ReadFolderFiles;
+    }
     std::vector<FolderFile> files;
     if (!read(dir, ".loom", "스크립트", files, error)) {
         return false;

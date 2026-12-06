@@ -1413,6 +1413,21 @@ static bool TestBuiltinNames(std::string& reason) {
     return true;
 }
 
+bool TestInvalidTickRate(std::string& reason) {
+    loom::Host host;
+    loom::StringPool strings;
+    for (int badRate : {0, -1}) {
+        loom::CompileOptions opts;
+        opts.tickRate = badRate;
+        loom::CompileResult compiled = loom::CompileSource("script S { initial state R { enter { } } }", strings, host, opts);
+        if (compiled.module || compiled.diagnostics.empty()) {
+            reason = std::format("tickRate={} 인데 컴파일 오류가 나지 않음", badRate);
+            return false;
+        }
+    }
+    return true;
+}
+
 void RunCoreApiTests(int& passed, int& failed) {
     RunTest("Api/host_and_scheduler", TestHostAndSchedulerApi, passed, failed);
     RunTest("Api/multi_file", TestMultiFileCompilation, passed, failed);
@@ -1427,4 +1442,5 @@ void RunCoreApiTests(int& passed, int& failed) {
     RunTest("Api/enum_int64_max_and_format_inf", TestEnumInt64MaxAndFormatInf, passed, failed);
     RunTest("Api/standard_random_derived", TestStandardRandomDerived, passed, failed);
     RunTest("Api/builtin_names", TestBuiltinNames, passed, failed);
+    RunTest("Api/invalid_tick_rate", TestInvalidTickRate, passed, failed);
 }

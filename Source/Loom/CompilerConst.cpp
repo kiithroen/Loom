@@ -517,13 +517,7 @@ std::optional<Value> Compiler::ConstantValue(const Expr& e) {
             if (!ticks || ticks->type != ValueType::Int) {
                 return std::nullopt;
             }
-            Value result;
-            if (std::optional<std::string> error =
-                    EvaluateBinary(Op::DivF, Value::Float(static_cast<double>(ticks->integer)),
-                                   Value::Float(static_cast<double>(options_.tickRate)), result)) {
-                Fail(e.token, *error);
-            }
-            return result;
+            return Value::Float(static_cast<double>(ticks->integer) / static_cast<double>(options_.tickRate));
         }
         default: return std::nullopt;
     }
