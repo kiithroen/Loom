@@ -1,4 +1,5 @@
-// 횡스크롤 샘플 헤드리스 테스트. 기대값은 Game/SideView/Tuning.h 의 튜닝 값으로 계산하고, 시간은 틱 수로 잰다
+// 횡스크롤 샘플 헤드리스 테스트. 기대값은 Game/SideView/Tuning.h 의 튜닝 값으로 계산하고, 시간은 틱 수로 잰다.
+// 튜닝 속도는 초당 값이라 한 틱 이동은 PerTick 으로 바꿔 계산한다. 몸통 위치는 가운데이고 모서리는 Left·Right·Top·Bottom 으로 구한다
 
 #include <algorithm>
 #include <cmath>
@@ -7,14 +8,20 @@
 #include <string_view>
 #include <vector>
 
+#include "Framework/WorldSpace.h"
 #include "Game/SideView/Tuning.h"
 #include "Game/SideView/World.h"
 #include "TestSupport.h"
 
 namespace {
 
+using framework::PerTick;
+using sideview::Bottom;
 using sideview::kTileSize;
 using sideview::kTuning;
+using sideview::Left;
+using sideview::Right;
+using sideview::Top;
 
 // 20x10 평지. 플레이어는 왼쪽 바닥에서 시작한다
 constexpr std::string_view kFlatRoom =
@@ -158,6 +165,12 @@ bool MakeWorld(sideview::World& world, std::string_view room, std::string& reaso
     return true;
 }
 
+// 몸통 왼쪽 위 모서리가 (left, top)에 오게 플레이어를 옮긴다. 검사 배치는 타일 면에 맞춘 모서리로 적는다
+void PlacePlayer(sideview::World& world, float left, float top) {
+    const sideview::Body& b = world.PlayerState().body;
+    world.TeleportPlayer(framework::CenterFromMinEdge(left, b.w), framework::CenterFromMinEdge(top, b.h));
+}
+
 size_t LiveMobs(const sideview::World& world) {
     size_t n = 0;
     for (const sideview::Mob& mob : world.Mobs()) {
@@ -188,7 +201,7 @@ size_t ChargedShots(const sideview::World& world) {
                                              [](const sideview::Shot& s) { return s.charged; }));
 }
 
-// 끝까지 누른 점프가 오르는 높이 v^2/(2g). 틱 단위 적분 오차는 한 틱 이동(jumpSpeed) 안이다
+// 끝까지 누른 점프가 오르는 높이 v^2/(2g). 틱 단위 적분 오차는 한 틱 이동(PerTick(jumpSpeed)) 안이다
 constexpr float FullJumpRise() { return kTuning.jumpSpeed * kTuning.jumpSpeed / (2.0f * kTuning.gravity); }
 
 // 착지할 때까지 돌리고 착지했는지 돌려준다
@@ -222,20 +235,20 @@ bool RunPlayerLandsTest(std::string& reason) {
     if (!MakeWorld(world, kFlatRoom, reason)) {
         return false;
     }
-    world.TeleportPlayer(5.0f * kTileSize, 2.0f * kTileSize);
+    PlacePlayer(world, 5.0f * kTileSize, 2.0f * kTileSize);
     if (!StepUntilGrounded(world, Hold(0))) {
         reason = "바닥에 닿지 않았다";
         return false;
     }
     const sideview::Body& body = world.PlayerState().body;
-    if (std::fabs(body.y + body.h - kFloorTop) > kEps || body.vy != 0.0f) {
+    if (std::fabs(Bottom(body) - kFloorTop) > kEps || body.vy != 0.0f) {
         reason = "발이 바닥 윗면에 붙지 않았다";
         return false;
     }
     // 서 있는 동안에도 계속 바닥에 붙어 있다
     for (int t = 0; t < 30; ++t) {
         world.Step(Hold(0));
-        if (!world.PlayerState().body.grounded || std::fabs(body.y + body.h - kFloorTop) > kEps) {
+        if (!world.PlayerState().body.grounded || std::fabs(Bottom(body) - kFloorTop) > kEps) {
             reason = "서 있는 동안 바닥에서 떨어졌다";
             return false;
         }
@@ -253,10 +266,10 @@ bool RunJumpHeightTest(std::string& reason) {
         return false;
     }
     const float floorY = world.PlayerState().body.y;
-    // 끝까지 누르면 v^2/(2g) 만큼 오른다. 틱 단위 적분 오차는 한 틱 이동(jumpSpeed) 안이다
+    // 끝까지 누르면 v^2/(2g) 만큼 오른다. 틱 단위 적분 오차는 한 틱 이동(PerTick(jumpSpeed)) 안이다
     const float full = JumpHeight(world, kTickLimit);
     const float expected = kTuning.jumpSpeed * kTuning.jumpSpeed / (2.0f * kTuning.gravity);
-    if (full < 0.0f || std::fabs(full - expected) > kTuning.jumpSpeed) {
+    if (full < 0.0f || std::fabs(full - expected) > PerTick(kTuning.jumpSpeed)) {
         reason = "끝까지 누른 점프 높이가 " + std::to_string(full) + " 로 기대 " + std::to_string(expected) + " 와 다르다";
         return false;
     }
@@ -264,12 +277,12 @@ bool RunJumpHeightTest(std::string& reason) {
         reason = "점프 뒤 같은 바닥에 내려오지 않았다";
         return false;
     }
-    // 두 틱 만에 떼면 그때까지 오른 만큼(틱당 jumpSpeed 이하)에 끊은 속도로 오르는 높이를 더한 것보다 낮다
+    // 두 틱 만에 떼면 그때까지 오른 만큼(틱당 PerTick(jumpSpeed) 이하)에 끊은 속도로 오르는 높이를 더한 것보다 낮다
     world.Step(Hold(0));
     const int holdTicks = 2;
     const float hop = JumpHeight(world, holdTicks);
-    const float hopLimit = holdTicks * kTuning.jumpSpeed +
-                           kTuning.jumpCutSpeed * kTuning.jumpCutSpeed / (2.0f * kTuning.gravity) + kTuning.jumpCutSpeed;
+    const float hopLimit = holdTicks * PerTick(kTuning.jumpSpeed) +
+                           kTuning.jumpCutSpeed * kTuning.jumpCutSpeed / (2.0f * kTuning.gravity) + PerTick(kTuning.jumpCutSpeed);
     if (hop < 0.0f || hop > hopLimit) {
         reason = "일찍 뗀 점프 높이 " + std::to_string(hop) + " 가 한도 " + std::to_string(hopLimit) + " 를 넘는다";
         return false;
@@ -283,10 +296,10 @@ bool RunJumpBufferTest(std::string& reason) {
         return false;
     }
     // 떨어지는 중 착지 직전에 누른 점프는 땅에 닿자마자 뛴다
-    world.TeleportPlayer(5.0f * kTileSize, 3.0f * kTileSize);
+    PlacePlayer(world, 5.0f * kTileSize, 3.0f * kTileSize);
     for (int t = 0; t < kTickLimit; ++t) {
         const sideview::Body& b = world.PlayerState().body;
-        if (kFloorTop - (b.y + b.h) < b.vy * 2.0f) {
+        if (kFloorTop - Bottom(b) < PerTick(b.vy) * 2.0f) {
             break;
         }
         world.Step(Hold(0));
@@ -314,15 +327,15 @@ bool RunWallStopsRunTest(std::string& reason) {
     }
     const float wallLeft = 19.0f * kTileSize;
     const sideview::Body& body = world.PlayerState().body;
-    const int ticks = static_cast<int>(std::ceil((wallLeft - body.x) / kTuning.runSpeed)) + 10;
+    const int ticks = static_cast<int>(std::ceil((wallLeft - Left(body)) / PerTick(kTuning.runSpeed))) + 10;
     for (int t = 0; t < ticks; ++t) {
         world.Step(Hold(1));
-        if (body.x + body.w > wallLeft + kEps) {
+        if (Right(body) > wallLeft + kEps) {
             reason = "몸통이 벽을 파고들었다";
             return false;
         }
     }
-    if (std::fabs(body.x + body.w - wallLeft) > kEps || body.vx != 0.0f || body.facing != 1) {
+    if (std::fabs(Right(body) - wallLeft) > kEps || body.vx != 0.0f || body.facing != 1) {
         reason = "벽에 붙어 멈추지 않았다";
         return false;
     }
@@ -364,12 +377,11 @@ bool RunWalkerPatrolTest(std::string& reason) {
                 }
             }
             if (i == 0) {
-                const float center = b.x + b.w * 0.5f;
-                if (center < platformLeft || center > platformRight) {
+                if (b.x < platformLeft || b.x > platformRight) {
                     reason = "발판 잡몹이 발판 밖으로 나갔다";
                     return false;
                 }
-            } else if (b.x < kTileSize - kEps || b.x + b.w > 19.0f * kTileSize + kEps) {
+            } else if (Left(b) < kTileSize - kEps || Right(b) > 19.0f * kTileSize + kEps) {
                 reason = "바닥 잡몹이 벽을 파고들었다";
                 return false;
             }
@@ -398,10 +410,10 @@ constexpr std::string_view kStressRoom =
 
 // 몸통이 고체·원웨이 칸과 겹치지 않고, 발밑이 칸 윗면에 붙어 있으며 그 아래 칸이 고체·원웨이인지
 bool StandsClear(const sideview::Room& room, const sideview::Body& b) {
-    const int tx0 = static_cast<int>(std::floor(b.x / kTileSize));
-    const int tx1 = static_cast<int>(std::floor((b.x + b.w - kEps) / kTileSize));
-    const int ty0 = static_cast<int>(std::floor(b.y / kTileSize));
-    const int ty1 = static_cast<int>(std::floor((b.y + b.h - kEps) / kTileSize));
+    const int tx0 = static_cast<int>(std::floor(Left(b) / kTileSize));
+    const int tx1 = static_cast<int>(std::floor((Right(b) - kEps) / kTileSize));
+    const int ty0 = static_cast<int>(std::floor(Top(b) / kTileSize));
+    const int ty1 = static_cast<int>(std::floor((Bottom(b) - kEps) / kTileSize));
     for (int ty = ty0; ty <= ty1; ++ty) {
         for (int tx = tx0; tx <= tx1; ++tx) {
             if (room.IsSolid(tx, ty) || room.IsOneWay(tx, ty)) {
@@ -409,7 +421,7 @@ bool StandsClear(const sideview::Room& room, const sideview::Body& b) {
             }
         }
     }
-    const float bottom = b.y + b.h;
+    const float bottom = Bottom(b);
     const int below = static_cast<int>(std::lround(bottom / kTileSize));
     if (std::fabs(bottom - static_cast<float>(below * kTileSize)) > kEps) {
         return false;
@@ -474,7 +486,7 @@ bool RunOffscreenCullTest(std::string& reason) {
     const float standY = kFloorTop - kTuning.playerHeight;
     const float spawnX = 41.5f * kTileSize;
     // 스폰 지점이 화면 범위에 들어오면 하나 나오고, 범위 안에 머무는 동안 더 나오지 않는다
-    world.TeleportPlayer(spawnX - 4.0f * kTileSize, standY);
+    PlacePlayer(world, spawnX - 4.0f * kTileSize, standY);
     world.Step(Hold(0));
     for (int t = 0; t < 30; ++t) {
         world.Step(Hold(0));
@@ -484,9 +496,9 @@ bool RunOffscreenCullTest(std::string& reason) {
         return false;
     }
     // 카메라가 왼쪽 끝으로 돌아가면 범위 밖 잡몹을 지우고 빈 칸을 걷어 낸다
-    world.TeleportPlayer(2.0f * kTileSize, standY);
+    PlacePlayer(world, 2.0f * kTileSize, standY);
     world.Step(Hold(0));
-    const float viewRight = world.CameraX() + static_cast<float>(sideview::kVirtualWidth) + kTuning.cullMargin;
+    const float viewRight = static_cast<float>(world.CameraX() + sideview::kVirtualWidth) + kTuning.cullMargin;
     if (spawnX - kTuning.mobWidth <= viewRight) {
         reason = "검사 배치가 틀렸다: 돌아온 화면 범위에 잡몹이 남는다";
         return false;
@@ -496,7 +508,7 @@ bool RunOffscreenCullTest(std::string& reason) {
         return false;
     }
     // 다시 다가가면 같은 스폰 지점에서 되살아난다
-    world.TeleportPlayer(spawnX - 4.0f * kTileSize, standY);
+    PlacePlayer(world, spawnX - 4.0f * kTileSize, standY);
     world.Step(Hold(0));
     if (LiveMobs(world) != 1) {
         reason = "스폰 지점에 다시 다가갔는데 잡몹이 되살아나지 않았다";
@@ -553,36 +565,36 @@ bool RunOneWayPlatformTest(std::string& reason) {
     }
     // 발 높이의 원웨이 칸은 옆으로 지나가고, 지나는 동안 바닥에 그대로 붙어 있다
     const float pastX = 17.0f * kTileSize;
-    for (int t = 0; t < kTickLimit && body.x < pastX; ++t) {
+    for (int t = 0; t < kTickLimit && Left(body) < pastX; ++t) {
         world.Step(Hold(1));
-        if (std::fabs(body.y - standY) > kEps) {
+        if (std::fabs(Top(body) - standY) > kEps) {
             reason = "발 높이 원웨이를 지나며 바닥에서 떠났다";
             return false;
         }
     }
-    if (body.x < pastX) {
+    if (Left(body) < pastX) {
         reason = "발 높이 원웨이에 옆으로 막혔다";
         return false;
     }
 
     // 발판 아래에서 뛰면 발판을 지나 올라가 그 위에 내려선다
     const float platformTop = 7.0f * kTileSize;
-    if (kFloorTop - platformTop + kTuning.jumpSpeed >= FullJumpRise()) {
+    if (kFloorTop - platformTop + PerTick(kTuning.jumpSpeed) >= FullJumpRise()) {
         reason = "검사 배치가 틀렸다: 끝까지 뛰어도 발판 위로 못 오른다";
         return false;
     }
-    world.TeleportPlayer(8.0f * kTileSize, standY);
+    PlacePlayer(world, 8.0f * kTileSize, standY);
     for (int t = 0; t < 3; ++t) {
         world.Step(Hold(0));
     }
     world.Step(PressJump());
-    if (!StepUntilGrounded(world, Hold(0, true)) || std::fabs(body.y + body.h - platformTop) > kEps) {
+    if (!StepUntilGrounded(world, Hold(0, true)) || std::fabs(Bottom(body) - platformTop) > kEps) {
         reason = "아래에서 뛰어 원웨이 발판 위에 서지 않았다";
         return false;
     }
     for (int t = 0; t < 30; ++t) {
         world.Step(Hold(0));
-        if (!body.grounded || std::fabs(body.y + body.h - platformTop) > kEps) {
+        if (!body.grounded || std::fabs(Bottom(body) - platformTop) > kEps) {
             reason = "원웨이 발판 위에 서 있는 동안 빠졌다";
             return false;
         }
@@ -597,7 +609,7 @@ bool RunOneWayPlatformTest(std::string& reason) {
         rose = rose || body.vy < 0.0f;
         landed = body.grounded;
     }
-    if (rose || !landed || std::fabs(body.y + body.h - kFloorTop) > kEps) {
+    if (rose || !landed || std::fabs(Bottom(body) - kFloorTop) > kEps) {
         reason = "아래+점프로 원웨이 발판 아래 바닥에 내려가지 않았다";
         return false;
     }
@@ -611,7 +623,7 @@ bool RunOneWayPlatformTest(std::string& reason) {
         return false;
     }
     // 발이 원웨이와 고체에 걸쳐 있어도 아래+점프는 그냥 점프다
-    world.TeleportPlayer(6.0f * kTileSize - kTuning.playerWidth * 0.5f, platformTop - kTuning.playerHeight);
+    PlacePlayer(world, 6.0f * kTileSize - kTuning.playerWidth * 0.5f, platformTop - kTuning.playerHeight);
     for (int t = 0; t < 3; ++t) {
         world.Step(Hold(0));
     }
@@ -644,13 +656,12 @@ bool RunOneWayPlatformTest(std::string& reason) {
             restY = mb.y;
             lastFacing = mb.facing;
         }
-        if (std::fabs(mb.y - restY) > kEps || std::fabs(mb.y + mb.h - platformTop) > kEps) {
+        if (std::fabs(mb.y - restY) > kEps || std::fabs(Bottom(mb) - platformTop) > kEps) {
             reason = "잡몹이 원웨이 발판에서 빠졌다";
             return false;
         }
-        const float center = mb.x + mb.w * 0.5f;
-        minCenter = std::min(minCenter, center);
-        maxCenter = std::max(maxCenter, center);
+        minCenter = std::min(minCenter, mb.x);
+        maxCenter = std::max(maxCenter, mb.x);
         if (mb.facing != lastFacing) {
             turns++;
             lastFacing = mb.facing;
@@ -675,7 +686,7 @@ bool RunWallSlideJumpTest(std::string& reason) {
     }
     const sideview::Body& body = world.PlayerState().body;
     // 공중에서 오른쪽 벽에 붙어 벽 쪽으로 누르면 몇 틱 안에 미끄럼이 켜지고, 그 뒤 낙하 속도가 한도를 넘지 않는다
-    world.TeleportPlayer(kRightWallLeft - kTuning.playerWidth, 2.0f * kTileSize);
+    PlacePlayer(world, kRightWallLeft - kTuning.playerWidth, 2.0f * kTileSize);
     for (int t = 0; t < 3; ++t) {
         world.Step(Hold(1));
     }
@@ -689,7 +700,7 @@ bool RunWallSlideJumpTest(std::string& reason) {
             reason = "검사 배치가 틀렸다: 미끄럼 중에 바닥에 닿았다";
             return false;
         }
-        if (body.vy > kTuning.wallSlideSpeed + kEps || std::fabs(body.x + body.w - kRightWallLeft) > kEps) {
+        if (body.vy > kTuning.wallSlideSpeed + kEps || std::fabs(Right(body) - kRightWallLeft) > kEps) {
             reason = "벽 미끄럼 중 낙하 속도가 한도를 넘었거나 벽에서 떨어졌다";
             return false;
         }
@@ -698,7 +709,7 @@ bool RunWallSlideJumpTest(std::string& reason) {
     // 뛰면 벽 반대쪽으로 차고 오르고, wallKickTicks 틱 동안은 벽 쪽 입력을 무시하고 runSpeed 로 밀려난다
     const float x0 = body.x;
     world.Step(PressJump(1));
-    if (std::fabs(body.vy - (kTuning.gravity - kTuning.wallJumpSpeed)) > kEps || body.facing != -1 ||
+    if (std::fabs(body.vy - (PerTick(kTuning.gravity) - kTuning.wallJumpSpeed)) > kEps || body.facing != -1 ||
         world.PlayerState().wallSliding) {
         reason = "벽점프가 벽 반대쪽으로 차고 오르지 않았다";
         return false;
@@ -706,12 +717,12 @@ bool RunWallSlideJumpTest(std::string& reason) {
     for (int t = 1; t < kTuning.wallKickTicks; ++t) {
         world.Step(Hold(1, true));
     }
-    if (std::fabs(body.x - (x0 - kTuning.wallKickTicks * kTuning.runSpeed)) > kEps) {
-        reason = "벽점프 밀림 거리가 wallKickTicks * runSpeed 와 다르다";
+    if (std::fabs(body.x - (x0 - kTuning.wallKickTicks * PerTick(kTuning.runSpeed))) > kEps) {
+        reason = "벽점프 밀림 거리가 wallKickTicks 틱 동안 runSpeed 로 간 거리와 다르다";
         return false;
     }
     world.Step(Hold(1, true));
-    if (std::fabs(body.x - (x0 - (kTuning.wallKickTicks - 1) * kTuning.runSpeed)) > kEps) {
+    if (std::fabs(body.x - (x0 - (kTuning.wallKickTicks - 1) * PerTick(kTuning.runSpeed))) > kEps) {
         reason = "밀림이 끝난 뒤 입력대로 달리지 않았다";
         return false;
     }
@@ -725,16 +736,16 @@ bool RunWallClimbTest(std::string& reason) {
     }
     const float ledgeTop = 4.0f * kTileSize;
     const float wallLeft = 14.0f * kTileSize;
-    if (kFloorTop - ledgeTop <= FullJumpRise() + kTuning.jumpSpeed) {
+    if (kFloorTop - ledgeTop <= FullJumpRise() + PerTick(kTuning.jumpSpeed)) {
         reason = "검사 배치가 틀렸다: 한 번 뛰어서 단에 오를 수 있다";
         return false;
     }
     // 벽 쪽으로 계속 누르고 벽에 붙어 있을 때마다 점프를 누르면 벽점프를 되풀이해 단 위에 오른다
     const sideview::Body& body = world.PlayerState().body;
     for (int t = 0; t < kTickLimit; ++t) {
-        const bool touching = body.x + body.w >= wallLeft - kEps;
+        const bool touching = Right(body) >= wallLeft - kEps;
         world.Step({1, touching, true});
-        if (body.grounded && std::fabs(body.y + body.h - ledgeTop) < kEps) {
+        if (body.grounded && std::fabs(Bottom(body) - ledgeTop) < kEps) {
             return NoRuntimeErrors(world.RuntimeErrors(), reason);
         }
     }
@@ -749,16 +760,16 @@ bool RunDashTest(std::string& reason) {
     }
     const sideview::Body& body = world.PlayerState().body;
     const float standY = kFloorTop - kTuning.playerHeight;
-    auto settle = [&](float x) {
-        world.TeleportPlayer(x, standY);
+    auto settle = [&](float left) {
+        PlacePlayer(world, left, standY);
         for (int t = 0; t < 3; ++t) {
             world.Step(Hold(0));
         }
     };
     settle(2.0f * kTileSize);
     const float x0 = body.x;
-    const float dashDistance = kTuning.dashSpeed * static_cast<float>(kTuning.dashTicks);
-    if (x0 + dashDistance + kTuning.playerWidth >= kRightWallLeft) {
+    const float dashDistance = PerTick(kTuning.dashSpeed) * static_cast<float>(kTuning.dashTicks);
+    if (Right(body) + dashDistance >= kRightWallLeft) {
         reason = "검사 배치가 틀렸다: 대시가 벽에 닿는다";
         return false;
     }
@@ -767,23 +778,23 @@ bool RunDashTest(std::string& reason) {
     for (int t = 1; t < kTuning.dashTicks; ++t) {
         world.Step(Hold(-1));
     }
-    if (std::fabs(body.x - (x0 + dashDistance)) > kEps || std::fabs(body.y - standY) > kEps) {
-        reason = "대시 거리가 dashSpeed * dashTicks 와 다르다";
+    if (std::fabs(body.x - (x0 + dashDistance)) > kEps || std::fabs(Top(body) - standY) > kEps) {
+        reason = "대시 거리가 dashTicks 틱 동안 dashSpeed 로 간 거리와 다르다";
         return false;
     }
     world.Step(Hold(-1));
-    if (std::fabs(body.x - (x0 + dashDistance - kTuning.runSpeed)) > kEps) {
+    if (std::fabs(body.x - (x0 + dashDistance - PerTick(kTuning.runSpeed))) > kEps) {
         reason = "대시가 끝난 뒤 달리기로 돌아오지 않았다";
         return false;
     }
 
     // 벽에 막힌 대시는 남은 틱을 버린다
-    settle(kRightWallLeft - kTuning.playerWidth - kTuning.dashSpeed * 2.5f);
+    settle(kRightWallLeft - kTuning.playerWidth - PerTick(kTuning.dashSpeed) * 2.5f);
     world.Step(PressDash(1));
     for (int t = 0; t < 3; ++t) {
         world.Step(Hold(0));
     }
-    if (world.PlayerState().dashTicks != 0 || std::fabs(body.x + body.w - kRightWallLeft) > kEps) {
+    if (world.PlayerState().dashTicks != 0 || std::fabs(Right(body) - kRightWallLeft) > kEps) {
         reason = "벽에 막힌 대시가 끝나지 않았다";
         return false;
     }
@@ -796,7 +807,7 @@ bool RunDashTest(std::string& reason) {
     world.Step(PressJump(1));
     bool landed = false;
     for (int t = 0; t < kTickLimit && !landed; ++t) {
-        if (std::fabs(body.x - lastX - kTuning.dashSpeed) > kEps) {
+        if (std::fabs(body.x - lastX - PerTick(kTuning.dashSpeed)) > kEps) {
             reason = "대시 점프의 공중 좌우 속도가 dashSpeed 가 아니다";
             return false;
         }
@@ -804,13 +815,13 @@ bool RunDashTest(std::string& reason) {
         world.Step(Hold(1, true));
         landed = body.grounded;
     }
-    if (!landed || body.x + body.w >= kRightWallLeft - kEps) {
+    if (!landed || Right(body) >= kRightWallLeft - kEps) {
         reason = "검사 배치가 틀렸다: 대시 점프가 벽 앞에서 내려오지 않았다";
         return false;
     }
     lastX = body.x;
     world.Step(Hold(1));
-    if (std::fabs(body.x - lastX - kTuning.runSpeed) > kEps) {
+    if (std::fabs(body.x - lastX - PerTick(kTuning.runSpeed)) > kEps) {
         reason = "대시 점프 착지 뒤 달리기 속도로 돌아오지 않았다";
         return false;
     }
@@ -871,19 +882,19 @@ bool CheckTransition(sideview::World& world, const std::string& toName, std::str
         reason = where + "카메라가 한 화면만큼 흐르지 않는다";
         return false;
     }
-    float lastCamera = world.CameraX();
+    int lastCamera = world.CameraX();
     for (int t = 0; t < kTuning.scrollTicks; ++t) {
         world.Step(Hold(side));
-        if ((world.CameraX() - lastCamera) * static_cast<float>(side) < 0.0f || player.body.y != y) {
+        if ((world.CameraX() - lastCamera) * side < 0 || player.body.y != y) {
             reason = where + "스크롤 중 카메라가 거꾸로 갔거나 플레이어 높이가 바뀌었다";
             return false;
         }
         lastCamera = world.CameraX();
     }
-    const float entryX = side > 0 ? static_cast<float>(kTileSize) : to.PixelWidth() - kTileSize - kTuning.playerWidth;
+    const float entryLeft = side > 0 ? static_cast<float>(kTileSize) : to.PixelWidth() - kTileSize - kTuning.playerWidth;
     const float entryCamera = side > 0 ? 0.0f : to.PixelWidth() - static_cast<float>(sideview::kVirtualWidth);
-    if (Phase(world) != sideview::TransitionPhase::Closing || std::fabs(player.body.x - entryX) > kEps ||
-        std::fabs(world.CameraX() - entryCamera) > kEps) {
+    if (Phase(world) != sideview::TransitionPhase::Closing || std::fabs(Left(player.body) - entryLeft) > kEps ||
+        std::fabs(static_cast<float>(world.CameraX()) - entryCamera) > kEps) {
         reason = where + "스크롤이 끝났을 때 플레이어가 들어온 문 안쪽에 없거나 카메라가 새 방 끝에 있지 않다";
         return false;
     }
@@ -918,14 +929,13 @@ bool RunDoorTransitionTest(std::string& reason) {
     }
     // 몸통이 문 높이 위로 삐져나와 있으면 문에 붙어 밀어도 열리지 않고, 내려와 문 높이 안에 들면 열린다
     const float rightDoorLeft = 19.0f * kTileSize;
-    world.TeleportPlayer(rightDoorLeft - kTuning.playerWidth, kDoorTop - 4.0f);
+    PlacePlayer(world, rightDoorLeft - kTuning.playerWidth, kDoorTop - 4.0f);
     world.Step(Hold(1));
     if (Phase(world) != sideview::TransitionPhase::None) {
         reason = "몸통이 문 높이를 벗어났는데 문이 열렸다";
         return false;
     }
-    if (!StepUntilTransition(world, 1) || body.y < kDoorTop - kEps ||
-        std::fabs(body.x + body.w - rightDoorLeft) > kEps) {
+    if (!StepUntilTransition(world, 1) || Top(body) < kDoorTop - kEps || std::fabs(Right(body) - rightDoorLeft) > kEps) {
         reason = "문 높이 안에서 문에 붙어 밀었는데 열리지 않았다";
         return false;
     }
@@ -938,7 +948,7 @@ bool RunDoorTransitionTest(std::string& reason) {
             return false;
         }
     }
-    world.TeleportPlayer(rightDoorLeft - kTuning.playerWidth - 2.0f, standY);
+    PlacePlayer(world, rightDoorLeft - kTuning.playerWidth - 2.0f, standY);
     if (!StepUntilTransition(world, 1) || !CheckTransition(world, "B", reason)) {
         if (reason.empty()) {
             reason = "A 오른쪽 문이 열리지 않았다";
@@ -983,7 +993,7 @@ bool RunDoorTransitionTest(std::string& reason) {
     if (!StepUntilTransition(world, 1) || !CheckTransition(world, "B", reason)) {
         return false;
     }
-    world.TeleportPlayer(39.0f * kTileSize - kTuning.playerWidth - 2.0f, standY);
+    PlacePlayer(world, 39.0f * kTileSize - kTuning.playerWidth - 2.0f, standY);
     if (!StepUntilTransition(world, 1) || !CheckTransition(world, "C", reason)) {
         if (reason.empty()) {
             reason = "B 오른쪽 문이 열리지 않았다";
@@ -993,7 +1003,7 @@ bool RunDoorTransitionTest(std::string& reason) {
     if (!StepUntilTransition(world, -1) || !CheckTransition(world, "B", reason)) {
         return false;
     }
-    if (std::fabs(body.y - standY) > kEps) {
+    if (std::fabs(Top(body) - standY) > kEps) {
         reason = "전환 뒤 플레이어가 바닥 높이에 있지 않다";
         return false;
     }
@@ -1031,22 +1041,22 @@ bool RunShotFireTest(std::string& reason) {
         reason = "검사 배치가 틀렸다: 플레이어가 오른쪽을 보고 시작하지 않는다";
         return false;
     }
-    // 누른 틱에 바라보는 쪽 몸통 바로 옆, 몸통 가운데 높이에서 나와 그 틱에 shotSpeed 만큼 간다
+    // 누른 틱에 바라보는 쪽 몸통 바로 옆, 몸통 가운데 높이에서 나와 그 틱에 한 틱 이동(PerTick(shotSpeed))만큼 간다
     world.Step(PressShot());
     if (shots.size() != 1) {
         reason = "샷 키를 눌렀는데 샷이 한 발 나가지 않았다";
         return false;
     }
     const sideview::Shot& first = shots.front();
-    if (std::fabs(first.x - (body.x + body.w + kTuning.shotSpeed)) > kEps ||
-        std::fabs(first.y - (body.y + (body.h - kTuning.shotHeight) * 0.5f)) > kEps || first.vx != kTuning.shotSpeed ||
+    if (std::fabs(Left(first) - (Right(body) + PerTick(kTuning.shotSpeed))) > kEps || std::fabs(first.y - body.y) > kEps ||
+        first.vx != kTuning.shotSpeed ||
         first.w != kTuning.shotWidth || first.h != kTuning.shotHeight || first.damage != kTuning.shotDamage || first.charged) {
-        reason = "샷이 몸통 오른쪽 가운데 높이에서 일반 샷 크기·피해로 shotSpeed 만큼 나가지 않았다";
+        reason = "샷이 몸통 오른쪽 가운데 높이에서 일반 샷 크기·피해로 shotSpeed 로 나가지 않았다";
         return false;
     }
     // 일반 샷은 화면에 maxShots 발까지다. 떼고 다시 누르기를 되풀이해도 더 늘지 않는다
     const int presses = kTuning.maxShots + 2;
-    if (body.x + body.w + 2.0f * static_cast<float>(presses) * kTuning.shotSpeed >= kRightWallLeft) {
+    if (Right(body) + 2.0f * static_cast<float>(presses) * PerTick(kTuning.shotSpeed) >= kRightWallLeft) {
         reason = "검사 배치가 틀렸다: 첫 샷이 벽에 닿기 전에 다 누르지 못한다";
         return false;
     }
@@ -1059,11 +1069,11 @@ bool RunShotFireTest(std::string& reason) {
         return false;
     }
     // 오른쪽 벽에 닿으면 사라지고, 남아 있는 동안 벽을 파고들지 않는다
-    const int wallTicks = static_cast<int>(std::ceil((kRightWallLeft - body.x) / kTuning.shotSpeed)) + 2;
+    const int wallTicks = static_cast<int>(std::ceil((kRightWallLeft - Left(body)) / PerTick(kTuning.shotSpeed))) + 2;
     for (int t = 0; t < wallTicks && !shots.empty(); ++t) {
         world.Step(Hold(0));
         for (const sideview::Shot& shot : shots) {
-            if (shot.x + shot.w > kRightWallLeft + kEps) {
+            if (Right(shot) > kRightWallLeft + kEps) {
                 reason = "샷이 벽을 파고든 채 남았다";
                 return false;
             }
@@ -1076,7 +1086,7 @@ bool RunShotFireTest(std::string& reason) {
     // 왼쪽을 보면 몸통 왼쪽에서 왼쪽으로 나간다
     world.Step(Hold(-1));
     world.Step(PressShot());
-    if (shots.size() != 1 || std::fabs(shots.front().x - (body.x - kTuning.shotWidth - kTuning.shotSpeed)) > kEps ||
+    if (shots.size() != 1 || std::fabs(Right(shots.front()) - (Left(body) - PerTick(kTuning.shotSpeed))) > kEps ||
         shots.front().vx != -kTuning.shotSpeed) {
         reason = "왼쪽을 볼 때 샷이 몸통 왼쪽에서 왼쪽으로 나가지 않았다";
         return false;
@@ -1187,8 +1197,8 @@ bool RunShotKillsMobTest(std::string& reason) {
             }
             hp = mob.hp;
         }
-        centerX = mob.body.x + mob.body.w * 0.5f;
-        centerY = mob.body.y + mob.body.h * 0.5f;
+        centerX = mob.body.x;
+        centerY = mob.body.y;
     }
     if (LiveMobs(world) != 0 || fired != needed) {
         reason = "잡몹이 체력/shotDamage 발(" + std::to_string(needed) + ")에 쓰러지지 않았다: " + std::to_string(fired) + " 발";
@@ -1253,11 +1263,11 @@ bool RunKilledSpawnRespawnTest(std::string& reason) {
     const float standY = kFloorTop - kTuning.playerHeight;
     const float spawnX = 41.5f * kTileSize;
     auto spawnInRange = [&]() {
-        const float left = world.CameraX() - kTuning.cullMargin;
-        const float right = world.CameraX() + static_cast<float>(sideview::kVirtualWidth) + kTuning.cullMargin;
+        const float left = static_cast<float>(world.CameraX()) - kTuning.cullMargin;
+        const float right = static_cast<float>(world.CameraX() + sideview::kVirtualWidth) + kTuning.cullMargin;
         return spawnX >= left && spawnX <= right;
     };
-    world.TeleportPlayer(spawnX - 4.0f * kTileSize, standY);
+    PlacePlayer(world, spawnX - 4.0f * kTileSize, standY);
     world.Step(Hold(0));
     world.Step(Hold(0));
     if (LiveMobs(world) != 1) {
@@ -1273,7 +1283,7 @@ bool RunKilledSpawnRespawnTest(std::string& reason) {
     for (int t = 0; t < kStayTicks; ++t) {
         world.Step(Hold(0));
     }
-    world.TeleportPlayer(spawnX - 6.0f * kTileSize, standY);
+    PlacePlayer(world, spawnX - 6.0f * kTileSize, standY);
     world.Step(Hold(0));
     if (!spawnInRange()) {
         reason = "검사 배치가 틀렸다: 옮긴 자리에서 스폰 지점이 화면 범위를 벗어났다";
@@ -1284,13 +1294,13 @@ bool RunKilledSpawnRespawnTest(std::string& reason) {
         return false;
     }
     // 범위를 벗어났다가 다시 들어오면 처음 체력으로 되살아난다
-    world.TeleportPlayer(2.0f * kTileSize, standY);
+    PlacePlayer(world, 2.0f * kTileSize, standY);
     world.Step(Hold(0));
     if (spawnInRange()) {
         reason = "검사 배치가 틀렸다: 왼쪽 끝에서도 스폰 지점이 화면 범위에 있다";
         return false;
     }
-    world.TeleportPlayer(spawnX - 4.0f * kTileSize, standY);
+    PlacePlayer(world, spawnX - 4.0f * kTileSize, standY);
     world.Step(Hold(0));
     world.Step(Hold(0));
     if (LiveMobs(world) != 1 || (*world.Mobs().begin()).hp != hp0) {
@@ -1307,7 +1317,7 @@ bool RunWallSlideShotTest(std::string& reason) {
     }
     const sideview::Body& body = world.PlayerState().body;
     // 오른쪽 벽을 타고 미끄러지는 동안은 벽 반대쪽(왼쪽)을 보고, 벽 쪽을 누른 채 쏴도 샷이 왼쪽으로 나간다
-    world.TeleportPlayer(kRightWallLeft - kTuning.playerWidth, 2.0f * kTileSize);
+    PlacePlayer(world, kRightWallLeft - kTuning.playerWidth, 2.0f * kTileSize);
     for (int t = 0; t < 3; ++t) {
         world.Step(Hold(1));
     }
@@ -1321,7 +1331,7 @@ bool RunWallSlideShotTest(std::string& reason) {
     }
     world.Step(PressShot(1));
     const std::vector<sideview::Shot>& shots = world.Shots();
-    if (shots.size() != 1 || shots.front().vx != -kTuning.shotSpeed || shots.front().x + shots.front().w > body.x + kEps) {
+    if (shots.size() != 1 || shots.front().vx != -kTuning.shotSpeed || Right(shots.front()) > Left(body) + kEps) {
         reason = "벽 미끄럼 중 쏜 샷이 벽 반대쪽으로 나가지 않았다";
         return false;
     }
@@ -1337,7 +1347,7 @@ bool RunShotAcrossDoorTest(std::string& reason) {
     }
     const sideview::Player& player = world.PlayerState();
     // A 오른쪽 문 두 칸 앞에서 다 모은 뒤 샷 키를 누른 채 문으로 들어간다
-    world.TeleportPlayer(kRightWallLeft - kTuning.playerWidth - 2.0f * kTileSize, kFloorTop - kTuning.playerHeight);
+    PlacePlayer(world, kRightWallLeft - kTuning.playerWidth - 2.0f * kTileSize, kFloorTop - kTuning.playerHeight);
     world.Step(PressShot());
     for (int t = 0; t < kTickLimit && player.charge < 2; ++t) {
         world.Step(HoldShot());
@@ -1376,7 +1386,7 @@ bool RunShotAcrossDoorTest(std::string& reason) {
 // 플레이어 몸통 가운데를 첫 잡몹 몸통 가운데에 맞추고 발을 잡몹 발 높이에 둔다
 void OverlapPlayerWithMob(sideview::World& world) {
     const sideview::Body& mb = (*world.Mobs().begin()).body;
-    world.TeleportPlayer(mb.x + mb.w * 0.5f - kTuning.playerWidth * 0.5f, mb.y + mb.h - kTuning.playerHeight);
+    world.TeleportPlayer(mb.x, Bottom(mb) - world.PlayerState().body.h * 0.5f);
 }
 
 // 잡몹에 겹쳐 둔 채 쓰러질 때까지 돌린다. 맞은 틱마다 체력이 피해만큼 줄고, 맞은 뒤 invulnTicks 틱 동안은 다시 맞지 않는다.
@@ -1439,7 +1449,7 @@ bool RunPlayerHurtTest(std::string& reason) {
         reason = "부딪혔을 때 체력·무적·밀림·바라보는 쪽·튀는 속도가 틀렸다";
         return false;
     }
-    // 밀리는 hurtTicks 틱 동안은 앞으로 달리는 입력과 점프를 받지 않고 틱마다 hurtKnockSpeed 로 물러난다
+    // 밀리는 hurtTicks 틱 동안은 앞으로 달리는 입력과 점프를 받지 않고 hurtKnockSpeed 로 물러난다
     const float x0 = player.body.x;
     world.Step(PressJump(1));
     float minVy = player.body.vy;
@@ -1447,7 +1457,7 @@ bool RunPlayerHurtTest(std::string& reason) {
         world.Step(Hold(1, true));
         minVy = std::min(minVy, player.body.vy);
     }
-    const float knocked = x0 - static_cast<float>(kTuning.hurtTicks) * kTuning.hurtKnockSpeed;
+    const float knocked = x0 - static_cast<float>(kTuning.hurtTicks) * PerTick(kTuning.hurtKnockSpeed);
     if (std::fabs(player.body.x - knocked) > kEps || player.hurtTicks != 0 || player.body.facing != 1) {
         reason = "밀리는 동안 hurtKnockSpeed 로 물러나지 않았거나 입력을 받았다";
         return false;
@@ -1459,7 +1469,7 @@ bool RunPlayerHurtTest(std::string& reason) {
     // 밀림이 끝나면 다시 입력대로 달린다
     const float x1 = player.body.x;
     world.Step(Hold(-1));
-    if (std::fabs(player.body.x - (x1 - kTuning.runSpeed)) > kEps) {
+    if (std::fabs(player.body.x - (x1 - PerTick(kTuning.runSpeed))) > kEps) {
         reason = "밀림이 끝난 뒤 입력대로 달리지 않는다";
         return false;
     }
@@ -1585,10 +1595,10 @@ constexpr std::string_view kDeflectRoom =
 bool EnemyShotsClearOfWalls(const sideview::World& world) {
     const sideview::Room& room = world.CurrentRoom();
     for (const sideview::EnemyShot& shot : world.EnemyShots()) {
-        const int tx0 = static_cast<int>(std::floor(shot.x / kTileSize));
-        const int tx1 = static_cast<int>(std::floor((shot.x + shot.w - kEps) / kTileSize));
-        const int ty0 = static_cast<int>(std::floor(shot.y / kTileSize));
-        const int ty1 = static_cast<int>(std::floor((shot.y + shot.h - kEps) / kTileSize));
+        const int tx0 = static_cast<int>(std::floor(Left(shot) / kTileSize));
+        const int tx1 = static_cast<int>(std::floor((Right(shot) - kEps) / kTileSize));
+        const int ty0 = static_cast<int>(std::floor(Top(shot) / kTileSize));
+        const int ty1 = static_cast<int>(std::floor((Bottom(shot) - kEps) / kTileSize));
         for (int ty = ty0; ty <= ty1; ++ty) {
             for (int tx = tx0; tx <= tx1; ++tx) {
                 if (room.IsSolid(tx, ty)) {
@@ -1638,8 +1648,7 @@ bool RunGuardDeflectsShotTest(std::string& reason) {
             break;
         }
         const sideview::Shot& s = world.Shots().front();
-        const sideview::Body& ub = upper.body;
-        crossedUpper = crossedUpper || (s.x < ub.x + ub.w && s.x + s.w > ub.x && s.y < ub.y + ub.h && s.y + s.h > ub.y);
+        crossedUpper = crossedUpper || sideview::BoxesOverlap(s, upper.body);
         if (s.vx >= 0.0f) {
             reason = "튕긴 샷이 다른 포탑에 다시 튕겼다";
             return false;
@@ -1674,7 +1683,7 @@ bool RunEnemyShotHitsPlayerTest(std::string& reason) {
         reason = "멀리 있는 플레이어에게 포탑이 쏘았다";
         return false;
     }
-    world.TeleportPlayer(8.0f * kTileSize, kFloorTop - kTuning.playerHeight);
+    PlacePlayer(world, 8.0f * kTileSize, kFloorTop - kTuning.playerHeight);
     for (int t = 0; t < kTickLimit && world.EnemyShots().empty(); ++t) {
         world.Step(Hold(0));
     }
@@ -1777,8 +1786,9 @@ bool RunBossRoomLockTest(std::string& reason) {
         reason = err;
         return false;
     }
-    const float standY = kFloorTop - kTuning.playerHeight;
-    const float doorX = static_cast<float>(kTileSize);
+    // 왼쪽 문 바로 안쪽 바닥에 선 몸통의 가운데
+    const float doorX = framework::CenterFromMinEdge(static_cast<float>(kTileSize), kTuning.playerWidth);
+    const float standY = kFloorTop - kTuning.playerHeight * 0.5f;
     world.WarpTo(kArenaIndex, doorX, standY);
     if (BossIndex(world) < 0 || !world.DoorsLocked()) {
         reason = "보스 방에 들어왔는데 보스가 나오지 않았거나 문이 잠기지 않았다";
@@ -1917,8 +1927,8 @@ bool RunBossUnlocksAbilityTest(std::string& reason) {
         reason = "처음부터 어빌리티가 있거나 알림이 떠 있다";
         return false;
     }
-    const float standY = kFloorTop - kTuning.playerHeight;
-    const float doorX = static_cast<float>(kTileSize);
+    const float doorX = framework::CenterFromMinEdge(static_cast<float>(kTileSize), kTuning.playerWidth);
+    const float standY = kFloorTop - kTuning.playerHeight * 0.5f;
     world.WarpTo(kArenaIndex, doorX, standY);
     // 보스 체력은 스크립트가 처음 돌 때 정한다
     world.Step(Hold(0));
@@ -1972,7 +1982,7 @@ constexpr float kSlideTunnelRight = 8.0f * kTileSize;
 
 sideview::Input PressSlide(int moveX) { return {moveX, false, false, true, true}; }
 
-bool FeetOnFloor(const sideview::Body& body) { return std::fabs(body.y + body.h - kFloorTop) < kEps; }
+bool FeetOnFloor(const sideview::Body& body) { return std::fabs(Bottom(body) - kFloorTop) < kEps; }
 
 bool IsSlideHeight(const sideview::Body& body) { return std::fabs(body.h - kTuning.slideHeight) < kEps; }
 
@@ -1997,7 +2007,7 @@ bool RunSlideLowPassageTest(std::string& reason) {
     for (int t = 0; t < kStayTicks; ++t) {
         world.Step(Hold(-1));
     }
-    if (body.x < kSlideTunnelRight - kEps || !FeetOnFloor(body)) {
+    if (Left(body) < kSlideTunnelRight - kEps || !FeetOnFloor(body)) {
         reason = "선 키로 한 칸 높이 통로에 들어갔다";
         return false;
     }
@@ -2014,7 +2024,7 @@ bool RunSlideLowPassageTest(std::string& reason) {
             world.Step(Hold(0));
         }
     }
-    const float slid = x0 + static_cast<float>(kTuning.slideTicks) * kTuning.slideSpeed;
+    const float slid = x0 + static_cast<float>(kTuning.slideTicks) * PerTick(kTuning.slideSpeed);
     if (std::fabs(body.x - slid) > kEps || body.facing != 1) {
         reason = "slideTicks 틱 동안 누른 쪽으로 slideSpeed 로 미끄러지지 않았다";
         return false;
@@ -2025,7 +2035,7 @@ bool RunSlideLowPassageTest(std::string& reason) {
         return false;
     }
 
-    world.TeleportPlayer(kSlideTunnelRight + 2.0f, kFloorTop - kTuning.playerHeight);
+    PlacePlayer(world, kSlideTunnelRight + 2.0f, kFloorTop - kTuning.playerHeight);
     if (!StepUntilGrounded(world, Hold(0))) {
         reason = "검사 배치가 틀렸다: 통로 입구에서 바닥에 서지 않았다";
         return false;
@@ -2033,7 +2043,7 @@ bool RunSlideLowPassageTest(std::string& reason) {
     world.Step(PressSlide(-1));
     bool crawled = false;
     for (int t = 0; t < kTickLimit && player.sliding; ++t) {
-        const bool underCeiling = body.x < kSlideTunnelRight && body.x + body.w > kSlideTunnelLeft;
+        const bool underCeiling = Left(body) < kSlideTunnelRight && Right(body) > kSlideTunnelLeft;
         if (underCeiling && (!IsSlideHeight(body) || !FeetOnFloor(body))) {
             reason = "천장 밑에서 키가 slideHeight 가 아니거나 발이 바닥에서 떨어졌다";
             return false;
@@ -2042,7 +2052,7 @@ bool RunSlideLowPassageTest(std::string& reason) {
         world.Step(Hold(0));
     }
     if (!crawled || player.sliding || std::fabs(body.h - kTuning.playerHeight) > kEps ||
-        body.x + body.w > kSlideTunnelLeft + kEps || !FeetOnFloor(body)) {
+        Right(body) > kSlideTunnelLeft + kEps || !FeetOnFloor(body)) {
         reason = "slideTicks 가 지나도 천장 밑에서 기어가 통로 반대쪽으로 나와 일어서지 않았다";
         return false;
     }
@@ -2112,7 +2122,7 @@ bool RunSlideDoorTunnelTest(std::string& reason) {
     for (int t = 0; t < kTickLimit && player.sliding; ++t) {
         world.Step(Hold(0));
     }
-    if (player.sliding || body.x + body.w > kSlideDoorTunnelStartB + kEps || !FeetOnFloor(body)) {
+    if (player.sliding || Right(body) > kSlideDoorTunnelStartB + kEps || !FeetOnFloor(body)) {
         reason = "B 통로를 기어 나와 일어서지 않았다";
         return false;
     }
@@ -2148,7 +2158,7 @@ bool RunSlideDoorTunnelTest(std::string& reason) {
     for (int t = 0; t < kTickLimit && player.sliding; ++t) {
         world.Step(Hold(0));
     }
-    if (player.sliding || body.x < kSlideDoorTunnelEndA - kEps || std::fabs(body.h - kTuning.playerHeight) > kEps ||
+    if (player.sliding || Left(body) < kSlideDoorTunnelEndA - kEps || std::fabs(body.h - kTuning.playerHeight) > kEps ||
         !FeetOnFloor(body)) {
         reason = "A 통로를 기어 나와 일어서지 않았다";
         return false;

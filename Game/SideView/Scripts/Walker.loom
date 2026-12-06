@@ -1,7 +1,8 @@
 // 바닥을 걷다가 벽이나 낭떠러지 앞에서 돌아서는 잡몹
 script Walker
 {
-    const float SPEED = 0.5;
+    // 걷는 속도(px/s)
+    const float SPEED = 30.0;
     const int HP = 2;
     const int DAMAGE = 2;
 

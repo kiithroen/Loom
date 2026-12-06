@@ -16,10 +16,9 @@ void World::RegisterHost() {
     auto bodies = [this](int instance) { return FindBody(instance); };
     auto players = [this](int instance) { return FindPlayer(instance); };
 
-    // 플레이어·잡몹 몸통 공통. Pos 는 몸통 가운데(픽셀), Facing 은 -1 왼쪽, 1 오른쪽
-    framework::BindObjectProperty(runtime_, "Pos", bodies, [](const Body& b) {
-        return loom::Vec2{b.x + b.w * 0.5f, b.y + b.h * 0.5f};
-    });
+    // 플레이어·잡몹 몸통 공통. 단위는 Docs/coordinates.md 규약이다(위치는 몸통 가운데 월드 픽셀, 속도는 px/s).
+    // Pos 는 몸통 가운데, Facing 은 -1 왼쪽, 1 오른쪽
+    framework::BindObjectProperty(runtime_, "Pos", bodies, [](const Body& b) { return loom::Vec2{b.x, b.y}; });
     framework::BindObjectProperty(runtime_, "Facing", bodies, [](const Body& b) -> int64_t { return b.facing; });
     framework::BindSelf(host, "IsGrounded", bodies, [](const Body& b) { return b.grounded; });
 
@@ -36,7 +35,7 @@ void World::RegisterHost() {
         p.body.vy = std::max(p.body.vy, -kTuning.jumpCutSpeed);
     });
 
-    // 잡몹 순찰
+    // 잡몹 순찰. Walk 는 바라보는 쪽으로 걷는 속도(px/s)를 정한다
     framework::BindSelf(host, "Walk", mobs_, [](Mob& m, double speed) { m.walkSpeed = static_cast<float>(speed); });
     framework::BindSelf(host, "Turn", mobs_, [](Mob& m) { m.body.facing = -m.body.facing; });
     framework::BindSelf(host, "BlockedAhead", mobs_, [this](const Mob& m) { return WallAt(m.body, m.body.facing); });
@@ -81,17 +80,14 @@ void World::RegisterHost() {
     });
     framework::BindSelf(host, "IsHurt", players, [](const Player& p) { return p.hurtTicks > 0; });
 
-    // 잡몹 사격과 막기. PlayerPos 는 플레이어 몸통 가운데(픽셀)이고, Shoot 은 몸통 가운데에서 velocity(틱당 픽셀)로 적 탄을 낸다
-    host.Bind("PlayerPos", [this]() {
-        const Body& b = player_.body;
-        return loom::Vec2{b.x + b.w * 0.5f, b.y + b.h * 0.5f};
-    });
+    // 잡몹 사격과 막기. PlayerPos 는 플레이어 몸통 가운데이고, Shoot 은 몸통 가운데에서 velocity(px/s)로 적 탄을 낸다
+    host.Bind("PlayerPos", [this]() { return loom::Vec2{player_.body.x, player_.body.y}; });
     framework::BindSelf(host, "Shoot", mobs_, [this](const Mob& m, loom::Vec2 velocity, int64_t damage) {
         EnemyShot shot;
         shot.w = kTuning.enemyShotSize;
         shot.h = kTuning.enemyShotSize;
-        shot.x = m.body.x + (m.body.w - shot.w) * 0.5f;
-        shot.y = m.body.y + (m.body.h - shot.h) * 0.5f;
+        shot.x = m.body.x;
+        shot.y = m.body.y;
         shot.vx = velocity.x;
         shot.vy = velocity.y;
         shot.damage = static_cast<int>(std::max<int64_t>(damage, 0));
@@ -100,22 +96,17 @@ void World::RegisterHost() {
     framework::BindSelf(host, "SetGuard", mobs_, [](Mob& m, bool on) { m.guarded = on; });
 
     // 보스용. Hp·MaxHp 는 잡몹 체력(페이즈 조건), SetSize 는 발 가운데를 그대로 두고 몸통 크기를 바꾼다.
-    // FacePlayer 는 플레이어 쪽을 보게 하고, Hop 은 서 있으면 위쪽 속도를 speed 로 정해 뛴다(뛰었는지 돌려준다)
+    // FacePlayer 는 플레이어 쪽을 보게 하고, Hop 은 서 있으면 위쪽 속도를 speed(px/s)로 정해 뛴다(뛰었는지 돌려준다)
     framework::BindObjectProperty(runtime_, "Hp", mobs_, [](const Mob& m) -> int64_t { return m.hp; });
     framework::BindObjectProperty(runtime_, "MaxHp", mobs_, [](const Mob& m) -> int64_t { return m.maxHp; });
     framework::BindSelf(host, "SetSize", mobs_, [](Mob& m, double w, double h) {
         Body& b = m.body;
-        const float centerX = b.x + b.w * 0.5f;
-        const float bottom = b.y + b.h;
+        const float feet = Bottom(b);
         b.w = static_cast<float>(w);
         b.h = static_cast<float>(h);
-        b.x = centerX - b.w * 0.5f;
-        b.y = bottom - b.h;
+        b.y = feet - b.h * 0.5f;
     });
-    framework::BindSelf(host, "FacePlayer", mobs_, [this](Mob& m) {
-        const float playerCenter = player_.body.x + player_.body.w * 0.5f;
-        m.body.facing = playerCenter < m.body.x + m.body.w * 0.5f ? -1 : 1;
-    });
+    framework::BindSelf(host, "FacePlayer", mobs_, [this](Mob& m) { m.body.facing = player_.body.x < m.body.x ? -1 : 1; });
     framework::BindSelf(host, "Hop", mobs_, [](Mob& m, double speed) {
         if (!m.body.grounded) {
             return false;

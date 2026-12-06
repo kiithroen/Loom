@@ -4,7 +4,7 @@ script Turret
     const int HP = 3;
     const int DAMAGE = 2;
     const int SHOT_DAMAGE = 2;
-    const float SHOT_SPEED = 1.5;
+    const float SHOT_SPEED = 90.0;  // px/s
     // 플레이어 몸통 가운데가 이 거리(픽셀) 안에 들어오면 연다
     const float RANGE = 120.0;
     // 부채꼴 탄의 수와 탄 사이 각도(도)

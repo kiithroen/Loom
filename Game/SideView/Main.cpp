@@ -114,7 +114,7 @@ int main(int argc, char** argv) {
     config.title = "Loom Sideview";
     config.virtualWidth = sideview::kVirtualWidth;
     config.virtualHeight = sideview::kVirtualHeight;
-    config.tickRate = sideview::kTickRate;
+    config.tickRate = framework::kTickRate;
 
     framework::AppHooks hooks;
     hooks.onInit = [&]() { loadAssets(true); };

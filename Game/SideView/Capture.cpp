@@ -3,7 +3,6 @@
 // 틈틈이 샷과 차지샷), boss 는 보스 방 입구에서 시작해 제자리에서 샷을 쏘며 보스가 다가오면 뛰고, 정해진 틱에 보스를 쓰러뜨린다.
 // slide 는 슬라이드를 얻은 채 시작점에서 왼쪽으로 달리다 앞에 한 칸 높이 통로가 보이면 아래+대시로 미끄러져 지나간다
 #include <array>
-#include <cmath>
 #include <cstdio>
 #include <filesystem>
 #include <span>
@@ -13,6 +12,7 @@
 #include "Framework/AssetDir.h"
 #include "Framework/FrameSheet.h"
 #include "Renderer.h"
+#include "Tuning.h"
 #include "World.h"
 #include "raylib.h"
 
@@ -23,7 +23,7 @@ constexpr int kFrameScale = 2;
 constexpr std::array<int, 12> kRunTicks{1, 300, 433, 476, 500, 510, 523, 610, 633, 660, 690, 760};
 constexpr std::array<int, 9> kBossTicks{1, 120, 180, 300, 302, 360, 362, 380, 400};
 constexpr std::array<int, 9> kSlideTicks{1, 22, 50, 92, 104, 130, 170, 190, 230};
-// 슬라이드 장면에서 몸통 앞 이 거리(픽셀) 안에 한 칸 높이 통로 입구가 있으면 미끄러진다
+// 슬라이드 장면에서 몸통 왼쪽 앞 이 거리(픽셀) 안에 한 칸 높이 통로 입구가 있으면 미끄러진다
 constexpr float kSlideLookAhead = 24.0f;
 // 보스 장면은 이 틱에 보스를 바로 쓰러뜨려 처치 폭발과 열린 문을 보인다
 constexpr int kBossFinishTick = 361;
@@ -60,7 +60,7 @@ sideview::Input BossBot(const sideview::World& world, float /*lastX*/, int tick)
     in.shotHeld = in.shotPressed;
     in.jumpHeld = true;
     if (const sideview::Mob* boss = world.FindBoss()) {
-        const float gap = (boss->body.x + boss->body.w * 0.5f) - (body.x + body.w * 0.5f);
+        const float gap = boss->body.x - body.x;
         in.jumpPressed = gap < kBossJumpDistance && gap > -kBossJumpDistance;
     }
     return in;
@@ -74,9 +74,8 @@ sideview::Input SlideLeftBot(const sideview::World& world, float /*lastX*/, int 
     in.moveX = -1;
     if (body.grounded && !player.sliding) {
         const sideview::Room& room = world.CurrentRoom();
-        const int tile = sideview::kTileSize;
-        const int column = static_cast<int>(std::floor((body.x - kSlideLookAhead) / static_cast<float>(tile)));
-        const int feetRow = static_cast<int>(std::floor((body.y + body.h - 1.0f) / static_cast<float>(tile)));
+        const int column = framework::WorldToTile(sideview::Left(body) - kSlideLookAhead, sideview::kTileSize);
+        const int feetRow = framework::WorldToTile(sideview::Bottom(body) - 1.0f, sideview::kTileSize);
         const bool lowPassage = !room.IsSolid(column, feetRow) && room.IsSolid(column, feetRow - 1);
         in.downHeld = lowPassage;
         in.dashPressed = lowPassage;
@@ -103,9 +102,10 @@ bool WarpToBossRoom(sideview::World& world) {
         if (room.bossSpawn < 0) {
             continue;
         }
-        const float tile = static_cast<float>(sideview::kTileSize);
-        const float floorTop = static_cast<float>(room.height - 1) * tile;
-        world.WarpTo(static_cast<int>(i), tile, floorTop - world.PlayerState().body.h);
+        // 몸통 왼쪽을 왼쪽 문 칸의 오른쪽 면에, 발을 바닥 줄 윗면에 둔다
+        const float x = framework::CenterFromMinEdge(framework::TileOrigin(1, sideview::kTileSize), sideview::kTuning.playerWidth);
+        const float floorTop = framework::TileOrigin(room.height - 1, sideview::kTileSize);
+        world.WarpTo(static_cast<int>(i), x, floorTop - sideview::kTuning.playerHeight * 0.5f);
         return true;
     }
     return false;
@@ -197,7 +197,7 @@ int main(int argc, char** argv) {
                     std::snprintf(label, sizeof(label), "t%d boss %d/%d%s hp %d", tick, boss->hp, boss->maxHp, boss->guarded ? " G" : "",
                                   player.hp);
                 } else {
-                    std::snprintf(label, sizeof(label), "t%d cam %d mobs %zu%s", tick, static_cast<int>(world.CameraX()), mobs, motion);
+                    std::snprintf(label, sizeof(label), "t%d cam %d mobs %zu%s", tick, world.CameraX(), mobs, motion);
                 }
                 sheet.Add(target, label);
             }

@@ -1,6 +1,6 @@
 // 잡몹·보스가 같이 쓰는 사격 패턴
 
-// toward 쪽을 가운데로 spreadDeg 도 간격의 탄 count 발을 speed(틱당 픽셀)로 쏜다
+// toward 쪽을 가운데로 spreadDeg 도 간격의 탄 count 발을 speed(px/s)로 쏜다
 void FireSpread(vec2 toward, int count, float spreadDeg, float speed, int damage)
 {
     float step = DegToRad(spreadDeg);

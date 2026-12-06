@@ -8,17 +8,17 @@
 #include <vector>
 
 #include "Framework/ObjectTable.h"
+#include "Framework/WorldSpace.h"
 #include "Loom/ScriptRuntime.h"
 #include "Room.h"
 
 namespace sideview {
 
-inline constexpr int kTickRate = 60;
 inline constexpr int kHudHeight = 20;
 inline constexpr int kVirtualWidth = kViewTilesX * kTileSize;
 inline constexpr int kVirtualHeight = kHudHeight + kRoomHeight * kTileSize;
 
-// 타일과 부딪는 몸통. 위치는 왼쪽 위 모서리(픽셀), 속도는 틱당 픽셀이다
+// 타일과 부딪는 몸통. 위치는 사각형 가운데(월드 픽셀), 속도는 초당 픽셀이다(Docs/coordinates.md)
 struct Body {
     float x = 0.0f;
     float y = 0.0f;
@@ -53,7 +53,7 @@ struct Player {
 struct Mob {
     int instance = -1;
     Body body;
-    float walkSpeed = 0.0f;  // 바라보는 쪽으로 걷는 속도. 스크립트가 Walk 로 정한다
+    float walkSpeed = 0.0f;  // 바라보는 쪽으로 걷는 속도(px/s). 스크립트가 Walk 로 정한다
     int spawnPoint = -1;     // 띄운 방 스폰 지점의 인덱스
     int hp = 1;              // 스크립트가 SetHp 로 정한다. 0 이하가 되면 쓰러진다
     int flashTicks = 0;      // 맞고 번쩍이는 남은 틱(그리기용)
@@ -66,11 +66,11 @@ struct Mob {
 
 // 플레이어 샷. 스크립트 없이 호스트가 옮기고 맞힌다
 struct Shot {
-    float x = 0.0f;  // 왼쪽 위 모서리(픽셀)
+    float x = 0.0f;  // 가운데(월드 픽셀)
     float y = 0.0f;
     float w = 0.0f;
     float h = 0.0f;
-    float vx = 0.0f;  // 틱당 픽셀
+    float vx = 0.0f;  // 초당 픽셀
     float vy = 0.0f;  // 튕겨 나간 샷만 0 이 아니다
     int damage = 0;
     bool charged = false;
@@ -79,21 +79,37 @@ struct Shot {
 
 // 잡몹이 쏜 탄. 스크립트 없이 호스트가 곧게 옮기고 플레이어를 맞힌다
 struct EnemyShot {
-    float x = 0.0f;  // 왼쪽 위 모서리(픽셀)
+    float x = 0.0f;  // 가운데(월드 픽셀)
     float y = 0.0f;
     float w = 0.0f;
     float h = 0.0f;
-    float vx = 0.0f;  // 틱당 픽셀
+    float vx = 0.0f;  // 초당 픽셀
     float vy = 0.0f;
     int damage = 0;
 };
 
 // 잡몹이 쓰러진 자리의 폭발. 그리기 전용이다
 struct Explosion {
-    float x = 0.0f;  // 가운데(픽셀)
+    float x = 0.0f;  // 가운데(월드 픽셀)
     float y = 0.0f;
     int ticks = 0;   // 남은 틱
 };
+
+// 가운데 기준 사각형(x, y 가 가운데, w, h 가 크기)의 모서리와 겹침. Body·Shot·EnemyShot 이 같이 쓴다.
+// 타일 판정은 모서리로 한다
+template <typename Box>
+constexpr float Left(const Box& b) { return framework::MinEdge(b.x, b.w); }
+template <typename Box>
+constexpr float Right(const Box& b) { return framework::MaxEdge(b.x, b.w); }
+template <typename Box>
+constexpr float Top(const Box& b) { return framework::MinEdge(b.y, b.h); }
+template <typename Box>
+constexpr float Bottom(const Box& b) { return framework::MaxEdge(b.y, b.h); }
+// 두 사각형이 넓이가 있게 겹치는지. 변끼리 맞닿기만 하면 겹치지 않는다
+template <typename A, typename B>
+constexpr bool BoxesOverlap(const A& a, const B& b) {
+    return Left(a) < Right(b) && Right(a) > Left(b) && Top(a) < Bottom(b) && Bottom(a) > Top(b);
+}
 
 // 한 틱의 입력. ...Pressed 는 누른 틱에만 참이다
 struct Input {
@@ -123,9 +139,9 @@ struct Transition {
     int fromRoom = -1;
     int toRoom = -1;
     float prevOffsetX = 0.0f;  // Scrolling 부터: 새 방 좌표에서 옛 방 왼쪽 끝의 x
-    float startX = 0.0f;       // Scrolling 중 플레이어 x 의 처음과 끝(새 방 좌표)
+    float startX = 0.0f;       // Scrolling 중 플레이어 몸통 가운데 x 의 처음과 끝(새 방 좌표)
     float endX = 0.0f;
-    float startCamera = 0.0f;  // Scrolling 중 카메라 x 의 처음과 끝(새 방 좌표)
+    float startCamera = 0.0f;  // Scrolling 중 카메라 x 의 처음과 끝(새 방 좌표). 틱마다 정수 픽셀로 반올림해 카메라에 둔다
     float endCamera = 0.0f;
 };
 
@@ -157,9 +173,9 @@ public:
     // 한 틱: 입력 이벤트 → 스크립트 → 몸통 물리 → 문 → 카메라 → 효과 틱 → 샷 → 피격 → 화면 밖 잡몹 정리·스폰.
     // 문 전환 중에는 전환만 진행한다. 쓰러져 있는 동안은 플레이어 입력·물리·문·피격을 건너뛰고, respawnTicks 가 지나면 Respawn 한다
     void Step(const Input& input);
-    // 테스트·디버그용. 플레이어 몸통을 옮기고 멈춘다. 카메라와 스폰은 다음 Step 에서 따라온다
+    // 테스트·디버그용. 플레이어 몸통 가운데를 (x, y)로 옮기고 멈춘다. 카메라와 스폰은 다음 Step 에서 따라온다
     void TeleportPlayer(float x, float y);
-    // 테스트·디버그용. roomIndex 방의 (x, y)(몸통 왼쪽 위 모서리)를 다시 시작 자리로 삼고 그 자리에서 다시 시작한다. 진행(쓰러뜨린 보스)은 그대로다
+    // 테스트·디버그용. roomIndex 방의 (x, y)(선 키 몸통의 가운데)를 다시 시작 자리로 삼고 그 자리에서 다시 시작한다. 진행(쓰러뜨린 보스)은 그대로다
     void WarpTo(int roomIndex, float x, float y);
     // 테스트·디버그용. 막기와 상관없이 index 칸 잡몹이 샷에 맞은 것처럼 체력을 깎는다(번쩍임, 쓰러짐, 보스 처치 포함)
     void DamageMob(size_t index, int damage);
@@ -190,7 +206,8 @@ public:
     const std::vector<Shot>& Shots() const { return shots_; }
     const std::vector<EnemyShot>& EnemyShots() const { return enemyShots_; }
     const std::vector<Explosion>& Explosions() const { return explosions_; }
-    float CameraX() const { return cameraX_; }
+    // 캔버스 왼쪽 끝에 오는 월드 x(정수 픽셀). 잡몹이 사는 범위와 샷이 사라지는 화면도 이 값으로 정한다
+    int CameraX() const { return cameraX_; }
     int64_t TickCount() const { return tick_; }
     loom::Host& Host() { return runtime_.Host(); }
     loom::Scheduler* ScriptScheduler() { return runtime_.Scheduler(); }
@@ -202,7 +219,7 @@ private:
         bool wasInView = false;  // 지난 판정 때 범위 안이었는지. 밖에서 안으로 들어올 때만 띄운다
     };
 
-    // 쓰러진 뒤 다시 시작할 자리(몸통 왼쪽 x 와 발 높이). Reset 은 시작점으로, 문 전환이 끝나면 들어온 자리로 정한다.
+    // 쓰러진 뒤 다시 시작할 자리(몸통 가운데 x 와 발 높이). Reset 은 시작점으로, 문 전환이 끝나면 들어온 자리로 정한다.
     // 발 높이로 적어 두어 슬라이드 중에 들어온 자리에서도 서서 다시 시작할 때 발이 같은 높이에 온다
     struct RespawnPoint {
         int room = 0;
@@ -218,8 +235,9 @@ private:
     void ForgetInstances();
     void SpawnPlayerScript();
     void Send(int instance, std::string_view event);
-    bool Overlaps(float x, float y, float w, float h) const;
-    bool OverlapsFloor(float x, float y, float w, float h) const;
+    // 타일 판정은 왼쪽 위 모서리(left, top)와 크기로 받는다
+    bool Overlaps(float left, float top, float w, float h) const;
+    bool OverlapsFloor(float left, float top, float w, float h) const;
     bool CrossesOneWay(const Body& body, float ny) const;
     void MoveBody(Body& body, float maxFallSpeed) const;
     void MovePlayer();
@@ -236,7 +254,8 @@ private:
     bool Fire(const Player& player, bool charged);
     void MoveShots();
     void MoveEnemyShots();
-    bool OutOfView(float x, float y, float w, float h) const;
+    template <typename Box>
+    bool OutOfView(const Box& box) const;
     bool HitMob(size_t index, int damage);
     void CheckPlayerHits();
     void HurtPlayer(int damage, float sourceCenterX);
@@ -269,7 +288,7 @@ private:
     uint32_t abilities_ = 0;                   // 얻은 어빌리티 비트(AbilityBit). Reset 이 지운다
     int bannerTicks_ = 0;
     Ability bannerAbility_ = Ability::Slide;
-    float cameraX_ = 0.0f;
+    int cameraX_ = 0;
     bool jumpWasHeld_ = false;
     bool shotWasHeld_ = false;
     int64_t tick_ = 0;

@@ -2,23 +2,23 @@
 
 namespace sideview {
 
-// 횡스크롤 물리 튜닝 값. 길이는 픽셀, 속도는 틱당 픽셀, 가속도는 틱마다 속도에 더하는 픽셀이다.
+// 횡스크롤 물리 튜닝 값. 길이는 월드 픽셀, 속도는 px/s, 가속도는 px/s², 시간 길이는 틱이다(Docs/coordinates.md).
 // 테스트는 이 값을 읽어 기대를 계산한다
 struct Tuning {
-    float gravity = 0.25f;
-    float maxFallSpeed = 5.0f;
-    float runSpeed = 1.5f;
+    float gravity = 900.0f;
+    float maxFallSpeed = 300.0f;
+    float runSpeed = 90.0f;
     // 점프를 시작할 때의 위쪽 속도
-    float jumpSpeed = 5.0f;
+    float jumpSpeed = 300.0f;
     // 오르는 중에 점프 키를 떼면 위쪽 속도를 이 값까지 줄인다
-    float jumpCutSpeed = 1.5f;
+    float jumpCutSpeed = 90.0f;
     // 대시는 dashTicks 틱 동안 입력 대신 바라보는 쪽으로 dashSpeed 로 달린다. 대시 중에 뛰면 착지할 때까지 공중 좌우 속도가 dashSpeed 다
-    float dashSpeed = 3.0f;
+    float dashSpeed = 180.0f;
     int dashTicks = 24;
     // 벽 미끄럼 중 낙하 속도의 한도
-    float wallSlideSpeed = 1.0f;
+    float wallSlideSpeed = 60.0f;
     // 벽점프의 위쪽 속도. 뛴 뒤 wallKickTicks 틱 동안은 입력을 무시하고 벽 반대쪽으로 runSpeed 로 밀려난다
-    float wallJumpSpeed = 4.5f;
+    float wallJumpSpeed = 270.0f;
     int wallKickTicks = 8;
     float playerWidth = 12.0f;
     float playerHeight = 22.0f;
@@ -30,7 +30,7 @@ struct Tuning {
     int doorTicks = 12;
     int scrollTicks = 48;
     // 샷. 화면에 maxShots 발까지 있을 수 있다. 차지샷은 크기와 피해가 다르다
-    float shotSpeed = 4.0f;
+    float shotSpeed = 240.0f;
     int maxShots = 3;
     float shotWidth = 6.0f;
     float shotHeight = 4.0f;
@@ -46,15 +46,15 @@ struct Tuning {
     // 플레이어 체력과 피격. 맞으면 hurtTicks 틱 동안 입력 대신 맞은 쪽 반대로 hurtKnockSpeed 로 밀리고(처음에 위로 hurtLiftSpeed 로 튄다),
     // 맞은 뒤 invulnTicks 틱 동안 다시 맞지 않는다
     int playerMaxHp = 10;
-    float hurtKnockSpeed = 1.0f;
-    float hurtLiftSpeed = 2.0f;
+    float hurtKnockSpeed = 60.0f;
+    float hurtLiftSpeed = 120.0f;
     int hurtTicks = 16;
     int invulnTicks = 60;
     // 체력이 다한 뒤 방 입구에서 다시 시작하기까지의 틱
     int respawnTicks = 90;
     // 슬라이드는 slideTicks 틱 동안 바라보는 쪽으로 slideSpeed 로 미끄러지고, 그동안 몸통 키가 slideHeight 다(발은 그대로).
     // 시간이 다 돼도 머리 위가 막혀 있으면 일어서지 못하고 같은 속도로 기어간다
-    float slideSpeed = 2.5f;
+    float slideSpeed = 150.0f;
     int slideTicks = 20;
     float slideHeight = 12.0f;
     // 어빌리티를 얻었을 때 화면 가운데 알림이 남는 틱

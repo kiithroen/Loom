@@ -17,7 +17,8 @@ constexpr float kEdge = 0.001f;
 // DropThrough 가 몸통을 내리는 거리. kEdge 보다 커야 다음 틱에 발이 원웨이 윗면 아래에 있다고 본다
 constexpr float kDropNudge = 1.0f;
 
-int TileOf(float px) { return static_cast<int>(std::floor(px / static_cast<float>(kTileSize))); }
+int TileOf(float px) { return framework::WorldToTile(px, kTileSize); }
+float TileOrigin(int tile) { return framework::TileOrigin(tile, kTileSize); }
 
 }  // namespace
 
@@ -38,7 +39,7 @@ World::World() {
 }
 
 bool World::LoadScripts(const std::filesystem::path& dir, std::string& error) {
-    if (!runtime_.LoadDirectory(dir, error, kTickRate)) {
+    if (!runtime_.LoadDirectory(dir, error, framework::kTickRate)) {
         return false;
     }
     ForgetInstances();
@@ -47,7 +48,7 @@ bool World::LoadScripts(const std::filesystem::path& dir, std::string& error) {
 }
 
 bool World::LoadSource(std::string_view source, std::string& error) {
-    if (!runtime_.LoadSource(source, error, kTickRate)) {
+    if (!runtime_.LoadSource(source, error, framework::kTickRate)) {
         return false;
     }
     ForgetInstances();
@@ -56,7 +57,7 @@ bool World::LoadSource(std::string_view source, std::string& error) {
 }
 
 bool World::LoadUnits(std::span<const loom::SourceUnit> units, std::string& error) {
-    if (!runtime_.LoadUnits(units, error, kTickRate)) {
+    if (!runtime_.LoadUnits(units, error, framework::kTickRate)) {
         return false;
     }
     ForgetInstances();
@@ -65,7 +66,7 @@ bool World::LoadUnits(std::span<const loom::SourceUnit> units, std::string& erro
 }
 
 bool World::ReloadScripts(const std::filesystem::path& dir, std::string& error) {
-    if (!runtime_.LoadDirectory(dir, error, kTickRate)) {
+    if (!runtime_.LoadDirectory(dir, error, framework::kTickRate)) {
         return false;
     }
     ForgetInstances();
@@ -134,8 +135,8 @@ void World::Reset() {
     // 시작 칸의 가운데 바닥에 발을 둔다
     const Room& start = rooms_[static_cast<size_t>(start_)];
     respawn_.room = start_;
-    respawn_.x = (static_cast<float>(start.playerTx) + 0.5f) * kTileSize - kTuning.playerWidth * 0.5f;
-    respawn_.feetY = static_cast<float>((start.playerTy + 1) * kTileSize);
+    respawn_.x = framework::TileCenter(start.playerTx, kTileSize);
+    respawn_.feetY = TileOrigin(start.playerTy + 1);
     respawn_.facing = 1;
     bossDefeated_.assign(rooms_.size(), 0);
     abilities_ = 0;
@@ -161,7 +162,7 @@ void World::Respawn() {
     body.w = kTuning.playerWidth;
     body.h = kTuning.playerHeight;
     body.x = respawn_.x;
-    body.y = respawn_.feetY - body.h;
+    body.y = respawn_.feetY - body.h * 0.5f;
     body.facing = respawn_.facing;
     // 낮은 천장 밑에서 다시 시작하면 서지 못하므로 기어가는 자세로 시작한다
     if (!CanStand(body)) {
@@ -267,10 +268,8 @@ void World::TryEnterDoor() {
         return;
     }
     const Body& b = player_.body;
-    const bool touching = side > 0 ? b.x + b.w >= static_cast<float>((room.width - 1) * kTileSize) - kEdge
-                                   : b.x <= static_cast<float>(kTileSize) + kEdge;
-    const bool inside = b.y >= static_cast<float>(door->ty0 * kTileSize) - kEdge &&
-                        b.y + b.h <= static_cast<float>((door->ty1 + 1) * kTileSize) + kEdge;
+    const bool touching = side > 0 ? Right(b) >= TileOrigin(room.width - 1) - kEdge : Left(b) <= TileOrigin(1) + kEdge;
+    const bool inside = Top(b) >= TileOrigin(door->ty0) - kEdge && Bottom(b) <= TileOrigin(door->ty1 + 1) + kEdge;
     if (!touching || !inside) {
         return;
     }
@@ -293,7 +292,7 @@ void World::StepTransition() {
         case TransitionPhase::Scrolling: {
             const float progress = std::min(1.0f, static_cast<float>(t.tick) / static_cast<float>(kTuning.scrollTicks));
             player_.body.x = t.startX + (t.endX - t.startX) * progress;
-            cameraX_ = t.startCamera + (t.endCamera - t.startCamera) * progress;
+            cameraX_ = framework::SnapToPixel(t.startCamera + (t.endCamera - t.startCamera) * progress);
             if (t.tick >= kTuning.scrollTicks) {
                 t.phase = TransitionPhase::Closing;
                 t.tick = 0;
@@ -303,7 +302,7 @@ void World::StepTransition() {
         case TransitionPhase::Closing:
             if (t.tick >= kTuning.doorTicks) {
                 transition_ = {};
-                respawn_ = {current_, player_.body.x, player_.body.y + player_.body.h, player_.body.facing};
+                respawn_ = {current_, player_.body.x, Bottom(player_.body), player_.body.facing};
                 UpdateCamera();
                 CullAndSpawnMobs();
             }
@@ -328,10 +327,12 @@ void World::BeginScroll() {
     t.prevOffsetX = t.side > 0 ? -from.PixelWidth() : to.PixelWidth();
     b.x += t.prevOffsetX;
     t.startX = b.x;
-    t.endX = t.side > 0 ? static_cast<float>(kTileSize) : to.PixelWidth() - static_cast<float>(kTileSize) - b.w;
-    t.startCamera = cameraX_ + t.prevOffsetX;
+    // 들어온 문 바로 안쪽: 몸통 왼쪽이 왼쪽 문 칸의 오른쪽 면에, 또는 몸통 오른쪽이 오른쪽 문 칸의 왼쪽 면에 닿는 자리
+    t.endX = t.side > 0 ? framework::CenterFromMinEdge(TileOrigin(1), b.w)
+                        : framework::CenterFromMinEdge(TileOrigin(to.width - 1) - b.w, b.w);
+    t.startCamera = static_cast<float>(cameraX_) + t.prevOffsetX;
     t.endCamera = t.side > 0 ? 0.0f : std::max(0.0f, to.PixelWidth() - static_cast<float>(kVirtualWidth));
-    cameraX_ = t.startCamera;
+    cameraX_ = framework::SnapToPixel(t.startCamera);
     b.vx = 0.0f;
     b.vy = 0.0f;
     b.facing = t.side;
@@ -426,7 +427,7 @@ void World::TeleportPlayer(float x, float y) {
 }
 
 void World::WarpTo(int roomIndex, float x, float y) {
-    respawn_ = {roomIndex, x, y + kTuning.playerHeight, 1};
+    respawn_ = {roomIndex, x, y + kTuning.playerHeight * 0.5f, 1};
     Respawn();
 }
 
@@ -440,12 +441,13 @@ void World::UnlockAbility(Ability ability) {
 }
 
 void World::SetPlayerHeight(Body& body, float height) {
-    body.y += body.h - height;
+    const float feet = Bottom(body);
     body.h = height;
+    body.y = feet - height * 0.5f;
 }
 
 bool World::CanStand(const Body& body) const {
-    return !Overlaps(body.x, body.y + body.h - kTuning.playerHeight, body.w, kTuning.playerHeight);
+    return !Overlaps(Left(body), Bottom(body) - kTuning.playerHeight, body.w, kTuning.playerHeight);
 }
 
 // 누른 좌우 쪽으로, 누르지 않았으면 바라보는 쪽으로 미끄러진다. 대시·벽점프 밀림은 버린다
@@ -484,11 +486,11 @@ const Mob* World::FindBoss() const {
 }
 
 // 사각형이 고체 타일과 겹치는지. 원웨이는 보지 않는다
-bool World::Overlaps(float x, float y, float w, float h) const {
-    const int tx0 = TileOf(x);
-    const int tx1 = TileOf(x + w - kEdge);
-    const int ty0 = TileOf(y);
-    const int ty1 = TileOf(y + h - kEdge);
+bool World::Overlaps(float left, float top, float w, float h) const {
+    const int tx0 = TileOf(left);
+    const int tx1 = TileOf(left + w - kEdge);
+    const int ty0 = TileOf(top);
+    const int ty1 = TileOf(top + h - kEdge);
     for (int ty = ty0; ty <= ty1; ++ty) {
         for (int tx = tx0; tx <= tx1; ++tx) {
             if (CurrentRoom().IsSolid(tx, ty)) {
@@ -500,11 +502,11 @@ bool World::Overlaps(float x, float y, float w, float h) const {
 }
 
 // 사각형이 디딜 수 있는 타일(고체·원웨이)과 겹치는지. 발밑 탐침에 쓴다
-bool World::OverlapsFloor(float x, float y, float w, float h) const {
-    const int tx0 = TileOf(x);
-    const int tx1 = TileOf(x + w - kEdge);
-    const int ty0 = TileOf(y);
-    const int ty1 = TileOf(y + h - kEdge);
+bool World::OverlapsFloor(float left, float top, float w, float h) const {
+    const int tx0 = TileOf(left);
+    const int tx1 = TileOf(left + w - kEdge);
+    const int ty0 = TileOf(top);
+    const int ty1 = TileOf(top + h - kEdge);
     for (int ty = ty0; ty <= ty1; ++ty) {
         for (int tx = tx0; tx <= tx1; ++tx) {
             if (CurrentRoom().IsSolid(tx, ty) || CurrentRoom().IsOneWay(tx, ty)) {
@@ -518,13 +520,13 @@ bool World::OverlapsFloor(float x, float y, float w, float h) const {
 // 내려가는 몸통의 발이 이번 틱에 원웨이 타일 윗면을 위에서 아래로 지나는지. 새 발 위치가 든 줄의 윗면만 보면 된다(한 틱 이동은 한 칸보다 짧다).
 // 지난 틱에 발이 이미 윗면 아래에 있었으면(아래에서 뛰어 지나는 중, DropThrough 뒤) 걸리지 않는다
 bool World::CrossesOneWay(const Body& body, float ny) const {
-    const int row = TileOf(ny + body.h - kEdge);
-    const float top = static_cast<float>(row * kTileSize);
-    if (body.y + body.h > top + kEdge) {
+    const int row = TileOf(framework::MaxEdge(ny, body.h) - kEdge);
+    const float top = TileOrigin(row);
+    if (Bottom(body) > top + kEdge) {
         return false;
     }
-    const int tx0 = TileOf(body.x);
-    const int tx1 = TileOf(body.x + body.w - kEdge);
+    const int tx0 = TileOf(Left(body));
+    const int tx1 = TileOf(Right(body) - kEdge);
     for (int tx = tx0; tx <= tx1; ++tx) {
         if (CurrentRoom().IsOneWay(tx, row)) {
             return true;
@@ -535,28 +537,32 @@ bool World::CrossesOneWay(const Body& body, float ny) const {
 
 // x 축을 먼저 옮겨 고체 타일 면에 붙이고, 그다음 중력을 더한 y 축을 옮긴다. 축을 나눠야 바닥을 달리다 모서리에 걸리지 않는다.
 // 원웨이는 내려갈 때만 y 축을 막는다. 고체와 원웨이 모두 새 발 위치가 든 줄의 윗면에 붙인다.
-// 한 틱 이동이 타일 한 칸보다 짧다고 가정한다(속도 튜닝이 지킨다). grounded 는 이번 틱에 바닥에 막혔는지다
+// 한 틱 이동이 타일 한 칸보다 짧다고 가정한다(속도 튜닝이 지킨다). grounded 는 이번 틱에 바닥에 막혔는지다.
+// 튜닝 속도는 틱당 값이 정확히 나오는 수라서(PerTick) 서 있는 몸통의 모서리는 타일 경계에 딱 붙는다
 void World::MoveBody(Body& body, float maxFallSpeed) const {
     if (body.vx != 0.0f) {
-        const float nx = body.x + body.vx;
-        if (Overlaps(nx, body.y, body.w, body.h)) {
-            body.x = body.vx > 0.0f ? static_cast<float>(TileOf(nx + body.w - kEdge) * kTileSize) - body.w
-                                    : static_cast<float>((TileOf(nx) + 1) * kTileSize);
+        const float nx = body.x + framework::PerTick(body.vx);
+        const float left = framework::MinEdge(nx, body.w);
+        if (Overlaps(left, Top(body), body.w, body.h)) {
+            // 부딪힌 타일 면에 몸통 옆면을 붙인다
+            const float minEdge = body.vx > 0.0f ? TileOrigin(TileOf(framework::MaxEdge(nx, body.w) - kEdge)) - body.w
+                                                 : TileOrigin(TileOf(left) + 1);
+            body.x = framework::CenterFromMinEdge(minEdge, body.w);
             body.vx = 0.0f;
         } else {
             body.x = nx;
         }
     }
-    body.vy = std::min(body.vy + kTuning.gravity, maxFallSpeed);
-    const float ny = body.y + body.vy;
+    body.vy = std::min(body.vy + framework::PerTick(kTuning.gravity), maxFallSpeed);
+    const float ny = body.y + framework::PerTick(body.vy);
+    const float top = framework::MinEdge(ny, body.h);
     body.grounded = false;
-    if (Overlaps(body.x, ny, body.w, body.h) || (body.vy > 0.0f && CrossesOneWay(body, ny))) {
-        if (body.vy > 0.0f) {
-            body.y = static_cast<float>(TileOf(ny + body.h - kEdge) * kTileSize) - body.h;
-            body.grounded = true;
-        } else {
-            body.y = static_cast<float>((TileOf(ny) + 1) * kTileSize);
-        }
+    if (Overlaps(Left(body), top, body.w, body.h) || (body.vy > 0.0f && CrossesOneWay(body, ny))) {
+        // 내려가면 발을 막은 줄의 윗면에, 올라가면 머리를 막은 칸의 아랫면에 붙인다
+        const float minEdge = body.vy > 0.0f ? TileOrigin(TileOf(framework::MaxEdge(ny, body.h) - kEdge)) - body.h
+                                             : TileOrigin(TileOf(top) + 1);
+        body.y = framework::CenterFromMinEdge(minEdge, body.h);
+        body.grounded = body.vy > 0.0f;
         body.vy = 0.0f;
     } else {
         body.y = ny;
@@ -565,14 +571,14 @@ void World::MoveBody(Body& body, float maxFallSpeed) const {
 
 // side 쪽(-1 왼쪽, 1 오른쪽) 1픽셀 기둥이 고체와 겹치면 벽이다. 원웨이는 벽이 아니다
 bool World::WallAt(const Body& body, int side) const {
-    const float probeX = side > 0 ? body.x + body.w : body.x - 1.0f;
-    return Overlaps(probeX, body.y, 1.0f, body.h);
+    const float probeX = side > 0 ? Right(body) : Left(body) - 1.0f;
+    return Overlaps(probeX, Top(body), 1.0f, body.h);
 }
 
 // 바라보는 쪽 앞 1픽셀, 발밑 1픽셀에 디딜 타일(고체·원웨이)이 없으면 낭떠러지다
 bool World::LedgeAhead(const Body& body) const {
-    const float probeX = body.facing > 0 ? body.x + body.w : body.x - 1.0f;
-    return !OverlapsFloor(probeX, body.y + body.h, 1.0f, 1.0f);
+    const float probeX = body.facing > 0 ? Right(body) : Left(body) - 1.0f;
+    return !OverlapsFloor(probeX, Bottom(body), 1.0f, 1.0f);
 }
 
 // 좌우 입력 쪽에 벽이 붙어 있으면 그쪽(-1, 1), 아니면 0
@@ -605,9 +611,9 @@ bool World::DropThrough(Body& body) const {
     if (!body.grounded) {
         return false;
     }
-    const int row = TileOf(body.y + body.h + kEdge);
-    const int tx0 = TileOf(body.x);
-    const int tx1 = TileOf(body.x + body.w - kEdge);
+    const int row = TileOf(Bottom(body) + kEdge);
+    const int tx0 = TileOf(Left(body));
+    const int tx1 = TileOf(Right(body) - kEdge);
     for (int tx = tx0; tx <= tx1; ++tx) {
         if (CurrentRoom().IsSolid(tx, row)) {
             return false;
@@ -618,26 +624,26 @@ bool World::DropThrough(Body& body) const {
     return true;
 }
 
-// 플레이어 몸통 가운데를 화면 가운데에 두되 방 밖을 비추지 않게 자른다
+// 플레이어 몸통 가운데를 화면 가운데에 두되 방 밖을 비추지 않게 자르고 정수 픽셀로 반올림한다
 void World::UpdateCamera() {
     const float viewW = static_cast<float>(kVirtualWidth);
     const float maxX = std::max(0.0f, CurrentRoom().PixelWidth() - viewW);
-    cameraX_ = std::clamp(player_.body.x + player_.body.w * 0.5f - viewW * 0.5f, 0.0f, maxX);
+    cameraX_ = framework::SnapToPixel(std::clamp(player_.body.x - viewW * 0.5f, 0.0f, maxX));
 }
 
 // 카메라 좌우로 cullMargin 만큼 넓힌 범위를 벗어난 잡몹을 지우고, 범위 밖에서 안으로 들어온 빈 스폰 지점에서 잡몹을 띄운다.
 // 그래서 띄운 지점이 범위 안에 머무는 동안에는 잡몹이 사라져도 다시 나오지 않는다. 지운 칸은 순회를 마친 뒤 Compact 로 걷어 내고,
 // Compact 가 인덱스를 바꾸므로 스폰 지점은 인스턴스 번호로 잡몹을 가리킨다
 void World::CullAndSpawnMobs() {
-    const float left = cameraX_ - kTuning.cullMargin;
-    const float right = cameraX_ + static_cast<float>(kVirtualWidth) + kTuning.cullMargin;
+    const float left = static_cast<float>(cameraX_) - kTuning.cullMargin;
+    const float right = static_cast<float>(cameraX_ + kVirtualWidth) + kTuning.cullMargin;
     bool culled = false;
     for (size_t i = 0; i < mobs_.Size(); ++i) {
         if (!mobs_.IsLive(i)) {
             continue;
         }
         const Body& body = mobs_[i].body;
-        if (!mobs_[i].boss && (body.x + body.w < left || body.x > right)) {
+        if (!mobs_[i].boss && (Right(body) < left || Left(body) > right)) {
             const int spawnPoint = mobs_[i].spawnPoint;
             if (spawnPoint >= 0) {
                 spawnStates_[static_cast<size_t>(spawnPoint)].instance = -1;
@@ -650,7 +656,7 @@ void World::CullAndSpawnMobs() {
         mobs_.Compact();
     }
     for (size_t s = 0; s < CurrentRoom().spawns.size(); ++s) {
-        const float sx = (static_cast<float>(CurrentRoom().spawns[s].tx) + 0.5f) * kTileSize;
+        const float sx = framework::TileCenter(CurrentRoom().spawns[s].tx, kTileSize);
         const bool inView = sx >= left && sx <= right;
         SpawnState& state = spawnStates_[s];
         const bool defeated = CurrentRoom().spawns[s].boss && BossDefeated(current_);
@@ -672,11 +678,11 @@ void World::SpawnMob(size_t spawnIndex) {
     mob.boss = point.boss;
     mob.body.w = kTuning.mobWidth;
     mob.body.h = kTuning.mobHeight;
-    mob.body.x = (static_cast<float>(point.tx) + 0.5f) * kTileSize - mob.body.w * 0.5f;
-    mob.body.y = static_cast<float>((point.ty + 1) * kTileSize) - mob.body.h;
+    // 스폰 칸 가운데 바닥에 발을 둔다
+    mob.body.x = framework::TileCenter(point.tx, kTileSize);
+    mob.body.y = TileOrigin(point.ty + 1) - mob.body.h * 0.5f;
     // 나타날 때 플레이어 쪽을 본다
-    const float playerCenter = player_.body.x + player_.body.w * 0.5f;
-    mob.body.facing = playerCenter < mob.body.x + mob.body.w * 0.5f ? -1 : 1;
+    mob.body.facing = player_.body.x < mob.body.x ? -1 : 1;
     const int index = mobs_.Spawn(*sched, point.script, {}, std::move(mob));
     if (index >= 0) {
         spawnStates_[spawnIndex].instance = mobs_[static_cast<size_t>(index)].instance;
@@ -691,8 +697,8 @@ int World::SpawnStressMobs(int count) {
     // 화면 안에 몸통 전체가 드는 칸 중에서, 몸통 높이만큼 비어 있고 바로 아래가 고체·원웨이인 칸을 모은다. 양 끝 열(벽·문)은 뺀다
     const Room& room = CurrentRoom();
     const int rows = static_cast<int>(std::ceil(kTuning.mobHeight / static_cast<float>(kTileSize)));
-    const int firstTx = std::max(1, static_cast<int>(std::ceil(cameraX_ / static_cast<float>(kTileSize))));
-    const int lastTx = std::min(room.width - 2, TileOf(cameraX_ + static_cast<float>(kVirtualWidth)) - 1);
+    const int firstTx = std::max(1, static_cast<int>(std::ceil(static_cast<float>(cameraX_) / static_cast<float>(kTileSize))));
+    const int lastTx = std::min(room.width - 2, TileOf(static_cast<float>(cameraX_ + kVirtualWidth)) - 1);
     std::vector<std::pair<int, int>> cells;
     for (int ty = rows - 1; ty + 1 < room.height; ++ty) {
         for (int tx = firstTx; tx <= lastTx; ++tx) {
@@ -719,8 +725,8 @@ int World::SpawnStressMobs(int count) {
         mob.stress = true;
         mob.body.w = kTuning.mobWidth;
         mob.body.h = kTuning.mobHeight;
-        mob.body.x = static_cast<float>(tx * kTileSize) + slack * frac;
-        mob.body.y = static_cast<float>((ty + 1) * kTileSize) - mob.body.h;
+        mob.body.x = framework::CenterFromMinEdge(TileOrigin(tx) + slack * frac, mob.body.w);
+        mob.body.y = TileOrigin(ty + 1) - mob.body.h * 0.5f;
         mob.body.facing = i % 2 == 0 ? 1 : -1;
         if (mobs_.Spawn(*sched, "Walker", {}, std::move(mob)) < 0) {
             break;
@@ -743,8 +749,8 @@ bool World::Fire(const Player& player, bool charged) {
     Shot shot;
     shot.w = charged ? kTuning.chargedShotWidth : kTuning.shotWidth;
     shot.h = charged ? kTuning.chargedShotHeight : kTuning.shotHeight;
-    shot.x = b.facing > 0 ? b.x + b.w : b.x - shot.w;
-    shot.y = b.y + (b.h - shot.h) * 0.5f;
+    shot.x = b.facing > 0 ? Right(b) + shot.w * 0.5f : Left(b) - shot.w * 0.5f;
+    shot.y = b.y;
     shot.vx = static_cast<float>(b.facing) * kTuning.shotSpeed;
     shot.damage = charged ? kTuning.chargedShotDamage : kTuning.shotDamage;
     shot.charged = charged;
@@ -753,11 +759,12 @@ bool World::Fire(const Player& player, bool charged) {
 }
 
 // 사각형이 카메라 화면(가로)이나 방 높이(세로)를 벗어났는지
-bool World::OutOfView(float x, float y, float w, float h) const {
-    const float left = cameraX_;
-    const float right = cameraX_ + static_cast<float>(kVirtualWidth);
-    const float bottom = static_cast<float>(kRoomHeight * kTileSize);
-    return x + w < left || x > right || y + h < 0.0f || y > bottom;
+template <typename Box>
+bool World::OutOfView(const Box& box) const {
+    const float left = static_cast<float>(cameraX_);
+    const float right = static_cast<float>(cameraX_ + kVirtualWidth);
+    const float bottom = TileOrigin(kRoomHeight);
+    return Right(box) < left || Left(box) > right || Bottom(box) < 0.0f || Top(box) > bottom;
 }
 
 // 샷을 옮기고, 화면 밖으로 나가거나 고체 타일에 닿은 샷을 지운다(원웨이는 지나간다). 남은 샷은 잡몹 표 순서로
@@ -768,15 +775,14 @@ void World::MoveShots() {
     size_t write = 0;
     for (size_t i = 0; i < shots_.size(); ++i) {
         Shot shot = shots_[i];
-        shot.x += shot.vx;
-        shot.y += shot.vy;
-        bool gone = OutOfView(shot.x, shot.y, shot.w, shot.h) || Overlaps(shot.x, shot.y, shot.w, shot.h);
+        shot.x += framework::PerTick(shot.vx);
+        shot.y += framework::PerTick(shot.vy);
+        bool gone = OutOfView(shot) || Overlaps(Left(shot), Top(shot), shot.w, shot.h);
         for (size_t m = 0; !gone && !shot.deflected && m < mobs_.Size(); ++m) {
             if (!mobs_.IsLive(m)) {
                 continue;
             }
-            const Body& mb = mobs_[m].body;
-            if (shot.x < mb.x + mb.w && shot.x + shot.w > mb.x && shot.y < mb.y + mb.h && shot.y + shot.h > mb.y) {
+            if (BoxesOverlap(shot, mobs_[m].body)) {
                 if (mobs_[m].guarded) {
                     shot.vx = -shot.vx;
                     shot.vy = -std::fabs(shot.vx);
@@ -801,9 +807,9 @@ void World::MoveShots() {
 // 적 탄을 곧게 옮기고, 화면 밖으로 나가거나 고체 타일에 닿으면 지운다(원웨이는 지나간다). 플레이어를 맞히는 것은 CheckPlayerHits 가 한다
 void World::MoveEnemyShots() {
     std::erase_if(enemyShots_, [this](EnemyShot& shot) {
-        shot.x += shot.vx;
-        shot.y += shot.vy;
-        return OutOfView(shot.x, shot.y, shot.w, shot.h) || Overlaps(shot.x, shot.y, shot.w, shot.h);
+        shot.x += framework::PerTick(shot.vx);
+        shot.y += framework::PerTick(shot.vy);
+        return OutOfView(shot) || Overlaps(Left(shot), Top(shot), shot.w, shot.h);
     });
 }
 
@@ -818,10 +824,10 @@ bool World::HitMob(size_t index, int damage) {
         return false;
     }
     const Body& mb = mob.body;
-    explosions_.push_back({mb.x + mb.w * 0.5f, mb.y + mb.h * 0.5f, kTuning.explosionTicks});
+    explosions_.push_back({mb.x, mb.y, kTuning.explosionTicks});
     if (mob.boss) {
         for (int corner = 0; corner < 4; ++corner) {
-            explosions_.push_back({mb.x + (corner % 2 == 0 ? 0.0f : mb.w), mb.y + (corner < 2 ? 0.0f : mb.h), kTuning.explosionTicks});
+            explosions_.push_back({corner % 2 == 0 ? Left(mb) : Right(mb), corner < 2 ? Top(mb) : Bottom(mb), kTuning.explosionTicks});
         }
         bossDefeated_[static_cast<size_t>(current_)] = 1;
         enemyShots_.clear();
@@ -849,17 +855,16 @@ void World::CheckPlayerHits() {
     }
     const Body& b = p.body;
     for (const Mob& mob : mobs_) {
-        const Body& mb = mob.body;
-        if (mob.contactDamage > 0 && b.x < mb.x + mb.w && b.x + b.w > mb.x && b.y < mb.y + mb.h && b.y + b.h > mb.y) {
-            HurtPlayer(mob.contactDamage, mb.x + mb.w * 0.5f);
+        if (mob.contactDamage > 0 && BoxesOverlap(b, mob.body)) {
+            HurtPlayer(mob.contactDamage, mob.body.x);
             return;
         }
     }
     for (size_t i = 0; i < enemyShots_.size(); ++i) {
         const EnemyShot shot = enemyShots_[i];
-        if (b.x < shot.x + shot.w && b.x + b.w > shot.x && b.y < shot.y + shot.h && b.y + b.h > shot.y) {
+        if (BoxesOverlap(b, shot)) {
             enemyShots_.erase(enemyShots_.begin() + static_cast<std::ptrdiff_t>(i));
-            HurtPlayer(shot.damage, shot.x + shot.w * 0.5f);
+            HurtPlayer(shot.damage, shot.x);
             return;
         }
     }
@@ -876,7 +881,7 @@ void World::HurtPlayer(int damage, float sourceCenterX) {
         return;
     }
     Body& b = p.body;
-    b.facing = sourceCenterX < b.x + b.w * 0.5f ? -1 : 1;
+    b.facing = sourceCenterX < b.x ? -1 : 1;
     b.vy = -kTuning.hurtLiftSpeed;
     b.grounded = false;
     p.hurtTicks = kTuning.hurtTicks;
@@ -893,7 +898,7 @@ void World::HurtPlayer(int damage, float sourceCenterX) {
 void World::KillPlayer() {
     Player& p = player_;
     const Body& b = p.body;
-    explosions_.push_back({b.x + b.w * 0.5f, b.y + b.h * 0.5f, kTuning.explosionTicks});
+    explosions_.push_back({b.x, b.y, kTuning.explosionTicks});
     if (loom::Scheduler* sched = runtime_.Scheduler(); sched && p.instance >= 0) {
         sched->Despawn(p.instance);
     }
