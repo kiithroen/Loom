@@ -5,6 +5,7 @@
 #include <memory>
 
 #include "Framework/FixedLoop.h"
+#include "Framework/GraphicsBaseline.h"
 #include "Framework/Profiler.h"
 #include "Framework/Storage.h"
 #include "Loom/Assert.h"
@@ -98,6 +99,26 @@ EM_JS(int, loom_canvas_sync, (), {
 });
 
 EM_JS(float, loom_device_pixel_ratio, (), { return window.devicePixelRatio || 1; });
+
+// 그래픽 기준에 못 미친 까닭을 캔버스 위에 HTML 로 띄운다. WebGL 컨텍스트를 못 만들어도 보인다
+EM_JS_DEPS(loom_graphics_notice, "$UTF8ToString");
+EM_JS(void, loom_show_graphics_notice, (const char* reason, const char* requirement), {
+    var box = document.createElement('div');
+    box.id = 'graphics-notice';
+    box.style.cssText = 'position:fixed;inset:0;display:flex;flex-direction:column;align-items:center;' +
+        'justify-content:center;gap:8px;padding:16px;background:#0c0c10;color:#d8d8e0;' +
+        'font:16px/1.5 monospace;text-align:center;';
+    var lines = ['Unsupported graphics', UTF8ToString(reason), 'Requires ' + UTF8ToString(requirement),
+                 'Try a recent version of Chrome, Edge, Firefox or Safari.'];
+    lines.forEach(function (text) {
+        var line = document.createElement('div');
+        line.textContent = text;
+        box.appendChild(line);
+    });
+    document.body.appendChild(box);
+    var hint = document.getElementById('rotate-hint');
+    if (hint) hint.style.display = 'none';
+});
 #endif
 #ifdef __ANDROID__
 #include "Framework/AndroidGlue.h"
@@ -288,6 +309,57 @@ void DrawProfilerOverlay(int tickRate) {
 
 void LoomAssertToRaylib(const char* expr, const char* message, const char* file, int line) {
     TraceLog(LOG_FATAL, "Loom assert failed (%s:%d): %s — %s", file, line, expr, message);
+}
+
+// 그래픽 기준 검사 결과를 로그에 남긴다(데스크톱 stdout, 안드로이드 logcat, 웹 콘솔)
+void LogGraphicsProbe(const GraphicsProbe& probe, const std::string& failure) {
+    const char* ext = probe.api == GraphicsApi::DesktopGl ? "-" : (probe.colorBufferFloat ? "yes" : "no");
+    // WebGL 2 는 OpenGL ES 버전으로 알린다
+    const char* api = probe.api == GraphicsApi::WebGl ? "WebGL 2, OpenGL ES" : GraphicsApiName(probe.api);
+    TraceLog(failure.empty() ? LOG_INFO : LOG_ERROR, "GRAPHICS: %s %d.%d, EXT_color_buffer_float %s, RGBA16F target %s%s%s",
+             api, probe.major, probe.minor, ext, probe.halfFloatTarget ? "yes" : "no", failure.empty() ? "" : ": ",
+             failure.c_str());
+}
+
+// 그래픽 기준에 못 미치면 게임을 띄우지 않고 까닭을 화면 가운데에 띄운다. 웹은 HTML 로 띄우고 바로 돌아온다.
+// 데스크톱·안드로이드는 창을 닫거나 ESC·뒤로 가기를 누를 때까지 그린다. 글자는 raylib 기본 글꼴(ASCII)이다
+void RunGraphicsNotice(const AppConfig& config, GraphicsApi api, const std::string& reason) {
+    const std::string requirement = GraphicsRequirement(api);
+#ifdef __EMSCRIPTEN__
+    (void)config;
+    loom_show_graphics_notice(reason.c_str(), requirement.c_str());
+#else
+    const std::string lines[] = {"Unsupported graphics", reason, "Requires " + requirement};
+    const Color color = {216, 216, 224, 255};
+    while (!WindowShouldClose()) {
+        if (IsKeyPressed(KEY_ESCAPE) || IsKeyPressed(KEY_BACK)) {
+            break;
+        }
+        const int screenW = GetScreenWidth();
+        const int screenH = GetScreenHeight();
+        // 가장 긴 줄이 화면 폭의 90% 안에 들 때까지 글자를 줄인다
+        int size = std::max(20, std::min(screenW, screenH) / 20);
+        auto widest = [&]() {
+            int w = 0;
+            for (const std::string& line : lines) {
+                w = std::max(w, MeasureText(line.c_str(), size));
+            }
+            return w;
+        };
+        while (size > 10 && widest() > screenW * 9 / 10) {
+            --size;
+        }
+        const int gap = size / 2;
+        int y = (screenH - (3 * size + 2 * gap)) / 2;
+        BeginDrawing();
+        ClearBackground(config.letterboxColor);
+        for (const std::string& line : lines) {
+            DrawText(line.c_str(), (screenW - MeasureText(line.c_str(), size)) / 2, y, size, color);
+            y += size + gap;
+        }
+        EndDrawing();
+    }
+#endif
 }
 
 // TouchOverlay::Auto 를 이 플랫폼의 기본값으로 바꾼 설정
@@ -728,6 +800,27 @@ int RunApp(const AppConfig& config, AppHooks hooks) {
     InitWindow(config.virtualWidth * config.initialScale, config.virtualHeight * config.initialScale,
                config.title.c_str());
 #endif
+    // 그래픽 기준(Framework/GraphicsBaseline.h)에 못 미치면 게임을 띄우지 않는다. 컨텍스트를 못 만들면 창이 열리지 않는다
+    // (데스크톱 GL 3.3, 웹 WebGL 2). 그때는 GL 로 그릴 수 없어 로그만 남기고, 웹은 HTML 로 안내한다
+    if (!IsWindowReady()) {
+        TraceLog(LOG_ERROR, "GRAPHICS: failed to create a graphics context (requires %s)",
+                 GraphicsRequirement(kPlatformGraphicsApi).c_str());
+#ifdef __EMSCRIPTEN__
+        RunGraphicsNotice(config, kPlatformGraphicsApi, "WebGL 2 is not available");
+#endif
+        return 1;
+    }
+    {
+        const GraphicsProbe probe = ProbeGraphics();
+        const std::string failure = GraphicsBaselineFailure(probe);
+        LogGraphicsProbe(probe, failure);
+        if (!failure.empty()) {
+            SetTargetFPS(30);
+            RunGraphicsNotice(config, probe.api, failure);
+            CloseWindow();
+            return 1;
+        }
+    }
     SetExitKey(KEY_NULL);  // ESC 는 Pause 다. raylib 기본값이면 ESC 가 창을 닫는다
     InitAudioDevice();
 #ifndef __EMSCRIPTEN__

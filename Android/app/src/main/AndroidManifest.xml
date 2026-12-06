@@ -1,5 +1,9 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <!-- 그래픽 기준(Framework/GraphicsBaseline.h). 스토어가 GLES 3.1 미만 기기에는 보이지 않게 한다 -->
+    <uses-feature
+        android:glEsVersion="0x00030001"
+        android:required="true" />
     <application
         android:allowBackup="false"
         android:hasCode="false"

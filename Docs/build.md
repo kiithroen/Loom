@@ -5,6 +5,7 @@
 - PC: Visual Studio 2026(C++ 데스크톱 워크로드). CMake 가 PATH 에 없으면 Visual Studio 에 든 것을 쓴다
 - 웹: Emscripten SDK(`EMSDK` 환경변수, 없으면 `C:\emsdk`·`D:\emsdk` 순서로 찾는다). SDK 위치를 바꾸면 `build-web/` 을 지우고 다시 구성한다
 - 안드로이드: Android SDK(API 35), NDK(`27.2.12479018`), CMake `3.22.1`, JDK 17+
+- 실행: 데스크톱 OpenGL 3.3, 안드로이드 OpenGL ES 3.1 과 `EXT_color_buffer_float`, 웹 WebGL 2 와 `EXT_color_buffer_float`([`architecture.md`](architecture.md) 그래픽 기준). 못 미치면 게임 대신 안내 화면이 뜨고 로그에 `GRAPHICS:` 줄이 남는다
 
 ## 명령
 
@@ -67,6 +68,8 @@
 ## 외부 의존성
 
 CMake `FetchContent` 로 받는다. raylib 는 릴리스 태그로, 디버그 UI 용 imgui·rlImGui 는 커밋 SHA 로 고정한다. 올릴 때는 `CMakeLists.txt` 의 `GIT_TAG` 를 바꾸고 디버그 UI 를 켠 빌드로 확인한다.
+
+raylib 은 받은 뒤 `Tools/patch_raylib.cmake` 로 고친다(`PATCH_COMMAND`, 고치는 곳은 [`architecture.md`](architecture.md) 그래픽 기준). 고칠 곳을 못 찾으면 구성이 멈추므로 raylib 을 올리면 새 원문에 맞춘다. 스크립트를 바꾸면 다음 빌드가 다시 구성하면서 이미 받은 소스에도 패치를 다시 건다. 패치는 더하기만 하므로 패치를 빼거나 바꿨으면 `build/_deps/raylib-*`·`build-web/_deps/raylib-*`·`Android/app/.cxx` 를 지우고 다시 구성한다.
 
 출시 묶음에 넣는 서드파티 라이선스 고지는 `Licenses/THIRD_PARTY_LICENSES.txt` 다. 출시 빌드에 들어가는 외부 코드(raylib 과 raylib 에 든 라이브러리, 웹은 Emscripten 런타임, 안드로이드는 NDK 의 native app glue) 중 고지가 필요한 것은 원문을 싣고, 필요 없는 것은 이름만 적는다. 디버그 UI(imgui·rlImGui)는 출시 구성에 들어가지 않으므로 싣지 않는다. 웹 묶음(`package-web.bat`)과 안드로이드 APK·AAB(`assets/`, `build.gradle.kts` 가 `Licenses/` 를 에셋 폴더로 더한다)에는 저절로 들어가고, PC 는 실행 파일 옆에 둔다. raylib·Emscripten·NDK 를 올리거나 외부 코드를 더하면 이 파일의 목록과 원문을 새 버전 기준으로 다시 맞춘다.
 

@@ -3,6 +3,7 @@
 // framework::ChoicePrompt 의 커서 규칙과 MakeWaitChoose 대기의 답·밀려남·끊김 처리,
 // framework::Profiler 의 구역 트리·호출 수·자기 시간·기다리는 구역·카운터·켜고 끄기 규칙(시간 값 자체는 보지 않는다)과
 // framework::AppendSilhouette 의 실루엣 사본 규칙, framework::FitToWidth 의 글줄 줄이기 규칙, framework::HotReload 의 다시 읽기 판단,
+// framework::GraphicsBaselineFailure 의 그래픽 기준 판정,
 // 월드 좌표 규약 도우미(Framework/WorldSpace.h)의 반올림·칸 번호·틱 변환을 확인한다
 
 #include <algorithm>
@@ -17,6 +18,7 @@
 #include <vector>
 
 #include "Framework/ChoicePrompt.h"
+#include "Framework/GraphicsBaseline.h"
 #include "Framework/HotReload.h"
 #include "Framework/ObjectTable.h"
 #include "Framework/ScriptSlot.h"
@@ -772,6 +774,68 @@ bool RunFitToWidthTest(std::string& reason) {
     return true;
 }
 
+// framework::GraphicsBaselineFailure: 플랫폼마다 최소 버전 경계, 확장(데스크톱은 보지 않는다), RGBA16F 렌더 타깃을 보고
+// 처음 못 미친 것 하나를 알린다. 최소 버전은 MinimumGraphicsMinor 에서 읽는다
+bool RunGraphicsBaselineTest(std::string& reason) {
+    using framework::GraphicsApi;
+    using framework::GraphicsProbe;
+    const GraphicsApi apis[] = {GraphicsApi::DesktopGl, GraphicsApi::GlEs, GraphicsApi::WebGl};
+    for (const GraphicsApi api : apis) {
+        const std::string label = std::string(framework::GraphicsApiName(api)) + ": ";
+        const bool needsExt = api != GraphicsApi::DesktopGl;
+        const GraphicsProbe ok{api, 3, framework::MinimumGraphicsMinor(api), true, true};
+        auto failure = [](GraphicsProbe probe, auto&& change) {
+            change(probe);
+            return framework::GraphicsBaselineFailure(probe);
+        };
+        if (const std::string f = framework::GraphicsBaselineFailure(ok); !f.empty()) {
+            reason = label + "최소 버전에서 \"" + f + "\" 로 걸렸다";
+            return false;
+        }
+        if (!failure(ok, [](GraphicsProbe& p) { p.major = 4; p.minor = 0; }).empty()) {
+            reason = label + "4.0 이 걸렸다";
+            return false;
+        }
+        // 최소 버전 바로 아래. 확장·타깃도 없게 해서 버전이 먼저 알려지는지 본다
+        const std::string below = failure(ok, [](GraphicsProbe& p) {
+            if (p.minor > 0) {
+                --p.minor;
+            } else {
+                p.major = 2;
+                p.minor = 9;
+            }
+            p.colorBufferFloat = false;
+            p.halfFloatTarget = false;
+        });
+        if (below.empty() || below.find("EXT_") != std::string::npos || below.find("RGBA16F") != std::string::npos) {
+            reason = label + "최소 버전 아래를 버전 까닭으로 알리지 않았다: \"" + below + "\"";
+            return false;
+        }
+        const std::string noExt = failure(ok, [](GraphicsProbe& p) {
+            p.colorBufferFloat = false;
+            p.halfFloatTarget = false;
+        });
+        if (needsExt ? noExt.find("EXT_color_buffer_float") == std::string::npos : noExt.find("RGBA16F") == std::string::npos) {
+            reason = label + "확장이 없을 때 까닭이 \"" + noExt + "\" 다";
+            return false;
+        }
+        if (!needsExt && !failure(ok, [](GraphicsProbe& p) { p.colorBufferFloat = false; }).empty()) {
+            reason = label + "데스크톱이 확장 목록으로 걸렸다";
+            return false;
+        }
+        if (failure(ok, [](GraphicsProbe& p) { p.halfFloatTarget = false; }).find("RGBA16F") == std::string::npos) {
+            reason = label + "RGBA16F 렌더 타깃이 없는데 걸리지 않았다";
+            return false;
+        }
+        const bool requirementNamesExt = framework::GraphicsRequirement(api).find("EXT_color_buffer_float") != std::string::npos;
+        if (requirementNamesExt != needsExt) {
+            reason = label + "기준 설명이 확장 요구와 맞지 않는다: " + framework::GraphicsRequirement(api);
+            return false;
+        }
+    }
+    return true;
+}
+
 // framework::HotReload: 바뀐 것이 없으면 false, F5 는 바로 true, 파일이 바뀌면 다음 살피는 틱에 한 번만 true
 bool RunHotReloadTest(std::string& reason) {
     const fs::path dir = fs::temp_directory_path() / "loom_hot_reload_test";
@@ -961,5 +1025,6 @@ void RunFrameworkTests(int& passed, int& failed) {
     RunTest("Framework/append_silhouette", RunAppendSilhouetteTest, passed, failed);
     RunTest("Framework/fit_to_width", RunFitToWidthTest, passed, failed);
     RunTest("Framework/hot_reload", RunHotReloadTest, passed, failed);
+    RunTest("Framework/graphics_baseline", RunGraphicsBaselineTest, passed, failed);
     RunTest("Framework/world_space", RunWorldSpaceTest, passed, failed);
 }

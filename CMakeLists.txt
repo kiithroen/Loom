@@ -135,20 +135,34 @@ if(LOOM_BUILD_GAME)
     include(FetchContent)
     set(BUILD_EXAMPLES OFF CACHE BOOL "" FORCE)
     set(BUILD_GAMES OFF CACHE BOOL "" FORCE)
+    # 그래픽 기준(Framework/GraphicsBaseline.h): 데스크톱은 raylib 기본값 GL 3.3, 웹·안드로이드는 GLES 3(웹은 WebGL 2)이다
     if(EMSCRIPTEN)
         set(PLATFORM "Web" CACHE STRING "" FORCE)
         set(LOOM_ENABLE_DEBUG_UI OFF CACHE BOOL "" FORCE)
+        # raylib 이 -sMIN_WEBGL_VERSION=2 -sMAX_WEBGL_VERSION=2 를 건다. GRAPHICS 는 raylib 웹 기본값(ES2)을 미리 바꿔
+        # OPENGL_VERSION 과 어긋난다는 경고를 막는다
+        set(OPENGL_VERSION "ES 3.0" CACHE STRING "" FORCE)
+        set(GRAPHICS "GRAPHICS_API_OPENGL_ES3")
     elseif(ANDROID)
         set(PLATFORM "Android" CACHE STRING "" FORCE)
         set(LOOM_ENABLE_DEBUG_UI OFF CACHE BOOL "" FORCE)
+        # 안드로이드 기본값을 ES3 로 바꾸는 것은 raylib 패치(Tools/patch_raylib.cmake)다
+        set(OPENGL_VERSION "ES 3.0" CACHE STRING "" FORCE)
     else()
         option(LOOM_ENABLE_DEBUG_UI "Enable Dear ImGui + rlImGui debug UI on desktop (Debug and RelWithDebInfo only)" ON)
     endif()
+    # raylib 소스 패치(안드로이드 GLES 3, 컨텍스트 실패 시 InitWindow 반환). 스크립트가 바뀌면 다시 구성하고, 해시가 명령줄에
+    # 들어가 이미 받은 소스에도 패치 단계가 다시 돈다. 패치는 더하기만 하므로 빼거나 바꾸면 _deps/raylib-* 를 지우고 다시 구성한다
+    set(_raylib_patch "${CMAKE_CURRENT_SOURCE_DIR}/Tools/patch_raylib.cmake")
+    set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${_raylib_patch}")
+    file(SHA256 "${_raylib_patch}" _raylib_patch_hash)
+    string(SUBSTRING "${_raylib_patch_hash}" 0 12 _raylib_patch_hash)
     FetchContent_Declare(
         raylib
         GIT_REPOSITORY https://github.com/raysan5/raylib.git
         GIT_TAG 5.5
         GIT_SHALLOW TRUE
+        PATCH_COMMAND "${CMAKE_COMMAND}" "-DLOOM_PATCH_HASH=${_raylib_patch_hash}" -P "${_raylib_patch}"
     )
     FetchContent_MakeAvailable(raylib)
 
@@ -160,6 +174,7 @@ if(LOOM_BUILD_GAME)
         Framework/AudioPlayer.cpp
         Framework/FrameSheet.cpp
         Framework/AtlasTexture.cpp
+        Framework/GraphicsBaseline.cpp
     )
     target_link_libraries(game_framework PUBLIC game_framework_headers raylib PRIVATE loom_project_options)
     if(ANDROID)
