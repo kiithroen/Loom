@@ -59,6 +59,9 @@ public:
 
     // 있는 키는 값만 바꾸고(자리는 그대로) 없는 키는 끝에 더한다. 값에 줄바꿈이 있으면 그 앞까지만 쓴다
     void Set(std::string_view key, std::string_view value) {
+        if (key.empty() || key.front() == '#' || key.find_first_of("=\r\n") != std::string_view::npos) {
+            return;
+        }
         value = value.substr(0, value.find_first_of("\r\n"));
         for (auto& [k, v] : entries_) {
             if (k == key) {
@@ -83,14 +86,15 @@ public:
 
     // 십진 정수를 [lo, hi] 로 잘라 읽는다. 키가 없거나 정수가 아니면 fallback
     int GetInt(std::string_view key, int fallback, int lo, int hi) const {
+        const int clampedFallback = std::clamp(fallback, lo, hi);
         const std::optional<std::string_view> v = Get(key);
         if (!v || v->empty()) {
-            return fallback;
+            return clampedFallback;
         }
         int parsed = 0;
         const auto [ptr, ec] = std::from_chars(v->data(), v->data() + v->size(), parsed);
         if (ec != std::errc{} || ptr != v->data() + v->size()) {
-            return fallback;
+            return clampedFallback;
         }
         return std::clamp(parsed, lo, hi);
     }

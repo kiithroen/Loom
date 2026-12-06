@@ -78,6 +78,7 @@ private:
     bool initialized_ = false;
     bool open_ = false;
     bool prevOpen_ = false;
+    bool windowExpanded_ = false;
 };
 
 }  // namespace framework

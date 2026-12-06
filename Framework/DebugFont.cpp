@@ -102,6 +102,11 @@ bool LoadDebugFont() {
             glyphs[count++] = glyphs[i];
         }
     }
+    if (count == 0) {
+        UnloadFontData(glyphs, static_cast<int>(codepoints.size()));
+        TraceLog(LOG_WARNING, "FONT: debug font has no glyphs");
+        return false;
+    }
 
     auto* recs = static_cast<Rectangle*>(MemAlloc(static_cast<unsigned int>(count * sizeof(Rectangle))));
     Image atlas = PackAtlas(glyphs, count, recs);
@@ -117,6 +122,13 @@ bool LoadDebugFont() {
     g_font.recs = recs;
     g_font.texture = LoadTextureFromImage(atlas);
     UnloadImage(atlas);
+    if (g_font.texture.id == 0) {
+        MemFree(recs);
+        MemFree(glyphs);
+        g_font = Font{};
+        TraceLog(LOG_WARNING, "FONT: failed to upload debug font atlas");
+        return false;
+    }
     SetTextureFilter(g_font.texture, TEXTURE_FILTER_POINT);
     g_loaded = true;
     TraceLog(LOG_INFO, "FONT: debug font loaded (%d glyphs, atlas %dx%d)", count, g_font.texture.width, g_font.texture.height);

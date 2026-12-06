@@ -592,6 +592,7 @@ struct AppState {
     // 다음 렌더 모드로 바꾼다. HDR 과 LDR 사이는 캔버스를 새로 만들고, 블룸만 바꿀 때는 후처리 설정만 바꾼다.
     // HDR 이 아닌 게임은 CRT 를 켰으면 CRT 만 켜고 끄며, 아니면 LDR 만 있다. 새 캔버스는 다음 프레임에 다시 그린다
     void CycleRenderMode() {
+        SyncRenderMode();
         if (!config.hdr) {
             if (config.crt.enabled) {
                 CrtSettings crt = canvas->CurrentCrt();
@@ -733,6 +734,7 @@ struct AppState {
                 }
                 if (hooks.onOverlayRender) {
                     hooks.onOverlayRender(*canvas);
+                    SyncRenderMode();
                 }
                 if (prof.Enabled()) {
                     LOOM_PROFILE_SCOPE("ProfilerHud");

@@ -220,21 +220,27 @@ bool DebugUi::Update(Canvas& canvas) {
     if (IsKeyPressed(KEY_F1) || IsKeyPressed(KEY_GRAVE)) {
         open_ = !open_;
     }
+    const bool windowed = !IsWindowState(FLAG_BORDERLESS_WINDOWED_MODE);
     if (open_ != prevOpen_) {
         // 전체 화면(테두리 없는 창)은 모니터 크기라 창을 넓히지 않고 캔버스만 비킨다
-        const bool resizeWindow = !IsWindowState(FLAG_BORDERLESS_WINDOWED_MODE);
         if (open_) {
-            if (resizeWindow) {
+            if (windowed && !windowExpanded_) {
                 SetWindowSize(GetScreenWidth() + kSidePanelWidth, GetScreenHeight());
+                windowExpanded_ = true;
             }
             canvas.SetRightReserved(kSidePanelWidth);
         } else {
-            if (resizeWindow) {
+            if (windowed && windowExpanded_) {
                 SetWindowSize(std::max(320, GetScreenWidth() - kSidePanelWidth), GetScreenHeight());
+                windowExpanded_ = false;
             }
             canvas.SetRightReserved(0);
         }
         prevOpen_ = open_;
+    } else if (!open_ && windowed && windowExpanded_) {
+        // 창 모드에서 패널을 열고 전체화면에서 닫은 뒤 창 모드로 돌아왔을 때 늘어난 폭을 되돌린다
+        SetWindowSize(std::max(320, GetScreenWidth() - kSidePanelWidth), GetScreenHeight());
+        windowExpanded_ = false;
     }
     return open_;
 }
