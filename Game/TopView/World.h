@@ -502,6 +502,16 @@ struct CurseAltar {
     bool used = false;
 };
 
+// 이번 런의 통계. NewRun·RetryRun 이 지우고 런 결과 화면이 보인다. ticks 는 Playing 상태로 돈 월드 틱이다
+struct RunStats {
+    int kills = 0;
+    int parries = 0;
+    int ticks = 0;
+};
+
+// 런 결과 화면의 고르기. 값은 화면 순서와 같다
+enum class RunEndChoice : uint8_t { RetrySeed = 0, NewSeed = 1 };
+
 // 저주 제단에서 받을 것과 결과. 값은 호스트 enum CurseChoice·CurseResult 와 같다
 enum class CurseChoice : uint8_t { Relic = 0, Gold = 1 };
 enum class CurseResult : uint8_t { Accepted = 0, TooWeak = 1, Unavailable = 2, CannotCarry = 3 };
@@ -623,6 +633,15 @@ public:
     bool CanRestartByAction() const {
         return runState_ != RunState::Playing && runEndTicks_ >= kRunEndRestartDelayTicks;
     }
+    const RunStats& Stats() const { return runStats_; }
+    RunEndChoice EndChoice() const { return endChoice_; }
+    // 런 결과 화면 입력. 재시작 대기가 끝난 뒤 새로 누른 방향 입력이 고르기를 바꾸고, A 를 누르면 고른 쪽으로 다시 시작해
+    // true 를 돌려준다. 런이 끝날 때 누르고 있던 방향은 한 번 뗀 뒤부터 받는다
+    bool StepEndMenu(const Input& input);
+    // 같은 시드로 1층부터 다시 한다. 보상 풀은 끝난 런의 해금 목록(시작 방을 떠날 때 정해진 것)으로 만들고 해금 제단은 두지 않는다.
+    // 그동안 메타 진행에서 더 해금했어도 같은 런이 나온다
+    void RetryRun();
+    bool IsReplay() const { return replay_; }
     bool GrantRelic(std::string_view relicId);
     bool HasRelic(std::string_view relicId) const;
     int RelicCount() const;
@@ -940,6 +959,12 @@ private:
     int runRoomsCleared_ = 0;   // 이번 런에서 클리어한 전투 방 수
     int runBossesKilled_ = 0;
     bool runShardsAwarded_ = false;
+    RunStats runStats_;
+    RunEndChoice endChoice_ = RunEndChoice::NewSeed;
+    bool endMenuMoveHeld_ = true;
+    // 이번 런의 해금 목록. Reset 이 메타 진행에서 복사하고(RetryRun 이면 그대로 두고) 제단에서 해금하면 더한다. 보상 풀은 이것만 본다
+    std::vector<std::string> runUnlocks_;
+    bool replay_ = false;
     framework::ObjectTable<Npc> npcs_;  // 방 단위. 방을 나갈 때 비운다
     DialogueState dialogue_;
     bool roomDamaged_ = false;

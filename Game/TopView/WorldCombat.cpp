@@ -372,6 +372,7 @@ void World::DamageEnemy(Enemy& enemy, int damage, float knockDirX, float knockDi
     if (auto* sched = runtime_.Scheduler(); sched && enemy.instance >= 0) {
         // 체력을 0 으로 만드는 피격은 Hit 대신 Died 하나만 보낸다
         if (lethal) {
+            runStats_.kills++;
             sched->SendEvent(enemy.instance, "Died", {});
         } else {
             std::array<loom::Value, 1> args = {loom::Value::Int(damage)};
@@ -485,6 +486,7 @@ bool World::IsFrontOfShield(float towardSourceX, float towardSourceY) const {
 }
 
 void World::OnParrySuccess() {
+    runStats_.parries++;
     player_.guard.parryDecayCount = 0;
     player_.guard.parryRecoveryTicks = 0;
     player_.guard.parryFlashTicks = kParryFlashTicks;
@@ -527,6 +529,7 @@ void World::ApplyDirectEnemyDamage(Enemy& enemy, int damage) {
     EmitSfx(lethal ? SfxId::EnemyDie : SfxId::EnemyHit);
     if (auto* sched = runtime_.Scheduler(); sched && enemy.instance >= 0) {
         if (lethal) {
+            runStats_.kills++;
             sched->SendEvent(enemy.instance, "Died", {});
         } else {
             std::array<loom::Value, 1> args = {loom::Value::Int(damage)};

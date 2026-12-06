@@ -21,7 +21,7 @@ Loom과 `loom_runtime` + `game_framework` 위에서 만드는 고전 판타지 �
 
 ## 런 및 맵 생성 규칙
 
-- **로그라이트 런**: 사망 시 새 시드로 1층부터 재시작한다
+- **로그라이트 런**: 사망하거나 던전을 클리어하면 결과 화면에서 같은 시드 재도전과 새 시드 중 하나로 1층부터 다시 시작한다
 - **층 구성**: 시드 기반 결정적 던전 트리(시작 방, 전투 방, 막다른 보물 방, 가장 먼 막다른 보스 방, 층마다 상점 방 하나)로 구성한다
 - **방 템플릿**: `20×10` 기본 1×1 방(성소·팔각형 등 내부 `#` 실루엣 변주 포함)과 최대 `40×20` 가변 크기 대형 방(`30×10`·`30×12` 전투 방, `30×16` 보스 방)을 지원하며, `320×160` 뷰포트에서 플레이어 중심 카메라 추적과 문 슬라이드 전환을 수행한다
 - **지형 및 유물**: 지형은 외벽·기둥과 `.loom`으로 제어하는 주기적 가시 함정으로 구성한다. 보물 방 유물은 받침대 중 하나에 다가가 A로 직접 줍는다
@@ -64,7 +64,7 @@ Loom과 `loom_runtime` + `game_framework` 위에서 만드는 고전 판타지 �
 | 로직 | 고정 틱(`game::kTickRate`). 헤드리스 `game::World` 를 창 루프와 테스트 러너가 같이 쓴다 |
 | 던전 및 방 | 시드 기반 1층 던전 트리(`Start`·`Combat`·막다른 `Treasure`·가장 먼 막다른 `Boss`·`Shop`), `20×10` ASCII 방 템플릿 로더, 슬라이드 방 전환, `CombatRoom.loom` 문 잠금/스폰/해제 연출, `SpikeTrap.loom` 주기 가시 함정, 상단 `20px` HUD(하트·골드·유물 슬롯 5칸·미니맵) |
 | 전투·패링·적 | 4방향 스냅 근접 부채꼴 베기·넉백·풀피 검기(`SwordBeam`), B 가드 유지 + 연타 감쇠 저스트 패링(`ParryWindowForDecay`), 투사체(`Arrow`) 및 반사, 히트스톱(`hitstopTicks_`), 적 3종(`Slime`·`SkeletonArcher`·`SkeletonKnight`), 보스(`CryptGuardian`) 2페이즈·`BossRoom.loom` |
-| 유물·런 상태 | 보스 처치 보상 묶음(스킬·무기·체급 택1, `Data/upgrades.json`), 보물 방·보상 전투 방 받침대 택1 및 유물 10종(`HeartVessel`·`KeenEdge`·`SwiftBoots`·`AegisCrest`·`VampiricFang`·`PrismShield`·`ShockBuckler`·`IronBoots`·`ShadowCloak`·`CrushingGauntlet`), 전투 방 하트 드랍(노히트 확정, 체력이 가득 차면 파란 하트), 강화 구슬 드랍, 저주 제단(`Data/curse.json`), 해금 제단과 영혼 조각(`Data/unlocks.json`, 저장 파일 `progress.txt`), `RunState`(`Playing`·`Dead`·`Victory`) 및 새 시드 재시작 |
+| 유물·런 상태 | 보스 처치 보상 묶음(스킬·무기·체급 택1, `Data/upgrades.json`), 보물 방·보상 전투 방 받침대 택1 및 유물 10종(`HeartVessel`·`KeenEdge`·`SwiftBoots`·`AegisCrest`·`VampiricFang`·`PrismShield`·`ShockBuckler`·`IronBoots`·`ShadowCloak`·`CrushingGauntlet`), 전투 방 하트 드랍(노히트 확정, 체력이 가득 차면 파란 하트), 강화 구슬 드랍, 저주 제단(`Data/curse.json`), 해금 제단과 영혼 조각(`Data/unlocks.json`, 저장 파일 `progress.txt`), `RunState`(`Playing`·`Dead`·`Victory`), 런 결과 화면(통계·같은 시드 재도전·새 시드) |
 
 ### 전투·패링 및 투사체 규칙 (`game::World`)
 
@@ -114,6 +114,12 @@ Loom과 `loom_runtime` + `game_framework` 위에서 만드는 고전 판타지 �
 - **골드**: `Mob`·`Boss` 의 `Dead` 상태가 `DropGold(_goldDrop)` 을 부른다(`_goldDrop` 은 `enemies.json` 의 `fields` 로 적마다 덮어쓴다). 닢마다 바닥 픽업 하나이고, 플레이어가 `kGoldMagnetRange` 안에 오면 끌려와 `kGoldPickupRange` 에서 줍는다
 - **경제 불변식** (`Game/shop_economy`): 골드는 잡몹·보스의 `_goldDrop` 과 부서지는 타일에서만 나온다. 시드 평균으로 첫 상점보다 얕은 방에서 버는 골드는 그 상점의 가장 싼 진열대 값 이상이고, 한 층을 다 돌아 버는 골드는 그 층 진열대 값 합보다 적으며, 1층을 다 돌고 2층 첫 상점까지 모은 골드는 2층 유물 값 이상이어야 한다. 가격을 바꾸면 이 테스트로 확인한다
 - **상인**: 상점 방에 들어갈 때 `N` 자리에 `Shopkeeper.loom` 인스턴스를 띄우고 방을 나가면 지운다. 플레이어와 겹치면 플레이어를 밀어낸다. A 를 누르면 진열대 근처에서는 방의 첫 상인에게 `Browse(slot)` 을, 아니면 `kNpcTalkRange` 안의 가장 가까운 상인에게 `Talk` 를 보낸다
+
+### 런 결과 화면 (`WorldRun.cpp`)
+
+- **통계** (`RunStats`): `kills`(체력을 0 으로 만든 적 피격 수), `parries`(패링 성공 수), `ticks`(Playing 상태로 돈 월드 틱, 일시정지 중에는 월드가 돌지 않아 세지 않는다)다. `NewRun`·`RetryRun` 이 지운다. 화면에는 도달 층, 처치 수, 패링 수, 플레이 시간(분:초), 가진 유물 아이콘, 받은 영혼 조각과 합계를 띄운다
+- **고르기** (`StepEndMenu`): 재시작 대기(`kRunEndRestartDelayTicks`)가 끝나면 새로 누른 방향 입력마다 `RetrySeed`(같은 시드 재도전)와 `NewSeed`(다음 시드)를 오가고 A 로 시작한다. 처음 고른 쪽은 `NewSeed` 다. 런이 끝날 때 누르고 있던 방향은 한 번 뗀 뒤부터 받는다. R 은 언제나 다음 시드로 다시 시작한다. 창 루프는 런이 끝난 동안 입력을 `StepEndMenu` 로만 넘긴다
+- **재도전** (`RetryRun`): 보상 풀은 끝난 런의 해금 목록(`runUnlocks_`)으로 만들고 해금 제단을 두지 않는다. 그 사이 메타 진행에서 더 해금했어도 같은 런이 나온다. `runUnlocks_` 는 새 런이면 메타 진행의 해금 목록을 복사하고 제단에서 해금할 때 함께 늘며, 보상 풀(`IsUnlocked`)은 이것만 본다
 
 ### 저주 제단 (`WorldRewards.cpp`, `Scripts/CurseAltar.loom`)
 
@@ -262,4 +268,4 @@ Loom과 `loom_runtime` + `game_framework` 위에서 만드는 고전 판타지 �
 - **조작**: WASD/화살표 이동(8방향 이동, 4방향 바라보기 스냅, 대화 선택지 위아래), 마우스 좌클릭/Space/Z 공격(A, 소폭 전진 스텝, 검은 누르고 있으면 차지 후 회전 베기), 마우스 우클릭/X 방패 가드·저스트 패링(B), Left Shift/C/Left Ctrl 구르기·대시(C), E/V 액티브 스킬(S), M 음소거(설정 저장 파일에 남는다), P/ESC 일시정지(웹은 탭이 숨으면, 안드로이드는 화면에서 내려가면 저절로 일시정지), R 새 시드 1층 재시작, F5 `Scripts/`·`Rooms/`·`Data/`·`Assets/` 핫 리로드(데스크톱은 파일이 바뀌면 저절로 다시 읽는다. 실패 시 기존 상태 유지), F3 디버그 HUD(적 상태·대기 사유, 사각형 히트박스, `TickStats`, 최근 `TraceHooks` 로그)
 - **터치 조작**(안드로이드, 첫 터치 뒤의 웹): 왼쪽 아래 D패드, 오른쪽 아래 A·B·C·S 버튼, 오른쪽 위 II 일시정지. 안드로이드 뒤로 가기 키도 일시정지다. 일시정지·사망 화면 안내 문구는 터치 버튼 이름으로 바뀐다. 웹을 터치 기기에서 세로로 들면 화면 위쪽에 가로로 돌리라는 안내가 뜬다(`Web/shell.html`)
 - **호스트 매니페스트**: `loom_topview --dump-host Game/TopView/host_manifest.json` 으로 호스트 시그니처를 덤프하고 `loom check --host Game/TopView/host_manifest.json Game/TopView/Scripts` 로 게임 빌드 없이 스크립트를 검증한다
-- **검증**: `Tests/Game*Tests.cpp` 의 `Game/*` 테스트(`Game/enemy_script`, `Game/combat_melee`, `Game/parry_and_guard`, `Game/spike_trap`, `Game/run_lifecycle`, `Game/damage_events_and_relics`, `Game/run_flow`, `Game/boss_reward_choice`, `Game/drop_pickups`, `Game/breakables`, `Game/fast_move`, `Game/shop_buy_through_dialogue`, `Game/shop_item_effects`, `Game/shop_economy`, `Game/meta_unlocks`, `Game/curse_altar` 등)가 `game::World` 와 `Dungeon` 을 헤드리스 틱 단위로 확인한다
+- **검증**: `Tests/Game*Tests.cpp` 의 `Game/*` 테스트(`Game/enemy_script`, `Game/combat_melee`, `Game/parry_and_guard`, `Game/spike_trap`, `Game/run_lifecycle`, `Game/damage_events_and_relics`, `Game/run_flow`, `Game/boss_reward_choice`, `Game/drop_pickups`, `Game/breakables`, `Game/fast_move`, `Game/shop_buy_through_dialogue`, `Game/shop_item_effects`, `Game/shop_economy`, `Game/meta_unlocks`, `Game/curse_altar`, `Game/run_results` 등)가 `game::World` 와 `Dungeon` 을 헤드리스 틱 단위로 확인한다

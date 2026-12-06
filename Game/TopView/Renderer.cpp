@@ -1460,24 +1460,67 @@ void RenderWorld(const SpriteAtlas& atlas, const World& world, int width, int he
             const char* title = !victory                                  ? "YOU DIED"
                                 : world.FloorNumber() >= game::kMaxFloors ? "DUNGEON CLEARED!"
                                                                           : TextFormat("FLOOR %d CLEARED!", world.FloorNumber());
-            const char* sub = TextFormat(state.touchControls ? "SEED #%llu  A: NEW RUN" : "SEED #%llu  A/R: NEW RUN",
-                                         static_cast<unsigned long long>(world.Seed()));
-            const int boxW = 196;
-            const int boxH = 58;
+            const int boxW = 236;
+            const int boxH = 100;
             const int boxX = (width - boxW) / 2;
-            const int boxY = (height - boxH) / 2;
-            DrawRectangle(boxX, boxY, boxW, boxH, Color{12, 12, 18, 225});
+            const int boxY = kHudHeight + (height - kHudHeight - boxH) / 2;
+            DrawRectangle(boxX, boxY, boxW, boxH, Color{12, 12, 18, 235});
             DrawRectangleLines(boxX, boxY, boxW, boxH, victory ? GOLD : Color{210, 64, 72, 255});
-            int titleW = MeasureText(title, 10);
-            int subW = MeasureText(sub, 10);
-            DrawText(title, boxX + (boxW - titleW) / 2, boxY + 9, 10, victory ? GOLD : Color{240, 96, 104, 255});
+            auto drawCentered = [&](const char* text, int y, Color color) {
+                DrawText(text, boxX + (boxW - MeasureText(text, 10)) / 2, y, 10, color);
+            };
+            drawCentered(title, boxY + 7, victory ? GOLD : Color{240, 96, 104, 255});
+            // 통계 줄: 도달 층, 처치 수, 패링 성공 수, 플레이 시간(Playing 상태로 돈 틱)
+            const game::RunStats& stats = world.Stats();
+            const int seconds = stats.ticks / game::kTickRate;
+            drawCentered(TextFormat("FLOOR %d  KILLS %d  PARRIES %d  %d:%02d", world.FloorNumber(), stats.kills, stats.parries,
+                                    seconds / 60, seconds % 60),
+                         boxY + 21, game::palette::kBone);
+            // 유물 줄: 가진 유물 아이콘을 슬롯 순서대로 가운데 맞춰 늘어놓는다
+            std::vector<const game::RelicDef*> owned;
+            for (const std::string& id : world.Relics()) {
+                if (const game::RelicDef* def = id.empty() ? nullptr : world.Data().FindRelic(id)) {
+                    owned.push_back(def);
+                }
+            }
+            if (owned.empty()) {
+                drawCentered("NO RELICS", boxY + 37, game::palette::kSlateHi);
+            } else {
+                constexpr int kIcon = 16;
+                constexpr int kGap = 2;
+                const int rowW = static_cast<int>(owned.size()) * (kIcon + kGap) - kGap;
+                int ix = boxX + (boxW - rowW) / 2;
+                for (const game::RelicDef* def : owned) {
+                    atlas.DrawCellScaled(def->atlasCol, 7,
+                                         {static_cast<float>(ix), static_cast<float>(boxY + 33), static_cast<float>(kIcon),
+                                          static_cast<float>(kIcon)});
+                    ix += kIcon + kGap;
+                }
+            }
             // 이번 런에 번 영혼 조각과 쌓인 조각. 런이 끝나는 순간 이미 Meta().shards 에 더해져 있다
             const char* shards = TextFormat("+%d  (%d)", world.RunShards(), world.Meta().shards);
             const int shardsW = 10 + MeasureText(shards, 10);
             const int shardsX = boxX + (boxW - shardsW) / 2;
-            atlas.DrawCell(kShardCol, kBreakableAtlasRow, shardsX - 4, boxY + 20);
-            DrawText(shards, shardsX + 10, boxY + 24, 10, game::palette::kPurple);
-            DrawText(sub, boxX + (boxW - subW) / 2, boxY + 40, 10, LIGHTGRAY);
+            atlas.DrawCell(kShardCol, kBreakableAtlasRow, shardsX - 4, boxY + 50);
+            DrawText(shards, shardsX + 10, boxY + 54, 10, game::palette::kPurple);
+            // 고르기: 같은 시드 재도전 / 새 시드. 재시작 대기 중에는 흐리게 그린다
+            const bool ready = world.CanRestartByAction();
+            const char* retry = TextFormat("RETRY SEED #%llu", static_cast<unsigned long long>(world.Seed()));
+            const char* fresh = "NEW RUN";
+            const int retryW = MeasureText(retry, 10);
+            const int freshW = MeasureText(fresh, 10);
+            const int optGap = 24;
+            const int optX = boxX + (boxW - (retryW + optGap + freshW)) / 2;
+            const int optY = boxY + 72;
+            const bool retrySel = world.EndChoice() == game::RunEndChoice::RetrySeed;
+            const Color selCol = ready ? game::palette::kGold : game::palette::kSlateHi;
+            const Color offCol = game::palette::kSlateHi;
+            DrawText(retry, optX, optY, 10, retrySel ? selCol : offCol);
+            DrawText(fresh, optX + retryW + optGap, optY, 10, retrySel ? offCol : selCol);
+            const int cursorX = retrySel ? optX - 8 : optX + retryW + optGap - 8;
+            DrawText(">", cursorX, optY, 10, selCol);
+            drawCentered(state.touchControls ? "D-PAD: CHOOSE  A: START" : "ARROWS: CHOOSE  A: START  R: NEW RUN", boxY + 86,
+                         Color{120, 120, 140, 255});
         }
 
         if (state.paused) {

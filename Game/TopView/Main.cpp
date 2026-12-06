@@ -227,9 +227,13 @@ int main(int argc, char** argv) {
         if (input.IsPressed(framework::Button::Reset)) {
             world.NewRun(world.Seed() + 1);
             restartedByAction = true;
-        } else if (world.CanRestartByAction() && input.IsPressed(framework::Button::Action)) {
-            world.NewRun(world.Seed() + 1);
-            restartedByAction = true;
+        } else if (world.State() != game::RunState::Playing) {
+            // 런 결과 화면: 방향으로 같은 시드 재도전과 새 시드를 고르고 A 로 시작한다
+            game::Input menuInput{};
+            menuInput.moveX = input.moveX;
+            menuInput.moveY = input.moveY;
+            menuInput.attack = input.IsPressed(framework::Button::Action);
+            restartedByAction = world.StepEndMenu(menuInput);
         }
 #if !defined(__ANDROID__) && !defined(__EMSCRIPTEN__)
         // F5 를 누르거나 에셋 폴더의 파일이 바뀌면 다시 읽는다. 읽기에 실패하면 돌던 스크립트·데이터를 그대로 둔다

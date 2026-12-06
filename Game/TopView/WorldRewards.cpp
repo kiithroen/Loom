@@ -580,7 +580,7 @@ bool World::ConsumeMetaChanged() {
 }
 
 bool World::IsUnlocked(std::string_view id) const {
-    return data_.FindUnlock(id) == nullptr || meta_.HasUnlocked(id);
+    return data_.FindUnlock(id) == nullptr || std::find(runUnlocks_.begin(), runUnlocks_.end(), id) != runUnlocks_.end();
 }
 
 int World::RunShards() const {
@@ -603,7 +603,7 @@ void World::AwardRunShards() {
 
 void World::PopulateUnlockAltars() {
     unlockAltars_.clear();
-    if (floorNumber_ != 1 || floor_.startRoom < 0 || currentRoomIndex_ != floor_.startRoom ||
+    if (replay_ || floorNumber_ != 1 || floor_.startRoom < 0 || currentRoomIndex_ != floor_.startRoom ||
         static_cast<size_t>(floor_.startRoom) >= floor_.rooms.size()) {
         return;
     }
@@ -655,6 +655,7 @@ UnlockResult World::UnlockAtAltar(const UnlockAltar& altar) {
     }
     meta_.shards -= def->cost;
     meta_.unlocked.push_back(def->id);
+    runUnlocks_.push_back(def->id);
     metaChanged_ = true;
     PushLog("Unlocked: " + std::string(data_.UnlockName(*def)));
     EmitSfx(SfxId::RelicPickup);

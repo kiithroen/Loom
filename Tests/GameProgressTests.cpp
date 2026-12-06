@@ -2290,6 +2290,174 @@ bool RunGameCurseAltarTest(std::string& reason) {
     return true;
 }
 
+// 런 결과 화면: 처치·패링·플레이 시간 통계, 결과 화면 고르기(같은 시드 재도전 / 새 시드), 재도전이 끝난 런의 해금 목록으로 같은 풀을 만드는지
+bool RunGameRunResultsTest(std::string& reason) {
+    const fs::path gameDir(LOOM_TOPVIEW_DIR);
+    game::World world;
+    {
+        std::string err;
+        if (!world.LoadRooms(gameDir / "Rooms", err) || !world.LoadData(gameDir / "Data", err) ||
+            !world.LoadScripts(gameDir / "Scripts", err)) {
+            reason = "게임 리소스 로드 실패: " + err;
+            return false;
+        }
+    }
+    auto dieAndWait = [&](game::World& w) {
+        w.SetGodMode(false);
+        w.SetPlayerHp(0);
+        w.Step({});
+        for (int i = 0; i < game::kRunEndRestartDelayTicks; ++i) {
+            w.Step({});
+        }
+        return w.State() == game::RunState::Dead && w.CanRestartByAction();
+    };
+
+    // 1. 플레이 시간은 Playing 틱 수이고, 패링 성공과 처치를 하나씩 센다
+    world.SetMetaProgress({});
+    world.NewRun(2);
+    if (world.Stats().kills != 0 || world.Stats().parries != 0 || world.Stats().ticks != 0) {
+        reason = "새 런의 통계가 0 이 아니다";
+        return false;
+    }
+    for (int i = 0; i < 10; ++i) {
+        world.Step({});
+    }
+    if (world.Stats().ticks != 10) {
+        reason = std::format("10 틱 뒤 플레이 시간이 {} 틱이다", world.Stats().ticks);
+        return false;
+    }
+    world.SetPlayerPosition(10.0f, 5.5f);
+    world.Step({1.0f, 0.0f});  // 동쪽을 본다
+    world.SetPlayerPosition(10.0f, 5.5f);
+    game::Input guardPress{};
+    guardPress.guard = true;
+    guardPress.guardPressed = true;
+    game::Input guardHold{};
+    guardHold.guard = true;
+    world.Step(guardPress);
+    world.SpawnProjectile({game::ProjectileFaction::Enemy, game::ProjectileKind::Arrow, 10.9f, 5.5f, -1.0f, 0.0f, 6.0f, 0.16f, 1,
+                           20.0f, 120, -1, 0});
+    const int hpBeforeParry = world.PlayerState().hp;
+    for (int i = 0; i < 20 && world.Stats().parries == 0; ++i) {
+        world.Step(guardHold);
+    }
+    if (world.Stats().parries != 1 || world.PlayerState().hp != hpBeforeParry) {
+        reason = std::format("화살을 패링했는데 패링 수가 {} 이다", world.Stats().parries);
+        return false;
+    }
+    world.SetGodMode(true);
+    for (int i = 0; i < game::kTickRate; ++i) {
+        world.Step({});
+    }
+    world.SetPlayerPosition(10.0f, 5.5f);
+    world.Step({1.0f, 0.0f});
+    world.SetPlayerPosition(10.0f, 5.5f);
+    world.SpawnEnemyById("Slime", 11.0f, 5.5f);
+    for (int i = 0; i < game::kTickRate * 20 && world.AliveEnemyCount() > 0; ++i) {
+        game::Input in{};
+        in.attack = (i % 15) == 0;
+        world.Step(in);
+        // 넉백으로 밀려난 슬라임을 다시 플레이어 앞으로 붙인다
+        if (world.AliveEnemyCount() > 0 && (i % 15) == 14) {
+            world.SetPlayerPosition(world.EnemyState().x - 1.0f, world.EnemyState().y);
+            world.Step({1.0f, 0.0f});
+        }
+    }
+    if (world.AliveEnemyCount() != 0 || world.Stats().kills != 1) {
+        reason = std::format("슬라임을 잡았는데 처치 수가 {} 이다", world.Stats().kills);
+        return false;
+    }
+
+    // 2. 죽은 뒤에는 플레이 시간이 멈춘다
+    if (!dieAndWait(world)) {
+        reason = "죽은 뒤 재시작 대기가 끝나지 않았다";
+        return false;
+    }
+    const int deadTicks = world.Stats().ticks;
+    for (int i = 0; i < 10; ++i) {
+        world.Step({});
+    }
+    if (world.Stats().ticks != deadTicks) {
+        reason = "죽은 뒤에도 플레이 시간이 늘었다";
+        return false;
+    }
+
+    // 3. 결과 화면은 새 시드에서 시작하고, 새로 누른 방향 입력마다 고르기가 바뀌며, A 로 고른 쪽을 시작한다
+    if (world.EndChoice() != game::RunEndChoice::NewSeed) {
+        reason = "결과 화면 고르기가 새 시드에서 시작하지 않았다";
+        return false;
+    }
+    const game::Input down{0.0f, 1.0f};
+    game::Input pressA{};
+    pressA.attack = true;
+    world.StepEndMenu({});
+    world.StepEndMenu(down);
+    world.StepEndMenu(down);  // 누르고 있는 동안은 한 번만 바뀐다
+    if (world.EndChoice() != game::RunEndChoice::RetrySeed) {
+        reason = "방향 입력으로 결과 화면 고르기가 재도전으로 바뀌지 않았다";
+        return false;
+    }
+    if (!world.StepEndMenu(pressA) || world.Seed() != 2 || world.State() != game::RunState::Playing || !world.IsReplay() ||
+        world.Stats().kills != 0 || world.Stats().ticks != 0) {
+        reason = "결과 화면에서 재도전을 골랐는데 같은 시드로 새로 시작하지 않았다";
+        return false;
+    }
+    if (!dieAndWait(world) || !world.StepEndMenu(pressA) || world.Seed() != 3 || world.IsReplay()) {
+        reason = "결과 화면에서 새 시드를 골랐는데 다음 시드로 시작하지 않았다";
+        return false;
+    }
+    world.NewRun(4);
+    world.SetPlayerHp(0);
+    world.Step({});
+    if (world.StepEndMenu(pressA) || world.State() != game::RunState::Dead) {
+        reason = "재시작 대기 중에 결과 화면이 A 를 받았다";
+        return false;
+    }
+
+    // 4. 재도전은 끝난 런의 해금 목록으로 같은 풀을 만들고 해금 제단을 두지 않는다. 그 뒤 메타 진행에서 더 해금해도 같다
+    const game::MetaConfig& meta = world.Data().meta;
+    if (meta.unlocks.size() < 3) {
+        reason = "unlocks.json 의 해금이 셋 미만이다";
+        return false;
+    }
+    auto pools = [](const game::World& w) {
+        std::string out;
+        for (const game::RelicPedestal& p : w.Pedestals()) out += "P" + p.relicId;
+        for (const game::ShopShelf& s : w.ShopShelves()) out += "S" + s.relicId + s.itemId;
+        for (const game::WeaponPedestal& p : w.WeaponPedestals()) out += "W" + p.weaponId;
+        return out;
+    };
+    game::MetaProgress rich;
+    rich.shards = meta.unlocks[0].cost;
+    world.SetMetaProgress(rich);
+    world.NewRun(9);
+    if (world.UnlockAltars().empty() || world.UnlockAtAltar(world.UnlockAltars()[0]) != game::UnlockResult::Unlocked) {
+        reason = "재도전 확인용 해금을 하지 못했다";
+        return false;
+    }
+    const std::string runPools = pools(world);
+    // 하나만 더 해금해 두어 아직 잠긴 것이 남게 한다. 그래야 재도전에 해금 제단이 놓이는지 볼 수 있다
+    game::MetaProgress more = world.Meta();
+    more.unlocked.push_back(meta.unlocks[1].id);
+    if (!dieAndWait(world)) {
+        reason = "재도전 확인용 런에서 죽지 못했다";
+        return false;
+    }
+    world.SetMetaProgress(more);
+    world.RetryRun();
+    if (pools(world) != runPools || !world.UnlockAltars().empty() || world.IsUnlocked(meta.unlocks[1].id) ||
+        !world.IsUnlocked(meta.unlocks[0].id)) {
+        reason = "재도전의 보상 풀이 끝난 런의 해금 목록으로 만든 것과 다르거나 해금 제단이 놓였다";
+        return false;
+    }
+    world.NewRun(9);
+    if (!world.IsUnlocked(meta.unlocks[1].id)) {
+        reason = "새 런이 메타 진행의 해금 목록을 쓰지 않았다";
+        return false;
+    }
+    return true;
+}
+
 }  // namespace
 
 void RunGameProgressTests(int& passed, int& failed) {
@@ -2299,6 +2467,7 @@ void RunGameProgressTests(int& passed, int& failed) {
     RunTest("Game/drop_pickups", RunGameDropPickupsTest, passed, failed);
     RunTest("Game/meta_unlocks", RunGameMetaUnlocksTest, passed, failed);
     RunTest("Game/curse_altar", RunGameCurseAltarTest, passed, failed);
+    RunTest("Game/run_results", RunGameRunResultsTest, passed, failed);
     RunTest("Game/audio_events", TestGameAudioEvents, passed, failed);
     RunTest("Game/combat_rewards_and_relics", TestGameCombatRewardsAndRelics, passed, failed);
     RunTest("Game/data_driven", TestGameDataDriven, passed, failed);

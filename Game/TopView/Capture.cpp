@@ -460,6 +460,48 @@ void SceneCurse(Recorder& r) {
     r.Capture("3F: after gold");
 }
 
+// 런 결과 화면: 유물 셋을 들고 슬라임을 잡은 뒤 죽은 결과(재시작 대기 중·고르기 바꿈), 유물 없는 클리어 화면
+void SceneResults(Recorder& r) {
+    game::World& w = r.World();
+    w.SetGodMode(true);
+    r.Step({});
+    w.GrantRelic("KeenEdge");
+    w.GrantRelic("SwiftBoots");
+    w.GrantRelic("VampiricFang");
+    for (int n = 0; n < 1; ++n) {
+        w.SetPlayerPosition(10.0f, 5.5f);
+        r.Step(Move(1.0f, 0.0f));
+        w.SetPlayerPosition(10.0f, 5.5f);
+        w.SpawnEnemyById("Slime", 11.0f, 5.5f);
+        for (int i = 0; i < game::kTickRate * 20 && w.AliveEnemyCount() > 0; ++i) {
+            r.Step((i % 15) == 0 ? Attack(false) : game::Input{});
+            if (w.AliveEnemyCount() > 0 && (i % 15) == 14) {
+                w.SetPlayerPosition(w.EnemyState().x - 1.0f, w.EnemyState().y);
+                r.Step(Move(1.0f, 0.0f));
+            }
+        }
+    }
+    r.Step({}, game::kTickRate * 40);
+    w.SetGodMode(false);
+    w.SetPlayerHp(0);
+    r.Step({}, 10);
+    r.Capture("died (waiting)");
+    r.Step({}, game::kRunEndRestartDelayTicks);
+    r.Capture("died: new run selected");
+    w.StepEndMenu({});
+    w.StepEndMenu(Move(0.0f, 1.0f));
+    r.Capture("retry seed selected");
+    w.StepEndMenu({});
+    w.StepEndMenu(Attack(false));
+    r.Step({}, 2);
+    w.SetGodMode(true);
+    w.JumpToFloor(game::kMaxFloors);
+    w.TeleportToRoom(w.Floor().bossRoom);
+    w.ForceClearRoom();
+    r.Step({}, game::kRunEndRestartDelayTicks + 2);
+    r.Capture("cleared (replay, no relics)");
+}
+
 struct Scene {
     const char* name;
     void (*run)(Recorder&);
@@ -476,6 +518,7 @@ const Scene kScenes[] = {
     {"breakables", SceneBreakables},
     {"altars", SceneAltars},
     {"curse", SceneCurse},
+    {"results", SceneResults},
 };
 
 }  // namespace

@@ -199,6 +199,9 @@ void World::PushLog(std::string line) {
 //  4) 방 전환 시작 판정, 투사체 갱신, 스크립트 틱(적 AI 포함) 순으로 진행한다
 //  5) 적 넉백·돌진·이동 적용, 가시/지형 피해, 하트 회수, 사망 판정을 마지막에 처리한다
 void World::Step(const Input& input) {
+    if (runState_ == RunState::Playing) {
+        runStats_.ticks++;
+    }
     // 흔들림은 히트스톱·방 전환 중에도 줄어든다. 파티클은 히트스톱 동안 함께 멈춘다
     if (shake_.ticks > 0) {
         shake_.ticks--;

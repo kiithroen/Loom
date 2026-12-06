@@ -9,11 +9,43 @@ using namespace detail;
 
 void World::NewRun(uint64_t seed) {
     seed_ = seed;
+    replay_ = false;
     Reset();
+}
+
+void World::RetryRun() {
+    replay_ = true;
+    Reset();
+}
+
+bool World::StepEndMenu(const Input& input) {
+    if (!CanRestartByAction()) {
+        return false;
+    }
+    const bool moving = std::abs(input.moveX) > 0.5f || std::abs(input.moveY) > 0.5f;
+    if (moving && !endMenuMoveHeld_) {
+        endChoice_ = endChoice_ == RunEndChoice::RetrySeed ? RunEndChoice::NewSeed : RunEndChoice::RetrySeed;
+    }
+    endMenuMoveHeld_ = moving;
+    if (!input.attack) {
+        return false;
+    }
+    if (endChoice_ == RunEndChoice::RetrySeed) {
+        RetryRun();
+    } else {
+        NewRun(seed_ + 1);
+    }
+    return true;
 }
 
 // 시드로 1층부터 런을 다시 시작한다. 스크립트 모듈은 유지하고 스케줄러와 모든 런 상태를 초기화한다
 void World::Reset() {
+    if (!replay_) {
+        runUnlocks_ = meta_.unlocked;
+    }
+    runStats_ = {};
+    endChoice_ = RunEndChoice::NewSeed;
+    endMenuMoveHeld_ = true;
     ClearEnemies();
     logs_.clear();
     sfxEvents_.clear();
