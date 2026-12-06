@@ -84,6 +84,7 @@ Loom과 `loom_runtime` + `game_framework` 위에서 만드는 고전 판타지 �
 - **히트스톱**: 근접 명중·패링 성공·플레이어 피격 시 `hitstopTicks_` 동안 이동·타이머·투사체·`ScriptRuntime::Tick` 을 정지하고(공격·가드 입력 에지는 버퍼에 보관), 틱 종료 후 이어서 진행한다
 - **화면 흔들림·파티클** (`WorldFx.cpp`): 연출 전용 상태라 판정에 쓰지 않는다. 사건별 묶음(`FxEnemyHit`·`FxGuard`·`FxParry`·`FxWallSlam`·`FxPillarCrash`·`FxShatter`·`FxRollDust`·`FxClank`·`FxSpin`)이 파티클과 흔들림을 함께 건다. 흔들림은 약(평타 명중)·중(플레이어 피격·가드)·강(패링·벽꿍·기둥 파괴·회전 베기) 세 단계(`kShake*`)이고, 더 센 흔들림만 덮어쓰며 히트스톱 중에도 줄어든다. 파티클은 `kMaxParticles` 칸 고정 풀을 돌려 쓰고 히트스톱 동안 멈춘다. 연출 난수는 게임 난수와 따로 둬 판정 결과를 바꾸지 않는다. 렌더러는 흔들림 오프셋을 방 영역에만 더한다
 - **피격 섬광·적 예고 연출** (`Renderer.cpp`·`Art.cpp`): 피격 섬광은 `SpriteAtlas::BeginSilhouette`~`EndSilhouette` 사이에서 아틀라스의 흰 실루엣 사본(불러올 때 `framework::AtlasTexture` 가 붙인다)을 tint 색으로 그려 몸 스프라이트를 한 색으로 칠한다. 적은 `hurtFlashTicks` 내내, 플레이어는 앞 절반만 흰색이고 남은 절반은 붉게 물든다. 적 예고는 `telegraphTicks / telegraphTotalTicks` 진행률만큼 플레이어 반대쪽으로 물러나며 발밑을 고정한 채 납작해지고, 예고 링이 줄어들며, 끝 몇 틱은 좌우로 떤다. `MeleeAttack` 직후에는 `strike` 방향으로 튀어 나갔다가 `attackFlashTicks` 가 줄며 돌아오고, 사거리 끝에 짧은 베기 호(패링 불가는 붉은색)를 그린다. 모두 그림만 옮기며 판정 위치는 그대로다
+- **그리기 순서** (`Renderer.cpp` `RenderWorld`): 방, 시체(죽은 적, 바닥에 깔림), 산 액터(플레이어·상인·산 적), 몸 위 표시(적 체력 막대·베기 호·패링 불가 느낌표, 플레이어 가드 스태미나 눈금), 투사체, 파티클 순이다. 산 액터는 발밑(`y + radius`)이 작은 것부터 그려 화면 아래에 선 액터가 앞을 가리고, 발밑이 같으면 상인·적·플레이어 순, 같은 종류는 테이블 번호 순이다. 몸 위 표시는 어느 액터에도 가리지 않고 시체에는 그리지 않는다
 
 ### 보스 처치 보상 (`WorldRewards.cpp`)
 

@@ -212,6 +212,28 @@ void SceneTelegraph(Recorder& r) {
     }
 }
 
+// 그리기 순서: 시체는 플레이어 아래에 깔리고, 산 적은 발밑이 플레이어보다 위면 뒤에, 아래면 앞에 그린다
+void SceneDepth(Recorder& r) {
+    game::World& w = r.World();
+    w.SetGodMode(true);
+    r.Step(Move(0.0f, 1.0f));
+    w.SetPlayerPosition(144.0f, 80.0f);
+    w.SpawnEnemyById("SkeletonKnight", 144.0f, 90.0f);
+    w.SpawnEnemyById("BogToad", 134.0f, 86.0f);
+    r.Step({});
+    w.KillAllEnemies();
+    // 시체는 막지 않으므로 플레이어를 시체 바로 위(화면 위쪽)에 겹쳐 세운다
+    const game::Enemy& corpse = w.EnemyState(0);
+    w.SetPlayerPosition(corpse.x - 2.0f, corpse.y - 6.0f);
+    r.Step({});
+    r.Capture("corpses below player");
+    const game::Player& p = w.PlayerState();
+    w.SpawnEnemyById("Slime", p.x - 4.0f, p.y - 8.0f);
+    w.SpawnEnemyById("SkeletonKnight", p.x + 8.0f, p.y + 6.0f);
+    r.Step({});
+    r.Capture("slime behind, knight in front");
+}
+
 // 상점 방: 진열대·가격·상인, 바닥 동전과 HUD 골드, 흥정 대사(드러나는 중·다 보임), 선택지, 말을 걸어 연 물건 목록(팔린 칸 숨김),
 // 위층 상점의 오른 가격
 void SceneShop(Recorder& r) {
@@ -702,6 +724,7 @@ const Scene kScenes[] = {
     {"charge", SceneChargeSpin},
     {"parry", SceneParry},
     {"telegraph", SceneTelegraph},
+    {"depth", SceneDepth},
     {"shop", SceneShop},
     {"bossreward", SceneBossReward},
     {"drops", SceneDrops},

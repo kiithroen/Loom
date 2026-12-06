@@ -4,8 +4,10 @@
 #include <array>
 #include <cctype>
 #include <cmath>
+#include <cstdint>
 #include <string>
 #include <string_view>
+#include <vector>
 
 #include "Framework/ErrorStrip.h"
 #include "Framework/Profiler.h"
@@ -686,6 +688,10 @@ void DrawPlayerSprite(const game::SpriteAtlas& atlas, int px, int py, const game
             atlas.DrawRegion(game::fx::kShieldBar[fs.index], px, py, fs.flipX, fs.flipY, shieldCol);
         }
     }
+}
+
+// 플레이어 발밑의 가드 스태미나 눈금. 액터를 다 그린 뒤 얹어 앞에 선 적에 가리지 않게 한다
+void DrawPlayerOverlay(int px, int py, const game::Player& player) {
     if (player.hp > 0 && (player.guard.active || player.guard.stamina < player.guard.maxStamina || player.guard.breakTicks > 0)) {
         const int totalW = player.guard.maxStamina * 4 - 1;
         const int startX = px - totalW / 2;
@@ -800,9 +806,6 @@ void DrawEnemySprite(const game::SpriteAtlas& atlas, const game::Enemy& enemy, c
         Color tCol = (enemy.telegraph == game::TelegraphKind::Unparryable) ? game::palette::kRed : game::palette::kGold;
         const float shrink = kTelegraphRingShrinkPx * (1.0f - TelegraphProgress(enemy));
         atlas.DrawRegion(RingFor(enemy.radius + 5.6f + shrink), px, py, false, false, tCol);
-        if (enemy.telegraph == game::TelegraphKind::Unparryable) {
-            atlas.DrawRegion(game::fx::kExclaim, px, py - static_cast<int>(enemy.radius) - 11);
-        }
     }
 
     Color tint = WHITE;
@@ -933,6 +936,18 @@ void DrawEnemySprite(const game::SpriteAtlas& atlas, const game::Enemy& enemy, c
             drawBody([&] { atlas.DrawCellScaled(col, row, PosedRect(px, py, 16.0f, pose), flipX, tint); });
         }
     }
+}
+
+// 적 몸 위에 얹는 표시(패링 불가 느낌표·베기 호·체력 막대). 액터를 다 그린 뒤 얹어 다른 액터에 가리지 않게 하고, 시체에는 그리지 않는다
+void DrawEnemyOverlay(const game::SpriteAtlas& atlas, const game::Enemy& enemy, int originX, int originY) {
+    if (enemy.dead) {
+        return;
+    }
+    const int px = originX + framework::SnapToPixel(enemy.x);
+    const int py = originY + framework::SnapToPixel(enemy.y);
+    if (enemy.telegraph == game::TelegraphKind::Unparryable) {
+        atlas.DrawRegion(game::fx::kExclaim, px, py - static_cast<int>(enemy.radius) - 11);
+    }
     DrawStrikeArc(atlas, enemy, px, py);
 
     int barW = 14;
@@ -944,6 +959,24 @@ void DrawEnemySprite(const game::SpriteAtlas& atlas, const game::Enemy& enemy, c
         int fillW = (barW * enemy.hp) / enemy.maxHp;
         DrawRectangle(barX, barY, fillW, barH, game::palette::kSlimeBright);
     }
+}
+
+// y 정렬 패스에 넣는 산 액터 하나. 발밑(충돌 원 아래 끝)이 같으면 상인, 적, 플레이어 순으로 그리고 같은 종류는 번호 순이다
+enum class ActorLayerKind : uint8_t { Npc, Enemy, Player };
+struct ActorDrawItem {
+    float footY = 0.0f;
+    ActorLayerKind kind = ActorLayerKind::Player;
+    size_t index = 0;
+};
+
+bool DrawsBefore(const ActorDrawItem& a, const ActorDrawItem& b) {
+    if (a.footY != b.footY) {
+        return a.footY < b.footY;
+    }
+    if (a.kind != b.kind) {
+        return a.kind < b.kind;
+    }
+    return a.index < b.index;
 }
 
 // 연출 파티클. 남은 수명 비율로 알파와 크기를 줄인다
@@ -1247,6 +1280,7 @@ void RenderWorld(const SpriteAtlas& atlas, const World& world, int width, int he
             int py = kHudHeight + framework::SnapToPixel(curScreenY);
             LOOM_PROFILE_SCOPE("Actors");
             DrawPlayerSprite(atlas, px, py, player, state.playerWalkTicks, world.Combat());
+            DrawPlayerOverlay(px, py, player);
         } else {
             auto [camX, camY] = ComputeCameraOffset(world.CurrentRoom(), player.x, player.y);
             auto [shakeX, shakeY] = world.ShakeOffset();
@@ -1258,29 +1292,55 @@ void RenderWorld(const SpriteAtlas& atlas, const World& world, int width, int he
             }
             {
                 LOOM_PROFILE_SCOPE("Actors");
-                // 상인은 플레이어보다 위(뒤)에 있으면 먼저, 아래(앞)에 있으면 나중에 그린다
-                for (const game::Npc& npc : world.Npcs()) {
-                    if (npc.y <= player.y) {
-                        DrawNpcSprite(atlas, npc, player, world.TickCount(), originX, originY);
-                    }
-                }
-                int px = originX + framework::SnapToPixel(player.x);
-                int py = originY + framework::SnapToPixel(player.y);
-                DrawPlayerSprite(atlas, px, py, player, state.playerWalkTicks, world.Combat());
-                for (const game::Npc& npc : world.Npcs()) {
-                    if (npc.y > player.y) {
-                        DrawNpcSprite(atlas, npc, player, world.TickCount(), originX, originY);
-                    }
-                }
-
                 const auto& enemies = world.Enemies();
-                for (size_t i = 0; i < enemies.Size(); ++i) {
-                    if (!enemies.IsLive(i)) {
-                        continue;
-                    }
+                const auto& npcs = world.Npcs();
+                auto drawEnemy = [&](size_t i) {
                     DrawEnemySprite(atlas, enemies[i], world.FindEnemyDef(enemies[i].defId), world.EnemyStateName(i),
                                     player, world.TickCount(), originX, originY);
+                };
+                // 시체는 바닥에 깔린 것으로 보고 산 액터보다 먼저 그린다
+                for (size_t i = 0; i < enemies.Size(); ++i) {
+                    if (enemies.IsLive(i) && enemies[i].dead) {
+                        drawEnemy(i);
+                    }
                 }
+                // 산 액터는 발밑이 화면 위인 것부터 그려 아래(앞)에 선 액터가 뒤를 가리게 한다
+                static std::vector<ActorDrawItem> order;
+                order.clear();
+                order.push_back({player.y + player.radius, ActorLayerKind::Player, 0});
+                for (size_t i = 0; i < npcs.Size(); ++i) {
+                    if (npcs.IsLive(i)) {
+                        order.push_back({npcs[i].y + npcs[i].radius, ActorLayerKind::Npc, i});
+                    }
+                }
+                for (size_t i = 0; i < enemies.Size(); ++i) {
+                    if (enemies.IsLive(i) && !enemies[i].dead) {
+                        order.push_back({enemies[i].y + enemies[i].radius, ActorLayerKind::Enemy, i});
+                    }
+                }
+                std::sort(order.begin(), order.end(), DrawsBefore);
+                const int px = originX + framework::SnapToPixel(player.x);
+                const int py = originY + framework::SnapToPixel(player.y);
+                for (const ActorDrawItem& item : order) {
+                    switch (item.kind) {
+                        case ActorLayerKind::Player:
+                            DrawPlayerSprite(atlas, px, py, player, state.playerWalkTicks, world.Combat());
+                            break;
+                        case ActorLayerKind::Npc:
+                            DrawNpcSprite(atlas, npcs[item.index], player, world.TickCount(), originX, originY);
+                            break;
+                        case ActorLayerKind::Enemy:
+                            drawEnemy(item.index);
+                            break;
+                    }
+                }
+                // 체력 막대·공격 표시는 어느 액터에도 가리지 않게 맨 위에 얹는다
+                for (size_t i = 0; i < enemies.Size(); ++i) {
+                    if (enemies.IsLive(i)) {
+                        DrawEnemyOverlay(atlas, enemies[i], originX, originY);
+                    }
+                }
+                DrawPlayerOverlay(px, py, player);
 
                 for (const game::Projectile& proj : world.Projectiles()) {
                     DrawProjectileSprite(atlas, proj, originX, originY);
