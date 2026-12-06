@@ -1,8 +1,9 @@
 // 서바이버 샘플 화면 확인용 캡처 도구(데스크톱 전용). 숨긴 창에서 느린 원을 그리며 걷고(레벨업 선택은 아래로 한 칸 옮겨 고른다)
-// 정해진 틱의 화면을 한 장의 PNG 시트로 모은다. 사용: loom_survivor_capture [skills|boss|stress] <출력.png>
+// 정해진 틱의 화면을 한 장의 PNG 시트로 모은다. 사용: loom_survivor_capture [skills|boss|stress|stress-skills] <출력.png>
 // skills 장면은 시작하자마자 공격 스킬을 최대 레벨로 올리고 진화까지 시켜 둔 채 같은 길을 걷는다.
 // boss 장면은 시작하자마자 엘리트와 보스를 띄우고, 상자가 생기면 플레이어를 옮겨 줍게 하고, 마지막에 런을 클리어로 끝내 결과 화면을 찍는다
-// stress 장면은 부하 시험 좀비를 깔아 몰려들게 둔 뒤 틱과 그리기를 프레임 프로파일러로 재 보고서를 찍는다(Release 로 잰다)
+// stress 장면은 부하 시험 좀비를 깔아 몰려들게 둔 뒤 틱과 그리기를 프레임 프로파일러로 재 보고서를 찍는다(Release 로 잰다).
+// stress-skills 는 skills 장면의 스킬을 주고, 매 틱 스폰 고리에서 적 상한까지 좀비를 채워 히트박스 판정·그리기까지 잰다
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
@@ -46,6 +47,7 @@ constexpr int kBossClearTick = 1800;
 constexpr int kStressCount = 800;
 constexpr int kStressSettleTicks = 120;
 constexpr int kStressCaptureEvery = 40;
+constexpr float kGoldenAngle = 2.39996323f;
 
 
 // 공격 스킬 넷을 올리고 Bolt·Aura 를 진화시킨다. 진화 조건과 칸 수는 레벨업 스크립트 몫이라 여기서는 따지지 않는다
@@ -76,12 +78,24 @@ void SetupBossScene(survivor::World& world) {
 }
 
 // stress 장면. 무적으로 원을 그리며 걷고(선택 화면은 바로 확정) 마지막 kHistory 틱만 프로파일러로 잰다.
-// 구역 이름은 앱 루프와 같게 Tick·Render 로 둬 게임 안 HUD 와 같은 표로 읽는다
+// 구역 이름은 앱 루프와 같게 Tick·Render 로 둬 게임 안 HUD 와 같은 표로 읽는다.
+// withSkills 면 공격 스킬을 최대로 주고, 처음부터 틱마다 스폰 고리(spawnRingRadius)에 적 상한(maxEnemies)까지 좀비를 채운다.
+// 상한이 늘 차 있고 쓰러지는 만큼 바로 들어오므로 실제 웨이브가 낼 수 있는 가장 무거운 유입이다
 void RunStressScene(survivor::World& world, const survivor::SpriteSheet& art, const RenderTexture2D& target,
-                    framework::FrameSheet& sheet) {
+                    framework::FrameSheet& sheet, bool withSkills) {
     world.SetGodMode(true);
     world.Step({});
-    const int spawned = survivor::SpawnStressRing(world, kStressCount);
+    int zombie = 0;
+    for (size_t i = 0; i < survivor::kEnemyKinds.size(); ++i) {
+        zombie = std::string_view(survivor::kEnemyKinds[i].name) == "Zombie" ? static_cast<int>(i) : zombie;
+    }
+    int spawned = 0;
+    int refillSerial = 0;
+    if (withSkills) {
+        GrantShowcaseSkills(world);
+    } else {
+        spawned = survivor::SpawnStressRing(world, kStressCount);
+    }
     framework::Profiler& prof = framework::Profiler::Instance();
     const float omega = 6.2831853f / (kLoopSeconds * survivor::kTickRate);
     const int total = kStressSettleTicks + framework::Profiler::kHistory;
@@ -94,6 +108,15 @@ void RunStressScene(survivor::World& world, const survivor::SpriteSheet& art, co
         in.moveX = std::cos(static_cast<float>(tick) * omega);
         in.moveY = std::sin(static_cast<float>(tick) * omega);
         in.confirmPressed = world.CurrentChoice().open;
+        if (withSkills) {
+            const survivor::Player& p = world.PlayerState();
+            for (int n = world.EnemyCount(); n < survivor::kTuning.maxEnemies; ++n, ++refillSerial) {
+                const float a = kGoldenAngle * static_cast<float>(refillSerial);
+                world.SpawnEnemy(zombie, p.x + std::cos(a) * survivor::kTuning.spawnRingRadius,
+                                 p.y + std::sin(a) * survivor::kTuning.spawnRingRadius);
+                ++spawned;
+            }
+        }
         {
             LOOM_PROFILE_SCOPE("Tick");
             world.Step(in);
@@ -105,6 +128,8 @@ void RunStressScene(survivor::World& world, const survivor::SpriteSheet& art, co
             EndTextureMode();
         }
         prof.SetCounter("enemies", world.EnemyCount());
+        prof.SetCounter("hitboxes", static_cast<int64_t>(world.Hitboxes().size()));
+        prof.SetCounter("gems", static_cast<int64_t>(world.Gems().size()));
         prof.EndFrame(1.0f / static_cast<float>(survivor::kTickRate));
         if (tick > kStressSettleTicks && (tick - kStressSettleTicks) % kStressCaptureEvery == 0) {
             char label[64];
@@ -121,9 +146,10 @@ int main(int argc, char** argv) {
     const std::string_view scene = argc == 3 ? std::string_view(argv[1]) : std::string_view{};
     const bool skillsScene = scene == "skills";
     const bool bossScene = scene == "boss";
-    const bool stressScene = scene == "stress";
+    const bool stressSkillsScene = scene == "stress-skills";
+    const bool stressScene = scene == "stress" || stressSkillsScene;
     if (argc < 2 || argc > 3 || (argc == 3 && !skillsScene && !bossScene && !stressScene)) {
-        std::fprintf(stderr, "사용: loom_survivor_capture [skills|boss|stress] <출력.png>\n");
+        std::fprintf(stderr, "사용: loom_survivor_capture [skills|boss|stress|stress-skills] <출력.png>\n");
         return 2;
     }
     const char* outPath = argv[argc - 1];
@@ -159,7 +185,7 @@ int main(int argc, char** argv) {
     {
         framework::FrameSheet sheet(kSheetColumns, kFrameScale);
         if (stressScene) {
-            RunStressScene(world, art, target, sheet);
+            RunStressScene(world, art, target, sheet, stressSkillsScene);
         } else {
             std::vector<int> captureTicks(std::begin(kCaptureTicks), std::end(kCaptureTicks));
             if (skillsScene) {
