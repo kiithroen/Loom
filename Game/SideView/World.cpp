@@ -59,8 +59,14 @@ bool World::ReloadScripts(const std::filesystem::path& dir, std::string& error) 
         return false;
     }
     ForgetInstances();
-    SpawnPlayerScript();
-    CullAndSpawnMobs();
+    player_.wallSliding = false;
+    player_.charge = 0;
+    if (player_.deadTicks == 0) {
+        SpawnPlayerScript();
+    }
+    if (transition_.phase == TransitionPhase::None) {
+        CullAndSpawnMobs();
+    }
     return true;
 }
 
@@ -230,7 +236,9 @@ void World::Step(const Input& input) {
     UpdateEffects();
     MoveShots();
     MoveEnemyShots();
-    CheckPlayerHits();
+    if (transition_.phase == TransitionPhase::None) {
+        CheckPlayerHits();
+    }
     CullAndSpawnMobs();
     // 쓰러진 틱에는 줄이지 않는다. 그래서 쓰러진 틱 뒤 respawnTicks 번째 틱에 다시 시작한다
     if (!alive && --player_.deadTicks == 0) {
@@ -240,7 +248,7 @@ void World::Step(const Input& input) {
 
 // 몸통 전체가 문 높이 안에 든 채로 문에 붙어 그쪽으로 밀고 있으면 전환을 시작한다
 void World::TryEnterDoor() {
-    if (DoorsLocked()) {
+    if (DoorsLocked() || player_.hurtTicks > 0 || player_.deadTicks > 0) {
         return;
     }
     const int side = player_.moveX;
@@ -320,6 +328,8 @@ void World::BeginScroll() {
     b.facing = t.side;
     p.dashTicks = 0;
     p.kickTicks = 0;
+    p.hurtTicks = 0;
+    p.wallSliding = false;
     p.dashJump = false;
     current_ = t.toRoom;
     spawnStates_.assign(to.spawns.size(), {});

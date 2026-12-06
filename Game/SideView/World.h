@@ -132,6 +132,8 @@ struct Transition {
 class World {
 public:
     World();
+    World(const World&) = delete;
+    World& operator=(const World&) = delete;
 
     // 스크립트를 컴파일해 바꾸고 방을 처음 상태로 되돌린다. 실패하면 돌던 모듈·상태를 그대로 둔다
     bool LoadScripts(const std::filesystem::path& dir, std::string& error);

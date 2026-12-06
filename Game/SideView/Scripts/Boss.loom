@@ -83,7 +83,6 @@ script Boss
             track
             {
                 wait 0.3s;
-                FacePlayer();
                 FireSpread(PlayerPos() - self.Pos, 5, 18.0, SHOT_SPEED + 0.4, SHOT_DAMAGE);
                 wait 0.9s;
             }
