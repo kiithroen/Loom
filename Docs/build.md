@@ -5,6 +5,7 @@
 - PC: Visual Studio 2026(C++ 데스크톱 워크로드). CMake 가 PATH 에 없으면 Visual Studio 에 든 것을 쓴다
 - 웹: Emscripten SDK(`EMSDK` 환경변수, 없으면 `C:\emsdk`·`D:\emsdk` 순서로 찾는다). SDK 위치를 바꾸면 `build-web/` 을 지우고 다시 구성한다
 - 안드로이드: Android SDK(API 35), NDK(`27.2.12479018`), CMake `3.22.1`, JDK 17+
+- 안드로이드 에뮬레이터: APK 는 arm64 만 담지만 API 35 x86_64 이미지(`google_apis`)가 arm64 를 번역해 돌린다. 호스트 GPU(`-gpu host`)로 띄운다. SwiftShader(`-gpu swiftshader_indirect`)는 GLES 3.0 이라 그래픽 기준 안내 화면이 뜬다. 호스트 GPU 로 부팅하다 에뮬레이터가 죽으면 `-feature -Vulkan` 을 더한다
 - 실행: 데스크톱 OpenGL 3.3, 안드로이드 OpenGL ES 3.1 과 `EXT_color_buffer_float`, 웹 WebGL 2 와 `EXT_color_buffer_float`([`architecture.md`](architecture.md) 그래픽 기준). 못 미치면 게임 대신 안내 화면이 뜨고 로그에 `GRAPHICS:` 줄이 남는다
 
 ## 명령
