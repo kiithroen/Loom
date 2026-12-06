@@ -1025,14 +1025,16 @@ void DrawParticles(const game::SpriteAtlas& atlas, const game::World& world, int
 void DrawProjectileSprite(const game::SpriteAtlas& atlas, const game::Projectile& proj, int originX, int originY) {
     float cx = static_cast<float>(originX) + proj.x * kTileSize;
     float cy = static_cast<float>(originY) + proj.y * kTileSize;
-    float angleDeg = std::atan2(proj.vy, proj.vx) * (180.0f / 3.14159265f);
+    const int dir = Dir8(std::atan2(proj.vy, proj.vx));
+    const int x = static_cast<int>(std::lround(cx));
+    const int y = static_cast<int>(std::lround(cy));
     if (proj.kind == game::ProjectileKind::SwordBeam) {
         // 8 방향으로 맞춘 초승달 검기. 강화 검기(패링 카운터·불꽃 파도)는 금빛이다
-        atlas.DrawRegion(game::fx::kBeam[proj.empowered ? 1 : 0][Dir8(std::atan2(proj.vy, proj.vx))], static_cast<int>(std::lround(cx)),
-                         static_cast<int>(std::lround(cy)));
+        atlas.DrawRegion(game::fx::kBeam[proj.empowered ? 1 : 0][dir], x, y);
         return;
     }
-    atlas.DrawCellRotated(proj.reflected ? 6 : 5, 7, cx, cy, angleDeg);
+    // 8 방향으로 맞춘 화살. 패링으로 되받아친 화살은 금빛이다
+    atlas.DrawRegion(game::fx::kArrow[proj.reflected ? 1 : 0][dir], x, y);
 }
 
 void DrawHud(const game::SpriteAtlas& atlas, const game::World& world, int width) {

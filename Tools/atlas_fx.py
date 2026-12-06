@@ -363,6 +363,28 @@ def beam(direction8, color):
     return cv
 
 
+def arrow(direction8, reflected):
+    """화살. 기준점이 화살 가운데이고 촉이 나는 쪽을 향한다. 적 화살은 붉은 촉·흰 대, 되받아친 화살은 금빛이다"""
+    head, shaft, fletch = ("g", "W", "c") if reflected else ("R", "w", "o")
+    cv = Canvas(16)
+    ang = math.radians(45.0 * direction8)
+    fx, fy = math.cos(ang), math.sin(ang)
+    diagonal = direction8 % 2 == 1
+    half = 0.5 if diagonal else 1.0
+    tip = 4.5 if diagonal else 5.0
+    for x, y, dx, dy in cv.pixels():
+        # 나는 방향 축(a)과 옆 축(b)으로 돌린 좌표
+        a = dx * fx + dy * fy
+        b = abs(-dx * fy + dy * fx)
+        if 2.0 <= a <= 6.0 and b <= (6.0 - a) * 0.5 + 0.3:
+            cv.put(x, y, "W" if a >= tip else head)
+        elif -5.0 <= a < 2.0 and b <= half:
+            cv.put(x, y, shaft)
+        elif -6.0 <= a <= -3.5 and half < b <= half + 1.0:
+            cv.put(x, y, fletch)
+    return cv
+
+
 def blob():
     cv = Canvas(16)
     for x, y, dx, dy in cv.pixels():
@@ -443,6 +465,7 @@ def build_sprites():
         ("kBucklerBody", "버클러 방패 몸통 [0 동·1 남]", east_south(buckler_body())),
         ("kBucklerRim", "버클러 방패 테두리 [0 동·1 남]. 흰색", east_south(buckler_rim())),
         ("kBeam", "검기 [0 청록·1 금][8 방향]", [[beam(d, "c") for d in range(8)], [beam(d, "g") for d in range(8)]]),
+        ("kArrow", "화살 [0 적·1 되받아침][8 방향]. 기준점이 화살 가운데", [[arrow(d, False) for d in range(8)], [arrow(d, True) for d in range(8)]]),
         ("kBlob", "스프라이트가 없는 적의 대체 몸. 흰색 계열이라 tint 로 색을 입힌다", blob()),
         ("kDialogArrow", "대화창 넘김 화살표. 기준점이 왼쪽 위", dialog_arrow()),
     ]

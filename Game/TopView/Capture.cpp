@@ -1,5 +1,6 @@
 // 화면 확인용 캡처 도구(데스크톱 전용). 숨긴 창에서 게임 월드를 정해진 입력으로 돌리며 고른 틱의 가상 해상도 화면을
 // 한 장의 PNG 시트로 모은다. 사용: loom_topview_capture <장면> <출력.png>. 장면 목록은 인자 없이 실행하면 나온다
+#include <cmath>
 #include <cstdint>
 #include <cstdio>
 #include <functional>
@@ -137,7 +138,7 @@ void SceneChargeSpin(Recorder& r) {
     r.Capture("spin t13");
 }
 
-// 화살 패링의 십자 섬광·금색 불꽃·강한 흔들림을 본다
+// 화살 패링의 십자 섬광·금색 불꽃·강한 흔들림과 되받아친 금빛 화살을 본다
 void SceneParry(Recorder& r) {
     FaceEastAtCenter(r);
     r.World().SetGodMode(false);
@@ -164,6 +165,8 @@ void SceneParry(Recorder& r) {
     r.Capture("parry t3 (hitstop)");
     r.Step(guard, 4);
     r.Capture("parry t7");
+    r.Step({}, 12);
+    r.Capture("reflected arrow t19");
 }
 
 // 해골 기사의 예고(시작·중간·끝 떨림)와 공격 런지·베기 호, 맞은 플레이어의 흰 실루엣을 본다
@@ -618,6 +621,18 @@ void SceneFx(Recorder& r) {
     r.Step({0.0f, -1.0f});
     r.Step(Attack(false));
     r.Capture("bow north t1");
+    r.Step({}, 30);
+    // 플레이어 둘레 8 방향으로 바깥을 향해 나는 적 화살
+    for (int d = 0; d < 8; ++d) {
+        const float a = 0.78539816f * static_cast<float>(d);
+        game::ProjectileSpawnDesc arrow;
+        arrow.x = 7.5f + std::cos(a) * 2.5f;
+        arrow.y = 5.5f + std::sin(a) * 2.5f;
+        arrow.dirX = std::cos(a);
+        arrow.dirY = std::sin(a);
+        w.SpawnProjectile(arrow);
+    }
+    r.Capture("arrows 8 dirs");
 }
 
 // stress 장면: 무적으로 시작 방에 서서 부하 시험 적 kStressCount 마리를 띄우고, 몰려드는 kStressSettleTicks 틱 뒤

@@ -51,7 +51,6 @@ public:
 
     void DrawCell(int col, int row, int px, int py, bool flipX = false, Color tint = WHITE) const;
     void DrawCellScaled(int col, int row, Rectangle dst, bool flipX = false, Color tint = WHITE) const;
-    void DrawCellRotated(int col, int row, float cx, float cy, float angleDeg, Color tint = WHITE) const;
     // 연출 영역 r 을 기준점이 (x, y) 에 오게 그린다. flipX·flipY 는 기준점을 축으로 뒤집는다
     void DrawRegion(const fx::Region& r, int x, int y, bool flipX = false, bool flipY = false, Color tint = WHITE) const;
     void DrawBoss(int col, int row, int cx, int cy, bool flipX = false, Color tint = WHITE) const;

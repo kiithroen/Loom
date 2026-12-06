@@ -36,13 +36,6 @@ void SpriteAtlas::DrawCellScaled(int col, int row, Rectangle dst, bool flipX, Co
     atlas_.Draw(Cells(col, row, 1), dst, flipX, false, silhouette_, tint);
 }
 
-// (cx, cy)를 셀 중심으로 삼아 angleDeg 만큼 회전해 그린다. 투사체처럼 방향이 있는 스프라이트용이다
-void SpriteAtlas::DrawCellRotated(int col, int row, float cx, float cy, float angleDeg, Color tint) const {
-    const float size = static_cast<float>(kAtlasCellSize);
-    const Rectangle dst{cx, cy, size, size};
-    atlas_.Draw(Cells(col, row, 1), dst, false, false, silhouette_, tint, Vector2{size * 0.5f, size * 0.5f}, angleDeg);
-}
-
 void SpriteAtlas::DrawRegion(const fx::Region& r, int x, int y, bool flipX, bool flipY, Color tint) const {
     // 뒤집으면 기준점도 반대편 끝에서 잰다
     const int left = x - (flipX ? r.w - r.ax : r.ax);
