@@ -16,10 +16,11 @@ inline float SrgbToLinear(float c) {
 // 그대로 둔다. 밝기를 1 보다 크게 주면 스프라이트가 제 색으로 밝아져(픽셀아트의 색 단계가 남는다) 1.0 을 넘는 픽셀이 번진다.
 // 이미시브는 모든 불투명 픽셀에 같은 색을 더한다. 스프라이트 일부만 빛나게 하려면 아틀라스의 발광 텍셀(SpriteGlow.h)을 쓴다.
 // 외곽선은 세기가 0보다 클 때 DrawSprite 로 그린 스프라이트의 불투명 텍셀 상하좌우 바깥 한 텍셀에 외곽선 색 × 세기를 그린다.
-// rim 이 0보다 크면 가장자리 텍셀(불투명하고 상하좌우 중 투명한 이웃이 있는 텍셀)이 방향광(SetDirectionalLight)을 받는다:
-// 3x3 소벨로 구한 불투명도 기울기의 반대 방향을 바깥 노말로 보고, 그 노말이 빛이 오는 쪽을 향한 정도(코사인, 음수는 0)만큼
-// 방향광 색 × 세기 × rim 을 더한다. 노말은 화면 미분으로 캔버스 방향으로 옮기므로 뒤집기·회전·확대를 따른다. 이웃은 텍스처에서
-// 바로 읽으므로 림 라이트를 쓰는 스프라이트는 아틀라스에서 둘레 한 텍셀이 비어 있어야 한다(외곽선 패스에는 림을 더하지 않는다)
+// rim 이 0보다 크면 실루엣 둘레의 띠가 방향광(SetDirectionalLight)을 받는다. 불투명 텍셀마다 5x5 이웃에서 가장 가까운 투명
+// 텍셀까지 거리 d(텍셀 가운데 사이)를 재 띠 가중치 clamp(1 - (d - 1) / rimWidth, 0, 1)를 정하고(바깥 줄이 1, rimWidth 는 1 ~ 2),
+// 불투명 이웃을 거리 제곱으로 나눠 더한 안쪽 방향의 반대를 바깥 노말로 본다. 그 노말이 빛이 오는 쪽을 향한 정도(코사인, 음수는 0)
+// × 띠 가중치만큼 방향광 색 × 세기 × rim 을 더한다. 노말은 화면 미분으로 캔버스 방향으로 옮기므로 뒤집기·회전·확대를 따른다.
+// 이웃은 텍스처에서 바로 읽으므로 림 라이트를 쓰는 스프라이트는 아틀라스에서 둘레 두 텍셀이 비어 있어야 한다(외곽선 패스에는 림을 더하지 않는다)
 struct SpriteMaterial {
     float brightness = 1.0f;
     Color emissive = {0, 0, 0, 255};
@@ -27,6 +28,7 @@ struct SpriteMaterial {
     Color outline = {0, 0, 0, 255};
     float outlineIntensity = 0.0f;
     float rim = 0.0f;
+    float rimWidth = 1.0f;
 };
 
 // 캔버스 전체에 하나 있는 가상 방향광. 림 라이트(SpriteMaterial::rim)만 이 빛을 받고 알베도는 그대로다.
@@ -73,6 +75,7 @@ private:
     int outlineLoc_ = -1;
     int spriteRectLoc_ = -1;
     int rimLoc_ = -1;
+    int rimWidthLoc_ = -1;
     int lightDirLoc_ = -1;
     int lightColorLoc_ = -1;
     SpriteMaterial material_{};

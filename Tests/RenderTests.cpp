@@ -578,7 +578,7 @@ bool TestBloom(std::string& error) {
 bool TestRimLight(std::string& error) {
     constexpr int kAtlas = 8;
     constexpr int kSprite = 6;
-    // 아틀라스 (1,1) 의 6x6 스프라이트. 둘레 한 텍셀은 비어 있다
+    // 아틀라스 (1,1) 의 6x6 스프라이트. 아틀라스 밖은 투명으로 읽히므로 둘레 두 텍셀이 비어 있는 셈이다
     const char* kMask[kSprite] = {"##....", "####..", "######", "######", ".#####", "...###"};
     const Color body = {40, 40, 40, 255};
     const Color background = {0, 0, 0, 255};
@@ -595,10 +595,12 @@ bool TestRimLight(std::string& error) {
     struct Placement {
         int x, y, scale;
         bool flipX, flipY;
-        float rim;
+        float rim, rimWidth;
     };
-    const Placement placements[] = {{1, 1, 1, false, false, 1.0f}, {9, 1, 1, true, false, 1.0f}, {17, 1, 1, false, true, 1.0f},
-                                    {25, 1, 1, true, true, 1.0f},  {1, 9, 2, false, false, 1.0f}, {17, 9, 1, false, false, 0.0f}};
+    const Placement placements[] = {{1, 1, 1, false, false, 1.0f, 1.0f},  {9, 1, 1, true, false, 1.0f, 1.0f},
+                                    {17, 1, 1, false, true, 1.0f, 1.0f},  {25, 1, 1, true, true, 1.0f, 1.0f},
+                                    {1, 9, 2, false, false, 1.0f, 2.0f},  {17, 9, 1, false, false, 0.0f, 1.0f},
+                                    {25, 9, 1, false, false, 1.0f, 2.0f}, {17, 16, 1, true, true, 1.0f, 1.5f}};
     constexpr int kW = 32;
     constexpr int kH = 22;
     framework::DirectionalLight light;
@@ -612,6 +614,7 @@ bool TestRimLight(std::string& error) {
     for (const Placement& p : placements) {
         SpriteMaterial material;
         material.rim = p.rim;
+        material.rimWidth = p.rimWidth;
         framework::SetSpriteMaterial(material);
         const auto size = static_cast<float>(kSprite * p.scale);
         framework::DrawSprite(texture, {1, 1, p.flipX ? -6.0f : 6.0f, p.flipY ? -6.0f : 6.0f},
@@ -628,20 +631,29 @@ bool TestRimLight(std::string& error) {
     const float len = std::hypot(light.direction.x, light.direction.y);
     const float toLightX = -light.direction.x / len;
     const float toLightY = -light.direction.y / len;
-    // 텍셀 (sx, sy) 가 받는 빛의 코사인. 가장자리가 아니면 0 이다
+    // 텍셀 (sx, sy) 가 받는 빛의 띠 가중치 × 코사인. 5x5 이웃에서 가장 가까운 투명 텍셀까지 거리로 띠 가중치를,
+    // 불투명 이웃을 거리 제곱으로 나눠 더한 안쪽 방향의 반대로 바깥 노말을 구한다
     auto facing = [&](int sx, int sy, const Placement& p) {
-        if (opaque(sx, sy) == 0.0f ||
-            std::min(std::min(opaque(sx - 1, sy), opaque(sx + 1, sy)), std::min(opaque(sx, sy - 1), opaque(sx, sy + 1))) > 0.0f) {
-            return 0.0f;
+        float inX = 0.0f;
+        float inY = 0.0f;
+        float dist = 9.0f;
+        for (int dy = -2; dy <= 2; ++dy) {
+            for (int dx = -2; dx <= 2; ++dx) {
+                const int r2 = dx * dx + dy * dy;
+                if (r2 == 0) {
+                    continue;
+                }
+                const float o = opaque(sx + dx, sy + dy);
+                inX += static_cast<float>(dx) * o / static_cast<float>(r2);
+                inY += static_cast<float>(dy) * o / static_cast<float>(r2);
+                dist = o == 0.0f ? std::min(dist, std::sqrt(static_cast<float>(r2))) : dist;
+            }
         }
-        float nx = -((opaque(sx + 1, sy - 1) + 2 * opaque(sx + 1, sy) + opaque(sx + 1, sy + 1)) -
-                     (opaque(sx - 1, sy - 1) + 2 * opaque(sx - 1, sy) + opaque(sx - 1, sy + 1)));
-        float ny = -((opaque(sx - 1, sy + 1) + 2 * opaque(sx, sy + 1) + opaque(sx + 1, sy + 1)) -
-                     (opaque(sx - 1, sy - 1) + 2 * opaque(sx, sy - 1) + opaque(sx + 1, sy - 1)));
-        nx = p.flipX ? -nx : nx;
-        ny = p.flipY ? -ny : ny;
+        const float band = std::clamp(1.0f - (dist - 1.0f) / p.rimWidth, 0.0f, 1.0f);
+        const float nx = p.flipX ? inX : -inX;
+        const float ny = p.flipY ? inY : -inY;
         const float n = std::hypot(nx, ny);
-        return n > 0.0f ? std::max(0.0f, (nx * toLightX + ny * toLightY) / n) : 0.0f;
+        return n > 1e-5f ? band * std::max(0.0f, (nx * toLightX + ny * toLightY) / n) : 0.0f;
     };
     int lit = 0;
     for (int y = 0; y < kH; ++y) {

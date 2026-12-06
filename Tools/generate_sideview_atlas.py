@@ -22,9 +22,9 @@ ATLAS_PATH = ROOT / "Game" / "SideView" / "Assets" / "atlas.png"
 LAYOUT_PATH = ROOT / "Game" / "SideView" / "AtlasLayout.h"
 GLOW_HEADER_PATH = ROOT / "Framework" / "SpriteGlow.h"
 ATLAS_WIDTH = 256
-# 스프라이트 둘레와 아틀라스 가장자리에 비워 두는 텍셀 수. 림 라이트(SpriteMaterial::rim)가 가장자리 텍셀의 이웃을
+# 스프라이트 둘레와 아틀라스 가장자리에 비워 두는 텍셀 수. 림 라이트(SpriteMaterial::rim)가 텍셀마다 두 칸 안의 이웃을
 # 읽으므로 옆 스프라이트가 이웃으로 읽히지 않게 한다
-SPRITE_GAP = 1
+SPRITE_GAP = 2
 
 # 글자 -> (C++ 이름, RGBA). '.' 은 투명이다
 PALETTE = {

@@ -1,5 +1,6 @@
 #include "Framework/SceneShader.h"
 
+#include <algorithm>
 #include <string>
 
 #include "Framework/SpriteGlow.h"
@@ -42,8 +43,8 @@ void main() {
 // brightness 는 알베도 × 틴트에 곱하는 배율, emissive 는 선형 색 × 세기, outline.rgb 는 선형 색 × 세기이고 outline.w 가 1 이면 외곽선 패스다.
 // 발광 텍셀(SpriteGlow.h, GLOW_LEVELS·GLOW_STEP 은 앞에 붙이는 정의)은 불투명으로 보고 알베도에 발광 배율을 곱한다.
 // 외곽선 패스는 spriteRect(텍셀, 끝 제외) 바깥을 투명으로 보고, 비어 있는 텍셀은 상하좌우 이웃의 최대 불투명도로 외곽선을 그린다.
-// 림 라이트(rim > 0)는 가장자리 텍셀의 3x3 소벨 기울기를 텍셀 좌표 → 화면 좌표(미분의 전치 곱) → 캔버스 좌표(렌더 텍스처는 화면 y 가
-// 위라 y 를 뒤집는다)로 옮긴 바깥 노말과 lightDir(빛이 오는 쪽, 정규화)의 코사인만큼 lightColor(선형 색 × 세기)를 더한다.
+// 림 라이트(rim > 0)는 바깥 노말(5x5 이웃의 안쪽 방향 반대)을 텍셀 좌표 → 화면 좌표(미분의 전치 곱) → 캔버스 좌표(렌더 텍스처는
+// 화면 y 가 위라 y 를 뒤집는다)로 옮겨, lightDir(빛이 오는 쪽, 정규화)과의 코사인 × 띠 가중치만큼 lightColor(선형 색 × 세기)를 더한다.
 // 미분은 텍셀마다 갈리는 분기 앞에서 구한다(분기 안의 미분은 정의되지 않는다)
 constexpr const char* kSpriteFragment = R"(
 in vec2 fragTexCoord;
@@ -54,6 +55,7 @@ uniform vec3 emissive;
 uniform vec4 outline;
 uniform ivec4 spriteRect;
 uniform float rim;
+uniform float rimWidth;
 uniform vec2 lightDir;
 uniform vec3 lightColor;
 out vec4 finalColor;
@@ -78,23 +80,26 @@ float opacityAt(ivec2 p) {
     return opacity(texelFetch(texture0, p, 0).a);
 }
 
-// 텍셀 p 가 가장자리면 캔버스 좌표의 바깥 노말 쪽 방향광을 돌려준다. dtdx·dtdy 는 텍셀 좌표의 화면 미분이다.
-// 이른 return 없이 곱으로 합친다(WebGL(ANGLE)에서 이른 return 을 둔 판이 늘 0 을 돌려준 적이 있다)
+// 텍셀 p 가 림 띠 안이면 캔버스 좌표의 바깥 노말 쪽 방향광을 돌려준다. dtdx·dtdy 는 텍셀 좌표의 화면 미분이다.
+// 5x5 이웃에서 가장 가까운 투명 텍셀까지 거리(dist)와, 불투명 이웃을 거리 제곱으로 나눠 더한 안쪽 방향을 구한다.
+// 이른 return·continue 없이 곱으로 합친다(WebGL(ANGLE)에서 이른 return 을 둔 판이 늘 0 을 돌려준 적이 있다)
 vec3 rimLight(ivec2 p, vec2 dtdx, vec2 dtdy) {
-    float l = opacityAt(p + ivec2(-1, 0));
-    float r = opacityAt(p + ivec2(1, 0));
-    float u = opacityAt(p + ivec2(0, -1));
-    float d = opacityAt(p + ivec2(0, 1));
-    float lu = opacityAt(p + ivec2(-1, -1));
-    float ru = opacityAt(p + ivec2(1, -1));
-    float ld = opacityAt(p + ivec2(-1, 1));
-    float rd = opacityAt(p + ivec2(1, 1));
-    float edge = opacityAt(p) > 0.0 && min(min(l, r), min(u, d)) <= 0.0 ? 1.0 : 0.0;
-    vec2 outward = -vec2((ru + 2.0 * r + rd) - (lu + 2.0 * l + ld), (ld + 2.0 * d + rd) - (lu + 2.0 * u + ru));
-    vec2 n = vec2(dot(outward, dtdx), -dot(outward, dtdy));
+    vec2 inward = vec2(0.0);
+    float dist = 9.0;
+    for (int dy = -2; dy <= 2; ++dy) {
+        for (int dx = -2; dx <= 2; ++dx) {
+            vec2 d = vec2(float(dx), float(dy));
+            float r2 = dot(d, d);
+            float o = opacityAt(p + ivec2(dx, dy));
+            inward += r2 > 0.0 ? d * (o / r2) : vec2(0.0);
+            dist = (r2 > 0.0 && o <= 0.0) ? min(dist, sqrt(r2)) : dist;
+        }
+    }
+    float band = opacityAt(p) > 0.0 ? clamp(1.0 - (dist - 1.0) / rimWidth, 0.0, 1.0) : 0.0;
+    vec2 n = vec2(-dot(inward, dtdx), dot(inward, dtdy));
     float len = length(n);
     float facing = len > 1e-5 ? max(dot(n, lightDir) / len, 0.0) : 0.0;
-    return lightColor * (rim * edge * facing);
+    return lightColor * (rim * band * facing);
 }
 
 vec4 fetchInRect(ivec2 p) {
@@ -159,7 +164,8 @@ Shader LoadSceneShader(const char* fragment, const char* name) {
 bool operator==(const SpriteMaterial& a, const SpriteMaterial& b) {
     auto same = [](Color x, Color y) { return x.r == y.r && x.g == y.g && x.b == y.b && x.a == y.a; };
     return a.brightness == b.brightness && same(a.emissive, b.emissive) && a.emissiveIntensity == b.emissiveIntensity &&
-           same(a.outline, b.outline) && a.outlineIntensity == b.outlineIntensity && a.rim == b.rim;
+           same(a.outline, b.outline) && a.outlineIntensity == b.outlineIntensity && a.rim == b.rim &&
+           a.rimWidth == b.rimWidth;
 }
 
 SceneShaders::SceneShaders()
@@ -169,6 +175,7 @@ SceneShaders::SceneShaders()
     outlineLoc_ = GetShaderLocation(sprite_, "outline");
     spriteRectLoc_ = GetShaderLocation(sprite_, "spriteRect");
     rimLoc_ = GetShaderLocation(sprite_, "rim");
+    rimWidthLoc_ = GetShaderLocation(sprite_, "rimWidth");
     lightDirLoc_ = GetShaderLocation(sprite_, "lightDir");
     lightColorLoc_ = GetShaderLocation(sprite_, "lightColor");
     UploadMaterial();
@@ -217,6 +224,8 @@ void SceneShaders::UploadMaterial() {
                                SrgbToLinear(material_.emissive.b / 255.0f) * k};
     SetShaderValue(sprite_, emissiveLoc_, emissive, SHADER_UNIFORM_VEC3);
     SetShaderValue(sprite_, rimLoc_, &material_.rim, SHADER_UNIFORM_FLOAT);
+    const float rimWidth = std::clamp(material_.rimWidth, 1.0f, 2.0f);
+    SetShaderValue(sprite_, rimWidthLoc_, &rimWidth, SHADER_UNIFORM_FLOAT);
 }
 
 void SceneShaders::SetLight(const DirectionalLight& light) {

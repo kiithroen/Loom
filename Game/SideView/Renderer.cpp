@@ -49,9 +49,10 @@ constexpr Color kChargedShot{120, 255, 200, 255};
 constexpr Color kExplosion{255, 196, 96, 255};
 
 // 월드 전체에 하나 있는 가상 달빛(빛이 나아가는 방향은 캔버스 좌표). 캐릭터의 림 라이트만 이 빛을 받는다
-constexpr framework::DirectionalLight kMoonLight{{0.6f, 1.0f}, {150, 180, 255, 255}, 1.8f};
-// 캐릭터(플레이어·잡몹·보스) 스프라이트의 림 라이트 세기. 덧그리는 금·잔상·불꽃은 받지 않는다
+constexpr framework::DirectionalLight kMoonLight{{0.6f, 1.0f}, {150, 180, 255, 255}, 4.5f};
+// 캐릭터(플레이어·잡몹·보스) 스프라이트의 림 라이트 세기와 안쪽으로 번지는 띠 폭. 덧그리는 금·잔상·불꽃은 받지 않는다
 constexpr float kCharacterRim = 1.0f;
+constexpr float kCharacterRimWidth = 2.0f;
 
 // HUD 체력 칸. 칸 하나가 체력 1 이다
 constexpr int kHpPipW = 3;
@@ -169,6 +170,7 @@ void DrawActorShapes(const World& world, int camX) {
 void UseCharacterRim(bool on) {
     framework::SpriteMaterial material;
     material.rim = on ? kCharacterRim : 0.0f;
+    material.rimWidth = kCharacterRimWidth;
     framework::SetSpriteMaterial(material);
 }
 
