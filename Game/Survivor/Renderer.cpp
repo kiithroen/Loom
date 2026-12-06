@@ -10,6 +10,7 @@
 #include <vector>
 
 #include "Art.h"
+#include "Framework/ErrorStrip.h"
 #include "Framework/Profiler.h"
 #include "Tuning.h"
 #include "raylib.h"
@@ -19,7 +20,6 @@ namespace survivor {
 namespace {
 
 constexpr int kFont = 10;
-constexpr int kMaxErrorChars = 60;
 
 // 걷기·날갯짓 한 프레임의 틱
 constexpr int kWalkFrameTicks = 8;
@@ -501,16 +501,8 @@ void DrawResult(const World& world) {
     DrawTextCentered("Press A or R to restart", cx, 124, Color{200, 200, 215, 255});
 }
 
-std::string Truncate(const std::string& text) {
-    if (static_cast<int>(text.size()) <= kMaxErrorChars) {
-        return text;
-    }
-    return text.substr(0, kMaxErrorChars - 3) + "...";
-}
-
-void DrawBottomStrip(const std::string& text, Color color) {
-    DrawRectangle(0, kVirtualHeight - 12, kVirtualWidth, 12, Fade(kHudBack, 0.92f));
-    DrawText(Truncate(text).c_str(), 4, kVirtualHeight - 11, kFont, color);
+void DrawBottomStrip(std::string_view text, Color color) {
+    framework::DrawErrorStrip(text, kVirtualWidth, kVirtualHeight, 12, kFont, Fade(kHudBack, 0.92f), color);
 }
 
 }  // namespace
@@ -554,7 +546,7 @@ void RenderWorld(const World& world, const SpriteSheet& art, const RenderOverlay
     if (!overlay.loadError.empty()) {
         DrawBottomStrip(overlay.loadError, kError);
     } else if (!world.RuntimeErrors().empty()) {
-        DrawBottomStrip(world.RuntimeErrors().front().message, kError);
+        DrawBottomStrip(loom::FormatDiagnostic(world.RuntimeErrors().front()), kError);
     }
 }
 

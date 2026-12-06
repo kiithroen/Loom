@@ -23,4 +23,11 @@ struct Diagnostic {
     std::string file;
 };
 
+// 진단 하나를 "파일:줄:칸: 메시지" 한 줄로 적는다. 파일 이름이 없으면 "줄:칸: 메시지" 다. 호출 스택은 넣지 않는다
+inline std::string FormatDiagnostic(const Diagnostic& d) {
+    std::string out = d.file.empty() ? std::string() : d.file + ":";
+    out += std::to_string(d.line) + ":" + std::to_string(d.column) + ": " + d.message;
+    return out;
+}
+
 }  // namespace loom

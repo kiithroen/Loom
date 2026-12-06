@@ -110,11 +110,7 @@ bool ConfigureHost(loom::Host& host, const std::string& hostManifestPath, bool t
 
 void PrintDiagnostics(const std::vector<loom::Diagnostic>& diagnostics) {
     for (const loom::Diagnostic& d : diagnostics) {
-        if (!d.file.empty()) {
-            std::fprintf(stderr, "%s:%d:%d: %s\n", d.file.c_str(), d.line, d.column, d.message.c_str());
-        } else {
-            std::fprintf(stderr, "%d:%d: %s\n", d.line, d.column, d.message.c_str());
-        }
+        std::fprintf(stderr, "%s\n", loom::FormatDiagnostic(d).c_str());
     }
 }
 

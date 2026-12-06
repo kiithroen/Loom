@@ -7,6 +7,7 @@
 #include <cstdio>
 #include <string_view>
 
+#include "Framework/ErrorStrip.h"
 #include "Framework/Profiler.h"
 #include "Tuning.h"
 #include "raylib.h"
@@ -429,9 +430,12 @@ void RenderWorld(const World& world, const SpriteSheet& sheet, const RenderOverl
         const int w = MeasureText("PAUSE", 10);
         DrawText("PAUSE", (kVirtualWidth - w) / 2, kHudHeight + 8, 10, kHudText);
     }
+    // 로드 오류가 먼저다. 없으면 스크립트 런타임 오류 중 첫 것(원인일 가능성이 가장 크다)을 보인다
     if (!overlay.loadError.empty()) {
-        DrawRectangle(0, kVirtualHeight - 14, kVirtualWidth, 14, kHudBack);
-        DrawText(overlay.loadError.c_str(), 4, kVirtualHeight - 12, 10, kError);
+        framework::DrawErrorStrip(overlay.loadError, kVirtualWidth, kVirtualHeight, 14, 10, kHudBack, kError);
+    } else if (!world.RuntimeErrors().empty()) {
+        framework::DrawErrorStrip(loom::FormatDiagnostic(world.RuntimeErrors().front()), kVirtualWidth, kVirtualHeight, 14, 10,
+                                  kHudBack, kError);
     }
 }
 

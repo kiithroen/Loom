@@ -176,9 +176,7 @@ static bool TestGameEnemyScript(std::string& reason) {
         reason = "expected second enemy to remain alive in Patrol";
         return false;
     }
-    if (!world.RuntimeErrors().empty()) {
-        const auto& d = world.RuntimeErrors().front();
-        reason = "unexpected runtime error: " + std::to_string(d.line) + ":" + std::to_string(d.column) + ": " + d.message;
+    if (!NoRuntimeErrors(world.RuntimeErrors(), reason)) {
         return false;
     }
 
@@ -200,9 +198,7 @@ static bool TestGameEnemyScript(std::string& reason) {
         reason = "expected enemy 0 to leave Patrol via Alert from enemy 1, got Patrol";
         return false;
     }
-    if (!world.RuntimeErrors().empty()) {
-        const auto& d = world.RuntimeErrors().front();
-        reason = "unexpected runtime error after Alert: " + std::to_string(d.line) + ":" + std::to_string(d.column) + ": " + d.message;
+    if (!NoRuntimeErrors(world.RuntimeErrors(), reason)) {
         return false;
     }
 
@@ -1416,8 +1412,7 @@ bool RunGameEnemyVariantsAndStatsTest(std::string& reason) {
         reason = "CrimsonArcher 2연사(_burstCount=2) 미적용";
         return false;
     }
-    if (!world.RuntimeErrors().empty()) {
-        reason = "런타임 오류: " + world.RuntimeErrors().front().message;
+    if (!NoRuntimeErrors(world.RuntimeErrors(), reason)) {
         return false;
     }
 

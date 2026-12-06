@@ -9,6 +9,7 @@
 
 namespace fs = std::filesystem;
 
+using loom::test::NoRuntimeErrors;
 using loom::test::ReadAll;
 using loom::test::RunTest;
 

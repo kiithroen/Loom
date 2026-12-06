@@ -1,6 +1,6 @@
 // 2계층 프레임워크 헤드리스 테스트. framework::ObjectTable 의 수명·조회·순회를 게임과 무관한 작은 오브젝트로 확인하고,
 // framework::Profiler 의 구역 트리·호출 수·자기 시간·기다리는 구역·카운터·켜고 끄기 규칙(시간 값 자체는 보지 않는다)과
-// framework::AppendSilhouette 의 실루엣 사본 규칙을 확인한다
+// framework::AppendSilhouette 의 실루엣 사본 규칙, framework::FitToWidth 의 글줄 줄이기 규칙을 확인한다
 
 #include <algorithm>
 #include <cmath>
@@ -12,6 +12,7 @@
 #include "Framework/ObjectTable.h"
 #include "Framework/Profiler.h"
 #include "Framework/Silhouette.h"
+#include "Framework/TextFit.h"
 #include "Loom/ScriptRuntime.h"
 #include "TestSupport.h"
 
@@ -541,6 +542,68 @@ bool RunAppendSilhouetteTest(std::string& reason) {
     return true;
 }
 
+// UTF-8 이어지는 바이트(10xxxxxx). 검사 대상(framework::IsCodepointStart)과 따로 판정한다
+bool IsContinuationByte(char c) {
+    return (static_cast<unsigned char>(c) & 0xC0) == 0x80;
+}
+
+// 글리프 수 x 6 을 폭으로 보는 가짜 폰트. raylib 처럼 온전한 코드 포인트는 한 글리프(한글도 '?' 한 칸),
+// 끊긴 UTF-8 은 바이트마다 '?' 한 글리프로 센다. 그래서 글자 중간에서 자르면 오히려 넓어질 수 있다
+int FakeTextWidth(const std::string& s) {
+    int glyphs = 0;
+    size_t i = 0;
+    while (i < s.size()) {
+        const unsigned char lead = static_cast<unsigned char>(s[i]);
+        size_t length = lead >= 0xF0 ? 4 : lead >= 0xE0 ? 3 : lead >= 0xC0 ? 2 : 1;
+        if (IsContinuationByte(s[i]) || i + length > s.size()) {
+            length = 1;
+        } else {
+            for (size_t k = 1; k < length; ++k) {
+                if (!IsContinuationByte(s[i + k])) {
+                    length = 1;
+                    break;
+                }
+            }
+        }
+        glyphs++;
+        i += length;
+    }
+    return glyphs * 6;
+}
+
+bool RunFitToWidthTest(std::string& reason) {
+    struct Case {
+        const char* text;
+        int maxWidth;
+        const char* expected;
+    };
+    // 다 들어가는 글, 영문·한글·섞인 글을 자르는 폭, "..." 도 안 들어가는 폭, 빈 글(자리 잡기 값)
+    const Case cases[] = {
+        {"abc", 18, "abc"},
+        {"abcdefgh", 30, "ab..."},
+        {"가나다라마", 30, "가나다라마"},
+        {"가나다라마", 29, "가..."},
+        {"a가b나c다d라", 40, "a가b..."},
+        {"가나다", 10, "..."},
+        {"", 0, ""},
+    };
+    for (const Case& c : cases) {
+        const std::string text = c.text;
+        const std::string got = framework::FitToWidth(text, c.maxWidth, FakeTextWidth);
+        const std::string label = "\"" + text + "\" 폭 " + std::to_string(c.maxWidth) + ": ";
+        if (got != c.expected) {
+            reason = label + "\"" + c.expected + "\" 이어야 하는데 \"" + got + "\" 다";
+            return false;
+        }
+        // 잘랐으면 자른 자리가 코드 포인트 경계여야 한다(한글 글자 중간을 끊지 않는다)
+        if (got != text && got.size() > 3 && IsContinuationByte(text[got.size() - 3])) {
+            reason = label + "코드 포인트 중간을 잘랐다";
+            return false;
+        }
+    }
+    return true;
+}
+
 }  // namespace
 
 void RunFrameworkTests(int& passed, int& failed) {
@@ -556,4 +619,5 @@ void RunFrameworkTests(int& passed, int& failed) {
     RunTest("Framework/profiler_counters_history", RunProfilerCountersHistoryTest, passed, failed);
     RunTest("Framework/profiler_scope", RunProfilerScopeTest, passed, failed);
     RunTest("Framework/append_silhouette", RunAppendSilhouetteTest, passed, failed);
+    RunTest("Framework/fit_to_width", RunFitToWidthTest, passed, failed);
 }

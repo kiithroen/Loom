@@ -962,8 +962,7 @@ bool RunGameFloor23EnemiesAndBossesTest(std::string& reason) {
     for (int i = 0; i < 60; ++i) {
         world.Step({});
     }
-    if (!world.RuntimeErrors().empty()) {
-        reason = "런타임 오류 발생: " + world.RuntimeErrors().front().message;
+    if (!NoRuntimeErrors(world.RuntimeErrors(), reason)) {
         return false;
     }
     return true;
@@ -1013,8 +1012,7 @@ bool RunGameVariableRoomSizesTest(std::string& reason) {
     for (int i = 0; i < 30; ++i) {
         world.Step({});
     }
-    if (!world.RuntimeErrors().empty()) {
-        reason = "런타임 오류: " + world.RuntimeErrors().front().message;
+    if (!NoRuntimeErrors(world.RuntimeErrors(), reason)) {
         return false;
     }
     return true;

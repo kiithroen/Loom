@@ -16,8 +16,7 @@ std::string ScriptRuntime::FormatDiagnostics(const std::vector<loom::Diagnostic>
         if (!out.empty()) {
             out += '\n';
         }
-        out += d.file.empty() ? std::format("{}:{}: {}", d.line, d.column, d.message)
-                              : std::format("{}:{}:{}: {}", d.file, d.line, d.column, d.message);
+        out += FormatDiagnostic(d);
     }
     return out;
 }

@@ -5,6 +5,9 @@
 #include <fstream>
 #include <sstream>
 #include <string>
+#include <vector>
+
+#include "Loom/Diagnostic.h"
 
 // 헤드리스 테스트 러너가 함께 쓰는 도우미. 테스트 함수는 실패하면 reason 에 사유를 적고 false 를 돌려준다
 namespace loom::test {
@@ -27,6 +30,15 @@ inline std::string ReadAll(const std::filesystem::path& path) {
     std::ostringstream buffer;
     buffer << file.rdbuf();
     return buffer.str();
+}
+
+// 런타임 오류가 없으면 참이다. 있으면 reason 에 "런타임 오류: " 뒤로 첫 오류를 "파일:줄:칸: 메시지" 로 적는다
+inline bool NoRuntimeErrors(const std::vector<Diagnostic>& errors, std::string& reason) {
+    if (errors.empty()) {
+        return true;
+    }
+    reason = "런타임 오류: " + FormatDiagnostic(errors.front());
+    return false;
 }
 
 }  // namespace loom::test

@@ -58,14 +58,6 @@ bool Load(World& world, const std::string& source, std::string& reason) {
     return true;
 }
 
-bool NoRuntimeErrors(const World& world, std::string& reason) {
-    if (!world.RuntimeErrors().empty()) {
-        reason = "런타임 오류: " + world.RuntimeErrors().front().message;
-        return false;
-    }
-    return true;
-}
-
 void StepIdle(World& world, int ticks) {
     for (int i = 0; i < ticks; ++i) {
         world.Step({});
@@ -356,7 +348,7 @@ script Progression { initial state S { enter { GrantSkill("Poker"); } } }
         reason = "몸이 닿은 큰 적을 히트박스가 때리지 않았다";
         return false;
     }
-    return NoRuntimeErrors(world, reason);
+    return NoRuntimeErrors(world.RuntimeErrors(), reason);
 }
 
 bool RunHitboxPierceTest(std::string& reason) {
@@ -394,7 +386,7 @@ script Progression { initial state S { enter { GrantSkill("Shooter"); } } }
         reason = "관통 수를 다 쓴 히트박스가 남았다";
         return false;
     }
-    return NoRuntimeErrors(world, reason);
+    return NoRuntimeErrors(world.RuntimeErrors(), reason);
 }
 
 bool RunHitboxRehitTest(std::string& reason) {
@@ -427,7 +419,7 @@ script Progression { initial state S { enter { GrantSkill("Zone"); } } }
         reason = "재타격 횟수가 다르다: " + std::to_string(hits);
         return false;
     }
-    return NoRuntimeErrors(world, reason);
+    return NoRuntimeErrors(world.RuntimeErrors(), reason);
 }
 
 bool RunHitboxDeferTest(std::string& reason) {
@@ -464,7 +456,7 @@ script Progression { initial state S { enter { GrantSkill("Holder"); } } }
         reason = "상태를 나가도 히트박스가 남았다";
         return false;
     }
-    return NoRuntimeErrors(world, reason);
+    return NoRuntimeErrors(world.RuntimeErrors(), reason);
 }
 
 bool RunKillDropsGemTest(std::string& reason) {
@@ -502,7 +494,7 @@ script Progression { initial state S { enter { GrantSkill("Killer"); } } }
         reason = "Killed 이벤트로 쓰러진 자리에 불이 뜨지 않았다";
         return false;
     }
-    return NoRuntimeErrors(world, reason);
+    return NoRuntimeErrors(world.RuntimeErrors(), reason);
 }
 
 bool RunGemMagnetLevelTest(std::string& reason) {
@@ -544,7 +536,7 @@ script Progression { initial state S { enter { GrantSkill("Killer"); } } }
         reason = "보석이 끌려와 경험치가 되지 않았다";
         return false;
     }
-    return NoRuntimeErrors(world, reason);
+    return NoRuntimeErrors(world.RuntimeErrors(), reason);
 }
 
 bool RunLevelUpChoiceTest(std::string& reason) {
@@ -604,7 +596,7 @@ script Progression
         reason = "고른 번호가 스크립트로 돌아가지 않았다";
         return false;
     }
-    return NoRuntimeErrors(world, reason);
+    return NoRuntimeErrors(world.RuntimeErrors(), reason);
 }
 
 bool RunSkillEventsTest(std::string& reason) {
@@ -647,7 +639,7 @@ script Progression { initial state S { enter { GrantSkill("Grower"); GrantSkill(
         reason = "보정치가 바뀌었는데 StatsChanged 가 가지 않았다";
         return false;
     }
-    return NoRuntimeErrors(world, reason);
+    return NoRuntimeErrors(world.RuntimeErrors(), reason);
 }
 
 bool RunBoltKillsTest(std::string& reason) {
@@ -663,7 +655,7 @@ bool RunBoltKillsTest(std::string& reason) {
         reason = "마법탄이 가까운 적을 쓰러뜨리지 않았다";
         return false;
     }
-    return NoRuntimeErrors(world, reason);
+    return NoRuntimeErrors(world.RuntimeErrors(), reason);
 }
 
 bool RunOrbitUpgradeTest(std::string& reason) {
@@ -703,7 +695,7 @@ bool RunOrbitUpgradeTest(std::string& reason) {
             return false;
         }
     }
-    return NoRuntimeErrors(world, reason);
+    return NoRuntimeErrors(world.RuntimeErrors(), reason);
 }
 
 bool RunAuraFollowsTest(std::string& reason) {
@@ -722,7 +714,7 @@ bool RunAuraFollowsTest(std::string& reason) {
         reason = "오라가 플레이어를 따라가지 않는다";
         return false;
     }
-    return NoRuntimeErrors(world, reason);
+    return NoRuntimeErrors(world.RuntimeErrors(), reason);
 }
 
 bool RunPassiveStatTest(std::string& reason) {
@@ -743,7 +735,7 @@ bool RunPassiveStatTest(std::string& reason) {
         reason = "레벨 2 보정치가 레벨 1 의 두 배가 아니다: " + std::to_string(world.StatTotal(Stat::Might));
         return false;
     }
-    return NoRuntimeErrors(world, reason);
+    return NoRuntimeErrors(world.RuntimeErrors(), reason);
 }
 
 bool LoadGame(World& world, std::string& reason) {
@@ -776,7 +768,7 @@ bool RunGameScriptsTest(std::string& reason) {
             break;
         }
     }
-    if (!NoRuntimeErrors(world, reason)) {
+    if (!NoRuntimeErrors(world.RuntimeErrors(), reason)) {
         return false;
     }
     if (maxEnemies == 0 || kills == 0 || maxLevel < 3 || maxSkills < 2) {
@@ -822,7 +814,7 @@ bool RunReloadKeepsProgressTest(std::string& reason) {
     for (int tick = 0; tick < 5 * survivor::kTickRate; ++tick) {
         world.Step(CircleBot(world, tick));
     }
-    return NoRuntimeErrors(world, reason);
+    return NoRuntimeErrors(world.RuntimeErrors(), reason);
 }
 
 bool RunDeterminismTest(std::string& reason) {
@@ -848,7 +840,7 @@ bool RunDeterminismTest(std::string& reason) {
         reason = "같은 시드·입력인데 결과가 다르다";
         return false;
     }
-    return NoRuntimeErrors(a, reason);
+    return NoRuntimeErrors(a.RuntimeErrors(), reason);
 }
 
 // ---- 무리·개체 층 ----
@@ -897,7 +889,7 @@ bool RunSquadCenterTest(std::string& reason) {
         reason = "구성원 수가 3 이 아니다: " + std::to_string(world.Squads()[0].members);
         return false;
     }
-    return NoRuntimeErrors(world, reason);
+    return NoRuntimeErrors(world.RuntimeErrors(), reason);
 }
 
 bool RunSquadRingTest(std::string& reason) {
@@ -927,7 +919,7 @@ bool RunSquadRingTest(std::string& reason) {
             return false;
         }
     }
-    return NoRuntimeErrors(world, reason);
+    return NoRuntimeErrors(world.RuntimeErrors(), reason);
 }
 
 bool RunScriptedEnemyTest(std::string& reason) {
@@ -975,7 +967,7 @@ bool RunScriptedEnemyTest(std::string& reason) {
         reason = "개체 적이 정한 속도로 가지 않았다";
         return false;
     }
-    return NoRuntimeErrors(world, reason);
+    return NoRuntimeErrors(world.RuntimeErrors(), reason);
 }
 
 bool RunTierKillTest(std::string& reason) {
@@ -1007,7 +999,7 @@ bool RunTierKillTest(std::string& reason) {
         reason = "쓰러진 적·빈 무리의 스크립트가 남았다";
         return false;
     }
-    return NoRuntimeErrors(world, reason);
+    return NoRuntimeErrors(world.RuntimeErrors(), reason);
 }
 
 bool RunTierReloadTest(std::string& reason) {
@@ -1057,7 +1049,7 @@ bool RunTierReloadTest(std::string& reason) {
             return false;
         }
     }
-    return NoRuntimeErrors(world, reason);
+    return NoRuntimeErrors(world.RuntimeErrors(), reason);
 }
 
 bool RunBenchTiersTest(std::string& reason) {
@@ -1157,7 +1149,7 @@ bool RunDirectorSquadWaveTest(std::string& reason) {
     for (int tick = 0; tick < kCloseTicks; ++tick) {
         world.Step({});
         if (meanDistance(members) < kTuning.spawnRingRadius * 0.5f && members > 0) {
-            return NoRuntimeErrors(world, reason);
+            return NoRuntimeErrors(world.RuntimeErrors(), reason);
         }
     }
     reason = "포위 무리가 안쪽으로 좁혀 오지 않았다";
@@ -1203,7 +1195,7 @@ bool RunSlashTracksTest(std::string& reason) {
                     return false;
                 }
             }
-            return NoRuntimeErrors(world, reason);
+            return NoRuntimeErrors(world.RuntimeErrors(), reason);
         }
         world.GrantSkill("Slash");
     }
@@ -1256,7 +1248,7 @@ bool RunFirebombChainTest(std::string& reason) {
                 reason = "불 장판이 적을 태우지 않았다";
                 return false;
             }
-            return NoRuntimeErrors(world, reason);
+            return NoRuntimeErrors(world.RuntimeErrors(), reason);
         }
         if (!bottles.empty()) {
             if (!sawBottle && e) {
@@ -1302,7 +1294,7 @@ bool RunWaitHitboxEndTest(std::string& reason) {
                 reason = "지운 히트박스의 자리를 돌려주지 않았다";
                 return false;
             }
-            return NoRuntimeErrors(world, reason);
+            return NoRuntimeErrors(world.RuntimeErrors(), reason);
         }
         if (!bolts.empty()) {
             lastX = bolts.front()->x;
@@ -1333,7 +1325,7 @@ bool RunMorePassivesTest(std::string& reason) {
         reason = "이동 속도·자석·최대 체력 보정치가 적용되지 않았다";
         return false;
     }
-    return NoRuntimeErrors(world, reason);
+    return NoRuntimeErrors(world.RuntimeErrors(), reason);
 }
 
 bool RunEvolutionTest(std::string& reason) {
@@ -1386,7 +1378,7 @@ bool RunEvolutionTest(std::string& reason) {
         }
         world.Step(confirm);
     }
-    return NoRuntimeErrors(world, reason);
+    return NoRuntimeErrors(world.RuntimeErrors(), reason);
 }
 
 struct VolleyStats {
@@ -1416,7 +1408,7 @@ bool FirstVolley(std::string_view skill, VolleyStats& out, std::string& reason) 
         }
     }
     out.count = static_cast<int>(seen.size());
-    return NoRuntimeErrors(world, reason);
+    return NoRuntimeErrors(world.RuntimeErrors(), reason);
 }
 
 bool RunHolyBoltOverrideTest(std::string& reason) {
@@ -1473,7 +1465,7 @@ bool RunKillReactionTest(std::string& reason) {
             reason = "쓰러진 자리에서 터지지 않았다";
             return false;
         }
-        if (!NoRuntimeErrors(world, reason)) {
+        if (!NoRuntimeErrors(world.RuntimeErrors(), reason)) {
             return false;
         }
     }
@@ -1494,7 +1486,7 @@ bool RunKillReactionTest(std::string& reason) {
         reason = "SoulAura 처치가 체력을 채우지 않았다";
         return false;
     }
-    return NoRuntimeErrors(world, reason);
+    return NoRuntimeErrors(world.RuntimeErrors(), reason);
 }
 
 // ---- 엘리트·보스·상자·클리어 ----
@@ -1582,7 +1574,7 @@ bool RunEliteDashTest(std::string& reason) {
                 reason = "예고 전에 다가오지 않았다";
                 return false;
             }
-            return NoRuntimeErrors(world, reason);
+            return NoRuntimeErrors(world.RuntimeErrors(), reason);
         }
     }
     reason = warned ? "예고 뒤에 돌진하지 않았다" : "가까워져도 예고하지 않았다";
@@ -1637,7 +1629,7 @@ bool RunEliteChestTest(std::string& reason) {
             reason = "닿아도 상자를 줍지 않았다";
             return false;
         }
-        if (!NoRuntimeErrors(world, reason)) {
+        if (!NoRuntimeErrors(world.RuntimeErrors(), reason)) {
             return false;
         }
     }
@@ -1687,7 +1679,7 @@ bool RunChestOpensTest(std::string& reason) {
             reason = "상자가 가진 스킬 하나를 한 레벨 올리지 않았다";
             return false;
         }
-        if (!NoRuntimeErrors(world, reason)) {
+        if (!NoRuntimeErrors(world.RuntimeErrors(), reason)) {
             return false;
         }
     }
@@ -1755,7 +1747,7 @@ bool RunEnemyShotTest(std::string& reason) {
         reason = "적 탄이 적과 겹치지 않아 확인하지 못했다";
         return false;
     }
-    return NoRuntimeErrors(world, reason);
+    return NoRuntimeErrors(world.RuntimeErrors(), reason);
 }
 
 bool RunRangedSwarmTest(std::string& reason) {
@@ -1854,7 +1846,7 @@ bool RunRangedSwarmTest(std::string& reason) {
         reason = "적 탄이 플레이어를 맞히지 않았다";
         return false;
     }
-    return NoRuntimeErrors(world, reason);
+    return NoRuntimeErrors(world.RuntimeErrors(), reason);
 }
 
 bool RunBossPhasesTest(std::string& reason) {
@@ -1911,7 +1903,7 @@ bool RunBossPhasesTest(std::string& reason) {
             return false;
         }
         if (banner && CountOfKind(world, kBat) > 0 && !HitboxesOf(world, HitboxLook::Shot).empty()) {
-            return NoRuntimeErrors(world, reason);
+            return NoRuntimeErrors(world.RuntimeErrors(), reason);
         }
     }
     reason = banner ? "화난 뒤 박쥐를 부르거나 탄을 쏘지 않았다" : "화내는 알림이 없다";
@@ -1944,7 +1936,7 @@ bool RunClearRunTest(std::string& reason) {
         reason = "확정 입력으로 다시 시작하지 않았다";
         return false;
     }
-    return NoRuntimeErrors(world, reason);
+    return NoRuntimeErrors(world.RuntimeErrors(), reason);
 }
 
 bool RunDirectorRunRulesTest(std::string& reason) {
@@ -1983,7 +1975,7 @@ bool RunDirectorRunRulesTest(std::string& reason) {
             break;
         }
     }
-    if (!NoRuntimeErrors(world, reason)) {
+    if (!NoRuntimeErrors(world.RuntimeErrors(), reason)) {
         return false;
     }
     if (knightTick < 0 || lichTick < 0 || !world.PlayerState().cleared) {

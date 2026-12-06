@@ -130,7 +130,7 @@ bool RunBench(const std::filesystem::path& benchScripts, const BenchConfig& conf
         result.totalInstructions += world.ScriptScheduler()->LastTickStats().instructionsExecuted;
     }
     if (!world.RuntimeErrors().empty()) {
-        error = "런타임 오류: " + world.RuntimeErrors().front().message;
+        error = "런타임 오류: " + loom::FormatDiagnostic(world.RuntimeErrors().front());
         return false;
     }
     const double ticks = static_cast<double>(config.ticks);

@@ -265,7 +265,7 @@ int main(int argc, char** argv) {
             }
         }
         if (!world.RuntimeErrors().empty()) {
-            std::fprintf(stderr, "런타임 오류: %s\n", world.RuntimeErrors().front().message.c_str());
+            std::fprintf(stderr, "런타임 오류: %s\n", loom::FormatDiagnostic(world.RuntimeErrors().front()).c_str());
             code = 1;
         }
         if (!sheet.Export(outPath)) {

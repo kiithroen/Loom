@@ -2697,8 +2697,7 @@ bool RunGameStressSpawnTest(std::string& reason) {
     for (int t = 0; t < 30; ++t) {
         world.Step({});
     }
-    if (!world.RuntimeErrors().empty()) {
-        reason = "부하 시험 적 스크립트 오류: " + world.RuntimeErrors().front().message;
+    if (!NoRuntimeErrors(world.RuntimeErrors(), reason)) {
         return false;
     }
     return true;

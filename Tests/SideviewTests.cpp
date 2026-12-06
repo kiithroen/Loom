@@ -158,14 +158,6 @@ bool MakeWorld(sideview::World& world, std::string_view room, std::string& reaso
     return true;
 }
 
-bool NoRuntimeErrors(const sideview::World& world, std::string& reason) {
-    if (!world.RuntimeErrors().empty()) {
-        reason = "런타임 오류: " + world.RuntimeErrors().front().message;
-        return false;
-    }
-    return true;
-}
-
 size_t LiveMobs(const sideview::World& world) {
     size_t n = 0;
     for (const sideview::Mob& mob : world.Mobs()) {
@@ -248,7 +240,7 @@ bool RunPlayerLandsTest(std::string& reason) {
             return false;
         }
     }
-    return NoRuntimeErrors(world, reason);
+    return NoRuntimeErrors(world.RuntimeErrors(), reason);
 }
 
 bool RunJumpHeightTest(std::string& reason) {
@@ -282,7 +274,7 @@ bool RunJumpHeightTest(std::string& reason) {
         reason = "일찍 뗀 점프 높이 " + std::to_string(hop) + " 가 한도 " + std::to_string(hopLimit) + " 를 넘는다";
         return false;
     }
-    return NoRuntimeErrors(world, reason);
+    return NoRuntimeErrors(world.RuntimeErrors(), reason);
 }
 
 bool RunJumpBufferTest(std::string& reason) {
@@ -312,7 +304,7 @@ bool RunJumpBufferTest(std::string& reason) {
         reason = "착지 직전에 누른 점프가 착지 뒤에 나가지 않았다";
         return false;
     }
-    return NoRuntimeErrors(world, reason);
+    return NoRuntimeErrors(world.RuntimeErrors(), reason);
 }
 
 bool RunWallStopsRunTest(std::string& reason) {
@@ -334,7 +326,7 @@ bool RunWallStopsRunTest(std::string& reason) {
         reason = "벽에 붙어 멈추지 않았다";
         return false;
     }
-    return NoRuntimeErrors(world, reason);
+    return NoRuntimeErrors(world.RuntimeErrors(), reason);
 }
 
 bool RunWalkerPatrolTest(std::string& reason) {
@@ -388,7 +380,7 @@ bool RunWalkerPatrolTest(std::string& reason) {
         reason = "잡몹이 낭떠러지·벽에서 돌지 않았다";
         return false;
     }
-    return NoRuntimeErrors(world, reason);
+    return NoRuntimeErrors(world.RuntimeErrors(), reason);
 }
 
 // 부하 시험 스폰용 방. 바닥, 고체 덩어리 위, 원웨이 위에 설 칸이 있다
@@ -454,7 +446,7 @@ bool RunStressSpawnTest(std::string& reason) {
     for (int t = 0; t < 20; ++t) {
         world.Step(Hold(0));
     }
-    if (!NoRuntimeErrors(world, reason)) {
+    if (!NoRuntimeErrors(world.RuntimeErrors(), reason)) {
         return false;
     }
     if (LiveMobs(world) != static_cast<size_t>(kCount)) {
@@ -510,7 +502,7 @@ bool RunOffscreenCullTest(std::string& reason) {
         reason = "스폰 지점에 다시 다가갔는데 잡몹이 되살아나지 않았다";
         return false;
     }
-    return NoRuntimeErrors(world, reason);
+    return NoRuntimeErrors(world.RuntimeErrors(), reason);
 }
 
 bool RunReloadKeepsPlayerTest(std::string& reason) {
@@ -545,7 +537,7 @@ bool RunReloadKeepsPlayerTest(std::string& reason) {
         reason = "다시 불러온 플레이어 스크립트가 점프를 받지 않는다";
         return false;
     }
-    return NoRuntimeErrors(world, reason);
+    return NoRuntimeErrors(world.RuntimeErrors(), reason);
 }
 
 bool RunOneWayPlatformTest(std::string& reason) {
@@ -669,7 +661,7 @@ bool RunOneWayPlatformTest(std::string& reason) {
         reason = "발판 잡몹이 양 끝까지 순찰하지 않았다";
         return false;
     }
-    return NoRuntimeErrors(world, reason);
+    return NoRuntimeErrors(world.RuntimeErrors(), reason);
 }
 
 bool RunWallSlideJumpTest(std::string& reason) {
@@ -723,7 +715,7 @@ bool RunWallSlideJumpTest(std::string& reason) {
         reason = "밀림이 끝난 뒤 입력대로 달리지 않았다";
         return false;
     }
-    return NoRuntimeErrors(world, reason);
+    return NoRuntimeErrors(world.RuntimeErrors(), reason);
 }
 
 bool RunWallClimbTest(std::string& reason) {
@@ -743,7 +735,7 @@ bool RunWallClimbTest(std::string& reason) {
         const bool touching = body.x + body.w >= wallLeft - kEps;
         world.Step({1, touching, true});
         if (body.grounded && std::fabs(body.y + body.h - ledgeTop) < kEps) {
-            return NoRuntimeErrors(world, reason);
+            return NoRuntimeErrors(world.RuntimeErrors(), reason);
         }
     }
     reason = "벽점프를 되풀이해 단 위에 오르지 못했다";
@@ -822,7 +814,7 @@ bool RunDashTest(std::string& reason) {
         reason = "대시 점프 착지 뒤 달리기 속도로 돌아오지 않았다";
         return false;
     }
-    return NoRuntimeErrors(world, reason);
+    return NoRuntimeErrors(world.RuntimeErrors(), reason);
 }
 
 sideview::TransitionPhase Phase(const sideview::World& world) { return world.CurrentTransition().phase; }
@@ -1005,7 +997,7 @@ bool RunDoorTransitionTest(std::string& reason) {
         reason = "전환 뒤 플레이어가 바닥 높이에 있지 않다";
         return false;
     }
-    return NoRuntimeErrors(world, reason);
+    return NoRuntimeErrors(world.RuntimeErrors(), reason);
 }
 
 // 날아가는 샷이 없을 때만 새로 누르고(누른 다음 틱은 뗀다) 잡몹이 다 쓰러질 때까지 돌린다. 쏜 발 수를 돌려준다(-1 이면 한계 틱 안에 못 쓰러뜨림)
@@ -1094,7 +1086,7 @@ bool RunShotFireTest(std::string& reason) {
         reason = "Reset 뒤에 샷이 남았다";
         return false;
     }
-    return NoRuntimeErrors(world, reason);
+    return NoRuntimeErrors(world.RuntimeErrors(), reason);
 }
 
 bool RunChargeShotTest(std::string& reason) {
@@ -1155,7 +1147,7 @@ bool RunChargeShotTest(std::string& reason) {
             return false;
         }
     }
-    return NoRuntimeErrors(world, reason);
+    return NoRuntimeErrors(world.RuntimeErrors(), reason);
 }
 
 bool RunShotKillsMobTest(std::string& reason) {
@@ -1250,7 +1242,7 @@ bool RunShotKillsMobTest(std::string& reason) {
         reason = "차지샷이 잡몹 체력을 chargedShotDamage 만큼 깎지 않았다";
         return false;
     }
-    return NoRuntimeErrors(world, reason);
+    return NoRuntimeErrors(world.RuntimeErrors(), reason);
 }
 
 bool RunKilledSpawnRespawnTest(std::string& reason) {
@@ -1305,7 +1297,7 @@ bool RunKilledSpawnRespawnTest(std::string& reason) {
         reason = "범위를 벗어났다 들어왔는데 쓰러진 잡몹이 처음 체력으로 되살아나지 않았다";
         return false;
     }
-    return NoRuntimeErrors(world, reason);
+    return NoRuntimeErrors(world.RuntimeErrors(), reason);
 }
 
 bool RunWallSlideShotTest(std::string& reason) {
@@ -1333,7 +1325,7 @@ bool RunWallSlideShotTest(std::string& reason) {
         reason = "벽 미끄럼 중 쏜 샷이 벽 반대쪽으로 나가지 않았다";
         return false;
     }
-    return NoRuntimeErrors(world, reason);
+    return NoRuntimeErrors(world.RuntimeErrors(), reason);
 }
 
 bool RunShotAcrossDoorTest(std::string& reason) {
@@ -1378,7 +1370,7 @@ bool RunShotAcrossDoorTest(std::string& reason) {
         reason = "방을 옮기는데 옛 방의 샷이 남았다";
         return false;
     }
-    return NoRuntimeErrors(world, reason);
+    return NoRuntimeErrors(world.RuntimeErrors(), reason);
 }
 
 // 플레이어 몸통 가운데를 첫 잡몹 몸통 가운데에 맞추고 발을 잡몹 발 높이에 둔다
@@ -1471,7 +1463,7 @@ bool RunPlayerHurtTest(std::string& reason) {
         reason = "밀림이 끝난 뒤 입력대로 달리지 않는다";
         return false;
     }
-    return NoRuntimeErrors(world, reason);
+    return NoRuntimeErrors(world.RuntimeErrors(), reason);
 }
 
 bool RunPlayerDeathRespawnTest(std::string& reason) {
@@ -1519,7 +1511,7 @@ bool RunPlayerDeathRespawnTest(std::string& reason) {
         reason = "respawnTicks 뒤에 시작점에서 체력을 채워 다시 시작하지 않았거나 잡몹이 새로 나오지 않았다";
         return false;
     }
-    return NoRuntimeErrors(world, reason);
+    return NoRuntimeErrors(world.RuntimeErrors(), reason);
 }
 
 // 문으로 들어온 방에서 쓰러지면 그 방 입구에서 다시 시작한다. Reset 은 시작 방으로 돌아간다
@@ -1560,7 +1552,7 @@ bool RunRespawnAtRoomEntryTest(std::string& reason) {
         reason = "Reset 이 시작 방으로 돌아가지 않았다";
         return false;
     }
-    return NoRuntimeErrors(world, reason);
+    return NoRuntimeErrors(world.RuntimeErrors(), reason);
 }
 
 // 플레이어 오른쪽 바닥에 포탑 하나. 시작점에서는 포탑이 여는 거리 밖이다
@@ -1661,7 +1653,7 @@ bool RunGuardDeflectsShotTest(std::string& reason) {
         reason = "튕긴 샷이 사라지지 않았거나 포탑을 맞혔다";
         return false;
     }
-    return NoRuntimeErrors(world, reason);
+    return NoRuntimeErrors(world.RuntimeErrors(), reason);
 }
 
 // 플레이어가 가까이 가면 포탑이 열고 플레이어 쪽으로 탄을 쏜다. 맞힌 탄은 사라지고 체력이 탄 피해만큼 준다. 탄은 벽에서 사라진다
@@ -1717,7 +1709,7 @@ bool RunEnemyShotHitsPlayerTest(std::string& reason) {
         reason = "포탑 탄이 플레이어를 맞히지 않았다";
         return false;
     }
-    return NoRuntimeErrors(world, reason);
+    return NoRuntimeErrors(world.RuntimeErrors(), reason);
 }
 
 // 시작 방(오른쪽 문)과 보스 방(왼쪽 문, 보스 하나)
@@ -1846,7 +1838,7 @@ bool RunBossRoomLockTest(std::string& reason) {
         reason = "Reset 뒤에도 보스 처치가 남았다";
         return false;
     }
-    return NoRuntimeErrors(world, reason);
+    return NoRuntimeErrors(world.RuntimeErrors(), reason);
 }
 
 // 보스는 체력이 절반 이하가 되는 다음 틱에 하던 일을 끊고 몸부림(막기)에 들어갔다가 2페이즈로 간다. 2페이즈에서는 다시 막지 않는다
@@ -1909,7 +1901,7 @@ bool RunBossPhaseWatchTest(std::string& reason) {
         reason = "검사 배치가 틀렸다: 막힌 칸의 플레이어가 맞았다";
         return false;
     }
-    return NoRuntimeErrors(world, reason);
+    return NoRuntimeErrors(world.RuntimeErrors(), reason);
 }
 
 // 보상이 있는 보스 방의 보스를 쓰러뜨리면 어빌리티를 얻고 알림이 뜬다. 다시 시작해도 남고 Reset 이 지운다
@@ -1960,7 +1952,7 @@ bool RunBossUnlocksAbilityTest(std::string& reason) {
         reason = "Reset 뒤에도 어빌리티나 알림이 남았다";
         return false;
     }
-    return NoRuntimeErrors(world, reason);
+    return NoRuntimeErrors(world.RuntimeErrors(), reason);
 }
 
 // 왼쪽에 한 칸 높이 통로(천장 2~7열)가 있고 플레이어 오른쪽은 트인 바닥이다
@@ -2054,7 +2046,7 @@ bool RunSlideLowPassageTest(std::string& reason) {
         reason = "slideTicks 가 지나도 천장 밑에서 기어가 통로 반대쪽으로 나와 일어서지 않았다";
         return false;
     }
-    return NoRuntimeErrors(world, reason);
+    return NoRuntimeErrors(world.RuntimeErrors(), reason);
 }
 
 // A 왼쪽 문과 B 오른쪽 문이 한 칸 높이 통로 끝에 있다. A 시작점은 미끄러지면 통로에 닿는 자리이고, B 트인 곳에 잡몹 하나
@@ -2161,7 +2153,7 @@ bool RunSlideDoorTunnelTest(std::string& reason) {
         reason = "A 통로를 기어 나와 일어서지 않았다";
         return false;
     }
-    return NoRuntimeErrors(world, reason);
+    return NoRuntimeErrors(world.RuntimeErrors(), reason);
 }
 
 bool RunRoomLinkErrorsTest(std::string& reason) {
