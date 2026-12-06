@@ -32,6 +32,14 @@
     {
       "name": "UnlockResult",
       "members": { "Unlocked": 0, "NotEnoughShards": 1, "NotAvailable": 2 }
+    },
+    {
+      "name": "CurseChoice",
+      "members": { "Relic": 0, "Gold": 1 }
+    },
+    {
+      "name": "CurseResult",
+      "members": { "Accepted": 0, "TooWeak": 1, "Unavailable": 2, "CannotCarry": 3 }
     }
   ],
   "functions": [
@@ -1677,6 +1685,46 @@
     },
     {
       "name": "UnlockAltar",
+      "params": ["int"],
+      "variadic": false,
+      "returns": "int",
+      "waits": false,
+      "property": false,
+      "objectMember": false,
+      "formatParam": -1
+    },
+    {
+      "name": "CurseHpCost",
+      "params": [],
+      "variadic": false,
+      "returns": "int",
+      "waits": false,
+      "property": false,
+      "objectMember": false,
+      "formatParam": -1
+    },
+    {
+      "name": "CursePayable",
+      "params": [],
+      "variadic": false,
+      "returns": "bool",
+      "waits": false,
+      "property": false,
+      "objectMember": false,
+      "formatParam": -1
+    },
+    {
+      "name": "CurseOfferLabel",
+      "params": ["int"],
+      "variadic": false,
+      "returns": "string",
+      "waits": false,
+      "property": false,
+      "objectMember": false,
+      "formatParam": -1
+    },
+    {
+      "name": "AcceptCurse",
       "params": ["int"],
       "variadic": false,
       "returns": "int",

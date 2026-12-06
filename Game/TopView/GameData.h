@@ -153,6 +153,15 @@ struct MetaConfig {
     std::vector<UnlockDef> unlocks;
 };
 
+// Data/curse.json. 2층부터 층 시작 방의 저주 제단이 최대 체력 hpCost 를 받고 relics 중 하나 또는 골드를 준다.
+// 유물은 층 시드로 섞은 relics 순서에서 가지지 않았고 해금한 첫째, 골드는 gold(1층 값)를 ShopPriceOnFloor 로 올린 값이다.
+// relics 가 비어 있으면 제단을 두지 않는다
+struct CurseConfig {
+    int hpCost = 1;
+    int gold = 0;
+    std::vector<std::string> relics;
+};
+
 struct CombatConfig {
     // player
     int playerMaxHp = 5;
@@ -232,6 +241,7 @@ struct GameData {
     ShopConfig shop;
     std::vector<UpgradeDef> upgrades;
     MetaConfig meta;
+    CurseConfig curse;
 
     static GameData BuiltinDefaults();
 

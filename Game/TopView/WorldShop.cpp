@@ -485,6 +485,42 @@ void World::RegisterShopHost() {
         const UnlockAltar altar = unlockAltars_[static_cast<size_t>(index)];
         return static_cast<int64_t>(UnlockAtAltar(altar));
     });
+
+    // 저주 제단(CurseAltar.loom)
+    host.Bind("CurseHpCost", [this]() -> int64_t { return data_.curse.hpCost; });
+    host.Bind("CursePayable", [this]() -> bool { return player_.maxHp > data_.curse.hpCost; });
+    host.Enum("CurseChoice", {
+        {"Relic", CurseChoice::Relic},
+        {"Gold", CurseChoice::Gold},
+    });
+    // 선택지에 바로 넘기는 이름. 내놓은 것이 없거나 유물 슬롯이 가득 차 받을 수 없으면 빈 문자열(숨긴 선택지)이다
+    host.Bind("CurseOfferLabel", [this](int64_t choice) -> std::string {
+        if (choice == static_cast<int64_t>(CurseChoice::Relic)) {
+            const std::string relic = CurseRelicOffer();
+            const RelicDef* def = relic.empty() ? nullptr : data_.FindRelic(relic);
+            if (!def || RelicCount() >= static_cast<int>(kMaxRelicSlots)) {
+                return {};
+            }
+            return def->name;
+        }
+        if (choice == static_cast<int64_t>(CurseChoice::Gold)) {
+            const int gold = CurseGoldOffer();
+            return gold > 0 ? std::to_string(gold) + " gold" : std::string();
+        }
+        return {};
+    });
+    host.Enum("CurseResult", {
+        {"Accepted", CurseResult::Accepted},
+        {"TooWeak", CurseResult::TooWeak},
+        {"Unavailable", CurseResult::Unavailable},
+        {"CannotCarry", CurseResult::CannotCarry},
+    });
+    host.Bind("AcceptCurse", [this](int64_t choice) -> int64_t {
+        if (choice != static_cast<int64_t>(CurseChoice::Relic) && choice != static_cast<int64_t>(CurseChoice::Gold)) {
+            return static_cast<int64_t>(CurseResult::Unavailable);
+        }
+        return static_cast<int64_t>(AcceptCurse(static_cast<CurseChoice>(choice)));
+    });
 }
 
 }  // namespace game

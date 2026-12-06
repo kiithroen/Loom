@@ -484,7 +484,93 @@ void World::OnRoomCleared() {
 
 bool World::TryPickupNearbyReward() {
     return TryPickupNearbyRelic() || TryPickupNearbySkill() || TryPickupNearbyWeapon() || TryPickupNearbyUpgrade() ||
-           TryUnlockNearbyAltar();
+           TryUnlockNearbyAltar() || TryCurseNearbyAltar();
+}
+
+void World::PopulateCurseAltar() {
+    curseAltar_ = {};
+    if (floorNumber_ < 2 || data_.curse.relics.empty() || floor_.startRoom < 0 ||
+        static_cast<size_t>(floor_.startRoom) >= floor_.rooms.size()) {
+        return;
+    }
+    const DungeonRoom& room = floor_.rooms[static_cast<size_t>(floor_.startRoom)];
+    // 1층 무기 거치대 왼쪽 자리. 2층부터는 시작 방에 거치대가 없다
+    const int tx = std::clamp(6, 2, room.width - 3);
+    const int ty = std::clamp(2, 2, room.height - 3);
+    if (room.TileAt(tx, ty) != TileKind::Floor) {
+        return;
+    }
+    curseAltar_.roomIndex = floor_.startRoom;
+    curseAltar_.tx = tx;
+    curseAltar_.ty = ty;
+    curseAltar_.relicOrder = data_.curse.relics;
+    detail::ShuffleDeterministic(curseAltar_.relicOrder, floor_.seed ^ 0xC3A5C85C97CB3127ULL);
+}
+
+bool World::NearCurseAltar() const {
+    if (curseAltar_.roomIndex < 0 || curseAltar_.used || curseAltar_.roomIndex != currentRoomIndex_) {
+        return false;
+    }
+    return Distance(player_.x, player_.y, static_cast<float>(curseAltar_.tx) + 0.5f, static_cast<float>(curseAltar_.ty) + 0.5f) <=
+           kRelicPickupRange;
+}
+
+std::string World::CurseRelicOffer() const {
+    if (curseAltar_.roomIndex < 0 || curseAltar_.used) {
+        return {};
+    }
+    for (const std::string& id : curseAltar_.relicOrder) {
+        if (!HasRelic(id) && IsUnlocked(id)) {
+            return id;
+        }
+    }
+    return {};
+}
+
+int World::CurseGoldOffer() const {
+    if (curseAltar_.roomIndex < 0 || curseAltar_.used || data_.curse.gold <= 0) {
+        return 0;
+    }
+    return ShopPriceOnFloor(data_.shop, data_.curse.gold, floorNumber_);
+}
+
+CurseResult World::AcceptCurse(CurseChoice choice) {
+    const std::string relic = choice == CurseChoice::Relic ? CurseRelicOffer() : std::string();
+    const int gold = choice == CurseChoice::Gold ? CurseGoldOffer() : 0;
+    if (relic.empty() && gold <= 0) {
+        return CurseResult::Unavailable;
+    }
+    if (player_.maxHp <= data_.curse.hpCost) {
+        return CurseResult::TooWeak;
+    }
+    if (!relic.empty() && RelicCount() >= static_cast<int>(kMaxRelicSlots)) {
+        return CurseResult::CannotCarry;
+    }
+    // 체력을 먼저 바친다. 받은 유물이 최대 체력을 올려도(HeartVessel 같은) 값이 섞이지 않는다
+    player_.maxHp -= data_.curse.hpCost;
+    player_.hp = std::min(player_.hp, player_.maxHp);
+    curseAltar_.used = true;
+    if (!relic.empty()) {
+        GrantRelic(relic);
+    } else {
+        player_.gold += gold;
+        PushLog("The altar gives " + std::to_string(gold) + " gold");
+    }
+    EmitSfx(SfxId::PlayerHurt);
+    EmitSfx(SfxId::RelicPickup);
+    return CurseResult::Accepted;
+}
+
+bool World::TryCurseNearbyAltar() {
+    auto* sched = runtime_.Scheduler();
+    if (!sched || !NearCurseAltar() || dialogue_.active || altarInstance_ < 0 || !sched->IsAlive(altarInstance_)) {
+        return false;
+    }
+    if (sched->SendEvent(sched->HandleOf(altarInstance_), "Offer", {}).status != loom::SendStatus::Queued) {
+        return false;
+    }
+    player_.attack.cooldownTicks = 12;
+    return true;
 }
 
 bool World::ConsumeMetaChanged() {
@@ -597,11 +683,15 @@ bool World::TryUnlockNearbyAltar() {
 
 void World::SpawnAltarScript() {
     auto* sched = runtime_.Scheduler();
-    if (!sched || unlockAltars_.empty() || !HasScript("Altar") ||
-        (altarInstance_ >= 0 && sched->IsAlive(altarInstance_))) {
+    if (!sched || (altarInstance_ >= 0 && sched->IsAlive(altarInstance_))) {
         return;
     }
-    loom::SpawnResult spawned = sched->SpawnScript("Altar", {});
+    const bool curseHere = curseAltar_.roomIndex >= 0 && curseAltar_.roomIndex == currentRoomIndex_;
+    const char* script = !unlockAltars_.empty() ? "Altar" : (curseHere ? "CurseAltar" : nullptr);
+    if (!script || !HasScript(script)) {
+        return;
+    }
+    loom::SpawnResult spawned = sched->SpawnScript(script, {});
     altarInstance_ = spawned.Ok() ? spawned.instance : -1;
 }
 

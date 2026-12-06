@@ -76,6 +76,7 @@ constexpr int kBreakableAtlasRow = 9;
 constexpr int kPotCol = 0;
 constexpr int kBonesCol = 1;
 constexpr int kShardCol = 2;
+constexpr int kCurseAltarCol = 6;  // 9행 6칸: 저주 제단
 
 // 무기 아이콘은 아틀라스 9행 3~5칸(검·창·활)이다. 모르는 무기는 검으로 그린다
 constexpr int kWeaponAtlasRow = 9;
@@ -397,6 +398,28 @@ void DrawRoom(const game::SpriteAtlas& atlas, const game::DungeonRoom& room, con
             atlas.DrawCell(kShardCol, kBreakableAtlasRow, lx - 4, ay + kTileSize - 3);
             DrawText(cost, lx + 8, ay + kTileSize, 10,
                      world->Meta().shards >= def->cost ? game::palette::kPurple : game::palette::kSlateHi);
+        }
+        // 저주 제단: 제단 위에 내놓는 유물(없으면 금화), 아래에 바칠 최대 체력. 쓰고 나면 제단만 어둡게 남는다
+        if (const game::CurseAltar& curse = world->CurseAltarState(); curse.roomIndex == room.index) {
+            const int cx = originX + curse.tx * kTileSize;
+            const int cy = originY + curse.ty * kTileSize;
+            atlas.DrawCell(kCurseAltarCol, kBreakableAtlasRow, cx, cy, false, curse.used ? Color{110, 100, 120, 255} : WHITE);
+            if (!curse.used) {
+                const std::string relic = world->CurseRelicOffer();
+                const game::RelicDef* rdef = relic.empty() ? nullptr : world->Data().FindRelic(relic);
+                if (rdef) {
+                    atlas.DrawCellScaled(rdef->atlasCol, 7,
+                                         {static_cast<float>(cx + 3), static_cast<float>(cy - 6 + bobOffset), 10.0f, 10.0f});
+                } else if (world->CurseGoldOffer() > 0) {
+                    atlas.DrawCell(kCoinCol, kShopAtlasRow, cx, cy - 7 + bobOffset);
+                }
+                const char* cost = TextFormat("-%d", world->Data().curse.hpCost);
+                const int labelW = 9 + MeasureText(cost, 10);
+                const int lx = cx + kTileSize / 2 - labelW / 2;
+                DrawRectangle(lx - 1, cy + kTileSize, labelW + 2, 9, Color{14, 15, 23, 200});
+                atlas.DrawCellScaled(0, 7, {static_cast<float>(lx), static_cast<float>(cy + kTileSize), 8.0f, 8.0f});
+                DrawText(cost, lx + 9, cy + kTileSize, 10, game::palette::kRed);
+            }
         }
     }
     for (const game::TileCoord& p : room.pedestals) {
@@ -1375,6 +1398,11 @@ void RenderWorld(const SpriteAtlas& atlas, const World& world, int width, int he
                                                 def ? def->cost : 0);
                 DrawInteractPrompt(prompt, tileCenterX(altar->tx), originY + altar->ty * kTileSize - 12, width,
                                    game::palette::kPurple);
+            } else if (world.NearCurseAltar()) {
+                const game::CurseAltar& curse = world.CurseAltarState();
+                const char* prompt = TextFormat("A: Blood altar (-%d max heart)", world.Data().curse.hpCost);
+                DrawInteractPrompt(prompt, tileCenterX(curse.tx), originY + curse.ty * kTileSize - 14, width,
+                                   game::palette::kRed);
             } else if (world.IsNearStairs()) {
                 DrawInteractPrompt("A: Next Floor", tileCenterX(world.Stairs().tx), originY + world.Stairs().ty * kTileSize - 12,
                                    width, game::palette::kGold);

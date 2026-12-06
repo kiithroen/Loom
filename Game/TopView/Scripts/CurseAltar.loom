@@ -1,0 +1,49 @@
+// 2층부터 층 시작 방에 놓이는 저주 제단. 제단 앞에서 A 를 누르면(Offer) 최대 체력을 바치고 유물이나 골드를 받을지 묻는다
+// - 받을 수 없는 쪽(내놓은 것이 없거나 유물 슬롯이 가득 참)은 CurseOfferLabel 이 빈 문자열이라 선택지에서 숨는다
+// - 한 번 바치면 제단이 꺼지고 호스트가 더는 Offer 를 보내지 않는다
+script CurseAltar
+{
+    initial state Idle
+    {
+        on Offer()
+        {
+            go Offering;
+        }
+    }
+
+    state Offering
+    {
+        enter
+        {
+            Ask();
+            go Idle;
+        }
+
+        on Offer() { }
+    }
+
+    void Ask()
+    {
+        int cost = CurseHpCost();
+        if (!CursePayable())
+        {
+            WaitSay("Blood Altar", "The stone wants {0} of your hearts. You have too little life left to give.", cost);
+            return;
+        }
+        WaitSay("Blood Altar", "Bleed {0} heart into the stone, and it will give you a gift. The heart will not return.", cost);
+        int choice = WaitChoose(CurseOfferLabel(CurseChoice.Relic), CurseOfferLabel(CurseChoice.Gold), "Leave");
+        if (choice < 0 || choice == 2)
+        {
+            return;
+        }
+        int result = AcceptCurse(choice);
+        if (result == CurseResult.Accepted)
+        {
+            WaitSay("Blood Altar", "The stone drinks deep. Its light goes out.");
+        }
+        else if (result == CurseResult.TooWeak)
+        {
+            WaitSay("Blood Altar", "You have too little life left to give.");
+        }
+    }
+}

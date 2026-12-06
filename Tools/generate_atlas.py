@@ -1771,6 +1771,32 @@ def draw_weapon_icons(atlas):
         blit(atlas, 3 + i, 9, g)
 
 
+def draw_curse_altar(atlas):
+    # Row 9 col 6: 저주 제단. 피가 고인 윗면과 붉은 고리 문양을 새긴 돌 제단이다. 바닥 칸 위에 겹쳐 그린다
+    altar = [
+        "................",
+        "................",
+        "................",
+        "................",
+        ".00000000000000.",
+        ".0RRRRRRRRRRRR0.",
+        ".0rRrrRrrrRrRr0.",
+        ".00000000000000.",
+        "..034444444430..",
+        "..0344rRRr4430..",
+        "..034rR44Rr430..",
+        "..0344rRRr4430..",
+        "..033333333330..",
+        "..022222222220..",
+        ".00000000000000.",
+        "................",
+    ]
+    assert len(altar) == CELL and all(len(row) == CELL for row in altar), "curse altar size"
+    g = make_grid()
+    stamp_lines(g, 0, 0, altar)
+    blit(atlas, 6, 9, g)
+
+
 def main():
     atlas = Image.new("RGBA", (WIDTH, HEIGHT), (0, 0, 0, 0))
     draw_floor_tiles(atlas)
@@ -1794,6 +1820,7 @@ def main():
     draw_shop_extras(atlas)
     draw_meta_icons(atlas)
     draw_weapon_icons(atlas)
+    draw_curse_altar(atlas)
 
     out_path = Path(__file__).resolve().parent.parent / "Game" / "TopView" / "Assets" / "atlas.png"
     out_path.parent.mkdir(parents=True, exist_ok=True)

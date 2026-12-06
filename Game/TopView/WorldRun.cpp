@@ -78,6 +78,7 @@ void World::Reset() {
     EquipWeapon(data_.combat.defaultWeapon);
     PopulateStartWeapons();  // 장착한 기본 무기를 빼고 놓아야 하므로 EquipWeapon 뒤에 둔다
     PopulateUnlockAltars();
+    PopulateCurseAltar();
     SpawnGameMode();
     EnterCurrentRoom();
 }
@@ -218,6 +219,7 @@ void World::EnterFloor(int floorNumber) {
     PopulatePedestals();
     PopulateShops();
     currentRoomIndex_ = floor_.startRoom;
+    PopulateCurseAltar();
     ApplyCurrentRoomSpawn();
     EnterCurrentRoom();
 }

@@ -492,6 +492,20 @@ struct UnlockAltar {
 // UnlockAtAltar 의 결과. 값은 호스트 enum UnlockResult 와 같다
 enum class UnlockResult : uint8_t { Unlocked = 0, NotEnoughShards = 1, NotAvailable = 2 };
 
+// 저주 제단. 2층부터 층 시작 방에 하나 있고 한 번 쓰면 꺼진다. roomIndex 가 -1 이면 이 층에 없다.
+// relicOrder 는 층 시드로 섞은 curse.json relics 이고, 내놓는 유물은 그중 가지지 않았고 해금한 첫째다
+struct CurseAltar {
+    int roomIndex = -1;
+    int tx = 0;
+    int ty = 0;
+    std::vector<std::string> relicOrder;
+    bool used = false;
+};
+
+// 저주 제단에서 받을 것과 결과. 값은 호스트 enum CurseChoice·CurseResult 와 같다
+enum class CurseChoice : uint8_t { Relic = 0, Gold = 1 };
+enum class CurseResult : uint8_t { Accepted = 0, TooWeak = 1, Unavailable = 2, CannotCarry = 3 };
+
 // 대화창. WaitSay 가 연 대사나 WaitChoose 가 연 선택지 하나를 보여 주고 플레이어의 답을 받는다.
 // serial 은 질문마다 늘어 대기가 자기 질문의 답만 받게 한다. 답한 질문 뒤에 같은 틱에 새 질문이 오지 않으면 그 틱 끝에 닫힌다
 struct DialogueState {
@@ -662,6 +676,16 @@ public:
     UnlockResult UnlockAtAltar(const UnlockAltar& altar);
     // 이번 런에서 지금까지 번 영혼 조각. 런이 사망·클리어로 끝나는 순간 Meta().shards 에 한 번 더한다
     int RunShards() const;
+
+    const CurseAltar& CurseAltarState() const { return curseAltar_; }
+    // 지금 방에 쓰지 않은 저주 제단이 있고 플레이어가 그 앞에 있으면 true
+    bool NearCurseAltar() const;
+    // 저주 제단이 내놓는 유물 id(없으면 빈 문자열)와 골드(없으면 0)
+    std::string CurseRelicOffer() const;
+    int CurseGoldOffer() const;
+    // 최대 체력 hpCost 를 바치고 고른 것을 받는다. 바친 뒤 최대 체력이 1 미만이 되면 TooWeak, 내놓은 것이 없거나 쓴 제단이면
+    // Unavailable, 유물 슬롯이 가득 차면 CannotCarry 이고 이때는 아무것도 바꾸지 않는다
+    CurseResult AcceptCurse(CurseChoice choice);
     const SkillPedestal* NearbySkillPedestal() const;
     const WeaponPedestal* NearbyWeaponPedestal() const;
     const UpgradePedestal* NearbyUpgradePedestal() const;
@@ -742,8 +766,13 @@ private:
     bool TryPickupNearbyUpgrade();
     // 근처 제단이 있으면 제단 스크립트(Altar.loom)에 Offer(제단 번호)를 보낸다. 해금은 스크립트가 대화창에서 확인받은 뒤 한다
     bool TryUnlockNearbyAltar();
-    // 제단이 있는 시작 방에 들어갈 때 제단 스크립트를 하나 띄운다. 방을 나가면 ClearEnemies 가 지운다
+    // 제단이 있는 시작 방에 들어갈 때 제단 스크립트를 하나 띄운다(1층은 해금 제단 Altar, 2층부터는 저주 제단 CurseAltar).
+    // 방을 나가면 ClearEnemies 가 지운다
     void SpawnAltarScript();
+    // 근처에 쓰지 않은 저주 제단이 있으면 CurseAltar.loom 에 Offer 를 보낸다. 바치기는 스크립트가 대화창에서 확인받은 뒤 한다
+    bool TryCurseNearbyAltar();
+    // 2층부터 층 시작 방에 저주 제단을 놓는다. 1층이거나 curse.json relics 가 비었으면 비운다
+    void PopulateCurseAltar();
     // 받침대 줍기를 우선순위(유물, 스킬, 무기, 체급, 해금 제단) 순서로 시도한다. A 입력과 TryPlayerInteract 가 같이 쓴다
     bool TryPickupNearbyReward();
     // 1층 시작 방에 해금 제단을 놓는다. 다른 방·층이면 비운다
@@ -906,7 +935,8 @@ private:
     std::vector<UnlockAltar> unlockAltars_;
     MetaProgress meta_;
     bool metaChanged_ = false;
-    int altarInstance_ = -1;
+    int altarInstance_ = -1;    // 지금 방의 제단 스크립트(Altar 또는 CurseAltar)
+    CurseAltar curseAltar_;
     int runRoomsCleared_ = 0;   // 이번 런에서 클리어한 전투 방 수
     int runBossesKilled_ = 0;
     bool runShardsAwarded_ = false;

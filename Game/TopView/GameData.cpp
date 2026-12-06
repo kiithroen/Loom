@@ -864,6 +864,59 @@ bool ParseUnlocksJson(std::string_view json, MetaConfig& out, std::string& error
     return true;
 }
 
+// curse.json: { "hpCost": n, "gold": n, "relics": [ id, ... ] }. 유물이 정의에 있는지는 LoadUnits 가 모두 읽은 뒤 본다
+bool ParseCurseJson(std::string_view json, CurseConfig& out, std::string& error) {
+    JsonParser p(json);
+    if (!p.Consume('{', error)) return false;
+    CurseConfig cfg;
+    auto next = [&]() {
+        if (p.Peek() == ',') {
+            std::string dummy;
+            p.Consume(',', dummy);
+            return true;
+        }
+        return false;
+    };
+    if (p.Peek() != '}') {
+        do {
+            std::string key;
+            if (!p.ParseString(key, error) || !p.Consume(':', error)) return false;
+            if (key == "hpCost") {
+                if (!p.ParseInt(cfg.hpCost, error)) return false;
+            } else if (key == "gold") {
+                if (!p.ParseInt(cfg.gold, error)) return false;
+            } else if (key == "relics") {
+                if (!p.Consume('[', error)) return false;
+                if (p.Peek() != ']') {
+                    do {
+                        std::string id;
+                        if (!p.ParseString(id, error)) return false;
+                        if (id.empty() || std::find(cfg.relics.begin(), cfg.relics.end(), id) != cfg.relics.end()) {
+                            error = "curse.json: relics 에 빈 id 나 중복 id 가 있다: " + id;
+                            return false;
+                        }
+                        cfg.relics.push_back(std::move(id));
+                    } while (next());
+                }
+                if (!p.Consume(']', error)) return false;
+            } else if (!p.SkipValue(error)) {
+                return false;
+            }
+        } while (next());
+    }
+    if (!p.Consume('}', error)) return false;
+    if (!p.AtEnd()) {
+        error = "curse.json: 객체 뒤에 불필요한 문자가 있다";
+        return false;
+    }
+    if (cfg.hpCost <= 0 || cfg.gold < 0) {
+        error = "curse.json: hpCost 는 양수, gold 는 0 이상이어야 한다";
+        return false;
+    }
+    out = std::move(cfg);
+    return true;
+}
+
 // upgrades.json: [ { id, name, atlasCol, attackDamage, maxHp, heal, guardStamina, rollCooldownScale }, ... ]
 bool ParseUpgradesJson(std::string_view json, std::vector<UpgradeDef>& out, std::string& error) {
     JsonParser p(json);
@@ -1258,6 +1311,16 @@ bool GameData::LoadUnits(std::span<const GameDataUnit> units, std::string& error
             if (!ParseUnlocksJson(u.content, meta, error)) {
                 return false;
             }
+        } else if (u.name == "curse.json") {
+            if (!ParseCurseJson(u.content, curse, error)) {
+                return false;
+            }
+        }
+    }
+    for (const std::string& id : curse.relics) {
+        if (!FindRelic(id)) {
+            error = "curse.json: 유물 정의가 없다: " + id;
+            return false;
         }
     }
     // 해금은 모든 정의를 읽은 뒤에야 대상이 있는지 알 수 있다

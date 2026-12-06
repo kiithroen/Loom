@@ -2051,6 +2051,245 @@ bool RunGameMetaUnlocksTest(std::string& reason) {
     return true;
 }
 
+// 저주 제단: 2층부터 층 시작 방에 하나 있고, 대화창에서 고른 유물이나 골드를 최대 체력과 맞바꾼다
+bool RunGameCurseAltarTest(std::string& reason) {
+    const fs::path gameDir(LOOM_TOPVIEW_DIR);
+    game::World world;
+    {
+        std::string err;
+        if (!world.LoadRooms(gameDir / "Rooms", err) || !world.LoadData(gameDir / "Data", err) ||
+            !world.LoadScripts(gameDir / "Scripts", err)) {
+            reason = "게임 리소스 로드 실패: " + err;
+            return false;
+        }
+    }
+    const game::CurseConfig& curse = world.Data().curse;
+    if (curse.relics.empty() || curse.gold <= 0 || game::kMaxFloors < 3) {
+        reason = "curse.json 에 유물·골드가 없거나 층이 셋 미만이라 저주 제단을 확인할 수 없다";
+        return false;
+    }
+    const game::Input pressA{0.0f, 0.0f, true};
+    const game::Input pressDown{0.0f, 1.0f, false};
+    auto stepUntil = [](game::World& w, auto done, int ticks) {
+        for (int i = 0; i < ticks && !done(); ++i) {
+            w.Step({});
+        }
+        return done();
+    };
+    auto advanceLine = [&](game::World& w) {
+        if (!w.Dialogue().active || w.Dialogue().choosing) {
+            return;
+        }
+        if (w.Dialogue().revealed < w.Dialogue().textLength) {
+            w.Step(pressA);
+        }
+        w.Step(pressA);
+    };
+    // 앞 단계에서 휘두른 공격 쿨타임이 남아 있으면 A 가 버퍼에만 들어가므로 쿨타임이 빠질 때까지 기다린다
+    auto standAtAltar = [&](game::World& w) {
+        const game::CurseAltar& altar = w.CurseAltarState();
+        w.SetPlayerPosition(static_cast<float>(altar.tx) + 1.5f, static_cast<float>(altar.ty) + 0.5f);
+        stepUntil(w, [&] { return w.PlayerState().attack.cooldownTicks == 0; }, game::kTickRate * 2);
+        w.SetPlayerPosition(static_cast<float>(altar.tx) + 1.5f, static_cast<float>(altar.ty) + 0.5f);
+        w.Step({});
+    };
+    // 제단 앞에서 A 로 대화를 열고, 묻는 대사를 넘겨 선택지에서 아래로 moves 번 내린 뒤 고르고 남은 대사를 넘긴다
+    auto offerVia = [&](game::World& w, int moves) {
+        standAtAltar(w);
+        w.Step(pressA);
+        if (!stepUntil(w, [&] { return w.Dialogue().active; }, 6) || w.Dialogue().speaker != "Blood Altar") {
+            reason = "저주 제단 앞 A 로 제단 대사가 뜨지 않았다";
+            return false;
+        }
+        advanceLine(w);
+        if (!w.Dialogue().choosing) {
+            reason = "저주 제단 대사 뒤에 선택지가 뜨지 않았다";
+            return false;
+        }
+        for (int i = 0; i < moves; ++i) {
+            w.Step({});
+            w.Step(pressDown);
+        }
+        w.Step(pressA);
+        for (int i = 0; i < 6 && w.Dialogue().active; ++i) {
+            advanceLine(w);
+        }
+        w.Step({});
+        if (w.Dialogue().active) {
+            reason = "저주 제단 대화가 끝나지 않았다";
+            return false;
+        }
+        return true;
+    };
+
+    // 1. 1층에는 없고 2층부터 층 시작 방에 있다. 내놓는 유물은 curse.json relics 중 가지지 않았고 해금한 것이고, 같은 시드면 같다
+    std::vector<std::string> offers;
+    for (int pass = 0; pass < 2; ++pass) {
+        size_t at = 0;
+        for (uint64_t seed = 1; seed <= 8; ++seed) {
+            world.SetMetaProgress({});
+            world.NewRun(seed);
+            if (world.CurseAltarState().roomIndex >= 0) {
+                reason = "1층에 저주 제단이 놓였다";
+                return false;
+            }
+            for (int floorNo = 2; floorNo <= game::kMaxFloors; ++floorNo) {
+                world.JumpToFloor(floorNo);
+                const game::CurseAltar& altar = world.CurseAltarState();
+                std::vector<std::string> order = altar.relicOrder;
+                std::vector<std::string> expected = curse.relics;
+                std::sort(order.begin(), order.end());
+                std::sort(expected.begin(), expected.end());
+                const std::string offer = world.CurseRelicOffer();
+                if (altar.roomIndex != world.Floor().startRoom || altar.used || order != expected || offer.empty() ||
+                    !world.IsUnlocked(offer) || world.HasRelic(offer)) {
+                    reason = std::format("시드 {} {}층: 저주 제단 자리·유물 순서·내놓은 유물({})이 맞지 않다", seed, floorNo, offer);
+                    return false;
+                }
+                if (pass == 0) {
+                    offers.push_back(offer);
+                } else if (offers[at++] != offer) {
+                    reason = std::format("시드 {} {}층: 같은 시드인데 저주 제단 유물이 다르다", seed, floorNo);
+                    return false;
+                }
+            }
+        }
+    }
+
+    // 2. 유물을 고르면 최대 체력이 hpCost 만큼 줄고 그 유물을 얻으며 제단이 꺼진다. 꺼진 제단 앞 A 는 대화를 열지 않는다
+    world.NewRun(3);
+    world.SetGodMode(true);
+    world.JumpToFloor(2);
+    const int baseMaxHp = world.PlayerState().maxHp;
+    const std::string relic = world.CurseRelicOffer();
+    if (!offerVia(world, 0)) {
+        return false;
+    }
+    if (world.PlayerState().maxHp != baseMaxHp - curse.hpCost || !world.HasRelic(relic) || !world.CurseAltarState().used ||
+        !world.CurseRelicOffer().empty() || world.CurseGoldOffer() != 0) {
+        reason = std::format("유물을 고른 뒤 최대 체력 {} (기대 {}) 또는 유물·제단 상태가 맞지 않다", world.PlayerState().maxHp,
+                             baseMaxHp - curse.hpCost);
+        return false;
+    }
+    standAtAltar(world);
+    world.Step(pressA);
+    if (stepUntil(world, [&] { return world.Dialogue().active; }, 6) || world.NearCurseAltar()) {
+        reason = "꺼진 저주 제단이 다시 대화를 열었다";
+        return false;
+    }
+
+    // 3. 골드를 고르면 골드가 그 층 값(ShopPriceOnFloor)만큼 늘고 최대 체력이 또 준다
+    world.JumpToFloor(3);
+    const int gold0 = world.Gold();
+    const int floorGold = game::ShopPriceOnFloor(world.Data().shop, curse.gold, 3);
+    if (world.CurseGoldOffer() != floorGold || !offerVia(world, 1)) {
+        if (reason.empty()) reason = "3층 저주 제단 골드가 층 값과 다르다";
+        return false;
+    }
+    if (world.Gold() != gold0 + floorGold || world.PlayerState().maxHp != baseMaxHp - 2 * curse.hpCost) {
+        reason = std::format("골드를 고른 뒤 골드 {} (기대 {}), 최대 체력 {} 이 맞지 않다", world.Gold(), gold0 + floorGold,
+                             world.PlayerState().maxHp);
+        return false;
+    }
+
+    // 4. Leave 는 아무것도 바꾸지 않는다
+    world.NewRun(4);
+    world.SetGodMode(true);
+    world.JumpToFloor(2);
+    if (!offerVia(world, 2)) {
+        return false;
+    }
+    if (world.PlayerState().maxHp != baseMaxHp || world.CurseAltarState().used || world.RelicCount() != 0 || world.Gold() != 0) {
+        reason = "Leave 를 골랐는데 저주 제단이 무언가를 바꿨다";
+        return false;
+    }
+
+    // 5. 최대 체력이 hpCost 이하면 바칠 수 없다. 대화는 거절만 하고 선택지를 띄우지 않는다
+    world.SetPlayerMaxHp(curse.hpCost);
+    if (world.AcceptCurse(game::CurseChoice::Relic) != game::CurseResult::TooWeak ||
+        world.AcceptCurse(game::CurseChoice::Gold) != game::CurseResult::TooWeak || world.CurseAltarState().used) {
+        reason = "최대 체력이 모자란데 저주 제단이 받아들였다";
+        return false;
+    }
+    standAtAltar(world);
+    world.Step(pressA);
+    bool choseWhileWeak = false;
+    stepUntil(world, [&] { return world.Dialogue().active; }, 6);
+    for (int i = 0; i < 6 && world.Dialogue().active; ++i) {
+        choseWhileWeak = choseWhileWeak || world.Dialogue().choosing;
+        advanceLine(world);
+    }
+    if (choseWhileWeak || world.PlayerState().maxHp != curse.hpCost) {
+        reason = "최대 체력이 모자란데 저주 제단이 선택지를 띄웠다";
+        return false;
+    }
+    world.SetPlayerMaxHp(baseMaxHp);
+
+    // 6. 유물 슬롯이 가득 차면 유물 선택지는 숨고(커서가 골드에서 시작) 유물은 CannotCarry, 골드는 받는다
+    const std::string offer4 = world.CurseRelicOffer();
+    for (const game::RelicDef& def : world.Data().relics) {
+        if (world.RelicCount() >= static_cast<int>(game::kMaxRelicSlots)) break;
+        if (def.id != offer4) world.GrantRelic(def.id);
+    }
+    const int fullMaxHp = world.PlayerState().maxHp;  // HeartVessel 같은 유물이 최대 체력을 올렸을 수 있다
+    if (world.CurseRelicOffer() != offer4 || world.AcceptCurse(game::CurseChoice::Relic) != game::CurseResult::CannotCarry ||
+        world.PlayerState().maxHp != fullMaxHp) {
+        reason = "유물 슬롯이 가득 찼는데 저주 제단이 유물을 주려 했다";
+        return false;
+    }
+    standAtAltar(world);
+    world.Step(pressA);
+    stepUntil(world, [&] { return world.Dialogue().active; }, 6);
+    advanceLine(world);
+    if (!world.Dialogue().choosing || world.Dialogue().cursor != 1) {
+        reason = "유물 슬롯이 가득 찼는데 저주 제단 선택지 커서가 골드에서 시작하지 않았다";
+        return false;
+    }
+    world.Step(pressA);
+    for (int i = 0; i < 6 && world.Dialogue().active; ++i) {
+        advanceLine(world);
+    }
+    if (world.Gold() != game::ShopPriceOnFloor(world.Data().shop, curse.gold, 2) || !world.CurseAltarState().used) {
+        reason = "유물 슬롯이 가득 찬 채 고른 골드를 받지 못했다";
+        return false;
+    }
+
+    // 7. 골드는 같은 층 상점 유물 값보다 싸다. 유물이 체력을 바칠 만한 쪽으로 남는다
+    for (int floorNo = 2; floorNo <= game::kMaxFloors; ++floorNo) {
+        const int gold = game::ShopPriceOnFloor(world.Data().shop, curse.gold, floorNo);
+        const int relicPrice = game::ShopPriceOnFloor(world.Data().shop, world.Data().shop.relicPrice, floorNo);
+        if (gold >= relicPrice) {
+            reason = std::format("{}층 저주 제단 골드 {} 가 상점 유물 값 {} 이상이다", floorNo, gold, relicPrice);
+            return false;
+        }
+    }
+
+    // 8. 잘못된 curse.json 은 거부한다
+    std::vector<game::GameDataUnit> baseUnits;
+    for (const auto& entry : fs::directory_iterator(gameDir / "Data")) {
+        if (entry.path().extension() == ".json" && entry.path().filename() != "curse.json") {
+            baseUnits.push_back({entry.path().filename().string(), ReadAll(entry.path())});
+        }
+    }
+    std::sort(baseUnits.begin(), baseUnits.end(), [](const auto& a, const auto& b) { return a.name < b.name; });
+    const std::vector<std::pair<std::string, const char*>> bad = {
+        {R"({"hpCost":1,"gold":10,"relics":["NoSuchRelic"]})", "없는 유물"},
+        {R"({"hpCost":0,"gold":10,"relics":[")" + curse.relics[0] + R"("]})", "0 인 hpCost"},
+        {R"({"hpCost":1,"gold":10,"relics":[")" + curse.relics[0] + R"(",")" + curse.relics[0] + R"("]})", "중복 유물"},
+    };
+    for (const auto& [content, label] : bad) {
+        std::vector<game::GameDataUnit> units = baseUnits;
+        units.push_back({"curse.json", content});
+        game::World badWorld;
+        std::string err;
+        if (badWorld.LoadDataUnits(units, err) || err.rfind("curse.json:", 0) != 0) {
+            reason = std::format("{} 이 든 curse.json 이 거부되지 않았다 ({})", label, err);
+            return false;
+        }
+    }
+    return true;
+}
+
 }  // namespace
 
 void RunGameProgressTests(int& passed, int& failed) {
@@ -2059,6 +2298,7 @@ void RunGameProgressTests(int& passed, int& failed) {
     RunTest("Game/boss_reward_choice", RunGameBossRewardChoiceTest, passed, failed);
     RunTest("Game/drop_pickups", RunGameDropPickupsTest, passed, failed);
     RunTest("Game/meta_unlocks", RunGameMetaUnlocksTest, passed, failed);
+    RunTest("Game/curse_altar", RunGameCurseAltarTest, passed, failed);
     RunTest("Game/audio_events", TestGameAudioEvents, passed, failed);
     RunTest("Game/combat_rewards_and_relics", TestGameCombatRewardsAndRelics, passed, failed);
     RunTest("Game/data_driven", TestGameDataDriven, passed, failed);

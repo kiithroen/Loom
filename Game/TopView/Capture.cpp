@@ -404,6 +404,62 @@ void SceneAltars(Recorder& r) {
     r.Capture("death: shards earned");
 }
 
+// 저주 제단: 2층 시작 방 제단과 내놓은 유물·바칠 체력, 안내, 묻는 대사와 선택지, 유물을 받은 뒤 꺼진 제단과 줄어든 하트,
+// 3층에서 골드를 고른 뒤
+void SceneCurse(Recorder& r) {
+    game::World& w = r.World();
+    w.SetGodMode(true);
+    r.Step({});
+    w.JumpToFloor(2);
+    r.Step({}, 3);
+    const game::CurseAltar curse = w.CurseAltarState();
+    if (curse.roomIndex < 0) {
+        return;
+    }
+    w.SetPlayerPosition(9.5f, 5.0f);
+    r.Step({});
+    r.Capture("2F start: blood altar");
+    w.SetPlayerPosition(static_cast<float>(curse.tx) + 1.6f, static_cast<float>(curse.ty) + 0.6f);
+    r.Step({});
+    r.Capture("altar prompt");
+    r.Step(Attack(false));
+    r.Step({}, 3);
+    r.Step(Attack(false));
+    r.Step(Attack(false));
+    r.Capture("relic / gold / leave");
+    r.Step(Attack(false));
+    r.Step({}, 60);
+    r.Capture("accepted");
+    for (int i = 0; i < 4 && w.Dialogue().active; ++i) {
+        r.Step(Attack(false));
+    }
+    r.Step({}, 13);
+    r.Capture("altar spent, heart gone");
+
+    w.JumpToFloor(3);
+    r.Step({}, 3);
+    const game::CurseAltar curse3 = w.CurseAltarState();
+    if (curse3.roomIndex < 0) {
+        return;
+    }
+    w.SetPlayerPosition(static_cast<float>(curse3.tx) + 1.6f, static_cast<float>(curse3.ty) + 0.6f);
+    r.Step({});
+    r.Step(Attack(false));
+    r.Step({}, 3);
+    r.Step(Attack(false));
+    r.Step(Attack(false));
+    r.Step({});
+    r.Step(Move(0.0f, 1.0f));
+    r.Step({});
+    r.Capture("3F: gold chosen");
+    r.Step(Attack(false));
+    for (int i = 0; i < 6 && w.Dialogue().active; ++i) {
+        r.Step(Attack(false));
+    }
+    r.Step({}, 13);
+    r.Capture("3F: after gold");
+}
+
 struct Scene {
     const char* name;
     void (*run)(Recorder&);
@@ -419,6 +475,7 @@ const Scene kScenes[] = {
     {"drops", SceneDrops},
     {"breakables", SceneBreakables},
     {"altars", SceneAltars},
+    {"curse", SceneCurse},
 };
 
 }  // namespace
