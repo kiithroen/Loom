@@ -29,7 +29,7 @@
 |---|---|---|
 | `sideview_sim` | `Room.*`, `World.*`, `WorldHost.cpp`, `Tuning.h` | 헤드리스 시뮬레이션. 테스트(`Tests/SideviewTests.cpp`)도 링크한다 |
 | `loom_sideview` | `Main.cpp`, `Renderer.*`, `Art.*`, `AtlasLayout.h` | 데스크톱 실행 파일, 웹 페이지(`loom_sideview.html`), 안드로이드 공유 라이브러리(`sideview` 플레이버) |
-| `loom_sideview_capture` | `Capture.cpp`, `Renderer.*` | 숨긴 창에서 정해진 입력으로 월드를 돌려 정해진 틱의 화면을 PNG 시트로 남긴다. 기본 장면은 시작 방부터 오른쪽으로 달리고(막히면 점프·벽점프, 정해진 틱에 대시, 틈틈이 샷과 한 번의 차지샷, 문을 지나 다음 방으로), `boss` 장면은 보스 방 입구에서 제자리 샷을 쏘다가 보스가 다가오면 뛰고 정해진 틱에 보스를 쓰러뜨리며, `slide` 장면은 슬라이드를 얻은 채 시작점에서 왼쪽으로 달리다 한 칸 높이 통로 앞에서 미끄러져 `Vault` 로 간다 |
+| `loom_sideview_capture` | `Capture.cpp`, `Renderer.*` | 숨긴 창에서 정해진 입력으로 월드를 돌려 정해진 틱의 화면을 PNG 시트로 남긴다. 게임과 같은 HDR 캔버스·블룸으로 그리고 화면 배율(`kFrameScale`)에서 최종 패스를 거친 화면을 찍는다. 기본 장면은 시작 방부터 오른쪽으로 달리고(막히면 점프·벽점프, 정해진 틱에 대시, 틈틈이 샷과 한 번의 차지샷, 문을 지나 다음 방으로), `boss` 장면은 보스 방 입구에서 제자리 샷을 쏘다가 보스가 다가오면 뛰고 정해진 틱에 보스를 쓰러뜨리며, `slide` 장면은 슬라이드를 얻은 채 시작점에서 왼쪽으로 달리다 한 칸 높이 통로 앞에서 미끄러져 `Vault` 로 간다 |
 
 - 에셋은 `Scripts/*.loom`, `Rooms/*.txt`, `Assets/atlas.png` 다. 실행 파일은 `Rooms/` 의 `*.txt` 를 파일 이름 순서로 모두 읽어 방 묶음으로 쓰고, 시작점 `P` 가 있는 방에서 시작한다. 웹은 세 폴더를 가상 파일 시스템의 `/Scripts`·`/Rooms`·`/Assets` 에 미리 싣고, 안드로이드는 빌드 때 APK 에 복사한 `manifest.txt` 목록 순서대로 읽는다. 실행 파일은 세 플랫폼 모두 같은 코드로 `GameAssetRoot` 아래 폴더를 `framework::ReadAssetFolder` 로 읽는다
 - 호스트 매니페스트는 `Game/SideView/host_manifest.json` 이고 `build.bat` 이 `loom_sideview.exe --dump-host` 로 갱신한다
@@ -37,7 +37,8 @@
 
 ## 아트
 
-- 아틀라스는 `Tools/generate_sideview_atlas.py` 가 만든다. 그림을 고치면 이 생성기를 돌려 `Assets/atlas.png` 와 사각형 표 `AtlasLayout.h`(`sideview::atlas::k이름`, 팔레트 `atlas::palette`)를 함께 바꾼다. `--preview 경로` 를 주면 4배로 키운 미리보기를 남긴다. 그림 크기가 표와 다르면 `SpriteSheet::Load` 가 실패한다
+- 아틀라스는 `Tools/generate_sideview_atlas.py` 가 만든다. 그림을 고치면 이 생성기를 돌려 `Assets/atlas.png` 와 사각형 표 `AtlasLayout.h`(`sideview::atlas::k이름`, 팔레트 `atlas::palette`)를 함께 바꾼다. `--preview 경로` 를 주면 4배로 키운 미리보기를 남긴다. 그림 크기가 표와 다르면 `SpriteSheet::Load` 가 실패한다. 림 라이트가 가장자리 텍셀의 이웃을 읽으므로 스프라이트 사이와 아틀라스 가장자리를 `SPRITE_GAP` 텍셀씩 비운다
+- 렌더링: HDR 캔버스와 블룸(`BloomSettings`)을 켠다([`architecture.md`](architecture.md) HDR 캔버스·HDR 후처리). 월드 전체에 가상 달빛(`kMoonLight`, 방향광) 하나를 두고, 캐릭터(플레이어·잡몹·보스) 스프라이트만 림 라이트(`kCharacterRim`)로 그 빛을 받는다. 빛을 향한 윤곽 텍셀이 1.0 을 넘어 블룸으로 번진다. 보스의 금·대시 잔상·충전 불꽃·탄·폭발은 림을 받지 않는다. 어빌리티 띠 배경 알파는 선형 블렌딩 기준이다
 - 맞은 순간과 대시 잔상은 흰 실루엣 사본을 그린다. 사본은 불러올 때 `framework::AtlasTexture` 가 아틀라스 아래에 붙인다
 - 팔레트는 이끼 낀 유적 색이다. 캐릭터는 윤곽 없이 그린 뒤 생성기가 바깥 윤곽을 두르고, 모두 오른쪽을 보고 그려 왼쪽은 그릴 때 뒤집는다
 - 캐릭터는 몸통 판정의 아래 가운데에 스프라이트 아래 가운데를 맞추고, 탄·폭발은 가운데를 맞춘다

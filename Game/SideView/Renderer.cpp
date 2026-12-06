@@ -10,6 +10,7 @@
 #include "Framework/App.h"
 #include "Framework/ErrorStrip.h"
 #include "Framework/Profiler.h"
+#include "Framework/SceneShader.h"
 #include "Tuning.h"
 #include "raylib.h"
 
@@ -26,7 +27,8 @@ constexpr Color kError{255, 96, 96, 255};
 constexpr Color kHpFull{252, 216, 120, 255};
 constexpr Color kHpEmpty{60, 60, 84, 255};
 constexpr Color kBossHp{236, 120, 255, 255};
-constexpr Color kBannerBack{10, 10, 18, 220};
+// 띠 배경 알파는 선형 블렌딩 기준이다. sRGB 블렌딩보다 어두운 덮개 뒤가 더 비치므로 높게 잡는다
+constexpr Color kBannerBack{10, 10, 18, 245};
 constexpr Color kBannerTitle{255, 228, 96, 255};
 
 // 아틀라스가 없을 때 판정 사각형을 칠하는 색
@@ -45,6 +47,11 @@ constexpr Color kEnemyShot{255, 92, 140, 255};
 constexpr Color kShot{255, 228, 96, 255};
 constexpr Color kChargedShot{120, 255, 200, 255};
 constexpr Color kExplosion{255, 196, 96, 255};
+
+// 월드 전체에 하나 있는 가상 달빛(빛이 나아가는 방향은 캔버스 좌표). 캐릭터의 림 라이트만 이 빛을 받는다
+constexpr framework::DirectionalLight kMoonLight{{0.6f, 1.0f}, {150, 180, 255, 255}, 1.8f};
+// 캐릭터(플레이어·잡몹·보스) 스프라이트의 림 라이트 세기. 덧그리는 금·잔상·불꽃은 받지 않는다
+constexpr float kCharacterRim = 1.0f;
 
 // HUD 체력 칸. 칸 하나가 체력 1 이다
 constexpr int kHpPipW = 3;
@@ -158,6 +165,13 @@ void DrawActorShapes(const World& world, int camX) {
 
 // --- 스프라이트 그리기 ---------------------------------------------------------------------------------------
 
+// 다음 스프라이트부터 캐릭터 림 라이트를 켜거나 끈다. 머티리얼이 그대로면 배치가 끊기지 않는다
+void UseCharacterRim(bool on) {
+    framework::SpriteMaterial material;
+    material.rim = on ? kCharacterRim : 0.0f;
+    framework::SetSpriteMaterial(material);
+}
+
 // 몸통 아래 가운데에 스프라이트 아래 가운데를 맞춘다
 void DrawOnFeet(const SpriteSheet& sheet, const atlas::Sprite& sprite, const Body& body, int camX, bool flipX, bool flash,
                 Color tint = WHITE, float offsetX = 0.0f) {
@@ -211,10 +225,13 @@ void DrawPlayer(const SpriteSheet& sheet, const Player& player, int camX, int64_
     if (b.vx != 0.0f && (player.dashTicks > 0 || player.dashJump || player.sliding)) {
         const Color ghost = ToColor(pal::kTealLight);
         const float step = framework::PerTick(b.vx);
+        UseCharacterRim(false);
         DrawOnFeet(sheet, pose, b, camX, flip, true, Fade(ghost, 0.2f), -step * 6.0f);
         DrawOnFeet(sheet, pose, b, camX, flip, true, Fade(ghost, 0.45f), -step * 3.0f);
     }
+    UseCharacterRim(true);
     DrawOnFeet(sheet, pose, b, camX, flip, flash);
+    UseCharacterRim(false);
 
     // 충전 중이면 불꽃 셋이 몸 둘레를 돈다. 다 모으면 색이 바뀌고 더 빨리 돈다
     if (player.charge > 0) {
@@ -255,7 +272,9 @@ void DrawMob(const SpriteSheet& sheet, const World& world, const Mob& mob, int c
             DrawOnFeet(sheet, *pose, b, camX, flip, flash);
             // 체력이 절반 이하면 갑각에 금이 간다
             if (!flash && mob.hp * 2 <= mob.maxHp) {
+                UseCharacterRim(false);
                 DrawOnFeet(sheet, atlas::kBossCracks, b, camX, flip, false);
+                UseCharacterRim(true);
             }
             break;
         }
@@ -329,10 +348,12 @@ void DrawRoom(const SpriteSheet& sheet, const World& world, int roomIndex, int c
 
 void DrawActors(const SpriteSheet& sheet, const World& world, int camX) {
     const int64_t tick = world.TickCount();
+    UseCharacterRim(true);
     for (const Mob& mob : world.Mobs()) {
         DrawMob(sheet, world, mob, camX, tick);
     }
     DrawPlayer(sheet, world.PlayerState(), camX, tick);
+    UseCharacterRim(false);
     for (const Shot& shot : world.Shots()) {
         const atlas::Sprite& sprite = shot.charged ? atlas::kChargedShot[(tick / 3) % 2] : atlas::kShot[(tick / 3) % 2];
         DrawCentered(sheet, sprite, shot.x, shot.y, camX, shot.vx < 0.0f);
@@ -382,8 +403,14 @@ void DrawAbilityBanner(Ability ability) {
     DrawText(hint, (kVirtualWidth - MeasureText(hint, 10)) / 2, y + 23, 10, kHudText);
 }
 
+framework::PostFxSettings BloomSettings() {
+    framework::PostFxSettings settings;
+    return settings;
+}
+
 void RenderWorld(const World& world, const SpriteSheet& sheet, const RenderOverlay& overlay) {
-    ClearBackground(kSky);
+    framework::ClearCanvas(kSky);
+    framework::SetDirectionalLight(kMoonLight);
     const Room& room = world.CurrentRoom();
     const int camX = world.CameraX();
 

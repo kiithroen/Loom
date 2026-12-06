@@ -82,6 +82,8 @@ int main(int argc, char** argv) {
     config.virtualWidth = sideview::kVirtualWidth;
     config.virtualHeight = sideview::kVirtualHeight;
     config.tickRate = framework::kTickRate;
+    config.hdr = true;
+    config.postFx = sideview::BloomSettings();
 
     framework::AppHooks hooks;
     hooks.onInit = [&]() { loadAssets(true); };

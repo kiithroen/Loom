@@ -18,6 +18,9 @@ ROOT = Path(__file__).resolve().parent.parent
 ATLAS_PATH = ROOT / "Game" / "SideView" / "Assets" / "atlas.png"
 LAYOUT_PATH = ROOT / "Game" / "SideView" / "AtlasLayout.h"
 ATLAS_WIDTH = 256
+# 스프라이트 둘레와 아틀라스 가장자리에 비워 두는 텍셀 수. 림 라이트(SpriteMaterial::rim)가 가장자리 텍셀의 이웃을
+# 읽으므로 옆 스프라이트가 이웃으로 읽히지 않게 한다
+SPRITE_GAP = 1
 
 # 글자 -> (C++ 이름, RGBA). '.' 은 투명이다
 PALETTE = {
@@ -731,23 +734,25 @@ def all_sprites():
     return groups
 
 
-# 넣은 순서대로 왼쪽에서 오른쪽, 줄이 차면 아래 줄로 둔다(줄 높이는 그 줄에서 가장 큰 것)
+# 넣은 순서대로 왼쪽에서 오른쪽, 줄이 차면 아래 줄로 둔다(줄 높이는 그 줄에서 가장 큰 것). 스프라이트 사이와
+# 아틀라스 가장자리에 SPRITE_GAP 텍셀씩 비운다
 def pack(groups):
     placed = {}
-    x = y = row_h = 0
+    x = y = SPRITE_GAP
+    row_h = 0
     for name, value in groups.items():
         frames = value if isinstance(value, list) else [value]
         rects = []
         for g in frames:
-            if x + g.w > ATLAS_WIDTH:
-                x = 0
-                y += row_h
+            if x + g.w + SPRITE_GAP > ATLAS_WIDTH:
+                x = SPRITE_GAP
+                y += row_h + SPRITE_GAP
                 row_h = 0
             rects.append((x, y, g))
-            x += g.w
+            x += g.w + SPRITE_GAP
             row_h = max(row_h, g.h)
         placed[name] = (isinstance(value, list), rects)
-    return placed, y + row_h
+    return placed, y + row_h + SPRITE_GAP
 
 
 def render(placed, height):

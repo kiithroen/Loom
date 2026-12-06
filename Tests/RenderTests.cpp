@@ -1,4 +1,4 @@
-// 2계층 그리기 GPU 테스트: HDR 캔버스(RGBA16F 선형), 표준 스프라이트 셰이더(sRGB 변환·이미시브·발광 텍셀·외곽선),
+// 2계층 그리기 GPU 테스트: HDR 캔버스(RGBA16F 선형), 표준 스프라이트 셰이더(sRGB 변환·이미시브·발광 텍셀·외곽선·림 라이트),
 // 후처리(블룸·최종 패스), LDR 캔버스의 CRT 출력. 숨긴 창으로 데스크톱 GL 컨텍스트를 만들고, 그린 결과를 GPU 에서 읽어 기대값과 비교한다
 
 #include <algorithm>
@@ -573,6 +573,116 @@ bool TestBloom(std::string& error) {
     return true;
 }
 
+// 림 라이트: 가장자리 텍셀만 방향광을 받고, 바깥 노말(텍셀 좌표 3x3 소벨)을 그린 방향(좌우·상하 뒤집기, 확대)으로 옮긴 뒤
+// 빛이 오는 쪽과의 코사인만큼 더한다. 비대칭 모양과 대각선 빛으로 가로·세로 부호를 함께 본다. rim 이 0 인 사본은 그대로다
+bool TestRimLight(std::string& error) {
+    constexpr int kAtlas = 8;
+    constexpr int kSprite = 6;
+    // 아틀라스 (1,1) 의 6x6 스프라이트. 둘레 한 텍셀은 비어 있다
+    const char* kMask[kSprite] = {"##....", "####..", "######", "######", ".#####", "...###"};
+    const Color body = {40, 40, 40, 255};
+    const Color background = {0, 0, 0, 255};
+    std::vector<Color> texels(kAtlas * kAtlas, Color{0, 0, 0, 0});
+    for (int y = 0; y < kSprite; ++y) {
+        for (int x = 0; x < kSprite; ++x) {
+            if (kMask[y][x] == '#') {
+                texels[(y + 1) * kAtlas + x + 1] = body;
+            }
+        }
+    }
+    Texture2D texture = LoadPixels(texels, kAtlas, kAtlas);
+
+    struct Placement {
+        int x, y, scale;
+        bool flipX, flipY;
+        float rim;
+    };
+    const Placement placements[] = {{1, 1, 1, false, false, 1.0f}, {9, 1, 1, true, false, 1.0f}, {17, 1, 1, false, true, 1.0f},
+                                    {25, 1, 1, true, true, 1.0f},  {1, 9, 2, false, false, 1.0f}, {17, 9, 1, false, false, 0.0f}};
+    constexpr int kW = 32;
+    constexpr int kH = 22;
+    framework::DirectionalLight light;
+    light.direction = {1.0f, 2.0f};
+    light.color = {255, 200, 120, 255};
+    light.intensity = 3.0f;
+    Canvas canvas(kW, kH, true);
+    canvas.Begin();
+    framework::ClearCanvas(background);
+    framework::SetDirectionalLight(light);
+    for (const Placement& p : placements) {
+        SpriteMaterial material;
+        material.rim = p.rim;
+        framework::SetSpriteMaterial(material);
+        const auto size = static_cast<float>(kSprite * p.scale);
+        framework::DrawSprite(texture, {1, 1, p.flipX ? -6.0f : 6.0f, p.flipY ? -6.0f : 6.0f},
+                              {static_cast<float>(p.x), static_cast<float>(p.y), size, size}, {0, 0}, 0.0f, WHITE);
+    }
+    framework::ResetSpriteMaterial();
+    canvas.End();
+    const std::vector<Half4> pixels = ReadTexture<Half4>(canvas.ColorTexture());
+    UnloadTexture(texture);
+
+    auto opaque = [&](int sx, int sy) {
+        return sx >= 0 && sx < kSprite && sy >= 0 && sy < kSprite && kMask[sy][sx] == '#' ? 1.0f : 0.0f;
+    };
+    const float len = std::hypot(light.direction.x, light.direction.y);
+    const float toLightX = -light.direction.x / len;
+    const float toLightY = -light.direction.y / len;
+    // 텍셀 (sx, sy) 가 받는 빛의 코사인. 가장자리가 아니면 0 이다
+    auto facing = [&](int sx, int sy, const Placement& p) {
+        if (opaque(sx, sy) == 0.0f ||
+            std::min(std::min(opaque(sx - 1, sy), opaque(sx + 1, sy)), std::min(opaque(sx, sy - 1), opaque(sx, sy + 1))) > 0.0f) {
+            return 0.0f;
+        }
+        float nx = -((opaque(sx + 1, sy - 1) + 2 * opaque(sx + 1, sy) + opaque(sx + 1, sy + 1)) -
+                     (opaque(sx - 1, sy - 1) + 2 * opaque(sx - 1, sy) + opaque(sx - 1, sy + 1)));
+        float ny = -((opaque(sx - 1, sy + 1) + 2 * opaque(sx, sy + 1) + opaque(sx + 1, sy + 1)) -
+                     (opaque(sx - 1, sy - 1) + 2 * opaque(sx, sy - 1) + opaque(sx + 1, sy - 1)));
+        nx = p.flipX ? -nx : nx;
+        ny = p.flipY ? -ny : ny;
+        const float n = std::hypot(nx, ny);
+        return n > 0.0f ? std::max(0.0f, (nx * toLightX + ny * toLightY) / n) : 0.0f;
+    };
+    int lit = 0;
+    for (int y = 0; y < kH; ++y) {
+        for (int x = 0; x < kW; ++x) {
+            float expected[3] = {Lin(background.r), Lin(background.g), Lin(background.b)};
+            for (const Placement& p : placements) {
+                const int gx = static_cast<int>(std::floor(static_cast<float>(x - p.x) / p.scale));
+                const int gy = static_cast<int>(std::floor(static_cast<float>(y - p.y) / p.scale));
+                if (gx < 0 || gx >= kSprite || gy < 0 || gy >= kSprite) {
+                    continue;
+                }
+                const int sx = p.flipX ? kSprite - 1 - gx : gx;
+                const int sy = p.flipY ? kSprite - 1 - gy : gy;
+                if (opaque(sx, sy) == 0.0f) {
+                    continue;
+                }
+                const float f = facing(sx, sy, p) * p.rim;
+                lit += f > 0.0f ? 1 : 0;
+                const Color lc = light.color;
+                expected[0] = Lin(body.r) + Lin(lc.r) * light.intensity * f;
+                expected[1] = Lin(body.g) + Lin(lc.g) * light.intensity * f;
+                expected[2] = Lin(body.b) + Lin(lc.b) * light.intensity * f;
+            }
+            const Half4& px = pixels[static_cast<size_t>(y) * kW + x];
+            const float actual[3] = {HalfToFloat(px.r), HalfToFloat(px.g), HalfToFloat(px.b)};
+            for (int ch = 0; ch < 3; ++ch) {
+                if (std::fabs(actual[ch] - expected[ch]) > 0.004f + expected[ch] * 0.004f) {
+                    error = "(" + std::to_string(x) + "," + std::to_string(y) + ") 채널 " + std::to_string(ch) + " 기대 " +
+                            std::to_string(expected[ch]) + " 실제 " + std::to_string(actual[ch]);
+                    return false;
+                }
+            }
+        }
+    }
+    if (lit == 0) {
+        error = "빛을 받은 텍셀이 없다";
+        return false;
+    }
+    return true;
+}
+
 // CRT 출력 검사용 LDR 캔버스. 칸마다 다른 색(빨강은 열, 초록은 줄, 파랑은 둘의 섞음)을 칠한다
 Color CrtCell(int x, int y) {
     return {static_cast<unsigned char>(x * 7 % 256), static_cast<unsigned char>(y * 13 % 256),
@@ -759,6 +869,7 @@ void RunRenderTests(int& passed, int& failed) {
     RunTest("Render/emissive", TestEmissive, passed, failed);
     RunTest("Render/glow_texel", TestGlowTexel, passed, failed);
     RunTest("Render/outline", TestOutline, passed, failed);
+    RunTest("Render/rim_light", TestRimLight, passed, failed);
     RunTest("Render/clamp", TestClamp, passed, failed);
     RunTest("Render/bloom", TestBloom, passed, failed);
     RunTest("Render/crt_identity", TestCrtIdentity, passed, failed);

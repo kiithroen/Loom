@@ -41,7 +41,10 @@ void main() {
 // 표준 스프라이트 셰이더. 텍스처와 정점 색(틴트)은 sRGB 8비트라 선형으로 바꾼다. 알파는 선형 그대로다.
 // brightness 는 알베도 × 틴트에 곱하는 배율, emissive 는 선형 색 × 세기, outline.rgb 는 선형 색 × 세기이고 outline.w 가 1 이면 외곽선 패스다.
 // 발광 텍셀(SpriteGlow.h, GLOW_LEVELS·GLOW_STEP 은 앞에 붙이는 정의)은 불투명으로 보고 알베도에 발광 배율을 곱한다.
-// 외곽선 패스는 spriteRect(텍셀, 끝 제외) 바깥을 투명으로 보고, 비어 있는 텍셀은 상하좌우 이웃의 최대 불투명도로 외곽선을 그린다
+// 외곽선 패스는 spriteRect(텍셀, 끝 제외) 바깥을 투명으로 보고, 비어 있는 텍셀은 상하좌우 이웃의 최대 불투명도로 외곽선을 그린다.
+// 림 라이트(rim > 0)는 가장자리 텍셀의 3x3 소벨 기울기를 텍셀 좌표 → 화면 좌표(미분의 전치 곱) → 캔버스 좌표(렌더 텍스처는 화면 y 가
+// 위라 y 를 뒤집는다)로 옮긴 바깥 노말과 lightDir(빛이 오는 쪽, 정규화)의 코사인만큼 lightColor(선형 색 × 세기)를 더한다.
+// 미분은 텍셀마다 갈리는 분기 앞에서 구한다(분기 안의 미분은 정의되지 않는다)
 constexpr const char* kSpriteFragment = R"(
 in vec2 fragTexCoord;
 in vec4 fragColor;
@@ -50,6 +53,9 @@ uniform float brightness;
 uniform vec3 emissive;
 uniform vec4 outline;
 uniform ivec4 spriteRect;
+uniform float rim;
+uniform vec2 lightDir;
+uniform vec3 lightColor;
 out vec4 finalColor;
 
 vec3 srgbToLinear(vec3 c) {
@@ -64,6 +70,33 @@ float glowLevel(float a) {
 
 float opacity(float a) { return glowLevel(a) > 0.0 ? 1.0 : a; }
 
+// 텍스처 밖은 투명으로 본다(1x1 기본 텍스처로 그리는 도형도 림 패스를 지난다)
+float opacityAt(ivec2 p) {
+    if (any(lessThan(p, ivec2(0))) || any(greaterThanEqual(p, textureSize(texture0, 0)))) {
+        return 0.0;
+    }
+    return opacity(texelFetch(texture0, p, 0).a);
+}
+
+// 텍셀 p 가 가장자리면 캔버스 좌표의 바깥 노말 쪽 방향광을 돌려준다. dtdx·dtdy 는 텍셀 좌표의 화면 미분이다.
+// 이른 return 없이 곱으로 합친다(WebGL(ANGLE)에서 이른 return 을 둔 판이 늘 0 을 돌려준 적이 있다)
+vec3 rimLight(ivec2 p, vec2 dtdx, vec2 dtdy) {
+    float l = opacityAt(p + ivec2(-1, 0));
+    float r = opacityAt(p + ivec2(1, 0));
+    float u = opacityAt(p + ivec2(0, -1));
+    float d = opacityAt(p + ivec2(0, 1));
+    float lu = opacityAt(p + ivec2(-1, -1));
+    float ru = opacityAt(p + ivec2(1, -1));
+    float ld = opacityAt(p + ivec2(-1, 1));
+    float rd = opacityAt(p + ivec2(1, 1));
+    float edge = opacityAt(p) > 0.0 && min(min(l, r), min(u, d)) <= 0.0 ? 1.0 : 0.0;
+    vec2 outward = -vec2((ru + 2.0 * r + rd) - (lu + 2.0 * l + ld), (ld + 2.0 * d + rd) - (lu + 2.0 * u + ru));
+    vec2 n = vec2(dot(outward, dtdx), -dot(outward, dtdy));
+    float len = length(n);
+    float facing = len > 1e-5 ? max(dot(n, lightDir) / len, 0.0) : 0.0;
+    return lightColor * (rim * edge * facing);
+}
+
 vec4 fetchInRect(ivec2 p) {
     if (any(lessThan(p, spriteRect.xy)) || any(greaterThanEqual(p, spriteRect.zw))) {
         return vec4(0.0);
@@ -73,6 +106,9 @@ vec4 fetchInRect(ivec2 p) {
 
 void main() {
     vec3 tint = srgbToLinear(fragColor.rgb);
+    vec2 t = fragTexCoord * vec2(textureSize(texture0, 0));
+    vec2 dtdx = dFdx(t);
+    vec2 dtdy = dFdy(t);
     vec4 texel;
     if (outline.w > 0.5) {
         ivec2 p = ivec2(floor(fragTexCoord * vec2(textureSize(texture0, 0))));
@@ -88,7 +124,11 @@ void main() {
     }
     float glow = glowLevel(texel.a);
     float alpha = glow > 0.0 ? 1.0 : texel.a;
-    finalColor = vec4(srgbToLinear(texel.rgb) * tint * brightness * (1.0 + glow * GLOW_STEP) + emissive, alpha * fragColor.a);
+    vec3 color = srgbToLinear(texel.rgb) * tint * brightness * (1.0 + glow * GLOW_STEP) + emissive;
+    if (rim > 0.0 && outline.w < 0.5) {
+        color += rimLight(ivec2(floor(t)), dtdx, dtdy);
+    }
+    finalColor = vec4(color, alpha * fragColor.a);
 }
 )";
 
@@ -119,7 +159,7 @@ Shader LoadSceneShader(const char* fragment, const char* name) {
 bool operator==(const SpriteMaterial& a, const SpriteMaterial& b) {
     auto same = [](Color x, Color y) { return x.r == y.r && x.g == y.g && x.b == y.b && x.a == y.a; };
     return a.brightness == b.brightness && same(a.emissive, b.emissive) && a.emissiveIntensity == b.emissiveIntensity &&
-           same(a.outline, b.outline) && a.outlineIntensity == b.outlineIntensity;
+           same(a.outline, b.outline) && a.outlineIntensity == b.outlineIntensity && a.rim == b.rim;
 }
 
 SceneShaders::SceneShaders()
@@ -128,7 +168,11 @@ SceneShaders::SceneShaders()
     emissiveLoc_ = GetShaderLocation(sprite_, "emissive");
     outlineLoc_ = GetShaderLocation(sprite_, "outline");
     spriteRectLoc_ = GetShaderLocation(sprite_, "spriteRect");
+    rimLoc_ = GetShaderLocation(sprite_, "rim");
+    lightDirLoc_ = GetShaderLocation(sprite_, "lightDir");
+    lightColorLoc_ = GetShaderLocation(sprite_, "lightColor");
     UploadMaterial();
+    UploadLight();
     SetOutlinePass(false, {});
 }
 
@@ -141,7 +185,9 @@ SceneShaders::~SceneShaders() {
 
 void SceneShaders::BeginScene() {
     material_ = {};
+    light_ = {};
     UploadMaterial();
+    UploadLight();
     SetOutlinePass(false, {});
     BeginShaderMode(sprite_);
     g_activeScene = this;
@@ -170,6 +216,25 @@ void SceneShaders::UploadMaterial() {
                                SrgbToLinear(material_.emissive.g / 255.0f) * k,
                                SrgbToLinear(material_.emissive.b / 255.0f) * k};
     SetShaderValue(sprite_, emissiveLoc_, emissive, SHADER_UNIFORM_VEC3);
+    SetShaderValue(sprite_, rimLoc_, &material_.rim, SHADER_UNIFORM_FLOAT);
+}
+
+void SceneShaders::SetLight(const DirectionalLight& light) {
+    // 유니폼은 모아 둔 그리기에도 적용되므로 먼저 보낸다
+    rlDrawRenderBatchActive();
+    light_ = light;
+    UploadLight();
+}
+
+// 셰이더에는 빛이 오는 쪽(direction 의 반대, 정규화)과 선형 색 × 세기를 넘긴다. 방향이 0 이면 빛을 끈다
+void SceneShaders::UploadLight() {
+    const float len = std::hypot(light_.direction.x, light_.direction.y);
+    const float k = len > 0.0f ? light_.intensity : 0.0f;
+    const float dir[2] = {len > 0.0f ? -light_.direction.x / len : 0.0f, len > 0.0f ? -light_.direction.y / len : 0.0f};
+    const float color[3] = {SrgbToLinear(light_.color.r / 255.0f) * k, SrgbToLinear(light_.color.g / 255.0f) * k,
+                            SrgbToLinear(light_.color.b / 255.0f) * k};
+    SetShaderValue(sprite_, lightDirLoc_, dir, SHADER_UNIFORM_VEC2);
+    SetShaderValue(sprite_, lightColorLoc_, color, SHADER_UNIFORM_VEC3);
 }
 
 // 외곽선 색은 외곽선 패스에만 싣는다. 보통 그리기(DrawRectangle·DrawTexturePro)는 src 를 모르므로 외곽선을 그리지 않는다
@@ -214,6 +279,12 @@ void SetSpriteMaterial(const SpriteMaterial& material) {
 }
 
 void ResetSpriteMaterial() { SetSpriteMaterial({}); }
+
+void SetDirectionalLight(const DirectionalLight& light) {
+    if (g_activeScene != nullptr) {
+        g_activeScene->SetLight(light);
+    }
+}
 
 void DrawSprite(Texture2D texture, Rectangle src, Rectangle dst, Vector2 origin, float rotation, Color tint) {
     if (g_activeScene != nullptr) {

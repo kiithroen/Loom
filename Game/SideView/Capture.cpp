@@ -1,4 +1,5 @@
 // 횡스크롤 샘플 화면 확인용 캡처 도구(데스크톱 전용). 숨긴 창에서 정해진 입력으로 월드를 돌려 정해진 틱의 화면을 한 장의 PNG 시트로 모은다.
+// 게임과 같은 HDR 캔버스·블룸 설정(BloomSettings)으로 그리고 화면 배율 kFrameScale 에서 최종 패스를 거친 화면을 찍는다.
 // 사용: loom_sideview_capture [boss|slide] <출력.png>. 장면을 주지 않으면 시작 방을 오른쪽으로 달리고(막히면 점프·벽점프, 정해진 틱에 대시,
 // 틈틈이 샷과 차지샷), boss 는 보스 방 입구에서 시작해 제자리에서 샷을 쏘며 보스가 다가오면 뛰고, 정해진 틱에 보스를 쓰러뜨린다.
 // slide 는 슬라이드를 얻은 채 시작점에서 왼쪽으로 달리다 앞에 한 칸 높이 통로가 보이면 아래+대시로 미끄러져 지나간다
@@ -9,6 +10,7 @@
 #include <string>
 #include <string_view>
 
+#include "Framework/App.h"
 #include "Framework/AssetDir.h"
 #include "Framework/FrameSheet.h"
 #include "Renderer.h"
@@ -156,9 +158,10 @@ int main(int argc, char** argv) {
     }
 
     int code = 0;
-    RenderTexture2D target = LoadRenderTexture(sideview::kVirtualWidth, sideview::kVirtualHeight);
+    RenderTexture2D screen = LoadRenderTexture(sideview::kVirtualWidth * kFrameScale, sideview::kVirtualHeight * kFrameScale);
     {
-        framework::FrameSheet sheet(kSheetColumns, kFrameScale);
+        framework::Canvas canvas(sideview::kVirtualWidth, sideview::kVirtualHeight, true, sideview::BloomSettings());
+        framework::FrameSheet sheet(kSheetColumns, 1);
         float lastX = -1.0f;
         for (int tick = 1; tick <= captureTicks.back(); ++tick) {
             const sideview::Input in = bot(world, lastX, tick);
@@ -171,8 +174,12 @@ int main(int argc, char** argv) {
                 if (tick != at) {
                     continue;
                 }
-                BeginTextureMode(target);
+                canvas.Begin();
                 sideview::RenderWorld(world, art, {});
+                canvas.End();
+                canvas.ApplyPostFx();
+                BeginTextureMode(screen);
+                canvas.PresentTo(screen.texture.width, screen.texture.height, BLACK, true);
                 EndTextureMode();
                 size_t mobs = 0;
                 for (const sideview::Mob& mob : world.Mobs()) {
@@ -199,7 +206,7 @@ int main(int argc, char** argv) {
                 } else {
                     std::snprintf(label, sizeof(label), "t%d cam %d mobs %zu%s", tick, world.CameraX(), mobs, motion);
                 }
-                sheet.Add(target, label);
+                sheet.Add(screen, label);
             }
         }
         if (!world.RuntimeErrors().empty()) {
@@ -213,7 +220,7 @@ int main(int argc, char** argv) {
             std::printf("저장: %s\n", outPath);
         }
     }
-    UnloadRenderTexture(target);
+    UnloadRenderTexture(screen);
     art.Unload();
     CloseWindow();
     return code;

@@ -11,12 +11,12 @@ Loom 스크립트 엔진과 raylib 기반 Pyxel 스타일 레트로 게임(PC·�
 
 - **한글 글꼴**: 세 샘플 모두 화면 글자를 raylib 기본 글꼴(ASCII)로 그린다. 한국어 대사·UI 를 쓰려면 비트맵 글꼴 로드와 그리기를 프레임워크에 더하고 웹·안드로이드 에셋 묶음에도 넣는다
 - **렌더링: HDR 포워드와 블룸**: 도트는 각지게 두고 빛만 부드럽게 번지게 한다. HDR 포워드 구조(HDR 씬 버퍼 → 밝기 임계값 블룸 → 채널별 클램프)를 쓴다
-  - 그래픽 기준(Unity URP 최소 사양에 맞춘 데스크톱 GL 3.3, 안드로이드 GLES 3.1, 웹 WebGL2 와 RGBA16F 렌더 타깃·`EXT_color_buffer_float`, 못 미치면 안내 화면), HDR 캔버스(RGBA16F 선형 씬 버퍼, 표준 스프라이트 셰이더, 머티리얼 API), 블룸·화면 해상도 최종 패스(`PostFxSettings`)와 GPU 테스트는 들어가 있다([`architecture.md`](architecture.md) 그래픽 기준·HDR 캔버스·HDR 후처리). 서바이버는 HDR 캔버스와 블룸을 켰다([`sample_survivor.md`](sample_survivor.md) 렌더링). 탑다운은 HDR 대신 LDR 캔버스에 CRT 출력을 쓴다([`architecture.md`](architecture.md) CRT 출력). 낮은 사양용 LDR 대체 경로는 두지 않는다. raylib 에는 Vulkan·WebGPU 백엔드가 없어 GL 계열만 쓴다
+  - 그래픽 기준(Unity URP 최소 사양에 맞춘 데스크톱 GL 3.3, 안드로이드 GLES 3.1, 웹 WebGL2 와 RGBA16F 렌더 타깃·`EXT_color_buffer_float`, 못 미치면 안내 화면), HDR 캔버스(RGBA16F 선형 씬 버퍼, 표준 스프라이트 셰이더, 머티리얼 API), 블룸·화면 해상도 최종 패스(`PostFxSettings`)와 GPU 테스트는 들어가 있다([`architecture.md`](architecture.md) 그래픽 기준·HDR 캔버스·HDR 후처리). 서바이버는 HDR 캔버스와 블룸을 켰다([`sample_survivor.md`](sample_survivor.md) 렌더링). 횡스크롤은 HDR 캔버스와 블룸에 가상 방향광 하나로 캐릭터 림 라이트를 켰다([`sample_sideview.md`](sample_sideview.md) 아트). 탑다운은 HDR 대신 LDR 캔버스에 CRT 출력을 쓴다([`architecture.md`](architecture.md) CRT 출력). 낮은 사양용 LDR 대체 경로는 두지 않는다. raylib 에는 Vulkan·WebGPU 백엔드가 없어 GL 계열만 쓴다
   - 그리기는 raylib 의 ES 3.0 API 로 한다. ES 3.1 기능(컴퓨트 셰이더·SSBO)은 raylib 이 데스크톱 GL 4.3 에서만 감싸므로 쓰지 않는다. 셰이더는 공통 기능인 GLSL ES 3.00 으로 쓰고 데스크톱은 버전 머리말만 `330` 으로 바꾼다
   - 무엇이 빛나는지는 값으로 정한다. 팔레트 색과 HUD 는 1.0 이하라 번지지 않고, 아틀라스의 발광 텍셀과 밝기·세기를 1보다 크게 준 머티리얼(스프라이트 밝기·이미시브·외곽선)만 번진다. 발광 전용 버퍼(MRT)는 두지 않는다
   - 톤매핑 곡선 없이 채널마다 자르므로 파랑·보라 같은 차가운 색은 밝기·이미시브 세기가 높으면 흰색으로 탄다. 세기를 낮게 잡고 화면 캡처로 확인한다
-  - 그다음: 디버그 UI(블룸·CRT 켜고 끄기와 세기 슬라이더)·게임 옵션 저장. CRT 는 웹·안드로이드 에뮬레이터에서 셰이더와 화면을 아직 확인하지 않았다
-  - 같은 파이프라인에 나중에 붙일 후보: 포워드 2D 조명(알파 기울기로 구한 엣지 노말의 림 라이트, 노멀맵, 탑다운 던전), 비네트·색 보정(LUT), 피격 색수차·화면 흔들림·히트스톱
+  - 그다음: 디버그 UI(블룸·CRT 켜고 끄기와 세기 슬라이더)·게임 옵션 저장. CRT 와 림 라이트는 데스크톱과 웹에서 확인했고 안드로이드 에뮬레이터에서는 아직 셰이더와 화면을 보지 않았다
+  - 같은 파이프라인에 나중에 붙일 후보: 포워드 2D 조명(점광원·여러 방향광, 노멀맵, 탑다운 던전), 비네트·색 보정(LUT), 피격 색수차·화면 흔들림·히트스톱
 - **저장소 분리**: 두 번째 게임을 시작할 때 엔진(`loom_core`·`loom_runtime`)과 프레임워크를 별도 저장소로 뺀다([`architecture.md`](architecture.md) "저장소 전략")
 
 ## 탑다운 (`Game/TopView/`)

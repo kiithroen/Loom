@@ -15,13 +15,26 @@ inline float SrgbToLinear(float c) {
 // 픽셀 출력은 알베도 × 틴트 × 밝기 + 이미시브 색 × 세기다. 1.0 을 넘는 값만 블룸으로 번지므로 팔레트 색은 밝기 1·세기 0
 // 그대로 둔다. 밝기를 1 보다 크게 주면 스프라이트가 제 색으로 밝아져(픽셀아트의 색 단계가 남는다) 1.0 을 넘는 픽셀이 번진다.
 // 이미시브는 모든 불투명 픽셀에 같은 색을 더한다. 스프라이트 일부만 빛나게 하려면 아틀라스의 발광 텍셀(SpriteGlow.h)을 쓴다.
-// 외곽선은 세기가 0보다 클 때 DrawSprite 로 그린 스프라이트의 불투명 텍셀 상하좌우 바깥 한 텍셀에 외곽선 색 × 세기를 그린다
+// 외곽선은 세기가 0보다 클 때 DrawSprite 로 그린 스프라이트의 불투명 텍셀 상하좌우 바깥 한 텍셀에 외곽선 색 × 세기를 그린다.
+// rim 이 0보다 크면 가장자리 텍셀(불투명하고 상하좌우 중 투명한 이웃이 있는 텍셀)이 방향광(SetDirectionalLight)을 받는다:
+// 3x3 소벨로 구한 불투명도 기울기의 반대 방향을 바깥 노말로 보고, 그 노말이 빛이 오는 쪽을 향한 정도(코사인, 음수는 0)만큼
+// 방향광 색 × 세기 × rim 을 더한다. 노말은 화면 미분으로 캔버스 방향으로 옮기므로 뒤집기·회전·확대를 따른다. 이웃은 텍스처에서
+// 바로 읽으므로 림 라이트를 쓰는 스프라이트는 아틀라스에서 둘레 한 텍셀이 비어 있어야 한다(외곽선 패스에는 림을 더하지 않는다)
 struct SpriteMaterial {
     float brightness = 1.0f;
     Color emissive = {0, 0, 0, 255};
     float emissiveIntensity = 0.0f;
     Color outline = {0, 0, 0, 255};
     float outlineIntensity = 0.0f;
+    float rim = 0.0f;
+};
+
+// 캔버스 전체에 하나 있는 가상 방향광. 림 라이트(SpriteMaterial::rim)만 이 빛을 받고 알베도는 그대로다.
+// direction 은 빛이 나아가는 방향(캔버스 좌표, x 오른쪽·y 아래, 길이는 상관없다)이고 색은 sRGB 8비트, 세기는 선형 배율이다
+struct DirectionalLight {
+    Vector2 direction = {0.0f, 1.0f};
+    Color color = {255, 255, 255, 255};
+    float intensity = 0.0f;
 };
 
 bool operator==(const SpriteMaterial& a, const SpriteMaterial& b);
@@ -40,16 +53,18 @@ public:
     SceneShaders(const SceneShaders&) = delete;
     SceneShaders& operator=(const SceneShaders&) = delete;
 
-    // 캔버스 패스를 연다. 기본 머티리얼로 되돌리고 이 묶음을 아래 자유 함수의 대상으로 둔다
+    // 캔버스 패스를 연다. 기본 머티리얼과 꺼진 방향광으로 되돌리고 이 묶음을 아래 자유 함수의 대상으로 둔다
     void BeginScene();
     void EndScene();
 
     void SetMaterial(const SpriteMaterial& material);
     const SpriteMaterial& CurrentMaterial() const { return material_; }
+    void SetLight(const DirectionalLight& light);
     void DrawSprite(Texture2D texture, Rectangle src, Rectangle dst, Vector2 origin, float rotation, Color tint);
 
 private:
     void UploadMaterial();
+    void UploadLight();
     void SetOutlinePass(bool on, Rectangle src);
 
     Shader sprite_{};
@@ -57,7 +72,11 @@ private:
     int emissiveLoc_ = -1;
     int outlineLoc_ = -1;
     int spriteRectLoc_ = -1;
+    int rimLoc_ = -1;
+    int lightDirLoc_ = -1;
+    int lightColorLoc_ = -1;
     SpriteMaterial material_{};
+    DirectionalLight light_{};
 };
 
 // 아래 함수는 HDR 캔버스 패스(Canvas::Begin ~ End) 안에서 머티리얼을 쓴다. 패스 밖이나 LDR 캔버스에서는 머티리얼을 무시하고
@@ -65,6 +84,9 @@ private:
 // 모아 둔 그리기를 먼저 보내므로(배치가 끊긴다) 같은 머티리얼끼리 모아 그린다
 void SetSpriteMaterial(const SpriteMaterial& material);
 void ResetSpriteMaterial();
+// 지금 HDR 캔버스 패스의 방향광을 정한다. 캔버스 패스를 열 때마다 꺼진 빛(세기 0)으로 돌아가므로 프레임마다 정한다.
+// 패스 밖이나 LDR 캔버스에서는 아무 일도 하지 않는다
+void SetDirectionalLight(const DirectionalLight& light);
 // DrawTexturePro 와 같다. 지금 머티리얼에 외곽선이 있으면 사각형을 한 텍셀씩 넓혀 그리고 src 바깥 텍셀은 투명으로 본다.
 // 외곽선 스프라이트는 src 를 유니폼으로 넘기므로 하나씩 따로 그린다
 void DrawSprite(Texture2D texture, Rectangle src, Rectangle dst, Vector2 origin, float rotation, Color tint);
