@@ -135,11 +135,11 @@ bool ScriptRuntime::LoadBytecode(std::span<const uint8_t> bytes, std::string& er
 
 bool ScriptRuntime::ResetScheduler(std::string* error) {
     runtimeErrors_.clear();
-    if (scheduler_) {
-        scheduler_->KillAll();
-    }
     if (!module_) {
-        scheduler_.reset();
+        if (scheduler_) {
+            scheduler_->KillAll();
+            scheduler_.reset();
+        }
         return true;
     }
     std::string err;
@@ -149,6 +149,9 @@ bool ScriptRuntime::ResetScheduler(std::string* error) {
             *error = std::move(err);
         }
         return false;
+    }
+    if (scheduler_) {
+        scheduler_->KillAll();
     }
     scheduler_ = std::move(nextScheduler);
     scheduler_->SetTraceHooks(traceHooks_);

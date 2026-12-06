@@ -126,7 +126,7 @@ const char* TypeName(ValueType type) {
 
 std::string FormatFloat(double value) {
     std::string text = std::format("{}", value);
-    if (text.find_first_of(".eEn") == std::string::npos) {
+    if (std::isfinite(value) && text.find_first_of(".eE") == std::string::npos) {
         text += ".0";
     }
     return text;
@@ -134,7 +134,7 @@ std::string FormatFloat(double value) {
 
 std::string FormatFloat(float value) {
     std::string text = std::format("{}", value);
-    if (text.find_first_of(".eEn") == std::string::npos) {
+    if (std::isfinite(value) && text.find_first_of(".eE") == std::string::npos) {
         text += ".0";
     }
     return text;

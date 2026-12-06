@@ -50,7 +50,7 @@ struct TrackOwner {
 };
 
 // 멈출 수 없는 핸들러를 도는 트랙이면 무엇인가. 컴파일러가 update·exit 에서 멈추는 것(exit 는 go 도)을 함수를 거치는 것까지 막으므로,
-// 여기서 멈추려 하면 컴파일러의 버그다(std::logic_error)
+// 여기서 멈추려 하면 컴파일러의 버그다(LOOM_ASSERT)
 enum class TrackMode {
     Normal,
     Update,  // 멈출 수 없다. go 는 된다

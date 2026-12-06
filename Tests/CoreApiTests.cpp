@@ -1239,6 +1239,70 @@ script S {
     return true;
 }
 
+bool TestEnumFloatConversion(std::string& reason) {
+    loom::Host host;
+    double gotArg = 0.0;
+    double gotVecX = 0.0;
+    host.Bind("TakeFloat", [&](double v) { gotArg = v; });
+    host.Bind("TakeVec", [&](loom::Vec2 v) { gotVecX = v.x; });
+
+    const char* source = R"(
+enum Kind { A = 2, B = 5 }
+script S {
+    Kind _k = Kind.A;
+    initial state Run {
+        enter {
+            float f = Kind.B;
+            float g = _k + 1.5;
+            vec2 v = vec2(_k, 0.0);
+            TakeFloat(f + g);
+            TakeVec(v);
+        }
+    }
+}
+)";
+    loom::StringPool strings;
+    loom::CompileResult compiled = loom::CompileSource(source, strings, host);
+    if (!compiled.module) {
+        reason = "enum-float 변환 컴파일 실패";
+        return false;
+    }
+    loom::Scheduler sched(*compiled.module, host, strings);
+    sched.SpawnScript("S");
+    sched.Tick();
+    if (!sched.TakeErrors().empty()) {
+        reason = "enum-float 변환 런타임 오류";
+        return false;
+    }
+    if (gotArg != 8.5 || gotVecX != 2.0) {
+        reason = std::format("enum-float 변환 결과 불일치: {}, {}", gotArg, gotVecX);
+        return false;
+    }
+    return true;
+}
+
+bool TestEnumInt64MaxAndFormatInf(std::string& reason) {
+    if (loom::FormatFloat(std::numeric_limits<double>::infinity()) != "inf" ||
+        loom::FormatFloat(-std::numeric_limits<double>::infinity()) != "-inf") {
+        reason = "FormatFloat(inf) 출력 오류";
+        return false;
+    }
+    loom::Host host;
+    const char* source = R"(
+enum Big { Max = 9223372036854775807 }
+script S {
+    initial state Run { enter { int x = Big.Max; } }
+}
+)";
+    loom::StringPool strings;
+    loom::CompileResult compiled = loom::CompileSource(source, strings, host);
+    if (!compiled.module) {
+        reason = "INT64_MAX enum 컴파일 실패";
+        return false;
+    }
+    return true;
+}
+
 }  // namespace
 
 void RunCoreApiTests(int& passed, int& failed) {
@@ -1251,4 +1315,6 @@ void RunCoreApiTests(int& passed, int& failed) {
     RunTest("Api/bytecode_validation", TestBytecodeValidation, passed, failed);
     RunTest("Api/host_type_traits", TestHostTypeTraits, passed, failed);
     RunTest("Api/host_enum", TestHostEnum, passed, failed);
+    RunTest("Api/enum_float_conversion", TestEnumFloatConversion, passed, failed);
+    RunTest("Api/enum_int64_max_and_format_inf", TestEnumInt64MaxAndFormatInf, passed, failed);
 }

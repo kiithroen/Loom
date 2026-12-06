@@ -200,7 +200,7 @@ void Compiler::CompileAs(const Expr& value, Type want, int target) {
         LoadConstant(Value::Handle(ObjectHandle::Null()), target, value.token);
         return;
     }
-    if (want != StaticType::Float || TypeOf(value) != StaticType::Int) {
+    if (want != StaticType::Float || !IsIntLike(TypeOf(value))) {
         CompileInto(value, target);
         return;
     }
@@ -522,7 +522,7 @@ int Compiler::OperandAs(const Expr& e, Type as) {
 }
 
 bool Compiler::NeedsFloat(const Expr& e, Type as) {
-    return as == StaticType::Float && TypeOf(e) == StaticType::Int;
+    return as == StaticType::Float && IsIntLike(TypeOf(e));
 }
 
 // NEGI·NEGF·NEGV·NOT 중 무엇인가

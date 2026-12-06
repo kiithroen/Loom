@@ -1173,6 +1173,51 @@ static bool TestSchedulerScratchReuse(std::string& reason) {
     return true;
 }
 
+bool TestFlushEventsInsideTick(std::string& reason) {
+    loom::Host host;
+    loom::Scheduler* schedPtr = nullptr;
+    int targetId = -1;
+    host.Bind("FlushAndDespawn", [&]() {
+        schedPtr->FlushEvents();
+        if (targetId >= 0) {
+            schedPtr->Despawn(targetId);
+            targetId = -1;
+        }
+    });
+
+    const char* source = R"(
+script Target {
+    initial state Run {
+        update { }
+    }
+}
+script Caller {
+    initial state Run {
+        enter {
+            FlushAndDespawn();
+        }
+    }
+}
+)";
+    loom::StringPool strings;
+    loom::CompileResult compiled = loom::CompileSource(source, strings, host);
+    if (!compiled.module) {
+        reason = "FlushEvents 테스트 컴파일 실패";
+        return false;
+    }
+    loom::Scheduler sched(*compiled.module, host, strings);
+    schedPtr = &sched;
+    targetId = sched.SpawnScript("Target");
+    sched.SpawnScript("Caller");
+    sched.Tick();
+    sched.Tick();
+    if (!sched.TakeErrors().empty()) {
+        reason = "FlushEvents 중 런타임 오류 발생";
+        return false;
+    }
+    return true;
+}
+
 }  // namespace
 
 void RunCoreRuntimeTests(int& passed, int& failed) {
@@ -1189,4 +1234,5 @@ void RunCoreRuntimeTests(int& passed, int& failed) {
     RunTest("Core/trace_and_inspector", TestCoreTraceAndInspector, passed, failed);
     RunTest("Core/tick_stats", TestCoreTickStats, passed, failed);
     RunTest("Api/runtime_tools", TestRuntimeTools, passed, failed);
+    RunTest("Scheduler/flush_inside_tick", TestFlushEventsInsideTick, passed, failed);
 }

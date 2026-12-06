@@ -97,12 +97,13 @@ EnumInfo Compiler::EvalEnum(const Stmt& decl) {
     EnumInfo info;
     info.name = decl.name.text;
     int64_t nextValue = 0;
+    bool hasNext = true;
     for (const StmtPtr& member : decl.body) {
         if (info.FindMember(member->name.text)) {
             Fail(member->name, std::format("{} 에 이미 있는 멤버다: {}", info.name, member->name.text));
             continue;
         }
-        int64_t val = nextValue;
+        int64_t val = 0;
         if (member->value) {
             failed_ = false;
             Type t = TypeOf(*member->value);
@@ -118,9 +119,18 @@ EnumInfo Compiler::EvalEnum(const Stmt& decl) {
                 val = c->integer;
             }
             failed_ = false;
+        } else if (hasNext) {
+            val = nextValue;
+        } else {
+            Fail(member->name, "enum 멤버 값이 int64 범위를 넘는다");
         }
         info.members.push_back({member->name.text, val});
-        nextValue = val + 1;
+        if (val < std::numeric_limits<int64_t>::max()) {
+            nextValue = val + 1;
+            hasNext = true;
+        } else {
+            hasNext = false;
+        }
     }
     forceFold_ = savedFold;
     return info;

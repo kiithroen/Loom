@@ -597,8 +597,9 @@ void Scheduler::DispatchEvents() {
 void Scheduler::FlushEvents() {
     struct TickGuard {
         bool& ticking;
-        explicit TickGuard(bool& t) : ticking(t) { ticking = true; }
-        ~TickGuard() { ticking = false; }
+        bool prev;
+        explicit TickGuard(bool& t) : ticking(t), prev(std::exchange(t, true)) {}
+        ~TickGuard() { ticking = prev; }
     } guard(ticking_);
 
     size_t trackStart = tracks_.size();
@@ -617,8 +618,9 @@ void Scheduler::Tick() {
 
     struct TickGuard {
         bool& ticking;
-        explicit TickGuard(bool& t) : ticking(t) { ticking = true; }
-        ~TickGuard() { ticking = false; }
+        bool prev;
+        explicit TickGuard(bool& t) : ticking(t), prev(std::exchange(t, true)) {}
+        ~TickGuard() { ticking = prev; }
     } guard(ticking_);
 
     // 한 틱의 순서: 이벤트 처리 → update → 트랙 재개. update 는 인스턴스를 만든 순서대로 돈다(도중에 새로 만든 것은 다음 틱부터)
@@ -724,6 +726,9 @@ bool Scheduler::CheckWatches(int index) {
         return false;
     }
     if (tracks_[index].killed) {
+        if (tracks_[index].track.State() == TrackState::Failed) {
+            Report(tracks_[index].track.Error(), tracks_[index].instance);
+        }
         return false;
     }
     if (tracks_[index].track.State() == TrackState::Failed) {

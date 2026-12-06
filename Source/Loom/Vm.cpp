@@ -52,11 +52,18 @@ bool CheckHost(const Module& module, const Host& host, std::string* error) {
                     }
                     return false;
                 }
-                const HostFunction& hf = host.At(GetBx(i));
+                uint32_t hostIdx = GetBx(i);
+                if (static_cast<size_t>(hostIdx) >= host.Size()) {
+                    if (error) {
+                        *error = std::format("{} 함수의 {} 번 명령이 잘못된 호스트 함수 번호를 부른다", fn->name, pc);
+                    }
+                    return false;
+                }
+                const HostFunction& hf = host.At(hostIdx);
                 size_t argc = static_cast<size_t>(fn->code[pc + 1]);
                 size_t minArgs = hf.params.empty() ? 0 : hf.params.size() - 1;
                 if (!hf.variadic || argc < minArgs ||
-                    static_cast<size_t>(GetA(i)) > static_cast<size_t>(fn->maxRegisters) ||
+                    static_cast<size_t>(GetA(i)) >= static_cast<size_t>(fn->maxRegisters) ||
                     argc > static_cast<size_t>(fn->maxRegisters) - static_cast<size_t>(GetA(i))) {
                     if (error) {
                         *error = std::format("{} 함수의 {} 번 명령이 잘못된 가변 인자를 넘긴다", fn->name, pc);
@@ -69,9 +76,17 @@ bool CheckHost(const Module& module, const Host& host, std::string* error) {
             if (op != Op::CallHost) {
                 continue;
             }
-            const HostFunction& hf = host.At(GetBx(i));
+            uint32_t hostIdx = GetBx(i);
+            if (static_cast<size_t>(hostIdx) >= host.Size()) {
+                if (error) {
+                    *error = std::format("{} 함수의 {} 번 명령이 잘못된 호스트 함수 번호를 부른다", fn->name, pc);
+                }
+                return false;
+            }
+            const HostFunction& hf = host.At(hostIdx);
             size_t argc = hf.params.size();
-            if (hf.variadic || static_cast<size_t>(GetA(i)) + argc > static_cast<size_t>(fn->maxRegisters)) {
+            if (hf.variadic || static_cast<size_t>(GetA(i)) >= static_cast<size_t>(fn->maxRegisters) ||
+                static_cast<size_t>(GetA(i)) + argc > static_cast<size_t>(fn->maxRegisters)) {
                 if (error) {
                     *error = std::format("{} 함수의 {} 번 명령이 레지스터 밖의 인자를 넘긴다", fn->name, pc);
                 }
@@ -311,9 +326,15 @@ TrackState Track::Abandon(size_t pc, const Host& host, StringPool& strings) {
 // 건 함수까지 프레임을 버리고, 끊겼을 때 갈 곳에서 이어 돌게 한다. defer 가 오류면 이 트랙이 오류로 멈추고 false
 bool Track::Cut(size_t index, const Host& host, StringPool& strings) {
     CancelHostWait();
+    if (OwnerGone()) {
+        return false;
+    }
     // 조건·onCancel·돌린 defer 가 자기 인스턴스를 Despawn 했으면 스케줄러가 이 트랙의 defer 를 이미 모두 돌렸다(그 트랙은 다시 돌지 않는다)
     size_t mark = watches_[index].deferMark;
     if (!RunDefers(defers_.size() > mark ? defers_.size() - mark : 0, frames_.back().pc, host, strings)) {
+        return false;
+    }
+    if (OwnerGone()) {
         return false;
     }
     const Watch& watch = watches_[index];
