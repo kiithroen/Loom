@@ -57,6 +57,13 @@ constexpr float kTorchLightRadius = 72.0f;
 constexpr float kTorchFlicker = 0.12f;
 // 횃불 스프라이트 안의 불꽃 가운데 높이(픽셀). 점광원을 여기에 둔다
 constexpr float kTorchFlameY = 4.5f;
+// 폭발 점광원. 생길 때 가장 밝고 남은 틱 비율의 제곱으로 줄어 연기로 바뀔 때쯤 꺼진다.
+// 점광원은 폭발처럼 크고 드문 효과에만 붙이고, 탄·불꽃 같은 자잘한 효과는 발광 텍셀과 블룸으로만 빛낸다
+constexpr Color kExplosionLightColor{255, 190, 100, 255};
+constexpr float kExplosionLightIntensity = 3.0f;
+constexpr float kExplosionLightRadius = 64.0f;
+// 같은 틱에 이 거리(화면 픽셀) 안에 생긴 폭발은 점광원 하나로 합친다
+constexpr float kExplosionMergeDistance = 64.0f;
 // 캐릭터(플레이어·잡몹·보스) 스프라이트의 림 라이트 세기와 안쪽으로 번지는 띠 폭. 덧그리는 금·잔상·불꽃은 받지 않는다
 constexpr float kCharacterRim = 1.0f;
 constexpr float kCharacterRimWidth = 1.5f;
@@ -331,21 +338,61 @@ void DrawDoor(const SpriteSheet& sheet, const Door& door, int column, int camX, 
 int TorchScreenX(const Torch& torch, int camX) { return TileScreenX(torch.tx, camX) + (kTileSize - atlas::kTorch[0].w) / 2; }
 int TorchScreenY(const Torch& torch) { return TileScreenY(torch.ty) + kTileSize - 1 - atlas::kTorch[0].h; }
 
-// 한 방의 횃불 점광원 중 빛이 화면에 닿는 것을 lights 의 빈칸에 더한다. 세기는 횃불마다 위상이 다른 깜빡임을 곱한다
+// 빛이 화면(HUD 아래)에 닿으면 lights 의 빈칸에 더한다. 칸이 다 차면 버린다(먼저 더한 빛이 남는다).
+// 감쇠가 반지름에서 0 이라 화면에 막 닿는 빛을 더하거나 버려도 화면이 튀지 않는다
+void AddLight(const framework::PointLight& light, std::span<framework::PointLight> lights, int& count) {
+    const float r = light.radius;
+    if (count >= static_cast<int>(lights.size()) || light.position.x < -r || light.position.x > kVirtualWidth + r ||
+        light.position.y < kHudHeight - r || light.position.y > kVirtualHeight + r) {
+        return;
+    }
+    lights[static_cast<size_t>(count++)] = light;
+}
+
+// 한 방의 횃불 점광원을 더한다. 세기는 횃불마다 위상이 다른 깜빡임을 곱한다
 void AddTorchLights(const World& world, int roomIndex, int camX, std::span<framework::PointLight> lights, int& count) {
     const Room& room = world.Rooms()[static_cast<size_t>(roomIndex)];
     const auto t = static_cast<float>(world.TickCount() % 100000);
     for (const Torch& torch : room.torches) {
         const float x = static_cast<float>(TorchScreenX(torch, camX)) + atlas::kTorch[0].w * 0.5f;
         const float y = static_cast<float>(TorchScreenY(torch)) + kTorchFlameY;
-        if (count >= static_cast<int>(lights.size()) || x < -kTorchLightRadius || x > kVirtualWidth + kTorchLightRadius ||
-            y < kHudHeight - kTorchLightRadius || y > kVirtualHeight + kTorchLightRadius) {
-            continue;
-        }
         const float phase = static_cast<float>(CellHash(torch.tx, torch.ty) % 628) * 0.01f;
         const float wave = 0.6f * std::sin(t * 0.37f + phase) + 0.4f * std::sin(t * 0.91f + 2.1f * phase);
-        lights[static_cast<size_t>(count++)] = {{x, y}, kTorchLightRadius, kTorchLightColor,
-                                                kTorchLightIntensity * (1.0f + kTorchFlicker * wave)};
+        AddLight({{x, y}, kTorchLightRadius, kTorchLightColor, kTorchLightIntensity * (1.0f + kTorchFlicker * wave)}, lights,
+                 count);
+    }
+}
+
+// 지금 방의 폭발 점광원을 생긴 순서로 더한다. 같은 틱에 가까이 생긴 폭발(보스의 몸통·귀퉁이 폭발)은 처음 폭발 자리의 빛 하나로
+// 합치고 합친 수의 제곱근만큼 반지름을 넓힌다. 겹친 빛이 한곳을 하얗게 태우거나 칸을 다 차지해 횃불을 밀어내지 않게 한다
+void AddExplosionLights(const World& world, int camX, std::span<framework::PointLight> lights, int& count) {
+    struct Cluster {
+        float x = 0.0f;
+        float y = 0.0f;
+        int ticks = 0;
+        int members = 0;
+    };
+    std::array<Cluster, framework::kMaxPointLights> clusters{};
+    int clusterCount = 0;
+    for (const Explosion& e : world.Explosions()) {
+        const auto x = static_cast<float>(ScreenX(e.x, camX));
+        const auto y = static_cast<float>(ScreenY(e.y));
+        const auto it = std::find_if(clusters.begin(), clusters.begin() + clusterCount, [&](const Cluster& c) {
+            return c.ticks == e.ticks && (c.x - x) * (c.x - x) + (c.y - y) * (c.y - y) <= kExplosionMergeDistance * kExplosionMergeDistance;
+        });
+        if (it != clusters.begin() + clusterCount) {
+            it->members++;
+        } else if (clusterCount < static_cast<int>(clusters.size())) {
+            clusters[static_cast<size_t>(clusterCount++)] = {x, y, e.ticks, 1};
+        }
+    }
+    const auto total = static_cast<float>(std::max(1, kTuning.explosionTicks));
+    for (int i = 0; i < clusterCount; ++i) {
+        const Cluster& c = clusters[static_cast<size_t>(i)];
+        const float left = std::clamp(static_cast<float>(c.ticks) / total, 0.0f, 1.0f);
+        AddLight({{c.x, c.y}, kExplosionLightRadius * std::sqrt(static_cast<float>(c.members)), kExplosionLightColor,
+                  kExplosionLightIntensity * left * left},
+                 lights, count);
     }
 }
 
@@ -490,9 +537,11 @@ void RenderWorld(const World& world, const SpriteSheet& sheet, const RenderOverl
     const Transition& transition = world.CurrentTransition();
     const int prevCamX = camX - framework::SnapToPixel(transition.prevOffsetX);
     {
-        // 방과 캐릭터가 같은 빛을 받는다. 지금 방의 횃불이 먼저고, 스크롤 중이면 옛 방 횃불을 남은 칸에 더한다
+        // 방과 캐릭터가 같은 빛을 받는다. 칸이 모자라면 뒤엣것이 빠지므로 짧고 눈에 띄는 폭발을 먼저, 지금 방 횃불,
+        // 스크롤 중이면 옛 방 횃불 순서로 더한다
         std::array<framework::PointLight, framework::kMaxPointLights> lights{};
         int count = 0;
+        AddExplosionLights(world, camX, lights, count);
         AddTorchLights(world, world.CurrentRoomIndex(), camX, lights, count);
         if (transition.phase == TransitionPhase::Scrolling) {
             AddTorchLights(world, transition.fromRoom, prevCamX, lights, count);
