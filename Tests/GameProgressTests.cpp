@@ -2458,6 +2458,58 @@ bool RunGameRunResultsTest(std::string& reason) {
     return true;
 }
 
+// 미니맵 남은 픽업: 방에 남겨 둔 하트·파란 하트·골드를 방마다 알려 주고, 주우면 지운다
+bool RunGameMinimapLeftoversTest(std::string& reason) {
+    const fs::path gameDir(LOOM_TOPVIEW_DIR);
+    game::World world;
+    {
+        std::string err;
+        if (!world.LoadRooms(gameDir / "Rooms", err) || !world.LoadData(gameDir / "Data", err) ||
+            !world.LoadScripts(gameDir / "Scripts", err)) {
+            reason = "게임 리소스 로드 실패: " + err;
+            return false;
+        }
+    }
+    world.NewRun(6);
+    world.SetGodMode(true);
+    const int start = world.Floor().startRoom;
+    const int boss = world.Floor().bossRoom;
+    // 시작 방 구석에 골드를 두고(끌려오지 않게 플레이어는 반대편), 보스 방을 클리어해 하트 둘을 남긴다
+    world.SetPlayerPosition(17.0f, 7.5f);
+    world.SpawnGold(2.5f, 1.5f, 3);
+    world.Step({});
+    world.TeleportToRoom(boss);
+    world.ForceClearRoom();
+    world.Step({});
+    world.TeleportToRoom(start);
+    world.Step({});
+    const game::RoomLeftovers atStart = world.LeftoversInRoom(start);
+    const game::RoomLeftovers atBoss = world.LeftoversInRoom(boss);
+    if (!atStart.gold || atStart.heart || !atBoss.heart || atBoss.gold) {
+        reason = std::format("남은 픽업이 맞지 않다: 시작 방 하트 {} 골드 {}, 보스 방 하트 {} 골드 {}", atStart.heart, atStart.gold,
+                             atBoss.heart, atBoss.gold);
+        return false;
+    }
+    // 골드를 주우면 시작 방 표시가 지워진다
+    world.SetPlayerPosition(2.5f, 1.6f);
+    for (int i = 0; i < game::kTickRate && world.LeftoversInRoom(start).gold; ++i) {
+        world.Step({});
+    }
+    if (world.LeftoversInRoom(start).gold || world.Gold() != 3) {
+        reason = "골드를 주웠는데 시작 방 남은 골드 표시가 지워지지 않았다";
+        return false;
+    }
+    // 파란 하트도 하트로 친다
+    world.SetPlayerPosition(17.0f, 7.5f);
+    world.SpawnDrop(game::DropKind::ShieldHeart, 2.5f, 1.5f);
+    world.Step({});
+    if (!world.LeftoversInRoom(start).heart) {
+        reason = "남겨 둔 파란 하트가 남은 하트로 잡히지 않았다";
+        return false;
+    }
+    return true;
+}
+
 }  // namespace
 
 void RunGameProgressTests(int& passed, int& failed) {
@@ -2468,6 +2520,7 @@ void RunGameProgressTests(int& passed, int& failed) {
     RunTest("Game/meta_unlocks", RunGameMetaUnlocksTest, passed, failed);
     RunTest("Game/curse_altar", RunGameCurseAltarTest, passed, failed);
     RunTest("Game/run_results", RunGameRunResultsTest, passed, failed);
+    RunTest("Game/minimap_leftovers", RunGameMinimapLeftoversTest, passed, failed);
     RunTest("Game/audio_events", TestGameAudioEvents, passed, failed);
     RunTest("Game/combat_rewards_and_relics", TestGameCombatRewardsAndRelics, passed, failed);
     RunTest("Game/data_driven", TestGameDataDriven, passed, failed);

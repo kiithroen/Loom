@@ -527,6 +527,20 @@ std::string World::CurseRelicOffer() const {
     return {};
 }
 
+RoomLeftovers World::LeftoversInRoom(int roomIndex) const {
+    RoomLeftovers out;
+    for (const HeartPickup& h : heartPickups_) {
+        out.heart = out.heart || (h.roomIndex == roomIndex && !h.taken);
+    }
+    for (const DropPickup& d : dropPickups_) {
+        out.heart = out.heart || (d.roomIndex == roomIndex && !d.taken && d.kind == DropKind::ShieldHeart);
+    }
+    for (const GoldPickup& g : goldPickups_) {
+        out.gold = out.gold || (g.roomIndex == roomIndex && !g.taken);
+    }
+    return out;
+}
+
 int World::CurseGoldOffer() const {
     if (curseAltar_.roomIndex < 0 || curseAltar_.used || data_.curse.gold <= 0) {
         return 0;

@@ -502,6 +502,31 @@ void SceneResults(Recorder& r) {
     r.Capture("cleared (replay, no relics)");
 }
 
+// 미니맵 남은 픽업: 보스 방에 남긴 하트와 시작 방에 남긴 골드가 미니맵 칸에 점으로 보인다(오른쪽 위 미니맵)
+void SceneMinimap(Recorder& r) {
+    game::World& w = r.World();
+    w.SetGodMode(true);
+    r.Step({});
+    w.SetPlayerPosition(17.0f, 7.5f);
+    w.SpawnGold(2.5f, 1.5f, 3);
+    r.Step({});
+    for (const game::DungeonRoom& room : w.Floor().rooms) {
+        w.TeleportToRoom(room.index);
+        r.Step({});
+    }
+    w.TeleportToRoom(w.Floor().bossRoom);
+    w.ForceClearRoom();
+    r.Step({});
+    for (const game::DungeonRoom& room : w.Floor().rooms) {
+        if (room.type == game::RoomType::Combat) {
+            w.TeleportToRoom(room.index);
+            r.Step({}, 2);
+            break;
+        }
+    }
+    r.Capture("minimap: hearts in boss room, gold in start room");
+}
+
 struct Scene {
     const char* name;
     void (*run)(Recorder&);
@@ -519,6 +544,7 @@ const Scene kScenes[] = {
     {"altars", SceneAltars},
     {"curse", SceneCurse},
     {"results", SceneResults},
+    {"minimap", SceneMinimap},
 };
 
 }  // namespace

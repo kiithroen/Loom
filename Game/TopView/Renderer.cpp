@@ -1267,6 +1267,15 @@ void DrawHud(const game::SpriteAtlas& atlas, const game::World& world, int width
         DrawRectangle(rx, ry, kCellW, kCellH, cellColor);
         if (r.index == currentRoom.index) {
             DrawPixel(rx + 2, ry + 1, WHITE);
+        } else if (r.visited) {
+            // 남겨 둔 바닥 하트는 왼쪽, 골드는 오른쪽 점. 가운데 점은 현재 방 표시다
+            const game::RoomLeftovers left = world.LeftoversInRoom(r.index);
+            if (left.heart) {
+                DrawPixel(rx + 1, ry + 1, Color{255, 176, 196, 255});
+            }
+            if (left.gold) {
+                DrawPixel(rx + 3, ry + 1, Color{255, 236, 120, 255});
+            }
         }
     }
     EndScissorMode();

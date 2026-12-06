@@ -360,6 +360,7 @@ bool World::TeleportToRoom(int roomIndex) {
     hitstopTicks_ = 0;
     transition_ = {};
     currentRoomIndex_ = roomIndex;
+    floor_.rooms[roomIndex].visited = true;
     ApplyCurrentRoomSpawn();
     EnterCurrentRoom();
     return true;

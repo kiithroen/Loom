@@ -457,6 +457,12 @@ struct GoldPickup {
     bool taken = false;
 };
 
+// 방에 남겨 둔 바닥 픽업. heart 는 하트·파란 하트, gold 는 골드다. 미니맵이 다녀간 방에 점으로 표시한다
+struct RoomLeftovers {
+    bool heart = false;
+    bool gold = false;
+};
+
 // 상점 진열대. 방 템플릿의 '$' 하나이고 slot 은 읽는 순서의 번호다. itemId 가 비어 있으면 relicId 의 유물을 판다.
 // 팔 것이 없는 진열대는 처음부터 sold 다
 struct ShopShelf {
@@ -612,6 +618,7 @@ public:
     // 게임 모드에 BreakableBroken(칸 가운데 좌표)를 보낸다(드랍은 게임 모드 스크립트가 정한다). 부서질 것이 없으면 false
     bool BreakTile(int tx, int ty);
     void ForceClearRoom();
+    // 개발·테스트용 순간이동. 걸어 들어간 것처럼 방을 다녀간 것으로 표시하고 입장 처리를 한다
     bool TeleportToRoom(int roomIndex);
     bool JumpToFloor(int floorNumber);
     int SpawnEnemyById(std::string_view enemyId, float x, float y);
@@ -695,6 +702,7 @@ public:
     UnlockResult UnlockAtAltar(const UnlockAltar& altar);
     // 이번 런에서 지금까지 번 영혼 조각. 런이 사망·클리어로 끝나는 순간 Meta().shards 에 한 번 더한다
     int RunShards() const;
+    RoomLeftovers LeftoversInRoom(int roomIndex) const;
 
     const CurseAltar& CurseAltarState() const { return curseAltar_; }
     // 지금 방에 쓰지 않은 저주 제단이 있고 플레이어가 그 앞에 있으면 true
