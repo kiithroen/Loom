@@ -122,7 +122,7 @@ void World::Reset() {
     kills_ = 0;
     runTicks_ = 0;
     tick_ = 0;
-    rng_ = seed_;
+    rng_.Seed(seed_);
     scriptRandom_->Reset();
     SpawnRunScripts();
 }
@@ -481,7 +481,7 @@ int World::SpawnSquad(std::string_view script, int kind, int count) {
         return 0;
     }
     // 자리 쪽을 띄운 쪽과 같게 두어, 무리 스크립트가 대형을 바꾸기 전에는 띄운 자리에 서 있다
-    const float base = NextRandom() * 2.0f * kPi;
+    const float base = rng_.NextFloat() * 2.0f * kPi;
     for (int i = 0; i < n; ++i) {
         const float angle = base + 2.0f * kPi * static_cast<float>(i) / static_cast<float>(n);
         float x = 0.0f;
@@ -550,15 +550,6 @@ int World::EnemyCount() const {
     return count;
 }
 
-float World::NextRandom() {
-    // SplitMix64. 월드 난수는 C++ 이 정하는 스폰 위치에만 쓴다
-    uint64_t z = (rng_ += 0x9E3779B97F4A7C15ULL);
-    z = (z ^ (z >> 30)) * 0xBF58476D1CE4E5B9ULL;
-    z = (z ^ (z >> 27)) * 0x94D049BB133111EBULL;
-    z ^= z >> 31;
-    return static_cast<float>(z >> 40) / static_cast<float>(1ULL << 24);
-}
-
 void World::RingPosition(float angle, float& x, float& y) const {
     x = player_.x + std::cos(angle) * kTuning.spawnRingRadius;
     y = player_.y + std::sin(angle) * kTuning.spawnRingRadius;
@@ -570,9 +561,9 @@ int World::SpawnRing(int kind, int count) {
     if (n <= 0) {
         return 0;
     }
-    const float base = NextRandom() * 2.0f * kPi;
+    const float base = rng_.NextFloat() * 2.0f * kPi;
     for (int i = 0; i < n; ++i) {
-        const float jitter = (NextRandom() - 0.5f) * (kPi / static_cast<float>(n));
+        const float jitter = (rng_.NextFloat() - 0.5f) * (kPi / static_cast<float>(n));
         float x = 0.0f;
         float y = 0.0f;
         RingPosition(base + 2.0f * kPi * static_cast<float>(i) / static_cast<float>(n) + jitter, x, y);
@@ -791,7 +782,7 @@ void World::RelocateFarEnemies() {
         if (Len(e.x - player_.x, e.y - player_.y) <= kTuning.relocateDistance) {
             continue;
         }
-        RingPosition(aim + (NextRandom() - 0.5f) * (kPi * 0.5f), e.x, e.y);
+        RingPosition(aim + (rng_.NextFloat() - 0.5f) * (kPi * 0.5f), e.x, e.y);
         e.knockX = 0.0f;
         e.knockY = 0.0f;
     }

@@ -11,6 +11,7 @@
 
 #include "Framework/ObjectTable.h"
 #include "Loom/ScriptRuntime.h"
+#include "Loom/StdLib.h"
 #include "Tuning.h"
 
 namespace loom {
@@ -343,7 +344,6 @@ private:
     // 겹친 적끼리 밀어내는 이동을 push 에 더한다(인덱스별). 격자를 칸 순서로 돌며 bodies 만 읽는다
     void AccumulateSeparation(std::vector<float>& pushX, std::vector<float>& pushY) const;
     void RingPosition(float angle, float& x, float& y) const;
-    float NextRandom();  // [0, 1)
     Hitbox* FindHitbox(int64_t id);
     const Enemy* NearestEnemy(float range) const;
     // 범위 안 적 가운데 하나를 표준 라이브러리 난수로 고른다(테이블 순서로 센다). 없으면 nullptr
@@ -353,7 +353,7 @@ private:
     loom::ScriptRuntime runtime_;
     std::shared_ptr<loom::StandardRandom> scriptRandom_;
     uint64_t seed_ = 1;
-    uint64_t rng_ = 1;
+    loom::StandardRandom rng_{1};  // 월드 난수. C++ 이 정하는 스폰 위치에만 쓴다(스크립트 난수와 따로 둔다)
     Player player_;
     framework::ObjectTable<Enemy> enemies_;
     framework::ObjectTable<Squad> squads_;

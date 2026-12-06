@@ -1,11 +1,13 @@
 #pragma once
 
+#include <cstddef>
 #include <cstdint>
 #include <memory>
 #include <optional>
 #include <span>
 #include <string>
 #include <string_view>
+#include <utility>
 
 #include "Loom/Host.h"
 
@@ -26,18 +28,33 @@ namespace loom {
 // 시뮬레이션을 처음부터 다시 돌릴 때(리셋·리플레이) Reset 으로 되돌려야 같은 수열이 다시 나온다
 std::shared_ptr<class StandardRandom> AddStandardLibrary(Host& host);
 
-// 표준 라이브러리 난수(SplitMix64). 같은 상태에서 시작하면 늘 같은 수열이 나온다
+// 결정적 난수(SplitMix64). 같은 상태에서 시작하면 늘 같은 수열이 나온다. 스크립트 표준 라이브러리와
+// 게임 C++(던전 생성, 셔플, 스폰 위치)이 같이 쓴다. 난수 흐름마다 따로 하나씩 둔다
 class StandardRandom {
 public:
+    StandardRandom() = default;
+    explicit StandardRandom(uint64_t seed) : state_(seed) {}
+
     void Seed(uint64_t seed) { state_ = seed; }  // RandomSeed(s) 와 같다
     void Reset() { state_ = kInitialState; }     // 처음 상태로 되돌린다
     uint64_t Next();
-    double NextDouble();  // [0, 1)
+    double NextDouble();  // [0, 1). 위 53비트
+    float NextFloat();    // [0, 1). 위 24비트
+    // [0, bound) 의 정수(Next() % bound). bound 가 1 이하면 수를 쓰지 않고 0 이다
+    size_t NextIndex(size_t bound);
 
 private:
     static constexpr uint64_t kInitialState = 0x9E3779B97F4A7C15ULL;
     uint64_t state_ = kInitialState;
 };
+
+// rng 로 items 를 피셔-예이츠 셔플한다. 뒤 칸 i 부터 [0, i] 의 한 칸(NextIndex(i + 1))과 바꾼다
+template <class T>
+void Shuffle(std::span<T> items, StandardRandom& rng) {
+    for (size_t i = items.size(); i-- > 1;) {
+        std::swap(items[i], items[rng.NextIndex(i + 1)]);
+    }
+}
 
 // C# 의 string.Format 처럼 "{0}" 자리에 args[0] 을 넣어 out 에 쓴다. "{{" 와 "}}" 는 중괄호 하나다.
 // 값은 ToDisplayString 으로 찍는다(문자열은 따옴표 없이). 잘못된 포맷이면 오류 메시지를 돌려준다.

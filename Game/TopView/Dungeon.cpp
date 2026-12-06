@@ -7,31 +7,11 @@
 #include <queue>
 
 #include "Loom/RuntimeTools.h"
+#include "Loom/StdLib.h"
 
 namespace game {
 
 namespace {
-
-// 결정적 64비트 난수 생성기 (SplitMix64)
-class DeterministicRng {
-public:
-    explicit DeterministicRng(uint64_t seed) : state_(seed) {}
-
-    uint64_t NextU64() {
-        state_ += 0x9E3779B97F4A7C15ULL;
-        uint64_t z = state_;
-        z = (z ^ (z >> 30)) * 0xBF58476D1CE4E5B9ULL;
-        z = (z ^ (z >> 27)) * 0x94D049BB133111EBULL;
-        return z ^ (z >> 31);
-    }
-
-    size_t NextIndex(size_t bound) {
-        return bound <= 1 ? 0 : static_cast<size_t>(NextU64() % bound);
-    }
-
-private:
-    uint64_t state_;
-};
 
 std::string ToLowerAscii(std::string_view s) {
     std::string out;
@@ -378,7 +358,7 @@ const RoomTemplate& PickTemplate(const RoomTemplateSet& templates, RoomType type
             filtered.push_back(&tpl);
         }
     }
-    DeterministicRng rng(seed ^ (static_cast<uint64_t>(roomIndex + 1) * 0x9E3779B97F4A7C15ULL));
+    loom::StandardRandom rng(seed ^ (static_cast<uint64_t>(roomIndex + 1) * 0x9E3779B97F4A7C15ULL));
     if (!filtered.empty()) {
         return *filtered[rng.NextIndex(filtered.size())];
     }
@@ -605,7 +585,7 @@ bool DungeonRoom::IsWall(int tx, int ty) const {
 // 같은 시드와 템플릿 집합이면 항상 같은 층이 나온다
 DungeonFloor GenerateDungeonFloor(uint64_t seed, const RoomTemplateSet& templates, int floorNumber) {
     floorNumber = std::clamp(floorNumber, 1, 3);
-    DeterministicRng rng(seed);
+    loom::StandardRandom rng(seed);
     const int baseRooms = floorNumber == 1 ? 7 : (floorNumber == 2 ? 8 : 9);
     const int targetCount = baseRooms + static_cast<int>(rng.NextIndex(3));  // 1층 7~9, 2층 8~10, 3층 9~11
 

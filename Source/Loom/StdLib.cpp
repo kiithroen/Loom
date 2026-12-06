@@ -102,6 +102,10 @@ uint64_t StandardRandom::Next() {
 
 double StandardRandom::NextDouble() { return static_cast<double>(Next() >> 11) * 0x1.0p-53; }
 
+float StandardRandom::NextFloat() { return static_cast<float>(Next() >> 40) * 0x1.0p-24f; }
+
+size_t StandardRandom::NextIndex(size_t bound) { return bound <= 1 ? 0 : static_cast<size_t>(Next() % bound); }
+
 std::shared_ptr<StandardRandom> AddStandardLibrary(Host& host) {
     host.Bind("Abs", [](double x) { return std::abs(x); });
     host.Bind("Min", [](double a, double b) { return std::min(a, b); });

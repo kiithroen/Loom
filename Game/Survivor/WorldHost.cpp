@@ -321,7 +321,7 @@ void World::RegisterHost() {
     host.Bind("RandomRingPos", [this]() {
         float x = 0.0f;
         float y = 0.0f;
-        RingPosition(NextRandom() * 6.2831853f, x, y);
+        RingPosition(rng_.NextFloat() * 6.2831853f, x, y);
         return loom::Vec2{x, y};
     });
     // 보물 상자. 주운 상자 수를 늘리고, 레벨업 스크립트가 하나씩 열고 ConsumeChest 한다

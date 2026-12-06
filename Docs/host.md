@@ -246,6 +246,8 @@ host.Add(std::move(moveTo));
 
 난수 상태는 `AddStandardLibrary` 가 돌려주는 `StandardRandom` 이다. 호스트에 붙어 있어 스케줄러를 새로 만들어도 이어지므로, 시뮬레이션을 처음부터 다시 돌릴 때는 `Reset()` 으로 처음 상태로 되돌린다(탑다운 샘플의 `World::Reset` 이 그렇게 한다).
 
+게임 C++ 도 같은 `StandardRandom` 을 따로 만들어 쓴다(던전 생성, 보상 셔플, 스폰 위치). 시드를 생성자나 `Seed` 로 주고 `Next`(64비트)·`NextDouble`(위 53비트)·`NextFloat`(위 24비트)·`NextIndex(bound)`(`Next() % bound`, bound 가 1 이하면 수를 쓰지 않고 0) 로 뽑으며, `loom::Shuffle(span, rng)` 은 뒤 칸부터 `NextIndex(i + 1)` 과 바꾸는 피셔-예이츠다. 스크립트 난수와 게임 난수, 게임 안의 흐름(월드·연출)은 서로 섞지 않는다.
+
 실수판은 인자가 `float` 라서 `int` 를 넘기면 실수로 바뀌고, 결과도 `float` 다. `int hp = Min(hp, 100);` 은 컴파일 오류이므로 정수 결과가 필요하면 `MinInt`·`MaxInt`·`ClampInt`·`AbsInt` 를 쓴다.
 
 ## 테스트 호스트

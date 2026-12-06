@@ -9,6 +9,7 @@
 #include <fstream>
 #include <functional>
 #include <optional>
+#include <span>
 #include <sstream>
 #include <string>
 #include <vector>
@@ -1303,6 +1304,83 @@ script S {
     return true;
 }
 
+// 기준 SplitMix64. StandardRandom 의 파생 함수가 이 수열 위에서 계약대로 값을 내는지(비트까지 같은지) 본다
+uint64_t ReferenceSplitMix(uint64_t& state) {
+    uint64_t z = (state += 0x9E3779B97F4A7C15ULL);
+    z = (z ^ (z >> 30)) * 0xBF58476D1CE4E5B9ULL;
+    z = (z ^ (z >> 27)) * 0x94D049BB133111EBULL;
+    return z ^ (z >> 31);
+}
+
+bool TestStandardRandomDerived(std::string& reason) {
+    const uint64_t seed = 12345;  // 자리 잡기 값
+    const int count = 64;
+    {
+        loom::StandardRandom rng(seed);
+        uint64_t ref = seed;
+        for (int i = 0; i < count; ++i) {
+            if (rng.Next() != ReferenceSplitMix(ref)) {
+                reason = "Next 가 SplitMix64 수열과 다르다";
+                return false;
+            }
+        }
+    }
+    {
+        // NextFloat 는 위 24비트를 2^24 로 나눈 값이다
+        loom::StandardRandom rng(seed);
+        uint64_t ref = seed;
+        for (int i = 0; i < count; ++i) {
+            const float expected = static_cast<float>(ReferenceSplitMix(ref) >> 40) / static_cast<float>(1ULL << 24);
+            const float got = rng.NextFloat();
+            if (got != expected || got < 0.0f || got >= 1.0f) {
+                reason = "NextFloat 가 위 24비트 / 2^24 와 다르거나 [0, 1) 밖이다";
+                return false;
+            }
+        }
+    }
+    {
+        // NextIndex 는 Next() % bound 이고, bound 가 1 이하면 수를 쓰지 않는다
+        loom::StandardRandom rng(seed);
+        uint64_t ref = seed;
+        if (rng.NextIndex(0) != 0 || rng.NextIndex(1) != 0) {
+            reason = "NextIndex(0·1) 이 0 이 아니다";
+            return false;
+        }
+        for (size_t bound = 2; bound < 2 + static_cast<size_t>(count); ++bound) {
+            if (rng.NextIndex(bound) != static_cast<size_t>(ReferenceSplitMix(ref) % bound)) {
+                reason = "NextIndex 가 Next() % bound 와 다르거나 bound 1 이하에서 수를 썼다";
+                return false;
+            }
+        }
+    }
+    {
+        // Shuffle 은 뒤 칸 i 부터 [0, i] 의 한 칸과 바꾸는 피셔-예이츠다
+        std::vector<int> got(10);
+        for (size_t i = 0; i < got.size(); ++i) {
+            got[i] = static_cast<int>(i);
+        }
+        std::vector<int> expected = got;
+        loom::StandardRandom rng(seed);
+        loom::Shuffle(std::span<int>(got), rng);
+        uint64_t ref = seed;
+        for (size_t i = expected.size() - 1; i > 0; --i) {
+            std::swap(expected[i], expected[static_cast<size_t>(ReferenceSplitMix(ref) % (i + 1))]);
+        }
+        if (got != expected) {
+            reason = "Shuffle 이 기준 피셔-예이츠와 다른 순서다";
+            return false;
+        }
+    }
+    loom::StandardRandom fresh;
+    loom::StandardRandom reset(seed);
+    reset.Reset();
+    if (fresh.Next() != reset.Next()) {
+        reason = "기본 생성 상태와 Reset 상태가 다르다";
+        return false;
+    }
+    return true;
+}
+
 }  // namespace
 
 void RunCoreApiTests(int& passed, int& failed) {
@@ -1317,4 +1395,5 @@ void RunCoreApiTests(int& passed, int& failed) {
     RunTest("Api/host_enum", TestHostEnum, passed, failed);
     RunTest("Api/enum_float_conversion", TestEnumFloatConversion, passed, failed);
     RunTest("Api/enum_int64_max_and_format_inf", TestEnumInt64MaxAndFormatInf, passed, failed);
+    RunTest("Api/standard_random_derived", TestStandardRandomDerived, passed, failed);
 }
