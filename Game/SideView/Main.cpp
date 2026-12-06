@@ -1,19 +1,24 @@
-// 횡스크롤 샘플 실행 파일(데스크톱 전용). 방 하나와 스크립트를 읽어 프레임워크 앱 루프에 연결한다
+// 횡스크롤 샘플 실행 파일(데스크톱·웹·안드로이드). 방 묶음과 스크립트를 읽어 프레임워크 앱 루프에 연결한다
 #include <cstdio>
 #include <filesystem>
 #include <optional>
 #include <string>
+#include <vector>
 
 #include "Framework/App.h"
+#if !defined(__ANDROID__) && !defined(__EMSCRIPTEN__)
 #include "Framework/AssetDir.h"
+#endif
 #include "Loom/RuntimeTools.h"
 #include "Renderer.h"
 #include "World.h"
 
 namespace {
 
-// 개발 빌드가 에셋 폴더 변경을 살피는 간격(틱)
+#if !defined(__ANDROID__) && !defined(__EMSCRIPTEN__)
+// 데스크톱 개발 빌드가 에셋 폴더 변경을 살피는 간격(틱)
 constexpr int kAssetPollTicks = 30;
+#endif
 
 // 아날로그 스틱이 반쯤 넘어가야 달린다
 int DigitalMoveX(float moveX) {
@@ -41,14 +46,44 @@ int main(int argc, char** argv) {
 
     sideview::World world;
     sideview::RenderOverlay overlay;
+#if !defined(__ANDROID__) && !defined(__EMSCRIPTEN__)
     loom::SourceWatcher assetWatcher;
     int assetPollTicks = 0;
     const std::filesystem::path assetDir = framework::DesktopAssetDir(LOOM_SIDEVIEW_DIR);
+#endif
 
     // 방 묶음을 먼저 읽고 스크립트를 읽는다. 다시 읽을 때 방 묶음이 그대로면 진행을 두고 스크립트만 바꾼다
     auto loadAssets = [&](bool initial) {
         std::string roomErr;
         std::string scriptErr;
+#if defined(__ANDROID__)
+        // 방 이름은 파일 이름에서 확장자를 뺀 것이다(LoadRoomDirectory 와 같다)
+        std::vector<framework::AssetFile> roomFiles;
+        if (framework::LoadManifestAssets("Rooms", roomFiles, roomErr)) {
+            std::vector<sideview::RoomSource> rooms;
+            rooms.reserve(roomFiles.size());
+            for (framework::AssetFile& file : roomFiles) {
+                rooms.push_back({std::filesystem::path(file.name).stem().string(), std::move(file.text)});
+            }
+            world.LoadRooms(rooms, roomErr);
+        }
+        // SourceUnit 은 원문을 빌려 쓰므로 scriptFiles 가 LoadUnits 가 끝날 때까지 살아 있어야 한다
+        std::vector<framework::AssetFile> scriptFiles;
+        if (framework::LoadManifestAssets("Scripts", scriptFiles, scriptErr)) {
+            std::vector<loom::SourceUnit> units;
+            units.reserve(scriptFiles.size());
+            for (const framework::AssetFile& file : scriptFiles) {
+                units.push_back({file.name, file.text});
+            }
+            world.LoadUnits(units, scriptErr);
+        }
+        (void)initial;
+#elif defined(__EMSCRIPTEN__)
+        // --preload-file 이 Rooms·Scripts 를 가상 파일 시스템 루트에 둔다
+        world.LoadRoomDirectory("/Rooms", roomErr);
+        world.LoadScripts("/Scripts", scriptErr);
+        (void)initial;
+#else
         world.LoadRoomDirectory(assetDir / "Rooms", roomErr);
         if (initial) {
             world.LoadScripts(assetDir / "Scripts", scriptErr);
@@ -56,6 +91,7 @@ int main(int argc, char** argv) {
         } else {
             world.ReloadScripts(assetDir / "Scripts", scriptErr);
         }
+#endif
         overlay.loadError = !roomErr.empty() ? roomErr : scriptErr;
         if (!overlay.loadError.empty()) {
             TraceLog(LOG_WARNING, "Failed to load assets: %s", overlay.loadError.c_str());
@@ -69,11 +105,17 @@ int main(int argc, char** argv) {
     config.initialScale = 3;
     config.tickRate = sideview::kTickRate;
     config.integerScaling = true;
+#if defined(__ANDROID__)
+    config.touchOverlay = framework::TouchOverlay::On;
+#elif defined(__EMSCRIPTEN__)
+    config.touchOverlay = framework::TouchOverlay::OnFirstTouch;
+#endif
 
     framework::AppHooks hooks;
     hooks.onInit = [&]() { loadAssets(true); };
     hooks.onSuspend = [&]() { overlay.paused = true; };
     hooks.onTick = [&](const framework::InputState& input) {
+#if !defined(__ANDROID__) && !defined(__EMSCRIPTEN__)
         // F5 를 누르거나 에셋 폴더의 파일이 바뀌면 다시 읽는다. 읽기에 실패하면 돌던 스크립트·방을 그대로 둔다
         bool reload = input.IsPressed(framework::Button::Reload);
         if (++assetPollTicks >= kAssetPollTicks) {
@@ -83,6 +125,7 @@ int main(int argc, char** argv) {
         if (reload) {
             loadAssets(false);
         }
+#endif
         if (input.IsPressed(framework::Button::Reset)) {
             world.Reset();
             overlay.paused = false;

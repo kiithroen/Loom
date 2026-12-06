@@ -2,6 +2,7 @@
 
 #include <cstdint>
 #include <filesystem>
+#include <span>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -138,6 +139,8 @@ public:
     // 스크립트를 컴파일해 바꾸고 방을 처음 상태로 되돌린다. 실패하면 돌던 모듈·상태를 그대로 둔다
     bool LoadScripts(const std::filesystem::path& dir, std::string& error);
     bool LoadSource(std::string_view source, std::string& error);
+    // 디렉터리를 순회할 수 없는 플랫폼(안드로이드 APK 에셋)용. units 순서대로 합쳐 LoadScripts 와 같이 바꾼다
+    bool LoadUnits(std::span<const loom::SourceUnit> units, std::string& error);
     // 핫 리로드. 플레이어 몸통은 두고 스크립트 인스턴스를 새 모듈로 다시 띄운다. 잡몹은 스폰 지점에서 새로 띄운다
     bool ReloadScripts(const std::filesystem::path& dir, std::string& error);
     // 방 묶음을 바꾸고 시작 방에서 처음 상태로 되돌린다. 읽기·연결 검사(LinkRooms)에 실패하면 돌던 묶음을 그대로 두고,

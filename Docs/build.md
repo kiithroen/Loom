@@ -17,18 +17,18 @@
 | `build.bat survivor` | 서바이버 샘플·캡처 도구·벤치·`loom_tests_survivor` 만 빌드하고, 서바이버 매니페스트를 다시 쓰고, 그 테스트만 돈다 |
 | `build.bat --update` | 골든 기대 파일을 지금 출력으로 다시 쓴다(기대 파일은 공통 테스트에만 있다). 대상과 함께 줄 수 있다. 쓴 뒤 `git diff` 로 바뀐 줄을 눈으로 확인한다 |
 | `bench.bat [적 수...]` | 서바이버 적 층 비교 벤치(`loom_survivor_bench`)를 Release 로 빌드해 돌리고 층·적 수마다 마크다운 표 한 줄을 찍는다(기본 적 수 100·300·1000, [`sample_survivor.md`](sample_survivor.md) "층 비교 벤치") |
-| `build-web.bat` | 처음이면 `build-web/` 에 Emscripten/Ninja 로 구성하고 Release 로 빌드한다 |
-| `package-web.bat` | `build-web.bat` 을 돌린 뒤 올릴 파일(`index.html`·`loom_topview.js`·`.wasm`·`.data`)을 `dist\web\` 에 모으고 `dist\loom-web.zip` 으로 묶는다. zip 은 `index.html` 이 맨 위에 있어 HTML5 게임 호스팅에 그대로 올린다 |
-| `build-android.bat` | `Android/` Gradle 래퍼로 `assembleDebug` 를 돌려 디버그 APK 를 만든다 |
-| `build-android.bat --release` | 서명한 릴리스 AAB(스토어 업로드용, `bundleRelease`)와 APK(기기 설치 확인용, `assembleRelease`)를 만든다. 서명 정보가 없으면 네이티브 빌드 전에 멈춘다(아래 "안드로이드 릴리스 서명") |
+| `build-web.bat` | 처음이면 `build-web/` 에 Emscripten/Ninja 로 구성하고 웹 대상(탑다운·횡스크롤)을 Release 로 빌드한다 |
+| `package-web.bat [topview\|sideview]` | `build-web.bat` 을 돌린 뒤 한 게임의 올릴 파일(`index.html`·`loom_<게임>.js`·`.wasm`·`.data`)을 모아 zip 으로 묶는다. 탑다운(기본)은 `dist\web\`·`dist\loom-web.zip`, 횡스크롤은 `dist\web-sideview\`·`dist\loom-sideview-web.zip` 이다. zip 은 `index.html` 이 맨 위에 있어 HTML5 게임 호스팅에 그대로 올린다 |
+| `build-android.bat [topview\|sideview]` | `Android/` Gradle 래퍼로 디버그 APK 를 만든다. 게임마다 제품 플레이버 하나이고, 게임을 주지 않으면 모든 플레이버를 빌드한다(`assembleDebug`, 주면 `assemble<게임>Debug`) |
+| `build-android.bat [topview\|sideview] --release` | 서명한 릴리스 AAB(스토어 업로드용, `bundle…Release`)와 APK(기기 설치 확인용, `assemble…Release`)를 만든다. 서명 정보가 없으면 네이티브 빌드 전에 멈춘다(아래 "안드로이드 릴리스 서명") |
 | `run.bat` | PC 탑다운 샘플을 실행한다(없으면 먼저 `build.bat`) |
-| `run-web.bat` | 웹 탑다운 샘플 로컬 서버를 띄우고 브라우저로 연다(없으면 먼저 `build-web.bat`, 기본 포트 `8000`) |
+| `run-web.bat [topview\|sideview] [포트]` | 웹 샘플 로컬 서버를 띄우고 브라우저로 연다(없으면 먼저 `build-web.bat`, 기본은 탑다운·포트 `8000`) |
 | `loom check` | 게임 빌드 없이 호스트 매니페스트(`--host`) 기준으로 `.loom` 파일·디렉터리를 컴파일 검사한다 |
 | `build\Debug\loom_sideview_capture.exe [boss\|slide] <출력.png>` | 횡스크롤 샘플을 정해진 입력으로 돌려 고른 틱의 화면을 PNG 시트로 남긴다(PC 전용, `Game/SideView/Capture.cpp`). 장면을 주지 않으면 시작 방을 달리고, `boss` 는 보스 방 전투, `slide` 는 슬라이드로 낮은 통로를 지나는 장면이다 |
 | `build\Debug\loom_topview_capture.exe <장면> <출력.png>` | 숨긴 창에서 정해진 입력으로 게임 월드를 돌려 고른 틱의 화면을 한 장의 PNG 시트로 남긴다(PC 전용, `Game/TopView/Capture.cpp`). 인자 없이 실행하면 장면 목록이 나온다. 연출을 바꾸면 이것으로 화면을 확인한다 |
 | `build\Debug\loom_survivor_capture.exe [skills] <출력.png>` | 서바이버 샘플을 고정 시드로 원을 그리며 걷고 레벨업은 저절로 골라, 고른 틱과 첫 선택 화면을 PNG 시트로 남긴다(PC 전용, `Game/Survivor/Capture.cpp`). `skills` 는 공격 스킬 넷을 최대 레벨로 올리고 진화시킨 장면이다 |
 
-산출물은 `build\Debug\loom.exe`(CLI), `build\Debug\loom_topview.exe`·`loom_topview_capture.exe`(PC 탑다운 샘플과 캡처 도구), `build\Debug\loom_sideview.exe`·`loom_sideview_capture.exe`(PC 횡스크롤 샘플과 캡처 도구), `build\Debug\loom_survivor.exe`·`loom_survivor_capture.exe`·`loom_survivor_bench.exe`(PC 서바이버 샘플과 캡처·벤치 도구), `build\Release\loom_survivor_bench.exe`(`bench.bat` 이 만드는 벤치), `build\Debug\loom_tests_common.exe`·`loom_tests_topview.exe`·`loom_tests_sideview.exe`·`loom_tests_survivor.exe`(테스트 실행 파일), `build-web\loom_topview.html`(웹 탑다운 샘플), `dist\web\`·`dist\loom-web.zip`(웹 배포 묶음), `Android\app\build\outputs\apk\debug\app-debug.apk`(안드로이드 디버그 APK), `Android\app\build\outputs\bundle\release\app-release.aab`·`Android\app\build\outputs\apk\release\app-release.apk`(안드로이드 릴리스)다.
+산출물은 `build\Debug\loom.exe`(CLI), `build\Debug\loom_topview.exe`·`loom_topview_capture.exe`(PC 탑다운 샘플과 캡처 도구), `build\Debug\loom_sideview.exe`·`loom_sideview_capture.exe`(PC 횡스크롤 샘플과 캡처 도구), `build\Debug\loom_survivor.exe`·`loom_survivor_capture.exe`·`loom_survivor_bench.exe`(PC 서바이버 샘플과 캡처·벤치 도구), `build\Release\loom_survivor_bench.exe`(`bench.bat` 이 만드는 벤치), `build\Debug\loom_tests_common.exe`·`loom_tests_topview.exe`·`loom_tests_sideview.exe`·`loom_tests_survivor.exe`(테스트 실행 파일), `build-web\loom_topview.html`·`loom_sideview.html`(웹 샘플), `dist\web\`·`dist\loom-web.zip`·`dist\web-sideview\`·`dist\loom-sideview-web.zip`(웹 배포 묶음), `Android\app\build\outputs\apk\<게임>\debug\app-<게임>-debug.apk`(안드로이드 디버그 APK), `Android\app\build\outputs\bundle\<게임>Release\app-<게임>-release.aab`·`Android\app\build\outputs\apk\<게임>\release\app-<게임>-release.apk`(안드로이드 릴리스)다. `<게임>` 은 `topview`·`sideview` 다.
 
 ## 안드로이드 릴리스 서명
 
@@ -44,7 +44,8 @@
 - 업로드 키는 JDK 의 `keytool -genkeypair -v -keystore upload.jks -alias upload -keyalg RSA -keysize 2048 -validity 10000` 으로 만든다. 잃어버리면 같은 앱으로 업데이트를 올릴 수 없으므로 저장소 밖에 따로 보관한다
 - 스토어에 올릴 때마다 `build.gradle.kts` 의 `versionCode` 를 올린다. 사용자에게 보이는 버전은 `versionName` 이다
 - 릴리스 빌드는 네이티브 심볼 표(`ndk.debugSymbolLevel = SYMBOL_TABLE`)를 AAB 에 넣어 스토어 콘솔이 크래시 스택을 함수 이름으로 보여 준다
-- 안드로이드 에셋은 빌드 때 `Game/TopView/Scripts`(`.loom`)·`Rooms`(`.txt`)·`Assets`(`.png`)·`Data`(`.json`) 를 `manifest.txt` 와 함께 APK 의 `assets/` 로 복사한다. 새 에셋 폴더나 확장자를 쓰면 `build.gradle.kts` 의 동기화 작업도 더한다
+- 안드로이드 게임 목록은 `build.gradle.kts` 의 `loomGames` 다. 항목마다 플레이버 이름, 앱 ID, 네이티브 라이브러리(CMake 대상, `AndroidManifest.xml` 의 `android.app.lib_name`), 에셋 폴더와 확장자를 적는다. 빌드 때 그 게임의 에셋 폴더(`Game/<게임>/Scripts` 등)를 `manifest.txt` 와 함께 그 플레이버 APK 의 `assets/` 로 복사하고, 게임은 `framework::LoadManifestAssets` 로 목록 순서대로 읽는다. 앱 이름은 `src/main/res/values/strings.xml` 이 기본이고 플레이버 폴더(`src/<게임>/res/values/`)가 덮는다
+- 플레이버는 CMake 에 `-DLOOM_ANDROID_GAME=<게임>` 을 넘긴다. 인자가 같으면 플레이버들이 `.cxx` 구성 폴더를 같이 써서 Gradle 이 작업 의존성 오류로 멈춘다
 
 ## 저장 파일 위치
 

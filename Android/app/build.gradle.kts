@@ -4,12 +4,28 @@ plugins {
     id("com.android.application")
 }
 
-val generatedAssetsDir = layout.buildDirectory.dir("generated/loomAssets")
+// 게임마다 제품 플레이버 하나. 플레이버는 네이티브 라이브러리(CMake 대상), 앱 ID, 에셋 폴더를 정한다
+data class LoomGame(
+    val flavor: String,
+    val applicationId: String,
+    val libName: String,
+    val gameDir: String,
+    val assetDirs: List<Pair<String, String>>  // 폴더 이름, 복사할 확장자
+)
 
-fun registerSyncAssetTask(taskName: String, sourcePath: String, targetSubdir: String, extension: String) =
-    tasks.register(taskName) {
-        val srcDir = file(sourcePath)
-        val outDir = generatedAssetsDir.map { it.dir(targetSubdir) }
+val loomGames = listOf(
+    LoomGame("topview", "com.loom.game", "loom_topview", "TopView",
+        listOf("Scripts" to "loom", "Rooms" to "txt", "Assets" to "png", "Data" to "json")),
+    LoomGame("sideview", "com.loom.sideview", "loom_sideview", "SideView",
+        listOf("Scripts" to "loom", "Rooms" to "txt"))
+)
+
+fun generatedAssetsDir(game: LoomGame) = layout.buildDirectory.dir("generated/loomAssets/${game.flavor}")
+
+fun registerSyncAssetTask(game: LoomGame, targetSubdir: String, extension: String) =
+    tasks.register("syncLoom${game.flavor.replaceFirstChar { it.uppercase() }}$targetSubdir") {
+        val srcDir = file("../../Game/${game.gameDir}/$targetSubdir")
+        val outDir = generatedAssetsDir(game).map { it.dir(targetSubdir) }
         inputs.dir(srcDir)
         outputs.dir(outDir)
         doLast {
@@ -26,10 +42,9 @@ fun registerSyncAssetTask(taskName: String, sourcePath: String, targetSubdir: St
         }
     }
 
-val syncLoomScripts = registerSyncAssetTask("syncLoomScripts", "../../Game/TopView/Scripts", "Scripts", "loom")
-val syncLoomRooms = registerSyncAssetTask("syncLoomRooms", "../../Game/TopView/Rooms", "Rooms", "txt")
-val syncLoomAssets = registerSyncAssetTask("syncLoomAssets", "../../Game/TopView/Assets", "Assets", "png")
-val syncLoomData = registerSyncAssetTask("syncLoomData", "../../Game/TopView/Data", "Data", "json")
+val syncAssetTasks = loomGames.flatMap { game ->
+    game.assetDirs.map { (dir, extension) -> registerSyncAssetTask(game, dir, extension) }
+}
 
 // 릴리스 서명 정보. Android/keystore.properties(git 에 올리지 않는다)를 먼저 보고, 거기 없는 키는 환경변수에서 읽는다
 val keystoreProps = Properties().apply {
@@ -41,6 +56,9 @@ val keystoreProps = Properties().apply {
 fun signingValue(key: String, env: String): String? =
     (keystoreProps.getProperty(key) ?: System.getenv(env))?.takeIf { it.isNotBlank() }
 val releaseStoreFile = signingValue("storeFile", "LOOM_KEYSTORE_FILE")
+val releaseStorePassword = signingValue("storePassword", "LOOM_KEYSTORE_PASSWORD")
+val releaseKeyAlias = signingValue("keyAlias", "LOOM_KEY_ALIAS")
+val releaseKeyPassword = signingValue("keyPassword", "LOOM_KEY_PASSWORD")
 
 android {
     namespace = "com.loom.game"
@@ -48,7 +66,6 @@ android {
     ndkVersion = "27.2.12479018"
 
     defaultConfig {
-        applicationId = "com.loom.game"
         minSdk = 24
         targetSdk = 35
         versionCode = 1
@@ -65,7 +82,25 @@ android {
                     "-DLOOM_BUILD_TESTS=OFF",
                     "-DLOOM_BUILD_GAME=ON"
                 )
-                targets += listOf("loom_topview")
+            }
+        }
+    }
+
+    flavorDimensions += "game"
+    productFlavors {
+        loomGames.forEach { game ->
+            create(game.flavor) {
+                dimension = "game"
+                applicationId = game.applicationId
+                // AndroidManifest.xml 의 android.app.lib_name 이 이 값을 읽는다
+                manifestPlaceholders["loomLibName"] = game.libName
+                externalNativeBuild {
+                    cmake {
+                        // 인자가 같은 플레이버는 .cxx 구성 폴더를 같이 써서 서로의 출력을 덮으므로 게임 이름을 넘겨 나눈다
+                        arguments += listOf("-DLOOM_ANDROID_GAME=${game.flavor}")
+                        targets += listOf(game.libName)
+                    }
+                }
             }
         }
     }
@@ -75,9 +110,9 @@ android {
             create("release") {
                 // 상대 경로는 Android/ 기준이다
                 storeFile = rootProject.file(releaseStoreFile)
-                storePassword = signingValue("storePassword", "LOOM_KEYSTORE_PASSWORD")
-                keyAlias = signingValue("keyAlias", "LOOM_KEY_ALIAS")
-                keyPassword = signingValue("keyPassword", "LOOM_KEY_PASSWORD")
+                storePassword = releaseStorePassword
+                keyAlias = releaseKeyAlias
+                keyPassword = releaseKeyPassword
             }
         }
     }
@@ -100,11 +135,13 @@ android {
         }
     }
 
-    sourceSets["main"].assets.srcDir(generatedAssetsDir)
+    loomGames.forEach { game ->
+        sourceSets[game.flavor].assets.srcDir(generatedAssetsDir(game))
+    }
 }
 
 tasks.named("preBuild") {
-    dependsOn(syncLoomScripts, syncLoomRooms, syncLoomAssets, syncLoomData)
+    dependsOn(syncAssetTasks)
 }
 
 // 서명하지 않은 릴리스 묶음은 스토어에 올릴 수 없으므로, 네이티브 빌드에 들어가기 전에 멈춘다

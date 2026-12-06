@@ -54,6 +54,15 @@ bool World::LoadSource(std::string_view source, std::string& error) {
     return true;
 }
 
+bool World::LoadUnits(std::span<const loom::SourceUnit> units, std::string& error) {
+    if (!runtime_.LoadUnits(units, error, kTickRate)) {
+        return false;
+    }
+    ForgetInstances();
+    Reset();
+    return true;
+}
+
 bool World::ReloadScripts(const std::filesystem::path& dir, std::string& error) {
     if (!runtime_.LoadDirectory(dir, error, kTickRate)) {
         return false;

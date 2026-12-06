@@ -166,36 +166,55 @@ if(LOOM_BUILD_GAME)
         target_include_directories(game_framework PRIVATE "${ANDROID_NDK}/sources/android/native_app_glue")
     endif()
 
-    # 샘플 게임 실행 파일 / 공유 라이브러리
-    if(ANDROID)
-        add_library(loom_topview SHARED Game/TopView/Main.cpp Game/TopView/Art.cpp Game/TopView/Audio.cpp Game/TopView/Renderer.cpp)
-        target_link_libraries(loom_topview PRIVATE topview_sim game_framework loom_project_options)
-        target_link_options(loom_topview PRIVATE "-Wl,-u,ANativeActivity_onCreate")
-    elseif(EMSCRIPTEN)
-        add_executable(loom_topview Game/TopView/Main.cpp Game/TopView/Art.cpp Game/TopView/Audio.cpp Game/TopView/Renderer.cpp)
-        target_link_libraries(loom_topview PRIVATE topview_sim game_framework loom_project_options)
-        set_target_properties(loom_topview PROPERTIES SUFFIX ".html")
+    # 웹 게임 대상의 공통 링크 설정. game_dir 아래의 각 폴더(ARGN)를 가상 파일 시스템 루트(/폴더)에 미리 싣는다
+    function(loom_web_game target game_dir)
+        set_target_properties(${target} PROPERTIES SUFFIX ".html")
+        set(_preload)
+        set(_globs)
+        foreach(_sub IN LISTS ARGN)
+            list(APPEND _preload "SHELL:--preload-file \"${CMAKE_CURRENT_SOURCE_DIR}/${game_dir}/${_sub}@/${_sub}\"")
+            list(APPEND _globs "${CMAKE_CURRENT_SOURCE_DIR}/${game_dir}/${_sub}/*")
+        endforeach()
         # 링크 옵션은 같은 토큰이 겹치면 CMake 가 하나만 남기므로, 인자를 받는 플래그는 SHELL: 로 묶는다
-        target_link_options(loom_topview PRIVATE
+        target_link_options(${target} PRIVATE
             "-sALLOW_MEMORY_GROWTH=1"
             # raylib 의 miniaudio 웹 오디오 콜백이 Module.HEAPF32 를 읽는다. 새 Emscripten 은 기본으로 내보내지 않는다
             "-sEXPORTED_RUNTIME_METHODS=HEAPF32"
             "-lidbfs.js"
             "SHELL:--shell-file \"${CMAKE_CURRENT_SOURCE_DIR}/Web/shell.html\""
-            "SHELL:--preload-file \"${CMAKE_CURRENT_SOURCE_DIR}/Game/TopView/Scripts@/Scripts\""
-            "SHELL:--preload-file \"${CMAKE_CURRENT_SOURCE_DIR}/Game/TopView/Rooms@/Rooms\""
-            "SHELL:--preload-file \"${CMAKE_CURRENT_SOURCE_DIR}/Game/TopView/Data@/Data\""
-            "SHELL:--preload-file \"${CMAKE_CURRENT_SOURCE_DIR}/Game/TopView/Assets@/Assets\""
+            ${_preload}
         )
-        file(GLOB_RECURSE _web_assets CONFIGURE_DEPENDS
-            "${CMAKE_CURRENT_SOURCE_DIR}/Game/TopView/Scripts/*"
-            "${CMAKE_CURRENT_SOURCE_DIR}/Game/TopView/Rooms/*"
-            "${CMAKE_CURRENT_SOURCE_DIR}/Game/TopView/Data/*"
-            "${CMAKE_CURRENT_SOURCE_DIR}/Game/TopView/Assets/*"
-        )
-        set_property(TARGET loom_topview APPEND PROPERTY LINK_DEPENDS
+        file(GLOB_RECURSE _web_assets CONFIGURE_DEPENDS ${_globs})
+        set_property(TARGET ${target} APPEND PROPERTY LINK_DEPENDS
             "${CMAKE_CURRENT_SOURCE_DIR}/Web/shell.html"
             ${_web_assets})
+    endfunction()
+
+    # 샘플 게임 실행 파일 / 공유 라이브러리
+    if(ANDROID)
+        # Gradle 플레이버가 구성 폴더를 나누려고 넘기는 게임 이름(Android/app/build.gradle.kts). 대상은 플레이버의 targets 가 고른다
+        if(DEFINED LOOM_ANDROID_GAME)
+            message(STATUS "Android game flavor: ${LOOM_ANDROID_GAME}")
+        endif()
+        add_library(loom_topview SHARED Game/TopView/Main.cpp Game/TopView/Art.cpp Game/TopView/Audio.cpp Game/TopView/Renderer.cpp)
+        target_link_libraries(loom_topview PRIVATE topview_sim game_framework loom_project_options)
+        target_link_options(loom_topview PRIVATE "-Wl,-u,ANativeActivity_onCreate")
+        loom_sources_exist(_ok Game/SideView/Main.cpp Game/SideView/Renderer.cpp)
+        if(_ok)
+            add_library(loom_sideview SHARED Game/SideView/Main.cpp Game/SideView/Renderer.cpp)
+            target_link_libraries(loom_sideview PRIVATE sideview_sim game_framework loom_project_options)
+            target_link_options(loom_sideview PRIVATE "-Wl,-u,ANativeActivity_onCreate")
+        endif()
+    elseif(EMSCRIPTEN)
+        add_executable(loom_topview Game/TopView/Main.cpp Game/TopView/Art.cpp Game/TopView/Audio.cpp Game/TopView/Renderer.cpp)
+        target_link_libraries(loom_topview PRIVATE topview_sim game_framework loom_project_options)
+        loom_web_game(loom_topview Game/TopView Scripts Rooms Data Assets)
+        loom_sources_exist(_ok Game/SideView/Main.cpp Game/SideView/Renderer.cpp)
+        if(_ok)
+            add_executable(loom_sideview Game/SideView/Main.cpp Game/SideView/Renderer.cpp)
+            target_link_libraries(loom_sideview PRIVATE sideview_sim game_framework loom_project_options)
+            loom_web_game(loom_sideview Game/SideView Scripts Rooms)
+        endif()
     else()
         add_executable(loom_topview Game/TopView/Main.cpp Game/TopView/Art.cpp Game/TopView/Audio.cpp Game/TopView/Renderer.cpp)
         target_link_libraries(loom_topview PRIVATE topview_sim game_framework loom_project_options)
@@ -207,7 +226,7 @@ if(LOOM_BUILD_GAME)
         target_link_libraries(loom_topview_capture PRIVATE topview_sim game_framework loom_project_options)
         target_compile_definitions(loom_topview_capture PRIVATE LOOM_TOPVIEW_DIR="${CMAKE_CURRENT_SOURCE_DIR}/Game/TopView")
 
-        # 횡스크롤 샘플과 그 캡처 도구. 지금은 데스크톱에서만 빌드한다
+        # 횡스크롤 샘플과 그 캡처 도구
         loom_sources_exist(_ok Game/SideView/Main.cpp Game/SideView/Capture.cpp Game/SideView/Renderer.cpp)
         if(_ok)
             add_executable(loom_sideview Game/SideView/Main.cpp Game/SideView/Renderer.cpp)

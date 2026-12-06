@@ -80,6 +80,13 @@ void DrawTouchOverlay(int screenW, int screenH);
 // 터치 버튼을 그리는 중이면 true 다. 게임이 화면 안내 문구를 키보드 대신 터치 버튼 기준으로 고를 때 쓴다
 bool IsTouchOverlayActive();
 std::optional<std::vector<uint8_t>> LoadAssetBytes(const char* path);
+// 에셋 파일 하나. name 은 폴더 안의 파일 이름이다
+struct AssetFile {
+    std::string name;
+    std::string text;
+};
+// dirName/manifest.txt 에 한 줄에 하나씩 적힌 파일을 적힌 순서대로 읽는다. APK 에셋은 디렉터리를 순회할 수 없어 목록 파일을 쓴다
+bool LoadManifestAssets(const char* dirName, std::vector<AssetFile>& files, std::string& error);
 int RunApp(const AppConfig& config, AppHooks hooks);
 
 }  // namespace framework

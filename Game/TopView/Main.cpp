@@ -21,40 +21,7 @@
 
 namespace {
 
-#if defined(__ANDROID__)
-// APK 에셋은 디렉터리를 순회할 수 없으므로 manifest.txt 목록 순서대로 에셋을 로드한다
-bool LoadManifestFiles(const char* dirName, std::vector<std::string>& names, std::vector<std::string>& contents,
-                       std::string& error) {
-    std::string manifestPath = std::string(dirName) + "/manifest.txt";
-    auto manifest = framework::LoadAssetBytes(manifestPath.c_str());
-    if (!manifest) {
-        error = manifestPath + " 를 열 수 없다";
-        return false;
-    }
-    std::string text(manifest->begin(), manifest->end());
-    names.clear();
-    contents.clear();
-    size_t pos = 0;
-    while (pos < text.size()) {
-        size_t end = text.find('\n', pos);
-        if (end == std::string::npos) end = text.size();
-        std::string name = text.substr(pos, end - pos);
-        if (!name.empty() && name.back() == '\r') name.pop_back();
-        pos = end + 1;
-        if (name.empty()) continue;
-
-        std::string assetPath = std::string(dirName) + "/" + name;
-        auto bytes = framework::LoadAssetBytes(assetPath.c_str());
-        if (!bytes) {
-            error = "에셋을 열 수 없다: " + assetPath;
-            return false;
-        }
-        names.push_back(std::move(name));
-        contents.emplace_back(bytes->begin(), bytes->end());
-    }
-    return true;
-}
-#elif !defined(__EMSCRIPTEN__)
+#if !defined(__ANDROID__) && !defined(__EMSCRIPTEN__)
 // 데스크톱 개발 빌드가 에셋 폴더 변경을 살피는 간격(틱)
 constexpr int kAssetPollTicks = 30;
 #endif
@@ -163,35 +130,30 @@ int main(int argc, char** argv) {
         std::string roomErr;
         std::string dataErr;
 #if defined(__ANDROID__)
-        std::vector<std::string> roomNames;
-        std::vector<std::string> roomContents;
-        if (LoadManifestFiles("Rooms", roomNames, roomContents, roomErr)) {
+        std::vector<framework::AssetFile> files;
+        if (framework::LoadManifestAssets("Rooms", files, roomErr)) {
             std::vector<game::RoomTemplateUnit> units;
-            units.reserve(roomNames.size());
-            for (size_t i = 0; i < roomNames.size(); ++i) {
-                units.push_back({roomNames[i], roomContents[i]});
+            units.reserve(files.size());
+            for (const framework::AssetFile& file : files) {
+                units.push_back({file.name, file.text});
             }
             world.LoadRoomUnits(units, roomErr);
         }
-
-        std::vector<std::string> dataNames;
-        std::vector<std::string> dataContents;
-        if (LoadManifestFiles("Data", dataNames, dataContents, dataErr)) {
+        if (framework::LoadManifestAssets("Data", files, dataErr)) {
             std::vector<game::GameDataUnit> units;
-            units.reserve(dataNames.size());
-            for (size_t i = 0; i < dataNames.size(); ++i) {
-                units.push_back({dataNames[i], dataContents[i]});
+            units.reserve(files.size());
+            for (const framework::AssetFile& file : files) {
+                units.push_back({file.name, file.text});
             }
             world.LoadDataUnits(units, dataErr);
         }
-
-        std::vector<std::string> scriptNames;
-        std::vector<std::string> scriptContents;
-        if (LoadManifestFiles("Scripts", scriptNames, scriptContents, scriptErr)) {
+        // SourceUnit 은 원문을 빌려 쓰므로 scriptFiles 가 LoadUnits 가 끝날 때까지 살아 있어야 한다
+        std::vector<framework::AssetFile> scriptFiles;
+        if (framework::LoadManifestAssets("Scripts", scriptFiles, scriptErr)) {
             std::vector<loom::SourceUnit> units;
-            units.reserve(scriptNames.size());
-            for (size_t i = 0; i < scriptNames.size(); ++i) {
-                units.push_back({scriptNames[i], scriptContents[i]});
+            units.reserve(scriptFiles.size());
+            for (const framework::AssetFile& file : scriptFiles) {
+                units.push_back({file.name, file.text});
             }
             world.LoadUnits(units, scriptErr);
         }

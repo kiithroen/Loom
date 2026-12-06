@@ -500,6 +500,41 @@ std::optional<std::vector<uint8_t>> LoadAssetBytes(const char* path) {
     return std::vector<uint8_t>(data.get(), data.get() + size);
 }
 
+bool LoadManifestAssets(const char* dirName, std::vector<AssetFile>& files, std::string& error) {
+    const std::string manifestPath = std::string(dirName) + "/manifest.txt";
+    auto manifest = LoadAssetBytes(manifestPath.c_str());
+    if (!manifest) {
+        error = manifestPath + " 를 열 수 없다";
+        return false;
+    }
+    const std::string text(manifest->begin(), manifest->end());
+    std::vector<AssetFile> next;
+    size_t pos = 0;
+    while (pos < text.size()) {
+        size_t end = text.find('\n', pos);
+        if (end == std::string::npos) {
+            end = text.size();
+        }
+        std::string name = text.substr(pos, end - pos);
+        pos = end + 1;
+        if (!name.empty() && name.back() == '\r') {
+            name.pop_back();
+        }
+        if (name.empty()) {
+            continue;
+        }
+        const std::string assetPath = std::string(dirName) + "/" + name;
+        auto bytes = LoadAssetBytes(assetPath.c_str());
+        if (!bytes) {
+            error = "에셋을 열 수 없다: " + assetPath;
+            return false;
+        }
+        next.push_back({std::move(name), std::string(bytes->begin(), bytes->end())});
+    }
+    files = std::move(next);
+    return true;
+}
+
 int RunApp(const AppConfig& config, AppHooks hooks) {
     loom::SetAssertHandler(LoomAssertToRaylib);
 #if defined(__ANDROID__)
