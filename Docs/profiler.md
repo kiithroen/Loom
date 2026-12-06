@@ -33,7 +33,7 @@
 | `Render` | 가상 해상도 캔버스에 그리기(게임의 `onRender`). 틱이 돈 프레임에만 있다 |
 | `Render` / `Flush` | 캔버스 닫기(`EndTextureMode`). raylib 은 그리기를 모았다가 여기서 GPU 로 보낸다. GPU 동기 측정이면 캔버스 그리기의 GPU 시간이 든다 |
 | `PostFx` | HDR 캔버스의 블룸 다시 만들기. 캔버스를 다시 그린 프레임에만 있다. 블룸이 꺼져 있으면 거의 비어 있다 |
-| `Present` | 캔버스를 창에 늘려 그리기(HDR 이면 출력 패스), 터치 버튼, 게임 오버레이(`onOverlayRender`). 웹은 캔버스가 그대로인 프레임에서 건너뛴다 |
+| `Present` | 캔버스를 창에 늘려 그리기(HDR·CRT 출력 패스 포함), 터치 버튼, 게임 오버레이(`onOverlayRender`). 웹은 캔버스가 그대로인 프레임에서 건너뛴다 |
 | `Present` / `ProfilerHud` | 프로파일러 HUD 자체를 그리는 비용 |
 | `Swap+Wait` (기다림) | `EndDrawing`. 버퍼 교체와 프레임 제한(데스크톱·안드로이드 `SetTargetFPS`)·수직 동기 대기, 이벤트 폴링 |
 

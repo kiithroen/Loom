@@ -312,13 +312,18 @@ int main(int argc, char** argv) {
 
     int code = 0;
     RenderTexture2D screen = LoadRenderTexture(survivor::kVirtualWidth * kFrameScale, survivor::kVirtualHeight * kFrameScale);
-    {
+    if (renderScene) {
+        framework::FrameSheet sheet(kSheetColumns, 1);
+        RunRenderModesScene(world, art, screen, sheet);
+        if (!sheet.Export(outPath)) {
+            TraceLog(LOG_ERROR, "Failed to export capture sheet: %s", outPath);
+            code = 1;
+        }
+    } else {
         framework::Canvas canvas(survivor::kVirtualWidth, survivor::kVirtualHeight, true, survivor::BloomSettings());
         framework::FrameSheet sheet(kSheetColumns, 1);
         Shot shot{canvas, screen, sheet};
-        if (renderScene) {
-            RunRenderModesScene(world, art, screen, sheet);
-        } else if (stressScene) {
+        if (stressScene) {
             RunStressScene(world, art, shot, stressSkillsScene);
         } else {
             std::vector<int> captureTicks(std::begin(kCaptureTicks), std::end(kCaptureTicks));

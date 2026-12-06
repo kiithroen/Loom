@@ -907,9 +907,17 @@ def write_layout(placed, height):
 
 
 def write_preview(img, path, scale=4):
-    bg = Image.new("RGBA", img.size, (60, 60, 70, 255))
-    bg.alpha_composite(img)
-    bg.resize((img.width * scale, img.height * scale), Image.NEAREST).save(path)
+    levels, _ = read_glow_rule()
+    preview = img.copy()
+    px = preview.load()
+    for y in range(preview.height):
+        for x in range(preview.width):
+            r, g, b, a = px[x, y]
+            if 255 - levels <= a < 255:
+                px[x, y] = (r, g, b, 255)
+    bg = Image.new("RGBA", preview.size, (60, 60, 70, 255))
+    bg.alpha_composite(preview)
+    bg.resize((preview.width * scale, preview.height * scale), Image.NEAREST).save(path)
 
 
 def main():
