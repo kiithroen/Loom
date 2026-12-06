@@ -19,9 +19,10 @@ constexpr float kGoldenAngle = 2.39996323f;
 constexpr int kMaxGridSide = 256;
 // 모듈에 있으면 Reset 이 띄우는 런 스크립트. 띄우는 순서가 스크립트 실행 순서다
 constexpr std::array<std::string_view, 2> kRunScripts{"Director", "Progression"};
+// 넉백 속도(두 축 절댓값 합, 초당 픽셀)가 이보다 작아지면 0 으로 끊는다
+constexpr float kKnockbackStop = 0.6f;
 
 float Len(float x, float y) { return std::sqrt(x * x + y * y); }
-
 
 }  // namespace
 
@@ -33,7 +34,7 @@ World::World() {
 World::~World() = default;
 
 bool World::LoadScripts(const std::filesystem::path& dir, std::string& error) {
-    if (!runtime_.LoadDirectory(dir, error, kTickRate)) {
+    if (!runtime_.LoadDirectory(dir, error, framework::kTickRate)) {
         return false;
     }
     ForgetInstances();
@@ -42,7 +43,7 @@ bool World::LoadScripts(const std::filesystem::path& dir, std::string& error) {
 }
 
 bool World::LoadSource(std::string_view source, std::string& error) {
-    if (!runtime_.LoadSource(source, error, kTickRate)) {
+    if (!runtime_.LoadSource(source, error, framework::kTickRate)) {
         return false;
     }
     ForgetInstances();
@@ -51,7 +52,7 @@ bool World::LoadSource(std::string_view source, std::string& error) {
 }
 
 bool World::LoadUnits(std::span<const loom::SourceUnit> units, std::string& error) {
-    if (!runtime_.LoadUnits(units, error, kTickRate)) {
+    if (!runtime_.LoadUnits(units, error, framework::kTickRate)) {
         return false;
     }
     ForgetInstances();
@@ -60,7 +61,7 @@ bool World::LoadUnits(std::span<const loom::SourceUnit> units, std::string& erro
 }
 
 bool World::ReloadScripts(const std::filesystem::path& dir, std::string& error) {
-    if (!runtime_.LoadDirectory(dir, error, kTickRate)) {
+    if (!runtime_.LoadDirectory(dir, error, framework::kTickRate)) {
         return false;
     }
     ForgetInstances();
@@ -366,9 +367,9 @@ void World::MovePlayer(const Input& input) {
         mx /= len;
         my /= len;
     }
-    const float speed = MoveSpeed();
-    player_.x += mx * speed;
-    player_.y += my * speed;
+    const float step = framework::PerTick(MoveSpeed());
+    player_.x += mx * step;
+    player_.y += my * step;
 }
 
 void World::TeleportPlayer(float x, float y) {
@@ -639,8 +640,8 @@ void World::MoveEnemies() {
         float sx = 0.0f;
         float sy = 0.0f;
         if (e.brain == Brain::Scripted) {
-            sx = e.scripted.moveX;
-            sy = e.scripted.moveY;
+            sx = framework::PerTick(e.scripted.moveX);
+            sy = framework::PerTick(e.scripted.moveY);
         } else {
             float gx = player_.x;
             float gy = player_.y;
@@ -660,13 +661,13 @@ void World::MoveEnemies() {
             const float ty = gy - e.y;
             const float dist = Len(tx, ty);
             if (dist > hold && dist > 0.001f) {
-                const float move = std::min(speed, dist - hold);
+                const float move = std::min(framework::PerTick(speed), dist - hold);
                 sx = tx / dist * move;
                 sy = ty / dist * move;
             }
         }
-        stepX[i] += sx + e.knockX;
-        stepY[i] += sy + e.knockY;
+        stepX[i] += sx + framework::PerTick(e.knockX);
+        stepY[i] += sy + framework::PerTick(e.knockY);
     }
     for (size_t i = 0; i < n; ++i) {
         if (!enemies_.IsLive(i)) {
@@ -677,7 +678,7 @@ void World::MoveEnemies() {
         e.y += stepY[i];
         e.knockX *= kTuning.knockbackDecay;
         e.knockY *= kTuning.knockbackDecay;
-        if (std::abs(e.knockX) + std::abs(e.knockY) < 0.01f) {
+        if (std::abs(e.knockX) + std::abs(e.knockY) < kKnockbackStop) {
             e.knockX = 0.0f;
             e.knockY = 0.0f;
         }
@@ -721,8 +722,8 @@ void World::EnemyShots() {
 }
 
 void World::StepShot(Hitbox& shot) {
-    shot.x += shot.vx;
-    shot.y += shot.vy;
+    shot.x += framework::PerTick(shot.vx);
+    shot.y += framework::PerTick(shot.vy);
     if (!player_.dead && player_.invulnTicks == 0 &&
         Len(shot.x - player_.x, shot.y - player_.y) < shot.radius + kTuning.playerRadius) {
         DamagePlayer(shot.damage);
@@ -963,13 +964,13 @@ void World::StepHitboxes() {
             std::erase_if(h.hits, [this](const HitRecord& r) { return r.readyTick <= runTicks_; });
         }
         if (h.orbit) {
-            h.orbitAngle += h.orbitSpeed;
+            h.orbitAngle += framework::PerTick(h.orbitSpeed);
         } else if (h.follow) {
-            h.offsetX += h.vx;
-            h.offsetY += h.vy;
+            h.offsetX += framework::PerTick(h.vx);
+            h.offsetY += framework::PerTick(h.vy);
         } else {
-            h.x += h.vx;
-            h.y += h.vy;
+            h.x += framework::PerTick(h.vx);
+            h.y += framework::PerTick(h.vy);
         }
         PlaceAttachedHitbox(h);
         if (h.damage <= 0) {
@@ -1062,15 +1063,16 @@ void World::StepGems() {
             g.attracted = true;
         }
         if (g.attracted) {
-            g.speed = std::min(g.speed + kTuning.gemAccel, kTuning.gemMaxSpeed);
-            if (d <= g.speed) {
+            g.speed = std::min(g.speed + framework::PerTick(kTuning.gemAccel), kTuning.gemMaxSpeed);
+            const float step = framework::PerTick(g.speed);
+            if (d <= step) {
                 g.x = player_.x;
                 g.y = player_.y;
                 d = 0.0f;
             } else {
-                g.x += dx / d * g.speed;
-                g.y += dy / d * g.speed;
-                d -= g.speed;
+                g.x += dx / d * step;
+                g.y += dy / d * step;
+                d -= step;
             }
         }
         if (d <= pickup) {

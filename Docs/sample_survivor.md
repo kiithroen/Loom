@@ -27,7 +27,7 @@
 
 | 스크립트 (`Scripts/`) | 내용 |
 |---|---|
-| `Common.loom` | `TAU`, 보정치를 적용하는 `Damage`·`Cooldown`·`Area` |
+| `Common.loom` | `TAU`, 보정치를 적용하는 `Damage`·`Cooldown`·`Area`, 틱 수를 초로 바꾸는 `Seconds`(거리 / `Seconds(틱)` 이 초당 속도다) |
 | `Director.loom` | 웨이브 시간표와 런 규칙. 물결마다 트랙 하나로 런 시각을 기다렸다가 `SpawnRing`·`SpawnSquad`·`SpawnScriptedEnemy` 한다. 적이 많으면 상시 물결을 쉰다. 박쥐·좀비·해골 투척병·덩치는 군체 물결, 포위 박쥐는 무리다. 엘리트는 보스가 나올 때까지 주기적으로, 보스는 정한 시각에 한 번 나오고, 클리어 시각이 되면 `ClearRun` 한다 |
 | `Encircle.loom` | 포위 무리. 스폰 고리에서 대형 반지름을 줄여 둘러싼 뒤 반지름 0·빠른 속도로 덮친다 |
 | `Charger.loom` | 엘리트 돌격 기사(개체). 다가오다 가까워지면 멈춰 예고하고, 예고를 시작할 때 본 쪽으로 돌진한 뒤 쉰다(`Approach` → `Windup` → `Dash`) |
@@ -54,30 +54,32 @@
 | `PendingLevelUps` (속성)·`ConsumeLevelUp()` | 밀린 레벨업 수, 하나 쓰기 |
 | `WaitChooseSkill(label, ...) → int` | 선택 화면을 열고 고른 번호를 기다린다. 빈 문자열 칸은 보이지 않고, 모두 비면 런타임 오류다. 선택 화면이 다른 까닭으로 닫히면 -1 |
 | `SpawnHitbox(look, pos, radius, damage, ticks) → int` | 부른 인스턴스 소유 히트박스를 띄우고 번호를 돌려준다. `ticks` 가 0 이하면 무한, `damage` 가 0 이하면 적을 판정하지 않는다(그리기만 하는 투사체) |
-| `SetHitboxVelocity(id, v)`·`SetHitboxPierce(id, n)`·`SetHitboxRehit(id, ticks)`·`SetHitboxKnockback(id, f)` | 속도, 관통 수(0 이하면 무한), 같은 적 재타격 간격, 넉백 세기 |
-| `SetHitboxFollow(id, on)`·`SetHitboxOrbit(id, radius, angle, speed)`·`SetHitboxPos(id, pos)` | 따라가기(켜는 순간 위치가 오프셋이 된다), 플레이어 둘레 궤도(각속도는 틱당 라디안), 위치(따라가기면 오프셋) |
+| `SetHitboxVelocity(id, v)`·`SetHitboxPierce(id, n)`·`SetHitboxRehit(id, ticks)`·`SetHitboxKnockback(id, f)` | 속도, 관통 수(0 이하면 무한), 같은 적 재타격 간격, 맞은 적을 미는 넉백 속도 |
+| `SetHitboxFollow(id, on)`·`SetHitboxOrbit(id, radius, angle, speed)`·`SetHitboxPos(id, pos)` | 따라가기(켜는 순간 위치가 오프셋이 된다), 플레이어 둘레 궤도(각속도는 초당 라디안), 위치(따라가기면 오프셋) |
 | `RemoveHitbox(id)`·`ClearHitboxes()`·`HitboxAlive(id) → bool` | 하나 지우기, 부른 인스턴스 것을 모두 지우기, 살아 있는지 |
 | `WaitHitboxEnd(id) → vec2` | 멈추는 함수. 히트박스가 수명·관통·`RemoveHitbox` 로 없어질 때까지 기다렸다가 없어진 자리를 돌려준다. 없는 번호면 마지막으로 본 자리(처음부터 없으면 플레이어 위치)를 바로 돌려준다 |
 | `SpawnSquad(script, kind, count) → int` | 무리 스크립트를 띄우고 구성원을 스폰 고리에 고르게 띄운다. 띄운 구성원 수(적 상한을 넘지 않는다, 스크립트가 없으면 0) |
-| `SetSquadCenter(pos)`·`SetSquadFollow(on)`·`SetSquadRadius(r)`·`SetSquadSpeed(v)` | 부른 무리의 목표: 가운데(따라가기를 끈다), 가운데를 플레이어로 따라가기, 대형 반지름, 구성원 속도(틱당 픽셀) |
+| `SetSquadCenter(pos)`·`SetSquadFollow(on)`·`SetSquadRadius(r)`·`SetSquadSpeed(v)` | 부른 무리의 목표: 가운데(따라가기를 끈다), 가운데를 플레이어로 따라가기, 대형 반지름, 구성원 속도 |
 | `SquadSize` (속성) | 부른 무리의 살아 있는 구성원 수 |
 | `SpawnScriptedEnemy(script, kind, pos) → bool` | 그 이름의 스크립트를 붙인 개체 적. 스크립트가 없으면 거짓. 일부러 띄우는 적이라 적 상한을 보지 않는다 |
 | `RandomRingPos() → vec2` | 플레이어 둘레 스폰 고리의 무작위 자리(월드 난수) |
 | `self.Pos`·`self.Speed`·`self.Hp`·`self.MaxHp` | 개체 적 자신의 위치, 종류 속도, 체력, 최대 체력(종류 표의 체력) |
-| `SetMove(velocity)` | 부른 개체 적이 다시 정할 때까지 틱마다 갈 속도. 넉백·밀어내기는 C++ 이 더한다 |
+| `SetMove(velocity)` | 부른 개체 적이 다시 정할 때까지 갈 속도. 넉백·밀어내기는 C++ 이 더한다 |
 | `Telegraph(ticks)` | 부른 개체 적을 그 틱 동안 예고 그림과 경고 불똥으로 그린다(판정은 없다) |
 | `SpawnShot(pos, velocity, radius, damage, ticks) → int` | 부른 인스턴스 소유 적 탄. 플레이어만 맞히고 맞히면 사라진다. 무적이면 지나간다. `ticks` 가 0 이하면 무한 |
 | `PendingChests` (속성)·`ConsumeChest()` | 주웠지만 열지 않은 보물 상자 수, 하나 쓰기 |
 | `Announce(text, ticks)` | 화면 가운데에 알림 띠를 그 틱 동안 띄운다. 새로 부르면 앞의 것을 바꾼다 |
 | `ClearRun()` | 런을 클리어로 끝낸다. 결과 화면으로 넘어가고 월드가 멈춘다 |
 
-enum 은 `EnemyKind`(종류 표 순서), `HitboxLook`, `Stat` 이다.
+- 위치는 월드 픽셀, 속도 인자·속성(`self.Speed` 포함)은 초당 픽셀, 각속도는 초당 라디안, 시간 길이(`ticks`·`Telegraph`·`Announce`)는 틱이다
+- enum 은 `EnemyKind`(종류 표 순서), `HitboxLook`, `Stat` 이다
 
 ## 화면과 조작
 
 | 항목 | 규격 |
 |---|---|
 | 가상 해상도 | `320×180`. 위 HUD(경험치 막대, 레벨·시간·처치 수) 아래로 필드 |
+| 좌표 | [`coordinates.md`](coordinates.md) 규약(월드 픽셀, 충돌 원의 가운데 기준, 초당 비율, 틱 길이)을 따른다. 필드가 끝없어 원점은 런 시작 때 플레이어 자리이고 음수 좌표도 쓴다 |
 | 필드 | 끝없는 평지. 지형 충돌이 없다. 카메라는 플레이어를 화면 가운데에 둔다 |
 | 그림 | 서바이버 전용 제한 팔레트의 픽셀아트 아틀라스(아래 "픽셀아트"). 글자는 raylib 기본 글꼴이라 화면 문구와 스킬 이름은 영어(ASCII)다 |
 

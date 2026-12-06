@@ -12,6 +12,7 @@
 #include "Art.h"
 #include "Framework/ErrorStrip.h"
 #include "Framework/Profiler.h"
+#include "Framework/WorldSpace.h"
 #include "Tuning.h"
 #include "raylib.h"
 
@@ -28,11 +29,18 @@ constexpr int kGlintFrameTicks = 16;
 // 빠르게 도는 투사체(칼날·병)·불꽃 한 프레임의 틱
 constexpr int kSpinFrameTicks = 3;
 constexpr int kFlameFrameTicks = 5;
-// 바닥 장식이 놓이는 비율(칸 n 개에 하나)
+// 바닥 무늬 칸 크기(픽셀)와 장식이 놓이는 비율(칸 n 개에 하나)
+constexpr int kGroundTile = 16;
 constexpr uint32_t kDecorChance = 13;
-// 예고 불똥 수와 몸에서 떨어진 거리
+// 예고 불똥 수, 몸에서 떨어진 거리, 도는 각속도(초당 라디안)
 constexpr int kTelegraphSparks = 8;
 constexpr float kTelegraphGap = 5.0f;
+constexpr float kTelegraphSpin = 3.0f;
+// 오라 티끌·룬이 도는 각속도(초당 라디안)
+constexpr float kAuraMoteSpin = 0.6f;
+constexpr float kAuraRuneSpin = 1.2f;
+// 개체 적의 가로 속도(초당 픽셀)가 이보다 작으면 스스로 움직이지 않는 것으로 보고 플레이어 쪽을 본다
+constexpr float kFacingMinSpeed = 0.6f;
 // 베기 호가 사라져 가는 그림으로 바뀌는 남은 틱
 constexpr int kSlashFadeTicks = 4;
 // 원거리 적이 쏜 뒤 던지는 자세로 그리는 틱
@@ -56,24 +64,25 @@ constexpr Color kError = ToColor(atlas::palette::kBlood);
 constexpr Color kHpBack = ToColor(atlas::palette::kInk);
 constexpr Color kHpFill = ToColor(atlas::palette::kGemGreen);
 
-// 월드 좌표를 화면 좌표로 옮기는 정수 시점(raylib 의 Camera 와 이름이 겹치지 않게 한다)
+// 캔버스 왼쪽 위에 오는 월드 정수 픽셀(raylib 의 Camera 와 이름이 겹치지 않게 한다). 그릴 자리는 framework::ToScreen 이다
 struct FieldView {
     int x = 0;
     int y = 0;
 };
 
+// 플레이어를 필드(HUD 아래) 가운데에 둔다
 FieldView MakeView(const Player& player) {
     const float centerY = kHudHeight + (kVirtualHeight - kHudHeight) / 2.0f;
-    return {static_cast<int>(std::lround(player.x - kVirtualWidth / 2.0f)), static_cast<int>(std::lround(player.y - centerY))};
+    return {framework::SnapToPixel(player.x - kVirtualWidth / 2.0f), framework::SnapToPixel(player.y - centerY)};
 }
 
+// 컬링용. 월드 좌표에서 카메라를 뺀 실수 화면 좌표로 본다
 bool OnScreen(float sx, float sy, float margin) {
     return sx > -margin && sx < kVirtualWidth + margin && sy > kHudHeight - margin && sy < kVirtualHeight + margin;
 }
 
+// 그림 가운데에서 잰 상대 오프셋·길이의 반올림(0 을 두고 대칭). 월드 좌표는 framework::ToScreen 으로 바꾼다
 int Round(float v) { return static_cast<int>(std::lround(v)); }
-
-int FloorDiv(int a, int b) { return a >= 0 ? a / b : -((-a + b - 1) / b); }
 
 // 월드 칸 좌표의 그리기용 해시. 바닥 변형·장식을 카메라와 상관없이 칸마다 고정한다
 uint32_t CellHash(int x, int y) {
@@ -147,17 +156,16 @@ const EnemyArt& ArtForKind(int kind) {
 
 void DrawGround(const SpriteSheet& art, const FieldView& cam) {
     ClearBackground(ToColor(atlas::palette::kNight));
-    constexpr int kTile = 16;
-    const int tx0 = FloorDiv(cam.x, kTile);
-    const int ty0 = FloorDiv(cam.y + kHudHeight, kTile);
-    const int tx1 = FloorDiv(cam.x + kVirtualWidth, kTile);
-    const int ty1 = FloorDiv(cam.y + kVirtualHeight, kTile);
+    const int tx0 = framework::WorldToTile(static_cast<float>(cam.x), kGroundTile);
+    const int ty0 = framework::WorldToTile(static_cast<float>(cam.y + kHudHeight), kGroundTile);
+    const int tx1 = framework::WorldToTile(static_cast<float>(cam.x + kVirtualWidth), kGroundTile);
+    const int ty1 = framework::WorldToTile(static_cast<float>(cam.y + kVirtualHeight), kGroundTile);
     for (int ty = ty0; ty <= ty1; ++ty) {
         for (int tx = tx0; tx <= tx1; ++tx) {
             const uint32_t h = CellHash(tx, ty);
-            const int sx = tx * kTile - cam.x;
-            const int sy = ty * kTile - cam.y;
-            art.Draw(Frame(atlas::kGroundTile, h), sx + kTile / 2, sy + kTile / 2);
+            const int sx = framework::ToScreen(framework::TileOrigin(tx, kGroundTile), cam.x);
+            const int sy = framework::ToScreen(framework::TileOrigin(ty, kGroundTile), cam.y);
+            art.Draw(Frame(atlas::kGroundTile, h), sx + kGroundTile / 2, sy + kGroundTile / 2);
             if ((h >> 8) % kDecorChance == 0) {
                 const int ox = static_cast<int>((h >> 16) & 7u);
                 const int oy = static_cast<int>((h >> 19) & 7u);
@@ -178,7 +186,7 @@ void DrawGems(const World& world, const SpriteSheet& art, const FieldView& cam) 
             continue;
         }
         const atlas::Sprite* frames = g.value <= 1 ? atlas::kGemSmall : (g.value <= 4 ? atlas::kGemMid : atlas::kGemLarge);
-        art.Draw(frames[(glint + index) % 2], Round(sx), Round(sy));
+        art.Draw(frames[(glint + index) % 2], framework::ToScreen(g.x, cam.x), framework::ToScreen(g.y, cam.y));
     }
 }
 
@@ -192,7 +200,8 @@ void DrawEffects(const World& world, const SpriteSheet& art, const FieldView& ca
             continue;
         }
         const int elapsed = std::clamp(full - e.ticks, 0, full - 1);
-        art.Draw(atlas::kDeathPoof[elapsed * kFrames / full], Round(sx), Round(sy));
+        art.Draw(atlas::kDeathPoof[elapsed * kFrames / full], framework::ToScreen(e.x, cam.x),
+                 framework::ToScreen(e.y, cam.y));
     }
 }
 
@@ -204,7 +213,7 @@ void DrawChests(const World& world, const SpriteSheet& art, const FieldView& cam
         if (!OnScreen(sx, sy, 10.0f)) {
             continue;
         }
-        art.Draw(Frame(atlas::kChest, glint), Round(sx), Round(sy));
+        art.Draw(Frame(atlas::kChest, glint), framework::ToScreen(c.x, cam.x), framework::ToScreen(c.y, cam.y));
     }
 }
 
@@ -223,8 +232,8 @@ void DrawEnemies(const World& world, const SpriteSheet& art, const FieldView& ca
     const int64_t tick = world.TickCount();
     for (const Enemy* ep : order) {
         const Enemy& e = *ep;
-        const int ix = Round(e.x - cam.x);
-        const int iy = Round(e.y - cam.y);
+        const int ix = framework::ToScreen(e.x, cam.x);
+        const int iy = framework::ToScreen(e.y, cam.y);
         const EnemyArt& kindArt = ArtForKind(e.kind);
         const EnemyKindInfo& info = kEnemyKinds[static_cast<size_t>(e.kind)];
         const bool warning = e.scripted.warnTicks > 0;
@@ -245,14 +254,15 @@ void DrawEnemies(const World& world, const SpriteSheet& art, const FieldView& ca
             sprite = &kindArt.rage[(tick / kWalkFrameTicks + e.id) % 2];
         }
         // 개체 적이 스스로 움직이면 그 쪽을, 아니면 플레이어 쪽을 본다
-        const bool movesItself = e.brain == Brain::Scripted && std::abs(e.scripted.moveX) > 0.01f;
+        const bool movesItself = e.brain == Brain::Scripted && std::abs(e.scripted.moveX) > kFacingMinSpeed;
         const bool faceLeft = movesItself ? e.scripted.moveX < 0.0f : p.x < e.x;
         art.Draw(*sprite, ix, iy, faceLeft, false, e.flashTicks > 0);
         // 예고: 몸 둘레를 도는 경고 불똥. 맞아 번쩍여도 보이도록 끄지 않는다
         if (warning) {
             const float r = e.radius + kTelegraphGap;
             for (int i = 0; i < kTelegraphSparks; ++i) {
-                const float a = kTau * static_cast<float>(i) / kTelegraphSparks + static_cast<float>(tick) * 0.05f;
+                const float a = kTau * static_cast<float>(i) / kTelegraphSparks +
+                                static_cast<float>(tick) * framework::PerTick(kTelegraphSpin);
                 art.Draw(Frame(atlas::kTelegraph, tick / 4 + i), ix + Round(std::cos(a) * r), iy + Round(std::sin(a) * r));
             }
         }
@@ -286,8 +296,8 @@ void DrawHitbox(const Hitbox& h, const World& world, const SpriteSheet& art, con
     if (!OnScreen(sx, sy, h.radius + 8.0f)) {
         return;
     }
-    const int ix = Round(sx);
-    const int iy = Round(sy);
+    const int ix = framework::ToScreen(h.x, cam.x);
+    const int iy = framework::ToScreen(h.y, cam.y);
     const int64_t tick = world.TickCount();
     const float seed = static_cast<float>(h.id) * kGoldenAngle;
     switch (h.look) {
@@ -309,11 +319,11 @@ void DrawHitbox(const Hitbox& h, const World& world, const SpriteSheet& art, con
             art.Draw(Frame(atlas::kBoneShot, tick / kSpinFrameTicks + h.id), ix, iy);
             break;
         case HitboxLook::Aura: {
-            ForEachInDisc(h.radius * 0.9f, kMotesPerArea, seed + static_cast<float>(tick) * 0.01f,
+            ForEachInDisc(h.radius * 0.9f, kMotesPerArea, seed + static_cast<float>(tick) * framework::PerTick(kAuraMoteSpin),
                           [&](int i, float dx, float dy) {
                               art.Draw(Frame(atlas::kAuraMote, tick / 10 + i), ix + Round(dx), iy + Round(dy));
                           });
-            ForEachOnRing(h.radius - 3.0f, kRuneSpacing, static_cast<float>(tick) * 0.02f,
+            ForEachOnRing(h.radius - 3.0f, kRuneSpacing, static_cast<float>(tick) * framework::PerTick(kAuraRuneSpin),
                           [&](int i, float dx, float dy, float) {
                               art.Draw(Frame(atlas::kAuraRune, tick / 6 + i), ix + Round(dx), iy + Round(dy));
                           });
@@ -369,8 +379,8 @@ void DrawHitbox(const Hitbox& h, const World& world, const SpriteSheet& art, con
 
 void DrawPlayer(const World& world, const SpriteSheet& art, const FieldView& cam) {
     const Player& p = world.PlayerState();
-    const int sx = Round(p.x - cam.x);
-    const int sy = Round(p.y - cam.y);
+    const int sx = framework::ToScreen(p.x, cam.x);
+    const int sy = framework::ToScreen(p.y, cam.y);
     const int64_t tick = world.TickCount();
     const bool blinkOff = p.invulnTicks > 0 && (tick / 3) % 2 == 0;
     if (!blinkOff) {
@@ -385,7 +395,7 @@ void DrawPlayer(const World& world, const SpriteSheet& art, const FieldView& cam
 }
 
 std::string FormatTime(int64_t ticks) {
-    const int64_t seconds = ticks / kTickRate;
+    const int64_t seconds = ticks / framework::kTickRate;
     char buf[16];
     std::snprintf(buf, sizeof(buf), "%02d:%02d", static_cast<int>(seconds / 60), static_cast<int>(seconds % 60));
     return buf;

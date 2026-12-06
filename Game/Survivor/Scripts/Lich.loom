@@ -6,7 +6,7 @@ script Lich
     const int VOLLEY_GAP = 3.0s;
     const int WARN = 0.8s;
     const int RING_SHOTS = 16;
-    const float SHOT_SPEED = 1.1;  // 틱당 픽셀
+    const float SHOT_SPEED = 66.0;  // 초당 픽셀
     const float SHOT_RADIUS = 3.0;
     const int SHOT_DAMAGE = 8;
     const int SHOT_TICKS = 5.0s;

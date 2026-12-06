@@ -19,3 +19,9 @@ float Area(float size)
 {
     return size * (100 + StatBonus(Stat.Area)) / 100.0;
 }
+
+// 틱 수를 초로 바꾼다. 거리 / Seconds(틱) 은 그 틱 동안 그 거리를 가는 속도(초당 픽셀)다
+float Seconds(int ticks)
+{
+    return ticks * 1.0 / 1s;
+}

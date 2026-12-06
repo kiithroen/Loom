@@ -10,6 +10,7 @@
 #include <vector>
 
 #include "Framework/ObjectTable.h"
+#include "Framework/WorldSpace.h"
 #include "Loom/ScriptRuntime.h"
 #include "Loom/StdLib.h"
 #include "Tuning.h"
@@ -20,7 +21,7 @@ class StandardRandom;
 
 namespace survivor {
 
-inline constexpr int kTickRate = 60;
+// 위치·속도·시간 단위는 Docs/coordinates.md 규약이다(월드 픽셀, 가운데 기준, px/s, 틱). 틱 레이트는 framework::kTickRate 다
 inline constexpr int kVirtualWidth = 320;
 inline constexpr int kVirtualHeight = 180;
 inline constexpr int kHudHeight = 12;
@@ -42,7 +43,7 @@ struct SquadSlot {
 // 개체 층 적의 스크립트와 그 스크립트가 정한 이동
 struct ScriptedMove {
     int script = -1;     // 스크립트 이름(World::scriptNames_ 인덱스). 핫 리로드 때 이 이름으로 다시 띄운다
-    float moveX = 0.0f;  // SetMove 로 정한 속도(틱당 픽셀). 다시 정할 때까지 그대로 간다
+    float moveX = 0.0f;  // SetMove 로 정한 속도(초당 픽셀). 다시 정할 때까지 그대로 간다
     float moveY = 0.0f;
     int warnTicks = 0;   // Telegraph 로 건 예고의 남은 틱(그리기용)
 };
@@ -56,8 +57,8 @@ struct Enemy {
     float x = 0.0f;  // 가운데(픽셀)
     float y = 0.0f;
     float radius = 0.0f;
-    float speed = 0.0f;  // 플레이어를 쫓는 속도(틱당 픽셀)
-    float knockX = 0.0f;  // 넉백 속도. 틱마다 knockbackDecay 배로 줄어든다
+    float speed = 0.0f;  // 플레이어를 쫓는 속도(초당 픽셀)
+    float knockX = 0.0f;  // 넉백 속도(초당 픽셀). 틱마다 knockbackDecay 배로 줄어든다
     float knockY = 0.0f;
     int hp = 0;
     int damage = 0;
@@ -80,7 +81,7 @@ struct Squad {
     float centerY = 0.0f;
     bool follow = true;   // 켜면 가운데가 매 틱 플레이어 위치다
     float radius = 0.0f;  // 대형 반지름(픽셀)
-    float speed = 0.0f;   // 구성원이 자리로 가는 속도(틱당 픽셀)
+    float speed = 0.0f;   // 구성원이 자리로 가는 속도(초당 픽셀)
     int members = 0;      // 살아 있는 구성원 수. 띄울 때 늘리고 틱 끝에 다시 센다
 };
 
@@ -99,18 +100,18 @@ struct Hitbox {
     HitboxLook look = HitboxLook::Bolt;
     float x = 0.0f;  // 가운데(월드 픽셀). 따라가기·궤도면 매 틱 플레이어 기준으로 다시 정한다
     float y = 0.0f;
-    float vx = 0.0f;  // 틱당 픽셀. 따라가기면 오프셋을 옮긴다
+    float vx = 0.0f;  // 초당 픽셀. 따라가기면 오프셋을 옮긴다
     float vy = 0.0f;
     float radius = 0.0f;
     int damage = 0;   // 0 이하면 적을 판정하지 않는다(날아가는 병처럼 보이기만 하는 것)
     int ticks = -1;   // 남은 틱. -1 이면 지울 때까지 산다
     int pierce = -1;  // 남은 맞힐 수. -1 이면 끝이 없다
     int rehit = 0;    // 같은 적을 다시 때리기까지의 틱. 0 이면 적마다 한 번
-    float knockback = 0.0f;  // 맞은 적을 히트박스 가운데 반대쪽으로 미는 속도
+    float knockback = 0.0f;  // 맞은 적을 히트박스 가운데 반대쪽으로 미는 속도(초당 픽셀)
     bool follow = false;     // 켜면 offset 이 플레이어 기준 위치다
     float offsetX = 0.0f;
     float offsetY = 0.0f;
-    bool orbit = false;      // 켜면 플레이어 둘레를 orbitRadius 반지름으로 틱마다 orbitSpeed 라디안씩 돈다
+    bool orbit = false;      // 켜면 플레이어 둘레를 orbitRadius 반지름으로 orbitSpeed(초당 라디안)로 돈다
     float orbitRadius = 0.0f;
     float orbitAngle = 0.0f;
     float orbitSpeed = 0.0f;
@@ -137,7 +138,7 @@ struct Gem {
     float y = 0.0f;
     int value = 0;
     bool attracted = false;  // 한 번 자석 범위에 들면 줍힐 때까지 끌려온다
-    float speed = 0.0f;
+    float speed = 0.0f;      // 끌려오는 속도(초당 픽셀)
 };
 
 // 그리기 전용 효과(쓰러진 자리)
@@ -233,7 +234,7 @@ public:
     void DamagePlayer(int amount);
     // 런을 클리어로 끝낸다. 결과 화면으로 넘어가고 월드는 멈춘다
     void ClearRun();
-    // (x, y) 에서 틱마다 (vx, vy) 로 가는 적 탄. 띄운 히트박스 번호를 돌려준다. owner 가 없어지면 함께 지운다(-1 이면 주인 없음)
+    // (x, y) 에서 속도 (vx, vy)(초당 픽셀)로 가는 적 탄. 띄운 히트박스 번호를 돌려준다. owner 가 없어지면 함께 지운다(-1 이면 주인 없음)
     int SpawnShot(float x, float y, float vx, float vy, float radius, int damage, int ticks, int owner = -1,
                   loom::ObjectHandle ownerHandle = {}, HitboxLook look = HitboxLook::Shot);
 
@@ -256,7 +257,7 @@ public:
     int XpToNext() const;
     int StatTotal(Stat stat) const;
     int MaxHp() const;
-    float MoveSpeed() const;
+    float MoveSpeed() const;  // 초당 픽셀
     float MagnetRange() const;
     int Kills() const { return kills_; }
     int64_t RunTicks() const { return runTicks_; }

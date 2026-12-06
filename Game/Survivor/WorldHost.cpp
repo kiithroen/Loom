@@ -38,7 +38,7 @@ void World::RegisterHost() {
         {"MaxHp", Stat::MaxHp},
     });
 
-    // 런 상태 조회. 위치는 월드 픽셀, PlayerAim 은 마지막으로 움직인 쪽의 단위 벡터다
+    // 런 상태 조회. 위치는 월드 픽셀, PlayerAim 은 마지막으로 움직인 쪽의 단위 벡터다. 속도 인자·속성은 모두 초당이다(px/s, rad/s)
     host.Property("PlayerPos", [this]() { return loom::Vec2{player_.x, player_.y}; });
     host.Property("PlayerAim", [this]() { return loom::Vec2{player_.aimX, player_.aimY}; });
     host.Property("RunTicks", [this]() -> int64_t { return runTicks_; });
@@ -154,6 +154,7 @@ void World::RegisterHost() {
         hitboxes_.push_back(std::move(h));
         return hitboxes_.back().id;
     });
+    // 속도(초당 픽셀)
     host.Bind("SetHitboxVelocity", [this](int64_t id, loom::Vec2 v) {
         if (Hitbox* h = FindHitbox(id)) {
             h->vx = v.x;
@@ -171,6 +172,7 @@ void World::RegisterHost() {
             h->rehit = static_cast<int>(std::max<int64_t>(ticks, 0));
         }
     });
+    // 맞은 적을 미는 넉백 속도(초당 픽셀)
     host.Bind("SetHitboxKnockback", [this](int64_t id, double speed) {
         if (Hitbox* h = FindHitbox(id)) {
             h->knockback = static_cast<float>(speed);
@@ -186,7 +188,7 @@ void World::RegisterHost() {
             h->follow = on;
         }
     });
-    // 플레이어 둘레를 radius 반지름으로 angle(라디안)에서 시작해 틱마다 speed 라디안씩 돈다
+    // 플레이어 둘레를 radius 반지름으로 angle(라디안)에서 시작해 speed(초당 라디안)로 돈다
     host.Bind("SetHitboxOrbit", [this](int64_t id, double radius, double angle, double speed) {
         if (Hitbox* h = FindHitbox(id)) {
             h->orbit = true;
@@ -238,6 +240,7 @@ void World::RegisterHost() {
     framework::BindSelf(host, "SetSquadFollow", squads_, [](Squad& squad, bool on) { squad.follow = on; });
     framework::BindSelf(host, "SetSquadRadius", squads_,
                         [](Squad& squad, double radius) { squad.radius = static_cast<float>(std::max(radius, 0.0)); });
+    // 구성원이 자리로 가는 속도(초당 픽셀)
     framework::BindSelf(host, "SetSquadSpeed", squads_,
                         [](Squad& squad, double speed) { squad.speed = static_cast<float>(std::max(speed, 0.0)); });
     // 부른 무리의 살아 있는 구성원 수. 무리가 아니면 0
@@ -254,7 +257,7 @@ void World::RegisterHost() {
     framework::BindObjectProperty(runtime_, "Pos", enemies_, [](const Enemy& e) { return loom::Vec2{e.x, e.y}; });
     framework::BindObjectProperty(runtime_, "Speed", enemies_, [](const Enemy& e) -> double { return e.speed; });
     framework::BindObjectProperty(runtime_, "Hp", enemies_, [](const Enemy& e) -> int64_t { return e.hp; });
-    // 부른 개체 적이 다음에 다시 정할 때까지 틱마다 갈 속도(틱당 픽셀). 넉백·밀어내기는 C++ 이 더한다
+    // 부른 개체 적이 다음에 다시 정할 때까지 갈 속도(초당 픽셀). 넉백·밀어내기는 C++ 이 더한다
     framework::BindSelf(host, "SetMove", enemies_, [](Enemy& e, loom::Vec2 velocity) {
         e.scripted.moveX = velocity.x;
         e.scripted.moveY = velocity.y;
@@ -311,7 +314,7 @@ void World::RegisterHost() {
     // 부른 개체 적에 ticks 동안 예고 표시를 건다(그리기만 한다)
     framework::BindSelf(host, "Telegraph", enemies_,
                         [](Enemy& e, int64_t ticks) { e.scripted.warnTicks = static_cast<int>(std::max<int64_t>(ticks, 0)); });
-    // 부른 인스턴스 소유 적 탄. 플레이어만 맞히고 맞히면 사라진다. ticks 가 0 이하면 무한
+    // 부른 인스턴스 소유 적 탄(속도는 초당 픽셀). 플레이어만 맞히고 맞히면 사라진다. ticks 가 0 이하면 무한
     host.Bind("SpawnShot", [this](loom::HostSelf self, loom::Vec2 pos, loom::Vec2 velocity, double radius, int64_t damage,
                                   int64_t ticks) -> int64_t {
         return SpawnShot(pos.x, pos.y, velocity.x, velocity.y, static_cast<float>(radius), static_cast<int>(damage),

@@ -4,7 +4,7 @@ record OrbitLevel
 {
     int damage;
     int blades;
-    float spin;    // 틱당 라디안
+    float spin;    // 초당 라디안
     int duration;  // 도는 틱
     int rest;      // 쉬는 틱
 }
@@ -12,16 +12,16 @@ record OrbitLevel
 script Orbit
 {
     const OrbitLevel[] LEVELS = {
-        { damage = 4, blades = 2, spin = 0.06, duration = 3s, rest = 3s },
-        { damage = 4, blades = 3, spin = 0.06, duration = 3s, rest = 3s },
-        { damage = 5, blades = 3, spin = 0.07, duration = 4s, rest = 2.5s },
-        { damage = 5, blades = 4, spin = 0.07, duration = 4s, rest = 2.5s },
-        { damage = 7, blades = 5, spin = 0.08, duration = 5s, rest = 2s }
+        { damage = 4, blades = 2, spin = 3.6, duration = 3s, rest = 3s },
+        { damage = 4, blades = 3, spin = 3.6, duration = 3s, rest = 3s },
+        { damage = 5, blades = 3, spin = 4.2, duration = 4s, rest = 2.5s },
+        { damage = 5, blades = 4, spin = 4.2, duration = 4s, rest = 2.5s },
+        { damage = 7, blades = 5, spin = 4.8, duration = 5s, rest = 2s }
     };
     const float RADIUS = 30.0;
     const float SIZE = 5.0;
     const int REHIT = 0.5s;
-    const float KNOCKBACK = 1.5;
+    const float KNOCKBACK = 90.0;  // 초당 픽셀
 
     initial state Spin
     {

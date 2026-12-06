@@ -19,7 +19,7 @@ script Slash
     };
     const float REACH = 16.0;  // 플레이어 가운데에서 베는 원 가운데까지
     const int SWING = 0.15s;   // 베는 원이 남는 틱
-    const float KNOCKBACK = 2.0;
+    const float KNOCKBACK = 120.0;  // 초당 픽셀
 
     // side 가 1 이면 바라보는 쪽, -1 이면 반대쪽을 벤다. 베는 동안 플레이어를 따라간다
     void Cut(int damage, float size, float side)

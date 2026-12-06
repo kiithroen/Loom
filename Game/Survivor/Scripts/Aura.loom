@@ -16,7 +16,7 @@ script Aura
         { damage = 3, radius = 32.0, rehit = 0.6s },
         { damage = 4, radius = 36.0, rehit = 0.5s }
     };
-    const float KNOCKBACK = 0.6;
+    const float KNOCKBACK = 36.0;  // 초당 픽셀
 
     // 진화 스킬이 덮어쓰는 반지름 배수
     float _radiusScale = 1.0;

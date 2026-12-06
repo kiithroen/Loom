@@ -18,11 +18,11 @@ script Bolt
         { damage = 6, count = 3, pierce = 3, cooldown = 0.7s }
     };
     const float RANGE = 150.0;
-    const float SPEED = 3.5;
+    const float SPEED = 210.0;  // 초당 픽셀
     const float SIZE = 2.5;
     const int LIFE = 1.5s;
     const int GAP = 0.1s;  // 연사 간격
-    const float KNOCKBACK = 1.0;
+    const float KNOCKBACK = 60.0;  // 초당 픽셀
 
     // 진화 스킬이 덮어쓰는 값
     int _extraPierce = 0;

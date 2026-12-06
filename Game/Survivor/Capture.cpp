@@ -15,6 +15,7 @@
 #include "Framework/AssetDir.h"
 #include "Framework/FrameSheet.h"
 #include "Framework/Profiler.h"
+#include "Framework/WorldSpace.h"
 #include "Art.h"
 #include "Bench.h"
 #include "Renderer.h"
@@ -33,6 +34,7 @@ constexpr int kChoiceCaptureOffset = 5;
 // 선택 화면을 이 틱 동안 열어 둔다. 중간에 아래를 한 번 누르고 끝에서 확정한다
 constexpr int kChoiceHoldTicks = 20;
 constexpr int kChoiceDownTick = 10;
+// 플레이어가 원을 한 바퀴 도는 시간(초)
 constexpr float kLoopSeconds = 12.0f;
 // skills 장면에서 찍는 틱. 화염병이 날아가는 장면이 걸리도록 몇 틱 간격으로 묶어 찍는다
 constexpr int kSkillsCaptureTicks[] = {600, 610, 620, 1500, 1510, 1520, 2400, 2410, 2420};
@@ -49,6 +51,8 @@ constexpr int kStressSettleTicks = 120;
 constexpr int kStressCaptureEvery = 40;
 constexpr float kGoldenAngle = 2.39996323f;
 
+// 원을 그리며 걷는 이동 입력이 한 틱에 도는 각도. 한 바퀴가 kLoopSeconds 를 틱으로 바꾼 만큼 걸린다
+float LoopStepAngle() { return 6.2831853f / static_cast<float>(framework::SecondsToTicks(kLoopSeconds)); }
 
 // 공격 스킬 넷을 올리고 Bolt·Aura 를 진화시킨다. 진화 조건과 칸 수는 레벨업 스크립트 몫이라 여기서는 따지지 않는다
 void GrantShowcaseSkills(survivor::World& world) {
@@ -97,7 +101,7 @@ void RunStressScene(survivor::World& world, const survivor::SpriteSheet& art, co
         spawned = survivor::SpawnStressRing(world, kStressCount);
     }
     framework::Profiler& prof = framework::Profiler::Instance();
-    const float omega = 6.2831853f / (kLoopSeconds * survivor::kTickRate);
+    const float omega = LoopStepAngle();
     const int total = kStressSettleTicks + framework::Profiler::kHistory;
     for (int tick = 1; tick <= total; ++tick) {
         if (tick == kStressSettleTicks + 1) {
@@ -130,7 +134,7 @@ void RunStressScene(survivor::World& world, const survivor::SpriteSheet& art, co
         prof.SetCounter("enemies", world.EnemyCount());
         prof.SetCounter("hitboxes", static_cast<int64_t>(world.Hitboxes().size()));
         prof.SetCounter("gems", static_cast<int64_t>(world.Gems().size()));
-        prof.EndFrame(1.0f / static_cast<float>(survivor::kTickRate));
+        prof.EndFrame(framework::kTickSeconds);
         if (tick > kStressSettleTicks && (tick - kStressSettleTicks) % kStressCaptureEvery == 0) {
             char label[64];
             std::snprintf(label, sizeof(label), "t%d e%d", tick, world.EnemyCount());
@@ -193,7 +197,7 @@ int main(int argc, char** argv) {
             } else if (bossScene) {
                 captureTicks.assign(std::begin(kBossCaptureTicks), std::end(kBossCaptureTicks));
             }
-            const float omega = 6.2831853f / (kLoopSeconds * survivor::kTickRate);
+            const float omega = LoopStepAngle();
             int choiceTicks = 0;
             bool choiceCaptured = skillsScene || bossScene;
             std::vector<int> warnedKinds;

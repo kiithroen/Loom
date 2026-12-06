@@ -29,7 +29,7 @@ script Firebomb
         vec2 from = PlayerPos;
         vec2 target = RandomEnemyPos(RANGE);
         int bottle = SpawnHitbox(HitboxLook.Bottle, from, BOTTLE_SIZE, 0, FLIGHT);
-        SetHitboxVelocity(bottle, (target - from) / FLIGHT);
+        SetHitboxVelocity(bottle, (target - from) / Seconds(FLIGHT));
         vec2 landed = WaitHitboxEnd(bottle);
         int fire = SpawnHitbox(HitboxLook.Flame, landed, Area(lv.radius), Damage(lv.damage), lv.burn);
         SetHitboxRehit(fire, REHIT);

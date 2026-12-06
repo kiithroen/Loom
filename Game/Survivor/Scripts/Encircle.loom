@@ -5,7 +5,7 @@ script Encircle
 {
     const float CLOSE_RADIUS = 70.0;  // 둘러싸는 대형 반지름
     const int CLOSE_TIME = 4s;        // 좁히고 둘러싼 채 있는 시간
-    const float CHARGE_SPEED = 1.5;   // 덮칠 때 속도(틱당 픽셀)
+    const float CHARGE_SPEED = 90.0;  // 덮칠 때 속도(초당 픽셀)
 
     initial state Close
     {

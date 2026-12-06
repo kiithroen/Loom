@@ -1,4 +1,5 @@
 // 서바이버 샘플 헤드리스 테스트. 기대값은 Game/Survivor/Tuning.h 의 튜닝 값으로 계산하고, 시간은 틱 수로 잰다.
+// 속도는 초당(Docs/coordinates.md)이라 한 틱 이동 거리는 framework::PerTick 으로 바꿔 계산한다.
 // 호스트 원시 기능은 테스트가 쓴 짧은 스크립트로, 스킬은 Game/Survivor/Scripts 의 실제 스크립트로 확인한다
 
 #include <algorithm>
@@ -9,6 +10,7 @@
 #include <string_view>
 #include <vector>
 
+#include "Framework/WorldSpace.h"
 #include "Game/Survivor/Bench.h"
 #include "Game/Survivor/Tuning.h"
 #include "Game/Survivor/World.h"
@@ -24,6 +26,7 @@ using survivor::kEnemyKinds;
 using survivor::kTuning;
 using survivor::Stat;
 using survivor::World;
+using framework::PerTick;
 
 constexpr int kBat = 0;
 constexpr int kBrute = 2;
@@ -106,12 +109,12 @@ bool RunPlayerMoveTest(std::string& reason) {
     for (int i = 0; i < kTicks; ++i) {
         world.Step(right);
     }
-    const float expected = kTuning.playerSpeed * kTicks;
+    const float expected = PerTick(kTuning.playerSpeed) * kTicks;
     if (std::abs(world.PlayerState().x - expected) > kTolerance || world.PlayerState().y != 0.0f) {
         reason = "오른쪽 이동 거리가 다르다: " + std::to_string(world.PlayerState().x);
         return false;
     }
-    // 대각 키 입력도 한 틱에 playerSpeed 만큼만 간다
+    // 대각 키 입력도 한 축과 같은 속도로 간다
     Input diagonal;
     diagonal.moveX = -1.0f;
     diagonal.moveY = 1.0f;
@@ -119,7 +122,7 @@ bool RunPlayerMoveTest(std::string& reason) {
     const float y0 = world.PlayerState().y;
     world.Step(diagonal);
     const float moved = std::hypot(world.PlayerState().x - x0, world.PlayerState().y - y0);
-    if (std::abs(moved - kTuning.playerSpeed) > kTolerance) {
+    if (std::abs(moved - PerTick(kTuning.playerSpeed)) > kTolerance) {
         reason = "대각 이동 속도가 다르다: " + std::to_string(moved);
         return false;
     }
@@ -141,7 +144,7 @@ bool RunEnemyChaseTest(std::string& reason) {
     world.SpawnEnemy(kBat, kStart, 0.0f);
     StepIdle(world, kTicks);
     const Enemy& bat = *world.Enemies().begin();
-    const float expected = kStart - kEnemyKinds[kBat].speed * kTicks;
+    const float expected = kStart - PerTick(kEnemyKinds[kBat].speed) * kTicks;
     if (std::abs(bat.x - expected) > kTolerance || std::abs(bat.y) > kTolerance) {
         reason = "추적 거리가 다르다: " + std::to_string(bat.x) + " (기대 " + std::to_string(expected) + ")";
         return false;
@@ -233,7 +236,7 @@ bool RunSeparationMixedTest(std::string& reason) {
         const float tx = px - e.x;
         const float ty = py - e.y;
         const float dist = std::hypot(tx, ty);
-        const float move = std::min(e.speed, dist);
+        const float move = std::min(PerTick(e.speed), dist);
         ex += tx / dist * move;
         ey += ty / dist * move;
         for (size_t j = 0; j < before.size(); ++j) {
@@ -361,7 +364,7 @@ script Shooter
         enter
         {
             int h = SpawnHitbox(HitboxLook.Bolt, vec2(20.0, 0.0), 2.0, 1, 0);
-            SetHitboxVelocity(h, vec2(2.0, 0.0));
+            SetHitboxVelocity(h, vec2(120.0, 0.0));
             SetHitboxPierce(h, 2);
         }
     }
@@ -758,7 +761,7 @@ bool RunGameScriptsTest(std::string& reason) {
     size_t maxSkills = 0;
     int maxEnemies = 0;
     int kills = 0;
-    for (int tick = 0; tick < 125 * survivor::kTickRate; ++tick) {
+    for (int tick = 0; tick < 125 * framework::kTickRate; ++tick) {
         world.Step(CircleBot(world, tick));
         maxLevel = std::max(maxLevel, world.PlayerState().level);
         maxSkills = std::max(maxSkills, world.Skills().size());
@@ -784,7 +787,7 @@ bool RunReloadKeepsProgressTest(std::string& reason) {
     if (!LoadGame(world, reason)) {
         return false;
     }
-    for (int tick = 0; tick < 40 * survivor::kTickRate; ++tick) {
+    for (int tick = 0; tick < 40 * framework::kTickRate; ++tick) {
         world.Step(CircleBot(world, tick));
     }
     const std::vector<survivor::Skill> before = world.Skills();
@@ -811,7 +814,7 @@ bool RunReloadKeepsProgressTest(std::string& reason) {
         reason = "핫 리로드가 적을 지웠다";
         return false;
     }
-    for (int tick = 0; tick < 5 * survivor::kTickRate; ++tick) {
+    for (int tick = 0; tick < 5 * framework::kTickRate; ++tick) {
         world.Step(CircleBot(world, tick));
     }
     return NoRuntimeErrors(world.RuntimeErrors(), reason);
@@ -823,7 +826,7 @@ bool RunDeterminismTest(std::string& reason) {
     if (!LoadGame(a, reason) || !LoadGame(b, reason)) {
         return false;
     }
-    for (int tick = 0; tick < 30 * survivor::kTickRate; ++tick) {
+    for (int tick = 0; tick < 30 * framework::kTickRate; ++tick) {
         a.Step(CircleBot(a, tick));
         b.Step(CircleBot(b, tick));
     }
@@ -852,8 +855,10 @@ const fs::path& BenchDir() {
 
 float DistanceTo(const Enemy& e, float x, float y) { return std::sqrt((e.x - x) * (e.x - x) + (e.y - y) * (e.y - y)); }
 
-// 거리 dist 를 속도 speed 로 가는 틱에 여유를 더한다
-int TicksToCover(float dist, float speed) { return static_cast<int>(std::ceil(dist / speed)) + survivor::kTickRate; }
+// 거리 dist 를 속도 speed(초당 픽셀)로 가는 틱에 여유(1초)를 더한다
+int TicksToCover(float dist, float speed) {
+    return static_cast<int>(std::ceil(dist / PerTick(speed))) + framework::kTickRate;
+}
 
 bool RunSquadCenterTest(std::string& reason) {
     // 무리 스크립트가 가운데를 한 자리에 두고 반지름을 0 으로 하면 구성원이 플레이어가 아니라 그 자리로 모인다
@@ -926,7 +931,7 @@ bool RunScriptedEnemyTest(std::string& reason) {
     // 개체 적의 스크립트가 self 속성을 읽고 SetMove 로 정한 속도대로 간다
     constexpr float kStartX = 200.0f;
     constexpr float kStartY = 50.0f;
-    constexpr float kPosScale = 100.0f;
+    constexpr float kPosScale = 2.0f;
     World world;
     const std::string source = "script Stats { initial state S { enter { SetMove(vec2(self.Speed, self.Hp)); } } }\n"
                                "script Where { initial state S { enter { SetMove(self.Pos / " +
@@ -962,7 +967,7 @@ bool RunScriptedEnemyTest(std::string& reason) {
     constexpr int kTicks = 10;
     StepIdle(world, kTicks);
     w = FindEnemy(world, whereId);
-    const float expectX = kStartX + kStartX / kPosScale * static_cast<float>(kTicks + 1);
+    const float expectX = kStartX + PerTick(kStartX / kPosScale) * static_cast<float>(kTicks + 1);
     if (!w || std::abs(w->x - expectX) > kTolerance) {
         reason = "개체 적이 정한 속도로 가지 않았다";
         return false;
@@ -1041,7 +1046,7 @@ bool RunTierReloadTest(std::string& reason) {
         reason = "핫 리로드가 적 수를 바꿨다";
         return false;
     }
-    StepIdle(world, survivor::kTickRate);
+    StepIdle(world, framework::kTickRate);
     size_t i = 0;
     for (const Enemy& e : world.Enemies()) {
         if (DistanceTo(e, 0.0f, 0.0f) >= before[i++] - kTolerance) {
@@ -1079,7 +1084,7 @@ bool RunBenchTiersTest(std::string& reason) {
     for (const survivor::EnemyKindInfo& kind : kEnemyKinds) {
         fastest = std::max(fastest, kind.speed);
     }
-    const float slack = 2.0f * fastest;
+    const float slack = 2.0f * PerTick(fastest);
     for (int t = 1; t < 3; ++t) {
         if (std::abs(results[t].endDistance - results[0].endDistance) > slack) {
             reason = std::string(survivor::BenchTierName(tiers[t])) + " 층의 끝 거리가 군체와 다르다: " +
@@ -1116,7 +1121,7 @@ bool RunDirectorSquadWaveTest(std::string& reason) {
         return false;
     }
     world.SetGodMode(true);
-    constexpr int kSearchTicks = 180 * survivor::kTickRate;
+    constexpr int kSearchTicks = 180 * framework::kTickRate;
     int squadId = -1;
     for (int tick = 0; tick < kSearchTicks && squadId < 0; ++tick) {
         world.Step({});
@@ -1145,7 +1150,7 @@ bool RunDirectorSquadWaveTest(std::string& reason) {
         reason = "포위 무리가 스폰 고리에서 시작하지 않았다";
         return false;
     }
-    constexpr int kCloseTicks = 30 * survivor::kTickRate;
+    constexpr int kCloseTicks = 30 * framework::kTickRate;
     for (int tick = 0; tick < kCloseTicks; ++tick) {
         world.Step({});
         if (meanDistance(members) < kTuning.spawnRingRadius * 0.5f && members > 0) {
@@ -1166,7 +1171,7 @@ bool RunSlashTracksTest(std::string& reason) {
     }
     StepIdle(world, 1);
     constexpr int kMaxGrants = 10;
-    constexpr int kWatchTicks = 4 * survivor::kTickRate;
+    constexpr int kWatchTicks = 4 * framework::kTickRate;
     const float aimX = world.PlayerState().aimX;
     const float aimY = world.PlayerState().aimY;
     for (int grant = 0; grant < kMaxGrants; ++grant) {
@@ -1212,7 +1217,7 @@ bool RunFirebombChainTest(std::string& reason) {
     const int target = world.SpawnEnemy(kBrute, 60.0f, 0.0f);
     const int targetId = world.Enemies()[static_cast<size_t>(target)].id;
     const int fullHp = kEnemyKinds[kBrute].hp;
-    constexpr int kLimit = 5 * survivor::kTickRate;
+    constexpr int kLimit = 5 * framework::kTickRate;
     bool sawBottle = false;
     float lastX = 0.0f;
     float lastY = 0.0f;
@@ -1276,7 +1281,7 @@ bool RunWaitHitboxEndTest(std::string& reason) {
     const std::string source =
         "script Director { initial state S { enter {\n"
         "    int h = SpawnHitbox(HitboxLook.Bolt, vec2(30.0, 0.0), 2.0, 0, 0);\n"
-        "    SetHitboxVelocity(h, vec2(1.0, 0.5));\n"
+        "    SetHitboxVelocity(h, vec2(60.0, 30.0));\n"
         "    track { wait 5; RemoveHitbox(h); }\n"
         "    track { vec2 p = WaitHitboxEnd(h); SpawnHitbox(HitboxLook.Flame, p, 3.0, 0, 0); }\n"
         "} } }\n";
@@ -1285,7 +1290,7 @@ bool RunWaitHitboxEndTest(std::string& reason) {
     }
     float lastX = 0.0f;
     float lastY = 0.0f;
-    for (int t = 0; t < survivor::kTickRate; ++t) {
+    for (int t = 0; t < framework::kTickRate; ++t) {
         world.Step({});
         const std::vector<const Hitbox*> bolts = HitboxesOf(world, HitboxLook::Bolt);
         const std::vector<const Hitbox*> flames = HitboxesOf(world, HitboxLook::Flame);
@@ -1396,7 +1401,7 @@ bool FirstVolley(std::string_view skill, VolleyStats& out, std::string& reason) 
     world.SetGodMode(true);
     world.SpawnEnemy(kBrute, 100.0f, 0.0f);
     std::vector<int> seen;
-    constexpr int kWindow = survivor::kTickRate / 2;  // 연사가 끝나고 다음 사격 전
+    constexpr int kWindow = framework::kTickRate / 2;  // 연사가 끝나고 다음 사격 전
     for (int t = 0; t < kWindow; ++t) {
         world.Step({});
         for (const Hitbox* h : HitboxesOf(world, HitboxLook::Bolt)) {
@@ -1442,7 +1447,7 @@ bool RunKillReactionTest(std::string& reason) {
         float lastX = 0.0f;
         float lastY = 0.0f;
         bool killed = false;
-        for (int t = 0; t < 3 * survivor::kTickRate && !killed; ++t) {
+        for (int t = 0; t < 3 * framework::kTickRate && !killed; ++t) {
             world.Step({});
             if (const Enemy* e = FindEnemy(world, batId)) {
                 lastX = e->x;
@@ -1459,7 +1464,8 @@ bool RunKillReactionTest(std::string& reason) {
         bool burst = false;
         for (const Hitbox* h : HitboxesOf(world, HitboxLook::Burst)) {
             // 쓰러진 틱에 한 번 더 움직였을 수 있다
-            burst = burst || std::abs(h->x - lastX) + std::abs(h->y - lastY) <= 2.0f * kEnemyKinds[kBat].speed + kTolerance;
+            burst = burst ||
+                    std::abs(h->x - lastX) + std::abs(h->y - lastY) <= 2.0f * PerTick(kEnemyKinds[kBat].speed) + kTolerance;
         }
         if (!burst) {
             reason = "쓰러진 자리에서 터지지 않았다";
@@ -1481,7 +1487,7 @@ bool RunKillReactionTest(std::string& reason) {
     for (int i = 0; i < kBats; ++i) {
         world.SpawnEnemy(kBat, 8.0f * static_cast<float>(i % 2 == 0 ? 1 : -1), 8.0f * static_cast<float>(i / 2 == 0 ? 1 : -1));
     }
-    StepIdle(world, 3 * survivor::kTickRate);
+    StepIdle(world, 3 * framework::kTickRate);
     if (world.Kills() == 0 || world.PlayerState().hp <= hurtHp) {
         reason = "SoulAura 처치가 체력을 채우지 않았다";
         return false;
@@ -1533,12 +1539,12 @@ bool RunEliteDashTest(std::string& reason) {
         return false;
     }
     const int id = world.Enemies()[static_cast<size_t>(index)].id;
-    const float speed = kEnemyKinds[static_cast<size_t>(knight)].speed;
+    const float speed = PerTick(kEnemyKinds[static_cast<size_t>(knight)].speed);  // 한 틱 이동 거리
     bool warned = false;
     bool moved = false;
     float lastX = 120.0f;
     float lastY = 0.0f;
-    for (int t = 0; t < 10 * survivor::kTickRate; ++t) {
+    for (int t = 0; t < 10 * framework::kTickRate; ++t) {
         world.Step({});
         const Enemy* e = FindEnemy(world, id);
         if (!e) {
@@ -1619,7 +1625,8 @@ bool RunEliteChestTest(std::string& reason) {
             continue;
         }
         const survivor::Chest chest = world.Chests().front();
-        if (std::abs(chest.x - kAt) > kEnemyKinds[static_cast<size_t>(kind)].speed * 2.0f + kTolerance || world.PendingChests() != 0) {
+        if (std::abs(chest.x - kAt) > PerTick(kEnemyKinds[static_cast<size_t>(kind)].speed) * 2.0f + kTolerance ||
+            world.PendingChests() != 0) {
             reason = "상자가 쓰러진 자리에 있지 않거나 닿기 전에 주웠다";
             return false;
         }
@@ -1689,9 +1696,9 @@ bool RunChestOpensTest(std::string& reason) {
 bool RunEnemyShotTest(std::string& reason) {
     // 적 탄은 플레이어만 맞히고 맞히면 사라진다. 적과 겹쳐도 지나가고, 무적인 플레이어도 지나간다
     constexpr int kDamage = 7;
-    constexpr float kSpeed = 1.0f;
+    constexpr float kSpeed = 60.0f;  // 초당 픽셀
     constexpr float kRadius = 2.0f;
-    constexpr int kLimit = 2 * survivor::kTickRate;
+    constexpr int kLimit = 2 * framework::kTickRate;
     {
         World world;
         if (!Load(world, std::string(kIdleScript), reason)) {
@@ -1782,7 +1789,7 @@ bool RunRangedSwarmTest(std::string& reason) {
     const int id = world.Enemies()[static_cast<size_t>(world.SpawnEnemy(kind, start, 0.0f))].id;
     world.SpawnEnemy(kBrute, kBruteStart, 0.0f);
     const int full = world.PlayerState().hp;
-    const int settleTicks = static_cast<int>(std::ceil((start - r.holdDistance) / info.speed)) + 1;
+    const int settleTicks = static_cast<int>(std::ceil((start - r.holdDistance) / PerTick(info.speed))) + 1;
     const int total = std::max(settleTicks, r.cooldown) + r.cooldown * kShots;
     std::vector<int> seen;
     std::vector<int> fireTicks;
@@ -1868,7 +1875,7 @@ bool RunBossPhasesTest(std::string& reason) {
     world.SpawnScriptedEnemy("Lich", lich, 150.0f, 0.0f);
     bool warned = false;
     int maxVolley = 0;
-    for (int t = 1; t < kCutSecond * survivor::kTickRate; ++t) {
+    for (int t = 1; t < kCutSecond * framework::kTickRate; ++t) {
         const size_t shotsBefore = HitboxesOf(world, HitboxLook::Shot).size();
         world.Step({});
         const Enemy* boss = FirstOfKind(world, lich);
@@ -1894,7 +1901,7 @@ bool RunBossPhasesTest(std::string& reason) {
         return false;
     }
     bool banner = false;
-    for (int t = 0; t < 8 * survivor::kTickRate; ++t) {
+    for (int t = 0; t < 8 * framework::kTickRate; ++t) {
         world.Step({});
         banner = banner || world.CurrentBanner().ticks > 0;
         const Enemy* boss = FirstOfKind(world, lich);
@@ -1961,7 +1968,7 @@ bool RunDirectorRunRulesTest(std::string& reason) {
     int64_t knightTick = -1;
     int64_t lichTick = -1;
     bool lichBanner = false;
-    constexpr int kLimit = 10 * 60 * survivor::kTickRate;
+    constexpr int kLimit = 10 * 60 * framework::kTickRate;
     for (int t = 0; t < kLimit && !world.RunOver(); ++t) {
         world.Step({});
         if (knightTick < 0 && FirstOfKind(world, knight)) {

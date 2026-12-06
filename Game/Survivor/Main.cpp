@@ -110,7 +110,7 @@ int main(int argc, char** argv) {
     config.title = "Loom Survivor";
     config.virtualWidth = survivor::kVirtualWidth;
     config.virtualHeight = survivor::kVirtualHeight;
-    config.tickRate = survivor::kTickRate;
+    config.tickRate = framework::kTickRate;
 
     framework::AppHooks hooks;
     hooks.onInit = [&]() { loadAssets(true); };
