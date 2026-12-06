@@ -1265,6 +1265,8 @@ GameData GameData::BuiltinDefaults() {
         {"Sword", "Iron Sword", "PlayerSword", 16, 3},
         {"Spear", "Iron Spear", "PlayerSpear", 18, 4},
         {"Bow", "Hunter Bow", "PlayerBow", 22, 5},
+        {"Greatsword", "Heavy Greatsword", "PlayerGreatsword", 22, 26, 0},
+        {"Buckler", "Iron Buckler", "PlayerBuckler", 12, 27, 3},
     };
     return d;
 }

@@ -1235,8 +1235,8 @@ void RenderWorld(const SpriteAtlas& atlas, const World& world, int width, int he
             float fromScreenY = tr.fromY - static_cast<float>(fromCamY);
             float toScreenX = tr.toX - static_cast<float>(toCamX);
             float toScreenY = tr.toY - static_cast<float>(toCamY);
-            float curScreenX = (fromScreenX - static_cast<float>(dx * roomW)) * (1.0f - t) + toScreenX * t;
-            float curScreenY = (fromScreenY - static_cast<float>(dy * roomH)) * (1.0f - t) + toScreenY * t;
+            float curScreenX = fromScreenX * (1.0f - t) + toScreenX * t;
+            float curScreenY = fromScreenY * (1.0f - t) + toScreenY * t;
             int px = framework::SnapToPixel(curScreenX);
             int py = kHudHeight + framework::SnapToPixel(curScreenY);
             LOOM_PROFILE_SCOPE("Actors");

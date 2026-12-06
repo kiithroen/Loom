@@ -271,10 +271,11 @@ uint64_t World::OpenDialogueChoice(std::vector<std::string> options) {
 }
 
 void World::CloseDialogue() {
-    // 대사와 선택지가 함께 쓰는 serial 은 이어 간다
-    const uint64_t serial = dialogue_.prompt.serial;
+    // 답하지 않은 채 닫히면 대기 중인 스크립트가 -1 로 깨어나도록 serial 을 올린다
+    const uint64_t nextSerial =
+        dialogue_.prompt.answered ? dialogue_.prompt.serial : (dialogue_.prompt.serial + 1);
     dialogue_ = {};
-    dialogue_.prompt.serial = serial;
+    dialogue_.prompt.serial = nextSerial;
 }
 
 void World::StepDialogueInput(const Input& input) {

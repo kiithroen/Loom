@@ -219,7 +219,6 @@ void World::EnterFloor(int floorNumber) {
     goldPickups_.clear();
     dropPickups_.clear();
     player_.orb.pickupRoom = -1;  // 방 번호는 층마다 새로 매기므로 새 층의 첫 클리어에서 끝나게 한다
-    ResetPlayerTransientState();
     CloseDialogue();
     stairs_ = {};
     hitstopTicks_ = 0;

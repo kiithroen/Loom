@@ -212,7 +212,7 @@ void World::Step(const Input& input) {
     if (inDialogue) {
         StepDialogueInput(input);
     }
-    const Input activeInput = (runState_ == RunState::Dead || inDialogue) ? Input{} : input;
+    const Input activeInput = (runState_ != RunState::Playing || inDialogue) ? Input{} : input;
     const bool prevGuardHeld = player_.prevGuardInput;
     bool risingGuardFromInput = (activeInput.guard && !prevGuardHeld) || activeInput.guardPressed;
     player_.prevGuardInput = activeInput.guard;
