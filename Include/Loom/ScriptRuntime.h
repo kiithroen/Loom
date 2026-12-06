@@ -46,8 +46,11 @@ public:
     loom::Scheduler* Scheduler() { return scheduler_.get(); }
     const loom::Scheduler* Scheduler() const { return scheduler_.get(); }
 
+    // 최근 런타임 오류(오래된 것이 앞, 개수 제한이 있어 넘치면 앞에서 버린다)
     const std::vector<loom::Diagnostic>& RuntimeErrors() const { return runtimeErrors_; }
     void ClearRuntimeErrors() { runtimeErrors_.clear(); }
+    // 런타임 오류가 생길 때마다 Tick 안에서 한 번씩 부른다(로그용). 개수 제한과 Clear 에 상관없이 모든 오류를 받는다
+    void SetRuntimeErrorSink(std::function<void(const loom::Diagnostic&)> sink) { errorSink_ = std::move(sink); }
     void SetTraceHooks(loom::TraceHooks hooks);
 
 private:
@@ -62,6 +65,7 @@ private:
     std::unique_ptr<loom::Scheduler> scheduler_;
     std::vector<loom::Diagnostic> runtimeErrors_;
     loom::TraceHooks traceHooks_;
+    std::function<void(const loom::Diagnostic&)> errorSink_;
 };
 
 }  // namespace loom

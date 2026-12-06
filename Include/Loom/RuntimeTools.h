@@ -34,6 +34,10 @@ private:
 // 트랙이 멈춘 까닭을 짧게 적는다: wait 면 "남은 틱t", 호스트 대기면 호스트 함수 이름, 시그널 대기면 "sig:이름". 그 밖에는 빈 문자열
 std::string DescribeTrackWait(const TrackSnapshot& snapshot);
 
+// 런타임 오류를 로그에 남길 여러 줄로 적는다. 첫 줄은 FormatDiagnostic("파일:줄:칸: 메시지"), 그 아래는 호출 스택(맨 위부터,
+// 깊으면 맨 위와 맨 아래 몇 단만 남기고 가운데를 줄인다)과 난 곳(스크립트 인스턴스와 상태)을 두 칸 들여 적는다. 끝에 줄바꿈은 없다
+std::string FormatRuntimeError(const Diagnostic& d);
+
 // 폴더에서 읽은 파일 하나. name 은 확장자를 포함한 파일 이름, text 는 바이트 그대로의 내용이다
 struct FolderFile {
     std::string name;

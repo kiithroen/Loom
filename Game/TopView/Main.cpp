@@ -10,6 +10,7 @@
 #include "Audio.h"
 #include "DebugUi.h"
 #include "Framework/App.h"
+#include "Framework/ErrorStrip.h"
 #include "Framework/DebugTime.h"
 #include "Framework/HotReload.h"
 #include "Framework/Profiler.h"
@@ -104,6 +105,7 @@ int main(int argc, char** argv) {
     // 월드의 스케줄러가 기록기를 가리키므로 기록기를 먼저 만들어 나중에 사라지게 한다
     loom::TraceRecorder trace;
     game::World world;
+    world.SetRuntimeErrorSink(framework::LogScriptError);
     game::SpriteAtlas atlas;
     game::AudioSystem audio;
     std::string loadError;

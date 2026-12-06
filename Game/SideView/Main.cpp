@@ -6,6 +6,7 @@
 #include <vector>
 
 #include "Framework/App.h"
+#include "Framework/ErrorStrip.h"
 #include "Framework/HotReload.h"
 #include "Framework/Profiler.h"
 #include "Framework/ScriptCounters.h"
@@ -52,6 +53,7 @@ int main(int argc, char** argv) {
     }
 
     sideview::World world;
+    world.SetRuntimeErrorSink(framework::LogScriptError);
     sideview::SpriteSheet sheet;
     sideview::RenderOverlay overlay;
     framework::HotReload hotReload;

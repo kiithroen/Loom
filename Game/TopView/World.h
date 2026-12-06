@@ -750,6 +750,8 @@ public:
     std::vector<SfxId> ConsumeSfxEvents();
     const std::vector<SfxId>& PendingSfxEvents() const { return sfxEvents_; }
     const std::vector<loom::Diagnostic>& RuntimeErrors() const { return runtime_.RuntimeErrors(); }
+    // 런타임 오류가 생길 때마다 한 번씩 부른다(로그용)
+    void SetRuntimeErrorSink(std::function<void(const loom::Diagnostic&)> sink) { runtime_.SetRuntimeErrorSink(std::move(sink)); }
     const loom::Module* ScriptModule() const { return runtime_.Module(); }
     const loom::Host& Host() const { return runtime_.Host(); }
     const loom::Scheduler* ScriptScheduler() const { return runtime_.Scheduler(); }

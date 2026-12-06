@@ -9,6 +9,7 @@
 #include <vector>
 
 #include "Framework/App.h"
+#include "Framework/ErrorStrip.h"
 #include "Framework/HotReload.h"
 #include "Framework/Profiler.h"
 #include "Framework/ScriptCounters.h"
@@ -52,6 +53,7 @@ int main(int argc, char** argv) {
     }
 
     survivor::World world;
+    world.SetRuntimeErrorSink(framework::LogScriptError);
     survivor::RenderOverlay overlay;
     survivor::SpriteSheet art;
     float prevMoveY = 0.0f;

@@ -46,6 +46,34 @@ std::string DescribeTrackWait(const TrackSnapshot& snapshot) {
     }
 }
 
+std::string FormatRuntimeError(const Diagnostic& d) {
+    // 끝나지 않는 재귀(호출 깊이 제한)에서도 로그가 몇 줄로 끝나게 맨 위·맨 아래만 남긴다
+    constexpr size_t kHead = 5;
+    constexpr size_t kTail = 5;
+    std::string out = FormatDiagnostic(d);
+    auto frame = [&](const StackFrame& f) {
+        out += f.file.empty() ? std::format("\n  {} {}:{}", f.function, f.line, f.column)
+                              : std::format("\n  {} {}:{}:{}", f.function, f.file, f.line, f.column);
+    };
+    if (d.stack.size() <= kHead + kTail + 1) {
+        for (const StackFrame& f : d.stack) {
+            frame(f);
+        }
+    } else {
+        for (size_t k = 0; k < kHead; ++k) {
+            frame(d.stack[k]);
+        }
+        out += std::format("\n  ... {}단 생략", d.stack.size() - kHead - kTail);
+        for (size_t k = d.stack.size() - kTail; k < d.stack.size(); ++k) {
+            frame(d.stack[k]);
+        }
+    }
+    if (!d.where.empty()) {
+        out += "\n  " + d.where;
+    }
+    return out;
+}
+
 bool ReadFolderFiles(const std::filesystem::path& dir, std::string_view ext, std::string_view noun,
                      std::vector<FolderFile>& out, std::string& error) {
     std::error_code ec;

@@ -203,6 +203,8 @@ public:
     loom::Host& Host() { return runtime_.Host(); }
     loom::Scheduler* ScriptScheduler() { return runtime_.Scheduler(); }
     const std::vector<loom::Diagnostic>& RuntimeErrors() const { return runtime_.RuntimeErrors(); }
+    // 런타임 오류가 생길 때마다 한 번씩 부른다(로그용)
+    void SetRuntimeErrorSink(std::function<void(const loom::Diagnostic&)> sink) { runtime_.SetRuntimeErrorSink(std::move(sink)); }
 
 private:
     struct SpawnState {

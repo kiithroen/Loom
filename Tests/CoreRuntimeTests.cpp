@@ -308,6 +308,46 @@ script Lamp {
     return true;
 }
 
+// 런타임 오류 싱크는 오류마다 한 번 불리고, FormatRuntimeError 는 깊은 호출 스택을 줄여 몇 줄로 적는다
+static bool TestRuntimeErrorSink(std::string& reason) {
+    loom::ScriptRuntime rt;
+    loom::AddStandardLibrary(rt.Host());
+    std::string err;
+    // 끝나지 않는 재귀라 호출 깊이 제한에서 런타임 오류가 난다
+    if (!rt.LoadSource(R"(
+int Down(int n) { return Down(n + 1); }
+script Deep {
+    initial state A {
+        enter { int x = Down(0); }
+    }
+}
+)",
+                       err)) {
+        reason = "재귀 스크립트 컴파일 실패: " + err;
+        return false;
+    }
+    std::vector<loom::Diagnostic> seen;
+    rt.SetRuntimeErrorSink([&](const loom::Diagnostic& d) { seen.push_back(d); });
+    rt.Scheduler()->SpawnScript("Deep");
+    rt.Tick();
+    rt.Tick();
+    if (seen.size() != 1 || rt.RuntimeErrors().size() != 1 || seen[0].message != rt.RuntimeErrors()[0].message) {
+        reason = "싱크가 런타임 오류마다 한 번 불리지 않았다: " + std::to_string(seen.size());
+        return false;
+    }
+    const loom::Diagnostic& d = seen[0];
+    const std::string text = loom::FormatRuntimeError(d);
+    const size_t lines = static_cast<size_t>(std::count(text.begin(), text.end(), '\n')) + 1;
+    // 첫 줄은 FormatDiagnostic, 스택은 맨 위 5단·생략 줄·맨 아래 5단, 그리고 난 곳 한 줄이다
+    const size_t expectedLines = 1 + 5 + 1 + 5 + (d.where.empty() ? 0 : 1);
+    if (d.stack.size() <= 11 || text.rfind(loom::FormatDiagnostic(d) + "\n", 0) != 0 || lines != expectedLines ||
+        text.find(std::to_string(d.stack.size() - 10) + "단 생략") == std::string::npos) {
+        reason = "FormatRuntimeError 가 깊은 스택을 줄여 적지 않았다:\n" + text;
+        return false;
+    }
+    return true;
+}
+
 // ReadFolderFiles: 바이트 순 파일 이름 정렬, 확장자 거르기, 하위 폴더 건너뛰기, 실패 사유와 out 보존
 static bool TestReadFolderFiles(std::string& reason) {
     const fs::path dir = fs::temp_directory_path() / "loom_read_folder_files_test";
@@ -1274,5 +1314,6 @@ void RunCoreRuntimeTests(int& passed, int& failed) {
     RunTest("Core/tick_stats", TestCoreTickStats, passed, failed);
     RunTest("Api/runtime_tools", TestRuntimeTools, passed, failed);
     RunTest("Api/read_folder_files", TestReadFolderFiles, passed, failed);
+    RunTest("Api/runtime_error_sink", TestRuntimeErrorSink, passed, failed);
     RunTest("Scheduler/flush_inside_tick", TestFlushEventsInsideTick, passed, failed);
 }

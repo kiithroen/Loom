@@ -134,6 +134,9 @@ void ScriptRuntime::Tick() {
     }
     scheduler_->Tick();
     for (loom::Diagnostic& d : scheduler_->TakeErrors()) {
+        if (errorSink_) {
+            errorSink_(d);
+        }
         runtimeErrors_.push_back(std::move(d));
         if (runtimeErrors_.size() > 32) {
             runtimeErrors_.erase(runtimeErrors_.begin());
