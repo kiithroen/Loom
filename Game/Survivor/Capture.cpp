@@ -295,12 +295,14 @@ int main(int argc, char** argv) {
     world.SetSeed(1);
     if (!world.LoadScripts(dir / "Scripts", err)) {
         std::fprintf(stderr, "리소스 로드 실패: %s\n", err.c_str());
+        framework::UnloadDebugFont();
         CloseWindow();
         return 1;
     }
     survivor::SpriteSheet art;
     if (!art.Load(dir, err)) {
         std::fprintf(stderr, "리소스 로드 실패: %s\n", err.c_str());
+        framework::UnloadDebugFont();
         CloseWindow();
         return 1;
     }

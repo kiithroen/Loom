@@ -106,12 +106,12 @@ int main(int argc, char** argv) {
         const std::filesystem::path roomsDir = assetRoot / "Rooms";
         const std::filesystem::path dataDir = assetRoot / "Data";
         world.LoadRooms(roomsDir, roomErr, framework::ReadAssetFolder);
-        world.LoadData(dataDir, dataErr, framework::ReadAssetFolder);
         if (initial) {
+            world.LoadData(dataDir, dataErr, framework::ReadAssetFolder);
             world.LoadScripts(scriptsDir, scriptErr, framework::ReadAssetFolder);
             hotReload.Watch({scriptsDir, roomsDir, dataDir, assetRoot / "Assets"});
         } else {
-            world.ReloadScripts(scriptsDir, scriptErr, framework::ReadAssetFolder);
+            world.ReloadDataAndScripts(dataDir, scriptsDir, scriptErr, framework::ReadAssetFolder);
         }
         if (!roomErr.empty()) {
             loadError = roomErr;

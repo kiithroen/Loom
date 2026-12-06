@@ -812,6 +812,7 @@ int main(int argc, char** argv) {
     if (!world.LoadRooms(dir / "Rooms", err) || !world.LoadData(dir / "Data", err) ||
         !world.LoadScripts(dir / "Scripts", err)) {
         std::fprintf(stderr, "게임 리소스 로드 실패: %s\n", err.c_str());
+        framework::UnloadDebugFont();
         CloseWindow();
         return 1;
     }
@@ -821,6 +822,7 @@ int main(int argc, char** argv) {
         game::SpriteAtlas atlas;
         if (!atlas.Load(dir, err)) {
             std::fprintf(stderr, "%s\n", err.c_str());
+            framework::UnloadDebugFont();
             CloseWindow();
             return 1;
         }

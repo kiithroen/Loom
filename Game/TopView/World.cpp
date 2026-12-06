@@ -73,6 +73,21 @@ bool World::LoadData(const std::filesystem::path& dir, std::string& error, loom:
     return true;
 }
 
+bool World::ReloadDataAndScripts(const std::filesystem::path& dataDir, const std::filesystem::path& scriptsDir,
+                                 std::string& error, loom::FolderReader read) {
+    GameData next = GameData::BuiltinDefaults();
+    if (!next.LoadDirectory(dataDir, error, read)) {
+        return false;
+    }
+    GameData prev = std::move(data_);
+    data_ = std::move(next);
+    if (!ReloadScripts(scriptsDir, error, read)) {
+        data_ = std::move(prev);
+        return false;
+    }
+    return true;
+}
+
 bool World::LoadDataUnits(std::span<const GameDataUnit> units, std::string& error) {
     GameData next = GameData::BuiltinDefaults();
     if (!next.LoadUnits(units, error)) {

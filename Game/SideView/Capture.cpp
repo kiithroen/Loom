@@ -163,6 +163,7 @@ int main(int argc, char** argv) {
     sideview::SpriteSheet art;
     if (!world.LoadRoomDirectory(dir / "Rooms", err) || !world.LoadScripts(dir / "Scripts", err) || !art.Load(dir, err)) {
         std::fprintf(stderr, "리소스 로드 실패: %s\n", err.c_str());
+        framework::UnloadDebugFont();
         CloseWindow();
         return 1;
     }
@@ -170,6 +171,7 @@ int main(int argc, char** argv) {
     if (bossScene && !WarpToBossRoom(world)) {
         std::fprintf(stderr, "보스 방이 없다\n");
         art.Unload();
+        framework::UnloadDebugFont();
         CloseWindow();
         return 1;
     }

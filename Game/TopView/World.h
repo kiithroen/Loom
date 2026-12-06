@@ -580,6 +580,9 @@ public:
     bool LoadRoomUnits(std::span<const RoomTemplateUnit> units, std::string& error);
     bool LoadData(const std::filesystem::path& dir, std::string& error, loom::FolderReader read = loom::ReadFolderFiles);
     bool LoadDataUnits(std::span<const GameDataUnit> units, std::string& error);
+    // 핫 리로드용: 데이터와 스크립트를 함께 검증하고, 실패하면 이전 데이터를 그대로 둔다
+    bool ReloadDataAndScripts(const std::filesystem::path& dataDir, const std::filesystem::path& scriptsDir,
+                              std::string& error, loom::FolderReader read = loom::ReadFolderFiles);
     const GameData& Data() const { return data_; }
     const EnemyDef* FindEnemyDef(std::string_view id) const { return data_.FindEnemy(id); }
 
