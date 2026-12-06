@@ -919,9 +919,14 @@ void DrawEnemySprite(const game::SpriteAtlas& atlas, const game::Enemy& enemy, c
                    style == game::EnemySpriteStyle::CinderImp || style == game::EnemySpriteStyle::AbyssalWarden) {
             int baseCol = (style == game::EnemySpriteStyle::SporeMage || style == game::EnemySpriteStyle::AbyssalWarden) ? 8 : 0;
             row = (style == game::EnemySpriteStyle::BogToad || style == game::EnemySpriteStyle::SporeMage) ? 12 : 13;
-            int anim = (moving && (tick / 10) % 2 == 1) ? 1 : 0;
-            if (enemy.telegraph != game::TelegraphKind::None || enemy.attackFlashTicks > 0) anim = 2;
-            col = baseCol + (backView ? 4 : 0) + anim;
+            if (enemy.dead) {
+                // 사망 프레임은 앞대각 묶음(0..2) 바로 뒤 칸이다
+                col = baseCol + 3;
+            } else {
+                int anim = (moving && (tick / 10) % 2 == 1) ? 1 : 0;
+                if (enemy.telegraph != game::TelegraphKind::None || enemy.attackFlashTicks > 0) anim = 2;
+                col = baseCol + (backView ? 4 : 0) + anim;
+            }
         } else if (style == game::EnemySpriteStyle::MireHydra || style == game::EnemySpriteStyle::AbyssalLord) {
             int baseCol = (style == game::EnemySpriteStyle::AbyssalLord) ? 8 : 0;
             int frame = (enemy.phase >= 2 ? 2 : 0) + (((tick / 15) % 2 == 1) ? 1 : 0);

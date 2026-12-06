@@ -212,7 +212,8 @@ void SceneTelegraph(Recorder& r) {
     }
 }
 
-// 그리기 순서: 시체는 플레이어 아래에 깔리고, 산 적은 발밑이 플레이어보다 위면 뒤에, 아래면 앞에 그린다
+// 그리기 순서: 시체는 플레이어 아래에 깔리고, 산 적은 발밑이 플레이어보다 위면 뒤에, 아래면 앞에 그린다.
+// 오른쪽에 2·3층 잡몹 시체를 늘어놓아 사망 프레임도 본다
 void SceneDepth(Recorder& r) {
     game::World& w = r.World();
     w.SetGodMode(true);
@@ -220,6 +221,9 @@ void SceneDepth(Recorder& r) {
     w.SetPlayerPosition(144.0f, 80.0f);
     w.SpawnEnemyById("SkeletonKnight", 144.0f, 90.0f);
     w.SpawnEnemyById("BogToad", 134.0f, 86.0f);
+    w.SpawnEnemyById("SporeMage", 184.0f, 88.0f);
+    w.SpawnEnemyById("CinderImp", 204.0f, 88.0f);
+    w.SpawnEnemyById("AbyssalWarden", 224.0f, 88.0f);
     r.Step({});
     w.KillAllEnemies();
     // 시체는 막지 않으므로 플레이어를 시체 바로 위(화면 위쪽)에 겹쳐 세운다

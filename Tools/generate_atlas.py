@@ -1036,7 +1036,10 @@ def draw_new_relics_and_skill(atlas):
 
 
 def draw_simple_mob(atlas, col_start, row, body, hi, eye):
+    # 앞대각(0..2), 사망(3), 뒤대각(4..6). 7 은 쓰지 않는 뒤대각 걷기 사본이다
     for c in range(8):
+        if c == 3:
+            continue
         g = make_grid()
         bob = 1 if (c % 2 == 1) else 0
         rect(g, 3, 4 + bob, 10, 9 - bob, "0")
@@ -1046,6 +1049,18 @@ def draw_simple_mob(atlas, col_start, row, body, hi, eye):
             put(g, 5, 8 + bob, eye)
             put(g, 10, 8 + bob, eye)
         blit(atlas, col_start + c, row, g)
+
+    # 사망: 몸이 바닥에 납작하게 퍼지고 눈은 감긴 먹색 선이다. 아래 끝은 살아 있는 프레임과 같은 줄에 둔다
+    dead = [
+        "...0000000000...",
+        "..0hhhhhhhhhh0..",
+        ".0bbbbbbbbbbbb0.",
+        ".0b00bbbbbb00b0.",
+        "..000000000000..",
+    ]
+    g = make_grid()
+    stamp_lines(g, 0, 8, [line.replace("b", body).replace("h", hi) for line in dead])
+    blit(atlas, col_start + 3, row, g)
 
 
 def draw_new_bosses(atlas):
