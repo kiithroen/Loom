@@ -12,6 +12,7 @@
 
 #include "Framework/AssetDir.h"
 #include "Framework/FrameSheet.h"
+#include "Art.h"
 #include "Renderer.h"
 #include "Tuning.h"
 #include "World.h"
@@ -87,6 +88,12 @@ int main(int argc, char** argv) {
     const std::filesystem::path dir = framework::DesktopAssetDir(LOOM_SURVIVOR_DIR);
     world.SetSeed(1);
     if (!world.LoadScripts(dir / "Scripts", err)) {
+        std::fprintf(stderr, "리소스 로드 실패: %s\n", err.c_str());
+        CloseWindow();
+        return 1;
+    }
+    survivor::SpriteSheet art;
+    if (!art.Load(dir, err)) {
         std::fprintf(stderr, "리소스 로드 실패: %s\n", err.c_str());
         CloseWindow();
         return 1;
@@ -167,7 +174,7 @@ int main(int argc, char** argv) {
                 continue;
             }
             BeginTextureMode(target);
-            survivor::RenderWorld(world, {});
+            survivor::RenderWorld(world, art, {});
             EndTextureMode();
             int enemies = 0;
             for (const survivor::Enemy& e : world.Enemies()) {
@@ -191,6 +198,7 @@ int main(int argc, char** argv) {
         }
     }
     UnloadRenderTexture(target);
+    art.Unload();
     CloseWindow();
     return code;
 }

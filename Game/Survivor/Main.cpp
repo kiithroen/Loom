@@ -15,6 +15,7 @@
 #include "Framework/AssetDir.h"
 #endif
 #include "Loom/RuntimeTools.h"
+#include "Art.h"
 #include "Renderer.h"
 #include "Tuning.h"
 #include "World.h"
@@ -82,6 +83,7 @@ int main(int argc, char** argv) {
 
     survivor::World world;
     survivor::RenderOverlay overlay;
+    survivor::SpriteSheet art;
     float prevMoveY = 0.0f;
 #if !defined(__ANDROID__) && !defined(__EMSCRIPTEN__)
     loom::SourceWatcher assetWatcher;
@@ -114,11 +116,21 @@ int main(int argc, char** argv) {
         if (initial || !loaded) {
             world.SetSeed(NewSeed());
             loaded = world.LoadScripts(assetDir / "Scripts", error);
-            assetWatcher.Watch({assetDir / "Scripts"});
+            assetWatcher.Watch({assetDir / "Scripts", assetDir / "Assets"});
         } else {
             world.ReloadScripts(assetDir / "Scripts", error);
         }
 #endif
+        // 아틀라스도 함께 다시 읽는다. 실패하면 돌던 텍스처를 그대로 두고 스크립트 오류를 먼저 보인다
+        std::string artError;
+#if !defined(__ANDROID__) && !defined(__EMSCRIPTEN__)
+        art.Load(assetDir, artError);
+#else
+        art.Load({}, artError);
+#endif
+        if (error.empty()) {
+            error = artError;
+        }
         overlay.loadError = error;
         if (!overlay.loadError.empty()) {
             TraceLog(LOG_WARNING, "Failed to load assets: %s", overlay.loadError.c_str());
@@ -143,7 +155,7 @@ int main(int argc, char** argv) {
     hooks.onSuspend = [&]() { overlay.paused = true; };
     hooks.onTick = [&](const framework::InputState& input) {
 #if !defined(__ANDROID__) && !defined(__EMSCRIPTEN__)
-        // F5 를 누르거나 스크립트 폴더의 파일이 바뀌면 다시 읽는다. 읽기에 실패하면 돌던 스크립트를 그대로 둔다
+        // F5 를 누르거나 스크립트·에셋 폴더의 파일이 바뀌면 다시 읽는다. 읽기에 실패하면 돌던 스크립트를 그대로 둔다
         bool reload = input.IsPressed(framework::Button::Reload);
         if (++assetPollTicks >= kAssetPollTicks) {
             assetPollTicks = 0;
@@ -178,7 +190,9 @@ int main(int argc, char** argv) {
         world.Step(in);
         SetProfilerCounters(world);
     };
-    hooks.onRender = [&](int, int) { survivor::RenderWorld(world, overlay); };
+    hooks.onRender = [&](int, int) { survivor::RenderWorld(world, art, overlay); };
+    // 텍스처는 창(GL 문맥)이 닫히기 전에 내려야 한다
+    hooks.onShutdown = [&]() { art.Unload(); };
 
     return framework::RunApp(config, std::move(hooks));
 }

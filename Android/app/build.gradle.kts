@@ -19,7 +19,7 @@ val loomGames = listOf(
     LoomGame("sideview", "com.loom.sideview", "loom_sideview", "SideView",
         listOf("Scripts" to "loom", "Rooms" to "txt")),
     LoomGame("survivor", "com.loom.survivor", "loom_survivor", "Survivor",
-        listOf("Scripts" to "loom"))
+        listOf("Scripts" to "loom", "Assets" to "png"))
 )
 
 fun generatedAssetsDir(game: LoomGame) = layout.buildDirectory.dir("generated/loomAssets/${game.flavor}")

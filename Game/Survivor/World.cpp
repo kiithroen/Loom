@@ -352,6 +352,7 @@ void World::MovePlayer(const Input& input) {
     float mx = std::clamp(input.moveX, -1.0f, 1.0f);
     float my = std::clamp(input.moveY, -1.0f, 1.0f);
     const float len = Len(mx, my);
+    player_.moving = len > 0.01f;
     if (len > 0.01f) {
         player_.aimX = mx / len;
         player_.aimY = my / len;

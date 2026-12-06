@@ -176,6 +176,7 @@ struct Player {
     int hp = 0;
     int invulnTicks = 0;
     int level = 1;
+    bool moving = false;  // 이번 틱에 이동 입력이 있었다(걷기 애니메이션용)
     int xp = 0;  // 이번 레벨에서 모은 경험치
     bool dead = false;
     bool cleared = false;  // 런 스크립트가 ClearRun 으로 끝낸 런
