@@ -26,6 +26,7 @@ void World::RegisterHost() {
         {"Slash", HitboxLook::Slash},
         {"Bottle", HitboxLook::Bottle},
         {"Burst", HitboxLook::Burst},
+        {"Shot", HitboxLook::Shot},
     });
     host.Enum("Stat", {
         {"Might", Stat::Might},
@@ -244,11 +245,9 @@ void World::RegisterHost() {
         return squad ? squad->members : 0;
     });
 
-    // 개체 층. 적마다 그 이름의 스크립트를 붙여 띄운다. 스크립트가 없으면 거짓
+    // 개체 층. 적마다 그 이름의 스크립트를 붙여 띄운다. 스크립트가 없으면 거짓.
+    // 엘리트·보스처럼 일부러 띄우는 적이라 적 상한을 보지 않는다(잡몹이 상한을 채워도 나온다)
     host.Bind("SpawnScriptedEnemy", [this](std::string_view script, int64_t kind, loom::Vec2 pos) {
-        if (EnemyCount() >= kTuning.maxEnemies) {
-            return false;
-        }
         return SpawnScriptedEnemy(script, static_cast<int>(kind), pos.x, pos.y) >= 0;
     });
     framework::BindObjectProperty(runtime_, "Pos", enemies_, [](const Enemy& e) { return loom::Vec2{e.x, e.y}; });
@@ -304,6 +303,40 @@ void World::RegisterHost() {
     host.Add(std::move(waitEnd));
     // 진화. 가진 스킬 from 을 스크립트 to 로 갈아 끼운다(레벨은 그대로)
     host.Bind("EvolveSkill", [this](std::string_view from, std::string_view to) { return EvolveSkill(from, to); });
+
+    // 엘리트·보스. 최대 체력은 종류 표의 체력이다
+    framework::BindObjectProperty(runtime_, "MaxHp", enemies_,
+                                  [](const Enemy& e) -> int64_t { return kEnemyKinds[static_cast<size_t>(e.kind)].hp; });
+    // 부른 개체 적에 ticks 동안 예고 표시를 건다(그리기만 한다)
+    framework::BindSelf(host, "Telegraph", enemies_,
+                        [](Enemy& e, int64_t ticks) { e.scripted.warnTicks = static_cast<int>(std::max<int64_t>(ticks, 0)); });
+    // 부른 인스턴스 소유 적 탄. 플레이어만 맞히고 맞히면 사라진다. ticks 가 0 이하면 무한
+    host.Bind("SpawnShot", [this](loom::HostSelf self, loom::Vec2 pos, loom::Vec2 velocity, double radius, int64_t damage,
+                                  int64_t ticks) -> int64_t {
+        return SpawnShot(pos.x, pos.y, velocity.x, velocity.y, static_cast<float>(radius), static_cast<int>(damage),
+                         static_cast<int>(ticks), self.id, self.handle);
+    });
+    // 플레이어 둘레 스폰 고리의 무작위 자리(월드 난수)
+    host.Bind("RandomRingPos", [this]() {
+        float x = 0.0f;
+        float y = 0.0f;
+        RingPosition(NextRandom() * 6.2831853f, x, y);
+        return loom::Vec2{x, y};
+    });
+    // 보물 상자. 주운 상자 수를 늘리고, 레벨업 스크립트가 하나씩 열고 ConsumeChest 한다
+    host.Property("PendingChests", [this]() -> int64_t { return pendingChests_; });
+    host.Bind("ConsumeChest", [this]() {
+        if (pendingChests_ > 0) {
+            pendingChests_--;
+        }
+    });
+    // 화면 가운데 알림. 새로 부르면 앞의 것을 바꾼다
+    host.Bind("Announce", [this](std::string_view text, int64_t ticks) {
+        banner_.text = std::string(text);
+        banner_.ticks = static_cast<int>(std::max<int64_t>(ticks, 0));
+    });
+    // 런을 클리어로 끝낸다
+    host.Bind("ClearRun", [this]() { ClearRun(); });
 }
 
 }  // namespace survivor

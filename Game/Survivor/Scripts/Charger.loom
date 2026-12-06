@@ -1,0 +1,62 @@
+// 엘리트 돌격 기사(개체 적). 다가오다가 가까워지면 멈춰 예고하고, 예고를 시작할 때 본 쪽으로 돌진한 뒤 잠깐 쉰다.
+// 쪽은 예고를 시작할 때 정하므로 예고를 보고 비켜설 수 있다
+
+script Charger
+{
+    const float DASH_RANGE = 70.0;  // 이 거리 안이면 돌진을 준비한다
+    const int WARN = 0.6s;
+    const float DASH_SPEED = 3.0;   // 틱당 픽셀
+    const int DASH_TIME = 0.5s;
+    const int REST = 0.6s;
+
+    vec2 _dir = vec2(1.0, 0.0);
+
+    vec2 ToPlayer()
+    {
+        vec2 to = PlayerPos - self.Pos;
+        float dist = Length(to);
+        if (dist < 0.001)
+        {
+            return vec2(1.0, 0.0);
+        }
+        return to / dist;
+    }
+
+    initial state Approach
+    {
+        update
+        {
+            SetMove(ToPlayer() * self.Speed);
+        }
+
+        enter
+        {
+            wait until Distance(PlayerPos, self.Pos) < DASH_RANGE;
+            go Windup;
+        }
+    }
+
+    state Windup
+    {
+        enter
+        {
+            _dir = ToPlayer();
+            SetMove(vec2(0.0, 0.0));
+            Telegraph(WARN);
+            wait WARN;
+            go Dash;
+        }
+    }
+
+    state Dash
+    {
+        enter
+        {
+            SetMove(_dir * DASH_SPEED);
+            wait DASH_TIME;
+            SetMove(vec2(0.0, 0.0));
+            wait REST;
+            go Approach;
+        }
+    }
+}

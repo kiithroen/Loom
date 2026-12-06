@@ -108,6 +108,9 @@ void World::Reset() {
     endedHitboxes_.clear();
     gems_.clear();
     effects_.clear();
+    chests_.clear();
+    banner_ = {};
+    pendingChests_ = 0;
     player_ = {};
     player_.hp = MaxHp();
     pendingLevelUps_ = 0;
@@ -253,7 +256,7 @@ int World::SkillLevel(std::string_view name) const {
 
 void World::Step(const Input& input) {
     ++tick_;
-    if (player_.dead) {
+    if (RunOver()) {
         if (input.confirmPressed) {
             Reset();
         }
@@ -273,6 +276,7 @@ void World::Step(const Input& input) {
     StepHitboxes();
     ContactDamage();
     StepGems();
+    StepChests();
     Cleanup();
 }
 
@@ -677,11 +681,57 @@ void World::MoveEnemies() {
         if (e.flashTicks > 0) {
             e.flashTicks--;
         }
+        if (e.scripted.warnTicks > 0) {
+            e.scripted.warnTicks--;
+        }
+    }
+}
+
+void World::StepShot(Hitbox& shot) {
+    shot.x += shot.vx;
+    shot.y += shot.vy;
+    if (!player_.dead && player_.invulnTicks == 0 &&
+        Len(shot.x - player_.x, shot.y - player_.y) < shot.radius + kTuning.playerRadius) {
+        DamagePlayer(shot.damage);
+        shot.dead = true;
+        return;
+    }
+    if (shot.ticks > 0 && --shot.ticks == 0) {
+        shot.dead = true;
+    }
+}
+
+int World::SpawnShot(float x, float y, float vx, float vy, float radius, int damage, int ticks, int owner,
+                     loom::ObjectHandle ownerHandle) {
+    Hitbox h;
+    h.id = nextHitboxId_++;
+    h.owner = owner;
+    h.ownerHandle = ownerHandle;
+    h.look = HitboxLook::Shot;
+    h.hostile = true;
+    h.x = x;
+    h.y = y;
+    h.vx = vx;
+    h.vy = vy;
+    h.radius = radius;
+    h.damage = damage;
+    h.ticks = ticks > 0 ? ticks : -1;
+    hitboxes_.push_back(std::move(h));
+    return hitboxes_.back().id;
+}
+
+void World::ClearRun() {
+    if (!player_.dead) {
+        player_.cleared = true;
+        CloseChoice();
     }
 }
 
 void World::KillEnemy(Enemy& enemy, loom::ObjectHandle killer) {
     DropGem(enemy.x, enemy.y, enemy.xp);
+    if (kEnemyKinds[static_cast<size_t>(enemy.kind)].chest) {
+        chests_.push_back({enemy.x, enemy.y});
+    }
     effects_.push_back({enemy.x, enemy.y, enemy.radius, kTuning.deathFxTicks});
     kills_++;
     if (killer.IsValid()) {
@@ -812,6 +862,10 @@ void World::StepHitboxes() {
         }
         if (h.owner >= 0 && (!sched || !sched->IsAlive(h.ownerHandle))) {
             h.dead = true;
+            continue;
+        }
+        if (h.hostile) {
+            StepShot(h);
             continue;
         }
         if (h.rehit > 0 && h.hits.size() >= 64) {
@@ -945,6 +999,17 @@ void World::AddXp(int amount) {
     }
 }
 
+void World::StepChests() {
+    if (player_.dead) {
+        return;
+    }
+    const size_t before = chests_.size();
+    std::erase_if(chests_, [this](const Chest& c) {
+        return Len(c.x - player_.x, c.y - player_.y) <= kTuning.chestPickupRadius;
+    });
+    pendingChests_ += static_cast<int>(before - chests_.size());
+}
+
 int World::XpToNext() const { return kTuning.xpBase + kTuning.xpGrowth * (player_.level - 1); }
 
 // ---- 보정치 ----
@@ -1018,6 +1083,9 @@ void World::Cleanup() {
         fx.ticks--;
     }
     std::erase_if(effects_, [](const Effect& fx) { return fx.ticks <= 0; });
+    if (banner_.ticks > 0) {
+        banner_.ticks--;
+    }
     RelocateFarEnemies();
     NotifyStatsIfChanged();
 }

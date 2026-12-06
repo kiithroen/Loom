@@ -47,6 +47,8 @@ Color EnemyColor(int kind) {
         case 0: return {170, 100, 230, 255};
         case 1: return {90, 190, 90, 255};
         case 2: return {150, 40, 40, 255};
+        case 3: return {120, 150, 190, 255};
+        case 4: return {60, 200, 190, 255};
         default: return {150, 150, 150, 255};
     }
 }
@@ -122,6 +124,30 @@ void DrawEnemies(const World& world, const FieldView& cam) {
         } else if (e.brain == Brain::Scripted) {
             DrawCircleLines(ix, iy, e.radius + 1.0f, {255, 230, 120, 255});
         }
+        // 예고: 두 겹 고리가 줄어들며 빨강·주황으로 깜빡인다. 맞아 번쩍여도 보이도록 끄지 않는다
+        if (e.scripted.warnTicks > 0) {
+            const Color ring = (world.TickCount() / 4) % 2 == 0 ? Color{255, 60, 60, 255} : Color{255, 170, 60, 255};
+            const float r = e.radius + 2.0f + static_cast<float>(e.scripted.warnTicks % 12) * 0.5f;
+            DrawCircleLines(ix, iy, r, ring);
+            DrawCircleLines(ix, iy, r + 1.0f, ring);
+        }
+    }
+}
+
+void DrawChests(const World& world, const FieldView& cam) {
+    for (const Chest& c : world.Chests()) {
+        const float sx = c.x - cam.x;
+        const float sy = c.y - cam.y;
+        if (!OnScreen(sx, sy, 8.0f)) {
+            continue;
+        }
+        const int ix = static_cast<int>(std::lround(sx));
+        const int iy = static_cast<int>(std::lround(sy));
+        const int bob = (world.TickCount() / 20) % 2;
+        DrawRectangle(ix - 5, iy - 4 - bob, 10, 8, {170, 110, 40, 255});
+        DrawRectangle(ix - 5, iy - 1 - bob, 10, 1, {90, 55, 20, 255});
+        DrawRectangle(ix - 1, iy - 2 - bob, 2, 3, {255, 220, 90, 255});
+        DrawRectangleLines(ix - 5, iy - 4 - bob, 10, 8, {255, 220, 90, 255});
     }
 }
 
@@ -166,6 +192,10 @@ void DrawHitbox(const Hitbox& h, const FieldView& cam, int64_t tick) {
         case HitboxLook::Burst:
             DrawCircle(ix, iy, h.radius, Fade({255, 250, 200, 255}, 0.35f));
             DrawCircleLines(ix, iy, h.radius, Fade({255, 255, 255, 255}, 0.8f));
+            break;
+        case HitboxLook::Shot:
+            DrawCircle(ix, iy, std::max(2.0f, h.radius), {255, 70, 120, 255});
+            DrawCircle(ix, iy, std::max(1.0f, h.radius * 0.4f), {255, 210, 230, 255});
             break;
         case HitboxLook::Count:
             break;
@@ -222,6 +252,34 @@ void DrawHud(const World& world) {
         const std::string line = skills[static_cast<size_t>(i)].name + " " + std::to_string(skills[static_cast<size_t>(i)].level);
         DrawText(line.c_str(), 3, kHudHeight + 3 + i * kFont, kFont, Fade(kHudText, 0.85f));
     }
+
+    // 보스가 살아 있으면 HUD 바로 아래 오른쪽에 체력 막대
+    for (const Enemy& e : world.Enemies()) {
+        const EnemyKindInfo& kind = kEnemyKinds[static_cast<size_t>(e.kind)];
+        if (!kind.boss) {
+            continue;
+        }
+        constexpr int kBarW = 120;
+        const int x = kVirtualWidth - kBarW - 4;
+        const int y = kHudHeight + 4;
+        const float hp = std::clamp(static_cast<float>(e.hp) / static_cast<float>(std::max(1, kind.hp)), 0.0f, 1.0f);
+        DrawText(kind.name, x - MeasureText(kind.name, kFont) - 4, y - 1, kFont, kHudText);
+        DrawRectangle(x, y, kBarW, 6, kHpBack);
+        DrawRectangle(x, y, static_cast<int>(std::lround(kBarW * hp)), 6, {200, 60, 200, 255});
+        DrawRectangleLines(x, y, kBarW, 6, Fade(kHudText, 0.6f));
+        break;
+    }
+}
+
+void DrawBanner(const World& world) {
+    const Banner& banner = world.CurrentBanner();
+    if (banner.ticks <= 0 || banner.text.empty()) {
+        return;
+    }
+    const int w = MeasureText(banner.text.c_str(), kFont) + 16;
+    const int y = kHudHeight + 30;
+    DrawRectangle((kVirtualWidth - w) / 2, y - 4, w, kFont + 8, Fade(BLACK, 0.6f));
+    DrawTextCentered(banner.text, kVirtualWidth / 2, y, {255, 220, 90, 255});
 }
 
 void DrawChoicePanel(const World& world) {
@@ -252,12 +310,31 @@ void DrawChoicePanel(const World& world) {
     DrawTextCentered("Up/Down + A", kVirtualWidth / 2, kVirtualHeight - 14, Color{170, 170, 190, 255});
 }
 
-void DrawGameOver(const World& world) {
-    DrawRectangle(0, kHudHeight, kVirtualWidth, kVirtualHeight - kHudHeight, Fade(BLACK, 0.7f));
+// 런 결과: 쓰러짐·클리어 제목, 시간·처치 수·레벨, 가진 스킬 두 줄
+void DrawResult(const World& world) {
+    DrawRectangle(0, kHudHeight, kVirtualWidth, kVirtualHeight - kHudHeight, Fade(BLACK, 0.75f));
     const int cx = kVirtualWidth / 2;
-    DrawTextCentered("GAME OVER", cx, 58, kError);
-    DrawTextCentered("Survived " + FormatTime(world.RunTicks()) + "  Kills " + std::to_string(world.Kills()), cx, 78, kHudText);
-    DrawTextCentered("Press A or R to restart", cx, 98, Color{200, 200, 215, 255});
+    const bool cleared = world.PlayerState().cleared;
+    DrawTextCentered(cleared ? "CLEAR" : "GAME OVER", cx, 36, cleared ? Color{255, 220, 90, 255} : kError);
+    DrawTextCentered("Time " + FormatTime(world.RunTicks()) + "   Kills " + std::to_string(world.Kills()) + "   Lv " +
+                         std::to_string(world.PlayerState().level),
+                     cx, 58, kHudText);
+    std::string lines[2];
+    int line = 0;
+    for (const Skill& skill : world.Skills()) {
+        std::string item = skill.name + " " + std::to_string(skill.level);
+        std::string& target = lines[line];
+        const std::string next = target.empty() ? item : target + "  " + item;
+        if (MeasureText(next.c_str(), kFont) > kVirtualWidth - 16 && !target.empty() && line == 0) {
+            line = 1;
+            lines[1] = item;
+            continue;
+        }
+        target = next;
+    }
+    DrawTextCentered(lines[0], cx, 84, Color{190, 195, 215, 255});
+    DrawTextCentered(lines[1], cx, 96, Color{190, 195, 215, 255});
+    DrawTextCentered("Press A or R to restart", cx, 124, Color{200, 200, 215, 255});
 }
 
 std::string Truncate(const std::string& text) {
@@ -279,18 +356,20 @@ void RenderWorld(const World& world, const RenderOverlay& overlay) {
     DrawGround(cam);
     DrawGems(world, cam);
     DrawEffects(world, cam);
+    DrawChests(world, cam);
     DrawEnemies(world, cam);
     for (const Hitbox& h : world.Hitboxes()) {
         DrawHitbox(h, cam, world.TickCount());
     }
     DrawPlayer(world, cam);
     DrawHud(world);
+    DrawBanner(world);
 
     if (world.CurrentChoice().open) {
         DrawChoicePanel(world);
     }
-    if (world.PlayerState().dead) {
-        DrawGameOver(world);
+    if (world.RunOver()) {
+        DrawResult(world);
     }
     if (overlay.paused) {
         DrawTextCentered("PAUSED", kVirtualWidth / 2, kVirtualHeight / 2 - 5, WHITE);

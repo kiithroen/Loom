@@ -1,6 +1,12 @@
-// 웨이브 시간표. 물결마다 트랙 하나다. 시작 시각은 런 시간(RunTicks)으로 기다리므로 핫 리로드로 다시 띄워도 시간표가 맞는다
+// 웨이브 시간표와 런 규칙. 물결마다 트랙 하나다. 시작 시각은 런 시간(RunTicks)으로 기다리므로 핫 리로드로 다시 띄워도 시간표가 맞는다.
+// 엘리트가 주기적으로 오고, 보스가 나온 뒤 클리어 시각까지 버티면 런을 클리어로 끝낸다
 
 const int SOFT_CAP = 250;  // 이보다 많으면 상시 물결을 쉰다
+const int ELITE_START = 90s;
+const int ELITE_GAP = 60s;
+const int BOSS_TIME = 240s;
+const int CLEAR_TIME = 300s;
+const int BANNER = 2.5s;
 
 script Director
 {
@@ -52,6 +58,32 @@ script Director
                     SpawnRing(EnemyKind.Brute, 1 + RunTicks / 120s);
                     wait 10s;
                 }
+            }
+            // 엘리트 돌격 기사(Charger.loom). 쓰러뜨리면 보물 상자를 떨어뜨린다. 보스가 나오면 그친다
+            track
+            {
+                wait until RunTicks >= ELITE_START;
+                while (RunTicks < BOSS_TIME)
+                {
+                    if (SpawnScriptedEnemy("Charger", EnemyKind.Knight, RandomRingPos()))
+                    {
+                        Announce("A knight approaches", BANNER);
+                    }
+                    wait ELITE_GAP;
+                }
+            }
+            // 보스(Lich.loom)
+            track
+            {
+                wait until RunTicks >= BOSS_TIME;
+                SpawnScriptedEnemy("Lich", EnemyKind.Lich, RandomRingPos());
+                Announce("The Lich has come", BANNER);
+            }
+            // 클리어 시각까지 버티면 런을 끝낸다. 보스를 쓰러뜨렸는지는 보지 않는다
+            track
+            {
+                wait until RunTicks >= CLEAR_TIME;
+                ClearRun();
             }
         }
     }

@@ -1372,6 +1372,407 @@ bool RunKillReactionTest(std::string& reason) {
     return NoRuntimeErrors(world, reason);
 }
 
+// ---- 엘리트·보스·상자·클리어 ----
+
+int KindIndex(std::string_view name) {
+    for (size_t i = 0; i < kEnemyKinds.size(); ++i) {
+        if (name == kEnemyKinds[i].name) {
+            return static_cast<int>(i);
+        }
+    }
+    return -1;
+}
+
+// 테이블에서 그 종류의 첫 적. 없으면 nullptr
+const Enemy* FirstOfKind(const World& world, int kind) {
+    for (const Enemy& e : world.Enemies()) {
+        if (e.kind == kind) {
+            return &e;
+        }
+    }
+    return nullptr;
+}
+
+int CountOfKind(const World& world, int kind) {
+    int count = 0;
+    for (const Enemy& e : world.Enemies()) {
+        count += e.kind == kind ? 1 : 0;
+    }
+    return count;
+}
+
+bool RunEliteDashTest(std::string& reason) {
+    // 돌격 기사: 다가오다 멈춰 예고하고, 예고를 시작할 때 본 쪽으로 종류 속도보다 훨씬 빠르게 돌진한다.
+    // 예고 동안 플레이어가 비켜서도 쪽은 바뀌지 않는다
+    World world;
+    if (!Load(world, GameScripts({"Charger"}), reason)) {
+        return false;
+    }
+    world.SetGodMode(true);
+    const int knight = KindIndex("Knight");
+    const int index = world.SpawnScriptedEnemy("Charger", knight, 120.0f, 0.0f);
+    if (index < 0) {
+        reason = "기사를 띄우지 못했다";
+        return false;
+    }
+    const int id = world.Enemies()[static_cast<size_t>(index)].id;
+    const float speed = kEnemyKinds[static_cast<size_t>(knight)].speed;
+    bool warned = false;
+    bool moved = false;
+    float lastX = 120.0f;
+    float lastY = 0.0f;
+    for (int t = 0; t < 10 * survivor::kTickRate; ++t) {
+        world.Step({});
+        const Enemy* e = FindEnemy(world, id);
+        if (!e) {
+            reason = "기사가 사라졌다";
+            return false;
+        }
+        const float dx = e->x - lastX;
+        const float dy = e->y - lastY;
+        lastX = e->x;
+        lastY = e->y;
+        if (!warned && e->scripted.warnTicks == 0) {
+            moved = moved || std::abs(dx) > speed * 0.5f;
+        }
+        if (e->scripted.warnTicks > 0) {
+            if (!warned) {
+                // 예고를 시작한 틱에 플레이어가 위로 비켜선다
+                world.TeleportPlayer(0.0f, -100.0f);
+            }
+            warned = true;
+            if (std::abs(dx) + std::abs(dy) > speed * 0.5f) {
+                reason = "예고 동안 멈추지 않았다";
+                return false;
+            }
+            continue;
+        }
+        if (warned && std::abs(dx) + std::abs(dy) > speed * 2.0f) {
+            // 처음 플레이어가 있던 쪽(-x)으로 간다
+            if (dx >= 0.0f || std::abs(dy) > std::abs(dx) * 0.2f) {
+                reason = "돌진 쪽이 예고를 시작할 때의 쪽이 아니다";
+                return false;
+            }
+            if (!moved) {
+                reason = "예고 전에 다가오지 않았다";
+                return false;
+            }
+            return NoRuntimeErrors(world, reason);
+        }
+    }
+    reason = warned ? "예고 뒤에 돌진하지 않았다" : "가까워져도 예고하지 않았다";
+    return false;
+}
+
+// 첫 Step 에 (x, y) 를 덮는 큰 피해 히트박스를 한 틱 띄우는 웨이브 스크립트
+std::string KillAtStart(float x, float y) {
+    return "script Director { initial state S { enter { SpawnHitbox(HitboxLook.Burst, vec2(" + std::to_string(x) + ", " +
+           std::to_string(y) + "), 20.0, 1000000, 1); } } }\n";
+}
+
+bool RunEliteChestTest(std::string& reason) {
+    // 상자 플래그가 있는 종류는 쓰러진 자리에 상자를 떨어뜨리고, 없는 종류는 떨어뜨리지 않는다. 닿으면 밀린 상자가 된다
+    const int knight = KindIndex("Knight");
+    int plain = -1;
+    for (size_t i = 0; i < kEnemyKinds.size() && plain < 0; ++i) {
+        plain = kEnemyKinds[i].chest ? -1 : static_cast<int>(i);
+    }
+    if (knight < 0 || !kEnemyKinds[static_cast<size_t>(knight)].chest || plain < 0) {
+        reason = "종류 표에 상자를 떨어뜨리는 종류와 아닌 종류가 함께 있어야 한다";
+        return false;
+    }
+    constexpr float kAt = 40.0f;
+    for (int kind : {plain, knight}) {
+        World world;
+        if (!Load(world, KillAtStart(kAt, 0.0f), reason)) {
+            return false;
+        }
+        world.SpawnEnemy(kind, kAt, 0.0f);
+        StepIdle(world, 2);
+        if (world.Kills() != 1) {
+            reason = "적을 쓰러뜨리지 못했다";
+            return false;
+        }
+        const bool expect = kEnemyKinds[static_cast<size_t>(kind)].chest;
+        if (static_cast<int>(world.Chests().size()) != (expect ? 1 : 0)) {
+            reason = std::string(kEnemyKinds[static_cast<size_t>(kind)].name) + " 의 상자 드랍이 종류 표와 다르다";
+            return false;
+        }
+        if (!expect) {
+            continue;
+        }
+        const survivor::Chest chest = world.Chests().front();
+        if (std::abs(chest.x - kAt) > kEnemyKinds[static_cast<size_t>(kind)].speed * 2.0f + kTolerance || world.PendingChests() != 0) {
+            reason = "상자가 쓰러진 자리에 있지 않거나 닿기 전에 주웠다";
+            return false;
+        }
+        world.TeleportPlayer(chest.x, chest.y);
+        StepIdle(world, 1);
+        if (!world.Chests().empty() || world.PendingChests() != 1) {
+            reason = "닿아도 상자를 줍지 않았다";
+            return false;
+        }
+        if (!NoRuntimeErrors(world, reason)) {
+            return false;
+        }
+    }
+    return true;
+}
+
+bool RunChestOpensTest(std::string& reason) {
+    // 상자는 선택 화면 없이 열린다. 진화 조건이 맞으면 진화하고, 아니면 가진 스킬 하나가 한 레벨 오른다
+    for (bool evolve : {true, false}) {
+        World world;
+        if (!Load(world, GameScripts({"Common", "Bolt", "Passives", "Progression"}) + KillAtStart(40.0f, 0.0f), reason)) {
+            return false;
+        }
+        const int knight = KindIndex("Knight");
+        world.SpawnEnemy(knight, 40.0f, 0.0f);
+        StepIdle(world, 2);
+        if (evolve) {
+            constexpr int kGrants = 10;  // 최대 레벨을 넘길 만큼(최대 레벨은 Progression 의 표가 정한다)
+            for (int i = 0; i < kGrants; ++i) {
+                world.GrantSkill("Bolt");
+            }
+            world.GrantSkill("Might");
+        }
+        const int boltBefore = world.SkillLevel("Bolt");
+        const int mightBefore = world.SkillLevel("Might");
+        if (world.Chests().empty()) {
+            reason = "기사가 상자를 떨어뜨리지 않았다";
+            return false;
+        }
+        world.TeleportPlayer(world.Chests().front().x, world.Chests().front().y);
+        // 기사의 보석도 함께 주워 레벨업 선택 화면이 뜰 수 있다. 상자는 그 답을 기다리지 않고 먼저 열린다
+        StepIdle(world, 3);
+        if (world.PendingChests() != 0) {
+            reason = "상자가 열리지 않았다";
+            return false;
+        }
+        if (world.CurrentBanner().ticks <= 0 || world.CurrentBanner().text.rfind("Chest", 0) != 0) {
+            reason = "상자를 연 알림이 없다";
+            return false;
+        }
+        if (evolve) {
+            if (world.SkillLevel("HolyBolt") != boltBefore || world.SkillLevel("Bolt") != 0) {
+                reason = "진화 조건이 맞았는데 상자가 진화시키지 않았다";
+                return false;
+            }
+        } else if (world.SkillLevel("Bolt") + world.SkillLevel("Might") != boltBefore + mightBefore + 1) {
+            reason = "상자가 가진 스킬 하나를 한 레벨 올리지 않았다";
+            return false;
+        }
+        if (!NoRuntimeErrors(world, reason)) {
+            return false;
+        }
+    }
+    return true;
+}
+
+bool RunEnemyShotTest(std::string& reason) {
+    // 적 탄은 플레이어만 맞히고 맞히면 사라진다. 적과 겹쳐도 지나가고, 무적인 플레이어도 지나간다
+    constexpr int kDamage = 7;
+    constexpr float kSpeed = 1.0f;
+    constexpr float kRadius = 2.0f;
+    constexpr int kLimit = 2 * survivor::kTickRate;
+    {
+        World world;
+        if (!Load(world, std::string(kIdleScript), reason)) {
+            return false;
+        }
+        const int full = world.PlayerState().hp;
+        world.SpawnShot(0.0f, 30.0f, 0.0f, -kSpeed, kRadius, kDamage, 0);
+        int t = 0;
+        while (t < kLimit && world.PlayerState().hp == full) {
+            world.Step({});
+            ++t;
+        }
+        if (world.PlayerState().hp != full - kDamage || !HitboxesOf(world, HitboxLook::Shot).empty()) {
+            reason = "적 탄이 플레이어를 한 번 맞히고 사라지지 않았다";
+            return false;
+        }
+    }
+    {
+        World world;
+        if (!Load(world, std::string(kIdleScript), reason)) {
+            return false;
+        }
+        world.DamagePlayer(1);
+        const int hurt = world.PlayerState().hp;
+        world.SpawnShot(0.0f, 8.0f, 0.0f, -kSpeed, kRadius, kDamage, 0);
+        StepIdle(world, std::min(kTuning.invulnTicks - 1, 20));
+        if (world.PlayerState().hp != hurt || HitboxesOf(world, HitboxLook::Shot).empty()) {
+            reason = "무적인 플레이어를 적 탄이 맞혔다";
+            return false;
+        }
+    }
+    World world;
+    if (!Load(world, std::string(kIdleScript), reason)) {
+        return false;
+    }
+    // 플레이어에게서 먼 덩치의 앞을 가로지르는 탄
+    const int brute = world.SpawnEnemy(kBrute, 100.0f, 0.0f);
+    const int bruteId = world.Enemies()[static_cast<size_t>(brute)].id;
+    world.SpawnShot(100.0f, 30.0f, 0.0f, -kSpeed, kRadius, kDamage, 0);
+    bool overlapped = false;
+    for (int t = 0; t < kLimit; ++t) {
+        world.Step({});
+        const Enemy* e = FindEnemy(world, bruteId);
+        if (!e || e->hp != kEnemyKinds[kBrute].hp || e->flashTicks > 0) {
+            reason = "적 탄이 적을 때렸다";
+            return false;
+        }
+        for (const Hitbox* h : HitboxesOf(world, HitboxLook::Shot)) {
+            overlapped = overlapped || DistanceTo(*e, h->x, h->y) < e->radius + h->radius;
+        }
+    }
+    if (!overlapped) {
+        reason = "적 탄이 적과 겹치지 않아 확인하지 못했다";
+        return false;
+    }
+    return NoRuntimeErrors(world, reason);
+}
+
+bool RunBossPhasesTest(std::string& reason) {
+    // 보스: 체력이 절반보다 많으면 예고한 뒤 한 틱에 여러 탄을 사방으로 뿌리고 박쥐를 부르지 않는다.
+    // 절반 아래로 깎이면 화를 내고(알림) 박쥐를 부르며 탄을 계속 쏜다
+    const int lich = KindIndex("Lich");
+    const int lichHp = kEnemyKinds[static_cast<size_t>(lich)].hp;
+    const int cut = lichHp * 6 / 10;
+    constexpr int kCutSecond = 8;
+    // 정해진 시각에 보스 자리에 체력의 6할을 깎는 히트박스를 띄운다
+    const std::string cutter = "script Director { initial state S { enter { wait until RunTicks >= " + std::to_string(kCutSecond) +
+                               "s; SpawnHitbox(HitboxLook.Burst, NearestEnemyPos(1000.0), 30.0, " + std::to_string(cut) +
+                               ", 1); } } }\n";
+    World world;
+    if (!Load(world, GameScripts({"Common", "Lich"}) + cutter, reason)) {
+        return false;
+    }
+    world.SetGodMode(true);
+    world.SpawnScriptedEnemy("Lich", lich, 150.0f, 0.0f);
+    bool warned = false;
+    int maxVolley = 0;
+    for (int t = 1; t < kCutSecond * survivor::kTickRate; ++t) {
+        const size_t shotsBefore = HitboxesOf(world, HitboxLook::Shot).size();
+        world.Step({});
+        const Enemy* boss = FirstOfKind(world, lich);
+        if (!boss) {
+            reason = "보스가 사라졌다";
+            return false;
+        }
+        warned = warned || boss->scripted.warnTicks > 0;
+        const int added = static_cast<int>(HitboxesOf(world, HitboxLook::Shot).size()) - static_cast<int>(shotsBefore);
+        if (added > 0 && !warned) {
+            reason = "예고 없이 탄을 쏘았다";
+            return false;
+        }
+        maxVolley = std::max(maxVolley, added);
+        if (world.EnemyCount() != 1) {
+            reason = "첫 페이즈에 박쥐를 불렀다";
+            return false;
+        }
+    }
+    constexpr int kMinVolley = 4;
+    if (maxVolley < kMinVolley) {
+        reason = "첫 페이즈에 탄을 사방으로 뿌리지 않았다";
+        return false;
+    }
+    bool banner = false;
+    for (int t = 0; t < 8 * survivor::kTickRate; ++t) {
+        world.Step({});
+        banner = banner || world.CurrentBanner().ticks > 0;
+        const Enemy* boss = FirstOfKind(world, lich);
+        if (!boss || boss->hp * 2 >= lichHp) {
+            reason = "보스 체력이 절반 아래로 깎이지 않았다";
+            return false;
+        }
+        if (banner && CountOfKind(world, kBat) > 0 && !HitboxesOf(world, HitboxLook::Shot).empty()) {
+            return NoRuntimeErrors(world, reason);
+        }
+    }
+    reason = banner ? "화난 뒤 박쥐를 부르거나 탄을 쏘지 않았다" : "화내는 알림이 없다";
+    return false;
+}
+
+bool RunClearRunTest(std::string& reason) {
+    // ClearRun 이면 결과 화면으로 넘어가 런 시간이 멈추고, 확정 입력으로 처음부터 다시 한다
+    World world;
+    constexpr int kClearTick = 10;
+    if (!Load(world, "script Director { initial state S { enter { wait " + std::to_string(kClearTick) + "; ClearRun(); } } }\n",
+              reason)) {
+        return false;
+    }
+    StepIdle(world, kClearTick + 2);
+    if (!world.PlayerState().cleared || !world.RunOver()) {
+        reason = "ClearRun 이 런을 끝내지 않았다";
+        return false;
+    }
+    const int64_t frozen = world.RunTicks();
+    StepIdle(world, 30);
+    if (world.RunTicks() != frozen) {
+        reason = "클리어 뒤에도 런 시간이 흘렀다";
+        return false;
+    }
+    Input confirm;
+    confirm.confirmPressed = true;
+    world.Step(confirm);
+    if (world.RunOver() || world.RunTicks() != 0) {
+        reason = "확정 입력으로 다시 시작하지 않았다";
+        return false;
+    }
+    return NoRuntimeErrors(world, reason);
+}
+
+bool RunDirectorRunRulesTest(std::string& reason) {
+    // 실제 웨이브 시간표: 엘리트가 먼저 오고, 보스가 알림과 함께 나온 뒤, 시간이 되면 런을 클리어로 끝낸다.
+    // 적 수를 낮게 두려고 매 틱 잡몹만 쓰러뜨리는 히트박스를 띄운다(피해 = 상자·보스가 아닌 종류의 최대 체력이라
+    // 엘리트·보스는 한 틱에 쓰러지지 않는다)
+    int sweep = 0;
+    for (const survivor::EnemyKindInfo& kind : kEnemyKinds) {
+        if (!kind.chest && !kind.boss) {
+            sweep = std::max(sweep, kind.hp);
+        }
+    }
+    const std::string sweeper = "script Progression { initial state S { update { SpawnHitbox(HitboxLook.Burst, PlayerPos, 1000.0, " +
+                                std::to_string(sweep) + ", 1); } } }\n";
+    World world;
+    if (!Load(world, GameScripts({"Common", "Director", "Encircle", "Charger", "Lich"}) + sweeper, reason)) {
+        return false;
+    }
+    world.SetGodMode(true);
+    const int knight = KindIndex("Knight");
+    const int lich = KindIndex("Lich");
+    int64_t knightTick = -1;
+    int64_t lichTick = -1;
+    bool lichBanner = false;
+    constexpr int kLimit = 10 * 60 * survivor::kTickRate;
+    for (int t = 0; t < kLimit && !world.RunOver(); ++t) {
+        world.Step({});
+        if (knightTick < 0 && FirstOfKind(world, knight)) {
+            knightTick = world.RunTicks();
+        }
+        if (lichTick < 0 && FirstOfKind(world, lich)) {
+            lichTick = world.RunTicks();
+            lichBanner = world.CurrentBanner().ticks > 0;
+        }
+        if (!world.RuntimeErrors().empty()) {
+            break;
+        }
+    }
+    if (!NoRuntimeErrors(world, reason)) {
+        return false;
+    }
+    if (knightTick < 0 || lichTick < 0 || !world.PlayerState().cleared) {
+        reason = "엘리트·보스·클리어 가운데 일어나지 않은 것이 있다";
+        return false;
+    }
+    if (!(knightTick < lichTick && lichTick < world.RunTicks()) || !lichBanner) {
+        reason = "엘리트 → 보스(알림) → 클리어 순서가 아니다";
+        return false;
+    }
+    return true;
+}
+
 }  // namespace
 
 void RunSurvivorTests(int& passed, int& failed) {
@@ -1408,4 +1809,11 @@ void RunSurvivorTests(int& passed, int& failed) {
     RunTest("Survivor/evolution", RunEvolutionTest, passed, failed);
     RunTest("Survivor/holybolt_override", RunHolyBoltOverrideTest, passed, failed);
     RunTest("Survivor/kill_reaction", RunKillReactionTest, passed, failed);
+    RunTest("Survivor/elite_dash", RunEliteDashTest, passed, failed);
+    RunTest("Survivor/elite_chest", RunEliteChestTest, passed, failed);
+    RunTest("Survivor/chest_opens", RunChestOpensTest, passed, failed);
+    RunTest("Survivor/enemy_shot", RunEnemyShotTest, passed, failed);
+    RunTest("Survivor/boss_phases", RunBossPhasesTest, passed, failed);
+    RunTest("Survivor/clear_run", RunClearRunTest, passed, failed);
+    RunTest("Survivor/director_run_rules", RunDirectorRunRulesTest, passed, failed);
 }

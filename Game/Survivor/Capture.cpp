@@ -1,6 +1,7 @@
 // 서바이버 샘플 화면 확인용 캡처 도구(데스크톱 전용). 숨긴 창에서 느린 원을 그리며 걷고(레벨업 선택은 아래로 한 칸 옮겨 고른다)
-// 정해진 틱의 화면을 한 장의 PNG 시트로 모은다. 사용: loom_survivor_capture [skills] <출력.png>
-// skills 장면은 시작하자마자 공격 스킬을 최대 레벨로 올리고 진화까지 시켜 둔 채 같은 길을 걷는다
+// 정해진 틱의 화면을 한 장의 PNG 시트로 모은다. 사용: loom_survivor_capture [skills|boss] <출력.png>
+// skills 장면은 시작하자마자 공격 스킬을 최대 레벨로 올리고 진화까지 시켜 둔 채 같은 길을 걷는다.
+// boss 장면은 시작하자마자 엘리트와 보스를 띄우고, 상자가 생기면 플레이어를 옮겨 줍게 하고, 마지막에 런을 클리어로 끝내 결과 화면을 찍는다
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
@@ -12,6 +13,7 @@
 #include "Framework/AssetDir.h"
 #include "Framework/FrameSheet.h"
 #include "Renderer.h"
+#include "Tuning.h"
 #include "World.h"
 #include "raylib.h"
 
@@ -31,6 +33,12 @@ constexpr float kLoopSeconds = 12.0f;
 constexpr int kSkillsCaptureTicks[] = {600, 610, 620, 1500, 1510, 1520, 2400, 2410, 2420};
 // skills 장면에서 최대 레벨까지 올릴 만큼 준다(최대 레벨은 스킬 스크립트의 표가 정한다)
 constexpr int kSkillsGrants = 5;
+// boss 장면은 종류마다 화면 안에서 처음 예고를 건 뒤 이 틱째에도 한 장 찍는다
+constexpr int kWarnCaptureOffset = 6;
+// boss 장면에서 찍는 틱. 마지막 틱 바로 전에 ClearRun 한다
+constexpr int kBossCaptureTicks[] = {150, 180, 240, 420, 600, 900, 1200, 1500, 1802};
+constexpr int kBossClearTick = 1800;
+
 
 // 공격 스킬 넷을 올리고 Bolt·Aura 를 진화시킨다. 진화 조건과 칸 수는 레벨업 스크립트 몫이라 여기서는 따지지 않는다
 void GrantShowcaseSkills(survivor::World& world) {
@@ -45,13 +53,28 @@ void GrantShowcaseSkills(survivor::World& world) {
     world.EvolveSkill("Aura", "SoulAura");
 }
 
+// boss 장면: skills 장면의 스킬을 주고(기사를 쓰러뜨려 상자를, 리치를 화나게 해 알림을 보려고) 플레이어 양쪽에 기사와 리치를 띄운다
+void SetupBossScene(survivor::World& world) {
+    GrantShowcaseSkills(world);
+    int knight = 0;
+    int lich = 0;
+    for (size_t i = 0; i < survivor::kEnemyKinds.size(); ++i) {
+        const std::string_view name = survivor::kEnemyKinds[i].name;
+        knight = name == "Knight" ? static_cast<int>(i) : knight;
+        lich = name == "Lich" ? static_cast<int>(i) : lich;
+    }
+    world.SpawnScriptedEnemy("Charger", knight, 110.0f, 20.0f);
+    world.SpawnScriptedEnemy("Lich", lich, -120.0f, -30.0f);
+}
+
 }  // namespace
 
 int main(int argc, char** argv) {
     const std::string_view scene = argc == 3 ? std::string_view(argv[1]) : std::string_view{};
     const bool skillsScene = scene == "skills";
-    if (argc < 2 || argc > 3 || (argc == 3 && !skillsScene)) {
-        std::fprintf(stderr, "사용: loom_survivor_capture [skills] <출력.png>\n");
+    const bool bossScene = scene == "boss";
+    if (argc < 2 || argc > 3 || (argc == 3 && !skillsScene && !bossScene)) {
+        std::fprintf(stderr, "사용: loom_survivor_capture [skills|boss] <출력.png>\n");
         return 2;
     }
     const char* outPath = argv[argc - 1];
@@ -71,18 +94,27 @@ int main(int argc, char** argv) {
     if (skillsScene) {
         world.Step({});
         GrantShowcaseSkills(world);
+    } else if (bossScene) {
+        world.Step({});
+        SetupBossScene(world);
     }
 
     int code = 0;
     RenderTexture2D target = LoadRenderTexture(survivor::kVirtualWidth, survivor::kVirtualHeight);
     {
         framework::FrameSheet sheet(kSheetColumns, kFrameScale);
-        std::vector<int> captureTicks = skillsScene
-                                            ? std::vector<int>(std::begin(kSkillsCaptureTicks), std::end(kSkillsCaptureTicks))
-                                            : std::vector<int>(std::begin(kCaptureTicks), std::end(kCaptureTicks));
+        std::vector<int> captureTicks(std::begin(kCaptureTicks), std::end(kCaptureTicks));
+        if (skillsScene) {
+            captureTicks.assign(std::begin(kSkillsCaptureTicks), std::end(kSkillsCaptureTicks));
+        } else if (bossScene) {
+            captureTicks.assign(std::begin(kBossCaptureTicks), std::end(kBossCaptureTicks));
+        }
         const float omega = 6.2831853f / (kLoopSeconds * survivor::kTickRate);
         int choiceTicks = 0;
-        bool choiceCaptured = skillsScene;
+        bool choiceCaptured = skillsScene || bossScene;
+        std::vector<int> warnedKinds;
+        bool chestTaken = false;
+        bool bannerCaptured = false;
         const int lastTick = *std::max_element(captureTicks.begin(), captureTicks.end());
         for (int tick = 1; tick <= lastTick + kChoiceCaptureOffset; ++tick) {
             survivor::Input in;
@@ -100,12 +132,36 @@ int main(int argc, char** argv) {
             } else {
                 choiceTicks = 0;
             }
+            if (bossScene && tick == kBossClearTick) {
+                world.ClearRun();
+            }
             // 첫 선택 화면이 열린 틱을 기억해 그 뒤 몇 틱째에 한 장 더 찍는다
             const bool wasOpen = world.CurrentChoice().open;
             world.Step(in);
             if (!choiceCaptured && !wasOpen && world.CurrentChoice().open) {
                 choiceCaptured = true;
                 captureTicks.push_back(tick + kChoiceCaptureOffset);
+            }
+            if (bossScene && !chestTaken && !world.Chests().empty()) {
+                chestTaken = true;
+                world.TeleportPlayer(world.Chests().front().x, world.Chests().front().y);
+            }
+            // 상자를 주운 뒤 선택 화면이 닫혀 알림이 보이는 첫 틱을 찍는다
+            if (chestTaken && !bannerCaptured && !world.CurrentChoice().open && world.CurrentBanner().ticks > 0) {
+                bannerCaptured = true;
+                captureTicks.push_back(tick);
+            }
+            if (bossScene) {
+                const survivor::Player& p = world.PlayerState();
+                for (const survivor::Enemy& e : world.Enemies()) {
+                    const bool onScreen = std::abs(e.x - p.x) < survivor::kVirtualWidth / 2.0f &&
+                                          std::abs(e.y - p.y) < (survivor::kVirtualHeight - survivor::kHudHeight) / 2.0f;
+                    if (e.scripted.warnTicks > 0 && onScreen &&
+                        std::find(warnedKinds.begin(), warnedKinds.end(), e.kind) == warnedKinds.end()) {
+                        warnedKinds.push_back(e.kind);
+                        captureTicks.push_back(tick + kWarnCaptureOffset);
+                    }
+                }
             }
             if (std::find(captureTicks.begin(), captureTicks.end(), tick) == captureTicks.end()) {
                 continue;

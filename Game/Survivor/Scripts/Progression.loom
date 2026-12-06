@@ -1,4 +1,5 @@
-// 레벨업. 스킬 목록에서 후보를 뽑아 묻고 고른 스킬을 준다. 후보 규칙(최대 레벨, 공격·패시브 칸 수, 진화 조건)은 여기서 정한다.
+// 레벨업과 보물 상자. 스킬 목록에서 후보를 뽑아 묻고 고른 스킬을 준다. 후보 규칙(최대 레벨, 공격·패시브 칸 수, 진화 조건)은 여기서 정한다.
+// 상자는 묻지 않고 진화나 가진 스킬 하나의 레벨업을 준다.
 // 후보 번호는 SKILLS 와 EVOLUTIONS 를 이어 센다: SKILLS.Length 보다 작으면 스킬, 아니면 진화다
 
 enum SkillKind { Attack, Passive }
@@ -46,6 +47,7 @@ const int MAX_ATTACK = 4;
 const int MAX_PASSIVE = 4;
 // 줄 수 있는 스킬이 없을 때 대신 채우는 체력
 const int FALLBACK_HEAL = 20;
+const int CHEST_BANNER = 2.5s;
 
 int MaxLevelOf(string id)
 {
@@ -156,6 +158,59 @@ int PickEligible(int skipA, int skipB)
     return -1;
 }
 
+// 가진 스킬 가운데 더 올릴 수 있는 것 하나를 고르게 뽑는다. 없으면 -1
+int PickOwnedUpgrade()
+{
+    int count = 0;
+    for (int i = 0; i < SKILLS.Length; i++)
+    {
+        if (SkillLevel(SKILLS[i].id) > 0 && Eligible(i))
+        {
+            count++;
+        }
+    }
+    if (count == 0)
+    {
+        return -1;
+    }
+    int target = RandomInt(0, count - 1);
+    for (int i = 0; i < SKILLS.Length; i++)
+    {
+        if (SkillLevel(SKILLS[i].id) == 0 || !Eligible(i))
+        {
+            continue;
+        }
+        if (target == 0)
+        {
+            return i;
+        }
+        target--;
+    }
+    return -1;
+}
+
+// 상자 하나를 연다. 조건이 맞은 진화가 있으면 진화, 없으면 가진 스킬 하나를 올리고, 그것도 없으면 체력을 채운다
+void OpenChest()
+{
+    int evolution = PickEvolution();
+    if (evolution >= 0)
+    {
+        int e = evolution - SKILLS.Length;
+        EvolveSkill(EVOLUTIONS[e].from, EVOLUTIONS[e].to);
+        Announce("Chest: " + EVOLUTIONS[e].name, CHEST_BANNER);
+        return;
+    }
+    int i = PickOwnedUpgrade();
+    if (i >= 0)
+    {
+        GrantSkill(SKILLS[i].id);
+        Announce("Chest: " + SKILLS[i].name + " Lv" + ToString(SkillLevel(SKILLS[i].id)), CHEST_BANNER);
+        return;
+    }
+    HealPlayer(FALLBACK_HEAL);
+    Announce("Chest: healed", CHEST_BANNER);
+}
+
 // 선택지 글. 줄바꿈 앞은 제목, 뒤는 설명이다. 후보가 없으면 빈 문자열(숨긴 선택지)
 string Label(int i)
 {
@@ -226,8 +281,13 @@ script Progression
             }
             while (true)
             {
-                wait until PendingLevelUps > 0;
-                if (Offer())
+                wait until PendingLevelUps > 0 || PendingChests > 0;
+                if (PendingChests > 0)
+                {
+                    OpenChest();
+                    ConsumeChest();
+                }
+                else if (Offer())
                 {
                     ConsumeLevelUp();
                 }

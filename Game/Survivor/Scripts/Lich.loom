@@ -1,0 +1,104 @@
+// 보스 리치(개체 적). 체력이 절반보다 많으면 천천히 쫓다가 주기적으로 멈춰 예고하고 사방으로 탄을 뿌린다.
+// 절반 아래로 내려가면 화를 내 더 빨리 쫓으며 나선 탄을 쏘고 박쥐를 부른다. 페이즈 전환은 watch 가 첫 페이즈를 끊어서 한다
+
+script Lich
+{
+    const int VOLLEY_GAP = 3.0s;
+    const int WARN = 0.8s;
+    const int RING_SHOTS = 16;
+    const float SHOT_SPEED = 1.1;  // 틱당 픽셀
+    const float SHOT_RADIUS = 3.0;
+    const int SHOT_DAMAGE = 8;
+    const int SHOT_TICKS = 5.0s;
+    const float RAGE_SPEED = 1.6;  // 화난 뒤 이동 속도 배율
+    const int SPIRAL_ARMS = 3;
+    const float SPIRAL_TURN = 0.3;  // 한 번 쏠 때마다 도는 라디안
+    const int SPIRAL_GAP = 0.25s;
+    const int SUMMON = 10;
+    const int SUMMON_GAP = 6.0s;
+    const int RAGE_BANNER = 2.0s;
+
+    bool _hold = false;  // 예고와 탄 뿌리기 동안 멈춘다
+
+    vec2 ToPlayer()
+    {
+        vec2 to = PlayerPos - self.Pos;
+        float dist = Length(to);
+        if (dist < 0.001)
+        {
+            return vec2(1.0, 0.0);
+        }
+        return to / dist;
+    }
+
+    void Shoot(float angle)
+    {
+        SpawnShot(self.Pos, vec2(Cos(angle), Sin(angle)) * SHOT_SPEED, SHOT_RADIUS, SHOT_DAMAGE, SHOT_TICKS);
+    }
+
+    initial state Hunt
+    {
+        update
+        {
+            if (!_hold)
+            {
+                SetMove(ToPlayer() * self.Speed);
+            }
+        }
+
+        enter
+        {
+            watch (self.Hp * 2 < self.MaxHp)
+            {
+                while (true)
+                {
+                    wait VOLLEY_GAP;
+                    _hold = true;
+                    SetMove(vec2(0.0, 0.0));
+                    Telegraph(WARN);
+                    wait WARN;
+                    for (int i = 0; i < RING_SHOTS; i++)
+                    {
+                        Shoot(TAU * i / RING_SHOTS);
+                    }
+                    _hold = false;
+                }
+            }
+            go Rage;
+        }
+    }
+
+    state Rage
+    {
+        update
+        {
+            SetMove(ToPlayer() * (self.Speed * RAGE_SPEED));
+        }
+
+        enter
+        {
+            Announce("The Lich is enraged", RAGE_BANNER);
+            track
+            {
+                while (true)
+                {
+                    SpawnRing(EnemyKind.Bat, SUMMON);
+                    wait SUMMON_GAP;
+                }
+            }
+            track
+            {
+                float angle = 0.0;
+                while (true)
+                {
+                    for (int i = 0; i < SPIRAL_ARMS; i++)
+                    {
+                        Shoot(angle + TAU * i / SPIRAL_ARMS);
+                    }
+                    angle += SPIRAL_TURN;
+                    wait SPIRAL_GAP;
+                }
+            }
+        }
+    }
+}

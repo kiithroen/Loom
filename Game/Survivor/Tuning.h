@@ -4,20 +4,24 @@
 
 namespace survivor {
 
-// 군체 적 종류. 호스트 enum EnemyKind 의 멤버가 이 표의 이름과 순서다
+// 적 종류. 호스트 enum EnemyKind 의 멤버가 이 표의 이름과 순서다. 어느 층으로 띄우든 이 수치로 시작한다
 struct EnemyKindInfo {
     const char* name;
     float radius;  // 픽셀
     float speed;   // 틱당 픽셀
-    int hp;
+    int hp;        // 시작 체력이자 최대 체력
     int damage;    // 플레이어와 겹치면 주는 피해
     int xp;        // 쓰러지면 떨어뜨리는 보석의 경험치
+    bool chest = false;  // 쓰러지면 보물 상자를 떨어뜨린다
+    bool boss = false;   // 살아 있으면 화면 위에 체력 막대를 그린다
 };
 
-inline constexpr std::array<EnemyKindInfo, 3> kEnemyKinds{{
+inline constexpr std::array<EnemyKindInfo, 5> kEnemyKinds{{
     {"Bat", 4.0f, 0.75f, 3, 1, 1},
     {"Zombie", 6.0f, 0.4f, 12, 2, 3},
     {"Brute", 9.0f, 0.3f, 40, 4, 10},
+    {"Knight", 8.0f, 0.5f, 150, 6, 20, true},
+    {"Lich", 14.0f, 0.35f, 2500, 10, 50, false, true},
 }};
 
 // 서바이버 튜닝 값. 길이는 픽셀, 속도는 틱당 픽셀이다. 테스트는 이 값을 읽어 기대를 계산한다
@@ -41,6 +45,8 @@ struct Tuning {
     int hitFlashTicks = 6;
     // 쓰러진 자리의 효과가 남는 틱
     int deathFxTicks = 12;
+    // 보물 상자를 줍는 거리(플레이어 가운데에서)
+    float chestPickupRadius = 10.0f;
 
     float gemRadius = 2.0f;
     // 보석이 끌려오기 시작하는 거리(Magnet 보정치 백분율을 곱한다). 끌려오는 속도는 틱마다 gemAccel 씩 늘어 gemMaxSpeed 까지다

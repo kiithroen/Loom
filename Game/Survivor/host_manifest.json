@@ -3,11 +3,11 @@
   "enums": [
     {
       "name": "EnemyKind",
-      "members": { "Bat": 0, "Zombie": 1, "Brute": 2 }
+      "members": { "Bat": 0, "Zombie": 1, "Brute": 2, "Knight": 3, "Lich": 4 }
     },
     {
       "name": "HitboxLook",
-      "members": { "Bolt": 0, "Blade": 1, "Aura": 2, "Flame": 3, "Slash": 4, "Bottle": 5, "Burst": 6 }
+      "members": { "Bolt": 0, "Blade": 1, "Aura": 2, "Flame": 3, "Slash": 4, "Bottle": 5, "Burst": 6, "Shot": 7 }
     },
     {
       "name": "Stat",
@@ -1010,6 +1010,86 @@
       "params": ["string", "string"],
       "variadic": false,
       "returns": "bool",
+      "waits": false,
+      "property": false,
+      "objectMember": false,
+      "formatParam": -1
+    },
+    {
+      "name": "MaxHp",
+      "params": ["object"],
+      "variadic": false,
+      "returns": "int",
+      "waits": false,
+      "property": true,
+      "objectMember": true,
+      "formatParam": -1
+    },
+    {
+      "name": "Telegraph",
+      "params": ["int"],
+      "variadic": false,
+      "returns": null,
+      "waits": false,
+      "property": false,
+      "objectMember": false,
+      "formatParam": -1
+    },
+    {
+      "name": "SpawnShot",
+      "params": ["vec2", "vec2", "float", "int", "int"],
+      "variadic": false,
+      "returns": "int",
+      "waits": false,
+      "property": false,
+      "objectMember": false,
+      "formatParam": -1
+    },
+    {
+      "name": "RandomRingPos",
+      "params": [],
+      "variadic": false,
+      "returns": "vec2",
+      "waits": false,
+      "property": false,
+      "objectMember": false,
+      "formatParam": -1
+    },
+    {
+      "name": "PendingChests",
+      "params": [],
+      "variadic": false,
+      "returns": "int",
+      "waits": false,
+      "property": true,
+      "objectMember": false,
+      "formatParam": -1
+    },
+    {
+      "name": "ConsumeChest",
+      "params": [],
+      "variadic": false,
+      "returns": null,
+      "waits": false,
+      "property": false,
+      "objectMember": false,
+      "formatParam": -1
+    },
+    {
+      "name": "Announce",
+      "params": ["string", "int"],
+      "variadic": false,
+      "returns": null,
+      "waits": false,
+      "property": false,
+      "objectMember": false,
+      "formatParam": -1
+    },
+    {
+      "name": "ClearRun",
+      "params": [],
+      "variadic": false,
+      "returns": null,
       "waits": false,
       "property": false,
       "objectMember": false,

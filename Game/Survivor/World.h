@@ -42,6 +42,7 @@ struct ScriptedMove {
     int script = -1;     // 스크립트 이름(World::scriptNames_ 인덱스). 핫 리로드 때 이 이름으로 다시 띄운다
     float moveX = 0.0f;  // SetMove 로 정한 속도(틱당 픽셀). 다시 정할 때까지 그대로 간다
     float moveY = 0.0f;
+    int warnTicks = 0;   // Telegraph 로 건 예고의 남은 틱(그리기용)
 };
 
 // 적. 테이블(framework::ObjectTable)에 넣는 값이다. 군체·무리 적은 스크립트 없이(Add), 개체 적은 스크립트와 함께(Spawn) 넣는다.
@@ -81,7 +82,7 @@ struct Squad {
 };
 
 // 히트박스 모양. 그리기만 다르고 판정은 모두 원이다. 호스트 enum HitboxLook 의 멤버다
-enum class HitboxLook { Bolt, Blade, Aura, Flame, Slash, Bottle, Burst, Count };
+enum class HitboxLook { Bolt, Blade, Aura, Flame, Slash, Bottle, Burst, Shot, Count };
 
 // 히트박스가 어느 적을 언제 다시 때릴 수 있는지
 struct HitRecord {
@@ -89,7 +90,8 @@ struct HitRecord {
     int64_t readyTick = 0;  // 이 틱부터 다시 때린다. 재타격 간격이 0 이면 다시 때리지 않는다
 };
 
-// 스킬이 띄우는 판정 원. 스크립트 없는 호스트 오브젝트이고, 띄운 스크립트 인스턴스(owner)가 없어지면 함께 지운다
+// 스킬이 띄우는 판정 원. 스크립트 없는 호스트 오브젝트이고, 띄운 스크립트 인스턴스(owner)가 없어지면 함께 지운다.
+// 적 탄(hostile)은 적 대신 플레이어를 판정하고, 맞히면 사라진다
 struct Hitbox {
     int id = 0;      // 런 안에서 겹치지 않는 번호. 스크립트가 이 번호로 가리킨다
     int owner = -1;  // 띄운 스크립트 인스턴스. 없으면 -1
@@ -112,8 +114,21 @@ struct Hitbox {
     float orbitRadius = 0.0f;
     float orbitAngle = 0.0f;
     float orbitSpeed = 0.0f;
+    bool hostile = false;  // 켜면 적 탄이다
     bool dead = false;  // 지울 표시. 틱 끝에 걷어 낸다
     std::vector<HitRecord> hits;
+};
+
+// 보물 상자. 플레이어가 닿으면 밀린 상자 수를 늘리고, 여는 일은 레벨업 스크립트가 한다
+struct Chest {
+    float x = 0.0f;
+    float y = 0.0f;
+};
+
+// 화면 가운데에 잠깐 띄우는 알림(Announce)
+struct Banner {
+    std::string text;
+    int ticks = 0;  // 남은 틱. 0 이면 없다
 };
 
 // 경험치 보석
@@ -163,6 +178,7 @@ struct Player {
     int level = 1;
     int xp = 0;  // 이번 레벨에서 모은 경험치
     bool dead = false;
+    bool cleared = false;  // 런 스크립트가 ClearRun 으로 끝낸 런
 };
 
 // 한 틱의 입력. ...Pressed 는 누른 틱에만 참이다
@@ -191,7 +207,7 @@ public:
     void Reset();
     // 다음 Reset 부터 쓰는 월드 난수 시드
     void SetSeed(uint64_t seed) { seed_ = seed; }
-    // 한 틱. 쓰러져 있거나 선택 화면이 떠 있으면 그 입력만 처리한다
+    // 한 틱. 런이 끝났거나(쓰러짐·클리어) 선택 화면이 떠 있으면 그 입력만 처리한다. 끝난 런은 확정 입력으로 Reset 한다
     void Step(const Input& input);
 
     // 테스트·벤치용. 띄운 적의 테이블 인덱스를 돌려준다(실패하면 -1)
@@ -212,6 +228,11 @@ public:
     bool EvolveSkill(std::string_view from, std::string_view to);
     void AddXp(int amount);
     void DamagePlayer(int amount);
+    // 런을 클리어로 끝낸다. 결과 화면으로 넘어가고 월드는 멈춘다
+    void ClearRun();
+    // (x, y) 에서 틱마다 (vx, vy) 로 가는 적 탄. 띄운 히트박스 번호를 돌려준다. owner 가 없어지면 함께 지운다(-1 이면 주인 없음)
+    int SpawnShot(float x, float y, float vx, float vy, float radius, int damage, int ticks, int owner = -1,
+                  loom::ObjectHandle ownerHandle = {});
 
     const Player& PlayerState() const { return player_; }
     const framework::ObjectTable<Enemy>& Enemies() const { return enemies_; }
@@ -221,6 +242,10 @@ public:
     const std::vector<Hitbox>& Hitboxes() const { return hitboxes_; }
     const std::vector<Gem>& Gems() const { return gems_; }
     const std::vector<Effect>& Effects() const { return effects_; }
+    const std::vector<Chest>& Chests() const { return chests_; }
+    int PendingChests() const { return pendingChests_; }
+    const Banner& CurrentBanner() const { return banner_; }
+    bool RunOver() const { return player_.dead || player_.cleared; }
     const std::vector<Skill>& Skills() const { return skills_; }
     int SkillLevel(std::string_view name) const;
     const Choice& CurrentChoice() const { return choice_; }
@@ -291,7 +316,10 @@ private:
     void KillEnemy(Enemy& enemy, loom::ObjectHandle killer);
     void ContactDamage();
     void StepGems();
+    void StepChests();
     void DropGem(float x, float y, int value);
+    // 적 탄을 옮기고 플레이어와 겹치면 피해를 주고 지운다. 무적이면 지나간다
+    void StepShot(Hitbox& shot);
     void Cleanup();
     void RelocateFarEnemies();
     void NotifyStatsIfChanged();
@@ -319,6 +347,8 @@ private:
     std::vector<EndedHitbox> endedHitboxes_;
     std::vector<Gem> gems_;
     std::vector<Effect> effects_;
+    std::vector<Chest> chests_;
+    Banner banner_;
     std::vector<Skill> skills_;     // 얻은 순서
     std::vector<StatContribution> stats_;
     std::array<int, kStatCount> notifiedStats_{};  // 스킬에 StatsChanged 로 알린 마지막 합
@@ -338,6 +368,7 @@ private:
     std::vector<float> stepYScratch_;
     std::vector<int> gridFillScratch_;
     int pendingLevelUps_ = 0;
+    int pendingChests_ = 0;
     int nextEnemyId_ = 1;
     int nextHitboxId_ = 1;
     int nextSquadId_ = 1;
