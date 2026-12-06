@@ -1,0 +1,71 @@
+#pragma once
+
+#include <cmath>
+
+#include "raylib.h"
+
+namespace framework {
+
+// sRGB 8비트 채널 값(0~1 로 나눈 것)을 선형 값으로 바꾼다. 셰이더의 srgbToLinear 와 같은 식이다
+inline float SrgbToLinear(float c) {
+    return c <= 0.04045f ? c / 12.92f : std::pow((c + 0.055f) / 1.055f, 2.4f);
+}
+
+// 표준 스프라이트 셰이더의 머티리얼. 색은 sRGB 8비트로 주고 셰이더가 선형으로 바꾼다.
+// 픽셀 출력은 알베도 × 틴트 + 이미시브 색 × 세기다. 1.0 을 넘는 값만 블룸으로 번지므로 팔레트 색은 세기 0 그대로 둔다.
+// 외곽선은 세기가 0보다 클 때 DrawSprite 로 그린 스프라이트의 불투명 텍셀 상하좌우 바깥 한 텍셀에 외곽선 색 × 세기를 그린다
+struct SpriteMaterial {
+    Color emissive = {0, 0, 0, 255};
+    float emissiveIntensity = 0.0f;
+    Color outline = {0, 0, 0, 255};
+    float outlineIntensity = 0.0f;
+};
+
+bool operator==(const SpriteMaterial& a, const SpriteMaterial& b);
+
+// HDR 캔버스(Canvas, AppConfig::hdr)의 셰이더 묶음. 캔버스 패스 동안 모든 raylib 그리기가 표준 스프라이트 셰이더를 거쳐
+// 텍스처·정점 색을 선형으로 바꾼 뒤 RGBA16F 버퍼에 블렌딩한다. 출력 패스는 선형 값을 [0, 1] 로 자르고 sRGB 로 바꾼다.
+// 캔버스 패스 안에서 게임이 BeginShaderMode 를 쓰면 표준 셰이더가 풀리므로 머티리얼로 그린다. 메인 스레드에서만 쓴다
+class SceneShaders {
+public:
+    SceneShaders();
+    ~SceneShaders();
+    SceneShaders(const SceneShaders&) = delete;
+    SceneShaders& operator=(const SceneShaders&) = delete;
+
+    // 캔버스 패스를 연다. 기본 머티리얼로 되돌리고 이 묶음을 아래 자유 함수의 대상으로 둔다
+    void BeginScene();
+    void EndScene();
+    // 출력 패스: 이 사이에 캔버스 텍스처를 그리면 선형 → sRGB 로 바꿔 그린다
+    void BeginPresent() const;
+    void EndPresent() const;
+
+    void SetMaterial(const SpriteMaterial& material);
+    const SpriteMaterial& CurrentMaterial() const { return material_; }
+    void DrawSprite(Texture2D texture, Rectangle src, Rectangle dst, Vector2 origin, float rotation, Color tint);
+
+private:
+    void UploadMaterial();
+    void SetOutlinePass(bool on, Rectangle src);
+
+    Shader sprite_{};
+    Shader present_{};
+    int emissiveLoc_ = -1;
+    int outlineLoc_ = -1;
+    int spriteRectLoc_ = -1;
+    SpriteMaterial material_{};
+};
+
+// 아래 함수는 HDR 캔버스 패스(Canvas::Begin ~ End) 안에서 머티리얼을 쓴다. 패스 밖이나 LDR 캔버스에서는 머티리얼을 무시하고
+// raylib 기본 그리기를 한다(SetSpriteMaterial 은 아무 일도 하지 않는다). 머티리얼 값은 셰이더 유니폼이라 바뀔 때마다
+// 모아 둔 그리기를 먼저 보내므로(배치가 끊긴다) 같은 머티리얼끼리 모아 그린다
+void SetSpriteMaterial(const SpriteMaterial& material);
+void ResetSpriteMaterial();
+// DrawTexturePro 와 같다. 지금 머티리얼에 외곽선이 있으면 사각형을 한 텍셀씩 넓혀 그리고 src 바깥 텍셀은 투명으로 본다.
+// 외곽선 스프라이트는 src 를 유니폼으로 넘기므로 하나씩 따로 그린다
+void DrawSprite(Texture2D texture, Rectangle src, Rectangle dst, Vector2 origin, float rotation, Color tint);
+// 지금 그리는 대상 전체를 color 로 지운다. HDR 캔버스에서는 ClearBackground 가 셰이더를 거치지 않아 sRGB 값이 선형 버퍼에
+// 그대로 들어가므로, 블렌딩을 끄고 셰이더로 채운다. LDR 에서는 ClearBackground 다
+void ClearCanvas(Color color);
+
+}  // namespace framework

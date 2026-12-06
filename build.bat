@@ -2,7 +2,7 @@
 rem Configure (first time) -> Debug build -> host manifests -> tests.
 rem Usage: build.bat [common|topview|sideview|survivor] [--update]
 rem   no scope  everything: all targets, every sample manifest, every test executable
-rem   common    loom CLI and loom_tests_common (Loom language/VM, runtime, framework)
+rem   common    loom CLI, loom_tests_common (Loom language/VM, runtime, framework) and loom_tests_render (GPU drawing)
 rem   topview   top-down sample, its capture tool, manifest and loom_tests_topview
 rem   sideview  side-scroller sample, its capture tool, manifest and loom_tests_sideview
 rem   survivor  survivor sample, its capture and bench tools, manifest and loom_tests_survivor
@@ -41,10 +41,10 @@ if not exist build\CMakeCache.txt (
 )
 
 set "TARGETS="
-set "TESTS=common topview sideview survivor"
+set "TESTS=common render topview sideview survivor"
 if "%SCOPE%"=="common" (
-    set "TARGETS=--target loom_cli loom_tests_common"
-    set "TESTS=common"
+    set "TARGETS=--target loom_cli loom_tests_common loom_tests_render"
+    set "TESTS=common render"
 )
 if "%SCOPE%"=="topview" (
     set "TARGETS=--target loom_topview loom_topview_capture loom_tests_topview"

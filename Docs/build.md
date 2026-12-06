@@ -12,7 +12,7 @@
 | 명령 | 하는 일 |
 |---|---|
 | `build.bat` | 처음이면 `build/` 에 구성하고, 모든 타깃을 Debug 로 빌드하고, 샘플마다 호스트 매니페스트(`Game/TopView/`·`Game/SideView/`·`Game/Survivor/host_manifest.json`)를 다시 쓴 뒤 테스트 실행 파일을 모두 돌린다. 실행 파일마다 `N 통과, 0 실패` 줄을 찍고, 끝 줄이 `build.bat: tests passed [...]` 여야 한다. 하나라도 실패하면 나머지도 돌린 뒤 `build.bat: tests FAILED [...]` 로 끝난다 |
-| `build.bat common` | `loom.exe` 와 `loom_tests_common` 만 빌드하고 돈다(Loom 언어·VM, 공통 런타임, 프레임워크) |
+| `build.bat common` | `loom.exe` 와 `loom_tests_common`·`loom_tests_render` 만 빌드하고 돈다(Loom 언어·VM, 공통 런타임, 프레임워크, 그리기 GPU 테스트) |
 | `build.bat topview` | 탑다운 샘플·캡처 도구·`loom_tests_topview` 만 빌드하고, 탑다운 매니페스트를 다시 쓰고, 그 테스트만 돈다 |
 | `build.bat sideview` | 횡스크롤 샘플·캡처 도구·`loom_tests_sideview` 만 빌드하고, 횡스크롤 매니페스트를 다시 쓰고, 그 테스트만 돈다 |
 | `build.bat survivor` | 서바이버 샘플·캡처 도구·벤치·`loom_tests_survivor` 만 빌드하고, 서바이버 매니페스트를 다시 쓰고, 그 테스트만 돈다 |
@@ -31,7 +31,7 @@
 | `build\Debug\loom_topview_capture.exe <장면> <출력.png>` | 숨긴 창에서 정해진 입력으로 게임 월드를 돌려 고른 틱의 화면을 한 장의 PNG 시트로 남긴다(PC 전용, `Game/TopView/Capture.cpp`). 인자 없이 실행하면 장면 목록이 나온다. 연출을 바꾸면 이것으로 화면을 확인한다. `stress` 장면은 무적으로 시작 방에 부하 시험 적 `kStressCount` 마리를 띄워 몰려들게 둔 뒤, 프로파일러 기록 창만큼 틱·그리기 구역 시간을 재 보고서를 찍는다. 시간을 볼 때는 `cmake --build build --config Release --target loom_topview_capture` 로 만든 `build\Release\` 판을 쓴다 |
 | `build\Debug\loom_survivor_capture.exe [skills\|boss\|stress\|stress-skills] <출력.png>` | 서바이버 샘플을 고정 시드로 원을 그리며 걷고 레벨업은 저절로 골라, 고른 틱과 첫 선택 화면을 PNG 시트로 남긴다(PC 전용, `Game/Survivor/Capture.cpp`). `skills` 는 공격 스킬 넷을 최대 레벨로 올리고 진화시킨 장면, `boss` 는 엘리트·보스의 예고·탄·상자 알림과 클리어 결과 화면이다. `stress` 는 부하 시험 좀비를 깔고 틱·그리기 구역 시간을 프로파일러 보고서로 찍는다. `stress-skills` 는 같은 측정을 최대 스킬과 적 상한까지 채우는 유입으로 한다. 시간을 볼 때는 `cmake --build build --config Release --target loom_survivor_capture` 로 만든 `build\Release\` 판을 쓴다 |
 
-산출물은 `build\Debug\loom.exe`(CLI), `build\Debug\loom_topview.exe`·`loom_topview_capture.exe`(PC 탑다운 샘플과 캡처 도구), `build\Debug\loom_sideview.exe`·`loom_sideview_capture.exe`(PC 횡스크롤 샘플과 캡처 도구), `build\Debug\loom_survivor.exe`·`loom_survivor_capture.exe`·`loom_survivor_bench.exe`(PC 서바이버 샘플과 캡처·벤치 도구), `build\Release\loom_survivor_bench.exe`(`bench.bat` 이 만드는 벤치), `build\Debug\loom_tests_common.exe`·`loom_tests_topview.exe`·`loom_tests_sideview.exe`·`loom_tests_survivor.exe`(테스트 실행 파일), `build-web\loom_topview.html`·`loom_sideview.html`·`loom_survivor.html`(웹 샘플), `build-web\loom_survivor_bench.js`(웹어셈블리 벤치, `node` 로 돌린다), `dist\web\`·`dist\loom-web.zip`·`dist\web-<게임>\`·`dist\loom-<게임>-web.zip`(웹 배포 묶음), `Android\app\build\outputs\apk\<게임>\debug\app-<게임>-debug.apk`(안드로이드 디버그 APK), `Android\app\build\outputs\bundle\<게임>Release\app-<게임>-release.aab`·`Android\app\build\outputs\apk\<게임>\release\app-<게임>-release.apk`(안드로이드 릴리스)다. `<게임>` 은 `topview`·`sideview`·`survivor` 다.
+산출물은 `build\Debug\loom.exe`(CLI), `build\Debug\loom_topview.exe`·`loom_topview_capture.exe`(PC 탑다운 샘플과 캡처 도구), `build\Debug\loom_sideview.exe`·`loom_sideview_capture.exe`(PC 횡스크롤 샘플과 캡처 도구), `build\Debug\loom_survivor.exe`·`loom_survivor_capture.exe`·`loom_survivor_bench.exe`(PC 서바이버 샘플과 캡처·벤치 도구), `build\Release\loom_survivor_bench.exe`(`bench.bat` 이 만드는 벤치), `build\Debug\loom_tests_common.exe`·`loom_tests_render.exe`·`loom_tests_topview.exe`·`loom_tests_sideview.exe`·`loom_tests_survivor.exe`(테스트 실행 파일), `build-web\loom_topview.html`·`loom_sideview.html`·`loom_survivor.html`(웹 샘플), `build-web\loom_survivor_bench.js`(웹어셈블리 벤치, `node` 로 돌린다), `dist\web\`·`dist\loom-web.zip`·`dist\web-<게임>\`·`dist\loom-<게임>-web.zip`(웹 배포 묶음), `Android\app\build\outputs\apk\<게임>\debug\app-<게임>-debug.apk`(안드로이드 디버그 APK), `Android\app\build\outputs\bundle\<게임>Release\app-<게임>-release.aab`·`Android\app\build\outputs\apk\<게임>\release\app-<게임>-release.apk`(안드로이드 릴리스)다. `<게임>` 은 `topview`·`sideview`·`survivor` 다.
 
 ## 안드로이드 릴리스 서명
 
@@ -83,8 +83,9 @@ raylib 은 받은 뒤 `Tools/patch_raylib.cmake` 로 고친다(`PATCH_COMMAND`, 
 - 다르면 지금 출력을 `.actual` 로 남기고 처음 다른 줄 번호를 알린다(`.actual` 은 git 에 안 올라간다)
 - 묶음은 `Tests/GoldenTests.cpp` 의 `suites` 표에 한 줄로 더한다(폴더, 기대 파일 확장자, 출력을 만드는 함수)
 - C++ API 테스트는 묶음별 파일에 둔다. 각 파일이 `RunXxxTests(passed, failed)` 를 내보낸다(`TestSupport.h` 에 선언, PASS/FAIL 을 찍는 `RunTest` 는 `Loom/HeadlessTest.h`)
-- 테스트 실행 파일은 넷이다. 공통 `main`(`TestMain.cpp`)에 실행 파일마다 묶음 파일 하나(`CommonBundle.cpp`·`TopViewBundle.cpp`·`SideviewBundle.cpp`·`SurvivorBundle.cpp`)를 링크하고, 그 파일의 `RunTestBundle` 이 부를 `RunXxxTests` 를 정한다. 새 묶음 파일은 맞는 실행 파일의 소스 목록(`CMakeLists.txt`)과 묶음 파일에 더한다
+- 테스트 실행 파일은 다섯이다. 공통 `main`(`TestMain.cpp`)에 실행 파일마다 묶음 파일 하나(`CommonBundle.cpp`·`RenderBundle.cpp`·`TopViewBundle.cpp`·`SideviewBundle.cpp`·`SurvivorBundle.cpp`)를 링크하고, 그 파일의 `RunTestBundle` 이 부를 `RunXxxTests` 를 정한다. 새 묶음 파일은 맞는 실행 파일의 소스 목록(`CMakeLists.txt`)과 묶음 파일에 더한다
 - 공통 실행 파일은 게임 코드를 링크하지 않는다. 공통 테스트와 `TestSupport.h` 에서 게임 헤더를 include 하지 않는다
+- 그리기 테스트(`loom_tests_render`)는 데스크톱에서 숨긴 창을 띄워 실제 GL 3.3 컨텍스트로 그리고, 결과를 GPU 에서 읽어 비교한다(골든 파일 없음). 그래픽 컨텍스트를 못 만드는 환경에서는 `Render/window` 로 실패한다. GLES·WebGL 셰이더는 이 테스트로 돌지 않으므로 셰이더를 고치면 웹·안드로이드에서 띄워 본다
 
 | 파일 | 실행 파일 | 맡은 테스트 |
 |---|---|---|
@@ -92,6 +93,7 @@ raylib 은 받은 뒤 `Tools/patch_raylib.cmake` 로 고친다(`PATCH_COMMAND`, 
 | `CoreApiTests.cpp` | common | 호스트·컴파일러·직렬화 등 코어 공개 API |
 | `CoreRuntimeTests.cpp` | common | 스케줄러·핸들·despawn·필드 접근·대기 바인딩·바이트코드 헤더·프레임워크 런타임·호스트 매니페스트·추적·개발 도구(`RuntimeTools`) |
 | `FrameworkTests.cpp` | common | 2계층 `ObjectTable` 수명·조회·순회와 바인딩 도우미, `ScriptSlot` 의 번호 재사용 안전성, `ChoicePrompt` 커서 규칙과 선택지 대기의 답·밀려남·끊김, 프레임 프로파일러의 켜고 끄기·구역 트리·자기 시간·기다리는 구역·카운터, 월드 좌표 규약 도우미(`WorldSpace.h`)의 반올림·칸 번호·틱 변환 |
+| `RenderTests.cpp` | render | HDR 캔버스 팔레트 왕복(모든 채널 단계가 텍스처·정점 색 경로 모두 원래 8비트 값으로 돌아오는지), 이미시브 합·1.0 을 넘는 값 보존·머티리얼을 바꿀 때 배치 끊기, 외곽선 모양(옆 스프라이트가 번지지 않음·뒤집기·확대)과 `ClearCanvas` 색 |
 | `GameDungeonTests.cpp` | topview | 던전 생성·방 템플릿·방 전환·조우·함정·층 진행·방 크기·피격 이벤트·런 흐름 |
 | `GameCombatTests.cpp` | topview | 적 스크립트·근접·패링과 가드·투사체·적 원형·구르기·가드 브레이크·환경 시너지 |
 | `GameProgressTests.cpp` | topview | 유물·보스·보상·스킬·무기·데이터·모드·오디오·디버그 API·플레이어 스크립트·입력·게임 매니페스트만으로 스크립트 컴파일 |

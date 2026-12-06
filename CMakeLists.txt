@@ -175,6 +175,7 @@ if(LOOM_BUILD_GAME)
         Framework/FrameSheet.cpp
         Framework/AtlasTexture.cpp
         Framework/GraphicsBaseline.cpp
+        Framework/SceneShader.cpp
     )
     target_link_libraries(game_framework PUBLIC game_framework_headers raylib PRIVATE loom_project_options)
     if(ANDROID)
@@ -374,5 +375,13 @@ if(LOOM_BUILD_TESTS)
         target_link_libraries(loom_tests_survivor PRIVATE survivor_sim loom_project_options)
         target_compile_definitions(loom_tests_survivor PRIVATE LOOM_SURVIVOR_DIR="${CMAKE_CURRENT_SOURCE_DIR}/Game/Survivor")
         add_test(NAME survivor COMMAND loom_tests_survivor)
+    endif()
+
+    # 2계층 그리기 GPU 테스트. 숨긴 창으로 데스크톱 GL 컨텍스트를 만들므로 raylib 게임 대상이 있을 때만 둔다
+    loom_sources_exist(_ok Tests/TestMain.cpp Tests/RenderBundle.cpp Tests/RenderTests.cpp)
+    if(_ok AND TARGET game_framework)
+        add_executable(loom_tests_render Tests/TestMain.cpp Tests/RenderBundle.cpp Tests/RenderTests.cpp)
+        target_link_libraries(loom_tests_render PRIVATE game_framework loom_project_options)
+        add_test(NAME render COMMAND loom_tests_render)
     endif()
 endif()

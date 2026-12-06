@@ -7,8 +7,10 @@
 #include "Framework/FixedLoop.h"
 #include "Framework/GraphicsBaseline.h"
 #include "Framework/Profiler.h"
+#include "Framework/SceneShader.h"
 #include "Framework/Storage.h"
 #include "Loom/Assert.h"
+#include "rlgl.h"
 
 #ifdef __EMSCRIPTEN__
 #include <emscripten/emscripten.h>
@@ -394,7 +396,7 @@ struct AppState {
     AppState(const AppConfig& cfg, AppHooks h)
         : config(ResolvePlatformDefaults(cfg)),
           hooks(std::move(h)),
-          canvas(cfg.virtualWidth, cfg.virtualHeight),
+          canvas(cfg.virtualWidth, cfg.virtualHeight, cfg.hdr),
           loop(cfg.tickRate),
           touchOverlayActive(config.touchOverlay == TouchOverlay::On) {}
 
@@ -578,16 +580,60 @@ void OnAndroidAppCmd(android_app* app, int32_t cmd) {
 
 }  // namespace
 
-Canvas::Canvas(int width, int height) : width_(width), height_(height) {
-    target_ = LoadRenderTexture(width_, height_);
+namespace {
+
+// HDR 캔버스의 색 버퍼. RGBA16F 텍스처 하나를 붙인 프레임버퍼이고 2D 라 깊이 첨부는 두지 않는다.
+// 그래픽 기준(GraphicsBaseline)을 통과했으면 완전해야 하므로 아니면 멈춘다
+RenderTexture2D LoadHdrTarget(int width, int height) {
+    RenderTexture2D target{};
+    target.texture.id = rlLoadTexture(nullptr, width, height, RL_PIXELFORMAT_UNCOMPRESSED_R16G16B16A16, 1);
+    target.texture.width = width;
+    target.texture.height = height;
+    target.texture.mipmaps = 1;
+    target.texture.format = PIXELFORMAT_UNCOMPRESSED_R16G16B16A16;
+    target.id = rlLoadFramebuffer();
+    rlFramebufferAttach(target.id, target.texture.id, RL_ATTACHMENT_COLOR_CHANNEL0, RL_ATTACHMENT_TEXTURE2D, 0);
+    if (target.texture.id == 0 || target.id == 0 || !rlFramebufferComplete(target.id)) {
+        TraceLog(LOG_FATAL, "CANVAS: failed to create the RGBA16F scene buffer");
+    }
+    return target;
+}
+
+}  // namespace
+
+Canvas::Canvas(int width, int height, bool hdr) : width_(width), height_(height) {
+    if (hdr) {
+        target_ = LoadHdrTarget(width_, height_);
+        shaders_ = std::make_unique<SceneShaders>();
+    } else {
+        target_ = LoadRenderTexture(width_, height_);
+    }
     SetTextureFilter(target_.texture, TEXTURE_FILTER_POINT);
 }
 
-Canvas::~Canvas() { UnloadRenderTexture(target_); }
+Canvas::~Canvas() {
+    if (shaders_) {
+        shaders_.reset();
+        rlUnloadFramebuffer(target_.id);
+        rlUnloadTexture(target_.texture.id);
+    } else {
+        UnloadRenderTexture(target_);
+    }
+}
 
-void Canvas::Begin() { BeginTextureMode(target_); }
+void Canvas::Begin() {
+    BeginTextureMode(target_);
+    if (shaders_) {
+        shaders_->BeginScene();
+    }
+}
 
-void Canvas::End() { EndTextureMode(); }
+void Canvas::End() {
+    if (shaders_) {
+        shaders_->EndScene();
+    }
+    EndTextureMode();
+}
 
 Rectangle Canvas::ComputeDestRect(int screenW, int screenH, bool integerScaling) const {
     float sw = static_cast<float>(screenW);
@@ -605,11 +651,20 @@ Rectangle Canvas::ComputeDestRect(int screenW, int screenH, bool integerScaling)
 }
 
 void Canvas::Present(Color letterboxColor, bool integerScaling) const {
+    PresentTo(std::max(1, GetScreenWidth() - rightReserved_), GetScreenHeight(), letterboxColor, integerScaling);
+}
+
+void Canvas::PresentTo(int targetWidth, int targetHeight, Color letterboxColor, bool integerScaling) const {
     ClearBackground(letterboxColor);
     Rectangle src = {0.0f, 0.0f, static_cast<float>(width_), -static_cast<float>(height_)};
-    const int availW = std::max(1, GetScreenWidth() - rightReserved_);
-    Rectangle dst = ComputeDestRect(availW, GetScreenHeight(), integerScaling);
+    Rectangle dst = ComputeDestRect(targetWidth, targetHeight, integerScaling);
+    if (shaders_) {
+        shaders_->BeginPresent();
+    }
     DrawTexturePro(target_.texture, src, dst, {0.0f, 0.0f}, 0.0f, WHITE);
+    if (shaders_) {
+        shaders_->EndPresent();
+    }
 }
 
 Vector2 Canvas::ScreenToCanvas(Vector2 screenPos, bool integerScaling) const {

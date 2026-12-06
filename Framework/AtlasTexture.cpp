@@ -6,6 +6,7 @@
 #include <vector>
 
 #include "App.h"
+#include "SceneShader.h"
 #include "Silhouette.h"
 
 namespace framework {
@@ -84,7 +85,8 @@ void AtlasTexture::Draw(Rectangle src, Rectangle dst, bool flipX, bool flipY, bo
     if (flipY) {
         src.height = -src.height;
     }
-    DrawTexturePro(texture_, src, dst, origin, rotation, tint);
+    // HDR 캔버스 패스에서는 지금 머티리얼(이미시브·외곽선)이 적용된다
+    DrawSprite(texture_, src, dst, origin, rotation, tint);
 }
 
 void AtlasTexture::Draw(Rectangle src, int x, int y, bool flipX, bool flipY, bool silhouette, Color tint) const {

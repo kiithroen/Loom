@@ -3,6 +3,7 @@
 #include <cstdint>
 #include <filesystem>
 #include <functional>
+#include <memory>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -29,9 +30,12 @@ struct AppConfig {
     bool integerScaling = true;
     TouchOverlay touchOverlay = TouchOverlay::Auto;
     Color letterboxColor = {12, 12, 16, 255};
+    // 캔버스를 HDR 선형 버퍼(RGBA16F)로 그린다(Framework/SceneShader.h). 게임은 ClearBackground 대신 ClearCanvas 로 지운다
+    bool hdr = false;
 };
 
 class Canvas;
+class SceneShaders;
 
 // 게임 앱이 프레임워크 루프에 연결하는 수명주기 콜백
 struct AppHooks {
@@ -48,10 +52,11 @@ struct AppHooks {
     std::function<void()> onShutdown;
 };
 
-// 고정 저해상도 RenderTexture2D 에 그리고 정수 스케일링/레터박스로 창에 출력한다
+// 고정 저해상도 RenderTexture2D 에 그리고 정수 스케일링/레터박스로 창에 출력한다.
+// hdr 이면 색 버퍼가 RGBA16F 선형 값이고, Begin ~ End 동안 표준 스프라이트 셰이더로 그리며, 출력할 때 선형 → sRGB 로 바꾼다
 class Canvas {
 public:
-    Canvas(int width, int height);
+    Canvas(int width, int height, bool hdr = false);
     ~Canvas();
 
     Canvas(const Canvas&) = delete;
@@ -60,6 +65,8 @@ public:
     void Begin();
     void End();
     void Present(Color letterboxColor, bool integerScaling) const;
+    // 지금 그리는 대상(창이나 렌더 텍스처)의 targetWidth x targetHeight 영역에 레터박스를 칠하고 캔버스를 늘려 그린다
+    void PresentTo(int targetWidth, int targetHeight, Color letterboxColor, bool integerScaling) const;
 // 가상 해상도 화면 좌표를 실제 창 좌표에서 역변환해 마우스 조준 등에 사용한다
     Vector2 ScreenToCanvas(Vector2 screenPos, bool integerScaling = true) const;
 
@@ -67,6 +74,9 @@ public:
     int RightReserved() const { return rightReserved_; }
     int Width() const { return width_; }
     int Height() const { return height_; }
+    bool Hdr() const { return shaders_ != nullptr; }
+    // 캔버스 색 버퍼. HDR 이면 RGBA16F 선형 값이다
+    const Texture2D& ColorTexture() const { return target_.texture; }
 
 private:
     Rectangle ComputeDestRect(int screenW, int screenH, bool integerScaling) const;
@@ -75,6 +85,7 @@ private:
     int height_;
     int rightReserved_ = 0;
     RenderTexture2D target_{};
+    std::unique_ptr<SceneShaders> shaders_;
 };
 
 // 키보드·마우스(터치 오버레이 포함)는 디버그 UI 가 잡고 있을 때 따로 끌 수 있다. 게임패드는 항상 읽는다
