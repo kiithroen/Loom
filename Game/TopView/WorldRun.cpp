@@ -137,10 +137,11 @@ void World::EnterCurrentRoom() {
     }
     SpawnAltarScript();
     auto* sched = runtime_.Scheduler();
-    if (!sched || currentRoomIndex_ < 0 || static_cast<size_t>(currentRoomIndex_) >= floor_.rooms.size()) {
+    const DungeonRoom* currentRoom = CurrentRoomOrNull();
+    if (!sched || !currentRoom) {
         return;
     }
-    const DungeonRoom& room = floor_.rooms[static_cast<size_t>(currentRoomIndex_)];
+    const DungeonRoom& room = *currentRoom;
 
     if (!room.spikes.empty() && HasScript("SpikeTrap")) {
         for (size_t i = 0; i < room.spikes.size(); ++i) {
@@ -324,8 +325,8 @@ void World::KillAllEnemies() {
 }
 
 void World::SetDoorsLocked(bool locked) {
-    if (currentRoomIndex_ >= 0 && static_cast<size_t>(currentRoomIndex_) < floor_.rooms.size()) {
-        floor_.rooms[static_cast<size_t>(currentRoomIndex_)].doorsLocked = locked;
+    if (DungeonRoom* room = CurrentRoomOrNull()) {
+        room->doorsLocked = locked;
     }
 }
 
@@ -337,14 +338,13 @@ void World::ForceClearRoom() {
     }
     roomControllerInstance_ = -1;
     KillAllEnemies();
-    if (currentRoomIndex_ >= 0 && static_cast<size_t>(currentRoomIndex_) < floor_.rooms.size()) {
-        DungeonRoom& room = floor_.rooms[static_cast<size_t>(currentRoomIndex_)];
-        const bool wasCleared = room.cleared;
-        room.cleared = true;
-        room.doorsLocked = false;
+    if (DungeonRoom* room = CurrentRoomOrNull()) {
+        const bool wasCleared = room->cleared;
+        room->cleared = true;
+        room->doorsLocked = false;
         if (!wasCleared) {
             OnRoomCleared();
-            if (room.type == RoomType::Boss) {
+            if (room->type == RoomType::Boss) {
                 OnBossFloorCleared();
             }
         }

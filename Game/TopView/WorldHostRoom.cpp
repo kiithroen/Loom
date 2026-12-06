@@ -12,24 +12,22 @@ void World::RegisterRoomHost() {
     auto& host = runtime_.Host();
 
     host.Bind("LockDoors", [this]() {
-        if (currentRoomIndex_ >= 0 && static_cast<size_t>(currentRoomIndex_) < floor_.rooms.size()) {
-            DungeonRoom& room = floor_.rooms[static_cast<size_t>(currentRoomIndex_)];
-            if (!room.doorsLocked) {
-                room.doorsLocked = true;
+        if (DungeonRoom* room = CurrentRoomOrNull()) {
+            if (!room->doorsLocked) {
+                room->doorsLocked = true;
                 EmitSfx(SfxId::DoorLock);
             }
         }
     });
 
     host.Bind("UnlockDoors", [this]() {
-        if (currentRoomIndex_ >= 0 && static_cast<size_t>(currentRoomIndex_) < floor_.rooms.size()) {
-            DungeonRoom& room = floor_.rooms[static_cast<size_t>(currentRoomIndex_)];
-            const bool wasCleared = room.cleared;
-            if (room.doorsLocked) {
+        if (DungeonRoom* room = CurrentRoomOrNull()) {
+            const bool wasCleared = room->cleared;
+            if (room->doorsLocked) {
                 EmitSfx(SfxId::DoorUnlock);
             }
-            room.doorsLocked = false;
-            room.cleared = true;
+            room->doorsLocked = false;
+            room->cleared = true;
             if (!wasCleared) {
                 OnRoomCleared();
             }
@@ -37,10 +35,11 @@ void World::RegisterRoomHost() {
     });
 
     host.Bind("SpawnRoomEnemies", [this]() {
-        if (currentRoomIndex_ < 0 || static_cast<size_t>(currentRoomIndex_) >= floor_.rooms.size()) {
+        const DungeonRoom* currentRoom = CurrentRoomOrNull();
+        if (!currentRoom) {
             return;
         }
-        const DungeonRoom& room = floor_.rooms[static_cast<size_t>(currentRoomIndex_)];
+        const DungeonRoom& room = *currentRoom;
         if (room.enemySpawns.empty()) {
             return;
         }
@@ -196,39 +195,44 @@ void World::RegisterRoomHost() {
     });
 
     host.Bind("RoomKindCurrent", [this]() -> int64_t {
-        if (currentRoomIndex_ < 0 || static_cast<size_t>(currentRoomIndex_) >= floor_.rooms.size()) {
+        const DungeonRoom* room = CurrentRoomOrNull();
+        if (!room) {
             return 0;
         }
-        return static_cast<int64_t>(floor_.rooms[static_cast<size_t>(currentRoomIndex_)].type);
+        return static_cast<int64_t>(room->type);
     });
 
     host.Bind("RoomDepth", [this]() -> int64_t {
-        if (currentRoomIndex_ < 0 || static_cast<size_t>(currentRoomIndex_) >= floor_.rooms.size()) {
+        const DungeonRoom* room = CurrentRoomOrNull();
+        if (!room) {
             return 0;
         }
-        return static_cast<int64_t>(floor_.rooms[static_cast<size_t>(currentRoomIndex_)].depth);
+        return static_cast<int64_t>(room->depth);
     });
 
     host.Bind("IsRewardRoom", [this]() -> bool {
-        if (currentRoomIndex_ < 0 || static_cast<size_t>(currentRoomIndex_) >= floor_.rooms.size()) {
+        const DungeonRoom* room = CurrentRoomOrNull();
+        if (!room) {
             return false;
         }
-        return floor_.rooms[static_cast<size_t>(currentRoomIndex_)].rewardCombat;
+        return room->rewardCombat;
     });
 
     host.Bind("RoomSpawnCount", [this]() -> int64_t {
-        if (currentRoomIndex_ < 0 || static_cast<size_t>(currentRoomIndex_) >= floor_.rooms.size()) {
+        const DungeonRoom* room = CurrentRoomOrNull();
+        if (!room) {
             return 0;
         }
-        return static_cast<int64_t>(floor_.rooms[static_cast<size_t>(currentRoomIndex_)].enemySpawns.size());
+        return static_cast<int64_t>(room->enemySpawns.size());
     });
 
     // 방 번호나 슬롯 번호가 범위 밖이면 방 가운데를 돌려준다. 방이 없으면 기본 방 크기로 잡는다
     host.Bind("RoomSpawnPos", [this](int64_t index) -> loom::Vec2 {
-        if (currentRoomIndex_ < 0 || static_cast<size_t>(currentRoomIndex_) >= floor_.rooms.size()) {
+        const DungeonRoom* currentRoom = CurrentRoomOrNull();
+        if (!currentRoom) {
             return {static_cast<float>(kRoomWidth) * 0.5f, static_cast<float>(kRoomHeight) * 0.5f};
         }
-        const DungeonRoom& room = floor_.rooms[static_cast<size_t>(currentRoomIndex_)];
+        const DungeonRoom& room = *currentRoom;
         const auto& spawns = room.enemySpawns;
         if (index < 0 || static_cast<size_t>(index) >= spawns.size()) {
             return {static_cast<float>(room.width) * 0.5f, static_cast<float>(room.height) * 0.5f};
@@ -238,17 +242,19 @@ void World::RegisterRoomHost() {
     });
 
     host.Bind("RoomBossSpawnCount", [this]() -> int64_t {
-        if (currentRoomIndex_ < 0 || static_cast<size_t>(currentRoomIndex_) >= floor_.rooms.size()) {
+        const DungeonRoom* room = CurrentRoomOrNull();
+        if (!room) {
             return 0;
         }
-        return static_cast<int64_t>(floor_.rooms[static_cast<size_t>(currentRoomIndex_)].bossSpawns.size());
+        return static_cast<int64_t>(room->bossSpawns.size());
     });
 
     host.Bind("RoomBossSpawnPos", [this](int64_t index) -> loom::Vec2 {
-        if (currentRoomIndex_ < 0 || static_cast<size_t>(currentRoomIndex_) >= floor_.rooms.size()) {
+        const DungeonRoom* currentRoom = CurrentRoomOrNull();
+        if (!currentRoom) {
             return {static_cast<float>(kRoomWidth) * 0.5f, static_cast<float>(kRoomHeight) * 0.35f};
         }
-        const DungeonRoom& room = floor_.rooms[static_cast<size_t>(currentRoomIndex_)];
+        const DungeonRoom& room = *currentRoom;
         const auto& spawns = room.bossSpawns;
         if (index < 0 || static_cast<size_t>(index) >= spawns.size()) {
             return {static_cast<float>(room.width) * 0.5f, static_cast<float>(room.height) * 0.35f};

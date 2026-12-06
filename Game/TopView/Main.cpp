@@ -127,6 +127,7 @@ int main(int argc, char** argv) {
     config.tickRate = game::kTickRate;
     config.letterboxColor = game::palette::kVoid;
 
+    // initial 이 거짓인 다시 읽기는 데스크톱 핫 리로드만 부른다. 웹·안드로이드는 에셋이 묶여 있어 처음 한 번만 읽는다
     auto loadGameAssets = [&](bool initial) {
         // 방 템플릿과 게임 데이터를 먼저 읽는다. 스크립트를 읽으면서 현재 방을 다시 세울 때 새 데이터를 쓰게 한다
         std::string scriptErr;
@@ -164,11 +165,8 @@ int main(int argc, char** argv) {
 #elif defined(__EMSCRIPTEN__)
         world.LoadRooms("/Rooms", roomErr);
         world.LoadData("/Data", dataErr);
-        if (initial) {
-            world.LoadScripts("/Scripts", scriptErr);
-        } else {
-            world.ReloadScripts("/Scripts", scriptErr);
-        }
+        world.LoadScripts("/Scripts", scriptErr);
+        (void)initial;
 #else
         const std::filesystem::path gameDir = game::DesktopGameDir();
         const std::filesystem::path scriptsDir = gameDir / "Scripts";

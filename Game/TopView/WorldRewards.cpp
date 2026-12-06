@@ -427,7 +427,7 @@ void World::ResolveChoiceGroup(int group, const WeaponPedestal* keep) {
 }
 
 void World::SpawnDrop(DropKind kind, float x, float y) {
-    if (currentRoomIndex_ < 0 || static_cast<size_t>(currentRoomIndex_) >= floor_.rooms.size()) {
+    if (!CurrentRoomOrNull()) {
         return;
     }
     dropPickups_.push_back({currentRoomIndex_, x, y, kind, false});
@@ -718,10 +718,11 @@ void World::SpawnAltarScript() {
 }
 
 void World::SpawnRelicChoice(int count) {
-    if (currentRoomIndex_ < 0 || static_cast<size_t>(currentRoomIndex_) >= floor_.rooms.size() || count <= 0) {
+    DungeonRoom* currentRoom = CurrentRoomOrNull();
+    if (!currentRoom || count <= 0) {
         return;
     }
-    DungeonRoom& room = floor_.rooms[static_cast<size_t>(currentRoomIndex_)];
+    DungeonRoom& room = *currentRoom;
     std::vector<std::string> pool;
     for (const RelicDef& r : data_.relics) {
         if (!HasRelic(r.id) && IsUnlocked(r.id)) {

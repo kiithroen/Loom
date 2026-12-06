@@ -160,7 +160,7 @@ void World::RegisterPlayerStatHost() {
               });
 
     host.Bind("SpawnHeart", [this](loom::Vec2 pos) {
-        if (currentRoomIndex_ >= 0 && static_cast<size_t>(currentRoomIndex_) < floor_.rooms.size()) {
+        if (CurrentRoomOrNull()) {
             heartPickups_.push_back({currentRoomIndex_, pos.x, pos.y, false});
         }
     });

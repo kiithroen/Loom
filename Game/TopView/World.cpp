@@ -136,8 +136,8 @@ bool World::ReloadScripts(const std::filesystem::path& dir, std::string& error) 
     RespawnRelicScripts();
     SpawnPlayerScript();
     SpawnGameMode();
-    if (currentRoomIndex_ >= 0 && static_cast<size_t>(currentRoomIndex_) < floor_.rooms.size()) {
-        floor_.rooms[static_cast<size_t>(currentRoomIndex_)].doorsLocked = false;
+    if (DungeonRoom* room = CurrentRoomOrNull()) {
+        room->doorsLocked = false;
     }
     EnterCurrentRoom();
     return true;
@@ -441,9 +441,8 @@ void World::MoveEnemies() {
             // 체력이 낮아 치명적이면 사망 처리만 하고 PillarCrash 이벤트는 보내지 않는다
             if (enemy.isBoss &&
                 FindCollidingPillar(nextX, nextY, enemy.radius, pillarTx, pillarTy)) {
-                if (currentRoomIndex_ >= 0 && static_cast<size_t>(currentRoomIndex_) < floor_.rooms.size()) {
-                    floor_.rooms[static_cast<size_t>(currentRoomIndex_)]
-                        .tiles[static_cast<size_t>(pillarTy * CurrentRoom().width + pillarTx)] = TileKind::Floor;
+                if (DungeonRoom* room = CurrentRoomOrNull()) {
+                    room->tiles[static_cast<size_t>(pillarTy * room->width + pillarTx)] = TileKind::Floor;
                 }
                 enemy.dash.active = false;
                 enemy.dash.ticks = 0;

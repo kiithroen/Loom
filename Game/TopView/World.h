@@ -833,6 +833,17 @@ private:
     void RestoreGuardStamina(int amount);
     void UpdateHazardTiles();
     void ApplyCurrentRoomSpawn();
+    // 지금 방. 층을 세우기 전이거나 번호가 범위 밖이면 nullptr 다
+    DungeonRoom* CurrentRoomOrNull() {
+        return (currentRoomIndex_ >= 0 && static_cast<size_t>(currentRoomIndex_) < floor_.rooms.size())
+                   ? &floor_.rooms[static_cast<size_t>(currentRoomIndex_)]
+                   : nullptr;
+    }
+    const DungeonRoom* CurrentRoomOrNull() const {
+        return (currentRoomIndex_ >= 0 && static_cast<size_t>(currentRoomIndex_) < floor_.rooms.size())
+                   ? &floor_.rooms[static_cast<size_t>(currentRoomIndex_)]
+                   : nullptr;
+    }
     void SpawnGameMode();
     void NotifyGameMode(std::string_view eventName, std::span<const loom::Value> args = {});
     void NotifyRelics(std::string_view eventName, std::span<const loom::Value> args = {});
@@ -900,14 +911,10 @@ private:
     bool HasLineOfSight(float ax, float ay, float bx, float by, float radius) const;
     Actor* FindActorByInstance(int instance);
     const Actor* FindActorByInstance(int instance) const;
-    Actor* FindActorByHandle(loom::ObjectHandle handle);
-    const Actor* FindActorByHandle(loom::ObjectHandle handle) const;
     Enemy* FindEnemyByInstance(int instance);
     const Enemy* FindEnemyByInstance(int instance) const;
     SpikeTrap* FindSpikeByInstance(int instance);
     const SpikeTrap* FindSpikeByInstance(int instance) const;
-    Enemy* FindEnemyByHandle(loom::ObjectHandle handle);
-    const Enemy* FindEnemyByHandle(loom::ObjectHandle handle) const;
     // 이동을 반지름의 절반 이하 조각으로 나눠 조각마다 축별 충돌을 본다. 막힌 축은 벽 앞까지만 가고 다른 축은 계속 간다
     // (모서리를 지나 다시 열리면 남은 조각에서 다시 간다)
     void TryMove(float& x, float& y, float radius, float dx, float dy, bool blockDoors = false) const;

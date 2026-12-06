@@ -33,10 +33,11 @@ bool World::FindCollidingPillar(float cx, float cy, float radius, int& outTx, in
 }
 
 void World::SetTile(int tx, int ty, TileKind kind) {
-    if (currentRoomIndex_ < 0 || static_cast<size_t>(currentRoomIndex_) >= floor_.rooms.size()) {
+    DungeonRoom* currentRoom = CurrentRoomOrNull();
+    if (!currentRoom) {
         return;
     }
-    DungeonRoom& room = floor_.rooms[static_cast<size_t>(currentRoomIndex_)];
+    DungeonRoom& room = *currentRoom;
     if (tx < 0 || ty < 0 || tx >= room.width || ty >= room.height || room.TileAt(tx, ty) == TileKind::Door ||
         kind == TileKind::Door) {
         return;
@@ -46,10 +47,11 @@ void World::SetTile(int tx, int ty, TileKind kind) {
 }
 
 bool World::BreakTile(int tx, int ty) {
-    if (currentRoomIndex_ < 0 || static_cast<size_t>(currentRoomIndex_) >= floor_.rooms.size()) {
+    DungeonRoom* currentRoom = CurrentRoomOrNull();
+    if (!currentRoom) {
         return false;
     }
-    DungeonRoom& room = floor_.rooms[static_cast<size_t>(currentRoomIndex_)];
+    DungeonRoom& room = *currentRoom;
     const TileKind kind = room.TileAt(tx, ty);
     if (!IsBreakableTile(kind)) {
         return false;

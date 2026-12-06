@@ -52,8 +52,7 @@ int World::SpawnEnemyNearPlayer(std::string_view enemyId) {
 }
 
 int World::SpawnStressEnemies(int count) {
-    if (count <= 0 || transition_.active || currentRoomIndex_ < 0 ||
-        static_cast<size_t>(currentRoomIndex_) >= floor_.rooms.size()) {
+    if (count <= 0 || transition_.active || !CurrentRoomOrNull()) {
         return 0;
     }
     std::vector<const EnemyDef*> defs;
@@ -204,22 +203,6 @@ const Actor* World::FindActorByInstance(int instance) const {
     return FindEnemyByInstance(instance);
 }
 
-Actor* World::FindActorByHandle(loom::ObjectHandle handle) {
-    auto* sched = runtime_.Scheduler();
-    if (!sched) {
-        return nullptr;
-    }
-    return FindActorByInstance(sched->ResolveHandle(handle));
-}
-
-const Actor* World::FindActorByHandle(loom::ObjectHandle handle) const {
-    const auto* sched = runtime_.Scheduler();
-    if (!sched) {
-        return nullptr;
-    }
-    return FindActorByInstance(sched->ResolveHandle(handle));
-}
-
 Enemy* World::FindEnemyByInstance(int instance) { return enemies_.Find(instance); }
 
 const Enemy* World::FindEnemyByInstance(int instance) const { return enemies_.Find(instance); }
@@ -245,22 +228,6 @@ int World::AliveEnemyCount() const {
         }
     }
     return count;
-}
-
-Enemy* World::FindEnemyByHandle(loom::ObjectHandle handle) {
-    auto* sched = runtime_.Scheduler();
-    if (!sched) {
-        return nullptr;
-    }
-    return FindEnemyByInstance(sched->ResolveHandle(handle));
-}
-
-const Enemy* World::FindEnemyByHandle(loom::ObjectHandle handle) const {
-    const auto* sched = runtime_.Scheduler();
-    if (!sched) {
-        return nullptr;
-    }
-    return FindEnemyByInstance(sched->ResolveHandle(handle));
 }
 
 std::string_view World::EnemyStateName(size_t index) const {
