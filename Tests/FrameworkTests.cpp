@@ -697,8 +697,26 @@ bool RunWorldSpaceTest(std::string& reason) {
         }
     }
 
-    if (MinEdge(10.0f, 6.0f) != 7.0f || MaxEdge(10.0f, 6.0f) != 13.0f || CenterFromMinEdge(7.0f, 6.0f) != 10.0f) {
+    if (MinEdge(10.0f, 6.0f) != 7.0f || MaxEdge(10.0f, 6.0f) != 13.0f || CenterFromMinEdge(7.0f, 6.0f) != 10.0f ||
+        CenterFromMaxEdge(13.0f, 6.0f) != 10.0f) {
         reason = "가운데 기준 모서리 계산이 틀렸다";
+        return false;
+    }
+    // 가운데 기준 사각형: 모서리, 겹침(넓이가 있어야 겹친다, 변이 맞닿기만 하면 아니다)
+    struct Box {
+        float x, y, w, h;
+    };
+    const Box a{10.0f, 20.0f, 6.0f, 8.0f};
+    if (Left(a) != 7.0f || Right(a) != 13.0f || Top(a) != 16.0f || Bottom(a) != 24.0f) {
+        reason = "가운데 기준 사각형의 모서리가 틀렸다";
+        return false;
+    }
+    const Box touching{a.x + a.w, a.y, a.w, a.h};
+    const Box overlapping{a.x + a.w - 0.5f, a.y + a.h - 0.5f, a.w, a.h};
+    const Box below{a.x, a.y + a.h, a.w, a.h};
+    if (BoxesOverlap(a, touching) || BoxesOverlap(a, below) || !BoxesOverlap(a, overlapping) ||
+        !BoxesOverlap(overlapping, a) || !BoxesOverlap(a, a)) {
+        reason = "가운데 기준 사각형 겹침 판정이 틀렸다(맞닿음은 겹침이 아니다)";
         return false;
     }
 

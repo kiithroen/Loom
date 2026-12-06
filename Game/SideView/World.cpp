@@ -329,7 +329,7 @@ void World::BeginScroll() {
     t.startX = b.x;
     // 들어온 문 바로 안쪽: 몸통 왼쪽이 왼쪽 문 칸의 오른쪽 면에, 또는 몸통 오른쪽이 오른쪽 문 칸의 왼쪽 면에 닿는 자리
     t.endX = t.side > 0 ? framework::CenterFromMinEdge(TileOrigin(1), b.w)
-                        : framework::CenterFromMinEdge(TileOrigin(to.width - 1) - b.w, b.w);
+                        : framework::CenterFromMaxEdge(TileOrigin(to.width - 1), b.w);
     t.startCamera = static_cast<float>(cameraX_) + t.prevOffsetX;
     t.endCamera = t.side > 0 ? 0.0f : std::max(0.0f, to.PixelWidth() - static_cast<float>(kVirtualWidth));
     cameraX_ = framework::SnapToPixel(t.startCamera);
@@ -545,9 +545,9 @@ void World::MoveBody(Body& body, float maxFallSpeed) const {
         const float left = framework::MinEdge(nx, body.w);
         if (Overlaps(left, Top(body), body.w, body.h)) {
             // 부딪힌 타일 면에 몸통 옆면을 붙인다
-            const float minEdge = body.vx > 0.0f ? TileOrigin(TileOf(framework::MaxEdge(nx, body.w) - kEdge)) - body.w
-                                                 : TileOrigin(TileOf(left) + 1);
-            body.x = framework::CenterFromMinEdge(minEdge, body.w);
+            body.x = body.vx > 0.0f
+                         ? framework::CenterFromMaxEdge(TileOrigin(TileOf(framework::MaxEdge(nx, body.w) - kEdge)), body.w)
+                         : framework::CenterFromMinEdge(TileOrigin(TileOf(left) + 1), body.w);
             body.vx = 0.0f;
         } else {
             body.x = nx;
@@ -559,9 +559,9 @@ void World::MoveBody(Body& body, float maxFallSpeed) const {
     body.grounded = false;
     if (Overlaps(Left(body), top, body.w, body.h) || (body.vy > 0.0f && CrossesOneWay(body, ny))) {
         // 내려가면 발을 막은 줄의 윗면에, 올라가면 머리를 막은 칸의 아랫면에 붙인다
-        const float minEdge = body.vy > 0.0f ? TileOrigin(TileOf(framework::MaxEdge(ny, body.h) - kEdge)) - body.h
-                                             : TileOrigin(TileOf(top) + 1);
-        body.y = framework::CenterFromMinEdge(minEdge, body.h);
+        body.y = body.vy > 0.0f
+                     ? framework::CenterFromMaxEdge(TileOrigin(TileOf(framework::MaxEdge(ny, body.h) - kEdge)), body.h)
+                     : framework::CenterFromMinEdge(TileOrigin(TileOf(top) + 1), body.h);
         body.grounded = body.vy > 0.0f;
         body.vy = 0.0f;
     } else {

@@ -95,21 +95,12 @@ struct Explosion {
     int ticks = 0;   // 남은 틱
 };
 
-// 가운데 기준 사각형(x, y 가 가운데, w, h 가 크기)의 모서리와 겹침. Body·Shot·EnemyShot 이 같이 쓴다.
-// 타일 판정은 모서리로 한다
-template <typename Box>
-constexpr float Left(const Box& b) { return framework::MinEdge(b.x, b.w); }
-template <typename Box>
-constexpr float Right(const Box& b) { return framework::MaxEdge(b.x, b.w); }
-template <typename Box>
-constexpr float Top(const Box& b) { return framework::MinEdge(b.y, b.h); }
-template <typename Box>
-constexpr float Bottom(const Box& b) { return framework::MaxEdge(b.y, b.h); }
-// 두 사각형이 넓이가 있게 겹치는지. 변끼리 맞닿기만 하면 겹치지 않는다
-template <typename A, typename B>
-constexpr bool BoxesOverlap(const A& a, const B& b) {
-    return Left(a) < Right(b) && Right(a) > Left(b) && Top(a) < Bottom(b) && Bottom(a) > Top(b);
-}
+// Body·Shot·EnemyShot 은 프레임워크의 가운데 기준 사각형이다. 타일 판정은 모서리로 한다
+using framework::BoxesOverlap;
+using framework::Bottom;
+using framework::Left;
+using framework::Right;
+using framework::Top;
 
 // 한 틱의 입력. ...Pressed 는 누른 틱에만 참이다
 struct Input {
