@@ -1,9 +1,9 @@
 // 2층 원거리 적(포자 술사): 거리를 유지하며 3발 부채꼴 포자탄을 발사한다
 script SporeMage : Mob
 {
-    float _preferredDist = 4.4;
-    float _retreatDist = 2.4;
-    float _shotSpeed = 5.2;
+    float _preferredDist = 70.4;
+    float _retreatDist = 38.4;
+    float _shotSpeed = 83.2;
     int _shotCount = 3;
 
     // 너무 가까우면 물러나고 멀면 다가가며, 적정 거리 안에서는 사격 상태로 넘어간다
@@ -13,7 +13,7 @@ script SporeMage : Mob
         {
             vec2 toPlayer = PlayerPos() - self.Pos;
             float dist = Length(toPlayer);
-            if (dist < _retreatDist && dist > 0.05)
+            if (dist < _retreatDist && dist > 0.8)
             {
                 MoveDir(-Normalize(toPlayer), self.Speed);
             }

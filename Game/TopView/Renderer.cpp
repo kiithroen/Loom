@@ -13,7 +13,7 @@
 
 namespace game {
 
-// 20x10 타일 뷰포트가 focus 를 가운데에 두도록 카메라 좌상단(px)을 구하고 방 경계 안으로 클램프한다.
+// 20x10 타일 뷰포트가 focus 를 가운데에 두도록 카메라(월드 정수 픽셀)를 구하고 방 경계 안으로 클램프한다.
 // 방이 뷰포트보다 작으면 0 에 고정된다
 std::pair<int, int> ComputeCameraOffset(const game::DungeonRoom& room, float focusX, float focusY) {
     const int viewW = game::kRoomWidth * kTileSize;
@@ -22,8 +22,8 @@ std::pair<int, int> ComputeCameraOffset(const game::DungeonRoom& room, float foc
     const int roomPxH = room.height * kTileSize;
     int maxX = std::max(0, roomPxW - viewW);
     int maxY = std::max(0, roomPxH - viewH);
-    int camX = std::clamp(static_cast<int>(std::lround(focusX * kTileSize)) - viewW / 2, 0, maxX);
-    int camY = std::clamp(static_cast<int>(std::lround(focusY * kTileSize)) - viewH / 2, 0, maxY);
+    int camX = std::clamp(framework::SnapToPixel(focusX) - viewW / 2, 0, maxX);
+    int camY = std::clamp(framework::SnapToPixel(focusY) - viewH / 2, 0, maxY);
     return {camX, camY};
 }
 
@@ -209,11 +209,11 @@ void DrawDialogue(const game::SpriteAtlas& atlas, const game::DialogueState& dia
 
 void DrawNpcSprite(const game::SpriteAtlas& atlas, const game::Npc& npc, const game::Player& player, int64_t tick,
                    int originX, int originY) {
-    const int px = originX + static_cast<int>(std::lround(npc.x * kTileSize));
-    const int py = originY + static_cast<int>(std::lround(npc.y * kTileSize));
+    const int px = originX + framework::SnapToPixel(npc.x);
+    const int py = originY + framework::SnapToPixel(npc.y);
     atlas.DrawCell(14, 1, px - 8, py - 8, false, Color{255, 255, 255, 110});
     const int frame = static_cast<int>((tick / 30) % 2);
-    atlas.DrawCell(kMerchantCol + frame, kShopAtlasRow, px - 8, py - 12, player.x < npc.x - 0.1f);
+    atlas.DrawCell(kMerchantCol + frame, kShopAtlasRow, px - 8, py - 12, player.x < npc.x - 1.6f);
 }
 
 // 타일·방 인덱스로 만든 해시로 바닥 변형을 정한다. 프레임이 달라도 같은 칸은 늘 같은 변형이 나온다(0이 70%)
@@ -428,8 +428,8 @@ void DrawRoom(const game::SpriteAtlas& atlas, const game::DungeonRoom& room, con
             if (hp.taken || hp.roomIndex != room.index) {
                 continue;
             }
-            int hx = originX + static_cast<int>(std::lround(hp.x * kTileSize)) - 4;
-            int hy = originY + static_cast<int>(std::lround(hp.y * kTileSize)) - 4 + bobOffset;
+            int hx = originX + framework::SnapToPixel(hp.x) - 4;
+            int hy = originY + framework::SnapToPixel(hp.y) - 4 + bobOffset;
             DrawHeartIcon(atlas, hx, hy, true);
         }
 
@@ -467,8 +467,8 @@ void DrawRoom(const game::SpriteAtlas& atlas, const game::DungeonRoom& room, con
                 continue;
             }
             const int frame = static_cast<int>(((tick + static_cast<int64_t>(i) * 5) / 12) % 2);
-            const int cx = originX + static_cast<int>(std::lround(coin.x * kTileSize));
-            const int cy = originY + static_cast<int>(std::lround(coin.y * kTileSize));
+            const int cx = originX + framework::SnapToPixel(coin.x);
+            const int cy = originY + framework::SnapToPixel(coin.y);
             atlas.DrawCell(kCoinCol + frame, kShopAtlasRow, cx - 8, cy - 8);
         }
 
@@ -477,8 +477,8 @@ void DrawRoom(const game::SpriteAtlas& atlas, const game::DungeonRoom& room, con
             if (drop.taken || drop.roomIndex != room.index) {
                 continue;
             }
-            const int dx = originX + static_cast<int>(std::lround(drop.x * kTileSize));
-            const int dy = originY + static_cast<int>(std::lround(drop.y * kTileSize));
+            const int dx = originX + framework::SnapToPixel(drop.x);
+            const int dy = originY + framework::SnapToPixel(drop.y);
             if (drop.kind == game::DropKind::ShieldHeart) {
                 atlas.DrawCell(kShieldHeartCol, kShopAtlasRow, dx - 4, dy - 4 + bobOffset);
             } else {
@@ -553,7 +553,7 @@ void DrawPlayerSprite(const game::SpriteAtlas& atlas, int px, int py, const game
         // 칼끝이 남쪽에서 시작해 동·북·서로 한 바퀴 돈다. 판정 반경에 옅은 원을 함께 그린다
         const float total = static_cast<float>(std::max(1, player.sweep.totalTicks));
         const float progress = 1.0f - static_cast<float>(player.sweep.ticks) / total;
-        atlas.DrawRegion(RingFor(player.sweep.radius * kTileSize), px, py, false, false,
+        atlas.DrawRegion(RingFor(player.sweep.radius), px, py, false, false,
                          Color{game::palette::kCyanMagic.r, game::palette::kCyanMagic.g, game::palette::kCyanMagic.b, 90});
         atlas.DrawRegion(game::fx::kSpin[FrameOf(progress, 8)], px, py);
     } else if (player.charge.active) {
@@ -584,7 +584,7 @@ void DrawPlayerSprite(const game::SpriteAtlas& atlas, int px, int py, const game
         const int color = BladeColorIndex(player);
         const float range = player.attack.range > 0.0f ? player.attack.range : player.attackRange;
         const bool stab = player.equippedWeaponId == "Buckler";
-        const bool great = !stab && (player.equippedWeaponId == "Greatsword" || range >= 1.3f);
+        const bool great = !stab && (player.equippedWeaponId == "Greatsword" || range >= 20.8f);
         const auto& set = stab ? game::fx::kStab : (great ? game::fx::kGreatSlash : game::fx::kSlash);
         const bool otherSide = !stab && player.attack.serial % 2 != 0;
         const bool flipX = fs.flipX != (otherSide && fs.index == 1);
@@ -594,15 +594,15 @@ void DrawPlayerSprite(const game::SpriteAtlas& atlas, int px, int py, const game
 
     if (player.skillVisualTicks > 0) {
         float t = 1.0f - static_cast<float>(player.skillVisualTicks) / 10.0f;
-        atlas.DrawRegion(RingFor((player.radius + 0.5f + t * 1.2f) * kTileSize), px, py, false, false, game::palette::kGold);
+        atlas.DrawRegion(RingFor(player.radius + 8.0f + t * 19.2f), px, py, false, false, game::palette::kGold);
     }
     if (player.parryCounterTicks > 0 && player.hp > 0) {
-        atlas.DrawRegion(RingFor((player.radius + 0.16f) * kTileSize), px, py, false, false,
+        atlas.DrawRegion(RingFor(player.radius + 2.56f), px, py, false, false,
                          Color{game::palette::kGold.r, game::palette::kGold.g, game::palette::kGold.b, 180});
     }
     if (player.guard.parryFlashTicks > 0) {
         float t = 1.0f - static_cast<float>(player.guard.parryFlashTicks) / static_cast<float>(game::kParryFlashTicks);
-        atlas.DrawRegion(RingFor((player.radius + 0.25f + t * 0.55f) * kTileSize), px, py, false, false, game::palette::kGold);
+        atlas.DrawRegion(RingFor(player.radius + 4.0f + t * 8.8f), px, py, false, false, game::palette::kGold);
     }
 
     atlas.DrawCell(14, 1, px - 8, py - 8, false, Color{255, 255, 255, 110});
@@ -706,7 +706,7 @@ void DrawPlayerSprite(const game::SpriteAtlas& atlas, int px, int py, const game
 constexpr float kTelegraphBackoffPx = 2.5f;
 constexpr float kTelegraphSquash = 0.15f;
 constexpr int kTelegraphJitterTicks = 8;
-constexpr float kTelegraphRingShrinkTiles = 0.6f;
+constexpr float kTelegraphRingShrinkPx = 9.6f;
 constexpr float kStrikeLungePx = 4.0f;
 constexpr int kStrikeArcTicks = 6;
 
@@ -738,7 +738,7 @@ SpritePose EnemyPose(const game::Enemy& enemy, const game::Player& player) {
         const float toX = player.x - enemy.x;
         const float toY = player.y - enemy.y;
         const float len = std::sqrt(toX * toX + toY * toY);
-        if (len > 1e-4f) {
+        if (len > 1.6e-3f) {
             pose.dx = -toX / len * kTelegraphBackoffPx * t;
             pose.dy = -toY / len * kTelegraphBackoffPx * t;
         }
@@ -775,14 +775,14 @@ void DrawStrikeArc(const game::SpriteAtlas& atlas, const game::Enemy& enemy, int
     Color c = enemy.strike.unparryable ? game::palette::kRed : game::palette::kWhite;
     c.a = static_cast<unsigned char>(90.0f + 165.0f * fade);
     // fx::kStrikeArc 반지름은 24·30·36 픽셀이다
-    const int size = std::clamp(static_cast<int>(std::lround((enemy.strike.range * kTileSize - 24.0f) / 6.0f)), 0, 2);
+    const int size = std::clamp(static_cast<int>(std::lround((enemy.strike.range - 24.0f) / 6.0f)), 0, 2);
     atlas.DrawRegion(game::fx::kStrikeArc[Dir8(std::atan2(enemy.strike.dirY, enemy.strike.dirX))][size], px, py, false, false, c);
 }
 
 void DrawEnemySprite(const game::SpriteAtlas& atlas, const game::Enemy& enemy, const game::EnemyDef* def,
                      std::string_view state, const game::Player& player, int64_t tick, int originX, int originY) {
-    int px = originX + static_cast<int>(std::lround(enemy.x * kTileSize));
-    int py = originY + static_cast<int>(std::lround(enemy.y * kTileSize));
+    int px = originX + framework::SnapToPixel(enemy.x);
+    int py = originY + framework::SnapToPixel(enemy.y);
     const SpritePose pose = EnemyPose(enemy, player);
     // 피격 섬광은 몸 스프라이트만 흰 실루엣으로 칠한다(그림자·체력 막대 제외)
     const bool hurtSilhouette = enemy.hurtFlashTicks > 0 && !enemy.dead;
@@ -798,10 +798,10 @@ void DrawEnemySprite(const game::SpriteAtlas& atlas, const game::Enemy& enemy, c
 
     if (enemy.telegraph != game::TelegraphKind::None && !enemy.dead) {
         Color tCol = (enemy.telegraph == game::TelegraphKind::Unparryable) ? game::palette::kRed : game::palette::kGold;
-        const float shrink = kTelegraphRingShrinkTiles * (1.0f - TelegraphProgress(enemy));
-        atlas.DrawRegion(RingFor((enemy.radius + 0.35f + shrink) * kTileSize), px, py, false, false, tCol);
+        const float shrink = kTelegraphRingShrinkPx * (1.0f - TelegraphProgress(enemy));
+        atlas.DrawRegion(RingFor(enemy.radius + 5.6f + shrink), px, py, false, false, tCol);
         if (enemy.telegraph == game::TelegraphKind::Unparryable) {
-            atlas.DrawRegion(game::fx::kExclaim, px, py - static_cast<int>(enemy.radius * kTileSize) - 11);
+            atlas.DrawRegion(game::fx::kExclaim, px, py - static_cast<int>(enemy.radius) - 11);
         }
     }
 
@@ -814,16 +814,16 @@ void DrawEnemySprite(const game::SpriteAtlas& atlas, const game::Enemy& enemy, c
 
     float lookX = player.x - enemy.x;
     float lookY = player.y - enemy.y;
-    if (enemy.dash.active && (std::abs(enemy.dash.vx) > 1e-3f || std::abs(enemy.dash.vy) > 1e-3f)) {
+    if (enemy.dash.active && (std::abs(enemy.dash.vx) > 1.6e-2f || std::abs(enemy.dash.vy) > 1.6e-2f)) {
         lookX = enemy.dash.vx;
         lookY = enemy.dash.vy;
-    } else if (std::abs(enemy.move.chaseVx) > 1e-3f || std::abs(enemy.move.chaseVy) > 1e-3f) {
+    } else if (std::abs(enemy.move.chaseVx) > 1.6e-2f || std::abs(enemy.move.chaseVy) > 1.6e-2f) {
         lookX = enemy.move.chaseVx;
         lookY = enemy.move.chaseVy;
     }
-    const bool backView = lookY < -0.25f;
-    const bool flipX = lookX < -0.1f;
-    const bool moving = std::abs(enemy.move.chaseVx) > 1e-3f || std::abs(enemy.move.chaseVy) > 1e-3f || enemy.move.hasTarget;
+    const bool backView = lookY < -4.0f;
+    const bool flipX = lookX < -1.6f;
+    const bool moving = std::abs(enemy.move.chaseVx) > 1.6e-2f || std::abs(enemy.move.chaseVy) > 1.6e-2f || enemy.move.hasTarget;
     const bool stunned = enemy.stunTicks > 0 || state == "Stunned" || state == "Groggy" || state == "PillarGroggy";
 
     const game::EnemySpriteStyle style = def ? def->spriteStyle : game::EnemySpriteStyle::Generic;
@@ -938,7 +938,7 @@ void DrawEnemySprite(const game::SpriteAtlas& atlas, const game::Enemy& enemy, c
     int barW = 14;
     int barH = 2;
     int barX = px - barW / 2;
-    int barY = py - static_cast<int>(enemy.radius * kTileSize) - 5;
+    int barY = py - static_cast<int>(enemy.radius) - 5;
     DrawRectangle(barX, barY, barW, barH, game::palette::kCrimson);
     if (enemy.maxHp > 0 && enemy.hp > 0) {
         int fillW = (barW * enemy.hp) / enemy.maxHp;
@@ -953,10 +953,8 @@ void DrawParticles(const game::SpriteAtlas& atlas, const game::World& world, int
             continue;
         }
         const float t = static_cast<float>(p.life) / static_cast<float>(std::max(1, p.maxLife));
-        const float fx = static_cast<float>(originX) + p.x * kTileSize;
-        const float fy = static_cast<float>(originY) + p.y * kTileSize;
-        const int sx = static_cast<int>(std::lround(fx));
-        const int sy = static_cast<int>(std::lround(fy));
+        const int sx = originX + framework::SnapToPixel(p.x);
+        const int sy = originY + framework::SnapToPixel(p.y);
         const auto alpha = static_cast<unsigned char>(std::clamp(t * 1.5f, 0.0f, 1.0f) * 255.0f);
         switch (p.kind) {
             case game::ParticleKind::Spark:
@@ -964,7 +962,7 @@ void DrawParticles(const game::SpriteAtlas& atlas, const game::World& world, int
                 // 움직이는 쪽(8 방향)으로 머리를 두고 뒤로 꼬리를 끈 줄. 수명 앞 절반은 길고 굵다
                 Color c = p.kind == game::ParticleKind::GoldSpark ? game::palette::kGold : game::palette::kWhite;
                 c.a = alpha;
-                const int dir = (std::abs(p.vx) + std::abs(p.vy) > 1e-4f) ? Dir8(std::atan2(p.vy, p.vx)) : 0;
+                const int dir = (std::abs(p.vx) + std::abs(p.vy) > 1.6e-3f) ? Dir8(std::atan2(p.vy, p.vx)) : 0;
                 atlas.DrawRegion(game::fx::kSpark[dir][t > 0.5f ? 0 : 1], sx, sy, false, false, c);
                 break;
             }
@@ -999,11 +997,9 @@ void DrawParticles(const game::SpriteAtlas& atlas, const game::World& world, int
 }
 
 void DrawProjectileSprite(const game::SpriteAtlas& atlas, const game::Projectile& proj, int originX, int originY) {
-    float cx = static_cast<float>(originX) + proj.x * kTileSize;
-    float cy = static_cast<float>(originY) + proj.y * kTileSize;
     const int dir = Dir8(std::atan2(proj.vy, proj.vx));
-    const int x = static_cast<int>(std::lround(cx));
-    const int y = static_cast<int>(std::lround(cy));
+    const int x = originX + framework::SnapToPixel(proj.x);
+    const int y = originY + framework::SnapToPixel(proj.y);
     if (proj.kind == game::ProjectileKind::SwordBeam) {
         // 8 방향으로 맞춘 초승달 검기. 강화 검기(패링 카운터·불꽃 파도)는 금빛이다
         atlas.DrawRegion(game::fx::kBeam[proj.empowered ? 1 : 0][dir], x, y);
@@ -1235,14 +1231,14 @@ void RenderWorld(const SpriteAtlas& atlas, const World& world, int width, int he
                 DrawRoom(atlas, toRoom, &world, toOffX, toOffY);
             }
 
-            float fromScreenX = tr.fromX * kTileSize - static_cast<float>(fromCamX);
-            float fromScreenY = tr.fromY * kTileSize - static_cast<float>(fromCamY);
-            float toScreenX = tr.toX * kTileSize - static_cast<float>(toCamX);
-            float toScreenY = tr.toY * kTileSize - static_cast<float>(toCamY);
+            float fromScreenX = tr.fromX - static_cast<float>(fromCamX);
+            float fromScreenY = tr.fromY - static_cast<float>(fromCamY);
+            float toScreenX = tr.toX - static_cast<float>(toCamX);
+            float toScreenY = tr.toY - static_cast<float>(toCamY);
             float curScreenX = (fromScreenX - static_cast<float>(dx * roomW)) * (1.0f - t) + toScreenX * t;
             float curScreenY = (fromScreenY - static_cast<float>(dy * roomH)) * (1.0f - t) + toScreenY * t;
-            int px = static_cast<int>(std::lround(curScreenX));
-            int py = kHudHeight + static_cast<int>(std::lround(curScreenY));
+            int px = framework::SnapToPixel(curScreenX);
+            int py = kHudHeight + framework::SnapToPixel(curScreenY);
             LOOM_PROFILE_SCOPE("Actors");
             DrawPlayerSprite(atlas, px, py, player, state.playerWalkTicks, world.Combat());
         } else {
@@ -1262,8 +1258,8 @@ void RenderWorld(const SpriteAtlas& atlas, const World& world, int width, int he
                         DrawNpcSprite(atlas, npc, player, world.TickCount(), originX, originY);
                     }
                 }
-                int px = originX + static_cast<int>(std::lround(player.x * kTileSize));
-                int py = originY + static_cast<int>(std::lround(player.y * kTileSize));
+                int px = originX + framework::SnapToPixel(player.x);
+                int py = originY + framework::SnapToPixel(player.y);
                 DrawPlayerSprite(atlas, px, py, player, state.playerWalkTicks, world.Combat());
                 for (const game::Npc& npc : world.Npcs()) {
                     if (npc.y > player.y) {
@@ -1290,10 +1286,10 @@ void RenderWorld(const SpriteAtlas& atlas, const World& world, int width, int he
             }
             if (state.debugHud && player.attack.visualTicks > 0) {
                 game::AttackHitbox box = world.PlayerAttackHitbox();
-                int rx = originX + static_cast<int>(std::lround(box.minX * kTileSize));
-                int ry = originY + static_cast<int>(std::lround(box.minY * kTileSize));
-                int rw = static_cast<int>(std::lround((box.maxX - box.minX) * kTileSize));
-                int rh = static_cast<int>(std::lround((box.maxY - box.minY) * kTileSize));
+                int rx = originX + framework::SnapToPixel(box.minX);
+                int ry = originY + framework::SnapToPixel(box.minY);
+                int rw = framework::SnapToPixel(box.maxX - box.minX);
+                int rh = framework::SnapToPixel(box.maxY - box.minY);
                 DrawRectangleLines(rx, ry, rw, rh, game::palette::kGold);
             }
 
@@ -1351,8 +1347,7 @@ void RenderWorld(const SpriteAtlas& atlas, const World& world, int width, int he
                 DrawInteractPrompt(prompt, tileCenterX(shelf->tx), originY + shelf->ty * kTileSize - 18, width,
                                    game::palette::kGold);
             } else if (const game::Npc* npc = world.NearbyNpc()) {
-                DrawInteractPrompt("A: Talk", originX + static_cast<int>(std::lround(npc->x * kTileSize)),
-                                   originY + static_cast<int>(std::lround(npc->y * kTileSize)) - 26, width,
+                DrawInteractPrompt("A: Talk", originX + framework::SnapToPixel(npc->x), originY + framework::SnapToPixel(npc->y) - 26, width,
                                    game::palette::kGold);
             }
         }
@@ -1410,7 +1405,7 @@ void RenderWorld(const SpriteAtlas& atlas, const World& world, int width, int he
             drawCentered(title, boxY + 7, victory ? GOLD : Color{240, 96, 104, 255});
             // 통계 줄: 도달 층, 처치 수, 패링 성공 수, 플레이 시간(Playing 상태로 돈 틱)
             const game::RunStats& stats = world.Stats();
-            const int seconds = stats.ticks / game::kTickRate;
+            const int seconds = stats.ticks / framework::kTickRate;
             drawCentered(TextFormat("FLOOR %d  KILLS %d  PARRIES %d  %d:%02d", world.FloorNumber(), stats.kills, stats.parries,
                                     seconds / 60, seconds % 60),
                          boxY + 21, game::palette::kBone);
@@ -1484,9 +1479,8 @@ void RenderWorld(const SpriteAtlas& atlas, const World& world, int width, int he
             auto [dbgCamX, dbgCamY] = ComputeCameraOffset(world.CurrentRoom(), player.x, player.y);
             std::string_view pst = world.PlayerStateName();
             if (!pst.empty() && pst != "-") {
-                int px = static_cast<int>(std::lround(player.x * kTileSize)) - dbgCamX;
-                int py = kHudHeight + static_cast<int>(std::lround(player.y * kTileSize)) - dbgCamY -
-                         static_cast<int>(player.radius * kTileSize) - 16;
+                int px = framework::ToScreen(player.x, dbgCamX);
+                int py = kHudHeight + framework::ToScreen(player.y, dbgCamY) - static_cast<int>(player.radius) - 16;
                 std::string pLabel(pst);
                 int ptw = MeasureText(pLabel.c_str(), 10);
                 int ptx = std::clamp(px - ptw / 2, 2, width - ptw - 2);
@@ -1510,9 +1504,8 @@ void RenderWorld(const SpriteAtlas& atlas, const World& world, int width, int he
                             break;
                         }
                     }
-                    int ex = static_cast<int>(std::lround(e.x * kTileSize)) - dbgCamX;
-                    int ey = kHudHeight + static_cast<int>(std::lround(e.y * kTileSize)) - dbgCamY -
-                             static_cast<int>(e.radius * kTileSize) - 16;
+                    int ex = framework::ToScreen(e.x, dbgCamX);
+                    int ey = kHudHeight + framework::ToScreen(e.y, dbgCamY) - static_cast<int>(e.radius) - 16;
                     int tw = MeasureText(label.c_str(), 10);
                     int tx = std::clamp(ex - tw / 2, 2, width - tw - 2);
                     int ty = std::max(kHudHeight + 1, ey);

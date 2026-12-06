@@ -1,7 +1,7 @@
 // 3층 기습 적(잿불 임프): 플레이어 근처로 순간이동해 근접 베기 또는 화염구를 날린다
 script CinderImp : Mob
 {
-    float _shotSpeed = 6.2;
+    float _shotSpeed = 99.2;
 
     // 잠시 대기한 뒤 플레이어 근처로 순간이동해 기습한다. 순간이동할 자리가 없으면 걸어서 접근하고,
     // 접근에 실패하면 멀리서 화염구를 쏜다
@@ -10,14 +10,14 @@ script CinderImp : Mob
         enter
         {
             wait 0.45s;
-            if (TeleportNearPlayer(2.0, 4.0))
+            if (TeleportNearPlayer(32.0, 64.0))
             {
                 go Ambush;
             }
             for (int i = 0; i < 20; i++)
             {
                 MoveTowardPlayer(self.Speed);
-                if (Distance(self.Pos, PlayerPos()) <= 1.6)
+                if (Distance(self.Pos, PlayerPos()) <= 25.6)
                 {
                     StopMove();
                     go Ambush;
@@ -43,9 +43,9 @@ script CinderImp : Mob
         enter
         {
             Telegraph(0.38s);
-            if (Distance(self.Pos, PlayerPos()) <= 1.85)
+            if (Distance(self.Pos, PlayerPos()) <= 29.6)
             {
-                MeleeAttack(1.85, 1, false);
+                MeleeAttack(29.6, 1, false);
             }
             else
             {

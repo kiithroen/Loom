@@ -20,13 +20,13 @@ int World::SpawnEnemyById(std::string_view enemyId, float x, float y) {
     const float r = def->radius;
     if (CollidesCircleWithMap(spawnX, spawnY, r, false)) {
         bool found = false;
-        const int baseTx = static_cast<int>(std::floor(x));
-        const int baseTy = static_cast<int>(std::floor(y));
+        const int baseTx = WorldToTile(x);
+        const int baseTy = WorldToTile(y);
         for (int radius = 1; radius <= 4 && !found; ++radius) {
             for (int dy = -radius; dy <= radius && !found; ++dy) {
                 for (int dx = -radius; dx <= radius && !found; ++dx) {
-                    float cx = static_cast<float>(baseTx + dx) + 0.5f;
-                    float cy = static_cast<float>(baseTy + dy) + 0.5f;
+                    float cx = TileCenter(baseTx + dx);
+                    float cy = TileCenter(baseTy + dy);
                     if (!CollidesCircleWithMap(cx, cy, r, false)) {
                         spawnX = cx;
                         spawnY = cy;
@@ -46,8 +46,8 @@ int World::SpawnEnemyById(std::string_view enemyId, float x, float y) {
 
 int World::SpawnEnemyNearPlayer(std::string_view enemyId) {
     auto [fx, fy] = DirectionDelta(player_.facing);
-    float tx = player_.x + static_cast<float>(fx) * 2.0f;
-    float ty = player_.y + static_cast<float>(fy) * 2.0f;
+    float tx = player_.x + static_cast<float>(fx) * 32.0f;
+    float ty = player_.y + static_cast<float>(fy) * 32.0f;
     return SpawnEnemyById(enemyId, tx, ty);
 }
 
@@ -66,8 +66,8 @@ int World::SpawnStressEnemies(int count) {
     std::vector<std::pair<int, int>> cells;
     for (int ty = 0; ty < room.height; ++ty) {
         for (int tx = 0; tx < room.width; ++tx) {
-            const float cx = static_cast<float>(tx) + 0.5f;
-            const float cy = static_cast<float>(ty) + 0.5f;
+            const float cx = TileCenter(tx);
+            const float cy = TileCenter(ty);
             if (room.TileAt(tx, ty) == TileKind::Floor && Distance(cx, cy, player_.x, player_.y) >= kStressClearRadius) {
                 cells.emplace_back(tx, ty);
             }
@@ -82,13 +82,13 @@ int World::SpawnStressEnemies(int count) {
         const auto [tx, ty] = cells[static_cast<size_t>(i) % cells.size()];
         const size_t lap = static_cast<size_t>(i) / cells.size();
         const EnemyDef& def = *defs[static_cast<size_t>(i) % defs.size()];
-        const float slack = std::max(0.0f, 0.5f - def.radius);
+        const float slack = std::max(0.0f, static_cast<float>(kTileSize) * 0.5f - def.radius);
         const float fx = std::fmod(static_cast<float>(lap) * 0.618034f, 1.0f) * 2.0f - 1.0f;
         const float fy = std::fmod(static_cast<float>(lap) * 0.414214f, 1.0f) * 2.0f - 1.0f;
         EnemySpawnDesc desc;
         desc.defId = def.id;
-        desc.x = static_cast<float>(tx) + 0.5f + slack * fx;
-        desc.y = static_cast<float>(ty) + 0.5f + slack * fy;
+        desc.x = TileCenter(tx) + slack * fx;
+        desc.y = TileCenter(ty) + slack * fy;
         if (SpawnEnemy(desc) < 0) {
             break;
         }
@@ -144,7 +144,7 @@ int World::SpawnEnemy(const EnemySpawnDesc& desc) {
     } else {
         enemy.defId = lookupKey;
         enemy.hp = desc.hp > 0 ? desc.hp : 3;
-        enemy.radius = 0.38f;
+        enemy.radius = 6.08f;
     }
     enemy.maxHp = enemy.hp;
 

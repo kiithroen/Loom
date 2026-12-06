@@ -46,7 +46,7 @@ void World::SpawnParticles(ParticleKind kind, float x, float y, int count, float
         return;
     }
     const float len = std::sqrt(dirX * dirX + dirY * dirY);
-    const bool radial = len <= 1e-4f;
+    const bool radial = len <= 1.6e-3f;
     const float baseAngle = radial ? 0.0f : std::atan2(dirY, dirX);
     for (int i = 0; i < count; ++i) {
         // 사방으로 뿌릴 때는 고르게 나눈 각도에 흔들림만 더해 한쪽으로 몰리지 않게 한다
@@ -69,53 +69,53 @@ void World::SpawnParticles(ParticleKind kind, float x, float y, int count, float
 void World::FxEnemyHit(float x, float y, float dirX, float dirY, bool shake) {
     const int count = 5 + (FxRandom01() < 0.5f ? 1 : 0);
     SpawnParticles(ParticleKind::HitFlash, x, y, 1, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 6);
-    SpawnParticles(ParticleKind::Spark, x, y, count, dirX, dirY, 1.0f, 5.0f, 11.0f, 9);
+    SpawnParticles(ParticleKind::Spark, x, y, count, dirX, dirY, 1.0f, 80.0f, 176.0f, 9);
     if (shake) {
         AddShake(kShakeLightPx, kShakeLightTicks);
     }
 }
 
 void World::FxGuard(float x, float y, float dirX, float dirY) {
-    SpawnParticles(ParticleKind::Spark, x, y, 4, dirX, dirY, 0.9f, 2.5f, 6.0f, 7);
+    SpawnParticles(ParticleKind::Spark, x, y, 4, dirX, dirY, 0.9f, 40.0f, 96.0f, 7);
     AddShake(kShakeMediumPx, kShakeMediumTicks);
 }
 
 void World::FxParry(float x, float y) {
     SpawnParticles(ParticleKind::ParryCross, x, y, 1, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 12);
-    SpawnParticles(ParticleKind::GoldSpark, x, y, 10, 0.0f, 0.0f, 0.0f, 4.5f, 8.5f, 10);
+    SpawnParticles(ParticleKind::GoldSpark, x, y, 10, 0.0f, 0.0f, 0.0f, 72.0f, 136.0f, 10);
     AddShake(kShakeHeavyPx, kShakeHeavyTicks);
 }
 
 void World::FxWallSlam(float x, float y) {
-    SpawnParticles(ParticleKind::Debris, x, y, 5, 0.0f, 0.0f, 0.0f, 1.5f, 4.0f, 10);
+    SpawnParticles(ParticleKind::Debris, x, y, 5, 0.0f, 0.0f, 0.0f, 24.0f, 64.0f, 10);
     AddShake(kShakeHeavyPx, kShakeHeavyTicks);
 }
 
 void World::FxPillarCrash(float x, float y) {
-    SpawnParticles(ParticleKind::Debris, x, y, 10, 0.0f, 0.0f, 0.0f, 2.0f, 6.0f, 14);
-    SpawnParticles(ParticleKind::Dust, x, y, 4, 0.0f, 0.0f, 0.0f, 0.8f, 1.8f, 16);
+    SpawnParticles(ParticleKind::Debris, x, y, 10, 0.0f, 0.0f, 0.0f, 32.0f, 96.0f, 14);
+    SpawnParticles(ParticleKind::Dust, x, y, 4, 0.0f, 0.0f, 0.0f, 12.8f, 28.8f, 16);
     AddShake(kShakeHeavyPx, kShakeHeavyTicks);
 }
 
 void World::FxShatter(float x, float y, TileKind kind) {
     const ParticleKind chip = kind == TileKind::Bones ? ParticleKind::BoneChip : ParticleKind::Shard;
-    SpawnParticles(chip, x, y, 9, 0.0f, 0.0f, 0.0f, 2.5f, 6.5f, 14);
-    SpawnParticles(ParticleKind::Dust, x, y, 3, 0.0f, 0.0f, 0.0f, 0.6f, 1.6f, 14);
+    SpawnParticles(chip, x, y, 9, 0.0f, 0.0f, 0.0f, 40.0f, 104.0f, 14);
+    SpawnParticles(ParticleKind::Dust, x, y, 3, 0.0f, 0.0f, 0.0f, 9.6f, 25.6f, 14);
     AddShake(kShakeLightPx, kShakeLightTicks);
 }
 
 void World::FxRollDust(float x, float y, float dirX, float dirY) {
     const int count = 3 + (FxRandom01() < 0.5f ? 1 : 0);
-    SpawnParticles(ParticleKind::Dust, x, y, count, -dirX, -dirY, 1.2f, 0.6f, 1.8f, 12);
+    SpawnParticles(ParticleKind::Dust, x, y, count, -dirX, -dirY, 1.2f, 9.6f, 28.8f, 12);
 }
 
 void World::FxClank(float x, float y, float dirX, float dirY) {
-    SpawnParticles(ParticleKind::Spark, x, y, 4, -dirX, -dirY, 1.1f, 3.0f, 6.5f, 7);
-    SpawnParticles(ParticleKind::GoldSpark, x, y, 2, -dirX, -dirY, 0.8f, 2.0f, 4.0f, 6);
+    SpawnParticles(ParticleKind::Spark, x, y, 4, -dirX, -dirY, 1.1f, 48.0f, 104.0f, 7);
+    SpawnParticles(ParticleKind::GoldSpark, x, y, 2, -dirX, -dirY, 0.8f, 32.0f, 64.0f, 6);
 }
 
 void World::FxSpin(float x, float y) {
-    SpawnParticles(ParticleKind::Spark, x, y, 8, 0.0f, 0.0f, 0.0f, 5.0f, 9.0f, 9);
+    SpawnParticles(ParticleKind::Spark, x, y, 8, 0.0f, 0.0f, 0.0f, 80.0f, 144.0f, 9);
     AddShake(kShakeHeavyPx, kShakeHeavyTicks);
 }
 
@@ -125,8 +125,8 @@ void World::StepParticles() {
             continue;
         }
         p.life--;
-        p.x += p.vx * kDt;
-        p.y += p.vy * kDt;
+        p.x += PerTick(p.vx);
+        p.y += PerTick(p.vy);
         // 먼지는 빠르게 멈추고 불꽃은 조금 더 날아간다
         const float drag = p.kind == ParticleKind::Dust ? 0.82f : 0.9f;
         p.vx *= drag;

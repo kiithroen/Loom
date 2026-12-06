@@ -97,8 +97,8 @@ void World::RegisterPlayerStatHost() {
             const float dy = enemy.y - player_.y;
             const float dist = std::sqrt(dx * dx + dy * dy);
             if (dist <= r + enemy.radius) {
-                float nx = dist > 1e-4f ? dx / dist : 1.0f;
-                float ny = dist > 1e-4f ? dy / dist : 0.0f;
+                float nx = dist > 1.6e-3f ? dx / dist : 1.0f;
+                float ny = dist > 1.6e-3f ? dy / dist : 0.0f;
                 if (kb > 0.0f) {
                     ApplyEnemyKnockback(enemy, nx, ny, kb);
                 }
@@ -121,9 +121,9 @@ void World::RegisterPlayerStatHost() {
         desc.dirX = dir.x;
         desc.dirY = dir.y;
         desc.speed = static_cast<float>(speed);
-        desc.radius = 0.16f;
+        desc.radius = 2.56f;
         desc.damage = static_cast<int>(damage);
-        desc.maxDistance = 24.0f;
+        desc.maxDistance = 384.0f;
         desc.lifeTicks = 180;
         desc.empowered = true;
         SpawnProjectile(desc);
@@ -132,7 +132,7 @@ void World::RegisterPlayerStatHost() {
 
     host.Bind("DashPlayer", [this](loom::Vec2 dir, double distance) {
         float len = std::sqrt(dir.x * dir.x + dir.y * dir.y);
-        if (len <= 1e-4f || distance <= 0.0) {
+        if (len <= 1.6e-3f || distance <= 0.0) {
             return;
         }
         float nx = dir.x / len;

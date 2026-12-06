@@ -21,7 +21,7 @@ const Pedestal* NearestPedestal(const std::vector<Pedestal>& list, int roomIndex
         if (p.roomIndex != roomIndex || p.taken || !hasItem(p)) {
             continue;
         }
-        const float d = Distance(px, py, static_cast<float>(p.tx) + 0.5f, static_cast<float>(p.ty) + 0.5f);
+        const float d = Distance(px, py, TileCenter(p.tx), TileCenter(p.ty));
         if (d <= bestDist) {
             bestDist = d;
             best = &p;
@@ -460,7 +460,7 @@ void World::UpdateDropPickups() {
             drop.taken = true;
             ApplyDrop(drop.kind);
         } else if (d <= kGoldMagnetRange) {
-            const float step = std::min(d, kGoldMagnetSpeed * kDt);
+            const float step = std::min(d, PerTick(kGoldMagnetSpeed));
             drop.x += (player_.x - drop.x) / d * step;
             drop.y += (player_.y - drop.y) / d * step;
         }
@@ -518,7 +518,7 @@ bool World::NearCurseAltar() const {
     if (curseAltar_.roomIndex < 0 || curseAltar_.used || curseAltar_.roomIndex != currentRoomIndex_) {
         return false;
     }
-    return Distance(player_.x, player_.y, static_cast<float>(curseAltar_.tx) + 0.5f, static_cast<float>(curseAltar_.ty) + 0.5f) <=
+    return Distance(player_.x, player_.y, TileCenter(curseAltar_.tx), TileCenter(curseAltar_.ty)) <=
            kRelicPickupRange;
 }
 
@@ -657,7 +657,7 @@ const UnlockAltar* World::NearbyUnlockAltar() const {
         if (altar.roomIndex != currentRoomIndex_) {
             continue;
         }
-        const float d = Distance(player_.x, player_.y, static_cast<float>(altar.tx) + 0.5f, static_cast<float>(altar.ty) + 0.5f);
+        const float d = Distance(player_.x, player_.y, TileCenter(altar.tx), TileCenter(altar.ty));
         if (d <= bestDist) {
             bestDist = d;
             best = &altar;

@@ -8,18 +8,18 @@ namespace game {
 using namespace detail;
 
 bool World::FindCollidingPillar(float cx, float cy, float radius, int& outTx, int& outTy) const {
-    int minTx = static_cast<int>(std::floor(cx - radius));
-    int maxTx = static_cast<int>(std::floor(cx + radius));
-    int minTy = static_cast<int>(std::floor(cy - radius));
-    int maxTy = static_cast<int>(std::floor(cy + radius));
+    int minTx = WorldToTile(cx - radius);
+    int maxTx = WorldToTile(cx + radius);
+    int minTy = WorldToTile(cy - radius);
+    int maxTy = WorldToTile(cy + radius);
     const DungeonRoom& room = CurrentRoom();
     for (int ty = minTy; ty <= maxTy; ++ty) {
         for (int tx = minTx; tx <= maxTx; ++tx) {
             if (room.TileAt(tx, ty) != TileKind::Pillar) {
                 continue;
             }
-            float closestX = std::clamp(cx, static_cast<float>(tx), static_cast<float>(tx + 1));
-            float closestY = std::clamp(cy, static_cast<float>(ty), static_cast<float>(ty + 1));
+            float closestX = std::clamp(cx, TileOrigin(tx), TileOrigin(tx + 1));
+            float closestY = std::clamp(cy, TileOrigin(ty), TileOrigin(ty + 1));
             float dx = cx - closestX;
             float dy = cy - closestY;
             if (dx * dx + dy * dy < radius * radius) {
@@ -58,8 +58,8 @@ bool World::BreakTile(int tx, int ty) {
     }
     room.tiles[static_cast<size_t>(ty * room.width + tx)] = TileKind::Floor;
     playerDistFieldDirty_ = true;
-    const float cx = static_cast<float>(tx) + 0.5f;
-    const float cy = static_cast<float>(ty) + 0.5f;
+    const float cx = TileCenter(tx);
+    const float cy = TileCenter(ty);
     EmitSfx(SfxId::Shatter);
     FxShatter(cx, cy, kind);
     std::array<loom::Value, 1> args = {loom::Value::Vec2({cx, cy})};
@@ -68,18 +68,18 @@ bool World::BreakTile(int tx, int ty) {
 }
 
 int World::BreakTilesInCircle(float cx, float cy, float radius) {
-    const int minTx = static_cast<int>(std::floor(cx - radius));
-    const int maxTx = static_cast<int>(std::floor(cx + radius));
-    const int minTy = static_cast<int>(std::floor(cy - radius));
-    const int maxTy = static_cast<int>(std::floor(cy + radius));
+    const int minTx = WorldToTile(cx - radius);
+    const int maxTx = WorldToTile(cx + radius);
+    const int minTy = WorldToTile(cy - radius);
+    const int maxTy = WorldToTile(cy + radius);
     int broken = 0;
     for (int ty = minTy; ty <= maxTy; ++ty) {
         for (int tx = minTx; tx <= maxTx; ++tx) {
             if (!IsBreakableTile(CurrentRoom().TileAt(tx, ty))) {
                 continue;
             }
-            const float closestX = std::clamp(cx, static_cast<float>(tx), static_cast<float>(tx + 1));
-            const float closestY = std::clamp(cy, static_cast<float>(ty), static_cast<float>(ty + 1));
+            const float closestX = std::clamp(cx, TileOrigin(tx), TileOrigin(tx + 1));
+            const float closestY = std::clamp(cy, TileOrigin(ty), TileOrigin(ty + 1));
             const float dx = cx - closestX;
             const float dy = cy - closestY;
             if (dx * dx + dy * dy < radius * radius && BreakTile(tx, ty)) {
@@ -91,11 +91,11 @@ int World::BreakTilesInCircle(float cx, float cy, float radius) {
 }
 
 int World::BreakTilesInBox(const AttackHitbox& box) {
-    const int minTx = static_cast<int>(std::floor(box.minX));
+    const int minTx = WorldToTile(box.minX);
     // 경계가 칸 모서리에 딱 닿기만 한 이웃 칸은 넣지 않는다
-    const int maxTx = static_cast<int>(std::floor(box.maxX - 1e-4f));
-    const int minTy = static_cast<int>(std::floor(box.minY));
-    const int maxTy = static_cast<int>(std::floor(box.maxY - 1e-4f));
+    const int maxTx = WorldToTile(box.maxX - 1.6e-3f);
+    const int minTy = WorldToTile(box.minY);
+    const int maxTy = WorldToTile(box.maxY - 1.6e-3f);
     int broken = 0;
     for (int ty = minTy; ty <= maxTy; ++ty) {
         for (int tx = minTx; tx <= maxTx; ++tx) {
@@ -113,8 +113,8 @@ void World::UpdatePlayerDistanceField() {
     const int rw = room.width;
     const int rh = room.height;
     playerDistField_.assign(static_cast<size_t>(rw * rh), -1);
-    const int ptx = std::clamp(static_cast<int>(std::floor(player_.x)), 0, rw - 1);
-    const int pty = std::clamp(static_cast<int>(std::floor(player_.y)), 0, rh - 1);
+    const int ptx = std::clamp(WorldToTile(player_.x), 0, rw - 1);
+    const int pty = std::clamp(WorldToTile(player_.y), 0, rh - 1);
     const int startIdx = pty * rw + ptx;
 
     // 큐 버퍼는 멤버로 재사용한다. 각 칸은 한 번만 들어가므로 칸 수만큼이면 넘치지 않는다
@@ -155,10 +155,10 @@ bool World::HasLineOfSight(float ax, float ay, float bx, float by, float radius)
     float dx = bx - ax;
     float dy = by - ay;
     float dist = std::sqrt(dx * dx + dy * dy);
-    if (dist <= 1e-4f) {
+    if (dist <= 1.6e-3f) {
         return true;
     }
-    int steps = std::max(1, static_cast<int>(std::ceil(dist / 0.25f)));
+    int steps = std::max(1, static_cast<int>(std::ceil(dist / 4.0f)));
     float probeRadius = radius * 0.85f;
     for (int i = 1; i < steps; ++i) {
         float t = static_cast<float>(i) / static_cast<float>(steps);
@@ -185,41 +185,47 @@ void World::TryStartRoomTransition() {
         return &floor_.rooms[static_cast<size_t>(idx)];
     };
 
-    const float dx0 = static_cast<float>(room.DoorX0());
-    const float dx1 = static_cast<float>(room.DoorX1() + 1);
-    const float dy0 = static_cast<float>(room.DoorY0());
-    const float dy1 = static_cast<float>(room.DoorY1() + 1);
+    const float dx0 = TileOrigin(room.DoorX0());
+    const float dx1 = TileOrigin(room.DoorX1() + 1);
+    const float dy0 = TileOrigin(room.DoorY0());
+    const float dy1 = TileOrigin(room.DoorY1() + 1);
+    // 외벽에서 kEnterDepth 안쪽까지 들어오면 전환한다. 다음 방에서는 문 두 칸의 시작 모서리에서 [kLandMin, kLandMax] 안,
+    // 외벽에서 kLandDepth 안쪽에 내려선다
+    constexpr float kEnterDepth = 9.6f;
+    constexpr float kLandMin = 7.2f;
+    constexpr float kLandMax = 24.8f;
+    constexpr float kLandDepth = 24.8f;
 
-    if (room.HasDoor(Direction::North) && player_.y <= 0.60f && player_.x >= dx0 && player_.x <= dx1) {
+    if (room.HasDoor(Direction::North) && player_.y <= kEnterDepth && player_.x >= dx0 && player_.x <= dx1) {
         const DungeonRoom* t = targetFor(Direction::North);
-        float tx0 = static_cast<float>(t ? t->DoorX0() : 9);
-        float tx = std::clamp(tx0 + (player_.x - dx0), tx0 + 0.45f, tx0 + 1.55f);
-        float ty = static_cast<float>(t ? t->height : kRoomHeight) - 1.55f;
+        float tx0 = TileOrigin(t ? t->DoorX0() : 9);
+        float tx = std::clamp(tx0 + (player_.x - dx0), tx0 + kLandMin, tx0 + kLandMax);
+        float ty = TileOrigin(t ? t->height : kRoomHeight) - kLandDepth;
         StartTransition(Direction::North, tx, ty);
         return;
     }
-    if (room.HasDoor(Direction::South) && player_.y >= static_cast<float>(room.height) - 0.60f &&
+    if (room.HasDoor(Direction::South) && player_.y >= TileOrigin(room.height) - kEnterDepth &&
         player_.x >= dx0 && player_.x <= dx1) {
         const DungeonRoom* t = targetFor(Direction::South);
-        float tx0 = static_cast<float>(t ? t->DoorX0() : 9);
-        float tx = std::clamp(tx0 + (player_.x - dx0), tx0 + 0.45f, tx0 + 1.55f);
-        StartTransition(Direction::South, tx, 1.55f);
+        float tx0 = TileOrigin(t ? t->DoorX0() : 9);
+        float tx = std::clamp(tx0 + (player_.x - dx0), tx0 + kLandMin, tx0 + kLandMax);
+        StartTransition(Direction::South, tx, kLandDepth);
         return;
     }
-    if (room.HasDoor(Direction::West) && player_.x <= 0.60f && player_.y >= dy0 && player_.y <= dy1) {
+    if (room.HasDoor(Direction::West) && player_.x <= kEnterDepth && player_.y >= dy0 && player_.y <= dy1) {
         const DungeonRoom* t = targetFor(Direction::West);
-        float ty0 = static_cast<float>(t ? t->DoorY0() : 4);
-        float ty = std::clamp(ty0 + (player_.y - dy0), ty0 + 0.45f, ty0 + 1.55f);
-        float tx = static_cast<float>(t ? t->width : kRoomWidth) - 1.55f;
+        float ty0 = TileOrigin(t ? t->DoorY0() : 4);
+        float ty = std::clamp(ty0 + (player_.y - dy0), ty0 + kLandMin, ty0 + kLandMax);
+        float tx = TileOrigin(t ? t->width : kRoomWidth) - kLandDepth;
         StartTransition(Direction::West, tx, ty);
         return;
     }
-    if (room.HasDoor(Direction::East) && player_.x >= static_cast<float>(room.width) - 0.60f &&
+    if (room.HasDoor(Direction::East) && player_.x >= TileOrigin(room.width) - kEnterDepth &&
         player_.y >= dy0 && player_.y <= dy1) {
         const DungeonRoom* t = targetFor(Direction::East);
-        float ty0 = static_cast<float>(t ? t->DoorY0() : 4);
-        float ty = std::clamp(ty0 + (player_.y - dy0), ty0 + 0.45f, ty0 + 1.55f);
-        StartTransition(Direction::East, 1.55f, ty);
+        float ty0 = TileOrigin(t ? t->DoorY0() : 4);
+        float ty = std::clamp(ty0 + (player_.y - dy0), ty0 + kLandMin, ty0 + kLandMax);
+        StartTransition(Direction::East, kLandDepth, ty);
         return;
     }
 }
@@ -300,8 +306,8 @@ void World::EnsurePlayerOutsideWalls() {
             if (IsWall(tx, ty)) {
                 continue;
             }
-            float cx = static_cast<float>(tx) + 0.5f;
-            float cy = static_cast<float>(ty) + 0.5f;
+            float cx = TileCenter(tx);
+            float cy = TileCenter(ty);
             if (CollidesCircleWithMap(cx, cy, player_.radius)) {
                 continue;
             }
@@ -336,7 +342,7 @@ bool World::IsRoomWall(int roomIndex, int tx, int ty) const {
 
 int World::MoveSubsteps(float dx, float dy, float radius) {
     constexpr int kMaxSubsteps = 16;
-    const float maxStep = std::max(radius * 0.5f, 0.05f);
+    const float maxStep = std::max(radius * 0.5f, 0.8f);
     const float dist = std::max(std::fabs(dx), std::fabs(dy));
     return std::clamp(static_cast<int>(std::ceil(dist / maxStep)), 1, kMaxSubsteps);
 }
@@ -364,7 +370,7 @@ void World::MovePlayer(float dx, float dy) {
     const bool horizontal = std::abs(dx) >= std::abs(dy);
     const float primary = horizontal ? dx : dy;
     const float secondary = horizontal ? dy : dx;
-    if (std::abs(primary) < 1e-6f || std::abs(secondary) > std::abs(primary) * 0.35f) {
+    if (std::abs(primary) < 1.6e-5f || std::abs(secondary) > std::abs(primary) * 0.35f) {
         return;
     }
     const float moved = horizontal ? player_.x - startX : player_.y - startY;
@@ -372,7 +378,7 @@ void World::MovePlayer(float dx, float dy) {
         return;
     }
     // 수직으로 조금씩 비켜 서 보며 주축으로 나아갈 수 있는 쪽을 찾는다. 양쪽이 같으면(기둥 한가운데) 비키지 않는다
-    constexpr float kProbeStep = 0.05f;
+    constexpr float kProbeStep = 0.8f;
     const float probe = primary > 0.0f ? kProbeStep : -kProbeStep;
     auto freeAt = [&](float offset) {
         const float ox = horizontal ? player_.x : player_.x + offset;
@@ -382,7 +388,7 @@ void World::MovePlayer(float dx, float dy) {
         return !CollidesCircleWithMap(ox, oy, player_.radius) && !CollidesCircleWithMap(ax, ay, player_.radius);
     };
     int side = 0;
-    for (float o = kProbeStep; o <= kCornerNudgeMax + 1e-4f && side == 0; o += kProbeStep) {
+    for (float o = kProbeStep; o <= kCornerNudgeMax + 1.6e-3f && side == 0; o += kProbeStep) {
         const bool neg = freeAt(-o);
         const bool pos = freeAt(o);
         if (neg != pos) {
@@ -399,10 +405,10 @@ void World::MovePlayer(float dx, float dy) {
 }
 
 bool World::CollidesCircleWithMap(float cx, float cy, float radius, bool blockDoors) const {
-    int minTx = static_cast<int>(std::floor(cx - radius));
-    int maxTx = static_cast<int>(std::floor(cx + radius));
-    int minTy = static_cast<int>(std::floor(cy - radius));
-    int maxTy = static_cast<int>(std::floor(cy + radius));
+    int minTx = WorldToTile(cx - radius);
+    int maxTx = WorldToTile(cx + radius);
+    int minTy = WorldToTile(cy - radius);
+    int maxTy = WorldToTile(cy + radius);
 
     const DungeonRoom& room = CurrentRoom();
     for (int ty = minTy; ty <= maxTy; ++ty) {
@@ -411,8 +417,8 @@ bool World::CollidesCircleWithMap(float cx, float cy, float radius, bool blockDo
             if (!blocked) {
                 continue;
             }
-            float closestX = std::clamp(cx, static_cast<float>(tx), static_cast<float>(tx + 1));
-            float closestY = std::clamp(cy, static_cast<float>(ty), static_cast<float>(ty + 1));
+            float closestX = std::clamp(cx, TileOrigin(tx), TileOrigin(tx + 1));
+            float closestY = std::clamp(cy, TileOrigin(ty), TileOrigin(ty + 1));
             float dx = cx - closestX;
             float dy = cy - closestY;
             if (dx * dx + dy * dy < radius * radius) {

@@ -121,8 +121,8 @@ void World::ApplyCurrentRoomSpawn() {
         player_.x = room.playerSpawnX;
         player_.y = room.playerSpawnY;
     } else {
-        player_.x = static_cast<float>(room.width) * 0.5f;
-        player_.y = static_cast<float>(room.height) * 0.5f;
+        player_.x = TileOrigin(room.width) * 0.5f;
+        player_.y = TileOrigin(room.height) * 0.5f;
     }
     EnsurePlayerOutsideWalls();
 }
@@ -146,7 +146,7 @@ void World::EnterCurrentRoom() {
     if (!room.spikes.empty() && HasScript("SpikeTrap")) {
         for (size_t i = 0; i < room.spikes.size(); ++i) {
             const TileCoord& coord = room.spikes[i];
-            int delayTicks = static_cast<int>((i % 2) * (kTickRate / 2));
+            int delayTicks = static_cast<int>((i % 2) * (framework::kTickRate / 2));
             std::array<loom::FieldInit, 1> fields = {{{"_initialDelayTicks", loom::Value::Int(delayTicks)}}};
             SpikeTrap trap;
             trap.tx = coord.x;
@@ -197,8 +197,7 @@ bool World::IsNearStairs() const {
     if (!stairs_.active || stairs_.roomIndex != currentRoomIndex_) {
         return false;
     }
-    float d = Distance(player_.x, player_.y, static_cast<float>(stairs_.tx) + 0.5f,
-                       static_cast<float>(stairs_.ty) + 0.5f);
+    float d = Distance(player_.x, player_.y, TileCenter(stairs_.tx), TileCenter(stairs_.ty));
     return d <= kRelicPickupRange;
 }
 
@@ -302,10 +301,8 @@ void World::OnBossFloorCleared() {
         return;
     }
     OpenFloorStairs();
-    heartPickups_.push_back({currentRoomIndex_, static_cast<float>(stairs_.tx) - 1.0f + 0.5f,
-                             static_cast<float>(stairs_.ty) + 1.5f, false});
-    heartPickups_.push_back({currentRoomIndex_, static_cast<float>(stairs_.tx) + 1.0f + 0.5f,
-                             static_cast<float>(stairs_.ty) + 1.5f, false});
+    heartPickups_.push_back({currentRoomIndex_, TileCenter(stairs_.tx - 1), TileCenter(stairs_.ty + 1), false});
+    heartPickups_.push_back({currentRoomIndex_, TileCenter(stairs_.tx + 1), TileCenter(stairs_.ty + 1), false});
     // 스킬·무기·체급 받침대는 셋 중 하나만 집는다. 묶음 번호는 층 안에서 겹치지 않는 보스 방 번호다
     SpawnSkillReward(currentRoomIndex_);
     SpawnWeaponReward(currentRoomIndex_);

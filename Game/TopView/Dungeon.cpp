@@ -181,8 +181,8 @@ bool ParseRoomTemplate(std::string_view name, std::string_view text, RoomTemplat
                         return false;
                     }
                     parsed.hasPlayerSpawn = true;
-                    parsed.playerSpawnX = static_cast<float>(tx) + 0.5f;
-                    parsed.playerSpawnY = static_cast<float>(ty) + 0.5f;
+                    parsed.playerSpawnX = TileCenter(tx);
+                    parsed.playerSpawnY = TileCenter(ty);
                     break;
                 case 'E':
                     parsed.enemySpawns.push_back({tx, ty});

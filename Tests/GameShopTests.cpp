@@ -72,7 +72,7 @@ void AdvanceLine(game::World& world) {
 
 // 진열대 앞에 서서 A 를 눌러 흥정 대사를 연다
 bool OpenOffer(game::World& world, const game::ShopShelf& shelf, std::string& reason) {
-    world.SetPlayerPosition(static_cast<float>(shelf.tx) + 0.5f, static_cast<float>(shelf.ty) + 1.2f);
+    world.SetPlayerPosition(game::TileCenter(shelf.tx), game::TileOrigin(shelf.ty) + 19.2f);
     world.Step(kPressA);
     if (!WaitDialogueOpen(world) || world.Dialogue().choosing) {
         reason = "진열대 앞 A 로 흥정 대사가 뜨지 않았다";
@@ -209,7 +209,7 @@ bool TestGoldPickupAndDrop(std::string& reason) {
     // 끌림 범위 밖의 동전은 그대로 있고, 안으로 들어가면 끌려와 주워진다
     const float px = world.PlayerState().x;
     const float py = world.PlayerState().y;
-    const float pileX = px + game::kGoldMagnetRange + 1.5f;
+    const float pileX = px + game::kGoldMagnetRange + 24.0f;
     world.SpawnGold(pileX, py, 3);
     const std::vector<game::GoldPickup> before = world.GoldPickups();
     world.Step({});
@@ -221,7 +221,7 @@ bool TestGoldPickupAndDrop(std::string& reason) {
     }
     // 흩어진 동전이 모두 끌림 범위에 들도록 무더기 한가운데에서 범위 절반쯤 떨어져 선다
     world.SetPlayerPosition(pileX - game::kGoldMagnetRange * 0.5f, py);
-    for (int i = 0; i < game::kTickRate && world.Gold() < 3; ++i) {
+    for (int i = 0; i < framework::kTickRate && world.Gold() < 3; ++i) {
         world.Step({});
     }
     if (world.Gold() != 3) {
@@ -230,12 +230,12 @@ bool TestGoldPickupAndDrop(std::string& reason) {
     }
 
     // 쓰러뜨린 잡몹은 스크립트(Mob 의 Dead)에서 골드를 흘린다
-    world.SetPlayerPosition(4.0f, 5.0f);
+    world.SetPlayerPosition(64.0f, 80.0f);
     world.Step({1.0f, 0.0f});
     const size_t coinsBefore = world.GoldPickups().size();
-    world.SpawnEnemyById("Slime", 5.0f, 5.0f);
+    world.SpawnEnemyById("Slime", 80.0f, 80.0f);
     for (int hit = 0; hit < 20 && !world.EnemyState(0).dead; ++hit) {
-        world.SetPlayerPosition(4.1f, world.EnemyState(0).y);
+        world.SetPlayerPosition(65.6f, world.EnemyState(0).y);
         world.Step({1.0f, 0.0f});
         world.Step(kPressA);
         for (int w = 0; w < world.Combat().attackCooldownTicks + 2; ++w) {
@@ -410,7 +410,7 @@ bool TestShopRefusalAndMenu(std::string& reason) {
         npcX = npc.x;
         npcY = npc.y;
     }
-    world.SetPlayerPosition(npcX - 1.2f, npcY);
+    world.SetPlayerPosition(npcX - 19.2f, npcY);
     if (world.NearbyShopShelf() != nullptr || world.NearbyNpc() == nullptr) {
         reason = "진열대와 떨어져 상인에게만 닿는 자리를 찾지 못했다";
         return false;
@@ -496,7 +496,7 @@ bool TestShopItemEffects(std::string& reason) {
             for (int i = 0; i < maxShield - 1; ++i) {
                 world.SpawnDrop(game::DropKind::ShieldHeart, px, py);
             }
-            for (int i = 0; i < game::kTickRate * 2 && world.PlayerState().shield < maxShield - 1; ++i) {
+            for (int i = 0; i < framework::kTickRate * 2 && world.PlayerState().shield < maxShield - 1; ++i) {
                 world.Step({});
             }
             if (world.PlayerState().shield != maxShield - 1) {
@@ -606,7 +606,7 @@ bool TestShopEconomy(std::string& reason) {
                 world.TeleportToRoom(r.index);
                 int roomGold = 0;
                 if (r.type == game::RoomType::Combat || r.type == game::RoomType::Boss) {
-                    for (int i = 0; i < game::kTickRate * 6 && world.AliveEnemyCount() == 0; ++i) {
+                    for (int i = 0; i < framework::kTickRate * 6 && world.AliveEnemyCount() == 0; ++i) {
                         world.Step({});
                     }
                     world.Step({});

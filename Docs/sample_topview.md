@@ -62,7 +62,8 @@ Loom과 `loom_runtime` + `game_framework` 위에서 만드는 고전 판타지 �
 | 아트·렌더링 | 지하묘지 20색 제한 팔레트(`game::palette`), `512×512` 스프라이트 아틀라스(`Game/TopView/Assets/atlas.png`, `Tools/generate_atlas.py` 생성, 왼쪽 위 `256×256` 이 `16×16` 셀이고 나머지는 연출 스프라이트): 던전 타일셋(바닥 4변형·벽 오토타일링·수평/수직 문·가시 함정 3단계·받침대·스폰 마법진), 주인공 3방향(하·상·좌 + 좌우 반전), 적 3종 쿼터뷰 2방향(앞대각·뒤대각 + 좌우 반전), 보스 `32×32` 정면, 유물 아이콘(7행, `relics.json` `atlasCol`)·하트 HUD, 상점(상인·금화 각 2프레임, 진열대, 8행 5~7열 상점 물건과 14열 깃털), 체급 강화 아이콘 3종(돌판 테두리, 10×10 축소에서 남는 줄·열에 맞춰 그림), 드랍 아이콘(8행 11열 파란 하트, 12·13열 공격·속도 구슬), 부서지는 타일(9행 0열 항아리, 1열 해골 더미), 영혼 조각(9행 2열, 금화와 같은 자리 크기), 무기 아이콘(9행 3~5열 검·창·활, 7·8열 대검·버클러, 받침대·제단에 10×10 으로 줄여 그린다), 저주 제단(9행 6열), 스킬 아이콘(9행 9~11열 회전 베기·돌진 베기·불꽃 파도, `skills.json` `atlasCol`, 받침대·제단·HUD 스킬 칸에 10×10 으로 그린다) |
 | 연출 스프라이트 | `Tools/atlas_fx.py` 가 기준점(플레이어·적·투사체 중심) 둘레 캔버스에 픽셀로 그린 뒤 그린 만큼 잘라 아틀라스 빈자리에 채우고, 사각형과 기준점 표를 `AtlasFx.h`(`fx::k*`, 손으로 고치지 않는다)로 쓴다. 렌더러는 게임 화면의 연출을 선·원·삼각형으로 그리지 않고 `SpriteAtlas::DrawRegion` 으로만 그린다(UI 상자·막대·미니맵은 사각형). 칼 휘두르기(검·대검 초승달 3 장, 버클러 찌르기, 칼 색 흰·청록·금 변형), 회전 베기 8 장, 차지 칼과 칼끝 빛, 창·활, 가드 방패 막대·버클러, 원(반지름 2 픽셀 간격, 스킬·패링·카운터·적 예고에 `tint` 로 색을 입힌다), 적 근접 초승달, 패링 불가 느낌표, 파티클(불꽃 줄·타격 별·먼지·패링 십자), 검기, 화살(적 화살과 되받아친 금빛 화살), 대화창 넘김 화살표다. 방향이 있는 것은 동·남으로 그리고 서·북은 기준점을 축으로 뒤집으며, 임의 방향(적 공격·불꽃·검기·화살)은 8 방향으로 맞춘 그림을 고른다. 구르기 잔상은 몸 스프라이트를 옅게 한 번 더 그린다 |
 | 오디오 | `Game/TopView/Audio.*` 가 `SfxId` 마다 효과음 레시피와 BGM 곡 데이터(층별 던전 테마·보스 테마)를 갖고, 프레임워크 칩튠 합성(`Framework/Synth.h`)으로 만들어 `Framework/AudioPlayer.h` 로 튼다. 월드는 헤드리스로 `SfxId` 이벤트만 쌓는다 |
-| 로직 | 고정 틱(`game::kTickRate`). 헤드리스 `game::World` 를 창 루프와 테스트 러너가 같이 쓴다 |
+| 로직 | 고정 틱(`framework::kTickRate`). 헤드리스 `game::World` 를 창 루프와 테스트 러너가 같이 쓴다 |
+| 좌표·단위 | [`coordinates.md`](coordinates.md) 규약을 따른다. 위치·길이(반경·거리·사거리)는 방 왼쪽 위가 원점인 월드 픽셀(칸 하나가 `kTileSize`), 속도는 px/s, 시간은 틱이다. 액터 `x`·`y` 는 충돌 원의 가운데다. 칸 번호와 월드 픽셀은 `Dungeon.h` 의 `TileOrigin`·`TileCenter`·`WorldToTile` 로 바꾼다 |
 | 던전 및 방 | 시드 기반 1층 던전 트리(`Start`·`Combat`·막다른 `Treasure`·가장 먼 막다른 `Boss`·`Shop`), `20×10` ASCII 방 템플릿 로더, 슬라이드 방 전환, `CombatRoom.loom` 문 잠금/스폰/해제 연출, `SpikeTrap.loom` 주기 가시 함정, 상단 `20px` HUD(하트·골드·유물 슬롯 5칸·미니맵: 다녀간 방은 유형 색, 남겨 둔 바닥 하트·파란 하트는 왼쪽 분홍 점, 골드는 오른쪽 노란 점(`LeftoversInRoom`), 현재 방은 가운데 흰 점) |
 | 전투·패링·적 | 4방향 스냅 근접 부채꼴 베기·넉백·풀피 검기(`SwordBeam`), B 가드 유지 + 연타 감쇠 저스트 패링(`ParryWindowForDecay`), 투사체(`Arrow`) 및 반사, 히트스톱(`hitstopTicks_`), 적 3종(`Slime`·`SkeletonArcher`·`SkeletonKnight`), 보스(`CryptGuardian`) 2페이즈·`BossRoom.loom` |
 | 유물·런 상태 | 보스 처치 보상 묶음(스킬·무기·체급 택1, `Data/upgrades.json`), 보물 방·보상 전투 방 받침대 택1 및 유물 10종(`HeartVessel`·`KeenEdge`·`SwiftBoots`·`AegisCrest`·`VampiricFang`·`PrismShield`·`ShockBuckler`·`IronBoots`·`ShadowCloak`·`CrushingGauntlet`), 전투 방 하트 드랍(노히트 확정, 체력이 가득 차면 파란 하트), 강화 구슬 드랍, 저주 제단(`Data/curse.json`), 해금 제단과 영혼 조각(`Data/unlocks.json`, 저장 파일 `progress.txt`), `RunState`(`Playing`·`Dead`·`Victory`), 런 결과 화면(통계·같은 시드 재도전·새 시드) |
@@ -95,7 +96,7 @@ Loom과 `loom_runtime` + `game_framework` 위에서 만드는 고전 판타지 �
 ### 파괴 오브젝트 (`WorldPhysics.cpp`)
 
 - **타일**: 방 템플릿의 `u` 는 `TileKind::Pot`(항아리), `%` 는 `TileKind::Bones`(해골 더미)다. 기둥처럼 이동·투사체·시야·적 길찾기를 막고(`IsWall`), 문 앞 통로에는 둘 수 없다. 부서지면 그 칸이 `Floor` 가 되고 그 층에 있는 동안 그대로 남는다
-- **부수는 것**: 근접 스윕 판정 상자(회전 베기는 원) 안의 칸, 벽에 막힌 플레이어 투사체(검기·화살)가 닿은 칸, 구르기 한 틱 이동 앞쪽 원(몸 반경 + 0.05)에 닿은 칸, 넉백으로 밀린 적이 벽꿍한 자리의 칸. 적 투사체는 부수지 못하고 막힌다. 벽꿍한 적은 벽과 똑같이 벽꿍 피해·튕김을 받는다
+- **부수는 것**: 근접 스윕 판정 상자(회전 베기는 원) 안의 칸, 벽에 막힌 플레이어 투사체(검기·화살)가 닿은 칸, 구르기 한 틱 이동 앞쪽 원(몸 반경에 작은 여유를 더한 원)에 닿은 칸, 넉백으로 밀린 적이 벽꿍한 자리의 칸. 적 투사체는 부수지 못하고 막힌다. 벽꿍한 적은 벽과 똑같이 벽꿍 피해·튕김을 받는다
 - **부서질 때** (`BreakTile`): 바닥으로 바꾸고 `Shatter` 효과음과 조각 파티클(항아리 `Shard`, 해골 더미 `BoneChip`)·약한 흔들림을 내고 게임 모드에 `BreakableBroken(pos)`(칸 가운데)를 보낸다. 한 영역의 여러 칸은 위 줄부터, 왼쪽부터 부순다
 - **드랍**: `StandardMode.loom` 의 `on BreakableBroken` 이 `_breakHeartChance` 확률로 하트(체력이 가득 차 있으면 파란 하트)를, 아니면 `_breakGoldChance` 확률로 골드 한 닢을 그 자리에 놓는다
 
@@ -181,27 +182,27 @@ Loom과 `loom_runtime` + `game_framework` 위에서 만드는 고전 판타지 �
 
 | 이름 | 종류 | 하는 일 |
 |---|---|---|
-| `obj.Pos` | `object` 속성 | 액터(플레이어·적)의 위치(`vec2`). `self.Pos` 로 읽는다. 유효하지 않은 핸들이면 런타임 오류 |
-| `obj.MaxHp` / `obj.Speed` / `obj.Damage` / `obj.Facing` | `object` 속성 | 액터의 최대 체력·기본 이속·기본 공격력·바라보는 방향(`vec2`). 유효하지 않은 핸들이면 런타임 오류 |
+| `obj.Pos` | `object` 속성 | 액터(플레이어·적)의 위치(`vec2`, 월드 픽셀). `self.Pos` 로 읽는다. 유효하지 않은 핸들이면 런타임 오류 |
+| `obj.MaxHp` / `obj.Speed` / `obj.Damage` / `obj.Facing` | `object` 속성 | 액터의 최대 체력·기본 이속(px/s)·기본 공격력·바라보는 방향(`vec2`). 유효하지 않은 핸들이면 런타임 오류 |
 | `obj.IsAlive` | `object` 속성 | 대상 오브젝트 핸들이 아직 살아 있는지 돌려준다 |
 | `obj.Send(fmt, ...)` | `object` 메서드 | 대상 오브젝트에 이벤트를 보낸다. 대상이 사라졌으면 `false` |
-| `PlayerPos()` | 함수 | 플레이어 위치(`vec2`) |
-| `WaitMoveTo(target, speed)` | 멈추는 함수 | 목표 위치(`vec2`)까지 이동한다. 도착하거나 적이 사라지거나 죽으면 끝나고, 상태 전환 등으로 끊기면 `onCancel` 로 이동을 멈춘다 |
-| `MoveTowardPlayer(speed)` | 함수 | 한 틱 동안 플레이어 쪽으로 이동 속도를 준다. 벽·기둥에 가려지면 BFS 거리장으로 모서리를 우회한다 |
-| `MoveDir(dir, speed)` | 함수 | 한 틱 동안 지정 방향으로 이동 속도를 준다 |
-| `WaitDash(dir, speed, ticks, damage, unparryable)` | 멈추는 함수 | 지정 방향으로 돌진하며 플레이어 접촉 시 가드·패링·피격 판정을 수행한다. 보스가 기둥에 부딪히면 기둥을 파괴하고 `PillarCrash` 를 보낸다 |
+| `PlayerPos()` | 함수 | 플레이어 위치(`vec2`, 월드 픽셀) |
+| `WaitMoveTo(target, speed)` | 멈추는 함수 | 목표 위치(`vec2`)까지 `speed`(px/s)로 이동한다. 도착하거나 적이 사라지거나 죽으면 끝나고, 상태 전환 등으로 끊기면 `onCancel` 로 이동을 멈춘다 |
+| `MoveTowardPlayer(speed)` | 함수 | 한 틱 동안 플레이어 쪽으로 이동 속도(px/s)를 준다. 벽·기둥에 가려지면 BFS 거리장으로 모서리를 우회한다 |
+| `MoveDir(dir, speed)` | 함수 | 한 틱 동안 지정 방향으로 이동 속도(px/s)를 준다 |
+| `WaitDash(dir, speed, ticks, damage, unparryable)` | 멈추는 함수 | 지정 방향으로 `speed`(px/s)로 `ticks` 틱 동안 돌진하며 플레이어 접촉 시 가드·패링·피격 판정을 수행한다. 보스가 기둥에 부딪히면 기둥을 파괴하고 `PillarCrash` 를 보낸다 |
 | `StopMove()` | 함수 | 이동 목표와 속도를 지운다 |
 | `TelegraphKind` | 호스트 `enum` | 공격 예고 종류(`None`, `Normal`, `Unparryable`) |
 | `SetTelegraph(kind, ticks)` | 함수 | 공격 예고 표시(`TelegraphKind`)와 예고 길이(틱, 모르면 0)를 설정한다. 종류가 바뀔 때 진행 틱을 0 으로 되돌린다 |
-| `MeleeAttack(range, damage, unparryable)` | 함수 | 사거리 안에 플레이어가 있으면 가드·패링·피격 판정을 수행한다. 연출용으로 플레이어 쪽 방향·사거리·패링 가능 여부를 `strike` 에 남긴다 |
-| `FireProjectile(dir, speed, damage)` | 함수 | 적 위치에서 `dir` 방향으로 적 투사체를 발사한다 |
+| `MeleeAttack(range, damage, unparryable)` | 함수 | 사거리(`range`, px) 안에 플레이어가 있으면 가드·패링·피격 판정을 수행한다. 연출용으로 플레이어 쪽 방향·사거리·패링 가능 여부를 `strike` 에 남긴다 |
+| `FireProjectile(dir, speed, damage)` | 함수 | 적 위치에서 `dir` 방향으로 `speed`(px/s)의 적 투사체를 발사한다 |
 | `SetDead()` | 함수 | 적을 사망 상태로 표시한다 |
 | `SpikeState` | 호스트 `enum` | 가시 함정 단계(`Retracted`, `Warning`, `Active`). C++ `SpikePhase` 와 단일 원본으로 동기화한다 |
 | `SetSpikeState(state)` | 함수 | 가시 함정 상태(`SpikeState`)를 설정한다 |
 | `LockDoors()` / `UnlockDoors()` | 함수 | 현재 방 문을 잠그거나 해제한다 |
 | `SpawnRoomEnemies()` | 함수 | 현재 방 스폰 지점에 깊이(`depth`)·개수 기반 프리셋으로 적을 스폰하고 기사-궁수 `_ally` 를 연결한다 |
 | `SetBossPhase(phase)` | 함수 | 보스의 현재 페이즈 표시를 갱신한다 |
-| `FireSpread(dir, count, spreadDeg, speed, damage)` | 함수 | 지정 방향 중심 부채꼴로 적 투사체 여러 발을 발사한다 |
+| `FireSpread(dir, count, spreadDeg, speed, damage)` | 함수 | 지정 방향 중심 부채꼴(`spreadDeg` 도)로 `speed`(px/s)의 적 투사체 여러 발을 발사한다 |
 | `MarkFloorCleared()` | 함수 | 보스 층 클리어를 처리한다. 마지막 층이면 승리로, 아니면 계단을 열고 하트 2개와 스킬·무기·체급 받침대 묶음(셋 중 하나)을 놓는다. 디버그 강제 클리어도 같은 경로를 쓴다 |
 | `AliveEnemyCount()` | 함수 | 현재 방에 살아 있는 적 수를 돌려준다 |
 | `Log(fmt, ...)` | 함수 | 하단 로그 줄에 포맷된 메시지를 남긴다 |
@@ -211,7 +212,7 @@ Loom과 `loom_runtime` + `game_framework` 위에서 만드는 고전 판타지 �
 | `PlayerAttackDamage()` | 함수 | 플레이어 공격력(공격 구슬 보너스 포함)을 돌려준다 |
 | `RoomSpawnCount()` / `RoomSpawnPos(i)` | 함수 | 현재 방 일반 적 스폰 지점 개수와 좌표를 조회한다 |
 | `RoomBossSpawnCount()` / `RoomBossSpawnPos(i)` | 함수 | 현재 방 보스 스폰 지점 개수와 좌표를 조회한다. 번호가 범위 밖이면 방 가운데 근처 좌표를 돌려준다 |
-| `SetPlayerStats(maxHp, hp, atk, speed)` | 함수 | 양수 인자에 한해 플레이어 기본 스탯을 설정한다 |
+| `SetPlayerStats(maxHp, hp, atk, speed)` | 함수 | 양수 인자에 한해 플레이어 기본 스탯을 설정한다. `speed` 는 px/s |
 | `GrantRelicById(id)` | 함수 | `Data/relics.json` ID로 유물을 지급한다 |
 | `SpawnHeart(pos)` | 함수 | 현재 방 지정 위치에 하트 픽업을 생성한다 |
 | `DropKind` | 호스트 `enum` | 드랍 아이템 종류(`ShieldHeart`, `AttackOrb`, `SpeedOrb`) |
@@ -219,7 +220,7 @@ Loom과 `loom_runtime` + `game_framework` 위에서 만드는 고전 판타지 �
 | `PlayerFlag` / `PlayerMod` | 호스트 `enum` | 플레이어 플래그(`SpikeImmune`, `WaterImmune`, `LavaImmune`)와 누적 보정치(`EnemySpikeDamageBonus`, `KnockbackScaleBonus`, `WallSlamDamageBonus`, `RollCooldownScale`, `SkillCooldownScale`) |
 | `SetPlayerFlag(flag, enabled)` / `AddPlayerMod(mod, delta)` | 함수 | 유물 스크립트의 `enter` 에서 플레이어 플래그와 보정치를 건다 |
 | `PlayerFacing()` / `HealPlayer(n)` / `GrantParryCounter()` | 함수 | 플레이어 바라보기 벡터 조회, 체력 회복, 패링 카운터 버프 부여 |
-| `PlayerShockwave(r, dmg, kb)` / `FirePlayerProjectile(pos, dir, speed, dmg)` / `DashPlayer(dir, dist)` | 함수 | 플레이어 주변 충격파, 플레이어 투사체 발사, 방향 돌진 이동 |
+| `PlayerShockwave(r, dmg, kb)` / `FirePlayerProjectile(pos, dir, speed, dmg)` / `DashPlayer(dir, dist)` | 함수 | 플레이어 주변 반경 `r`(px) 충격파(`kb` 는 넉백 속도 px/s), `speed`(px/s) 플레이어 투사체 발사, `dist`(px)만큼 방향 돌진 이동 |
 | `EquipSkill(id)` | 함수 | `Data/skills.json` ID로 액티브 스킬을 장착한다 |
 | `CanAttack()` / `CanRoll()` / `CanPlayerSkill()` / `CanGuardCancel()` | 함수 | 액터의 공격·구르기·스킬·가드 캔슬 가능 여부를 조회한다 |
 | `TryPlayerInteract()` | 함수 | 주변 유물·스킬·무기 받침대 줍기, 해금·저주 제단 확인 대화, 계단 이동, 상점 진열대 흥정·상인 말 걸기를 시도한다 |

@@ -9,7 +9,7 @@ script PlayerBuckler : Player
             SetMoveScale(1.0);
             SetLockFacing(true);
             PlayerBeginAttack(WeaponCooldownTicks(), 8);
-            PlayerMeleeBox(0.45, 0.9, 0.7, 0, 0.7, 3, 5.5);
+            PlayerMeleeBox(7.2, 14.4, 11.2, 0, 0.7, 3, 88.0);
             wait 8;
             go Idle;
         }

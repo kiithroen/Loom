@@ -18,7 +18,7 @@ script PlayerSword : Player
             SetMoveScale(1.0);
             SetLockFacing(true);
             PlayerBeginAttack(WeaponCooldownTicks(), 10);
-            PlayerMeleeBox(0.45, 1.0, 1.0, 0, 1.0, 4, 6.5);
+            PlayerMeleeBox(7.2, 16.0, 16.0, 0, 1.0, 4, 104.0);
             wait 10;
             if (IsAttackHeld())
             {
@@ -102,7 +102,7 @@ script PlayerSword : Player
             SetMoveScale(1.0);
             SetLockFacing(true);
             PlayerBeginAttack(WeaponCooldownTicks(), 10);
-            PlayerMeleeBox(0.45, 1.0, 1.0, 0, 1.0, 4, 6.5);
+            PlayerMeleeBox(7.2, 16.0, 16.0, 0, 1.0, 4, 104.0);
             wait 10;
             if (IsAttackHeld())
             {
@@ -186,7 +186,7 @@ script PlayerSword : Player
             SetMoveScale(1.0);
             SetLockFacing(true);
             PlayerBeginAttack(WeaponCooldownTicks(), 10);
-            PlayerMeleeBox(0.45, 1.2, 1.0, 1, 1.35, 5, 7.5);
+            PlayerMeleeBox(7.2, 19.2, 16.0, 1, 1.35, 5, 120.0);
             wait 10;
             if (IsAttackHeld())
             {

@@ -21,20 +21,20 @@
 
 namespace game {
 
-inline constexpr int kTickRate = 60;
 inline constexpr int kMapWidth = kRoomWidth;
 inline constexpr int kMapHeight = kRoomHeight;
 inline constexpr int kRoomSlideTicks = 20;
 inline constexpr size_t kMaxRelicSlots = 6;
 inline constexpr int kMaxFloors = 3;
 
-// 전투 밸런스 수치는 GameData::combat(Data/combat.json)이 단일 원본이다. 여기에는 데이터로 빼지 않은 연출·입력 상수만 둔다
+// 전투 밸런스 수치는 GameData::combat(Data/combat.json)이 단일 원본이다. 여기에는 데이터로 빼지 않은 연출·입력 상수만 둔다.
+// 길이는 월드 픽셀, 속도는 px/s, 시간은 틱이다(Docs/coordinates.md)
 inline constexpr int kInputBufferTicks = 8;
 inline constexpr int kAttackLungeTicks = 4;
-inline constexpr float kAttackLungeSpeed = 6.5f;
-inline constexpr float kPlayerAttackHalfWidth = 1.0f;
-inline constexpr float kPlayerAttackForwardOffset = 0.45f;
-inline constexpr float kCornerNudgeMax = 0.3f;  // 코너 슬라이딩이 비켜 줄 수 있는 최대 걸림 깊이(타일)
+inline constexpr float kAttackLungeSpeed = 104.0f;
+inline constexpr float kPlayerAttackHalfWidth = 16.0f;
+inline constexpr float kPlayerAttackForwardOffset = 7.2f;
+inline constexpr float kCornerNudgeMax = 4.8f;  // 코너 슬라이딩이 비켜 줄 수 있는 최대 걸림 깊이
 
 inline constexpr int kHurtFlashTicks = 8;
 inline constexpr int kGuardFlashTicks = 8;
@@ -50,14 +50,14 @@ inline constexpr int kShakeMediumTicks = 6;
 inline constexpr float kShakeHeavyPx = 4.0f;
 inline constexpr int kShakeHeavyTicks = 10;
 inline constexpr size_t kMaxParticles = 64;
-// 부하 시험 적(World::SpawnStressEnemies)을 띄우지 않는 플레이어 둘레 반지름(타일)
-inline constexpr float kStressClearRadius = 3.0f;
+// 부하 시험 적(World::SpawnStressEnemies)을 띄우지 않는 플레이어 둘레 반지름
+inline constexpr float kStressClearRadius = 48.0f;
 
-inline constexpr float kRelicPickupRange = 1.35f;
-inline constexpr float kNpcTalkRange = 1.6f;
-inline constexpr float kGoldMagnetRange = 2.5f;   // 플레이어가 이 거리 안에 오면 바닥 골드가 끌려온다(타일)
-inline constexpr float kGoldMagnetSpeed = 9.0f;   // 끌려오는 속도(타일/초)
-inline constexpr float kGoldPickupRange = 0.45f;  // 이 거리 안에서 줍는다(타일)
+inline constexpr float kRelicPickupRange = 21.6f;
+inline constexpr float kNpcTalkRange = 25.6f;
+inline constexpr float kGoldMagnetRange = 40.0f;   // 플레이어가 이 거리 안에 오면 바닥 골드가 끌려온다
+inline constexpr float kGoldMagnetSpeed = 144.0f;  // 끌려오는 속도(px/s)
+inline constexpr float kGoldPickupRange = 7.2f;    // 이 거리 안에서 줍는다
 inline constexpr float kSwiftBootsSpeedScale = 1.15f;
 inline constexpr int kAegisParryBonusTicks = 3;
 inline constexpr int kRunEndRestartDelayTicks = 30;
@@ -139,7 +139,7 @@ struct AttackState {
     float lungeVx = 0.0f;
     float lungeVy = 0.0f;
     uint64_t serial = 0;
-    // 마지막 근접 휘두르기 상자의 앞쪽 끝(타일). 0 이면 아직 휘두르지 않았다. 휘두르기 연출 길이에 쓴다
+    // 마지막 근접 휘두르기 상자의 앞쪽 끝(플레이어 가운데에서 잰 거리). 0 이면 아직 휘두르지 않았다. 휘두르기 연출 길이에 쓴다
     float range = 0.0f;
 };
 
@@ -211,6 +211,7 @@ struct PlayerMods {
     float skillCooldownScale = 0.0f;
 };
 
+// x·y 는 충돌 원의 가운데(월드 픽셀), speed 는 기본 이동 속도(px/s)다
 struct Actor {
     int instance = -1;
     Faction faction = Faction::Enemy;
@@ -218,8 +219,8 @@ struct Actor {
 
     float x = 0.0f;
     float y = 0.0f;
-    float radius = 0.35f;
-    float speed = 2.0f;
+    float radius = 5.6f;
+    float speed = 32.0f;
     Direction facing = Direction::South;
     int hp = 3;
     int maxHp = 3;
@@ -277,16 +278,16 @@ struct ChargeState {
 struct Player : Actor {
     Player() {
         faction = Faction::Player;
-        x = 10.0f;
-        y = 5.5f;
-        radius = 0.35f;
-        speed = 5.0f;
+        x = 160.0f;
+        y = 88.0f;
+        radius = 5.6f;
+        speed = 80.0f;
         hp = 5;
         maxHp = 5;
         damage = 1;
     }
 
-    float attackRange = 1.0f;
+    float attackRange = 16.0f;
     MeleeSweep sweep;
     ChargeState charge;
     bool prevGuardInput = false;
@@ -321,10 +322,10 @@ struct EnemyStrike {
 struct Enemy : Actor {
     Enemy() {
         faction = Faction::Enemy;
-        x = 11.5f;
-        y = 6.5f;
-        radius = 0.38f;
-        speed = 2.0f;
+        x = 184.0f;
+        y = 104.0f;
+        radius = 6.08f;
+        speed = 32.0f;
         hp = 3;
         maxHp = 3;
         damage = 1;
@@ -352,9 +353,9 @@ struct Projectile {
     float y = 0.0f;
     float vx = 0.0f;
     float vy = 0.0f;
-    float radius = 0.16f;
+    float radius = 2.56f;
     int damage = 1;
-    float maxDistance = 24.0f;
+    float maxDistance = 384.0f;
     float distanceTraveled = 0.0f;
     int lifeTicks = 180;
     int sourceEnemyInstance = -1;
@@ -371,10 +372,10 @@ struct ProjectileSpawnDesc {
     float y = 0.0f;
     float dirX = 1.0f;
     float dirY = 0.0f;
-    float speed = 7.0f;
-    float radius = 0.16f;
+    float speed = 112.0f;
+    float radius = 2.56f;
     int damage = 1;
-    float maxDistance = 24.0f;
+    float maxDistance = 384.0f;
     int lifeTicks = 180;
     int sourceEnemyInstance = -1;
     uint64_t ignorePlayerAttackId = 0;
@@ -383,8 +384,8 @@ struct ProjectileSpawnDesc {
 
 struct EnemySpawnDesc {
     std::string scriptName = "Enemy";
-    float x = 11.5f;
-    float y = 6.5f;
+    float x = 184.0f;
+    float y = 104.0f;
     int hp = 0;
     std::vector<loom::FieldInit> fields;
     std::string defId;
@@ -485,7 +486,7 @@ struct Npc {
     int instance = -1;
     float x = 0.0f;
     float y = 0.0f;
-    float radius = 0.4f;
+    float radius = 6.4f;
 };
 
 // BuyShopItem 의 결과. 값은 호스트 enum BuyResult 와 같다
@@ -933,7 +934,7 @@ private:
                         float speedMin, float speedMax, int life);
     void StepParticles();
     float FxRandom01();
-    // 사건별 연출 묶음. 파티클과 화면 흔들림을 함께 건다. 좌표는 타일 단위다
+    // 사건별 연출 묶음. 파티클과 화면 흔들림을 함께 건다. 좌표는 월드 픽셀이다
     void FxEnemyHit(float x, float y, float dirX, float dirY, bool shake);
     void FxGuard(float x, float y, float dirX, float dirY);
     void FxParry(float x, float y);

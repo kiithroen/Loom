@@ -6,8 +6,8 @@ script AbyssalLord : Boss
     string _pillarCrashMsg = "Abyssal Lord crashed into a pillar!";
     int _groggyTicks = 1.5s;
     int _pillarGroggyTicks = 2.0s;
-    float _dashSpeed = 8.0;
-    float _shotSpeed = 6.0;
+    float _dashSpeed = 128.0;
+    float _shotSpeed = 96.0;
     float _ringAngle = 0.0;
 
     // 1페이즈: 플레이어 근처로 순간이동한 뒤 패링 가능 베기, 패링 불가 베기, 부채꼴 탄 순서를 반복한다.
@@ -21,13 +21,13 @@ script AbyssalLord : Boss
             {
                 while (true)
                 {
-                    TeleportNearPlayer(2.2, 4.2);
+                    TeleportNearPlayer(35.2, 67.2);
                     Telegraph(0.4s);
-                    MeleeAttack(2.4, self.Damage, false);
+                    MeleeAttack(38.4, self.Damage, false);
                     wait 0.25s;
 
                     TelegraphUnparryable(0.45s);
-                    MeleeAttack(2.5, self.Damage, true);
+                    MeleeAttack(40.0, self.Damage, true);
                     wait 0.35s;
 
                     Telegraph(0.4s);
@@ -61,15 +61,15 @@ script AbyssalLord : Boss
                 wait 0.25s;
 
                 Telegraph(0.35s);
-                DashToward(self.Pos, _dashSpeed + 0.6, 0.32s, self.Damage, false);
+                DashToward(self.Pos, _dashSpeed + 9.6, 0.32s, self.Damage, false);
             }
             track
             {
                 wait 0.35s;
-                FireRing(10, _shotSpeed + 0.4, 1, _ringAngle);
+                FireRing(10, _shotSpeed + 6.4, 1, _ringAngle);
                 _ringAngle = _ringAngle + 18.0;
                 wait 0.75s;
-                FireSpread(PlayerPos() - self.Pos, 5, 16.0, _shotSpeed + 0.6, 1);
+                FireSpread(PlayerPos() - self.Pos, 5, 16.0, _shotSpeed + 9.6, 1);
             }
             wait 0.35s;
             go Phase2;

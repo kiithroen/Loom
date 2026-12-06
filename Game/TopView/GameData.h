@@ -38,13 +38,14 @@ struct EnemyFieldOverride {
     bool boolValue = false;
 };
 
+// speed 는 px/s, radius 는 월드 픽셀이다
 struct EnemyDef {
     std::string id;
     std::string script;
     int hp = 3;
-    float speed = 2.0f;
+    float speed = 32.0f;
     int damage = 1;
-    float radius = 0.38f;
+    float radius = 6.08f;
     bool isBoss = false;
     bool ignoresWater = false;
     bool ignoresLava = false;
@@ -168,13 +169,14 @@ struct CurseConfig {
     std::vector<std::string> relics;
 };
 
+// Data/combat.json. 길이는 월드 픽셀, 속도는 px/s, 시간은 틱이다(Docs/coordinates.md)
 struct CombatConfig {
     // player
     int playerMaxHp = 5;
-    float playerSpeed = 5.0f;
-    float playerRadius = 0.35f;
+    float playerSpeed = 80.0f;
+    float playerRadius = 5.6f;
     int playerAttackDamage = 1;
-    float playerAttackRange = 1.0f;
+    float playerAttackRange = 16.0f;
     int playerGuardStamina = 3;
     std::string defaultSkill = "DashStrike";
     std::string defaultWeapon = "Sword";
@@ -188,13 +190,13 @@ struct CombatConfig {
     int chargeTicks = 30;
     float chargeMoveSpeedScale = 0.75f;
     int spinTicks = 12;
-    float spinRadius = 2.0f;
+    float spinRadius = 32.0f;
     int spinDamageScale = 2;
     float spinKnockbackScale = 1.6f;
     float attackArcCos = 0.38268343f;
-    float beamSpeed = 11.5f;
-    float beamMaxDistance = 4.5f;
-    float beamRadius = 0.22f;
+    float beamSpeed = 184.0f;
+    float beamMaxDistance = 72.0f;
+    float beamRadius = 3.52f;
 
     // guard
     float guardMoveSpeedScale = 0.5f;
@@ -220,10 +222,10 @@ struct CombatConfig {
     // knockback & hitstop
     int knockbackTicks = 10;
     float knockbackDecay = 0.80f;
-    float swordKnockbackSpeed = 11.0f;
-    float guardKnockbackSpeed = 8.0f;
-    float hurtKnockbackSpeed = 9.0f;
-    float parryEnemyKnockbackSpeed = 13.0f;
+    float swordKnockbackSpeed = 176.0f;
+    float guardKnockbackSpeed = 128.0f;
+    float hurtKnockbackSpeed = 144.0f;
+    float parryEnemyKnockbackSpeed = 208.0f;
     int parryStunTicks = 48;
     float reflectedProjectileSpeedScale = 1.4f;
     int reflectedProjectileDamageBonus = 1;

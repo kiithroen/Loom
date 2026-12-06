@@ -50,7 +50,7 @@ void DebugUi::UpdateAndRender(World& world, framework::Canvas& canvas, bool inte
     shell_.Render(tabs, loom);
 }
 
-// 캔버스 좌표에 렌더러와 같은 카메라 오프셋을 더해 방 타일 좌표로 바꾸고, 방 안이면 고른 적을 그 자리에 놓는다
+// 캔버스 좌표에 렌더러와 같은 카메라 오프셋을 더해 월드 좌표로 바꾸고, 방 안이면 고른 적을 그 자리에 놓는다
 void DebugUi::SpawnAtMouse(World& world, const framework::Canvas& canvas, bool integerScaling) {
     const auto& enemies = world.Data().enemies;
     if (selectedEnemyIdx_ < 0 || static_cast<size_t>(selectedEnemyIdx_) >= enemies.size()) {
@@ -59,12 +59,10 @@ void DebugUi::SpawnAtMouse(World& world, const framework::Canvas& canvas, bool i
     const DungeonRoom& room = world.CurrentRoom();
     const auto [camX, camY] = ComputeCameraOffset(room, world.PlayerState().x, world.PlayerState().y);
     Vector2 cpos = canvas.ScreenToCanvas(GetMousePosition(), integerScaling);
-    float tileX = (cpos.x + static_cast<float>(camX)) / static_cast<float>(kTileSize);
-    float tileY =
-        (cpos.y - static_cast<float>(kHudHeight) + static_cast<float>(camY)) / static_cast<float>(kTileSize);
-    if (tileX >= 0.0f && tileY >= 0.0f && tileX < static_cast<float>(room.width) &&
-        tileY < static_cast<float>(room.height)) {
-        world.SpawnEnemyById(enemies[static_cast<size_t>(selectedEnemyIdx_)].id, tileX, tileY);
+    const float worldX = cpos.x + static_cast<float>(camX);
+    const float worldY = cpos.y - static_cast<float>(kHudHeight) + static_cast<float>(camY);
+    if (worldX >= 0.0f && worldY >= 0.0f && worldX < TileOrigin(room.width) && worldY < TileOrigin(room.height)) {
+        world.SpawnEnemyById(enemies[static_cast<size_t>(selectedEnemyIdx_)].id, worldX, worldY);
     }
 }
 
@@ -100,7 +98,7 @@ void DebugUi::DrawPlayerTab(World& world) {
     ImGui::Text("State: %.*s (%.*s)",
                 static_cast<int>(world.PlayerStateName().size()), world.PlayerStateName().data(),
                 static_cast<int>(world.PlayerScriptName().size()), world.PlayerScriptName().data());
-    ImGui::Text("Pos: (%.2f, %.2f)  Stamina: %d / %d", p.x, p.y, p.guard.stamina, p.guard.maxStamina);
+    ImGui::Text("Pos: (%.1f, %.1f)  Stamina: %d / %d", p.x, p.y, p.guard.stamina, p.guard.maxStamina);
     ImGui::Text("Damage: %d  Speed: %.2f", p.damage, p.speed);
     ImGui::Text("Roll CD: %d  Skill CD: %d  Parry Counter: %d",
                 p.roll.cooldownTicks, p.skillCooldownTicks, p.parryCounterTicks);

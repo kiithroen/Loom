@@ -10,7 +10,7 @@ script RelicEmberWard
 
         on PlayerDamaged
         {
-            PlayerShockwave(2.2, 2, 10.0);
+            PlayerShockwave(35.2, 2, 160.0);
         }
     }
 }

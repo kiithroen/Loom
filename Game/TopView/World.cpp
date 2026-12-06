@@ -116,7 +116,7 @@ bool World::SetGameModeField(std::string_view name, loom::Value value) {
 // 핫 리로드. 새 모듈 로드가 실패하면 돌던 상태를 그대로 두고, 성공하면 던전·플레이어 상태는 유지한 채
 // 스크립트 인스턴스(적·유물·플레이어·게임 모드)만 새 모듈로 다시 만든다
 bool World::ReloadScripts(const std::filesystem::path& dir, std::string& error) {
-    if (!runtime_.LoadDirectory(dir, error, kTickRate)) {
+    if (!runtime_.LoadDirectory(dir, error, framework::kTickRate)) {
         return false;
     }
     // 새 스케줄러는 인스턴스 번호를 처음부터 다시 매긴다. 옛 번호로 Despawn 하면 새로 띄운 인스턴스를 지우므로
@@ -155,7 +155,7 @@ bool World::LoadScript(const std::filesystem::path& path, std::string& error) {
 }
 
 bool World::LoadScripts(const std::filesystem::path& dir, std::string& error) {
-    if (!runtime_.LoadDirectory(dir, error, kTickRate)) {
+    if (!runtime_.LoadDirectory(dir, error, framework::kTickRate)) {
         return false;
     }
     Reset();
@@ -163,7 +163,7 @@ bool World::LoadScripts(const std::filesystem::path& dir, std::string& error) {
 }
 
 bool World::LoadUnits(std::span<const loom::SourceUnit> units, std::string& error) {
-    if (!runtime_.LoadUnits(units, error, kTickRate)) {
+    if (!runtime_.LoadUnits(units, error, framework::kTickRate)) {
         return false;
     }
     Reset();
@@ -171,7 +171,7 @@ bool World::LoadUnits(std::span<const loom::SourceUnit> units, std::string& erro
 }
 
 bool World::LoadSource(std::string_view source, std::string& error) {
-    if (!runtime_.LoadSource(source, error, kTickRate)) {
+    if (!runtime_.LoadSource(source, error, framework::kTickRate)) {
         return false;
     }
     Reset();
@@ -383,7 +383,7 @@ void World::Step(const Input& input) {
                 if (pickup.taken || pickup.roomIndex != currentRoomIndex_) {
                     continue;
                 }
-                if (Distance(player_.x, player_.y, pickup.x, pickup.y) <= 0.7f) {
+                if (Distance(player_.x, player_.y, pickup.x, pickup.y) <= 11.2f) {
                     pickup.taken = true;
                     player_.hp = std::min(player_.maxHp, player_.hp + 1);
                     EmitSfx(SfxId::RelicPickup);
@@ -433,8 +433,8 @@ void World::MoveEnemies() {
         if (enemy.dash.active) {
             float prevX = enemy.x;
             float prevY = enemy.y;
-            float nextX = enemy.x + enemy.dash.vx * kDt;
-            float nextY = enemy.y + enemy.dash.vy * kDt;
+            float nextX = enemy.x + PerTick(enemy.dash.vx);
+            float nextY = enemy.y + PerTick(enemy.dash.vy);
             int pillarTx = -1;
             int pillarTy = -1;
             // 돌진하는 보스가 기둥에 부딪히면 기둥을 바닥으로 바꾸고 피해·대그로기를 준다.
@@ -452,7 +452,7 @@ void World::MoveEnemies() {
                 enemy.move.chaseVy = 0.0f;
                 hitstopTicks_ = std::max(hitstopTicks_, data_.combat.parryHitstopTicks);
                 EmitSfx(SfxId::PillarCrash);
-                FxPillarCrash(static_cast<float>(pillarTx) + 0.5f, static_cast<float>(pillarTy) + 0.5f);
+                FxPillarCrash(TileCenter(pillarTx), TileCenter(pillarTy));
                 const bool lethal = enemy.hp > 0 && enemy.hp <= 2;
                 ApplyDirectEnemyDamage(enemy, 2);
                 if (!lethal && !enemy.dead) {
@@ -463,9 +463,9 @@ void World::MoveEnemies() {
                 }
                 continue;
             }
-            TryMove(enemy.x, enemy.y, enemy.radius, enemy.dash.vx * kDt, enemy.dash.vy * kDt, /*blockDoors=*/true);
+            TryMove(enemy.x, enemy.y, enemy.radius, PerTick(enemy.dash.vx), PerTick(enemy.dash.vy), /*blockDoors=*/true);
             if (!enemy.dash.hitPlayer && player_.hp > 0 &&
-                Distance(enemy.x, enemy.y, player_.x, player_.y) <= enemy.radius + player_.radius + 0.1f) {
+                Distance(enemy.x, enemy.y, player_.x, player_.y) <= enemy.radius + player_.radius + 1.6f) {
                 IncomingHitResult res =
                     ResolvePlayerIncomingHit(&enemy, enemy.x - player_.x, enemy.y - player_.y, enemy.dash.vx,
                                              enemy.dash.vy, enemy.dash.damage, enemy.dash.unparryable);
@@ -478,7 +478,7 @@ void World::MoveEnemies() {
             }
             if (enemy.dash.active) {
                 enemy.dash.ticks--;
-                if (enemy.dash.ticks <= 0 || Distance(prevX, prevY, enemy.x, enemy.y) < 1e-4f) {
+                if (enemy.dash.ticks <= 0 || Distance(prevX, prevY, enemy.x, enemy.y) < 1.6e-3f) {
                     enemy.dash.active = false;
                     enemy.dash.ticks = 0;
                 }
@@ -486,8 +486,7 @@ void World::MoveEnemies() {
             continue;
         }
         float enemySpeedScale = 1.0f;
-        TileKind underEnemy = CurrentRoom().TileAt(static_cast<int>(std::floor(enemy.x)),
-                                                     static_cast<int>(std::floor(enemy.y)));
+        TileKind underEnemy = CurrentRoom().TileAt(WorldToTile(enemy.x), WorldToTile(enemy.y));
         if (underEnemy == TileKind::Water) {
             const EnemyDef* edef = data_.FindEnemy(enemy.defId);
             if (!edef || !edef->ignoresWater) {
@@ -498,7 +497,7 @@ void World::MoveEnemies() {
             float dx = enemy.move.targetX - enemy.x;
             float dy = enemy.move.targetY - enemy.y;
             float dist = std::sqrt(dx * dx + dy * dy);
-            float step = enemy.move.speed * enemySpeedScale * kDt;
+            float step = PerTick(enemy.move.speed * enemySpeedScale);
             if (dist <= std::max(kArrivalEpsilon, step)) {
                 TryMove(enemy.x, enemy.y, enemy.radius, dx, dy, /*blockDoors=*/true);
                 enemy.move.hasTarget = false;
@@ -507,14 +506,14 @@ void World::MoveEnemies() {
                 float prevX = enemy.x;
                 float prevY = enemy.y;
                 TryMove(enemy.x, enemy.y, enemy.radius, (dx / dist) * step, (dy / dist) * step, /*blockDoors=*/true);
-                if (Distance(prevX, prevY, enemy.x, enemy.y) < 1e-4f) {
+                if (Distance(prevX, prevY, enemy.x, enemy.y) < 1.6e-3f) {
                     enemy.move.hasTarget = false;
                     enemy.move.arrived = true;
                 }
             }
-        } else if (std::abs(enemy.move.chaseVx) > 1e-4f || std::abs(enemy.move.chaseVy) > 1e-4f) {
-            TryMove(enemy.x, enemy.y, enemy.radius, enemy.move.chaseVx * enemySpeedScale * kDt,
-                    enemy.move.chaseVy * enemySpeedScale * kDt, /*blockDoors=*/true);
+        } else if (std::abs(enemy.move.chaseVx) > 1.6e-3f || std::abs(enemy.move.chaseVy) > 1.6e-3f) {
+            TryMove(enemy.x, enemy.y, enemy.radius, PerTick(enemy.move.chaseVx * enemySpeedScale),
+                    PerTick(enemy.move.chaseVy * enemySpeedScale), /*blockDoors=*/true);
         }
     }
 }
@@ -522,8 +521,8 @@ void World::MoveEnemies() {
 void World::UpdateHazardTiles() {
     const DungeonRoom& room = CurrentRoom();
     if (!godMode_ && player_.hp > 0 && !player_.IsRollInvuln() && player_.invulnTicks <= 0 && !player_.mods.lavaImmune) {
-        int ptx = static_cast<int>(std::floor(player_.x));
-        int pty = static_cast<int>(std::floor(player_.y));
+        int ptx = WorldToTile(player_.x);
+        int pty = WorldToTile(player_.y);
         if (room.TileAt(ptx, pty) == TileKind::Lava) {
             ApplyPlayerDamage(1);
             EmitSfx(SfxId::PlayerHurt);
@@ -538,8 +537,8 @@ void World::UpdateHazardTiles() {
         if (edef && edef->ignoresLava) {
             continue;
         }
-        int etx = static_cast<int>(std::floor(enemy.x));
-        int ety = static_cast<int>(std::floor(enemy.y));
+        int etx = WorldToTile(enemy.x);
+        int ety = WorldToTile(enemy.y);
         if (room.TileAt(etx, ety) == TileKind::Lava) {
             enemy.spikeInvulnTicks = 45;
             ApplyDirectEnemyDamage(enemy, 1);
@@ -553,10 +552,10 @@ void World::UpdateSpikeTraps() {
             if (trap.phase != SpikePhase::Active) {
                 continue;
             }
-            float minX = static_cast<float>(trap.tx) + 0.15f;
-            float maxX = static_cast<float>(trap.tx) + 0.85f;
-            float minY = static_cast<float>(trap.ty) + 0.15f;
-            float maxY = static_cast<float>(trap.ty) + 0.85f;
+            float minX = TileOrigin(trap.tx) + 2.4f;
+            float maxX = TileOrigin(trap.tx) + 13.6f;
+            float minY = TileOrigin(trap.ty) + 2.4f;
+            float maxY = TileOrigin(trap.ty) + 13.6f;
             float closestX = std::clamp(player_.x, minX, maxX);
             float closestY = std::clamp(player_.y, minY, maxY);
             float dx = player_.x - closestX;
@@ -580,10 +579,10 @@ void World::UpdateSpikeTraps() {
             if (trap.phase != SpikePhase::Active) {
                 continue;
             }
-            float minX = static_cast<float>(trap.tx) + 0.15f;
-            float maxX = static_cast<float>(trap.tx) + 0.85f;
-            float minY = static_cast<float>(trap.ty) + 0.15f;
-            float maxY = static_cast<float>(trap.ty) + 0.85f;
+            float minX = TileOrigin(trap.tx) + 2.4f;
+            float maxX = TileOrigin(trap.tx) + 13.6f;
+            float minY = TileOrigin(trap.ty) + 2.4f;
+            float maxY = TileOrigin(trap.ty) + 13.6f;
             float closestX = std::clamp(enemy.x, minX, maxX);
             float closestY = std::clamp(enemy.y, minY, maxY);
             float dx = enemy.x - closestX;

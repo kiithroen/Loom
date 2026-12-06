@@ -6,14 +6,16 @@
 #include <utility>
 #include <vector>
 
+#include "Framework/WorldSpace.h"
 #include "Loom/StdLib.h"
 #include "World.h"
 
 // World*.cpp 분할 구현 파일 간 공유하는 내부 상수·기하 헬퍼
 namespace game::detail {
 
-inline constexpr float kDt = 1.0f / static_cast<float>(kTickRate);
-inline constexpr float kArrivalEpsilon = 0.05f;
+using framework::PerTick;
+
+inline constexpr float kArrivalEpsilon = 0.8f;  // 목표 이동이 도착으로 보는 거리(월드 픽셀)
 inline constexpr int kMaxParryDecayCount = 16;
 
 inline float Distance(float ax, float ay, float bx, float by) {
@@ -39,8 +41,8 @@ void ShuffleDeterministic(std::vector<T>& pool, uint64_t seed) {
 inline void SetKnockback(float& outVx, float& outVy, int& outTicks, float dirX, float dirY, float fallbackX,
                          float fallbackY, float speed, int ticks) {
     float len = std::sqrt(dirX * dirX + dirY * dirY);
-    float nx = len > 1e-4f ? dirX / len : fallbackX;
-    float ny = len > 1e-4f ? dirY / len : fallbackY;
+    float nx = len > 1.6e-3f ? dirX / len : fallbackX;
+    float ny = len > 1.6e-3f ? dirY / len : fallbackY;
     outVx = nx * speed;
     outVy = ny * speed;
     outTicks = ticks;

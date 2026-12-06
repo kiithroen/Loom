@@ -1,10 +1,10 @@
 {
   "player": {
     "maxHp": 5,
-    "speed": 5.0,
-    "radius": 0.35,
+    "speed": 80.0,
+    "radius": 5.6,
     "attackDamage": 1,
-    "attackRange": 1.0,
+    "attackRange": 16.0,
     "guardStamina": 3,
     "defaultSkill": "DashStrike",
     "defaultWeapon": "Sword"
@@ -14,15 +14,15 @@
     "visualTicks": 10,
     "sweepTicks": 6,
     "arcCos": 0.38268343,
-    "beamSpeed": 11.5,
-    "beamMaxDistance": 4.5,
-    "beamRadius": 0.22
+    "beamSpeed": 184.0,
+    "beamMaxDistance": 72.0,
+    "beamRadius": 3.52
   },
   "charge": {
     "ticks": 30,
     "moveSpeedScale": 0.75,
     "spinTicks": 12,
-    "spinRadius": 2.0,
+    "spinRadius": 32.0,
     "spinDamageScale": 2,
     "spinKnockbackScale": 1.6
   },
@@ -50,10 +50,10 @@
   "knockback": {
     "ticks": 10,
     "decay": 0.80,
-    "swordSpeed": 11.0,
-    "guardSpeed": 8.0,
-    "hurtSpeed": 9.0,
-    "parryEnemySpeed": 13.0,
+    "swordSpeed": 176.0,
+    "guardSpeed": 128.0,
+    "hurtSpeed": 144.0,
+    "parryEnemySpeed": 208.0,
     "parryStunTicks": 48,
     "reflectedProjectileSpeedScale": 1.4,
     "reflectedProjectileDamageBonus": 1,

@@ -102,11 +102,11 @@ loom::ObjectHandle World::PlayerHandle() const {
 
 void World::StepPlayerRollMove() {
     // 막 닿은 칸도 잡도록 몸 반경보다 조금 넓게 본다
-    constexpr float kBreakContactSlop = 0.05f;
+    constexpr float kBreakContactSlop = 0.8f;
     const float rollSpeed =
         PlayerMoveSpeed() * (player_.IsRollInvuln() ? data_.combat.rollSpeedScale : data_.combat.rollRecoverySpeedScale);
-    const float dx = player_.roll.dirX * rollSpeed * kDt;
-    const float dy = player_.roll.dirY * rollSpeed * kDt;
+    const float dx = PerTick(player_.roll.dirX * rollSpeed);
+    const float dy = PerTick(player_.roll.dirY * rollSpeed);
     BreakTilesInCircle(player_.x + dx, player_.y + dy, player_.radius + kBreakContactSlop);
     MovePlayer(dx, dy);
     player_.roll.ticks--;
@@ -132,8 +132,8 @@ void World::StepPlayerPhysics(const Input& /*activeInput*/, float mx, float my, 
                 StepKnockback(player_.x, player_.y, player_.radius, player_.knockback.vx, player_.knockback.vy,
                               player_.knockback.ticks);
             } else if (player_.attack.lungeTicks > 0) {
-                TryMove(player_.x, player_.y, player_.radius, player_.attack.lungeVx * kDt,
-                        player_.attack.lungeVy * kDt);
+                TryMove(player_.x, player_.y, player_.radius, PerTick(player_.attack.lungeVx),
+                        PerTick(player_.attack.lungeVy));
                 player_.attack.lungeTicks--;
             } else if (!guardBroken && player_.move.scale > 0.0f && len > 1e-4f) {
                 if (len > 1.0f) {
@@ -141,12 +141,11 @@ void World::StepPlayerPhysics(const Input& /*activeInput*/, float mx, float my, 
                     my /= len;
                 }
                 float moveSpeed = PlayerMoveSpeed() * player_.move.scale;
-                TileKind underPlayer = CurrentRoom().TileAt(static_cast<int>(std::floor(player_.x)),
-                                                              static_cast<int>(std::floor(player_.y)));
+                TileKind underPlayer = CurrentRoom().TileAt(WorldToTile(player_.x), WorldToTile(player_.y));
                 if (underPlayer == TileKind::Water && !player_.mods.waterImmune) {
                     moveSpeed *= 0.55f;
                 }
-                MovePlayer(mx * moveSpeed * kDt, my * moveSpeed * kDt);
+                MovePlayer(PerTick(mx * moveSpeed), PerTick(my * moveSpeed));
             }
         }
     } else if (player_.knockback.ticks > 0) {
@@ -261,8 +260,8 @@ void World::StepPlayerLegacy(const Input& activeInput, bool attackPressed, bool 
                 StepKnockback(player_.x, player_.y, player_.radius, player_.knockback.vx, player_.knockback.vy,
                               player_.knockback.ticks);
             } else if (player_.attack.lungeTicks > 0) {
-                TryMove(player_.x, player_.y, player_.radius, player_.attack.lungeVx * kDt,
-                        player_.attack.lungeVy * kDt);
+                TryMove(player_.x, player_.y, player_.radius, PerTick(player_.attack.lungeVx),
+                        PerTick(player_.attack.lungeVy));
                 player_.attack.lungeTicks--;
             } else if (!guardBroken && len > 1e-4f) {
                 if (len > 1.0f) {
@@ -270,12 +269,11 @@ void World::StepPlayerLegacy(const Input& activeInput, bool attackPressed, bool 
                     my /= len;
                 }
                 float moveSpeed = PlayerMoveSpeed() * (player_.guard.active ? data_.combat.guardMoveSpeedScale : 1.0f);
-                TileKind underPlayer = CurrentRoom().TileAt(static_cast<int>(std::floor(player_.x)),
-                                                              static_cast<int>(std::floor(player_.y)));
+                TileKind underPlayer = CurrentRoom().TileAt(WorldToTile(player_.x), WorldToTile(player_.y));
                 if (underPlayer == TileKind::Water && !player_.mods.waterImmune) {
                     moveSpeed *= 0.55f;
                 }
-                MovePlayer(mx * moveSpeed * kDt, my * moveSpeed * kDt);
+                MovePlayer(PerTick(mx * moveSpeed), PerTick(my * moveSpeed));
             }
         }
     } else if (player_.knockback.ticks > 0) {

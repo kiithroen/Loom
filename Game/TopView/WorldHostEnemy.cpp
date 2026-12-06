@@ -22,7 +22,7 @@ void World::RegisterEnemyHost() {
         float dx = player_.x - enemy.x;
         float dy = player_.y - enemy.y;
         float dist = std::sqrt(dx * dx + dy * dy);
-        if (dist <= 1e-4f) {
+        if (dist <= 1.6e-3f) {
             return;
         }
         if (!HasLineOfSight(enemy.x, enemy.y, player_.x, player_.y, enemy.radius)) {
@@ -30,8 +30,8 @@ void World::RegisterEnemyHost() {
                 UpdatePlayerDistanceField();
             }
             const DungeonRoom& room = CurrentRoom();
-            const int etx = std::clamp(static_cast<int>(std::floor(enemy.x)), 0, room.width - 1);
-            const int ety = std::clamp(static_cast<int>(std::floor(enemy.y)), 0, room.height - 1);
+            const int etx = std::clamp(WorldToTile(enemy.x), 0, room.width - 1);
+            const int ety = std::clamp(WorldToTile(enemy.y), 0, room.height - 1);
             static constexpr std::array<std::pair<int, int>, 8> kDirs = {{
                 {0, -1}, {0, 1}, {-1, 0}, {1, 0}, {-1, -1}, {1, -1}, {-1, 1}, {1, 1},
             }};
@@ -59,12 +59,12 @@ void World::RegisterEnemyHost() {
                 }
             }
             if (bestTx >= 0) {
-                float tx = static_cast<float>(bestTx) + 0.5f;
-                float ty = static_cast<float>(bestTy) + 0.5f;
+                float tx = TileCenter(bestTx);
+                float ty = TileCenter(bestTy);
                 float fdx = tx - enemy.x;
                 float fdy = ty - enemy.y;
                 float fdist = std::sqrt(fdx * fdx + fdy * fdy);
-                if (fdist > 1e-4f) {
+                if (fdist > 1.6e-3f) {
                     dx = fdx;
                     dy = fdy;
                     dist = fdist;
@@ -81,7 +81,7 @@ void World::RegisterEnemyHost() {
             return;
         }
         float len = std::sqrt(dir.x * dir.x + dir.y * dir.y);
-        if (len <= 1e-4f) {
+        if (len <= 1.6e-3f) {
             return;
         }
         float v = static_cast<float>(speed);
@@ -130,8 +130,8 @@ void World::RegisterEnemyHost() {
         const float toX = player_.x - enemy.x;
         const float toY = player_.y - enemy.y;
         const float toLen = std::sqrt(toX * toX + toY * toY);
-        enemy.strike.dirX = toLen > 1e-4f ? toX / toLen : 0.0f;
-        enemy.strike.dirY = toLen > 1e-4f ? toY / toLen : 1.0f;
+        enemy.strike.dirX = toLen > 1.6e-3f ? toX / toLen : 0.0f;
+        enemy.strike.dirY = toLen > 1.6e-3f ? toY / toLen : 1.0f;
         enemy.strike.range = static_cast<float>(range);
         enemy.strike.unparryable = unparryable;
         if (Distance(enemy.x, enemy.y, player_.x, player_.y) <= static_cast<float>(range)) {
@@ -150,7 +150,7 @@ void World::RegisterEnemyHost() {
             return;
         }
         float len = std::sqrt(dir.x * dir.x + dir.y * dir.y);
-        if (len <= 1e-4f) {
+        if (len <= 1.6e-3f) {
             return;
         }
         float nx = dir.x / len;
@@ -162,12 +162,12 @@ void World::RegisterEnemyHost() {
             desc.x = actor.x;
             desc.y = actor.y;
             desc.empowered = true;
-            desc.maxDistance = 24.0f;
+            desc.maxDistance = 384.0f;
             desc.lifeTicks = 180;
         } else {
-            float spawnX = actor.x + nx * (actor.radius + 0.18f);
-            float spawnY = actor.y + ny * (actor.radius + 0.18f);
-            if (CollidesCircleWithMap(spawnX, spawnY, 0.16f, true)) {
+            float spawnX = actor.x + nx * (actor.radius + 2.88f);
+            float spawnY = actor.y + ny * (actor.radius + 2.88f);
+            if (CollidesCircleWithMap(spawnX, spawnY, 2.56f, true)) {
                 spawnX = actor.x;
                 spawnY = actor.y;
             }
@@ -266,7 +266,7 @@ void World::RegisterEnemyWaitHost() {
             return loom::WaitResult<>::Done();
         }
         float len = std::sqrt(dir.x * dir.x + dir.y * dir.y);
-        if (len <= 1e-4f) {
+        if (len <= 1.6e-3f) {
             return loom::WaitResult<>::Done();
         }
         float sp = static_cast<float>(speed);

@@ -124,7 +124,7 @@ int main(int argc, char** argv) {
     config.storageId = "LoomDungeon";
     config.virtualWidth = game::kVirtualWidth;
     config.virtualHeight = game::kVirtualHeight;
-    config.tickRate = game::kTickRate;
+    config.tickRate = framework::kTickRate;
     config.letterboxColor = game::palette::kVoid;
 
     // initial 이 거짓인 다시 읽기는 데스크톱 핫 리로드만 부른다. 웹·안드로이드는 에셋이 묶여 있어 처음 한 번만 읽는다
@@ -315,7 +315,7 @@ int main(int argc, char** argv) {
         audio.Update();
         const float dx = world.PlayerState().x - prevX;
         const float dy = world.PlayerState().y - prevY;
-        if (dx * dx + dy * dy > 1e-6f) {
+        if (dx * dx + dy * dy > 2.56e-4f) {
             playerWalkTicks++;
         } else {
             playerWalkTicks = 0;

@@ -1,7 +1,7 @@
 // 3층 정예 적(심연 감시자): 패링 불가 돌진과 일반 3발 화염탄·베기를 교대로 사용한다
 script AbyssalWarden : Mob
 {
-    float _dashSpeed = 7.4;
+    float _dashSpeed = 118.4;
     int _turn = 0;
 
     // 근접이면 베기, 공격 순번이 짝수이고 중거리면 돌진, 그 외에는 추적한다
@@ -10,11 +10,11 @@ script AbyssalWarden : Mob
         update
         {
             float dist = Distance(self.Pos, PlayerPos());
-            if (dist <= 2.1)
+            if (dist <= 33.6)
             {
                 go Strike;
             }
-            if (_turn % 2 == 0 && dist <= 5.5)
+            if (_turn % 2 == 0 && dist <= 88.0)
             {
                 go HeavyDash;
             }
@@ -34,7 +34,7 @@ script AbyssalWarden : Mob
         {
             _turn++;
             Telegraph(0.45s);
-            MeleeAttack(2.2, self.Damage, false);
+            MeleeAttack(35.2, self.Damage, false);
             wait 0.5s;
             go Chase;
         }
@@ -50,7 +50,7 @@ script AbyssalWarden : Mob
             DashToward(self.Pos, _dashSpeed, 0.35s, self.Damage, true);
             wait 0.25s;
             Telegraph(0.4s);
-            FireSpread(PlayerPos() - self.Pos, 3, 22.0, 5.8, 1);
+            FireSpread(PlayerPos() - self.Pos, 3, 22.0, 92.8, 1);
             wait 0.55s;
             go Chase;
         }

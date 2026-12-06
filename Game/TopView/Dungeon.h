@@ -9,11 +9,19 @@
 #include <utility>
 #include <vector>
 
+#include "Framework/WorldSpace.h"
+
 namespace game {
 
-// 기본 방 타일 크기(가상 해상도 320x160 영역 기준 16px 타일)
+// 기본 방 크기(칸)와 칸 크기(월드 픽셀). 월드 좌표는 방 왼쪽 위가 원점인 월드 픽셀이다(Docs/coordinates.md)
 inline constexpr int kRoomWidth = 20;
 inline constexpr int kRoomHeight = 10;
+inline constexpr int kTileSize = 16;
+
+// 칸 번호와 월드 픽셀 사이 변환. framework 도우미에 탑다운 칸 크기를 묶은 것이다
+constexpr float TileOrigin(int tile) { return framework::TileOrigin(tile, kTileSize); }
+constexpr float TileCenter(int tile) { return framework::TileCenter(tile, kTileSize); }
+inline int WorldToTile(float world) { return framework::WorldToTile(world, kTileSize); }
 
 enum class Direction : uint8_t { North = 0, South = 1, West = 2, East = 3 };
 
@@ -42,8 +50,8 @@ struct RoomTemplate {
     int height = kRoomHeight;
     std::vector<TileKind> tiles;
     bool hasPlayerSpawn = false;
-    float playerSpawnX = 10.0f;
-    float playerSpawnY = 5.0f;
+    float playerSpawnX = 160.0f;  // '@' 칸 가운데(월드 픽셀)
+    float playerSpawnY = 80.0f;
     std::vector<TileCoord> enemySpawns;
     std::vector<TileCoord> bossSpawns;
     std::vector<TileCoord> pedestals;
@@ -85,8 +93,8 @@ struct DungeonRoom {
     int height = kRoomHeight;
     std::vector<TileKind> tiles;
     bool hasPlayerSpawn = false;
-    float playerSpawnX = 10.0f;
-    float playerSpawnY = 5.0f;
+    float playerSpawnX = 160.0f;  // 월드 픽셀
+    float playerSpawnY = 80.0f;
     std::vector<TileCoord> enemySpawns;
     std::vector<TileCoord> bossSpawns;
     std::vector<TileCoord> pedestals;

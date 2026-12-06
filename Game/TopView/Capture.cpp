@@ -93,14 +93,14 @@ game::Input Hold() {
 void FaceEastAtCenter(Recorder& r) {
     r.World().SetGodMode(true);
     r.Step(Move(1.0f, 0.0f));
-    r.World().SetPlayerPosition(9.0f, 5.0f);
+    r.World().SetPlayerPosition(144.0f, 80.0f);
 }
 
 // 두 번 휘둘러 좌우로 번갈아 도는 검 궤적과 명중 불꽃·흰색 피격 섬광을 본다
 void SceneSwing(Recorder& r) {
     FaceEastAtCenter(r);
     r.World().SetPlayerHp(r.World().PlayerState().maxHp - 1);
-    r.World().SpawnEnemyById("Slime", 10.3f, 5.2f);
+    r.World().SpawnEnemyById("Slime", 164.8f, 83.2f);
     r.Step(Attack(false));
     r.Capture("swing1 t1");
     r.Step({}, 3);
@@ -108,7 +108,7 @@ void SceneSwing(Recorder& r) {
     r.Step({}, 3);
     r.Capture("swing1 t7");
     r.Step({}, r.World().Combat().attackCooldownTicks);
-    r.World().SetPlayerPosition(9.0f, 5.0f);
+    r.World().SetPlayerPosition(144.0f, 80.0f);
     r.Step(Attack(false));
     r.Capture("swing2 t1");
     r.Step({}, 3);
@@ -126,9 +126,9 @@ void SceneChargeSpin(Recorder& r) {
     r.Capture("charging");
     r.Step(Hold(), c.chargeTicks);
     r.Capture("charge ready");
-    r.World().SpawnEnemyById("Slime", 7.6f, 5.0f);
-    r.World().SpawnEnemyById("Slime", 9.0f, 3.6f);
-    r.World().SpawnEnemyById("Slime", 10.4f, 6.2f);
+    r.World().SpawnEnemyById("Slime", 121.6f, 80.0f);
+    r.World().SpawnEnemyById("Slime", 144.0f, 57.6f);
+    r.World().SpawnEnemyById("Slime", 166.4f, 99.2f);
     r.Step({});
     r.Capture("spin t1");
     r.Step({}, 4);
@@ -146,8 +146,8 @@ void SceneParry(Recorder& r) {
     game::ProjectileSpawnDesc arrow;
     arrow.faction = game::ProjectileFaction::Enemy;
     arrow.kind = game::ProjectileKind::Arrow;
-    arrow.x = 10.4f;
-    arrow.y = 5.0f;
+    arrow.x = 166.4f;
+    arrow.y = 80.0f;
     arrow.dirX = -1.0f;
     arrow.dirY = 0.0f;
     r.World().SpawnProjectile(arrow);
@@ -174,7 +174,7 @@ void SceneParry(Recorder& r) {
 void SceneTelegraph(Recorder& r) {
     FaceEastAtCenter(r);
     r.World().SetGodMode(false);
-    r.World().SpawnEnemyById("SkeletonKnight", 10.4f, 5.0f);
+    r.World().SpawnEnemyById("SkeletonKnight", 166.4f, 80.0f);
     std::string last;
     int captured = 0;
     for (int i = 0; i < 300 && captured < 9; ++i) {
@@ -207,7 +207,7 @@ void SceneShop(Recorder& r) {
     w.TeleportToRoom(w.Floor().shopRoom);
     r.Step({}, 3);
     w.SetGold(23);
-    w.SpawnGold(4.5f, 7.0f, 5);
+    w.SpawnGold(72.0f, 112.0f, 5);
     const game::ShopShelf* shelf0 = nullptr;
     for (const game::ShopShelf& s : w.ShopShelves()) {
         if (s.roomIndex == w.CurrentRoomIndex() && s.slot == 0) {
@@ -217,7 +217,7 @@ void SceneShop(Recorder& r) {
     if (!shelf0) {
         return;
     }
-    w.SetPlayerPosition(static_cast<float>(shelf0->tx) + 0.5f, static_cast<float>(shelf0->ty) + 1.2f);
+    w.SetPlayerPosition(game::TileCenter(shelf0->tx), game::TileOrigin(shelf0->ty) + 19.2f);
     r.Step({});
     r.Capture("shop: shelf prompt");
     r.Step(Attack(false));
@@ -240,7 +240,7 @@ void SceneShop(Recorder& r) {
         npcX = npc.x;
         npcY = npc.y;
     }
-    w.SetPlayerPosition(npcX - 1.2f, npcY);
+    w.SetPlayerPosition(npcX - 19.2f, npcY);
     r.Step({});
     r.Capture("talk prompt");
     r.Step(Attack(false));
@@ -260,7 +260,7 @@ void SceneShop(Recorder& r) {
         for (const game::ShopShelf& s : w.ShopShelves()) {
             // 가격 글자를 가리지 않게 진열대 오른쪽 옆에 선다
             if (s.roomIndex == w.CurrentRoomIndex() && s.slot == 1) {
-                w.SetPlayerPosition(static_cast<float>(s.tx) + 1.6f, static_cast<float>(s.ty) + 0.6f);
+                w.SetPlayerPosition(game::TileOrigin(s.tx) + 25.6f, game::TileOrigin(s.ty) + 9.6f);
             }
         }
         r.Step({});
@@ -279,19 +279,19 @@ void SceneBossReward(Recorder& r) {
         return;
     }
     const game::UpgradePedestal up = w.UpgradePedestals().front();
-    w.SetPlayerPosition(static_cast<float>(up.tx) + 0.5f, static_cast<float>(up.ty) + 2.5f);
+    w.SetPlayerPosition(game::TileCenter(up.tx), game::TileCenter(up.ty + 2));
     r.Step({});
     r.Capture("boss reward");
-    w.SetPlayerPosition(static_cast<float>(up.tx) + 0.5f, static_cast<float>(up.ty) + 1.2f);
+    w.SetPlayerPosition(game::TileCenter(up.tx), game::TileOrigin(up.ty) + 19.2f);
     r.Step({});
     r.Capture("upgrade prompt");
     if (!w.SkillPedestals().empty()) {
         const game::SkillPedestal& sp = w.SkillPedestals().front();
-        w.SetPlayerPosition(static_cast<float>(sp.tx) + 0.5f, static_cast<float>(sp.ty) + 1.2f);
+        w.SetPlayerPosition(game::TileCenter(sp.tx), game::TileOrigin(sp.ty) + 19.2f);
         r.Step({});
         r.Capture("skill prompt");
     }
-    w.SetPlayerPosition(static_cast<float>(up.tx) + 0.5f, static_cast<float>(up.ty) + 1.2f);
+    w.SetPlayerPosition(game::TileCenter(up.tx), game::TileOrigin(up.ty) + 19.2f);
     r.Step(Attack(false));
     r.Step({}, 4);
     r.Capture("after upgrade");
@@ -301,10 +301,10 @@ void SceneBossReward(Recorder& r) {
 void SceneDrops(Recorder& r) {
     game::World& w = r.World();
     r.Step({});
-    w.SetPlayerPosition(4.0f, 6.0f);
-    w.SpawnDrop(game::DropKind::ShieldHeart, 11.5f, 3.5f);
-    w.SpawnDrop(game::DropKind::AttackOrb, 13.5f, 3.5f);
-    w.SpawnDrop(game::DropKind::SpeedOrb, 15.5f, 3.5f);
+    w.SetPlayerPosition(64.0f, 96.0f);
+    w.SpawnDrop(game::DropKind::ShieldHeart, 184.0f, 56.0f);
+    w.SpawnDrop(game::DropKind::AttackOrb, 216.0f, 56.0f);
+    w.SpawnDrop(game::DropKind::SpeedOrb, 248.0f, 56.0f);
     r.Step({}, 6);
     r.Capture("drops on floor");
     const float px = w.PlayerState().x;
@@ -315,7 +315,7 @@ void SceneDrops(Recorder& r) {
     r.Step({}, 4);
     r.Capture("shield 2 + speed orb");
     game::ProjectileSpawnDesc arrow;
-    arrow.x = px + 2.0f;
+    arrow.x = px + 32.0f;
     arrow.y = py;
     arrow.dirX = -1.0f;
     arrow.dirY = 0.0f;
@@ -335,7 +335,7 @@ void SceneBreakables(Recorder& r) {
     w.SetGameModeField("_breakHeartChance", loom::Value::Float(0.0));
     w.SetGameModeField("_breakGoldChance", loom::Value::Float(1.0));
     r.Step(Move(1.0f, 0.0f));
-    w.SetPlayerPosition(7.0f, 4.5f);
+    w.SetPlayerPosition(112.0f, 72.0f);
     w.SetTile(8, 4, game::TileKind::Pot);
     w.SetTile(8, 6, game::TileKind::Bones);
     w.SetTile(12, 4, game::TileKind::Pot);
@@ -346,7 +346,7 @@ void SceneBreakables(Recorder& r) {
     r.Step({}, 3);
     r.Capture("slash shatters pot");
     r.Step({}, 30);
-    w.SetPlayerPosition(10.0f, 4.5f);
+    w.SetPlayerPosition(160.0f, 72.0f);
     game::Input roll{};
     roll.moveX = 1.0f;
     roll.roll = true;
@@ -371,11 +371,11 @@ void SceneAltars(Recorder& r) {
         return;
     }
     const game::UnlockAltar first = w.UnlockAltars()[0];
-    w.SetPlayerPosition(9.5f, 5.0f);
+    w.SetPlayerPosition(152.0f, 80.0f);
     r.Step({});
     r.Capture("start room altars");
     // 값 글자를 가리지 않게 제단 오른쪽 옆에 선다
-    w.SetPlayerPosition(static_cast<float>(first.tx) + 1.6f, static_cast<float>(first.ty) + 0.6f);
+    w.SetPlayerPosition(game::TileOrigin(first.tx) + 25.6f, game::TileOrigin(first.ty) + 9.6f);
     r.Step({});
     r.Capture("altar prompt");
     r.Step(Attack(false));
@@ -393,7 +393,7 @@ void SceneAltars(Recorder& r) {
     r.Step({}, 13);
     r.Capture("after unlock");
     const game::UnlockAltar second = w.UnlockAltars()[1];
-    w.SetPlayerPosition(static_cast<float>(second.tx) + 1.6f, static_cast<float>(second.ty) + 0.6f);
+    w.SetPlayerPosition(game::TileOrigin(second.tx) + 25.6f, game::TileOrigin(second.ty) + 9.6f);
     r.Step({});
     r.Step(Attack(false));
     r.Step({}, 3);
@@ -435,10 +435,10 @@ void SceneCurse(Recorder& r) {
     if (curse.roomIndex < 0) {
         return;
     }
-    w.SetPlayerPosition(9.5f, 5.0f);
+    w.SetPlayerPosition(152.0f, 80.0f);
     r.Step({});
     r.Capture("2F start: blood altar");
-    w.SetPlayerPosition(static_cast<float>(curse.tx) + 1.6f, static_cast<float>(curse.ty) + 0.6f);
+    w.SetPlayerPosition(game::TileOrigin(curse.tx) + 25.6f, game::TileOrigin(curse.ty) + 9.6f);
     r.Step({});
     r.Capture("altar prompt");
     r.Step(Attack(false));
@@ -461,7 +461,7 @@ void SceneCurse(Recorder& r) {
     if (curse3.roomIndex < 0) {
         return;
     }
-    w.SetPlayerPosition(static_cast<float>(curse3.tx) + 1.6f, static_cast<float>(curse3.ty) + 0.6f);
+    w.SetPlayerPosition(game::TileOrigin(curse3.tx) + 25.6f, game::TileOrigin(curse3.ty) + 9.6f);
     r.Step({});
     r.Step(Attack(false));
     r.Step({}, 3);
@@ -488,19 +488,19 @@ void SceneResults(Recorder& r) {
     w.GrantRelic("SwiftBoots");
     w.GrantRelic("VampiricFang");
     for (int n = 0; n < 1; ++n) {
-        w.SetPlayerPosition(10.0f, 5.5f);
+        w.SetPlayerPosition(160.0f, 88.0f);
         r.Step(Move(1.0f, 0.0f));
-        w.SetPlayerPosition(10.0f, 5.5f);
-        w.SpawnEnemyById("Slime", 11.0f, 5.5f);
-        for (int i = 0; i < game::kTickRate * 20 && w.AliveEnemyCount() > 0; ++i) {
+        w.SetPlayerPosition(160.0f, 88.0f);
+        w.SpawnEnemyById("Slime", 176.0f, 88.0f);
+        for (int i = 0; i < framework::kTickRate * 20 && w.AliveEnemyCount() > 0; ++i) {
             r.Step((i % 15) == 0 ? Attack(false) : game::Input{});
             if (w.AliveEnemyCount() > 0 && (i % 15) == 14) {
-                w.SetPlayerPosition(w.EnemyState().x - 1.0f, w.EnemyState().y);
+                w.SetPlayerPosition(w.EnemyState().x - 16.0f, w.EnemyState().y);
                 r.Step(Move(1.0f, 0.0f));
             }
         }
     }
-    r.Step({}, game::kTickRate * 40);
+    r.Step({}, framework::kTickRate * 40);
     w.SetGodMode(false);
     w.SetPlayerHp(0);
     r.Step({}, 10);
@@ -526,8 +526,8 @@ void SceneMinimap(Recorder& r) {
     game::World& w = r.World();
     w.SetGodMode(true);
     r.Step({});
-    w.SetPlayerPosition(17.0f, 7.5f);
-    w.SpawnGold(2.5f, 1.5f, 3);
+    w.SetPlayerPosition(272.0f, 120.0f);
+    w.SpawnGold(40.0f, 24.0f, 3);
     r.Step({});
     for (const game::DungeonRoom& room : w.Floor().rooms) {
         w.TeleportToRoom(room.index);
@@ -568,11 +568,11 @@ void SceneWeapons(Recorder& r) {
     }
     w.SetGodMode(true);
     w.SetPlayerHp(3);  // 풀피 검기 없이 휘두르기만 본다
-    w.SetPlayerPosition(9.5f, 3.4f);
+    w.SetPlayerPosition(152.0f, 54.4f);
     r.Step({});
     r.Capture("start rack: greatsword and buckler");
     w.EquipWeapon("Greatsword");
-    w.SetPlayerPosition(9.5f, 5.5f);
+    w.SetPlayerPosition(152.0f, 88.0f);
     r.Step({1.0f, 0.0f});
     r.Step(Attack(false));
     r.Step({}, 3);
@@ -597,7 +597,7 @@ void SceneWeapons(Recorder& r) {
 void SceneFx(Recorder& r) {
     game::World& w = r.World();
     w.SetGodMode(true);
-    w.SetPlayerPosition(7.5f, 5.5f);
+    w.SetPlayerPosition(120.0f, 88.0f);
     r.Step({1.0f, 0.0f});
     r.Step(Attack(false));
     r.Capture("sword t1 + beam");
@@ -627,8 +627,8 @@ void SceneFx(Recorder& r) {
     for (int d = 0; d < 8; ++d) {
         const float a = 0.78539816f * static_cast<float>(d);
         game::ProjectileSpawnDesc arrow;
-        arrow.x = 7.5f + std::cos(a) * 2.5f;
-        arrow.y = 5.5f + std::sin(a) * 2.5f;
+        arrow.x = 120.0f + std::cos(a) * 40.0f;
+        arrow.y = 88.0f + std::sin(a) * 40.0f;
         arrow.dirX = std::cos(a);
         arrow.dirY = std::sin(a);
         w.SpawnProjectile(arrow);
@@ -670,7 +670,7 @@ void SceneStress(Recorder& r) {
         prof.SetCounter("projectiles", projectiles);
         prof.SetCounter("particles", static_cast<int64_t>(w.LiveParticleCount()));
         framework::SetScriptCounters(w.ScriptScheduler());
-        prof.EndFrame(1.0f / static_cast<float>(game::kTickRate));
+        prof.EndFrame(1.0f / static_cast<float>(framework::kTickRate));
         if (tick > kStressSettleTicks && (tick - kStressSettleTicks) % kStressCaptureEvery == 0) {
             r.AddFrame("t" + std::to_string(tick) + " e" + std::to_string(enemies) + " p" + std::to_string(projectiles));
         }

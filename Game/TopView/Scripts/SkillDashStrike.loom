@@ -6,9 +6,9 @@ script SkillDashStrike
         enter
         {
             vec2 d = PlayerFacing();
-            DashPlayer(d, 2.2);
+            DashPlayer(d, 35.2);
             wait 2;
-            PlayerShockwave(1.8, 2, 8.0);
+            PlayerShockwave(28.8, 2, 128.0);
         }
     }
 }

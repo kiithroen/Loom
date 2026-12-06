@@ -1,7 +1,7 @@
 // 슬라임 AI: 리듬감 있게 추적하다가 근접 사거리 진입 시 예고 후 박치기한다
 script Slime : Mob
 {
-    float _attackRange = 1.35;
+    float _attackRange = 21.6;
     int _telegraphTicks = 0.4s;
     int _restTicks = 0.2s;
     int _staggerTicks = 0.2s;
@@ -36,7 +36,7 @@ script Slime : Mob
         {
             StopMove();
             Telegraph(_telegraphTicks);
-            MeleeAttack(_attackRange + 0.3, self.Damage, false);
+            MeleeAttack(_attackRange + 4.8, self.Damage, false);
             wait 0.45s;
             go Chase;
         }

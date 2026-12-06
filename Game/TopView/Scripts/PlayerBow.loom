@@ -9,7 +9,7 @@ script PlayerBow : Player
             SetMoveScale(1.0);
             SetLockFacing(true);
             PlayerBeginAttack(WeaponCooldownTicks(), 10);
-            FireProjectile(self.Facing, 12.0, PlayerAttackDamage());
+            FireProjectile(self.Facing, 192.0, PlayerAttackDamage());
             wait 10;
             go Idle;
         }

@@ -7,9 +7,9 @@ script SkillFlameWave
         {
             vec2 pos = PlayerPos();
             vec2 facing = PlayerFacing();
-            FirePlayerProjectile(pos, RotateVec2(facing, -20.0), 10.5, 1);
-            FirePlayerProjectile(pos, facing, 10.5, 1);
-            FirePlayerProjectile(pos, RotateVec2(facing, 20.0), 10.5, 1);
+            FirePlayerProjectile(pos, RotateVec2(facing, -20.0), 168.0, 1);
+            FirePlayerProjectile(pos, facing, 168.0, 1);
+            FirePlayerProjectile(pos, RotateVec2(facing, 20.0), 168.0, 1);
         }
     }
 }

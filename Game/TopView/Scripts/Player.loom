@@ -222,7 +222,7 @@ script Player
             SetMoveScale(1.0);
             SetLockFacing(true);
             PlayerBeginAttack(WeaponCooldownTicks(), 10);
-            PlayerMeleeBox(0.45, 1.6, 0.9, 0, 1.0, 4, 6.5);
+            PlayerMeleeBox(7.2, 25.6, 14.4, 0, 1.0, 4, 104.0);
             wait 10;
             go Idle;
         }

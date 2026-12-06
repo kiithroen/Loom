@@ -1,15 +1,15 @@
 // 기본 근접 적 AI (순찰 -> 추적 -> 근접 공격, 피격 경직 및 패링 기절 포함)
-const float ATTACK_MARGIN = 0.4;
+const float ATTACK_MARGIN = 6.4;
 
 script Enemy : Mob
 {
-    float _aggroRange = 5.5;
-    float _leashRange = 8.5;
-    float _attackRange = 1.4;
-    float _patrolSpeed = 2.2;
-    float _chaseSpeed = 3.6;
-    vec2 _patrolA = vec2(11.5, 3.5);
-    vec2 _patrolB = vec2(11.5, 8.5);
+    float _aggroRange = 88.0;
+    float _leashRange = 136.0;
+    float _attackRange = 22.4;
+    float _patrolSpeed = 35.2;
+    float _chaseSpeed = 57.6;
+    vec2 _patrolA = vec2(184.0, 56.0);
+    vec2 _patrolB = vec2(184.0, 136.0);
     object _ally = nil;
 
     // 두 지점을 오가며 순찰하다가 플레이어가 경계 범위에 들거나 아군의 경보를 받으면 추적한다

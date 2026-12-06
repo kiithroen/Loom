@@ -38,8 +38,8 @@ bool TestFeelEffects(std::string& reason) {
     }
     world.SetPlayerHp(world.PlayerState().maxHp - 1);  // 검기를 빼고 근접 판정만 본다
     world.Step({1.0f, 0.0f});
-    world.SetPlayerPosition(10.0f, 5.0f);
-    const int idx = world.SpawnEnemy({"Enemy", 11.1f, 5.0f, 3});
+    world.SetPlayerPosition(160.0f, 80.0f);
+    const int idx = world.SpawnEnemy({"Enemy", 177.6f, 80.0f, 3});
     world.Step({0.0f, 0.0f, true});
     if (world.EnemyState(static_cast<size_t>(idx)).hp >= 3) {
         reason = "근접 베기가 정면 적을 맞히지 못했다";
@@ -85,7 +85,7 @@ bool TestFeelEffects(std::string& reason) {
     }
 
     world.SetGodMode(true);
-    for (int i = 0; i < game::kTickRate; ++i) {
+    for (int i = 0; i < framework::kTickRate; ++i) {
         world.Step({});
     }
     auto [ex, ey] = world.ShakeOffset();
@@ -98,12 +98,12 @@ bool TestFeelEffects(std::string& reason) {
     // 화살 패링: 금색 십자 섬광 + 강한 흔들림
     world.Reset();
     world.Step({1.0f, 0.0f});
-    world.SetPlayerPosition(10.0f, 5.0f);
+    world.SetPlayerPosition(160.0f, 80.0f);
     game::ProjectileSpawnDesc arrow;
     arrow.faction = game::ProjectileFaction::Enemy;
     arrow.kind = game::ProjectileKind::Arrow;
-    arrow.x = 11.2f;
-    arrow.y = 5.0f;
+    arrow.x = 179.2f;
+    arrow.y = 80.0f;
     arrow.dirX = -1.0f;
     arrow.dirY = 0.0f;
     world.SpawnProjectile(arrow);
@@ -151,9 +151,9 @@ bool TestFeelSweep(std::string& reason) {
     const int damage = world.PlayerState().damage;
     const int hp = 6;
     world.Step({1.0f, 0.0f});
-    world.SetPlayerPosition(10.0f, 5.0f);
+    world.SetPlayerPosition(160.0f, 80.0f);
 
-    const int front = world.SpawnEnemy({"Enemy", 11.1f, 5.0f, hp});
+    const int front = world.SpawnEnemy({"Enemy", 177.6f, 80.0f, hp});
     world.Step({0.0f, 0.0f, true});
     if (world.EnemyState(static_cast<size_t>(front)).hp != hp - damage) {
         reason = "정면 적이 스윙 첫 틱에 맞지 않았다";
@@ -165,7 +165,7 @@ bool TestFeelSweep(std::string& reason) {
     }
 
     // 히트스톱 동안 상자 안에 새 적을 넣으면 스윕이 이어질 때 맞는다
-    const int late = world.SpawnEnemy({"Enemy", 10.9f, 5.75f, hp});
+    const int late = world.SpawnEnemy({"Enemy", 174.4f, 92.0f, hp});
     const int windowBudget = world.Combat().attackSweepTicks * (world.Combat().swordHitstopTicks + 1) + 2;
     for (int i = 0; i < windowBudget; ++i) {
         world.Step({});
@@ -186,7 +186,7 @@ bool TestFeelSweep(std::string& reason) {
     // 창이 끝난 뒤 상자 자리에 들어온 적은 맞지 않는다
     const float px = world.PlayerState().x;
     const float py = world.PlayerState().y;
-    const int after = world.SpawnEnemy({"Enemy", px + 1.0f, py, hp});
+    const int after = world.SpawnEnemy({"Enemy", px + 16.0f, py, hp});
     world.Step({});
     world.Step({});
     if (world.EnemyState(static_cast<size_t>(after)).hp != hp) {
@@ -199,7 +199,7 @@ bool TestFeelSweep(std::string& reason) {
     world.SetGodMode(true);
     world.Step({1.0f, 0.0f});
     // 칼끝(기본 사거리)이 동쪽 외벽 칸(x 19) 안으로 들어가는 자리
-    world.SetPlayerPosition(19.4f - world.PlayerState().attackRange, 2.5f);
+    world.SetPlayerPosition(310.4f - world.PlayerState().attackRange, game::TileCenter(2));
     world.ConsumeSfxEvents();
     world.Step({0.0f, 0.0f, true});
     if (CountSfx(world, game::SfxId::Clank) != 1 || !HasParticle(world, game::ParticleKind::Spark)) {
@@ -218,7 +218,7 @@ bool TestFeelSweep(std::string& reason) {
     world.Reset();
     world.SetGodMode(true);
     world.Step({1.0f, 0.0f});
-    world.SetPlayerPosition(10.0f, 5.0f);
+    world.SetPlayerPosition(160.0f, 80.0f);
     world.ConsumeSfxEvents();
     world.Step({0.0f, 0.0f, true});
     for (int i = 0; i < world.Combat().attackSweepTicks + 2; ++i) {
@@ -246,7 +246,7 @@ bool TestFeelChargeSpin(std::string& reason) {
     const int visualTicks = c.attackVisualTicks;
 
     world.Step({1.0f, 0.0f});
-    world.SetPlayerPosition(10.0f, 5.0f);
+    world.SetPlayerPosition(160.0f, 80.0f);
     game::Input press{};
     press.attack = true;
     press.attackHeld = true;
@@ -266,8 +266,8 @@ bool TestFeelChargeSpin(std::string& reason) {
     const float beforeX = world.PlayerState().x;
     world.Step(hold);
     const float moved = beforeX - world.PlayerState().x;
-    const float expected = c.playerSpeed * c.chargeMoveSpeedScale / static_cast<float>(game::kTickRate);
-    if (world.PlayerState().facing != game::Direction::East || std::abs(moved - expected) > 1e-3f) {
+    const float expected = c.playerSpeed * c.chargeMoveSpeedScale / static_cast<float>(framework::kTickRate);
+    if (world.PlayerState().facing != game::Direction::East || std::abs(moved - expected) > 0.016f) {
         reason = "차지 중 게걸음(바라보기 고정·감속 이동)이 맞지 않다";
         return false;
     }
@@ -286,8 +286,8 @@ bool TestFeelChargeSpin(std::string& reason) {
     const float px = world.PlayerState().x;
     const float py = world.PlayerState().y;
     const int hp = 10;
-    const int behind = world.SpawnEnemy({"Enemy", px - (c.spinRadius - 0.2f), py, hp});
-    const int far = world.SpawnEnemy({"Enemy", px + c.spinRadius + 1.0f, py, hp});
+    const int behind = world.SpawnEnemy({"Enemy", px - (c.spinRadius - 3.2f), py, hp});
+    const int far = world.SpawnEnemy({"Enemy", px + c.spinRadius + 16.0f, py, hp});
     world.ConsumeSfxEvents();
     world.Step({});
     if (world.PlayerStateName() != "SpinAttack" || !world.PlayerState().sweep.radial) {
@@ -360,16 +360,16 @@ bool TestFeelCornerNudge(std::string& reason) {
         return false;
     }
     const float r = world.PlayerState().radius;
-    const float pillarTop = 2.0f;
-    const int walkTicks = game::kTickRate;
+    const float pillarTop = game::TileOrigin(2);
+    const int walkTicks = framework::kTickRate;
 
     // 기둥 위 모서리에 걸림 깊이가 한도보다 얕게 걸치도록 서서 동쪽으로 걷는다
     const float shallowY = pillarTop - r + game::kCornerNudgeMax * 0.6f;
-    world.SetPlayerPosition(3.0f, shallowY);
+    world.SetPlayerPosition(game::TileOrigin(3), shallowY);
     for (int i = 0; i < walkTicks; ++i) {
         world.Step({1.0f, 0.0f});
     }
-    if (world.PlayerState().x < 5.0f + r) {
+    if (world.PlayerState().x < game::TileOrigin(5) + r) {
         reason = "기둥 모서리에 살짝 걸렸는데 비켜 지나가지 못했다";
         return false;
     }
@@ -377,12 +377,12 @@ bool TestFeelCornerNudge(std::string& reason) {
     // 한도보다 깊게 걸치면 비키지 않고 기둥 앞에서 멈춘다
     world.Reset();
     world.SetGodMode(true);
-    const float deepY = pillarTop - r + game::kCornerNudgeMax + 0.15f;
-    world.SetPlayerPosition(3.0f, deepY);
+    const float deepY = pillarTop - r + game::kCornerNudgeMax + 2.4f;
+    world.SetPlayerPosition(game::TileOrigin(3), deepY);
     for (int i = 0; i < walkTicks; ++i) {
         world.Step({1.0f, 0.0f});
     }
-    if (world.PlayerState().x > 4.0f || std::abs(world.PlayerState().y - deepY) > 1e-3f) {
+    if (world.PlayerState().x > game::TileOrigin(4) || std::abs(world.PlayerState().y - deepY) > 0.016f) {
         reason = "한도보다 깊게 걸렸는데 기둥을 비켜 갔다";
         return false;
     }
@@ -390,11 +390,11 @@ bool TestFeelCornerNudge(std::string& reason) {
     // 문이 없는 줄의 동쪽 외벽에 부딪히면 옆으로 흐르지 않는다
     world.Reset();
     world.SetGodMode(true);
-    world.SetPlayerPosition(17.5f, 2.5f);
+    world.SetPlayerPosition(game::TileCenter(17), game::TileCenter(2));
     for (int i = 0; i < walkTicks; ++i) {
         world.Step({1.0f, 0.0f});
     }
-    if (std::abs(world.PlayerState().y - 2.5f) > 1e-3f) {
+    if (std::abs(world.PlayerState().y - game::TileCenter(2)) > 0.016f) {
         reason = "평평한 벽에 부딪혔는데 옆으로 미끄러졌다";
         return false;
     }
@@ -410,14 +410,14 @@ bool TestFeelTelegraph(std::string& reason) {
     }
     world.SetGodMode(true);
     world.Step({-1.0f, 0.0f});
-    world.SetPlayerPosition(9.0f, 5.0f);
-    const int idx = world.SpawnEnemyById("SkeletonKnight", 10.4f, 5.0f);
+    world.SetPlayerPosition(144.0f, 80.0f);
+    const int idx = world.SpawnEnemyById("SkeletonKnight", 166.4f, 80.0f);
     if (idx < 0) {
         reason = "해골 기사를 소환하지 못했다";
         return false;
     }
     auto enemy = [&]() -> const game::Enemy& { return world.EnemyState(static_cast<size_t>(idx)); };
-    for (int i = 0; i < 10 * game::kTickRate && enemy().telegraph == game::TelegraphKind::None; ++i) {
+    for (int i = 0; i < 10 * framework::kTickRate && enemy().telegraph == game::TelegraphKind::None; ++i) {
         world.Step({});
     }
     if (enemy().telegraph == game::TelegraphKind::None) {
@@ -490,7 +490,7 @@ bool TestFeelBreakables(std::string& reason) {
     };
 
     // 1. 칼끝 자리의 항아리는 부서지고, 부서진 자리는 바닥이라 칼끝이 튕기지 않는다. 칼끝(기본 사거리)이 11 칸 가운데에 오게 선다
-    world.SetPlayerPosition(11.5f - world.PlayerState().attackRange, 5.5f);
+    world.SetPlayerPosition(game::TileCenter(11) - world.PlayerState().attackRange, game::TileCenter(5));
     world.SetTile(11, 5, game::TileKind::Pot);
     if (!tileIs(11, 5, game::TileKind::Pot) || !world.IsWall(11, 5)) {
         reason = "항아리 타일이 막는 타일로 놓이지 않았다";
@@ -512,25 +512,25 @@ bool TestFeelBreakables(std::string& reason) {
     // 2. 플레이어 투사체는 맞은 해골 더미를 부순다. 적 투사체는 부수지 못하고 막힌다
     world.SetTile(15, 3, game::TileKind::Bones);
     world.SetTile(15, 6, game::TileKind::Bones);
-    world.SpawnProjectile({game::ProjectileFaction::Player, game::ProjectileKind::Arrow, 13.5f, 3.5f, 1.0f, 0.0f, 8.0f,
-                           0.16f, 1, 20.0f, 120, -1, 0});
-    world.SpawnProjectile({game::ProjectileFaction::Enemy, game::ProjectileKind::Arrow, 13.5f, 6.5f, 1.0f, 0.0f, 8.0f,
-                           0.16f, 1, 20.0f, 120, -1, 0});
-    for (int i = 0; i < game::kTickRate / 2 && !tileIs(15, 3, game::TileKind::Floor); ++i) {
+    world.SpawnProjectile({game::ProjectileFaction::Player, game::ProjectileKind::Arrow, game::TileCenter(13),
+                           game::TileCenter(3), 1.0f, 0.0f, 128.0f, 2.56f, 1, 320.0f, 120, -1, 0});
+    world.SpawnProjectile({game::ProjectileFaction::Enemy, game::ProjectileKind::Arrow, game::TileCenter(13),
+                           game::TileCenter(6), 1.0f, 0.0f, 128.0f, 2.56f, 1, 320.0f, 120, -1, 0});
+    for (int i = 0; i < framework::kTickRate / 2 && !tileIs(15, 3, game::TileKind::Floor); ++i) {
         world.Step({});
     }
     if (!tileIs(15, 3, game::TileKind::Floor) || !HasParticle(world, game::ParticleKind::BoneChip)) {
         reason = "플레이어 투사체가 해골 더미를 부수지 못했다";
         return false;
     }
-    idle(game::kTickRate / 2);
+    idle(framework::kTickRate / 2);
     if (!tileIs(15, 6, game::TileKind::Bones) || !world.Projectiles().empty()) {
         reason = "적 투사체가 해골 더미를 부수거나 지나갔다";
         return false;
     }
 
     // 3. 구르기는 앞을 막은 항아리를 부수고 지나간다
-    world.SetPlayerPosition(6.0f, 2.5f);
+    world.SetPlayerPosition(game::TileOrigin(6), game::TileCenter(2));
     world.SetTile(8, 2, game::TileKind::Pot);
     idle(world.Combat().rollCooldownTicks);
     game::Input roll{};
@@ -538,20 +538,20 @@ bool TestFeelBreakables(std::string& reason) {
     roll.roll = true;
     world.Step(roll);
     idle(world.Combat().rollDurationTicks);
-    const float blockedX = 8.0f - world.PlayerState().radius;
-    if (!tileIs(8, 2, game::TileKind::Floor) || world.PlayerState().x <= blockedX + 0.05f) {
-        reason = std::format("구르기가 항아리를 부수고 지나가지 못했다 (x {:.2f})", world.PlayerState().x);
+    const float blockedX = game::TileOrigin(8) - world.PlayerState().radius;
+    if (!tileIs(8, 2, game::TileKind::Floor) || world.PlayerState().x <= blockedX + 0.8f) {
+        reason = std::format("구르기가 항아리를 부수고 지나가지 못했다 (x {:.1f})", world.PlayerState().x);
         return false;
     }
 
     // 4. 넉백으로 밀린 적이 부딪히면 부서지고, 적은 벽꿍 피해를 받는다. 공격 내딛기로 칼끝이 닿지 않게 투사체로 민다
-    world.SetPlayerPosition(4.5f, 5.5f);
+    world.SetPlayerPosition(game::TileCenter(4), game::TileCenter(5));
     world.SetTile(12, 2, game::TileKind::Pot);
     const int hp = 9;
-    const int target = world.SpawnEnemy({"Enemy", 11.1f, 2.5f, hp});
+    const int target = world.SpawnEnemy({"Enemy", 177.6f, game::TileCenter(2), hp});
     const int shotDamage = 1;
-    world.SpawnProjectile({game::ProjectileFaction::Player, game::ProjectileKind::Arrow, 10.2f, 2.5f, 1.0f, 0.0f, 8.0f,
-                           0.16f, shotDamage, 20.0f, 120, -1, 0});
+    world.SpawnProjectile({game::ProjectileFaction::Player, game::ProjectileKind::Arrow, 163.2f,
+                           game::TileCenter(2), 1.0f, 0.0f, 128.0f, 2.56f, shotDamage, 320.0f, 120, -1, 0});
     idle(world.Combat().knockbackTicks + world.Combat().swordHitstopTicks + 4);
     if (!tileIs(12, 2, game::TileKind::Floor)) {
         reason = "넉백으로 부딪힌 적이 항아리를 부수지 못했다";
@@ -568,20 +568,20 @@ bool TestFeelBreakables(std::string& reason) {
     world.SetGameModeField("_breakGoldChance", loom::Value::Float(1.0));
     auto goldAt = [&](float x, float y) {
         for (const game::GoldPickup& g : world.GoldPickups()) {
-            if (!g.taken && std::abs(g.x - x) < 0.01f && std::abs(g.y - y) < 0.01f) {
+            if (!g.taken && std::abs(g.x - x) < 0.16f && std::abs(g.y - y) < 0.16f) {
                 return true;
             }
         }
         return false;
     };
-    world.SetPlayerPosition(16.5f, 5.0f);  // 드랍이 끌려오지 않게 멀리 둔다
+    world.SetPlayerPosition(game::TileCenter(16), 80.0f);  // 드랍이 끌려오지 않게 멀리 둔다
     world.SetTile(3, 7, game::TileKind::Pot);
     if (!world.BreakTile(3, 7) || world.BreakTile(3, 7)) {
         reason = "항아리는 한 번만 부서져야 한다";
         return false;
     }
     idle(2);
-    if (!goldAt(3.5f, 7.5f)) {
+    if (!goldAt(game::TileCenter(3), game::TileCenter(7))) {
         reason = "골드 확률 1 인데 부서진 항아리 자리에 골드가 나오지 않았다";
         return false;
     }
@@ -590,7 +590,7 @@ bool TestFeelBreakables(std::string& reason) {
     world.SetTile(5, 7, game::TileKind::Bones);
     world.BreakTile(5, 7);
     idle(2);
-    if (world.HeartPickups().size() != heartsBefore + 1 || goldAt(5.5f, 7.5f)) {
+    if (world.HeartPickups().size() != heartsBefore + 1 || goldAt(game::TileCenter(5), game::TileCenter(7))) {
         reason = "하트 확률 1 인데 부서진 해골 더미가 하트 하나만 떨어뜨리지 않았다";
         return false;
     }

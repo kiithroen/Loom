@@ -56,8 +56,8 @@ void World::RegisterRoomHost() {
             const std::string& defId = chosen[i];
             EnemySpawnDesc desc;
             desc.defId = defId;
-            desc.x = static_cast<float>(pos.x) + 0.5f;
-            desc.y = static_cast<float>(pos.y) + 0.5f;
+            desc.x = TileCenter(pos.x);
+            desc.y = TileCenter(pos.y);
             int idx = SpawnEnemy(desc);
             if (idx < 0) {
                 continue;
@@ -95,7 +95,7 @@ void World::RegisterRoomHost() {
             return;
         }
         float len = std::sqrt(dir.x * dir.x + dir.y * dir.y);
-        if (len <= 1e-4f) {
+        if (len <= 1.6e-3f) {
             return;
         }
         const float baseAngle = std::atan2(dir.y, dir.x);
@@ -119,7 +119,7 @@ void World::RegisterRoomHost() {
     host.Bind("MaxFloors", []() -> int64_t { return kMaxFloors; });
     host.Bind("RoomCenter", [this]() -> loom::Vec2 {
         const DungeonRoom& room = CurrentRoom();
-        return {static_cast<float>(room.width) * 0.5f, static_cast<float>(room.height) * 0.5f};
+        return {TileOrigin(room.width) * 0.5f, TileOrigin(room.height) * 0.5f};
     });
     host.Bind("WasRoomDamaged", [this]() -> bool { return roomDamaged_; });
     host.Bind("OpenFloorStairs", [this]() { OpenFloorStairs(); });
@@ -159,8 +159,8 @@ void World::RegisterRoomHost() {
                 if (t != TileKind::Floor && t != TileKind::Water && !(allowLava && t == TileKind::Lava)) {
                     continue;
                 }
-                float cx = static_cast<float>(tx) + 0.5f;
-                float cy = static_cast<float>(ty) + 0.5f;
+                float cx = TileCenter(tx);
+                float cy = TileCenter(ty);
                 float d = Distance(cx, cy, player_.x, player_.y);
                 if (d >= static_cast<float>(minDist) && d <= static_cast<float>(maxDist) &&
                     !CollidesCircleWithMap(cx, cy, enemy.radius, true)) {
@@ -173,8 +173,8 @@ void World::RegisterRoomHost() {
         }
         size_t pick = static_cast<size_t>(random_->Next() % candidates.size());
         const TileCoord& chosen = candidates[pick];
-        enemy.x = static_cast<float>(chosen.x) + 0.5f;
-        enemy.y = static_cast<float>(chosen.y) + 0.5f;
+        enemy.x = TileCenter(chosen.x);
+        enemy.y = TileCenter(chosen.y);
         enemy.move.hasTarget = false;
         enemy.move.chaseVx = 0.0f;
         enemy.move.chaseVy = 0.0f;
@@ -230,15 +230,15 @@ void World::RegisterRoomHost() {
     host.Bind("RoomSpawnPos", [this](int64_t index) -> loom::Vec2 {
         const DungeonRoom* currentRoom = CurrentRoomOrNull();
         if (!currentRoom) {
-            return {static_cast<float>(kRoomWidth) * 0.5f, static_cast<float>(kRoomHeight) * 0.5f};
+            return {TileOrigin(kRoomWidth) * 0.5f, TileOrigin(kRoomHeight) * 0.5f};
         }
         const DungeonRoom& room = *currentRoom;
         const auto& spawns = room.enemySpawns;
         if (index < 0 || static_cast<size_t>(index) >= spawns.size()) {
-            return {static_cast<float>(room.width) * 0.5f, static_cast<float>(room.height) * 0.5f};
+            return {TileOrigin(room.width) * 0.5f, TileOrigin(room.height) * 0.5f};
         }
         const TileCoord& c = spawns[static_cast<size_t>(index)];
-        return {static_cast<float>(c.x) + 0.5f, static_cast<float>(c.y) + 0.5f};
+        return {TileCenter(c.x), TileCenter(c.y)};
     });
 
     host.Bind("RoomBossSpawnCount", [this]() -> int64_t {
@@ -252,15 +252,15 @@ void World::RegisterRoomHost() {
     host.Bind("RoomBossSpawnPos", [this](int64_t index) -> loom::Vec2 {
         const DungeonRoom* currentRoom = CurrentRoomOrNull();
         if (!currentRoom) {
-            return {static_cast<float>(kRoomWidth) * 0.5f, static_cast<float>(kRoomHeight) * 0.35f};
+            return {TileOrigin(kRoomWidth) * 0.5f, TileOrigin(kRoomHeight) * 0.35f};
         }
         const DungeonRoom& room = *currentRoom;
         const auto& spawns = room.bossSpawns;
         if (index < 0 || static_cast<size_t>(index) >= spawns.size()) {
-            return {static_cast<float>(room.width) * 0.5f, static_cast<float>(room.height) * 0.35f};
+            return {TileOrigin(room.width) * 0.5f, TileOrigin(room.height) * 0.35f};
         }
         const TileCoord& c = spawns[static_cast<size_t>(index)];
-        return {static_cast<float>(c.x) + 0.5f, static_cast<float>(c.y) + 0.5f};
+        return {TileCenter(c.x), TileCenter(c.y)};
     });
 }
 

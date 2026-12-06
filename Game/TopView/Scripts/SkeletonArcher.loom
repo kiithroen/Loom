@@ -1,9 +1,9 @@
 // 해골 궁수 AI: 적정 거리를 유지하며 조준 후 화살을 발사한다
 script SkeletonArcher : Mob
 {
-    float _retreatRange = 3.0;
-    float _shootRange = 7.0;
-    float _arrowSpeed = 5.6;
+    float _retreatRange = 48.0;
+    float _shootRange = 112.0;
+    float _arrowSpeed = 89.6;
     int _burstCount = 1;
 
     // 거리 맞추기: 너무 가까우면 물러나고 멀면 다가가 사거리 안에서 조준 상태로 전환한다

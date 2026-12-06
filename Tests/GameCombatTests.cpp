@@ -33,27 +33,27 @@ namespace {
 
 static bool TestGameEnemyScript(std::string& reason) {
     auto spawnSampleEnemies = [](game::World& w) {
-        w.SetPlayerPosition(3.5f, 6.5f);
+        w.SetPlayerPosition(56.0f, 104.0f);
         w.SpawnEnemy({
             "Enemy",
-            11.5f,
-            6.5f,
+            184.0f,
+            104.0f,
             3,
             {
-                {"_patrolA", loom::Value::Vec2(11.5f, 3.5f)},
-                {"_patrolB", loom::Value::Vec2(11.5f, 8.5f)},
+                {"_patrolA", loom::Value::Vec2(184.0f, 56.0f)},
+                {"_patrolB", loom::Value::Vec2(184.0f, 136.0f)},
             },
         });
         w.SpawnEnemy({
             "Enemy",
-            13.5f,
-            2.5f,
+            216.0f,
+            40.0f,
             3,
             {
-                {"_patrolA", loom::Value::Vec2(13.5f, 1.5f)},
-                {"_patrolB", loom::Value::Vec2(13.5f, 4.5f)},
-                {"_patrolSpeed", loom::Value::Float(3.0)},
-                {"_aggroRange", loom::Value::Float(3.5)},
+                {"_patrolA", loom::Value::Vec2(216.0f, 24.0f)},
+                {"_patrolB", loom::Value::Vec2(216.0f, 72.0f)},
+                {"_patrolSpeed", loom::Value::Float(48.0)},
+                {"_aggroRange", loom::Value::Float(56.0)},
                 {"_ally", loom::Value::Handle(w.EnemyHandle(0))},
             },
         });
@@ -86,7 +86,7 @@ static bool TestGameEnemyScript(std::string& reason) {
         reason = "enemies did not move during Patrol";
         return false;
     }
-    if (std::abs(world.EnemyState(0).x - 11.5f) > 0.05f || std::abs(world.EnemyState(1).x - 13.5f) > 0.05f) {
+    if (std::abs(world.EnemyState(0).x - 184.0f) > 0.8f || std::abs(world.EnemyState(1).x - 216.0f) > 0.8f) {
         reason = "enemies did not stay on their patrolX";
         return false;
     }
@@ -208,8 +208,8 @@ static bool TestGameEnemyScript(std::string& reason) {
 script Enemy {
     vec2 _patrolA;
     vec2 _patrolB;
-    float _patrolSpeed = 1.0;
-    float _aggroRange = 1.0;
+    float _patrolSpeed = 16.0;
+    float _aggroRange = 16.0;
     object _ally;
     initial state A {
         enter { Log("{0}", Random()); }
@@ -273,20 +273,20 @@ script NilBadPos {
         reason = "nilProbeSource LoadSource 실패: " + err;
         return false;
     }
-    world.SpawnEnemy({"NilSafe", 5.0f, 5.0f, 1, {}});
+    world.SpawnEnemy({"NilSafe", 80.0f, 80.0f, 1, {}});
     world.Step({});
     if (!world.RuntimeErrors().empty() || world.Logs().empty() || world.Logs().back() != "safe") {
         reason = "nil 핸들의 IsAlive/Send 가 안전하게 동작하지 않았다";
         return false;
     }
-    world.SpawnEnemy({"NilBadHp", 5.0f, 5.0f, 1, {}});
+    world.SpawnEnemy({"NilBadHp", 80.0f, 80.0f, 1, {}});
     world.Step({});
     if (world.RuntimeErrors().empty()) {
         reason = "nil 핸들의 Hp 접근이 런타임 오류를 내지 않았다";
         return false;
     }
     world.Reset();
-    world.SpawnEnemy({"NilBadPos", 5.0f, 5.0f, 1, {}});
+    world.SpawnEnemy({"NilBadPos", 80.0f, 80.0f, 1, {}});
     world.Step({});
     if (world.RuntimeErrors().empty()) {
         reason = "nil 핸들의 Pos 접근이 런타임 오류를 내지 않았다";
@@ -326,7 +326,7 @@ script Enemy {
     }
 
     // 1. 8방향 이동 및 4방향 바라보기 스냅
-    world.SetPlayerPosition(10.0f, 5.5f);
+    world.SetPlayerPosition(160.0f, 88.0f);
     world.Step({1.0f, 0.0f});
     if (world.PlayerState().facing != game::Direction::East) {
         reason = "동쪽 이동 후 바라보기 스냅 불일치";
@@ -353,15 +353,15 @@ script Enemy {
 
     // 2. 4방향 스냅 근접 부채꼴 판정(정면 적중, 측면·후방 미적중) 및 넉백
     world.Reset();
-    world.SetPlayerPosition(10.0f, 5.5f);
+    world.SetPlayerPosition(160.0f, 88.0f);
     world.SetPlayerHp(world.PlayerState().maxHp - 1);  // 검기 제외하고 근접 판정만 검증
     world.Step({1.0f, 0.0f});                          // East 바라보기
-    world.SetPlayerPosition(10.0f, 5.5f);
+    world.SetPlayerPosition(160.0f, 88.0f);
 
     const int arcSpawnHp = 3;
-    int frontIdx = world.SpawnEnemy({"Enemy", 11.1f, 5.5f, arcSpawnHp, {}});
-    int sideIdx = world.SpawnEnemy({"Enemy", 10.0f, 4.4f, arcSpawnHp, {}});
-    int backIdx = world.SpawnEnemy({"Enemy", 8.9f, 5.5f, arcSpawnHp, {}});
+    int frontIdx = world.SpawnEnemy({"Enemy", 177.6f, 88.0f, arcSpawnHp, {}});
+    int sideIdx = world.SpawnEnemy({"Enemy", 160.0f, 70.4f, arcSpawnHp, {}});
+    int backIdx = world.SpawnEnemy({"Enemy", 142.4f, 88.0f, arcSpawnHp, {}});
 
     world.Step({0.0f, 0.0f, true});
     if (world.EnemyState(static_cast<size_t>(frontIdx)).hp != arcSpawnHp - world.PlayerState().damage) {
@@ -382,39 +382,39 @@ script Enemy {
     for (int i = 0; i < world.Combat().swordHitstopTicks + world.Combat().knockbackTicks; ++i) {
         world.Step({});
     }
-    if (world.EnemyState(static_cast<size_t>(frontIdx)).x <= frontStartX + 0.4f) {
+    if (world.EnemyState(static_cast<size_t>(frontIdx)).x <= frontStartX + 6.4f) {
         reason = "근접 피격 적이 넉백으로 밀려나지 않았다";
         return false;
     }
 
     // 벽 근처 넉백 시 벽 타일 내부로 뚫고 들어가지 않는다
     world.Reset();
-    world.SetPlayerPosition(17.3f, 5.5f);
+    world.SetPlayerPosition(276.8f, 88.0f);
     world.SetPlayerHp(world.PlayerState().maxHp - 1);
     world.Step({1.0f, 0.0f});
-    world.SetPlayerPosition(17.3f, 5.5f);
-    int wallEnemyIdx = world.SpawnEnemy({"Enemy", 18.4f, 5.5f, 3, {}});
+    world.SetPlayerPosition(276.8f, 88.0f);
+    int wallEnemyIdx = world.SpawnEnemy({"Enemy", 294.4f, 88.0f, 3, {}});
     world.Step({0.0f, 0.0f, true});
     for (int i = 0; i < world.Combat().swordHitstopTicks + world.Combat().knockbackTicks + 2; ++i) {
         world.Step({});
     }
     const game::Enemy& wallEnemy = world.EnemyState(static_cast<size_t>(wallEnemyIdx));
-    if (wallEnemy.x > static_cast<float>(game::kMapWidth - 1) - wallEnemy.radius + 0.01f) {
+    if (wallEnemy.x > game::TileOrigin(game::kMapWidth - 1) - wallEnemy.radius + 0.16f) {
         reason = "넉백된 적이 외벽을 뚫고 들어갔다";
         return false;
     }
 
     // 3. 풀피 검기: 최대 체력일 때만 짧은 검기 발사, 동일 스윙 이중 타격 방지, 피격 후 미발사
     world.Reset();
-    world.SetPlayerPosition(8.0f, 5.5f);
+    world.SetPlayerPosition(128.0f, 88.0f);
     world.Step({1.0f, 0.0f});
-    world.SetPlayerPosition(8.0f, 5.5f);
+    world.SetPlayerPosition(128.0f, 88.0f);
     const int beamSpawnHp = 3;
     const int beamHitHp = beamSpawnHp - world.PlayerState().damage;
-    int closeIdx = world.SpawnEnemy({"Enemy", 9.0f, 5.5f, beamSpawnHp, {}});
-    int midIdx = world.SpawnEnemy({"Enemy", 11.2f, 5.5f, beamSpawnHp, {}});
+    int closeIdx = world.SpawnEnemy({"Enemy", 144.0f, 88.0f, beamSpawnHp, {}});
+    int midIdx = world.SpawnEnemy({"Enemy", 179.2f, 88.0f, beamSpawnHp, {}});
     int farIdx = world.SpawnEnemy(
-        {"Enemy", 8.0f + world.PlayerState().radius + world.Combat().beamMaxDistance + 2.5f, 5.5f, beamSpawnHp, {}});
+        {"Enemy", 128.0f + world.PlayerState().radius + world.Combat().beamMaxDistance + 40.0f, 88.0f, beamSpawnHp, {}});
 
     world.Step({0.0f, 0.0f, true});
     if (world.EnemyState(static_cast<size_t>(closeIdx)).hp != beamHitHp) {
@@ -427,7 +427,7 @@ script Enemy {
     }
 
     const int maxBeamTicks =
-        static_cast<int>(std::ceil(world.Combat().beamMaxDistance * game::kTickRate / world.Combat().beamSpeed)) +
+        static_cast<int>(std::ceil(world.Combat().beamMaxDistance * framework::kTickRate / world.Combat().beamSpeed)) +
         world.Combat().swordHitstopTicks * 2 + 6;
     for (int i = 0; i < maxBeamTicks; ++i) {
         world.Step({});
@@ -455,7 +455,7 @@ script Enemy {
     for (int i = 0; i < world.Combat().attackCooldownTicks + 6; ++i) {
         world.Step({});
     }
-    world.SetPlayerPosition(10.0f, 5.0f);
+    world.SetPlayerPosition(160.0f, 80.0f);
     world.Step({0.0f, 0.0f, true});
     if (world.Projectiles().size() != 1) {
         reason = "최대 체력 회복 후 검기가 다시 발사되지 않았다";
@@ -471,7 +471,7 @@ script Enemy {
     initial state Ready {
         enter {
             wait 14;
-            MeleeAttack(1.8, 1, false);
+            MeleeAttack(28.8, 1, false);
         }
         on Hit(int damage) {
             go Stagger;
@@ -495,7 +495,7 @@ script Enemy {
         return false;
     }
 
-    world.SetPlayerPosition(10.0f, 5.5f);
+    world.SetPlayerPosition(160.0f, 88.0f);
     world.Step({1.0f, 0.0f});  // East 바라보기
     const float freeStartX = world.PlayerState().x;
     for (int i = 0; i < 10; ++i) {
@@ -503,7 +503,7 @@ script Enemy {
     }
     const float freeDist = freeStartX - world.PlayerState().x;
 
-    world.SetPlayerPosition(10.0f, 5.5f);
+    world.SetPlayerPosition(160.0f, 88.0f);
     world.Step({1.0f, 0.0f});  // 다시 East 바라보기
     const float guardStartX = world.PlayerState().x;
     for (int i = 0; i < world.Combat().baseParryWindowTicks + 4; ++i) {
@@ -520,7 +520,7 @@ script Enemy {
         reason = "가드 유지 이동 중 바라보기가 고정되지 않았다";
         return false;
     }
-    if (std::abs(guardDist - freeDist * world.Combat().guardMoveSpeedScale) > 0.05f) {
+    if (std::abs(guardDist - freeDist * world.Combat().guardMoveSpeedScale) > 0.8f) {
         reason = "가드 유지 중 이동 감속 비율이 어긋난다";
         return false;
     }
@@ -530,8 +530,8 @@ script Enemy {
     }
 
     // 정면 근접 공격을 가드로 막으면 피해 0 + 적이 경직되지 않고 플레이어가 뒤로 밀려난다
-    world.SetPlayerPosition(10.0f, 5.5f);
-    int meleeIdx = world.SpawnEnemy({"Enemy", 11.2f, 5.5f, 3, {}});
+    world.SetPlayerPosition(160.0f, 88.0f);
+    int meleeIdx = world.SpawnEnemy({"Enemy", 179.2f, 88.0f, 3, {}});
     const float xBeforeMeleeGuard = world.PlayerState().x;
     for (int i = 0; i < 16 + world.Combat().knockbackTicks; ++i) {
         world.Step({0.0f, 0.0f, false, true});
@@ -541,22 +541,22 @@ script Enemy {
         reason = "정면 근접 가드가 피해 0 차단 또는 비경직 조건을 어겼다";
         return false;
     }
-    if (world.PlayerState().x >= xBeforeMeleeGuard - 0.25f) {
+    if (world.PlayerState().x >= xBeforeMeleeGuard - 4.0f) {
         reason = "근접 공격 가드 피격 시 플레이어가 뒤로 밀려나지 않았다";
         return false;
     }
 
     // 정면 투사체를 가드로 막으면 피해 0 + 소멸 + 플레이어가 뒤로 밀려난다
     world.Reset();
-    world.SetPlayerPosition(10.0f, 5.5f);
+    world.SetPlayerPosition(160.0f, 88.0f);
     world.Step({1.0f, 0.0f});  // East 바라보기
     for (int i = 0; i < world.Combat().baseParryWindowTicks + 2; ++i) {
         world.Step({0.0f, 0.0f, false, true});
     }
-    world.SetPlayerPosition(10.0f, 5.5f);
+    world.SetPlayerPosition(160.0f, 88.0f);
     const float xBeforeProjGuard = world.PlayerState().x;
-    world.SpawnProjectile({game::ProjectileFaction::Enemy, game::ProjectileKind::Arrow, 10.6f, 5.5f, -1.0f, 0.0f,
-                           6.0f, 0.16f, 1, 20.0f, 120, -1, 0});
+    world.SpawnProjectile({game::ProjectileFaction::Enemy, game::ProjectileKind::Arrow, 169.6f, 88.0f, -1.0f, 0.0f,
+                           96.0f, 2.56f, 1, 320.0f, 120, -1, 0});
     for (int i = 0; i < world.Combat().knockbackTicks + 2; ++i) {
         world.Step({0.0f, 0.0f, false, true});
     }
@@ -564,15 +564,15 @@ script Enemy {
         reason = "정면 가드가 투사체를 피해 없이 막지 못했다";
         return false;
     }
-    if (world.PlayerState().x >= xBeforeProjGuard - 0.25f) {
+    if (world.PlayerState().x >= xBeforeProjGuard - 4.0f) {
         reason = "투사체 가드 피격 시 플레이어가 뒤로 밀려나지 않았다";
         return false;
     }
 
     // 후방에서 날아온 투사체는 가드 중이어도 피격된다
-    world.SetPlayerPosition(10.0f, 5.5f);
-    world.SpawnProjectile({game::ProjectileFaction::Enemy, game::ProjectileKind::Arrow, 9.4f, 5.5f, 1.0f, 0.0f,
-                           6.0f, 0.16f, 1, 20.0f, 120, -1, 0});
+    world.SetPlayerPosition(160.0f, 88.0f);
+    world.SpawnProjectile({game::ProjectileFaction::Enemy, game::ProjectileKind::Arrow, 150.4f, 88.0f, 1.0f, 0.0f,
+                           96.0f, 2.56f, 1, 320.0f, 120, -1, 0});
     for (int i = 0; i < 4; ++i) {
         world.Step({0.0f, 0.0f, false, true});
     }
@@ -588,10 +588,10 @@ script Enemy {
         reason = "LoadScripts 실패: " + err;
         return false;
     }
-    parryWorld.SetPlayerPosition(10.0f, 5.5f);
+    parryWorld.SetPlayerPosition(160.0f, 88.0f);
     parryWorld.Step({1.0f, 0.0f});  // East 바라보기
-    parryWorld.SetPlayerPosition(10.0f, 5.5f);
-    parryWorld.SpawnEnemy({"Enemy", 11.2f, 5.5f, 3, {}});
+    parryWorld.SetPlayerPosition(160.0f, 88.0f);
+    parryWorld.SpawnEnemy({"Enemy", 179.2f, 88.0f, 3, {}});
 
     for (int i = 0; i < 120 && parryWorld.EnemyState().telegraph == game::TelegraphKind::None; ++i) {
         parryWorld.Step({});
@@ -601,7 +601,7 @@ script Enemy {
         return false;
     }
     // 예고(0.4s) 중반 이후에 B 를 눌러 패링 창 안에서 MeleeAttack 을 맞는다
-    const int attackWindupTicks = static_cast<int>(std::lround(0.4 * game::kTickRate));
+    const int attackWindupTicks = static_cast<int>(std::lround(0.4 * framework::kTickRate));
     const int waitBeforeParry = std::max(0, attackWindupTicks - parryWorld.Combat().baseParryWindowTicks / 2);
     for (int i = 0; i < waitBeforeParry; ++i) {
         parryWorld.Step({});
@@ -628,7 +628,7 @@ script Enemy {
     for (int i = 0; i < parryWorld.Combat().parryHitstopTicks + parryWorld.Combat().knockbackTicks + 2; ++i) {
         parryWorld.Step({});
     }
-    if (parryWorld.EnemyStateName() != "Stunned" || parryWorld.EnemyState().x <= enemyXBeforeParry + 0.4f) {
+    if (parryWorld.EnemyStateName() != "Stunned" || parryWorld.EnemyState().x <= enemyXBeforeParry + 6.4f) {
         reason = "근접 패링 후 적이 Stunned 상태 전환 및 넉백되지 않았다: " +
                  std::string(parryWorld.EnemyStateName());
         return false;
@@ -654,15 +654,15 @@ script Enemy {
     decayWorld.Step({0.0f, 0.0f, false, false});
 
     // 감쇠된 상태에서는 최소 창이 지난 직후 도착한 투사체가 반사되지 않고 일반 가드된다
-    decayWorld.SetPlayerPosition(10.0f, 5.5f);
+    decayWorld.SetPlayerPosition(160.0f, 88.0f);
     decayWorld.Step({1.0f, 0.0f});
-    decayWorld.SetPlayerPosition(10.0f, 5.5f);
+    decayWorld.SetPlayerPosition(160.0f, 88.0f);
     decayWorld.Step({0.0f, 0.0f, false, true});  // 최소 창(kMinParryWindowTicks) 개방
     for (int i = 0; i < decayWorld.Combat().minParryWindowTicks; ++i) {
         decayWorld.Step({0.0f, 0.0f, false, true});
     }
-    decayWorld.SpawnProjectile({game::ProjectileFaction::Enemy, game::ProjectileKind::Arrow, 10.6f, 5.5f, -1.0f,
-                                0.0f, 12.0f, 0.16f, 1, 20.0f, 120, -1, 0});
+    decayWorld.SpawnProjectile({game::ProjectileFaction::Enemy, game::ProjectileKind::Arrow, 169.6f, 88.0f, -1.0f,
+                                0.0f, 192.0f, 2.56f, 1, 320.0f, 120, -1, 0});
     decayWorld.Step({0.0f, 0.0f, false, true});
     if (!decayWorld.Projectiles().empty() || decayWorld.HitstopTicks() != 0) {
         reason = "연타 감쇠된 패링 창 만료 뒤에도 패링 반사가 일어났다";
@@ -689,8 +689,8 @@ script Enemy {
         return false;
     }
     decayWorld.SpawnProjectile({game::ProjectileFaction::Enemy, game::ProjectileKind::Arrow,
-                                decayWorld.PlayerState().x + 0.55f, decayWorld.PlayerState().y, -1.0f, 0.0f, 12.0f,
-                                0.16f, 1, 20.0f, 120, -1, 0});
+                                decayWorld.PlayerState().x + 8.8f, decayWorld.PlayerState().y, -1.0f, 0.0f, 192.0f,
+                                2.56f, 1, 320.0f, 120, -1, 0});
     decayWorld.Step({});
     if (decayWorld.Projectiles().size() != 1 || !decayWorld.Projectiles()[0].reflected) {
         reason = "감쇠 상태에서 날아온 투사체 패링 성공 검증 실패";
@@ -726,7 +726,7 @@ script TickWatcher {
 script Archer {
     initial state Shoot {
         enter {
-            FireProjectile(PlayerPos() - self.Pos, 8.0, 1);
+            FireProjectile(PlayerPos() - self.Pos, 128.0, 1);
         }
         on Hit(int damage) {
             go Stagger;
@@ -756,10 +756,10 @@ script Archer {
         return false;
     }
 
-    // 1. 벽 충돌 소멸: 플레이어가 없을 궤적(y=2.5)에서 West 벽을 향해 발사하면 벽에 닿아 사라진다
-    world.SetPlayerPosition(10.0f, 7.5f);
-    world.SpawnProjectile({game::ProjectileFaction::Enemy, game::ProjectileKind::Arrow, 2.5f, 2.5f, -1.0f, 0.0f,
-                           10.0f, 0.16f, 1, 20.0f, 120, -1, 0});
+    // 1. 벽 충돌 소멸: 플레이어가 없을 궤적(y=40)에서 West 벽을 향해 발사하면 벽에 닿아 사라진다
+    world.SetPlayerPosition(160.0f, 120.0f);
+    world.SpawnProjectile({game::ProjectileFaction::Enemy, game::ProjectileKind::Arrow, 40.0f, 40.0f, -1.0f, 0.0f,
+                           160.0f, 2.56f, 1, 320.0f, 120, -1, 0});
     for (int i = 0; i < 30 && !world.Projectiles().empty(); ++i) {
         world.Step({});
     }
@@ -770,10 +770,10 @@ script Archer {
 
     // 2. Loom FireProjectile -> 플레이어 정면 패링 반사 -> 히트스톱 동결 검증 -> 반사 투사체가 적 타격
     world.Reset();
-    world.SetPlayerPosition(10.0f, 5.5f);
+    world.SetPlayerPosition(160.0f, 88.0f);
     world.Step({1.0f, 0.0f});  // East 바라보기
-    world.SetPlayerPosition(10.0f, 5.5f);
-    int archerIdx = world.SpawnEnemy({"Archer", 14.0f, 5.5f, 3, {}});
+    world.SetPlayerPosition(160.0f, 88.0f);
+    int archerIdx = world.SpawnEnemy({"Archer", 224.0f, 88.0f, 3, {}});
 
     // Archer enter 가 FireProjectile 을 호출할 때까지 한 틱 진행
     world.Step({});
@@ -783,7 +783,7 @@ script Archer {
     }
 
     // 투사체가 방패 앞까지 날아올 때까지 대기 후 패링 입력
-    for (int i = 0; i < 60 && world.Projectiles()[0].x > 10.65f; ++i) {
+    for (int i = 0; i < 60 && world.Projectiles()[0].x > 170.4f; ++i) {
         world.Step({});
     }
     world.Step({0.0f, 0.0f, false, true});  // B 패링 개방
@@ -807,7 +807,7 @@ script Archer {
     }
 
     // 히트스톱 동안 투사체·적·타이머·Loom 스케줄러가 정지한다
-    world.SpawnEnemy({"TickWatcher", 3.0f, 3.0f, 1, {}});
+    world.SpawnEnemy({"TickWatcher", 48.0f, 48.0f, 1, {}});
     const float frozenProjX = world.Projectiles()[0].x;
     const float frozenArcherX = world.EnemyState(static_cast<size_t>(archerIdx)).x;
     const int frozenFlash = world.PlayerState().guard.parryFlashTicks;
@@ -855,7 +855,7 @@ script Archer {
     for (int i = 0; i < world.Combat().swordHitstopTicks + world.Combat().knockbackTicks + 2; ++i) {
         world.Step({});
     }
-    if (world.EnemyState(static_cast<size_t>(archerIdx)).x <= frozenArcherX + 0.3f) {
+    if (world.EnemyState(static_cast<size_t>(archerIdx)).x <= frozenArcherX + 4.8f) {
         reason = "반사 투사체에 맞은 적이 넉백되지 않았다";
         return false;
     }
@@ -872,10 +872,10 @@ static bool TestGameEnemyArchetypes(std::string& reason) {
     }
 
     // 1. Slime: 리듬 추적 -> 근접 진입 시 Normal 예고 -> 박치기 패링 시 피해 0 + Stunned
-    world.SetPlayerPosition(8.0f, 5.5f);
+    world.SetPlayerPosition(128.0f, 88.0f);
     world.Step({1.0f, 0.0f});  // East 바라보기
-    world.SetPlayerPosition(8.0f, 5.5f);
-    int slimeIdx = world.SpawnEnemy({"Slime", 9.3f, 5.5f, 3, {}});
+    world.SetPlayerPosition(128.0f, 88.0f);
+    int slimeIdx = world.SpawnEnemy({"Slime", 148.8f, 88.0f, 3, {}});
     for (int i = 0; i < 120 && world.EnemyState(static_cast<size_t>(slimeIdx)).telegraph == game::TelegraphKind::None; ++i) {
         world.Step({});
     }
@@ -905,25 +905,25 @@ static bool TestGameEnemyArchetypes(std::string& reason) {
 
     // 2. SkeletonArcher: 근접 시 후퇴 + 적정 거리 사격 + 패링 반사 명중
     world.Reset();
-    world.SetPlayerPosition(8.0f, 5.5f);
+    world.SetPlayerPosition(128.0f, 88.0f);
     world.Step({1.0f, 0.0f});
-    world.SetPlayerPosition(8.0f, 5.5f);
-    int archerIdx = world.SpawnEnemy({"SkeletonArcher", 9.5f, 5.5f, 3, {}});
+    world.SetPlayerPosition(128.0f, 88.0f);
+    int archerIdx = world.SpawnEnemy({"SkeletonArcher", 152.0f, 88.0f, 3, {}});
     const float archerStartX = world.EnemyState(static_cast<size_t>(archerIdx)).x;
     for (int i = 0; i < 15; ++i) {
         world.Step({});
     }
-    if (world.EnemyState(static_cast<size_t>(archerIdx)).x <= archerStartX + 0.2f) {
+    if (world.EnemyState(static_cast<size_t>(archerIdx)).x <= archerStartX + 3.2f) {
         reason = "SkeletonArcher 가 근접한 플레이어에게서 후퇴하지 않았다";
         return false;
     }
 
     world.Reset();
-    world.SetPlayerPosition(8.0f, 5.5f);
+    world.SetPlayerPosition(128.0f, 88.0f);
     world.Step({1.0f, 0.0f});
-    world.SetPlayerPosition(8.0f, 5.5f);
+    world.SetPlayerPosition(128.0f, 88.0f);
     const int reflectArcherHp = 3;
-    archerIdx = world.SpawnEnemy({"SkeletonArcher", 12.5f, 5.5f, reflectArcherHp, {}});
+    archerIdx = world.SpawnEnemy({"SkeletonArcher", 200.0f, 88.0f, reflectArcherHp, {}});
     for (int i = 0; i < 60 && world.Projectiles().empty(); ++i) {
         world.Step({});
     }
@@ -931,7 +931,7 @@ static bool TestGameEnemyArchetypes(std::string& reason) {
         reason = "SkeletonArcher 가 화살을 발사하지 않았다";
         return false;
     }
-    for (int i = 0; i < 60 && world.Projectiles()[0].x > 8.65f; ++i) {
+    for (int i = 0; i < 60 && world.Projectiles()[0].x > 138.4f; ++i) {
         world.Step({});
     }
     world.Step({0.0f, 0.0f, false, true, true});
@@ -952,11 +952,11 @@ static bool TestGameEnemyArchetypes(std::string& reason) {
 
     // 3. SkeletonKnight: NormalSlash(패링 가능, 슈퍼아머) -> Stunned 후 다음 공격은 HeavySlam(Unparryable)
     world.Reset();
-    world.SetPlayerPosition(8.0f, 5.5f);
+    world.SetPlayerPosition(128.0f, 88.0f);
     world.Step({1.0f, 0.0f});
-    world.SetPlayerPosition(8.0f, 5.5f);
+    world.SetPlayerPosition(128.0f, 88.0f);
     const int knightSpawnHp = 5;
-    int knightIdx = world.SpawnEnemy({"SkeletonKnight", 9.1f, 5.5f, knightSpawnHp, {}});
+    int knightIdx = world.SpawnEnemy({"SkeletonKnight", 145.6f, 88.0f, knightSpawnHp, {}});
     for (int i = 0; i < 60 && world.EnemyStateName(static_cast<size_t>(knightIdx)) != "NormalSlash"; ++i) {
         world.Step({});
     }
@@ -976,7 +976,7 @@ static bool TestGameEnemyArchetypes(std::string& reason) {
     for (int i = 0; i < world.Combat().knockbackTicks; ++i) {
         world.Step({});
     }
-    world.SetPlayerPosition(world.EnemyState(static_cast<size_t>(knightIdx)).x - 1.1f, 5.5f);
+    world.SetPlayerPosition(world.EnemyState(static_cast<size_t>(knightIdx)).x - 17.6f, 88.0f);
     for (int i = 0; i < 16; ++i) {
         world.Step({});
     }
@@ -1013,13 +1013,13 @@ static bool TestGamePlayerRoll(std::string& reason) {
         reason = "LoadScripts 실패: " + err;
         return false;
     }
-    world.SetPlayerPosition(6.0f, 5.5f);
+    world.SetPlayerPosition(96.0f, 88.0f);
     world.Step({1.0f, 0.0f});  // East 바라보기
 
     // 1. 무입력 구르기 시 facing(East) 방향으로 이동, 초반 10틱 무적 중 투사체 통과(소멸 안 함), 구르기 중 공격/가드 차단
     const float startX = world.PlayerState().x;
-    world.SpawnProjectile({game::ProjectileFaction::Enemy, game::ProjectileKind::Arrow, startX + 0.8f, 5.5f, -1.0f,
-                           0.0f, 8.0f, 0.16f, 1, 20.0f, 120, -1, 0});
+    world.SpawnProjectile({game::ProjectileFaction::Enemy, game::ProjectileKind::Arrow, startX + 12.8f, 88.0f, -1.0f,
+                           0.0f, 128.0f, 2.56f, 1, 320.0f, 120, -1, 0});
     game::Input rollInput{};
     rollInput.roll = true;
     world.Step(rollInput);
@@ -1047,14 +1047,14 @@ static bool TestGamePlayerRoll(std::string& reason) {
         reason = "구르기 종료 후 상태 또는 쿨타임이 맞지 않는다";
         return false;
     }
-    if (world.PlayerState().x <= startX + 1.5f) {
+    if (world.PlayerState().x <= startX + 24.0f) {
         reason = "구르기 이동 거리가 기대보다 짧다";
         return false;
     }
 
     // 2. 후딜 구간(11~14틱)에는 피격 판정이 복구된다
     world.Reset();
-    world.SetPlayerPosition(6.0f, 5.5f);
+    world.SetPlayerPosition(96.0f, 88.0f);
     world.Step({1.0f, 0.0f});
     world.Step({0.0f, 0.0f, false, false, false, true});
     for (int i = 1; i < world.Combat().rollIFrameTicks; ++i) {
@@ -1065,7 +1065,7 @@ static bool TestGamePlayerRoll(std::string& reason) {
         return false;
     }
     world.SpawnProjectile({game::ProjectileFaction::Enemy, game::ProjectileKind::Arrow,
-                           world.PlayerState().x + 0.45f, 5.5f, -1.0f, 0.0f, 12.0f, 0.16f, 1, 20.0f, 120, -1, 0});
+                           world.PlayerState().x + 7.2f, 88.0f, -1.0f, 0.0f, 192.0f, 2.56f, 1, 320.0f, 120, -1, 0});
     world.Step({});
     if (world.PlayerState().hp != world.PlayerState().maxHp - 1) {
         reason = "구르기 후딜 구간에서 피격 판정이 복구되지 않았다";
@@ -1074,7 +1074,7 @@ static bool TestGamePlayerRoll(std::string& reason) {
 
     // 3. 쿨타임 중에는 재구르기가 발동하지 않고, 40틱 경과 후 다시 발동한다
     world.Reset();
-    world.SetPlayerPosition(6.0f, 5.5f);
+    world.SetPlayerPosition(96.0f, 88.0f);
     world.Step({0.0f, 0.0f, false, false, false, true});
     for (int i = 1; i < world.Combat().rollDurationTicks; ++i) {
         world.Step({});
@@ -1102,7 +1102,7 @@ static bool TestGameGuardBreakAndCounter(std::string& reason) {
         reason = "LoadScripts 실패: " + err;
         return false;
     }
-    world.SetPlayerPosition(10.0f, 5.5f);
+    world.SetPlayerPosition(160.0f, 88.0f);
     world.Step({1.0f, 0.0f});  // East 바라보기
 
     // 1. 가드 스태미나 3 -> 2 -> 1 -> 0 브레이크(피해 1 + 36틱 경직) -> 경직 종료 후 3 회복
@@ -1110,9 +1110,9 @@ static bool TestGameGuardBreakAndCounter(std::string& reason) {
         world.Step({0.0f, 0.0f, false, true});
     }
     for (int hit = 0; hit < 2; ++hit) {
-        world.SetPlayerPosition(10.0f, 5.5f);
-        world.SpawnProjectile({game::ProjectileFaction::Enemy, game::ProjectileKind::Arrow, 10.6f, 5.5f, -1.0f,
-                               0.0f, 12.0f, 0.16f, 1, 20.0f, 120, -1, 0});
+        world.SetPlayerPosition(160.0f, 88.0f);
+        world.SpawnProjectile({game::ProjectileFaction::Enemy, game::ProjectileKind::Arrow, 169.6f, 88.0f, -1.0f,
+                               0.0f, 192.0f, 2.56f, 1, 320.0f, 120, -1, 0});
         world.Step({0.0f, 0.0f, false, true});
         world.Step({0.0f, 0.0f, false, true});
         if (world.PlayerState().guard.stamina != world.Combat().playerGuardStamina - (hit + 1) ||
@@ -1122,9 +1122,9 @@ static bool TestGameGuardBreakAndCounter(std::string& reason) {
         }
     }
     // 3번째 가드 -> 스태미나 0 -> 가드 브레이크
-    world.SetPlayerPosition(10.0f, 5.5f);
-    world.SpawnProjectile({game::ProjectileFaction::Enemy, game::ProjectileKind::Arrow, 10.6f, 5.5f, -1.0f, 0.0f,
-                           12.0f, 0.16f, 1, 20.0f, 120, -1, 0});
+    world.SetPlayerPosition(160.0f, 88.0f);
+    world.SpawnProjectile({game::ProjectileFaction::Enemy, game::ProjectileKind::Arrow, 169.6f, 88.0f, -1.0f, 0.0f,
+                           192.0f, 2.56f, 1, 320.0f, 120, -1, 0});
     world.Step({0.0f, 0.0f, false, true});
     world.Step({0.0f, 0.0f, false, true});
     if (world.PlayerState().guard.breakTicks != world.Combat().guardBreakStunTicks ||
@@ -1144,13 +1144,13 @@ static bool TestGameGuardBreakAndCounter(std::string& reason) {
 
     // 2. 비가드 120틱 대기 시 스태미나 1 회복
     world.Reset();
-    world.SetPlayerPosition(10.0f, 5.5f);
+    world.SetPlayerPosition(160.0f, 88.0f);
     world.Step({1.0f, 0.0f});
     for (int i = 0; i < world.Combat().baseParryWindowTicks + 2; ++i) {
         world.Step({0.0f, 0.0f, false, true});
     }
-    world.SpawnProjectile({game::ProjectileFaction::Enemy, game::ProjectileKind::Arrow, 10.6f, 5.5f, -1.0f, 0.0f,
-                           12.0f, 0.16f, 1, 20.0f, 120, -1, 0});
+    world.SpawnProjectile({game::ProjectileFaction::Enemy, game::ProjectileKind::Arrow, 169.6f, 88.0f, -1.0f, 0.0f,
+                           192.0f, 2.56f, 1, 320.0f, 120, -1, 0});
     world.Step({0.0f, 0.0f, false, true});
     for (int i = 0; i <= world.Combat().guardStaminaRegenDelayTicks; ++i) {
         world.Step({});
@@ -1162,11 +1162,11 @@ static bool TestGameGuardBreakAndCounter(std::string& reason) {
 
     // 3. 패링 성공 -> 카운터 버프 부여 -> 비풀피 상태에서도 근접 +1 및 강화 검기 발사 후 버프 소모
     world.Reset();
-    world.SetPlayerPosition(10.0f, 5.5f);
+    world.SetPlayerPosition(160.0f, 88.0f);
     world.SetPlayerHp(2);
     world.Step({1.0f, 0.0f});
-    world.SpawnProjectile({game::ProjectileFaction::Enemy, game::ProjectileKind::Arrow, 10.6f, 5.5f, -1.0f, 0.0f,
-                           12.0f, 0.16f, 1, 20.0f, 120, -1, 0});
+    world.SpawnProjectile({game::ProjectileFaction::Enemy, game::ProjectileKind::Arrow, 169.6f, 88.0f, -1.0f, 0.0f,
+                           192.0f, 2.56f, 1, 320.0f, 120, -1, 0});
     world.Step({0.0f, 0.0f, false, true, true});
     if (world.PlayerState().parryCounterTicks != world.Combat().parryCounterTicks) {
         reason = "패링 성공 후 카운터 버프가 부여되지 않았다";
@@ -1175,7 +1175,7 @@ static bool TestGameGuardBreakAndCounter(std::string& reason) {
     for (int i = 0; i < world.Combat().parryHitstopTicks; ++i) {
         world.Step({});
     }
-    int enemyIdx = world.SpawnEnemy({"Enemy", 11.1f, 5.5f, 5, {}});
+    int enemyIdx = world.SpawnEnemy({"Enemy", 177.6f, 88.0f, 5, {}});
     world.Step({0.0f, 0.0f, true});
     if (world.PlayerState().parryCounterTicks != 0) {
         reason = "카운터 공격 후 버프가 소모되지 않았다";
@@ -1205,7 +1205,7 @@ script Enemy {
         enter {
             SetTelegraph(TelegraphKind.Unparryable, 4);
             wait 4;
-            MeleeAttack(2.0, 2, true);
+            MeleeAttack(32.0, 2, true);
             SetTelegraph(TelegraphKind.None, 0);
         }
     }
@@ -1214,10 +1214,10 @@ script Enemy {
     if (!world.LoadSource(unparryableSrc, reason)) {
         return false;
     }
-    world.SetPlayerPosition(10.0f, 5.5f);
+    world.SetPlayerPosition(160.0f, 88.0f);
     world.Step({1.0f, 0.0f});
-    world.SetPlayerPosition(10.0f, 5.5f);
-    world.SpawnEnemy({"Enemy", 11.2f, 5.5f, 3, {}});
+    world.SetPlayerPosition(160.0f, 88.0f);
+    world.SpawnEnemy({"Enemy", 179.2f, 88.0f, 3, {}});
     for (int i = 0; i < 5; ++i) {
         world.Step({0.0f, 0.0f, false, true, i == 3});
     }
@@ -1227,10 +1227,10 @@ script Enemy {
     }
 
     world.Reset();
-    world.SetPlayerPosition(10.0f, 5.5f);
+    world.SetPlayerPosition(160.0f, 88.0f);
     world.Step({1.0f, 0.0f});
-    world.SetPlayerPosition(10.0f, 5.5f);
-    world.SpawnEnemy({"Enemy", 11.2f, 5.5f, 3, {}});
+    world.SetPlayerPosition(160.0f, 88.0f);
+    world.SpawnEnemy({"Enemy", 179.2f, 88.0f, 3, {}});
     for (int i = 0; i < 5; ++i) {
         world.Step({0.0f, 0.0f, false, false, false, i == 3});
     }
@@ -1251,10 +1251,10 @@ static bool TestGameEnvironmentSynergy(std::string& reason) {
     }
 
     // 1. 벽꿍: 벽 근처 적을 근접 타격으로 밀쳐내면 추가 피해 1 + 짧은 되튐 + 히트스톱 3틱
-    world.SetPlayerPosition(17.5f, 5.5f);
+    world.SetPlayerPosition(280.0f, 88.0f);
     world.Step({1.0f, 0.0f});  // East
-    world.SetPlayerPosition(17.5f, 5.5f);
-    int slamIdx = world.SpawnEnemy({"Slime", 18.4f, 5.5f, 5, {}});
+    world.SetPlayerPosition(280.0f, 88.0f);
+    int slamIdx = world.SpawnEnemy({"Slime", 294.4f, 88.0f, 5, {}});
     world.Step({0.0f, 0.0f, true});
     const int hpAfterSword = world.EnemyState(static_cast<size_t>(slamIdx)).hp;
     bool sawWallSlam = false;
@@ -1315,8 +1315,8 @@ static bool TestGameEnvironmentSynergy(std::string& reason) {
         return false;
     }
     world.NewRun(1);
-    world.SetPlayerPosition(2.0f, 8.0f);
-    int spikeEnemy = world.SpawnEnemy({"Slime", 9.5f, 2.5f, 4, {}});
+    world.SetPlayerPosition(32.0f, 128.0f);
+    int spikeEnemy = world.SpawnEnemy({"Slime", 152.0f, 40.0f, 4, {}});
     for (int i = 0; i < 180 && world.SpikePhaseAt(9, 2) != game::SpikePhase::Active; ++i) {
         world.Step({});
         if (world.EnemyState(static_cast<size_t>(spikeEnemy)).spikeInvulnTicks == 0) {
@@ -1325,7 +1325,7 @@ static bool TestGameEnvironmentSynergy(std::string& reason) {
     }
     if (world.EnemyState(static_cast<size_t>(spikeEnemy)).hp >= 4) {
         // place enemy on active spike and step once
-        world.SpawnEnemy({"Slime", 9.5f, 2.5f, 4, {}});
+        world.SpawnEnemy({"Slime", 152.0f, 40.0f, 4, {}});
         spikeEnemy = static_cast<int>(world.Enemies().Size()) - 1;
         world.Step({});
     }
@@ -1356,7 +1356,7 @@ script Enemy { initial state Idle { } }
 script CryptGuardian {
     on PillarCrash { go PillarGroggy; }
     initial state Dash {
-        enter { WaitDash(vec2(-1.0, 0.0), 8.0, 60, 2, true); }
+        enter { WaitDash(vec2(-1.0, 0.0), 128.0, 60, 2, true); }
     }
     state PillarGroggy {
         enter { StopMove(); wait 2.2s; }
@@ -1367,7 +1367,7 @@ script CryptGuardian {
         reason = "LoadSource 실패: " + err;
         return false;
     }
-    int bossIdx = world.SpawnEnemy({"CryptGuardian", 6.0f, 2.5f, 10, {}});
+    int bossIdx = world.SpawnEnemy({"CryptGuardian", 96.0f, 40.0f, 10, {}});
     for (int i = 0; i < 60 && world.EnemyStateName(static_cast<size_t>(bossIdx)) != "PillarGroggy"; ++i) {
         world.Step({});
     }
@@ -1390,15 +1390,19 @@ bool RunGameEnemyVariantsAndStatsTest(std::string& reason) {
     }
     world.NewRun(1);
 
-    int slimeIdx = world.SpawnEnemy({"Enemy", 13.0f, 5.0f, 0, {}, "ElderSlime"});
-    if (slimeIdx < 0 || world.EnemyState(static_cast<size_t>(slimeIdx)).speed < 2.5f ||
-        world.EnemyState(static_cast<size_t>(slimeIdx)).damage != 2) {
+    // 변종은 기본 슬라임과 다른 스탯을 데이터에서 받는다
+    const game::EnemyDef* elder = world.FindEnemyDef("ElderSlime");
+    const game::EnemyDef* baseSlime = world.FindEnemyDef("Slime");
+    int slimeIdx = world.SpawnEnemy({"Enemy", 208.0f, 80.0f, 0, {}, "ElderSlime"});
+    if (!elder || !baseSlime || elder->speed == baseSlime->speed || slimeIdx < 0 ||
+        world.EnemyState(static_cast<size_t>(slimeIdx)).speed != elder->speed ||
+        world.EnemyState(static_cast<size_t>(slimeIdx)).damage != elder->damage) {
         reason = "ElderSlime 스탯 반영 실패";
         return false;
     }
 
     world.NewRun(1);
-    int archerIdx = world.SpawnEnemy({"Enemy", 16.0f, 5.0f, 0, {}, "CrimsonArcher"});
+    int archerIdx = world.SpawnEnemy({"Enemy", 256.0f, 80.0f, 0, {}, "CrimsonArcher"});
     if (archerIdx < 0) {
         reason = "CrimsonArcher 스폰 실패";
         return false;
@@ -1418,7 +1422,7 @@ bool RunGameEnemyVariantsAndStatsTest(std::string& reason) {
 
     // 보스 커스텀 HP(20) 절반(10) 이하에서 2페이즈 전환 확인
     world.NewRun(1);
-    int bossIdx = world.SpawnEnemy({"CryptGuardian", 13.0f, 5.0f, 20, {}, "CryptGuardian"});
+    int bossIdx = world.SpawnEnemy({"CryptGuardian", 208.0f, 80.0f, 20, {}, "CryptGuardian"});
     if (bossIdx < 0) {
         reason = "보스 스폰 실패";
         return false;

@@ -9,7 +9,7 @@ script PlayerSpear : Player
             SetMoveScale(1.0);
             SetLockFacing(true);
             PlayerBeginAttack(WeaponCooldownTicks(), 10);
-            PlayerMeleeBox(0.45, 2.25, 0.48, 0, 0.85, 4, 7.0);
+            PlayerMeleeBox(7.2, 36.0, 7.68, 0, 0.85, 4, 112.0);
             wait 10;
             go Idle;
         }

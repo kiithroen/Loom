@@ -119,7 +119,7 @@ const ShopShelf* World::NearbyShopShelf() const {
         if (shelf.roomIndex != currentRoomIndex_ || shelf.sold) {
             continue;
         }
-        float d = Distance(player_.x, player_.y, static_cast<float>(shelf.tx) + 0.5f, static_cast<float>(shelf.ty) + 0.5f);
+        float d = Distance(player_.x, player_.y, TileCenter(shelf.tx), TileCenter(shelf.ty));
         if (d <= bestDist) {
             bestDist = d;
             best = &shelf;
@@ -171,10 +171,10 @@ void World::SpawnGold(float x, float y, int amount) {
     // 첫 닢은 제자리, 나머지는 황금각으로 돌며 조금씩 멀어지게 놓아 겹치지 않게 한다
     constexpr float kGoldenAngle = 2.39996323f;
     for (int i = 0; i < amount; ++i) {
-        float r = i == 0 ? 0.0f : 0.22f + 0.08f * std::sqrt(static_cast<float>(i));
+        float r = i == 0 ? 0.0f : 3.52f + 1.28f * std::sqrt(static_cast<float>(i));
         float cx = x + std::cos(kGoldenAngle * static_cast<float>(i)) * r;
         float cy = y + std::sin(kGoldenAngle * static_cast<float>(i)) * r;
-        if (CollidesCircleWithMap(cx, cy, 0.15f)) {
+        if (CollidesCircleWithMap(cx, cy, 2.4f)) {
             cx = x;
             cy = y;
         }
@@ -196,7 +196,7 @@ void World::UpdateGoldPickups() {
             player_.gold += coin.amount;
             EmitSfx(SfxId::CoinPickup);
         } else if (d <= kGoldMagnetRange) {
-            float step = std::min(d, kGoldMagnetSpeed * kDt);
+            float step = std::min(d, PerTick(kGoldMagnetSpeed));
             coin.x += (player_.x - coin.x) / d * step;
             coin.y += (player_.y - coin.y) / d * step;
         }
@@ -211,8 +211,8 @@ void World::SpawnRoomNpcs() {
     }
     for (const TileCoord& spot : room.npcSpawns) {
         Npc npc;
-        npc.x = static_cast<float>(spot.x) + 0.5f;
-        npc.y = static_cast<float>(spot.y) + 0.5f;
+        npc.x = TileCenter(spot.x);
+        npc.y = TileCenter(spot.y);
         npcs_.Spawn(*sched, "Shopkeeper", {}, npc);
     }
 }
@@ -263,8 +263,8 @@ void World::ResolveNpcOverlap() {
             continue;
         }
         // 정확히 겹치면 아래(상인 앞)로 민다
-        float nx = d > 1e-4f ? dx / d : 0.0f;
-        float ny = d > 1e-4f ? dy / d : 1.0f;
+        float nx = d > 1.6e-3f ? dx / d : 0.0f;
+        float ny = d > 1.6e-3f ? dy / d : 1.0f;
         TryMove(player_.x, player_.y, player_.radius, nx * (minDist - d), ny * (minDist - d));
     }
 }

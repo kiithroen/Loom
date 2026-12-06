@@ -4,8 +4,8 @@ script MireHydra : Boss
     string _enrageMsg = "Mire Hydra unleashes the bog!";
     string _staggerMsg = "Mire Hydra staggered!";
     string _pillarCrashMsg = "Mire Hydra crashed into a pillar!";
-    float _dashSpeed = 6.8;
-    float _shotSpeed = 5.4;
+    float _dashSpeed = 108.8;
+    float _shotSpeed = 86.4;
 
     // 1페이즈: 거리별로 근접 베기, 부채꼴 탄, 돌진을 고른다. 체력이 절반 이하가 되면 watch 가 끊고 2페이즈 연출로 간다
     initial state Phase1
@@ -18,13 +18,13 @@ script MireHydra : Boss
                 while (true)
                 {
                     float dist = Distance(self.Pos, PlayerPos());
-                    if (dist < 2.5)
+                    if (dist < 40.0)
                     {
                         Telegraph(0.45s);
-                        MeleeAttack(2.5, self.Damage, false);
+                        MeleeAttack(40.0, self.Damage, false);
                         wait 0.45s;
                     }
-                    else if (dist < 5.4)
+                    else if (dist < 86.4)
                     {
                         Telegraph(0.45s);
                         FireSpread(PlayerPos() - self.Pos, 4, 20.0, _shotSpeed, 1);
@@ -58,9 +58,9 @@ script MireHydra : Boss
             SetBossPhase(2);
             track
             {
-                ChaseFor(16, self.Speed + 0.4);
+                ChaseFor(16, self.Speed + 6.4);
                 TelegraphUnparryable(0.45s);
-                DashToward(self.Pos, _dashSpeed + 0.8, 0.35s, self.Damage, true);
+                DashToward(self.Pos, _dashSpeed + 12.8, 0.35s, self.Damage, true);
                 wait 0.35s;
             }
             track

@@ -5,7 +5,7 @@ script RelicShockBuckler
     {
         on Parry
         {
-            PlayerShockwave(2.2, 1, 9.0);
+            PlayerShockwave(35.2, 1, 144.0);
         }
     }
 }

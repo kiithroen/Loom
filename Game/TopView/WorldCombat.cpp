@@ -104,7 +104,7 @@ void World::StepPlayerCharge() {
     if (!charge.ready && charge.ticks >= data_.combat.chargeTicks) {
         charge.ready = true;
         EmitSfx(SfxId::ChargeReady);
-        SpawnParticles(ParticleKind::GoldSpark, player_.x, player_.y, 8, 0.0f, 0.0f, 0.0f, 2.5f, 4.5f, 10);
+        SpawnParticles(ParticleKind::GoldSpark, player_.x, player_.y, 8, 0.0f, 0.0f, 0.0f, 40.0f, 72.0f, 10);
     }
 }
 
@@ -165,8 +165,8 @@ void World::EvaluatePlayerMeleeSweep() {
             }
         }
         enemy.lastHitAttackId = player_.attack.serial;
-        float kdx = dist > 1e-4f ? dx : fxf;
-        float kdy = dist > 1e-4f ? dy : fyf;
+        float kdx = dist > 1.6e-3f ? dx : fxf;
+        float kdy = dist > 1.6e-3f ? dy : fyf;
         DamageEnemy(enemy, sweep.damage, kdx, kdy, sweep.knockbackSpeed, data_.combat.swordHitstopTicks);
     }
 
@@ -179,10 +179,10 @@ void World::EvaluatePlayerMeleeSweep() {
 
     // 칼끝이 벽·기둥(잠긴 문 포함)에 닿으면 스윙마다 한 번 금속음과 불꽃을 낸다. 열린 문은 지나간다
     if (!sweep.clanked) {
-        constexpr float kTipRadius = 0.18f;
+        constexpr float kTipRadius = 2.88f;
         const float maxDist = std::max(kTipRadius, range - kTipRadius);
         const float startDist = std::min(maxDist, sweep.forwardOffset);
-        for (float d = startDist;; d = std::min(maxDist, d + 0.35f)) {
+        for (float d = startDist;; d = std::min(maxDist, d + 5.6f)) {
             const float tipX = player_.x + fxf * d;
             const float tipY = player_.y + fyf * d;
             if (CollidesCircleWithMap(tipX, tipY, kTipRadius)) {
@@ -205,8 +205,8 @@ void World::FirePlayerSwordBeam(bool empowered) {
     ProjectileSpawnDesc beam;
     beam.faction = ProjectileFaction::Player;
     beam.kind = ProjectileKind::SwordBeam;
-    beam.x = player_.x + fxf * (player_.radius + 0.28f);
-    beam.y = player_.y + fyf * (player_.radius + 0.28f);
+    beam.x = player_.x + fxf * (player_.radius + 4.48f);
+    beam.y = player_.y + fyf * (player_.radius + 4.48f);
     beam.dirX = fxf;
     beam.dirY = fyf;
     beam.speed = data_.combat.beamSpeed;
@@ -224,9 +224,9 @@ void World::FirePlayerSwordBeam(bool empowered) {
 
 void World::SpawnEnemyArrow(const Enemy& enemy, int sourceInstance, float dirX, float dirY, float speed,
                             int damage) {
-    float spawnX = enemy.x + dirX * (enemy.radius + 0.18f);
-    float spawnY = enemy.y + dirY * (enemy.radius + 0.18f);
-    if (CollidesCircleWithMap(spawnX, spawnY, 0.16f, true)) {
+    float spawnX = enemy.x + dirX * (enemy.radius + 2.88f);
+    float spawnY = enemy.y + dirY * (enemy.radius + 2.88f);
+    if (CollidesCircleWithMap(spawnX, spawnY, 2.56f, true)) {
         spawnX = enemy.x;
         spawnY = enemy.y;
     }
@@ -256,10 +256,10 @@ void World::UpdateProjectiles() {
         proj.lifeTicks--;
 
         // 고속 투사체의 벽·엔티티 터널링을 막기 위해 이동 거리를 서브스텝으로 쪼개 검사한다
-        float stepX = proj.vx * kDt;
-        float stepY = proj.vy * kDt;
+        float stepX = PerTick(proj.vx);
+        float stepY = PerTick(proj.vy);
         float stepLen = std::sqrt(stepX * stepX + stepY * stepY);
-        int subSteps = std::max(1, static_cast<int>(std::ceil(stepLen / 0.15f)));
+        int subSteps = std::max(1, static_cast<int>(std::ceil(stepLen / 2.4f)));
         float subDx = stepX / static_cast<float>(subSteps);
         float subDy = stepY / static_cast<float>(subSteps);
         float subDist = stepLen / static_cast<float>(subSteps);
@@ -295,8 +295,8 @@ void World::UpdateProjectiles() {
                         proj.distanceTraveled = 0.0f;
                         proj.lifeTicks = std::max(proj.lifeTicks, 180);
                         const float speed = std::sqrt(proj.vx * proj.vx + proj.vy * proj.vy);
-                        const float dirX = speed > 1e-4f ? proj.vx / speed : 1.0f;
-                        const float dirY = speed > 1e-4f ? proj.vy / speed : 0.0f;
+                        const float dirX = speed > 1.6e-3f ? proj.vx / speed : 1.0f;
+                        const float dirY = speed > 1.6e-3f ? proj.vy / speed : 0.0f;
                         std::array<loom::Value, 4> evArgs = {{
                             loom::Value::Vec2({proj.x, proj.y}),
                             loom::Value::Vec2({dirX, dirY}),
@@ -364,8 +364,8 @@ void World::DamageEnemy(Enemy& enemy, int damage, float knockDirX, float knockDi
     {
         // 불꽃은 맞은 쪽 몸 가장자리(때린 방향의 반대편 둘레)에서 튄다
         const float len = std::sqrt(knockDirX * knockDirX + knockDirY * knockDirY);
-        const float nx = len > 1e-4f ? knockDirX / len : 0.0f;
-        const float ny = len > 1e-4f ? knockDirY / len : 0.0f;
+        const float nx = len > 1.6e-3f ? knockDirX / len : 0.0f;
+        const float ny = len > 1.6e-3f ? knockDirY / len : 0.0f;
         FxEnemyHit(enemy.x - nx * enemy.radius * 0.8f, enemy.y - ny * enemy.radius * 0.8f, knockDirX, knockDirY,
                    hitstopTicks > 0);
     }
@@ -438,7 +438,7 @@ World::IncomingHitResult World::ResolvePlayerIncomingHit(Enemy* attacker, float 
         EmitSfx(SfxId::ShieldGuard);
         {
             auto [fx, fy] = DirectionDelta(player_.facing);
-            const float reach = player_.radius + 0.15f;
+            const float reach = player_.radius + 2.4f;
             FxGuard(player_.x + static_cast<float>(fx) * reach, player_.y + static_cast<float>(fy) * reach,
                     static_cast<float>(fx), static_cast<float>(fy));
         }
@@ -478,7 +478,7 @@ bool World::ApplyPlayerDamage(int damage) {
 
 bool World::IsFrontOfShield(float towardSourceX, float towardSourceY) const {
     float len = std::sqrt(towardSourceX * towardSourceX + towardSourceY * towardSourceY);
-    if (len <= 1e-4f) {
+    if (len <= 1.6e-3f) {
         return true;
     }
     auto [fx, fy] = DirectionDelta(player_.facing);
@@ -494,7 +494,7 @@ void World::OnParrySuccess() {
     hitstopTicks_ = std::max(hitstopTicks_, data_.combat.parryHitstopTicks);
     {
         auto [fx, fy] = DirectionDelta(player_.facing);
-        const float reach = player_.radius + 0.2f;
+        const float reach = player_.radius + 3.2f;
         FxParry(player_.x + static_cast<float>(fx) * reach, player_.y + static_cast<float>(fy) * reach);
     }
     NotifyGameMode("Parry");
@@ -544,8 +544,8 @@ void World::StepEnemyKnockback(Enemy& enemy) {
         return;
     }
     // TryMove 와 같은 조각으로 나눠 움직인다. 처음 막힌 축은 거기서 멈추고, 이 틱에 막힌 축이 있으면 벽 충돌로 본다
-    const float dx = enemy.knockback.vx * kDt;
-    const float dy = enemy.knockback.vy * kDt;
+    const float dx = PerTick(enemy.knockback.vx);
+    const float dy = PerTick(enemy.knockback.vy);
     const int steps = MoveSubsteps(dx, dy, enemy.radius);
     const float sx = dx / static_cast<float>(steps);
     const float sy = dy / static_cast<float>(steps);
@@ -604,7 +604,7 @@ void World::StepKnockback(float& x, float& y, float radius, float& vx, float& vy
     if (ticks <= 0) {
         return;
     }
-    TryMove(x, y, radius, vx * kDt, vy * kDt, blockDoors);
+    TryMove(x, y, radius, PerTick(vx), PerTick(vy), blockDoors);
     vx *= data_.combat.knockbackDecay;
     vy *= data_.combat.knockbackDecay;
     ticks--;

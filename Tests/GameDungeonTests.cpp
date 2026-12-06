@@ -348,7 +348,7 @@ static bool TestGameRoomTemplates(std::string& reason) {
         "#..................#\n"
         "#..................#\n"
         "####################\n";
-    world.SetPlayerPosition(5.5f, 5.5f);
+    world.SetPlayerPosition(88.0f, 88.0f);
     const game::RoomTemplateUnit hotUnits[] = {
         {"start_01.txt", pillarAtCenter}, {"combat_01.txt", validCombat},
         {"treasure_01.txt", validTreasure}, {"boss_01.txt", validBoss},
@@ -366,7 +366,7 @@ static bool TestGameRoomTemplates(std::string& reason) {
         reason = "'u' 항아리·'%' 해골 더미가 막는 타일로 읽히지 않았다";
         return false;
     }
-    if (static_cast<int>(world.PlayerState().x) == 5 && static_cast<int>(world.PlayerState().y) == 5) {
+    if (game::WorldToTile(world.PlayerState().x) == 5 && game::WorldToTile(world.PlayerState().y) == 5) {
         reason = "핫 리로드 후 기둥 위에 있던 플레이어가 밀려나지 않았다";
         return false;
     }
@@ -413,11 +413,11 @@ static bool TestGameRoomTransition(std::string& reason) {
     const int expectedTarget = start.neighbors[static_cast<size_t>(openDir)];
     auto [odx, ody] = game::DirectionDelta(dir);
     if (dir == game::Direction::North || dir == game::Direction::South) {
-        world.SetPlayerPosition(static_cast<float>(world.CurrentRoom().width) * 0.5f,
-                               static_cast<float>(world.CurrentRoom().height) * 0.5f);
+        world.SetPlayerPosition(game::TileOrigin(world.CurrentRoom().width) * 0.5f,
+                               game::TileOrigin(world.CurrentRoom().height) * 0.5f);
     } else {
-        world.SetPlayerPosition(static_cast<float>(world.CurrentRoom().width) * 0.5f,
-                               static_cast<float>(world.CurrentRoom().height) * 0.5f);
+        world.SetPlayerPosition(game::TileOrigin(world.CurrentRoom().width) * 0.5f,
+                               game::TileOrigin(world.CurrentRoom().height) * 0.5f);
     }
     for (int i = 0; i < 180 && !world.Transition().active; ++i) {
         world.Step({static_cast<float>(odx), static_cast<float>(ody), false});
@@ -472,8 +472,8 @@ static bool TestGameRoomEncounter(std::string& reason) {
     }
 
     auto [odx, ody] = game::DirectionDelta(static_cast<game::Direction>(combatDir));
-    world.SetPlayerPosition(static_cast<float>(world.CurrentRoom().width) * 0.5f,
-                           static_cast<float>(world.CurrentRoom().height) * 0.5f);
+    world.SetPlayerPosition(game::TileOrigin(world.CurrentRoom().width) * 0.5f,
+                           game::TileOrigin(world.CurrentRoom().height) * 0.5f);
     for (int i = 0; i < 180 && !world.Transition().active; ++i) {
         world.Step({static_cast<float>(odx), static_cast<float>(ody)});
     }
@@ -493,7 +493,7 @@ static bool TestGameRoomEncounter(std::string& reason) {
     }
 
     // 2. 0.25s 연출 대기 후 적 스폰
-    const int spawnWait = static_cast<int>(std::lround(0.25 * game::kTickRate)) + 2;
+    const int spawnWait = static_cast<int>(std::lround(0.25 * framework::kTickRate)) + 2;
     for (int i = 0; i < spawnWait; ++i) {
         world.Step({});
     }
@@ -506,15 +506,15 @@ static bool TestGameRoomEncounter(std::string& reason) {
     for (size_t i = 0; i < world.Enemies().Size(); ++i) {
         const game::Enemy& e = world.EnemyState(i);
         if (e.dead) continue;
-        world.SetPlayerPosition(e.x - 0.9f, e.y);
+        world.SetPlayerPosition(e.x - 14.4f, e.y);
         world.Step({1.0f, 0.0f});
-        world.SetPlayerPosition(e.x - 0.9f, e.y);
+        world.SetPlayerPosition(e.x - 14.4f, e.y);
         world.Step({1.0f, 0.0f});
-        world.SetPlayerPosition(e.x - 0.9f, e.y);
+        world.SetPlayerPosition(e.x - 14.4f, e.y);
         world.Step({1.0f, 0.0f});
-        world.SetPlayerPosition(e.x - 0.9f, e.y);
+        world.SetPlayerPosition(e.x - 14.4f, e.y);
         for (int hit = 0; hit < 6 && !world.EnemyState(i).dead; ++hit) {
-            world.SetPlayerPosition(world.EnemyState(i).x - 0.9f, world.EnemyState(i).y);
+            world.SetPlayerPosition(world.EnemyState(i).x - 14.4f, world.EnemyState(i).y);
             world.Step({0.0f, 0.0f, true});
             for (int w = 0; w < world.Combat().attackCooldownTicks + 2; ++w) {
                 world.Step({});
@@ -533,16 +533,16 @@ static bool TestGameRoomEncounter(std::string& reason) {
     const int combatRoomIdx = world.CurrentRoomIndex();
     game::Direction backDir = game::Opposite(static_cast<game::Direction>(combatDir));
     auto [bdx, bdy] = game::DirectionDelta(backDir);
-    world.SetPlayerPosition(static_cast<float>(world.CurrentRoom().width) * 0.5f,
-                           static_cast<float>(world.CurrentRoom().height) * 0.5f);
+    world.SetPlayerPosition(game::TileOrigin(world.CurrentRoom().width) * 0.5f,
+                           game::TileOrigin(world.CurrentRoom().height) * 0.5f);
     for (int i = 0; i < 180 && !world.Transition().active; ++i) {
         world.Step({static_cast<float>(bdx), static_cast<float>(bdy)});
     }
     while (world.Transition().active) {
         world.Step({});
     }
-    world.SetPlayerPosition(static_cast<float>(world.CurrentRoom().width) * 0.5f,
-                           static_cast<float>(world.CurrentRoom().height) * 0.5f);
+    world.SetPlayerPosition(game::TileOrigin(world.CurrentRoom().width) * 0.5f,
+                           game::TileOrigin(world.CurrentRoom().height) * 0.5f);
     for (int i = 0; i < 180 && !world.Transition().active; ++i) {
         world.Step({static_cast<float>(odx), static_cast<float>(ody)});
     }
@@ -620,7 +620,7 @@ static bool TestGameSpikeTrap(std::string& reason) {
         return false;
     }
     world.NewRun(1);
-    world.SetPlayerPosition(9.5f, 4.5f);  // (9,4) 가시 위
+    world.SetPlayerPosition(152.0f, 72.0f);  // (9,4) 가시 위
 
     // 1. Retracted -> Warning 동안 피해 없음
     bool sawWarning = false;
@@ -675,10 +675,10 @@ static bool TestGameEncounterAndCoop(std::string& reason) {
     }
 
     // 기사 HeavySlam 시 _ally 궁수가 SyncShot을 받아 Aim으로 전환된다
-    world.SetPlayerPosition(6.0f, 5.5f);
-    int archerIdx = world.SpawnEnemy({"SkeletonArcher", 15.0f, 5.5f, 3, {}});
+    world.SetPlayerPosition(96.0f, 88.0f);
+    int archerIdx = world.SpawnEnemy({"SkeletonArcher", 240.0f, 88.0f, 3, {}});
     int knightIdx = world.SpawnEnemy(
-        {"SkeletonKnight", 7.0f, 5.5f, 5,
+        {"SkeletonKnight", 112.0f, 88.0f, 5,
          {{"_attackIndex", loom::Value::Int(1)},
           {"_ally", loom::Value::Handle(world.EnemyHandle(static_cast<size_t>(archerIdx)))}}});
     for (int i = 0; i < 30 && world.EnemyStateName(static_cast<size_t>(knightIdx)) != "HeavySlam"; ++i) {
@@ -691,10 +691,10 @@ static bool TestGameEncounterAndCoop(std::string& reason) {
         return false;
     }
 
-    // 보스 1페이즈 원거리(dist >= 5.2) 시 Dash 진입
+    // 보스 1페이즈 원거리에서 Dash 진입
     world.Reset();
-    world.SetPlayerPosition(2.0f, 5.5f);
-    int bossIdx = world.SpawnEnemy({"CryptGuardian", 16.0f, 5.5f, 16, {}});
+    world.SetPlayerPosition(32.0f, 88.0f);
+    int bossIdx = world.SpawnEnemy({"CryptGuardian", 256.0f, 88.0f, 16, {}});
     for (int i = 0; i < 60 && !world.EnemyState(static_cast<size_t>(bossIdx)).dash.active; ++i) {
         world.Step({});
     }
@@ -757,8 +757,8 @@ static bool TestGameEnemyPathfinding(std::string& reason) {
         return false;
     }
     world.NewRun(1);
-    world.SetPlayerPosition(5.5f, 4.5f);
-    int slimeIdx = world.SpawnEnemy({"Slime", 14.5f, 4.5f, 3, {}});
+    world.SetPlayerPosition(88.0f, 72.0f);
+    int slimeIdx = world.SpawnEnemy({"Slime", 232.0f, 72.0f, 3, {}});
     for (int i = 0; i < 800 && world.EnemyStateName(static_cast<size_t>(slimeIdx)) != "Attack"; ++i) {
         world.Step({});
     }
@@ -780,10 +780,10 @@ static bool TestGameRunLifecycle(std::string& reason) {
     }
     world.NewRun(1);
     world.GrantRelic("KeenEdge");
-    world.SetPlayerPosition(10.0f, 5.5f);
+    world.SetPlayerPosition(160.0f, 88.0f);
     world.SetPlayerHp(1);
-    world.SpawnProjectile({game::ProjectileFaction::Enemy, game::ProjectileKind::Arrow, 10.2f, 5.5f, -1.0f, 0.0f,
-                           6.0f, 0.16f, 1, 20.0f, 120, -1, 0});
+    world.SpawnProjectile({game::ProjectileFaction::Enemy, game::ProjectileKind::Arrow, 163.2f, 88.0f, -1.0f, 0.0f,
+                           96.0f, 2.56f, 1, 320.0f, 120, -1, 0});
     world.Step({});
     if (world.State() != game::RunState::Dead || world.CanRestartByAction()) {
         reason = "사망 직후 RunState::Dead 또는 재시작 대기 상태가 올바르지 않다";
@@ -901,7 +901,7 @@ bool RunGameFloorHazardsTest(std::string& reason) {
     }
     world.NewRun(1);
 
-    world.SetPlayerPosition(6.5f, 5.5f);
+    world.SetPlayerPosition(104.0f, 88.0f);
     float startX = world.PlayerState().x;
     game::Input moveRight{1.0f, 0.0f, false, false, false, false, false};
     world.Step(moveRight);
@@ -909,7 +909,7 @@ bool RunGameFloorHazardsTest(std::string& reason) {
 
     world.GrantRelic("TideStrider");
     world.Step({});
-    world.SetPlayerPosition(6.5f, 5.5f);
+    world.SetPlayerPosition(104.0f, 88.0f);
     startX = world.PlayerState().x;
     world.Step(moveRight);
     float immuneDx = world.PlayerState().x - startX;
@@ -919,7 +919,7 @@ bool RunGameFloorHazardsTest(std::string& reason) {
     }
 
     int hpBefore = world.PlayerState().hp;
-    world.SetPlayerPosition(12.5f, 5.5f);
+    world.SetPlayerPosition(200.0f, 88.0f);
     world.Step({});
     if (world.PlayerState().hp != hpBefore - 1) {
         reason = "용암 타일 피해 미적용";
@@ -930,7 +930,7 @@ bool RunGameFloorHazardsTest(std::string& reason) {
         world.Step({});
     }
     int hpAfterImmune = world.PlayerState().hp;
-    world.SetPlayerPosition(12.5f, 5.5f);
+    world.SetPlayerPosition(200.0f, 88.0f);
     world.Step({});
     if (world.PlayerState().hp != hpAfterImmune) {
         reason = "EmberWard 용암 면역 미적용";
@@ -952,8 +952,8 @@ bool RunGameFloor23EnemiesAndBossesTest(std::string& reason) {
     for (const char* id : ids) {
         game::EnemySpawnDesc desc;
         desc.defId = id;
-        desc.x = 12.0f;
-        desc.y = 5.0f;
+        desc.x = 192.0f;
+        desc.y = 80.0f;
         if (world.SpawnEnemy(desc) < 0) {
             reason = std::string("스폰 실패: ") + id;
             return false;
@@ -1006,8 +1006,8 @@ bool RunGameVariableRoomSizesTest(std::string& reason) {
     world.NewRun(1);
     game::EnemySpawnDesc desc;
     desc.defId = "CryptGuardian";
-    desc.x = 15.0f;
-    desc.y = 8.0f;
+    desc.x = 240.0f;
+    desc.y = 128.0f;
     world.SpawnEnemy(desc);
     for (int i = 0; i < 30; ++i) {
         world.Step({});
@@ -1069,7 +1069,7 @@ const std::array<game::RoomTemplateUnit, 4> kHazardRooms = {{
 // 가시 함정 (9,4) 위에 서서 Active 가 될 때까지 기다린다. 틱 상한 안에 Active 가 오면 true
 bool WaitSpikeActiveOnTrap(game::World& world) {
     for (int i = 0; i < 400; ++i) {
-        world.SetPlayerPosition(9.5f, 4.5f);
+        world.SetPlayerPosition(152.0f, 72.0f);
         world.Step({});
         if (world.SpikePhaseAt(9, 4) == game::SpikePhase::Active) {
             return true;
@@ -1145,7 +1145,7 @@ bool RunGameDamageEventsAndRelicsTest(std::string& reason) {
     world.SetGodMode(true);
     const int hpGod = world.PlayerState().hp;
     for (int i = 0; i < 60; ++i) {
-        world.SetPlayerPosition(12.5f, 6.5f);
+        world.SetPlayerPosition(200.0f, 104.0f);
         world.Step({});
     }
     if (world.PlayerState().hp != hpGod) {
@@ -1255,10 +1255,10 @@ bool RunGameRunFlowTest(std::string& reason) {
 bool RunGameFastMoveTest(std::string& reason) {
     game::World world;
     std::string err;
-    // 한 틱에 0.8칸 움직이는 속도. 서브스텝이 없으면 벽에서 0.8칸 안쪽 어딘가에서 멈춘다
-    const float stepPerTick = 0.8f;
+    // 한 틱에 12.8 px(반 칸 넘게) 움직이는 속도. 서브스텝이 없으면 벽에서 한 틱 이동량 안쪽 어딘가에서 멈춘다
+    const float stepPerTick = 12.8f;
     const std::string combat = "{\"player\":{\"speed\":" +
-                               std::to_string(stepPerTick * static_cast<float>(game::kTickRate)) + "}}";
+                               std::to_string(stepPerTick * static_cast<float>(framework::kTickRate)) + "}}";
     std::array<game::GameDataUnit, 1> units = {{{"combat.json", combat}}};
     if (!world.LoadRoomUnits(kHazardRooms, err) || !world.LoadDataUnits(units, err) ||
         !world.LoadScripts(std::filesystem::path(LOOM_TOPVIEW_DIR) / "Scripts", err)) {
@@ -1267,15 +1267,15 @@ bool RunGameFastMoveTest(std::string& reason) {
     }
     world.NewRun(1);
     const float radius = world.PlayerState().radius;
-    // 왼쪽 벽 면은 x = 1. 서브스텝이 없으면 벽에서 (stepPerTick - 작은 여유) 떨어진 곳에서 멈추도록 출발점을 잡는다
-    const float wallFace = 1.0f;
-    const float startX = wallFace + radius + 0.75f + stepPerTick * 5.0f;
-    world.SetPlayerPosition(startX, 7.5f);
+    // 왼쪽 벽 면은 1번 칸의 왼쪽 모서리다. 서브스텝이 없으면 벽에서 (stepPerTick - 작은 여유) 떨어진 곳에서 멈추도록 출발점을 잡는다
+    const float wallFace = game::TileOrigin(1);
+    const float startX = wallFace + radius + 12.0f + stepPerTick * 5.0f;
+    world.SetPlayerPosition(startX, 120.0f);
     for (int i = 0; i < 20; ++i) {
         world.Step({-1.0f, 0.0f});
     }
     const float gap = world.PlayerState().x - radius - wallFace;
-    if (gap < -0.001f || gap > radius * 0.5f + 0.001f) {
+    if (gap < -0.016f || gap > radius * 0.5f + 0.016f) {
         reason = "고속 이동이 벽 앞에서 멈췄다(남은 틈 " + std::to_string(gap) + ")";
         return false;
     }
