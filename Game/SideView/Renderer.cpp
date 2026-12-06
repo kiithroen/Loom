@@ -7,6 +7,7 @@
 #include <cstdio>
 #include <string_view>
 
+#include "Framework/App.h"
 #include "Framework/ErrorStrip.h"
 #include "Framework/Profiler.h"
 #include "Tuning.h"
@@ -201,18 +202,18 @@ void DrawPlayer(const SpriteSheet& sheet, const Player& player, int camX, int64_
     const Body& b = player.body;
     const bool flip = b.facing < 0;
     const atlas::Sprite& pose = PlayerPose(player, tick);
+    // 무적인 동안은 깜박이고, 맞은 직후 몇 틱은 흰 실루엣이다
+    const bool flash = player.invulnTicks > kTuning.invulnTicks - 4;
+    if (!flash && player.invulnTicks > 0 && tick % 4 >= 2) {
+        return;
+    }
     // 대시·대시 점프·슬라이드 중에는 지나온 쪽(6틱·3틱 전 자리)에 옅어지는 잔상 둘을 남긴다
-    if (player.dashTicks > 0 || player.dashJump || player.sliding) {
+    if (b.vx != 0.0f && (player.dashTicks > 0 || player.dashJump || player.sliding)) {
         const Color ghost = ToColor(pal::kTealLight);
         const float step = framework::PerTick(b.vx);
         DrawOnFeet(sheet, pose, b, camX, flip, true, Fade(ghost, 0.2f), -step * 6.0f);
         DrawOnFeet(sheet, pose, b, camX, flip, true, Fade(ghost, 0.45f), -step * 3.0f);
     }
-    // 무적인 동안은 깜박이고, 맞은 직후 몇 틱은 흰 실루엣이다
-    if (player.invulnTicks > 0 && tick % 4 >= 2) {
-        return;
-    }
-    const bool flash = player.invulnTicks > kTuning.invulnTicks - 4;
     DrawOnFeet(sheet, pose, b, camX, flip, flash);
 
     // 충전 중이면 불꽃 셋이 몸 둘레를 돈다. 다 모으면 색이 바뀌고 더 빨리 돈다
@@ -362,7 +363,7 @@ void DrawHpBar(int x, int y, const char* label, int hp, int maxHp, Color full) {
 // 어빌리티를 쓰는 조작
 const char* AbilityHint(Ability ability) {
     switch (ability) {
-        case Ability::Slide: return "DOWN + DASH";
+        case Ability::Slide: return framework::IsTouchOverlayActive() ? "DOWN + C" : "DOWN + DASH";
     }
     return "";
 }

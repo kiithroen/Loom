@@ -682,7 +682,7 @@ void World::SpawnMob(size_t spawnIndex) {
 
 int World::SpawnStressMobs(int count) {
     loom::Scheduler* sched = runtime_.Scheduler();
-    if (!sched || count <= 0) {
+    if (!sched || count <= 0 || transition_.phase != TransitionPhase::None) {
         return 0;
     }
     // 화면 안에 몸통 전체가 드는 칸 중에서, 몸통 높이만큼 비어 있고 바로 아래가 고체·원웨이인 칸을 모은다. 양 끝 열(벽·문)은 뺀다
