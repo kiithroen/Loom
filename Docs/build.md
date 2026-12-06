@@ -18,7 +18,7 @@
 | `build.bat --update` | 골든 기대 파일을 지금 출력으로 다시 쓴다(기대 파일은 공통 테스트에만 있다). 대상과 함께 줄 수 있다. 쓴 뒤 `git diff` 로 바뀐 줄을 눈으로 확인한다 |
 | `bench.bat [적 수...]` | 서바이버 적 층 비교 벤치(`loom_survivor_bench`)를 Release 로 빌드해 돌리고 층·적 수마다 마크다운 표 한 줄을 찍는다(기본 적 수 100·300·1000, [`sample_survivor.md`](sample_survivor.md) "층 비교 벤치") |
 | `build-web.bat` | 처음이면 `build-web/` 에 Emscripten/Ninja 로 구성하고 웹 대상(탑다운·횡스크롤·서바이버와 서바이버 웹어셈블리 벤치)을 Release 로 빌드한다 |
-| `package-web.bat [topview\|sideview\|survivor]` | `build-web.bat` 을 돌린 뒤 한 게임의 올릴 파일(`index.html`·`loom_<게임>.js`·`.wasm`·`.data`)을 모아 zip 으로 묶는다. 탑다운(기본)은 `dist\web\`·`dist\loom-web.zip`, 나머지는 `dist\web-<게임>\`·`dist\loom-<게임>-web.zip` 이다. zip 은 `index.html` 이 맨 위에 있어 HTML5 게임 호스팅에 그대로 올린다 |
+| `package-web.bat [topview\|sideview\|survivor]` | `build-web.bat` 을 돌린 뒤 한 게임의 올릴 파일(`index.html`·`loom_<게임>.js`·`.wasm`·`.data`)과 서드파티 고지(`THIRD_PARTY_LICENSES.txt`)를 모아 zip 으로 묶는다. 탑다운(기본)은 `dist\web\`·`dist\loom-web.zip`, 나머지는 `dist\web-<게임>\`·`dist\loom-<게임>-web.zip` 이다. zip 은 `index.html` 이 맨 위에 있어 HTML5 게임 호스팅에 그대로 올린다 |
 | `build-android.bat [topview\|sideview\|survivor]` | `Android/` Gradle 래퍼로 디버그 APK 를 만든다. 게임마다 제품 플레이버 하나이고, 게임을 주지 않으면 모든 플레이버를 빌드한다(`assembleDebug`, 주면 `assemble<게임>Debug`) |
 | `build-android.bat [topview\|sideview\|survivor] --release` | 서명한 릴리스 AAB(스토어 업로드용, `bundle…Release`)와 APK(기기 설치 확인용, `assemble…Release`)를 만든다. 서명 정보가 없으면 네이티브 빌드 전에 멈춘다(아래 "안드로이드 릴리스 서명") |
 | `run.bat` | PC 탑다운 샘플을 실행한다(없으면 먼저 `build.bat`) |
@@ -62,11 +62,13 @@
 ## PC 게임 에셋 경로
 
 `loom_topview.exe` 는 실행 파일 옆에 `Scripts/` 폴더가 있으면 그 폴더를 에셋 루트로 쓰고(배포 묶음), 없으면 빌드 때 박은 소스 트리의 `Game/TopView/` 를 쓴다(`framework::DesktopAssetDir`, `Framework/AssetDir.h`).
-배포할 때는 `Scripts/`·`Rooms/`·`Data/`·`Assets/` 를 실행 파일 옆에 함께 둔다. `loom_sideview.exe`·`loom_survivor.exe` 도 같은 규칙으로 각각 `Game/SideView/`·`Game/Survivor/` 를 쓴다.
+배포할 때는 `Release` 구성으로 빌드한 실행 파일(디버그 패널이 빠진다, [`debug_ui.md`](debug_ui.md)) 옆에 `Scripts/`·`Rooms/`·`Data/`·`Assets/` 와 `Licenses/THIRD_PARTY_LICENSES.txt` 를 함께 둔다. `loom_sideview.exe`·`loom_survivor.exe` 도 같은 규칙으로 각각 `Game/SideView/`·`Game/Survivor/` 를 쓴다.
 
 ## 외부 의존성
 
 CMake `FetchContent` 로 받는다. raylib 는 릴리스 태그로, 디버그 UI 용 imgui·rlImGui 는 커밋 SHA 로 고정한다. 올릴 때는 `CMakeLists.txt` 의 `GIT_TAG` 를 바꾸고 디버그 UI 를 켠 빌드로 확인한다.
+
+출시 묶음에 넣는 서드파티 라이선스 고지는 `Licenses/THIRD_PARTY_LICENSES.txt` 다. 출시 빌드에 들어가는 외부 코드(raylib 과 raylib 에 든 라이브러리, 웹은 Emscripten 런타임, 안드로이드는 NDK 의 native app glue) 중 고지가 필요한 것은 원문을 싣고, 필요 없는 것은 이름만 적는다. 디버그 UI(imgui·rlImGui)는 출시 구성에 들어가지 않으므로 싣지 않는다. 웹 묶음(`package-web.bat`)과 안드로이드 APK·AAB(`assets/`, `build.gradle.kts` 가 `Licenses/` 를 에셋 폴더로 더한다)에는 저절로 들어가고, PC 는 실행 파일 옆에 둔다. raylib·Emscripten·NDK 를 올리거나 외부 코드를 더하면 이 파일의 목록과 원문을 새 버전 기준으로 다시 맞춘다.
 
 ## 골든 테스트
 
@@ -119,4 +121,5 @@ CMake `FetchContent` 로 받는다. raylib 는 릴리스 태그로, 디버그 UI
 | `Tests/` | 계층·게임별 테스트 실행 파일과 골든 묶음별 입력·기대 파일(`LOOM_BUILD_TESTS`) |
 | `Web/` | Emscripten HTML 셸(`shell.html`) |
 | `Android/` | Android NDK/Gradle 프로젝트(`app/build.gradle.kts`, `AndroidManifest.xml`) |
+| `Licenses/` | 출시 묶음에 넣는 서드파티 라이선스 고지(`THIRD_PARTY_LICENSES.txt`) |
 | `Docs/` | 언어 명세, 부분별 구현 설명, 로드맵 |

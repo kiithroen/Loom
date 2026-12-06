@@ -30,6 +30,7 @@ copy /y "build-web\%TARGET%.html" "%OUT%\index.html" >nul || exit /b 1
 for %%F in (%TARGET%.js %TARGET%.wasm %TARGET%.data) do (
     copy /y "build-web\%%F" "%OUT%\%%F" >nul || exit /b 1
 )
+copy /y "Licenses\THIRD_PARTY_LICENSES.txt" "%OUT%\THIRD_PARTY_LICENSES.txt" >nul || exit /b 1
 
 if exist "%ZIP%" del /q "%ZIP%"
 powershell -NoProfile -Command "Compress-Archive -Path '%OUT%\*' -DestinationPath '%ZIP%'" || exit /b 1

@@ -140,6 +140,8 @@ android {
     loomGames.forEach { game ->
         sourceSets[game.flavor].assets.srcDir(generatedAssetsDir(game))
     }
+    // 서드파티 라이선스 고지(THIRD_PARTY_LICENSES.txt)를 모든 플레이버 APK 의 assets/ 맨 위에 넣는다
+    sourceSets["main"].assets.srcDir("../../Licenses")
 }
 
 tasks.named("preBuild") {
