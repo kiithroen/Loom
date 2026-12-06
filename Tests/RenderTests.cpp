@@ -372,7 +372,7 @@ bool TestToneMap(std::string& error) {
     // 기준 구현의 입력은 버퍼에 실제로 들어간 반정밀도 값이다
     const std::vector<Half4> hdr = ReadTexture<Half4>(canvas.ColorTexture());
 
-    const ToneMap toneMaps[] = {ToneMap::NeutralHighlights, ToneMap::Neutral, ToneMap::None};
+    const ToneMap toneMaps[] = {ToneMap::NeutralHighlights, ToneMap::PbrNeutral, ToneMap::None};
     for (const ToneMap toneMap : toneMaps) {
         PostFxSettings settings;
         settings.bloom = false;
@@ -383,11 +383,11 @@ bool TestToneMap(std::string& error) {
             float c[3] = {HalfToFloat(hdr[i].r), HalfToFloat(hdr[i].g), HalfToFloat(hdr[i].b)};
             if (toneMap == ToneMap::NeutralHighlights) {
                 NeutralHighlightsRef(c);
-            } else if (toneMap == ToneMap::Neutral) {
+            } else if (toneMap == ToneMap::PbrNeutral) {
                 PbrNeutralRef(c);
             }
             const int actual[3] = {pixels[i].r, pixels[i].g, pixels[i].b};
-            const bool paletteExact = i >= kHdrCount && toneMap != ToneMap::Neutral;
+            const bool paletteExact = i >= kHdrCount && toneMap != ToneMap::PbrNeutral;
             for (int ch = 0; ch < 3; ++ch) {
                 const unsigned char original = ch == 0 ? palette[std::max(0, i - kHdrCount)].r
                                                : ch == 1 ? palette[std::max(0, i - kHdrCount)].g

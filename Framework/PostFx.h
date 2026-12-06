@@ -12,7 +12,7 @@ enum class ToneMap {
     // 맞추고, 넘친 양만큼 Khronos PBR Neutral 의 채도 감소 식으로 흰색 쪽으로 민다
     NeutralHighlights,
     // Khronos PBR Neutral 원래 식. 1.0 이하 색도 조금 바뀐다
-    Neutral,
+    PbrNeutral,
     // 채널마다 [0, 1] 로 자른다(기본값). 1.0 을 넘는 색은 채널이 하나씩 차올라 흰색 쪽으로 간다
     None,
 };
