@@ -6,6 +6,8 @@
 
 namespace survivor {
 
+class World;
+
 // 적 층 비교 벤치. 같은 "플레이어 쫓기" 행동을 군체·무리·개체 층으로 같은 자리에 띄우고, 원을 그리며 걷는 플레이어를
 // 정해진 틱 동안 쫓게 해 틱 비용을 잰다. 테스트도 이 시나리오를 돌려 세 층이 비슷하게 쫓는지와 명령 수가 결정적인지 본다
 // (테스트는 시간 값을 보지 않는다)
@@ -33,5 +35,9 @@ const char* BenchTierName(BenchTier tier);
 
 // benchScripts 폴더(Game/Survivor/Bench)의 스크립트로 시나리오 하나를 돈다. 컴파일·스폰·런타임 오류면 false 와 error
 bool RunBench(const std::filesystem::path& benchScripts, const BenchConfig& config, BenchResult& result, std::string& error);
+
+// 부하 시험: 플레이어 둘레 고리에 좀비 count 마리를 황금각 나선으로 고르게 깐다. 적 상한을 보지 않으므로
+// 부하를 재는 곳(프로파일러를 켠 게임, 캡처 도구의 stress 장면)에만 쓴다. 띄운 수를 돌려준다
+int SpawnStressRing(World& world, int count);
 
 }  // namespace survivor

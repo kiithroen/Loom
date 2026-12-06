@@ -22,8 +22,8 @@
 | `Art.h`·`Art.cpp` | 아틀라스 텍스처(`SpriteSheet`). 플랫폼마다 `Assets/atlas.png` 를 읽어 크기를 `AtlasLayout.h` 와 맞춰 보고, 가운데 기준 정수 픽셀에 좌우·상하 반전과 흰 실루엣(맞은 적)으로 그린다 |
 | `AtlasLayout.h`·`Assets/atlas.png` | 생성 파일(`Tools/generate_survivor_atlas.py`). 스프라이트 사각형(`atlas::k*`, 프레임은 배열)과 팔레트(`atlas::palette::k*`). 손으로 고치지 않는다 |
 | `Main.cpp` | 실행 파일(`loom_survivor`, 데스크톱·웹·안드로이드). 실행과 R 마다 새 시드. 데스크톱은 스크립트·에셋 폴더가 바뀌거나 F5 면 핫 리로드, 웹은 미리 실은 `/Scripts`·`/Assets`, 안드로이드는 APK 에셋(`LoadManifestAssets` → `World::LoadUnits`, 아틀라스는 `LoadAssetBytes`)을 읽는다. 웹·안드로이드는 프레임워크 터치 오버레이(이동 스틱, 확정은 `Action` 버튼)를 켠다 |
-| `Capture.cpp` | 캡처 도구(`loom_survivor_capture [skills\|boss]`). 시드를 고정하고 원을 그리며 걷고, 레벨업은 저절로 골라 정해진 틱의 화면을 PNG 시트로 남긴다. `skills` 장면은 공격 스킬 넷을 최대 레벨로 올리고 진화시킨 채 걷는다. `boss` 장면은 같은 스킬로 기사와 리치를 바로 띄우고, 종류마다 첫 예고·상자 알림을 따라 찍고, 끝에 클리어시켜 결과 화면을 찍는다 |
-| `Bench.h`·`Bench.cpp`·`BenchMain.cpp` | 층 비교 벤치 시나리오(`survivor_sim` 에 들어 있어 테스트도 돌린다)와 벤치 실행 파일(`loom_survivor_bench`, 데스크톱과 node 로 도는 웹어셈블리 판) |
+| `Capture.cpp` | 캡처 도구(`loom_survivor_capture [skills\|boss\|stress]`). 시드를 고정하고 원을 그리며 걷고, 레벨업은 저절로 골라 정해진 틱의 화면을 PNG 시트로 남긴다. `skills` 장면은 공격 스킬 넷을 최대 레벨로 올리고 진화시킨 채 걷는다. `boss` 장면은 같은 스킬로 기사와 리치를 바로 띄우고, 종류마다 첫 예고·상자 알림을 따라 찍고, 끝에 클리어시켜 결과 화면을 찍는다. `stress` 장면은 무적으로 좀비 `kStressCount` 마리를 깔아 몰려들게 둔 뒤, 프로파일러 기록 창만큼 틱과 그리기를 재 보고서를 찍는다(Release 로 잰다) |
+| `Bench.h`·`Bench.cpp`·`BenchMain.cpp` | 층 비교 벤치 시나리오(`survivor_sim` 에 들어 있어 테스트도 돌린다), 부하 시험 스폰(`SpawnStressRing`: 플레이어 둘레 고리에 상한 없이 좀비를 깐다)과 벤치 실행 파일(`loom_survivor_bench`, 데스크톱과 node 로 도는 웹어셈블리 판) |
 
 | 스크립트 (`Scripts/`) | 내용 |
 |---|---|
@@ -85,7 +85,7 @@ enum 은 `EnemyKind`(종류 표 순서), `HitboxLook`, `Stat` 이다.
 - 레벨업하면 월드가 멈추고 선택지 3개 중 하나를 위아래로 골라 A(`Action`)로 정한다
 - 쓰러지거나 클리어하면 결과 화면(제목, 시간·처치 수·레벨, 가진 스킬)이 뜨고 A 나 R 로 처음부터 다시 한다. P·Esc 는 일시정지, F5 는 핫 리로드다
 - 보스가 살아 있으면 HUD 아래 오른쪽에 보스 체력 막대가 나온다. 개체 적의 예고는 예고 그림(기사의 칼 든 자세, 리치의 시전 자세)과 몸 둘레를 도는 경고 불똥이다
-- 프로파일러([`profiler.md`](profiler.md))를 켜 두면 스킬 버튼(`Skill`: E·V, 터치 S)이 플레이어 둘레 고리에 좀비 200 마리(`kStressSpawn`)를 상한 없이 깐다(부하 시험)
+- 프로파일러([`profiler.md`](profiler.md))를 켜 두면 스킬 버튼(`Skill`: E·V, 터치 S)이 플레이어 둘레 고리에 좀비 `kStressSpawn` 마리를 상한 없이 깐다(부하 시험)
 
 ### 픽셀아트
 
@@ -106,7 +106,7 @@ enum 은 `EnemyKind`(종류 표 순서), `HitboxLook`, `Stat` 이다.
 |---|---|
 | `Tick` 아래 (`World::Step`) | `Script`, `MoveEnemies`(그 아래 `Grid`·`Separation`), `Hitboxes`, `Contact`, `Pickups`, `Cleanup` |
 | `Render` 아래 (`RenderWorld`) | `Ground`, `Pickups`, `Enemies`, `Hitboxes`, `Hud`(플레이어·HUD·알림과 그 뒤 화면) |
-| 카운터 (`Main.cpp`) | `enemies`, `hitboxes`, `gems`, `script instances`, `script instructions`(틱당 VM 명령) |
+| 카운터 | `Main.cpp`: `enemies`, `hitboxes`, `gems`, `script instances`, `script instructions`(틱당 VM 명령). `Renderer.cpp`: `enemies drawn`(화면 안이라 그린 적) |
 
 ## 나눠 맡는 것
 

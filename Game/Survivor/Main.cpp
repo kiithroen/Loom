@@ -16,6 +16,7 @@
 #endif
 #include "Loom/RuntimeTools.h"
 #include "Art.h"
+#include "Bench.h"
 #include "Renderer.h"
 #include "Tuning.h"
 #include "World.h"
@@ -31,26 +32,6 @@ constexpr float kStickThreshold = 0.5f;
 
 // 프로파일러가 켜져 있을 때 스킬 버튼 한 번에 띄우는 부하 시험용 좀비 수
 constexpr int kStressSpawn = 200;
-// 부하 시험 좀비를 까는 고리의 안쪽·바깥 반지름(플레이어에서)
-constexpr float kStressInner = 60.0f;
-constexpr float kStressOuter = 160.0f;
-constexpr float kGoldenAngle = 2.39996323f;
-
-// 플레이어 둘레 고리에 좀비를 황금각 나선으로 깐다. 상한을 보지 않으므로 부하 시험에만 쓴다
-void SpawnStressWave(survivor::World& world) {
-    int zombie = 0;
-    for (size_t i = 0; i < survivor::kEnemyKinds.size(); ++i) {
-        zombie = std::string_view(survivor::kEnemyKinds[i].name) == "Zombie" ? static_cast<int>(i) : zombie;
-    }
-    const survivor::Player& p = world.PlayerState();
-    for (int i = 0; i < kStressSpawn; ++i) {
-        const float t = (static_cast<float>(i) + 0.5f) / static_cast<float>(kStressSpawn);
-        const float r = kStressInner + (kStressOuter - kStressInner) * t;
-        const float a = kGoldenAngle * static_cast<float>(i);
-        world.SpawnEnemy(zombie, p.x + std::cos(a) * r, p.y + std::sin(a) * r);
-    }
-}
-
 // 프로파일러 카운터. 틱마다 마지막 값이 남는다
 void SetProfilerCounters(survivor::World& world) {
     framework::Profiler& prof = framework::Profiler::Instance();
@@ -185,7 +166,7 @@ int main(int argc, char** argv) {
         in.confirmPressed = input.IsPressed(framework::Button::Action);
         prevMoveY = input.moveY;
         if (framework::Profiler::Instance().Enabled() && input.IsPressed(framework::Button::Skill)) {
-            SpawnStressWave(world);
+            survivor::SpawnStressRing(world, kStressSpawn);
         }
         world.Step(in);
         SetProfilerCounters(world);

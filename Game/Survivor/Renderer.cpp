@@ -212,6 +212,7 @@ void DrawEnemies(const World& world, const SpriteSheet& art, const FieldView& ca
         }
     }
     std::stable_sort(order.begin(), order.end(), [](const Enemy* a, const Enemy* b) { return a->y < b->y; });
+    framework::Profiler::Instance().SetCounter("enemies drawn", static_cast<int64_t>(order.size()));
     const Player& p = world.PlayerState();
     const int64_t tick = world.TickCount();
     for (const Enemy* ep : order) {
