@@ -402,14 +402,16 @@ AppConfig ResolvePlatformDefaults(AppConfig cfg) {
 
 // 웹(Emscripten)과 데스크톱 모두에서 동일한 프레임/틱 루프를 공유하기 위한 런타임 상태
 // 프로파일러에서 바꾸는 렌더 모드. HDR 게임은 HDR+블룸 → HDR(블룸 끔) → LDR(RGBA8 캔버스, 표준 셰이더·후처리 없음)을
-// 돌며 비용을 견준다. LDR 은 성능 비교용이라 화면이 HDR 과 다를 수 있다(발광 텍셀이 조금 비치고 반투명 덮개가 짙다)
-enum class RenderMode { Bloom, NoBloom, Ldr };
+// 돌며 비용을 견준다. LDR 은 성능 비교용이라 화면이 HDR 과 다를 수 있다(발광 텍셀이 조금 비치고 반투명 덮개가 짙다).
+// CRT 를 켠 LDR 게임은 CRT ↔ LDR(CRT 끔)을 오간다
+enum class RenderMode { Bloom, NoBloom, Ldr, Crt };
 
 const char* RenderModeName(RenderMode mode) {
     switch (mode) {
     case RenderMode::Bloom: return "HDR+bloom";
     case RenderMode::NoBloom: return "HDR";
     case RenderMode::Ldr: return "LDR";
+    case RenderMode::Crt: return "CRT";
     }
     return "";
 }
@@ -435,9 +437,12 @@ struct AppState {
         : config(ResolvePlatformDefaults(cfg)),
           hooks(std::move(h)),
           canvas(std::make_unique<Canvas>(cfg.virtualWidth, cfg.virtualHeight, cfg.hdr, cfg.postFx)),
-          renderMode(cfg.hdr ? (cfg.postFx.bloom ? RenderMode::Bloom : RenderMode::NoBloom) : RenderMode::Ldr),
+          renderMode(cfg.hdr ? (cfg.postFx.bloom ? RenderMode::Bloom : RenderMode::NoBloom)
+                             : (cfg.crt.enabled ? RenderMode::Crt : RenderMode::Ldr)),
           loop(cfg.tickRate),
-          touchOverlayActive(config.touchOverlay == TouchOverlay::On) {}
+          touchOverlayActive(config.touchOverlay == TouchOverlay::On) {
+        canvas->SetCrt(cfg.crt);
+    }
 
     // 저장 파일을 불러오는 동안(웹 IndexedDB)은 레터박스 색만 칠하고, 끝난 첫 프레임에 onInit 을 부른다
     bool EnsureStarted() {
@@ -500,9 +505,15 @@ struct AppState {
     }
 
     // 다음 렌더 모드로 바꾼다. HDR 과 LDR 사이는 캔버스를 새로 만들고, 블룸만 바꿀 때는 후처리 설정만 바꾼다.
-    // HDR 이 아닌 게임은 LDR 만 있다. 새 캔버스는 다음 프레임에 다시 그린다
+    // HDR 이 아닌 게임은 CRT 를 켰으면 CRT 만 켜고 끄며, 아니면 LDR 만 있다. 새 캔버스는 다음 프레임에 다시 그린다
     void CycleRenderMode() {
         if (!config.hdr) {
+            if (config.crt.enabled) {
+                CrtSettings crt = canvas->CurrentCrt();
+                crt.enabled = renderMode != RenderMode::Crt;
+                canvas->SetCrt(crt);
+                renderMode = crt.enabled ? RenderMode::Crt : RenderMode::Ldr;
+            }
             return;
         }
         const int reserved = canvas->RightReserved();
@@ -518,6 +529,7 @@ struct AppState {
             canvas = std::make_unique<Canvas>(config.virtualWidth, config.virtualHeight, false);
             break;
         case RenderMode::Ldr:
+        case RenderMode::Crt:
             renderMode = RenderMode::Bloom;
             settings.bloom = true;
             canvas = std::make_unique<Canvas>(config.virtualWidth, config.virtualHeight, true, settings);
@@ -739,6 +751,13 @@ void Canvas::SetPostFx(const PostFxSettings& settings) {
     }
 }
 
+void Canvas::SetCrt(const CrtSettings& settings) {
+    crtSettings_ = settings;
+    if (settings.enabled && !shaders_ && !crt_) {
+        crt_ = std::make_unique<CrtFilter>();
+    }
+}
+
 Rectangle Canvas::ComputeDestRect(int screenW, int screenH, bool integerScaling) const {
     float sw = static_cast<float>(screenW);
     float sh = static_cast<float>(screenH);
@@ -766,6 +785,10 @@ void Canvas::PresentTo(int targetWidth, int targetHeight, Color letterboxColor, 
         postFx_->Composite(target_.texture, dst);
         return;
     }
+    if (CrtActive()) {
+        crt_->Draw(target_.texture, dst, crtSettings_);
+        return;
+    }
     DrawTexturePro(target_.texture, src, dst, {0.0f, 0.0f}, 0.0f, WHITE);
 }
 
@@ -775,10 +798,11 @@ Vector2 Canvas::ScreenToCanvas(Vector2 screenPos, bool integerScaling) const {
     if (dst.width <= 0.0f || dst.height <= 0.0f) {
         return {0.0f, 0.0f};
     }
-    return {
-        (screenPos.x - dst.x) * static_cast<float>(width_) / dst.width,
-        (screenPos.y - dst.y) * static_cast<float>(height_) / dst.height,
-    };
+    Vector2 uv = {(screenPos.x - dst.x) / dst.width, (screenPos.y - dst.y) / dst.height};
+    if (CrtActive()) {
+        uv = CrtWarp(uv, crtSettings_.curvature);
+    }
+    return {uv.x * static_cast<float>(width_), uv.y * static_cast<float>(height_)};
 }
 
 InputState PollInput(bool touchOverlay, bool readKeyboard, bool readMouse) {

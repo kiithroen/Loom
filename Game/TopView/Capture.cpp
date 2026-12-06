@@ -1,5 +1,5 @@
-// 화면 확인용 캡처 도구(데스크톱 전용). 숨긴 창에서 게임 월드를 정해진 입력으로 돌리며 고른 틱의 가상 해상도 화면을
-// 한 장의 PNG 시트로 모은다. 사용: loom_topview_capture <장면> <출력.png>. 장면 목록은 인자 없이 실행하면 나온다
+// 화면 확인용 캡처 도구(데스크톱 전용). 숨긴 창에서 게임 월드를 정해진 입력으로 돌리며 고른 틱의 화면을 한 장의 PNG
+// 시트로 모은다. 게임과 같은 CRT 설정(CrtLook)으로 화면 배율 kFrameScale 에서 출력한 것을 찍는다. 사용: loom_topview_capture <장면> <출력.png>. 장면 목록은 인자 없이 실행하면 나온다
 #include <cmath>
 #include <cstdint>
 #include <cstdio>
@@ -9,6 +9,7 @@
 #include <vector>
 
 #include "Art.h"
+#include "Framework/App.h"
 #include "Framework/AssetDir.h"
 #include "Framework/FrameSheet.h"
 #include "Framework/Profiler.h"
@@ -20,7 +21,7 @@
 namespace {
 
 constexpr int kSheetColumns = 3;
-constexpr int kFrameScale = 2;
+constexpr int kFrameScale = 3;
 // stress 장면: 띄우는 부하 시험 적 수(게임 안 스킬 버튼 한 번과 같게), 재기 전에 몰려드는 틱, 재는 동안 몇 틱마다 한 장 찍는지.
 // 재는 틱 수는 프로파일러 기록 창이다
 constexpr int kStressCount = 200;
@@ -30,8 +31,15 @@ constexpr int kStressCaptureEvery = 40;
 // 장면이 쓰는 도우미. Step 은 틱을 돌리고, Capture 는 지금 화면을 시트에 한 칸 더한다
 class Recorder {
 public:
-    Recorder(game::World& world, const game::SpriteAtlas& atlas, RenderTexture2D target)
-        : world_(world), atlas_(atlas), target_(target) {}
+    Recorder(game::World& world, const game::SpriteAtlas& atlas)
+        : world_(world),
+          atlas_(atlas),
+          screen_(LoadRenderTexture(game::kVirtualWidth * kFrameScale, game::kVirtualHeight * kFrameScale)) {
+        canvas_.SetCrt(game::CrtLook());
+    }
+    ~Recorder() { UnloadRenderTexture(screen_); }
+    Recorder(const Recorder&) = delete;
+    Recorder& operator=(const Recorder&) = delete;
 
     void Step(const game::Input& input, int ticks = 1) {
         for (int i = 0; i < ticks; ++i) {
@@ -40,18 +48,23 @@ public:
         }
     }
 
-    // 지금 화면을 렌더 텍스처에 그리기만 한다
+    // 지금 화면을 가상 해상도 캔버스에 그리기만 한다
     void Render() {
         static const std::string kNoError;
         static const std::vector<std::string> kNoLogs;
-        BeginTextureMode(target_);
+        canvas_.Begin();
         game::RenderWorld(atlas_, world_, game::kVirtualWidth, game::kVirtualHeight,
                           {0, false, false, false, kNoError, kNoLogs});
-        EndTextureMode();
+        canvas_.End();
     }
 
-    // 마지막으로 그린 화면을 시트에 한 칸 더한다
-    void AddFrame(std::string label) { sheet_.Add(target_, std::move(label)); }
+    // 마지막으로 그린 캔버스를 화면 배율로 출력해 시트에 한 칸 더한다
+    void AddFrame(std::string label) {
+        BeginTextureMode(screen_);
+        canvas_.PresentTo(screen_.texture.width, screen_.texture.height, BLACK, true);
+        EndTextureMode();
+        sheet_.Add(screen_, std::move(label));
+    }
 
     void Capture(std::string label) {
         Render();
@@ -65,8 +78,9 @@ public:
 private:
     game::World& world_;
     const game::SpriteAtlas& atlas_;
-    RenderTexture2D target_;
-    framework::FrameSheet sheet_{kSheetColumns, kFrameScale};
+    framework::Canvas canvas_{game::kVirtualWidth, game::kVirtualHeight};
+    RenderTexture2D screen_;
+    framework::FrameSheet sheet_{kSheetColumns, 1};
 };
 
 game::Input Move(float x, float y) {
@@ -745,8 +759,7 @@ int main(int argc, char** argv) {
             CloseWindow();
             return 1;
         }
-        RenderTexture2D target = LoadRenderTexture(game::kVirtualWidth, game::kVirtualHeight);
-        Recorder recorder(world, atlas, target);
+        Recorder recorder(world, atlas);
         scene->run(recorder);
         if (!recorder.Export(argv[2])) {
             std::fprintf(stderr, "PNG 저장 실패: %s\n", argv[2]);
@@ -754,7 +767,6 @@ int main(int argc, char** argv) {
         } else {
             std::printf("저장: %s\n", argv[2]);
         }
-        UnloadRenderTexture(target);
     }
     CloseWindow();
     return code;

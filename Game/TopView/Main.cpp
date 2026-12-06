@@ -127,6 +127,7 @@ int main(int argc, char** argv) {
     config.virtualHeight = game::kVirtualHeight;
     config.tickRate = framework::kTickRate;
     config.letterboxColor = game::palette::kVoid;
+    config.crt = game::CrtLook();
 
     // initial 이 거짓인 다시 읽기는 데스크톱 핫 리로드만 부른다. 웹·안드로이드는 에셋이 묶여 있어 처음 한 번만 읽는다
     auto loadGameAssets = [&](bool initial) {

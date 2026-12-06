@@ -178,6 +178,7 @@ if(LOOM_BUILD_GAME)
         Framework/SceneShader.cpp
         Framework/PostFx.cpp
         Framework/GpuSync.cpp
+        Framework/Crt.cpp
     )
     target_link_libraries(game_framework PUBLIC game_framework_headers raylib PRIVATE loom_project_options)
     if(ANDROID)

@@ -1194,6 +1194,12 @@ void DrawHud(const game::SpriteAtlas& atlas, const game::World& world, int width
 
 }  // namespace
 
+framework::CrtSettings CrtLook() {
+    framework::CrtSettings settings;
+    settings.enabled = true;
+    return settings;
+}
+
 void RenderWorld(const SpriteAtlas& atlas, const World& world, int width, int height, const RenderState& state) {
         ClearBackground(game::palette::kVoid);
 

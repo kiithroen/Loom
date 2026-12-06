@@ -9,6 +9,7 @@
 #include <string_view>
 #include <vector>
 
+#include "Framework/Crt.h"
 #include "Framework/Input.h"
 #include "Framework/PostFx.h"
 #include "Loom/RuntimeTools.h"
@@ -33,8 +34,10 @@ struct AppConfig {
     Color letterboxColor = {12, 12, 16, 255};
     // 캔버스를 HDR 선형 버퍼(RGBA16F)로 그린다(Framework/SceneShader.h). 게임은 ClearBackground 대신 ClearCanvas 로 지운다
     bool hdr = false;
-    // HDR 캔버스의 블룸·톤매핑(Framework/PostFx.h). 실행 중에는 Canvas::SetPostFx 로 바꾼다
+    // HDR 캔버스의 블룸(Framework/PostFx.h). 실행 중에는 Canvas::SetPostFx 로 바꾼다
     PostFxSettings postFx;
+    // LDR 캔버스의 CRT 출력(Framework/Crt.h). HDR 캔버스에서는 쓰지 않는다. 실행 중에는 Canvas::SetCrt 로 바꾼다
+    CrtSettings crt;
 };
 
 class Canvas;
@@ -57,7 +60,7 @@ struct AppHooks {
 
 // 고정 저해상도 RenderTexture2D 에 그리고 정수 스케일링/레터박스로 창에 출력한다.
 // hdr 이면 색 버퍼가 RGBA16F 선형 값이고, Begin ~ End 동안 표준 스프라이트 셰이더로 그린다. End 뒤 ApplyPostFx 로 블룸을
-// 만들고, 출력할 때 최종 패스가 블룸을 더해 채널별 클램프와 sRGB 변환을 한다
+// 만들고, 출력할 때 최종 패스가 블룸을 더해 채널별 클램프와 sRGB 변환을 한다. LDR 캔버스는 CRT 를 켜면 CRT 패스로 출력한다
 class Canvas {
 public:
     Canvas(int width, int height, bool hdr = false, const PostFxSettings& postFx = {});
@@ -73,10 +76,14 @@ public:
     bool PostFxPending() const { return postFx_ != nullptr && bloomDirty_; }
     void SetPostFx(const PostFxSettings& settings);
     const PostFxSettings& CurrentPostFx() const { return postFxSettings_; }
+    // LDR 캔버스의 CRT 출력 설정. HDR 캔버스는 저장만 하고 쓰지 않는다. 다음 출력부터 적용한다
+    void SetCrt(const CrtSettings& settings);
+    const CrtSettings& CurrentCrt() const { return crtSettings_; }
+    bool CrtActive() const { return crt_ != nullptr && crtSettings_.enabled; }
     void Present(Color letterboxColor, bool integerScaling) const;
     // 지금 그리는 대상(창이나 렌더 텍스처)의 targetWidth x targetHeight 영역에 레터박스를 칠하고 캔버스를 늘려 그린다
     void PresentTo(int targetWidth, int targetHeight, Color letterboxColor, bool integerScaling) const;
-// 가상 해상도 화면 좌표를 실제 창 좌표에서 역변환해 마우스 조준 등에 사용한다
+    // 가상 해상도 화면 좌표를 실제 창 좌표에서 역변환해 마우스 조준 등에 사용한다. CRT 가 켜져 있으면 휜 화면을 따른다
     Vector2 ScreenToCanvas(Vector2 screenPos, bool integerScaling = true) const;
 
     void SetRightReserved(int px) { rightReserved_ = px > 0 ? px : 0; }
@@ -98,6 +105,8 @@ private:
     std::unique_ptr<PostFxPipeline> postFx_;
     PostFxSettings postFxSettings_;
     bool bloomDirty_ = false;
+    std::unique_ptr<CrtFilter> crt_;
+    CrtSettings crtSettings_;
 };
 
 // 키보드·마우스(터치 오버레이 포함)는 디버그 UI 가 잡고 있을 때 따로 끌 수 있다. 게임패드는 항상 읽는다

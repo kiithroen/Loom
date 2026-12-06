@@ -1,5 +1,5 @@
 // 2계층 그리기 GPU 테스트: HDR 캔버스(RGBA16F 선형), 표준 스프라이트 셰이더(sRGB 변환·이미시브·발광 텍셀·외곽선),
-// 후처리(블룸·최종 패스). 숨긴 창으로 데스크톱 GL 컨텍스트를 만들고, 그린 결과를 GPU 에서 읽어 기대값과 비교한다
+// 후처리(블룸·최종 패스), LDR 캔버스의 CRT 출력. 숨긴 창으로 데스크톱 GL 컨텍스트를 만들고, 그린 결과를 GPU 에서 읽어 기대값과 비교한다
 
 #include <algorithm>
 #include <cmath>
@@ -573,6 +573,173 @@ bool TestBloom(std::string& error) {
     return true;
 }
 
+// CRT 출력 검사용 LDR 캔버스. 칸마다 다른 색(빨강은 열, 초록은 줄, 파랑은 둘의 섞음)을 칠한다
+Color CrtCell(int x, int y) {
+    return {static_cast<unsigned char>(x * 7 % 256), static_cast<unsigned char>(y * 13 % 256),
+            static_cast<unsigned char>((x * 31 + y * 17) % 256), 255};
+}
+
+void PaintCrtCells(Canvas& canvas) {
+    canvas.Begin();
+    ClearBackground(BLACK);
+    for (int y = 0; y < canvas.Height(); ++y) {
+        for (int x = 0; x < canvas.Width(); ++x) {
+            DrawRectangle(x, y, 1, 1, CrtCell(x, y));
+        }
+    }
+    canvas.End();
+}
+
+framework::CrtSettings FlatCrt() {
+    framework::CrtSettings crt;
+    crt.enabled = true;
+    crt.scanline = 0.0f;
+    crt.scanlineGain = 1.0f;
+    crt.mask = 0.0f;
+    crt.curvature = 0.0f;
+    crt.vignette = 0.0f;
+    crt.sharpness = 1000.0f;
+    return crt;
+}
+
+// 화면 픽셀 (x, y)가 캔버스 칸 (cx, cy)의 색과 같은지 본다
+bool ExpectCell(const std::vector<Color>& pixels, int screenW, int x, int y, int cx, int cy, std::string& error,
+                const char* what) {
+    const Color expected = CrtCell(cx, cy);
+    const Color actual = pixels[static_cast<size_t>(y) * screenW + x];
+    if (!SameColor(expected, actual)) {
+        error = std::string(what) + " (" + std::to_string(x) + "," + std::to_string(y) + ") 기대 " + ColorText(expected) +
+                " 실제 " + ColorText(actual);
+        return false;
+    }
+    return true;
+}
+
+// 효과를 모두 끈 CRT 출력은 포인트 확대와 8비트 값까지 같아야 한다. 스캔라인·마스크를 켜도 화면 배율이 2 배면 꺼져야 한다
+bool TestCrtIdentity(std::string& error) {
+    constexpr int kW = 24;
+    constexpr int kH = 12;
+    Canvas canvas(kW, kH);
+    PaintCrtCells(canvas);
+    canvas.SetCrt(FlatCrt());
+    for (int scale : {4, 2}) {
+        if (scale == 2) {
+            framework::CrtSettings crt = FlatCrt();
+            crt.scanline = 1.0f;
+            crt.mask = 1.0f;
+            canvas.SetCrt(crt);
+        }
+        const std::vector<Color> pixels = PresentedPixels(canvas, scale);
+        for (int y = 0; y < kH * scale; ++y) {
+            for (int x = 0; x < kW * scale; ++x) {
+                if (!ExpectCell(pixels, kW * scale, x, y, x / scale, y / scale, error,
+                                scale == 4 ? "효과를 끈 출력" : "2배 출력")) {
+                    return false;
+                }
+            }
+        }
+    }
+    return true;
+}
+
+// 스캔라인은 캔버스 한 줄의 가운데가 줄 경계보다 밝고 위아래가 대칭이다. 마스크는 화면 픽셀 세 칸 주기로 빨강·초록·파랑
+// 칸이 차례로 가장 밝다
+bool TestCrtScanlineMask(std::string& error) {
+    constexpr int kW = 8;
+    constexpr int kH = 8;
+    constexpr int kScale = 6;
+    constexpr int kScreenW = kW * kScale;
+    const Color gray = {160, 160, 160, 255};
+    Canvas canvas(kW, kH);
+    canvas.Begin();
+    ClearBackground(gray);
+    canvas.End();
+
+    framework::CrtSettings crt = FlatCrt();
+    crt.scanline = 1.0f;
+    canvas.SetCrt(crt);
+    std::vector<Color> pixels = PresentedPixels(canvas, kScale);
+    const int row = 4 * kScale;
+    auto at = [&](int x, int y) { return pixels[static_cast<size_t>(y) * kScreenW + x]; };
+    const Color edge = at(20, row);
+    const Color center = at(20, row + kScale / 2 - 1);
+    const Color mirror = at(20, row + kScale / 2);
+    if (center.r < edge.r + 20 || std::abs(center.r - mirror.r) > 1 || std::abs(edge.r - at(20, row + kScale - 1).r) > 1) {
+        error = "스캔라인 줄 경계 " + ColorText(edge) + " 가운데 " + ColorText(center) + " 대칭 " + ColorText(mirror);
+        return false;
+    }
+
+    crt = FlatCrt();
+    crt.mask = 0.5f;
+    canvas.SetCrt(crt);
+    pixels = PresentedPixels(canvas, kScale);
+    for (int x = 12; x < 15; ++x) {
+        const Color c = at(x, row);
+        const int channel[3] = {c.r, c.g, c.b};
+        const int lit = x % 3;
+        for (int k = 0; k < 3; ++k) {
+            if (k != lit && channel[k] >= channel[lit]) {
+                error = "마스크 열 " + std::to_string(x) + " 색 " + ColorText(c);
+                return false;
+            }
+        }
+    }
+    return true;
+}
+
+// 화면 휨은 CPU 의 CrtWarp 와 같은 캔버스 위치를 보여야 한다(Canvas::ScreenToCanvas 가 이 식을 쓴다). 칸 경계에서 먼
+// 화면 픽셀만 비교하고, 휜 화면 밖인 모서리는 검정이어야 한다
+bool TestCrtCurvature(std::string& error) {
+    constexpr int kW = 32;
+    constexpr int kH = 16;
+    constexpr int kScale = 4;
+    constexpr int kScreenW = kW * kScale;
+    constexpr int kScreenH = kH * kScale;
+    constexpr float kCurvature = 0.2f;
+    Canvas canvas(kW, kH);
+    PaintCrtCells(canvas);
+    framework::CrtSettings crt = FlatCrt();
+    crt.curvature = kCurvature;
+    canvas.SetCrt(crt);
+    const std::vector<Color> pixels = PresentedPixels(canvas, kScale);
+
+    const Color corner = pixels[0];
+    if (!SameColor(corner, BLACK)) {
+        error = "휜 화면 밖 모서리 " + ColorText(corner);
+        return false;
+    }
+    int checked = 0;
+    for (int y = 0; y < kScreenH; ++y) {
+        for (int x = 0; x < kScreenW; ++x) {
+            const Vector2 uv = {(static_cast<float>(x) + 0.5f) / kScreenW, (static_cast<float>(y) + 0.5f) / kScreenH};
+            const Vector2 w = framework::CrtWarp(uv, kCurvature);
+            const float px = w.x * kW;
+            const float py = w.y * kH;
+            const float fx = px - std::floor(px);
+            const float fy = py - std::floor(py);
+            if (px < 1.0f || py < 1.0f || px > kW - 1.0f || py > kH - 1.0f || fx < 0.15f || fx > 0.85f || fy < 0.15f ||
+                fy > 0.85f) {
+                continue;
+            }
+            if (!ExpectCell(pixels, kScreenW, x, y, static_cast<int>(px), static_cast<int>(py), error, "휜 화면")) {
+                return false;
+            }
+            ++checked;
+        }
+    }
+    if (checked < kScreenW * kScreenH / 4) {
+        error = "비교한 픽셀이 너무 적다: " + std::to_string(checked);
+        return false;
+    }
+    // 가운데는 휘지 않는다
+    const Vector2 center = framework::CrtWarp({0.5f, 0.5f}, kCurvature);
+    if (std::fabs(center.x - 0.5f) > 1e-6f || std::fabs(center.y - 0.5f) > 1e-6f) {
+        error = "CrtWarp 가 가운데를 옮겼다";
+        return false;
+    }
+    return true;
+}
+
 bool NoWindow(std::string& error) {
     error = "숨긴 창의 그래픽 컨텍스트를 만들지 못했다";
     return false;
@@ -594,5 +761,8 @@ void RunRenderTests(int& passed, int& failed) {
     RunTest("Render/outline", TestOutline, passed, failed);
     RunTest("Render/clamp", TestClamp, passed, failed);
     RunTest("Render/bloom", TestBloom, passed, failed);
+    RunTest("Render/crt_identity", TestCrtIdentity, passed, failed);
+    RunTest("Render/crt_scanline_mask", TestCrtScanlineMask, passed, failed);
+    RunTest("Render/crt_curvature", TestCrtCurvature, passed, failed);
     CloseWindow();
 }

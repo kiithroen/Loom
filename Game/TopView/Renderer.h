@@ -5,6 +5,7 @@
 #include <vector>
 
 #include "Art.h"
+#include "Framework/Crt.h"
 #include "World.h"
 
 namespace game {
@@ -30,5 +31,8 @@ std::pair<int, int> ComputeCameraOffset(const DungeonRoom& room, float focusX, f
 
 // 가상 해상도 캔버스에 방·엔티티·이펙트·상단 HUD·디버그 오버레이를 순서대로 그린다
 void RenderWorld(const SpriteAtlas& atlas, const World& world, int width, int height, const RenderState& state);
+
+// 앱과 캡처 도구가 같이 쓰는 CRT 출력 설정
+framework::CrtSettings CrtLook();
 
 }  // namespace game
