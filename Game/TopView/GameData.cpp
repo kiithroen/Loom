@@ -6,9 +6,9 @@
 #include <climits>
 #include <cmath>
 #include <cstdlib>
-#include <fstream>
-#include <sstream>
 #include <unordered_set>
+
+#include "Loom/RuntimeTools.h"
 
 namespace game {
 namespace {
@@ -1269,45 +1269,16 @@ GameData GameData::BuiltinDefaults() {
     return d;
 }
 
-// 디렉터리의 *.json 을 파일명 순으로 읽어 LoadUnits 에 넘긴다. 순회 순서에 기대지 않게 정렬한다
+// 디렉터리의 *.json 을 파일 이름 순으로 읽어 LoadUnits 에 넘긴다
 bool GameData::LoadDirectory(const std::filesystem::path& dir, std::string& error) {
-    std::error_code ec;
-    if (!std::filesystem::exists(dir, ec) || !std::filesystem::is_directory(dir, ec)) {
-        error = "데이터 디렉터리를 열 수 없다: " + dir.string();
+    std::vector<loom::FolderFile> files;
+    if (!loom::ReadFolderFiles(dir, ".json", "데이터", files, error)) {
         return false;
     }
-    // 순회·파일 검사 오류를 예외 대신 error_code 로 받는다
-    std::vector<std::filesystem::path> paths;
-    std::filesystem::directory_iterator it(dir, ec);
-    for (; !ec && it != std::filesystem::directory_iterator(); it.increment(ec)) {
-        std::error_code fileEc;
-        if (it->is_regular_file(fileEc) && it->path().extension() == ".json") {
-            paths.push_back(it->path());
-        }
-    }
-    if (ec) {
-        error = "데이터 디렉터리 순회 실패: " + dir.string();
-        return false;
-    }
-    std::sort(paths.begin(), paths.end(), [](const std::filesystem::path& a, const std::filesystem::path& b) {
-        return a.filename().string() < b.filename().string();
-    });
-    if (paths.empty()) {
-        error = "데이터 파일이 없다: " + dir.string();
-        return false;
-    }
-
     std::vector<GameDataUnit> units;
-    units.reserve(paths.size());
-    for (const auto& p : paths) {
-        std::ifstream in(p, std::ios::binary);
-        if (!in) {
-            error = "데이터 파일을 열 수 없다: " + p.string();
-            return false;
-        }
-        std::ostringstream ss;
-        ss << in.rdbuf();
-        units.push_back({p.filename().string(), ss.str()});
+    units.reserve(files.size());
+    for (loom::FolderFile& file : files) {
+        units.push_back({std::move(file.name), std::move(file.text)});
     }
     return LoadUnits(units, error);
 }

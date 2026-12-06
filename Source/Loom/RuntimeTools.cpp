@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <format>
 #include <fstream>
+#include <sstream>
 #include <string_view>
 #include <system_error>
 #include <utility>
@@ -42,6 +43,54 @@ std::string DescribeTrackWait(const TrackSnapshot& snapshot) {
         default:
             return {};
     }
+}
+
+bool ReadFolderFiles(const std::filesystem::path& dir, std::string_view ext, std::string_view noun,
+                     std::vector<FolderFile>& out, std::string& error) {
+    std::error_code ec;
+    if (!std::filesystem::exists(dir, ec) || !std::filesystem::is_directory(dir, ec)) {
+        error = std::format("{} 디렉터리를 열 수 없다: {}", noun, dir.string());
+        return false;
+    }
+    // 순회·파일 검사 오류(권한, 끊긴 링크)를 예외 대신 error_code 로 받는다
+    std::vector<std::filesystem::path> paths;
+    std::filesystem::directory_iterator it(dir, ec);
+    for (; !ec && it != std::filesystem::directory_iterator(); it.increment(ec)) {
+        std::error_code fileEc;
+        if (it->is_regular_file(fileEc) && it->path().extension() == ext) {
+            paths.push_back(it->path());
+        }
+    }
+    if (ec) {
+        error = std::format("{} 디렉터리 순회 실패: {}", noun, dir.string());
+        return false;
+    }
+    if (paths.empty()) {
+        error = std::format("{} 파일이 없다: {}", noun, dir.string());
+        return false;
+    }
+    // 결과 순서(컴파일 순서, 방 인덱스)가 결정적이도록 파일 이름 오름차순으로 정렬한다
+    std::sort(paths.begin(), paths.end(), [](const std::filesystem::path& a, const std::filesystem::path& b) {
+        return a.filename().string() < b.filename().string();
+    });
+    std::vector<FolderFile> files;
+    files.reserve(paths.size());
+    for (const std::filesystem::path& path : paths) {
+        std::ifstream in(path, std::ios::binary);
+        if (!in) {
+            error = std::format("{} 파일을 열 수 없다: {}", noun, path.string());
+            return false;
+        }
+        std::ostringstream ss;
+        ss << in.rdbuf();
+        if (in.bad()) {
+            error = std::format("{} 파일을 읽을 수 없다: {}", noun, path.string());
+            return false;
+        }
+        files.push_back({path.filename().string(), ss.str()});
+    }
+    out = std::move(files);
+    return true;
 }
 
 std::optional<std::filesystem::path> FindDumpHostArg(int argc, char** argv) {

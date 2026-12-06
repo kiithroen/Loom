@@ -3,10 +3,10 @@
 #include <algorithm>
 #include <cctype>
 #include <format>
-#include <fstream>
 #include <optional>
 #include <queue>
-#include <sstream>
+
+#include "Loom/RuntimeTools.h"
 
 namespace game {
 
@@ -507,53 +507,15 @@ RoomTemplateSet RoomTemplateSet::CreateDefault() {
 }
 
 bool RoomTemplateSet::LoadDirectory(const std::filesystem::path& dir, std::string& error) {
-    std::error_code ec;
-    if (!std::filesystem::exists(dir, ec) || !std::filesystem::is_directory(dir, ec)) {
-        error = "방 템플릿 디렉터리를 열 수 없다: " + dir.string();
+    std::vector<loom::FolderFile> files;
+    if (!loom::ReadFolderFiles(dir, ".txt", "방 템플릿", files, error)) {
         return false;
     }
-
-    // 순회·파일 검사 오류를 예외 대신 error_code 로 받는다
-    std::vector<std::filesystem::path> paths;
-    std::filesystem::directory_iterator it(dir, ec);
-    for (; !ec && it != std::filesystem::directory_iterator(); it.increment(ec)) {
-        std::error_code fileEc;
-        if (it->is_regular_file(fileEc) && it->path().extension() == ".txt") {
-            paths.push_back(it->path());
-        }
-    }
-    if (ec) {
-        error = "방 템플릿 디렉터리 순회 실패: " + dir.string();
-        return false;
-    }
-    std::sort(paths.begin(), paths.end(), [](const std::filesystem::path& a, const std::filesystem::path& b) {
-        return a.filename().string() < b.filename().string();
-    });
-    if (paths.empty()) {
-        error = "방 템플릿 파일이 없다: " + dir.string();
-        return false;
-    }
-
-    std::vector<std::string> names;
-    std::vector<std::string> contents;
-    names.reserve(paths.size());
-    contents.reserve(paths.size());
-    for (const std::filesystem::path& path : paths) {
-        std::ifstream in(path, std::ios::binary);
-        if (!in) {
-            error = "방 템플릿 파일을 열 수 없다: " + path.string();
-            return false;
-        }
-        std::ostringstream ss;
-        ss << in.rdbuf();
-        names.push_back(path.filename().string());
-        contents.push_back(ss.str());
-    }
-
+    // 유닛은 files 의 이름·원문을 빌려 쓴다
     std::vector<RoomTemplateUnit> units;
-    units.reserve(paths.size());
-    for (size_t i = 0; i < paths.size(); ++i) {
-        units.push_back({names[i], contents[i]});
+    units.reserve(files.size());
+    for (const loom::FolderFile& file : files) {
+        units.push_back({file.name, file.text});
     }
     return LoadUnits(units, error);
 }

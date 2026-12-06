@@ -308,6 +308,45 @@ script Lamp {
     return true;
 }
 
+// ReadFolderFiles: 바이트 순 파일 이름 정렬, 확장자 거르기, 하위 폴더 건너뛰기, 실패 사유와 out 보존
+static bool TestReadFolderFiles(std::string& reason) {
+    const fs::path dir = fs::temp_directory_path() / "loom_read_folder_files_test";
+    std::error_code ec;
+    fs::remove_all(dir, ec);
+    fs::create_directories(dir / "sub.loom", ec);
+    auto writeFile = [](const fs::path& path, std::string_view text) {
+        std::ofstream out(path, std::ios::binary | std::ios::trunc);
+        out.write(text.data(), static_cast<std::streamsize>(text.size()));
+    };
+    // 대소문자를 섞어 NTFS 순회 순서(대소문자 무시 a, B)와 바이트 순서(B, a)가 다르게 한다
+    writeFile(dir / "a.loom", "ay");
+    writeFile(dir / "B.loom", "bee");
+    writeFile(dir / "c.txt", "sea");
+    auto fail = [&](std::string why) {
+        reason = std::move(why);
+        fs::remove_all(dir, ec);
+        return false;
+    };
+    std::vector<loom::FolderFile> files;
+    std::string err;
+    if (!loom::ReadFolderFiles(dir, ".loom", "스크립트", files, err) || files.size() != 2 || files[0].name != "B.loom" ||
+        files[0].text != "bee" || files[1].name != "a.loom" || files[1].text != "ay") {
+        return fail("ReadFolderFiles 가 .loom 일반 파일만 바이트 순 이름으로 읽지 않았다: " + err);
+    }
+    err.clear();
+    if (loom::ReadFolderFiles(dir, ".json", "데이터", files, err) || files.size() != 2 ||
+        err.find("데이터") == std::string::npos) {
+        return fail("맞는 파일이 없을 때 실패하지 않았거나 out 을 바꿨거나 사유에 이름이 없다: " + err);
+    }
+    err.clear();
+    if (loom::ReadFolderFiles(dir / "missing", ".loom", "스크립트", files, err) || files.size() != 2 ||
+        err.find("스크립트") == std::string::npos) {
+        return fail("없는 폴더에서 실패하지 않았거나 out 을 바꿨거나 사유에 이름이 없다: " + err);
+    }
+    fs::remove_all(dir, ec);
+    return true;
+}
+
 static bool TestCoreTickStats(std::string& reason) {
     const char* src = R"(
 script Counter {
@@ -1234,5 +1273,6 @@ void RunCoreRuntimeTests(int& passed, int& failed) {
     RunTest("Core/trace_and_inspector", TestCoreTraceAndInspector, passed, failed);
     RunTest("Core/tick_stats", TestCoreTickStats, passed, failed);
     RunTest("Api/runtime_tools", TestRuntimeTools, passed, failed);
+    RunTest("Api/read_folder_files", TestReadFolderFiles, passed, failed);
     RunTest("Scheduler/flush_inside_tick", TestFlushEventsInsideTick, passed, failed);
 }

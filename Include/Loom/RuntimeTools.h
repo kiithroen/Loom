@@ -5,12 +5,13 @@
 #include <filesystem>
 #include <optional>
 #include <string>
+#include <string_view>
 #include <vector>
 
 #include "Loom/Host.h"
 #include "Loom/Scheduler.h"
 
-// 게임마다 되풀이하지 않도록 2계층 헤드리스 런타임에 둔 개발 도구: 추적 로그, 호스트 매니페스트 덤프, 핫 리로드 감지
+// 게임마다 되풀이하지 않도록 2계층 헤드리스 런타임에 둔 도구: 추적 로그, 정렬된 폴더 읽기, 호스트 매니페스트 덤프, 핫 리로드 감지
 namespace loom {
 
 // TraceHooks 로 받은 상태 전환·이벤트·시그널을 한 줄씩 적어 최근 capacity 줄만 남긴다(디버그 HUD·인스펙터 표시용)
@@ -32,6 +33,18 @@ private:
 
 // 트랙이 멈춘 까닭을 짧게 적는다: wait 면 "남은 틱t", 호스트 대기면 호스트 함수 이름, 시그널 대기면 "sig:이름". 그 밖에는 빈 문자열
 std::string DescribeTrackWait(const TrackSnapshot& snapshot);
+
+// 폴더에서 읽은 파일 하나. name 은 확장자를 포함한 파일 이름, text 는 바이트 그대로의 내용이다
+struct FolderFile {
+    std::string name;
+    std::string text;
+};
+
+// dir 바로 아래에서 확장자가 ext(".loom" 처럼 점 포함)인 일반 파일을 파일 이름 오름차순으로 모두 읽어 out 을 채운다.
+// 디렉터리 순회 순서에 기대지 않으므로 결과 순서가 결정적이다. 폴더가 없거나 순회·읽기에 실패하거나 파일이 하나도 없으면
+// error 에 noun(예: "스크립트")을 넣은 사유를 적고 false 를 돌려준다. 실패하면 out 은 건드리지 않는다
+bool ReadFolderFiles(const std::filesystem::path& dir, std::string_view ext, std::string_view noun,
+                     std::vector<FolderFile>& out, std::string& error);
 
 // 명령줄에서 `--dump-host <경로>` 를 찾아 경로를 돌려준다. 빌드가 이 경로로 host_manifest.json 을 갱신한다
 std::optional<std::filesystem::path> FindDumpHostArg(int argc, char** argv);

@@ -2,9 +2,8 @@
 
 #include <algorithm>
 #include <format>
-#include <fstream>
-#include <sstream>
 
+#include "Loom/RuntimeTools.h"
 #include "Loom/Serializer.h"
 
 namespace loom {
@@ -74,50 +73,15 @@ bool ScriptRuntime::LoadUnits(std::span<const loom::SourceUnit> units, std::stri
 }
 
 bool ScriptRuntime::LoadDirectory(const std::filesystem::path& dir, std::string& error, int tickRate) {
-    std::error_code ec;
-    if (!std::filesystem::exists(dir, ec) || !std::filesystem::is_directory(dir, ec)) {
-        error = "스크립트 디렉터리를 열 수 없다: " + dir.string();
+    std::vector<FolderFile> files;
+    if (!ReadFolderFiles(dir, ".loom", "스크립트", files, error)) {
         return false;
     }
-    // 순회 중 오류(권한, 끊긴 링크)를 예외 대신 ec 로 받는다
-    std::vector<std::filesystem::path> paths;
-    std::filesystem::directory_iterator it(dir, ec);
-    for (; !ec && it != std::filesystem::directory_iterator(); it.increment(ec)) {
-        std::error_code fileEc;
-        if (it->is_regular_file(fileEc) && it->path().extension() == ".loom") {
-            paths.push_back(it->path());
-        }
-    }
-    if (ec) {
-        error = "스크립트 디렉터리 순회 실패: " + dir.string();
-        return false;
-    }
-    // 결정적 컴파일 순서를 위해 파일명 오름차순으로 정렬한다
-    std::sort(paths.begin(), paths.end(), [](const std::filesystem::path& a, const std::filesystem::path& b) {
-        return a.filename().string() < b.filename().string();
-    });
-    if (paths.empty()) {
-        error = "스크립트 파일이 없다: " + dir.string();
-        return false;
-    }
-
-    std::vector<std::string> contents(paths.size());
+    // 유닛은 files 의 원문을 빌려 쓴다. LoadUnits 가 끝날 때까지 files 가 살아 있다
     std::vector<loom::SourceUnit> units;
-    units.reserve(paths.size());
-    for (size_t i = 0; i < paths.size(); i++) {
-        std::ifstream in(paths[i], std::ios::binary);
-        if (!in) {
-            error = "스크립트 파일을 열 수 없다: " + paths[i].string();
-            return false;
-        }
-        std::ostringstream ss;
-        ss << in.rdbuf();
-        if (in.bad()) {
-            error = "스크립트 파일을 읽을 수 없다: " + paths[i].string();
-            return false;
-        }
-        contents[i] = ss.str();
-        units.push_back({paths[i].filename().string(), contents[i]});
+    units.reserve(files.size());
+    for (const FolderFile& file : files) {
+        units.push_back({file.name, file.text});
     }
     return LoadUnits(units, error, tickRate);
 }

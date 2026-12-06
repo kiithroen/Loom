@@ -2,11 +2,10 @@
 
 #include <algorithm>
 #include <cmath>
-#include <fstream>
-#include <sstream>
 #include <utility>
 
 #include "Framework/Profiler.h"
+#include "Loom/RuntimeTools.h"
 #include "Tuning.h"
 
 namespace sideview {
@@ -108,29 +107,15 @@ bool World::LoadRooms(const std::vector<RoomSource>& sources, std::string& error
 }
 
 bool World::LoadRoomDirectory(const std::filesystem::path& dir, std::string& error) {
-    std::error_code ec;
-    std::vector<std::filesystem::path> paths;
-    for (const auto& entry : std::filesystem::directory_iterator(dir, ec)) {
-        if (entry.is_regular_file() && entry.path().extension() == ".txt") {
-            paths.push_back(entry.path());
-        }
-    }
-    if (ec) {
-        error = "방 폴더를 읽을 수 없다: " + dir.string();
+    std::vector<loom::FolderFile> files;
+    if (!loom::ReadFolderFiles(dir, ".txt", "방", files, error)) {
         return false;
     }
-    // 디렉터리 순회 순서는 정해져 있지 않으므로 파일 이름으로 정렬해 방 인덱스를 결정적으로 만든다
-    std::sort(paths.begin(), paths.end());
+    // 파일 이름 순서가 방 인덱스다. 방 이름은 확장자를 뗀 파일 이름이다
     std::vector<RoomSource> sources;
-    for (const std::filesystem::path& path : paths) {
-        std::ifstream in(path, std::ios::binary);
-        if (!in) {
-            error = "방 파일을 열 수 없다: " + path.string();
-            return false;
-        }
-        std::ostringstream ss;
-        ss << in.rdbuf();
-        sources.push_back({path.stem().string(), ss.str()});
+    sources.reserve(files.size());
+    for (loom::FolderFile& file : files) {
+        sources.push_back({std::filesystem::path(file.name).stem().string(), std::move(file.text)});
     }
     return LoadRooms(sources, error);
 }
