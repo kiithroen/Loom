@@ -10,4 +10,5 @@ void RunTestBundle(bool update, int& passed, int& failed) {
     RunCoreApiTests(passed, failed);
     RunCoreRuntimeTests(passed, failed);
     RunFrameworkTests(passed, failed);
+    RunFrameworkDataTests(passed, failed);
 }

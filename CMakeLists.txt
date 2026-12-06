@@ -100,6 +100,10 @@ if(LOOM_BUILD_GAME OR LOOM_BUILD_TESTS)
     target_include_directories(game_framework_headers INTERFACE ${CMAKE_CURRENT_SOURCE_DIR})
     target_link_libraries(game_framework_headers INTERFACE loom_runtime)
 
+    # 헤드리스 데이터 읽기(JSON DOM, LDtk 프로젝트). raylib 에 기대지 않아 시뮬레이션과 테스트가 같이 쓴다
+    add_library(game_framework_data STATIC Framework/Json.cpp Framework/Ldtk.cpp)
+    target_link_libraries(game_framework_data PUBLIC game_framework_headers PRIVATE loom_project_options)
+
     # 헤드리스 게임 시뮬레이션. raylib 창과 테스트 러너가 같이 쓴다
     add_library(topview_sim STATIC
         Game/TopView/Dungeon.cpp
@@ -124,7 +128,7 @@ if(LOOM_BUILD_GAME OR LOOM_BUILD_TESTS)
 
     # 횡스크롤 샘플의 헤드리스 시뮬레이션
     add_library(sideview_sim STATIC Game/SideView/Room.cpp Game/SideView/World.cpp Game/SideView/WorldHost.cpp)
-    target_link_libraries(sideview_sim PUBLIC game_framework_headers PRIVATE loom_project_options)
+    target_link_libraries(sideview_sim PUBLIC game_framework_headers game_framework_data PRIVATE loom_project_options)
 
     # 서바이버 샘플의 헤드리스 시뮬레이션
     add_library(survivor_sim STATIC Game/Survivor/World.cpp Game/Survivor/WorldHost.cpp Game/Survivor/Bench.cpp)
@@ -181,7 +185,7 @@ if(LOOM_BUILD_GAME)
         Framework/Crt.cpp
         Framework/DebugFont.cpp
     )
-    target_link_libraries(game_framework PUBLIC game_framework_headers raylib PRIVATE loom_project_options)
+    target_link_libraries(game_framework PUBLIC game_framework_headers game_framework_data raylib PRIVATE loom_project_options)
     # 데스크톱 개발용 프레임워크 에셋 폴더(Framework/AssetDir.h 의 FrameworkAssetRoot)
     target_compile_definitions(game_framework PUBLIC LOOM_FRAMEWORK_ASSET_DIR="${CMAKE_CURRENT_SOURCE_DIR}/Framework/Assets")
     if(ANDROID)
@@ -356,11 +360,11 @@ if(LOOM_BUILD_TESTS)
     # 테스트 실행 파일은 계층·게임마다 따로 둔다. 한 게임의 코드가 깨져 있어도 다른 쪽은 빌드·검증할 수 있다.
     # 모두 Tests/TestMain.cpp 의 main 을 쓰고, 묶음 파일(*Bundle.cpp)이 돌릴 테스트를 정한다
     enable_testing()
-    loom_sources_exist(_ok Tests/TestMain.cpp Tests/CommonBundle.cpp Tests/GoldenTests.cpp Tests/CoreApiTests.cpp Tests/CoreRuntimeTests.cpp Tests/FrameworkTests.cpp)
+    loom_sources_exist(_ok Tests/TestMain.cpp Tests/CommonBundle.cpp Tests/GoldenTests.cpp Tests/CoreApiTests.cpp Tests/CoreRuntimeTests.cpp Tests/FrameworkTests.cpp Tests/FrameworkDataTests.cpp)
     if(_ok)
         add_executable(loom_tests_common Tests/TestMain.cpp Tests/CommonBundle.cpp Tests/GoldenTests.cpp
-            Tests/CoreApiTests.cpp Tests/CoreRuntimeTests.cpp Tests/FrameworkTests.cpp)
-        target_link_libraries(loom_tests_common PRIVATE loom_core loom_debug game_framework_headers loom_project_options)
+            Tests/CoreApiTests.cpp Tests/CoreRuntimeTests.cpp Tests/FrameworkTests.cpp Tests/FrameworkDataTests.cpp)
+        target_link_libraries(loom_tests_common PRIVATE loom_core loom_debug game_framework_headers game_framework_data loom_project_options)
         target_compile_definitions(loom_tests_common PRIVATE LOOM_TESTS_DIR="${CMAKE_CURRENT_SOURCE_DIR}/Tests")
         add_test(NAME common COMMAND loom_tests_common)
     endif()
