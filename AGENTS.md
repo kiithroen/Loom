@@ -10,6 +10,7 @@
 - 게임 스크립트(`.loom`)를 수정할 때는 C++ 호스트 코드를 뒤지지 말고 먼저 그 게임의 `host_manifest.json`(`Game/TopView/`, `Game/SideView/`, `Game/Survivor/`)에서 사용 가능한 호스트 함수·속성·enum 시그니처를 확인한다
 - `.loom` 파일만 수정했다면 `build.bat` 전에 `build\Debug\loom.exe check --host Game/TopView/host_manifest.json Game/TopView/Scripts/`(횡스크롤은 `Game/SideView/`, 서바이버는 `Game/Survivor/`)로 먼저 문법·타입을 검증한다
 - C++에서 호스트 함수·속성·enum을 추가하거나 바꿨다면 `build.bat` 실행 시 그 게임의 `host_manifest.json`이 최신 상태로 갱신되었는지 확인한다
+- 게임 월드의 위치·속도·시간 단위는 `Framework/WorldSpace.h` 규약([`Docs/coordinates.md`](Docs/coordinates.md): 월드 픽셀, 충돌 모양 가운데 기준, 초당 비율, 틱 길이)을 따른다. 새 게임도 이 헤더 위에서 시작하고 게임마다 다른 단위를 만들지 않는다
 - 게임 엔티티(C++)에 ECS·동적 컴포넌트 시스템이나 깊은 OOP 상속 계층을 도입하지 않는다. 엔티티는 단순 값 구조체(관련 필드는 하위 `struct`로 묶음)로 유지하고, 행동·상태 머신·다형성은 `.loom` 스크립트와 호스트 바인딩으로 제어한다
 - 같은 작업 트리에서 여러 세션이 동시에 일할 수 있다. 공용 파일(`CMakeLists.txt`·`build.bat`·`Docs/roadmap.md`·`Docs/build.md`·`AGENTS.md`)은 고치기 전에 `git diff` 로 남의 미커밋 변경이 있는지 보고, 있으면 그 덩어리를 건드리지도 스테이징하지도 않는다(파일째 `git add` 금지, 내 덩어리만 스테이징)
 - 새 빌드 대상은 소스 파일을 만든 뒤에 등록하고, 게임·테스트 대상은 `loom_sources_exist` 로 감싼다

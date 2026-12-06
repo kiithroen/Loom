@@ -1,6 +1,7 @@
 // 2계층 프레임워크 헤드리스 테스트. framework::ObjectTable 의 수명·조회·순회를 게임과 무관한 작은 오브젝트로 확인하고,
 // framework::Profiler 의 구역 트리·호출 수·자기 시간·기다리는 구역·카운터·켜고 끄기 규칙(시간 값 자체는 보지 않는다)과
-// framework::AppendSilhouette 의 실루엣 사본 규칙, framework::FitToWidth 의 글줄 줄이기 규칙, framework::HotReload 의 다시 읽기 판단을 확인한다
+// framework::AppendSilhouette 의 실루엣 사본 규칙, framework::FitToWidth 의 글줄 줄이기 규칙, framework::HotReload 의 다시 읽기 판단,
+// 월드 좌표 규약 도우미(Framework/WorldSpace.h)의 반올림·칸 번호·틱 변환을 확인한다
 
 #include <algorithm>
 #include <cmath>
@@ -17,6 +18,7 @@
 #include "Framework/Profiler.h"
 #include "Framework/Silhouette.h"
 #include "Framework/TextFit.h"
+#include "Framework/WorldSpace.h"
 #include "Loom/ScriptRuntime.h"
 #include "TestSupport.h"
 
@@ -657,6 +659,71 @@ bool RunHotReloadTest(std::string& reason) {
     return true;
 }
 
+// 월드 좌표 규약 도우미: 반올림 방향이 부호와 무관하고, 칸 번호는 음수에서도 아래로 내리고, 초당 값과 초가 틱으로 맞게 바뀐다
+bool RunWorldSpaceTest(std::string& reason) {
+    using namespace framework;
+    struct SnapCase {
+        float v;
+        int want;
+    };
+    const SnapCase snaps[] = {{0.49f, 0}, {0.5f, 1}, {2.5f, 3}, {-0.49f, 0}, {-0.5f, 0}, {-0.51f, -1}, {-1.5f, -1}};
+    for (const SnapCase& c : snaps) {
+        if (SnapToPixel(c.v) != c.want) {
+            reason = "SnapToPixel(" + std::to_string(c.v) + ") 이 " + std::to_string(SnapToPixel(c.v)) + " 이다(기대 " +
+                     std::to_string(c.want) + ")";
+            return false;
+        }
+    }
+    // 정수 픽셀만큼 옮겨도 반올림 결과가 같이 옮겨진다. 0 을 지나는 카메라에서도 오브젝트 간격이 흔들리지 않는다
+    for (float v = -40.0f; v < 40.0f; v += 0.25f) {
+        if (SnapToPixel(v + 16.0f) != SnapToPixel(v) + 16 || ToScreen(v, -7) != SnapToPixel(v) + 7) {
+            reason = "정수만큼 옮긴 좌표의 반올림이 따라 옮겨지지 않는다: " + std::to_string(v);
+            return false;
+        }
+    }
+
+    const int tileSize = 16;  // 자리 잡기 값
+    if (WorldToTile(-0.1f, tileSize) != -1 || WorldToTile(0.0f, tileSize) != 0 ||
+        WorldToTile(static_cast<float>(tileSize) - 0.01f, tileSize) != 0 ||
+        WorldToTile(static_cast<float>(tileSize), tileSize) != 1) {
+        reason = "WorldToTile 이 칸 경계·음수 좌표를 아래로 내리지 않는다";
+        return false;
+    }
+    for (int t = -3; t <= 3; ++t) {
+        if (WorldToTile(TileCenter(t, tileSize), tileSize) != t || WorldToTile(TileOrigin(t, tileSize), tileSize) != t ||
+            TileCenter(t, tileSize) - TileOrigin(t, tileSize) != static_cast<float>(tileSize) / 2.0f) {
+            reason = "칸 번호 " + std::to_string(t) + " 의 왼쪽 위·가운데가 그 칸으로 돌아오지 않는다";
+            return false;
+        }
+    }
+
+    if (MinEdge(10.0f, 6.0f) != 7.0f || MaxEdge(10.0f, 6.0f) != 13.0f || CenterFromMinEdge(7.0f, 6.0f) != 10.0f) {
+        reason = "가운데 기준 모서리 계산이 틀렸다";
+        return false;
+    }
+
+    // 초당 값을 kTickRate 틱 동안 더하면 1 초 만큼 간다. 틱 레이트의 배수인 값은 정확히 나뉜다
+    const float perSecond = static_cast<float>(kTickRate) * 1.5f;
+    if (PerTick(perSecond) != 1.5f) {
+        reason = "PerTick 이 틱 레이트의 배수를 정확히 나누지 않는다";
+        return false;
+    }
+    float moved = 0.0f;
+    for (int t = 0; t < kTickRate; ++t) {
+        moved += PerTick(perSecond);
+    }
+    if (std::fabs(moved - perSecond) > 1e-3f) {
+        reason = "PerTick 을 1 초 동안 더한 값이 초당 값과 다르다: " + std::to_string(moved);
+        return false;
+    }
+    if (SecondsToTicks(1.0f) != kTickRate || SecondsToTicks(0.5f) != kTickRate / 2 || SecondsToTicks(0.0f) != 0 ||
+        SecondsToTicks(-1.0f) != -kTickRate || kTickSeconds * static_cast<float>(kTickRate) != 1.0f) {
+        reason = "초와 틱 변환이 틀렸다";
+        return false;
+    }
+    return true;
+}
+
 }  // namespace
 
 void RunFrameworkTests(int& passed, int& failed) {
@@ -674,4 +741,5 @@ void RunFrameworkTests(int& passed, int& failed) {
     RunTest("Framework/append_silhouette", RunAppendSilhouetteTest, passed, failed);
     RunTest("Framework/fit_to_width", RunFitToWidthTest, passed, failed);
     RunTest("Framework/hot_reload", RunHotReloadTest, passed, failed);
+    RunTest("Framework/world_space", RunWorldSpaceTest, passed, failed);
 }
