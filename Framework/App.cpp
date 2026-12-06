@@ -194,17 +194,20 @@ bool AnyPointerInRect(Rectangle rect) {
 
 #ifdef __EMSCRIPTEN__
 // 캔버스 버퍼를 기기 픽셀 크기로 맞춘다. SetWindowSize 는 GLFW 를 거쳐 raylib 의 화면 크기와 마우스 좌표 배율도 바꾼다
-void SyncWebCanvas() {
+// 버퍼 크기를 바꿨으면 true 다. 크기를 바꾸면 버퍼 내용이 지워진다
+bool SyncWebCanvas() {
     const int packed = loom_canvas_sync();
     if (packed == 0) {
-        return;
+        return false;
     }
     const int w = (packed >> 16) & 0x7fff;
     const int h = packed & 0xffff;
-    if (w != GetScreenWidth() || h != GetScreenHeight()) {
-        SetWindowSize(w, h);
-        loom_canvas_sync();  // GLFW 가 크기를 바꾸며 지운 표시 크기(style)를 되돌린다
+    if (w == GetScreenWidth() && h == GetScreenHeight()) {
+        return false;
     }
+    SetWindowSize(w, h);
+    loom_canvas_sync();  // GLFW 가 크기를 바꾸며 지운 표시 크기(style)를 되돌린다
+    return true;
 }
 #endif
 
@@ -311,6 +314,7 @@ struct AppState {
     int prevTouchCount = 0;
     bool started = false;
     bool touchOverlayActive = false;
+    bool canvasDrawn = false;  // 캔버스에 게임 화면을 한 번이라도 그렸는지
 
     AppState(const AppConfig& cfg, AppHooks h)
         : config(ResolvePlatformDefaults(cfg)),
@@ -359,13 +363,14 @@ struct AppState {
         prof.SetEnabled(!prof.Enabled());
     }
 
-    // 한 프레임: 입력 → 고정 틱(0번 이상) → 가상 해상도 캔버스에 그리기 → 창에 늘려 그리고 HUD → 버퍼 교체.
-    // 프로파일러 구역도 이 단계대로 나눈다. 버퍼 교체(EndDrawing)는 프레임 제한·수직 동기 대기를 포함하므로 기다리는 구역이다
+    // 한 프레임: 입력 → 고정 틱(0번 이상) → 틱이 돌았으면 가상 해상도 캔버스에 그리기 → 창에 늘려 그리고 HUD → 버퍼 교체.
+    // 프로파일러 구역도 이 단계대로 나눈다. 버퍼 교체(EndDrawing)는 프레임 제한·수직 동기 대기를 포함하므로 기다리는 구역이다.
+    // EndDrawing 은 입력 이벤트 폴링과 프레임 시간 측정도 하므로 그릴 것이 없는 프레임에도 늘 부른다
     void Frame() {
         Profiler& prof = Profiler::Instance();
         prof.BeginFrame();
 #ifdef __EMSCRIPTEN__
-        SyncWebCanvas();
+        const bool resized = SyncWebCanvas();
 #endif
         if (!EnsureStarted()) {
             prof.EndFrame(GetFrameTime());
@@ -392,9 +397,10 @@ struct AppState {
             pendingInput.Accumulate(frame);
         }
 
+        int steps = 0;
         {
             LOOM_PROFILE_SCOPE("Update");
-            loop.Advance(GetFrameTime(), [&]() {
+            steps = loop.Advance(GetFrameTime(), [&]() {
                 LOOM_PROFILE_SCOPE("Tick");
                 if (hooks.onTick) {
                     hooks.onTick(pendingInput);
@@ -403,7 +409,9 @@ struct AppState {
             });
         }
 
-        {
+        // 게임 상태는 틱에서만 바뀐다. 화면 주사율이 틱 레이트보다 높아 틱이 돌지 않은 프레임은 캔버스를 다시 그리지 않는다
+        const bool redraw = steps > 0 || !canvasDrawn;
+        if (redraw) {
             // raylib 은 그리기를 모았다가 캔버스를 닫을 때(EndTextureMode) GPU 로 보낸다. 게임의 그리기 구역은 정점을 쌓는
             // CPU 시간이고, 모은 그리기를 보내는 시간은 Flush 에 들어간다
             LOOM_PROFILE_SCOPE("Render");
@@ -415,21 +423,33 @@ struct AppState {
                 LOOM_PROFILE_SCOPE("Flush");
                 canvas.End();
             }
+            canvasDrawn = true;
         }
 
+#ifdef __EMSCRIPTEN__
+        // 브라우저는 그 프레임에 무언가 그렸을 때만 캔버스를 화면에 올리고, 아니면 지난 그림을 그대로 둔다. 그래서 캔버스가
+        // 그대로면 창 출력도 건너뛴다. 버퍼 크기가 바뀌면 지워졌으니 다시 낸다. 디버그 오버레이와 프로파일러 HUD 는
+        // 프레임마다 입력을 받거나 값이 바뀌므로 켜져 있으면 늘 낸다
+        const bool present = redraw || resized || static_cast<bool>(hooks.onOverlayRender) || prof.Enabled();
+#else
+        // 데스크톱·안드로이드는 버퍼를 교체하면 뒤 버퍼 내용이 정해져 있지 않으므로 늘 새로 낸다
+        const bool present = true;
+#endif
         {
             LOOM_PROFILE_SCOPE("Present");
             BeginDrawing();
-            canvas.Present(config.letterboxColor, config.integerScaling);
-            if (touchOverlayActive) {
-                DrawTouchOverlay(GetScreenWidth(), GetScreenHeight());
-            }
-            if (hooks.onOverlayRender) {
-                hooks.onOverlayRender(canvas);
-            }
-            if (prof.Enabled()) {
-                LOOM_PROFILE_SCOPE("ProfilerHud");
-                DrawProfilerOverlay(config.tickRate);
+            if (present) {
+                canvas.Present(config.letterboxColor, config.integerScaling);
+                if (touchOverlayActive) {
+                    DrawTouchOverlay(GetScreenWidth(), GetScreenHeight());
+                }
+                if (hooks.onOverlayRender) {
+                    hooks.onOverlayRender(canvas);
+                }
+                if (prof.Enabled()) {
+                    LOOM_PROFILE_SCOPE("ProfilerHud");
+                    DrawProfilerOverlay(config.tickRate);
+                }
             }
         }
         {
@@ -695,7 +715,9 @@ int RunApp(const AppConfig& config, AppHooks hooks) {
     InitWindow(0, 0, config.title.c_str());
 #else
 #ifndef __EMSCRIPTEN__
-    SetConfigFlags(FLAG_WINDOW_RESIZABLE);  // 웹은 SyncWebCanvas 가 창 크기를 맞춘다
+    // 웹은 SyncWebCanvas 가 창 크기를 맞춘다. 수직 동기는 버퍼 교체를 모니터 주사에 맞춰 화면 찢김(티어링)을 막는다.
+    // 웹은 requestAnimationFrame 이, 안드로이드는 EGL 기본 교체 간격(1)이 이미 주사에 맞춘다
+    SetConfigFlags(FLAG_WINDOW_RESIZABLE | FLAG_VSYNC_HINT);
 #endif
     InitWindow(config.virtualWidth * config.initialScale, config.virtualHeight * config.initialScale,
                config.title.c_str());
@@ -703,6 +725,8 @@ int RunApp(const AppConfig& config, AppHooks hooks) {
     SetExitKey(KEY_NULL);  // ESC 는 Pause 다. raylib 기본값이면 ESC 가 창을 닫는다
     InitAudioDevice();
 #ifndef __EMSCRIPTEN__
+    // 틱 레이트보다 자주 그려도 바뀌는 것이 없다. 고주사율 모니터와 수직 동기가 꺼진 환경(드라이버 설정)에서 프레임 상한이 된다.
+    // 웹은 브라우저가 requestAnimationFrame 으로 화면 주사율만큼 부르고, 틱이 돌지 않은 프레임은 Frame 이 출력을 건너뛴다
     SetTargetFPS(config.tickRate);
 #endif
 
