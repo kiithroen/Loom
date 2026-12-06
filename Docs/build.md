@@ -47,7 +47,7 @@
 - 업로드 키는 JDK 의 `keytool -genkeypair -v -keystore upload.jks -alias upload -keyalg RSA -keysize 2048 -validity 10000` 으로 만든다. 잃어버리면 같은 앱으로 업데이트를 올릴 수 없으므로 저장소 밖에 따로 보관한다
 - 스토어에 올릴 때마다 `build.gradle.kts` 의 `versionCode` 를 올린다. 사용자에게 보이는 버전은 `versionName` 이다
 - 릴리스 빌드는 네이티브 심볼 표(`ndk.debugSymbolLevel = SYMBOL_TABLE`)를 AAB 에 넣어 스토어 콘솔이 크래시 스택을 함수 이름으로 보여 준다
-- 안드로이드 게임 목록은 `build.gradle.kts` 의 `loomGames` 다. 항목마다 플레이버 이름, 앱 ID, 네이티브 라이브러리(CMake 대상, `AndroidManifest.xml` 의 `android.app.lib_name`), 에셋 폴더와 확장자를 적는다. 빌드 때 그 게임의 에셋 폴더(`Game/<게임>/Scripts` 등)를 `manifest.txt` 와 함께 그 플레이버 APK 의 `assets/` 로 복사하고, 게임은 `framework::ReadAssetFolder` 로 목록 순서대로 읽는다. 앱 이름은 `src/main/res/values/strings.xml` 이 기본이고 플레이버 폴더(`src/<게임>/res/values/`)가 덮는다
+- 안드로이드 게임 목록은 `build.gradle.kts` 의 `loomGames` 다. 항목마다 플레이버 이름, 앱 ID, 네이티브 라이브러리(CMake 대상, `AndroidManifest.xml` 의 `android.app.lib_name`), 에셋 폴더와 확장자를 적는다. 빌드 때 그 게임의 에셋 폴더(`Game/<게임>/Scripts` 등)를 `manifest.txt` 와 함께 그 플레이버 APK 의 `assets/` 로 복사하고, 게임은 `framework::ReadAssetFolder` 로 목록 순서대로 읽는다. 프레임워크 에셋(`Framework/Assets/`)은 모든 플레이버의 `assets/Framework/` 로 복사한다. 앱 이름은 `src/main/res/values/strings.xml` 이 기본이고 플레이버 폴더(`src/<게임>/res/values/`)가 덮는다
 - 플레이버는 CMake 에 `-DLOOM_ANDROID_GAME=<게임>` 을 넘긴다. 인자가 같으면 플레이버들이 `.cxx` 구성 폴더를 같이 써서 Gradle 이 작업 의존성 오류로 멈춘다
 
 ## 저장 파일 위치
@@ -64,6 +64,7 @@
 
 `loom_topview.exe` 는 실행 파일 옆에 `Scripts/` 폴더가 있으면 그 폴더를 에셋 루트로 쓰고(배포 묶음), 없으면 빌드 때 박은 소스 트리의 `Game/TopView/` 를 쓴다(`framework::DesktopAssetDir`, `Framework/AssetDir.h`).
 배포할 때는 `Release` 구성으로 빌드한 실행 파일(디버그 패널이 빠진다, [`debug_ui.md`](debug_ui.md)) 옆에 `Scripts/`·`Rooms/`·`Data/`·`Assets/` 와 `Licenses/THIRD_PARTY_LICENSES.txt` 를 함께 둔다. `loom_sideview.exe`·`loom_survivor.exe` 도 같은 규칙으로 각각 `Game/SideView/`·`Game/Survivor/` 를 쓴다.
+프레임워크 에셋(디버그 글꼴)은 실행 파일 옆에 `Framework/` 폴더가 있으면 그곳을, 없으면 소스 트리의 `Framework/Assets/` 를 쓰므로(`framework::FrameworkAssetRoot`) 배포 묶음에는 `Framework/Assets/` 를 실행 파일 옆 `Framework/` 로 함께 둔다.
 
 ## 외부 의존성
 
@@ -71,7 +72,7 @@ CMake `FetchContent` 로 받는다. raylib 는 릴리스 태그로, 디버그 UI
 
 raylib 은 받은 뒤 `Tools/patch_raylib.cmake` 로 고친다(`PATCH_COMMAND`, 고치는 곳은 [`architecture.md`](architecture.md) 그래픽 기준). 고칠 곳을 못 찾으면 구성이 멈추므로 raylib 을 올리면 새 원문에 맞춘다. 스크립트를 바꾸면 다음 빌드가 다시 구성하면서 이미 받은 소스에도 패치를 다시 건다. 패치는 더하기만 하므로 패치를 빼거나 바꿨으면 `build/_deps/raylib-*`·`build-web/_deps/raylib-*`·`Android/app/.cxx` 를 지우고 다시 구성한다.
 
-출시 묶음에 넣는 서드파티 라이선스 고지는 `Licenses/THIRD_PARTY_LICENSES.txt` 다. 출시 빌드에 들어가는 외부 코드(raylib 과 raylib 에 든 라이브러리, 웹은 Emscripten 런타임, 안드로이드는 NDK 의 native app glue) 중 고지가 필요한 것은 원문을 싣고, 필요 없는 것은 이름만 적는다. 디버그 UI(imgui·rlImGui)는 출시 구성에 들어가지 않으므로 싣지 않는다. 웹 묶음(`package-web.bat`)과 안드로이드 APK·AAB(`assets/`, `build.gradle.kts` 가 `Licenses/` 를 에셋 폴더로 더한다)에는 저절로 들어가고, PC 는 실행 파일 옆에 둔다. raylib·Emscripten·NDK 를 올리거나 외부 코드를 더하면 이 파일의 목록과 원문을 새 버전 기준으로 다시 맞춘다.
+출시 묶음에 넣는 서드파티 라이선스 고지는 `Licenses/THIRD_PARTY_LICENSES.txt` 다. 출시 빌드에 들어가는 외부 코드와 글꼴(raylib 과 raylib 에 든 라이브러리, 프레임워크 디버그 글꼴 Neo둥근모, 웹은 Emscripten 런타임, 안드로이드는 NDK 의 native app glue) 중 고지가 필요한 것은 원문을 싣고, 필요 없는 것은 이름만 적는다. 디버그 UI(imgui·rlImGui)는 출시 구성에 들어가지 않으므로 싣지 않는다. 웹 묶음(`package-web.bat`)과 안드로이드 APK·AAB(`assets/`, `build.gradle.kts` 가 `Licenses/` 를 에셋 폴더로 더한다)에는 저절로 들어가고, PC 는 실행 파일 옆에 둔다. raylib·Emscripten·NDK 를 올리거나 외부 코드를 더하면 이 파일의 목록과 원문을 새 버전 기준으로 다시 맞춘다.
 
 ## 골든 테스트
 
@@ -93,7 +94,7 @@ raylib 은 받은 뒤 `Tools/patch_raylib.cmake` 로 고친다(`PATCH_COMMAND`, 
 | `CoreApiTests.cpp` | common | 호스트·컴파일러·직렬화 등 코어 공개 API |
 | `CoreRuntimeTests.cpp` | common | 스케줄러·핸들·despawn·필드 접근·대기 바인딩·바이트코드 헤더·프레임워크 런타임·호스트 매니페스트·추적·개발 도구(`RuntimeTools`) |
 | `FrameworkTests.cpp` | common | 2계층 `ObjectTable` 수명·조회·순회와 바인딩 도우미, `ScriptSlot` 의 번호 재사용 안전성, `ChoicePrompt` 커서 규칙과 선택지 대기의 답·밀려남·끊김, 프레임 프로파일러의 켜고 끄기·구역 트리·자기 시간·기다리는 구역·카운터, 그래픽 기준(`GraphicsBaselineFailure`), `AppendSilhouette`·`FitToWidth`·`HotReload`, 월드 좌표 규약 도우미(`WorldSpace.h`)의 반올림·칸 번호·틱 변환 |
-| `RenderTests.cpp` | render | HDR 캔버스 팔레트 왕복(모든 채널 단계가 텍스처·정점 색 경로 모두, 디더 노이즈의 양 끝에서도 원래 8비트 값으로 돌아오는지), 이미시브 합·밝기 곱·1.0 을 넘는 값 보존·머티리얼을 바꿀 때 배치 끊기, 발광 텍셀(배율·배경이 비치지 않음·머티리얼 밝기와 곱·범위 밖 알파는 반투명·외곽선이 불투명으로 봄), 외곽선 모양(옆 스프라이트가 번지지 않음·뒤집기·확대)과 `ClearCanvas` 색, 림 라이트(둘레 띠의 폭에 따른 감소·비대칭 모양과 대각선 빛에서 좌우·상하 뒤집기와 확대를 따른 노말·rim 0 은 그대로, 점광원은 픽셀 위치에서 잰 방향과 거리 감쇠·반지름 밖은 그대로·상한을 넘는 빛은 버림, CPU 기준 식과 비교), 점광원 확산(알베도 × (밝기 + 확산 × 빛 합)·확산 0 은 빛 안에서도 그대로, CPU 기준 식과 비교), 1.0 을 넘는 값의 채널별 클램프(CPU 기준 식과 비교)와 팔레트 색이 정확한지, 블룸(사방 대칭·거리에 따른 감소·홀짝 위치·가장자리 클램프·팔레트 색은 번지지 않음·끄면 다시 그리지 않아도 포인트 샘플링 그대로), CRT 출력(효과를 끄면 포인트 확대와 같은 8비트 값·화면 배율 2 배면 스캔라인과 마스크가 꺼짐, 스캔라인 줄 가운데가 경계보다 밝고 대칭, 마스크 세 칸 주기, 화면 휨이 `CrtWarp` 와 같은 위치·휜 화면 밖 검정) |
+| `RenderTests.cpp` | render | HDR 캔버스 팔레트 왕복(모든 채널 단계가 텍스처·정점 색 경로 모두, 디더 노이즈의 양 끝에서도 원래 8비트 값으로 돌아오는지), 이미시브 합·밝기 곱·1.0 을 넘는 값 보존·머티리얼을 바꿀 때 배치 끊기, 발광 텍셀(배율·배경이 비치지 않음·머티리얼 밝기와 곱·범위 밖 알파는 반투명·외곽선이 불투명으로 봄), 외곽선 모양(옆 스프라이트가 번지지 않음·뒤집기·확대)과 `ClearCanvas` 색, 림 라이트(둘레 띠의 폭에 따른 감소·비대칭 모양과 대각선 빛에서 좌우·상하 뒤집기와 확대를 따른 노말·rim 0 은 그대로, 점광원은 픽셀 위치에서 잰 방향과 거리 감쇠·반지름 밖은 그대로·상한을 넘는 빛은 버림, CPU 기준 식과 비교), 점광원 확산(알베도 × (밝기 + 확산 × 빛 합)·확산 0 은 빛 안에서도 그대로, CPU 기준 식과 비교), 1.0 을 넘는 값의 채널별 클램프(CPU 기준 식과 비교)와 팔레트 색이 정확한지, 블룸(사방 대칭·거리에 따른 감소·홀짝 위치·가장자리 클램프·팔레트 색은 번지지 않음·끄면 다시 그리지 않아도 포인트 샘플링 그대로), CRT 출력(효과를 끄면 포인트 확대와 같은 8비트 값·화면 배율 2 배면 스캔라인과 마스크가 꺼짐, 스캔라인 줄 가운데가 경계보다 밝고 대칭, 마스크 세 칸 주기, 화면 휨이 `CrtWarp` 와 같은 위치·휜 화면 밖 검정), 한글 디버그 글꼴(아틀라스가 보장 텍스처 폭 안인지, 한글·ASCII 폭과 `?` 대체, 정수 배 출력이 회색 없이 또렷하고 2배가 1배를 늘린 것과 같은지) |
 | `GameDungeonTests.cpp` | topview | 던전 생성·방 템플릿·방 전환·조우·함정·층 진행·방 크기·피격 이벤트·런 흐름 |
 | `GameCombatTests.cpp` | topview | 적 스크립트·근접·패링과 가드·투사체·적 원형·구르기·가드 브레이크·환경 시너지 |
 | `GameProgressTests.cpp` | topview | 유물·보스·보상·스킬·무기·데이터·모드·오디오·디버그 API·플레이어 스크립트·입력·게임 매니페스트만으로 스크립트 컴파일 |
@@ -119,7 +120,7 @@ raylib 은 받은 뒤 `Tools/patch_raylib.cmake` 로 고친다(`PATCH_COMMAND`, 
 | `Include/Loom/` | 공개 API 헤더(`Loom.h` 등). 외부 프로젝트는 `Loom::Core` 를 링크해 쓴다 |
 | `Source/Loom/` | 언어 본체 구현 및 내부 헤더(`loom_core`), 테스트·CLI용 디버그 유틸리티(`loom_debug`) |
 | `Source/Cli/` | `loom.exe` (`LOOM_BUILD_CLI`) |
-| `Framework/` | 샘플 게임들이 같이 쓰는 2계층 플랫폼 셸과 공통 도구(`game_framework`). 샘플과 함께 `LOOM_BUILD_GAME` 으로 켠다 |
+| `Framework/` | 샘플 게임들이 같이 쓰는 2계층 플랫폼 셸과 공통 도구(`game_framework`), 프레임워크 에셋(`Framework/Assets/`, 디버그 글꼴). 샘플과 함께 `LOOM_BUILD_GAME` 으로 켠다 |
 | `Game/TopView/` | 탑다운 샘플 게임(`topview_sim`, `loom_topview.exe`, `Scripts/Enemy.loom`) |
 | `Game/SideView/` | 횡스크롤 샘플 게임(`sideview_sim`, `loom_sideview.exe`) |
 | `Game/Survivor/` | 서바이버 샘플 게임(`survivor_sim`, `loom_survivor.exe`) |

@@ -10,7 +10,6 @@ Loom 스크립트 엔진과 raylib 기반 Pyxel 스타일 레트로 게임(PC·�
 
 ## 공통: 게임 프레임워크 (`Framework/`)
 
-- **한글 글꼴**: 세 샘플 모두 화면 글자를 raylib 기본 글꼴(ASCII)로 그린다. 한국어 대사·UI 를 쓰려면 비트맵 글꼴 로드와 그리기를 프레임워크에 더하고 웹·안드로이드 에셋 묶음에도 넣는다
 - **렌더링: HDR 포워드와 블룸**: 도트는 각지게 두고 빛만 부드럽게 번지게 한다. HDR 포워드 구조(HDR 씬 버퍼 → 밝기 임계값 블룸 → 채널별 클램프)를 쓴다
   - 그래픽 기준(Unity URP 최소 사양에 맞춘 데스크톱 GL 3.3, 안드로이드 GLES 3.1, 웹 WebGL2 와 RGBA16F 렌더 타깃·`EXT_color_buffer_float`, 못 미치면 안내 화면), HDR 캔버스(RGBA16F 선형 씬 버퍼, 표준 스프라이트 셰이더, 머티리얼 API), 블룸·화면 해상도 최종 패스(`PostFxSettings`)와 GPU 테스트는 들어가 있다([`architecture.md`](architecture.md) 그래픽 기준·HDR 캔버스·HDR 후처리). 서바이버는 HDR 캔버스와 블룸을 켰다([`sample_survivor.md`](sample_survivor.md) 렌더링). 횡스크롤은 HDR 캔버스와 블룸에 뒷벽 횃불과 폭발의 점광원으로 캐릭터 림 라이트와 뒷벽·타일 확산을 켰다([`sample_sideview.md`](sample_sideview.md) 아트). 탑다운은 HDR 대신 LDR 캔버스에 CRT 출력을 쓴다([`architecture.md`](architecture.md) CRT 출력). 낮은 사양용 LDR 대체 경로는 두지 않는다. raylib 에는 Vulkan·WebGPU 백엔드가 없어 GL 계열만 쓴다
   - 그리기는 raylib 의 ES 3.0 API 로 한다. ES 3.1 기능(컴퓨트 셰이더·SSBO)은 raylib 이 데스크톱 GL 4.3 에서만 감싸므로 쓰지 않는다. 셰이더는 공통 기능인 GLSL ES 3.00 으로 쓰고 데스크톱은 버전 머리말만 `330` 으로 바꾼다
@@ -26,12 +25,12 @@ Loom 스크립트 엔진과 raylib 기반 Pyxel 스타일 레트로 게임(PC·�
 
 - **샘플과 나누기**: 여러 게임이 쓸 기능(렌더링·입력·글꼴·소리·레벨 형식·저장·빌드)은 `Framework/`·`Source/` 에 넣고 결이 맞는 샘플에서 검증한다. 이 게임에만 있는 것(적·어빌리티·방·밸런스·연출)은 `Project/` 에 바로 넣고 샘플에서 먼저 만들지 않는다. 횡스크롤 샘플은 복사한 뒤로 게임 기능을 더하지 않고, 프레임워크 변경이 횡스크롤 장르를 깨뜨리지 않는지 보는 회귀 샘플로 둔다. 소리(칩튠 신디사이저·재생 코어)는 탑다운에서 검증한 것으로 보고 횡스크롤·서바이버 샘플에는 붙이지 않는다
 - **시작 전 프레임워크**
-  - 한글 글꼴(위 "공통: 게임 프레임워크")
   - 레벨 형식: 텍스트 방 지도(`Game/SideView/Rooms/`)는 방이 수십 개로 늘거나 엔티티마다 속성이 붙으면 다루기 어렵다. LDtk 같은 레벨 에디터의 파일을 읽는 로더를 프레임워크에 두고 횡스크롤 샘플 방으로 검증한다
   - 메뉴·설정 화면과 게임 옵션 저장(위 HDR 항목 "그다음"의 옵션 저장과 같은 일)
   - 아트: 샘플 아틀라스는 생성기(`Tools/generate_sideview_atlas.py`)가 그린다. 직접 그린 PNG 를 아틀라스와 레이아웃으로 묶는 경로를 정한다
 - **시작할 때 할 일**
   - `Game/SideView/` 를 `Project/<이름>/` 으로 복사하고 네임스페이스, CMake 타깃(`<이름>_sim`·`loom_<이름>`·테스트·캡처 도구, `loom_sources_exist` 로 감싼다), `build.bat <이름>` 대상, `host_manifest.json`, 웹 페이지와 안드로이드 플레이버를 따로 만든다
+  - 게임 화면 글꼴을 골라 게임 에셋에 넣는다. 프레임워크의 디버그 글꼴(Neo둥근모, [`architecture.md`](architecture.md) 디버그 글꼴)은 오류 띠 같은 개발용 글자에만 쓴다
   - 게임 문서는 `Docs/project_<이름>.md` 하나로 시작한다(`sample_*` 문서와 같은 구성). [`architecture.md`](architecture.md) 타깃 표, [`build.md`](build.md), `AGENTS.md`(읽을 문서, `loom.exe check` 명령, 빌드 대상)에 더한다
 - **첫 목표**: 시작부터 어빌리티 하나와 보스 하나를 거쳐 끝까지 10~15분에 도는 한 판을 만들어 다른 사람에게 플레이테스트를 받는다. 조작감과 카메라는 이 한 판 위에서 다듬는다
 

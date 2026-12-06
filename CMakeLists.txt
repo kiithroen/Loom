@@ -179,18 +179,22 @@ if(LOOM_BUILD_GAME)
         Framework/PostFx.cpp
         Framework/GpuSync.cpp
         Framework/Crt.cpp
+        Framework/DebugFont.cpp
     )
     target_link_libraries(game_framework PUBLIC game_framework_headers raylib PRIVATE loom_project_options)
+    # 데스크톱 개발용 프레임워크 에셋 폴더(Framework/AssetDir.h 의 FrameworkAssetRoot)
+    target_compile_definitions(game_framework PUBLIC LOOM_FRAMEWORK_ASSET_DIR="${CMAKE_CURRENT_SOURCE_DIR}/Framework/Assets")
     if(ANDROID)
         # raylib 은 native_app_glue 헤더 경로를 자기 디렉터리에만 건다(Framework/AndroidGlue.h)
         target_include_directories(game_framework PRIVATE "${ANDROID_NDK}/sources/android/native_app_glue")
     endif()
 
-    # 웹 게임 대상의 공통 링크 설정. game_dir 아래의 각 폴더(ARGN)를 가상 파일 시스템 루트(/폴더)에 미리 싣는다
+    # 웹 게임 대상의 공통 링크 설정. game_dir 아래의 각 폴더(ARGN)를 가상 파일 시스템 루트(/폴더)에, 프레임워크 공용 에셋
+    # (Framework/Assets)을 /Framework 에 미리 싣는다
     function(loom_web_game target game_dir)
         set_target_properties(${target} PROPERTIES SUFFIX ".html")
-        set(_preload)
-        set(_globs)
+        set(_preload "SHELL:--preload-file \"${CMAKE_CURRENT_SOURCE_DIR}/Framework/Assets@/Framework\"")
+        set(_globs "${CMAKE_CURRENT_SOURCE_DIR}/Framework/Assets/*")
         foreach(_sub IN LISTS ARGN)
             list(APPEND _preload "SHELL:--preload-file \"${CMAKE_CURRENT_SOURCE_DIR}/${game_dir}/${_sub}@/${_sub}\"")
             list(APPEND _globs "${CMAKE_CURRENT_SOURCE_DIR}/${game_dir}/${_sub}/*")

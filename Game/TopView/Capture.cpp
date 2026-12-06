@@ -11,6 +11,7 @@
 #include "Art.h"
 #include "Framework/App.h"
 #include "Framework/AssetDir.h"
+#include "Framework/DebugFont.h"
 #include "Framework/FrameSheet.h"
 #include "Framework/Profiler.h"
 #include "Framework/ScriptCounters.h"
@@ -767,6 +768,7 @@ int main(int argc, char** argv) {
     SetTraceLogLevel(LOG_WARNING);
     SetConfigFlags(FLAG_WINDOW_HIDDEN);
     InitWindow(game::kVirtualWidth, game::kVirtualHeight, "loom_topview_capture");
+    framework::LoadDebugFont();  // 게임처럼 오류 띠를 한글 디버그 글꼴로 그린다
 
     game::World world;
     std::string err;
@@ -795,6 +797,7 @@ int main(int argc, char** argv) {
             std::printf("저장: %s\n", argv[2]);
         }
     }
+    framework::UnloadDebugFont();
     CloseWindow();
     return code;
 }

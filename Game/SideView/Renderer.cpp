@@ -592,10 +592,10 @@ void RenderWorld(const World& world, const SpriteSheet& sheet, const RenderOverl
     }
     // 로드 오류가 먼저다. 없으면 스크립트 런타임 오류 중 첫 것(원인일 가능성이 가장 크다)을 보인다
     if (!overlay.loadError.empty()) {
-        framework::DrawErrorStrip(overlay.loadError, kVirtualWidth, kVirtualHeight, 14, 10, kHudBack, kError);
+        framework::DrawErrorStrip(overlay.loadError, kVirtualWidth, kVirtualHeight, kHudBack, kError);
     } else if (!world.RuntimeErrors().empty()) {
-        framework::DrawErrorStrip(loom::FormatDiagnostic(world.RuntimeErrors().front()), kVirtualWidth, kVirtualHeight, 14, 10,
-                                  kHudBack, kError);
+        framework::DrawErrorStrip(loom::FormatDiagnostic(world.RuntimeErrors().front()), kVirtualWidth, kVirtualHeight, kHudBack,
+                                  kError);
     }
 }
 

@@ -48,6 +48,13 @@ val syncAssetTasks = loomGames.flatMap { game ->
     game.assetDirs.map { (dir, extension) -> registerSyncAssetTask(game, dir, extension) }
 }
 
+// 프레임워크 공용 에셋(Framework/Assets, 디버그 글꼴)을 모든 플레이버 APK 의 assets/Framework/ 에 넣는다(Framework/AssetDir.h)
+val frameworkAssetsDir = layout.buildDirectory.dir("generated/loomAssets/framework")
+val syncFrameworkAssets = tasks.register<Sync>("syncLoomFrameworkAssets") {
+    from("../../Framework/Assets")
+    into(frameworkAssetsDir.map { it.dir("Framework") })
+}
+
 // 릴리스 서명 정보. Android/keystore.properties(git 에 올리지 않는다)를 먼저 보고, 거기 없는 키는 환경변수에서 읽는다
 val keystoreProps = Properties().apply {
     val file = rootProject.file("keystore.properties")
@@ -142,10 +149,12 @@ android {
     }
     // 서드파티 라이선스 고지(THIRD_PARTY_LICENSES.txt)를 모든 플레이버 APK 의 assets/ 맨 위에 넣는다
     sourceSets["main"].assets.srcDir("../../Licenses")
+    sourceSets["main"].assets.srcDir(frameworkAssetsDir)
 }
 
 tasks.named("preBuild") {
     dependsOn(syncAssetTasks)
+    dependsOn(syncFrameworkAssets)
 }
 
 // 서명하지 않은 릴리스 묶음은 스토어에 올릴 수 없으므로, 네이티브 빌드에 들어가기 전에 멈춘다

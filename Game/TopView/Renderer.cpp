@@ -1542,7 +1542,7 @@ void RenderWorld(const SpriteAtlas& atlas, const World& world, int width, int he
 
         // 오류·로그 오버레이 (있을 때만 표시)
         if (!state.loadError.empty()) {
-            framework::DrawErrorStrip(state.loadError, width, height, 12, 10, Color{120, 20, 20, 220}, WHITE);
+            framework::DrawErrorStrip(state.loadError, width, height, Color{120, 20, 20, 220}, WHITE);
         }
 
         if (state.debugHud) {
@@ -1606,8 +1606,8 @@ void RenderWorld(const SpriteAtlas& atlas, const World& world, int width, int he
                 }
             }
         } else if (!world.RuntimeErrors().empty()) {
-            framework::DrawErrorStrip(loom::FormatDiagnostic(world.RuntimeErrors().back()), width, height, 12, 10,
-                                      Color{120, 20, 20, 220}, WHITE);
+            framework::DrawErrorStrip(loom::FormatDiagnostic(world.RuntimeErrors().back()), width, height, Color{120, 20, 20, 220},
+                                      WHITE);
         } else if (!world.Logs().empty() && !world.Dialogue().active) {
             // 대화창이 화면 아래를 차지하는 동안에는 마지막 로그 줄을 숨긴다
             DrawRectangle(0, height - 12, width, 12, Color{16, 16, 22, 180});

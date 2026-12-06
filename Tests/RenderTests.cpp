@@ -12,6 +12,7 @@
 #include <vector>
 
 #include "Framework/App.h"
+#include "Framework/DebugFont.h"
 #include "Framework/GraphicsBaseline.h"
 #include "Framework/SceneShader.h"
 #include "Framework/SpriteGlow.h"
@@ -1015,6 +1016,76 @@ bool TestCrtCurvature(std::string& error) {
     return true;
 }
 
+// 한글 디버그 글꼴: 아틀라스는 보장 텍스처 크기 안이고, 한글 음절은 정사각형 한 칸(글꼴 크기), ASCII 는 그보다 좁고,
+// 싣지 않은 글자는 '?' 로 대체된다.
+// 정수 배로 그린 글자는 회색 없이 글자색·투명 두 값뿐이고, 2배 출력은 1배 출력을 픽셀마다 2x2 로 늘린 것과 같다
+bool TestDebugFont(std::string& error) {
+    if (!framework::LoadDebugFont()) {
+        error = "디버그 글꼴을 싣지 못했다";
+        return false;
+    }
+    const Texture2D atlas = framework::GetDebugFont().texture;
+    if (atlas.width > framework::kDebugFontAtlasWidth || atlas.height > framework::kDebugFontAtlasWidth) {
+        error = "글꼴 아틀라스가 " + std::to_string(atlas.width) + "x" + std::to_string(atlas.height) + " 로 보장 크기를 넘는다";
+        framework::UnloadDebugFont();
+        return false;
+    }
+    const int hangul = framework::MeasureDebugText("가");
+    const int ascii = framework::MeasureDebugText("A");
+    if (hangul != framework::kDebugFontSize || framework::MeasureDebugText("힣") != hangul || ascii <= 0 || ascii >= hangul) {
+        error = "글자 폭이 어긋났다: 가 " + std::to_string(hangul) + ", 힣 " + std::to_string(framework::MeasureDebugText("힣")) +
+                ", A " + std::to_string(ascii);
+        framework::UnloadDebugFont();
+        return false;
+    }
+    if (framework::MeasureDebugText("一") != framework::MeasureDebugText("?") || framework::MeasureDebugText("가", 2) != hangul * 2) {
+        error = "'?' 대체나 2배 폭이 어긋났다";
+        framework::UnloadDebugFont();
+        return false;
+    }
+    const int w = hangul + ascii;
+    const int h = framework::DebugTextHeight();
+    std::vector<Color> single;
+    for (int scale : {1, 2}) {
+        RenderTexture2D target = LoadRenderTexture(w * scale, h * scale);
+        BeginTextureMode(target);
+        ClearBackground(BLANK);
+        framework::DrawDebugText("가A", 0, 0, WHITE, scale);
+        EndTextureMode();
+        const std::vector<Color> pixels = ReadTexture<Color>(target.texture);
+        UnloadRenderTexture(target);
+        int litHangul = 0;
+        int litAscii = 0;
+        for (int y = 0; y < h * scale && error.empty(); ++y) {
+            for (int x = 0; x < w * scale; ++x) {
+                const Color c = pixels[static_cast<size_t>(y) * w * scale + x];
+                if (!SameColor(c, BLANK) && !SameColor(c, WHITE)) {
+                    error = std::to_string(scale) + "배 (" + std::to_string(x) + "," + std::to_string(y) + ") 가 " + ColorText(c) +
+                            " 다(글자색·투명이 아니다)";
+                    break;
+                }
+                if (SameColor(c, WHITE)) {
+                    (x < hangul * scale ? litHangul : litAscii)++;
+                }
+                if (scale == 2 && !SameColor(c, single[static_cast<size_t>(y / 2) * w + x / 2])) {
+                    error = "2배 출력 (" + std::to_string(x) + "," + std::to_string(y) + ") 가 1배를 늘린 것과 다르다";
+                    break;
+                }
+            }
+        }
+        if (error.empty() && (litHangul == 0 || litAscii == 0)) {
+            error = std::to_string(scale) + "배에서 글자가 그려지지 않았다";
+        }
+        if (!error.empty()) {
+            framework::UnloadDebugFont();
+            return false;
+        }
+        single = pixels;
+    }
+    framework::UnloadDebugFont();
+    return true;
+}
+
 bool NoWindow(std::string& error) {
     error = "숨긴 창의 그래픽 컨텍스트를 만들지 못했다";
     return false;
@@ -1052,5 +1123,6 @@ void RunRenderTests(int& passed, int& failed) {
     RunTest("Render/crt_identity", TestCrtIdentity, passed, failed);
     RunTest("Render/crt_scanline_mask", TestCrtScanlineMask, passed, failed);
     RunTest("Render/crt_curvature", TestCrtCurvature, passed, failed);
+    RunTest("Render/debug_font", TestDebugFont, passed, failed);
     CloseWindow();
 }

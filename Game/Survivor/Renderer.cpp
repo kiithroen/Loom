@@ -519,7 +519,7 @@ void DrawResult(const World& world) {
 }
 
 void DrawBottomStrip(std::string_view text, Color color) {
-    framework::DrawErrorStrip(text, kVirtualWidth, kVirtualHeight, 12, kFont, Fade(kHudBack, kBottomStripAlpha), color);
+    framework::DrawErrorStrip(text, kVirtualWidth, kVirtualHeight, Fade(kHudBack, kBottomStripAlpha), color);
 }
 
 }  // namespace

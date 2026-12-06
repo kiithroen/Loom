@@ -4,6 +4,7 @@
 #include <cmath>
 #include <memory>
 
+#include "Framework/DebugFont.h"
 #include "Framework/FixedLoop.h"
 #include "Framework/GraphicsBaseline.h"
 #include "Framework/PostFx.h"
@@ -1014,6 +1015,7 @@ int RunApp(const AppConfig& config, AppHooks hooks) {
     }
     SetExitKey(KEY_NULL);  // ESC 는 Pause 다. raylib 기본값이면 ESC 가 창을 닫는다
     InitAudioDevice();
+    LoadDebugFont();
 #ifndef __EMSCRIPTEN__
     // 틱 레이트보다 자주 그려도 바뀌는 것이 없다. 고주사율 모니터와 수직 동기가 꺼진 환경(드라이버 설정)에서 프레임 상한이 된다.
     // 웹은 브라우저가 requestAnimationFrame 으로 화면 주사율만큼 부르고, 틱이 돌지 않은 프레임은 Frame 이 출력을 건너뛴다
@@ -1051,6 +1053,7 @@ int RunApp(const AppConfig& config, AppHooks hooks) {
 #endif
     }
 
+    UnloadDebugFont();
     CloseAudioDevice();
     CloseWindow();
     return 0;

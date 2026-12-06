@@ -16,6 +16,7 @@
 
 #include "Framework/App.h"
 #include "Framework/AssetDir.h"
+#include "Framework/DebugFont.h"
 #include "Framework/FrameSheet.h"
 #include "Framework/GpuSync.h"
 #include "Framework/Profiler.h"
@@ -286,6 +287,7 @@ int main(int argc, char** argv) {
     SetTraceLogLevel(LOG_WARNING);
     SetConfigFlags(FLAG_WINDOW_HIDDEN);
     InitWindow(survivor::kVirtualWidth, survivor::kVirtualHeight, "loom_survivor_capture");
+    framework::LoadDebugFont();  // 게임처럼 오류 띠를 한글 디버그 글꼴로 그린다
 
     survivor::World world;
     std::string err;
@@ -414,6 +416,7 @@ int main(int argc, char** argv) {
     }
     UnloadRenderTexture(screen);
     art.Unload();
+    framework::UnloadDebugFont();
     CloseWindow();
     return code;
 }

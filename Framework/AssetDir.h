@@ -32,4 +32,22 @@ inline std::filesystem::path GameAssetRoot(const std::filesystem::path& devDir) 
 #endif
 }
 
+// 프레임워크 공용 에셋 폴더(소스는 Framework/Assets, 디버그 글꼴 등)의 뿌리. 웹은 가상 파일 시스템의 /Framework, 안드로이드는
+// APK 에셋의 Framework 폴더다. 데스크톱은 실행 파일 옆에 Framework 폴더가 있으면(배포 묶음) 그곳을, 없으면 빌드 때 박은
+// 개발용 소스 폴더(game_framework 의 LOOM_FRAMEWORK_ASSET_DIR)를 쓴다
+inline std::filesystem::path FrameworkAssetRoot() {
+#if defined(__ANDROID__)
+    return "Framework";
+#elif defined(__EMSCRIPTEN__)
+    return "/Framework";
+#else
+    std::error_code ec;
+    const std::filesystem::path bundled = std::filesystem::path(GetApplicationDirectory()) / "Framework";
+    if (std::filesystem::is_directory(bundled, ec)) {
+        return bundled;
+    }
+    return LOOM_FRAMEWORK_ASSET_DIR;
+#endif
+}
+
 }  // namespace framework
