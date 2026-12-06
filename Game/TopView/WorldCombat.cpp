@@ -467,7 +467,7 @@ bool World::ApplyPlayerDamage(int damage) {
     player_.hurtFlashTicks = kHurtFlashTicks;
     player_.invulnTicks = kPlayerInvulnTicks;
     roomDamaged_ = true;
-    AddShake(kShakeMediumPx, kShakeMediumTicks);
+    shake_.Add(kShakeMediumPx, kShakeMediumTicks);
     NotifyGameMode("PlayerDamaged");
     NotifyRelics("PlayerDamaged");
     if (player_.hp == 0) {

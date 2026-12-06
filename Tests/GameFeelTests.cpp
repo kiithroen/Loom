@@ -49,7 +49,7 @@ bool TestFeelEffects(std::string& reason) {
         reason = "평타 명중에 약한 화면 흔들림이 걸리지 않았다";
         return false;
     }
-    auto [ox, oy] = world.ShakeOffset();
+    auto [ox, oy] = world.Shake().Offset();
     if (ox == 0.0f && oy == 0.0f) {
         reason = "흔들림 오프셋이 0 이다";
         return false;
@@ -88,7 +88,7 @@ bool TestFeelEffects(std::string& reason) {
     for (int i = 0; i < framework::kTickRate; ++i) {
         world.Step({});
     }
-    auto [ex, ey] = world.ShakeOffset();
+    auto [ex, ey] = world.Shake().Offset();
     if (world.LiveParticleCount() != 0 || world.Shake().ticks != 0 || ex != 0.0f || ey != 0.0f) {
         reason = "파티클·흔들림이 수명이 다한 뒤에도 남아 있다";
         return false;

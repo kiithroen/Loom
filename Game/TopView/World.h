@@ -13,6 +13,7 @@
 #include "Dungeon.h"
 #include "Framework/ChoicePrompt.h"
 #include "Framework/ObjectTable.h"
+#include "Framework/ScreenFx.h"
 #include "Framework/ScriptSlot.h"
 #include "Loom/ScriptRuntime.h"
 #include "GameData.h"
@@ -556,13 +557,6 @@ struct Particle {
     int maxLife = 0;
 };
 
-// 방 렌더링 오프셋 진동. 남은 틱에 비례해 세기가 줄어든다
-struct ScreenShake {
-    float magnitude = 0.0f;
-    int ticks = 0;
-    int totalTicks = 0;
-};
-
 struct RoomTransition {
     bool active = false;
     int fromRoom = -1;
@@ -738,9 +732,8 @@ public:
     std::string_view PlayerScriptName() const;
     loom::ObjectHandle PlayerHandle() const;
     int HitstopTicks() const { return hitstopTicks_; }
-    const ScreenShake& Shake() const { return shake_; }
-    // 이번 틱의 방 렌더링 흔들림 오프셋(px). 남은 틱 수만으로 정해지는 결정적 값이다
-    std::pair<float, float> ShakeOffset() const;
+    // 방 렌더링 흔들림. 렌더러가 Offset() 을 방 원점에만 더한다
+    const framework::ScreenShake& Shake() const { return shake_; }
     const std::array<Particle, kMaxParticles>& Particles() const { return particles_; }
     int LiveParticleCount() const;
     bool IsWall(int tx, int ty) const;
@@ -928,8 +921,6 @@ private:
     static int MoveSubsteps(float dx, float dy, float radius);
     bool CollidesCircleWithMap(float cx, float cy, float radius, bool blockDoors = false) const;
     void EmitSfx(SfxId sfx);
-    // 지금 흔들림보다 센 흔들림만 덮어쓴다(남은 세기 기준)
-    void AddShake(float magnitude, int ticks);
     // (dirX, dirY) 를 중심으로 ±spreadRad 범위에 count 개를 뿌린다. 방향이 0 이면 사방으로 뿌린다.
     // 풀이 차면 가장 오래 전에 쓴 칸부터 덮어쓴다. 연출 전용 난수(fxRng_)만 쓰므로 게임 난수 순서에 영향이 없다
     void SpawnParticles(ParticleKind kind, float x, float y, int count, float dirX, float dirY, float spreadRad,
@@ -1002,7 +993,7 @@ private:
     framework::ScriptSlot roomController_;
     std::vector<Projectile> projectiles_;
     int hitstopTicks_ = 0;
-    ScreenShake shake_{};
+    framework::ScreenShake shake_{};
     std::array<Particle, kMaxParticles> particles_{};
     size_t nextParticle_ = 0;
     uint32_t fxRng_ = 1;

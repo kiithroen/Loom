@@ -191,9 +191,7 @@ void World::Step(const Input& input) {
         runStats_.ticks++;
     }
     // 흔들림은 히트스톱·방 전환 중에도 줄어든다. 파티클은 히트스톱 동안 함께 멈춘다
-    if (shake_.ticks > 0) {
-        shake_.ticks--;
-    }
+    shake_.Step();
     if (transition_.active) {
         LOOM_PROFILE_SCOPE("Transition");
         transition_.tick++;

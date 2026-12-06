@@ -7,29 +7,6 @@
 namespace game {
 using namespace detail;
 
-void World::AddShake(float magnitude, int ticks) {
-    if (magnitude <= 0.0f || ticks <= 0) {
-        return;
-    }
-    const float remaining =
-        shake_.totalTicks > 0 ? shake_.magnitude * static_cast<float>(shake_.ticks) / static_cast<float>(shake_.totalTicks)
-                              : 0.0f;
-    if (magnitude >= remaining) {
-        shake_ = {magnitude, ticks, ticks};
-    }
-}
-
-std::pair<float, float> World::ShakeOffset() const {
-    if (shake_.ticks <= 0 || shake_.totalTicks <= 0) {
-        return {0.0f, 0.0f};
-    }
-    // 틱마다 좌우를 뒤집고 두 틱마다 위아래를 뒤집어 같은 남은 틱이면 언제나 같은 오프셋이 나온다
-    const float amp = shake_.magnitude * static_cast<float>(shake_.ticks) / static_cast<float>(shake_.totalTicks);
-    const float sx = (shake_.ticks % 2 == 0) ? 1.0f : -1.0f;
-    const float sy = ((shake_.ticks / 2) % 2 == 0) ? 0.6f : -0.6f;
-    return {amp * sx, amp * sy};
-}
-
 int World::LiveParticleCount() const {
     return static_cast<int>(
         std::count_if(particles_.begin(), particles_.end(), [](const Particle& p) { return p.life > 0; }));
@@ -71,37 +48,37 @@ void World::FxEnemyHit(float x, float y, float dirX, float dirY, bool shake) {
     SpawnParticles(ParticleKind::HitFlash, x, y, 1, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 6);
     SpawnParticles(ParticleKind::Spark, x, y, count, dirX, dirY, 1.0f, 80.0f, 176.0f, 9);
     if (shake) {
-        AddShake(kShakeLightPx, kShakeLightTicks);
+        shake_.Add(kShakeLightPx, kShakeLightTicks);
     }
 }
 
 void World::FxGuard(float x, float y, float dirX, float dirY) {
     SpawnParticles(ParticleKind::Spark, x, y, 4, dirX, dirY, 0.9f, 40.0f, 96.0f, 7);
-    AddShake(kShakeMediumPx, kShakeMediumTicks);
+    shake_.Add(kShakeMediumPx, kShakeMediumTicks);
 }
 
 void World::FxParry(float x, float y) {
     SpawnParticles(ParticleKind::ParryCross, x, y, 1, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 12);
     SpawnParticles(ParticleKind::GoldSpark, x, y, 10, 0.0f, 0.0f, 0.0f, 72.0f, 136.0f, 10);
-    AddShake(kShakeHeavyPx, kShakeHeavyTicks);
+    shake_.Add(kShakeHeavyPx, kShakeHeavyTicks);
 }
 
 void World::FxWallSlam(float x, float y) {
     SpawnParticles(ParticleKind::Debris, x, y, 5, 0.0f, 0.0f, 0.0f, 24.0f, 64.0f, 10);
-    AddShake(kShakeHeavyPx, kShakeHeavyTicks);
+    shake_.Add(kShakeHeavyPx, kShakeHeavyTicks);
 }
 
 void World::FxPillarCrash(float x, float y) {
     SpawnParticles(ParticleKind::Debris, x, y, 10, 0.0f, 0.0f, 0.0f, 32.0f, 96.0f, 14);
     SpawnParticles(ParticleKind::Dust, x, y, 4, 0.0f, 0.0f, 0.0f, 12.8f, 28.8f, 16);
-    AddShake(kShakeHeavyPx, kShakeHeavyTicks);
+    shake_.Add(kShakeHeavyPx, kShakeHeavyTicks);
 }
 
 void World::FxShatter(float x, float y, TileKind kind) {
     const ParticleKind chip = kind == TileKind::Bones ? ParticleKind::BoneChip : ParticleKind::Shard;
     SpawnParticles(chip, x, y, 9, 0.0f, 0.0f, 0.0f, 40.0f, 104.0f, 14);
     SpawnParticles(ParticleKind::Dust, x, y, 3, 0.0f, 0.0f, 0.0f, 9.6f, 25.6f, 14);
-    AddShake(kShakeLightPx, kShakeLightTicks);
+    shake_.Add(kShakeLightPx, kShakeLightTicks);
 }
 
 void World::FxRollDust(float x, float y, float dirX, float dirY) {
@@ -116,7 +93,7 @@ void World::FxClank(float x, float y, float dirX, float dirY) {
 
 void World::FxSpin(float x, float y) {
     SpawnParticles(ParticleKind::Spark, x, y, 8, 0.0f, 0.0f, 0.0f, 80.0f, 144.0f, 9);
-    AddShake(kShakeHeavyPx, kShakeHeavyTicks);
+    shake_.Add(kShakeHeavyPx, kShakeHeavyTicks);
 }
 
 void World::StepParticles() {

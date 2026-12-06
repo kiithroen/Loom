@@ -51,7 +51,7 @@ void World::Reset() {
     sfxEvents_.clear();
     tick_ = 0;
     hitstopTicks_ = 0;
-    shake_ = {};
+    shake_.Clear();
     particles_ = {};
     nextParticle_ = 0;
     fxRng_ = 1;
@@ -223,7 +223,7 @@ void World::EnterFloor(int floorNumber) {
     stairs_ = {};
     hitstopTicks_ = 0;
     particles_ = {};
-    shake_ = {};
+    shake_.Clear();
     transition_ = {};
     ResetPlayerTransientState();
     if (player_.guard.breakTicks > 0) {

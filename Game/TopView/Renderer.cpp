@@ -1351,7 +1351,7 @@ void RenderWorld(const SpriteAtlas& atlas, const World& world, int width, int he
             DrawPlayerOverlay(px, py, player);
         } else {
             auto [camX, camY] = ComputeCameraOffset(world.CurrentRoom(), player.x, player.y);
-            auto [shakeX, shakeY] = world.ShakeOffset();
+            auto [shakeX, shakeY] = world.Shake().Offset();
             const int originX = -camX + static_cast<int>(std::lround(shakeX));
             const int originY = kHudHeight - camY + static_cast<int>(std::lround(shakeY));
             {

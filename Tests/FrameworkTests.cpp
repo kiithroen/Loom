@@ -5,6 +5,7 @@
 // framework::AppendSilhouette 의 실루엣 사본 규칙, framework::FitToWidth 의 글줄 줄이기 규칙, framework::HotReload 의 다시 읽기 판단,
 // framework::GraphicsBaselineFailure 의 그래픽 기준 판정,
 // framework::OptionsText 의 키=값 줄 규칙과 공통 옵션(GameOptions) 읽기·쓰기·마스터 볼륨 곡선, framework::OptionsMenu 의 줄·커서·값 바꾸기 규칙,
+// framework::FxPulse 의 센 쪽 우선·선형 감쇠와 framework::ScreenShake 의 결정적 오프셋 규칙,
 // 월드 좌표 규약 도우미(Framework/WorldSpace.h)의 반올림·칸 번호·틱 변환을 확인한다
 
 #include <algorithm>
@@ -24,6 +25,7 @@
 #include "Framework/ObjectTable.h"
 #include "Framework/Options.h"
 #include "Framework/OptionsMenu.h"
+#include "Framework/ScreenFx.h"
 #include "Framework/ScriptSlot.h"
 #include "Framework/Profiler.h"
 #include "Framework/Silhouette.h"
@@ -1237,6 +1239,94 @@ bool RunOptionsMenuTest(std::string& reason) {
     return true;
 }
 
+// 화면 흔들림: 남은 세기보다 약한 흔들림은 버리고, 세기는 남은 틱에 비례해 줄며, 오프셋은 남은 틱만으로 정해진다
+bool RunScreenShakeTest(std::string& reason) {
+    constexpr float kEps = 1e-5f;
+    framework::ScreenShake shake;
+    auto [zx, zy] = shake.Offset();
+    if (shake.Active() || zx != 0.0f || zy != 0.0f) {
+        reason = "빈 흔들림의 오프셋이 0 이 아니다";
+        return false;
+    }
+    shake.Add(0.0f, 5);
+    shake.Add(3.0f, 0);
+    if (shake.Active()) {
+        reason = "세기나 틱이 0 인 흔들림이 걸렸다";
+        return false;
+    }
+
+    shake.Add(4.0f, 8);
+    if (!shake.Active() || std::fabs(shake.Amplitude() - 4.0f) > kEps) {
+        reason = "처음 건 흔들림의 세기가 시작 세기와 다르다";
+        return false;
+    }
+    // 오프셋 크기는 남은 세기이고, 세로는 가로의 비율만큼이다
+    const framework::ShakeOffset first = shake.Offset();
+    if (std::fabs(std::fabs(first.x) - shake.Amplitude()) > kEps ||
+        std::fabs(std::fabs(first.y) - shake.Amplitude() * framework::ScreenShake::kVerticalRatio) > kEps) {
+        reason = "오프셋 크기가 남은 세기와 맞지 않는다";
+        return false;
+    }
+    // 틱마다 가로 부호가 바뀌고, 세기는 남은 틱에 비례해 줄어든다
+    for (int i = 1; i < 8; ++i) {
+        const framework::ShakeOffset before = shake.Offset();
+        shake.Step();
+        const framework::ShakeOffset after = shake.Offset();
+        if ((before.x > 0.0f) == (after.x > 0.0f)) {
+            reason = "틱이 지났는데 가로 오프셋 부호가 그대로다";
+            return false;
+        }
+        const float expected = 4.0f * static_cast<float>(8 - i) / 8.0f;
+        if (std::fabs(shake.Amplitude() - expected) > kEps) {
+            reason = std::format("{} 틱 뒤 세기가 선형으로 줄지 않았다({} != {})", i, shake.Amplitude(), expected);
+            return false;
+        }
+    }
+    // 같은 남은 틱이면 같은 오프셋이다
+    framework::ScreenShake twin;
+    twin.Add(4.0f, 8);
+    for (int i = 0; i < 7; ++i) {
+        twin.Step();
+    }
+    if (twin.Offset().x != shake.Offset().x || twin.Offset().y != shake.Offset().y) {
+        reason = "같은 남은 틱인데 오프셋이 다르다";
+        return false;
+    }
+
+    // 남은 세기보다 약하면 버리고, 같거나 세면 처음부터 다시 시작한다
+    framework::ScreenShake strong;
+    strong.Add(4.0f, 8);
+    strong.Step();
+    strong.Step();
+    const float remaining = strong.Amplitude();
+    strong.Add(remaining - 0.5f, 20);
+    if (strong.ticks != 6 || strong.totalTicks != 8) {
+        reason = "남은 세기보다 약한 흔들림이 덮어썼다";
+        return false;
+    }
+    strong.Add(remaining, 3);
+    if (strong.ticks != 3 || strong.totalTicks != 3 || std::fabs(strong.Amplitude() - remaining) > kEps) {
+        reason = "남은 세기와 같은 흔들림이 다시 시작하지 않았다";
+        return false;
+    }
+
+    // 끝까지 줄면 멈추고, 틱을 더 보내도 음수가 되지 않는다. Clear 는 바로 멈춘다
+    for (int i = 0; i < 10; ++i) {
+        strong.Step();
+    }
+    auto [ex, ey] = strong.Offset();
+    if (strong.Active() || strong.ticks != 0 || ex != 0.0f || ey != 0.0f) {
+        reason = "다 줄어든 흔들림이 남아 있다";
+        return false;
+    }
+    shake.Clear();
+    if (shake.Active() || shake.Amplitude() != 0.0f) {
+        reason = "Clear 뒤에도 흔들림이 남아 있다";
+        return false;
+    }
+    return true;
+}
+
 }  // namespace
 
 void RunFrameworkTests(int& passed, int& failed) {
@@ -1262,4 +1352,5 @@ void RunFrameworkTests(int& passed, int& failed) {
     RunTest("Framework/options_text", RunOptionsTextTest, passed, failed);
     RunTest("Framework/game_options", RunGameOptionsTest, passed, failed);
     RunTest("Framework/options_menu", RunOptionsMenuTest, passed, failed);
+    RunTest("Framework/screen_shake", RunScreenShakeTest, passed, failed);
 }

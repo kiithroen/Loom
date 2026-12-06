@@ -268,7 +268,7 @@ void World::StartTransition(Direction dir, float toX, float toY) {
     ClearEnemies();
     ResetPlayerTransientState();
     particles_ = {};
-    shake_ = {};
+    shake_.Clear();
     transition_.active = true;
     transition_.fromRoom = currentRoomIndex_;
     transition_.toRoom = targetRoom;
