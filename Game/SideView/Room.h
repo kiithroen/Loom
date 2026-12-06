@@ -45,6 +45,14 @@ bool ParseAbility(std::string_view name, Ability& out);
 // 타일 종류. 원웨이는 위에서 내려오는 몸통만 받치는 발판이고, 옆이나 아래에서는 지나간다. 문은 물리에서 고체다
 enum class Tile : uint8_t { Empty, Solid, OneWay, Door };
 
+// 뒷벽에 걸린 횃불. 그림과 점광원만 있고 물리·스크립트와 상관없다(그 칸은 빈칸이다)
+struct Torch {
+    int tx = 0;
+    int ty = 0;
+
+    bool operator==(const Torch&) const = default;
+};
+
 // 방 왼쪽·오른쪽 끝 열의 셔터 문. 이어진 방의 반대쪽 문과 같은 줄을 차지한다
 struct Door {
     int side = 0;           // -1 왼쪽 끝 열, 1 오른쪽 끝 열
@@ -68,6 +76,7 @@ struct Room {
     int bossSpawn = -1;              // spawns 안의 보스 스폰 인덱스. 방마다 하나까지
     std::optional<Ability> reward;   // 이 방 보스를 쓰러뜨리면 얻는 어빌리티. 보스가 있는 방에만 둔다
     std::vector<Door> doors;         // 왼쪽 문, 오른쪽 문 순서. 쪽마다 하나까지
+    std::vector<Torch> torches;      // 방 텍스트를 위에서 아래로, 줄마다 왼쪽에서 오른쪽으로 읽은 순서
 
     // 방 왼쪽·오른쪽·아래 바깥은 고체로 본다(벽과 바닥). 위쪽 바깥은 빈칸이다. 문 타일도 고체다
     bool IsSolid(int tx, int ty) const;
@@ -82,7 +91,8 @@ struct Room {
 };
 
 // 방 텍스트는 kRoomHeight 줄의 지도와 그 뒤의 연결 줄이다. 끝의 빈 줄은 무시한다.
-// 지도 글자는 '#' 고체, '=' 원웨이 발판, '|' 문, '.' 빈칸, 'P' 플레이어 시작(한 개까지), 그 밖은 SpawnGlyphs 표의 스폰 지점이다(보스는 한 개까지).
+// 지도 글자는 '#' 고체, '=' 원웨이 발판, '|' 문, '.' 빈칸, '*' 뒷벽 횃불(빈칸이다), 'P' 플레이어 시작(한 개까지), 그 밖은 SpawnGlyphs 표의
+// 스폰 지점이다(보스는 한 개까지).
 // 모든 지도 줄의 길이가 같아야 하고 너비는 kViewTilesX 이상이다. 문은 왼쪽·오른쪽 끝 열에 kMinDoorRows 줄 이상 세로로 이어 둔다(쪽마다 하나).
 // 연결 줄은 빈 줄이거나 'left = 방이름'·'right = 방이름' 이고, 문이 있는 쪽에만, 꼭 적는다.
 // 'ability = 어빌리티이름' 줄은 보스가 있는 방에 한 번까지 적고, 그 보스를 쓰러뜨리면 얻는 어빌리티다

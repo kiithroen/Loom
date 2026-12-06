@@ -44,7 +44,9 @@ void main() {
 // 발광 텍셀(SpriteGlow.h, GLOW_LEVELS·GLOW_STEP 은 앞에 붙이는 정의)은 불투명으로 보고 알베도에 발광 배율을 곱한다.
 // 외곽선 패스는 spriteRect(텍셀, 끝 제외) 바깥을 투명으로 보고, 비어 있는 텍셀은 상하좌우 이웃의 최대 불투명도로 외곽선을 그린다.
 // 림 라이트(rim > 0)는 바깥 노말(5x5 이웃의 안쪽 방향 반대)을 텍셀 좌표 → 화면 좌표(미분의 전치 곱) → 캔버스 좌표(렌더 텍스처는
-// 화면 y 가 위라 y 를 뒤집는다)로 옮겨, lightDir(빛이 오는 쪽, 정규화)과의 코사인 × 띠 가중치만큼 lightColor(선형 색 × 세기)를 더한다.
+// 화면 y 가 위라 y 를 뒤집는다)로 옮겨, 빛마다 빛이 오는 쪽과의 코사인 × 감쇠 × 띠 가중치만큼 빛 색(선형 색 × 세기)을 더한다.
+// 방향광은 lightDir(빛이 오는 쪽, 정규화)·lightColor 이고, 점광원은 pointLights(xy 캔버스 위치, z 반지름)·pointColors 다
+// (쓰지 않는 칸은 색이 0 이다). 점광원 쪽 방향과 거리는 캔버스 픽셀 가운데(gl_FragCoord 를 canvasHeight 로 뒤집은 것)에서 잰다.
 // 미분은 텍셀마다 갈리는 분기 앞에서 구한다(분기 안의 미분은 정의되지 않는다)
 constexpr const char* kSpriteFragment = R"(
 in vec2 fragTexCoord;
@@ -58,6 +60,9 @@ uniform float rim;
 uniform float rimWidth;
 uniform vec2 lightDir;
 uniform vec3 lightColor;
+uniform float canvasHeight;
+uniform vec4 pointLights[MAX_POINT_LIGHTS];
+uniform vec3 pointColors[MAX_POINT_LIGHTS];
 out vec4 finalColor;
 
 vec3 srgbToLinear(vec3 c) {
@@ -80,7 +85,7 @@ float opacityAt(ivec2 p) {
     return opacity(texelFetch(texture0, p, 0).a);
 }
 
-// 텍셀 p 가 림 띠 안이면 캔버스 좌표의 바깥 노말 쪽 방향광을 돌려준다. dtdx·dtdy 는 텍셀 좌표의 화면 미분이다.
+// 텍셀 p 가 림 띠 안이면 캔버스 좌표의 바깥 노말 쪽에서 오는 빛(방향광과 점광원)을 돌려준다. dtdx·dtdy 는 텍셀 좌표의 화면 미분이다.
 // 5x5 이웃에서 가장 가까운 투명 텍셀까지 거리(dist)와, 불투명 이웃을 거리 제곱으로 나눠 더한 안쪽 방향을 구한다.
 // 이른 return·continue 없이 곱으로 합친다(WebGL(ANGLE)에서 이른 return 을 둔 판이 늘 0 을 돌려준 적이 있다)
 vec3 rimLight(ivec2 p, vec2 dtdx, vec2 dtdy) {
@@ -98,8 +103,18 @@ vec3 rimLight(ivec2 p, vec2 dtdx, vec2 dtdy) {
     float band = opacityAt(p) > 0.0 ? clamp(1.0 - (dist - 1.0) / rimWidth, 0.0, 1.0) : 0.0;
     vec2 n = vec2(-dot(inward, dtdx), dot(inward, dtdy));
     float len = length(n);
-    float facing = len > 1e-5 ? max(dot(n, lightDir) / len, 0.0) : 0.0;
-    return lightColor * (rim * band * facing);
+    vec2 normal = len > 1e-5 ? n / len : vec2(0.0);
+    vec3 light = lightColor * max(dot(normal, lightDir), 0.0);
+    vec2 frag = vec2(gl_FragCoord.x, canvasHeight - gl_FragCoord.y);
+    for (int i = 0; i < MAX_POINT_LIGHTS; ++i) {
+        vec2 toLight = pointLights[i].xy - frag;
+        float d2 = dot(toLight, toLight);
+        float radius = pointLights[i].z;
+        float fall = clamp(1.0 - d2 / max(radius * radius, 1e-4), 0.0, 1.0);
+        float facing = max(dot(normal, toLight * inversesqrt(max(d2, 1e-4))), 0.0);
+        light += pointColors[i] * (fall * fall * facing);
+    }
+    return light * (rim * band);
 }
 
 vec4 fetchInRect(ivec2 p) {
@@ -137,10 +152,10 @@ void main() {
 }
 )";
 
-// 스프라이트 셰이더 앞에 발광 텍셀 규칙(SpriteGlow.h)을 정의로 붙인다
+// 스프라이트 셰이더 앞에 발광 텍셀 규칙(SpriteGlow.h)과 점광원 상한을 정의로 붙인다
 std::string SpriteFragmentSource() {
     return "#define GLOW_LEVELS " + std::to_string(kGlowLevels) + ".0\n#define GLOW_STEP " + std::to_string(kGlowStep) +
-           "\n" + kSpriteFragment;
+           "\n#define MAX_POINT_LIGHTS " + std::to_string(kMaxPointLights) + "\n" + kSpriteFragment;
 }
 
 void SetShaderVec4(Shader shader, int loc, float x, float y, float z, float w) {
@@ -178,6 +193,9 @@ SceneShaders::SceneShaders()
     rimWidthLoc_ = GetShaderLocation(sprite_, "rimWidth");
     lightDirLoc_ = GetShaderLocation(sprite_, "lightDir");
     lightColorLoc_ = GetShaderLocation(sprite_, "lightColor");
+    canvasHeightLoc_ = GetShaderLocation(sprite_, "canvasHeight");
+    pointLightsLoc_ = GetShaderLocation(sprite_, "pointLights");
+    pointColorsLoc_ = GetShaderLocation(sprite_, "pointColors");
     UploadMaterial();
     UploadLight();
     SetOutlinePass(false, {});
@@ -190,11 +208,15 @@ SceneShaders::~SceneShaders() {
     UnloadShader(sprite_);
 }
 
-void SceneShaders::BeginScene() {
+void SceneShaders::BeginScene(int canvasHeight) {
     material_ = {};
     light_ = {};
+    pointCount_ = 0;
     UploadMaterial();
     UploadLight();
+    UploadPointLights();
+    const auto height = static_cast<float>(canvasHeight);
+    SetShaderValue(sprite_, canvasHeightLoc_, &height, SHADER_UNIFORM_FLOAT);
     SetOutlinePass(false, {});
     BeginShaderMode(sprite_);
     g_activeScene = this;
@@ -246,6 +268,32 @@ void SceneShaders::UploadLight() {
     SetShaderValue(sprite_, lightColorLoc_, color, SHADER_UNIFORM_VEC3);
 }
 
+void SceneShaders::SetPointLights(std::span<const PointLight> lights) {
+    // 유니폼은 모아 둔 그리기에도 적용되므로 먼저 보낸다
+    rlDrawRenderBatchActive();
+    pointCount_ = static_cast<int>(std::min<size_t>(lights.size(), points_.size()));
+    std::copy_n(lights.begin(), pointCount_, points_.begin());
+    UploadPointLights();
+}
+
+// 셰이더에는 점광원마다 (x, y, 반지름, 0) 과 선형 색 × 세기를 넘긴다. 쓰지 않는 칸은 0 이다
+void SceneShaders::UploadPointLights() {
+    std::array<float, kMaxPointLights * 4> lights{};
+    std::array<float, kMaxPointLights * 3> colors{};
+    for (int i = 0; i < pointCount_; ++i) {
+        const PointLight& p = points_[static_cast<size_t>(i)];
+        const auto at = static_cast<size_t>(i);
+        lights[at * 4 + 0] = p.position.x;
+        lights[at * 4 + 1] = p.position.y;
+        lights[at * 4 + 2] = std::max(0.0f, p.radius);
+        colors[at * 3 + 0] = SrgbToLinear(p.color.r / 255.0f) * p.intensity;
+        colors[at * 3 + 1] = SrgbToLinear(p.color.g / 255.0f) * p.intensity;
+        colors[at * 3 + 2] = SrgbToLinear(p.color.b / 255.0f) * p.intensity;
+    }
+    SetShaderValueV(sprite_, pointLightsLoc_, lights.data(), SHADER_UNIFORM_VEC4, kMaxPointLights);
+    SetShaderValueV(sprite_, pointColorsLoc_, colors.data(), SHADER_UNIFORM_VEC3, kMaxPointLights);
+}
+
 // 외곽선 색은 외곽선 패스에만 싣는다. 보통 그리기(DrawRectangle·DrawTexturePro)는 src 를 모르므로 외곽선을 그리지 않는다
 void SceneShaders::SetOutlinePass(bool on, Rectangle src) {
     const float k = on ? material_.outlineIntensity : 0.0f;
@@ -292,6 +340,12 @@ void ResetSpriteMaterial() { SetSpriteMaterial({}); }
 void SetDirectionalLight(const DirectionalLight& light) {
     if (g_activeScene != nullptr) {
         g_activeScene->SetLight(light);
+    }
+}
+
+void SetPointLights(std::span<const PointLight> lights) {
+    if (g_activeScene != nullptr) {
+        g_activeScene->SetPointLights(lights);
     }
 }
 

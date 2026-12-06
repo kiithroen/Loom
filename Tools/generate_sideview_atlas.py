@@ -64,6 +64,7 @@ SPRITE_GLOW = {
     "EnemyShot": {"W": 3.0, "k": 2.0, "r": 1.5},
     "Explosion": {"W": 4.0, "y": 3.0, "o": 2.0, "R": 1.5},
     "Spark": {"W": 3.0, "y": 2.0, "C": 2.0},
+    "Torch": {"W": 3.0, "y": 2.0, "o": 1.5},
 }
 
 
@@ -747,6 +748,17 @@ def door_sprites():
     return {"DoorPost": post, "Shutter": slat, "ShutterLocked": slat_locked, "ShutterRim": rim, "ShutterRimLocked": rim_locked}
 
 
+def torch_sprites():
+    # 뒷벽 횃불. 불꽃 세 프레임 아래에 쇠 받침과 벽에 박은 고리가 붙는다. 불꽃 가운데는 스프라이트 안 (3.5, 4.5) 쯤이다
+    flames = [
+        ["...o...", "...oo..", "..oyo..", "..oyyo.", ".oyWyo.", ".oyWWo.", "..oWo.."],
+        ["..o....", "..oo...", "..oyo..", ".oyyo..", ".oyWyo.", ".oWWyo.", "..oWo.."],
+        ["....o..", "...o...", "..oyo..", ".oyyyo.", ".oyWyo.", ".oyWWo.", "..oWo.."],
+    ]
+    bracket = [".65556.", "..545..", "...4...", "...3...", "..353..", "..333..", "...2..."]
+    return {"Torch": [grid_from(flame + bracket) for flame in flames]}
+
+
 def tile_sprites():
     sprites = {}
     sprites["Stone"] = [stone_tile(mask, variant) for variant in range(2) for mask in range(16)]
@@ -760,6 +772,7 @@ def tile_sprites():
     sprites["BackShadow"] = shadow
     sprites.update(platform_tiles())
     sprites.update(door_sprites())
+    sprites.update(torch_sprites())
     return sprites
 
 

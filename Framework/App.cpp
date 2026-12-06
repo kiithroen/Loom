@@ -724,7 +724,7 @@ Canvas::~Canvas() {
 void Canvas::Begin() {
     BeginTextureMode(target_);
     if (shaders_) {
-        shaders_->BeginScene();
+        shaders_->BeginScene(target_.texture.height);
     }
 }
 

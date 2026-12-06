@@ -2,10 +2,12 @@
 // 후처리(블룸·최종 패스), LDR 캔버스의 CRT 출력. 숨긴 창으로 데스크톱 GL 컨텍스트를 만들고, 그린 결과를 GPU 에서 읽어 기대값과 비교한다
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
+#include <span>
 #include <string>
 #include <vector>
 
@@ -573,111 +575,122 @@ bool TestBloom(std::string& error) {
     return true;
 }
 
-// 림 라이트: 가장자리 텍셀만 방향광을 받고, 바깥 노말(텍셀 좌표 3x3 소벨)을 그린 방향(좌우·상하 뒤집기, 확대)으로 옮긴 뒤
-// 빛이 오는 쪽과의 코사인만큼 더한다. 비대칭 모양과 대각선 빛으로 가로·세로 부호를 함께 본다. rim 이 0 인 사본은 그대로다
-bool TestRimLight(std::string& error) {
-    constexpr int kAtlas = 8;
-    constexpr int kSprite = 6;
-    // 아틀라스 (1,1) 의 6x6 스프라이트. 아틀라스 밖은 투명으로 읽히므로 둘레 두 텍셀이 비어 있는 셈이다
-    const char* kMask[kSprite] = {"##....", "####..", "######", "######", ".#####", "...###"};
-    const Color body = {40, 40, 40, 255};
-    const Color background = {0, 0, 0, 255};
-    std::vector<Color> texels(kAtlas * kAtlas, Color{0, 0, 0, 0});
-    for (int y = 0; y < kSprite; ++y) {
-        for (int x = 0; x < kSprite; ++x) {
-            if (kMask[y][x] == '#') {
-                texels[(y + 1) * kAtlas + x + 1] = body;
+// 림 라이트 검사용 스프라이트. 아틀라스 (1,1) 의 6x6 비대칭 모양이고, 아틀라스 밖은 투명으로 읽히므로 둘레 두 텍셀이 비어 있는 셈이다
+constexpr int kRimAtlas = 8;
+constexpr int kRimSprite = 6;
+constexpr const char* kRimMask[kRimSprite] = {"##....", "####..", "######", "######", ".#####", "...###"};
+constexpr Color kRimBody = {40, 40, 40, 255};
+
+Texture2D LoadRimSprite() {
+    std::vector<Color> texels(kRimAtlas * kRimAtlas, Color{0, 0, 0, 0});
+    for (int y = 0; y < kRimSprite; ++y) {
+        for (int x = 0; x < kRimSprite; ++x) {
+            if (kRimMask[y][x] == '#') {
+                texels[(y + 1) * kRimAtlas + x + 1] = kRimBody;
             }
         }
     }
-    Texture2D texture = LoadPixels(texels, kAtlas, kAtlas);
+    return LoadPixels(texels, kRimAtlas, kRimAtlas);
+}
 
-    struct Placement {
-        int x, y, scale;
-        bool flipX, flipY;
-        float rim, rimWidth;
-    };
-    const Placement placements[] = {{1, 1, 1, false, false, 1.0f, 1.0f},  {9, 1, 1, true, false, 1.0f, 1.0f},
-                                    {17, 1, 1, false, true, 1.0f, 1.0f},  {25, 1, 1, true, true, 1.0f, 1.0f},
-                                    {1, 9, 2, false, false, 1.0f, 2.0f},  {17, 9, 1, false, false, 0.0f, 1.0f},
-                                    {25, 9, 1, false, false, 1.0f, 2.0f}, {17, 16, 1, true, true, 1.0f, 1.5f}};
-    constexpr int kW = 32;
-    constexpr int kH = 22;
-    framework::DirectionalLight light;
-    light.direction = {1.0f, 2.0f};
-    light.color = {255, 200, 120, 255};
-    light.intensity = 3.0f;
-    Canvas canvas(kW, kH, true);
+float RimOpaque(int sx, int sy) {
+    return sx >= 0 && sx < kRimSprite && sy >= 0 && sy < kRimSprite && kRimMask[sy][sx] == '#' ? 1.0f : 0.0f;
+}
+
+// 셰이더와 같은 규칙의 CPU 기준. 5x5 이웃에서 가장 가까운 투명 텍셀까지 거리로 띠 가중치를, 불투명 이웃을 거리 제곱으로
+// 나눠 더한 안쪽 방향의 반대로 바깥 노말(스프라이트 텍셀 좌표, 정규화)을 구한다. 노말을 정할 수 없으면 0 벡터다
+struct RimTexel {
+    float band = 0.0f;
+    float nx = 0.0f;
+    float ny = 0.0f;
+};
+
+RimTexel RimShape(int sx, int sy, float rimWidth) {
+    float inX = 0.0f;
+    float inY = 0.0f;
+    float dist = 9.0f;
+    for (int dy = -2; dy <= 2; ++dy) {
+        for (int dx = -2; dx <= 2; ++dx) {
+            const int r2 = dx * dx + dy * dy;
+            if (r2 == 0) {
+                continue;
+            }
+            const float o = RimOpaque(sx + dx, sy + dy);
+            inX += static_cast<float>(dx) * o / static_cast<float>(r2);
+            inY += static_cast<float>(dy) * o / static_cast<float>(r2);
+            dist = o == 0.0f ? std::min(dist, std::sqrt(static_cast<float>(r2))) : dist;
+        }
+    }
+    RimTexel out;
+    out.band = RimOpaque(sx, sy) > 0.0f ? std::clamp(1.0f - (dist - 1.0f) / rimWidth, 0.0f, 1.0f) : 0.0f;
+    const float n = std::hypot(inX, inY);
+    if (n > 1e-5f) {
+        out.nx = -inX / n;
+        out.ny = -inY / n;
+    }
+    return out;
+}
+
+struct RimPlacement {
+    int x, y, scale;
+    bool flipX, flipY;
+    float rim, rimWidth;
+};
+
+// 림 스프라이트를 배치마다 그린 HDR 캔버스(배경 검정)를 읽는다. light 는 배치를 그리기 전에 빛을 정한다
+template <typename SetLights>
+std::vector<Half4> DrawRimPlacements(std::span<const RimPlacement> placements, int w, int h, SetLights&& light) {
+    Texture2D texture = LoadRimSprite();
+    Canvas canvas(w, h, true);
     canvas.Begin();
-    framework::ClearCanvas(background);
-    framework::SetDirectionalLight(light);
-    for (const Placement& p : placements) {
+    framework::ClearCanvas(BLACK);
+    light();
+    for (const RimPlacement& p : placements) {
         SpriteMaterial material;
         material.rim = p.rim;
         material.rimWidth = p.rimWidth;
         framework::SetSpriteMaterial(material);
-        const auto size = static_cast<float>(kSprite * p.scale);
+        const auto size = static_cast<float>(kRimSprite * p.scale);
         framework::DrawSprite(texture, {1, 1, p.flipX ? -6.0f : 6.0f, p.flipY ? -6.0f : 6.0f},
                               {static_cast<float>(p.x), static_cast<float>(p.y), size, size}, {0, 0}, 0.0f, WHITE);
     }
     framework::ResetSpriteMaterial();
     canvas.End();
-    const std::vector<Half4> pixels = ReadTexture<Half4>(canvas.ColorTexture());
+    std::vector<Half4> pixels = ReadTexture<Half4>(canvas.ColorTexture());
     UnloadTexture(texture);
+    return pixels;
+}
 
-    auto opaque = [&](int sx, int sy) {
-        return sx >= 0 && sx < kSprite && sy >= 0 && sy < kSprite && kMask[sy][sx] == '#' ? 1.0f : 0.0f;
-    };
-    const float len = std::hypot(light.direction.x, light.direction.y);
-    const float toLightX = -light.direction.x / len;
-    const float toLightY = -light.direction.y / len;
-    // 텍셀 (sx, sy) 가 받는 빛의 띠 가중치 × 코사인. 5x5 이웃에서 가장 가까운 투명 텍셀까지 거리로 띠 가중치를,
-    // 불투명 이웃을 거리 제곱으로 나눠 더한 안쪽 방향의 반대로 바깥 노말을 구한다
-    auto facing = [&](int sx, int sy, const Placement& p) {
-        float inX = 0.0f;
-        float inY = 0.0f;
-        float dist = 9.0f;
-        for (int dy = -2; dy <= 2; ++dy) {
-            for (int dx = -2; dx <= 2; ++dx) {
-                const int r2 = dx * dx + dy * dy;
-                if (r2 == 0) {
-                    continue;
-                }
-                const float o = opaque(sx + dx, sy + dy);
-                inX += static_cast<float>(dx) * o / static_cast<float>(r2);
-                inY += static_cast<float>(dy) * o / static_cast<float>(r2);
-                dist = o == 0.0f ? std::min(dist, std::sqrt(static_cast<float>(r2))) : dist;
-            }
-        }
-        const float band = std::clamp(1.0f - (dist - 1.0f) / p.rimWidth, 0.0f, 1.0f);
-        const float nx = p.flipX ? inX : -inX;
-        const float ny = p.flipY ? inY : -inY;
-        const float n = std::hypot(nx, ny);
-        return n > 1e-5f ? band * std::max(0.0f, (nx * toLightX + ny * toLightY) / n) : 0.0f;
-    };
-    int lit = 0;
-    for (int y = 0; y < kH; ++y) {
-        for (int x = 0; x < kW; ++x) {
-            float expected[3] = {Lin(background.r), Lin(background.g), Lin(background.b)};
-            for (const Placement& p : placements) {
+// 캔버스 픽셀마다 기대 선형 색을 계산해 비교한다. lightAt(배치, 캔버스 노말, 픽셀 가운데)은 띠 가중치와 rim 을 곱하기 전의
+// 빛(선형 RGB)이다. 빛을 받은 텍셀 수를 lit 에 돌려준다
+template <typename LightAt>
+bool CompareRim(const std::vector<Half4>& pixels, std::span<const RimPlacement> placements, int w, int h, LightAt&& lightAt,
+                int& lit, std::string& error) {
+    lit = 0;
+    for (int y = 0; y < h; ++y) {
+        for (int x = 0; x < w; ++x) {
+            float expected[3] = {0.0f, 0.0f, 0.0f};
+            for (const RimPlacement& p : placements) {
                 const int gx = static_cast<int>(std::floor(static_cast<float>(x - p.x) / p.scale));
                 const int gy = static_cast<int>(std::floor(static_cast<float>(y - p.y) / p.scale));
-                if (gx < 0 || gx >= kSprite || gy < 0 || gy >= kSprite) {
+                if (gx < 0 || gx >= kRimSprite || gy < 0 || gy >= kRimSprite) {
                     continue;
                 }
-                const int sx = p.flipX ? kSprite - 1 - gx : gx;
-                const int sy = p.flipY ? kSprite - 1 - gy : gy;
-                if (opaque(sx, sy) == 0.0f) {
+                const int sx = p.flipX ? kRimSprite - 1 - gx : gx;
+                const int sy = p.flipY ? kRimSprite - 1 - gy : gy;
+                if (RimOpaque(sx, sy) == 0.0f) {
                     continue;
                 }
-                const float f = facing(sx, sy, p) * p.rim;
-                lit += f > 0.0f ? 1 : 0;
-                const Color lc = light.color;
-                expected[0] = Lin(body.r) + Lin(lc.r) * light.intensity * f;
-                expected[1] = Lin(body.g) + Lin(lc.g) * light.intensity * f;
-                expected[2] = Lin(body.b) + Lin(lc.b) * light.intensity * f;
+                const RimTexel t = RimShape(sx, sy, p.rimWidth);
+                const Vector2 normal = {p.flipX ? -t.nx : t.nx, p.flipY ? -t.ny : t.ny};
+                const std::array<float, 3> light = lightAt(p, normal, Vector2{x + 0.5f, y + 0.5f});
+                const float k = t.band * p.rim;
+                lit += k * (light[0] + light[1] + light[2]) > 0.0f ? 1 : 0;
+                expected[0] = Lin(kRimBody.r) + light[0] * k;
+                expected[1] = Lin(kRimBody.g) + light[1] * k;
+                expected[2] = Lin(kRimBody.b) + light[2] * k;
             }
-            const Half4& px = pixels[static_cast<size_t>(y) * kW + x];
+            const Half4& px = pixels[static_cast<size_t>(y) * w + x];
             const float actual[3] = {HalfToFloat(px.r), HalfToFloat(px.g), HalfToFloat(px.b)};
             for (int ch = 0; ch < 3; ++ch) {
                 if (std::fabs(actual[ch] - expected[ch]) > 0.004f + expected[ch] * 0.004f) {
@@ -687,6 +700,82 @@ bool TestRimLight(std::string& error) {
                 }
             }
         }
+    }
+    return true;
+}
+
+// 림 라이트(방향광): 둘레 띠(rimWidth)의 텍셀만 빛을 받고, 바깥 노말을 그린 방향(좌우·상하 뒤집기, 확대)으로 옮긴 뒤
+// 빛이 오는 쪽과의 코사인 × 띠 가중치만큼 더한다. 비대칭 모양과 대각선 빛으로 가로·세로 부호를 함께 본다. rim 이 0 인 사본은 그대로다
+bool TestRimLight(std::string& error) {
+    const RimPlacement placements[] = {{1, 1, 1, false, false, 1.0f, 1.0f},  {9, 1, 1, true, false, 1.0f, 1.0f},
+                                       {17, 1, 1, false, true, 1.0f, 1.0f},  {25, 1, 1, true, true, 1.0f, 1.0f},
+                                       {1, 9, 2, false, false, 1.0f, 2.0f},  {17, 9, 1, false, false, 0.0f, 1.0f},
+                                       {25, 9, 1, false, false, 1.0f, 2.0f}, {17, 16, 1, true, true, 1.0f, 1.5f}};
+    constexpr int kW = 32;
+    constexpr int kH = 22;
+    framework::DirectionalLight light;
+    light.direction = {1.0f, 2.0f};
+    light.color = {255, 200, 120, 255};
+    light.intensity = 3.0f;
+    const std::vector<Half4> pixels =
+        DrawRimPlacements(placements, kW, kH, [&] { framework::SetDirectionalLight(light); });
+
+    const float len = std::hypot(light.direction.x, light.direction.y);
+    const Vector2 toLight = {-light.direction.x / len, -light.direction.y / len};
+    auto lightAt = [&](const RimPlacement&, Vector2 n, Vector2) {
+        const float f = std::max(0.0f, n.x * toLight.x + n.y * toLight.y) * light.intensity;
+        return std::array<float, 3>{Lin(light.color.r) * f, Lin(light.color.g) * f, Lin(light.color.b) * f};
+    };
+    int lit = 0;
+    if (!CompareRim(pixels, placements, kW, kH, lightAt, lit, error)) {
+        return false;
+    }
+    if (lit == 0) {
+        error = "빛을 받은 텍셀이 없다";
+        return false;
+    }
+    return true;
+}
+
+// 림 라이트(점광원): 캔버스 픽셀 가운데에서 빛 쪽 방향과 노말의 코사인 × (1 - (d / 반지름)^2)^2 만큼 빛마다 더한다.
+// 반지름 밖의 스프라이트는 그대로다. 상한(kMaxPointLights)을 넘는 빛은 가까이 있어도 버린다
+bool TestPointLightRim(std::string& error) {
+    const RimPlacement placements[] = {{2, 2, 1, false, false, 1.0f, 2.0f},
+                                       {12, 2, 1, true, false, 1.0f, 1.0f},
+                                       {4, 11, 2, false, true, 1.0f, 1.5f},
+                                       {24, 14, 1, false, false, 1.0f, 2.0f},
+                                       {38, 4, 1, false, false, 1.0f, 2.0f}};
+    constexpr int kW = 48;
+    constexpr int kH = 24;
+    std::vector<framework::PointLight> lights(static_cast<size_t>(framework::kMaxPointLights) + 1);
+    lights[0] = {{10.0f, 6.5f}, 14.0f, {255, 160, 80, 255}, 3.0f};
+    lights[1] = {{17.0f, 20.0f}, 16.0f, {120, 200, 255, 255}, 2.0f};
+    for (size_t i = 2; i < lights.size() - 1; ++i) {
+        lights[i] = {{-50.0f, -50.0f}, 4.0f, WHITE, 5.0f};
+    }
+    // 상한을 넘는 빛. 오른쪽 위 스프라이트 바로 옆에 있다
+    lights.back() = {{36.0f, 7.0f}, 20.0f, WHITE, 5.0f};
+    const std::vector<Half4> pixels = DrawRimPlacements(placements, kW, kH, [&] { framework::SetPointLights(lights); });
+
+    auto lightAt = [&](const RimPlacement&, Vector2 n, Vector2 at) {
+        std::array<float, 3> sum = {0.0f, 0.0f, 0.0f};
+        for (int i = 0; i < framework::kMaxPointLights; ++i) {
+            const framework::PointLight& l = lights[static_cast<size_t>(i)];
+            const float dx = l.position.x - at.x;
+            const float dy = l.position.y - at.y;
+            const float d2 = dx * dx + dy * dy;
+            const float fall = std::clamp(1.0f - d2 / (l.radius * l.radius), 0.0f, 1.0f);
+            const float d = std::sqrt(std::max(d2, 1e-4f));
+            const float f = fall * fall * std::max(0.0f, (n.x * dx + n.y * dy) / d) * l.intensity;
+            sum[0] += Lin(l.color.r) * f;
+            sum[1] += Lin(l.color.g) * f;
+            sum[2] += Lin(l.color.b) * f;
+        }
+        return sum;
+    };
+    int lit = 0;
+    if (!CompareRim(pixels, placements, kW, kH, lightAt, lit, error)) {
+        return false;
     }
     if (lit == 0) {
         error = "빛을 받은 텍셀이 없다";
@@ -882,6 +971,7 @@ void RunRenderTests(int& passed, int& failed) {
     RunTest("Render/glow_texel", TestGlowTexel, passed, failed);
     RunTest("Render/outline", TestOutline, passed, failed);
     RunTest("Render/rim_light", TestRimLight, passed, failed);
+    RunTest("Render/point_light_rim", TestPointLightRim, passed, failed);
     RunTest("Render/clamp", TestClamp, passed, failed);
     RunTest("Render/bloom", TestBloom, passed, failed);
     RunTest("Render/crt_identity", TestCrtIdentity, passed, failed);

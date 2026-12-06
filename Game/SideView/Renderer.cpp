@@ -1,10 +1,12 @@
 #include "Renderer.h"
 
 #include <algorithm>
+#include <array>
 #include <cctype>
 #include <cmath>
 #include <cstdint>
 #include <cstdio>
+#include <span>
 #include <string_view>
 
 #include "Framework/App.h"
@@ -48,11 +50,18 @@ constexpr Color kShot{255, 228, 96, 255};
 constexpr Color kChargedShot{120, 255, 200, 255};
 constexpr Color kExplosion{255, 196, 96, 255};
 
-// 월드 전체에 하나 있는 가상 달빛(빛이 나아가는 방향은 캔버스 좌표). 캐릭터의 림 라이트만 이 빛을 받는다
-constexpr framework::DirectionalLight kMoonLight{{0.6f, 1.0f}, {150, 180, 255, 255}, 4.5f};
+// 월드의 빛은 뒷벽 횃불마다 하나인 점광원뿐이고 캐릭터의 림 라이트만 이 빛을 받는다. 깜빡임은 세기에 곱하는 배율의 진폭이다
+constexpr Color kTorchLightColor{255, 150, 70, 255};
+constexpr float kTorchLightIntensity = 2.0f;
+constexpr float kTorchLightRadius = 72.0f;
+constexpr float kTorchFlicker = 0.12f;
+// 횃불 스프라이트 안의 불꽃 가운데 높이(픽셀). 점광원을 여기에 둔다
+constexpr float kTorchFlameY = 4.5f;
 // 캐릭터(플레이어·잡몹·보스) 스프라이트의 림 라이트 세기와 안쪽으로 번지는 띠 폭. 덧그리는 금·잔상·불꽃은 받지 않는다
 constexpr float kCharacterRim = 1.0f;
-constexpr float kCharacterRimWidth = 2.0f;
+constexpr float kCharacterRimWidth = 1.5f;
+// 뒷벽(빈칸·원웨이·문 뒤) 밝기 배율. 횃불과 캐릭터가 도드라지게 어둡게 둔다
+constexpr float kBackWallBrightness = 0.45f;
 
 // HUD 체력 칸. 칸 하나가 체력 1 이다
 constexpr int kHpPipW = 3;
@@ -311,28 +320,71 @@ void DrawDoor(const SpriteSheet& sheet, const Door& door, int column, int camX, 
     }
 }
 
-// 방 하나를 그린다. camX 는 그 방 좌표에서의 카메라 x 다
+// 횃불 스프라이트의 왼쪽 위. 칸 가운데 아래쪽에 건다
+int TorchScreenX(const Torch& torch, int camX) { return TileScreenX(torch.tx, camX) + (kTileSize - atlas::kTorch[0].w) / 2; }
+int TorchScreenY(const Torch& torch) { return TileScreenY(torch.ty) + kTileSize - 1 - atlas::kTorch[0].h; }
+
+// 한 방의 횃불 점광원 중 빛이 화면에 닿는 것을 lights 의 빈칸에 더한다. 세기는 횃불마다 위상이 다른 깜빡임을 곱한다
+void AddTorchLights(const World& world, int roomIndex, int camX, std::span<framework::PointLight> lights, int& count) {
+    const Room& room = world.Rooms()[static_cast<size_t>(roomIndex)];
+    const auto t = static_cast<float>(world.TickCount() % 100000);
+    for (const Torch& torch : room.torches) {
+        const float x = static_cast<float>(TorchScreenX(torch, camX)) + atlas::kTorch[0].w * 0.5f;
+        const float y = static_cast<float>(TorchScreenY(torch)) + kTorchFlameY;
+        if (count >= static_cast<int>(lights.size()) || x < -kTorchLightRadius || x > kVirtualWidth + kTorchLightRadius ||
+            y < kHudHeight - kTorchLightRadius || y > kVirtualHeight + kTorchLightRadius) {
+            continue;
+        }
+        const float phase = static_cast<float>(CellHash(torch.tx, torch.ty) % 628) * 0.01f;
+        const float wave = 0.6f * std::sin(t * 0.37f + phase) + 0.4f * std::sin(t * 0.91f + 2.1f * phase);
+        lights[static_cast<size_t>(count++)] = {{x, y}, kTorchLightRadius, kTorchLightColor,
+                                                kTorchLightIntensity * (1.0f + kTorchFlicker * wave)};
+    }
+}
+
+// 방 하나를 그린다. camX 는 그 방 좌표에서의 카메라 x 다. 뒷벽, 횃불, 고체·발판 순서로 층마다 모아 그린다
+// (뒷벽만 머티리얼이 달라 층을 섞으면 칸마다 배치가 끊긴다)
 void DrawRoom(const SpriteSheet& sheet, const World& world, int roomIndex, int camX) {
     const Room& room = world.Rooms()[static_cast<size_t>(roomIndex)];
     const int firstTx = std::max(0, framework::WorldToTile(static_cast<float>(camX), kTileSize));
     const int lastTx = std::min(room.width - 1, framework::WorldToTile(static_cast<float>(camX + kVirtualWidth), kTileSize));
+    framework::SpriteMaterial backWall;
+    backWall.brightness = kBackWallBrightness;
+    framework::SetSpriteMaterial(backWall);
     for (int ty = 0; ty < room.height; ++ty) {
         for (int tx = firstTx; tx <= lastTx; ++tx) {
-            const int x = TileScreenX(tx, camX);
-            const int y = TileScreenY(ty);
-            const uint32_t h = CellHash(tx, ty);
             if (IsWall(room, tx, ty)) {
-                const int mask = (Exposed(room, tx, ty - 1) ? 1 : 0) | (Exposed(room, tx + 1, ty) ? 2 : 0) |
-                                 (Exposed(room, tx, ty + 1) ? 4 : 0) | (Exposed(room, tx - 1, ty) ? 8 : 0);
-                const int variant = h % 6 == 0 ? 1 : 0;
-                sheet.Draw(atlas::kStone[variant * 16 + mask], x, y);
                 continue;
             }
             // 빈칸·원웨이·문 뒤는 어두운 뒷벽이다. 가끔 덩굴과 아치 창이 섞이고, 고체 바로 밑에는 그림자가 진다
+            const int x = TileScreenX(tx, camX);
+            const int y = TileScreenY(ty);
+            const uint32_t h = CellHash(tx, ty);
             const int back = h % 89 == 0 ? 2 : (h % 9 == 0 ? 1 : 0);
             sheet.Draw(atlas::kBack[back], x, y);
             if (IsWall(room, tx, ty - 1)) {
                 sheet.Draw(atlas::kBackShadow, x, y);
+            }
+        }
+    }
+    framework::ResetSpriteMaterial();
+    const int64_t tick = world.TickCount();
+    for (const Torch& torch : room.torches) {
+        if (torch.tx >= firstTx && torch.tx <= lastTx) {
+            const int frame = static_cast<int>((tick / 6 + CellHash(torch.tx, torch.ty)) % 3);
+            sheet.Draw(atlas::kTorch[frame], TorchScreenX(torch, camX), TorchScreenY(torch));
+        }
+    }
+    for (int ty = 0; ty < room.height; ++ty) {
+        for (int tx = firstTx; tx <= lastTx; ++tx) {
+            const int x = TileScreenX(tx, camX);
+            const int y = TileScreenY(ty);
+            if (IsWall(room, tx, ty)) {
+                const int mask = (Exposed(room, tx, ty - 1) ? 1 : 0) | (Exposed(room, tx + 1, ty) ? 2 : 0) |
+                                 (Exposed(room, tx, ty + 1) ? 4 : 0) | (Exposed(room, tx - 1, ty) ? 8 : 0);
+                const int variant = CellHash(tx, ty) % 6 == 0 ? 1 : 0;
+                sheet.Draw(atlas::kStone[variant * 16 + mask], x, y);
+                continue;
             }
             if (room.IsOneWay(tx, ty)) {
                 const bool leftEnd = !room.IsOneWay(tx - 1, ty);
@@ -412,7 +464,6 @@ framework::PostFxSettings BloomSettings() {
 
 void RenderWorld(const World& world, const SpriteSheet& sheet, const RenderOverlay& overlay) {
     framework::ClearCanvas(kSky);
-    framework::SetDirectionalLight(kMoonLight);
     const Room& room = world.CurrentRoom();
     const int camX = world.CameraX();
 
@@ -433,6 +484,16 @@ void RenderWorld(const World& world, const SpriteSheet& sheet, const RenderOverl
         } else {
             DrawRoomShapes(world, world.CurrentRoomIndex(), camX);
         }
+    }
+    {
+        // 지금 방의 횃불이 먼저다. 스크롤 중이면 옛 방 횃불을 남은 칸에 더한다
+        std::array<framework::PointLight, framework::kMaxPointLights> lights{};
+        int count = 0;
+        AddTorchLights(world, world.CurrentRoomIndex(), camX, lights, count);
+        if (transition.phase == TransitionPhase::Scrolling) {
+            AddTorchLights(world, transition.fromRoom, prevCamX, lights, count);
+        }
+        framework::SetPointLights(std::span(lights.data(), static_cast<size_t>(count)));
     }
     {
         LOOM_PROFILE_SCOPE("Actors");

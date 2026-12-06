@@ -168,6 +168,8 @@ bool ParseRoom(std::string_view name, std::string_view text, Room& out, std::str
                     return false;
                 }
                 tile = Tile::Door;
+            } else if (c == '*') {
+                room.torches.push_back({tx, ty});
             } else if (c == 'P') {
                 if (room.hasStart) {
                     error = where + "플레이어 시작점 'P' 는 한 개까지다";

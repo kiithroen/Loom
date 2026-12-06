@@ -2220,6 +2220,31 @@ bool RunRoomLinkErrorsTest(std::string& reason) {
     return true;
 }
 
+bool RunRoomTorchTest(std::string& reason) {
+    // 횃불 글자는 읽은 순서대로 남고 그 칸은 빈칸이다
+    std::string text(kFlatRoom);
+    text[text.find("#...") + 3] = '*';
+    text[text.rfind("..#") + 1] = '*';
+    sideview::Room room;
+    std::string err;
+    if (!sideview::ParseRoom("x", text, room, err)) {
+        reason = err;
+        return false;
+    }
+    const std::vector<sideview::Torch> expected = {{3, 1}, {18, 8}};
+    if (room.torches != expected) {
+        reason = "횃불 위치·순서가 다르다";
+        return false;
+    }
+    for (const sideview::Torch& torch : room.torches) {
+        if (room.IsSolid(torch.tx, torch.ty) || room.IsOneWay(torch.tx, torch.ty)) {
+            reason = "횃불 칸이 빈칸이 아니다";
+            return false;
+        }
+    }
+    return true;
+}
+
 bool RunRoomParseErrorsTest(std::string& reason) {
     sideview::Room room;
     std::string err;
@@ -2303,4 +2328,5 @@ void RunSideviewTests(int& passed, int& failed) {
     RunTest("Sideview/slide_door_tunnel", RunSlideDoorTunnelTest, passed, failed);
     RunTest("Sideview/room_link_errors", RunRoomLinkErrorsTest, passed, failed);
     RunTest("Sideview/room_parse_errors", RunRoomParseErrorsTest, passed, failed);
+    RunTest("Sideview/room_torches", RunRoomTorchTest, passed, failed);
 }

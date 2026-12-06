@@ -51,6 +51,7 @@ inline constexpr Sprite kShutter{151, 124, 12, 4};
 inline constexpr Sprite kShutterLocked{165, 124, 12, 4};
 inline constexpr Sprite kShutterRim{179, 124, 12, 2};
 inline constexpr Sprite kShutterRimLocked{193, 124, 12, 2};
+inline constexpr Sprite kTorch[3] = {{207, 124, 7, 14}, {216, 124, 7, 14}, {225, 124, 7, 14}};
 
 namespace palette {
 inline constexpr Rgba kOutline{13, 11, 20, 255};
