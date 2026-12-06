@@ -480,28 +480,38 @@ struct AppState {
             }
         }
         prof.SetEnabled(!prof.Enabled());
+        if (!prof.Enabled()) {
+            profilerControls.renderRect = {};
+            profilerControls.syncRect = {};
+        }
     }
 
     // 프로파일러가 켜져 있을 때 F4·F8 이나 HUD 조작 줄을 눌러(첫 손가락이 닿은 자리, 데스크톱은 마우스) 렌더 모드와
-    // GPU 동기를 바꾼다. 조작 줄 자리는 지난 프레임의 HUD 가 채운 것이다
-    void HandleProfilerControls(bool touchBegan) {
+    // GPU 동기를 바꾼다. 조작 줄 자리는 지난 프레임의 HUD 가 채운 것이다. 마우스 클릭을 소비하면 true
+    bool HandleProfilerControls(bool touchBegan) {
         if (!Profiler::Instance().Enabled()) {
-            return;
+            return false;
         }
         bool tapped = touchBegan;
+        bool mouseTapped = false;
         Vector2 at = touchBegan ? TouchPointPosition(0) : Vector2{};
 #ifndef __EMSCRIPTEN__
         if (!tapped && IsMouseButtonPressed(MOUSE_BUTTON_LEFT)) {
             tapped = true;
+            mouseTapped = true;
             at = GetMousePosition();
         }
 #endif
+        bool consumedMouse = false;
         if (IsKeyPressed(KEY_F4) || (tapped && CheckCollisionPointRec(at, profilerControls.renderRect))) {
             CycleRenderMode();
+            consumedMouse = mouseTapped && CheckCollisionPointRec(at, profilerControls.renderRect);
         }
         if (IsKeyPressed(KEY_F8) || (tapped && CheckCollisionPointRec(at, profilerControls.syncRect))) {
             gpuSync = !gpuSync;
+            consumedMouse = consumedMouse || (mouseTapped && CheckCollisionPointRec(at, profilerControls.syncRect));
         }
+        return consumedMouse;
     }
 
     // 다음 렌더 모드로 바꾼다. HDR 과 LDR 사이는 캔버스를 새로 만들고, 블룸만 바꿀 때는 후처리 설정만 바꾼다.
@@ -564,14 +574,14 @@ struct AppState {
             const int touches = TouchPointCount();
             const bool touchBegan = touches > 0 && prevTouchCount == 0;
             ToggleProfiler(touches);
-            HandleProfilerControls(touchBegan);
+            const bool consumedMouse = HandleProfilerControls(touchBegan);
             prevTouchCount = touches;
             if (!touchOverlayActive && config.touchOverlay == TouchOverlay::OnFirstTouch && TouchPointCount() > 0) {
                 touchOverlayActive = true;
             }
             g_touchOverlayActive = touchOverlayActive;
             const bool blockKeyboard = hooks.shouldBlockKeyboard && hooks.shouldBlockKeyboard();
-            const bool blockMouse = hooks.shouldBlockMouse && hooks.shouldBlockMouse();
+            const bool blockMouse = consumedMouse || (hooks.shouldBlockMouse && hooks.shouldBlockMouse());
             InputState frame = PollInput(touchOverlayActive, !blockKeyboard, !blockMouse);
             if (touchOverlayActive) {
                 uint32_t touchDown = frame.down & (Mask(Button::Action) | Mask(Button::Secondary) | Mask(Button::Roll) |
@@ -800,7 +810,7 @@ Vector2 Canvas::ScreenToCanvas(Vector2 screenPos, bool integerScaling) const {
     }
     Vector2 uv = {(screenPos.x - dst.x) / dst.width, (screenPos.y - dst.y) / dst.height};
     if (CrtActive()) {
-        uv = CrtWarp(uv, crtSettings_.curvature);
+        uv = CrtWarp(uv, std::max(0.0f, crtSettings_.curvature));
     }
     return {uv.x * static_cast<float>(width_), uv.y * static_cast<float>(height_)};
 }

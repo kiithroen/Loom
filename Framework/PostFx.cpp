@@ -93,7 +93,10 @@ vec3 linearToSrgb(vec3 c) {
 }
 
 void main() {
-    vec3 c = texture(texture0, fragTexCoord).rgb + texture(bloomTexture, fragTexCoord).rgb * bloomIntensity;
+    vec3 c = texture(texture0, fragTexCoord).rgb;
+    if (bloomIntensity > 0.0) {
+        c += texture(bloomTexture, fragTexCoord).rgb * bloomIntensity;
+    }
     vec3 srgb = linearToSrgb(clamp(c, 0.0, 1.0));
     float noise = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))));
     srgb = floor(srgb * 255.0 + 0.5 + (noise - 0.5) * 0.8) / 255.0;
@@ -128,8 +131,12 @@ RenderTexture2D LoadHdrTarget(int width, int height) {
 }
 
 void UnloadHdrTarget(RenderTexture2D& target) {
-    rlUnloadFramebuffer(target.id);
-    rlUnloadTexture(target.texture.id);
+    if (target.id > 0) {
+        rlUnloadFramebuffer(target.id);
+    }
+    if (target.texture.id > 0) {
+        rlUnloadTexture(target.texture.id);
+    }
     target = {};
 }
 
@@ -189,7 +196,7 @@ void PostFxPipeline::UpdateBloom(const Texture2D& scene) {
         return;
     }
     // 밝게 남기기·줄이기 패스는 알파 1 로 대상을 덮어쓰고, 키우기 패스는 알파(scatter)로 대상 단계와 섞는다
-    BeginBlendMode(BLEND_ALPHA);
+    rlDisableColorBlend();
     SetFloat(prefilter_, thresholdLoc_, settings_.bloomThreshold);
     SetFloat(prefilter_, kneeLoc_, std::max(0.0f, settings_.bloomKnee));
     SetTexelSize(prefilter_, prefilterTexelLoc_, scene);
@@ -200,6 +207,8 @@ void PostFxPipeline::UpdateBloom(const Texture2D& scene) {
         DrawPass(mip, *src, downsample_);
         src = &mip.texture;
     }
+    rlEnableColorBlend();
+    BeginBlendMode(BLEND_ALPHA);
     SetFloat(upsample_, scatterLoc_, std::clamp(settings_.bloomScatter, 0.0f, 1.0f));
     for (size_t i = mips_.size(); i > 0; --i) {
         RenderTexture2D& dst = i == 1 ? full_ : mips_[i - 2];

@@ -12,6 +12,7 @@
 #include <vector>
 
 #include "Framework/App.h"
+#include "Framework/GraphicsBaseline.h"
 #include "Framework/SceneShader.h"
 #include "Framework/SpriteGlow.h"
 #include "TestSupport.h"
@@ -693,7 +694,7 @@ bool CompareRim(const std::vector<Half4>& pixels, std::span<const RimPlacement> 
             const Half4& px = pixels[static_cast<size_t>(y) * w + x];
             const float actual[3] = {HalfToFloat(px.r), HalfToFloat(px.g), HalfToFloat(px.b)};
             for (int ch = 0; ch < 3; ++ch) {
-                if (std::fabs(actual[ch] - expected[ch]) > 0.004f + expected[ch] * 0.004f) {
+                if (!(std::fabs(actual[ch] - expected[ch]) <= 0.004f + expected[ch] * 0.004f)) {
                     error = "(" + std::to_string(x) + "," + std::to_string(y) + ") 채널 " + std::to_string(ch) + " 기대 " +
                             std::to_string(expected[ch]) + " 실제 " + std::to_string(actual[ch]);
                     return false;
@@ -832,7 +833,7 @@ bool TestPointLightDiffuse(std::string& error) {
             const Half4& px = pixels[static_cast<size_t>(y) * kW + x];
             const float actual[3] = {HalfToFloat(px.r), HalfToFloat(px.g), HalfToFloat(px.b)};
             for (int ch = 0; ch < 3; ++ch) {
-                if (std::fabs(actual[ch] - expected[ch]) > 0.004f + expected[ch] * 0.004f) {
+                if (!(std::fabs(actual[ch] - expected[ch]) <= 0.004f + expected[ch] * 0.004f)) {
                     error = "(" + std::to_string(x) + "," + std::to_string(y) + ") 채널 " + std::to_string(ch) + " 기대 " +
                             std::to_string(expected[ch]) + " 실제 " + std::to_string(actual[ch]);
                     return false;
@@ -1019,6 +1020,11 @@ bool NoWindow(std::string& error) {
     return false;
 }
 
+bool CheckGraphicsBaseline(std::string& reason) {
+    reason = framework::GraphicsBaselineFailure(framework::ProbeGraphics());
+    return reason.empty();
+}
+
 }  // namespace
 
 void RunRenderTests(int& passed, int& failed) {
@@ -1027,6 +1033,11 @@ void RunRenderTests(int& passed, int& failed) {
     InitWindow(64, 64, "loom render tests");
     if (!IsWindowReady()) {
         RunTest("Render/window", NoWindow, passed, failed);
+        return;
+    }
+    if (!framework::GraphicsBaselineFailure(framework::ProbeGraphics()).empty()) {
+        RunTest("Render/baseline", CheckGraphicsBaseline, passed, failed);
+        CloseWindow();
         return;
     }
     RunTest("Render/palette_roundtrip", TestPaletteRoundtrip, passed, failed);

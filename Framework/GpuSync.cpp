@@ -8,6 +8,8 @@
 #include <GLES3/gl3.h>
 #elif defined(_WIN32)
 extern "C" __declspec(dllimport) void __stdcall glFinish(void);
+#elif defined(__APPLE__)
+#include <OpenGL/gl3.h>
 #else
 #include <GL/gl.h>
 #endif
