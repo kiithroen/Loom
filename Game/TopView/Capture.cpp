@@ -574,6 +574,37 @@ void SceneWeapons(Recorder& r) {
     r.Capture("buckler guard");
 }
 
+// 연출 스프라이트: 적 없이 검 휘두르기 프레임(풀피라 검기도 나간다), 반대쪽 휘두르기, 창 찌르기, 활 당김
+void SceneFx(Recorder& r) {
+    game::World& w = r.World();
+    w.SetGodMode(true);
+    w.SetPlayerPosition(7.5f, 5.5f);
+    r.Step({1.0f, 0.0f});
+    r.Step(Attack(false));
+    r.Capture("sword t1 + beam");
+    r.Step({}, 3);
+    r.Capture("sword t4");
+    r.Step({}, 3);
+    r.Capture("sword t7");
+    r.Step({}, 30);
+    w.SetPlayerHp(3);
+    r.Step({0.0f, 1.0f});
+    r.Step(Attack(false));
+    r.Step({}, 4);
+    r.Capture("sword south t5");
+    r.Step({}, 30);
+    w.EquipWeapon("Spear");
+    r.Step({1.0f, 0.0f});
+    r.Step(Attack(false));
+    r.Step({}, 4);
+    r.Capture("spear t5");
+    r.Step({}, 30);
+    w.EquipWeapon("Bow");
+    r.Step({0.0f, -1.0f});
+    r.Step(Attack(false));
+    r.Capture("bow north t1");
+}
+
 struct Scene {
     const char* name;
     void (*run)(Recorder&);
@@ -593,6 +624,7 @@ const Scene kScenes[] = {
     {"results", SceneResults},
     {"minimap", SceneMinimap},
     {"weapons", SceneWeapons},
+    {"fx", SceneFx},
 };
 
 }  // namespace

@@ -154,6 +154,19 @@ void SpriteAtlas::DrawCellRotated(int col, int row, float cx, float cy, float an
     DrawTexturePro(texture_, src, dst, origin, angleDeg, tint);
 }
 
+void SpriteAtlas::DrawRegion(const fx::Region& r, int x, int y, bool flipX, bool flipY, Color tint) const {
+    if (!loaded_) {
+        return;
+    }
+    // 음수 소스 너비·높이가 raylib 에서 뒤집기를 뜻한다. 뒤집으면 기준점도 반대편 끝에서 잰다
+    const int left = x - (flipX ? r.w - r.ax : r.ax);
+    const int top = y - (flipY ? r.h - r.ay : r.ay);
+    Rectangle src = {static_cast<float>(r.x), static_cast<float>(r.y), static_cast<float>(flipX ? -r.w : r.w),
+                     static_cast<float>(flipY ? -r.h : r.h)};
+    Rectangle dst = {static_cast<float>(left), static_cast<float>(top), static_cast<float>(r.w), static_cast<float>(r.h)};
+    DrawTexturePro(texture_, src, dst, {0.0f, 0.0f}, 0.0f, tint);
+}
+
 // 보스는 2x2 셀(32x32) 스프라이트이고 (col, row)가 좌상단 셀이다. (cx, cy)는 그려지는 중심이다
 void SpriteAtlas::DrawBoss(int col, int row, int cx, int cy, bool flipX, Color tint) const {
     if (!loaded_) {

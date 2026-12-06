@@ -685,10 +685,21 @@ bool ParseScriptDefsJson(std::string_view json, std::vector<Def>& out, std::stri
     return true;
 }
 
+// skills.json: 공통 키에 atlasCol(0~15, 필수)을 더 읽는다
 bool ParseSkillsJson(std::string_view json, std::vector<SkillDef>& out, std::string& error) {
     return ParseScriptDefsJson(
-        json, out, error, "skills.json", [](const std::string&, JsonParser&, SkillDef&, std::string&) { return 0; },
-        [](const SkillDef&, std::string&) { return true; });
+        json, out, error, "skills.json",
+        [](const std::string& key, JsonParser& p, SkillDef& def, std::string& err) {
+            if (key == "atlasCol") return p.ParseInt(def.atlasCol, err) ? 1 : -1;
+            return 0;
+        },
+        [](const SkillDef& def, std::string& err) {
+            if (def.atlasCol < 0 || def.atlasCol > 15) {
+                err = "skills.json: atlasCol 은 0~15 여야 한다 (" + def.id + ")";
+                return false;
+            }
+            return true;
+        });
 }
 
 // weapons.json: 공통 키에 atlasCol(0~15)과 parryWindowBonusTicks(0 이상)를 더 읽는다
@@ -1246,14 +1257,14 @@ GameData GameData::BuiltinDefaults() {
         {"CrushingGauntlet", "Crushing Gauntlet", "red", 14, 0, 0, 0, 1.0f, 0, 0, "RelicCrushingGauntlet"},
     };
     d.skills = {
-        {"WhirlwindSlash", "Whirlwind Slash", "SkillWhirlwindSlash", 90},
-        {"DashStrike", "Dash Strike", "SkillDashStrike", 120},
-        {"FlameWave", "Flame Wave", "SkillFlameWave", 90},
+        {"WhirlwindSlash", "Whirlwind Slash", "SkillWhirlwindSlash", 90, 9},
+        {"DashStrike", "Dash Strike", "SkillDashStrike", 120, 10},
+        {"FlameWave", "Flame Wave", "SkillFlameWave", 90, 11},
     };
     d.weapons = {
-        {"Sword", "Iron Sword", "PlayerSword", 16},
-        {"Spear", "Iron Spear", "PlayerSpear", 18},
-        {"Bow", "Hunter Bow", "PlayerBow", 22},
+        {"Sword", "Iron Sword", "PlayerSword", 16, 3},
+        {"Spear", "Iron Spear", "PlayerSpear", 18, 4},
+        {"Bow", "Hunter Bow", "PlayerBow", 22, 5},
     };
     return d;
 }

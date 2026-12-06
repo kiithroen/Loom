@@ -1,5 +1,5 @@
 [
-  { "id": "WhirlwindSlash", "name": "Whirlwind Slash", "script": "SkillWhirlwindSlash", "cooldownTicks": 90 },
-  { "id": "DashStrike", "name": "Dash Strike", "script": "SkillDashStrike", "cooldownTicks": 120 },
-  { "id": "FlameWave", "name": "Flame Wave", "script": "SkillFlameWave", "cooldownTicks": 90 }
+  { "id": "WhirlwindSlash", "name": "Whirlwind Slash", "script": "SkillWhirlwindSlash", "cooldownTicks": 90, "atlasCol": 9 },
+  { "id": "DashStrike", "name": "Dash Strike", "script": "SkillDashStrike", "cooldownTicks": 120, "atlasCol": 10 },
+  { "id": "FlameWave", "name": "Flame Wave", "script": "SkillFlameWave", "cooldownTicks": 90, "atlasCol": 11 }
 ]

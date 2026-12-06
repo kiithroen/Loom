@@ -85,12 +85,15 @@ int WeaponIconCol(const game::GameData& data, std::string_view weaponId) {
     return def ? def->atlasCol : 3;
 }
 
-// 아틀라스에 스킬 아이콘이 없어 HUD 스킬 칸과 같은 S 표식을 (x, y) 의 10x10 칸에 그린다
-void DrawSkillMark(int x, int y) {
-    DrawRectangle(x, y, 10, 10, game::palette::kAbyss);
-    DrawRectangleLines(x, y, 10, 10, game::palette::kGold);
-    DrawText("S", x + 3, y + 1, 10, game::palette::kGold);
+// 스킬 아이콘(아틀라스 9행의 skills.json atlasCol 칸)을 dst 에 그린다. 모르는 스킬은 그리지 않는다
+constexpr int kSkillAtlasRow = 9;
+void DrawSkillIcon(const game::SpriteAtlas& atlas, const game::GameData& data, std::string_view skillId, Rectangle dst,
+                   Color tint = WHITE) {
+    if (const game::SkillDef* def = data.FindSkill(skillId)) {
+        atlas.DrawCellScaled(def->atlasCol, kSkillAtlasRow, dst, false, tint);
+    }
 }
+
 // 8행의 드랍 아이콘 칸: 파란 하트, 강화 구슬(공격력·이동 속도)
 constexpr int kShieldHeartCol = 11;
 constexpr int kAttackOrbCol = 12;
@@ -162,7 +165,7 @@ std::vector<std::string> WrapText(std::string_view text, int maxWidth, int fontS
 }
 
 // 아래쪽 대화창(말하는 이 꼬리표·줄바꿈한 대사·넘김 표시)과 그 위 오른쪽의 선택지 상자를 그린다
-void DrawDialogue(const game::DialogueState& dialogue, int width, int height, int64_t tick) {
+void DrawDialogue(const game::SpriteAtlas& atlas, const game::DialogueState& dialogue, int width, int height, int64_t tick) {
     constexpr int kFont = 10;
     constexpr int kLineH = 11;
     constexpr int kMaxLines = 3;
@@ -191,9 +194,7 @@ void DrawDialogue(const game::DialogueState& dialogue, int width, int height, in
         }
         const bool waiting = !dialogue.choosing && dialogue.revealed >= dialogue.textLength && !dialogue.answered;
         if (waiting && (tick / 20) % 2 == 0) {
-            const float ax = static_cast<float>(boxX + boxW - 10);
-            const float ay = static_cast<float>(boxY + boxH - 8);
-            DrawTriangle({ax, ay}, {ax + 3.0f, ay + 4.0f}, {ax + 6.0f, ay}, game::palette::kGold);
+            atlas.DrawRegion(game::fx::kDialogArrow, boxX + boxW - 10, boxY + boxH - 8);
         }
     }
 
@@ -352,7 +353,8 @@ void DrawRoom(const game::SpriteAtlas& atlas, const game::DungeonRoom& room, con
             const int spx = originX + sp.tx * kTileSize;
             const int spy = originY + sp.ty * kTileSize;
             atlas.DrawCell(14, 0, spx, spy);
-            DrawSkillMark(spx + 3, spy - 4 + bobOffset);
+            DrawSkillIcon(atlas, world->Data(), sp.skillId,
+                          {static_cast<float>(spx + 3), static_cast<float>(spy - 3 + bobOffset), 10.0f, 10.0f});
         }
         for (const game::UpgradePedestal& up : world->UpgradePedestals()) {
             if (up.roomIndex != room.index || up.taken) {
@@ -388,7 +390,7 @@ void DrawRoom(const game::SpriteAtlas& atlas, const game::DungeonRoom& room, con
                     atlas.DrawCellScaled(WeaponIconCol(world->Data(), def->id), kWeaponAtlasRow, dst);
                     break;
                 case game::UnlockKind::Skill:
-                    DrawSkillMark(ax + 3, ay - 4 + bobOffset);
+                    DrawSkillIcon(atlas, world->Data(), def->id, dst);
                     break;
             }
             const char* cost = TextFormat("%d", def->cost);
@@ -516,41 +518,51 @@ constexpr int kSpinFrameTicks = 3;
 
 bool IsSpinning(const game::Player& player) { return player.sweep.radial && player.sweep.ticks > 0; }
 
-// 칼날 궤적 면. a0 에서 a1 까지 innerR~outerR 띠를 조각내 그리고, 앞쪽(a1) 조각일수록 진하게 칠한다
-void DrawBladeTrail(float px, float py, float a0, float a1, float innerR, float outerR, Color color, int baseAlpha,
-                    int alphaRange) {
-    constexpr int kTrailSegs = 8;
-    for (int i = 0; i < kTrailSegs; ++i) {
-        const float u0 = static_cast<float>(i) / static_cast<float>(kTrailSegs);
-        const float u1 = static_cast<float>(i + 1) / static_cast<float>(kTrailSegs);
-        const float s0 = a0 + (a1 - a0) * u0;
-        const float s1 = a0 + (a1 - a0) * u1;
-        const Vector2 o0 = {px + std::cos(s0) * outerR, py + std::sin(s0) * outerR};
-        const Vector2 o1 = {px + std::cos(s1) * outerR, py + std::sin(s1) * outerR};
-        const Vector2 i0 = {px + std::cos(s0) * innerR, py + std::sin(s0) * innerR};
-        const Vector2 i1 = {px + std::cos(s1) * innerR, py + std::sin(s1) * innerR};
-        Color fill = color;
-        fill.a = static_cast<unsigned char>(std::clamp(baseAlpha + static_cast<int>(alphaRange * u1), 0, 255));
-        // raylib DrawTriangle 은 반시계 꼭짓점만 그리므로 각도 진행 방향에 맞춰 순서를 바꾼다
-        if (a1 >= a0) {
-            DrawTriangle(i0, o1, o0, fill);
-            DrawTriangle(i0, i1, o1, fill);
-        } else {
-            DrawTriangle(i0, o0, o1, fill);
-            DrawTriangle(i0, o1, i1, fill);
-        }
+// 동쪽([0])·남쪽([1])으로 만든 방향 연출 스프라이트를 facing 에 맞춰 고른다. 서쪽은 동쪽을 좌우로, 북쪽은 남쪽을 상하로 뒤집는다
+struct FacingSprite {
+    int index = 0;
+    bool flipX = false;
+    bool flipY = false;
+};
+
+FacingSprite PickFacing(game::Direction facing) {
+    switch (facing) {
+        case game::Direction::East:
+            return {0, false, false};
+        case game::Direction::West:
+            return {0, true, false};
+        case game::Direction::South:
+            return {1, false, false};
+        case game::Direction::North:
+            return {1, false, true};
     }
+    return {};
 }
 
-void DrawBlade(float px, float py, float angle, float length, Color bladeColor, float width = 3.0f) {
-    const float c = std::cos(angle);
-    const float s = std::sin(angle);
-    const Vector2 hilt = {px + c * 5.0f, py + s * 5.0f};
-    const Vector2 guard = {px + c * 9.0f, py + s * 9.0f};
-    const Vector2 tip = {px + c * length, py + s * length};
-    DrawLineEx(hilt, guard, 3.0f, game::palette::kWood);
-    DrawLineEx(guard, tip, width, bladeColor);
-    DrawLineV(guard, tip, game::palette::kWhite);
+// 화면 각도(라디안, y 아래로)를 가장 가까운 8 방향 연출 번호(0 = 동쪽, 시계 방향 45도씩)로 바꾼다
+int Dir8(float angle) {
+    const int k = static_cast<int>(std::lround(angle / 0.78539816f));
+    return ((k % 8) + 8) % 8;
+}
+
+// 반지름(픽셀)에 가장 가까운 fx::kRing 원
+const game::fx::Region& RingFor(float radiusPx) {
+    constexpr int kCount = static_cast<int>(sizeof(game::fx::kRing) / sizeof(game::fx::kRing[0]));
+    const int i = std::clamp(static_cast<int>(std::lround((radiusPx - 6.0f) / 2.0f)), 0, kCount - 1);
+    return game::fx::kRing[i];
+}
+
+// 칼 색 변형 번호: 0 흰 칼, 1 풀피 청록 칼, 2 패링 카운터 금빛 칼
+int BladeColorIndex(const game::Player& player) {
+    if (player.parryCounterTicks > 0) {
+        return 2;
+    }
+    return (player.hp >= player.maxHp && player.maxHp > 0) ? 1 : 0;
+}
+
+// 진행률(0~1)을 n 장짜리 연출의 프레임 번호로 바꾼다
+int FrameOf(float progress, int n) {
+    return std::clamp(static_cast<int>(progress * static_cast<float>(n)), 0, n - 1);
 }
 
 // combat 은 전투 데이터. 무기 연출 길이·차지 시간·회전 베기 반경으로 그래픽 진행도를 잰다
@@ -558,109 +570,75 @@ void DrawPlayerSprite(const game::SpriteAtlas& atlas, int px, int py, const game
                       const game::CombatConfig& combat) {
     const float visualTotal = static_cast<float>(std::max(1, combat.attackVisualTicks));
     auto [dx, dy] = game::DirectionDelta(player.facing);
-    const float baseAngle = std::atan2(static_cast<float>(dy), static_cast<float>(dx));
-    const float fpx = static_cast<float>(px);
-    const float fpy = static_cast<float>(py);
 
+    const FacingSprite fs = PickFacing(player.facing);
     if (IsSpinning(player)) {
-        // 남쪽에서 시작해 화면 기준 시계 방향(남→동→북→서)으로 한 바퀴 돈다
+        // 칼끝이 남쪽에서 시작해 동·북·서로 한 바퀴 돈다. 판정 반경에 옅은 원을 함께 그린다
         const float total = static_cast<float>(std::max(1, player.sweep.totalTicks));
         const float progress = 1.0f - static_cast<float>(player.sweep.ticks) / total;
-        const float angle = 1.5707963f - 6.2831853f * progress;
-        const float outerR = player.sweep.radius * kTileSize;
-        const float innerR = std::max(5.0f, player.radius * kTileSize + 2.0f);
-        const float span = std::min(3.1415926f, 6.2831853f * progress);
-        Color ring = game::palette::kCyanMagic;
-        ring.a = 70;
-        DrawCircleLines(px, py, outerR, ring);
-        DrawBladeTrail(fpx, fpy, angle + span, angle, innerR, outerR, game::palette::kCyanMagic, 20, 120);
-        DrawBladeTrail(fpx, fpy, angle + span * 0.45f, angle, outerR * 0.7f, outerR, game::palette::kWhite, 40, 150);
-        DrawBlade(fpx, fpy, angle, outerR + 1.0f, game::palette::kWhite);
+        atlas.DrawRegion(RingFor(player.sweep.radius * kTileSize), px, py, false, false,
+                         Color{game::palette::kCyanMagic.r, game::palette::kCyanMagic.g, game::palette::kCyanMagic.b, 90});
+        atlas.DrawRegion(game::fx::kSpin[FrameOf(progress, 8)], px, py);
     } else if (player.charge.active) {
-        // 칼을 앞으로 겨눈 채 모은다. 다 차면 금색·흰색으로 깜박인다
+        // 칼을 앞으로 겨눈 채 모은다. 반쯤 차면 청록 칼, 다 차면 금빛·흰 칼로 깜박이고 칼끝 빛이 커진다
         const float p = std::clamp(static_cast<float>(player.charge.ticks) / static_cast<float>(std::max(1, combat.chargeTicks)),
                                    0.0f, 1.0f);
-        Color bladeColor = game::palette::kWhite;
+        int color = p >= 0.5f ? 1 : 0;
         if (player.charge.ready) {
-            bladeColor = (player.charge.ticks / 3) % 2 == 0 ? game::palette::kGold : game::palette::kWhite;
-        } else {
-            const Color a = game::palette::kWhite;
-            const Color b = game::palette::kCyanMagic;
-            bladeColor = Color{static_cast<unsigned char>(a.r + (b.r - a.r) * p), static_cast<unsigned char>(a.g + (b.g - a.g) * p),
-                               static_cast<unsigned char>(a.b + (b.b - a.b) * p), 255};
+            color = (player.charge.ticks / 3) % 2 == 0 ? 2 : 0;
         }
-        const float length = player.attackRange * kTileSize * 0.75f;
-        DrawBlade(fpx, fpy, baseAngle, length, bladeColor);
+        atlas.DrawRegion(game::fx::kChargeBlade[color][fs.index], px, py, fs.flipX, fs.flipY);
         Color glow = player.charge.ready ? game::palette::kGold : game::palette::kCyanMagic;
-        glow.a = static_cast<unsigned char>(60 + 120 * p);
-        DrawCircle(static_cast<int>(fpx + std::cos(baseAngle) * length), static_cast<int>(fpy + std::sin(baseAngle) * length),
-                   1.0f + p * 2.0f, glow);
+        glow.a = static_cast<unsigned char>(110 + 145 * p);
+        atlas.DrawRegion(game::fx::kGlow[FrameOf(p, 3)], px + dx * 16, py + dy * 16, false, false, glow);
     } else if (player.attack.visualTicks > 0 && player.equippedWeaponId == "Spear") {
-        const float progress =
-            1.0f - static_cast<float>(player.attack.visualTicks) / visualTotal;
-        const float thrust = std::sin(progress * 3.14159265f);
-        const float fdx = static_cast<float>(dx);
-        const float fdy = static_cast<float>(dy);
-        Vector2 base = {static_cast<float>(px) + fdx * 4.0f, static_cast<float>(py) + fdy * 4.0f};
-        Vector2 tip = {static_cast<float>(px) + fdx * (10.0f + thrust * 24.0f),
-                       static_cast<float>(py) + fdy * (10.0f + thrust * 24.0f)};
-        DrawLineEx(base, tip, 2.5f, game::palette::kWood);
-        Vector2 headStart = {tip.x - fdx * 6.0f, tip.y - fdy * 6.0f};
-        DrawLineEx(headStart, tip, 3.5f, game::palette::kWhite);
+        // 창을 앞으로 찔렀다 거둔다. 찌른 거리는 픽셀 단위로 맞춘다
+        const float progress = std::clamp(1.0f - static_cast<float>(player.attack.visualTicks) / visualTotal, 0.0f, 1.0f);
+        const int shift = static_cast<int>(std::lround(std::sin(progress * 3.14159265f) * 24.0f));
+        atlas.DrawRegion(game::fx::kSpear[fs.index], px + dx * shift, py + dy * shift, fs.flipX, fs.flipY);
     } else if (player.attack.visualTicks > 0 && player.equippedWeaponId == "Bow") {
-        const float fdx = static_cast<float>(dx);
-        const float fdy = static_cast<float>(dy);
-        Vector2 bowCenter = {static_cast<float>(px) + fdx * 9.0f, static_cast<float>(py) + fdy * 9.0f};
-        DrawCircleLines(static_cast<int>(bowCenter.x), static_cast<int>(bowCenter.y), 5.0f, game::palette::kGold);
+        const float progress = std::clamp(1.0f - static_cast<float>(player.attack.visualTicks) / visualTotal, 0.0f, 1.0f);
+        atlas.DrawRegion(game::fx::kBow[fs.index][progress < 0.4f ? 0 : 1], px, py, fs.flipX, fs.flipY);
     } else if (player.attack.visualTicks > 0) {
-        const float progress =
-            1.0f - static_cast<float>(player.attack.visualTicks) / visualTotal;
-        const float eased = 1.0f - (1.0f - progress) * (1.0f - progress);
-        const float swingSign = (player.attack.serial % 2 == 0) ? 1.0f : -1.0f;
-        const float startAngle = baseAngle - swingSign * 1.25f;
-        const float endAngle = baseAngle + swingSign * 1.25f;
-        const float curAngle = startAngle + (endAngle - startAngle) * eased;
-
-        Color bladeColor = player.parryCounterTicks > 0
-                               ? game::palette::kGold
-                               : ((player.hp >= player.maxHp && player.maxHp > 0) ? game::palette::kCyanMagic
-                                                                                  : game::palette::kWhite);
-
-        // 두 겹 초승달: 바깥 넓은 면(칼 색) 위에 칼끝 쪽 좁고 밝은 면(흰색)을 덧그린다
-        const float trailSpan = 0.85f * std::min(1.0f, progress * 2.0f);
-        const float outerR = (player.attack.range > 0.0f ? player.attack.range : player.attackRange) * kTileSize;
-        const float innerR = std::max(5.0f, player.radius * kTileSize + 2.0f);
-        DrawBladeTrail(fpx, fpy, curAngle - swingSign * trailSpan, curAngle, innerR, outerR, bladeColor, 40, 130);
-        DrawBladeTrail(fpx, fpy, curAngle - swingSign * trailSpan * 0.55f, curAngle, outerR * 0.72f, outerR + 1.0f,
-                       game::palette::kWhite, 30, 160);
-        // 대검은 날을 두껍게 그린다
-        DrawBlade(fpx, fpy, curAngle, outerR + 1.0f, bladeColor, player.equippedWeaponId == "Greatsword" ? 5.0f : 3.0f);
+        // 휘두르기 3 장(내려 베기·다 벤 초승달·흩어짐). 버클러는 찌르기, 대검이나 긴 상자는 큰 초승달을 쓴다.
+        // 스윙 번호가 홀수면 반대쪽에서 벤다(동서는 상하, 남북은 좌우로 뒤집는다)
+        const float progress = std::clamp(1.0f - static_cast<float>(player.attack.visualTicks) / visualTotal, 0.0f, 1.0f);
+        const int frame = FrameOf(progress, 3);
+        const int color = BladeColorIndex(player);
+        const float range = player.attack.range > 0.0f ? player.attack.range : player.attackRange;
+        const bool stab = player.equippedWeaponId == "Buckler";
+        const bool great = !stab && (player.equippedWeaponId == "Greatsword" || range >= 1.3f);
+        const auto& set = stab ? game::fx::kStab : (great ? game::fx::kGreatSlash : game::fx::kSlash);
+        const bool otherSide = !stab && player.attack.serial % 2 != 0;
+        const bool flipX = fs.flipX != (otherSide && fs.index == 1);
+        const bool flipY = fs.flipY != (otherSide && fs.index == 0);
+        atlas.DrawRegion(set[color][fs.index][frame], px, py, flipX, flipY);
     }
 
     if (player.skillVisualTicks > 0) {
         float t = 1.0f - static_cast<float>(player.skillVisualTicks) / 10.0f;
-        DrawCircleLines(px, py, (player.radius + 0.5f + t * 1.2f) * kTileSize, game::palette::kGold);
+        atlas.DrawRegion(RingFor((player.radius + 0.5f + t * 1.2f) * kTileSize), px, py, false, false, game::palette::kGold);
     }
     if (player.parryCounterTicks > 0 && player.hp > 0) {
-        DrawCircleLines(px, py, (player.radius + 0.16f) * kTileSize, Color{game::palette::kGold.r, game::palette::kGold.g, game::palette::kGold.b, 180});
+        atlas.DrawRegion(RingFor((player.radius + 0.16f) * kTileSize), px, py, false, false,
+                         Color{game::palette::kGold.r, game::palette::kGold.g, game::palette::kGold.b, 180});
     }
     if (player.guard.parryFlashTicks > 0) {
         float t = 1.0f - static_cast<float>(player.guard.parryFlashTicks) / static_cast<float>(game::kParryFlashTicks);
-        DrawCircleLines(px, py, (player.radius + 0.25f + t * 0.55f) * kTileSize, game::palette::kGold);
+        atlas.DrawRegion(RingFor((player.radius + 0.25f + t * 0.55f) * kTileSize), px, py, false, false, game::palette::kGold);
     }
 
     atlas.DrawCell(14, 1, px - 8, py - 8, false, Color{255, 255, 255, 110});
 
     Color tint = WHITE;
+    bool rollTrail = false;  // 무적 구르기 중이면 몸 뒤에 잔상을 하나 남긴다
     // 맞은 직후 앞 절반은 흰 실루엣, 남은 절반은 붉게 물든다
     const bool hurtSilhouette = player.hurtFlashTicks > game::kHurtFlashTicks / 2;
     if (player.hurtFlashTicks > 0) {
         tint = hurtSilhouette ? game::palette::kWhite : game::palette::kRed;
     } else if (player.IsRollInvuln()) {
         tint = Color{game::palette::kCyanMagic.r, game::palette::kCyanMagic.g, game::palette::kCyanMagic.b, 175};
-        int trailX = px - static_cast<int>(std::lround(player.roll.dirX * 5.0f));
-        int trailY = py - static_cast<int>(std::lround(player.roll.dirY * 5.0f));
-        DrawCircle(trailX, trailY, 4.0f, Color{game::palette::kCyanMagic.r, game::palette::kCyanMagic.g, game::palette::kCyanMagic.b, 90});
+        rollTrail = true;
     } else if (player.IsRolling()) {
         tint = Color{180, 190, 210, 210};
     } else if (player.invulnTicks > 0 && (player.invulnTicks / 3) % 2 == 0) {
@@ -705,6 +683,12 @@ void DrawPlayerSprite(const game::SpriteAtlas& atlas, int px, int py, const game
         frameOffset = 1;
     }
 
+    if (rollTrail) {
+        const int trailX = px - static_cast<int>(std::lround(player.roll.dirX * 5.0f));
+        const int trailY = py - static_cast<int>(std::lround(player.roll.dirY * 5.0f));
+        atlas.DrawCell(dirBase + frameOffset, 1, trailX - 8, trailY - 8, flipX,
+                       Color{game::palette::kCyanMagic.r, game::palette::kCyanMagic.g, game::palette::kCyanMagic.b, 90});
+    }
     if (hurtSilhouette) {
         atlas.BeginSilhouette();
     }
@@ -717,17 +701,12 @@ void DrawPlayerSprite(const game::SpriteAtlas& atlas, int px, int py, const game
         Color shieldCol = player.guard.parryTicks > 0
                               ? game::palette::kGold
                               : (player.guard.flashTicks > 0 ? game::palette::kWhite : game::palette::kCyanMagic);
-        int r = static_cast<int>(player.radius * kTileSize);
-        int sx = px + dx * (r + 2);
-        int sy = py + dy * (r + 2);
         if (player.equippedWeaponId == "Buckler") {
-            // 버클러는 막대 대신 둥근 방패를 앞에 든다
-            DrawCircle(sx + dx, sy + dy, 4.0f, game::palette::kBlueDark);
-            DrawCircleLines(sx + dx, sy + dy, 4.0f, shieldCol);
-        } else if (dx != 0) {
-            DrawRectangle(sx - 1, sy - 5, 2, 10, shieldCol);
+            // 버클러는 막대 대신 둥근 방패를 앞에 든다. 테두리만 가드 상태 색이다
+            atlas.DrawRegion(game::fx::kBucklerBody[fs.index], px, py, fs.flipX, fs.flipY);
+            atlas.DrawRegion(game::fx::kBucklerRim[fs.index], px, py, fs.flipX, fs.flipY, shieldCol);
         } else {
-            DrawRectangle(sx - 5, sy - 1, 10, 2, shieldCol);
+            atlas.DrawRegion(game::fx::kShieldBar[fs.index], px, py, fs.flipX, fs.flipY, shieldCol);
         }
     }
     if (player.hp > 0 && (player.guard.active || player.guard.stamina < player.guard.maxStamina || player.guard.breakTicks > 0)) {
@@ -753,7 +732,6 @@ constexpr int kTelegraphJitterTicks = 8;
 constexpr float kTelegraphRingShrinkTiles = 0.6f;
 constexpr float kStrikeLungePx = 4.0f;
 constexpr int kStrikeArcTicks = 6;
-constexpr float kStrikeArcHalfDeg = 55.0f;
 
 // 몸 스프라이트 한 장에 입히는 연출 자세. dx·dy 는 화면 픽셀 오프셋이고 배율은 발밑(아래 끝)을 고정한 채 늘인다
 struct SpritePose {
@@ -810,20 +788,18 @@ Rectangle PosedRect(int cx, int cy, float size, const SpritePose& pose) {
     return {left, top, w, h};
 }
 
-// 마지막 MeleeAttack 의 방향으로 사거리 끝에 짧은 초승달을 그린다. 패링 불가 공격은 붉다
-void DrawStrikeArc(const game::Enemy& enemy, int px, int py) {
+// 마지막 MeleeAttack 의 방향(8 방향으로 맞춤)으로 사거리 끝에 짧은 초승달을 그린다. 패링 불가 공격은 붉다
+void DrawStrikeArc(const game::SpriteAtlas& atlas, const game::Enemy& enemy, int px, int py) {
     const int age = game::kEnemyAttackFlashTicks - enemy.attackFlashTicks;
     if (enemy.dead || enemy.attackFlashTicks <= 0 || age >= kStrikeArcTicks || enemy.strike.range <= 0.0f) {
         return;
     }
     const float fade = 1.0f - static_cast<float>(age) / static_cast<float>(kStrikeArcTicks);
     Color c = enemy.strike.unparryable ? game::palette::kRed : game::palette::kWhite;
-    c.a = static_cast<unsigned char>(70.0f + 170.0f * fade);
-    const float outer = enemy.strike.range * kTileSize;
-    const float inner = std::max(outer * 0.5f, outer - (2.0f + 4.0f * fade));
-    const float angle = std::atan2(enemy.strike.dirY, enemy.strike.dirX) * RAD2DEG;
-    DrawRing({static_cast<float>(px), static_cast<float>(py)}, inner, outer, angle - kStrikeArcHalfDeg,
-             angle + kStrikeArcHalfDeg, 14, c);
+    c.a = static_cast<unsigned char>(90.0f + 165.0f * fade);
+    // fx::kStrikeArc 반지름은 24·30·36 픽셀이다
+    const int size = std::clamp(static_cast<int>(std::lround((enemy.strike.range * kTileSize - 24.0f) / 6.0f)), 0, 2);
+    atlas.DrawRegion(game::fx::kStrikeArc[Dir8(std::atan2(enemy.strike.dirY, enemy.strike.dirX))][size], px, py, false, false, c);
 }
 
 void DrawEnemySprite(const game::SpriteAtlas& atlas, const game::Enemy& enemy, const game::EnemyDef* def,
@@ -846,9 +822,9 @@ void DrawEnemySprite(const game::SpriteAtlas& atlas, const game::Enemy& enemy, c
     if (enemy.telegraph != game::TelegraphKind::None && !enemy.dead) {
         Color tCol = (enemy.telegraph == game::TelegraphKind::Unparryable) ? game::palette::kRed : game::palette::kGold;
         const float shrink = kTelegraphRingShrinkTiles * (1.0f - TelegraphProgress(enemy));
-        DrawCircleLines(px, py, (enemy.radius + 0.35f + shrink) * kTileSize, tCol);
+        atlas.DrawRegion(RingFor((enemy.radius + 0.35f + shrink) * kTileSize), px, py, false, false, tCol);
         if (enemy.telegraph == game::TelegraphKind::Unparryable) {
-            DrawText("!", px - 2, py - static_cast<int>(enemy.radius * kTileSize) - 16, 10, game::palette::kRed);
+            atlas.DrawRegion(game::fx::kExclaim, px, py - static_cast<int>(enemy.radius * kTileSize) - 11);
         }
     }
 
@@ -971,15 +947,16 @@ void DrawEnemySprite(const game::SpriteAtlas& atlas, const game::Enemy& enemy, c
             int frame = (enemy.phase >= 2 ? 2 : 0) + (((tick / 15) % 2 == 1) ? 1 : 0);
             drawBody([&] { atlas.DrawBossScaled(baseCol + frame * 2, 14, PosedRect(px, py, 32.0f, pose), flipX, tint); });
         } else {
-            DrawCircle(px + static_cast<int>(std::lround(pose.dx)), py + static_cast<int>(std::lround(pose.dy)),
-                       enemy.radius * kTileSize, EnemyColor(enemy, state));
+            // 스프라이트가 정해지지 않은 적(개발·테스트용)은 상태 색을 입힌 대체 몸으로 그린다
+            atlas.DrawRegion(game::fx::kBlob, px + static_cast<int>(std::lround(pose.dx)), py + static_cast<int>(std::lround(pose.dy)),
+                             false, false, EnemyColor(enemy, state));
         }
 
         if (style != game::EnemySpriteStyle::Generic && style != game::EnemySpriteStyle::MireHydra && style != game::EnemySpriteStyle::AbyssalLord) {
             drawBody([&] { atlas.DrawCellScaled(col, row, PosedRect(px, py, 16.0f, pose), flipX, tint); });
         }
     }
-    DrawStrikeArc(enemy, px, py);
+    DrawStrikeArc(atlas, enemy, px, py);
 
     int barW = 14;
     int barH = 2;
@@ -993,7 +970,7 @@ void DrawEnemySprite(const game::SpriteAtlas& atlas, const game::Enemy& enemy, c
 }
 
 // 연출 파티클. 남은 수명 비율로 알파와 크기를 줄인다
-void DrawParticles(const game::World& world, int originX, int originY) {
+void DrawParticles(const game::SpriteAtlas& atlas, const game::World& world, int originX, int originY) {
     for (const game::Particle& p : world.Particles()) {
         if (p.life <= 0) {
             continue;
@@ -1007,37 +984,27 @@ void DrawParticles(const game::World& world, int originX, int originY) {
         switch (p.kind) {
             case game::ParticleKind::Spark:
             case game::ParticleKind::GoldSpark: {
-                // 속도 반대쪽으로 늘인 짧은 줄. 히트스톱으로 멈춘 틱에도 튀는 방향이 보인다
+                // 움직이는 쪽(8 방향)으로 머리를 두고 뒤로 꼬리를 끈 줄. 수명 앞 절반은 길고 굵다
                 Color c = p.kind == game::ParticleKind::GoldSpark ? game::palette::kGold : game::palette::kWhite;
                 c.a = alpha;
-                const float streak = std::clamp(std::sqrt(p.vx * p.vx + p.vy * p.vy) * 0.35f, 1.0f, 5.0f);
-                const float sp = std::sqrt(p.vx * p.vx + p.vy * p.vy);
-                const float ux = sp > 1e-4f ? p.vx / sp : 0.0f;
-                const float uy = sp > 1e-4f ? p.vy / sp : 0.0f;
-                DrawLineEx({fx, fy}, {fx - ux * streak, fy - uy * streak}, t > 0.5f ? 2.0f : 1.0f, c);
+                const int dir = (std::abs(p.vx) + std::abs(p.vy) > 1e-4f) ? Dir8(std::atan2(p.vy, p.vx)) : 0;
+                atlas.DrawRegion(game::fx::kSpark[dir][t > 0.5f ? 0 : 1], sx, sy, false, false, c);
                 break;
             }
             case game::ParticleKind::HitFlash: {
                 // 타격 접점의 흰 별. 처음엔 크고 수명 동안 줄어든다
-                Color c = game::palette::kWhite;
-                c.a = alpha;
-                const float len = 2.0f + t * 4.5f;
-                const float diag = len * 0.55f;
-                DrawLineEx({fx - len, fy}, {fx + len, fy}, 2.0f, c);
-                DrawLineEx({fx, fy - len}, {fx, fy + len}, 2.0f, c);
-                DrawLineEx({fx - diag, fy - diag}, {fx + diag, fy + diag}, 1.0f, c);
-                DrawLineEx({fx - diag, fy + diag}, {fx + diag, fy - diag}, 1.0f, c);
+                atlas.DrawRegion(game::fx::kHitStar[FrameOf(1.0f - t, 3)], sx, sy, false, false, Color{255, 255, 255, alpha});
                 break;
             }
             case game::ParticleKind::Dust: {
-                Color c = game::palette::kSlateHi;
-                c.a = static_cast<unsigned char>(alpha * 0.6f);
-                DrawCircle(sx, sy, 1.0f + (1.0f - t) * 2.5f, c);
+                const auto a = static_cast<unsigned char>(alpha * 0.6f);
+                atlas.DrawRegion(game::fx::kDust[FrameOf(1.0f - t, 3)], sx, sy, false, false, Color{255, 255, 255, a});
                 break;
             }
             case game::ParticleKind::Debris:
             case game::ParticleKind::Shard:
             case game::ParticleKind::BoneChip: {
+                // 2x2 픽셀 조각
                 Color c = p.kind == game::ParticleKind::Shard      ? game::palette::kAmber
                           : p.kind == game::ParticleKind::BoneChip ? game::palette::kBone
                                                                    : game::palette::kSlateLight;
@@ -1047,17 +1014,7 @@ void DrawParticles(const game::World& world, int originX, int originY) {
             }
             case game::ParticleKind::ParryCross: {
                 // 금색 십자 섬광. 패링 히트스톱으로 멈춘 동안 가장 크게 보이도록 태어날 때 크고 수명 동안 줄어든다
-                Color c = game::palette::kGold;
-                c.a = alpha;
-                const float len = 4.0f + t * 11.0f;
-                const float diag = len * 0.45f;
-                DrawLineEx({fx - len, fy}, {fx + len, fy}, 2.0f, c);
-                DrawLineEx({fx, fy - len}, {fx, fy + len}, 2.0f, c);
-                DrawLineEx({fx - diag, fy - diag}, {fx + diag, fy + diag}, 1.0f, c);
-                DrawLineEx({fx - diag, fy + diag}, {fx + diag, fy - diag}, 1.0f, c);
-                Color core = game::palette::kWhite;
-                core.a = alpha;
-                DrawCircle(sx, sy, 2.0f * t + 1.0f, core);
+                atlas.DrawRegion(game::fx::kParryCross[FrameOf(1.0f - t, 3)], sx, sy, false, false, Color{255, 255, 255, alpha});
                 break;
             }
         }
@@ -1069,39 +1026,9 @@ void DrawProjectileSprite(const game::SpriteAtlas& atlas, const game::Projectile
     float cy = static_cast<float>(originY) + proj.y * kTileSize;
     float angleDeg = std::atan2(proj.vy, proj.vx) * (180.0f / 3.14159265f);
     if (proj.kind == game::ProjectileKind::SwordBeam) {
-        const float angle = std::atan2(proj.vy, proj.vx);
-        const float outerR = proj.radius * kTileSize * 1.25f;
-        const float innerR = outerR * 0.45f;
-        const float dirX = std::cos(angle);
-        const float dirY = std::sin(angle);
-        Color glow = proj.empowered ? game::palette::kGold : game::palette::kCyanMagic;
-        Color trailCol = glow;
-        trailCol.a = 90;
-
-        auto drawCrescent = [&](float ox, float oy, float rOut, float rIn, Color col) {
-            constexpr int kSegs = 8;
-            const float halfSpan = 1.30f;
-            for (int i = 0; i < kSegs; ++i) {
-                float u0 = static_cast<float>(i) / static_cast<float>(kSegs);
-                float u1 = static_cast<float>(i + 1) / static_cast<float>(kSegs);
-                float a0 = angle - halfSpan + 2.0f * halfSpan * u0;
-                float a1 = angle - halfSpan + 2.0f * halfSpan * u1;
-                float w0 = std::sin(u0 * 3.14159265f);
-                float w1 = std::sin(u1 * 3.14159265f);
-                float ri0 = rOut - (rOut - rIn) * w0;
-                float ri1 = rOut - (rOut - rIn) * w1;
-                Vector2 o0 = {ox + std::cos(a0) * rOut, oy + std::sin(a0) * rOut};
-                Vector2 o1 = {ox + std::cos(a1) * rOut, oy + std::sin(a1) * rOut};
-                Vector2 i0 = {ox + std::cos(a0) * ri0, oy + std::sin(a0) * ri0};
-                Vector2 i1 = {ox + std::cos(a1) * ri1, oy + std::sin(a1) * ri1};
-                DrawTriangle(i0, o0, o1, col);
-                DrawTriangle(i0, o1, i1, col);
-            }
-        };
-
-        drawCrescent(cx - dirX * 3.5f, cy - dirY * 3.5f, outerR * 0.95f, innerR * 0.9f, trailCol);
-        drawCrescent(cx, cy, outerR, innerR, glow);
-        drawCrescent(cx + dirX * 1.0f, cy + dirY * 1.0f, outerR * 0.85f, innerR * 1.15f, game::palette::kWhite);
+        // 8 방향으로 맞춘 초승달 검기. 강화 검기(패링 카운터·불꽃 파도)는 금빛이다
+        atlas.DrawRegion(game::fx::kBeam[proj.empowered ? 1 : 0][Dir8(std::atan2(proj.vy, proj.vx))], static_cast<int>(std::lround(cx)),
+                         static_cast<int>(std::lround(cy)));
         return;
     }
     atlas.DrawCellRotated(proj.reflected ? 6 : 5, 7, cx, cy, angleDeg);
@@ -1179,7 +1106,9 @@ void DrawHud(const game::SpriteAtlas& atlas, const game::World& world, int width
         DrawRectangle(skillX + 1, skillY + 1, skillW - 2, skillH - 2, Color{48, 92, 120, 255});
     }
     DrawRectangleLines(skillX, skillY, skillW, skillH, skillReady ? game::palette::kGold : game::palette::kSlateLight);
-    DrawText("S", skillX + 3, skillY + 2, 10, skillReady ? game::palette::kGold : LIGHTGRAY);
+    // 장착 스킬 아이콘. 쿨타임 중에는 어둡게 그린다
+    DrawSkillIcon(atlas, world.Data(), player.equippedSkillId, {static_cast<float>(skillX + 1), static_cast<float>(skillY + 2), 10.0f, 10.0f},
+                  skillReady ? WHITE : Color{150, 150, 170, 255});
 
     // 3. 우측: 미니맵 (셀 5x3 + 간격 1px)
     constexpr int kMapBoxX = 224;
@@ -1366,7 +1295,7 @@ void RenderWorld(const SpriteAtlas& atlas, const World& world, int width, int he
             for (const game::Projectile& proj : world.Projectiles()) {
                 DrawProjectileSprite(atlas, proj, originX, originY);
             }
-            DrawParticles(world, originX, originY);
+            DrawParticles(atlas, world, originX, originY);
             if (state.debugHud && player.attack.visualTicks > 0) {
                 game::AttackHitbox box = world.PlayerAttackHitbox();
                 int rx = originX + static_cast<int>(std::lround(box.minX * kTileSize));
@@ -1441,7 +1370,7 @@ void RenderWorld(const SpriteAtlas& atlas, const World& world, int width, int he
         DrawHud(atlas, world, width);
 
         if (world.Dialogue().active) {
-            DrawDialogue(world.Dialogue(), width, height, world.TickCount());
+            DrawDialogue(atlas, world.Dialogue(), width, height, world.TickCount());
         }
 
         if (state.muted) {

@@ -75,11 +75,13 @@ struct RelicDef {
     std::string script;
 };
 
+// Data/skills.json 의 스킬 1건. atlasCol 은 아틀라스 9행 스킬 아이콘 칸(0~15, 필수)이다
 struct SkillDef {
     std::string id;
     std::string name;
     std::string script;
     int cooldownTicks = 120;
+    int atlasCol = -1;
 };
 
 // Data/weapons.json 의 무기 1건. atlasCol 은 아틀라스 무기 아이콘 행의 열이고, parryWindowBonusTicks 는 이 무기를 든 동안

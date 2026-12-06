@@ -24,6 +24,7 @@
 | `run.bat` | PC 탑다운 샘플을 실행한다(없으면 먼저 `build.bat`) |
 | `run-web.bat [topview\|sideview\|survivor] [포트]` | 웹 샘플 로컬 서버를 띄우고 브라우저로 연다(없으면 먼저 `build-web.bat`, 기본은 탑다운·포트 `8000`) |
 | `python Tools/generate_survivor_atlas.py [--preview <경로>]` | 서바이버 픽셀아트 아틀라스(`Game/Survivor/Assets/atlas.png`)와 사각형·팔레트 헤더(`Game/Survivor/AtlasLayout.h`)를 다시 만든다(Pillow 필요). 스프라이트를 고친 뒤 돌리고 두 파일을 함께 커밋한다 |
+| `py -3 Tools/generate_atlas.py` | 탑다운 픽셀아트 아틀라스(`Game/TopView/Assets/atlas.png`)와 연출 스프라이트 영역 헤더(`Game/TopView/AtlasFx.h`)를 다시 만든다(Pillow 필요, 연출은 `Tools/atlas_fx.py`). 스프라이트를 고치면 이것을 돌리고 둘을 함께 커밋한다 |
 | `loom check` | 게임 빌드 없이 호스트 매니페스트(`--host`) 기준으로 `.loom` 파일·디렉터리를 컴파일 검사한다 |
 | `build\Debug\loom_sideview_capture.exe [boss\|slide] <출력.png>` | 횡스크롤 샘플을 정해진 입력으로 돌려 고른 틱의 화면을 PNG 시트로 남긴다(PC 전용, `Game/SideView/Capture.cpp`). 장면을 주지 않으면 시작 방을 달리고, `boss` 는 보스 방 전투, `slide` 는 슬라이드로 낮은 통로를 지나는 장면이다 |
 | `build\Debug\loom_topview_capture.exe <장면> <출력.png>` | 숨긴 창에서 정해진 입력으로 게임 월드를 돌려 고른 틱의 화면을 한 장의 PNG 시트로 남긴다(PC 전용, `Game/TopView/Capture.cpp`). 인자 없이 실행하면 장면 목록이 나온다. 연출을 바꾸면 이것으로 화면을 확인한다 |

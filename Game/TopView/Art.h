@@ -2,6 +2,7 @@
 
 #include <string>
 
+#include "AtlasFx.h"
 #include "raylib.h"
 
 namespace game {
@@ -39,7 +40,7 @@ inline constexpr Color kPurple = {168, 78, 201, 255};      // #a84ec9
 
 }  // namespace palette
 
-// 256x160 스프라이트 아틀라스(Game/Assets/atlas.png)를 16x16 셀 단위로 그린다
+// 512x512 스프라이트 아틀라스(Assets/atlas.png)를 그린다. 왼쪽 위 256x256 은 16x16 셀 단위이고, 연출 스프라이트는 AtlasFx.h 의 영역으로 그린다
 class SpriteAtlas {
 public:
     ~SpriteAtlas();
@@ -51,6 +52,8 @@ public:
     void DrawCell(int col, int row, int px, int py, bool flipX = false, Color tint = WHITE) const;
     void DrawCellScaled(int col, int row, Rectangle dst, bool flipX = false, Color tint = WHITE) const;
     void DrawCellRotated(int col, int row, float cx, float cy, float angleDeg, Color tint = WHITE) const;
+    // 연출 영역 r 을 기준점이 (x, y) 에 오게 그린다. flipX·flipY 는 기준점을 축으로 뒤집는다
+    void DrawRegion(const fx::Region& r, int x, int y, bool flipX = false, bool flipY = false, Color tint = WHITE) const;
     void DrawBoss(int col, int row, int cx, int cy, bool flipX = false, Color tint = WHITE) const;
     void DrawBossScaled(int col, int row, Rectangle dst, bool flipX = false, Color tint = WHITE) const;
 

@@ -1,12 +1,17 @@
 #!/usr/bin/env python3
-"""지하묘지 제한 팔레트(20색+투명) 기반 256x160 16x16 스프라이트 아틀라스 생성기."""
+"""지하묘지 제한 팔레트(20색+투명) 기반 512x512 스프라이트 아틀라스 생성기.
+
+왼쪽 위 256x256 은 16x16 셀 스프라이트이고, 나머지 빈자리에는 atlas_fx 가 연출 스프라이트를 채우며 영역 표 헤더(AtlasFx.h)를 쓴다.
+"""
 
 from pathlib import Path
 from PIL import Image
 
+import atlas_fx
+
 CELL = 16
-COLS = 16
-ROWS = 16
+COLS = 32
+ROWS = 32
 WIDTH = COLS * CELL
 HEIGHT = ROWS * CELL
 
@@ -1816,6 +1821,12 @@ def draw_weapon_icons(atlas):
         blit(atlas, 7 + i, 9, g)
 
 
+def draw_skill_icons(atlas):
+    # Row 9 col 9..11: 스킬 아이콘(회전 베기·돌진 베기·불꽃 파도). skills.json atlasCol 이 이 칸을 가리킨다
+    for i, icon in enumerate(atlas_fx.skill_icons()):
+        blit(atlas, 9 + i, 9, icon)
+
+
 def draw_curse_altar(atlas):
     # Row 9 col 6: 저주 제단. 피가 고인 윗면과 붉은 고리 문양을 새긴 돌 제단이다. 바닥 칸 위에 겹쳐 그린다
     altar = [
@@ -1866,8 +1877,13 @@ def main():
     draw_meta_icons(atlas)
     draw_weapon_icons(atlas)
     draw_curse_altar(atlas)
+    draw_skill_icons(atlas)
 
-    out_path = Path(__file__).resolve().parent.parent / "Game" / "TopView" / "Assets" / "atlas.png"
+    root = Path(__file__).resolve().parent.parent / "Game" / "TopView"
+    # 연출 스프라이트는 셀 영역(왼쪽 위 256x256) 오른쪽과 아래의 빈자리에 채운다
+    fx_count = atlas_fx.build(atlas, PALETTE, [(256, 0, 256, 256), (0, 256, 512, 256)], root / "AtlasFx.h")
+
+    out_path = root / "Assets" / "atlas.png"
     out_path.parent.mkdir(parents=True, exist_ok=True)
     atlas.save(out_path)
 
@@ -1877,7 +1893,7 @@ def main():
     extra = colors - allowed
     assert not extra, f"허용되지 않은 색상 발견: {extra}"
     assert len(colors) <= 20, f"색상 수 초과: {len(colors)}"
-    print(f"Generated {out_path} ({WIDTH}x{HEIGHT}), unique opaque colors: {len(colors)}/20")
+    print(f"Generated {out_path} ({WIDTH}x{HEIGHT}), unique opaque colors: {len(colors)}/20, fx sprites: {fx_count}")
 
 
 if __name__ == "__main__":
