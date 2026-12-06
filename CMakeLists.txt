@@ -174,8 +174,15 @@ if(LOOM_BUILD_GAME)
             "SHELL:--preload-file \"${CMAKE_CURRENT_SOURCE_DIR}/Game/TopView/Data@/Data\""
             "SHELL:--preload-file \"${CMAKE_CURRENT_SOURCE_DIR}/Game/TopView/Assets@/Assets\""
         )
+        file(GLOB_RECURSE _web_assets CONFIGURE_DEPENDS
+            "${CMAKE_CURRENT_SOURCE_DIR}/Game/TopView/Scripts/*"
+            "${CMAKE_CURRENT_SOURCE_DIR}/Game/TopView/Rooms/*"
+            "${CMAKE_CURRENT_SOURCE_DIR}/Game/TopView/Data/*"
+            "${CMAKE_CURRENT_SOURCE_DIR}/Game/TopView/Assets/*"
+        )
         set_property(TARGET loom_topview APPEND PROPERTY LINK_DEPENDS
-            "${CMAKE_CURRENT_SOURCE_DIR}/Web/shell.html")
+            "${CMAKE_CURRENT_SOURCE_DIR}/Web/shell.html"
+            ${_web_assets})
     else()
         add_executable(loom_topview Game/TopView/Main.cpp Game/TopView/Art.cpp Game/TopView/Audio.cpp Game/TopView/Renderer.cpp)
         target_link_libraries(loom_topview PRIVATE topview_sim game_framework loom_project_options)

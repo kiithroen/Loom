@@ -18,19 +18,26 @@
 EM_JS_DEPS(loom_storage, "$FS,$IDBFS,$UTF8ToString");
 EM_JS(void, loom_storage_mount, (const char* dirPtr), {
     var dir = UTF8ToString(dirPtr);
-    var save = { ready: false, busy: false, again: false };
+    var save = { ready: false, mounted: false, busy: false, again: false };
     Module.loomSave = save;
     try {
         FS.mkdirTree(dir);
         FS.mount(IDBFS, {}, dir);
+        save.mounted = true;
     } catch (e) {
         console.warn('저장 폴더를 IndexedDB 에 마운트하지 못했다. 이번 세션 동안만 저장한다', e);
         save.ready = true;
         return;
     }
+    save.busy = true;
     FS.syncfs(true, function (err) {
         if (err) console.warn('IndexedDB 에서 저장 파일을 불러오지 못했다', err);
         save.ready = true;
+        save.busy = false;
+        if (save.again) {
+            save.again = false;
+            loom_storage_persist();
+        }
     });
 });
 
@@ -39,7 +46,7 @@ EM_JS(int, loom_storage_ready, (), { return Module.loomSave && Module.loomSave.r
 // 메모리 FS 의 저장 폴더를 IndexedDB 에 반영한다. syncfs 는 겹쳐 돌리면 안 되므로, 반영 중에 또 부르면 끝난 뒤 한 번 더 돈다
 EM_JS(void, loom_storage_persist, (), {
     var save = Module.loomSave;
-    if (!save) return;
+    if (!save || !save.mounted) return;
     if (save.busy) {
         save.again = true;
         return;
@@ -111,7 +118,7 @@ std::filesystem::path PlatformSaveDir(const std::string& storageId) {
 }  // namespace
 
 void InitStorage(const std::string& storageId) {
-    g_saveDir = storageId.empty() ? std::filesystem::path() : PlatformSaveDir(storageId);
+    g_saveDir = IsPlainFileName(storageId) ? PlatformSaveDir(storageId) : std::filesystem::path();
 #ifdef __EMSCRIPTEN__
     if (!g_saveDir.empty()) {
         loom_storage_mount(g_saveDir.string().c_str());

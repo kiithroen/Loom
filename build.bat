@@ -81,12 +81,12 @@ set "FAILED="
 for %%t in (%TESTS%) do (
     build\Debug\loom_tests_%%t.exe %UPDATE% || set "FAILED=1"
 )
-if defined UPDATE (
-    echo build.bat: expected files rewritten, review them with git diff
-    exit /b 0
-)
 if defined FAILED (
     echo build.bat: tests FAILED [%TESTS%]
     exit /b 1
+)
+if defined UPDATE (
+    echo build.bat: expected files rewritten, review them with git diff
+    exit /b 0
 )
 echo build.bat: tests passed [%TESTS%]

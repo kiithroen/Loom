@@ -12,7 +12,7 @@ namespace framework {
 class FrameSheet {
 public:
     // columns: 한 줄에 놓을 칸 수, scale: 칸마다 가상 해상도를 키우는 정수 배율
-    FrameSheet(int columns, int scale) : columns_(columns), scale_(scale) {}
+    FrameSheet(int columns, int scale) : columns_(std::max(1, columns)), scale_(std::max(1, scale)) {}
     ~FrameSheet();
 
     FrameSheet(const FrameSheet&) = delete;

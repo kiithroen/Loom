@@ -66,7 +66,7 @@
         // keydown 에서도 깨우고, 모든 장치가 running 이 되면 리스너를 뗀다
         function loomUnlockAudio() {
             var ma = window.miniaudio;
-            if (!ma || !ma.devices) {
+            if (!ma || !ma.devices || ma.devices.length === 0) {
                 return;
             }
             var pending = false;

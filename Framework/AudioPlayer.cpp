@@ -59,7 +59,7 @@ void AudioPlayer::Shutdown() {
 
 // LoadSoundFromWave 가 데이터를 복사하므로 pcm 지역 버퍼는 반환 뒤 버려도 된다
 void AudioPlayer::LoadSfx(int id, const std::vector<float>& samples, float gain) {
-    if (!initialized_ || id < 0 || samples.empty()) {
+    if (!initialized_ || id < 0 || !IsAudioDeviceReady()) {
         return;
     }
     if (static_cast<size_t>(id) >= sfx_.size()) {
@@ -69,6 +69,9 @@ void AudioPlayer::LoadSfx(int id, const std::vector<float>& samples, float gain)
     if (slot.frameCount > 0) {
         UnloadSound(slot);
         slot = Sound{};
+    }
+    if (samples.empty()) {
+        return;
     }
     std::vector<int16_t> pcm(samples.size());
     for (size_t i = 0; i < samples.size(); ++i) {
@@ -132,7 +135,9 @@ void AudioPlayer::RefreshStreamState() {
     if (!initialized_ || !streamLoaded_ || !IsAudioDeviceReady()) {
         return;
     }
-    const bool shouldPlay = !muted_ && !paused_ && currentBgm_ != kNoBgm;
+    const bool validTrack =
+        currentBgm_ >= 0 && static_cast<size_t>(currentBgm_) < bgms_.size() && !bgms_[static_cast<size_t>(currentBgm_)].empty();
+    const bool shouldPlay = !muted_ && !paused_ && validTrack;
     if (shouldPlay && !streamPlaying_) {
         PlayAudioStream(stream_);
         streamPlaying_ = true;

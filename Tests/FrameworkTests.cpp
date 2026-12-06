@@ -255,6 +255,40 @@ bool RunObjectTableBindHelpersTest(std::string& reason) {
     return true;
 }
 
+bool RunObjectTableReentryTest(std::string& reason) {
+    struct Obj {
+        int instance = -1;
+        int tag = 42;
+    };
+    loom::ScriptRuntime runtime;
+    framework::ObjectTable<Obj> table;
+    bool foundInExit = false;
+    framework::BindSelf(runtime.Host(), "CheckSelfInExit", table, [&](Obj& o) {
+        foundInExit = (o.tag == 42);
+        table.Despawn(runtime.Scheduler(), table.IndexOf(o.instance));
+    });
+    const char* src = R"(
+script S {
+    initial state Run {
+        exit { CheckSelfInExit(); }
+    }
+}
+)";
+    std::string err;
+    if (!runtime.LoadSource(src, err, 60)) {
+        reason = "재진입 Despawn 테스트 컴파일 실패: " + err;
+        return false;
+    }
+    int idx = table.Spawn(*runtime.Scheduler(), "S", {}, Obj{});
+    runtime.Tick();
+    table.Despawn(runtime.Scheduler(), static_cast<size_t>(idx));
+    if (!foundInExit) {
+        reason = "exit 내 재진입 Despawn 시 자기 조회 실패";
+        return false;
+    }
+    return true;
+}
+
 }  // namespace
 
 void RunFrameworkTests(int& passed, int& failed) {
@@ -263,4 +297,5 @@ void RunFrameworkTests(int& passed, int& failed) {
     RunTest("Framework/object_table_iteration_compact", RunObjectTableIterationAndCompactTest, passed, failed);
     RunTest("Framework/object_table_reload_clear", RunObjectTableReloadClearTest, passed, failed);
     RunTest("Framework/object_table_bind_helpers", RunObjectTableBindHelpersTest, passed, failed);
+    RunTest("Framework/object_table_reentry", RunObjectTableReentryTest, passed, failed);
 }

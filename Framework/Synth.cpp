@@ -6,6 +6,9 @@
 namespace framework::synth {
 
 int16_t FloatToPcm16(float sample) {
+    if (!std::isfinite(sample)) {
+        return 0;
+    }
     float clamped = std::clamp(sample, -1.0f, 1.0f);
     return static_cast<int16_t>(std::lround(clamped * 32767.0f));
 }
@@ -45,7 +48,8 @@ std::vector<float> Sweep(float durationSec, float f0, float f1, float duty, bool
     float phase = 0.0f;
     for (int i = 0; i < count; ++i) {
         float t = static_cast<float>(i) / static_cast<float>(count);
-        float freq = expSweep ? (f0 * std::pow(f1 / std::max(1.0f, f0), t)) : (f0 + (f1 - f0) * t);
+        float freq = expSweep ? (std::max(1.0f, f0) * std::pow(std::max(1.0f, f1) / std::max(1.0f, f0), t))
+                              : (f0 + (f1 - f0) * t);
         phase += freq / static_cast<float>(kSampleRate);
         float env = std::pow(1.0f - t, decayPow);
         out[static_cast<size_t>(i)] = PulseWave(phase, duty) * env;
@@ -81,10 +85,13 @@ void MixDecayingNoise(std::vector<float>& buf, float toneGain, float noiseGain) 
 }
 
 std::vector<int16_t> RenderLoop(const LoopSong& song, float gain) {
+    if (song.bpm <= 0) {
+        return {};
+    }
     // 8마디 = 128 스텝 (한 마디 = 16분음표 16개)
     constexpr int kSteps = 128;
     const double stepDurSec = 60.0 / static_cast<double>(song.bpm) / 4.0;
-    const int samplesPerStep = static_cast<int>(std::lround(stepDurSec * static_cast<double>(kSampleRate)));
+    const int samplesPerStep = std::max(1, static_cast<int>(std::lround(stepDurSec * static_cast<double>(kSampleRate))));
     const int totalSamples = kSteps * samplesPerStep;
 
     std::vector<int16_t> pcm(static_cast<size_t>(totalSamples), 0);

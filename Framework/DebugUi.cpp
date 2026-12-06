@@ -90,14 +90,16 @@ void DrawTrackGroup(const loom::Scheduler& scheduler, const std::vector<loom::Tr
         const std::string_view script = scheduler.ScriptNameOf(inst);
         const std::string_view state = scheduler.StateNameOf(inst);
         std::snprintf(label, sizeof(label), "#%d %.*s : %.*s (%zu)", inst, static_cast<int>(script.size()),
-                      script.data(), static_cast<int>(state.size()), state.data(), count);
+                      script.empty() ? "" : script.data(), static_cast<int>(state.size()),
+                      state.empty() ? "" : state.data(), count);
     }
     // 상태가 바뀌어도 펼친 노드가 접히지 않게 ID 는 인스턴스 번호로 준다
     if (ImGui::TreeNode(reinterpret_cast<void*>(static_cast<intptr_t>(inst)), "%s", label)) {
         for (auto it = first; it != last; ++it) {
             const std::string wait = loom::DescribeTrackWait(*it);
             ImGui::Text("t%d %-6s %.*s:%d %s", it->trackId, TrackStateLabel(it->state),
-                        static_cast<int>(it->function.size()), it->function.data(), it->line, wait.c_str());
+                        static_cast<int>(it->function.size()), it->function.empty() ? "" : it->function.data(),
+                        it->line, wait.c_str());
         }
         ImGui::TreePop();
     }
@@ -120,20 +122,34 @@ void DrawInstanceInspector(const loom::Scheduler& scheduler) {
 
 }  // namespace
 
-void DebugUi::Init() { rlImGuiSetup(true); }
+void DebugUi::Init() {
+    if (initialized_) {
+        return;
+    }
+    rlImGuiSetup(true);
+    initialized_ = true;
+}
 
-void DebugUi::Shutdown() { rlImGuiShutdown(); }
+void DebugUi::Shutdown() {
+    if (!initialized_) {
+        return;
+    }
+    rlImGuiShutdown();
+    initialized_ = false;
+}
 
 bool DebugUi::WantsCaptureMouse(bool canvasClicks) const {
-    if (!open_) {
+    if (!initialized_ || !open_) {
         return false;
     }
     return canvasClicks || ImGui::GetIO().WantCaptureMouse;
 }
 
-bool DebugUi::WantsCaptureKeyboard() const { return open_ && ImGui::GetIO().WantCaptureKeyboard; }
+bool DebugUi::WantsCaptureKeyboard() const { return initialized_ && open_ && ImGui::GetIO().WantCaptureKeyboard; }
 
-bool DebugUi::IsMouseOverPanel() { return ImGui::GetIO().WantCaptureMouse; }
+bool DebugUi::IsMouseOverPanel() {
+    return ImGui::GetCurrentContext() != nullptr && ImGui::GetIO().WantCaptureMouse;
+}
 
 bool DebugUi::Update(Canvas& canvas) {
     if (IsKeyPressed(KEY_F1) || IsKeyPressed(KEY_GRAVE)) {
@@ -153,13 +169,16 @@ bool DebugUi::Update(Canvas& canvas) {
 }
 
 void DebugUi::Render(std::span<const DebugTab> tabs, const LoomDebugView& loom) {
+    if (!initialized_) {
+        return;
+    }
     rlImGuiBegin();
 
     const int screenW = GetScreenWidth();
     const int screenH = GetScreenHeight();
-    ImGui::SetNextWindowPos(ImVec2(static_cast<float>(screenW - kSidePanelWidth), 0.0f), ImGuiCond_Always);
-    ImGui::SetNextWindowSize(ImVec2(static_cast<float>(kSidePanelWidth), static_cast<float>(screenH)),
-                             ImGuiCond_Always);
+    const int panelW = std::min(kSidePanelWidth, std::max(1, screenW));
+    ImGui::SetNextWindowPos(ImVec2(static_cast<float>(screenW - panelW), 0.0f), ImGuiCond_Always);
+    ImGui::SetNextWindowSize(ImVec2(static_cast<float>(panelW), static_cast<float>(screenH)), ImGuiCond_Always);
     const ImGuiWindowFlags flags = ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoResize | ImGuiWindowFlags_NoCollapse;
     // 창의 닫기 버튼은 open_ 만 끈다. 창 폭은 다음 Update 가 되돌린다
     if (ImGui::Begin("Loom Debug UI (F1 / `)", &open_, flags)) {

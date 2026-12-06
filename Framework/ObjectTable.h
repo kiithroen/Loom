@@ -64,8 +64,8 @@ public:
         if (!IsLive(index)) {
             return;
         }
-        ReleaseScript(sched, index);
         live_[index] = 0;
+        ReleaseScript(sched, index);
     }
 
     // 스크립트 인스턴스만 없애고 오브젝트는 칸에 남긴다(시체·잔해처럼 그리기만 하는 것). instance 를 -1 로 바꾼다.
@@ -251,6 +251,7 @@ struct IsObjectTable<ObjectTable<T>> : std::true_type {};
 template <typename L>
 auto MakeLookup(L&& lookup) {
     if constexpr (IsObjectTable<std::remove_cvref_t<L>>::value) {
+        static_assert(std::is_lvalue_reference_v<L>, "ObjectTable lookup must be an lvalue");
         return [table = &lookup](int instance) { return table->Find(instance); };
     } else {
         return std::forward<L>(lookup);
@@ -259,17 +260,19 @@ auto MakeLookup(L&& lookup) {
 
 template <typename Find, typename F, typename R, typename Obj, typename... A>
 int BindSelfAs(loom::Host& host, std::string name, Find find, F fn, std::type_identity<R>, std::tuple<Obj, A...>*) {
-    return host.Bind(std::move(name), [find = std::move(find), fn = std::move(fn)](loom::HostSelf self, A... args) -> R {
-        auto* obj = find(self.id);
-        if (!obj) {
-            if constexpr (std::is_void_v<R>) {
-                return;
-            } else {
-                return R{};
-            }
-        }
-        return fn(*obj, args...);
-    });
+    using Ret = std::decay_t<R>;
+    return host.Bind(std::move(name),
+                     [find = std::move(find), fn = std::move(fn)](loom::HostSelf self, A... args) mutable -> Ret {
+                         auto* obj = find(self.id);
+                         if (!obj) {
+                             if constexpr (std::is_void_v<Ret>) {
+                                 return;
+                             } else {
+                                 return Ret{};
+                             }
+                         }
+                         return fn(*obj, args...);
+                     });
 }
 
 }  // namespace detail
@@ -300,7 +303,7 @@ int BindObjectProperty(loom::ScriptRuntime& runtime, std::string name, Lookup&& 
         false,
         loom::HostTypeTraits<R>::kType,
         [&runtime, find = detail::MakeLookup(std::forward<Lookup>(lookup)), get = std::move(get),
-         message = std::move(message)](loom::HostCall& call) -> std::optional<std::string> {
+         message = std::move(message)](loom::HostCall& call) mutable -> std::optional<std::string> {
             const loom::Scheduler* sched = runtime.Scheduler();
             const loom::ObjectHandle target =
                 call.args[0].type == loom::ValueType::Handle ? call.args[0].handle : loom::ObjectHandle::Null();

@@ -34,6 +34,11 @@ EM_JS(void, loom_touch_install, (), {
     ['touchstart', 'touchmove', 'touchend', 'touchcancel'].forEach(function (type) {
         canvas.addEventListener(type, update, { passive: true });
     });
+    var clear = function () { state.points = []; };
+    window.addEventListener('blur', clear);
+    document.addEventListener('visibilitychange', function () {
+        if (document.hidden) clear();
+    });
 });
 
 EM_JS(int, loom_touch_count, (), { return Module.loomTouch ? (Module.loomTouch.points.length / 2) | 0 : 0; });
@@ -292,6 +297,8 @@ struct AppState {
     }
 
     void Suspend() {
+        pendingInput = Input{};
+        prevTouchDown = {};
         if (started && hooks.onSuspend) {
             hooks.onSuspend();
         }
@@ -322,7 +329,7 @@ void OnAndroidAppCmd(android_app* app, int32_t cmd) {
     if (g_raylibOnAppCmd != nullptr) {
         g_raylibOnAppCmd(app, cmd);
     }
-    if (cmd == APP_CMD_LOST_FOCUS && g_androidState != nullptr) {
+    if ((cmd == APP_CMD_LOST_FOCUS || cmd == APP_CMD_PAUSE) && g_androidState != nullptr) {
         g_androidState->Suspend();
     }
 }

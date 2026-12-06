@@ -109,11 +109,14 @@ tasks.named("preBuild") {
 
 // 서명하지 않은 릴리스 묶음은 스토어에 올릴 수 없으므로, 네이티브 빌드에 들어가기 전에 멈춘다
 val checkReleaseSigning = tasks.register("checkReleaseSigning") {
-    val configured = releaseStoreFile != null
+    val storeOk = releaseStoreFile != null && rootProject.file(releaseStoreFile).isFile
+    val propsOk = !releaseStorePassword.isNullOrBlank() &&
+        !releaseKeyAlias.isNullOrBlank() &&
+        !releaseKeyPassword.isNullOrBlank()
     doLast {
-        if (!configured) {
+        if (!storeOk || !propsOk) {
             throw GradleException(
-                "릴리스 서명 정보가 없다. Android/keystore.properties 나 LOOM_KEYSTORE_* 환경변수를 설정한다(Docs/build.md)"
+                "릴리스 서명 정보가 없거나 keystore 파일이 없다. Android/keystore.properties 나 LOOM_KEYSTORE_* 환경변수를 확인한다(Docs/build.md)"
             )
         }
     }

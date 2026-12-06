@@ -40,6 +40,12 @@ struct LoomDebugView {
 // 게임 탭 뒤에 공통 Loom / Time 탭(시간 조절, 틱 통계, 런타임 오류, 인스턴스·트랙 인스펙터, 추적 로그)을 붙인다
 class DebugUi {
 public:
+    DebugUi() = default;
+    ~DebugUi() { Shutdown(); }
+
+    DebugUi(const DebugUi&) = delete;
+    DebugUi& operator=(const DebugUi&) = delete;
+
     void Init();
     void Shutdown();
 
@@ -58,6 +64,7 @@ public:
 private:
     void DrawLoomTab(const LoomDebugView& loom);
 
+    bool initialized_ = false;
     bool open_ = false;
     bool prevOpen_ = false;
 };
