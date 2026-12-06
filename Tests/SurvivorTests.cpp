@@ -832,12 +832,12 @@ bool RunScriptedEnemyTest(std::string& reason) {
         reason = "개체 적이 없어졌다";
         return false;
     }
-    if (std::abs(s->moveX - kEnemyKinds[kBrute].speed) > kTolerance ||
-        std::abs(s->moveY - static_cast<float>(kEnemyKinds[kBrute].hp)) > kTolerance) {
+    if (std::abs(s->scripted.moveX - kEnemyKinds[kBrute].speed) > kTolerance ||
+        std::abs(s->scripted.moveY - static_cast<float>(kEnemyKinds[kBrute].hp)) > kTolerance) {
         reason = "self.Speed·self.Hp 가 종류 표와 다르다";
         return false;
     }
-    if (std::abs(w->moveX - kStartX / kPosScale) > kTolerance || std::abs(w->moveY - kStartY / kPosScale) > kTolerance) {
+    if (std::abs(w->scripted.moveX - kStartX / kPosScale) > kTolerance || std::abs(w->scripted.moveY - kStartY / kPosScale) > kTolerance) {
         reason = "self.Pos 가 띄운 자리와 다르다";
         return false;
     }
@@ -1015,7 +1015,7 @@ bool RunDirectorSquadWaveTest(std::string& reason) {
         double sum = 0.0;
         members = 0;
         for (const Enemy& e : world.Enemies()) {
-            if (e.brain == survivor::Brain::Squad && e.squad == squadId) {
+            if (e.brain == survivor::Brain::Squad && e.squad.id == squadId) {
                 sum += DistanceTo(e, world.PlayerState().x, world.PlayerState().y);
                 members++;
             }

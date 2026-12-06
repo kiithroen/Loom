@@ -256,8 +256,8 @@ void World::RegisterHost() {
     framework::BindObjectProperty(runtime_, "Hp", enemies_, [](const Enemy& e) -> int64_t { return e.hp; });
     // 부른 개체 적이 다음에 다시 정할 때까지 틱마다 갈 속도(틱당 픽셀). 넉백·밀어내기는 C++ 이 더한다
     framework::BindSelf(host, "SetMove", enemies_, [](Enemy& e, loom::Vec2 velocity) {
-        e.moveX = velocity.x;
-        e.moveY = velocity.y;
+        e.scripted.moveX = velocity.x;
+        e.scripted.moveY = velocity.y;
     });
 
     // 범위 안 적 하나를 표준 라이브러리 난수로 고른 위치. 없으면 플레이어 위치

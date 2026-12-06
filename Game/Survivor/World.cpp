@@ -149,14 +149,14 @@ void World::RebuildEntityTables(bool spawnScripts) {
     for (Enemy& enemy : enemies) {
         enemy.instance = -1;
         if (enemy.brain == Brain::Scripted) {
-            const std::string name = scriptNames_[static_cast<size_t>(enemy.script)];
+            const std::string name = scriptNames_[static_cast<size_t>(enemy.scripted.script)];
             if (canSpawn(name) && enemies_.Spawn(*sched, name, {}, enemy) >= 0) {
                 continue;
             }
             if (spawnScripts) {
                 enemy.brain = Brain::Swarm;
-                enemy.moveX = 0.0f;
-                enemy.moveY = 0.0f;
+                enemy.scripted.moveX = 0.0f;
+                enemy.scripted.moveY = 0.0f;
             }
         }
         enemies_.Add(std::move(enemy));
@@ -434,9 +434,9 @@ int World::SpawnSquadMember(int squadId, float x, float y, float slotAngle) {
     Squad& squad = squads_[static_cast<size_t>(index)];
     Enemy e = MakeEnemy(squad.kind, x, y);
     e.brain = Brain::Squad;
-    e.squad = squadId;
-    e.slotX = std::cos(slotAngle);
-    e.slotY = std::sin(slotAngle);
+    e.squad.id = squadId;
+    e.squad.dirX = std::cos(slotAngle);
+    e.squad.dirY = std::sin(slotAngle);
     squad.members++;
     return enemies_.Add(std::move(e));
 }
@@ -469,7 +469,7 @@ int World::SpawnScriptedEnemy(std::string_view script, int kind, float x, float 
     }
     Enemy e = MakeEnemy(kind, x, y);
     e.brain = Brain::Scripted;
-    e.script = InternScript(script);
+    e.scripted.script = InternScript(script);
     return enemies_.Spawn(*sched, script, {}, std::move(e));
 }
 
@@ -504,7 +504,7 @@ void World::CountSquadMembers() {
         if (e.brain != Brain::Squad) {
             continue;
         }
-        const int index = SquadIndex(e.squad);
+        const int index = SquadIndex(e.squad.id);
         if (index >= 0 && squads_.IsLive(static_cast<size_t>(index))) {
             squads_[static_cast<size_t>(index)].members++;
         }
@@ -611,18 +611,18 @@ void World::MoveEnemies() {
         float sx = 0.0f;
         float sy = 0.0f;
         if (e.brain == Brain::Scripted) {
-            sx = e.moveX;
-            sy = e.moveY;
+            sx = e.scripted.moveX;
+            sy = e.scripted.moveY;
         } else {
             float gx = player_.x;
             float gy = player_.y;
             float speed = e.speed;
             if (e.brain == Brain::Squad) {
-                const int s = SquadIndex(e.squad);
+                const int s = SquadIndex(e.squad.id);
                 if (s >= 0 && squads_.IsLive(static_cast<size_t>(s))) {
                     const SquadGoal& g = goals[static_cast<size_t>(s)];
-                    gx = g.x + e.slotX * g.radius;
-                    gy = g.y + e.slotY * g.radius;
+                    gx = g.x + e.squad.dirX * g.radius;
+                    gy = g.y + e.squad.dirY * g.radius;
                     speed = g.speed;
                 }
             }

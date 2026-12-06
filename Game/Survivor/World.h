@@ -30,7 +30,22 @@ enum class Brain : uint8_t {
     Scripted,  // 적마다 붙은 스크립트가 SetMove 로 속도를 정한다
 };
 
-// 적. 테이블(framework::ObjectTable)에 넣는 값이다. 군체·무리 적은 스크립트 없이(Add), 개체 적은 스크립트와 함께(Spawn) 넣는다
+// 무리 층 적이 속한 무리와 대형 안 자리
+struct SquadSlot {
+    int id = 0;          // 속한 무리의 id
+    float dirX = 1.0f;   // 무리 가운데에서 본 이 적의 자리 쪽(단위 벡터)
+    float dirY = 0.0f;
+};
+
+// 개체 층 적의 스크립트와 그 스크립트가 정한 이동
+struct ScriptedMove {
+    int script = -1;     // 스크립트 이름(World::scriptNames_ 인덱스). 핫 리로드 때 이 이름으로 다시 띄운다
+    float moveX = 0.0f;  // SetMove 로 정한 속도(틱당 픽셀). 다시 정할 때까지 그대로 간다
+    float moveY = 0.0f;
+};
+
+// 적. 테이블(framework::ObjectTable)에 넣는 값이다. 군체·무리 적은 스크립트 없이(Add), 개체 적은 스크립트와 함께(Spawn) 넣는다.
+// 층별 필드는 하위 구조체로 묶는다. 그 층이 아니면 기본값 그대로다
 struct Enemy {
     int instance = -1;
     int id = 0;    // 런 안에서 겹치지 않는 번호. 히트박스의 재타격 기록이 이것으로 적을 가리킨다(Compact 가 인덱스를 바꾼다)
@@ -46,12 +61,8 @@ struct Enemy {
     int xp = 0;
     int flashTicks = 0;  // 맞고 번쩍이는 남은 틱(그리기용)
     Brain brain = Brain::Swarm;
-    int squad = 0;           // 무리 층이면 속한 무리의 id
-    float slotX = 1.0f;      // 무리 대형에서 이 적의 자리 쪽. 무리 가운데에서 본 단위 벡터
-    float slotY = 0.0f;
-    int script = -1;         // 개체 층이면 스크립트 이름(scriptNames_ 인덱스). 핫 리로드 때 이 이름으로 다시 띄운다
-    float moveX = 0.0f;      // 개체 층이 SetMove 로 정한 속도(틱당 픽셀). 다시 정할 때까지 그대로 간다
-    float moveY = 0.0f;
+    SquadSlot squad;
+    ScriptedMove scripted;
 };
 
 // 무리. 무리 스크립트 하나가 무리 목표를 정하고, C++ 이 구성원을 저마다 대형 자리로 몬다.
