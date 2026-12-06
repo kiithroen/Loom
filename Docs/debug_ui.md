@@ -9,6 +9,7 @@ Dear ImGui와 rlImGui 기반의 인게임 디버그 패널이다. 2계층이 패
   - PC 데스크톱 빌드는 기본 `ON` 이다. 웹·안드로이드 빌드는 항상 `OFF` 다.
   - `-DLOOM_ENABLE_DEBUG_UI=OFF` 면 관련 코드와 의존성이 빠진다.
   - 켜면 `game_debug_ui` 타깃(`Framework/DebugUi.*`, `rlimgui_lib` 링크)이 생기고 `LOOM_ENABLE_DEBUG_UI` 매크로를 공개로 정의한다. 게임 실행 파일은 이 타깃과 자기 게임 탭을 링크한다.
+  - 게임 실행 파일은 개발 구성(`Debug`·`RelWithDebInfo`)에서만 이 타깃을 링크한다. 출시 구성(`Release`·`MinSizeRel`)은 매크로가 정의되지 않아 패널 코드와 ImGui 가 실행 파일에 들어가지 않는다. 최적화한 빌드에서 패널이 필요하면 `RelWithDebInfo` 로 빌드한다.
 
 ## 계층 분리
 

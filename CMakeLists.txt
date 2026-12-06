@@ -142,7 +142,7 @@ if(LOOM_BUILD_GAME)
         set(PLATFORM "Android" CACHE STRING "" FORCE)
         set(LOOM_ENABLE_DEBUG_UI OFF CACHE BOOL "" FORCE)
     else()
-        option(LOOM_ENABLE_DEBUG_UI "Enable Dear ImGui + rlImGui debug UI on desktop" ON)
+        option(LOOM_ENABLE_DEBUG_UI "Enable Dear ImGui + rlImGui debug UI on desktop (Debug and RelWithDebInfo only)" ON)
     endif()
     FetchContent_Declare(
         raylib
@@ -310,8 +310,9 @@ if(LOOM_BUILD_GAME)
             target_link_libraries(game_debug_ui PUBLIC game_framework rlimgui_lib PRIVATE loom_project_options)
             target_compile_definitions(game_debug_ui PUBLIC LOOM_ENABLE_DEBUG_UI=1)
 
+            # 출시 구성(Release·MinSizeRel)은 패널을 링크하지 않는다. 그러면 LOOM_ENABLE_DEBUG_UI 가 정의되지 않아 패널 코드와 ImGui 가 실행 파일에서 빠진다
             target_sources(loom_topview PRIVATE Game/TopView/DebugUi.cpp)
-            target_link_libraries(loom_topview PRIVATE game_debug_ui)
+            target_link_libraries(loom_topview PRIVATE $<$<NOT:$<CONFIG:Release,MinSizeRel>>:game_debug_ui>)
         endif()
     endif()
 endif()
