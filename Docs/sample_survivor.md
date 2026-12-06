@@ -83,6 +83,17 @@ enum 은 `EnemyKind`(종류 표 순서), `HitboxLook`, `Stat` 이다.
 - 레벨업하면 월드가 멈추고 선택지 3개 중 하나를 위아래로 골라 A(`Action`)로 정한다
 - 쓰러지거나 클리어하면 결과 화면(제목, 시간·처치 수·레벨, 가진 스킬)이 뜨고 A 나 R 로 처음부터 다시 한다. P·Esc 는 일시정지, F5 는 핫 리로드다
 - 보스가 살아 있으면 HUD 아래 오른쪽에 보스 체력 막대가 나온다. 개체 적의 예고는 몸 둘레의 빨강·주황 고리다
+- 프로파일러([`profiler.md`](profiler.md))를 켜 두면 스킬 버튼(`Skill`: E·V, 터치 S)이 플레이어 둘레 고리에 좀비 200 마리(`kStressSpawn`)를 상한 없이 깐다(부하 시험)
+
+### 프로파일러 구역
+
+앱 루프 구역 아래에 서바이버가 더하는 구역과 카운터다.
+
+| 자리 | 구역 |
+|---|---|
+| `Tick` 아래 (`World::Step`) | `Script`, `MoveEnemies`(그 아래 `Grid`·`Separation`), `Hitboxes`, `Contact`, `Pickups`, `Cleanup` |
+| `Render` 아래 (`RenderWorld`) | `Ground`, `Pickups`, `Enemies`, `Hitboxes`, `Hud`(플레이어·HUD·알림과 그 뒤 화면) |
+| 카운터 (`Main.cpp`) | `enemies`, `hitboxes`, `gems`, `script instances`, `script instructions`(틱당 VM 명령) |
 
 ## 나눠 맡는 것
 

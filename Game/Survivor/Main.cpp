@@ -1,18 +1,22 @@
 // 서바이버 샘플 실행 파일(데스크톱·웹·안드로이드). 스크립트를 읽어 프레임워크 앱 루프에 연결한다
 #include <chrono>
+#include <cmath>
 #include <cstdint>
 #include <cstdio>
 #include <filesystem>
 #include <optional>
 #include <string>
+#include <string_view>
 #include <vector>
 
 #include "Framework/App.h"
+#include "Framework/Profiler.h"
 #if !defined(__ANDROID__) && !defined(__EMSCRIPTEN__)
 #include "Framework/AssetDir.h"
 #endif
 #include "Loom/RuntimeTools.h"
 #include "Renderer.h"
+#include "Tuning.h"
 #include "World.h"
 
 namespace {
@@ -23,6 +27,40 @@ constexpr int kAssetPollTicks = 30;
 #endif
 // 위아래 입력으로 치는 아날로그 문턱
 constexpr float kStickThreshold = 0.5f;
+
+// 프로파일러가 켜져 있을 때 스킬 버튼 한 번에 띄우는 부하 시험용 좀비 수
+constexpr int kStressSpawn = 200;
+// 부하 시험 좀비를 까는 고리의 안쪽·바깥 반지름(플레이어에서)
+constexpr float kStressInner = 60.0f;
+constexpr float kStressOuter = 160.0f;
+constexpr float kGoldenAngle = 2.39996323f;
+
+// 플레이어 둘레 고리에 좀비를 황금각 나선으로 깐다. 상한을 보지 않으므로 부하 시험에만 쓴다
+void SpawnStressWave(survivor::World& world) {
+    int zombie = 0;
+    for (size_t i = 0; i < survivor::kEnemyKinds.size(); ++i) {
+        zombie = std::string_view(survivor::kEnemyKinds[i].name) == "Zombie" ? static_cast<int>(i) : zombie;
+    }
+    const survivor::Player& p = world.PlayerState();
+    for (int i = 0; i < kStressSpawn; ++i) {
+        const float t = (static_cast<float>(i) + 0.5f) / static_cast<float>(kStressSpawn);
+        const float r = kStressInner + (kStressOuter - kStressInner) * t;
+        const float a = kGoldenAngle * static_cast<float>(i);
+        world.SpawnEnemy(zombie, p.x + std::cos(a) * r, p.y + std::sin(a) * r);
+    }
+}
+
+// 프로파일러 카운터. 틱마다 마지막 값이 남는다
+void SetProfilerCounters(survivor::World& world) {
+    framework::Profiler& prof = framework::Profiler::Instance();
+    prof.SetCounter("enemies", static_cast<int64_t>(world.Enemies().Size()));
+    prof.SetCounter("hitboxes", static_cast<int64_t>(world.Hitboxes().size()));
+    prof.SetCounter("gems", static_cast<int64_t>(world.Gems().size()));
+    if (const loom::Scheduler* sched = world.ScriptScheduler()) {
+        prof.SetCounter("script instances", static_cast<int64_t>(sched->LastTickStats().activeInstances));
+        prof.SetCounter("script instructions", static_cast<int64_t>(sched->LastTickStats().instructionsExecuted));
+    }
+}
 
 // 실행마다 다른 시드를 만든다
 uint64_t NewSeed() {
@@ -134,7 +172,11 @@ int main(int argc, char** argv) {
         in.downPressed = input.moveY > kStickThreshold && prevMoveY <= kStickThreshold;
         in.confirmPressed = input.IsPressed(framework::Button::Action);
         prevMoveY = input.moveY;
+        if (framework::Profiler::Instance().Enabled() && input.IsPressed(framework::Button::Skill)) {
+            SpawnStressWave(world);
+        }
         world.Step(in);
+        SetProfilerCounters(world);
     };
     hooks.onRender = [&](int, int) { survivor::RenderWorld(world, overlay); };
 

@@ -4,6 +4,7 @@
 #include <chrono>
 #include <cmath>
 
+#include "Framework/Profiler.h"
 #include "Loom/StdLib.h"
 #include "Tuning.h"
 
@@ -269,16 +270,34 @@ void World::Step(const Input& input) {
     }
     ++runTicks_;
     MovePlayer(input);
-    const auto scriptStart = std::chrono::steady_clock::now();
-    runtime_.Tick();
-    lastScriptTickNs_ =
-        std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now() - scriptStart).count();
-    MoveEnemies();
-    StepHitboxes();
-    ContactDamage();
-    StepGems();
-    StepChests();
-    Cleanup();
+    {
+        LOOM_PROFILE_SCOPE("Script");
+        const auto scriptStart = std::chrono::steady_clock::now();
+        runtime_.Tick();
+        lastScriptTickNs_ =
+            std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now() - scriptStart).count();
+    }
+    {
+        LOOM_PROFILE_SCOPE("MoveEnemies");
+        MoveEnemies();
+    }
+    {
+        LOOM_PROFILE_SCOPE("Hitboxes");
+        StepHitboxes();
+    }
+    {
+        LOOM_PROFILE_SCOPE("Contact");
+        ContactDamage();
+    }
+    {
+        LOOM_PROFILE_SCOPE("Pickups");
+        StepGems();
+        StepChests();
+    }
+    {
+        LOOM_PROFILE_SCOPE("Cleanup");
+        Cleanup();
+    }
 }
 
 // ---- 레벨업 선택 화면 ----
@@ -591,7 +610,10 @@ const Enemy* World::NearestEnemy(float range) const {
 // 이번 틱 시작 위치로 바라는 이동과 밀어내기를 모두 계산한 뒤 한꺼번에 옮긴다. 그래서 결과가 처리 순서에 기대지 않는다.
 // 바라는 이동은 층마다 다르다: 군체는 플레이어 쪽, 무리는 대형 자리 쪽(무리 속도), 개체는 스크립트가 정한 속도 그대로
 void World::MoveEnemies() {
-    BuildGrid();
+    {
+        LOOM_PROFILE_SCOPE("Grid");
+        BuildGrid();
+    }
     // 무리 목표는 이번 틱 스크립트가 정한 값을 무리마다 한 번 풀어 둔다(따라가기면 지금 플레이어 위치)
     squadGoalsScratch_.resize(squads_.Size());
     for (size_t s = 0; s < squads_.Size(); ++s) {
@@ -608,7 +630,10 @@ void World::MoveEnemies() {
     auto& goals = squadGoalsScratch_;
     auto& stepX = stepXScratch_;
     auto& stepY = stepYScratch_;
-    AccumulateSeparation(stepX, stepY);
+    {
+        LOOM_PROFILE_SCOPE("Separation");
+        AccumulateSeparation(stepX, stepY);
+    }
     for (size_t i = 0; i < n; ++i) {
         if (!enemies_.IsLive(i)) {
             continue;

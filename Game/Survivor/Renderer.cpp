@@ -5,6 +5,7 @@
 #include <cstdio>
 #include <string>
 
+#include "Framework/Profiler.h"
 #include "Tuning.h"
 #include "raylib.h"
 
@@ -353,14 +354,27 @@ void DrawBottomStrip(const std::string& text, Color color) {
 
 void RenderWorld(const World& world, const RenderOverlay& overlay) {
     const FieldView cam = MakeView(world.PlayerState());
-    DrawGround(cam);
-    DrawGems(world, cam);
-    DrawEffects(world, cam);
-    DrawChests(world, cam);
-    DrawEnemies(world, cam);
-    for (const Hitbox& h : world.Hitboxes()) {
-        DrawHitbox(h, cam, world.TickCount());
+    {
+        LOOM_PROFILE_SCOPE("Ground");
+        DrawGround(cam);
     }
+    {
+        LOOM_PROFILE_SCOPE("Pickups");
+        DrawGems(world, cam);
+        DrawEffects(world, cam);
+        DrawChests(world, cam);
+    }
+    {
+        LOOM_PROFILE_SCOPE("Enemies");
+        DrawEnemies(world, cam);
+    }
+    {
+        LOOM_PROFILE_SCOPE("Hitboxes");
+        for (const Hitbox& h : world.Hitboxes()) {
+            DrawHitbox(h, cam, world.TickCount());
+        }
+    }
+    LOOM_PROFILE_SCOPE("Hud");
     DrawPlayer(world, cam);
     DrawHud(world);
     DrawBanner(world);
