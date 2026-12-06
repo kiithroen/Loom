@@ -57,7 +57,7 @@ struct AppHooks {
 
 // 고정 저해상도 RenderTexture2D 에 그리고 정수 스케일링/레터박스로 창에 출력한다.
 // hdr 이면 색 버퍼가 RGBA16F 선형 값이고, Begin ~ End 동안 표준 스프라이트 셰이더로 그린다. End 뒤 ApplyPostFx 로 블룸을
-// 만들고, 출력할 때 최종 패스가 블룸을 더해 톤매핑과 sRGB 변환을 한다
+// 만들고, 출력할 때 최종 패스가 블룸을 더해 채널별 클램프와 sRGB 변환을 한다
 class Canvas {
 public:
     Canvas(int width, int height, bool hdr = false, const PostFxSettings& postFx = {});

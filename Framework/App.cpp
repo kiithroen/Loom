@@ -7,6 +7,7 @@
 #include "Framework/FixedLoop.h"
 #include "Framework/GraphicsBaseline.h"
 #include "Framework/PostFx.h"
+#include "Framework/GpuSync.h"
 #include "Framework/Profiler.h"
 #include "Framework/SceneShader.h"
 #include "Framework/Storage.h"
@@ -237,8 +238,16 @@ bool SyncWebCanvas() {
 // 프로파일러를 켜고 끄는 터치 손가락 수. 키보드는 F2 다
 constexpr int kProfilerTouchCount = 4;
 
-// 프로파일러 HUD 를 창 왼쪽 위에 그린다: 머리줄, 바쁜 시간 그래프(위쪽 끝은 틱 예산의 두 배), 구역 표, 카운터
-void DrawProfilerOverlay(int tickRate) {
+// 프로파일러 HUD 의 조작 줄. 렌더 모드와 GPU 동기를 보여 주고, DrawProfilerOverlay 가 누를 자리(창 좌표)를 채운다
+struct ProfilerControls {
+    const char* renderMode = "";
+    bool gpuSync = false;
+    Rectangle renderRect{};
+    Rectangle syncRect{};
+};
+
+// 프로파일러 HUD 를 창 왼쪽 위에 그린다: 머리줄, 조작 줄, 바쁜 시간 그래프(위쪽 끝은 틱 예산의 두 배), 구역 표, 카운터
+void DrawProfilerOverlay(int tickRate, ProfilerControls& controls) {
     const Profiler& prof = Profiler::Instance();
     const float scale = DisplayScale();
     const int font = std::max(10, static_cast<int>(std::lround(10.0f * scale)));
@@ -254,7 +263,7 @@ void DrawProfilerOverlay(int tickRate) {
     const int colCalls = colMax + font * 4;
     const int width = colCalls + font * 3 + pad;
     const int graphH = font * 4;
-    const int rows = 2 + static_cast<int>(zones.size()) + static_cast<int>(counters.size());
+    const int rows = 3 + static_cast<int>(zones.size()) + static_cast<int>(counters.size());
     const int height = pad * 3 + rows * lineH + graphH;
     DrawRectangle(0, 0, width, height, Color{0, 0, 0, 190});
 
@@ -267,6 +276,19 @@ void DrawProfilerOverlay(int tickRate) {
     const std::string head = TextFormat("busy %.2f / %.1f ms   frame %.2f ms (%.0f fps)", busy, budgetMs, interval,
                                         interval > 0.0 ? 1000.0 / interval : 0.0);
     DrawText(head.c_str(), colName, y, font, busy > budgetMs ? warn : text);
+    y += lineH;
+
+    // 조작 줄: 글자 자리를 누르면(터치·마우스) 바꾼다. 키보드는 F4·F8 이다
+    const Color control{255, 220, 90, 255};
+    const std::string renderLabel = TextFormat("F4 render %s", controls.renderMode);
+    const std::string syncLabel = TextFormat("F8 gpu sync %s", controls.gpuSync ? "on" : "off");
+    const int syncX = colName + MeasureText(renderLabel.c_str(), font) + font * 2;
+    DrawText(renderLabel.c_str(), colName, y, font, control);
+    DrawText(syncLabel.c_str(), syncX, y, font, control);
+    controls.renderRect = {0.0f, static_cast<float>(y - pad / 2), static_cast<float>(syncX - font),
+                           static_cast<float>(lineH + pad)};
+    controls.syncRect = {static_cast<float>(syncX - font), static_cast<float>(y - pad / 2),
+                         static_cast<float>(MeasureText(syncLabel.c_str(), font) + font * 2), static_cast<float>(lineH + pad)};
     y += lineH;
 
     // 최근 프레임의 바쁜 시간 막대. 창이 낮아 표가 잘려도 보이도록 머리줄 바로 아래에 둔다.
@@ -379,10 +401,26 @@ AppConfig ResolvePlatformDefaults(AppConfig cfg) {
 }
 
 // 웹(Emscripten)과 데스크톱 모두에서 동일한 프레임/틱 루프를 공유하기 위한 런타임 상태
+// 프로파일러에서 바꾸는 렌더 모드. HDR 게임은 HDR+블룸 → HDR(블룸 끔) → LDR(RGBA8 캔버스, 표준 셰이더·후처리 없음)을
+// 돌며 비용을 견준다. LDR 은 성능 비교용이라 화면이 HDR 과 다를 수 있다(발광 텍셀이 조금 비치고 반투명 덮개가 짙다)
+enum class RenderMode { Bloom, NoBloom, Ldr };
+
+const char* RenderModeName(RenderMode mode) {
+    switch (mode) {
+    case RenderMode::Bloom: return "HDR+bloom";
+    case RenderMode::NoBloom: return "HDR";
+    case RenderMode::Ldr: return "LDR";
+    }
+    return "";
+}
+
 struct AppState {
     AppConfig config;
     AppHooks hooks;
-    Canvas canvas;
+    std::unique_ptr<Canvas> canvas;
+    RenderMode renderMode = RenderMode::Ldr;
+    bool gpuSync = false;
+    ProfilerControls profilerControls;
     FixedLoop loop;
     InputState pendingInput{};
     uint32_t prevTouchDown = 0;
@@ -396,7 +434,8 @@ struct AppState {
     AppState(const AppConfig& cfg, AppHooks h)
         : config(ResolvePlatformDefaults(cfg)),
           hooks(std::move(h)),
-          canvas(cfg.virtualWidth, cfg.virtualHeight, cfg.hdr, cfg.postFx),
+          canvas(std::make_unique<Canvas>(cfg.virtualWidth, cfg.virtualHeight, cfg.hdr, cfg.postFx)),
+          renderMode(cfg.hdr ? (cfg.postFx.bloom ? RenderMode::Bloom : RenderMode::NoBloom) : RenderMode::Ldr),
           loop(cfg.tickRate),
           touchOverlayActive(config.touchOverlay == TouchOverlay::On) {}
 
@@ -419,11 +458,9 @@ struct AppState {
         return true;
     }
 
-    // F2 나 세 손가락 터치로 프로파일러를 켜고 끈다. 끌 때 그동안의 보고서를 로그로 남긴다(안드로이드는 logcat)
-    void ToggleProfiler() {
-        const int touches = TouchPointCount();
+    // F2 나 네 손가락 터치로 프로파일러를 켜고 끈다. 끌 때 그동안의 보고서를 로그로 남긴다(안드로이드는 logcat)
+    void ToggleProfiler(int touches) {
         const bool touchToggle = touches >= kProfilerTouchCount && prevTouchCount < kProfilerTouchCount;
-        prevTouchCount = touches;
         if (!IsKeyPressed(KEY_F2) && !touchToggle) {
             return;
         }
@@ -438,6 +475,63 @@ struct AppState {
             }
         }
         prof.SetEnabled(!prof.Enabled());
+    }
+
+    // 프로파일러가 켜져 있을 때 F4·F8 이나 HUD 조작 줄을 눌러(첫 손가락이 닿은 자리, 데스크톱은 마우스) 렌더 모드와
+    // GPU 동기를 바꾼다. 조작 줄 자리는 지난 프레임의 HUD 가 채운 것이다
+    void HandleProfilerControls(bool touchBegan) {
+        if (!Profiler::Instance().Enabled()) {
+            return;
+        }
+        bool tapped = touchBegan;
+        Vector2 at = touchBegan ? TouchPointPosition(0) : Vector2{};
+#ifndef __EMSCRIPTEN__
+        if (!tapped && IsMouseButtonPressed(MOUSE_BUTTON_LEFT)) {
+            tapped = true;
+            at = GetMousePosition();
+        }
+#endif
+        if (IsKeyPressed(KEY_F4) || (tapped && CheckCollisionPointRec(at, profilerControls.renderRect))) {
+            CycleRenderMode();
+        }
+        if (IsKeyPressed(KEY_F8) || (tapped && CheckCollisionPointRec(at, profilerControls.syncRect))) {
+            gpuSync = !gpuSync;
+        }
+    }
+
+    // 다음 렌더 모드로 바꾼다. HDR 과 LDR 사이는 캔버스를 새로 만들고, 블룸만 바꿀 때는 후처리 설정만 바꾼다.
+    // HDR 이 아닌 게임은 LDR 만 있다. 새 캔버스는 다음 프레임에 다시 그린다
+    void CycleRenderMode() {
+        if (!config.hdr) {
+            return;
+        }
+        const int reserved = canvas->RightReserved();
+        PostFxSettings settings = canvas->Hdr() ? canvas->CurrentPostFx() : config.postFx;
+        switch (renderMode) {
+        case RenderMode::Bloom:
+            renderMode = RenderMode::NoBloom;
+            settings.bloom = false;
+            canvas->SetPostFx(settings);
+            return;
+        case RenderMode::NoBloom:
+            renderMode = RenderMode::Ldr;
+            canvas = std::make_unique<Canvas>(config.virtualWidth, config.virtualHeight, false);
+            break;
+        case RenderMode::Ldr:
+            renderMode = RenderMode::Bloom;
+            settings.bloom = true;
+            canvas = std::make_unique<Canvas>(config.virtualWidth, config.virtualHeight, true, settings);
+            break;
+        }
+        canvas->SetRightReserved(reserved);
+        canvasDrawn = false;
+    }
+
+    // GPU 동기 측정이 켜져 있으면 지금까지의 그리기를 GPU 가 끝낼 때까지 기다려 그 시간이 지금 구역에 들어가게 한다
+    void SyncGpuIfMeasuring() const {
+        if (gpuSync && Profiler::Instance().Enabled()) {
+            FinishGpu();
+        }
     }
 
     // 한 프레임: 입력 → 고정 틱(0번 이상) → 틱이 돌았으면 가상 해상도 캔버스에 그리기 → 창에 늘려 그리고 HUD → 버퍼 교체.
@@ -455,7 +549,11 @@ struct AppState {
         }
         {
             LOOM_PROFILE_SCOPE("Input");
-            ToggleProfiler();
+            const int touches = TouchPointCount();
+            const bool touchBegan = touches > 0 && prevTouchCount == 0;
+            ToggleProfiler(touches);
+            HandleProfilerControls(touchBegan);
+            prevTouchCount = touches;
             if (!touchOverlayActive && config.touchOverlay == TouchOverlay::OnFirstTouch && TouchPointCount() > 0) {
                 touchOverlayActive = true;
             }
@@ -492,19 +590,21 @@ struct AppState {
             // raylib 은 그리기를 모았다가 캔버스를 닫을 때(EndTextureMode) GPU 로 보낸다. 게임의 그리기 구역은 정점을 쌓는
             // CPU 시간이고, 모은 그리기를 보내는 시간은 Flush 에 들어간다
             LOOM_PROFILE_SCOPE("Render");
-            canvas.Begin();
+            canvas->Begin();
             if (hooks.onRender) {
-                hooks.onRender(canvas.Width(), canvas.Height());
+                hooks.onRender(canvas->Width(), canvas->Height());
             }
             {
                 LOOM_PROFILE_SCOPE("Flush");
-                canvas.End();
+                canvas->End();
+                SyncGpuIfMeasuring();
             }
             canvasDrawn = true;
         }
-        if (canvas.PostFxPending()) {
+        if (canvas->PostFxPending()) {
             LOOM_PROFILE_SCOPE("PostFx");
-            canvas.ApplyPostFx();
+            canvas->ApplyPostFx();
+            SyncGpuIfMeasuring();
         }
 
 #ifdef __EMSCRIPTEN__
@@ -523,18 +623,21 @@ struct AppState {
             LOOM_PROFILE_SCOPE("Present");
             BeginDrawing();
             if (present) {
-                canvas.Present(config.letterboxColor, config.integerScaling);
+                canvas->Present(config.letterboxColor, config.integerScaling);
                 if (touchOverlayActive) {
                     DrawTouchOverlay(GetScreenWidth(), GetScreenHeight());
                 }
                 if (hooks.onOverlayRender) {
-                    hooks.onOverlayRender(canvas);
+                    hooks.onOverlayRender(*canvas);
                 }
                 if (prof.Enabled()) {
                     LOOM_PROFILE_SCOPE("ProfilerHud");
-                    DrawProfilerOverlay(config.tickRate);
+                    profilerControls.renderMode = RenderModeName(renderMode);
+                    profilerControls.gpuSync = gpuSync;
+                    DrawProfilerOverlay(config.tickRate, profilerControls);
                 }
             }
+            SyncGpuIfMeasuring();
         }
         {
             LOOM_PROFILE_IDLE_SCOPE("Swap+Wait");
