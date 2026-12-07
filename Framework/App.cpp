@@ -211,13 +211,14 @@ TouchFrame ReadTouchFrame() {
     return frame;
 }
 
-// skipId 가 있으면 그 손가락은 보지 않는다(이동 스틱이 잡은 손가락)
-bool AnyPointerOnButton(std::span<const TouchPoint> points, Rectangle button, std::optional<int> skipId) {
+// round 면 둥근 버튼(TouchButtonContains), 아니면 네모 안을 본다. skipId 가 있으면 그 손가락은 보지 않는다(이동 스틱이 잡은 손가락)
+bool AnyPointerOnButton(std::span<const TouchPoint> points, Rectangle button, bool round, std::optional<int> skipId) {
     for (const TouchPoint& p : points) {
         if (skipId && p.id == *skipId) {
             continue;
         }
-        if (TouchButtonContains(button, {p.pos.x, p.pos.y})) {
+        const Vector2 at{p.pos.x, p.pos.y};
+        if (round ? TouchButtonContains(button, at) : CheckCollisionPointRec(at, button)) {
             return true;
         }
     }
@@ -978,18 +979,17 @@ TouchLayout ComputeTouchLayout(int screenW, int screenH, float displayScale) {
     layout.stick.radius = radius;
     layout.stick.deadZone = radius * 0.2f;
     layout.stick.zone = {0.0f, 0.0f, screenWf * 0.5f, screenHf};
-    // 버튼은 원이다. A 를 오른쪽 아래 구석에 두고 B·C·S 는 A 가운데에서 비켜 둔다(누르는 자리끼리 겹치지 않는 간격)
+    // A·B·C·S 는 원이다. A 를 오른쪽 아래 구석에 두고 B·C·S 는 A 가운데에서 비켜 둔다(누르는 자리끼리 겹치지 않는 간격)
     auto circle = [](float cx, float cy, float r) { return Rectangle{cx - r, cy - r, r * 2.0f, r * 2.0f}; };
     const float actionR = unit * 0.69f;
     const float buttonR = unit * 0.625f;
-    const float pauseR = unit * 0.5f;
     const float ax = screenWf - pad - actionR;
     const float ay = screenHf - pad - actionR;
     layout.action = circle(ax, ay, actionR);
     layout.secondary = circle(ax - unit * 1.75f, ay - unit * 0.5f, buttonR);
     layout.roll = circle(ax - unit * 0.25f, ay - unit * 1.75f, buttonR);
     layout.skill = circle(ax - unit * 1.75f, ay - unit * 2.0f, buttonR);
-    layout.pause = circle(screenWf - pad - pauseR, pad + pauseR, pauseR);
+    layout.pause = {screenWf - pad - unit * 0.8f, pad, unit * 0.8f, unit * 0.8f};
     return layout;
 }
 
@@ -1076,7 +1076,8 @@ InputState PollInput(bool touchOverlay, bool readKeyboard, bool readMouse, const
             }
         }
         auto readButton = [&](Rectangle rect, Button button) {
-            if (readMouse && (touch.buttons & Mask(button)) != 0 && AnyPointerOnButton(frame.View(), rect, stickId)) {
+            const bool round = button != Button::Pause;
+            if (readMouse && (touch.buttons & Mask(button)) != 0 && AnyPointerOnButton(frame.View(), rect, round, stickId)) {
                 state.down |= Mask(button);
             }
         };
@@ -1096,6 +1097,7 @@ void DrawTouchOverlay(int screenW, int screenH, const TouchControls& touch, cons
     const float scale = DisplayScale();
     const TouchLayout layout = ComputeTouchLayout(screenW, screenH, scale);
     const int fontSize = std::max(10, static_cast<int>(std::lround(20.0f * scale)));
+    const int pauseFontSize = std::max(10, static_cast<int>(std::lround(16.0f * scale)));
     const float line = std::max(1.0f, 2.0f * scale);
     Color fill{255, 255, 255, 40};
     Color border{255, 255, 255, 110};
@@ -1109,19 +1111,26 @@ void DrawTouchOverlay(int screenW, int screenH, const TouchControls& touch, cons
     DrawRing({base.x, base.y}, radius - line, radius, 0.0f, 360.0f, 64, border);
     DrawCircleV({knob.x, knob.y}, radius * 0.42f, held ? Color{255, 255, 255, 120} : Color{255, 255, 255, 70});
 
-    auto drawBtn = [&](Rectangle r, const char* label) {
+    auto drawLabel = [&](Rectangle r, const char* label, int size) {
+        const int textW = MeasureText(label, size);
+        DrawText(label, static_cast<int>(r.x + (r.width - static_cast<float>(textW)) * 0.5f),
+                 static_cast<int>(r.y + (r.height - static_cast<float>(size)) * 0.5f), size, WHITE);
+    };
+    auto drawButton = [&](Rectangle r, Button button, const char* label) {
+        if ((touch.buttons & Mask(button)) == 0) {
+            return;
+        }
+        if (button == Button::Pause) {
+            DrawRectangleRec(r, fill);
+            DrawRectangleLinesEx(r, line, border);
+            drawLabel(r, label, pauseFontSize);
+            return;
+        }
         const float br = r.width * 0.5f;
         const Vector2 center{r.x + br, r.y + r.height * 0.5f};
         DrawCircleV(center, br, fill);
         DrawRing(center, br - line, br, 0.0f, 360.0f, 48, border);
-        const int textW = MeasureText(label, fontSize);
-        DrawText(label, static_cast<int>(r.x + (r.width - static_cast<float>(textW)) * 0.5f),
-                 static_cast<int>(r.y + (r.height - static_cast<float>(fontSize)) * 0.5f), fontSize, WHITE);
-    };
-    auto drawButton = [&](Rectangle r, Button button, const char* label) {
-        if ((touch.buttons & Mask(button)) != 0) {
-            drawBtn(r, label);
-        }
+        drawLabel(r, label, fontSize);
     };
     drawButton(layout.action, Button::Action, "A");
     drawButton(layout.secondary, Button::Secondary, "B");

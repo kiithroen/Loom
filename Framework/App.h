@@ -163,7 +163,7 @@ struct TouchControls {
     TouchStickMode stick = TouchStickMode::EightWay;
 };
 
-// 화면 터치 조작의 자리(창 픽셀). 버튼은 둥글고, 버튼 Rectangle 은 그 원을 감싸는 정사각형이다
+// 화면 터치 조작의 자리(창 픽셀). A·B·C·S 는 둥글고 그 Rectangle 은 원을 감싸는 정사각형이다. 일시정지는 네모 버튼이다
 struct TouchLayout {
     TouchStickGeometry stick;
     Rectangle action;
@@ -177,8 +177,8 @@ struct TouchLayout {
 // 쉬고 화면 왼쪽 절반에서 닿기 시작한 손가락을 잡는다. A·B·C·S 는 오른쪽 아래, 일시정지는 오른쪽 위 구석이다.
 // 버튼을 숨겨도 다른 버튼 자리는 그대로다
 TouchLayout ComputeTouchLayout(int screenW, int screenH, float displayScale);
-// 터치 버튼(TouchLayout 의 버튼 정사각형)을 누르는 자리인지. 그린 원보다 조금 큰 원 안이라 손가락이 둘레를 조금 벗어나도 누른다.
-// 이웃 버튼의 누르는 자리끼리는 겹치지 않는다
+// 둥근 터치 버튼(A·B·C·S 의 정사각형)을 누르는 자리인지. 그린 원보다 조금 큰 원 안이라 손가락이 둘레를 조금 벗어나도 누른다.
+// 이웃 버튼의 누르는 자리끼리는 겹치지 않는다. 일시정지 버튼은 그린 네모 안이 누르는 자리다
 bool TouchButtonContains(Rectangle button, Vector2 point);
 
 // 키보드·마우스(터치 오버레이 포함)는 디버그 UI 가 잡고 있을 때 따로 끌 수 있다. 게임패드는 항상 읽는다.
