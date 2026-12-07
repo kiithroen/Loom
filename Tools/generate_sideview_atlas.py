@@ -1,7 +1,9 @@
 #!/usr/bin/env python3
 """횡스크롤 샘플 스프라이트 아틀라스 생성기.
 
-Game/SideView/Assets/atlas.png 와 사각형 표 Game/SideView/AtlasLayout.h 를 만든다.
+캐릭터·효과·문·횃불을 묶은 Game/SideView/Assets/atlas.png, 칸에 까는 타일(고체·뒷벽·그림자·발판)을 16px 격자로 둔
+Game/SideView/Assets/tileset.png, 둘의 사각형 표 Game/SideView/AtlasLayout.h 를 만든다. 타일셋은 LDtk 타일셋으로도 쓴다:
+가장자리 여백(padding)과 타일 사이 간격(spacing)을 두고, 타일 번호는 열 + 행 × 열 수(LDtk 의 tileId)다.
 맞은 순간 번쩍임에 쓰는 흰 실루엣 사본은 실행 때 framework::AtlasTexture 가 붙인다.
 캐릭터는 윤곽선 없이 그린 뒤 auto_outline 이 바깥 윤곽을 두른다. 모두 오른쪽을 보고 그리며 왼쪽은 그릴 때 뒤집는다.
 빛나는 픽셀(탄·폭발·충전 불꽃)은 SPRITE_GLOW 의 스프라이트·팔레트 문자에 발광 배율을 주면 발광 텍셀(알파 255 - n,
@@ -19,12 +21,19 @@ from PIL import Image
 
 ROOT = Path(__file__).resolve().parent.parent
 ATLAS_PATH = ROOT / "Game" / "SideView" / "Assets" / "atlas.png"
+TILESET_PATH = ROOT / "Game" / "SideView" / "Assets" / "tileset.png"
 LAYOUT_PATH = ROOT / "Game" / "SideView" / "AtlasLayout.h"
 GLOW_HEADER_PATH = ROOT / "Framework" / "SpriteGlow.h"
 ATLAS_WIDTH = 256
 # 스프라이트 둘레와 아틀라스 가장자리에 비워 두는 텍셀 수. 림 라이트(SpriteMaterial::rim)가 텍셀마다 두 칸 안의 이웃을
 # 읽으므로 옆 스프라이트가 이웃으로 읽히지 않게 한다
 SPRITE_GAP = 2
+# 타일셋 격자. 칸 둘레 띠(with_apron, SPRITE_GAP 폭)가 여백과 간격 안에 들어가므로 간격은 띠 두 겹(이웃한 두 칸 몫), 여백은 한 겹이다.
+# 림 라이트는 두 칸 안의 이웃만 읽으므로 옆 칸의 띠는 읽히지 않는다
+TILE_SIZE = 16
+TILESET_COLUMNS = 16
+TILESET_PADDING = SPRITE_GAP
+TILESET_SPACING = 2 * SPRITE_GAP
 
 # 글자 -> (C++ 이름, RGBA). '.' 은 투명이다
 PALETTE = {
@@ -783,7 +792,8 @@ def torch_sprites():
     return {"Torch": [grid_from(flame + bracket) for flame in flames]}
 
 
-def tile_sprites():
+# 타일셋에 넣는 칸 타일. 넣는 순서가 타일 번호 순서다(고체 무늬 0·1 이 한 줄씩, 열이 mask 다)
+def grid_tile_sprites():
     sprites = {}
     # 고체는 트인 쪽(mask 비트) 띠만 비워 림 라이트가 덩어리 바깥 윤곽에만 생기게 한다
     sprites["Stone"] = [
@@ -800,8 +810,6 @@ def tile_sprites():
                 shadow.put(x, y, "1")
     sprites["BackShadow"] = shadow
     sprites.update(platform_tiles())
-    sprites.update(door_sprites())
-    sprites.update(torch_sprites())
     return sprites
 
 
@@ -815,7 +823,8 @@ def all_sprites():
     groups.update(turret_sprites())
     groups.update(boss_sprites())
     groups.update(projectile_sprites())
-    groups.update(tile_sprites())
+    groups.update(door_sprites())
+    groups.update(torch_sprites())
     return groups
 
 
@@ -840,13 +849,36 @@ def pack(groups):
     return placed, y + row_h + SPRITE_GAP
 
 
+# 타일을 넣은 순서대로 TILESET_COLUMNS 열 격자의 칸에 둔다. 그림(띠를 뺀 안쪽)은 칸 왼쪽 위에 붙인다. 돌려주는 자리는 pack 과 같은
+# 꼴(띠를 포함한 Grid 의 왼쪽 위)에 타일 번호를 붙인 것이다
+def pack_tileset(groups):
+    placed = {}
+    index = 0
+    for name, value in groups.items():
+        frames = value if isinstance(value, list) else [value]
+        rects = []
+        for g in frames:
+            if g.w - 2 * g.inset > TILE_SIZE or g.h - 2 * g.inset > TILE_SIZE or g.inset > TILESET_PADDING:
+                raise SystemExit(f"타일셋 {name}: {g.w - 2 * g.inset}x{g.h - 2 * g.inset}(띠 {g.inset}) 가 칸에 들어가지 않는다")
+            col, row = index % TILESET_COLUMNS, index // TILESET_COLUMNS
+            cx = TILESET_PADDING + col * (TILE_SIZE + TILESET_SPACING)
+            cy = TILESET_PADDING + row * (TILE_SIZE + TILESET_SPACING)
+            rects.append((cx - g.inset, cy - g.inset, g, index))
+            index += 1
+        placed[name] = (isinstance(value, list), rects)
+    rows = (index + TILESET_COLUMNS - 1) // TILESET_COLUMNS
+    width = 2 * TILESET_PADDING + TILESET_COLUMNS * TILE_SIZE + (TILESET_COLUMNS - 1) * TILESET_SPACING
+    height = 2 * TILESET_PADDING + rows * TILE_SIZE + (rows - 1) * TILESET_SPACING
+    return placed, width, height
+
+
 # glows 는 {묶음 이름: {팔레트 문자: 발광 텍셀 알파}}. 그 문자 픽셀은 알파만 바꿔 쓴다
-def render(placed, height, glows):
-    img = Image.new("RGBA", (ATLAS_WIDTH, height), (0, 0, 0, 0))
+def render(placed, width, height, glows):
+    img = Image.new("RGBA", (width, height), (0, 0, 0, 0))
     pix = img.load()
     for name, (_, rects) in placed.items():
         glow = glows.get(name, {})
-        for (ox, oy, g) in rects:
+        for (ox, oy, g, *_) in rects:
             for yy in range(g.h):
                 for xx in range(g.w):
                     ch = g.px[yy][xx]
@@ -857,7 +889,7 @@ def render(placed, height, glows):
     return img
 
 
-def write_layout(placed, height):
+def write_layout(placed, height, tiles, tiles_width, tiles_height):
     lines = [
         "// 생성 파일이다. Tools/generate_sideview_atlas.py 가 만들고 손으로 고치지 않는다",
         "#pragma once",
@@ -903,6 +935,37 @@ def write_layout(placed, height):
     lines.append("")
     lines.append("}  // namespace sideview::atlas")
     lines.append("")
+    lines += [
+        "namespace sideview::tileset {",
+        "",
+        "// 타일셋(Assets/tileset.png)의 타일. x·y·w·h 는 그림 사각형(칸 왼쪽 위부터)이고 id 는 LDtk 타일 번호(열 + 행 × kColumns)다",
+        "struct Tile {",
+        "    int x;",
+        "    int y;",
+        "    int w;",
+        "    int h;",
+        "    int id;",
+        "};",
+        "",
+        f"inline constexpr int kWidth = {tiles_width};",
+        f"inline constexpr int kHeight = {tiles_height};",
+        f"inline constexpr int kTileSize = {TILE_SIZE};",
+        f"inline constexpr int kColumns = {TILESET_COLUMNS};",
+        f"inline constexpr int kPadding = {TILESET_PADDING};",
+        f"inline constexpr int kSpacing = {TILESET_SPACING};",
+        "",
+    ]
+    for name, (is_list, rects) in tiles.items():
+        body = ", ".join(
+            f"{{{x + g.inset}, {y + g.inset}, {g.w - 2 * g.inset}, {g.h - 2 * g.inset}, {i}}}" for (x, y, g, i) in rects
+        )
+        if is_list:
+            lines.append(f"inline constexpr Tile k{name}[{len(rects)}] = {{{body}}};")
+        else:
+            lines.append(f"inline constexpr Tile k{name}{body};")
+    lines.append("")
+    lines.append("}  // namespace sideview::tileset")
+    lines.append("")
     LAYOUT_PATH.write_text("\n".join(lines), encoding="utf-8", newline="\n")
 
 
@@ -922,17 +985,25 @@ def write_preview(img, path, scale=4):
 
 def main():
     parser = argparse.ArgumentParser()
-    parser.add_argument("--preview", help="확대한 미리보기 PNG 경로")
+    parser.add_argument("--preview", help="확대한 미리보기 PNG 경로(타일셋 미리보기는 이름 끝에 _tileset 을 붙인다)")
     args = parser.parse_args()
     groups = all_sprites()
+    tile_groups = grid_tile_sprites()
+    glows = glow_alphas(set(groups) | set(tile_groups))
     placed, height = pack(groups)
-    img = render(placed, height, glow_alphas(set(groups)))
+    img = render(placed, ATLAS_WIDTH, height, glows)
+    tiles, tiles_width, tiles_height = pack_tileset(tile_groups)
+    tiles_img = render(tiles, tiles_width, tiles_height, glows)
     ATLAS_PATH.parent.mkdir(parents=True, exist_ok=True)
     img.save(ATLAS_PATH)
-    write_layout(placed, height)
+    tiles_img.save(TILESET_PATH)
+    write_layout(placed, height, tiles, tiles_width, tiles_height)
     if args.preview:
         write_preview(img, args.preview)
-    print(f"{ATLAS_PATH.relative_to(ROOT)} ({ATLAS_WIDTH}x{height}), {LAYOUT_PATH.relative_to(ROOT)}")
+        preview = Path(args.preview)
+        write_preview(tiles_img, preview.with_name(preview.stem + "_tileset" + preview.suffix))
+    print(f"{ATLAS_PATH.relative_to(ROOT)} ({ATLAS_WIDTH}x{height}), {TILESET_PATH.relative_to(ROOT)} "
+          f"({tiles_width}x{tiles_height}), {LAYOUT_PATH.relative_to(ROOT)}")
 
 
 if __name__ == "__main__":

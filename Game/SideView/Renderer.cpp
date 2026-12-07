@@ -417,9 +417,9 @@ void DrawRoom(const SpriteSheet& sheet, const World& world, int roomIndex, int c
             const int y = TileScreenY(ty);
             const uint32_t h = CellHash(tx, ty);
             const int back = h % 89 == 0 ? 2 : (h % 9 == 0 ? 1 : 0);
-            sheet.Draw(atlas::kBack[back], x, y);
+            sheet.DrawTile(tileset::kBack[back], x, y);
             if (IsWall(room, tx, ty - 1)) {
-                sheet.Draw(atlas::kBackShadow, x, y);
+                sheet.DrawTile(tileset::kBackShadow, x, y);
             }
         }
     }
@@ -445,14 +445,15 @@ void DrawRoom(const SpriteSheet& sheet, const World& world, int roomIndex, int c
                 const int mask = (Exposed(room, tx, ty - 1) ? 1 : 0) | (Exposed(room, tx + 1, ty) ? 2 : 0) |
                                  (Exposed(room, tx, ty + 1) ? 4 : 0) | (Exposed(room, tx - 1, ty) ? 8 : 0);
                 const int variant = CellHash(tx, ty) % 6 == 0 ? 1 : 0;
-                sheet.Draw(atlas::kStone[variant * 16 + mask], x, y);
+                sheet.DrawTile(tileset::kStone[variant * 16 + mask], x, y);
                 continue;
             }
             if (room.IsOneWay(tx, ty)) {
                 const bool leftEnd = !room.IsOneWay(tx - 1, ty);
                 const bool rightEnd = !room.IsOneWay(tx + 1, ty);
-                const atlas::Sprite& plank = leftEnd ? atlas::kPlatformLeft : (rightEnd ? atlas::kPlatformRight : atlas::kPlatformMid);
-                sheet.Draw(plank, x, y);
+                const tileset::Tile& plank =
+                    leftEnd ? tileset::kPlatformLeft : (rightEnd ? tileset::kPlatformRight : tileset::kPlatformMid);
+                sheet.DrawTile(plank, x, y);
             }
         }
     }
