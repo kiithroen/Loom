@@ -2,7 +2,7 @@
 
 ## 목적
 
-`Game/LoomZero/` 는 출시용 횡스크롤 액션 게임이다. 횡스크롤 샘플(`Game/SideView/`, [`sample_sideview.md`](sample_sideview.md))을 바탕으로 한다. 렌더링은 HDR 캔버스와 블룸 위에 어두운 배경, 점광원(횃불), 림 라이트·확산 같은 조명을 얹는다(아래 "아트"의 렌더링). 코드 네임스페이스는 `loomzero` 이다.
+`Game/LoomZero/` 는 출시용 횡스크롤 액션 게임이다. 횡스크롤 샘플(`Game/SideView/`, [`sample_sideview.md`](../../../Docs/sample_sideview.md))을 바탕으로 한다. 렌더링은 HDR 캔버스와 블룸 위에 어두운 배경, 점광원(횃불), 림 라이트·확산 같은 조명을 얹는다(아래 "아트"의 렌더링). 코드 네임스페이스는 `loomzero` 이다.
 
 ## 계층 분리 기준
 
@@ -42,17 +42,17 @@
 - 에셋은 `Scripts/*.loom`, `Rooms/*.ldtk`(LDtk 프로젝트, 아래 "방 데이터"), `Assets/atlas.png`·`Assets/tileset.png`, 캐릭터 시트 `Assets/<이름>.png`·`Assets/<이름>.json` 이다(아래 "아트"). Aseprite 원본은 `Sprites/<이름>.aseprite` 이다. 실행 파일은 `Rooms/` 의 `*.ldtk` 를 파일 이름 순서로 읽어 파일마다 레벨 순서대로 방을 이어 한 묶음으로 쓰고, 시작점이 있는 방에서 시작한다. 웹은 세 폴더를 가상 파일 시스템의 `/Scripts`·`/Rooms`·`/Assets` 에 미리 싣고, 안드로이드는 빌드 때 APK 에 복사한 목록을 읽는다. 실행 파일은 세 플랫폼 모두 같은 코드로 `GameAssetRoot` 아래 폴더를 `framework::ReadAssetFolder` 로 읽는다
 - 호스트 매니페스트는 `Game/LoomZero/host_manifest.json` 이고 `build.bat` 이 `loom_loomzero.exe --dump-host` 로 갱신한다
 - 화면 크기는 `kVirtualWidth` x `kVirtualHeight` 이다. 위 `kHudHeight` 픽셀은 HUD(지금 방 이름, 플레이어 체력 칸)이고, 그 아래 `kTileSize` 픽셀 타일 `kViewTilesX` x `kRoomHeight` 칸을 카메라가 비춘다
-- HUD·일시정지 문구·오류 띠는 `kUiScale` 배 UI 레이어([`architecture.md`](architecture.md) UI 레이어)에 `RenderUi` 가 그리고, 방과 캐릭터는 HDR 캔버스에 `RenderWorld` 가 그린다. 글자는 한글 글꼴(프레임워크 디버그 글꼴) 한 줄이다. 체력 칸 크기(`kHpPip*`)는 게임 픽셀 기준이다. UI 는 블룸과 피격 색수차를 받지 않는다
+- HUD·일시정지 문구·오류 띠는 `kUiScale` 배 UI 레이어([`architecture.md`](../../../Docs/architecture.md) UI 레이어)에 `RenderUi` 가 그리고, 방과 캐릭터는 HDR 캔버스에 `RenderWorld` 가 그린다. 글자는 한글 글꼴(프레임워크 디버그 글꼴) 한 줄이다. 체력 칸 크기(`kHpPip*`)는 게임 픽셀 기준이다. UI 는 블룸과 피격 색수차를 받지 않는다
 
 ## 아트
 
-- 캐릭터(플레이어·잡몹)는 Aseprite 로 그린다. 원본은 `Sprites/<이름>.aseprite` 이고, 고치면 `python Tools/export_aseprite.py Game/LoomZero/Sprites Game/LoomZero/Assets` 로 시트 PNG·JSON 을 `Assets/` 에 내보낸다(내보내기 설정은 [`sprite_animation.md`](sprite_animation.md)). 아래 "캐릭터 애니메이션"
-- 아틀라스 `Assets/atlas.png`, 타일셋 `Assets/tileset.png`, 사각형 표 `AtlasLayout.h`(아틀라스 `loomzero::atlas::k이름`, 팔레트 `atlas::palette`, 타일셋 `loomzero::tileset::k이름`)는 `Tools/generate_loomzero_atlas.py` 가 만든다. 그림을 고치면 이 생성기를 돌려 셋을 함께 바꾼다(`--preview 경로` 로 4배 미리보기). 생성기는 횡스크롤 샘플 생성기에서 갈라져 나왔고 그리는 법(타일 띠, 발광 텍셀, 여백)은 [`sample_sideview.md`](sample_sideview.md) 아트와 같다. 타일셋은 LDtk 타일셋이기도 하므로 타일 순서·격자를 바꾸면 방 묶음의 타일 번호가 어긋난다. 그림 크기가 `AtlasLayout.h` 와 다르면 `SpriteSheet::Load` 가 실패한다
+- 캐릭터(플레이어·잡몹)는 Aseprite 로 그린다. 원본은 `Sprites/<이름>.aseprite` 이고, 고치면 `python Tools/export_aseprite.py Game/LoomZero/Sprites Game/LoomZero/Assets` 로 시트 PNG·JSON 을 `Assets/` 에 내보낸다(내보내기 설정은 [`sprite_animation.md`](../../../Docs/sprite_animation.md)). 아래 "캐릭터 애니메이션"
+- 아틀라스 `Assets/atlas.png`, 타일셋 `Assets/tileset.png`, 사각형 표 `AtlasLayout.h`(아틀라스 `loomzero::atlas::k이름`, 팔레트 `atlas::palette`, 타일셋 `loomzero::tileset::k이름`)는 `Tools/generate_loomzero_atlas.py` 가 만든다. 그림을 고치면 이 생성기를 돌려 셋을 함께 바꾼다(`--preview 경로` 로 4배 미리보기). 생성기는 횡스크롤 샘플 생성기에서 갈라져 나왔고 그리는 법(타일 띠, 발광 텍셀, 여백)은 [`sample_sideview.md`](../../../Docs/sample_sideview.md) 아트와 같다. 타일셋은 LDtk 타일셋이기도 하므로 타일 순서·격자를 바꾸면 방 묶음의 타일 번호가 어긋난다. 그림 크기가 `AtlasLayout.h` 와 다르면 `SpriteSheet::Load` 가 실패한다
 - 아틀라스는 샷·차지샷·폭발·충전 불꽃·문(기둥과 셔터)·횃불이다. 타일셋은 칸에 까는 고체·뒷벽·그림자·발판·경사·완만한 경사·반칸 블록 타일을 16px 격자에 둔 것이다. 림 라이트가 텍셀마다 두 칸 안의 이웃을 읽으므로 스프라이트 사이와 가장자리를 비우고, 이어 까는 타일은 둘레에 같은 폭의 띠를 두른다. 타일셋 가장자리 여백(`tileset::kPadding`)과 타일 사이 간격(`tileset::kSpacing`)은 이 띠가 들어가는 폭이다. 그래서 타일 경계가 아니라 덩어리 바깥 윤곽만 림을 받는다. `tileset::Tile::id` 는 LDtk 타일 번호(열 + 행 × `kColumns`)다
-- 렌더링: HDR 캔버스와 블룸(`BloomSettings`)을 켠다([`architecture.md`](architecture.md) HDR 캔버스·HDR 후처리). 뒷벽은 어둡게(`kBackWallBrightness`) 깔고, 빛은 뒷벽 횃불마다 하나인 점광원(`kTorchLight*`, 불꽃 가운데에 두고 횃불마다 위상이 다르게 깜빡인다)과 폭발 점광원(`kExplosionLight*`, 폭발 가운데에 두고 생길 때 가장 밝다가 남은 틱 비율의 제곱으로 줄어든다)이다. 같은 틱에 `kExplosionMergeDistance` 안에 생긴 폭발은 처음 폭발 자리의 빛 하나로 합치고 합친 수의 제곱근만큼 반지름을 넓힌다. 뒷벽(`kBackWallDiffuse`)과 고체·발판·문(`kTileBrightness`, `kTileDiffuse`)은 그 빛을 확산으로 받는다. 고체·발판은 림 라이트(`kTileRim`·`kTileRimWidth`)도 받고, 문은 조각을 이어 그리므로 림을 받지 않는다. 캐릭터(플레이어·잡몹) 스프라이트는 확산 없이 림 라이트(`kCharacterRim`, `kCharacterRimWidth`)로만 받는다. 횃불 스프라이트는 빛을 받지 않는다. 화면에 빛이 닿는 점광원을 폭발, 지금 방 횃불, 스크롤 중이면 옛 방 횃불 순서로 `kMaxPointLights` 개까지 쓴다. 대시 잔상·충전 불꽃·샷·폭발은 림을 받지 않는다. 횃불 불꽃과 샷·폭발·충전 불꽃, 플레이어의 베기 칼날과 잔상은 발광 텍셀이라 제 색으로 빛난다
+- 렌더링: HDR 캔버스와 블룸(`BloomSettings`)을 켠다([`architecture.md`](../../../Docs/architecture.md) HDR 캔버스·HDR 후처리). 뒷벽은 어둡게(`kBackWallBrightness`) 깔고, 빛은 뒷벽 횃불마다 하나인 점광원(`kTorchLight*`, 불꽃 가운데에 두고 횃불마다 위상이 다르게 깜빡인다)과 폭발 점광원(`kExplosionLight*`, 폭발 가운데에 두고 생길 때 가장 밝다가 남은 틱 비율의 제곱으로 줄어든다)이다. 같은 틱에 `kExplosionMergeDistance` 안에 생긴 폭발은 처음 폭발 자리의 빛 하나로 합치고 합친 수의 제곱근만큼 반지름을 넓힌다. 뒷벽(`kBackWallDiffuse`)과 고체·발판·문(`kTileBrightness`, `kTileDiffuse`)은 그 빛을 확산으로 받는다. 고체·발판은 림 라이트(`kTileRim`·`kTileRimWidth`)도 받고, 문은 조각을 이어 그리므로 림을 받지 않는다. 캐릭터(플레이어·잡몹) 스프라이트는 확산 없이 림 라이트(`kCharacterRim`, `kCharacterRimWidth`)로만 받는다. 횃불 스프라이트는 빛을 받지 않는다. 화면에 빛이 닿는 점광원을 폭발, 지금 방 횃불, 스크롤 중이면 옛 방 횃불 순서로 `kMaxPointLights` 개까지 쓴다. 대시 잔상·충전 불꽃·샷·폭발은 림을 받지 않는다. 횃불 불꽃과 샷·폭발·충전 불꽃, 플레이어의 베기 칼날과 잔상은 발광 텍셀이라 제 색으로 빛난다
 - 맞은 순간은 흰 실루엣 사본을 그린다. 사본은 불러올 때 `framework::AtlasTexture` 가 그림 아래에 붙인다
 - 팔레트는 이끼 낀 유적 색이다(`atlas::palette`). 캐릭터는 바깥 윤곽을 두른 그림이고, 모두 오른쪽을 보고 그려 왼쪽은 그릴 때 뒤집는다
-- 캐릭터 시트는 피벗(`pivot` 슬라이스, 발밑 가운데)을 몸통 아래 가운데에 맞춰 그린다. 발 높이는 `World::DrawnFootY` 로 그린 x 에 맞춘다(땅에 선 몸통은 `framework::StandingSlopeDy` 기울기로 `SnapFootY`, [`coordinates.md`](coordinates.md) 반올림). 그래서 경사를 오르내릴 때 발이 1픽셀씩 떴다 앉지 않는다
+- 캐릭터 시트는 피벗(`pivot` 슬라이스, 발밑 가운데)을 몸통 아래 가운데에 맞춰 그린다. 발 높이는 `World::DrawnFootY` 로 그린 x 에 맞춘다(땅에 선 몸통은 `framework::StandingSlopeDy` 기울기로 `SnapFootY`, [`coordinates.md`](../../../Docs/coordinates.md) 반올림). 그래서 경사를 오르내릴 때 발이 1픽셀씩 떴다 앉지 않는다
 - 플레이어: 대시·대시 점프 중에는 지나온 쪽에 잔상 둘, 충전 중에는 몸 둘레를 도는 불꽃 셋(다 모으면 색과 속도가 바뀐다)을 그린다. 무적인 동안 깜박이고 맞은 직후 몇 틱은 흰 실루엣이다. 시트 캔버스는 48x32 이고 피벗은 발밑 가운데이다(`Assets/Player.json`)
 - 잡몹: `Walker` 는 걷는 딱정벌레다. 시트가 없는 잡몹은 판정 사각형으로 그린다
 - 타일 그림은 방의 두 목록(`Room::backTiles` 뒷벽 패스, `Room::frontTiles` 칸 패스)이다. LDtk 레벨에 타일 레이어가 있으면 그 타일을, 없으면 방을 읽을 때 칸으로 정한 코드 오토타일(`AutoBackTiles`·`AutoFrontTiles`)을 패스마다 따로 쓴다(아래 "방 데이터"). 렌더러는 타일셋 칸 하나를 통째로 그리고 화면에 걸친 타일만 목록 순서대로 그린다. 횃불은 두 패스 사이에, 문은 칸 패스 뒤에 렌더러가 타일 없이 그린다(금속 기둥과 아래 테두리부터 위로 쌓은 셔터 판)
@@ -66,7 +66,7 @@
 - 스크립트가 `PlayAnim`·`LoopAnim`·`WaitAnim`·`WaitAttack` 으로 태그를 틀면 그 태그가 상태로 고른 태그를 덮는다(`AnimOverride`). 한 번 도는 태그는 끝난 다음 틱 끝에 풀리고 `LoopAnim` 은 `StopAnim` 해야 풀린다. 시트를 다시 읽다 태그가 사라져도 풀린다. 재생기가 스크립트 뒤에 진행하므로 `WaitAnim` 은 태그가 끝난 다음 틱에 이어 돈다. 시트를 읽지 않은 헤드리스 시뮬레이션에서는 동사가 아무것도 하지 않고 `WaitAnim`·`WaitAttack` 은 바로 끝나므로(베기 판정도 생기지 않는다), 게임과 같은 진행을 보려면 테스트도 시트를 읽는다
 - 플레이어 시트는 태그 `idle`·`run`·`jump`·`fall`·`wall`·`dash`·`hurt`·`slash1`·`slash2`·`airslash` 와 슬라이스 `pivot`·`attack` 을 갖는다. 상태로 고르는 태그(`PlayerAnimTag`)는 피격 `hurt` → 대시 `dash` → 벽 미끄럼 `wall` → 공중(오르면 `jump`, 내리면 `fall`) → 달리기 `run` → 서기 `idle` 순으로 먼저 맞는 것이다. `LoadCharacterSheets` 는 이 일곱 태그와 스크립트가 트는 베기 태그(`slash1`·`slash2`·`airslash`), `attack` 슬라이스와 같은 이름 이벤트를 검사하고 하나라도 없으면 시트를 읽지 않는다
 - 잡몹 태그(`MobAnimTag`): 공중 `air` → 걷기(`walkSpeed` 가 0 이 아님) `walk` → 서기 `idle` 순으로 조건이 맞고 시트에 있는 첫 태그다. 잡몹 시트는 `idle` 을 가져야 하고 나머지는 없어도 된다
-- 플레이어 시트의 `attack` 슬라이스(`kAttackBox`)는 베기 상자다. 셀 사용자 데이터에 `attack` 이벤트가 있는 프레임에서만 켜진다([`sprite_animation.md`](sprite_animation.md)). 상자는 피벗(몸통 아래 가운데) 기준이고 그림과 같이 뒤집는다(`World::PlayerAttackBox`). 슬라이스 키가 베기마다 따로 있어(`slash1` 은 첫 키, `slash2`·`airslash` 는 첫 프레임의 키) 땅 베기는 몸 앞을, 공중 베기는 머리 뒤에서 앞 아래로 도는 호 전체를 덮는다. 키는 Aseprite UI 에서 그 태그의 프레임을 골라 슬라이스를 고치면 생긴다. 배치 스크립트(Lua)의 `slice.bounds` 는 고른 프레임과 상관없이 첫 키만 고치므로 `slash2`·`airslash` 상자는 스크립트로 고칠 수 없다. 쓰는 곳은 아래 "베기"
+- 플레이어 시트의 `attack` 슬라이스(`kAttackBox`)는 베기 상자다. 셀 사용자 데이터에 `attack` 이벤트가 있는 프레임에서만 켜진다([`sprite_animation.md`](../../../Docs/sprite_animation.md)). 상자는 피벗(몸통 아래 가운데) 기준이고 그림과 같이 뒤집는다(`World::PlayerAttackBox`). 슬라이스 키가 베기마다 따로 있어(`slash1` 은 첫 키, `slash2`·`airslash` 는 첫 프레임의 키) 땅 베기는 몸 앞을, 공중 베기는 머리 뒤에서 앞 아래로 도는 호 전체를 덮는다. 키는 Aseprite UI 에서 그 태그의 프레임을 골라 슬라이스를 고치면 생긴다. 배치 스크립트(Lua)의 `slice.bounds` 는 고른 프레임과 상관없이 첫 키만 고치므로 `slash2`·`airslash` 상자는 스크립트로 고칠 수 없다. 쓰는 곳은 아래 "베기"
 - 시트가 없거나 필요한 태그가 빠지면 읽기에 실패하고(`파일 이름: 까닭`) 돌던 시트를 그대로 둔다. 시트를 다시 읽으면 재생기를 새 시트로 다시 묶어 같은 이름 태그를 처음부터 튼다. 렌더러는 텍스처를 올린 시트 객체와 재생기의 시트가 같을 때만 그려서, 텍스처 다시 읽기에 실패해 둘이 어긋나면 판정 사각형을 그린다
 
 ## 한 틱의 순서 (`World::Step`)
@@ -89,7 +89,7 @@
 
 ## 방 데이터
 
-방 묶음은 LDtk 1.5.3 프로젝트 `Rooms/LoomZero.ldtk` 다. 프로젝트 읽기는 프레임워크(`framework::ldtk::ParseProject`, [`architecture.md`](architecture.md) 데이터 읽기)가 하고, 레벨을 방으로 옮기는 규칙(`RoomFromLdtk`, 파일 단위는 `AppendLdtkRooms`)은 이 게임이 정한다. 방은 `Stage1`(시작 방)·`Stage2`·`Stage3` 셋이 오른쪽 문으로 차례로 이어지고, 잡몹은 `Walker` 한 종이다.
+방 묶음은 LDtk 1.5.3 프로젝트 `Rooms/LoomZero.ldtk` 다. 프로젝트 읽기는 프레임워크(`framework::ldtk::ParseProject`, [`architecture.md`](../../../Docs/architecture.md) 데이터 읽기)가 하고, 레벨을 방으로 옮기는 규칙(`RoomFromLdtk`, 파일 단위는 `AppendLdtkRooms`)은 이 게임이 정한다. 방은 `Stage1`(시작 방)·`Stage2`·`Stage3` 셋이 오른쪽 문으로 차례로 이어지고, 잡몹은 `Walker` 한 종이다.
 
 | LDtk | 이름 | 뜻 |
 |---|---|---|
@@ -128,9 +128,9 @@
 
 ## 물리
 
-- 좌표·시간 단위는 [`coordinates.md`](coordinates.md) 규약을 따른다. C++ 월드, 호스트 함수, 스크립트가 같은 단위(위치는 충돌 사각형 가운데의 월드 픽셀, 속도 px/s, 가속도 px/s², 시간 길이는 틱)로 값을 주고받는다
+- 좌표·시간 단위는 [`coordinates.md`](../../../Docs/coordinates.md) 규약을 따른다. C++ 월드, 호스트 함수, 스크립트가 같은 단위(위치는 충돌 사각형 가운데의 월드 픽셀, 속도 px/s, 가속도 px/s², 시간 길이는 틱)로 값을 주고받는다
 - 몸통(`Body`)은 위치(사각형 가운데), 크기, 속도(px/s), 바라보는 쪽, 바닥 여부다. 플레이어(`Player`)와 잡몹(`Mob`)이 하위 구조체로 갖는다. 샷은 원이고 위치가 원 가운데다. 타일 판정에 쓰는 모서리는 `Left`·`Right`·`Top`·`Bottom`(`World.h`)으로 구한다
-- 중력을 더한 뒤 공용 타일 충돌(`framework::MoveBox`, [`tile_collision.md`](tile_collision.md))로 x 축, y 축 순서로 옮겨 막힌 면에 붙인다. 한 틱에 더하는 양은 `framework::PerTick` 으로 바꾼다. 막힌 축의 속도는 0 이 되고, 바닥에 서면 그 틱의 `grounded` 가 참이다. 직전 틱에 서 있던 몸통은 바닥에 붙여 옮긴다. 한 틱 이동은 타일 한 칸보다 짧아야 한다
+- 중력을 더한 뒤 공용 타일 충돌(`framework::MoveBox`, [`tile_collision.md`](../../../Docs/tile_collision.md))로 x 축, y 축 순서로 옮겨 막힌 면에 붙인다. 한 틱에 더하는 양은 `framework::PerTick` 으로 바꾼다. 막힌 축의 속도는 0 이 되고, 바닥에 서면 그 틱의 `grounded` 가 참이다. 직전 틱에 서 있던 몸통은 바닥에 붙여 옮긴다. 한 틱 이동은 타일 한 칸보다 짧아야 한다
 - 방은 `Room::ShapeAt` 으로 칸 모양을 알린다. 고체·문은 꽉 찬 칸, 경사·완만한 경사·반칸 블록은 같은 이름의 바닥 경사 칸이고, 방 왼쪽·오른쪽·아래 바깥은 꽉 찬 칸, 위쪽 바깥은 빈칸이다
 - 경사: 몸통은 발 가운데가 빗면에 닿게 서서 오르내린다(한쪽 아래 모서리는 빗면에 묻힌다). 직전 틱에 서 있던 몸통은 내리막에서도 바닥에서 떨어지지 않는다. 경사 칸의 옆 변은 그 높이까지 벽이고(반칸 턱은 뛰어서 넘는다), 경사 칸 아랫변은 머리를 막는다. 가로 속도는 평지와 같고 경사에서 미끄러지지 않는다
 - 원웨이 타일은 내려가는 몸통의 발이 그 틱에 윗면을 위에서 아래로 지날 때만 막는다. 옆으로는 지나가고, 아래에서 뛰어 오르면 통과한다. 잡몹의 낭떠러지 판정은 원웨이와 경사 빗면도 바닥으로 본다
@@ -157,7 +157,7 @@
 
 - 플레이어는 근접 베기를 한다. 땅에서는 2연타(`slash1` → 1타 중에 다시 누르면 `slash2`), 공중에서는 1타(`airslash`)다. 대시 중에 눌러도 대시를 끊고 `slash1` 을 낸다. 벽 미끄럼 중에는 베지 않는다
 - 베기는 호스트 대기 `WaitAttack(tag, damage)` 로 시작한다. 태그를 스크립트 덮어쓰기(`AnimOverride::Once`)로 한 번 틀고 그 태그가 끝날 때까지 멈춘다. 호스트는 지금 베기(`Swing`: 태그, 피해, 땅에서 시작했는지, 이미 맞힌 잡몹)를 적어 둔다. 피해는 스크립트 상수(`SLASH1_DAMAGE`·`SLASH2_DAMAGE`·`AIR_SLASH_DAMAGE`)다
-- 판정 상자는 플레이어 시트의 `attack` 슬라이스이고, 베기 태그 프레임 가운데 셀 이벤트 `attack` 이 있는 프레임에서만 켜진다. 규약은 샘플 보스 `ram` 의 `attack` 슬라이스·이벤트와 같다([`sprite_animation.md`](sprite_animation.md)). 상자는 피벗 기준이고 바라보는 쪽에 따라 뒤집는다
+- 판정 상자는 플레이어 시트의 `attack` 슬라이스이고, 베기 태그 프레임 가운데 셀 이벤트 `attack` 이 있는 프레임에서만 켜진다. 규약은 샘플 보스 `ram` 의 `attack` 슬라이스·이벤트와 같다([`sprite_animation.md`](../../../Docs/sprite_animation.md)). 상자는 피벗 기준이고 바라보는 쪽에 따라 뒤집는다
 - 켜진 상자와 몸통이 겹친 잡몹은 한 베기에 한 번씩 맞는다(`Swing::hitMobs`, 인스턴스 번호로 기록). 판정은 이번 틱 효과 틱과 샷 뒤에 하고(`World::PlayerAttack`), 상자는 지난 틱 끝에 그려진 프레임으로 잰다. 잡몹 몸통은 이번 틱 물리 뒤 자리다
 - 땅에서 시작한 베기는 서서 벤다. 좌우 속도가 0 이고 바라보는 쪽이 고정이며 대시를 끊는다. 공중 베기는 좌우로 움직이되 바라보는 쪽이 고정이고, 착지하면 끊긴다
 - 맞거나 쓰러지거나 문을 지나거나 스크립트를 다시 읽으면 베기를 버린다. 대기가 끊기면(`go`·이벤트 다시 시작) 덮어쓰기를 풀어 베기도 끝난다
@@ -237,7 +237,7 @@ self 동사는 `framework::BindSelf`, 속성은 `framework::BindObjectProperty` 
 
 - 아래(방향키·S·스틱)를 누른 채 점프하면 원웨이 발판에서 내려간다. 처음부터(R), 일시정지(P·Esc, 터치 II). 터치 조작은 안드로이드와 웹(첫 터치부터)에서 띄운다
 - 데스크톱에서는 F5 를 누르거나 `Scripts/`·`Rooms/`·`Assets/` 파일이 바뀌면 다시 읽는다(캐릭터 시트와 그림도 다시 읽는다). 방 묶음이 그대로면 진행을 두고 스크립트만 바꾼다(`ReloadScripts`: 플레이어 몸통은 두고 인스턴스를 새로 띄우며, 잡몹은 범위 안 스폰 지점에서 새로 띄운다). 읽기에 실패하면 돌던 상태를 두고 화면 아래에 오류를 띄운다
-- 프로파일러([`profiler.md`](profiler.md))를 켜 두면 아래를 누른 채 베기 버튼(`Skill`)을 누를 때 베기 대신 지금 화면에서 설 수 있는 빈칸(바로 아래가 고체·원웨이)을 왼쪽 위부터 돌아가며 Walker 를 `kStressSpawn` 마리 띄운다(부하 시험, `World::SpawnStressMobs`). 디버그 빌드(`NDEBUG` 가 아닐 때)에서만 동작한다. 상한을 보지 않고 스폰 지점에 묶이지 않아서, 범위 밖으로 걸어 나가면 지워진 뒤 다시 나오지 않는다
+- 프로파일러([`profiler.md`](../../../Docs/profiler.md))를 켜 두면 아래를 누른 채 베기 버튼(`Skill`)을 누를 때 베기 대신 지금 화면에서 설 수 있는 빈칸(바로 아래가 고체·원웨이)을 왼쪽 위부터 돌아가며 Walker 를 `kStressSpawn` 마리 띄운다(부하 시험, `World::SpawnStressMobs`). 디버그 빌드(`NDEBUG` 가 아닐 때)에서만 동작한다. 상한을 보지 않고 스폰 지점에 묶이지 않아서, 범위 밖으로 걸어 나가면 지워진 뒤 다시 나오지 않는다
 
 ### 프로파일러 구역
 
