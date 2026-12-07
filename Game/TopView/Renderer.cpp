@@ -214,6 +214,7 @@ const char* OptionRowLabel(framework::OptionRow row) {
         case framework::OptionRow::Volume: return "VOLUME";
         case framework::OptionRow::Sound: return "SOUND";
         case framework::OptionRow::Fullscreen: return "FULLSCREEN";
+        case framework::OptionRow::IntegerScaling: return "PIXEL PERFECT";
         case framework::OptionRow::Bloom: return "BLOOM";
         case framework::OptionRow::Crt: return "CRT";
     }

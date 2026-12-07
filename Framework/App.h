@@ -30,7 +30,6 @@ struct AppConfig {
     int virtualHeight = 180;
     int initialScale = 3;
     int tickRate = 60;
-    bool integerScaling = true;
     TouchOverlay touchOverlay = TouchOverlay::Auto;
     Color letterboxColor = {12, 12, 16, 255};
     // 캔버스를 HDR 선형 버퍼(RGBA16F)로 그린다(Framework/SceneShader.h). 게임은 ClearBackground 대신 ClearCanvas 로 지운다
@@ -59,7 +58,7 @@ struct AppHooks {
     std::function<void()> onShutdown;
 };
 
-// 고정 저해상도 RenderTexture2D 에 그리고 정수 스케일링/레터박스로 창에 출력한다.
+// 고정 저해상도 RenderTexture2D 에 그리고 정수 스케일링(또는 화면비를 지킨 늘이기)과 레터박스로 창에 출력한다.
 // hdr 이면 색 버퍼가 RGBA16F 선형 값이고, Begin ~ End 동안 표준 스프라이트 셰이더로 그린다. End 뒤 ApplyPostFx 로 블룸을
 // 만들고, 출력할 때 최종 패스가 블룸을 더해 채널별 클램프와 sRGB 변환을 한다. LDR 캔버스는 CRT 를 켜면 CRT 패스로 출력한다
 class Canvas {
@@ -86,10 +85,13 @@ public:
     void SetAberration(float canvasPixels) { aberration_ = canvasPixels > 0.0f ? canvasPixels : 0.0f; }
     float Aberration() const { return aberration_; }
     void Present(Color letterboxColor, bool integerScaling) const;
-    // 지금 그리는 대상(창이나 렌더 텍스처)의 targetWidth x targetHeight 영역에 레터박스를 칠하고 캔버스를 늘려 그린다
+    // 지금 그리는 대상(창이나 렌더 텍스처)의 targetWidth x targetHeight 영역에 레터박스를 칠하고 캔버스를 가운데에 늘려 그린다.
+    // integerScaling 이면 정수 배(대상이 캔버스보다 작으면 그대로 줄인다), 아니면 화면비를 지킨 채 가득 늘린다.
+    // 출력 사각형의 왼쪽 위는 정수 픽셀로 내린다. 앱 창은 공통 옵션 GameOptions::integerScaling 을 따른다
     void PresentTo(int targetWidth, int targetHeight, Color letterboxColor, bool integerScaling) const;
-    // 가상 해상도 화면 좌표를 실제 창 좌표에서 역변환해 마우스 조준 등에 사용한다. CRT 가 켜져 있으면 휜 화면을 따른다
-    Vector2 ScreenToCanvas(Vector2 screenPos, bool integerScaling = true) const;
+    // 가상 해상도 화면 좌표를 실제 창 좌표에서 역변환해 마우스 조준 등에 사용한다. CRT 가 켜져 있으면 휜 화면을 따른다.
+    // integerScaling 은 출력할 때와 같아야 한다(앱 창은 CurrentOptions().integerScaling)
+    Vector2 ScreenToCanvas(Vector2 screenPos, bool integerScaling) const;
 
     void SetRightReserved(int px) { rightReserved_ = px > 0 ? px : 0; }
     int RightReserved() const { return rightReserved_; }

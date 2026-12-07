@@ -286,7 +286,7 @@ int main(int argc, char** argv) {
         loom.overlay = &debugHud;
         loom.overlayLabel = "F3 Hitbox & State Overlay";
         loom.onOverlayToggled = updateTraceHooks;
-        debugUi.UpdateAndRender(world, {&canvas, config.postFx, config.crt}, config.integerScaling, loom);
+        debugUi.UpdateAndRender(world, {&canvas, config.postFx, config.crt}, framework::CurrentOptions().integerScaling, loom);
     };
     hooks.shouldBlockMouse = [&]() { return debugUi.WantsCaptureMouse(); };
     hooks.shouldBlockKeyboard = [&]() { return debugUi.WantsCaptureKeyboard(); };

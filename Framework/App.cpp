@@ -508,9 +508,10 @@ struct AppState {
         if (IsAudioDeviceReady()) {
             SetMasterVolume(MasterVolumeGain(options));
         }
-        TraceLog(LOG_INFO, "OPTIONS: volume %d/%d%s, fullscreen %d, bloom %d, crt %d (master volume %.2f)", options.volume,
-                 kVolumeSteps, options.muted ? " muted" : "", options.fullscreen ? 1 : 0, options.bloom ? 1 : 0,
-                 options.crt ? 1 : 0, IsAudioDeviceReady() ? GetMasterVolume() : 0.0f);
+        TraceLog(LOG_INFO, "OPTIONS: volume %d/%d%s, fullscreen %d, integer scaling %d, bloom %d, crt %d (master volume %.2f)",
+                 options.volume, kVolumeSteps, options.muted ? " muted" : "", options.fullscreen ? 1 : 0,
+                 options.integerScaling ? 1 : 0, options.bloom ? 1 : 0, options.crt ? 1 : 0,
+                 IsAudioDeviceReady() ? GetMasterVolume() : 0.0f);
         const OptionsSupport support = Support();
 #if !defined(__EMSCRIPTEN__) && !defined(__ANDROID__)
         if (options.fullscreen != IsWindowState(FLAG_BORDERLESS_WINDOWED_MODE)) {
@@ -729,7 +730,7 @@ struct AppState {
             LOOM_PROFILE_SCOPE("Present");
             BeginDrawing();
             if (present) {
-                canvas->Present(config.letterboxColor, config.integerScaling);
+                canvas->Present(config.letterboxColor, options.integerScaling);
                 if (touchOverlayActive) {
                     DrawTouchOverlay(GetScreenWidth(), GetScreenHeight());
                 }
@@ -863,9 +864,10 @@ Rectangle Canvas::ComputeDestRect(int screenW, int screenH, bool integerScaling)
     if (integerScaling && scale >= 1.0f) {
         scale = std::floor(scale);
     }
-    float dw = vw * scale;
-    float dh = vh * scale;
-    return {(sw - dw) * 0.5f, (sh - dh) * 0.5f, dw, dh};
+    const float dw = vw * scale;
+    const float dh = vh * scale;
+    // 왼쪽 위가 반 픽셀에 걸리면 포인트 샘플링이 텍셀 경계를 화면 픽셀 가운데에서 읽어 열 폭이 들쭉날쭉해진다. 정수 픽셀로 내린다
+    return {std::floor((sw - dw) * 0.5f), std::floor((sh - dh) * 0.5f), dw, dh};
 }
 
 void Canvas::Present(Color letterboxColor, bool integerScaling) const {

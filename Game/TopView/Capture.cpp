@@ -731,7 +731,7 @@ void SceneStress(Recorder& r) {
     std::printf("stress: %d enemies spawned\n%s", spawned, prof.FormatReport().c_str());
 }
 
-// 일시정지 설정 화면: 데스크톱 줄(음량·소리·전체 화면·CRT), 음량을 내리고 소리를 끄고 CRT 줄로 내려간 모습, 터치 안내
+// 일시정지 설정 화면: 데스크톱 줄(음량·소리·전체 화면·정수 배율·CRT), 음량을 내리고 소리와 정수 배율을 끄고 CRT 줄로 내려간 모습, 터치 안내
 void ScenePause(Recorder& r) {
     FaceEastAtCenter(r);
     framework::OptionsSupport support;
@@ -750,7 +750,10 @@ void ScenePause(Recorder& r) {
     menu.Step(0.0f, 1.0f, false, options);
     menu.Step(0.0f, 0.0f, false, options);
     menu.Step(0.0f, 1.0f, false, options);
-    r.CapturePaused("volume down, sound off, on CRT", menu, options, false);
+    menu.Step(1.0f, 0.0f, false, options);
+    menu.Step(0.0f, 0.0f, false, options);
+    menu.Step(0.0f, 1.0f, false, options);
+    r.CapturePaused("volume down, sound off, pixel perfect off, on CRT", menu, options, false);
     r.CapturePaused("touch hints", menu, options, true);
 }
 

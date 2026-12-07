@@ -1167,6 +1167,73 @@ bool TestSpriteAnim(std::string& error) {
     return error.empty();
 }
 
+// 캔버스를 크기가 배수가 아닌 대상에 출력한다. 정수 배율이면 정수 배, 끄면 화면비를 지킨 채 가득 늘린 크기를 가운데
+// (왼쪽 위 내림)에 놓는다. 고른 대상 크기에서는 늘린 크기가 정수 픽셀이다. 사각형 밖은 레터박스이고, 안쪽 화면 픽셀은 가운데가 놓인 캔버스 열의 색이다(열 경계에 걸친 픽셀은 건너뛴다)
+bool TestPresentScaling(std::string& error) {
+    constexpr int kW = 8;
+    constexpr int kH = 4;
+    const Color letterbox = {12, 12, 16, 255};
+    std::vector<Color> columns;
+    for (int x = 0; x < kW; ++x) {
+        columns.push_back({static_cast<unsigned char>(40 + x * 25), static_cast<unsigned char>(220 - x * 20),
+                           static_cast<unsigned char>(x % 2 == 0 ? 60 : 230), 255});
+    }
+    Canvas canvas(kW, kH);
+    canvas.Begin();
+    for (int x = 0; x < kW; ++x) {
+        DrawRectangle(x, 0, 1, kH, columns[static_cast<size_t>(x)]);
+    }
+    canvas.End();
+
+    struct Case {
+        int w;
+        int h;
+        bool integer;
+    };
+    // 가로 남는 폭이 홀수(31), 세로 남는 폭이 홀수(31), 늘린 배율이 정수가 아닌 경우를 섞는다
+    for (const Case c : {Case{31, 13, true}, Case{30, 31, true}, Case{31, 13, false}, Case{12, 30, false}}) {
+        const float fit = std::min(static_cast<float>(c.w) / kW, static_cast<float>(c.h) / kH);
+        const float scale = c.integer ? std::floor(fit) : fit;
+        const int rw = static_cast<int>(kW * scale);
+        const int rh = static_cast<int>(kH * scale);
+        const int rx = (c.w - rw) / 2;
+        const int ry = (c.h - rh) / 2;
+        RenderTexture2D out = LoadRenderTexture(c.w, c.h);
+        BeginTextureMode(out);
+        canvas.PresentTo(c.w, c.h, letterbox, c.integer);
+        EndTextureMode();
+        const std::vector<Color> pixels = ReadTexture<Color>(out.texture);
+        UnloadRenderTexture(out);
+        const std::string where = std::to_string(c.w) + "x" + std::to_string(c.h) + (c.integer ? " 정수 배율" : " 늘이기");
+        for (int y = 0; y < c.h; ++y) {
+            for (int x = 0; x < c.w; ++x) {
+                const Color got = pixels[static_cast<size_t>(y) * c.w + x];
+                const bool inside = x >= rx && x < rx + rw && y >= ry && y < ry + rh;
+                if (!inside) {
+                    if (!SameColor(got, letterbox)) {
+                        error = where + ": 사각형 밖 (" + std::to_string(x) + ", " + std::to_string(y) + ") 이 레터박스가 아니다 " +
+                                ColorText(got);
+                        return false;
+                    }
+                    continue;
+                }
+                const float u = (static_cast<float>(x - rx) + 0.5f) * kW / static_cast<float>(rw);
+                if (std::abs(u - std::round(u)) < 0.02f) {
+                    continue;
+                }
+                const Color want = columns[static_cast<size_t>(std::floor(u))];
+                if (!SameColor(got, want)) {
+                    error = where + ": (" + std::to_string(x) + ", " + std::to_string(y) + ") 은 캔버스 열 " +
+                            std::to_string(static_cast<int>(std::floor(u))) + " " + ColorText(want) + " 이어야 하는데 " +
+                            ColorText(got) + " 다";
+                    return false;
+                }
+            }
+        }
+    }
+    return true;
+}
+
 bool NoWindow(std::string& error) {
     error = "숨긴 창의 그래픽 컨텍스트를 만들지 못했다";
     return false;
@@ -1206,5 +1273,6 @@ void RunRenderTests(int& passed, int& failed) {
     RunTest("Render/crt_curvature", TestCrtCurvature, passed, failed);
     RunTest("Render/debug_font", TestDebugFont, passed, failed);
     RunTest("Render/sprite_anim", TestSpriteAnim, passed, failed);
+    RunTest("Render/present_scaling", TestPresentScaling, passed, failed);
     CloseWindow();
 }

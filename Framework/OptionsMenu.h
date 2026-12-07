@@ -11,14 +11,16 @@
 namespace framework {
 
 // 설정 화면의 줄 하나가 바꾸는 옵션. Sound 는 GameOptions::muted 의 반대(켜짐이 소리 남)다
-enum class OptionRow { Volume, Sound, Fullscreen, Bloom, Crt };
+enum class OptionRow { Volume, Sound, Fullscreen, IntegerScaling, Bloom, Crt };
 
-// 보일 줄. 음량·소리는 늘 있고, 전체 화면·블룸·CRT 는 support 가 켠 것만 이 순서로 뒤에 붙는다
+// 보일 줄. 음량·소리·정수 배율은 늘 있고, 전체 화면·블룸·CRT 는 support 가 켠 것만 있다. 순서는 음량, 소리, 전체 화면,
+// 정수 배율, 블룸, CRT 다
 inline std::vector<OptionRow> OptionRows(const OptionsSupport& support) {
     std::vector<OptionRow> rows = {OptionRow::Volume, OptionRow::Sound};
     if (support.fullscreen) {
         rows.push_back(OptionRow::Fullscreen);
     }
+    rows.push_back(OptionRow::IntegerScaling);
     if (support.bloom) {
         rows.push_back(OptionRow::Bloom);
     }
@@ -34,6 +36,7 @@ inline bool OptionRowOn(OptionRow row, const GameOptions& options) {
         case OptionRow::Volume: return options.volume > 0;
         case OptionRow::Sound: return !options.muted;
         case OptionRow::Fullscreen: return options.fullscreen;
+        case OptionRow::IntegerScaling: return options.integerScaling;
         case OptionRow::Bloom: return options.bloom;
         case OptionRow::Crt: return options.crt;
     }
@@ -96,6 +99,7 @@ struct OptionsMenu {
         switch (row) {
             case OptionRow::Sound: options.muted = !options.muted; break;
             case OptionRow::Fullscreen: options.fullscreen = !options.fullscreen; break;
+            case OptionRow::IntegerScaling: options.integerScaling = !options.integerScaling; break;
             case OptionRow::Bloom: options.bloom = !options.bloom; break;
             case OptionRow::Crt: options.crt = !options.crt; break;
             case OptionRow::Volume: break;

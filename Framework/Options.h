@@ -113,13 +113,15 @@ inline constexpr int kVolumeSteps = 10;
 
 // 플레이어가 바꾸고 앱을 다시 켜도 남는 공통 옵션. RunApp 이 저장 파일(kOptionsFile)에서 읽어 적용한다(Framework/App.h).
 // bloom·crt 는 게임이 고른 화면 효과를 허락하는 스위치라 기본값이 켜짐이다. bloom 은 블룸을 켠 HDR 게임(AppConfig::postFx.bloom),
-// crt 는 CRT 를 켠 LDR 게임(AppConfig::crt.enabled)에서만 뜻이 있다. fullscreen 은 데스크톱만 쓴다(테두리 없는 창)
+// crt 는 CRT 를 켠 LDR 게임(AppConfig::crt.enabled)에서만 뜻이 있다. fullscreen 은 데스크톱만 쓴다(테두리 없는 창).
+// integerScaling 이면 캔버스를 화면에 정수 배로만 늘려 픽셀 크기가 고르고 남는 곳은 레터박스다. 끄면 화면비를 지킨 채 가득 늘린다
 struct GameOptions {
     int volume = kVolumeSteps;
     bool muted = false;
     bool fullscreen = false;
     bool bloom = true;
     bool crt = true;
+    bool integerScaling = true;
 
     bool operator==(const GameOptions&) const = default;
 };
@@ -142,6 +144,7 @@ inline GameOptions ReadGameOptions(const OptionsText& text, const GameOptions& d
     o.fullscreen = text.GetBool("fullscreen", defaults.fullscreen);
     o.bloom = text.GetBool("bloom", defaults.bloom);
     o.crt = text.GetBool("crt", defaults.crt);
+    o.integerScaling = text.GetBool("integerScaling", defaults.integerScaling);
     return o;
 }
 
@@ -152,6 +155,7 @@ inline void WriteGameOptions(OptionsText& text, const GameOptions& options) {
     text.SetBool("fullscreen", options.fullscreen);
     text.SetBool("bloom", options.bloom);
     text.SetBool("crt", options.crt);
+    text.SetBool("integerScaling", options.integerScaling);
 }
 
 // 마스터 볼륨(0 ~ 1). 음소거면 0 이다. 단계마다 들리는 크기가 고르게 늘도록 단계 비율의 제곱이다

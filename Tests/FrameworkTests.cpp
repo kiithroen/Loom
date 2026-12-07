@@ -1153,6 +1153,7 @@ bool RunGameOptionsTest(std::string& reason) {
     framework::GameOptions defaults;
     defaults.volume = framework::kVolumeSteps / 2;
     defaults.bloom = false;
+    defaults.integerScaling = false;
     if (framework::ReadGameOptions(framework::OptionsText{}, defaults) != defaults) {
         reason = "빈 파일은 넘긴 기본값을 그대로 돌려줘야 한다";
         return false;
@@ -1164,6 +1165,7 @@ bool RunGameOptionsTest(std::string& reason) {
     changed.fullscreen = !changed.fullscreen;
     changed.bloom = !changed.bloom;
     changed.crt = !changed.crt;
+    changed.integerScaling = !changed.integerScaling;
     framework::OptionsText text = framework::OptionsText::Parse("game.difficulty=hard\n");
     framework::WriteGameOptions(text, changed);
     const framework::OptionsText reread = framework::OptionsText::Parse(text.Serialize());
@@ -1218,15 +1220,15 @@ bool RunGameOptionsTest(std::string& reason) {
 // 켜고 끄는 줄은 좌우·확정으로 뒤집는다
 bool RunOptionsMenuTest(std::string& reason) {
     using framework::OptionRow;
-    if (framework::OptionRows({}) != std::vector<OptionRow>{OptionRow::Volume, OptionRow::Sound}) {
-        reason = "지원 옵션이 없으면 음량·소리 줄만 있어야 한다";
+    if (framework::OptionRows({}) != std::vector<OptionRow>{OptionRow::Volume, OptionRow::Sound, OptionRow::IntegerScaling}) {
+        reason = "지원 옵션이 없으면 음량·소리·정수 배율 줄만 있어야 한다";
         return false;
     }
     const framework::OptionsSupport all{true, true, true};
-    const std::vector<OptionRow> allRows = {OptionRow::Volume, OptionRow::Sound, OptionRow::Fullscreen, OptionRow::Bloom,
-                                            OptionRow::Crt};
+    const std::vector<OptionRow> allRows = {OptionRow::Volume,         OptionRow::Sound, OptionRow::Fullscreen,
+                                            OptionRow::IntegerScaling, OptionRow::Bloom, OptionRow::Crt};
     if (framework::OptionRows(all) != allRows) {
-        reason = "모두 지원하면 음량·소리·전체 화면·블룸·CRT 순서여야 한다";
+        reason = "모두 지원하면 음량·소리·전체 화면·정수 배율·블룸·CRT 순서여야 한다";
         return false;
     }
 
@@ -1318,6 +1320,18 @@ bool RunOptionsMenuTest(std::string& reason) {
     menu.Step(0.0f, 0.0f, false, options);
     if (!menu.Step(0.0f, 0.0f, true, options) || !options.fullscreen) {
         reason = "확정으로 전체 화면을 켜야 한다";
+        return false;
+    }
+    // 정수 배율 줄은 기본값이 켜짐이고 오른쪽으로 끈다
+    menu.Step(0.0f, 1.0f, false, options);
+    menu.Step(0.0f, 0.0f, false, options);
+    if (menu.Current() != OptionRow::IntegerScaling || !framework::OptionRowOn(OptionRow::IntegerScaling, options)) {
+        reason = "전체 화면 아래는 켜진 정수 배율 줄이어야 한다";
+        return false;
+    }
+    if (!menu.Step(1.0f, 0.0f, false, options) || options.integerScaling ||
+        framework::OptionRowOn(OptionRow::IntegerScaling, options)) {
+        reason = "오른쪽으로 정수 배율을 꺼야 한다";
         return false;
     }
     return true;
