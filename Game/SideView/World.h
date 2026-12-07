@@ -92,6 +92,14 @@ struct EnemyShot {
     int damage = 0;
 };
 
+// 몸통 밖 판정 사각형(잡몹의 공격 상자). 위치는 사각형 가운데(월드 픽셀)다
+struct HitBox {
+    float x = 0.0f;
+    float y = 0.0f;
+    float w = 0.0f;
+    float h = 0.0f;
+};
+
 // 잡몹이 쓰러진 자리의 폭발. 그리기 전용이다
 struct Explosion {
     float x = 0.0f;  // 가운데(월드 픽셀)
@@ -206,6 +214,11 @@ public:
     const Player& PlayerState() const { return player_; }
     // 잡몹을 띄운 스크립트 이름(시트 이름). 부하 시험 잡몹은 Walker 다
     std::string_view MobScript(const Mob& mob) const;
+    // 잡몹 그림을 좌우로 뒤집어 그리는지(시트는 오른쪽을 보고 그려져 있다). 포탑은 늘 플레이어 쪽을, 나머지는 바라보는 쪽을 본다
+    bool MobDrawnFlipped(const Mob& mob) const;
+    // 잡몹 시트의 공격 상자(kAttackBox)가 지금 프레임에서 켜져 있으면 out 에 월드 사각형을 넣고 true 다.
+    // 시트 피벗을 몸통 아래 가운데에 두고 그림과 같이 뒤집는다. 시트가 없거나 꺼져 있으면 false 이고 out 은 그대로다
+    bool MobAttackBox(const Mob& mob, HitBox& out) const;
     // 읽은 캐릭터 시트(LoadSprites). 플레이어, SpawnGlyphs 순서다. 읽기 전에는 비어 있다
     const std::vector<CharacterSheet>& Sprites() const { return sprites_; }
     const framework::ObjectTable<Mob>& Mobs() const { return mobs_; }

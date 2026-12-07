@@ -1,4 +1,4 @@
-// 보스. 1페이즈는 플레이어 쪽으로 걷기·뛰어들기·부채꼴 탄을 되풀이한다. 체력이 절반 이하가 되면 watch 가 하던 일을 그 자리에서 끊고,
+// 보스. 1페이즈는 플레이어 쪽으로 걷기 → 뛰어들기(가까우면 뿔 찌르기) → 부채꼴 탄을 되풀이한다. 체력이 절반 이하가 되면 watch 가 하던 일을 그 자리에서 끊고,
 // 잠시 샷을 튕겨 내며 몸부림친 뒤(Enrage) 2페이즈로 간다. 2페이즈는 두 트랙이 동시에 돈다: 한쪽은 연속 뛰어들기, 다른 쪽은 더 넓은 부채꼴 탄이다
 script Boss
 {
@@ -13,6 +13,8 @@ script Boss
     const float HOP_RUN = 96.0;
     const int SHOT_DAMAGE = 3;
     const float SHOT_SPEED = 96.0;
+    // 플레이어가 이 가로 거리(몸통 가운데끼리) 안에 있으면 뛰어들기 대신 뿔로 찌른다(시트의 ram 태그, 찌르는 프레임의 attack 상자)
+    const float RAM_RANGE = 56.0;
 
     initial state Intro
     {
@@ -39,7 +41,15 @@ script Boss
                     wait 0.8s;
                     Walk(0.0);
                     wait 0.2s;
-                    HopAtPlayer(HOP_SPEED, HOP_RUN);
+                    if (Abs(PlayerPos().x - self.Pos.x) < RAM_RANGE)
+                    {
+                        FacePlayer();
+                        WaitAnim("ram");
+                    }
+                    else
+                    {
+                        HopAtPlayer(HOP_SPEED, HOP_RUN);
+                    }
                     wait 0.3s;
                     FacePlayer();
                     FireSpread(PlayerPos() - self.Pos, 3, 25.0, SHOT_SPEED, SHOT_DAMAGE);

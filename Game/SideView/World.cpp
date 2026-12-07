@@ -304,6 +304,29 @@ const framework::SpriteAnimSet* World::SheetFor(std::string_view name) const {
     return nullptr;
 }
 
+bool World::MobDrawnFlipped(const Mob& mob) const {
+    if (MobScript(mob) == "Turret") {
+        return player_.body.x < mob.body.x;
+    }
+    return mob.body.facing < 0;
+}
+
+bool World::MobAttackBox(const Mob& mob, HitBox& out) const {
+    const framework::SpriteAnimator& anim = mob.anim.animator;
+    const framework::SpriteAnimSet* set = anim.Set();
+    framework::AnimRect r;
+    if (set == nullptr ||
+        !framework::AnimBoxAt(*set, set->FindBox(kAttackBox), anim.Frame(), MobDrawnFlipped(mob), false, r)) {
+        return false;
+    }
+    // 상자는 피벗 기준 캔버스 픽셀이고, 피벗은 몸통 아래 가운데에 온다(렌더러와 같다)
+    out.x = mob.body.x + static_cast<float>(r.x) + static_cast<float>(r.w) * 0.5f;
+    out.y = Bottom(mob.body) + static_cast<float>(r.y) + static_cast<float>(r.h) * 0.5f;
+    out.w = static_cast<float>(r.w);
+    out.h = static_cast<float>(r.h);
+    return true;
+}
+
 std::string_view World::MobScript(const Mob& mob) const {
     if (mob.stress) {
         return kStressScript;
@@ -841,8 +864,9 @@ bool World::HitMob(size_t index, int damage) {
     return true;
 }
 
-// 살아 있는 플레이어가 피해를 주는 잡몹이나 적 탄과 겹치면 맞는다. 잡몹 테이블 순서로 처음 겹친 잡몹 하나, 없으면 쏜 순서로
-// 처음 겹친 적 탄 하나에만 맞고, 맞힌 탄은 사라진다. 무적 틱은 여기서 줄여서, 맞은 틱 뒤 invulnTicks 번의 판정을 건너뛴다(그동안 탄은 지나간다)
+// 살아 있는 플레이어가 피해를 주는 잡몹(몸통이나 켜진 공격 상자)이나 적 탄과 겹치면 맞는다. 잡몹 테이블 순서로 처음 겹친 잡몹 하나,
+// 없으면 쏜 순서로 처음 겹친 적 탄 하나에만 맞고, 맞힌 탄은 사라진다. 공격 상자는 지난 틱 끝에 그린 프레임 기준이다.
+// 무적 틱은 여기서 줄여서, 맞은 틱 뒤 invulnTicks 번의 판정을 건너뛴다(그동안 탄은 지나간다)
 void World::CheckPlayerHits() {
     Player& p = player_;
     if (p.deadTicks > 0) {
@@ -854,7 +878,11 @@ void World::CheckPlayerHits() {
     }
     const Body& b = p.body;
     for (const Mob& mob : mobs_) {
-        if (mob.contactDamage > 0 && BoxesOverlap(b, mob.body)) {
+        if (mob.contactDamage <= 0) {
+            continue;
+        }
+        HitBox attack;
+        if (BoxesOverlap(b, mob.body) || (MobAttackBox(mob, attack) && BoxesOverlap(b, attack))) {
             HurtPlayer(mob.contactDamage, mob.body.x);
             return;
         }

@@ -1,9 +1,12 @@
 // 횡스크롤 샘플 화면 확인용 캡처 도구(데스크톱 전용). 숨긴 창에서 정해진 입력으로 월드를 돌려 정해진 틱의 화면을 한 장의 PNG 시트로 모은다.
 // 게임과 같은 HDR 캔버스·블룸 설정(BloomSettings)으로 그리고 화면 배율 kFrameScale 에서 최종 패스를 거친 화면을 찍는다.
-// 사용: loom_sideview_capture [boss|slide|hurt] <출력.png>. 장면을 주지 않으면 시작 방을 오른쪽으로 달리고(막히면 점프·벽점프, 정해진 틱에 대시,
+// 사용: loom_sideview_capture [boss|slide|hurt|ram] <출력.png>. 장면을 주지 않으면 시작 방을 오른쪽으로 달리고(막히면 점프·벽점프, 정해진 틱에 대시,
 // 틈틈이 샷과 차지샷), boss 는 보스 방 입구에서 시작해 제자리에서 샷을 쏘며 보스가 다가오면 뛰고, 정해진 틱에 보스를 쓰러뜨린다.
 // slide 는 슬라이드를 얻은 채 시작점에서 왼쪽으로 달리다 앞에 한 칸 높이 통로가 보이면 아래+대시로 미끄러져 지나간다.
-// hurt 는 시작점에서 샷 없이 오른쪽으로 달려 잡몹과 부딪히고, 처음 맞은 틱부터 정해진 틱 뒤의 화면(피격 색수차가 줄어드는 모습)을 찍는다
+// hurt 는 시작점에서 샷 없이 오른쪽으로 달려 잡몹과 부딪히고, 처음 맞은 틱부터 정해진 틱 뒤의 화면(피격 색수차가 줄어드는 모습)을 찍는다.
+// ram 은 보스 방에서 걷는 보스 바로 앞에 플레이어를 세워 두어 보스가 뿔로 찌르게 하고, 처음 찌르기(ram 태그)를 하는 동안 프레임이 바뀌거나
+// 플레이어가 맞을 때마다 판정 테두리를 덧그려 찍는다
+#include <algorithm>
 #include <array>
 #include <cstdio>
 #include <filesystem>
@@ -31,6 +34,11 @@ constexpr std::array<int, 9> kSlideTicks{1, 22, 50, 92, 104, 130, 170, 190, 230}
 // hurt 장면은 처음 맞은 틱에서 이만큼 지난 틱을 찍는다. kHurtTickLimit 틱 안에 맞지 않으면 실패다
 constexpr std::array<int, 6> kHurtOffsets{0, 4, 8, 12, 16, 30};
 constexpr int kHurtTickLimit = 900;
+// ram 장면은 이 틱 안에 보스가 뿔 찌르기를 끝내지 않으면 실패다
+constexpr int kRamTickLimit = 1800;
+constexpr std::string_view kRamTag = "ram";
+// ram 장면은 찌르기 전까지 보스가 걷는 동안 플레이어를 보스가 보는 쪽 몸통 끝에서 이 거리(픽셀) 앞에 세운다
+constexpr float kRamGap = 6.0f;
 // 슬라이드 장면에서 몸통 왼쪽 앞 이 거리(픽셀) 안에 한 칸 높이 통로 입구가 있으면 미끄러진다
 constexpr float kSlideLookAhead = 24.0f;
 // 보스 장면은 이 틱에 보스를 바로 쓰러뜨려 처치 폭발과 열린 문을 보인다
@@ -82,6 +90,9 @@ sideview::Input BossBot(const sideview::World& world, float /*lastX*/, int tick)
     }
     return in;
 }
+
+// 아무것도 누르지 않는다
+sideview::Input IdleBot(const sideview::World& /*world*/, float /*lastX*/, int /*tick*/) { return {}; }
 
 // 왼쪽으로 달리다 서 있는 채로 앞(kSlideLookAhead 안)이 발 높이는 비고 머리 높이는 막힌 칸이면 아래+대시를 누른다
 sideview::Input SlideLeftBot(const sideview::World& world, float /*lastX*/, int /*tick*/) {
@@ -135,8 +146,9 @@ int main(int argc, char** argv) {
     const bool bossScene = scene == "boss";
     const bool slideScene = scene == "slide";
     const bool hurtScene = scene == "hurt";
-    if (argc < 2 || argc > 3 || (argc == 3 && !bossScene && !slideScene && !hurtScene)) {
-        std::fprintf(stderr, "사용: loom_sideview_capture [boss|slide|hurt] <출력.png>\n");
+    const bool ramScene = scene == "ram";
+    if (argc < 2 || argc > 3 || (argc == 3 && !bossScene && !slideScene && !hurtScene && !ramScene)) {
+        std::fprintf(stderr, "사용: loom_sideview_capture [boss|slide|hurt|ram] <출력.png>\n");
         return 2;
     }
     const char* outPath = argv[argc - 1];
@@ -151,7 +163,12 @@ int main(int argc, char** argv) {
     } else if (hurtScene) {
         captureTicks = {};
         bot = HurtBot;
+    } else if (ramScene) {
+        captureTicks = {};
+        bot = IdleBot;
     }
+    sideview::RenderOverlay overlay;
+    overlay.hitBoxes = ramScene;
     SetTraceLogLevel(LOG_WARNING);
     SetConfigFlags(FLAG_WINDOW_HIDDEN);
     InitWindow(sideview::kVirtualWidth, sideview::kVirtualHeight, "loom_sideview_capture");
@@ -169,7 +186,7 @@ int main(int argc, char** argv) {
         return 1;
     }
 
-    if (bossScene && !WarpToBossRoom(world)) {
+    if ((bossScene || ramScene) && !WarpToBossRoom(world)) {
         std::fprintf(stderr, "보스 방이 없다\n");
         art.Unload();
         framework::UnloadDebugFont();
@@ -187,7 +204,24 @@ int main(int argc, char** argv) {
         framework::FrameSheet sheet(kSheetColumns, 1);
         float lastX = -1.0f;
         std::vector<int> hurtCaptureTicks;  // hurt 장면: 처음 맞은 틱에 kHurtOffsets 를 더한 틱. 맞기 전에는 비어 있다
-        for (int tick = 1; tick <= (hurtScene && hurtCaptureTicks.empty() ? kHurtTickLimit : captureTicks.back()); ++tick) {
+        int ramStart = -1;                  // ram 장면: 보스가 뿔 찌르기를 시작한 틱. 시작 전에는 -1
+        bool ramDone = false;
+        for (int tick = 1; !ramDone; ++tick) {
+            const int limit =
+                hurtScene && hurtCaptureTicks.empty() ? kHurtTickLimit : (ramScene ? kRamTickLimit : captureTicks.back());
+            if (tick > limit) {
+                break;
+            }
+            if (ramScene && ramStart < 0) {
+                // 걷는 보스 바로 앞에 세워 두면 걷기를 멈출 때 사거리 안이라 뛰어들지 않고 찌른다. 찌르기가 시작되면 그 자리에 둔다
+                const sideview::Mob* boss = world.FindBoss();
+                if (boss != nullptr && boss->walkSpeed != 0.0f) {
+                    const sideview::Body& b = boss->body;
+                    const sideview::Body& p = world.PlayerState().body;
+                    const float half = p.w * 0.5f;
+                    world.TeleportPlayer(b.facing > 0 ? sideview::Right(b) + kRamGap + half : sideview::Left(b) - kRamGap - half, p.y);
+                }
+            }
             const sideview::Input in = bot(world, lastX, tick);
             lastX = world.PlayerState().body.x;
             const int hpBefore = world.PlayerState().hp;
@@ -201,13 +235,23 @@ int main(int argc, char** argv) {
             if (bossScene && tick == kBossFinishTick) {
                 FinishBoss(world);
             }
-            for (int at : captureTicks) {
-                if (tick != at) {
-                    continue;
+            bool capture = std::find(captureTicks.begin(), captureTicks.end(), tick) != captureTicks.end();
+            if (ramScene) {
+                // 찌르기를 시작한 틱, 그 뒤 프레임이 바뀌거나 플레이어가 맞은 틱, 찌르기가 끝난 틱을 찍는다
+                const sideview::Mob* boss = world.FindBoss();
+                const bool ramming = boss != nullptr && boss->anim.animator.Current() == kRamTag;
+                if (ramStart < 0 && ramming) {
+                    ramStart = tick;
+                    capture = true;
+                } else if (ramStart >= 0) {
+                    capture = !ramming || boss->anim.animator.FrameChanged() || world.PlayerState().hp < hpBefore;
+                    ramDone = !ramming;
                 }
+            }
+            if (capture) {
                 canvas.SetAberration(world.Aberration().Amplitude());
                 canvas.Begin();
-                sideview::RenderWorld(world, art, {});
+                sideview::RenderWorld(world, art, overlay);
                 canvas.End();
                 canvas.ApplyPostFx();
                 BeginTextureMode(screen);
@@ -231,11 +275,18 @@ int main(int argc, char** argv) {
                     case sideview::TransitionPhase::None: break;
                 }
                 char label[64];
-                if (hurtScene) {
+                const sideview::Mob* boss = world.FindBoss();
+                sideview::HitBox attack;
+                if (ramScene && boss != nullptr) {
+                    // 뿔 찌르기 장면: 시작부터 지난 틱, 태그 이름과 태그 안 프레임, 공격 상자가 켜졌으면 A, 플레이어 체력
+                    std::snprintf(label, sizeof(label), "t%d ram+%d %s f%d%s hp %d", tick, tick - ramStart,
+                                  std::string(boss->anim.animator.Current()).c_str(), boss->anim.animator.ClipFrame(),
+                                  world.MobAttackBox(*boss, attack) ? " A" : "", player.hp);
+                } else if (hurtScene) {
                     // 피격 장면: 처음 맞은 틱부터 지난 틱, 체력, 피격 색수차 세기(캔버스 픽셀)
                     std::snprintf(label, sizeof(label), "t%d hit+%d hp %d ab %.1f", tick, tick - hurtCaptureTicks.front(), player.hp,
                                   world.Aberration().Amplitude());
-                } else if (const sideview::Mob* boss = world.FindBoss()) {
+                } else if (boss != nullptr) {
                     // 보스 장면: 보스 체력, G 는 막는 중
                     std::snprintf(label, sizeof(label), "t%d boss %d/%d%s hp %d", tick, boss->hp, boss->maxHp, boss->guarded ? " G" : "",
                                   player.hp);
@@ -247,6 +298,10 @@ int main(int argc, char** argv) {
         }
         if (hurtScene && hurtCaptureTicks.empty()) {
             std::fprintf(stderr, "hurt 장면: %d 틱 안에 맞지 않았다\n", kHurtTickLimit);
+            code = 1;
+        }
+        if (ramScene && !ramDone) {
+            std::fprintf(stderr, "ram 장면: %d 틱 안에 보스가 뿔 찌르기를 끝내지 않았다\n", kRamTickLimit);
             code = 1;
         }
         if (!world.RuntimeErrors().empty()) {

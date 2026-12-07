@@ -42,6 +42,8 @@ struct CharacterAnim {
 inline constexpr std::string_view kPlayerSheet = "Player";
 // 잡몹 시트에 이 태그가 있으면 체력이 절반 이하일 때 태그 첫 프레임을 몸 위에 겹쳐 그린다(보스 갑각의 금)
 inline constexpr std::string_view kDamagedOverlayTag = "cracks";
+// 잡몹 시트의 공격 상자 이름. 같은 이름 이벤트(셀 사용자 데이터)가 있는 프레임에서 켜지고, 켜진 상자에 닿은 플레이어는 접촉 피해를 받는다
+inline constexpr std::string_view kAttackBox = "attack";
 
 // dir 의 *.json 을 read 로 읽어 플레이어와 SpawnGlyphs 의 스크립트마다 시트 하나씩 그 순서로 out 에 채운다. 다른 JSON 은 읽지 않는다.
 // 플레이어 시트는 PlayerAnimTag 가 고르는 태그를 모두, 잡몹 시트는 idle 을 가져야 한다.

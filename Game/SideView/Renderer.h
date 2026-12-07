@@ -11,6 +11,7 @@ namespace sideview {
 // 화면에 덧그리는 앱 상태
 struct RenderOverlay {
     bool paused = false;
+    bool hitBoxes = false;  // 판정(플레이어·잡몹 몸통, 잡몹의 켜진 공격 상자)을 테두리로 덧그린다
     std::string loadError;
 };
 

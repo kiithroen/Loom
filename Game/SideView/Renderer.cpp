@@ -49,6 +49,9 @@ constexpr Color kEnemyShot{255, 92, 140, 255};
 constexpr Color kShot{255, 228, 96, 255};
 constexpr Color kChargedShot{120, 255, 200, 255};
 constexpr Color kExplosion{255, 196, 96, 255};
+// 판정 테두리(RenderOverlay::hitBoxes): 몸통과 켜진 공격 상자
+constexpr Color kHitBody{120, 255, 160, 255};
+constexpr Color kHitAttack{255, 64, 64, 255};
 
 // 월드의 빛은 뒷벽 횃불마다 하나인 점광원뿐이다. 뒷벽·타일은 확산으로, 캐릭터는 림 라이트로 받는다. 깜빡임은 세기에 곱하는 배율의 진폭이다
 constexpr Color kTorchLightColor{255, 150, 70, 255};
@@ -96,6 +99,26 @@ int TileScreenY(int ty) { return ScreenY(framework::TileOrigin(ty, kTileSize)); 
 template <typename Box>
 void DrawBoxShape(const Box& box, int camX, Color color) {
     DrawRectangle(ScreenX(Left(box), camX), ScreenY(Top(box)), static_cast<int>(box.w), static_cast<int>(box.h), color);
+}
+
+template <typename Box>
+void DrawBoxOutline(const Box& box, int camX, Color color) {
+    DrawRectangleLines(ScreenX(Left(box), camX), ScreenY(Top(box)), static_cast<int>(box.w), static_cast<int>(box.h), color);
+}
+
+// 플레이어·잡몹 몸통과 잡몹의 켜진 공격 상자를 테두리로 덧그린다
+void DrawHitBoxes(const World& world, int camX) {
+    for (const Mob& mob : world.Mobs()) {
+        DrawBoxOutline(mob.body, camX, kHitBody);
+        HitBox attack;
+        if (world.MobAttackBox(mob, attack)) {
+            DrawBoxOutline(attack, camX, kHitAttack);
+        }
+    }
+    const Player& player = world.PlayerState();
+    if (player.deadTicks == 0) {
+        DrawBoxOutline(player.body, camX, kHitBody);
+    }
 }
 
 void DrawRoomShapes(const World& world, int roomIndex, int camX) {
@@ -216,8 +239,7 @@ void DrawPlayer(const SpriteSheet& sheet, const Player& player, int camX, int64_
 void DrawMob(const SpriteSheet& sheet, const World& world, const Mob& mob, int camX) {
     const Body& b = mob.body;
     const bool flash = mob.flashTicks > 0;
-    // 포탑은 늘 플레이어 쪽을 본다
-    const bool flip = world.MobScript(mob) == "Turret" ? world.PlayerState().body.x < b.x : b.facing < 0;
+    const bool flip = world.MobDrawnFlipped(mob);
     if (!DrawOnFeet(sheet, mob.anim.animator, b, camX, flip, flash)) {
         DrawBoxShape(b, camX, flash ? WHITE : kMob);
         return;
@@ -470,6 +492,9 @@ void RenderWorld(const World& world, const SpriteSheet& sheet, const RenderOverl
             DrawActors(sheet, world, camX);
         } else {
             DrawActorShapes(world, camX);
+        }
+        if (overlay.hitBoxes) {
+            DrawHitBoxes(world, camX);
         }
     }
 

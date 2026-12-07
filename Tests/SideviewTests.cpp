@@ -2168,6 +2168,205 @@ bool RunBossPhaseWatchTest(std::string& reason) {
     return NoRuntimeErrors(world.RuntimeErrors(), reason);
 }
 
+// 공격 상자 테스트용 보스: 움직이지 않고 플레이어 쪽을 보며 뿔 찌르기(ram)를 되풀이한다
+constexpr std::string_view kRamScript = R"(
+script Player
+{
+    initial state Idle
+    {
+    }
+}
+
+script Boss
+{
+    initial state Ram
+    {
+        enter
+        {
+            SetContactDamage(3);
+            while (true)
+            {
+                FacePlayer();
+                WaitAnim("ram");
+                wait 0.3s;
+            }
+        }
+    }
+}
+)";
+
+constexpr std::string_view kRamRoom =
+    "####################\n"
+    "#..................#\n"
+    "#..................#\n"
+    "#..................#\n"
+    "#..................#\n"
+    "#..................#\n"
+    "#..................#\n"
+    "#..................#\n"
+    "#..P........B......#\n"
+    "####################\n";
+
+// 플레이어 무적이 끝날 때까지 돌린다
+bool StepUntilVulnerable(sideview::World& world) {
+    for (int t = 0; t < kTickLimit && world.PlayerState().invulnTicks > 0; ++t) {
+        world.Step(Hold(0));
+    }
+    return world.PlayerState().invulnTicks == 0;
+}
+
+// 플레이어가 맞거나 limit 틱이 지날 때까지 돌리며, 매 틱 Step 전에 보스 공격 상자가 켜져 있었는지(지난 틱 끝 프레임)와 맞았는지가 같은지 본다.
+// 상자가 켜진 틱 수를 armedTicks 에 더한다
+bool StepRamUntilHurt(sideview::World& world, size_t boss, int limit, int& armedTicks, bool& hurt, std::string& reason) {
+    const int hp = world.PlayerState().hp;
+    hurt = false;
+    for (int t = 0; t < limit && !hurt; ++t) {
+        sideview::HitBox box;
+        const bool armed = world.MobAttackBox(world.Mobs()[boss], box);
+        const bool touching = armed && sideview::BoxesOverlap(world.PlayerState().body, box);
+        armedTicks += armed ? 1 : 0;
+        world.Step(Hold(0));
+        hurt = world.PlayerState().hp < hp;
+        if (hurt != touching) {
+            reason = touching ? "켜진 공격 상자에 닿았는데 맞지 않았다" : "공격 상자에 닿지 않았는데 맞았다";
+            return false;
+        }
+        if (hurt && world.PlayerState().hp != hp - world.Mobs()[boss].contactDamage) {
+            reason = "공격 상자의 피해가 접촉 피해와 다르다";
+            return false;
+        }
+    }
+    return true;
+}
+
+// 보스 시트의 attack 상자는 ram 의 찌르는 프레임(같은 이름 이벤트)에서만 켜지고 바라보는 쪽 몸통 밖까지 나가며, 세로로는 피벗을 몸통 아래에 맞춘 자리다.
+// 켜진 상자에 닿으면 몸통에 닿지 않아도 접촉 피해를 받고, 상자 끝보다 멀면 맞지 않는다. 반대쪽을 보면 상자도 뒤집힌다
+bool RunMobAttackBoxTest(std::string& reason) {
+    sideview::World world;
+    std::string module(kRamScript);
+    for (const sideview::SpawnGlyph& glyph : sideview::SpawnGlyphs()) {
+        if (std::string_view(glyph.script) != "Boss") {
+            module += "script " + std::string(glyph.script) + " { initial state Idle { } }\n";
+        }
+    }
+    std::string err;
+    if (!world.LoadSource(module, err) || !world.LoadRoomText("test", kRamRoom, err) ||
+        !world.LoadSprites(SideviewAssets(), err)) {
+        reason = err;
+        return false;
+    }
+    if (BossIndex(world) < 0 || !StepUntilGrounded(world, Hold(0))) {
+        reason = "검사 배치가 틀렸다: 보스가 나오지 않았거나 플레이어가 서지 않았다";
+        return false;
+    }
+    const size_t index = static_cast<size_t>(BossIndex(world));
+    const sideview::Mob& boss = world.Mobs()[index];
+    const sideview::Player& player = world.PlayerState();
+    const framework::SpriteAnimSet& set = *boss.anim.animator.Set();
+    const int attackEvent = set.FindEvent(sideview::kAttackBox);
+    const int boxIndex = set.FindBox(sideview::kAttackBox);
+    if (boxIndex < 0 || attackEvent < 0 || set.FindClip("ram") < 0 || boss.contactDamage <= 0) {
+        reason = "보스 시트에 ram 태그나 attack 상자·이벤트가 없거나 접촉 피해가 없다";
+        return false;
+    }
+
+    // 멀리 있는 동안: 상자는 지금 프레임에 attack 이벤트가 있을 때만 켜지고, 켜지면 플레이어 쪽(왼쪽) 몸통 밖으로 나간다
+    sideview::HitBox reach;
+    bool sawOn = false;
+    bool sawOff = false;
+    for (int t = 0; t < kTickLimit && !(sawOn && sawOff); ++t) {
+        world.Step(Hold(0));
+        sideview::HitBox box;
+        const bool on = world.MobAttackBox(boss, box);
+        if (on != boss.anim.animator.HasEvent(attackEvent)) {
+            reason = "공격 상자 켜짐이 지금 프레임의 attack 이벤트와 다르다";
+            return false;
+        }
+        if (on && !(sideview::Left(box) < sideview::Left(boss.body))) {
+            reason = "왼쪽을 보는 보스의 공격 상자가 몸통 왼쪽 밖으로 나가지 않는다";
+            return false;
+        }
+        // 세로 자리는 슬라이스 사각형을 피벗(캔버스 안)이 몸통 아래에 오도록 옮긴 자리다
+        const framework::AnimRect& slice = set.boxes[static_cast<size_t>(boxIndex)].frames[static_cast<size_t>(boss.anim.animator.Frame())];
+        const float sliceTop = sideview::Bottom(boss.body) + static_cast<float>(slice.y - set.pivotY);
+        if (on && (std::abs(sideview::Top(box) - sliceTop) > kEps || std::abs(box.h - static_cast<float>(slice.h)) > kEps)) {
+            reason = "공격 상자의 세로 자리가 피벗을 몸통 아래에 맞춘 슬라이스 자리와 다르다";
+            return false;
+        }
+        sawOn = sawOn || on;
+        sawOff = sawOff || !on;
+        reach = on ? box : reach;
+    }
+    if (!sawOn || !sawOff || player.hp != kTuning.playerMaxHp) {
+        reason = "공격 상자가 켜졌다 꺼지지 않았거나 멀리 있는 플레이어가 맞았다";
+        return false;
+    }
+
+    // 몸통 왼쪽 1px 밖에 세우면 상자가 켜진 틱 다음에 맞는다(몸통에는 닿지 않는다)
+    const float pw = player.body.w;
+    const float ph = player.body.h;
+    PlacePlayer(world, sideview::Left(boss.body) - 1.0f - pw, kFloorTop - ph);
+    if (sideview::BoxesOverlap(player.body, boss.body) || !sideview::BoxesOverlap(player.body, reach)) {
+        reason = "검사 배치가 틀렸다: 몸통에 닿았거나 상자에 닿지 않는 자리다";
+        return false;
+    }
+    int armed = 0;
+    bool hurt = false;
+    if (!StepRamUntilHurt(world, index, kTickLimit, armed, hurt, reason)) {
+        return false;
+    }
+    if (!hurt) {
+        reason = "상자에 닿는 자리에서 맞지 않았다";
+        return false;
+    }
+
+    // 상자 끝보다 1px 멀면 찌르기를 두 번 넘게 보는 동안 맞지 않는다
+    if (!StepUntilVulnerable(world)) {
+        reason = "무적이 끝나지 않았다";
+        return false;
+    }
+    PlacePlayer(world, sideview::Left(reach) - 1.0f - pw, kFloorTop - ph);
+    armed = 0;
+    int cycles = 0;
+    for (int t = 0; t < kTickLimit && cycles < 2; ++t) {
+        const int before = armed;
+        if (!StepRamUntilHurt(world, index, 1, armed, hurt, reason)) {
+            return false;
+        }
+        if (hurt) {
+            reason = "상자 끝보다 먼 자리에서 맞았다";
+            return false;
+        }
+        // 켜진 구간이 끝날 때마다 한 번으로 센다
+        sideview::HitBox box;
+        cycles += (armed > before && !world.MobAttackBox(boss, box)) ? 1 : 0;
+    }
+    if (cycles < 2) {
+        reason = "검사 배치가 틀렸다: 찌르기를 두 번 보지 못했다";
+        return false;
+    }
+
+    // 오른쪽에 세우면 다음 찌르기부터 오른쪽을 보고, 상자가 몸통 오른쪽 밖으로 나가 맞힌다
+    PlacePlayer(world, sideview::Right(boss.body) + 1.0f, kFloorTop - ph);
+    if (!StepRamUntilHurt(world, index, kTickLimit, armed, hurt, reason)) {
+        return false;
+    }
+    sideview::HitBox mirrored;
+    if (!hurt || boss.body.facing != 1) {
+        reason = "오른쪽을 본 보스의 공격 상자에 맞지 않았다";
+        return false;
+    }
+    for (int t = 0; t < kTickLimit && !world.MobAttackBox(boss, mirrored); ++t) {
+        world.Step(Hold(0));
+    }
+    if (!(sideview::Right(mirrored) > sideview::Right(boss.body)) ||
+        std::abs((sideview::Right(mirrored) - boss.body.x) - (boss.body.x - sideview::Left(reach))) > kEps) {
+        reason = "오른쪽을 본 보스의 공격 상자가 몸통 가운데를 지나는 축에 비친 자리가 아니다";
+        return false;
+    }
+    return NoRuntimeErrors(world.RuntimeErrors(), reason);
+}
+
 // 보상이 있는 보스 방의 보스를 쓰러뜨리면 어빌리티를 얻고 알림이 뜬다. 다시 시작해도 남고 Reset 이 지운다
 bool RunBossUnlocksAbilityTest(std::string& reason) {
     sideview::World world;
@@ -3624,6 +3823,7 @@ void RunSideviewTests(int& passed, int& failed) {
     RunTest("Sideview/turret_needs_sight", RunTurretNeedsSightTest, passed, failed);
     RunTest("Sideview/boss_room_lock", RunBossRoomLockTest, passed, failed);
     RunTest("Sideview/boss_phase_watch", RunBossPhaseWatchTest, passed, failed);
+    RunTest("Sideview/mob_attack_box", RunMobAttackBoxTest, passed, failed);
     RunTest("Sideview/boss_unlocks_ability", RunBossUnlocksAbilityTest, passed, failed);
     RunTest("Sideview/slide_low_passage", RunSlideLowPassageTest, passed, failed);
     RunTest("Sideview/slide_door_tunnel", RunSlideDoorTunnelTest, passed, failed);
