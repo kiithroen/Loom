@@ -66,7 +66,7 @@
 - 스크립트가 `PlayAnim`·`LoopAnim`·`WaitAnim`·`WaitAttack` 으로 태그를 틀면 그 태그가 상태로 고른 태그를 덮는다(`AnimOverride`). 한 번 도는 태그는 끝난 다음 틱 끝에 풀리고 `LoopAnim` 은 `StopAnim` 해야 풀린다. 시트를 다시 읽다 태그가 사라져도 풀린다. 재생기가 스크립트 뒤에 진행하므로 `WaitAnim` 은 태그가 끝난 다음 틱에 이어 돈다. 시트를 읽지 않은 헤드리스 시뮬레이션에서는 동사가 아무것도 하지 않고 `WaitAnim`·`WaitAttack` 은 바로 끝나므로(베기 판정도 생기지 않는다), 게임과 같은 진행을 보려면 테스트도 시트를 읽는다
 - 플레이어 시트는 태그 `idle`·`run`·`jump`·`fall`·`wall`·`dash`·`hurt`·`slash1`·`slash2`·`airslash` 와 슬라이스 `pivot`·`attack` 을 갖는다. 상태로 고르는 태그(`PlayerAnimTag`)는 피격 `hurt` → 대시 `dash` → 벽 미끄럼 `wall` → 공중(오르면 `jump`, 내리면 `fall`) → 달리기 `run` → 서기 `idle` 순으로 먼저 맞는 것이다. `LoadCharacterSheets` 는 이 일곱 태그와 스크립트가 트는 베기 태그(`slash1`·`slash2`·`airslash`), `attack` 슬라이스와 같은 이름 이벤트를 검사하고 하나라도 없으면 시트를 읽지 않는다
 - 잡몹 태그(`MobAnimTag`): 공중 `air` → 걷기(`walkSpeed` 가 0 이 아님) `walk` → 서기 `idle` 순으로 조건이 맞고 시트에 있는 첫 태그다. 잡몹 시트는 `idle` 을 가져야 하고 나머지는 없어도 된다
-- 플레이어 시트의 `attack` 슬라이스(`kAttackBox`)는 베기 상자다. 셀 사용자 데이터에 `attack` 이벤트가 있는 프레임에서만 켜진다([`sprite_animation.md`](sprite_animation.md)). 상자는 피벗(몸통 아래 가운데) 기준이고 그림과 같이 뒤집는다(`World::PlayerAttackBox`). 쓰는 곳은 아래 "베기"
+- 플레이어 시트의 `attack` 슬라이스(`kAttackBox`)는 베기 상자다. 셀 사용자 데이터에 `attack` 이벤트가 있는 프레임에서만 켜진다([`sprite_animation.md`](sprite_animation.md)). 상자는 피벗(몸통 아래 가운데) 기준이고 그림과 같이 뒤집는다(`World::PlayerAttackBox`). 슬라이스 키가 베기마다 따로 있어(`slash1` 은 첫 키, `slash2`·`airslash` 는 첫 프레임의 키) 땅 베기는 몸 앞을, 공중 베기는 머리 뒤에서 앞 아래로 도는 호 전체를 덮는다. 키는 Aseprite UI 에서 그 태그의 프레임을 골라 슬라이스를 고치면 생긴다. 배치 스크립트(Lua)의 `slice.bounds` 는 고른 프레임과 상관없이 첫 키만 고치므로 `slash2`·`airslash` 상자는 스크립트로 고칠 수 없다. 쓰는 곳은 아래 "베기"
 - 시트가 없거나 필요한 태그가 빠지면 읽기에 실패하고(`파일 이름: 까닭`) 돌던 시트를 그대로 둔다. 시트를 다시 읽으면 재생기를 새 시트로 다시 묶어 같은 이름 태그를 처음부터 튼다. 렌더러는 텍스처를 올린 시트 객체와 재생기의 시트가 같을 때만 그려서, 텍스처 다시 읽기에 실패해 둘이 어긋나면 판정 사각형을 그린다
 
 ## 한 틱의 순서 (`World::Step`)

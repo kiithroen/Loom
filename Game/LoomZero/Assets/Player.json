@@ -208,7 +208,7 @@
   ],
   "slices": [
    { "name": "pivot", "keys": [{ "frame": 0, "bounds": {"x": 0, "y": 0, "w": 48, "h": 32 }, "pivot": {"x": 24, "y": 32 } }] },
-   { "name": "attack", "color": "#ff4040ff", "keys": [{ "frame": 0, "bounds": {"x": 28, "y": 6, "w": 14, "h": 24 } }] }
+   { "name": "attack", "color": "#ff4040ff", "keys": [{ "frame": 0, "bounds": {"x": 28, "y": 6, "w": 14, "h": 24 } }, { "frame": 15, "bounds": {"x": 28, "y": 6, "w": 14, "h": 24 } }, { "frame": 19, "bounds": {"x": 11, "y": 6, "w": 30, "h": 24 } }] }
   ]
  }
 }
