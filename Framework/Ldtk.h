@@ -4,7 +4,7 @@
 #include <string_view>
 #include <vector>
 
-#include "Framework/Json.h"
+#include "Loom/Json.h"
 
 // LDtk(https://ldtk.io) 프로젝트 파일(.ldtk, JSON) 읽기. 게임이 쓰는 것만 읽는다: 레이어 정의(IntGrid 값 이름), 레벨(이름·크기·월드 위치·필드),
 // 레이어 인스턴스(IntGrid 칸 값, 엔티티와 필드). 타일·자동 레이어의 타일, 타일셋, 엔티티 정의의 그림은 읽지 않는다.
@@ -33,7 +33,7 @@ struct LayerDef {
 struct Field {
     std::string identifier;
     std::string type;
-    JsonValue value;
+    loom::JsonValue value;
 };
 
 // fields 에서 identifier 가 같은 첫 필드. 없으면 nullptr

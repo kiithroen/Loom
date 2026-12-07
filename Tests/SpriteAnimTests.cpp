@@ -8,9 +8,9 @@
 #include <string_view>
 #include <vector>
 
-#include "Framework/Json.h"
 #include "Framework/SpriteAnim.h"
 #include "Framework/WorldSpace.h"
+#include "Loom/Json.h"
 #include "TestSupport.h"
 
 namespace {
@@ -20,7 +20,7 @@ using framework::AnimDirection;
 using framework::AnimLoop;
 using framework::AnimPlayOptions;
 using framework::AnimRect;
-using framework::JsonValue;
+using loom::JsonValue;
 using framework::SpriteAnimator;
 using framework::SpriteAnimSet;
 
@@ -56,7 +56,7 @@ bool RunFixtureMatchesRawTest(std::string& reason) {
     }
     JsonValue root;
     std::string error;
-    if (!framework::ParseJson(json, root, error)) {
+    if (!loom::ParseJson(json, root, error)) {
         reason = error;
         return false;
     }

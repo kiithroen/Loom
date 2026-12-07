@@ -7,58 +7,10 @@ namespace framework::ldtk {
 
 namespace {
 
-// 읽기 도우미. 실패하면 error 에 "경로: 까닭"을 넣고 false 를 돌려준다
-struct Reader {
-    std::string error;
+using loom::JsonValue;
 
-    bool Fail(const std::string& path, const std::string& reason) {
-        error = path.empty() ? reason : path + ": " + reason;
-        return false;
-    }
-
-    const JsonValue* Require(const JsonValue& obj, const char* key, const std::string& path) {
-        const JsonValue* v = obj.Find(key);
-        if (v == nullptr) {
-            Fail(path, std::string(key) + " 가 없다");
-        }
-        return v;
-    }
-
-    bool ReadString(const JsonValue& obj, const char* key, const std::string& path, std::string& out) {
-        const JsonValue* v = Require(obj, key, path);
-        if (v == nullptr) {
-            return false;
-        }
-        if (!v->IsString()) {
-            return Fail(path, std::string(key) + " 가 문자열이 아니다");
-        }
-        out = v->AsString();
-        return true;
-    }
-
-    bool ReadInt(const JsonValue& obj, const char* key, const std::string& path, int& out) {
-        const JsonValue* v = Require(obj, key, path);
-        if (v == nullptr) {
-            return false;
-        }
-        if (!v->GetInt(out)) {
-            return Fail(path, std::string(key) + " 가 정수가 아니다");
-        }
-        return true;
-    }
-
-    const JsonValue* ReadArray(const JsonValue& obj, const char* key, const std::string& path) {
-        const JsonValue* v = Require(obj, key, path);
-        if (v == nullptr) {
-            return nullptr;
-        }
-        if (!v->IsArray()) {
-            Fail(path, std::string(key) + " 가 배열이 아니다");
-            return nullptr;
-        }
-        return v;
-    }
-
+// 공용 리더에 LDtk 전용 읽기를 더한다. 실패하면 Error() 에 "경로: 까닭"을 남기고 false 를 돌려준다
+struct Reader : loom::JsonReader {
     bool ReadIntPair(const JsonValue& obj, const char* key, const std::string& path, int& x, int& y) {
         const JsonValue* v = Require(obj, key, path);
         if (v == nullptr) {
@@ -103,7 +55,7 @@ struct Reader {
     }
 
     bool ReadFields(const JsonValue& obj, const std::string& path, std::vector<Field>& out) {
-        const JsonValue* list = ReadArray(obj, "fieldInstances", path);
+        const JsonValue* list = RequireArray(obj, "fieldInstances", path);
         if (list == nullptr) {
             return false;
         }
@@ -192,7 +144,7 @@ struct Reader {
             return Fail(path, "레이어 오프셋은 지원하지 않는다");
         }
         if (out.type == LayerType::IntGrid) {
-            const JsonValue* csv = ReadArray(obj, "intGridCsv", path);
+            const JsonValue* csv = RequireArray(obj, "intGridCsv", path);
             if (csv == nullptr) {
                 return false;
             }
@@ -210,7 +162,7 @@ struct Reader {
                 out.intGrid.push_back(value);
             }
         } else if (out.type == LayerType::Entities) {
-            const JsonValue* list = ReadArray(obj, "entityInstances", path);
+            const JsonValue* list = RequireArray(obj, "entityInstances", path);
             if (list == nullptr) {
                 return false;
             }
@@ -277,7 +229,7 @@ struct Reader {
         if (!defs->IsObject()) {
             return Fail("", "defs 가 객체가 아니다");
         }
-        const JsonValue* defList = ReadArray(*defs, "layers", "defs");
+        const JsonValue* defList = RequireArray(*defs, "layers", "defs");
         if (defList == nullptr) {
             return false;
         }
@@ -288,7 +240,7 @@ struct Reader {
             }
             out.layerDefs.push_back(std::move(def));
         }
-        const JsonValue* levelList = ReadArray(root, "levels", "");
+        const JsonValue* levelList = RequireArray(root, "levels", "");
         if (levelList == nullptr) {
             return false;
         }
@@ -314,9 +266,9 @@ const Field* FindField(const std::vector<Field>& fields, std::string_view identi
     return nullptr;
 }
 
-const Layer* Level::FindLayer(std::string_view identifier) const {
+const Layer* Level::FindLayer(std::string_view name) const {
     for (const Layer& layer : layers) {
-        if (layer.identifier == identifier) {
+        if (layer.identifier == name) {
             return &layer;
         }
     }
@@ -350,14 +302,14 @@ std::string_view Project::IntGridName(const Layer& layer, int value) const {
 
 bool ParseProject(std::string_view json, Project& out, std::string& error) {
     JsonValue root;
-    if (!ParseJson(json, root, error)) {
+    if (!loom::ParseJson(json, root, error)) {
         return false;
     }
     // 읽는 도중 실패해도 out 을 건드리지 않도록 임시 프로젝트에 읽고 끝에서 옮긴다
     Project project;
     Reader reader;
     if (!reader.ReadProject(root, project)) {
-        error = reader.error;
+        error = reader.Error();
         return false;
     }
     out = std::move(project);

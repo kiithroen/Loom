@@ -4,57 +4,17 @@
 #include <cmath>
 #include <utility>
 
-#include "Framework/Json.h"
 #include "Framework/WorldSpace.h"
+#include "Loom/Json.h"
 
 namespace framework {
 
 namespace {
 
-// 읽기 도우미. 실패하면 error 에 "경로: 까닭"을 넣고 false 를 돌려준다
-struct Reader {
-    std::string error;
+using loom::JsonValue;
 
-    bool Fail(const std::string& path, const std::string& reason) {
-        error = path.empty() ? reason : path + ": " + reason;
-        return false;
-    }
-    const JsonValue* Require(const JsonValue& obj, const char* key, const std::string& path) {
-        const JsonValue* v = obj.Find(key);
-        if (v == nullptr) {
-            Fail(path, std::string(key) + " 가 없다");
-        }
-        return v;
-    }
-    const JsonValue* RequireObject(const JsonValue& obj, const char* key, const std::string& path) {
-        const JsonValue* v = Require(obj, key, path);
-        if (v != nullptr && !v->IsObject()) {
-            Fail(path, std::string(key) + " 가 객체가 아니다");
-            return nullptr;
-        }
-        return v;
-    }
-    bool ReadInt(const JsonValue& obj, const char* key, const std::string& path, int& out) {
-        const JsonValue* v = Require(obj, key, path);
-        if (v == nullptr) {
-            return false;
-        }
-        if (!v->GetInt(out)) {
-            return Fail(path, std::string(key) + " 가 정수가 아니다");
-        }
-        return true;
-    }
-    bool ReadString(const JsonValue& obj, const char* key, const std::string& path, std::string& out) {
-        const JsonValue* v = Require(obj, key, path);
-        if (v == nullptr) {
-            return false;
-        }
-        if (!v->IsString()) {
-            return Fail(path, std::string(key) + " 가 문자열이 아니다");
-        }
-        out = v->AsString();
-        return true;
-    }
+// 공용 리더에 Aseprite 사각형 읽기를 더한다. 실패하면 Error() 에 "경로: 까닭"을 남기고 false 를 돌려준다
+struct Reader : loom::JsonReader {
     // {"x","y"}(withPos), {"w","h"}(withSize) 를 읽는다
     bool ReadRect(const JsonValue& obj, const char* key, const std::string& path, bool withPos, bool withSize,
                   AnimRect& out) {
@@ -62,7 +22,7 @@ struct Reader {
         if (v == nullptr) {
             return false;
         }
-        const std::string at = path + "." + key;
+        const std::string at = Child(path, key);
         AnimRect r;
         if (withPos && (!ReadInt(*v, "x", at, r.x) || !ReadInt(*v, "y", at, r.y))) {
             return false;
@@ -232,7 +192,7 @@ int SpriteAnimSet::FindClip(std::string_view name) const {
 
 bool ParseAsepriteSheet(std::string_view json, SpriteAnimSet& out, std::string& error) {
     JsonValue root;
-    if (!ParseJson(json, root, error)) {
+    if (!loom::ParseJson(json, root, error)) {
         return false;
     }
     if (!root.IsObject()) {
@@ -244,28 +204,25 @@ bool ParseAsepriteSheet(std::string_view json, SpriteAnimSet& out, std::string& 
     const JsonValue* meta = r.RequireObject(root, "meta", "");
     AnimRect size;
     if (meta == nullptr || !r.ReadRect(*meta, "size", "meta", false, true, size)) {
-        error = r.error;
+        error = r.Error();
         return false;
     }
     set.sheetWidth = size.w;
     set.sheetHeight = size.h;
-    if (const JsonValue* image = meta->Find("image"); image != nullptr) {
-        if (!image->IsString()) {
-            error = "meta: image 가 문자열이 아니다";
-            return false;
-        }
-        set.image = image->AsString();
-        // 플랫폼과 상관없이 같은 판정을 하려고 직접 본다: 슬래시·역슬래시로 시작하거나 드라이브 문자("C:")가 붙은 경로
-        const std::string& s = set.image;
-        if (!s.empty() && (s[0] == '/' || s[0] == '\\' || (s.size() >= 2 && s[1] == ':'))) {
-            error = "meta: image 가 절대 경로다(JSON 옆 상대 경로로 내보낸다)";
-            return false;
-        }
+    if (!r.OptionalString(*meta, "image", "meta", set.image)) {
+        error = r.Error();
+        return false;
+    }
+    // 플랫폼과 상관없이 같은 판정을 하려고 직접 본다: 슬래시·역슬래시로 시작하거나 드라이브 문자("C:")가 붙은 경로
+    const std::string& image = set.image;
+    if (!image.empty() && (image[0] == '/' || image[0] == '\\' || (image.size() >= 2 && image[1] == ':'))) {
+        error = "meta: image 가 절대 경로다(JSON 옆 상대 경로로 내보낸다)";
+        return false;
     }
 
     const JsonValue* frames = r.Require(root, "frames", "");
     if (frames == nullptr) {
-        error = r.error;
+        error = r.Error();
         return false;
     }
     // json-hash 는 멤버 순서, json-array 는 원소 순서가 프레임 순서다
@@ -290,21 +247,22 @@ bool ParseAsepriteSheet(std::string_view json, SpriteAnimSet& out, std::string& 
     for (size_t i = 0; i < frameValues.size(); ++i) {
         if (!ParseFrame(r, *frameValues[i], "frames[" + std::to_string(i) + "]", set.sheetWidth, set.sheetHeight,
                         set.frames[i], set.canvasWidth, set.canvasHeight)) {
-            error = r.error;
+            error = r.Error();
             return false;
         }
     }
 
-    if (const JsonValue* tags = meta->Find("frameTags"); tags != nullptr) {
-        if (!tags->IsArray()) {
-            error = "meta: frameTags 가 배열이 아니다";
-            return false;
-        }
+    const JsonValue* tags = nullptr;
+    if (!r.OptionalArray(*meta, "frameTags", "meta", tags)) {
+        error = r.Error();
+        return false;
+    }
+    if (tags != nullptr) {
         for (size_t i = 0; i < tags->Items().size(); ++i) {
             const std::string path = "meta.frameTags[" + std::to_string(i) + "]";
             AnimClip clip;
             if (!ParseTag(r, tags->Items()[i], path, static_cast<int>(set.frames.size()), clip)) {
-                error = r.error;
+                error = r.Error();
                 return false;
             }
             if (set.FindClip(clip.name) >= 0) {
@@ -318,7 +276,7 @@ bool ParseAsepriteSheet(std::string_view json, SpriteAnimSet& out, std::string& 
     set.pivotX = set.canvasWidth / 2;
     set.pivotY = set.canvasHeight / 2;
     if (const JsonValue* slices = meta->Find("slices"); slices != nullptr && !ParsePivot(r, *slices, set)) {
-        error = r.error;
+        error = r.Error();
         return false;
     }
     out = std::move(set);

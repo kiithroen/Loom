@@ -26,6 +26,7 @@ void RunGameProgressTests(int& passed, int& failed);
 void RunGameFeelTests(int& passed, int& failed);
 void RunGameShopTests(int& passed, int& failed);
 void RunFrameworkTests(int& passed, int& failed);
+void RunJsonTests(int& passed, int& failed);
 void RunFrameworkDataTests(int& passed, int& failed);
 void RunSpriteAnimTests(int& passed, int& failed);
 void RunSideviewTests(int& passed, int& failed);

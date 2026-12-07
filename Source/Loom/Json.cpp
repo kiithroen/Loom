@@ -1,10 +1,12 @@
-#include "Framework/Json.h"
+#include "Loom/Json.h"
 
+#include <charconv>
 #include <cmath>
 #include <cstdlib>
+#include <cstring>
 #include <limits>
 
-namespace framework {
+namespace loom {
 
 namespace {
 
@@ -353,7 +355,8 @@ private:
                 ++p;
             }
         }
-        if (p < text_.size() && text_[p] == '.') {
+        const bool fraction = p < text_.size() && text_[p] == '.';
+        if (fraction) {
             ++p;
             if (!IsDigit(p)) {
                 return FailAt(p, "소수점 뒤에 숫자가 필요하다");
@@ -362,7 +365,8 @@ private:
                 ++p;
             }
         }
-        if (p < text_.size() && (text_[p] == 'e' || text_[p] == 'E')) {
+        const bool exponent = p < text_.size() && (text_[p] == 'e' || text_[p] == 'E');
+        if (exponent) {
             ++p;
             if (p < text_.size() && (text_[p] == '+' || text_[p] == '-')) {
                 ++p;
@@ -374,9 +378,29 @@ private:
                 ++p;
             }
         }
+        const std::string_view token = text_.substr(start, p - start);
+        // 정수 리터럴은 int64 로 바로 읽는다. 범위를 넘으면 아래 strtod 로 double 만 든다
+        if (!fraction && !exponent) {
+            int64_t integer = 0;
+            const std::from_chars_result r = std::from_chars(token.data(), token.data() + token.size(), integer);
+            if (r.ec == std::errc() && r.ptr == token.data() + token.size()) {
+                pos_ = p;
+                out = JsonValue::MakeInteger(integer);
+                return true;
+            }
+        }
         // strtod 는 널 종료 문자열이 필요해 토큰을 복사한다. 문법 검사를 마친 토큰만 넘긴다
-        const std::string token(text_.substr(start, p - start));
-        const double value = std::strtod(token.c_str(), nullptr);
+        char small[64];
+        std::string large;
+        const char* cstr = small;
+        if (token.size() < sizeof(small)) {
+            std::memcpy(small, token.data(), token.size());
+            small[token.size()] = '\0';
+        } else {
+            large.assign(token);
+            cstr = large.c_str();
+        }
+        const double value = std::strtod(cstr, nullptr);
         if (!std::isfinite(value)) {
             return FailAt(start, "숫자가 표현 범위를 넘는다");
         }
@@ -403,6 +427,15 @@ JsonValue JsonValue::MakeNumber(double value) {
     JsonValue v;
     v.kind_ = Kind::Number;
     v.number_ = value;
+    return v;
+}
+
+JsonValue JsonValue::MakeInteger(int64_t value) {
+    JsonValue v;
+    v.kind_ = Kind::Number;
+    v.integer_ = true;
+    v.int_ = value;
+    v.number_ = static_cast<double>(value);
     return v;
 }
 
@@ -452,13 +485,18 @@ const JsonValue* JsonValue::Find(std::string_view key) const {
 }
 
 bool JsonValue::GetInt(int& out) const {
-    if (kind_ != Kind::Number || !std::isfinite(number_) || number_ != std::floor(number_)) {
+    if (!IsInteger() || int_ < std::numeric_limits<int>::min() || int_ > std::numeric_limits<int>::max()) {
         return false;
     }
-    if (number_ < static_cast<double>(std::numeric_limits<int>::min()) || number_ > static_cast<double>(std::numeric_limits<int>::max())) {
+    out = static_cast<int>(int_);
+    return true;
+}
+
+bool JsonValue::GetInt64(int64_t& out) const {
+    if (!IsInteger()) {
         return false;
     }
-    out = static_cast<int>(number_);
+    out = int_;
     return true;
 }
 
@@ -467,4 +505,179 @@ bool ParseJson(std::string_view text, JsonValue& out, std::string& error) {
     return parser.ParseDocument(out, error);
 }
 
-}  // namespace framework
+namespace {
+
+// what 은 조사까지 붙인 종류 이름("정수가", "문자열이"). 키 멤버면 "key 가 정수가 아니다", 값 자체면 "정수가 아니다"
+std::string NotA(std::string_view key, const char* what) {
+    std::string reason;
+    if (!key.empty()) {
+        reason.append(key).append(" 가 ");
+    }
+    return reason.append(what).append(" 아니다");
+}
+
+}  // namespace
+
+bool JsonReader::Fail(std::string_view path, std::string_view reason) {
+    error_.clear();
+    if (!path.empty()) {
+        error_.append(path).append(": ");
+    }
+    error_.append(reason);
+    return false;
+}
+
+std::string JsonReader::Child(std::string_view path, std::string_view key) {
+    std::string out(path);
+    if (!out.empty()) {
+        out.push_back('.');
+    }
+    return out.append(key);
+}
+
+std::string JsonReader::Index(std::string_view path, size_t index) {
+    return std::string(path).append("[").append(std::to_string(index)).append("]");
+}
+
+bool JsonReader::ExpectObject(const JsonValue& value, std::string_view path) {
+    return value.IsObject() || Fail(path, NotA({}, "객체가"));
+}
+
+bool JsonReader::ExpectArray(const JsonValue& value, std::string_view path) {
+    return value.IsArray() || Fail(path, NotA({}, "배열이"));
+}
+
+const JsonValue* JsonReader::Require(const JsonValue& obj, std::string_view key, std::string_view path) {
+    const JsonValue* v = obj.Find(key);
+    if (v == nullptr) {
+        Fail(path, std::string(key) + " 가 없다");
+    }
+    return v;
+}
+
+const JsonValue* JsonReader::RequireObject(const JsonValue& obj, std::string_view key, std::string_view path) {
+    const JsonValue* v = Require(obj, key, path);
+    if (v != nullptr && !v->IsObject()) {
+        Fail(path, NotA(key, "객체가"));
+        return nullptr;
+    }
+    return v;
+}
+
+const JsonValue* JsonReader::RequireArray(const JsonValue& obj, std::string_view key, std::string_view path) {
+    const JsonValue* v = Require(obj, key, path);
+    if (v != nullptr && !v->IsArray()) {
+        Fail(path, NotA(key, "배열이"));
+        return nullptr;
+    }
+    return v;
+}
+
+bool JsonReader::OptionalObject(const JsonValue& obj, std::string_view key, std::string_view path, const JsonValue*& out) {
+    out = obj.Find(key);
+    if (out != nullptr && !out->IsObject()) {
+        out = nullptr;
+        return Fail(path, NotA(key, "객체가"));
+    }
+    return true;
+}
+
+bool JsonReader::OptionalArray(const JsonValue& obj, std::string_view key, std::string_view path, const JsonValue*& out) {
+    out = obj.Find(key);
+    if (out != nullptr && !out->IsArray()) {
+        out = nullptr;
+        return Fail(path, NotA(key, "배열이"));
+    }
+    return true;
+}
+
+namespace {
+
+// 값 하나를 T 로 바꾼다. 종류가 맞지 않으면 false
+bool Convert(const JsonValue& v, std::string& out) {
+    if (!v.IsString()) {
+        return false;
+    }
+    out = v.AsString();
+    return true;
+}
+bool Convert(const JsonValue& v, bool& out) {
+    if (!v.IsBool()) {
+        return false;
+    }
+    out = v.AsBool();
+    return true;
+}
+bool Convert(const JsonValue& v, int& out) { return v.GetInt(out); }
+bool Convert(const JsonValue& v, int64_t& out) { return v.GetInt64(out); }
+bool Convert(const JsonValue& v, double& out) {
+    if (!v.IsNumber()) {
+        return false;
+    }
+    out = v.AsNumber();
+    return true;
+}
+bool Convert(const JsonValue& v, float& out) {
+    if (!v.IsNumber()) {
+        return false;
+    }
+    out = static_cast<float>(v.AsNumber());
+    return true;
+}
+
+const char* TypeName(const std::string*) { return "문자열이"; }
+const char* TypeName(const bool*) { return "불리언이"; }
+const char* TypeName(const int*) { return "정수가"; }
+const char* TypeName(const int64_t*) { return "정수가"; }
+const char* TypeName(const double*) { return "숫자가"; }
+const char* TypeName(const float*) { return "숫자가"; }
+
+}  // namespace
+
+// Read*·Optional*·Get* 의 공통 본체. 실패해도 out 은 그대로다
+template <typename T>
+static bool ReadMember(JsonReader& r, const JsonValue& obj, std::string_view key, std::string_view path, bool required, T& out) {
+    const JsonValue* v = obj.Find(key);
+    if (v == nullptr) {
+        return required ? r.Fail(path, std::string(key) + " 가 없다") : true;
+    }
+    T value{};
+    if (!Convert(*v, value)) {
+        return r.Fail(path, NotA(key, TypeName(&value)));
+    }
+    out = std::move(value);
+    return true;
+}
+
+template <typename T>
+static bool ReadValue(JsonReader& r, const JsonValue& v, std::string_view path, T& out) {
+    T value{};
+    if (!Convert(v, value)) {
+        return r.Fail(path, NotA({}, TypeName(&value)));
+    }
+    out = std::move(value);
+    return true;
+}
+
+bool JsonReader::ReadString(const JsonValue& obj, std::string_view key, std::string_view path, std::string& out) { return ReadMember(*this, obj, key, path, true, out); }
+bool JsonReader::ReadBool(const JsonValue& obj, std::string_view key, std::string_view path, bool& out) { return ReadMember(*this, obj, key, path, true, out); }
+bool JsonReader::ReadInt(const JsonValue& obj, std::string_view key, std::string_view path, int& out) { return ReadMember(*this, obj, key, path, true, out); }
+bool JsonReader::ReadInt64(const JsonValue& obj, std::string_view key, std::string_view path, int64_t& out) { return ReadMember(*this, obj, key, path, true, out); }
+bool JsonReader::ReadNumber(const JsonValue& obj, std::string_view key, std::string_view path, double& out) { return ReadMember(*this, obj, key, path, true, out); }
+bool JsonReader::ReadFloat(const JsonValue& obj, std::string_view key, std::string_view path, float& out) { return ReadMember(*this, obj, key, path, true, out); }
+
+bool JsonReader::OptionalString(const JsonValue& obj, std::string_view key, std::string_view path, std::string& out) { return ReadMember(*this, obj, key, path, false, out); }
+bool JsonReader::OptionalBool(const JsonValue& obj, std::string_view key, std::string_view path, bool& out) { return ReadMember(*this, obj, key, path, false, out); }
+bool JsonReader::OptionalInt(const JsonValue& obj, std::string_view key, std::string_view path, int& out) { return ReadMember(*this, obj, key, path, false, out); }
+bool JsonReader::OptionalInt64(const JsonValue& obj, std::string_view key, std::string_view path, int64_t& out) { return ReadMember(*this, obj, key, path, false, out); }
+bool JsonReader::OptionalNumber(const JsonValue& obj, std::string_view key, std::string_view path, double& out) { return ReadMember(*this, obj, key, path, false, out); }
+bool JsonReader::OptionalFloat(const JsonValue& obj, std::string_view key, std::string_view path, float& out) { return ReadMember(*this, obj, key, path, false, out); }
+
+bool JsonReader::GetString(const JsonValue& value, std::string_view path, std::string& out) { return ReadValue(*this, value, path, out); }
+bool JsonReader::GetBool(const JsonValue& value, std::string_view path, bool& out) { return ReadValue(*this, value, path, out); }
+bool JsonReader::GetInt(const JsonValue& value, std::string_view path, int& out) { return ReadValue(*this, value, path, out); }
+bool JsonReader::GetInt64(const JsonValue& value, std::string_view path, int64_t& out) { return ReadValue(*this, value, path, out); }
+bool JsonReader::GetNumber(const JsonValue& value, std::string_view path, double& out) { return ReadValue(*this, value, path, out); }
+bool JsonReader::GetFloat(const JsonValue& value, std::string_view path, float& out) { return ReadValue(*this, value, path, out); }
+
+}  // namespace loom
