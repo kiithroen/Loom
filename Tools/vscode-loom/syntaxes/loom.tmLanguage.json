@@ -1,0 +1,231 @@
+{
+  "$schema": "https://raw.githubusercontent.com/martinring/tmlanguage/master/tmlanguage.json",
+  "name": "Loom",
+  "scopeName": "source.loom",
+  "patterns": [
+    {
+      "include": "#comments"
+    },
+    {
+      "include": "#strings"
+    },
+    {
+      "include": "#declarations"
+    },
+    {
+      "include": "#keywords"
+    },
+    {
+      "include": "#types"
+    },
+    {
+      "include": "#constants"
+    },
+    {
+      "include": "#numbers"
+    },
+    {
+      "include": "#functions"
+    },
+    {
+      "include": "#operators"
+    }
+  ],
+  "repository": {
+    "comments": {
+      "patterns": [
+        {
+          "name": "comment.line.double-slash.loom",
+          "match": "//.*$"
+        },
+        {
+          "name": "comment.block.loom",
+          "begin": "/\\*",
+          "end": "\\*/"
+        }
+      ]
+    },
+    "strings": {
+      "patterns": [
+        {
+          "name": "string.quoted.double.loom",
+          "begin": "\"",
+          "end": "\"",
+          "patterns": [
+            {
+              "name": "constant.character.escape.loom",
+              "match": "\\\\[nt\"\\\\]"
+            },
+            {
+              "name": "invalid.illegal.escape.loom",
+              "match": "\\\\."
+            },
+            {
+              "name": "constant.other.placeholder.loom",
+              "match": "\\{\\{|\\}\\}|\\{[0-9]{1,3}\\}"
+            }
+          ]
+        }
+      ]
+    },
+    "declarations": {
+      "patterns": [
+        {
+          "match": "\\b(script|enum|record)\\s+([A-Za-z_][A-Za-z0-9_]*)",
+          "captures": {
+            "1": {
+              "name": "storage.type.declaration.loom"
+            },
+            "2": {
+              "name": "entity.name.type.loom"
+            }
+          }
+        },
+        {
+          "match": "\\b(initial\\s+)?(state)\\s+([A-Za-z_][A-Za-z0-9_]*)",
+          "captures": {
+            "1": {
+              "name": "storage.modifier.loom"
+            },
+            "2": {
+              "name": "storage.type.state.loom"
+            },
+            "3": {
+              "name": "entity.name.class.state.loom"
+            }
+          }
+        },
+        {
+          "match": "\\b(on)\\s+([A-Za-z_][A-Za-z0-9_]*)",
+          "captures": {
+            "1": {
+              "name": "keyword.control.handler.loom"
+            },
+            "2": {
+              "name": "entity.name.function.event.loom"
+            }
+          }
+        },
+        {
+          "match": "\\b(signal|emit|go)\\s+([A-Za-z_][A-Za-z0-9_]*)",
+          "captures": {
+            "1": {
+              "name": "keyword.control.flow.loom"
+            },
+            "2": {
+              "name": "entity.name.tag.loom"
+            }
+          }
+        }
+      ]
+    },
+    "keywords": {
+      "patterns": [
+        {
+          "name": "keyword.control.coroutine.loom",
+          "match": "\\b(wait|until|watch|defer|track|emit|signal|go)\\b"
+        },
+        {
+          "name": "keyword.control.handler.loom",
+          "match": "\\b(enter|update|exit|on|ignore|initial|state)\\b"
+        },
+        {
+          "name": "keyword.control.loom",
+          "match": "\\b(if|else|while|for|switch|case|default|return|break|continue)\\b"
+        },
+        {
+          "name": "storage.modifier.loom",
+          "match": "\\b(const|var)\\b"
+        },
+        {
+          "name": "storage.type.declaration.loom",
+          "match": "\\b(script|enum|record)\\b"
+        }
+      ]
+    },
+    "types": {
+      "patterns": [
+        {
+          "name": "storage.type.primitive.loom",
+          "match": "\\b(int|float|bool|string|object|vec2|vec3|vec4|quat|color|void)\\b"
+        }
+      ]
+    },
+    "constants": {
+      "patterns": [
+        {
+          "name": "constant.language.boolean.loom",
+          "match": "\\b(true|false)\\b"
+        },
+        {
+          "name": "constant.language.null.loom",
+          "match": "\\b(nil)\\b"
+        },
+        {
+          "name": "variable.language.self.loom",
+          "match": "\\b(self)\\b"
+        },
+        {
+          "name": "support.constant.builtin.loom",
+          "match": "\\b(TickRate|Seconds)\\b"
+        },
+        {
+          "name": "variable.language.tag.loom",
+          "match": "\\b(tag)\\b(?=\\s*\\.)"
+        }
+      ]
+    },
+    "numbers": {
+      "patterns": [
+        {
+          "name": "constant.numeric.duration.loom",
+          "match": "\\b[0-9]+(?:\\.[0-9]+)?s\\b"
+        },
+        {
+          "name": "constant.numeric.float.loom",
+          "match": "\\b[0-9]+\\.[0-9]+\\b"
+        },
+        {
+          "name": "constant.numeric.integer.loom",
+          "match": "\\b[0-9]+\\b"
+        }
+      ]
+    },
+    "functions": {
+      "patterns": [
+        {
+          "name": "support.function.wait.loom",
+          "match": "\\bWait[A-Za-z0-9_]*(?=\\s*\\()"
+        },
+        {
+          "name": "entity.name.function.loom",
+          "match": "\\b[A-Za-z_][A-Za-z0-9_]*(?=\\s*\\()"
+        }
+      ]
+    },
+    "operators": {
+      "patterns": [
+        {
+          "name": "keyword.operator.assignment.loom",
+          "match": "\\+=|-=|\\*=|/=|="
+        },
+        {
+          "name": "keyword.operator.comparison.loom",
+          "match": "==|!=|<=|>=|<|>"
+        },
+        {
+          "name": "keyword.operator.logical.loom",
+          "match": "&&|\\|\\||!"
+        },
+        {
+          "name": "keyword.operator.arithmetic.loom",
+          "match": "\\+\\+|--|\\+|-|\\*|/|%"
+        },
+        {
+          "name": "keyword.operator.ternary.loom",
+          "match": "\\?|:"
+        }
+      ]
+    }
+  }
+}

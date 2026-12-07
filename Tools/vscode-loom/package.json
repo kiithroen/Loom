@@ -1,0 +1,83 @@
+{
+  "name": "loom-lang",
+  "displayName": "Loom Script",
+  "description": "Loom 게임 스크립트 언어 지원: 문법 강조, 자동완성, 정의로 이동, 호버, 진단",
+  "version": "0.2.0",
+  "publisher": "local",
+  "engines": {
+    "vscode": "^1.82.0"
+  },
+  "categories": [
+    "Programming Languages",
+    "Snippets"
+  ],
+  "main": "./dist/extension.js",
+  "activationEvents": [
+    "onLanguage:loom",
+    "workspaceContains:**/*.loom"
+  ],
+  "scripts": {
+    "build": "esbuild src/extension.ts --bundle --platform=node --format=cjs --external:vscode --outfile=dist/extension.js",
+    "check": "tsc --noEmit",
+    "package": "npm run build && vsce package --no-dependencies --skip-license --allow-missing-repository -o ../loom-lang-0.2.0.vsix"
+  },
+  "contributes": {
+    "languages": [
+      {
+        "id": "loom",
+        "aliases": ["Loom", "loom"],
+        "extensions": [".loom"],
+        "configuration": "./language-configuration.json"
+      }
+    ],
+    "grammars": [
+      {
+        "language": "loom",
+        "scopeName": "source.loom",
+        "path": "./syntaxes/loom.tmLanguage.json"
+      }
+    ],
+    "snippets": [
+      {
+        "language": "loom",
+        "path": "./snippets/loom.json"
+      }
+    ],
+    "commands": [
+      {
+        "command": "loom.restartServer",
+        "title": "Loom: 언어 서버 다시 시작"
+      }
+    ],
+    "configuration": {
+      "title": "Loom Script",
+      "properties": {
+        "loom.server.path": {
+          "type": "string",
+          "default": "",
+          "description": "loom.exe 경로입니다. 비워 두면 작업 영역의 build 폴더에서 자동으로 찾습니다. 상대 경로는 첫 작업 영역 폴더 기준입니다."
+        },
+        "loom.hostSourceDirs": {
+          "type": "array",
+          "items": { "type": "string" },
+          "default": ["Source/Loom", "Framework"],
+          "description": "호스트 함수 정의로 이동할 때 C++ 소스를 찾을 폴더 목록입니다. 작업 영역 폴더 기준 상대 경로를 쓸 수 있습니다."
+        },
+        "loom.trace.server": {
+          "type": "string",
+          "enum": ["off", "messages", "verbose"],
+          "default": "off",
+          "description": "언어 서버와 주고받는 메시지를 Loom 출력 창에 기록합니다."
+        }
+      }
+    }
+  },
+  "devDependencies": {
+    "@types/node": "20.17.10",
+    "@types/vscode": "1.82.0",
+    "@vscode/vsce": "3.2.1",
+    "esbuild": "0.24.2",
+    "typescript": "5.6.3",
+    "vscode-languageclient": "9.0.1"
+  }
+}
