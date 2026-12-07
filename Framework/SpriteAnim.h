@@ -8,7 +8,8 @@
 namespace framework {
 
 // Aseprite 스프라이트 시트 애니메이션. Aseprite 가 내보낸 시트 JSON(--format json-hash 또는 json-array, --list-tags,
-// --list-slices)을 읽은 세트(SpriteAnimSet)와, 세트의 태그를 이름으로 재생하는 값 타입 재생기(SpriteAnimator)다.
+// --list-slices, --list-layers)을 읽은 세트(SpriteAnimSet)와, 세트의 태그를 이름으로 재생하는 값 타입 재생기(SpriteAnimator)다.
+// 프레임 이벤트(셀 사용자 데이터)와 판정 상자(피벗 밖 슬라이스)도 읽는다.
 // raylib 없이 돌아 시뮬레이션·헤드리스 테스트에서 쓴다. 시트 PNG 를 읽고 그리는 일은 Framework/SpriteAnimDraw.h 가 한다
 
 // 정수 픽셀 사각형(왼쪽 위와 크기)
@@ -20,12 +21,25 @@ struct AnimRect {
 };
 
 // Aseprite 프레임 하나. src 는 시트 안의 사각형, offsetX·offsetY 는 원래 캔버스 안에서 src 의 왼쪽 위(spriteSourceSize)다.
-// 트림하지 않고 내보내면 오프셋은 0 이고 src 크기가 캔버스 크기다
+// 트림하지 않고 내보내면 오프셋은 0 이고 src 크기가 캔버스 크기다. events 는 이 프레임의 이벤트 묶음(비트 i 가 SpriteAnimSet::events[i])이다
 struct AnimFrame {
     AnimRect src;
     int offsetX = 0;
     int offsetY = 0;
     int durationMs = 0;
+    uint64_t events = 0;
+};
+
+// 시트 하나가 가질 수 있는 이벤트 이름 수(AnimFrame::events 의 비트 수)
+inline constexpr int kMaxAnimEvents = 64;
+
+// 피벗 슬라이스가 아닌 슬라이스 하나를 읽은 판정 상자. frames[i] 는 프레임 i 의 캔버스 안 사각형이고, 크기가 0 이면 그 프레임에는 상자가 없다.
+// 프레임 i 의 사각형은 i 이하에서 가장 늦은 키의 bounds 이고, 첫 키보다 앞 프레임은 첫 키를 쓴다(Aseprite 와 같다).
+// event 는 이름이 같은 이벤트의 번호(없으면 -1)이고, 상자는 그 이벤트가 있는 프레임에서만 켜진다(AnimBoxAt)
+struct AnimBox {
+    std::string name;
+    std::vector<AnimRect> frames;
+    int event = -1;
 };
 
 // 태그의 재생 방향. 핑퐁은 끝 프레임을 두 번 보여 주지 않고 꺾는다(Aseprite 와 같다)
@@ -54,22 +68,34 @@ struct SpriteAnimSet {
     int pivotY = 0;
     std::vector<AnimFrame> frames;
     std::vector<AnimClip> clips;
+    std::vector<std::string> events;  // 프레임 이벤트 이름. 레이어 순서, 레이어 안 셀 순서로 처음 나온 순서다
+    std::vector<AnimBox> boxes;       // 판정 상자. 슬라이스 순서다
 
-    // name 인 태그의 번호. 없으면 -1
+    // name 인 태그·이벤트·상자의 번호. 없으면 -1
     int FindClip(std::string_view name) const;
+    int FindEvent(std::string_view name) const;
+    int FindBox(std::string_view name) const;
 };
 
 inline constexpr std::string_view kPivotSliceName = "pivot";
 
 // Aseprite 시트 JSON 을 읽는다. frames 는 객체(json-hash, 멤버 순서가 프레임 순서)나 배열(json-array)이다.
+// 프레임 이벤트는 셀 사용자 데이터(meta.layers[].cels[].data)를 공백·쉼표로 나눈 낱말이고, 레이어는 가리지 않는다.
+// 판정 상자는 이름이 kPivotSliceName 이 아닌 슬라이스다.
 // 회전한 프레임, 시트 밖으로 나가는 사각형, 1 ms 미만 길이, 프레임마다 다른 캔버스 크기, 범위를 벗어나거나 이름이 겹치는 태그,
-// 모르는 방향, 피벗이 없는 피벗 슬라이스, 절대 경로 image 는 실패한다. 실패하면 error 에 JSON 오류("줄:칸: 까닭")나
-// "frames[3]: 까닭" 꼴의 위치와 까닭을 넣고 out 은 그대로 둔다
+// 모르는 방향, 피벗이 없는 피벗 슬라이스, 절대 경로 image, 프레임 범위를 벗어난 셀, kMaxAnimEvents 개를 넘는 이벤트 이름,
+// 이름이 비거나 겹치는 상자, 키가 없거나 키 프레임이 범위를 벗어나거나 커지는 순서가 아닌 상자, 음수 크기 bounds 는 실패한다.
+// 실패하면 error 에 JSON 오류("줄:칸: 까닭")나 "frames[3]: 까닭" 꼴의 위치와 까닭을 넣고 out 은 그대로 둔다
 bool ParseAsepriteSheet(std::string_view json, SpriteAnimSet& out, std::string& error);
 
 // frame 을 그릴 화면 사각형. (x, y) 는 피벗이 올 화면 픽셀 위치다. flipX·flipY 면 그림을 피벗을 지나는 축으로 뒤집은 자리다
 // (그릴 때 src 도 같은 축으로 뒤집는다). frame 이 범위 밖이면 크기 0 사각형이다
 AnimRect AnimFrameDest(const SpriteAnimSet& set, int frame, int x, int y, bool flipX, bool flipY);
+
+// box 상자가 frame 에서 켜져 있으면(그 프레임에 이름이 같은 이벤트가 있고 사각형 크기가 0 이 아니면) out 에 피벗을 (0, 0) 으로 둔
+// 사각형을 넣고 true 다. flipX·flipY 면 피벗을 지나는 축으로 뒤집은 자리다(AnimFrameDest 와 같은 축).
+// 번호가 범위 밖이거나 꺼져 있으면 false 이고 out 은 그대로다
+bool AnimBoxAt(const SpriteAnimSet& set, int box, int frame, bool flipX, bool flipY, AnimRect& out);
 
 // 재생 길이 규칙. Default 는 태그의 repeat 를 따르고, Loop 는 끝없이, Once 는 한 바퀴(핑퐁은 갔다 오기)만 돈다
 enum class AnimLoop : uint8_t { Default, Loop, Once };
@@ -126,10 +152,22 @@ public:
     int ClipFrame() const;
     float Speed() const { return speed_; }
 
+    // 지금 프레임의 이벤트 묶음(비트 i 가 세트의 events[i]). 태그가 없으면 0
+    uint64_t FrameEvents() const;
+    // 지난 Step 동안 들어선 프레임들의 이벤트 묶음. 그 Step 에서 넘어간 프레임 모두(틱보다 짧아 그려지지 않고 지나간 프레임,
+    // 다시 돌아 같은 프레임에 들어선 것 포함)와, 태그를 처음부터 시작한 뒤(Play·Queue·Bind, Stop 뒤 Play) 첫 Step 의 첫 프레임이 든다.
+    // 멈춤 뒤 이어서 틀 때는 지금 프레임에 다시 들어서지 않는다
+    uint64_t EnteredEvents() const { return enteredEvents_; }
+    // 지금 프레임에 event 번호 이벤트가 있는지, 지난 Step 에 들어선 프레임에 있었는지. 범위 밖 번호(-1 포함)면 false
+    bool HasEvent(int event) const;
+    bool JustEntered(int event) const;
+
 private:
     void Start(int clip, const AnimPlayOptions& options);
     // 지금 프레임 길이를 다 썼을 때 다음 프레임으로 넘긴다. 태그가 끝나면 false
     bool Advance();
+    // 지금 프레임에 들어섰다고 적는다(EnteredEvents)
+    void Enter();
 
     const SpriteAnimSet* set_ = nullptr;
     int clip_ = -1;
@@ -148,6 +186,7 @@ private:
     bool justFinished_ = false;
     bool justLooped_ = false;
     bool frameChanged_ = false;
+    uint64_t enteredEvents_ = 0;
 };
 
 }  // namespace framework

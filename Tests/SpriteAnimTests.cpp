@@ -151,6 +151,15 @@ std::string Replace(std::string_view text, std::string_view from, std::string_vi
     return s;
 }
 
+// 공백으로 나눈 서로 다른 이벤트 이름 count 개
+std::string ManyEvents(int count) {
+    std::string s;
+    for (int i = 0; i < count; ++i) {
+        s += "e" + std::to_string(i) + " ";
+    }
+    return s;
+}
+
 bool RunArrayFormatTest(std::string& reason) {
     SpriteAnimSet set;
     std::string error;
@@ -207,6 +216,41 @@ bool RunErrorsTest(std::string& reason) {
         {Replace(kSmallSheet, R"("size":{"w":8,"h":4})", R"("size":{"w":8})"), "meta.size"},
         {R"({"frames":[],"meta":{"size":{"w":8,"h":4}}})", "frames"},
         {R"({"frames":)", "1:"},
+        // 프레임 이벤트(셀 사용자 데이터)
+        {Replace(kSmallSheet, R"("slices":[])", R"("layers":{},"slices":[])"), "meta"},
+        {Replace(kSmallSheet, R"("slices":[])", R"("layers":[3],"slices":[])"), "meta.layers[0]"},
+        {Replace(kSmallSheet, R"("slices":[])", R"("layers":[{"name":"a","cels":{}}],"slices":[])"), "meta.layers[0]"},
+        {Replace(kSmallSheet, R"("slices":[])", R"("layers":[{"name":"a","cels":[{"frame":2,"data":"hit"}]}],"slices":[])"),
+         "meta.layers[0].cels[0]"},
+        {Replace(kSmallSheet, R"("slices":[])", R"("layers":[{"name":"a","cels":[{"frame":-1}]}],"slices":[])"),
+         "meta.layers[0].cels[0]"},
+        {Replace(kSmallSheet, R"("slices":[])", R"("layers":[{"name":"a","cels":[{"frame":0,"data":7}]}],"slices":[])"),
+         "meta.layers[0].cels[0]"},
+        {Replace(kSmallSheet, R"("slices":[])",
+                 R"("layers":[{"name":"a","cels":[{"frame":0,"data":")" + ManyEvents(framework::kMaxAnimEvents) +
+                     R"("},{"frame":1,"data":"one more"}]}],"slices":[])"),
+         "meta.layers[0].cels[1]"},
+        // 판정 상자(피벗 밖 슬라이스)
+        {Replace(kSmallSheet, R"("slices":[])", R"("slices":[4])"), "meta.slices[0]"},
+        {Replace(kSmallSheet, R"("slices":[])", R"("slices":[{"keys":[]}])"), "meta.slices[0]"},
+        {Replace(kSmallSheet, R"("slices":[])", R"("slices":[{"name":"","keys":[{"frame":0,"bounds":{"x":0,"y":0,"w":1,"h":1}}]}])"),
+         "meta.slices[0]"},
+        {Replace(kSmallSheet, R"("slices":[])", R"("slices":[{"name":"hit"}])"), "meta.slices[0]"},
+        {Replace(kSmallSheet, R"("slices":[])", R"("slices":[{"name":"hit","keys":[]}])"), "meta.slices[0]"},
+        {Replace(kSmallSheet, R"("slices":[])",
+                 R"("slices":[{"name":"hit","keys":[{"frame":0,"bounds":{"x":0,"y":0,"w":1,"h":1}}]},)"
+                 R"({"name":"hit","keys":[{"frame":0,"bounds":{"x":0,"y":0,"w":1,"h":1}}]}])"),
+         "meta.slices[1]"},
+        {Replace(kSmallSheet, R"("slices":[])", R"("slices":[{"name":"hit","keys":[{"frame":2,"bounds":{"x":0,"y":0,"w":1,"h":1}}]}])"),
+         "meta.slices[0].keys[0]"},
+        {Replace(kSmallSheet, R"("slices":[])",
+                 R"("slices":[{"name":"hit","keys":[{"frame":1,"bounds":{"x":0,"y":0,"w":1,"h":1}},)"
+                 R"({"frame":1,"bounds":{"x":0,"y":0,"w":2,"h":1}}]}])"),
+         "meta.slices[0].keys[1]"},
+        {Replace(kSmallSheet, R"("slices":[])", R"("slices":[{"name":"hit","keys":[{"frame":0,"bounds":{"x":0,"y":0,"w":-1,"h":1}}]}])"),
+         "meta.slices[0].keys[0]"},
+        {Replace(kSmallSheet, R"("slices":[])", R"("slices":[{"name":"hit","keys":[{"frame":0,"bounds":{"x":0,"y":0}}]}])"),
+         "meta.slices[0].keys[0].bounds"},
     };
     {
         SpriteAnimSet set;
@@ -350,6 +394,17 @@ bool CheckAgainstModel(const SpriteAnimSet& set, std::string_view a, AnimLoop lo
         const std::string_view expectedClip = (clipB >= 0 && index >= switchAt) ? b : a;
         if (anim.Current() != expectedClip) {
             reason = label + ": 틱 " + std::to_string(t) + " 태그 " + std::string(anim.Current());
+            return false;
+        }
+        // 들어선 원소: 시작 틱은 첫 원소, 그 뒤는 지난 틱 위치 다음부터 지금 위치까지(끝났으면 마지막 원소까지)
+        uint64_t entered = 0;
+        const size_t enterTo = std::min(index, all.order.size() - 1);
+        for (size_t i = t == 0 ? 0 : previous + 1; i <= enterTo; ++i) {
+            entered |= set.frames[static_cast<size_t>(all.order[i])].events;
+        }
+        if (anim.EnteredEvents() != entered || anim.FrameEvents() != set.frames[static_cast<size_t>(expectedFrame)].events) {
+            reason = label + ": 틱 " + std::to_string(t) + " 들어선 이벤트 " + std::to_string(anim.EnteredEvents()) + " (기대 " +
+                     std::to_string(entered) + "), 지금 프레임 이벤트 " + std::to_string(anim.FrameEvents());
             return false;
         }
         previous = index;
@@ -592,6 +647,287 @@ bool RunFrameDestTest(std::string& reason) {
     return true;
 }
 
+bool LoadEventsFixture(SpriteAnimSet& set, std::string& json, std::string& reason) {
+    json = ReadAll(fs::path(LOOM_TESTS_DIR) / "SpriteAnim" / "events.json");
+    if (json.empty()) {
+        reason = "Tests/SpriteAnim/events.json 을 읽지 못했다";
+        return false;
+    }
+    std::string error;
+    if (!framework::ParseAsepriteSheet(json, set, error)) {
+        reason = "이벤트 고정 데이터를 읽지 못했다: " + error;
+        return false;
+    }
+    return true;
+}
+
+// 참조 구현: 공백·쉼표로 나눈 비지 않은 낱말
+std::vector<std::string> Words(const std::string& text) {
+    std::vector<std::string> words;
+    std::string word;
+    for (char c : text) {
+        if (c == ' ' || c == '\t' || c == '\r' || c == '\n' || c == ',') {
+            if (!word.empty()) {
+                words.push_back(word);
+            }
+            word.clear();
+        } else {
+            word += c;
+        }
+    }
+    if (!word.empty()) {
+        words.push_back(word);
+    }
+    return words;
+}
+
+// Aseprite 가 내보낸 이벤트·상자 고정 데이터를 원래 JSON 에서 다시 만든 값과 맞춘다
+bool RunEventsFixtureTest(std::string& reason) {
+    SpriteAnimSet set;
+    std::string json;
+    if (!LoadEventsFixture(set, json, reason)) {
+        return false;
+    }
+    JsonValue root;
+    std::string error;
+    if (!loom::ParseJson(json, root, error)) {
+        reason = error;
+        return false;
+    }
+    const JsonValue& meta = *root.Find("meta");
+    std::vector<std::string> names;
+    std::vector<uint64_t> expected(set.frames.size(), 0);
+    for (const JsonValue& layer : meta.Find("layers")->Items()) {
+        const JsonValue* cels = layer.Find("cels");
+        if (cels == nullptr) {
+            continue;
+        }
+        for (const JsonValue& cel : cels->Items()) {
+            const JsonValue* data = cel.Find("data");
+            for (const std::string& w : Words(data == nullptr ? "" : data->AsString())) {
+                auto it = std::find(names.begin(), names.end(), w);
+                if (it == names.end()) {
+                    it = names.insert(names.end(), w);
+                }
+                expected[static_cast<size_t>(RawInt(cel, "frame"))] |= uint64_t{1} << (it - names.begin());
+            }
+        }
+    }
+    if (set.events != names) {
+        reason = "이벤트 이름·순서가 원래 JSON 의 셀 데이터와 다르다";
+        return false;
+    }
+    for (size_t f = 0; f < set.frames.size(); ++f) {
+        if (set.frames[f].events != expected[f]) {
+            reason = "프레임 " + std::to_string(f) + " 의 이벤트가 원래 JSON 과 다르다";
+            return false;
+        }
+    }
+    size_t boxes = 0;
+    for (const JsonValue& slice : meta.Find("slices")->Items()) {
+        const std::string& name = slice.Find("name")->AsString();
+        if (name == framework::kPivotSliceName) {
+            continue;
+        }
+        ++boxes;
+        const int box = set.FindBox(name);
+        const JsonValue& keys = *slice.Find("keys");
+        if (box < 0 || keys.Items().size() != 1) {
+            reason = "상자 " + name + " 이 없거나 고정 데이터의 키가 하나가 아니다";
+            return false;
+        }
+        const JsonValue& bounds = *keys.Items()[0].Find("bounds");
+        const framework::AnimBox& b = set.boxes[static_cast<size_t>(box)];
+        for (const AnimRect& r : b.frames) {
+            if (r.x != RawInt(bounds, "x") || r.y != RawInt(bounds, "y") || r.w != RawInt(bounds, "w") || r.h != RawInt(bounds, "h")) {
+                reason = "상자 " + name + " 의 사각형이 키 bounds 와 다르다";
+                return false;
+            }
+        }
+        if (b.frames.size() != set.frames.size() || b.event != set.FindEvent(name)) {
+            reason = "상자 " + name + " 의 프레임 수나 이벤트 번호가 틀렸다";
+            return false;
+        }
+    }
+    if (boxes != set.boxes.size()) {
+        reason = "상자 수가 피벗 밖 슬라이스 수와 다르다";
+        return false;
+    }
+    // 고정 데이터는 이벤트가 이어진 상자와 아닌 상자, 틱보다 짧은 프레임에만 있는 이벤트를 담아야 아래 테스트가 의미가 있다
+    bool linked = false;
+    bool unlinked = false;
+    for (const framework::AnimBox& b : set.boxes) {
+        (b.event >= 0 ? linked : unlinked) = true;
+    }
+    bool shortOnly = false;
+    for (size_t e = 0; e < set.events.size(); ++e) {
+        bool any = false;
+        bool allShort = true;
+        for (const framework::AnimFrame& f : set.frames) {
+            if ((f.events >> e) & 1) {
+                any = true;
+                allShort = allShort && f.durationMs * framework::kTickRate < 1000;
+            }
+        }
+        shortOnly = shortOnly || (any && allShort);
+    }
+    if (!linked || !unlinked || !shortOnly) {
+        reason = "고정 데이터가 상자·짧은 프레임 이벤트 경우를 다 담지 않는다";
+        return false;
+    }
+    return true;
+}
+
+// 재생기의 들어선 이벤트·지금 프레임 이벤트를 참조 모델과 맞추고, 그려지지 않고 지나간 프레임의 이벤트·멈춤 뒤 이어 틀기를 본다
+bool RunAnimEventsTest(std::string& reason) {
+    SpriteAnimSet set;
+    std::string json;
+    if (!LoadEventsFixture(set, json, reason)) {
+        return false;
+    }
+    const AnimLoop loops[] = {AnimLoop::Default, AnimLoop::Loop, AnimLoop::Once};
+    const float speeds[] = {1.0f, 0.5f, 3.0f};
+    for (const AnimClip& c : set.clips) {
+        for (float speed : speeds) {
+            for (AnimLoop loop : loops) {
+                if (!CheckAgainstModel(set, c.name, loop, "", speed, 200, reason)) {
+                    return false;
+                }
+            }
+            for (const AnimClip& queued : set.clips) {
+                if (!CheckAgainstModel(set, c.name, AnimLoop::Once, queued.name, speed, 200, reason)) {
+                    return false;
+                }
+            }
+        }
+    }
+    // 틱보다 짧은 프레임에만 있는 이벤트는 그 프레임이 그려지지 않아도 지나간 Step 에서 들어선 것으로 나온다
+    int shortEvent = -1;
+    for (size_t e = 0; e < set.events.size() && shortEvent < 0; ++e) {
+        bool allShort = true;
+        for (const framework::AnimFrame& f : set.frames) {
+            allShort = allShort && (((f.events >> e) & 1) == 0 || f.durationMs * framework::kTickRate < 1000);
+        }
+        shortEvent = allShort ? static_cast<int>(e) : -1;
+    }
+    SpriteAnimator anim(&set);
+    anim.Play(set.clips[0].name, {AnimLoop::Once, 1.0f, false});
+    bool enteredUnseen = false;
+    for (int t = 0; t < 200 && anim.IsPlaying(); ++t) {
+        anim.Step();
+        enteredUnseen = enteredUnseen || (anim.JustEntered(shortEvent) && !anim.HasEvent(shortEvent));
+    }
+    if (!enteredUnseen) {
+        reason = "그려지지 않고 지나간 프레임의 이벤트가 들어선 이벤트에 없다";
+        return false;
+    }
+    if (anim.HasEvent(-1) || anim.JustEntered(-1) || anim.HasEvent(framework::kMaxAnimEvents) ||
+        anim.JustEntered(framework::kMaxAnimEvents)) {
+        reason = "범위 밖 이벤트 번호가 참이다";
+        return false;
+    }
+    // 멈춘 뒤 이어서 틀면 지금 프레임에 다시 들어서지 않는다. Stop 뒤 Play 는 첫 프레임에 다시 들어선다
+    const AnimClip& first = set.clips[0];
+    const uint64_t firstEvents = set.frames[static_cast<size_t>(first.from)].events;
+    SpriteAnimator paused(&set);
+    paused.Play(first.name);
+    paused.Step();
+    paused.Pause();
+    paused.Play(first.name);
+    paused.Step();
+    const uint64_t resumed = paused.EnteredEvents();
+    paused.Stop();
+    paused.Play(first.name);
+    paused.Step();
+    if (firstEvents == 0 || resumed != 0 || paused.EnteredEvents() != firstEvents) {
+        reason = "멈춤 뒤 이어 틀기나 Stop 뒤 다시 틀기의 들어선 이벤트가 틀렸다";
+        return false;
+    }
+    return true;
+}
+
+// 프레임마다 다른 슬라이스 키와 크기 0 키를 담은 세 프레임 시트. 셀 데이터로 세 프레임 모두에 hit, 둘째에만 multi 이벤트가 있다
+constexpr std::string_view kBoxSheet = R"({"frames":[
+ {"frame":{"x":0,"y":0,"w":4,"h":4},"spriteSourceSize":{"x":0,"y":0,"w":4,"h":4},"sourceSize":{"w":4,"h":4},"duration":100},
+ {"frame":{"x":4,"y":0,"w":4,"h":4},"spriteSourceSize":{"x":0,"y":0,"w":4,"h":4},"sourceSize":{"w":4,"h":4},"duration":100},
+ {"frame":{"x":8,"y":0,"w":4,"h":4},"spriteSourceSize":{"x":0,"y":0,"w":4,"h":4},"sourceSize":{"w":4,"h":4},"duration":100}],
+ "meta":{"size":{"w":12,"h":4},
+  "layers":[{"name":"a","cels":[{"frame":0,"data":"hit"},{"frame":1,"data":"hit multi"},{"frame":2,"data":"hit,multi"}]}],
+  "slices":[
+   {"name":"pivot","keys":[{"frame":0,"bounds":{"x":0,"y":0,"w":4,"h":4},"pivot":{"x":2,"y":4}}]},
+   {"name":"hit","keys":[{"frame":1,"bounds":{"x":1,"y":0,"w":5,"h":2}},{"frame":2,"bounds":{"x":0,"y":0,"w":0,"h":0}}]},
+   {"name":"multi","keys":[{"frame":0,"bounds":{"x":0,"y":1,"w":1,"h":1}},{"frame":2,"bounds":{"x":3,"y":2,"w":2,"h":3}}]}]}})";
+
+bool RunBoxesTest(std::string& reason) {
+    // Aseprite 고정 데이터: 상자는 이름이 같은 이벤트가 있는 프레임에서만 켜지고, 피벗 기준 사각형이며 뒤집으면 피벗 축에 비친다
+    SpriteAnimSet set;
+    std::string json;
+    if (!LoadEventsFixture(set, json, reason)) {
+        return false;
+    }
+    for (int box = 0; box < static_cast<int>(set.boxes.size()); ++box) {
+        const framework::AnimBox& b = set.boxes[static_cast<size_t>(box)];
+        for (int f = 0; f < static_cast<int>(set.frames.size()); ++f) {
+            const bool on = b.event >= 0 && ((set.frames[static_cast<size_t>(f)].events >> b.event) & 1) != 0;
+            AnimRect plain{-99, -99, -99, -99};
+            AnimRect fx;
+            AnimRect fy;
+            const bool got = framework::AnimBoxAt(set, box, f, false, false, plain);
+            if (got != on || framework::AnimBoxAt(set, box, f, true, false, fx) != on ||
+                framework::AnimBoxAt(set, box, f, false, true, fy) != on) {
+                reason = "상자 " + b.name + " 프레임 " + std::to_string(f) + " 켜짐이 이름이 같은 이벤트와 다르다";
+                return false;
+            }
+            if (!on) {
+                if (plain.x != -99 || plain.w != -99) {
+                    reason = "꺼진 상자가 out 을 바꿨다";
+                    return false;
+                }
+                continue;
+            }
+            const AnimRect& r = b.frames[static_cast<size_t>(f)];
+            if (plain.x != r.x - set.pivotX || plain.y != r.y - set.pivotY || plain.w != r.w || plain.h != r.h ||
+                -plain.x != fx.x + fx.w || fx.y != plain.y || -plain.y != fy.y + fy.h || fy.x != plain.x) {
+                reason = "상자 " + b.name + " 의 피벗 기준 자리나 뒤집은 자리가 틀렸다";
+                return false;
+            }
+        }
+    }
+    AnimRect untouched;
+    if (framework::AnimBoxAt(set, -1, 0, false, false, untouched) ||
+        framework::AnimBoxAt(set, static_cast<int>(set.boxes.size()), 0, false, false, untouched) ||
+        framework::AnimBoxAt(set, 0, static_cast<int>(set.frames.size()), false, false, untouched)) {
+        reason = "범위 밖 상자·프레임이 참이다";
+        return false;
+    }
+
+    // 프레임마다 다른 키: 첫 키 앞 프레임은 첫 키, 키는 다음 키 앞까지, 크기 0 키는 상자를 없앤다
+    SpriteAnimSet keyed;
+    std::string error;
+    if (!framework::ParseAsepriteSheet(kBoxSheet, keyed, error)) {
+        reason = "키 시트를 읽지 못했다: " + error;
+        return false;
+    }
+    const int hit = keyed.FindBox("hit");
+    const int multi = keyed.FindBox("multi");
+    AnimRect r0;
+    AnimRect r1;
+    AnimRect r2;
+    if (hit < 0 || multi < 0 || !framework::AnimBoxAt(keyed, hit, 0, false, false, r0) ||
+        !framework::AnimBoxAt(keyed, hit, 1, false, false, r1) || framework::AnimBoxAt(keyed, hit, 2, false, false, r2) ||
+        r0.x != r1.x || r0.w != r1.w || r1.x != 1 - keyed.pivotX || r1.w != 5) {
+        reason = "hit 상자의 첫 키 앞 프레임이나 크기 0 키 처리가 틀렸다";
+        return false;
+    }
+    if (framework::AnimBoxAt(keyed, multi, 0, false, false, r0) || !framework::AnimBoxAt(keyed, multi, 1, false, false, r1) ||
+        !framework::AnimBoxAt(keyed, multi, 2, false, false, r2) || r1.y != 1 - keyed.pivotY || r1.w != 1 ||
+        r2.x != 3 - keyed.pivotX || r2.h != 3) {
+        reason = "multi 상자가 이벤트 없는 프레임에서 켜졌거나 키가 다음 키 앞까지 이어지지 않았다";
+        return false;
+    }
+    return true;
+}
+
 }  // namespace
 
 void RunSpriteAnimTests(int& passed, int& failed) {
@@ -602,4 +938,7 @@ void RunSpriteAnimTests(int& passed, int& failed) {
     RunTest("SpriteAnim/aseprite_order", RunAsepriteOrderTest, passed, failed);
     RunTest("SpriteAnim/play_control", RunPlayControlTest, passed, failed);
     RunTest("SpriteAnim/frame_dest", RunFrameDestTest, passed, failed);
+    RunTest("SpriteAnim/events_fixture", RunEventsFixtureTest, passed, failed);
+    RunTest("SpriteAnim/anim_events", RunAnimEventsTest, passed, failed);
+    RunTest("SpriteAnim/boxes", RunBoxesTest, passed, failed);
 }

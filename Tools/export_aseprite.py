@@ -2,7 +2,7 @@
 """Aseprite 원본 폴더를 스프라이트 시트(PNG + JSON)로 내보낸다.
 
 원본 폴더 바로 아래의 *.aseprite·*.ase 를 파일 이름 순서로 하나씩, 같은 이름의 시트 PNG 와 JSON 으로 출력 폴더에 쓴다.
-내보내기 설정은 framework::ParseAsepriteSheet 가 읽는 표준 설정이다(Docs/sprite_animation.md): 해시 형식, 태그·슬라이스 목록,
+내보내기 설정은 framework::ParseAsepriteSheet 가 읽는 표준 설정이다(Docs/sprite_animation.md): 해시 형식, 태그·슬라이스·레이어 목록,
 트림, 림 라이트용 여백. 시트 JSON 의 meta.image 는 출력 폴더 기준 파일 이름이다.
 
 Aseprite 실행 파일은 --aseprite, 환경 변수 ASEPRITE, PATH 의 aseprite, 흔한 설치 경로(Steam·Program Files) 순서로 찾는다.
@@ -22,6 +22,8 @@ EXPORT_FLAGS = [
     "--format", "json-hash",
     "--list-tags",
     "--list-slices",
+    # 셀 사용자 데이터(프레임 이벤트)를 meta.layers[].cels 로 내보낸다
+    "--list-layers",
     "--sheet-pack",
     "--trim",
     # 표준 스프라이트 셰이더의 림 라이트가 텍셀마다 두 칸 안의 이웃을 읽으므로 둘레를 비운다
