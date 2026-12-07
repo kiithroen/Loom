@@ -688,6 +688,133 @@ bool RunOneWayPlatformTest(std::string& reason) {
     return NoRuntimeErrors(world.RuntimeErrors(), reason);
 }
 
+// 바닥 가운데의 두 칸 높이 언덕. 8~9칸이 오르막, 10~11칸이 꼭대기(7번째 줄 윗면), 12~13칸이 내리막이다
+constexpr std::string_view kSlopeRoom =
+    "####################\n"
+    "#..................#\n"
+    "#..................#\n"
+    "#..................#\n"
+    "#..................#\n"
+    "#..................#\n"
+    "#..................#\n"
+    "#......../##\\......#\n"
+    "#.P...../####\\.....#\n"
+    "####################\n";
+constexpr float kHillLeft = 8.0f * kTileSize;
+constexpr float kHillRight = 14.0f * kTileSize;
+constexpr float kHillTop = 7.0f * kTileSize;
+
+// 언덕 위에 잡몹 하나. 플레이어는 위쪽 왼쪽 단 위에 있어 잡몹과 닿지 않는다
+constexpr std::string_view kSlopeWalkerRoom =
+    "####################\n"
+    "#..................#\n"
+    "#.P................#\n"
+    "####...............#\n"
+    "#..................#\n"
+    "#..................#\n"
+    "#..........w.......#\n"
+    "#......../##\\......#\n"
+    "#......./####\\.....#\n"
+    "####################\n";
+
+bool RunSlopeRunTest(std::string& reason) {
+    // 플레이어가 언덕을 달려 넘는다. 언덕 위에서는 오르막·내리막 모두 바닥에서 떨어지지 않고, 한 틱의 높이 변화는 가로 이동을 넘지 않으며,
+    // 꼭대기 윗면까지 오른 뒤 반대편 바닥으로 내려간다
+    sideview::World world;
+    if (!MakeWorld(world, kSlopeRoom, reason)) {
+        return false;
+    }
+    const sideview::Room& room = world.CurrentRoom();
+    if (room.ShapeAt(8, 8) != framework::TileShape::SlopeUpRight || room.ShapeAt(13, 8) != framework::TileShape::SlopeUpLeft ||
+        room.IsSolid(9, 7) || room.IsSolid(12, 7)) {
+        reason = "방 텍스트의 경사 글자를 경사 칸으로 읽지 않았다";
+        return false;
+    }
+    if (!StepUntilGrounded(world, Hold(0))) {
+        reason = "플레이어가 착지하지 않았다";
+        return false;
+    }
+    for (const int side : {1, -1}) {
+        const char* way = side > 0 ? "오른쪽으로" : "왼쪽으로";
+        float peak = kFloorTop;
+        bool crossed = false;
+        for (int t = 0; t < kTickLimit && !crossed; ++t) {
+            const sideview::Body before = world.PlayerState().body;
+            world.Step(Hold(side));
+            const sideview::Body& b = world.PlayerState().body;
+            const bool onHill = Right(before) > kHillLeft && Left(before) < kHillRight;
+            if (onHill && !b.grounded) {
+                reason = std::string(way) + " 언덕을 넘다 바닥에서 떨어졌다: x " + std::to_string(b.x);
+                return false;
+            }
+            if (std::fabs(Bottom(b) - Bottom(before)) > std::fabs(b.x - before.x) + kEps) {
+                reason = std::string(way) + " 언덕을 넘다 발이 가로 이동보다 크게 오르내렸다: x " + std::to_string(b.x);
+                return false;
+            }
+            peak = std::min(peak, Bottom(b));
+            crossed = side > 0 ? Left(b) > kHillRight : Right(b) < kHillLeft;
+        }
+        if (!crossed || std::fabs(peak - kHillTop) > kEps || std::fabs(Bottom(world.PlayerState().body) - kFloorTop) > kEps) {
+            reason = std::string(way) + " 언덕을 넘지 못했거나 꼭대기·바닥 높이가 틀렸다: 꼭대기 발 " + std::to_string(peak);
+            return false;
+        }
+    }
+    return NoRuntimeErrors(world.RuntimeErrors(), reason);
+}
+
+bool RunWalkerSlopeTest(std::string& reason) {
+    // 언덕 위 잡몹은 내리막을 낭떠러지로 보지 않고 내려가며, 처음 도는 곳은 벽이고, 돈 뒤 언덕을 다시 넘어 반대편 바닥까지 간다. 그동안 바닥에서 떨어지지 않는다
+    sideview::World world;
+    if (!MakeWorld(world, kSlopeWalkerRoom, reason)) {
+        return false;
+    }
+    bool landed = false;
+    int turns = 0;
+    int facing = 0;
+    bool turnedAtRight = false;
+    for (int t = 0; t < kTickLimit; ++t) {
+        world.Step(Hold(0));
+        const sideview::Mob* mob = nullptr;
+        for (const sideview::Mob& m : world.Mobs()) {
+            mob = &m;
+        }
+        if (!mob) {
+            reason = "잡몹이 없다";
+            return false;
+        }
+        const sideview::Body& b = mob->body;
+        if (!landed) {
+            landed = b.grounded;
+            facing = b.facing;
+            continue;
+        }
+        if (!b.grounded) {
+            reason = "잡몹이 언덕을 걷다 바닥에서 떨어졌다: x " + std::to_string(b.x);
+            return false;
+        }
+        if (b.facing != facing) {
+            facing = b.facing;
+            turns++;
+            // 벽 1픽셀 앞에서 막힌 것으로 보고 돈다(BlockedAhead)
+            const bool atWall = facing < 0 ? Right(b) > kRightWallLeft - 2.0f : Left(b) < kTileSize + 2.0f;
+            if (turns == 1 && !atWall) {
+                reason = "잡몹이 벽이 아닌 곳에서 돌았다: x " + std::to_string(b.x);
+                return false;
+            }
+            turnedAtRight = facing < 0;
+        }
+        if (turns == 1 && (turnedAtRight ? Right(b) < kHillLeft : Left(b) > kHillRight)) {
+            return NoRuntimeErrors(world.RuntimeErrors(), reason);
+        }
+        if (turns > 1) {
+            reason = "잡몹이 언덕을 다시 넘기 전에 또 돌았다: x " + std::to_string(b.x);
+            return false;
+        }
+    }
+    reason = "잡몹이 언덕을 오가지 못했다";
+    return false;
+}
+
 bool RunWallSlideJumpTest(std::string& reason) {
     sideview::World world;
     if (!MakeWorld(world, kFlatRoom, reason)) {
@@ -2329,7 +2456,8 @@ struct LdtkEntity {
 
 struct LdtkLevel {
     std::string name;
-    std::vector<std::string> rows;  // '#' Solid(1), '=' OneWay(2), '|' Door(3), '~' Lava(4, 정의에만 있는 값), 그 밖은 빈칸
+    std::vector<std::string> rows;  // '#' Solid(1), '=' OneWay(2), '|' Door(3), '~' Lava(4, 정의에만 있는 값), '/' SlopeUpRight(5),
+                                    // '\\' SlopeUpLeft(6), 그 밖은 빈칸
     std::vector<LdtkEntity> entities;
     std::vector<std::string> fields;  // fieldInstances 원소 JSON
     std::string collisionName = "Collision";
@@ -2353,7 +2481,8 @@ std::string LdtkProjectJson(const std::vector<LdtkLevel>& levels, int grid = kTi
     std::string json = "{\"jsonVersion\":\"1.5.3\",\"defs\":{\"layers\":["
                        "{\"uid\":1,\"identifier\":\"Collision\",\"__type\":\"IntGrid\",\"gridSize\":" + g +
                        ",\"intGridValues\":[{\"value\":1,\"identifier\":\"Solid\"},{\"value\":2,\"identifier\":\"OneWay\"},"
-                       "{\"value\":3,\"identifier\":\"Door\"},{\"value\":4,\"identifier\":\"Lava\"}]},"
+                       "{\"value\":3,\"identifier\":\"Door\"},{\"value\":4,\"identifier\":\"Lava\"},"
+                       "{\"value\":5,\"identifier\":\"SlopeUpRight\"},{\"value\":6,\"identifier\":\"SlopeUpLeft\"}]},"
                        "{\"uid\":2,\"identifier\":\"Entities\",\"__type\":\"Entities\",\"gridSize\":" + g +
                        ",\"intGridValues\":[]}]},\"levels\":[";
     for (size_t li = 0; li < levels.size(); ++li) {
@@ -2363,7 +2492,13 @@ std::string LdtkProjectJson(const std::vector<LdtkLevel>& levels, int grid = kTi
         std::string csv;
         for (const std::string& row : level.rows) {
             for (const char c : row) {
-                const char* value = c == '#' ? "1" : c == '=' ? "2" : c == '|' ? "3" : c == '~' ? "4" : "0";
+                const char* value = c == '#'    ? "1"
+                                    : c == '='  ? "2"
+                                    : c == '|'  ? "3"
+                                    : c == '~'  ? "4"
+                                    : c == '/'  ? "5"
+                                    : c == '\\' ? "6"
+                                                : "0";
                 csv += (csv.empty() ? "" : ",") + std::string(value);
             }
         }
@@ -2450,12 +2585,13 @@ bool ParseTextRooms(const std::vector<sideview::RoomSource>& sources, std::vecto
 }
 
 bool RunLdtkMatchesTextTest(std::string& reason) {
-    // 같은 내용을 방 텍스트와 LDtk 레벨로 적으면 같은 방이 된다(타일, 시작점, 스폰 순서와 보스, 횃불, 문 연결, 어빌리티)
+    // 같은 내용을 방 텍스트와 LDtk 레벨로 적으면 같은 방이 된다(경사를 포함한 타일, 시작점, 스폰 순서와 보스, 횃불, 문 연결, 어빌리티)
     std::string torches(kDeflectRoom);
     torches[torches.find("#...") + 3] = '*';
     torches[torches.rfind("..#") + 1] = '*';
     const std::vector<std::vector<sideview::RoomSource>> sets = {
-        DoorRooms(), BossRooms(), {{"T", torches}}, {{"P", std::string(kPatrolRoom)}}, {{"O", std::string(kOneWayRoom)}}};
+        DoorRooms(), BossRooms(), {{"T", torches}}, {{"P", std::string(kPatrolRoom)}}, {{"O", std::string(kOneWayRoom)}},
+        {{"S", std::string(kSlopeRoom)}}};
     for (const std::vector<sideview::RoomSource>& sources : sets) {
         std::vector<sideview::Room> fromText;
         std::vector<sideview::Room> fromLdtk;
@@ -3120,6 +3256,8 @@ void RunSideviewTests(int& passed, int& failed) {
     RunTest("Sideview/stress_spawn", RunStressSpawnTest, passed, failed);
     RunTest("Sideview/reload_keeps_player", RunReloadKeepsPlayerTest, passed, failed);
     RunTest("Sideview/one_way_platform", RunOneWayPlatformTest, passed, failed);
+    RunTest("Sideview/slope_run", RunSlopeRunTest, passed, failed);
+    RunTest("Sideview/walker_slope", RunWalkerSlopeTest, passed, failed);
     RunTest("Sideview/wall_slide_jump", RunWallSlideJumpTest, passed, failed);
     RunTest("Sideview/wall_climb", RunWallClimbTest, passed, failed);
     RunTest("Sideview/dash", RunDashTest, passed, failed);

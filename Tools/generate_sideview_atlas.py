@@ -367,6 +367,30 @@ def platform_tiles():
     }
 
 
+def slope_tile(up_right):
+    # 45도 바닥 경사. 빗면 아래 삼각형(높은 쪽 기준 u + y >= 15)만 돌이고, 빗면을 따라 고체 윗면과 같은 이끼 덮개를 얹는다.
+    # 물리 빗면은 칸 픽셀 가운데를 지나므로 이끼 첫 줄이 발 높이다
+    stone = stone_base(0)
+    g = Grid(16, 16)
+    for y in range(16):
+        for x in range(16):
+            u = x if up_right else 15 - x
+            depth = u + y - 15
+            if depth < 0:
+                continue
+            ch = stone.get(x, y)
+            if depth == 0:
+                ch = "l" if hash2(u, 0, 3) % 3 else "G"
+            elif depth == 1:
+                ch = "G"
+            elif depth == 2:
+                ch = "g" if hash2(u, 2, 3) % 4 else "G"
+            elif depth == 3 and hash2(u, 7, 3) % 7 == 0:
+                ch = "g"
+            g.put(x, y, ch)
+    return g
+
+
 def door_sprites():
     post = Grid(3, 16)
     for y in range(16):
@@ -411,6 +435,9 @@ def grid_tile_sprites():
                 shadow.put(x, y, "1")
     sprites["BackShadow"] = shadow
     sprites.update(platform_tiles())
+    # 경사는 아래와 높은 쪽 변이 고체로 이어진다고 보고 그 두 쪽 띠를 채운다
+    sprites["SlopeUpRight"] = with_apron(slope_tile(True), False, True, True, False)
+    sprites["SlopeUpLeft"] = with_apron(slope_tile(False), False, False, True, True)
     return sprites
 
 

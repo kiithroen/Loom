@@ -186,6 +186,10 @@ framework::TileShape Room::ShapeAt(int tx, int ty) const {
             return framework::TileShape::Solid;
         case Tile::OneWay:
             return framework::TileShape::OneWay;
+        case Tile::SlopeUpRight:
+            return framework::TileShape::SlopeUpRight;
+        case Tile::SlopeUpLeft:
+            return framework::TileShape::SlopeUpLeft;
         case Tile::Empty:
             break;
     }
@@ -256,6 +260,10 @@ bool ParseRoom(std::string_view name, std::string_view text, Room& out, std::str
                 tile = Tile::OneWay;
             } else if (c == '|') {
                 tile = Tile::Door;
+            } else if (c == '/') {
+                tile = Tile::SlopeUpRight;
+            } else if (c == '\\') {
+                tile = Tile::SlopeUpLeft;
             } else if (c == '*') {
                 room.torches.push_back({tx, ty});
             } else if (c == 'P') {
@@ -394,6 +402,10 @@ bool RoomFromLdtk(const framework::ldtk::Project& project, const framework::ldtk
             room.tiles[i] = Tile::OneWay;
         } else if (name == "Door") {
             room.tiles[i] = Tile::Door;
+        } else if (name == "SlopeUpRight") {
+            room.tiles[i] = Tile::SlopeUpRight;
+        } else if (name == "SlopeUpLeft") {
+            room.tiles[i] = Tile::SlopeUpLeft;
         } else {
             error = where + "칸 (" + std::to_string(static_cast<int>(i) % room.width) + ", " +
                     std::to_string(static_cast<int>(i) / room.width) + "): 모르는 Collision 값 " + std::to_string(value) +

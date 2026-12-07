@@ -85,5 +85,7 @@ inline constexpr Tile kBackShadow{62, 42, 16, 4, 35};
 inline constexpr Tile kPlatformLeft{82, 42, 16, 8, 36};
 inline constexpr Tile kPlatformMid{102, 42, 16, 8, 37};
 inline constexpr Tile kPlatformRight{122, 42, 16, 8, 38};
+inline constexpr Tile kSlopeUpRight{142, 42, 16, 16, 39};
+inline constexpr Tile kSlopeUpLeft{162, 42, 16, 16, 40};
 
 }  // namespace sideview::tileset

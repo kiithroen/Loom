@@ -98,12 +98,22 @@ uint32_t CellHash(int tx, int ty) {
 
 bool IsWall(const Room& room, int tx, int ty) { return room.IsSolid(tx, ty) && !room.IsDoor(tx, ty); }
 
-// 고체 칸의 이웃이 비어 보이는지. 방 위쪽 바깥은 천장 너머라 막힌 것으로 본다
-bool Exposed(const Room& room, int tx, int ty) {
-    if (ty < 0) {
+// 고체 칸 (tx, ty) 의 (dx, dy) 쪽 이웃이 비어 보이는지. 방 위쪽 바깥은 천장 너머라 막힌 것으로 본다.
+// 경사 이웃은 칸 높이 전체인 변(아랫변, 높은 쪽 변)을 이 칸에 맞댈 때만 막혔다
+bool Exposed(const Room& room, int tx, int ty, int dx, int dy) {
+    const int nx = tx + dx;
+    const int ny = ty + dy;
+    if (ny < 0) {
         return false;
     }
-    return !IsWall(room, tx, ty);
+    switch (room.ShapeAt(nx, ny)) {
+        case framework::TileShape::SlopeUpRight:
+            return dy >= 0 && dx >= 0;
+        case framework::TileShape::SlopeUpLeft:
+            return dy >= 0 && dx <= 0;
+        default:
+            return !IsWall(room, nx, ny);
+    }
 }
 
 // --- 아틀라스가 없을 때의 도형 그리기 -------------------------------------------------------------------------
@@ -124,8 +134,15 @@ void DrawRoomShapes(const World& world, int roomIndex, int camX) {
                 DrawRectangle(x, y, kTileSize, 5, kOneWay);
             } else if (IsWall(room, tx, ty)) {
                 DrawRectangle(x, y, kTileSize, kTileSize, kWall);
-                if (Exposed(room, tx, ty - 1)) {
+                if (Exposed(room, tx, ty, 0, -1)) {
                     DrawRectangle(x, y, kTileSize, 2, kWallTop);
+                }
+            } else if (framework::IsSlope(room.ShapeAt(tx, ty))) {
+                // 빗면 아래 삼각형을 1픽셀 기둥으로 칠한다(높은 쪽 기둥이 칸 높이 전체다)
+                const bool upRight = room.ShapeAt(tx, ty) == framework::TileShape::SlopeUpRight;
+                for (int i = 0; i < kTileSize; ++i) {
+                    const int u = upRight ? i : kTileSize - 1 - i;
+                    DrawRectangle(x + i, y + kTileSize - 1 - u, 1, u + 1, kWall);
                 }
             }
         }
@@ -328,9 +345,9 @@ void AddExplosionLights(const World& world, int camX, std::span<framework::Point
     }
 }
 
-// 방 하나를 그린다. camX 는 그 방 좌표에서의 카메라 x 다. 뒷벽, 횃불, 고체·발판·문 순서로 층마다 모아 그린다
-// (층마다 머티리얼이 달라 층을 섞으면 칸마다 배치가 끊긴다). 뒷벽과 고체·발판·문은 지금 점광원을 확산으로 받고,
-// 고체·발판은 림 라이트도 받는다
+// 방 하나를 그린다. camX 는 그 방 좌표에서의 카메라 x 다. 뒷벽, 횃불, 고체·경사·발판·문 순서로 층마다 모아 그린다
+// (층마다 머티리얼이 달라 층을 섞으면 칸마다 배치가 끊긴다). 뒷벽과 고체·경사·발판·문은 지금 점광원을 확산으로 받고,
+// 고체·경사·발판은 림 라이트도 받는다
 void DrawRoom(const SpriteSheet& sheet, const World& world, int roomIndex, int camX) {
     const Room& room = world.Rooms()[static_cast<size_t>(roomIndex)];
     const int firstTx = std::max(0, framework::WorldToTile(static_cast<float>(camX), kTileSize));
@@ -374,10 +391,14 @@ void DrawRoom(const SpriteSheet& sheet, const World& world, int roomIndex, int c
             const int x = TileScreenX(tx, camX);
             const int y = TileScreenY(ty);
             if (IsWall(room, tx, ty)) {
-                const int mask = (Exposed(room, tx, ty - 1) ? 1 : 0) | (Exposed(room, tx + 1, ty) ? 2 : 0) |
-                                 (Exposed(room, tx, ty + 1) ? 4 : 0) | (Exposed(room, tx - 1, ty) ? 8 : 0);
+                const int mask = (Exposed(room, tx, ty, 0, -1) ? 1 : 0) | (Exposed(room, tx, ty, 1, 0) ? 2 : 0) |
+                                 (Exposed(room, tx, ty, 0, 1) ? 4 : 0) | (Exposed(room, tx, ty, -1, 0) ? 8 : 0);
                 const int variant = CellHash(tx, ty) % 6 == 0 ? 1 : 0;
                 sheet.DrawTile(tileset::kStone[variant * 16 + mask], x, y);
+                continue;
+            }
+            if (const framework::TileShape shape = room.ShapeAt(tx, ty); framework::IsSlope(shape)) {
+                sheet.DrawTile(shape == framework::TileShape::SlopeUpRight ? tileset::kSlopeUpRight : tileset::kSlopeUpLeft, x, y);
                 continue;
             }
             if (room.IsOneWay(tx, ty)) {

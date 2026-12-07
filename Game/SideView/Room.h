@@ -49,8 +49,9 @@ const char* AbilityName(Ability ability);
 // 모르는 이름이면 false
 bool ParseAbility(std::string_view name, Ability& out);
 
-// 타일 종류. 원웨이는 위에서 내려오는 몸통만 받치는 발판이고, 옆이나 아래에서는 지나간다. 문은 물리에서 고체다
-enum class Tile : uint8_t { Empty, Solid, OneWay, Door };
+// 타일 종류. 원웨이는 위에서 내려오는 몸통만 받치는 발판이고, 옆이나 아래에서는 지나간다. 문은 물리에서 고체다.
+// 경사는 45도 바닥 경사이고(SlopeUpRight 는 오른쪽, SlopeUpLeft 는 왼쪽이 높다) 빗면 아래 삼각형이 고체다(Docs/tile_collision.md)
+enum class Tile : uint8_t { Empty, Solid, OneWay, Door, SlopeUpRight, SlopeUpLeft };
 
 // 뒷벽에 걸린 횃불. 그림과 점광원만 있고 물리·스크립트와 상관없다(그 칸은 빈칸이다)
 struct Torch {
@@ -85,7 +86,7 @@ struct Room {
     std::vector<Door> doors;         // 왼쪽 문, 오른쪽 문 순서. 쪽마다 하나까지
     std::vector<Torch> torches;      // 방 텍스트를 위에서 아래로, 줄마다 왼쪽에서 오른쪽으로 읽은 순서
 
-    // 방 왼쪽·오른쪽·아래 바깥은 고체로 본다(벽과 바닥). 위쪽 바깥은 빈칸이다. 문 타일도 고체다
+    // 칸 전체가 고체인지. 방 왼쪽·오른쪽·아래 바깥은 고체로 본다(벽과 바닥). 위쪽 바깥은 빈칸이다. 문 타일도 고체이고 경사는 아니다
     bool IsSolid(int tx, int ty) const;
     // 방 바깥은 원웨이가 아니다
     bool IsOneWay(int tx, int ty) const;
@@ -102,7 +103,7 @@ struct Room {
 };
 
 // 방 텍스트(테스트 고정 데이터 형식)는 kRoomHeight 줄의 지도와 그 뒤의 연결 줄이다. 끝의 빈 줄은 무시한다.
-// 지도 글자는 '#' 고체, '=' 원웨이 발판, '|' 문, '.' 빈칸, '*' 뒷벽 횃불(빈칸이다), 'P' 플레이어 시작(한 개까지), 그 밖은 SpawnGlyphs 표의
+// 지도 글자는 '#' 고체, '=' 원웨이 발판, '/' 오른쪽이 높은 경사, '\' 왼쪽이 높은 경사, '|' 문, '.' 빈칸, '*' 뒷벽 횃불(빈칸이다), 'P' 플레이어 시작(한 개까지), 그 밖은 SpawnGlyphs 표의
 // 스폰 지점이다(보스는 한 개까지).
 // 모든 지도 줄의 길이가 같아야 하고 너비는 kViewTilesX 이상이다. 문은 왼쪽·오른쪽 끝 열에 kMinDoorRows 줄 이상 세로로 이어 둔다(쪽마다 하나).
 // 연결 줄은 빈 줄이거나 'left = 방이름'·'right = 방이름' 이고, 문이 있는 쪽에만, 꼭 적는다.
@@ -110,7 +111,7 @@ struct Room {
 bool ParseRoom(std::string_view name, std::string_view text, Room& out, std::string& error);
 
 // LDtk 레벨 하나를 방으로 읽는다. 방 이름은 레벨 이름이고, 칸 크기는 kTileSize, 높이는 kRoomHeight 칸, 너비는 kViewTilesX 칸 이상이다.
-// IntGrid 레이어 "Collision" 의 값 이름 "Solid"·"OneWay"·"Door" 가 타일이고(0 은 빈칸), Entities 레이어 "Entities"(없어도 된다)의
+// IntGrid 레이어 "Collision" 의 값 이름 "Solid"·"OneWay"·"Door"·"SlopeUpRight"·"SlopeUpLeft" 가 타일이고(0 은 빈칸), Entities 레이어 "Entities"(없어도 된다)의
 // "Player"(한 개까지)·"Torch"·SpawnGlyphs 표의 스크립트 이름 엔티티가 시작점·횃불·스폰 지점이다. 엔티티의 칸은 사각형 아래 가운데
 // 바로 위 픽셀이 든 칸이고 빈칸이어야 한다. 스폰·횃불은 위에서 아래로, 줄마다 왼쪽에서 오른쪽 순서로 둔다.
 // 레벨 필드 "Left"·"Right"(String)는 문이 이어지는 방 이름, "Ability"(어빌리티 enum)는 보스를 쓰러뜨리면 얻는 어빌리티다.

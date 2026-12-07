@@ -691,7 +691,7 @@ int World::SpawnStressMobs(int count) {
     if (!sched || count <= 0 || transition_.phase != TransitionPhase::None) {
         return 0;
     }
-    // 화면 안에 몸통 전체가 드는 칸 중에서, 몸통 높이만큼 비어 있고 바로 아래가 고체·원웨이인 칸을 모은다. 양 끝 열(벽·문)은 뺀다
+    // 화면 안에 몸통 전체가 드는 칸 중에서, 몸통 높이만큼 빈칸이고 바로 아래가 고체·원웨이(경사는 뺀다)인 칸을 모은다. 양 끝 열(벽·문)은 뺀다
     const Room& room = CurrentRoom();
     const int rows = static_cast<int>(std::ceil(kTuning.mobHeight / static_cast<float>(kTileSize)));
     const int firstTx = std::max(1, static_cast<int>(std::ceil(static_cast<float>(cameraX_) / static_cast<float>(kTileSize))));
@@ -699,9 +699,10 @@ int World::SpawnStressMobs(int count) {
     std::vector<std::pair<int, int>> cells;
     for (int ty = rows - 1; ty + 1 < room.height; ++ty) {
         for (int tx = firstTx; tx <= lastTx; ++tx) {
-            bool clear = room.IsSolid(tx, ty + 1) || room.IsOneWay(tx, ty + 1);
+            const framework::TileShape floor = room.ShapeAt(tx, ty + 1);
+            bool clear = floor == framework::TileShape::Solid || floor == framework::TileShape::OneWay;
             for (int r = 0; r < rows && clear; ++r) {
-                clear = !room.IsSolid(tx, ty - r) && !room.IsOneWay(tx, ty - r);
+                clear = room.ShapeAt(tx, ty - r) == framework::TileShape::Empty;
             }
             if (clear) {
                 cells.emplace_back(tx, ty);
