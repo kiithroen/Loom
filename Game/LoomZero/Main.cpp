@@ -21,7 +21,7 @@
 
 namespace {
 
-// 프로파일러가 켜져 있을 때 스킬(베기) 버튼 한 번에 함께 띄우는 부하 시험용 Walker 수
+// 프로파일러가 켜져 있을 때 아래를 누른 채 스킬(베기) 버튼을 누르면 띄우는 부하 시험용 Walker 수. 그 누름은 베기로 보내지 않는다
 constexpr int kStressSpawn = 200;
 
 // 프로파일러 카운터. 틱마다 마지막 값이 남는다
@@ -151,8 +151,9 @@ int main(int argc, char** argv) {
         in.shotHeld = input.IsDown(framework::Button::Secondary);
         in.attackPressed = input.IsPressed(framework::Button::Skill);
 #if !defined(NDEBUG)
-        if (framework::Profiler::Instance().Enabled() && input.IsPressed(framework::Button::Skill)) {
+        if (in.attackPressed && in.downHeld && framework::Profiler::Instance().Enabled()) {
             world.SpawnStressMobs(kStressSpawn);
+            in.attackPressed = false;
         }
 #endif
         world.Step(in);
