@@ -2,6 +2,9 @@
 // 순서를 바꾸지 않고 새 함수는 끝에 더한다
 
 #include <algorithm>
+#include <optional>
+#include <string>
+#include <string_view>
 
 #include "Loom/StdLib.h"
 #include "Tuning.h"
@@ -128,6 +131,58 @@ void World::RegisterHost() {
     });
     framework::BindSelf(host, "Slide", players, [this](Player& p) { StartSlide(p); });
     framework::BindSelf(host, "IsSliding", players, [](const Player& p) { return p.sliding; });
+
+    // 애니메이션. 부른 플레이어·잡몹이 상태로 고른 태그 대신 스크립트가 고른 태그를 튼다(AnimOverride).
+    // PlayAnim 은 한 번(태그 repeat 만큼) 돌고 풀리고, LoopAnim 은 StopAnim 하거나 다른 태그를 틀 때까지 돈다.
+    // WaitAnim 은 PlayAnim 하고 그 태그가 끝나거나 다른 태그로 바뀔 때까지 멈추며, 끊기면 덮어쓰기를 푼다.
+    // 시트를 읽지 않았으면 아무것도 하지 않고 WaitAnim 은 바로 끝난다. 시트에 없는 태그는 런타임 오류다
+    auto anims = [this](int instance) { return FindAnim(instance); };
+    auto unknownTag = [](std::string_view tag) { return "캐릭터 시트에 태그 " + std::string(tag) + " 가 없다"; };
+    auto animVerb = [this, unknownTag](std::string name, AnimOverride mode) {
+        return loom::HostFunction{
+            std::move(name),
+            {loom::HostType::String},
+            false,
+            std::nullopt,
+            [this, unknownTag, mode](loom::HostCall& call) -> std::optional<std::string> {
+                const std::string_view tag = call.strings.Get(call.args[0].stringId);
+                CharacterAnim* anim = FindAnim(call.self);
+                if (anim != nullptr && !PlayScriptedAnim(*anim, tag, mode)) {
+                    return unknownTag(tag);
+                }
+                return std::nullopt;
+            },
+        };
+    };
+    host.Add(animVerb("PlayAnim", AnimOverride::Once));
+    host.Add(animVerb("LoopAnim", AnimOverride::Loop));
+    framework::BindSelf(host, "StopAnim", anims, [](CharacterAnim& a) { a.scripted = AnimOverride::None; });
+    host.BindWait("WaitAnim", [this, unknownTag](loom::HostSelf self, std::string_view tag) -> loom::WaitResult<> {
+        CharacterAnim* anim = FindAnim(self.id);
+        if (anim == nullptr || anim->animator.Set() == nullptr) {
+            return loom::WaitResult<>::Done();
+        }
+        if (!PlayScriptedAnim(*anim, tag, AnimOverride::Once)) {
+            return loom::WaitResult<>::Fail(unknownTag(tag));
+        }
+        // 대기 중에 엔티티가 사라지거나 재생기가 옮겨 갈 수 있으므로 번호로 다시 찾는다
+        const int id = self.id;
+        std::string name(tag);
+        auto playing = [this, id, name]() -> CharacterAnim* {
+            CharacterAnim* a = FindAnim(id);
+            return a != nullptr && a->scripted == AnimOverride::Once && a->animator.Current() == name ? a : nullptr;
+        };
+        return loom::WaitResult<>::Pending(
+            [playing] {
+                const CharacterAnim* a = playing();
+                return a == nullptr || a->animator.IsFinished();
+            },
+            [playing] {
+                if (CharacterAnim* a = playing()) {
+                    a->scripted = AnimOverride::None;
+                }
+            });
+    });
 }
 
 }  // namespace sideview

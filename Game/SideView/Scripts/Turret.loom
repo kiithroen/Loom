@@ -1,4 +1,5 @@
-// 포탑: 닫힌 채로(샷을 튕겨 낸다) 기다리다 플레이어가 가까이 오면 열고, 플레이어 쪽으로 부채꼴 탄을 쏜 뒤 다시 닫는다. 열려 있을 때만 맞는다
+// 포탑: 닫힌 채로(샷을 튕겨 낸다) 기다리다 플레이어가 가까이 오면 열고, 플레이어 쪽으로 부채꼴 탄을 쏜 뒤 다시 닫는다. 열려 있을 때만 맞는다.
+// 여는 동안은 시트의 open 태그를 틀고 다 열릴 때까지 기다린다
 script Turret
 {
     const int HP = 3;
@@ -37,7 +38,7 @@ script Turret
         enter
         {
             SetGuard(false);
-            wait 0.25s;
+            WaitAnim("open");
             FireSpread(PlayerPos() - self.Pos, SHOTS, SPREAD, SHOT_SPEED, SHOT_DAMAGE);
             wait 0.5s;
             go Closed;

@@ -63,6 +63,8 @@ Aseprite 에서 정하는 것:
 - 프레임 순서는 Aseprite 재생과 같다. 역방향은 `to` 에서 시작하고, 핑퐁은 끝 프레임을 한 번만 보이고 꺾는다(2..4 핑퐁 반복 2 는 2 3 4 3 2).
 - 끝이 있는 태그는 마지막으로 보인 프레임에서 멈춘다. 대기열 태그는 남은 시간을 이어서 쓴다.
 
+어느 태그를 틀지(시뮬레이션 상태, 스크립트)는 게임이 정한다. 횡스크롤 샘플은 상태로 태그를 고르고, 스크립트 동사(`PlayAnim`·`LoopAnim`·`StopAnim`·`WaitAnim`)가 그 위를 덮는다([`sample_sideview.md`](sample_sideview.md) 캐릭터 애니메이션).
+
 ## 그리기
 
 - `LoadSpriteAnim(assetRoot, "Assets/Hero.json", silhouetteColor, set, atlas, error)`: JSON 을 읽어 세트를 채우고 PNG 를 `AtlasTexture` 로 올린다. PNG 크기가 `meta.size` 와 다르면 실패한다. 실패하면 둘 다 그대로다.

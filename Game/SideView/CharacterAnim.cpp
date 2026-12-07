@@ -111,4 +111,40 @@ std::string_view MobAnimTag(const Mob& mob, const framework::SpriteAnimSet& set)
     return kIdle;
 }
 
+bool PlayScriptedAnim(CharacterAnim& anim, std::string_view tag, AnimOverride mode) {
+    framework::SpriteAnimator& animator = anim.animator;
+    const framework::SpriteAnimSet* set = animator.Set();
+    if (set == nullptr) {
+        return true;
+    }
+    const int clip = set->FindClip(tag);
+    if (clip < 0) {
+        return false;
+    }
+    framework::AnimPlayOptions options;
+    if (mode == AnimOverride::Loop) {
+        options.loop = framework::AnimLoop::Loop;
+        options.restart = !(anim.scripted == AnimOverride::Loop && animator.Current() == tag);
+    } else {
+        options.loop = set->clips[static_cast<size_t>(clip)].repeat > 0 ? framework::AnimLoop::Default
+                                                                         : framework::AnimLoop::Once;
+        options.restart = true;
+    }
+    animator.Play(tag, options);
+    anim.scripted = mode;
+    return true;
+}
+
+void StepCharacterAnim(CharacterAnim& anim, std::string_view autoTag) {
+    framework::SpriteAnimator& animator = anim.animator;
+    if (anim.scripted != AnimOverride::None && (animator.IsFinished() || animator.Current().empty())) {
+        anim.scripted = AnimOverride::None;
+    }
+    // Play 는 같은 태그가 돌고 있으면 그대로 두므로 틱마다 불러도 된다. 막 바뀐 태그는 이 Step 에서 첫 프레임을 제 길이만큼 시작한다
+    if (anim.scripted == AnimOverride::None) {
+        animator.Play(autoTag);
+    }
+    animator.Step();
+}
+
 }  // namespace sideview

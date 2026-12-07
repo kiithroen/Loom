@@ -3,6 +3,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstdint>
 #include <filesystem>
 #include <initializer_list>
 #include <iterator>
@@ -161,10 +162,17 @@ constexpr int kTickLimit = 2000;
 // 아무 일도 없어야 하는 동안 지켜보는 틱(자리 잡기 값)
 constexpr int kStayTicks = 120;
 
+fs::path SideviewAssets() { return fs::path(LOOM_SIDEVIEW_DIR) / "Assets"; }
+
+// 샘플 스크립트와 캐릭터 시트에 방 하나. 시트를 읽어 두어야 스크립트의 WaitAnim 이 게임과 같은 틱을 기다린다
 bool MakeWorld(sideview::World& world, std::string_view room, std::string& reason) {
     std::string err;
     if (!world.LoadScripts(fs::path(LOOM_SIDEVIEW_DIR) / "Scripts", err) || !world.LoadRoomText("test", room, err)) {
         reason = err;
+        return false;
+    }
+    if (!world.LoadSprites(SideviewAssets(), err)) {
+        reason = "캐릭터 시트를 읽지 못했다: " + err;
         return false;
     }
     return true;
@@ -2542,20 +2550,6 @@ bool RunLdtkSampleProjectTest(std::string& reason) {
 
 // --- 캐릭터 애니메이션 -----------------------------------------------------------------------------------------
 
-fs::path SideviewAssets() { return fs::path(LOOM_SIDEVIEW_DIR) / "Assets"; }
-
-bool MakeAnimatedWorld(sideview::World& world, std::string_view room, std::string& reason) {
-    if (!MakeWorld(world, room, reason)) {
-        return false;
-    }
-    std::string err;
-    if (!world.LoadSprites(SideviewAssets(), err)) {
-        reason = "캐릭터 시트를 읽지 못했다: " + err;
-        return false;
-    }
-    return true;
-}
-
 const framework::SpriteAnimSet* SheetNamed(const sideview::World& world, std::string_view name) {
     for (const sideview::CharacterSheet& sheet : world.Sprites()) {
         if (sheet.name == name) {
@@ -2567,13 +2561,14 @@ const framework::SpriteAnimSet* SheetNamed(const sideview::World& world, std::st
 
 // 플레이어와 모든 잡몹의 재생기가 제 이름의 시트로 묶여 태그를 틀고 있는지
 bool AnimatorsBound(const sideview::World& world, std::string& reason) {
-    const framework::SpriteAnimator& player = world.PlayerState().anim;
+    const framework::SpriteAnimator& player = world.PlayerState().anim.animator;
     if (player.Set() == nullptr || player.Set() != SheetNamed(world, sideview::kPlayerSheet) || player.Current().empty()) {
         reason = "플레이어 재생기가 플레이어 시트로 묶이지 않았거나 태그가 없다";
         return false;
     }
     for (const sideview::Mob& mob : world.Mobs()) {
-        if (mob.anim.Set() == nullptr || mob.anim.Set() != SheetNamed(world, world.MobScript(mob)) || mob.anim.Current().empty()) {
+        if (mob.anim.animator.Set() == nullptr || mob.anim.animator.Set() != SheetNamed(world, world.MobScript(mob)) ||
+            mob.anim.animator.Current().empty()) {
             reason = "잡몹 재생기가 " + std::string(world.MobScript(mob)) + " 시트로 묶이지 않았거나 태그가 없다";
             return false;
         }
@@ -2593,7 +2588,7 @@ bool ReadFakeSheets(const fs::path& /*dir*/, std::string_view /*ext*/, std::stri
 bool RunSpritesLoadTest(std::string& reason) {
     // 샘플 시트가 플레이어, SpawnGlyphs 순서로 모두 읽힌다. 읽기 전에 띄운 잡몹은 다시 묶이고, 읽은 뒤 띄운 잡몹은 띄울 때 묶인다
     sideview::World world;
-    if (!MakeAnimatedWorld(world, kPatrolRoom, reason)) {
+    if (!MakeWorld(world, kPatrolRoom, reason)) {
         return false;
     }
     std::vector<std::string_view> expected{sideview::kPlayerSheet};
@@ -2688,11 +2683,11 @@ bool RunPlayerAnimTagsTest(std::string& reason) {
     // 서 있으면 idle, 달리면 run 이고, run 의 첫 프레임은 시트의 길이를 틱으로 올린 만큼 보인 뒤 넘어간다.
     // 뛰어오르는 동안 jump, 꼭대기를 지나 내려오면 fall 이다
     sideview::World world;
-    if (!MakeAnimatedWorld(world, kFlatRoom, reason)) {
+    if (!MakeWorld(world, kFlatRoom, reason)) {
         return false;
     }
     const sideview::Player& player = world.PlayerState();
-    const framework::SpriteAnimator& anim = player.anim;
+    const framework::SpriteAnimator& anim = player.anim.animator;
     for (int t = 0; t < kTickLimit && !player.body.grounded; ++t) {
         world.Step({});
     }
@@ -2790,10 +2785,10 @@ bool RunMobAnimTagsTest(std::string& reason) {
 bool RunSpritesReloadTest(std::string& reason) {
     // 시트를 다시 읽으면 플레이어·잡몹 재생기가 새 시트로 옮겨 가고 같은 태그를 튼다
     sideview::World world;
-    if (!MakeAnimatedWorld(world, kPatrolRoom, reason)) {
+    if (!MakeWorld(world, kPatrolRoom, reason)) {
         return false;
     }
-    const framework::SpriteAnimator& anim = world.PlayerState().anim;
+    const framework::SpriteAnimator& anim = world.PlayerState().anim.animator;
     for (int t = 0; t < kTickLimit && anim.Current() != "run"; ++t) {
         world.Step(Hold(1));
     }
@@ -2810,6 +2805,304 @@ bool RunSpritesReloadTest(std::string& reason) {
     world.Step(Hold(1));
     if (!AnimatorsBound(world, reason)) {
         reason = "다시 읽은 뒤 " + reason;
+        return false;
+    }
+    return NoRuntimeErrors(world.RuntimeErrors(), reason);
+}
+
+// --- 스크립트 애니메이션 동사 --------------------------------------------------------------------------------
+
+// PlayAnim·WaitAnim 으로 튼 태그가 끝날 때까지의 틱(앞으로 도는 태그만, 아니면 -1). 태그 repeat 만큼(없으면 한 바퀴) 돈다.
+// 재생기는 튼 틱의 Step 에는 시간을 더하지 않고 그 뒤 틱마다 1000 ms × 틱 레이트 단위로 센다
+int ScriptedPlayTicks(const framework::SpriteAnimSet& set, std::string_view tag) {
+    const int clip = set.FindClip(tag);
+    if (clip < 0) {
+        return -1;
+    }
+    const framework::AnimClip& c = set.clips[static_cast<size_t>(clip)];
+    if (c.direction != framework::AnimDirection::Forward) {
+        return -1;
+    }
+    int64_t ms = 0;
+    for (int f = c.from; f <= c.to; ++f) {
+        ms += set.frames[static_cast<size_t>(f)].durationMs;
+    }
+    ms *= std::max(c.repeat, 1);
+    return static_cast<int>((ms * framework::kTickRate + 999) / 1000);
+}
+
+// 입력 이벤트로 애니메이션 동사를 부르는 플레이어. Waiting 은 WaitAnim 이 끝나면 충전 단계를 2 로 올린다(대기가 끝난 틱을 보는 표시)
+constexpr std::string_view kAnimVerbScript = R"(
+script Player
+{
+    on DashPressed
+    {
+        LoopAnim("run");
+    }
+
+    on JumpReleased
+    {
+        StopAnim();
+    }
+
+    initial state Idle
+    {
+        enter
+        {
+            SetCharge(0);
+        }
+
+        on JumpPressed
+        {
+            PlayAnim("hurt");
+        }
+
+        on ShotPressed
+        {
+            go Waiting;
+        }
+    }
+
+    state Waiting
+    {
+        enter
+        {
+            WaitAnim("hurt");
+            SetCharge(2);
+        }
+
+        on JumpPressed
+        {
+            go Idle;
+        }
+    }
+}
+)";
+
+// 시트에 없는 태그로 동사를 부르는 플레이어
+constexpr std::string_view kAnimUnknownTagScript = R"(
+script Player
+{
+    on JumpPressed
+    {
+        PlayAnim("missing_tag");
+    }
+
+    on DashPressed
+    {
+        LoopAnim("missing_tag");
+    }
+
+    on ShotPressed
+    {
+        WaitAnim("missing_tag");
+        SetCharge(2);
+    }
+
+    initial state Idle
+    {
+    }
+}
+)";
+
+// source 의 플레이어에 방 스폰 글자가 띄우는 잡몹 스크립트(빈 것)를 붙여 잡몹 없는 방에 띄운다
+bool MakeScriptedWorld(sideview::World& world, std::string_view source, bool sprites, std::string& reason) {
+    std::string module(source);
+    for (const sideview::SpawnGlyph& glyph : sideview::SpawnGlyphs()) {
+        module += "script " + std::string(glyph.script) + " { initial state Idle { } }\n";
+    }
+    std::string err;
+    if (!world.LoadSource(module, err) || !world.LoadRoomText("test", kFlatRoom, err) ||
+        (sprites && !world.LoadSprites(SideviewAssets(), err))) {
+        reason = err;
+        return false;
+    }
+    if (!StepUntilGrounded(world, Hold(0))) {
+        reason = "검사 배치가 틀렸다: 바닥에 서지 않았다";
+        return false;
+    }
+    return true;
+}
+
+bool RunScriptedAnimTest(std::string& reason) {
+    // PlayAnim 은 상태로 고른 태그를 한 번 덮고 끝난 다음 틱에 풀린다. LoopAnim 은 StopAnim 까지 돌고 같은 태그로 다시 불러도 처음으로 가지 않는다.
+    // WaitAnim 은 태그가 끝난 다음 틱에 이어 돌고, 대기가 끊기면(go) 덮어쓰기를 푼다
+    sideview::World world;
+    if (!MakeScriptedWorld(world, kAnimVerbScript, true, reason)) {
+        return false;
+    }
+    const sideview::Player& player = world.PlayerState();
+    const framework::SpriteAnimator& anim = player.anim.animator;
+    const int hurtTicks = ScriptedPlayTicks(*anim.Set(), "hurt");
+    const int run = anim.Set()->FindClip("run");
+    if (anim.Current() != "idle" || hurtTicks < 1 || run < 0 ||
+        anim.Set()->clips[static_cast<size_t>(run)].to == anim.Set()->clips[static_cast<size_t>(run)].from) {
+        reason = "검사 배치가 틀렸다: 서 있지 않거나 hurt 가 앞으로 도는 태그가 아니거나 run 이 한 프레임이다";
+        return false;
+    }
+
+    // 점프 키를 누른 채 두어 JumpReleased(StopAnim)를 보내지 않는다
+    world.Step(PressJump());
+    for (int t = 1; t <= hurtTicks; ++t) {
+        if (anim.Current() != "hurt" || anim.IsFinished() || player.anim.scripted != sideview::AnimOverride::Once) {
+            reason = "PlayAnim 한 hurt 가 " + std::to_string(t) + " 번째 틱 전에 끝났거나 풀렸다";
+            return false;
+        }
+        world.Step(Hold(0, true));
+    }
+    if (anim.Current() != "hurt" || !anim.IsFinished()) {
+        reason = "PlayAnim 한 hurt 가 " + std::to_string(hurtTicks) + " 틱 뒤에 끝나지 않았다";
+        return false;
+    }
+    world.Step(Hold(0, true));
+    if (anim.Current() != "idle" || player.anim.scripted != sideview::AnimOverride::None) {
+        reason = "끝난 hurt 가 풀리지 않았다: " + std::string(anim.Current());
+        return false;
+    }
+    world.Step(Hold(0));
+
+    world.Step(PressDash());
+    if (anim.Current() != "run" || player.anim.scripted != sideview::AnimOverride::Loop) {
+        reason = "LoopAnim 한 run 이 돌지 않는다: " + std::string(anim.Current());
+        return false;
+    }
+    for (int t = 0; t < kTickLimit && anim.ClipFrame() != 1; ++t) {
+        world.Step(Hold(0));
+    }
+    world.Step(PressDash());
+    if (anim.Current() != "run" || anim.ClipFrame() == 0) {
+        reason = "같은 태그로 다시 부른 LoopAnim 이 처음으로 돌아갔다";
+        return false;
+    }
+    for (int t = 0; t < kStayTicks; ++t) {
+        world.Step(Hold(0));
+        if (anim.Current() != "run" || !anim.IsPlaying()) {
+            reason = "LoopAnim 한 run 이 StopAnim 전에 멈췄다";
+            return false;
+        }
+    }
+    world.Step(Hold(0, true));
+    world.Step(Hold(0));
+    if (anim.Current() != "idle" || player.anim.scripted != sideview::AnimOverride::None) {
+        reason = "StopAnim 뒤에 서기로 돌아가지 않았다: " + std::string(anim.Current());
+        return false;
+    }
+
+    // WaitAnim: go Waiting 이 enter 를 언제 돌리든, hurt 를 튼 틱부터 센다
+    world.Step(PressShot());
+    for (int t = 0; t < kStayTicks && anim.Current() != "hurt"; ++t) {
+        world.Step(Hold(0));
+    }
+    if (anim.Current() != "hurt" || player.charge != 0) {
+        reason = "WaitAnim 이 hurt 를 틀지 않았거나 기다리지 않았다";
+        return false;
+    }
+    int waited = 0;
+    for (; waited < kTickLimit && player.charge != 2; ++waited) {
+        world.Step(Hold(0));
+    }
+    if (waited != hurtTicks + 1) {
+        reason = "WaitAnim 이 hurt 를 튼 뒤 " + std::to_string(waited) + " 틱 만에 이어 돌았다(기대 " +
+                 std::to_string(hurtTicks + 1) + ")";
+        return false;
+    }
+
+    // 대기 중에 상태를 떠나면 덮어쓰기가 풀리고 대기 뒤 줄은 돌지 않는다
+    world.Step(PressJump());
+    world.Step(Hold(0));
+    world.Step(PressShot());
+    for (int t = 0; t < kStayTicks && anim.Current() != "hurt"; ++t) {
+        world.Step(Hold(0));
+    }
+    world.Step(Hold(0));
+    world.Step(PressJump());
+    if (anim.Current() != "idle" || player.anim.scripted != sideview::AnimOverride::None || player.charge != 0) {
+        reason = "끊긴 WaitAnim 의 hurt 가 풀리지 않았다: " + std::string(anim.Current());
+        return false;
+    }
+    for (int t = 0; t < hurtTicks + kStayTicks; ++t) {
+        world.Step(Hold(0));
+        if (player.charge != 0) {
+            reason = "끊긴 WaitAnim 뒤 줄이 돌았다";
+            return false;
+        }
+    }
+    return NoRuntimeErrors(world.RuntimeErrors(), reason);
+}
+
+bool RunAnimVerbErrorsTest(std::string& reason) {
+    // 시트에 없는 태그는 동사마다 런타임 오류이고 재생기를 바꾸지 않는다. 시트를 읽지 않았으면 아무것도 하지 않고 WaitAnim 은 바로 끝난다
+    sideview::World world;
+    if (!MakeScriptedWorld(world, kAnimUnknownTagScript, true, reason)) {
+        return false;
+    }
+    const sideview::Player& player = world.PlayerState();
+    const sideview::Input presses[] = {PressJump(), PressDash(), PressShot()};
+    for (size_t i = 0; i < std::size(presses); ++i) {
+        const size_t before = world.RuntimeErrors().size();
+        world.Step(presses[i]);
+        world.Step(Hold(0));
+        if (world.RuntimeErrors().size() != before + 1 ||
+            world.RuntimeErrors().back().message.find("missing_tag") == std::string::npos) {
+            reason = "모르는 태그를 넘긴 " + std::to_string(i) + " 번째 동사가 태그 이름을 담은 런타임 오류를 하나 내지 않았다";
+            return false;
+        }
+        if (player.anim.animator.Current() != "idle" || player.anim.scripted != sideview::AnimOverride::None ||
+            player.charge != 0) {
+            reason = "모르는 태그를 넘긴 " + std::to_string(i) + " 번째 동사가 재생기나 대기 뒤 줄을 건드렸다";
+            return false;
+        }
+    }
+
+    sideview::World bare;
+    if (!MakeScriptedWorld(bare, kAnimUnknownTagScript, false, reason)) {
+        return false;
+    }
+    bare.Step(PressJump());
+    bare.Step(PressDash());
+    bare.Step(PressShot());
+    if (bare.PlayerState().charge != 2) {
+        reason = "시트가 없는데 WaitAnim 이 바로 끝나지 않았다";
+        return false;
+    }
+    return NoRuntimeErrors(bare.RuntimeErrors(), reason);
+}
+
+bool RunTurretOpenAnimTest(std::string& reason) {
+    // 포탑은 막기를 풀며 open 을 틀고, 태그가 끝난 다음 틱에 탄을 쏜다. 그 틱 끝에 상태로 고른 태그(열림 idle)로 돌아간다
+    sideview::World world;
+    if (!MakeWorld(world, kTurretRoom, reason)) {
+        return false;
+    }
+    if (!StepUntilGrounded(world, Hold(0)) || LiveMobs(world) != 1) {
+        reason = "검사 배치가 틀렸다: 바닥에 서지 않았거나 포탑이 하나 나오지 않았다";
+        return false;
+    }
+    const sideview::Mob& turret = *world.Mobs().begin();
+    const framework::SpriteAnimator& anim = turret.anim.animator;
+    const int openTicks = anim.Set() != nullptr ? ScriptedPlayTicks(*anim.Set(), "open") : -1;
+    if (openTicks < 1 || anim.Current() != "guard") {
+        reason = "검사 배치가 틀렸다: 포탑이 닫혀 있지 않거나 open 이 앞으로 도는 태그가 아니다";
+        return false;
+    }
+    PlacePlayer(world, 8.0f * kTileSize, kFloorTop - kTuning.playerHeight);
+    for (int t = 0; t < kTickLimit && anim.Current() != "open"; ++t) {
+        world.Step(Hold(0));
+    }
+    if (anim.Current() != "open" || turret.guarded || !world.EnemyShots().empty()) {
+        reason = "가까이 간 플레이어에게 포탑이 막기를 풀며 open 을 틀지 않았다";
+        return false;
+    }
+    int waited = 0;
+    for (; waited < kTickLimit && world.EnemyShots().empty(); ++waited) {
+        world.Step(Hold(0));
+    }
+    if (waited != openTicks + 1) {
+        reason = "포탑이 open 을 튼 뒤 " + std::to_string(waited) + " 틱 만에 쏘았다(기대 " + std::to_string(openTicks + 1) + ")";
+        return false;
+    }
+    if (anim.Current() != "idle" || turret.anim.scripted != sideview::AnimOverride::None) {
+        reason = "쏜 뒤 포탑이 상태로 고른 idle 로 돌아가지 않았다: " + std::string(anim.Current());
         return false;
     }
     return NoRuntimeErrors(world.RuntimeErrors(), reason);
@@ -2858,4 +3151,7 @@ void RunSideviewTests(int& passed, int& failed) {
     RunTest("Sideview/player_anim_tags", RunPlayerAnimTagsTest, passed, failed);
     RunTest("Sideview/mob_anim_tags", RunMobAnimTagsTest, passed, failed);
     RunTest("Sideview/sprites_reload", RunSpritesReloadTest, passed, failed);
+    RunTest("Sideview/scripted_anim", RunScriptedAnimTest, passed, failed);
+    RunTest("Sideview/anim_verb_errors", RunAnimVerbErrorsTest, passed, failed);
+    RunTest("Sideview/turret_open_anim", RunTurretOpenAnimTest, passed, failed);
 }

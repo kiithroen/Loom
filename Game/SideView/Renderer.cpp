@@ -200,11 +200,11 @@ void DrawPlayer(const SpriteSheet& sheet, const Player& player, int camX, int64_
         const Color ghost = ToColor(pal::kTealLight);
         const float step = framework::PerTick(b.vx);
         UseCharacterRim(false);
-        DrawOnFeet(sheet, player.anim, b, camX, flip, true, Fade(ghost, 0.2f), -step * 6.0f);
-        DrawOnFeet(sheet, player.anim, b, camX, flip, true, Fade(ghost, 0.45f), -step * 3.0f);
+        DrawOnFeet(sheet, player.anim.animator, b, camX, flip, true, Fade(ghost, 0.2f), -step * 6.0f);
+        DrawOnFeet(sheet, player.anim.animator, b, camX, flip, true, Fade(ghost, 0.45f), -step * 3.0f);
     }
     UseCharacterRim(true);
-    const bool drawn = DrawOnFeet(sheet, player.anim, b, camX, flip, flash);
+    const bool drawn = DrawOnFeet(sheet, player.anim.animator, b, camX, flip, flash);
     UseCharacterRim(false);
     if (!drawn) {
         DrawBoxShape(b, camX, flash ? WHITE : kPlayer);
@@ -227,12 +227,12 @@ void DrawMob(const SpriteSheet& sheet, const World& world, const Mob& mob, int c
     const bool flash = mob.flashTicks > 0;
     // 포탑은 늘 플레이어 쪽을 본다
     const bool flip = world.MobScript(mob) == "Turret" ? world.PlayerState().body.x < b.x : b.facing < 0;
-    if (!DrawOnFeet(sheet, mob.anim, b, camX, flip, flash)) {
+    if (!DrawOnFeet(sheet, mob.anim.animator, b, camX, flip, flash)) {
         DrawBoxShape(b, camX, flash ? WHITE : kMob);
         return;
     }
     // 시트에 금 태그가 있으면 체력이 절반 이하일 때 그 첫 프레임을 겹친다(보스 갑각)
-    const framework::SpriteAnimSet& set = *mob.anim.Set();
+    const framework::SpriteAnimSet& set = *mob.anim.animator.Set();
     const int cracks = set.FindClip(kDamagedOverlayTag);
     if (!flash && cracks >= 0 && mob.hp * 2 <= mob.maxHp) {
         UseCharacterRim(false);

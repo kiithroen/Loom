@@ -916,6 +916,46 @@
       "property": false,
       "objectMember": false,
       "formatParam": -1
+    },
+    {
+      "name": "PlayAnim",
+      "params": ["string"],
+      "variadic": false,
+      "returns": null,
+      "waits": false,
+      "property": false,
+      "objectMember": false,
+      "formatParam": -1
+    },
+    {
+      "name": "LoopAnim",
+      "params": ["string"],
+      "variadic": false,
+      "returns": null,
+      "waits": false,
+      "property": false,
+      "objectMember": false,
+      "formatParam": -1
+    },
+    {
+      "name": "StopAnim",
+      "params": [],
+      "variadic": false,
+      "returns": null,
+      "waits": false,
+      "property": false,
+      "objectMember": false,
+      "formatParam": -1
+    },
+    {
+      "name": "WaitAnim",
+      "params": ["string"],
+      "variadic": false,
+      "returns": null,
+      "waits": true,
+      "property": false,
+      "objectMember": false,
+      "formatParam": -1
     }
   ]
 }

@@ -51,7 +51,7 @@ struct Player {
     int deadTicks = 0;         // 쓰러진 뒤 다시 시작하기까지 남은 틱. 0 보다 크면 쓰러져 있고 스크립트 인스턴스가 없다
     bool sliding = false;      // 슬라이드 중이면 몸통 키가 slideHeight 다. 머리 위가 비어야 물리 단계가 일으켜 세운다
     int slideTicks = 0;        // 남은 슬라이드 틱. 0 인데 sliding 이면 낮은 천장 밑을 기어가는 중이다
-    framework::SpriteAnimator anim;  // 그리기용. World 가 틱 끝마다 PlayerAnimTag 를 틀고 한 틱 진행한다. 시트가 없으면 비어 있다
+    CharacterAnim anim;        // World 가 틱 끝마다 PlayerAnimTag(스크립트가 덮었으면 그 태그)를 틀고 한 틱 진행한다
 };
 
 // 잡몹. 테이블(framework::ObjectTable)에 넣는 값이다
@@ -67,7 +67,7 @@ struct Mob {
     bool boss = false;       // 보스 스폰에서 띄웠는지. 보스는 화면 밖으로 나가도 지우지 않는다
     bool guarded = false;    // 켜져 있으면 맞은 샷을 피해 없이 튕겨 낸다. 스크립트가 SetGuard 로 정한다
     bool stress = false;     // 부하 시험으로 띄운 Walker. 스폰 지점이 없다(spawnPoint = -1)
-    framework::SpriteAnimator anim;  // 그리기용. 띄운 스크립트 이름의 시트로 묶고, World 가 틱 끝마다 MobAnimTag 를 틀고 한 틱 진행한다
+    CharacterAnim anim;      // 띄운 스크립트 이름의 시트로 묶고, World 가 틱 끝마다 MobAnimTag(스크립트가 덮었으면 그 태그)를 튼다
 };
 
 // 플레이어 샷. 스크립트 없이 호스트가 옮기고 맞힌다
@@ -169,7 +169,7 @@ public:
     // 방 하나짜리 묶음
     bool LoadRoomText(std::string_view name, std::string_view text, std::string& error);
     // dir 의 캐릭터 시트를 read 로 읽어(LoadCharacterSheets) 바꾸고 플레이어·잡몹의 재생기를 새 시트로 다시 묶는다(같은 이름 태그를 처음부터).
-    // 실패하면 돌던 시트를 그대로 둔다. 시트를 읽지 않으면 재생기가 비어 있고 진행은 시트와 상관없다
+    // 실패하면 돌던 시트를 그대로 둔다. 시트를 읽지 않으면 재생기가 비어 있고 스크립트의 WaitAnim 은 기다리지 않고 바로 끝난다
     bool LoadSprites(const std::filesystem::path& dir, std::string& error, loom::FolderReader read = loom::ReadFolderFiles);
 
     // 시작 방으로 돌아가 플레이어를 시작점에 두고, 잡몹을 모두 지운 뒤 플레이어 스크립트를 다시 띄운다
@@ -284,9 +284,11 @@ private:
     Player* FindPlayer(int instance);
     // name 시트. 없으면 nullptr
     const framework::SpriteAnimSet* SheetFor(std::string_view name) const;
-    // 틱 끝에 플레이어·잡몹 재생기에 지금 상태의 태그를 틀고 한 틱 진행한다
+    // 틱 끝에 플레이어·잡몹 재생기에 지금 상태의 태그(스크립트가 덮었으면 그 태그)를 틀고 한 틱 진행한다
     void UpdateAnimations();
     Body* FindBody(int instance);
+    // 스크립트 인스턴스의 플레이어·잡몹 애니메이션 상태. 없으면 nullptr
+    CharacterAnim* FindAnim(int instance);
 
     loom::ScriptRuntime runtime_;
     std::vector<CharacterSheet> sprites_;  // 재생기가 가리키므로 플레이어·잡몹보다 먼저 만들고 늦게 없앤다

@@ -52,9 +52,10 @@
 ### 캐릭터 애니메이션
 
 - 시트 하나가 캐릭터 하나다. 이름은 플레이어가 `Player`, 잡몹은 띄우는 스크립트 이름(`Walker`·`Turret`·`Boss`, 부하 시험 잡몹은 `Walker`)이다. `World::LoadSprites` 가 `Assets/` 의 시트 JSON 을 헤드리스로 읽고(`LoadCharacterSheets`), 렌더러의 `SpriteSheet` 는 그 시트마다 PNG 텍스처를 올린다
-- 재생기(`framework::SpriteAnimator`)는 `Player`·`Mob` 의 `anim` 이다. 플레이어는 다시 시작할 때, 잡몹은 띄울 때 제 시트로 묶고, 틱 끝마다 지금 상태로 고른 태그를 `Play` 하고 한 틱 `Step` 한다(아래 "한 틱의 순서"). 렌더러는 지금 프레임만 그린다
+- 재생기(`framework::SpriteAnimator`)는 `Player`·`Mob` 의 `anim`(`CharacterAnim`)에 있다. 플레이어는 다시 시작할 때, 잡몹은 띄울 때 제 시트로 묶고, 틱 끝마다 지금 상태로 고른 태그를 `Play` 하고 한 틱 `Step` 한다(아래 "한 틱의 순서"). 렌더러는 지금 프레임만 그린다
+- 스크립트가 `PlayAnim`·`LoopAnim`·`WaitAnim` 으로 태그를 틀면 그 태그가 상태로 고른 태그를 덮는다(`AnimOverride`). 한 번 도는 태그는 끝난 다음 틱 끝에 풀리고 `LoopAnim` 은 `StopAnim` 해야 풀린다. 시트를 다시 읽다 태그가 사라져도 풀린다. 재생기가 스크립트 뒤에 진행하므로 `WaitAnim` 은 태그가 끝난 다음 틱에 이어 돈다. 시트를 읽지 않은 헤드리스 시뮬레이션에서는 동사가 아무것도 하지 않고 `WaitAnim` 은 바로 끝나므로, 게임과 같은 진행을 보려면 테스트도 시트를 읽는다
 - 플레이어 태그(`PlayerAnimTag`): 피격 `hurt` → 슬라이드 `slide` → 대시 `dash` → 벽 미끄럼 `wall` → 공중(오르면 `jump`, 내리면 `fall`) → 달리기 `run` → 서기 `idle` 순으로 먼저 맞는 것이다. 플레이어 시트는 이 태그를 모두 가져야 한다
-- 잡몹 태그(`MobAnimTag`): 막기 `guard` → 공중 `air` → 걷기(`walkSpeed` 가 0 이 아님) `walk` → 서기 `idle` 순으로 조건이 맞고 시트에 있는 첫 태그다. 잡몹 시트는 `idle` 을 가져야 하고 나머지는 없어도 된다(포탑은 `guard` 가 닫힌 껍데기, `idle` 이 열린 것)
+- 잡몹 태그(`MobAnimTag`): 막기 `guard` → 공중 `air` → 걷기(`walkSpeed` 가 0 이 아님) `walk` → 서기 `idle` 순으로 조건이 맞고 시트에 있는 첫 태그다. 잡몹 시트는 `idle` 을 가져야 하고 나머지는 없어도 된다(포탑은 `guard` 가 닫힌 껍데기, `idle` 이 열린 것이고, 여는 동작 `open` 은 스크립트가 튼다)
 - 잡몹 시트에 `cracks` 태그가 있으면 체력이 절반 이하이고 번쩍이지 않을 때 그 첫 프레임을 림 없이 몸 위에 겹친다(보스 갑각의 금)
 - 시트가 없거나 필요한 태그가 빠지면 읽기에 실패하고(`파일 이름: 까닭`) 돌던 시트를 그대로 둔다. 시트를 다시 읽으면 재생기를 새 시트로 다시 묶어 같은 이름 태그를 처음부터 튼다. 렌더러는 텍스처를 올린 시트 객체와 재생기의 시트가 같을 때만 그려서, 텍스처 다시 읽기에 실패해 둘이 어긋나면 판정 사각형을 그린다
 
@@ -73,7 +74,7 @@
 8. 피격: 플레이어가 잡몹이나 적 탄과 겹치면 맞는다
 9. 화면 밖 잡몹 정리와 스폰
 10. 쓰러져 있으면 다시 시작까지 남은 틱을 줄이고, 다 되면 다시 시작한다
-11. 캐릭터 애니메이션: 플레이어·잡몹 재생기에 지금 상태의 태그를 틀고 한 틱 진행한다(위 "캐릭터 애니메이션"). 문 전환 중에도 전환 단계 뒤에 돈다
+11. 캐릭터 애니메이션: 플레이어·잡몹 재생기에 지금 상태의 태그(스크립트가 덮었으면 그 태그)를 틀고 한 틱 진행한다(위 "캐릭터 애니메이션"). 문 전환 중에도 전환 단계 뒤에 돈다
 
 ## 방 데이터
 
@@ -228,8 +229,12 @@ right = Stage2
 | `HasAbility(int ability)` | - | 그 어빌리티를 얻었는지 |
 | `Slide()` | 플레이어 | 누른 좌우 쪽으로, 누르지 않았으면 바라보는 쪽으로 슬라이드를 시작한다 |
 | `IsSliding()` | 플레이어 | 슬라이드 중(천장 밑을 기어가는 중 포함)인지 |
+| `PlayAnim(string tag)` | 플레이어·잡몹 | 상태로 고른 태그 대신 tag 를 처음부터 한 번(태그 repeat 가 있으면 그만큼) 튼다. 끝나면 상태로 고른 태그로 돌아간다 |
+| `LoopAnim(string tag)` | 플레이어·잡몹 | tag 를 끝없이 돌린다. 같은 태그를 돌리는 중이면 처음으로 돌리지 않는다. `StopAnim` 하거나 다른 태그를 틀 때까지 덮는다 |
+| `StopAnim()` | 플레이어·잡몹 | 스크립트가 튼 태그를 풀어 상태로 고른 태그로 돌아간다 |
+| `WaitAnim(string tag)` | 플레이어·잡몹 | `PlayAnim(tag)` 하고 그 태그가 끝나거나 다른 태그로 바뀔 때까지 멈춘다. 대기가 끊기면(`go`·`watch`·이벤트 다시 시작·Despawn) 덮어쓰기를 푼다 |
 
-self 동사는 `framework::BindSelf`, 속성은 `framework::BindObjectProperty` 로 건다. 표준 라이브러리(`loom::AddStandardLibrary`)를 먼저 등록한다.
+self 동사는 `framework::BindSelf`, 속성은 `framework::BindObjectProperty` 로 건다. 애니메이션 동사는 시트를 읽지 않았으면 아무것도 하지 않고(`WaitAnim` 은 바로 끝난다), 시트에 없는 태그를 받으면 런타임 오류다. 그래서 `PlayAnim`·`LoopAnim` 은 `loom::HostFunction` 을 직접, `WaitAnim` 은 `BindWait` 로 건다. 표준 라이브러리(`loom::AddStandardLibrary`)를 먼저 등록한다.
 
 ## 스크립트
 
@@ -242,7 +247,7 @@ self 동사는 `framework::BindSelf`, 속성은 `framework::BindObjectProperty` 
   - `Hurt` 이벤트를 받으면 `Hurt` 로 가서 밀림이 끝날 때까지(`IsHurt`) 점프·샷 누름을 받지 않는다. 모으던 충전은 이어 간다
   - 어느 상태에서나 쏜다. 샷 키를 누르면 바로 `Fire(false)` 하고 누른 틱을 센다. 오래 누를수록 충전 단계를 1, 2 로 올리고(`SetCharge`), 다 모은 채 떼면 `Fire(true)` 한다. 충전 시간은 스크립트 상수다
 - `Walker`: 나타날 때 `SetHp`·`SetContactDamage` 로 체력과 접촉 피해를 정하고, 바닥을 걷다가 벽(`BlockedAhead`)이나 낭떠러지(`LedgeAhead`) 앞에서 돈다
-- `Turret`: 제자리에 있다. `Closed` 에서 막은 채(`SetGuard`) 잠시 기다린 뒤 플레이어가 정해진 거리 안에 오면 `Open` 으로 가서, 막기를 풀고 잠시 뒤 플레이어 쪽으로 부채꼴 탄을 쏜 다음 다시 `Closed` 로 간다
+- `Turret`: 제자리에 있다. `Closed` 에서 막은 채(`SetGuard`) 잠시 기다린 뒤 플레이어가 정해진 거리 안에 오면 `Open` 으로 가서, 막기를 풀고 여는 태그 `open` 이 끝날 때까지 기다린 뒤(`WaitAnim`) 플레이어 쪽으로 부채꼴 탄을 쏜 다음 다시 `Closed` 로 간다. 쏘기까지의 틈은 시트의 `open` 프레임 길이가 정한다
 - `Boss`: `Intro` 에서 크기·체력·접촉 피해를 정하고 잠시 기다린 뒤 `Phase1` 로 간다
   - `Phase1`: 플레이어 쪽으로 걷기 → 뛰어들기(`HopAtPlayer`) → 부채꼴 탄을 되풀이한다. 이 고리를 `watch (self.Hp * 2 <= self.MaxHp)` 로 감싸서, 체력이 절반 이하가 되면 하던 일을 그 자리에서 끊고 `else` 에서 `Enrage` 로 간다
   - `Enrage`: 잠시 막기를 켜고(샷을 튕겨 낸다) 몸부림친 뒤 `Phase2` 로 간다

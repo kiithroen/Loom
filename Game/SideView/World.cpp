@@ -82,9 +82,9 @@ bool World::LoadSprites(const std::filesystem::path& dir, std::string& error, lo
     // 새 시트로 다시 묶은 뒤에 옛 시트를 버린다(재생기가 옛 시트를 가리키는 동안 없애지 않는다)
     std::vector<CharacterSheet> old = std::move(sprites_);
     sprites_ = std::move(next);
-    player_.anim.Bind(SheetFor(kPlayerSheet));
+    player_.anim.animator.Bind(SheetFor(kPlayerSheet));
     for (Mob& mob : mobs_) {
-        mob.anim.Bind(SheetFor(MobScript(mob)));
+        mob.anim.animator.Bind(SheetFor(MobScript(mob)));
     }
     return true;
 }
@@ -179,7 +179,7 @@ void World::Respawn() {
     spawnStates_.assign(CurrentRoom().spawns.size(), {});
     player_ = {};
     player_.hp = kTuning.playerMaxHp;
-    player_.anim.Bind(SheetFor(kPlayerSheet));
+    player_.anim.animator.Bind(SheetFor(kPlayerSheet));
     Body& body = player_.body;
     body.w = kTuning.playerWidth;
     body.h = kTuning.playerHeight;
@@ -284,15 +284,12 @@ void World::Step(const Input& input) {
 
 void World::UpdateAnimations() {
     LOOM_PROFILE_SCOPE("Animation");
-    // Play 는 같은 태그가 돌고 있으면 그대로 두므로 틱마다 불러도 된다. 막 바뀐 태그는 이 Step 에서 첫 프레임을 제 길이만큼 시작한다
-    if (player_.anim.Set() != nullptr) {
-        player_.anim.Play(PlayerAnimTag(player_));
-        player_.anim.Step();
+    if (player_.anim.animator.Set() != nullptr) {
+        StepCharacterAnim(player_.anim, PlayerAnimTag(player_));
     }
     for (Mob& mob : mobs_) {
-        if (mob.anim.Set() != nullptr) {
-            mob.anim.Play(MobAnimTag(mob, *mob.anim.Set()));
-            mob.anim.Step();
+        if (const framework::SpriteAnimSet* set = mob.anim.animator.Set()) {
+            StepCharacterAnim(mob.anim, MobAnimTag(mob, *set));
         }
     }
 }
@@ -744,7 +741,7 @@ void World::SpawnMob(size_t spawnIndex) {
     mob.body.y = TileOrigin(point.ty + 1) - mob.body.h * 0.5f;
     // 나타날 때 플레이어 쪽을 본다
     mob.body.facing = player_.body.x < mob.body.x ? -1 : 1;
-    mob.anim.Bind(SheetFor(point.script));
+    mob.anim.animator.Bind(SheetFor(point.script));
     const int index = mobs_.Spawn(*sched, point.script, {}, std::move(mob));
     if (index >= 0) {
         spawnStates_[spawnIndex].instance = mobs_[static_cast<size_t>(index)].instance;
@@ -790,7 +787,7 @@ int World::SpawnStressMobs(int count) {
         mob.body.x = framework::CenterFromMinEdge(TileOrigin(tx) + slack * frac, mob.body.w);
         mob.body.y = TileOrigin(ty + 1) - mob.body.h * 0.5f;
         mob.body.facing = i % 2 == 0 ? 1 : -1;
-        mob.anim.Bind(SheetFor(kStressScript));
+        mob.anim.animator.Bind(SheetFor(kStressScript));
         if (mobs_.Spawn(*sched, kStressScript, {}, std::move(mob)) < 0) {
             break;
         }
@@ -1001,6 +998,16 @@ Body* World::FindBody(int instance) {
     }
     if (Mob* mob = mobs_.Find(instance)) {
         return &mob->body;
+    }
+    return nullptr;
+}
+
+CharacterAnim* World::FindAnim(int instance) {
+    if (Player* player = FindPlayer(instance)) {
+        return &player->anim;
+    }
+    if (Mob* mob = mobs_.Find(instance)) {
+        return &mob->anim;
     }
     return nullptr;
 }
