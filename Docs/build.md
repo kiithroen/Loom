@@ -49,7 +49,7 @@
 - 업로드 키는 JDK 의 `keytool -genkeypair -v -keystore upload.jks -alias upload -keyalg RSA -keysize 2048 -validity 10000` 으로 만든다. 잃어버리면 같은 앱으로 업데이트를 올릴 수 없으므로 저장소 밖에 따로 보관한다
 - 스토어에 올릴 때마다 `build.gradle.kts` 의 `versionCode` 를 올린다. 사용자에게 보이는 버전은 `versionName` 이다
 - 릴리스 빌드는 네이티브 심볼 표(`ndk.debugSymbolLevel = SYMBOL_TABLE`)를 AAB 에 넣어 스토어 콘솔이 크래시 스택을 함수 이름으로 보여 준다
-- 안드로이드 게임 목록은 `build.gradle.kts` 의 `loomGames` 다. 항목마다 플레이버 이름, 앱 ID, 네이티브 라이브러리(CMake 대상, `AndroidManifest.xml` 의 `android.app.lib_name`), 에셋 폴더와 확장자를 적는다. 빌드 때 그 게임의 에셋 폴더(`Game/<게임>/Scripts` 등)를 `manifest.txt` 와 함께 그 플레이버 APK 의 `assets/` 로 복사하고, 게임은 `framework::ReadAssetFolder` 로 목록 순서대로 읽는다. 프레임워크 에셋(`Framework/Assets/`)은 모든 플레이버의 `assets/Framework/` 로 복사한다. 앱 이름은 `src/main/res/values/strings.xml` 이 기본이고 플레이버 폴더(`src/<게임>/res/values/`)가 덮는다
+- 안드로이드 게임 목록은 `build.gradle.kts` 의 `loomGames` 다. 항목마다 플레이버 이름, 앱 ID, 네이티브 라이브러리(CMake 대상, `AndroidManifest.xml` 의 `android.app.lib_name`), 에셋 폴더와 복사할 확장자들을 적는다(한 폴더에 PNG·JSON 처럼 여러 확장자를 둘 수 있다). 빌드 때 그 게임의 에셋 폴더(`Game/<게임>/Scripts` 등)를 `manifest.txt` 와 함께 그 플레이버 APK 의 `assets/` 로 복사하고, 게임은 `framework::ReadAssetFolder` 로 목록 순서대로 읽는다. 프레임워크 에셋(`Framework/Assets/`)은 모든 플레이버의 `assets/Framework/` 로 복사한다. 앱 이름은 `src/main/res/values/strings.xml` 이 기본이고 플레이버 폴더(`src/<게임>/res/values/`)가 덮는다
 - 플레이버는 CMake 에 `-DLOOM_ANDROID_GAME=<게임>` 을 넘긴다. 인자가 같으면 플레이버들이 `.cxx` 구성 폴더를 같이 써서 Gradle 이 작업 의존성 오류로 멈춘다
 
 ## 저장 파일 위치

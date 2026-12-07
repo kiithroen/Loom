@@ -1039,7 +1039,6 @@ std::optional<std::vector<uint8_t>> LoadAssetBytes(const char* path) {
 bool ReadAssetFolder(const std::filesystem::path& dir, std::string_view ext, std::string_view noun,
                      std::vector<loom::FolderFile>& files, std::string& error) {
 #if defined(__ANDROID__)
-    (void)ext;
     const std::string dirName = dir.generic_string();
     const std::string manifestPath = dirName + "/manifest.txt";
     auto manifest = LoadAssetBytes(manifestPath.c_str());
@@ -1060,7 +1059,8 @@ bool ReadAssetFolder(const std::filesystem::path& dir, std::string_view ext, std
         if (!name.empty() && name.back() == '\r') {
             name.pop_back();
         }
-        if (name.empty()) {
+        // 한 폴더에 확장자가 여러 가지인 파일을 넣을 수 있어(Assets 의 PNG·JSON) 목록에서 ext 만 고른다
+        if (name.size() <= ext.size() || std::string_view(name).substr(name.size() - ext.size()) != ext) {
             continue;
         }
         const std::string assetPath = dirName + "/" + name;

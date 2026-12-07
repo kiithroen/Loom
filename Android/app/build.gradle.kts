@@ -10,21 +10,21 @@ data class LoomGame(
     val applicationId: String,
     val libName: String,
     val gameDir: String,
-    val assetDirs: List<Pair<String, String>>  // 폴더 이름, 복사할 확장자
+    val assetDirs: List<Pair<String, List<String>>>  // 폴더 이름, 복사할 확장자들
 )
 
 val loomGames = listOf(
     LoomGame("topview", "com.loom.game", "loom_topview", "TopView",
-        listOf("Scripts" to "loom", "Rooms" to "txt", "Assets" to "png", "Data" to "json")),
+        listOf("Scripts" to listOf("loom"), "Rooms" to listOf("txt"), "Assets" to listOf("png"), "Data" to listOf("json"))),
     LoomGame("sideview", "com.loom.sideview", "loom_sideview", "SideView",
-        listOf("Scripts" to "loom", "Rooms" to "ldtk", "Assets" to "png")),
+        listOf("Scripts" to listOf("loom"), "Rooms" to listOf("ldtk"), "Assets" to listOf("png", "json"))),
     LoomGame("survivor", "com.loom.survivor", "loom_survivor", "Survivor",
-        listOf("Scripts" to "loom", "Assets" to "png"))
+        listOf("Scripts" to listOf("loom"), "Assets" to listOf("png")))
 )
 
 fun generatedAssetsDir(game: LoomGame) = layout.buildDirectory.dir("generated/loomAssets/${game.flavor}")
 
-fun registerSyncAssetTask(game: LoomGame, targetSubdir: String, extension: String) =
+fun registerSyncAssetTask(game: LoomGame, targetSubdir: String, extensions: List<String>) =
     tasks.register("syncLoom${game.flavor.replaceFirstChar { it.uppercase() }}$targetSubdir") {
         val srcDir = file("../../Game/${game.gameDir}/$targetSubdir")
         val outDir = generatedAssetsDir(game).map { it.dir(targetSubdir) }
@@ -34,7 +34,7 @@ fun registerSyncAssetTask(game: LoomGame, targetSubdir: String, extension: Strin
             val targetDir = outDir.get().asFile
             targetDir.deleteRecursively()
             targetDir.mkdirs()
-            val files = srcDir.listFiles { f -> f.isFile && f.extension == extension }
+            val files = srcDir.listFiles { f -> f.isFile && f.extension in extensions }
                 ?.sortedBy { it.name }
                 ?: emptyList()
             files.forEach { it.copyTo(file("$targetDir/${it.name}"), overwrite = true) }
@@ -45,7 +45,7 @@ fun registerSyncAssetTask(game: LoomGame, targetSubdir: String, extension: Strin
     }
 
 val syncAssetTasks = loomGames.flatMap { game ->
-    game.assetDirs.map { (dir, extension) -> registerSyncAssetTask(game, dir, extension) }
+    game.assetDirs.map { (dir, extensions) -> registerSyncAssetTask(game, dir, extensions) }
 }
 
 // 프레임워크 공용 에셋(Framework/Assets, 디버그 글꼴)을 모든 플레이버 APK 의 assets/Framework/ 에 넣는다(Framework/AssetDir.h)
