@@ -170,10 +170,10 @@ void DrawActorShapes(const World& world, int camX) {
         DrawBoxShape(player.body, camX, bright ? kPlayerDash : kPlayer);
     }
     for (const Shot& shot : world.Shots()) {
-        DrawBoxShape(shot, camX, shot.charged ? kChargedShot : kShot);
+        DrawCircle(ScreenX(shot.x, camX), ScreenY(shot.y), shot.radius, shot.charged ? kChargedShot : kShot);
     }
     for (const EnemyShot& shot : world.EnemyShots()) {
-        DrawBoxShape(shot, camX, kEnemyShot);
+        DrawCircle(ScreenX(shot.x, camX), ScreenY(shot.y), shot.radius, kEnemyShot);
     }
     for (const Explosion& e : world.Explosions()) {
         DrawCircleLines(ScreenX(e.x, camX), ScreenY(e.y), 6.0f, kExplosion);

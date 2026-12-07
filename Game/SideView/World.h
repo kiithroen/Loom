@@ -70,12 +70,11 @@ struct Mob {
     CharacterAnim anim;      // 띄운 스크립트 이름의 시트로 묶고, World 가 틱 끝마다 MobAnimTag(스크립트가 덮었으면 그 태그)를 튼다
 };
 
-// 플레이어 샷. 스크립트 없이 호스트가 옮기고 맞힌다
+// 플레이어 샷. 스크립트 없이 호스트가 옮기고 맞힌다. 판정은 원이다
 struct Shot {
     float x = 0.0f;  // 가운데(월드 픽셀)
     float y = 0.0f;
-    float w = 0.0f;
-    float h = 0.0f;
+    float radius = 0.0f;
     float vx = 0.0f;  // 초당 픽셀
     float vy = 0.0f;  // 튕겨 나간 샷만 0 이 아니다
     int damage = 0;
@@ -83,12 +82,11 @@ struct Shot {
     bool deflected = false;  // 막는 잡몹에 튕겨 나간 샷. 더는 잡몹을 맞히지 않는다
 };
 
-// 잡몹이 쏜 탄. 스크립트 없이 호스트가 곧게 옮기고 플레이어를 맞힌다
+// 잡몹이 쏜 탄. 스크립트 없이 호스트가 곧게 옮기고 플레이어를 맞힌다. 판정은 원이다
 struct EnemyShot {
     float x = 0.0f;  // 가운데(월드 픽셀)
     float y = 0.0f;
-    float w = 0.0f;
-    float h = 0.0f;
+    float radius = 0.0f;
     float vx = 0.0f;  // 초당 픽셀
     float vy = 0.0f;
     int damage = 0;
@@ -262,8 +260,7 @@ private:
     bool Fire(const Player& player, bool charged);
     void MoveShots();
     void MoveEnemyShots();
-    template <typename Box>
-    bool OutOfView(const Box& box) const;
+    bool OutOfView(float x, float y, float radius) const;
     bool HitMob(size_t index, int damage);
     void CheckPlayerHits();
     void HurtPlayer(int damage, float sourceCenterX);

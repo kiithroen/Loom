@@ -956,6 +956,16 @@
       "property": false,
       "objectMember": false,
       "formatParam": -1
+    },
+    {
+      "name": "LineOfSight",
+      "params": ["vec2", "vec2"],
+      "variadic": false,
+      "returns": "bool",
+      "waits": false,
+      "property": false,
+      "objectMember": false,
+      "formatParam": -1
     }
   ]
 }

@@ -87,8 +87,7 @@ void World::RegisterHost() {
     host.Bind("PlayerPos", [this]() { return loom::Vec2{player_.body.x, player_.body.y}; });
     framework::BindSelf(host, "Shoot", mobs_, [this](const Mob& m, loom::Vec2 velocity, int64_t damage) {
         EnemyShot shot;
-        shot.w = kTuning.enemyShotSize;
-        shot.h = kTuning.enemyShotSize;
+        shot.radius = kTuning.enemyShotRadius;
         shot.x = m.body.x;
         shot.y = m.body.y;
         shot.vx = velocity.x;
@@ -182,6 +181,10 @@ void World::RegisterHost() {
                     a->scripted = AnimOverride::None;
                 }
             });
+    });
+    // 지금 방에서 두 점 사이를 가리는 고체(꽉 찬 칸·경사)가 없는지. 원웨이는 가리지 않는다
+    host.Bind("LineOfSight", [this](loom::Vec2 from, loom::Vec2 to) {
+        return framework::LineOfSight(CurrentRoom().Grid(), from.x, from.y, to.x, to.y);
     });
 }
 

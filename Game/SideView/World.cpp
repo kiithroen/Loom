@@ -4,6 +4,7 @@
 #include <cmath>
 #include <utility>
 
+#include "Framework/HitShapes.h"
 #include "Framework/Profiler.h"
 #include "Loom/RuntimeTools.h"
 #include "Tuning.h"
@@ -746,9 +747,8 @@ bool World::Fire(const Player& player, bool charged) {
     }
     const Body& b = player.body;
     Shot shot;
-    shot.w = charged ? kTuning.chargedShotWidth : kTuning.shotWidth;
-    shot.h = charged ? kTuning.chargedShotHeight : kTuning.shotHeight;
-    shot.x = b.facing > 0 ? Right(b) + shot.w * 0.5f : Left(b) - shot.w * 0.5f;
+    shot.radius = charged ? kTuning.chargedShotRadius : kTuning.shotRadius;
+    shot.x = b.facing > 0 ? Right(b) + shot.radius : Left(b) - shot.radius;
     shot.y = b.y;
     shot.vx = static_cast<float>(b.facing) * kTuning.shotSpeed;
     shot.damage = charged ? kTuning.chargedShotDamage : kTuning.shotDamage;
@@ -757,13 +757,12 @@ bool World::Fire(const Player& player, bool charged) {
     return true;
 }
 
-// 사각형이 카메라 화면(가로)이나 방 높이(세로)를 벗어났는지
-template <typename Box>
-bool World::OutOfView(const Box& box) const {
+// 가운데 (x, y), 반지름 radius 인 원이 카메라 화면(가로)이나 방 높이(세로)를 벗어났는지
+bool World::OutOfView(float x, float y, float radius) const {
     const float left = static_cast<float>(cameraX_);
     const float right = static_cast<float>(cameraX_ + kVirtualWidth);
     const float bottom = TileOrigin(kRoomHeight);
-    return Right(box) < left || Left(box) > right || Bottom(box) < 0.0f || Top(box) > bottom;
+    return x + radius < left || x - radius > right || y + radius < 0.0f || y - radius > bottom;
 }
 
 // 샷을 옮기고, 화면 밖으로 나가거나 고체 타일에 닿은 샷을 지운다(원웨이는 지나간다). 남은 샷은 잡몹 표 순서로
@@ -776,12 +775,13 @@ void World::MoveShots() {
         Shot shot = shots_[i];
         shot.x += framework::PerTick(shot.vx);
         shot.y += framework::PerTick(shot.vy);
-        bool gone = OutOfView(shot) || framework::OverlapsSolid(CurrentRoom().Grid(), Left(shot), Top(shot), shot.w, shot.h);
+        bool gone = OutOfView(shot.x, shot.y, shot.radius) ||
+                    framework::OverlapsSolidCircle(CurrentRoom().Grid(), shot.x, shot.y, shot.radius);
         for (size_t m = 0; !gone && !shot.deflected && m < mobs_.Size(); ++m) {
             if (!mobs_.IsLive(m)) {
                 continue;
             }
-            if (BoxesOverlap(shot, mobs_[m].body)) {
+            if (framework::CircleBoxOverlap(shot, mobs_[m].body)) {
                 if (mobs_[m].guarded) {
                     shot.vx = -shot.vx;
                     shot.vy = -std::fabs(shot.vx);
@@ -808,7 +808,8 @@ void World::MoveEnemyShots() {
     std::erase_if(enemyShots_, [this](EnemyShot& shot) {
         shot.x += framework::PerTick(shot.vx);
         shot.y += framework::PerTick(shot.vy);
-        return OutOfView(shot) || framework::OverlapsSolid(CurrentRoom().Grid(), Left(shot), Top(shot), shot.w, shot.h);
+        return OutOfView(shot.x, shot.y, shot.radius) ||
+               framework::OverlapsSolidCircle(CurrentRoom().Grid(), shot.x, shot.y, shot.radius);
     });
 }
 
@@ -861,7 +862,7 @@ void World::CheckPlayerHits() {
     }
     for (size_t i = 0; i < enemyShots_.size(); ++i) {
         const EnemyShot shot = enemyShots_[i];
-        if (BoxesOverlap(b, shot)) {
+        if (framework::CircleBoxOverlap(shot, b)) {
             enemyShots_.erase(enemyShots_.begin() + static_cast<std::ptrdiff_t>(i));
             HurtPlayer(shot.damage, shot.x);
             return;

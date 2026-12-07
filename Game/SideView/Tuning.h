@@ -32,14 +32,12 @@ struct Tuning {
     // 샷. 화면에 maxShots 발까지 있을 수 있다. 차지샷은 크기와 피해가 다르다
     float shotSpeed = 240.0f;
     int maxShots = 3;
-    float shotWidth = 6.0f;
-    float shotHeight = 4.0f;
+    float shotRadius = 3.0f;
     int shotDamage = 1;
-    float chargedShotWidth = 12.0f;
-    float chargedShotHeight = 10.0f;
+    float chargedShotRadius = 6.0f;
     int chargedShotDamage = 3;
-    // 잡몹이 쏘는 탄의 한 변(정사각형). 속도와 피해는 스크립트가 쏠 때 정한다
-    float enemyShotSize = 6.0f;
+    // 잡몹이 쏘는 탄의 반지름. 속도와 피해는 스크립트가 쏠 때 정한다
+    float enemyShotRadius = 3.0f;
     // 맞은 잡몹이 번쩍이는 틱, 쓰러진 자리의 폭발이 남는 틱
     int hitFlashTicks = 6;
     int explosionTicks = 18;

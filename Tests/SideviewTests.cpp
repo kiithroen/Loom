@@ -11,6 +11,7 @@
 #include <string_view>
 #include <vector>
 
+#include "Framework/HitShapes.h"
 #include "Framework/SpriteAnim.h"
 #include "Framework/WorldSpace.h"
 #include "Game/SideView/CharacterAnim.h"
@@ -1188,9 +1189,9 @@ bool RunShotFireTest(std::string& reason) {
         return false;
     }
     const sideview::Shot& first = shots.front();
-    if (std::fabs(Left(first) - (Right(body) + PerTick(kTuning.shotSpeed))) > kEps || std::fabs(first.y - body.y) > kEps ||
+    if (std::fabs(first.x - first.radius - (Right(body) + PerTick(kTuning.shotSpeed))) > kEps || std::fabs(first.y - body.y) > kEps ||
         first.vx != kTuning.shotSpeed ||
-        first.w != kTuning.shotWidth || first.h != kTuning.shotHeight || first.damage != kTuning.shotDamage || first.charged) {
+        first.radius != kTuning.shotRadius || first.damage != kTuning.shotDamage || first.charged) {
         reason = "샷이 몸통 오른쪽 가운데 높이에서 일반 샷 크기·피해로 shotSpeed 로 나가지 않았다";
         return false;
     }
@@ -1213,7 +1214,7 @@ bool RunShotFireTest(std::string& reason) {
     for (int t = 0; t < wallTicks && !shots.empty(); ++t) {
         world.Step(Hold(0));
         for (const sideview::Shot& shot : shots) {
-            if (Right(shot) > kRightWallLeft + kEps) {
+            if (shot.x + shot.radius > kRightWallLeft + kEps) {
                 reason = "샷이 벽을 파고든 채 남았다";
                 return false;
             }
@@ -1226,7 +1227,7 @@ bool RunShotFireTest(std::string& reason) {
     // 왼쪽을 보면 몸통 왼쪽에서 왼쪽으로 나간다
     world.Step(Hold(-1));
     world.Step(PressShot());
-    if (shots.size() != 1 || std::fabs(Right(shots.front()) - (Left(body) - PerTick(kTuning.shotSpeed))) > kEps ||
+    if (shots.size() != 1 || std::fabs(shots.front().x + shots.front().radius - (Left(body) - PerTick(kTuning.shotSpeed))) > kEps ||
         shots.front().vx != -kTuning.shotSpeed) {
         reason = "왼쪽을 볼 때 샷이 몸통 왼쪽에서 왼쪽으로 나가지 않았다";
         return false;
@@ -1291,8 +1292,7 @@ bool RunChargeShotTest(std::string& reason) {
         return false;
     }
     for (const sideview::Shot& shot : world.Shots()) {
-        if (shot.charged && (shot.w != kTuning.chargedShotWidth || shot.h != kTuning.chargedShotHeight ||
-                             shot.damage != kTuning.chargedShotDamage)) {
+        if (shot.charged && (shot.radius != kTuning.chargedShotRadius || shot.damage != kTuning.chargedShotDamage)) {
             reason = "차지샷의 크기나 피해가 튜닝 값과 다르다";
             return false;
         }
@@ -1471,7 +1471,7 @@ bool RunWallSlideShotTest(std::string& reason) {
     }
     world.Step(PressShot(1));
     const std::vector<sideview::Shot>& shots = world.Shots();
-    if (shots.size() != 1 || shots.front().vx != -kTuning.shotSpeed || Right(shots.front()) > Left(body) + kEps) {
+    if (shots.size() != 1 || shots.front().vx != -kTuning.shotSpeed || shots.front().x + shots.front().radius > Left(body) + kEps) {
         reason = "벽 미끄럼 중 쏜 샷이 벽 반대쪽으로 나가지 않았다";
         return false;
     }
@@ -1740,17 +1740,21 @@ constexpr std::string_view kDeflectRoom =
     "#.P..........t.....#\n"
     "####################\n";
 
-// 적 탄이 고체 타일과 겹친 채 남아 있지 않은지(지워졌어야 한다)
+// 적 탄(원)이 고체 타일과 겹친 채 남아 있지 않은지(지워졌어야 한다). 칸마다 원 가운데에서 가장 가까운 점까지 거리를 본다
 bool EnemyShotsClearOfWalls(const sideview::World& world) {
     const sideview::Room& room = world.CurrentRoom();
     for (const sideview::EnemyShot& shot : world.EnemyShots()) {
-        const int tx0 = static_cast<int>(std::floor(Left(shot) / kTileSize));
-        const int tx1 = static_cast<int>(std::floor((Right(shot) - kEps) / kTileSize));
-        const int ty0 = static_cast<int>(std::floor(Top(shot) / kTileSize));
-        const int ty1 = static_cast<int>(std::floor((Bottom(shot) - kEps) / kTileSize));
+        const int tx0 = static_cast<int>(std::floor((shot.x - shot.radius) / kTileSize));
+        const int tx1 = static_cast<int>(std::floor((shot.x + shot.radius - kEps) / kTileSize));
+        const int ty0 = static_cast<int>(std::floor((shot.y - shot.radius) / kTileSize));
+        const int ty1 = static_cast<int>(std::floor((shot.y + shot.radius - kEps) / kTileSize));
         for (int ty = ty0; ty <= ty1; ++ty) {
             for (int tx = tx0; tx <= tx1; ++tx) {
-                if (room.IsSolid(tx, ty)) {
+                const float nearX = std::clamp(shot.x, framework::TileOrigin(tx, kTileSize), framework::TileOrigin(tx + 1, kTileSize));
+                const float nearY = std::clamp(shot.y, framework::TileOrigin(ty, kTileSize), framework::TileOrigin(ty + 1, kTileSize));
+                const float dx = shot.x - nearX;
+                const float dy = shot.y - nearY;
+                if (room.IsSolid(tx, ty) && dx * dx + dy * dy < shot.radius * shot.radius) {
                     return false;
                 }
             }
@@ -1797,7 +1801,7 @@ bool RunGuardDeflectsShotTest(std::string& reason) {
             break;
         }
         const sideview::Shot& s = world.Shots().front();
-        crossedUpper = crossedUpper || sideview::BoxesOverlap(s, upper.body);
+        crossedUpper = crossedUpper || framework::CircleBoxOverlap(s, upper.body);
         if (s.vx >= 0.0f) {
             reason = "튕긴 샷이 다른 포탑에 다시 튕겼다";
             return false;
@@ -1866,6 +1870,55 @@ bool RunEnemyShotHitsPlayerTest(std::string& reason) {
     if (!hit) {
         reason = "포탑 탄이 플레이어를 맞히지 않았다";
         return false;
+    }
+    return NoRuntimeErrors(world.RuntimeErrors(), reason);
+}
+
+// kTurretRoom 의 포탑 왼쪽에 벽을 세운다. 벽 왼쪽 8칸 자리는 여는 거리 안이지만 벽에 가리고, 포탑 오른쪽은 트여 있다
+constexpr std::string_view kTurretWallRoom =
+    "####################\n"
+    "#..................#\n"
+    "#..................#\n"
+    "#..................#\n"
+    "#..................#\n"
+    "#..........#.......#\n"
+    "#..........#.......#\n"
+    "#..........#.......#\n"
+    "#.P........#.t.....#\n"
+    "####################\n";
+
+// 여는 거리 안이라도 벽에 가린 플레이어에게는 포탑이 열지 않고, 트인 쪽으로 가면 열고 쏜다
+bool RunTurretNeedsSightTest(std::string& reason) {
+    sideview::World world;
+    if (!MakeWorld(world, kTurretWallRoom, reason)) {
+        return false;
+    }
+    if (!StepUntilGrounded(world, Hold(0)) || LiveMobs(world) != 1) {
+        reason = "검사 배치가 틀렸다: 바닥에 서지 않았거나 포탑이 하나 나오지 않았다";
+        return false;
+    }
+    const sideview::Mob& turret = *world.Mobs().begin();
+    PlacePlayer(world, 8.0f * kTileSize, kFloorTop - kTuning.playerHeight);
+    for (int t = 0; t < kStayTicks; ++t) {
+        world.Step(Hold(0));
+        if (!turret.guarded || !world.EnemyShots().empty()) {
+            reason = "벽에 가린 플레이어에게 포탑이 열었다";
+            return false;
+        }
+    }
+    PlacePlayer(world, 16.0f * kTileSize, kFloorTop - kTuning.playerHeight);
+    for (int t = 0; t < kTickLimit && world.EnemyShots().empty(); ++t) {
+        world.Step(Hold(0));
+    }
+    if (world.EnemyShots().empty()) {
+        reason = "트인 쪽의 플레이어에게 포탑이 열고 쏘지 않았다";
+        return false;
+    }
+    for (const sideview::EnemyShot& shot : world.EnemyShots()) {
+        if (shot.vx <= 0.0f) {
+            reason = "포탑 탄이 오른쪽의 플레이어 쪽으로 가지 않는다";
+            return false;
+        }
     }
     return NoRuntimeErrors(world.RuntimeErrors(), reason);
 }
@@ -3273,6 +3326,7 @@ void RunSideviewTests(int& passed, int& failed) {
     RunTest("Sideview/respawn_at_room_entry", RunRespawnAtRoomEntryTest, passed, failed);
     RunTest("Sideview/guard_deflects_shot", RunGuardDeflectsShotTest, passed, failed);
     RunTest("Sideview/enemy_shot_hits_player", RunEnemyShotHitsPlayerTest, passed, failed);
+    RunTest("Sideview/turret_needs_sight", RunTurretNeedsSightTest, passed, failed);
     RunTest("Sideview/boss_room_lock", RunBossRoomLockTest, passed, failed);
     RunTest("Sideview/boss_phase_watch", RunBossPhaseWatchTest, passed, failed);
     RunTest("Sideview/boss_unlocks_ability", RunBossUnlocksAbilityTest, passed, failed);
