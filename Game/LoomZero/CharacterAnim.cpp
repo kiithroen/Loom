@@ -1,7 +1,7 @@
 #include "CharacterAnim.h"
 
 #include <array>
-#include <span>
+#include <vector>
 
 #include "Room.h"
 #include "World.h"
@@ -22,6 +22,8 @@ constexpr std::string_view kWalk = "walk";
 
 // PlayerAnimTag 가 고를 수 있는 태그 전부
 constexpr std::array<std::string_view, 7> kPlayerTags{kIdle, kRun, kJump, kFall, kWall, kDash, kHurt};
+// 플레이어 스크립트(Player.loom)가 WaitAttack 으로 트는 베기 태그. 시트를 읽을 때 미리 확인해 베는 순간의 런타임 오류를 막는다
+constexpr std::array<std::string_view, 3> kPlayerAttackTags{"slash1", "slash2", "airslash"};
 
 const loom::FolderFile* FindFile(const std::vector<loom::FolderFile>& files, std::string_view fileName) {
     for (const loom::FolderFile& file : files) {
@@ -59,12 +61,25 @@ bool LoadCharacterSheets(const std::filesystem::path& dir, std::vector<Character
             return false;
         }
         const bool player = name == kPlayerSheet;
-        for (const std::string_view tag : player ? std::span<const std::string_view>(kPlayerTags)
-                                                 : std::span<const std::string_view>(&kIdle, 1)) {
+        std::vector<std::string_view> tags(1, kIdle);
+        if (player) {
+            tags.assign(kPlayerTags.begin(), kPlayerTags.end());
+            tags.insert(tags.end(), kPlayerAttackTags.begin(), kPlayerAttackTags.end());
+        }
+        for (const std::string_view tag : tags) {
             if (set->FindClip(tag) < 0) {
                 error = fileName + ": 태그 " + std::string(tag) + " 가 없다";
                 return false;
             }
+        }
+        // 베기 판정은 공격 상자 슬라이스와 그 상자를 켜는 같은 이름 이벤트가 둘 다 있어야 한다
+        if (player && set->FindBox(kAttackBox) < 0) {
+            error = fileName + ": 상자 " + std::string(kAttackBox) + " 가 없다";
+            return false;
+        }
+        if (player && set->FindEvent(kAttackBox) < 0) {
+            error = fileName + ": 이벤트 " + std::string(kAttackBox) + " 가 없다";
+            return false;
         }
         next.push_back({std::string(name), std::move(set)});
     }

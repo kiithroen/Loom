@@ -2708,9 +2708,13 @@ bool RunSpriteSheetErrorsTest(std::string& reason) {
         std::string from;  // 비면 파일을 뺀다
         std::string to;
         std::string expect;  // 오류의 앞부분
+        bool all = false;    // from 을 모두 바꾼다
     };
     const std::vector<Case> cases = {
         {"Player.json", "\"name\": \"hurt\"", "\"name\": \"ouch\"", "Player.json: 태그 hurt 가 없다"},
+        {"Player.json", "\"name\": \"slash2\"", "\"name\": \"slashX\"", "Player.json: 태그 slash2 가 없다"},
+        {"Player.json", "\"name\": \"attack\"", "\"name\": \"strike\"", "Player.json: 상자 attack 가 없다"},
+        {"Player.json", "\"data\": \"attack\"", "\"data\": \"swing\"", "Player.json: 이벤트 attack 가 없다", true},
         {"Walker.json", "\"name\": \"idle\"", "\"name\": \"rest\"", "Walker.json: 태그 idle 가 없다"},
         {"Walker.json", "", "", "Walker.json: 캐릭터 시트가 없다"},
         {"Walker.json", "{", "[", "Walker.json: "},
@@ -2722,12 +2726,15 @@ bool RunSpriteSheetErrorsTest(std::string& reason) {
                 g_fakeSheets.push_back(file);
             } else if (!c.from.empty()) {
                 loom::FolderFile changed = file;
-                const size_t at = changed.text.find(c.from);
+                size_t at = changed.text.find(c.from);
                 if (at == std::string::npos) {
                     reason = c.file + " 에서 바꿀 글자를 찾지 못했다(고정 데이터가 바뀌었다)";
                     return false;
                 }
-                changed.text.replace(at, c.from.size(), c.to);
+                do {
+                    changed.text.replace(at, c.from.size(), c.to);
+                    at = c.all ? changed.text.find(c.from, at + c.to.size()) : std::string::npos;
+                } while (at != std::string::npos);
                 g_fakeSheets.push_back(std::move(changed));
             }
         }
