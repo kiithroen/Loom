@@ -6,9 +6,11 @@
 // framework::GraphicsBaselineFailure 의 그래픽 기준 판정,
 // framework::OptionsText 의 키=값 줄 규칙과 공통 옵션(GameOptions) 읽기·쓰기·마스터 볼륨 곡선, framework::OptionsMenu 의 줄·커서·값 바꾸기 규칙,
 // framework::FxPulse 의 센 쪽 우선·선형 감쇠와 framework::ScreenShake 의 결정적 오프셋 규칙,
-// 월드 좌표 규약 도우미(Framework/WorldSpace.h)의 반올림·칸 번호·틱 변환을 확인한다
+// 월드 좌표 규약 도우미(Framework/WorldSpace.h)의 반올림·칸 번호·틱 변환,
+// 화면 터치 스틱과 터치 탭 모드(framework::TouchTaps, InputState 의 탭 누적) 규칙을 확인한다
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <cstdio>
 #include <cstdint>
@@ -23,6 +25,7 @@
 #include "Framework/GraphicsBaseline.h"
 #include "Framework/HitShapes.h"
 #include "Framework/HotReload.h"
+#include "Framework/Input.h"
 #include "Framework/ObjectTable.h"
 #include "Framework/Options.h"
 #include "Framework/OptionsMenu.h"
@@ -33,6 +36,7 @@
 #include "Framework/SpriteGlow.h"
 #include "Framework/TextFit.h"
 #include "Framework/TouchStick.h"
+#include "Framework/TouchTaps.h"
 #include "Framework/WorldSpace.h"
 #include "Loom/ScriptRuntime.h"
 #include "TestSupport.h"
@@ -1598,6 +1602,147 @@ bool RunTouchStickCaptureTest(std::string& reason) {
     return true;
 }
 
+// 선택지를 줄 번호로 바로 답한다(터치로 줄을 고를 때). 숨긴·범위 밖 번호와 대사에는 답하지 않는다
+bool RunChoicePromptAnswerAtTest(std::string& reason) {
+    framework::ChoicePrompt prompt;
+    prompt.Ask({"A", "", "C"});
+    prompt.AnswerAt(1);
+    prompt.AnswerAt(3);
+    prompt.AnswerAt(-1);
+    if (prompt.answered || !prompt.open || prompt.cursor != 0) {
+        reason = "숨긴 선택지나 범위 밖 번호로 답했거나 커서가 옮겨졌다";
+        return false;
+    }
+    prompt.AnswerAt(2);
+    if (!prompt.answered || prompt.open || prompt.cursor != 2) {
+        reason = "보이는 2 번 선택지로 답하지 않았다";
+        return false;
+    }
+    prompt.AnswerAt(0);
+    if (prompt.cursor != 2) {
+        reason = "이미 답한 질문의 커서가 다시 옮겨졌다";
+        return false;
+    }
+    prompt.Ask({});
+    prompt.AnswerAt(0);
+    if (prompt.answered) {
+        reason = "대사(선택지 없음)에 줄 번호로 답했다";
+        return false;
+    }
+    return true;
+}
+
+// 터치 탭 모드: 탭 모드에서 새로 닿은 손가락만 탭이고, 탭한 손가락은 탭 모드가 끝나도 뗄 때까지 스틱·버튼에 넘기지 않는다.
+// 제외 영역(일시정지 버튼)에서 닿은 손가락과 탭 모드 전부터 닿아 있던 손가락은 그대로 넘긴다
+bool RunTouchTapsTest(std::string& reason) {
+    using framework::TouchPoint;
+    using framework::TouchRect;
+    using framework::TouchTaps;
+    const TouchRect pause{900.0f, 0.0f, 60.0f, 60.0f};
+    TouchTaps taps;
+    std::array<TouchPoint, TouchTaps::kMaxPoints> rest{};
+    int restCount = 0;
+    auto step = [&](std::initializer_list<TouchPoint> points, bool tapMode) {
+        const std::vector<TouchPoint> list(points);
+        restCount = taps.Update(list, tapMode, pause, rest);
+    };
+    auto passes = [&](int id) {
+        for (int i = 0; i < restCount; ++i) {
+            if (rest[static_cast<size_t>(i)].id == id) {
+                return true;
+            }
+        }
+        return false;
+    };
+
+    // 탭 모드가 아닐 때 닿은 손가락은 탭이 아니고, 탭 모드가 되어도 계속 넘긴다
+    step({{1, {100.0f, 300.0f}}}, false);
+    if (taps.Tapped() || !passes(1)) {
+        reason = "탭 모드가 아닐 때 닿은 손가락을 탭으로 잡았다";
+        return false;
+    }
+    step({{1, {100.0f, 300.0f}}}, true);
+    if (taps.Tapped() || !passes(1) || taps.Holding()) {
+        reason = "탭 모드 전부터 닿아 있던 손가락을 탭으로 잡았다";
+        return false;
+    }
+    // 탭 모드에서 새로 닿은 손가락은 그 프레임에만 탭이고, 닿아 있는 동안 넘기지 않는다
+    step({{1, {100.0f, 300.0f}}, {2, {500.0f, 400.0f}}}, true);
+    if (!taps.Tapped() || taps.TapPos().x != 500.0f || taps.TapPos().y != 400.0f || passes(2) || !passes(1) ||
+        !taps.Holding()) {
+        reason = "탭 모드에서 새로 닿은 손가락을 그 자리의 탭으로 잡지 않았다";
+        return false;
+    }
+    step({{2, {520.0f, 410.0f}}}, true);
+    if (taps.Tapped() || passes(2) || !taps.Holding()) {
+        reason = "닿아 있는 탭 손가락을 다시 탭으로 셌거나 넘겼다";
+        return false;
+    }
+    // 일시정지 버튼에서 닿은 손가락은 탭이 아니라 그대로 넘긴다
+    step({{2, {520.0f, 410.0f}}, {3, {920.0f, 20.0f}}}, true);
+    if (taps.Tapped() || !passes(3)) {
+        reason = "일시정지 버튼에서 닿은 손가락을 탭으로 잡았다";
+        return false;
+    }
+    // 탭 모드가 끝나도 탭한 손가락은 뗄 때까지 넘기지 않는다
+    step({{2, {100.0f, 300.0f}}}, false);
+    if (taps.Tapped() || passes(2) || !taps.Holding()) {
+        reason = "탭 모드가 끝나자 탭한 손가락을 스틱·버튼에 넘겼다";
+        return false;
+    }
+    step({}, false);
+    if (taps.Holding()) {
+        reason = "탭한 손가락을 뗐는데 잡고 있다";
+        return false;
+    }
+    // 뗀 뒤 같은 id 로 다시 닿으면 새 손가락이다(안드로이드는 id 를 다시 쓴다)
+    step({{2, {300.0f, 300.0f}}}, false);
+    if (!passes(2)) {
+        reason = "뗀 뒤 다시 닿은 손가락을 넘기지 않았다";
+        return false;
+    }
+    step({}, true);
+    step({{2, {300.0f, 300.0f}}}, true);
+    if (!taps.Tapped() || passes(2)) {
+        reason = "뗀 뒤 같은 id 로 다시 탭했는데 탭으로 잡지 않았다";
+        return false;
+    }
+    taps.Reset();
+    if (taps.Holding() || taps.Tapped()) {
+        reason = "Reset 뒤에도 탭을 잡고 있다";
+        return false;
+    }
+    return true;
+}
+
+// 틱 사이 여러 렌더 프레임의 탭은 놓치지 않고 쌓이며(자리는 마지막 탭) 틱이 받으면 지워진다
+bool RunInputStateTapTest(std::string& reason) {
+    framework::InputState pending;
+    framework::InputState frame;
+    frame.tapped = true;
+    frame.tapX = 10.0f;
+    frame.tapY = 20.0f;
+    pending.Accumulate(frame);
+    pending.Accumulate(framework::InputState{});
+    if (!pending.tapped || pending.tapX != 10.0f || pending.tapY != 20.0f) {
+        reason = "탭 없는 프레임이 쌓인 탭을 지웠다";
+        return false;
+    }
+    frame.tapX = 30.0f;
+    frame.tapY = 40.0f;
+    pending.Accumulate(frame);
+    if (pending.tapX != 30.0f || pending.tapY != 40.0f) {
+        reason = "탭 자리가 마지막 탭이 아니다";
+        return false;
+    }
+    pending.ConsumeEdges();
+    if (pending.tapped) {
+        reason = "틱이 받은 뒤에도 탭이 남았다";
+        return false;
+    }
+    return true;
+}
+
 }  // namespace
 
 void RunFrameworkTests(int& passed, int& failed) {
@@ -1610,6 +1755,7 @@ void RunFrameworkTests(int& passed, int& failed) {
     RunTest("Framework/script_slot", RunScriptSlotTest, passed, failed);
     RunTest("Framework/choice_prompt", RunChoicePromptTest, passed, failed);
     RunTest("Framework/choice_prompt_and_slot_reentry", RunChoicePromptAndSlotReentryEdgeTest, passed, failed);
+    RunTest("Framework/choice_prompt_answer_at", RunChoicePromptAnswerAtTest, passed, failed);
     RunTest("Framework/profiler_toggle", RunProfilerToggleTest, passed, failed);
     RunTest("Framework/profiler_tree", RunProfilerTreeTest, passed, failed);
     RunTest("Framework/profiler_unbalanced", RunProfilerUnbalancedTest, passed, failed);
@@ -1627,4 +1773,6 @@ void RunFrameworkTests(int& passed, int& failed) {
     RunTest("Framework/screen_shake", RunScreenShakeTest, passed, failed);
     RunTest("Framework/touch_stick_axes", RunTouchStickAxesTest, passed, failed);
     RunTest("Framework/touch_stick_capture", RunTouchStickCaptureTest, passed, failed);
+    RunTest("Framework/touch_taps", RunTouchTapsTest, passed, failed);
+    RunTest("Framework/input_state_tap", RunInputStateTapTest, passed, failed);
 }

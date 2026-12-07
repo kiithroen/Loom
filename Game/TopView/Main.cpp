@@ -8,6 +8,7 @@
 #include "Art.h"
 #include "Audio.h"
 #include "DebugUi.h"
+#include "DialogueLayout.h"
 #include "Framework/App.h"
 #include "Framework/AssetDir.h"
 #include "Framework/ErrorStrip.h"
@@ -222,6 +223,7 @@ int main(int argc, char** argv) {
         gameInput.guard = input.IsDown(framework::Button::Secondary);
         gameInput.guardPressed = input.IsPressed(framework::Button::Secondary);
         gameInput.roll = !restartedByAction && input.IsPressed(framework::Button::Roll);
+        game::ApplyDialogueTap(world.Dialogue(), game::kVirtualWidth, game::kVirtualHeight, input, gameInput, MeasureText);
 #if !defined(NDEBUG)
         // 프로파일러가 켜져 있으면 스킬 버튼은 스킬 대신 부하 시험 적을 띄운다
         const bool stressSpawn = framework::Profiler::Instance().Enabled() && input.IsPressed(framework::Button::Skill);
@@ -239,6 +241,7 @@ int main(int argc, char** argv) {
         heldInput.guardPressed = false;
         heldInput.roll = false;
         heldInput.skill = false;
+        heldInput.choice = -1;
         for (int s = 0; s < stepsToRun; ++s) {
             world.Step(s == 0 ? gameInput : heldInput);
         }
@@ -269,6 +272,9 @@ int main(int argc, char** argv) {
             playerWalkTicks = 0;
         }
     };
+
+    // 대화 중에는 터치 조작을 숨기고 탭으로 넘긴다(대화창이 화면 아래 스틱·버튼 자리를 덮는다). 일시정지 화면은 스틱으로 고른다
+    hooks.touchTapMode = [&]() { return world.Dialogue().active && !paused; };
 
     hooks.onRender = [&](int width, int height) {
         game::RenderWorld(atlas, world, width, height,

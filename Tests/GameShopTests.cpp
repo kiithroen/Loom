@@ -4,11 +4,13 @@
 #include <array>
 #include <climits>
 #include <cmath>
+#include <cstring>
 #include <format>
 #include <optional>
 #include <string>
 #include <vector>
 
+#include "DialogueLayout.h"
 #include "TestSupport.h"
 #include "World.h"
 
@@ -441,6 +443,117 @@ bool TestShopRefusalAndMenu(std::string& reason) {
     return true;
 }
 
+// 터치 탭으로 선택지 고르기: 탭한 줄(숨긴 선택지는 건너뛴 보이는 줄)로 답하고, 선택지 상자 밖 탭은 지금 커서로 답하지 않고 버린다.
+// 캔버스 크기와 글자 폭은 자리 잡기용이다(앱은 가상 해상도와 raylib MeasureText 를 쓴다)
+bool TestDialogueChoiceTap(std::string& reason) {
+    constexpr int kW = 320;
+    constexpr int kH = 180;
+    auto measure = [](const char* text, int size) { return static_cast<int>(std::strlen(text)) * size / 2; };
+    using Layout = game::DialogueLayout;
+    auto rowY = [](const Layout& l, int row) {
+        return static_cast<float>(l.choiceY + Layout::kChoicePadTop + row * Layout::kLineH) + Layout::kLineH * 0.5f;
+    };
+
+    // 줄과 인자 자리: 숨긴 0 번을 건너뛰고 보이는 줄 순서대로다. 상자 위아래 여백은 가까운 줄, 상자 밖은 -1
+    game::DialogueState menu;
+    menu.active = true;
+    menu.choosing = true;
+    menu.text = "Hello";
+    menu.prompt.Ask({"", "Second", "Third"});
+    const Layout l = game::ComputeDialogueLayout(menu, kW, kH, measure);
+    const float midX = static_cast<float>(l.choiceX) + static_cast<float>(l.choiceW) * 0.5f;
+    if (l.visibleChoices != 2 || game::DialogueChoiceAt(menu, kW, kH, midX, rowY(l, 0), measure) != 1 ||
+        game::DialogueChoiceAt(menu, kW, kH, midX, rowY(l, 1), measure) != 2) {
+        reason = "선택지 줄이 숨긴 선택지를 건너뛴 인자 자리로 이어지지 않는다";
+        return false;
+    }
+    if (game::DialogueChoiceAt(menu, kW, kH, midX, static_cast<float>(l.choiceY), measure) != 1 ||
+        game::DialogueChoiceAt(menu, kW, kH, midX, static_cast<float>(l.choiceY + l.choiceH) - 0.5f, measure) != 2) {
+        reason = "선택지 상자 위아래 여백이 가까운 줄로 이어지지 않는다";
+        return false;
+    }
+    if (game::DialogueChoiceAt(menu, kW, kH, static_cast<float>(l.choiceX) - 0.5f, rowY(l, 0), measure) != -1 ||
+        game::DialogueChoiceAt(menu, kW, kH, midX, static_cast<float>(l.choiceY + l.choiceH), measure) != -1) {
+        reason = "선택지 상자 밖 자리가 선택지로 이어졌다";
+        return false;
+    }
+
+    // 상인 흥정: 상자 밖 탭은 버리고, 둘째 줄(거절) 탭은 사지 않고 답하며, 첫 줄 탭은 산다
+    game::World world;
+    if (!LoadFullWorld(world, reason)) {
+        return false;
+    }
+    world.NewRun(3);
+    world.Step({});
+    if (!EnterShop(world, reason)) {
+        return false;
+    }
+    const game::ShopShelf* shelf = ShelfAt(world, 0);
+    if (!shelf || shelf->sold) {
+        reason = "0 번 진열대에 물건이 없다";
+        return false;
+    }
+    const int price = shelf->price;
+    world.SetGold(price);
+    // 탭은 앱에서 Action 누름으로도 들어온다
+    auto tapAt = [&](float x, float y) {
+        framework::InputState tap;
+        tap.tapped = true;
+        tap.tapX = x;
+        tap.tapY = y;
+        game::Input in = kPressA;
+        game::ApplyDialogueTap(world.Dialogue(), kW, kH, tap, in, measure);
+        world.Step(in);
+    };
+    auto openOfferChoice = [&]() {
+        if (!OpenOffer(world, *ShelfAt(world, 0), reason)) {
+            return false;
+        }
+        AdvanceLine(world);
+        if (!world.Dialogue().choosing || world.Dialogue().prompt.options.size() != 2) {
+            reason = "흥정 대사 다음에 사기·거절 선택지가 뜨지 않았다";
+            return false;
+        }
+        return true;
+    };
+    if (!openOfferChoice()) {
+        return false;
+    }
+    Layout offer = game::ComputeDialogueLayout(world.Dialogue(), kW, kH, measure);
+    tapAt(static_cast<float>(offer.choiceX) - 1.0f, rowY(offer, 0));
+    if (!world.Dialogue().choosing || world.Dialogue().prompt.answered || world.Gold() != price) {
+        reason = "선택지 상자 밖 탭이 지금 커서로 답했다";
+        return false;
+    }
+    tapAt(static_cast<float>(offer.choiceX + 1), rowY(offer, 1));
+    if (world.Dialogue().active && world.Dialogue().choosing && !world.Dialogue().prompt.answered) {
+        reason = "거절 줄을 탭했는데 답하지 않았다";
+        return false;
+    }
+    if (world.Gold() != price || ShelfAt(world, 0)->sold) {
+        reason = "거절 줄을 탭했는데 샀다";
+        return false;
+    }
+    for (int i = 0; i < 4 && world.Dialogue().active; ++i) {
+        AdvanceLine(world);
+    }
+    world.Step({});
+    if (world.Dialogue().active) {
+        reason = "거절한 뒤 대화창이 닫히지 않았다";
+        return false;
+    }
+    if (!openOfferChoice()) {
+        return false;
+    }
+    offer = game::ComputeDialogueLayout(world.Dialogue(), kW, kH, measure);
+    tapAt(static_cast<float>(offer.choiceX + offer.choiceW - 1), rowY(offer, 0));
+    if (world.Gold() != 0 || !ShelfAt(world, 0)->sold) {
+        reason = std::format("사기 줄을 탭했는데 사지 않았다 (골드 {})", world.Gold());
+        return false;
+    }
+    return true;
+}
+
 bool TestDialogueClosesWhenSpeakerLeaves(std::string& reason) {
     game::World world;
     if (!LoadFullWorld(world, reason)) {
@@ -668,5 +781,6 @@ void RunGameShopTests(int& passed, int& failed) {
     RunTest("Game/shop_refusal_and_menu", TestShopRefusalAndMenu, passed, failed);
     RunTest("Game/shop_item_effects", TestShopItemEffects, passed, failed);
     RunTest("Game/shop_economy", TestShopEconomy, passed, failed);
+    RunTest("Game/dialogue_choice_tap", TestDialogueChoiceTap, passed, failed);
     RunTest("Game/dialogue_closes_when_speaker_leaves", TestDialogueClosesWhenSpeakerLeaves, passed, failed);
 }

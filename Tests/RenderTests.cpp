@@ -1711,7 +1711,7 @@ bool TestTouchLayout(std::string& error) {
 }
 
 // 화면 터치 조작 그리기: 숨긴 버튼은 그리지 않고 나머지와 스틱 받침은 그린다. 스틱이 손가락을 잡으면 손잡이가 그 자리에 진하게
-// 그려진다(데스크톱의 논리 픽셀 배율은 1 이다)
+// 그려진다. 탭 모드에서는 일시정지 버튼만 그린다(데스크톱의 논리 픽셀 배율은 1 이다)
 bool TestTouchOverlayButtons(std::string& error) {
     constexpr int kW = 480;
     constexpr int kH = 270;
@@ -1769,6 +1769,18 @@ bool TestTouchOverlayButtons(std::string& error) {
     const std::vector<Color> held = draw({}, &stick);
     if (!stick.Held() || at(held, sideX, g.rest.y).r <= at(all, sideX, g.rest.y).r) {
         error = "스틱을 잡고 끈 자리에 손잡이를 그리지 않았다";
+        return false;
+    }
+
+    // 터치 탭 모드: 이동 스틱과 A·B·C·S 는 숨기고 일시정지 버튼만 그린다
+    const framework::TouchControls tapMode{framework::kTouchButtons, framework::TouchStickMode::EightWay, true};
+    const std::vector<Color> tap = draw(tapMode, nullptr);
+    if (painted(tap, layout.action) || painted(tap, layout.skill) || !SameColor(at(tap, sideX, g.rest.y), BLACK)) {
+        error = "탭 모드에서 A·S 버튼이나 스틱 받침을 그렸다";
+        return false;
+    }
+    if (!painted(tap, layout.pause)) {
+        error = "탭 모드에서 일시정지 버튼을 그리지 않았다";
         return false;
     }
     return true;

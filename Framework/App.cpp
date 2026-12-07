@@ -437,6 +437,7 @@ struct AppState {
     uint32_t prevTouchDown = 0;
     int prevTouchCount = 0;
     TouchStick touchStick;
+    TouchTaps touchTaps;
     bool started = false;
     bool touchOverlayActive = false;
     bool prevTouchOverlayActive = false;
@@ -646,10 +647,12 @@ struct AppState {
     // 한 프레임: 입력 → 고정 틱(0번 이상) → 틱이 돌았으면 가상 해상도 캔버스에 그리기 → 창에 늘려 그리고 HUD → 버퍼 교체.
     // 프로파일러 구역도 이 단계대로 나눈다. 버퍼 교체(EndDrawing)는 프레임 제한·수직 동기 대기를 포함하므로 기다리는 구역이다.
     // EndDrawing 은 입력 이벤트 폴링과 프레임 시간 측정도 하므로 그릴 것이 없는 프레임에도 늘 부른다
-    // 지금 보이는 화면 터치 버튼. 프로파일러가 켜져 있으면 개발용 버튼을 더한다
+    // 지금 화면 터치 조작. 프로파일러가 켜져 있으면 개발용 버튼을 더한다. 탭 모드는 게임에 묻는다(입력과 그리기 사이에 틱이
+    // 상태를 바꿀 수 있어 그릴 때 다시 묻는다)
     TouchControls ActiveTouchControls() const {
         const uint32_t profiler = Profiler::Instance().Enabled() ? config.profilerTouchButtons : 0u;
-        return {(config.touchButtons | profiler) & kTouchButtons, config.touchStick};
+        const bool tapMode = hooks.touchTapMode && hooks.touchTapMode();
+        return {(config.touchButtons | profiler) & kTouchButtons, config.touchStick, tapMode};
     }
 
     void Frame() {
@@ -682,8 +685,16 @@ struct AppState {
             g_touchOverlayActive = touchOverlayActive;
             const bool blockKeyboard = hooks.shouldBlockKeyboard && hooks.shouldBlockKeyboard();
             const bool blockMouse = consumedMouse || (hooks.shouldBlockMouse && hooks.shouldBlockMouse());
-            InputState frame = PollInput(touchOverlayActive, !blockKeyboard, !blockMouse, ActiveTouchControls(), &touchStick);
+            InputState frame =
+                PollInput(touchOverlayActive, !blockKeyboard, !blockMouse, ActiveTouchControls(), &touchStick, &touchTaps);
             if (touchOverlayActive) {
+                if (touchTaps.Tapped()) {
+                    const TouchVec at = touchTaps.TapPos();
+                    const Vector2 onCanvas = canvas->ScreenToCanvas({at.x, at.y}, options.integerScaling);
+                    frame.tapped = true;
+                    frame.tapX = onCanvas.x;
+                    frame.tapY = onCanvas.y;
+                }
                 uint32_t touchDown = frame.down & kTouchButtons;
                 // 터치 엣지는 이전 프레임과 비교해 보완한다
                 frame.pressed |= (touchDown & ~prevTouchDown);
@@ -777,6 +788,7 @@ struct AppState {
         pendingInput = {};
         prevTouchDown = {};
         touchStick.Reset();
+        touchTaps.Reset();
         if (started && hooks.onSuspend) {
             hooks.onSuspend();
         }
@@ -998,7 +1010,8 @@ bool TouchButtonContains(Rectangle button, Vector2 point) {
     return CheckCollisionPointCircle(point, {button.x + r, button.y + button.height * 0.5f}, r * 1.15f);
 }
 
-InputState PollInput(bool touchOverlay, bool readKeyboard, bool readMouse, const TouchControls& touch, TouchStick* stick) {
+InputState PollInput(bool touchOverlay, bool readKeyboard, bool readMouse, const TouchControls& touch, TouchStick* stick,
+                     TouchTaps* taps) {
     InputState state{};
     if (readKeyboard) {
         if (IsKeyDown(KEY_A) || IsKeyDown(KEY_LEFT)) state.moveX -= 1.0f;
@@ -1064,11 +1077,25 @@ InputState PollInput(bool touchOverlay, bool readKeyboard, bool readMouse, const
 
     if (touchOverlay) {
         const TouchLayout layout = ComputeTouchLayout(GetScreenWidth(), GetScreenHeight(), DisplayScale());
-        const TouchFrame frame = ReadTouchFrame();
-        // 마우스를 막은 프레임에도 스틱을 갱신해 손가락마다 닿기 시작한 자리를 놓치지 않는다
+        const uint32_t visible = touch.VisibleButtons();
+        TouchFrame frame = ReadTouchFrame();
+        if (taps != nullptr) {
+            // 탭으로 잡은 손가락은 스틱·버튼에서 뺀다. 일시정지 버튼에서 닿은 손가락은 탭이 아니라 일시정지다
+            const Rectangle p = layout.pause;
+            const TouchRect pause = (visible & Mask(Button::Pause)) != 0 ? TouchRect{p.x, p.y, p.width, p.height} : TouchRect{};
+            const TouchFrame all = frame;
+            frame.count = taps->Update(all.View(), touch.tapMode && readMouse, pause, frame.points);
+            if (taps->Tapped()) {
+                state.pressed |= Mask(Button::Action);
+            }
+            if (touch.tapMode && readMouse && taps->Holding()) {
+                state.down |= Mask(Button::Action);
+            }
+        }
+        // 마우스를 막은 프레임과 탭 모드에도 스틱을 갱신해 손가락마다 닿기 시작한 자리를 놓치지 않는다
         std::optional<int> stickId;
         if (stick != nullptr) {
-            const TouchVec axes = stick->Update(layout.stick, frame.View(), touch.stick, readMouse);
+            const TouchVec axes = stick->Update(layout.stick, frame.View(), touch.stick, readMouse && !touch.tapMode);
             state.moveX += axes.x;
             state.moveY += axes.y;
             if (stick->Held()) {
@@ -1077,7 +1104,7 @@ InputState PollInput(bool touchOverlay, bool readKeyboard, bool readMouse, const
         }
         auto readButton = [&](Rectangle rect, Button button) {
             const bool round = button != Button::Pause;
-            if (readMouse && (touch.buttons & Mask(button)) != 0 && AnyPointerOnButton(frame.View(), rect, round, stickId)) {
+            if (readMouse && (visible & Mask(button)) != 0 && AnyPointerOnButton(frame.View(), rect, round, stickId)) {
                 state.down |= Mask(button);
             }
         };
@@ -1103,13 +1130,15 @@ void DrawTouchOverlay(int screenW, int screenH, const TouchControls& touch, cons
     Color border{255, 255, 255, 110};
 
     // 이동 스틱: 받침 원과 손잡이. 잡고 있으면 손잡이가 손가락을 따라가고 진하게 보인다
-    const bool held = stick != nullptr && stick->Held();
-    const TouchVec base = held ? stick->Base() : layout.stick.rest;
-    const TouchVec knob = held ? stick->Knob() : layout.stick.rest;
-    const float radius = layout.stick.radius;
-    DrawCircleV({base.x, base.y}, radius, fill);
-    DrawRing({base.x, base.y}, radius - line, radius, 0.0f, 360.0f, 64, border);
-    DrawCircleV({knob.x, knob.y}, radius * 0.42f, held ? Color{255, 255, 255, 120} : Color{255, 255, 255, 70});
+    if (!touch.tapMode) {
+        const bool held = stick != nullptr && stick->Held();
+        const TouchVec base = held ? stick->Base() : layout.stick.rest;
+        const TouchVec knob = held ? stick->Knob() : layout.stick.rest;
+        const float radius = layout.stick.radius;
+        DrawCircleV({base.x, base.y}, radius, fill);
+        DrawRing({base.x, base.y}, radius - line, radius, 0.0f, 360.0f, 64, border);
+        DrawCircleV({knob.x, knob.y}, radius * 0.42f, held ? Color{255, 255, 255, 120} : Color{255, 255, 255, 70});
+    }
 
     auto drawLabel = [&](Rectangle r, const char* label, int size) {
         const int textW = MeasureText(label, size);
@@ -1117,7 +1146,7 @@ void DrawTouchOverlay(int screenW, int screenH, const TouchControls& touch, cons
                  static_cast<int>(r.y + (r.height - static_cast<float>(size)) * 0.5f), size, WHITE);
     };
     auto drawButton = [&](Rectangle r, Button button, const char* label) {
-        if ((touch.buttons & Mask(button)) == 0) {
+        if ((touch.VisibleButtons() & Mask(button)) == 0) {
             return;
         }
         if (button == Button::Pause) {

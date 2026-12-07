@@ -25,6 +25,11 @@ struct InputState {
     uint32_t down = 0;      // 현재 눌려 있는 버튼 비트마스크
     uint32_t pressed = 0;   // 이번 프레임/틱에 새로 눌린 상승 에지
     uint32_t released = 0;  // 이번 프레임/틱에 떼어진 하강 에지
+    // 터치 탭 모드(AppHooks::touchTapMode)에서 이번 프레임/틱에 화면을 새로 탭했는지와 그 자리(가상 해상도 캔버스 좌표).
+    // 여러 번 탭했으면 마지막 자리다. 앱 루프가 채운다
+    bool tapped = false;
+    float tapX = 0.0f;
+    float tapY = 0.0f;
 
     bool IsDown(Button b) const { return (down & Mask(b)) != 0; }
     bool IsPressed(Button b) const { return (pressed & Mask(b)) != 0; }
@@ -37,11 +42,17 @@ struct InputState {
         down = frame.down;
         pressed |= frame.pressed;
         released |= frame.released;
+        if (frame.tapped) {
+            tapped = true;
+            tapX = frame.tapX;
+            tapY = frame.tapY;
+        }
     }
 
     void ConsumeEdges() {
         pressed = 0;
         released = 0;
+        tapped = false;
     }
 };
 

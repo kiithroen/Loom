@@ -66,6 +66,16 @@ struct ChoicePrompt {
         }
     }
 
+    // 떠 있는 선택지에 인자 자리 index 로 답한다(터치로 줄을 골랐을 때). 커서도 거기로 옮긴다.
+    // 대사이거나 범위 밖·숨긴 선택지면 아무것도 하지 않는다
+    void AnswerAt(int index) {
+        if (!open || index < 0 || static_cast<size_t>(index) >= options.size() || options[static_cast<size_t>(index)].empty()) {
+            return;
+        }
+        cursor = index;
+        Answer();
+    }
+
     // 답하지 않은 채 닫는다. serial 이 늘어 기다리던 쪽은 밀려난 것으로 본다
     void Close() {
         open = false;

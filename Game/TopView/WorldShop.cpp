@@ -286,6 +286,13 @@ void World::StepDialogueInput(const Input& input) {
         dialogue_.revealed = input.attack ? dialogue_.textLength : dialogue_.revealed + 1;
         return;
     }
+    if (dialogue_.choosing && input.choice >= 0) {
+        dialogue_.prompt.AnswerAt(input.choice);
+        if (dialogue_.prompt.answered) {
+            EmitSfx(SfxId::DialogueAdvance);
+        }
+        return;
+    }
     if (dialogue_.choosing) {
         const int nav = input.moveY < -0.5f ? -1 : (input.moveY > 0.5f ? 1 : 0);
         if (dialogue_.navPrev != 2 && nav != 0 && nav != dialogue_.navPrev) {

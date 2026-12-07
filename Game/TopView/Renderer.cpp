@@ -9,6 +9,7 @@
 #include <string_view>
 #include <vector>
 
+#include "DialogueLayout.h"
 #include "Framework/ErrorStrip.h"
 #include "Framework/Profiler.h"
 #include "Loom/RuntimeTools.h"
@@ -144,14 +145,15 @@ std::vector<std::string> WrapText(std::string_view text, int maxWidth, int fontS
 
 // 아래쪽 대화창(말하는 이 꼬리표·줄바꿈한 대사·넘김 표시)과 그 위 오른쪽의 선택지 상자를 그린다
 void DrawDialogue(const game::SpriteAtlas& atlas, const game::DialogueState& dialogue, int width, int height, int64_t tick) {
-    constexpr int kFont = 10;
-    constexpr int kLineH = 11;
-    constexpr int kMaxLines = 3;
+    constexpr int kFont = game::DialogueLayout::kFont;
+    constexpr int kLineH = game::DialogueLayout::kLineH;
+    constexpr int kMaxLines = game::DialogueLayout::kMaxLines;
     const Color back = Color{14, 15, 23, 238};
-    const int boxX = 6;
-    const int boxW = width - 12;
-    const int boxH = 12 + kLineH * kMaxLines - 4;
-    const int boxY = height - boxH - 4;
+    const game::DialogueLayout layout = game::ComputeDialogueLayout(dialogue, width, height, MeasureText);
+    const int boxX = layout.boxX;
+    const int boxW = layout.boxW;
+    const int boxH = layout.boxH;
+    const int boxY = layout.boxY;
 
     if (!dialogue.text.empty()) {
         DrawRectangle(boxX, boxY, boxW, boxH, back);
@@ -178,18 +180,10 @@ void DrawDialogue(const game::SpriteAtlas& atlas, const game::DialogueState& dia
     }
 
     if (dialogue.choosing) {
-        int visible = 0;
-        int widest = 0;
-        for (const std::string& option : dialogue.prompt.options) {
-            if (!option.empty()) {
-                visible++;
-                widest = std::max(widest, MeasureText(option.c_str(), kFont));
-            }
-        }
-        const int chW = widest + 20;
-        const int chH = visible * kLineH + 7;
-        const int chX = width - 6 - chW;
-        const int chY = (dialogue.text.empty() ? height - 4 : boxY - 4) - chH;
+        const int chX = layout.choiceX;
+        const int chY = layout.choiceY;
+        const int chW = layout.choiceW;
+        const int chH = layout.choiceH;
         DrawRectangle(chX, chY, chW, chH, back);
         DrawRectangleLines(chX, chY, chW, chH, game::palette::kSlateHi);
         int row = 0;
@@ -198,7 +192,7 @@ void DrawDialogue(const game::SpriteAtlas& atlas, const game::DialogueState& dia
                 continue;
             }
             const bool selected = static_cast<int>(i) == dialogue.prompt.cursor;
-            const int ty = chY + 4 + row * kLineH;
+            const int ty = chY + game::DialogueLayout::kChoicePadTop + row * kLineH;
             if (selected) {
                 DrawText(">", chX + 5, ty, kFont, game::palette::kGold);
             }

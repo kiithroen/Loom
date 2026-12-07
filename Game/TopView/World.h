@@ -115,6 +115,7 @@ struct Input {
     bool roll = false;
     bool skill = false;
     bool attackHeld = false;  // A 를 누르고 있는지(누른 첫 틱 포함). 차지에 쓴다
+    int choice = -1;          // 터치로 고른 대화 선택지의 인자 자리(DialogueLayout.h 의 ApplyDialogueTap). -1 이면 없다
 };
 
 struct AttackHitbox {
