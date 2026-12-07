@@ -1,7 +1,7 @@
 # 로드맵
 
 Loom 스크립트 엔진과 raylib 기반 Pyxel 스타일 레트로 게임(PC·웹·안드로이드) 출시를 목표로 한다([`architecture.md`](architecture.md)).
-출시할 게임은 횡스크롤 샘플을 바탕으로 `Project/` 에 새로 만든다(아래 "출시 게임"). 샘플 게임은 셋이고 프레임워크 기능을 더하고 검증하는 데 쓴다. 탑다운 던전([`sample_topview.md`](sample_topview.md), `Game/TopView/`)은 진행 저장·소리·출시 준비까지 게임 형식을 가장 많이 갖춘 샘플, 횡스크롤([`sample_sideview.md`](sample_sideview.md), `Game/SideView/`)은 엔진 계층을 다른 장르로 검증하는 샘플이자 출시 게임의 바탕, 서바이버([`sample_survivor.md`](sample_survivor.md), `Game/Survivor/`)는 스킬 스크립트와 대량 몬스터의 스크립트·C++ 층 나누기를 검증하는 샘플이다.
+출시할 게임은 횡스크롤 샘플을 바탕으로 만든 LoomZero(`Game/LoomZero/`, 아래 "출시 게임")다. 샘플 게임은 셋이고 프레임워크 기능을 더하고 검증하는 데 쓴다. 탑다운 던전([`sample_topview.md`](sample_topview.md), `Game/TopView/`)은 진행 저장·소리·출시 준비까지 게임 형식을 가장 많이 갖춘 샘플, 횡스크롤([`sample_sideview.md`](sample_sideview.md), `Game/SideView/`)은 엔진 계층을 다른 장르로 검증하는 샘플이자 출시 게임의 바탕, 서바이버([`sample_survivor.md`](sample_survivor.md), `Game/Survivor/`)는 스킬 스크립트와 대량 몬스터의 스크립트·C++ 층 나누기를 검증하는 샘플이다.
 렌더링은 샘플마다 결을 나눠 프레임워크가 낼 수 있는 화면의 폭을 보인다. 탑다운은 레트로 샘플(HDR 없는 LDR 캔버스와 CRT 출력), 횡스크롤은 모던 샘플(HDR 캔버스·블룸에 점광원 림 라이트와 확산), 서바이버는 기본 샘플(HDR 캔버스와 블룸)이다. 렌더링 기능을 더할 때는 이 결에 맞는 샘플에 붙인다.
 
 ## 공통: Loom 언어·VM (`Include/Loom/`, `Source/Loom/`)
@@ -18,19 +18,15 @@ Loom 스크립트 엔진과 raylib 기반 Pyxel 스타일 레트로 게임(PC·�
 - **타일 충돌 후속 후보**(잡힌 작업 아님): 공용 타일 격자 충돌(`Framework/TileCollision.h`, [`tile_collision.md`](tile_collision.md))은 횡스크롤만 쓴다. 후보는 부서지거나 한 방향으로 밀리는 프랍을 이 모듈 위에서 게임이 하는 것과, 탑다운·서바이버의 충돌을 이 모듈로 옮길지 정하는 것이다. 모듈에 해답기를 들이지 않고, 물리 엔진으로 넘어가는 기준은 그 문서에 있다
 - **저장소 분리**: 두 번째 게임을 시작할 때 엔진(`loom_core`·`loom_runtime`)과 프레임워크를 별도 저장소로 뺀다([`architecture.md`](architecture.md) "저장소 전략")
 
-## 출시 게임 (`Project/<이름>/`, 계획)
+## 출시 게임 LoomZero (`Game/LoomZero/`)
 
-횡스크롤 샘플을 바탕으로 출시할 게임을 만든다. 이름은 아직 정하지 않았다. 아래 "시작 전 프레임워크"를 샘플에서 다듬은 뒤 시작하고, 첫 게임 출시까지 같은 저장소에 둔다([`architecture.md`](architecture.md) "저장소 전략").
+횡스크롤 샘플을 바탕으로 만든 출시 게임이다([`project_loomzero.md`](project_loomzero.md)). 샘플의 방·물리·카메라·렌더링 위에 버스터 샷·차지샷과 근접 베기(땅 2연타, 공중 1타)가 있고, PC·웹·안드로이드(`loomzero` 플레이버)로 빌드된다. 첫 게임 출시까지 같은 저장소에 둔다([`architecture.md`](architecture.md) "저장소 전략").
 
-- **샘플과 나누기**: 여러 게임이 쓸 기능(렌더링·입력·글꼴·소리·레벨 형식·저장·빌드)은 `Framework/`·`Source/` 에 넣고 결이 맞는 샘플에서 검증한다. 이 게임에만 있는 것(적·어빌리티·방·밸런스·연출)은 `Project/` 에 바로 넣고 샘플에서 먼저 만들지 않는다. 횡스크롤 샘플은 복사한 뒤로 게임 기능을 더하지 않고, 프레임워크 변경이 횡스크롤 장르를 깨뜨리지 않는지 보는 회귀 샘플로 둔다. 소리(칩튠 신디사이저·재생 코어)는 탑다운에서 검증한 것으로 보고 횡스크롤·서바이버 샘플에는 붙이지 않는다
-- **시작 전 프레임워크**
-  - 아트: 횡스크롤 캐릭터는 Aseprite 원본(`Game/SideView/Sprites/`)을 시트로 내보내 읽고, 재생기는 시뮬레이션 엔티티에 있어 시뮬레이션이 상태로 태그를 고르고 스크립트 동사(`PlayAnim`·`WaitAnim` 등)가 덮는다([`sample_sideview.md`](sample_sideview.md) 캐릭터 애니메이션, [`sprite_animation.md`](sprite_animation.md)). 공격 판정은 Aseprite 슬라이스(상자 자리)와 셀 사용자 데이터(상자가 켜지는 프레임의 이벤트)로 정하고, 보스 뿔 찌르기(`ram`)가 쓴다. 효과·문·횃불·타일은 생성기(`Tools/generate_sideview_atlas.py`)가 그린다
-    - 에디터에서 할 일: 보스 `ram` 의 이벤트와 `attack` 슬라이스는 배치 Lua 스크립트로 넣었고 Aseprite UI 로 넣어 본 적이 없다. UI 에서 셀 속성(Cel Properties)의 User Data 에 이벤트를 적고 슬라이스를 그려 내보냈을 때 같은 JSON(`meta.layers[].cels[].data`, `meta.slices`)이 나오는지, 프레임마다 다른 상자 키를 쓰려면 환경 설정 "Prefer slice keyframes" 를 켜야 하는지 본다
-- **시작할 때 할 일**
-  - `Game/SideView/` 를 `Project/<이름>/` 으로 복사하고 네임스페이스, CMake 타깃(`<이름>_sim`·`loom_<이름>`·테스트·캡처 도구, `loom_sources_exist` 로 감싼다), `build.bat <이름>` 대상, `host_manifest.json`, 웹 페이지와 안드로이드 플레이버를 따로 만든다
-  - 게임 화면 글꼴을 골라 게임 에셋에 넣고, 복사한 UI 레이어의 글자를 그 글꼴로 바꾼다. 지금 횡스크롤 UI 레이어는 프레임워크의 디버그 글꼴(Neo둥근모, [`architecture.md`](architecture.md) 디버그 글꼴)로 한글을 그린다
-  - 모바일 화면 배치: 터치 스틱·버튼이 게임 화면의 아래 모서리를 덮는다. 대사·컷신처럼 화면 아래를 덮는 UI 를 띄운 동안은 터치 탭 모드(`AppHooks::touchTapMode`)를 켜고 선택지는 줄 탭으로 받는다(탑다운 샘플 `DialogueLayout.h`). 그 밖의 상시 UI 는 아래 모서리를 비워 둔다
-  - 게임 문서는 `Docs/project_<이름>.md` 하나로 시작한다(`sample_*` 문서와 같은 구성). [`architecture.md`](architecture.md) 타깃 표, [`build.md`](build.md), `AGENTS.md`(읽을 문서, `loom.exe check` 명령, 빌드 대상)에 더한다
+- **샘플과 나누기**: 여러 게임이 쓸 기능(렌더링·입력·글꼴·소리·레벨 형식·저장·빌드)은 `Framework/`·`Source/` 에 넣고 결이 맞는 샘플에서 검증한다. 이 게임에만 있는 것(적·어빌리티·방·밸런스·연출)은 `Game/LoomZero/` 에 바로 넣고 샘플에서 먼저 만들지 않는다. 횡스크롤 샘플에는 게임 기능을 더하지 않고, 프레임워크 변경이 횡스크롤 장르를 깨뜨리지 않는지 보는 회귀 샘플로 둔다. 소리(칩튠 신디사이저·재생 코어)는 탑다운에서 검증한 것으로 보고 횡스크롤·서바이버 샘플에는 붙이지 않는다
+- **베기 그림과 판정 다듬기**: 플레이어 베기 프레임(`slash1`·`slash2`·`airslash`)은 배치 스크립트로 그린 임시 그림이고, 세 베기가 `attack` 슬라이스 사각형 하나를 같이 쓴다. 다른 프레임의 손에는 버스터 그림만 있다. Aseprite UI 로 다시 그릴 때 셀 속성(Cel Properties)의 User Data 에 `attack` 이벤트를 적고 슬라이스를 그려 내보냈을 때 같은 JSON(`meta.layers[].cels[].data`, `meta.slices`)이 나오는지, 베기마다 다른 상자 키를 쓰려면 환경 설정 "Prefer slice keyframes" 를 켜야 하는지 본다
+- **아틀라스 생성기 나누기**: 효과·문·횃불·타일 그림(`Assets/atlas.png`·`tileset.png`, `AtlasLayout.h`)은 샘플 생성기(`Tools/generate_sideview_atlas.py`) 출력을 복사한 것이다. LoomZero 전용 효과를 더할 때 생성기를 LoomZero 쪽으로 나눈다
+- **게임 화면 글꼴**: 게임 화면 글꼴을 골라 게임 에셋에 넣고 UI 레이어의 글자를 그 글꼴로 바꾼다. 지금 UI 레이어는 프레임워크의 디버그 글꼴(Neo둥근모, [`architecture.md`](architecture.md) 디버그 글꼴)로 한글을 그린다
+- **모바일 화면 배치**: 터치 스틱·버튼(A 점프, B 샷, C 대시, S 베기)이 게임 화면의 아래 모서리를 덮는다. 대사·컷신처럼 화면 아래를 덮는 UI 를 띄운 동안은 터치 탭 모드(`AppHooks::touchTapMode`)를 켜고 선택지는 줄 탭으로 받는다(탑다운 샘플 `DialogueLayout.h`). 그 밖의 상시 UI 는 아래 모서리를 비워 둔다
 - **첫 목표**: 시작부터 어빌리티 하나와 보스 하나를 거쳐 끝까지 10~15분에 도는 한 판을 만들어 다른 사람에게 플레이테스트를 받는다. 조작감과 카메라는 이 한 판 위에서 다듬는다
 - **타일 그림**: 복사한 방 묶음은 코드 오토타일로 그린다([`sample_sideview.md`](sample_sideview.md) 아트·방 데이터). 게임 타일셋을 정하면 LDtk 에디터에서 그 타일셋으로 자동 레이어 규칙을 만들고(`Collision` IntGrid 에 단 규칙은 칸 패스, `Back` AutoLayer 는 뒷벽 패스), 캡처로 생김새를 확인한 뒤 코드 오토타일을 지운다. 패스에 타일 레이어가 하나라도 있으면 그 패스의 코드 오토타일이 통째로 꺼지므로 칸 패스 규칙은 `Solid`·`OneWay`·경사를 모두 칠해야 한다. 충돌은 계속 IntGrid 에서 읽고, 문 셔터·횃불처럼 상태가 있는 것은 계속 코드가 그린다. 엔티티를 색 사각형 대신 그림으로 보이게 하려면 아이콘 그림을 정한다. LDtk 1.5.3 에디터로 저장한 파일과 에디터 규칙이 만든 타일(`autoLayerTiles`)은 로더가 그대로 읽고, 실행 중인 게임이 핫 리로드로 다시 읽는다
 - **출시 전 기기 확인**: 플랫폼 공통이라 출시 게임 빌드로 한 번에 본다

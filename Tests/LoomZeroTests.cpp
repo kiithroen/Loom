@@ -1,0 +1,3698 @@
+// LoomZero 헤드리스 테스트. 기대값은 Game/LoomZero/Tuning.h 의 튜닝 값으로 계산하고, 시간은 틱 수로 잰다.
+// 튜닝 속도는 초당 값이라 한 틱 이동은 PerTick 으로 바꿔 계산한다. 몸통 위치는 가운데이고 모서리는 Left·Right·Top·Bottom 으로 구한다
+
+#include <algorithm>
+#include <cmath>
+#include <cstdint>
+#include <filesystem>
+#include <fstream>
+#include <initializer_list>
+#include <iterator>
+#include <map>
+#include <string>
+#include <string_view>
+#include <vector>
+
+#include "Framework/HitShapes.h"
+#include "Framework/SpriteAnim.h"
+#include "Framework/WorldSpace.h"
+#include "Game/LoomZero/AtlasLayout.h"
+#include "Game/LoomZero/CharacterAnim.h"
+#include "Game/LoomZero/Tuning.h"
+#include "Game/LoomZero/World.h"
+#include "Loom/RuntimeTools.h"
+#include "TestSupport.h"
+
+namespace {
+
+using framework::PerTick;
+using loomzero::Bottom;
+using loomzero::kTileSize;
+using loomzero::kTuning;
+using loomzero::Left;
+using loomzero::Right;
+using loomzero::Top;
+
+// 20x10 평지. 플레이어는 왼쪽 바닥에서 시작한다
+constexpr std::string_view kFlatRoom =
+    "####################\n"
+    "#..................#\n"
+    "#..................#\n"
+    "#..................#\n"
+    "#..................#\n"
+    "#..................#\n"
+    "#..................#\n"
+    "#..................#\n"
+    "#.P................#\n"
+    "####################\n";
+
+// 가운데 발판 위 잡몹 하나와 바닥 잡몹 하나
+constexpr std::string_view kPatrolRoom =
+    "####################\n"
+    "#..................#\n"
+    "#..................#\n"
+    "#..................#\n"
+    "#..................#\n"
+    "#..................#\n"
+    "#.......w..........#\n"
+    "#.....######.......#\n"
+    "#.P..........w.....#\n"
+    "####################\n";
+
+// 60칸 너비. 잡몹 스폰 지점이 첫 화면 밖 오른쪽에 있다
+constexpr std::string_view kWideRoom =
+    "############################################################\n"
+    "#..........................................................#\n"
+    "#..........................................................#\n"
+    "#..........................................................#\n"
+    "#..........................................................#\n"
+    "#..........................................................#\n"
+    "#..........................................................#\n"
+    "#..........................................................#\n"
+    "#.P......................................w.................#\n"
+    "############################################################\n";
+
+// 바닥 잡몹 하나가 플레이어 오른쪽에 있다
+constexpr std::string_view kShotRoom =
+    "####################\n"
+    "#..................#\n"
+    "#..................#\n"
+    "#..................#\n"
+    "#..................#\n"
+    "#..................#\n"
+    "#..................#\n"
+    "#..................#\n"
+    "#.P.........w......#\n"
+    "####################\n";
+
+// 7번째 줄 6~11칸의 원웨이 발판(왼쪽 끝 5칸은 고체)과 그 위 잡몹, 플레이어 발 높이(8번째 줄 16칸)의 원웨이 한 칸
+constexpr std::string_view kOneWayRoom =
+    "####################\n"
+    "#..................#\n"
+    "#..................#\n"
+    "#..................#\n"
+    "#..................#\n"
+    "#..................#\n"
+    "#.......w..........#\n"
+    "#....#======.......#\n"
+    "#............P..=..#\n"
+    "####################\n";
+
+// 오른쪽 14칸부터 바닥에서 5칸 높이로 솟은 단. 한 번 뛰어서는 못 오르고 벽점프로 오른다. 단 위와 천장 사이는 벽점프로 넘을 만큼 띄운다
+constexpr std::string_view kLedgeRoom =
+    "####################\n"
+    "#..................#\n"
+    "#..................#\n"
+    "#..................#\n"
+    "#.............######\n"
+    "#.............######\n"
+    "#.............######\n"
+    "#.............######\n"
+    "#.P...........######\n"
+    "####################\n";
+
+// 왼쪽 위 선반에서 시작한다. 오른쪽으로 걸어 나가면 바닥까지 다섯 칸을 떨어진다
+constexpr std::string_view kShelfRoom =
+    "####################\n"
+    "#..................#\n"
+    "#..................#\n"
+    "#.P................#\n"
+    "######.............#\n"
+    "######.............#\n"
+    "######.............#\n"
+    "######.............#\n"
+    "######.............#\n"
+    "####################\n";
+
+// 문으로 이어진 세 방 A(시작, 20칸) - B(40칸) - C(20칸). 문은 모두 5~8번째 줄이다. A·B 에 잡몹이 하나씩 있다
+constexpr std::string_view kDoorRoomA =
+    "####################\n"
+    "#..................#\n"
+    "#..................#\n"
+    "#..................#\n"
+    "#..................#\n"
+    "#..................|\n"
+    "#..................|\n"
+    "#..................|\n"
+    "#.P......w.........|\n"
+    "####################\n"
+    "\n"
+    "right = B\n";
+constexpr std::string_view kDoorRoomB =
+    "########################################\n"
+    "#......................................#\n"
+    "#......................................#\n"
+    "#......................................#\n"
+    "#......................................#\n"
+    "|......................................|\n"
+    "|......................................|\n"
+    "|......................................|\n"
+    "|....w.................................|\n"
+    "########################################\n"
+    "\n"
+    "left = A\n"
+    "right = C\n";
+constexpr std::string_view kDoorRoomC =
+    "####################\n"
+    "#..................#\n"
+    "#..................#\n"
+    "#..................#\n"
+    "#..................#\n"
+    "|..................#\n"
+    "|..................#\n"
+    "|..................#\n"
+    "|..................#\n"
+    "####################\n"
+    "\n"
+    "left = B\n";
+constexpr float kDoorTop = 5.0f * kTileSize;
+
+std::vector<loomzero::RoomSource> DoorRooms() {
+    return {{"A", std::string(kDoorRoomA)}, {"B", std::string(kDoorRoomB)}, {"C", std::string(kDoorRoomC)}};
+}
+
+constexpr float kFloorTop = 9.0f * kTileSize;
+constexpr float kRightWallLeft = 19.0f * kTileSize;
+constexpr float kEps = 0.001f;
+// 한계 틱. 기대 동작이 이 안에 끝나지 않으면 실패로 본다(자리 잡기 값)
+constexpr int kTickLimit = 2000;
+// 아무 일도 없어야 하는 동안 지켜보는 틱(자리 잡기 값)
+constexpr int kStayTicks = 120;
+
+fs::path LoomZeroAssets() { return fs::path(LOOM_LOOMZERO_DIR) / "Assets"; }
+
+// 샘플 스크립트와 캐릭터 시트에 방 하나. 시트를 읽어 두어야 스크립트의 WaitAnim 이 게임과 같은 틱을 기다린다
+bool MakeWorld(loomzero::World& world, std::string_view room, std::string& reason) {
+    std::string err;
+    if (!world.LoadScripts(fs::path(LOOM_LOOMZERO_DIR) / "Scripts", err) || !world.LoadRoomText("test", room, err)) {
+        reason = err;
+        return false;
+    }
+    if (!world.LoadSprites(LoomZeroAssets(), err)) {
+        reason = "캐릭터 시트를 읽지 못했다: " + err;
+        return false;
+    }
+    return true;
+}
+
+// 몸통 왼쪽 위 모서리가 (left, top)에 오게 플레이어를 옮긴다. 검사 배치는 타일 면에 맞춘 모서리로 적는다
+void PlacePlayer(loomzero::World& world, float left, float top) {
+    const loomzero::Body& b = world.PlayerState().body;
+    world.TeleportPlayer(framework::CenterFromMinEdge(left, b.w), framework::CenterFromMinEdge(top, b.h));
+}
+
+size_t LiveMobs(const loomzero::World& world) {
+    size_t n = 0;
+    for (const loomzero::Mob& mob : world.Mobs()) {
+        (void)mob;
+        n++;
+    }
+    return n;
+}
+
+loomzero::Input Hold(int moveX, bool jump = false) { return {moveX, false, jump}; }
+loomzero::Input PressJump(int moveX = 0) { return {moveX, true, true}; }
+loomzero::Input PressDash(int moveX = 0) { return {moveX, false, false, false, true}; }
+loomzero::Input PressDownJump() { return {0, true, true, true}; }
+loomzero::Input PressShot(int moveX = 0) {
+    loomzero::Input in = Hold(moveX);
+    in.shotPressed = true;
+    in.shotHeld = true;
+    return in;
+}
+loomzero::Input HoldShot(int moveX = 0) {
+    loomzero::Input in = Hold(moveX);
+    in.shotHeld = true;
+    return in;
+}
+
+size_t ChargedShots(const loomzero::World& world) {
+    return static_cast<size_t>(std::count_if(world.Shots().begin(), world.Shots().end(),
+                                             [](const loomzero::Shot& s) { return s.charged; }));
+}
+
+// 끝까지 누른 점프가 오르는 높이 v^2/(2g). 틱 단위 적분 오차는 한 틱 이동(PerTick(jumpSpeed)) 안이다
+constexpr float FullJumpRise() { return kTuning.jumpSpeed * kTuning.jumpSpeed / (2.0f * kTuning.gravity); }
+
+// 착지할 때까지 돌리고 착지했는지 돌려준다
+bool StepUntilGrounded(loomzero::World& world, const loomzero::Input& input) {
+    for (int t = 0; t < kTickLimit; ++t) {
+        world.Step(input);
+        if (world.PlayerState().body.grounded) {
+            return true;
+        }
+    }
+    return false;
+}
+
+// 점프를 누르고 holdTicks 틱 동안 누른 채 있다가 떼어 착지까지 돌린다. 오른 높이를 돌려준다(-1 이면 착지 실패)
+float JumpHeight(loomzero::World& world, int holdTicks) {
+    const float startY = world.PlayerState().body.y;
+    float minY = startY;
+    world.Step(PressJump());
+    for (int t = 1; t < kTickLimit; ++t) {
+        world.Step(Hold(0, t < holdTicks));
+        minY = std::min(minY, world.PlayerState().body.y);
+        if (world.PlayerState().body.grounded) {
+            return startY - minY;
+        }
+    }
+    return -1.0f;
+}
+
+bool RunPlayerLandsTest(std::string& reason) {
+    loomzero::World world;
+    if (!MakeWorld(world, kFlatRoom, reason)) {
+        return false;
+    }
+    PlacePlayer(world, 5.0f * kTileSize, 2.0f * kTileSize);
+    if (!StepUntilGrounded(world, Hold(0))) {
+        reason = "바닥에 닿지 않았다";
+        return false;
+    }
+    const loomzero::Body& body = world.PlayerState().body;
+    if (std::fabs(Bottom(body) - kFloorTop) > kEps || body.vy != 0.0f) {
+        reason = "발이 바닥 윗면에 붙지 않았다";
+        return false;
+    }
+    // 서 있는 동안에도 계속 바닥에 붙어 있다
+    for (int t = 0; t < 30; ++t) {
+        world.Step(Hold(0));
+        if (!world.PlayerState().body.grounded || std::fabs(Bottom(body) - kFloorTop) > kEps) {
+            reason = "서 있는 동안 바닥에서 떨어졌다";
+            return false;
+        }
+    }
+    return NoRuntimeErrors(world.RuntimeErrors(), reason);
+}
+
+bool RunJumpHeightTest(std::string& reason) {
+    loomzero::World world;
+    if (!MakeWorld(world, kFlatRoom, reason)) {
+        return false;
+    }
+    if (!StepUntilGrounded(world, Hold(0))) {
+        reason = "시작 바닥에 서지 않았다";
+        return false;
+    }
+    const float floorY = world.PlayerState().body.y;
+    // 끝까지 누르면 v^2/(2g) 만큼 오른다. 틱 단위 적분 오차는 한 틱 이동(PerTick(jumpSpeed)) 안이다
+    const float full = JumpHeight(world, kTickLimit);
+    const float expected = kTuning.jumpSpeed * kTuning.jumpSpeed / (2.0f * kTuning.gravity);
+    if (full < 0.0f || std::fabs(full - expected) > PerTick(kTuning.jumpSpeed)) {
+        reason = "끝까지 누른 점프 높이가 " + std::to_string(full) + " 로 기대 " + std::to_string(expected) + " 와 다르다";
+        return false;
+    }
+    if (std::fabs(world.PlayerState().body.y - floorY) > kEps) {
+        reason = "점프 뒤 같은 바닥에 내려오지 않았다";
+        return false;
+    }
+    // 두 틱 만에 떼면 그때까지 오른 만큼(틱당 PerTick(jumpSpeed) 이하)에 끊은 속도로 오르는 높이를 더한 것보다 낮다
+    world.Step(Hold(0));
+    const int holdTicks = 2;
+    const float hop = JumpHeight(world, holdTicks);
+    const float hopLimit = holdTicks * PerTick(kTuning.jumpSpeed) +
+                           kTuning.jumpCutSpeed * kTuning.jumpCutSpeed / (2.0f * kTuning.gravity) + PerTick(kTuning.jumpCutSpeed);
+    if (hop < 0.0f || hop > hopLimit) {
+        reason = "일찍 뗀 점프 높이 " + std::to_string(hop) + " 가 한도 " + std::to_string(hopLimit) + " 를 넘는다";
+        return false;
+    }
+    return NoRuntimeErrors(world.RuntimeErrors(), reason);
+}
+
+bool RunJumpBufferTest(std::string& reason) {
+    loomzero::World world;
+    if (!MakeWorld(world, kFlatRoom, reason)) {
+        return false;
+    }
+    // 떨어지는 중 착지 직전에 누른 점프는 땅에 닿자마자 뛴다
+    PlacePlayer(world, 5.0f * kTileSize, 3.0f * kTileSize);
+    for (int t = 0; t < kTickLimit; ++t) {
+        const loomzero::Body& b = world.PlayerState().body;
+        if (kFloorTop - Bottom(b) < PerTick(b.vy) * 2.0f) {
+            break;
+        }
+        world.Step(Hold(0));
+    }
+    world.Step(PressJump());
+    bool rose = false;
+    for (int t = 0; t < 10; ++t) {
+        world.Step(Hold(0, true));
+        if (world.PlayerState().body.vy < 0.0f) {
+            rose = true;
+            break;
+        }
+    }
+    if (!rose) {
+        reason = "착지 직전에 누른 점프가 착지 뒤에 나가지 않았다";
+        return false;
+    }
+    return NoRuntimeErrors(world.RuntimeErrors(), reason);
+}
+
+// 코요테 시간: 걸어서 선반을 나간 뒤 잠깐은 공중에서도 뛰고, 그 시간이 지나면 못 뛴다. 시간 길이는 스크립트 상수라 옮겨 적지 않고
+// 나간 뒤 기다린 틱을 늘려 가며 뛸 수 있는 구간이 앞쪽에 한 덩어리로 끝나는지 본다. 코요테 점프 뒤나 땅에서 뛴 뒤에는 다시 못 뛴다
+bool RunCoyoteJumpTest(std::string& reason) {
+    // 선반을 나간 틱 뒤 delay 틱을 더 걷고 점프를 누른다. 누른 틱에 뛰어오르면 1, 아니면 0, 누르기 전에 착지했으면 -1.
+    // secondJump 에는 뛴 뒤 떼었다 다시 누른 점프가 또 뛰었는지를 넣는다
+    auto tryJump = [&](int delay, bool& secondJump) -> int {
+        secondJump = false;
+        loomzero::World world;
+        if (!MakeWorld(world, kShelfRoom, reason) || !StepUntilGrounded(world, Hold(0))) {
+            return -1;
+        }
+        const loomzero::Body& body = world.PlayerState().body;
+        for (int t = 0; t < kTickLimit && body.grounded; ++t) {
+            world.Step(Hold(1));
+        }
+        for (int i = 0; i < delay && !body.grounded; ++i) {
+            world.Step(Hold(1));
+        }
+        if (body.grounded) {
+            return -1;
+        }
+        world.Step(PressJump(1));
+        if (body.vy >= 0.0f) {
+            return 0;
+        }
+        world.Step(Hold(1));
+        const float vyBefore = body.vy;
+        world.Step(PressJump(1));
+        secondJump = body.vy < vyBefore;
+        return 1;
+    };
+    // 나간 바로 다음 틱은 땅 상태가 아직 점프를 받는다. 그 뒤로도 뛸 수 있어야 코요테 시간이다
+    bool second = false;
+    if (tryJump(1, second) != 1) {
+        reason = reason.empty() ? "선반을 나간 뒤 한 틱 지나 누른 점프가 나가지 않았다" : reason;
+        return false;
+    }
+    if (second) {
+        reason = "코요테 점프 뒤에 다시 누른 점프가 또 뛰었다";
+        return false;
+    }
+    int expired = -1;
+    for (int delay = 2; delay < kTickLimit; ++delay) {
+        const int result = tryJump(delay, second);
+        if (result < 0) {
+            break;
+        }
+        if (result == 1 && expired >= 0) {
+            reason = "코요테 시간이 지난 뒤(" + std::to_string(expired) + "틱) " + std::to_string(delay) + "틱에 다시 뛰었다";
+            return false;
+        }
+        if (result == 1 && second) {
+            reason = "코요테 점프 뒤에 다시 누른 점프가 또 뛰었다";
+            return false;
+        }
+        if (result == 0 && expired < 0) {
+            expired = delay;
+        }
+    }
+    if (expired < 0) {
+        reason = "착지할 때까지 코요테 시간이 끝나지 않았다";
+        return false;
+    }
+    // 땅에서 뛰어 떠났으면 코요테 시간이 없다
+    loomzero::World world;
+    if (!MakeWorld(world, kFlatRoom, reason) || !StepUntilGrounded(world, Hold(0))) {
+        reason = reason.empty() ? "시작 바닥에 서지 않았다" : reason;
+        return false;
+    }
+    const loomzero::Body& body = world.PlayerState().body;
+    world.Step(PressJump());
+    world.Step(Hold(0));
+    const float vyBefore = body.vy;
+    world.Step(PressJump());
+    if (body.vy < vyBefore) {
+        reason = "땅에서 뛴 뒤 공중에서 다시 누른 점프가 또 뛰었다";
+        return false;
+    }
+    return NoRuntimeErrors(world.RuntimeErrors(), reason);
+}
+
+bool RunWallStopsRunTest(std::string& reason) {
+    loomzero::World world;
+    if (!MakeWorld(world, kFlatRoom, reason)) {
+        return false;
+    }
+    const float wallLeft = 19.0f * kTileSize;
+    const loomzero::Body& body = world.PlayerState().body;
+    const int ticks = static_cast<int>(std::ceil((wallLeft - Left(body)) / PerTick(kTuning.runSpeed))) + 10;
+    for (int t = 0; t < ticks; ++t) {
+        world.Step(Hold(1));
+        if (Right(body) > wallLeft + kEps) {
+            reason = "몸통이 벽을 파고들었다";
+            return false;
+        }
+    }
+    if (std::fabs(Right(body) - wallLeft) > kEps || body.vx != 0.0f || body.facing != 1) {
+        reason = "벽에 붙어 멈추지 않았다";
+        return false;
+    }
+    return NoRuntimeErrors(world.RuntimeErrors(), reason);
+}
+
+bool RunWalkerPatrolTest(std::string& reason) {
+    loomzero::World world;
+    if (!MakeWorld(world, kPatrolRoom, reason)) {
+        return false;
+    }
+    if (LiveMobs(world) != 2) {
+        reason = "화면 안 스폰 지점 두 곳에서 잡몹이 나오지 않았다";
+        return false;
+    }
+    // 처음 Step 들로 내려앉힌 뒤의 높이를 기준으로, 발판 잡몹은 떨어지지 않고 바닥 잡몹은 벽을 파고들지 않으며 둘 다 여러 번 돈다
+    const float platformLeft = 6.0f * kTileSize;
+    const float platformRight = 12.0f * kTileSize;
+    int turns[2] = {0, 0};
+    int lastFacing[2] = {0, 0};
+    float restY[2] = {-1.0f, -1.0f};
+    for (int t = 0; t < kTickLimit; ++t) {
+        world.Step(Hold(0));
+        size_t i = 0;
+        for (const loomzero::Mob& mob : world.Mobs()) {
+            const loomzero::Body& b = mob.body;
+            if (b.grounded && restY[i] < 0.0f) {
+                restY[i] = b.y;
+                lastFacing[i] = b.facing;
+            }
+            if (restY[i] >= 0.0f) {
+                if (std::fabs(b.y - restY[i]) > kEps) {
+                    reason = "잡몹이 순찰 중에 떨어졌다";
+                    return false;
+                }
+                if (b.facing != lastFacing[i]) {
+                    turns[i]++;
+                    lastFacing[i] = b.facing;
+                }
+            }
+            if (i == 0) {
+                if (b.x < platformLeft || b.x > platformRight) {
+                    reason = "발판 잡몹이 발판 밖으로 나갔다";
+                    return false;
+                }
+            } else if (Left(b) < kTileSize - kEps || Right(b) > 19.0f * kTileSize + kEps) {
+                reason = "바닥 잡몹이 벽을 파고들었다";
+                return false;
+            }
+            i++;
+        }
+    }
+    if (turns[0] < 2 || turns[1] < 2) {
+        reason = "잡몹이 낭떠러지·벽에서 돌지 않았다";
+        return false;
+    }
+    return NoRuntimeErrors(world.RuntimeErrors(), reason);
+}
+
+// 부하 시험 스폰용 방. 바닥, 고체 덩어리 위, 원웨이 위에 설 칸이 있다
+constexpr std::string_view kStressRoom =
+    "####################\n"
+    "#..................#\n"
+    "#..................#\n"
+    "#..................#\n"
+    "#.....====.........#\n"
+    "#..................#\n"
+    "#..................#\n"
+    "#..........###.....#\n"
+    "#.P........###.....#\n"
+    "####################\n";
+
+// 몸통이 고체·원웨이 칸과 겹치지 않고, 발밑이 칸 윗면에 붙어 있으며 그 아래 칸이 고체·원웨이인지
+bool StandsClear(const loomzero::Room& room, const loomzero::Body& b) {
+    const int tx0 = static_cast<int>(std::floor(Left(b) / kTileSize));
+    const int tx1 = static_cast<int>(std::floor((Right(b) - kEps) / kTileSize));
+    const int ty0 = static_cast<int>(std::floor(Top(b) / kTileSize));
+    const int ty1 = static_cast<int>(std::floor((Bottom(b) - kEps) / kTileSize));
+    for (int ty = ty0; ty <= ty1; ++ty) {
+        for (int tx = tx0; tx <= tx1; ++tx) {
+            if (room.IsSolid(tx, ty) || room.IsOneWay(tx, ty)) {
+                return false;
+            }
+        }
+    }
+    const float bottom = Bottom(b);
+    const int below = static_cast<int>(std::lround(bottom / kTileSize));
+    if (std::fabs(bottom - static_cast<float>(below * kTileSize)) > kEps) {
+        return false;
+    }
+    for (int tx = tx0; tx <= tx1; ++tx) {
+        if (room.IsSolid(tx, below) || room.IsOneWay(tx, below)) {
+            return true;
+        }
+    }
+    return false;
+}
+
+bool RunStressSpawnTest(std::string& reason) {
+    loomzero::World world;
+    if (!MakeWorld(world, kStressRoom, reason)) {
+        return false;
+    }
+    world.Step(Hold(0));
+    // 설 칸을 몇 바퀴 돌 만큼 띄운다(자리 잡기 값)
+    constexpr int kCount = 70;
+    const int spawned = world.SpawnStressMobs(kCount);
+    if (spawned != kCount || LiveMobs(world) != static_cast<size_t>(kCount)) {
+        reason = "부하 시험 잡몹이 " + std::to_string(kCount) + " 마리 나오지 않았다: " + std::to_string(spawned);
+        return false;
+    }
+    const loomzero::Room& room = world.CurrentRoom();
+    for (const loomzero::Mob& mob : world.Mobs()) {
+        if (!mob.stress || mob.spawnPoint >= 0 || !StandsClear(room, mob.body)) {
+            reason = "부하 시험 잡몹이 설 칸이 아닌 곳에 나왔거나 스폰 지점에 묶였다";
+            return false;
+        }
+    }
+    // Walker 스크립트로 걸으며 화면 안에 남는다(자리 잡기 값)
+    for (int t = 0; t < 20; ++t) {
+        world.Step(Hold(0));
+    }
+    if (!NoRuntimeErrors(world.RuntimeErrors(), reason)) {
+        return false;
+    }
+    if (LiveMobs(world) != static_cast<size_t>(kCount)) {
+        reason = "부하 시험 잡몹이 걷는 동안 사라졌다";
+        return false;
+    }
+    for (const loomzero::Mob& mob : world.Mobs()) {
+        if (mob.walkSpeed <= 0.0f || !StandsClear(room, mob.body)) {
+            reason = "부하 시험 잡몹이 Walker 처럼 걷지 않거나 발판에서 벗어났다";
+            return false;
+        }
+    }
+    return true;
+}
+
+bool RunOffscreenCullTest(std::string& reason) {
+    loomzero::World world;
+    if (!MakeWorld(world, kWideRoom, reason)) {
+        return false;
+    }
+    if (LiveMobs(world) != 0) {
+        reason = "화면 밖 스폰 지점에서 잡몹이 미리 나왔다";
+        return false;
+    }
+    const float standY = kFloorTop - kTuning.playerHeight;
+    const float spawnX = 41.5f * kTileSize;
+    // 스폰 지점이 화면 범위에 들어오면 하나 나오고, 범위 안에 머무는 동안 더 나오지 않는다
+    PlacePlayer(world, spawnX - 4.0f * kTileSize, standY);
+    world.Step(Hold(0));
+    for (int t = 0; t < 30; ++t) {
+        world.Step(Hold(0));
+    }
+    if (LiveMobs(world) != 1 || world.Mobs().Size() != 1) {
+        reason = "스폰 지점이 화면에 들어왔는데 잡몹이 하나 나오지 않았다";
+        return false;
+    }
+    // 카메라가 왼쪽 끝으로 돌아가면 범위 밖 잡몹을 지우고 빈 칸을 걷어 낸다
+    PlacePlayer(world, 2.0f * kTileSize, standY);
+    world.Step(Hold(0));
+    const float viewRight = static_cast<float>(world.CameraX() + loomzero::kVirtualWidth) + kTuning.cullMargin;
+    if (spawnX - kTuning.mobWidth <= viewRight) {
+        reason = "검사 배치가 틀렸다: 돌아온 화면 범위에 잡몹이 남는다";
+        return false;
+    }
+    if (LiveMobs(world) != 0 || world.Mobs().Size() != 0) {
+        reason = "화면 밖으로 나간 잡몹이 지워지지 않았거나 칸이 남았다";
+        return false;
+    }
+    // 다시 다가가면 같은 스폰 지점에서 되살아난다
+    PlacePlayer(world, spawnX - 4.0f * kTileSize, standY);
+    world.Step(Hold(0));
+    if (LiveMobs(world) != 1) {
+        reason = "스폰 지점에 다시 다가갔는데 잡몹이 되살아나지 않았다";
+        return false;
+    }
+    return NoRuntimeErrors(world.RuntimeErrors(), reason);
+}
+
+bool RunReloadKeepsPlayerTest(std::string& reason) {
+    loomzero::World world;
+    if (!MakeWorld(world, kPatrolRoom, reason)) {
+        return false;
+    }
+    for (int t = 0; t < 40; ++t) {
+        world.Step(Hold(1));
+    }
+    const float x = world.PlayerState().body.x;
+    std::string err;
+    if (!world.ReloadScripts(fs::path(LOOM_LOOMZERO_DIR) / "Scripts", err)) {
+        reason = "다시 불러오기 실패: " + err;
+        return false;
+    }
+    // 새 스케줄러 번호로 플레이어·잡몹을 다시 찾을 수 있고, 플레이어 위치는 그대로다
+    if (world.PlayerState().body.x != x || world.PlayerState().instance < 0 || LiveMobs(world) != 2) {
+        reason = "다시 불러온 뒤 플레이어 위치나 인스턴스가 어긋났다";
+        return false;
+    }
+    for (const loomzero::Mob& mob : world.Mobs()) {
+        if (world.Mobs().Find(mob.instance) != &mob) {
+            reason = "다시 불러온 잡몹을 번호로 찾지 못했다";
+            return false;
+        }
+    }
+    const float jumpFrom = world.PlayerState().body.y;
+    world.Step(PressJump());
+    world.Step(Hold(0, true));
+    if (world.PlayerState().body.y >= jumpFrom) {
+        reason = "다시 불러온 플레이어 스크립트가 점프를 받지 않는다";
+        return false;
+    }
+    return NoRuntimeErrors(world.RuntimeErrors(), reason);
+}
+
+bool RunOneWayPlatformTest(std::string& reason) {
+    loomzero::World world;
+    if (!MakeWorld(world, kOneWayRoom, reason)) {
+        return false;
+    }
+    const loomzero::Body& body = world.PlayerState().body;
+    const float standY = kFloorTop - kTuning.playerHeight;
+    if (!StepUntilGrounded(world, Hold(0))) {
+        reason = "시작 바닥에 서지 않았다";
+        return false;
+    }
+    // 발 높이의 원웨이 칸은 옆으로 지나가고, 지나는 동안 바닥에 그대로 붙어 있다
+    const float pastX = 17.0f * kTileSize;
+    for (int t = 0; t < kTickLimit && Left(body) < pastX; ++t) {
+        world.Step(Hold(1));
+        if (std::fabs(Top(body) - standY) > kEps) {
+            reason = "발 높이 원웨이를 지나며 바닥에서 떠났다";
+            return false;
+        }
+    }
+    if (Left(body) < pastX) {
+        reason = "발 높이 원웨이에 옆으로 막혔다";
+        return false;
+    }
+
+    // 발판 아래에서 뛰면 발판을 지나 올라가 그 위에 내려선다
+    const float platformTop = 7.0f * kTileSize;
+    if (kFloorTop - platformTop + PerTick(kTuning.jumpSpeed) >= FullJumpRise()) {
+        reason = "검사 배치가 틀렸다: 끝까지 뛰어도 발판 위로 못 오른다";
+        return false;
+    }
+    PlacePlayer(world, 8.0f * kTileSize, standY);
+    for (int t = 0; t < 3; ++t) {
+        world.Step(Hold(0));
+    }
+    world.Step(PressJump());
+    if (!StepUntilGrounded(world, Hold(0, true)) || std::fabs(Bottom(body) - platformTop) > kEps) {
+        reason = "아래에서 뛰어 원웨이 발판 위에 서지 않았다";
+        return false;
+    }
+    for (int t = 0; t < 30; ++t) {
+        world.Step(Hold(0));
+        if (!body.grounded || std::fabs(Bottom(body) - platformTop) > kEps) {
+            reason = "원웨이 발판 위에 서 있는 동안 빠졌다";
+            return false;
+        }
+    }
+
+    // 아래를 누른 채 뛰면 뛰지 않고 발판 아래 바닥까지 떨어진다
+    world.Step(PressDownJump());
+    bool rose = body.vy < 0.0f;
+    bool landed = false;
+    for (int t = 0; t < kTickLimit && !landed; ++t) {
+        world.Step(Hold(0));
+        rose = rose || body.vy < 0.0f;
+        landed = body.grounded;
+    }
+    if (rose || !landed || std::fabs(Bottom(body) - kFloorTop) > kEps) {
+        reason = "아래+점프로 원웨이 발판 아래 바닥에 내려가지 않았다";
+        return false;
+    }
+    // 고체 바닥에서는 아래+점프가 그냥 점프다
+    for (int t = 0; t < 3; ++t) {
+        world.Step(Hold(0));
+    }
+    world.Step(PressDownJump());
+    if (body.vy >= 0.0f) {
+        reason = "고체 바닥에서 아래+점프가 점프가 되지 않았다";
+        return false;
+    }
+    // 발이 원웨이와 고체에 걸쳐 있어도 아래+점프는 그냥 점프다
+    PlacePlayer(world, 6.0f * kTileSize - kTuning.playerWidth * 0.5f, platformTop - kTuning.playerHeight);
+    for (int t = 0; t < 3; ++t) {
+        world.Step(Hold(0));
+    }
+    world.Step(PressDownJump());
+    if (body.vy >= 0.0f) {
+        reason = "원웨이와 고체에 걸쳐 선 채 아래+점프가 점프가 되지 않았다";
+        return false;
+    }
+    if (!StepUntilGrounded(world, Hold(0))) {
+        reason = "걸쳐 선 자리에서 뛴 뒤 내려오지 않았다";
+        return false;
+    }
+
+    // 발판 위 잡몹은 빠지지 않고 발판(끝의 고체 칸까지) 양 끝까지 가서 돈다
+    const float platformLeft = 5.0f * kTileSize;
+    const float platformRight = 12.0f * kTileSize;
+    float restY = -1.0f;
+    float minCenter = platformRight;
+    float maxCenter = platformLeft;
+    int turns = 0;
+    int lastFacing = 0;
+    for (int t = 0; t < kTickLimit; ++t) {
+        world.Step(Hold(0));
+        if (LiveMobs(world) != 1) {
+            reason = "발판 잡몹이 하나가 아니다";
+            return false;
+        }
+        const loomzero::Body& mb = world.Mobs()[0].body;
+        if (restY < 0.0f) {
+            restY = mb.y;
+            lastFacing = mb.facing;
+        }
+        if (std::fabs(mb.y - restY) > kEps || std::fabs(Bottom(mb) - platformTop) > kEps) {
+            reason = "잡몹이 원웨이 발판에서 빠졌다";
+            return false;
+        }
+        minCenter = std::min(minCenter, mb.x);
+        maxCenter = std::max(maxCenter, mb.x);
+        if (mb.facing != lastFacing) {
+            turns++;
+            lastFacing = mb.facing;
+        }
+    }
+    const float reach = kTuning.mobWidth * 0.5f + kTileSize * 0.5f;
+    if (turns < 2 || minCenter > platformLeft + reach || maxCenter < platformRight - reach) {
+        reason = "발판 잡몹이 양 끝까지 순찰하지 않았다";
+        return false;
+    }
+    return NoRuntimeErrors(world.RuntimeErrors(), reason);
+}
+
+// 바닥 가운데의 두 칸 높이 언덕. 8~9칸이 오르막, 10~11칸이 꼭대기(7번째 줄 윗면), 12~13칸이 내리막이다
+constexpr std::string_view kSlopeRoom =
+    "####################\n"
+    "#..................#\n"
+    "#..................#\n"
+    "#..................#\n"
+    "#..................#\n"
+    "#..................#\n"
+    "#..................#\n"
+    "#......../##\\......#\n"
+    "#.P...../####\\.....#\n"
+    "####################\n";
+constexpr float kHillLeft = 8.0f * kTileSize;
+constexpr float kHillRight = 14.0f * kTileSize;
+constexpr float kHillTop = 7.0f * kTileSize;
+
+// 완만한 경사(2:1)로 오르내리는 두 칸 높이 언덕. 왼쪽은 6~8칸 아래 단(가운데 7칸이 반칸 블록 쉼터)과 9~10칸 위 단, 11~12칸이 꼭대기
+// (7번째 줄 윗면), 오른쪽은 13~14칸 위 단과 15~16칸 아래 단이다
+constexpr std::string_view kGentleSlopeRoom =
+    "####################\n"
+    "#..................#\n"
+    "#..................#\n"
+    "#..................#\n"
+    "#..................#\n"
+    "#..................#\n"
+    "#..................#\n"
+    "#........rR##Ll....#\n"
+    "#.P...r_R######Ll..#\n"
+    "####################\n";
+constexpr float kGentleHillLeft = 6.0f * kTileSize;
+constexpr float kGentleHillRight = 17.0f * kTileSize;
+
+// 언덕 위에 잡몹 하나. 플레이어는 위쪽 왼쪽 단 위에 있어 잡몹과 닿지 않는다
+constexpr std::string_view kSlopeWalkerRoom =
+    "####################\n"
+    "#..................#\n"
+    "#.P................#\n"
+    "####...............#\n"
+    "#..................#\n"
+    "#..................#\n"
+    "#..........w.......#\n"
+    "#......../##\\......#\n"
+    "#......./####\\.....#\n"
+    "####################\n";
+
+// 플레이어가 언덕을 달려 넘는다. 언덕 위에서는 오르막·내리막 모두 바닥에서 떨어지지 않고, 한 틱의 높이 변화는 가로 이동 × 기울기를
+// 넘지 않으며, 꼭대기 윗면까지 오른 뒤 반대편 바닥으로 내려간다
+bool RunHillCrossing(loomzero::World& world, float hillLeft, float hillRight, float grade, std::string& reason) {
+    if (!StepUntilGrounded(world, Hold(0))) {
+        reason = "플레이어가 착지하지 않았다";
+        return false;
+    }
+    for (const int side : {1, -1}) {
+        const char* way = side > 0 ? "오른쪽으로" : "왼쪽으로";
+        float peak = kFloorTop;
+        bool crossed = false;
+        for (int t = 0; t < kTickLimit && !crossed; ++t) {
+            const loomzero::Body before = world.PlayerState().body;
+            world.Step(Hold(side));
+            const loomzero::Body& b = world.PlayerState().body;
+            const bool onHill = Right(before) > hillLeft && Left(before) < hillRight;
+            if (onHill && !b.grounded) {
+                reason = std::string(way) + " 언덕을 넘다 바닥에서 떨어졌다: x " + std::to_string(b.x);
+                return false;
+            }
+            if (std::fabs(Bottom(b) - Bottom(before)) > std::fabs(b.x - before.x) * grade + kEps) {
+                reason = std::string(way) + " 언덕을 넘다 발이 가로 이동 × 기울기보다 크게 오르내렸다: x " + std::to_string(b.x);
+                return false;
+            }
+            peak = std::min(peak, Bottom(b));
+            crossed = side > 0 ? Left(b) > hillRight : Right(b) < hillLeft;
+        }
+        if (!crossed || std::fabs(peak - kHillTop) > kEps || std::fabs(Bottom(world.PlayerState().body) - kFloorTop) > kEps) {
+            reason = std::string(way) + " 언덕을 넘지 못했거나 꼭대기·바닥 높이가 틀렸다: 꼭대기 발 " + std::to_string(peak);
+            return false;
+        }
+    }
+    return NoRuntimeErrors(world.RuntimeErrors(), reason);
+}
+
+bool RunSlopeRunTest(std::string& reason) {
+    loomzero::World world;
+    if (!MakeWorld(world, kSlopeRoom, reason)) {
+        return false;
+    }
+    const loomzero::Room& room = world.CurrentRoom();
+    if (room.ShapeAt(8, 8) != framework::TileShape::SlopeUpRight || room.ShapeAt(13, 8) != framework::TileShape::SlopeUpLeft ||
+        room.IsSolid(9, 7) || room.IsSolid(12, 7)) {
+        reason = "방 텍스트의 경사 글자를 경사 칸으로 읽지 않았다";
+        return false;
+    }
+    return RunHillCrossing(world, kHillLeft, kHillRight, 1.0f, reason);
+}
+
+bool RunGentleSlopeRunTest(std::string& reason) {
+    // 완만한 경사와 반칸 블록 쉼터로 이은 언덕도 같은 방식으로 넘고, 한 틱의 높이 변화는 가로 이동의 절반을 넘지 않는다
+    loomzero::World world;
+    if (!MakeWorld(world, kGentleSlopeRoom, reason)) {
+        return false;
+    }
+    const loomzero::Room& room = world.CurrentRoom();
+    using framework::TileShape;
+    if (room.ShapeAt(6, 8) != TileShape::GentleUpRightLow || room.ShapeAt(7, 8) != TileShape::HalfBlock ||
+        room.ShapeAt(8, 8) != TileShape::GentleUpRightHigh || room.ShapeAt(13, 7) != TileShape::GentleUpLeftHigh ||
+        room.ShapeAt(14, 7) != TileShape::GentleUpLeftLow) {
+        reason = "방 텍스트의 완만한 경사·반칸 블록 글자를 그 모양으로 읽지 않았다";
+        return false;
+    }
+    return RunHillCrossing(world, kGentleHillLeft, kGentleHillRight, 0.5f, reason);
+}
+
+// 땅에 선 몸통의 그린 발(World::DrawnFootY)이 그린 x 아래 바닥에서 반 픽셀 안이고, 같은 그린 x 에서는 늘 같은 높이인지 본다
+// (drawn 에 그린 x 별 발 높이를 모은다). 발 가운데가 경사에 섰으면 onSlope 를 센다
+bool DrawnFeetOnGround(const loomzero::World& world, const loomzero::Body& b, const char* who, std::map<int, int>& drawn, int& onSlope,
+                       std::string& reason) {
+    if (!b.grounded) {
+        return true;
+    }
+    const framework::TileGrid grid = world.CurrentRoom().Grid();
+    const float drawnX = static_cast<float>(framework::SnapToPixel(b.x));
+    float ground = 0.0f;
+    if (!framework::FindFloorUnder(grid, drawnX - 0.001f, drawnX + 0.001f, Bottom(b) - 2.0f, Bottom(b) + 2.0f, ground)) {
+        reason = std::string(who) + ": 그린 x " + std::to_string(drawnX) + " 아래에 바닥이 없다";
+        return false;
+    }
+    if (framework::StandingOnSlope(grid, b.x, b.y, b.w, b.h)) {
+        onSlope++;
+    }
+    const int foot = world.DrawnFootY(b);
+    if (std::fabs(static_cast<float>(foot) - ground) > 0.5f + 0.01f) {
+        reason = std::string(who) + ": x " + std::to_string(b.x) + " 에서 그린 발 " + std::to_string(foot) + " 이 그린 x 아래 바닥 " +
+                 std::to_string(ground) + " 에서 반 픽셀보다 멀다";
+        return false;
+    }
+    const auto [it, added] = drawn.emplace(framework::SnapToPixel(b.x), foot);
+    if (!added && it->second != foot) {
+        reason = std::string(who) + ": 그린 x " + std::to_string(it->first) + " 에서 그린 발이 " + std::to_string(it->second) + " 와 " +
+                 std::to_string(foot) + " 로 다르다";
+        return false;
+    }
+    return true;
+}
+
+bool RunSlopeDrawnFeetTest(std::string& reason) {
+    // 경사를 오르내리는 플레이어와 잡몹의 그린 발은 늘 그린 x 아래 바닥에 붙고 그린 x 로만 정해진다. x·y 를 따로 반올림하면 두 축이
+    // 다른 틱에 움직여 발이 한 틱 걸러 1픽셀씩 뜬다(떨림)
+    for (const std::string_view room : {kSlopeRoom, kGentleSlopeRoom}) {
+        loomzero::World world;
+        if (!MakeWorld(world, room, reason) || !StepUntilGrounded(world, Hold(0))) {
+            return false;
+        }
+        int onSlope = 0;
+        std::map<int, int> drawn;
+        for (int t = 0; t < kTickLimit; ++t) {
+            world.Step(Hold(t < kTickLimit / 2 ? 1 : -1));
+            if (!DrawnFeetOnGround(world, world.PlayerState().body, "플레이어", drawn, onSlope, reason)) {
+                return false;
+            }
+        }
+        if (onSlope == 0) {
+            reason = "플레이어가 경사에 서지 않았다";
+            return false;
+        }
+    }
+    loomzero::World world;
+    if (!MakeWorld(world, kSlopeWalkerRoom, reason)) {
+        return false;
+    }
+    int onSlope = 0;
+    std::map<int, int> drawn;
+    for (int t = 0; t < kTickLimit; ++t) {
+        world.Step(Hold(0));
+        for (const loomzero::Mob& m : world.Mobs()) {
+            if (!DrawnFeetOnGround(world, m.body, "잡몹", drawn, onSlope, reason)) {
+                return false;
+            }
+        }
+    }
+    if (onSlope == 0) {
+        reason = "잡몹이 경사에 서지 않았다";
+        return false;
+    }
+    return NoRuntimeErrors(world.RuntimeErrors(), reason);
+}
+
+bool RunWalkerSlopeTest(std::string& reason) {
+    // 언덕 위 잡몹은 내리막을 낭떠러지로 보지 않고 내려가며, 처음 도는 곳은 벽이고, 돈 뒤 언덕을 다시 넘어 반대편 바닥까지 간다. 그동안 바닥에서 떨어지지 않는다
+    loomzero::World world;
+    if (!MakeWorld(world, kSlopeWalkerRoom, reason)) {
+        return false;
+    }
+    bool landed = false;
+    int turns = 0;
+    int facing = 0;
+    bool turnedAtRight = false;
+    for (int t = 0; t < kTickLimit; ++t) {
+        world.Step(Hold(0));
+        const loomzero::Mob* mob = nullptr;
+        for (const loomzero::Mob& m : world.Mobs()) {
+            mob = &m;
+        }
+        if (!mob) {
+            reason = "잡몹이 없다";
+            return false;
+        }
+        const loomzero::Body& b = mob->body;
+        if (!landed) {
+            landed = b.grounded;
+            facing = b.facing;
+            continue;
+        }
+        if (!b.grounded) {
+            reason = "잡몹이 언덕을 걷다 바닥에서 떨어졌다: x " + std::to_string(b.x);
+            return false;
+        }
+        if (b.facing != facing) {
+            facing = b.facing;
+            turns++;
+            // 벽 1픽셀 앞에서 막힌 것으로 보고 돈다(BlockedAhead)
+            const bool atWall = facing < 0 ? Right(b) > kRightWallLeft - 2.0f : Left(b) < kTileSize + 2.0f;
+            if (turns == 1 && !atWall) {
+                reason = "잡몹이 벽이 아닌 곳에서 돌았다: x " + std::to_string(b.x);
+                return false;
+            }
+            turnedAtRight = facing < 0;
+        }
+        if (turns == 1 && (turnedAtRight ? Right(b) < kHillLeft : Left(b) > kHillRight)) {
+            return NoRuntimeErrors(world.RuntimeErrors(), reason);
+        }
+        if (turns > 1) {
+            reason = "잡몹이 언덕을 다시 넘기 전에 또 돌았다: x " + std::to_string(b.x);
+            return false;
+        }
+    }
+    reason = "잡몹이 언덕을 오가지 못했다";
+    return false;
+}
+
+bool RunWallSlideJumpTest(std::string& reason) {
+    loomzero::World world;
+    if (!MakeWorld(world, kFlatRoom, reason)) {
+        return false;
+    }
+    if (kTuning.wallSlideSpeed >= kTuning.maxFallSpeed) {
+        reason = "검사가 의미 없다: 벽 미끄럼 한도가 최대 낙하 속도보다 작지 않다";
+        return false;
+    }
+    const loomzero::Body& body = world.PlayerState().body;
+    // 공중에서 오른쪽 벽에 붙어 벽 쪽으로 누르면 몇 틱 안에 미끄럼이 켜지고, 그 뒤 낙하 속도가 한도를 넘지 않는다
+    PlacePlayer(world, kRightWallLeft - kTuning.playerWidth, 2.0f * kTileSize);
+    for (int t = 0; t < 3; ++t) {
+        world.Step(Hold(1));
+    }
+    if (!world.PlayerState().wallSliding) {
+        reason = "공중에서 벽 쪽으로 눌렀는데 벽 미끄럼이 켜지지 않았다";
+        return false;
+    }
+    for (int t = 0; t < 30; ++t) {
+        world.Step(Hold(1));
+        if (body.grounded) {
+            reason = "검사 배치가 틀렸다: 미끄럼 중에 바닥에 닿았다";
+            return false;
+        }
+        if (body.vy > kTuning.wallSlideSpeed + kEps || std::fabs(Right(body) - kRightWallLeft) > kEps) {
+            reason = "벽 미끄럼 중 낙하 속도가 한도를 넘었거나 벽에서 떨어졌다";
+            return false;
+        }
+    }
+
+    // 뛰면 벽 반대쪽으로 차고 오르고, wallKickTicks 틱 동안은 벽 쪽 입력을 무시하고 runSpeed 로 밀려난다
+    const float x0 = body.x;
+    world.Step(PressJump(1));
+    if (std::fabs(body.vy - (PerTick(kTuning.gravity) - kTuning.wallJumpSpeed)) > kEps || body.facing != -1 ||
+        world.PlayerState().wallSliding) {
+        reason = "벽점프가 벽 반대쪽으로 차고 오르지 않았다";
+        return false;
+    }
+    for (int t = 1; t < kTuning.wallKickTicks; ++t) {
+        world.Step(Hold(1, true));
+    }
+    if (std::fabs(body.x - (x0 - kTuning.wallKickTicks * PerTick(kTuning.runSpeed))) > kEps) {
+        reason = "벽점프 밀림 거리가 wallKickTicks 틱 동안 runSpeed 로 간 거리와 다르다";
+        return false;
+    }
+    world.Step(Hold(1, true));
+    if (std::fabs(body.x - (x0 - (kTuning.wallKickTicks - 1) * PerTick(kTuning.runSpeed))) > kEps) {
+        reason = "밀림이 끝난 뒤 입력대로 달리지 않았다";
+        return false;
+    }
+    return NoRuntimeErrors(world.RuntimeErrors(), reason);
+}
+
+bool RunWallClimbTest(std::string& reason) {
+    loomzero::World world;
+    if (!MakeWorld(world, kLedgeRoom, reason)) {
+        return false;
+    }
+    const float ledgeTop = 4.0f * kTileSize;
+    const float wallLeft = 14.0f * kTileSize;
+    if (kFloorTop - ledgeTop <= FullJumpRise() + PerTick(kTuning.jumpSpeed)) {
+        reason = "검사 배치가 틀렸다: 한 번 뛰어서 단에 오를 수 있다";
+        return false;
+    }
+    // 벽 쪽으로 계속 누르고 벽에 붙어 있을 때마다 점프를 누르면 벽점프를 되풀이해 단 위에 오른다
+    const loomzero::Body& body = world.PlayerState().body;
+    for (int t = 0; t < kTickLimit; ++t) {
+        const bool touching = Right(body) >= wallLeft - kEps;
+        world.Step({1, touching, true});
+        if (body.grounded && std::fabs(Bottom(body) - ledgeTop) < kEps) {
+            return NoRuntimeErrors(world.RuntimeErrors(), reason);
+        }
+    }
+    reason = "벽점프를 되풀이해 단 위에 오르지 못했다";
+    return false;
+}
+
+bool RunDashTest(std::string& reason) {
+    loomzero::World world;
+    if (!MakeWorld(world, kFlatRoom, reason)) {
+        return false;
+    }
+    const loomzero::Body& body = world.PlayerState().body;
+    const float standY = kFloorTop - kTuning.playerHeight;
+    auto settle = [&](float left) {
+        PlacePlayer(world, left, standY);
+        for (int t = 0; t < 3; ++t) {
+            world.Step(Hold(0));
+        }
+    };
+    settle(2.0f * kTileSize);
+    const float x0 = body.x;
+    const float dashDistance = PerTick(kTuning.dashSpeed) * static_cast<float>(kTuning.dashTicks);
+    if (Right(body) + dashDistance >= kRightWallLeft) {
+        reason = "검사 배치가 틀렸다: 대시가 벽에 닿는다";
+        return false;
+    }
+    // 누른 틱부터 dashTicks 틱 동안 바라보는 쪽(처음은 오른쪽)으로 dashSpeed 로 달리고, 그동안 반대 입력을 무시한다
+    world.Step(PressDash());
+    for (int t = 1; t < kTuning.dashTicks; ++t) {
+        world.Step(Hold(-1));
+    }
+    if (std::fabs(body.x - (x0 + dashDistance)) > kEps || std::fabs(Top(body) - standY) > kEps) {
+        reason = "대시 거리가 dashTicks 틱 동안 dashSpeed 로 간 거리와 다르다";
+        return false;
+    }
+    world.Step(Hold(-1));
+    if (std::fabs(body.x - (x0 + dashDistance - PerTick(kTuning.runSpeed))) > kEps) {
+        reason = "대시가 끝난 뒤 달리기로 돌아오지 않았다";
+        return false;
+    }
+
+    // 벽에 막힌 대시는 남은 틱을 버린다
+    settle(kRightWallLeft - kTuning.playerWidth - PerTick(kTuning.dashSpeed) * 2.5f);
+    world.Step(PressDash(1));
+    for (int t = 0; t < 3; ++t) {
+        world.Step(Hold(0));
+    }
+    if (world.PlayerState().dashTicks != 0 || std::fabs(Right(body) - kRightWallLeft) > kEps) {
+        reason = "벽에 막힌 대시가 끝나지 않았다";
+        return false;
+    }
+
+    // 대시 중에 뛰면 착지할 때까지 공중 좌우 속도가 dashSpeed 이고, 착지한 다음 틱부터 runSpeed 다
+    settle(2.0f * kTileSize);
+    world.Step(PressDash(1));
+    world.Step(Hold(1));
+    float lastX = body.x;
+    world.Step(PressJump(1));
+    bool landed = false;
+    for (int t = 0; t < kTickLimit && !landed; ++t) {
+        if (std::fabs(body.x - lastX - PerTick(kTuning.dashSpeed)) > kEps) {
+            reason = "대시 점프의 공중 좌우 속도가 dashSpeed 가 아니다";
+            return false;
+        }
+        lastX = body.x;
+        world.Step(Hold(1, true));
+        landed = body.grounded;
+    }
+    if (!landed || Right(body) >= kRightWallLeft - kEps) {
+        reason = "검사 배치가 틀렸다: 대시 점프가 벽 앞에서 내려오지 않았다";
+        return false;
+    }
+    lastX = body.x;
+    world.Step(Hold(1));
+    if (std::fabs(body.x - lastX - PerTick(kTuning.runSpeed)) > kEps) {
+        reason = "대시 점프 착지 뒤 달리기 속도로 돌아오지 않았다";
+        return false;
+    }
+    return NoRuntimeErrors(world.RuntimeErrors(), reason);
+}
+
+loomzero::TransitionPhase Phase(const loomzero::World& world) { return world.CurrentTransition().phase; }
+
+// 문 쪽으로 누른 채 전환이 시작될 때까지 돌린다
+bool StepUntilTransition(loomzero::World& world, int moveX) {
+    for (int t = 0; t < kTickLimit; ++t) {
+        world.Step(Hold(moveX));
+        if (Phase(world) != loomzero::TransitionPhase::None) {
+            return true;
+        }
+    }
+    return false;
+}
+
+// 전환 하나를 끝까지 확인한다. 열림 doorTicks → 스크롤 scrollTicks → 닫힘 doorTicks 틱이고, 그동안 플레이어 y 와 입력 이벤트는 그대로 버린다.
+// 스크롤이 끝나면 플레이어는 새 방 들어온 문 바로 안쪽, 카메라는 새 방 그쪽 끝이다
+bool CheckTransition(loomzero::World& world, const std::string& toName, std::string& reason) {
+    const loomzero::Player& player = world.PlayerState();
+    const int instance = player.instance;
+    const float y = player.body.y;
+    const int side = world.CurrentTransition().side;
+    const std::string where = toName + " 로 가는 전환: ";
+    // 열리는 동안 방·잡몹·플레이어가 멈춰 있다. 첫 틱에 누른 점프는 버린다
+    std::vector<float> mobXs;
+    for (const loomzero::Mob& mob : world.Mobs()) {
+        mobXs.push_back(mob.body.x);
+    }
+    const float playerX = player.body.x;
+    world.Step(PressJump(side));
+    for (int t = 1; t < kTuning.doorTicks - 1; ++t) {
+        world.Step(Hold(side));
+    }
+    size_t i = 0;
+    for (const loomzero::Mob& mob : world.Mobs()) {
+        if (i >= mobXs.size() || mob.body.x != mobXs[i]) {
+            reason = where + "문이 열리는 동안 잡몹이 움직였다";
+            return false;
+        }
+        i++;
+    }
+    if (Phase(world) != loomzero::TransitionPhase::Opening || player.body.x != playerX) {
+        reason = where + "doorTicks 가 지나기 전에 열림이 끝났거나 플레이어가 움직였다";
+        return false;
+    }
+    world.Step(Hold(side));
+    const loomzero::Room& to = world.CurrentRoom();
+    if (Phase(world) != loomzero::TransitionPhase::Scrolling || to.name != toName || LiveMobs(world) != 0) {
+        reason = where + "doorTicks 뒤에 스크롤이 시작되지 않았거나 옛 방 잡몹이 남았다";
+        return false;
+    }
+    const loomzero::Transition& tr = world.CurrentTransition();
+    if (std::fabs(std::fabs(tr.endCamera - tr.startCamera) - static_cast<float>(loomzero::kVirtualWidth)) > kEps) {
+        reason = where + "카메라가 한 화면만큼 흐르지 않는다";
+        return false;
+    }
+    int lastCamera = world.CameraX();
+    for (int t = 0; t < kTuning.scrollTicks; ++t) {
+        world.Step(Hold(side));
+        if ((world.CameraX() - lastCamera) * side < 0 || player.body.y != y) {
+            reason = where + "스크롤 중 카메라가 거꾸로 갔거나 플레이어 높이가 바뀌었다";
+            return false;
+        }
+        lastCamera = world.CameraX();
+    }
+    const float entryLeft = side > 0 ? static_cast<float>(kTileSize) : to.PixelWidth() - kTileSize - kTuning.playerWidth;
+    const float entryCamera = side > 0 ? 0.0f : to.PixelWidth() - static_cast<float>(loomzero::kVirtualWidth);
+    if (Phase(world) != loomzero::TransitionPhase::Closing || std::fabs(Left(player.body) - entryLeft) > kEps ||
+        std::fabs(static_cast<float>(world.CameraX()) - entryCamera) > kEps) {
+        reason = where + "스크롤이 끝났을 때 플레이어가 들어온 문 안쪽에 없거나 카메라가 새 방 끝에 있지 않다";
+        return false;
+    }
+    for (int t = 0; t < kTuning.doorTicks; ++t) {
+        world.Step(Hold(0));
+    }
+    if (Phase(world) != loomzero::TransitionPhase::None || player.instance != instance) {
+        reason = where + "doorTicks 뒤에 닫힘이 끝나지 않았거나 플레이어 인스턴스가 바뀌었다";
+        return false;
+    }
+    // 전환 중에 누른 점프는 나가지 않는다
+    world.Step(Hold(0));
+    if (player.body.vy < 0.0f) {
+        reason = where + "전환 중에 누른 점프가 전환 뒤에 나갔다";
+        return false;
+    }
+    return true;
+}
+
+bool RunDoorTransitionTest(std::string& reason) {
+    loomzero::World world;
+    std::string err;
+    if (!world.LoadScripts(fs::path(LOOM_LOOMZERO_DIR) / "Scripts", err) || !world.LoadRooms(DoorRooms(), err)) {
+        reason = err;
+        return false;
+    }
+    const loomzero::Body& body = world.PlayerState().body;
+    const float standY = kFloorTop - kTuning.playerHeight;
+    if (world.CurrentRoom().name != "A" || LiveMobs(world) != 1) {
+        reason = "시작 방 A 에서 시작하지 않았거나 잡몹이 없다";
+        return false;
+    }
+    // 몸통이 문 높이 위로 삐져나와 있으면 문에 붙어 밀어도 열리지 않고, 내려와 문 높이 안에 들면 열린다
+    const float rightDoorLeft = 19.0f * kTileSize;
+    PlacePlayer(world, rightDoorLeft - kTuning.playerWidth, kDoorTop - 4.0f);
+    world.Step(Hold(1));
+    if (Phase(world) != loomzero::TransitionPhase::None) {
+        reason = "몸통이 문 높이를 벗어났는데 문이 열렸다";
+        return false;
+    }
+    if (!StepUntilTransition(world, 1) || Top(body) < kDoorTop - kEps || std::fabs(Right(body) - rightDoorLeft) > kEps) {
+        reason = "문 높이 안에서 문에 붙어 밀었는데 열리지 않았다";
+        return false;
+    }
+    // 바닥에서 처음부터 다시 연다. 문 높이 안이라도 문에 붙기 전에는 열리지 않는다
+    world.Reset();
+    for (int t = 0; t < 10; ++t) {
+        world.Step(Hold(1));
+        if (Phase(world) != loomzero::TransitionPhase::None) {
+            reason = "문에 붙기 전에 문이 열렸다";
+            return false;
+        }
+    }
+    PlacePlayer(world, rightDoorLeft - kTuning.playerWidth - 2.0f, standY);
+    if (!StepUntilTransition(world, 1) || !CheckTransition(world, "B", reason)) {
+        if (reason.empty()) {
+            reason = "A 오른쪽 문이 열리지 않았다";
+        }
+        return false;
+    }
+    // B 에 들어오면 화면 안 스폰 지점에서 잡몹이 나오고, 플레이어 스크립트가 그대로 입력을 받는다
+    if (LiveMobs(world) != 1) {
+        reason = "B 에 들어온 뒤 잡몹이 나오지 않았다";
+        return false;
+    }
+    for (int t = 0; t < 3; ++t) {
+        world.Step(Hold(0));
+    }
+    world.Step(PressJump());
+    if (body.vy >= 0.0f) {
+        reason = "B 에 들어온 뒤 점프가 나가지 않았다";
+        return false;
+    }
+    StepUntilGrounded(world, Hold(0));
+
+    // 같은 방 묶음을 다시 읽으면(핫 리로드) 진행을 둔다
+    const float xInB = body.x;
+    if (!world.LoadRooms(DoorRooms(), err) || world.CurrentRoom().name != "B" || body.x != xInB) {
+        reason = "같은 방 묶음을 다시 읽었는데 진행이 바뀌었다";
+        return false;
+    }
+
+    // 다시 왼쪽 문으로 A 에 돌아가면 A 의 오른쪽 문 안쪽에 서고, A 의 잡몹이 되살아난다
+    if (!StepUntilTransition(world, -1) || !CheckTransition(world, "A", reason)) {
+        if (reason.empty()) {
+            reason = "B 왼쪽 문이 열리지 않았다";
+        }
+        return false;
+    }
+    if (LiveMobs(world) != 1) {
+        reason = "A 로 돌아온 뒤 잡몹이 되살아나지 않았다";
+        return false;
+    }
+
+    // B 를 지나 C 로 가고, C 에서 B 로 돌아오면 B 의 오른쪽 끝에서 카메라가 잘린다
+    if (!StepUntilTransition(world, 1) || !CheckTransition(world, "B", reason)) {
+        return false;
+    }
+    PlacePlayer(world, 39.0f * kTileSize - kTuning.playerWidth - 2.0f, standY);
+    if (!StepUntilTransition(world, 1) || !CheckTransition(world, "C", reason)) {
+        if (reason.empty()) {
+            reason = "B 오른쪽 문이 열리지 않았다";
+        }
+        return false;
+    }
+    if (!StepUntilTransition(world, -1) || !CheckTransition(world, "B", reason)) {
+        return false;
+    }
+    if (std::fabs(Top(body) - standY) > kEps) {
+        reason = "전환 뒤 플레이어가 바닥 높이에 있지 않다";
+        return false;
+    }
+    return NoRuntimeErrors(world.RuntimeErrors(), reason);
+}
+
+// 날아가는 샷이 없을 때만 새로 누르고(누른 다음 틱은 뗀다) 잡몹이 다 쓰러질 때까지 돌린다. 쏜 발 수를 돌려준다(-1 이면 한계 틱 안에 못 쓰러뜨림)
+int ShootUntilMobsGone(loomzero::World& world) {
+    bool pressed = false;
+    int fired = 0;
+    for (int t = 0; t < kTickLimit; ++t) {
+        if (LiveMobs(world) == 0) {
+            return fired;
+        }
+        const bool fire = world.Shots().empty() && !pressed;
+        world.Step(fire ? PressShot() : Hold(0));
+        pressed = fire;
+        fired += fire ? 1 : 0;
+    }
+    return -1;
+}
+
+bool RunShotFireTest(std::string& reason) {
+    loomzero::World world;
+    if (!MakeWorld(world, kFlatRoom, reason)) {
+        return false;
+    }
+    if (!StepUntilGrounded(world, Hold(0))) {
+        reason = "시작 바닥에 서지 않았다";
+        return false;
+    }
+    const loomzero::Body& body = world.PlayerState().body;
+    const std::vector<loomzero::Shot>& shots = world.Shots();
+    if (body.facing != 1) {
+        reason = "검사 배치가 틀렸다: 플레이어가 오른쪽을 보고 시작하지 않는다";
+        return false;
+    }
+    // 누른 틱에 바라보는 쪽 몸통 바로 옆, 몸통 가운데 높이에서 나와 그 틱에 한 틱 이동(PerTick(shotSpeed))만큼 간다
+    world.Step(PressShot());
+    if (shots.size() != 1) {
+        reason = "샷 키를 눌렀는데 샷이 한 발 나가지 않았다";
+        return false;
+    }
+    const loomzero::Shot& first = shots.front();
+    if (std::fabs(first.x - first.radius - (Right(body) + PerTick(kTuning.shotSpeed))) > kEps || std::fabs(first.y - body.y) > kEps ||
+        first.vx != kTuning.shotSpeed ||
+        first.radius != kTuning.shotRadius || first.damage != kTuning.shotDamage || first.charged) {
+        reason = "샷이 몸통 오른쪽 가운데 높이에서 일반 샷 크기·피해로 shotSpeed 로 나가지 않았다";
+        return false;
+    }
+    // 일반 샷은 화면에 maxShots 발까지다. 떼고 다시 누르기를 되풀이해도 더 늘지 않는다
+    const int presses = kTuning.maxShots + 2;
+    if (Right(body) + 2.0f * static_cast<float>(presses) * PerTick(kTuning.shotSpeed) >= kRightWallLeft) {
+        reason = "검사 배치가 틀렸다: 첫 샷이 벽에 닿기 전에 다 누르지 못한다";
+        return false;
+    }
+    for (int i = 1; i < presses; ++i) {
+        world.Step(Hold(0));
+        world.Step(PressShot());
+    }
+    if (static_cast<int>(shots.size()) != kTuning.maxShots) {
+        reason = "일반 샷이 " + std::to_string(shots.size()) + " 발로 maxShots 제한을 지키지 않았다";
+        return false;
+    }
+    // 플레이어 샷은 지형을 지나간다. 오른쪽 벽 안에서도 남아 있다가 화면 오른쪽 밖으로 나가면 사라진다
+    const float viewRight = static_cast<float>(world.CameraX() + loomzero::kVirtualWidth);
+    bool insideWall = false;
+    for (int t = 0; t < kTickLimit && !shots.empty(); ++t) {
+        world.Step(Hold(0));
+        for (const loomzero::Shot& shot : shots) {
+            insideWall = insideWall || shot.x - shot.radius > kRightWallLeft + kEps;
+            if (shot.x - shot.radius > viewRight + kEps) {
+                reason = "화면 밖으로 나간 샷이 남았다";
+                return false;
+            }
+        }
+    }
+    if (!insideWall || !shots.empty()) {
+        reason = "샷이 벽을 지나가지 않았거나 화면 밖에서 사라지지 않았다";
+        return false;
+    }
+    // 왼쪽을 보면 몸통 왼쪽에서 왼쪽으로 나간다
+    world.Step(Hold(-1));
+    world.Step(PressShot());
+    if (shots.size() != 1 || std::fabs(shots.front().x + shots.front().radius - (Left(body) - PerTick(kTuning.shotSpeed))) > kEps ||
+        shots.front().vx != -kTuning.shotSpeed) {
+        reason = "왼쪽을 볼 때 샷이 몸통 왼쪽에서 왼쪽으로 나가지 않았다";
+        return false;
+    }
+    world.Reset();
+    if (!world.Shots().empty()) {
+        reason = "Reset 뒤에 샷이 남았다";
+        return false;
+    }
+    return NoRuntimeErrors(world.RuntimeErrors(), reason);
+}
+
+bool RunChargeShotTest(std::string& reason) {
+    loomzero::World world;
+    if (!MakeWorld(world, kFlatRoom, reason)) {
+        return false;
+    }
+    if (!StepUntilGrounded(world, Hold(0))) {
+        reason = "시작 바닥에 서지 않았다";
+        return false;
+    }
+    const loomzero::Player& player = world.PlayerState();
+    // 눌렀다 바로 떼면 일반 샷만 나간다
+    world.Step(PressShot());
+    world.Step(Hold(0));
+    if (ChargedShots(world) != 0 || player.charge != 0) {
+        reason = "바로 뗀 샷 키가 차지샷을 쏘았거나 충전이 남았다";
+        return false;
+    }
+    // 누르고 있으면 모으는 중(1)을 먼저 거친다. 다 모으기 전에 떼면 차지샷이 나가지 않는다
+    world.Step(PressShot());
+    for (int t = 0; t < kTickLimit && player.charge == 0; ++t) {
+        world.Step(HoldShot());
+    }
+    if (player.charge != 1) {
+        reason = "샷 키를 누르고 있는데 충전이 모으는 중(1)을 거치지 않았다";
+        return false;
+    }
+    world.Step(Hold(0));
+    if (ChargedShots(world) != 0 || player.charge != 0) {
+        reason = "다 모으기 전에 뗐는데 차지샷이 나갔거나 충전이 남았다";
+        return false;
+    }
+    // 다 모은 뒤 떼면 차지샷이 한 발 나가고 충전이 풀린다. 모으는 동안 충전 단계는 내려가지 않는다
+    world.Step(PressShot());
+    int last = 0;
+    for (int t = 0; t < kTickLimit && player.charge < 2; ++t) {
+        world.Step(HoldShot());
+        if (player.charge < last) {
+            reason = "모으는 동안 충전 단계가 내려갔다";
+            return false;
+        }
+        last = player.charge;
+    }
+    if (player.charge != 2) {
+        reason = "샷 키를 누르고 있어도 충전이 다 차지 않았다";
+        return false;
+    }
+    world.Step(Hold(0));
+    if (ChargedShots(world) != 1 || player.charge != 0) {
+        reason = "다 모은 뒤 뗐는데 차지샷이 한 발 나가지 않았거나 충전이 남았다";
+        return false;
+    }
+    for (const loomzero::Shot& shot : world.Shots()) {
+        if (shot.charged && (shot.radius != kTuning.chargedShotRadius || shot.damage != kTuning.chargedShotDamage)) {
+            reason = "차지샷의 크기나 피해가 튜닝 값과 다르다";
+            return false;
+        }
+    }
+    return NoRuntimeErrors(world.RuntimeErrors(), reason);
+}
+
+// kShotRoom 의 플레이어와 잡몹 사이(8번째 칸)에 바닥부터 네 칸 높이 벽을 세운다
+constexpr std::string_view kShotWallRoom =
+    "####################\n"
+    "#..................#\n"
+    "#..................#\n"
+    "#..................#\n"
+    "#..................#\n"
+    "#.......#..........#\n"
+    "#.......#..........#\n"
+    "#.......#..........#\n"
+    "#.P.....#...w......#\n"
+    "####################\n";
+
+// 플레이어 샷은 벽을 지나가 벽 너머의 잡몹을 맞힌다
+bool RunShotThroughWallTest(std::string& reason) {
+    loomzero::World world;
+    if (!MakeWorld(world, kShotWallRoom, reason)) {
+        return false;
+    }
+    if (!StepUntilGrounded(world, Hold(0)) || LiveMobs(world) != 1) {
+        reason = "검사 배치가 틀렸다: 바닥에 서지 않았거나 잡몹이 하나 나오지 않았다";
+        return false;
+    }
+    const loomzero::Mob& mob = *world.Mobs().begin();
+    const int hp0 = mob.hp;
+    if (hp0 <= kTuning.shotDamage) {
+        reason = "검사가 의미 없다: 잡몹 체력이 일반 샷 한 발 피해 이하다";
+        return false;
+    }
+    const float wallLeft = 8.0f * kTileSize;
+    const float wallRight = 9.0f * kTileSize;
+    world.Step(PressShot());
+    bool insideWall = false;
+    for (int t = 0; t < kTickLimit && !world.Shots().empty(); ++t) {
+        const loomzero::Shot& shot = world.Shots().front();
+        insideWall = insideWall || (shot.x - shot.radius > wallLeft && shot.x + shot.radius < wallRight);
+        world.Step(Hold(0));
+    }
+    if (!insideWall) {
+        reason = "샷이 벽을 지나가기 전에 사라졌다";
+        return false;
+    }
+    if (mob.hp != hp0 - kTuning.shotDamage) {
+        reason = "벽을 지나간 샷이 벽 너머의 잡몹을 맞히지 않았다";
+        return false;
+    }
+    return NoRuntimeErrors(world.RuntimeErrors(), reason);
+}
+
+bool RunShotKillsMobTest(std::string& reason) {
+    loomzero::World world;
+    if (!MakeWorld(world, kShotRoom, reason)) {
+        return false;
+    }
+    if (!StepUntilGrounded(world, Hold(0)) || LiveMobs(world) != 1) {
+        reason = "검사 배치가 틀렸다: 바닥에 서지 않았거나 잡몹이 하나 나오지 않았다";
+        return false;
+    }
+    const int hp0 = (*world.Mobs().begin()).hp;
+    if (hp0 <= kTuning.shotDamage) {
+        reason = "검사가 의미 없다: 잡몹 체력이 일반 샷 한 발 피해 이하다";
+        return false;
+    }
+    // 한 발씩 쏜다. 맞힌 샷은 그 틱에 사라지고, 잡몹 체력은 shotDamage 씩 줄며 hitFlashTicks 동안 번쩍인다
+    const int needed = (hp0 + kTuning.shotDamage - 1) / kTuning.shotDamage;
+    int hp = hp0;
+    int fired = 0;
+    bool pressed = false;
+    float centerX = 0.0f;
+    float centerY = 0.0f;
+    for (int t = 0; t < kTickLimit && LiveMobs(world) > 0; ++t) {
+        const bool fire = world.Shots().empty() && !pressed;
+        world.Step(fire ? PressShot() : Hold(0));
+        pressed = fire;
+        fired += fire ? 1 : 0;
+        if (LiveMobs(world) == 0) {
+            break;
+        }
+        const loomzero::Mob& mob = *world.Mobs().begin();
+        if (mob.hp != hp) {
+            if (mob.hp != hp - kTuning.shotDamage || mob.flashTicks != kTuning.hitFlashTicks || !world.Shots().empty()) {
+                reason = "맞은 잡몹 체력이 shotDamage 만큼 줄지 않았거나, hitFlashTicks 로 번쩍이지 않았거나, 맞힌 샷이 남았다";
+                return false;
+            }
+            hp = mob.hp;
+        }
+        centerX = mob.body.x;
+        centerY = mob.body.y;
+    }
+    if (LiveMobs(world) != 0 || fired != needed) {
+        reason = "잡몹이 체력/shotDamage 발(" + std::to_string(needed) + ")에 쓰러지지 않았다: " + std::to_string(fired) + " 발";
+        return false;
+    }
+    // 쓰러지면 칸을 걷어 내고 그 자리에 폭발을 explosionTicks 틱 동안 남긴다. 위치 허용 오차는 한 틱 걸음 안이다
+    const std::vector<loomzero::Explosion>& explosions = world.Explosions();
+    if (world.Mobs().Size() != 0 || explosions.size() != 1 || explosions.front().ticks != kTuning.explosionTicks ||
+        std::fabs(explosions.front().x - centerX) > 1.0f || std::fabs(explosions.front().y - centerY) > kEps) {
+        reason = "쓰러진 잡몹 칸이 남았거나 그 자리에 폭발이 explosionTicks 로 생기지 않았다";
+        return false;
+    }
+    for (int t = 1; t < kTuning.explosionTicks; ++t) {
+        world.Step(Hold(0));
+    }
+    if (explosions.size() != 1) {
+        reason = "폭발이 explosionTicks 보다 일찍 사라졌다";
+        return false;
+    }
+    world.Step(Hold(0));
+    if (!explosions.empty()) {
+        reason = "폭발이 explosionTicks 가 지나도 남았다";
+        return false;
+    }
+
+    // 차지샷은 chargedShotDamage 만큼 깎는다. 모으기 시작할 때 나가는 일반 샷은 반대쪽 벽으로 보내 잡몹 체력을 처음 그대로 둔다
+    if (kTuning.chargedShotDamage == kTuning.shotDamage) {
+        reason = "검사가 의미 없다: 차지샷 피해가 일반 샷과 같다";
+        return false;
+    }
+    world.Reset();
+    world.Step(Hold(-1));
+    world.Step(PressShot());
+    for (int t = 0; t < kTickLimit && (world.PlayerState().charge < 2 || !world.Shots().empty()); ++t) {
+        world.Step(HoldShot());
+    }
+    world.Step(HoldShot(1));
+    if (LiveMobs(world) != 1 || world.PlayerState().charge != 2 || !world.Shots().empty() ||
+        world.PlayerState().body.facing != 1 || (*world.Mobs().begin()).hp != hp0) {
+        reason = "검사 배치가 틀렸다: 다 모으기 전에 잡몹이 맞았거나 샷이 끝나지 않았거나 잡몹 쪽을 보지 않는다";
+        return false;
+    }
+    const int hpBefore = hp0;
+    world.Step(Hold(0));
+    for (int t = 0; t < kTickLimit && !world.Shots().empty(); ++t) {
+        world.Step(Hold(0));
+    }
+    const int hpAfter = hpBefore - kTuning.chargedShotDamage;
+    const bool ok = hpAfter <= 0 ? LiveMobs(world) == 0 : LiveMobs(world) == 1 && (*world.Mobs().begin()).hp == hpAfter;
+    if (!ok) {
+        reason = "차지샷이 잡몹 체력을 chargedShotDamage 만큼 깎지 않았다";
+        return false;
+    }
+    return NoRuntimeErrors(world.RuntimeErrors(), reason);
+}
+
+bool RunKilledSpawnRespawnTest(std::string& reason) {
+    loomzero::World world;
+    if (!MakeWorld(world, kWideRoom, reason)) {
+        return false;
+    }
+    const float standY = kFloorTop - kTuning.playerHeight;
+    const float spawnX = 41.5f * kTileSize;
+    auto spawnInRange = [&]() {
+        const float left = static_cast<float>(world.CameraX()) - kTuning.cullMargin;
+        const float right = static_cast<float>(world.CameraX() + loomzero::kVirtualWidth) + kTuning.cullMargin;
+        return spawnX >= left && spawnX <= right;
+    };
+    PlacePlayer(world, spawnX - 4.0f * kTileSize, standY);
+    world.Step(Hold(0));
+    world.Step(Hold(0));
+    if (LiveMobs(world) != 1) {
+        reason = "스폰 지점에 다가갔는데 잡몹이 나오지 않았다";
+        return false;
+    }
+    const int hp0 = (*world.Mobs().begin()).hp;
+    if (ShootUntilMobsGone(world) < 0 || world.Mobs().Size() != 0) {
+        reason = "쏘아도 잡몹이 쓰러지지 않았거나 쓰러진 칸이 남았다";
+        return false;
+    }
+    // 스폰 지점이 화면 범위에 머무는 동안에는 다시 나오지 않는다. 범위 안에서 자리를 옮겨도 마찬가지다
+    for (int t = 0; t < kStayTicks; ++t) {
+        world.Step(Hold(0));
+    }
+    PlacePlayer(world, spawnX - 6.0f * kTileSize, standY);
+    world.Step(Hold(0));
+    if (!spawnInRange()) {
+        reason = "검사 배치가 틀렸다: 옮긴 자리에서 스폰 지점이 화면 범위를 벗어났다";
+        return false;
+    }
+    if (LiveMobs(world) != 0) {
+        reason = "스폰 지점이 화면 범위를 벗어나지 않았는데 쓰러진 잡몹이 되살아났다";
+        return false;
+    }
+    // 범위를 벗어났다가 다시 들어오면 처음 체력으로 되살아난다
+    PlacePlayer(world, 2.0f * kTileSize, standY);
+    world.Step(Hold(0));
+    if (spawnInRange()) {
+        reason = "검사 배치가 틀렸다: 왼쪽 끝에서도 스폰 지점이 화면 범위에 있다";
+        return false;
+    }
+    PlacePlayer(world, spawnX - 4.0f * kTileSize, standY);
+    world.Step(Hold(0));
+    world.Step(Hold(0));
+    if (LiveMobs(world) != 1 || (*world.Mobs().begin()).hp != hp0) {
+        reason = "범위를 벗어났다 들어왔는데 쓰러진 잡몹이 처음 체력으로 되살아나지 않았다";
+        return false;
+    }
+    return NoRuntimeErrors(world.RuntimeErrors(), reason);
+}
+
+bool RunWallSlideShotTest(std::string& reason) {
+    loomzero::World world;
+    if (!MakeWorld(world, kFlatRoom, reason)) {
+        return false;
+    }
+    const loomzero::Body& body = world.PlayerState().body;
+    // 오른쪽 벽을 타고 미끄러지는 동안은 벽 반대쪽(왼쪽)을 보고, 벽 쪽을 누른 채 쏴도 샷이 왼쪽으로 나간다
+    PlacePlayer(world, kRightWallLeft - kTuning.playerWidth, 2.0f * kTileSize);
+    for (int t = 0; t < 3; ++t) {
+        world.Step(Hold(1));
+    }
+    if (!world.PlayerState().wallSliding) {
+        reason = "검사 배치가 틀렸다: 벽 미끄럼이 켜지지 않았다";
+        return false;
+    }
+    if (body.facing != -1) {
+        reason = "벽 미끄럼 중에 벽 반대쪽을 보지 않는다";
+        return false;
+    }
+    world.Step(PressShot(1));
+    const std::vector<loomzero::Shot>& shots = world.Shots();
+    if (shots.size() != 1 || shots.front().vx != -kTuning.shotSpeed || shots.front().x + shots.front().radius > Left(body) + kEps) {
+        reason = "벽 미끄럼 중 쏜 샷이 벽 반대쪽으로 나가지 않았다";
+        return false;
+    }
+    return NoRuntimeErrors(world.RuntimeErrors(), reason);
+}
+
+bool RunShotAcrossDoorTest(std::string& reason) {
+    loomzero::World world;
+    std::string err;
+    if (!world.LoadScripts(fs::path(LOOM_LOOMZERO_DIR) / "Scripts", err) || !world.LoadRooms(DoorRooms(), err)) {
+        reason = err;
+        return false;
+    }
+    const loomzero::Player& player = world.PlayerState();
+    // A 오른쪽 문 두 칸 앞에서 다 모은 뒤 샷 키를 누른 채 문으로 들어간다
+    PlacePlayer(world, kRightWallLeft - kTuning.playerWidth - 2.0f * kTileSize, kFloorTop - kTuning.playerHeight);
+    world.Step(PressShot());
+    for (int t = 0; t < kTickLimit && player.charge < 2; ++t) {
+        world.Step(HoldShot());
+    }
+    for (int t = 0; t < kTickLimit && Phase(world) == loomzero::TransitionPhase::None; ++t) {
+        world.Step(HoldShot(1));
+    }
+    if (player.charge != 2 || Phase(world) == loomzero::TransitionPhase::None) {
+        reason = "검사 배치가 틀렸다: 다 모으지 못했거나 문 전환이 시작되지 않았다";
+        return false;
+    }
+    // 전환 중에 뗀 샷 키는 전환이 끝난 다음 틱에 뗀 것으로 가서 차지샷이 나가고 충전이 풀린다
+    for (int t = 0; t < kTickLimit && Phase(world) != loomzero::TransitionPhase::None; ++t) {
+        world.Step(Hold(0));
+    }
+    world.Step(Hold(0));
+    if (world.CurrentRoom().name != "B" || player.charge != 0 || ChargedShots(world) != 1) {
+        reason = "전환 중에 뗀 샷 키가 전환 뒤에 차지샷으로 나가지 않았거나 충전이 남았다";
+        return false;
+    }
+    // 샷이 날아가는 중에 다른 방으로 옮기면 스크롤이 시작될 때 샷을 지운다
+    if (!StepUntilTransition(world, -1) || world.Shots().empty()) {
+        reason = "검사 배치가 틀렸다: B 왼쪽 문 전환이 시작되지 않았거나 그 전에 샷이 사라졌다";
+        return false;
+    }
+    for (int t = 0; t < kTickLimit && Phase(world) == loomzero::TransitionPhase::Opening; ++t) {
+        world.Step(Hold(-1));
+    }
+    if (Phase(world) != loomzero::TransitionPhase::Scrolling || !world.Shots().empty()) {
+        reason = "방을 옮기는데 옛 방의 샷이 남았다";
+        return false;
+    }
+    return NoRuntimeErrors(world.RuntimeErrors(), reason);
+}
+
+// 플레이어 몸통 가운데를 첫 잡몹 몸통 가운데에 맞추고 발을 잡몹 발 높이에 둔다
+void OverlapPlayerWithMob(loomzero::World& world) {
+    const loomzero::Body& mb = (*world.Mobs().begin()).body;
+    world.TeleportPlayer(mb.x, Bottom(mb) - world.PlayerState().body.h * 0.5f);
+}
+
+// 잡몹에 겹쳐 둔 채 쓰러질 때까지 돌린다. 맞은 틱마다 체력이 피해만큼 줄고, 맞은 뒤 invulnTicks 틱 동안은 다시 맞지 않는다.
+// 맞은 횟수를 돌려준다(-1 이면 실패, reason 에 까닭)
+int OverlapUntilDead(loomzero::World& world, std::string& reason) {
+    const loomzero::Player& player = world.PlayerState();
+    int hits = 0;
+    int lastHit = 0;
+    for (int t = 0; t < kTickLimit && player.deadTicks == 0; ++t) {
+        if (LiveMobs(world) == 0) {
+            reason = "검사 배치가 틀렸다: 겹칠 잡몹이 없다";
+            return -1;
+        }
+        OverlapPlayerWithMob(world);
+        const int hpBefore = player.hp;
+        world.Step(Hold(0));
+        if (player.hp == hpBefore) {
+            continue;
+        }
+        // 피해는 잡몹 스크립트가 처음 돈 뒤에 정해지므로 맞은 뒤에 읽는다. 쓰러뜨린 잡몹은 남아 있다
+        const int damage = (*world.Mobs().begin()).contactDamage;
+        if (player.hp != std::max(0, hpBefore - damage)) {
+            reason = "맞았을 때 체력이 잡몹 contactDamage 만큼 줄지 않았다";
+            return -1;
+        }
+        if (hits > 0 && t - lastHit != kTuning.invulnTicks + 1) {
+            reason = "겹친 채로 다시 맞기까지 invulnTicks + 1 틱이 아니다: " + std::to_string(t - lastHit);
+            return -1;
+        }
+        lastHit = t;
+        hits++;
+    }
+    return hits;
+}
+
+bool RunPlayerHurtTest(std::string& reason) {
+    loomzero::World world;
+    if (!MakeWorld(world, kShotRoom, reason)) {
+        return false;
+    }
+    const loomzero::Player& player = world.PlayerState();
+    if (!StepUntilGrounded(world, Hold(0)) || LiveMobs(world) != 1 || player.hp != kTuning.playerMaxHp) {
+        reason = "검사 배치가 틀렸다: 바닥에 서지 않았거나 잡몹이 하나 나오지 않았거나 체력이 가득 차 있지 않다";
+        return false;
+    }
+    const int damage = (*world.Mobs().begin()).contactDamage;
+    if (damage <= 0 || damage >= kTuning.playerMaxHp) {
+        reason = "검사가 의미 없다: 잡몹이 피해를 주지 않거나 한 번에 쓰러뜨린다";
+        return false;
+    }
+    // 오른쪽 잡몹에게 달려가 부딪힌다. 맞은 틱에 체력이 줄고 무적·밀림 틱이 걸리며, 잡몹 쪽을 보고 위로 튄다
+    bool hit = false;
+    for (int t = 0; t < kTickLimit && !hit; ++t) {
+        world.Step(Hold(1));
+        hit = player.hp != kTuning.playerMaxHp;
+    }
+    if (!hit || player.hp != kTuning.playerMaxHp - damage || player.invulnTicks != kTuning.invulnTicks ||
+        player.hurtTicks != kTuning.hurtTicks || player.body.facing != 1 ||
+        std::fabs(player.body.vy + kTuning.hurtLiftSpeed) > kEps) {
+        reason = "부딪혔을 때 체력·무적·밀림·바라보는 쪽·튀는 속도가 틀렸다";
+        return false;
+    }
+    const framework::FxPulse& aberration = world.Aberration();
+    if (aberration.ticks != kTuning.hurtAberrationTicks || std::fabs(aberration.Amplitude() - kTuning.hurtAberrationPx) > kEps) {
+        reason = "맞은 틱에 피격 색수차가 걸리지 않았다";
+        return false;
+    }
+    // 밀리는 hurtTicks 틱 동안은 앞으로 달리는 입력과 점프를 받지 않고 hurtKnockSpeed 로 물러난다
+    const float x0 = player.body.x;
+    world.Step(PressJump(1));
+    float minVy = player.body.vy;
+    for (int t = 1; t < kTuning.hurtTicks; ++t) {
+        world.Step(Hold(1, true));
+        minVy = std::min(minVy, player.body.vy);
+    }
+    const float knocked = x0 - static_cast<float>(kTuning.hurtTicks) * PerTick(kTuning.hurtKnockSpeed);
+    if (std::fabs(player.body.x - knocked) > kEps || player.hurtTicks != 0 || player.body.facing != 1) {
+        reason = "밀리는 동안 hurtKnockSpeed 로 물러나지 않았거나 입력을 받았다";
+        return false;
+    }
+    if (aberration.ticks != std::max(0, kTuning.hurtAberrationTicks - kTuning.hurtTicks)) {
+        reason = "피격 색수차가 틱마다 하나씩 줄지 않았다";
+        return false;
+    }
+    if (minVy <= -kTuning.jumpSpeed + kEps) {
+        reason = "밀리는 동안 누른 점프가 나갔다";
+        return false;
+    }
+    // 밀림이 끝나면 다시 입력대로 달린다
+    const float x1 = player.body.x;
+    world.Step(Hold(-1));
+    if (std::fabs(player.body.x - (x1 - PerTick(kTuning.runSpeed))) > kEps) {
+        reason = "밀림이 끝난 뒤 입력대로 달리지 않는다";
+        return false;
+    }
+    return NoRuntimeErrors(world.RuntimeErrors(), reason);
+}
+
+bool RunPlayerDeathRespawnTest(std::string& reason) {
+    loomzero::World world;
+    if (!MakeWorld(world, kShotRoom, reason)) {
+        return false;
+    }
+    const loomzero::Player& player = world.PlayerState();
+    if (!StepUntilGrounded(world, Hold(0)) || LiveMobs(world) != 1) {
+        reason = "검사 배치가 틀렸다: 바닥에 서지 않았거나 잡몹이 하나 나오지 않았다";
+        return false;
+    }
+    const float startX = player.body.x;
+    const float startY = player.body.y;
+    const int damage = (*world.Mobs().begin()).contactDamage;
+    const int hitsToDie = (kTuning.playerMaxHp + damage - 1) / std::max(1, damage);
+    if (damage <= 0 || hitsToDie < 2) {
+        reason = "검사가 의미 없다: 잡몹이 피해를 주지 않거나 한 번에 쓰러뜨린다";
+        return false;
+    }
+    const int hits = OverlapUntilDead(world, reason);
+    if (hits < 0) {
+        return false;
+    }
+    // 체력이 다하면 쓰러진다. 스크립트 인스턴스가 없어지고 그 자리에 폭발이 남는다
+    if (hits != hitsToDie || player.deadTicks != kTuning.respawnTicks || player.instance != -1 || player.hp != 0 ||
+        world.Explosions().size() != 1) {
+        reason = "체력/피해 번(" + std::to_string(hitsToDie) + ")에 쓰러지지 않았거나 쓰러진 상태가 틀렸다: " +
+                 std::to_string(hits) + " 번";
+        return false;
+    }
+    // 쓰러져 있는 동안은 입력을 받지 않는다. respawnTicks 번째 틱에 시작점에서 체력을 채워 다시 시작하고 잡몹도 새로 나온다
+    const float deadX = player.body.x;
+    const float deadY = player.body.y;
+    for (int t = 1; t < kTuning.respawnTicks; ++t) {
+        world.Step(PressJump(1));
+    }
+    if (player.deadTicks != 1 || player.body.x != deadX || player.body.y != deadY) {
+        reason = "respawnTicks 가 지나기 전에 다시 시작했거나 쓰러진 몸통이 움직였다";
+        return false;
+    }
+    world.Step(Hold(0));
+    if (player.deadTicks != 0 || player.hp != kTuning.playerMaxHp || player.instance < 0 || player.invulnTicks != 0 ||
+        std::fabs(player.body.x - startX) > kEps || std::fabs(player.body.y - startY) > kEps || LiveMobs(world) != 1) {
+        reason = "respawnTicks 뒤에 시작점에서 체력을 채워 다시 시작하지 않았거나 잡몹이 새로 나오지 않았다";
+        return false;
+    }
+    return NoRuntimeErrors(world.RuntimeErrors(), reason);
+}
+
+// 문으로 들어온 방에서 쓰러지면 그 방 입구에서 다시 시작한다. Reset 은 시작 방으로 돌아간다
+bool RunRespawnAtRoomEntryTest(std::string& reason) {
+    loomzero::World world;
+    std::string err;
+    if (!world.LoadScripts(fs::path(LOOM_LOOMZERO_DIR) / "Scripts", err) || !world.LoadRooms(DoorRooms(), err)) {
+        reason = err;
+        return false;
+    }
+    if (!StepUntilTransition(world, 1)) {
+        reason = "검사 배치가 틀렸다: 오른쪽 문으로 전환이 시작되지 않았다";
+        return false;
+    }
+    for (int t = 0; t < kTickLimit && Phase(world) != loomzero::TransitionPhase::None; ++t) {
+        world.Step(Hold(0));
+    }
+    const loomzero::Player& player = world.PlayerState();
+    const float entryX = player.body.x;
+    const float entryY = player.body.y;
+    if (world.CurrentRoom().name != "B" || LiveMobs(world) != 1) {
+        reason = "검사 배치가 틀렸다: 전환 뒤 B 방이 아니거나 잡몹이 하나 나오지 않았다";
+        return false;
+    }
+    if (OverlapUntilDead(world, reason) < 0) {
+        return false;
+    }
+    for (int t = 0; t < kTuning.respawnTicks; ++t) {
+        world.Step(Hold(0));
+    }
+    if (player.deadTicks != 0 || world.CurrentRoom().name != "B" || std::fabs(player.body.x - entryX) > kEps ||
+        std::fabs(player.body.y - entryY) > kEps || player.hp != kTuning.playerMaxHp) {
+        reason = "들어온 방 입구에서 다시 시작하지 않았다";
+        return false;
+    }
+    world.Reset();
+    if (world.CurrentRoom().name != "A") {
+        reason = "Reset 이 시작 방으로 돌아가지 않았다";
+        return false;
+    }
+    return NoRuntimeErrors(world.RuntimeErrors(), reason);
+}
+
+bool RunRoomLinkErrorsTest(std::string& reason) {
+    // 오류가 난 방 묶음은 받지 않고 돌던 묶음을 둔다
+    loomzero::World world;
+    std::string err;
+    if (!world.LoadScripts(fs::path(LOOM_LOOMZERO_DIR) / "Scripts", err) || !world.LoadRooms(DoorRooms(), err)) {
+        reason = err;
+        return false;
+    }
+    auto replaced = [](std::string_view text, std::string_view from, std::string_view to) {
+        std::string s(text);
+        const size_t at = s.find(from);
+        s.replace(at, from.size(), to);
+        return s;
+    };
+    struct Case {
+        const char* what;
+        std::vector<loomzero::RoomSource> rooms;
+        const char* expect;
+    };
+    const std::string a(kDoorRoomA);
+    const std::string b(kDoorRoomB);
+    const std::string c(kDoorRoomC);
+    // 오른쪽 문도 B 로 잇는 C. B 의 왼쪽 문을 C 로 돌리면 B·C 끼리는 서로 맞물리고 A 의 오른쪽 문만 어긋난다
+    std::string cWithRightDoor = c;
+    for (int i = 0; i < 4; ++i) {
+        cWithRightDoor = replaced(cWithRightDoor, "|..................#", "|..................|");
+    }
+    cWithRightDoor += "right = B\n";
+    const std::vector<Case> cases = {
+        {"가운데 열의 문", {{"A", replaced(a, "#.P......w", "#.P..|...w")}, {"B", b}, {"C", c}}, "끝 열"},
+        {"한 줄짜리 문", {{"A", replaced(replaced(replaced(a, "#..................|", "#..................#"), "#..................|", "#..................#"), "#..................|", "#..................#")}, {"B", b}, {"C", c}}, "줄 이상"},
+        {"연결 줄 없는 문", {{"A", replaced(a, "right = B", "")}, {"B", b}, {"C", c}}, "이어지는 방"},
+        {"문 없는 연결", {{"A", a + "left = B\n"}, {"B", b}, {"C", c}}, "문이 없는데"},
+        {"모르는 연결 줄", {{"A", a + "up = B\n"}, {"B", b}, {"C", c}}, "빈 줄과"},
+        {"없는 방", {{"A", replaced(a, "right = B", "right = Z")}, {"B", b}, {"C", c}}, "찾을 수 없다"},
+        {"한쪽만 이은 문", {{"A", a}, {"B", replaced(b, "left = A", "left = C")}, {"C", cWithRightDoor}}, "이어지지 않는다"},
+        {"줄이 다른 문", {{"A", replaced(a, "#..................|", "#..................#")}, {"B", b}, {"C", c}}, "줄이 다르다"},
+        {"시작점 없음", {{"A", replaced(a, "#.P", "#..")}, {"B", b}, {"C", c}}, "있는 방이 없다"},
+        {"시작점 둘", {{"A", a}, {"B", replaced(b, "|....w", "|.P..w")}, {"C", c}}, "두 방"},
+    };
+    for (const Case& test : cases) {
+        err.clear();
+        if (world.LoadRooms(test.rooms, err) || err.find(test.expect) == std::string::npos) {
+            reason = std::string(test.what) + ": 받아들였거나 오류가 다르다(" + err + ")";
+            return false;
+        }
+        if (world.Rooms().size() != 3 || world.CurrentRoom().name != "A") {
+            reason = std::string(test.what) + ": 실패한 묶음이 돌던 묶음을 바꿨다";
+            return false;
+        }
+    }
+    return true;
+}
+
+bool RunRoomTorchTest(std::string& reason) {
+    // 횃불 글자는 읽은 순서대로 남고 그 칸은 빈칸이다
+    std::string text(kFlatRoom);
+    text[text.find("#...") + 3] = '*';
+    text[text.rfind("..#") + 1] = '*';
+    loomzero::Room room;
+    std::string err;
+    if (!loomzero::ParseRoom("x", text, room, err)) {
+        reason = err;
+        return false;
+    }
+    const std::vector<loomzero::Torch> expected = {{3, 1}, {18, 8}};
+    if (room.torches != expected) {
+        reason = "횃불 위치·순서가 다르다";
+        return false;
+    }
+    for (const loomzero::Torch& torch : room.torches) {
+        if (room.IsSolid(torch.tx, torch.ty) || room.IsOneWay(torch.tx, torch.ty)) {
+            reason = "횃불 칸이 빈칸이 아니다";
+            return false;
+        }
+    }
+    return true;
+}
+
+bool RunRoomParseErrorsTest(std::string& reason) {
+    loomzero::Room room;
+    std::string err;
+    std::string twoPlayers(kFlatRoom);
+    twoPlayers[twoPlayers.find('.')] = 'P';
+    if (loomzero::ParseRoom("x", twoPlayers, room, err) || err.find("'P'") == std::string::npos) {
+        reason = "플레이어 시작점이 둘인 방을 받아들였다";
+        return false;
+    }
+    std::string badGlyph(kFlatRoom);
+    badGlyph[badGlyph.find('.')] = '?';
+    if (loomzero::ParseRoom("x", badGlyph, room, err) || err.find("'?'") == std::string::npos) {
+        reason = "모르는 글자가 있는 방을 받아들였다";
+        return false;
+    }
+    // 완만한 경사의 반칸 변은 같은 높이 변과 맞닿아야 하고, 반칸 블록은 혼자 놓아도 된다
+    std::string brokenGentle(kFlatRoom);
+    brokenGentle[brokenGentle.find("P.") + 3] = 'r';
+    if (loomzero::ParseRoom("x", brokenGentle, room, err) || err.find("칸 (5, 8): 완만한 경사") == std::string::npos) {
+        reason = "반칸 변이 끊긴 완만한 경사를 받아들였다(" + err + ")";
+        return false;
+    }
+    std::string loneHalf(kFlatRoom);
+    loneHalf[loneHalf.find("P.") + 3] = '_';
+    if (!loomzero::ParseRoom("x", loneHalf, room, err) || room.ShapeAt(5, 8) != framework::TileShape::HalfBlock) {
+        reason = "혼자 놓은 반칸 블록을 읽지 못했다: " + err;
+        return false;
+    }
+    // 지운 기능의 글자와 연결 줄은 모르는 것으로 거절한다
+    for (const char removed : {'B', 't'}) {
+        std::string removedGlyph(kFlatRoom);
+        removedGlyph[removedGlyph.find('.')] = removed;
+        if (loomzero::ParseRoom("x", removedGlyph, room, err) || err.find(std::string("'") + removed + "'") == std::string::npos) {
+            reason = std::string("스폰 글자표에 없는 글자 '") + removed + "' 가 있는 방을 받아들였다";
+            return false;
+        }
+    }
+    if (loomzero::ParseRoom("x", std::string(kFlatRoom) + "ability = Slide\n", room, err) || err.find("빈 줄과") == std::string::npos) {
+        reason = "ability 연결 줄이 있는 방을 받아들였다";
+        return false;
+    }
+    const std::string_view nineLines = kFlatRoom.substr(0, kFlatRoom.rfind('\n', kFlatRoom.size() - 2) + 1);
+    if (loomzero::ParseRoom("x", nineLines, room, err) || err.find("줄") == std::string::npos) {
+        reason = "줄 수가 모자란 방을 받아들였다";
+        return false;
+    }
+    return true;
+}
+
+// LDtk 프로젝트 고정 데이터. 로더가 읽는 필드만 적은 최소 JSON 을 만든다
+struct LdtkEntity {
+    std::string name;
+    int px = 0;
+    int py = 0;
+    float pivotX = 0.5f;
+    float pivotY = 1.0f;
+    int w = kTileSize;
+    int h = kTileSize;
+};
+
+struct LdtkLevel {
+    std::string name;
+    std::vector<std::string> rows;  // '#' Solid(1), '=' OneWay(2), '|' Door(3), '~' Lava(4, 정의에만 있는 값), '/' SlopeUpRight(5),
+                                    // '\\' SlopeUpLeft(6), 'r' GentleUpRightLow(7), 'R' GentleUpRightHigh(8), 'l' GentleUpLeftLow(9),
+                                    // 'L' GentleUpLeftHigh(10), '_' HalfBlock(11), 그 밖은 빈칸
+    std::vector<LdtkEntity> entities;
+    std::vector<std::string> fields;  // fieldInstances 원소 JSON
+    std::string collisionName = "Collision";
+    std::vector<std::string> topLayers;     // 파일에서 Entities·Collision 앞(위)에 둘 레이어 인스턴스 JSON
+    std::string collisionTiles;             // Collision 레이어 인스턴스 끝에 붙일 키(자동 레이어 규칙의 타일셋·타일)
+    std::vector<std::string> bottomLayers;  // 파일에서 Collision 뒤(아래)에 둘 레이어 인스턴스 JSON
+};
+
+std::string LdtkStringField(std::string_view id, std::string_view type, std::string_view value) {
+    return "{\"__identifier\":\"" + std::string(id) + "\",\"__type\":\"" + std::string(type) + "\",\"__value\":\"" +
+           std::string(value) + "\"}";
+}
+
+// 아래 가운데가 칸 (tx, ty)의 바닥 가운데에 오도록 기준점·크기에 맞춰 px 를 정한 엔티티
+LdtkEntity LdtkEntityAt(std::string name, int tx, int ty, float pivotX, float pivotY, int w = kTileSize, int h = kTileSize) {
+    const float left = static_cast<float>(tx * kTileSize + kTileSize / 2) - static_cast<float>(w) * 0.5f;
+    const float top = static_cast<float>((ty + 1) * kTileSize - h);
+    return {std::move(name), static_cast<int>(left + pivotX * static_cast<float>(w)),
+            static_cast<int>(top + pivotY * static_cast<float>(h)), pivotX, pivotY, w, h};
+}
+
+// tilesets 는 defs.tilesets 원소 JSON(쉼표로 이음)이다. 비면 키를 넣지 않는다
+std::string LdtkProjectJson(const std::vector<LdtkLevel>& levels, int grid = kTileSize, const std::string& tilesets = "") {
+    const std::string g = std::to_string(grid);
+    std::string json = "{\"jsonVersion\":\"1.5.3\",\"defs\":{\"layers\":["
+                       "{\"uid\":1,\"identifier\":\"Collision\",\"__type\":\"IntGrid\",\"gridSize\":" + g +
+                       ",\"intGridValues\":[{\"value\":1,\"identifier\":\"Solid\"},{\"value\":2,\"identifier\":\"OneWay\"},"
+                       "{\"value\":3,\"identifier\":\"Door\"},{\"value\":4,\"identifier\":\"Lava\"},"
+                       "{\"value\":5,\"identifier\":\"SlopeUpRight\"},{\"value\":6,\"identifier\":\"SlopeUpLeft\"},"
+                       "{\"value\":7,\"identifier\":\"GentleUpRightLow\"},{\"value\":8,\"identifier\":\"GentleUpRightHigh\"},"
+                       "{\"value\":9,\"identifier\":\"GentleUpLeftLow\"},{\"value\":10,\"identifier\":\"GentleUpLeftHigh\"},"
+                       "{\"value\":11,\"identifier\":\"HalfBlock\"}]},"
+                       "{\"uid\":2,\"identifier\":\"Entities\",\"__type\":\"Entities\",\"gridSize\":" + g +
+                       ",\"intGridValues\":[]}]" + (tilesets.empty() ? std::string() : ",\"tilesets\":[" + tilesets + "]") +
+                       "},\"levels\":[";
+    for (size_t li = 0; li < levels.size(); ++li) {
+        const LdtkLevel& level = levels[li];
+        const int height = static_cast<int>(level.rows.size());
+        const int width = height > 0 ? static_cast<int>(level.rows.front().size()) : 0;
+        std::string csv;
+        for (const std::string& row : level.rows) {
+            for (const char c : row) {
+                const char* value = c == '#'    ? "1"
+                                    : c == '='  ? "2"
+                                    : c == '|'  ? "3"
+                                    : c == '~'  ? "4"
+                                    : c == '/'  ? "5"
+                                    : c == '\\' ? "6"
+                                    : c == 'r'  ? "7"
+                                    : c == 'R'  ? "8"
+                                    : c == 'l'  ? "9"
+                                    : c == 'L'  ? "10"
+                                    : c == '_'  ? "11"
+                                                : "0";
+                csv += (csv.empty() ? "" : ",") + std::string(value);
+            }
+        }
+        std::string entities;
+        for (const LdtkEntity& e : level.entities) {
+            entities += (entities.empty() ? "" : ",") + std::string("{\"__identifier\":\"") + e.name + "\",\"iid\":\"e\",\"px\":[" +
+                        std::to_string(e.px) + "," + std::to_string(e.py) + "],\"__pivot\":[" + std::to_string(e.pivotX) + "," +
+                        std::to_string(e.pivotY) + "],\"width\":" + std::to_string(e.w) + ",\"height\":" + std::to_string(e.h) +
+                        ",\"__grid\":[" + std::to_string((e.px - (e.pivotX == 1.0f ? 1 : 0)) / grid) + "," +
+                        std::to_string((e.py - (e.pivotY == 1.0f ? 1 : 0)) / grid) + "],\"fieldInstances\":[]}";
+        }
+        std::string fields;
+        for (const std::string& f : level.fields) {
+            fields += (fields.empty() ? "" : ",") + f;
+        }
+        const std::string size = ",\"__gridSize\":" + g + ",\"__cWid\":" + std::to_string(width) + ",\"__cHei\":" +
+                                 std::to_string(height) + ",\"__pxTotalOffsetX\":0,\"__pxTotalOffsetY\":0";
+        std::string top;
+        for (const std::string& layer : level.topLayers) {
+            top += layer + ",";
+        }
+        std::string bottom;
+        for (const std::string& layer : level.bottomLayers) {
+            bottom += "," + layer;
+        }
+        json += (li == 0 ? "" : ",") + std::string("{\"identifier\":\"") + level.name + "\",\"iid\":\"l" + std::to_string(li) +
+                "\",\"worldX\":0,\"worldY\":0,\"pxWid\":" + std::to_string(width * grid) + ",\"pxHei\":" +
+                std::to_string(height * grid) + ",\"fieldInstances\":[" + fields + "],\"layerInstances\":[" + top +
+                "{\"__identifier\":\"Entities\",\"__type\":\"Entities\",\"layerDefUid\":2" + size +
+                ",\"intGridCsv\":[],\"entityInstances\":[" + entities + "]},"
+                "{\"__identifier\":\"" + level.collisionName + "\",\"__type\":\"IntGrid\",\"layerDefUid\":1" + size +
+                ",\"intGridCsv\":[" + csv + "],\"entityInstances\":[]" + level.collisionTiles + "}" + bottom + "]}";
+    }
+    return json + "]}";
+}
+
+// 방 텍스트를 같은 내용의 LDtk 레벨로 옮긴다. 엔티티는 거꾸로 넣어 읽기 순서 정렬을 거치게 하고, 종류마다 기준점·크기를 달리해
+// 칸 계산이 기준점·크기와 상관없는지 본다
+LdtkLevel LdtkLevelFromText(std::string_view name, std::string_view text) {
+    LdtkLevel level;
+    level.name = std::string(name);
+    size_t pos = 0;
+    int lineNo = 0;
+    while (pos < text.size()) {
+        size_t end = text.find('\n', pos);
+        if (end == std::string_view::npos) {
+            end = text.size();
+        }
+        const std::string line(text.substr(pos, end - pos));
+        pos = end + 1;
+        if (lineNo++ < loomzero::kRoomHeight) {
+            level.rows.push_back(line);
+            continue;
+        }
+        const size_t eq = line.find(" = ");
+        if (eq == std::string::npos) {
+            continue;
+        }
+        const std::string key = line.substr(0, eq);
+        const std::string value = line.substr(eq + 3);
+        level.fields.push_back(LdtkStringField(key == "left" ? "Left" : "Right", "String", value));
+    }
+    for (int ty = 0; ty < static_cast<int>(level.rows.size()); ++ty) {
+        for (int tx = 0; tx < static_cast<int>(level.rows[static_cast<size_t>(ty)].size()); ++tx) {
+            switch (level.rows[static_cast<size_t>(ty)][static_cast<size_t>(tx)]) {
+                case 'P': level.entities.push_back(LdtkEntityAt("Player", tx, ty, 0.5f, 0.5f)); break;
+                case '*': level.entities.push_back(LdtkEntityAt("Torch", tx, ty, 0.0f, 0.0f)); break;
+                case 'w': level.entities.push_back(LdtkEntityAt("Walker", tx, ty, 0.5f, 1.0f)); break;
+                default: break;
+            }
+        }
+    }
+    std::reverse(level.entities.begin(), level.entities.end());
+    return level;
+}
+
+bool ParseTextRooms(const std::vector<loomzero::RoomSource>& sources, std::vector<loomzero::Room>& out, std::string& error) {
+    for (const loomzero::RoomSource& source : sources) {
+        loomzero::Room room;
+        if (!loomzero::ParseRoom(source.name, source.text, room, error)) {
+            return false;
+        }
+        out.push_back(std::move(room));
+    }
+    return true;
+}
+
+bool RunLdtkMatchesTextTest(std::string& reason) {
+    // 같은 내용을 방 텍스트와 LDtk 레벨로 적으면 같은 방이 된다(경사를 포함한 타일, 시작점, 스폰 순서, 횃불, 문 연결)
+    std::string torches(kPatrolRoom);
+    torches[torches.find("#...") + 3] = '*';
+    torches[torches.rfind("..#") + 1] = '*';
+    const std::vector<std::vector<loomzero::RoomSource>> sets = {
+        DoorRooms(), {{"T", torches}}, {{"P", std::string(kPatrolRoom)}}, {{"O", std::string(kOneWayRoom)}},
+        {{"S", std::string(kSlopeRoom)}}, {{"G", std::string(kGentleSlopeRoom)}}};
+    for (const std::vector<loomzero::RoomSource>& sources : sets) {
+        std::vector<loomzero::Room> fromText;
+        std::vector<loomzero::Room> fromLdtk;
+        std::vector<LdtkLevel> levels;
+        for (const loomzero::RoomSource& source : sources) {
+            levels.push_back(LdtkLevelFromText(source.name, source.text));
+        }
+        std::string err;
+        if (!ParseTextRooms(sources, fromText, err) || !loomzero::AppendLdtkRooms("test.ldtk", LdtkProjectJson(levels), fromLdtk, err)) {
+            reason = sources.front().name + ": " + err;
+            return false;
+        }
+        if (fromText != fromLdtk) {
+            reason = sources.front().name + " 묶음: 방 텍스트와 LDtk 레벨에서 읽은 방이 다르다";
+            return false;
+        }
+    }
+    return true;
+}
+
+bool RunLdtkRoomErrorsTest(std::string& reason) {
+    const LdtkLevel flat = LdtkLevelFromText("F", kFlatRoom);
+    const LdtkLevel doorA = LdtkLevelFromText("A", kDoorRoomA);
+    auto with = [](LdtkLevel level, auto&& edit) {
+        edit(level);
+        return level;
+    };
+    struct Case {
+        const char* what;
+        std::string json;
+        const char* expect;
+    };
+    const std::vector<Case> cases = {
+        {"모르는 엔티티", LdtkProjectJson({with(flat, [](LdtkLevel& l) { l.entities.push_back(LdtkEntityAt("Ghost", 5, 8, 0.5f, 1.0f)); })}), "모르는 엔티티 Ghost"},
+        {"고체 칸의 엔티티", LdtkProjectJson({with(flat, [](LdtkLevel& l) { l.entities.push_back(LdtkEntityAt("Walker", 5, 9, 0.5f, 1.0f)); })}), "빈칸이 아닌"},
+        {"방 밖 엔티티", LdtkProjectJson({with(flat, [](LdtkLevel& l) { l.entities.push_back(LdtkEntityAt("Torch", 25, 3, 0.0f, 0.0f)); })}), "방 밖"},
+        {"시작점 둘", LdtkProjectJson({with(flat, [](LdtkLevel& l) { l.entities.push_back(LdtkEntityAt("Player", 5, 8, 0.5f, 1.0f)); })}), "Player 엔티티는 한 개까지"},
+        {"지운 엔티티 Boss", LdtkProjectJson({with(flat, [](LdtkLevel& l) { l.entities.push_back(LdtkEntityAt("Boss", 10, 8, 0.5f, 1.0f)); })}), "모르는 엔티티 Boss"},
+        {"지운 엔티티 Turret", LdtkProjectJson({with(flat, [](LdtkLevel& l) { l.entities.push_back(LdtkEntityAt("Turret", 10, 8, 1.0f, 1.0f, 8, 12)); })}), "모르는 엔티티 Turret"},
+        {"모르는 Collision 값", LdtkProjectJson({with(flat, [](LdtkLevel& l) { l.rows[8][5] = '~'; })}), "Lava"},
+        {"끊긴 완만한 경사", LdtkProjectJson({with(flat, [](LdtkLevel& l) { l.rows[8][5] = 'r'; })}), "칸 (5, 8): 완만한 경사"},
+        {"Collision 레이어 없음", LdtkProjectJson({with(flat, [](LdtkLevel& l) { l.collisionName = "Walls"; })}), "Collision 이 없다"},
+        {"칸 크기", LdtkProjectJson({flat}, kTileSize / 2), "칸 크기"},
+        {"방 높이", LdtkProjectJson({with(flat, [](LdtkLevel& l) { l.rows.pop_back(); })}), "높이"},
+        {"방 너비", LdtkProjectJson({with(flat, [](LdtkLevel& l) { for (std::string& r : l.rows) r.pop_back(); })}), "너비"},
+        {"가운데 열의 문", LdtkProjectJson({with(flat, [](LdtkLevel& l) { l.rows[7][5] = '|'; l.rows[6][5] = '|'; })}), "끝 열"},
+        {"문자열이 아닌 연결", LdtkProjectJson({with(doorA, [](LdtkLevel& l) { l.fields = {"{\"__identifier\":\"Right\",\"__type\":\"Int\",\"__value\":3}"}; })}), "문자열"},
+        {"연결 없는 문", LdtkProjectJson({with(doorA, [](LdtkLevel& l) { l.fields.clear(); })}), "이어지는 방(Right)"},
+        {"문 없는 연결", LdtkProjectJson({with(flat, [](LdtkLevel& l) { l.fields.push_back(LdtkStringField("Left", "String", "B")); })}), "Left 연결"},
+        {"JSON 오류", "{\"jsonVersion\":", "test.ldtk: 1:"},
+    };
+    for (const Case& test : cases) {
+        std::vector<loomzero::Room> rooms;
+        std::string err;
+        if (loomzero::AppendLdtkRooms("test.ldtk", test.json, rooms, err) || err.find(test.expect) == std::string::npos ||
+            err.rfind("test.ldtk: ", 0) != 0 || !rooms.empty()) {
+            reason = std::string(test.what) + ": 받아들였거나 오류가 다르다(" + err + ")";
+            return false;
+        }
+    }
+    // 읽기에 실패하면 돌던 방 묶음을 그대로 둔다
+    loomzero::World world;
+    std::string err;
+    if (!world.LoadScripts(fs::path(LOOM_LOOMZERO_DIR) / "Scripts", err) || !world.LoadRooms(DoorRooms(), err)) {
+        reason = err;
+        return false;
+    }
+    if (world.LoadLdtkRooms("test.ldtk", cases.front().json, err) || world.Rooms().size() != 3 || world.CurrentRoom().name != "A") {
+        reason = "실패한 LDtk 프로젝트가 돌던 묶음을 바꿨다";
+        return false;
+    }
+    return true;
+}
+
+// 게임 타일셋(Assets/tileset.png)과 같은 격자의 LDtk 타일셋 정의(uid 7). padding 만 바꿔 어긋난 타일셋을 만든다
+std::string LdtkGameTileset(int padding = loomzero::tileset::kPadding) {
+    namespace ts = loomzero::tileset;
+    return "{\"uid\":7,\"identifier\":\"Tiles\",\"relPath\":\"../Assets/tileset.png\",\"pxWid\":" + std::to_string(ts::kWidth) +
+           ",\"pxHei\":" + std::to_string(ts::kHeight) + ",\"tileGridSize\":" + std::to_string(ts::kTileSize) +
+           ",\"spacing\":" + std::to_string(ts::kSpacing) + ",\"padding\":" + std::to_string(padding) + "}";
+}
+
+// 타일 번호 id 를 (px, py) 에 둔 LDtk 타일 JSON. src 는 게임 타일셋 격자에서 번호로 구하고 srcShift 만큼 어긋나게 할 수 있다
+std::string LdtkTile(int px, int py, int id, int flip = 0, int srcShift = 0) {
+    namespace ts = loomzero::tileset;
+    const int sx = ts::kPadding + (id % ts::kColumns) * (ts::kTileSize + ts::kSpacing) + srcShift;
+    const int sy = ts::kPadding + (id / ts::kColumns) * (ts::kTileSize + ts::kSpacing);
+    return "{\"px\":[" + std::to_string(px) + "," + std::to_string(py) + "],\"src\":[" + std::to_string(sx) + "," + std::to_string(sy) +
+           "],\"f\":" + std::to_string(flip) + ",\"t\":" + std::to_string(id) + ",\"d\":[0]}";
+}
+
+std::string JoinJson(const std::vector<std::string>& items) {
+    std::string out;
+    for (const std::string& item : items) {
+        out += (out.empty() ? "" : ",") + item;
+    }
+    return out;
+}
+
+// 타일셋 7 을 쓰는 레이어 인스턴스 JSON. type 이 Tiles 면 gridTiles, 아니면 autoLayerTiles 에 타일을 넣는다
+std::string LdtkTileLayer(const std::string& name, const std::string& type, const std::vector<std::string>& tiles) {
+    const std::string list = JoinJson(tiles);
+    return "{\"__identifier\":\"" + name + "\",\"__type\":\"" + type + "\",\"layerDefUid\":9,\"__gridSize\":" +
+           std::to_string(kTileSize) + ",\"__cWid\":" + std::to_string(loomzero::kViewTilesX) + ",\"__cHei\":" +
+           std::to_string(loomzero::kRoomHeight) + ",\"__pxTotalOffsetX\":0,\"__pxTotalOffsetY\":0,\"__tilesetDefUid\":7,"
+           "\"gridTiles\":[" + (type == "Tiles" ? list : "") + "],\"autoLayerTiles\":[" + (type == "Tiles" ? "" : list) + "]}";
+}
+
+// 코드 오토타일: 벽은 트인 쪽 마스크의 돌, 경사는 모양마다 정한 타일, 원웨이는 끝 조각이고, 벽이 아닌 칸마다 뒷벽과 바로 위가 벽이면
+// 그림자다. 반칸 블록은 옆 칸이 맞댄 변의 높이가 0 인 쪽이 트인 변형이다. 경사는 칸 높이 전체인 변과 아랫변을 맞댄 벽만 가리고,
+// 문 칸에는 칸 패스 타일이 없다
+bool RunAutoTilesTest(std::string& reason) {
+    namespace ts = loomzero::tileset;
+    constexpr std::string_view kText =
+        "####################\n"
+        "#..................#\n"
+        "#.....====.........#\n"
+        "#..........=.......#\n"
+        "#....##............|\n"
+        "#....##............|\n"
+        "#..................#\n"
+        "#_......../##\\.....#\n"
+        "#.Pr_R#Ll./##\\._.._#\n"
+        "####################\n"
+        "right = B\n";
+    // 반칸 블록 칸이 옆 칸 쪽으로 트였는지: 옆 칸이 고체가 아니고 맞댄 변의 높이가 0 이다
+    auto openToward = [](const loomzero::Room& r, int tx, int ty, int side) {
+        const framework::TileShape n = r.ShapeAt(tx + side, ty);
+        const framework::SlopeEdges e = framework::SlopeEdgesOf(n);
+        return n != framework::TileShape::Solid && (side > 0 ? e.left : e.right) == 0;
+    };
+    loomzero::Room room;
+    std::string err;
+    if (!loomzero::ParseRoom("A", kText, room, err)) {
+        reason = err;
+        return false;
+    }
+    auto isBack = [](int id) { return id == ts::kBack[0].id || id == ts::kBack[1].id || id == ts::kBack[2].id; };
+    size_t b = 0;
+    for (int ty = 0; ty < room.height; ++ty) {
+        for (int tx = 0; tx < room.width; ++tx) {
+            if (room.IsWall(tx, ty)) {
+                continue;
+            }
+            const loomzero::RoomTile* base = b < room.backTiles.size() ? &room.backTiles[b++] : nullptr;
+            if (!base || base->x != tx * kTileSize || base->y != ty * kTileSize || !isBack(base->id)) {
+                reason = "벽이 아닌 칸 (" + std::to_string(tx) + ", " + std::to_string(ty) + ") 에 뒷벽이 없다";
+                return false;
+            }
+            if (room.IsWall(tx, ty - 1)) {
+                const loomzero::RoomTile* shadow = b < room.backTiles.size() ? &room.backTiles[b++] : nullptr;
+                if (!shadow || shadow->x != base->x || shadow->y != base->y || shadow->id != ts::kBackShadow.id) {
+                    reason = "벽 바로 밑 칸 (" + std::to_string(tx) + ", " + std::to_string(ty) + ") 에 그림자가 없다";
+                    return false;
+                }
+            }
+        }
+    }
+    if (b != room.backTiles.size()) {
+        reason = "뒷벽 패스에 남는 타일이 있다";
+        return false;
+    }
+    auto stoneMask = [](int id) {
+        for (int i = 0; i < 32; ++i) {
+            if (ts::kStone[i].id == id) {
+                return i % 16;
+            }
+        }
+        return -1;
+    };
+    size_t f = 0;
+    for (int ty = 0; ty < room.height; ++ty) {
+        for (int tx = 0; tx < room.width; ++tx) {
+            int expect = -1;
+            const framework::TileShape shape = room.ShapeAt(tx, ty);
+            if (room.IsWall(tx, ty)) {
+                expect = -2;
+            } else if (shape == framework::TileShape::SlopeUpRight) {
+                expect = ts::kSlopeUpRight.id;
+            } else if (shape == framework::TileShape::SlopeUpLeft) {
+                expect = ts::kSlopeUpLeft.id;
+            } else if (shape == framework::TileShape::GentleUpRightLow) {
+                expect = ts::kGentleUpRightLow.id;
+            } else if (shape == framework::TileShape::GentleUpRightHigh) {
+                expect = ts::kGentleUpRightHigh.id;
+            } else if (shape == framework::TileShape::GentleUpLeftLow) {
+                expect = ts::kGentleUpLeftLow.id;
+            } else if (shape == framework::TileShape::GentleUpLeftHigh) {
+                expect = ts::kGentleUpLeftHigh.id;
+            } else if (shape == framework::TileShape::HalfBlock) {
+                expect = ts::kHalfBlock[(openToward(room, tx, ty, -1) ? 1 : 0) | (openToward(room, tx, ty, 1) ? 2 : 0)].id;
+            } else if (room.IsOneWay(tx, ty)) {
+                expect = !room.IsOneWay(tx - 1, ty) ? ts::kPlatformLeft.id : (!room.IsOneWay(tx + 1, ty) ? ts::kPlatformRight.id : ts::kPlatformMid.id);
+            }
+            if (expect == -1) {
+                continue;
+            }
+            const loomzero::RoomTile* tile = f < room.frontTiles.size() ? &room.frontTiles[f++] : nullptr;
+            const std::string at = "칸 (" + std::to_string(tx) + ", " + std::to_string(ty) + ")";
+            if (!tile || tile->x != tx * kTileSize || tile->y != ty * kTileSize) {
+                reason = at + " 에 칸 패스 타일이 없다";
+                return false;
+            }
+            if (expect == -2) {
+                const int mask = (room.WallExposed(tx, ty, 0, -1) ? 1 : 0) | (room.WallExposed(tx, ty, 1, 0) ? 2 : 0) |
+                                 (room.WallExposed(tx, ty, 0, 1) ? 4 : 0) | (room.WallExposed(tx, ty, -1, 0) ? 8 : 0);
+                if (stoneMask(tile->id) != mask) {
+                    reason = at + " 의 돌이 트인 쪽 마스크와 다르다";
+                    return false;
+                }
+            } else if (tile->id != expect) {
+                reason = at + " 의 경사·발판 타일이 다르다";
+                return false;
+            }
+        }
+    }
+    if (f != room.frontTiles.size()) {
+        reason = "칸 패스에 남는 타일이 있다";
+        return false;
+    }
+    // 경사의 높은 쪽 변에 붙은 벽(11, 7)은 위만 트였고, 경사 밑 바닥(10, 9)은 위가 트이지 않았다. 완만한 경사 위 단 사이의 벽(6, 8)은
+    // 양옆이 칸 높이 전체인 변이라 가렸고, 반칸 블록(1, 7)과 맞댄 벽(0, 7)은 반칸만 가려 트였다
+    if (room.WallExposed(11, 7, -1, 0) || !room.WallExposed(11, 7, 0, -1) || room.WallExposed(10, 9, 0, -1) ||
+        room.WallExposed(14, 9, 0, -1) == false || room.WallExposed(6, 8, -1, 0) || room.WallExposed(6, 8, 1, 0) ||
+        !room.WallExposed(6, 8, 0, -1) || !room.WallExposed(0, 7, 1, 0) || room.WallExposed(4, 9, 0, -1)) {
+        reason = "경사 이웃의 트임 판정이 다르다";
+        return false;
+    }
+    // 반칸 블록 변형 넷이 모두 나온다: 양옆이 경사의 반칸 변(4, 8), 왼쪽 벽(1, 7), 양옆 빈칸(15, 8), 오른쪽 벽(18, 8)
+    // (변형 번호는 왼쪽이 트였으면 1, 오른쪽이 트였으면 2 를 더한다)
+    const int halfAt[4][3] = {{4, 8, 0}, {1, 7, 2}, {15, 8, 3}, {18, 8, 1}};
+    for (const auto& [tx, ty, variant] : halfAt) {
+        bool found = false;
+        for (const loomzero::RoomTile& tile : room.frontTiles) {
+            found = found || (tile.x == tx * kTileSize && tile.y == ty * kTileSize && tile.id == ts::kHalfBlock[variant].id);
+        }
+        if (!found) {
+            reason = "반칸 블록 (" + std::to_string(tx) + ", " + std::to_string(ty) + ") 의 변형이 다르다";
+            return false;
+        }
+    }
+    return true;
+}
+
+// LDtk 타일 레이어: "Back" 레이어는 뒷벽 패스, 나머지 타일셋 레이어(규칙을 단 Collision 포함)는 칸 패스이고, 아래 레이어부터 레이어 안 순서대로
+// 쌓으며 뒤집기를 지킨다. 타일 레이어가 없는 패스는 코드 오토타일이고, 비어 있는 타일 레이어는 비어 있는 패스다
+bool RunLdtkTileLayersTest(std::string& reason) {
+    using loomzero::RoomTile;
+    const LdtkLevel flat = LdtkLevelFromText("F", kFlatRoom);
+    LdtkLevel both = flat;
+    both.name = "Both";
+    both.topLayers = {LdtkTileLayer("Deco", "Tiles", {LdtkTile(16, 16, 5, 1)})};
+    both.collisionTiles = ",\"__tilesetDefUid\":7,\"autoLayerTiles\":[" + LdtkTile(0, 0, 3) + "," + LdtkTile(16, 0, 4, 2) + "]";
+    both.bottomLayers = {LdtkTileLayer(loomzero::kBackTileLayer, "AutoLayer", {LdtkTile(0, 16, 32), LdtkTile(0, 16, 35, 3)})};
+    LdtkLevel backOnly = flat;
+    backOnly.name = "BackOnly";
+    backOnly.bottomLayers = {LdtkTileLayer(loomzero::kBackTileLayer, "AutoLayer", {LdtkTile(32, 32, 33)})};
+    LdtkLevel frontOnly = flat;
+    frontOnly.name = "FrontOnly";
+    frontOnly.collisionTiles = ",\"__tilesetDefUid\":7,\"autoLayerTiles\":[" + LdtkTile(48, 0, 7) + "]";
+    LdtkLevel emptyBack = flat;
+    emptyBack.name = "EmptyBack";
+    emptyBack.bottomLayers = {LdtkTileLayer(loomzero::kBackTileLayer, "AutoLayer", {})};
+    std::vector<loomzero::Room> rooms;
+    std::string err;
+    if (!loomzero::AppendLdtkRooms("test.ldtk", LdtkProjectJson({both, backOnly, frontOnly, emptyBack}, kTileSize, LdtkGameTileset()), rooms,
+                                   err)) {
+        reason = err;
+        return false;
+    }
+    std::vector<RoomTile> autoBack;
+    std::vector<RoomTile> autoFront;
+    loomzero::AutoBackTiles(rooms[0], autoBack);
+    loomzero::AutoFrontTiles(rooms[0], autoFront);
+    const std::vector<RoomTile> bothBack = {{0, 16, 32, false, false}, {0, 16, 35, true, true}};
+    const std::vector<RoomTile> bothFront = {{0, 0, 3, false, false}, {16, 0, 4, false, true}, {16, 16, 5, true, false}};
+    if (rooms[0].backTiles != bothBack || rooms[0].frontTiles != bothFront) {
+        reason = "Back 레이어와 칸 패스 레이어의 타일·순서·뒤집기가 다르다";
+        return false;
+    }
+    if (rooms[1].backTiles != std::vector<RoomTile>{{32, 32, 33, false, false}} || rooms[1].frontTiles != autoFront) {
+        reason = "Back 레이어만 있으면 칸 패스는 코드 오토타일이어야 한다";
+        return false;
+    }
+    if (rooms[2].backTiles != autoBack || rooms[2].frontTiles != std::vector<RoomTile>{{48, 0, 7, false, false}}) {
+        reason = "칸 패스 레이어만 있으면 뒷벽 패스는 코드 오토타일이어야 한다";
+        return false;
+    }
+    if (!rooms[3].backTiles.empty() || rooms[3].frontTiles != autoFront) {
+        reason = "비어 있는 Back 레이어는 비어 있는 뒷벽 패스여야 한다";
+        return false;
+    }
+    return true;
+}
+
+bool RunLdtkTileErrorsTest(std::string& reason) {
+    namespace ts = loomzero::tileset;
+    const int count = ts::kColumns * ((ts::kHeight - 2 * ts::kPadding + ts::kSpacing) / (ts::kTileSize + ts::kSpacing));
+    auto withDeco = [](const std::string& tile) {
+        LdtkLevel level = LdtkLevelFromText("F", kFlatRoom);
+        level.topLayers = {LdtkTileLayer("Deco", "Tiles", {tile})};
+        return level;
+    };
+    struct Case {
+        const char* what;
+        std::string json;
+        const char* expect;
+    };
+    const std::vector<Case> cases = {
+        {"어긋난 타일셋", LdtkProjectJson({withDeco(LdtkTile(0, 0, 1))}, kTileSize, LdtkGameTileset(0)), "레이어 Deco: 타일셋이 게임 타일셋"},
+        {"타일셋 밖 번호", LdtkProjectJson({withDeco(LdtkTile(0, 0, count))}, kTileSize, LdtkGameTileset()), "타일셋 밖"},
+        {"번호와 다른 그림 위치", LdtkProjectJson({withDeco(LdtkTile(0, 0, 1, 0, 1))}, kTileSize, LdtkGameTileset()), "그림 위치(src)"},
+        {"방 밖 타일", LdtkProjectJson({withDeco(LdtkTile(loomzero::kViewTilesX * kTileSize, 0, 1))}, kTileSize, LdtkGameTileset()),
+         "방과 겹치지 않는다"},
+    };
+    for (const Case& test : cases) {
+        std::vector<loomzero::Room> rooms;
+        std::string err;
+        if (loomzero::AppendLdtkRooms("test.ldtk", test.json, rooms, err) || err.find(test.expect) == std::string::npos ||
+            err.rfind("test.ldtk: F: ", 0) != 0 || !rooms.empty()) {
+            reason = std::string(test.what) + ": 받아들였거나 오류가 다르다(" + err + ")";
+            return false;
+        }
+    }
+    // 방에 걸친 타일과 마지막 번호는 받아들인다
+    std::vector<loomzero::Room> rooms;
+    std::string err;
+    if (!loomzero::AppendLdtkRooms("test.ldtk", LdtkProjectJson({withDeco(LdtkTile(-kTileSize + 1, 0, count - 1))}, kTileSize, LdtkGameTileset()),
+                                   rooms, err)) {
+        reason = "방에 걸친 타일을 받아들이지 않았다: " + err;
+        return false;
+    }
+    return true;
+}
+
+bool RunLdtkSampleProjectTest(std::string& reason) {
+    // 샘플 방 묶음(Rooms/*.ldtk)이 읽히고 문 연결 검사를 통과하며, 시작 방에서 시작한다
+    loomzero::World world;
+    std::string err;
+    if (!world.LoadScripts(fs::path(LOOM_LOOMZERO_DIR) / "Scripts", err) ||
+        !world.LoadRoomDirectory(fs::path(LOOM_LOOMZERO_DIR) / "Rooms", err)) {
+        reason = err;
+        return false;
+    }
+    if (world.Rooms().empty() || !world.CurrentRoom().hasStart) {
+        reason = "시작 방이 없다";
+        return false;
+    }
+    return true;
+}
+
+// --- 캐릭터 애니메이션 -----------------------------------------------------------------------------------------
+
+const framework::SpriteAnimSet* SheetNamed(const loomzero::World& world, std::string_view name) {
+    for (const loomzero::CharacterSheet& sheet : world.Sprites()) {
+        if (sheet.name == name) {
+            return sheet.set.get();
+        }
+    }
+    return nullptr;
+}
+
+// 플레이어와 모든 잡몹의 재생기가 제 이름의 시트로 묶여 태그를 틀고 있는지
+bool AnimatorsBound(const loomzero::World& world, std::string& reason) {
+    const framework::SpriteAnimator& player = world.PlayerState().anim.animator;
+    if (player.Set() == nullptr || player.Set() != SheetNamed(world, loomzero::kPlayerSheet) || player.Current().empty()) {
+        reason = "플레이어 재생기가 플레이어 시트로 묶이지 않았거나 태그가 없다";
+        return false;
+    }
+    for (const loomzero::Mob& mob : world.Mobs()) {
+        if (mob.anim.animator.Set() == nullptr || mob.anim.animator.Set() != SheetNamed(world, world.MobScript(mob)) ||
+            mob.anim.animator.Current().empty()) {
+            reason = "잡몹 재생기가 " + std::string(world.MobScript(mob)) + " 시트로 묶이지 않았거나 태그가 없다";
+            return false;
+        }
+    }
+    return true;
+}
+
+// FolderReader 는 함수 포인터라 가짜 폴더 내용을 전역에 둔다
+std::vector<loom::FolderFile> g_fakeSheets;
+
+bool ReadFakeSheets(const fs::path& /*dir*/, std::string_view /*ext*/, std::string_view /*noun*/,
+                    std::vector<loom::FolderFile>& out, std::string& /*error*/) {
+    out = g_fakeSheets;
+    return true;
+}
+
+bool RunSpritesLoadTest(std::string& reason) {
+    // 샘플 시트가 플레이어, SpawnGlyphs 순서로 모두 읽힌다. 읽기 전에 띄운 잡몹은 다시 묶이고, 읽은 뒤 띄운 잡몹은 띄울 때 묶인다
+    loomzero::World world;
+    if (!MakeWorld(world, kPatrolRoom, reason)) {
+        return false;
+    }
+    std::vector<std::string_view> expected{loomzero::kPlayerSheet};
+    for (const loomzero::SpawnGlyph& glyph : loomzero::SpawnGlyphs()) {
+        expected.push_back(glyph.script);
+    }
+    if (world.Sprites().size() != expected.size()) {
+        reason = "시트 수가 플레이어와 스폰 스크립트 수와 다르다";
+        return false;
+    }
+    for (size_t i = 0; i < expected.size(); ++i) {
+        if (world.Sprites()[i].name != expected[i] || !world.Sprites()[i].set) {
+            reason = "시트 " + std::to_string(i) + " 가 " + std::string(expected[i]) + " 가 아니다";
+            return false;
+        }
+    }
+    world.Step({});
+    if (LiveMobs(world) == 0 || !AnimatorsBound(world, reason)) {
+        reason = LiveMobs(world) == 0 ? "잡몹이 없다" : reason;
+        return false;
+    }
+    world.Reset();
+    world.Step({});
+    if (LiveMobs(world) == 0 || !AnimatorsBound(world, reason)) {
+        reason = LiveMobs(world) == 0 ? "다시 시작한 뒤 잡몹이 없다" : "다시 시작한 뒤 " + reason;
+        return false;
+    }
+    return NoRuntimeErrors(world.RuntimeErrors(), reason);
+}
+
+bool RunSpriteSheetErrorsTest(std::string& reason) {
+    // 필요한 태그가 빠지거나 시트가 없거나 JSON 이 깨지면 파일 이름을 붙여 실패하고 돌던 시트를 그대로 둔다
+    std::vector<loom::FolderFile> real;
+    std::string err;
+    if (!loom::ReadFolderFiles(LoomZeroAssets(), ".json", "스프라이트 시트", real, err)) {
+        reason = err;
+        return false;
+    }
+    loomzero::World world;
+    g_fakeSheets = real;
+    if (!world.LoadSprites({}, err, ReadFakeSheets)) {
+        reason = "원본 그대로인데 실패했다: " + err;
+        return false;
+    }
+    const framework::SpriteAnimSet* before = SheetNamed(world, loomzero::kPlayerSheet);
+    struct Case {
+        std::string file;
+        std::string from;  // 비면 파일을 뺀다
+        std::string to;
+        std::string expect;  // 오류의 앞부분
+    };
+    const std::vector<Case> cases = {
+        {"Player.json", "\"name\": \"hurt\"", "\"name\": \"ouch\"", "Player.json: 태그 hurt 가 없다"},
+        {"Walker.json", "\"name\": \"idle\"", "\"name\": \"rest\"", "Walker.json: 태그 idle 가 없다"},
+        {"Walker.json", "", "", "Walker.json: 캐릭터 시트가 없다"},
+        {"Walker.json", "{", "[", "Walker.json: "},
+    };
+    for (const Case& c : cases) {
+        g_fakeSheets.clear();
+        for (const loom::FolderFile& file : real) {
+            if (file.name != c.file) {
+                g_fakeSheets.push_back(file);
+            } else if (!c.from.empty()) {
+                loom::FolderFile changed = file;
+                const size_t at = changed.text.find(c.from);
+                if (at == std::string::npos) {
+                    reason = c.file + " 에서 바꿀 글자를 찾지 못했다(고정 데이터가 바뀌었다)";
+                    return false;
+                }
+                changed.text.replace(at, c.from.size(), c.to);
+                g_fakeSheets.push_back(std::move(changed));
+            }
+        }
+        err.clear();
+        if (world.LoadSprites({}, err, ReadFakeSheets)) {
+            reason = c.expect + " 경우가 성공했다";
+            return false;
+        }
+        if (err.rfind(c.expect, 0) != 0) {
+            reason = "오류가 다르다: " + err + " (기대: " + c.expect + ")";
+            return false;
+        }
+        if (SheetNamed(world, loomzero::kPlayerSheet) != before) {
+            reason = "실패했는데 시트가 바뀌었다: " + c.expect;
+            return false;
+        }
+    }
+    return true;
+}
+
+bool RunPlayerAnimTagsTest(std::string& reason) {
+    // 서 있으면 idle, 달리면 run 이고, run 의 첫 프레임은 시트의 길이를 틱으로 올린 만큼 보인 뒤 넘어간다.
+    // 뛰어오르는 동안 jump, 꼭대기를 지나 내려오면 fall 이다
+    loomzero::World world;
+    if (!MakeWorld(world, kFlatRoom, reason)) {
+        return false;
+    }
+    const loomzero::Player& player = world.PlayerState();
+    const framework::SpriteAnimator& anim = player.anim.animator;
+    for (int t = 0; t < kTickLimit && !player.body.grounded; ++t) {
+        world.Step({});
+    }
+    world.Step({});
+    if (anim.Current() != "idle") {
+        reason = "서 있는데 " + std::string(anim.Current()) + " 다";
+        return false;
+    }
+    for (int t = 0; t < kTickLimit && anim.Current() != "run"; ++t) {
+        world.Step(Hold(1));
+    }
+    if (anim.Current() != "run" || anim.ClipFrame() != 0) {
+        reason = "달리는데 run 첫 프레임이 아니다";
+        return false;
+    }
+    const framework::SpriteAnimSet& set = *anim.Set();
+    const framework::AnimClip& run = set.clips[static_cast<size_t>(set.FindClip("run"))];
+    const int firstMs = set.frames[static_cast<size_t>(run.from)].durationMs;
+    const int firstTicks = (firstMs * framework::kTickRate + 999) / 1000;
+    for (int t = 1; t < firstTicks; ++t) {
+        world.Step(Hold(1));
+        if (anim.ClipFrame() != 0) {
+            reason = "run 첫 프레임이 " + std::to_string(t) + " 틱 만에 넘어갔다(기대 " + std::to_string(firstTicks) + ")";
+            return false;
+        }
+    }
+    world.Step(Hold(1));
+    if (run.to > run.from && anim.ClipFrame() != 1) {
+        reason = "run 첫 프레임이 " + std::to_string(firstTicks) + " 틱 뒤에 넘어가지 않았다";
+        return false;
+    }
+    for (int t = 0; t < kTickLimit && anim.Current() != "idle"; ++t) {
+        world.Step({});
+    }
+    world.Step(PressJump());
+    for (int t = 0; t < kStayTicks && player.body.grounded; ++t) {
+        world.Step(Hold(0, true));
+    }
+    if (player.body.grounded || player.body.vy >= 0.0f || anim.Current() != "jump") {
+        reason = "뛰어오르는데 jump 가 아니다";
+        return false;
+    }
+    for (int t = 0; t < kTickLimit && player.body.vy < 0.0f; ++t) {
+        world.Step(Hold(0, true));
+    }
+    world.Step({});
+    if (player.body.grounded || anim.Current() != "fall") {
+        reason = "내려오는데 fall 이 아니다: " + std::string(anim.Current());
+        return false;
+    }
+    return NoRuntimeErrors(world.RuntimeErrors(), reason);
+}
+
+bool RunMobAnimTagsTest(std::string& reason) {
+    // 공중 → 걷기 → 서기 순으로 조건이 맞고 시트에 있는 첫 태그를 고른다
+    auto makeSet = [](std::initializer_list<const char*> tags) {
+        framework::SpriteAnimSet set;
+        set.frames.push_back({{0, 0, 1, 1}, 0, 0, 100});
+        for (const char* tag : tags) {
+            set.clips.push_back({tag, 0, 0});
+        }
+        return set;
+    };
+    const framework::SpriteAnimSet full = makeSet({"idle", "walk", "air"});
+    const framework::SpriteAnimSet walker = makeSet({"idle", "walk"});
+    const framework::SpriteAnimSet idleOnly = makeSet({"idle"});
+    struct Case {
+        bool grounded;
+        float walkSpeed;
+        const framework::SpriteAnimSet* set;
+        std::string_view expect;
+    };
+    const Case cases[] = {
+        {true, 0.0f, &full, "idle"},    {true, 30.0f, &full, "walk"},   {false, 30.0f, &full, "air"},
+        {false, 30.0f, &walker, "walk"}, {false, 0.0f, &walker, "idle"}, {false, 30.0f, &idleOnly, "idle"},
+    };
+    for (size_t i = 0; i < std::size(cases); ++i) {
+        const Case& c = cases[i];
+        loomzero::Mob mob;
+        mob.body.grounded = c.grounded;
+        mob.walkSpeed = c.walkSpeed;
+        const std::string_view tag = loomzero::MobAnimTag(mob, *c.set);
+        if (tag != c.expect) {
+            reason = "경우 " + std::to_string(i) + ": " + std::string(tag) + " (기대 " + std::string(c.expect) + ")";
+            return false;
+        }
+    }
+    return true;
+}
+
+bool RunSpritesReloadTest(std::string& reason) {
+    // 시트를 다시 읽으면 플레이어·잡몹 재생기가 새 시트로 옮겨 가고 같은 태그를 튼다
+    loomzero::World world;
+    if (!MakeWorld(world, kPatrolRoom, reason)) {
+        return false;
+    }
+    const framework::SpriteAnimator& anim = world.PlayerState().anim.animator;
+    for (int t = 0; t < kTickLimit && anim.Current() != "run"; ++t) {
+        world.Step(Hold(1));
+    }
+    const framework::SpriteAnimSet* oldPlayer = anim.Set();
+    std::string err;
+    if (anim.Current() != "run" || !world.LoadSprites(LoomZeroAssets(), err)) {
+        reason = "달리기 태그가 돌지 않거나 다시 읽기에 실패했다: " + err;
+        return false;
+    }
+    if (anim.Set() == oldPlayer || anim.Current() != "run") {
+        reason = "다시 읽은 뒤 플레이어 재생기가 새 시트의 run 이 아니다";
+        return false;
+    }
+    world.Step(Hold(1));
+    if (!AnimatorsBound(world, reason)) {
+        reason = "다시 읽은 뒤 " + reason;
+        return false;
+    }
+    return NoRuntimeErrors(world.RuntimeErrors(), reason);
+}
+
+// --- 스크립트 애니메이션 동사 --------------------------------------------------------------------------------
+
+// PlayAnim·WaitAnim 으로 튼 태그가 끝날 때까지의 틱(앞으로 도는 태그만, 아니면 -1). 태그 repeat 만큼(없으면 한 바퀴) 돈다.
+// 재생기는 튼 틱의 Step 에는 시간을 더하지 않고 그 뒤 틱마다 1000 ms × 틱 레이트 단위로 센다
+int ScriptedPlayTicks(const framework::SpriteAnimSet& set, std::string_view tag) {
+    const int clip = set.FindClip(tag);
+    if (clip < 0) {
+        return -1;
+    }
+    const framework::AnimClip& c = set.clips[static_cast<size_t>(clip)];
+    if (c.direction != framework::AnimDirection::Forward) {
+        return -1;
+    }
+    int64_t ms = 0;
+    for (int f = c.from; f <= c.to; ++f) {
+        ms += set.frames[static_cast<size_t>(f)].durationMs;
+    }
+    ms *= std::max(c.repeat, 1);
+    return static_cast<int>((ms * framework::kTickRate + 999) / 1000);
+}
+
+// 입력 이벤트로 애니메이션 동사를 부르는 플레이어. Waiting 은 WaitAnim 이 끝나면 충전 단계를 2 로 올린다(대기가 끝난 틱을 보는 표시)
+constexpr std::string_view kAnimVerbScript = R"(
+script Player
+{
+    on DashPressed
+    {
+        LoopAnim("run");
+    }
+
+    on JumpReleased
+    {
+        StopAnim();
+    }
+
+    initial state Idle
+    {
+        enter
+        {
+            SetCharge(0);
+        }
+
+        on JumpPressed
+        {
+            PlayAnim("hurt");
+        }
+
+        on ShotPressed
+        {
+            go Waiting;
+        }
+    }
+
+    state Waiting
+    {
+        enter
+        {
+            WaitAnim("hurt");
+            SetCharge(2);
+        }
+
+        on JumpPressed
+        {
+            go Idle;
+        }
+    }
+}
+)";
+
+// 시트에 없는 태그로 동사를 부르는 플레이어
+constexpr std::string_view kAnimUnknownTagScript = R"(
+script Player
+{
+    on JumpPressed
+    {
+        PlayAnim("missing_tag");
+    }
+
+    on DashPressed
+    {
+        LoopAnim("missing_tag");
+    }
+
+    on ShotPressed
+    {
+        WaitAnim("missing_tag");
+        SetCharge(2);
+    }
+
+    initial state Idle
+    {
+    }
+}
+)";
+
+// source 의 플레이어에 방 스폰 글자가 띄우는 잡몹 스크립트(빈 것)를 붙여 잡몹 없는 방에 띄운다
+bool MakeScriptedWorld(loomzero::World& world, std::string_view source, bool sprites, std::string& reason) {
+    std::string module(source);
+    for (const loomzero::SpawnGlyph& glyph : loomzero::SpawnGlyphs()) {
+        module += "script " + std::string(glyph.script) + " { initial state Idle { } }\n";
+    }
+    std::string err;
+    if (!world.LoadSource(module, err) || !world.LoadRoomText("test", kFlatRoom, err) ||
+        (sprites && !world.LoadSprites(LoomZeroAssets(), err))) {
+        reason = err;
+        return false;
+    }
+    if (!StepUntilGrounded(world, Hold(0))) {
+        reason = "검사 배치가 틀렸다: 바닥에 서지 않았다";
+        return false;
+    }
+    return true;
+}
+
+bool RunScriptedAnimTest(std::string& reason) {
+    // PlayAnim 은 상태로 고른 태그를 한 번 덮고 끝난 다음 틱에 풀린다. LoopAnim 은 StopAnim 까지 돌고 같은 태그로 다시 불러도 처음으로 가지 않는다.
+    // WaitAnim 은 태그가 끝난 다음 틱에 이어 돌고, 대기가 끊기면(go) 덮어쓰기를 푼다
+    loomzero::World world;
+    if (!MakeScriptedWorld(world, kAnimVerbScript, true, reason)) {
+        return false;
+    }
+    const loomzero::Player& player = world.PlayerState();
+    const framework::SpriteAnimator& anim = player.anim.animator;
+    const int hurtTicks = ScriptedPlayTicks(*anim.Set(), "hurt");
+    const int run = anim.Set()->FindClip("run");
+    if (anim.Current() != "idle" || hurtTicks < 1 || run < 0 ||
+        anim.Set()->clips[static_cast<size_t>(run)].to == anim.Set()->clips[static_cast<size_t>(run)].from) {
+        reason = "검사 배치가 틀렸다: 서 있지 않거나 hurt 가 앞으로 도는 태그가 아니거나 run 이 한 프레임이다";
+        return false;
+    }
+
+    // 점프 키를 누른 채 두어 JumpReleased(StopAnim)를 보내지 않는다
+    world.Step(PressJump());
+    for (int t = 1; t <= hurtTicks; ++t) {
+        if (anim.Current() != "hurt" || anim.IsFinished() || player.anim.scripted != loomzero::AnimOverride::Once) {
+            reason = "PlayAnim 한 hurt 가 " + std::to_string(t) + " 번째 틱 전에 끝났거나 풀렸다";
+            return false;
+        }
+        world.Step(Hold(0, true));
+    }
+    if (anim.Current() != "hurt" || !anim.IsFinished()) {
+        reason = "PlayAnim 한 hurt 가 " + std::to_string(hurtTicks) + " 틱 뒤에 끝나지 않았다";
+        return false;
+    }
+    world.Step(Hold(0, true));
+    if (anim.Current() != "idle" || player.anim.scripted != loomzero::AnimOverride::None) {
+        reason = "끝난 hurt 가 풀리지 않았다: " + std::string(anim.Current());
+        return false;
+    }
+    world.Step(Hold(0));
+
+    world.Step(PressDash());
+    if (anim.Current() != "run" || player.anim.scripted != loomzero::AnimOverride::Loop) {
+        reason = "LoopAnim 한 run 이 돌지 않는다: " + std::string(anim.Current());
+        return false;
+    }
+    for (int t = 0; t < kTickLimit && anim.ClipFrame() != 1; ++t) {
+        world.Step(Hold(0));
+    }
+    world.Step(PressDash());
+    if (anim.Current() != "run" || anim.ClipFrame() == 0) {
+        reason = "같은 태그로 다시 부른 LoopAnim 이 처음으로 돌아갔다";
+        return false;
+    }
+    for (int t = 0; t < kStayTicks; ++t) {
+        world.Step(Hold(0));
+        if (anim.Current() != "run" || !anim.IsPlaying()) {
+            reason = "LoopAnim 한 run 이 StopAnim 전에 멈췄다";
+            return false;
+        }
+    }
+    world.Step(Hold(0, true));
+    world.Step(Hold(0));
+    if (anim.Current() != "idle" || player.anim.scripted != loomzero::AnimOverride::None) {
+        reason = "StopAnim 뒤에 서기로 돌아가지 않았다: " + std::string(anim.Current());
+        return false;
+    }
+
+    // WaitAnim: go Waiting 이 enter 를 언제 돌리든, hurt 를 튼 틱부터 센다
+    world.Step(PressShot());
+    for (int t = 0; t < kStayTicks && anim.Current() != "hurt"; ++t) {
+        world.Step(Hold(0));
+    }
+    if (anim.Current() != "hurt" || player.charge != 0) {
+        reason = "WaitAnim 이 hurt 를 틀지 않았거나 기다리지 않았다";
+        return false;
+    }
+    int waited = 0;
+    for (; waited < kTickLimit && player.charge != 2; ++waited) {
+        world.Step(Hold(0));
+    }
+    if (waited != hurtTicks + 1) {
+        reason = "WaitAnim 이 hurt 를 튼 뒤 " + std::to_string(waited) + " 틱 만에 이어 돌았다(기대 " +
+                 std::to_string(hurtTicks + 1) + ")";
+        return false;
+    }
+
+    // 대기 중에 상태를 떠나면 덮어쓰기가 풀리고 대기 뒤 줄은 돌지 않는다
+    world.Step(PressJump());
+    world.Step(Hold(0));
+    world.Step(PressShot());
+    for (int t = 0; t < kStayTicks && anim.Current() != "hurt"; ++t) {
+        world.Step(Hold(0));
+    }
+    world.Step(Hold(0));
+    world.Step(PressJump());
+    if (anim.Current() != "idle" || player.anim.scripted != loomzero::AnimOverride::None || player.charge != 0) {
+        reason = "끊긴 WaitAnim 의 hurt 가 풀리지 않았다: " + std::string(anim.Current());
+        return false;
+    }
+    for (int t = 0; t < hurtTicks + kStayTicks; ++t) {
+        world.Step(Hold(0));
+        if (player.charge != 0) {
+            reason = "끊긴 WaitAnim 뒤 줄이 돌았다";
+            return false;
+        }
+    }
+    return NoRuntimeErrors(world.RuntimeErrors(), reason);
+}
+
+bool RunAnimVerbErrorsTest(std::string& reason) {
+    // 시트에 없는 태그는 동사마다 런타임 오류이고 재생기를 바꾸지 않는다. 시트를 읽지 않았으면 아무것도 하지 않고 WaitAnim 은 바로 끝난다
+    loomzero::World world;
+    if (!MakeScriptedWorld(world, kAnimUnknownTagScript, true, reason)) {
+        return false;
+    }
+    const loomzero::Player& player = world.PlayerState();
+    const loomzero::Input presses[] = {PressJump(), PressDash(), PressShot()};
+    for (size_t i = 0; i < std::size(presses); ++i) {
+        const size_t before = world.RuntimeErrors().size();
+        world.Step(presses[i]);
+        world.Step(Hold(0));
+        if (world.RuntimeErrors().size() != before + 1 ||
+            world.RuntimeErrors().back().message.find("missing_tag") == std::string::npos) {
+            reason = "모르는 태그를 넘긴 " + std::to_string(i) + " 번째 동사가 태그 이름을 담은 런타임 오류를 하나 내지 않았다";
+            return false;
+        }
+        if (player.anim.animator.Current() != "idle" || player.anim.scripted != loomzero::AnimOverride::None ||
+            player.charge != 0) {
+            reason = "모르는 태그를 넘긴 " + std::to_string(i) + " 번째 동사가 재생기나 대기 뒤 줄을 건드렸다";
+            return false;
+        }
+    }
+
+    loomzero::World bare;
+    if (!MakeScriptedWorld(bare, kAnimUnknownTagScript, false, reason)) {
+        return false;
+    }
+    bare.Step(PressJump());
+    bare.Step(PressDash());
+    bare.Step(PressShot());
+    if (bare.PlayerState().charge != 2) {
+        reason = "시트가 없는데 WaitAnim 이 바로 끝나지 않았다";
+        return false;
+    }
+    return NoRuntimeErrors(bare.RuntimeErrors(), reason);
+}
+
+// 띄워질 때 스크립트 난수 넷을 RecordRandom 으로 남기는 플레이어
+constexpr std::string_view kSeedScript = R"(
+script Player
+{
+    initial state Idle
+    {
+        enter
+        {
+            for (int i = 0; i < 4; i++)
+            {
+                RecordRandom(RandomInt(0, 1000000000));
+            }
+        }
+    }
+}
+)";
+
+bool RunScriptSeedTest(std::string& reason) {
+    // Reset 은 스크립트 난수를 SetSeed 로 정한 시드로 되돌린다: 같은 시드로 다시 시작하면 같은 수열이고, 다른 시드면 다른 수열이다
+    loomzero::World world;
+    std::vector<int64_t> values;
+    world.Host().Bind("RecordRandom", [&values](int64_t value) { values.push_back(value); });
+    if (!MakeScriptedWorld(world, kSeedScript, false, reason)) {
+        return false;
+    }
+    auto restart = [&](uint64_t seed) {
+        values.clear();
+        world.SetSeed(seed);
+        world.Reset();
+        world.Step(Hold(0));
+        return values;
+    };
+    const std::vector<int64_t> first = restart(7);
+    const std::vector<int64_t> again = restart(7);
+    const std::vector<int64_t> other = restart(8);
+    if (first.size() != 4) {
+        reason = "검사 배치가 틀렸다: 다시 시작한 플레이어가 난수를 넷 남기지 않았다(" + std::to_string(first.size()) + "개)";
+        return false;
+    }
+    if (again != first) {
+        reason = "같은 시드로 다시 시작했는데 스크립트 난수 수열이 달랐다";
+        return false;
+    }
+    if (other == first) {
+        reason = "다른 시드로 다시 시작했는데 스크립트 난수 수열이 같았다";
+        return false;
+    }
+    return NoRuntimeErrors(world.RuntimeErrors(), reason);
+}
+
+// --- 근접 베기 ------------------------------------------------------------------------------------------------
+
+// 베기 시험 방. 플레이어 바로 오른쪽 칸에 잡몹 하나가 붙어 서 있다(상자가 닿는 거리)
+constexpr std::string_view kSlashRoom =
+    "####################\n"
+    "#..................#\n"
+    "#..................#\n"
+    "#..................#\n"
+    "#..................#\n"
+    "#..................#\n"
+    "#..................#\n"
+    "#..................#\n"
+    "#.Pw...............#\n"
+    "####################\n";
+
+// 가만히 서 있는 잡몹. 체력은 시험 중 쓰러지지 않을 만큼 크게 잡은 자리 잡기 값이다
+constexpr std::string_view kDummyWalkerScript = R"(
+script Walker
+{
+    initial state Idle
+    {
+        enter
+        {
+            SetHp(100000);
+        }
+    }
+}
+)";
+
+loomzero::Input PressAttack(int moveX = 0) {
+    loomzero::Input in = Hold(moveX);
+    in.attackPressed = true;
+    return in;
+}
+
+// 실제 Player 스크립트에 가만히 서 있는 Walker 를 붙인 모듈로 방과 시트를 띄운다. 베기 피해는 스크립트 값이라 시험이 옮겨 적지 않고
+// 플레이어의 swing.damage 로 읽는다
+bool MakeSlashWorld(loomzero::World& world, std::string_view room, std::string& reason) {
+    std::ifstream file(fs::path(LOOM_LOOMZERO_DIR) / "Scripts" / "Player.loom", std::ios::binary);
+    if (!file) {
+        reason = "Player.loom 을 열지 못했다";
+        return false;
+    }
+    std::string module((std::istreambuf_iterator<char>(file)), std::istreambuf_iterator<char>());
+    module += kDummyWalkerScript;
+    std::string err;
+    if (!world.LoadSource(module, err) || !world.LoadRoomText("test", room, err) || !world.LoadSprites(LoomZeroAssets(), err)) {
+        reason = err;
+        return false;
+    }
+    return true;
+}
+
+// 첫 잡몹 체력. 잡몹이 없으면 -1
+int FirstMobHp(const loomzero::World& world) {
+    return LiveMobs(world) == 0 ? -1 : (*world.Mobs().begin()).hp;
+}
+
+// 잡몹 체력이 한 번 줄어든 기록. tag 는 그 틱을 돌리기 전에 재생 중이던 태그(상자는 지난 틱 끝 프레임으로 잰다)다
+struct SlashHit {
+    std::string tag;
+    int hpBefore = 0;
+    int drop = 0;
+    int damage = 0;  // 그 틱에 플레이어의 베기가 가진 피해
+};
+
+// 한 틱 돌리고 잡몹 체력이 줄었으면 hits 에 더한다. 쓰러졌으면(체력 -1) 줄어든 만큼은 줄기 전 체력이다.
+// 지금 베기 태그가 바뀔 때마다(slash 로 시작하는 태그만) tags 에 더한다
+void StepLogging(loomzero::World& world, const loomzero::Input& input, std::vector<SlashHit>& hits, std::vector<std::string>& tags) {
+    const loomzero::Player& player = world.PlayerState();
+    const framework::SpriteAnimator& anim = player.anim.animator;
+    const int hpBefore = FirstMobHp(world);
+    const std::string tagBefore(anim.Current());
+    world.Step(input);
+    const int hpAfter = FirstMobHp(world);
+    if (hpBefore > 0 && hpAfter != hpBefore) {
+        hits.push_back({tagBefore, hpBefore, hpBefore - std::max(hpAfter, 0), player.swing.damage});
+    }
+    const std::string now(anim.Current());
+    if (now.rfind("slash", 0) == 0 && (tags.empty() || tags.back() != now)) {
+        tags.push_back(now);
+    }
+}
+
+// 땅에서 한 번 베고(1타) 끝까지 돌린 뒤 한동안 더 둔다. 1타 태그만 돌고, 잡몹 체력은 1타 동안 정확히 한 번, 그 베기의 피해만큼 줄어야 한다
+bool CheckSingleSlash(loomzero::World& world, std::string& reason) {
+    const loomzero::Player& player = world.PlayerState();
+    std::vector<SlashHit> hits;
+    std::vector<std::string> tags;
+    StepLogging(world, PressAttack(), hits, tags);
+    if (!world.IsSwinging() || !player.swing.grounded || player.swing.tag != "slash1" || player.swing.damage <= 0) {
+        reason = "공격을 누른 틱에 땅 베기 slash1 이 시작되지 않았다";
+        return false;
+    }
+    for (int t = 0; t < kTickLimit && world.IsSwinging(); ++t) {
+        StepLogging(world, Hold(0), hits, tags);
+    }
+    for (int t = 0; t < kStayTicks; ++t) {
+        StepLogging(world, Hold(0), hits, tags);
+    }
+    if (world.IsSwinging() || tags != std::vector<std::string>{"slash1"}) {
+        reason = "공격을 한 번 눌렀는데 slash1 하나만 돌고 끝나지 않았다";
+        return false;
+    }
+    if (hits.size() != 1 || hits[0].tag != "slash1" || hits[0].drop != hits[0].damage || hits[0].drop != std::min(hits[0].damage, hits[0].hpBefore)) {
+        reason = "잡몹 체력이 1타 동안 정확히 한 번, 그 베기의 피해만큼 줄지 않았다: " + std::to_string(hits.size()) + " 번";
+        return false;
+    }
+    return true;
+}
+
+// 평지에서 잡몹을 앞에 두고 베면 slash1 이 돌고, 1타 중에 다시 누르면 1타가 끝난 뒤 slash2 가 돈다. 한 베기에 잡몹마다 한 번 맞는다
+bool RunSlashComboTest(std::string& reason) {
+    loomzero::World world;
+    if (!MakeSlashWorld(world, kSlashRoom, reason)) {
+        return false;
+    }
+    if (!StepUntilGrounded(world, Hold(0)) || LiveMobs(world) != 1 || world.PlayerState().body.facing != 1) {
+        reason = "검사 배치가 틀렸다: 바닥에 서지 않았거나 잡몹이 하나 나오지 않았거나 잡몹 쪽을 보지 않는다";
+        return false;
+    }
+    const loomzero::Player& player = world.PlayerState();
+    const framework::SpriteAnimSet& set = *player.anim.animator.Set();
+    const int slash1Ticks = ScriptedPlayTicks(set, "slash1");
+    if (slash1Ticks < 3 || ScriptedPlayTicks(set, "slash2") < 1) {
+        reason = "검사 배치가 틀렸다: 시트에 slash1·slash2 가 없거나 1타가 너무 짧다";
+        return false;
+    }
+
+    // 한 번 누르면 1타만 돈다
+    if (!CheckSingleSlash(world, reason)) {
+        return false;
+    }
+
+    // 1타 중에 다시 누르면 1타가 끝난 뒤 2타가 돈다. 1타·2타 동안 각각 정확히 한 번씩 맞는다
+    std::vector<SlashHit> hits;
+    std::vector<std::string> tags;
+    StepLogging(world, PressAttack(), hits, tags);
+    StepLogging(world, Hold(0), hits, tags);
+    if (!world.IsSwinging() || player.swing.tag != "slash1") {
+        reason = "검사 배치가 틀렸다: 두 번째 공격을 누를 때 1타가 돌고 있지 않다";
+        return false;
+    }
+    StepLogging(world, PressAttack(), hits, tags);
+    int slash2Start = -1;
+    int ticks = 3;
+    for (int t = 0; t < kTickLimit && (world.IsSwinging() || slash2Start < 0); ++t) {
+        StepLogging(world, Hold(0), hits, tags);
+        ticks++;
+        if (slash2Start < 0 && player.swing.tag == "slash2") {
+            slash2Start = ticks;
+        }
+        if (slash2Start < 0 && ticks > 2 * slash1Ticks + kStayTicks) {
+            break;
+        }
+    }
+    for (int t = 0; t < kStayTicks; ++t) {
+        StepLogging(world, Hold(0), hits, tags);
+    }
+    if (tags != std::vector<std::string>{"slash1", "slash2"} || world.IsSwinging()) {
+        reason = "1타 중에 누른 공격이 1타 뒤 slash2 로 이어지지 않았거나 베기가 끝나지 않았다";
+        return false;
+    }
+    if (slash2Start < slash1Ticks) {
+        reason = "2타가 1타 길이가 지나기 전에 시작했다";
+        return false;
+    }
+    if (hits.size() != 2 || hits[0].tag != "slash1" || hits[1].tag != "slash2") {
+        reason = "잡몹 체력이 1타에 한 번, 2타에 한 번 줄지 않았다: " + std::to_string(hits.size()) + " 번";
+        return false;
+    }
+    for (const SlashHit& hit : hits) {
+        if (hit.drop != std::min(hit.damage, hit.hpBefore) || hit.drop <= 0) {
+            reason = hit.tag + " 에서 줄어든 체력이 그 베기의 피해와 다르다";
+            return false;
+        }
+    }
+
+    // 1타가 남기고 간 체력(1)을 2타가 깎아 쓰러뜨리는 경우. 잡몹이 쓰러지면 칸을 걷어 내고 폭발을 남긴다
+    const int damage1 = hits[0].damage;
+    const int damage2 = hits[1].damage;
+    world.DamageMob(0, FirstMobHp(world) - (damage1 + 1));
+    if (damage1 + 1 > damage1 + damage2 || FirstMobHp(world) != damage1 + 1) {
+        reason = "검사 배치가 틀렸다: 쓰러뜨릴 만큼 체력을 맞추지 못했다";
+        return false;
+    }
+    hits.clear();
+    tags.clear();
+    StepLogging(world, PressAttack(), hits, tags);
+    StepLogging(world, Hold(0), hits, tags);
+    StepLogging(world, PressAttack(), hits, tags);
+    for (int t = 0; t < kTickLimit && (world.IsSwinging() || tags.size() < 2); ++t) {
+        StepLogging(world, Hold(0), hits, tags);
+    }
+    if (hits.size() != 2 || hits[0].drop != damage1 || FirstMobHp(world) != -1 || world.Mobs().Size() != 0 ||
+        world.Explosions().empty()) {
+        reason = "2타가 남은 체력을 깎아 잡몹을 쓰러뜨리지 않았거나 쓰러진 칸이 남았다";
+        return false;
+    }
+    return NoRuntimeErrors(world.RuntimeErrors(), reason);
+}
+
+// 땅 베기 중에는 좌우 입력이 몸통도 바라보는 쪽도 바꾸지 못하고, 끝나면 다시 달린다
+bool RunSlashLocksMovementTest(std::string& reason) {
+    loomzero::World world;
+    if (!MakeSlashWorld(world, kFlatRoom, reason)) {
+        return false;
+    }
+    const loomzero::Body& body = world.PlayerState().body;
+    PlacePlayer(world, 8.0f * kTileSize, kFloorTop - kTuning.playerHeight);
+    for (int t = 0; t < 3; ++t) {
+        world.Step(Hold(0));
+    }
+    if (!body.grounded || body.facing != 1) {
+        reason = "검사 배치가 틀렸다: 바닥에 서지 않았거나 오른쪽을 보지 않는다";
+        return false;
+    }
+    const float x0 = body.x;
+    world.Step(PressAttack());
+    if (!world.IsSwinging() || !world.PlayerState().swing.grounded) {
+        reason = "공격을 누른 틱에 땅 베기가 시작되지 않았다";
+        return false;
+    }
+    // 바라보는 쪽 반대부터 번갈아 누른다
+    int swungTicks = 0;
+    for (int t = 0; t < kTickLimit && world.IsSwinging(); ++t) {
+        world.Step(Hold(t % 2 == 0 ? -1 : 1));
+        swungTicks++;
+        if (std::fabs(body.x - x0) > kEps || body.vx != 0.0f || body.facing != 1) {
+            reason = "땅 베기 중에 좌우 입력으로 몸통이 움직였거나 바라보는 쪽이 바뀌었다";
+            return false;
+        }
+    }
+    if (swungTicks < 2 || world.IsSwinging()) {
+        reason = "땅 베기가 끝나지 않았거나 한 틱 만에 끝났다";
+        return false;
+    }
+    world.Step(Hold(-1));
+    if (std::fabs(body.x - (x0 - PerTick(kTuning.runSpeed))) > kEps || body.facing != -1) {
+        reason = "베기가 끝난 뒤 입력대로 다시 달리지 않았다";
+        return false;
+    }
+    return NoRuntimeErrors(world.RuntimeErrors(), reason);
+}
+
+// 공중 베기는 좌우로 움직이지만 바라보는 쪽은 그대로이고, 착지하면 그 자리에서 끊긴다
+bool RunAirSlashTest(std::string& reason) {
+    loomzero::World world;
+    if (!MakeSlashWorld(world, kFlatRoom, reason)) {
+        return false;
+    }
+    const loomzero::Player& player = world.PlayerState();
+    const loomzero::Body& body = player.body;
+    const framework::SpriteAnimator& anim = player.anim.animator;
+    // 오른쪽을 본 채 떨어지다가 착지 몇 틱 앞에서 왼쪽을 누르고 벤다. 베기 태그가 착지까지 남도록 땅 가까이서 시작한다
+    PlacePlayer(world, 10.0f * kTileSize, 2.0f * kTileSize);
+    for (int t = 0; t < kTickLimit; ++t) {
+        world.Step(Hold(0));
+        if (kFloorTop - Bottom(body) < PerTick(body.vy) * 4.0f) {
+            break;
+        }
+    }
+    if (body.grounded || body.facing != 1) {
+        reason = "검사 배치가 틀렸다: 착지했거나 오른쪽을 보지 않는다";
+        return false;
+    }
+    world.Step(PressAttack(-1));
+    if (!world.IsSwinging() || player.swing.grounded || anim.Current() != "airslash" || player.swing.damage <= 0) {
+        reason = "공중에서 공격을 눌렀는데 airslash 가 시작되지 않았다";
+        return false;
+    }
+    int airTicks = 0;
+    for (int t = 0; t < kTickLimit && !body.grounded; ++t) {
+        const float xBefore = body.x;
+        const bool swingingBefore = world.IsSwinging();
+        world.Step(Hold(-1));
+        if (!swingingBefore) {
+            reason = "착지하기 전에 공중 베기가 끊겼다";
+            return false;
+        }
+        airTicks++;
+        if (std::fabs(body.x - (xBefore - PerTick(kTuning.runSpeed))) > kEps || body.facing != 1 || anim.Current() != "airslash") {
+            reason = "공중 베기 중에 좌우 입력으로 몸통이 움직이지 않았거나 바라보는 쪽이 바뀌었다";
+            return false;
+        }
+    }
+    if (airTicks < 1 || !body.grounded || !world.IsSwinging()) {
+        reason = "검사 배치가 틀렸다: 착지 틱까지 공중 베기가 남아 있지 않다";
+        return false;
+    }
+    // 착지한 다음 틱에 스크립트가 땅으로 돌아가며 베기를 끊는다
+    world.Step(Hold(-1));
+    if (world.IsSwinging() || !player.swing.tag.empty() || anim.Current() == "airslash" ||
+        player.anim.scripted != loomzero::AnimOverride::None) {
+        reason = "착지했는데 공중 베기가 끊기지 않았다";
+        return false;
+    }
+    loomzero::HitBox box;
+    if (world.PlayerAttackBox(box)) {
+        reason = "베기가 끊긴 뒤에도 공격 상자가 켜져 있다";
+        return false;
+    }
+    return NoRuntimeErrors(world.RuntimeErrors(), reason);
+}
+
+// 베는 중에 맞으면 베기가 바로 비고, 남은 베기 프레임이 잡몹을 맞히지 않는다
+bool RunHurtCancelsSlashTest(std::string& reason) {
+    loomzero::World world;
+    if (!MakeWorld(world, kShotRoom, reason)) {
+        return false;
+    }
+    if (!StepUntilGrounded(world, Hold(0)) || LiveMobs(world) != 1) {
+        reason = "검사 배치가 틀렸다: 바닥에 서지 않았거나 잡몹이 하나 나오지 않았다";
+        return false;
+    }
+    const loomzero::Player& player = world.PlayerState();
+    const framework::SpriteAnimator& anim = player.anim.animator;
+    const loomzero::Mob& mob = *world.Mobs().begin();
+    const int slashTicks = ScriptedPlayTicks(*anim.Set(), "slash1");
+    world.Step(PressAttack());
+    if (!world.IsSwinging() || player.swing.tag.empty()) {
+        reason = "검사 배치가 틀렸다: 베기가 시작되지 않았다";
+        return false;
+    }
+    const int hpBefore = player.hp;
+    const int mobHp = mob.hp;
+    OverlapPlayerWithMob(world);
+    world.Step(Hold(0));
+    if (player.hp >= hpBefore || player.hurtTicks <= 0) {
+        reason = "검사 배치가 틀렸다: 베는 중에 잡몹에 맞지 않았다";
+        return false;
+    }
+    if (world.IsSwinging() || !player.swing.tag.empty() || !player.swing.hitMobs.empty()) {
+        reason = "맞은 틱에 swing 이 비지 않았거나 IsSwinging 이 참이다";
+        return false;
+    }
+    // 맞고 밀려나는 동안 베기 태그가 돌지 않고, 남은 베기 프레임이 잡몹을 깎지 않는다
+    for (int t = 0; t < 2 * slashTicks; ++t) {
+        world.Step(Hold(0));
+        if (world.IsSwinging() || anim.Current() == "slash1" || mob.hp != mobHp) {
+            reason = "맞은 뒤에도 베기가 이어졌거나 남은 베기 프레임이 잡몹을 맞혔다";
+            return false;
+        }
+    }
+    return NoRuntimeErrors(world.RuntimeErrors(), reason);
+}
+
+// 공격 상자는 베는 중이고 지금 프레임에 attack 이벤트가 있을 때만 켜지고, 그 자리는 시트 슬라이스를 피벗이 몸통 아래 가운데에 오게 옮긴 곳이다.
+// 왼쪽을 보면 몸통 가운데를 지나는 축에 좌우 대칭이다
+bool RunAttackBoxEventsTest(std::string& reason) {
+    loomzero::World world;
+    if (!MakeSlashWorld(world, kFlatRoom, reason)) {
+        return false;
+    }
+    const loomzero::Player& player = world.PlayerState();
+    const loomzero::Body& body = player.body;
+    const framework::SpriteAnimator& anim = player.anim.animator;
+    const framework::SpriteAnimSet& set = *anim.Set();
+    const int attackEvent = set.FindEvent(loomzero::kAttackBox);
+    const int boxIndex = set.FindBox(loomzero::kAttackBox);
+    if (attackEvent < 0 || boxIndex < 0) {
+        reason = "플레이어 시트에 attack 이벤트나 상자가 없다";
+        return false;
+    }
+    PlacePlayer(world, 8.0f * kTileSize, kFloorTop - kTuning.playerHeight);
+    for (int t = 0; t < 3; ++t) {
+        world.Step(Hold(0));
+    }
+    loomzero::HitBox box;
+    if (world.PlayerAttackBox(box)) {
+        reason = "베지 않는데 공격 상자가 켜져 있다";
+        return false;
+    }
+
+    // 한 틱 돌리고 상자가 (베는 중 && 지금 프레임에 attack 이벤트)와 같은지, 켜졌으면 슬라이스 자리인지 본다. 켜진 상자는 on 에 넣는다
+    auto stepChecked = [&](const loomzero::Input& input, std::vector<std::pair<std::string, loomzero::HitBox>>& on, bool& sawOff) {
+        world.Step(input);
+        loomzero::HitBox b;
+        const bool swinging = world.IsSwinging();
+        const bool armed = world.PlayerAttackBox(b);
+        if (armed != (swinging && anim.HasEvent(attackEvent))) {
+            reason = "공격 상자 켜짐이 베는 중과 지금 프레임의 attack 이벤트와 다르다";
+            return false;
+        }
+        if (!armed) {
+            sawOff = sawOff || swinging;
+            return true;
+        }
+        const framework::AnimRect& slice = set.boxes[static_cast<size_t>(boxIndex)].frames[static_cast<size_t>(anim.Frame())];
+        const float dx = static_cast<float>(slice.x - set.pivotX) + static_cast<float>(slice.w) * 0.5f;
+        const float expectX = body.x + (body.facing < 0 ? -dx : dx);
+        const float expectY = Bottom(body) + static_cast<float>(slice.y - set.pivotY) + static_cast<float>(slice.h) * 0.5f;
+        if (std::fabs(b.x - expectX) > kEps || std::fabs(b.y - expectY) > kEps || std::fabs(b.w - static_cast<float>(slice.w)) > kEps ||
+            std::fabs(b.h - static_cast<float>(slice.h)) > kEps) {
+            reason = "공격 상자 자리가 피벗을 몸통 아래 가운데에 맞춘 슬라이스 자리와 다르다";
+            return false;
+        }
+        on.emplace_back(std::string(anim.Current()), loomzero::HitBox{b.x - body.x, b.y, b.w, b.h});
+        return true;
+    };
+
+    // 오른쪽을 보고 1타·2타. 두 태그 모두 켜졌다 꺼진다
+    std::vector<std::pair<std::string, loomzero::HitBox>> right;
+    bool sawOff = false;
+    if (body.facing != 1 || !stepChecked(PressAttack(), right, sawOff) || !stepChecked(Hold(0), right, sawOff) ||
+        !stepChecked(PressAttack(), right, sawOff)) {
+        reason = reason.empty() ? "검사 배치가 틀렸다: 오른쪽을 보지 않는다" : reason;
+        return false;
+    }
+    // 1타와 2타 사이에는 베기가 한 틱 비므로 2타 상자를 본 뒤 베기가 끝날 때까지 돌린다
+    for (int t = 0; t < 2 * kStayTicks; ++t) {
+        if (!stepChecked(Hold(0), right, sawOff)) {
+            return false;
+        }
+        if (right.back().first == "slash2" && !world.IsSwinging()) {
+            break;
+        }
+    }
+    bool slash1On = false;
+    bool slash2On = false;
+    for (const auto& [tag, b] : right) {
+        slash1On = slash1On || tag == "slash1";
+        slash2On = slash2On || tag == "slash2";
+    }
+    if (!slash1On || !slash2On || !sawOff) {
+        reason = "slash1·slash2 모두에서 공격 상자가 켜졌다 꺼지지 않았다";
+        return false;
+    }
+
+    // 왼쪽을 보고 1타. 같은 프레임의 상자가 몸통 가운데 기준으로 좌우 대칭이다
+    for (int t = 0; t < kStayTicks && world.IsSwinging(); ++t) {
+        world.Step(Hold(0));
+    }
+    world.Step(Hold(-1));
+    world.Step(Hold(0));
+    std::vector<std::pair<std::string, loomzero::HitBox>> left;
+    if (body.facing != -1 || !stepChecked(PressAttack(), left, sawOff)) {
+        reason = reason.empty() ? "검사 배치가 틀렸다: 왼쪽을 보지 않는다" : reason;
+        return false;
+    }
+    for (int t = 0; t < kTickLimit && (world.IsSwinging() || left.empty()); ++t) {
+        if (!stepChecked(Hold(0), left, sawOff)) {
+            return false;
+        }
+    }
+    const loomzero::HitBox& r = right.front().second;
+    // 저장한 x 는 몸통 가운데로부터의 가로 간격이다. 같은 프레임(1타 첫 상자)끼리 비교한다
+    if (left.empty() || left.front().first != "slash1") {
+        reason = "왼쪽을 보고 벤 1타에서 공격 상자가 켜지지 않았다";
+        return false;
+    }
+    const loomzero::HitBox& l = left.front().second;
+    if (std::fabs(r.x) < kEps || std::fabs(l.x + r.x) > kEps || std::fabs(l.y - r.y) > kEps || l.w != r.w || l.h != r.h) {
+        reason = "왼쪽을 볼 때 공격 상자가 몸통 가운데 기준 좌우 대칭이 아니다";
+        return false;
+    }
+    return NoRuntimeErrors(world.RuntimeErrors(), reason);
+}
+
+}  // namespace
+
+void RunLoomZeroTests(int& passed, int& failed) {
+    RunTest("LoomZero/player_lands", RunPlayerLandsTest, passed, failed);
+    RunTest("LoomZero/jump_height", RunJumpHeightTest, passed, failed);
+    RunTest("LoomZero/jump_buffer", RunJumpBufferTest, passed, failed);
+    RunTest("LoomZero/coyote_jump", RunCoyoteJumpTest, passed, failed);
+    RunTest("LoomZero/wall_stops_run", RunWallStopsRunTest, passed, failed);
+    RunTest("LoomZero/walker_patrol", RunWalkerPatrolTest, passed, failed);
+    RunTest("LoomZero/offscreen_cull", RunOffscreenCullTest, passed, failed);
+    RunTest("LoomZero/stress_spawn", RunStressSpawnTest, passed, failed);
+    RunTest("LoomZero/reload_keeps_player", RunReloadKeepsPlayerTest, passed, failed);
+    RunTest("LoomZero/one_way_platform", RunOneWayPlatformTest, passed, failed);
+    RunTest("LoomZero/slope_run", RunSlopeRunTest, passed, failed);
+    RunTest("LoomZero/gentle_slope_run", RunGentleSlopeRunTest, passed, failed);
+    RunTest("LoomZero/walker_slope", RunWalkerSlopeTest, passed, failed);
+    RunTest("LoomZero/slope_drawn_feet", RunSlopeDrawnFeetTest, passed, failed);
+    RunTest("LoomZero/wall_slide_jump", RunWallSlideJumpTest, passed, failed);
+    RunTest("LoomZero/wall_climb", RunWallClimbTest, passed, failed);
+    RunTest("LoomZero/dash", RunDashTest, passed, failed);
+    RunTest("LoomZero/door_transition", RunDoorTransitionTest, passed, failed);
+    RunTest("LoomZero/shot_fire", RunShotFireTest, passed, failed);
+    RunTest("LoomZero/charge_shot", RunChargeShotTest, passed, failed);
+    RunTest("LoomZero/shot_through_wall", RunShotThroughWallTest, passed, failed);
+    RunTest("LoomZero/shot_kills_mob", RunShotKillsMobTest, passed, failed);
+    RunTest("LoomZero/killed_spawn_respawn", RunKilledSpawnRespawnTest, passed, failed);
+    RunTest("LoomZero/wall_slide_shot", RunWallSlideShotTest, passed, failed);
+    RunTest("LoomZero/shot_across_door", RunShotAcrossDoorTest, passed, failed);
+    RunTest("LoomZero/player_hurt", RunPlayerHurtTest, passed, failed);
+    RunTest("LoomZero/player_death_respawn", RunPlayerDeathRespawnTest, passed, failed);
+    RunTest("LoomZero/respawn_at_room_entry", RunRespawnAtRoomEntryTest, passed, failed);
+    RunTest("LoomZero/room_link_errors", RunRoomLinkErrorsTest, passed, failed);
+    RunTest("LoomZero/room_parse_errors", RunRoomParseErrorsTest, passed, failed);
+    RunTest("LoomZero/room_torches", RunRoomTorchTest, passed, failed);
+    RunTest("LoomZero/ldtk_matches_text", RunLdtkMatchesTextTest, passed, failed);
+    RunTest("LoomZero/ldtk_room_errors", RunLdtkRoomErrorsTest, passed, failed);
+    RunTest("LoomZero/auto_tiles", RunAutoTilesTest, passed, failed);
+    RunTest("LoomZero/ldtk_tile_layers", RunLdtkTileLayersTest, passed, failed);
+    RunTest("LoomZero/ldtk_tile_errors", RunLdtkTileErrorsTest, passed, failed);
+    RunTest("LoomZero/ldtk_sample_project", RunLdtkSampleProjectTest, passed, failed);
+    RunTest("LoomZero/sprites_load", RunSpritesLoadTest, passed, failed);
+    RunTest("LoomZero/sprite_sheet_errors", RunSpriteSheetErrorsTest, passed, failed);
+    RunTest("LoomZero/player_anim_tags", RunPlayerAnimTagsTest, passed, failed);
+    RunTest("LoomZero/mob_anim_tags", RunMobAnimTagsTest, passed, failed);
+    RunTest("LoomZero/sprites_reload", RunSpritesReloadTest, passed, failed);
+    RunTest("LoomZero/scripted_anim", RunScriptedAnimTest, passed, failed);
+    RunTest("LoomZero/anim_verb_errors", RunAnimVerbErrorsTest, passed, failed);
+    RunTest("LoomZero/script_seed", RunScriptSeedTest, passed, failed);
+    RunTest("LoomZero/slash_combo", RunSlashComboTest, passed, failed);
+    RunTest("LoomZero/slash_locks_movement", RunSlashLocksMovementTest, passed, failed);
+    RunTest("LoomZero/air_slash", RunAirSlashTest, passed, failed);
+    RunTest("LoomZero/hurt_cancels_slash", RunHurtCancelsSlashTest, passed, failed);
+    RunTest("LoomZero/attack_box_events", RunAttackBoxEventsTest, passed, failed);
+}

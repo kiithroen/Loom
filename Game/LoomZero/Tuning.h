@@ -1,0 +1,58 @@
+#pragma once
+
+namespace loomzero {
+
+// LoomZero 물리 튜닝 값. 길이는 월드 픽셀, 속도는 px/s, 가속도는 px/s², 시간 길이는 틱이다(Docs/coordinates.md).
+// 테스트는 이 값을 읽어 기대를 계산한다
+struct Tuning {
+    float gravity = 900.0f;
+    float maxFallSpeed = 300.0f;
+    float runSpeed = 90.0f;
+    // 점프를 시작할 때의 위쪽 속도
+    float jumpSpeed = 300.0f;
+    // 오르는 중에 점프 키를 떼면 위쪽 속도를 이 값까지 줄인다
+    float jumpCutSpeed = 90.0f;
+    // 대시는 dashTicks 틱 동안 입력 대신 바라보는 쪽으로 dashSpeed 로 달린다. 대시 중에 뛰면 착지할 때까지 공중 좌우 속도가 dashSpeed 다
+    float dashSpeed = 180.0f;
+    int dashTicks = 24;
+    // 벽 미끄럼 중 낙하 속도의 한도
+    float wallSlideSpeed = 60.0f;
+    // 벽점프의 위쪽 속도. 뛴 뒤 wallKickTicks 틱 동안은 입력을 무시하고 벽 반대쪽으로 runSpeed 로 밀려난다
+    float wallJumpSpeed = 270.0f;
+    int wallKickTicks = 8;
+    float playerWidth = 12.0f;
+    float playerHeight = 22.0f;
+    float mobWidth = 14.0f;
+    float mobHeight = 14.0f;
+    // 화면 좌우로 이만큼 넓힌 범위가 잡몹이 사는 범위다. 밖으로 나간 잡몹을 지우고, 안으로 들어온 스폰 지점에서 띄운다
+    float cullMargin = 16.0f;
+    // 문 전환: 셔터가 열리고 닫히는 틱, 카메라가 새 방으로 한 화면 흐르는 틱
+    int doorTicks = 12;
+    int scrollTicks = 48;
+    // 샷. 화면에 maxShots 발까지 있을 수 있다. 차지샷은 크기와 피해가 다르다
+    float shotSpeed = 240.0f;
+    int maxShots = 3;
+    float shotRadius = 3.0f;
+    int shotDamage = 1;
+    float chargedShotRadius = 6.0f;
+    int chargedShotDamage = 3;
+    // 맞은 잡몹이 번쩍이는 틱, 쓰러진 자리의 폭발이 남는 틱
+    int hitFlashTicks = 6;
+    int explosionTicks = 18;
+    // 플레이어 체력과 피격. 맞으면 hurtTicks 틱 동안 입력 대신 맞은 쪽 반대로 hurtKnockSpeed 로 밀리고(처음에 위로 hurtLiftSpeed 로 튄다),
+    // 맞은 뒤 invulnTicks 틱 동안 다시 맞지 않는다
+    int playerMaxHp = 10;
+    float hurtKnockSpeed = 60.0f;
+    float hurtLiftSpeed = 120.0f;
+    int hurtTicks = 16;
+    int invulnTicks = 60;
+    // 피격 색수차. 맞으면(쓰러지는 피격 포함) 화면 색수차가 hurtAberrationPx(캔버스 픽셀)에서 hurtAberrationTicks 틱 동안 0 까지 줄어든다
+    float hurtAberrationPx = 2.0f;
+    int hurtAberrationTicks = 20;
+    // 체력이 다한 뒤 방 입구에서 다시 시작하기까지의 틱
+    int respawnTicks = 90;
+};
+
+inline constexpr Tuning kTuning{};
+
+}  // namespace loomzero

@@ -1,0 +1,180 @@
+// LoomZero 호스트 바인딩. 등록 순서가 호스트 시그니처 순서라서 바꾸면 컴파일된 바이트코드와 호스트가 어긋난다.
+// 순서를 바꾸지 않고 새 함수는 끝에 더한다
+
+#include <algorithm>
+#include <optional>
+#include <string>
+#include <string_view>
+
+#include "Loom/StdLib.h"
+#include "Tuning.h"
+#include "World.h"
+
+namespace loomzero {
+
+void World::RegisterHost() {
+    auto& host = runtime_.Host();
+    scriptRandom_ = loom::AddStandardLibrary(host);
+
+    auto bodies = [this](int instance) { return FindBody(instance); };
+    auto players = [this](int instance) { return FindPlayer(instance); };
+
+    // 플레이어·잡몹 몸통 공통. 단위는 Docs/coordinates.md 규약이다(위치는 몸통 가운데 월드 픽셀, 속도는 px/s).
+    // Pos 는 몸통 가운데, Facing 은 -1 왼쪽, 1 오른쪽
+    framework::BindObjectProperty(runtime_, "Pos", bodies, [](const Body& b) { return loom::Vec2{b.x, b.y}; });
+    framework::BindObjectProperty(runtime_, "Facing", bodies, [](const Body& b) -> int64_t { return b.facing; });
+    framework::BindSelf(host, "IsGrounded", bodies, [](const Body& b) { return b.grounded; });
+
+    // 플레이어 점프. 점프할 수 있는지는 스크립트가 정한다. 대시 중에 뛰면 대시를 끝내고 착지할 때까지 대시 속도로 난다
+    framework::BindSelf(host, "Jump", players, [](Player& p) {
+        p.body.vy = -kTuning.jumpSpeed;
+        p.body.grounded = false;
+        if (p.dashTicks > 0) {
+            p.dashTicks = 0;
+            p.dashJump = true;
+        }
+    });
+    framework::BindSelf(host, "CutJump", players, [](Player& p) {
+        p.body.vy = std::max(p.body.vy, -kTuning.jumpCutSpeed);
+    });
+
+    // 잡몹 순찰. Walk 는 바라보는 쪽으로 걷는 속도(px/s)를 정한다
+    framework::BindSelf(host, "Walk(speed)", mobs_, [](Mob& m, double speed) { m.walkSpeed = static_cast<float>(speed); });
+    framework::BindSelf(host, "Turn", mobs_, [](Mob& m) { m.body.facing = -m.body.facing; });
+    framework::BindSelf(host, "BlockedAhead", mobs_, [this](const Mob& m) { return WallAt(m.body, m.body.facing); });
+    framework::BindSelf(host, "LedgeAhead", mobs_, [this](const Mob& m) { return LedgeAhead(m.body); });
+
+    // 플레이어 원웨이 내려가기·대시·벽 미끄럼·벽점프. 언제 쓸지는 스크립트가 정한다
+    framework::BindSelf(host, "HoldingDown", players, [](const Player& p) { return p.downHeld; });
+    framework::BindSelf(host, "DropThrough", players, [this](Player& p) { return DropThrough(p.body); });
+    // 이번 틱에 누른 좌우 쪽으로, 누르지 않았으면 바라보는 쪽으로 대시한다
+    framework::BindSelf(host, "Dash", players, [](Player& p) {
+        if (p.moveX != 0) {
+            p.body.facing = p.moveX;
+        }
+        p.dashTicks = kTuning.dashTicks;
+        p.kickTicks = 0;
+    });
+    framework::BindSelf(host, "IsDashing", players, [](const Player& p) { return p.dashTicks > 0; });
+    framework::BindSelf(host, "PushingWall", players, [this](const Player& p) -> int64_t { return PushingWall(p); });
+    framework::BindSelf(host, "SetWallSlide(on)", players, [](Player& p, bool on) {
+        p.wallSliding = on;
+        if (on) {
+            p.dashJump = false;
+        }
+    });
+    framework::BindSelf(host, "WallJump", players, [this](Player& p) { return WallJump(p); });
+
+    // 플레이어 샷. 언제 일반 샷·차지샷을 쏠지, 충전이 몇 단계인지는 스크립트가 정한다. Fire 는 샷이 나갔는지 돌려준다
+    framework::BindSelf(host, "Fire(charged)", players, [this](const Player& p, bool charged) { return Fire(p, charged); });
+    framework::BindSelf(host, "SetCharge(level)", players, [](Player& p, int64_t level) {
+        p.charge = static_cast<int>(std::clamp<int64_t>(level, 0, 2));
+    });
+
+    // 잡몹 체력. 띄운 뒤 스크립트가 정한다
+    framework::BindSelf(host, "SetHp(hp)", mobs_, [](Mob& m, int64_t hp) { m.hp = static_cast<int>(hp); });
+
+    // 피격. 잡몹이 플레이어와 겹치면 주는 피해는 스크립트가 정한다. IsHurt 는 플레이어가 맞고 밀려나는 중인지다
+    framework::BindSelf(host, "SetContactDamage(damage)", mobs_, [](Mob& m, int64_t damage) {
+        m.contactDamage = static_cast<int>(std::max<int64_t>(damage, 0));
+    });
+    framework::BindSelf(host, "IsHurt", players, [](const Player& p) { return p.hurtTicks > 0; });
+
+    // 애니메이션. 부른 플레이어·잡몹이 상태로 고른 태그 대신 스크립트가 고른 태그를 튼다(AnimOverride).
+    // PlayAnim 은 한 번(태그 repeat 만큼) 돌고 풀리고, LoopAnim 은 StopAnim 하거나 다른 태그를 틀 때까지 돈다.
+    // WaitAnim 은 PlayAnim 하고 그 태그가 끝나거나 다른 태그로 바뀔 때까지 멈추며, 끊기면 덮어쓰기를 푼다.
+    // 시트를 읽지 않았으면 아무것도 하지 않고 WaitAnim 은 바로 끝난다. 시트에 없는 태그는 런타임 오류다
+    auto anims = [this](int instance) { return FindAnim(instance); };
+    auto unknownTag = [](std::string_view tag) { return "캐릭터 시트에 태그 " + std::string(tag) + " 가 없다"; };
+    auto animVerb = [this, unknownTag](std::string name, AnimOverride mode) {
+        loom::HostFunction fn{
+            std::move(name),
+            {loom::HostType::String},
+            false,
+            std::nullopt,
+            [this, unknownTag, mode](loom::HostCall& call) -> std::optional<std::string> {
+                const std::string_view tag = call.strings.Get(call.args[0].stringId);
+                CharacterAnim* anim = FindAnim(call.self);
+                if (anim != nullptr && !PlayScriptedAnim(*anim, tag, mode)) {
+                    return unknownTag(tag);
+                }
+                return std::nullopt;
+            },
+        };
+        fn.paramNames = {"tag"};
+        return fn;
+    };
+    host.Add(animVerb("PlayAnim", AnimOverride::Once));
+    host.Add(animVerb("LoopAnim", AnimOverride::Loop));
+    framework::BindSelf(host, "StopAnim", anims, [](CharacterAnim& a) { a.scripted = AnimOverride::None; });
+    host.BindWait("WaitAnim(tag)", [this, unknownTag](loom::HostSelf self, std::string_view tag) -> loom::WaitResult<> {
+        CharacterAnim* anim = FindAnim(self.id);
+        if (anim == nullptr || anim->animator.Set() == nullptr) {
+            return loom::WaitResult<>::Done();
+        }
+        if (!PlayScriptedAnim(*anim, tag, AnimOverride::Once)) {
+            return loom::WaitResult<>::Fail(unknownTag(tag));
+        }
+        // 대기 중에 엔티티가 사라지거나 재생기가 옮겨 갈 수 있으므로 번호로 다시 찾는다
+        const int id = self.id;
+        std::string name(tag);
+        auto playing = [this, id, name]() -> CharacterAnim* {
+            CharacterAnim* a = FindAnim(id);
+            return a != nullptr && a->scripted == AnimOverride::Once && a->animator.Current() == name ? a : nullptr;
+        };
+        return loom::WaitResult<>::Pending(
+            [playing] {
+                const CharacterAnim* a = playing();
+                return a == nullptr || a->animator.IsFinished();
+            },
+            [playing] {
+                if (CharacterAnim* a = playing()) {
+                    a->scripted = AnimOverride::None;
+                }
+            });
+    });
+    // 베기. tag 를 PlayAnim 처럼 처음부터 한 번 틀고 그 태그가 끝나거나 다른 태그로 바뀔 때까지 멈춘다. 그동안 시트의 공격 상자(kAttackBox)가
+    // attack 이벤트 프레임에서 켜져 겹친 잡몹의 체력을 damage 만큼 깎는다(한 베기에 잡몹마다 한 번). 땅에서 시작하면
+    // 끝날 때까지 서서 베고 대시를 끊는다. 대기가 끊기면(go·이벤트 다시 시작·맞음) 덮어쓰기를 풀어 베기도 끝난다.
+    // 플레이어가 아니거나 시트를 읽지 않았으면 아무것도 하지 않고 바로 끝난다. 시트에 없는 태그는 런타임 오류다
+    host.BindWait("WaitAttack(tag, damage)",
+                  [this, unknownTag](loom::HostSelf self, std::string_view tag, int64_t damage) -> loom::WaitResult<> {
+                      Player* player = FindPlayer(self.id);
+                      if (player == nullptr || player->anim.animator.Set() == nullptr) {
+                          return loom::WaitResult<>::Done();
+                      }
+                      if (!PlayScriptedAnim(player->anim, tag, AnimOverride::Once)) {
+                          return loom::WaitResult<>::Fail(unknownTag(tag));
+                      }
+                      Swing& swing = player->swing;
+                      swing.tag = std::string(tag);
+                      swing.damage = static_cast<int>(std::max<int64_t>(damage, 0));
+                      swing.grounded = player->body.grounded;
+                      swing.hitMobs.clear();
+                      if (swing.grounded) {
+                          player->dashTicks = 0;
+                      }
+                      // 대기 중에 플레이어가 쓰러지거나 다시 시작할 수 있으므로 번호로 다시 찾는다
+                      const int id = self.id;
+                      std::string name(tag);
+                      auto swinging = [this, id, name]() -> Player* {
+                          Player* p = FindPlayer(id);
+                          return p != nullptr && p->anim.scripted == AnimOverride::Once && p->anim.animator.Current() == name
+                                     ? p
+                                     : nullptr;
+                      };
+                      return loom::WaitResult<>::Pending(
+                          [swinging] {
+                              const Player* p = swinging();
+                              return p == nullptr || p->anim.animator.IsFinished();
+                          },
+                          [swinging] {
+                              if (Player* p = swinging()) {
+                                  p->anim.scripted = AnimOverride::None;
+                                  p->swing = {};
+                              }
+                          });
+                  });
+}
+
+}  // namespace loomzero

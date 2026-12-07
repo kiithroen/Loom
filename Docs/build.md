@@ -5,7 +5,7 @@
 - PC: Visual Studio 2026(C++ 데스크톱 워크로드). CMake 가 PATH 에 없으면 Visual Studio 에 든 것을 쓴다
 - 웹: Emscripten SDK(`EMSDK` 환경변수, 없으면 `C:\emsdk`·`D:\emsdk` 순서로 찾는다). SDK 위치를 바꾸면 `build-web/` 을 지우고 다시 구성한다
 - 안드로이드: Android SDK(API 35), NDK(`27.2.12479018`), CMake `3.22.1`, JDK 17+
-- 레벨 에디터: LDtk 1.5.3(횡스크롤 방 묶음 `Game/SideView/Rooms/*.ldtk`, [`sample_sideview.md`](sample_sideview.md) 방 데이터)
+- 레벨 에디터: LDtk 1.5.3(횡스크롤 방 묶음 `Game/SideView/Rooms/*.ldtk`·`Game/LoomZero/Rooms/*.ldtk`, [`sample_sideview.md`](sample_sideview.md) 방 데이터)
 - 안드로이드 에뮬레이터: APK 는 arm64 만 담지만 API 35 x86_64 이미지(`google_apis`)가 arm64 를 번역해 돌린다. 호스트 GPU(`-gpu host`)로 띄운다. SwiftShader(`-gpu swiftshader_indirect`)는 GLES 3.0 이라 그래픽 기준 안내 화면이 뜬다. 호스트 GPU 로 부팅하다 에뮬레이터가 죽으면 `-feature -Vulkan` 을 더한다
 - 실행: 데스크톱 OpenGL 3.3, 안드로이드 OpenGL ES 3.1 과 `EXT_color_buffer_float`, 웹 WebGL 2 와 `EXT_color_buffer_float`([`architecture.md`](architecture.md) 그래픽 기준). 못 미치면 게임 대신 안내 화면이 뜨고 로그에 `GRAPHICS:` 줄이 남는다
 
@@ -13,19 +13,20 @@
 
 | 명령 | 하는 일 |
 |---|---|
-| `build.bat` | 처음이면 `build/` 에 구성하고, 모든 타깃을 Debug 로 빌드하고, 샘플마다 호스트 매니페스트(`Game/TopView/`·`Game/SideView/`·`Game/Survivor/host_manifest.json`)를 다시 쓴 뒤 테스트 실행 파일을 모두 돌린다. 실행 파일마다 `N 통과, 0 실패` 줄을 찍고, 끝 줄이 `build.bat: tests passed [...]` 여야 한다. 하나라도 실패하면 나머지도 돌린 뒤 `build.bat: tests FAILED [...]` 로 끝난다 |
+| `build.bat` | 처음이면 `build/` 에 구성하고, 모든 타깃을 Debug 로 빌드하고, 게임마다 호스트 매니페스트(`Game/TopView/`·`Game/SideView/`·`Game/LoomZero/`·`Game/Survivor/host_manifest.json`)를 다시 쓴 뒤 테스트 실행 파일을 모두 돌린다. 실행 파일마다 `N 통과, 0 실패` 줄을 찍고, 끝 줄이 `build.bat: tests passed [...]` 여야 한다. 하나라도 실패하면 나머지도 돌린 뒤 `build.bat: tests FAILED [...]` 로 끝난다 |
 | `build.bat common` | `loom.exe` 와 `loom_tests_common`·`loom_tests_render` 만 빌드하고 돈다(Loom 언어·VM, 공통 런타임, 프레임워크, 그리기 GPU 테스트) |
 | `build.bat topview` | 탑다운 샘플·캡처 도구·`loom_tests_topview` 만 빌드하고, 탑다운 매니페스트를 다시 쓰고, 그 테스트만 돈다 |
 | `build.bat sideview` | 횡스크롤 샘플·캡처 도구·`loom_tests_sideview` 만 빌드하고, 횡스크롤 매니페스트를 다시 쓰고, 그 테스트만 돈다 |
+| `build.bat loomzero` | LoomZero·캡처 도구·`loom_tests_loomzero` 만 빌드하고, LoomZero 매니페스트를 다시 쓰고, 그 테스트만 돈다 |
 | `build.bat survivor` | 서바이버 샘플·캡처 도구·벤치·`loom_tests_survivor` 만 빌드하고, 서바이버 매니페스트를 다시 쓰고, 그 테스트만 돈다 |
 | `build.bat --update` | 골든 기대 파일을 지금 출력으로 다시 쓴다(기대 파일은 공통 테스트에만 있다). 대상과 함께 줄 수 있다. 쓴 뒤 `git diff` 로 바뀐 줄을 눈으로 확인한다 |
 | `bench.bat [적 수...]` | 서바이버 적 층 비교 벤치(`loom_survivor_bench`)를 Release 로 빌드해 돌리고 층·적 수마다 마크다운 표 한 줄을 찍는다(기본 적 수 100·300·1000, [`sample_survivor.md`](sample_survivor.md) "층 비교 벤치") |
 | `build-web.bat` | 처음이면 `build-web/` 에 Emscripten/Ninja 로 구성하고 웹 대상(탑다운·횡스크롤·서바이버와 서바이버 웹어셈블리 벤치)을 Release 로 빌드한다 |
-| `package-web.bat [topview\|sideview\|survivor]` | `build-web.bat` 을 돌린 뒤 한 게임의 올릴 파일(`index.html`·`loom_<게임>.js`·`.wasm`·`.data`)과 서드파티 고지(`THIRD_PARTY_LICENSES.txt`)를 모아 zip 으로 묶는다. 탑다운(기본)은 `dist\web\`·`dist\loom-web.zip`, 나머지는 `dist\web-<게임>\`·`dist\loom-<게임>-web.zip` 이다. zip 은 `index.html` 이 맨 위에 있어 HTML5 게임 호스팅에 그대로 올린다 |
-| `build-android.bat [topview\|sideview\|survivor]` | `Android/` Gradle 래퍼로 디버그 APK 를 만든다. 게임마다 제품 플레이버 하나이고, 게임을 주지 않으면 모든 플레이버를 빌드한다(`assembleDebug`, 주면 `assemble<게임>Debug`) |
-| `build-android.bat [topview\|sideview\|survivor] --release` | 서명한 릴리스 AAB(스토어 업로드용, `bundle…Release`)와 APK(기기 설치 확인용, `assemble…Release`)를 만든다. 서명 정보가 없으면 네이티브 빌드 전에 멈춘다(아래 "안드로이드 릴리스 서명") |
-| `run-topview.bat`·`run-sideview.bat`·`run-survivor.bat` | PC 샘플(탑다운·횡스크롤·서바이버)을 실행한다. 실행 파일이 없으면 먼저 그 게임 대상으로 `build.bat <게임>` 을 돌린다. 인자는 게임에 그대로 넘긴다 |
-| `run-web.bat [topview\|sideview\|survivor] [포트]` | `build-web.bat` 으로 웹 대상을 증분 빌드한 뒤 `build-web/` 을 로컬 서버(`Tools/serve_web.py`)로 띄우고 그 게임 페이지를 브라우저로 연다(기본은 탑다운·포트 `8000`). 서버는 모든 응답에 `Cache-Control: no-store` 를 붙여 다시 빌드한 wasm·js·data 를 브라우저가 캐시에서 꺼내 쓰지 않게 한다 |
+| `package-web.bat [topview\|sideview\|loomzero\|survivor]` | `build-web.bat` 을 돌린 뒤 한 게임의 올릴 파일(`index.html`·`loom_<게임>.js`·`.wasm`·`.data`)과 서드파티 고지(`THIRD_PARTY_LICENSES.txt`)를 모아 zip 으로 묶는다. 탑다운(기본)은 `dist\web\`·`dist\loom-web.zip`, 나머지는 `dist\web-<게임>\`·`dist\loom-<게임>-web.zip` 이다. zip 은 `index.html` 이 맨 위에 있어 HTML5 게임 호스팅에 그대로 올린다 |
+| `build-android.bat [topview\|sideview\|loomzero\|survivor]` | `Android/` Gradle 래퍼로 디버그 APK 를 만든다. 게임마다 제품 플레이버 하나이고, 게임을 주지 않으면 모든 플레이버를 빌드한다(`assembleDebug`, 주면 `assemble<게임>Debug`) |
+| `build-android.bat [topview\|sideview\|loomzero\|survivor] --release` | 서명한 릴리스 AAB(스토어 업로드용, `bundle…Release`)와 APK(기기 설치 확인용, `assemble…Release`)를 만든다. 서명 정보가 없으면 네이티브 빌드 전에 멈춘다(아래 "안드로이드 릴리스 서명") |
+| `run-topview.bat`·`run-sideview.bat`·`run-loomzero.bat`·`run-survivor.bat` | PC 게임(탑다운·횡스크롤·LoomZero·서바이버)을 실행한다. 실행 파일이 없으면 먼저 그 게임 대상으로 `build.bat <게임>` 을 돌린다. 인자는 게임에 그대로 넘긴다 |
+| `run-web.bat [topview\|sideview\|loomzero\|survivor] [포트]` | `build-web.bat` 으로 웹 대상을 증분 빌드한 뒤 `build-web/` 을 로컬 서버(`Tools/serve_web.py`)로 띄우고 그 게임 페이지를 브라우저로 연다(기본은 탑다운·포트 `8000`). 서버는 모든 응답에 `Cache-Control: no-store` 를 붙여 다시 빌드한 wasm·js·data 를 브라우저가 캐시에서 꺼내 쓰지 않게 한다 |
 | `python Tools/generate_survivor_atlas.py [--preview <경로>]` | 서바이버 픽셀아트 아틀라스(`Game/Survivor/Assets/atlas.png`)와 사각형·팔레트 헤더(`Game/Survivor/AtlasLayout.h`)를 다시 만든다(Pillow 필요). 스프라이트를 고친 뒤 돌리고 두 파일을 함께 커밋한다 |
 | `py -3 Tools/generate_atlas.py` | 탑다운 픽셀아트 아틀라스(`Game/TopView/Assets/atlas.png`)와 연출 스프라이트 영역 헤더(`Game/TopView/AtlasFx.h`)를 다시 만든다(Pillow 필요, 연출은 `Tools/atlas_fx.py`). 스프라이트를 고치면 이것을 돌리고 둘을 함께 커밋한다 |
 | `python Tools/export_aseprite.py <원본 폴더> <출력 폴더>` | 원본 폴더의 Aseprite 파일을 시트 PNG·JSON 으로 출력 폴더에 내보낸다(Aseprite 필요, 설정은 [`sprite_animation.md`](sprite_animation.md)). 횡스크롤 캐릭터는 `Game/SideView/Sprites` → `Game/SideView/Assets` 이고, 원본을 고친 뒤 돌려 원본과 시트를 함께 커밋한다 |
@@ -34,10 +35,11 @@
 | `loom lsp` | stdin/stdout 으로 언어 서버를 돌린다. 편집기 확장이 띄운다([`editor.md`](editor.md)) |
 | `npm ci` 후 `npm run package`(`Tools/vscode-loom` 에서) | VS Code 확장을 `Tools/loom-lang-<버전>.vsix` 로 싼다(Node.js 필요, [`editor.md`](editor.md)) |
 | `build\Debug\loom_sideview_capture.exe [boss\|slide\|hurt\|ram] <출력.png>` | 횡스크롤 샘플을 정해진 입력으로 돌려 고른 틱의 화면을 게임과 같은 HDR 캔버스·블룸과 UI 레이어로 화면 배율에서 찍어 PNG 시트로 남긴다(PC 전용, `Game/SideView/Capture.cpp`). 장면을 주지 않으면 시작 방을 달리고, `boss` 는 보스 방 전투, `slide` 는 슬라이드로 낮은 통로를 지나는 장면, `hurt` 는 잡몹과 부딪혀 처음 맞은 틱부터 피격 색수차가 줄어드는 장면, `ram` 은 보스가 뿔로 찌르는 동안을 판정 테두리와 함께 찍은 장면이다 |
+| `build\Debug\loom_loomzero_capture.exe [slash\|shot\|hurt] <출력.png>` | LoomZero 를 같은 방식으로 찍는다(`Game/LoomZero/Capture.cpp`). 장면을 주지 않으면 시작 방을 달리며 앞의 잡몹을 베고, `slash` 는 땅 베기 2연타와 공중 베기를 판정 테두리와 함께, `shot` 은 일반 샷과 충전·차지샷을, `hurt` 는 잡몹과 부딪혀 처음 맞은 틱부터 피격 색수차가 줄어드는 장면을 찍는다 |
 | `build\Debug\loom_topview_capture.exe <장면> <출력.png>` | 숨긴 창에서 정해진 입력으로 게임 월드를 돌려 고른 틱의 화면을 게임과 같은 CRT 출력으로 화면 배율에서 찍어 한 장의 PNG 시트로 남긴다(PC 전용, `Game/TopView/Capture.cpp`). 인자 없이 실행하면 장면 목록이 나온다. 연출을 바꾸면 이것으로 화면을 확인한다. `stress` 장면은 무적으로 시작 방에 부하 시험 적 `kStressCount` 마리를 띄워 몰려들게 둔 뒤, 프로파일러 기록 창만큼 틱·그리기 구역 시간을 재 보고서를 찍는다. 시간을 볼 때는 `cmake --build build --config Release --target loom_topview_capture` 로 만든 `build\Release\` 판을 쓴다 |
 | `build\Debug\loom_survivor_capture.exe [skills\|boss\|stress\|stress-skills\|stress-render] <출력.png>` | 서바이버 샘플을 고정 시드로 원을 그리며 걷고 레벨업은 저절로 골라, 고른 틱과 첫 선택 화면을 PNG 시트로 남긴다(PC 전용, `Game/Survivor/Capture.cpp`). `skills` 는 공격 스킬 넷을 최대 레벨로 올리고 진화시킨 장면, `boss` 는 엘리트·보스의 예고·탄·상자 알림과 클리어 결과 화면이다. `stress` 는 부하 시험 좀비를 깔고 틱·그리기 구역 시간을 프로파일러 보고서로 찍는다. `stress-skills` 는 같은 측정을 최대 스킬과 적 상한까지 채우는 유입으로 한다. `stress-render` 는 같은 부하에서 렌더 모드(HDR+블룸·HDR·LDR)마다 그리기·후처리·최종 출력 시간을 GPU 대기까지 넣어 표로 찍는다. 시간을 볼 때는 `cmake --build build --config Release --target loom_survivor_capture` 로 만든 `build\Release\` 판을 쓴다 |
 
-산출물은 `build\Debug\loom.exe`(CLI), `build\Debug\loom_topview.exe`·`loom_topview_capture.exe`(PC 탑다운 샘플과 캡처 도구), `build\Debug\loom_sideview.exe`·`loom_sideview_capture.exe`(PC 횡스크롤 샘플과 캡처 도구), `build\Debug\loom_survivor.exe`·`loom_survivor_capture.exe`·`loom_survivor_bench.exe`(PC 서바이버 샘플과 캡처·벤치 도구), `build\Release\loom_survivor_bench.exe`(`bench.bat` 이 만드는 벤치), `build\Debug\loom_tests_common.exe`·`loom_tests_render.exe`·`loom_tests_topview.exe`·`loom_tests_sideview.exe`·`loom_tests_survivor.exe`(테스트 실행 파일), `build-web\loom_topview.html`·`loom_sideview.html`·`loom_survivor.html`(웹 샘플), `build-web\loom_survivor_bench.js`(웹어셈블리 벤치, `node` 로 돌린다), `dist\web\`·`dist\loom-web.zip`·`dist\web-<게임>\`·`dist\loom-<게임>-web.zip`(웹 배포 묶음), `Android\app\build\outputs\apk\<게임>\debug\app-<게임>-debug.apk`(안드로이드 디버그 APK), `Android\app\build\outputs\bundle\<게임>Release\app-<게임>-release.aab`·`Android\app\build\outputs\apk\<게임>\release\app-<게임>-release.apk`(안드로이드 릴리스)다. `<게임>` 은 `topview`·`sideview`·`survivor` 다.
+산출물은 `build\Debug\loom.exe`(CLI), `build\Debug\loom_topview.exe`·`loom_topview_capture.exe`(PC 탑다운 샘플과 캡처 도구), `build\Debug\loom_sideview.exe`·`loom_sideview_capture.exe`(PC 횡스크롤 샘플과 캡처 도구), `build\Debug\loom_loomzero.exe`·`loom_loomzero_capture.exe`(PC LoomZero 와 캡처 도구), `build\Debug\loom_survivor.exe`·`loom_survivor_capture.exe`·`loom_survivor_bench.exe`(PC 서바이버 샘플과 캡처·벤치 도구), `build\Release\loom_survivor_bench.exe`(`bench.bat` 이 만드는 벤치), `build\Debug\loom_tests_common.exe`·`loom_tests_render.exe`·`loom_tests_topview.exe`·`loom_tests_sideview.exe`·`loom_tests_loomzero.exe`·`loom_tests_survivor.exe`(테스트 실행 파일), `build-web\loom_topview.html`·`loom_sideview.html`·`loom_loomzero.html`·`loom_survivor.html`(웹 게임), `build-web\loom_survivor_bench.js`(웹어셈블리 벤치, `node` 로 돌린다), `dist\web\`·`dist\loom-web.zip`·`dist\web-<게임>\`·`dist\loom-<게임>-web.zip`(웹 배포 묶음), `Android\app\build\outputs\apk\<게임>\debug\app-<게임>-debug.apk`(안드로이드 디버그 APK), `Android\app\build\outputs\bundle\<게임>Release\app-<게임>-release.aab`·`Android\app\build\outputs\apk\<게임>\release\app-<게임>-release.apk`(안드로이드 릴리스)다. `<게임>` 은 `topview`·`sideview`·`loomzero`·`survivor` 다.
 
 ## 안드로이드 릴리스 서명
 
@@ -69,7 +71,7 @@
 ## PC 게임 에셋 경로
 
 `loom_topview.exe` 는 실행 파일 옆에 `Scripts/` 폴더가 있으면 그 폴더를 에셋 루트로 쓰고(배포 묶음), 없으면 빌드 때 박은 소스 트리의 `Game/TopView/` 를 쓴다(`framework::DesktopAssetDir`, `Framework/AssetDir.h`).
-배포할 때는 `Release` 구성으로 빌드한 실행 파일(디버그 패널이 빠진다, [`debug_ui.md`](debug_ui.md)) 옆에 `Scripts/`·`Rooms/`·`Data/`·`Assets/` 와 `Licenses/THIRD_PARTY_LICENSES.txt` 를 함께 둔다. `loom_sideview.exe`·`loom_survivor.exe` 도 같은 규칙으로 각각 `Game/SideView/`·`Game/Survivor/` 를 쓴다.
+배포할 때는 `Release` 구성으로 빌드한 실행 파일(디버그 패널이 빠진다, [`debug_ui.md`](debug_ui.md)) 옆에 `Scripts/`·`Rooms/`·`Data/`·`Assets/` 와 `Licenses/THIRD_PARTY_LICENSES.txt` 를 함께 둔다. `loom_sideview.exe`·`loom_loomzero.exe`·`loom_survivor.exe` 도 같은 규칙으로 각각 `Game/SideView/`·`Game/LoomZero/`·`Game/Survivor/` 를 쓴다.
 프레임워크 에셋(디버그 글꼴)은 실행 파일 옆에 `Framework/` 폴더가 있으면 그곳을, 없으면 소스 트리의 `Framework/Assets/` 를 쓰므로(`framework::FrameworkAssetRoot`) 배포 묶음에는 `Framework/Assets/` 를 실행 파일 옆 `Framework/` 로 함께 둔다.
 
 ## 외부 의존성
@@ -90,7 +92,7 @@ raylib 은 받은 뒤 `Tools/patch_raylib.cmake` 로 고친다(`PATCH_COMMAND`, 
 - 다르면 지금 출력을 `.actual` 로 남기고 처음 다른 줄 번호를 알린다(`.actual` 은 git 에 안 올라간다)
 - 묶음은 `Tests/GoldenTests.cpp` 의 `suites` 표에 한 줄로 더한다(폴더, 기대 파일 확장자, 출력을 만드는 함수)
 - C++ API 테스트는 묶음별 파일에 둔다. 각 파일이 `RunXxxTests(passed, failed)` 를 내보낸다(`TestSupport.h` 에 선언, PASS/FAIL 을 찍는 `RunTest` 는 `Loom/HeadlessTest.h`)
-- 테스트 실행 파일은 다섯이다. 공통 `main`(`TestMain.cpp`)에 실행 파일마다 묶음 파일 하나(`CommonBundle.cpp`·`RenderBundle.cpp`·`TopViewBundle.cpp`·`SideviewBundle.cpp`·`SurvivorBundle.cpp`)를 링크하고, 그 파일의 `RunTestBundle` 이 부를 `RunXxxTests` 를 정한다. 새 묶음 파일은 맞는 실행 파일의 소스 목록(`CMakeLists.txt`)과 묶음 파일에 더한다
+- 테스트 실행 파일은 여섯이다. 공통 `main`(`TestMain.cpp`)에 실행 파일마다 묶음 파일 하나(`CommonBundle.cpp`·`RenderBundle.cpp`·`TopViewBundle.cpp`·`SideviewBundle.cpp`·`LoomZeroBundle.cpp`·`SurvivorBundle.cpp`)를 링크하고, 그 파일의 `RunTestBundle` 이 부를 `RunXxxTests` 를 정한다. 새 묶음 파일은 맞는 실행 파일의 소스 목록(`CMakeLists.txt`)과 묶음 파일에 더한다
 - 공통 실행 파일은 게임 코드를 링크하지 않는다. 공통 테스트와 `TestSupport.h` 에서 게임 헤더를 include 하지 않는다
 - 그리기 테스트(`loom_tests_render`)는 데스크톱에서 숨긴 창을 띄워 실제 GL 3.3 컨텍스트로 그리고, 결과를 GPU 에서 읽어 비교한다(골든 파일 없음). 그래픽 컨텍스트를 못 만드는 환경에서는 `Render/window` 로 실패한다. GLES·WebGL 셰이더는 이 테스트로 돌지 않으므로 셰이더를 고치면 웹·안드로이드에서 띄워 본다
 
@@ -109,6 +111,7 @@ raylib 은 받은 뒤 `Tools/patch_raylib.cmake` 로 고친다(`PATCH_COMMAND`, 
 | `GameFeelTests.cpp` | topview | 타격감·조작감 |
 | `GameShopTests.cpp` | topview | 상점 방 생성·템플릿 규칙·골드 줍기와 드랍·상인 대화로 사기와 거절·터치 탭으로 선택지 고르기(숨긴 선택지를 건너뛴 줄, 상자 밖 탭은 버림)·말하던 상대가 떠나면 대화 닫기 |
 | `SideviewTests.cpp` | sideview | 횡스크롤 착지·점프·점프 버퍼·코요테 시간·벽·대시·원웨이·경사(45도, 완만한 경사와 반칸 블록, 오르내릴 때 그린 발이 바닥에 붙는지)·잡몹 순찰·화면 밖 정리와 스폰·핫 리로드·문 전환·샷과 차지샷(지형을 지나가는 샷 포함)·잡몹 체력과 되살아나기·플레이어 피격(피격 색수차 포함)과 다시 시작·막기와 적 탄·포탑 시야·보스 방 잠금과 페이즈 전환·잡몹 공격 상자(시트 이벤트로 켜지고 뒤집히며 몸통 밖 플레이어를 맞힘)·어빌리티 해금과 슬라이드·방 횃불 파싱·방 텍스트 오류·LDtk 레벨 읽기(같은 내용의 방 텍스트와 같은 방이 되는지, LDtk 쪽 오류, 샘플 방 묶음)·방 타일(코드 오토타일 규칙과 반칸 블록 변형, LDtk 타일 레이어의 패스·순서·뒤집기와 오류)·스크립트 난수 시드(같은 시드로 다시 시작하면 같은 수열, 다른 시드면 다른 수열) |
+| `LoomZeroTests.cpp` | loomzero | LoomZero 착지·점프·점프 버퍼·코요테 시간·벽·대시·원웨이·경사·잡몹 순찰·화면 밖 정리와 스폰·핫 리로드·문 전환·샷과 차지샷·잡몹 체력과 되살아나기·플레이어 피격과 다시 시작·근접 베기(땅 2연타와 한 베기에 잡몹마다 한 번 맞히기, 땅 베기 중 이동·방향 고정, 공중 베기와 착지 끊김, 맞으면 끊김, `attack` 이벤트 프레임에서만 켜지고 좌우로 뒤집히는 상자)·방 텍스트·LDtk 읽기와 오류·방 타일·캐릭터 시트와 애니메이션 태그·스크립트 난수 시드 |
 | `SurvivorTests.cpp` | survivor | 서바이버 플레이어 이동·적 추적과 밀어내기(크기가 섞인 적을 모든 쌍 계산과 대조)·큰 적의 격자 조회 반경·접촉 피해와 무적·히트박스 관통·재타격·`defer` 정리·처치 보석과 `Killed`·경험치와 레벨·보석 줍기·레벨업 선택·스킬 이벤트·`Bolt`·`Orbit`·`Aura`·패시브 보정치·`Slash` 엇박 트랙·`Firebomb` 병과 불 장판 사슬·`WaitHitboxEnd`·패시브 넷·진화 후보와 갈아 끼우기·진화 스킬 덮어쓰기와 처치 반응·엘리트 예고와 돌진·상자 드랍과 열기·적 탄·종류 표 원거리 공격(멈춰 서기·쿨타임·탄 값)·보스 페이즈·클리어와 다시 시작·웨이브의 엘리트·보스·클리어 순서·게임 스크립트 한 판·핫 리로드 뒤 진행 유지·결정성·무리 목표와 대형·개체 적 속성과 이동·층별 처치 정리·층별 핫 리로드·벤치 시나리오·웨이브의 포위 무리·스크립트 난수 시드(같은 시드로 다시 시작하면 같은 수열, 다른 시드면 다른 수열) |
 
 | 묶음 | 기대 파일 | 출력 |
@@ -131,6 +134,7 @@ raylib 은 받은 뒤 `Tools/patch_raylib.cmake` 로 고친다(`PATCH_COMMAND`, 
 | `Framework/` | 샘플 게임들이 같이 쓰는 2계층 플랫폼 셸과 공통 도구(`game_framework`), 프레임워크 에셋(`Framework/Assets/`, 디버그 글꼴). 샘플과 함께 `LOOM_BUILD_GAME` 으로 켠다 |
 | `Game/TopView/` | 탑다운 샘플 게임(`topview_sim`, `loom_topview.exe`, `Scripts/Enemy.loom`) |
 | `Game/SideView/` | 횡스크롤 샘플 게임(`sideview_sim`, `loom_sideview.exe`) |
+| `Game/LoomZero/` | 출시 게임 LoomZero(`loomzero_sim`, `loom_loomzero.exe`) |
 | `Game/Survivor/` | 서바이버 샘플 게임(`survivor_sim`, `loom_survivor.exe`) |
 | `Tests/` | 계층·게임별 테스트 실행 파일과 골든 묶음별 입력·기대 파일(`LOOM_BUILD_TESTS`) |
 | `Web/` | Emscripten HTML 셸(`shell.html`) |

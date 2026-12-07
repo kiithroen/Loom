@@ -90,7 +90,7 @@ flowchart TD
 
 ## 저장소 전략
 
-첫 번째 게임 출시까지는 단일 저장소 안에서 CMake 타깃(`loom_core`, `loom_runtime`, `game_framework_data`, `game_framework`, `topview_sim`·`loom_topview`, `sideview_sim`·`loom_sideview`, `survivor_sim`·`loom_survivor`)으로 계층을 분리해 개발 속도를 우선한다. 두 번째 게임을 시작하는 시점에 프레임워크와 엔진을 별도 저장소로 분리한다.
+첫 번째 게임 출시까지는 단일 저장소 안에서 CMake 타깃(`loom_core`, `loom_runtime`, `game_framework_data`, `game_framework`, `topview_sim`·`loom_topview`, `sideview_sim`·`loom_sideview`, `loomzero_sim`·`loom_loomzero`, `survivor_sim`·`loom_survivor`)으로 계층을 분리해 개발 속도를 우선한다. 두 번째 게임을 시작하는 시점에 프레임워크와 엔진을 별도 저장소로 분리한다.
 
 | CMake 타깃 | 계층 | 경로 |
 |---|---|---|
@@ -102,6 +102,7 @@ flowchart TD
 | `game_debug_ui` | 2계층 디버그 패널(데스크톱, `LOOM_ENABLE_DEBUG_UI`) | `Framework/DebugUi.*` |
 | `topview_sim` / `loom_topview` | 3계층 탑다운 샘플 게임 | `Game/TopView/` ([`sample_topview.md`](sample_topview.md)) |
 | `sideview_sim` / `loom_sideview` | 3계층 횡스크롤 샘플 게임 | `Game/SideView/` ([`sample_sideview.md`](sample_sideview.md)) |
+| `loomzero_sim` / `loom_loomzero` | 3계층 출시 게임 LoomZero(횡스크롤 액션) | `Game/LoomZero/` ([`project_loomzero.md`](project_loomzero.md)) |
 | `survivor_sim` / `loom_survivor` | 3계층 서바이버 샘플 게임 | `Game/Survivor/` ([`sample_survivor.md`](sample_survivor.md)) |
-| `loom_tests_common` / `loom_tests_render` / `loom_tests_topview` / `loom_tests_sideview` / `loom_tests_survivor` | 테스트(계층·게임별 실행 파일) | `Tests/`. 공통은 1·2계층만 링크하고, 게임 테스트는 그 게임의 `*_sim` 만 링크한다. 그래서 한 게임 코드가 깨져도 다른 쪽을 빌드·검증할 수 있다. 그리기 GPU 테스트(`loom_tests_render`)는 `game_framework` 를 링크하고 숨긴 창으로 데스크톱 GL 컨텍스트를 연다 |
+| `loom_tests_common` / `loom_tests_render` / `loom_tests_topview` / `loom_tests_sideview` / `loom_tests_loomzero` / `loom_tests_survivor` | 테스트(계층·게임별 실행 파일) | `Tests/`. 공통은 1·2계층만 링크하고, 게임 테스트는 그 게임의 `*_sim` 만 링크한다. 그래서 한 게임 코드가 깨져도 다른 쪽을 빌드·검증할 수 있다. 그리기 GPU 테스트(`loom_tests_render`)는 `game_framework` 를 링크하고 숨긴 창으로 데스크톱 GL 컨텍스트를 연다 |
 | `loom_debug` / `loom_lsp` / `loom_cli` | 개발 도구(CLI·테스트 전용, 게임은 링크하지 않는다) | `Source/Loom/Debug.cpp`(덤프·테스트 호스트), `Source/Lsp/`(언어 서버, [`editor.md`](editor.md)), `Source/Cli/`(`loom.exe`) |

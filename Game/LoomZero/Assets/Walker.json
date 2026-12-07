@@ -1,0 +1,37 @@
+{ "frames": {
+   "Walker 0.aseprite": {
+    "frame": { "x": 2, "y": 2, "w": 16, "h": 13 },
+    "rotated": false,
+    "trimmed": true,
+    "spriteSourceSize": { "x": 0, "y": 2, "w": 16, "h": 13 },
+    "sourceSize": { "w": 16, "h": 16 },
+    "duration": 133
+   },
+   "Walker 1.aseprite": {
+    "frame": { "x": 22, "y": 2, "w": 16, "h": 13 },
+    "rotated": false,
+    "trimmed": true,
+    "spriteSourceSize": { "x": 0, "y": 2, "w": 16, "h": 13 },
+    "sourceSize": { "w": 16, "h": 16 },
+    "duration": 133
+   }
+ },
+ "meta": {
+  "app": "https://www.aseprite.org/",
+  "version": "1.3.18.6-x64",
+  "image": "Walker.png",
+  "format": "RGBA8888",
+  "size": { "w": 40, "h": 17 },
+  "scale": "1",
+  "frameTags": [
+   { "name": "walk", "from": 0, "to": 1, "direction": "forward", "color": "#000000ff" },
+   { "name": "idle", "from": 0, "to": 0, "direction": "forward", "color": "#000000ff" }
+  ],
+  "layers": [
+   { "name": "body", "opacity": 255, "blendMode": "normal" }
+  ],
+  "slices": [
+   { "name": "pivot", "keys": [{ "frame": 0, "bounds": {"x": 0, "y": 0, "w": 16, "h": 16 }, "pivot": {"x": 8, "y": 16 } }] }
+  ]
+ }
+}

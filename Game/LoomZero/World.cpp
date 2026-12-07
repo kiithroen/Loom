@@ -1,0 +1,916 @@
+#include "World.h"
+
+#include <algorithm>
+#include <cmath>
+#include <utility>
+
+#include "Framework/HitShapes.h"
+#include "Framework/Profiler.h"
+#include "Loom/RuntimeTools.h"
+#include "Tuning.h"
+
+namespace loomzero {
+
+namespace {
+
+// 몸통 오른쪽·아래 모서리를 타일 칸으로 바꿀 때 빼는 값. 모서리가 타일 경계에 딱 붙어 있으면 다음 칸과 겹치지 않는다
+constexpr float kEdge = framework::kTileEdge;
+// DropThrough 가 몸통을 내리는 거리. kEdge 보다 커야 다음 틱에 발이 원웨이 윗면 아래에 있다고 본다
+constexpr float kDropNudge = 1.0f;
+// 부하 시험 잡몹의 스크립트(시트 이름)
+constexpr std::string_view kStressScript = "Walker";
+
+int TileOf(float px) { return framework::WorldToTile(px, kTileSize); }
+float TileOrigin(int tile) { return framework::TileOrigin(tile, kTileSize); }
+
+}  // namespace
+
+World::World() {
+    RegisterHost();
+    // 플레이어와 방 스폰 글자가 띄우는 스크립트가 모두 있어야 모듈을 쓴다. 없으면 돌던 모듈을 그대로 둔다
+    runtime_.SetModuleCheck([](const loom::Module& module) -> std::optional<std::string> {
+        if (module.FindScript("Player") < 0) {
+            return "Player 스크립트가 없다";
+        }
+        for (const SpawnGlyph& entry : SpawnGlyphs()) {
+            if (module.FindScript(entry.script) < 0) {
+                return std::string(entry.script) + " 스크립트가 없다";
+            }
+        }
+        return std::nullopt;
+    });
+}
+
+bool World::LoadScripts(const std::filesystem::path& dir, std::string& error, loom::FolderReader read) {
+    if (!runtime_.LoadDirectory(dir, error, framework::kTickRate, read)) {
+        return false;
+    }
+    ForgetInstances();
+    Reset();
+    return true;
+}
+
+bool World::LoadSource(std::string_view source, std::string& error) {
+    if (!runtime_.LoadSource(source, error, framework::kTickRate)) {
+        return false;
+    }
+    ForgetInstances();
+    Reset();
+    return true;
+}
+
+bool World::ReloadScripts(const std::filesystem::path& dir, std::string& error, loom::FolderReader read) {
+    if (!runtime_.LoadDirectory(dir, error, framework::kTickRate, read)) {
+        return false;
+    }
+    ForgetInstances();
+    player_.wallSliding = false;
+    player_.charge = 0;
+    player_.swing = {};
+    player_.anim.scripted = AnimOverride::None;
+    if (player_.deadTicks == 0) {
+        SpawnPlayerScript();
+    }
+    if (transition_.phase == TransitionPhase::None) {
+        CullAndSpawnMobs();
+    }
+    return true;
+}
+
+bool World::LoadSprites(const std::filesystem::path& dir, std::string& error, loom::FolderReader read) {
+    std::vector<CharacterSheet> next;
+    if (!LoadCharacterSheets(dir, next, error, read)) {
+        return false;
+    }
+    // 새 시트로 다시 묶은 뒤에 옛 시트를 버린다(재생기가 옛 시트를 가리키는 동안 없애지 않는다)
+    std::vector<CharacterSheet> old = std::move(sprites_);
+    sprites_ = std::move(next);
+    player_.anim.animator.Bind(SheetFor(kPlayerSheet));
+    for (Mob& mob : mobs_) {
+        mob.anim.animator.Bind(SheetFor(MobScript(mob)));
+    }
+    return true;
+}
+
+bool World::SetRooms(std::vector<Room> next, std::string& error) {
+    int start = -1;
+    if (!LinkRooms(next, start, error)) {
+        return false;
+    }
+    if (next == rooms_) {
+        return true;
+    }
+    // 옛 방의 스폰 지점을 가리키는 잡몹을 먼저 지운다
+    mobs_.DespawnAll(runtime_.Scheduler());
+    rooms_ = std::move(next);
+    start_ = start;
+    current_ = start;
+    Reset();
+    return true;
+}
+
+bool World::LoadRooms(const std::vector<RoomSource>& sources, std::string& error) {
+    std::vector<Room> next;
+    next.reserve(sources.size());
+    for (const RoomSource& source : sources) {
+        Room room;
+        if (!ParseRoom(source.name, source.text, room, error)) {
+            return false;
+        }
+        next.push_back(std::move(room));
+    }
+    return SetRooms(std::move(next), error);
+}
+
+bool World::LoadLdtkRooms(std::string_view source, std::string_view json, std::string& error) {
+    std::vector<Room> next;
+    if (!AppendLdtkRooms(source, json, next, error)) {
+        return false;
+    }
+    return SetRooms(std::move(next), error);
+}
+
+bool World::LoadRoomDirectory(const std::filesystem::path& dir, std::string& error, loom::FolderReader read) {
+    std::vector<loom::FolderFile> files;
+    if (!read(dir, ".ldtk", "LDtk 프로젝트", files, error)) {
+        return false;
+    }
+    // 파일 이름 순서, 파일 안에서는 레벨 순서가 방 인덱스다
+    std::vector<Room> next;
+    for (const loom::FolderFile& file : files) {
+        if (!AppendLdtkRooms(file.name, file.text, next, error)) {
+            return false;
+        }
+    }
+    return SetRooms(std::move(next), error);
+}
+
+bool World::LoadRoomText(std::string_view name, std::string_view text, std::string& error) {
+    return LoadRooms({{std::string(name), std::string(text)}}, error);
+}
+
+void World::ForgetInstances() {
+    mobs_.Clear();
+    player_.instance = -1;
+    spawnStates_.assign(CurrentRoom().spawns.size(), {});
+}
+
+void World::Reset() {
+    // 시작 칸의 가운데 바닥에 발을 둔다
+    const Room& start = rooms_[static_cast<size_t>(start_)];
+    respawn_.room = start_;
+    respawn_.x = framework::TileCenter(start.playerTx, kTileSize);
+    respawn_.feetY = TileOrigin(start.playerTy + 1);
+    respawn_.facing = 1;
+    jumpWasHeld_ = false;
+    shotWasHeld_ = false;
+    tick_ = 0;
+    scriptRandom_->Seed(seed_);
+    Respawn();
+}
+
+void World::Respawn() {
+    loom::Scheduler* sched = runtime_.Scheduler();
+    mobs_.DespawnAll(sched);
+    if (sched && player_.instance >= 0) {
+        sched->Despawn(player_.instance);
+    }
+    transition_ = {};
+    current_ = respawn_.room;
+    spawnStates_.assign(CurrentRoom().spawns.size(), {});
+    player_ = {};
+    player_.hp = kTuning.playerMaxHp;
+    player_.anim.animator.Bind(SheetFor(kPlayerSheet));
+    Body& body = player_.body;
+    body.w = kTuning.playerWidth;
+    body.h = kTuning.playerHeight;
+    body.x = respawn_.x;
+    body.y = respawn_.feetY - body.h * 0.5f;
+    body.facing = respawn_.facing;
+    shots_.clear();
+    explosions_.clear();
+    aberration_.Clear();
+    SpawnPlayerScript();
+    UpdateCamera();
+    CullAndSpawnMobs();
+}
+
+void World::SpawnPlayerScript() {
+    loom::Scheduler* sched = runtime_.Scheduler();
+    player_.instance = sched ? sched->SpawnScript("Player") : -1;
+}
+
+void World::Send(int instance, std::string_view event) {
+    loom::Scheduler* sched = runtime_.Scheduler();
+    if (sched && instance >= 0 && sched->IsAlive(instance)) {
+        sched->SendEvent(instance, event, {});
+    }
+}
+
+void World::Step(const Input& input) {
+    ++tick_;
+    aberration_.Step();
+    if (transition_.phase != TransitionPhase::None) {
+        // 전환 중에는 스크립트와 물리를 멈추고 누른 이벤트를 버린다. 키 이전 상태는 그대로 두어 전환 중에 뗀 키는 전환 뒤 첫 틱에 뗀 이벤트로 간다.
+        // 그래서 스크립트가 받는 누름·뗌은 짝이 맞는다
+        LOOM_PROFILE_SCOPE("Transition");
+        StepTransition();
+        UpdateAnimations();
+        return;
+    }
+    // 쓰러져 있는 동안은 플레이어 스크립트가 없으므로 이벤트를 보내지 않는다(Send 가 걸러 낸다). 키 이전 상태는 그대로 따라간다
+    const bool alive = player_.deadTicks == 0;
+    player_.moveX = alive ? std::clamp(input.moveX, -1, 1) : 0;
+    player_.downHeld = alive && input.downHeld;
+    if (input.jumpPressed) {
+        Send(player_.instance, "JumpPressed");
+    }
+    if (jumpWasHeld_ && !input.jumpHeld) {
+        Send(player_.instance, "JumpReleased");
+    }
+    jumpWasHeld_ = input.jumpHeld;
+    if (input.dashPressed) {
+        Send(player_.instance, "DashPressed");
+    }
+    if (input.shotPressed) {
+        Send(player_.instance, "ShotPressed");
+    }
+    if (shotWasHeld_ && !input.shotHeld) {
+        Send(player_.instance, "ShotReleased");
+    }
+    shotWasHeld_ = input.shotHeld;
+    if (input.attackPressed) {
+        Send(player_.instance, "AttackPressed");
+    }
+
+    {
+        LOOM_PROFILE_SCOPE("Script");
+        runtime_.Tick();
+    }
+    {
+        LOOM_PROFILE_SCOPE("Physics");
+        if (alive) {
+            MovePlayer();
+        }
+        for (Mob& mob : mobs_) {
+            mob.body.vx = static_cast<float>(mob.body.facing) * mob.walkSpeed;
+            MoveBody(mob.body, kTuning.maxFallSpeed);
+        }
+    }
+    TryEnterDoor();
+    UpdateCamera();
+    UpdateEffects();
+    {
+        LOOM_PROFILE_SCOPE("Shots");
+        MoveShots();
+    }
+    {
+        LOOM_PROFILE_SCOPE("Attack");
+        PlayerAttack();
+    }
+    if (transition_.phase == TransitionPhase::None) {
+        LOOM_PROFILE_SCOPE("PlayerHits");
+        CheckPlayerHits();
+    }
+    {
+        LOOM_PROFILE_SCOPE("CullSpawn");
+        CullAndSpawnMobs();
+    }
+    // 쓰러진 틱에는 줄이지 않는다. 그래서 쓰러진 틱 뒤 respawnTicks 번째 틱에 다시 시작한다
+    if (!alive && --player_.deadTicks == 0) {
+        Respawn();
+    }
+    UpdateAnimations();
+}
+
+void World::UpdateAnimations() {
+    LOOM_PROFILE_SCOPE("Animation");
+    if (player_.anim.animator.Set() != nullptr) {
+        StepCharacterAnim(player_.anim, PlayerAnimTag(player_));
+    }
+    for (Mob& mob : mobs_) {
+        if (const framework::SpriteAnimSet* set = mob.anim.animator.Set()) {
+            StepCharacterAnim(mob.anim, MobAnimTag(mob, *set));
+        }
+    }
+}
+
+const framework::SpriteAnimSet* World::SheetFor(std::string_view name) const {
+    for (const CharacterSheet& sheet : sprites_) {
+        if (sheet.name == name) {
+            return sheet.set.get();
+        }
+    }
+    return nullptr;
+}
+
+int World::DrawnFootY(const Body& body, float offsetX) const {
+    const float slope =
+        body.grounded ? framework::StandingSlopeDy(CurrentRoom().Grid(), body.x, body.y, body.w, body.h) : 0.0f;
+    return framework::SnapFootY(body.x + offsetX, Bottom(body), slope);
+}
+
+bool World::IsSwinging() const {
+    const Player& p = player_;
+    const framework::SpriteAnimator& anim = p.anim.animator;
+    return p.deadTicks == 0 && !p.swing.tag.empty() && p.anim.scripted == AnimOverride::Once && anim.Current() == p.swing.tag &&
+           !anim.IsFinished();
+}
+
+bool World::PlayerAttackBox(HitBox& out) const {
+    if (!IsSwinging()) {
+        return false;
+    }
+    const Player& p = player_;
+    const framework::SpriteAnimator& anim = p.anim.animator;
+    const framework::SpriteAnimSet* set = anim.Set();
+    framework::AnimRect r;
+    if (set == nullptr || !framework::AnimBoxAt(*set, set->FindBox(kAttackBox), anim.Frame(), p.body.facing < 0, false, r)) {
+        return false;
+    }
+    // 상자는 피벗 기준 캔버스 픽셀이고, 피벗은 몸통 아래 가운데에 온다(렌더러와 같다)
+    out.x = p.body.x + static_cast<float>(r.x) + static_cast<float>(r.w) * 0.5f;
+    out.y = Bottom(p.body) + static_cast<float>(r.y) + static_cast<float>(r.h) * 0.5f;
+    out.w = static_cast<float>(r.w);
+    out.h = static_cast<float>(r.h);
+    return true;
+}
+
+std::string_view World::MobScript(const Mob& mob) const {
+    if (mob.stress) {
+        return kStressScript;
+    }
+    const Room& room = CurrentRoom();
+    if (mob.spawnPoint < 0 || mob.spawnPoint >= static_cast<int>(room.spawns.size())) {
+        return {};
+    }
+    return room.spawns[static_cast<size_t>(mob.spawnPoint)].script;
+}
+
+// 몸통 전체가 문 높이 안에 든 채로 문에 붙어 그쪽으로 밀고 있으면 전환을 시작한다
+void World::TryEnterDoor() {
+    if (player_.hurtTicks > 0 || player_.deadTicks > 0) {
+        return;
+    }
+    const int side = player_.moveX;
+    const Room& room = CurrentRoom();
+    const Door* door = side != 0 ? room.DoorOn(side) : nullptr;
+    if (!door) {
+        return;
+    }
+    const Body& b = player_.body;
+    const bool touching = side > 0 ? Right(b) >= TileOrigin(room.width - 1) - kEdge : Left(b) <= TileOrigin(1) + kEdge;
+    const bool inside = Top(b) >= TileOrigin(door->ty0) - kEdge && Bottom(b) <= TileOrigin(door->ty1 + 1) + kEdge;
+    if (!touching || !inside) {
+        return;
+    }
+    transition_ = {};
+    transition_.phase = TransitionPhase::Opening;
+    transition_.side = side;
+    transition_.fromRoom = current_;
+    transition_.toRoom = door->targetRoom;
+}
+
+void World::StepTransition() {
+    Transition& t = transition_;
+    ++t.tick;
+    switch (t.phase) {
+        case TransitionPhase::Opening:
+            if (t.tick >= kTuning.doorTicks) {
+                BeginScroll();
+            }
+            break;
+        case TransitionPhase::Scrolling: {
+            const float progress = std::min(1.0f, static_cast<float>(t.tick) / static_cast<float>(kTuning.scrollTicks));
+            player_.body.x = t.startX + (t.endX - t.startX) * progress;
+            cameraX_ = framework::SnapToPixel(t.startCamera + (t.endCamera - t.startCamera) * progress);
+            if (t.tick >= kTuning.scrollTicks) {
+                t.phase = TransitionPhase::Closing;
+                t.tick = 0;
+            }
+            break;
+        }
+        case TransitionPhase::Closing:
+            if (t.tick >= kTuning.doorTicks) {
+                transition_ = {};
+                respawn_ = {current_, player_.body.x, Bottom(player_.body), player_.body.facing};
+                UpdateCamera();
+                CullAndSpawnMobs();
+            }
+            break;
+        case TransitionPhase::None:
+            break;
+    }
+}
+
+// 방을 바꾸고 플레이어·카메라 좌표를 새 방 기준으로 옮긴다. 오른쪽 문으로 나가면 옛 방이 새 방 왼쪽에, 왼쪽 문이면 오른쪽에 붙어 있다고 보고,
+// 카메라는 이 이어 붙인 좌표에서 정확히 한 화면 흐른다(문 앞의 카메라는 옛 방 끝에서 잘려 있다). 플레이어 y 는 그대로다(이어진 문은 같은 줄이다)
+void World::BeginScroll() {
+    Transition& t = transition_;
+    const Room& from = rooms_[static_cast<size_t>(t.fromRoom)];
+    const Room& to = rooms_[static_cast<size_t>(t.toRoom)];
+    mobs_.DespawnAll(runtime_.Scheduler());
+    shots_.clear();
+    explosions_.clear();
+    Player& p = player_;
+    Body& b = p.body;
+    t.prevOffsetX = t.side > 0 ? -from.PixelWidth() : to.PixelWidth();
+    b.x += t.prevOffsetX;
+    t.startX = b.x;
+    // 들어온 문 바로 안쪽: 몸통 왼쪽이 왼쪽 문 칸의 오른쪽 면에, 또는 몸통 오른쪽이 오른쪽 문 칸의 왼쪽 면에 닿는 자리
+    t.endX = t.side > 0 ? framework::CenterFromMinEdge(TileOrigin(1), b.w)
+                        : framework::CenterFromMaxEdge(TileOrigin(to.width - 1), b.w);
+    t.startCamera = static_cast<float>(cameraX_) + t.prevOffsetX;
+    t.endCamera = t.side > 0 ? 0.0f : std::max(0.0f, to.PixelWidth() - static_cast<float>(kVirtualWidth));
+    cameraX_ = framework::SnapToPixel(t.startCamera);
+    b.vx = 0.0f;
+    b.vy = 0.0f;
+    b.facing = t.side;
+    p.dashTicks = 0;
+    p.kickTicks = 0;
+    p.hurtTicks = 0;
+    p.wallSliding = false;
+    p.dashJump = false;
+    p.swing = {};
+    current_ = t.toRoom;
+    spawnStates_.assign(to.spawns.size(), {});
+    t.phase = TransitionPhase::Scrolling;
+    t.tick = 0;
+}
+
+float World::DoorOpenAmount(int roomIndex, int side) const {
+    const Transition& t = transition_;
+    const bool exitDoor = roomIndex == t.fromRoom && side == t.side;
+    const bool entryDoor = roomIndex == t.toRoom && side == -t.side;
+    const float doorProgress = std::min(1.0f, static_cast<float>(t.tick) / static_cast<float>(kTuning.doorTicks));
+    switch (t.phase) {
+        case TransitionPhase::Opening:
+            return exitDoor ? doorProgress : 0.0f;
+        case TransitionPhase::Scrolling:
+            return exitDoor || entryDoor ? 1.0f : 0.0f;
+        case TransitionPhase::Closing:
+            return entryDoor ? 1.0f - doorProgress : 0.0f;
+        case TransitionPhase::None:
+            break;
+    }
+    return 0.0f;
+}
+
+// 좌우 속도는 피격 밀림 → 대시 → 벽점프 밀림 → 땅 베기 → 입력 순으로 하나만 쓴다. 점프·대시·벽 미끄럼·베기는 스크립트 동사가
+// vy 와 Player 필드를 바꿔 둔다. 베는 동안은 입력으로 바라보는 쪽을 바꾸지 않고, 땅에서 시작한 베기는 서서 벤다
+void World::MovePlayer() {
+    Player& p = player_;
+    Body& b = p.body;
+    const bool dashing = p.dashTicks > 0;
+    const bool swinging = IsSwinging();
+    if (p.hurtTicks > 0) {
+        // 맞은 쪽을 본 채 뒤로 밀린다
+        b.vx = static_cast<float>(-b.facing) * kTuning.hurtKnockSpeed;
+        --p.hurtTicks;
+    } else if (dashing) {
+        b.vx = static_cast<float>(b.facing) * kTuning.dashSpeed;
+        --p.dashTicks;
+    } else if (p.kickTicks > 0) {
+        b.vx = static_cast<float>(b.facing) * kTuning.runSpeed;
+        --p.kickTicks;
+    } else if (swinging && p.swing.grounded) {
+        b.vx = 0.0f;
+    } else {
+        const float speed = p.dashJump ? kTuning.dashSpeed : kTuning.runSpeed;
+        b.vx = static_cast<float>(p.moveX) * speed;
+        if (p.moveX != 0 && !swinging) {
+            b.facing = p.moveX;
+        }
+    }
+    MoveBody(b, p.wallSliding ? kTuning.wallSlideSpeed : kTuning.maxFallSpeed);
+    // MoveBody 는 막힌 축의 속도를 0 으로 만든다. 벽에 막힌 대시는 남은 틱을 버린다
+    if (dashing && b.vx == 0.0f) {
+        p.dashTicks = 0;
+    }
+    if (b.grounded) {
+        p.dashJump = false;
+    }
+    // 벽 미끄럼 중에는 벽 반대쪽을 본다
+    if (p.wallSliding) {
+        const int wall = PushingWall(p);
+        if (wall != 0) {
+            b.facing = -wall;
+        }
+    }
+}
+
+void World::TeleportPlayer(float x, float y) {
+    player_.body.x = x;
+    player_.body.y = y;
+    player_.body.vx = 0.0f;
+    player_.body.vy = 0.0f;
+}
+
+void World::WarpTo(int roomIndex, float x, float y) {
+    respawn_ = {roomIndex, x, y + kTuning.playerHeight * 0.5f, 1};
+    Respawn();
+}
+
+void World::DamageMob(size_t index, int damage) {
+    if (index < mobs_.Size() && mobs_.IsLive(index) && HitMob(index, damage)) {
+        mobs_.Compact();
+    }
+}
+
+// 중력을 더한 뒤 충돌 모듈(MoveBox)로 x 축, y 축 순서로 옮긴다. 막힌 축의 속도는 0 이 되고, grounded 는 이번 틱에 바닥에 섰는지다.
+// 직전 틱에 서 있던 몸통은 바닥에 붙여(stickToFloor) 내리막 경사에서 뜨지 않게 한다.
+// 한 틱 이동이 타일 한 칸보다 짧다고 가정한다(속도 튜닝이 지킨다). 튜닝 속도는 틱당 값이 정확히 나오는 수라서(PerTick) 평지에 선 몸통의 모서리는
+// 타일 경계에 딱 붙는다
+void World::MoveBody(Body& body, float maxFallSpeed) const {
+    body.vy = std::min(body.vy + framework::PerTick(kTuning.gravity), maxFallSpeed);
+    const framework::TileMove move = framework::MoveBox(CurrentRoom().Grid(), body.x, body.y, body.w, body.h,
+                                                        framework::PerTick(body.vx), framework::PerTick(body.vy), body.grounded);
+    if (move.hitWall) {
+        body.vx = 0.0f;
+    }
+    if (move.hitCeiling || move.grounded) {
+        body.vy = 0.0f;
+    }
+    body.grounded = move.grounded;
+}
+
+// side 쪽(-1 왼쪽, 1 오른쪽)으로 1픽셀 옮기면 막히는지. 원웨이는 벽이 아니고, 경사는 높은 쪽 변으로 들어갈 때만 벽이다
+bool World::WallAt(const Body& body, int side) const {
+    return framework::BlockedBeside(CurrentRoom().Grid(), body.x, body.y, body.w, body.h, side);
+}
+
+// 바라보는 쪽 앞 1픽셀 기둥 아래, 발 높이에서 위아래 w/2 + 1 안에 디딜 바닥(고체·원웨이 윗면, 경사 빗면)이 없으면 낭떠러지다.
+// 45도 경사에서는 앞 모서리 아래 빗면이 발 가운데보다 w/2 만큼 높거나 낮다. 범위는 칸 하나보다 짧아서 위아래 다른 줄의 윗면은 보지 않는다
+bool World::LedgeAhead(const Body& body) const {
+    const float probeX = body.facing > 0 ? Right(body) : Left(body) - 1.0f;
+    const float reach = std::min(body.w * 0.5f + 1.0f, static_cast<float>(kTileSize) - 1.0f);
+    float floorY = 0.0f;
+    return !framework::FindFloorUnder(CurrentRoom().Grid(), probeX, probeX + 1.0f, Bottom(body) - reach, Bottom(body) + reach,
+                                      floorY);
+}
+
+// 좌우 입력 쪽에 벽이 붙어 있으면 그쪽(-1, 1), 아니면 0
+int World::PushingWall(const Player& player) const {
+    return player.moveX != 0 && WallAt(player.body, player.moveX) ? player.moveX : 0;
+}
+
+// 붙어 있는 벽의 반대쪽으로 차고 오른다. 누르는 쪽 벽을 먼저 보고, 없으면 양옆에서 찾는다. 벽이 없으면 아무것도 하지 않는다
+bool World::WallJump(Player& player) const {
+    Body& b = player.body;
+    int side = PushingWall(player);
+    if (side == 0) {
+        side = WallAt(b, 1) ? 1 : (WallAt(b, -1) ? -1 : 0);
+    }
+    if (side == 0) {
+        return false;
+    }
+    b.facing = -side;
+    b.vy = -kTuning.wallJumpSpeed;
+    b.grounded = false;
+    player.kickTicks = kTuning.wallKickTicks;
+    player.dashTicks = 0;
+    player.dashJump = false;
+    player.wallSliding = false;
+    return true;
+}
+
+// 서 있는 발밑 줄에 고체·경사가 없으면(그러면 발은 원웨이 위에 있다) 몸통을 kDropNudge 만큼 내려 다음 물리 단계에서 그 발판을 지나 떨어지게 한다
+bool World::DropThrough(Body& body) const {
+    if (!body.grounded) {
+        return false;
+    }
+    const int row = TileOf(Bottom(body) + kEdge);
+    const int tx0 = TileOf(Left(body));
+    const int tx1 = TileOf(Right(body) - kEdge);
+    bool hasOneWay = false;
+    for (int tx = tx0; tx <= tx1; ++tx) {
+        const framework::TileShape shape = CurrentRoom().ShapeAt(tx, row);
+        if (shape == framework::TileShape::Solid || framework::IsSlope(shape)) {
+            return false;
+        }
+        if (shape == framework::TileShape::OneWay) {
+            hasOneWay = true;
+        }
+    }
+    if (!hasOneWay) {
+        return false;
+    }
+    body.y += kDropNudge;
+    body.grounded = false;
+    return true;
+}
+
+// 플레이어 몸통 가운데를 화면 가운데에 두되 방 밖을 비추지 않게 자르고 정수 픽셀로 반올림한다
+void World::UpdateCamera() {
+    const float viewW = static_cast<float>(kVirtualWidth);
+    const float maxX = std::max(0.0f, CurrentRoom().PixelWidth() - viewW);
+    cameraX_ = framework::SnapToPixel(std::clamp(player_.body.x - viewW * 0.5f, 0.0f, maxX));
+}
+
+// 카메라 좌우로 cullMargin 만큼 넓힌 범위를 벗어난 잡몹을 지우고, 범위 밖에서 안으로 들어온 빈 스폰 지점에서 잡몹을 띄운다.
+// 그래서 띄운 지점이 범위 안에 머무는 동안에는 잡몹이 사라져도 다시 나오지 않는다. 지운 칸은 순회를 마친 뒤 Compact 로 걷어 내고,
+// Compact 가 인덱스를 바꾸므로 스폰 지점은 인스턴스 번호로 잡몹을 가리킨다
+void World::CullAndSpawnMobs() {
+    const float left = static_cast<float>(cameraX_) - kTuning.cullMargin;
+    const float right = static_cast<float>(cameraX_ + kVirtualWidth) + kTuning.cullMargin;
+    bool culled = false;
+    for (size_t i = 0; i < mobs_.Size(); ++i) {
+        if (!mobs_.IsLive(i)) {
+            continue;
+        }
+        const Body& body = mobs_[i].body;
+        if (Right(body) < left || Left(body) > right) {
+            const int spawnPoint = mobs_[i].spawnPoint;
+            if (spawnPoint >= 0) {
+                spawnStates_[static_cast<size_t>(spawnPoint)].instance = -1;
+            }
+            mobs_.Despawn(runtime_.Scheduler(), i);
+            culled = true;
+        }
+    }
+    if (culled) {
+        mobs_.Compact();
+    }
+    for (size_t s = 0; s < CurrentRoom().spawns.size(); ++s) {
+        const float sx = framework::TileCenter(CurrentRoom().spawns[s].tx, kTileSize);
+        const bool inView = sx >= left && sx <= right;
+        SpawnState& state = spawnStates_[s];
+        if (inView && !state.wasInView && state.instance < 0) {
+            SpawnMob(s);
+        }
+        state.wasInView = inView;
+    }
+}
+
+void World::SpawnMob(size_t spawnIndex) {
+    loom::Scheduler* sched = runtime_.Scheduler();
+    if (!sched) {
+        return;
+    }
+    const SpawnPoint& point = CurrentRoom().spawns[spawnIndex];
+    Mob mob;
+    mob.spawnPoint = static_cast<int>(spawnIndex);
+    mob.body.w = kTuning.mobWidth;
+    mob.body.h = kTuning.mobHeight;
+    // 스폰 칸 가운데 바닥에 발을 둔다
+    mob.body.x = framework::TileCenter(point.tx, kTileSize);
+    mob.body.y = TileOrigin(point.ty + 1) - mob.body.h * 0.5f;
+    // 나타날 때 플레이어 쪽을 본다
+    mob.body.facing = player_.body.x < mob.body.x ? -1 : 1;
+    mob.anim.animator.Bind(SheetFor(point.script));
+    const int index = mobs_.Spawn(*sched, point.script, {}, std::move(mob));
+    if (index >= 0) {
+        spawnStates_[spawnIndex].instance = mobs_[static_cast<size_t>(index)].instance;
+    }
+}
+
+int World::SpawnStressMobs(int count) {
+    loom::Scheduler* sched = runtime_.Scheduler();
+    if (!sched || count <= 0 || transition_.phase != TransitionPhase::None) {
+        return 0;
+    }
+    // 화면 안에 몸통 전체가 드는 칸 중에서, 몸통 높이만큼 빈칸이고 바로 아래가 고체·원웨이(경사는 뺀다)인 칸을 모은다. 양 끝 열(벽·문)은 뺀다
+    const Room& room = CurrentRoom();
+    const int rows = static_cast<int>(std::ceil(kTuning.mobHeight / static_cast<float>(kTileSize)));
+    const int firstTx = std::max(1, static_cast<int>(std::ceil(static_cast<float>(cameraX_) / static_cast<float>(kTileSize))));
+    const int lastTx = std::min(room.width - 2, TileOf(static_cast<float>(cameraX_ + kVirtualWidth)) - 1);
+    std::vector<std::pair<int, int>> cells;
+    for (int ty = rows - 1; ty + 1 < room.height; ++ty) {
+        for (int tx = firstTx; tx <= lastTx; ++tx) {
+            const framework::TileShape floor = room.ShapeAt(tx, ty + 1);
+            bool clear = floor == framework::TileShape::Solid || floor == framework::TileShape::OneWay;
+            for (int r = 0; r < rows && clear; ++r) {
+                clear = room.ShapeAt(tx, ty - r) == framework::TileShape::Empty;
+            }
+            if (clear) {
+                cells.emplace_back(tx, ty);
+            }
+        }
+    }
+    if (cells.empty()) {
+        return 0;
+    }
+    // 칸을 한 바퀴 돌 때마다 칸 안에서 황금비 간격만큼 비켜 세운다
+    const float slack = std::max(0.0f, static_cast<float>(kTileSize) - kTuning.mobWidth);
+    int spawned = 0;
+    for (int i = 0; i < count; ++i) {
+        const auto [tx, ty] = cells[static_cast<size_t>(i) % cells.size()];
+        const size_t lap = static_cast<size_t>(i) / cells.size();
+        const float frac = std::fmod(static_cast<float>(lap) * 0.618034f, 1.0f);
+        Mob mob;
+        mob.stress = true;
+        mob.body.w = kTuning.mobWidth;
+        mob.body.h = kTuning.mobHeight;
+        mob.body.x = framework::CenterFromMinEdge(TileOrigin(tx) + slack * frac, mob.body.w);
+        mob.body.y = TileOrigin(ty + 1) - mob.body.h * 0.5f;
+        mob.body.facing = i % 2 == 0 ? 1 : -1;
+        mob.anim.animator.Bind(SheetFor(kStressScript));
+        if (mobs_.Spawn(*sched, kStressScript, {}, std::move(mob)) < 0) {
+            break;
+        }
+        ++spawned;
+    }
+    return spawned;
+}
+
+// 바라보는 쪽 몸통 바로 옆, 몸통 가운데 높이에 샷을 낸다. 일반 샷은 화면에 maxShots 발이 있으면 나가지 않고,
+// 차지샷은 모은 것을 잃지 않게 그 제한을 받지 않는다
+bool World::Fire(const Player& player, bool charged) {
+    if (!charged) {
+        const auto normal = std::count_if(shots_.begin(), shots_.end(), [](const Shot& s) { return !s.charged; });
+        if (normal >= kTuning.maxShots) {
+            return false;
+        }
+    }
+    const Body& b = player.body;
+    Shot shot;
+    shot.radius = charged ? kTuning.chargedShotRadius : kTuning.shotRadius;
+    shot.x = b.facing > 0 ? Right(b) + shot.radius : Left(b) - shot.radius;
+    shot.y = b.y;
+    shot.vx = static_cast<float>(b.facing) * kTuning.shotSpeed;
+    shot.damage = charged ? kTuning.chargedShotDamage : kTuning.shotDamage;
+    shot.charged = charged;
+    shots_.push_back(shot);
+    return true;
+}
+
+// 가운데 (x, y), 반지름 radius 인 원이 카메라 화면(가로)이나 방 높이(세로)를 벗어났는지
+bool World::OutOfView(float x, float y, float radius) const {
+    const float left = static_cast<float>(cameraX_);
+    const float right = static_cast<float>(cameraX_ + kVirtualWidth);
+    const float bottom = TileOrigin(kRoomHeight);
+    return x + radius < left || x - radius > right || y + radius < 0.0f || y - radius > bottom;
+}
+
+// 샷을 옮기고 화면 밖으로 나간 샷을 지운다. 플레이어 샷은 지형을 모두 지나가므로 벽 너머의 잡몹도 맞는다. 남은 샷은 잡몹 표 순서로
+// 처음 겹친 살아 있는 잡몹 하나를 맞히고 사라진다. 쓰러진 잡몹 칸은 샷을 다 돈 뒤 Compact 로 걷어 낸다
+void World::MoveShots() {
+    bool killed = false;
+    size_t write = 0;
+    for (size_t i = 0; i < shots_.size(); ++i) {
+        Shot shot = shots_[i];
+        shot.x += framework::PerTick(shot.vx);
+        bool gone = OutOfView(shot.x, shot.y, shot.radius);
+        for (size_t m = 0; !gone && m < mobs_.Size(); ++m) {
+            if (mobs_.IsLive(m) && framework::CircleBoxOverlap(shot, mobs_[m].body)) {
+                killed = HitMob(m, shot.damage) || killed;
+                gone = true;
+            }
+        }
+        if (!gone) {
+            shots_[write++] = shot;
+        }
+    }
+    shots_.resize(write);
+    if (killed) {
+        mobs_.Compact();
+    }
+}
+
+// 베기 상자는 지난 틱 끝에 그린 프레임으로 잰다(잡몹 몸통은 이번 틱 물리 뒤 자리). 쓰러진 잡몹 칸은 다 돈 뒤 Compact 로 걷어 낸다.
+// 맞은 잡몹은 인스턴스 번호로 적어 두어 같은 베기의 다음 프레임에서 다시 맞지 않는다
+void World::PlayerAttack() {
+    Player& p = player_;
+    HitBox box;
+    if (p.swing.damage <= 0 || !PlayerAttackBox(box)) {
+        return;
+    }
+    bool killed = false;
+    for (size_t i = 0; i < mobs_.Size(); ++i) {
+        if (!mobs_.IsLive(i)) {
+            continue;
+        }
+        const int instance = mobs_[i].instance;
+        if (std::find(p.swing.hitMobs.begin(), p.swing.hitMobs.end(), instance) != p.swing.hitMobs.end() ||
+            !BoxesOverlap(box, mobs_[i].body)) {
+            continue;
+        }
+        p.swing.hitMobs.push_back(instance);
+        killed = HitMob(i, p.swing.damage) || killed;
+    }
+    if (killed) {
+        mobs_.Compact();
+    }
+}
+
+// 잡몹 체력을 깎고 번쩍이게 한다. 체력이 다하면 가운데에 폭발을 남기고 지운다. 그 스폰 지점은 비지만 wasInView 는 그대로라서
+// 지점이 범위를 벗어났다가 다시 들어와야 잡몹이 다시 나온다. 지운 칸은 부른 쪽이 Compact 로 걷어 낸다
+bool World::HitMob(size_t index, int damage) {
+    Mob& mob = mobs_[index];
+    mob.hp -= damage;
+    mob.flashTicks = kTuning.hitFlashTicks;
+    if (mob.hp > 0) {
+        return false;
+    }
+    const Body& mb = mob.body;
+    explosions_.push_back({mb.x, mb.y, kTuning.explosionTicks});
+    if (mob.spawnPoint >= 0) {
+        spawnStates_[static_cast<size_t>(mob.spawnPoint)].instance = -1;
+    }
+    mobs_.Despawn(runtime_.Scheduler(), index);
+    return true;
+}
+
+// 살아 있는 플레이어가 피해를 주는 잡몹의 몸통과 겹치면 맞는다. 잡몹 테이블 순서로 처음 겹친 잡몹 하나에만 맞는다.
+// 무적 틱은 여기서 줄여서, 맞은 틱 뒤 invulnTicks 번의 판정을 건너뛴다
+void World::CheckPlayerHits() {
+    Player& p = player_;
+    if (p.deadTicks > 0) {
+        return;
+    }
+    if (p.invulnTicks > 0) {
+        --p.invulnTicks;
+        return;
+    }
+    const Body& b = p.body;
+    for (const Mob& mob : mobs_) {
+        if (mob.contactDamage <= 0) {
+            continue;
+        }
+        if (BoxesOverlap(b, mob.body)) {
+            HurtPlayer(mob.contactDamage, mob.body.x);
+            return;
+        }
+    }
+}
+
+// 체력을 깎고 무적을 건다. 체력이 다하면 쓰러진다. 아니면 맞은 쪽을 보고 위로 튀며 hurtTicks 동안 뒤로 밀리고,
+// 대시·벽점프 밀림·벽 미끄럼·베기를 버린 뒤 스크립트에 Hurt 를 보낸다(다음 틱 스크립트가 받는다)
+void World::HurtPlayer(int damage, float sourceCenterX) {
+    Player& p = player_;
+    p.hp -= damage;
+    p.invulnTicks = kTuning.invulnTicks;
+    aberration_.Add(kTuning.hurtAberrationPx, kTuning.hurtAberrationTicks);
+    if (p.hp <= 0) {
+        KillPlayer();
+        return;
+    }
+    Body& b = p.body;
+    b.facing = sourceCenterX < b.x ? -1 : 1;
+    b.vy = -kTuning.hurtLiftSpeed;
+    b.grounded = false;
+    p.hurtTicks = kTuning.hurtTicks;
+    p.dashTicks = 0;
+    p.kickTicks = 0;
+    p.dashJump = false;
+    p.wallSliding = false;
+    p.swing = {};
+    Send(p.instance, "Hurt");
+}
+
+// 몸통 가운데에 폭발을 남기고 스크립트 인스턴스를 지운다. 몸통은 그 자리에 둔 채 respawnTicks 뒤 Respawn 한다
+void World::KillPlayer() {
+    Player& p = player_;
+    const Body& b = p.body;
+    explosions_.push_back({b.x, b.y, kTuning.explosionTicks});
+    if (loom::Scheduler* sched = runtime_.Scheduler(); sched && p.instance >= 0) {
+        sched->Despawn(p.instance);
+    }
+    p.instance = -1;
+    p.hp = 0;
+    p.hurtTicks = 0;
+    p.invulnTicks = 0;
+    p.dashTicks = 0;
+    p.kickTicks = 0;
+    p.dashJump = false;
+    p.wallSliding = false;
+    p.charge = 0;
+    p.swing = {};
+    p.deadTicks = kTuning.respawnTicks;
+}
+
+// 번쩍임과 폭발의 남은 틱을 줄인다. 샷·베기보다 먼저 돌아서 이번 틱에 생긴 번쩍임·폭발은 온전한 틱 수만큼 그려진다
+void World::UpdateEffects() {
+    for (Mob& mob : mobs_) {
+        if (mob.flashTicks > 0) {
+            --mob.flashTicks;
+        }
+    }
+    std::erase_if(explosions_, [](Explosion& e) { return --e.ticks <= 0; });
+}
+
+Player* World::FindPlayer(int instance) {
+    return instance >= 0 && instance == player_.instance ? &player_ : nullptr;
+}
+
+Body* World::FindBody(int instance) {
+    if (Player* player = FindPlayer(instance)) {
+        return &player->body;
+    }
+    if (Mob* mob = mobs_.Find(instance)) {
+        return &mob->body;
+    }
+    return nullptr;
+}
+
+CharacterAnim* World::FindAnim(int instance) {
+    if (Player* player = FindPlayer(instance)) {
+        return &player->anim;
+    }
+    if (Mob* mob = mobs_.Find(instance)) {
+        return &mob->anim;
+    }
+    return nullptr;
+}
+
+}  // namespace loomzero

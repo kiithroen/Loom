@@ -1,0 +1,298 @@
+// 플레이어 상태 머신. 좌우 속도는 호스트가 입력·대시·벽점프 밀림·땅 베기로 정하고, 스크립트는 점프·대시·벽 미끄럼의 시작과 끝,
+// 샷과 차지샷, 베기 연타, 상태 전환을 정한다
+script Player
+{
+    // 착지·벽에 붙기 직전에 누른 점프를 몇 틱 동안 기억했다가 땅에 닿거나 벽에 붙으면 뛴다
+    const int JUMP_BUFFER = 6;
+    int _jumpBuffer = 0;
+
+    // 걷거나 대시하다 낭떠러지를 나간 뒤 잠깐은 공중에서도 땅에서처럼 뛴다(코요테 시간). 뛰어서 땅을 떠났으면 주지 않고,
+    // Air 를 나가면(착지·벽 미끄럼·맞음·공중 베기) 버린다
+    const int COYOTE = 0.1s;
+    int _coyote = 0;
+
+    // 샷 키를 누르면 바로 일반 샷을 쏘고 누르고 있는 틱을 센다. CHARGE_START 부터 모으는 중, CHARGE_FULL 부터 다 모은 것이고,
+    // 다 모은 채 떼면 차지샷이 나간다. 베는 동안에는 일반 샷을 쏘지 않지만 충전은 이어 간다
+    const int CHARGE_START = 0.25s;
+    const int CHARGE_FULL = 1.0s;
+    int _shotHeld = -1;  // 샷 키를 누르고 있는 틱. 떼고 있으면 -1
+
+    // 베기 한 번에 잡몹이 잃는 체력. 땅에서는 두 번 이어 베고, 공중에서는 한 번 벤다
+    const int SLASH1_DAMAGE = 1;
+    const int SLASH2_DAMAGE = 2;
+    const int AIR_SLASH_DAMAGE = 2;
+    // 1타 중에 누른 공격. 1타가 끝나는 대로 2타로 잇는다
+    bool _comboQueued = false;
+
+    on JumpPressed
+    {
+        _jumpBuffer = JUMP_BUFFER;
+    }
+
+    // 오르는 중에 점프 키를 떼면 상승을 끊어 낮게 뛴다. 땅에서는 오르는 속도가 없어 아무 일도 없다
+    on JumpReleased
+    {
+        CutJump();
+    }
+
+    on ShotPressed
+    {
+        Fire(false);
+        _shotHeld = 0;
+    }
+
+    on ShotReleased
+    {
+        if (_shotHeld >= CHARGE_FULL)
+        {
+            Fire(true);
+        }
+        _shotHeld = -1;
+        SetCharge(0);
+    }
+
+    // 맞으면 밀려나는 동안 조작을 받지 않는다(호스트가 대시·벽점프 밀림·벽 미끄럼·베기를 이미 버렸다). 모으던 충전은 이어 간다
+    on Hurt
+    {
+        go Hurt;
+    }
+
+    update
+    {
+        if (_jumpBuffer > 0)
+        {
+            _jumpBuffer--;
+        }
+        if (_coyote > 0)
+        {
+            _coyote--;
+        }
+        if (_shotHeld >= 0)
+        {
+            _shotHeld++;
+            if (_shotHeld >= CHARGE_FULL)
+            {
+                SetCharge(2);
+            }
+            else if (_shotHeld >= CHARGE_START)
+            {
+                SetCharge(1);
+            }
+        }
+    }
+
+    initial state Ground
+    {
+        on DashPressed
+        {
+            Dash();
+            go Dashing;
+        }
+
+        on AttackPressed
+        {
+            go Slash1;
+        }
+
+        update
+        {
+            if (_jumpBuffer > 0)
+            {
+                _jumpBuffer = 0;
+                JumpOrDrop();
+                go Air;
+            }
+            if (!IsGrounded())
+            {
+                _coyote = COYOTE;
+                go Air;
+            }
+        }
+    }
+
+    // 땅 대시. 대시 중에 뛰면 착지할 때까지 대시 속도로 난다(대시 점프). 낭떠러지로 나가면 남은 대시를 공중에서 마저 달린다
+    state Dashing
+    {
+        // 대시 중에 베면 대시를 끊고 선 채 벤다
+        on AttackPressed
+        {
+            go Slash1;
+        }
+
+        update
+        {
+            if (_jumpBuffer > 0)
+            {
+                _jumpBuffer = 0;
+                JumpOrDrop();
+                go Air;
+            }
+            if (!IsGrounded())
+            {
+                _coyote = COYOTE;
+                go Air;
+            }
+            if (!IsDashing())
+            {
+                go Ground;
+            }
+        }
+    }
+
+    // 땅 베기 1타. 베는 동안 호스트가 세워 두고 바라보는 쪽도 그대로 둔다. 그동안 누른 공격은 2타로 잇고,
+    // 끝나기 직전에 누른 점프는 땅으로 돌아가서 뛴다
+    state Slash1
+    {
+        ignore ShotPressed;
+
+        on AttackPressed
+        {
+            _comboQueued = true;
+        }
+
+        enter
+        {
+            _comboQueued = false;
+            WaitAttack("slash1", SLASH1_DAMAGE);
+            if (_comboQueued)
+            {
+                go Slash2;
+            }
+            go Ground;
+        }
+
+        update
+        {
+            if (!IsGrounded())
+            {
+                go Air;
+            }
+        }
+    }
+
+    // 땅 베기 2타. 끝나면 땅으로 돌아간다
+    state Slash2
+    {
+        ignore ShotPressed;
+
+        enter
+        {
+            WaitAttack("slash2", SLASH2_DAMAGE);
+            go Ground;
+        }
+
+        update
+        {
+            if (!IsGrounded())
+            {
+                go Air;
+            }
+        }
+    }
+
+    state Air
+    {
+        on AttackPressed
+        {
+            go AirSlash;
+        }
+
+        exit
+        {
+            _coyote = 0;
+        }
+
+        update
+        {
+            // 코요테 시간 안에 누른 점프. 대시로 나갔으면 대시 점프가 된다
+            if (_coyote > 0 && _jumpBuffer > 0)
+            {
+                _coyote = 0;
+                _jumpBuffer = 0;
+                Jump();
+            }
+            if (IsGrounded())
+            {
+                go Ground;
+            }
+            if (PushingWall() != 0)
+            {
+                go WallSlide;
+            }
+        }
+    }
+
+    // 공중 베기. 좌우로는 움직이지만 바라보는 쪽은 그대로다. 땅에 닿으면 그 자리에서 끊는다(go 가 대기를 끊어 베기도 끝난다)
+    state AirSlash
+    {
+        ignore ShotPressed;
+
+        enter
+        {
+            WaitAttack("airslash", AIR_SLASH_DAMAGE);
+            go Air;
+        }
+
+        update
+        {
+            if (IsGrounded())
+            {
+                go Ground;
+            }
+        }
+    }
+
+    state Hurt
+    {
+        ignore JumpPressed, JumpReleased, ShotPressed;
+
+        update
+        {
+            if (!IsHurt())
+            {
+                go Air;
+            }
+        }
+    }
+
+    // 공중에서 벽 쪽으로 누르고 있으면 벽을 타고 천천히 미끄러진다. 뛰면 벽 반대쪽으로 차고 올라, 다시 벽 쪽으로 누르면 더 높이 붙는다
+    state WallSlide
+    {
+        enter
+        {
+            SetWallSlide(true);
+        }
+
+        exit
+        {
+            SetWallSlide(false);
+        }
+
+        update
+        {
+            if (IsGrounded())
+            {
+                go Ground;
+            }
+            if (_jumpBuffer > 0)
+            {
+                _jumpBuffer = 0;
+                WallJump();
+                go Air;
+            }
+            if (PushingWall() == 0)
+            {
+                go Air;
+            }
+        }
+    }
+}
+
+// 아래를 누른 채 뛰면 원웨이 발판 아래로 내려간다. 고체 위에서는 그냥 뛴다
+void JumpOrDrop()
+{
+    if (!(HoldingDown() && DropThrough()))
+    {
+        Jump();
+    }
+}
