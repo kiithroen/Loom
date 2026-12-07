@@ -25,7 +25,7 @@
 | `build-android.bat [topview\|sideview\|survivor]` | `Android/` Gradle 래퍼로 디버그 APK 를 만든다. 게임마다 제품 플레이버 하나이고, 게임을 주지 않으면 모든 플레이버를 빌드한다(`assembleDebug`, 주면 `assemble<게임>Debug`) |
 | `build-android.bat [topview\|sideview\|survivor] --release` | 서명한 릴리스 AAB(스토어 업로드용, `bundle…Release`)와 APK(기기 설치 확인용, `assemble…Release`)를 만든다. 서명 정보가 없으면 네이티브 빌드 전에 멈춘다(아래 "안드로이드 릴리스 서명") |
 | `run-topview.bat`·`run-sideview.bat`·`run-survivor.bat` | PC 샘플(탑다운·횡스크롤·서바이버)을 실행한다. 실행 파일이 없으면 먼저 그 게임 대상으로 `build.bat <게임>` 을 돌린다. 인자는 게임에 그대로 넘긴다 |
-| `run-web.bat [topview\|sideview\|survivor] [포트]` | 웹 샘플 로컬 서버를 띄우고 브라우저로 연다(없으면 먼저 `build-web.bat`, 기본은 탑다운·포트 `8000`) |
+| `run-web.bat [topview\|sideview\|survivor] [포트]` | `build-web.bat` 으로 웹 대상을 증분 빌드한 뒤 `build-web/` 을 로컬 서버(`Tools/serve_web.py`)로 띄우고 그 게임 페이지를 브라우저로 연다(기본은 탑다운·포트 `8000`). 서버는 모든 응답에 `Cache-Control: no-store` 를 붙여 다시 빌드한 wasm·js·data 를 브라우저가 캐시에서 꺼내 쓰지 않게 한다 |
 | `python Tools/generate_survivor_atlas.py [--preview <경로>]` | 서바이버 픽셀아트 아틀라스(`Game/Survivor/Assets/atlas.png`)와 사각형·팔레트 헤더(`Game/Survivor/AtlasLayout.h`)를 다시 만든다(Pillow 필요). 스프라이트를 고친 뒤 돌리고 두 파일을 함께 커밋한다 |
 | `py -3 Tools/generate_atlas.py` | 탑다운 픽셀아트 아틀라스(`Game/TopView/Assets/atlas.png`)와 연출 스프라이트 영역 헤더(`Game/TopView/AtlasFx.h`)를 다시 만든다(Pillow 필요, 연출은 `Tools/atlas_fx.py`). 스프라이트를 고치면 이것을 돌리고 둘을 함께 커밋한다 |
 | `python Tools/export_aseprite.py <원본 폴더> <출력 폴더>` | 원본 폴더의 Aseprite 파일을 시트 PNG·JSON 으로 출력 폴더에 내보낸다(Aseprite 필요, 설정은 [`sprite_animation.md`](sprite_animation.md)). 횡스크롤 캐릭터는 `Game/SideView/Sprites` → `Game/SideView/Assets` 이고, 원본을 고친 뒤 돌려 원본과 시트를 함께 커밋한다 |
