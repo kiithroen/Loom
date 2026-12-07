@@ -1,5 +1,6 @@
 #include "Loom/Host.h"
 
+#include <cctype>
 #include <cstdio>
 #include <format>
 
@@ -22,8 +23,54 @@ int Host::Add(HostFunction function, std::string* error) {
     if (functions_.size() >= kMaxHostFunctions) {
         return fail("호스트 함수는 65536 개까지다");
     }
+    // "이름(인자, …)" 꼴이면 이름과 인자 이름으로 나눈다. 아래 검사는 모두 나눈 이름으로 한다
+    bool namedParams = !function.paramNames.empty();
+    if (size_t open = function.name.find('('); open != std::string::npos) {
+        if (namedParams || function.name.back() != ')') {
+            return fail("인자 이름은 이름(a, b) 꼴로 적는다: " + function.name);
+        }
+        std::string_view list = std::string_view(function.name).substr(open + 1, function.name.size() - open - 2);
+        if (list.find_first_not_of(' ') != std::string_view::npos) {
+            while (true) {
+                size_t comma = list.find(',');
+                std::string_view part = list.substr(0, comma);
+                size_t first = part.find_first_not_of(' ');
+                size_t last = part.find_last_not_of(' ');
+                function.paramNames.emplace_back(first == std::string_view::npos ? std::string_view()
+                                                                                 : part.substr(first, last - first + 1));
+                if (comma == std::string_view::npos) {
+                    break;
+                }
+                list.remove_prefix(comma + 1);
+            }
+        }
+        function.name.resize(open);
+        while (!function.name.empty() && function.name.back() == ' ') {
+            function.name.pop_back();
+        }
+        if (function.name.empty()) {
+            return fail("호스트 함수 이름이 비었다");
+        }
+        namedParams = true;
+    }
     if (function.objectMember && (function.params.empty() || function.params[0] != HostType::Object)) {
         return fail("object 멤버는 첫 인자가 Object 여야 한다: " + function.name);
+    }
+    if (namedParams) {
+        size_t visible = function.params.size() - (function.objectMember ? 1 : 0);
+        if (function.paramNames.size() != visible) {
+            return fail(std::format("인자 이름 수({})가 인자 수({})와 다르다: {}", function.paramNames.size(), visible,
+                                    function.name));
+        }
+        for (const std::string& paramName : function.paramNames) {
+            bool valid = !paramName.empty() && !std::isdigit(static_cast<unsigned char>(paramName[0]));
+            for (char c : paramName) {
+                valid = valid && (std::isalnum(static_cast<unsigned char>(c)) || c == '_');
+            }
+            if (!valid) {
+                return fail(std::format("인자 이름이 올바르지 않다('{}'): {}", paramName, function.name));
+            }
+        }
     }
     if (function.variadic && (function.objectMember ? function.params.size() < 2 : function.params.empty())) {
         return fail("가변 인자 함수는 반복할 인자 타입이 있어야 한다: " + function.name);
@@ -317,6 +364,14 @@ std::string Host::ExportManifestJson() const {
                 AppendJsonString(out, ManifestTypeName(fn.params[p]));
             }
             out += "],\n";
+            out += "      \"paramNames\": [";
+            for (size_t p = 0; p < fn.paramNames.size(); p++) {
+                if (p > 0) {
+                    out += ", ";
+                }
+                AppendJsonString(out, fn.paramNames[p]);
+            }
+            out += "],\n";
             out += std::format("      \"variadic\": {},\n", fn.variadic ? "true" : "false");
             out += "      \"returns\": ";
             if (fn.returns) {
@@ -401,8 +456,10 @@ bool Host::ImportManifestJson(std::string_view json, std::string* error) {
         const std::string path = JsonReader::Index("functions", i);
         HostFunction fn;
         const JsonValue* params = nullptr;
+        const JsonValue* paramNames = nullptr;
         if (!r.ExpectObject(item, path) || !r.ReadString(item, "name", path, fn.name) ||
-            !r.OptionalArray(item, "params", path, params) || !r.OptionalBool(item, "variadic", path, fn.variadic) ||
+            !r.OptionalArray(item, "params", path, params) || !r.OptionalArray(item, "paramNames", path, paramNames) ||
+            !r.OptionalBool(item, "variadic", path, fn.variadic) ||
             !r.OptionalBool(item, "waits", path, fn.waits) || !r.OptionalBool(item, "property", path, fn.property) ||
             !r.OptionalBool(item, "objectMember", path, fn.objectMember) ||
             !r.OptionalInt(item, "formatParam", path, fn.formatParam)) {
@@ -422,6 +479,15 @@ bool Host::ImportManifestJson(std::string_view json, std::string* error) {
                 return fail(at + ": 알 수 없는 호스트 타입: " + typeName);
             }
             fn.params.push_back(*t);
+        }
+        // 인자 이름의 수는 Add 가 인자 수와 맞춰 본다
+        for (size_t p = 0; paramNames != nullptr && p < paramNames->Items().size(); p++) {
+            const std::string at = JsonReader::Index(JsonReader::Child(path, "paramNames"), p);
+            std::string paramName;
+            if (!r.GetString(paramNames->Items()[p], at, paramName)) {
+                return fail(r.Error());
+            }
+            fn.paramNames.push_back(std::move(paramName));
         }
         // returns 는 null(반환 없음)이거나 타입 이름이다
         if (const JsonValue* returns = item.Find("returns"); returns != nullptr && !returns->IsNull()) {

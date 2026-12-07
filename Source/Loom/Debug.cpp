@@ -201,7 +201,7 @@ std::string Run(std::string_view source, bool* hadError, const CompileOptions& o
 }  // namespace
 
 void AddTestFunctions(Host& host, std::string* out, const int64_t* clock, FakeWorld* world) {
-    host.Add({"print", {HostType::Any}, false, std::nullopt,
+    host.Add({"print(value)", {HostType::Any}, false, std::nullopt,
               [out, clock](HostCall& call) -> std::optional<std::string> {
                   if (out) {
                       *out += TickPrefix(clock) +
@@ -209,7 +209,7 @@ void AddTestFunctions(Host& host, std::string* out, const int64_t* clock, FakeWo
                   }
                   return std::nullopt;
               }});
-    HostFunction logFn{"Log", {HostType::String, HostType::Any}, true, std::nullopt,
+    HostFunction logFn{"Log(format, args)", {HostType::String, HostType::Any}, true, std::nullopt,
                        [out, clock](HostCall& call) -> std::optional<std::string> {
                            std::string line;
                            if (std::optional<std::string> error = FormatValues(call.strings.Get(call.args[0].stringId), call.args.subspan(1), call.strings, line)) {
@@ -222,7 +222,7 @@ void AddTestFunctions(Host& host, std::string* out, const int64_t* clock, FakeWo
                        }};
     logFn.formatParam = 0;
     host.Add(std::move(logFn));
-    host.Add({"Assert", {HostType::Bool, HostType::String}, false, std::nullopt,
+    host.Add({"Assert(condition, message)", {HostType::Bool, HostType::String}, false, std::nullopt,
               [](HostCall& call) -> std::optional<std::string> {
                   if (call.args[0].boolean) {
                       return std::nullopt;
@@ -233,16 +233,16 @@ void AddTestFunctions(Host& host, std::string* out, const int64_t* clock, FakeWo
     host.Property("InstructionBudget", [world]() { return world->scheduler->InstructionBudget(); });
     // 부른 트랙의 스크립트 인스턴스 번호. 스크립트 밖이면 -1
     host.Property("ObjectId", [](HostSelf self) -> int64_t { return self.id; });
-    host.Bind("HandleOf", [world](int64_t id) -> ObjectHandle {
+    host.Bind("HandleOf(id)", [world](int64_t id) -> ObjectHandle {
         return world->scheduler->HandleOf(static_cast<int>(id));
     });
-    host.Bind("IsAlive", [world](ObjectHandle target) -> bool {
+    host.Bind("IsAlive(target)", [world](ObjectHandle target) -> bool {
         return world->scheduler->IsAlive(target);
     });
-    host.Bind("DespawnObject", [world](ObjectHandle target) -> bool {
+    host.Bind("DespawnObject(target)", [world](ObjectHandle target) -> bool {
         return world->scheduler->Despawn(target);
     });
-    host.Add({"SendTo", {HostType::Object, HostType::String, HostType::Any}, true, HostType::Bool,
+    host.Add({"SendTo(target, event, args)", {HostType::Object, HostType::String, HostType::Any}, true, HostType::Bool,
               [world](HostCall& call) -> std::optional<std::string> {
                   ObjectHandle target = call.args[0].handle;
                   if (!world->scheduler->IsAlive(target)) {
@@ -257,7 +257,7 @@ void AddTestFunctions(Host& host, std::string* out, const int64_t* clock, FakeWo
                   call.result = Value::Bool(result.status == loom::SendStatus::Queued);
                   return std::nullopt;
               }});
-    host.Add({"Send", {HostType::Int, HostType::String, HostType::Any}, true, std::nullopt,
+    host.Add({"Send(target, event, args)", {HostType::Int, HostType::String, HostType::Any}, true, std::nullopt,
               [world](HostCall& call) -> std::optional<std::string> {
                   int target = static_cast<int>(call.args[0].integer);
                   loom::SendResult result =
@@ -276,7 +276,7 @@ void AddTestFunctions(Host& host, std::string* out, const int64_t* clock, FakeWo
         return std::shared_ptr<void>(nullptr, [world](void*) { world->pendingWaits--; });
     };
     // 멈추는 호스트 함수. 목표를 정해 일을 시작하고, 끝났는지 묻는 함수를 맡긴다. 묻는 함수는 월드를 바꾸지 않는다
-    HostFunction moveTo{"WaitMoveTo", {HostType::Int}, false, HostType::Int,
+    HostFunction moveTo{"WaitMoveTo(target)", {HostType::Int}, false, HostType::Int,
                         [world, waitToken](HostCall& call) -> std::optional<std::string> {
                             int64_t target = call.args[0].integer;
                             world->target = target;
@@ -309,7 +309,7 @@ void AddTestFunctions(Host& host, std::string* out, const int64_t* clock, FakeWo
         call.waitUntil = [world, start, token](Value&) { return world->steps > start; };
         call.onCancel = [world]() { world->cancelledWaits++; };
     };
-    HostFunction say{"WaitSay", {HostType::String, HostType::String, HostType::Any}, true, std::nullopt,
+    HostFunction say{"WaitSay(speaker, format, args)", {HostType::String, HostType::String, HostType::Any}, true, std::nullopt,
                      [out, clock, nextTick](HostCall& call) -> std::optional<std::string> {
                          std::string line;
                          if (std::optional<std::string> error = FormatValues(call.strings.Get(call.args[1].stringId), call.args.subspan(2), call.strings, line)) {
@@ -324,7 +324,7 @@ void AddTestFunctions(Host& host, std::string* out, const int64_t* clock, FakeWo
     say.waits = true;
     say.formatParam = 1;
     host.Add(std::move(say));
-    HostFunction choose{"WaitChoose", {HostType::String}, true, HostType::Int,
+    HostFunction choose{"WaitChoose(options)", {HostType::String}, true, HostType::Int,
                         [out, clock, world, waitToken](HostCall& call) -> std::optional<std::string> {
                             // 빈 문자열은 숨긴 선택지다(toldRumor ? "" : "소문"). 번호는 화면의 순서가 아니라 인자 자리라서 숨겨도 바뀌지 않는다
                             std::vector<std::string> options;
@@ -373,14 +373,14 @@ void AddTestFunctions(Host& host, std::string* out, const int64_t* clock, FakeWo
                         }};
     choose.waits = true;
     host.Add(std::move(choose));
-    host.Add({"PlayerChooses", {HostType::Int}, true, std::nullopt,
+    host.Add({"PlayerChooses(picks)", {HostType::Int}, true, std::nullopt,
               [world](HostCall& call) -> std::optional<std::string> {
                   for (const Value& pick : call.args) {
                       world->answers.push_back(pick.integer);
                   }
                   return std::nullopt;
               }});
-    host.Add({"SpawnScript", {HostType::Int}, false, HostType::Int,
+    host.Add({"SpawnScript(script)", {HostType::Int}, false, HostType::Int,
               [world](HostCall& call) -> std::optional<std::string> {
                   int64_t script = call.args[0].integer;
                   if (script < 0 || script >= world->scriptCount) {
@@ -389,7 +389,7 @@ void AddTestFunctions(Host& host, std::string* out, const int64_t* clock, FakeWo
                   call.result = Value::Int(world->scheduler->SpawnScript(static_cast<int>(script)));
                   return std::nullopt;
               }});
-    host.Add({"Despawn", {HostType::Int}, false, HostType::Bool,
+    host.Add({"Despawn(id)", {HostType::Int}, false, HostType::Bool,
               [world](HostCall& call) -> std::optional<std::string> {
                   call.result = Value::Bool(world->scheduler->Despawn(static_cast<int>(call.args[0].integer)));
                   return std::nullopt;
@@ -402,9 +402,9 @@ void AddTestFunctions(Host& host, std::string* out, const int64_t* clock, FakeWo
     host.ObjectProperty("Id", [world](ObjectHandle target) -> int64_t {
         return static_cast<int64_t>(world->scheduler->ResolveHandle(target));
     });
-    host.ObjectBind("SameAs", [](ObjectHandle a, ObjectHandle b) -> bool { return a == b; });
+    host.ObjectBind("SameAs(other)", [](ObjectHandle a, ObjectHandle b) -> bool { return a == b; });
     HostFunction sendMember{
-        "Send",
+        "Send(event, args)",
         {HostType::Object, HostType::String, HostType::Any},
         true,
         HostType::Bool,
@@ -426,7 +426,7 @@ void AddTestFunctions(Host& host, std::string* out, const int64_t* clock, FakeWo
     host.Add(std::move(sendMember));
 
     HostFunction waitPing{
-        "WaitPing",
+        "WaitPing(ticks)",
         {HostType::Object, HostType::Int},
         false,
         HostType::Int,

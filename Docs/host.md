@@ -44,6 +44,12 @@ host.Bind("print", [&](Value v) { ... });                             // void pr
 | `HostSelf`(첫 인자만, 스크립트 인자 아님) | 호출한 트랙의 `call.self` |
 | `void`(반환) | `void` |
 
+**인자 이름**: 등록 이름에 `"Clamp(x, lo, hi)"` 처럼 괄호로 인자 이름을 붙이면 `Add` 가 이름과 `HostFunction::paramNames` 로 나눈다. `Bind`·`Property`·`ObjectBind` 같은 모든 등록 함수에서 쓸 수 있고, `Add` 에 넘기는 `HostFunction` 은 `paramNames` 를 직접 채워도 된다.
+
+- 이름은 스크립트에 보이는 인자만 센다. `HostSelf`·엔티티 인자(`BindSelf` 계열)와 `object` 멤버의 받는 쪽은 넣지 않고, 가변 인자는 마지막 인자 이름 하나로 적는다
+- 이름 수가 인자 수와 다르거나, 식별자가 아니거나, 괄호가 닫히지 않으면 `Add` 가 거부한다
+- 표시용(매니페스트·편집기 도움말)이라 호출 규칙과 `Signature` 에는 끼지 않는다. 이름이 없어도 된다
+
 다른 C++ 타입을 쓰면 컴파일 오류(`static_assert`)다. `int` 나 `float` 를 실수로 쓰는 일을 막는다.
 `Value` 를 돌려주는 함수도 컴파일 오류다. 스크립트의 모든 식은 컴파일 타임에 타입이 정해져야 하기 때문이다(`Add` 에 `returns = Any` 를 주면 예외를 던진다).
 
@@ -309,4 +315,4 @@ C++ `enum` / `enum class` 나 정수 상수 묶음을 `host.Enum("SpikeState", {
 
 ## 호스트 매니페스트
 
-`Host::ExportManifestJson()` 은 등록된 `enum`·함수 시그니처를 결정적 순서(등록 순서)의 JSON 으로 내보낸다. `Host::ImportManifestJson()` 은 이를 `Loom/Json.h` 로 읽어 컴파일·타입 검사 전용 `Host` 를 복원하며, 복원된 함수의 콜백은 호출 시 런타임 오류를 반환한다. `version` 은 1 이어야 하고, 함수 항목에서 빠진 선택 필드는 `HostFunction` 기본값이다. 잘못된 항목은 `functions[3].params[1]: 까닭` 처럼 자리를 붙여 거부하고, 실패하면 원래 `Host` 를 바꾸지 않는다.
+`Host::ExportManifestJson()` 은 등록된 `enum`·함수 시그니처를 결정적 순서(등록 순서)의 JSON 으로 내보낸다. `Host::ImportManifestJson()` 은 이를 `Loom/Json.h` 로 읽어 컴파일·타입 검사 전용 `Host` 를 복원하며, 복원된 함수의 콜백은 호출 시 런타임 오류를 반환한다. `version` 은 1 이어야 하고, 함수 항목에서 빠진 선택 필드는 `HostFunction` 기본값이다. 잘못된 항목은 `functions[3].params[1]: 까닭` 처럼 자리를 붙여 거부하고, 실패하면 원래 `Host` 를 바꾸지 않는다. 함수 항목의 `paramNames` 는 인자 이름 배열이다(내보낼 때는 늘 적고, 읽을 때는 선택이며 수는 위 인자 이름 규칙대로 스크립트에 보이는 인자 수와 같아야 한다).

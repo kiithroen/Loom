@@ -37,19 +37,48 @@ static bool TestCoreHostManifest(std::string& reason) {
     loom::Host src;
     loom::AddStandardLibrary(src);
     src.Enum("TileKind", {{"Floor", 0}, {"Wall", 1}, {"Spike", 2}});
-    src.Bind("AddNums", [](int64_t a, int64_t b) { return a + b; });
-    src.BindWait("WaitCustom", [](int64_t ticks) -> loom::WaitResult<int64_t> {
+    src.Bind("AddNums(a, b)", [](int64_t a, int64_t b) { return a + b; });
+    src.BindWait("WaitCustom( ticks )", [](int64_t ticks) -> loom::WaitResult<int64_t> {
         if (ticks <= 0) return loom::WaitResult<int64_t>::Done(0);
         return loom::WaitResult<int64_t>::Done(ticks);
     });
     src.Property("TickCount", []() -> int64_t { return 42; });
     src.ObjectProperty("Hp", [](loom::ObjectHandle) -> int64_t { return 10; });
+    src.ObjectBind("Hurt(amount)", [](loom::ObjectHandle, int64_t) {});
+
+    // 등록 이름의 인자 이름은 나눠 담고, 수가 인자 수와 다르거나 이름이 아니면 거부한다
+    const loom::HostFunction* addNums = src.Find("AddNums");
+    const loom::HostFunction* hurt = src.FindObjectMember("Hurt");
+    if (!addNums || addNums->paramNames != std::vector<std::string>{"a", "b"} || !src.Find("WaitCustom") ||
+        src.Find("WaitCustom")->paramNames != std::vector<std::string>{"ticks"} || !hurt ||
+        hurt->paramNames != std::vector<std::string>{"amount"}) {
+        reason = "등록 이름의 인자 이름을 나누지 못했다";
+        return false;
+    }
+    std::string err;
+    const std::pair<const char*, const char*> badNames[] = {
+        {"Short(a)", "인자 이름 수(1)가 인자 수(2)와 다르다"},
+        {"Long(a, b, c)", "인자 이름 수(3)가 인자 수(2)와 다르다"},
+        {"Digit(a, 1b)", "인자 이름이 올바르지 않다"},
+        {"Open(a, b", "인자 이름은 이름(a, b) 꼴로 적는다"},
+    };
+    for (const auto& [name, expected] : badNames) {
+        err.clear();
+        if (src.Bind(name, [](int64_t, int64_t) {}, &err) >= 0 || err.find(expected) == std::string::npos) {
+            reason = std::string("잘못된 인자 이름 등록의 오류가 다르다: '") + err + "' (기대: " + expected + ")";
+            return false;
+        }
+    }
 
     std::string json = src.ExportManifestJson();
     loom::Host dst;
-    std::string err;
     if (!dst.ImportManifestJson(json, &err)) {
         reason = "ImportManifestJson 실패: " + err;
+        return false;
+    }
+    if (!dst.Find("AddNums") || dst.Find("AddNums")->paramNames != std::vector<std::string>{"a", "b"} ||
+        !dst.FindObjectMember("Hurt") || dst.FindObjectMember("Hurt")->paramNames != std::vector<std::string>{"amount"}) {
+        reason = "매니페스트가 인자 이름을 옮기지 못했다";
         return false;
     }
     if (dst.ExportManifestJson() != json) {
@@ -75,6 +104,10 @@ static bool TestCoreHostManifest(std::string& reason) {
         {R"({"version": 1, "functions": [{"name": "F", "params": ["int", "nope"]}]})", "functions[0].params[1]: 알 수 없는 호스트 타입"},
         {R"({"version": 1, "functions": [{"name": "F", "waits": 1}]})", "functions[0]: waits 가 불리언이 아니다"},
         {R"({"version": "1"})", "version 가 정수가 아니다"},
+        {R"({"version": 1, "functions": [{"name": "G", "params": ["int"], "paramNames": ["a", "b"]}]})",
+         "인자 이름 수(2)가 인자 수(1)와 다르다"},
+        {R"({"version": 1, "functions": [{"name": "G", "params": ["int"], "paramNames": [3]}]})",
+         "functions[0].paramNames[0]: 문자열이 아니다"},
     };
     for (const auto& [badJson, expected] : badEntries) {
         err.clear();

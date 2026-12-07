@@ -126,6 +126,7 @@ inline loom::HostFunction MakeWaitChoose(std::string name, const ChoicePrompt& p
             return std::nullopt;
         },
     };
+    function.paramNames = {"options"};
     function.waits = true;
     return function;
 }

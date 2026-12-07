@@ -318,7 +318,7 @@ void World::RegisterShopHost() {
     // 대사를 띄우고 플레이어가 A 로 넘길 때까지 멈춘다. 대사는 Log 처럼 {0} 자리에 인자를 넣는다.
     // 다른 질문이 대화창을 차지하면(동시에 두 스크립트가 말할 때) 기다리지 않고 끝난다
     loom::HostFunction say{
-        "WaitSay",
+        "WaitSay(speaker, format, args)",
         {loom::HostType::String, loom::HostType::String, loom::HostType::Any},
         true,
         std::nullopt,
@@ -352,8 +352,8 @@ void World::RegisterShopHost() {
         [this]() { CloseDialogue(); }));
 
     host.Bind("PlayerGold", [this]() -> int64_t { return player_.gold; });
-    host.Bind("SpawnGold", [this](loom::Vec2 pos, int64_t amount) { SpawnGold(pos.x, pos.y, static_cast<int>(amount)); });
-    framework::BindSelf(host, "DropGold", enemies_, [this](Enemy& enemy, int64_t amount) {
+    host.Bind("SpawnGold(pos, amount)", [this](loom::Vec2 pos, int64_t amount) { SpawnGold(pos.x, pos.y, static_cast<int>(amount)); });
+    framework::BindSelf(host, "DropGold(amount)", enemies_, [this](Enemy& enemy, int64_t amount) {
         SpawnGold(enemy.x, enemy.y, static_cast<int>(amount));
     });
 
@@ -369,20 +369,20 @@ void World::RegisterShopHost() {
         return static_cast<int64_t>(std::count_if(shopShelves_.begin(), shopShelves_.end(),
                                                   [this](const ShopShelf& s) { return s.roomIndex == currentRoomIndex_; }));
     });
-    host.Bind("ShopItemName", [this, shelfAt](int64_t slot) -> std::string {
+    host.Bind("ShopItemName(slot)", [this, shelfAt](int64_t slot) -> std::string {
         const ShopShelf* s = shelfAt(slot);
         return s ? std::string(ShopShelfName(*s)) : std::string();
     });
-    host.Bind("ShopItemPrice", [shelfAt](int64_t slot) -> int64_t {
+    host.Bind("ShopItemPrice(slot)", [shelfAt](int64_t slot) -> int64_t {
         const ShopShelf* s = shelfAt(slot);
         return s ? s->price : 0;
     });
-    host.Bind("IsShopItemSold", [shelfAt](int64_t slot) -> bool {
+    host.Bind("IsShopItemSold(slot)", [shelfAt](int64_t slot) -> bool {
         const ShopShelf* s = shelfAt(slot);
         return !s || s->sold;
     });
     // 선택지에 바로 넘기는 "이름 - 가격G". 없거나 팔린 진열대는 빈 문자열(숨긴 선택지)이다
-    host.Bind("ShopItemLabel", [this, shelfAt](int64_t slot) -> std::string {
+    host.Bind("ShopItemLabel(slot)", [this, shelfAt](int64_t slot) -> std::string {
         const ShopShelf* s = shelfAt(slot);
         if (!s || s->sold) {
             return {};
@@ -395,7 +395,7 @@ void World::RegisterShopHost() {
         {"SoldOut", BuyResult::SoldOut},
         {"CannotCarry", BuyResult::CannotCarry},
     });
-    host.Bind("BuyShopItem", [this](int64_t slot) -> int64_t {
+    host.Bind("BuyShopItem(slot)", [this](int64_t slot) -> int64_t {
         return static_cast<int64_t>(BuyShopItem(static_cast<int>(slot)));
     });
 
@@ -406,11 +406,11 @@ void World::RegisterShopHost() {
         }
         return data_.FindUnlock(unlockAltars_[static_cast<size_t>(index)].unlockId);
     };
-    host.Bind("UnlockAltarName", [this, altarDef](int64_t index) -> std::string {
+    host.Bind("UnlockAltarName(index)", [this, altarDef](int64_t index) -> std::string {
         const UnlockDef* def = altarDef(index);
         return def ? std::string(data_.UnlockName(*def)) : std::string();
     });
-    host.Bind("UnlockAltarCost", [altarDef](int64_t index) -> int64_t {
+    host.Bind("UnlockAltarCost(index)", [altarDef](int64_t index) -> int64_t {
         const UnlockDef* def = altarDef(index);
         return def ? def->cost : 0;
     });
@@ -421,7 +421,7 @@ void World::RegisterShopHost() {
         {"NotAvailable", UnlockResult::NotAvailable},
     });
     // 해금하면 제단 목록이 다시 만들어지므로 번호는 그 전에 읽은 것만 믿는다
-    host.Bind("UnlockAltar", [this](int64_t index) -> int64_t {
+    host.Bind("UnlockAltar(index)", [this](int64_t index) -> int64_t {
         if (index < 0 || static_cast<size_t>(index) >= unlockAltars_.size()) {
             return static_cast<int64_t>(UnlockResult::NotAvailable);
         }
@@ -437,7 +437,7 @@ void World::RegisterShopHost() {
         {"Gold", CurseChoice::Gold},
     });
     // 선택지에 바로 넘기는 이름. 내놓은 것이 없거나 유물 슬롯이 가득 차 받을 수 없으면 빈 문자열(숨긴 선택지)이다
-    host.Bind("CurseOfferLabel", [this](int64_t choice) -> std::string {
+    host.Bind("CurseOfferLabel(choice)", [this](int64_t choice) -> std::string {
         if (choice == static_cast<int64_t>(CurseChoice::Relic)) {
             const std::string relic = CurseRelicOffer();
             const RelicDef* def = relic.empty() ? nullptr : data_.FindRelic(relic);
@@ -458,7 +458,7 @@ void World::RegisterShopHost() {
         {"Unavailable", CurseResult::Unavailable},
         {"CannotCarry", CurseResult::CannotCarry},
     });
-    host.Bind("AcceptCurse", [this](int64_t choice) -> int64_t {
+    host.Bind("AcceptCurse(choice)", [this](int64_t choice) -> int64_t {
         if (choice != static_cast<int64_t>(CurseChoice::Relic) && choice != static_cast<int64_t>(CurseChoice::Gold)) {
             return static_cast<int64_t>(CurseResult::Unavailable);
         }

@@ -44,21 +44,21 @@ void World::RegisterHost() {
     host.Property("RunTicks", [this]() -> int64_t { return runTicks_; });
     host.Property("BossSpawned", [this]() -> bool { return bossSpawned_; });
     host.Property("EnemyCount", [this]() -> int64_t { return EnemyCount(); });
-    host.Bind("HasEnemyWithin", [this](double range) { return NearestEnemy(static_cast<float>(range)) != nullptr; });
+    host.Bind("HasEnemyWithin(range)", [this](double range) { return NearestEnemy(static_cast<float>(range)) != nullptr; });
     // 범위 안에 적이 없으면 플레이어 위치를 돌려준다
-    host.Bind("NearestEnemyPos", [this](double range) {
+    host.Bind("NearestEnemyPos(range)", [this](double range) {
         const Enemy* e = NearestEnemy(static_cast<float>(range));
         return e ? loom::Vec2{e->x, e->y} : loom::Vec2{player_.x, player_.y};
     });
 
     // 웨이브. 플레이어 둘레 스폰 고리에 고르게 띄우고 띄운 수를 돌려준다(maxEnemies 를 넘지 않는다)
-    host.Bind("SpawnRing", [this](int64_t kind, int64_t count) -> int64_t {
+    host.Bind("SpawnRing(kind, count)", [this](int64_t kind, int64_t count) -> int64_t {
         return SpawnRing(static_cast<int>(kind), static_cast<int>(std::clamp<int64_t>(count, 0, kTuning.maxEnemies)));
     });
 
     // 스킬. GrantSkill 은 없던 스킬이면 띄우고, 있던 스킬이면 레벨을 올리고 Upgraded 를 보낸다. 그 이름의 스크립트가 없으면 거짓
-    host.Bind("GrantSkill", [this](std::string_view name) { return GrantSkill(name); });
-    host.Bind("SkillLevel", [this](std::string_view name) -> int64_t { return SkillLevel(name); });
+    host.Bind("GrantSkill(name)", [this](std::string_view name) { return GrantSkill(name); });
+    host.Bind("SkillLevel(name)", [this](std::string_view name) -> int64_t { return SkillLevel(name); });
     // 부른 스킬 인스턴스의 레벨. 스킬이 아니면 0
     host.Property("Level", [this](loom::HostSelf self) -> int64_t {
         for (const Skill& skill : skills_) {
@@ -68,14 +68,14 @@ void World::RegisterHost() {
         }
         return 0;
     });
-    host.Bind("HealPlayer", [this](int64_t amount) {
+    host.Bind("HealPlayer(amount)", [this](int64_t amount) {
         if (RunOver()) {
             return;
         }
         player_.hp = std::min(MaxHp(), player_.hp + static_cast<int>(std::max<int64_t>(amount, 0)));
     });
     // 부른 인스턴스의 보정치 기여를 value 로 바꾼다. 합은 기여의 합이고 인스턴스가 없어지면 그 기여도 빠진다
-    host.Bind("SetStat", [this](loom::HostSelf self, int64_t stat, int64_t value) {
+    host.Bind("SetStat(stat, value)", [this](loom::HostSelf self, int64_t stat, int64_t value) {
         if (stat < 0 || stat >= kStatCount || !self.handle.IsValid()) {
             return;
         }
@@ -88,7 +88,7 @@ void World::RegisterHost() {
         }
         stats_.push_back({self.handle, s, static_cast<int>(value)});
     });
-    host.Bind("StatBonus", [this](int64_t stat) -> int64_t {
+    host.Bind("StatBonus(stat)", [this](int64_t stat) -> int64_t {
         return stat >= 0 && stat < kStatCount ? StatTotal(static_cast<Stat>(stat)) : 0;
     });
 
@@ -107,7 +107,7 @@ void World::RegisterHost() {
 
     // 히트박스. 부른 인스턴스의 것이 되고, 그 인스턴스가 없어지면 함께 지운다. ticks 가 0 이하면 지울 때까지 산다.
     // 기본은 멈춰 있고, 관통 무한, 적마다 한 번 때리고, 넉백이 없다. 없는(이미 사라진) 번호에 대한 설정·지우기는 아무것도 하지 않는다
-    host.Bind("SpawnHitbox", [this](loom::HostSelf self, int64_t look, loom::Vec2 pos, double radius, int64_t damage,
+    host.Bind("SpawnHitbox(look, pos, radius, damage, ticks)", [this](loom::HostSelf self, int64_t look, loom::Vec2 pos, double radius, int64_t damage,
                                     int64_t ticks) -> int64_t {
         Hitbox h;
         h.id = nextHitboxId_++;
@@ -123,31 +123,31 @@ void World::RegisterHost() {
         return hitboxes_.back().id;
     });
     // 속도(초당 픽셀)
-    host.Bind("SetHitboxVelocity", [this](int64_t id, loom::Vec2 v) {
+    host.Bind("SetHitboxVelocity(id, velocity)", [this](int64_t id, loom::Vec2 v) {
         if (Hitbox* h = FindHitbox(id)) {
             h->vx = v.x;
             h->vy = v.y;
         }
     });
     // 남은 맞힐 수. 0 이하면 끝이 없다
-    host.Bind("SetHitboxPierce", [this](int64_t id, int64_t count) {
+    host.Bind("SetHitboxPierce(id, count)", [this](int64_t id, int64_t count) {
         if (Hitbox* h = FindHitbox(id)) {
             h->pierce = count > 0 ? static_cast<int>(count) : -1;
         }
     });
-    host.Bind("SetHitboxRehit", [this](int64_t id, int64_t ticks) {
+    host.Bind("SetHitboxRehit(id, ticks)", [this](int64_t id, int64_t ticks) {
         if (Hitbox* h = FindHitbox(id)) {
             h->rehit = static_cast<int>(std::max<int64_t>(ticks, 0));
         }
     });
     // 맞은 적을 미는 넉백 속도(초당 픽셀)
-    host.Bind("SetHitboxKnockback", [this](int64_t id, double speed) {
+    host.Bind("SetHitboxKnockback(id, speed)", [this](int64_t id, double speed) {
         if (Hitbox* h = FindHitbox(id)) {
             h->knockback = static_cast<float>(speed);
         }
     });
     // 켜면 지금 위치를 플레이어 기준 오프셋으로 바꿔 플레이어를 따라간다. 속도는 오프셋을 옮긴다
-    host.Bind("SetHitboxFollow", [this](int64_t id, bool on) {
+    host.Bind("SetHitboxFollow(id, on)", [this](int64_t id, bool on) {
         if (Hitbox* h = FindHitbox(id)) {
             if (on && !h->follow) {
                 h->offsetX = h->x - player_.x;
@@ -157,7 +157,7 @@ void World::RegisterHost() {
         }
     });
     // 플레이어 둘레를 radius 반지름으로 angle(라디안)에서 시작해 speed(초당 라디안)로 돈다
-    host.Bind("SetHitboxOrbit", [this](int64_t id, double radius, double angle, double speed) {
+    host.Bind("SetHitboxOrbit(id, radius, angle, speed)", [this](int64_t id, double radius, double angle, double speed) {
         if (Hitbox* h = FindHitbox(id)) {
             h->orbit = true;
             h->orbitRadius = static_cast<float>(radius);
@@ -167,7 +167,7 @@ void World::RegisterHost() {
         }
     });
     // 따라가기면 플레이어 기준 오프셋, 아니면 월드 위치를 정한다
-    host.Bind("SetHitboxPos", [this](int64_t id, loom::Vec2 pos) {
+    host.Bind("SetHitboxPos(id, pos)", [this](int64_t id, loom::Vec2 pos) {
         if (Hitbox* h = FindHitbox(id)) {
             if (h->follow) {
                 h->offsetX = pos.x;
@@ -179,7 +179,7 @@ void World::RegisterHost() {
             PlaceAttachedHitbox(*h);
         }
     });
-    host.Bind("RemoveHitbox", [this](int64_t id) {
+    host.Bind("RemoveHitbox(id)", [this](int64_t id) {
         if (Hitbox* h = FindHitbox(id)) {
             h->dead = true;
         }
@@ -192,24 +192,24 @@ void World::RegisterHost() {
             }
         }
     });
-    host.Bind("HitboxAlive", [this](int64_t id) { return FindHitbox(id) != nullptr; });
+    host.Bind("HitboxAlive(id)", [this](int64_t id) { return FindHitbox(id) != nullptr; });
 
     // 무리 층. SpawnSquad 는 플레이어 둘레 스폰 고리에 구성원을 고르게 띄우고 무리 스크립트를 붙인다. 띄운 구성원 수를 돌려준다.
     // 무리 동사는 부른 무리 인스턴스의 목표를 바꾸고, 구성원 이동은 C++ 이 매 틱 그 목표로 한다
-    host.Bind("SpawnSquad", [this](std::string_view script, int64_t kind, int64_t count) -> int64_t {
+    host.Bind("SpawnSquad(script, kind, count)", [this](std::string_view script, int64_t kind, int64_t count) -> int64_t {
         return SpawnSquad(script, static_cast<int>(kind), static_cast<int>(std::clamp<int64_t>(count, 0, kTuning.maxEnemies)));
     });
     // 가운데를 한 자리에 둔다(따라가기를 끈다)
-    framework::BindSelf(host, "SetSquadCenter", squads_, [](Squad& squad, loom::Vec2 center) {
+    framework::BindSelf(host, "SetSquadCenter(center)", squads_, [](Squad& squad, loom::Vec2 center) {
         squad.centerX = center.x;
         squad.centerY = center.y;
         squad.follow = false;
     });
-    framework::BindSelf(host, "SetSquadFollow", squads_, [](Squad& squad, bool on) { squad.follow = on; });
-    framework::BindSelf(host, "SetSquadRadius", squads_,
+    framework::BindSelf(host, "SetSquadFollow(on)", squads_, [](Squad& squad, bool on) { squad.follow = on; });
+    framework::BindSelf(host, "SetSquadRadius(radius)", squads_,
                         [](Squad& squad, double radius) { squad.radius = static_cast<float>(std::max(radius, 0.0)); });
     // 구성원이 자리로 가는 속도(초당 픽셀)
-    framework::BindSelf(host, "SetSquadSpeed", squads_,
+    framework::BindSelf(host, "SetSquadSpeed(speed)", squads_,
                         [](Squad& squad, double speed) { squad.speed = static_cast<float>(std::max(speed, 0.0)); });
     // 부른 무리의 살아 있는 구성원 수. 무리가 아니면 0
     host.Property("SquadSize", [this](loom::HostSelf self) -> int64_t {
@@ -219,27 +219,27 @@ void World::RegisterHost() {
 
     // 개체 층. 적마다 그 이름의 스크립트를 붙여 띄운다. 스크립트가 없으면 거짓.
     // 엘리트·보스처럼 일부러 띄우는 적이라 적 상한을 보지 않는다(잡몹이 상한을 채워도 나온다)
-    host.Bind("SpawnScriptedEnemy", [this](std::string_view script, int64_t kind, loom::Vec2 pos) {
+    host.Bind("SpawnScriptedEnemy(script, kind, pos)", [this](std::string_view script, int64_t kind, loom::Vec2 pos) {
         return SpawnScriptedEnemy(script, static_cast<int>(kind), pos.x, pos.y) >= 0;
     });
     framework::BindObjectProperty(runtime_, "Pos", enemies_, [](const Enemy& e) { return loom::Vec2{e.x, e.y}; });
     framework::BindObjectProperty(runtime_, "Speed", enemies_, [](const Enemy& e) -> double { return e.speed; });
     framework::BindObjectProperty(runtime_, "Hp", enemies_, [](const Enemy& e) -> int64_t { return e.hp; });
     // 부른 개체 적이 다음에 다시 정할 때까지 갈 속도(초당 픽셀). 넉백·밀어내기는 C++ 이 더한다
-    framework::BindSelf(host, "SetMove", enemies_, [](Enemy& e, loom::Vec2 velocity) {
+    framework::BindSelf(host, "SetMove(velocity)", enemies_, [](Enemy& e, loom::Vec2 velocity) {
         e.scripted.moveX = velocity.x;
         e.scripted.moveY = velocity.y;
     });
 
     // 범위 안 적 하나를 표준 라이브러리 난수로 고른 위치. 없으면 플레이어 위치
-    host.Bind("RandomEnemyPos", [this](double range) {
+    host.Bind("RandomEnemyPos(range)", [this](double range) {
         const Enemy* e = RandomEnemy(static_cast<float>(range));
         return e ? loom::Vec2{e->x, e->y} : loom::Vec2{player_.x, player_.y};
     });
     // 히트박스가 없어질 때(수명·관통을 다 쓰거나 지워질 때)까지 기다렸다가 마지막 자리를 돌려준다.
     // 지운 히트박스의 자리는 틱 끝 정리가 남기고 다음 틱에 읽는다. 없는 번호면 바로 플레이어 위치를 돌려준다
     loom::HostFunction waitEnd{
-        "WaitHitboxEnd",
+        "WaitHitboxEnd(id)",
         {loom::HostType::Int},
         false,
         loom::HostType::Vec2,
@@ -274,16 +274,16 @@ void World::RegisterHost() {
     waitEnd.waits = true;
     host.Add(std::move(waitEnd));
     // 진화. 가진 스킬 from 을 스크립트 to 로 갈아 끼운다(레벨은 그대로)
-    host.Bind("EvolveSkill", [this](std::string_view from, std::string_view to) { return EvolveSkill(from, to); });
+    host.Bind("EvolveSkill(from, to)", [this](std::string_view from, std::string_view to) { return EvolveSkill(from, to); });
 
     // 엘리트·보스. 최대 체력은 종류 표의 체력이다
     framework::BindObjectProperty(runtime_, "MaxHp", enemies_,
                                   [](const Enemy& e) -> int64_t { return kEnemyKinds[static_cast<size_t>(e.kind)].hp; });
     // 부른 개체 적에 ticks 동안 예고 표시를 건다(그리기만 한다)
-    framework::BindSelf(host, "Telegraph", enemies_,
+    framework::BindSelf(host, "Telegraph(ticks)", enemies_,
                         [](Enemy& e, int64_t ticks) { e.scripted.warnTicks = static_cast<int>(std::max<int64_t>(ticks, 0)); });
     // 부른 인스턴스 소유 적 탄(속도는 초당 픽셀). 플레이어만 맞히고 맞히면 사라진다. ticks 가 0 이하면 무한
-    host.Bind("SpawnShot", [this](loom::HostSelf self, loom::Vec2 pos, loom::Vec2 velocity, double radius, int64_t damage,
+    host.Bind("SpawnShot(pos, velocity, radius, damage, ticks)", [this](loom::HostSelf self, loom::Vec2 pos, loom::Vec2 velocity, double radius, int64_t damage,
                                   int64_t ticks) -> int64_t {
         return SpawnShot(pos.x, pos.y, velocity.x, velocity.y, static_cast<float>(radius), static_cast<int>(damage),
                          static_cast<int>(ticks), self.id, self.handle);
@@ -303,7 +303,7 @@ void World::RegisterHost() {
         }
     });
     // 화면 가운데 알림. 새로 부르면 앞의 것을 바꾼다
-    host.Bind("Announce", [this](std::string_view text, int64_t ticks) {
+    host.Bind("Announce(text, ticks)", [this](std::string_view text, int64_t ticks) {
         banner_.text = std::string(text);
         banner_.ticks = static_cast<int>(std::max<int64_t>(ticks, 0));
     });

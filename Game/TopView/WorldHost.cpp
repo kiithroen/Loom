@@ -46,7 +46,7 @@ void World::RegisterObjectHost() {
     host.Bind("PlayerMaxHp", [this]() -> int64_t { return player_.maxHp; });
     host.Bind("PlayerAttackDamage", [this]() -> int64_t { return PlayerAttackPower(); });
     host.Bind("LastAttackWasCounter", [this]() -> bool { return player_.lastAttackWasCounter; });
-    host.Bind("FireSwordBeam", [this](bool empowered) { FirePlayerSwordBeam(empowered); });
+    host.Bind("FireSwordBeam(empowered)", [this](bool empowered) { FirePlayerSwordBeam(empowered); });
 }
 
 // 오브젝트 이벤트 보내기(Send)와 로그(Log)
@@ -54,7 +54,7 @@ void World::RegisterLogHost() {
     auto& host = runtime_.Host();
 
     loom::HostFunction sendFn{
-        "Send",
+        "Send(event, args)",
         {loom::HostType::Object, loom::HostType::String, loom::HostType::Any},
         true,
         loom::HostType::Bool,
@@ -79,7 +79,7 @@ void World::RegisterLogHost() {
     host.Add(std::move(sendFn));
 
     loom::HostFunction logFn{
-        "Log",
+        "Log(format, args)",
         {loom::HostType::String, loom::HostType::Any},
         true,
         std::nullopt,

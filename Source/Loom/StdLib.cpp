@@ -109,41 +109,41 @@ float StandardRandom::NextFloat() { return static_cast<float>(Next() >> 40) * 0x
 size_t StandardRandom::NextIndex(size_t bound) { return bound <= 1 ? 0 : static_cast<size_t>(Next() % bound); }
 
 std::shared_ptr<StandardRandom> AddStandardLibrary(Host& host) {
-    host.Bind("Abs", [](double x) { return std::abs(x); });
-    host.Bind("Min", [](double a, double b) { return std::min(a, b); });
-    host.Bind("Max", [](double a, double b) { return std::max(a, b); });
-    host.Bind("Clamp", [](double x, double lo, double hi) { return std::max(lo, std::min(x, hi)); });
-    host.Bind("Sqrt", [](double x) { return std::sqrt(x); });
-    host.Bind("Floor", [](double x) { return static_cast<int64_t>(std::floor(x)); });
-    host.Bind("Round", [](double x) { return static_cast<int64_t>(std::llround(x)); });
-    host.Bind("Length", [](Vec2 v) -> double {
+    host.Bind("Abs(x)", [](double x) { return std::abs(x); });
+    host.Bind("Min(first, second)", [](double a, double b) { return std::min(a, b); });
+    host.Bind("Max(first, second)", [](double a, double b) { return std::max(a, b); });
+    host.Bind("Clamp(x, lo, hi)", [](double x, double lo, double hi) { return std::max(lo, std::min(x, hi)); });
+    host.Bind("Sqrt(x)", [](double x) { return std::sqrt(x); });
+    host.Bind("Floor(x)", [](double x) { return static_cast<int64_t>(std::floor(x)); });
+    host.Bind("Round(x)", [](double x) { return static_cast<int64_t>(std::llround(x)); });
+    host.Bind("Length(vector)", [](Vec2 v) -> double {
         return std::sqrt(static_cast<double>(v.x) * v.x + static_cast<double>(v.y) * v.y);
     });
-    host.Bind("Distance", [](Vec2 a, Vec2 b) -> double {
+    host.Bind("Distance(from, to)", [](Vec2 a, Vec2 b) -> double {
         double dx = static_cast<double>(b.x) - a.x;
         double dy = static_cast<double>(b.y) - a.y;
         return std::sqrt(dx * dx + dy * dy);
     });
-    host.Bind("Normalize", [](Vec2 v) -> Vec2 {
+    host.Bind("Normalize(vector)", [](Vec2 v) -> Vec2 {
         double len = std::sqrt(static_cast<double>(v.x) * v.x + static_cast<double>(v.y) * v.y);
         if (len <= 1e-6) {
             return {};
         }
         return {static_cast<float>(v.x / len), static_cast<float>(v.y / len)};
     });
-    host.Bind("Dot", [](Vec2 a, Vec2 b) -> double {
+    host.Bind("Dot(lhs, rhs)", [](Vec2 a, Vec2 b) -> double {
         return static_cast<double>(a.x) * b.x + static_cast<double>(a.y) * b.y;
     });
-    host.Bind("AbsInt", [](int64_t x) -> int64_t {
+    host.Bind("AbsInt(x)", [](int64_t x) -> int64_t {
         return x == std::numeric_limits<int64_t>::min() ? std::numeric_limits<int64_t>::max() : (x < 0 ? -x : x);
     });
-    host.Bind("MinInt", [](int64_t a, int64_t b) -> int64_t { return std::min(a, b); });
-    host.Bind("MaxInt", [](int64_t a, int64_t b) -> int64_t { return std::max(a, b); });
-    host.Bind("ClampInt", [](int64_t x, int64_t lo, int64_t hi) -> int64_t {
+    host.Bind("MinInt(first, second)", [](int64_t a, int64_t b) -> int64_t { return std::min(a, b); });
+    host.Bind("MaxInt(first, second)", [](int64_t a, int64_t b) -> int64_t { return std::max(a, b); });
+    host.Bind("ClampInt(x, lo, hi)", [](int64_t x, int64_t lo, int64_t hi) -> int64_t {
         return std::max(lo, std::min(x, hi));
     });
-    host.Bind("StrLen", [](std::string_view s) -> int64_t { return CountCodePoints(s); });
-    host.Bind("Substr", [](std::string_view s, int64_t start, int64_t len) -> std::string {
+    host.Bind("StrLen(text)", [](std::string_view s) -> int64_t { return CountCodePoints(s); });
+    host.Bind("Substr(text, start, length)", [](std::string_view s, int64_t start, int64_t len) -> std::string {
         if (len <= 0) {
             return {};
         }
@@ -155,7 +155,7 @@ std::shared_ptr<StandardRandom> AddStandardLibrary(Host& host) {
         size_t endByte = CodePointByteOffset(s, end);
         return std::string(s.substr(beginByte, endByte - beginByte));
     });
-    host.Bind("Find", [](std::string_view s, std::string_view needle) -> int64_t {
+    host.Bind("Find(text, needle)", [](std::string_view s, std::string_view needle) -> int64_t {
         if (needle.empty()) {
             return 0;
         }
@@ -165,33 +165,33 @@ std::shared_ptr<StandardRandom> AddStandardLibrary(Host& host) {
         }
         return CountCodePoints(s.substr(0, pos));
     });
-    host.Bind("Contains", [](std::string_view s, std::string_view needle) -> bool {
+    host.Bind("Contains(text, needle)", [](std::string_view s, std::string_view needle) -> bool {
         return s.find(needle) != std::string_view::npos;
     });
-    host.Bind("StartsWith", [](std::string_view s, std::string_view prefix) -> bool {
+    host.Bind("StartsWith(text, prefix)", [](std::string_view s, std::string_view prefix) -> bool {
         return s.starts_with(prefix);
     });
-    host.Bind("EndsWith", [](std::string_view s, std::string_view suffix) -> bool {
+    host.Bind("EndsWith(text, suffix)", [](std::string_view s, std::string_view suffix) -> bool {
         return s.ends_with(suffix);
     });
-    host.Add({"ToString", {HostType::Any}, false, HostType::String,
+    host.Add({"ToString(value)", {HostType::Any}, false, HostType::String,
               [](HostCall& call) -> std::optional<std::string> {
                   call.result = Value::String(call.strings.InternDynamic(ToDisplayString(call.args[0], call.strings)));
                   return std::nullopt;
               }});
 
-    host.Bind("Lerp", [](double a, double b, double t) -> double { return a + (b - a) * t; });
-    host.Bind("Length3", [](Vec3 v) -> double {
+    host.Bind("Lerp(from, to, t)", [](double a, double b, double t) -> double { return a + (b - a) * t; });
+    host.Bind("Length3(vector)", [](Vec3 v) -> double {
         return std::sqrt(static_cast<double>(v.x) * v.x + static_cast<double>(v.y) * v.y +
                          static_cast<double>(v.z) * v.z);
     });
-    host.Bind("Distance3", [](Vec3 a, Vec3 b) -> double {
+    host.Bind("Distance3(from, to)", [](Vec3 a, Vec3 b) -> double {
         double dx = static_cast<double>(b.x) - a.x;
         double dy = static_cast<double>(b.y) - a.y;
         double dz = static_cast<double>(b.z) - a.z;
         return std::sqrt(dx * dx + dy * dy + dz * dz);
     });
-    host.Bind("Normalize3", [](Vec3 v) -> Vec3 {
+    host.Bind("Normalize3(vector)", [](Vec3 v) -> Vec3 {
         double len = std::sqrt(static_cast<double>(v.x) * v.x + static_cast<double>(v.y) * v.y +
                                static_cast<double>(v.z) * v.z);
         if (len <= 1e-6) {
@@ -199,25 +199,25 @@ std::shared_ptr<StandardRandom> AddStandardLibrary(Host& host) {
         }
         return {static_cast<float>(v.x / len), static_cast<float>(v.y / len), static_cast<float>(v.z / len)};
     });
-    host.Bind("Dot3", [](Vec3 a, Vec3 b) -> double {
+    host.Bind("Dot3(lhs, rhs)", [](Vec3 a, Vec3 b) -> double {
         return static_cast<double>(a.x) * b.x + static_cast<double>(a.y) * b.y + static_cast<double>(a.z) * b.z;
     });
-    host.Bind("Cross", [](Vec3 a, Vec3 b) -> Vec3 {
+    host.Bind("Cross(lhs, rhs)", [](Vec3 a, Vec3 b) -> Vec3 {
         return {a.y * b.z - a.z * b.y, a.z * b.x - a.x * b.z, a.x * b.y - a.y * b.x};
     });
-    host.Bind("Lerp3", [](Vec3 a, Vec3 b, double t) -> Vec3 {
+    host.Bind("Lerp3(from, to, t)", [](Vec3 a, Vec3 b, double t) -> Vec3 {
         float ft = static_cast<float>(t);
         return {a.x + (b.x - a.x) * ft, a.y + (b.y - a.y) * ft, a.z + (b.z - a.z) * ft};
     });
-    host.Bind("Length4", [](Vec4 v) -> double {
+    host.Bind("Length4(vector)", [](Vec4 v) -> double {
         return std::sqrt(static_cast<double>(v.x) * v.x + static_cast<double>(v.y) * v.y +
                          static_cast<double>(v.z) * v.z + static_cast<double>(v.w) * v.w);
     });
-    host.Bind("Dot4", [](Vec4 a, Vec4 b) -> double {
+    host.Bind("Dot4(lhs, rhs)", [](Vec4 a, Vec4 b) -> double {
         return static_cast<double>(a.x) * b.x + static_cast<double>(a.y) * b.y + static_cast<double>(a.z) * b.z +
                static_cast<double>(a.w) * b.w;
     });
-    host.Bind("Normalize4", [](Vec4 v) -> Vec4 {
+    host.Bind("Normalize4(vector)", [](Vec4 v) -> Vec4 {
         double len = std::sqrt(static_cast<double>(v.x) * v.x + static_cast<double>(v.y) * v.y +
                                static_cast<double>(v.z) * v.z + static_cast<double>(v.w) * v.w);
         if (len <= 1e-6) {
@@ -227,7 +227,7 @@ std::shared_ptr<StandardRandom> AddStandardLibrary(Host& host) {
                 static_cast<float>(v.w / len)};
     });
     host.Bind("QuatIdentity", []() -> Quat { return {}; });
-    host.Bind("QuatFromAxisAngle", [](Vec3 axis, double radians) -> Quat {
+    host.Bind("QuatFromAxisAngle(axis, radians)", [](Vec3 axis, double radians) -> Quat {
         double len = std::sqrt(static_cast<double>(axis.x) * axis.x + static_cast<double>(axis.y) * axis.y +
                                static_cast<double>(axis.z) * axis.z);
         if (len <= 1e-6) {
@@ -238,7 +238,7 @@ std::shared_ptr<StandardRandom> AddStandardLibrary(Host& host) {
         return {static_cast<float>(axis.x * s), static_cast<float>(axis.y * s), static_cast<float>(axis.z * s),
                 static_cast<float>(std::cos(half))};
     });
-    host.Bind("QuatNormalize", [](Quat q) -> Quat {
+    host.Bind("QuatNormalize(quat)", [](Quat q) -> Quat {
         double len = std::sqrt(static_cast<double>(q.x) * q.x + static_cast<double>(q.y) * q.y +
                                static_cast<double>(q.z) * q.z + static_cast<double>(q.w) * q.w);
         if (len <= 1e-6) {
@@ -247,8 +247,8 @@ std::shared_ptr<StandardRandom> AddStandardLibrary(Host& host) {
         return {static_cast<float>(q.x / len), static_cast<float>(q.y / len), static_cast<float>(q.z / len),
                 static_cast<float>(q.w / len)};
     });
-    host.Bind("QuatConjugate", [](Quat q) -> Quat { return {-q.x, -q.y, -q.z, q.w}; });
-    host.Bind("QuatSlerp", [](Quat a, Quat b, double t) -> Quat {
+    host.Bind("QuatConjugate(quat)", [](Quat q) -> Quat { return {-q.x, -q.y, -q.z, q.w}; });
+    host.Bind("QuatSlerp(from, to, t)", [](Quat a, Quat b, double t) -> Quat {
         double dot = static_cast<double>(a.x) * b.x + static_cast<double>(a.y) * b.y +
                      static_cast<double>(a.z) * b.z + static_cast<double>(a.w) * b.w;
         if (dot < 0.0) {
@@ -277,37 +277,37 @@ std::shared_ptr<StandardRandom> AddStandardLibrary(Host& host) {
         return {static_cast<float>(s0 * a.x + s1 * b.x), static_cast<float>(s0 * a.y + s1 * b.y),
                 static_cast<float>(s0 * a.z + s1 * b.z), static_cast<float>(s0 * a.w + s1 * b.w)};
     });
-    host.Bind("LerpColor", [](Color a, Color b, double t) -> Color {
+    host.Bind("LerpColor(from, to, t)", [](Color a, Color b, double t) -> Color {
         float ft = static_cast<float>(t);
         return {a.r + (b.r - a.r) * ft, a.g + (b.g - a.g) * ft, a.b + (b.b - a.b) * ft,
                 a.a + (b.a - a.a) * ft};
     });
 
-    host.Bind("Ceil", [](double x) -> int64_t { return static_cast<int64_t>(std::ceil(x)); });
-    host.Bind("Sign", [](double x) -> double { return x > 0.0 ? 1.0 : (x < 0.0 ? -1.0 : 0.0); });
-    host.Bind("Pow", [](double base, double exp) -> double { return std::pow(base, exp); });
+    host.Bind("Ceil(x)", [](double x) -> int64_t { return static_cast<int64_t>(std::ceil(x)); });
+    host.Bind("Sign(x)", [](double x) -> double { return x > 0.0 ? 1.0 : (x < 0.0 ? -1.0 : 0.0); });
+    host.Bind("Pow(base, exp)", [](double base, double exp) -> double { return std::pow(base, exp); });
 
-    host.Bind("Sin", [](double rad) -> double { return std::sin(rad); });
-    host.Bind("Cos", [](double rad) -> double { return std::cos(rad); });
-    host.Bind("Tan", [](double rad) -> double { return std::tan(rad); });
-    host.Bind("Asin", [](double x) -> double { return std::asin(std::clamp(x, -1.0, 1.0)); });
-    host.Bind("Acos", [](double x) -> double { return std::acos(std::clamp(x, -1.0, 1.0)); });
-    host.Bind("Atan2", [](double y, double x) -> double { return std::atan2(y, x); });
-    host.Bind("DegToRad", [](double deg) -> double { return deg * (kPi / 180.0); });
-    host.Bind("RadToDeg", [](double rad) -> double { return rad * (180.0 / kPi); });
+    host.Bind("Sin(rad)", [](double rad) -> double { return std::sin(rad); });
+    host.Bind("Cos(rad)", [](double rad) -> double { return std::cos(rad); });
+    host.Bind("Tan(rad)", [](double rad) -> double { return std::tan(rad); });
+    host.Bind("Asin(x)", [](double x) -> double { return std::asin(std::clamp(x, -1.0, 1.0)); });
+    host.Bind("Acos(x)", [](double x) -> double { return std::acos(std::clamp(x, -1.0, 1.0)); });
+    host.Bind("Atan2(y, x)", [](double y, double x) -> double { return std::atan2(y, x); });
+    host.Bind("DegToRad(deg)", [](double deg) -> double { return deg * (kPi / 180.0); });
+    host.Bind("RadToDeg(rad)", [](double rad) -> double { return rad * (180.0 / kPi); });
 
-    host.Bind("Clamp01", [](double x) -> double { return std::clamp(x, 0.0, 1.0); });
-    host.Bind("InverseLerp", [](double a, double b, double v) -> double {
+    host.Bind("Clamp01(x)", [](double x) -> double { return std::clamp(x, 0.0, 1.0); });
+    host.Bind("InverseLerp(from, to, value)", [](double a, double b, double v) -> double {
         return a == b ? 0.0 : (v - a) / (b - a);
     });
-    host.Bind("SmoothStep", [](double edge0, double edge1, double x) -> double {
+    host.Bind("SmoothStep(edge0, edge1, x)", [](double edge0, double edge1, double x) -> double {
         if (edge0 == edge1) {
             return x < edge0 ? 0.0 : 1.0;
         }
         double t = std::clamp((x - edge0) / (edge1 - edge0), 0.0, 1.0);
         return t * t * (3.0 - 2.0 * t);
     });
-    host.Bind("MoveTowards", [](double current, double target, double maxDelta) -> double {
+    host.Bind("MoveTowards(current, target, maxDelta)", [](double current, double target, double maxDelta) -> double {
         if (maxDelta <= 0.0) {
             return current;
         }
@@ -317,21 +317,21 @@ std::shared_ptr<StandardRandom> AddStandardLibrary(Host& host) {
         }
         return current + (diff > 0.0 ? maxDelta : -maxDelta);
     });
-    host.Bind("Lerp2", [](Vec2 a, Vec2 b, double t) -> Vec2 {
+    host.Bind("Lerp2(from, to, t)", [](Vec2 a, Vec2 b, double t) -> Vec2 {
         float ft = static_cast<float>(t);
         return {a.x + (b.x - a.x) * ft, a.y + (b.y - a.y) * ft};
     });
 
     auto rng = std::make_shared<StandardRandom>();
-    host.Bind("RandomSeed", [rng](int64_t seed) { rng->Seed(static_cast<uint64_t>(seed)); });
+    host.Bind("RandomSeed(seed)", [rng](int64_t seed) { rng->Seed(static_cast<uint64_t>(seed)); });
     host.Bind("Random", [rng]() -> double { return rng->NextDouble(); });
-    host.Bind("RandomRange", [rng](double min, double max) -> double {
+    host.Bind("RandomRange(min, max)", [rng](double min, double max) -> double {
         if (min > max) {
             std::swap(min, max);
         }
         return min + (max - min) * rng->NextDouble();
     });
-    host.Bind("RandomInt", [rng](int64_t min, int64_t max) -> int64_t {
+    host.Bind("RandomInt(min, max)", [rng](int64_t min, int64_t max) -> int64_t {
         if (min > max) {
             std::swap(min, max);
         }
@@ -350,7 +350,7 @@ std::shared_ptr<StandardRandom> AddStandardLibrary(Host& host) {
         } while (r < threshold);
         return static_cast<int64_t>(static_cast<uint64_t>(min) + (r % bound));
     });
-    host.Bind("RandomChance", [rng](double p) -> bool {
+    host.Bind("RandomChance(probability)", [rng](double p) -> bool {
         if (p <= 0.0) {
             return false;
         }

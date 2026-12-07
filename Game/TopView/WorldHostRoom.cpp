@@ -81,7 +81,7 @@ void World::RegisterRoomHost() {
 
     host.Bind("AliveEnemyCount", [this]() -> int64_t { return static_cast<int64_t>(AliveEnemyCount()); });
 
-    framework::BindSelf(host, "SetBossPhase", enemies_, [this](Enemy& enemy, int64_t phase) {
+    framework::BindSelf(host, "SetBossPhase(phase)", enemies_, [this](Enemy& enemy, int64_t phase) {
         int nextPhase = static_cast<int>(phase);
         if (nextPhase >= 2 && enemy.phase < nextPhase) {
             EmitSfx(SfxId::BossPhase2);
@@ -89,7 +89,7 @@ void World::RegisterRoomHost() {
         enemy.phase = nextPhase;
     });
 
-    framework::BindSelf(host, "FireSpread", enemies_, [this](Enemy& enemy, loom::Vec2 dir, int64_t count,
+    framework::BindSelf(host, "FireSpread(dir, count, spreadDeg, speed, damage)", enemies_, [this](Enemy& enemy, loom::Vec2 dir, int64_t count,
                                                              double spreadDeg, double speed, int64_t damage) {
         if (enemy.dead || enemy.stunTicks > 0 || count <= 0 || speed <= 0.0 || damage <= 0) {
             return;
@@ -125,11 +125,11 @@ void World::RegisterRoomHost() {
     host.Bind("OpenFloorStairs", [this]() { OpenFloorStairs(); });
     host.Bind("SpawnSkillReward", [this]() { SpawnSkillReward(-1); });
     host.Bind("SpawnWeaponReward", [this]() { SpawnWeaponReward(-1); });
-    host.Bind("SpawnRelicChoice", [this](int64_t count) { SpawnRelicChoice(static_cast<int>(count)); });
+    host.Bind("SpawnRelicChoice(count)", [this](int64_t count) { SpawnRelicChoice(static_cast<int>(count)); });
     host.Bind("TriggerVictory", [this]() { TriggerVictory(); });
-    host.Bind("RestoreGuardStamina", [this](int64_t amount) { RestoreGuardStamina(static_cast<int>(amount)); });
+    host.Bind("RestoreGuardStamina(amount)", [this](int64_t amount) { RestoreGuardStamina(static_cast<int>(amount)); });
 
-    framework::BindSelf(host, "FireRing", enemies_, [this](Enemy& enemy, int64_t count, double speed, int64_t damage,
+    framework::BindSelf(host, "FireRing(count, speed, damage, angleOffsetDeg)", enemies_, [this](Enemy& enemy, int64_t count, double speed, int64_t damage,
                                                            double angleOffsetDeg) {
         if (enemy.dead || enemy.stunTicks > 0 || count <= 0 || speed <= 0.0 || damage <= 0) {
             return;
@@ -144,7 +144,7 @@ void World::RegisterRoomHost() {
         EmitSfx(SfxId::EnemyShoot);
     });
 
-    framework::BindSelf(host, "TeleportNearPlayer", enemies_, [this](Enemy& enemy, double minDist,
+    framework::BindSelf(host, "TeleportNearPlayer(minDist, maxDist)", enemies_, [this](Enemy& enemy, double minDist,
                                                                      double maxDist) -> bool {
         if (enemy.dead || enemy.stunTicks > 0) {
             return false;
@@ -189,7 +189,7 @@ void World::RegisterRoomHost() {
     host.Enum("RoomKind", {{"Start", 0}, {"Combat", 1}, {"Treasure", 2}, {"Boss", 3}, {"Shop", 4}});
 
     // 벽 안 좌표면 SpawnEnemyById 가 가까운 빈 칸으로 옮겨 스폰한다
-    host.Bind("SpawnEnemy", [this](std::string_view id, loom::Vec2 pos) -> loom::ObjectHandle {
+    host.Bind("SpawnEnemy(id, pos)", [this](std::string_view id, loom::Vec2 pos) -> loom::ObjectHandle {
         int idx = SpawnEnemyById(id, pos.x, pos.y);
         return idx >= 0 ? EnemyHandle(static_cast<size_t>(idx)) : loom::ObjectHandle::Null();
     });
@@ -227,7 +227,7 @@ void World::RegisterRoomHost() {
     });
 
     // 방 번호나 슬롯 번호가 범위 밖이면 방 가운데를 돌려준다. 방이 없으면 기본 방 크기로 잡는다
-    host.Bind("RoomSpawnPos", [this](int64_t index) -> loom::Vec2 {
+    host.Bind("RoomSpawnPos(index)", [this](int64_t index) -> loom::Vec2 {
         const DungeonRoom* currentRoom = CurrentRoomOrNull();
         if (!currentRoom) {
             return {TileOrigin(kRoomWidth) * 0.5f, TileOrigin(kRoomHeight) * 0.5f};
@@ -249,7 +249,7 @@ void World::RegisterRoomHost() {
         return static_cast<int64_t>(room->bossSpawns.size());
     });
 
-    host.Bind("RoomBossSpawnPos", [this](int64_t index) -> loom::Vec2 {
+    host.Bind("RoomBossSpawnPos(index)", [this](int64_t index) -> loom::Vec2 {
         const DungeonRoom* currentRoom = CurrentRoomOrNull();
         if (!currentRoom) {
             return {TileOrigin(kRoomWidth) * 0.5f, TileOrigin(kRoomHeight) * 0.35f};

@@ -120,13 +120,17 @@ struct HostFunction {
     bool property = false;             // 속성: 인자 없이 값을 돌려주고, 스크립트에서 괄호 없이 이름으로 읽는다(Position)
     bool objectMember = false;         // object 핸들의 멤버(.Hp, .Damage(10)). 첫 인자가 Object 여야 한다
     int formatParam = -1;              // 0 이상이면 그 위치의 인자가 포맷 문자열이고, 그 뒤 인자들이 {0}.. 에 대응한다
+    // 스크립트에 보이는 인자의 이름(object 멤버는 받는 쪽을 뺀다). 표시용(매니페스트·편집기)이라 호출 규칙에 끼지 않고 비어 있어도 된다.
+    // 등록할 때 이름을 "Clamp(x, lo, hi)" 처럼 적으면 Add 가 나눠 채우고, 수가 인자 수와 다르면 거부한다
+    std::vector<std::string> paramNames;
 };
 
 // C++ 이 스크립트에 거는 함수 목록. 컴파일러는 이름과 타입을 보고(컴파일 타임 검사), VM 은 번호로 부른다
 class Host {
 public:
     // 걸고 번호를 돌려준다. CALLHOST·CALLHOSTV 의 Bx 가 16비트라 65536 개까지다.
-    // 잘못된 등록이면 -1 을 돌려주고 error 에 이유를 적는다
+    // 잘못된 등록이면 -1 을 돌려주고 error 에 이유를 적는다.
+    // 아래 모든 등록 함수의 이름에는 인자 이름을 붙일 수 있다: "Clamp(x, lo, hi)", "WaitAnim(tag)" (HostFunction::paramNames)
     int Add(HostFunction function, std::string* error = nullptr);
 
     // C++ 함수를 걸면 인자·반환 타입을 함수의 시그니처에서 읽는다:

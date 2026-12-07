@@ -46,6 +46,7 @@
     {
       "name": "Abs",
       "params": ["float"],
+      "paramNames": ["x"],
       "variadic": false,
       "returns": "float",
       "waits": false,
@@ -56,6 +57,7 @@
     {
       "name": "Min",
       "params": ["float", "float"],
+      "paramNames": ["first", "second"],
       "variadic": false,
       "returns": "float",
       "waits": false,
@@ -66,6 +68,7 @@
     {
       "name": "Max",
       "params": ["float", "float"],
+      "paramNames": ["first", "second"],
       "variadic": false,
       "returns": "float",
       "waits": false,
@@ -76,6 +79,7 @@
     {
       "name": "Clamp",
       "params": ["float", "float", "float"],
+      "paramNames": ["x", "lo", "hi"],
       "variadic": false,
       "returns": "float",
       "waits": false,
@@ -86,6 +90,7 @@
     {
       "name": "Sqrt",
       "params": ["float"],
+      "paramNames": ["x"],
       "variadic": false,
       "returns": "float",
       "waits": false,
@@ -96,6 +101,7 @@
     {
       "name": "Floor",
       "params": ["float"],
+      "paramNames": ["x"],
       "variadic": false,
       "returns": "int",
       "waits": false,
@@ -106,6 +112,7 @@
     {
       "name": "Round",
       "params": ["float"],
+      "paramNames": ["x"],
       "variadic": false,
       "returns": "int",
       "waits": false,
@@ -116,6 +123,7 @@
     {
       "name": "Length",
       "params": ["vec2"],
+      "paramNames": ["vector"],
       "variadic": false,
       "returns": "float",
       "waits": false,
@@ -126,6 +134,7 @@
     {
       "name": "Distance",
       "params": ["vec2", "vec2"],
+      "paramNames": ["from", "to"],
       "variadic": false,
       "returns": "float",
       "waits": false,
@@ -136,6 +145,7 @@
     {
       "name": "Normalize",
       "params": ["vec2"],
+      "paramNames": ["vector"],
       "variadic": false,
       "returns": "vec2",
       "waits": false,
@@ -146,6 +156,7 @@
     {
       "name": "Dot",
       "params": ["vec2", "vec2"],
+      "paramNames": ["lhs", "rhs"],
       "variadic": false,
       "returns": "float",
       "waits": false,
@@ -156,6 +167,7 @@
     {
       "name": "AbsInt",
       "params": ["int"],
+      "paramNames": ["x"],
       "variadic": false,
       "returns": "int",
       "waits": false,
@@ -166,6 +178,7 @@
     {
       "name": "MinInt",
       "params": ["int", "int"],
+      "paramNames": ["first", "second"],
       "variadic": false,
       "returns": "int",
       "waits": false,
@@ -176,6 +189,7 @@
     {
       "name": "MaxInt",
       "params": ["int", "int"],
+      "paramNames": ["first", "second"],
       "variadic": false,
       "returns": "int",
       "waits": false,
@@ -186,6 +200,7 @@
     {
       "name": "ClampInt",
       "params": ["int", "int", "int"],
+      "paramNames": ["x", "lo", "hi"],
       "variadic": false,
       "returns": "int",
       "waits": false,
@@ -196,6 +211,7 @@
     {
       "name": "StrLen",
       "params": ["string"],
+      "paramNames": ["text"],
       "variadic": false,
       "returns": "int",
       "waits": false,
@@ -206,6 +222,7 @@
     {
       "name": "Substr",
       "params": ["string", "int", "int"],
+      "paramNames": ["text", "start", "length"],
       "variadic": false,
       "returns": "string",
       "waits": false,
@@ -216,6 +233,7 @@
     {
       "name": "Find",
       "params": ["string", "string"],
+      "paramNames": ["text", "needle"],
       "variadic": false,
       "returns": "int",
       "waits": false,
@@ -226,6 +244,7 @@
     {
       "name": "Contains",
       "params": ["string", "string"],
+      "paramNames": ["text", "needle"],
       "variadic": false,
       "returns": "bool",
       "waits": false,
@@ -236,6 +255,7 @@
     {
       "name": "StartsWith",
       "params": ["string", "string"],
+      "paramNames": ["text", "prefix"],
       "variadic": false,
       "returns": "bool",
       "waits": false,
@@ -246,6 +266,7 @@
     {
       "name": "EndsWith",
       "params": ["string", "string"],
+      "paramNames": ["text", "suffix"],
       "variadic": false,
       "returns": "bool",
       "waits": false,
@@ -256,6 +277,7 @@
     {
       "name": "ToString",
       "params": ["any"],
+      "paramNames": ["value"],
       "variadic": false,
       "returns": "string",
       "waits": false,
@@ -266,6 +288,7 @@
     {
       "name": "Lerp",
       "params": ["float", "float", "float"],
+      "paramNames": ["from", "to", "t"],
       "variadic": false,
       "returns": "float",
       "waits": false,
@@ -276,6 +299,7 @@
     {
       "name": "Length3",
       "params": ["vec3"],
+      "paramNames": ["vector"],
       "variadic": false,
       "returns": "float",
       "waits": false,
@@ -286,6 +310,7 @@
     {
       "name": "Distance3",
       "params": ["vec3", "vec3"],
+      "paramNames": ["from", "to"],
       "variadic": false,
       "returns": "float",
       "waits": false,
@@ -296,6 +321,7 @@
     {
       "name": "Normalize3",
       "params": ["vec3"],
+      "paramNames": ["vector"],
       "variadic": false,
       "returns": "vec3",
       "waits": false,
@@ -306,6 +332,7 @@
     {
       "name": "Dot3",
       "params": ["vec3", "vec3"],
+      "paramNames": ["lhs", "rhs"],
       "variadic": false,
       "returns": "float",
       "waits": false,
@@ -316,6 +343,7 @@
     {
       "name": "Cross",
       "params": ["vec3", "vec3"],
+      "paramNames": ["lhs", "rhs"],
       "variadic": false,
       "returns": "vec3",
       "waits": false,
@@ -326,6 +354,7 @@
     {
       "name": "Lerp3",
       "params": ["vec3", "vec3", "float"],
+      "paramNames": ["from", "to", "t"],
       "variadic": false,
       "returns": "vec3",
       "waits": false,
@@ -336,6 +365,7 @@
     {
       "name": "Length4",
       "params": ["vec4"],
+      "paramNames": ["vector"],
       "variadic": false,
       "returns": "float",
       "waits": false,
@@ -346,6 +376,7 @@
     {
       "name": "Dot4",
       "params": ["vec4", "vec4"],
+      "paramNames": ["lhs", "rhs"],
       "variadic": false,
       "returns": "float",
       "waits": false,
@@ -356,6 +387,7 @@
     {
       "name": "Normalize4",
       "params": ["vec4"],
+      "paramNames": ["vector"],
       "variadic": false,
       "returns": "vec4",
       "waits": false,
@@ -366,6 +398,7 @@
     {
       "name": "QuatIdentity",
       "params": [],
+      "paramNames": [],
       "variadic": false,
       "returns": "quat",
       "waits": false,
@@ -376,6 +409,7 @@
     {
       "name": "QuatFromAxisAngle",
       "params": ["vec3", "float"],
+      "paramNames": ["axis", "radians"],
       "variadic": false,
       "returns": "quat",
       "waits": false,
@@ -386,6 +420,7 @@
     {
       "name": "QuatNormalize",
       "params": ["quat"],
+      "paramNames": ["quat"],
       "variadic": false,
       "returns": "quat",
       "waits": false,
@@ -396,6 +431,7 @@
     {
       "name": "QuatConjugate",
       "params": ["quat"],
+      "paramNames": ["quat"],
       "variadic": false,
       "returns": "quat",
       "waits": false,
@@ -406,6 +442,7 @@
     {
       "name": "QuatSlerp",
       "params": ["quat", "quat", "float"],
+      "paramNames": ["from", "to", "t"],
       "variadic": false,
       "returns": "quat",
       "waits": false,
@@ -416,6 +453,7 @@
     {
       "name": "LerpColor",
       "params": ["color", "color", "float"],
+      "paramNames": ["from", "to", "t"],
       "variadic": false,
       "returns": "color",
       "waits": false,
@@ -426,6 +464,7 @@
     {
       "name": "Ceil",
       "params": ["float"],
+      "paramNames": ["x"],
       "variadic": false,
       "returns": "int",
       "waits": false,
@@ -436,6 +475,7 @@
     {
       "name": "Sign",
       "params": ["float"],
+      "paramNames": ["x"],
       "variadic": false,
       "returns": "float",
       "waits": false,
@@ -446,6 +486,7 @@
     {
       "name": "Pow",
       "params": ["float", "float"],
+      "paramNames": ["base", "exp"],
       "variadic": false,
       "returns": "float",
       "waits": false,
@@ -456,6 +497,7 @@
     {
       "name": "Sin",
       "params": ["float"],
+      "paramNames": ["rad"],
       "variadic": false,
       "returns": "float",
       "waits": false,
@@ -466,6 +508,7 @@
     {
       "name": "Cos",
       "params": ["float"],
+      "paramNames": ["rad"],
       "variadic": false,
       "returns": "float",
       "waits": false,
@@ -476,6 +519,7 @@
     {
       "name": "Tan",
       "params": ["float"],
+      "paramNames": ["rad"],
       "variadic": false,
       "returns": "float",
       "waits": false,
@@ -486,6 +530,7 @@
     {
       "name": "Asin",
       "params": ["float"],
+      "paramNames": ["x"],
       "variadic": false,
       "returns": "float",
       "waits": false,
@@ -496,6 +541,7 @@
     {
       "name": "Acos",
       "params": ["float"],
+      "paramNames": ["x"],
       "variadic": false,
       "returns": "float",
       "waits": false,
@@ -506,6 +552,7 @@
     {
       "name": "Atan2",
       "params": ["float", "float"],
+      "paramNames": ["y", "x"],
       "variadic": false,
       "returns": "float",
       "waits": false,
@@ -516,6 +563,7 @@
     {
       "name": "DegToRad",
       "params": ["float"],
+      "paramNames": ["deg"],
       "variadic": false,
       "returns": "float",
       "waits": false,
@@ -526,6 +574,7 @@
     {
       "name": "RadToDeg",
       "params": ["float"],
+      "paramNames": ["rad"],
       "variadic": false,
       "returns": "float",
       "waits": false,
@@ -536,6 +585,7 @@
     {
       "name": "Clamp01",
       "params": ["float"],
+      "paramNames": ["x"],
       "variadic": false,
       "returns": "float",
       "waits": false,
@@ -546,6 +596,7 @@
     {
       "name": "InverseLerp",
       "params": ["float", "float", "float"],
+      "paramNames": ["from", "to", "value"],
       "variadic": false,
       "returns": "float",
       "waits": false,
@@ -556,6 +607,7 @@
     {
       "name": "SmoothStep",
       "params": ["float", "float", "float"],
+      "paramNames": ["edge0", "edge1", "x"],
       "variadic": false,
       "returns": "float",
       "waits": false,
@@ -566,6 +618,7 @@
     {
       "name": "MoveTowards",
       "params": ["float", "float", "float"],
+      "paramNames": ["current", "target", "maxDelta"],
       "variadic": false,
       "returns": "float",
       "waits": false,
@@ -576,6 +629,7 @@
     {
       "name": "Lerp2",
       "params": ["vec2", "vec2", "float"],
+      "paramNames": ["from", "to", "t"],
       "variadic": false,
       "returns": "vec2",
       "waits": false,
@@ -586,6 +640,7 @@
     {
       "name": "RandomSeed",
       "params": ["int"],
+      "paramNames": ["seed"],
       "variadic": false,
       "returns": null,
       "waits": false,
@@ -596,6 +651,7 @@
     {
       "name": "Random",
       "params": [],
+      "paramNames": [],
       "variadic": false,
       "returns": "float",
       "waits": false,
@@ -606,6 +662,7 @@
     {
       "name": "RandomRange",
       "params": ["float", "float"],
+      "paramNames": ["min", "max"],
       "variadic": false,
       "returns": "float",
       "waits": false,
@@ -616,6 +673,7 @@
     {
       "name": "RandomInt",
       "params": ["int", "int"],
+      "paramNames": ["min", "max"],
       "variadic": false,
       "returns": "int",
       "waits": false,
@@ -626,6 +684,7 @@
     {
       "name": "RandomChance",
       "params": ["float"],
+      "paramNames": ["probability"],
       "variadic": false,
       "returns": "bool",
       "waits": false,
@@ -636,6 +695,7 @@
     {
       "name": "Pos",
       "params": ["object"],
+      "paramNames": [],
       "variadic": false,
       "returns": "vec2",
       "waits": false,
@@ -646,6 +706,7 @@
     {
       "name": "Hp",
       "params": ["object"],
+      "paramNames": [],
       "variadic": false,
       "returns": "int",
       "waits": false,
@@ -656,6 +717,7 @@
     {
       "name": "IsAlive",
       "params": ["object"],
+      "paramNames": [],
       "variadic": false,
       "returns": "bool",
       "waits": false,
@@ -666,6 +728,7 @@
     {
       "name": "MaxHp",
       "params": ["object"],
+      "paramNames": [],
       "variadic": false,
       "returns": "int",
       "waits": false,
@@ -676,6 +739,7 @@
     {
       "name": "Speed",
       "params": ["object"],
+      "paramNames": [],
       "variadic": false,
       "returns": "float",
       "waits": false,
@@ -686,6 +750,7 @@
     {
       "name": "Damage",
       "params": ["object"],
+      "paramNames": [],
       "variadic": false,
       "returns": "int",
       "waits": false,
@@ -696,6 +761,7 @@
     {
       "name": "Facing",
       "params": ["object"],
+      "paramNames": [],
       "variadic": false,
       "returns": "vec2",
       "waits": false,
@@ -706,6 +772,7 @@
     {
       "name": "PlayerPos",
       "params": [],
+      "paramNames": [],
       "variadic": false,
       "returns": "vec2",
       "waits": false,
@@ -716,6 +783,7 @@
     {
       "name": "PlayerHp",
       "params": [],
+      "paramNames": [],
       "variadic": false,
       "returns": "int",
       "waits": false,
@@ -726,6 +794,7 @@
     {
       "name": "PlayerMaxHp",
       "params": [],
+      "paramNames": [],
       "variadic": false,
       "returns": "int",
       "waits": false,
@@ -736,6 +805,7 @@
     {
       "name": "PlayerAttackDamage",
       "params": [],
+      "paramNames": [],
       "variadic": false,
       "returns": "int",
       "waits": false,
@@ -746,6 +816,7 @@
     {
       "name": "LastAttackWasCounter",
       "params": [],
+      "paramNames": [],
       "variadic": false,
       "returns": "bool",
       "waits": false,
@@ -756,6 +827,7 @@
     {
       "name": "FireSwordBeam",
       "params": ["bool"],
+      "paramNames": ["empowered"],
       "variadic": false,
       "returns": null,
       "waits": false,
@@ -766,6 +838,7 @@
     {
       "name": "MoveTowardPlayer",
       "params": ["float"],
+      "paramNames": ["speed"],
       "variadic": false,
       "returns": null,
       "waits": false,
@@ -776,6 +849,7 @@
     {
       "name": "MoveDir",
       "params": ["vec2", "float"],
+      "paramNames": ["dir", "speed"],
       "variadic": false,
       "returns": null,
       "waits": false,
@@ -786,6 +860,7 @@
     {
       "name": "StopMove",
       "params": [],
+      "paramNames": [],
       "variadic": false,
       "returns": null,
       "waits": false,
@@ -796,6 +871,7 @@
     {
       "name": "SetTelegraph",
       "params": ["int", "int"],
+      "paramNames": ["kind", "ticks"],
       "variadic": false,
       "returns": null,
       "waits": false,
@@ -806,6 +882,7 @@
     {
       "name": "MeleeAttack",
       "params": ["float", "int", "bool"],
+      "paramNames": ["range", "damage", "unparryable"],
       "variadic": false,
       "returns": null,
       "waits": false,
@@ -816,6 +893,7 @@
     {
       "name": "FireProjectile",
       "params": ["vec2", "float", "int"],
+      "paramNames": ["dir", "speed", "damage"],
       "variadic": false,
       "returns": null,
       "waits": false,
@@ -826,6 +904,7 @@
     {
       "name": "SetDead",
       "params": [],
+      "paramNames": [],
       "variadic": false,
       "returns": null,
       "waits": false,
@@ -836,6 +915,7 @@
     {
       "name": "SetSpikeState",
       "params": ["int"],
+      "paramNames": ["state"],
       "variadic": false,
       "returns": null,
       "waits": false,
@@ -846,6 +926,7 @@
     {
       "name": "LockDoors",
       "params": [],
+      "paramNames": [],
       "variadic": false,
       "returns": null,
       "waits": false,
@@ -856,6 +937,7 @@
     {
       "name": "UnlockDoors",
       "params": [],
+      "paramNames": [],
       "variadic": false,
       "returns": null,
       "waits": false,
@@ -866,6 +948,7 @@
     {
       "name": "SpawnRoomEnemies",
       "params": [],
+      "paramNames": [],
       "variadic": false,
       "returns": null,
       "waits": false,
@@ -876,6 +959,7 @@
     {
       "name": "AliveEnemyCount",
       "params": [],
+      "paramNames": [],
       "variadic": false,
       "returns": "int",
       "waits": false,
@@ -886,6 +970,7 @@
     {
       "name": "SetBossPhase",
       "params": ["int"],
+      "paramNames": ["phase"],
       "variadic": false,
       "returns": null,
       "waits": false,
@@ -896,6 +981,7 @@
     {
       "name": "FireSpread",
       "params": ["vec2", "int", "float", "float", "int"],
+      "paramNames": ["dir", "count", "spreadDeg", "speed", "damage"],
       "variadic": false,
       "returns": null,
       "waits": false,
@@ -906,6 +992,7 @@
     {
       "name": "MarkFloorCleared",
       "params": [],
+      "paramNames": [],
       "variadic": false,
       "returns": null,
       "waits": false,
@@ -916,6 +1003,7 @@
     {
       "name": "FloorNumber",
       "params": [],
+      "paramNames": [],
       "variadic": false,
       "returns": "int",
       "waits": false,
@@ -926,6 +1014,7 @@
     {
       "name": "MaxFloors",
       "params": [],
+      "paramNames": [],
       "variadic": false,
       "returns": "int",
       "waits": false,
@@ -936,6 +1025,7 @@
     {
       "name": "RoomCenter",
       "params": [],
+      "paramNames": [],
       "variadic": false,
       "returns": "vec2",
       "waits": false,
@@ -946,6 +1036,7 @@
     {
       "name": "WasRoomDamaged",
       "params": [],
+      "paramNames": [],
       "variadic": false,
       "returns": "bool",
       "waits": false,
@@ -956,6 +1047,7 @@
     {
       "name": "OpenFloorStairs",
       "params": [],
+      "paramNames": [],
       "variadic": false,
       "returns": null,
       "waits": false,
@@ -966,6 +1058,7 @@
     {
       "name": "SpawnSkillReward",
       "params": [],
+      "paramNames": [],
       "variadic": false,
       "returns": null,
       "waits": false,
@@ -976,6 +1069,7 @@
     {
       "name": "SpawnWeaponReward",
       "params": [],
+      "paramNames": [],
       "variadic": false,
       "returns": null,
       "waits": false,
@@ -986,6 +1080,7 @@
     {
       "name": "SpawnRelicChoice",
       "params": ["int"],
+      "paramNames": ["count"],
       "variadic": false,
       "returns": null,
       "waits": false,
@@ -996,6 +1091,7 @@
     {
       "name": "TriggerVictory",
       "params": [],
+      "paramNames": [],
       "variadic": false,
       "returns": null,
       "waits": false,
@@ -1006,6 +1102,7 @@
     {
       "name": "RestoreGuardStamina",
       "params": ["int"],
+      "paramNames": ["amount"],
       "variadic": false,
       "returns": null,
       "waits": false,
@@ -1016,6 +1113,7 @@
     {
       "name": "FireRing",
       "params": ["int", "float", "int", "float"],
+      "paramNames": ["count", "speed", "damage", "angleOffsetDeg"],
       "variadic": false,
       "returns": null,
       "waits": false,
@@ -1026,6 +1124,7 @@
     {
       "name": "TeleportNearPlayer",
       "params": ["float", "float"],
+      "paramNames": ["minDist", "maxDist"],
       "variadic": false,
       "returns": "bool",
       "waits": false,
@@ -1036,6 +1135,7 @@
     {
       "name": "SpawnEnemy",
       "params": ["string", "vec2"],
+      "paramNames": ["id", "pos"],
       "variadic": false,
       "returns": "object",
       "waits": false,
@@ -1046,6 +1146,7 @@
     {
       "name": "RoomKindCurrent",
       "params": [],
+      "paramNames": [],
       "variadic": false,
       "returns": "int",
       "waits": false,
@@ -1056,6 +1157,7 @@
     {
       "name": "RoomDepth",
       "params": [],
+      "paramNames": [],
       "variadic": false,
       "returns": "int",
       "waits": false,
@@ -1066,6 +1168,7 @@
     {
       "name": "IsRewardRoom",
       "params": [],
+      "paramNames": [],
       "variadic": false,
       "returns": "bool",
       "waits": false,
@@ -1076,6 +1179,7 @@
     {
       "name": "RoomSpawnCount",
       "params": [],
+      "paramNames": [],
       "variadic": false,
       "returns": "int",
       "waits": false,
@@ -1086,6 +1190,7 @@
     {
       "name": "RoomSpawnPos",
       "params": ["int"],
+      "paramNames": ["index"],
       "variadic": false,
       "returns": "vec2",
       "waits": false,
@@ -1096,6 +1201,7 @@
     {
       "name": "RoomBossSpawnCount",
       "params": [],
+      "paramNames": [],
       "variadic": false,
       "returns": "int",
       "waits": false,
@@ -1106,6 +1212,7 @@
     {
       "name": "RoomBossSpawnPos",
       "params": ["int"],
+      "paramNames": ["index"],
       "variadic": false,
       "returns": "vec2",
       "waits": false,
@@ -1116,6 +1223,7 @@
     {
       "name": "SetPlayerStats",
       "params": ["int", "int", "int", "float"],
+      "paramNames": ["maxHp", "hp", "attackDamage", "speed"],
       "variadic": false,
       "returns": null,
       "waits": false,
@@ -1126,6 +1234,7 @@
     {
       "name": "GrantRelicById",
       "params": ["string"],
+      "paramNames": ["id"],
       "variadic": false,
       "returns": "bool",
       "waits": false,
@@ -1136,6 +1245,7 @@
     {
       "name": "SetPlayerFlag",
       "params": ["int", "bool"],
+      "paramNames": ["flag", "enabled"],
       "variadic": false,
       "returns": null,
       "waits": false,
@@ -1146,6 +1256,7 @@
     {
       "name": "AddPlayerMod",
       "params": ["int", "float"],
+      "paramNames": ["mod", "delta"],
       "variadic": false,
       "returns": null,
       "waits": false,
@@ -1156,6 +1267,7 @@
     {
       "name": "PlayerFacing",
       "params": [],
+      "paramNames": [],
       "variadic": false,
       "returns": "vec2",
       "waits": false,
@@ -1166,6 +1278,7 @@
     {
       "name": "RotateVec2",
       "params": ["vec2", "float"],
+      "paramNames": ["vec", "deg"],
       "variadic": false,
       "returns": "vec2",
       "waits": false,
@@ -1176,6 +1289,7 @@
     {
       "name": "HealPlayer",
       "params": ["int"],
+      "paramNames": ["amount"],
       "variadic": false,
       "returns": null,
       "waits": false,
@@ -1186,6 +1300,7 @@
     {
       "name": "GrantParryCounter",
       "params": [],
+      "paramNames": [],
       "variadic": false,
       "returns": null,
       "waits": false,
@@ -1196,6 +1311,7 @@
     {
       "name": "PlayerShockwave",
       "params": ["float", "int", "float"],
+      "paramNames": ["radius", "damage", "knockbackSpeed"],
       "variadic": false,
       "returns": null,
       "waits": false,
@@ -1206,6 +1322,7 @@
     {
       "name": "FirePlayerProjectile",
       "params": ["vec2", "vec2", "float", "int"],
+      "paramNames": ["pos", "dir", "speed", "damage"],
       "variadic": false,
       "returns": null,
       "waits": false,
@@ -1216,6 +1333,7 @@
     {
       "name": "DashPlayer",
       "params": ["vec2", "float"],
+      "paramNames": ["dir", "distance"],
       "variadic": false,
       "returns": null,
       "waits": false,
@@ -1226,6 +1344,7 @@
     {
       "name": "EquipSkill",
       "params": ["string"],
+      "paramNames": ["id"],
       "variadic": false,
       "returns": "bool",
       "waits": false,
@@ -1236,6 +1355,7 @@
     {
       "name": "EquipWeapon",
       "params": ["string"],
+      "paramNames": ["id"],
       "variadic": false,
       "returns": "bool",
       "waits": false,
@@ -1246,6 +1366,7 @@
     {
       "name": "PlayerMeleeBox",
       "params": ["float", "float", "float", "int", "float", "int", "float"],
+      "paramNames": ["forwardOffset", "range", "halfWidth", "damageBonus", "knockbackScale", "lungeTicks", "lungeSpeed"],
       "variadic": false,
       "returns": null,
       "waits": false,
@@ -1256,6 +1377,7 @@
     {
       "name": "SpawnHeart",
       "params": ["vec2"],
+      "paramNames": ["pos"],
       "variadic": false,
       "returns": null,
       "waits": false,
@@ -1266,6 +1388,7 @@
     {
       "name": "SpawnDrop",
       "params": ["int", "vec2"],
+      "paramNames": ["kind", "pos"],
       "variadic": false,
       "returns": null,
       "waits": false,
@@ -1276,6 +1399,7 @@
     {
       "name": "PlayerShield",
       "params": [],
+      "paramNames": [],
       "variadic": false,
       "returns": "int",
       "waits": false,
@@ -1286,6 +1410,7 @@
     {
       "name": "Send",
       "params": ["object", "string", "any"],
+      "paramNames": ["event", "args"],
       "variadic": true,
       "returns": "bool",
       "waits": false,
@@ -1296,6 +1421,7 @@
     {
       "name": "Log",
       "params": ["string", "any"],
+      "paramNames": ["format", "args"],
       "variadic": true,
       "returns": null,
       "waits": false,
@@ -1306,6 +1432,7 @@
     {
       "name": "WaitMoveTo",
       "params": ["vec2", "float"],
+      "paramNames": ["to", "speed"],
       "variadic": false,
       "returns": null,
       "waits": true,
@@ -1316,6 +1443,7 @@
     {
       "name": "WaitDash",
       "params": ["vec2", "float", "int", "int", "bool"],
+      "paramNames": ["dir", "speed", "durationTicks", "damage", "unparryable"],
       "variadic": false,
       "returns": null,
       "waits": true,
@@ -1326,6 +1454,7 @@
     {
       "name": "CanAttack",
       "params": [],
+      "paramNames": [],
       "variadic": false,
       "returns": "bool",
       "waits": false,
@@ -1336,6 +1465,7 @@
     {
       "name": "CanRoll",
       "params": [],
+      "paramNames": [],
       "variadic": false,
       "returns": "bool",
       "waits": false,
@@ -1346,6 +1476,7 @@
     {
       "name": "CanPlayerSkill",
       "params": [],
+      "paramNames": [],
       "variadic": false,
       "returns": "bool",
       "waits": false,
@@ -1356,6 +1487,7 @@
     {
       "name": "CanGuardCancel",
       "params": [],
+      "paramNames": [],
       "variadic": false,
       "returns": "bool",
       "waits": false,
@@ -1366,6 +1498,7 @@
     {
       "name": "TryPlayerInteract",
       "params": [],
+      "paramNames": [],
       "variadic": false,
       "returns": "bool",
       "waits": false,
@@ -1376,6 +1509,7 @@
     {
       "name": "SetMoveScale",
       "params": ["float"],
+      "paramNames": ["scale"],
       "variadic": false,
       "returns": null,
       "waits": false,
@@ -1386,6 +1520,7 @@
     {
       "name": "SetLockFacing",
       "params": ["bool"],
+      "paramNames": ["locked"],
       "variadic": false,
       "returns": null,
       "waits": false,
@@ -1396,6 +1531,7 @@
     {
       "name": "WeaponCooldownTicks",
       "params": [],
+      "paramNames": [],
       "variadic": false,
       "returns": "int",
       "waits": false,
@@ -1406,6 +1542,7 @@
     {
       "name": "PlayerBeginAttack",
       "params": ["int", "int"],
+      "paramNames": ["cooldownTicks", "visualTicks"],
       "variadic": false,
       "returns": null,
       "waits": false,
@@ -1416,6 +1553,7 @@
     {
       "name": "BeginGuard",
       "params": [],
+      "paramNames": [],
       "variadic": false,
       "returns": null,
       "waits": false,
@@ -1426,6 +1564,7 @@
     {
       "name": "EndGuard",
       "params": [],
+      "paramNames": [],
       "variadic": false,
       "returns": null,
       "waits": false,
@@ -1436,6 +1575,7 @@
     {
       "name": "RegenGuardStamina",
       "params": [],
+      "paramNames": [],
       "variadic": false,
       "returns": null,
       "waits": false,
@@ -1446,6 +1586,7 @@
     {
       "name": "BeginRoll",
       "params": [],
+      "paramNames": [],
       "variadic": false,
       "returns": null,
       "waits": false,
@@ -1456,6 +1597,7 @@
     {
       "name": "EndRoll",
       "params": [],
+      "paramNames": [],
       "variadic": false,
       "returns": null,
       "waits": false,
@@ -1466,6 +1608,7 @@
     {
       "name": "WaitRoll",
       "params": [],
+      "paramNames": [],
       "variadic": false,
       "returns": null,
       "waits": true,
@@ -1476,6 +1619,7 @@
     {
       "name": "PlayerCastSkill",
       "params": [],
+      "paramNames": [],
       "variadic": false,
       "returns": null,
       "waits": false,
@@ -1486,6 +1630,7 @@
     {
       "name": "IsAttackHeld",
       "params": [],
+      "paramNames": [],
       "variadic": false,
       "returns": "bool",
       "waits": false,
@@ -1496,6 +1641,7 @@
     {
       "name": "BeginCharge",
       "params": [],
+      "paramNames": [],
       "variadic": false,
       "returns": null,
       "waits": false,
@@ -1506,6 +1652,7 @@
     {
       "name": "EndCharge",
       "params": [],
+      "paramNames": [],
       "variadic": false,
       "returns": null,
       "waits": false,
@@ -1516,6 +1663,7 @@
     {
       "name": "IsChargeReady",
       "params": [],
+      "paramNames": [],
       "variadic": false,
       "returns": "bool",
       "waits": false,
@@ -1526,6 +1674,7 @@
     {
       "name": "WaitSpinAttack",
       "params": [],
+      "paramNames": [],
       "variadic": false,
       "returns": null,
       "waits": true,
@@ -1536,6 +1685,7 @@
     {
       "name": "WaitGuardBreak",
       "params": [],
+      "paramNames": [],
       "variadic": false,
       "returns": null,
       "waits": true,
@@ -1546,6 +1696,7 @@
     {
       "name": "WaitSay",
       "params": ["string", "string", "any"],
+      "paramNames": ["speaker", "format", "args"],
       "variadic": true,
       "returns": null,
       "waits": true,
@@ -1556,6 +1707,7 @@
     {
       "name": "WaitChoose",
       "params": ["string"],
+      "paramNames": ["options"],
       "variadic": true,
       "returns": "int",
       "waits": true,
@@ -1566,6 +1718,7 @@
     {
       "name": "PlayerGold",
       "params": [],
+      "paramNames": [],
       "variadic": false,
       "returns": "int",
       "waits": false,
@@ -1576,6 +1729,7 @@
     {
       "name": "SpawnGold",
       "params": ["vec2", "int"],
+      "paramNames": ["pos", "amount"],
       "variadic": false,
       "returns": null,
       "waits": false,
@@ -1586,6 +1740,7 @@
     {
       "name": "DropGold",
       "params": ["int"],
+      "paramNames": ["amount"],
       "variadic": false,
       "returns": null,
       "waits": false,
@@ -1596,6 +1751,7 @@
     {
       "name": "ShopShelfCount",
       "params": [],
+      "paramNames": [],
       "variadic": false,
       "returns": "int",
       "waits": false,
@@ -1606,6 +1762,7 @@
     {
       "name": "ShopItemName",
       "params": ["int"],
+      "paramNames": ["slot"],
       "variadic": false,
       "returns": "string",
       "waits": false,
@@ -1616,6 +1773,7 @@
     {
       "name": "ShopItemPrice",
       "params": ["int"],
+      "paramNames": ["slot"],
       "variadic": false,
       "returns": "int",
       "waits": false,
@@ -1626,6 +1784,7 @@
     {
       "name": "IsShopItemSold",
       "params": ["int"],
+      "paramNames": ["slot"],
       "variadic": false,
       "returns": "bool",
       "waits": false,
@@ -1636,6 +1795,7 @@
     {
       "name": "ShopItemLabel",
       "params": ["int"],
+      "paramNames": ["slot"],
       "variadic": false,
       "returns": "string",
       "waits": false,
@@ -1646,6 +1806,7 @@
     {
       "name": "BuyShopItem",
       "params": ["int"],
+      "paramNames": ["slot"],
       "variadic": false,
       "returns": "int",
       "waits": false,
@@ -1656,6 +1817,7 @@
     {
       "name": "UnlockAltarName",
       "params": ["int"],
+      "paramNames": ["index"],
       "variadic": false,
       "returns": "string",
       "waits": false,
@@ -1666,6 +1828,7 @@
     {
       "name": "UnlockAltarCost",
       "params": ["int"],
+      "paramNames": ["index"],
       "variadic": false,
       "returns": "int",
       "waits": false,
@@ -1676,6 +1839,7 @@
     {
       "name": "MetaShards",
       "params": [],
+      "paramNames": [],
       "variadic": false,
       "returns": "int",
       "waits": false,
@@ -1686,6 +1850,7 @@
     {
       "name": "UnlockAltar",
       "params": ["int"],
+      "paramNames": ["index"],
       "variadic": false,
       "returns": "int",
       "waits": false,
@@ -1696,6 +1861,7 @@
     {
       "name": "CurseHpCost",
       "params": [],
+      "paramNames": [],
       "variadic": false,
       "returns": "int",
       "waits": false,
@@ -1706,6 +1872,7 @@
     {
       "name": "CursePayable",
       "params": [],
+      "paramNames": [],
       "variadic": false,
       "returns": "bool",
       "waits": false,
@@ -1716,6 +1883,7 @@
     {
       "name": "CurseOfferLabel",
       "params": ["int"],
+      "paramNames": ["choice"],
       "variadic": false,
       "returns": "string",
       "waits": false,
@@ -1726,6 +1894,7 @@
     {
       "name": "AcceptCurse",
       "params": ["int"],
+      "paramNames": ["choice"],
       "variadic": false,
       "returns": "int",
       "waits": false,

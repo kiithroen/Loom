@@ -12,7 +12,7 @@ using namespace detail;
 void World::RegisterPlayerStatHost() {
     auto& host = runtime_.Host();
 
-    host.Bind("SetPlayerStats", [this](int64_t maxHp, int64_t hp, int64_t attackDamage, double speed) {
+    host.Bind("SetPlayerStats(maxHp, hp, attackDamage, speed)", [this](int64_t maxHp, int64_t hp, int64_t attackDamage, double speed) {
         if (maxHp > 0) {
             player_.maxHp = static_cast<int>(maxHp);
         }
@@ -27,7 +27,7 @@ void World::RegisterPlayerStatHost() {
         }
     });
 
-    host.Bind("GrantRelicById", [this](std::string_view id) -> bool {
+    host.Bind("GrantRelicById(id)", [this](std::string_view id) -> bool {
         return GrantRelic(id);
     });
 
@@ -38,7 +38,7 @@ void World::RegisterPlayerStatHost() {
                             {"RollCooldownScale", 3},
                             {"SkillCooldownScale", 4}});
 
-    host.Bind("SetPlayerFlag", [this](int64_t flag, bool enabled) {
+    host.Bind("SetPlayerFlag(flag, enabled)", [this](int64_t flag, bool enabled) {
         if (flag == 0) {
             player_.mods.spikeImmune = enabled;
         } else if (flag == 1) {
@@ -48,7 +48,7 @@ void World::RegisterPlayerStatHost() {
         }
     });
 
-    host.Bind("AddPlayerMod", [this](int64_t mod, double delta) {
+    host.Bind("AddPlayerMod(mod, delta)", [this](int64_t mod, double delta) {
         if (mod == 0) {
             player_.mods.enemySpikeDamageBonus += static_cast<int>(std::lround(delta));
         } else if (mod == 1) {
@@ -67,14 +67,14 @@ void World::RegisterPlayerStatHost() {
         return {static_cast<float>(fx), static_cast<float>(fy)};
     });
 
-    host.Bind("RotateVec2", [](loom::Vec2 v, double deg) -> loom::Vec2 {
+    host.Bind("RotateVec2(vec, deg)", [](loom::Vec2 v, double deg) -> loom::Vec2 {
         float rad = static_cast<float>(deg) * (3.14159265f / 180.0f);
         float c = std::cos(rad);
         float s = std::sin(rad);
         return {v.x * c - v.y * s, v.x * s + v.y * c};
     });
 
-    host.Bind("HealPlayer", [this](int64_t amount) {
+    host.Bind("HealPlayer(amount)", [this](int64_t amount) {
         if (player_.hp > 0 && amount > 0) {
             player_.hp = std::min(player_.maxHp, player_.hp + static_cast<int>(amount));
         }
@@ -82,7 +82,7 @@ void World::RegisterPlayerStatHost() {
 
     host.Bind("GrantParryCounter", [this]() { GrantParryCounter(); });
 
-    host.Bind("PlayerShockwave", [this](double radius, int64_t damage, double knockbackSpeed) {
+    host.Bind("PlayerShockwave(radius, damage, knockbackSpeed)", [this](double radius, int64_t damage, double knockbackSpeed) {
         if (radius <= 0.0 || damage <= 0) {
             return;
         }
@@ -109,7 +109,7 @@ void World::RegisterPlayerStatHost() {
         EmitSfx(SfxId::SwordSwing);
     });
 
-    host.Bind("FirePlayerProjectile", [this](loom::Vec2 pos, loom::Vec2 dir, double speed, int64_t damage) {
+    host.Bind("FirePlayerProjectile(pos, dir, speed, damage)", [this](loom::Vec2 pos, loom::Vec2 dir, double speed, int64_t damage) {
         if (speed <= 0.0 || damage <= 0) {
             return;
         }
@@ -130,7 +130,7 @@ void World::RegisterPlayerStatHost() {
         EmitSfx(SfxId::SwordBeam);
     });
 
-    host.Bind("DashPlayer", [this](loom::Vec2 dir, double distance) {
+    host.Bind("DashPlayer(dir, distance)", [this](loom::Vec2 dir, double distance) {
         float len = std::sqrt(dir.x * dir.x + dir.y * dir.y);
         if (len <= 1.6e-3f || distance <= 0.0) {
             return;
@@ -144,13 +144,13 @@ void World::RegisterPlayerStatHost() {
         }
     });
 
-    host.Bind("EquipSkill", [this](std::string_view id) -> bool {
+    host.Bind("EquipSkill(id)", [this](std::string_view id) -> bool {
         return EquipSkill(id);
     });
-    host.Bind("EquipWeapon", [this](std::string_view id) -> bool {
+    host.Bind("EquipWeapon(id)", [this](std::string_view id) -> bool {
         return EquipWeapon(id);
     });
-    host.Bind("PlayerMeleeBox",
+    host.Bind("PlayerMeleeBox(forwardOffset, range, halfWidth, damageBonus, knockbackScale, lungeTicks, lungeSpeed)",
               [this](double forwardOffset, double range, double halfWidth, int64_t damageBonus,
                      double knockbackScale, int64_t lungeTicks, double lungeSpeed) {
                   PlayerMeleeBox(static_cast<float>(forwardOffset), static_cast<float>(range),
@@ -159,7 +159,7 @@ void World::RegisterPlayerStatHost() {
                                  static_cast<float>(lungeSpeed));
               });
 
-    host.Bind("SpawnHeart", [this](loom::Vec2 pos) {
+    host.Bind("SpawnHeart(pos)", [this](loom::Vec2 pos) {
         if (CurrentRoomOrNull()) {
             heartPickups_.push_back({currentRoomIndex_, pos.x, pos.y, false});
         }
@@ -169,7 +169,7 @@ void World::RegisterPlayerStatHost() {
         {"AttackOrb", DropKind::AttackOrb},
         {"SpeedOrb", DropKind::SpeedOrb},
     });
-    host.Bind("SpawnDrop", [this](int64_t kind, loom::Vec2 pos) {
+    host.Bind("SpawnDrop(kind, pos)", [this](int64_t kind, loom::Vec2 pos) {
         if (kind < 0 || kind > static_cast<int64_t>(DropKind::SpeedOrb)) {
             return;
         }
@@ -200,10 +200,10 @@ void World::RegisterPlayerActionHost() {
     host.Bind("TryPlayerInteract", [this]() -> bool {
         return TryPickupNearbyReward() || TryUseStairs() || TryShopInteract();
     });
-    framework::BindSelf(host, "SetMoveScale", actors, [](Actor& actor, double scale) {
+    framework::BindSelf(host, "SetMoveScale(scale)", actors, [](Actor& actor, double scale) {
         actor.move.scale = static_cast<float>(scale);
     });
-    framework::BindSelf(host, "SetLockFacing", actors, [](Actor& actor, bool locked) {
+    framework::BindSelf(host, "SetLockFacing(locked)", actors, [](Actor& actor, bool locked) {
         actor.move.lockFacing = locked;
     });
     // 장착 무기의 공격 쿨타임(weapons.json cooldownTicks). 무기 정의가 없으면 combat.json 기본값이다
@@ -211,7 +211,7 @@ void World::RegisterPlayerActionHost() {
         const WeaponDef* wdef = data_.FindWeapon(player_.equippedWeaponId);
         return wdef && wdef->cooldownTicks > 0 ? wdef->cooldownTicks : data_.combat.attackCooldownTicks;
     });
-    host.Bind("PlayerBeginAttack", [this](int64_t cooldownTicks, int64_t visualTicks) {
+    host.Bind("PlayerBeginAttack(cooldownTicks, visualTicks)", [this](int64_t cooldownTicks, int64_t visualTicks) {
         player_.attack.cooldownTicks =
             cooldownTicks > 0 ? static_cast<int>(cooldownTicks) : data_.combat.attackCooldownTicks;
         player_.attack.visualTicks =

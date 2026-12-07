@@ -15,7 +15,7 @@ void World::RegisterEnemyHost() {
 
     // 시야가 가려지면 플레이어 BFS 거리장에서 더 가까운 이웃 타일로 향해 모서리를 우회한다.
     // 대각 이동은 인접한 두 직교 타일이 모두 막히지 않은 경우에만 후보로 삼는다
-    framework::BindSelf(host, "MoveTowardPlayer", enemies_, [this](Enemy& enemy, double speed) {
+    framework::BindSelf(host, "MoveTowardPlayer(speed)", enemies_, [this](Enemy& enemy, double speed) {
         if (enemy.dead || enemy.stunTicks > 0 || speed <= 0.0) {
             return;
         }
@@ -76,7 +76,7 @@ void World::RegisterEnemyHost() {
         enemy.move.chaseVy = (dy / dist) * v;
     });
 
-    framework::BindSelf(host, "MoveDir", actors, [](Actor& actor, loom::Vec2 dir, double speed) {
+    framework::BindSelf(host, "MoveDir(dir, speed)", actors, [](Actor& actor, loom::Vec2 dir, double speed) {
         if (actor.dead || actor.stunTicks > 0 || speed <= 0.0) {
             return;
         }
@@ -102,7 +102,7 @@ void World::RegisterEnemyHost() {
     });
 
     // ticks 는 예고 길이다. 종류가 바뀔 때만 진행 틱을 0 으로 되돌린다
-    framework::BindSelf(host, "SetTelegraph", enemies_, [this](Enemy& enemy, int64_t kind, int64_t ticks) {
+    framework::BindSelf(host, "SetTelegraph(kind, ticks)", enemies_, [this](Enemy& enemy, int64_t kind, int64_t ticks) {
         TelegraphKind next = TelegraphKind::None;
         if (kind == static_cast<int64_t>(TelegraphKind::Normal)) {
             next = TelegraphKind::Normal;
@@ -121,7 +121,7 @@ void World::RegisterEnemyHost() {
         enemy.telegraph = next;
     });
 
-    framework::BindSelf(host, "MeleeAttack", enemies_, [this](Enemy& enemy, double range, int64_t damage,
+    framework::BindSelf(host, "MeleeAttack(range, damage, unparryable)", enemies_, [this](Enemy& enemy, double range, int64_t damage,
                                                               bool unparryable) {
         if (enemy.dead || enemy.stunTicks > 0 || damage <= 0) {
             return;
@@ -144,7 +144,7 @@ void World::RegisterEnemyHost() {
         }
     });
 
-    framework::BindSelf(host, "FireProjectile", actors, [this](Actor& actor, loom::Vec2 dir, double speed,
+    framework::BindSelf(host, "FireProjectile(dir, speed, damage)", actors, [this](Actor& actor, loom::Vec2 dir, double speed,
                                                                int64_t damage) {
         if (actor.dead || actor.stunTicks > 0 || speed <= 0.0 || damage <= 0) {
             return;
@@ -211,7 +211,7 @@ void World::RegisterEnemyHost() {
         {"Active", SpikePhase::Active},
     });
 
-    framework::BindSelf(host, "SetSpikeState", spikeTraps_, [](SpikeTrap& trap, int64_t state) {
+    framework::BindSelf(host, "SetSpikeState(state)", spikeTraps_, [](SpikeTrap& trap, int64_t state) {
         if (state == static_cast<int64_t>(SpikePhase::Warning)) {
             trap.phase = SpikePhase::Warning;
         } else if (state == static_cast<int64_t>(SpikePhase::Active)) {
@@ -227,7 +227,7 @@ void World::RegisterEnemyWaitHost() {
     auto& host = runtime_.Host();
 
     // 이동 대기. 도착하거나 대상이 사라지거나 죽으면 끝나고, 상태 전환 등으로 끊기면 취소 콜백이 이동 목표를 지운다
-    host.BindWait("WaitMoveTo", [this](loom::HostSelf self, loom::Vec2 to, double speed) -> loom::WaitResult<> {
+    host.BindWait("WaitMoveTo(to, speed)", [this](loom::HostSelf self, loom::Vec2 to, double speed) -> loom::WaitResult<> {
         Enemy* enemy = FindEnemyByInstance(self.id);
         if (!enemy) {
             return loom::WaitResult<>::Done();
@@ -259,7 +259,7 @@ void World::RegisterEnemyWaitHost() {
 
     // 돌진 대기. 실제 이동과 플레이어 접촉 판정은 World::Step 의 적 이동 단계에서 처리한다.
     // 돌진이 끝나거나 사망·기절하면 끝나고, 도중에 끊기면 취소 콜백이 돌진 상태를 지운다
-    host.BindWait("WaitDash", [this](loom::HostSelf self, loom::Vec2 dir, double speed, int64_t durationTicks,
+    host.BindWait("WaitDash(dir, speed, durationTicks, damage, unparryable)", [this](loom::HostSelf self, loom::Vec2 dir, double speed, int64_t durationTicks,
                                      int64_t damage, bool unparryable) -> loom::WaitResult<> {
         Enemy* enemy = FindEnemyByInstance(self.id);
         if (!enemy || enemy->dead || enemy->stunTicks > 0 || durationTicks <= 0 || speed <= 0.0) {
