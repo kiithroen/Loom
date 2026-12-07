@@ -636,6 +636,14 @@ bool AppendLdtkRooms(std::string_view source, std::string_view json, std::vector
 }
 
 bool LinkRooms(std::vector<Room>& rooms, int& start, std::string& error) {
+    for (size_t i = 0; i < rooms.size(); ++i) {
+        for (size_t j = i + 1; j < rooms.size(); ++j) {
+            if (rooms[i].name == rooms[j].name) {
+                error = "방 이름이 겹친다: " + rooms[i].name;
+                return false;
+            }
+        }
+    }
     start = -1;
     for (size_t i = 0; i < rooms.size(); ++i) {
         if (!rooms[i].hasStart) {

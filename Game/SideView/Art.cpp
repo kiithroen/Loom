@@ -88,7 +88,7 @@ bool SpriteSheet::DrawAnim(const framework::SpriteAnimator& anim, int x, int y, 
 }
 
 void SpriteSheet::DrawTileId(int id, int x, int y, bool flipX, bool flipY) const {
-    if (!tiles_) {
+    if (!tiles_ || id < 0) {
         return;
     }
     const int sx = tileset::kPadding + (id % tileset::kColumns) * (tileset::kTileSize + tileset::kSpacing);

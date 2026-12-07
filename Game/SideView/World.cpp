@@ -66,6 +66,7 @@ bool World::ReloadScripts(const std::filesystem::path& dir, std::string& error, 
     ForgetInstances();
     player_.wallSliding = false;
     player_.charge = 0;
+    player_.anim.scripted = AnimOverride::None;
     if (player_.deadTicks == 0) {
         SpawnPlayerScript();
     }
@@ -313,6 +314,9 @@ bool World::MobDrawnFlipped(const Mob& mob) const {
 }
 
 bool World::MobAttackBox(const Mob& mob, HitBox& out) const {
+    if (mob.anim.scripted == AnimOverride::None || mob.anim.animator.IsFinished()) {
+        return false;
+    }
     const framework::SpriteAnimator& anim = mob.anim.animator;
     const framework::SpriteAnimSet* set = anim.Set();
     framework::AnimRect r;
@@ -634,11 +638,18 @@ bool World::DropThrough(Body& body) const {
     const int row = TileOf(Bottom(body) + kEdge);
     const int tx0 = TileOf(Left(body));
     const int tx1 = TileOf(Right(body) - kEdge);
+    bool hasOneWay = false;
     for (int tx = tx0; tx <= tx1; ++tx) {
         const framework::TileShape shape = CurrentRoom().ShapeAt(tx, row);
         if (shape == framework::TileShape::Solid || framework::IsSlope(shape)) {
             return false;
         }
+        if (shape == framework::TileShape::OneWay) {
+            hasOneWay = true;
+        }
+    }
+    if (!hasOneWay) {
+        return false;
     }
     body.y += kDropNudge;
     body.grounded = false;

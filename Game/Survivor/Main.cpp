@@ -91,7 +91,9 @@ int main(int argc, char** argv) {
     config.tickRate = framework::kTickRate;
     // 확정(A)과 일시정지만 쓴다. S 는 프로파일러 부하 시험(좀비 띄우기)에만 보인다
     config.touchButtons = framework::Mask(framework::Button::Action) | framework::Mask(framework::Button::Pause);
+#if !defined(NDEBUG)
     config.profilerTouchButtons = framework::Mask(framework::Button::Skill);
+#endif
     config.hdr = true;
     config.postFx = survivor::BloomSettings();
 
@@ -132,6 +134,9 @@ int main(int argc, char** argv) {
             survivor::SpawnStressRing(world, kStressSpawn);
         }
 #endif
+        if (world.RunOver() && in.confirmPressed) {
+            world.SetSeed(NewSeed());
+        }
         world.Step(in);
         SetProfilerCounters(world);
     };
