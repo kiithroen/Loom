@@ -846,7 +846,7 @@ bool RunAnimEventsTest(std::string& reason) {
     return true;
 }
 
-// 프레임마다 다른 슬라이스 키와 크기 0 키를 담은 세 프레임 시트. 셀 데이터로 세 프레임 모두에 hit, 둘째에만 multi 이벤트가 있다
+// 프레임마다 다른 슬라이스 키와 크기 0 키를 담은 세 프레임 시트. 셀 데이터로 세 프레임 모두에 hit, 둘째·셋째에 multi 이벤트가 있다
 constexpr std::string_view kBoxSheet = R"({"frames":[
  {"frame":{"x":0,"y":0,"w":4,"h":4},"spriteSourceSize":{"x":0,"y":0,"w":4,"h":4},"sourceSize":{"w":4,"h":4},"duration":100},
  {"frame":{"x":4,"y":0,"w":4,"h":4},"spriteSourceSize":{"x":0,"y":0,"w":4,"h":4},"sourceSize":{"w":4,"h":4},"duration":100},

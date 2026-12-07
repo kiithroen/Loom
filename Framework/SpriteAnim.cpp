@@ -86,13 +86,13 @@ bool ParseFrame(Reader& r, const JsonValue& f, const std::string& path, int shee
         !r.ReadRect(f, "sourceSize", path, false, true, canvas) || !r.ReadInt(f, "duration", path, out.durationMs)) {
         return false;
     }
-    if (src.w <= 0 || src.h <= 0 || src.x < 0 || src.y < 0 || src.x + src.w > sheetW || src.y + src.h > sheetH) {
+    if (src.w <= 0 || src.h <= 0 || src.x < 0 || src.y < 0 || src.w > sheetW - src.x || src.h > sheetH - src.y) {
         return r.Fail(path, "frame 사각형이 시트 밖으로 나간다");
     }
     if (placed.w != src.w || placed.h != src.h) {
         return r.Fail(path, "spriteSourceSize 크기가 frame 크기와 다르다");
     }
-    if (placed.x < 0 || placed.y < 0 || placed.x + placed.w > canvas.w || placed.y + placed.h > canvas.h) {
+    if (placed.x < 0 || placed.y < 0 || placed.w > canvas.w - placed.x || placed.h > canvas.h - placed.y) {
         return r.Fail(path, "spriteSourceSize 가 sourceSize 캔버스 밖으로 나간다");
     }
     if (out.durationMs < 1) {
@@ -623,6 +623,10 @@ void SpriteAnimator::Step(int ticks) {
     elapsed_ += static_cast<int64_t>(perTick_) * ticksToAdd;
     while (playing_) {
         const int64_t length = static_cast<int64_t>(set_->frames[static_cast<size_t>(frame_)].durationMs) * kTickRate;
+        if (length <= 0) {
+            playing_ = false;
+            break;
+        }
         if (elapsed_ < length) {
             break;
         }
@@ -632,14 +636,15 @@ void SpriteAnimator::Step(int ticks) {
         }
         justFinished_ = true;
         if (queued_ >= 0) {
-            // 남은 시간을 대기열 태그가 이어서 쓴다
+            // 남은 시간을 대기열 태그의 배속 기준으로 환산해 이어 쓴다
             const int64_t carry = elapsed_;
+            const int oldPerTick = perTick_;
             const int next = queued_;
             const int previousFrame = frame_;
             queued_ = -1;
             Start(next, queuedOptions_);
             fresh_ = false;
-            elapsed_ = carry;
+            elapsed_ = oldPerTick > 0 ? (carry * perTick_) / oldPerTick : 0;
             if (frame_ != previousFrame) {
                 frameChanged_ = true;
             }

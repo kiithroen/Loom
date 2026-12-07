@@ -503,7 +503,7 @@ bool RunRaycastTest(std::string& reason) {
         framework::TileRayHit hit;
         const bool got = framework::RaycastSolid(grid, x0, y0, x1, y1, hit);
         const float step = 1.0f / static_cast<float>(kSamples);
-        if (got != (sampled >= 0.0f) || (got && (hit.t > sampled + 1e-4f || hit.t < sampled - step - 1e-4f))) {
+        if (got != (sampled >= 0.0f) || (got && !(hit.t <= sampled + 1e-4f && hit.t >= sampled - step - 1e-4f))) {
             reason = "RaycastSolid 가 점 표본과 다르다: (" + Num(x0) + ", " + Num(y0) + ") -> (" + Num(x1) + ", " + Num(y1) +
                      ") 레이캐스트 " + (got ? Num(hit.t) : std::string("없음")) + ", 표본 " + Num(sampled);
             return false;

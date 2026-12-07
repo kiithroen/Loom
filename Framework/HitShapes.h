@@ -21,9 +21,14 @@ concept CenterCircle = requires(const T& c) {
 // 두 원이 넓이가 있게 겹치는지. 맞닿기만 하면 겹치지 않는다
 template <CenterCircle A, CenterCircle B>
 constexpr bool CirclesOverlap(const A& a, const B& b) {
+    const float r0 = static_cast<float>(a.radius);
+    const float r1 = static_cast<float>(b.radius);
+    if (!(r0 > 0.0f && r1 > 0.0f)) {
+        return false;
+    }
     const float dx = static_cast<float>(a.x) - static_cast<float>(b.x);
     const float dy = static_cast<float>(a.y) - static_cast<float>(b.y);
-    const float r = static_cast<float>(a.radius) + static_cast<float>(b.radius);
+    const float r = r0 + r1;
     return dx * dx + dy * dy < r * r;
 }
 
@@ -33,6 +38,9 @@ constexpr bool CircleBoxOverlap(const C& c, const B& b) {
     const float cx = static_cast<float>(c.x);
     const float cy = static_cast<float>(c.y);
     const float r = static_cast<float>(c.radius);
+    if (!(r > 0.0f)) {
+        return false;
+    }
     const float dx = cx - std::clamp(cx, Left(b), Right(b));
     const float dy = cy - std::clamp(cy, Top(b), Bottom(b));
     return dx * dx + dy * dy < r * r;
@@ -60,6 +68,9 @@ bool SegmentHitsBox(float x0, float y0, float x1, float y1, const B& b, float& t
         float t1 = (hi[axis] - origin[axis]) / delta[axis];
         if (t0 > t1) {
             std::swap(t0, t1);
+        }
+        if (!(t0 <= t1)) {
+            return false;
         }
         enter = std::max(enter, t0);
         exit = std::min(exit, t1);
@@ -92,11 +103,11 @@ bool SegmentHitsCircle(float x0, float y0, float x1, float y1, const C& c, float
     // |f + t d|^2 = r^2 의 작은 근. 시작점이 밖이면 두 근의 부호가 같아서, 작은 근이 0 ~ 1 일 때만 이번 선분에서 들어간다
     const float halfB = fx * dx + fy * dy;
     const float disc = halfB * halfB - a * startInside;
-    if (disc <= 0.0f) {
+    if (!(disc > 0.0f)) {
         return false;
     }
     const float hit = (-halfB - std::sqrt(disc)) / a;
-    if (hit < 0.0f || hit > 1.0f) {
+    if (!(hit >= 0.0f && hit < 1.0f)) {
         return false;
     }
     t = hit;
