@@ -11,7 +11,7 @@
 	"iid": "edbbd8f3-e5ab-53af-89b5-4e070fde42bb",
 	"jsonVersion": "1.5.3",
 	"appBuildId": 473702,
-	"nextUid": 18,
+	"nextUid": 19,
 	"identifierStyle": "Capitalize",
 	"toc": [],
 	"worldLayout": "Free",
@@ -315,7 +315,30 @@
 				"fieldDefs": []
 			}
 		],
-		"tilesets": [],
+		"tilesets": [
+			{
+				"__cWid": 16,
+				"__cHei": 3,
+				"identifier": "Tiles",
+				"uid": 18,
+				"relPath": "../Assets/tileset.png",
+				"embedAtlas": null,
+				"pxWid": 320,
+				"pxHei": 60,
+				"tileGridSize": 16,
+				"spacing": 4,
+				"padding": 2,
+				"tags": [],
+				"tagsSourceEnumUid": null,
+				"enumTags": [],
+				"customData": [],
+				"savedSelections": [],
+				"cachedPixelData": {
+					"opaqueTiles": "111111111111111111111111111111111110000000000000",
+					"averageColors": "f667f667f557f567f557f567f557f567f668f667f667f667f667f667f557f567f667f667f557f567f557f567f557f567f668f677f667f667f667f667f557f567f224f234f2353223575457425754000000000000000000000000000000000000"
+				}
+			}
+		],
 		"enums": [
 			{
 				"identifier": "Ability",
