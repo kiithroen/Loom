@@ -59,6 +59,11 @@ EM_JS(float, loom_touch_value, (int index), {
     return index < points.length ? points[index] : 0;
 });
 
+EM_JS(int, loom_touch_id, (int index), {
+    var points = Module.loomTouch ? Module.loomTouch.points : [];
+    return index < points.length ? (points[index] | 0) : 0;
+});
+
 // raylib 웹은 캔버스 버퍼를 CSS 픽셀 크기로 잡아 devicePixelRatio 가 정수가 아니면 브라우저가 비정수 배로 늘린다.
 // 그래서 창 크기 조절은 raylib(FLAG_WINDOW_RESIZABLE) 대신 SyncWebCanvas 가 하고, 버퍼를 기기 픽셀 크기로 잡는다.
 // 정확한 기기 픽셀 크기는 ResizeObserver 의 device-pixel-content-box 로 받고, 모르는 브라우저는 CSS 크기 x devicePixelRatio 로 셈한다
@@ -176,7 +181,7 @@ Vector2 TouchPointPosition(int index) {
 
 int TouchPointId(int index) {
 #ifdef __EMSCRIPTEN__
-    return static_cast<int>(loom_touch_value(index * 3));
+    return loom_touch_id(index * 3);
 #else
     return GetTouchPointId(index);
 #endif

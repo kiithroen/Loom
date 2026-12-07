@@ -168,10 +168,6 @@
         {
           "name": "support.constant.builtin.loom",
           "match": "\\b(TickRate|Seconds)\\b"
-        },
-        {
-          "name": "variable.language.tag.loom",
-          "match": "\\b(tag)\\b(?=\\s*\\.)"
         }
       ]
     },

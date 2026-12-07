@@ -1504,7 +1504,7 @@ bool RunTouchStickAxesTest(std::string& reason) {
 
         const TouchVec analog = TouchStickAxes(offset, kDeadZone, TouchStickMode::Analog);
         const float len = std::sqrt(offset.x * offset.x + offset.y * offset.y);
-        if (std::abs(analog.x - offset.x / len) > kEps || std::abs(analog.y - offset.y / len) > kEps) {
+        if (!(std::abs(analog.x - offset.x / len) <= kEps) || !(std::abs(analog.y - offset.y / len) <= kEps)) {
             reason = where + "아날로그 스틱이 기운 방향의 단위 벡터가 아니다";
             return false;
         }

@@ -26,11 +26,14 @@ call "%~dp0build-web.bat" || exit /b 1
 
 set "PORT=%~1"
 if not defined PORT set "PORT=8000"
+for /f "delims=0123456789" %%A in ("%PORT%") do (
+    echo run-web.bat: invalid port "%PORT%"
+    exit /b 2
+)
 
 set "PY=python"
 where python >nul 2>nul
 if errorlevel 1 set "PY=py -3"
 
 echo Serving http://localhost:%PORT%/%PAGE% (Ctrl+C to stop)
-start "" "http://localhost:%PORT%/%PAGE%"
-%PY% "%~dp0Tools\serve_web.py" %PORT% -d build-web
+%PY% "%~dp0Tools\serve_web.py" %PORT% -d build-web --open "http://localhost:%PORT%/%PAGE%"

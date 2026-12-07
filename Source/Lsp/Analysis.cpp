@@ -1330,7 +1330,7 @@ std::string Binder::InitializerText(const Token& name) const {
     for (; k < static_cast<int>(f_->tokens.size()); k++) {
         TokenKind kind = f_->tokens[k].kind;
         if (kind == TokenKind::Semicolon || kind == TokenKind::Comma || kind == TokenKind::RightBrace ||
-            kind == TokenKind::Eof) {
+            kind == TokenKind::Eof || kind == TokenKind::Error) {
             break;
         }
         if ((kind == TokenKind::LeftParen || kind == TokenKind::LeftBracket || kind == TokenKind::LeftBrace) &&
@@ -1342,9 +1342,19 @@ std::string Binder::InitializerText(const Token& name) const {
         return {};
     }
     const char* base = f_->text.data();
-    size_t begin = static_cast<size_t>(f_->tokens[start].text.data() - base);
+    const char* textEnd = base + f_->text.size();
+    const Token& first = f_->tokens[start];
     const Token& last = f_->tokens[k - 1];
+    if (first.kind == TokenKind::Error || last.kind == TokenKind::Error ||
+        first.text.data() < base || first.text.data() > textEnd ||
+        last.text.data() < base || last.text.data() + last.text.size() > textEnd) {
+        return {};
+    }
+    size_t begin = static_cast<size_t>(first.text.data() - base);
     size_t end = static_cast<size_t>(last.text.data() - base) + last.text.size();
+    if (end < begin) {
+        return {};
+    }
     std::string text = Trim(std::string_view(f_->text).substr(begin, end - begin));
     // 여러 줄 초기값은 한 줄로 접고 길면 자른다
     std::string flat;
@@ -1429,7 +1439,7 @@ void Project::Build(std::vector<FileInput> files, const Host& host) {
         f->tokens = Lex(f->text, static_cast<int>(i));
         Parser parser(f->tokens, f->path);
         f->ast = parser.Program();
-        f->lineStarts.push_back(0);
+        f->lineStarts.push_back(f->text.starts_with("\xEF\xBB\xBF") ? 3 : 0);
         for (size_t k = 0; k < f->text.size(); k++) {
             if (f->text[k] == '\n') {
                 f->lineStarts.push_back(k + 1);

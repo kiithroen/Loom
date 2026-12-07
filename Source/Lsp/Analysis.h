@@ -68,7 +68,7 @@ struct Symbol {
     Range extent;      // 선언 전체(개요의 범위). 모르면 이름 범위
     TypeRef type;      // 값 타입. 함수·메서드·호스트 함수는 반환 타입
     std::vector<TypeRef> paramTypes;    // 함수·메서드·핸들러·호스트 함수의 인자. 호스트 object 멤버는 받는 쪽(object)을 뺀다
-    std::vector<std::string> paramNames;  // 스크립트 쪽 인자 이름(호스트 함수는 비었다)
+    std::vector<std::string> paramNames;  // 함수 인자 이름(스크립트·호스트 공통)
     int parent = -1;   // 담은 선언: 스크립트·상태·enum·record·함수·핸들러
     const HostFunction* host = nullptr;
     bool variadic = false;

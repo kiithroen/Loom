@@ -3,11 +3,14 @@ import * as path from 'path';
 import * as vscode from 'vscode';
 import { LanguageClient, LanguageClientOptions, ServerOptions, TransportKind } from 'vscode-languageclient/node';
 
-const BUILD_DIRS = ['Release', 'RelWithDebInfo', 'Debug'];
+const BUILD_DIRS = ['Release', 'RelWithDebInfo', 'Debug', ''];
+const EXE_EXT = process.platform === 'win32' ? '.exe' : '';
+const EXE_NAME = `loom${EXE_EXT}`;
 const RESTART_DEBOUNCE_MS = 2000;
 
 let client: LanguageClient | undefined;
 let context: vscode.ExtensionContext;
+let fileWatcher: vscode.FileSystemWatcher | undefined;
 let sourceWatcher: fs.FSWatcher | undefined;
 let restartTimer: NodeJS.Timeout | undefined;
 let warned = false;
@@ -59,7 +62,7 @@ function findInBuild(folders: readonly vscode.WorkspaceFolder[]): string | undef
   let bestTime = -1;
   for (const folder of folders) {
     for (const dir of BUILD_DIRS) {
-      const candidate = path.join(folder.uri.fsPath, 'build', dir, 'loom.exe');
+      const candidate = path.join(folder.uri.fsPath, 'build', dir, EXE_NAME);
       const t = mtimeOf(candidate);
       if (t !== undefined && t > bestTime) {
         best = candidate;
@@ -74,7 +77,7 @@ function findInBuild(folders: readonly vscode.WorkspaceFolder[]): string | undef
 function copyServer(original: string): string {
   const dir = path.join(context.globalStorageUri.fsPath, 'server');
   fs.mkdirSync(dir, { recursive: true });
-  const name = `loom-${Math.floor(fs.statSync(original).mtimeMs)}.exe`;
+  const name = `loom-${Math.floor(fs.statSync(original).mtimeMs)}${EXE_EXT}`;
   const target = path.join(dir, name);
   for (const entry of fs.readdirSync(dir)) {
     if (entry === name) continue;
@@ -180,7 +183,7 @@ async function startOnce(): Promise<void> {
   const clientOptions: LanguageClientOptions = {
     documentSelector: [{ scheme: 'file', language: 'loom' }],
     synchronize: {
-      fileEvents: vscode.workspace.createFileSystemWatcher('**/{*.loom,host_manifest.json}')
+      fileEvents: fileWatcher
     },
     initializationOptions: { hostSourceDirs: resolveHostSourceDirs() },
     outputChannelName: 'Loom'
@@ -201,7 +204,9 @@ function restart(): Promise<void> {
 
 export function activate(ctx: vscode.ExtensionContext): void {
   context = ctx;
+  fileWatcher = vscode.workspace.createFileSystemWatcher('**/{*.loom,host_manifest.json}');
   ctx.subscriptions.push(
+    fileWatcher,
     vscode.commands.registerCommand('loom.restartServer', () => restart()),
     vscode.workspace.onDidChangeConfiguration(e => {
       if (e.affectsConfiguration('loom.server.path') || e.affectsConfiguration('loom.hostSourceDirs')) {

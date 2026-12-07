@@ -12,7 +12,7 @@
              처음부터 다시 시작한다). 새 창 크기는 raylib 패치(Tools/patch_raylib.cmake)가 따라간다 -->
         <activity
             android:name="android.app.NativeActivity"
-            android:configChanges="orientation|keyboardHidden|screenSize|screenLayout|smallestScreenSize|density|keyboard"
+            android:configChanges="orientation|keyboardHidden|screenSize|screenLayout|smallestScreenSize|density|keyboard|uiMode|navigation"
             android:exported="true"
             android:label="@string/app_name"
             android:screenOrientation="landscape">

@@ -143,6 +143,8 @@ int Utf8SequenceLength(unsigned char c) {
 }
 
 Position FromLsp(const SourceFile& f, int line, int character) {
+    if (line < 0) line = 0;
+    if (character < 0) character = 0;
     std::string_view text = LineText(f, line + 1);
     int units = 0;
     int column = 1;
@@ -156,16 +158,17 @@ Position FromLsp(const SourceFile& f, int line, int character) {
 }
 
 int Utf16Column(const SourceFile& f, Position pos) {
+    int targetCol = std::max(pos.column, 1);
     std::string_view text = LineText(f, pos.line);
     int units = 0;
     int column = 1;
-    for (size_t i = 0; i < text.size() && column < pos.column;) {
+    for (size_t i = 0; i < text.size() && column < targetCol;) {
         int len = Utf8SequenceLength(static_cast<unsigned char>(text[i]));
         units += len == 4 ? 2 : 1;
         i += static_cast<size_t>(len);
         column++;
     }
-    return units + (pos.column - column);  // 줄 끝을 넘는 칸은 그대로 더한다
+    return units + (targetCol - column);  // 줄 끝을 넘는 칸은 그대로 더한다
 }
 
 std::string JPos(const SourceFile& f, Position p) {
@@ -479,7 +482,27 @@ bool Server::ReadMessage(std::string& body) {
         }
         std::string lower = Lower(line);
         if (lower.starts_with("content-length:")) {
-            length = static_cast<size_t>(std::strtoull(line.c_str() + 15, nullptr, 10));
+            const char* p = line.c_str() + 15;
+            while (*p == ' ' || *p == '\t') {
+                p++;
+            }
+            if (!std::isdigit(static_cast<unsigned char>(*p))) {
+                return false;
+            }
+            errno = 0;
+            char* end = nullptr;
+            unsigned long long parsed = std::strtoull(p, &end, 10);
+            if (errno == ERANGE || end == p) {
+                return false;
+            }
+            while (*end == ' ' || *end == '\t') {
+                end++;
+            }
+            constexpr unsigned long long kMaxBodyBytes = 64ull * 1024ull * 1024ull;
+            if (*end != '\0' || parsed > kMaxBodyBytes) {
+                return false;
+            }
+            length = static_cast<size_t>(parsed);
             haveLength = true;
         }
     }
@@ -551,8 +574,11 @@ void Server::Handle(const JsonValue& message) {
         std::string text;
         if (method == "textDocument/didOpen") {
             text = GetString(doc, "text");
-        } else if (const JsonValue* changes = Get(params, "contentChanges"); changes && changes->IsArray() &&
-                                                                         !changes->Items().empty()) {
+        } else {
+            const JsonValue* changes = Get(params, "contentChanges");
+            if (!changes || !changes->IsArray() || changes->Items().empty()) {
+                return;
+            }
             text = GetString(&changes->Items().back(), "text");  // 전체 동기화라 마지막 변경이 전문이다
         }
         docs_[PathKey(path)] = {uri, path, std::move(text)};
@@ -561,23 +587,45 @@ void Server::Handle(const JsonValue& message) {
     }
     if (method == "textDocument/didClose") {
         std::string path = UriToPath(GetString(Get(params, "textDocument"), "uri"));
-        docs_.erase(PathKey(path));
-        MarkDirty(path);
+        std::string key = PathKey(path);
+        docs_.erase(key);
+        bool erasedSingle = false;
+        for (auto it = projects_.begin(); it != projects_.end(); ++it) {
+            if (!it->second->singleFile.empty() && PathKey(it->second->singleFile) == key) {
+                for (const std::string& pubUri : it->second->published) {
+                    Notify("textDocument/publishDiagnostics",
+                           JObj({{"uri", JStr(pubUri)}, {"diagnostics", "[]"}}));
+                }
+                projects_.erase(it);
+                erasedSingle = true;
+                break;
+            }
+        }
+        if (!erasedSingle) {
+            MarkDirty(path);
+        }
         return;
     }
     if (method == "workspace/didChangeWatchedFiles") {
         const JsonValue* changes = Get(params, "changes");
         for (size_t i = 0; changes && changes->IsArray() && i < changes->Items().size(); i++) {
             std::string path = UriToPath(GetString(&changes->Items()[i], "uri"));
+            std::string key = PathKey(path);
             if (FileName(path) == "host_manifest.json") {
-                for (auto& [key, entry] : projects_) {
-                    if (PathKey(entry->manifestPath) == PathKey(path)) {
+                for (auto& [projKey, entry] : projects_) {
+                    if (PathKey(entry->manifestPath) == key) {
                         entry->manifestTime = {};
                         entry->dirty = entry->diagnosticsDirty = true;
                     }
                 }
-            } else if (!docs_.contains(PathKey(path))) {
-                MarkDirty(path);
+            } else if (!docs_.contains(key)) {
+                std::string dirKey = PathKey(FromFsPath(ToFsPath(path).parent_path()));
+                for (auto& [projKey, entry] : projects_) {
+                    if ((!entry->singleFile.empty() && PathKey(entry->singleFile) == key) ||
+                        (!entry->dir.empty() && PathKey(entry->dir) == dirKey)) {
+                        entry->dirty = entry->diagnosticsDirty = true;
+                    }
+                }
             }
         }
         return;
@@ -720,6 +768,8 @@ void Server::LoadHost(ProjectEntry& entry) {
     }
     entry.manifestTime = time;
     entry.host = std::make_unique<Host>();
+    entry.dirty = true;
+    entry.diagnosticsDirty = true;
     entry.hostError.clear();
     entry.sitesScanned = false;
     std::string json;

@@ -60,9 +60,9 @@ DialogueLayout ComputeDialogueLayout(const DialogueState& dialogue, int width, i
 template <typename Measure>
 int DialogueChoiceAt(const DialogueState& dialogue, int width, int height, float x, float y, Measure&& measure) {
     const DialogueLayout layout = ComputeDialogueLayout(dialogue, width, height, measure);
-    if (layout.visibleChoices == 0 || x < static_cast<float>(layout.choiceX) ||
-        x >= static_cast<float>(layout.choiceX + layout.choiceW) || y < static_cast<float>(layout.choiceY) ||
-        y >= static_cast<float>(layout.choiceY + layout.choiceH)) {
+    if (layout.visibleChoices == 0 ||
+        !(x >= static_cast<float>(layout.choiceX) && x < static_cast<float>(layout.choiceX + layout.choiceW) &&
+          y >= static_cast<float>(layout.choiceY) && y < static_cast<float>(layout.choiceY + layout.choiceH))) {
         return -1;
     }
     const float fromFirst = y - static_cast<float>(layout.choiceY + DialogueLayout::kChoicePadTop);

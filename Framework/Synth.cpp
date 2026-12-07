@@ -148,6 +148,10 @@ std::vector<int16_t> RenderLoop(const LoopSong& song, float gain) {
 }
 
 std::vector<uint8_t> EncodeWavPcm16Mono(const std::vector<int16_t>& pcm) {
+    constexpr size_t kMaxSamples = (static_cast<size_t>(std::numeric_limits<int>::max()) - 44u) / 2u;
+    if (pcm.size() > kMaxSamples) {
+        return {};
+    }
     const uint32_t dataBytes = static_cast<uint32_t>(pcm.size() * 2);
     std::vector<uint8_t> out;
     out.reserve(44 + dataBytes);

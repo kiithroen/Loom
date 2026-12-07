@@ -221,7 +221,7 @@ void DrawPauseMenu(const RenderState& state, int width, int height) {
     constexpr int kRowH = 12;
     constexpr int kCell = 4;  // 음량 막대 한 칸 너비. 칸 사이는 1 픽셀 띄운다
     const char* title = "PAUSED";
-    const char* choose = state.touchControls ? "D-PAD: SELECT / CHANGE" : "UP/DOWN: SELECT  LEFT/RIGHT: CHANGE";
+    const char* choose = state.touchControls ? "STICK: SELECT / CHANGE" : "UP/DOWN: SELECT  LEFT/RIGHT: CHANGE";
     const char* resume = state.touchControls ? "II: RESUME" : "ESC/P: RESUME";
     const std::vector<framework::OptionRow> noRows;
     const std::vector<framework::OptionRow>& rows = state.optionsMenu ? state.optionsMenu->rows : noRows;
@@ -1581,7 +1581,7 @@ void RenderWorld(const SpriteAtlas& atlas, const World& world, int width, int he
             DrawText(fresh, optX + retryW + optGap, optY, 10, retrySel ? offCol : selCol);
             const int cursorX = retrySel ? optX - 8 : optX + retryW + optGap - 8;
             DrawText(">", cursorX, optY, 10, selCol);
-            drawCentered(state.touchControls ? "D-PAD: CHOOSE  A: START" : "ARROWS: CHOOSE  A: START  R: NEW RUN", boxY + 86,
+            drawCentered(state.touchControls ? "STICK: CHOOSE  A: START" : "ARROWS: CHOOSE  A: START  R: NEW RUN", boxY + 86,
                          Color{120, 120, 140, 255});
         }
 

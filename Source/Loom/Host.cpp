@@ -30,12 +30,12 @@ int Host::Add(HostFunction function, std::string* error) {
             return fail("인자 이름은 이름(a, b) 꼴로 적는다: " + function.name);
         }
         std::string_view list = std::string_view(function.name).substr(open + 1, function.name.size() - open - 2);
-        if (list.find_first_not_of(' ') != std::string_view::npos) {
+        if (list.find_first_not_of(" \t") != std::string_view::npos) {
             while (true) {
                 size_t comma = list.find(',');
                 std::string_view part = list.substr(0, comma);
-                size_t first = part.find_first_not_of(' ');
-                size_t last = part.find_last_not_of(' ');
+                size_t first = part.find_first_not_of(" \t");
+                size_t last = part.find_last_not_of(" \t");
                 function.paramNames.emplace_back(first == std::string_view::npos ? std::string_view()
                                                                                  : part.substr(first, last - first + 1));
                 if (comma == std::string_view::npos) {
@@ -45,7 +45,7 @@ int Host::Add(HostFunction function, std::string* error) {
             }
         }
         function.name.resize(open);
-        while (!function.name.empty() && function.name.back() == ' ') {
+        while (!function.name.empty() && (function.name.back() == ' ' || function.name.back() == '\t')) {
             function.name.pop_back();
         }
         if (function.name.empty()) {
@@ -62,13 +62,19 @@ int Host::Add(HostFunction function, std::string* error) {
             return fail(std::format("인자 이름 수({})가 인자 수({})와 다르다: {}", function.paramNames.size(), visible,
                                     function.name));
         }
-        for (const std::string& paramName : function.paramNames) {
+        for (size_t i = 0; i < function.paramNames.size(); i++) {
+            const std::string& paramName = function.paramNames[i];
             bool valid = !paramName.empty() && !std::isdigit(static_cast<unsigned char>(paramName[0]));
             for (char c : paramName) {
                 valid = valid && (std::isalnum(static_cast<unsigned char>(c)) || c == '_');
             }
             if (!valid) {
                 return fail(std::format("인자 이름이 올바르지 않다('{}'): {}", paramName, function.name));
+            }
+            for (size_t j = 0; j < i; j++) {
+                if (function.paramNames[j] == paramName) {
+                    return fail(std::format("인자 이름이 겹친다('{}'): {}", paramName, function.name));
+                }
             }
         }
     }

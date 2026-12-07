@@ -47,6 +47,7 @@ void AudioPlayer::Shutdown() {
     currentBgm_ = kNoBgm;
     bgmStarted_ = false;
     bgmPlaying_ = false;
+    paused_ = false;
     initialized_ = false;
 }
 
@@ -103,6 +104,10 @@ void AudioPlayer::LoadBgm(int track, const std::vector<int16_t>& pcm) {
         if (slot.loaded) {
             slot.music.looping = true;
         } else {
+            if (slot.music.ctxData != nullptr) {
+                UnloadMusicStream(slot.music);
+            }
+            slot.music = Music{};
             slot.wav.clear();
         }
     }

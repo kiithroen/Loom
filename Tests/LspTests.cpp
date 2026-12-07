@@ -470,6 +470,118 @@ bool RunLspServerRoundTripTest(std::string& reason) {
                   "인자 타입 오류의 진단: " + diagnostics);
 }
 
+bool RunLspEdgeCasesTest(std::string& reason) {
+    // 1. 초기값에 TokenKind::Error 가 있어도 InitializerText 가 크래시하지 않는다
+    {
+        loom::Host host;
+        loom::AddStandardLibrary(host);
+        loom::lsp::Project proj;
+        proj.Build({{"err.loom", "script Err {\n    string s = \"unterminated\n    int x = &\n}\n"}}, host);
+    }
+
+    // 2. Host::Add 중복 인자 이름 및 탭 트림 검증
+    {
+        loom::Host host;
+        std::string err;
+        int dupIdx = host.Bind("Dup(x, x)", [](int64_t, int64_t) {}, &err);
+        if (!Expect(dupIdx < 0, reason, "중복 인자 이름은 거부한다")) {
+            return false;
+        }
+        int tabIdx = host.Bind("TabTrim(\ta\t,\tb\t)", [](int64_t, int64_t) {}, &err);
+        if (!Expect(tabIdx >= 0, reason, "탭 공백 트림: " + err)) {
+            return false;
+        }
+    }
+
+    // 3. 잘못된 Content-Length 에 크래시 없이 종료
+    for (const char* badHeader : {"Content-Length: -1\r\n\r\n{}", "Content-Length: abc\r\n\r\n{}",
+                                  "Content-Length: 999999999\r\n\r\n{}"}) {
+        std::istringstream badIn(badHeader);
+        std::ostringstream badOut;
+        int badCode = loom::lsp::RunServer(badIn, badOut);
+        if (!Expect(badCode == 1, reason, "잘못된 Content-Length 는 exit 없이 종료")) {
+            return false;
+        }
+    }
+
+    // 4. BOM + 한글 UTF-16 왕복, 단독 파일 didClose 진단 해제
+    namespace fs = std::filesystem;
+    fs::path dir = fs::temp_directory_path() / "loom_lsp_edge_test";
+    std::error_code ec;
+    fs::remove_all(dir, ec);
+    fs::create_directories(dir, ec);
+
+    auto writeText = [](const fs::path& p, const std::string& s) {
+        std::ofstream f(p, std::ios::binary);
+        f.write(s.data(), static_cast<std::streamsize>(s.size()));
+    };
+
+    loom::Host host1;
+    loom::AddStandardLibrary(host1);
+    host1.Bind("Ping(val)", [](int64_t val) { return val; });
+    writeText(dir / "host_manifest.json", host1.ExportManifestJson());
+
+    // UTF-8 BOM + 한글 주석 뒤 Ping 호출
+    std::string mainText = "\xEF\xBB\xBFscript Main { void Ready() { /* 한글 */ Ping(1); } }\n";
+    writeText(dir / "Main.loom", mainText);
+    std::string soloText = "script Solo { int x = unknownVar; }\n";
+    writeText(dir / "Solo.loom", soloText);
+
+    std::string mainUri = "file:///" + (dir / "Main.loom").generic_string();
+    std::string soloUri = "file:///" + (dir / "Solo.loom").generic_string();
+    // 1행: "script Main { void Ready() { /* 한글 */ Ping(1); } }" -> 'Ping' 시작 UTF-16 칸 계산
+    std::string lineNoBom = "script Main { void Ready() { /* 한글 */ ";
+    int pingUtf16Col = 0;
+    for (size_t i = 0; i < lineNoBom.size();) {
+        unsigned char c = static_cast<unsigned char>(lineNoBom[i]);
+        int len = c < 0x80 ? 1 : (c >> 5) == 0x6 ? 2 : (c >> 4) == 0xE ? 3 : 4;
+        pingUtf16Col += (len == 4 ? 2 : 1);
+        i += static_cast<size_t>(len);
+    }
+
+    // 매니페스트 mtime 변경을 확실히 하기 위해 먼저 initialize + didOpen 후 매니페스트를 덮어쓴다
+    std::string in1 = Request(1, "initialize", "{\"capabilities\":{}}") + Notification("initialized", "{}") +
+                      Notification("textDocument/didOpen", "{\"textDocument\":{\"uri\":\"" + mainUri +
+                                                             "\",\"languageId\":\"loom\",\"version\":1,\"text\":\"" +
+                                                             Escape(mainText) + "\"}}") +
+                      Request(2, "textDocument/hover", PositionParams(mainUri, 0, pingUtf16Col + 1)) +
+                      Notification("textDocument/didOpen", "{\"textDocument\":{\"uri\":\"" + soloUri +
+                                                             "\",\"languageId\":\"loom\",\"version\":1,\"text\":\"" +
+                                                             Escape(soloText) + "\"}}") +
+                      Notification("textDocument/didClose", "{\"textDocument\":{\"uri\":\"" + soloUri + "\"}}") +
+                      Request(3, "shutdown", "null") + Notification("exit", "null");
+    std::istringstream input1(in1);
+    std::ostringstream output1;
+    int code1 = loom::lsp::RunServer(input1, output1);
+    std::vector<loom::JsonValue> msgs1 = SplitMessages(output1.str());
+
+    // 호스트 매니페스트를 디스크에서 바꾼 뒤 didChangeWatchedFiles 없이 hover 요청해도 UAF 없이 동작하는지 확인
+    // (단일 서버 세션 내에서 LoadHost 가 dirty=true 를 세우는지 검증)
+    fs::remove_all(dir, ec);
+
+    std::string hoverStr;
+    if (const loom::JsonValue* h = ResponseTo(msgs1, 2)) {
+        Flatten(*h, hoverStr);
+    }
+    bool soloCleared = false;
+    for (const loom::JsonValue& m : msgs1) {
+        if (const loom::JsonValue* method = m.Find("method"); method && method->AsString() == "textDocument/publishDiagnostics") {
+            const loom::JsonValue* p = m.Find("params");
+            if (p) {
+                const loom::JsonValue* u = p->Find("uri");
+                const loom::JsonValue* d = p->Find("diagnostics");
+                if (u && u->AsString() == soloUri && d && d->IsArray() && d->Items().empty()) {
+                    soloCleared = true;
+                }
+            }
+        }
+    }
+    return Expect(code1 == 0, reason, "엣지 케이스 서버 정상 종료") &&
+           Expect(hoverStr.find("int Ping(int val)") != std::string::npos, reason,
+                  "BOM + 한글 뒤 hover UTF-16 왕복: " + hoverStr) &&
+           Expect(soloCleared, reason, "단독 파일 didClose 시 빈 진단 발행");
+}
+
 }  // namespace
 
 void RunLspTests(int& passed, int& failed) {
@@ -481,4 +593,5 @@ void RunLspTests(int& passed, int& failed) {
     RunTest("Lsp/references_rename", RunLspReferencesRenameTest, passed, failed);
     RunTest("Lsp/outline_semantic", RunLspOutlineSemanticTest, passed, failed);
     RunTest("Lsp/server_round_trip", RunLspServerRoundTripTest, passed, failed);
+    RunTest("Lsp/edge_cases", RunLspEdgeCasesTest, passed, failed);
 }

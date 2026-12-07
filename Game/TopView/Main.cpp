@@ -274,7 +274,7 @@ int main(int argc, char** argv) {
     };
 
     // 대화 중에는 터치 조작을 숨기고 탭으로 넘긴다(대화창이 화면 아래 스틱·버튼 자리를 덮는다). 일시정지 화면은 스틱으로 고른다
-    hooks.touchTapMode = [&]() { return world.Dialogue().active && !paused; };
+    hooks.touchTapMode = [&]() { return world.State() == game::RunState::Playing && world.Dialogue().active && !paused; };
 
     hooks.onRender = [&](int width, int height) {
         game::RenderWorld(atlas, world, width, height,
