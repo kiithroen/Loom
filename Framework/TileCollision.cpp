@@ -25,6 +25,17 @@ float HighestSurface(TileShape shape, float tileLeft, float tileTop, float size,
     return Surface(shape, tileLeft, tileTop, size, x);
 }
 
+// 점 (px, py) 에서 선분 (ax, ay) - (bx, by) 까지 거리의 제곱
+float SegmentDistanceSq(float px, float py, float ax, float ay, float bx, float by) {
+    const float vx = bx - ax;
+    const float vy = by - ay;
+    const float len = vx * vx + vy * vy;
+    const float t = len > 0.0f ? std::clamp(((px - ax) * vx + (py - ay) * vy) / len, 0.0f, 1.0f) : 0.0f;
+    const float dx = px - (ax + vx * t);
+    const float dy = py - (ay + vy * t);
+    return dx * dx + dy * dy;
+}
+
 // 바닥 후보 중 가장 높은 것(가장 작은 y)
 struct Highest {
     bool found = false;
@@ -161,6 +172,115 @@ bool OverlapsSolid(const TileGrid& grid, float left, float top, float w, float h
                 bottom > HighestSurface(shape, Origin(grid, column), Origin(grid, row), size, left, right) + kTileEdge) {
                 return true;
             }
+        }
+    }
+    return false;
+}
+
+bool OverlapsSolidCircle(const TileGrid& grid, float cx, float cy, float r) {
+    const float size = static_cast<float>(grid.TileSize());
+    const float rr = r * r;
+    for (int row = TileOf(grid, cy - r); row <= TileOf(grid, cy + r); ++row) {
+        for (int column = TileOf(grid, cx - r); column <= TileOf(grid, cx + r); ++column) {
+            const TileShape shape = grid.ShapeAt(column, row);
+            if (shape != TileShape::Solid && !IsSlope(shape)) {
+                continue;
+            }
+            const float left = Origin(grid, column);
+            const float top = Origin(grid, row);
+            const float right = left + size;
+            const float bottom = top + size;
+            if (shape == TileShape::Solid) {
+                const float dx = cx - std::clamp(cx, left, right);
+                const float dy = cy - std::clamp(cy, top, bottom);
+                if (dx * dx + dy * dy < rr) {
+                    return true;
+                }
+                continue;
+            }
+            // 경사 삼각형: 가운데가 빗면 아래(칸 안)면 겹치고, 아니면 세 변 중 가장 가까운 변까지 거리를 본다
+            const bool inCell = cx > left && cx < right && cy > top && cy < bottom;
+            if (inCell && cy > Surface(shape, left, top, size, cx)) {
+                return true;
+            }
+            const float highX = shape == TileShape::SlopeUpRight ? right : left;
+            const float lowX = shape == TileShape::SlopeUpRight ? left : right;
+            if (SegmentDistanceSq(cx, cy, left, bottom, right, bottom) < rr ||
+                SegmentDistanceSq(cx, cy, highX, top, highX, bottom) < rr ||
+                SegmentDistanceSq(cx, cy, lowX, bottom, highX, top) < rr) {
+                return true;
+            }
+        }
+    }
+    return false;
+}
+
+bool RaycastSolid(const TileGrid& grid, float x0, float y0, float x1, float y1, TileRayHit& hit) {
+    const float size = static_cast<float>(grid.TileSize());
+    const float dx = x1 - x0;
+    const float dy = y1 - y0;
+    const float inf = std::numeric_limits<float>::infinity();
+    int column = TileOf(grid, x0);
+    int row = TileOf(grid, y0);
+    const int stepX = dx > 0.0f ? 1 : (dx < 0.0f ? -1 : 0);
+    const int stepY = dy > 0.0f ? 1 : (dy < 0.0f ? -1 : 0);
+    // 다음 세로·가로 칸 경계를 지나는 t 와 칸 하나를 지나는 데 드는 t
+    float nextX = stepX == 0 ? inf : (Origin(grid, stepX > 0 ? column + 1 : column) - x0) / dx;
+    float nextY = stepY == 0 ? inf : (Origin(grid, stepY > 0 ? row + 1 : row) - y0) / dy;
+    const float deltaX = stepX == 0 ? inf : size / std::fabs(dx);
+    const float deltaY = stepY == 0 ? inf : size / std::fabs(dy);
+    // 칸 경계선 위를 따라가는 축 정렬 선분은 어느 칸 안으로도 들어가지 않는다(스치기)
+    if ((stepX == 0 && x0 == Origin(grid, column)) || (stepY == 0 && y0 == Origin(grid, row))) {
+        return false;
+    }
+    float enter = 0.0f;
+    int enteredAxis = -1;  // 이 칸에 들어온 경계: -1 시작 칸, 0 세로 경계(x), 1 가로 경계(y)
+    const auto finish = [&](float t, float nx, float ny, TileShape shape) {
+        hit = {t, x0 + dx * t, y0 + dy * t, nx, ny, column, row, shape};
+        return true;
+    };
+    while (enter <= 1.0f) {
+        const float exit = std::min({nextX, nextY, 1.0f});
+        // 칸을 넓이 없이 지나는 경우(모서리를 정확히 지날 때 들르는 옆 칸)는 보지 않는다
+        if (exit > enter) {
+            const TileShape shape = grid.ShapeAt(column, row);
+            const float boundaryNx = enteredAxis == 0 ? static_cast<float>(-stepX) : 0.0f;
+            const float boundaryNy = enteredAxis == 1 ? static_cast<float>(-stepY) : 0.0f;
+            if (shape == TileShape::Solid) {
+                return finish(enter, boundaryNx, boundaryNy, shape);
+            }
+            if (IsSlope(shape)) {
+                // 빗면 아래로 들어간 깊이 f = y - 빗면(x) 는 칸 안에서 t 에 대해 일차식이다. 들어온 곳에서 이미 아래면 그 경계에서,
+                // 나가는 곳에서 아래면 빗면을 지나는 곳에서 닿는다
+                const float left = Origin(grid, column);
+                const float top = Origin(grid, row);
+                const auto depth = [&](float t) { return y0 + dy * t - Surface(shape, left, top, size, x0 + dx * t); };
+                const float fEnter = depth(enter);
+                if (fEnter > 0.0f) {
+                    return finish(enter, boundaryNx, boundaryNy, shape);
+                }
+                const float fExit = depth(exit);
+                if (fExit > 0.0f) {
+                    constexpr float kInvSqrt2 = 0.70710678f;
+                    const float t = enter + (exit - enter) * (-fEnter / (fExit - fEnter));
+                    const float nx = shape == TileShape::SlopeUpRight ? -kInvSqrt2 : kInvSqrt2;
+                    return finish(t, nx, -kInvSqrt2, shape);
+                }
+            }
+        }
+        if (exit >= 1.0f) {
+            break;
+        }
+        if (nextX < nextY) {
+            enter = nextX;
+            nextX += deltaX;
+            column += stepX;
+            enteredAxis = 0;
+        } else {
+            enter = nextY;
+            nextY += deltaY;
+            row += stepY;
+            enteredAxis = 1;
         }
     }
     return false;

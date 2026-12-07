@@ -3,6 +3,7 @@
 // OverlapsSolid·FindFloorUnder·StandingOnSlope·BlockedBeside 를 확인한다. 기대값은 칸 크기와 지도에서 계산한다
 
 #include <cmath>
+#include <cstdint>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -375,6 +376,146 @@ bool RunShapeQueryTest(std::string& reason) {
     return true;
 }
 
+// 원 탄 판정: 꽉 찬 칸은 가장 가까운 점, 경사는 빗면까지의 수직 거리로 본다. 원웨이와 맞닿기만 한 원은 겹치지 않는다
+bool RunCircleOverlapTest(std::string& reason) {
+    const AsciiGrid map{{
+        "......",
+        "......",
+        "......",
+        "../#=.",
+        "###...",
+    }};
+    const TileGrid grid = map.View();
+    // 경사 (2,3): 칸 x 32..48, y 48..64, 빗면 x + y = 96. 꽉 찬 칸 (3,3) 의 오른쪽 위 모서리는 (64, 48)
+    const float slopeGap = 4.0f / std::sqrt(2.0f);  // (40, 52) 에서 빗면까지 수직 거리
+    struct Case {
+        float cx, cy, r;
+        bool expect;
+        const char* what;
+    };
+    const Case cases[] = {
+        {40.0f, 52.0f, slopeGap - 0.2f, false, "빗면 위 빈 곳의 원"},
+        {40.0f, 52.0f, slopeGap + 0.2f, true, "빗면에 걸친 원"},
+        {44.0f, 60.0f, 0.5f, true, "고체 삼각형 안의 원"},
+        {34.0f, 50.0f, 1.0f, false, "경사 칸 왼쪽 위 빈 삼각형의 원"},
+        {66.5f, 45.5f, 3.0f, false, "꽉 찬 칸 모서리 바깥 대각선의 원"},
+        {65.5f, 46.5f, 3.0f, true, "꽉 찬 칸 모서리에 걸친 원"},
+        {72.0f, 50.0f, 3.0f, false, "원웨이 위의 원"},
+        {8.0f, 61.0f, 3.0f, false, "바닥에 맞닿은 원"},
+        {8.0f, 62.0f, 3.0f, true, "바닥에 걸친 원"},
+    };
+    for (const Case& c : cases) {
+        if (framework::OverlapsSolidCircle(grid, c.cx, c.cy, c.r) != c.expect) {
+            reason = std::string("OverlapsSolidCircle 이 틀렸다: ") + c.what;
+            return false;
+        }
+    }
+    return true;
+}
+
+// 레이캐스트 지도. (7,1) 꽉 찬 칸, (3,3) 원웨이, (4,4) 오른쪽이 높은 경사, (5,4) 왼쪽이 높은 경사, (9,4) 꽉 찬 칸, 5줄 바닥
+const AsciiGrid kRayMap{{
+    "..........",
+    ".......#..",
+    "..........",
+    "...=......",
+    "..../\\...#",
+    "##########",
+}};
+
+// 점이 고체 안(꽉 찬 칸, 경사 빗면 아래)인지. 레이캐스트와 따로 계산해 견준다
+bool InsideSolid(const AsciiGrid& map, float x, float y) {
+    const int tx = static_cast<int>(std::floor(x / kS));
+    const int ty = static_cast<int>(std::floor(y / kS));
+    const TileShape shape = AsciiGrid::Shape(&map, tx, ty);
+    const float u = x - static_cast<float>(tx) * kS;
+    const float top = static_cast<float>(ty) * kS;
+    switch (shape) {
+        case TileShape::Solid: return true;
+        case TileShape::SlopeUpRight: return y > top + kS - u;
+        case TileShape::SlopeUpLeft: return y > top + u;
+        default: return false;
+    }
+}
+
+bool RunRaycastTest(std::string& reason) {
+    const TileGrid grid = kRayMap.View();
+    constexpr float kD = 0.70710678f;
+    struct Case {
+        float x0, y0, x1, y1;
+        bool expect;
+        float hx, hy, nx, ny;
+        const char* what;
+    };
+    const Case cases[] = {
+        {8, 24, 150, 24, true, 112, 24, -1, 0, "오른쪽으로 가다 꽉 찬 칸 왼쪽 면"},
+        {150, 24, 8, 24, true, 128, 24, 1, 0, "왼쪽으로 가다 꽉 찬 칸 오른쪽 면"},
+        {8, 8, 8, 150, true, 8, 80, 0, -1, "아래로 가다 바닥"},
+        {56, 8, 56, 150, true, 56, 80, 0, -1, "원웨이를 지나 바닥"},
+        {68, 8, 68, 150, true, 68, 76, -kD, -kD, "아래로 가다 오른쪽이 높은 경사 빗면"},
+        {84, 8, 84, 150, true, 84, 68, kD, -kD, "아래로 가다 왼쪽이 높은 경사 빗면"},
+        {8, 72, 150, 72, true, 72, 72, -kD, -kD, "오른쪽으로 가다 경사 낮은 쪽에서 빗면"},
+        {140, 72, 8, 72, true, 88, 72, kD, -kD, "왼쪽으로 가다 경사 낮은 쪽에서 빗면"},
+        {70, 40, 90, 80, true, 84, 68, kD, -kD, "비스듬히 내려가다 왼쪽이 높은 경사 빗면"},
+        {150, 72, 8, 72, true, 150, 72, 0, 0, "꽉 찬 칸 안에서 시작"},
+        {78, 78, 8, 78, true, 78, 78, 0, 0, "경사 고체 삼각형 안에서 시작"},
+        {8, 8, 40, 40, false, 0, 0, 0, 0, "빈칸만 지나는 대각선"},
+        {8, 24, 112, 24, false, 0, 0, 0, 0, "꽉 찬 칸 면에서 끝나는 선분"},
+        {8, 80, 150, 80, false, 0, 0, 0, 0, "바닥 윗면을 따라가는 선분"},
+        {112, 8, 112, 40, false, 0, 0, 0, 0, "꽉 찬 칸 옆면을 따라가는 선분"},
+    };
+    for (const Case& c : cases) {
+        framework::TileRayHit hit;
+        const bool got = framework::RaycastSolid(grid, c.x0, c.y0, c.x1, c.y1, hit);
+        if (got != c.expect) {
+            reason = std::string("RaycastSolid 가 ") + (got ? "닿았다고 했다: " : "닿지 않았다고 했다: ") + c.what;
+            return false;
+        }
+        if (got && (!Near(hit.x, c.hx) || !Near(hit.y, c.hy) || !Near(hit.normalX, c.nx) || !Near(hit.normalY, c.ny) ||
+                    !Near(hit.x, c.x0 + (c.x1 - c.x0) * hit.t) || !Near(hit.y, c.y0 + (c.y1 - c.y0) * hit.t))) {
+            reason = std::string("RaycastSolid 결과가 틀렸다: ") + c.what + " (" + Num(hit.x) + ", " + Num(hit.y) + ") 면 (" +
+                     Num(hit.normalX) + ", " + Num(hit.normalY) + ")";
+            return false;
+        }
+    }
+    // 정해진 순서의 의사 난수 선분을 촘촘한 점 표본과 견준다. 표본이 처음 고체 안에 든 곳과 레이캐스트가 닿은 곳이 표본 간격 안에서 같아야 한다
+    uint32_t seed = 12345u;
+    const auto next = [&seed](float range) {
+        seed = seed * 1664525u + 1013904223u;
+        return static_cast<float>(seed >> 8) / static_cast<float>(1u << 24) * range;
+    };
+    constexpr int kRays = 300;      // 자리 잡기 값
+    constexpr int kSamples = 20000;  // 자리 잡기 값
+    const float width = 10.0f * kS;
+    const float height = 6.0f * kS;
+    for (int i = 0; i < kRays; ++i) {
+        const float x0 = next(width);
+        const float y0 = next(height);
+        const float x1 = next(width);
+        const float y1 = next(height);
+        float sampled = -1.0f;
+        for (int s = 0; s <= kSamples && sampled < 0.0f; ++s) {
+            const float t = static_cast<float>(s) / static_cast<float>(kSamples);
+            if (InsideSolid(kRayMap, x0 + (x1 - x0) * t, y0 + (y1 - y0) * t)) {
+                sampled = t;
+            }
+        }
+        framework::TileRayHit hit;
+        const bool got = framework::RaycastSolid(grid, x0, y0, x1, y1, hit);
+        const float step = 1.0f / static_cast<float>(kSamples);
+        if (got != (sampled >= 0.0f) || (got && (hit.t > sampled + 1e-4f || hit.t < sampled - step - 1e-4f))) {
+            reason = "RaycastSolid 가 점 표본과 다르다: (" + Num(x0) + ", " + Num(y0) + ") -> (" + Num(x1) + ", " + Num(y1) +
+                     ") 레이캐스트 " + (got ? Num(hit.t) : std::string("없음")) + ", 표본 " + Num(sampled);
+            return false;
+        }
+    }
+    if (!framework::LineOfSight(grid, 8.0f, 40.0f, 150.0f, 40.0f) || framework::LineOfSight(grid, 8.0f, 24.0f, 150.0f, 24.0f)) {
+        reason = "LineOfSight 가 틀렸다";
+        return false;
+    }
+    return true;
+}
+
 }  // namespace
 
 void RunTileCollisionTests(int& passed, int& failed) {
@@ -385,4 +526,6 @@ void RunTileCollisionTests(int& passed, int& failed) {
     RunTest("TileCollision/slope_wall", RunSlopeWallTest, passed, failed);
     RunTest("TileCollision/slope_ceiling", RunSlopeCeilingTest, passed, failed);
     RunTest("TileCollision/shape_query", RunShapeQueryTest, passed, failed);
+    RunTest("TileCollision/circle_overlap", RunCircleOverlapTest, passed, failed);
+    RunTest("TileCollision/raycast", RunRaycastTest, passed, failed);
 }

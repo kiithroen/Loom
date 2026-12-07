@@ -21,6 +21,7 @@
 
 #include "Framework/ChoicePrompt.h"
 #include "Framework/GraphicsBaseline.h"
+#include "Framework/HitShapes.h"
 #include "Framework/HotReload.h"
 #include "Framework/ObjectTable.h"
 #include "Framework/Options.h"
@@ -981,6 +982,89 @@ bool RunWorldSpaceTest(std::string& reason) {
     return true;
 }
 
+// 판정 모양: 원·사각형 겹침은 넓이가 있어야 하고(맞닿음은 아니다), 선분은 처음 들어가는 비율을 준다(시작점이 안이면 0)
+bool RunHitShapesTest(std::string& reason) {
+    using namespace framework;
+    struct Circle {
+        float x, y, radius;
+    };
+    struct Box {
+        float x, y, w, h;
+    };
+    const Circle c{0.0f, 0.0f, 5.0f};
+    if (!CirclesOverlap(c, Circle{9.0f, 0.0f, 5.0f}) || CirclesOverlap(c, Circle{10.0f, 0.0f, 5.0f}) ||
+        CirclesOverlap(c, Circle{8.0f, 8.0f, 5.0f}) || !CirclesOverlap(c, c)) {
+        reason = "원끼리 겹침 판정이 틀렸다";
+        return false;
+    }
+    // 가운데 (20, 0), 크기 10x10: 왼쪽 변 x = 15, 모서리 (15, -5)
+    const Box b{20.0f, 0.0f, 10.0f, 10.0f};
+    const float diagonal = 5.0f / std::sqrt(2.0f);
+    struct OverlapCase {
+        Circle circle;
+        bool expect;
+        const char* what;
+    };
+    const OverlapCase overlaps[] = {
+        {{12.0f, 0.0f, 4.0f}, true, "왼쪽 변에 걸친 원"},
+        {{10.0f, 0.0f, 5.0f}, false, "왼쪽 변에 맞닿은 원"},
+        {{20.0f, 0.0f, 1.0f}, true, "사각형 안의 원"},
+        // 모서리 바깥 대각선: 감싼 사각형은 겹치지만 모서리까지 거리가 반지름보다 길다
+        {{15.0f - diagonal - 0.5f, -5.0f - diagonal - 0.5f, 5.0f}, false, "모서리 바깥 대각선의 원"},
+        {{15.0f - diagonal + 0.5f, -5.0f - diagonal + 0.5f, 5.0f}, true, "모서리에 걸친 원"},
+    };
+    for (const OverlapCase& o : overlaps) {
+        if (CircleBoxOverlap(o.circle, b) != o.expect) {
+            reason = std::string("CircleBoxOverlap 이 틀렸다: ") + o.what;
+            return false;
+        }
+    }
+    struct SegmentCase {
+        float x0, y0, x1, y1;
+        bool expect;
+        float t;
+        const char* what;
+    };
+    // 선분 x 0 → 40 이 왼쪽 변 x = 15 에 닿는 비율은 15/40 이다
+    const SegmentCase boxSegments[] = {
+        {0.0f, 0.0f, 40.0f, 0.0f, true, 15.0f / 40.0f, "가로로 지나는 선분"},
+        {20.0f, 0.0f, 40.0f, 0.0f, true, 0.0f, "사각형 안에서 시작하는 선분"},
+        {0.0f, 0.0f, 10.0f, 0.0f, false, 0.0f, "사각형 앞에서 끝나는 선분"},
+        {0.0f, -5.0f, 40.0f, -5.0f, false, 0.0f, "위 변을 따라가는 선분"},
+        {20.0f, -20.0f, 20.0f, 20.0f, true, 15.0f / 40.0f, "세로로 지나는 선분"},
+        {0.0f, -20.0f, 40.0f, 20.0f, true, 15.0f / 40.0f, "모서리를 지나 들어가는 대각선 선분"},
+        {0.0f, -30.0f, 30.0f, 0.0f, false, 0.0f, "모서리만 스치는 대각선 선분"},
+    };
+    for (const SegmentCase& s : boxSegments) {
+        float t = -1.0f;
+        const bool hit = SegmentHitsBox(s.x0, s.y0, s.x1, s.y1, b, t);
+        if (hit != s.expect || (hit && std::fabs(t - s.t) > 1e-4f)) {
+            reason = std::string("SegmentHitsBox 가 틀렸다: ") + s.what + " (t " + std::to_string(t) + ")";
+            return false;
+        }
+    }
+    // 원 가운데 (20, 0), 반지름 5: 선분 x 0 → 40 이 x = 15 에서 들어간다
+    const Circle target{20.0f, 0.0f, 5.0f};
+    const SegmentCase circleSegments[] = {
+        {0.0f, 0.0f, 40.0f, 0.0f, true, 15.0f / 40.0f, "가운데를 지나는 선분"},
+        {40.0f, 0.0f, 0.0f, 0.0f, true, 15.0f / 40.0f, "반대쪽에서 오는 선분"},
+        {21.0f, 0.0f, 40.0f, 0.0f, true, 0.0f, "원 안에서 시작하는 선분"},
+        {0.0f, 0.0f, 10.0f, 0.0f, false, 0.0f, "원 앞에서 끝나는 선분"},
+        {30.0f, 0.0f, 40.0f, 0.0f, false, 0.0f, "원 뒤에서 멀어지는 선분"},
+        {0.0f, 5.0f, 40.0f, 5.0f, false, 0.0f, "원에 접하는 선분"},
+        {0.0f, 3.0f, 40.0f, 3.0f, true, 16.0f / 40.0f, "가운데를 비켜 지나는 선분"},
+    };
+    for (const SegmentCase& s : circleSegments) {
+        float t = -1.0f;
+        const bool hit = SegmentHitsCircle(s.x0, s.y0, s.x1, s.y1, target, t);
+        if (hit != s.expect || (hit && std::fabs(t - s.t) > 1e-4f)) {
+            reason = std::string("SegmentHitsCircle 이 틀렸다: ") + s.what + " (t " + std::to_string(t) + ")";
+            return false;
+        }
+    }
+    return true;
+}
+
 bool RunChoicePromptAndSlotReentryEdgeTest(std::string& reason) {
     // ChoicePrompt: 모두 빈 문자열일 때 Answer() 가 OOB 없이 미응답으로 남는다
     framework::ChoicePrompt prompt;
@@ -1349,6 +1433,7 @@ void RunFrameworkTests(int& passed, int& failed) {
     RunTest("Framework/hot_reload", RunHotReloadTest, passed, failed);
     RunTest("Framework/graphics_baseline", RunGraphicsBaselineTest, passed, failed);
     RunTest("Framework/world_space", RunWorldSpaceTest, passed, failed);
+    RunTest("Framework/hit_shapes", RunHitShapesTest, passed, failed);
     RunTest("Framework/options_text", RunOptionsTextTest, passed, failed);
     RunTest("Framework/game_options", RunGameOptionsTest, passed, failed);
     RunTest("Framework/options_menu", RunOptionsMenuTest, passed, failed);

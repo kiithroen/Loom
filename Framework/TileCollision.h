@@ -42,8 +42,33 @@ private:
 float SlopeSurfaceY(const TileGrid& grid, TileShape shape, int tx, int ty, float x);
 
 // 사각형(왼쪽 위 모서리와 크기)이 고체와 넓이 있게 겹치는지. 꽉 찬 칸과 경사의 고체 삼각형을 보고 원웨이는 보지 않는다.
-// 탄·머리 위 공간처럼 모양 그대로 맞대는 판정에 쓴다
+// 사각형 탄·히트박스처럼 모양 그대로 맞대는 판정에 쓴다
 bool OverlapsSolid(const TileGrid& grid, float left, float top, float w, float h);
+
+// 원(가운데 (cx, cy), 반지름 r)이 고체와 넓이 있게 겹치는지. 꽉 찬 칸과 경사의 고체 삼각형을 보고 원웨이는 보지 않는다. 원 탄 판정에 쓴다
+bool OverlapsSolidCircle(const TileGrid& grid, float cx, float cy, float r);
+
+// RaycastSolid 결과
+struct TileRayHit {
+    float t = 0.0f;        // 선분에서 처음 닿은 곳의 비율(0 ~ 1)
+    float x = 0.0f;        // 닿은 점(월드 픽셀)
+    float y = 0.0f;
+    float normalX = 0.0f;  // 닿은 면의 바깥쪽 단위 벡터. 시작점이 이미 고체 안이면 (0, 0)
+    float normalY = 0.0f;
+    int tx = 0;            // 닿은 칸
+    int ty = 0;
+    TileShape shape = TileShape::Empty;
+};
+
+// 선분 (x0, y0) → (x1, y1) 이 꽉 찬 칸이나 경사의 고체 삼각형에 처음 닿는 곳을 hit 에 넣는다. 닿지 않으면 false. 원웨이는 지나간다.
+// 선분이 지나는 칸을 순서대로 본다(격자 순회). 칸 경계나 모서리를 스치기만 하는 것은 닿은 것이 아니다. 시야·레이저 길이·빠른 탄의 벽 판정에 쓴다
+bool RaycastSolid(const TileGrid& grid, float x0, float y0, float x1, float y1, TileRayHit& hit);
+
+// 두 점 사이를 가리는 고체(꽉 찬 칸·경사)가 없는지. 원웨이는 가리지 않는다
+inline bool LineOfSight(const TileGrid& grid, float x0, float y0, float x1, float y1) {
+    TileRayHit hit;
+    return !RaycastSolid(grid, x0, y0, x1, y1, hit);
+}
 
 // 가로 [left, right) 아래 바닥 중 [yMin, yMax] 에 든 가장 높은 것(가장 작은 y)을 floorY 에 넣는다. 없으면 false.
 // 꽉 찬 칸·원웨이는 윗면, 경사는 구간 안에서 가장 높은 빗면 점이다(낭떠러지 탐침처럼 모양 그대로 보는 질의)
