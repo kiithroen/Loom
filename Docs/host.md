@@ -309,4 +309,4 @@ C++ `enum` / `enum class` 나 정수 상수 묶음을 `host.Enum("SpikeState", {
 
 ## 호스트 매니페스트
 
-`Host::ExportManifestJson()` 은 등록된 `enum`·함수 시그니처를 결정적 순서(등록 순서)의 JSON 으로 내보낸다. `Host::ImportManifestJson()` 은 이를 읽어 컴파일·타입 검사 전용 `Host` 를 복원하며, 복원된 함수의 콜백은 호출 시 런타임 오류를 반환한다.
+`Host::ExportManifestJson()` 은 등록된 `enum`·함수 시그니처를 결정적 순서(등록 순서)의 JSON 으로 내보낸다. `Host::ImportManifestJson()` 은 이를 `Loom/Json.h` 로 읽어 컴파일·타입 검사 전용 `Host` 를 복원하며, 복원된 함수의 콜백은 호출 시 런타임 오류를 반환한다. `version` 은 1 이어야 하고, 함수 항목에서 빠진 선택 필드는 `HostFunction` 기본값이다. 잘못된 항목은 `functions[3].params[1]: 까닭` 처럼 자리를 붙여 거부하고, 실패하면 원래 `Host` 를 바꾸지 않는다.

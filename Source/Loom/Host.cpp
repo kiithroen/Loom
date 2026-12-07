@@ -1,11 +1,10 @@
 #include "Loom/Host.h"
 
-#include <cctype>
-#include <charconv>
 #include <cstdio>
 #include <format>
 
 #include "Loom/Builtins.h"
+#include "Loom/Json.h"
 #include "Loom/Opcode.h"
 
 namespace loom {
@@ -252,248 +251,6 @@ void AppendJsonString(std::string& out, std::string_view s) {
     out.push_back('"');
 }
 
-class JsonParser {
-public:
-    explicit JsonParser(std::string_view input) : src_(input) {}
-
-    bool SkipWhitespace() {
-        while (pos_ < src_.size() &&
-               (src_[pos_] == ' ' || src_[pos_] == '\t' || src_[pos_] == '\n' || src_[pos_] == '\r')) {
-            pos_++;
-        }
-        return pos_ < src_.size();
-    }
-
-    bool AtEnd() {
-        SkipWhitespace();
-        return pos_ >= src_.size();
-    }
-
-    char Peek() {
-        SkipWhitespace();
-        return pos_ < src_.size() ? src_[pos_] : '\0';
-    }
-
-    bool Consume(char expected, std::string& error) {
-        SkipWhitespace();
-        if (pos_ >= src_.size() || src_[pos_] != expected) {
-            error = std::format("JSON 구문 오류: '{}' 가 필요하다 (위치 {})", expected, pos_);
-            return false;
-        }
-        pos_++;
-        return true;
-    }
-
-    bool ParseString(std::string& out, std::string& error) {
-        if (!Consume('"', error)) {
-            return false;
-        }
-        out.clear();
-        while (pos_ < src_.size()) {
-            char c = src_[pos_++];
-            if (c == '"') {
-                return true;
-            }
-            if (c == '\\') {
-                if (pos_ >= src_.size()) {
-                    error = "JSON 문자열 이스케이프가 끝나지 않았다";
-                    return false;
-                }
-                char esc = src_[pos_++];
-                switch (esc) {
-                    case '"': out.push_back('"'); break;
-                    case '\\': out.push_back('\\'); break;
-                    case '/': out.push_back('/'); break;
-                    case 'b': out.push_back('\b'); break;
-                    case 'f': out.push_back('\f'); break;
-                    case 'n': out.push_back('\n'); break;
-                    case 'r': out.push_back('\r'); break;
-                    case 't': out.push_back('\t'); break;
-                    case 'u': {
-                        if (pos_ + 4 > src_.size()) {
-                            error = "JSON \\u 이스케이프가 짧다";
-                            return false;
-                        }
-                        unsigned int cp = 0;
-                        auto [ptr, ec] = std::from_chars(src_.data() + pos_, src_.data() + pos_ + 4, cp, 16);
-                        if (ec != std::errc() || ptr != src_.data() + pos_ + 4) {
-                            error = "잘못된 JSON \\u 이스케이프다";
-                            return false;
-                        }
-                        pos_ += 4;
-                        if (cp < 0x80) {
-                            out.push_back(static_cast<char>(cp));
-                        } else if (cp < 0x800) {
-                            out.push_back(static_cast<char>(0xC0 | (cp >> 6)));
-                            out.push_back(static_cast<char>(0x80 | (cp & 0x3F)));
-                        } else {
-                            out.push_back(static_cast<char>(0xE0 | (cp >> 12)));
-                            out.push_back(static_cast<char>(0x80 | ((cp >> 6) & 0x3F)));
-                            out.push_back(static_cast<char>(0x80 | (cp & 0x3F)));
-                        }
-                        break;
-                    }
-                    default:
-                        error = std::format("알 수 없는 JSON 이스케이프: \\{}", esc);
-                        return false;
-                }
-            } else {
-                out.push_back(c);
-            }
-        }
-        error = "JSON 문자열이 닫히지 않았다";
-        return false;
-    }
-
-    bool ParseInt64(int64_t& out, std::string& error) {
-        SkipWhitespace();
-        size_t start = pos_;
-        if (pos_ < src_.size() && src_[pos_] == '-') {
-            pos_++;
-        }
-        if (pos_ >= src_.size() || !std::isdigit(static_cast<unsigned char>(src_[pos_]))) {
-            error = std::format("JSON 정수가 필요하다 (위치 {})", start);
-            return false;
-        }
-        while (pos_ < src_.size() && std::isdigit(static_cast<unsigned char>(src_[pos_]))) {
-            pos_++;
-        }
-        auto [ptr, ec] = std::from_chars(src_.data() + start, src_.data() + pos_, out);
-        if (ec != std::errc() || ptr != src_.data() + pos_) {
-            error = std::format("JSON 정수 범위를 벗어났다 (위치 {})", start);
-            return false;
-        }
-        return true;
-    }
-
-    bool ParseBool(bool& out, std::string& error) {
-        SkipWhitespace();
-        if (src_.substr(pos_).starts_with("true")) {
-            pos_ += 4;
-            out = true;
-            return true;
-        }
-        if (src_.substr(pos_).starts_with("false")) {
-            pos_ += 5;
-            out = false;
-            return true;
-        }
-        error = std::format("JSON 불리언이 필요하다 (위치 {})", pos_);
-        return false;
-    }
-
-    bool TryConsumeNull() {
-        SkipWhitespace();
-        if (src_.substr(pos_).starts_with("null")) {
-            pos_ += 4;
-            return true;
-        }
-        return false;
-    }
-
-    bool SkipValue(std::string& error) {
-        char c = Peek();
-        if (c == '"') {
-            std::string tmp;
-            return ParseString(tmp, error);
-        }
-        if (c == '{') {
-            pos_++;
-            if (Peek() == '}') {
-                pos_++;
-                return true;
-            }
-            while (true) {
-                std::string key;
-                if (!ParseString(key, error) || !Consume(':', error) || !SkipValue(error)) {
-                    return false;
-                }
-                if (Peek() == ',') {
-                    pos_++;
-                    continue;
-                }
-                return Consume('}', error);
-            }
-        }
-        if (c == '[') {
-            pos_++;
-            if (Peek() == ']') {
-                pos_++;
-                return true;
-            }
-            while (true) {
-                if (!SkipValue(error)) {
-                    return false;
-                }
-                if (Peek() == ',') {
-                    pos_++;
-                    continue;
-                }
-                return Consume(']', error);
-            }
-        }
-        if (c == 't' || c == 'f') {
-            bool b = false;
-            return ParseBool(b, error);
-        }
-        if (TryConsumeNull()) {
-            return true;
-        }
-        int64_t n = 0;
-        return ParseInt64(n, error);
-    }
-
-    template <typename Fn>
-    bool ParseObject(Fn&& onField, std::string& error) {
-        if (!Consume('{', error)) {
-            return false;
-        }
-        if (Peek() == '}') {
-            pos_++;
-            return true;
-        }
-        while (true) {
-            std::string key;
-            if (!ParseString(key, error) || !Consume(':', error)) {
-                return false;
-            }
-            if (!onField(key, error)) {
-                return false;
-            }
-            if (Peek() == ',') {
-                pos_++;
-                continue;
-            }
-            return Consume('}', error);
-        }
-    }
-
-    template <typename Fn>
-    bool ParseArray(Fn&& onElement, std::string& error) {
-        if (!Consume('[', error)) {
-            return false;
-        }
-        if (Peek() == ']') {
-            pos_++;
-            return true;
-        }
-        while (true) {
-            if (!onElement(error)) {
-                return false;
-            }
-            if (Peek() == ',') {
-                pos_++;
-                continue;
-            }
-            return Consume(']', error);
-        }
-    }
-
-private:
-    std::string_view src_;
-    size_t pos_ = 0;
-};
-
 bool SameEnum(const HostEnum& a, const HostEnum& b) {
     return a.name == b.name && a.members == b.members;
 }
@@ -595,153 +352,95 @@ bool Host::ImportManifestJson(std::string_view json, std::string* error) {
         return false;
     };
 
-    JsonParser parser(json);
+    JsonValue root;
     std::string parseError;
-    int64_t version = -1;
-    std::vector<HostEnum> parsedEnums;
-    std::vector<HostFunction> parsedFunctions;
-
-    bool ok = parser.ParseObject(
-        [&](const std::string& key, std::string& err) -> bool {
-            if (key == "version") {
-                return parser.ParseInt64(version, err);
-            }
-            if (key == "enums") {
-                return parser.ParseArray(
-                    [&](std::string& arrErr) -> bool {
-                        HostEnum def;
-                        bool hasName = false;
-                        bool hasMembers = false;
-                        bool entryOk = parser.ParseObject(
-                            [&](const std::string& fkey, std::string& fErr) -> bool {
-                                if (fkey == "name") {
-                                    hasName = true;
-                                    return parser.ParseString(def.name, fErr);
-                                }
-                                if (fkey == "members") {
-                                    hasMembers = true;
-                                    return parser.ParseObject(
-                                        [&](const std::string& mName, std::string& mErr) -> bool {
-                                            int64_t val = 0;
-                                            if (!parser.ParseInt64(val, mErr)) {
-                                                return false;
-                                            }
-                                            def.members.emplace_back(mName, val);
-                                            return true;
-                                        },
-                                        fErr);
-                                }
-                                return parser.SkipValue(fErr);
-                            },
-                            arrErr);
-                        if (!entryOk) {
-                            return false;
-                        }
-                        if (!hasName || !hasMembers) {
-                            arrErr = "enum 항목에 name 또는 members 가 없다";
-                            return false;
-                        }
-                        parsedEnums.push_back(std::move(def));
-                        return true;
-                    },
-                    err);
-            }
-            if (key == "functions") {
-                return parser.ParseArray(
-                    [&](std::string& arrErr) -> bool {
-                        HostFunction fn;
-                        bool hasName = false;
-                        bool entryOk = parser.ParseObject(
-                            [&](const std::string& fkey, std::string& fErr) -> bool {
-                                if (fkey == "name") {
-                                    hasName = true;
-                                    return parser.ParseString(fn.name, fErr);
-                                }
-                                if (fkey == "params") {
-                                    return parser.ParseArray(
-                                        [&](std::string& pErr) -> bool {
-                                            std::string typeStr;
-                                            if (!parser.ParseString(typeStr, pErr)) {
-                                                return false;
-                                            }
-                                            std::optional<HostType> t = ParseManifestType(typeStr);
-                                            if (!t) {
-                                                pErr = "알 수 없는 호스트 타입: " + typeStr;
-                                                return false;
-                                            }
-                                            fn.params.push_back(*t);
-                                            return true;
-                                        },
-                                        fErr);
-                                }
-                                if (fkey == "variadic") {
-                                    return parser.ParseBool(fn.variadic, fErr);
-                                }
-                                if (fkey == "returns") {
-                                    if (parser.TryConsumeNull()) {
-                                        fn.returns = std::nullopt;
-                                        return true;
-                                    }
-                                    std::string typeStr;
-                                    if (!parser.ParseString(typeStr, fErr)) {
-                                        return false;
-                                    }
-                                    std::optional<HostType> t = ParseManifestType(typeStr);
-                                    if (!t) {
-                                        fErr = "알 수 없는 반환 타입: " + typeStr;
-                                        return false;
-                                    }
-                                    fn.returns = *t;
-                                    return true;
-                                }
-                                if (fkey == "waits") {
-                                    return parser.ParseBool(fn.waits, fErr);
-                                }
-                                if (fkey == "property") {
-                                    return parser.ParseBool(fn.property, fErr);
-                                }
-                                if (fkey == "objectMember") {
-                                    return parser.ParseBool(fn.objectMember, fErr);
-                                }
-                                if (fkey == "formatParam") {
-                                    int64_t fp = -1;
-                                    if (!parser.ParseInt64(fp, fErr)) {
-                                        return false;
-                                    }
-                                    fn.formatParam = static_cast<int>(fp);
-                                    return true;
-                                }
-                                return parser.SkipValue(fErr);
-                            },
-                            arrErr);
-                        if (!entryOk) {
-                            return false;
-                        }
-                        if (!hasName || fn.name.empty()) {
-                            arrErr = "function 항목에 name 이 없다";
-                            return false;
-                        }
-                        std::string fnName = fn.name;
-                        fn.callback = [fnName](HostCall&) -> std::optional<std::string> {
-                            return "매니페스트에서 불러온 호스트 함수는 실행할 수 없다: " + fnName;
-                        };
-                        parsedFunctions.push_back(std::move(fn));
-                        return true;
-                    },
-                    err);
-            }
-            return parser.SkipValue(err);
-        },
-        parseError);
-
-    if (!ok) {
-        return fail(std::move(parseError));
+    if (!ParseJson(json, root, parseError)) {
+        return fail("JSON 오류: " + parseError);
     }
-    if (!parser.AtEnd()) {
-        return fail("JSON 뒤에 불필요한 문자가 있다");
+    if (!root.IsObject()) {
+        return fail("최상위가 객체가 아니다");
+    }
+    JsonReader r;
+    int64_t version = -1;
+    const JsonValue* enums = nullptr;
+    const JsonValue* functions = nullptr;
+    if (!r.OptionalInt64(root, "version", "", version) || !r.OptionalArray(root, "enums", "", enums) ||
+        !r.OptionalArray(root, "functions", "", functions)) {
+        return fail(r.Error());
     }
     if (version != 1) {
         return fail(std::format("지원하지 않는 매니페스트 버전이다: {}", version));
+    }
+
+    std::vector<HostEnum> parsedEnums;
+    for (size_t i = 0; enums != nullptr && i < enums->Items().size(); i++) {
+        const JsonValue& item = enums->Items()[i];
+        const std::string path = JsonReader::Index("enums", i);
+        HostEnum def;
+        if (!r.ExpectObject(item, path) || !r.ReadString(item, "name", path, def.name)) {
+            return fail(r.Error());
+        }
+        const JsonValue* members = r.RequireObject(item, "members", path);
+        if (members == nullptr) {
+            return fail(r.Error());
+        }
+        for (const JsonValue::Member& m : members->Members()) {
+            int64_t value = 0;
+            if (!r.GetInt64(m.second, JsonReader::Child(JsonReader::Child(path, "members"), m.first), value)) {
+                return fail(r.Error());
+            }
+            def.members.emplace_back(m.first, value);
+        }
+        parsedEnums.push_back(std::move(def));
+    }
+
+    // 빠진 선택 필드는 HostFunction 기본값을 쓴다
+    std::vector<HostFunction> parsedFunctions;
+    for (size_t i = 0; functions != nullptr && i < functions->Items().size(); i++) {
+        const JsonValue& item = functions->Items()[i];
+        const std::string path = JsonReader::Index("functions", i);
+        HostFunction fn;
+        const JsonValue* params = nullptr;
+        if (!r.ExpectObject(item, path) || !r.ReadString(item, "name", path, fn.name) ||
+            !r.OptionalArray(item, "params", path, params) || !r.OptionalBool(item, "variadic", path, fn.variadic) ||
+            !r.OptionalBool(item, "waits", path, fn.waits) || !r.OptionalBool(item, "property", path, fn.property) ||
+            !r.OptionalBool(item, "objectMember", path, fn.objectMember) ||
+            !r.OptionalInt(item, "formatParam", path, fn.formatParam)) {
+            return fail(r.Error());
+        }
+        if (fn.name.empty()) {
+            return fail(path + ": name 이 비었다");
+        }
+        for (size_t p = 0; params != nullptr && p < params->Items().size(); p++) {
+            const std::string at = JsonReader::Index(JsonReader::Child(path, "params"), p);
+            std::string typeName;
+            if (!r.GetString(params->Items()[p], at, typeName)) {
+                return fail(r.Error());
+            }
+            std::optional<HostType> t = ParseManifestType(typeName);
+            if (!t) {
+                return fail(at + ": 알 수 없는 호스트 타입: " + typeName);
+            }
+            fn.params.push_back(*t);
+        }
+        // returns 는 null(반환 없음)이거나 타입 이름이다
+        if (const JsonValue* returns = item.Find("returns"); returns != nullptr && !returns->IsNull()) {
+            const std::string at = JsonReader::Child(path, "returns");
+            std::string typeName;
+            if (!r.GetString(*returns, at, typeName)) {
+                return fail(r.Error());
+            }
+            std::optional<HostType> t = ParseManifestType(typeName);
+            if (!t) {
+                return fail(at + ": 알 수 없는 반환 타입: " + typeName);
+            }
+            fn.returns = *t;
+        }
+        std::string fnName = fn.name;
+        fn.callback = [fnName](HostCall&) -> std::optional<std::string> {
+            return "매니페스트에서 불러온 호스트 함수는 실행할 수 없다: " + fnName;
+        };
+        parsedFunctions.push_back(std::move(fn));
     }
 
     // 기존 Host 와 충돌 검사 및 유효성 검증을 임시 복사본으로 수행해 실패 시 원본을 보존한다

@@ -11,6 +11,7 @@
 #include <optional>
 #include <sstream>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include "Framework/DebugTime.h"
@@ -67,6 +68,20 @@ static bool TestCoreHostManifest(std::string& reason) {
     if (dst.ImportManifestJson(R"({"version": 99, "enums": [], "functions": []})", &err)) {
         reason = "지원하지 않는 버전을 거부하지 않았다";
         return false;
+    }
+    // 잘못된 항목은 자리를 붙여 거부한다
+    const std::pair<const char*, const char*> badEntries[] = {
+        {R"({"version": 1, "enums": [{"name": "E", "members": {"A": 1.5}}]})", "enums[0].members.A: 정수가 아니다"},
+        {R"({"version": 1, "functions": [{"name": "F", "params": ["int", "nope"]}]})", "functions[0].params[1]: 알 수 없는 호스트 타입"},
+        {R"({"version": 1, "functions": [{"name": "F", "waits": 1}]})", "functions[0]: waits 가 불리언이 아니다"},
+        {R"({"version": "1"})", "version 가 정수가 아니다"},
+    };
+    for (const auto& [badJson, expected] : badEntries) {
+        err.clear();
+        if (dst.ImportManifestJson(badJson, &err) || err.find(expected) == std::string::npos) {
+            reason = std::string("잘못된 매니페스트 오류가 다르다: '") + err + "' (기대: " + expected + ")";
+            return false;
+        }
     }
     if (dst.ImportManifestJson(
             R"({"version": 1, "enums": [], "functions": [{"name": "AddNums", "params": ["string"], "variadic": false, "returns": "int", "waits": false, "property": false, "objectMember": false, "formatParam": -1}]})",
