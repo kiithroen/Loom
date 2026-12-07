@@ -13,7 +13,7 @@
 
 namespace loomzero {
 
-// LoomZero 그림. 샘플 생성기(Tools/generate_sideview_atlas.py) 출력을 옮긴 두 장과 캐릭터 시트 텍스처다.
+// LoomZero 그림. 생성기(Tools/generate_loomzero_atlas.py)가 만든 두 장과 캐릭터 시트 텍스처다.
 // 스프라이트 아틀라스(Assets/atlas.png)는 효과·문·횃불이고 사각형은 생성 파일 AtlasLayout.h 의 atlas::Sprite 로 가리킨다.
 // 타일셋(Assets/tileset.png)은 칸에 까는 16px 격자 타일이고 tileset::Tile 로 가리킨다.
 // 캐릭터는 Aseprite 시트(Assets/<이름>.png)이고 World 가 읽은 시트(CharacterSheet)마다 텍스처 하나를 올린다.

@@ -1,0 +1,673 @@
+#!/usr/bin/env python3
+"""LoomZero 스프라이트 아틀라스 생성기.
+
+효과·문·횃불을 묶은 Game/LoomZero/Assets/atlas.png, 칸에 까는 타일(고체·뒷벽·그림자·발판·경사·반칸 블록)을 16px 격자로 둔
+Game/LoomZero/Assets/tileset.png, 둘의 사각형 표 Game/LoomZero/AtlasLayout.h 를 만든다. 타일셋은 LDtk 타일셋으로도 쓴다:
+가장자리 여백(padding)과 타일 사이 간격(spacing)을 두고, 타일 번호는 열 + 행 × 열 수(LDtk 의 tileId)다.
+맞은 순간 번쩍임에 쓰는 흰 실루엣 사본은 실행 때 framework::AtlasTexture 가 붙인다.
+캐릭터는 여기서 그리지 않고 Aseprite 원본(Game/LoomZero/Sprites/)을 시트로 내보낸다(Tools/export_aseprite.py).
+모두 오른쪽을 보고 그리며 왼쪽은 그릴 때 뒤집는다.
+빛나는 픽셀(탄·폭발·충전 불꽃)은 SPRITE_GLOW 의 스프라이트·팔레트 문자에 발광 배율을 주면 발광 텍셀(알파 255 - n,
+Framework/SpriteGlow.h)로 쓴다.
+
+사용: python Tools/generate_loomzero_atlas.py [--preview 미리보기.png]
+"""
+
+import argparse
+import math
+import re
+from pathlib import Path
+
+from PIL import Image
+
+ROOT = Path(__file__).resolve().parent.parent
+ATLAS_PATH = ROOT / "Game" / "LoomZero" / "Assets" / "atlas.png"
+TILESET_PATH = ROOT / "Game" / "LoomZero" / "Assets" / "tileset.png"
+LAYOUT_PATH = ROOT / "Game" / "LoomZero" / "AtlasLayout.h"
+GLOW_HEADER_PATH = ROOT / "Framework" / "SpriteGlow.h"
+ATLAS_WIDTH = 256
+# 스프라이트 둘레와 아틀라스 가장자리에 비워 두는 텍셀 수. 림 라이트(SpriteMaterial::rim)가 텍셀마다 두 칸 안의 이웃을
+# 읽으므로 옆 스프라이트가 이웃으로 읽히지 않게 한다
+SPRITE_GAP = 2
+# 타일셋 격자. 칸 둘레 띠(with_apron, SPRITE_GAP 폭)가 여백과 간격 안에 들어가므로 간격은 띠 두 겹(이웃한 두 칸 몫), 여백은 한 겹이다.
+# 림 라이트는 두 칸 안의 이웃만 읽으므로 옆 칸의 띠는 읽히지 않는다
+TILE_SIZE = 16
+TILESET_COLUMNS = 16
+TILESET_PADDING = SPRITE_GAP
+TILESET_SPACING = 2 * SPRITE_GAP
+
+# 글자 -> (C++ 이름, RGBA). '.' 은 투명이다
+PALETTE = {
+    ".": ("Clear", (0, 0, 0, 0)),
+    "0": ("Outline", (13, 11, 20, 255)),
+    "1": ("Night", (28, 26, 46, 255)),
+    "2": ("Shade", (43, 42, 69, 255)),
+    "3": ("StoneDark", (61, 61, 92, 255)),
+    "4": ("Stone", (90, 90, 125, 255)),
+    "5": ("StoneLight", (133, 133, 166, 255)),
+    "6": ("Silver", (194, 194, 214, 255)),
+    "W": ("White", (244, 244, 248, 255)),
+    "g": ("MossDark", (47, 94, 58, 255)),
+    "G": ("Moss", (95, 160, 78, 255)),
+    "l": ("MossLight", (168, 214, 114, 255)),
+    "n": ("WoodDark", (107, 68, 38, 255)),
+    "N": ("Wood", (168, 112, 60, 255)),
+    "y": ("Brass", (242, 193, 78, 255)),
+    "o": ("Orange", (224, 120, 47, 255)),
+    "r": ("RedDark", (140, 42, 60, 255)),
+    "R": ("Red", (224, 74, 90, 255)),
+    "c": ("Teal", (63, 184, 201, 255)),
+    "C": ("TealLight", (138, 230, 224, 255)),
+    "b": ("Navy", (36, 82, 122, 255)),
+    "s": ("Skin", (240, 200, 160, 255)),
+    "p": ("PurpleDark", (110, 52, 140, 255)),
+    "P": ("Purple", (192, 102, 224, 255)),
+    "k": ("Pink", (255, 110, 160, 255)),
+}
+
+
+# 빛나는 픽셀. 스프라이트 묶음 이름(all_sprites 의 키, 프레임 모두에 적용) → {팔레트 문자: 발광 배율}.
+# 배율은 1 + n × kGlowStep 꼴이어야 한다
+SPRITE_GLOW = {
+    "Shot": {"W": 3.0, "y": 2.0, "o": 1.5},
+    "ChargedShot": {"W": 3.0, "C": 2.0, "c": 1.5},
+    "Explosion": {"W": 4.0, "y": 3.0, "o": 2.0, "R": 1.5},
+    "Spark": {"W": 3.0, "y": 2.0, "C": 2.0},
+    "Torch": {"W": 3.0, "y": 2.0, "o": 1.5},
+}
+
+
+def read_glow_rule():
+    """Framework/SpriteGlow.h 의 (kGlowLevels, kGlowStep). 알파 255 - n 텍셀은 알베도에 1 + n × kGlowStep 을 곱한다."""
+    text = GLOW_HEADER_PATH.read_text(encoding="utf-8")
+    levels = re.search(r"constexpr int kGlowLevels = (\d+);", text)
+    step = re.search(r"constexpr float kGlowStep = ([0-9.]+)f;", text)
+    if not levels or not step:
+        raise SystemExit(f"{GLOW_HEADER_PATH.relative_to(ROOT)} 에서 kGlowLevels·kGlowStep 을 찾지 못했다")
+    return int(levels.group(1)), float(step.group(1))
+
+
+def glow_alphas(group_names):
+    """{묶음 이름: {팔레트 문자: 알파}}. 배율이 발광 단계에 맞지 않거나 이름·문자가 없으면 멈춘다."""
+    levels, step = read_glow_rule()
+    out = {}
+    for name, table in SPRITE_GLOW.items():
+        if name not in group_names:
+            raise SystemExit(f"SPRITE_GLOW: 없는 스프라이트 {name}")
+        out[name] = {}
+        for ch, multiplier in table.items():
+            if ch not in PALETTE or ch == ".":
+                raise SystemExit(f"SPRITE_GLOW {name}: 팔레트 밖 문자 {ch!r}")
+            level = (multiplier - 1.0) / step
+            if abs(level - round(level)) > 1e-6 or not 1 <= round(level) <= levels:
+                raise SystemExit(f"SPRITE_GLOW {name} {ch!r}: 배율 {multiplier} 는 1 + n × {step} (n = 1 ~ {levels}) 꼴이 아니다")
+            out[name][ch] = 255 - round(level)
+    return out
+
+
+class Grid:
+    def __init__(self, w, h, fill="."):
+        self.w = w
+        self.h = h
+        self.px = [[fill] * w for _ in range(h)]
+        # 둘레 띠(with_apron)의 폭. 레이아웃 사각형은 띠를 뺀 안쪽이다
+        self.inset = 0
+
+    def get(self, x, y):
+        if 0 <= x < self.w and 0 <= y < self.h:
+            return self.px[y][x]
+        return "."
+
+    def put(self, x, y, ch):
+        if 0 <= x < self.w and 0 <= y < self.h:
+            self.px[y][x] = ch
+
+    def rect(self, x, y, w, h, ch):
+        for yy in range(y, y + h):
+            for xx in range(x, x + w):
+                self.put(xx, yy, ch)
+
+    # lines 의 '.' 은 건너뛰고 나머지 글자만 (ox, oy) 부터 덮어쓴다
+    def layer(self, lines, ox=0, oy=0):
+        for dy, line in enumerate(lines):
+            for dx, ch in enumerate(line):
+                if ch != ".":
+                    self.put(ox + dx, oy + dy, ch)
+        return self
+
+    def copy(self):
+        g = Grid(self.w, self.h)
+        g.px = [row[:] for row in self.px]
+        g.inset = self.inset
+        return g
+
+
+def with_apron(g, top, right, bottom, left):
+    """g 둘레에 SPRITE_GAP 폭의 띠를 두른 사본. 림 라이트는 스프라이트 밖 이웃 텍셀로 가장자리를 찾으므로, 다른 칸으로
+    이어지는 쪽(True)은 가장자리 픽셀을 늘려 채워 경계로 보이지 않게 하고 트인 쪽은 비운다. 모서리는 맞닿은 두 쪽이 다
+    이어질 때만 채운다(칸 이웃 네 방향만 알므로 대각선만 빈 안쪽 모서리는 채운 것으로 본다)."""
+    a = SPRITE_GAP
+    out = Grid(g.w + 2 * a, g.h + 2 * a)
+    out.inset = a
+    for y in range(-a, g.h + a):
+        for x in range(-a, g.w + a):
+            joined_x = 0 <= x < g.w or (x < 0 and left) or (x >= g.w and right)
+            joined_y = 0 <= y < g.h or (y < 0 and top) or (y >= g.h and bottom)
+            if joined_x and joined_y:
+                out.put(x + a, y + a, g.px[min(max(y, 0), g.h - 1)][min(max(x, 0), g.w - 1)])
+    return out
+
+
+def grid_from(lines):
+    g = Grid(max(len(l) for l in lines), len(lines))
+    return g.layer(lines)
+
+
+def hash2(x, y, seed):
+    h = (x * 374761393 + y * 668265263 + seed * 2246822519) & 0xFFFFFFFF
+    h = ((h ^ (h >> 13)) * 1274126177) & 0xFFFFFFFF
+    return (h ^ (h >> 16)) & 0xFFFF
+
+
+# ---------------------------------------------------------------------------------------------------------------
+# 투사체·효과
+
+def projectile_sprites():
+    shot = [
+        grid_from(["..ooyy..", ".oyyyWW.", "..ooyy.."]),
+        grid_from(["...oyy..", "ooyyyWW.", "...oyy.."]),
+    ]
+    charged = []
+    for phase in range(2):
+        g = Grid(16, 12)
+        for y in range(12):
+            for x in range(16):
+                dx = (x - 10.5) / 1.0
+                dy = (y - 5.5) / 1.0
+                d = math.hypot(dx, dy)
+                if d < 2.2:
+                    g.put(x, y, "W")
+                elif d < 3.6:
+                    g.put(x, y, "C")
+                elif d < 5.2:
+                    g.put(x, y, "c")
+        # 꼬리
+        tail = (["bbcc", ".bbc", "bbcc"], ["bccc", "bbc.", "bccc"])[phase]
+        g.layer(tail, 1, 4)
+        g.layer(["b", ".", "b"], 0, 4 + phase)
+        charged.append(g)
+    explosion = []
+    for i in range(5):
+        g = Grid(24, 24)
+        t = i / 4.0
+        outer = 4.0 + t * 7.5
+        inner = max(0.0, outer - 3.0 - t * 1.5)
+        for y in range(24):
+            for x in range(24):
+                d = math.hypot(x - 11.5, y - 11.5)
+                if d > outer or d < inner:
+                    continue
+                k = (d - inner) / max(0.1, outer - inner)
+                if i >= 3 and hash2(x, y, i) % 3 == 0:
+                    continue
+                if i == 4:
+                    g.put(x, y, "4" if k > 0.5 else "3")
+                elif k > 0.75:
+                    g.put(x, y, "R" if i >= 2 else "o")
+                elif k > 0.4:
+                    g.put(x, y, "o" if i >= 2 else "y")
+                else:
+                    g.put(x, y, "y" if i >= 1 else "W")
+        explosion.append(g)
+    spark = [grid_from([".y.", "yWy", ".y."]), grid_from([".C.", "CWC", ".C."])]
+    return {
+        "Shot": shot,
+        "ChargedShot": charged,
+        "Explosion": explosion,
+        "Spark": spark,
+    }
+
+
+# ---------------------------------------------------------------------------------------------------------------
+# 타일. 고체는 위·오른쪽·아래·왼쪽이 비었는지(1·2·4·8 비트)로 고른 16 칸 x 무늬 2 가지다
+
+def stone_base(variant):
+    g = Grid(16, 16, "4")
+    for y in range(16):
+        row = y // 4
+        offset = 4 if row % 2 else 0
+        for x in range(16):
+            bx = (x + offset) % 8
+            by = y % 4
+            if by == 3 or bx == 7:
+                g.put(x, y, "3")
+            elif by == 0 or bx == 0:
+                g.put(x, y, "5")
+            else:
+                h = hash2(x, y, variant + 11)
+                if h % 11 == 0:
+                    g.put(x, y, "3")
+                elif h % 17 == 0:
+                    g.put(x, y, "5")
+    if variant == 1:
+        # 금 간 돌
+        for x, y in ((3, 5), (4, 6), (4, 7), (5, 8), (11, 1), (12, 2)):
+            g.put(x, y, "2")
+    return g
+
+
+def stone_tile(mask, variant):
+    g = stone_base(variant)
+    top, right, bottom, left = mask & 1, mask & 2, mask & 4, mask & 8
+    if bottom:
+        for x in range(16):
+            g.put(x, 15, "2")
+            g.put(x, 14, "3" if g.get(x, 14) != "2" else "2")
+    if left:
+        for y in range(16):
+            g.put(0, y, "5")
+    if right:
+        for y in range(16):
+            g.put(15, y, "2")
+            if g.get(14, y) == "4":
+                g.put(14, y, "3")
+    if top:
+        # 이끼 덮개와 늘어진 덩굴
+        for x in range(16):
+            g.put(x, 0, "l" if hash2(x, 0, variant) % 3 else "G")
+            g.put(x, 1, "G")
+            g.put(x, 2, "g" if hash2(x, 2, variant) % 4 else "G")
+            drip = hash2(x, 7, variant) % 7
+            if drip == 0:
+                g.put(x, 3, "g")
+                g.put(x, 4, "g")
+            elif drip == 1:
+                g.put(x, 3, "g")
+        if left:
+            g.put(0, 0, "G")
+        if right:
+            g.put(15, 0, "G")
+            g.put(15, 1, "g")
+    return g
+
+
+def back_tile(variant):
+    # 뒤쪽 벽. 크고 어두운 벽돌, 낮은 대비
+    g = Grid(16, 16, "2")
+    for y in range(16):
+        row = y // 8
+        offset = 8 if row % 2 else 0
+        for x in range(16):
+            bx = (x + offset) % 16
+            by = y % 8
+            if by == 7 or bx == 15:
+                g.put(x, y, "1")
+            elif hash2(x, y, variant + 31) % 23 == 0:
+                g.put(x, y, "1")
+    if variant == 1:
+        # 덩굴 줄기
+        for y in range(16):
+            x = 5 + (1 if (y // 3) % 2 else 0)
+            g.put(x, y, "g")
+            if y % 5 == 2:
+                g.put(x + 1, y, "g")
+                g.put(x - 1, y + 1, "g")
+    if variant == 2:
+        # 창살 낀 아치 창: 먼 하늘이 보인다
+        g.layer([
+            ".....111111.....",
+            "....1bbbbbb1....",
+            "...1bbbbbbbb1...",
+            "...1bb1bb1bb1...",
+            "...1bb1bb1bb1...",
+            "...1bW1bb1bb1...",
+            "...1bb1bb1bb1...",
+            "...1bb1bb1bb1...",
+            "...1111111111...",
+            "..333333333333..",
+            "..222222222222..",
+        ], 0, 2)
+    return g
+
+
+def platform_tiles():
+    # 원웨이 발판. 16x8, 윗면 5px 판과 끝의 받침
+    mid = Grid(16, 8).layer([
+        "NNNNNNNNNNNNNNNN",
+        "nNnnnnnnNnnnnnnn",
+        "nnnnnnnnnnnnnnnn",
+        "nnn0nnnnnnn0nnnn",
+        "0000000000000000",
+    ])
+    left = mid.copy().layer(["6", "5", "5", "5", "0", ".66", "..6"], 0, 0)
+    left.layer(["5", "5"], 1, 5)
+    right = mid.copy().layer(["6", "5", "5", "5", "0"], 15, 0)
+    right.layer(["66.", "6.."], 13, 5)
+    right.layer(["5", "5"], 14, 5)
+    # 발판은 가로로 이어 깔므로 이어지는 쪽 띠를 채운다(한 칸짜리 발판은 왼쪽 끝 그림을 쓴다)
+    return {
+        "PlatformLeft": with_apron(left, False, True, False, False),
+        "PlatformMid": with_apron(mid, False, True, False, True),
+        "PlatformRight": with_apron(right, False, False, False, True),
+    }
+
+
+def surface_top_row(left, right):
+    """왼쪽 변 높이 left 와 오른쪽 변 높이 right(칸 아랫변에서 잰 픽셀)를 잇는 빗면 아래가 고체인 칸에서 열 x 의 첫 고체 줄을
+    돌려주는 함수. 픽셀 가운데가 그 열 가운데의 빗면 높이 이하면 고체다. 45도 빗면은 픽셀 가운데를 지나므로 이끼 첫 줄이 발 높이이고,
+    2:1 빗면은 픽셀 가운데를 지나지 않아 열마다 고체 픽셀 수가 빗면 아래 넓이와 같다"""
+    def top(x):
+        surface = left + (right - left) * (x + 0.5) / TILE_SIZE
+        return next(y for y in range(TILE_SIZE + 1) if y == TILE_SIZE or TILE_SIZE - 0.5 - y <= surface)
+    return top
+
+
+def moss_surface_tile(stone, top_row, moss_u, seed):
+    # stone 에서 열마다 top_row(x) 줄부터 아래만 남기고, 그 열 윗면부터 고체 윗면과 같은 이끼 덮개(세 줄과 가끔 늘어진 한 줄)를 얹는다.
+    # 덮개 무늬는 moss_u(x) 로 고르므로 거울상 타일은 moss_u 를 뒤집어 무늬도 거울상이 된다
+    g = Grid(TILE_SIZE, TILE_SIZE)
+    for x in range(TILE_SIZE):
+        top = top_row(x)
+        u = moss_u(x)
+        for y in range(top, TILE_SIZE):
+            depth = y - top
+            ch = stone.get(x, y)
+            if depth == 0:
+                ch = "l" if hash2(u, 0, seed) % 3 else "G"
+            elif depth == 1:
+                ch = "G"
+            elif depth == 2:
+                ch = "g" if hash2(u, 2, seed) % 4 else "G"
+            elif depth == 3 and hash2(u, 7, seed) % 7 == 0:
+                ch = "g"
+            g.put(x, y, ch)
+    return g
+
+
+def slope_tile(up_right):
+    # 45도 바닥 경사. 빗면 아래 삼각형만 돌이고, 빗면을 따라 이끼 덮개를 얹는다
+    left, right = (0, TILE_SIZE) if up_right else (TILE_SIZE, 0)
+    return moss_surface_tile(stone_base(0), surface_top_row(left, right), lambda x: x if up_right else 15 - x, 3)
+
+
+def gentle_slope_tile(up_right, high):
+    # 2:1 완만한 경사. 아래 칸(high 거짓)은 낮은 쪽 0 에서 반칸까지, 위 칸은 반칸에서 칸 높이 전체까지 오른다. 이끼 무늬는 두 칸을 이은
+    # 빗면을 따라 고르므로 아래 칸 다음에 위 칸을 두면 한 언덕으로 이어진다
+    half = TILE_SIZE // 2
+    low, high_edge = (half, TILE_SIZE) if high else (0, half)
+    left, right = (low, high_edge) if up_right else (high_edge, low)
+    along = TILE_SIZE if high else 0
+    return moss_surface_tile(
+        stone_base(0), surface_top_row(left, right), lambda x: along + (x if up_right else 15 - x), 5
+    )
+
+
+def half_block_tile(left_open, right_open):
+    # 반칸 블록. 아래 반칸이 돌이고 평평한 윗면에 이끼 덮개를 얹는다. 트인 옆은 고체 칸(stone_tile)처럼 왼쪽은 밝은 줄, 오른쪽은 어두운
+    # 줄을 긋고 덮개 귀퉁이를 바꾼다. 막힌 옆은 이웃 칸으로 이어지므로 아무것도 긋지 않는다
+    half = TILE_SIZE // 2
+    stone = stone_base(0)
+    for y in range(half, TILE_SIZE):
+        if left_open:
+            stone.put(0, y, "5")
+        if right_open:
+            stone.put(15, y, "2")
+            if stone.get(14, y) == "4":
+                stone.put(14, y, "3")
+    g = moss_surface_tile(stone, lambda x: half, lambda x: x, 7)
+    if left_open:
+        g.put(0, half, "G")
+    if right_open:
+        g.put(15, half, "G")
+        g.put(15, half + 1, "g")
+    return g
+
+
+def door_sprites():
+    post = Grid(3, 16)
+    for y in range(16):
+        post.put(0, y, "3")
+        post.put(1, y, "5")
+        post.put(2, y, "2")
+        if y % 8 == 3:
+            post.put(1, y, "6")
+    slat = Grid(12, 4).layer(["666666666666", "555555555555", "444444444444", "333333333333"])
+    rim = Grid(12, 2).layer(["yyyyyyyyyyyy", "nnnnnnnnnnnn"])
+    return {"DoorPost": post, "Shutter": slat, "ShutterRim": rim}
+
+
+def torch_sprites():
+    # 뒷벽 횃불. 불꽃 세 프레임 아래에 쇠 받침과 벽에 박은 고리가 붙는다. 불꽃 가운데는 스프라이트 안 (3.5, 4.5) 쯤이다
+    flames = [
+        ["...o...", "...oo..", "..oyo..", "..oyyo.", ".oyWyo.", ".oyWWo.", "..oWo.."],
+        ["..o....", "..oo...", "..oyo..", ".oyyo..", ".oyWyo.", ".oWWyo.", "..oWo.."],
+        ["....o..", "...o...", "..oyo..", ".oyyyo.", ".oyWyo.", ".oyWWo.", "..oWo.."],
+    ]
+    bracket = [".65556.", "..545..", "...4...", "...3...", "..353..", "..333..", "...2..."]
+    return {"Torch": [grid_from(flame + bracket) for flame in flames]}
+
+
+# 타일셋에 넣는 칸 타일. 넣는 순서가 타일 번호 순서다(고체 무늬 0·1 이 한 줄씩, 열이 mask 다)
+def grid_tile_sprites():
+    sprites = {}
+    # 고체는 트인 쪽(mask 비트) 띠만 비워 림 라이트가 덩어리 바깥 윤곽에만 생기게 한다
+    sprites["Stone"] = [
+        with_apron(stone_tile(mask, variant), not mask & 1, not mask & 2, not mask & 4, not mask & 8)
+        for variant in range(2)
+        for mask in range(16)
+    ]
+    sprites["Back"] = [back_tile(v) for v in range(3)]
+    # 고체 바로 밑 빈칸에 덧그리는 그림자
+    shadow = Grid(16, 4)
+    for y in range(4):
+        for x in range(16):
+            if y < 2 or (x + y) % 2 == 0:
+                shadow.put(x, y, "1")
+    sprites["BackShadow"] = shadow
+    sprites.update(platform_tiles())
+    # 경사는 아래와 높은 쪽 변이 고체로 이어진다고 보고 그 두 쪽 띠를 채운다
+    sprites["SlopeUpRight"] = with_apron(slope_tile(True), False, True, True, False)
+    sprites["SlopeUpLeft"] = with_apron(slope_tile(False), False, False, True, True)
+    # 완만한 경사도 아래와 높은 쪽 변을 채우고, 위 칸은 낮은 쪽 반칸 높이 변(아래 칸이나 반칸 블록으로 이어진다)도 채운다
+    sprites["GentleUpRightLow"] = with_apron(gentle_slope_tile(True, False), False, True, True, False)
+    sprites["GentleUpRightHigh"] = with_apron(gentle_slope_tile(True, True), False, True, True, True)
+    sprites["GentleUpLeftLow"] = with_apron(gentle_slope_tile(False, False), False, False, True, True)
+    sprites["GentleUpLeftHigh"] = with_apron(gentle_slope_tile(False, True), False, True, True, True)
+    # 반칸 블록 변형 번호는 (왼쪽이 트임 ? 1 : 0) | (오른쪽이 트임 ? 2 : 0) 이다. 트인 옆만 띠를 비우고 아래는 늘 채운다
+    sprites["HalfBlock"] = [
+        with_apron(half_block_tile(i & 1, i & 2), False, not i & 2, True, not i & 1) for i in range(4)
+    ]
+    return sprites
+
+
+# ---------------------------------------------------------------------------------------------------------------
+# 묶기·내보내기
+
+def all_sprites():
+    groups = {}
+    groups.update(projectile_sprites())
+    groups.update(door_sprites())
+    groups.update(torch_sprites())
+    return groups
+
+
+# 넣은 순서대로 왼쪽에서 오른쪽, 줄이 차면 아래 줄로 둔다(줄 높이는 그 줄에서 가장 큰 것). 스프라이트 사이와
+# 아틀라스 가장자리에 SPRITE_GAP 텍셀씩 비운다
+def pack(groups):
+    placed = {}
+    x = y = SPRITE_GAP
+    row_h = 0
+    for name, value in groups.items():
+        frames = value if isinstance(value, list) else [value]
+        rects = []
+        for g in frames:
+            if x + g.w + SPRITE_GAP > ATLAS_WIDTH:
+                x = SPRITE_GAP
+                y += row_h + SPRITE_GAP
+                row_h = 0
+            rects.append((x, y, g))
+            x += g.w + SPRITE_GAP
+            row_h = max(row_h, g.h)
+        placed[name] = (isinstance(value, list), rects)
+    return placed, y + row_h + SPRITE_GAP
+
+
+# 타일을 넣은 순서대로 TILESET_COLUMNS 열 격자의 칸에 둔다. 그림(띠를 뺀 안쪽)은 칸 왼쪽 위에 붙인다. 돌려주는 자리는 pack 과 같은
+# 꼴(띠를 포함한 Grid 의 왼쪽 위)에 타일 번호를 붙인 것이다
+def pack_tileset(groups):
+    placed = {}
+    index = 0
+    for name, value in groups.items():
+        frames = value if isinstance(value, list) else [value]
+        rects = []
+        for g in frames:
+            if g.w - 2 * g.inset > TILE_SIZE or g.h - 2 * g.inset > TILE_SIZE or g.inset > TILESET_PADDING:
+                raise SystemExit(f"타일셋 {name}: {g.w - 2 * g.inset}x{g.h - 2 * g.inset}(띠 {g.inset}) 가 칸에 들어가지 않는다")
+            col, row = index % TILESET_COLUMNS, index // TILESET_COLUMNS
+            cx = TILESET_PADDING + col * (TILE_SIZE + TILESET_SPACING)
+            cy = TILESET_PADDING + row * (TILE_SIZE + TILESET_SPACING)
+            rects.append((cx - g.inset, cy - g.inset, g, index))
+            index += 1
+        placed[name] = (isinstance(value, list), rects)
+    rows = (index + TILESET_COLUMNS - 1) // TILESET_COLUMNS
+    width = 2 * TILESET_PADDING + TILESET_COLUMNS * TILE_SIZE + (TILESET_COLUMNS - 1) * TILESET_SPACING
+    height = 2 * TILESET_PADDING + rows * TILE_SIZE + (rows - 1) * TILESET_SPACING
+    return placed, width, height
+
+
+# glows 는 {묶음 이름: {팔레트 문자: 발광 텍셀 알파}}. 그 문자 픽셀은 알파만 바꿔 쓴다
+def render(placed, width, height, glows):
+    img = Image.new("RGBA", (width, height), (0, 0, 0, 0))
+    pix = img.load()
+    for name, (_, rects) in placed.items():
+        glow = glows.get(name, {})
+        for (ox, oy, g, *_) in rects:
+            for yy in range(g.h):
+                for xx in range(g.w):
+                    ch = g.px[yy][xx]
+                    if ch == ".":
+                        continue
+                    r, gr, b, a = PALETTE[ch][1]
+                    pix[ox + xx, oy + yy] = (r, gr, b, glow.get(ch, a))
+    return img
+
+
+def write_layout(placed, height, tiles, tiles_width, tiles_height):
+    lines = [
+        "// 생성 파일이다. Tools/generate_loomzero_atlas.py 가 만들고 손으로 고치지 않는다",
+        "#pragma once",
+        "",
+        "namespace loomzero::atlas {",
+        "",
+        "struct Sprite {",
+        "    int x;",
+        "    int y;",
+        "    int w;",
+        "    int h;",
+        "};",
+        "",
+        "struct Rgba {",
+        "    unsigned char r;",
+        "    unsigned char g;",
+        "    unsigned char b;",
+        "    unsigned char a;",
+        "};",
+        "",
+        f"inline constexpr int kWidth = {ATLAS_WIDTH};",
+        f"inline constexpr int kHeight = {height};",
+        "",
+    ]
+    for name, (is_list, rects) in placed.items():
+        if is_list:
+            body = ", ".join(
+                f"{{{x + g.inset}, {y + g.inset}, {g.w - 2 * g.inset}, {g.h - 2 * g.inset}}}" for (x, y, g) in rects
+            )
+            lines.append(f"inline constexpr Sprite k{name}[{len(rects)}] = {{{body}}};")
+        else:
+            x, y, g = rects[0]
+            lines.append(
+                f"inline constexpr Sprite k{name}{{{x + g.inset}, {y + g.inset}, {g.w - 2 * g.inset}, {g.h - 2 * g.inset}}};"
+            )
+    lines.append("")
+    lines.append("namespace palette {")
+    for ch, (name, rgba) in PALETTE.items():
+        if ch == ".":
+            continue
+        lines.append(f"inline constexpr Rgba k{name}{{{rgba[0]}, {rgba[1]}, {rgba[2]}, {rgba[3]}}};")
+    lines.append("}  // namespace palette")
+    lines.append("")
+    lines.append("}  // namespace loomzero::atlas")
+    lines.append("")
+    lines += [
+        "namespace loomzero::tileset {",
+        "",
+        "// 타일셋(Assets/tileset.png)의 타일. x·y·w·h 는 그림 사각형(칸 왼쪽 위부터)이고 id 는 LDtk 타일 번호(열 + 행 × kColumns)다",
+        "struct Tile {",
+        "    int x;",
+        "    int y;",
+        "    int w;",
+        "    int h;",
+        "    int id;",
+        "};",
+        "",
+        f"inline constexpr int kWidth = {tiles_width};",
+        f"inline constexpr int kHeight = {tiles_height};",
+        f"inline constexpr int kTileSize = {TILE_SIZE};",
+        f"inline constexpr int kColumns = {TILESET_COLUMNS};",
+        f"inline constexpr int kPadding = {TILESET_PADDING};",
+        f"inline constexpr int kSpacing = {TILESET_SPACING};",
+        "",
+    ]
+    for name, (is_list, rects) in tiles.items():
+        body = ", ".join(
+            f"{{{x + g.inset}, {y + g.inset}, {g.w - 2 * g.inset}, {g.h - 2 * g.inset}, {i}}}" for (x, y, g, i) in rects
+        )
+        if is_list:
+            lines.append(f"inline constexpr Tile k{name}[{len(rects)}] = {{{body}}};")
+        else:
+            lines.append(f"inline constexpr Tile k{name}{body};")
+    lines.append("")
+    lines.append("}  // namespace loomzero::tileset")
+    lines.append("")
+    LAYOUT_PATH.write_text("\n".join(lines), encoding="utf-8", newline="\n")
+
+
+def write_preview(img, path, scale=4):
+    levels, _ = read_glow_rule()
+    preview = img.copy()
+    px = preview.load()
+    for y in range(preview.height):
+        for x in range(preview.width):
+            r, g, b, a = px[x, y]
+            if 255 - levels <= a < 255:
+                px[x, y] = (r, g, b, 255)
+    bg = Image.new("RGBA", preview.size, (60, 60, 70, 255))
+    bg.alpha_composite(preview)
+    bg.resize((preview.width * scale, preview.height * scale), Image.NEAREST).save(path)
+
+
+def main():
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--preview", help="확대한 미리보기 PNG 경로(타일셋 미리보기는 이름 끝에 _tileset 을 붙인다)")
+    args = parser.parse_args()
+    groups = all_sprites()
+    tile_groups = grid_tile_sprites()
+    glows = glow_alphas(set(groups) | set(tile_groups))
+    placed, height = pack(groups)
+    img = render(placed, ATLAS_WIDTH, height, glows)
+    tiles, tiles_width, tiles_height = pack_tileset(tile_groups)
+    tiles_img = render(tiles, tiles_width, tiles_height, glows)
+    ATLAS_PATH.parent.mkdir(parents=True, exist_ok=True)
+    img.save(ATLAS_PATH)
+    tiles_img.save(TILESET_PATH)
+    write_layout(placed, height, tiles, tiles_width, tiles_height)
+    if args.preview:
+        write_preview(img, args.preview)
+        preview = Path(args.preview)
+        write_preview(tiles_img, preview.with_name(preview.stem + "_tileset" + preview.suffix))
+    print(f"{ATLAS_PATH.relative_to(ROOT)} ({ATLAS_WIDTH}x{height}), {TILESET_PATH.relative_to(ROOT)} "
+          f"({tiles_width}x{tiles_height}), {LAYOUT_PATH.relative_to(ROOT)}")
+
+
+if __name__ == "__main__":
+    main()
