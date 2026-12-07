@@ -1345,8 +1345,12 @@ bool RunGameDataParsingTest(std::string& reason) {
         const char* expectPrefix;
     };
     const BadCase bad[] = {
-        {"combat.json", "{\"player\":{\"maxHp\":99999999999}}", "JSON 정수가 int 범위"},
-        {"combat.json", "{\"player\":{\"speed\":1e}}", "JSON 지수 뒤"},
+        {"combat.json", "{\"player\":{\"maxHp\":99999999999}}", "combat.json: player: maxHp 가 int 범위를 넘는다"},
+        {"combat.json", "{\"player\":{\"maxHp\":3.5}}", "combat.json: player: maxHp 가 정수가 아니다"},
+        {"combat.json", "{\"player\":{\"speed\":1e}}", "combat.json: 1:22: 지수 뒤에 숫자가 필요하다"},
+        {"combat.json", "{\"player\":[]}", "combat.json: player 가 객체가 아니다"},
+        {"encounters.json", "[{\"tier\":\"a\",\"slots\":1,\"variants\":[[\"x\",3]]}]", "encounters.json: [0].variants[0][1]: 문자열이 아니다"},
+        {"enemies.json", "[{\"id\":\"a\",\"script\":\"b\",\"fields\":{\"_x\":\"s\"}}]", "enemies.json: [0].fields._x: 불리언이나 숫자가 아니다"},
         {"weapons.json", "[{\"id\":\"\",\"name\":\"x\",\"script\":\"y\"}]", "weapons.json:"},
         {"upgrades.json", "[{\"id\":\"X\",\"name\":\"x\",\"rollCooldownScale\":0}]", "upgrades.json:"},
         {"upgrades.json", "[{\"id\":\"X\",\"name\":\"x\"},{\"id\":\"X\",\"name\":\"y\"}]", "upgrades.json:"},

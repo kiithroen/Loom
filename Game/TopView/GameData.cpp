@@ -1,266 +1,38 @@
 #include "GameData.h"
 
 #include <algorithm>
-#include <cctype>
-#include <cerrno>
-#include <climits>
 #include <cmath>
 #include <cstdlib>
 #include <unordered_set>
 
+#include "Loom/Json.h"
 #include "Loom/RuntimeTools.h"
 
 namespace game {
 namespace {
 
-// 외부 의존성 없는 최소 JSON 재귀 하강 파서. 데이터 파일 스키마에 필요한 값(문자열·정수·실수·불리언·배열·객체)만
-// 다루고, 모르는 키는 SkipValue 로 건너뛴다. 오류에는 입력 위치(바이트 오프셋)를 붙인다
-class JsonParser {
-public:
-    explicit JsonParser(std::string_view input) : src_(input) {}
+using loom::JsonReader;
+using loom::JsonValue;
 
-    void SkipWs() {
-        while (pos_ < src_.size()) {
-            char c = src_[pos_];
-            if (c == ' ' || c == '\t' || c == '\r' || c == '\n') {
-                pos_++;
-            } else {
-                break;
-            }
-        }
-    }
-
-    bool AtEnd() {
-        SkipWs();
-        return pos_ >= src_.size();
-    }
-
-    // 다음 숫자 토큰에 소수점이나 지수가 있으면 실수로 본다(정수 필드에 실수가 오는 오류를 구분하는 용도)
-    bool NextNumberIsFloat() {
-        SkipWs();
-        size_t i = pos_;
-        if (i < src_.size() && src_[i] == '-') i++;
-        while (i < src_.size() &&
-               (std::isdigit(static_cast<unsigned char>(src_[i])) || src_[i] == '.' || src_[i] == 'e' ||
-                src_[i] == 'E' || src_[i] == '+' || src_[i] == '-')) {
-            if (src_[i] == '.' || src_[i] == 'e' || src_[i] == 'E') {
-                return true;
-            }
-            i++;
-        }
+// json 을 DOM 으로 읽고 최상위가 배열(wantArray)이나 객체인지 본다. 실패하면 error 에 "파일: 까닭"을 넣는다
+bool ReadRoot(std::string_view json, std::string_view file, bool wantArray, JsonValue& root, std::string& error) {
+    std::string parseError;
+    if (!loom::ParseJson(json, root, parseError)) {
+        error = std::string(file) + ": " + parseError;
         return false;
     }
-
-    char Peek() {
-        SkipWs();
-        return pos_ < src_.size() ? src_[pos_] : '\0';
-    }
-
-    bool Consume(char expected, std::string& error) {
-        SkipWs();
-        if (pos_ >= src_.size() || src_[pos_] != expected) {
-            error = "JSON 구문 오류: '" + std::string(1, expected) + "' 가 필요하다 (위치 " + std::to_string(pos_) + ")";
-            return false;
-        }
-        pos_++;
-        return true;
-    }
-
-    bool ParseString(std::string& out, std::string& error) {
-        SkipWs();
-        if (pos_ >= src_.size() || src_[pos_] != '"') {
-            error = "JSON 문자열이 필요하다 (위치 " + std::to_string(pos_) + ")";
-            return false;
-        }
-        pos_++;
-        out.clear();
-        while (pos_ < src_.size()) {
-            char c = src_[pos_++];
-            if (c == '"') {
-                return true;
-            }
-            if (c == '\\') {
-                if (pos_ >= src_.size()) {
-                    error = "JSON 문자열 이스케이프가 끝나지 않았다";
-                    return false;
-                }
-                char esc = src_[pos_++];
-                switch (esc) {
-                    case '"':
-                        out.push_back('"');
-                        break;
-                    case '\\':
-                        out.push_back('\\');
-                        break;
-                    case '/':
-                        out.push_back('/');
-                        break;
-                    case 'b':
-                        out.push_back('\b');
-                        break;
-                    case 'f':
-                        out.push_back('\f');
-                        break;
-                    case 'n':
-                        out.push_back('\n');
-                        break;
-                    case 'r':
-                        out.push_back('\r');
-                        break;
-                    case 't':
-                        out.push_back('\t');
-                        break;
-                    default:
-                        error = "알 수 없는 JSON 이스케이프: \\" + std::string(1, esc);
-                        return false;
-                }
-            } else {
-                out.push_back(c);
-            }
-        }
-        error = "JSON 문자열이 닫히지 않았다";
+    if (wantArray ? !root.IsArray() : !root.IsObject()) {
+        error = std::string(file) + (wantArray ? ": 최상위가 배열이 아니다" : ": 최상위가 객체가 아니다");
         return false;
     }
+    return true;
+}
 
-    bool ParseInt(int& out, std::string& error) {
-        SkipWs();
-        size_t start = pos_;
-        if (pos_ < src_.size() && src_[pos_] == '-') {
-            pos_++;
-        }
-        if (pos_ >= src_.size() || !std::isdigit(static_cast<unsigned char>(src_[pos_]))) {
-            error = "JSON 정수가 필요하다 (위치 " + std::to_string(start) + ")";
-            return false;
-        }
-        while (pos_ < src_.size() && std::isdigit(static_cast<unsigned char>(src_[pos_]))) {
-            pos_++;
-        }
-        std::string numStr(src_.substr(start, pos_ - start));
-        char* endPtr = nullptr;
-        errno = 0;
-        long long val = std::strtoll(numStr.c_str(), &endPtr, 10);
-        if (endPtr != numStr.c_str() + numStr.size()) {
-            error = "JSON 정수 파싱 실패 (위치 " + std::to_string(start) + ")";
-            return false;
-        }
-        if (errno == ERANGE || val < INT_MIN || val > INT_MAX) {
-            error = "JSON 정수가 int 범위를 넘는다 (위치 " + std::to_string(start) + ")";
-            return false;
-        }
-        out = static_cast<int>(val);
-        return true;
-    }
-
-    bool ParseFloat(float& out, std::string& error) {
-        SkipWs();
-        size_t start = pos_;
-        if (pos_ < src_.size() && src_[pos_] == '-') {
-            pos_++;
-        }
-        if (pos_ >= src_.size() || !std::isdigit(static_cast<unsigned char>(src_[pos_]))) {
-            error = "JSON 숫자가 필요하다 (위치 " + std::to_string(start) + ")";
-            return false;
-        }
-        while (pos_ < src_.size() && std::isdigit(static_cast<unsigned char>(src_[pos_]))) {
-            pos_++;
-        }
-        if (pos_ < src_.size() && src_[pos_] == '.') {
-            pos_++;
-            if (pos_ >= src_.size() || !std::isdigit(static_cast<unsigned char>(src_[pos_]))) {
-                error = "JSON 소수점 뒤 숫자가 필요하다 (위치 " + std::to_string(start) + ")";
-                return false;
-            }
-            while (pos_ < src_.size() && std::isdigit(static_cast<unsigned char>(src_[pos_]))) {
-                pos_++;
-            }
-        }
-        if (pos_ < src_.size() && (src_[pos_] == 'e' || src_[pos_] == 'E')) {
-            pos_++;
-            if (pos_ < src_.size() && (src_[pos_] == '+' || src_[pos_] == '-')) {
-                pos_++;
-            }
-            if (pos_ >= src_.size() || !std::isdigit(static_cast<unsigned char>(src_[pos_]))) {
-                error = "JSON 지수 뒤 숫자가 필요하다 (위치 " + std::to_string(start) + ")";
-                return false;
-            }
-            while (pos_ < src_.size() && std::isdigit(static_cast<unsigned char>(src_[pos_]))) {
-                pos_++;
-            }
-        }
-        std::string numStr(src_.substr(start, pos_ - start));
-        char* endPtr = nullptr;
-        float val = std::strtof(numStr.c_str(), &endPtr);
-        if (endPtr != numStr.c_str() + numStr.size() || !std::isfinite(val)) {
-            error = "JSON 실수 파싱 실패 (위치 " + std::to_string(start) + ")";
-            return false;
-        }
-        out = val;
-        return true;
-    }
-
-    bool ParseBool(bool& out, std::string& error) {
-        SkipWs();
-        if (src_.substr(pos_, 4) == "true") {
-            pos_ += 4;
-            out = true;
-            return true;
-        }
-        if (src_.substr(pos_, 5) == "false") {
-            pos_ += 5;
-            out = false;
-            return true;
-        }
-        error = "JSON 불리언이 필요하다 (위치 " + std::to_string(pos_) + ")";
-        return false;
-    }
-
-    bool SkipValue(std::string& error) {
-        char c = Peek();
-        if (c == '"') {
-            std::string dummy;
-            return ParseString(dummy, error);
-        }
-        if (c == '{') {
-            if (!Consume('{', error)) return false;
-            if (Peek() == '}') return Consume('}', error);
-            while (true) {
-                std::string key;
-                if (!ParseString(key, error) || !Consume(':', error) || !SkipValue(error)) return false;
-                if (Peek() == ',') {
-                    pos_++;
-                    continue;
-                }
-                return Consume('}', error);
-            }
-        }
-        if (c == '[') {
-            if (!Consume('[', error)) return false;
-            if (Peek() == ']') return Consume(']', error);
-            while (true) {
-                if (!SkipValue(error)) return false;
-                if (Peek() == ',') {
-                    pos_++;
-                    continue;
-                }
-                return Consume(']', error);
-            }
-        }
-        if (c == 't' || c == 'f') {
-            bool b = false;
-            return ParseBool(b, error);
-        }
-        if (src_.substr(pos_, 4) == "null") {
-            pos_ += 4;
-            return true;
-        }
-        float f = 0.0f;
-        return ParseFloat(f, error);
-    }
-
-private:
-    std::string_view src_;
-    size_t pos_ = 0;
-};
+// 리더 오류를 "파일: 경로: 까닭"으로 error 에 옮기고 false 를 돌려준다
+bool FailWith(const JsonReader& r, std::string_view file, std::string& error) {
+    error = std::string(file) + ": " + r.Error();
+    return false;
+}
 
 // JSON 문자열 값 표기(snake_case)를 스프라이트 스타일 enum 으로 바꾼다. 모르는 이름이면 false
 bool ParseSpriteStyle(std::string_view s, EnemySpriteStyle& out) {
@@ -311,375 +83,209 @@ bool ParseSpriteStyle(std::string_view s, EnemySpriteStyle& out) {
     return false;
 }
 
-// Parse*Json 은 모두 같은 규칙이다. 전체를 검증해 임시 목록에 담고 성공했을 때만 out 을 바꾼다
-// (실패하면 기존 데이터를 그대로 둔다). 아래부터 적 정의 파서다
+// enemies.json 의 fields(필드 이름 → 값)를 읽는다. 값을 쓴 모양이 덮어쓸 타입이다: 불리언, 정수 리터럴(Int), 그 밖의 숫자(Float)
+bool ReadFieldOverrides(JsonReader& r, const JsonValue& fields, std::string_view path,
+                        std::vector<EnemyFieldOverride>& out) {
+    for (const JsonValue::Member& m : fields.Members()) {
+        EnemyFieldOverride ov;
+        ov.name = m.first;
+        const JsonValue& v = m.second;
+        if (v.IsBool()) {
+            ov.kind = EnemyFieldOverride::Kind::Bool;
+            ov.boolValue = v.AsBool();
+        } else if (v.GetInt64(ov.intValue)) {
+            ov.kind = EnemyFieldOverride::Kind::Int;
+        } else if (v.IsNumber()) {
+            ov.kind = EnemyFieldOverride::Kind::Float;
+            ov.floatValue = v.AsNumber();
+        } else {
+            return r.Fail(JsonReader::Child(path, m.first), "불리언이나 숫자가 아니다");
+        }
+        out.push_back(std::move(ov));
+    }
+    return true;
+}
+
+// Parse*Json 은 모두 같은 규칙이다. 파일 전체를 DOM 으로 읽고 검증해 임시 값에 담은 뒤 성공했을 때만 out 을 바꾼다
+// (실패하면 기존 데이터를 그대로 둔다). 모르는 키는 건너뛰고 빠진 키는 정의 구조체의 기본값을 쓴다. 정수 필드는 정수 리터럴만,
+// 실수 필드는 모든 숫자를 받는다. 종류 오류는 "파일: [항목 번호]: 까닭" 꼴이다. 아래부터 적 정의 파서다
 bool ParseEnemiesJson(std::string_view json, std::vector<EnemyDef>& out, std::string& error) {
-    JsonParser p(json);
-    if (!p.Consume('[', error)) return false;
+    constexpr std::string_view kFile = "enemies.json";
+    JsonValue root;
+    if (!ReadRoot(json, kFile, true, root, error)) {
+        return false;
+    }
+    JsonReader r;
     std::vector<EnemyDef> parsed;
     std::unordered_set<std::string> seenIds;
-
-    if (p.Peek() != ']') {
-        while (true) {
-            if (!p.Consume('{', error)) return false;
-            EnemyDef def;
-            bool hasId = false;
-            bool hasScript = false;
-            if (p.Peek() != '}') {
-                while (true) {
-                    std::string key;
-                    if (!p.ParseString(key, error) || !p.Consume(':', error)) return false;
-                    if (key == "id") {
-                        if (!p.ParseString(def.id, error)) return false;
-                        hasId = !def.id.empty();
-                    } else if (key == "script") {
-                        if (!p.ParseString(def.script, error)) return false;
-                        hasScript = !def.script.empty();
-                    } else if (key == "hp") {
-                        if (!p.ParseInt(def.hp, error)) return false;
-                    } else if (key == "speed") {
-                        if (!p.ParseFloat(def.speed, error)) return false;
-                    } else if (key == "damage") {
-                        if (!p.ParseInt(def.damage, error)) return false;
-                    } else if (key == "fields") {
-                        if (!p.Consume('{', error)) return false;
-                        if (p.Peek() != '}') {
-                            while (true) {
-                                EnemyFieldOverride ov;
-                                if (!p.ParseString(ov.name, error) || !p.Consume(':', error)) return false;
-                                char nc = p.Peek();
-                                if (nc == 't' || nc == 'f') {
-                                    ov.kind = EnemyFieldOverride::Kind::Bool;
-                                    if (!p.ParseBool(ov.boolValue, error)) return false;
-                                } else {
-                                    if (p.NextNumberIsFloat()) {
-                                        float fv = 0.0f;
-                                        if (!p.ParseFloat(fv, error)) return false;
-                                        ov.kind = EnemyFieldOverride::Kind::Float;
-                                        ov.floatValue = static_cast<double>(fv);
-                                    } else {
-                                        int iv = 0;
-                                        if (!p.ParseInt(iv, error)) return false;
-                                        ov.kind = EnemyFieldOverride::Kind::Int;
-                                        ov.intValue = iv;
-                                    }
-                                }
-                                def.fields.push_back(std::move(ov));
-                                if (p.Peek() == ',') {
-                                    std::string dummy;
-                                    p.Consume(',', dummy);
-                                    continue;
-                                }
-                                break;
-                            }
-                        }
-                        if (!p.Consume('}', error)) return false;
-                    } else if (key == "radius") {
-                        if (!p.ParseFloat(def.radius, error)) return false;
-                    } else if (key == "isBoss") {
-                        if (!p.ParseBool(def.isBoss, error)) return false;
-                    } else if (key == "ignoresWater") {
-                        if (!p.ParseBool(def.ignoresWater, error)) return false;
-                    } else if (key == "ignoresLava") {
-                        if (!p.ParseBool(def.ignoresLava, error)) return false;
-                    } else if (key == "spriteRow") {
-                        if (!p.ParseInt(def.spriteRow, error)) return false;
-                    } else if (key == "spriteStyle") {
-                        std::string styleStr;
-                        if (!p.ParseString(styleStr, error)) return false;
-                        if (!ParseSpriteStyle(styleStr, def.spriteStyle)) {
-                            error = "enemies.json: 알 수 없는 spriteStyle: " + styleStr;
-                            return false;
-                        }
-                    } else {
-                        if (!p.SkipValue(error)) return false;
-                    }
-                    if (p.Peek() == ',') {
-                        std::string dummy;
-                        p.Consume(',', dummy);
-                        continue;
-                    }
-                    break;
-                }
-            }
-            if (!p.Consume('}', error)) return false;
-            if (!hasId || !hasScript) {
-                error = "enemies.json: id 와 script 는 필수다";
-                return false;
-            }
-            if (def.hp <= 0 || def.radius <= 0.0f) {
-                error = "enemies.json: hp 와 radius 는 양수여야 한다 (" + def.id + ")";
-                return false;
-            }
-            if (!seenIds.insert(def.id).second) {
-                error = "enemies.json: 중복된 적 id: " + def.id;
-                return false;
-            }
-            parsed.push_back(std::move(def));
-            if (p.Peek() == ',') {
-                std::string dummy;
-                p.Consume(',', dummy);
-                continue;
-            }
-            break;
+    for (size_t i = 0; i < root.Items().size(); ++i) {
+        const JsonValue& item = root.Items()[i];
+        const std::string at = JsonReader::Index("", i);
+        EnemyDef def;
+        std::string style;
+        const JsonValue* fields = nullptr;
+        if (!r.ExpectObject(item, at) || !r.OptionalString(item, "id", at, def.id) ||
+            !r.OptionalString(item, "script", at, def.script) || !r.OptionalInt(item, "hp", at, def.hp) ||
+            !r.OptionalFloat(item, "speed", at, def.speed) || !r.OptionalInt(item, "damage", at, def.damage) ||
+            !r.OptionalFloat(item, "radius", at, def.radius) || !r.OptionalBool(item, "isBoss", at, def.isBoss) ||
+            !r.OptionalBool(item, "ignoresWater", at, def.ignoresWater) ||
+            !r.OptionalBool(item, "ignoresLava", at, def.ignoresLava) ||
+            !r.OptionalInt(item, "spriteRow", at, def.spriteRow) || !r.OptionalString(item, "spriteStyle", at, style) ||
+            !r.OptionalObject(item, "fields", at, fields) ||
+            (fields != nullptr && !ReadFieldOverrides(r, *fields, JsonReader::Child(at, "fields"), def.fields))) {
+            return FailWith(r, kFile, error);
         }
-    }
-    if (!p.Consume(']', error)) return false;
-    if (!p.AtEnd()) {
-        error = "enemies.json: 배열 뒤에 불필요한 문자가 있다";
-        return false;
+        if (item.Find("spriteStyle") != nullptr && !ParseSpriteStyle(style, def.spriteStyle)) {
+            error = "enemies.json: 알 수 없는 spriteStyle: " + style;
+            return false;
+        }
+        if (def.id.empty() || def.script.empty()) {
+            error = "enemies.json: id 와 script 는 필수다";
+            return false;
+        }
+        if (def.hp <= 0 || def.radius <= 0.0f) {
+            error = "enemies.json: hp 와 radius 는 양수여야 한다 (" + def.id + ")";
+            return false;
+        }
+        if (!seenIds.insert(def.id).second) {
+            error = "enemies.json: 중복된 적 id: " + def.id;
+            return false;
+        }
+        parsed.push_back(std::move(def));
     }
     out = std::move(parsed);
     return true;
 }
 
 bool ParseEncountersJson(std::string_view json, std::vector<EncounterEntry>& out, std::string& error) {
-    JsonParser p(json);
-    if (!p.Consume('[', error)) return false;
+    constexpr std::string_view kFile = "encounters.json";
+    JsonValue root;
+    if (!ReadRoot(json, kFile, true, root, error)) {
+        return false;
+    }
+    JsonReader r;
     std::vector<EncounterEntry> parsed;
-
-    if (p.Peek() != ']') {
-        while (true) {
-            if (!p.Consume('{', error)) return false;
-            EncounterEntry entry;
-            bool hasTier = false;
-            if (p.Peek() != '}') {
-                while (true) {
-                    std::string key;
-                    if (!p.ParseString(key, error) || !p.Consume(':', error)) return false;
-                    if (key == "floor") {
-                        if (!p.ParseInt(entry.floor, error)) return false;
-                    } else if (key == "tier") {
-                        if (!p.ParseString(entry.tier, error)) return false;
-                        hasTier = !entry.tier.empty();
-                    } else if (key == "slots") {
-                        if (!p.ParseInt(entry.slots, error)) return false;
-                    } else if (key == "variants") {
-                        if (!p.Consume('[', error)) return false;
-                        if (p.Peek() != ']') {
-                            while (true) {
-                                if (!p.Consume('[', error)) return false;
-                                std::vector<std::string> group;
-                                if (p.Peek() != ']') {
-                                    while (true) {
-                                        std::string enemyId;
-                                        if (!p.ParseString(enemyId, error)) return false;
-                                        group.push_back(std::move(enemyId));
-                                        if (p.Peek() == ',') {
-                                            std::string dummy;
-                                            p.Consume(',', dummy);
-                                            continue;
-                                        }
-                                        break;
-                                    }
-                                }
-                                if (!p.Consume(']', error)) return false;
-                                if (group.empty()) {
-                                    error = "encounters.json: 빈 variant 배열은 허용되지 않는다";
-                                    return false;
-                                }
-                                entry.variants.push_back(std::move(group));
-                                if (p.Peek() == ',') {
-                                    std::string dummy;
-                                    p.Consume(',', dummy);
-                                    continue;
-                                }
-                                break;
-                            }
-                        }
-                        if (!p.Consume(']', error)) return false;
-                    } else {
-                        if (!p.SkipValue(error)) return false;
-                    }
-                    if (p.Peek() == ',') {
-                        std::string dummy;
-                        p.Consume(',', dummy);
-                        continue;
-                    }
-                    break;
-                }
+    for (size_t i = 0; i < root.Items().size(); ++i) {
+        const JsonValue& item = root.Items()[i];
+        const std::string at = JsonReader::Index("", i);
+        EncounterEntry entry;
+        const JsonValue* variants = nullptr;
+        if (!r.ExpectObject(item, at) || !r.OptionalInt(item, "floor", at, entry.floor) ||
+            !r.OptionalString(item, "tier", at, entry.tier) || !r.OptionalInt(item, "slots", at, entry.slots) ||
+            !r.OptionalArray(item, "variants", at, variants)) {
+            return FailWith(r, kFile, error);
+        }
+        for (size_t v = 0; variants != nullptr && v < variants->Items().size(); ++v) {
+            const JsonValue& group = variants->Items()[v];
+            const std::string groupAt = JsonReader::Index(JsonReader::Child(at, "variants"), v);
+            if (!r.ExpectArray(group, groupAt)) {
+                return FailWith(r, kFile, error);
             }
-            if (!p.Consume('}', error)) return false;
-            if (!hasTier || entry.slots <= 0 || entry.variants.empty()) {
-                error = "encounters.json: tier, 양수 slots, 비어 있지 않은 variants 가 필요하다";
+            if (group.Items().empty()) {
+                error = "encounters.json: 빈 variant 배열은 허용되지 않는다";
                 return false;
             }
-            parsed.push_back(std::move(entry));
-            if (p.Peek() == ',') {
-                std::string dummy;
-                p.Consume(',', dummy);
-                continue;
+            std::vector<std::string> enemyIds;
+            for (size_t e = 0; e < group.Items().size(); ++e) {
+                std::string enemyId;
+                if (!r.GetString(group.Items()[e], JsonReader::Index(groupAt, e), enemyId)) {
+                    return FailWith(r, kFile, error);
+                }
+                enemyIds.push_back(std::move(enemyId));
             }
-            break;
+            entry.variants.push_back(std::move(enemyIds));
         }
-    }
-    if (!p.Consume(']', error)) return false;
-    if (!p.AtEnd()) {
-        error = "encounters.json: 배열 뒤에 불필요한 문자가 있다";
-        return false;
+        if (entry.tier.empty() || entry.slots <= 0 || entry.variants.empty()) {
+            error = "encounters.json: tier, 양수 slots, 비어 있지 않은 variants 가 필요하다";
+            return false;
+        }
+        parsed.push_back(std::move(entry));
     }
     out = std::move(parsed);
     return true;
 }
 
 bool ParseRelicsJson(std::string_view json, std::vector<RelicDef>& out, std::string& error) {
-    JsonParser p(json);
-    if (!p.Consume('[', error)) return false;
+    constexpr std::string_view kFile = "relics.json";
+    JsonValue root;
+    if (!ReadRoot(json, kFile, true, root, error)) {
+        return false;
+    }
+    JsonReader r;
     std::vector<RelicDef> parsed;
     std::unordered_set<std::string> seenIds;
-
-    if (p.Peek() != ']') {
-        while (true) {
-            if (!p.Consume('{', error)) return false;
-            RelicDef def;
-            bool hasId = false;
-            bool hasName = false;
-            if (p.Peek() != '}') {
-                while (true) {
-                    std::string key;
-                    if (!p.ParseString(key, error) || !p.Consume(':', error)) return false;
-                    if (key == "id") {
-                        if (!p.ParseString(def.id, error)) return false;
-                        hasId = !def.id.empty();
-                    } else if (key == "name") {
-                        if (!p.ParseString(def.name, error)) return false;
-                        hasName = !def.name.empty();
-                    } else if (key == "color") {
-                        if (!p.ParseString(def.color, error)) return false;
-                    } else if (key == "atlasCol") {
-                        if (!p.ParseInt(def.atlasCol, error)) return false;
-                    } else if (key == "maxHpBonus") {
-                        if (!p.ParseInt(def.maxHpBonus, error)) return false;
-                    } else if (key == "healOnPickup") {
-                        if (!p.ParseInt(def.healOnPickup, error)) return false;
-                    } else if (key == "attackDamageBonus") {
-                        if (!p.ParseInt(def.attackDamageBonus, error)) return false;
-                    } else if (key == "speedScale") {
-                        if (!p.ParseFloat(def.speedScale, error)) return false;
-                    } else if (key == "parryWindowBonusTicks") {
-                        if (!p.ParseInt(def.parryWindowBonusTicks, error)) return false;
-                    } else if (key == "guardStaminaBonus") {
-                        if (!p.ParseInt(def.guardStaminaBonus, error)) return false;
-                    } else if (key == "script") {
-                        if (!p.ParseString(def.script, error)) return false;
-                    } else {
-                        if (!p.SkipValue(error)) return false;
-                    }
-                    if (p.Peek() == ',') {
-                        std::string dummy;
-                        p.Consume(',', dummy);
-                        continue;
-                    }
-                    break;
-                }
-            }
-            if (!p.Consume('}', error)) return false;
-            if (!hasId || !hasName) {
-                error = "relics.json: id 와 name 은 필수다";
-                return false;
-            }
-            if (def.speedScale <= 0.0f) {
-                error = "relics.json: speedScale 은 양수여야 한다 (" + def.id + ")";
-                return false;
-            }
-            if (!seenIds.insert(def.id).second) {
-                error = "relics.json: 중복된 유물 id: " + def.id;
-                return false;
-            }
-            parsed.push_back(std::move(def));
-            if (p.Peek() == ',') {
-                std::string dummy;
-                p.Consume(',', dummy);
-                continue;
-            }
-            break;
+    for (size_t i = 0; i < root.Items().size(); ++i) {
+        const JsonValue& item = root.Items()[i];
+        const std::string at = JsonReader::Index("", i);
+        RelicDef def;
+        if (!r.ExpectObject(item, at) || !r.OptionalString(item, "id", at, def.id) ||
+            !r.OptionalString(item, "name", at, def.name) || !r.OptionalString(item, "color", at, def.color) ||
+            !r.OptionalInt(item, "atlasCol", at, def.atlasCol) || !r.OptionalInt(item, "maxHpBonus", at, def.maxHpBonus) ||
+            !r.OptionalInt(item, "healOnPickup", at, def.healOnPickup) ||
+            !r.OptionalInt(item, "attackDamageBonus", at, def.attackDamageBonus) ||
+            !r.OptionalFloat(item, "speedScale", at, def.speedScale) ||
+            !r.OptionalInt(item, "parryWindowBonusTicks", at, def.parryWindowBonusTicks) ||
+            !r.OptionalInt(item, "guardStaminaBonus", at, def.guardStaminaBonus) ||
+            !r.OptionalString(item, "script", at, def.script)) {
+            return FailWith(r, kFile, error);
         }
-    }
-    if (!p.Consume(']', error)) return false;
-    if (!p.AtEnd()) {
-        error = "relics.json: 배열 뒤에 불필요한 문자가 있다";
-        return false;
+        if (def.id.empty() || def.name.empty()) {
+            error = "relics.json: id 와 name 은 필수다";
+            return false;
+        }
+        if (def.speedScale <= 0.0f) {
+            error = "relics.json: speedScale 은 양수여야 한다 (" + def.id + ")";
+            return false;
+        }
+        if (!seenIds.insert(def.id).second) {
+            error = "relics.json: 중복된 유물 id: " + def.id;
+            return false;
+        }
+        parsed.push_back(std::move(def));
     }
     out = std::move(parsed);
     return true;
 }
 
 // skills.json·weapons.json 처럼 id, name, script, cooldownTicks 를 공유하는 배열을 읽는다. fileName 은 오류 문구 앞에 붙는다.
-// extra(key, parser, def, error) 는 그 파일만의 키를 읽고 1(읽음)·0(모르는 키)·-1(오류)을 돌려주며, validate(def, error) 는
+// extra(reader, item, path, def) 는 그 파일만의 키를 읽고 실패하면 false(오류는 reader 에)를 돌려주며, validate(def, error) 는
 // 항목 하나를 다 읽은 뒤 그 파일만의 범위를 확인한다
 template <class Def, class Extra, class Validate>
 bool ParseScriptDefsJson(std::string_view json, std::vector<Def>& out, std::string& error, std::string_view fileName,
                          Extra extra, Validate validate) {
     const std::string prefix = std::string(fileName) + ": ";
-    JsonParser p(json);
-    if (!p.Consume('[', error)) return false;
+    JsonValue root;
+    if (!ReadRoot(json, fileName, true, root, error)) {
+        return false;
+    }
+    JsonReader r;
     std::vector<Def> parsed;
     std::unordered_set<std::string> seenIds;
-
-    if (p.Peek() != ']') {
-        while (true) {
-            if (!p.Consume('{', error)) return false;
-            Def def;
-            bool hasId = false;
-            bool hasName = false;
-            bool hasScript = false;
-            if (p.Peek() != '}') {
-                while (true) {
-                    std::string key;
-                    if (!p.ParseString(key, error) || !p.Consume(':', error)) return false;
-                    if (key == "id") {
-                        if (!p.ParseString(def.id, error)) return false;
-                        hasId = !def.id.empty();
-                    } else if (key == "name") {
-                        if (!p.ParseString(def.name, error)) return false;
-                        hasName = !def.name.empty();
-                    } else if (key == "script") {
-                        if (!p.ParseString(def.script, error)) return false;
-                        hasScript = !def.script.empty();
-                    } else if (key == "cooldownTicks") {
-                        if (!p.ParseInt(def.cooldownTicks, error)) return false;
-                    } else {
-                        const int handled = extra(key, p, def, error);
-                        if (handled < 0) return false;
-                        if (handled == 0 && !p.SkipValue(error)) return false;
-                    }
-                    if (p.Peek() == ',') {
-                        std::string dummy;
-                        p.Consume(',', dummy);
-                        continue;
-                    }
-                    break;
-                }
-            }
-            if (!p.Consume('}', error)) return false;
-            if (!hasId || !hasName || !hasScript) {
-                error = prefix + "id, name, script 는 필수다";
-                return false;
-            }
-            if (def.cooldownTicks < 0) {
-                error = prefix + "cooldownTicks 는 0 이상이어야 한다 (" + def.id + ")";
-                return false;
-            }
-            if (!validate(def, error)) {
-                return false;
-            }
-            if (!seenIds.insert(def.id).second) {
-                error = prefix + "중복된 id: " + def.id;
-                return false;
-            }
-            parsed.push_back(std::move(def));
-            if (p.Peek() == ',') {
-                std::string dummy;
-                p.Consume(',', dummy);
-                continue;
-            }
-            break;
+    for (size_t i = 0; i < root.Items().size(); ++i) {
+        const JsonValue& item = root.Items()[i];
+        const std::string at = JsonReader::Index("", i);
+        Def def;
+        if (!r.ExpectObject(item, at) || !r.OptionalString(item, "id", at, def.id) ||
+            !r.OptionalString(item, "name", at, def.name) || !r.OptionalString(item, "script", at, def.script) ||
+            !r.OptionalInt(item, "cooldownTicks", at, def.cooldownTicks) || !extra(r, item, at, def)) {
+            return FailWith(r, fileName, error);
         }
-    }
-    if (!p.Consume(']', error)) return false;
-    if (!p.AtEnd()) {
-        error = prefix + "배열 뒤에 불필요한 문자가 있다";
-        return false;
+        if (def.id.empty() || def.name.empty() || def.script.empty()) {
+            error = prefix + "id, name, script 는 필수다";
+            return false;
+        }
+        if (def.cooldownTicks < 0) {
+            error = prefix + "cooldownTicks 는 0 이상이어야 한다 (" + def.id + ")";
+            return false;
+        }
+        if (!validate(def, error)) {
+            return false;
+        }
+        if (!seenIds.insert(def.id).second) {
+            error = prefix + "중복된 id: " + def.id;
+            return false;
+        }
+        parsed.push_back(std::move(def));
     }
     out = std::move(parsed);
     return true;
@@ -689,9 +295,8 @@ bool ParseScriptDefsJson(std::string_view json, std::vector<Def>& out, std::stri
 bool ParseSkillsJson(std::string_view json, std::vector<SkillDef>& out, std::string& error) {
     return ParseScriptDefsJson(
         json, out, error, "skills.json",
-        [](const std::string& key, JsonParser& p, SkillDef& def, std::string& err) {
-            if (key == "atlasCol") return p.ParseInt(def.atlasCol, err) ? 1 : -1;
-            return 0;
+        [](JsonReader& r, const JsonValue& item, const std::string& at, SkillDef& def) {
+            return r.OptionalInt(item, "atlasCol", at, def.atlasCol);
         },
         [](const SkillDef& def, std::string& err) {
             if (def.atlasCol < 0 || def.atlasCol > 15) {
@@ -706,10 +311,9 @@ bool ParseSkillsJson(std::string_view json, std::vector<SkillDef>& out, std::str
 bool ParseWeaponsJson(std::string_view json, std::vector<WeaponDef>& out, std::string& error) {
     return ParseScriptDefsJson(
         json, out, error, "weapons.json",
-        [](const std::string& key, JsonParser& p, WeaponDef& def, std::string& err) {
-            if (key == "atlasCol") return p.ParseInt(def.atlasCol, err) ? 1 : -1;
-            if (key == "parryWindowBonusTicks") return p.ParseInt(def.parryWindowBonusTicks, err) ? 1 : -1;
-            return 0;
+        [](JsonReader& r, const JsonValue& item, const std::string& at, WeaponDef& def) {
+            return r.OptionalInt(item, "atlasCol", at, def.atlasCol) &&
+                   r.OptionalInt(item, "parryWindowBonusTicks", at, def.parryWindowBonusTicks);
         },
         [](const WeaponDef& def, std::string& err) {
             if (def.atlasCol < 0 || def.atlasCol > 15) {
@@ -727,40 +331,32 @@ bool ParseWeaponsJson(std::string_view json, std::vector<WeaponDef>& out, std::s
 // shop.json: { "relicPrice": n, "floorPriceStep": f,
 //              "items": [ { id, name, shelf, price, heal, maxHp, guardStamina, shield, rollCooldownScale, atlasCol }, ... ] }
 bool ParseShopJson(std::string_view json, ShopConfig& out, std::string& error) {
-    JsonParser p(json);
-    if (!p.Consume('{', error)) return false;
-    ShopConfig cfg;
-    std::unordered_set<std::string> seenIds;
-    auto next = [&]() {
-        if (p.Peek() == ',') {
-            std::string dummy;
-            p.Consume(',', dummy);
-            return true;
-        }
+    constexpr std::string_view kFile = "shop.json";
+    JsonValue root;
+    if (!ReadRoot(json, kFile, false, root, error)) {
         return false;
-    };
-    auto parseItem = [&](ShopItemDef& item) -> bool {
-        if (!p.Consume('{', error)) return false;
-        if (p.Peek() != '}') {
-            do {
-                std::string key;
-                if (!p.ParseString(key, error) || !p.Consume(':', error)) return false;
-                bool ok = true;
-                if (key == "id") ok = p.ParseString(item.id, error);
-                else if (key == "name") ok = p.ParseString(item.name, error);
-                else if (key == "shelf") ok = p.ParseInt(item.shelf, error);
-                else if (key == "price") ok = p.ParseInt(item.price, error);
-                else if (key == "heal") ok = p.ParseInt(item.heal, error);
-                else if (key == "maxHp") ok = p.ParseInt(item.maxHp, error);
-                else if (key == "guardStamina") ok = p.ParseInt(item.guardStamina, error);
-                else if (key == "shield") ok = p.ParseInt(item.shield, error);
-                else if (key == "rollCooldownScale") ok = p.ParseFloat(item.rollCooldownScale, error);
-                else if (key == "atlasCol") ok = p.ParseInt(item.atlasCol, error);
-                else ok = p.SkipValue(error);
-                if (!ok) return false;
-            } while (next());
+    }
+    JsonReader r;
+    ShopConfig cfg;
+    const JsonValue* items = nullptr;
+    if (!r.OptionalInt(root, "relicPrice", "", cfg.relicPrice) ||
+        !r.OptionalFloat(root, "floorPriceStep", "", cfg.floorPriceStep) || !r.OptionalArray(root, "items", "", items)) {
+        return FailWith(r, kFile, error);
+    }
+    std::unordered_set<std::string> seenIds;
+    for (size_t i = 0; items != nullptr && i < items->Items().size(); ++i) {
+        const JsonValue& entry = items->Items()[i];
+        const std::string at = JsonReader::Index("items", i);
+        ShopItemDef item;
+        if (!r.ExpectObject(entry, at) || !r.OptionalString(entry, "id", at, item.id) ||
+            !r.OptionalString(entry, "name", at, item.name) || !r.OptionalInt(entry, "shelf", at, item.shelf) ||
+            !r.OptionalInt(entry, "price", at, item.price) || !r.OptionalInt(entry, "heal", at, item.heal) ||
+            !r.OptionalInt(entry, "maxHp", at, item.maxHp) || !r.OptionalInt(entry, "guardStamina", at, item.guardStamina) ||
+            !r.OptionalInt(entry, "shield", at, item.shield) ||
+            !r.OptionalFloat(entry, "rollCooldownScale", at, item.rollCooldownScale) ||
+            !r.OptionalInt(entry, "atlasCol", at, item.atlasCol)) {
+            return FailWith(r, kFile, error);
         }
-        if (!p.Consume('}', error)) return false;
         if (item.id.empty() || item.name.empty()) {
             error = "shop.json: 물건의 id 와 name 은 필수다";
             return false;
@@ -779,36 +375,7 @@ bool ParseShopJson(std::string_view json, ShopConfig& out, std::string& error) {
             error = "shop.json: 중복된 물건 id: " + item.id;
             return false;
         }
-        return true;
-    };
-
-    if (p.Peek() != '}') {
-        do {
-            std::string key;
-            if (!p.ParseString(key, error) || !p.Consume(':', error)) return false;
-            if (key == "relicPrice") {
-                if (!p.ParseInt(cfg.relicPrice, error)) return false;
-            } else if (key == "floorPriceStep") {
-                if (!p.ParseFloat(cfg.floorPriceStep, error)) return false;
-            } else if (key == "items") {
-                if (!p.Consume('[', error)) return false;
-                if (p.Peek() != ']') {
-                    do {
-                        ShopItemDef item;
-                        if (!parseItem(item)) return false;
-                        cfg.items.push_back(std::move(item));
-                    } while (next());
-                }
-                if (!p.Consume(']', error)) return false;
-            } else if (!p.SkipValue(error)) {
-                return false;
-            }
-        } while (next());
-    }
-    if (!p.Consume('}', error)) return false;
-    if (!p.AtEnd()) {
-        error = "shop.json: 객체 뒤에 불필요한 문자가 있다";
-        return false;
+        cfg.items.push_back(std::move(item));
     }
     if (cfg.relicPrice <= 0) {
         error = "shop.json: relicPrice 는 양수여야 한다";
@@ -825,42 +392,39 @@ bool ParseShopJson(std::string_view json, ShopConfig& out, std::string& error) {
 // unlocks.json: { "shardsPerRoom": n, "shardsPerBoss": n, "unlocks": [ { id, kind("relic"|"weapon"|"skill"), cost }, ... ] }.
 // id 가 가리키는 정의가 있는지는 모든 파일을 읽은 뒤 LoadUnits 가 본다
 bool ParseUnlocksJson(std::string_view json, MetaConfig& out, std::string& error) {
-    JsonParser p(json);
-    if (!p.Consume('{', error)) return false;
-    MetaConfig cfg;
-    std::unordered_set<std::string> seenIds;
-    auto next = [&]() {
-        if (p.Peek() == ',') {
-            std::string dummy;
-            p.Consume(',', dummy);
-            return true;
-        }
+    constexpr std::string_view kFile = "unlocks.json";
+    JsonValue root;
+    if (!ReadRoot(json, kFile, false, root, error)) {
         return false;
-    };
-    auto parseUnlock = [&](UnlockDef& def) -> bool {
-        if (!p.Consume('{', error)) return false;
+    }
+    JsonReader r;
+    MetaConfig cfg;
+    const JsonValue* unlocks = nullptr;
+    if (!r.OptionalInt(root, "shardsPerRoom", "", cfg.shardsPerRoom) ||
+        !r.OptionalInt(root, "shardsPerBoss", "", cfg.shardsPerBoss) || !r.OptionalArray(root, "unlocks", "", unlocks)) {
+        return FailWith(r, kFile, error);
+    }
+    std::unordered_set<std::string> seenIds;
+    for (size_t i = 0; unlocks != nullptr && i < unlocks->Items().size(); ++i) {
+        const JsonValue& entry = unlocks->Items()[i];
+        const std::string at = JsonReader::Index("unlocks", i);
+        UnlockDef def;
         std::string kind;
-        if (p.Peek() != '}') {
-            do {
-                std::string key;
-                if (!p.ParseString(key, error) || !p.Consume(':', error)) return false;
-                bool ok = true;
-                if (key == "id") ok = p.ParseString(def.id, error);
-                else if (key == "kind") ok = p.ParseString(kind, error);
-                else if (key == "cost") ok = p.ParseInt(def.cost, error);
-                else ok = p.SkipValue(error);
-                if (!ok) return false;
-            } while (next());
+        if (!r.ExpectObject(entry, at) || !r.OptionalString(entry, "id", at, def.id) ||
+            !r.OptionalString(entry, "kind", at, kind) || !r.OptionalInt(entry, "cost", at, def.cost)) {
+            return FailWith(r, kFile, error);
         }
-        if (!p.Consume('}', error)) return false;
         if (def.id.empty()) {
             error = "unlocks.json: 해금의 id 는 필수다";
             return false;
         }
-        if (kind == "relic") def.kind = UnlockKind::Relic;
-        else if (kind == "weapon") def.kind = UnlockKind::Weapon;
-        else if (kind == "skill") def.kind = UnlockKind::Skill;
-        else {
+        if (kind == "relic") {
+            def.kind = UnlockKind::Relic;
+        } else if (kind == "weapon") {
+            def.kind = UnlockKind::Weapon;
+        } else if (kind == "skill") {
+            def.kind = UnlockKind::Skill;
+        } else {
             error = "unlocks.json: kind 는 relic·weapon·skill 중 하나여야 한다 (" + def.id + ")";
             return false;
         }
@@ -872,36 +436,7 @@ bool ParseUnlocksJson(std::string_view json, MetaConfig& out, std::string& error
             error = "unlocks.json: 중복된 해금 id: " + def.id;
             return false;
         }
-        return true;
-    };
-
-    if (p.Peek() != '}') {
-        do {
-            std::string key;
-            if (!p.ParseString(key, error) || !p.Consume(':', error)) return false;
-            if (key == "shardsPerRoom") {
-                if (!p.ParseInt(cfg.shardsPerRoom, error)) return false;
-            } else if (key == "shardsPerBoss") {
-                if (!p.ParseInt(cfg.shardsPerBoss, error)) return false;
-            } else if (key == "unlocks") {
-                if (!p.Consume('[', error)) return false;
-                if (p.Peek() != ']') {
-                    do {
-                        UnlockDef def;
-                        if (!parseUnlock(def)) return false;
-                        cfg.unlocks.push_back(std::move(def));
-                    } while (next());
-                }
-                if (!p.Consume(']', error)) return false;
-            } else if (!p.SkipValue(error)) {
-                return false;
-            }
-        } while (next());
-    }
-    if (!p.Consume('}', error)) return false;
-    if (!p.AtEnd()) {
-        error = "unlocks.json: 객체 뒤에 불필요한 문자가 있다";
-        return false;
+        cfg.unlocks.push_back(std::move(def));
     }
     if (cfg.shardsPerRoom < 0 || cfg.shardsPerBoss < 0) {
         error = "unlocks.json: shardsPerRoom·shardsPerBoss 는 0 이상이어야 한다";
@@ -913,48 +448,28 @@ bool ParseUnlocksJson(std::string_view json, MetaConfig& out, std::string& error
 
 // curse.json: { "hpCost": n, "gold": n, "relics": [ id, ... ] }. 유물이 정의에 있는지는 LoadUnits 가 모두 읽은 뒤 본다
 bool ParseCurseJson(std::string_view json, CurseConfig& out, std::string& error) {
-    JsonParser p(json);
-    if (!p.Consume('{', error)) return false;
-    CurseConfig cfg;
-    auto next = [&]() {
-        if (p.Peek() == ',') {
-            std::string dummy;
-            p.Consume(',', dummy);
-            return true;
-        }
+    constexpr std::string_view kFile = "curse.json";
+    JsonValue root;
+    if (!ReadRoot(json, kFile, false, root, error)) {
         return false;
-    };
-    if (p.Peek() != '}') {
-        do {
-            std::string key;
-            if (!p.ParseString(key, error) || !p.Consume(':', error)) return false;
-            if (key == "hpCost") {
-                if (!p.ParseInt(cfg.hpCost, error)) return false;
-            } else if (key == "gold") {
-                if (!p.ParseInt(cfg.gold, error)) return false;
-            } else if (key == "relics") {
-                if (!p.Consume('[', error)) return false;
-                if (p.Peek() != ']') {
-                    do {
-                        std::string id;
-                        if (!p.ParseString(id, error)) return false;
-                        if (id.empty() || std::find(cfg.relics.begin(), cfg.relics.end(), id) != cfg.relics.end()) {
-                            error = "curse.json: relics 에 빈 id 나 중복 id 가 있다: " + id;
-                            return false;
-                        }
-                        cfg.relics.push_back(std::move(id));
-                    } while (next());
-                }
-                if (!p.Consume(']', error)) return false;
-            } else if (!p.SkipValue(error)) {
-                return false;
-            }
-        } while (next());
     }
-    if (!p.Consume('}', error)) return false;
-    if (!p.AtEnd()) {
-        error = "curse.json: 객체 뒤에 불필요한 문자가 있다";
-        return false;
+    JsonReader r;
+    CurseConfig cfg;
+    const JsonValue* relics = nullptr;
+    if (!r.OptionalInt(root, "hpCost", "", cfg.hpCost) || !r.OptionalInt(root, "gold", "", cfg.gold) ||
+        !r.OptionalArray(root, "relics", "", relics)) {
+        return FailWith(r, kFile, error);
+    }
+    for (size_t i = 0; relics != nullptr && i < relics->Items().size(); ++i) {
+        std::string id;
+        if (!r.GetString(relics->Items()[i], JsonReader::Index("relics", i), id)) {
+            return FailWith(r, kFile, error);
+        }
+        if (id.empty() || std::find(cfg.relics.begin(), cfg.relics.end(), id) != cfg.relics.end()) {
+            error = "curse.json: relics 에 빈 id 나 중복 id 가 있다: " + id;
+            return false;
+        }
+        cfg.relics.push_back(std::move(id));
     }
     if (cfg.hpCost <= 0 || cfg.gold < 0) {
         error = "curse.json: hpCost 는 양수, gold 는 0 이상이어야 한다";
@@ -966,204 +481,136 @@ bool ParseCurseJson(std::string_view json, CurseConfig& out, std::string& error)
 
 // upgrades.json: [ { id, name, atlasCol, attackDamage, maxHp, heal, guardStamina, rollCooldownScale }, ... ]
 bool ParseUpgradesJson(std::string_view json, std::vector<UpgradeDef>& out, std::string& error) {
-    JsonParser p(json);
-    if (!p.Consume('[', error)) return false;
+    constexpr std::string_view kFile = "upgrades.json";
+    JsonValue root;
+    if (!ReadRoot(json, kFile, true, root, error)) {
+        return false;
+    }
+    JsonReader r;
     std::vector<UpgradeDef> parsed;
     std::unordered_set<std::string> seenIds;
-    auto next = [&]() {
-        if (p.Peek() == ',') {
-            std::string dummy;
-            p.Consume(',', dummy);
-            return true;
+    for (size_t i = 0; i < root.Items().size(); ++i) {
+        const JsonValue& item = root.Items()[i];
+        const std::string at = JsonReader::Index("", i);
+        UpgradeDef def;
+        if (!r.ExpectObject(item, at) || !r.OptionalString(item, "id", at, def.id) ||
+            !r.OptionalString(item, "name", at, def.name) || !r.OptionalInt(item, "atlasCol", at, def.atlasCol) ||
+            !r.OptionalInt(item, "attackDamage", at, def.attackDamage) || !r.OptionalInt(item, "maxHp", at, def.maxHp) ||
+            !r.OptionalInt(item, "heal", at, def.heal) || !r.OptionalInt(item, "guardStamina", at, def.guardStamina) ||
+            !r.OptionalFloat(item, "rollCooldownScale", at, def.rollCooldownScale)) {
+            return FailWith(r, kFile, error);
         }
-        return false;
-    };
-    if (p.Peek() != ']') {
-        do {
-            if (!p.Consume('{', error)) return false;
-            UpgradeDef def;
-            if (p.Peek() != '}') {
-                do {
-                    std::string key;
-                    if (!p.ParseString(key, error) || !p.Consume(':', error)) return false;
-                    bool ok = true;
-                    if (key == "id") ok = p.ParseString(def.id, error);
-                    else if (key == "name") ok = p.ParseString(def.name, error);
-                    else if (key == "atlasCol") ok = p.ParseInt(def.atlasCol, error);
-                    else if (key == "attackDamage") ok = p.ParseInt(def.attackDamage, error);
-                    else if (key == "maxHp") ok = p.ParseInt(def.maxHp, error);
-                    else if (key == "heal") ok = p.ParseInt(def.heal, error);
-                    else if (key == "guardStamina") ok = p.ParseInt(def.guardStamina, error);
-                    else if (key == "rollCooldownScale") ok = p.ParseFloat(def.rollCooldownScale, error);
-                    else ok = p.SkipValue(error);
-                    if (!ok) return false;
-                } while (next());
-            }
-            if (!p.Consume('}', error)) return false;
-            if (def.id.empty() || def.name.empty()) {
-                error = "upgrades.json: id 와 name 은 필수다";
-                return false;
-            }
-            if (def.rollCooldownScale <= 0.0f || def.attackDamage < 0 || def.maxHp < 0 || def.heal < 0 ||
-                def.guardStamina < 0) {
-                error = "upgrades.json: 효과는 0 이상, rollCooldownScale 은 양수여야 한다 (" + def.id + ")";
-                return false;
-            }
-            if (!seenIds.insert(def.id).second) {
-                error = "upgrades.json: 중복된 강화 id: " + def.id;
-                return false;
-            }
-            parsed.push_back(std::move(def));
-        } while (next());
-    }
-    if (!p.Consume(']', error)) return false;
-    if (!p.AtEnd()) {
-        error = "upgrades.json: 배열 뒤에 불필요한 문자가 있다";
-        return false;
+        if (def.id.empty() || def.name.empty()) {
+            error = "upgrades.json: id 와 name 은 필수다";
+            return false;
+        }
+        if (def.rollCooldownScale <= 0.0f || def.attackDamage < 0 || def.maxHp < 0 || def.heal < 0 ||
+            def.guardStamina < 0) {
+            error = "upgrades.json: 효과는 0 이상, rollCooldownScale 은 양수여야 한다 (" + def.id + ")";
+            return false;
+        }
+        if (!seenIds.insert(def.id).second) {
+            error = "upgrades.json: 중복된 강화 id: " + def.id;
+            return false;
+        }
+        parsed.push_back(std::move(def));
     }
     out = std::move(parsed);
     return true;
 }
 
+// combat.json: 섹션(player·attack·charge·guard·roll·knockback·drops) 객체마다 수치를 읽는다. 빠진 섹션·키는 out 의 지금 값을 둔다
 bool ParseCombatJson(std::string_view json, CombatConfig& out, std::string& error) {
-    JsonParser p(json);
-    if (!p.Consume('{', error)) return false;
-    CombatConfig cfg = out;
-
-    auto parseObject = [&](auto&& onKey) -> bool {
-        if (!p.Consume('{', error)) return false;
-        if (p.Peek() != '}') {
-            while (true) {
-                std::string key;
-                if (!p.ParseString(key, error) || !p.Consume(':', error)) return false;
-                if (!onKey(key)) return false;
-                if (p.Peek() == ',') {
-                    std::string dummy;
-                    p.Consume(',', dummy);
-                    continue;
-                }
-                break;
-            }
-        }
-        return p.Consume('}', error);
-    };
-
-    if (p.Peek() != '}') {
-        while (true) {
-            std::string section;
-            if (!p.ParseString(section, error) || !p.Consume(':', error)) return false;
-            if (section == "player") {
-                if (!parseObject([&](const std::string& k) {
-                        if (k == "maxHp") return p.ParseInt(cfg.playerMaxHp, error);
-                        if (k == "speed") return p.ParseFloat(cfg.playerSpeed, error);
-                        if (k == "radius") return p.ParseFloat(cfg.playerRadius, error);
-                        if (k == "attackDamage") return p.ParseInt(cfg.playerAttackDamage, error);
-                        if (k == "attackRange") return p.ParseFloat(cfg.playerAttackRange, error);
-                        if (k == "guardStamina") return p.ParseInt(cfg.playerGuardStamina, error);
-                        if (k == "defaultSkill") return p.ParseString(cfg.defaultSkill, error);
-                        if (k == "defaultWeapon") return p.ParseString(cfg.defaultWeapon, error);
-                        return p.SkipValue(error);
-                    })) {
-                    return false;
-                }
-            } else if (section == "attack") {
-                if (!parseObject([&](const std::string& k) {
-                        if (k == "cooldownTicks") return p.ParseInt(cfg.attackCooldownTicks, error);
-                        if (k == "visualTicks") return p.ParseInt(cfg.attackVisualTicks, error);
-                        if (k == "sweepTicks") return p.ParseInt(cfg.attackSweepTicks, error);
-                        if (k == "arcCos") return p.ParseFloat(cfg.attackArcCos, error);
-                        if (k == "beamSpeed") return p.ParseFloat(cfg.beamSpeed, error);
-                        if (k == "beamMaxDistance") return p.ParseFloat(cfg.beamMaxDistance, error);
-                        if (k == "beamRadius") return p.ParseFloat(cfg.beamRadius, error);
-                        return p.SkipValue(error);
-                    })) {
-                    return false;
-                }
-            } else if (section == "charge") {
-                if (!parseObject([&](const std::string& k) {
-                        if (k == "ticks") return p.ParseInt(cfg.chargeTicks, error);
-                        if (k == "moveSpeedScale") return p.ParseFloat(cfg.chargeMoveSpeedScale, error);
-                        if (k == "spinTicks") return p.ParseInt(cfg.spinTicks, error);
-                        if (k == "spinRadius") return p.ParseFloat(cfg.spinRadius, error);
-                        if (k == "spinDamageScale") return p.ParseInt(cfg.spinDamageScale, error);
-                        if (k == "spinKnockbackScale") return p.ParseFloat(cfg.spinKnockbackScale, error);
-                        return p.SkipValue(error);
-                    })) {
-                    return false;
-                }
-            } else if (section == "guard") {
-                if (!parseObject([&](const std::string& k) {
-                        if (k == "moveSpeedScale") return p.ParseFloat(cfg.guardMoveSpeedScale, error);
-                        if (k == "frontDotMin") return p.ParseFloat(cfg.shieldFrontDotMin, error);
-                        if (k == "baseParryWindowTicks") return p.ParseInt(cfg.baseParryWindowTicks, error);
-                        if (k == "minParryWindowTicks") return p.ParseInt(cfg.minParryWindowTicks, error);
-                        if (k == "parryDecayStepTicks") return p.ParseInt(cfg.parryDecayStepTicks, error);
-                        if (k == "parryRecoveryTicks") return p.ParseInt(cfg.parryRecoveryTicks, error);
-                        if (k == "staminaRegenDelayTicks") return p.ParseInt(cfg.guardStaminaRegenDelayTicks, error);
-                        if (k == "breakStunTicks") return p.ParseInt(cfg.guardBreakStunTicks, error);
-                        if (k == "breakDamage") return p.ParseInt(cfg.guardBreakDamage, error);
-                        if (k == "parryCounterTicks") return p.ParseInt(cfg.parryCounterTicks, error);
-                        if (k == "parryCounterDamageBonus") return p.ParseInt(cfg.parryCounterDamageBonus, error);
-                        if (k == "parryCounterBeamRangeScale") return p.ParseFloat(cfg.parryCounterBeamRangeScale, error);
-                        return p.SkipValue(error);
-                    })) {
-                    return false;
-                }
-            } else if (section == "roll") {
-                if (!parseObject([&](const std::string& k) {
-                        if (k == "durationTicks") return p.ParseInt(cfg.rollDurationTicks, error);
-                        if (k == "iFrameTicks") return p.ParseInt(cfg.rollIFrameTicks, error);
-                        if (k == "speedScale") return p.ParseFloat(cfg.rollSpeedScale, error);
-                        if (k == "recoverySpeedScale") return p.ParseFloat(cfg.rollRecoverySpeedScale, error);
-                        if (k == "cooldownTicks") return p.ParseInt(cfg.rollCooldownTicks, error);
-                        return p.SkipValue(error);
-                    })) {
-                    return false;
-                }
-            } else if (section == "knockback") {
-                if (!parseObject([&](const std::string& k) {
-                        if (k == "ticks") return p.ParseInt(cfg.knockbackTicks, error);
-                        if (k == "decay") return p.ParseFloat(cfg.knockbackDecay, error);
-                        if (k == "swordSpeed") return p.ParseFloat(cfg.swordKnockbackSpeed, error);
-                        if (k == "guardSpeed") return p.ParseFloat(cfg.guardKnockbackSpeed, error);
-                        if (k == "hurtSpeed") return p.ParseFloat(cfg.hurtKnockbackSpeed, error);
-                        if (k == "parryEnemySpeed") return p.ParseFloat(cfg.parryEnemyKnockbackSpeed, error);
-                        if (k == "parryStunTicks") return p.ParseInt(cfg.parryStunTicks, error);
-                        if (k == "reflectedProjectileSpeedScale")
-                            return p.ParseFloat(cfg.reflectedProjectileSpeedScale, error);
-                        if (k == "reflectedProjectileDamageBonus")
-                            return p.ParseInt(cfg.reflectedProjectileDamageBonus, error);
-                        if (k == "swordHitstopTicks") return p.ParseInt(cfg.swordHitstopTicks, error);
-                        if (k == "parryHitstopTicks") return p.ParseInt(cfg.parryHitstopTicks, error);
-                        if (k == "playerHurtHitstopTicks") return p.ParseInt(cfg.playerHurtHitstopTicks, error);
-                        return p.SkipValue(error);
-                    })) {
-                    return false;
-                }
-            } else if (section == "drops") {
-                if (!parseObject([&](const std::string& k) {
-                        if (k == "maxShield") return p.ParseInt(cfg.maxShield, error);
-                        if (k == "orbAttackBonus") return p.ParseInt(cfg.orbAttackBonus, error);
-                        if (k == "orbSpeedScale") return p.ParseFloat(cfg.orbSpeedScale, error);
-                        return p.SkipValue(error);
-                    })) {
-                    return false;
-                }
-            } else {
-                if (!p.SkipValue(error)) return false;
-            }
-            if (p.Peek() == ',') {
-                std::string dummy;
-                p.Consume(',', dummy);
-                continue;
-            }
-            break;
-        }
-    }
-    if (!p.Consume('}', error)) return false;
-    if (!p.AtEnd()) {
-        error = "combat.json: 객체 뒤에 불필요한 문자가 있다";
+    constexpr std::string_view kFile = "combat.json";
+    JsonValue root;
+    if (!ReadRoot(json, kFile, false, root, error)) {
         return false;
+    }
+    JsonReader r;
+    CombatConfig cfg = out;
+    // 섹션이 있으면 read(섹션 객체, 경로)로 읽는다
+    auto section = [&](std::string_view name, auto&& read) -> bool {
+        const JsonValue* s = nullptr;
+        if (!r.OptionalObject(root, name, "", s)) {
+            return false;
+        }
+        return s == nullptr || read(*s, name);
+    };
+    const bool ok =
+        section("player",
+                [&](const JsonValue& s, std::string_view at) {
+                    return r.OptionalInt(s, "maxHp", at, cfg.playerMaxHp) &&
+                           r.OptionalFloat(s, "speed", at, cfg.playerSpeed) &&
+                           r.OptionalFloat(s, "radius", at, cfg.playerRadius) &&
+                           r.OptionalInt(s, "attackDamage", at, cfg.playerAttackDamage) &&
+                           r.OptionalFloat(s, "attackRange", at, cfg.playerAttackRange) &&
+                           r.OptionalInt(s, "guardStamina", at, cfg.playerGuardStamina) &&
+                           r.OptionalString(s, "defaultSkill", at, cfg.defaultSkill) &&
+                           r.OptionalString(s, "defaultWeapon", at, cfg.defaultWeapon);
+                }) &&
+        section("attack",
+                [&](const JsonValue& s, std::string_view at) {
+                    return r.OptionalInt(s, "cooldownTicks", at, cfg.attackCooldownTicks) &&
+                           r.OptionalInt(s, "visualTicks", at, cfg.attackVisualTicks) &&
+                           r.OptionalInt(s, "sweepTicks", at, cfg.attackSweepTicks) &&
+                           r.OptionalFloat(s, "arcCos", at, cfg.attackArcCos) &&
+                           r.OptionalFloat(s, "beamSpeed", at, cfg.beamSpeed) &&
+                           r.OptionalFloat(s, "beamMaxDistance", at, cfg.beamMaxDistance) &&
+                           r.OptionalFloat(s, "beamRadius", at, cfg.beamRadius);
+                }) &&
+        section("charge",
+                [&](const JsonValue& s, std::string_view at) {
+                    return r.OptionalInt(s, "ticks", at, cfg.chargeTicks) &&
+                           r.OptionalFloat(s, "moveSpeedScale", at, cfg.chargeMoveSpeedScale) &&
+                           r.OptionalInt(s, "spinTicks", at, cfg.spinTicks) &&
+                           r.OptionalFloat(s, "spinRadius", at, cfg.spinRadius) &&
+                           r.OptionalInt(s, "spinDamageScale", at, cfg.spinDamageScale) &&
+                           r.OptionalFloat(s, "spinKnockbackScale", at, cfg.spinKnockbackScale);
+                }) &&
+        section("guard",
+                [&](const JsonValue& s, std::string_view at) {
+                    return r.OptionalFloat(s, "moveSpeedScale", at, cfg.guardMoveSpeedScale) &&
+                           r.OptionalFloat(s, "frontDotMin", at, cfg.shieldFrontDotMin) &&
+                           r.OptionalInt(s, "baseParryWindowTicks", at, cfg.baseParryWindowTicks) &&
+                           r.OptionalInt(s, "minParryWindowTicks", at, cfg.minParryWindowTicks) &&
+                           r.OptionalInt(s, "parryDecayStepTicks", at, cfg.parryDecayStepTicks) &&
+                           r.OptionalInt(s, "parryRecoveryTicks", at, cfg.parryRecoveryTicks) &&
+                           r.OptionalInt(s, "staminaRegenDelayTicks", at, cfg.guardStaminaRegenDelayTicks) &&
+                           r.OptionalInt(s, "breakStunTicks", at, cfg.guardBreakStunTicks) &&
+                           r.OptionalInt(s, "breakDamage", at, cfg.guardBreakDamage) &&
+                           r.OptionalInt(s, "parryCounterTicks", at, cfg.parryCounterTicks) &&
+                           r.OptionalInt(s, "parryCounterDamageBonus", at, cfg.parryCounterDamageBonus) &&
+                           r.OptionalFloat(s, "parryCounterBeamRangeScale", at, cfg.parryCounterBeamRangeScale);
+                }) &&
+        section("roll",
+                [&](const JsonValue& s, std::string_view at) {
+                    return r.OptionalInt(s, "durationTicks", at, cfg.rollDurationTicks) &&
+                           r.OptionalInt(s, "iFrameTicks", at, cfg.rollIFrameTicks) &&
+                           r.OptionalFloat(s, "speedScale", at, cfg.rollSpeedScale) &&
+                           r.OptionalFloat(s, "recoverySpeedScale", at, cfg.rollRecoverySpeedScale) &&
+                           r.OptionalInt(s, "cooldownTicks", at, cfg.rollCooldownTicks);
+                }) &&
+        section("knockback",
+                [&](const JsonValue& s, std::string_view at) {
+                    return r.OptionalInt(s, "ticks", at, cfg.knockbackTicks) &&
+                           r.OptionalFloat(s, "decay", at, cfg.knockbackDecay) &&
+                           r.OptionalFloat(s, "swordSpeed", at, cfg.swordKnockbackSpeed) &&
+                           r.OptionalFloat(s, "guardSpeed", at, cfg.guardKnockbackSpeed) &&
+                           r.OptionalFloat(s, "hurtSpeed", at, cfg.hurtKnockbackSpeed) &&
+                           r.OptionalFloat(s, "parryEnemySpeed", at, cfg.parryEnemyKnockbackSpeed) &&
+                           r.OptionalInt(s, "parryStunTicks", at, cfg.parryStunTicks) &&
+                           r.OptionalFloat(s, "reflectedProjectileSpeedScale", at, cfg.reflectedProjectileSpeedScale) &&
+                           r.OptionalInt(s, "reflectedProjectileDamageBonus", at, cfg.reflectedProjectileDamageBonus) &&
+                           r.OptionalInt(s, "swordHitstopTicks", at, cfg.swordHitstopTicks) &&
+                           r.OptionalInt(s, "parryHitstopTicks", at, cfg.parryHitstopTicks) &&
+                           r.OptionalInt(s, "playerHurtHitstopTicks", at, cfg.playerHurtHitstopTicks);
+                }) &&
+        section("drops", [&](const JsonValue& s, std::string_view at) {
+            return r.OptionalInt(s, "maxShield", at, cfg.maxShield) && r.OptionalInt(s, "orbAttackBonus", at, cfg.orbAttackBonus) &&
+                   r.OptionalFloat(s, "orbSpeedScale", at, cfg.orbSpeedScale);
+        });
+    if (!ok) {
+        return FailWith(r, kFile, error);
     }
     if (cfg.playerMaxHp <= 0 || cfg.playerSpeed <= 0.0f || cfg.playerRadius <= 0.0f ||
         cfg.playerAttackDamage <= 0 || cfg.playerAttackRange <= 0.0f || cfg.rollDurationTicks <= 0) {
