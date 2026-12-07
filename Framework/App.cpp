@@ -182,9 +182,6 @@ int TouchPointId(int index) {
 #endif
 }
 
-// 데스크톱에서 마우스 왼쪽 버튼을 터치 점 하나로 볼 때의 id. 플랫폼 터치 id 는 0 이상이다
-constexpr int kMousePointerId = -1;
-
 // 한 프레임에 닿아 있는 터치 점들(플랫폼 순서)
 struct TouchFrame {
     std::array<TouchPoint, TouchStick::kMaxPoints> points{};
@@ -203,6 +200,8 @@ TouchFrame ReadTouchFrame() {
         frame.points[static_cast<size_t>(i)] = {TouchPointId(i), {pos.x, pos.y}};
     }
 #if !defined(__EMSCRIPTEN__) && !defined(__ANDROID__)
+    // 마우스로 흉내 낸 터치 점의 id. 플랫폼 터치 id 는 0 이상이다
+    constexpr int kMousePointerId = -1;
     if (frame.count == 0 && IsMouseButtonDown(MOUSE_BUTTON_LEFT)) {
         const Vector2 pos = GetMousePosition();
         frame.points[0] = {kMousePointerId, {pos.x, pos.y}};
