@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """횡스크롤 샘플 스프라이트 아틀라스 생성기.
 
-효과·문·횃불을 묶은 Game/SideView/Assets/atlas.png, 칸에 까는 타일(고체·뒷벽·그림자·발판)을 16px 격자로 둔
+효과·문·횃불을 묶은 Game/SideView/Assets/atlas.png, 칸에 까는 타일(고체·뒷벽·그림자·발판·경사·반칸 블록)을 16px 격자로 둔
 Game/SideView/Assets/tileset.png, 둘의 사각형 표 Game/SideView/AtlasLayout.h 를 만든다. 타일셋은 LDtk 타일셋으로도 쓴다:
 가장자리 여백(padding)과 타일 사이 간격(spacing)을 두고, 타일 번호는 열 + 행 × 열 수(LDtk 의 tileId)다.
 맞은 순간 번쩍임에 쓰는 흰 실루엣 사본은 실행 때 framework::AtlasTexture 가 붙인다.
@@ -367,27 +367,74 @@ def platform_tiles():
     }
 
 
-def slope_tile(up_right):
-    # 45도 바닥 경사. 빗면 아래 삼각형(높은 쪽 기준 u + y >= 15)만 돌이고, 빗면을 따라 고체 윗면과 같은 이끼 덮개를 얹는다.
-    # 물리 빗면은 칸 픽셀 가운데를 지나므로 이끼 첫 줄이 발 높이다
-    stone = stone_base(0)
-    g = Grid(16, 16)
-    for y in range(16):
-        for x in range(16):
-            u = x if up_right else 15 - x
-            depth = u + y - 15
-            if depth < 0:
-                continue
+def surface_top_row(left, right):
+    """왼쪽 변 높이 left 와 오른쪽 변 높이 right(칸 아랫변에서 잰 픽셀)를 잇는 빗면 아래가 고체인 칸에서 열 x 의 첫 고체 줄을
+    돌려주는 함수. 픽셀 가운데가 그 열 가운데의 빗면 높이 이하면 고체다. 45도 빗면은 픽셀 가운데를 지나므로 이끼 첫 줄이 발 높이이고,
+    2:1 빗면은 픽셀 가운데를 지나지 않아 열마다 고체 픽셀 수가 빗면 아래 넓이와 같다"""
+    def top(x):
+        surface = left + (right - left) * (x + 0.5) / TILE_SIZE
+        return next(y for y in range(TILE_SIZE + 1) if y == TILE_SIZE or TILE_SIZE - 0.5 - y <= surface)
+    return top
+
+
+def moss_surface_tile(stone, top_row, moss_u, seed):
+    # stone 에서 열마다 top_row(x) 줄부터 아래만 남기고, 그 열 윗면부터 고체 윗면과 같은 이끼 덮개(세 줄과 가끔 늘어진 한 줄)를 얹는다.
+    # 덮개 무늬는 moss_u(x) 로 고르므로 거울상 타일은 moss_u 를 뒤집어 무늬도 거울상이 된다
+    g = Grid(TILE_SIZE, TILE_SIZE)
+    for x in range(TILE_SIZE):
+        top = top_row(x)
+        u = moss_u(x)
+        for y in range(top, TILE_SIZE):
+            depth = y - top
             ch = stone.get(x, y)
             if depth == 0:
-                ch = "l" if hash2(u, 0, 3) % 3 else "G"
+                ch = "l" if hash2(u, 0, seed) % 3 else "G"
             elif depth == 1:
                 ch = "G"
             elif depth == 2:
-                ch = "g" if hash2(u, 2, 3) % 4 else "G"
-            elif depth == 3 and hash2(u, 7, 3) % 7 == 0:
+                ch = "g" if hash2(u, 2, seed) % 4 else "G"
+            elif depth == 3 and hash2(u, 7, seed) % 7 == 0:
                 ch = "g"
             g.put(x, y, ch)
+    return g
+
+
+def slope_tile(up_right):
+    # 45도 바닥 경사. 빗면 아래 삼각형만 돌이고, 빗면을 따라 이끼 덮개를 얹는다
+    left, right = (0, TILE_SIZE) if up_right else (TILE_SIZE, 0)
+    return moss_surface_tile(stone_base(0), surface_top_row(left, right), lambda x: x if up_right else 15 - x, 3)
+
+
+def gentle_slope_tile(up_right, high):
+    # 2:1 완만한 경사. 아래 칸(high 거짓)은 낮은 쪽 0 에서 반칸까지, 위 칸은 반칸에서 칸 높이 전체까지 오른다. 이끼 무늬는 두 칸을 이은
+    # 빗면을 따라 고르므로 아래 칸 다음에 위 칸을 두면 한 언덕으로 이어진다
+    half = TILE_SIZE // 2
+    low, high_edge = (half, TILE_SIZE) if high else (0, half)
+    left, right = (low, high_edge) if up_right else (high_edge, low)
+    along = TILE_SIZE if high else 0
+    return moss_surface_tile(
+        stone_base(0), surface_top_row(left, right), lambda x: along + (x if up_right else 15 - x), 5
+    )
+
+
+def half_block_tile(left_open, right_open):
+    # 반칸 블록. 아래 반칸이 돌이고 평평한 윗면에 이끼 덮개를 얹는다. 트인 옆은 고체 칸(stone_tile)처럼 왼쪽은 밝은 줄, 오른쪽은 어두운
+    # 줄을 긋고 덮개 귀퉁이를 바꾼다. 막힌 옆은 이웃 칸으로 이어지므로 아무것도 긋지 않는다
+    half = TILE_SIZE // 2
+    stone = stone_base(0)
+    for y in range(half, TILE_SIZE):
+        if left_open:
+            stone.put(0, y, "5")
+        if right_open:
+            stone.put(15, y, "2")
+            if stone.get(14, y) == "4":
+                stone.put(14, y, "3")
+    g = moss_surface_tile(stone, lambda x: half, lambda x: x, 7)
+    if left_open:
+        g.put(0, half, "G")
+    if right_open:
+        g.put(15, half, "G")
+        g.put(15, half + 1, "g")
     return g
 
 
@@ -438,6 +485,15 @@ def grid_tile_sprites():
     # 경사는 아래와 높은 쪽 변이 고체로 이어진다고 보고 그 두 쪽 띠를 채운다
     sprites["SlopeUpRight"] = with_apron(slope_tile(True), False, True, True, False)
     sprites["SlopeUpLeft"] = with_apron(slope_tile(False), False, False, True, True)
+    # 완만한 경사도 아래와 높은 쪽 변을 채우고, 위 칸은 낮은 쪽 반칸 높이 변(아래 칸이나 반칸 블록으로 이어진다)도 채운다
+    sprites["GentleUpRightLow"] = with_apron(gentle_slope_tile(True, False), False, True, True, False)
+    sprites["GentleUpRightHigh"] = with_apron(gentle_slope_tile(True, True), False, True, True, True)
+    sprites["GentleUpLeftLow"] = with_apron(gentle_slope_tile(False, False), False, False, True, True)
+    sprites["GentleUpLeftHigh"] = with_apron(gentle_slope_tile(False, True), False, True, True, True)
+    # 반칸 블록 변형 번호는 (왼쪽이 트임 ? 1 : 0) | (오른쪽이 트임 ? 2 : 0) 이다. 트인 옆만 띠를 비우고 아래는 늘 채운다
+    sprites["HalfBlock"] = [
+        with_apron(half_block_tile(i & 1, i & 2), False, not i & 2, True, not i & 1) for i in range(4)
+    ]
     return sprites
 
 

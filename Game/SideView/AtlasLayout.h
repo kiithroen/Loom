@@ -73,7 +73,7 @@ struct Tile {
 };
 
 inline constexpr int kWidth = 320;
-inline constexpr int kHeight = 60;
+inline constexpr int kHeight = 80;
 inline constexpr int kTileSize = 16;
 inline constexpr int kColumns = 16;
 inline constexpr int kPadding = 2;
@@ -87,5 +87,10 @@ inline constexpr Tile kPlatformMid{102, 42, 16, 8, 37};
 inline constexpr Tile kPlatformRight{122, 42, 16, 8, 38};
 inline constexpr Tile kSlopeUpRight{142, 42, 16, 16, 39};
 inline constexpr Tile kSlopeUpLeft{162, 42, 16, 16, 40};
+inline constexpr Tile kGentleUpRightLow{182, 42, 16, 16, 41};
+inline constexpr Tile kGentleUpRightHigh{202, 42, 16, 16, 42};
+inline constexpr Tile kGentleUpLeftLow{222, 42, 16, 16, 43};
+inline constexpr Tile kGentleUpLeftHigh{242, 42, 16, 16, 44};
+inline constexpr Tile kHalfBlock[4] = {{262, 42, 16, 16, 45}, {282, 42, 16, 16, 46}, {302, 42, 16, 16, 47}, {2, 62, 16, 16, 48}};
 
 }  // namespace sideview::tileset
