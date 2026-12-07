@@ -14,7 +14,7 @@ namespace sideview {
 
 void World::RegisterHost() {
     auto& host = runtime_.Host();
-    loom::AddStandardLibrary(host);
+    scriptRandom_ = loom::AddStandardLibrary(host);
 
     auto bodies = [this](int instance) { return FindBody(instance); };
     auto players = [this](int instance) { return FindPlayer(instance); };

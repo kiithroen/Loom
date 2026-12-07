@@ -2,6 +2,7 @@
 
 #include <cstdint>
 #include <filesystem>
+#include <memory>
 #include <span>
 #include <string>
 #include <string_view>
@@ -14,6 +15,7 @@
 #include "Framework/WorldSpace.h"
 #include "Loom/RuntimeTools.h"
 #include "Loom/ScriptRuntime.h"
+#include "Loom/StdLib.h"
 #include "Room.h"
 
 namespace sideview {
@@ -178,8 +180,12 @@ public:
     // 실패하면 돌던 시트를 그대로 둔다. 시트를 읽지 않으면 재생기가 비어 있고 스크립트의 WaitAnim 은 기다리지 않고 바로 끝난다
     bool LoadSprites(const std::filesystem::path& dir, std::string& error, loom::FolderReader read = loom::ReadFolderFiles);
 
-    // 시작 방으로 돌아가 플레이어를 시작점에 두고, 잡몹을 모두 지운 뒤 플레이어 스크립트를 다시 띄운다
+    // 시작 방으로 돌아가 플레이어를 시작점에 두고, 잡몹을 모두 지운 뒤 플레이어 스크립트를 다시 띄운다.
+    // 스크립트 난수(RandomInt 등)를 SetSeed 로 정한 시드로 되돌린다. 쓰러진 뒤 다시 시작(Respawn)은 시드를 건드리지 않는다
     void Reset();
+    // 다음 Reset 부터 쓸 스크립트 난수 시드. 같은 시드와 같은 입력이면 같은 판이 된다. 실행 파일은 판마다 새 시드를 넣고, 테스트·캡처는 기본값으로 고정한다
+    void SetSeed(uint64_t seed) { seed_ = seed; }
+    uint64_t Seed() const { return seed_; }
     // 한 틱: 입력 이벤트 → 스크립트 → 몸통 물리 → 문 → 카메라 → 효과 틱 → 샷 → 피격 → 화면 밖 잡몹 정리·스폰.
     // 문 전환 중에는 전환만 진행한다. 쓰러져 있는 동안은 플레이어 입력·물리·문·피격을 건너뛰고, respawnTicks 가 지나면 Respawn 한다
     void Step(const Input& input);
@@ -297,6 +303,8 @@ private:
     CharacterAnim* FindAnim(int instance);
 
     loom::ScriptRuntime runtime_;
+    std::shared_ptr<loom::StandardRandom> scriptRandom_;  // 스크립트 표준 라이브러리 난수. Reset 이 seed_ 로 되돌린다
+    uint64_t seed_ = 1;
     std::vector<CharacterSheet> sprites_;  // 재생기가 가리키므로 플레이어·잡몹보다 먼저 만들고 늦게 없앤다
     std::vector<Room> rooms_{Room{}};  // 방을 읽기 전에도 지금 방이 있게 빈 방 하나로 시작한다
     int start_ = 0;

@@ -242,7 +242,7 @@ right = Stage2
 | `WaitAnim(string tag)` | 플레이어·잡몹 | `PlayAnim(tag)` 하고 그 태그가 끝나거나 다른 태그로 바뀔 때까지 멈춘다. 대기가 끊기면(`go`·`watch`·이벤트 다시 시작·Despawn) 덮어쓰기를 푼다 |
 | `LineOfSight(vec2 from, vec2 to)` | - | 지금 방에서 두 점 사이를 가리는 고체(꽉 찬 칸·경사·문)가 없는지. 원웨이는 가리지 않는다 |
 
-self 동사는 `framework::BindSelf`, 속성은 `framework::BindObjectProperty` 로 건다. 애니메이션 동사는 시트를 읽지 않았으면 아무것도 하지 않고(`WaitAnim` 은 바로 끝난다), 시트에 없는 태그를 받으면 런타임 오류다. 그래서 `PlayAnim`·`LoopAnim` 은 `loom::HostFunction` 을 직접, `WaitAnim` 은 `BindWait` 로 건다. 표준 라이브러리(`loom::AddStandardLibrary`)를 먼저 등록한다.
+self 동사는 `framework::BindSelf`, 속성은 `framework::BindObjectProperty` 로 건다. 애니메이션 동사는 시트를 읽지 않았으면 아무것도 하지 않고(`WaitAnim` 은 바로 끝난다), 시트에 없는 태그를 받으면 런타임 오류다. 그래서 `PlayAnim`·`LoopAnim` 은 `loom::HostFunction` 을 직접, `WaitAnim` 은 `BindWait` 로 건다. 표준 라이브러리(`loom::AddStandardLibrary`)를 먼저 등록한다. 표준 라이브러리의 스크립트 난수(`RandomInt` 등)는 `Reset` 이 `SetSeed` 로 정한 시드로 되돌리고, 쓰러진 뒤 다시 시작할 때는 수열을 이어 간다. 실행 파일은 시작할 때와 리셋할 때 새 시드를 넣고, 테스트·캡처는 기본 시드로 고정한다.
 
 ## 스크립트
 

@@ -1,4 +1,5 @@
 // 횡스크롤 샘플 실행 파일(데스크톱·웹·안드로이드). 방 묶음과 스크립트를 읽어 프레임워크 앱 루프에 연결한다
+#include <chrono>
 #include <cstdint>
 #include <filesystem>
 #include <initializer_list>
@@ -44,6 +45,11 @@ int DigitalMoveX(float moveX) {
     return 0;
 }
 
+// 판마다 다른 스크립트 난수 시드를 만든다
+uint64_t NewSeed() {
+    return static_cast<uint64_t>(std::chrono::steady_clock::now().time_since_epoch().count());
+}
+
 }  // namespace
 
 int main(int argc, char** argv) {
@@ -54,6 +60,7 @@ int main(int argc, char** argv) {
 
     sideview::World world;
     world.SetRuntimeErrorSink(framework::LogScriptError);
+    world.SetSeed(NewSeed());  // 방·스크립트를 읽을 때의 Reset 부터 쓴다
     sideview::SpriteSheet sheet;
     sideview::RenderOverlay overlay;
     framework::HotReload hotReload;
@@ -120,6 +127,7 @@ int main(int argc, char** argv) {
             loadAssets(false);
         }
         if (input.IsPressed(framework::Button::Reset)) {
+            world.SetSeed(NewSeed());
             world.Reset();
             overlay.paused = false;
         }

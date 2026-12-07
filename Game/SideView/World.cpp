@@ -166,6 +166,7 @@ void World::Reset() {
     jumpWasHeld_ = false;
     shotWasHeld_ = false;
     tick_ = 0;
+    scriptRandom_->Seed(seed_);
     Respawn();
 }
 
