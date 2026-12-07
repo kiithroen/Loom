@@ -1,9 +1,10 @@
-// Loom 공용 JSON 테스트. loom::ParseJson 의 문법 검사·이스케이프·숫자(정수 리터럴의 int64)·깊이 제한·오류 위치와
-// loom::JsonReader 의 경로 붙은 오류·필수/선택 멤버·값 읽기를 확인한다
+// Loom 공용 JSON 테스트. loom::ParseJson 의 문법 검사·이스케이프·숫자(정수 리터럴의 int64)·깊이 제한·오류 위치,
+// loom::JsonValue 의 복사·옮기기, loom::JsonReader 의 경로 붙은 오류·필수/선택 멤버·값 읽기를 확인한다
 
 #include <cstdint>
 #include <string>
 #include <string_view>
+#include <utility>
 
 #include "Loom/Json.h"
 #include "TestSupport.h"
@@ -214,6 +215,65 @@ bool RunJsonFailureLeavesOutTest(std::string& reason) {
     return Expect(v.IsNumber() && v.AsNumber() == 5.0, reason, "실패해도 out 은 그대로");
 }
 
+// 값은 종류 하나만 담는 공용체라 복사·옮기기·대입을 직접 짰다. 깊은 복사, 종류가 바뀌는 대입, 자기 원소에서 대입, 자기 대입,
+// 옮긴 뒤 원본이 null 인지 본다
+bool RunJsonValueCopyMoveTest(std::string& reason) {
+    // 작은 문자열 최적화를 넘는 긴 문자열이라야 힙 소유권이 실제로 옮겨진다
+    const std::string longText = "작은 문자열 최적화 버퍼를 넘도록 충분히 긴 문자열 값";
+    JsonValue doc;
+    std::string error;
+    if (!ParseJson("{\"a\":[1,\"x\",{\"b\":true}],\"s\":\"" + longText + "\",\"n\":-5,\"f\":1.5,\"z\":null}", doc, error)) {
+        reason = error;
+        return false;
+    }
+    auto same = [&](const JsonValue& v) {
+        int n = 0;
+        const JsonValue* a = v.Find("a");
+        return v.IsObject() && v.Members().size() == 5 && a != nullptr && a->Items().size() == 3 && a->Items()[0].GetInt(n) &&
+               n == 1 && a->Items()[1].AsString() == "x" && a->Items()[2].Find("b") != nullptr && a->Items()[2].Find("b")->AsBool() &&
+               v.Find("s")->AsString() == longText && v.Find("n")->GetInt(n) && n == -5 && v.Find("f")->AsNumber() == 1.5 &&
+               !v.Find("f")->IsInteger() && v.Find("z")->IsNull();
+    };
+    JsonValue copy(doc);
+    if (!Expect(same(copy) && same(doc), reason, "복사하면 둘 다 온전하다")) {
+        return false;
+    }
+    JsonValue assigned = JsonValue::MakeString(longText);
+    assigned = doc;
+    if (!Expect(same(assigned) && same(doc), reason, "문자열에 객체를 복사 대입")) {
+        return false;
+    }
+    // 지금 값 안의 원소를 대입해도 원소를 먼저 떠 두므로 온전하다
+    assigned = *assigned.Find("a");
+    if (!Expect(assigned.IsArray() && assigned.Items().size() == 3 && assigned.Items()[1].AsString() == "x" &&
+                    assigned.Items()[2].Find("b")->AsBool(),
+                reason, "자기 원소에서 대입")) {
+        return false;
+    }
+    JsonValue& alias = copy;
+    copy = alias;
+    if (!Expect(same(copy), reason, "자기 대입")) {
+        return false;
+    }
+    JsonValue moved(std::move(copy));
+    if (!Expect(same(moved) && copy.IsNull() && copy.Members().empty(), reason, "옮기면 원본은 null")) {
+        return false;
+    }
+    JsonValue target = JsonValue::MakeInteger(7);
+    target = std::move(moved);
+    if (!Expect(same(target) && moved.IsNull(), reason, "옮겨 대입")) {
+        return false;
+    }
+    JsonValue number = JsonValue::MakeInteger(9);
+    number = JsonValue::MakeNumber(2.5);
+    int n = 0;
+    if (!Expect(number.AsNumber() == 2.5 && !number.IsInteger() && !number.GetInt(n), reason, "정수에 실수 대입")) {
+        return false;
+    }
+    number = JsonValue::MakeInteger(-3);
+    return Expect(number.GetInt(n) && n == -3 && number.AsNumber() == -3.0, reason, "실수에 정수 대입");
+}
+
 // reader 가 실패했고 오류가 expected 와 같은지
 bool ExpectReaderError(const JsonReader& r, bool ok, std::string_view expected, std::string& reason) {
     if (ok) {
@@ -352,6 +412,7 @@ void RunJsonTests(int& passed, int& failed) {
     RunTest("Json/rejects_invalid", RunJsonRejectsInvalidTest, passed, failed);
     RunTest("Json/depth_limit", RunJsonDepthLimitTest, passed, failed);
     RunTest("Json/failure_leaves_out", RunJsonFailureLeavesOutTest, passed, failed);
+    RunTest("Json/value_copy_move", RunJsonValueCopyMoveTest, passed, failed);
     RunTest("Json/reader_paths", RunReaderPathsTest, passed, failed);
     RunTest("Json/reader_required", RunReaderRequiredTest, passed, failed);
     RunTest("Json/reader_optional", RunReaderOptionalTest, passed, failed);

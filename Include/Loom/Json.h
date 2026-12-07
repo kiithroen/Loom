@@ -9,14 +9,21 @@
 namespace loom {
 
 // JSON 값 하나(DOM). 객체 멤버는 읽은 순서를 지키고 같은 키가 여러 번 나오면 모두 남긴다(Find 는 처음 것을 준다).
-// 숫자는 double 로 들고, 소수점·지수 없이 쓴 정수 리터럴이 int64 범위면 정확한 정수도 함께 든다.
-// 매니페스트·에디터·데이터 파일을 읽는 데만 쓰고 쓰기(직렬화)는 하지 않는다
+// 숫자는 double 이고, 소수점·지수 없이 쓴 정수 리터럴이 int64 범위면 double 대신 정확한 int64 로 든다.
+// 종류마다 하나만 담는 공용체라 크기는 가장 큰 종류(문자열) 하나에 종류 표시를 더한 만큼이다.
+// 옮기면(move) 원본은 null 이 된다. 매니페스트·에디터·데이터 파일을 읽는 데만 쓰고 쓰기(직렬화)는 하지 않는다
 class JsonValue {
 public:
     enum class Kind : unsigned char { Null, Bool, Number, String, Array, Object };
     using Member = std::pair<std::string, JsonValue>;
 
-    JsonValue() = default;
+    JsonValue() noexcept : int_(0) {}
+    JsonValue(const JsonValue& other);
+    JsonValue(JsonValue&& other) noexcept;
+    JsonValue& operator=(const JsonValue& other);
+    JsonValue& operator=(JsonValue&& other) noexcept;
+    ~JsonValue();
+
     static JsonValue MakeBool(bool value);
     static JsonValue MakeNumber(double value);
     // 정수 리터럴로 읽은 숫자. IsInteger 가 참이다
@@ -37,7 +44,7 @@ public:
 
     // 종류가 다르면 기본값(false, 0, 빈 문자열·목록)을 준다
     bool AsBool() const { return kind_ == Kind::Bool && bool_; }
-    double AsNumber() const { return kind_ == Kind::Number ? number_ : 0.0; }
+    double AsNumber() const;
     const std::string& AsString() const;
     const std::vector<JsonValue>& Items() const;
     const std::vector<Member>& Members() const;
@@ -49,14 +56,23 @@ public:
     bool GetInt64(int64_t& out) const;
 
 private:
+    // 지금 종류의 값을 없애고 null 이 된다
+    void Destroy() noexcept;
+    // 이 값이 null(담긴 것 없음)일 때만 부른다. other 의 종류와 값을 그대로 가져온다
+    void CopyFrom(const JsonValue& other);
+    void MoveFrom(JsonValue& other) noexcept;
+
     Kind kind_ = Kind::Null;
-    bool bool_ = false;
-    bool integer_ = false;
-    int64_t int_ = 0;
-    double number_ = 0.0;
-    std::string string_;
-    std::vector<JsonValue> items_;
-    std::vector<Member> members_;
+    bool integer_ = false;  // Number 일 때 int_ 를 쓰는지(정수 리터럴), number_ 를 쓰는지
+    // kind_ 가 고르는 한 가지만 살아 있다. Null 은 int_ 를 0 으로 둔다
+    union {
+        bool bool_;
+        int64_t int_;
+        double number_;
+        std::string string_;
+        std::vector<JsonValue> items_;
+        std::vector<Member> members_;
+    };
 };
 
 // RFC 8259 JSON 문서 하나를 읽는다. 앞뒤 공백과 UTF-8 BOM 은 건너뛰고, 값 뒤에 다른 글자가 있으면 실패한다.

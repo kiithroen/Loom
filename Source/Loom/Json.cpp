@@ -1,10 +1,12 @@
 #include "Loom/Json.h"
 
+#include <algorithm>
 #include <charconv>
 #include <cmath>
 #include <cstdlib>
 #include <cstring>
 #include <limits>
+#include <memory>
 
 namespace loom {
 
@@ -416,6 +418,97 @@ private:
 
 }  // namespace
 
+// 값 하나는 가장 큰 종류(문자열·목록) 하나를 정렬 단위로 올린 크기에 종류 표시 한 칸을 더한 만큼이다.
+// 종류마다 칸을 따로 두면 숫자 하나도 모든 칸을 짊어진다
+constexpr size_t kJsonLargestKind =
+    std::max({sizeof(std::string), sizeof(std::vector<JsonValue>), sizeof(std::vector<JsonValue::Member>), sizeof(int64_t)});
+constexpr size_t kJsonAlign = alignof(JsonValue);
+static_assert(sizeof(JsonValue) <= (kJsonLargestKind + kJsonAlign - 1) / kJsonAlign * kJsonAlign + kJsonAlign,
+              "JsonValue 는 종류 하나만 담아야 한다");
+
+JsonValue::JsonValue(const JsonValue& other) : int_(0) {
+    CopyFrom(other);
+}
+
+JsonValue::JsonValue(JsonValue&& other) noexcept : int_(0) {
+    MoveFrom(other);
+}
+
+// other 가 이 값 안의 원소일 수도 있으므로 먼저 따로 떠 둔 뒤 지금 값을 없앤다
+JsonValue& JsonValue::operator=(const JsonValue& other) {
+    if (this != &other) {
+        JsonValue copy(other);
+        Destroy();
+        MoveFrom(copy);
+    }
+    return *this;
+}
+
+JsonValue& JsonValue::operator=(JsonValue&& other) noexcept {
+    if (this != &other) {
+        JsonValue taken(std::move(other));
+        Destroy();
+        MoveFrom(taken);
+    }
+    return *this;
+}
+
+JsonValue::~JsonValue() {
+    Destroy();
+}
+
+void JsonValue::Destroy() noexcept {
+    switch (kind_) {
+    case Kind::String: std::destroy_at(&string_); break;
+    case Kind::Array: std::destroy_at(&items_); break;
+    case Kind::Object: std::destroy_at(&members_); break;
+    default: break;
+    }
+    kind_ = Kind::Null;
+    integer_ = false;
+    int_ = 0;
+}
+
+void JsonValue::CopyFrom(const JsonValue& other) {
+    switch (other.kind_) {
+    case Kind::Null: break;
+    case Kind::Bool: bool_ = other.bool_; break;
+    case Kind::Number:
+        if (other.integer_) {
+            int_ = other.int_;
+        } else {
+            number_ = other.number_;
+        }
+        break;
+    case Kind::String: std::construct_at(&string_, other.string_); break;
+    case Kind::Array: std::construct_at(&items_, other.items_); break;
+    case Kind::Object: std::construct_at(&members_, other.members_); break;
+    }
+    // 복사가 던지면 여기 오지 않으므로 이 값은 null 로 남는다
+    kind_ = other.kind_;
+    integer_ = other.integer_;
+}
+
+void JsonValue::MoveFrom(JsonValue& other) noexcept {
+    switch (other.kind_) {
+    case Kind::Null: break;
+    case Kind::Bool: bool_ = other.bool_; break;
+    case Kind::Number:
+        if (other.integer_) {
+            int_ = other.int_;
+        } else {
+            number_ = other.number_;
+        }
+        break;
+    case Kind::String: std::construct_at(&string_, std::move(other.string_)); break;
+    case Kind::Array: std::construct_at(&items_, std::move(other.items_)); break;
+    case Kind::Object: std::construct_at(&members_, std::move(other.members_)); break;
+    }
+    kind_ = other.kind_;
+    integer_ = other.integer_;
+    other.Destroy();
+}
+
 JsonValue JsonValue::MakeBool(bool value) {
     JsonValue v;
     v.kind_ = Kind::Bool;
@@ -435,29 +528,35 @@ JsonValue JsonValue::MakeInteger(int64_t value) {
     v.kind_ = Kind::Number;
     v.integer_ = true;
     v.int_ = value;
-    v.number_ = static_cast<double>(value);
     return v;
 }
 
 JsonValue JsonValue::MakeString(std::string value) {
     JsonValue v;
+    std::construct_at(&v.string_, std::move(value));
     v.kind_ = Kind::String;
-    v.string_ = std::move(value);
     return v;
 }
 
 JsonValue JsonValue::MakeArray(std::vector<JsonValue> items) {
     JsonValue v;
+    std::construct_at(&v.items_, std::move(items));
     v.kind_ = Kind::Array;
-    v.items_ = std::move(items);
     return v;
 }
 
 JsonValue JsonValue::MakeObject(std::vector<Member> members) {
     JsonValue v;
+    std::construct_at(&v.members_, std::move(members));
     v.kind_ = Kind::Object;
-    v.members_ = std::move(members);
     return v;
+}
+
+double JsonValue::AsNumber() const {
+    if (kind_ != Kind::Number) {
+        return 0.0;
+    }
+    return integer_ ? static_cast<double>(int_) : number_;
 }
 
 const std::string& JsonValue::AsString() const {
