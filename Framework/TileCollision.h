@@ -107,6 +107,10 @@ bool FindFloorUnder(const TileGrid& grid, float left, float right, float yMin, f
 // 발 가운데(몸통 아래 변의 가운데)가 경사 칸 빗면(반칸 블록 윗면 포함)에 닿아 있는지. 가운데 (x, y), 크기 (w, h) 인 몸통이다
 bool StandingOnSlope(const TileGrid& grid, float x, float y, float w, float h);
 
+// 발 가운데가 선 경사 칸 빗면의 기울기(가로 1픽셀에 바뀌는 월드 y. 오른쪽이 높으면 음수). 경사에 서 있지 않거나 반칸 블록 위면 0 이다.
+// 가운데 (x, y), 크기 (w, h) 인 몸통이다. 그릴 발 높이를 그린 x 에 맞출 때(SnapFootY) 쓴다
+float StandingSlopeDy(const TileGrid& grid, float x, float y, float w, float h);
+
 // 가운데 (x, y), 크기 (w, h) 인 몸통이 그 자리에 고체와 겹치지 않고 들어가는지. 발 가운데가 경사에 서 있으면 MoveBox 처럼
 // 몸통 아래 (기울기 × w/2) 는 보지 않는다(경사에 선 몸통은 한쪽 아래 모서리가 빗면에 묻힌다). 웅크렸다 일어설 자리를 볼 때 쓴다
 bool BoxFits(const TileGrid& grid, float x, float y, float w, float h);

@@ -338,6 +338,18 @@ bool FindFloorUnder(const TileGrid& grid, float left, float right, float yMin, f
 
 bool StandingOnSlope(const TileGrid& grid, float x, float y, float /*w*/, float h) { return StandingGrade(grid, x, y, h) >= 0.0f; }
 
+float StandingSlopeDy(const TileGrid& grid, float x, float y, float /*w*/, float h) {
+    const float bottom = y + h * 0.5f;
+    Highest best;
+    CenterSlopeFloor(grid, x, bottom - kTileEdge, bottom + 2.0f * kTileEdge, best);
+    if (!best.found) {
+        return 0.0f;
+    }
+    // 빗면은 칸 너비 동안 (오른쪽 변 - 왼쪽 변) 반칸만큼 오른다. 위가 -y 다
+    const SlopeEdges e = SlopeEdgesOf(best.shape);
+    return -static_cast<float>(e.right - e.left) * 0.5f;
+}
+
 bool BoxFits(const TileGrid& grid, float x, float y, float w, float h) {
     const float halfW = w * 0.5f;
     const float skip = BuriedDepth(StandingGrade(grid, x, y, h), halfW, h);

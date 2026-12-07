@@ -7,7 +7,8 @@
 //  - 비율: 속도 px/s, 가속도 px/s², 각속도 rad/s. 한 틱에 더할 양은 PerTick 으로 바꾼다(v += PerTick(a); x += PerTick(v))
 //  - 시간 길이: 틱(int). 초로 적힌 값은 SecondsToTicks 로 바꾼다
 //  - 타일: 맵 데이터의 정수 칸 번호다. 월드 좌표와는 TileOrigin·TileCenter·WorldToTile 로 오간다
-//  - 화면: 카메라는 정수 픽셀이고, 그릴 자리는 ToScreen(월드, 카메라)다. 월드 좌표를 먼저 반올림하므로 카메라가 움직여도 오브젝트끼리의 간격이 흔들리지 않는다
+//  - 화면: 카메라는 정수 픽셀이고, 그릴 자리는 ToScreen(월드, 카메라)다. 월드 좌표를 먼저 반올림하므로 카메라가 움직여도 오브젝트끼리의 간격이 흔들리지 않는다.
+//    경사 바닥에 선 오브젝트의 발 높이는 SnapFootY 로 그린 x 에 맞춰 반올림한다
 
 #include <cmath>
 
@@ -31,6 +32,13 @@ inline int SnapToPixel(float v) { return static_cast<int>(std::floor(v + 0.5f));
 
 // 월드 좌표를 캔버스 좌표로 바꾼다. camera 는 캔버스 왼쪽 위에 오는 월드 정수 픽셀이다
 inline int ToScreen(float world, int camera) { return SnapToPixel(world) - camera; }
+
+// 기울기 slopeDy(가로 1픽셀에 바뀌는 y)인 바닥에 발 (x, footY)로 선 오브젝트를 그릴 발의 월드 정수 y. 발을 반올림한 x 까지 바닥을 따라
+// 옮긴 뒤 반올림하므로 그린 발 높이가 그린 x 로만 정해진다. 두 축을 따로 반올림하면 경사를 지날 때 두 축이 서로 다른 틱에 한 칸씩
+// 움직여 발이 바닥에서 1픽셀씩 떴다 앉는다(떨림)
+inline int SnapFootY(float x, float footY, float slopeDy) {
+    return SnapToPixel(footY + (static_cast<float>(SnapToPixel(x)) - x) * slopeDy);
+}
 
 // 가운데 기준 크기 size 인 모양의 작은 쪽·큰 쪽 모서리와, 모서리로부터의 가운데(면에 붙일 때 쓴다)
 constexpr float MinEdge(float center, float size) { return center - size * 0.5f; }

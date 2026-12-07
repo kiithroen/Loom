@@ -700,6 +700,38 @@ bool RunGentleJoinedTest(std::string& reason) {
     return true;
 }
 
+bool RunStandingSlopeDyTest(std::string& reason) {
+    // 발 가운데가 선 빗면의 기울기는 그 빗면을 가로 1픽셀 옮겼을 때 바뀌는 높이와 같다. 평지·반칸 블록 위와 공중은 0 이다
+    const AsciiGrid map{{
+        "..........",
+        "/\\rRLl_#..",
+        "##########",
+    }};
+    const TileGrid grid = map.View();
+    for (int tx = 0; tx < 8; ++tx) {
+        const TileShape shape = map.Shape(&map, tx, 1);
+        for (const float u : {3.25f, 8.0f, 12.5f}) {
+            const float x = static_cast<float>(tx * kSize) + u;
+            const float surface = shape == TileShape::Solid ? static_cast<float>(kSize)
+                                                            : framework::SlopeSurfaceY(grid, shape, tx, 1, x);
+            const float expect = shape == TileShape::Solid ? 0.0f
+                                                           : framework::SlopeSurfaceY(grid, shape, tx, 1, x + 1.0f) - surface;
+            const Body b = FeetAt(x, surface);
+            if (!Near(framework::StandingSlopeDy(grid, b.x, b.y, kW, kH), expect)) {
+                reason = "칸 " + std::to_string(tx) + " 위 x " + Num(x) + " 의 기울기가 " +
+                         Num(framework::StandingSlopeDy(grid, b.x, b.y, kW, kH)) + " 이다(기대 " + Num(expect) + ")";
+                return false;
+            }
+            const Body air = FeetAt(x, surface - 3.0f);
+            if (framework::StandingSlopeDy(grid, air.x, air.y, kW, kH) != 0.0f) {
+                reason = "빗면 위 공중의 기울기가 0 이 아니다: 칸 " + std::to_string(tx);
+                return false;
+            }
+        }
+    }
+    return true;
+}
+
 bool RunGentleShapeQueryTest(std::string& reason) {
     // 완만한 경사와 반칸 블록의 고체는 빗면(윗면) 아래다. 사각형·원 겹침, 바닥 찾기, 레이캐스트 법선을 본다
     const AsciiGrid map{{
@@ -808,4 +840,5 @@ void RunTileCollisionTests(int& passed, int& failed) {
     RunTest("TileCollision/gentle_edge_wall", RunGentleEdgeWallTest, passed, failed);
     RunTest("TileCollision/gentle_joined", RunGentleJoinedTest, passed, failed);
     RunTest("TileCollision/gentle_shape_query", RunGentleShapeQueryTest, passed, failed);
+    RunTest("TileCollision/standing_slope_dy", RunStandingSlopeDyTest, passed, failed);
 }

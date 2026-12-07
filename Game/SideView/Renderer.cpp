@@ -187,10 +187,11 @@ void UseCharacterRim(bool on) {
     framework::SetSpriteMaterial(material);
 }
 
-// 재생기의 지금 프레임을 피벗(시트의 pivot 슬라이스, 발밑 가운데)이 몸통 아래 가운데에 오게 그린다. 그리지 못하면 false
-bool DrawOnFeet(const SpriteSheet& sheet, const framework::SpriteAnimator& anim, const Body& body, int camX, bool flipX,
-                bool flash, Color tint = WHITE, float offsetX = 0.0f) {
-    return sheet.DrawAnim(anim, ScreenX(body.x + offsetX, camX), ScreenY(Bottom(body)), flipX, flash, tint);
+// 재생기의 지금 프레임을 피벗(시트의 pivot 슬라이스, 발밑 가운데)이 몸통 아래 가운데에 오게 그린다. 발 높이는 그린 x 에 맞춘다
+// (World::DrawnFootY). 그리지 못하면 false
+bool DrawOnFeet(const SpriteSheet& sheet, const World& world, const framework::SpriteAnimator& anim, const Body& body, int camX,
+                bool flipX, bool flash, Color tint = WHITE, float offsetX = 0.0f) {
+    return sheet.DrawAnim(anim, ScreenX(body.x + offsetX, camX), world.DrawnFootY(body, offsetX) - kCameraY, flipX, flash, tint);
 }
 
 // 월드 점 (x, y)에 스프라이트 가운데를 맞춘다
@@ -198,7 +199,7 @@ void DrawCentered(const SpriteSheet& sheet, const atlas::Sprite& sprite, float x
     sheet.Draw(sprite, ScreenX(x, camX) - sprite.w / 2, ScreenY(y) - sprite.h / 2, flipX);
 }
 
-void DrawPlayer(const SpriteSheet& sheet, const Player& player, int camX, int64_t tick) {
+void DrawPlayer(const SpriteSheet& sheet, const World& world, const Player& player, int camX, int64_t tick) {
     if (player.deadTicks > 0) {
         return;
     }
@@ -214,11 +215,11 @@ void DrawPlayer(const SpriteSheet& sheet, const Player& player, int camX, int64_
         const Color ghost = ToColor(pal::kTealLight);
         const float step = framework::PerTick(b.vx);
         UseCharacterRim(false);
-        DrawOnFeet(sheet, player.anim.animator, b, camX, flip, true, Fade(ghost, 0.2f), -step * 6.0f);
-        DrawOnFeet(sheet, player.anim.animator, b, camX, flip, true, Fade(ghost, 0.45f), -step * 3.0f);
+        DrawOnFeet(sheet, world, player.anim.animator, b, camX, flip, true, Fade(ghost, 0.2f), -step * 6.0f);
+        DrawOnFeet(sheet, world, player.anim.animator, b, camX, flip, true, Fade(ghost, 0.45f), -step * 3.0f);
     }
     UseCharacterRim(true);
-    const bool drawn = DrawOnFeet(sheet, player.anim.animator, b, camX, flip, flash);
+    const bool drawn = DrawOnFeet(sheet, world, player.anim.animator, b, camX, flip, flash);
     UseCharacterRim(false);
     if (!drawn) {
         DrawBoxShape(b, camX, flash ? WHITE : kPlayer);
@@ -240,7 +241,7 @@ void DrawMob(const SpriteSheet& sheet, const World& world, const Mob& mob, int c
     const Body& b = mob.body;
     const bool flash = mob.flashTicks > 0;
     const bool flip = world.MobDrawnFlipped(mob);
-    if (!DrawOnFeet(sheet, mob.anim.animator, b, camX, flip, flash)) {
+    if (!DrawOnFeet(sheet, world, mob.anim.animator, b, camX, flip, flash)) {
         DrawBoxShape(b, camX, flash ? WHITE : kMob);
         return;
     }
@@ -249,7 +250,7 @@ void DrawMob(const SpriteSheet& sheet, const World& world, const Mob& mob, int c
     const int cracks = set.FindClip(kDamagedOverlayTag);
     if (!flash && cracks >= 0 && mob.hp * 2 <= mob.maxHp) {
         UseCharacterRim(false);
-        sheet.DrawFrame(set, set.clips[static_cast<size_t>(cracks)].from, ScreenX(b.x, camX), ScreenY(Bottom(b)), flip, false);
+        sheet.DrawFrame(set, set.clips[static_cast<size_t>(cracks)].from, ScreenX(b.x, camX), world.DrawnFootY(b) - kCameraY, flip, false);
         UseCharacterRim(true);
     }
 }
@@ -395,7 +396,7 @@ void DrawActors(const SpriteSheet& sheet, const World& world, int camX) {
     for (const Mob& mob : world.Mobs()) {
         DrawMob(sheet, world, mob, camX);
     }
-    DrawPlayer(sheet, world.PlayerState(), camX, tick);
+    DrawPlayer(sheet, world, world.PlayerState(), camX, tick);
     UseCharacterRim(false);
     for (const Shot& shot : world.Shots()) {
         const atlas::Sprite& sprite = shot.charged ? atlas::kChargedShot[(tick / 3) % 2] : atlas::kShot[(tick / 3) % 2];

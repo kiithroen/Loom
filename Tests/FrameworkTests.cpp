@@ -926,6 +926,18 @@ bool RunWorldSpaceTest(std::string& reason) {
             return false;
         }
     }
+    // 바닥 y = base + slope × x 에 선 발은 그린 x 의 바닥 높이를 반올림한 자리에 그린다(평지는 발 높이 그대로 반올림)
+    for (const float slope : {-1.0f, -0.5f, 0.0f, 0.5f, 1.0f}) {
+        const float base = 100.25f;  // 자리 잡기 값
+        for (float x = -20.0f; x < 20.0f; x += 0.125f) {
+            const int want = SnapToPixel(base + slope * static_cast<float>(SnapToPixel(x)));
+            if (SnapFootY(x, base + slope * x, slope) != want) {
+                reason = "SnapFootY 가 그린 x 의 바닥에 발을 두지 않는다: 기울기 " + std::to_string(slope) + ", x " +
+                         std::to_string(x);
+                return false;
+            }
+        }
+    }
 
     const int tileSize = 16;  // 자리 잡기 값
     if (WorldToTile(-0.1f, tileSize) != -1 || WorldToTile(0.0f, tileSize) != 0 ||

@@ -313,6 +313,12 @@ bool World::MobDrawnFlipped(const Mob& mob) const {
     return mob.body.facing < 0;
 }
 
+int World::DrawnFootY(const Body& body, float offsetX) const {
+    const float slope =
+        body.grounded ? framework::StandingSlopeDy(CurrentRoom().Grid(), body.x, body.y, body.w, body.h) : 0.0f;
+    return framework::SnapFootY(body.x + offsetX, Bottom(body), slope);
+}
+
 bool World::MobAttackBox(const Mob& mob, HitBox& out) const {
     if (mob.anim.scripted == AnimOverride::None || mob.anim.animator.IsFinished()) {
         return false;

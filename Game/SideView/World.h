@@ -222,6 +222,9 @@ public:
     std::string_view MobScript(const Mob& mob) const;
     // 잡몹 그림을 좌우로 뒤집어 그리는지(시트는 오른쪽을 보고 그려져 있다). 포탑은 늘 플레이어 쪽을, 나머지는 바라보는 쪽을 본다
     bool MobDrawnFlipped(const Mob& mob) const;
+    // 지금 방에서 몸통 아래 가운데를 그릴 월드 정수 y. 그림의 x 는 SnapToPixel(body.x + offsetX) 다. 경사에 선 몸통은 발을 그 x 까지
+    // 빗면을 따라 옮긴 뒤 반올림해(framework::SnapFootY) 경사를 오르내릴 때 발이 1픽셀씩 떴다 앉지 않는다
+    int DrawnFootY(const Body& body, float offsetX = 0.0f) const;
     // 잡몹 시트의 공격 상자(kAttackBox)가 지금 프레임에서 켜져 있으면 out 에 월드 사각형을 넣고 true 다.
     // 시트 피벗을 몸통 아래 가운데에 두고 그림과 같이 뒤집는다. 시트가 없거나 꺼져 있으면 false 이고 out 은 그대로다
     bool MobAttackBox(const Mob& mob, HitBox& out) const;

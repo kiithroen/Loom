@@ -7,6 +7,7 @@
 #include <filesystem>
 #include <initializer_list>
 #include <iterator>
+#include <map>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -893,6 +894,80 @@ bool RunGentleSlopeRunTest(std::string& reason) {
         return false;
     }
     return RunHillCrossing(world, kGentleHillLeft, kGentleHillRight, 0.5f, reason);
+}
+
+// 땅에 선 몸통의 그린 발(World::DrawnFootY)이 그린 x 아래 바닥에서 반 픽셀 안이고, 같은 그린 x 에서는 늘 같은 높이인지 본다
+// (drawn 에 그린 x 별 발 높이를 모은다). 발 가운데가 경사에 섰으면 onSlope 를 센다
+bool DrawnFeetOnGround(const sideview::World& world, const sideview::Body& b, const char* who, std::map<int, int>& drawn, int& onSlope,
+                       std::string& reason) {
+    if (!b.grounded) {
+        return true;
+    }
+    const framework::TileGrid grid = world.CurrentRoom().Grid();
+    const float drawnX = static_cast<float>(framework::SnapToPixel(b.x));
+    float ground = 0.0f;
+    if (!framework::FindFloorUnder(grid, drawnX - 0.001f, drawnX + 0.001f, Bottom(b) - 2.0f, Bottom(b) + 2.0f, ground)) {
+        reason = std::string(who) + ": 그린 x " + std::to_string(drawnX) + " 아래에 바닥이 없다";
+        return false;
+    }
+    if (framework::StandingOnSlope(grid, b.x, b.y, b.w, b.h)) {
+        onSlope++;
+    }
+    const int foot = world.DrawnFootY(b);
+    if (std::fabs(static_cast<float>(foot) - ground) > 0.5f + 0.01f) {
+        reason = std::string(who) + ": x " + std::to_string(b.x) + " 에서 그린 발 " + std::to_string(foot) + " 이 그린 x 아래 바닥 " +
+                 std::to_string(ground) + " 에서 반 픽셀보다 멀다";
+        return false;
+    }
+    const auto [it, added] = drawn.emplace(framework::SnapToPixel(b.x), foot);
+    if (!added && it->second != foot) {
+        reason = std::string(who) + ": 그린 x " + std::to_string(it->first) + " 에서 그린 발이 " + std::to_string(it->second) + " 와 " +
+                 std::to_string(foot) + " 로 다르다";
+        return false;
+    }
+    return true;
+}
+
+bool RunSlopeDrawnFeetTest(std::string& reason) {
+    // 경사를 오르내리는 플레이어와 잡몹의 그린 발은 늘 그린 x 아래 바닥에 붙고 그린 x 로만 정해진다. x·y 를 따로 반올림하면 두 축이
+    // 다른 틱에 움직여 발이 한 틱 걸러 1픽셀씩 뜬다(떨림)
+    for (const std::string_view room : {kSlopeRoom, kGentleSlopeRoom}) {
+        sideview::World world;
+        if (!MakeWorld(world, room, reason) || !StepUntilGrounded(world, Hold(0))) {
+            return false;
+        }
+        int onSlope = 0;
+        std::map<int, int> drawn;
+        for (int t = 0; t < kTickLimit; ++t) {
+            world.Step(Hold(t < kTickLimit / 2 ? 1 : -1));
+            if (!DrawnFeetOnGround(world, world.PlayerState().body, "플레이어", drawn, onSlope, reason)) {
+                return false;
+            }
+        }
+        if (onSlope == 0) {
+            reason = "플레이어가 경사에 서지 않았다";
+            return false;
+        }
+    }
+    sideview::World world;
+    if (!MakeWorld(world, kSlopeWalkerRoom, reason)) {
+        return false;
+    }
+    int onSlope = 0;
+    std::map<int, int> drawn;
+    for (int t = 0; t < kTickLimit; ++t) {
+        world.Step(Hold(0));
+        for (const sideview::Mob& m : world.Mobs()) {
+            if (!DrawnFeetOnGround(world, m.body, "잡몹", drawn, onSlope, reason)) {
+                return false;
+            }
+        }
+    }
+    if (onSlope == 0) {
+        reason = "잡몹이 경사에 서지 않았다";
+        return false;
+    }
+    return NoRuntimeErrors(world.RuntimeErrors(), reason);
 }
 
 bool RunWalkerSlopeTest(std::string& reason) {
@@ -4042,6 +4117,7 @@ void RunSideviewTests(int& passed, int& failed) {
     RunTest("Sideview/slope_run", RunSlopeRunTest, passed, failed);
     RunTest("Sideview/gentle_slope_run", RunGentleSlopeRunTest, passed, failed);
     RunTest("Sideview/walker_slope", RunWalkerSlopeTest, passed, failed);
+    RunTest("Sideview/slope_drawn_feet", RunSlopeDrawnFeetTest, passed, failed);
     RunTest("Sideview/wall_slide_jump", RunWallSlideJumpTest, passed, failed);
     RunTest("Sideview/wall_climb", RunWallClimbTest, passed, failed);
     RunTest("Sideview/dash", RunDashTest, passed, failed);
