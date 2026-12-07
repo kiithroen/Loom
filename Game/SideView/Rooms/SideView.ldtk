@@ -107,7 +107,12 @@
 				{ "value": 2, "identifier": "OneWay", "color": "#B86F50", "tile": null, "groupUid": 0 },
 				{ "value": 3, "identifier": "Door", "color": "#FEE761", "tile": null, "groupUid": 0 },
 				{ "value": 4, "identifier": "SlopeUpRight", "color": "#8B9BB4", "tile": null, "groupUid": 0 },
-				{ "value": 5, "identifier": "SlopeUpLeft", "color": "#6C7C99", "tile": null, "groupUid": 0 }
+				{ "value": 5, "identifier": "SlopeUpLeft", "color": "#6C7C99", "tile": null, "groupUid": 0 },
+				{ "value": 6, "identifier": "GentleUpRightLow", "color": "#A3B1C6", "tile": null, "groupUid": 0 },
+				{ "value": 7, "identifier": "GentleUpRightHigh", "color": "#7D8DA8", "tile": null, "groupUid": 0 },
+				{ "value": 8, "identifier": "GentleUpLeftLow", "color": "#94A2BA", "tile": null, "groupUid": 0 },
+				{ "value": 9, "identifier": "GentleUpLeftHigh", "color": "#5E6E8C", "tile": null, "groupUid": 0 },
+				{ "value": 10, "identifier": "HalfBlock", "color": "#4F5D78", "tile": null, "groupUid": 0 }
 			],
 			"intGridValuesGroups": [],
 			"autoRuleGroups": [],
@@ -296,13 +301,13 @@
 	], "tilesets": [
 		{
 			"__cWid": 16,
-			"__cHei": 3,
+			"__cHei": 4,
 			"identifier": "Tiles",
 			"uid": 18,
 			"relPath": "../Assets/tileset.png",
 			"embedAtlas": null,
 			"pxWid": 320,
-			"pxHei": 60,
+			"pxHei": 80,
 			"tileGridSize": 16,
 			"spacing": 4,
 			"padding": 2,
@@ -312,8 +317,8 @@
 			"customData": [],
 			"savedSelections": [],
 			"cachedPixelData": {
-				"opaqueTiles": "111111111111111111111111111111111110000000000000",
-				"averageColors": "f667f667f557f567f557f567f557f567f668f667f667f667f667f667f557f567f667f667f557f567f557f567f557f567f668f677f667f667f667f667f557f567f224f234f2353223575457425754000000000000000000000000000000000000"
+				"opaqueTiles": "1111111111111111111111111111111111100000000000000000000000000000",
+				"averageColors": "f667f667f557f567f557f567f557f567f668f667f667f667f667f667f557f567f667f667f557f567f557f567f557f567f668f677f667f667f667f667f557f567f224f234f2353223575457425754000000004686c6674686c6778676867685768676000000000000000000000000000000000000000000000000000000000000"
 			}
 		}
 	], "enums": [{ "identifier": "Ability", "uid": 2, "values": [{ "id": "Slide", "tileRect": null, "color": 4302582 }], "iconTilesetUid": null, "externalRelPath": null, "externalFileChecksum": null, "tags": [] }], "externalEnums": [], "levelFields": [
@@ -814,9 +819,9 @@
 						1,0,0,0,0,0,0,0,0,0,0,0,0,1,1,1,1,1,1,0,0,0,0,0,0,0,2,2,2,2,0,0,0,0,0,
 						0,0,0,0,1,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,3,1,0,0,0,0,0,0,0,0,0,0,0,0,0,
 						0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,1,0,0,0,0,2,2,2,2,2,
-						0,0,0,0,0,0,3,3,1,1,1,1,1,1,1,1,1,1,0,0,0,0,0,0,0,0,0,4,1,1,5,0,0,0,0,
+						0,0,0,0,0,0,3,3,1,1,1,1,1,1,1,1,1,1,0,0,0,0,0,0,0,0,6,7,1,1,5,0,0,0,0,
 						0,0,0,0,1,1,0,0,0,0,0,1,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,3,3,0,0,0,0,0,0,
-						0,0,0,0,0,0,0,0,0,0,0,0,4,1,1,1,1,5,0,0,0,0,0,0,0,1,1,0,0,0,0,0,1,0,0,
+						0,0,0,0,0,0,0,0,0,6,10,7,1,1,1,1,1,5,0,0,0,0,0,0,0,1,1,0,0,0,0,0,1,0,0,
 						0,0,0,0,0,0,0,0,0,0,0,0,0,3,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,
 						1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1
 						

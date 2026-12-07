@@ -800,6 +800,22 @@ constexpr float kHillLeft = 8.0f * kTileSize;
 constexpr float kHillRight = 14.0f * kTileSize;
 constexpr float kHillTop = 7.0f * kTileSize;
 
+// 완만한 경사(2:1)로 오르내리는 두 칸 높이 언덕. 왼쪽은 6~8칸 아래 단(가운데 7칸이 반칸 블록 쉼터)과 9~10칸 위 단, 11~12칸이 꼭대기
+// (7번째 줄 윗면), 오른쪽은 13~14칸 위 단과 15~16칸 아래 단이다
+constexpr std::string_view kGentleSlopeRoom =
+    "####################\n"
+    "#..................#\n"
+    "#..................#\n"
+    "#..................#\n"
+    "#..................#\n"
+    "#..................#\n"
+    "#..................#\n"
+    "#........rR##Ll....#\n"
+    "#.P...r_R######Ll..#\n"
+    "####################\n";
+constexpr float kGentleHillLeft = 6.0f * kTileSize;
+constexpr float kGentleHillRight = 17.0f * kTileSize;
+
 // 언덕 위에 잡몹 하나. 플레이어는 위쪽 왼쪽 단 위에 있어 잡몹과 닿지 않는다
 constexpr std::string_view kSlopeWalkerRoom =
     "####################\n"
@@ -813,19 +829,9 @@ constexpr std::string_view kSlopeWalkerRoom =
     "#......./####\\.....#\n"
     "####################\n";
 
-bool RunSlopeRunTest(std::string& reason) {
-    // 플레이어가 언덕을 달려 넘는다. 언덕 위에서는 오르막·내리막 모두 바닥에서 떨어지지 않고, 한 틱의 높이 변화는 가로 이동을 넘지 않으며,
-    // 꼭대기 윗면까지 오른 뒤 반대편 바닥으로 내려간다
-    sideview::World world;
-    if (!MakeWorld(world, kSlopeRoom, reason)) {
-        return false;
-    }
-    const sideview::Room& room = world.CurrentRoom();
-    if (room.ShapeAt(8, 8) != framework::TileShape::SlopeUpRight || room.ShapeAt(13, 8) != framework::TileShape::SlopeUpLeft ||
-        room.IsSolid(9, 7) || room.IsSolid(12, 7)) {
-        reason = "방 텍스트의 경사 글자를 경사 칸으로 읽지 않았다";
-        return false;
-    }
+// 플레이어가 언덕을 달려 넘는다. 언덕 위에서는 오르막·내리막 모두 바닥에서 떨어지지 않고, 한 틱의 높이 변화는 가로 이동 × 기울기를
+// 넘지 않으며, 꼭대기 윗면까지 오른 뒤 반대편 바닥으로 내려간다
+bool RunHillCrossing(sideview::World& world, float hillLeft, float hillRight, float grade, std::string& reason) {
     if (!StepUntilGrounded(world, Hold(0))) {
         reason = "플레이어가 착지하지 않았다";
         return false;
@@ -838,17 +844,17 @@ bool RunSlopeRunTest(std::string& reason) {
             const sideview::Body before = world.PlayerState().body;
             world.Step(Hold(side));
             const sideview::Body& b = world.PlayerState().body;
-            const bool onHill = Right(before) > kHillLeft && Left(before) < kHillRight;
+            const bool onHill = Right(before) > hillLeft && Left(before) < hillRight;
             if (onHill && !b.grounded) {
                 reason = std::string(way) + " 언덕을 넘다 바닥에서 떨어졌다: x " + std::to_string(b.x);
                 return false;
             }
-            if (std::fabs(Bottom(b) - Bottom(before)) > std::fabs(b.x - before.x) + kEps) {
-                reason = std::string(way) + " 언덕을 넘다 발이 가로 이동보다 크게 오르내렸다: x " + std::to_string(b.x);
+            if (std::fabs(Bottom(b) - Bottom(before)) > std::fabs(b.x - before.x) * grade + kEps) {
+                reason = std::string(way) + " 언덕을 넘다 발이 가로 이동 × 기울기보다 크게 오르내렸다: x " + std::to_string(b.x);
                 return false;
             }
             peak = std::min(peak, Bottom(b));
-            crossed = side > 0 ? Left(b) > kHillRight : Right(b) < kHillLeft;
+            crossed = side > 0 ? Left(b) > hillRight : Right(b) < hillLeft;
         }
         if (!crossed || std::fabs(peak - kHillTop) > kEps || std::fabs(Bottom(world.PlayerState().body) - kFloorTop) > kEps) {
             reason = std::string(way) + " 언덕을 넘지 못했거나 꼭대기·바닥 높이가 틀렸다: 꼭대기 발 " + std::to_string(peak);
@@ -856,6 +862,37 @@ bool RunSlopeRunTest(std::string& reason) {
         }
     }
     return NoRuntimeErrors(world.RuntimeErrors(), reason);
+}
+
+bool RunSlopeRunTest(std::string& reason) {
+    sideview::World world;
+    if (!MakeWorld(world, kSlopeRoom, reason)) {
+        return false;
+    }
+    const sideview::Room& room = world.CurrentRoom();
+    if (room.ShapeAt(8, 8) != framework::TileShape::SlopeUpRight || room.ShapeAt(13, 8) != framework::TileShape::SlopeUpLeft ||
+        room.IsSolid(9, 7) || room.IsSolid(12, 7)) {
+        reason = "방 텍스트의 경사 글자를 경사 칸으로 읽지 않았다";
+        return false;
+    }
+    return RunHillCrossing(world, kHillLeft, kHillRight, 1.0f, reason);
+}
+
+bool RunGentleSlopeRunTest(std::string& reason) {
+    // 완만한 경사와 반칸 블록 쉼터로 이은 언덕도 같은 방식으로 넘고, 한 틱의 높이 변화는 가로 이동의 절반을 넘지 않는다
+    sideview::World world;
+    if (!MakeWorld(world, kGentleSlopeRoom, reason)) {
+        return false;
+    }
+    const sideview::Room& room = world.CurrentRoom();
+    using framework::TileShape;
+    if (room.ShapeAt(6, 8) != TileShape::GentleUpRightLow || room.ShapeAt(7, 8) != TileShape::HalfBlock ||
+        room.ShapeAt(8, 8) != TileShape::GentleUpRightHigh || room.ShapeAt(13, 7) != TileShape::GentleUpLeftHigh ||
+        room.ShapeAt(14, 7) != TileShape::GentleUpLeftLow) {
+        reason = "방 텍스트의 완만한 경사·반칸 블록 글자를 그 모양으로 읽지 않았다";
+        return false;
+    }
+    return RunHillCrossing(world, kGentleHillLeft, kGentleHillRight, 0.5f, reason);
 }
 
 bool RunWalkerSlopeTest(std::string& reason) {
@@ -2807,6 +2844,19 @@ bool RunRoomParseErrorsTest(std::string& reason) {
         reason = "모르는 글자가 있는 방을 받아들였다";
         return false;
     }
+    // 완만한 경사의 반칸 변은 같은 높이 변과 맞닿아야 하고, 반칸 블록은 혼자 놓아도 된다
+    std::string brokenGentle(kFlatRoom);
+    brokenGentle[brokenGentle.find("P.") + 3] = 'r';
+    if (sideview::ParseRoom("x", brokenGentle, room, err) || err.find("칸 (5, 8): 완만한 경사") == std::string::npos) {
+        reason = "반칸 변이 끊긴 완만한 경사를 받아들였다(" + err + ")";
+        return false;
+    }
+    std::string loneHalf(kFlatRoom);
+    loneHalf[loneHalf.find("P.") + 3] = '_';
+    if (!sideview::ParseRoom("x", loneHalf, room, err) || room.ShapeAt(5, 8) != framework::TileShape::HalfBlock) {
+        reason = "혼자 놓은 반칸 블록을 읽지 못했다: " + err;
+        return false;
+    }
     std::string twoBosses(kFlatRoom);
     twoBosses[twoBosses.find('.')] = 'B';
     twoBosses[twoBosses.find('.')] = 'B';
@@ -2855,7 +2905,8 @@ struct LdtkEntity {
 struct LdtkLevel {
     std::string name;
     std::vector<std::string> rows;  // '#' Solid(1), '=' OneWay(2), '|' Door(3), '~' Lava(4, 정의에만 있는 값), '/' SlopeUpRight(5),
-                                    // '\\' SlopeUpLeft(6), 그 밖은 빈칸
+                                    // '\\' SlopeUpLeft(6), 'r' GentleUpRightLow(7), 'R' GentleUpRightHigh(8), 'l' GentleUpLeftLow(9),
+                                    // 'L' GentleUpLeftHigh(10), '_' HalfBlock(11), 그 밖은 빈칸
     std::vector<LdtkEntity> entities;
     std::vector<std::string> fields;  // fieldInstances 원소 JSON
     std::string collisionName = "Collision";
@@ -2884,7 +2935,10 @@ std::string LdtkProjectJson(const std::vector<LdtkLevel>& levels, int grid = kTi
                        "{\"uid\":1,\"identifier\":\"Collision\",\"__type\":\"IntGrid\",\"gridSize\":" + g +
                        ",\"intGridValues\":[{\"value\":1,\"identifier\":\"Solid\"},{\"value\":2,\"identifier\":\"OneWay\"},"
                        "{\"value\":3,\"identifier\":\"Door\"},{\"value\":4,\"identifier\":\"Lava\"},"
-                       "{\"value\":5,\"identifier\":\"SlopeUpRight\"},{\"value\":6,\"identifier\":\"SlopeUpLeft\"}]},"
+                       "{\"value\":5,\"identifier\":\"SlopeUpRight\"},{\"value\":6,\"identifier\":\"SlopeUpLeft\"},"
+                       "{\"value\":7,\"identifier\":\"GentleUpRightLow\"},{\"value\":8,\"identifier\":\"GentleUpRightHigh\"},"
+                       "{\"value\":9,\"identifier\":\"GentleUpLeftLow\"},{\"value\":10,\"identifier\":\"GentleUpLeftHigh\"},"
+                       "{\"value\":11,\"identifier\":\"HalfBlock\"}]},"
                        "{\"uid\":2,\"identifier\":\"Entities\",\"__type\":\"Entities\",\"gridSize\":" + g +
                        ",\"intGridValues\":[]}]" + (tilesets.empty() ? std::string() : ",\"tilesets\":[" + tilesets + "]") +
                        "},\"levels\":[";
@@ -2901,6 +2955,11 @@ std::string LdtkProjectJson(const std::vector<LdtkLevel>& levels, int grid = kTi
                                     : c == '~'  ? "4"
                                     : c == '/'  ? "5"
                                     : c == '\\' ? "6"
+                                    : c == 'r'  ? "7"
+                                    : c == 'R'  ? "8"
+                                    : c == 'l'  ? "9"
+                                    : c == 'L'  ? "10"
+                                    : c == '_'  ? "11"
                                                 : "0";
                 csv += (csv.empty() ? "" : ",") + std::string(value);
             }
@@ -3002,7 +3061,7 @@ bool RunLdtkMatchesTextTest(std::string& reason) {
     torches[torches.rfind("..#") + 1] = '*';
     const std::vector<std::vector<sideview::RoomSource>> sets = {
         DoorRooms(), BossRooms(), {{"T", torches}}, {{"P", std::string(kPatrolRoom)}}, {{"O", std::string(kOneWayRoom)}},
-        {{"S", std::string(kSlopeRoom)}}};
+        {{"S", std::string(kSlopeRoom)}}, {{"G", std::string(kGentleSlopeRoom)}}};
     for (const std::vector<sideview::RoomSource>& sources : sets) {
         std::vector<sideview::Room> fromText;
         std::vector<sideview::Room> fromLdtk;
@@ -3044,6 +3103,7 @@ bool RunLdtkRoomErrorsTest(std::string& reason) {
         {"시작점 둘", LdtkProjectJson({with(flat, [](LdtkLevel& l) { l.entities.push_back(LdtkEntityAt("Player", 5, 8, 0.5f, 1.0f)); })}), "Player 엔티티는 한 개까지"},
         {"보스 둘", LdtkProjectJson({with(boss, [](LdtkLevel& l) { l.entities.push_back(LdtkEntityAt("Boss", 14, 8, 0.5f, 1.0f)); })}), "보스 스폰은 한 개까지"},
         {"모르는 Collision 값", LdtkProjectJson({with(flat, [](LdtkLevel& l) { l.rows[8][5] = '~'; })}), "Lava"},
+        {"끊긴 완만한 경사", LdtkProjectJson({with(flat, [](LdtkLevel& l) { l.rows[8][5] = 'r'; })}), "칸 (5, 8): 완만한 경사"},
         {"Collision 레이어 없음", LdtkProjectJson({with(flat, [](LdtkLevel& l) { l.collisionName = "Walls"; })}), "Collision 이 없다"},
         {"칸 크기", LdtkProjectJson({flat}, kTileSize / 2), "칸 크기"},
         {"방 높이", LdtkProjectJson({with(flat, [](LdtkLevel& l) { l.rows.pop_back(); })}), "높이"},
@@ -3113,8 +3173,9 @@ std::string LdtkTileLayer(const std::string& name, const std::string& type, cons
            "\"gridTiles\":[" + (type == "Tiles" ? list : "") + "],\"autoLayerTiles\":[" + (type == "Tiles" ? "" : list) + "]}";
 }
 
-// 코드 오토타일: 벽은 트인 쪽 마스크의 돌, 경사는 방향 타일, 원웨이는 끝 조각이고, 벽이 아닌 칸마다 뒷벽과 바로 위가 벽이면 그림자다.
-// 경사는 높은 쪽 변과 아랫변을 맞댄 벽만 가리고, 문 칸에는 칸 패스 타일이 없다
+// 코드 오토타일: 벽은 트인 쪽 마스크의 돌, 경사는 모양마다 정한 타일, 원웨이는 끝 조각이고, 벽이 아닌 칸마다 뒷벽과 바로 위가 벽이면
+// 그림자다. 반칸 블록은 옆 칸이 맞댄 변의 높이가 0 인 쪽이 트인 변형이다. 경사는 칸 높이 전체인 변과 아랫변을 맞댄 벽만 가리고,
+// 문 칸에는 칸 패스 타일이 없다
 bool RunAutoTilesTest(std::string& reason) {
     namespace ts = sideview::tileset;
     constexpr std::string_view kText =
@@ -3125,10 +3186,16 @@ bool RunAutoTilesTest(std::string& reason) {
         "#....##............|\n"
         "#....##............|\n"
         "#..................#\n"
-        "#........./##\\.....#\n"
-        "#.P......./##\\.....#\n"
+        "#_......../##\\.....#\n"
+        "#.Pr_R#Ll./##\\._.._#\n"
         "####################\n"
         "right = B\n";
+    // 반칸 블록 칸이 옆 칸 쪽으로 트였는지: 옆 칸이 고체가 아니고 맞댄 변의 높이가 0 이다
+    auto openToward = [](const sideview::Room& r, int tx, int ty, int side) {
+        const framework::TileShape n = r.ShapeAt(tx + side, ty);
+        const framework::SlopeEdges e = framework::SlopeEdgesOf(n);
+        return n != framework::TileShape::Solid && (side > 0 ? e.left : e.right) == 0;
+    };
     sideview::Room room;
     std::string err;
     if (!sideview::ParseRoom("A", kText, room, err)) {
@@ -3179,6 +3246,16 @@ bool RunAutoTilesTest(std::string& reason) {
                 expect = ts::kSlopeUpRight.id;
             } else if (shape == framework::TileShape::SlopeUpLeft) {
                 expect = ts::kSlopeUpLeft.id;
+            } else if (shape == framework::TileShape::GentleUpRightLow) {
+                expect = ts::kGentleUpRightLow.id;
+            } else if (shape == framework::TileShape::GentleUpRightHigh) {
+                expect = ts::kGentleUpRightHigh.id;
+            } else if (shape == framework::TileShape::GentleUpLeftLow) {
+                expect = ts::kGentleUpLeftLow.id;
+            } else if (shape == framework::TileShape::GentleUpLeftHigh) {
+                expect = ts::kGentleUpLeftHigh.id;
+            } else if (shape == framework::TileShape::HalfBlock) {
+                expect = ts::kHalfBlock[(openToward(room, tx, ty, -1) ? 1 : 0) | (openToward(room, tx, ty, 1) ? 2 : 0)].id;
             } else if (room.IsOneWay(tx, ty)) {
                 expect = !room.IsOneWay(tx - 1, ty) ? ts::kPlatformLeft.id : (!room.IsOneWay(tx + 1, ty) ? ts::kPlatformRight.id : ts::kPlatformMid.id);
             }
@@ -3208,11 +3285,26 @@ bool RunAutoTilesTest(std::string& reason) {
         reason = "칸 패스에 남는 타일이 있다";
         return false;
     }
-    // 경사의 높은 쪽 변에 붙은 벽(11, 7)은 위만 트였고, 경사 밑 바닥(10, 9)은 위가 트이지 않았다
+    // 경사의 높은 쪽 변에 붙은 벽(11, 7)은 위만 트였고, 경사 밑 바닥(10, 9)은 위가 트이지 않았다. 완만한 경사 위 단 사이의 벽(6, 8)은
+    // 양옆이 칸 높이 전체인 변이라 가렸고, 반칸 블록(1, 7)과 맞댄 벽(0, 7)은 반칸만 가려 트였다
     if (room.WallExposed(11, 7, -1, 0) || !room.WallExposed(11, 7, 0, -1) || room.WallExposed(10, 9, 0, -1) ||
-        room.WallExposed(14, 9, 0, -1) == false) {
+        room.WallExposed(14, 9, 0, -1) == false || room.WallExposed(6, 8, -1, 0) || room.WallExposed(6, 8, 1, 0) ||
+        !room.WallExposed(6, 8, 0, -1) || !room.WallExposed(0, 7, 1, 0) || room.WallExposed(4, 9, 0, -1)) {
         reason = "경사 이웃의 트임 판정이 다르다";
         return false;
+    }
+    // 반칸 블록 변형 넷이 모두 나온다: 양옆이 경사의 반칸 변(4, 8), 왼쪽 벽(1, 7), 양옆 빈칸(15, 8), 오른쪽 벽(18, 8)
+    // (변형 번호는 왼쪽이 트였으면 1, 오른쪽이 트였으면 2 를 더한다)
+    const int halfAt[4][3] = {{4, 8, 0}, {1, 7, 2}, {15, 8, 3}, {18, 8, 1}};
+    for (const auto& [tx, ty, variant] : halfAt) {
+        bool found = false;
+        for (const sideview::RoomTile& tile : room.frontTiles) {
+            found = found || (tile.x == tx * kTileSize && tile.y == ty * kTileSize && tile.id == ts::kHalfBlock[variant].id);
+        }
+        if (!found) {
+            reason = "반칸 블록 (" + std::to_string(tx) + ", " + std::to_string(ty) + ") 의 변형이 다르다";
+            return false;
+        }
     }
     return true;
 }
@@ -3948,6 +4040,7 @@ void RunSideviewTests(int& passed, int& failed) {
     RunTest("Sideview/reload_keeps_player", RunReloadKeepsPlayerTest, passed, failed);
     RunTest("Sideview/one_way_platform", RunOneWayPlatformTest, passed, failed);
     RunTest("Sideview/slope_run", RunSlopeRunTest, passed, failed);
+    RunTest("Sideview/gentle_slope_run", RunGentleSlopeRunTest, passed, failed);
     RunTest("Sideview/walker_slope", RunWalkerSlopeTest, passed, failed);
     RunTest("Sideview/wall_slide_jump", RunWallSlideJumpTest, passed, failed);
     RunTest("Sideview/wall_climb", RunWallClimbTest, passed, failed);

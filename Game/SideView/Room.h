@@ -50,8 +50,20 @@ const char* AbilityName(Ability ability);
 bool ParseAbility(std::string_view name, Ability& out);
 
 // 타일 종류. 원웨이는 위에서 내려오는 몸통만 받치는 발판이고, 옆이나 아래에서는 지나간다. 문은 물리에서 고체다.
-// 경사는 45도 바닥 경사이고(SlopeUpRight 는 오른쪽, SlopeUpLeft 는 왼쪽이 높다) 빗면 아래 삼각형이 고체다(Docs/tile_collision.md)
-enum class Tile : uint8_t { Empty, Solid, OneWay, Door, SlopeUpRight, SlopeUpLeft };
+// 경사 칸은 같은 이름의 framework::TileShape 이다: 45도 경사, 완만한 경사(2:1)의 아래·위 칸, 반칸 블록(Docs/tile_collision.md)
+enum class Tile : uint8_t {
+    Empty,
+    Solid,
+    OneWay,
+    Door,
+    SlopeUpRight,
+    SlopeUpLeft,
+    GentleUpRightLow,
+    GentleUpRightHigh,
+    GentleUpLeftLow,
+    GentleUpLeftHigh,
+    HalfBlock,
+};
 
 // 뒷벽에 걸린 횃불. 그림과 점광원만 있고 물리·스크립트와 상관없다(그 칸은 빈칸이다)
 struct Torch {
@@ -113,7 +125,7 @@ struct Room {
     // 문이 아닌 고체 칸(바깥 포함). 그림에서 돌로 칠하는 칸이다
     bool IsWall(int tx, int ty) const { return IsSolid(tx, ty) && !IsDoor(tx, ty); }
     // 벽 칸 (tx, ty) 의 (dx, dy) 쪽 이웃이 트여 보이는지. 방 위쪽 바깥은 천장 너머라 막힌 것으로 본다.
-    // 경사 이웃은 칸 높이 전체인 변(아랫변, 높은 쪽 변)을 이 칸에 맞댈 때만 막혔다
+    // 경사 칸 이웃은 이 칸에 맞댄 변이 칸 높이 전체일 때만 막혔다(아랫변은 늘 전체다)
     bool WallExposed(int tx, int ty, int dx, int dy) const;
     // 충돌 모양. 바깥은 IsSolid 와 같고(왼쪽·오른쪽·아래는 꽉 찬 칸, 위는 빈칸) 문은 꽉 찬 칸이다
     framework::TileShape ShapeAt(int tx, int ty) const;
@@ -127,15 +139,17 @@ struct Room {
 };
 
 // 방 텍스트(테스트 고정 데이터 형식)는 kRoomHeight 줄의 지도와 그 뒤의 연결 줄이다. 끝의 빈 줄은 무시한다.
-// 지도 글자는 '#' 고체, '=' 원웨이 발판, '/' 오른쪽이 높은 경사, '\' 왼쪽이 높은 경사, '|' 문, '.' 빈칸, '*' 뒷벽 횃불(빈칸이다), 'P' 플레이어 시작(한 개까지), 그 밖은 SpawnGlyphs 표의
-// 스폰 지점이다(보스는 한 개까지).
+// 지도 글자는 '#' 고체, '=' 원웨이 발판, '/' 오른쪽이 높은 경사, '\' 왼쪽이 높은 경사, 완만한 경사 'r' 오른쪽이 높은 아래 칸·'R' 위 칸·
+// 'l' 왼쪽이 높은 아래 칸·'L' 위 칸, '_' 반칸 블록, '|' 문, '.' 빈칸, '*' 뒷벽 횃불(빈칸이다), 'P' 플레이어 시작(한 개까지), 그 밖은 SpawnGlyphs 표의
+// 스폰 지점이다(보스는 한 개까지). 완만한 경사 칸의 반칸 변은 같은 높이 변(완만한 경사·반칸 블록)과 맞닿아야 한다(framework::GentleSlopeJoined).
 // 모든 지도 줄의 길이가 같아야 하고 너비는 kViewTilesX 이상이다. 문은 왼쪽·오른쪽 끝 열에 kMinDoorRows 줄 이상 세로로 이어 둔다(쪽마다 하나).
 // 연결 줄은 빈 줄이거나 'left = 방이름'·'right = 방이름' 이고, 문이 있는 쪽에만, 꼭 적는다.
 // 'ability = 어빌리티이름' 줄은 보스가 있는 방에 한 번까지 적고, 그 보스를 쓰러뜨리면 얻는 어빌리티다
 bool ParseRoom(std::string_view name, std::string_view text, Room& out, std::string& error);
 
 // LDtk 레벨 하나를 방으로 읽는다. 방 이름은 레벨 이름이고, 칸 크기는 kTileSize, 높이는 kRoomHeight 칸, 너비는 kViewTilesX 칸 이상이다.
-// IntGrid 레이어 "Collision" 의 값 이름 "Solid"·"OneWay"·"Door"·"SlopeUpRight"·"SlopeUpLeft" 가 타일이고(0 은 빈칸), Entities 레이어 "Entities"(없어도 된다)의
+// IntGrid 레이어 "Collision" 의 값 이름 "Solid"·"OneWay"·"Door" 와 경사 칸 Tile 이름("SlopeUpRight"·"GentleUpRightLow"·"HalfBlock" 등)이
+// 타일이고(0 은 빈칸), Entities 레이어 "Entities"(없어도 된다)의
 // "Player"(한 개까지)·"Torch"·SpawnGlyphs 표의 스크립트 이름 엔티티가 시작점·횃불·스폰 지점이다. 엔티티의 칸은 사각형 아래 가운데
 // 바로 위 픽셀이 든 칸이고 빈칸이어야 한다. 스폰·횃불은 위에서 아래로, 줄마다 왼쪽에서 오른쪽 순서로 둔다.
 // 레벨 필드 "Left"·"Right"(String)는 문이 이어지는 방 이름, "Ability"(어빌리티 enum)는 보스를 쓰러뜨리면 얻는 어빌리티다.
@@ -149,7 +163,8 @@ bool RoomFromLdtk(const framework::ldtk::Project& project, const framework::ldtk
 bool AppendLdtkRooms(std::string_view source, std::string_view json, std::vector<Room>& out, std::string& error);
 
 // 코드 오토타일. 뒷벽 패스: 벽이 아닌 칸마다 뒷벽(해시로 가끔 덩굴·아치 창)을 깔고, 바로 위가 벽이면 그 위에 그림자를 얹는다.
-// 칸 패스: 벽은 트인 쪽 4방향 마스크(위 1, 오른쪽 2, 아래 4, 왼쪽 8)와 해시 무늬로 고른 돌, 경사는 방향 타일, 원웨이는 끝 조각(왼쪽 끝·가운데·오른쪽 끝)이다.
+// 칸 패스: 벽은 트인 쪽 4방향 마스크(위 1, 오른쪽 2, 아래 4, 왼쪽 8)와 해시 무늬로 고른 돌, 경사 칸은 모양 타일(반칸 블록은 옆 칸이 맞댄 변의
+// 높이가 0 인 쪽을 트인 쪽으로 본 변형), 원웨이는 끝 조각(왼쪽 끝·가운데·오른쪽 끝)이다.
 // 위에서 아래로, 줄마다 왼쪽에서 오른쪽 순서로 out 을 채운다
 void AutoBackTiles(const Room& room, std::vector<RoomTile>& out);
 void AutoFrontTiles(const Room& room, std::vector<RoomTile>& out);

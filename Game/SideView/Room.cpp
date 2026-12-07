@@ -60,6 +60,41 @@ std::string_view Trim(std::string_view s) {
     return s;
 }
 
+// 경사 칸 타일의 방 텍스트 글자, LDtk Collision 값 이름(Tile 이름과 같다), 충돌 모양
+struct SlopeTile {
+    Tile tile;
+    char glyph;
+    std::string_view name;
+    framework::TileShape shape;
+};
+constexpr std::array<SlopeTile, 7> kSlopeTiles = {{
+    {Tile::SlopeUpRight, '/', "SlopeUpRight", framework::TileShape::SlopeUpRight},
+    {Tile::SlopeUpLeft, '\\', "SlopeUpLeft", framework::TileShape::SlopeUpLeft},
+    {Tile::GentleUpRightLow, 'r', "GentleUpRightLow", framework::TileShape::GentleUpRightLow},
+    {Tile::GentleUpRightHigh, 'R', "GentleUpRightHigh", framework::TileShape::GentleUpRightHigh},
+    {Tile::GentleUpLeftLow, 'l', "GentleUpLeftLow", framework::TileShape::GentleUpLeftLow},
+    {Tile::GentleUpLeftHigh, 'L', "GentleUpLeftHigh", framework::TileShape::GentleUpLeftHigh},
+    {Tile::HalfBlock, '_', "HalfBlock", framework::TileShape::HalfBlock},
+}};
+
+const SlopeTile* FindSlopeTile(char glyph) {
+    for (const SlopeTile& slope : kSlopeTiles) {
+        if (slope.glyph == glyph) {
+            return &slope;
+        }
+    }
+    return nullptr;
+}
+
+const SlopeTile* FindSlopeTile(std::string_view name) {
+    for (const SlopeTile& slope : kSlopeTiles) {
+        if (slope.name == name) {
+            return &slope;
+        }
+    }
+    return nullptr;
+}
+
 // 끝 열(column)의 문 타일을 세로로 이어진 한 덩어리로 묶어 side 쪽 문으로 더한다. 문 타일이 없으면 아무것도 하지 않는다
 bool CollectDoor(int column, int side, const std::string& where, Room& room, std::string& error) {
     int first = -1;
@@ -97,6 +132,16 @@ bool FinishRoom(Room& room, const std::string& left, const std::string& right, s
             if (room.IsDoor(tx, ty)) {
                 error = where + "칸 (" + std::to_string(tx) + ", " + std::to_string(ty) +
                         "): 문은 왼쪽·오른쪽 끝 열에만 둘 수 있다";
+                return false;
+            }
+        }
+    }
+    const framework::TileGrid grid = room.Grid();
+    for (int ty = 0; ty < room.height; ++ty) {
+        for (int tx = 0; tx < room.width; ++tx) {
+            if (!framework::GentleSlopeJoined(grid, tx, ty)) {
+                error = where + "칸 (" + std::to_string(tx) + ", " + std::to_string(ty) +
+                        "): 완만한 경사의 반칸 변은 같은 높이 변(완만한 경사·반칸 블록)과 맞닿게 이어 놓는다";
                 return false;
             }
         }
@@ -180,14 +225,16 @@ bool Room::WallExposed(int tx, int ty, int dx, int dy) const {
     if (ny < 0) {
         return false;
     }
-    switch (ShapeAt(nx, ny)) {
-        case framework::TileShape::SlopeUpRight:
-            return dy >= 0 && dx >= 0;
-        case framework::TileShape::SlopeUpLeft:
-            return dy >= 0 && dx <= 0;
-        default:
-            return !IsWall(nx, ny);
+    const framework::TileShape shape = ShapeAt(nx, ny);
+    if (!framework::IsSlope(shape)) {
+        return !IsWall(nx, ny);
     }
+    // 이웃 경사 칸의 아랫변은 칸 높이 전체이고 윗쪽은 트였다. 옆으로 맞댄 변은 그 높이가 칸 높이 전체일 때만 막는다
+    if (dy != 0) {
+        return dy > 0;
+    }
+    const framework::SlopeEdges e = framework::SlopeEdgesOf(shape);
+    return (dx > 0 ? e.left : e.right) < 2;
 }
 
 uint32_t CellHash(int tx, int ty) {
@@ -213,6 +260,35 @@ void AutoBackTiles(const Room& room, std::vector<RoomTile>& out) {
     }
 }
 
+namespace {
+
+// 칸 (tx, ty) 쪽으로 이웃 칸 (nx, ty) 가 맞댄 변의 높이(반칸 수). 고체는 칸 높이 전체다
+int FacingEdge(const Room& room, int nx, int ty, int side) {
+    const framework::TileShape shape = room.ShapeAt(nx, ty);
+    if (shape == framework::TileShape::Solid) {
+        return 2;
+    }
+    const framework::SlopeEdges e = framework::SlopeEdgesOf(shape);
+    return side > 0 ? e.left : e.right;
+}
+
+// 경사 칸의 타일. 반칸 블록은 옆 칸이 맞댄 변의 높이가 0 인 쪽을 트인 쪽으로 본 변형(왼쪽 1, 오른쪽 2)이다
+int SlopeTileId(const Room& room, int tx, int ty, framework::TileShape shape) {
+    switch (shape) {
+        case framework::TileShape::SlopeUpRight: return tileset::kSlopeUpRight.id;
+        case framework::TileShape::SlopeUpLeft: return tileset::kSlopeUpLeft.id;
+        case framework::TileShape::GentleUpRightLow: return tileset::kGentleUpRightLow.id;
+        case framework::TileShape::GentleUpRightHigh: return tileset::kGentleUpRightHigh.id;
+        case framework::TileShape::GentleUpLeftLow: return tileset::kGentleUpLeftLow.id;
+        case framework::TileShape::GentleUpLeftHigh: return tileset::kGentleUpLeftHigh.id;
+        default: break;
+    }
+    const int open = (FacingEdge(room, tx - 1, ty, -1) == 0 ? 1 : 0) | (FacingEdge(room, tx + 1, ty, 1) == 0 ? 2 : 0);
+    return tileset::kHalfBlock[open].id;
+}
+
+}  // namespace
+
 void AutoFrontTiles(const Room& room, std::vector<RoomTile>& out) {
     out.clear();
     for (int ty = 0; ty < room.height; ++ty) {
@@ -227,7 +303,7 @@ void AutoFrontTiles(const Room& room, std::vector<RoomTile>& out) {
                 continue;
             }
             if (const framework::TileShape shape = room.ShapeAt(tx, ty); framework::IsSlope(shape)) {
-                out.push_back({x, y, shape == framework::TileShape::SlopeUpRight ? tileset::kSlopeUpRight.id : tileset::kSlopeUpLeft.id});
+                out.push_back({x, y, SlopeTileId(room, tx, ty, shape)});
                 continue;
             }
             if (room.IsOneWay(tx, ty)) {
@@ -252,12 +328,15 @@ framework::TileShape Room::ShapeAt(int tx, int ty) const {
             return framework::TileShape::Solid;
         case Tile::OneWay:
             return framework::TileShape::OneWay;
-        case Tile::SlopeUpRight:
-            return framework::TileShape::SlopeUpRight;
-        case Tile::SlopeUpLeft:
-            return framework::TileShape::SlopeUpLeft;
         case Tile::Empty:
+            return framework::TileShape::Empty;
+        default:
             break;
+    }
+    for (const SlopeTile& slope : kSlopeTiles) {
+        if (slope.tile == tiles[static_cast<size_t>(ty * width + tx)]) {
+            return slope.shape;
+        }
     }
     return framework::TileShape::Empty;
 }
@@ -326,10 +405,8 @@ bool ParseRoom(std::string_view name, std::string_view text, Room& out, std::str
                 tile = Tile::OneWay;
             } else if (c == '|') {
                 tile = Tile::Door;
-            } else if (c == '/') {
-                tile = Tile::SlopeUpRight;
-            } else if (c == '\\') {
-                tile = Tile::SlopeUpLeft;
+            } else if (const SlopeTile* slope = FindSlopeTile(c)) {
+                tile = slope->tile;
             } else if (c == '*') {
                 room.torches.push_back({tx, ty});
             } else if (c == 'P') {
@@ -516,10 +593,8 @@ bool RoomFromLdtk(const framework::ldtk::Project& project, const framework::ldtk
             room.tiles[i] = Tile::OneWay;
         } else if (name == "Door") {
             room.tiles[i] = Tile::Door;
-        } else if (name == "SlopeUpRight") {
-            room.tiles[i] = Tile::SlopeUpRight;
-        } else if (name == "SlopeUpLeft") {
-            room.tiles[i] = Tile::SlopeUpLeft;
+        } else if (const SlopeTile* slope = FindSlopeTile(name)) {
+            room.tiles[i] = slope->tile;
         } else {
             error = where + "칸 (" + std::to_string(static_cast<int>(i) % room.width) + ", " +
                     std::to_string(static_cast<int>(i) / room.width) + "): 모르는 Collision 값 " + std::to_string(value) +

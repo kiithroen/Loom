@@ -132,12 +132,14 @@ void DrawRoomShapes(const World& world, int roomIndex, int camX) {
                 if (room.WallExposed(tx, ty, 0, -1)) {
                     DrawRectangle(x, y, kTileSize, 2, kWallTop);
                 }
-            } else if (framework::IsSlope(room.ShapeAt(tx, ty))) {
-                // 빗면 아래 삼각형을 1픽셀 기둥으로 칠한다(높은 쪽 기둥이 칸 높이 전체다)
-                const bool upRight = room.ShapeAt(tx, ty) == framework::TileShape::SlopeUpRight;
+            } else if (const framework::TileShape shape = room.ShapeAt(tx, ty); framework::IsSlope(shape)) {
+                // 빗면 아래를 1픽셀 기둥으로 칠한다. 기둥 높이는 기둥 가운데의 빗면 높이를 반올림한 것이다(45도는 1 ~ 칸 높이 전체)
+                const framework::SlopeEdges e = framework::SlopeEdgesOf(shape);
                 for (int i = 0; i < kTileSize; ++i) {
-                    const int u = upRight ? i : kTileSize - 1 - i;
-                    DrawRectangle(x + i, y + kTileSize - 1 - u, 1, u + 1, kWall);
+                    const float u = (static_cast<float>(i) + 0.5f) / static_cast<float>(kTileSize);
+                    const float height = (static_cast<float>(e.left) + static_cast<float>(e.right - e.left) * u) * kTileSize * 0.5f;
+                    const int h = static_cast<int>(std::floor(height + 0.5f));
+                    DrawRectangle(x + i, y + kTileSize - h, 1, h, kWall);
                 }
             }
         }
