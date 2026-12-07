@@ -1192,18 +1192,22 @@ int RunApp(const AppConfig& config, AppHooks hooks) {
     // 모니터 크기는 창을 연 뒤에야 알 수 있어, 바라는 배율로 연 뒤 모니터에 맞춰 다시 정한다
     const int wantedScale = InitialWindowScale(config, 0, 0);
     InitWindow(config.virtualWidth * wantedScale, config.virtualHeight * wantedScale, config.title.c_str());
+#ifndef __EMSCRIPTEN__
     if (IsWindowReady()) {
         const int monitor = GetCurrentMonitor();
         const int monitorW = GetMonitorWidth(monitor);
         const int monitorH = GetMonitorHeight(monitor);
         const int scale = InitialWindowScale(config, monitorW, monitorH);
         if (scale != wantedScale) {
+            const Vector2 monPos = GetMonitorPosition(monitor);
             SetWindowSize(config.virtualWidth * scale, config.virtualHeight * scale);
-            SetWindowPosition((monitorW - config.virtualWidth * scale) / 2, (monitorH - config.virtualHeight * scale) / 2);
+            SetWindowPosition(static_cast<int>(monPos.x) + (monitorW - config.virtualWidth * scale) / 2,
+                              static_cast<int>(monPos.y) + (monitorH - config.virtualHeight * scale) / 2);
         }
         TraceLog(LOG_INFO, "WINDOW: initial scale %d (%d x %d, monitor %d x %d)", scale, config.virtualWidth * scale,
                  config.virtualHeight * scale, monitorW, monitorH);
     }
+#endif
 #endif
     // 그래픽 기준(Framework/GraphicsBaseline.h)에 못 미치면 게임을 띄우지 않는다. 컨텍스트를 못 만들면 창이 열리지 않는다
     // (데스크톱 GL 3.3, 웹 WebGL 2). 그때는 GL 로 그릴 수 없어 로그만 남기고, 웹은 HTML 로 안내한다

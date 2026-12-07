@@ -29,6 +29,7 @@ fun registerSyncAssetTask(game: LoomGame, targetSubdir: String, extensions: List
         val srcDir = file("../../Game/${game.gameDir}/$targetSubdir")
         val outDir = generatedAssetsDir(game).map { it.dir(targetSubdir) }
         inputs.dir(srcDir)
+        inputs.property("extensions", extensions)
         outputs.dir(outDir)
         doLast {
             val targetDir = outDir.get().asFile

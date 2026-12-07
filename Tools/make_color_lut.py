@@ -27,8 +27,8 @@ def main():
     )
     args = parser.parse_args()
     n = args.size
-    if n < 2:
-        parser.error("--size 는 2 이상이어야 한다")
+    if n < 2 or n > 32:
+        parser.error("--size 는 2 ~ 32 사이여야 한다")
     last = n - 1
     image = Image.new("RGB", (n * n, n))
     pixels = image.load()
