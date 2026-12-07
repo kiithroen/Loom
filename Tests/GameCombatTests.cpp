@@ -202,7 +202,7 @@ static bool TestGameEnemyScript(std::string& reason) {
         return false;
     }
 
-    // 리셋하면 난수도 처음으로 돌아가 같은 틱에 같은 수가 나온다
+    // 리셋하면 스크립트 난수도 런 시드로 돌아가 같은 틱에 같은 수가 나오고, 다른 시드로 새 런을 시작하면 다른 수가 나온다
     game::World randomWorld;
     const char* randomSource = R"(
 script Enemy {
@@ -228,6 +228,13 @@ script Enemy {
     randomWorld.Step({});
     if (firstRun.size() != 2 || randomWorld.Logs() != firstRun) {
         reason = "리셋 뒤 난수 수열이 처음과 다르다";
+        return false;
+    }
+    randomWorld.NewRun(randomWorld.Seed() + 1);
+    spawnSampleEnemies(randomWorld);
+    randomWorld.Step({});
+    if (randomWorld.Logs().size() != 2 || randomWorld.Logs() == firstRun) {
+        reason = "다른 시드로 새 런을 시작했는데 스크립트 난수 수열이 처음과 같다";
         return false;
     }
 

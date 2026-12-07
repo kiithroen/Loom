@@ -741,6 +741,41 @@ bool RunPassiveStatTest(std::string& reason) {
     return NoRuntimeErrors(world.RuntimeErrors(), reason);
 }
 
+bool RunScriptSeedTest(std::string& reason) {
+    // Reset 은 스크립트 난수를 SetSeed 로 정한 시드에서 맞춘다: 같은 시드로 다시 시작하면 같은 수열이고, 다른 시드면 다른 수열이다
+    World world;
+    std::vector<int64_t> values;
+    world.Host().Bind("RecordRandom", [&values](int64_t value) { values.push_back(value); });
+    const std::string source =
+        "script Progression { initial state Run { enter { for (int i = 0; i < 4; i++) { RecordRandom(RandomInt(0, 1000000000)); } } } }\n";
+    if (!Load(world, source, reason)) {
+        return false;
+    }
+    auto restart = [&](uint64_t seed) {
+        values.clear();
+        world.SetSeed(seed);
+        world.Reset();
+        world.Step({});
+        return values;
+    };
+    const std::vector<int64_t> first = restart(7);
+    const std::vector<int64_t> again = restart(7);
+    const std::vector<int64_t> other = restart(8);
+    if (first.size() != 4) {
+        reason = "검사 배치가 틀렸다: 다시 시작한 Progression 이 난수를 넷 남기지 않았다(" + std::to_string(first.size()) + "개)";
+        return false;
+    }
+    if (again != first) {
+        reason = "같은 시드로 다시 시작했는데 스크립트 난수 수열이 달랐다";
+        return false;
+    }
+    if (other == first) {
+        reason = "다른 시드로 다시 시작했는데 스크립트 난수 수열이 같았다";
+        return false;
+    }
+    return NoRuntimeErrors(world.RuntimeErrors(), reason);
+}
+
 bool LoadGame(World& world, std::string& reason) {
     std::string error;
     world.SetSeed(7);
@@ -2042,4 +2077,5 @@ void RunSurvivorTests(int& passed, int& failed) {
     RunTest("Survivor/boss_phases", RunBossPhasesTest, passed, failed);
     RunTest("Survivor/clear_run", RunClearRunTest, passed, failed);
     RunTest("Survivor/director_run_rules", RunDirectorRunRulesTest, passed, failed);
+    RunTest("Survivor/script_seed", RunScriptSeedTest, passed, failed);
 }

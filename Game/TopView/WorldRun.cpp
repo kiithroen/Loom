@@ -7,6 +7,13 @@
 namespace game {
 using namespace detail;
 
+namespace {
+
+// 스크립트 난수 시드는 런 시드에 이 값을 XOR 한 것이다. 같은 시드로 시작하는 던전 생성기와 같은 수열이 되지 않게 흐름을 나눈다
+constexpr uint64_t kScriptRandomSalt = 0xD1B54A32D192ED03ULL;
+
+}  // namespace
+
 void World::NewRun(uint64_t seed) {
     seed_ = seed;
     replay_ = false;
@@ -62,7 +69,7 @@ void World::Reset() {
     attackBufferTicks_ = 0;
     rollBufferTicks_ = 0;
     guardBufferTicks_ = 0;
-    random_->Reset();  // 같은 입력이면 리셋 뒤에도 같은 수열이 나와야 한다
+    random_->Seed(seed_ ^ kScriptRandomSalt);  // 같은 시드·같은 입력이면 리셋 뒤에도 같은 수열이다
     for (std::string& slot : relicSlots_) {
         slot.clear();
     }

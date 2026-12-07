@@ -244,7 +244,7 @@ host.Add(std::move(moveTo));
 | `QuatIdentity()`, `QuatFromAxisAngle(axis, rad)`, `QuatNormalize(q)`, `QuatConjugate(q)`, `QuatSlerp(a, b, t)` | `quat` 생성·보간 |
 | `LerpColor(a, b, t)` | `color, color, float → color` |
 
-난수 상태는 `AddStandardLibrary` 가 돌려주는 `StandardRandom` 이다. 호스트에 붙어 있어 스케줄러를 새로 만들어도 이어지므로, 시뮬레이션을 처음부터 다시 돌릴 때는 `Reset()` 으로 처음 상태로 되돌린다(탑다운 샘플의 `World::Reset` 이 그렇게 한다).
+난수 상태는 `AddStandardLibrary` 가 돌려주는 `StandardRandom` 이다. 호스트에 붙어 있어 스케줄러를 새로 만들어도 이어지므로, 시뮬레이션을 처음부터 다시 돌릴 때는 `Seed` 로 판 시드를 넣는다(`Reset()` 은 시드 없는 처음 상태로 되돌린다). 샘플 게임들은 `World::Reset` 에서 판 시드로 `Seed` 해 판마다 수열이 다르고, 같은 시드와 같은 입력이면 같은 판이 된다. 같은 시드를 쓰는 게임 C++ 난수가 있으면 그 수열과 겹치지 않게 시드에 고정 상수를 XOR 해 넣는다(탑다운·서바이버).
 
 게임 C++ 도 같은 `StandardRandom` 을 따로 만들어 쓴다(던전 생성, 보상 셔플, 스폰 위치). 시드를 생성자나 `Seed` 로 주고 `Next`(64비트)·`NextDouble`(위 53비트)·`NextFloat`(위 24비트)·`NextIndex(bound)`(`Next() % bound`, bound 가 1 이하면 수를 쓰지 않고 0) 로 뽑으며, `loom::Shuffle(span, rng)` 은 뒤 칸부터 `NextIndex(i + 1)` 과 바꾸는 피셔-예이츠다. 스크립트 난수와 게임 난수, 게임 안의 흐름(월드·연출)은 서로 섞지 않는다.
 

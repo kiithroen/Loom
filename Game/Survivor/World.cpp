@@ -19,6 +19,8 @@ constexpr float kGoldenAngle = 2.39996323f;
 constexpr int kMaxGridSide = 256;
 // 모듈에 있으면 Reset 이 띄우는 런 스크립트. 띄우는 순서가 스크립트 실행 순서다
 constexpr std::array<std::string_view, 2> kRunScripts{"Director", "Progression"};
+// 스크립트 난수 시드는 월드 시드에 이 값을 XOR 한 것이다. 같은 시드로 시작하는 월드 난수(rng_)와 같은 수열이 되지 않게 흐름을 나눈다
+constexpr uint64_t kScriptRandomSalt = 0xD1B54A32D192ED03ULL;
 // 넉백 속도(두 축 절댓값 합, 초당 픽셀)가 이보다 작아지면 0 으로 끊는다
 constexpr float kKnockbackStop = 0.6f;
 
@@ -115,7 +117,7 @@ void World::Reset() {
     runTicks_ = 0;
     tick_ = 0;
     rng_.Seed(seed_);
-    scriptRandom_->Reset();
+    scriptRandom_->Seed(seed_ ^ kScriptRandomSalt);
     SpawnRunScripts();
 }
 

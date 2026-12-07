@@ -596,7 +596,9 @@ public:
     bool LoadSource(std::string_view source, std::string& error);
     bool LoadBytecode(std::span<const uint8_t> bytes, std::string& error);
 
+    // seed 로 1층부터 새 런을 시작한다. 던전·보상과 스크립트 난수(RandomInt 등)가 모두 이 시드에서 정해진다
     void NewRun(uint64_t seed);
+    // 지금 시드로 1층부터 다시 시작한다
     void Reset();
     void Step(const Input& input);
 
@@ -942,7 +944,7 @@ private:
     void FxSpin(float x, float y);
 
     loom::ScriptRuntime runtime_;
-    std::shared_ptr<loom::StandardRandom> random_;
+    std::shared_ptr<loom::StandardRandom> random_;  // 스크립트 표준 라이브러리 난수. Reset 이 런 시드로 맞춘다
     GameData data_ = GameData::BuiltinDefaults();
     std::string gameModeScript_ = "StandardMode";
     framework::ScriptSlot gameMode_;

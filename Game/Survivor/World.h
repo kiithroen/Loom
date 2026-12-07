@@ -201,9 +201,9 @@ public:
     bool ReloadScripts(const std::filesystem::path& dir, std::string& error,
                        loom::FolderReader read = loom::ReadFolderFiles);
 
-    // 처음 상태로 되돌린다: 적·히트박스·보석·스킬을 비우고 두 난수를 처음 상태로 돌린 뒤 런 스크립트(Director·Progression)를 띄운다
+    // 처음 상태로 되돌린다: 적·히트박스·보석·스킬을 비우고 두 난수를 시드로 맞춘 뒤 런 스크립트(Director·Progression)를 띄운다
     void Reset();
-    // 다음 Reset 부터 쓰는 월드 난수 시드
+    // 다음 Reset 부터 쓰는 시드. 월드 난수와 스크립트 난수(RandomInt 등)가 모두 이 시드에서 정해진다
     void SetSeed(uint64_t seed) { seed_ = seed; }
     // 한 틱. 런이 끝났거나(쓰러짐·클리어) 선택 화면이 떠 있으면 그 입력만 처리한다. 끝난 런은 확정 입력으로 Reset 한다
     void Step(const Input& input);
