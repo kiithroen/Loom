@@ -3,24 +3,32 @@
 #include <filesystem>
 #include <memory>
 #include <string>
+#include <vector>
 
 #include "AtlasLayout.h"
+#include "CharacterAnim.h"
 #include "Framework/AtlasTexture.h"
+#include "Framework/SpriteAnim.h"
 #include "raylib.h"
 
 namespace sideview {
 
-// 횡스크롤 그림 두 장(Tools/generate_sideview_atlas.py 가 만든다). 스프라이트 아틀라스(Assets/atlas.png)는 캐릭터·효과·문·횃불이고
-// 사각형은 생성 파일 AtlasLayout.h 의 atlas::Sprite 로 가리킨다. 스프라이트는 모두 오른쪽을 보고 그려져 있다.
-// 타일셋(Assets/tileset.png)은 칸에 까는 16px 격자 타일이고 tileset::Tile 로 가리킨다
+// 횡스크롤 그림. 생성기(Tools/generate_sideview_atlas.py)가 만든 두 장과 캐릭터 시트 텍스처다.
+// 스프라이트 아틀라스(Assets/atlas.png)는 효과·문·횃불이고 사각형은 생성 파일 AtlasLayout.h 의 atlas::Sprite 로 가리킨다.
+// 타일셋(Assets/tileset.png)은 칸에 까는 16px 격자 타일이고 tileset::Tile 로 가리킨다.
+// 캐릭터는 Aseprite 시트(Assets/<이름>.png)이고 World 가 읽은 시트(CharacterSheet)마다 텍스처 하나를 올린다.
+// 스프라이트는 모두 오른쪽을 보고 그려져 있다
 class SpriteSheet {
 public:
-    // 데스크톱은 assetDir/Assets/, 웹은 /Assets/, 안드로이드는 APK 의 Assets/ 에서 두 그림을 읽는다.
-    // 크기가 AtlasLayout.h 와 다르면 실패한다. 하나라도 실패하면 돌던 두 텍스처를 그대로 두고 false 다. 창(GL 문맥)이 있어야 한다
-    bool Load(const std::filesystem::path& assetDir, std::string& error);
+    // 데스크톱은 assetDir/Assets/, 웹은 /Assets/, 안드로이드는 APK 의 Assets/ 에서 그림을 읽는다. 시트 PNG 는 시트의 image 다.
+    // 아틀라스·타일셋은 크기가 AtlasLayout.h 와, 시트 PNG 는 시트의 sheetWidth·sheetHeight 와 다르면 실패한다.
+    // 이미 텍스처를 올린 시트(같은 세트 객체)는 다시 읽지 않는다. 하나라도 실패하면 돌던 텍스처를 모두 그대로 두고 false 다.
+    // 창(GL 문맥)이 있어야 한다
+    bool Load(const std::filesystem::path& assetDir, const std::vector<CharacterSheet>& sheets, std::string& error);
     void Unload() {
         atlas_.reset();
         tiles_.reset();
+        characters_.clear();
     }
     bool IsLoaded() const { return atlas_ != nullptr && tiles_ != nullptr; }
 
@@ -30,11 +38,23 @@ public:
     void DrawPart(const atlas::Sprite& sprite, int sx, int sy, int w, int h, int x, int y) const;
     // 타일셋의 타일을 왼쪽 위 (x, y) 에 그린다
     void DrawTile(const tileset::Tile& tile, int x, int y) const;
+    // set 의 frame 을 피벗이 (x, y)에 오게 그린다(framework::DrawAnimFrame). 이 시트가 set 의 텍스처를 올리지 않았거나
+    // frame 이 범위 밖이면 그리지 않고 false 다. 다시 읽기에 실패해 시뮬레이션의 시트와 텍스처가 어긋나도 엉뚱한 그림을 그리지 않는다
+    bool DrawFrame(const framework::SpriteAnimSet& set, int frame, int x, int y, bool flipX, bool flash, Color tint = WHITE) const;
+    // 재생기의 지금 프레임을 그린다. 시트나 태그가 없으면 false 다
+    bool DrawAnim(const framework::SpriteAnimator& anim, int x, int y, bool flipX, bool flash, Color tint = WHITE) const;
 
 private:
-    // 두 그림을 함께 바꾸려고 새로 읽은 것으로 통째로 갈아 끼운다. 읽은 적이 없으면 비어 있다
+    // 캐릭터 시트 하나의 텍스처. set 을 쥐고 있어 그 세트 객체가 살아 있는 동안 주소로 짝을 찾는다
+    struct CharacterTexture {
+        std::shared_ptr<const framework::SpriteAnimSet> set;
+        std::unique_ptr<framework::AtlasTexture> atlas;
+    };
+
+    // 그림을 함께 바꾸려고 새로 읽은 것으로 통째로 갈아 끼운다. 읽은 적이 없으면 비어 있다
     std::unique_ptr<framework::AtlasTexture> atlas_;
     std::unique_ptr<framework::AtlasTexture> tiles_;
+    std::vector<CharacterTexture> characters_;
 };
 
 constexpr Color ToColor(atlas::Rgba c) { return Color{c.r, c.g, c.b, c.a}; }

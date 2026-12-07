@@ -161,7 +161,8 @@ int main(int argc, char** argv) {
     std::string err;
     const std::filesystem::path dir = framework::DesktopAssetDir(LOOM_SIDEVIEW_DIR);
     sideview::SpriteSheet art;
-    if (!world.LoadRoomDirectory(dir / "Rooms", err) || !world.LoadScripts(dir / "Scripts", err) || !art.Load(dir, err)) {
+    if (!world.LoadRoomDirectory(dir / "Rooms", err) || !world.LoadScripts(dir / "Scripts", err) ||
+        !world.LoadSprites(dir / "Assets", err) || !art.Load(dir, world.Sprites(), err)) {
         std::fprintf(stderr, "리소스 로드 실패: %s\n", err.c_str());
         framework::UnloadDebugFont();
         CloseWindow();

@@ -128,7 +128,8 @@ if(LOOM_BUILD_GAME OR LOOM_BUILD_TESTS)
     target_link_libraries(topview_sim PUBLIC game_framework_headers PRIVATE loom_project_options)
 
     # 횡스크롤 샘플의 헤드리스 시뮬레이션
-    add_library(sideview_sim STATIC Game/SideView/Room.cpp Game/SideView/World.cpp Game/SideView/WorldHost.cpp)
+    add_library(sideview_sim STATIC Game/SideView/CharacterAnim.cpp Game/SideView/Room.cpp Game/SideView/World.cpp
+        Game/SideView/WorldHost.cpp)
     target_link_libraries(sideview_sim PUBLIC game_framework_headers game_framework_data PRIVATE loom_project_options)
 
     # 서바이버 샘플의 헤드리스 시뮬레이션

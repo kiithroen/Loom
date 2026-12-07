@@ -82,9 +82,6 @@ constexpr int kHpPipW = 3;
 constexpr int kHpPipH = 8;
 constexpr int kHpPipGap = 1;
 
-// 잡몹 종류. 그 잡몹을 띄운 스폰 지점의 스크립트로 정한다. 부하 시험 잡몹은 Walker 다
-enum class MobKind { Walker, Turret, Boss, Other };
-
 // 월드 좌표를 캔버스 좌표로 바꾼다(framework::ToScreen). 세로 카메라는 없고 방 윗줄이 HUD 바로 아래에 온다
 constexpr int kCameraY = -kHudHeight;
 int ScreenX(float x, int camX) { return framework::ToScreen(x, camX); }
@@ -107,27 +104,6 @@ bool Exposed(const Room& room, int tx, int ty) {
         return false;
     }
     return !IsWall(room, tx, ty);
-}
-
-MobKind KindOf(const World& world, const Mob& mob) {
-    if (mob.boss) {
-        return MobKind::Boss;
-    }
-    if (mob.stress) {
-        return MobKind::Walker;
-    }
-    const Room& room = world.CurrentRoom();
-    if (mob.spawnPoint < 0 || mob.spawnPoint >= static_cast<int>(room.spawns.size())) {
-        return MobKind::Other;
-    }
-    const std::string_view script = room.spawns[static_cast<size_t>(mob.spawnPoint)].script;
-    if (script == "Walker") {
-        return MobKind::Walker;
-    }
-    if (script == "Turret") {
-        return MobKind::Turret;
-    }
-    return MobKind::Other;
 }
 
 // --- 아틀라스가 없을 때의 도형 그리기 -------------------------------------------------------------------------
@@ -197,41 +173,15 @@ void UseCharacterRim(bool on) {
     framework::SetSpriteMaterial(material);
 }
 
-// 몸통 아래 가운데에 스프라이트 아래 가운데를 맞춘다
-void DrawOnFeet(const SpriteSheet& sheet, const atlas::Sprite& sprite, const Body& body, int camX, bool flipX, bool flash,
-                Color tint = WHITE, float offsetX = 0.0f) {
-    const int cx = ScreenX(body.x + offsetX, camX);
-    const int feet = ScreenY(Bottom(body));
-    sheet.Draw(sprite, cx - sprite.w / 2, feet - sprite.h, flipX, flash, tint);
+// 재생기의 지금 프레임을 피벗(시트의 pivot 슬라이스, 발밑 가운데)이 몸통 아래 가운데에 오게 그린다. 그리지 못하면 false
+bool DrawOnFeet(const SpriteSheet& sheet, const framework::SpriteAnimator& anim, const Body& body, int camX, bool flipX,
+                bool flash, Color tint = WHITE, float offsetX = 0.0f) {
+    return sheet.DrawAnim(anim, ScreenX(body.x + offsetX, camX), ScreenY(Bottom(body)), flipX, flash, tint);
 }
 
 // 월드 점 (x, y)에 스프라이트 가운데를 맞춘다
 void DrawCentered(const SpriteSheet& sheet, const atlas::Sprite& sprite, float x, float y, int camX, bool flipX = false) {
     sheet.Draw(sprite, ScreenX(x, camX) - sprite.w / 2, ScreenY(y) - sprite.h / 2, flipX);
-}
-
-// 플레이어 자세. 피격 → 슬라이드 → 대시 → 벽 미끄럼 → 공중 → 달리기 → 서기 순으로 먼저 맞는 것이다
-const atlas::Sprite& PlayerPose(const Player& p, int64_t tick) {
-    const Body& b = p.body;
-    if (p.hurtTicks > 0) {
-        return atlas::kPlayerHurt;
-    }
-    if (p.sliding) {
-        return atlas::kPlayerSlide;
-    }
-    if (p.dashTicks > 0) {
-        return atlas::kPlayerDash;
-    }
-    if (p.wallSliding) {
-        return atlas::kPlayerWall;
-    }
-    if (!b.grounded) {
-        return b.vy < 0.0f ? atlas::kPlayerJump : atlas::kPlayerFall;
-    }
-    if (p.moveX != 0 && b.vx != 0.0f) {
-        return atlas::kPlayerRun[(tick / 6) % 4];
-    }
-    return atlas::kPlayerIdle[(tick / 30) % 2];
 }
 
 void DrawPlayer(const SpriteSheet& sheet, const Player& player, int camX, int64_t tick) {
@@ -240,7 +190,6 @@ void DrawPlayer(const SpriteSheet& sheet, const Player& player, int camX, int64_
     }
     const Body& b = player.body;
     const bool flip = b.facing < 0;
-    const atlas::Sprite& pose = PlayerPose(player, tick);
     // 무적인 동안은 깜박이고, 맞은 직후 몇 틱은 흰 실루엣이다
     const bool flash = player.invulnTicks > kTuning.invulnTicks - 4;
     if (!flash && player.invulnTicks > 0 && tick % 4 >= 2) {
@@ -251,12 +200,15 @@ void DrawPlayer(const SpriteSheet& sheet, const Player& player, int camX, int64_
         const Color ghost = ToColor(pal::kTealLight);
         const float step = framework::PerTick(b.vx);
         UseCharacterRim(false);
-        DrawOnFeet(sheet, pose, b, camX, flip, true, Fade(ghost, 0.2f), -step * 6.0f);
-        DrawOnFeet(sheet, pose, b, camX, flip, true, Fade(ghost, 0.45f), -step * 3.0f);
+        DrawOnFeet(sheet, player.anim, b, camX, flip, true, Fade(ghost, 0.2f), -step * 6.0f);
+        DrawOnFeet(sheet, player.anim, b, camX, flip, true, Fade(ghost, 0.45f), -step * 3.0f);
     }
     UseCharacterRim(true);
-    DrawOnFeet(sheet, pose, b, camX, flip, flash);
+    const bool drawn = DrawOnFeet(sheet, player.anim, b, camX, flip, flash);
     UseCharacterRim(false);
+    if (!drawn) {
+        DrawBoxShape(b, camX, flash ? WHITE : kPlayer);
+    }
 
     // 충전 중이면 불꽃 셋이 몸 둘레를 돈다. 다 모으면 색이 바뀌고 더 빨리 돈다
     if (player.charge > 0) {
@@ -270,42 +222,22 @@ void DrawPlayer(const SpriteSheet& sheet, const Player& player, int camX, int64_
     }
 }
 
-void DrawMob(const SpriteSheet& sheet, const World& world, const Mob& mob, int camX, int64_t tick) {
+void DrawMob(const SpriteSheet& sheet, const World& world, const Mob& mob, int camX) {
     const Body& b = mob.body;
     const bool flash = mob.flashTicks > 0;
-    switch (KindOf(world, mob)) {
-        case MobKind::Walker:
-            DrawOnFeet(sheet, atlas::kWalker[(tick / 8) % 2], b, camX, b.facing < 0, flash);
-            break;
-        case MobKind::Turret: {
-            // 포탑은 늘 플레이어 쪽을 본다
-            const Body& p = world.PlayerState().body;
-            const bool flip = p.x < b.x;
-            DrawOnFeet(sheet, mob.guarded ? atlas::kTurretClosed : atlas::kTurretOpen, b, camX, flip, flash);
-            break;
-        }
-        case MobKind::Boss: {
-            const bool flip = b.facing < 0;
-            const atlas::Sprite* pose = &atlas::kBossWalk[0];
-            if (mob.guarded) {
-                pose = &atlas::kBossGuard;
-            } else if (!b.grounded) {
-                pose = &atlas::kBossAir;
-            } else if (mob.walkSpeed != 0.0f) {
-                pose = &atlas::kBossWalk[(tick / 10) % 2];
-            }
-            DrawOnFeet(sheet, *pose, b, camX, flip, flash);
-            // 체력이 절반 이하면 갑각에 금이 간다
-            if (!flash && mob.hp * 2 <= mob.maxHp) {
-                UseCharacterRim(false);
-                DrawOnFeet(sheet, atlas::kBossCracks, b, camX, flip, false);
-                UseCharacterRim(true);
-            }
-            break;
-        }
-        case MobKind::Other:
-            DrawBoxShape(b, camX, flash ? WHITE : kMob);
-            break;
+    // 포탑은 늘 플레이어 쪽을 본다
+    const bool flip = world.MobScript(mob) == "Turret" ? world.PlayerState().body.x < b.x : b.facing < 0;
+    if (!DrawOnFeet(sheet, mob.anim, b, camX, flip, flash)) {
+        DrawBoxShape(b, camX, flash ? WHITE : kMob);
+        return;
+    }
+    // 시트에 금 태그가 있으면 체력이 절반 이하일 때 그 첫 프레임을 겹친다(보스 갑각)
+    const framework::SpriteAnimSet& set = *mob.anim.Set();
+    const int cracks = set.FindClip(kDamagedOverlayTag);
+    if (!flash && cracks >= 0 && mob.hp * 2 <= mob.maxHp) {
+        UseCharacterRim(false);
+        sheet.DrawFrame(set, set.clips[static_cast<size_t>(cracks)].from, ScreenX(b.x, camX), ScreenY(Bottom(b)), flip, false);
+        UseCharacterRim(true);
     }
 }
 
@@ -471,7 +403,7 @@ void DrawActors(const SpriteSheet& sheet, const World& world, int camX) {
     const int64_t tick = world.TickCount();
     UseCharacterRim(true);
     for (const Mob& mob : world.Mobs()) {
-        DrawMob(sheet, world, mob, camX, tick);
+        DrawMob(sheet, world, mob, camX);
     }
     DrawPlayer(sheet, world.PlayerState(), camX, tick);
     UseCharacterRim(false);

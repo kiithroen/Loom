@@ -4,13 +4,18 @@
 #include <algorithm>
 #include <cmath>
 #include <filesystem>
+#include <initializer_list>
+#include <iterator>
 #include <string>
 #include <string_view>
 #include <vector>
 
+#include "Framework/SpriteAnim.h"
 #include "Framework/WorldSpace.h"
+#include "Game/SideView/CharacterAnim.h"
 #include "Game/SideView/Tuning.h"
 #include "Game/SideView/World.h"
+#include "Loom/RuntimeTools.h"
 #include "TestSupport.h"
 
 namespace {
@@ -2535,6 +2540,281 @@ bool RunLdtkSampleProjectTest(std::string& reason) {
     return true;
 }
 
+// --- 캐릭터 애니메이션 -----------------------------------------------------------------------------------------
+
+fs::path SideviewAssets() { return fs::path(LOOM_SIDEVIEW_DIR) / "Assets"; }
+
+bool MakeAnimatedWorld(sideview::World& world, std::string_view room, std::string& reason) {
+    if (!MakeWorld(world, room, reason)) {
+        return false;
+    }
+    std::string err;
+    if (!world.LoadSprites(SideviewAssets(), err)) {
+        reason = "캐릭터 시트를 읽지 못했다: " + err;
+        return false;
+    }
+    return true;
+}
+
+const framework::SpriteAnimSet* SheetNamed(const sideview::World& world, std::string_view name) {
+    for (const sideview::CharacterSheet& sheet : world.Sprites()) {
+        if (sheet.name == name) {
+            return sheet.set.get();
+        }
+    }
+    return nullptr;
+}
+
+// 플레이어와 모든 잡몹의 재생기가 제 이름의 시트로 묶여 태그를 틀고 있는지
+bool AnimatorsBound(const sideview::World& world, std::string& reason) {
+    const framework::SpriteAnimator& player = world.PlayerState().anim;
+    if (player.Set() == nullptr || player.Set() != SheetNamed(world, sideview::kPlayerSheet) || player.Current().empty()) {
+        reason = "플레이어 재생기가 플레이어 시트로 묶이지 않았거나 태그가 없다";
+        return false;
+    }
+    for (const sideview::Mob& mob : world.Mobs()) {
+        if (mob.anim.Set() == nullptr || mob.anim.Set() != SheetNamed(world, world.MobScript(mob)) || mob.anim.Current().empty()) {
+            reason = "잡몹 재생기가 " + std::string(world.MobScript(mob)) + " 시트로 묶이지 않았거나 태그가 없다";
+            return false;
+        }
+    }
+    return true;
+}
+
+// FolderReader 는 함수 포인터라 가짜 폴더 내용을 전역에 둔다
+std::vector<loom::FolderFile> g_fakeSheets;
+
+bool ReadFakeSheets(const fs::path& /*dir*/, std::string_view /*ext*/, std::string_view /*noun*/,
+                    std::vector<loom::FolderFile>& out, std::string& /*error*/) {
+    out = g_fakeSheets;
+    return true;
+}
+
+bool RunSpritesLoadTest(std::string& reason) {
+    // 샘플 시트가 플레이어, SpawnGlyphs 순서로 모두 읽힌다. 읽기 전에 띄운 잡몹은 다시 묶이고, 읽은 뒤 띄운 잡몹은 띄울 때 묶인다
+    sideview::World world;
+    if (!MakeAnimatedWorld(world, kPatrolRoom, reason)) {
+        return false;
+    }
+    std::vector<std::string_view> expected{sideview::kPlayerSheet};
+    for (const sideview::SpawnGlyph& glyph : sideview::SpawnGlyphs()) {
+        expected.push_back(glyph.script);
+    }
+    if (world.Sprites().size() != expected.size()) {
+        reason = "시트 수가 플레이어와 스폰 스크립트 수와 다르다";
+        return false;
+    }
+    for (size_t i = 0; i < expected.size(); ++i) {
+        if (world.Sprites()[i].name != expected[i] || !world.Sprites()[i].set) {
+            reason = "시트 " + std::to_string(i) + " 가 " + std::string(expected[i]) + " 가 아니다";
+            return false;
+        }
+    }
+    world.Step({});
+    if (LiveMobs(world) == 0 || !AnimatorsBound(world, reason)) {
+        reason = LiveMobs(world) == 0 ? "잡몹이 없다" : reason;
+        return false;
+    }
+    world.Reset();
+    world.Step({});
+    if (LiveMobs(world) == 0 || !AnimatorsBound(world, reason)) {
+        reason = LiveMobs(world) == 0 ? "다시 시작한 뒤 잡몹이 없다" : "다시 시작한 뒤 " + reason;
+        return false;
+    }
+    return NoRuntimeErrors(world.RuntimeErrors(), reason);
+}
+
+bool RunSpriteSheetErrorsTest(std::string& reason) {
+    // 필요한 태그가 빠지거나 시트가 없거나 JSON 이 깨지면 파일 이름을 붙여 실패하고 돌던 시트를 그대로 둔다
+    std::vector<loom::FolderFile> real;
+    std::string err;
+    if (!loom::ReadFolderFiles(SideviewAssets(), ".json", "스프라이트 시트", real, err)) {
+        reason = err;
+        return false;
+    }
+    sideview::World world;
+    g_fakeSheets = real;
+    if (!world.LoadSprites({}, err, ReadFakeSheets)) {
+        reason = "원본 그대로인데 실패했다: " + err;
+        return false;
+    }
+    const framework::SpriteAnimSet* before = SheetNamed(world, sideview::kPlayerSheet);
+    struct Case {
+        std::string file;
+        std::string from;  // 비면 파일을 뺀다
+        std::string to;
+        std::string expect;  // 오류의 앞부분
+    };
+    const std::vector<Case> cases = {
+        {"Player.json", "\"name\": \"hurt\"", "\"name\": \"ouch\"", "Player.json: 태그 hurt 가 없다"},
+        {"Walker.json", "\"name\": \"idle\"", "\"name\": \"rest\"", "Walker.json: 태그 idle 가 없다"},
+        {"Boss.json", "", "", "Boss.json: 캐릭터 시트가 없다"},
+        {"Turret.json", "{", "[", "Turret.json: "},
+    };
+    for (const Case& c : cases) {
+        g_fakeSheets.clear();
+        for (const loom::FolderFile& file : real) {
+            if (file.name != c.file) {
+                g_fakeSheets.push_back(file);
+            } else if (!c.from.empty()) {
+                loom::FolderFile changed = file;
+                const size_t at = changed.text.find(c.from);
+                if (at == std::string::npos) {
+                    reason = c.file + " 에서 바꿀 글자를 찾지 못했다(고정 데이터가 바뀌었다)";
+                    return false;
+                }
+                changed.text.replace(at, c.from.size(), c.to);
+                g_fakeSheets.push_back(std::move(changed));
+            }
+        }
+        err.clear();
+        if (world.LoadSprites({}, err, ReadFakeSheets)) {
+            reason = c.expect + " 경우가 성공했다";
+            return false;
+        }
+        if (err.rfind(c.expect, 0) != 0) {
+            reason = "오류가 다르다: " + err + " (기대: " + c.expect + ")";
+            return false;
+        }
+        if (SheetNamed(world, sideview::kPlayerSheet) != before) {
+            reason = "실패했는데 시트가 바뀌었다: " + c.expect;
+            return false;
+        }
+    }
+    return true;
+}
+
+bool RunPlayerAnimTagsTest(std::string& reason) {
+    // 서 있으면 idle, 달리면 run 이고, run 의 첫 프레임은 시트의 길이를 틱으로 올린 만큼 보인 뒤 넘어간다.
+    // 뛰어오르는 동안 jump, 꼭대기를 지나 내려오면 fall 이다
+    sideview::World world;
+    if (!MakeAnimatedWorld(world, kFlatRoom, reason)) {
+        return false;
+    }
+    const sideview::Player& player = world.PlayerState();
+    const framework::SpriteAnimator& anim = player.anim;
+    for (int t = 0; t < kTickLimit && !player.body.grounded; ++t) {
+        world.Step({});
+    }
+    world.Step({});
+    if (anim.Current() != "idle") {
+        reason = "서 있는데 " + std::string(anim.Current()) + " 다";
+        return false;
+    }
+    for (int t = 0; t < kTickLimit && anim.Current() != "run"; ++t) {
+        world.Step(Hold(1));
+    }
+    if (anim.Current() != "run" || anim.ClipFrame() != 0) {
+        reason = "달리는데 run 첫 프레임이 아니다";
+        return false;
+    }
+    const framework::SpriteAnimSet& set = *anim.Set();
+    const framework::AnimClip& run = set.clips[static_cast<size_t>(set.FindClip("run"))];
+    const int firstMs = set.frames[static_cast<size_t>(run.from)].durationMs;
+    const int firstTicks = (firstMs * framework::kTickRate + 999) / 1000;
+    for (int t = 1; t < firstTicks; ++t) {
+        world.Step(Hold(1));
+        if (anim.ClipFrame() != 0) {
+            reason = "run 첫 프레임이 " + std::to_string(t) + " 틱 만에 넘어갔다(기대 " + std::to_string(firstTicks) + ")";
+            return false;
+        }
+    }
+    world.Step(Hold(1));
+    if (run.to > run.from && anim.ClipFrame() != 1) {
+        reason = "run 첫 프레임이 " + std::to_string(firstTicks) + " 틱 뒤에 넘어가지 않았다";
+        return false;
+    }
+    for (int t = 0; t < kTickLimit && anim.Current() != "idle"; ++t) {
+        world.Step({});
+    }
+    world.Step(PressJump());
+    for (int t = 0; t < kStayTicks && player.body.grounded; ++t) {
+        world.Step(Hold(0, true));
+    }
+    if (player.body.grounded || player.body.vy >= 0.0f || anim.Current() != "jump") {
+        reason = "뛰어오르는데 jump 가 아니다";
+        return false;
+    }
+    for (int t = 0; t < kTickLimit && player.body.vy < 0.0f; ++t) {
+        world.Step(Hold(0, true));
+    }
+    world.Step({});
+    if (player.body.grounded || anim.Current() != "fall") {
+        reason = "내려오는데 fall 이 아니다: " + std::string(anim.Current());
+        return false;
+    }
+    return NoRuntimeErrors(world.RuntimeErrors(), reason);
+}
+
+bool RunMobAnimTagsTest(std::string& reason) {
+    // 막기 → 공중 → 걷기 → 서기 순으로 조건이 맞고 시트에 있는 첫 태그를 고른다
+    auto makeSet = [](std::initializer_list<const char*> tags) {
+        framework::SpriteAnimSet set;
+        set.frames.push_back({{0, 0, 1, 1}, 0, 0, 100});
+        for (const char* tag : tags) {
+            set.clips.push_back({tag, 0, 0});
+        }
+        return set;
+    };
+    const framework::SpriteAnimSet full = makeSet({"idle", "walk", "air", "guard"});
+    const framework::SpriteAnimSet walker = makeSet({"idle", "walk"});
+    const framework::SpriteAnimSet idleOnly = makeSet({"idle"});
+    struct Case {
+        bool guarded;
+        bool grounded;
+        float walkSpeed;
+        const framework::SpriteAnimSet* set;
+        std::string_view expect;
+    };
+    const Case cases[] = {
+        {false, true, 0.0f, &full, "idle"},     {false, true, 30.0f, &full, "walk"},
+        {false, false, 30.0f, &full, "air"},    {true, false, 30.0f, &full, "guard"},
+        {false, false, 30.0f, &walker, "walk"}, {false, false, 0.0f, &walker, "idle"},
+        {true, false, 30.0f, &idleOnly, "idle"},
+    };
+    for (size_t i = 0; i < std::size(cases); ++i) {
+        const Case& c = cases[i];
+        sideview::Mob mob;
+        mob.guarded = c.guarded;
+        mob.body.grounded = c.grounded;
+        mob.walkSpeed = c.walkSpeed;
+        const std::string_view tag = sideview::MobAnimTag(mob, *c.set);
+        if (tag != c.expect) {
+            reason = "경우 " + std::to_string(i) + ": " + std::string(tag) + " (기대 " + std::string(c.expect) + ")";
+            return false;
+        }
+    }
+    return true;
+}
+
+bool RunSpritesReloadTest(std::string& reason) {
+    // 시트를 다시 읽으면 플레이어·잡몹 재생기가 새 시트로 옮겨 가고 같은 태그를 튼다
+    sideview::World world;
+    if (!MakeAnimatedWorld(world, kPatrolRoom, reason)) {
+        return false;
+    }
+    const framework::SpriteAnimator& anim = world.PlayerState().anim;
+    for (int t = 0; t < kTickLimit && anim.Current() != "run"; ++t) {
+        world.Step(Hold(1));
+    }
+    const framework::SpriteAnimSet* oldPlayer = anim.Set();
+    std::string err;
+    if (anim.Current() != "run" || !world.LoadSprites(SideviewAssets(), err)) {
+        reason = "달리기 태그가 돌지 않거나 다시 읽기에 실패했다: " + err;
+        return false;
+    }
+    if (anim.Set() == oldPlayer || anim.Current() != "run") {
+        reason = "다시 읽은 뒤 플레이어 재생기가 새 시트의 run 이 아니다";
+        return false;
+    }
+    world.Step(Hold(1));
+    if (!AnimatorsBound(world, reason)) {
+        reason = "다시 읽은 뒤 " + reason;
+        return false;
+    }
+    return NoRuntimeErrors(world.RuntimeErrors(), reason);
+}
+
 }  // namespace
 
 void RunSideviewTests(int& passed, int& failed) {
@@ -2573,4 +2853,9 @@ void RunSideviewTests(int& passed, int& failed) {
     RunTest("Sideview/ldtk_matches_text", RunLdtkMatchesTextTest, passed, failed);
     RunTest("Sideview/ldtk_room_errors", RunLdtkRoomErrorsTest, passed, failed);
     RunTest("Sideview/ldtk_sample_project", RunLdtkSampleProjectTest, passed, failed);
+    RunTest("Sideview/sprites_load", RunSpritesLoadTest, passed, failed);
+    RunTest("Sideview/sprite_sheet_errors", RunSpriteSheetErrorsTest, passed, failed);
+    RunTest("Sideview/player_anim_tags", RunPlayerAnimTagsTest, passed, failed);
+    RunTest("Sideview/mob_anim_tags", RunMobAnimTagsTest, passed, failed);
+    RunTest("Sideview/sprites_reload", RunSpritesReloadTest, passed, failed);
 }

@@ -4,7 +4,7 @@ Aseprite 로 그린 애니메이션을 태그 이름으로 재생하는 2계층 
 
 ## Aseprite 에서 내보내기
 
-Aseprite 파일 하나를 시트 PNG 하나와 JSON 하나로 내보낸다. 명령줄로 내보내면 이렇다.
+Aseprite 파일 하나를 시트 PNG 하나와 JSON 하나로 내보낸다. `python Tools/export_aseprite.py <원본 폴더> <출력 폴더>` 가 폴더 안의 `*.aseprite` 를 파일 이름 순서로 아래 설정으로 내보낸다(Aseprite 실행 파일은 `--aseprite`, 환경 변수 `ASEPRITE`, `PATH`, 흔한 설치 경로 순서로 찾는다). 파일 하나를 명령줄로 내보내면 이렇다.
 
 ```
 aseprite -b Hero.aseprite --sheet Hero.png --data Hero.json --format json-hash --list-tags --list-slices --sheet-pack --trim --border-padding 2 --shape-padding 4
@@ -69,7 +69,7 @@ Aseprite 에서 정하는 것:
 - `DrawAnimFrame(atlas, set, frame, x, y, flipX, flipY, silhouette, tint)`: 피벗이 화면 픽셀 `(x, y)` 에 오게 그린다. 뒤집으면 피벗을 지나는 축에 비친 자리에 그린다. 자리 계산은 헤드리스 `AnimFrameDest` 다.
 - `DrawAnim(atlas, anim, ...)`: 재생기의 지금 프레임을 그린다.
 
-월드 위치(충돌 모양 가운데, [`coordinates.md`](coordinates.md))와 피벗을 어떻게 맞출지는 게임이 정한다. 피벗을 충돌 모양 가운데에 두면 엔티티 위치를 화면 좌표로 바꿔 그대로 넘긴다.
+월드 위치(충돌 모양 가운데, [`coordinates.md`](coordinates.md))와 피벗을 어떻게 맞출지는 게임이 정한다. 피벗을 충돌 모양 가운데에 두면 엔티티 위치를 화면 좌표로 바꿔 그대로 넘긴다. 횡스크롤 샘플은 피벗을 캔버스 아래 가운데에 두고 몸통 아래 가운데에 맞춘다([`sample_sideview.md`](sample_sideview.md) 캐릭터 애니메이션).
 
 ## 지원하지 않는 것
 

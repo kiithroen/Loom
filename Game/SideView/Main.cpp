@@ -1,6 +1,7 @@
 // 횡스크롤 샘플 실행 파일(데스크톱·웹·안드로이드). 방 묶음과 스크립트를 읽어 프레임워크 앱 루프에 연결한다
 #include <cstdint>
 #include <filesystem>
+#include <initializer_list>
 #include <optional>
 #include <string>
 #include <vector>
@@ -62,10 +63,11 @@ int main(int argc, char** argv) {
     const std::filesystem::path assetRoot = framework::GameAssetRoot(LOOM_SIDEVIEW_DIR);
 
     // 방 묶음을 먼저 읽고 스크립트를 읽는다. 다시 읽을 때 방 묶음이 그대로면 진행을 두고 스크립트만 바꾼다.
-    // 아틀라스는 창이 생긴 뒤(onInit) 읽고, 실패하면 돌던 그림을 그대로 둔다
+    // 캐릭터 시트는 시뮬레이션이 읽고, 그림(아틀라스·타일셋·시트 PNG)은 창이 생긴 뒤(onInit) 그 시트로 읽는다. 실패하면 돌던 것을 그대로 둔다
     auto loadAssets = [&](bool initial) {
         std::string roomErr;
         std::string scriptErr;
+        std::string spriteErr;
         std::string atlasErr;
         world.LoadRoomDirectory(assetRoot / "Rooms", roomErr, framework::ReadAssetFolder);
         if (initial) {
@@ -74,8 +76,15 @@ int main(int argc, char** argv) {
         } else {
             world.ReloadScripts(assetRoot / "Scripts", scriptErr, framework::ReadAssetFolder);
         }
-        sheet.Load(assetRoot, atlasErr);
-        overlay.loadError = !roomErr.empty() ? roomErr : (!scriptErr.empty() ? scriptErr : atlasErr);
+        world.LoadSprites(assetRoot / "Assets", spriteErr, framework::ReadAssetFolder);
+        sheet.Load(assetRoot, world.Sprites(), atlasErr);
+        overlay.loadError.clear();
+        for (const std::string* err : {&roomErr, &scriptErr, &spriteErr, &atlasErr}) {
+            if (!err->empty()) {
+                overlay.loadError = *err;
+                break;
+            }
+        }
         if (!overlay.loadError.empty()) {
             TraceLog(LOG_WARNING, "Failed to load assets: %s", overlay.loadError.c_str());
         }

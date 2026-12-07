@@ -16,6 +16,8 @@ namespace {
 constexpr float kEdge = 0.001f;
 // DropThrough 가 몸통을 내리는 거리. kEdge 보다 커야 다음 틱에 발이 원웨이 윗면 아래에 있다고 본다
 constexpr float kDropNudge = 1.0f;
+// 부하 시험 잡몹의 스크립트(시트 이름)
+constexpr std::string_view kStressScript = "Walker";
 
 int TileOf(float px) { return framework::WorldToTile(px, kTileSize); }
 float TileOrigin(int tile) { return framework::TileOrigin(tile, kTileSize); }
@@ -68,6 +70,21 @@ bool World::ReloadScripts(const std::filesystem::path& dir, std::string& error, 
     }
     if (transition_.phase == TransitionPhase::None) {
         CullAndSpawnMobs();
+    }
+    return true;
+}
+
+bool World::LoadSprites(const std::filesystem::path& dir, std::string& error, loom::FolderReader read) {
+    std::vector<CharacterSheet> next;
+    if (!LoadCharacterSheets(dir, next, error, read)) {
+        return false;
+    }
+    // 새 시트로 다시 묶은 뒤에 옛 시트를 버린다(재생기가 옛 시트를 가리키는 동안 없애지 않는다)
+    std::vector<CharacterSheet> old = std::move(sprites_);
+    sprites_ = std::move(next);
+    player_.anim.Bind(SheetFor(kPlayerSheet));
+    for (Mob& mob : mobs_) {
+        mob.anim.Bind(SheetFor(MobScript(mob)));
     }
     return true;
 }
@@ -162,6 +179,7 @@ void World::Respawn() {
     spawnStates_.assign(CurrentRoom().spawns.size(), {});
     player_ = {};
     player_.hp = kTuning.playerMaxHp;
+    player_.anim.Bind(SheetFor(kPlayerSheet));
     Body& body = player_.body;
     body.w = kTuning.playerWidth;
     body.h = kTuning.playerHeight;
@@ -202,6 +220,7 @@ void World::Step(const Input& input) {
         // 그래서 스크립트가 받는 누름·뗌은 짝이 맞는다(모으던 차지가 풀리지 않은 채 남지 않는다)
         LOOM_PROFILE_SCOPE("Transition");
         StepTransition();
+        UpdateAnimations();
         return;
     }
     // 쓰러져 있는 동안은 플레이어 스크립트가 없으므로 이벤트를 보내지 않는다(Send 가 걸러 낸다). 키 이전 상태는 그대로 따라간다
@@ -260,6 +279,42 @@ void World::Step(const Input& input) {
     if (!alive && --player_.deadTicks == 0) {
         Respawn();
     }
+    UpdateAnimations();
+}
+
+void World::UpdateAnimations() {
+    LOOM_PROFILE_SCOPE("Animation");
+    // Play 는 같은 태그가 돌고 있으면 그대로 두므로 틱마다 불러도 된다. 막 바뀐 태그는 이 Step 에서 첫 프레임을 제 길이만큼 시작한다
+    if (player_.anim.Set() != nullptr) {
+        player_.anim.Play(PlayerAnimTag(player_));
+        player_.anim.Step();
+    }
+    for (Mob& mob : mobs_) {
+        if (mob.anim.Set() != nullptr) {
+            mob.anim.Play(MobAnimTag(mob, *mob.anim.Set()));
+            mob.anim.Step();
+        }
+    }
+}
+
+const framework::SpriteAnimSet* World::SheetFor(std::string_view name) const {
+    for (const CharacterSheet& sheet : sprites_) {
+        if (sheet.name == name) {
+            return sheet.set.get();
+        }
+    }
+    return nullptr;
+}
+
+std::string_view World::MobScript(const Mob& mob) const {
+    if (mob.stress) {
+        return kStressScript;
+    }
+    const Room& room = CurrentRoom();
+    if (mob.spawnPoint < 0 || mob.spawnPoint >= static_cast<int>(room.spawns.size())) {
+        return {};
+    }
+    return room.spawns[static_cast<size_t>(mob.spawnPoint)].script;
 }
 
 // 몸통 전체가 문 높이 안에 든 채로 문에 붙어 그쪽으로 밀고 있으면 전환을 시작한다
@@ -689,6 +744,7 @@ void World::SpawnMob(size_t spawnIndex) {
     mob.body.y = TileOrigin(point.ty + 1) - mob.body.h * 0.5f;
     // 나타날 때 플레이어 쪽을 본다
     mob.body.facing = player_.body.x < mob.body.x ? -1 : 1;
+    mob.anim.Bind(SheetFor(point.script));
     const int index = mobs_.Spawn(*sched, point.script, {}, std::move(mob));
     if (index >= 0) {
         spawnStates_[spawnIndex].instance = mobs_[static_cast<size_t>(index)].instance;
@@ -734,7 +790,8 @@ int World::SpawnStressMobs(int count) {
         mob.body.x = framework::CenterFromMinEdge(TileOrigin(tx) + slack * frac, mob.body.w);
         mob.body.y = TileOrigin(ty + 1) - mob.body.h * 0.5f;
         mob.body.facing = i % 2 == 0 ? 1 : -1;
-        if (mobs_.Spawn(*sched, "Walker", {}, std::move(mob)) < 0) {
+        mob.anim.Bind(SheetFor(kStressScript));
+        if (mobs_.Spawn(*sched, kStressScript, {}, std::move(mob)) < 0) {
             break;
         }
         ++spawned;
