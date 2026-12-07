@@ -15,6 +15,7 @@
 #include "Framework/DebugFont.h"
 #include "Framework/GraphicsBaseline.h"
 #include "Framework/SceneShader.h"
+#include "Framework/SpriteAnimDraw.h"
 #include "Framework/SpriteGlow.h"
 #include "TestSupport.h"
 #include "raylib.h"
@@ -1086,6 +1087,86 @@ bool TestDebugFont(std::string& error) {
     return true;
 }
 
+// Aseprite 가 내보낸 고정 데이터(Tests/SpriteAnim/hero.png·hero.json)를 LoadSpriteAnim 으로 읽어 프레임마다 네 가지 뒤집기로
+// 그린다. 그려진 불투명 영역이 AnimFrameDest 자리와 같고, 그 안의 픽셀이 PNG 의 프레임 사각형을 같은 축으로 뒤집은 값인지 본다
+bool TestSpriteAnim(std::string& error) {
+    const fs::path dir = fs::path(LOOM_TESTS_DIR) / "SpriteAnim";
+    framework::SpriteAnimSet set;
+    framework::AtlasTexture atlas;
+    if (framework::LoadSpriteAnim(dir, "missing.json", BLACK, set, atlas, error) || !set.frames.empty() || atlas.IsLoaded()) {
+        error = "없는 JSON 을 읽었다고 했거나 set·atlas 를 바꿨다";
+        return false;
+    }
+    error.clear();
+    if (!framework::LoadSpriteAnim(dir, "hero.json", BLACK, set, atlas, error)) {
+        return false;
+    }
+    Image sheet = LoadImage((dir / set.image).string().c_str());
+    ImageFormat(&sheet, PIXELFORMAT_UNCOMPRESSED_R8G8B8A8);
+    const auto* sheetPixels = static_cast<const Color*>(sheet.data);
+    constexpr int kW = 48;
+    constexpr int kH = 48;
+    const int px = kW / 2;
+    const int py = kH / 2 + 6;
+    RenderTexture2D target = LoadRenderTexture(kW, kH);
+    for (int frame = 0; frame < static_cast<int>(set.frames.size()) && error.empty(); ++frame) {
+        for (int flip = 0; flip < 4 && error.empty(); ++flip) {
+            const bool flipX = (flip & 1) != 0;
+            const bool flipY = (flip & 2) != 0;
+            BeginTextureMode(target);
+            ClearBackground(BLANK);
+            framework::DrawAnimFrame(atlas, set, frame, px, py, flipX, flipY, false, WHITE);
+            EndTextureMode();
+            const std::vector<Color> pixels = ReadTexture<Color>(target.texture);
+            const framework::AnimRect dst = framework::AnimFrameDest(set, frame, px, py, flipX, flipY);
+            const framework::AnimRect& src = set.frames[static_cast<size_t>(frame)].src;
+            for (int y = 0; y < kH && error.empty(); ++y) {
+                for (int x = 0; x < kW; ++x) {
+                    const Color got = pixels[static_cast<size_t>(y) * kW + x];
+                    const bool inside = x >= dst.x && x < dst.x + dst.w && y >= dst.y && y < dst.y + dst.h;
+                    Color want = BLANK;
+                    if (inside) {
+                        const int sx = src.x + (flipX ? dst.w - 1 - (x - dst.x) : x - dst.x);
+                        const int sy = src.y + (flipY ? dst.h - 1 - (y - dst.y) : y - dst.y);
+                        want = sheetPixels[static_cast<size_t>(sy) * sheet.width + sx];
+                    }
+                    if (!SameColor(got, want)) {
+                        error = "프레임 " + std::to_string(frame) + " 뒤집기 " + std::to_string(flip) + " (" + std::to_string(x) + "," +
+                                std::to_string(y) + ") 가 " + ColorText(got) + " 다(기대 " + ColorText(want) + ")";
+                        break;
+                    }
+                }
+            }
+        }
+    }
+    // 재생기의 지금 프레임을 그리는 DrawAnim 은 같은 프레임을 DrawAnimFrame 으로 그린 것과 같다
+    if (error.empty()) {
+        framework::SpriteAnimator anim(&set);
+        anim.Play(set.clips.back().name);
+        for (int t = 0; t < 20; ++t) {
+            anim.Step();
+        }
+        std::vector<Color> drawn[2];
+        for (int i = 0; i < 2; ++i) {
+            BeginTextureMode(target);
+            ClearBackground(BLANK);
+            if (i == 0) {
+                framework::DrawAnim(atlas, anim, px, py, true, false, false, WHITE);
+            } else {
+                framework::DrawAnimFrame(atlas, set, anim.Frame(), px, py, true, false, false, WHITE);
+            }
+            EndTextureMode();
+            drawn[i] = ReadTexture<Color>(target.texture);
+        }
+        if (!std::equal(drawn[0].begin(), drawn[0].end(), drawn[1].begin(), drawn[1].end(), SameColor)) {
+            error = "DrawAnim 이 재생기의 지금 프레임을 그리지 않았다";
+        }
+    }
+    UnloadRenderTexture(target);
+    UnloadImage(sheet);
+    return error.empty();
+}
+
 bool NoWindow(std::string& error) {
     error = "숨긴 창의 그래픽 컨텍스트를 만들지 못했다";
     return false;
@@ -1124,5 +1205,6 @@ void RunRenderTests(int& passed, int& failed) {
     RunTest("Render/crt_scanline_mask", TestCrtScanlineMask, passed, failed);
     RunTest("Render/crt_curvature", TestCrtCurvature, passed, failed);
     RunTest("Render/debug_font", TestDebugFont, passed, failed);
+    RunTest("Render/sprite_anim", TestSpriteAnim, passed, failed);
     CloseWindow();
 }

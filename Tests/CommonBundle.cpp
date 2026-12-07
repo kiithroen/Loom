@@ -11,4 +11,5 @@ void RunTestBundle(bool update, int& passed, int& failed) {
     RunCoreRuntimeTests(passed, failed);
     RunFrameworkTests(passed, failed);
     RunFrameworkDataTests(passed, failed);
+    RunSpriteAnimTests(passed, failed);
 }

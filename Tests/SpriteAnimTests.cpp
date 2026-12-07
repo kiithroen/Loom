@@ -1,0 +1,605 @@
+// 스프라이트 애니메이션 헤드리스 테스트. Aseprite 가 내보낸 고정 데이터(Tests/SpriteAnim/hero.json)와 작은 시트 JSON 으로
+// framework::ParseAsepriteSheet 의 읽기·오류를, 따로 짠 참조 모델(태그를 프레임 순서로 펼치고 길이를 ms × 틱 레이트로 누적)로
+// framework::SpriteAnimator 의 프레임 순서·시간·끝남·대기열을, framework::AnimFrameDest 의 피벗·뒤집기 자리를 확인한다
+
+#include <algorithm>
+#include <cstdint>
+#include <string>
+#include <string_view>
+#include <vector>
+
+#include "Framework/Json.h"
+#include "Framework/SpriteAnim.h"
+#include "Framework/WorldSpace.h"
+#include "TestSupport.h"
+
+namespace {
+
+using framework::AnimClip;
+using framework::AnimDirection;
+using framework::AnimLoop;
+using framework::AnimPlayOptions;
+using framework::AnimRect;
+using framework::JsonValue;
+using framework::SpriteAnimator;
+using framework::SpriteAnimSet;
+
+bool LoadFixture(SpriteAnimSet& set, std::string& json, std::string& reason) {
+    json = ReadAll(fs::path(LOOM_TESTS_DIR) / "SpriteAnim" / "hero.json");
+    if (json.empty()) {
+        reason = "Tests/SpriteAnim/hero.json 을 읽지 못했다";
+        return false;
+    }
+    std::string error;
+    if (!framework::ParseAsepriteSheet(json, set, error)) {
+        reason = "고정 데이터를 읽지 못했다: " + error;
+        return false;
+    }
+    return true;
+}
+
+int RawInt(const JsonValue& obj, const char* key) {
+    int v = -1;
+    const JsonValue* p = obj.Find(key);
+    if (p != nullptr) {
+        p->GetInt(v);
+    }
+    return v;
+}
+
+// 원래 JSON 을 파서 없이 직접 읽어 세트와 맞춰 본다
+bool RunFixtureMatchesRawTest(std::string& reason) {
+    SpriteAnimSet set;
+    std::string json;
+    if (!LoadFixture(set, json, reason)) {
+        return false;
+    }
+    JsonValue root;
+    std::string error;
+    if (!framework::ParseJson(json, root, error)) {
+        reason = error;
+        return false;
+    }
+    const JsonValue& frames = *root.Find("frames");
+    const JsonValue& meta = *root.Find("meta");
+    if (set.frames.size() != frames.Members().size() || set.frames.empty()) {
+        reason = "프레임 수가 다르다";
+        return false;
+    }
+    for (size_t i = 0; i < set.frames.size(); ++i) {
+        const auto& [key, f] = frames.Members()[i];
+        // 해시 형식의 키는 "이름 번호.aseprite" 이고 멤버 순서가 프레임 순서다
+        if (key.find(" " + std::to_string(i) + ".") == std::string::npos) {
+            reason = "해시 멤버 순서가 프레임 순서가 아니다: " + key;
+            return false;
+        }
+        const JsonValue& rect = *f.Find("frame");
+        const JsonValue& placed = *f.Find("spriteSourceSize");
+        const framework::AnimFrame& a = set.frames[i];
+        if (a.src.x != RawInt(rect, "x") || a.src.y != RawInt(rect, "y") || a.src.w != RawInt(rect, "w") ||
+            a.src.h != RawInt(rect, "h") || a.offsetX != RawInt(placed, "x") || a.offsetY != RawInt(placed, "y") ||
+            a.durationMs != RawInt(f, "duration")) {
+            reason = "프레임 " + std::to_string(i) + " 값이 원래 JSON 과 다르다";
+            return false;
+        }
+        if (set.canvasWidth != RawInt(*f.Find("sourceSize"), "w") || set.canvasHeight != RawInt(*f.Find("sourceSize"), "h")) {
+            reason = "캔버스 크기가 다르다";
+            return false;
+        }
+    }
+    if (set.sheetWidth != RawInt(*meta.Find("size"), "w") || set.sheetHeight != RawInt(*meta.Find("size"), "h") ||
+        set.image != meta.Find("image")->AsString()) {
+        reason = "meta 의 size·image 가 다르다";
+        return false;
+    }
+    const JsonValue& tags = *meta.Find("frameTags");
+    if (set.clips.size() != tags.Items().size()) {
+        reason = "태그 수가 다르다";
+        return false;
+    }
+    const char* directions[] = {"forward", "reverse", "pingpong", "pingpong_reverse"};
+    for (size_t i = 0; i < tags.Items().size(); ++i) {
+        const JsonValue& t = tags.Items()[i];
+        const AnimClip& c = set.clips[i];
+        const JsonValue* repeat = t.Find("repeat");
+        const int rawRepeat = repeat == nullptr ? 0 : std::stoi(repeat->AsString());
+        if (c.name != t.Find("name")->AsString() || c.from != RawInt(t, "from") || c.to != RawInt(t, "to") ||
+            t.Find("direction")->AsString() != directions[static_cast<int>(c.direction)] || c.repeat != rawRepeat) {
+            reason = "태그 " + c.name + " 값이 원래 JSON 과 다르다";
+            return false;
+        }
+    }
+    const JsonValue& key = meta.Find("slices")->Items()[0].Find("keys")->Items()[0];
+    if (set.pivotX != RawInt(*key.Find("bounds"), "x") + RawInt(*key.Find("pivot"), "x") ||
+        set.pivotY != RawInt(*key.Find("bounds"), "y") + RawInt(*key.Find("pivot"), "y")) {
+        reason = "피벗이 슬라이스 bounds + pivot 이 아니다";
+        return false;
+    }
+    // 고정 데이터는 방향 네 가지와 끝없는·끝있는 반복을 모두 담아야 아래 테스트가 의미가 있다
+    bool seen[4] = {};
+    bool finite = false;
+    bool endless = false;
+    for (const AnimClip& c : set.clips) {
+        seen[static_cast<int>(c.direction)] = true;
+        (c.repeat == 0 ? endless : finite) = true;
+    }
+    if (!(seen[0] && seen[1] && seen[2] && seen[3] && finite && endless)) {
+        reason = "고정 데이터의 태그가 방향·반복 경우를 다 담지 않는다";
+        return false;
+    }
+    return true;
+}
+
+// 작은 json-array 시트. 오류 테스트가 한 곳씩 바꿔 쓴다
+constexpr std::string_view kSmallSheet = R"({"frames":[
+ {"filename":"a 0","frame":{"x":0,"y":0,"w":4,"h":4},"rotated":false,"trimmed":false,"spriteSourceSize":{"x":0,"y":0,"w":4,"h":4},"sourceSize":{"w":4,"h":4},"duration":100},
+ {"filename":"a 1","frame":{"x":4,"y":0,"w":4,"h":4},"rotated":false,"trimmed":false,"spriteSourceSize":{"x":0,"y":0,"w":4,"h":4},"sourceSize":{"w":4,"h":4},"duration":50}],
+ "meta":{"image":"a.png","size":{"w":8,"h":4},
+  "frameTags":[{"name":"walk","from":0,"to":1,"direction":"forward","color":"#000000ff"}],
+  "slices":[]}})";
+
+std::string Replace(std::string_view text, std::string_view from, std::string_view to, int occurrence = 0) {
+    std::string s(text);
+    size_t at = s.find(from);
+    for (int i = 0; i < occurrence && at != std::string::npos; ++i) {
+        at = s.find(from, at + 1);
+    }
+    if (at == std::string::npos) {
+        return "찾지 못함";
+    }
+    s.replace(at, from.size(), to);
+    return s;
+}
+
+bool RunArrayFormatTest(std::string& reason) {
+    SpriteAnimSet set;
+    std::string error;
+    if (!framework::ParseAsepriteSheet(kSmallSheet, set, error)) {
+        reason = error;
+        return false;
+    }
+    if (set.frames.size() != 2 || set.frames[1].src.x != 4 || set.frames[1].durationMs != 50 || set.clips.size() != 1 ||
+        set.clips[0].repeat != 0 || set.clips[0].direction != AnimDirection::Forward) {
+        reason = "json-array 프레임·태그를 순서대로 읽지 못했다";
+        return false;
+    }
+    if (set.pivotX != set.canvasWidth / 2 || set.pivotY != set.canvasHeight / 2) {
+        reason = "피벗 슬라이스가 없으면 캔버스 가운데여야 한다";
+        return false;
+    }
+    const std::string withPivot =
+        Replace(kSmallSheet, R"("slices":[])",
+                R"("slices":[{"name":"other","keys":[{"frame":0,"bounds":{"x":0,"y":0,"w":1,"h":1},"pivot":{"x":0,"y":0}}]},)"
+                R"({"name":"pivot","keys":[{"frame":0,"bounds":{"x":1,"y":2,"w":2,"h":2},"pivot":{"x":1,"y":1}}]}])");
+    if (!framework::ParseAsepriteSheet(withPivot, set, error) || set.pivotX != 2 || set.pivotY != 3) {
+        reason = "피벗 슬라이스의 bounds + pivot 을 쓰지 않았다: " + error;
+        return false;
+    }
+    const std::string withRepeat = Replace(kSmallSheet, R"("direction":"forward")", R"("direction":"pingpong","repeat":3)");
+    if (!framework::ParseAsepriteSheet(withRepeat, set, error) || set.clips[0].repeat != 3) {
+        reason = "숫자 repeat 를 읽지 못했다: " + error;
+        return false;
+    }
+    return true;
+}
+
+bool RunErrorsTest(std::string& reason) {
+    struct Case {
+        std::string json;
+        std::string_view prefix;
+    };
+    const Case cases[] = {
+        {Replace(kSmallSheet, R"("rotated":false)", R"("rotated":true)"), "frames[0]"},
+        {Replace(kSmallSheet, R"("x":4,"y":0)", R"("x":5,"y":0)"), "frames[1]"},
+        {Replace(kSmallSheet, R"("duration":50)", R"("duration":0)"), "frames[1]"},
+        {Replace(kSmallSheet, R"("sourceSize":{"w":4,"h":4})", R"("sourceSize":{"w":5,"h":4})", 1), "frames[1]"},
+        {Replace(kSmallSheet, R"("spriteSourceSize":{"x":0,"y":0,"w":4,"h":4})",
+                 R"("spriteSourceSize":{"x":1,"y":0,"w":4,"h":4})"), "frames[0]"},
+        {Replace(kSmallSheet, R"("to":1)", R"("to":2)"), "meta.frameTags[0]"},
+        {Replace(kSmallSheet, R"("direction":"forward")", R"("direction":"sideways")"), "meta.frameTags[0]"},
+        {Replace(kSmallSheet, R"("direction":"forward")", R"("direction":"forward","repeat":"-1")"), "meta.frameTags[0]"},
+        {Replace(kSmallSheet, R"("color":"#000000ff"})",
+                 R"("color":"#000000ff"},{"name":"walk","from":1,"to":1,"direction":"forward"})"), "meta.frameTags[1]"},
+        {Replace(kSmallSheet, R"("slices":[])",
+                 R"("slices":[{"name":"pivot","keys":[{"frame":0,"bounds":{"x":0,"y":0,"w":2,"h":2}}]}])"), "meta.slices[0]"},
+        {Replace(kSmallSheet, R"("image":"a.png")", R"("image":"C:/a.png")"), "meta"},
+        {Replace(kSmallSheet, R"("image":"a.png")", R"("image":"/a.png")"), "meta"},
+        {Replace(kSmallSheet, R"("size":{"w":8,"h":4})", R"("size":{"w":8})"), "meta.size"},
+        {R"({"frames":[],"meta":{"size":{"w":8,"h":4}}})", "frames"},
+        {R"({"frames":)", "1:"},
+    };
+    {
+        SpriteAnimSet set;
+        std::string error;
+        if (!framework::ParseAsepriteSheet(kSmallSheet, set, error)) {
+            reason = "바꾸기 전 시트가 읽혀야 한다: " + error;
+            return false;
+        }
+    }
+    for (const Case& c : cases) {
+        SpriteAnimSet set;
+        set.image = "그대로";
+        std::string error;
+        if (framework::ParseAsepriteSheet(c.json, set, error)) {
+            reason = "실패해야 하는데 성공했다(기대 위치 " + std::string(c.prefix) + ")";
+            return false;
+        }
+        if (error.compare(0, c.prefix.size(), c.prefix) != 0) {
+            reason = "오류 위치가 " + std::string(c.prefix) + " 가 아니다: " + error;
+            return false;
+        }
+        if (set.image != "그대로") {
+            reason = "실패했는데 out 이 바뀌었다";
+            return false;
+        }
+    }
+    return true;
+}
+
+// 참조 모델: 한 태그를 재생 규칙대로 펼친 프레임 순서. legStarts 는 두 번째 구간부터 각 구간의 첫 원소 위치다
+struct Expanded {
+    std::vector<int> order;
+    std::vector<size_t> legStarts;
+    bool finite = false;
+};
+
+int LegsFor(const AnimClip& c, AnimLoop loop) {
+    const bool pingpong = c.direction == AnimDirection::PingPong || c.direction == AnimDirection::PingPongReverse;
+    switch (loop) {
+        case AnimLoop::Loop: return -1;
+        case AnimLoop::Once: return pingpong ? 2 : 1;
+        case AnimLoop::Default: return c.repeat == 0 ? -1 : c.repeat;
+    }
+    return -1;
+}
+
+void AppendClip(const AnimClip& c, AnimLoop loop, size_t limit, Expanded& out) {
+    const bool pingpong = c.direction == AnimDirection::PingPong || c.direction == AnimDirection::PingPongReverse;
+    bool forward = c.direction == AnimDirection::Forward || c.direction == AnimDirection::PingPong;
+    const int legs = LegsFor(c, loop);
+    const size_t begin = out.order.size();
+    for (int leg = 0; (legs < 0 || leg < legs) && out.order.size() < limit; ++leg) {
+        std::vector<int> pass;
+        for (int i = 0; i <= c.to - c.from; ++i) {
+            pass.push_back(forward ? c.from + i : c.to - i);
+        }
+        // 핑퐁은 꺾는 프레임을 앞 구간 끝에서 이미 보였다(프레임이 하나면 다시 보인다)
+        const size_t skip = (pingpong && leg > 0 && c.from != c.to) ? 1 : 0;
+        if (leg > 0) {
+            out.legStarts.push_back(out.order.size());
+        }
+        out.order.insert(out.order.end(), pass.begin() + static_cast<long>(skip), pass.end());
+        if (pingpong) {
+            forward = !forward;
+        }
+    }
+    if (out.order.size() > limit) {
+        out.order.resize(limit);
+    }
+    out.finite = legs >= 0;
+    (void)begin;
+}
+
+// expanded 를 재생할 때 시각 elapsed(ms × 틱 레이트)에 보일 위치. finite 이고 끝을 지났으면 order.size()
+size_t IndexAt(const SpriteAnimSet& set, const std::vector<int>& order, int64_t elapsed) {
+    int64_t end = 0;
+    for (size_t i = 0; i < order.size(); ++i) {
+        end += static_cast<int64_t>(set.frames[static_cast<size_t>(order[i])].durationMs) * framework::kTickRate;
+        if (elapsed < end) {
+            return i;
+        }
+    }
+    return order.size();
+}
+
+// Play(a) 다음 Queue(b)(b 가 비면 없음)를 같은 틱에 부르고 매 틱 Step 한 결과를 참조 모델과 맞춘다
+bool CheckAgainstModel(const SpriteAnimSet& set, std::string_view a, AnimLoop loopA, std::string_view b, float speed,
+                       int ticks, std::string& reason) {
+    const int clipA = set.FindClip(a);
+    const int clipB = b.empty() ? -1 : set.FindClip(b);
+    Expanded first;
+    AppendClip(set.clips[static_cast<size_t>(clipA)], loopA, 100000, first);
+    Expanded all = first;
+    if (clipB >= 0 && first.finite) {
+        Expanded second;
+        AppendClip(set.clips[static_cast<size_t>(clipB)], AnimLoop::Default, 100000, second);
+        for (size_t s : second.legStarts) {
+            all.legStarts.push_back(s + first.order.size());
+        }
+        all.order.insert(all.order.end(), second.order.begin(), second.order.end());
+        all.finite = second.finite;
+    }
+    const size_t switchAt = first.order.size();  // 대기열 태그의 첫 원소 위치
+
+    SpriteAnimator anim(&set);
+    AnimPlayOptions options;
+    options.loop = loopA;
+    options.speed = speed;
+    anim.Play(a, options);
+    if (clipB >= 0) {
+        AnimPlayOptions queued;
+        queued.speed = speed;
+        anim.Queue(b, queued);
+    }
+    const int64_t perTick = static_cast<int64_t>(speed * 1000.0f + 0.5f);
+    const std::string label = std::string(a) + (b.empty() ? "" : " → " + std::string(b)) + " 배속 " + std::to_string(speed);
+    size_t previous = 0;
+    for (int t = 0; t < ticks; ++t) {
+        anim.Step();
+        const int64_t elapsed = perTick * t;  // 시작 틱(t = 0)은 시간을 더하지 않는다
+        const size_t index = IndexAt(set, all.order, elapsed);
+        const bool ended = all.finite && index >= all.order.size();
+        const int expectedFrame = all.order[std::min(index, all.order.size() - 1)];
+        if (anim.Frame() != expectedFrame || anim.IsFinished() != ended || anim.IsPlaying() == ended) {
+            reason = label + ": 틱 " + std::to_string(t) + " 프레임 " + std::to_string(anim.Frame()) + " (기대 " +
+                     std::to_string(expectedFrame) + "), 끝남 " + std::to_string(anim.IsFinished());
+            return false;
+        }
+        const bool finishedNow = (clipB >= 0 && first.finite && previous < switchAt && index >= switchAt) ||
+                                 (ended && t > 0 && previous < all.order.size());
+        bool loopedNow = false;
+        for (size_t s : all.legStarts) {
+            loopedNow = loopedNow || (t > 0 && previous < s && index >= s);
+        }
+        if (anim.JustFinished() != finishedNow || anim.JustLooped() != loopedNow) {
+            reason = label + ": 틱 " + std::to_string(t) + " JustFinished " + std::to_string(anim.JustFinished()) +
+                     " (기대 " + std::to_string(finishedNow) + "), JustLooped " + std::to_string(anim.JustLooped()) +
+                     " (기대 " + std::to_string(loopedNow) + ")";
+            return false;
+        }
+        const std::string_view expectedClip = (clipB >= 0 && index >= switchAt) ? b : a;
+        if (anim.Current() != expectedClip) {
+            reason = label + ": 틱 " + std::to_string(t) + " 태그 " + std::string(anim.Current());
+            return false;
+        }
+        previous = index;
+    }
+    return true;
+}
+
+bool RunSequenceModelTest(std::string& reason) {
+    SpriteAnimSet set;
+    std::string json;
+    if (!LoadFixture(set, json, reason)) {
+        return false;
+    }
+    const AnimLoop loops[] = {AnimLoop::Default, AnimLoop::Loop, AnimLoop::Once};
+    const float speeds[] = {1.0f, 0.5f, 3.0f};
+    for (const AnimClip& c : set.clips) {
+        for (AnimLoop loop : loops) {
+            for (float speed : speeds) {
+                if (!CheckAgainstModel(set, c.name, loop, "", speed, 400, reason)) {
+                    return false;
+                }
+            }
+        }
+    }
+    // 끝이 있는 태그 뒤의 대기열 태그는 남은 시간을 이어서 쓴다
+    for (const AnimClip& a : set.clips) {
+        for (const AnimClip& b : set.clips) {
+            if (!CheckAgainstModel(set, a.name, AnimLoop::Once, b.name, 1.0f, 300, reason)) {
+                return false;
+            }
+        }
+    }
+    return true;
+}
+
+// 바뀐 프레임만 모은 순서(Aseprite 재생 규칙: 반복은 한 방향 통과 수, 핑퐁은 꺾는 프레임을 한 번만 보인다)
+std::vector<int> ShownOrder(const SpriteAnimSet& set, std::string_view name, AnimLoop loop, size_t count) {
+    SpriteAnimator anim(&set);
+    AnimPlayOptions options;
+    options.loop = loop;
+    anim.Play(name, options);
+    std::vector<int> order{anim.Frame()};
+    for (int t = 0; t < 2000 && order.size() < count && !anim.IsFinished(); ++t) {
+        anim.Step();
+        if (anim.FrameChanged()) {
+            order.push_back(anim.Frame());
+        }
+    }
+    return order;
+}
+
+bool RunAsepriteOrderTest(std::string& reason) {
+    SpriteAnimSet set;
+    std::string json;
+    if (!LoadFixture(set, json, reason)) {
+        return false;
+    }
+    struct Case {
+        const char* name;
+        AnimLoop loop;
+        std::vector<int> clipOrder;  // 태그 from 기준 위치
+    };
+    // 고정 데이터 태그: run 2..5 핑퐁, back 2..4 역방향 2회, ppr 2..4 역핑퐁 3회, hit 4..5 정방향 1회
+    const Case cases[] = {
+        {"run", AnimLoop::Default, {0, 1, 2, 3, 2, 1, 0, 1, 2}},
+        {"run", AnimLoop::Once, {0, 1, 2, 3, 2, 1, 0}},
+        {"back", AnimLoop::Default, {2, 1, 0, 2, 1, 0}},
+        {"ppr", AnimLoop::Default, {2, 1, 0, 1, 2, 1, 0}},
+        {"hit", AnimLoop::Default, {0, 1}},
+    };
+    for (const Case& c : cases) {
+        const int clip = set.FindClip(c.name);
+        if (clip < 0) {
+            reason = std::string("고정 데이터에 태그 ") + c.name + " 가 없다";
+            return false;
+        }
+        std::vector<int> expected;
+        for (int p : c.clipOrder) {
+            expected.push_back(set.clips[static_cast<size_t>(clip)].from + p);
+        }
+        const std::vector<int> actual = ShownOrder(set, c.name, c.loop, expected.size() + 1);
+        const bool finite = c.loop != AnimLoop::Default || set.clips[static_cast<size_t>(clip)].repeat != 0;
+        const std::vector<int> head(actual.begin(), actual.begin() + static_cast<long>(std::min(actual.size(), expected.size())));
+        if (head != expected || (finite && actual.size() != expected.size())) {
+            std::string got;
+            for (int f : actual) {
+                got += std::to_string(f) + " ";
+            }
+            reason = std::string(c.name) + " 순서가 다르다: " + got;
+            return false;
+        }
+    }
+    return true;
+}
+
+int TicksFor(int durationMs) { return (durationMs * framework::kTickRate + 999) / 1000; }
+
+bool RunPlayControlTest(std::string& reason) {
+    SpriteAnimSet set;
+    std::string json;
+    if (!LoadFixture(set, json, reason)) {
+        return false;
+    }
+    const AnimClip& idle = set.clips[static_cast<size_t>(set.FindClip("idle"))];
+    const int firstTicks = TicksFor(set.frames[static_cast<size_t>(idle.from)].durationMs);
+    SpriteAnimator anim(&set);
+    if (anim.Play("없는 태그") || anim.Frame() != -1 || !anim.Current().empty()) {
+        reason = "모르는 이름이 상태를 바꿨다";
+        return false;
+    }
+    // 시작 틱은 시간을 더하지 않으므로 첫 프레임은 Step firstTicks 번 동안 보이고 그다음 Step 에서 넘어간다
+    anim.Play("idle");
+    for (int t = 0; t < firstTicks; ++t) {
+        anim.Step();
+    }
+    // 같은 태그를 다시 부르면 그대로 이어진다
+    anim.Play("idle");
+    if (anim.Frame() != idle.from) {
+        reason = "첫 프레임이 제 길이보다 일찍 넘어갔다";
+        return false;
+    }
+    anim.Step();
+    if (anim.Frame() != idle.from + 1 || !anim.FrameChanged()) {
+        reason = "같은 태그 Play 가 위치를 되돌렸거나 첫 프레임 길이가 틀렸다";
+        return false;
+    }
+    anim.Play("idle", {AnimLoop::Default, 1.0f, true});
+    if (anim.Frame() != idle.from) {
+        reason = "restart 가 처음으로 돌아가지 않았다";
+        return false;
+    }
+    anim.Pause();
+    for (int t = 0; t < 100; ++t) {
+        anim.Step();
+    }
+    if (anim.Frame() != idle.from || anim.IsPlaying()) {
+        reason = "Pause 중에 진행했다";
+        return false;
+    }
+    anim.Play("idle");
+    for (int t = 0; t <= firstTicks; ++t) {
+        anim.Step();
+    }
+    if (anim.Frame() != idle.from + 1) {
+        reason = "Pause 뒤 Play 가 이어서 돌지 않았다";
+        return false;
+    }
+    anim.Stop();
+    if (anim.Frame() != idle.from || anim.IsPlaying() || anim.Current() != "idle") {
+        reason = "Stop 이 첫 프레임으로 돌아가 멈추지 않았다";
+        return false;
+    }
+    anim.SetSpeed(0.0f);
+    anim.Play("idle");
+    for (int t = 0; t < 1000; ++t) {
+        anim.Step();
+    }
+    if (anim.Frame() != idle.from || !anim.IsPlaying()) {
+        reason = "배속 0 에서 진행했다";
+        return false;
+    }
+
+    // 끝없는 태그 뒤의 대기열은 틀지 않고, 아무것도 돌지 않으면 Queue 가 바로 튼다
+    SpriteAnimator looping(&set);
+    looping.Play("run");
+    looping.Queue("idle");
+    for (int t = 0; t < 1000; ++t) {
+        looping.Step();
+    }
+    SpriteAnimator idleStart(&set);
+    if (looping.Current() != "run" || !idleStart.Queue("idle") || idleStart.Current() != "idle" || !idleStart.IsPlaying()) {
+        reason = "대기열 규칙이 틀렸다";
+        return false;
+    }
+    // 끝난 태그를 다시 Play 하면 처음부터다
+    SpriteAnimator once(&set);
+    once.Play("hit");
+    for (int t = 0; t < 1000 && !once.IsFinished(); ++t) {
+        once.Step();
+    }
+    const int hitFrom = set.clips[static_cast<size_t>(set.FindClip("hit"))].from;
+    if (!once.IsFinished() || !once.Play("hit") || once.Frame() != hitFrom || !once.IsPlaying()) {
+        reason = "끝난 태그를 다시 틀지 않았다";
+        return false;
+    }
+
+    // Bind: 같은 이름 태그가 있으면 처음부터, 없으면 비운다
+    SpriteAnimSet reordered = set;
+    std::reverse(reordered.clips.begin(), reordered.clips.end());
+    SpriteAnimSet withoutRun = set;
+    withoutRun.clips.erase(withoutRun.clips.begin() + set.FindClip("run"));
+    SpriteAnimator bound(&set);
+    bound.Play("run");
+    for (int t = 0; t < 40; ++t) {
+        bound.Step();
+    }
+    bound.Bind(&reordered);
+    if (bound.Current() != "run" || bound.Frame() != set.clips[static_cast<size_t>(set.FindClip("run"))].from) {
+        reason = "Bind 가 같은 이름 태그를 처음부터 틀지 않았다";
+        return false;
+    }
+    bound.Bind(&withoutRun);
+    if (!bound.Current().empty() || bound.Frame() != -1 || bound.IsPlaying()) {
+        reason = "Bind 가 없는 태그를 비우지 않았다";
+        return false;
+    }
+    return true;
+}
+
+bool RunFrameDestTest(std::string& reason) {
+    SpriteAnimSet set;
+    std::string json;
+    if (!LoadFixture(set, json, reason)) {
+        return false;
+    }
+    const int x = 100;
+    const int y = 50;
+    for (int i = 0; i < static_cast<int>(set.frames.size()); ++i) {
+        const framework::AnimFrame& f = set.frames[static_cast<size_t>(i)];
+        const AnimRect plain = framework::AnimFrameDest(set, i, x, y, false, false);
+        // 피벗이 (x, y) 에 오면 캔버스 왼쪽 위는 (x - pivot) 이고 그림은 캔버스 안 오프셋 자리다
+        if (plain.x != x - set.pivotX + f.offsetX || plain.y != y - set.pivotY + f.offsetY || plain.w != f.src.w ||
+            plain.h != f.src.h) {
+            reason = "뒤집지 않은 자리가 틀렸다";
+            return false;
+        }
+        // 뒤집으면 피벗을 지나는 축에 비친다: 축에서 왼쪽 끝까지와 반대쪽 끝까지 거리가 같다
+        const AnimRect fx = framework::AnimFrameDest(set, i, x, y, true, false);
+        const AnimRect fy = framework::AnimFrameDest(set, i, x, y, false, true);
+        if (x - plain.x != fx.x + fx.w - x || fx.y != plain.y || y - plain.y != fy.y + fy.h - y || fy.x != plain.x) {
+            reason = "뒤집은 자리가 피벗 축에 비치지 않는다";
+            return false;
+        }
+    }
+    const AnimRect none = framework::AnimFrameDest(set, static_cast<int>(set.frames.size()), x, y, false, false);
+    if (none.w != 0 || none.h != 0 || framework::AnimFrameDest(set, -1, x, y, false, false).w != 0) {
+        reason = "범위 밖 프레임이 크기 0 이 아니다";
+        return false;
+    }
+    return true;
+}
+
+}  // namespace
+
+void RunSpriteAnimTests(int& passed, int& failed) {
+    RunTest("SpriteAnim/fixture_matches_raw", RunFixtureMatchesRawTest, passed, failed);
+    RunTest("SpriteAnim/array_format", RunArrayFormatTest, passed, failed);
+    RunTest("SpriteAnim/errors", RunErrorsTest, passed, failed);
+    RunTest("SpriteAnim/sequence_model", RunSequenceModelTest, passed, failed);
+    RunTest("SpriteAnim/aseprite_order", RunAsepriteOrderTest, passed, failed);
+    RunTest("SpriteAnim/play_control", RunPlayControlTest, passed, failed);
+    RunTest("SpriteAnim/frame_dest", RunFrameDestTest, passed, failed);
+}
