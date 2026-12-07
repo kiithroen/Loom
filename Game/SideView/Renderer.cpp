@@ -2,7 +2,6 @@
 
 #include <algorithm>
 #include <array>
-#include <cctype>
 #include <cmath>
 #include <cstdint>
 #include <cstdio>
@@ -29,7 +28,6 @@ constexpr Color kError{255, 96, 96, 255};
 constexpr Color kHpFull{252, 216, 120, 255};
 constexpr Color kHpEmpty{60, 60, 84, 255};
 constexpr Color kBossHp{236, 120, 255, 255};
-// 띠 배경 알파는 선형 블렌딩 기준이다. sRGB 블렌딩보다 어두운 덮개 뒤가 더 비치므로 높게 잡는다
 constexpr Color kBannerBack{10, 10, 18, 245};
 constexpr Color kBannerTitle{255, 228, 96, 255};
 
@@ -413,38 +411,62 @@ void DrawActors(const SpriteSheet& sheet, const World& world, int camX) {
     }
 }
 
-// 라벨 뒤에 체력 칸을 왼쪽부터 채워 그린다
+// 아래 UI 함수는 UI 레이어 좌표(가상 해상도 × kUiScale)로 그린다. 글자는 한글 글꼴(framework::DrawDebugText) 한 줄이 UI 16픽셀이다
+constexpr int kUiWidth = kVirtualWidth * kUiScale;
+constexpr int kUiHeight = kVirtualHeight * kUiScale;
+constexpr int kUiHudHeight = kHudHeight * kUiScale;
+constexpr int kUiPad = 12;
+
+// 라벨 뒤에 체력 칸을 왼쪽부터 채워 그린다. 칸 크기는 게임 픽셀 기준(kHpPip*)이다
 void DrawHpBar(int x, int y, const char* label, int hp, int maxHp, Color full) {
-    DrawText(label, x, y, 10, kHudText);
-    const int barX = x + MeasureText(label, 10) + 4;
+    framework::DrawDebugText(label, x, y, kHudText);
+    const int barX = x + framework::MeasureDebugText(label) + 8;
     for (int i = 0; i < maxHp; ++i) {
-        DrawRectangle(barX + i * (kHpPipW + kHpPipGap), y, kHpPipW, kHpPipH, i < hp ? full : kHpEmpty);
+        DrawRectangle(barX + i * (kHpPipW + kHpPipGap) * kUiScale, y, kHpPipW * kUiScale, kHpPipH * kUiScale,
+                      i < hp ? full : kHpEmpty);
     }
 }
 
-}  // namespace
+// HP 칸 하나를 그린 폭(UI 픽셀)
+int HpBarWidth(const char* label, int maxHp) {
+    return framework::MeasureDebugText(label) + 8 + maxHp * (kHpPipW + kHpPipGap) * kUiScale;
+}
 
-// 어빌리티를 쓰는 조작
-const char* AbilityHint(Ability ability) {
+// 띠에 보이는 어빌리티 이름. 방 데이터의 이름(AbilityName)과 따로 둔다
+const char* AbilityTitle(Ability ability) {
     switch (ability) {
-        case Ability::Slide: return framework::IsTouchOverlayActive() ? "DOWN + C" : "DOWN + DASH";
+        case Ability::Slide: return "슬라이드";
     }
     return "";
 }
 
+// 어빌리티를 쓰는 조작
+const char* AbilityHint(Ability ability) {
+    switch (ability) {
+        case Ability::Slide: return framework::IsTouchOverlayActive() ? "아래 + C" : "아래 + 대시";
+    }
+    return "";
+}
+
+// 가운데 맞춰 그린다
+void DrawCenteredText(const char* text, int y, Color color, int scale = 1) {
+    framework::DrawDebugText(text, (kUiWidth - framework::MeasureDebugText(text, scale)) / 2, y, color, scale);
+}
+
 // 얻은 어빌리티 이름과 조작을 HUD 바로 아래 띠에 그린다(방 위쪽 두 줄쯤을 가린다)
 void DrawAbilityBanner(Ability ability) {
-    char title[48];
-    std::snprintf(title, sizeof(title), "%s UNLOCKED", AbilityName(ability));
-    for (char* c = title; *c; ++c) {
-        *c = static_cast<char>(std::toupper(static_cast<unsigned char>(*c)));
-    }
-    const char* hint = AbilityHint(ability);
-    const int y = kHudHeight + 2;
-    DrawRectangle(0, y, kVirtualWidth, 34, kBannerBack);
-    DrawText(title, (kVirtualWidth - MeasureText(title, 20)) / 2, y + 3, 20, kBannerTitle);
-    DrawText(hint, (kVirtualWidth - MeasureText(hint, 10)) / 2, y + 23, 10, kHudText);
+    char title[64];
+    std::snprintf(title, sizeof(title), "%s 획득", AbilityTitle(ability));
+    const int y = kUiHudHeight + 2 * kUiScale;
+    const int titleH = framework::DebugTextHeight(2);
+    const int hintH = framework::DebugTextHeight();
+    const int h = titleH + hintH + 3 * kUiPad / 2;
+    DrawRectangle(0, y, kUiWidth, h, kBannerBack);
+    DrawCenteredText(title, y + kUiPad / 2, kBannerTitle, 2);
+    DrawCenteredText(AbilityHint(ability), y + kUiPad / 2 + titleH + kUiPad / 2, kHudText);
 }
+
+}  // namespace
 
 framework::PostFxSettings BloomSettings() {
     framework::PostFxSettings settings;
@@ -453,7 +475,6 @@ framework::PostFxSettings BloomSettings() {
 
 void RenderWorld(const World& world, const SpriteSheet& sheet, const RenderOverlay& overlay) {
     framework::ClearCanvas(kSky);
-    const Room& room = world.CurrentRoom();
     const int camX = world.CameraX();
 
     // 스크롤 중에는 새 방 좌표에서 prevOffsetX 에 붙은 옛 방도 함께 그린다
@@ -498,30 +519,31 @@ void RenderWorld(const World& world, const SpriteSheet& sheet, const RenderOverl
         }
     }
 
+}
+
+void RenderUi(const World& world, const RenderOverlay& overlay) {
     LOOM_PROFILE_SCOPE("Hud");
     const Player& player = world.PlayerState();
-    DrawRectangle(0, 0, kVirtualWidth, kHudHeight, kHudBack);
-    DrawText(room.name.c_str(), 6, 6, 10, kHudText);
-    DrawHpBar(80, 6, "HP", player.hp, kTuning.playerMaxHp, kHpFull);
+    const int textY = (kUiHudHeight - framework::DebugTextHeight()) / 2;
+    DrawRectangle(0, 0, kUiWidth, kUiHudHeight, kHudBack);
+    framework::DrawDebugText(world.CurrentRoom().name.c_str(), kUiPad, textY, kHudText);
+    DrawHpBar(80 * kUiScale, textY, "HP", player.hp, kTuning.playerMaxHp, kHpFull);
     if (const Mob* boss = world.FindBoss()) {
         // 보스 칸은 오른쪽 끝에 맞춘다
-        const int barW = boss->maxHp * (kHpPipW + kHpPipGap);
-        const int x = kVirtualWidth - 6 - barW - MeasureText("BOSS", 10) - 4;
-        DrawHpBar(x, 6, "BOSS", std::max(0, boss->hp), boss->maxHp, kBossHp);
+        const int x = kUiWidth - kUiPad - HpBarWidth("BOSS", boss->maxHp);
+        DrawHpBar(x, textY, "BOSS", std::max(0, boss->hp), boss->maxHp, kBossHp);
     }
     if (world.AbilityBannerTicks() > 0) {
         DrawAbilityBanner(world.BannerAbility());
     }
     if (overlay.paused) {
-        const int w = MeasureText("PAUSE", 10);
-        DrawText("PAUSE", (kVirtualWidth - w) / 2, kHudHeight + 8, 10, kHudText);
+        DrawCenteredText("일시정지", kUiHudHeight + 8 * kUiScale, kHudText);
     }
     // 로드 오류가 먼저다. 없으면 스크립트 런타임 오류 중 첫 것(원인일 가능성이 가장 크다)을 보인다
     if (!overlay.loadError.empty()) {
-        framework::DrawErrorStrip(overlay.loadError, kVirtualWidth, kVirtualHeight, kHudBack, kError);
+        framework::DrawErrorStrip(overlay.loadError, kUiWidth, kUiHeight, kHudBack, kError);
     } else if (!world.RuntimeErrors().empty()) {
-        framework::DrawErrorStrip(loom::FormatDiagnostic(world.RuntimeErrors().front()), kVirtualWidth, kVirtualHeight, kHudBack,
-                                  kError);
+        framework::DrawErrorStrip(loom::FormatDiagnostic(world.RuntimeErrors().front()), kUiWidth, kUiHeight, kHudBack, kError);
     }
 }
 

@@ -94,6 +94,7 @@ int main(int argc, char** argv) {
     config.title = "Loom Sideview";
     config.virtualWidth = sideview::kVirtualWidth;
     config.virtualHeight = sideview::kVirtualHeight;
+    config.uiScale = sideview::kUiScale;
     config.tickRate = framework::kTickRate;
     config.hdr = true;
     config.postFx = sideview::BloomSettings();
@@ -148,6 +149,7 @@ int main(int argc, char** argv) {
         framework::SetAberration(world.Aberration().Amplitude());
         sideview::RenderWorld(world, sheet, overlay);
     };
+    hooks.onUiRender = [&](int, int) { sideview::RenderUi(world, overlay); };
 
 #ifdef LOOM_ENABLE_DEBUG_UI
     // 게임 탭 없이 공통 Loom / Time 탭과 Render 탭만 보인다

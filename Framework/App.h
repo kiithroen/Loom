@@ -28,6 +28,9 @@ struct AppConfig {
     std::string storageId;
     int virtualWidth = 320;
     int virtualHeight = 180;
+    // UI 레이어 배율. 0 보다 크면 가상 해상도의 이 배수 크기 UI 레이어(Canvas::SetUiScale)를 만들고 캔버스를 다시 그릴 때마다
+    // onUiRender 로 그린다. 글자·HUD 를 게임 픽셀보다 촘촘하게 그릴 때 쓴다
+    int uiScale = 0;
     int initialScale = 3;
     int tickRate = 60;
     TouchOverlay touchOverlay = TouchOverlay::Auto;
@@ -52,6 +55,8 @@ struct AppHooks {
     std::function<void()> onSuspend;
     std::function<void(const InputState&)> onTick;
     std::function<void(int virtualWidth, int virtualHeight)> onRender;
+    // AppConfig::uiScale 가 0 보다 크면 onRender 바로 뒤에 UI 레이어(가상 해상도 × uiScale)에 그린다. 투명으로 지운 뒤 부른다
+    std::function<void(int uiWidth, int uiHeight)> onUiRender;
     std::function<void(Canvas&)> onOverlayRender;
     std::function<bool()> shouldBlockMouse;
     std::function<bool()> shouldBlockKeyboard;
@@ -60,7 +65,8 @@ struct AppHooks {
 
 // 고정 저해상도 RenderTexture2D 에 그리고 정수 스케일링(또는 화면비를 지킨 늘이기)과 레터박스로 창에 출력한다.
 // hdr 이면 색 버퍼가 RGBA16F 선형 값이고, Begin ~ End 동안 표준 스프라이트 셰이더로 그린다. End 뒤 ApplyPostFx 로 블룸을
-// 만들고, 출력할 때 최종 패스가 블룸을 더해 채널별 클램프와 sRGB 변환을 한다. LDR 캔버스는 CRT 를 켜면 CRT 패스로 출력한다
+// 만들고, 출력할 때 최종 패스가 블룸을 더해 채널별 클램프와 sRGB 변환을 한다. LDR 캔버스는 CRT 를 켜면 CRT 패스로 출력한다.
+// UI 레이어를 켜면 출력할 때 캔버스(후처리·CRT·색수차까지) 위에 같은 출력 사각형으로 덮는다
 class Canvas {
 public:
     Canvas(int width, int height, bool hdr = false, const PostFxSettings& postFx = {});
@@ -93,6 +99,15 @@ public:
     // integerScaling 은 출력할 때와 같아야 한다(앱 창은 CurrentOptions().integerScaling)
     Vector2 ScreenToCanvas(Vector2 screenPos, bool integerScaling) const;
 
+    // UI 레이어: 캔버스의 scale 배 크기 RGBA8(sRGB 값, 점 필터) 텍스처이고 만들 때 투명으로 지운다. 0 이하면 없앤다.
+    // 같은 배율이면 아무 일도 하지 않는다. 다른 렌더 텍스처에 그리는 중에는 부르지 않는다
+    void SetUiScale(int scale);
+    int UiScale() const { return uiScale_; }
+    // UI 레이어에 그리기를 시작한다(투명으로 지운다). 보통 알파 블렌딩으로 그리면 레이어에는 미리 곱한 알파로 쌓여서, 출력할 때
+    // 반투명 UI 도 캔버스 위에 한 번 알파 블렌딩한 것과 같다. 그리는 동안 블렌드 모드를 바꾸지 않는다. UI 레이어가 없으면 아무 일도 하지 않는다
+    void BeginUi();
+    void EndUi();
+
     void SetRightReserved(int px) { rightReserved_ = px > 0 ? px : 0; }
     int RightReserved() const { return rightReserved_; }
     int Width() const { return width_; }
@@ -115,6 +130,8 @@ private:
     std::unique_ptr<CrtFilter> crt_;
     CrtSettings crtSettings_;
     float aberration_ = 0.0f;
+    int uiScale_ = 0;
+    RenderTexture2D ui_{};
 };
 
 // 키보드·마우스(터치 오버레이 포함)는 디버그 UI 가 잡고 있을 때 따로 끌 수 있다. 게임패드는 항상 읽는다

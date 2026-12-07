@@ -15,9 +15,17 @@ struct RenderOverlay {
     std::string loadError;
 };
 
-// 가상 해상도(kVirtualWidth x kVirtualHeight) HDR 캔버스에 HUD 와 카메라가 비추는 방을 그린다. 캐릭터(플레이어·잡몹·보스)는
-// 뒷벽 횃불과 폭발의 점광원 근처에서만 림 라이트를 받고, 어둡게 깐 뒷벽과 타일은 같은 빛을 확산으로 받는다. 아틀라스가 없으면(불러오기 실패) 판정 사각형을 도형으로 그린다
+// UI 레이어 배율(framework::AppConfig::uiScale). HUD·띠·글자는 가상 해상도의 이 배수 레이어에 그린다
+inline constexpr int kUiScale = 2;
+
+// 가상 해상도(kVirtualWidth x kVirtualHeight) HDR 캔버스에 카메라가 비추는 방을 그린다(맨 위 kHudHeight 줄은 UI 레이어의 HUD 가 덮는다).
+// 캐릭터(플레이어·잡몹·보스)는 뒷벽 횃불과 폭발의 점광원 근처에서만 림 라이트를 받고, 어둡게 깐 뒷벽과 타일은 같은 빛을 확산으로 받는다.
+// 아틀라스가 없으면(불러오기 실패) 판정 사각형을 도형으로 그린다
 void RenderWorld(const World& world, const SpriteSheet& sheet, const RenderOverlay& overlay);
+
+// UI 레이어(가상 해상도 × kUiScale, Canvas::BeginUi 안)에 HUD(방 이름, 체력 칸, 보스 체력 칸), 어빌리티 띠, 일시정지, 오류 띠를 그린다.
+// 글자는 한글 글꼴(framework::DrawDebugText)이다
+void RenderUi(const World& world, const RenderOverlay& overlay);
 
 // 앱과 캡처 도구가 같이 쓰는 블룸 설정
 framework::PostFxSettings BloomSettings();

@@ -1234,6 +1234,67 @@ bool TestPresentScaling(std::string& error) {
     return true;
 }
 
+// UI 레이어: 캔버스의 2배 해상도로 그린 UI 가 출력할 때 캔버스(LDR 그대로, HDR 최종 패스) 위에 같은 사각형으로 덮인다.
+// 투명한 곳은 캔버스 색, 불투명한 곳은 UI 색, 반투명은 캔버스 위에 한 번 알파 블렌딩한 색이다. UI 한 픽셀은 캔버스 반 픽셀이고,
+// 다시 그리면 지난 UI 는 지워진다
+bool TestUiLayer(std::string& error) {
+    constexpr int kW = 8;
+    constexpr int kH = 4;
+    constexpr int kUi = 2;
+    constexpr int kScale = 4;  // 출력은 캔버스 4배라 UI 한 픽셀은 화면 2픽셀이다
+    constexpr int kScreenW = kW * kScale;
+    const Color base = {40, 90, 160, 255};
+    const Color solid = {250, 210, 60, 255};
+    const Color glass = {255, 40, 40, 128};
+    for (const bool hdr : {false, true}) {
+        PostFxSettings noBloom;
+        noBloom.bloom = false;
+        Canvas canvas(kW, kH, hdr, noBloom);
+        canvas.SetUiScale(kUi);
+        if (canvas.UiScale() != kUi) {
+            error = "UI 배율이 남지 않았다";
+            return false;
+        }
+        canvas.Begin();
+        framework::ClearCanvas(base);
+        canvas.End();
+        // 처음 그린 꽉 찬 UI 는 다음 그리기에서 지워져야 한다
+        canvas.BeginUi();
+        DrawRectangle(0, 0, kW * kUi, kH * kUi, solid);
+        canvas.EndUi();
+        canvas.BeginUi();
+        DrawRectangle(3, 0, 1, kH * kUi, solid);  // UI 열 3 = 화면 열 6..7
+        DrawRectangle(10, 2, 4, 4, glass);        // UI (10..13, 2..5) = 화면 (20..27, 4..11)
+        canvas.EndUi();
+
+        const std::vector<Color> pixels = PresentedPixels(canvas, kScale);
+        const float a = glass.a / 255.0f;
+        const std::string where = hdr ? "HDR" : "LDR";
+        for (int y = 0; y < kH * kScale; ++y) {
+            for (int x = 0; x < kScreenW; ++x) {
+                const Color got = pixels[static_cast<size_t>(y) * kScreenW + x];
+                const bool inSolid = x >= 6 && x < 8;
+                const bool inGlass = x >= 20 && x < 28 && y >= 4 && y < 12;
+                Color want = inSolid ? solid : base;
+                int tolerance = 0;
+                if (inGlass) {
+                    want = {static_cast<unsigned char>(std::lround(glass.r * a + base.r * (1.0f - a))),
+                            static_cast<unsigned char>(std::lround(glass.g * a + base.g * (1.0f - a))),
+                            static_cast<unsigned char>(std::lround(glass.b * a + base.b * (1.0f - a))), 255};
+                    tolerance = 2;  // 레이어의 미리 곱한 8비트 값과 출력 블렌딩의 반올림
+                }
+                if (std::abs(got.r - want.r) > tolerance || std::abs(got.g - want.g) > tolerance ||
+                    std::abs(got.b - want.b) > tolerance) {
+                    error = where + " (" + std::to_string(x) + ", " + std::to_string(y) + ") 은 " + ColorText(want) +
+                            " 이어야 하는데 " + ColorText(got) + " 다";
+                    return false;
+                }
+            }
+        }
+    }
+    return true;
+}
+
 bool NoWindow(std::string& error) {
     error = "숨긴 창의 그래픽 컨텍스트를 만들지 못했다";
     return false;
@@ -1274,5 +1335,6 @@ void RunRenderTests(int& passed, int& failed) {
     RunTest("Render/debug_font", TestDebugFont, passed, failed);
     RunTest("Render/sprite_anim", TestSpriteAnim, passed, failed);
     RunTest("Render/present_scaling", TestPresentScaling, passed, failed);
+    RunTest("Render/ui_layer", TestUiLayer, passed, failed);
     CloseWindow();
 }

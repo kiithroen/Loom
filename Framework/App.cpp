@@ -13,6 +13,7 @@
 #include "Framework/SceneShader.h"
 #include "Framework/Storage.h"
 #include "Loom/Assert.h"
+#include "rlgl.h"
 
 #ifdef __EMSCRIPTEN__
 #include <emscripten/emscripten.h>
@@ -449,6 +450,7 @@ struct AppState {
           loop(cfg.tickRate),
           touchOverlayActive(config.touchOverlay == TouchOverlay::On) {
         canvas->SetCrt(cfg.crt);
+        canvas->SetUiScale(cfg.uiScale);
     }
 
     // 저장 파일을 불러오는 동안(웹 IndexedDB)은 레터박스 색만 칠하고, 끝난 첫 프레임에 onInit 을 부른다
@@ -624,6 +626,7 @@ struct AppState {
             break;
         }
         canvas->SetRightReserved(reserved);
+        canvas->SetUiScale(config.uiScale);
         canvasDrawn = false;
     }
 
@@ -705,6 +708,11 @@ struct AppState {
                 LOOM_PROFILE_SCOPE("Flush");
                 canvas->End();
                 SyncGpuIfMeasuring();
+            }
+            if (canvas->UiScale() > 0 && hooks.onUiRender) {
+                canvas->BeginUi();
+                hooks.onUiRender(canvas->Width() * canvas->UiScale(), canvas->Height() * canvas->UiScale());
+                canvas->EndUi();
             }
             canvasDrawn = true;
         }
@@ -808,6 +816,7 @@ Canvas::Canvas(int width, int height, bool hdr, const PostFxSettings& postFx)
 }
 
 Canvas::~Canvas() {
+    SetUiScale(0);
     if (shaders_) {
         postFx_.reset();
         shaders_.reset();
@@ -854,6 +863,45 @@ void Canvas::SetCrt(const CrtSettings& settings) {
     }
 }
 
+void Canvas::SetUiScale(int scale) {
+    scale = std::max(0, scale);
+    if (scale == uiScale_) {
+        return;
+    }
+    if (uiScale_ > 0) {
+        UnloadRenderTexture(ui_);
+        ui_ = {};
+    }
+    uiScale_ = scale;
+    if (uiScale_ > 0) {
+        ui_ = LoadRenderTexture(width_ * uiScale_, height_ * uiScale_);
+        SetTextureFilter(ui_.texture, TEXTURE_FILTER_POINT);
+        // 새 텍스처 내용은 정해져 있지 않다. 처음 그리기 전에 출력해도 비어 보이게 지운다
+        BeginTextureMode(ui_);
+        ClearBackground(BLANK);
+        EndTextureMode();
+    }
+}
+
+void Canvas::BeginUi() {
+    if (uiScale_ <= 0) {
+        return;
+    }
+    BeginTextureMode(ui_);
+    ClearBackground(BLANK);
+    // 색은 보통 알파 블렌딩, 알파는 1 - (1 - a)(1 - 밑 알파) 로 쌓으면 레이어가 미리 곱한 알파가 된다(출력은 BLEND_ALPHA_PREMULTIPLY)
+    rlSetBlendFactorsSeparate(RL_SRC_ALPHA, RL_ONE_MINUS_SRC_ALPHA, RL_ONE, RL_ONE_MINUS_SRC_ALPHA, RL_FUNC_ADD, RL_FUNC_ADD);
+    BeginBlendMode(BLEND_CUSTOM_SEPARATE);
+}
+
+void Canvas::EndUi() {
+    if (uiScale_ <= 0) {
+        return;
+    }
+    EndBlendMode();
+    EndTextureMode();
+}
+
 Rectangle Canvas::ComputeDestRect(int screenW, int screenH, bool integerScaling) const {
     float sw = static_cast<float>(screenW);
     float sh = static_cast<float>(screenH);
@@ -880,13 +928,17 @@ void Canvas::PresentTo(int targetWidth, int targetHeight, Color letterboxColor, 
     Rectangle dst = ComputeDestRect(targetWidth, targetHeight, integerScaling);
     if (postFx_) {
         postFx_->Composite(target_.texture, dst, aberration_);
-        return;
-    }
-    if (CrtActive()) {
+    } else if (CrtActive()) {
         crt_->Draw(target_.texture, dst, crtSettings_);
-        return;
+    } else {
+        DrawTexturePro(target_.texture, src, dst, {0.0f, 0.0f}, 0.0f, WHITE);
     }
-    DrawTexturePro(target_.texture, src, dst, {0.0f, 0.0f}, 0.0f, WHITE);
+    if (uiScale_ > 0) {
+        const Rectangle uiSrc = {0.0f, 0.0f, static_cast<float>(ui_.texture.width), -static_cast<float>(ui_.texture.height)};
+        BeginBlendMode(BLEND_ALPHA_PREMULTIPLY);
+        DrawTexturePro(ui_.texture, uiSrc, dst, {0.0f, 0.0f}, 0.0f, WHITE);
+        EndBlendMode();
+    }
 }
 
 Vector2 Canvas::ScreenToCanvas(Vector2 screenPos, bool integerScaling) const {

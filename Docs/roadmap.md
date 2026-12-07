@@ -26,7 +26,7 @@ Loom 스크립트 엔진과 raylib 기반 Pyxel 스타일 레트로 게임(PC·�
     - 에디터에서 할 일: 보스 `ram` 의 이벤트와 `attack` 슬라이스는 배치 Lua 스크립트로 넣었고 Aseprite UI 로 넣어 본 적이 없다. UI 에서 셀 속성(Cel Properties)의 User Data 에 이벤트를 적고 슬라이스를 그려 내보냈을 때 같은 JSON(`meta.layers[].cels[].data`, `meta.slices`)이 나오는지, 프레임마다 다른 상자 키를 쓰려면 환경 설정 "Prefer slice keyframes" 를 켜야 하는지 본다
 - **시작할 때 할 일**
   - `Game/SideView/` 를 `Project/<이름>/` 으로 복사하고 네임스페이스, CMake 타깃(`<이름>_sim`·`loom_<이름>`·테스트·캡처 도구, `loom_sources_exist` 로 감싼다), `build.bat <이름>` 대상, `host_manifest.json`, 웹 페이지와 안드로이드 플레이버를 따로 만든다
-  - 게임 화면 글꼴을 골라 게임 에셋에 넣는다. 프레임워크의 디버그 글꼴(Neo둥근모, [`architecture.md`](architecture.md) 디버그 글꼴)은 오류 띠 같은 개발용 글자에만 쓴다
+  - 게임 화면 글꼴을 골라 게임 에셋에 넣고, 복사한 UI 레이어의 글자를 그 글꼴로 바꾼다. 지금 횡스크롤 UI 레이어는 프레임워크의 디버그 글꼴(Neo둥근모, [`architecture.md`](architecture.md) 디버그 글꼴)로 한글을 그린다
   - 게임 문서는 `Docs/project_<이름>.md` 하나로 시작한다(`sample_*` 문서와 같은 구성). [`architecture.md`](architecture.md) 타깃 표, [`build.md`](build.md), `AGENTS.md`(읽을 문서, `loom.exe check` 명령, 빌드 대상)에 더한다
 - **첫 목표**: 시작부터 어빌리티 하나와 보스 하나를 거쳐 끝까지 10~15분에 도는 한 판을 만들어 다른 사람에게 플레이테스트를 받는다. 조작감과 카메라는 이 한 판 위에서 다듬는다
 
