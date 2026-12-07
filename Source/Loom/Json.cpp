@@ -392,6 +392,8 @@ private:
             }
         }
         // strtod 는 널 종료 문자열이 필요해 토큰을 복사한다. 문법 검사를 마친 토큰만 넘긴다
+        double value = 0.0;
+#if defined(__ANDROID__)
         char small[64];
         std::string large;
         const char* cstr = small;
@@ -402,7 +404,20 @@ private:
             large.assign(token);
             cstr = large.c_str();
         }
-        const double value = std::strtod(cstr, nullptr);
+        char* end = nullptr;
+        value = std::strtod(cstr, &end);
+        if (end != cstr + token.size()) {
+            return FailAt(start, "숫자 형식이 잘못되었다");
+        }
+#else
+        const auto [ptr, ec] = std::from_chars(token.data(), token.data() + token.size(), value);
+        if (ec == std::errc::result_out_of_range) {
+            return FailAt(start, "숫자가 표현 범위를 넘는다");
+        }
+        if (ec != std::errc{} || ptr != token.data() + token.size()) {
+            return FailAt(start, "숫자 형식이 잘못되었다");
+        }
+#endif
         if (!std::isfinite(value)) {
             return FailAt(start, "숫자가 표현 범위를 넘는다");
         }
@@ -720,7 +735,12 @@ bool Convert(const JsonValue& v, float& out) {
     if (!v.IsNumber()) {
         return false;
     }
-    out = static_cast<float>(v.AsNumber());
+    const double d = v.AsNumber();
+    if (d < -static_cast<double>(std::numeric_limits<float>::max()) ||
+        d > static_cast<double>(std::numeric_limits<float>::max())) {
+        return false;
+    }
+    out = static_cast<float>(d);
     return true;
 }
 

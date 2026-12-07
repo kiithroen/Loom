@@ -1,6 +1,6 @@
 #include "Framework/Ldtk.h"
 
-#include <cmath>
+#include <limits>
 #include <utility>
 
 namespace framework::ldtk {
@@ -30,8 +30,14 @@ struct Reader : loom::JsonReader {
         if (!v->IsArray() || v->Items().size() != 2 || !v->Items()[0].IsNumber() || !v->Items()[1].IsNumber()) {
             return Fail(path, std::string(key) + " 가 [x, y] 숫자 배열이 아니다");
         }
-        x = static_cast<float>(v->Items()[0].AsNumber());
-        y = static_cast<float>(v->Items()[1].AsNumber());
+        const double dx = v->Items()[0].AsNumber();
+        const double dy = v->Items()[1].AsNumber();
+        const double maxF = static_cast<double>(std::numeric_limits<float>::max());
+        if (dx < -maxF || dx > maxF || dy < -maxF || dy > maxF) {
+            return Fail(path, std::string(key) + " 가 float 범위를 넘는다");
+        }
+        x = static_cast<float>(dx);
+        y = static_cast<float>(dy);
         return true;
     }
 
@@ -87,6 +93,9 @@ struct Reader : loom::JsonReader {
             !ReadLayerType(obj, "__type", path, out.type) || !ReadInt(obj, "gridSize", path, out.gridSize)) {
             return false;
         }
+        if (out.gridSize <= 0) {
+            return Fail(path, "gridSize 는 1 이상이어야 한다");
+        }
         const JsonValue* values = obj.Find("intGridValues");
         if (values == nullptr || values->IsNull()) {
             return true;
@@ -138,6 +147,9 @@ struct Reader : loom::JsonReader {
             !ReadInt(obj, "padding", path, out.padding)) {
             return false;
         }
+        if (out.pxWidth < 0 || out.pxHeight < 0 || out.gridSize <= 0 || out.spacing < 0 || out.padding < 0) {
+            return Fail(path, "타일셋 크기·간격은 0 이상, tileGridSize 는 1 이상이어야 한다");
+        }
         const JsonValue* rel = Require(obj, "relPath", path);
         if (rel == nullptr) {
             return false;
@@ -175,6 +187,9 @@ struct Reader : loom::JsonReader {
             if (flip < 0 || flip > 3) {
                 return Fail(where, "f(뒤집기 비트)가 0 ~ 3 이 아니다");
             }
+            if (tile.srcX < 0 || tile.srcY < 0 || tile.id < 0) {
+                return Fail(where, "타일 src 와 t 는 0 이상이어야 한다");
+            }
             tile.flipX = (flip & 1) != 0;
             tile.flipY = (flip & 2) != 0;
             out.push_back(tile);
@@ -194,15 +209,19 @@ struct Reader : loom::JsonReader {
             !ReadInt(obj, "__pxTotalOffsetX", path, offsetX) || !ReadInt(obj, "__pxTotalOffsetY", path, offsetY)) {
             return false;
         }
+        if (out.gridSize <= 0 || out.cellWidth < 0 || out.cellHeight < 0) {
+            return Fail(path, "__gridSize 는 1 이상, __cWid/__cHei 는 0 이상이어야 한다");
+        }
         if (offsetX != 0 || offsetY != 0) {
             return Fail(path, "레이어 오프셋은 지원하지 않는다");
         }
         if (const JsonValue* tileset = obj.Find("__tilesetDefUid"); tileset != nullptr && !tileset->IsNull()) {
-            if (!tileset->GetInt(out.tilesetDefUid)) {
-                return Fail(path, "__tilesetDefUid 가 정수가 아니다");
+            if (!tileset->GetInt(out.tilesetDefUid) || out.tilesetDefUid < 0) {
+                return Fail(path, "__tilesetDefUid 가 0 이상 정수가 아니다");
             }
         }
-        if (!ReadTiles(obj, out.type == LayerType::Tiles ? "gridTiles" : "autoLayerTiles", path, out.tiles)) {
+        if (out.type != LayerType::Entities &&
+            !ReadTiles(obj, out.type == LayerType::Tiles ? "gridTiles" : "autoLayerTiles", path, out.tiles)) {
             return false;
         }
         if (!out.tiles.empty() && out.tilesetDefUid < 0) {
@@ -280,12 +299,22 @@ struct Reader : loom::JsonReader {
             return false;
         }
         const JsonValue* external = root.Find("externalLevels");
-        if (external != nullptr && external->IsBool() && external->AsBool()) {
-            return Fail("", "레벨을 따로 저장한 프로젝트(externalLevels)는 지원하지 않는다");
+        if (external != nullptr && !external->IsNull()) {
+            if (!external->IsBool()) {
+                return Fail("", "externalLevels 가 불리언이 아니다");
+            }
+            if (external->AsBool()) {
+                return Fail("", "레벨을 따로 저장한 프로젝트(externalLevels)는 지원하지 않는다");
+            }
         }
         const JsonValue* worlds = root.Find("worlds");
-        if (worlds != nullptr && worlds->IsArray() && !worlds->Items().empty()) {
-            return Fail("", "여러 월드(worlds)는 지원하지 않는다");
+        if (worlds != nullptr && !worlds->IsNull()) {
+            if (!worlds->IsArray()) {
+                return Fail("", "worlds 가 배열이 아니다");
+            }
+            if (!worlds->Items().empty()) {
+                return Fail("", "여러 월드(worlds)는 지원하지 않는다");
+            }
         }
         const JsonValue* defs = Require(root, "defs", "");
         if (defs == nullptr) {
