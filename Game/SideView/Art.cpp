@@ -87,11 +87,13 @@ bool SpriteSheet::DrawAnim(const framework::SpriteAnimator& anim, int x, int y, 
     return anim.Set() != nullptr && DrawFrame(*anim.Set(), anim.Frame(), x, y, flipX, flash, tint);
 }
 
-void SpriteSheet::DrawTile(const tileset::Tile& tile, int x, int y) const {
+void SpriteSheet::DrawTileId(int id, int x, int y, bool flipX, bool flipY) const {
     if (!tiles_) {
         return;
     }
-    tiles_->Draw(Rect(tile.x, tile.y, tile.w, tile.h), x, y, false, false, false, WHITE);
+    const int sx = tileset::kPadding + (id % tileset::kColumns) * (tileset::kTileSize + tileset::kSpacing);
+    const int sy = tileset::kPadding + (id / tileset::kColumns) * (tileset::kTileSize + tileset::kSpacing);
+    tiles_->Draw(Rect(sx, sy, tileset::kTileSize, tileset::kTileSize), x, y, flipX, flipY, false, WHITE);
 }
 
 }  // namespace sideview

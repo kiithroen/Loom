@@ -72,6 +72,21 @@ struct Door {
     bool operator==(const Door&) const = default;
 };
 
+// 방에 까는 타일셋(Assets/tileset.png) 타일 하나. (x, y) 는 방 왼쪽 위 기준 그림 왼쪽 위(월드 픽셀)이고 그림은 칸 한 개 크기다.
+// id 는 LDtk 타일 번호(AtlasLayout.h 의 tileset::Tile::id)다
+struct RoomTile {
+    int x = 0;
+    int y = 0;
+    int id = 0;
+    bool flipX = false;
+    bool flipY = false;
+
+    bool operator==(const RoomTile&) const = default;
+};
+
+// 칸마다 정해진 해시. 칸 그림 변형(돌 무늬·뒷벽 덩굴)과 횃불 불꽃 박자를 고른다
+uint32_t CellHash(int tx, int ty);
+
 struct Room {
     std::string name;
     int width = 0;
@@ -85,12 +100,21 @@ struct Room {
     std::optional<Ability> reward;   // 이 방 보스를 쓰러뜨리면 얻는 어빌리티. 보스가 있는 방에만 둔다
     std::vector<Door> doors;         // 왼쪽 문, 오른쪽 문 순서. 쪽마다 하나까지
     std::vector<Torch> torches;      // 방 텍스트를 위에서 아래로, 줄마다 왼쪽에서 오른쪽으로 읽은 순서
+    // 그리는 타일. 뒷벽 패스는 어둡게 깔고 횃불 뒤에, 칸 패스는 림 라이트를 켜고 그 위에 그린다. 앞의 타일이 아래다.
+    // LDtk 타일 레이어가 있으면 그것을, 없으면 코드 오토타일(AutoBackTiles·AutoFrontTiles)을 패스마다 따로 쓴다
+    std::vector<RoomTile> backTiles;
+    std::vector<RoomTile> frontTiles;
 
     // 칸 전체가 고체인지. 방 왼쪽·오른쪽·아래 바깥은 고체로 본다(벽과 바닥). 위쪽 바깥은 빈칸이다. 문 타일도 고체이고 경사는 아니다
     bool IsSolid(int tx, int ty) const;
     // 방 바깥은 원웨이가 아니다
     bool IsOneWay(int tx, int ty) const;
     bool IsDoor(int tx, int ty) const;
+    // 문이 아닌 고체 칸(바깥 포함). 그림에서 돌로 칠하는 칸이다
+    bool IsWall(int tx, int ty) const { return IsSolid(tx, ty) && !IsDoor(tx, ty); }
+    // 벽 칸 (tx, ty) 의 (dx, dy) 쪽 이웃이 트여 보이는지. 방 위쪽 바깥은 천장 너머라 막힌 것으로 본다.
+    // 경사 이웃은 칸 높이 전체인 변(아랫변, 높은 쪽 변)을 이 칸에 맞댈 때만 막혔다
+    bool WallExposed(int tx, int ty, int dx, int dy) const;
     // 충돌 모양. 바깥은 IsSolid 와 같고(왼쪽·오른쪽·아래는 꽉 찬 칸, 위는 빈칸) 문은 꽉 찬 칸이다
     framework::TileShape ShapeAt(int tx, int ty) const;
     // 충돌 모듈에 넘기는 ShapeAt 격자 보기. 방을 소유하지 않으므로 방보다 오래 두지 않는다
@@ -115,10 +139,20 @@ bool ParseRoom(std::string_view name, std::string_view text, Room& out, std::str
 // "Player"(한 개까지)·"Torch"·SpawnGlyphs 표의 스크립트 이름 엔티티가 시작점·횃불·스폰 지점이다. 엔티티의 칸은 사각형 아래 가운데
 // 바로 위 픽셀이 든 칸이고 빈칸이어야 한다. 스폰·횃불은 위에서 아래로, 줄마다 왼쪽에서 오른쪽 순서로 둔다.
 // 레벨 필드 "Left"·"Right"(String)는 문이 이어지는 방 이름, "Ability"(어빌리티 enum)는 보스를 쓰러뜨리면 얻는 어빌리티다.
-// 문·연결·어빌리티 규칙은 방 텍스트와 같다. 다른 레이어와 필드는 읽지 않는다
+// 문·연결·어빌리티 규칙은 방 텍스트와 같다.
+// 타일셋이 있는 레이어(타일 레이어·자동 레이어, 규칙을 단 IntGrid 포함)는 그리는 타일이다. kBackTileLayer 이름의 레이어는 뒷벽 패스, 나머지는 칸 패스이고
+// 아래 레이어부터 레이어 안의 순서대로 쌓는다. 타일셋은 게임 타일셋과 격자·여백·간격·크기가 같아야 하고, 타일 번호는 타일셋 안이며 그림 위치가
+// 번호와 맞아야 하고, 타일은 방과 겹쳐야 한다. 그 패스에 타일 레이어가 없으면 코드 오토타일을 쓴다. 다른 레이어와 필드는 읽지 않는다
+inline constexpr const char* kBackTileLayer = "Back";
 bool RoomFromLdtk(const framework::ldtk::Project& project, const framework::ldtk::Level& level, Room& out, std::string& error);
 // LDtk 프로젝트 JSON 의 레벨을 파일 순서대로 방으로 읽어 out 뒤에 붙인다. 오류 앞에 source(파일 이름)를 붙인다. 실패하면 out 을 그대로 둔다
 bool AppendLdtkRooms(std::string_view source, std::string_view json, std::vector<Room>& out, std::string& error);
+
+// 코드 오토타일. 뒷벽 패스: 벽이 아닌 칸마다 뒷벽(해시로 가끔 덩굴·아치 창)을 깔고, 바로 위가 벽이면 그 위에 그림자를 얹는다.
+// 칸 패스: 벽은 트인 쪽 4방향 마스크(위 1, 오른쪽 2, 아래 4, 왼쪽 8)와 해시 무늬로 고른 돌, 경사는 방향 타일, 원웨이는 끝 조각(왼쪽 끝·가운데·오른쪽 끝)이다.
+// 위에서 아래로, 줄마다 왼쪽에서 오른쪽 순서로 out 을 채운다
+void AutoBackTiles(const Room& room, std::vector<RoomTile>& out);
+void AutoFrontTiles(const Room& room, std::vector<RoomTile>& out);
 
 // 방 묶음의 문 연결을 확인하고 targetRoom 을 채운다. 시작점이 있는 방은 정확히 하나여야 하고, 문이 가리키는 방은 묶음에 있어야 하며,
 // 그 방의 반대쪽 문이 같은 줄을 차지하고 이 방을 가리켜야 한다. start 에 시작 방 인덱스를 돌려준다

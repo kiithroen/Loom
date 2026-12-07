@@ -36,8 +36,8 @@ public:
     void Draw(const atlas::Sprite& sprite, int x, int y, bool flipX = false, bool flash = false, Color tint = WHITE) const;
     // 스프라이트 안의 (sx, sy) 부터 w x h 만 (x, y) 에 그린다
     void DrawPart(const atlas::Sprite& sprite, int sx, int sy, int w, int h, int x, int y) const;
-    // 타일셋의 타일을 왼쪽 위 (x, y) 에 그린다
-    void DrawTile(const tileset::Tile& tile, int x, int y) const;
+    // 타일셋의 타일 번호 id(LDtk 타일 번호) 칸 하나를 왼쪽 위 (x, y) 에 그린다. 칸보다 작은 그림도 칸 전체를 그린다(나머지는 투명하다)
+    void DrawTileId(int id, int x, int y, bool flipX = false, bool flipY = false) const;
     // set 의 frame 을 피벗이 (x, y)에 오게 그린다(framework::DrawAnimFrame). 이 시트가 set 의 텍스처를 올리지 않았거나
     // frame 이 범위 밖이면 그리지 않고 false 다. 다시 읽기에 실패해 시뮬레이션의 시트와 텍스처가 어긋나도 엉뚱한 그림을 그리지 않는다
     bool DrawFrame(const framework::SpriteAnimSet& set, int frame, int x, int y, bool flipX, bool flash, Color tint = WHITE) const;

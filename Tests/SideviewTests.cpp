@@ -14,6 +14,7 @@
 #include "Framework/HitShapes.h"
 #include "Framework/SpriteAnim.h"
 #include "Framework/WorldSpace.h"
+#include "Game/SideView/AtlasLayout.h"
 #include "Game/SideView/CharacterAnim.h"
 #include "Game/SideView/Tuning.h"
 #include "Game/SideView/World.h"
@@ -2565,6 +2566,9 @@ struct LdtkLevel {
     std::vector<LdtkEntity> entities;
     std::vector<std::string> fields;  // fieldInstances 원소 JSON
     std::string collisionName = "Collision";
+    std::vector<std::string> topLayers;     // 파일에서 Entities·Collision 앞(위)에 둘 레이어 인스턴스 JSON
+    std::string collisionTiles;             // Collision 레이어 인스턴스 끝에 붙일 키(자동 레이어 규칙의 타일셋·타일)
+    std::vector<std::string> bottomLayers;  // 파일에서 Collision 뒤(아래)에 둘 레이어 인스턴스 JSON
 };
 
 std::string LdtkStringField(std::string_view id, std::string_view type, std::string_view value) {
@@ -2580,7 +2584,8 @@ LdtkEntity LdtkEntityAt(std::string name, int tx, int ty, float pivotX, float pi
             static_cast<int>(top + pivotY * static_cast<float>(h)), pivotX, pivotY, w, h};
 }
 
-std::string LdtkProjectJson(const std::vector<LdtkLevel>& levels, int grid = kTileSize) {
+// tilesets 는 defs.tilesets 원소 JSON(쉼표로 이음)이다. 비면 키를 넣지 않는다
+std::string LdtkProjectJson(const std::vector<LdtkLevel>& levels, int grid = kTileSize, const std::string& tilesets = "") {
     const std::string g = std::to_string(grid);
     std::string json = "{\"jsonVersion\":\"1.5.3\",\"defs\":{\"layers\":["
                        "{\"uid\":1,\"identifier\":\"Collision\",\"__type\":\"IntGrid\",\"gridSize\":" + g +
@@ -2588,7 +2593,8 @@ std::string LdtkProjectJson(const std::vector<LdtkLevel>& levels, int grid = kTi
                        "{\"value\":3,\"identifier\":\"Door\"},{\"value\":4,\"identifier\":\"Lava\"},"
                        "{\"value\":5,\"identifier\":\"SlopeUpRight\"},{\"value\":6,\"identifier\":\"SlopeUpLeft\"}]},"
                        "{\"uid\":2,\"identifier\":\"Entities\",\"__type\":\"Entities\",\"gridSize\":" + g +
-                       ",\"intGridValues\":[]}]},\"levels\":[";
+                       ",\"intGridValues\":[]}]" + (tilesets.empty() ? std::string() : ",\"tilesets\":[" + tilesets + "]") +
+                       "},\"levels\":[";
     for (size_t li = 0; li < levels.size(); ++li) {
         const LdtkLevel& level = levels[li];
         const int height = static_cast<int>(level.rows.size());
@@ -2620,13 +2626,21 @@ std::string LdtkProjectJson(const std::vector<LdtkLevel>& levels, int grid = kTi
         }
         const std::string size = ",\"__gridSize\":" + g + ",\"__cWid\":" + std::to_string(width) + ",\"__cHei\":" +
                                  std::to_string(height) + ",\"__pxTotalOffsetX\":0,\"__pxTotalOffsetY\":0";
+        std::string top;
+        for (const std::string& layer : level.topLayers) {
+            top += layer + ",";
+        }
+        std::string bottom;
+        for (const std::string& layer : level.bottomLayers) {
+            bottom += "," + layer;
+        }
         json += (li == 0 ? "" : ",") + std::string("{\"identifier\":\"") + level.name + "\",\"iid\":\"l" + std::to_string(li) +
                 "\",\"worldX\":0,\"worldY\":0,\"pxWid\":" + std::to_string(width * grid) + ",\"pxHei\":" +
-                std::to_string(height * grid) + ",\"fieldInstances\":[" + fields + "],\"layerInstances\":["
+                std::to_string(height * grid) + ",\"fieldInstances\":[" + fields + "],\"layerInstances\":[" + top +
                 "{\"__identifier\":\"Entities\",\"__type\":\"Entities\",\"layerDefUid\":2" + size +
                 ",\"intGridCsv\":[],\"entityInstances\":[" + entities + "]},"
                 "{\"__identifier\":\"" + level.collisionName + "\",\"__type\":\"IntGrid\",\"layerDefUid\":1" + size +
-                ",\"intGridCsv\":[" + csv + "],\"entityInstances\":[]}]}";
+                ",\"intGridCsv\":[" + csv + "],\"entityInstances\":[]" + level.collisionTiles + "}" + bottom + "]}";
     }
     return json + "]}";
 }
@@ -2767,6 +2781,235 @@ bool RunLdtkRoomErrorsTest(std::string& reason) {
     }
     if (world.LoadLdtkRooms("test.ldtk", cases.front().json, err) || world.Rooms().size() != 3 || world.CurrentRoom().name != "A") {
         reason = "실패한 LDtk 프로젝트가 돌던 묶음을 바꿨다";
+        return false;
+    }
+    return true;
+}
+
+// 게임 타일셋(Assets/tileset.png)과 같은 격자의 LDtk 타일셋 정의(uid 7). padding 만 바꿔 어긋난 타일셋을 만든다
+std::string LdtkGameTileset(int padding = sideview::tileset::kPadding) {
+    namespace ts = sideview::tileset;
+    return "{\"uid\":7,\"identifier\":\"Tiles\",\"relPath\":\"../Assets/tileset.png\",\"pxWid\":" + std::to_string(ts::kWidth) +
+           ",\"pxHei\":" + std::to_string(ts::kHeight) + ",\"tileGridSize\":" + std::to_string(ts::kTileSize) +
+           ",\"spacing\":" + std::to_string(ts::kSpacing) + ",\"padding\":" + std::to_string(padding) + "}";
+}
+
+// 타일 번호 id 를 (px, py) 에 둔 LDtk 타일 JSON. src 는 게임 타일셋 격자에서 번호로 구하고 srcShift 만큼 어긋나게 할 수 있다
+std::string LdtkTile(int px, int py, int id, int flip = 0, int srcShift = 0) {
+    namespace ts = sideview::tileset;
+    const int sx = ts::kPadding + (id % ts::kColumns) * (ts::kTileSize + ts::kSpacing) + srcShift;
+    const int sy = ts::kPadding + (id / ts::kColumns) * (ts::kTileSize + ts::kSpacing);
+    return "{\"px\":[" + std::to_string(px) + "," + std::to_string(py) + "],\"src\":[" + std::to_string(sx) + "," + std::to_string(sy) +
+           "],\"f\":" + std::to_string(flip) + ",\"t\":" + std::to_string(id) + ",\"d\":[0]}";
+}
+
+std::string JoinJson(const std::vector<std::string>& items) {
+    std::string out;
+    for (const std::string& item : items) {
+        out += (out.empty() ? "" : ",") + item;
+    }
+    return out;
+}
+
+// 타일셋 7 을 쓰는 레이어 인스턴스 JSON. type 이 Tiles 면 gridTiles, 아니면 autoLayerTiles 에 타일을 넣는다
+std::string LdtkTileLayer(const std::string& name, const std::string& type, const std::vector<std::string>& tiles) {
+    const std::string list = JoinJson(tiles);
+    return "{\"__identifier\":\"" + name + "\",\"__type\":\"" + type + "\",\"layerDefUid\":9,\"__gridSize\":" +
+           std::to_string(kTileSize) + ",\"__cWid\":" + std::to_string(sideview::kViewTilesX) + ",\"__cHei\":" +
+           std::to_string(sideview::kRoomHeight) + ",\"__pxTotalOffsetX\":0,\"__pxTotalOffsetY\":0,\"__tilesetDefUid\":7,"
+           "\"gridTiles\":[" + (type == "Tiles" ? list : "") + "],\"autoLayerTiles\":[" + (type == "Tiles" ? "" : list) + "]}";
+}
+
+// 코드 오토타일: 벽은 트인 쪽 마스크의 돌, 경사는 방향 타일, 원웨이는 끝 조각이고, 벽이 아닌 칸마다 뒷벽과 바로 위가 벽이면 그림자다.
+// 경사는 높은 쪽 변과 아랫변을 맞댄 벽만 가리고, 문 칸에는 칸 패스 타일이 없다
+bool RunAutoTilesTest(std::string& reason) {
+    namespace ts = sideview::tileset;
+    constexpr std::string_view kText =
+        "####################\n"
+        "#..................#\n"
+        "#.....====.........#\n"
+        "#..........=.......#\n"
+        "#....##............|\n"
+        "#....##............|\n"
+        "#..................#\n"
+        "#........./##\\.....#\n"
+        "#.P......./##\\.....#\n"
+        "####################\n"
+        "right = B\n";
+    sideview::Room room;
+    std::string err;
+    if (!sideview::ParseRoom("A", kText, room, err)) {
+        reason = err;
+        return false;
+    }
+    auto isBack = [](int id) { return id == ts::kBack[0].id || id == ts::kBack[1].id || id == ts::kBack[2].id; };
+    size_t b = 0;
+    for (int ty = 0; ty < room.height; ++ty) {
+        for (int tx = 0; tx < room.width; ++tx) {
+            if (room.IsWall(tx, ty)) {
+                continue;
+            }
+            const sideview::RoomTile* base = b < room.backTiles.size() ? &room.backTiles[b++] : nullptr;
+            if (!base || base->x != tx * kTileSize || base->y != ty * kTileSize || !isBack(base->id)) {
+                reason = "벽이 아닌 칸 (" + std::to_string(tx) + ", " + std::to_string(ty) + ") 에 뒷벽이 없다";
+                return false;
+            }
+            if (room.IsWall(tx, ty - 1)) {
+                const sideview::RoomTile* shadow = b < room.backTiles.size() ? &room.backTiles[b++] : nullptr;
+                if (!shadow || shadow->x != base->x || shadow->y != base->y || shadow->id != ts::kBackShadow.id) {
+                    reason = "벽 바로 밑 칸 (" + std::to_string(tx) + ", " + std::to_string(ty) + ") 에 그림자가 없다";
+                    return false;
+                }
+            }
+        }
+    }
+    if (b != room.backTiles.size()) {
+        reason = "뒷벽 패스에 남는 타일이 있다";
+        return false;
+    }
+    auto stoneMask = [](int id) {
+        for (int i = 0; i < 32; ++i) {
+            if (ts::kStone[i].id == id) {
+                return i % 16;
+            }
+        }
+        return -1;
+    };
+    size_t f = 0;
+    for (int ty = 0; ty < room.height; ++ty) {
+        for (int tx = 0; tx < room.width; ++tx) {
+            int expect = -1;
+            const framework::TileShape shape = room.ShapeAt(tx, ty);
+            if (room.IsWall(tx, ty)) {
+                expect = -2;
+            } else if (shape == framework::TileShape::SlopeUpRight) {
+                expect = ts::kSlopeUpRight.id;
+            } else if (shape == framework::TileShape::SlopeUpLeft) {
+                expect = ts::kSlopeUpLeft.id;
+            } else if (room.IsOneWay(tx, ty)) {
+                expect = !room.IsOneWay(tx - 1, ty) ? ts::kPlatformLeft.id : (!room.IsOneWay(tx + 1, ty) ? ts::kPlatformRight.id : ts::kPlatformMid.id);
+            }
+            if (expect == -1) {
+                continue;
+            }
+            const sideview::RoomTile* tile = f < room.frontTiles.size() ? &room.frontTiles[f++] : nullptr;
+            const std::string at = "칸 (" + std::to_string(tx) + ", " + std::to_string(ty) + ")";
+            if (!tile || tile->x != tx * kTileSize || tile->y != ty * kTileSize) {
+                reason = at + " 에 칸 패스 타일이 없다";
+                return false;
+            }
+            if (expect == -2) {
+                const int mask = (room.WallExposed(tx, ty, 0, -1) ? 1 : 0) | (room.WallExposed(tx, ty, 1, 0) ? 2 : 0) |
+                                 (room.WallExposed(tx, ty, 0, 1) ? 4 : 0) | (room.WallExposed(tx, ty, -1, 0) ? 8 : 0);
+                if (stoneMask(tile->id) != mask) {
+                    reason = at + " 의 돌이 트인 쪽 마스크와 다르다";
+                    return false;
+                }
+            } else if (tile->id != expect) {
+                reason = at + " 의 경사·발판 타일이 다르다";
+                return false;
+            }
+        }
+    }
+    if (f != room.frontTiles.size()) {
+        reason = "칸 패스에 남는 타일이 있다";
+        return false;
+    }
+    // 경사의 높은 쪽 변에 붙은 벽(11, 7)은 위만 트였고, 경사 밑 바닥(10, 9)은 위가 트이지 않았다
+    if (room.WallExposed(11, 7, -1, 0) || !room.WallExposed(11, 7, 0, -1) || room.WallExposed(10, 9, 0, -1) ||
+        room.WallExposed(14, 9, 0, -1) == false) {
+        reason = "경사 이웃의 트임 판정이 다르다";
+        return false;
+    }
+    return true;
+}
+
+// LDtk 타일 레이어: "Back" 레이어는 뒷벽 패스, 나머지 타일셋 레이어(규칙을 단 Collision 포함)는 칸 패스이고, 아래 레이어부터 레이어 안 순서대로
+// 쌓으며 뒤집기를 지킨다. 타일 레이어가 없는 패스는 코드 오토타일이고, 비어 있는 타일 레이어는 비어 있는 패스다
+bool RunLdtkTileLayersTest(std::string& reason) {
+    using sideview::RoomTile;
+    const LdtkLevel flat = LdtkLevelFromText("F", kFlatRoom);
+    LdtkLevel both = flat;
+    both.name = "Both";
+    both.topLayers = {LdtkTileLayer("Deco", "Tiles", {LdtkTile(16, 16, 5, 1)})};
+    both.collisionTiles = ",\"__tilesetDefUid\":7,\"autoLayerTiles\":[" + LdtkTile(0, 0, 3) + "," + LdtkTile(16, 0, 4, 2) + "]";
+    both.bottomLayers = {LdtkTileLayer(sideview::kBackTileLayer, "AutoLayer", {LdtkTile(0, 16, 32), LdtkTile(0, 16, 35, 3)})};
+    LdtkLevel backOnly = flat;
+    backOnly.name = "BackOnly";
+    backOnly.bottomLayers = {LdtkTileLayer(sideview::kBackTileLayer, "AutoLayer", {LdtkTile(32, 32, 33)})};
+    LdtkLevel frontOnly = flat;
+    frontOnly.name = "FrontOnly";
+    frontOnly.collisionTiles = ",\"__tilesetDefUid\":7,\"autoLayerTiles\":[" + LdtkTile(48, 0, 7) + "]";
+    LdtkLevel emptyBack = flat;
+    emptyBack.name = "EmptyBack";
+    emptyBack.bottomLayers = {LdtkTileLayer(sideview::kBackTileLayer, "AutoLayer", {})};
+    std::vector<sideview::Room> rooms;
+    std::string err;
+    if (!sideview::AppendLdtkRooms("test.ldtk", LdtkProjectJson({both, backOnly, frontOnly, emptyBack}, kTileSize, LdtkGameTileset()), rooms,
+                                   err)) {
+        reason = err;
+        return false;
+    }
+    std::vector<RoomTile> autoBack;
+    std::vector<RoomTile> autoFront;
+    sideview::AutoBackTiles(rooms[0], autoBack);
+    sideview::AutoFrontTiles(rooms[0], autoFront);
+    const std::vector<RoomTile> bothBack = {{0, 16, 32, false, false}, {0, 16, 35, true, true}};
+    const std::vector<RoomTile> bothFront = {{0, 0, 3, false, false}, {16, 0, 4, false, true}, {16, 16, 5, true, false}};
+    if (rooms[0].backTiles != bothBack || rooms[0].frontTiles != bothFront) {
+        reason = "Back 레이어와 칸 패스 레이어의 타일·순서·뒤집기가 다르다";
+        return false;
+    }
+    if (rooms[1].backTiles != std::vector<RoomTile>{{32, 32, 33, false, false}} || rooms[1].frontTiles != autoFront) {
+        reason = "Back 레이어만 있으면 칸 패스는 코드 오토타일이어야 한다";
+        return false;
+    }
+    if (rooms[2].backTiles != autoBack || rooms[2].frontTiles != std::vector<RoomTile>{{48, 0, 7, false, false}}) {
+        reason = "칸 패스 레이어만 있으면 뒷벽 패스는 코드 오토타일이어야 한다";
+        return false;
+    }
+    if (!rooms[3].backTiles.empty() || rooms[3].frontTiles != autoFront) {
+        reason = "비어 있는 Back 레이어는 비어 있는 뒷벽 패스여야 한다";
+        return false;
+    }
+    return true;
+}
+
+bool RunLdtkTileErrorsTest(std::string& reason) {
+    namespace ts = sideview::tileset;
+    const int count = ts::kColumns * ((ts::kHeight - 2 * ts::kPadding + ts::kSpacing) / (ts::kTileSize + ts::kSpacing));
+    auto withDeco = [](const std::string& tile) {
+        LdtkLevel level = LdtkLevelFromText("F", kFlatRoom);
+        level.topLayers = {LdtkTileLayer("Deco", "Tiles", {tile})};
+        return level;
+    };
+    struct Case {
+        const char* what;
+        std::string json;
+        const char* expect;
+    };
+    const std::vector<Case> cases = {
+        {"어긋난 타일셋", LdtkProjectJson({withDeco(LdtkTile(0, 0, 1))}, kTileSize, LdtkGameTileset(0)), "레이어 Deco: 타일셋이 게임 타일셋"},
+        {"타일셋 밖 번호", LdtkProjectJson({withDeco(LdtkTile(0, 0, count))}, kTileSize, LdtkGameTileset()), "타일셋 밖"},
+        {"번호와 다른 그림 위치", LdtkProjectJson({withDeco(LdtkTile(0, 0, 1, 0, 1))}, kTileSize, LdtkGameTileset()), "그림 위치(src)"},
+        {"방 밖 타일", LdtkProjectJson({withDeco(LdtkTile(sideview::kViewTilesX * kTileSize, 0, 1))}, kTileSize, LdtkGameTileset()),
+         "방과 겹치지 않는다"},
+    };
+    for (const Case& test : cases) {
+        std::vector<sideview::Room> rooms;
+        std::string err;
+        if (sideview::AppendLdtkRooms("test.ldtk", test.json, rooms, err) || err.find(test.expect) == std::string::npos ||
+            err.rfind("test.ldtk: F: ", 0) != 0 || !rooms.empty()) {
+            reason = std::string(test.what) + ": 받아들였거나 오류가 다르다(" + err + ")";
+            return false;
+        }
+    }
+    // 방에 걸친 타일과 마지막 번호는 받아들인다
+    std::vector<sideview::Room> rooms;
+    std::string err;
+    if (!sideview::AppendLdtkRooms("test.ldtk", LdtkProjectJson({withDeco(LdtkTile(-kTileSize + 1, 0, count - 1))}, kTileSize, LdtkGameTileset()),
+                                   rooms, err)) {
+        reason = "방에 걸친 타일을 받아들이지 않았다: " + err;
         return false;
     }
     return true;
@@ -3389,6 +3632,9 @@ void RunSideviewTests(int& passed, int& failed) {
     RunTest("Sideview/room_torches", RunRoomTorchTest, passed, failed);
     RunTest("Sideview/ldtk_matches_text", RunLdtkMatchesTextTest, passed, failed);
     RunTest("Sideview/ldtk_room_errors", RunLdtkRoomErrorsTest, passed, failed);
+    RunTest("Sideview/auto_tiles", RunAutoTilesTest, passed, failed);
+    RunTest("Sideview/ldtk_tile_layers", RunLdtkTileLayersTest, passed, failed);
+    RunTest("Sideview/ldtk_tile_errors", RunLdtkTileErrorsTest, passed, failed);
     RunTest("Sideview/ldtk_sample_project", RunLdtkSampleProjectTest, passed, failed);
     RunTest("Sideview/sprites_load", RunSpritesLoadTest, passed, failed);
     RunTest("Sideview/sprite_sheet_errors", RunSpriteSheetErrorsTest, passed, failed);

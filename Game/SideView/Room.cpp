@@ -6,6 +6,7 @@
 #include <iterator>
 #include <tuple>
 
+#include "AtlasLayout.h"
 #include "Framework/Ldtk.h"
 
 namespace sideview {
@@ -173,6 +174,71 @@ bool Room::IsDoor(int tx, int ty) const {
     return tiles[static_cast<size_t>(ty * width + tx)] == Tile::Door;
 }
 
+bool Room::WallExposed(int tx, int ty, int dx, int dy) const {
+    const int nx = tx + dx;
+    const int ny = ty + dy;
+    if (ny < 0) {
+        return false;
+    }
+    switch (ShapeAt(nx, ny)) {
+        case framework::TileShape::SlopeUpRight:
+            return dy >= 0 && dx >= 0;
+        case framework::TileShape::SlopeUpLeft:
+            return dy >= 0 && dx <= 0;
+        default:
+            return !IsWall(nx, ny);
+    }
+}
+
+uint32_t CellHash(int tx, int ty) {
+    uint32_t h = static_cast<uint32_t>(tx) * 374761393u + static_cast<uint32_t>(ty) * 668265263u;
+    h = (h ^ (h >> 13)) * 1274126177u;
+    return h ^ (h >> 16);
+}
+
+void AutoBackTiles(const Room& room, std::vector<RoomTile>& out) {
+    out.clear();
+    for (int ty = 0; ty < room.height; ++ty) {
+        for (int tx = 0; tx < room.width; ++tx) {
+            if (room.IsWall(tx, ty)) {
+                continue;
+            }
+            const uint32_t h = CellHash(tx, ty);
+            const int back = h % 89 == 0 ? 2 : (h % 9 == 0 ? 1 : 0);
+            out.push_back({tx * kTileSize, ty * kTileSize, tileset::kBack[back].id});
+            if (room.IsWall(tx, ty - 1)) {
+                out.push_back({tx * kTileSize, ty * kTileSize, tileset::kBackShadow.id});
+            }
+        }
+    }
+}
+
+void AutoFrontTiles(const Room& room, std::vector<RoomTile>& out) {
+    out.clear();
+    for (int ty = 0; ty < room.height; ++ty) {
+        for (int tx = 0; tx < room.width; ++tx) {
+            const int x = tx * kTileSize;
+            const int y = ty * kTileSize;
+            if (room.IsWall(tx, ty)) {
+                const int mask = (room.WallExposed(tx, ty, 0, -1) ? 1 : 0) | (room.WallExposed(tx, ty, 1, 0) ? 2 : 0) |
+                                 (room.WallExposed(tx, ty, 0, 1) ? 4 : 0) | (room.WallExposed(tx, ty, -1, 0) ? 8 : 0);
+                const int variant = CellHash(tx, ty) % 6 == 0 ? 1 : 0;
+                out.push_back({x, y, tileset::kStone[variant * 16 + mask].id});
+                continue;
+            }
+            if (const framework::TileShape shape = room.ShapeAt(tx, ty); framework::IsSlope(shape)) {
+                out.push_back({x, y, shape == framework::TileShape::SlopeUpRight ? tileset::kSlopeUpRight.id : tileset::kSlopeUpLeft.id});
+                continue;
+            }
+            if (room.IsOneWay(tx, ty)) {
+                const bool leftEnd = !room.IsOneWay(tx - 1, ty);
+                const bool rightEnd = !room.IsOneWay(tx + 1, ty);
+                out.push_back({x, y, (leftEnd ? tileset::kPlatformLeft : (rightEnd ? tileset::kPlatformRight : tileset::kPlatformMid)).id});
+            }
+        }
+    }
+}
+
 framework::TileShape Room::ShapeAt(int tx, int ty) const {
     if (tx < 0 || tx >= width || ty >= height) {
         return framework::TileShape::Solid;
@@ -330,6 +396,8 @@ bool ParseRoom(std::string_view name, std::string_view text, Room& out, std::str
     if (!FinishRoom(room, links[0], links[1], reward, kTextKeys, where, error)) {
         return false;
     }
+    AutoBackTiles(room, room.backTiles);
+    AutoFrontTiles(room, room.frontTiles);
     out = std::move(room);
     return true;
 }
@@ -360,6 +428,52 @@ void EntityCell(const framework::ldtk::Entity& entity, int& tx, int& ty) {
     const float footY = top + static_cast<float>(entity.height) - 1.0f;
     tx = static_cast<int>(std::floor(footX / static_cast<float>(kTileSize)));
     ty = static_cast<int>(std::floor(footY / static_cast<float>(kTileSize)));
+}
+
+// 타일셋(Assets/tileset.png)의 칸 수. 행 수는 그림 높이에서 여백을 빼고 간격 하나를 더한 것을 칸 + 간격으로 나눈 값이다
+constexpr int kTilesetCount =
+    tileset::kColumns * ((tileset::kHeight - 2 * tileset::kPadding + tileset::kSpacing) / (tileset::kTileSize + tileset::kSpacing));
+
+// LDtk 레벨의 타일 레이어(타일셋이 있는 레이어)를 room 의 뒷벽·칸 패스 타일로 옮긴다. 레이어는 아래 것(파일의 뒤)부터, 타일은 레이어 안의
+// 파일 순서로 붙인다. 각 패스에 타일 레이어가 하나라도 있었는지 hasBack·hasFront 에 알린다
+bool CollectLdtkTiles(const framework::ldtk::Project& project, const framework::ldtk::Level& level, const std::string& where, Room& room,
+                      bool& hasBack, bool& hasFront, std::string& error) {
+    hasBack = false;
+    hasFront = false;
+    for (auto layer = level.layers.rbegin(); layer != level.layers.rend(); ++layer) {
+        if (layer->tilesetDefUid < 0) {
+            continue;
+        }
+        const std::string at = where + "레이어 " + layer->identifier + ": ";
+        const framework::ldtk::TilesetDef* tileset = project.FindTilesetDef(layer->tilesetDefUid);
+        if (tileset == nullptr || tileset->gridSize != tileset::kTileSize || tileset->padding != tileset::kPadding ||
+            tileset->spacing != tileset::kSpacing || tileset->pxWidth != tileset::kWidth || tileset->pxHeight != tileset::kHeight) {
+            error = at + "타일셋이 게임 타일셋(Assets/tileset.png)과 격자·여백·간격·크기가 다르다";
+            return false;
+        }
+        const bool back = layer->identifier == kBackTileLayer;
+        std::vector<RoomTile>& out = back ? room.backTiles : room.frontTiles;
+        (back ? hasBack : hasFront) = true;
+        for (const framework::ldtk::TileInstance& tile : layer->tiles) {
+            const std::string cell = at + "타일 (" + std::to_string(tile.pxX) + ", " + std::to_string(tile.pxY) + "): ";
+            if (tile.id < 0 || tile.id >= kTilesetCount) {
+                error = cell + "타일 번호 " + std::to_string(tile.id) + " 이 타일셋 밖이다";
+                return false;
+            }
+            const int srcX = tileset::kPadding + (tile.id % tileset::kColumns) * (tileset::kTileSize + tileset::kSpacing);
+            const int srcY = tileset::kPadding + (tile.id / tileset::kColumns) * (tileset::kTileSize + tileset::kSpacing);
+            if (tile.srcX != srcX || tile.srcY != srcY) {
+                error = cell + "그림 위치(src)가 타일 번호 " + std::to_string(tile.id) + " 의 칸과 다르다";
+                return false;
+            }
+            if (tile.pxX <= -kTileSize || tile.pxX >= room.width * kTileSize || tile.pxY <= -kTileSize || tile.pxY >= room.height * kTileSize) {
+                error = cell + "방과 겹치지 않는다";
+                return false;
+            }
+            out.push_back({tile.pxX, tile.pxY, tile.id, tile.flipX, tile.flipY});
+        }
+    }
+    return true;
 }
 
 }  // namespace
@@ -484,6 +598,17 @@ bool RoomFromLdtk(const framework::ldtk::Project& project, const framework::ldtk
     }
     if (!FinishRoom(room, left, right, reward, kLdtkKeys, where, error)) {
         return false;
+    }
+    bool hasBack = false;
+    bool hasFront = false;
+    if (!CollectLdtkTiles(project, level, where, room, hasBack, hasFront, error)) {
+        return false;
+    }
+    if (!hasBack) {
+        AutoBackTiles(room, room.backTiles);
+    }
+    if (!hasFront) {
+        AutoFrontTiles(room, room.frontTiles);
     }
     out = std::move(room);
     return true;
