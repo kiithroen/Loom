@@ -18,8 +18,9 @@
 #include <emscripten/emscripten.h>
 #include <emscripten/html5.h>
 
-// raylib 5.5 의 웹 터치 콜백은 손가락을 떼면 뗀 점이 아니라 목록의 마지막 점을 지운다. 먼저 누른 손가락을 떼면 남은
-// 손가락 대신 뗀 손가락 위치가 남아 버튼이 눌린 채로 보이므로, 터치 버튼은 캔버스 터치 이벤트의 touches 를 따로 읽는다.
+// raylib 의 웹 터치 콜백은 touchend 한 번에 뗀 손가락 하나만 지우고(함께 뗀 나머지는 남는다) 그때 남은 손가락의
+// 눌림 상태도 모두 끈다. 뗀 버튼이 눌린 채로 남거나 누르고 있는 버튼이 풀리지 않게, 터치 버튼은 캔버스 터치 이벤트의
+// touches 를 따로 읽는다.
 // 좌표는 raylib 화면 좌표(캔버스 픽셀)로 바꿔 [x0, y0, x1, y1, ...] 로 둔다
 EM_JS(void, loom_touch_install, (), {
     var canvas = Module.canvas;
@@ -54,7 +55,7 @@ EM_JS(float, loom_touch_coord, (int index), {
     return index < points.length ? points[index] : 0;
 });
 
-// raylib 5.5 웹은 캔버스 버퍼를 CSS 픽셀 크기로 잡아 devicePixelRatio 가 정수가 아니면 브라우저가 비정수 배로 늘린다.
+// raylib 웹은 캔버스 버퍼를 CSS 픽셀 크기로 잡아 devicePixelRatio 가 정수가 아니면 브라우저가 비정수 배로 늘린다.
 // 그래서 창 크기 조절은 raylib(FLAG_WINDOW_RESIZABLE) 대신 SyncWebCanvas 가 하고, 버퍼를 기기 픽셀 크기로 잡는다.
 // 정확한 기기 픽셀 크기는 ResizeObserver 의 device-pixel-content-box 로 받고, 모르는 브라우저는 CSS 크기 x devicePixelRatio 로 셈한다
 EM_JS(void, loom_canvas_install, (), {

@@ -27,13 +27,13 @@ bool FrameSheet::Export(const char* path) {
         const int cx = static_cast<int>(i) % cols * fw;
         const int cy = static_cast<int>(i) / cols * fh;
         const char* label = frames_[i].label.c_str();
-        ImageDraw(&sheet, frames_[i].image, {0, 0, static_cast<float>(fw), static_cast<float>(fh)},
-                  {static_cast<float>(cx), static_cast<float>(cy), static_cast<float>(fw), static_cast<float>(fh)}, WHITE);
+        ImageDrawImageRec(&sheet, frames_[i].image, {0, 0, static_cast<float>(fw), static_cast<float>(fh)},
+                          {static_cast<float>(cx), static_cast<float>(cy)}, WHITE);
         ImageDrawRectangle(&sheet, cx, cy + fh - 14, MeasureText(label, 10) + 6, 14, Color{0, 0, 0, 200});
         ImageDrawText(&sheet, label, cx + 3, cy + fh - 12, 10, YELLOW);
-        ImageDrawRectangleLines(&sheet, {static_cast<float>(cx), static_cast<float>(cy), static_cast<float>(fw),
-                                         static_cast<float>(fh)},
-                                1, DARKGRAY);
+        ImageDrawRectangleLinesEx(&sheet, {static_cast<float>(cx), static_cast<float>(cy), static_cast<float>(fw),
+                                           static_cast<float>(fh)},
+                                  1, DARKGRAY);
     }
     Clear();
     const bool ok = ExportImage(sheet, path);

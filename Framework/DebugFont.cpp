@@ -86,24 +86,26 @@ bool LoadDebugFont() {
         return false;
     }
     std::vector<int> codepoints = DebugCodepoints();
-    GlyphInfo* glyphs =
-        LoadFontData(data, dataSize, kDebugFontSize, codepoints.data(), static_cast<int>(codepoints.size()), FONT_DEFAULT);
+    // raylib 은 글꼴에 있는 글자의 글리프만 앞에서부터 채워 돌려주고 그 수를 found 에 넣는다
+    int found = 0;
+    GlyphInfo* glyphs = LoadFontData(data, dataSize, kDebugFontSize, codepoints.data(),
+                                     static_cast<int>(codepoints.size()), FONT_DEFAULT, &found);
     UnloadFileData(data);
     if (glyphs == nullptr) {
         TraceLog(LOG_WARNING, "FONT: failed to read the debug font (%s), using the default font", path.c_str());
         return false;
     }
 
-    // 글꼴에 없는 글자(그림 없는 글리프)는 빼서 raylib 이 '?' 로 그리게 한다. raylib 은 공백에도 빈 그림을 만든다.
+    // 그림 없는 글리프도 빼서 글꼴에 없는 글자와 함께 raylib 이 '?' 로 그리게 한다. raylib 은 공백에도 빈 그림을 만든다.
     // Neo둥근모는 16px 에 맞춘 외곽선이라 이 크기로 래스터화하면 회색 없이 0·255 만 나온다
     int count = 0;
-    for (int i = 0; i < static_cast<int>(codepoints.size()); ++i) {
+    for (int i = 0; i < found; ++i) {
         if (glyphs[i].image.data != nullptr) {
             glyphs[count++] = glyphs[i];
         }
     }
     if (count == 0) {
-        UnloadFontData(glyphs, static_cast<int>(codepoints.size()));
+        UnloadFontData(glyphs, found);
         TraceLog(LOG_WARNING, "FONT: debug font has no glyphs");
         return false;
     }

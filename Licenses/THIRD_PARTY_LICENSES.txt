@@ -7,11 +7,11 @@ reproduced here. The bracketed tag after each name says which builds contain
 it: All platforms, Desktop, Windows, Web or Android.
 
 --------------------------------------------------------------------------------
-raylib 5.5  [All platforms]
+raylib 6.2  [All platforms]
 License: zlib/libpng
-Includes rl_gputex and rprand by the same author under the same license.
+Includes rltexgpu and rprand by the same author under the same license.
 
-Copyright (c) 2013-2024 Ramon Santamaria (@raysan5)
+Copyright (c) 2013-2026 Ramon Santamaria (@raysan5)
 
 This software is provided "as-is", without any express or implied warranty. In no event
 will the authors be held liable for any damages arising from the use of this software.
@@ -29,7 +29,7 @@ applications, and to alter it and redistribute it freely, subject to the followi
   3. This notice may not be removed or altered from any source distribution.
 
 --------------------------------------------------------------------------------
-GLFW 3.4 (bundled with raylib)  [Desktop]
+GLFW 3.5.1 (bundled with raylib)  [Desktop]
 License: zlib/libpng
 
 Copyright (c) 2002-2006 Marcus Geelnard

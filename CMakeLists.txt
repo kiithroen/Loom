@@ -155,7 +155,7 @@ if(LOOM_BUILD_GAME)
     else()
         option(LOOM_ENABLE_DEBUG_UI "Enable Dear ImGui + rlImGui debug UI on desktop (Debug and RelWithDebInfo only)" ON)
     endif()
-    # raylib 소스 패치(안드로이드 GLES 3, 컨텍스트 실패 시 InitWindow 반환). 스크립트가 바뀌면 다시 구성하고, 해시가 명령줄에
+    # raylib 소스 패치(안드로이드 GLES 3). 스크립트가 바뀌면 다시 구성하고, 해시가 명령줄에
     # 들어가 이미 받은 소스에도 패치 단계가 다시 돈다. 패치는 더하기만 하므로 빼거나 바꾸면 _deps/raylib-* 를 지우고 다시 구성한다
     set(_raylib_patch "${CMAKE_CURRENT_SOURCE_DIR}/Tools/patch_raylib.cmake")
     set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${_raylib_patch}")
@@ -164,7 +164,7 @@ if(LOOM_BUILD_GAME)
     FetchContent_Declare(
         raylib
         GIT_REPOSITORY https://github.com/raysan5/raylib.git
-        GIT_TAG 5.5
+        GIT_TAG 6.2
         GIT_SHALLOW TRUE
         PATCH_COMMAND "${CMAKE_COMMAND}" "-DLOOM_PATCH_HASH=${_raylib_patch_hash}" -P "${_raylib_patch}"
     )

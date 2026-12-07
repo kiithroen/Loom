@@ -4,6 +4,6 @@
 #if defined(__ANDROID__)
 #include <android_native_app_glue.h>
 
-// raylib 5.5 의 rcore_android.c 에 정의돼 있지만 raylib.h 에는 선언이 없다
+// raylib 의 rcore_android.c 에 정의돼 있지만 raylib.h 에는 선언이 없다
 extern "C" struct android_app* GetAndroidApp(void);
 #endif
