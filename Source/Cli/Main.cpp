@@ -4,7 +4,7 @@
 //   loom dis <파일>      프로그램을 컴파일한 바이트코드를 찍는다
 //   loom run <파일>      프로그램을 돌려 찍은 줄(print·Log)과 돌려준 값을 찍는다
 //   loom ticks <파일>    run 과 같되 줄마다 그 줄을 찍은 틱을 붙인다
-//   loom lsp             stdin/stdout 으로 언어 서버(LSP)를 돌린다(Docs/editor.md)
+//   loom lsp [--stdio]   stdin/stdout 으로 언어 서버(LSP)를 돌린다(Docs/editor.md)
 // dis·run 은 파일 앞에 --no-fold 를 주면 상수 접기를 끈다(접은 것과 안 접은 것을 견줘 볼 때)
 
 #include <algorithm>
@@ -58,7 +58,7 @@ int Usage() {
         "사용법: loom tokens|ast|dis|run|ticks [--no-fold] <파일> [파일...]\n"
         "        loom check [--host <manifest.json>] [--test-host] [--tick-rate N] [--no-fold] <파일|디렉터리>...\n"
         "        loom build [--no-fold] [--tick-rate N] [--host <manifest.json>] [--test-host] [--header <심볼>] [--namespace <이름>] -o <출력> <파일> [파일...]\n"
-        "        loom lsp\n",
+        "        loom lsp [--stdio]\n",
         stderr);
     return 2;
 }
@@ -324,7 +324,13 @@ int Run(int argc, char** argv) {
     // 콘솔이 한국어 메시지를 UTF-8 로 보이게 한다
     SetConsoleOutputCP(CP_UTF8);
 #endif
-    if (argc == 2 && std::string_view(argv[1]) == "lsp") {
+    if (argc >= 2 && std::string_view(argv[1]) == "lsp") {
+        // 편집기 클라이언트가 붙이는 표준 옵션(--stdio, --clientProcessId=N)은 받고 무시한다. 통신은 늘 stdin/stdout 이다
+        for (int i = 2; i < argc; i++) {
+            if (!std::string_view(argv[i]).starts_with("--")) {
+                return Usage();
+            }
+        }
         return RunLsp();
     }
     if (argc < 3) {
