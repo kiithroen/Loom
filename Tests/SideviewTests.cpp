@@ -2359,7 +2359,8 @@ std::string LdtkProjectJson(const std::vector<LdtkLevel>& levels, int grid = kTi
             entities += (entities.empty() ? "" : ",") + std::string("{\"__identifier\":\"") + e.name + "\",\"iid\":\"e\",\"px\":[" +
                         std::to_string(e.px) + "," + std::to_string(e.py) + "],\"__pivot\":[" + std::to_string(e.pivotX) + "," +
                         std::to_string(e.pivotY) + "],\"width\":" + std::to_string(e.w) + ",\"height\":" + std::to_string(e.h) +
-                        ",\"__grid\":[" + std::to_string(e.px / grid) + "," + std::to_string(e.py / grid) + "],\"fieldInstances\":[]}";
+                        ",\"__grid\":[" + std::to_string((e.px - (e.pivotX == 1.0f ? 1 : 0)) / grid) + "," +
+                        std::to_string((e.py - (e.pivotY == 1.0f ? 1 : 0)) / grid) + "],\"fieldInstances\":[]}";
         }
         std::string fields;
         for (const std::string& f : level.fields) {

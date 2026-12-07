@@ -203,7 +203,7 @@ const char* const kLdtkMinimal = R"JSON({
         { "__identifier": "Things", "__type": "Entities", "layerDefUid": 11, "__gridSize": 8, "__cWid": 4, "__cHei": 2,
           "__pxTotalOffsetX": 0, "__pxTotalOffsetY": 0,
           "entityInstances": [
-            { "__identifier": "Door", "iid": "e1", "px": [24, 16], "__pivot": [0.5, 1], "width": 8, "height": 16, "__grid": [3, 2],
+            { "__identifier": "Door", "iid": "e1", "px": [24, 16], "__pivot": [0.5, 1], "width": 8, "height": 16, "__grid": [3, 1],
               "fieldInstances": [ { "__identifier": "Target", "__type": "Int", "__value": 7 } ] }
           ] },
         { "__identifier": "Collision", "__type": "IntGrid", "layerDefUid": 10, "__gridSize": 8, "__cWid": 4, "__cHei": 2,
@@ -268,7 +268,7 @@ bool RunLdtkParseMinimalTest(std::string& reason) {
     }
     const auto& door = things->entities[0];
     if (!Expect(door.identifier == "Door" && door.iid == "e1" && door.pxX == 24 && door.pxY == 16 && door.pivotX == 0.5f && door.pivotY == 1.0f &&
-                    door.width == 8 && door.height == 16 && door.gridX == 3 && door.gridY == 2,
+                    door.width == 8 && door.height == 16 && door.gridX == 3 && door.gridY == 1,
                 reason, "엔티티 값")) {
         return false;
     }

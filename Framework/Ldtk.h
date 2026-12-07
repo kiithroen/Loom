@@ -40,7 +40,7 @@ struct Field {
 const Field* FindField(const std::vector<Field>& fields, std::string_view identifier);
 
 // 엔티티 인스턴스. px 는 레벨 왼쪽 위 기준의 기준점(pivot) 픽셀 위치이고, 사각형 왼쪽 위는 px - pivot × 크기다.
-// grid 는 기준점이 든 칸(LDtk 의 __grid)이다
+// grid 는 LDtk 의 __grid 그대로다: 기준점이 든 칸이되, 기준점이 오른쪽·아래 끝(pivot 1)인 축은 1 픽셀 안쪽 칸이다
 struct Entity {
     std::string identifier;
     std::string iid;

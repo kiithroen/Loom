@@ -995,7 +995,7 @@
 							"__identifier": "Walker",
 							"__grid": [
 								45,
-								6
+								5
 							],
 							"__pivot": [
 								0.5,
@@ -1020,7 +1020,7 @@
 							"__identifier": "Walker",
 							"__grid": [
 								7,
-								7
+								6
 							],
 							"__pivot": [
 								0.5,
@@ -1095,7 +1095,7 @@
 							"__identifier": "Player",
 							"__grid": [
 								14,
-								9
+								8
 							],
 							"__pivot": [
 								0.5,
@@ -1120,7 +1120,7 @@
 							"__identifier": "Walker",
 							"__grid": [
 								27,
-								9
+								8
 							],
 							"__pivot": [
 								0.5,
@@ -1145,7 +1145,7 @@
 							"__identifier": "Walker",
 							"__grid": [
 								50,
-								9
+								8
 							],
 							"__pivot": [
 								0.5,
@@ -1870,7 +1870,7 @@
 							"__identifier": "Turret",
 							"__grid": [
 								23,
-								5
+								4
 							],
 							"__pivot": [
 								0.5,
@@ -1920,7 +1920,7 @@
 							"__identifier": "Turret",
 							"__grid": [
 								15,
-								7
+								6
 							],
 							"__pivot": [
 								0.5,
@@ -1970,7 +1970,7 @@
 							"__identifier": "Walker",
 							"__grid": [
 								8,
-								9
+								8
 							],
 							"__pivot": [
 								0.5,
@@ -2895,7 +2895,7 @@
 							"__identifier": "Boss",
 							"__grid": [
 								12,
-								9
+								8
 							],
 							"__pivot": [
 								0.5,
