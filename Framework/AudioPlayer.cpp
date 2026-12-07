@@ -1,14 +1,15 @@
 #include "Framework/AudioPlayer.h"
 
-#include <utility>
+#include <type_traits>
 
 #include "Framework/Synth.h"
 
 namespace framework {
 namespace {
 
-// 스트림 버퍼 한 조각의 프레임 수. 작을수록 지연이 짧고 Update 를 자주 불러야 한다
-constexpr int kStreamBufferFrames = 1024;
+// 스트림 하위 버퍼 하나의 프레임 수(synth::kSampleRate 기준). raylib 은 장치 주기가 이보다 크면 주기 크기로 잡지만,
+// Music 은 실제 하위 버퍼 크기만큼 채우므로 어느 쪽이든 빈틈이 없다. 틱이 잠깐 밀려도 끊기지 않을 만큼 잡는다
+constexpr int kStreamBufferFrames = 4096;
 
 }  // namespace
 
@@ -22,12 +23,8 @@ bool AudioPlayer::Init() {
     if (!IsAudioDeviceReady()) {
         return false;
     }
-    streamChunk_.assign(kStreamBufferFrames, 0);
     SetAudioStreamBufferSizeDefault(kStreamBufferFrames);
-    stream_ = LoadAudioStream(synth::kSampleRate, 16, 1);
-    streamLoaded_ = (stream_.buffer != nullptr);
     initialized_ = true;
-    RefreshStreamState();
     return true;
 }
 
@@ -36,9 +33,8 @@ void AudioPlayer::Shutdown() {
         return;
     }
     if (IsAudioDeviceReady()) {
-        if (streamLoaded_) {
-            StopAudioStream(stream_);
-            UnloadAudioStream(stream_);
+        for (BgmSlot& slot : bgm_) {
+            UnloadBgm(slot);
         }
         for (const Sound& sound : sfx_) {
             if (sound.frameCount > 0) {
@@ -48,12 +44,9 @@ void AudioPlayer::Shutdown() {
     }
     sfx_.clear();
     bgm_.clear();
-    streamChunk_.clear();
-    stream_ = AudioStream{};
-    streamLoaded_ = false;
-    streamPlaying_ = false;
     currentBgm_ = kNoBgm;
-    cursor_ = 0;
+    bgmStarted_ = false;
+    bgmPlaying_ = false;
     initialized_ = false;
 }
 
@@ -86,17 +79,34 @@ void AudioPlayer::LoadSfx(int id, const std::vector<float>& samples, float gain)
     slot = LoadSoundFromWave(wave);
 }
 
-void AudioPlayer::LoadBgm(int track, std::vector<int16_t> pcm) {
-    if (!initialized_ || track < 0) {
+// raylib 스트림은 넣은 프레임이 하위 버퍼보다 적으면 나머지를 무음으로 채운다. 하위 버퍼는 장치 주기에 따라 커지므로(웹은 수천 프레임)
+// 직접 채우면 틈이 생긴다. 그래서 BGM 은 Music 으로 틀어 raylib 이 하위 버퍼 크기만큼 읽고, WAV 끝에서 처음으로 돌아가 이어 붙이게 한다
+void AudioPlayer::LoadBgm(int track, const std::vector<int16_t>& pcm) {
+    // 칸 목록을 늘릴 때 칸을 복사하면 Music 이 가리키던 WAV 바이트가 사라지므로, 옮기기만 하는지 확인한다
+    static_assert(std::is_nothrow_move_constructible_v<BgmSlot>);
+    if (!initialized_ || track < 0 || !IsAudioDeviceReady()) {
         return;
     }
     if (static_cast<size_t>(track) >= bgm_.size()) {
         bgm_.resize(static_cast<size_t>(track) + 1);
     }
-    bgm_[static_cast<size_t>(track)] = std::move(pcm);
+    BgmSlot& slot = bgm_[static_cast<size_t>(track)];
+    UnloadBgm(slot);
     if (track == currentBgm_) {
-        cursor_ = 0;
+        bgmStarted_ = false;
+        bgmPlaying_ = false;
     }
+    if (!pcm.empty()) {
+        slot.wav = synth::EncodeWavPcm16Mono(pcm);
+        slot.music = LoadMusicStreamFromMemory(".wav", slot.wav.data(), static_cast<int>(slot.wav.size()));
+        slot.loaded = slot.music.stream.buffer != nullptr;
+        if (slot.loaded) {
+            slot.music.looping = true;
+        } else {
+            slot.wav.clear();
+        }
+    }
+    RefreshMusicState();
 }
 
 void AudioPlayer::PlaySfx(int id) {
@@ -112,9 +122,13 @@ void AudioPlayer::SetBgm(int track) {
     if (currentBgm_ == track) {
         return;
     }
+    if (initialized_ && bgmStarted_ && ValidTrack(currentBgm_) && IsAudioDeviceReady()) {
+        StopMusicStream(bgm_[static_cast<size_t>(currentBgm_)].music);
+    }
     currentBgm_ = track;
-    cursor_ = 0;
-    RefreshStreamState();
+    bgmStarted_ = false;
+    bgmPlaying_ = false;
+    RefreshMusicState();
 }
 
 void AudioPlayer::SetPaused(bool paused) {
@@ -122,49 +136,51 @@ void AudioPlayer::SetPaused(bool paused) {
         return;
     }
     paused_ = paused;
-    RefreshStreamState();
+    RefreshMusicState();
 }
 
-// 일시정지거나 트랙이 없으면 스트림을 멈추고, 아니면 재생한다
-void AudioPlayer::RefreshStreamState() {
-    if (!initialized_ || !streamLoaded_ || !IsAudioDeviceReady()) {
-        return;
-    }
-    const bool validTrack =
-        currentBgm_ >= 0 && static_cast<size_t>(currentBgm_) < bgm_.size() && !bgm_[static_cast<size_t>(currentBgm_)].empty();
-    const bool shouldPlay = !paused_ && validTrack;
-    if (shouldPlay && !streamPlaying_) {
-        PlayAudioStream(stream_);
-        streamPlaying_ = true;
-    } else if (!shouldPlay && streamPlaying_) {
-        PauseAudioStream(stream_);
-        streamPlaying_ = false;
-    }
+bool AudioPlayer::ValidTrack(int track) const {
+    return track >= 0 && static_cast<size_t>(track) < bgm_.size() && bgm_[static_cast<size_t>(track)].loaded;
 }
 
-// BGM 은 PCM 전체를 미리 합성해 두고 스트림 버퍼가 비는 대로 조각을 이어 채운다. 끝에 닿으면 처음으로 돌아가 루프한다
-void AudioPlayer::Update() {
-    if (!initialized_ || !streamLoaded_ || !streamPlaying_ || !IsAudioDeviceReady()) {
+void AudioPlayer::UnloadBgm(BgmSlot& slot) {
+    if (slot.loaded) {
+        StopMusicStream(slot.music);
+        UnloadMusicStream(slot.music);
+    }
+    slot.music = Music{};
+    slot.loaded = false;
+    slot.wav.clear();
+}
+
+// 일시정지거나 트랙이 없으면 멈추고, 아니면 튼다. 트랙을 바꾼 뒤 처음 틀 때는 처음부터, 일시정지에서 돌아올 때는 이어서 튼다
+void AudioPlayer::RefreshMusicState() {
+    if (!initialized_ || !IsAudioDeviceReady()) {
         return;
     }
-    if (currentBgm_ < 0 || static_cast<size_t>(currentBgm_) >= bgm_.size()) {
-        return;
-    }
-    const std::vector<int16_t>& src = bgm_[static_cast<size_t>(currentBgm_)];
-    if (src.empty()) {
-        return;
-    }
-    while (IsAudioStreamProcessed(stream_)) {
-        const size_t total = src.size();
-        for (int i = 0; i < kStreamBufferFrames; ++i) {
-            streamChunk_[static_cast<size_t>(i)] = src[cursor_];
-            cursor_++;
-            if (cursor_ >= total) {
-                cursor_ = 0;
-            }
+    const bool shouldPlay = !paused_ && ValidTrack(currentBgm_);
+    if (shouldPlay && !bgmPlaying_) {
+        Music& music = bgm_[static_cast<size_t>(currentBgm_)].music;
+        if (bgmStarted_) {
+            ResumeMusicStream(music);
+        } else {
+            PlayMusicStream(music);
+            bgmStarted_ = true;
         }
-        UpdateAudioStream(stream_, streamChunk_.data(), kStreamBufferFrames);
+        bgmPlaying_ = true;
+    } else if (!shouldPlay && bgmPlaying_) {
+        if (ValidTrack(currentBgm_)) {
+            PauseMusicStream(bgm_[static_cast<size_t>(currentBgm_)].music);
+        }
+        bgmPlaying_ = false;
     }
+}
+
+void AudioPlayer::Update() {
+    if (!initialized_ || !bgmPlaying_ || !ValidTrack(currentBgm_) || !IsAudioDeviceReady()) {
+        return;
+    }
+    UpdateMusicStream(bgm_[static_cast<size_t>(currentBgm_)].music);
 }
 
 }  // namespace framework

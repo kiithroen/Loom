@@ -147,4 +147,38 @@ std::vector<int16_t> RenderLoop(const LoopSong& song, float gain) {
     return pcm;
 }
 
+std::vector<uint8_t> EncodeWavPcm16Mono(const std::vector<int16_t>& pcm) {
+    const uint32_t dataBytes = static_cast<uint32_t>(pcm.size() * 2);
+    std::vector<uint8_t> out;
+    out.reserve(44 + dataBytes);
+    auto tag = [&](const char* fourCC) { out.insert(out.end(), fourCC, fourCC + 4); };
+    auto u16 = [&](uint32_t v) {
+        out.push_back(static_cast<uint8_t>(v & 0xffu));
+        out.push_back(static_cast<uint8_t>((v >> 8) & 0xffu));
+    };
+    auto u32 = [&](uint32_t v) {
+        u16(v & 0xffffu);
+        u16(v >> 16);
+    };
+    constexpr uint32_t kChannels = 1;
+    constexpr uint32_t kBytesPerSample = 2;
+    tag("RIFF");
+    u32(36 + dataBytes);
+    tag("WAVE");
+    tag("fmt ");
+    u32(16);  // PCM fmt 덩어리 크기
+    u16(1);   // PCM
+    u16(kChannels);
+    u32(static_cast<uint32_t>(kSampleRate));
+    u32(static_cast<uint32_t>(kSampleRate) * kChannels * kBytesPerSample);
+    u16(kChannels * kBytesPerSample);
+    u16(16);
+    tag("data");
+    u32(dataBytes);
+    for (const int16_t sample : pcm) {
+        u16(static_cast<uint16_t>(sample));
+    }
+    return out;
+}
+
 }  // namespace framework::synth

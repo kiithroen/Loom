@@ -64,4 +64,8 @@ struct LoopSong {
 // 곡을 gain 을 곱한 PCM16 루프로 합성한다. 파형 위상이 스텝 사이로 이어지므로 끝과 처음이 끊김 없이 이어진다
 std::vector<int16_t> RenderLoop(const LoopSong& song, float gain);
 
+// PCM16 모노 샘플을 kSampleRate 의 WAV 파일 바이트(44바이트 RIFF 머리 + 리틀 엔디언 데이터)로 싼다.
+// AudioPlayer 가 BGM 을 메모리 WAV 의 raylib Music 으로 틀 때 쓴다
+std::vector<uint8_t> EncodeWavPcm16Mono(const std::vector<int16_t>& pcm);
+
 }  // namespace framework::synth

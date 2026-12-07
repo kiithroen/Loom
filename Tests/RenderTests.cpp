@@ -18,6 +18,7 @@
 #include "Framework/SceneShader.h"
 #include "Framework/SpriteAnimDraw.h"
 #include "Framework/SpriteGlow.h"
+#include "Framework/Synth.h"
 #include "TestSupport.h"
 #include "raylib.h"
 #include "rlgl.h"
@@ -1773,6 +1774,40 @@ bool TestTouchOverlayButtons(std::string& error) {
     return true;
 }
 
+// BGM 을 Music 으로 틀 때 쓰는 메모리 WAV: raylib 이 같은 샘플레이트·모노·16비트로 읽고 샘플(양 끝 값과 음수 포함)이 그대로다
+bool TestWavEncode(std::string& error) {
+    namespace synth = framework::synth;
+    std::vector<int16_t> pcm;
+    for (int i = 0; i < 1000; ++i) {
+        pcm.push_back(static_cast<int16_t>((i * 7919) % 65536 - 32768));
+    }
+    pcm.push_back(INT16_MAX);
+    pcm.push_back(INT16_MIN);
+    pcm.push_back(0);
+    const std::vector<uint8_t> wav = synth::EncodeWavPcm16Mono(pcm);
+    Wave wave = LoadWaveFromMemory(".wav", wav.data(), static_cast<int>(wav.size()));
+    if (wave.data == nullptr) {
+        error = "raylib 이 메모리 WAV 를 읽지 못했다";
+        return false;
+    }
+    bool ok = wave.sampleRate == static_cast<unsigned int>(synth::kSampleRate) && wave.channels == 1 && wave.sampleSize == 16 &&
+              wave.frameCount == pcm.size();
+    if (!ok) {
+        error = "읽은 WAV 의 샘플레이트·채널·비트·길이가 다르다";
+    } else {
+        const int16_t* samples = static_cast<const int16_t*>(wave.data);
+        for (size_t i = 0; i < pcm.size(); ++i) {
+            if (samples[i] != pcm[i]) {
+                error = "읽은 WAV 의 " + std::to_string(i) + "번 샘플이 다르다";
+                ok = false;
+                break;
+            }
+        }
+    }
+    UnloadWave(wave);
+    return ok;
+}
+
 bool NoWindow(std::string& error) {
     error = "숨긴 창의 그래픽 컨텍스트를 만들지 못했다";
     return false;
@@ -1821,5 +1856,6 @@ void RunRenderTests(int& passed, int& failed) {
     RunTest("Render/initial_window_scale", TestInitialWindowScale, passed, failed);
     RunTest("Render/touch_layout", TestTouchLayout, passed, failed);
     RunTest("Render/touch_overlay_buttons", TestTouchOverlayButtons, passed, failed);
+    RunTest("Render/wav_encode", TestWavEncode, passed, failed);
     CloseWindow();
 }
