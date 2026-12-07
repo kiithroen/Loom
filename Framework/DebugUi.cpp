@@ -153,6 +153,8 @@ std::string FormatOverrides(const PostFxSettings& s) {
     AppendOverride(out, "bloomThreshold", s.bloomThreshold, base.bloomThreshold);
     AppendOverride(out, "bloomKnee", s.bloomKnee, base.bloomKnee);
     AppendOverride(out, "bloomScatter", s.bloomScatter, base.bloomScatter);
+    AppendOverride(out, "vignette", s.vignette, base.vignette);
+    AppendOverride(out, "colorLutAmount", s.colorLutAmount, base.colorLutAmount);
     return out;
 }
 
@@ -343,6 +345,11 @@ void DebugUi::DrawRenderTab(const RenderDebugView& render) {
         changed |= ImGui::SliderFloat("Threshold", &s.bloomThreshold, 0.0f, 4.0f, "%.2f");
         changed |= ImGui::SliderFloat("Knee", &s.bloomKnee, 0.0f, 2.0f, "%.2f");
         changed |= ImGui::SliderFloat("Scatter", &s.bloomScatter, 0.0f, 1.0f, "%.2f");
+        ImGui::EndDisabled();
+        changed |= ImGui::SliderFloat("Vignette", &s.vignette, 0.0f, 1.0f, "%.2f");
+        const ColorLut* lut = canvas.CurrentColorLut();
+        ImGui::BeginDisabled(lut == nullptr || !lut->IsLoaded());
+        changed |= ImGui::SliderFloat("LUT Amount", &s.colorLutAmount, 0.0f, 1.0f, "%.2f");
         ImGui::EndDisabled();
         changed |= DrawResetCopy(s, render.defaultPostFx);
         if (changed) {

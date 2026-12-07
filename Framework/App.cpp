@@ -403,6 +403,7 @@ struct AppState {
     bool prevTouchOverlayActive = false;
     bool prevProfEnabled = false;
     bool canvasDrawn = false;  // 캔버스에 게임 화면을 한 번이라도 그렸는지
+    const ColorLut* colorLut = nullptr;  // 렌더 모드를 바꿔 새로 만드는 캔버스에도 이어 건다(SetColorLut)
     OptionsText optionsText;   // 저장 파일 내용. 공통 키만 바꿔 쓰고 다른 키는 그대로 둔다
     GameOptions options;
 
@@ -592,6 +593,7 @@ struct AppState {
         }
         canvas->SetRightReserved(reserved);
         canvas->SetUiScale(config.uiScale);
+        canvas->SetColorLut(colorLut);
         canvasDrawn = false;
     }
 
@@ -897,7 +899,7 @@ void Canvas::PresentTo(int targetWidth, int targetHeight, Color letterboxColor, 
     Rectangle src = {0.0f, 0.0f, static_cast<float>(width_), -static_cast<float>(height_)};
     Rectangle dst = ComputeDestRect(targetWidth, targetHeight, integerScaling);
     if (postFx_) {
-        postFx_->Composite(target_.texture, dst, aberration_);
+        postFx_->Composite(target_.texture, dst, aberration_, colorLut_);
     } else if (CrtActive()) {
         crt_->Draw(target_.texture, dst, crtSettings_);
     } else {
@@ -1110,6 +1112,15 @@ OptionsSupport SupportedOptions() { return g_app != nullptr ? g_app->Support() :
 void SetAberration(float canvasPixels) {
     if (g_app != nullptr && g_app->canvas) {
         g_app->canvas->SetAberration(canvasPixels);
+    }
+}
+
+void SetColorLut(const ColorLut* lut) {
+    if (g_app != nullptr) {
+        g_app->colorLut = lut;
+        if (g_app->canvas) {
+            g_app->canvas->SetColorLut(lut);
+        }
     }
 }
 

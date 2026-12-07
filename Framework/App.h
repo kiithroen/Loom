@@ -47,7 +47,7 @@ struct AppConfig {
     Color letterboxColor = {12, 12, 16, 255};
     // 캔버스를 HDR 선형 버퍼(RGBA16F)로 그린다(Framework/SceneShader.h). 게임은 ClearBackground 대신 ClearCanvas 로 지운다
     bool hdr = false;
-    // HDR 캔버스의 블룸(Framework/PostFx.h). 실행 중에는 Canvas::SetPostFx 로 바꾼다
+    // HDR 캔버스의 후처리(블룸·비네트·LUT 섞는 비율, Framework/PostFx.h). 실행 중에는 Canvas::SetPostFx 로 바꾼다. LUT 는 SetColorLut 로 건다
     PostFxSettings postFx;
     // LDR 캔버스의 CRT 출력(Framework/Crt.h). HDR 캔버스에서는 쓰지 않는다. 실행 중에는 Canvas::SetCrt 로 바꾼다
     CrtSettings crt;
@@ -100,6 +100,10 @@ public:
     // 다음 출력부터 적용한다
     void SetAberration(float canvasPixels) { aberration_ = canvasPixels > 0.0f ? canvasPixels : 0.0f; }
     float Aberration() const { return aberration_; }
+    // HDR 캔버스 출력의 색 보정 LUT(섞는 비율은 PostFxSettings::colorLutAmount). nullptr 이면 끈다. 캔버스는 LUT 를 갖지 않고
+    // 출력할 때마다 읽으므로 LUT 는 쓰는 동안 살아 있어야 하고, 그 자리에서 다시 올리면 다음 출력부터 바뀐다. LDR 캔버스는 저장만 한다
+    void SetColorLut(const ColorLut* lut) { colorLut_ = lut; }
+    const ColorLut* CurrentColorLut() const { return colorLut_; }
     void Present(Color letterboxColor, bool integerScaling) const;
     // 지금 그리는 대상(창이나 렌더 텍스처)의 targetWidth x targetHeight 영역에 레터박스를 칠하고 캔버스를 가운데에 늘려 그린다.
     // integerScaling 이면 정수 배(대상이 캔버스보다 작으면 그대로 줄인다), 아니면 화면비를 지킨 채 가득 늘린다.
@@ -140,6 +144,7 @@ private:
     std::unique_ptr<CrtFilter> crt_;
     CrtSettings crtSettings_;
     float aberration_ = 0.0f;
+    const ColorLut* colorLut_ = nullptr;
     int uiScale_ = 0;
     RenderTexture2D ui_{};
 };
@@ -198,5 +203,8 @@ OptionsSupport SupportedOptions();
 // 실행 중인 앱 캔버스의 색수차 세기(Canvas::SetAberration). 게임이 캔버스를 그릴 때마다 지금 값을 넣는다(렌더 모드를 바꿔
 // 캔버스를 새로 만들면 0 으로 돌아간다). RunApp 밖에서는 아무것도 하지 않는다
 void SetAberration(float canvasPixels);
+// 실행 중인 앱 캔버스의 색 보정 LUT(Canvas::SetColorLut). 렌더 모드를 바꿔 새로 만드는 캔버스에도 이어 건다. 보통 onInit 에서
+// 게임이 가진 ColorLut 를 올린 뒤 건다. LUT 는 onShutdown 까지 살아 있어야 한다. RunApp 밖에서는 아무것도 하지 않는다
+void SetColorLut(const ColorLut* lut);
 
 }  // namespace framework

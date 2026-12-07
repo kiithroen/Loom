@@ -1,5 +1,5 @@
 // 2계층 그리기 GPU 테스트: HDR 캔버스(RGBA16F 선형), 표준 스프라이트 셰이더(sRGB 변환·이미시브·발광 텍셀·외곽선·림 라이트),
-// 후처리(블룸·최종 패스), LDR 캔버스의 CRT 출력. 숨긴 창으로 데스크톱 GL 컨텍스트를 만들고, 그린 결과를 GPU 에서 읽어 기대값과 비교한다
+// 후처리(블룸·최종 패스·비네트·색 보정 LUT), LDR 캔버스의 CRT 출력. 숨긴 창으로 데스크톱 GL 컨텍스트를 만들고, 그린 결과를 GPU 에서 읽어 기대값과 비교한다
 
 #include <algorithm>
 #include <array>
@@ -7,6 +7,7 @@
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
+#include <filesystem>
 #include <span>
 #include <string>
 #include <vector>
@@ -574,6 +575,290 @@ bool TestBloom(std::string& error) {
                 return false;
             }
         }
+    }
+    return true;
+}
+
+// 비네트 기준 식: 출력 사각형 w x h 의 화면 픽셀 (x, y) 가운데를 가운데 0, 가장자리 ±1 로 잰 위치에서 1 - vignette × r⁴,
+// r² = (u² + v²) / 2
+float VignetteFactor(float vignette, int x, int y, int w, int h) {
+    const float u = (static_cast<float>(x) + 0.5f) / static_cast<float>(w) * 2.0f - 1.0f;
+    const float v = (static_cast<float>(y) + 0.5f) / static_cast<float>(h) * 2.0f - 1.0f;
+    const float r2 = (u * u + v * v) * 0.5f;
+    return 1.0f - vignette * r2 * r2;
+}
+
+// 비네트: 화면 픽셀마다 자르기 전 선형 값에 기준 식의 배율을 곱한다(노이즈와 반정밀도 오차로 1 단계까지 허용). 오른쪽 아래 구석의
+// 1.0 을 넘는 색은 곱한 뒤에 잘려야 한다(먼저 자르면 비네트 안쪽에서 더 어둡게 나온다). 블룸은 끈다
+bool TestVignette(std::string& error) {
+    constexpr int kW = 40;
+    constexpr int kH = 24;
+    constexpr int kScale = 3;
+    constexpr int kScreenW = kW * kScale;
+    constexpr int kScreenH = kH * kScale;
+    constexpr float kVignette = 0.8f;
+    Canvas canvas(kW, kH, true);
+    canvas.Begin();
+    framework::ClearCanvas({200, 170, 120, 255});
+    SpriteMaterial glow;
+    glow.emissive = WHITE;
+    glow.emissiveIntensity = 1.5f;
+    framework::SetSpriteMaterial(glow);
+    DrawRectangle(kW - 6, kH - 6, 6, 6, BLACK);
+    framework::ResetSpriteMaterial();
+    canvas.End();
+    // 기준 식의 입력은 버퍼에 실제로 들어간 반정밀도 값이다
+    const std::vector<Half4> hdr = ReadTexture<Half4>(canvas.ColorTexture());
+
+    PostFxSettings settings;
+    settings.bloom = false;
+    settings.vignette = kVignette;
+    canvas.SetPostFx(settings);
+    const std::vector<Color> pixels = PresentedPixels(canvas, kScale);
+    for (int y = 0; y < kScreenH; ++y) {
+        for (int x = 0; x < kScreenW; ++x) {
+            const Half4& texel = hdr[static_cast<size_t>(y / kScale) * kW + x / kScale];
+            const float factor = VignetteFactor(kVignette, x, y, kScreenW, kScreenH);
+            const Color& actual = pixels[static_cast<size_t>(y) * kScreenW + x];
+            const int expected[3] = {Expected8(HalfToFloat(texel.r) * factor), Expected8(HalfToFloat(texel.g) * factor),
+                                     Expected8(HalfToFloat(texel.b) * factor)};
+            const int got[3] = {actual.r, actual.g, actual.b};
+            for (int ch = 0; ch < 3; ++ch) {
+                if (std::abs(got[ch] - expected[ch]) > 1) {
+                    error = "화면 (" + std::to_string(x) + "," + std::to_string(y) + ") 채널 " + std::to_string(ch) +
+                            " 기대 " + std::to_string(expected[ch]) + " 실제 " + std::to_string(got[ch]);
+                    return false;
+                }
+            }
+        }
+    }
+    return true;
+}
+
+// 그림 strip 을 LUT 로 올린다. 실패하면 error 에 까닭을 남긴다
+bool LoadLut(framework::ColorLut& lut, const Image& strip, std::string& error) {
+    std::string reason;
+    if (!lut.LoadFromImage(strip, reason)) {
+        error = "LUT 를 올리지 못했다: " + reason;
+        return false;
+    }
+    return true;
+}
+
+// 항등 LUT(한 변 16 칸)를 걸어도 모든 채널 단계가 원래 8비트 값으로 나온다. 노이즈 값의 양 끝까지 거치게 늘려 출력한다
+bool TestColorLutIdentity(std::string& error) {
+    constexpr int kW = 256;
+    constexpr int kScale = 8;
+    framework::ColorLut lut;
+    Image identity = framework::GenColorLutIdentity(16);
+    const bool loaded = LoadLut(lut, identity, error);
+    UnloadImage(identity);
+    if (!loaded) {
+        return false;
+    }
+    Canvas canvas(kW, 4, true);
+    canvas.Begin();
+    framework::ClearCanvas(BLACK);
+    for (int c = 0; c < 4; ++c) {
+        for (int i = 0; i < kW; ++i) {
+            DrawRectangle(i, c, 1, 1, LevelColor(c, i));
+        }
+    }
+    canvas.End();
+    canvas.SetColorLut(&lut);
+    const std::vector<Color> pixels = PresentedPixels(canvas, kScale);
+    for (int y = 0; y < 4 * kScale; ++y) {
+        for (int x = 0; x < kW * kScale; ++x) {
+            const Color expected = LevelColor(y / kScale, x / kScale);
+            const Color actual = pixels[static_cast<size_t>(y) * kW * kScale + x];
+            if (!SameColor(expected, actual)) {
+                error = "화면 (" + std::to_string(x) + "," + std::to_string(y) + ") 기대 " + ColorText(expected) +
+                        " 실제 " + ColorText(actual);
+                return false;
+            }
+        }
+    }
+    return true;
+}
+
+// 검사용 색 보정 LUT. 채널마다 다른 채널을 섞고 곱·제곱 항이 있어 축이나 조각 순서가 어긋나거나 보간을 건너뛰면 드러난다.
+// 기울기가 1 안팎이라 입력의 반정밀도 오차가 출력에서 커지지 않는다
+Image MakeGradeLut(int n) {
+    Image image = GenImageColor(n * n, n, BLACK);
+    auto* pixels = static_cast<Color*>(image.data);
+    auto to8 = [](float v) { return static_cast<unsigned char>(std::lround(std::clamp(v, 0.0f, 1.0f) * 255.0f)); };
+    const float last = static_cast<float>(n - 1);
+    for (int g = 0; g < n; ++g) {
+        for (int b = 0; b < n; ++b) {
+            for (int r = 0; r < n; ++r) {
+                const float fr = static_cast<float>(r) / last;
+                const float fg = static_cast<float>(g) / last;
+                const float fb = static_cast<float>(b) / last;
+                pixels[static_cast<size_t>(g) * n * n + b * n + r] = {
+                    to8(0.15f + 0.5f * fb + 0.35f * fr * fg), to8(0.1f + 0.6f * fr + 0.3f * fb * fb),
+                    to8(0.05f + 0.5f * fg + 0.45f * (1.0f - fr) * fb), 255};
+            }
+        }
+    }
+    return image;
+}
+
+// 스트립 칸의 8비트 색을 0 ~ 1 로 읽어 삼선형 보간한 값(셰이더 gradeColor 의 기준 식)
+std::array<float, 3> GradeReference(const Image& strip, const std::array<float, 3>& srgb) {
+    const int n = strip.height;
+    const auto* pixels = static_cast<const Color*>(strip.data);
+    const float last = static_cast<float>(n - 1);
+    int base[3];
+    float frac[3];
+    for (int k = 0; k < 3; ++k) {
+        const float p = srgb[k] * last;
+        const float b = std::fmin(std::floor(p), last - 1.0f);
+        base[k] = static_cast<int>(b);
+        frac[k] = p - b;
+    }
+    std::array<float, 3> out = {0.0f, 0.0f, 0.0f};
+    for (int corner = 0; corner < 8; ++corner) {
+        const int d[3] = {corner & 1, (corner >> 1) & 1, (corner >> 2) & 1};
+        float weight = 1.0f;
+        for (int k = 0; k < 3; ++k) {
+            weight *= d[k] != 0 ? frac[k] : 1.0f - frac[k];
+        }
+        const int r = base[0] + d[0];
+        const int g = base[1] + d[1];
+        const int b = base[2] + d[2];
+        const Color c = pixels[static_cast<size_t>(g) * n * n + b * n + r];
+        out[0] += weight * static_cast<float>(c.r) / 255.0f;
+        out[1] += weight * static_cast<float>(c.g) / 255.0f;
+        out[2] += weight * static_cast<float>(c.b) / 255.0f;
+    }
+    return out;
+}
+
+// LUT 검사 입력 색: 끝 값과 원색에 고정 시드 의사 난수 색을 더한다
+std::vector<Color> GradeInputs() {
+    std::vector<Color> colors = {{0, 0, 0, 255},   {255, 255, 255, 255}, {128, 128, 128, 255},
+                                 {255, 0, 0, 255}, {0, 255, 0, 255},     {0, 0, 255, 255}};
+    uint32_t state = 12345u;
+    auto next = [&state]() {
+        state = state * 1664525u + 1013904223u;
+        return static_cast<unsigned char>(state >> 24);
+    };
+    while (colors.size() < 96) {
+        colors.push_back({next(), next(), next(), 255});
+    }
+    return colors;
+}
+
+// canvas 의 첫 줄에 inputs 를 그려 둔 채 strip LUT 를 amount 비율로 걸어 출력하고, 색마다 원래 색과 기준 보간을 amount 로
+// 섞은 값과 비교한다. LUT 에 들어가는 값은 8비트 입력과 반정밀도 오차만큼 다르고 노이즈도 있어 1 단계까지 허용한다
+bool CheckGrade(Canvas& canvas, const std::vector<Color>& inputs, const Image& strip, float amount, std::string& error) {
+    framework::ColorLut lut;
+    if (!LoadLut(lut, strip, error)) {
+        return false;
+    }
+    PostFxSettings settings;
+    settings.bloom = false;
+    settings.colorLutAmount = amount;
+    canvas.SetPostFx(settings);
+    canvas.SetColorLut(&lut);
+    const std::vector<Color> pixels = PresentedPixels(canvas);
+    canvas.SetColorLut(nullptr);
+    for (size_t i = 0; i < inputs.size(); ++i) {
+        const std::array<float, 3> in = {inputs[i].r / 255.0f, inputs[i].g / 255.0f, inputs[i].b / 255.0f};
+        const std::array<float, 3> graded = GradeReference(strip, in);
+        const int got[3] = {pixels[i].r, pixels[i].g, pixels[i].b};
+        for (int ch = 0; ch < 3; ++ch) {
+            const int expected = static_cast<int>(std::lround((in[ch] + (graded[ch] - in[ch]) * amount) * 255.0f));
+            if (std::abs(got[ch] - expected) > 1) {
+                error = "LUT " + std::to_string(strip.height) + "칸, 비율 " + std::to_string(amount) + ": 입력 " +
+                        ColorText(inputs[i]) + " 채널 " + std::to_string(ch) + " 기대 " + std::to_string(expected) +
+                        " 실제 " + std::to_string(got[ch]);
+                return false;
+            }
+        }
+    }
+    return true;
+}
+
+// 색 보정 LUT: 칸 사이 값이 스트립 칸의 삼선형 보간과 같고, 한 변 칸 수가 달라도 같으며, 섞는 비율만큼 원래 색과 섞인다
+bool TestColorLutGrade(std::string& error) {
+    const std::vector<Color> inputs = GradeInputs();
+    const int w = static_cast<int>(inputs.size());
+    Canvas canvas(w, 1, true);
+    canvas.Begin();
+    framework::ClearCanvas(BLACK);
+    for (int i = 0; i < w; ++i) {
+        DrawRectangle(i, 0, 1, 1, inputs[static_cast<size_t>(i)]);
+    }
+    canvas.End();
+    Image lut16 = MakeGradeLut(16);
+    Image lut8 = MakeGradeLut(8);
+    const bool ok = CheckGrade(canvas, inputs, lut16, 1.0f, error) && CheckGrade(canvas, inputs, lut8, 1.0f, error) &&
+                    CheckGrade(canvas, inputs, lut16, 0.4f, error);
+    UnloadImage(lut16);
+    UnloadImage(lut8);
+    return ok;
+}
+
+// 스트립 규칙(가로 N*N, 세로 N, N 은 kColorLutMinSize ~ kColorLutMaxSize)에 맞는 그림만 올리고, 맞지 않으면 돌던 LUT 를 그대로 둔다
+bool TestColorLutLoad(std::string& error) {
+    constexpr int kMin = framework::kColorLutMinSize;
+    constexpr int kMax = framework::kColorLutMaxSize;
+    struct Case {
+        int width;
+        int height;
+        bool accepted;
+    };
+    const Case cases[] = {
+        {16 * 16, 16, true},           {16 * 16 - 1, 16, false}, {16 * 16, 15, false},
+        {kMin * kMin, kMin, true},     {(kMin - 1) * (kMin - 1), kMin - 1, false},
+        {kMax * kMax, kMax, true},     {(kMax + 1) * (kMax + 1), kMax + 1, false},
+    };
+    framework::ColorLut lut;
+    int loadedSize = 0;
+    for (const Case& c : cases) {
+        Image image = GenImageColor(c.width, c.height, BLACK);
+        std::string reason;
+        const bool accepted = lut.LoadFromImage(image, reason);
+        UnloadImage(image);
+        const std::string label = std::to_string(c.width) + "x" + std::to_string(c.height);
+        if (accepted != c.accepted) {
+            error = label + (accepted ? " 를 받았다" : " 를 받지 않았다: " + reason);
+            return false;
+        }
+        if (accepted) {
+            loadedSize = c.height;
+        } else if (reason.empty()) {
+            error = label + " 를 받지 않은 까닭이 비었다";
+            return false;
+        }
+        if (lut.Size() != loadedSize || !lut.IsLoaded()) {
+            error = label + " 뒤 LUT 크기 " + std::to_string(lut.Size()) + ", 기대 " + std::to_string(loadedSize);
+            return false;
+        }
+    }
+
+    // 에셋 PNG 로 읽기: 항등 LUT 를 임시 폴더에 써서 읽고, 없는 파일은 까닭을 남기고 돌던 LUT 를 둔다
+    const std::filesystem::path dir = std::filesystem::temp_directory_path();
+    const std::string name = "loom_render_tests_lut.png";
+    Image identity = framework::GenColorLutIdentity(8);
+    const bool exported = ExportImage(identity, (dir / name).string().c_str());
+    UnloadImage(identity);
+    if (!exported) {
+        error = "임시 LUT PNG 를 쓰지 못했다";
+        return false;
+    }
+    std::string reason;
+    const bool fileLoaded = lut.Load(dir, name, reason);
+    std::filesystem::remove(dir / name);
+    if (!fileLoaded || lut.Size() != 8) {
+        error = "PNG LUT 를 읽지 못했다: " + reason;
+        return false;
+    }
+    reason.clear();
+    if (lut.Load(dir, "loom_render_tests_missing_lut.png", reason) || reason.empty() || lut.Size() != 8) {
+        error = "없는 LUT 파일을 읽은 뒤 크기 " + std::to_string(lut.Size()) + ", 까닭 '" + reason + "'";
+        return false;
     }
     return true;
 }
@@ -1475,6 +1760,10 @@ void RunRenderTests(int& passed, int& failed) {
     RunTest("Render/point_light_diffuse", TestPointLightDiffuse, passed, failed);
     RunTest("Render/clamp", TestClamp, passed, failed);
     RunTest("Render/bloom", TestBloom, passed, failed);
+    RunTest("Render/vignette", TestVignette, passed, failed);
+    RunTest("Render/color_lut_identity", TestColorLutIdentity, passed, failed);
+    RunTest("Render/color_lut_grade", TestColorLutGrade, passed, failed);
+    RunTest("Render/color_lut_load", TestColorLutLoad, passed, failed);
     RunTest("Render/crt_identity", TestCrtIdentity, passed, failed);
     RunTest("Render/crt_scanline_mask", TestCrtScanlineMask, passed, failed);
     RunTest("Render/crt_curvature", TestCrtCurvature, passed, failed);

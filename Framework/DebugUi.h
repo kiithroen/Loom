@@ -38,8 +38,8 @@ struct LoomDebugView {
     std::function<void()> onOverlayToggled;
 };
 
-// 공통 "Render" 탭이 바꾸는 캔버스와 Reset 이 되돌릴 게임 기본값(AppConfig 의 postFx·crt). HDR 캔버스면 블룸, LDR 캔버스면
-// CRT 설정을 보인다. 바꾼 값은 저장하지 않고 실행 중에만 남으며, 정한 값은 Copy 로 게임 코드에 옮긴다
+// 공통 "Render" 탭이 바꾸는 캔버스와 Reset 이 되돌릴 게임 기본값(AppConfig 의 postFx·crt). HDR 캔버스면 블룸·비네트·LUT 섞는
+// 비율, LDR 캔버스면 CRT 설정을 보인다. 바꾼 값은 저장하지 않고 실행 중에만 남으며, 정한 값은 Copy 로 게임 코드에 옮긴다
 struct RenderDebugView {
     Canvas* canvas = nullptr;
     PostFxSettings defaultPostFx;

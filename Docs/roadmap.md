@@ -10,7 +10,7 @@ Loom 스크립트 엔진과 raylib 기반 Pyxel 스타일 레트로 게임(PC·�
 
 ## 공통: 게임 프레임워크 (`Framework/`)
 
-- **렌더링 후보**(잡힌 작업 아님): 2D 조명(방향광 하나, 점광원, 림 라이트, 확산)은 HDR 캔버스에 있다. 그 위에 붙일 후보는 노멀맵 조명(여러 방향광 포함)과 HDR 후처리의 비네트·색 보정(LUT)이다(비네트는 지금 CRT 출력에만 있다). 화면 흔들림과 연출 세기는 프레임워크(`Framework/ScreenFx.h`)에, 색수차는 HDR 출력 패스(`Canvas::SetAberration`)에 있고, 히트스톱은 멈추는 대상이 게임 틱 순서에 얽혀 있어 탑다운 게임 코드(`World::Step`)에 둔다. 지금 렌더링 구조는 [`architecture.md`](architecture.md) 그래픽 기준·HDR 캔버스·HDR 후처리·CRT 출력에 있다
+- **렌더링 후보**(잡힌 작업 아님): 2D 조명(방향광 하나, 점광원, 림 라이트, 확산)은 HDR 캔버스에 있다. 그 위에 붙일 후보는 노멀맵 조명(여러 방향광 포함)이다. 화면 흔들림과 연출 세기는 프레임워크(`Framework/ScreenFx.h`)에, 색수차·비네트·색 보정 LUT 는 HDR 출력 패스에 있고(샘플 게임은 비네트·LUT 를 쓰지 않는다), 히트스톱은 멈추는 대상이 게임 틱 순서에 얽혀 있어 탑다운 게임 코드(`World::Step`)에 둔다. 지금 렌더링 구조는 [`architecture.md`](architecture.md) 그래픽 기준·HDR 캔버스·HDR 후처리·CRT 출력에 있다
 - **타일 충돌 후속 후보**(잡힌 작업 아님): 공용 타일 격자 충돌(`Framework/TileCollision.h`, [`tile_collision.md`](tile_collision.md))은 횡스크롤만 쓴다. 후보는 부서지거나 한 방향으로 밀리는 프랍을 이 모듈 위에서 게임이 하는 것과, 탑다운·서바이버의 충돌을 이 모듈로 옮길지 정하는 것이다. 모듈에 해답기를 들이지 않고, 물리 엔진으로 넘어가는 기준은 그 문서에 있다
 - **저장소 분리**: 두 번째 게임을 시작할 때 엔진(`loom_core`·`loom_runtime`)과 프레임워크를 별도 저장소로 뺀다([`architecture.md`](architecture.md) "저장소 전략")
 

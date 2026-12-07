@@ -32,6 +32,6 @@ Dear ImGui와 rlImGui 기반의 인게임 디버그 패널이다. 2계층이 패
 | 탭 | 계층 | 기능 |
 |---|---|---|
 | **Loom / Time** | 프레임워크 | 일시정지 + 1틱 걸음, 배속(`0.25x`/`0.5x`/`1x`/`2x`), 게임 디버그 HUD 토글(이름은 게임이 정한다), `TickStats`, 최근 런타임 오류, 인스턴스·트랙 인스펙터(살아 있는 인스턴스를 번호 순으로, 노드마다 스크립트·상태와 트랙의 상태·함수:줄·대기 사유), 최근 추적 로그(`TraceRecorder`). 넘기지 않은 칸(시간 조절·HUD 토글·추적 로그)은 그리지 않는다 |
-| **Render** | 프레임워크 | HDR 캔버스는 블룸(`PostFxSettings`), LDR 캔버스는 CRT(`CrtSettings`)를 켜고 끄며 세기를 슬라이더로 바꿔 바로 본다. 바꾼 값은 실행 중에만 남는다. `Reset to Game Default` 는 게임이 `RenderDebugView` 로 넘긴 기본값(`AppConfig` 의 `postFx`·`crt`)으로 되돌리고, `Copy as C++` 는 구조체 기본값과 다른 필드만 `settings.필드 = 값;` 줄로 클립보드에 넣는다(게임의 설정 함수 `BloomSettings`·`CrtLook` 에 붙여 넣는 꼴). 프로파일러 렌더 모드 전환(F4)으로 캔버스가 바뀌어도 매 프레임 지금 캔버스의 값을 보인다 |
+| **Render** | 프레임워크 | HDR 캔버스는 블룸·비네트·LUT 섞는 비율(`PostFxSettings`, LUT 비율은 LUT 를 건 캔버스에서만), LDR 캔버스는 CRT(`CrtSettings`)를 켜고 끄며 세기를 슬라이더로 바꿔 바로 본다. 바꾼 값은 실행 중에만 남는다. `Reset to Game Default` 는 게임이 `RenderDebugView` 로 넘긴 기본값(`AppConfig` 의 `postFx`·`crt`)으로 되돌리고, `Copy as C++` 는 구조체 기본값과 다른 필드만 `settings.필드 = 값;` 줄로 클립보드에 넣는다(게임의 설정 함수 `BloomSettings`·`CrtLook` 에 붙여 넣는 꼴). 프로파일러 렌더 모드 전환(F4)으로 캔버스가 바뀌어도 매 프레임 지금 캔버스의 값을 보인다 |
 
 인스펙터는 `Scheduler::LiveInstances`·`InspectTracks` 를, 대기 사유는 `loom::DescribeTrackWait`(F3 HUD 와 같은 표기)를 쓴다. 추적 로그는 게임이 디버그 HUD 를 켰을 때만 모은다.
