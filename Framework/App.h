@@ -163,7 +163,7 @@ struct TouchControls {
     TouchStickMode stick = TouchStickMode::EightWay;
 };
 
-// 화면 터치 조작의 자리(창 픽셀)
+// 화면 터치 조작의 자리(창 픽셀). 버튼은 둥글고, 버튼 Rectangle 은 그 원을 감싸는 정사각형이다
 struct TouchLayout {
     TouchStickGeometry stick;
     Rectangle action;
@@ -173,10 +173,13 @@ struct TouchLayout {
     Rectangle pause;
 };
 
-// 버튼 한 칸 크기는 화면 짧은 변에 비례하되 논리 픽셀(displayScale 배)로 정한 범위 안에 둔다. 이동 스틱의 받침은 왼쪽 아래에서
+// 크기의 기준 한 칸은 화면 짧은 변에 비례하되 논리 픽셀(displayScale 배)로 정한 범위 안에 둔다. 이동 스틱의 받침은 왼쪽 아래에서
 // 쉬고 화면 왼쪽 절반에서 닿기 시작한 손가락을 잡는다. A·B·C·S 는 오른쪽 아래, 일시정지는 오른쪽 위 구석이다.
 // 버튼을 숨겨도 다른 버튼 자리는 그대로다
 TouchLayout ComputeTouchLayout(int screenW, int screenH, float displayScale);
+// 터치 버튼(TouchLayout 의 버튼 정사각형)을 누르는 자리인지. 그린 원보다 조금 큰 원 안이라 손가락이 둘레를 조금 벗어나도 누른다.
+// 이웃 버튼의 누르는 자리끼리는 겹치지 않는다
+bool TouchButtonContains(Rectangle button, Vector2 point);
 
 // 키보드·마우스(터치 오버레이 포함)는 디버그 UI 가 잡고 있을 때 따로 끌 수 있다. 게임패드는 항상 읽는다.
 // 화면 터치 버튼은 touch 에 있는 것만 읽는다. stick 이 있으면 터치 오버레이가 켜진 동안 이동 스틱을 갱신해 이동 축에 더하고,

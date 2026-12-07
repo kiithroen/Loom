@@ -1631,7 +1631,8 @@ bool TestInitialWindowScale(std::string& error) {
     return true;
 }
 
-// 화면 터치 조작 자리: 이동 스틱의 쉬는 받침은 화면과 잡는 영역 안에 다 들어가고, 잡는 영역은 어느 버튼과도 겹치지 않는다
+// 화면 터치 조작 자리: 이동 스틱의 쉬는 받침은 화면과 잡는 영역 안에 다 들어가고, 잡는 영역은 어느 버튼과도 겹치지 않는다.
+// 버튼은 정사각형 안의 원이고, 누르는 자리는 가운데를 덮고 둘레 밖으로 조금 넓으며, 이웃 버튼이나 스틱 영역과 겹치지 않는다
 bool TestTouchLayout(std::string& error) {
     struct Screen {
         int w;
@@ -1669,6 +1670,37 @@ bool TestTouchLayout(std::string& error) {
                 error = where + "버튼이 화면 밖으로 나간다";
                 return false;
             }
+            if (std::abs(r.width - r.height) > 1e-3f) {
+                error = where + "버튼 자리가 원을 감싸는 정사각형이 아니다";
+                return false;
+            }
+            const Vector2 center{r.x + r.width * 0.5f, r.y + r.height * 0.5f};
+            const float radius = r.width * 0.5f;
+            if (!framework::TouchButtonContains(r, center) ||
+                !framework::TouchButtonContains(r, {center.x + radius * 1.01f, center.y}) ||
+                framework::TouchButtonContains(r, {center.x + radius * 2.0f, center.y})) {
+                error = where + "버튼을 누르는 자리가 가운데를 덮고 둘레 밖으로 조금 넓은 원이 아니다";
+                return false;
+            }
+        }
+        // 화면을 촘촘히 훑어 두 버튼을 함께 누르는 자리나 스틱 영역 안에서 버튼을 누르는 자리가 없는지 본다
+        const Rectangle buttons[] = {layout.action, layout.secondary, layout.roll, layout.skill, layout.pause};
+        for (int y = 0; y < s.h; y += 2) {
+            for (int x = 0; x < s.w; x += 2) {
+                const Vector2 p{static_cast<float>(x), static_cast<float>(y)};
+                int hits = 0;
+                for (const Rectangle& b : buttons) {
+                    hits += framework::TouchButtonContains(b, p) ? 1 : 0;
+                }
+                if (hits > 1) {
+                    error = where + "두 버튼을 함께 누르는 자리가 있다";
+                    return false;
+                }
+                if (hits > 0 && zone.Contains({p.x, p.y})) {
+                    error = where + "스틱 영역 안에서 버튼이 눌린다";
+                    return false;
+                }
+            }
         }
     }
     return true;
@@ -1704,6 +1736,12 @@ bool TestTouchOverlayButtons(std::string& error) {
     const std::vector<Color> all = draw({}, nullptr);
     if (!painted(all, layout.skill) || !painted(all, layout.action) || SameColor(at(all, sideX, g.rest.y), BLACK)) {
         error = "모든 버튼을 그릴 때 S·A 버튼이나 스틱 받침이 칠해지지 않았다";
+        return false;
+    }
+    // 둥근 버튼: 감싸는 정사각형의 구석은 비어 있다
+    const Rectangle a = layout.action;
+    if (!SameColor(at(all, a.x + a.width * 0.05f, a.y + a.height * 0.05f), BLACK)) {
+        error = "A 버튼이 둥글지 않고 정사각형 구석까지 칠했다";
         return false;
     }
     const framework::TouchControls hidden{framework::kTouchButtons & ~framework::Mask(framework::Button::Skill),

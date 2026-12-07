@@ -212,12 +212,12 @@ TouchFrame ReadTouchFrame() {
 }
 
 // skipId 가 있으면 그 손가락은 보지 않는다(이동 스틱이 잡은 손가락)
-bool AnyPointerInRect(std::span<const TouchPoint> points, Rectangle rect, std::optional<int> skipId) {
+bool AnyPointerOnButton(std::span<const TouchPoint> points, Rectangle button, std::optional<int> skipId) {
     for (const TouchPoint& p : points) {
         if (skipId && p.id == *skipId) {
             continue;
         }
-        if (CheckCollisionPointRec({p.pos.x, p.pos.y}, rect)) {
+        if (TouchButtonContains(button, {p.pos.x, p.pos.y})) {
             return true;
         }
     }
@@ -968,8 +968,8 @@ Vector2 Canvas::ScreenToCanvas(Vector2 screenPos, bool integerScaling) const {
 TouchLayout ComputeTouchLayout(int screenW, int screenH, float displayScale) {
     const float unit = std::clamp(static_cast<float>(std::min(screenW, screenH)) * 0.11f, 36.0f * displayScale, 64.0f * displayScale);
     const float pad = unit * 0.45f;
-    const float rightX = static_cast<float>(screenW) - pad - unit * 1.1f;
-    const float rightY = static_cast<float>(screenH) - pad - unit * 1.1f;
+    const float screenWf = static_cast<float>(screenW);
+    const float screenHf = static_cast<float>(screenH);
 
     TouchLayout layout{};
     // 받침은 버튼 세 칸 너비의 원이고 왼쪽 아래 구석에서 pad 만큼 떨어져 쉰다. 잡는 영역은 화면 왼쪽 절반 전체다
@@ -977,13 +977,25 @@ TouchLayout ComputeTouchLayout(int screenW, int screenH, float displayScale) {
     layout.stick.rest = {pad + radius, static_cast<float>(screenH) - pad - radius};
     layout.stick.radius = radius;
     layout.stick.deadZone = radius * 0.2f;
-    layout.stick.zone = {0.0f, 0.0f, static_cast<float>(screenW) * 0.5f, static_cast<float>(screenH)};
-    layout.action = {rightX, rightY, unit * 1.1f, unit * 1.1f};
-    layout.secondary = {rightX - unit * 1.35f, rightY - unit * 0.35f, unit * 1.0f, unit * 1.0f};
-    layout.roll = {rightX - unit * 0.15f, rightY - unit * 1.35f, unit * 1.0f, unit * 1.0f};
-    layout.skill = {rightX - unit * 1.35f, rightY - unit * 1.55f, unit * 1.0f, unit * 1.0f};
-    layout.pause = {static_cast<float>(screenW) - pad - unit * 0.8f, pad, unit * 0.8f, unit * 0.8f};
+    layout.stick.zone = {0.0f, 0.0f, screenWf * 0.5f, screenHf};
+    // 버튼은 원이다. A 를 오른쪽 아래 구석에 두고 B·C·S 는 A 가운데에서 비켜 둔다(누르는 자리끼리 겹치지 않는 간격)
+    auto circle = [](float cx, float cy, float r) { return Rectangle{cx - r, cy - r, r * 2.0f, r * 2.0f}; };
+    const float actionR = unit * 0.69f;
+    const float buttonR = unit * 0.625f;
+    const float pauseR = unit * 0.5f;
+    const float ax = screenWf - pad - actionR;
+    const float ay = screenHf - pad - actionR;
+    layout.action = circle(ax, ay, actionR);
+    layout.secondary = circle(ax - unit * 1.75f, ay - unit * 0.5f, buttonR);
+    layout.roll = circle(ax - unit * 0.25f, ay - unit * 1.75f, buttonR);
+    layout.skill = circle(ax - unit * 1.75f, ay - unit * 2.0f, buttonR);
+    layout.pause = circle(screenWf - pad - pauseR, pad + pauseR, pauseR);
     return layout;
+}
+
+bool TouchButtonContains(Rectangle button, Vector2 point) {
+    const float r = button.width * 0.5f;
+    return CheckCollisionPointCircle(point, {button.x + r, button.y + button.height * 0.5f}, r * 1.15f);
 }
 
 InputState PollInput(bool touchOverlay, bool readKeyboard, bool readMouse, const TouchControls& touch, TouchStick* stick) {
@@ -1064,7 +1076,7 @@ InputState PollInput(bool touchOverlay, bool readKeyboard, bool readMouse, const
             }
         }
         auto readButton = [&](Rectangle rect, Button button) {
-            if (readMouse && (touch.buttons & Mask(button)) != 0 && AnyPointerInRect(frame.View(), rect, stickId)) {
+            if (readMouse && (touch.buttons & Mask(button)) != 0 && AnyPointerOnButton(frame.View(), rect, stickId)) {
                 state.down |= Mask(button);
             }
         };
@@ -1083,7 +1095,7 @@ InputState PollInput(bool touchOverlay, bool readKeyboard, bool readMouse, const
 void DrawTouchOverlay(int screenW, int screenH, const TouchControls& touch, const TouchStick* stick) {
     const float scale = DisplayScale();
     const TouchLayout layout = ComputeTouchLayout(screenW, screenH, scale);
-    const int fontSize = std::max(10, static_cast<int>(std::lround(16.0f * scale)));
+    const int fontSize = std::max(10, static_cast<int>(std::lround(20.0f * scale)));
     const float line = std::max(1.0f, 2.0f * scale);
     Color fill{255, 255, 255, 40};
     Color border{255, 255, 255, 110};
@@ -1098,8 +1110,10 @@ void DrawTouchOverlay(int screenW, int screenH, const TouchControls& touch, cons
     DrawCircleV({knob.x, knob.y}, radius * 0.42f, held ? Color{255, 255, 255, 120} : Color{255, 255, 255, 70});
 
     auto drawBtn = [&](Rectangle r, const char* label) {
-        DrawRectangleRec(r, fill);
-        DrawRectangleLinesEx(r, line, border);
+        const float br = r.width * 0.5f;
+        const Vector2 center{r.x + br, r.y + r.height * 0.5f};
+        DrawCircleV(center, br, fill);
+        DrawRing(center, br - line, br, 0.0f, 360.0f, 48, border);
         const int textW = MeasureText(label, fontSize);
         DrawText(label, static_cast<int>(r.x + (r.width - static_cast<float>(textW)) * 0.5f),
                  static_cast<int>(r.y + (r.height - static_cast<float>(fontSize)) * 0.5f), fontSize, WHITE);
