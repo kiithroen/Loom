@@ -47,5 +47,5 @@
 
 ## 쓰는 곳
 
-- 횡스크롤 샘플의 몸통 물리, 벽·낭떠러지·일어서기 판정, 샷·적 탄(원)의 벽 판정, 포탑 시야(`LineOfSight` 호스트 함수)([`sample_sideview.md`](sample_sideview.md) 물리). 방이 `Room::ShapeAt` 으로 칸 모양을 알린다
+- 횡스크롤 샘플의 몸통 물리, 벽·낭떠러지·일어서기 판정, 적 탄(원)의 벽 판정, 포탑 시야(`LineOfSight` 호스트 함수)([`sample_sideview.md`](sample_sideview.md) 물리). 방이 `Room::ShapeAt` 으로 칸 모양을 알린다
 - 탑다운·서바이버 샘플은 쓰지 않는다

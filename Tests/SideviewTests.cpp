@@ -1209,19 +1209,21 @@ bool RunShotFireTest(std::string& reason) {
         reason = "일반 샷이 " + std::to_string(shots.size()) + " 발로 maxShots 제한을 지키지 않았다";
         return false;
     }
-    // 오른쪽 벽에 닿으면 사라지고, 남아 있는 동안 벽을 파고들지 않는다
-    const int wallTicks = static_cast<int>(std::ceil((kRightWallLeft - Left(body)) / PerTick(kTuning.shotSpeed))) + 2;
-    for (int t = 0; t < wallTicks && !shots.empty(); ++t) {
+    // 플레이어 샷은 지형을 지나간다. 오른쪽 벽 안에서도 남아 있다가 화면 오른쪽 밖으로 나가면 사라진다
+    const float viewRight = static_cast<float>(world.CameraX() + sideview::kVirtualWidth);
+    bool insideWall = false;
+    for (int t = 0; t < kTickLimit && !shots.empty(); ++t) {
         world.Step(Hold(0));
         for (const sideview::Shot& shot : shots) {
-            if (shot.x + shot.radius > kRightWallLeft + kEps) {
-                reason = "샷이 벽을 파고든 채 남았다";
+            insideWall = insideWall || shot.x - shot.radius > kRightWallLeft + kEps;
+            if (shot.x - shot.radius > viewRight + kEps) {
+                reason = "화면 밖으로 나간 샷이 남았다";
                 return false;
             }
         }
     }
-    if (!shots.empty()) {
-        reason = "벽에 닿은 샷이 사라지지 않았다";
+    if (!insideWall || !shots.empty()) {
+        reason = "샷이 벽을 지나가지 않았거나 화면 밖에서 사라지지 않았다";
         return false;
     }
     // 왼쪽을 보면 몸통 왼쪽에서 왼쪽으로 나간다
@@ -1296,6 +1298,55 @@ bool RunChargeShotTest(std::string& reason) {
             reason = "차지샷의 크기나 피해가 튜닝 값과 다르다";
             return false;
         }
+    }
+    return NoRuntimeErrors(world.RuntimeErrors(), reason);
+}
+
+// kShotRoom 의 플레이어와 잡몹 사이(8번째 칸)에 바닥부터 네 칸 높이 벽을 세운다
+constexpr std::string_view kShotWallRoom =
+    "####################\n"
+    "#..................#\n"
+    "#..................#\n"
+    "#..................#\n"
+    "#..................#\n"
+    "#.......#..........#\n"
+    "#.......#..........#\n"
+    "#.......#..........#\n"
+    "#.P.....#...w......#\n"
+    "####################\n";
+
+// 플레이어 샷은 벽을 지나가 벽 너머의 잡몹을 맞힌다
+bool RunShotThroughWallTest(std::string& reason) {
+    sideview::World world;
+    if (!MakeWorld(world, kShotWallRoom, reason)) {
+        return false;
+    }
+    if (!StepUntilGrounded(world, Hold(0)) || LiveMobs(world) != 1) {
+        reason = "검사 배치가 틀렸다: 바닥에 서지 않았거나 잡몹이 하나 나오지 않았다";
+        return false;
+    }
+    const sideview::Mob& mob = *world.Mobs().begin();
+    const int hp0 = mob.hp;
+    if (hp0 <= kTuning.shotDamage) {
+        reason = "검사가 의미 없다: 잡몹 체력이 일반 샷 한 발 피해 이하다";
+        return false;
+    }
+    const float wallLeft = 8.0f * kTileSize;
+    const float wallRight = 9.0f * kTileSize;
+    world.Step(PressShot());
+    bool insideWall = false;
+    for (int t = 0; t < kTickLimit && !world.Shots().empty(); ++t) {
+        const sideview::Shot& shot = world.Shots().front();
+        insideWall = insideWall || (shot.x - shot.radius > wallLeft && shot.x + shot.radius < wallRight);
+        world.Step(Hold(0));
+    }
+    if (!insideWall) {
+        reason = "샷이 벽을 지나가기 전에 사라졌다";
+        return false;
+    }
+    if (mob.hp != hp0 - kTuning.shotDamage) {
+        reason = "벽을 지나간 샷이 벽 너머의 잡몹을 맞히지 않았다";
+        return false;
     }
     return NoRuntimeErrors(world.RuntimeErrors(), reason);
 }
@@ -3317,6 +3368,7 @@ void RunSideviewTests(int& passed, int& failed) {
     RunTest("Sideview/door_transition", RunDoorTransitionTest, passed, failed);
     RunTest("Sideview/shot_fire", RunShotFireTest, passed, failed);
     RunTest("Sideview/charge_shot", RunChargeShotTest, passed, failed);
+    RunTest("Sideview/shot_through_wall", RunShotThroughWallTest, passed, failed);
     RunTest("Sideview/shot_kills_mob", RunShotKillsMobTest, passed, failed);
     RunTest("Sideview/killed_spawn_respawn", RunKilledSpawnRespawnTest, passed, failed);
     RunTest("Sideview/wall_slide_shot", RunWallSlideShotTest, passed, failed);

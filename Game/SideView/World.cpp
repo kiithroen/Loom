@@ -737,7 +737,7 @@ int World::SpawnStressMobs(int count) {
 }
 
 // 바라보는 쪽 몸통 바로 옆, 몸통 가운데 높이에 샷을 낸다. 일반 샷은 화면에 maxShots 발이 있으면 나가지 않고,
-// 차지샷은 모은 것을 잃지 않게 그 제한을 받지 않는다. 벽에 붙어 쏘면 첫 이동에서 벽에 닿아 사라진다
+// 차지샷은 모은 것을 잃지 않게 그 제한을 받지 않는다
 bool World::Fire(const Player& player, bool charged) {
     if (!charged) {
         const auto normal = std::count_if(shots_.begin(), shots_.end(), [](const Shot& s) { return !s.charged; });
@@ -765,7 +765,7 @@ bool World::OutOfView(float x, float y, float radius) const {
     return x + radius < left || x - radius > right || y + radius < 0.0f || y - radius > bottom;
 }
 
-// 샷을 옮기고, 화면 밖으로 나가거나 고체 타일에 닿은 샷을 지운다(원웨이는 지나간다). 남은 샷은 잡몹 표 순서로
+// 샷을 옮기고 화면 밖으로 나간 샷을 지운다. 플레이어 샷은 지형을 모두 지나가므로 벽 너머의 잡몹도 맞는다. 남은 샷은 잡몹 표 순서로
 // 처음 겹친 살아 있는 잡몹 하나를 맞히고 사라진다. 막는 잡몹에 맞으면 피해 없이 뒤쪽 위로 튕겨 나가고, 튕긴 샷은 잡몹을 더 맞히지 않는다.
 // 쓰러진 잡몹 칸은 샷을 다 돈 뒤 Compact 로 걷어 낸다
 void World::MoveShots() {
@@ -775,8 +775,7 @@ void World::MoveShots() {
         Shot shot = shots_[i];
         shot.x += framework::PerTick(shot.vx);
         shot.y += framework::PerTick(shot.vy);
-        bool gone = OutOfView(shot.x, shot.y, shot.radius) ||
-                    framework::OverlapsSolidCircle(CurrentRoom().Grid(), shot.x, shot.y, shot.radius);
+        bool gone = OutOfView(shot.x, shot.y, shot.radius);
         for (size_t m = 0; !gone && !shot.deflected && m < mobs_.Size(); ++m) {
             if (!mobs_.IsLive(m)) {
                 continue;
