@@ -1,6 +1,6 @@
-// 타일 격자 충돌 헤드리스 테스트. 글자 지도로 만든 격자에서 framework::MoveBox 의 착지·벽·천장·원웨이, 45도 경사 오르내리기
-// (발 가운데 높이, 경사 끝과 평지가 이어진 곳에서 튀지 않기, 내리막 붙여 두기), 노출된 경사 벽, 경사 아랫면 머리 막기와
-// OverlapsSolid·FindFloorUnder·StandingOnSlope·BlockedBeside 를 확인한다. 기대값은 칸 크기와 지도에서 계산한다
+// 타일 격자 충돌 헤드리스 테스트. 글자 지도로 만든 격자에서 framework::MoveBox 의 착지·벽·천장·원웨이, 45도·완만한 경사 오르내리기
+// (발 가운데 높이, 경사 끝과 평지가 이어진 곳에서 튀지 않기, 내리막 붙여 두기), 노출된 경사 벽, 반칸 턱, 경사 아랫면 머리 막기와
+// OverlapsSolid·FindFloorUnder·StandingOnSlope·BlockedBeside·GentleSlopeJoined 를 확인한다. 기대값은 칸 크기와 지도에서 계산한다
 
 #include <cmath>
 #include <cstdint>
@@ -28,7 +28,8 @@ constexpr float kFall = 0.25f;
 // 기대 동작이 이 안에 끝나지 않으면 실패로 본다(자리 잡기 값)
 constexpr int kTickLimit = 400;
 
-// '#' 꽉 찬 칸, '=' 원웨이, '/' 오른쪽이 높은 경사, '\' 왼쪽이 높은 경사, 나머지와 지도 밖은 빈칸
+// '#' 꽉 찬 칸, '=' 원웨이, '/' 오른쪽이 높은 경사, '\' 왼쪽이 높은 경사, 완만한 경사 'r' 오른쪽이 높은 아래 칸·'R' 위 칸·
+// 'l' 왼쪽이 높은 아래 칸·'L' 위 칸, '_' 반칸 블록, 나머지와 지도 밖은 빈칸
 struct AsciiGrid {
     std::vector<std::string_view> rows;
 
@@ -42,6 +43,11 @@ struct AsciiGrid {
             case '=': return TileShape::OneWay;
             case '/': return TileShape::SlopeUpRight;
             case '\\': return TileShape::SlopeUpLeft;
+            case 'r': return TileShape::GentleUpRightLow;
+            case 'R': return TileShape::GentleUpRightHigh;
+            case 'l': return TileShape::GentleUpLeftLow;
+            case 'L': return TileShape::GentleUpLeftHigh;
+            case '_': return TileShape::HalfBlock;
             default: return TileShape::Empty;
         }
     }
@@ -423,19 +429,55 @@ const AsciiGrid kRayMap{{
     "##########",
 }};
 
-// 점이 고체 안(꽉 찬 칸, 경사 빗면 아래)인지. 레이캐스트와 따로 계산해 견준다
+// 점이 고체 안(꽉 찬 칸, 경사 칸 빗면 아래)인지. 경사 칸은 두 변 높이(반칸 수)를 이은 직선으로 따로 계산해 레이캐스트와 견준다
 bool InsideSolid(const AsciiGrid& map, float x, float y) {
     const int tx = static_cast<int>(std::floor(x / kS));
     const int ty = static_cast<int>(std::floor(y / kS));
     const TileShape shape = AsciiGrid::Shape(&map, tx, ty);
-    const float u = x - static_cast<float>(tx) * kS;
-    const float top = static_cast<float>(ty) * kS;
-    switch (shape) {
-        case TileShape::Solid: return true;
-        case TileShape::SlopeUpRight: return y > top + kS - u;
-        case TileShape::SlopeUpLeft: return y > top + u;
-        default: return false;
+    if (shape == TileShape::Solid) {
+        return true;
     }
+    if (!framework::IsSlope(shape)) {
+        return false;
+    }
+    const framework::SlopeEdges e = framework::SlopeEdgesOf(shape);
+    const float u = (x - static_cast<float>(tx) * kS) / kS;
+    const float height = (static_cast<float>(e.left) + static_cast<float>(e.right - e.left) * u) * kS * 0.5f;
+    return y > static_cast<float>(ty + 1) * kS - height;
+}
+
+// 정해진 순서의 의사 난수 선분을 촘촘한 점 표본과 견준다. 표본이 처음 고체 안에 든 곳과 레이캐스트가 닿은 곳이 표본 간격 안에서 같아야 한다
+bool RaysMatchSamples(const AsciiGrid& map, float width, float height, std::string& reason) {
+    const TileGrid grid = map.View();
+    uint32_t seed = 12345u;
+    const auto next = [&seed](float range) {
+        seed = seed * 1664525u + 1013904223u;
+        return static_cast<float>(seed >> 8) / static_cast<float>(1u << 24) * range;
+    };
+    constexpr int kRays = 300;      // 자리 잡기 값
+    constexpr int kSamples = 20000;  // 자리 잡기 값
+    for (int i = 0; i < kRays; ++i) {
+        const float x0 = next(width);
+        const float y0 = next(height);
+        const float x1 = next(width);
+        const float y1 = next(height);
+        float sampled = -1.0f;
+        for (int s = 0; s <= kSamples && sampled < 0.0f; ++s) {
+            const float t = static_cast<float>(s) / static_cast<float>(kSamples);
+            if (InsideSolid(map, x0 + (x1 - x0) * t, y0 + (y1 - y0) * t)) {
+                sampled = t;
+            }
+        }
+        framework::TileRayHit hit;
+        const bool got = framework::RaycastSolid(grid, x0, y0, x1, y1, hit);
+        const float step = 1.0f / static_cast<float>(kSamples);
+        if (got != (sampled >= 0.0f) || (got && !(hit.t <= sampled + 1e-4f && hit.t >= sampled - step - 1e-4f))) {
+            reason = "RaycastSolid 가 점 표본과 다르다: (" + Num(x0) + ", " + Num(y0) + ") -> (" + Num(x1) + ", " + Num(y1) +
+                     ") 레이캐스트 " + (got ? Num(hit.t) : std::string("없음")) + ", 표본 " + Num(sampled);
+            return false;
+        }
+    }
+    return true;
 }
 
 bool RunRaycastTest(std::string& reason) {
@@ -478,42 +520,275 @@ bool RunRaycastTest(std::string& reason) {
             return false;
         }
     }
-    // 정해진 순서의 의사 난수 선분을 촘촘한 점 표본과 견준다. 표본이 처음 고체 안에 든 곳과 레이캐스트가 닿은 곳이 표본 간격 안에서 같아야 한다
-    uint32_t seed = 12345u;
-    const auto next = [&seed](float range) {
-        seed = seed * 1664525u + 1013904223u;
-        return static_cast<float>(seed >> 8) / static_cast<float>(1u << 24) * range;
-    };
-    constexpr int kRays = 300;      // 자리 잡기 값
-    constexpr int kSamples = 20000;  // 자리 잡기 값
-    const float width = 10.0f * kS;
-    const float height = 6.0f * kS;
-    for (int i = 0; i < kRays; ++i) {
-        const float x0 = next(width);
-        const float y0 = next(height);
-        const float x1 = next(width);
-        const float y1 = next(height);
-        float sampled = -1.0f;
-        for (int s = 0; s <= kSamples && sampled < 0.0f; ++s) {
-            const float t = static_cast<float>(s) / static_cast<float>(kSamples);
-            if (InsideSolid(kRayMap, x0 + (x1 - x0) * t, y0 + (y1 - y0) * t)) {
-                sampled = t;
-            }
-        }
-        framework::TileRayHit hit;
-        const bool got = framework::RaycastSolid(grid, x0, y0, x1, y1, hit);
-        const float step = 1.0f / static_cast<float>(kSamples);
-        if (got != (sampled >= 0.0f) || (got && !(hit.t <= sampled + 1e-4f && hit.t >= sampled - step - 1e-4f))) {
-            reason = "RaycastSolid 가 점 표본과 다르다: (" + Num(x0) + ", " + Num(y0) + ") -> (" + Num(x1) + ", " + Num(y1) +
-                     ") 레이캐스트 " + (got ? Num(hit.t) : std::string("없음")) + ", 표본 " + Num(sampled);
-            return false;
-        }
+    if (!RaysMatchSamples(kRayMap, 10.0f * kS, 6.0f * kS, reason)) {
+        return false;
     }
     if (!framework::LineOfSight(grid, 8.0f, 40.0f, 150.0f, 40.0f) || framework::LineOfSight(grid, 8.0f, 24.0f, 150.0f, 24.0f)) {
         reason = "LineOfSight 가 틀렸다";
         return false;
     }
     return true;
+}
+
+
+// 완만한 경사 언덕: 바닥(4줄 윗면) → (3,3) 아래 칸 → (4,3) 반칸 블록 → (5,3) 위 칸 → (6,2) 아래 칸 → (7,2) 위 칸 → 윗단(2줄 윗면)
+const AsciiGrid kGentleHill{{
+    "............",
+    "............",
+    "......rR####",
+    "...r_R######",
+    "############",
+}};
+
+// kGentleHill 에서 발 가운데 x 아래 바닥 높이. 완만한 경사는 가로 2픽셀에 1픽셀 오른다
+float GentleHillFloor(float x) {
+    if (x <= 3 * kS) {
+        return 4 * kS;
+    }
+    if (x <= 4 * kS) {
+        return 4 * kS - (x - 3 * kS) * 0.5f;
+    }
+    if (x <= 5 * kS) {
+        return 3.5f * kS;
+    }
+    if (x <= 8 * kS) {
+        return 3.5f * kS - (x - 5 * kS) * 0.5f;
+    }
+    return 2 * kS;
+}
+
+bool RunGentleSlopeWalkTest(std::string& reason) {
+    // 완만한 경사와 반칸 블록으로 이은 언덕을 오르내리는 동안 막히지 않고 틱마다 바닥에 서며, 발 가운데가 빗면(반칸 윗면)을 따른다.
+    // 반칸 변끼리 맞닿은 곳과 위 칸에서 윗단으로 넘어가는 곳에서 걸리지 않는다
+    const TileGrid grid = kGentleHill.View();
+    Body b = FeetAt(1.5f * kS, 4 * kS);
+    for (int dir : {1, -1}) {
+        for (int t = 0; t < kTickLimit; ++t) {
+            const float before = b.Bottom();
+            const TileMove m = Move(grid, b, kWalk * static_cast<float>(dir), kFall, true);
+            const std::string at = (dir > 0 ? "오르막 " : "내리막 ") + std::string("x ") + Num(b.x) + ": ";
+            if (m.hitWall || !m.grounded) {
+                reason = at + "막혔거나 바닥을 놓쳤다";
+                return false;
+            }
+            if (!Near(b.Bottom(), GentleHillFloor(b.x))) {
+                reason = at + "발 " + Num(b.Bottom()) + " (기대 " + Num(GentleHillFloor(b.x)) + ")";
+                return false;
+            }
+            if (std::fabs(b.Bottom() - before) > kWalk * 0.5f + kEps) {
+                reason = at + "한 틱에 발이 가로 이동의 반보다 많이 움직였다";
+                return false;
+            }
+            const int column = static_cast<int>(std::floor(b.x / kS));
+            const bool slope = column >= 3 && column <= 7;
+            if (m.onSlope != slope || framework::StandingOnSlope(grid, b.x, b.y, kW, kH) != slope) {
+                reason = at + "경사 위에 섰는지 틀렸다";
+                return false;
+            }
+            if (dir > 0 ? b.x > 10 * kS : b.x < 1.5f * kS) {
+                break;
+            }
+        }
+    }
+    // 완만한 경사에 선 몸통 옆은 오르내리는 쪽 모두 벽이 아니다
+    b = FeetAt(7.75f * kS, GentleHillFloor(7.75f * kS));
+    if (framework::BlockedBeside(grid, b.x, b.y, kW, kH, 1) || framework::BlockedBeside(grid, b.x, b.y, kW, kH, -1)) {
+        reason = "완만한 경사에 선 몸통 옆을 벽으로 보았다";
+        return false;
+    }
+    return true;
+}
+
+bool RunHalfBlockTest(std::string& reason) {
+    // 반칸 블록의 옆면(반칸 턱)은 바닥에 선 몸통을 막는다. 위로 떨어진 몸통은 반칸 윗면에 서고, 걸어 나가면 바닥으로 떨어진다
+    const AsciiGrid map{{
+        "......",
+        "......",
+        "......",
+        ".._...",
+        "######",
+    }};
+    const TileGrid grid = map.View();
+    for (int dir : {-1, 1}) {
+        Body b = FeetAt(dir < 0 ? 4.5f * kS : 0.5f * kS, 4 * kS);
+        bool hit = false;
+        for (int t = 0; t < kTickLimit && !hit; ++t) {
+            hit = Move(grid, b, kWalk * static_cast<float>(dir), kFall, true).hitWall;
+        }
+        const float faceX = dir < 0 ? 3 * kS + kW * 0.5f : 2 * kS - kW * 0.5f;
+        if (!hit || !Near(b.x, faceX) || !framework::BlockedBeside(grid, b.x, b.y, kW, kH, dir) ||
+            !Near(b.Bottom(), 4 * kS)) {
+            reason = std::string(dir < 0 ? "오른쪽" : "왼쪽") + "에서 반칸 턱에 막혀 면에 붙지 않았다: x " + Num(b.x);
+            return false;
+        }
+    }
+    Body b = FeetAt(2.5f * kS, 2 * kS);
+    TileMove m;
+    for (int t = 0; t < kTickLimit && !m.grounded; ++t) {
+        m = Move(grid, b, 0.0f, 2.0f);
+    }
+    if (!m.grounded || !m.onSlope || !Near(b.Bottom(), 3.5f * kS) ||
+        !framework::StandingOnSlope(grid, b.x, b.y, kW, kH)) {
+        reason = "떨어진 몸통이 반칸 윗면에 서지 않았다: 발 " + Num(b.Bottom());
+        return false;
+    }
+    if (framework::BlockedBeside(grid, b.x, b.y, kW, kH, 1) || framework::BlockedBeside(grid, b.x, b.y, kW, kH, -1) ||
+        !framework::BoxFits(grid, b.x, b.y, kW, kH)) {
+        reason = "반칸 윗면에 선 몸통 옆을 벽으로 보았거나 그 자리에 들어가지 않는다고 했다";
+        return false;
+    }
+    for (int t = 0; t < kTickLimit && b.x < 4.5f * kS; ++t) {
+        m = Move(grid, b, kWalk, kFall, true);
+        if (m.hitWall) {
+            reason = "반칸 윗면에서 걸어 나가다 막혔다";
+            return false;
+        }
+    }
+    for (int t = 0; t < kTickLimit && !m.grounded; ++t) {
+        m = Move(grid, b, 0.0f, 2.0f);
+    }
+    if (!Near(b.Bottom(), 4 * kS)) {
+        reason = "반칸 윗면에서 걸어 나간 몸통이 바닥에 서지 않았다: 발 " + Num(b.Bottom());
+        return false;
+    }
+    return true;
+}
+
+bool RunGentleEdgeWallTest(std::string& reason) {
+    // 완만한 경사 칸의 변은 그 높이까지 벽이다: 아래 칸의 반칸 변은 바닥에 선 몸통을 막고, 위 칸의 높은 쪽 변은 칸 높이 전체가 막는다
+    const AsciiGrid map{{
+        "........",
+        "........",
+        "........",
+        "..r..R..",
+        "########",
+    }};
+    const TileGrid grid = map.View();
+    Body b = FeetAt(4.0f * kS, 4 * kS);
+    bool hit = false;
+    for (int t = 0; t < kTickLimit && !hit; ++t) {
+        hit = Move(grid, b, -kWalk, kFall, true).hitWall;
+    }
+    if (!hit || !Near(b.x, 3 * kS + kW * 0.5f)) {
+        reason = "아래 칸의 반칸 변에 막혀 면에 붙지 않았다: x " + Num(b.x);
+        return false;
+    }
+    b = FeetAt(7.0f * kS, 4 * kS);
+    hit = false;
+    for (int t = 0; t < kTickLimit && !hit; ++t) {
+        hit = Move(grid, b, -kWalk, kFall, true).hitWall;
+    }
+    if (!hit || !Near(b.x, 6 * kS + kW * 0.5f)) {
+        reason = "위 칸의 높은 쪽 변에 막혀 면에 붙지 않았다: x " + Num(b.x);
+        return false;
+    }
+    return true;
+}
+
+bool RunGentleJoinedTest(std::string& reason) {
+    // 완만한 경사 칸의 반칸 변은 같은 높이 변과 맞닿아야 한다. 반칸 블록은 혼자 놓아도 되고, 다른 모양은 늘 참이다
+    const AsciiGrid map{{"rR.r_R.Ll.r..R.lL._.#R"}};
+    const TileGrid grid = map.View();
+    const std::string_view expect = "yyyyyyyyyynyynynnyyyyn";
+    for (int tx = 0; tx < static_cast<int>(expect.size()); ++tx) {
+        if (framework::GentleSlopeJoined(grid, tx, 0) != (expect[static_cast<size_t>(tx)] == 'y')) {
+            reason = "GentleSlopeJoined 가 " + std::to_string(tx) + "번 칸 '" + std::string(1, map.rows[0][static_cast<size_t>(tx)]) +
+                     "' 에서 틀렸다";
+            return false;
+        }
+    }
+    return true;
+}
+
+bool RunGentleShapeQueryTest(std::string& reason) {
+    // 완만한 경사와 반칸 블록의 고체는 빗면(윗면) 아래다. 사각형·원 겹침, 바닥 찾기, 레이캐스트 법선을 본다
+    const AsciiGrid map{{
+        "..........",
+        "....._....",
+        "..........",
+        "..rR..Ll..",
+        "..........",
+        "##########",
+    }};
+    const TileGrid grid = map.View();
+    // 아래 칸 (2,3): 칸 x 32..48, y 48..64, 빗면 y = 64 - (x - 32) / 2. 반칸 블록 (5,1): 칸 x 80..96, 윗면 y 24
+    struct RectCase {
+        float left, top, w, h;
+        bool expect;
+        const char* what;
+    };
+    const RectCase rects[] = {
+        {40.0f, 54.0f, 2.0f, 2.0f, false, "완만한 경사 빗면 위"},
+        {40.0f, 60.0f, 2.0f, 2.0f, true, "완만한 경사 빗면 아래"},
+        {82.0f, 20.0f, 4.0f, 3.9f, false, "반칸 블록 윗면 위"},
+        {82.0f, 20.0f, 4.0f, 4.1f, true, "반칸 블록 윗면에 걸친 사각형"},
+    };
+    for (const RectCase& c : rects) {
+        if (framework::OverlapsSolid(grid, c.left, c.top, c.w, c.h) != c.expect) {
+            reason = std::string("OverlapsSolid 가 틀렸다: ") + c.what;
+            return false;
+        }
+    }
+    const float slopeGap = 4.0f / std::sqrt(1.25f);  // (40, 56) 에서 완만한 빗면까지 수직 거리
+    struct CircleCase {
+        float cx, cy, r;
+        bool expect;
+        const char* what;
+    };
+    const CircleCase circles[] = {
+        {40.0f, 56.0f, slopeGap - 0.2f, false, "완만한 빗면 위의 원"},
+        {40.0f, 56.0f, slopeGap + 0.2f, true, "완만한 빗면에 걸친 원"},
+        {88.0f, 21.0f, 2.9f, false, "반칸 윗면 위의 원"},
+        {88.0f, 21.0f, 3.1f, true, "반칸 윗면에 걸친 원"},
+        {77.0f, 28.0f, 2.9f, false, "반칸 옆면 바깥의 원"},
+        {77.0f, 28.0f, 3.1f, true, "반칸 옆면에 걸친 원"},
+        {77.0f, 21.0f, 4.1f, false, "반칸 모서리 바깥 대각선의 원"},
+        {77.0f, 21.0f, 4.4f, true, "반칸 모서리에 걸친 원"},
+    };
+    for (const CircleCase& c : circles) {
+        if (framework::OverlapsSolidCircle(grid, c.cx, c.cy, c.r) != c.expect) {
+            reason = std::string("OverlapsSolidCircle 이 틀렸다: ") + c.what;
+            return false;
+        }
+    }
+    float floorY = 0.0f;
+    if (!framework::FindFloorUnder(grid, 40.0f, 41.0f, 50.0f, 62.0f, floorY) || !Near(floorY, 64.0f - 4.5f)) {
+        reason = "FindFloorUnder 가 완만한 경사 구간의 가장 높은 빗면 점을 주지 않았다";
+        return false;
+    }
+    // BoxFits: 완만한 경사에 선 몸통은 아래 모서리가 기울기만큼 묻혀도 들어가고, 더 내려가면 들어가지 않는다
+    const Body onSlope = FeetAt(40.0f, 60.0f);
+    const Body sunk = FeetAt(40.0f, 61.0f);
+    if (!framework::BoxFits(grid, onSlope.x, onSlope.y, kW, kH) || framework::BoxFits(grid, sunk.x, sunk.y, kW, kH)) {
+        reason = "완만한 경사에서 BoxFits 가 틀렸다";
+        return false;
+    }
+    const float n = 1.0f / std::sqrt(1.25f);
+    struct RayCase {
+        float x0, y0, x1, y1;
+        float hx, hy, nx, ny;
+        const char* what;
+    };
+    const RayCase rays[] = {
+        {40, 8, 40, 150, 40, 60, -0.5f * n, -n, "아래로 가다 오른쪽이 높은 완만한 빗면"},
+        {120, 8, 120, 150, 120, 60, 0.5f * n, -n, "아래로 가다 왼쪽이 높은 완만한 빗면"},
+        {88, 2, 88, 150, 88, 24, 0, -1, "아래로 가다 반칸 윗면"},
+        {8, 28, 150, 28, 80, 28, -1, 0, "오른쪽으로 가다 반칸 옆면"},
+    };
+    for (const RayCase& c : rays) {
+        framework::TileRayHit hit;
+        if (!framework::RaycastSolid(grid, c.x0, c.y0, c.x1, c.y1, hit) || !Near(hit.x, c.hx) || !Near(hit.y, c.hy) ||
+            !Near(hit.normalX, c.nx) || !Near(hit.normalY, c.ny)) {
+            reason = std::string("RaycastSolid 결과가 틀렸다: ") + c.what;
+            return false;
+        }
+    }
+    framework::TileRayHit hit;
+    if (framework::RaycastSolid(grid, 8.0f, 20.0f, 150.0f, 20.0f, hit)) {
+        reason = "반칸 블록 윗면 위를 지나는 선분이 닿았다";
+        return false;
+    }
+    return RaysMatchSamples(map, 10.0f * kS, 6.0f * kS, reason);
 }
 
 }  // namespace
@@ -528,4 +803,9 @@ void RunTileCollisionTests(int& passed, int& failed) {
     RunTest("TileCollision/shape_query", RunShapeQueryTest, passed, failed);
     RunTest("TileCollision/circle_overlap", RunCircleOverlapTest, passed, failed);
     RunTest("TileCollision/raycast", RunRaycastTest, passed, failed);
+    RunTest("TileCollision/gentle_slope_walk", RunGentleSlopeWalkTest, passed, failed);
+    RunTest("TileCollision/half_block", RunHalfBlockTest, passed, failed);
+    RunTest("TileCollision/gentle_edge_wall", RunGentleEdgeWallTest, passed, failed);
+    RunTest("TileCollision/gentle_joined", RunGentleJoinedTest, passed, failed);
+    RunTest("TileCollision/gentle_shape_query", RunGentleShapeQueryTest, passed, failed);
 }

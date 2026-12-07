@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstdlib>
 #include <limits>
 
 #include "Framework/WorldSpace.h"
@@ -13,16 +14,26 @@ namespace {
 int TileOf(const TileGrid& grid, float world) { return WorldToTile(world, grid.TileSize()); }
 float Origin(const TileGrid& grid, int tile) { return TileOrigin(tile, grid.TileSize()); }
 
-// 경사 빗면 높이. 칸 왼쪽 위가 (tileLeft, tileTop)이고 x 는 칸 안으로 자른다
+// 경사 칸 빗면 높이(월드 y). 칸 왼쪽 위가 (tileLeft, tileTop)이고 x 는 칸 안으로 자른다.
+// 칸 윗변에서 왼쪽 변 빗면까지 내려온 뒤 가로 1픽셀마다 (왼쪽 변 - 오른쪽 변) / 2 픽셀 내려간다(변 높이가 반칸 단위라 45도는 u 그대로다)
 float Surface(TileShape shape, float tileLeft, float tileTop, float size, float x) {
+    const SlopeEdges e = SlopeEdgesOf(shape);
     const float u = std::clamp(x - tileLeft, 0.0f, size);
-    return shape == TileShape::SlopeUpRight ? tileTop + size - u : tileTop + u;
+    const float drop = static_cast<float>(2 - e.left) * size * 0.5f;
+    return tileTop + drop + static_cast<float>(e.left - e.right) * u * 0.5f;
 }
 
-// 경사 칸에서 가로 [left, right) 와 겹친 구간의 가장 높은 빗면 높이(높은 쪽 변에 가장 가까운 점)
+// 경사 칸에서 가로 [left, right) 와 겹친 구간의 가장 높은 빗면 높이(높은 쪽 변에 가장 가까운 점, 평평하면 아무 점)
 float HighestSurface(TileShape shape, float tileLeft, float tileTop, float size, float left, float right) {
-    const float x = shape == TileShape::SlopeUpRight ? std::min(right, tileLeft + size) : std::max(left, tileLeft);
+    const SlopeEdges e = SlopeEdgesOf(shape);
+    const float x = e.right > e.left ? std::min(right, tileLeft + size) : std::max(left, tileLeft);
     return Surface(shape, tileLeft, tileTop, size, x);
+}
+
+// 경사 칸 빗면이 가로 1픽셀에 오르내리는 픽셀(45도 1, 완만한 경사 1/2, 반칸 블록 0)
+float Grade(TileShape shape) {
+    const SlopeEdges e = SlopeEdgesOf(shape);
+    return static_cast<float>(std::abs(e.right - e.left)) * 0.5f;
 }
 
 // 점 (px, py) 에서 선분 (ax, ay) - (bx, by) 까지 거리의 제곱
@@ -36,14 +47,16 @@ float SegmentDistanceSq(float px, float py, float ax, float ay, float bx, float 
     return dx * dx + dy * dy;
 }
 
-// 바닥 후보 중 가장 높은 것(가장 작은 y)
+// 바닥 후보 중 가장 높은 것(가장 작은 y)과 그 칸 모양
 struct Highest {
     bool found = false;
     float y = 0.0f;
-    void Offer(float candidate) {
+    TileShape shape = TileShape::Empty;
+    void Offer(float candidate, TileShape from) {
         if (!found || candidate < y) {
             found = true;
             y = candidate;
+            shape = from;
         }
     }
 };
@@ -60,7 +73,7 @@ void CenterSlopeFloor(const TileGrid& grid, float cx, float yMin, float yMax, Hi
         if (IsSlope(shape)) {
             const float s = Surface(shape, Origin(grid, column), Origin(grid, row), size, cx);
             if (InRange(s, yMin, yMax)) {
-                best.Offer(s);
+                best.Offer(s, shape);
             }
         }
     }
@@ -78,7 +91,7 @@ void FlatFloors(const TileGrid& grid, float left, float right, float yMin, float
         for (int column = c0; column <= c1; ++column) {
             const TileShape shape = grid.ShapeAt(column, row);
             if (shape == TileShape::Solid || (shape == TileShape::OneWay && top >= footStart - kTileEdge)) {
-                best.Offer(top);
+                best.Offer(top, shape);
             }
         }
     }
@@ -95,7 +108,7 @@ void SlopeEdgeFloors(const TileGrid& grid, float left, float right, float yMin, 
             if (IsSlope(shape)) {
                 const float s = HighestSurface(shape, Origin(grid, column), Origin(grid, row), size, left, right);
                 if (InRange(s, yMin, yMax)) {
-                    best.Offer(s);
+                    best.Offer(s, shape);
                 }
             }
         }
@@ -119,24 +132,39 @@ bool BodyFloor(const TileGrid& grid, float left, float right, float cx, float yM
     return best.found;
 }
 
+// 발 가운데가 서 있는 경사 칸의 기울기(Grade). 경사에 서 있지 않으면 음수
+float StandingGrade(const TileGrid& grid, float x, float y, float h) {
+    const float bottom = y + h * 0.5f;
+    Highest best;
+    CenterSlopeFloor(grid, x, bottom - kTileEdge, bottom + 2.0f * kTileEdge, best);
+    return best.found ? Grade(best.shape) : -1.0f;
+}
+
+// 경사에 선 몸통이 가로로 reach 만큼 앞 모서리를 내밀 때 빗면에 묻히는 깊이. 몸통 높이를 넘지 않는다(그러면 아무 줄도 보지 않는다)
+float BuriedDepth(float grade, float reach, float h) {
+    const float raw = grade > 0.0f ? grade * reach : 0.0f;
+    return h > kTileEdge ? std::min(raw, h - kTileEdge) : 0.0f;
+}
+
 // 가로로 x 에서 nx 로 옮길 때 앞 모서리가 새로 들어간 칸 중 막는 칸이 있으면 가장 가까운 칸의 열 번호를 column 에 넣는다.
-// 줄은 [top, bottomLimit) 를 본다
+// 몸통 세로 구간은 [top, bottomLimit) 다. 꽉 찬 칸은 칸 높이 전체, 경사 칸은 들어가는 쪽 변의 높이까지가 벽이다
 bool HorizontalBlock(const TileGrid& grid, float x, float nx, float halfW, float top, float bottomLimit, int& column) {
     if (bottomLimit <= top) {
         return false;
     }
+    const float half = static_cast<float>(grid.TileSize()) * 0.5f;
     const int r0 = TileOf(grid, top);
     const int r1 = TileOf(grid, bottomLimit - kTileEdge);
     const bool right = nx > x;
-    // 높은 쪽 변이 들어가는 쪽을 보는 경사가 벽이다
-    const TileShape wallSlope = right ? TileShape::SlopeUpLeft : TileShape::SlopeUpRight;
     const int first = right ? TileOf(grid, x + halfW - kTileEdge) + 1 : TileOf(grid, x - halfW) - 1;
     const int last = right ? TileOf(grid, nx + halfW - kTileEdge) : TileOf(grid, nx - halfW);
     const int step = right ? 1 : -1;
     for (int c = first; right ? c <= last : c >= last; c += step) {
         for (int row = r0; row <= r1; ++row) {
             const TileShape shape = grid.ShapeAt(c, row);
-            if (shape == TileShape::Solid || shape == wallSlope) {
+            const SlopeEdges e = SlopeEdgesOf(shape);
+            const int edge = shape == TileShape::Solid ? 2 : (right ? e.left : e.right);  // 들어가는 쪽 변 높이(반칸 수)
+            if (edge > 0 && bottomLimit - kTileEdge >= Origin(grid, row + 1) - static_cast<float>(edge) * half) {
                 column = c;
                 return true;
             }
@@ -204,16 +232,19 @@ bool OverlapsSolidCircle(const TileGrid& grid, float cx, float cy, float r) {
                 }
                 continue;
             }
-            // 경사 삼각형: 가운데가 빗면 아래(칸 안)면 겹치고, 아니면 세 변 중 가장 가까운 변까지 거리를 본다
+            // 경사 칸 고체(빗면 아래 다각형): 가운데가 빗면 아래(칸 안)면 겹치고, 아니면 아랫변·높이가 있는 옆 변·빗면 중
+            // 가장 가까운 변까지 거리를 본다
             const bool inCell = cx > left && cx < right && cy > top && cy < bottom;
             if (inCell && cy > Surface(shape, left, top, size, cx)) {
                 return true;
             }
-            const float highX = shape == TileShape::SlopeUpRight ? right : left;
-            const float lowX = shape == TileShape::SlopeUpRight ? left : right;
+            const SlopeEdges e = SlopeEdgesOf(shape);
+            const float leftY = bottom - static_cast<float>(e.left) * size * 0.5f;
+            const float rightY = bottom - static_cast<float>(e.right) * size * 0.5f;
             if (SegmentDistanceSq(cx, cy, left, bottom, right, bottom) < rr ||
-                SegmentDistanceSq(cx, cy, highX, top, highX, bottom) < rr ||
-                SegmentDistanceSq(cx, cy, lowX, bottom, highX, top) < rr) {
+                (e.left > 0 && SegmentDistanceSq(cx, cy, left, leftY, left, bottom) < rr) ||
+                (e.right > 0 && SegmentDistanceSq(cx, cy, right, rightY, right, bottom) < rr) ||
+                SegmentDistanceSq(cx, cy, left, leftY, right, rightY) < rr) {
                 return true;
             }
         }
@@ -270,10 +301,12 @@ bool RaycastSolid(const TileGrid& grid, float x0, float y0, float x1, float y1, 
                 }
                 const float fExit = depth(static_cast<float>(exit));
                 if (fExit > 0.0f) {
-                    constexpr float kInvSqrt2 = 0.70710678f;
+                    // 빗면 기울기 dy/dx 는 -(오른쪽 변 - 왼쪽 변) / 2 이고, 바깥쪽(위쪽) 법선은 (기울기, -1) 을 정규화한 것이다
+                    const SlopeEdges e = SlopeEdgesOf(shape);
+                    const float slope = -static_cast<float>(e.right - e.left) * 0.5f;
+                    const float len = std::sqrt(slope * slope + 1.0f);
                     const float t = static_cast<float>(enter + (exit - enter) * (-fEnter / (fExit - fEnter)));
-                    const float nx = shape == TileShape::SlopeUpRight ? -kInvSqrt2 : kInvSqrt2;
-                    return finish(t, nx, -kInvSqrt2, shape);
+                    return finish(t, slope / len, -1.0f / len, shape);
                 }
             }
         }
@@ -303,26 +336,32 @@ bool FindFloorUnder(const TileGrid& grid, float left, float right, float yMin, f
     return best.found;
 }
 
-bool StandingOnSlope(const TileGrid& grid, float x, float y, float /*w*/, float h) {
-    const float bottom = y + h * 0.5f;
-    Highest best;
-    CenterSlopeFloor(grid, x, bottom - kTileEdge, bottom + 2.0f * kTileEdge, best);
-    return best.found;
-}
+bool StandingOnSlope(const TileGrid& grid, float x, float y, float /*w*/, float h) { return StandingGrade(grid, x, y, h) >= 0.0f; }
 
 bool BoxFits(const TileGrid& grid, float x, float y, float w, float h) {
     const float halfW = w * 0.5f;
-    const float skip = StandingOnSlope(grid, x, y, w, h) ? halfW : 0.0f;
+    const float skip = BuriedDepth(StandingGrade(grid, x, y, h), halfW, h);
     return !OverlapsSolid(grid, x - halfW, y - h * 0.5f, w, h - skip);
 }
 
 bool BlockedBeside(const TileGrid& grid, float x, float y, float w, float h, int side) {
     const float halfW = w * 0.5f;
     const float halfH = h * 0.5f;
-    const float rawStepUp = StandingOnSlope(grid, x, y, w, h) ? halfW + 1.0f : 0.0f;
-    const float stepUp = h > kTileEdge ? std::min(rawStepUp, h - kTileEdge) : 0.0f;
+    const float stepUp = BuriedDepth(StandingGrade(grid, x, y, h), halfW + 1.0f, h);
     int column = 0;
     return HorizontalBlock(grid, x, x + static_cast<float>(side), halfW, y - halfH, y + halfH - stepUp, column);
+}
+
+bool GentleSlopeJoined(const TileGrid& grid, int tx, int ty) {
+    const TileShape shape = grid.ShapeAt(tx, ty);
+    if (shape == TileShape::HalfBlock) {
+        return true;
+    }
+    const SlopeEdges e = SlopeEdgesOf(shape);
+    if (e.left == 1 && SlopeEdgesOf(grid.ShapeAt(tx - 1, ty)).right != 1) {
+        return false;
+    }
+    return e.right != 1 || SlopeEdgesOf(grid.ShapeAt(tx + 1, ty)).left == 1;
 }
 
 TileMove MoveBox(const TileGrid& grid, float& x, float& y, float w, float h, float dx, float dy, bool stickToFloor) {
@@ -332,9 +371,8 @@ TileMove MoveBox(const TileGrid& grid, float& x, float& y, float w, float h, flo
     const float startX = x;
     if (dx != 0.0f) {
         const float nx = x + dx;
-        // 앞 모서리가 칸 경계에 닿을 때 발 가운데는 옮기기 전보다 가로 이동만큼 더 올라가 있다
-        const float rawStepUp = StandingOnSlope(grid, x, y, w, h) ? halfW + std::fabs(dx) : 0.0f;
-        const float stepUp = h > kTileEdge ? std::min(rawStepUp, h - kTileEdge) : 0.0f;
+        // 앞 모서리가 칸 경계에 닿을 때 발 가운데는 옮기기 전보다 가로 이동만큼 더 나아가 있어, 앞 모서리는 그만큼 더 묻힌다
+        const float stepUp = BuriedDepth(StandingGrade(grid, x, y, h), halfW + std::fabs(dx), h);
         int column = 0;
         if (HorizontalBlock(grid, x, nx, halfW, y - halfH, y + halfH - stepUp, column)) {
             x = dx > 0.0f ? Origin(grid, column) - halfW : Origin(grid, column + 1) + halfW;
@@ -368,7 +406,7 @@ TileMove MoveBox(const TileGrid& grid, float& x, float& y, float w, float h, flo
     // 오르막에서는 가로로 옮긴 만큼 빗면이 발보다 높아질 수 있다
     const float moved = std::fabs(x - startX);
     const float yMin = bottom - moved - kTileEdge;
-    // 45도 내리막은 가로로 옮긴 만큼 빗면이 내려간다. InRange 의 위 끝 여유를 넘게 조금 더 찾는다
+    // 내리막 빗면은 가로로 옮긴 만큼까지 내려간다(45도가 가장 가파르다). InRange 의 위 끝 여유를 넘게 조금 더 찾는다
     const float reach = stickToFloor ? std::max(dy, moved + 2.0f * kTileEdge) : dy;
     float floorY = 0.0f;
     bool onSlope = false;
