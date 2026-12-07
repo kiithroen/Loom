@@ -7,6 +7,8 @@
 #include <string_view>
 #include <vector>
 
+#include "Framework/TileCollision.h"
+
 namespace framework::ldtk {
 struct Project;
 struct Level;
@@ -88,6 +90,10 @@ struct Room {
     // 방 바깥은 원웨이가 아니다
     bool IsOneWay(int tx, int ty) const;
     bool IsDoor(int tx, int ty) const;
+    // 충돌 모양. 바깥은 IsSolid 와 같고(왼쪽·오른쪽·아래는 꽉 찬 칸, 위는 빈칸) 문은 꽉 찬 칸이다
+    framework::TileShape ShapeAt(int tx, int ty) const;
+    // 충돌 모듈에 넘기는 ShapeAt 격자 보기. 방을 소유하지 않으므로 방보다 오래 두지 않는다
+    framework::TileGrid Grid() const;
     // side 쪽 문. 없으면 nullptr
     const Door* DoorOn(int side) const;
     float PixelWidth() const { return static_cast<float>(width * kTileSize); }

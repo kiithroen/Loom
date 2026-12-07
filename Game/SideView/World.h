@@ -247,10 +247,6 @@ private:
     void ForgetInstances();
     void SpawnPlayerScript();
     void Send(int instance, std::string_view event);
-    // 타일 판정은 왼쪽 위 모서리(left, top)와 크기로 받는다
-    bool Overlaps(float left, float top, float w, float h) const;
-    bool OverlapsFloor(float left, float top, float w, float h) const;
-    bool CrossesOneWay(const Body& body, float ny) const;
     void MoveBody(Body& body, float maxFallSpeed) const;
     void MovePlayer();
     // 발을 그대로 두고 몸통 키를 바꾼다

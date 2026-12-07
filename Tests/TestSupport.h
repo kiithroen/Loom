@@ -29,6 +29,7 @@ void RunFrameworkTests(int& passed, int& failed);
 void RunJsonTests(int& passed, int& failed);
 void RunFrameworkDataTests(int& passed, int& failed);
 void RunSpriteAnimTests(int& passed, int& failed);
+void RunTileCollisionTests(int& passed, int& failed);
 void RunSideviewTests(int& passed, int& failed);
 void RunSurvivorTests(int& passed, int& failed);
 void RunRenderTests(int& passed, int& failed);

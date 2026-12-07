@@ -173,6 +173,31 @@ bool Room::IsDoor(int tx, int ty) const {
     return tiles[static_cast<size_t>(ty * width + tx)] == Tile::Door;
 }
 
+framework::TileShape Room::ShapeAt(int tx, int ty) const {
+    if (tx < 0 || tx >= width || ty >= height) {
+        return framework::TileShape::Solid;
+    }
+    if (ty < 0) {
+        return framework::TileShape::Empty;
+    }
+    switch (tiles[static_cast<size_t>(ty * width + tx)]) {
+        case Tile::Solid:
+        case Tile::Door:
+            return framework::TileShape::Solid;
+        case Tile::OneWay:
+            return framework::TileShape::OneWay;
+        case Tile::Empty:
+            break;
+    }
+    return framework::TileShape::Empty;
+}
+
+framework::TileGrid Room::Grid() const {
+    return framework::TileGrid(kTileSize, this, [](const void* room, int tx, int ty) {
+        return static_cast<const Room*>(room)->ShapeAt(tx, ty);
+    });
+}
+
 const Door* Room::DoorOn(int side) const {
     for (const Door& door : doors) {
         if (door.side == side) {

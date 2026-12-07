@@ -13,7 +13,7 @@ namespace sideview {
 namespace {
 
 // 몸통 오른쪽·아래 모서리를 타일 칸으로 바꿀 때 빼는 값. 모서리가 타일 경계에 딱 붙어 있으면 다음 칸과 겹치지 않는다
-constexpr float kEdge = 0.001f;
+constexpr float kEdge = framework::kTileEdge;
 // DropThrough 가 몸통을 내리는 거리. kEdge 보다 커야 다음 틱에 발이 원웨이 윗면 아래에 있다고 본다
 constexpr float kDropNudge = 1.0f;
 // 부하 시험 잡몹의 스크립트(시트 이름)
@@ -505,7 +505,8 @@ void World::SetPlayerHeight(Body& body, float height) {
 }
 
 bool World::CanStand(const Body& body) const {
-    return !Overlaps(Left(body), Bottom(body) - kTuning.playerHeight, body.w, kTuning.playerHeight);
+    return framework::BoxFits(CurrentRoom().Grid(), body.x, Bottom(body) - kTuning.playerHeight * 0.5f, body.w,
+                              kTuning.playerHeight);
 }
 
 // 누른 좌우 쪽으로, 누르지 않았으면 바라보는 쪽으로 미끄러진다. 대시·벽점프 밀림은 버린다
@@ -543,100 +544,36 @@ const Mob* World::FindBoss() const {
     return nullptr;
 }
 
-// 사각형이 고체 타일과 겹치는지. 원웨이는 보지 않는다
-bool World::Overlaps(float left, float top, float w, float h) const {
-    const int tx0 = TileOf(left);
-    const int tx1 = TileOf(left + w - kEdge);
-    const int ty0 = TileOf(top);
-    const int ty1 = TileOf(top + h - kEdge);
-    for (int ty = ty0; ty <= ty1; ++ty) {
-        for (int tx = tx0; tx <= tx1; ++tx) {
-            if (CurrentRoom().IsSolid(tx, ty)) {
-                return true;
-            }
-        }
-    }
-    return false;
-}
-
-// 사각형이 디딜 수 있는 타일(고체·원웨이)과 겹치는지. 발밑 탐침에 쓴다
-bool World::OverlapsFloor(float left, float top, float w, float h) const {
-    const int tx0 = TileOf(left);
-    const int tx1 = TileOf(left + w - kEdge);
-    const int ty0 = TileOf(top);
-    const int ty1 = TileOf(top + h - kEdge);
-    for (int ty = ty0; ty <= ty1; ++ty) {
-        for (int tx = tx0; tx <= tx1; ++tx) {
-            if (CurrentRoom().IsSolid(tx, ty) || CurrentRoom().IsOneWay(tx, ty)) {
-                return true;
-            }
-        }
-    }
-    return false;
-}
-
-// 내려가는 몸통의 발이 이번 틱에 원웨이 타일 윗면을 위에서 아래로 지나는지. 새 발 위치가 든 줄의 윗면만 보면 된다(한 틱 이동은 한 칸보다 짧다).
-// 지난 틱에 발이 이미 윗면 아래에 있었으면(아래에서 뛰어 지나는 중, DropThrough 뒤) 걸리지 않는다
-bool World::CrossesOneWay(const Body& body, float ny) const {
-    const int row = TileOf(framework::MaxEdge(ny, body.h) - kEdge);
-    const float top = TileOrigin(row);
-    if (Bottom(body) > top + kEdge) {
-        return false;
-    }
-    const int tx0 = TileOf(Left(body));
-    const int tx1 = TileOf(Right(body) - kEdge);
-    for (int tx = tx0; tx <= tx1; ++tx) {
-        if (CurrentRoom().IsOneWay(tx, row)) {
-            return true;
-        }
-    }
-    return false;
-}
-
-// x 축을 먼저 옮겨 고체 타일 면에 붙이고, 그다음 중력을 더한 y 축을 옮긴다. 축을 나눠야 바닥을 달리다 모서리에 걸리지 않는다.
-// 원웨이는 내려갈 때만 y 축을 막는다. 고체와 원웨이 모두 새 발 위치가 든 줄의 윗면에 붙인다.
-// 한 틱 이동이 타일 한 칸보다 짧다고 가정한다(속도 튜닝이 지킨다). grounded 는 이번 틱에 바닥에 막혔는지다.
-// 튜닝 속도는 틱당 값이 정확히 나오는 수라서(PerTick) 서 있는 몸통의 모서리는 타일 경계에 딱 붙는다
+// 중력을 더한 뒤 충돌 모듈(MoveBox)로 x 축, y 축 순서로 옮긴다. 막힌 축의 속도는 0 이 되고, grounded 는 이번 틱에 바닥에 섰는지다.
+// 직전 틱에 서 있던 몸통은 바닥에 붙여(stickToFloor) 내리막 경사에서 뜨지 않게 한다.
+// 한 틱 이동이 타일 한 칸보다 짧다고 가정한다(속도 튜닝이 지킨다). 튜닝 속도는 틱당 값이 정확히 나오는 수라서(PerTick) 평지에 선 몸통의 모서리는
+// 타일 경계에 딱 붙는다
 void World::MoveBody(Body& body, float maxFallSpeed) const {
-    if (body.vx != 0.0f) {
-        const float nx = body.x + framework::PerTick(body.vx);
-        const float left = framework::MinEdge(nx, body.w);
-        if (Overlaps(left, Top(body), body.w, body.h)) {
-            // 부딪힌 타일 면에 몸통 옆면을 붙인다
-            body.x = body.vx > 0.0f
-                         ? framework::CenterFromMaxEdge(TileOrigin(TileOf(framework::MaxEdge(nx, body.w) - kEdge)), body.w)
-                         : framework::CenterFromMinEdge(TileOrigin(TileOf(left) + 1), body.w);
-            body.vx = 0.0f;
-        } else {
-            body.x = nx;
-        }
-    }
     body.vy = std::min(body.vy + framework::PerTick(kTuning.gravity), maxFallSpeed);
-    const float ny = body.y + framework::PerTick(body.vy);
-    const float top = framework::MinEdge(ny, body.h);
-    body.grounded = false;
-    if (Overlaps(Left(body), top, body.w, body.h) || (body.vy > 0.0f && CrossesOneWay(body, ny))) {
-        // 내려가면 발을 막은 줄의 윗면에, 올라가면 머리를 막은 칸의 아랫면에 붙인다
-        body.y = body.vy > 0.0f
-                     ? framework::CenterFromMaxEdge(TileOrigin(TileOf(framework::MaxEdge(ny, body.h) - kEdge)), body.h)
-                     : framework::CenterFromMinEdge(TileOrigin(TileOf(top) + 1), body.h);
-        body.grounded = body.vy > 0.0f;
-        body.vy = 0.0f;
-    } else {
-        body.y = ny;
+    const framework::TileMove move = framework::MoveBox(CurrentRoom().Grid(), body.x, body.y, body.w, body.h,
+                                                        framework::PerTick(body.vx), framework::PerTick(body.vy), body.grounded);
+    if (move.hitWall) {
+        body.vx = 0.0f;
     }
+    if (move.hitCeiling || move.grounded) {
+        body.vy = 0.0f;
+    }
+    body.grounded = move.grounded;
 }
 
-// side 쪽(-1 왼쪽, 1 오른쪽) 1픽셀 기둥이 고체와 겹치면 벽이다. 원웨이는 벽이 아니다
+// side 쪽(-1 왼쪽, 1 오른쪽)으로 1픽셀 옮기면 막히는지. 원웨이는 벽이 아니고, 경사는 높은 쪽 변으로 들어갈 때만 벽이다
 bool World::WallAt(const Body& body, int side) const {
-    const float probeX = side > 0 ? Right(body) : Left(body) - 1.0f;
-    return Overlaps(probeX, Top(body), 1.0f, body.h);
+    return framework::BlockedBeside(CurrentRoom().Grid(), body.x, body.y, body.w, body.h, side);
 }
 
-// 바라보는 쪽 앞 1픽셀, 발밑 1픽셀에 디딜 타일(고체·원웨이)이 없으면 낭떠러지다
+// 바라보는 쪽 앞 1픽셀 기둥 아래, 발 높이에서 위아래 w/2 + 1 안에 디딜 바닥(고체·원웨이 윗면, 경사 빗면)이 없으면 낭떠러지다.
+// 45도 경사에서는 앞 모서리 아래 빗면이 발 가운데보다 w/2 만큼 높거나 낮다. 범위는 칸 하나보다 짧아서 위아래 다른 줄의 윗면은 보지 않는다
 bool World::LedgeAhead(const Body& body) const {
     const float probeX = body.facing > 0 ? Right(body) : Left(body) - 1.0f;
-    return !OverlapsFloor(probeX, Bottom(body), 1.0f, 1.0f);
+    const float reach = std::min(body.w * 0.5f + 1.0f, static_cast<float>(kTileSize) - 1.0f);
+    float floorY = 0.0f;
+    return !framework::FindFloorUnder(CurrentRoom().Grid(), probeX, probeX + 1.0f, Bottom(body) - reach, Bottom(body) + reach,
+                                      floorY);
 }
 
 // 좌우 입력 쪽에 벽이 붙어 있으면 그쪽(-1, 1), 아니면 0
@@ -664,7 +601,7 @@ bool World::WallJump(Player& player) const {
     return true;
 }
 
-// 서 있는 발밑 줄에 고체가 없으면(그러면 발은 원웨이 위에 있다) 몸통을 kDropNudge 만큼 내려 다음 물리 단계에서 그 발판을 지나 떨어지게 한다
+// 서 있는 발밑 줄에 고체·경사가 없으면(그러면 발은 원웨이 위에 있다) 몸통을 kDropNudge 만큼 내려 다음 물리 단계에서 그 발판을 지나 떨어지게 한다
 bool World::DropThrough(Body& body) const {
     if (!body.grounded) {
         return false;
@@ -673,7 +610,8 @@ bool World::DropThrough(Body& body) const {
     const int tx0 = TileOf(Left(body));
     const int tx1 = TileOf(Right(body) - kEdge);
     for (int tx = tx0; tx <= tx1; ++tx) {
-        if (CurrentRoom().IsSolid(tx, row)) {
+        const framework::TileShape shape = CurrentRoom().ShapeAt(tx, row);
+        if (shape == framework::TileShape::Solid || framework::IsSlope(shape)) {
             return false;
         }
     }
@@ -837,7 +775,7 @@ void World::MoveShots() {
         Shot shot = shots_[i];
         shot.x += framework::PerTick(shot.vx);
         shot.y += framework::PerTick(shot.vy);
-        bool gone = OutOfView(shot) || Overlaps(Left(shot), Top(shot), shot.w, shot.h);
+        bool gone = OutOfView(shot) || framework::OverlapsSolid(CurrentRoom().Grid(), Left(shot), Top(shot), shot.w, shot.h);
         for (size_t m = 0; !gone && !shot.deflected && m < mobs_.Size(); ++m) {
             if (!mobs_.IsLive(m)) {
                 continue;
@@ -869,7 +807,7 @@ void World::MoveEnemyShots() {
     std::erase_if(enemyShots_, [this](EnemyShot& shot) {
         shot.x += framework::PerTick(shot.vx);
         shot.y += framework::PerTick(shot.vy);
-        return OutOfView(shot) || Overlaps(Left(shot), Top(shot), shot.w, shot.h);
+        return OutOfView(shot) || framework::OverlapsSolid(CurrentRoom().Grid(), Left(shot), Top(shot), shot.w, shot.h);
     });
 }
 
