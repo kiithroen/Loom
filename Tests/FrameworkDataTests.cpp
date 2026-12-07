@@ -1,4 +1,4 @@
-// 2계층 데이터 읽기 헤드리스 테스트. framework::ldtk::ParseProject 의 레이어 정의·레벨·IntGrid·엔티티·필드 읽기와 지원하지 않는 프로젝트의 오류 위치를 확인한다
+// 2계층 데이터 읽기 헤드리스 테스트. framework::ldtk::ParseProject 의 레이어 정의·타일셋 정의·레벨·IntGrid·엔티티·필드·타일 읽기와 지원하지 않는 프로젝트의 오류 위치를 확인한다
 
 #include <string>
 
@@ -46,6 +46,40 @@ const char* const kLdtkMinimal = R"JSON({
       "layerInstances": [
         { "__identifier": "Collision", "__type": "IntGrid", "layerDefUid": 10, "__gridSize": 8, "__cWid": 1, "__cHei": 1,
           "__pxTotalOffsetX": 0, "__pxTotalOffsetY": 0, "intGridCsv": [ 1 ] }
+      ] }
+  ]
+})JSON";
+
+// 타일셋 정의 하나와 타일이 있는 레이어 셋(Tiles 의 gridTiles, IntGrid·AutoLayer 의 autoLayerTiles)과 타일셋 없는 Entities 레이어
+const char* const kLdtkTiles = R"JSON({
+  "jsonVersion": "1.5.3",
+  "defs": {
+    "layers": [
+      { "uid": 1, "identifier": "Deco", "__type": "Tiles", "gridSize": 16 },
+      { "uid": 2, "identifier": "Collision", "__type": "IntGrid", "gridSize": 16, "intGridValues": [ { "value": 1, "identifier": "Solid" } ] },
+      { "uid": 3, "identifier": "Back", "__type": "AutoLayer", "gridSize": 16 },
+      { "uid": 4, "identifier": "Things", "__type": "Entities", "gridSize": 16 }
+    ],
+    "tilesets": [
+      { "uid": 7, "identifier": "Tiles", "relPath": "../Assets/tileset.png", "pxWid": 40, "pxHei": 22, "tileGridSize": 16, "spacing": 4, "padding": 2 },
+      { "uid": 8, "identifier": "NoImage", "relPath": null, "pxWid": 0, "pxHei": 0, "tileGridSize": 8, "spacing": 0, "padding": 0 }
+    ]
+  },
+  "levels": [
+    { "identifier": "L", "iid": "l", "worldX": 0, "worldY": 0, "pxWid": 32, "pxHei": 16, "fieldInstances": [],
+      "layerInstances": [
+        { "__identifier": "Deco", "__type": "Tiles", "layerDefUid": 1, "__gridSize": 16, "__cWid": 2, "__cHei": 1,
+          "__pxTotalOffsetX": 0, "__pxTotalOffsetY": 0, "__tilesetDefUid": 7,
+          "gridTiles": [ { "px": [16, 0], "src": [22, 2], "f": 1, "t": 1, "d": [1] }, { "px": [16, 0], "src": [2, 2], "f": 2, "t": 0, "d": [1] } ],
+          "autoLayerTiles": [ { "px": [0, 0], "src": [2, 2], "f": 0, "t": 0, "d": [9, 0] } ] },
+        { "__identifier": "Collision", "__type": "IntGrid", "layerDefUid": 2, "__gridSize": 16, "__cWid": 2, "__cHei": 1,
+          "__pxTotalOffsetX": 0, "__pxTotalOffsetY": 0, "__tilesetDefUid": 7, "intGridCsv": [ 1, 0 ],
+          "gridTiles": [], "autoLayerTiles": [ { "px": [0, 0], "src": [22, 2], "f": 3, "t": 1, "d": [5, 0] } ] },
+        { "__identifier": "Back", "__type": "AutoLayer", "layerDefUid": 3, "__gridSize": 16, "__cWid": 2, "__cHei": 1,
+          "__pxTotalOffsetX": 0, "__pxTotalOffsetY": 0, "__tilesetDefUid": 7,
+          "gridTiles": [], "autoLayerTiles": [ { "px": [0, 0], "src": [2, 2], "f": 0, "t": 0, "d": [6, 0] }, { "px": [16, 0], "src": [2, 2], "f": 0, "t": 0, "d": [6, 1] } ] },
+        { "__identifier": "Things", "__type": "Entities", "layerDefUid": 4, "__gridSize": 16, "__cWid": 2, "__cHei": 1,
+          "__pxTotalOffsetX": 0, "__pxTotalOffsetY": 0, "__tilesetDefUid": null, "gridTiles": [], "autoLayerTiles": [], "entityInstances": [] }
       ] }
   ]
 })JSON";
@@ -108,9 +142,60 @@ bool RunLdtkParseMinimalTest(std::string& reason) {
     return Expect(target != nullptr && target->type == "Int" && target->value.GetInt(targetValue) && targetValue == 7, reason, "엔티티 Int 필드");
 }
 
-// kLdtkMinimal 의 조각 find 를 repl 로 바꾼 JSON 이 실패하고 오류에 expect 가 들었는지
-bool ExpectLdtkError(const std::string& find, const std::string& repl, const char* expect, std::string& reason) {
-    std::string json = kLdtkMinimal;
+bool SameTile(const framework::ldtk::TileInstance& tile, int pxX, int pxY, int srcX, int srcY, int id, bool flipX, bool flipY) {
+    return tile.pxX == pxX && tile.pxY == pxY && tile.srcX == srcX && tile.srcY == srcY && tile.id == id && tile.flipX == flipX &&
+           tile.flipY == flipY;
+}
+
+// 타일셋 정의와 레이어의 타일: Tiles 레이어는 gridTiles 만, IntGrid·AutoLayer 는 autoLayerTiles 만 파일 순서로 읽고 f 를 뒤집기 둘로 나눈다.
+// 타일셋이 없는 레이어와 타일셋 정의가 없는 프로젝트는 -1·빈 목록이다
+bool RunLdtkTilesTest(std::string& reason) {
+    framework::ldtk::Project project;
+    std::string error;
+    if (!framework::ldtk::ParseProject(kLdtkTiles, project, error)) {
+        reason = error;
+        return false;
+    }
+    const framework::ldtk::TilesetDef* tiles = project.FindTilesetDef(7);
+    const framework::ldtk::TilesetDef* noImage = project.FindTilesetDef(8);
+    if (!Expect(project.tilesetDefs.size() == 2 && tiles != nullptr && noImage != nullptr && project.FindTilesetDef(9) == nullptr, reason,
+                "타일셋 정의 찾기") ||
+        !Expect(tiles->identifier == "Tiles" && tiles->relPath == "../Assets/tileset.png" && tiles->pxWidth == 40 && tiles->pxHeight == 22 &&
+                    tiles->gridSize == 16 && tiles->spacing == 4 && tiles->padding == 2,
+                reason, "타일셋 정의 값") ||
+        !Expect(noImage->relPath.empty() && noImage->gridSize == 8, reason, "그림 없는 타일셋")) {
+        return false;
+    }
+    const framework::ldtk::Level& level = project.levels[0];
+    const framework::ldtk::Layer* deco = level.FindLayer("Deco");
+    const framework::ldtk::Layer* collision = level.FindLayer("Collision");
+    const framework::ldtk::Layer* back = level.FindLayer("Back");
+    const framework::ldtk::Layer* things = level.FindLayer("Things");
+    if (!Expect(deco && collision && back && things, reason, "레이어 찾기") ||
+        !Expect(deco->tilesetDefUid == 7 && collision->tilesetDefUid == 7 && back->tilesetDefUid == 7 && things->tilesetDefUid == -1, reason,
+                "레이어의 타일셋") ||
+        !Expect(deco->tiles.size() == 2 && SameTile(deco->tiles[0], 16, 0, 22, 2, 1, true, false) &&
+                    SameTile(deco->tiles[1], 16, 0, 2, 2, 0, false, true),
+                reason, "Tiles 레이어는 gridTiles 를 파일 순서로 읽는다") ||
+        !Expect(collision->tiles.size() == 1 && SameTile(collision->tiles[0], 0, 0, 22, 2, 1, true, true) && collision->intGrid.size() == 2,
+                reason, "IntGrid 레이어는 칸 값과 autoLayerTiles 를 읽는다") ||
+        !Expect(back->tiles.size() == 2 && SameTile(back->tiles[0], 0, 0, 2, 2, 0, false, false) && SameTile(back->tiles[1], 16, 0, 2, 2, 0, false, false),
+                reason, "AutoLayer 레이어는 autoLayerTiles 를 읽는다") ||
+        !Expect(things->tiles.empty(), reason, "타일셋 없는 레이어")) {
+        return false;
+    }
+    framework::ldtk::Project minimal;
+    if (!framework::ldtk::ParseProject(kLdtkMinimal, minimal, error)) {
+        reason = error;
+        return false;
+    }
+    return Expect(minimal.tilesetDefs.empty() && minimal.levels[0].layers[1].tilesetDefUid == -1 && minimal.levels[0].layers[1].tiles.empty(),
+                  reason, "타일셋·타일 키가 없는 프로젝트");
+}
+
+// base 의 조각 find 를 repl 로 바꾼 JSON 이 실패하고 오류에 expect 가 들었는지
+bool ExpectLdtkErrorIn(const char* base, const std::string& find, const std::string& repl, const char* expect, std::string& reason) {
+    std::string json = base;
     const size_t at = json.find(find);
     if (at == std::string::npos) {
         reason = "고칠 조각이 없다: " + find;
@@ -135,6 +220,10 @@ bool ExpectLdtkError(const std::string& find, const std::string& repl, const cha
     return true;
 }
 
+bool ExpectLdtkError(const std::string& find, const std::string& repl, const char* expect, std::string& reason) {
+    return ExpectLdtkErrorIn(kLdtkMinimal, find, repl, expect, reason);
+}
+
 bool RunLdtkErrorsTest(std::string& reason) {
     return ExpectLdtkError("\"externalLevels\": false", "\"externalLevels\": true", "externalLevels", reason) &&
            ExpectLdtkError("\"worlds\": []", "\"worlds\": [ {} ]", "worlds", reason) &&
@@ -148,6 +237,18 @@ bool RunLdtkErrorsTest(std::string& reason) {
                            "\"layerInstances\": null, \"x\": [\n        { \"__identifier\": \"Collision\", \"__type\": \"IntGrid\", \"layerDefUid\": 10, \"__gridSize\": 8, \"__cWid\": 1",
                            "levels[1]", reason) &&
            ExpectLdtkError("\"px\": [24, 16]", "\"px\": [24]", "levels[0].layerInstances[0].entityInstances[0]: px 가 [x, y] 정수 배열이 아니다", reason);
+}
+
+bool RunLdtkTileErrorsTest(std::string& reason) {
+    return ExpectLdtkErrorIn(kLdtkTiles, "\"__tilesetDefUid\": 7, \"intGridCsv\"", "\"__tilesetDefUid\": null, \"intGridCsv\"",
+                             "levels[0].layerInstances[1]: 타일셋(__tilesetDefUid) 없이 타일이 있다", reason) &&
+           ExpectLdtkErrorIn(kLdtkTiles, "\"__tilesetDefUid\": 7, \"intGridCsv\"", "\"__tilesetDefUid\": 9, \"intGridCsv\"",
+                             "levels[0].layerInstances[1]: 타일셋 9 이 defs.tilesets 에 없다", reason) &&
+           ExpectLdtkErrorIn(kLdtkTiles, "\"f\": 3", "\"f\": 4", "levels[0].layerInstances[1].autoLayerTiles[0]: f", reason) &&
+           ExpectLdtkErrorIn(kLdtkTiles, "\"src\": [22, 2], \"f\": 1", "\"src\": [22], \"f\": 1",
+                             "levels[0].layerInstances[0].gridTiles[0]: src", reason) &&
+           ExpectLdtkErrorIn(kLdtkTiles, "\"tileGridSize\": 8", "\"tileGridSize\": \"8\"", "defs.tilesets[1]", reason) &&
+           ExpectLdtkErrorIn(kLdtkTiles, "\"tilesets\": [", "\"tilesets\": 3, \"x\": [", "tilesets 가 배열이 아니다", reason);
 }
 
 bool RunLdtkJsonErrorTest(std::string& reason) {
@@ -164,5 +265,7 @@ bool RunLdtkJsonErrorTest(std::string& reason) {
 void RunFrameworkDataTests(int& passed, int& failed) {
     RunTest("FrameworkData/ldtk_parse_minimal", RunLdtkParseMinimalTest, passed, failed);
     RunTest("FrameworkData/ldtk_errors", RunLdtkErrorsTest, passed, failed);
+    RunTest("FrameworkData/ldtk_tiles", RunLdtkTilesTest, passed, failed);
+    RunTest("FrameworkData/ldtk_tile_errors", RunLdtkTileErrorsTest, passed, failed);
     RunTest("FrameworkData/ldtk_json_error", RunLdtkJsonErrorTest, passed, failed);
 }

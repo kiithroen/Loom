@@ -128,6 +128,60 @@ struct Reader : loom::JsonReader {
                ReadIntPair(obj, "__grid", path, out.gridX, out.gridY) && ReadFields(obj, path, out.fields);
     }
 
+    bool ReadTilesetDef(const JsonValue& obj, const std::string& path, TilesetDef& out) {
+        if (!obj.IsObject()) {
+            return Fail(path, "객체가 아니다");
+        }
+        if (!ReadInt(obj, "uid", path, out.uid) || !ReadString(obj, "identifier", path, out.identifier) ||
+            !ReadInt(obj, "pxWid", path, out.pxWidth) || !ReadInt(obj, "pxHei", path, out.pxHeight) ||
+            !ReadInt(obj, "tileGridSize", path, out.gridSize) || !ReadInt(obj, "spacing", path, out.spacing) ||
+            !ReadInt(obj, "padding", path, out.padding)) {
+            return false;
+        }
+        const JsonValue* rel = Require(obj, "relPath", path);
+        if (rel == nullptr) {
+            return false;
+        }
+        if (rel->IsString()) {
+            out.relPath = rel->AsString();
+        } else if (!rel->IsNull()) {
+            return Fail(path, "relPath 가 문자열이 아니다");
+        }
+        return true;
+    }
+
+    // key 의 타일 배열(gridTiles·autoLayerTiles)을 out 뒤에 붙인다. 키가 없으면 타일이 없는 것이다
+    bool ReadTiles(const JsonValue& obj, const char* key, const std::string& path, std::vector<TileInstance>& out) {
+        const JsonValue* list = obj.Find(key);
+        if (list == nullptr) {
+            return true;
+        }
+        if (!list->IsArray()) {
+            return Fail(path, std::string(key) + " 가 배열이 아니다");
+        }
+        out.reserve(list->Items().size());
+        for (size_t i = 0; i < list->Items().size(); ++i) {
+            const JsonValue& item = list->Items()[i];
+            const std::string where = path + "." + key + "[" + std::to_string(i) + "]";
+            if (!item.IsObject()) {
+                return Fail(where, "객체가 아니다");
+            }
+            TileInstance tile;
+            int flip = 0;
+            if (!ReadIntPair(item, "px", where, tile.pxX, tile.pxY) || !ReadIntPair(item, "src", where, tile.srcX, tile.srcY) ||
+                !ReadInt(item, "f", where, flip) || !ReadInt(item, "t", where, tile.id)) {
+                return false;
+            }
+            if (flip < 0 || flip > 3) {
+                return Fail(where, "f(뒤집기 비트)가 0 ~ 3 이 아니다");
+            }
+            tile.flipX = (flip & 1) != 0;
+            tile.flipY = (flip & 2) != 0;
+            out.push_back(tile);
+        }
+        return true;
+    }
+
     bool ReadLayer(const JsonValue& obj, const std::string& path, Layer& out) {
         if (!obj.IsObject()) {
             return Fail(path, "객체가 아니다");
@@ -142,6 +196,17 @@ struct Reader : loom::JsonReader {
         }
         if (offsetX != 0 || offsetY != 0) {
             return Fail(path, "레이어 오프셋은 지원하지 않는다");
+        }
+        if (const JsonValue* tileset = obj.Find("__tilesetDefUid"); tileset != nullptr && !tileset->IsNull()) {
+            if (!tileset->GetInt(out.tilesetDefUid)) {
+                return Fail(path, "__tilesetDefUid 가 정수가 아니다");
+            }
+        }
+        if (!ReadTiles(obj, out.type == LayerType::Tiles ? "gridTiles" : "autoLayerTiles", path, out.tiles)) {
+            return false;
+        }
+        if (!out.tiles.empty() && out.tilesetDefUid < 0) {
+            return Fail(path, "타일셋(__tilesetDefUid) 없이 타일이 있다");
         }
         if (out.type == LayerType::IntGrid) {
             const JsonValue* csv = RequireArray(obj, "intGridCsv", path);
@@ -240,6 +305,18 @@ struct Reader : loom::JsonReader {
             }
             out.layerDefs.push_back(std::move(def));
         }
+        if (const JsonValue* tilesets = defs->Find("tilesets"); tilesets != nullptr && !tilesets->IsNull()) {
+            if (!tilesets->IsArray()) {
+                return Fail("defs", "tilesets 가 배열이 아니다");
+            }
+            for (size_t i = 0; i < tilesets->Items().size(); ++i) {
+                TilesetDef def;
+                if (!ReadTilesetDef(tilesets->Items()[i], "defs.tilesets[" + std::to_string(i) + "]", def)) {
+                    return false;
+                }
+                out.tilesetDefs.push_back(std::move(def));
+            }
+        }
         const JsonValue* levelList = RequireArray(root, "levels", "");
         if (levelList == nullptr) {
             return false;
@@ -250,6 +327,15 @@ struct Reader : loom::JsonReader {
                 return false;
             }
             out.levels.push_back(std::move(level));
+        }
+        for (size_t li = 0; li < out.levels.size(); ++li) {
+            const std::vector<Layer>& layers = out.levels[li].layers;
+            for (size_t i = 0; i < layers.size(); ++i) {
+                if (layers[i].tilesetDefUid >= 0 && out.FindTilesetDef(layers[i].tilesetDefUid) == nullptr) {
+                    return Fail("levels[" + std::to_string(li) + "].layerInstances[" + std::to_string(i) + "]",
+                                "타일셋 " + std::to_string(layers[i].tilesetDefUid) + " 이 defs.tilesets 에 없다");
+                }
+            }
         }
         return true;
     }
@@ -277,6 +363,15 @@ const Layer* Level::FindLayer(std::string_view name) const {
 
 const LayerDef* Project::FindLayerDef(int uid) const {
     for (const LayerDef& def : layerDefs) {
+        if (def.uid == uid) {
+            return &def;
+        }
+    }
+    return nullptr;
+}
+
+const TilesetDef* Project::FindTilesetDef(int uid) const {
+    for (const TilesetDef& def : tilesetDefs) {
         if (def.uid == uid) {
             return &def;
         }
