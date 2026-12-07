@@ -1,8 +1,11 @@
 #include "Framework/App.h"
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <memory>
+#include <optional>
+#include <span>
 
 #include "Framework/DebugFont.h"
 #include "Framework/FixedLoop.h"
@@ -20,9 +23,9 @@
 #include <emscripten/html5.h>
 
 // raylib 의 웹 터치 콜백은 touchend 한 번에 뗀 손가락 하나만 지우고(함께 뗀 나머지는 남는다) 그때 남은 손가락의
-// 눌림 상태도 모두 끈다. 뗀 버튼이 눌린 채로 남거나 누르고 있는 버튼이 풀리지 않게, 터치 버튼은 캔버스 터치 이벤트의
+// 눌림 상태도 모두 끈다. 뗀 버튼이 눌린 채로 남거나 누르고 있는 버튼이 풀리지 않게, 터치 조작은 캔버스 터치 이벤트의
 // touches 를 따로 읽는다.
-// 좌표는 raylib 화면 좌표(캔버스 픽셀)로 바꿔 [x0, y0, x1, y1, ...] 로 둔다
+// 좌표는 raylib 화면 좌표(캔버스 픽셀)로 바꿔 손가락 id(Touch.identifier)와 함께 [id0, x0, y0, id1, x1, y1, ...] 로 둔다
 EM_JS(void, loom_touch_install, (), {
     var canvas = Module.canvas;
     var state = { points: [] };
@@ -35,7 +38,7 @@ EM_JS(void, loom_touch_install, (), {
         var points = [];
         for (var i = 0; i < e.touches.length; ++i) {
             var t = e.touches[i];
-            points.push((t.clientX - rect.left) * sx, (t.clientY - rect.top) * sy);
+            points.push(t.identifier, (t.clientX - rect.left) * sx, (t.clientY - rect.top) * sy);
         }
         state.points = points;
     };
@@ -49,9 +52,9 @@ EM_JS(void, loom_touch_install, (), {
     });
 });
 
-EM_JS(int, loom_touch_count, (), { return Module.loomTouch ? (Module.loomTouch.points.length / 2) | 0 : 0; });
+EM_JS(int, loom_touch_count, (), { return Module.loomTouch ? (Module.loomTouch.points.length / 3) | 0 : 0; });
 
-EM_JS(float, loom_touch_coord, (int index), {
+EM_JS(float, loom_touch_value, (int index), {
     var points = Module.loomTouch ? Module.loomTouch.points : [];
     return index < points.length ? points[index] : 0;
 });
@@ -154,7 +157,7 @@ float DisplayScale() {
 #endif
 }
 
-// 지금 화면에 닿아 있는 터치 점의 수와 위치(창 좌표). 웹은 raylib 대신 loom_touch_install 의 추적을 읽는다
+// 지금 화면에 닿아 있는 터치 점의 수와 위치(창 좌표), 손가락 id. 웹은 raylib 대신 loom_touch_install 의 추적을 읽는다
 int TouchPointCount() {
 #ifdef __EMSCRIPTEN__
     return loom_touch_count();
@@ -165,25 +168,60 @@ int TouchPointCount() {
 
 Vector2 TouchPointPosition(int index) {
 #ifdef __EMSCRIPTEN__
-    return {loom_touch_coord(index * 2), loom_touch_coord(index * 2 + 1)};
+    return {loom_touch_value(index * 3 + 1), loom_touch_value(index * 3 + 2)};
 #else
     return GetTouchPosition(index);
 #endif
 }
 
-bool AnyPointerInRect(Rectangle rect) {
-    const int count = TouchPointCount();
-    for (int i = 0; i < count; i++) {
-        if (CheckCollisionPointRec(TouchPointPosition(i), rect)) {
+int TouchPointId(int index) {
+#ifdef __EMSCRIPTEN__
+    return static_cast<int>(loom_touch_value(index * 3));
+#else
+    return GetTouchPointId(index);
+#endif
+}
+
+// 데스크톱에서 마우스 왼쪽 버튼을 터치 점 하나로 볼 때의 id. 플랫폼 터치 id 는 0 이상이다
+constexpr int kMousePointerId = -1;
+
+// 한 프레임에 닿아 있는 터치 점들(플랫폼 순서)
+struct TouchFrame {
+    std::array<TouchPoint, TouchStick::kMaxPoints> points{};
+    int count = 0;
+
+    std::span<const TouchPoint> View() const { return std::span<const TouchPoint>(points.data(), static_cast<size_t>(count)); }
+};
+
+// 데스크톱은 터치 점이 없을 때 눌린 마우스 왼쪽 버튼을 터치 점 하나로 본다. 웹·안드로이드는 마우스를 보지 않는다. raylib 이
+// 터치를 마우스 왼쪽 버튼으로도 흉내 내는데, 웹은 touchcancel 때 풀지 않아 눌린 채로 남는다
+TouchFrame ReadTouchFrame() {
+    TouchFrame frame;
+    frame.count = std::min(TouchPointCount(), TouchStick::kMaxPoints);
+    for (int i = 0; i < frame.count; ++i) {
+        const Vector2 pos = TouchPointPosition(i);
+        frame.points[static_cast<size_t>(i)] = {TouchPointId(i), {pos.x, pos.y}};
+    }
+#if !defined(__EMSCRIPTEN__) && !defined(__ANDROID__)
+    if (frame.count == 0 && IsMouseButtonDown(MOUSE_BUTTON_LEFT)) {
+        const Vector2 pos = GetMousePosition();
+        frame.points[0] = {kMousePointerId, {pos.x, pos.y}};
+        frame.count = 1;
+    }
+#endif
+    return frame;
+}
+
+// skipId 가 있으면 그 손가락은 보지 않는다(이동 스틱이 잡은 손가락)
+bool AnyPointerInRect(std::span<const TouchPoint> points, Rectangle rect, std::optional<int> skipId) {
+    for (const TouchPoint& p : points) {
+        if (skipId && p.id == *skipId) {
+            continue;
+        }
+        if (CheckCollisionPointRec({p.pos.x, p.pos.y}, rect)) {
             return true;
         }
     }
-    // 웹은 마우스를 보지 않는다. raylib 이 터치를 마우스 왼쪽 버튼으로도 흉내 내고 touchcancel 때 풀지 않아 눌린 채로 남는다
-#ifndef __EMSCRIPTEN__
-    if (IsMouseButtonDown(MOUSE_BUTTON_LEFT) && CheckCollisionPointRec(GetMousePosition(), rect)) {
-        return true;
-    }
-#endif
     return false;
 }
 
@@ -398,6 +436,7 @@ struct AppState {
     InputState pendingInput{};
     uint32_t prevTouchDown = 0;
     int prevTouchCount = 0;
+    TouchStick touchStick;
     bool started = false;
     bool touchOverlayActive = false;
     bool prevTouchOverlayActive = false;
@@ -610,7 +649,7 @@ struct AppState {
     // 지금 보이는 화면 터치 버튼. 프로파일러가 켜져 있으면 개발용 버튼을 더한다
     TouchControls ActiveTouchControls() const {
         const uint32_t profiler = Profiler::Instance().Enabled() ? config.profilerTouchButtons : 0u;
-        return {(config.touchButtons | profiler) & kTouchButtons, config.touchDpadUp};
+        return {(config.touchButtons | profiler) & kTouchButtons, config.touchStick};
     }
 
     void Frame() {
@@ -643,7 +682,7 @@ struct AppState {
             g_touchOverlayActive = touchOverlayActive;
             const bool blockKeyboard = hooks.shouldBlockKeyboard && hooks.shouldBlockKeyboard();
             const bool blockMouse = consumedMouse || (hooks.shouldBlockMouse && hooks.shouldBlockMouse());
-            InputState frame = PollInput(touchOverlayActive, !blockKeyboard, !blockMouse, ActiveTouchControls());
+            InputState frame = PollInput(touchOverlayActive, !blockKeyboard, !blockMouse, ActiveTouchControls(), &touchStick);
             if (touchOverlayActive) {
                 uint32_t touchDown = frame.down & kTouchButtons;
                 // 터치 엣지는 이전 프레임과 비교해 보완한다
@@ -712,7 +751,7 @@ struct AppState {
             if (present) {
                 canvas->Present(config.letterboxColor, options.integerScaling);
                 if (touchOverlayActive) {
-                    DrawTouchOverlay(GetScreenWidth(), GetScreenHeight(), ActiveTouchControls());
+                    DrawTouchOverlay(GetScreenWidth(), GetScreenHeight(), ActiveTouchControls(), &touchStick);
                 }
                 if (hooks.onOverlayRender) {
                     hooks.onOverlayRender(*canvas);
@@ -737,6 +776,7 @@ struct AppState {
     void Suspend() {
         pendingInput = {};
         prevTouchDown = {};
+        touchStick.Reset();
         if (started && hooks.onSuspend) {
             hooks.onSuspend();
         }
@@ -926,27 +966,19 @@ Vector2 Canvas::ScreenToCanvas(Vector2 screenPos, bool integerScaling) const {
     return {uv.x * static_cast<float>(width_), uv.y * static_cast<float>(height_)};
 }
 
-TouchLayout ComputeTouchLayout(int screenW, int screenH, float displayScale, bool dpadUp) {
+TouchLayout ComputeTouchLayout(int screenW, int screenH, float displayScale) {
     const float unit = std::clamp(static_cast<float>(std::min(screenW, screenH)) * 0.11f, 36.0f * displayScale, 64.0f * displayScale);
     const float pad = unit * 0.45f;
-    const float cy = static_cast<float>(screenH) - pad - unit * 1.5f;  // 방향 패드 좌우 버튼 줄의 가운데
     const float rightX = static_cast<float>(screenW) - pad - unit * 1.1f;
     const float rightY = static_cast<float>(screenH) - pad - unit * 1.1f;
 
     TouchLayout layout{};
-    if (dpadUp) {
-        const float cx = pad + unit * 1.5f;
-        layout.dpadUp = {cx - unit * 0.5f, cy - unit * 1.5f, unit, unit};
-        layout.dpadDown = {cx - unit * 0.5f, cy + unit * 0.5f, unit, unit};
-        layout.dpadLeft = {cx - unit * 1.5f, cy - unit * 0.5f, unit, unit};
-        layout.dpadRight = {cx + unit * 0.5f, cy - unit * 0.5f, unit, unit};
-    } else {
-        // 위 버튼이 없으면 좌우를 붙이고 아래 버튼을 그 사이 밑에 둔다. 아래 끝은 네 방향 패드와 같고 폭이 한 칸 좁다
-        const float cx = pad + unit;
-        layout.dpadDown = {cx - unit * 0.5f, cy + unit * 0.5f, unit, unit};
-        layout.dpadLeft = {cx - unit, cy - unit * 0.5f, unit, unit};
-        layout.dpadRight = {cx, cy - unit * 0.5f, unit, unit};
-    }
+    // 받침은 버튼 세 칸 너비의 원이고 왼쪽 아래 구석에서 pad 만큼 떨어져 쉰다. 잡는 영역은 화면 왼쪽 절반 전체다
+    const float radius = unit * 1.5f;
+    layout.stick.rest = {pad + radius, static_cast<float>(screenH) - pad - radius};
+    layout.stick.radius = radius;
+    layout.stick.deadZone = radius * 0.2f;
+    layout.stick.zone = {0.0f, 0.0f, static_cast<float>(screenW) * 0.5f, static_cast<float>(screenH)};
     layout.action = {rightX, rightY, unit * 1.1f, unit * 1.1f};
     layout.secondary = {rightX - unit * 1.35f, rightY - unit * 0.35f, unit * 1.0f, unit * 1.0f};
     layout.roll = {rightX - unit * 0.15f, rightY - unit * 1.35f, unit * 1.0f, unit * 1.0f};
@@ -955,7 +987,7 @@ TouchLayout ComputeTouchLayout(int screenW, int screenH, float displayScale, boo
     return layout;
 }
 
-InputState PollInput(bool touchOverlay, bool readKeyboard, bool readMouse, const TouchControls& touch) {
+InputState PollInput(bool touchOverlay, bool readKeyboard, bool readMouse, const TouchControls& touch, TouchStick* stick) {
     InputState state{};
     if (readKeyboard) {
         if (IsKeyDown(KEY_A) || IsKeyDown(KEY_LEFT)) state.moveX -= 1.0f;
@@ -1019,14 +1051,21 @@ InputState PollInput(bool touchOverlay, bool readKeyboard, bool readMouse, const
         readPad(Button::Pause, GAMEPAD_BUTTON_MIDDLE_RIGHT);
     }
 
-    if (touchOverlay && readMouse) {
-        const TouchLayout layout = ComputeTouchLayout(GetScreenWidth(), GetScreenHeight(), DisplayScale(), touch.dpadUp);
-        if (AnyPointerInRect(layout.dpadLeft)) state.moveX -= 1.0f;
-        if (AnyPointerInRect(layout.dpadRight)) state.moveX += 1.0f;
-        if (touch.dpadUp && AnyPointerInRect(layout.dpadUp)) state.moveY -= 1.0f;
-        if (AnyPointerInRect(layout.dpadDown)) state.moveY += 1.0f;
+    if (touchOverlay) {
+        const TouchLayout layout = ComputeTouchLayout(GetScreenWidth(), GetScreenHeight(), DisplayScale());
+        const TouchFrame frame = ReadTouchFrame();
+        // 마우스를 막은 프레임에도 스틱을 갱신해 손가락마다 닿기 시작한 자리를 놓치지 않는다
+        std::optional<int> stickId;
+        if (stick != nullptr) {
+            const TouchVec axes = stick->Update(layout.stick, frame.View(), touch.stick, readMouse);
+            state.moveX += axes.x;
+            state.moveY += axes.y;
+            if (stick->Held()) {
+                stickId = stick->HeldId();
+            }
+        }
         auto readButton = [&](Rectangle rect, Button button) {
-            if ((touch.buttons & Mask(button)) != 0 && AnyPointerInRect(rect)) {
+            if (readMouse && (touch.buttons & Mask(button)) != 0 && AnyPointerInRect(frame.View(), rect, stickId)) {
                 state.down |= Mask(button);
             }
         };
@@ -1042,25 +1081,30 @@ InputState PollInput(bool touchOverlay, bool readKeyboard, bool readMouse, const
     return state;
 }
 
-void DrawTouchOverlay(int screenW, int screenH, const TouchControls& touch) {
+void DrawTouchOverlay(int screenW, int screenH, const TouchControls& touch, const TouchStick* stick) {
     const float scale = DisplayScale();
-    const TouchLayout layout = ComputeTouchLayout(screenW, screenH, scale, touch.dpadUp);
+    const TouchLayout layout = ComputeTouchLayout(screenW, screenH, scale);
     const int fontSize = std::max(10, static_cast<int>(std::lround(16.0f * scale)));
+    const float line = std::max(1.0f, 2.0f * scale);
     Color fill{255, 255, 255, 40};
     Color border{255, 255, 255, 110};
+
+    // 이동 스틱: 받침 원과 손잡이. 잡고 있으면 손잡이가 손가락을 따라가고 진하게 보인다
+    const bool held = stick != nullptr && stick->Held();
+    const TouchVec base = held ? stick->Base() : layout.stick.rest;
+    const TouchVec knob = held ? stick->Knob() : layout.stick.rest;
+    const float radius = layout.stick.radius;
+    DrawCircleV({base.x, base.y}, radius, fill);
+    DrawRing({base.x, base.y}, radius - line, radius, 0.0f, 360.0f, 64, border);
+    DrawCircleV({knob.x, knob.y}, radius * 0.42f, held ? Color{255, 255, 255, 120} : Color{255, 255, 255, 70});
+
     auto drawBtn = [&](Rectangle r, const char* label) {
         DrawRectangleRec(r, fill);
-        DrawRectangleLinesEx(r, std::max(1.0f, 2.0f * scale), border);
+        DrawRectangleLinesEx(r, line, border);
         const int textW = MeasureText(label, fontSize);
         DrawText(label, static_cast<int>(r.x + (r.width - static_cast<float>(textW)) * 0.5f),
                  static_cast<int>(r.y + (r.height - static_cast<float>(fontSize)) * 0.5f), fontSize, WHITE);
     };
-    if (touch.dpadUp) {
-        drawBtn(layout.dpadUp, "^");
-    }
-    drawBtn(layout.dpadDown, "v");
-    drawBtn(layout.dpadLeft, "<");
-    drawBtn(layout.dpadRight, ">");
     auto drawButton = [&](Rectangle r, Button button, const char* label) {
         if ((touch.buttons & Mask(button)) != 0) {
             drawBtn(r, label);

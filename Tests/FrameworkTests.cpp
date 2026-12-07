@@ -32,6 +32,7 @@
 #include "Framework/Silhouette.h"
 #include "Framework/SpriteGlow.h"
 #include "Framework/TextFit.h"
+#include "Framework/TouchStick.h"
 #include "Framework/WorldSpace.h"
 #include "Loom/ScriptRuntime.h"
 #include "TestSupport.h"
@@ -1425,6 +1426,178 @@ bool RunScreenShakeTest(std::string& reason) {
     return true;
 }
 
+// 가상 스틱 방향 판정: 데드존 밖이면 어느 각도에서도 빈틈이 없고(손가락이 조금 비켜도 멈추지 않는다), 모드마다 축 값이 규칙대로다
+bool RunTouchStickAxesTest(std::string& reason) {
+    using framework::TouchStickAxes;
+    using framework::TouchStickMode;
+    using framework::TouchVec;
+    constexpr float kPi = 3.14159265358979f;
+    constexpr float kDeadZone = 10.0f;
+    constexpr float kEps = 1e-4f;
+    for (const TouchStickMode mode : {TouchStickMode::EightWay, TouchStickMode::Analog, TouchStickMode::Horizontal}) {
+        const TouchVec inside = TouchStickAxes({kDeadZone * 0.7f, kDeadZone * 0.7f}, kDeadZone, mode);
+        if (inside.x != 0.0f || inside.y != 0.0f) {
+            reason = "데드존 안인데 기울었다";
+            return false;
+        }
+    }
+    auto sign = [](float v) { return v > 0.0f ? 1.0f : (v < 0.0f ? -1.0f : 0.0f); };
+    bool seen[3][3] = {};
+    // 칸 경계(22.5도 + 45도 배수, 60도 등)를 피해 4분의 1도 비킨 각도로 한 바퀴 돈다
+    for (int i = 0; i < 360; ++i) {
+        const float deg = static_cast<float>(i) + 0.25f;
+        const float a = deg * kPi / 180.0f;
+        const TouchVec offset{std::cos(a) * kDeadZone * 3.0f, std::sin(a) * kDeadZone * 3.0f};
+        const std::string where = std::to_string(i) + "도: ";
+
+        const TouchVec eight = TouchStickAxes(offset, kDeadZone, TouchStickMode::EightWay);
+        if (eight.x == 0.0f && eight.y == 0.0f) {
+            reason = where + "8방향 스틱이 데드존 밖에서 멈췄다";
+            return false;
+        }
+        // 가장 가까운 45도 칸의 방향과 같아야 한다
+        const float sector = std::round(deg / 45.0f) * 45.0f * kPi / 180.0f;
+        const float wantX = std::round(std::cos(sector));
+        const float wantY = std::round(std::sin(sector));
+        if (eight.x != wantX || eight.y != wantY) {
+            reason = where + "8방향 스틱이 가장 가까운 45도 칸의 방향이 아니다";
+            return false;
+        }
+        seen[static_cast<int>(eight.x) + 1][static_cast<int>(eight.y) + 1] = true;
+
+        const TouchVec side = TouchStickAxes(offset, kDeadZone, TouchStickMode::Horizontal);
+        if ((side.x != 0.0f) == (side.y != 0.0f)) {
+            reason = where + "좌우 우선 스틱이 축 하나만 켜지 않았다";
+            return false;
+        }
+        if (sign(side.x) != (side.x != 0.0f ? sign(offset.x) : 0.0f) ||
+            sign(side.y) != (side.y != 0.0f ? sign(offset.y) : 0.0f)) {
+            reason = where + "좌우 우선 스틱의 방향이 기운 쪽과 다르다";
+            return false;
+        }
+        // 수평에서 45도 안은 반드시 좌우다(대각은 좌우로 본다)
+        const float fromHorizontal = std::atan2(std::abs(offset.y), std::abs(offset.x)) * 180.0f / kPi;
+        if (fromHorizontal < 45.0f && side.x == 0.0f) {
+            reason = where + "좌우 우선 스틱이 수평에 가까운데 위아래로 읽었다";
+            return false;
+        }
+        if (fromHorizontal > 80.0f && side.y == 0.0f) {
+            reason = where + "좌우 우선 스틱이 수직에 가까운데 좌우로 읽었다";
+            return false;
+        }
+
+        const TouchVec analog = TouchStickAxes(offset, kDeadZone, TouchStickMode::Analog);
+        const float len = std::sqrt(offset.x * offset.x + offset.y * offset.y);
+        if (std::abs(analog.x - offset.x / len) > kEps || std::abs(analog.y - offset.y / len) > kEps) {
+            reason = where + "아날로그 스틱이 기운 방향의 단위 벡터가 아니다";
+            return false;
+        }
+    }
+    for (int x = 0; x < 3; ++x) {
+        for (int y = 0; y < 3; ++y) {
+            if ((x != 1 || y != 1) && !seen[x][y]) {
+                reason = "8방향 스틱이 여덟 방향을 다 내지 않았다";
+                return false;
+            }
+        }
+    }
+    return true;
+}
+
+// 가상 스틱이 손가락을 잡는 규칙: 영역 안에서 닿기 시작한 손가락만 잡고, 잡은 손가락은 영역 밖으로 나가도 놓지 않으며,
+// 받침은 멀어지는 손가락을 따라온다. 다른 손가락은 잡은 손가락을 빼앗지 못한다
+bool RunTouchStickCaptureTest(std::string& reason) {
+    using framework::TouchPoint;
+    using framework::TouchStick;
+    using framework::TouchStickGeometry;
+    using framework::TouchStickMode;
+    using framework::TouchVec;
+    TouchStickGeometry g;
+    g.rest = {100.0f, 300.0f};
+    g.radius = 50.0f;
+    g.deadZone = 10.0f;
+    g.zone = {0.0f, 0.0f, 400.0f, 400.0f};
+    constexpr TouchStickMode kMode = TouchStickMode::EightWay;
+    constexpr float kEps = 1e-3f;
+    TouchStick stick;
+    auto step = [&](std::initializer_list<TouchPoint> points, bool capture = true) {
+        const std::vector<TouchPoint> list(points);
+        return stick.Update(g, list, kMode, capture);
+    };
+    auto same = [&](TouchVec v, float x, float y) { return std::abs(v.x - x) < kEps && std::abs(v.y - y) < kEps; };
+
+    // 영역 밖에서 닿은 손가락은 영역 안으로 미끄러져 들어와도 잡지 않는다
+    if (!same(step({{1, {600.0f, 300.0f}}}), 0.0f, 0.0f) || stick.Held()) {
+        reason = "영역 밖에서 닿은 손가락을 잡았다";
+        return false;
+    }
+    if (!same(step({{1, {50.0f, 300.0f}}}), 0.0f, 0.0f) || stick.Held()) {
+        reason = "영역 밖에서 닿아 미끄러져 들어온 손가락을 잡았다";
+        return false;
+    }
+    step({});
+
+    // 쉬는 받침 원 안에서 닿으면 받침은 그 자리이고 바로 기운다
+    if (!same(step({{2, {g.rest.x + 30.0f, g.rest.y}}}), 1.0f, 0.0f) || !stick.Held() || stick.HeldId() != 2 ||
+        !same(stick.Base(), g.rest.x, g.rest.y)) {
+        reason = "받침 원 안에서 닿았는데 받침이 쉬는 자리에서 오른쪽으로 기울지 않았다";
+        return false;
+    }
+    // 영역 밖으로 멀리 나가도 놓지 않고, 받침이 반지름만큼 뒤에서 따라온다
+    if (!same(step({{2, {900.0f, 300.0f}}}), 1.0f, 0.0f) || !stick.Held() ||
+        !same(stick.Base(), 900.0f - g.radius, 300.0f)) {
+        reason = "잡은 손가락이 영역 밖으로 나가자 놓쳤거나 받침이 따라오지 않았다";
+        return false;
+    }
+    // 따라온 받침 덕에 조금만 되돌아가도 반대로 기운다
+    if (!same(step({{2, {900.0f - g.radius - g.deadZone * 2.0f, 300.0f}}}), -1.0f, 0.0f)) {
+        reason = "받침을 지나 되돌아갔는데 왼쪽으로 기울지 않았다";
+        return false;
+    }
+    // 다른 손가락이 영역 안에서 닿아도 잡은 손가락을 빼앗지 못한다
+    const TouchVec kept = step({{3, {50.0f, 50.0f}}, {2, {900.0f - g.radius - g.deadZone * 2.0f, 300.0f}}});
+    if (!same(kept, -1.0f, 0.0f) || stick.HeldId() != 2) {
+        reason = "다른 손가락이 잡은 손가락을 빼앗았다";
+        return false;
+    }
+    // 잡은 손가락을 떼면 영역 안에서 닿아 있던 손가락을 잡고, 받침이 그 아래로 옮겨 가 기울지 않는다
+    if (!same(step({{3, {50.0f, 50.0f}}}), 0.0f, 0.0f) || !stick.Held() || stick.HeldId() != 3 ||
+        !same(stick.Base(), 50.0f, 50.0f)) {
+        reason = "남은 손가락을 받침을 옮겨 잡지 않았다";
+        return false;
+    }
+    step({});
+    if (stick.Held()) {
+        reason = "손가락을 다 뗐는데 잡고 있다";
+        return false;
+    }
+
+    // 받침 원 밖에서 닿으면 받침이 손가락 아래로 오고, 거기서 끌면 기운다
+    if (!same(step({{4, {300.0f, 100.0f}}}), 0.0f, 0.0f) || !same(stick.Base(), 300.0f, 100.0f)) {
+        reason = "받침 원 밖에서 닿았는데 받침이 손가락 아래로 오지 않았다";
+        return false;
+    }
+    if (!same(step({{4, {300.0f, 100.0f - g.deadZone * 3.0f}}}), 0.0f, -1.0f)) {
+        reason = "옮긴 받침에서 위로 끌었는데 위로 기울지 않았다";
+        return false;
+    }
+    // 잡지 못하게 한 프레임은 놓고, 다음 프레임에는 같은 손가락을 받침을 옮겨 다시 잡는다
+    if (!same(step({{4, {300.0f, 40.0f}}}, false), 0.0f, 0.0f) || stick.Held()) {
+        reason = "잡지 못하게 한 프레임에 잡고 있다";
+        return false;
+    }
+    if (!same(step({{4, {300.0f, 40.0f}}}), 0.0f, 0.0f) || !stick.Held() || !same(stick.Base(), 300.0f, 40.0f)) {
+        reason = "영역 안에서 닿기 시작한 손가락을 다시 잡지 않았다";
+        return false;
+    }
+    stick.Reset();
+    if (stick.Held()) {
+        reason = "Reset 뒤에도 잡고 있다";
+        return false;
+    }
+    return true;
+}
+
 }  // namespace
 
 void RunFrameworkTests(int& passed, int& failed) {
@@ -1452,4 +1625,6 @@ void RunFrameworkTests(int& passed, int& failed) {
     RunTest("Framework/game_options", RunGameOptionsTest, passed, failed);
     RunTest("Framework/options_menu", RunOptionsMenuTest, passed, failed);
     RunTest("Framework/screen_shake", RunScreenShakeTest, passed, failed);
+    RunTest("Framework/touch_stick_axes", RunTouchStickAxesTest, passed, failed);
+    RunTest("Framework/touch_stick_capture", RunTouchStickCaptureTest, passed, failed);
 }

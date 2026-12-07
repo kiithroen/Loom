@@ -103,11 +103,11 @@ int main(int argc, char** argv) {
     config.virtualHeight = sideview::kVirtualHeight;
     config.uiScale = sideview::kUiScale;
     config.tickRate = framework::kTickRate;
-    // 위 방향과 S 는 게임에서 쓰지 않는다. S 는 프로파일러 부하 시험(Walker 띄우기)에만 보인다
+    // S 는 게임에서 쓰지 않고 프로파일러 부하 시험(Walker 띄우기)에만 보인다. 스틱은 좌우 우선이라 달리다 아래가 섞이지 않는다
     config.touchButtons = framework::Mask(framework::Button::Action) | framework::Mask(framework::Button::Secondary) |
                           framework::Mask(framework::Button::Roll) | framework::Mask(framework::Button::Pause);
     config.profilerTouchButtons = framework::Mask(framework::Button::Skill);
-    config.touchDpadUp = false;
+    config.touchStick = framework::TouchStickMode::Horizontal;
     config.hdr = true;
     config.postFx = sideview::BloomSettings();
 

@@ -1631,14 +1631,7 @@ bool TestInitialWindowScale(std::string& error) {
     return true;
 }
 
-bool SameRect(Rectangle a, Rectangle b) {
-    constexpr float kEps = 1e-3f;
-    return std::abs(a.x - b.x) < kEps && std::abs(a.y - b.y) < kEps && std::abs(a.width - b.width) < kEps &&
-           std::abs(a.height - b.height) < kEps;
-}
-
-// 위 버튼이 없는 방향 패드: 위는 크기 0, 좌우는 네 방향 패드의 같은 줄에서 붙어 있고 왼쪽 끝은 같다. 아래 버튼은 좌우 사이 밑에 있고
-// 아래 끝은 네 방향 패드와 같다. 오른쪽 끝은 한 칸 왼쪽이고, 다른 버튼 자리는 그대로다
+// 화면 터치 조작 자리: 이동 스틱의 쉬는 받침은 화면과 잡는 영역 안에 다 들어가고, 잡는 영역은 어느 버튼과도 겹치지 않는다
 bool TestTouchLayout(std::string& error) {
     struct Screen {
         int w;
@@ -1646,81 +1639,94 @@ bool TestTouchLayout(std::string& error) {
         float displayScale;
     };
     for (const Screen s : {Screen{1480, 720, 2.0f}, Screen{960, 540, 1.0f}, Screen{2400, 1080, 2.625f}}) {
-        const framework::TouchLayout four = framework::ComputeTouchLayout(s.w, s.h, s.displayScale, true);
-        const framework::TouchLayout narrow = framework::ComputeTouchLayout(s.w, s.h, s.displayScale, false);
-        const float unit = four.dpadLeft.width;
-        auto right = [](Rectangle r) { return r.x + r.width; };
-        auto bottom = [](Rectangle r) { return r.y + r.height; };
-        auto near = [](float a, float b) { return std::abs(a - b) < 1e-3f; };
+        const framework::TouchLayout layout = framework::ComputeTouchLayout(s.w, s.h, s.displayScale);
+        const framework::TouchStickGeometry& stick = layout.stick;
         const std::string where = std::to_string(s.w) + "x" + std::to_string(s.h) + ": ";
-        if (narrow.dpadUp.width != 0.0f || narrow.dpadUp.height != 0.0f) {
-            error = where + "위 버튼이 없는데 크기가 있다";
+        if (!(stick.radius > 0.0f) || !(stick.deadZone > 0.0f) || !(stick.deadZone < stick.radius)) {
+            error = where + "스틱 반지름과 데드존이 0 < 데드존 < 반지름이 아니다";
             return false;
         }
-        if (!near(narrow.dpadLeft.x, four.dpadLeft.x) || !near(narrow.dpadLeft.y, four.dpadLeft.y) ||
-            !near(narrow.dpadRight.y, four.dpadRight.y) || !near(right(narrow.dpadLeft), narrow.dpadRight.x)) {
-            error = where + "좌우 버튼이 네 방향 패드의 같은 줄에서 왼쪽 끝을 지키며 붙어 있지 않다";
+        const float left = stick.rest.x - stick.radius;
+        const float right = stick.rest.x + stick.radius;
+        const float top = stick.rest.y - stick.radius;
+        const float bottom = stick.rest.y + stick.radius;
+        if (left < 0.0f || top < 0.0f || right > static_cast<float>(s.w) || bottom > static_cast<float>(s.h)) {
+            error = where + "쉬는 받침이 화면 밖으로 나간다";
             return false;
         }
-        if (!near(narrow.dpadDown.x + narrow.dpadDown.width * 0.5f, narrow.dpadRight.x) ||
-            !near(bottom(narrow.dpadDown), bottom(four.dpadDown))) {
-            error = where + "아래 버튼이 좌우 사이 밑에 있지 않거나 아래 끝이 네 방향 패드와 다르다";
+        const framework::TouchRect& zone = stick.zone;
+        if (left < zone.x || top < zone.y || right > zone.x + zone.width || bottom > zone.y + zone.height) {
+            error = where + "쉬는 받침이 잡는 영역 밖으로 나간다";
             return false;
         }
-        if (!near(right(narrow.dpadRight), right(four.dpadRight) - unit)) {
-            error = where + "좁은 방향 패드의 오른쪽 끝이 한 칸 왼쪽이 아니다";
-            return false;
-        }
-        if (!SameRect(narrow.action, four.action) || !SameRect(narrow.secondary, four.secondary) ||
-            !SameRect(narrow.roll, four.roll) || !SameRect(narrow.skill, four.skill) || !SameRect(narrow.pause, four.pause)) {
-            error = where + "방향 패드 모양에 따라 다른 버튼 자리가 바뀌었다";
-            return false;
+        const Rectangle zoneRect{zone.x, zone.y, zone.width, zone.height};
+        for (const Rectangle r : {layout.action, layout.secondary, layout.roll, layout.skill, layout.pause}) {
+            if (CheckCollisionRecs(zoneRect, r)) {
+                error = where + "스틱이 잡는 영역이 버튼과 겹친다";
+                return false;
+            }
+            if (r.x < 0.0f || r.y < 0.0f || r.x + r.width > static_cast<float>(s.w) || r.y + r.height > static_cast<float>(s.h)) {
+                error = where + "버튼이 화면 밖으로 나간다";
+                return false;
+            }
         }
     }
     return true;
 }
 
-// 화면 터치 버튼 그리기: 숨긴 버튼과 없는 위 버튼은 그리지 않고, 나머지는 그린다(데스크톱의 논리 픽셀 배율은 1 이다)
+// 화면 터치 조작 그리기: 숨긴 버튼은 그리지 않고 나머지와 스틱 받침은 그린다. 스틱이 손가락을 잡으면 손잡이가 그 자리에 진하게
+// 그려진다(데스크톱의 논리 픽셀 배율은 1 이다)
 bool TestTouchOverlayButtons(std::string& error) {
     constexpr int kW = 480;
     constexpr int kH = 270;
-    auto draw = [&](const framework::TouchControls& touch) {
+    auto draw = [&](const framework::TouchControls& touch, const framework::TouchStick* stick) {
         RenderTexture2D target = LoadRenderTexture(kW, kH);
         BeginTextureMode(target);
         ClearBackground(BLACK);
-        framework::DrawTouchOverlay(kW, kH, touch);
+        framework::DrawTouchOverlay(kW, kH, touch, stick);
         EndTextureMode();
         std::vector<Color> pixels = ReadTexture<Color>(target.texture);
         UnloadRenderTexture(target);
         return pixels;
     };
+    auto at = [&](const std::vector<Color>& pixels, float x, float y) {
+        return pixels[static_cast<size_t>(static_cast<int>(y)) * kW + static_cast<size_t>(static_cast<int>(x))];
+    };
     // 버튼 안쪽(테두리와 가운데 글자를 피한 자리)이 칠해졌는지
     auto painted = [&](const std::vector<Color>& pixels, Rectangle r) {
-        const int x = static_cast<int>(r.x + r.width * 0.2f);
-        const int y = static_cast<int>(r.y + r.height * 0.2f);
-        return !SameColor(pixels[static_cast<size_t>(y) * kW + x], BLACK);
+        return !SameColor(at(pixels, r.x + r.width * 0.2f, r.y + r.height * 0.2f), BLACK);
     };
-    const framework::TouchLayout four = framework::ComputeTouchLayout(kW, kH, 1.0f, true);
-    const framework::TouchLayout narrow = framework::ComputeTouchLayout(kW, kH, 1.0f, false);
+    const framework::TouchLayout layout = framework::ComputeTouchLayout(kW, kH, 1.0f);
+    const framework::TouchStickGeometry& g = layout.stick;
+    // 받침 안, 손잡이와 테두리를 피한 자리
+    const float sideX = g.rest.x + g.radius * 0.8f;
 
-    const std::vector<Color> all = draw({});
-    if (!painted(all, four.skill) || !painted(all, four.dpadUp) || !painted(all, four.action)) {
-        error = "모든 버튼을 그릴 때 S·위·A 버튼이 칠해지지 않았다";
+    const std::vector<Color> all = draw({}, nullptr);
+    if (!painted(all, layout.skill) || !painted(all, layout.action) || SameColor(at(all, sideX, g.rest.y), BLACK)) {
+        error = "모든 버튼을 그릴 때 S·A 버튼이나 스틱 받침이 칠해지지 않았다";
         return false;
     }
-    const framework::TouchControls hidden{framework::kTouchButtons & ~framework::Mask(framework::Button::Skill), false};
-    const std::vector<Color> some = draw(hidden);
-    if (painted(some, four.skill)) {
+    const framework::TouchControls hidden{framework::kTouchButtons & ~framework::Mask(framework::Button::Skill),
+                                          framework::TouchStickMode::Horizontal};
+    const std::vector<Color> some = draw(hidden, nullptr);
+    if (painted(some, layout.skill)) {
         error = "숨긴 S 버튼을 그렸다";
         return false;
     }
-    if (painted(some, four.dpadUp)) {
-        error = "위 버튼이 없는 방향 패드인데 위 버튼 자리를 그렸다";
+    if (!painted(some, layout.action) || !painted(some, layout.pause)) {
+        error = "숨기지 않은 버튼(A·일시정지)을 그리지 않았다";
         return false;
     }
-    if (!painted(some, narrow.action) || !painted(some, narrow.dpadLeft) || !painted(some, narrow.dpadRight) ||
-        !painted(some, narrow.dpadDown)) {
-        error = "숨기지 않은 버튼(A·좌우·아래)을 그리지 않았다";
+
+    // 받침 원 안에서 닿아 오른쪽으로 끈 손가락: 손잡이가 그 자리에 쉴 때보다 진하게 그려진다
+    framework::TouchStick stick;
+    const std::vector<framework::TouchPoint> down{{7, {g.rest.x, g.rest.y}}};
+    const std::vector<framework::TouchPoint> moved{{7, {sideX, g.rest.y}}};
+    stick.Update(g, down, framework::TouchStickMode::EightWay);
+    stick.Update(g, moved, framework::TouchStickMode::EightWay);
+    const std::vector<Color> held = draw({}, &stick);
+    if (!stick.Held() || at(held, sideX, g.rest.y).r <= at(all, sideX, g.rest.y).r) {
+        error = "스틱을 잡고 끈 자리에 손잡이를 그리지 않았다";
         return false;
     }
     return true;

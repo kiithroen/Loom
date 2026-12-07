@@ -13,15 +13,16 @@
 #include "Framework/Input.h"
 #include "Framework/Options.h"
 #include "Framework/PostFx.h"
+#include "Framework/TouchStick.h"
 #include "Loom/RuntimeTools.h"
 #include "raylib.h"
 
 namespace framework {
 
-// 화면 터치 버튼(D패드·A·B·C·S·일시정지) 표시 방식. OnFirstTouch 는 첫 터치가 들어온 뒤부터 켠다(웹 빌드 하나를 PC·모바일 브라우저가 함께 쓴다).
+// 화면 터치 조작(왼쪽 이동 스틱과 A·B·C·S·일시정지 버튼) 표시 방식. OnFirstTouch 는 첫 터치가 들어온 뒤부터 켠다(웹 빌드 하나를 PC·모바일 브라우저가 함께 쓴다).
 // Auto 는 플랫폼 기본값이다: 안드로이드 On, 웹 OnFirstTouch, 데스크톱 Off. 켜져 있는 동안 마우스 버튼은 공격·가드로 읽지 않는다
 enum class TouchOverlay { Off, On, OnFirstTouch, Auto };
-// 화면 터치 버튼이 있는 버튼(A·B·C·S·일시정지). 방향 패드는 이동 축이라 여기에 없다
+// 화면 터치 버튼이 있는 버튼(A·B·C·S·일시정지). 이동 스틱은 이동 축이라 여기에 없다
 inline constexpr uint32_t kTouchButtons = Mask(Button::Action) | Mask(Button::Secondary) | Mask(Button::Roll) |
                                           Mask(Button::Skill) | Mask(Button::Pause);
 
@@ -38,12 +39,12 @@ struct AppConfig {
     int initialScale = 3;
     int tickRate = 60;
     TouchOverlay touchOverlay = TouchOverlay::Auto;
-    // 보이고 누를 수 있는 화면 터치 버튼(kTouchButtons 안의 비트). 방향 패드는 늘 있다. 숨긴 버튼 자리는 비워 두고 다른 버튼을 옮기지 않는다
+    // 보이고 누를 수 있는 화면 터치 버튼(kTouchButtons 안의 비트). 이동 스틱은 늘 있다. 숨긴 버튼 자리는 비워 두고 다른 버튼을 옮기지 않는다
     uint32_t touchButtons = kTouchButtons;
     // 프로파일러가 켜져 있을 때만 더 보이는 터치 버튼(부하 시험처럼 개발 중에만 쓰는 입력)
     uint32_t profilerTouchButtons = 0;
-    // 방향 패드의 위 버튼. 위를 쓰지 않는 게임(횡스크롤)은 끄면 좌우를 붙인 좁은 패드가 되어 좁은 레터박스에서 게임 화면을 덜 가린다
-    bool touchDpadUp = true;
+    // 이동 스틱이 기운 방향을 이동 축으로 바꾸는 방식. 모양과 크기는 모든 게임이 같다
+    TouchStickMode touchStick = TouchStickMode::EightWay;
     Color letterboxColor = {12, 12, 16, 255};
     // 캔버스를 HDR 선형 버퍼(RGBA16F)로 그린다(Framework/SceneShader.h). 게임은 ClearBackground 대신 ClearCanvas 로 지운다
     bool hdr = false;
@@ -156,18 +157,15 @@ inline constexpr float kWindowFitRatio = 0.9f;
 // 그것도 안 들어가면 들어가는 가장 큰 배율(최소 1)이다. UI 를 고르게 하려고 initialScale 보다 작게 내리지는 않는다
 int InitialWindowScale(const AppConfig& config, int monitorWidth, int monitorHeight);
 
-// 그리고 읽을 화면 터치 버튼. buttons 는 kTouchButtons 안의 비트이고, dpadUp 이 false 면 위 버튼이 없는 좁은 방향 패드다
+// 그리고 읽을 화면 터치 조작. buttons 는 kTouchButtons 안의 비트이고, stick 은 이동 스틱이 방향을 읽는 방식이다
 struct TouchControls {
     uint32_t buttons = kTouchButtons;
-    bool dpadUp = true;
+    TouchStickMode stick = TouchStickMode::EightWay;
 };
 
-// 화면 터치 버튼의 자리(창 픽셀). 없는 버튼(dpadUp 이 false 일 때의 위 버튼)은 크기 0 이다
+// 화면 터치 조작의 자리(창 픽셀)
 struct TouchLayout {
-    Rectangle dpadUp;
-    Rectangle dpadDown;
-    Rectangle dpadLeft;
-    Rectangle dpadRight;
+    TouchStickGeometry stick;
     Rectangle action;
     Rectangle secondary;
     Rectangle roll;
@@ -175,15 +173,18 @@ struct TouchLayout {
     Rectangle pause;
 };
 
-// 버튼 한 칸 크기는 화면 짧은 변에 비례하되 논리 픽셀(displayScale 배)로 정한 범위 안에 둔다. 방향 패드는 왼쪽 아래, A·B·C·S 는
-// 오른쪽 아래, 일시정지는 오른쪽 위 구석이다. 버튼을 숨겨도 다른 버튼 자리는 그대로다
-TouchLayout ComputeTouchLayout(int screenW, int screenH, float displayScale, bool dpadUp);
+// 버튼 한 칸 크기는 화면 짧은 변에 비례하되 논리 픽셀(displayScale 배)로 정한 범위 안에 둔다. 이동 스틱의 받침은 왼쪽 아래에서
+// 쉬고 화면 왼쪽 절반에서 닿기 시작한 손가락을 잡는다. A·B·C·S 는 오른쪽 아래, 일시정지는 오른쪽 위 구석이다.
+// 버튼을 숨겨도 다른 버튼 자리는 그대로다
+TouchLayout ComputeTouchLayout(int screenW, int screenH, float displayScale);
 
 // 키보드·마우스(터치 오버레이 포함)는 디버그 UI 가 잡고 있을 때 따로 끌 수 있다. 게임패드는 항상 읽는다.
-// 화면 터치 버튼은 touch 에 있는 것만 읽는다
-InputState PollInput(bool touchOverlay, bool readKeyboard = true, bool readMouse = true, const TouchControls& touch = {});
-// touch 에 있는 화면 터치 버튼을 그린다
-void DrawTouchOverlay(int screenW, int screenH, const TouchControls& touch = {});
+// 화면 터치 버튼은 touch 에 있는 것만 읽는다. stick 이 있으면 터치 오버레이가 켜진 동안 이동 스틱을 갱신해 이동 축에 더하고,
+// 스틱이 잡은 손가락으로는 버튼을 누르지 않는다. 스틱은 프레임 사이에 잡은 손가락을 기억하므로 프레임마다 같은 것을 넘긴다
+InputState PollInput(bool touchOverlay, bool readKeyboard = true, bool readMouse = true, const TouchControls& touch = {},
+                     TouchStick* stick = nullptr);
+// touch 에 있는 화면 터치 버튼과 이동 스틱을 그린다. stick 이 손가락을 잡고 있으면 받침과 손잡이를 그 자리에, 아니면 쉬는 자리에 그린다
+void DrawTouchOverlay(int screenW, int screenH, const TouchControls& touch = {}, const TouchStick* stick = nullptr);
 // 터치 버튼을 그리는 중이면 true 다. 게임이 화면 안내 문구를 키보드 대신 터치 버튼 기준으로 고를 때 쓴다
 bool IsTouchOverlayActive();
 std::optional<std::vector<uint8_t>> LoadAssetBytes(const char* path);
