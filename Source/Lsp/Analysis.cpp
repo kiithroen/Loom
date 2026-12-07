@@ -1,0 +1,1586 @@
+#include "Lsp/Analysis.h"
+
+#include <algorithm>
+#include <cctype>
+
+#include "Loom/Builtins.h"
+#include "Loom/Lexer.h"
+#include "Loom/Parser.h"
+#include "Lsp/Binder.h"
+
+namespace loom::lsp {
+
+// ---- 공용 도우미 -------------------------------------------------------------------------------------------------
+
+int CodepointLength(std::string_view text) {
+    int count = 0;
+    for (unsigned char c : text) {
+        if ((c & 0xC0) != 0x80) {
+            count++;
+        }
+    }
+    return count;
+}
+
+Position TokenStart(const Token& token) { return {token.line, token.column}; }
+
+Position TokenEnd(const Token& token) {
+    if (token.kind == TokenKind::Error || token.kind == TokenKind::Eof) {
+        return TokenStart(token);
+    }
+    return {token.line, token.column + CodepointLength(token.text)};
+}
+
+std::string_view LineText(const SourceFile& file, int line) {
+    if (line < 1 || line > static_cast<int>(file.lineStarts.size())) {
+        return {};
+    }
+    size_t begin = file.lineStarts[line - 1];
+    size_t end = line < static_cast<int>(file.lineStarts.size()) ? file.lineStarts[line] : file.text.size();
+    std::string_view text = std::string_view(file.text).substr(begin, end - begin);
+    while (!text.empty() && (text.back() == '\n' || text.back() == '\r')) {
+        text.remove_suffix(1);
+    }
+    return text;
+}
+
+TypeRef FromHostType(HostType type) {
+    switch (type) {
+        case HostType::Bool: return {TypeKind::Bool};
+        case HostType::Int: return {TypeKind::Int};
+        case HostType::Float: return {TypeKind::Float};
+        case HostType::String: return {TypeKind::String};
+        case HostType::Object: return {TypeKind::Object};
+        case HostType::Vec2: return {TypeKind::Vec2};
+        case HostType::Vec3: return {TypeKind::Vec3};
+        case HostType::Vec4: return {TypeKind::Vec4};
+        case HostType::Quat: return {TypeKind::Quat};
+        case HostType::Color: return {TypeKind::Color};
+        case HostType::Any: return {TypeKind::Any};
+    }
+    return {};
+}
+
+TypeRef TypeFromKeyword(TokenKind kind) {
+    switch (kind) {
+        case TokenKind::KwInt: return {TypeKind::Int};
+        case TokenKind::KwFloat: return {TypeKind::Float};
+        case TokenKind::KwBool: return {TypeKind::Bool};
+        case TokenKind::KwString: return {TypeKind::String};
+        case TokenKind::KwObject: return {TypeKind::Object};
+        case TokenKind::KwVec2: return {TypeKind::Vec2};
+        case TokenKind::KwVec3: return {TypeKind::Vec3};
+        case TokenKind::KwVec4: return {TypeKind::Vec4};
+        case TokenKind::KwQuat: return {TypeKind::Quat};
+        case TokenKind::KwColor: return {TypeKind::Color};
+        case TokenKind::KwVoid: return {TypeKind::Void};
+        default: return {};
+    }
+}
+
+namespace {
+
+const char* KindName(TypeKind kind) {
+    switch (kind) {
+        case TypeKind::Unknown: return "?";
+        case TypeKind::Void: return "void";
+        case TypeKind::Nil: return "nil";
+        case TypeKind::Bool: return "bool";
+        case TypeKind::Int: return "int";
+        case TypeKind::Float: return "float";
+        case TypeKind::String: return "string";
+        case TypeKind::Object: return "object";
+        case TypeKind::Vec2: return "vec2";
+        case TypeKind::Vec3: return "vec3";
+        case TypeKind::Vec4: return "vec4";
+        case TypeKind::Quat: return "quat";
+        case TypeKind::Color: return "color";
+        case TypeKind::Any: return "any";
+        default: return "?";
+    }
+}
+
+bool IsNumber(TypeKind k) { return k == TypeKind::Int || k == TypeKind::Float || k == TypeKind::Enum; }
+bool IsVectorLike(TypeKind k) {
+    return k == TypeKind::Vec2 || k == TypeKind::Vec3 || k == TypeKind::Vec4 || k == TypeKind::Color;
+}
+
+TypeRef Merge(const TypeRef& a, const TypeRef& b) {
+    if (a.kind == TypeKind::Unknown || a.kind == TypeKind::Nil) {
+        return b;
+    }
+    if ((a.kind == TypeKind::Int && b.kind == TypeKind::Float) || (a.kind == TypeKind::Float && b.kind == TypeKind::Int)) {
+        return {TypeKind::Float};
+    }
+    return a;
+}
+
+TypeRef BinaryType(TokenKind op, const TypeRef& l, const TypeRef& r) {
+    switch (op) {
+        case TokenKind::EqualEqual:
+        case TokenKind::BangEqual:
+        case TokenKind::Less:
+        case TokenKind::LessEqual:
+        case TokenKind::Greater:
+        case TokenKind::GreaterEqual:
+        case TokenKind::AndAnd:
+        case TokenKind::OrOr: return {TypeKind::Bool};
+        default: break;
+    }
+    if (op == TokenKind::Plus && (l.kind == TypeKind::String || r.kind == TypeKind::String)) {
+        return {TypeKind::String};
+    }
+    if (op == TokenKind::Star) {
+        if (l.kind == TypeKind::Quat) {
+            return r.kind == TypeKind::Vec3 ? TypeRef{TypeKind::Vec3} : TypeRef{TypeKind::Quat};
+        }
+        if (IsVectorLike(r.kind) && IsNumber(l.kind)) {
+            return r;
+        }
+    }
+    if (IsVectorLike(l.kind)) {
+        return l;
+    }
+    if (IsNumber(l.kind) && IsNumber(r.kind)) {
+        return (l.kind == TypeKind::Float || r.kind == TypeKind::Float) ? TypeRef{TypeKind::Float}
+                                                                       : TypeRef{TypeKind::Int};
+    }
+    return {};
+}
+
+std::string Trim(std::string_view s) {
+    size_t first = s.find_first_not_of(" \t\r\n");
+    if (first == std::string_view::npos) {
+        return {};
+    }
+    size_t last = s.find_last_not_of(" \t\r\n");
+    return std::string(s.substr(first, last - first + 1));
+}
+
+// 이름 안에 query 가 대소문자 무시로 들어가는가
+bool ContainsIgnoreCase(std::string_view name, std::string_view query) {
+    if (query.empty()) {
+        return true;
+    }
+    auto lower = [](unsigned char c) { return static_cast<char>(std::tolower(c)); };
+    for (size_t i = 0; i + query.size() <= name.size(); i++) {
+        bool ok = true;
+        for (size_t j = 0; j < query.size() && ok; j++) {
+            ok = lower(name[i + j]) == lower(query[j]);
+        }
+        if (ok) {
+            return true;
+        }
+    }
+    return false;
+}
+
+}  // namespace
+
+std::string TypeName(const TypeRef& type) {
+    switch (type.kind) {
+        case TypeKind::Record:
+        case TypeKind::Enum:
+        case TypeKind::EnumName: return type.name.empty() ? "?" : type.name;
+        case TypeKind::ConstArray:
+            return (type.element == TypeKind::Record || type.element == TypeKind::Enum ? type.name
+                                                                                      : KindName(type.element)) +
+                   std::string("[]");
+        default: return KindName(type.kind);
+    }
+}
+
+// ---- Binder: 선언 모으기 -------------------------------------------------------------------------------------------
+
+int Binder::NewSymbol(SymbolKind kind, const Token& name, int parent) {
+    if (name.kind != TokenKind::Identifier) {
+        return -1;
+    }
+    Symbol s;
+    s.kind = kind;
+    s.name = std::string(name.text);
+    s.file = file_;
+    s.pos = TokenStart(name);
+    s.length = CodepointLength(name.text);
+    s.extent = {s.pos, TokenEnd(name)};
+    s.parent = parent;
+    s.doc = LeadingDoc(s.pos);
+    p_.symbols_.push_back(std::move(s));
+    int id = static_cast<int>(p_.symbols_.size() - 1);
+    f_->declared.push_back(id);
+    return id;
+}
+
+void Binder::Occ(const Token& token, int symbol, bool declaration) {
+    if (!record_ || symbol < 0 || token.kind != TokenKind::Identifier) {
+        return;
+    }
+    f_->occurrences.push_back({TokenStart(token), CodepointLength(token.text), symbol, declaration});
+}
+
+// 이벤트는 선언이 없다. 처음 본 이름으로 심볼을 만들고 같은 이름의 on·ignore 가 그것을 가리킨다
+int Binder::EventSymbol(const Token& name) {
+    if (name.kind != TokenKind::Identifier) {
+        return -1;
+    }
+    auto it = p_.events_.find(name.text);
+    if (it != p_.events_.end()) {
+        return it->second;
+    }
+    Symbol s;
+    s.kind = SymbolKind::Event;
+    s.name = std::string(name.text);
+    p_.symbols_.push_back(std::move(s));
+    int id = static_cast<int>(p_.symbols_.size() - 1);
+    p_.events_.emplace(std::string(name.text), id);
+    return id;
+}
+
+TypeRef Binder::TypeFromToken(const Token& token) const {
+    if (token.kind == TokenKind::Identifier) {
+        TypeRef t{TypeKind::Record, std::string(token.text)};
+        FixType(t);
+        return t;
+    }
+    return TypeFromKeyword(token.kind);
+}
+
+// 선언을 다 모은 뒤 이름으로 적은 타입이 enum 인지 record 인지 정한다
+void Binder::FixType(TypeRef& type) const {
+    auto fix = [&](TypeKind& kind, const std::string& name) {
+        if (kind != TypeKind::Record || name.empty()) {
+            return;
+        }
+        int id = LookupType(name);
+        if (id >= 0 && (p_.symbols_[id].kind == SymbolKind::Enum || p_.symbols_[id].kind == SymbolKind::HostEnum)) {
+            kind = TypeKind::Enum;
+        }
+    };
+    fix(type.kind, type.name);
+    if (type.kind == TypeKind::ConstArray) {
+        fix(type.element, type.name);
+    }
+}
+
+TypeRef Binder::TypeOcc(const Token& token) {
+    if (token.kind == TokenKind::Identifier) {
+        Occ(token, LookupType(token.text));
+    }
+    return TypeFromToken(token);
+}
+
+void Binder::DeclareHost() {
+    const Host& host = *p_.host_;
+    for (size_t i = 0; i < host.Size(); i++) {
+        const HostFunction& fn = host.At(static_cast<int>(i));
+        Symbol s;
+        s.kind = fn.property ? SymbolKind::HostProperty : SymbolKind::HostFunction;
+        s.name = fn.name;
+        s.host = &fn;
+        s.variadic = fn.variadic;
+        s.waits = fn.waits;
+        s.objectMember = fn.objectMember;
+        s.formatParam = fn.formatParam;
+        s.type = fn.returns ? FromHostType(*fn.returns) : TypeRef{TypeKind::Void};
+        for (size_t j = fn.objectMember ? 1 : 0; j < fn.params.size(); j++) {
+            s.paramTypes.push_back(FromHostType(fn.params[j]));
+        }
+        if (fn.paramNames.size() == s.paramTypes.size()) {
+            s.paramNames = fn.paramNames;
+        }
+        p_.symbols_.push_back(std::move(s));
+        int id = static_cast<int>(p_.symbols_.size() - 1);
+        (fn.objectMember ? p_.hostObject_ : p_.hostGlobal_).emplace(fn.name, id);
+    }
+    for (const HostEnum& e : host.Enums()) {
+        Symbol s;
+        s.kind = SymbolKind::HostEnum;
+        s.name = e.name;
+        s.type = {TypeKind::EnumName, e.name};
+        p_.symbols_.push_back(std::move(s));
+        int eid = static_cast<int>(p_.symbols_.size() - 1);
+        p_.hostGlobal_.emplace(e.name, eid);
+        for (const auto& [memberName, value] : e.members) {
+            Symbol m;
+            m.kind = SymbolKind::HostEnumMember;
+            m.name = memberName;
+            m.parent = eid;
+            m.type = {TypeKind::Enum, e.name};
+            m.hasValue = true;
+            m.value = value;
+            p_.symbols_.push_back(std::move(m));
+            p_.members_[eid].emplace(memberName, static_cast<int>(p_.symbols_.size() - 1));
+        }
+    }
+    auto builtin = [&](std::string name, TypeRef type, std::string doc) {
+        Symbol s;
+        s.kind = SymbolKind::Builtin;
+        s.name = std::move(name);
+        s.type = std::move(type);
+        s.doc = std::move(doc);
+        p_.symbols_.push_back(std::move(s));
+        return static_cast<int>(p_.symbols_.size() - 1);
+    };
+    p_.builtins_.emplace(std::string(kTickRateName),
+                         builtin(std::string(kTickRateName), {TypeKind::Int},
+                                 "초당 틱 수(언어 내장 상수). 초 리터럴(`0.5s`)을 틱으로 바꿀 때와 같은 값이다."));
+    int seconds = builtin(std::string(kSecondsName), {TypeKind::Float},
+                          "틱 수를 초로 바꾼다(언어 내장). `거리 / Seconds(틱)` 은 그 틱 동안 그 거리를 가는 초당 속도다.");
+    p_.symbols_[seconds].paramTypes = {{TypeKind::Int}};
+    p_.symbols_[seconds].paramNames = {"ticks"};
+    p_.builtins_.emplace(std::string(kSecondsName), seconds);
+    p_.lengthSymbol_ = builtin("Length", {TypeKind::Int}, "상수 배열의 원소 수.");
+
+    const std::pair<TypeKind, const char*> valueTypes[] = {
+        {TypeKind::Vec2, "xy"}, {TypeKind::Vec3, "xyz"}, {TypeKind::Vec4, "xyzw"}, {TypeKind::Quat, "xyzw"},
+        {TypeKind::Color, "rgba"}};
+    for (const auto& [kind, members] : valueTypes) {
+        for (const char* c = members; *c; c++) {
+            Symbol s;
+            s.kind = SymbolKind::ValueMember;
+            s.name = std::string(1, *c);
+            s.type = {TypeKind::Float};
+            s.valueText = KindName(kind);
+            p_.symbols_.push_back(std::move(s));
+            p_.valueMembers_[kind].push_back(static_cast<int>(p_.symbols_.size() - 1));
+        }
+    }
+}
+
+int Binder::DeclareFunction(const Stmt& stmt, SymbolKind kind, int parent) {
+    int id = NewSymbol(kind, stmt.name, parent);
+    if (id < 0) {
+        return -1;
+    }
+    Symbol& s = p_.symbols_[id];
+    s.type = TypeFromToken(stmt.token);
+    s.extent = ExtentFrom(stmt.token);
+    for (const Param& param : stmt.params) {
+        s.paramTypes.push_back(TypeFromToken(param.type));
+        s.paramNames.emplace_back(param.name.text);
+    }
+    declOf_[&stmt] = id;
+    return id;
+}
+
+int Binder::DeclareHandler(const Stmt& stmt, int parent) {
+    Symbol s;
+    s.kind = SymbolKind::Handler;
+    s.name = stmt.token.kind == TokenKind::KwOn ? "on " + std::string(stmt.name.text) : std::string(stmt.token.text);
+    s.file = file_;
+    const Token& selection = stmt.token.kind == TokenKind::KwOn ? stmt.name : stmt.token;
+    s.pos = TokenStart(selection);
+    s.length = CodepointLength(selection.text);
+    s.extent = ExtentFrom(stmt.token);
+    s.parent = parent;
+    for (const Param& param : stmt.params) {
+        s.paramTypes.push_back(TypeFromToken(param.type));
+        s.paramNames.emplace_back(param.name.text);
+    }
+    p_.symbols_.push_back(std::move(s));
+    int id = static_cast<int>(p_.symbols_.size() - 1);
+    f_->declared.push_back(id);
+    declOf_[&stmt] = id;
+    return id;
+}
+
+void Binder::DeclareScript(const Stmt& stmt) {
+    int sid = NewSymbol(SymbolKind::Script, stmt.name, -1);
+    if (sid < 0) {
+        return;
+    }
+    p_.symbols_[sid].extent = ExtentFrom(stmt.token);
+    if (!stmt.base.text.empty()) {
+        p_.symbols_[sid].valueText = std::string(stmt.base.text);
+    }
+    declOf_[&stmt] = sid;
+    p_.globals_.emplace(p_.symbols_[sid].name, sid);
+    f_->outline.push_back(sid);
+    auto& members = p_.members_[sid];
+    for (const StmtPtr& member : stmt.body) {
+        int id = -1;
+        switch (member->kind) {
+            case StmtKind::Var:
+            case StmtKind::Const:
+            case StmtKind::ConstArray: {
+                SymbolKind kind = member->kind == StmtKind::Var     ? SymbolKind::Field
+                                  : member->kind == StmtKind::Const ? SymbolKind::Const
+                                                                    : SymbolKind::ConstArray;
+                id = NewSymbol(kind, member->name, sid);
+                if (id >= 0) {
+                    Symbol& s = p_.symbols_[id];
+                    s.type = TypeFromToken(member->token);
+                    if (kind == SymbolKind::ConstArray) {
+                        s.type = {TypeKind::ConstArray, s.type.name, s.type.kind};
+                        s.valueText = std::to_string(member->cases.size());
+                    } else {
+                        s.valueText = InitializerText(member->name);
+                    }
+                    s.extent = ExtentFrom(member->token);
+                }
+                break;
+            }
+            case StmtKind::Function: id = DeclareFunction(*member, SymbolKind::Method, sid); break;
+            case StmtKind::Signal:
+                id = NewSymbol(SymbolKind::Signal, member->name, sid);
+                if (id >= 0) {
+                    p_.symbols_[id].extent = ExtentFrom(member->token);
+                }
+                break;
+            case StmtKind::State: {
+                int st = NewSymbol(SymbolKind::State, member->name, sid);
+                if (st < 0) {
+                    break;
+                }
+                p_.symbols_[st].initial = member->token.kind == TokenKind::KwInitial;
+                p_.symbols_[st].extent = ExtentFrom(member->token);
+                p_.states_[sid].emplace(p_.symbols_[st].name, st);
+                declOf_[member.get()] = st;
+                for (const StmtPtr& h : member->body) {
+                    if (h->kind == StmtKind::Handler) {
+                        DeclareHandler(*h, st);
+                    }
+                }
+                continue;
+            }
+            case StmtKind::Handler: DeclareHandler(*member, sid); continue;
+            default: continue;
+        }
+        if (id >= 0) {
+            declOf_[member.get()] = id;
+            members.emplace(p_.symbols_[id].name, id);
+        }
+    }
+}
+
+void Binder::DeclareEnum(const Stmt& stmt) {
+    int eid = NewSymbol(SymbolKind::Enum, stmt.name, -1);
+    if (eid < 0) {
+        return;
+    }
+    p_.symbols_[eid].type = {TypeKind::EnumName, p_.symbols_[eid].name};
+    p_.symbols_[eid].extent = ExtentFrom(stmt.token);
+    declOf_[&stmt] = eid;
+    p_.globals_.emplace(p_.symbols_[eid].name, eid);
+    f_->outline.push_back(eid);
+    // 초기값이 정수 리터럴(또는 그 부호 바꿈)이면 값을 알고, 없으면 앞 값 + 1 이다. 그 밖의 상수식 뒤로는 값을 모른다
+    bool known = true;
+    int64_t next = 0;
+    for (const StmtPtr& member : stmt.body) {
+        int id = NewSymbol(SymbolKind::EnumMember, member->name, eid);
+        if (id < 0) {
+            continue;
+        }
+        Symbol& m = p_.symbols_[id];
+        m.type = {TypeKind::Enum, p_.symbols_[eid].name};
+        if (const Expr* v = member->value.get()) {
+            if (v->kind == ExprKind::Int) {
+                known = true;
+                next = v->intValue;
+            } else if (v->kind == ExprKind::Unary && v->token.kind == TokenKind::Minus && v->left &&
+                       v->left->kind == ExprKind::Int) {
+                known = true;
+                next = -v->left->intValue;
+            } else {
+                known = false;
+                m.valueText = InitializerText(member->name);
+            }
+        }
+        if (known) {
+            m.hasValue = true;
+            m.value = next;
+        }
+        next++;
+        declOf_[member.get()] = id;
+        p_.members_[eid].emplace(m.name, id);
+    }
+}
+
+void Binder::DeclareRecord(const Stmt& stmt) {
+    int rid = NewSymbol(SymbolKind::Record, stmt.name, -1);
+    if (rid < 0) {
+        return;
+    }
+    p_.symbols_[rid].extent = ExtentFrom(stmt.token);
+    declOf_[&stmt] = rid;
+    p_.globals_.emplace(p_.symbols_[rid].name, rid);
+    f_->outline.push_back(rid);
+    for (const Param& field : stmt.params) {
+        int id = NewSymbol(SymbolKind::RecordField, field.name, rid);
+        if (id < 0) {
+            continue;
+        }
+        p_.symbols_[id].type = TypeFromToken(field.type);
+        p_.symbols_[rid].paramTypes.push_back(p_.symbols_[id].type);
+        p_.symbols_[rid].paramNames.push_back(p_.symbols_[id].name);
+        p_.members_[rid].emplace(p_.symbols_[id].name, id);
+    }
+}
+
+void Binder::DeclareFile(int file) {
+    file_ = file;
+    f_ = p_.files_[file].get();
+    for (const StmtPtr& stmt : f_->ast) {
+        switch (stmt->kind) {
+            case StmtKind::Function: {
+                int id = DeclareFunction(*stmt, SymbolKind::Function, -1);
+                if (id >= 0) {
+                    p_.globals_.emplace(p_.symbols_[id].name, id);
+                    f_->outline.push_back(id);
+                }
+                break;
+            }
+            case StmtKind::Script: DeclareScript(*stmt); break;
+            case StmtKind::Enum: DeclareEnum(*stmt); break;
+            case StmtKind::Record: DeclareRecord(*stmt); break;
+            case StmtKind::Const:
+            case StmtKind::ConstArray: {
+                bool array = stmt->kind == StmtKind::ConstArray;
+                int id = NewSymbol(array ? SymbolKind::ConstArray : SymbolKind::Const, stmt->name, -1);
+                if (id < 0) {
+                    break;
+                }
+                Symbol& s = p_.symbols_[id];
+                s.type = TypeFromToken(stmt->token);
+                if (array) {
+                    s.type = {TypeKind::ConstArray, s.type.name, s.type.kind};
+                    s.valueText = std::to_string(stmt->cases.size());
+                } else {
+                    s.valueText = InitializerText(stmt->name);
+                }
+                s.extent = ExtentFrom(stmt->token);
+                declOf_[stmt.get()] = id;
+                p_.globals_.emplace(s.name, id);
+                f_->outline.push_back(id);
+                break;
+            }
+            default: break;
+        }
+    }
+}
+
+void Binder::ResolveTypes() {
+    for (Symbol& s : p_.symbols_) {
+        if (s.file < 0) {
+            continue;
+        }
+        FixType(s.type);
+        for (TypeRef& t : s.paramTypes) {
+            FixType(t);
+        }
+    }
+    for (const auto& [name, id] : p_.globals_) {
+        const Symbol& s = p_.symbols_[id];
+        if (s.kind == SymbolKind::Script && !s.valueText.empty()) {
+            auto base = p_.globals_.find(s.valueText);
+            if (base != p_.globals_.end() && p_.symbols_[base->second].kind == SymbolKind::Script) {
+                p_.scriptBase_[id] = base->second;
+            }
+        }
+    }
+}
+
+// ---- Binder: 범위와 묶기 -------------------------------------------------------------------------------------------
+
+void Binder::PushScope(ScopeKind kind, Range range, int owner) {
+    localStack_.emplace_back();
+    if (!record_) {
+        return;
+    }
+    f_->scopes.push_back({range, kind, owner, {}});
+    scopeStack_.push_back(static_cast<int>(f_->scopes.size() - 1));
+}
+
+void Binder::PopScope() {
+    localStack_.pop_back();
+    if (record_ && !scopeStack_.empty()) {
+        scopeStack_.pop_back();
+    }
+}
+
+int Binder::DeclareLocal(SymbolKind kind, const Token& name, TypeRef type, const Stmt* decl) {
+    int id = NewSymbol(kind, name, body_);
+    if (id < 0) {
+        return -1;
+    }
+    FixType(type);
+    Symbol& s = p_.symbols_[id];
+    s.type = std::move(type);
+    if (decl) {
+        s.extent = ExtentFrom(decl->token);
+        if (decl->kind == StmtKind::Var || decl->kind == StmtKind::Const) {
+            s.valueText = InitializerText(name);
+        } else if (decl->kind == StmtKind::ConstArray) {
+            s.valueText = std::to_string(decl->cases.size());
+        }
+    }
+    if (!localStack_.empty()) {
+        localStack_.back().push_back(id);
+    }
+    if (!scopeStack_.empty()) {
+        f_->scopes[scopeStack_.back()].locals.push_back(id);
+    }
+    Occ(name, id, true);
+    return id;
+}
+
+void Binder::BindFile(int file) {
+    file_ = file;
+    f_ = p_.files_[file].get();
+    record_ = true;
+    script_ = state_ = body_ = -1;
+    Position end = f_->tokens.empty() ? Position{1, 1} : TokenStart(f_->tokens.back());
+    PushScope(ScopeKind::File, {{1, 1}, {end.line + 1, 1}}, -1);
+    for (const StmtPtr& stmt : f_->ast) {
+        BindTop(*stmt);
+    }
+    PopScope();
+    std::stable_sort(f_->occurrences.begin(), f_->occurrences.end(),
+                     [](const Occurrence& a, const Occurrence& b) { return a.pos < b.pos; });
+}
+
+void Binder::BindTop(const Stmt& stmt) {
+    auto decl = declOf_.find(&stmt);
+    int id = decl == declOf_.end() ? -1 : decl->second;
+    switch (stmt.kind) {
+        case StmtKind::Function: BindFunction(stmt); return;
+        case StmtKind::Script: BindScript(stmt); return;
+        case StmtKind::Enum: {
+            Occ(stmt.name, id, true);
+            for (const StmtPtr& member : stmt.body) {
+                auto m = declOf_.find(member.get());
+                Occ(member->name, m == declOf_.end() ? -1 : m->second, true);
+                if (member->value) {
+                    BindExpr(*member->value);
+                }
+            }
+            return;
+        }
+        case StmtKind::Record: {
+            Occ(stmt.name, id, true);
+            for (const Param& field : stmt.params) {
+                TypeOcc(field.type);
+                Occ(field.name, id >= 0 ? LookupMember({TypeKind::Record, p_.symbols_[id].name}, field.name.text) : -1,
+                    true);
+            }
+            return;
+        }
+        case StmtKind::Const:
+        case StmtKind::ConstArray: {
+            TypeOcc(stmt.token);
+            Occ(stmt.name, id, true);
+            if (id < 0) {
+                return;
+            }
+            TypeRef element = p_.symbols_[id].type;
+            if (stmt.kind == StmtKind::ConstArray) {
+                element = {element.element, element.name};
+                for (const ExprPtr& item : stmt.cases) {
+                    if (item) {
+                        BindExpr(*item, &element);
+                    }
+                }
+            } else if (stmt.value) {
+                BindExpr(*stmt.value, &element);
+            }
+            return;
+        }
+        default: BindStmt(stmt); return;
+    }
+}
+
+void Binder::BindScript(const Stmt& stmt) {
+    auto decl = declOf_.find(&stmt);
+    if (decl == declOf_.end()) {
+        return;
+    }
+    int sid = decl->second;
+    Occ(stmt.name, sid, true);
+    if (!stmt.base.text.empty()) {
+        auto base = p_.scriptBase_.find(sid);
+        Occ(stmt.base, base == p_.scriptBase_.end() ? -1 : base->second);
+    }
+    script_ = sid;
+    PushScope(ScopeKind::Script, BraceRange(stmt.token), sid);
+    for (const StmtPtr& member : stmt.body) {
+        auto m = declOf_.find(member.get());
+        int mid = m == declOf_.end() ? -1 : m->second;
+        switch (member->kind) {
+            case StmtKind::Var:
+            case StmtKind::Const:
+            case StmtKind::ConstArray: {
+                TypeOcc(member->token);
+                Occ(member->name, mid, true);
+                if (mid < 0) {
+                    break;
+                }
+                TypeRef expected = p_.symbols_[mid].type;
+                if (member->kind == StmtKind::ConstArray) {
+                    expected = {expected.element, expected.name};
+                    for (const ExprPtr& item : member->cases) {
+                        if (item) {
+                            BindExpr(*item, &expected);
+                        }
+                    }
+                } else if (member->value) {
+                    BindExpr(*member->value, &expected);
+                }
+                break;
+            }
+            case StmtKind::Function: BindFunction(*member); break;
+            case StmtKind::Signal: Occ(member->name, mid, true); break;
+            case StmtKind::State: {
+                Occ(member->name, mid, true);
+                state_ = mid;
+                PushScope(ScopeKind::State, BraceRange(member->token), mid);
+                for (const StmtPtr& h : member->body) {
+                    if (h->kind == StmtKind::Handler) {
+                        BindHandler(*h);
+                    } else if (h->kind == StmtKind::Ignore) {
+                        for (const Token& name : h->names) {
+                            Occ(name, EventSymbol(name));
+                        }
+                    }
+                }
+                PopScope();
+                state_ = -1;
+                break;
+            }
+            case StmtKind::Handler: BindHandler(*member); break;
+            default: break;
+        }
+    }
+    PopScope();
+    script_ = -1;
+}
+
+void Binder::BindFunction(const Stmt& stmt) {
+    auto decl = declOf_.find(&stmt);
+    int id = decl == declOf_.end() ? -1 : decl->second;
+    TypeOcc(stmt.token);
+    Occ(stmt.name, id, true);
+    int saved = body_;
+    body_ = id;
+    PushScope(ScopeKind::Body, stmt.branch ? BraceRange(stmt.branch->token) : Range{}, id);
+    for (const Param& param : stmt.params) {
+        DeclareLocal(SymbolKind::Param, param.name, TypeOcc(param.type), nullptr);
+    }
+    if (stmt.branch) {
+        BindStmt(*stmt.branch);
+    }
+    PopScope();
+    body_ = saved;
+}
+
+void Binder::BindHandler(const Stmt& stmt) {
+    auto decl = declOf_.find(&stmt);
+    int id = decl == declOf_.end() ? -1 : decl->second;
+    if (stmt.token.kind == TokenKind::KwOn) {
+        Occ(stmt.name, EventSymbol(stmt.name));
+    }
+    int saved = body_;
+    body_ = id;
+    PushScope(ScopeKind::Body, stmt.branch ? BraceRange(stmt.branch->token) : Range{}, id);
+    for (const Param& param : stmt.params) {
+        DeclareLocal(SymbolKind::Param, param.name, TypeOcc(param.type), nullptr);
+    }
+    if (stmt.branch) {
+        BindStmt(*stmt.branch);
+    }
+    PopScope();
+    body_ = saved;
+}
+
+void Binder::BindStmt(const Stmt& s) {
+    switch (s.kind) {
+        case StmtKind::Expr:
+        case StmtKind::Return:
+        case StmtKind::Wait:
+            if (s.value) {
+                BindExpr(*s.value);
+            }
+            return;
+        case StmtKind::Var: {
+            TypeRef type = TypeOcc(s.token);
+            TypeRef init;
+            if (s.value) {
+                init = BindExpr(*s.value, type.kind == TypeKind::Unknown ? nullptr : &type);
+            }
+            bool inferred = s.token.kind == TokenKind::KwVar;
+            int id = DeclareLocal(SymbolKind::Local, s.name, inferred ? init : type, &s);
+            if (id >= 0) {
+                p_.symbols_[id].inferred = inferred;
+            }
+            return;
+        }
+        case StmtKind::Const: {
+            TypeRef type = TypeOcc(s.token);
+            if (s.value) {
+                BindExpr(*s.value, &type);
+            }
+            DeclareLocal(SymbolKind::Const, s.name, type, &s);
+            return;
+        }
+        case StmtKind::ConstArray: {
+            TypeRef element = TypeOcc(s.token);
+            for (const ExprPtr& item : s.cases) {
+                if (item) {
+                    BindExpr(*item, &element);
+                }
+            }
+            DeclareLocal(SymbolKind::ConstArray, s.name, {TypeKind::ConstArray, element.name, element.kind}, &s);
+            return;
+        }
+        case StmtKind::Assign:
+        case StmtKind::Increment:
+            if (s.target) {
+                BindExpr(*s.target);
+            }
+            if (s.value) {
+                BindExpr(*s.value);
+            }
+            return;
+        case StmtKind::Block:
+            PushScope(ScopeKind::Block, BraceRange(s.token), body_);
+            for (const StmtPtr& child : s.body) {
+                if (child) {
+                    BindStmt(*child);
+                }
+            }
+            PopScope();
+            return;
+        case StmtKind::If:
+        case StmtKind::While:
+        case StmtKind::Watch:
+            if (s.value) {
+                BindExpr(*s.value);
+            }
+            if (s.branch) {
+                BindStmt(*s.branch);
+            }
+            if (s.elseBranch) {
+                BindStmt(*s.elseBranch);
+            }
+            return;
+        case StmtKind::For:
+            PushScope(ScopeKind::Block, ForRange(s.token), body_);
+            if (s.init) {
+                BindStmt(*s.init);
+            }
+            if (s.value) {
+                BindExpr(*s.value);
+            }
+            if (s.step) {
+                BindStmt(*s.step);
+            }
+            if (s.branch) {
+                BindStmt(*s.branch);
+            }
+            PopScope();
+            return;
+        case StmtKind::Switch:
+            if (s.value) {
+                BindExpr(*s.value);
+            }
+            PushScope(ScopeKind::Block, BraceRange(s.token), body_);
+            for (const StmtPtr& section : s.body) {
+                for (const ExprPtr& label : section->cases) {
+                    if (label) {
+                        BindExpr(*label);
+                    }
+                }
+                for (const StmtPtr& child : section->body) {
+                    if (child) {
+                        BindStmt(*child);
+                    }
+                }
+            }
+            PopScope();
+            return;
+        case StmtKind::Track:
+        case StmtKind::Defer:
+            if (s.branch) {
+                BindStmt(*s.branch);
+            }
+            return;
+        case StmtKind::Go: Occ(s.name, LookupState(s.name.text)); return;
+        case StmtKind::Emit: Occ(s.name, LookupScriptMember(s.name.text)); return;
+        default: return;
+    }
+}
+
+TypeRef Binder::ValueType(int symbol) const {
+    if (symbol < 0) {
+        return {};
+    }
+    const Symbol& s = p_.symbols_[symbol];
+    switch (s.kind) {
+        case SymbolKind::Enum:
+        case SymbolKind::HostEnum: return {TypeKind::EnumName, s.name};
+        case SymbolKind::Function:
+        case SymbolKind::Method:
+        case SymbolKind::HostFunction:
+        case SymbolKind::Signal:
+        case SymbolKind::Script:
+        case SymbolKind::Record: return {};
+        case SymbolKind::Builtin: return s.paramTypes.empty() ? s.type : TypeRef{};
+        default: return s.type;
+    }
+}
+
+TypeRef Binder::BindExpr(const Expr& e, const TypeRef* expected) {
+    switch (e.kind) {
+        case ExprKind::Int:
+        case ExprKind::Seconds: return {TypeKind::Int};
+        case ExprKind::Float: return {TypeKind::Float};
+        case ExprKind::String: return {TypeKind::String};
+        case ExprKind::True:
+        case ExprKind::False: return {TypeKind::Bool};
+        case ExprKind::Nil: return {TypeKind::Nil};
+        case ExprKind::Self: return {TypeKind::Object};
+        case ExprKind::IsState: Occ(e.token, LookupState(e.token.text)); return {TypeKind::Bool};
+        case ExprKind::Name: {
+            int id = LookupName(e.token.text);
+            Occ(e.token, id);
+            return ValueType(id);
+        }
+        case ExprKind::Unary: {
+            TypeRef t = e.left ? BindExpr(*e.left) : TypeRef{};
+            return e.token.kind == TokenKind::Bang ? TypeRef{TypeKind::Bool} : t;
+        }
+        case ExprKind::Binary: {
+            TypeRef l = e.left ? BindExpr(*e.left) : TypeRef{};
+            TypeRef r = e.right ? BindExpr(*e.right) : TypeRef{};
+            return BinaryType(e.token.kind, l, r);
+        }
+        case ExprKind::Ternary: {
+            if (e.left) {
+                BindExpr(*e.left);
+            }
+            TypeRef a = e.right ? BindExpr(*e.right, expected) : TypeRef{};
+            TypeRef b = e.third ? BindExpr(*e.third, expected) : TypeRef{};
+            return Merge(a, b);
+        }
+        case ExprKind::Call: return BindCall(e);
+        case ExprKind::Member: {
+            TypeRef receiver = e.left ? BindExpr(*e.left) : TypeRef{};
+            int id = LookupMember(receiver, e.token.text);
+            Occ(e.token, id);
+            return id >= 0 ? p_.symbols_[id].type : TypeRef{};
+        }
+        case ExprKind::Index: {
+            TypeRef array = e.left ? BindExpr(*e.left) : TypeRef{};
+            if (e.right) {
+                BindExpr(*e.right);
+            }
+            if (array.kind == TypeKind::ConstArray) {
+                return {array.element, array.name};
+            }
+            return {};
+        }
+        case ExprKind::Wait:
+            if (e.left) {
+                BindExpr(*e.left);
+            }
+            if (e.right) {
+                BindExpr(*e.right);
+            }
+            return {TypeKind::Bool};
+        case ExprKind::Construct:
+            for (const ExprPtr& arg : e.args) {
+                if (arg) {
+                    BindExpr(*arg);
+                }
+            }
+            return TypeFromKeyword(e.token.kind);
+        case ExprKind::RecordInit: return BindRecordInit(e, expected);
+    }
+    return {};
+}
+
+TypeRef Binder::BindCall(const Expr& e) {
+    int id = -1;
+    if (e.left && e.left->kind == ExprKind::Name) {
+        id = LookupCallee(e.left->token.text);
+        Occ(e.left->token, id);
+    } else if (e.left && e.left->kind == ExprKind::Member) {
+        TypeRef receiver = e.left->left ? BindExpr(*e.left->left) : TypeRef{};
+        id = LookupMember(receiver, e.left->token.text);
+        Occ(e.left->token, id);
+    } else if (e.left) {
+        BindExpr(*e.left);
+    }
+    for (const ExprPtr& arg : e.args) {
+        if (arg) {
+            BindExpr(*arg);
+        }
+    }
+    return id >= 0 ? p_.symbols_[id].type : TypeRef{};
+}
+
+// 레코드 초기화의 이름 지정 필드는 기대 타입(상수 선언의 레코드)에서 찾는다. 위치 기반이면 필드 순서로 타입을 넘긴다
+TypeRef Binder::BindRecordInit(const Expr& e, const TypeRef* expected) {
+    int rid = expected && expected->kind == TypeKind::Record ? LookupType(expected->name) : -1;
+    const Symbol* rec = rid >= 0 && p_.symbols_[rid].kind == SymbolKind::Record ? &p_.symbols_[rid] : nullptr;
+    bool named = e.fieldNames.size() == e.args.size();
+    for (size_t i = 0; i < e.args.size(); i++) {
+        TypeRef fieldType;
+        if (rec && named) {
+            int fid = LookupMember(*expected, e.fieldNames[i].text);
+            Occ(e.fieldNames[i], fid);
+            if (fid >= 0) {
+                fieldType = p_.symbols_[fid].type;
+            }
+        } else if (rec && i < rec->paramTypes.size()) {
+            fieldType = rec->paramTypes[i];
+        }
+        if (e.args[i]) {
+            BindExpr(*e.args[i], fieldType.kind == TypeKind::Unknown ? nullptr : &fieldType);
+        }
+    }
+    return rec ? *expected : TypeRef{};
+}
+
+// ---- Binder: 이름 찾기 -------------------------------------------------------------------------------------------
+
+std::vector<int> Binder::ScriptChain() const {
+    std::vector<int> chain;
+    int s = script_;
+    while (s >= 0 && chain.size() < 32 && std::find(chain.begin(), chain.end(), s) == chain.end()) {
+        chain.push_back(s);
+        auto base = p_.scriptBase_.find(s);
+        s = base == p_.scriptBase_.end() ? -1 : base->second;
+    }
+    return chain;
+}
+
+std::vector<int> Binder::VisibleLocals() const {
+    std::vector<int> out;
+    for (auto level = localStack_.rbegin(); level != localStack_.rend(); ++level) {
+        for (auto it = level->rbegin(); it != level->rend(); ++it) {
+            out.push_back(*it);
+        }
+    }
+    return out;
+}
+
+int Binder::LookupLocal(std::string_view name) const {
+    for (auto level = localStack_.rbegin(); level != localStack_.rend(); ++level) {
+        for (auto it = level->rbegin(); it != level->rend(); ++it) {
+            if (p_.symbols_[*it].name == name) {
+                return *it;
+            }
+        }
+    }
+    return -1;
+}
+
+int Binder::LookupScriptMember(std::string_view name) const {
+    for (int s : ScriptChain()) {
+        auto members = p_.members_.find(s);
+        if (members == p_.members_.end()) {
+            continue;
+        }
+        auto it = members->second.find(name);
+        if (it != members->second.end()) {
+            return it->second;
+        }
+    }
+    return -1;
+}
+
+int Binder::LookupState(std::string_view name) const {
+    for (int s : ScriptChain()) {
+        auto states = p_.states_.find(s);
+        if (states == p_.states_.end()) {
+            continue;
+        }
+        auto it = states->second.find(name);
+        if (it != states->second.end()) {
+            return it->second;
+        }
+    }
+    return -1;
+}
+
+// 컴파일러와 같은 순서: 지역 → 스크립트 멤버(조상 포함) → 맨 바깥 선언 → 호스트 → 언어 내장
+int Binder::LookupName(std::string_view name) const {
+    if (int id = LookupLocal(name); id >= 0) {
+        return id;
+    }
+    if (int id = LookupScriptMember(name); id >= 0) {
+        return id;
+    }
+    if (auto it = p_.globals_.find(name); it != p_.globals_.end()) {
+        return it->second;
+    }
+    if (auto it = p_.hostGlobal_.find(name); it != p_.hostGlobal_.end()) {
+        return it->second;
+    }
+    if (auto it = p_.builtins_.find(name); it != p_.builtins_.end()) {
+        return it->second;
+    }
+    return -1;
+}
+
+int Binder::LookupCallee(std::string_view name) const {
+    if (int id = LookupScriptMember(name); id >= 0 && p_.symbols_[id].kind == SymbolKind::Method) {
+        return id;
+    }
+    if (auto it = p_.globals_.find(name); it != p_.globals_.end() && p_.symbols_[it->second].kind == SymbolKind::Function) {
+        return it->second;
+    }
+    if (auto it = p_.hostGlobal_.find(name); it != p_.hostGlobal_.end()) {
+        return it->second;
+    }
+    if (auto it = p_.builtins_.find(name); it != p_.builtins_.end()) {
+        return it->second;
+    }
+    return LookupName(name);
+}
+
+int Binder::LookupType(std::string_view name) const {
+    if (auto it = p_.globals_.find(name); it != p_.globals_.end()) {
+        SymbolKind kind = p_.symbols_[it->second].kind;
+        if (kind == SymbolKind::Record || kind == SymbolKind::Enum) {
+            return it->second;
+        }
+    }
+    if (auto it = p_.hostGlobal_.find(name);
+        it != p_.hostGlobal_.end() && p_.symbols_[it->second].kind == SymbolKind::HostEnum) {
+        return it->second;
+    }
+    return -1;
+}
+
+int Binder::LookupMember(const TypeRef& receiver, std::string_view name) const {
+    auto memberOf = [&](int owner) -> int {
+        auto members = p_.members_.find(owner);
+        if (owner < 0 || members == p_.members_.end()) {
+            return -1;
+        }
+        auto it = members->second.find(name);
+        return it == members->second.end() ? -1 : it->second;
+    };
+    switch (receiver.kind) {
+        case TypeKind::EnumName:
+        case TypeKind::Record: return memberOf(LookupType(receiver.name));
+        case TypeKind::ConstArray: return name == "Length" ? p_.lengthSymbol_ : -1;
+        case TypeKind::Vec2:
+        case TypeKind::Vec3:
+        case TypeKind::Vec4:
+        case TypeKind::Quat:
+        case TypeKind::Color: {
+            auto it = p_.valueMembers_.find(receiver.kind);
+            if (it != p_.valueMembers_.end()) {
+                for (int id : it->second) {
+                    if (p_.symbols_[id].name == name) {
+                        return id;
+                    }
+                }
+            }
+            return -1;
+        }
+        case TypeKind::Object: {
+            auto it = p_.hostObject_.find(name);
+            return it == p_.hostObject_.end() ? -1 : it->second;
+        }
+        default: return -1;
+    }
+}
+
+// ---- Binder: 자리 되살리기 -----------------------------------------------------------------------------------------
+
+void Binder::EnterAt(int file, Position pos) {
+    file_ = file;
+    f_ = p_.files_[file].get();
+    record_ = false;
+    script_ = state_ = body_ = -1;
+    innermost_ = ScopeKind::File;
+    localStack_.clear();
+    scopeStack_.clear();
+    // 범위는 연 순서로 들어 있어서 pos 를 담는 것만 고르면 바깥 → 안쪽 순서가 된다
+    for (const Scope& scope : f_->scopes) {
+        if (!scope.range.Contains(pos)) {
+            continue;
+        }
+        innermost_ = scope.kind;
+        if (scope.kind == ScopeKind::Script) {
+            script_ = scope.owner;
+        } else if (scope.kind == ScopeKind::State) {
+            state_ = scope.owner;
+        } else if (scope.kind == ScopeKind::Body) {
+            body_ = scope.owner;
+        }
+        std::vector<int> visible;
+        for (int id : scope.locals) {
+            if (p_.symbols_[id].pos < pos) {
+                visible.push_back(id);
+            }
+        }
+        localStack_.push_back(std::move(visible));
+    }
+}
+
+TypeRef Binder::TypeOfSource(std::string_view source) {
+    std::string code = std::string(source) + ";";
+    Parser parser(Lex(code));
+    std::vector<StmtPtr> program = parser.Program();
+    if (program.size() != 1 || program[0]->kind != StmtKind::Expr || !program[0]->value) {
+        return {};
+    }
+    return BindExpr(*program[0]->value);
+}
+
+// ---- Binder: 토큰 자리 계산 ----------------------------------------------------------------------------------------
+
+int Binder::TokenIndex(const Token& token) const {
+    Position target = TokenStart(token);
+    auto it = std::lower_bound(f_->tokens.begin(), f_->tokens.end(), target,
+                               [](const Token& t, Position p) { return TokenStart(t) < p; });
+    if (it == f_->tokens.end() || TokenStart(*it) != target) {
+        return -1;
+    }
+    return static_cast<int>(it - f_->tokens.begin());
+}
+
+namespace {
+
+// 짝이 없는 여는 괄호는 파일 끝까지 간다(입력 중인 블록 안에서도 범위가 살아 있게)
+Position EndOfMatch(const SourceFile& f, int close) {
+    if (close < 0) {
+        Position last = TokenStart(f.tokens.back());
+        return {last.line + 1, 1};
+    }
+    return TokenEnd(f.tokens[close]);
+}
+
+}  // namespace
+
+Range Binder::BraceRange(const Token& from) const {
+    int i = TokenIndex(from);
+    if (i < 0) {
+        return {TokenStart(from), TokenEnd(from)};
+    }
+    for (int k = i; k < static_cast<int>(f_->tokens.size()); k++) {
+        TokenKind kind = f_->tokens[k].kind;
+        if (kind == TokenKind::LeftBrace) {
+            return {TokenStart(f_->tokens[k]), EndOfMatch(*f_, f_->match[k])};
+        }
+        if (kind == TokenKind::Semicolon || kind == TokenKind::RightBrace || kind == TokenKind::Eof) {
+            break;
+        }
+        if ((kind == TokenKind::LeftParen || kind == TokenKind::LeftBracket) && f_->match[k] > k) {
+            k = f_->match[k];
+        }
+    }
+    return {TokenStart(from), TokenEnd(from)};
+}
+
+Range Binder::ExtentFrom(const Token& from) const {
+    int i = TokenIndex(from);
+    if (i < 0) {
+        return {TokenStart(from), TokenEnd(from)};
+    }
+    for (int k = i; k < static_cast<int>(f_->tokens.size()); k++) {
+        TokenKind kind = f_->tokens[k].kind;
+        if (kind == TokenKind::LeftBrace) {
+            int close = f_->match[k];
+            int end = close;
+            if (close >= 0 && close + 1 < static_cast<int>(f_->tokens.size()) &&
+                f_->tokens[close + 1].kind == TokenKind::Semicolon) {
+                end = close + 1;
+            }
+            return {TokenStart(from), EndOfMatch(*f_, end)};
+        }
+        if (kind == TokenKind::Semicolon) {
+            return {TokenStart(from), TokenEnd(f_->tokens[k])};
+        }
+        if (kind == TokenKind::RightBrace || kind == TokenKind::Eof) {
+            return {TokenStart(from), k > i ? TokenEnd(f_->tokens[k - 1]) : TokenEnd(from)};
+        }
+        if ((kind == TokenKind::LeftParen || kind == TokenKind::LeftBracket) && f_->match[k] > k) {
+            k = f_->match[k];
+        }
+    }
+    return {TokenStart(from), TokenEnd(from)};
+}
+
+Range Binder::ForRange(const Token& forToken) const {
+    int i = TokenIndex(forToken);
+    if (i < 0 || i + 1 >= static_cast<int>(f_->tokens.size()) || f_->tokens[i + 1].kind != TokenKind::LeftParen ||
+        f_->match[i + 1] < 0) {
+        return {TokenStart(forToken), EndOfMatch(*f_, -1)};
+    }
+    int bodyStart = f_->match[i + 1] + 1;
+    if (bodyStart >= static_cast<int>(f_->tokens.size())) {
+        return {TokenStart(forToken), EndOfMatch(*f_, -1)};
+    }
+    Range body = ExtentFrom(f_->tokens[bodyStart]);
+    return {TokenStart(forToken), body.end};
+}
+
+std::string Binder::InitializerText(const Token& name) const {
+    int i = TokenIndex(name);
+    if (i < 0 || i + 1 >= static_cast<int>(f_->tokens.size()) || f_->tokens[i + 1].kind != TokenKind::Equal) {
+        return {};
+    }
+    int start = i + 2;
+    int k = start;
+    for (; k < static_cast<int>(f_->tokens.size()); k++) {
+        TokenKind kind = f_->tokens[k].kind;
+        if (kind == TokenKind::Semicolon || kind == TokenKind::Comma || kind == TokenKind::RightBrace ||
+            kind == TokenKind::Eof) {
+            break;
+        }
+        if ((kind == TokenKind::LeftParen || kind == TokenKind::LeftBracket || kind == TokenKind::LeftBrace) &&
+            f_->match[k] > k) {
+            k = f_->match[k];
+        }
+    }
+    if (k <= start) {
+        return {};
+    }
+    const char* base = f_->text.data();
+    size_t begin = static_cast<size_t>(f_->tokens[start].text.data() - base);
+    const Token& last = f_->tokens[k - 1];
+    size_t end = static_cast<size_t>(last.text.data() - base) + last.text.size();
+    std::string text = Trim(std::string_view(f_->text).substr(begin, end - begin));
+    // 여러 줄 초기값은 한 줄로 접고 길면 자른다
+    std::string flat;
+    bool space = false;
+    for (char c : text) {
+        if (c == '\n' || c == '\r' || c == '\t' || c == ' ') {
+            space = true;
+            continue;
+        }
+        if (space && !flat.empty()) {
+            flat += ' ';
+        }
+        space = false;
+        flat += c;
+    }
+    if (flat.size() > 80) {
+        size_t cut = 77;
+        while (cut > 0 && (static_cast<unsigned char>(flat[cut]) & 0xC0) == 0x80) {
+            cut--;
+        }
+        flat = flat.substr(0, cut) + "...";
+    }
+    return flat;
+}
+
+// 선언 바로 위에 붙은 // 주석 줄들. 없으면 선언 줄 끝의 // 주석
+std::string Binder::LeadingDoc(Position pos) const {
+    std::vector<std::string> lines;
+    for (int line = pos.line - 1; line >= 1; line--) {
+        std::string text = Trim(LineText(*f_, line));
+        if (!text.starts_with("//")) {
+            break;
+        }
+        size_t start = text.find_first_not_of('/');
+        lines.push_back(start == std::string::npos ? std::string() : Trim(text.substr(start)));
+    }
+    std::string doc;
+    for (auto it = lines.rbegin(); it != lines.rend(); ++it) {
+        if (!doc.empty()) {
+            doc += '\n';
+        }
+        doc += *it;
+    }
+    if (!doc.empty()) {
+        return doc;
+    }
+    std::string_view line = LineText(*f_, pos.line);
+    bool inString = false;
+    for (size_t i = 0; i + 1 < line.size(); i++) {
+        if (line[i] == '"' && (i == 0 || line[i - 1] != '\\')) {
+            inString = !inString;
+        } else if (!inString && line[i] == '/' && line[i + 1] == '/') {
+            std::string_view rest = line.substr(i);
+            size_t start = rest.find_first_not_of('/');
+            return start == std::string_view::npos ? std::string() : Trim(rest.substr(start));
+        }
+    }
+    return {};
+}
+
+// ---- Project ---------------------------------------------------------------------------------------------------
+
+void Project::Build(std::vector<FileInput> files, const Host& host) {
+    host_ = &host;
+    files_.clear();
+    symbols_.clear();
+    globals_.clear();
+    hostGlobal_.clear();
+    hostObject_.clear();
+    builtins_.clear();
+    events_.clear();
+    members_.clear();
+    states_.clear();
+    scriptBase_.clear();
+    valueMembers_.clear();
+    lengthSymbol_ = -1;
+
+    for (size_t i = 0; i < files.size(); i++) {
+        auto f = std::make_unique<SourceFile>();
+        f->path = std::move(files[i].path);
+        f->text = std::move(files[i].text);
+        f->tokens = Lex(f->text, static_cast<int>(i));
+        Parser parser(f->tokens, f->path);
+        f->ast = parser.Program();
+        f->lineStarts.push_back(0);
+        for (size_t k = 0; k < f->text.size(); k++) {
+            if (f->text[k] == '\n') {
+                f->lineStarts.push_back(k + 1);
+            }
+        }
+        // 괄호 짝: 종류가 맞는 여는 괄호와만 짝짓는다
+        f->match.assign(f->tokens.size(), -1);
+        std::vector<int> stack;
+        for (int k = 0; k < static_cast<int>(f->tokens.size()); k++) {
+            TokenKind kind = f->tokens[k].kind;
+            if (kind == TokenKind::LeftParen || kind == TokenKind::LeftBracket || kind == TokenKind::LeftBrace) {
+                stack.push_back(k);
+            } else if (kind == TokenKind::RightParen || kind == TokenKind::RightBracket || kind == TokenKind::RightBrace) {
+                TokenKind open = kind == TokenKind::RightParen     ? TokenKind::LeftParen
+                                 : kind == TokenKind::RightBracket ? TokenKind::LeftBracket
+                                                                   : TokenKind::LeftBrace;
+                // 짝이 안 맞는 닫는 괄호는 같은 종류의 여는 괄호가 나올 때까지 버린다
+                auto it = std::find_if(stack.rbegin(), stack.rend(),
+                                       [&](int s) { return f->tokens[s].kind == open; });
+                if (it != stack.rend()) {
+                    int s = *it;
+                    stack.erase(std::next(it).base(), stack.end());
+                    f->match[s] = k;
+                    f->match[k] = s;
+                }
+            }
+        }
+        files_.push_back(std::move(f));
+    }
+
+    Binder binder(*this);
+    binder.DeclareHost();
+    for (int i = 0; i < FileCount(); i++) {
+        binder.DeclareFile(i);
+    }
+    binder.ResolveTypes();
+    for (int i = 0; i < FileCount(); i++) {
+        binder.BindFile(i);
+    }
+}
+
+int Project::FindFile(std::string_view path) const {
+    for (int i = 0; i < FileCount(); i++) {
+        if (files_[i]->path == path) {
+            return i;
+        }
+    }
+    return -1;
+}
+
+int Project::SymbolAt(int file, Position pos, Range* range) const {
+    if (file < 0 || file >= FileCount()) {
+        return -1;
+    }
+    const std::vector<Occurrence>& occ = files_[file]->occurrences;
+    auto it = std::upper_bound(occ.begin(), occ.end(), pos,
+                               [](Position p, const Occurrence& o) { return p < o.pos; });
+    // 커서가 이름 바로 뒤에 있어도 그 이름으로 친다
+    while (it != occ.begin()) {
+        --it;
+        if (it->pos.line != pos.line || it->pos.column + it->length < pos.column) {
+            break;
+        }
+        if (range) {
+            *range = {it->pos, {it->pos.line, it->pos.column + it->length}};
+        }
+        return it->symbol;
+    }
+    return -1;
+}
+
+std::vector<SymbolLocation> Project::References(int symbol, bool includeDeclaration) const {
+    std::vector<SymbolLocation> out;
+    if (symbol < 0) {
+        return out;
+    }
+    for (int f = 0; f < FileCount(); f++) {
+        for (const Occurrence& o : files_[f]->occurrences) {
+            if (o.symbol == symbol && (includeDeclaration || !o.declaration)) {
+                out.push_back({f, o.pos, o.length, o.declaration});
+            }
+        }
+    }
+    return out;
+}
+
+bool Project::CanRename(int symbol) const {
+    if (symbol < 0) {
+        return false;
+    }
+    const Symbol& s = symbols_[symbol];
+    return s.file >= 0 && s.kind != SymbolKind::Handler;
+}
+
+std::vector<int> Project::FindSymbols(std::string_view query) const {
+    std::vector<int> out;
+    for (int i = 0; i < SymbolCount(); i++) {
+        const Symbol& s = symbols_[i];
+        if (s.file < 0 || s.kind == SymbolKind::Local || s.kind == SymbolKind::Param || s.kind == SymbolKind::Handler) {
+            continue;
+        }
+        if (ContainsIgnoreCase(s.name, query)) {
+            out.push_back(i);
+        }
+    }
+    return out;
+}
+
+std::vector<Diagnostic> Project::Compile(const CompileOptions& options) const {
+    std::vector<SourceUnit> units;
+    units.reserve(files_.size());
+    for (const auto& f : files_) {
+        units.push_back({f->path, f->text});
+    }
+    if (units.empty()) {
+        return {};
+    }
+    StringPool strings;
+    CompileResult result = CompileUnits(units, strings, *host_, options);
+    return result.diagnostics;
+}
+
+Position Project::PositionOf(int file, size_t offset) const {
+    const SourceFile& f = *files_[file];
+    offset = std::min(offset, f.text.size());
+    auto it = std::upper_bound(f.lineStarts.begin(), f.lineStarts.end(), offset);
+    int line = static_cast<int>(it - f.lineStarts.begin());
+    size_t start = f.lineStarts[line - 1];
+    return {line, 1 + CodepointLength(std::string_view(f.text).substr(start, offset - start))};
+}
+
+size_t Project::OffsetOf(int file, Position pos) const {
+    const SourceFile& f = *files_[file];
+    if (pos.line < 1) {
+        return 0;
+    }
+    if (pos.line > static_cast<int>(f.lineStarts.size())) {
+        return f.text.size();
+    }
+    std::string_view line = LineText(f, pos.line);
+    size_t offset = f.lineStarts[pos.line - 1];
+    int column = 1;
+    size_t k = 0;
+    while (k < line.size() && column < pos.column) {
+        k++;
+        while (k < line.size() && (static_cast<unsigned char>(line[k]) & 0xC0) == 0x80) {
+            k++;
+        }
+        column++;
+    }
+    return offset + k;
+}
+
+}  // namespace loom::lsp

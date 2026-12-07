@@ -1,0 +1,484 @@
+// 언어 서버(Source/Lsp) 테스트. 분석 계층(Project)의 정의 찾기·hover·완성·인자 도움말·참조·이름 바꾸기·개요·시맨틱 토큰과,
+// 프로토콜 계층(RunServer)을 stringstream 으로 돌린 JSON-RPC 왕복(매니페스트 프로젝트, 호스트 등록 자리로 가기, 진단)을 확인한다
+
+#include <algorithm>
+#include <cctype>
+#include <cstdint>
+#include <fstream>
+#include <optional>
+#include <sstream>
+#include <string>
+#include <string_view>
+#include <utility>
+#include <vector>
+
+#include "Loom/Debug.h"
+#include "Loom/Host.h"
+#include "Loom/Json.h"
+#include "Loom/StdLib.h"
+#include "Lsp/Analysis.h"
+#include "Lsp/Server.h"
+#include "TestSupport.h"
+
+namespace {
+
+using loom::lsp::CompletionItem;
+using loom::lsp::Position;
+using loom::lsp::Project;
+using loom::lsp::Symbol;
+using loom::lsp::SymbolKind;
+
+constexpr std::string_view kWalker = R"(// 방향
+enum Dir { Left, Right = 5 }
+
+record Wave { string enemy; int count; }
+
+const Wave[] WAVES = { { "Slime", 3 }, { enemy = "Bat", count = 2 } };
+
+// 두 값을 더한다
+int Add(int a, int b)
+{
+    return a + b;
+}
+
+script Walker
+{
+    int hp = 3;
+    vec2 aim = vec2(1.0, 0.0);
+    signal Ready;
+
+    void Hurt(int amount)
+    {
+        hp -= amount;
+        int left = hp;
+        print(left);
+    }
+
+    initial state Idle
+    {
+        enter
+        {
+            emit Ready;
+            var total = Add(hp, Dir.Right);
+            Hurt(total);
+            go Run;
+        }
+    }
+
+    state Run
+    {
+        on Kicked
+        {
+            float m = Mix(1.0, 2.0);
+            print(aim.x + m);
+            print(WAVES[0].count + WAVES.Length);
+        }
+    }
+}
+)";
+
+constexpr std::string_view kRunner = R"(script Runner : Walker
+{
+    update
+    {
+        hp = Add(hp, 1);
+    }
+}
+)";
+
+// 테스트 호스트에 인자 이름이 붙은 함수 둘을 더한다
+loom::Host MakeLspHost(loom::FakeWorld& world) {
+    loom::Host host;
+    loom::AddStandardLibrary(host);
+    loom::AddTestFunctions(host, nullptr, nullptr, &world);
+    host.Bind("Mix(a, b)", [](double a, double b) { return a + b; });
+    host.ObjectBind("Poke(power)", [](loom::ObjectHandle, int64_t) {});
+    return host;
+}
+
+// walker 의 needle 을 바꾼 사본(완성·인자 도움말은 쓰다 만 코드에서 묻는다)
+std::string Edited(std::string_view needle, std::string_view replacement) {
+    std::string text(kWalker);
+    size_t at = text.find(needle);
+    return at == std::string::npos ? text : text.replace(at, needle.size(), replacement);
+}
+
+struct Fixture {
+    loom::FakeWorld world;
+    loom::Host host = MakeLspHost(world);
+    Project project;
+
+    explicit Fixture(std::string walker = std::string(kWalker)) {
+        project.Build({{"a.loom", std::move(walker)}, {"b.loom", std::string(kRunner)}}, host);
+    }
+
+    // file 에서 needle 의 nth 번째가 시작하는 자리에 offset 바이트를 더한 자리
+    Position At(int file, std::string_view needle, int nth = 0, int offset = 0) const {
+        const std::string& text = project.File(file).text;
+        size_t at = std::string::npos;
+        for (int i = 0; i <= nth; i++) {
+            at = text.find(needle, at == std::string::npos ? 0 : at + 1);
+        }
+        return at == std::string::npos ? Position{} : project.PositionOf(file, at + static_cast<size_t>(offset));
+    }
+
+    // needle 자리의 이름이 가리키는 선언이 declNeedle 자리(같은 파일 또는 declFile)에 있는가
+    bool Resolves(int file, std::string_view needle, int nth, int declFile, std::string_view declNeedle, int declOffset,
+                  SymbolKind kind, std::string& reason) const {
+        int id = project.SymbolAt(file, At(file, needle, nth, 1));
+        if (id < 0) {
+            reason = "선언을 못 찾았다: " + std::string(needle);
+            return false;
+        }
+        const Symbol& s = project.Sym(id);
+        Position expected = At(declFile, declNeedle, 0, declOffset);
+        if (s.kind != kind || s.file != declFile || s.pos != expected) {
+            reason = "선언 자리가 다르다: " + std::string(needle) + " → " + s.name;
+            return false;
+        }
+        return true;
+    }
+
+    std::vector<std::string> Labels(int file, Position pos) const {
+        std::vector<std::string> labels;
+        for (const CompletionItem& item : project.Complete(file, pos)) {
+            labels.push_back(item.label);
+        }
+        return labels;
+    }
+};
+
+bool Has(const std::vector<std::string>& list, std::string_view name) {
+    return std::find(list.begin(), list.end(), name) != list.end();
+}
+
+bool Expect(bool condition, std::string& reason, std::string_view what) {
+    if (!condition) {
+        reason = std::string(what);
+    }
+    return condition;
+}
+
+bool RunLspDefinitionTest(std::string& reason) {
+    Fixture fx;
+    if (!Expect(fx.project.Compile().empty(), reason, "픽스처가 컴파일되어야 한다")) {
+        return false;
+    }
+    return fx.Resolves(0, "Add(hp", 0, 0, "Add(int", 0, SymbolKind::Function, reason) &&
+           fx.Resolves(0, "hp -=", 0, 0, "hp = 3", 0, SymbolKind::Field, reason) &&
+           fx.Resolves(0, "amount;", 0, 0, "amount)", 0, SymbolKind::Param, reason) &&
+           fx.Resolves(0, "left);", 0, 0, "left = hp", 0, SymbolKind::Local, reason) &&
+           fx.Resolves(0, "Right);", 0, 0, "Right = 5", 0, SymbolKind::EnumMember, reason) &&
+           fx.Resolves(0, "Dir.Right", 0, 0, "Dir {", 0, SymbolKind::Enum, reason) &&
+           fx.Resolves(0, "Run;", 0, 0, "Run\n", 0, SymbolKind::State, reason) &&
+           fx.Resolves(0, "Ready;", 1, 0, "Ready;", 0, SymbolKind::Signal, reason) &&
+           fx.Resolves(0, "count + WAVES", 0, 0, "count; }", 0, SymbolKind::RecordField, reason) &&
+           fx.Resolves(0, "Hurt(total", 0, 0, "Hurt(int", 0, SymbolKind::Method, reason) &&
+           // 조상 스크립트의 필드와 다른 파일의 전역 함수
+           fx.Resolves(1, "hp = Add", 0, 0, "hp = 3", 0, SymbolKind::Field, reason) &&
+           fx.Resolves(1, "Add(hp", 0, 0, "Add(int", 0, SymbolKind::Function, reason) &&
+           fx.Resolves(1, "Walker", 0, 0, "Walker\n", 0, SymbolKind::Script, reason);
+}
+
+bool RunLspHoverTest(std::string& reason) {
+    Fixture fx;
+    auto hover = [&](int file, std::string_view needle, int nth = 0) {
+        std::optional<loom::lsp::HoverResult> h = fx.project.Hover(file, fx.At(file, needle, nth, 1));
+        return h ? h->markdown : std::string();
+    };
+    std::string mix = hover(0, "Mix(");
+    std::string add = hover(0, "Add(hp");
+    std::string aim = hover(0, "aim.x");
+    std::string x = hover(0, "x + m", 0);
+    std::string state = hover(0, "Run", 0);
+    return Expect(mix.find("float Mix(float a, float b)") != std::string::npos, reason, "호스트 함수 hover 에 인자 이름: " + mix) &&
+           Expect(add.find("int Add(int a, int b)") != std::string::npos && add.find("두 값을 더한다") != std::string::npos,
+                  reason, "스크립트 함수 hover 에 선언과 위 주석: " + add) &&
+           Expect(aim.find("vec2 aim") != std::string::npos, reason, "필드 hover: " + aim) &&
+           Expect(x.find("float vec2.x") != std::string::npos, reason, "vec2 멤버 hover: " + x) &&
+           Expect(state.find("state Run") != std::string::npos, reason, "go 대상 상태 hover: " + state);
+}
+
+bool RunLspCompletionMembersTest(std::string& reason) {
+    Fixture vec(Edited("print(left);", "aim."));
+    std::vector<std::string> vecItems = vec.Labels(0, vec.At(0, "aim.", 0, 4));
+    Fixture enm(Edited("print(left);", "Dir."));
+    std::vector<std::string> enumItems = enm.Labels(0, enm.At(0, "Dir.", 0, 4));
+    Fixture rec(Edited("print(left);", "WAVES[1]."));
+    std::vector<std::string> recordItems = rec.Labels(0, rec.At(0, "WAVES[1].", 0, 9));
+    Fixture obj(Edited("print(left);", "object o = nil; o."));
+    std::vector<std::string> objectItems = obj.Labels(0, obj.At(0, "o.", 0, 2));
+    return Expect(Has(vecItems, "x") && Has(vecItems, "y") && !Has(vecItems, "z") && !Has(vecItems, "hp"), reason, "vec2 멤버") &&
+           Expect(Has(enumItems, "Left") && Has(enumItems, "Right") && enumItems.size() == 2, reason, "enum 멤버") &&
+           Expect(Has(recordItems, "enemy") && Has(recordItems, "count") && recordItems.size() == 2, reason, "record 필드") &&
+           Expect(Has(objectItems, "Poke") && !Has(objectItems, "Mix"), reason, "object 멤버");
+}
+
+bool RunLspCompletionContextTest(std::string& reason) {
+    Fixture go(Edited("go Run;", "go "));
+    std::vector<std::string> states = go.Labels(0, go.At(0, "go ", 0, 3));
+    Fixture emit(Edited("emit Ready;", "emit "));
+    std::vector<std::string> signals = emit.Labels(0, emit.At(0, "emit ", 0, 5));
+    Fixture fx;
+    // Hurt 몸통 안: 인자·지역·필드·전역·호스트가 보인다. Idle 의 enter 에서는 Hurt 의 지역이 안 보인다
+    std::vector<std::string> inHurt = fx.Labels(0, fx.At(0, "print(left)", 0, 0));
+    std::vector<std::string> inEnter = fx.Labels(0, fx.At(0, "Hurt(total)", 0, 0));
+    return Expect(Has(states, "Idle") && Has(states, "Run") && states.size() == 2, reason, "go 뒤에는 상태만") &&
+           Expect(Has(signals, "Ready") && signals.size() == 1, reason, "emit 뒤에는 시그널만") &&
+           Expect(Has(inHurt, "amount") && Has(inHurt, "left") && Has(inHurt, "hp") && Has(inHurt, "Add") && Has(inHurt, "Mix") &&
+                      Has(inHurt, "Seconds"),
+                  reason, "함수 몸통의 이름들") &&
+           Expect(Has(inEnter, "total") && !Has(inEnter, "left") && !Has(inEnter, "amount"), reason, "다른 몸통의 지역은 안 보인다");
+}
+
+bool RunLspSignatureTest(std::string& reason) {
+    Fixture fx(Edited("Mix(1.0, 2.0);", "Mix(1.0, "));
+    std::optional<loom::lsp::SignatureResult> sig = fx.project.Signature(0, fx.At(0, "Mix(1.0, ", 0, 9));
+    if (!Expect(sig.has_value(), reason, "인자 도움말이 없다")) {
+        return false;
+    }
+    auto param = [&](size_t i) {
+        return i < sig->params.size() ? sig->label.substr(sig->params[i].first, sig->params[i].second - sig->params[i].first)
+                                      : std::string();
+    };
+    Fixture first(Edited("Mix(1.0, 2.0);", "Mix("));
+    std::optional<loom::lsp::SignatureResult> sig0 = first.project.Signature(0, first.At(0, "Mix(", 0, 4));
+    return Expect(sig->label == "float Mix(float a, float b)", reason, "라벨: " + sig->label) &&
+           Expect(param(0) == "float a" && param(1) == "float b", reason, "인자 범위") &&
+           Expect(sig->activeParameter == 1, reason, "쉼표 하나 뒤는 둘째 인자") &&
+           Expect(sig0 && sig0->activeParameter == 0, reason, "여는 괄호 뒤는 첫 인자");
+}
+
+bool RunLspReferencesRenameTest(std::string& reason) {
+    Fixture fx;
+    int hp = fx.project.SymbolAt(0, fx.At(0, "hp = 3", 0, 1));
+    std::vector<loom::lsp::SymbolLocation> refs = fx.project.References(hp, true);
+    std::vector<loom::lsp::SymbolLocation> uses = fx.project.References(hp, false);
+    int inRunner = static_cast<int>(std::count_if(refs.begin(), refs.end(), [](const auto& r) { return r.file == 1; }));
+    int mix = fx.project.SymbolAt(0, fx.At(0, "Mix(", 0, 1));
+    int print = fx.project.SymbolAt(0, fx.At(0, "print(", 0, 1));
+    // a.loom: 선언, hp -=, = hp, Add(hp / b.loom: hp =, Add(hp
+    return Expect(refs.size() == 6 && uses.size() == 5 && inRunner == 2, reason, "필드 참조 수") &&
+           Expect(fx.project.CanRename(hp), reason, "필드는 바꿀 수 있다") &&
+           Expect(!fx.project.CanRename(mix) && !fx.project.CanRename(print), reason, "호스트 함수는 바꿀 수 없다");
+}
+
+bool RunLspOutlineSemanticTest(std::string& reason) {
+    Fixture fx;
+    std::vector<std::string> top;
+    std::vector<std::string> walker;
+    for (const loom::lsp::OutlineItem& item : fx.project.Outline(0)) {
+        top.push_back(item.name);
+        if (item.name == "Walker") {
+            for (const loom::lsp::OutlineItem& child : item.children) {
+                walker.push_back(child.name);
+            }
+        }
+    }
+    if (!Expect(top == std::vector<std::string>{"Dir", "Wave", "WAVES", "Add", "Walker"}, reason, "맨 바깥 개요") ||
+        !Expect(Has(walker, "hp") && Has(walker, "aim") && Has(walker, "Ready") && Has(walker, "Hurt") && Has(walker, "Idle") &&
+                    Has(walker, "Run"),
+                reason, "스크립트 개요")) {
+        return false;
+    }
+    std::vector<loom::lsp::SemanticToken> tokens = fx.project.SemanticTokens(0);
+    auto tokenAt = [&](Position pos) -> const loom::lsp::SemanticToken* {
+        for (const loom::lsp::SemanticToken& t : tokens) {
+            if (t.pos == pos) {
+                return &t;
+            }
+        }
+        return nullptr;
+    };
+    const loom::lsp::SemanticToken* mix = tokenAt(fx.At(0, "Mix("));
+    const loom::lsp::SemanticToken* hpDecl = tokenAt(fx.At(0, "hp = 3"));
+    const loom::lsp::SemanticToken* right = tokenAt(fx.At(0, "Right);"));
+    return Expect(mix && mix->type == loom::lsp::kSemFunction && (mix->modifiers & loom::lsp::kSemDefaultLibrary), reason,
+                  "호스트 함수 토큰") &&
+           Expect(hpDecl && hpDecl->type == loom::lsp::kSemProperty && (hpDecl->modifiers & loom::lsp::kSemDeclaration), reason,
+                  "필드 선언 토큰") &&
+           Expect(right && right->type == loom::lsp::kSemEnumMember && (right->modifiers & loom::lsp::kSemReadonly), reason,
+                  "enum 멤버 토큰");
+}
+
+// ---- 프로토콜 계층 ----------------------------------------------------------------------------------------------
+
+std::string Frame(const std::string& json) { return "Content-Length: " + std::to_string(json.size()) + "\r\n\r\n" + json; }
+
+std::vector<loom::JsonValue> SplitMessages(const std::string& out) {
+    std::vector<loom::JsonValue> messages;
+    size_t at = 0;
+    while (true) {
+        size_t header = out.find("Content-Length: ", at);
+        size_t body = out.find("\r\n\r\n", header);
+        if (header == std::string::npos || body == std::string::npos) {
+            break;
+        }
+        size_t length = std::stoul(out.substr(header + 16, body - header - 16));
+        loom::JsonValue value;
+        std::string error;
+        if (loom::ParseJson(std::string_view(out).substr(body + 4, length), value, error)) {
+            messages.push_back(std::move(value));
+        }
+        at = body + 4 + length;
+    }
+    return messages;
+}
+
+const loom::JsonValue* ResponseTo(const std::vector<loom::JsonValue>& messages, int id) {
+    for (const loom::JsonValue& m : messages) {
+        int64_t got = 0;
+        if (const loom::JsonValue* v = m.Find("id"); v && v->GetInt64(got) && got == id) {
+            return &m;
+        }
+    }
+    return nullptr;
+}
+
+std::string Escape(std::string_view text) {
+    std::string out;
+    for (char c : text) {
+        switch (c) {
+            case '"': out += "\\\""; break;
+            case '\\': out += "\\\\"; break;
+            case '\n': out += "\\n"; break;
+            case '\r': break;
+            default: out += c;
+        }
+    }
+    return out;
+}
+
+// 응답을 "키=값" 줄로 펴서 찾을 문자열이 들어 있는지만 본다(멤버 순서대로)
+void Flatten(const loom::JsonValue& v, std::string& out) {
+    if (v.IsString()) {
+        out += v.AsString() + '\n';
+    } else if (v.IsArray()) {
+        for (const loom::JsonValue& item : v.Items()) {
+            Flatten(item, out);
+        }
+    } else if (v.IsObject()) {
+        for (const auto& [key, item] : v.Members()) {
+            out += key + "=";
+            Flatten(item, out);
+        }
+    } else {
+        out += '\n';
+    }
+}
+
+std::string Uri(const fs::path& path) {
+    std::u8string u8 = path.generic_u8string();
+    std::string s(u8.begin(), u8.end());
+    if (s.size() >= 2 && s[1] == ':') {
+        s = std::string(1, static_cast<char>(std::tolower(static_cast<unsigned char>(s[0])))) + "%3A" + s.substr(2);
+    }
+    return "file:///" + s;
+}
+
+std::string Request(int id, std::string_view method, const std::string& params) {
+    return Frame("{\"jsonrpc\":\"2.0\",\"id\":" + std::to_string(id) + ",\"method\":\"" + std::string(method) +
+                 "\",\"params\":" + params + "}");
+}
+
+std::string Notification(std::string_view method, const std::string& params) {
+    return Frame("{\"jsonrpc\":\"2.0\",\"method\":\"" + std::string(method) + "\",\"params\":" + params + "}");
+}
+
+std::string PositionParams(const std::string& uri, int line, int character) {
+    return "{\"textDocument\":{\"uri\":\"" + uri + "\"},\"position\":{\"line\":" + std::to_string(line) +
+           ",\"character\":" + std::to_string(character) + "}}";
+}
+
+// 매니페스트가 붙은 임시 스크립트 폴더로 서버를 돌린다: 호스트 함수로 가기(C++ 등록 자리), hover 의 C++ 주석 설명,
+// 열린 문서의 진단, 다른 파일까지 고치는 이름 바꾸기, shutdown → exit 의 종료 코드
+bool RunLspServerRoundTripTest(std::string& reason) {
+    fs::path dir = fs::temp_directory_path() / "loom_lsp_test";
+    std::error_code ec;
+    fs::remove_all(dir, ec);
+    fs::create_directories(dir, ec);
+    loom::FakeWorld world;
+    loom::Host host = MakeLspHost(world);
+    std::ofstream(dir / "host_manifest.json", std::ios::binary) << host.ExportManifestJson();
+    std::ofstream(dir / "Host.cpp", std::ios::binary) << "void Register(Host& host) {\n"
+                                                         "    // 두 수를 섞는다\n"
+                                                         "    host.Bind(\"Mix(a, b)\", Mix);\n"
+                                                         "}\n";
+    std::ofstream(dir / "b.loom", std::ios::binary) << kRunner;
+    std::string walker = Edited("float m = Mix(1.0, 2.0);", "float m = Mix(1.0, true);");  // 인자 타입 오류
+    std::ofstream(dir / "a.loom", std::ios::binary) << walker;
+
+    std::string a = Uri(dir / "a.loom");
+    // 줄·칸(0 부터): "Mix(" 의 M, "hp = 3" 의 h
+    auto lineCol = [&](std::string_view needle) {
+        size_t at = walker.find(needle);
+        size_t lineStart = walker.rfind('\n', at);
+        lineStart = lineStart == std::string::npos ? 0 : lineStart + 1;
+        return std::pair<int, int>(static_cast<int>(std::count(walker.begin(), walker.begin() + static_cast<long long>(at), '\n')),
+                                   static_cast<int>(at - lineStart));
+    };
+    auto [mixLine, mixCol] = lineCol("Mix(1.0");
+    auto [hpLine, hpCol] = lineCol("hp = 3");
+
+    std::string in;
+    in += Request(1, "initialize", "{\"processId\":null,\"rootUri\":null,\"capabilities\":{}}");
+    in += Notification("initialized", "{}");
+    in += Notification("textDocument/didOpen", "{\"textDocument\":{\"uri\":\"" + a +
+                                                   "\",\"languageId\":\"loom\",\"version\":1,\"text\":\"" + Escape(walker) + "\"}}");
+    in += Request(2, "textDocument/hover", PositionParams(a, mixLine, mixCol + 1));
+    in += Request(3, "textDocument/definition", PositionParams(a, mixLine, mixCol + 1));
+    in += Request(4, "textDocument/rename",
+                  PositionParams(a, hpLine, hpCol).insert(1, "\"newName\":\"health\","));
+    in += Request(5, "textDocument/completion", PositionParams(a, mixLine, mixCol));
+    in += Request(6, "textDocument/unknownThing", "{}");
+    in += Request(7, "shutdown", "null");
+    in += Notification("exit", "null");
+    std::istringstream input(in);
+    std::ostringstream output;
+    int code = loom::lsp::RunServer(input, output);
+    std::vector<loom::JsonValue> messages = SplitMessages(output.str());
+    fs::remove_all(dir, ec);
+
+    auto text = [](const loom::JsonValue* m) {
+        std::string flat;
+        if (m) {
+            Flatten(*m, flat);
+        }
+        return flat;
+    };
+    std::string hover = text(ResponseTo(messages, 2));
+    std::string definition = text(ResponseTo(messages, 3));
+    std::string rename = text(ResponseTo(messages, 4));
+    std::string completion = text(ResponseTo(messages, 5));
+    const loom::JsonValue* unknown = ResponseTo(messages, 6);
+    std::string diagnostics;
+    for (const loom::JsonValue& m : messages) {
+        if (const loom::JsonValue* method = m.Find("method"); method && method->AsString() == "textDocument/publishDiagnostics") {
+            diagnostics += text(&m);
+        }
+    }
+    return Expect(code == 0, reason, "shutdown 뒤 exit 는 0") &&
+           Expect(hover.find("float Mix(float a, float b)") != std::string::npos && hover.find("두 수를 섞는다") != std::string::npos,
+                  reason, "hover: 인자 이름과 C++ 주석 설명: " + hover) &&
+           Expect(definition.find("Host.cpp") != std::string::npos, reason, "호스트 함수 정의는 C++ 등록 자리: " + definition) &&
+           Expect(rename.find("a.loom") != std::string::npos && rename.find("b.loom") != std::string::npos &&
+                      rename.find("health") != std::string::npos,
+                  reason, "이름 바꾸기는 두 파일을 고친다: " + rename) &&
+           Expect(completion.find("label=Mix") != std::string::npos, reason, "완성 목록") &&
+           Expect(unknown && unknown->Find("error"), reason, "모르는 요청은 오류로 답한다") &&
+           Expect(diagnostics.find("a.loom") != std::string::npos && diagnostics.find("message=") != std::string::npos, reason,
+                  "인자 타입 오류의 진단: " + diagnostics);
+}
+
+}  // namespace
+
+void RunLspTests(int& passed, int& failed) {
+    RunTest("Lsp/definition", RunLspDefinitionTest, passed, failed);
+    RunTest("Lsp/hover", RunLspHoverTest, passed, failed);
+    RunTest("Lsp/completion_members", RunLspCompletionMembersTest, passed, failed);
+    RunTest("Lsp/completion_context", RunLspCompletionContextTest, passed, failed);
+    RunTest("Lsp/signature", RunLspSignatureTest, passed, failed);
+    RunTest("Lsp/references_rename", RunLspReferencesRenameTest, passed, failed);
+    RunTest("Lsp/outline_semantic", RunLspOutlineSemanticTest, passed, failed);
+    RunTest("Lsp/server_round_trip", RunLspServerRoundTripTest, passed, failed);
+}

@@ -1,0 +1,247 @@
+#pragma once
+
+// Loom 언어 서버의 분석 계층. 프로젝트(함께 컴파일하는 .loom 파일 묶음과 호스트)를 읽어 선언을 모으고,
+// 파일마다 이름 토큰이 가리키는 선언을 묶는다(Docs/editor.md). LSP 형식은 모르고 줄·칸은 토큰과 같이 1부터 세는 코드 포인트 단위다.
+// 실제 렉서·파서를 그대로 쓰므로 문법은 컴파일러와 같고, 타입은 표시와 멤버 완성을 위한 근사다(검사는 컴파일러가 한다)
+
+#include <cstdint>
+#include <map>
+#include <memory>
+#include <optional>
+#include <string>
+#include <string_view>
+#include <vector>
+
+#include "Loom/Ast.h"
+#include "Loom/Compiler.h"
+#include "Loom/Diagnostic.h"
+#include "Loom/Host.h"
+#include "Loom/Token.h"
+
+namespace loom::lsp {
+
+struct Position {
+    int line = 0;    // 1 부터
+    int column = 0;  // 1 부터, 코드 포인트 단위
+    auto operator<=>(const Position&) const = default;
+};
+
+// [start, end) 범위
+struct Range {
+    Position start;
+    Position end;
+    bool Contains(Position p) const { return start <= p && p < end; }
+};
+
+enum class TypeKind : uint8_t {
+    Unknown, Void, Nil, Bool, Int, Float, String, Object, Vec2, Vec3, Vec4, Quat, Color, Any,
+    Record,      // 레코드 값(name 은 레코드 이름)
+    Enum,        // enum 값(name 은 enum 이름)
+    EnumName,    // enum 이름 자체. 점 뒤에 멤버가 온다
+    ConstArray,  // 상수 배열 이름 자체. 첨자와 .Length 만 된다(element·name 이 원소 타입)
+};
+
+struct TypeRef {
+    TypeKind kind = TypeKind::Unknown;
+    std::string name;
+    TypeKind element = TypeKind::Unknown;
+};
+
+// 사람이 읽는 타입 이름(int, vec2, Wave, Wave[] …). 모르면 "?"
+std::string TypeName(const TypeRef& type);
+
+enum class SymbolKind : uint8_t {
+    Script, State, Signal, Field, Function, Method, Handler, Param, Local, Const, ConstArray,
+    Enum, EnumMember, Record, RecordField, Event,
+    HostFunction, HostProperty, HostEnum, HostEnumMember,
+    Builtin,      // TickRate, Seconds, 상수 배열의 Length
+    ValueMember,  // vec2.x 같은 값 타입 성분
+};
+
+// 선언 하나. 프로젝트 파일 안의 선언은 file 이 0 이상이고, 호스트·내장·이벤트는 -1 이다
+struct Symbol {
+    SymbolKind kind{};
+    std::string name;
+    int file = -1;
+    Position pos;      // 이름 토큰 자리
+    int length = 0;    // 이름 글자 수
+    Range extent;      // 선언 전체(개요의 범위). 모르면 이름 범위
+    TypeRef type;      // 값 타입. 함수·메서드·호스트 함수는 반환 타입
+    std::vector<TypeRef> paramTypes;    // 함수·메서드·핸들러·호스트 함수의 인자. 호스트 object 멤버는 받는 쪽(object)을 뺀다
+    std::vector<std::string> paramNames;  // 스크립트 쪽 인자 이름(호스트 함수는 비었다)
+    int parent = -1;   // 담은 선언: 스크립트·상태·enum·record·함수·핸들러
+    const HostFunction* host = nullptr;
+    bool variadic = false;
+    bool waits = false;
+    bool initial = false;       // initial state
+    bool objectMember = false;  // object 핸들의 멤버(호스트)
+    bool inferred = false;      // var 로 선언해 타입을 초기값에서 짐작했다
+    bool hasValue = false;      // enum 멤버 값을 안다
+    int64_t value = 0;
+    int formatParam = -1;
+    std::string valueText;      // 상수·필드 초기값 원문, 상수 배열은 원소 수
+    std::string doc;            // 선언 바로 위(또는 같은 줄 끝)의 // 주석
+};
+
+// 이름 토큰 하나가 가리키는 선언
+struct Occurrence {
+    Position pos;
+    int length = 0;
+    int symbol = -1;
+    bool declaration = false;
+};
+
+enum class ScopeKind : uint8_t { File, Script, State, Body, Block };
+
+// 이름이 보이는 범위 하나. locals 는 선언 순서다(Body 는 인자 먼저)
+struct Scope {
+    Range range;
+    ScopeKind kind = ScopeKind::Block;
+    int owner = -1;  // Script·State 는 그 선언, Body 는 함수·핸들러 선언
+    std::vector<int> locals;
+};
+
+struct SourceFile {
+    std::string path;
+    std::string text;
+    std::vector<Token> tokens;  // text 를 가리킨다. 마지막은 Eof
+    std::vector<StmtPtr> ast;
+    std::vector<size_t> lineStarts;   // 줄마다 시작 바이트
+    std::vector<int> match;           // 괄호 토큰의 짝 토큰 번호(짝이 없으면 -1)
+    std::vector<Occurrence> occurrences;  // 자리 순서
+    std::vector<Scope> scopes;            // 연 순서(바깥이 먼저)
+    std::vector<int> outline;             // 개요의 맨 바깥 선언
+    std::vector<int> declared;            // 이 파일에서 선언한 모든 심볼(지역 포함)
+};
+
+struct HoverResult {
+    std::string markdown;
+    Range range;
+};
+
+enum class CompletionKind : uint8_t {
+    Method, Function, Field, Variable, Class, Property, Enum, Keyword, Snippet, Constant, Struct, Event, EnumMember,
+};
+
+struct CompletionItem {
+    std::string label;
+    CompletionKind kind = CompletionKind::Variable;
+    std::string detail;
+    std::string documentation;  // 마크다운
+    std::string insertText;     // 비면 label
+    bool snippet = false;
+    bool triggerSignature = false;  // 넣은 뒤 인자 도움말을 띄운다
+    std::string sortText;
+};
+
+struct SignatureResult {
+    std::string label;
+    std::vector<std::pair<size_t, size_t>> params;  // label 안의 인자 [시작, 끝) 바이트
+    std::string documentation;
+    int activeParameter = 0;
+};
+
+struct OutlineItem {
+    std::string name;
+    std::string detail;
+    SymbolKind kind{};
+    Range range;
+    Range selection;
+    std::vector<OutlineItem> children;
+};
+
+struct SemanticToken {
+    Position pos;
+    int length = 0;
+    int type = 0;
+    int modifiers = 0;
+};
+
+// SemanticToken::type 과 modifiers 의 번호. 서버가 같은 순서로 범례를 알린다
+enum SemanticType : int {
+    kSemClass, kSemEnum, kSemStruct, kSemParameter, kSemVariable, kSemProperty, kSemEnumMember, kSemEvent,
+    kSemFunction, kSemMethod, kSemType, kSemTypeCount
+};
+enum SemanticModifier : int {
+    kSemDeclaration = 1 << 0,
+    kSemReadonly = 1 << 1,
+    kSemDefaultLibrary = 1 << 2,
+    kSemAsync = 1 << 3,
+};
+
+struct SymbolLocation {
+    int file = -1;
+    Position pos;
+    int length = 0;
+    bool declaration = false;
+};
+
+// 함께 컴파일하는 파일 묶음 하나의 분석 결과. Build 마다 처음부터 다시 만든다(심볼 번호도 바뀐다)
+class Project {
+public:
+    struct FileInput {
+        std::string path;
+        std::string text;
+    };
+
+    // files 순서가 컴파일 순서다. host 는 Project 보다 오래 살아야 한다
+    void Build(std::vector<FileInput> files, const Host& host);
+
+    const Host& GetHost() const { return *host_; }
+    int FileCount() const { return static_cast<int>(files_.size()); }
+    const SourceFile& File(int index) const { return *files_[index]; }
+    int FindFile(std::string_view path) const;  // 없으면 -1
+    const Symbol& Sym(int id) const { return symbols_[id]; }
+    int SymbolCount() const { return static_cast<int>(symbols_.size()); }
+
+    // 그 자리의 이름이 가리키는 선언. 없으면 -1. range 에 이름 토큰 범위를 넣는다
+    int SymbolAt(int file, Position pos, Range* range = nullptr) const;
+    // 선언과 쓰인 자리 모두(includeDeclaration 이 거짓이면 선언 자리를 뺀다). 파일 → 자리 순서
+    std::vector<SymbolLocation> References(int symbol, bool includeDeclaration) const;
+    // 이름을 바꿀 수 있는 선언인가(프로젝트 안에 선언이 있는 것)
+    bool CanRename(int symbol) const;
+
+    std::optional<HoverResult> Hover(int file, Position pos) const;
+    std::vector<CompletionItem> Complete(int file, Position pos) const;
+    std::optional<SignatureResult> Signature(int file, Position pos) const;
+    std::vector<OutlineItem> Outline(int file) const;
+    std::vector<SemanticToken> SemanticTokens(int file) const;
+    // 이름에 query 가 (대소문자 무시) 들어가는 프로젝트 선언. 지역·인자·핸들러는 뺀다
+    std::vector<int> FindSymbols(std::string_view query) const;
+
+    // 실제 컴파일러로 모든 파일을 컴파일해 진단을 돌려준다. Diagnostic::file 은 FileInput::path 다
+    std::vector<Diagnostic> Compile(const CompileOptions& options = {}) const;
+
+    // 한 줄 선언 모양(hover 의 첫 줄, 완성 항목의 detail)
+    std::string Declaration(int symbol) const;
+    // 선언의 출처 설명("스크립트 Walker 의 필드", "호스트 함수 · 멈출 수 있다" …)
+    std::string Origin(int symbol) const;
+
+    // 프로젝트 밖에서 찾은 설명을 붙인다(서버가 호스트 함수의 C++ 등록 자리 주석을 넣는다). 다음 Build 에서 사라진다
+    void SetDoc(int symbol, std::string doc) { symbols_[static_cast<size_t>(symbol)].doc = std::move(doc); }
+
+    // 바이트 위치 ↔ 자리
+    Position PositionOf(int file, size_t offset) const;
+    size_t OffsetOf(int file, Position pos) const;
+
+private:
+    friend class Binder;
+    friend class Features;
+
+    const Host* host_ = nullptr;
+    std::vector<std::unique_ptr<SourceFile>> files_;
+    std::vector<Symbol> symbols_;
+
+    std::map<std::string, int, std::less<>> globals_;      // 맨 바깥 함수·상수·상수 배열·enum·record·스크립트
+    std::map<std::string, int, std::less<>> hostGlobal_;   // object 멤버가 아닌 호스트 함수·속성·enum
+    std::map<std::string, int, std::less<>> hostObject_;   // object 멤버
+    std::map<std::string, int, std::less<>> builtins_;     // TickRate, Seconds
+    std::map<std::string, int, std::less<>> events_;
+    std::map<int, std::map<std::string, int, std::less<>>> members_;  // 스크립트·enum·record·호스트 enum → 멤버
+    std::map<int, std::map<std::string, int, std::less<>>> states_;   // 스크립트 → 상태
+    std::map<int, int> scriptBase_;                                    // 스크립트 → 조상 스크립트
+    std::map<TypeKind, std::vector<int>> valueMembers_;                // vec2 → x, y …
+    int lengthSymbol_ = -1;
+};
+
+}  // namespace loom::lsp

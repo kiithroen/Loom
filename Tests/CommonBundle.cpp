@@ -14,4 +14,5 @@ void RunTestBundle(bool update, int& passed, int& failed) {
     RunFrameworkDataTests(passed, failed);
     RunSpriteAnimTests(passed, failed);
     RunTileCollisionTests(passed, failed);
+    RunLspTests(passed, failed);
 }

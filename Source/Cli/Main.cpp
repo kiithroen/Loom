@@ -4,6 +4,7 @@
 //   loom dis <파일>      프로그램을 컴파일한 바이트코드를 찍는다
 //   loom run <파일>      프로그램을 돌려 찍은 줄(print·Log)과 돌려준 값을 찍는다
 //   loom ticks <파일>    run 과 같되 줄마다 그 줄을 찍은 틱을 붙인다
+//   loom lsp             stdin/stdout 으로 언어 서버(LSP)를 돌린다(Docs/editor.md)
 // dis·run 은 파일 앞에 --no-fold 를 주면 상수 접기를 끈다(접은 것과 안 접은 것을 견줘 볼 때)
 
 #include <algorithm>
@@ -22,11 +23,16 @@
 #include "Loom/Lexer.h"
 #include "Loom/Serializer.h"
 #include "Loom/StdLib.h"
+#include "Lsp/Server.h"
 
 #ifdef _WIN32
 #define NOMINMAX
 #define WIN32_LEAN_AND_MEAN
+#include <fcntl.h>
+#include <io.h>
 #include <windows.h>
+#else
+#include <poll.h>
 #endif
 
 #ifdef _MSC_VER
@@ -51,7 +57,8 @@ int Usage() {
     std::fputs(
         "사용법: loom tokens|ast|dis|run|ticks [--no-fold] <파일> [파일...]\n"
         "        loom check [--host <manifest.json>] [--test-host] [--tick-rate N] [--no-fold] <파일|디렉터리>...\n"
-        "        loom build [--no-fold] [--tick-rate N] [--host <manifest.json>] [--test-host] [--header <심볼>] [--namespace <이름>] -o <출력> <파일> [파일...]\n",
+        "        loom build [--no-fold] [--tick-rate N] [--host <manifest.json>] [--test-host] [--header <심볼>] [--namespace <이름>] -o <출력> <파일> [파일...]\n"
+        "        loom lsp\n",
         stderr);
     return 2;
 }
@@ -264,6 +271,52 @@ int RunBuild(int argc, char** argv) {
     return 0;
 }
 
+// stdin 에 읽지 않은 바이트가 있는가. cin 버퍼에 남은 것과 파이프에 쌓인 것을 함께 본다
+bool StdinPending() {
+    if (std::cin.rdbuf()->in_avail() > 0) {
+        return true;
+    }
+#ifdef _WIN32
+    DWORD available = 0;
+    if (PeekNamedPipe(GetStdHandle(STD_INPUT_HANDLE), nullptr, 0, nullptr, &available, nullptr)) {
+        return available > 0;
+    }
+    return false;  // 파이프가 아니면(콘솔 등) 쌓인 입력을 알 수 없으니 없다고 본다
+#else
+    pollfd fd{0, POLLIN, 0};
+    return poll(&fd, 1, 0) > 0;
+#endif
+}
+
+// 언어 서버. 편집기가 띄워 stdin/stdout 파이프로 JSON-RPC 를 주고받는다. 스레드 없이 입력을 엿보며 기다린다
+int RunLsp() {
+#ifdef _WIN32
+    // Content-Length 는 바이트 수라 줄바꿈 변환을 끈다
+    _setmode(_fileno(stdin), _O_BINARY);
+    _setmode(_fileno(stdout), _O_BINARY);
+#endif
+    std::ios::sync_with_stdio(false);  // cin 이 제 버퍼를 갖게 해서 in_avail 이 쌓인 입력을 보이게 한다
+    loom::lsp::ServerOptions options;
+    options.inputPending = StdinPending;
+    options.waitForInput = [](int ms) {
+        for (int waited = 0; waited < ms; waited += 10) {
+            if (StdinPending()) {
+                return true;
+            }
+#ifdef _WIN32
+            Sleep(10);
+#else
+            pollfd fd{0, POLLIN, 0};
+            if (poll(&fd, 1, 10) > 0) {
+                return true;
+            }
+#endif
+        }
+        return StdinPending();
+    };
+    return loom::lsp::RunServer(std::cin, std::cout, options);
+}
+
 }  // namespace
 
 int Run(int argc, char** argv) {
@@ -271,6 +324,9 @@ int Run(int argc, char** argv) {
     // 콘솔이 한국어 메시지를 UTF-8 로 보이게 한다
     SetConsoleOutputCP(CP_UTF8);
 #endif
+    if (argc == 2 && std::string_view(argv[1]) == "lsp") {
+        return RunLsp();
+    }
     if (argc < 3) {
         return Usage();
     }

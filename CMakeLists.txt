@@ -81,12 +81,16 @@ if(LOOM_BUILD_CLI OR LOOM_BUILD_TESTS)
     add_library(loom_debug STATIC Source/Loom/Debug.cpp)
     target_link_libraries(loom_debug PUBLIC loom_core PRIVATE loom_project_options)
     target_include_directories(loom_debug PUBLIC Source)
+
+    # 언어 서버(loom lsp)의 분석·프로토콜 계층. 편집기 확장(Tools/vscode-loom)이 loom.exe 를 띄워 쓴다
+    add_library(loom_lsp STATIC Source/Lsp/Analysis.cpp Source/Lsp/Features.cpp Source/Lsp/Server.cpp)
+    target_link_libraries(loom_lsp PUBLIC loom_core loom_debug PRIVATE loom_project_options)
 endif()
 
 if(LOOM_BUILD_CLI)
-    # loom.exe — 단계마다 하위 명령이 는다(tokens, ast, dis, run)
+    # loom.exe — 단계마다 하위 명령이 는다(tokens, ast, dis, run, check, build, lsp)
     add_executable(loom_cli Source/Cli/Main.cpp)
-    target_link_libraries(loom_cli PRIVATE loom_core loom_debug loom_project_options)
+    target_link_libraries(loom_cli PRIVATE loom_core loom_debug loom_lsp loom_project_options)
     set_target_properties(loom_cli PROPERTIES OUTPUT_NAME loom)
 endif()
 
@@ -363,12 +367,12 @@ if(LOOM_BUILD_TESTS)
     # 테스트 실행 파일은 계층·게임마다 따로 둔다. 한 게임의 코드가 깨져 있어도 다른 쪽은 빌드·검증할 수 있다.
     # 모두 Tests/TestMain.cpp 의 main 을 쓰고, 묶음 파일(*Bundle.cpp)이 돌릴 테스트를 정한다
     enable_testing()
-    loom_sources_exist(_ok Tests/TestMain.cpp Tests/CommonBundle.cpp Tests/GoldenTests.cpp Tests/CoreApiTests.cpp Tests/CoreRuntimeTests.cpp Tests/FrameworkTests.cpp Tests/FrameworkDataTests.cpp Tests/JsonTests.cpp Tests/SpriteAnimTests.cpp Tests/TileCollisionTests.cpp)
+    loom_sources_exist(_ok Tests/TestMain.cpp Tests/CommonBundle.cpp Tests/GoldenTests.cpp Tests/CoreApiTests.cpp Tests/CoreRuntimeTests.cpp Tests/FrameworkTests.cpp Tests/FrameworkDataTests.cpp Tests/JsonTests.cpp Tests/SpriteAnimTests.cpp Tests/TileCollisionTests.cpp Tests/LspTests.cpp)
     if(_ok)
         add_executable(loom_tests_common Tests/TestMain.cpp Tests/CommonBundle.cpp Tests/GoldenTests.cpp
             Tests/CoreApiTests.cpp Tests/CoreRuntimeTests.cpp Tests/FrameworkTests.cpp Tests/FrameworkDataTests.cpp
-            Tests/JsonTests.cpp Tests/SpriteAnimTests.cpp Tests/TileCollisionTests.cpp)
-        target_link_libraries(loom_tests_common PRIVATE loom_core loom_debug game_framework_headers game_framework_data loom_project_options)
+            Tests/JsonTests.cpp Tests/SpriteAnimTests.cpp Tests/TileCollisionTests.cpp Tests/LspTests.cpp)
+        target_link_libraries(loom_tests_common PRIVATE loom_core loom_debug loom_lsp game_framework_headers game_framework_data loom_project_options)
         target_compile_definitions(loom_tests_common PRIVATE LOOM_TESTS_DIR="${CMAKE_CURRENT_SOURCE_DIR}/Tests")
         add_test(NAME common COMMAND loom_tests_common)
     endif()
