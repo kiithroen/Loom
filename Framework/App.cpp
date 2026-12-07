@@ -138,18 +138,6 @@ struct AppState;
 // 공통 옵션 API(CurrentOptions·SetOptions)가 닿는 실행 중인 앱. RunApp 안에서만 비어 있지 않다
 AppState* g_app = nullptr;
 
-struct TouchLayout {
-    Rectangle dpadUp;
-    Rectangle dpadDown;
-    Rectangle dpadLeft;
-    Rectangle dpadRight;
-    Rectangle action;
-    Rectangle secondary;
-    Rectangle roll;
-    Rectangle skill;
-    Rectangle pause;
-};
-
 // 화면 픽셀이 논리 픽셀(웹 CSS 픽셀, 안드로이드 dp)의 몇 배인지. 손가락 크기에 맞출 UI(터치 버튼)의 픽셀 크기에 곱한다
 float DisplayScale() {
 #if defined(__EMSCRIPTEN__)
@@ -164,29 +152,6 @@ float DisplayScale() {
 #else
     return 1.0f;
 #endif
-}
-
-// 버튼 크기는 화면 짧은 변에 비례하되 논리 픽셀로 일정한 범위 안에 둔다
-TouchLayout ComputeTouchLayout(int screenW, int screenH) {
-    const float scale = DisplayScale();
-    float unit = std::clamp(static_cast<float>(std::min(screenW, screenH)) * 0.11f, 36.0f * scale, 64.0f * scale);
-    float pad = unit * 0.45f;
-    float cx = pad + unit * 1.5f;
-    float cy = static_cast<float>(screenH) - pad - unit * 1.5f;
-    float rightX = static_cast<float>(screenW) - pad - unit * 1.1f;
-    float rightY = static_cast<float>(screenH) - pad - unit * 1.1f;
-
-    return {
-        {cx - unit * 0.5f, cy - unit * 1.5f, unit, unit},
-        {cx - unit * 0.5f, cy + unit * 0.5f, unit, unit},
-        {cx - unit * 1.5f, cy - unit * 0.5f, unit, unit},
-        {cx + unit * 0.5f, cy - unit * 0.5f, unit, unit},
-        {rightX, rightY, unit * 1.1f, unit * 1.1f},
-        {rightX - unit * 1.35f, rightY - unit * 0.35f, unit * 1.0f, unit * 1.0f},
-        {rightX - unit * 0.15f, rightY - unit * 1.35f, unit * 1.0f, unit * 1.0f},
-        {rightX - unit * 1.35f, rightY - unit * 1.55f, unit * 1.0f, unit * 1.0f},
-        {static_cast<float>(screenW) - pad - unit * 0.8f, pad, unit * 0.8f, unit * 0.8f},
-    };
 }
 
 // 지금 화면에 닿아 있는 터치 점의 수와 위치(창 좌표). 웹은 raylib 대신 loom_touch_install 의 추적을 읽는다
@@ -640,6 +605,12 @@ struct AppState {
     // 한 프레임: 입력 → 고정 틱(0번 이상) → 틱이 돌았으면 가상 해상도 캔버스에 그리기 → 창에 늘려 그리고 HUD → 버퍼 교체.
     // 프로파일러 구역도 이 단계대로 나눈다. 버퍼 교체(EndDrawing)는 프레임 제한·수직 동기 대기를 포함하므로 기다리는 구역이다.
     // EndDrawing 은 입력 이벤트 폴링과 프레임 시간 측정도 하므로 그릴 것이 없는 프레임에도 늘 부른다
+    // 지금 보이는 화면 터치 버튼. 프로파일러가 켜져 있으면 개발용 버튼을 더한다
+    TouchControls ActiveTouchControls() const {
+        const uint32_t profiler = Profiler::Instance().Enabled() ? config.profilerTouchButtons : 0u;
+        return {(config.touchButtons | profiler) & kTouchButtons, config.touchDpadUp};
+    }
+
     void Frame() {
         Profiler& prof = Profiler::Instance();
         prof.BeginFrame();
@@ -670,10 +641,9 @@ struct AppState {
             g_touchOverlayActive = touchOverlayActive;
             const bool blockKeyboard = hooks.shouldBlockKeyboard && hooks.shouldBlockKeyboard();
             const bool blockMouse = consumedMouse || (hooks.shouldBlockMouse && hooks.shouldBlockMouse());
-            InputState frame = PollInput(touchOverlayActive, !blockKeyboard, !blockMouse);
+            InputState frame = PollInput(touchOverlayActive, !blockKeyboard, !blockMouse, ActiveTouchControls());
             if (touchOverlayActive) {
-                uint32_t touchDown = frame.down & (Mask(Button::Action) | Mask(Button::Secondary) | Mask(Button::Roll) |
-                                                   Mask(Button::Skill) | Mask(Button::Pause));
+                uint32_t touchDown = frame.down & kTouchButtons;
                 // 터치 엣지는 이전 프레임과 비교해 보완한다
                 frame.pressed |= (touchDown & ~prevTouchDown);
                 frame.released |= (~touchDown & prevTouchDown);
@@ -740,7 +710,7 @@ struct AppState {
             if (present) {
                 canvas->Present(config.letterboxColor, options.integerScaling);
                 if (touchOverlayActive) {
-                    DrawTouchOverlay(GetScreenWidth(), GetScreenHeight());
+                    DrawTouchOverlay(GetScreenWidth(), GetScreenHeight(), ActiveTouchControls());
                 }
                 if (hooks.onOverlayRender) {
                     hooks.onOverlayRender(*canvas);
@@ -954,7 +924,36 @@ Vector2 Canvas::ScreenToCanvas(Vector2 screenPos, bool integerScaling) const {
     return {uv.x * static_cast<float>(width_), uv.y * static_cast<float>(height_)};
 }
 
-InputState PollInput(bool touchOverlay, bool readKeyboard, bool readMouse) {
+TouchLayout ComputeTouchLayout(int screenW, int screenH, float displayScale, bool dpadUp) {
+    const float unit = std::clamp(static_cast<float>(std::min(screenW, screenH)) * 0.11f, 36.0f * displayScale, 64.0f * displayScale);
+    const float pad = unit * 0.45f;
+    const float cy = static_cast<float>(screenH) - pad - unit * 1.5f;  // 방향 패드 좌우 버튼 줄의 가운데
+    const float rightX = static_cast<float>(screenW) - pad - unit * 1.1f;
+    const float rightY = static_cast<float>(screenH) - pad - unit * 1.1f;
+
+    TouchLayout layout{};
+    if (dpadUp) {
+        const float cx = pad + unit * 1.5f;
+        layout.dpadUp = {cx - unit * 0.5f, cy - unit * 1.5f, unit, unit};
+        layout.dpadDown = {cx - unit * 0.5f, cy + unit * 0.5f, unit, unit};
+        layout.dpadLeft = {cx - unit * 1.5f, cy - unit * 0.5f, unit, unit};
+        layout.dpadRight = {cx + unit * 0.5f, cy - unit * 0.5f, unit, unit};
+    } else {
+        // 위 버튼이 없으면 좌우를 붙이고 아래 버튼을 그 사이 밑에 둔다. 아래 끝은 네 방향 패드와 같고 폭이 한 칸 좁다
+        const float cx = pad + unit;
+        layout.dpadDown = {cx - unit * 0.5f, cy + unit * 0.5f, unit, unit};
+        layout.dpadLeft = {cx - unit, cy - unit * 0.5f, unit, unit};
+        layout.dpadRight = {cx, cy - unit * 0.5f, unit, unit};
+    }
+    layout.action = {rightX, rightY, unit * 1.1f, unit * 1.1f};
+    layout.secondary = {rightX - unit * 1.35f, rightY - unit * 0.35f, unit * 1.0f, unit * 1.0f};
+    layout.roll = {rightX - unit * 0.15f, rightY - unit * 1.35f, unit * 1.0f, unit * 1.0f};
+    layout.skill = {rightX - unit * 1.35f, rightY - unit * 1.55f, unit * 1.0f, unit * 1.0f};
+    layout.pause = {static_cast<float>(screenW) - pad - unit * 0.8f, pad, unit * 0.8f, unit * 0.8f};
+    return layout;
+}
+
+InputState PollInput(bool touchOverlay, bool readKeyboard, bool readMouse, const TouchControls& touch) {
     InputState state{};
     if (readKeyboard) {
         if (IsKeyDown(KEY_A) || IsKeyDown(KEY_LEFT)) state.moveX -= 1.0f;
@@ -1019,16 +1018,21 @@ InputState PollInput(bool touchOverlay, bool readKeyboard, bool readMouse) {
     }
 
     if (touchOverlay && readMouse) {
-        TouchLayout layout = ComputeTouchLayout(GetScreenWidth(), GetScreenHeight());
+        const TouchLayout layout = ComputeTouchLayout(GetScreenWidth(), GetScreenHeight(), DisplayScale(), touch.dpadUp);
         if (AnyPointerInRect(layout.dpadLeft)) state.moveX -= 1.0f;
         if (AnyPointerInRect(layout.dpadRight)) state.moveX += 1.0f;
-        if (AnyPointerInRect(layout.dpadUp)) state.moveY -= 1.0f;
+        if (touch.dpadUp && AnyPointerInRect(layout.dpadUp)) state.moveY -= 1.0f;
         if (AnyPointerInRect(layout.dpadDown)) state.moveY += 1.0f;
-        if (AnyPointerInRect(layout.action)) state.down |= Mask(Button::Action);
-        if (AnyPointerInRect(layout.secondary)) state.down |= Mask(Button::Secondary);
-        if (AnyPointerInRect(layout.roll)) state.down |= Mask(Button::Roll);
-        if (AnyPointerInRect(layout.skill)) state.down |= Mask(Button::Skill);
-        if (AnyPointerInRect(layout.pause)) state.down |= Mask(Button::Pause);
+        auto readButton = [&](Rectangle rect, Button button) {
+            if ((touch.buttons & Mask(button)) != 0 && AnyPointerInRect(rect)) {
+                state.down |= Mask(button);
+            }
+        };
+        readButton(layout.action, Button::Action);
+        readButton(layout.secondary, Button::Secondary);
+        readButton(layout.roll, Button::Roll);
+        readButton(layout.skill, Button::Skill);
+        readButton(layout.pause, Button::Pause);
     }
 
     state.moveX = std::clamp(state.moveX, -1.0f, 1.0f);
@@ -1036,9 +1040,9 @@ InputState PollInput(bool touchOverlay, bool readKeyboard, bool readMouse) {
     return state;
 }
 
-void DrawTouchOverlay(int screenW, int screenH) {
-    TouchLayout layout = ComputeTouchLayout(screenW, screenH);
+void DrawTouchOverlay(int screenW, int screenH, const TouchControls& touch) {
     const float scale = DisplayScale();
+    const TouchLayout layout = ComputeTouchLayout(screenW, screenH, scale, touch.dpadUp);
     const int fontSize = std::max(10, static_cast<int>(std::lround(16.0f * scale)));
     Color fill{255, 255, 255, 40};
     Color border{255, 255, 255, 110};
@@ -1049,18 +1053,46 @@ void DrawTouchOverlay(int screenW, int screenH) {
         DrawText(label, static_cast<int>(r.x + (r.width - static_cast<float>(textW)) * 0.5f),
                  static_cast<int>(r.y + (r.height - static_cast<float>(fontSize)) * 0.5f), fontSize, WHITE);
     };
-    drawBtn(layout.dpadUp, "^");
+    if (touch.dpadUp) {
+        drawBtn(layout.dpadUp, "^");
+    }
     drawBtn(layout.dpadDown, "v");
     drawBtn(layout.dpadLeft, "<");
     drawBtn(layout.dpadRight, ">");
-    drawBtn(layout.action, "A");
-    drawBtn(layout.secondary, "B");
-    drawBtn(layout.roll, "C");
-    drawBtn(layout.skill, "S");
-    drawBtn(layout.pause, "II");
+    auto drawButton = [&](Rectangle r, Button button, const char* label) {
+        if ((touch.buttons & Mask(button)) != 0) {
+            drawBtn(r, label);
+        }
+    };
+    drawButton(layout.action, Button::Action, "A");
+    drawButton(layout.secondary, Button::Secondary, "B");
+    drawButton(layout.roll, Button::Roll, "C");
+    drawButton(layout.skill, Button::Skill, "S");
+    drawButton(layout.pause, Button::Pause, "II");
 }
 
 bool IsTouchOverlayActive() { return g_touchOverlayActive; }
+
+int InitialWindowScale(const AppConfig& config, int monitorWidth, int monitorHeight) {
+    const int wanted = std::max(1, config.initialScale);
+    const int step = config.uiScale > 0 ? config.uiScale : 1;
+    const int raised = (wanted + step - 1) / step * step;
+    if (monitorWidth <= 0 || monitorHeight <= 0) {
+        return raised;
+    }
+    auto fits = [&](int scale) {
+        return static_cast<float>(config.virtualWidth * scale) <= static_cast<float>(monitorWidth) * kWindowFitRatio &&
+               static_cast<float>(config.virtualHeight * scale) <= static_cast<float>(monitorHeight) * kWindowFitRatio;
+    };
+    if (fits(raised)) {
+        return raised;
+    }
+    int scale = wanted;
+    while (scale > 1 && !fits(scale)) {
+        scale--;
+    }
+    return scale;
+}
 
 const GameOptions& CurrentOptions() {
     static const GameOptions kDefaults;
@@ -1146,8 +1178,21 @@ int RunApp(const AppConfig& config, AppHooks hooks) {
     // 웹은 requestAnimationFrame 이, 안드로이드는 EGL 기본 교체 간격(1)이 이미 주사에 맞춘다
     SetConfigFlags(FLAG_WINDOW_RESIZABLE | FLAG_VSYNC_HINT);
 #endif
-    InitWindow(config.virtualWidth * config.initialScale, config.virtualHeight * config.initialScale,
-               config.title.c_str());
+    // 모니터 크기는 창을 연 뒤에야 알 수 있어, 바라는 배율로 연 뒤 모니터에 맞춰 다시 정한다
+    const int wantedScale = InitialWindowScale(config, 0, 0);
+    InitWindow(config.virtualWidth * wantedScale, config.virtualHeight * wantedScale, config.title.c_str());
+    if (IsWindowReady()) {
+        const int monitor = GetCurrentMonitor();
+        const int monitorW = GetMonitorWidth(monitor);
+        const int monitorH = GetMonitorHeight(monitor);
+        const int scale = InitialWindowScale(config, monitorW, monitorH);
+        if (scale != wantedScale) {
+            SetWindowSize(config.virtualWidth * scale, config.virtualHeight * scale);
+            SetWindowPosition((monitorW - config.virtualWidth * scale) / 2, (monitorH - config.virtualHeight * scale) / 2);
+        }
+        TraceLog(LOG_INFO, "WINDOW: initial scale %d (%d x %d, monitor %d x %d)", scale, config.virtualWidth * scale,
+                 config.virtualHeight * scale, monitorW, monitorH);
+    }
 #endif
     // 그래픽 기준(Framework/GraphicsBaseline.h)에 못 미치면 게임을 띄우지 않는다. 컨텍스트를 못 만들면 창이 열리지 않는다
     // (데스크톱 GL 3.3, 웹 WebGL 2). 그때는 GL 로 그릴 수 없어 로그만 남기고, 웹은 HTML 로 안내한다

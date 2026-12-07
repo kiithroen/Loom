@@ -1295,6 +1295,152 @@ bool TestUiLayer(std::string& error) {
     return true;
 }
 
+// 데스크톱 첫 창 배율: UI 레이어가 있으면 바라는 배율을 UI 배율의 배수로 올리고, 모니터에 안 들어가면 바라는 배율,
+// 그것도 안 들어가면 들어가는 가장 큰 배율(최소 1)이다. 모니터 크기를 모르면(0) 올린 배율 그대로다
+bool TestInitialWindowScale(std::string& error) {
+    framework::AppConfig config;
+    config.virtualWidth = 320;
+    config.virtualHeight = 180;
+    // 배율 s 창이 들어가고 s + 1 은 안 들어가는 모니터
+    auto monitorFor = [&](int s, int& w, int& h) {
+        w = static_cast<int>(std::ceil(static_cast<float>(config.virtualWidth * s) / framework::kWindowFitRatio)) + 1;
+        h = static_cast<int>(std::ceil(static_cast<float>(config.virtualHeight * s) / framework::kWindowFitRatio)) + 1;
+    };
+    struct Case {
+        int uiScale;
+        int initialScale;
+        int fitScale;  // 0 이면 모니터 크기를 모른다
+        int expected;
+        const char* what;
+    };
+    const Case cases[] = {
+        {0, 3, 0, 3, "UI 레이어가 없으면 바라는 배율이다"},
+        {2, 3, 0, 4, "UI 2배면 3 을 4 로 올린다"},
+        {2, 4, 0, 4, "이미 UI 배율의 배수면 그대로다"},
+        {3, 4, 0, 6, "UI 3배면 4 를 6 으로 올린다"},
+        {2, 3, 4, 4, "올린 배율이 들어가면 올린 배율이다"},
+        {2, 3, 3, 3, "올린 배율이 안 들어가면 바라는 배율이다"},
+        {2, 5, 4, 4, "바라는 배율도 안 들어가면 들어가는 가장 큰 배율이다"},
+        {0, 3, 1, 1, "UI 레이어가 없어도 모니터에 맞춰 내린다"},
+    };
+    for (const Case& c : cases) {
+        config.uiScale = c.uiScale;
+        config.initialScale = c.initialScale;
+        int monitorW = 0;
+        int monitorH = 0;
+        if (c.fitScale > 0) {
+            monitorFor(c.fitScale, monitorW, monitorH);
+        }
+        const int got = framework::InitialWindowScale(config, monitorW, monitorH);
+        if (got != c.expected) {
+            error = std::string(c.what) + ": " + std::to_string(got) + " (기대 " + std::to_string(c.expected) + ")";
+            return false;
+        }
+    }
+    config.uiScale = 2;
+    config.initialScale = 3;
+    if (const int got = framework::InitialWindowScale(config, 100, 100); got != 1) {
+        error = "아무 배율도 들어가지 않는 모니터에서 1 이 아니다: " + std::to_string(got);
+        return false;
+    }
+    return true;
+}
+
+bool SameRect(Rectangle a, Rectangle b) {
+    constexpr float kEps = 1e-3f;
+    return std::abs(a.x - b.x) < kEps && std::abs(a.y - b.y) < kEps && std::abs(a.width - b.width) < kEps &&
+           std::abs(a.height - b.height) < kEps;
+}
+
+// 위 버튼이 없는 방향 패드: 위는 크기 0, 좌우는 네 방향 패드의 같은 줄에서 붙어 있고 왼쪽 끝은 같다. 아래 버튼은 좌우 사이 밑에 있고
+// 아래 끝은 네 방향 패드와 같다. 오른쪽 끝은 한 칸 왼쪽이고, 다른 버튼 자리는 그대로다
+bool TestTouchLayout(std::string& error) {
+    struct Screen {
+        int w;
+        int h;
+        float displayScale;
+    };
+    for (const Screen s : {Screen{1480, 720, 2.0f}, Screen{960, 540, 1.0f}, Screen{2400, 1080, 2.625f}}) {
+        const framework::TouchLayout four = framework::ComputeTouchLayout(s.w, s.h, s.displayScale, true);
+        const framework::TouchLayout narrow = framework::ComputeTouchLayout(s.w, s.h, s.displayScale, false);
+        const float unit = four.dpadLeft.width;
+        auto right = [](Rectangle r) { return r.x + r.width; };
+        auto bottom = [](Rectangle r) { return r.y + r.height; };
+        auto near = [](float a, float b) { return std::abs(a - b) < 1e-3f; };
+        const std::string where = std::to_string(s.w) + "x" + std::to_string(s.h) + ": ";
+        if (narrow.dpadUp.width != 0.0f || narrow.dpadUp.height != 0.0f) {
+            error = where + "위 버튼이 없는데 크기가 있다";
+            return false;
+        }
+        if (!near(narrow.dpadLeft.x, four.dpadLeft.x) || !near(narrow.dpadLeft.y, four.dpadLeft.y) ||
+            !near(narrow.dpadRight.y, four.dpadRight.y) || !near(right(narrow.dpadLeft), narrow.dpadRight.x)) {
+            error = where + "좌우 버튼이 네 방향 패드의 같은 줄에서 왼쪽 끝을 지키며 붙어 있지 않다";
+            return false;
+        }
+        if (!near(narrow.dpadDown.x + narrow.dpadDown.width * 0.5f, narrow.dpadRight.x) ||
+            !near(bottom(narrow.dpadDown), bottom(four.dpadDown))) {
+            error = where + "아래 버튼이 좌우 사이 밑에 있지 않거나 아래 끝이 네 방향 패드와 다르다";
+            return false;
+        }
+        if (!near(right(narrow.dpadRight), right(four.dpadRight) - unit)) {
+            error = where + "좁은 방향 패드의 오른쪽 끝이 한 칸 왼쪽이 아니다";
+            return false;
+        }
+        if (!SameRect(narrow.action, four.action) || !SameRect(narrow.secondary, four.secondary) ||
+            !SameRect(narrow.roll, four.roll) || !SameRect(narrow.skill, four.skill) || !SameRect(narrow.pause, four.pause)) {
+            error = where + "방향 패드 모양에 따라 다른 버튼 자리가 바뀌었다";
+            return false;
+        }
+    }
+    return true;
+}
+
+// 화면 터치 버튼 그리기: 숨긴 버튼과 없는 위 버튼은 그리지 않고, 나머지는 그린다(데스크톱의 논리 픽셀 배율은 1 이다)
+bool TestTouchOverlayButtons(std::string& error) {
+    constexpr int kW = 480;
+    constexpr int kH = 270;
+    auto draw = [&](const framework::TouchControls& touch) {
+        RenderTexture2D target = LoadRenderTexture(kW, kH);
+        BeginTextureMode(target);
+        ClearBackground(BLACK);
+        framework::DrawTouchOverlay(kW, kH, touch);
+        EndTextureMode();
+        std::vector<Color> pixels = ReadTexture<Color>(target.texture);
+        UnloadRenderTexture(target);
+        return pixels;
+    };
+    // 버튼 안쪽(테두리와 가운데 글자를 피한 자리)이 칠해졌는지
+    auto painted = [&](const std::vector<Color>& pixels, Rectangle r) {
+        const int x = static_cast<int>(r.x + r.width * 0.2f);
+        const int y = static_cast<int>(r.y + r.height * 0.2f);
+        return !SameColor(pixels[static_cast<size_t>(y) * kW + x], BLACK);
+    };
+    const framework::TouchLayout four = framework::ComputeTouchLayout(kW, kH, 1.0f, true);
+    const framework::TouchLayout narrow = framework::ComputeTouchLayout(kW, kH, 1.0f, false);
+
+    const std::vector<Color> all = draw({});
+    if (!painted(all, four.skill) || !painted(all, four.dpadUp) || !painted(all, four.action)) {
+        error = "모든 버튼을 그릴 때 S·위·A 버튼이 칠해지지 않았다";
+        return false;
+    }
+    const framework::TouchControls hidden{framework::kTouchButtons & ~framework::Mask(framework::Button::Skill), false};
+    const std::vector<Color> some = draw(hidden);
+    if (painted(some, four.skill)) {
+        error = "숨긴 S 버튼을 그렸다";
+        return false;
+    }
+    if (painted(some, four.dpadUp)) {
+        error = "위 버튼이 없는 방향 패드인데 위 버튼 자리를 그렸다";
+        return false;
+    }
+    if (!painted(some, narrow.action) || !painted(some, narrow.dpadLeft) || !painted(some, narrow.dpadRight) ||
+        !painted(some, narrow.dpadDown)) {
+        error = "숨기지 않은 버튼(A·좌우·아래)을 그리지 않았다";
+        return false;
+    }
+    return true;
+}
+
 bool NoWindow(std::string& error) {
     error = "숨긴 창의 그래픽 컨텍스트를 만들지 못했다";
     return false;
@@ -1336,5 +1482,8 @@ void RunRenderTests(int& passed, int& failed) {
     RunTest("Render/sprite_anim", TestSpriteAnim, passed, failed);
     RunTest("Render/present_scaling", TestPresentScaling, passed, failed);
     RunTest("Render/ui_layer", TestUiLayer, passed, failed);
+    RunTest("Render/initial_window_scale", TestInitialWindowScale, passed, failed);
+    RunTest("Render/touch_layout", TestTouchLayout, passed, failed);
+    RunTest("Render/touch_overlay_buttons", TestTouchOverlayButtons, passed, failed);
     CloseWindow();
 }

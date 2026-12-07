@@ -89,6 +89,9 @@ int main(int argc, char** argv) {
     config.virtualWidth = survivor::kVirtualWidth;
     config.virtualHeight = survivor::kVirtualHeight;
     config.tickRate = framework::kTickRate;
+    // 확정(A)과 일시정지만 쓴다. S 는 프로파일러 부하 시험(좀비 띄우기)에만 보인다
+    config.touchButtons = framework::Mask(framework::Button::Action) | framework::Mask(framework::Button::Pause);
+    config.profilerTouchButtons = framework::Mask(framework::Button::Skill);
     config.hdr = true;
     config.postFx = survivor::BloomSettings();
 

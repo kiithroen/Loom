@@ -21,6 +21,9 @@ namespace framework {
 // 화면 터치 버튼(D패드·A·B·C·S·일시정지) 표시 방식. OnFirstTouch 는 첫 터치가 들어온 뒤부터 켠다(웹 빌드 하나를 PC·모바일 브라우저가 함께 쓴다).
 // Auto 는 플랫폼 기본값이다: 안드로이드 On, 웹 OnFirstTouch, 데스크톱 Off. 켜져 있는 동안 마우스 버튼은 공격·가드로 읽지 않는다
 enum class TouchOverlay { Off, On, OnFirstTouch, Auto };
+// 화면 터치 버튼이 있는 버튼(A·B·C·S·일시정지). 방향 패드는 이동 축이라 여기에 없다
+inline constexpr uint32_t kTouchButtons = Mask(Button::Action) | Mask(Button::Secondary) | Mask(Button::Roll) |
+                                          Mask(Button::Skill) | Mask(Button::Pause);
 
 struct AppConfig {
     std::string title = "Loom Game";
@@ -31,9 +34,16 @@ struct AppConfig {
     // UI 레이어 배율. 0 보다 크면 가상 해상도의 이 배수 크기 UI 레이어(Canvas::SetUiScale)를 만들고 캔버스를 다시 그릴 때마다
     // onUiRender 로 그린다. 글자·HUD 를 게임 픽셀보다 촘촘하게 그릴 때 쓴다
     int uiScale = 0;
+    // 데스크톱 첫 창의 화면 배율로 바라는 값. 실제 배율은 InitialWindowScale 이 UI 레이어와 모니터 크기를 보고 정한다
     int initialScale = 3;
     int tickRate = 60;
     TouchOverlay touchOverlay = TouchOverlay::Auto;
+    // 보이고 누를 수 있는 화면 터치 버튼(kTouchButtons 안의 비트). 방향 패드는 늘 있다. 숨긴 버튼 자리는 비워 두고 다른 버튼을 옮기지 않는다
+    uint32_t touchButtons = kTouchButtons;
+    // 프로파일러가 켜져 있을 때만 더 보이는 터치 버튼(부하 시험처럼 개발 중에만 쓰는 입력)
+    uint32_t profilerTouchButtons = 0;
+    // 방향 패드의 위 버튼. 위를 쓰지 않는 게임(횡스크롤)은 끄면 좌우를 붙인 좁은 패드가 되어 좁은 레터박스에서 게임 화면을 덜 가린다
+    bool touchDpadUp = true;
     Color letterboxColor = {12, 12, 16, 255};
     // 캔버스를 HDR 선형 버퍼(RGBA16F)로 그린다(Framework/SceneShader.h). 게임은 ClearBackground 대신 ClearCanvas 로 지운다
     bool hdr = false;
@@ -134,9 +144,41 @@ private:
     RenderTexture2D ui_{};
 };
 
-// 키보드·마우스(터치 오버레이 포함)는 디버그 UI 가 잡고 있을 때 따로 끌 수 있다. 게임패드는 항상 읽는다
-InputState PollInput(bool touchOverlay, bool readKeyboard = true, bool readMouse = true);
-void DrawTouchOverlay(int screenW, int screenH);
+// 데스크톱 첫 창이 모니터에 들어간다고 보는 크기 비율. 작업 표시줄과 제목 표시줄 몫을 남긴다
+inline constexpr float kWindowFitRatio = 0.9f;
+// 데스크톱 첫 창의 화면 배율. UI 레이어를 켜면(uiScale > 0) UI 픽셀이 고르게 보이도록 initialScale 을 uiScale 의 배수로 올린다(3 → 4).
+// 모니터 크기를 알면(둘 다 0 보다 크면) 창이 모니터의 kWindowFitRatio 안에 들어가게 한다: 올린 배율이 안 들어가면 initialScale,
+// 그것도 안 들어가면 들어가는 가장 큰 배율(최소 1)이다. UI 를 고르게 하려고 initialScale 보다 작게 내리지는 않는다
+int InitialWindowScale(const AppConfig& config, int monitorWidth, int monitorHeight);
+
+// 그리고 읽을 화면 터치 버튼. buttons 는 kTouchButtons 안의 비트이고, dpadUp 이 false 면 위 버튼이 없는 좁은 방향 패드다
+struct TouchControls {
+    uint32_t buttons = kTouchButtons;
+    bool dpadUp = true;
+};
+
+// 화면 터치 버튼의 자리(창 픽셀). 없는 버튼(dpadUp 이 false 일 때의 위 버튼)은 크기 0 이다
+struct TouchLayout {
+    Rectangle dpadUp;
+    Rectangle dpadDown;
+    Rectangle dpadLeft;
+    Rectangle dpadRight;
+    Rectangle action;
+    Rectangle secondary;
+    Rectangle roll;
+    Rectangle skill;
+    Rectangle pause;
+};
+
+// 버튼 한 칸 크기는 화면 짧은 변에 비례하되 논리 픽셀(displayScale 배)로 정한 범위 안에 둔다. 방향 패드는 왼쪽 아래, A·B·C·S 는
+// 오른쪽 아래, 일시정지는 오른쪽 위 구석이다. 버튼을 숨겨도 다른 버튼 자리는 그대로다
+TouchLayout ComputeTouchLayout(int screenW, int screenH, float displayScale, bool dpadUp);
+
+// 키보드·마우스(터치 오버레이 포함)는 디버그 UI 가 잡고 있을 때 따로 끌 수 있다. 게임패드는 항상 읽는다.
+// 화면 터치 버튼은 touch 에 있는 것만 읽는다
+InputState PollInput(bool touchOverlay, bool readKeyboard = true, bool readMouse = true, const TouchControls& touch = {});
+// touch 에 있는 화면 터치 버튼을 그린다
+void DrawTouchOverlay(int screenW, int screenH, const TouchControls& touch = {});
 // 터치 버튼을 그리는 중이면 true 다. 게임이 화면 안내 문구를 키보드 대신 터치 버튼 기준으로 고를 때 쓴다
 bool IsTouchOverlayActive();
 std::optional<std::vector<uint8_t>> LoadAssetBytes(const char* path);
