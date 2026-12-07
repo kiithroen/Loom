@@ -41,7 +41,7 @@
 
 - 빌드: `Tools/vscode-loom` 에서 `npm ci` 후 `npm run package` 가 `Tools/loom-lang-<버전>.vsix` 를 만든다(esbuild 로 묶고 vsce 로 싼다). `npm run check` 는 타입 검사다
 - 설치: `code --install-extension Tools/loom-lang-<버전>.vsix`
-- 서버 찾기: `loom.server.path` 가 비면 작업 영역의 `build/{Release,RelWithDebInfo,Debug}/loom.exe` 중 가장 최근 것을 쓴다. 빌드 출력이 잠기지 않게 확장 전역 저장소로 복사해서 띄우고, 원본이 다시 빌드되면 서버를 다시 띄운다
+- 서버 찾기: `loom.server.path`(`loom.exe` 경로나 그 폴더)를 먼저 보고, 비었거나 거기 `loom.exe` 가 없으면 작업 영역의 `build/{Release,RelWithDebInfo,Debug}/loom.exe` 중 가장 최근 것을 쓴다(설정 경로가 틀렸으면 본 경로를 경고로 알린다). `build.bat` 은 Debug 만 빌드하므로 경로를 Release 로 고정하면 언어 서버를 고친 뒤 옛 판이 남는다. 빌드 출력이 잠기지 않게 확장 전역 저장소로 복사해서 띄우고, 원본이 다시 빌드되면 서버를 다시 띄운다
 - 설정: `loom.server.path`, `loom.hostSourceDirs`(호스트 정의로 가기에서 더 뒤질 C++ 폴더, 작업 영역 기준), `loom.trace.server`. 명령 `Loom: 언어 서버 다시 시작`
 - `.vsix` 는 저장소에 커밋하고 `node_modules`·`dist` 는 넣지 않는다
 

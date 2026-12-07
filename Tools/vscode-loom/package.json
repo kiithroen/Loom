@@ -2,7 +2,7 @@
   "name": "loom-lang",
   "displayName": "Loom Script",
   "description": "Loom 게임 스크립트 언어 지원: 문법 강조, 자동완성, 정의로 이동, 호버, 진단",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "publisher": "local",
   "engines": {
     "vscode": "^1.82.0"
@@ -19,7 +19,7 @@
   "scripts": {
     "build": "esbuild src/extension.ts --bundle --platform=node --format=cjs --external:vscode --outfile=dist/extension.js",
     "check": "tsc --noEmit",
-    "package": "npm run build && vsce package --no-dependencies --skip-license --allow-missing-repository -o ../loom-lang-0.2.0.vsix"
+    "package": "npm run build && vsce package --no-dependencies --skip-license --allow-missing-repository -o ../"
   },
   "contributes": {
     "languages": [
@@ -55,7 +55,7 @@
         "loom.server.path": {
           "type": "string",
           "default": "",
-          "description": "loom.exe 경로입니다. 비워 두면 작업 영역의 build 폴더에서 자동으로 찾습니다. 상대 경로는 첫 작업 영역 폴더 기준입니다."
+          "description": "loom.exe 경로나 loom.exe 가 든 폴더입니다. 비워 두면 작업 영역의 build 폴더(Release·RelWithDebInfo·Debug)에서 가장 최근에 빌드한 것을 씁니다. 상대 경로는 첫 작업 영역 폴더 기준입니다."
         },
         "loom.hostSourceDirs": {
           "type": "array",

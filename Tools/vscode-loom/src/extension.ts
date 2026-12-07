@@ -11,6 +11,7 @@ let context: vscode.ExtensionContext;
 let sourceWatcher: fs.FSWatcher | undefined;
 let restartTimer: NodeJS.Timeout | undefined;
 let warned = false;
+let warnedConfigured = false;
 // 시작·재시작이 겹치지 않게 직렬화하는 체인이다.
 let chain: Promise<void> = Promise.resolve();
 
@@ -23,16 +24,37 @@ function mtimeOf(file: string): number | undefined {
   }
 }
 
-// 설정 경로 우선, 없으면 작업 영역 build 폴더에서 수정 시각이 가장 최근인 loom.exe 를 고른다.
-function findServer(): string | undefined {
+// 설정값(loom.exe 경로나 그 폴더)을 exe 경로로 푼다. 상대 경로는 첫 작업 영역 폴더 기준이다.
+function resolveConfigured(configured: string, folders: readonly vscode.WorkspaceFolder[]): string {
+  const abs = path.isAbsolute(configured)
+    ? configured
+    : path.join(folders.length > 0 ? folders[0].uri.fsPath : process.cwd(), configured);
+  try {
+    if (fs.statSync(abs).isDirectory()) return path.join(abs, 'loom.exe');
+  } catch {
+    // 없는 경로는 그대로 돌려줘서 경고에 보인다.
+  }
+  return abs;
+}
+
+interface ServerChoice {
+  exe?: string;
+  missingConfigured?: string;  // 설정했지만 loom.exe 가 없던 경로
+}
+
+// 설정 경로 우선. 거기 없거나 설정이 비면 작업 영역 build 폴더에서 수정 시각이 가장 최근인 loom.exe 를 고른다.
+function findServer(): ServerChoice {
   const folders = vscode.workspace.workspaceFolders ?? [];
   const configured = vscode.workspace.getConfiguration('loom').get<string>('server.path', '').trim();
   if (configured) {
-    const abs = path.isAbsolute(configured)
-      ? configured
-      : folders.length > 0 ? path.join(folders[0].uri.fsPath, configured) : undefined;
-    return abs && mtimeOf(abs) !== undefined ? abs : undefined;
+    const exe = resolveConfigured(configured, folders);
+    if (mtimeOf(exe) !== undefined) return { exe };
+    return { exe: findInBuild(folders), missingConfigured: exe };
   }
+  return { exe: findInBuild(folders) };
+}
+
+function findInBuild(folders: readonly vscode.WorkspaceFolder[]): string | undefined {
   let best: string | undefined;
   let bestTime = -1;
   for (const folder of folders) {
@@ -118,18 +140,28 @@ function scheduleRestart(): void {
   }, RESTART_DEBOUNCE_MS);
 }
 
+// 경고는 기다리지 않는다(누를 때까지 시작·재시작 체인이 멈추지 않게).
+function warnWithSettings(message: string): void {
+  void vscode.window.showWarningMessage(message, '설정 열기').then(pick => {
+    if (pick === '설정 열기') {
+      void vscode.commands.executeCommand('workbench.action.openSettings', 'loom.server.path');
+    }
+  });
+}
+
 async function startOnce(): Promise<void> {
   await stopClient();
-  const original = findServer();
+  const { exe: original, missingConfigured } = findServer();
+  if (missingConfigured && !warnedConfigured) {
+    warnedConfigured = true;
+    warnWithSettings(original
+      ? `loom.server.path 에 loom.exe 가 없습니다(${missingConfigured}). 대신 build 폴더의 서버를 씁니다: ${original}`
+      : `loom.server.path 에 loom.exe 가 없습니다(${missingConfigured}). build.bat 으로 빌드하거나 경로를 고치세요.`);
+  }
   if (!original) {
-    if (!warned) {
+    if (!warned && !missingConfigured) {
       warned = true;
-      const pick = await vscode.window.showWarningMessage(
-        'loom.exe 를 찾지 못했습니다. build.bat 으로 빌드하거나 loom.server.path 를 설정하세요.',
-        '설정 열기');
-      if (pick === '설정 열기') {
-        await vscode.commands.executeCommand('workbench.action.openSettings', 'loom.server.path');
-      }
+      warnWithSettings('loom.exe 를 찾지 못했습니다. build.bat 으로 빌드하거나 loom.server.path 를 설정하세요.');
     }
     return;
   }
@@ -173,6 +205,8 @@ export function activate(ctx: vscode.ExtensionContext): void {
     vscode.commands.registerCommand('loom.restartServer', () => restart()),
     vscode.workspace.onDidChangeConfiguration(e => {
       if (e.affectsConfiguration('loom.server.path') || e.affectsConfiguration('loom.hostSourceDirs')) {
+        warned = false;
+        warnedConfigured = false;
         void restart();
       }
     }),
