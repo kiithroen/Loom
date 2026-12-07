@@ -269,7 +269,7 @@ bool RunReaderRequiredTest(std::string& reason) {
     s = "그대로";
     if (!ExpectReaderError(r, r.ReadInt(doc, "없음", "p", i), "p: 없음 가 없다", reason) ||
         !ExpectReaderError(r, r.ReadInt(doc, "f", "p", i), "p: f 가 정수가 아니다", reason) ||
-        !ExpectReaderError(r, r.ReadInt(doc, "big", "p", i), "p: big 가 정수가 아니다", reason) ||
+        !ExpectReaderError(r, r.ReadInt(doc, "big", "p", i), "p: big 가 int 범위를 넘는다", reason) ||
         !ExpectReaderError(r, r.ReadString(doc, "i", "p", s), "p: i 가 문자열이 아니다", reason) ||
         !ExpectReaderError(r, r.ReadBool(doc, "n", "", b), "n 가 불리언이 아니다", reason) ||
         !ExpectReaderError(r, r.ReadFloat(doc, "s", "p", f), "p: s 가 숫자가 아니다", reason)) {
@@ -333,6 +333,7 @@ bool RunReaderValuesTest(std::string& reason) {
         return false;
     }
     return ExpectReaderError(r, r.GetInt(items[2], "a[2]", i), "a[2]: 정수가 아니다", reason) &&
+           ExpectReaderError(r, r.GetInt(*doc.Find("big"), "big", i), "big: int 범위를 넘는다", reason) &&
            ExpectReaderError(r, r.GetString(items[0], "a[0]", s), "a[0]: 문자열이 아니다", reason) &&
            ExpectReaderError(r, r.ExpectObject(items[0], "a[0]"), "a[0]: 객체가 아니다", reason) &&
            ExpectReaderError(r, r.ExpectArray(doc, ""), "배열이 아니다", reason) && Expect(i == 1 && s == "x", reason, "실패해도 out 은 그대로");

@@ -632,6 +632,22 @@ const char* TypeName(const int64_t*) { return "정수가"; }
 const char* TypeName(const double*) { return "숫자가"; }
 const char* TypeName(const float*) { return "숫자가"; }
 
+// 값을 T 로 바꾸지 못한 까닭. int 는 정수 리터럴인데 범위를 넘는 경우를 따로 알린다
+template <typename T>
+std::string Mismatch(std::string_view key, const JsonValue&, const T* tag) {
+    return NotA(key, TypeName(tag));
+}
+std::string Mismatch(std::string_view key, const JsonValue& v, const int* tag) {
+    if (!v.IsInteger()) {
+        return NotA(key, TypeName(tag));
+    }
+    std::string reason;
+    if (!key.empty()) {
+        reason.append(key).append(" 가 ");
+    }
+    return reason.append("int 범위를 넘는다");
+}
+
 }  // namespace
 
 // Read*·Optional*·Get* 의 공통 본체. 실패해도 out 은 그대로다
@@ -643,7 +659,7 @@ static bool ReadMember(JsonReader& r, const JsonValue& obj, std::string_view key
     }
     T value{};
     if (!Convert(*v, value)) {
-        return r.Fail(path, NotA(key, TypeName(&value)));
+        return r.Fail(path, Mismatch(key, *v, &value));
     }
     out = std::move(value);
     return true;
@@ -653,7 +669,7 @@ template <typename T>
 static bool ReadValue(JsonReader& r, const JsonValue& v, std::string_view path, T& out) {
     T value{};
     if (!Convert(v, value)) {
-        return r.Fail(path, NotA({}, TypeName(&value)));
+        return r.Fail(path, Mismatch({}, v, &value));
     }
     out = std::move(value);
     return true;
