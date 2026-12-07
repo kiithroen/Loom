@@ -21,7 +21,7 @@
 |---|---|---|
 | `loomzero_sim` | `Room.*`, `World.*`, `WorldHost.cpp`, `CharacterAnim.*`, `Tuning.h` | 헤드리스 시뮬레이션. 테스트 실행 파일 `loom_tests_loomzero`(`Tests/LoomZeroTests.cpp`)도 링크한다 |
 | `loom_loomzero` | `Main.cpp`, `Renderer.*`, `Art.*`, `AtlasLayout.h` | 데스크톱 실행 파일, 웹 페이지(`loom_loomzero.html`), 안드로이드 공유 라이브러리(`loomzero` 플레이버, 앱 ID `com.loom.loomzero`) |
-| `loom_loomzero_capture` | `Capture.cpp`, `Renderer.*` | 숨긴 창에서 정해진 입력으로 월드를 돌려 정해진 틱의 화면을 PNG 시트로 남긴다. 게임과 같은 HDR 캔버스·블룸과 UI 레이어로 그리고 화면 배율(`kFrameScale`)에서 최종 패스를 거친 화면을 찍는다. 사용은 `loom_loomzero_capture [slash\|shot\|hurt] <출력.png>` 이다. 장면은 아래와 같다 |
+| `loom_loomzero_capture` | `Capture.cpp`, `Renderer.*`, `Art.*` | 숨긴 창에서 정해진 입력으로 월드를 돌려 정해진 틱의 화면을 PNG 시트로 남긴다. 게임과 같은 HDR 캔버스·블룸과 UI 레이어로 그리고 화면 배율(`kFrameScale`)에서 최종 패스를 거친 화면을 찍는다. 사용은 `loom_loomzero_capture [slash\|shot\|hurt] <출력.png>` 이다. 장면은 아래와 같다 |
 
 캡처 장면:
 

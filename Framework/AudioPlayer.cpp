@@ -99,16 +99,18 @@ void AudioPlayer::LoadBgm(int track, const std::vector<int16_t>& pcm) {
     }
     if (!pcm.empty()) {
         slot.wav = synth::EncodeWavPcm16Mono(pcm);
-        slot.music = LoadMusicStreamFromMemory(".wav", slot.wav.data(), static_cast<int>(slot.wav.size()));
-        slot.loaded = slot.music.stream.buffer != nullptr;
-        if (slot.loaded) {
-            slot.music.looping = true;
-        } else {
-            if (slot.music.ctxData != nullptr) {
-                UnloadMusicStream(slot.music);
+        if (!slot.wav.empty()) {
+            slot.music = LoadMusicStreamFromMemory(".wav", slot.wav.data(), static_cast<int>(slot.wav.size()));
+            slot.loaded = slot.music.stream.buffer != nullptr;
+            if (slot.loaded) {
+                slot.music.looping = true;
+            } else {
+                if (slot.music.ctxData != nullptr) {
+                    UnloadMusicStream(slot.music);
+                }
+                slot.music = Music{};
+                slot.wav.clear();
             }
-            slot.music = Music{};
-            slot.wav.clear();
         }
     }
     RefreshMusicState();

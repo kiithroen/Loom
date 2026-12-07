@@ -262,7 +262,7 @@ self 동사는 `framework::BindSelf`, 속성은 `framework::BindObjectProperty` 
 - `Boss`: `Intro` 에서 크기·체력·접촉 피해를 정하고 잠시 기다린 뒤 `Phase1` 로 간다
   - `Phase1`: 플레이어 쪽으로 걷기 → 뛰어들기(`HopAtPlayer`, 플레이어가 `RAM_RANGE` 안이면 대신 `WaitAnim("ram")` 뿔 찌르기) → 부채꼴 탄을 되풀이한다. 이 고리를 `watch (self.Hp * 2 <= self.MaxHp)` 로 감싸서, 체력이 절반 이하가 되면 하던 일을 그 자리에서 끊고 `else` 에서 `Enrage` 로 간다
   - `Enrage`: 잠시 막기를 켜고(샷을 튕겨 낸다) 몸부림친 뒤 `Phase2` 로 간다
-  - `Phase2`: 두 트랙이 동시에 돈다. 한쪽은 연속 뛰어들기, 다른 쪽은 더 넓은 부채꼴 탄이다. 두 트랙이 끝나면 `Phase2` 로 다시 들어가 되풀이한다
+  - `Phase2`: 두 트랙이 동시에 돈다. 한쪽은 연속 뛰어들기, 다른 쪽은 360도 8방향 링 탄이다. 두 트랙이 끝나면 `Phase2` 로 다시 들어가 되풀이한다
 - `Attacks.loom`: 잡몹·보스가 같이 쓰는 사격 패턴 함수(`FireSpread`: 한 방향을 가운데로 일정 각도 간격의 탄 여러 발)
 
 ## 입력과 개발 기능

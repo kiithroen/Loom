@@ -202,12 +202,12 @@
     "operators": {
       "patterns": [
         {
-          "name": "keyword.operator.assignment.loom",
-          "match": "\\+=|-=|\\*=|/=|="
-        },
-        {
           "name": "keyword.operator.comparison.loom",
           "match": "==|!=|<=|>=|<|>"
+        },
+        {
+          "name": "keyword.operator.assignment.loom",
+          "match": "\\+=|-=|\\*=|/=|="
         },
         {
           "name": "keyword.operator.logical.loom",

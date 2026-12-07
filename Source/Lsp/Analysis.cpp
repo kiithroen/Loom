@@ -1564,7 +1564,7 @@ std::vector<Diagnostic> Project::Compile(const CompileOptions& options) const {
 
 Position Project::PositionOf(int file, size_t offset) const {
     const SourceFile& f = *files_[file];
-    offset = std::min(offset, f.text.size());
+    offset = std::clamp(offset, f.lineStarts[0], f.text.size());
     auto it = std::upper_bound(f.lineStarts.begin(), f.lineStarts.end(), offset);
     int line = static_cast<int>(it - f.lineStarts.begin());
     size_t start = f.lineStarts[line - 1];

@@ -582,6 +582,18 @@ bool RunLspEdgeCasesTest(std::string& reason) {
            Expect(soloCleared, reason, "단독 파일 didClose 시 빈 진단 발행");
 }
 
+bool RunLspBomPositionTest(std::string& reason) {
+    loom::lsp::Project project;
+    const loom::Host host;
+    project.Build({{"bom.loom", "\xEF\xBB\xBFscript A { int x = 1; }"}}, host);
+    const loom::lsp::Position p0 = project.PositionOf(0, 0);
+    const loom::lsp::Position p2 = project.PositionOf(0, 2);
+    const loom::lsp::Position p3 = project.PositionOf(0, 3);
+    return Expect(p0.line == 1 && p0.column == 1, reason, "BOM 오프셋 0 위치") &&
+           Expect(p2.line == 1 && p2.column == 1, reason, "BOM 오프셋 2 위치") &&
+           Expect(p3.line == 1 && p3.column == 1, reason, "BOM 오프셋 3 위치");
+}
+
 }  // namespace
 
 void RunLspTests(int& passed, int& failed) {
@@ -594,4 +606,5 @@ void RunLspTests(int& passed, int& failed) {
     RunTest("Lsp/outline_semantic", RunLspOutlineSemanticTest, passed, failed);
     RunTest("Lsp/server_round_trip", RunLspServerRoundTripTest, passed, failed);
     RunTest("Lsp/edge_cases", RunLspEdgeCasesTest, passed, failed);
+    RunTest("Lsp/bom_position", RunLspBomPositionTest, passed, failed);
 }

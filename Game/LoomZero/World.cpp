@@ -349,7 +349,7 @@ std::string_view World::MobScript(const Mob& mob) const {
 
 // 몸통 전체가 문 높이 안에 든 채로 문에 붙어 그쪽으로 밀고 있으면 전환을 시작한다
 void World::TryEnterDoor() {
-    if (player_.hurtTicks > 0 || player_.deadTicks > 0) {
+    if (player_.hurtTicks > 0 || player_.deadTicks > 0 || IsSwinging()) {
         return;
     }
     const int side = player_.moveX;
@@ -432,6 +432,7 @@ void World::BeginScroll() {
     p.wallSliding = false;
     p.dashJump = false;
     p.swing = {};
+    p.anim.scripted = AnimOverride::None;
     current_ = t.toRoom;
     spawnStates_.assign(to.spawns.size(), {});
     t.phase = TransitionPhase::Scrolling;
@@ -855,6 +856,7 @@ void World::HurtPlayer(int damage, float sourceCenterX) {
     p.dashJump = false;
     p.wallSliding = false;
     p.swing = {};
+    p.anim.scripted = AnimOverride::None;
     Send(p.instance, "Hurt");
 }
 
@@ -876,6 +878,7 @@ void World::KillPlayer() {
     p.wallSliding = false;
     p.charge = 0;
     p.swing = {};
+    p.anim.scripted = AnimOverride::None;
     p.deadTicks = kTuning.respawnTicks;
 }
 

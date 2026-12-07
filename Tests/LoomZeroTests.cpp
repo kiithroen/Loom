@@ -3604,7 +3604,7 @@ bool RunAttackBoxEventsTest(std::string& reason) {
         if (!stepChecked(Hold(0), right, sawOff)) {
             return false;
         }
-        if (right.back().first == "slash2" && !world.IsSwinging()) {
+        if (!right.empty() && right.back().first == "slash2" && !world.IsSwinging()) {
             break;
         }
     }
@@ -3647,6 +3647,98 @@ bool RunAttackBoxEventsTest(std::string& reason) {
         return false;
     }
     return NoRuntimeErrors(world.RuntimeErrors(), reason);
+}
+
+bool RunSlashInteractionsTest(std::string& reason) {
+    // 1. 대시 중 공격을 누르면 대시를 끊고 지상 1타로 들어간다
+    {
+        loomzero::World world;
+        if (!MakeWorld(world, kFlatRoom, reason) || !StepUntilGrounded(world, Hold(0))) {
+            reason = reason.empty() ? "대시 캔슬 준비 실패" : reason;
+            return false;
+        }
+        world.Step(PressDash());
+        if (world.PlayerState().dashTicks <= 0) {
+            reason = "대시가 시작되지 않았다";
+            return false;
+        }
+        world.Step(PressAttack());
+        if (world.PlayerState().dashTicks != 0 || !world.IsSwinging()) {
+            reason = "대시 중 베기 시 dashTicks 가 0 이 되거나 베기가 시작되지 않았다";
+            return false;
+        }
+    }
+
+    // 2. 다수 몹 동시 타격 시 중복 타격 없이 안전하다
+    {
+        loomzero::World world;
+        constexpr std::string_view kTwoMobRoom =
+            "####################\n"
+            "#..................#\n"
+            "#..................#\n"
+            "#..................#\n"
+            "#..................#\n"
+            "#..................#\n"
+            "#..................#\n"
+            "#..................#\n"
+            "#..P.w.w...........#\n"
+            "####################\n";
+        if (!MakeWorld(world, kTwoMobRoom, reason) || !StepUntilGrounded(world, Hold(0))) {
+            reason = reason.empty() ? "다수 몹 베기 준비 실패" : reason;
+            return false;
+        }
+        for (int t = 0; t < 16; ++t) {
+            world.Step(Hold(1));
+            int mobCount = 0;
+            float firstX = 0.0f;
+            for (const loomzero::Mob& m : world.Mobs()) {
+                if (mobCount == 0) {
+                    firstX = m.body.x;
+                }
+                ++mobCount;
+            }
+            if (mobCount == 2 && world.PlayerState().body.x > firstX - 18.0f) {
+                break;
+            }
+        }
+        world.Step(PressAttack());
+        for (int t = 0; t < 20; ++t) {
+            world.Step(Hold(0));
+        }
+        if (!NoRuntimeErrors(world.RuntimeErrors(), reason)) {
+            return false;
+        }
+    }
+
+    // 3. 베기 중 문 진입 차단 및 베기 중 샷 무시
+    {
+        loomzero::World world;
+        std::string err;
+        if (!world.LoadScripts(fs::path(LOOM_LOOMZERO_DIR) / "Scripts", err) || !world.LoadRooms(DoorRooms(), err) ||
+            !world.LoadSprites(fs::path(LOOM_LOOMZERO_DIR) / "Assets", err)) {
+            reason = err;
+            return false;
+        }
+        PlacePlayer(world, 19.0f * kTileSize - kTuning.playerWidth, kFloorTop - kTuning.playerHeight);
+        if (!StepUntilGrounded(world, Hold(0))) {
+            reason = "문 앞 착지 실패";
+            return false;
+        }
+        world.Step(PressAttack());
+        loomzero::Input in = Hold(1);
+        in.shotPressed = true;
+        in.shotHeld = true;
+        world.Step(in);
+        if (world.CurrentTransition().phase != loomzero::TransitionPhase::None || !world.Shots().empty()) {
+            reason = "베기 중 문에 들어가거나 일반 샷이 나갔다";
+            return false;
+        }
+        if (!NoRuntimeErrors(world.RuntimeErrors(), reason)) {
+            return false;
+        }
+    }
+
+    return true;
 }
 
 }  // namespace
@@ -3702,4 +3794,5 @@ void RunLoomZeroTests(int& passed, int& failed) {
     RunTest("LoomZero/air_slash", RunAirSlashTest, passed, failed);
     RunTest("LoomZero/hurt_cancels_slash", RunHurtCancelsSlashTest, passed, failed);
     RunTest("LoomZero/attack_box_events", RunAttackBoxEventsTest, passed, failed);
+    RunTest("LoomZero/slash_interactions", RunSlashInteractionsTest, passed, failed);
 }

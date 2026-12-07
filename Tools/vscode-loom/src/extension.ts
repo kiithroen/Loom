@@ -17,6 +17,7 @@ let warned = false;
 let warnedConfigured = false;
 // 시작·재시작이 겹치지 않게 직렬화하는 체인이다.
 let chain: Promise<void> = Promise.resolve();
+let disposed = false;
 
 function mtimeOf(file: string): number | undefined {
   try {
@@ -33,7 +34,7 @@ function resolveConfigured(configured: string, folders: readonly vscode.Workspac
     ? configured
     : path.join(folders.length > 0 ? folders[0].uri.fsPath : process.cwd(), configured);
   try {
-    if (fs.statSync(abs).isDirectory()) return path.join(abs, 'loom.exe');
+    if (fs.statSync(abs).isDirectory()) return path.join(abs, EXE_NAME);
   } catch {
     // 없는 경로는 그대로 돌려줘서 경고에 보인다.
   }
@@ -153,7 +154,9 @@ function warnWithSettings(message: string): void {
 }
 
 async function startOnce(): Promise<void> {
+  if (disposed) return;
   await stopClient();
+  if (disposed) return;
   const { exe: original, missingConfigured } = findServer();
   if (missingConfigured && !warnedConfigured) {
     warnedConfigured = true;
@@ -192,8 +195,13 @@ async function startOnce(): Promise<void> {
   client = next;
   try {
     await next.start();
+    if (disposed) {
+      await next.stop();
+    }
   } catch (e) {
-    void vscode.window.showErrorMessage(`Loom 언어 서버를 시작하지 못했습니다. ${e instanceof Error ? e.message : String(e)}`);
+    if (!disposed) {
+      void vscode.window.showErrorMessage(`Loom 언어 서버를 시작하지 못했습니다. ${e instanceof Error ? e.message : String(e)}`);
+    }
   }
 }
 
@@ -203,6 +211,7 @@ function restart(): Promise<void> {
 }
 
 export function activate(ctx: vscode.ExtensionContext): void {
+  disposed = false;
   context = ctx;
   fileWatcher = vscode.workspace.createFileSystemWatcher('**/{*.loom,host_manifest.json}');
   ctx.subscriptions.push(
@@ -221,7 +230,9 @@ export function activate(ctx: vscode.ExtensionContext): void {
 }
 
 export async function deactivate(): Promise<void> {
+  disposed = true;
   if (restartTimer) clearTimeout(restartTimer);
   sourceWatcher?.close();
-  await stopClient();
+  chain = chain.then(stopClient, stopClient);
+  await chain;
 }

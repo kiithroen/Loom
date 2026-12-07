@@ -823,6 +823,37 @@ bool RunGentleShapeQueryTest(std::string& reason) {
     return RaysMatchSamples(map, 10.0f * kS, 6.0f * kS, reason);
 }
 
+// 내리막길 아래에 반칸 블록(_)이나 1칸 벽(#)이 있을 때 뚫고 지나가지 않고 벽에 막혀야 한다
+bool RunDownhillFootWallTest(std::string& reason) {
+    const auto check = [&](const AsciiGrid& map, float dx, const char* what) {
+        const TileGrid grid = map.View();
+        float x = 5.0f * kS + 6.5f;
+        float y = 2.0f * kS - 6.5f - kH * 0.5f;
+        for (int t = 0; t < 12; ++t) {
+            const framework::TileMove move = framework::MoveBox(grid, x, y, kW, kH, dx, 2.0f, true);
+            if (x < 5.0f * kS + kW * 0.5f - 1e-3f) {
+                reason = std::string(what) + ": 내리막 아래 벽을 뚫고 들어갔다 (x=" + Num(x) + ")";
+                return false;
+            }
+            if (move.hitWall) {
+                return true;
+            }
+        }
+        reason = std::string(what) + ": 벽에 닿지 않았다 (x=" + Num(x) + ")";
+        return false;
+    };
+    const AsciiGrid halfMap{{"........", "...._/..", "########"}};
+    const AsciiGrid solidMap{{"........", "....#/..", "########"}};
+    if (!check(halfMap, -1.5f, "걷기+반칸 블록") || !check(solidMap, -3.0f, "대시+1칸 벽")) {
+        return false;
+    }
+    if (!framework::BlockedBeside(halfMap.View(), 5.0f * kS + kW * 0.5f, 2.0f * kS - 1.5f - kH * 0.5f, kW, kH, -1)) {
+        reason = "BlockedBeside 가 내리막 아래 반칸 블록을 막지 못했다";
+        return false;
+    }
+    return true;
+}
+
 }  // namespace
 
 void RunTileCollisionTests(int& passed, int& failed) {
@@ -841,4 +872,5 @@ void RunTileCollisionTests(int& passed, int& failed) {
     RunTest("TileCollision/gentle_joined", RunGentleJoinedTest, passed, failed);
     RunTest("TileCollision/gentle_shape_query", RunGentleShapeQueryTest, passed, failed);
     RunTest("TileCollision/standing_slope_dy", RunStandingSlopeDyTest, passed, failed);
+    RunTest("TileCollision/downhill_foot_wall", RunDownhillFootWallTest, passed, failed);
 }

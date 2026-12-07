@@ -427,6 +427,31 @@ bool RunCoyoteJumpTest(std::string& reason) {
         reason = "땅에서 뛴 뒤 공중에서 다시 누른 점프가 또 뛰었다";
         return false;
     }
+    // 공중 스폰 첫 틱에는 코요테 시간이 없다
+    {
+        sideview::World airWorld;
+        constexpr std::string_view kAirSpawnRoom =
+            "####################\n"
+            "#..P...............#\n"
+            "#..................#\n"
+            "#..................#\n"
+            "#..................#\n"
+            "#..................#\n"
+            "#..................#\n"
+            "#..................#\n"
+            "#..................#\n"
+            "####################\n";
+        if (!MakeWorld(airWorld, kAirSpawnRoom, reason)) {
+            return false;
+        }
+        airWorld.Step(Hold(0));
+        const float vyAir = airWorld.PlayerState().body.vy;
+        airWorld.Step(PressJump());
+        if (airWorld.PlayerState().body.vy < vyAir) {
+            reason = "공중 스폰 직후 코요테 점프가 뛰었다";
+            return false;
+        }
+    }
     return NoRuntimeErrors(world.RuntimeErrors(), reason);
 }
 

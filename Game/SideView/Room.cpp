@@ -264,10 +264,10 @@ namespace {
 
 // 칸 (tx, ty) 쪽으로 이웃 칸 (nx, ty) 가 맞댄 변의 높이(반칸 수). 고체는 칸 높이 전체다
 int FacingEdge(const Room& room, int nx, int ty, int side) {
-    const framework::TileShape shape = room.ShapeAt(nx, ty);
-    if (shape == framework::TileShape::Solid) {
+    if (room.IsWall(nx, ty)) {
         return 2;
     }
+    const framework::TileShape shape = room.ShapeAt(nx, ty);
     const framework::SlopeEdges e = framework::SlopeEdgesOf(shape);
     return side > 0 ? e.left : e.right;
 }

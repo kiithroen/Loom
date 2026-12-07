@@ -165,8 +165,15 @@ void World::RegisterHost() {
                       };
                       return loom::WaitResult<>::Pending(
                           [swinging] {
-                              const Player* p = swinging();
-                              return p == nullptr || p->anim.animator.IsFinished();
+                              Player* p = swinging();
+                              if (p == nullptr) {
+                                  return true;
+                              }
+                              if (p->anim.animator.IsFinished()) {
+                                  p->swing = {};
+                                  return true;
+                              }
+                              return false;
                           },
                           [swinging] {
                               if (Player* p = swinging()) {

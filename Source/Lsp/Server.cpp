@@ -2,6 +2,8 @@
 
 #include <algorithm>
 #include <cctype>
+#include <cerrno>
+#include <cstdlib>
 #include <filesystem>
 #include <fstream>
 #include <iostream>
@@ -622,7 +624,7 @@ void Server::Handle(const JsonValue& message) {
                 std::string dirKey = PathKey(FromFsPath(ToFsPath(path).parent_path()));
                 for (auto& [projKey, entry] : projects_) {
                     if ((!entry->singleFile.empty() && PathKey(entry->singleFile) == key) ||
-                        (!entry->dir.empty() && PathKey(entry->dir) == dirKey)) {
+                        (entry->singleFile.empty() && !entry->dir.empty() && PathKey(entry->dir) == dirKey)) {
                         entry->dirty = entry->diagnosticsDirty = true;
                     }
                 }
@@ -800,7 +802,8 @@ void Server::EnsureBuilt(ProjectEntry& entry) {
         // 게임 런타임(ScriptRuntime::LoadDirectory)과 같이 파일 이름 순서로 컴파일한다
         std::error_code ec;
         for (const auto& item : fs::directory_iterator(ToFsPath(entry.dir), ec)) {
-            if (item.is_regular_file() && item.path().extension() == ".loom") {
+            std::error_code itemEc;
+            if (item.is_regular_file(itemEc) && !itemEc && item.path().extension() == ".loom") {
                 paths.push_back(FromFsPath(item.path()));
             }
         }
@@ -1085,11 +1088,12 @@ void Server::DiscoverProjects() {
                 return;
             }
             std::string name = FromFsPath(item.path().filename());
-            if (item.is_directory()) {
+            std::error_code itemEc;
+            if (item.is_directory(itemEc) && !itemEc) {
                 if (!name.starts_with(".") && !name.starts_with("build") && name != "node_modules" && name != "dist") {
                     subdirs.push_back(item.path());
                 }
-            } else if (firstLoom.empty() && item.path().extension() == ".loom") {
+            } else if (!itemEc && firstLoom.empty() && item.path().extension() == ".loom") {
                 firstLoom = FromFsPath(item.path());
             }
         }

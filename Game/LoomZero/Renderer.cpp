@@ -320,9 +320,6 @@ void AddExplosionLights(const World& world, int camX, std::span<framework::Point
     }
 }
 
-// 방 하나를 그린다. camX 는 그 방 좌표에서의 카메라 x 다. 뒷벽, 횃불, 고체·경사·발판·문 순서로 층마다 모아 그린다
-// (층마다 머티리얼이 달라 층을 섞으면 칸마다 배치가 끊긴다). 뒷벽과 고체·경사·발판·문은 지금 점광원을 확산으로 받고,
-// 고체·경사·발판은 림 라이트도 받는다
 // 방 타일 중 카메라 화면에 걸친 것을 목록 순서대로 그린다
 void DrawRoomTiles(const SpriteSheet& sheet, const std::vector<RoomTile>& tiles, int camX) {
     for (const RoomTile& tile : tiles) {

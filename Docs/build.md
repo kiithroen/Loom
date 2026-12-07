@@ -21,7 +21,7 @@
 | `build.bat survivor` | 서바이버 샘플·캡처 도구·벤치·`loom_tests_survivor` 만 빌드하고, 서바이버 매니페스트를 다시 쓰고, 그 테스트만 돈다 |
 | `build.bat --update` | 골든 기대 파일을 지금 출력으로 다시 쓴다(기대 파일은 공통 테스트에만 있다). 대상과 함께 줄 수 있다. 쓴 뒤 `git diff` 로 바뀐 줄을 눈으로 확인한다 |
 | `bench.bat [적 수...]` | 서바이버 적 층 비교 벤치(`loom_survivor_bench`)를 Release 로 빌드해 돌리고 층·적 수마다 마크다운 표 한 줄을 찍는다(기본 적 수 100·300·1000, [`sample_survivor.md`](sample_survivor.md) "층 비교 벤치") |
-| `build-web.bat` | 처음이면 `build-web/` 에 Emscripten/Ninja 로 구성하고 웹 대상(탑다운·횡스크롤·서바이버와 서바이버 웹어셈블리 벤치)을 Release 로 빌드한다 |
+| `build-web.bat` | 처음이면 `build-web/` 에 Emscripten/Ninja 로 구성하고 웹 대상(탑다운·횡스크롤·LoomZero·서바이버와 서바이버 웹어셈블리 벤치)을 Release 로 빌드한다 |
 | `package-web.bat [topview\|sideview\|loomzero\|survivor]` | `build-web.bat` 을 돌린 뒤 한 게임의 올릴 파일(`index.html`·`loom_<게임>.js`·`.wasm`·`.data`)과 서드파티 고지(`THIRD_PARTY_LICENSES.txt`)를 모아 zip 으로 묶는다. 탑다운(기본)은 `dist\web\`·`dist\loom-web.zip`, 나머지는 `dist\web-<게임>\`·`dist\loom-<게임>-web.zip` 이다. zip 은 `index.html` 이 맨 위에 있어 HTML5 게임 호스팅에 그대로 올린다 |
 | `build-android.bat [topview\|sideview\|loomzero\|survivor]` | `Android/` Gradle 래퍼로 디버그 APK 를 만든다. 게임마다 제품 플레이버 하나이고, 게임을 주지 않으면 모든 플레이버를 빌드한다(`assembleDebug`, 주면 `assemble<게임>Debug`) |
 | `build-android.bat [topview\|sideview\|loomzero\|survivor] --release` | 서명한 릴리스 AAB(스토어 업로드용, `bundle…Release`)와 APK(기기 설치 확인용, `assemble…Release`)를 만든다. 서명 정보가 없으면 네이티브 빌드 전에 멈춘다(아래 "안드로이드 릴리스 서명") |
@@ -29,7 +29,7 @@
 | `run-web.bat [topview\|sideview\|loomzero\|survivor] [포트]` | `build-web.bat` 으로 웹 대상을 증분 빌드한 뒤 `build-web/` 을 로컬 서버(`Tools/serve_web.py`)로 띄우고 그 게임 페이지를 브라우저로 연다(기본은 탑다운·포트 `8000`). 서버는 모든 응답에 `Cache-Control: no-store` 를 붙여 다시 빌드한 wasm·js·data 를 브라우저가 캐시에서 꺼내 쓰지 않게 한다 |
 | `python Tools/generate_survivor_atlas.py [--preview <경로>]` | 서바이버 픽셀아트 아틀라스(`Game/Survivor/Assets/atlas.png`)와 사각형·팔레트 헤더(`Game/Survivor/AtlasLayout.h`)를 다시 만든다(Pillow 필요). 스프라이트를 고친 뒤 돌리고 두 파일을 함께 커밋한다 |
 | `py -3 Tools/generate_atlas.py` | 탑다운 픽셀아트 아틀라스(`Game/TopView/Assets/atlas.png`)와 연출 스프라이트 영역 헤더(`Game/TopView/AtlasFx.h`)를 다시 만든다(Pillow 필요, 연출은 `Tools/atlas_fx.py`). 스프라이트를 고치면 이것을 돌리고 둘을 함께 커밋한다 |
-| `python Tools/export_aseprite.py <원본 폴더> <출력 폴더>` | 원본 폴더의 Aseprite 파일을 시트 PNG·JSON 으로 출력 폴더에 내보낸다(Aseprite 필요, 설정은 [`sprite_animation.md`](sprite_animation.md)). 횡스크롤 캐릭터는 `Game/SideView/Sprites` → `Game/SideView/Assets` 이고, 원본을 고친 뒤 돌려 원본과 시트를 함께 커밋한다 |
+| `python Tools/export_aseprite.py <원본 폴더> <출력 폴더>` | 원본 폴더의 Aseprite 파일을 시트 PNG·JSON 으로 출력 폴더에 내보낸다(Aseprite 필요, 설정은 [`sprite_animation.md`](sprite_animation.md)). 횡스크롤·LoomZero 캐릭터는 `Game/SideView/Sprites` → `Game/SideView/Assets`(`Game/LoomZero/`도 같은 방식)이고, 원본을 고친 뒤 돌려 원본과 시트를 함께 커밋한다 |
 | `python Tools/make_color_lut.py <출력.png> [--size N]` | 색 보정 LUT 의 항등 스트립 PNG(한 변 N 칸, 기본 16)를 만든다(Pillow 필요, 배치는 [`architecture.md`](architecture.md) HDR 후처리). 게임 화면 캡처 옆에 붙여 이미지 편집기에서 함께 색 보정한 뒤 LUT 부분만 잘라 게임 에셋으로 쓴다 |
 | `loom check` | 게임 빌드 없이 호스트 매니페스트(`--host`) 기준으로 `.loom` 파일·디렉터리를 컴파일 검사한다 |
 | `loom lsp` | stdin/stdout 으로 언어 서버를 돌린다. 편집기 확장이 띄운다([`editor.md`](editor.md)) |
@@ -60,7 +60,7 @@
 
 ## 저장 파일 위치
 
-설정·진행 저장 파일은 `Framework/Storage.h` 로 읽고 쓴다. 프레임워크 공통 옵션은 `settings.txt` 에 남는다([`architecture.md`](architecture.md) 공통 옵션). 탑다운 샘플은 `storageId` 가 `LoomDungeon` 이고 `settings.txt` 와 메타 진행 `progress.txt` 를 쓴다. 횡스크롤·서바이버는 `storageId` 를 두지 않아 옵션이 실행 중에만 남는다.
+설정·진행 저장 파일은 `Framework/Storage.h` 로 읽고 쓴다. 프레임워크 공통 옵션은 `settings.txt` 에 남는다([`architecture.md`](architecture.md) 공통 옵션). 탑다운 샘플은 `storageId` 가 `LoomDungeon` 이고 `settings.txt` 와 메타 진행 `progress.txt` 를 쓴다. 횡스크롤·LoomZero·서바이버는 `storageId` 를 두지 않아 옵션이 실행 중에만 남는다.
 
 | 플랫폼 | 위치 |
 |---|---|

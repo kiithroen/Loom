@@ -359,7 +359,8 @@ bool BoxFits(const TileGrid& grid, float x, float y, float w, float h) {
 bool BlockedBeside(const TileGrid& grid, float x, float y, float w, float h, int side) {
     const float halfW = w * 0.5f;
     const float halfH = h * 0.5f;
-    const float stepUp = BuriedDepth(StandingGrade(grid, x, y, h), halfW + 1.0f, h);
+    const float slopeDy = StandingSlopeDy(grid, x, y, w, h);
+    const float stepUp = static_cast<float>(side) * slopeDy < 0.0f ? BuriedDepth(std::fabs(slopeDy), halfW + 1.0f, h) : 0.0f;
     int column = 0;
     return HorizontalBlock(grid, x, x + static_cast<float>(side), halfW, y - halfH, y + halfH - stepUp, column);
 }
@@ -383,8 +384,9 @@ TileMove MoveBox(const TileGrid& grid, float& x, float& y, float w, float h, flo
     const float startX = x;
     if (dx != 0.0f) {
         const float nx = x + dx;
-        // 앞 모서리가 칸 경계에 닿을 때 발 가운데는 옮기기 전보다 가로 이동만큼 더 나아가 있어, 앞 모서리는 그만큼 더 묻힌다
-        const float stepUp = BuriedDepth(StandingGrade(grid, x, y, h), halfW + std::fabs(dx), h);
+        // 앞 모서리가 칸 경계에 닿을 때 발 가운데는 옮기기 전보다 가로 이동만큼 더 나아가 있어, 앞 모서리는 그만큼 더 묻힌다. 오르막일 때만 턱을 넘긴다
+        const float slopeDy = StandingSlopeDy(grid, x, y, w, h);
+        const float stepUp = dx * slopeDy < 0.0f ? BuriedDepth(std::fabs(slopeDy), halfW + std::fabs(dx), h) : 0.0f;
         int column = 0;
         if (HorizontalBlock(grid, x, nx, halfW, y - halfH, y + halfH - stepUp, column)) {
             x = dx > 0.0f ? Origin(grid, column) - halfW : Origin(grid, column + 1) + halfW;

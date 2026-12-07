@@ -2,9 +2,6 @@
 
 #include "TestSupport.h"
 
-// TestSupport.h 는 게임마다 선언을 두므로 이 대상의 실행 함수는 여기서 선언한다
-void RunLoomZeroTests(int& passed, int& failed);
-
 void RunTestBundle(bool update, int& passed, int& failed) {
     if (update) {
         return;

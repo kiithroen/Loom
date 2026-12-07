@@ -10,6 +10,7 @@ script Player
     // Air 를 나가면(착지·벽 미끄럼·맞음) 버린다
     const int COYOTE = 0.1s;
     int _coyote = 0;
+    bool _wasGrounded = false;  // 실제로 땅을 밟은 적이 있을 때만 코요테 시간을 준다(공중 스폰 첫 틱 제외)
 
     // 샷 키를 누르면 바로 일반 샷을 쏘고 누르고 있는 틱을 센다. CHARGE_START 부터 모으는 중, CHARGE_FULL 부터 다 모은 것이고,
     // 다 모은 채 떼면 차지샷이 나간다. 어느 상태에서나 쏘고 모은다
@@ -106,9 +107,13 @@ script Player
             }
             if (!IsGrounded())
             {
-                _coyote = COYOTE;
+                if (_wasGrounded)
+                {
+                    _coyote = COYOTE;
+                }
                 go Air;
             }
+            _wasGrounded = true;
         }
     }
 
@@ -125,9 +130,13 @@ script Player
             }
             if (!IsGrounded())
             {
-                _coyote = COYOTE;
+                if (_wasGrounded)
+                {
+                    _coyote = COYOTE;
+                }
                 go Air;
             }
+            _wasGrounded = true;
             if (!IsDashing())
             {
                 go Ground;
@@ -174,6 +183,7 @@ script Player
             }
             if (IsGrounded())
             {
+                _wasGrounded = true;
                 go Ground;
             }
             if (PushingWall() != 0 && !IsSliding())
@@ -217,6 +227,7 @@ script Player
         {
             if (IsGrounded())
             {
+                _wasGrounded = true;
                 go Ground;
             }
             if (_jumpBuffer > 0)
