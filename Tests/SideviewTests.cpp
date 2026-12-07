@@ -109,6 +109,19 @@ constexpr std::string_view kLedgeRoom =
     "#.P...........######\n"
     "####################\n";
 
+// 왼쪽 위 선반에서 시작한다. 오른쪽으로 걸어 나가면 바닥까지 다섯 칸을 떨어진다
+constexpr std::string_view kShelfRoom =
+    "####################\n"
+    "#..................#\n"
+    "#..................#\n"
+    "#.P................#\n"
+    "######.............#\n"
+    "######.............#\n"
+    "######.............#\n"
+    "######.............#\n"
+    "######.............#\n"
+    "####################\n";
+
 // 문으로 이어진 세 방 A(시작, 20칸) - B(40칸) - C(20칸). 문은 모두 5~8번째 줄이다. A·B 에 잡몹이 하나씩 있다
 constexpr std::string_view kDoorRoomA =
     "####################\n"
@@ -330,6 +343,87 @@ bool RunJumpBufferTest(std::string& reason) {
     }
     if (!rose) {
         reason = "착지 직전에 누른 점프가 착지 뒤에 나가지 않았다";
+        return false;
+    }
+    return NoRuntimeErrors(world.RuntimeErrors(), reason);
+}
+
+// 코요테 시간: 걸어서 선반을 나간 뒤 잠깐은 공중에서도 뛰고, 그 시간이 지나면 못 뛴다. 시간 길이는 스크립트 상수라 옮겨 적지 않고
+// 나간 뒤 기다린 틱을 늘려 가며 뛸 수 있는 구간이 앞쪽에 한 덩어리로 끝나는지 본다. 코요테 점프 뒤나 땅에서 뛴 뒤에는 다시 못 뛴다
+bool RunCoyoteJumpTest(std::string& reason) {
+    // 선반을 나간 틱 뒤 delay 틱을 더 걷고 점프를 누른다. 누른 틱에 뛰어오르면 1, 아니면 0, 누르기 전에 착지했으면 -1.
+    // secondJump 에는 뛴 뒤 떼었다 다시 누른 점프가 또 뛰었는지를 넣는다
+    auto tryJump = [&](int delay, bool& secondJump) -> int {
+        secondJump = false;
+        sideview::World world;
+        if (!MakeWorld(world, kShelfRoom, reason) || !StepUntilGrounded(world, Hold(0))) {
+            return -1;
+        }
+        const sideview::Body& body = world.PlayerState().body;
+        for (int t = 0; t < kTickLimit && body.grounded; ++t) {
+            world.Step(Hold(1));
+        }
+        for (int i = 0; i < delay && !body.grounded; ++i) {
+            world.Step(Hold(1));
+        }
+        if (body.grounded) {
+            return -1;
+        }
+        world.Step(PressJump(1));
+        if (body.vy >= 0.0f) {
+            return 0;
+        }
+        world.Step(Hold(1));
+        const float vyBefore = body.vy;
+        world.Step(PressJump(1));
+        secondJump = body.vy < vyBefore;
+        return 1;
+    };
+    // 나간 바로 다음 틱은 땅 상태가 아직 점프를 받는다. 그 뒤로도 뛸 수 있어야 코요테 시간이다
+    bool second = false;
+    if (tryJump(1, second) != 1) {
+        reason = reason.empty() ? "선반을 나간 뒤 한 틱 지나 누른 점프가 나가지 않았다" : reason;
+        return false;
+    }
+    if (second) {
+        reason = "코요테 점프 뒤에 다시 누른 점프가 또 뛰었다";
+        return false;
+    }
+    int expired = -1;
+    for (int delay = 2; delay < kTickLimit; ++delay) {
+        const int result = tryJump(delay, second);
+        if (result < 0) {
+            break;
+        }
+        if (result == 1 && expired >= 0) {
+            reason = "코요테 시간이 지난 뒤(" + std::to_string(expired) + "틱) " + std::to_string(delay) + "틱에 다시 뛰었다";
+            return false;
+        }
+        if (result == 1 && second) {
+            reason = "코요테 점프 뒤에 다시 누른 점프가 또 뛰었다";
+            return false;
+        }
+        if (result == 0 && expired < 0) {
+            expired = delay;
+        }
+    }
+    if (expired < 0) {
+        reason = "착지할 때까지 코요테 시간이 끝나지 않았다";
+        return false;
+    }
+    // 땅에서 뛰어 떠났으면 코요테 시간이 없다
+    sideview::World world;
+    if (!MakeWorld(world, kFlatRoom, reason) || !StepUntilGrounded(world, Hold(0))) {
+        reason = reason.empty() ? "시작 바닥에 서지 않았다" : reason;
+        return false;
+    }
+    const sideview::Body& body = world.PlayerState().body;
+    world.Step(PressJump());
+    world.Step(Hold(0));
+    const float vyBefore = body.vy;
+    world.Step(PressJump());
+    if (body.vy < vyBefore) {
+        reason = "땅에서 뛴 뒤 공중에서 다시 누른 점프가 또 뛰었다";
         return false;
     }
     return NoRuntimeErrors(world.RuntimeErrors(), reason);
@@ -3846,6 +3940,7 @@ void RunSideviewTests(int& passed, int& failed) {
     RunTest("Sideview/player_lands", RunPlayerLandsTest, passed, failed);
     RunTest("Sideview/jump_height", RunJumpHeightTest, passed, failed);
     RunTest("Sideview/jump_buffer", RunJumpBufferTest, passed, failed);
+    RunTest("Sideview/coyote_jump", RunCoyoteJumpTest, passed, failed);
     RunTest("Sideview/wall_stops_run", RunWallStopsRunTest, passed, failed);
     RunTest("Sideview/walker_patrol", RunWalkerPatrolTest, passed, failed);
     RunTest("Sideview/offscreen_cull", RunOffscreenCullTest, passed, failed);

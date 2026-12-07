@@ -248,6 +248,7 @@ self 동사는 `framework::BindSelf`, 속성은 `framework::BindObjectProperty` 
 
 - `Player`: `Ground`·`Dashing`·`Sliding`·`Air`·`WallSlide`·`Hurt` 상태
   - 누른 점프를 몇 틱 기억했다가(점프 버퍼) 땅에 닿으면 뛰고 벽에 붙으면 벽점프한다. 키를 떼면 `CutJump` 한다
+  - 걷거나 대시하다 낭떠러지를 나가면 잠깐(코요테 시간, 스크립트 상수) 공중에서도 뛴다. 대시로 나갔으면 대시 점프다. 뛰어서 땅을 떠났거나 `Air` 를 나가면(착지·벽 미끄럼·맞음) 코요테 시간은 없다
   - 땅에서 아래를 누른 채 뛰면 `DropThrough` 를 먼저 해 보고, 안 되면 그냥 뛴다
   - 땅에서만 대시한다(`Dashing`). 대시 중에 뛰면 대시 점프다
   - 땅에서 아래를 누른 채 대시하면, 슬라이드를 얻었을 때(`HasAbility(Ability.Slide)`) `Slide` 하고 `Sliding` 으로 간다. `Sliding` 은 점프 누름을 받지 않고 `IsSliding` 이 꺼지면 `Ground` 로 간다. `Ground` 에서 `IsSliding` 이면(천장 밑에서 다시 시작했거나 맞은 뒤 내려앉았으면) 바로 `Sliding` 으로 간다

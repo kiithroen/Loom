@@ -6,6 +6,11 @@ script Player
     const int JUMP_BUFFER = 6;
     int _jumpBuffer = 0;
 
+    // 걷거나 대시하다 낭떠러지를 나간 뒤 잠깐은 공중에서도 땅에서처럼 뛴다(코요테 시간). 뛰어서 땅을 떠났으면 주지 않고,
+    // Air 를 나가면(착지·벽 미끄럼·맞음) 버린다
+    const int COYOTE = 0.1s;
+    int _coyote = 0;
+
     // 샷 키를 누르면 바로 일반 샷을 쏘고 누르고 있는 틱을 센다. CHARGE_START 부터 모으는 중, CHARGE_FULL 부터 다 모은 것이고,
     // 다 모은 채 떼면 차지샷이 나간다. 어느 상태에서나 쏘고 모은다
     const int CHARGE_START = 0.25s;
@@ -50,6 +55,10 @@ script Player
         if (_jumpBuffer > 0)
         {
             _jumpBuffer--;
+        }
+        if (_coyote > 0)
+        {
+            _coyote--;
         }
         if (_shotHeld >= 0)
         {
@@ -97,6 +106,7 @@ script Player
             }
             if (!IsGrounded())
             {
+                _coyote = COYOTE;
                 go Air;
             }
         }
@@ -115,6 +125,7 @@ script Player
             }
             if (!IsGrounded())
             {
+                _coyote = COYOTE;
                 go Air;
             }
             if (!IsDashing())
@@ -147,8 +158,20 @@ script Player
 
     state Air
     {
+        exit
+        {
+            _coyote = 0;
+        }
+
         update
         {
+            // 코요테 시간 안에 누른 점프. 대시로 나갔으면 대시 점프가 된다
+            if (_coyote > 0 && _jumpBuffer > 0)
+            {
+                _coyote = 0;
+                _jumpBuffer = 0;
+                Jump();
+            }
             if (IsGrounded())
             {
                 go Ground;
