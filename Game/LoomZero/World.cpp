@@ -350,6 +350,13 @@ bool World::PlayerAttackBox(HitBox& out) const {
     return true;
 }
 
+bool World::MobDrawnFlipped(const Mob& mob) const {
+    if (MobScript(mob) == "Turret") {
+        return player_.body.x < mob.body.x;
+    }
+    return mob.body.facing < 0;
+}
+
 std::string_view World::MobScript(const Mob& mob) const {
     if (mob.stress) {
         return kStressScript;
@@ -779,18 +786,27 @@ bool World::OutOfView(float x, float y, float radius) const {
 }
 
 // 샷을 옮기고 화면 밖으로 나간 샷을 지운다. 플레이어 샷은 지형을 모두 지나가므로 벽 너머의 잡몹도 맞는다. 남은 샷은 잡몹 표 순서로
-// 처음 겹친 살아 있는 잡몹 하나를 맞히고 사라진다. 쓰러진 잡몹 칸은 샷을 다 돈 뒤 Compact 로 걷어 낸다
+// 처음 겹친 살아 있는 잡몹 하나를 맞히고 사라진다. 막는 잡몹에 맞으면 피해 없이 뒤쪽 위로 튕겨 나가고, 튕긴 샷은 잡몹을 더 맞히지 않는다.
+// 쓰러진 잡몹 칸은 샷을 다 돈 뒤 Compact 로 걷어 낸다
 void World::MoveShots() {
     bool killed = false;
     size_t write = 0;
     for (size_t i = 0; i < shots_.size(); ++i) {
         Shot shot = shots_[i];
         shot.x += framework::PerTick(shot.vx);
+        shot.y += framework::PerTick(shot.vy);
         bool gone = OutOfView(shot.x, shot.y, shot.radius);
-        for (size_t m = 0; !gone && m < mobs_.Size(); ++m) {
+        for (size_t m = 0; !gone && !shot.deflected && m < mobs_.Size(); ++m) {
             if (mobs_.IsLive(m) && framework::CircleBoxOverlap(shot, mobs_[m].body)) {
-                killed = HitMob(m, shot.damage) || killed;
-                gone = true;
+                if (mobs_[m].guarded) {
+                    shot.vx = -shot.vx;
+                    shot.vy = -std::fabs(shot.vx);
+                    shot.deflected = true;
+                } else {
+                    killed = HitMob(m, shot.damage) || killed;
+                    gone = true;
+                }
+                break;
             }
         }
         if (!gone) {

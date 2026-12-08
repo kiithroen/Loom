@@ -21,7 +21,7 @@
 |---|---|---|
 | `loomzero_sim` | `Room.*`, `World.*`, `WorldHost.cpp`, `CharacterAnim.*`, `Tuning.h` | 헤드리스 시뮬레이션. 테스트 실행 파일 `loom_tests_loomzero`(`Tests/LoomZeroTests.cpp`)도 링크한다 |
 | `loom_loomzero` | `Main.cpp`, `Renderer.*`, `Art.*`, `AtlasLayout.h` | 데스크톱 실행 파일, 웹 페이지(`loom_loomzero.html`), 안드로이드 공유 라이브러리(`loomzero` 플레이버, 앱 ID `com.loom.loomzero`) |
-| `loom_loomzero_capture` | `Capture.cpp`, `Renderer.*`, `Art.*` | 숨긴 창에서 정해진 입력으로 월드를 돌려 정해진 틱의 화면을 PNG 시트로 남긴다. 게임과 같은 HDR 캔버스·블룸과 UI 레이어로 그리고 화면 배율(`kFrameScale`)에서 최종 패스를 거친 화면을 찍는다. 사용은 `loom_loomzero_capture [slash\|shot\|hurt\|climb\|pit] <출력.png>` 이다. 장면은 아래와 같다 |
+| `loom_loomzero_capture` | `Capture.cpp`, `Renderer.*`, `Art.*` | 숨긴 창에서 정해진 입력으로 월드를 돌려 정해진 틱의 화면을 PNG 시트로 남긴다. 게임과 같은 HDR 캔버스·블룸과 UI 레이어로 그리고 화면 배율(`kFrameScale`)에서 최종 패스를 거친 화면을 찍는다. 사용은 `loom_loomzero_capture [slash\|shot\|hurt\|climb\|pit\|turret] <출력.png>` 이다. 장면은 아래와 같다 |
 
 캡처 장면:
 
@@ -31,6 +31,7 @@
 - `hurt`: 시작점에서 베기 없이 오른쪽으로 달려 잡몹과 부딪히고, 처음 맞은 틱부터 정해진 틱 뒤의 화면(피격 색수차가 줄어드는 모습)을 찍는다
 - `climb`: `Stage2` 오른쪽 문 앞에서 달려 `Shaft` 로 넘어가고, 오른쪽 벽을 벽점프로 올라 위쪽 턱에 선 뒤 턱에서 떨어져 바닥으로 내려온다. 전환 스크롤, 턱에 선 틱, 카메라 y 가 지난 장면보다 일정 거리 움직인 틱, 내려선 뒤를 찍는다. 오르고 내리며 카메라 y 가 각각 화면 높이의 절반 이상 움직이지 않으면 실패(종료 코드 1)다
 - `pit`: `Shaft` 오른쪽 위 문 앞에서 달려 `Stage3` 로 넘어가고(카메라가 x·y 를 함께 옮긴다), 바닥 구덩이에 떨어져 쓰러진 뒤 방 입구에서 다시 시작한다. 전환 스크롤, 떨어지는 동안, 쓰러진 뒤, 다시 시작한 뒤를 찍는다. 체력이 가득한 채 구덩이로 쓰러지고 `Stage3` 에서 체력을 채워 다시 시작하지 않으면 실패다
+- `turret`: 고정한 작은 방(프로젝트 방을 읽지 않는다)에서 포대가 닫혀 있는 동안 일반 샷을 몇 발 쏴 튕기게 하고, 포대가 열릴 때까지 오른쪽으로 걸어 열린 포대가 부채꼴 탄을 쏘고 그 탄에 맞는 모습을 찍는다. 샷이 처음 튕긴 틱(과 조금 뒤), 포대가 열린 뒤, 적 탄이 처음 나온 틱(과 조금 뒤), 처음 맞은 틱을 찍는다. 샷이 튕기지 않았거나 포대가 탄을 쏘지 않으면 실패다
 
 빌드와 실행:
 
@@ -56,18 +57,18 @@
 - 팔레트는 이끼 낀 유적 색이다(`atlas::palette`). 캐릭터는 바깥 윤곽을 두른 그림이고, 모두 오른쪽을 보고 그려 왼쪽은 그릴 때 뒤집는다
 - 캐릭터 시트는 피벗(`pivot` 슬라이스, 발밑 가운데)을 몸통 아래 가운데에 맞춰 그린다. 발 높이는 `World::DrawnFootY` 로 그린 x 에 맞춘다(땅에 선 몸통은 `framework::StandingSlopeDy` 기울기로 `SnapFootY`, [`coordinates.md`](../../../Docs/coordinates.md) 반올림). 그래서 경사를 오르내릴 때 발이 1픽셀씩 떴다 앉지 않는다
 - 플레이어: 대시·대시 점프 중에는 지나온 쪽에 잔상 둘(옅은 단색 실루엣 사본), 충전 중에는 몸 둘레를 도는 불꽃 셋(다 모으면 색과 속도가 바뀐다)을 그린다. 무적인 동안 깜박이고 맞은 직후 몇 틱은 흰 실루엣이다. 시트 캔버스는 48x32 이고 피벗은 발밑 가운데이다(`Assets/Player.json`)
-- 잡몹: `Walker` 는 걷는 딱정벌레다. 시트가 없는 잡몹은 판정 사각형으로 그린다
+- 잡몹: `Walker` 는 걷는 딱정벌레, `Turret`(포대)은 늘 플레이어 쪽을 보는 조개 포대(막는 동안 닫힌 껍데기, 열리면 붉은 눈)다. 시트가 없는 잡몹은 판정 사각형으로 그린다
 - 타일 그림은 방의 두 목록(`Room::backTiles` 뒷벽 패스, `Room::frontTiles` 칸 패스)이다. LDtk 레벨에 타일 레이어가 있으면 그 타일을, 없으면 방을 읽을 때 칸으로 정한 코드 오토타일(`AutoBackTiles`·`AutoFrontTiles`)을 패스마다 따로 쓴다(아래 "방 데이터"). 렌더러는 타일셋 칸 하나를 통째로 그리고 화면에 걸친 타일만 목록 순서대로 그린다. 횃불은 두 패스 사이에, 문은 칸 패스 뒤에 렌더러가 타일 없이 그린다(금속 기둥과 아래 테두리부터 위로 쌓은 셔터 판)
 - 코드 오토타일: 고체는 위·오른쪽·아래·왼쪽 이웃이 비었는지로 고른 칸과 무늬 변형(위가 비면 이끼 덮개, 방 위쪽 바깥은 막힌 것으로 본다. 경사 이웃은 칸 높이 전체인 변을 맞댈 때만 막혔다), 경사는 빗면 아래만 돌이고 빗면을 따라 이끼 덮개가 덮인다. 반칸 블록은 아래 반칸이 돌이고, 옆 칸이 맞댄 변의 높이가 0 인 쪽을 트인 쪽으로 본 변형(`tileset::kHalfBlock`)이다. 빈칸·원웨이·문·경사 뒤는 어두운 뒷벽(가끔 덩굴과 창살 낀 아치 창, 고체 바로 밑에는 그림자), 원웨이는 양 끝에 받침이 달린 나무 판이다. 무늬 고르기는 칸 좌표의 해시(`CellHash`)라 같은 방은 늘 같게 보인다
 - 아틀라스·타일셋·캐릭터 시트 PNG 중 하나라도 불러오지 못하면 화면 아래에 오류를 띄우고 판정 사각형을 도형으로 그린다. 다시 읽기에 실패하면 돌던 그림을 그대로 쓴다
 
 ### 캐릭터 애니메이션
 
-- 시트 하나가 캐릭터 하나다. 이름은 플레이어가 `Player`, 잡몹은 띄우는 스크립트 이름(`Walker`, 부하 시험 잡몹도 `Walker`)이다. `World::LoadSprites` 가 `Assets/` 의 시트 JSON 을 헤드리스로 읽고(`LoadCharacterSheets`), 렌더러의 `SpriteSheet` 는 그 시트마다 PNG 텍스처를 올린다
+- 시트 하나가 캐릭터 하나다. 이름은 플레이어가 `Player`, 잡몹은 띄우는 스크립트 이름(`Walker`·`Turret`, 부하 시험 잡몹은 `Walker`)이다. `World::LoadSprites` 가 `Assets/` 의 시트 JSON 을 헤드리스로 읽고(`LoadCharacterSheets`), 렌더러의 `SpriteSheet` 는 그 시트마다 PNG 텍스처를 올린다
 - 재생기(`framework::SpriteAnimator`)는 `Player`·`Mob` 의 `anim`(`CharacterAnim`)에 있다. 플레이어는 다시 시작할 때, 잡몹은 띄울 때 제 시트로 묶고, 틱 끝마다 지금 상태로 고른 태그를 `Play` 하고 한 틱 `Step` 한다(아래 "한 틱의 순서"). 렌더러는 지금 프레임만 그린다
 - 스크립트가 `PlayAnim`·`LoopAnim`·`WaitAnim`·`WaitAttack` 으로 태그를 틀면 그 태그가 상태로 고른 태그를 덮는다(`AnimOverride`). 한 번 도는 태그는 끝난 다음 틱 끝에 풀리고 `LoopAnim` 은 `StopAnim` 해야 풀린다. 시트를 다시 읽다 태그가 사라져도 풀린다. 재생기가 스크립트 뒤에 진행하므로 `WaitAnim` 은 태그가 끝난 다음 틱에 이어 돈다. 시트를 읽지 않은 헤드리스 시뮬레이션에서는 동사가 아무것도 하지 않고 `WaitAnim`·`WaitAttack` 은 바로 끝나므로(베기 판정도 생기지 않는다), 게임과 같은 진행을 보려면 테스트도 시트를 읽는다
 - 플레이어 시트는 태그 `idle`·`run`·`jump`·`fall`·`wall`·`dash`·`hurt`·`slash1`·`slash2`·`airslash` 와 슬라이스 `pivot`·`attack` 을 갖는다. 상태로 고르는 태그(`PlayerAnimTag`)는 피격 `hurt` → 대시 `dash` → 벽 미끄럼 `wall` → 공중(오르면 `jump`, 내리면 `fall`) → 달리기 `run` → 서기 `idle` 순으로 먼저 맞는 것이다. `LoadCharacterSheets` 는 이 일곱 태그와 스크립트가 트는 베기 태그(`slash1`·`slash2`·`airslash`), `attack` 슬라이스와 같은 이름 이벤트를 검사하고 하나라도 없으면 시트를 읽지 않는다
-- 잡몹 태그(`MobAnimTag`): 공중 `air` → 걷기(`walkSpeed` 가 0 이 아님) `walk` → 서기 `idle` 순으로 조건이 맞고 시트에 있는 첫 태그다. 잡몹 시트는 `idle` 을 가져야 하고 나머지는 없어도 된다
+- 잡몹 태그(`MobAnimTag`): 막는 중(`guarded`) `guard` → 공중 `air` → 걷기(`walkSpeed` 가 0 이 아님) `walk` → 서기 `idle` 순으로 조건이 맞고 시트에 있는 첫 태그다. 잡몹 시트는 `idle` 을 가져야 하고 나머지는 없어도 된다. 그림을 뒤집는 쪽(`World::MobDrawnFlipped`)은 `Turret` 이 늘 플레이어 쪽이고 나머지 잡몹은 바라보는 쪽이다
 - 플레이어 시트의 `attack` 슬라이스(`kAttackBox`)는 베기 상자다. 셀 사용자 데이터에 `attack` 이벤트가 있는 프레임에서만 켜진다([`sprite_animation.md`](../../../Docs/sprite_animation.md)). 상자는 피벗(몸통 아래 가운데) 기준이고 그림과 같이 뒤집는다(`World::PlayerAttackBox`). 슬라이스 키가 베기마다 따로 있어(`slash1` 은 첫 키, `slash2`·`airslash` 는 첫 프레임의 키) 땅 베기는 몸 앞을, 공중 베기는 머리 뒤에서 앞 아래로 도는 호 전체를 덮는다. 키는 Aseprite UI 에서 그 태그의 프레임을 골라 슬라이스를 고치면 생긴다. 배치 스크립트(Lua)의 `slice.bounds` 는 고른 프레임과 상관없이 첫 키만 고치므로 `slash2`·`airslash` 상자는 스크립트로 고칠 수 없다. 쓰는 곳은 아래 "베기"
 - 시트가 없거나 필요한 태그가 빠지면 읽기에 실패하고(`파일 이름: 까닭`) 돌던 시트를 그대로 둔다. 시트를 다시 읽으면 재생기를 새 시트로 다시 묶어 같은 이름 태그를 처음부터 튼다. 렌더러는 텍스처를 올린 시트 객체와 재생기의 시트가 같을 때만 그려서, 텍스처 다시 읽기에 실패해 둘이 어긋나면 판정 사각형을 그린다
 
@@ -92,13 +93,13 @@
 
 ## 방 데이터
 
-방 묶음은 LDtk 1.5.3 프로젝트 `Rooms/LoomZero.ldtk` 다. 프로젝트 읽기는 프레임워크(`framework::ldtk::ParseProject`, [`architecture.md`](../../../Docs/architecture.md) 데이터 읽기)가 하고, 레벨을 방으로 옮기는 규칙(`RoomFromLdtk`, 파일 단위는 `AppendLdtkRooms`)은 이 게임이 정한다. 방은 `Stage1`(시작 방)·`Stage2`·`Shaft`·`Stage3` 넷이 오른쪽 문으로 차례로 이어지고, 잡몹은 `Walker` 한 종이다. `Shaft` 는 세로로 긴 방이다. 왼쪽 아래 문으로 들어와 오른쪽 벽을 벽점프로 올라 오른쪽 위 문으로 나간다. `Stage3` 바닥 가운데에는 구덩이가 있다.
+방 묶음은 LDtk 1.5.3 프로젝트 `Rooms/LoomZero.ldtk` 다. 프로젝트 읽기는 프레임워크(`framework::ldtk::ParseProject`, [`architecture.md`](../../../Docs/architecture.md) 데이터 읽기)가 하고, 레벨을 방으로 옮기는 규칙(`RoomFromLdtk`, 파일 단위는 `AppendLdtkRooms`)은 이 게임이 정한다. 방은 `Stage1`(시작 방)·`Stage2`·`Shaft`·`Stage3` 넷이 오른쪽 문으로 차례로 이어지고, 방에 놓인 잡몹은 `Walker` 뿐이다(`Turret` 엔티티는 정의만 있다). `Shaft` 는 세로로 긴 방이다. 왼쪽 아래 문으로 들어와 오른쪽 벽을 벽점프로 올라 오른쪽 위 문으로 나간다. `Stage3` 바닥 가운데에는 구덩이가 있다.
 
 | LDtk | 이름 | 뜻 |
 |---|---|---|
 | 레벨 | 레벨 이름 | 방 이름(문 연결에 쓴다). 칸 크기 `kTileSize`, 너비 `kViewTilesX` 칸 이상, 높이 `kViewTilesY` 칸 이상 |
 | IntGrid 레이어 | `Collision` | 값 이름 `Solid` 고체, `OneWay` 원웨이 발판, `Door` 문, `SlopeUpRight` 오른쪽이 높은 경사, `SlopeUpLeft` 왼쪽이 높은 경사, `GentleUpRightLow`·`GentleUpRightHigh` 오른쪽이 높은 완만한 경사의 아래·위 칸, `GentleUpLeftLow`·`GentleUpLeftHigh` 왼쪽이 높은 완만한 경사의 아래·위 칸, `HalfBlock` 반칸 블록. 0 은 빈칸이다 |
-| Entities 레이어 | `Entities` | `Player` 플레이어 시작(레벨마다 하나까지), `Torch` 뒷벽 횃불(빈칸이고 그림과 점광원만 있다), `Walker` 스폰 지점(엔티티 이름이 스크립트 이름) |
+| Entities 레이어 | `Entities` | `Player` 플레이어 시작(레벨마다 하나까지), `Torch` 뒷벽 횃불(빈칸이고 그림과 점광원만 있다), `Walker`·`Turret` 스폰 지점(엔티티 이름이 스크립트 이름) |
 | 레벨 필드 | `Left`·`Right`(String) | 왼쪽·오른쪽 문이 이어지는 방(레벨 이름) |
 | 타일셋 | `Tiles` | `../Assets/tileset.png`(격자 `kTileSize`, 여백·간격은 `tileset::kPadding`·`kSpacing`). 타일 레이어는 이 타일셋(격자·여백·간격·크기가 같은 것)만 쓴다 |
 | 타일 레이어 | `Back`, 그 밖의 이름 | 타일셋이 있는 레이어(Tiles 레이어, AutoLayer, 자동 레이어 규칙을 단 IntGrid)는 그리는 타일이다. `Back`(`kBackTileLayer`)은 뒷벽 패스, 나머지는 칸 패스이고 아래 레이어부터 레이어 안의 순서대로 쌓으며 뒤집기를 지킨다. 한 패스에 타일 레이어가 없으면 그 패스는 코드 오토타일이다(비어 있는 타일 레이어는 비어 있는 패스다) |
@@ -117,7 +118,7 @@
 
 테스트는 방을 텍스트로 적는다(`ParseRoom`, `World::LoadRooms`). LDtk 레벨과 같은 검사를 거쳐 같은 `Room` 이 된다. 첫 빈 줄까지가 지도(`kViewTilesY` 줄 이상)이고, 그 뒤가 연결 줄이다. 끝의 빈 줄은 무시한다.
 
-- 지도는 모든 줄의 길이가 같고 너비는 `kViewTilesX` 이상이다. `#` 고체, `=` 원웨이 발판, `/` 오른쪽이 높은 경사, `\` 왼쪽이 높은 경사, `r`·`R` 오른쪽이 높은 완만한 경사의 아래·위 칸, `l`·`L` 왼쪽이 높은 완만한 경사의 아래·위 칸, `_` 반칸 블록, `|` 문, `.` 빈칸, `*` 뒷벽 횃불, `P` 플레이어 시작(한 개까지), `w` `Walker` 스폰 지점이다
+- 지도는 모든 줄의 길이가 같고 너비는 `kViewTilesX` 이상이다. `#` 고체, `=` 원웨이 발판, `/` 오른쪽이 높은 경사, `\` 왼쪽이 높은 경사, `r`·`R` 오른쪽이 높은 완만한 경사의 아래·위 칸, `l`·`L` 왼쪽이 높은 완만한 경사의 아래·위 칸, `_` 반칸 블록, `|` 문, `.` 빈칸, `*` 뒷벽 횃불, `P` 플레이어 시작(한 개까지), `w` `Walker`·`t` `Turret` 스폰 지점이다
 - 연결 줄은 빈 줄이거나 `left = 방이름`·`right = 방이름`(문이 있는 쪽에만, 꼭)이다. 지도 바로 뒤에 빈 줄 없이 적은 연결 줄은 지도 줄로 읽혀 줄 길이 오류가 난다
 
 ## 방 전환
@@ -151,7 +152,8 @@
 
 - 샷(`Shot`)은 스크립트 없는 호스트 오브젝트다. `Fire` 가 바라보는 쪽 몸통 바로 옆, 몸통 가운데 높이에 내고, `shotSpeed` 로 간다
 - 일반 샷은 화면에 `maxShots` 발까지다. 차지샷은 모은 것을 잃지 않게 이 제한을 받지 않고, 크기와 피해가 따로 있다(`chargedShot*`)
-- 판정은 반지름이 `shotRadius`(차지샷은 `chargedShotRadius`)인 원이다. 지형(고체·경사·문·원웨이)을 모두 지나가고 화면(카메라 가로·세로) 밖으로 나가야 사라지므로, 벽 너머의 잡몹도 맞는다. 남은 샷은 잡몹 테이블 순서로 처음 겹친(원과 몸통 사각형) 잡몹 하나를 맞히고 사라진다
+- 판정은 반지름이 `shotRadius`(차지샷은 `chargedShotRadius`)인 원이다. 지형(고체·경사·문·원웨이)을 모두 지나가고 화면(카메라 가로·세로) 밖으로 나가야 사라지므로, 벽 너머의 잡몹도 맞는다. 남은 샷은 잡몹 테이블 순서로 처음 겹친(원과 몸통 사각형) 잡몹 하나를 맞히고 사라진다. 막는(`Mob::guarded`) 잡몹에 맞은 샷은 피해 없이 가로 속도를 뒤집고 같은 크기의 위쪽 속도(`vy`)를 얻어 뒤쪽 위로 튕겨 나가며(`Shot::deflected`), 튕긴 샷은 잡몹을 더 맞히지 않고 화면 밖에서 사라진다
+- 막기는 플레이어 샷에만 듣는다. 베기(`PlayerAttack`)는 막는 잡몹도 보통대로 맞힌다
 - 맞은 잡몹은 체력이 피해만큼 줄고 `hitFlashTicks` 동안 번쩍인다. 체력이 0 이하가 되면 가운데에 폭발(그리기 전용, `explosionTicks` 틱)을 남기고 지운다. 체력은 잡몹 스크립트가 `SetHp` 로 정한다
 - 벽 미끄럼 중에는 벽 반대쪽을 보므로 샷이 벽 반대쪽으로 나간다
 - 문으로 방을 옮기거나 `Reset`·다시 시작을 하면 샷과 폭발을 지운다
@@ -215,9 +217,11 @@
 | `Fire(bool charged)` | 플레이어 | 일반 샷이나 차지샷을 낸다. 일반 샷이 `maxShots` 발 있으면 내지 않고 거짓 |
 | `SetCharge(int level)` | 플레이어 | 그리기용 충전 단계(0 없음, 1 모으는 중, 2 다 모음)를 정한다 |
 | `SetHp(int hp)` | 잡몹 | 체력을 정한다 |
+| `SetGuard(bool on)` | 잡몹 | 막기를 켜고 끈다. 켜 두면 맞은 플레이어 샷을 피해 없이 튕겨 낸다(베기는 막지 못한다) |
 | `SetContactDamage(int damage)` | 잡몹 | 플레이어와 겹치면 주는 피해를 정한다(0 이면 맞히지 않는다) |
 | `Shoot(vec2 velocity, int damage)` | 잡몹 | 몸통 가운데에서 `velocity`(px/s)로 적 탄을 낸다 |
 | `PlayerPos()` | 전역 | 플레이어 몸통 가운데(쓰러져 있으면 쓰러진 자리) |
+| `LineOfSight(vec2 from, vec2 to)` | 전역 | 지금 방에서 두 점 사이를 가리는 고체(꽉 찬 칸·경사·문)가 없는지. 원웨이는 가리지 않는다 |
 | `IsHurt()` | 플레이어 | 맞고 밀려나는 중인지 |
 | `PlayAnim(string tag)` | 플레이어·잡몹 | 상태로 고른 태그 대신 tag 를 처음부터 한 번(태그 repeat 가 있으면 그만큼) 튼다. 끝나면 상태로 고른 태그로 돌아간다 |
 | `LoopAnim(string tag)` | 플레이어·잡몹 | tag 를 끝없이 돌린다. 같은 태그를 돌리는 중이면 처음으로 돌리지 않는다. `StopAnim` 하거나 다른 태그를 틀 때까지 덮는다 |
@@ -239,6 +243,8 @@ self 동사는 `framework::BindSelf`, 속성은 `framework::BindObjectProperty` 
   - `Hurt` 이벤트를 받으면 `Hurt` 로 가서 밀림이 끝날 때까지(`IsHurt`) 점프 누름·뗌과 샷 누름을 받지 않는다. 모으던 충전은 이어 간다
   - 어느 상태에서나 쏜다(베는 동안과 `Hurt` 는 일반 샷 누름을 받지 않는다). 샷 키를 누르면 바로 `Fire(false)` 하고 누른 틱을 센다. 오래 누를수록 충전 단계를 1, 2 로 올리고(`SetCharge`), 다 모은 채 떼면 `Fire(true)` 한다. 충전 시간(`CHARGE_START`·`CHARGE_FULL`)은 스크립트 상수다
 - `Walker`: 나타날 때 `SetHp`·`SetContactDamage` 로 체력과 접촉 피해(`HP`·`DAMAGE`)를 정하고, 바닥을 걷다가(`SPEED`) 벽(`BlockedAhead`)이나 낭떠러지(`LedgeAhead`) 앞에서 돈다
+- `Turret`: 제자리에 있다. `Closed` 에서 막은 채(`SetGuard`) 잠시 기다린 뒤 플레이어가 정해진 거리 안에 오고 고체에 가리지 않으면(`LineOfSight`, 포대 가운데에서 플레이어 몸통 가운데까지) `Open` 으로 가서, 막기를 풀고 여는 태그 `open` 이 끝날 때까지 기다린 뒤(`WaitAnim`) 플레이어 쪽으로 부채꼴 탄을 쏜 다음 다시 `Closed` 로 간다. 쏘기까지의 틈은 시트의 `open` 프레임 길이가 정한다
+- `Attacks.loom`: 잡몹이 같이 쓰는 사격 패턴(`FireSpread`: 목표 쪽을 가운데로 정해진 간격의 탄 여러 발을 `Shoot` 한다)
 
 ## 입력과 개발 기능
 

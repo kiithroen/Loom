@@ -1,0 +1,13 @@
+// 잡몹·보스가 같이 쓰는 사격 패턴
+
+// toward 쪽을 가운데로 spreadDeg 도 간격의 탄 count 발을 speed(px/s)로 쏜다
+void FireSpread(vec2 toward, int count, float spreadDeg, float speed, int damage)
+{
+    float step = DegToRad(spreadDeg);
+    float first = Atan2(toward.y, toward.x) - step * (count - 1) * 0.5;
+    for (int i = 0; i < count; i++)
+    {
+        float angle = first + step * i;
+        Shoot(vec2(Cos(angle), Sin(angle)) * speed, damage);
+    }
+}

@@ -52,7 +52,7 @@ bool LoadCharacterSheets(const std::filesystem::path& dir, std::vector<Character
 
 // 플레이어 상태로 고른 태그. 피격 → 대시 → 벽 미끄럼 → 공중(오르면 jump, 내리면 fall) → 달리기 → 서기 순으로 먼저 맞는 것이다
 std::string_view PlayerAnimTag(const Player& player);
-// 잡몹 상태로 고른 태그. 공중(air) → 걷기(walk) → 서기(idle) 순으로 조건이 맞고 set 에 있는 첫 태그다
+// 잡몹 상태로 고른 태그. 막기(guard) → 공중(air) → 걷기(walk) → 서기(idle) 순으로 조건이 맞고 set 에 있는 첫 태그다
 std::string_view MobAnimTag(const Mob& mob, const framework::SpriteAnimSet& set);
 
 // 스크립트 동사가 tag 를 mode(None 이 아니다)로 덮어 튼다. Once 는 태그에 repeat 가 있으면 그만큼, 없으면 한 바퀴 돈다.

@@ -861,6 +861,17 @@
       "formatParam": -1
     },
     {
+      "name": "SetGuard",
+      "params": ["bool"],
+      "paramNames": ["on"],
+      "variadic": false,
+      "returns": null,
+      "waits": false,
+      "property": false,
+      "objectMember": false,
+      "formatParam": -1
+    },
+    {
       "name": "SetContactDamage",
       "params": ["int"],
       "paramNames": ["damage"],
@@ -899,6 +910,17 @@
       "paramNames": ["velocity", "damage"],
       "variadic": false,
       "returns": null,
+      "waits": false,
+      "property": false,
+      "objectMember": false,
+      "formatParam": -1
+    },
+    {
+      "name": "LineOfSight",
+      "params": ["vec2", "vec2"],
+      "paramNames": ["from", "to"],
+      "variadic": false,
+      "returns": "bool",
       "waits": false,
       "property": false,
       "objectMember": false,

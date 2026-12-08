@@ -19,6 +19,7 @@ constexpr std::string_view kDash = "dash";
 constexpr std::string_view kHurt = "hurt";
 constexpr std::string_view kAir = "air";
 constexpr std::string_view kWalk = "walk";
+constexpr std::string_view kGuard = "guard";
 
 // PlayerAnimTag 가 고를 수 있는 태그 전부
 constexpr std::array<std::string_view, 7> kPlayerTags{kIdle, kRun, kJump, kFall, kWall, kDash, kHurt};
@@ -109,6 +110,9 @@ std::string_view PlayerAnimTag(const Player& p) {
 
 std::string_view MobAnimTag(const Mob& mob, const framework::SpriteAnimSet& set) {
     const Body& b = mob.body;
+    if (mob.guarded && set.FindClip(kGuard) >= 0) {
+        return kGuard;
+    }
     if (!b.grounded && set.FindClip(kAir) >= 0) {
         return kAir;
     }

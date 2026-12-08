@@ -73,6 +73,8 @@ void World::RegisterHost() {
 
     // 잡몹 체력. 띄운 뒤 스크립트가 정한다
     framework::BindSelf(host, "SetHp(hp)", mobs_, [](Mob& m, int64_t hp) { m.hp = static_cast<int>(hp); });
+    // 막기. 켜 두면 맞은 플레이어 샷을 피해 없이 튕겨 낸다(베기는 그대로 맞는다)
+    framework::BindSelf(host, "SetGuard(on)", mobs_, [](Mob& m, bool on) { m.guarded = on; });
 
     // 피격. 잡몹이 플레이어와 겹치면 주는 피해는 스크립트가 정한다. IsHurt 는 플레이어가 맞고 밀려나는 중인지다
     framework::BindSelf(host, "SetContactDamage(damage)", mobs_, [](Mob& m, int64_t damage) {
@@ -91,6 +93,11 @@ void World::RegisterHost() {
         shot.vy = velocity.y;
         shot.damage = static_cast<int>(std::max<int64_t>(damage, 0));
         enemyShots_.push_back(shot);
+    });
+
+    // 지금 방에서 두 점 사이를 가리는 고체(꽉 찬 칸·경사·문)가 없는지. 원웨이는 가리지 않는다
+    host.Bind("LineOfSight(from, to)", [this](loom::Vec2 from, loom::Vec2 to) {
+        return framework::LineOfSight(CurrentRoom().Grid(), from.x, from.y, to.x, to.y);
     });
 
     // 애니메이션. 부른 플레이어·잡몹이 상태로 고른 태그 대신 스크립트가 고른 태그를 튼다(AnimOverride).

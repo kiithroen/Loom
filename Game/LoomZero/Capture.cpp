@@ -1,13 +1,14 @@
 // LoomZero 화면 확인용 캡처 도구(데스크톱 전용). 숨긴 창에서 정해진 입력으로 월드를 돌려 정해진 틱의 화면을 한 장의 PNG 시트로 모은다.
 // 게임과 같은 HDR 캔버스·블룸 설정(BloomSettings)과 UI 레이어(kUiScale)로 그리고 화면 배율 kFrameScale 에서 최종 패스를 거친 화면을 찍는다.
-// 사용: loom_loomzero_capture [slash|shot|hurt|climb|pit] <출력.png>. 장면을 주지 않으면 시작 방을 오른쪽으로 달리고(막히면 점프·벽점프, 정해진 틱에 대시,
+// 사용: loom_loomzero_capture [slash|shot|hurt|climb|pit|turret] <출력.png>. 장면을 주지 않으면 시작 방을 오른쪽으로 달리고(막히면 점프·벽점프, 정해진 틱에 대시,
 // 바로 앞에 잡몹이 있으면 베기를 연달아 누른다), slash 는 Stage2 왼쪽 문 앞에 서서 다가오는 잡몹을 땅 베기 2연타로 쓰러뜨린 뒤 뛰어
 // 공중 베기를 하고, 베기 태그·프레임이 바뀌거나 잡몹이 맞을 때마다 판정 테두리를 덧그려 찍는다.
 // shot 은 같은 자리에서 일반 샷을 몇 발 쏜 뒤 샷 키를 눌러 모았다가 떼어 차지샷을 내는 모습을 정해진 틱에 찍는다.
 // hurt 는 시작점에서 베기 없이 오른쪽으로 달려 잡몹과 부딪히고, 처음 맞은 틱부터 정해진 틱 뒤의 화면(피격 색수차가 줄어드는 모습)을 찍는다.
 // climb 은 Stage2 오른쪽 문으로 세로로 긴 Shaft 에 들어가 오른쪽 벽을 벽점프로 올라 위쪽 턱에 선 뒤 턱에서 떨어져 바닥으로 내려오고,
 // 전환 스크롤과 카메라가 위아래로 일정 거리 움직일 때마다 찍는다. pit 은 Shaft 위쪽 출구로 Stage3 에 들어가 바닥 구덩이에 떨어져
-// 쓰러지고 방 입구에서 다시 시작하는 모습을 찍는다. 두 장면은 기대한 움직임이 나오지 않으면 실패(종료 코드 1)다
+// 쓰러지고 방 입구에서 다시 시작하는 모습을 찍는다. turret 은 고정한 작은 방에서 닫힌 포대에 샷을 쏴 튕겨 내고, 가까이 가 포대가 열려
+// 탄을 쏘고 그 탄에 맞는 모습을 찍는다. 이 세 장면은 기대한 움직임이 나오지 않으면 실패(종료 코드 1)다
 #include <algorithm>
 #include <array>
 #include <cstdlib>
@@ -70,6 +71,27 @@ constexpr int kPitFallEvery = 4;
 constexpr std::array<int, 3> kPitDeathOffsets{0, 6, 12};
 constexpr std::array<int, 2> kPitRespawnOffsets{0, 10};
 constexpr int kPitTickLimit = 900;
+// turret 장면: 시작점은 포대가 여는 거리 밖이다. kTurretShotTicks 에 일반 샷을 쏘고(포대가 닫혀 있어 튕긴다), kTurretWalkTick 부터 포대가
+// 열릴 때까지 오른쪽으로 걷는다. 샷이 처음 튕긴 틱과 그 kTurretBounceAfter 틱 뒤, 포대가 열린 kTurretOpenAfter 틱 뒤, 적 탄이 처음 나온 틱과
+// kTurretShotAfter 틱 뒤, 처음 맞은 틱을 찍고 kTurretHitSettle 틱 뒤에 끝낸다
+constexpr std::string_view kTurretRoomText =
+    "####################\n"
+    "#..................#\n"
+    "#..................#\n"
+    "#..................#\n"
+    "#..................#\n"
+    "#..................#\n"
+    "#..................#\n"
+    "#..................#\n"
+    "#.P..........t.....#\n"
+    "####################\n";
+constexpr std::array<int, 3> kTurretShotTicks{20, 36, 52};
+constexpr int kTurretWalkTick = 90;
+constexpr int kTurretBounceAfter = 8;
+constexpr int kTurretOpenAfter = 4;
+constexpr int kTurretShotAfter = 25;
+constexpr int kTurretHitSettle = 16;
+constexpr int kTurretTickLimit = 900;
 
 // 바라보는 쪽 앞에서 가장 가까운 살아 있는 잡몹 몸통까지의 틈(픽셀). 높이가 겹치는 잡몹만 보고, 없으면 큰 값이다
 float GapToMobAhead(const loomzero::World& world) {
@@ -165,6 +187,18 @@ struct SlashBot {
     }
 };
 
+// turret 장면의 입력. 정해진 틱에 일반 샷을 한 발씩 쏘고(누른 틱에만 누른다), 정해진 틱부터 포대가 열릴 때까지 오른쪽으로 걷는다
+loomzero::Input TurretBot(const loomzero::World& world, int tick) {
+    loomzero::Input in;
+    for (int at : kTurretShotTicks) {
+        in.shotPressed = in.shotPressed || tick == at;
+    }
+    in.shotHeld = in.shotPressed;
+    const bool closed = world.Mobs().Size() > 0 && (*world.Mobs().begin()).guarded;
+    in.moveX = tick >= kTurretWalkTick && closed ? 1 : 0;
+    return in;
+}
+
 // 이름이 name 인 방의 side 쪽(-1 왼쪽, 1 오른쪽) 문 앞으로 옮기고 그 자리를 다시 시작 자리로 삼는다. 방이나 그쪽 문이 없으면 false
 bool WarpToDoor(loomzero::World& world, std::string_view name, int side) {
     const auto& rooms = world.Rooms();
@@ -231,13 +265,14 @@ int main(int argc, char** argv) {
     const bool hurtScene = scene == "hurt";
     const bool climbScene = scene == "climb";
     const bool pitScene = scene == "pit";
-    if (argc < 2 || argc > 3 || (argc == 3 && !slashScene && !shotScene && !hurtScene && !climbScene && !pitScene)) {
-        std::fprintf(stderr, "사용: loom_loomzero_capture [slash|shot|hurt|climb|pit] <출력.png>\n");
+    const bool turretScene = scene == "turret";
+    if (argc < 2 || argc > 3 || (argc == 3 && !slashScene && !shotScene && !hurtScene && !climbScene && !pitScene && !turretScene)) {
+        std::fprintf(stderr, "사용: loom_loomzero_capture [slash|shot|hurt|climb|pit|turret] <출력.png>\n");
         return 2;
     }
     const char* outPath = argv[argc - 1];
     std::span<const int> captureTicks = kRunTicks;
-    if (slashScene || hurtScene || climbScene || pitScene) {
+    if (slashScene || hurtScene || climbScene || pitScene || turretScene) {
         captureTicks = {};
     }
     if (shotScene) {
@@ -254,7 +289,9 @@ int main(int argc, char** argv) {
     std::string err;
     const std::filesystem::path dir = framework::DesktopAssetDir(LOOM_LOOMZERO_DIR);
     loomzero::SpriteSheet art;
-    if (!world.LoadRoomDirectory(dir / "Rooms", err) || !world.LoadScripts(dir / "Scripts", err) ||
+    // turret 장면은 프로젝트 방 대신 고정한 작은 방 하나를 쓴다
+    const bool roomsLoaded = turretScene ? true : world.LoadRoomDirectory(dir / "Rooms", err);
+    if (!roomsLoaded || !world.LoadScripts(dir / "Scripts", err) || (turretScene && !world.LoadRoomText("Turret", kTurretRoomText, err)) ||
         !world.LoadSprites(dir / "Assets", err) || !art.Load(dir, world.Sprites(), err)) {
         std::fprintf(stderr, "리소스 로드 실패: %s\n", err.c_str());
         framework::UnloadDebugFont();
@@ -296,10 +333,14 @@ int main(int argc, char** argv) {
         int pitDeathTick = -1;              // pit 장면: 쓰러진 틱
         int pitRespawnTick = -1;            // pit 장면: 다시 시작한 틱
         bool pitDeathAtFullHp = false;      // pit 장면: 체력이 가득한 채 쓰러졌는지(체력이 아니라 구덩이로 쓰러졌는지)
+        int turretBounceTick = -1;          // turret 장면: 샷이 처음 튕긴 틱
+        int turretOpenTick = -1;            // turret 장면: 포대가 처음 열린 틱
+        int turretShotTick = -1;            // turret 장면: 적 탄이 처음 나온 틱
+        int turretHitTick = -1;             // turret 장면: 플레이어가 처음 맞은 틱
         bool sceneDone = false;
         for (int tick = 1; !airSlashDone && !sceneDone; ++tick) {
             int limit = slashScene ? kSlashTickLimit : (hurtScene && hurtCaptureTicks.empty() ? kHurtTickLimit : 0);
-            limit = climbScene ? kClimbTickLimit : (pitScene ? kPitTickLimit : limit);
+            limit = climbScene ? kClimbTickLimit : (pitScene ? kPitTickLimit : (turretScene ? kTurretTickLimit : limit));
             if (tick > (limit > 0 ? limit : captureTicks.back())) {
                 break;
             }
@@ -312,6 +353,8 @@ int main(int argc, char** argv) {
                 in = HurtBot(world, lastX, tick);
             } else if (climbScene) {
                 in = climbBot.Next(world, tick);
+            } else if (turretScene) {
+                in = TurretBot(world, tick);
             } else if (pitScene) {
                 // 구덩이에 떨어져 쓰러질 때까지 오른쪽으로 달리고, 다시 시작한 뒤에는 서 있는다
                 in.moveX = pitDeathTick < 0 ? 1 : 0;
@@ -403,6 +446,27 @@ int main(int argc, char** argv) {
                 capture = tick == 1 || scrollShot || falling || marked;
                 sceneDone = pitRespawnTick >= 0 && tick >= pitRespawnTick + kPitRespawnOffsets.back();
             }
+            if (turretScene) {
+                const bool open = world.Mobs().Size() > 0 && !(*world.Mobs().begin()).guarded;
+                const bool bounced = std::any_of(world.Shots().begin(), world.Shots().end(), [](const loomzero::Shot& s) { return s.deflected; });
+                if (bounced && turretBounceTick < 0) {
+                    turretBounceTick = tick;
+                }
+                if (open && turretOpenTick < 0) {
+                    turretOpenTick = tick;
+                }
+                if (!world.EnemyShots().empty() && turretShotTick < 0) {
+                    turretShotTick = tick;
+                }
+                if (player.hp < hpBefore && turretHitTick < 0) {
+                    turretHitTick = tick;
+                }
+                auto at = [tick](int from, int after) { return from >= 0 && tick == from + after; };
+                capture = tick == 1 || at(turretBounceTick, 0) || at(turretBounceTick, kTurretBounceAfter) ||
+                          at(turretOpenTick, kTurretOpenAfter) || at(turretShotTick, 0) || at(turretShotTick, kTurretShotAfter) ||
+                          at(turretHitTick, 0);
+                sceneDone = turretHitTick >= 0 && tick >= turretHitTick + kTurretHitSettle;
+            }
             if (capture) {
                 canvas.SetAberration(world.Aberration().Amplitude());
                 canvas.Begin();
@@ -443,6 +507,13 @@ int main(int argc, char** argv) {
                     // 오르기 장면: 카메라 x, y 와 몸통 발 높이
                     std::snprintf(label, sizeof(label), "t%d cam %d,%d foot %d%s", tick, world.CameraX(), world.CameraY(),
                                   static_cast<int>(loomzero::Bottom(player.body)), motion);
+                } else if (turretScene) {
+                    // 포대 장면: 플레이어 샷 수(튕긴 샷 수), 적 탄 수, 체력. 포대가 닫혀 있으면 G
+                    const bool bouncedNow = std::count_if(world.Shots().begin(), world.Shots().end(),
+                                                          [](const loomzero::Shot& s) { return s.deflected; }) > 0;
+                    const bool closed = world.Mobs().Size() > 0 && (*world.Mobs().begin()).guarded;
+                    std::snprintf(label, sizeof(label), "t%d shots %zu%s enemy %zu hp %d%s", tick, world.Shots().size(),
+                                  bouncedNow ? " B" : "", world.EnemyShots().size(), player.hp, closed ? " G" : "");
                 } else if (pitScene) {
                     // 구덩이 장면: 카메라 x, y, 발 높이, 체력. 쓰러져 있으면 다시 시작까지 남은 틱
                     if (player.deadTicks > 0) {
@@ -461,6 +532,11 @@ int main(int argc, char** argv) {
         if (shotScene && (!sawShot || !sawCharged)) {
             std::fprintf(stderr, "shot 장면: 일반 샷(%s)과 차지샷(%s)이 모두 나가지 않았다\n", sawShot ? "나감" : "안 나감",
                          sawCharged ? "나감" : "안 나감");
+            code = 1;
+        }
+        if (turretScene && (turretBounceTick < 0 || turretShotTick < 0)) {
+            std::fprintf(stderr, "turret 장면: 닫힌 포대가 샷을 튕기고(%s) 열려 탄을 쏘지(%s) 못했다\n", turretBounceTick >= 0 ? "튕김" : "안 튕김",
+                         turretShotTick >= 0 ? "쏨" : "안 쏨");
             code = 1;
         }
         if (hurtScene && hurtCaptureTicks.empty()) {

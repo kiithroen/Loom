@@ -2237,7 +2237,7 @@ bool RunRoomParseErrorsTest(std::string& reason) {
         return false;
     }
     // 지운 기능의 글자와 연결 줄은 모르는 것으로 거절한다
-    for (const char removed : {'B', 't'}) {
+    for (const char removed : {'B'}) {
         std::string removedGlyph(kFlatRoom);
         removedGlyph[removedGlyph.find('.')] = removed;
         if (loomzero::ParseRoom("x", removedGlyph, room, err) || err.find(std::string("'") + removed + "'") == std::string::npos) {
@@ -2397,6 +2397,7 @@ LdtkLevel LdtkLevelFromText(std::string_view name, std::string_view text) {
                 case 'P': level.entities.push_back(LdtkEntityAt("Player", tx, ty, 0.5f, 0.5f)); break;
                 case '*': level.entities.push_back(LdtkEntityAt("Torch", tx, ty, 0.0f, 0.0f)); break;
                 case 'w': level.entities.push_back(LdtkEntityAt("Walker", tx, ty, 0.5f, 1.0f)); break;
+                case 't': level.entities.push_back(LdtkEntityAt("Turret", tx, ty, 0.5f, 1.0f)); break;
                 default: break;
             }
         }
@@ -2421,8 +2422,10 @@ bool RunLdtkMatchesTextTest(std::string& reason) {
     std::string torches(kPatrolRoom);
     torches[torches.find("#...") + 3] = '*';
     torches[torches.rfind("..#") + 1] = '*';
+    std::string turrets(kPatrolRoom);
+    turrets[turrets.rfind('w')] = 't';
     const std::vector<std::vector<loomzero::RoomSource>> sets = {
-        DoorRooms(), {{"T", torches}}, {{"P", std::string(kPatrolRoom)}}, {{"O", std::string(kOneWayRoom)}},
+        DoorRooms(), {{"T", torches}}, {{"U", turrets}}, {{"P", std::string(kPatrolRoom)}}, {{"O", std::string(kOneWayRoom)}},
         {{"S", std::string(kSlopeRoom)}}, {{"G", std::string(kGentleSlopeRoom)}}, TallDoorRooms(),
         {{"Tall", std::string(kTallRoom)}}, {{"Pit", std::string(kPitRoom)}}};
     for (const std::vector<loomzero::RoomSource>& sources : sets) {
@@ -2463,7 +2466,6 @@ bool RunLdtkRoomErrorsTest(std::string& reason) {
         {"방 밖 엔티티", LdtkProjectJson({with(flat, [](LdtkLevel& l) { l.entities.push_back(LdtkEntityAt("Torch", 25, 3, 0.0f, 0.0f)); })}), "방 밖"},
         {"시작점 둘", LdtkProjectJson({with(flat, [](LdtkLevel& l) { l.entities.push_back(LdtkEntityAt("Player", 5, 8, 0.5f, 1.0f)); })}), "Player 엔티티는 한 개까지"},
         {"지운 엔티티 Boss", LdtkProjectJson({with(flat, [](LdtkLevel& l) { l.entities.push_back(LdtkEntityAt("Boss", 10, 8, 0.5f, 1.0f)); })}), "모르는 엔티티 Boss"},
-        {"지운 엔티티 Turret", LdtkProjectJson({with(flat, [](LdtkLevel& l) { l.entities.push_back(LdtkEntityAt("Turret", 10, 8, 1.0f, 1.0f, 8, 12)); })}), "모르는 엔티티 Turret"},
         {"모르는 Collision 값", LdtkProjectJson({with(flat, [](LdtkLevel& l) { l.rows[8][5] = '~'; })}), "Lava"},
         {"끊긴 완만한 경사", LdtkProjectJson({with(flat, [](LdtkLevel& l) { l.rows[8][5] = 'r'; })}), "칸 (5, 8): 완만한 경사"},
         {"Collision 레이어 없음", LdtkProjectJson({with(flat, [](LdtkLevel& l) { l.collisionName = "Walls"; })}), "Collision 이 없다"},
@@ -2878,6 +2880,7 @@ bool RunSpriteSheetErrorsTest(std::string& reason) {
         {"Walker.json", "\"name\": \"idle\"", "\"name\": \"rest\"", "Walker.json: 태그 idle 가 없다"},
         {"Walker.json", "", "", "Walker.json: 캐릭터 시트가 없다"},
         {"Walker.json", "{", "[", "Walker.json: "},
+        {"Turret.json", "", "", "Turret.json: 캐릭터 시트가 없다"},
     };
     for (const Case& c : cases) {
         g_fakeSheets.clear();
@@ -2978,7 +2981,7 @@ bool RunPlayerAnimTagsTest(std::string& reason) {
 }
 
 bool RunMobAnimTagsTest(std::string& reason) {
-    // 공중 → 걷기 → 서기 순으로 조건이 맞고 시트에 있는 첫 태그를 고른다
+    // 막기 → 공중 → 걷기 → 서기 순으로 조건이 맞고 시트에 있는 첫 태그를 고른다
     auto makeSet = [](std::initializer_list<const char*> tags) {
         framework::SpriteAnimSet set;
         set.frames.push_back({{0, 0, 1, 1}, 0, 0, 100});
@@ -2987,22 +2990,26 @@ bool RunMobAnimTagsTest(std::string& reason) {
         }
         return set;
     };
-    const framework::SpriteAnimSet full = makeSet({"idle", "walk", "air"});
+    const framework::SpriteAnimSet full = makeSet({"idle", "walk", "air", "guard"});
     const framework::SpriteAnimSet walker = makeSet({"idle", "walk"});
     const framework::SpriteAnimSet idleOnly = makeSet({"idle"});
     struct Case {
+        bool guarded;
         bool grounded;
         float walkSpeed;
         const framework::SpriteAnimSet* set;
         std::string_view expect;
     };
     const Case cases[] = {
-        {true, 0.0f, &full, "idle"},    {true, 30.0f, &full, "walk"},   {false, 30.0f, &full, "air"},
-        {false, 30.0f, &walker, "walk"}, {false, 0.0f, &walker, "idle"}, {false, 30.0f, &idleOnly, "idle"},
+        {false, true, 0.0f, &full, "idle"},     {false, true, 30.0f, &full, "walk"},
+        {false, false, 30.0f, &full, "air"},    {true, false, 30.0f, &full, "guard"},
+        {false, false, 30.0f, &walker, "walk"}, {false, false, 0.0f, &walker, "idle"},
+        {true, false, 30.0f, &idleOnly, "idle"},
     };
     for (size_t i = 0; i < std::size(cases); ++i) {
         const Case& c = cases[i];
         loomzero::Mob mob;
+        mob.guarded = c.guarded;
         mob.body.grounded = c.grounded;
         mob.walkSpeed = c.walkSpeed;
         const std::string_view tag = loomzero::MobAnimTag(mob, *c.set);
@@ -3365,6 +3372,9 @@ constexpr std::string_view kSlashRoom =
     "#.Pw...............#\n"
     "####################\n";
 
+// 방 스폰 글자가 띄우는 Turret 의 빈 스크립트. 실제 스크립트를 쓰지 않는 모듈이 SpawnGlyphs 의 모든 스크립트를 갖추게 붙인다
+constexpr std::string_view kDummyTurretScript = "\nscript Turret { initial state Idle { } }\n";
+
 // 가만히 서 있는 잡몹. 체력은 시험 중 쓰러지지 않을 만큼 크게 잡은 자리 잡기 값이다
 constexpr std::string_view kDummyWalkerScript = R"(
 script Walker
@@ -3387,14 +3397,16 @@ loomzero::Input PressAttack(int moveX = 0) {
 
 // 실제 Player 스크립트에 가만히 서 있는 Walker 를 붙인 모듈로 방과 시트를 띄운다. 베기 피해는 스크립트 값이라 시험이 옮겨 적지 않고
 // 플레이어의 swing.damage 로 읽는다
-bool MakeSlashWorld(loomzero::World& world, std::string_view room, std::string& reason) {
+bool MakeSlashWorld(loomzero::World& world, std::string_view room, std::string& reason,
+                    std::string_view walker = kDummyWalkerScript) {
     std::ifstream file(fs::path(LOOM_LOOMZERO_DIR) / "Scripts" / "Player.loom", std::ios::binary);
     if (!file) {
         reason = "Player.loom 을 열지 못했다";
         return false;
     }
     std::string module((std::istreambuf_iterator<char>(file)), std::istreambuf_iterator<char>());
-    module += kDummyWalkerScript;
+    module += walker;
+    module += kDummyTurretScript;
     std::string err;
     if (!world.LoadSource(module, err) || !world.LoadRoomText("test", room, err) || !world.LoadSprites(LoomZeroAssets(), err)) {
         reason = err;
@@ -4302,6 +4314,7 @@ bool LoadShooterModule(loomzero::World& world, ShooterOrder& order, std::string&
     }
     std::string module((std::istreambuf_iterator<char>(file)), std::istreambuf_iterator<char>());
     module += kShooterWalkerScript;
+    module += kDummyTurretScript;
     loom::Host& host = world.Host();
     host.Bind("OrderFire", [&order]() { return order.fire; });
     host.Bind("OrderVelocity", [&order]() { return order.velocity; });
@@ -4727,6 +4740,295 @@ bool RunEnemyShotClearedTest(std::string& reason) {
            NoRuntimeErrors(doors.RuntimeErrors(), reason);
 }
 
+// 플레이어 오른쪽 바닥에 포대 하나. 시작점에서는 포대가 여는 거리 밖이다
+constexpr std::string_view kTurretRoom =
+    "####################\n"
+    "#..................#\n"
+    "#..................#\n"
+    "#..................#\n"
+    "#..................#\n"
+    "#..................#\n"
+    "#..................#\n"
+    "#..................#\n"
+    "#.P..........t.....#\n"
+    "####################\n";
+
+// kTurretRoom 에 더해, 바닥 포대에서 뒤쪽 위로 튕긴 샷이 지나는 자리의 원웨이 발판 위에 포대 하나를 더 둔다. 둘 다 여는 거리 밖이다
+constexpr std::string_view kDeflectRoom =
+    "####################\n"
+    "#..................#\n"
+    "#..................#\n"
+    "#..................#\n"
+    "#..................#\n"
+    "#.........t........#\n"
+    "#.........=........#\n"
+    "#..................#\n"
+    "#.P..........t.....#\n"
+    "####################\n";
+
+// kTurretRoom 의 포대 왼쪽에 벽을 세운다. 벽 왼쪽 8칸 자리는 여는 거리 안이지만 벽에 가리고, 포대 오른쪽은 트여 있다
+constexpr std::string_view kTurretWallRoom =
+    "####################\n"
+    "#..................#\n"
+    "#..................#\n"
+    "#..................#\n"
+    "#..................#\n"
+    "#..........#.......#\n"
+    "#..........#.......#\n"
+    "#..........#.......#\n"
+    "#.P........#.t.....#\n"
+    "####################\n";
+
+// 적 탄(원)이 고체 타일과 겹친 채 남아 있지 않은지(지워졌어야 한다). 칸마다 원 가운데에서 가장 가까운 점까지 거리를 본다
+bool EnemyShotsClearOfWalls(const loomzero::World& world) {
+    const loomzero::Room& room = world.CurrentRoom();
+    for (const loomzero::EnemyShot& shot : world.EnemyShots()) {
+        const int tx0 = static_cast<int>(std::floor((shot.x - shot.radius) / kTileSize));
+        const int tx1 = static_cast<int>(std::floor((shot.x + shot.radius - kEps) / kTileSize));
+        const int ty0 = static_cast<int>(std::floor((shot.y - shot.radius) / kTileSize));
+        const int ty1 = static_cast<int>(std::floor((shot.y + shot.radius - kEps) / kTileSize));
+        for (int ty = ty0; ty <= ty1; ++ty) {
+            for (int tx = tx0; tx <= tx1; ++tx) {
+                const float nearX = std::clamp(shot.x, framework::TileOrigin(tx, kTileSize), framework::TileOrigin(tx + 1, kTileSize));
+                const float nearY = std::clamp(shot.y, framework::TileOrigin(ty, kTileSize), framework::TileOrigin(ty + 1, kTileSize));
+                const float dx = shot.x - nearX;
+                const float dy = shot.y - nearY;
+                if (room.IsSolid(tx, ty) && dx * dx + dy * dy < shot.radius * shot.radius) {
+                    return false;
+                }
+            }
+        }
+    }
+    return true;
+}
+
+// 막는 동안의 포대는 샷을 피해 없이 튕겨 낸다
+bool RunGuardDeflectsShotTest(std::string& reason) {
+    loomzero::World world;
+    if (!MakeWorld(world, kDeflectRoom, reason)) {
+        return false;
+    }
+    if (!StepUntilGrounded(world, Hold(0)) || LiveMobs(world) != 2) {
+        reason = "검사 배치가 틀렸다: 바닥에 서지 않았거나 포대가 둘 나오지 않았다";
+        return false;
+    }
+    // 스폰 순서는 방 텍스트 위 줄부터다. 둘째가 바닥 포대다
+    auto it = world.Mobs().begin();
+    const loomzero::Mob& upper = *it;
+    const loomzero::Mob& turret = *++it;
+    const int hp0 = turret.hp;
+    const int upperHp0 = upper.hp;
+    if (!turret.guarded || !upper.guarded) {
+        reason = "멀리 있는 플레이어를 두고 포대가 막고 있지 않다";
+        return false;
+    }
+    world.Step(PressShot());
+    const loomzero::Shot* shot = world.Shots().empty() ? nullptr : &world.Shots().front();
+    for (int t = 0; t < kTickLimit && shot && !shot->deflected; ++t) {
+        world.Step(Hold(0));
+        shot = world.Shots().empty() ? nullptr : &world.Shots().front();
+    }
+    if (!shot || shot->vx >= 0.0f || shot->vy >= 0.0f || std::fabs(shot->vx) != std::fabs(shot->vy) || turret.hp != hp0 ||
+        turret.flashTicks != 0) {
+        reason = "막는 포대에 맞은 샷이 피해 없이 같은 크기로 뒤쪽 위로 튕겨 나가지 않았다";
+        return false;
+    }
+    // 튕긴 샷은 길에 있는 다른 포대를 지나가며 다시 튕기거나 맞히지 않고, 벽이나 화면 밖에서 사라진다
+    bool crossedUpper = false;
+    for (int t = 0; t < kTickLimit && !world.Shots().empty(); ++t) {
+        world.Step(Hold(0));
+        if (world.Shots().empty()) {
+            break;
+        }
+        const loomzero::Shot& s = world.Shots().front();
+        crossedUpper = crossedUpper || framework::CircleBoxOverlap(s, upper.body);
+        if (s.vx >= 0.0f) {
+            reason = "튕긴 샷이 다른 포대에 다시 튕겼다";
+            return false;
+        }
+    }
+    if (!crossedUpper) {
+        reason = "검사가 의미 없다: 튕긴 샷이 위쪽 포대를 지나지 않았다";
+        return false;
+    }
+    if (!world.Shots().empty() || turret.hp != hp0 || upper.hp != upperHp0) {
+        reason = "튕긴 샷이 사라지지 않았거나 포대를 맞혔다";
+        return false;
+    }
+    return NoRuntimeErrors(world.RuntimeErrors(), reason);
+}
+
+// 막는 잡몹은 베기를 막지 못한다. 막는 잡몹을 베면 베기 피해만큼 체력이 준다
+constexpr std::string_view kGuardedWalkerScript = R"(
+script Walker
+{
+    initial state Idle
+    {
+        enter
+        {
+            SetHp(100000);
+            SetGuard(true);
+        }
+    }
+}
+)";
+
+bool RunSaberIgnoresGuardTest(std::string& reason) {
+    loomzero::World world;
+    if (!MakeSlashWorld(world, kSlashRoom, reason, kGuardedWalkerScript)) {
+        return false;
+    }
+    if (!StepUntilGrounded(world, Hold(0)) || LiveMobs(world) != 1 || world.PlayerState().body.facing != 1 ||
+        !(*world.Mobs().begin()).guarded) {
+        reason = "검사 배치가 틀렸다: 바닥에 서지 않았거나 막는 잡몹이 하나 나오지 않았거나 잡몹 쪽을 보지 않는다";
+        return false;
+    }
+    return CheckSingleSlash(world, reason) && NoRuntimeErrors(world.RuntimeErrors(), reason);
+}
+
+// 플레이어가 가까이 가면 포대가 열고 플레이어 쪽으로 탄을 쏜다. 맞힌 탄은 사라지고 체력이 탄 피해만큼 준다. 탄은 벽에서 사라진다
+bool RunTurretFiresAtPlayerTest(std::string& reason) {
+    loomzero::World world;
+    if (!MakeWorld(world, kTurretRoom, reason)) {
+        return false;
+    }
+    if (!StepUntilGrounded(world, Hold(0)) || LiveMobs(world) != 1) {
+        reason = "검사 배치가 틀렸다: 바닥에 서지 않았거나 포대가 하나 나오지 않았다";
+        return false;
+    }
+    const loomzero::Player& player = world.PlayerState();
+    for (int t = 0; t < kStayTicks; ++t) {
+        world.Step(Hold(0));
+    }
+    if (!world.EnemyShots().empty()) {
+        reason = "멀리 있는 플레이어에게 포대가 쏘았다";
+        return false;
+    }
+    PlacePlayer(world, 8.0f * kTileSize, kFloorTop - kTuning.playerHeight);
+    for (int t = 0; t < kTickLimit && world.EnemyShots().empty(); ++t) {
+        world.Step(Hold(0));
+    }
+    if (world.EnemyShots().empty() || (*world.Mobs().begin()).guarded) {
+        reason = "가까이 간 플레이어에게 포대가 열고 쏘지 않았다";
+        return false;
+    }
+    for (const loomzero::EnemyShot& shot : world.EnemyShots()) {
+        if (shot.vx >= 0.0f) {
+            reason = "포대 탄이 왼쪽의 플레이어 쪽으로 가지 않는다";
+            return false;
+        }
+    }
+    const int damage = world.EnemyShots().front().damage;
+    bool hit = false;
+    for (int t = 0; t < kTickLimit && !hit; ++t) {
+        const size_t before = world.EnemyShots().size();
+        world.Step(Hold(0));
+        if (!EnemyShotsClearOfWalls(world)) {
+            reason = "벽에 닿은 적 탄이 사라지지 않았다";
+            return false;
+        }
+        if (player.hp != kTuning.playerMaxHp) {
+            hit = true;
+            if (player.hp != kTuning.playerMaxHp - damage || world.EnemyShots().size() >= before) {
+                reason = "적 탄에 맞았을 때 체력이 탄 피해만큼 줄지 않았거나 맞힌 탄이 남았다";
+                return false;
+            }
+        }
+    }
+    if (!hit) {
+        reason = "포대 탄이 플레이어를 맞히지 않았다";
+        return false;
+    }
+    return NoRuntimeErrors(world.RuntimeErrors(), reason);
+}
+
+// 여는 거리 안이라도 벽에 가린 플레이어에게는 포대가 열지 않고, 트인 쪽으로 가면 열고 쏜다
+bool RunTurretNeedsSightTest(std::string& reason) {
+    loomzero::World world;
+    if (!MakeWorld(world, kTurretWallRoom, reason)) {
+        return false;
+    }
+    if (!StepUntilGrounded(world, Hold(0)) || LiveMobs(world) != 1) {
+        reason = "검사 배치가 틀렸다: 바닥에 서지 않았거나 포대가 하나 나오지 않았다";
+        return false;
+    }
+    const loomzero::Mob& turret = *world.Mobs().begin();
+    PlacePlayer(world, 8.0f * kTileSize, kFloorTop - kTuning.playerHeight);
+    for (int t = 0; t < kStayTicks; ++t) {
+        world.Step(Hold(0));
+        if (!turret.guarded || !world.EnemyShots().empty()) {
+            reason = "벽에 가린 플레이어에게 포대가 열었다";
+            return false;
+        }
+    }
+    PlacePlayer(world, 16.0f * kTileSize, kFloorTop - kTuning.playerHeight);
+    for (int t = 0; t < kTickLimit && world.EnemyShots().empty(); ++t) {
+        world.Step(Hold(0));
+    }
+    if (world.EnemyShots().empty()) {
+        reason = "트인 쪽의 플레이어에게 포대가 열고 쏘지 않았다";
+        return false;
+    }
+    for (const loomzero::EnemyShot& shot : world.EnemyShots()) {
+        if (shot.vx <= 0.0f) {
+            reason = "포대 탄이 오른쪽의 플레이어 쪽으로 가지 않는다";
+            return false;
+        }
+    }
+    return NoRuntimeErrors(world.RuntimeErrors(), reason);
+}
+
+// 포대는 막기를 풀며 open 을 틀고, 태그가 끝난 다음 틱에 탄을 쏜다. 그 틱 끝에 상태로 고른 태그(열림 idle)로 돌아간다.
+// 늘 플레이어 쪽을 보고 그려지고, 다른 잡몹은 바라보는 쪽으로 그려진다
+bool RunTurretOpenAnimTest(std::string& reason) {
+    loomzero::World world;
+    if (!MakeWorld(world, kTurretRoom, reason)) {
+        return false;
+    }
+    if (!StepUntilGrounded(world, Hold(0)) || LiveMobs(world) != 1) {
+        reason = "검사 배치가 틀렸다: 바닥에 서지 않았거나 포대가 하나 나오지 않았다";
+        return false;
+    }
+    const loomzero::Mob& turret = *world.Mobs().begin();
+    const framework::SpriteAnimator& anim = turret.anim.animator;
+    const int openTicks = anim.Set() != nullptr ? ScriptedPlayTicks(*anim.Set(), "open") : -1;
+    if (openTicks < 1 || anim.Current() != "guard") {
+        reason = "검사 배치가 틀렸다: 포대가 닫혀 있지 않거나 open 이 앞으로 도는 태그가 아니다";
+        return false;
+    }
+    if (world.MobDrawnFlipped(turret) != (world.PlayerState().body.x < turret.body.x)) {
+        reason = "포대 그림이 플레이어 쪽을 보지 않는다";
+        return false;
+    }
+    PlacePlayer(world, 16.0f * kTileSize, kFloorTop - kTuning.playerHeight);
+    world.Step(Hold(0));
+    if (world.MobDrawnFlipped(turret) != (world.PlayerState().body.x < turret.body.x)) {
+        reason = "플레이어가 반대쪽에 서도 포대 그림이 플레이어 쪽을 보지 않는다";
+        return false;
+    }
+    PlacePlayer(world, 8.0f * kTileSize, kFloorTop - kTuning.playerHeight);
+    for (int t = 0; t < kTickLimit && anim.Current() != "open"; ++t) {
+        world.Step(Hold(0));
+    }
+    if (anim.Current() != "open" || turret.guarded || !world.EnemyShots().empty()) {
+        reason = "가까이 간 플레이어에게 포대가 막기를 풀며 open 을 틀지 않았다";
+        return false;
+    }
+    int waited = 0;
+    for (; waited < kTickLimit && world.EnemyShots().empty(); ++waited) {
+        world.Step(Hold(0));
+    }
+    if (waited != openTicks + 1) {
+        reason = "포대가 open 을 튼 뒤 " + std::to_string(waited) + " 틱 만에 쏘았다(기대 " + std::to_string(openTicks + 1) + ")";
+        return false;
+    }
+    if (anim.Current() != "idle" || turret.anim.scripted != loomzero::AnimOverride::None) {
+        reason = "쏜 뒤 포대가 상태로 고른 idle 로 돌아가지 않았다: " + std::string(anim.Current());
+        return false;
+    }
+    return NoRuntimeErrors(world.RuntimeErrors(), reason);
+}
+
 }  // namespace
 
 void RunLoomZeroTests(int& passed, int& failed) {
@@ -4796,4 +5098,9 @@ void RunLoomZeroTests(int& passed, int& failed) {
     RunTest("LoomZero/enemy_shot_priority", RunEnemyShotPriorityTest, passed, failed);
     RunTest("LoomZero/enemy_shot_view_cull", RunEnemyShotViewCullTest, passed, failed);
     RunTest("LoomZero/enemy_shot_cleared", RunEnemyShotClearedTest, passed, failed);
+    RunTest("LoomZero/guard_deflects_shot", RunGuardDeflectsShotTest, passed, failed);
+    RunTest("LoomZero/saber_ignores_guard", RunSaberIgnoresGuardTest, passed, failed);
+    RunTest("LoomZero/turret_fires_at_player", RunTurretFiresAtPlayerTest, passed, failed);
+    RunTest("LoomZero/turret_needs_sight", RunTurretNeedsSightTest, passed, failed);
+    RunTest("LoomZero/turret_open_anim", RunTurretOpenAnimTest, passed, failed);
 }
