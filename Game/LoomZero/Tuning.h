@@ -24,8 +24,10 @@ struct Tuning {
     float playerHeight = 22.0f;
     float mobWidth = 14.0f;
     float mobHeight = 14.0f;
-    // 화면 좌우로 이만큼 넓힌 범위가 잡몹이 사는 범위다. 밖으로 나간 잡몹을 지우고, 안으로 들어온 스폰 지점에서 띄운다
+    // 화면을 좌우로 cullMargin, 위아래로 cullMarginY 만큼 넓힌 범위가 잡몹이 사는 범위다. 밖으로 나간 잡몹을 지우고,
+    // 안으로 들어온 스폰 지점에서 띄운다
     float cullMargin = 16.0f;
+    float cullMarginY = 16.0f;
     // 문 전환: 셔터가 열리고 닫히는 틱, 카메라가 새 방으로 한 화면 흐르는 틱
     int doorTicks = 12;
     int scrollTicks = 48;
@@ -49,7 +51,7 @@ struct Tuning {
     // 피격 색수차. 맞으면(쓰러지는 피격 포함) 화면 색수차가 hurtAberrationPx(캔버스 픽셀)에서 hurtAberrationTicks 틱 동안 0 까지 줄어든다
     float hurtAberrationPx = 2.0f;
     int hurtAberrationTicks = 20;
-    // 체력이 다한 뒤 방 입구에서 다시 시작하기까지의 틱
+    // 체력이 다하거나 구덩이에 떨어져 쓰러진 뒤 방 입구에서 다시 시작하기까지의 틱
     int respawnTicks = 90;
 };
 

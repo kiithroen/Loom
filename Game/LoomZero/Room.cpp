@@ -294,10 +294,11 @@ void AutoFrontTiles(const Room& room, std::vector<RoomTile>& out) {
 }
 
 framework::TileShape Room::ShapeAt(int tx, int ty) const {
-    if (tx < 0 || tx >= width || ty >= height) {
+    // 왼쪽·오른쪽 바깥은 위아래 끝까지 벽이다. 아래 바깥은 IsSolid(그림)와 달리 빈칸이라 몸통이 구덩이로 떨어져 나간다
+    if (tx < 0 || tx >= width) {
         return framework::TileShape::Solid;
     }
-    if (ty < 0) {
+    if (ty < 0 || ty >= height) {
         return framework::TileShape::Empty;
     }
     switch (tiles[static_cast<size_t>(ty * width + tx)]) {
@@ -353,16 +354,18 @@ bool ParseRoom(std::string_view name, std::string_view text, Room& out, std::str
         lines.pop_back();
     }
 
+    // 지도는 첫 빈 줄까지다. 지도 글자 '=' 가 원웨이 발판이라 연결 줄과 섞이지 않게 빈 줄로 가른다
     const std::string where = std::string(name) + ": ";
-    if (static_cast<int>(lines.size()) < kRoomHeight) {
-        error = where + "방 지도는 " + std::to_string(kRoomHeight) + "줄이어야 한다";
+    const size_t mapRows = static_cast<size_t>(std::find(lines.begin(), lines.end(), std::string_view{}) - lines.begin());
+    if (static_cast<int>(mapRows) < kViewTilesY) {
+        error = where + "방 높이는 " + std::to_string(kViewTilesY) + "줄 이상이어야 한다(지도는 첫 빈 줄까지다)";
         return false;
     }
-    const std::vector<std::string_view> map(lines.begin(), lines.begin() + kRoomHeight);
+    const std::vector<std::string_view> map(lines.begin(), lines.begin() + static_cast<std::ptrdiff_t>(mapRows));
     Room room;
     room.name = std::string(name);
     room.width = static_cast<int>(map.front().size());
-    room.height = kRoomHeight;
+    room.height = static_cast<int>(mapRows);
     if (room.width < kViewTilesX) {
         error = where + "방 너비는 " + std::to_string(kViewTilesX) + "칸 이상이어야 한다";
         return false;
@@ -371,7 +374,8 @@ bool ParseRoom(std::string_view name, std::string_view text, Room& out, std::str
     for (int ty = 0; ty < room.height; ++ty) {
         const std::string_view line = map[static_cast<size_t>(ty)];
         if (static_cast<int>(line.size()) != room.width) {
-            error = where + std::to_string(ty + 1) + "번째 줄의 길이가 첫 줄과 다르다";
+            error = where + std::to_string(ty + 1) + "번째 줄의 길이가 첫 줄과 다르다" +
+                    (line.find(" = ") != std::string_view::npos ? "(연결 줄은 지도 뒤에 빈 줄을 두고 적는다)" : "");
             return false;
         }
         for (int tx = 0; tx < room.width; ++tx) {
@@ -405,7 +409,7 @@ bool ParseRoom(std::string_view name, std::string_view text, Room& out, std::str
     }
     // 지도 뒤의 연결 줄. 'left = 방이름'·'right = 방이름' 은 문이 이어지는 방이다
     std::string links[2];
-    for (size_t i = static_cast<size_t>(kRoomHeight); i < lines.size(); ++i) {
+    for (size_t i = mapRows; i < lines.size(); ++i) {
         const std::string_view line = Trim(lines[i]);
         if (line.empty()) {
             continue;
@@ -416,8 +420,7 @@ bool ParseRoom(std::string_view name, std::string_view text, Room& out, std::str
         const std::string_view value = eq == std::string_view::npos ? std::string_view{} : Trim(line.substr(eq + 1));
         const int side = key == "left" ? -1 : (key == "right" ? 1 : 0);
         if (side == 0 || value.empty()) {
-            error = where + lineNo + "지도 " + std::to_string(kRoomHeight) +
-                    "줄 뒤에는 빈 줄과 'left = 방이름'·'right = 방이름' 줄만 올 수 있다";
+            error = where + lineNo + "지도 뒤에는 빈 줄과 'left = 방이름'·'right = 방이름' 줄만 올 수 있다";
             return false;
         }
         std::string& link = links[side < 0 ? 0 : 1];
@@ -525,8 +528,8 @@ bool RoomFromLdtk(const framework::ldtk::Project& project, const framework::ldtk
         error = where + "Collision 레이어의 칸 크기는 " + std::to_string(kTileSize) + "px 이어야 한다";
         return false;
     }
-    if (collision->cellHeight != kRoomHeight) {
-        error = where + "방 높이는 " + std::to_string(kRoomHeight) + "칸이어야 한다";
+    if (collision->cellHeight < kViewTilesY) {
+        error = where + "방 높이는 " + std::to_string(kViewTilesY) + "칸 이상이어야 한다";
         return false;
     }
     if (collision->cellWidth < kViewTilesX) {
@@ -690,8 +693,9 @@ bool LinkRooms(std::vector<Room>& rooms, int& start, std::string& error) {
                 error = where + door.target + " 로 이어지는데, " + door.target + " 의 " + SideName(-door.side) + " 문이 이 방으로 이어지지 않는다";
                 return false;
             }
-            if (back->ty0 != door.ty0 || back->ty1 != door.ty1) {
-                error = where + door.target + " 의 " + SideName(-door.side) + " 문과 차지하는 줄이 다르다";
+            // 높이는 달라도 된다. 전환이 두 문 아래끝을 맞춰 플레이어를 옮기므로 칸 수가 같아야 몸통이 새 문 높이 안에 든다
+            if (back->ty1 - back->ty0 != door.ty1 - door.ty0) {
+                error = where + door.target + " 의 " + SideName(-door.side) + " 문과 칸 수가 다르다";
                 return false;
             }
             door.targetRoom = target;

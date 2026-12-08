@@ -20,9 +20,11 @@
 
 namespace loomzero {
 
+// 캔버스는 위 kHudHeight 줄의 HUD 와 그 아래 카메라가 방을 비추는 kVirtualWidth x kViewHeight 영역이다
 inline constexpr int kHudHeight = 20;
 inline constexpr int kVirtualWidth = kViewTilesX * kTileSize;
-inline constexpr int kVirtualHeight = kHudHeight + kRoomHeight * kTileSize;
+inline constexpr int kViewHeight = kViewTilesY * kTileSize;
+inline constexpr int kVirtualHeight = kHudHeight + kViewHeight;
 
 // 타일과 부딪는 몸통. 위치는 사각형 가운데(월드 픽셀), 속도는 초당 픽셀이다(Docs/coordinates.md)
 struct Body {
@@ -138,10 +140,14 @@ struct Transition {
     int fromRoom = -1;
     int toRoom = -1;
     float prevOffsetX = 0.0f;  // Scrolling 부터: 새 방 좌표에서 옛 방 왼쪽 끝의 x
+    float prevOffsetY = 0.0f;  // Scrolling 부터: 새 방 좌표에서 옛 방 위 끝의 y. 두 문 아래끝이 같은 높이에 오게 붙인다
     float startX = 0.0f;       // Scrolling 중 플레이어 몸통 가운데 x 의 처음과 끝(새 방 좌표)
     float endX = 0.0f;
-    float startCamera = 0.0f;  // Scrolling 중 카메라 x 의 처음과 끝(새 방 좌표). 틱마다 정수 픽셀로 반올림해 카메라에 둔다
-    float endCamera = 0.0f;
+    // Scrolling 중 카메라의 처음(옛 방 화면)과 끝(새 방 화면)(새 방 좌표). 틱마다 두 축을 같은 비율로 옮기고 정수 픽셀로 반올림한다
+    float startCameraX = 0.0f;
+    float endCameraX = 0.0f;
+    float startCameraY = 0.0f;
+    float endCameraY = 0.0f;
 };
 
 // LoomZero 의 헤드리스 시뮬레이션. 셔터 문으로 이어진 방 묶음, 타일 충돌(고체·원웨이·경사), 플레이어·잡몹 몸통 물리, 샷·베기 판정, 카메라,
@@ -180,8 +186,9 @@ public:
     // 다음 Reset 부터 쓸 스크립트 난수 시드. 같은 시드와 같은 입력이면 같은 판이 된다. 실행 파일은 판마다 새 시드를 넣고, 테스트·캡처는 기본값으로 고정한다
     void SetSeed(uint64_t seed) { seed_ = seed; }
     uint64_t Seed() const { return seed_; }
-    // 한 틱: 입력 이벤트 → 스크립트 → 몸통 물리 → 문 → 카메라 → 효과 틱 → 샷 → 베기 → 피격 → 화면 밖 잡몹 정리·스폰.
-    // 문 전환 중에는 전환만 진행한다. 쓰러져 있는 동안은 플레이어 입력·물리·문·피격을 건너뛰고, respawnTicks 가 지나면 Respawn 한다
+    // 한 틱: 입력 이벤트 → 스크립트 → 몸통 물리(방 아래로 빠진 플레이어는 쓰러진다) → 문 → 카메라 → 효과 틱 → 샷 → 베기 → 피격 →
+    // 화면 밖·방 아래 잡몹 정리와 스폰. 문 전환 중에는 전환만 진행한다. 쓰러져 있는 동안은 플레이어 입력·물리·문·피격을 건너뛰고,
+    // respawnTicks 가 지나면 Respawn 한다
     void Step(const Input& input);
     // 테스트·디버그용. 플레이어 몸통 가운데를 (x, y)로 옮기고 멈춘다. 카메라와 스폰은 다음 Step 에서 따라온다
     void TeleportPlayer(float x, float y);
@@ -219,8 +226,10 @@ public:
     const std::vector<Explosion>& Explosions() const { return explosions_; }
     // 피격 색수차 세기(캔버스 픽셀). 렌더링 쪽이 Amplitude() 를 캔버스 출력에 넘긴다
     const framework::FxPulse& Aberration() const { return aberration_; }
-    // 캔버스 왼쪽 끝에 오는 월드 x(정수 픽셀). 잡몹이 사는 범위와 샷이 사라지는 화면도 이 값으로 정한다
+    // 캔버스 왼쪽 끝에 오는 월드 x(정수 픽셀). 잡몹이 사는 범위와 샷이 사라지는 화면(가로)도 이 값으로 정한다
     int CameraX() const { return cameraX_; }
+    // HUD 바로 아래(방 영역 맨 위)에 오는 월드 y(정수 픽셀). 잡몹이 사는 범위(세로)도 이 값으로 정한다
+    int CameraY() const { return cameraY_; }
     int64_t TickCount() const { return tick_; }
     loom::Host& Host() { return runtime_.Host(); }
     loom::Scheduler* ScriptScheduler() { return runtime_.Scheduler(); }
@@ -263,7 +272,8 @@ private:
     bool HitMob(size_t index, int damage);
     void CheckPlayerHits();
     void HurtPlayer(int damage, float sourceCenterX);
-    void KillPlayer();
+    // 플레이어를 쓰러뜨린다. 폭발은 (explosionX, explosionY) 에 남긴다
+    void KillPlayer(float explosionX, float explosionY);
     // 마지막 다시 시작 자리에서 체력을 채운 플레이어로 시작한다. 잡몹·샷·폭발을 지우고 그 방의 범위 안 스폰 지점에서 잡몹을 새로 띄운다
     void Respawn();
     void UpdateEffects();
@@ -298,6 +308,7 @@ private:
     std::vector<SpawnState> spawnStates_;  // 지금 방 spawns 와 같은 순서
     RespawnPoint respawn_;
     int cameraX_ = 0;
+    int cameraY_ = 0;
     bool jumpWasHeld_ = false;
     bool shotWasHeld_ = false;
     int64_t tick_ = 0;

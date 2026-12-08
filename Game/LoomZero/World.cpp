@@ -23,6 +23,11 @@ constexpr std::string_view kStressScript = "Walker";
 int TileOf(float px) { return framework::WorldToTile(px, kTileSize); }
 float TileOrigin(int tile) { return framework::TileOrigin(tile, kTileSize); }
 
+// 카메라 한 축: 몸통 가운데를 화면 가운데에 두고 방 밖을 비추지 않게 자른 뒤 정수 픽셀로 반올림한다. 방이 화면만 하면 0 이다
+int CameraAxis(float center, float roomSize, float viewSize) {
+    return framework::SnapToPixel(std::clamp(center - viewSize * 0.5f, 0.0f, std::max(0.0f, roomSize - viewSize)));
+}
+
 }  // namespace
 
 World::World() {
@@ -251,6 +256,10 @@ void World::Step(const Input& input) {
         LOOM_PROFILE_SCOPE("Physics");
         if (alive) {
             MovePlayer();
+            // 몸통이 방 아래로 다 빠지면(구덩이) 무적이어도 쓰러진다. 폭발은 화면 아래 가장자리(방 아래 끝에서 반 칸 위)에 남긴다
+            if (const float roomBottom = CurrentRoom().PixelHeight(); Top(player_.body) >= roomBottom) {
+                KillPlayer(player_.body.x, roomBottom - static_cast<float>(kTileSize) * 0.5f);
+            }
         }
         for (Mob& mob : mobs_) {
             mob.body.vx = static_cast<float>(mob.body.facing) * mob.walkSpeed;
@@ -383,7 +392,8 @@ void World::StepTransition() {
         case TransitionPhase::Scrolling: {
             const float progress = std::min(1.0f, static_cast<float>(t.tick) / static_cast<float>(kTuning.scrollTicks));
             player_.body.x = t.startX + (t.endX - t.startX) * progress;
-            cameraX_ = framework::SnapToPixel(t.startCamera + (t.endCamera - t.startCamera) * progress);
+            cameraX_ = framework::SnapToPixel(t.startCameraX + (t.endCameraX - t.startCameraX) * progress);
+            cameraY_ = framework::SnapToPixel(t.startCameraY + (t.endCameraY - t.startCameraY) * progress);
             if (t.tick >= kTuning.scrollTicks) {
                 t.phase = TransitionPhase::Closing;
                 t.tick = 0;
@@ -403,8 +413,10 @@ void World::StepTransition() {
     }
 }
 
-// 방을 바꾸고 플레이어·카메라 좌표를 새 방 기준으로 옮긴다. 오른쪽 문으로 나가면 옛 방이 새 방 왼쪽에, 왼쪽 문이면 오른쪽에 붙어 있다고 보고,
-// 카메라는 이 이어 붙인 좌표에서 정확히 한 화면 흐른다(문 앞의 카메라는 옛 방 끝에서 잘려 있다). 플레이어 y 는 그대로다(이어진 문은 같은 줄이다)
+// 방을 바꾸고 플레이어·카메라 좌표를 새 방 기준으로 옮긴다. 오른쪽 문으로 나가면 옛 방이 새 방 왼쪽에, 왼쪽 문이면 오른쪽에 붙어 있고,
+// 세로로는 두 문 아래끝이 같은 높이에 오게 붙어 있다고 본다. 플레이어 y 는 그 차이만큼 옮긴다(LinkRooms 가 두 문의 칸 수가 같음을 보장하므로
+// 몸통은 새 문 높이 안에 든다). 카메라는 이 이어 붙인 좌표에서 가로로 정확히 한 화면 흐르고(문 앞의 카메라는 옛 방 끝에서 잘려 있다),
+// 세로로는 같은 비율로 새 방에서 UpdateCamera 가 정할 높이까지 옮긴다
 void World::BeginScroll() {
     Transition& t = transition_;
     const Room& from = rooms_[static_cast<size_t>(t.fromRoom)];
@@ -414,15 +426,22 @@ void World::BeginScroll() {
     explosions_.clear();
     Player& p = player_;
     Body& b = p.body;
+    const Door* exitDoor = from.DoorOn(t.side);
+    const Door* entryDoor = to.DoorOn(-t.side);
     t.prevOffsetX = t.side > 0 ? -from.PixelWidth() : to.PixelWidth();
+    t.prevOffsetY = exitDoor && entryDoor ? TileOrigin(entryDoor->ty1 - exitDoor->ty1) : 0.0f;
     b.x += t.prevOffsetX;
+    b.y += t.prevOffsetY;
     t.startX = b.x;
     // 들어온 문 바로 안쪽: 몸통 왼쪽이 왼쪽 문 칸의 오른쪽 면에, 또는 몸통 오른쪽이 오른쪽 문 칸의 왼쪽 면에 닿는 자리
     t.endX = t.side > 0 ? framework::CenterFromMinEdge(TileOrigin(1), b.w)
                         : framework::CenterFromMaxEdge(TileOrigin(to.width - 1), b.w);
-    t.startCamera = static_cast<float>(cameraX_) + t.prevOffsetX;
-    t.endCamera = t.side > 0 ? 0.0f : std::max(0.0f, to.PixelWidth() - static_cast<float>(kVirtualWidth));
-    cameraX_ = framework::SnapToPixel(t.startCamera);
+    t.startCameraX = static_cast<float>(cameraX_) + t.prevOffsetX;
+    t.endCameraX = t.side > 0 ? 0.0f : std::max(0.0f, to.PixelWidth() - static_cast<float>(kVirtualWidth));
+    t.startCameraY = static_cast<float>(cameraY_) + t.prevOffsetY;
+    t.endCameraY = static_cast<float>(CameraAxis(b.y, to.PixelHeight(), static_cast<float>(kViewHeight)));
+    cameraX_ = framework::SnapToPixel(t.startCameraX);
+    cameraY_ = framework::SnapToPixel(t.startCameraY);
     b.vx = 0.0f;
     b.vy = 0.0f;
     b.facing = t.side;
@@ -601,26 +620,30 @@ bool World::DropThrough(Body& body) const {
     return true;
 }
 
-// 플레이어 몸통 가운데를 화면 가운데에 두되 방 밖을 비추지 않게 자르고 정수 픽셀로 반올림한다
+// 플레이어 몸통 가운데를 화면(HUD 아래 영역) 가운데에 두되 방 밖을 비추지 않게 가로·세로를 따로 자르고 정수 픽셀로 반올림한다
 void World::UpdateCamera() {
-    const float viewW = static_cast<float>(kVirtualWidth);
-    const float maxX = std::max(0.0f, CurrentRoom().PixelWidth() - viewW);
-    cameraX_ = framework::SnapToPixel(std::clamp(player_.body.x - viewW * 0.5f, 0.0f, maxX));
+    const Room& room = CurrentRoom();
+    cameraX_ = CameraAxis(player_.body.x, room.PixelWidth(), static_cast<float>(kVirtualWidth));
+    cameraY_ = CameraAxis(player_.body.y, room.PixelHeight(), static_cast<float>(kViewHeight));
 }
 
-// 카메라 좌우로 cullMargin 만큼 넓힌 범위를 벗어난 잡몹을 지우고, 범위 밖에서 안으로 들어온 빈 스폰 지점에서 잡몹을 띄운다.
-// 그래서 띄운 지점이 범위 안에 머무는 동안에는 잡몹이 사라져도 다시 나오지 않는다. 지운 칸은 순회를 마친 뒤 Compact 로 걷어 내고,
-// Compact 가 인덱스를 바꾸므로 스폰 지점은 인스턴스 번호로 잡몹을 가리킨다
+// 카메라를 좌우로 cullMargin, 위아래로 cullMarginY 만큼 넓힌 범위를 벗어났거나 방 아래로 다 빠진(구덩이) 잡몹을 폭발 없이 지우고,
+// 범위 밖에서 안으로 들어온 빈 스폰 지점에서 잡몹을 띄운다. 그래서 띄운 지점이 범위 안에 머무는 동안에는 잡몹이 사라져도 다시 나오지 않는다.
+// 지운 칸은 순회를 마친 뒤 Compact 로 걷어 내고, Compact 가 인덱스를 바꾸므로 스폰 지점은 인스턴스 번호로 잡몹을 가리킨다
 void World::CullAndSpawnMobs() {
     const float left = static_cast<float>(cameraX_) - kTuning.cullMargin;
     const float right = static_cast<float>(cameraX_ + kVirtualWidth) + kTuning.cullMargin;
+    const float top = static_cast<float>(cameraY_) - kTuning.cullMarginY;
+    const float bottom = static_cast<float>(cameraY_ + kViewHeight) + kTuning.cullMarginY;
+    const float roomBottom = CurrentRoom().PixelHeight();
     bool culled = false;
     for (size_t i = 0; i < mobs_.Size(); ++i) {
         if (!mobs_.IsLive(i)) {
             continue;
         }
         const Body& body = mobs_[i].body;
-        if (Right(body) < left || Left(body) > right) {
+        const bool outside = Right(body) < left || Left(body) > right || Bottom(body) < top || Top(body) > bottom;
+        if (outside || Top(body) >= roomBottom) {
             const int spawnPoint = mobs_[i].spawnPoint;
             if (spawnPoint >= 0) {
                 spawnStates_[static_cast<size_t>(spawnPoint)].instance = -1;
@@ -634,7 +657,8 @@ void World::CullAndSpawnMobs() {
     }
     for (size_t s = 0; s < CurrentRoom().spawns.size(); ++s) {
         const float sx = framework::TileCenter(CurrentRoom().spawns[s].tx, kTileSize);
-        const bool inView = sx >= left && sx <= right;
+        const float sy = framework::TileCenter(CurrentRoom().spawns[s].ty, kTileSize);
+        const bool inView = sx >= left && sx <= right && sy >= top && sy <= bottom;
         SpawnState& state = spawnStates_[s];
         if (inView && !state.wasInView && state.instance < 0) {
             SpawnMob(s);
@@ -670,13 +694,17 @@ int World::SpawnStressMobs(int count) {
     if (!sched || count <= 0 || transition_.phase != TransitionPhase::None) {
         return 0;
     }
-    // 화면 안에 몸통 전체가 드는 칸 중에서, 몸통 높이만큼 빈칸이고 바로 아래가 고체·원웨이(경사는 뺀다)인 칸을 모은다. 양 끝 열(벽·문)은 뺀다
+    // 화면 안에 몸통 전체가 드는 칸 중에서, 몸통 높이만큼 빈칸이고 바로 아래가 방 안의 고체·원웨이(경사는 뺀다)인 칸을 모은다.
+    // 양 끝 열(벽·문)은 뺀다
     const Room& room = CurrentRoom();
-    const int rows = static_cast<int>(std::ceil(kTuning.mobHeight / static_cast<float>(kTileSize)));
-    const int firstTx = std::max(1, static_cast<int>(std::ceil(static_cast<float>(cameraX_) / static_cast<float>(kTileSize))));
+    const auto tileF = static_cast<float>(kTileSize);
+    const int rows = static_cast<int>(std::ceil(kTuning.mobHeight / tileF));
+    const int firstTx = std::max(1, static_cast<int>(std::ceil(static_cast<float>(cameraX_) / tileF)));
     const int lastTx = std::min(room.width - 2, TileOf(static_cast<float>(cameraX_ + kVirtualWidth)) - 1);
+    const int firstTy = std::max(rows - 1, static_cast<int>(std::ceil(static_cast<float>(cameraY_) / tileF)) + rows - 1);
+    const int lastTy = std::min(room.height - 2, TileOf(static_cast<float>(cameraY_ + kViewHeight)) - 1);
     std::vector<std::pair<int, int>> cells;
-    for (int ty = rows - 1; ty + 1 < room.height; ++ty) {
+    for (int ty = firstTy; ty <= lastTy; ++ty) {
         for (int tx = firstTx; tx <= lastTx; ++tx) {
             const framework::TileShape floor = room.ShapeAt(tx, ty + 1);
             bool clear = floor == framework::TileShape::Solid || floor == framework::TileShape::OneWay;
@@ -739,7 +767,7 @@ bool World::Fire(const Player& player, bool charged) {
 bool World::OutOfView(float x, float y, float radius) const {
     const float left = static_cast<float>(cameraX_);
     const float right = static_cast<float>(cameraX_ + kVirtualWidth);
-    const float bottom = TileOrigin(kRoomHeight);
+    const float bottom = CurrentRoom().PixelHeight();
     return x + radius < left || x - radius > right || y + radius < 0.0f || y - radius > bottom;
 }
 
@@ -843,7 +871,7 @@ void World::HurtPlayer(int damage, float sourceCenterX) {
     p.invulnTicks = kTuning.invulnTicks;
     aberration_.Add(kTuning.hurtAberrationPx, kTuning.hurtAberrationTicks);
     if (p.hp <= 0) {
-        KillPlayer();
+        KillPlayer(p.body.x, p.body.y);
         return;
     }
     Body& b = p.body;
@@ -860,11 +888,10 @@ void World::HurtPlayer(int damage, float sourceCenterX) {
     Send(p.instance, "Hurt");
 }
 
-// 몸통 가운데에 폭발을 남기고 스크립트 인스턴스를 지운다. 몸통은 그 자리에 둔 채 respawnTicks 뒤 Respawn 한다
-void World::KillPlayer() {
+// 폭발을 남기고 스크립트 인스턴스를 지운다. 몸통은 그 자리에 둔 채 respawnTicks 뒤 Respawn 한다(체력이 다한 것과 구덩이가 같은 흐름이다)
+void World::KillPlayer(float explosionX, float explosionY) {
     Player& p = player_;
-    const Body& b = p.body;
-    explosions_.push_back({b.x, b.y, kTuning.explosionTicks});
+    explosions_.push_back({explosionX, explosionY, kTuning.explosionTicks});
     if (loom::Scheduler* sched = runtime_.Scheduler(); sched && p.instance >= 0) {
         sched->Despawn(p.instance);
     }

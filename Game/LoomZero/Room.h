@@ -16,9 +16,9 @@ struct Level;
 namespace loomzero {
 
 inline constexpr int kTileSize = 16;
-// 방 높이는 화면 한 장이다. 너비는 화면 너비 이상에서 방마다 다르다(타일)
-inline constexpr int kRoomHeight = 10;
+// 카메라가 한 화면에 비추는 칸 수(HUD 아래 영역). 방 너비·높이는 이 이상에서 방마다 다르다(타일)
 inline constexpr int kViewTilesX = 20;
+inline constexpr int kViewTilesY = 10;
 // 문은 이만큼 이상의 줄을 차지해야 한다(플레이어 키보다 커야 몸통이 문 높이 안에 든다)
 inline constexpr int kMinDoorRows = 2;
 
@@ -62,7 +62,7 @@ struct Torch {
     bool operator==(const Torch&) const = default;
 };
 
-// 방 왼쪽·오른쪽 끝 열의 셔터 문. 이어진 방의 반대쪽 문과 같은 줄을 차지한다
+// 방 왼쪽·오른쪽 끝 열의 셔터 문. 높이는 어디든 되고, 이어진 방의 반대쪽 문과 차지하는 칸 수가 같다(전환은 두 문 아래끝을 맞춘다)
 struct Door {
     int side = 0;           // -1 왼쪽 끝 열, 1 오른쪽 끝 열
     int ty0 = 0;            // 문이 차지하는 첫 줄
@@ -104,7 +104,8 @@ struct Room {
     std::vector<RoomTile> backTiles;
     std::vector<RoomTile> frontTiles;
 
-    // 칸 전체가 고체인지. 방 왼쪽·오른쪽·아래 바깥은 고체로 본다(벽과 바닥). 위쪽 바깥은 빈칸이다. 문 타일도 고체이고 경사는 아니다
+    // 그림이 보는 고체 칸(오토타일·트임·도형 그리기). 방 왼쪽·오른쪽·아래 바깥은 고체로 본다(벽과 바닥). 위쪽 바깥은 빈칸이다.
+    // 문 타일도 고체이고 경사는 아니다. 물리는 ShapeAt 을 보며 아래 바깥이 빈칸이라 둘은 방 아래에서만 다르다
     bool IsSolid(int tx, int ty) const;
     // 방 바깥은 원웨이가 아니다
     bool IsOneWay(int tx, int ty) const;
@@ -114,26 +115,29 @@ struct Room {
     // 벽 칸 (tx, ty) 의 (dx, dy) 쪽 이웃이 트여 보이는지. 방 위쪽 바깥은 천장 너머라 막힌 것으로 본다.
     // 경사 칸 이웃은 이 칸에 맞댄 변이 칸 높이 전체일 때만 막혔다(아랫변은 늘 전체다)
     bool WallExposed(int tx, int ty, int dx, int dy) const;
-    // 충돌 모양. 바깥은 IsSolid 와 같고(왼쪽·오른쪽·아래는 꽉 찬 칸, 위는 빈칸) 문은 꽉 찬 칸이다
+    // 충돌 모양(물리·잡몹 낭떠러지 판정). 방 왼쪽·오른쪽 바깥은 꽉 찬 칸, 위·아래 바깥은 빈칸이라 바닥 줄의 빈칸은 낙사 구덩이다.
+    // 문은 꽉 찬 칸이다
     framework::TileShape ShapeAt(int tx, int ty) const;
     // 충돌 모듈에 넘기는 ShapeAt 격자 보기. 방을 소유하지 않으므로 방보다 오래 두지 않는다
     framework::TileGrid Grid() const;
     // side 쪽 문. 없으면 nullptr
     const Door* DoorOn(int side) const;
     float PixelWidth() const { return static_cast<float>(width * kTileSize); }
+    float PixelHeight() const { return static_cast<float>(height * kTileSize); }
 
     bool operator==(const Room&) const = default;
 };
 
-// 방 텍스트(테스트 고정 데이터 형식)는 kRoomHeight 줄의 지도와 그 뒤의 연결 줄이다. 끝의 빈 줄은 무시한다.
+// 방 텍스트(테스트 고정 데이터 형식)는 지도와 그 뒤의 연결 줄이다. 지도는 첫 빈 줄(없으면 끝)까지의 줄이고 kViewTilesY 줄 이상이며,
+// 연결 줄은 그 빈 줄 뒤에 둔다. 끝의 빈 줄은 무시한다.
 // 지도 글자는 '#' 고체, '=' 원웨이 발판, '/' 오른쪽이 높은 경사, '\' 왼쪽이 높은 경사, 완만한 경사 'r' 오른쪽이 높은 아래 칸·'R' 위 칸·
 // 'l' 왼쪽이 높은 아래 칸·'L' 위 칸, '_' 반칸 블록, '|' 문, '.' 빈칸, '*' 뒷벽 횃불(빈칸이다), 'P' 플레이어 시작(한 개까지), 그 밖은 SpawnGlyphs 표의
 // 스폰 지점이다. 완만한 경사 칸의 반칸 변은 같은 높이 변(완만한 경사·반칸 블록)과 맞닿아야 한다(framework::GentleSlopeJoined).
-// 모든 지도 줄의 길이가 같아야 하고 너비는 kViewTilesX 이상이다. 문은 왼쪽·오른쪽 끝 열에 kMinDoorRows 줄 이상 세로로 이어 둔다(쪽마다 하나).
-// 연결 줄은 빈 줄이거나 'left = 방이름'·'right = 방이름' 이고, 문이 있는 쪽에만, 꼭 적는다
+// 모든 지도 줄의 길이가 같아야 하고 너비는 kViewTilesX 이상이다. 문은 왼쪽·오른쪽 끝 열의 아무 높이에 kMinDoorRows 줄 이상 세로로 이어
+// 둔다(쪽마다 하나). 연결 줄은 빈 줄이거나 'left = 방이름'·'right = 방이름' 이고, 문이 있는 쪽에만, 꼭 적는다
 bool ParseRoom(std::string_view name, std::string_view text, Room& out, std::string& error);
 
-// LDtk 레벨 하나를 방으로 읽는다. 방 이름은 레벨 이름이고, 칸 크기는 kTileSize, 높이는 kRoomHeight 칸, 너비는 kViewTilesX 칸 이상이다.
+// LDtk 레벨 하나를 방으로 읽는다. 방 이름은 레벨 이름이고, 칸 크기는 kTileSize, 너비·높이는 kViewTilesX·kViewTilesY 칸 이상이다.
 // IntGrid 레이어 "Collision" 의 값 이름 "Solid"·"OneWay"·"Door" 와 경사 칸 Tile 이름("SlopeUpRight"·"GentleUpRightLow"·"HalfBlock" 등)이
 // 타일이고(0 은 빈칸), Entities 레이어 "Entities"(없어도 된다)의
 // "Player"(한 개까지)·"Torch"·SpawnGlyphs 표의 스크립트 이름 엔티티가 시작점·횃불·스폰 지점이다. 엔티티의 칸은 사각형 아래 가운데
@@ -155,7 +159,7 @@ void AutoBackTiles(const Room& room, std::vector<RoomTile>& out);
 void AutoFrontTiles(const Room& room, std::vector<RoomTile>& out);
 
 // 방 묶음의 문 연결을 확인하고 targetRoom 을 채운다. 시작점이 있는 방은 정확히 하나여야 하고, 문이 가리키는 방은 묶음에 있어야 하며,
-// 그 방의 반대쪽 문이 같은 줄을 차지하고 이 방을 가리켜야 한다. start 에 시작 방 인덱스를 돌려준다
+// 그 방의 반대쪽 문이 같은 칸 수를 차지하고(높이는 달라도 된다) 이 방을 가리켜야 한다. start 에 시작 방 인덱스를 돌려준다
 bool LinkRooms(std::vector<Room>& rooms, int& start, std::string& error);
 
 }  // namespace loomzero

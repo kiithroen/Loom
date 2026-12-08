@@ -18,7 +18,8 @@ struct RenderOverlay {
 // UI 레이어 배율(framework::AppConfig::uiScale). HUD·띠·글자는 가상 해상도의 이 배수 레이어에 그린다
 inline constexpr int kUiScale = 2;
 
-// 가상 해상도(kVirtualWidth x kVirtualHeight) HDR 캔버스에 카메라가 비추는 방을 그린다(맨 위 kHudHeight 줄은 UI 레이어의 HUD 가 덮는다).
+// 가상 해상도(kVirtualWidth x kVirtualHeight) HDR 캔버스의 HUD 아래 영역에 카메라(World::CameraX·CameraY)가 비추는 방을 그린다
+// (맨 위 kHudHeight 줄은 UI 레이어의 HUD 가 덮는다).
 // 캐릭터(플레이어·잡몹)는 뒷벽 횃불과 폭발의 점광원 근처에서만 림 라이트를 받고, 어둡게 깐 뒷벽과 타일은 같은 빛을 확산으로 받는다.
 // 아틀라스가 없으면(불러오기 실패) 판정 사각형을 도형으로 그린다
 void RenderWorld(const World& world, const SpriteSheet& sheet, const RenderOverlay& overlay);

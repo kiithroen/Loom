@@ -75,48 +75,71 @@ constexpr int kHpPipW = 3;
 constexpr int kHpPipH = 8;
 constexpr int kHpPipGap = 1;
 
-// 월드 좌표를 캔버스 좌표로 바꾼다(framework::ToScreen). 세로 카메라는 없고 방 윗줄이 HUD 바로 아래에 온다
-constexpr int kCameraY = -kHudHeight;
-int ScreenX(float x, int camX) { return framework::ToScreen(x, camX); }
-int ScreenY(float y) { return framework::ToScreen(y, kCameraY); }
+// 캔버스에 그릴 카메라. x 는 캔버스 왼쪽 끝, y 는 캔버스 맨 위(HUD 위 끝)에 오는 월드 정수 픽셀이다. 방 영역은 HUD 아래에서
+// 시작하므로 y 는 World::CameraY 에서 kHudHeight 를 뺀 값이다
+struct View {
+    int x = 0;
+    int y = 0;
+};
+View ViewAt(int cameraX, int cameraY) { return {cameraX, cameraY - kHudHeight}; }
+
+// 월드 좌표를 캔버스 좌표로 바꾼다(framework::ToScreen)
+int ScreenX(float x, const View& view) { return framework::ToScreen(x, view.x); }
+int ScreenY(float y, const View& view) { return framework::ToScreen(y, view.y); }
 // 칸 왼쪽 위의 캔버스 좌표
-int TileScreenX(int tx, int camX) { return ScreenX(framework::TileOrigin(tx, kTileSize), camX); }
-int TileScreenY(int ty) { return ScreenY(framework::TileOrigin(ty, kTileSize)); }
+int TileScreenX(int tx, const View& view) { return ScreenX(framework::TileOrigin(tx, kTileSize), view); }
+int TileScreenY(int ty, const View& view) { return ScreenY(framework::TileOrigin(ty, kTileSize), view); }
+
+// 화면(HUD 아래 방 영역)에 걸친 칸 범위. 방 밖은 자른다
+struct TileSpan {
+    int tx0 = 0;
+    int tx1 = -1;
+    int ty0 = 0;
+    int ty1 = -1;
+};
+TileSpan VisibleTiles(const Room& room, const View& view) {
+    const int top = view.y + kHudHeight;
+    return {std::max(0, framework::WorldToTile(static_cast<float>(view.x), kTileSize)),
+            std::min(room.width - 1, framework::WorldToTile(static_cast<float>(view.x + kVirtualWidth), kTileSize)),
+            std::max(0, framework::WorldToTile(static_cast<float>(top), kTileSize)),
+            std::min(room.height - 1, framework::WorldToTile(static_cast<float>(top + kViewHeight), kTileSize))};
+}
 
 // --- 아틀라스가 없을 때의 도형 그리기 -------------------------------------------------------------------------
 
 // 가운데 기준 사각형을 왼쪽 위 모서리부터 칠한다
 template <typename Box>
-void DrawBoxShape(const Box& box, int camX, Color color) {
-    DrawRectangle(ScreenX(Left(box), camX), ScreenY(Top(box)), static_cast<int>(box.w), static_cast<int>(box.h), color);
+void DrawBoxShape(const Box& box, const View& view, Color color) {
+    DrawRectangle(ScreenX(Left(box), view), ScreenY(Top(box), view), static_cast<int>(box.w), static_cast<int>(box.h), color);
 }
 
 template <typename Box>
-void DrawBoxOutline(const Box& box, int camX, Color color) {
-    DrawRectangleLines(ScreenX(Left(box), camX), ScreenY(Top(box)), static_cast<int>(box.w), static_cast<int>(box.h), color);
+void DrawBoxOutline(const Box& box, const View& view, Color color) {
+    DrawRectangleLines(ScreenX(Left(box), view), ScreenY(Top(box), view), static_cast<int>(box.w), static_cast<int>(box.h), color);
 }
 
 // 플레이어·잡몹 몸통과 플레이어의 켜진 베기 상자를 테두리로 덧그린다
-void DrawHitBoxes(const World& world, int camX) {
+void DrawHitBoxes(const World& world, const View& view) {
     for (const Mob& mob : world.Mobs()) {
-        DrawBoxOutline(mob.body, camX, kHitBody);
+        DrawBoxOutline(mob.body, view, kHitBody);
     }
     const Player& player = world.PlayerState();
     if (player.deadTicks == 0) {
-        DrawBoxOutline(player.body, camX, kHitBody);
+        DrawBoxOutline(player.body, view, kHitBody);
     }
     HitBox attack;
     if (world.PlayerAttackBox(attack)) {
-        DrawBoxOutline(attack, camX, kHitAttack);
+        DrawBoxOutline(attack, view, kHitAttack);
     }
 }
 
-void DrawRoomShapes(const World& world, int roomIndex, int camX) {
+void DrawRoomShapes(const World& world, int roomIndex, const View& view) {
     const Room& room = world.Rooms()[static_cast<size_t>(roomIndex)];
-    for (int ty = 0; ty < room.height; ++ty) {
-        for (int tx = 0; tx < room.width; ++tx) {
-            const int x = TileScreenX(tx, camX);
-            const int y = TileScreenY(ty);
+    const TileSpan span = VisibleTiles(room, view);
+    for (int ty = span.ty0; ty <= span.ty1; ++ty) {
+        for (int tx = span.tx0; tx <= span.tx1; ++tx) {
+            const int x = TileScreenX(tx, view);
+            const int y = TileScreenY(ty, view);
             if (room.IsOneWay(tx, ty)) {
                 DrawRectangle(x, y, kTileSize, 5, kOneWay);
             } else if (room.IsWall(tx, ty)) {
@@ -137,8 +160,8 @@ void DrawRoomShapes(const World& world, int roomIndex, int camX) {
         }
     }
     for (const Door& door : room.doors) {
-        const int x = TileScreenX(door.side > 0 ? room.width - 1 : 0, camX);
-        const int y = TileScreenY(door.ty0);
+        const int x = TileScreenX(door.side > 0 ? room.width - 1 : 0, view);
+        const int y = TileScreenY(door.ty0, view);
         const int h = (door.ty1 - door.ty0 + 1) * kTileSize;
         const int shutter = static_cast<int>(std::lround((1.0f - world.DoorOpenAmount(roomIndex, door.side)) * static_cast<float>(h)));
         DrawRectangle(x + 2, y, kTileSize - 4, shutter, kShutter);
@@ -147,20 +170,20 @@ void DrawRoomShapes(const World& world, int roomIndex, int camX) {
     }
 }
 
-void DrawActorShapes(const World& world, int camX) {
+void DrawActorShapes(const World& world, const View& view) {
     for (const Mob& mob : world.Mobs()) {
-        DrawBoxShape(mob.body, camX, mob.flashTicks > 0 ? WHITE : kMob);
+        DrawBoxShape(mob.body, view, mob.flashTicks > 0 ? WHITE : kMob);
     }
     const Player& player = world.PlayerState();
     if (player.deadTicks == 0) {
         const bool bright = player.dashTicks > 0 || player.dashJump;
-        DrawBoxShape(player.body, camX, bright ? kPlayerDash : kPlayer);
+        DrawBoxShape(player.body, view, bright ? kPlayerDash : kPlayer);
     }
     for (const Shot& shot : world.Shots()) {
-        DrawCircle(ScreenX(shot.x, camX), ScreenY(shot.y), shot.radius, shot.charged ? kChargedShot : kShot);
+        DrawCircle(ScreenX(shot.x, view), ScreenY(shot.y, view), shot.radius, shot.charged ? kChargedShot : kShot);
     }
     for (const Explosion& e : world.Explosions()) {
-        DrawCircleLines(ScreenX(e.x, camX), ScreenY(e.y), 6.0f, kExplosion);
+        DrawCircleLines(ScreenX(e.x, view), ScreenY(e.y, view), 6.0f, kExplosion);
     }
 }
 
@@ -176,17 +199,17 @@ void UseCharacterRim(bool on) {
 
 // 재생기의 지금 프레임을 피벗(시트의 pivot 슬라이스, 발밑 가운데)이 몸통 아래 가운데에 오게 그린다. 발 높이는 그린 x 에 맞춘다
 // (World::DrawnFootY). 그리지 못하면 false
-bool DrawOnFeet(const SpriteSheet& sheet, const World& world, const framework::SpriteAnimator& anim, const Body& body, int camX,
+bool DrawOnFeet(const SpriteSheet& sheet, const World& world, const framework::SpriteAnimator& anim, const Body& body, const View& view,
                 bool flipX, bool flash, Color tint = WHITE, float offsetX = 0.0f) {
-    return sheet.DrawAnim(anim, ScreenX(body.x + offsetX, camX), world.DrawnFootY(body, offsetX) - kCameraY, flipX, flash, tint);
+    return sheet.DrawAnim(anim, ScreenX(body.x + offsetX, view), world.DrawnFootY(body, offsetX) - view.y, flipX, flash, tint);
 }
 
 // 월드 점 (x, y)에 스프라이트 가운데를 맞춘다
-void DrawCentered(const SpriteSheet& sheet, const atlas::Sprite& sprite, float x, float y, int camX, bool flipX = false) {
-    sheet.Draw(sprite, ScreenX(x, camX) - sprite.w / 2, ScreenY(y) - sprite.h / 2, flipX);
+void DrawCentered(const SpriteSheet& sheet, const atlas::Sprite& sprite, float x, float y, const View& view, bool flipX = false) {
+    sheet.Draw(sprite, ScreenX(x, view) - sprite.w / 2, ScreenY(y, view) - sprite.h / 2, flipX);
 }
 
-void DrawPlayer(const SpriteSheet& sheet, const World& world, const Player& player, int camX, int64_t tick) {
+void DrawPlayer(const SpriteSheet& sheet, const World& world, const Player& player, const View& view, int64_t tick) {
     if (player.deadTicks > 0) {
         return;
     }
@@ -202,14 +225,14 @@ void DrawPlayer(const SpriteSheet& sheet, const World& world, const Player& play
         const Color ghost = ToColor(pal::kTealLight);
         const float step = framework::PerTick(b.vx);
         UseCharacterRim(false);
-        DrawOnFeet(sheet, world, player.anim.animator, b, camX, flip, true, Fade(ghost, 0.2f), -step * 6.0f);
-        DrawOnFeet(sheet, world, player.anim.animator, b, camX, flip, true, Fade(ghost, 0.45f), -step * 3.0f);
+        DrawOnFeet(sheet, world, player.anim.animator, b, view, flip, true, Fade(ghost, 0.2f), -step * 6.0f);
+        DrawOnFeet(sheet, world, player.anim.animator, b, view, flip, true, Fade(ghost, 0.45f), -step * 3.0f);
     }
     UseCharacterRim(true);
-    const bool drawn = DrawOnFeet(sheet, world, player.anim.animator, b, camX, flip, flash);
+    const bool drawn = DrawOnFeet(sheet, world, player.anim.animator, b, view, flip, flash);
     UseCharacterRim(false);
     if (!drawn) {
-        DrawBoxShape(b, camX, flash ? WHITE : kPlayer);
+        DrawBoxShape(b, view, flash ? WHITE : kPlayer);
     }
 
     // 충전 중이면 불꽃 셋이 몸 둘레를 돈다. 다 모으면 색이 바뀌고 더 빨리 돈다
@@ -219,24 +242,24 @@ void DrawPlayer(const SpriteSheet& sheet, const World& world, const Player& play
         for (int i = 0; i < 3; ++i) {
             const float angle = static_cast<float>(tick) * framework::PerTick(spin) + static_cast<float>(i) * 2.0944f;
             const atlas::Sprite& spark = atlas::kSpark[full ? 1 : 0];
-            sheet.Draw(spark, ScreenX(b.x + std::cos(angle) * 11.0f, camX) - 1, ScreenY(b.y + std::sin(angle) * 13.0f) - 1);
+            sheet.Draw(spark, ScreenX(b.x + std::cos(angle) * 11.0f, view) - 1, ScreenY(b.y + std::sin(angle) * 13.0f, view) - 1);
         }
     }
 }
 
-void DrawMob(const SpriteSheet& sheet, const World& world, const Mob& mob, int camX) {
+void DrawMob(const SpriteSheet& sheet, const World& world, const Mob& mob, const View& view) {
     const Body& b = mob.body;
     const bool flash = mob.flashTicks > 0;
     const bool flip = world.MobDrawnFlipped(mob);
-    if (!DrawOnFeet(sheet, world, mob.anim.animator, b, camX, flip, flash)) {
-        DrawBoxShape(b, camX, flash ? WHITE : kMob);
+    if (!DrawOnFeet(sheet, world, mob.anim.animator, b, view, flip, flash)) {
+        DrawBoxShape(b, view, flash ? WHITE : kMob);
     }
 }
 
 // 셔터 문. 양옆 기둥은 늘 그리고, 셔터는 열린 만큼 위로 말려 올라가 아래부터 비운다. 셔터 판은 아래 테두리부터 위로 쌓는다
-void DrawDoor(const SpriteSheet& sheet, const Door& door, int column, int camX, float open) {
-    const int x = TileScreenX(column, camX);
-    const int y = TileScreenY(door.ty0);
+void DrawDoor(const SpriteSheet& sheet, const Door& door, int column, const View& view, float open) {
+    const int x = TileScreenX(column, view);
+    const int y = TileScreenY(door.ty0, view);
     const int h = (door.ty1 - door.ty0 + 1) * kTileSize;
     const int shutter = static_cast<int>(std::lround((1.0f - open) * static_cast<float>(h)));
     if (shutter > 0) {
@@ -259,10 +282,10 @@ void DrawDoor(const SpriteSheet& sheet, const Door& door, int column, int camX, 
 }
 
 // 횃불 스프라이트의 왼쪽 위. 칸 가운데 아래쪽에 건다
-int TorchScreenX(const Torch& torch, int camX) { return TileScreenX(torch.tx, camX) + (kTileSize - atlas::kTorch[0].w) / 2; }
-int TorchScreenY(const Torch& torch) { return TileScreenY(torch.ty) + kTileSize - 1 - atlas::kTorch[0].h; }
+int TorchScreenX(const Torch& torch, const View& view) { return TileScreenX(torch.tx, view) + (kTileSize - atlas::kTorch[0].w) / 2; }
+int TorchScreenY(const Torch& torch, const View& view) { return TileScreenY(torch.ty, view) + kTileSize - 1 - atlas::kTorch[0].h; }
 
-// 빛이 화면(HUD 아래)에 닿으면 lights 의 빈칸에 더한다. 칸이 다 차면 버린다(먼저 더한 빛이 남는다).
+// 빛(캔버스 좌표)이 화면(HUD 아래)에 닿으면 lights 의 빈칸에 더한다. 칸이 다 차면 버린다(먼저 더한 빛이 남는다).
 // 감쇠가 반지름에서 0 이라 화면에 막 닿는 빛을 더하거나 버려도 화면이 튀지 않는다
 void AddLight(const framework::PointLight& light, std::span<framework::PointLight> lights, int& count) {
     const float r = light.radius;
@@ -274,12 +297,12 @@ void AddLight(const framework::PointLight& light, std::span<framework::PointLigh
 }
 
 // 한 방의 횃불 점광원을 더한다. 세기는 횃불마다 위상이 다른 깜빡임을 곱한다
-void AddTorchLights(const World& world, int roomIndex, int camX, std::span<framework::PointLight> lights, int& count) {
+void AddTorchLights(const World& world, int roomIndex, const View& view, std::span<framework::PointLight> lights, int& count) {
     const Room& room = world.Rooms()[static_cast<size_t>(roomIndex)];
     const auto t = static_cast<float>(world.TickCount() % 100000);
     for (const Torch& torch : room.torches) {
-        const float x = static_cast<float>(TorchScreenX(torch, camX)) + atlas::kTorch[0].w * 0.5f;
-        const float y = static_cast<float>(TorchScreenY(torch)) + kTorchFlameY;
+        const float x = static_cast<float>(TorchScreenX(torch, view)) + atlas::kTorch[0].w * 0.5f;
+        const float y = static_cast<float>(TorchScreenY(torch, view)) + kTorchFlameY;
         const float phase = static_cast<float>(CellHash(torch.tx, torch.ty) % 628) * 0.01f;
         const float wave = 0.6f * std::sin(t * 0.37f + phase) + 0.4f * std::sin(t * 0.91f + 2.1f * phase);
         AddLight({{x, y}, kTorchLightRadius, kTorchLightColor, kTorchLightIntensity * (1.0f + kTorchFlicker * wave)}, lights,
@@ -289,7 +312,7 @@ void AddTorchLights(const World& world, int roomIndex, int camX, std::span<frame
 
 // 지금 방의 폭발 점광원을 생긴 순서로 더한다. 같은 틱에 가까이 생긴 폭발은 처음 폭발 자리의 빛 하나로
 // 합치고 합친 수의 제곱근만큼 반지름을 넓힌다. 겹친 빛이 한곳을 하얗게 태우거나 칸을 다 차지해 횃불을 밀어내지 않게 한다
-void AddExplosionLights(const World& world, int camX, std::span<framework::PointLight> lights, int& count) {
+void AddExplosionLights(const World& world, const View& view, std::span<framework::PointLight> lights, int& count) {
     struct Cluster {
         float x = 0.0f;
         float y = 0.0f;
@@ -299,8 +322,8 @@ void AddExplosionLights(const World& world, int camX, std::span<framework::Point
     std::array<Cluster, framework::kMaxPointLights> clusters{};
     int clusterCount = 0;
     for (const Explosion& e : world.Explosions()) {
-        const auto x = static_cast<float>(ScreenX(e.x, camX));
-        const auto y = static_cast<float>(ScreenY(e.y));
+        const auto x = static_cast<float>(ScreenX(e.x, view));
+        const auto y = static_cast<float>(ScreenY(e.y, view));
         const auto it = std::find_if(clusters.begin(), clusters.begin() + clusterCount, [&](const Cluster& c) {
             return c.ticks == e.ticks && (c.x - x) * (c.x - x) + (c.y - y) * (c.y - y) <= kExplosionMergeDistance * kExplosionMergeDistance;
         });
@@ -320,32 +343,34 @@ void AddExplosionLights(const World& world, int camX, std::span<framework::Point
     }
 }
 
-// 방 타일 중 카메라 화면에 걸친 것을 목록 순서대로 그린다
-void DrawRoomTiles(const SpriteSheet& sheet, const std::vector<RoomTile>& tiles, int camX) {
+// 방 타일 중 화면(HUD 아래 방 영역)에 걸친 것을 목록 순서대로 그린다. HUD 뒤에만 걸친 타일은 건너뛴다
+void DrawRoomTiles(const SpriteSheet& sheet, const std::vector<RoomTile>& tiles, const View& view) {
+    const int top = view.y + kHudHeight;
     for (const RoomTile& tile : tiles) {
-        if (tile.x + kTileSize <= camX || tile.x >= camX + kVirtualWidth) {
+        if (tile.x + kTileSize <= view.x || tile.x >= view.x + kVirtualWidth || tile.y + kTileSize <= top ||
+            tile.y >= top + kViewHeight) {
             continue;
         }
-        sheet.DrawTileId(tile.id, ScreenX(static_cast<float>(tile.x), camX), ScreenY(static_cast<float>(tile.y)), tile.flipX, tile.flipY);
+        sheet.DrawTileId(tile.id, ScreenX(static_cast<float>(tile.x), view), ScreenY(static_cast<float>(tile.y), view), tile.flipX,
+                         tile.flipY);
     }
 }
 
 // 뒷벽 패스(어둡게) → 횃불 → 칸 패스(림 라이트) → 문 순서로 방을 그린다. 타일은 방이 정한 목록(LDtk 타일 레이어나 코드 오토타일)이다
-void DrawRoom(const SpriteSheet& sheet, const World& world, int roomIndex, int camX) {
+void DrawRoom(const SpriteSheet& sheet, const World& world, int roomIndex, const View& view) {
     const Room& room = world.Rooms()[static_cast<size_t>(roomIndex)];
-    const int firstTx = std::max(0, framework::WorldToTile(static_cast<float>(camX), kTileSize));
-    const int lastTx = std::min(room.width - 1, framework::WorldToTile(static_cast<float>(camX + kVirtualWidth), kTileSize));
+    const TileSpan span = VisibleTiles(room, view);
     framework::SpriteMaterial backWall;
     backWall.brightness = kBackWallBrightness;
     backWall.diffuse = kBackWallDiffuse;
     framework::SetSpriteMaterial(backWall);
-    DrawRoomTiles(sheet, room.backTiles, camX);
+    DrawRoomTiles(sheet, room.backTiles, view);
     framework::ResetSpriteMaterial();
     const int64_t tick = world.TickCount();
     for (const Torch& torch : room.torches) {
-        if (torch.tx >= firstTx && torch.tx <= lastTx) {
+        if (torch.tx >= span.tx0 && torch.tx <= span.tx1 && torch.ty >= span.ty0 && torch.ty <= span.ty1) {
             const int frame = static_cast<int>((tick / 6 + CellHash(torch.tx, torch.ty)) % 3);
-            sheet.Draw(atlas::kTorch[frame], TorchScreenX(torch, camX), TorchScreenY(torch));
+            sheet.Draw(atlas::kTorch[frame], TorchScreenX(torch, view), TorchScreenY(torch, view));
         }
     }
     framework::SpriteMaterial tiles;
@@ -354,34 +379,34 @@ void DrawRoom(const SpriteSheet& sheet, const World& world, int roomIndex, int c
     tiles.rim = kTileRim;
     tiles.rimWidth = kTileRimWidth;
     framework::SetSpriteMaterial(tiles);
-    DrawRoomTiles(sheet, room.frontTiles, camX);
+    DrawRoomTiles(sheet, room.frontTiles, view);
     // 문 기둥·셔터는 조각을 이어 그리므로 조각 경계가 윤곽으로 보이지 않게 림을 끈다
     tiles.rim = 0.0f;
     framework::SetSpriteMaterial(tiles);
     for (const Door& door : room.doors) {
-        DrawDoor(sheet, door, door.side > 0 ? room.width - 1 : 0, camX, world.DoorOpenAmount(roomIndex, door.side));
+        DrawDoor(sheet, door, door.side > 0 ? room.width - 1 : 0, view, world.DoorOpenAmount(roomIndex, door.side));
     }
     framework::ResetSpriteMaterial();
 }
 
-void DrawActors(const SpriteSheet& sheet, const World& world, int camX) {
+void DrawActors(const SpriteSheet& sheet, const World& world, const View& view) {
     const int64_t tick = world.TickCount();
     UseCharacterRim(true);
     for (const Mob& mob : world.Mobs()) {
-        DrawMob(sheet, world, mob, camX);
+        DrawMob(sheet, world, mob, view);
     }
-    DrawPlayer(sheet, world, world.PlayerState(), camX, tick);
+    DrawPlayer(sheet, world, world.PlayerState(), view, tick);
     UseCharacterRim(false);
     for (const Shot& shot : world.Shots()) {
         const atlas::Sprite& sprite = shot.charged ? atlas::kChargedShot[(tick / 3) % 2] : atlas::kShot[(tick / 3) % 2];
-        DrawCentered(sheet, sprite, shot.x, shot.y, camX, shot.vx < 0.0f);
+        DrawCentered(sheet, sprite, shot.x, shot.y, view, shot.vx < 0.0f);
     }
     // 폭발은 남은 틱에 따라 퍼지며 연기로 바뀐다
     constexpr int kFrames = static_cast<int>(sizeof(atlas::kExplosion) / sizeof(atlas::kExplosion[0]));
     for (const Explosion& e : world.Explosions()) {
         const float age = 1.0f - static_cast<float>(e.ticks) / static_cast<float>(std::max(1, kTuning.explosionTicks));
         const int frame = std::clamp(static_cast<int>(age * static_cast<float>(kFrames)), 0, kFrames - 1);
-        DrawCentered(sheet, atlas::kExplosion[frame], e.x, e.y, camX);
+        DrawCentered(sheet, atlas::kExplosion[frame], e.x, e.y, view);
     }
 }
 
@@ -416,20 +441,20 @@ framework::PostFxSettings BloomSettings() {
 
 void RenderWorld(const World& world, const SpriteSheet& sheet, const RenderOverlay& overlay) {
     framework::ClearCanvas(kSky);
-    const int camX = world.CameraX();
+    const View view = ViewAt(world.CameraX(), world.CameraY());
 
-    // 스크롤 중에는 새 방 좌표에서 prevOffsetX 에 붙은 옛 방도 함께 그린다
+    // 스크롤 중에는 새 방 좌표에서 (prevOffsetX, prevOffsetY) 에 붙은 옛 방도 함께 그린다
     const Transition& transition = world.CurrentTransition();
-    const int prevCamX = camX - framework::SnapToPixel(transition.prevOffsetX);
+    const View prevView{view.x - framework::SnapToPixel(transition.prevOffsetX), view.y - framework::SnapToPixel(transition.prevOffsetY)};
     {
         // 방과 캐릭터가 같은 빛을 받는다. 칸이 모자라면 뒤엣것이 빠지므로 짧고 눈에 띄는 폭발을 먼저, 지금 방 횃불,
         // 스크롤 중이면 옛 방 횃불 순서로 더한다
         std::array<framework::PointLight, framework::kMaxPointLights> lights{};
         int count = 0;
-        AddExplosionLights(world, camX, lights, count);
-        AddTorchLights(world, world.CurrentRoomIndex(), camX, lights, count);
+        AddExplosionLights(world, view, lights, count);
+        AddTorchLights(world, world.CurrentRoomIndex(), view, lights, count);
         if (transition.phase == TransitionPhase::Scrolling) {
-            AddTorchLights(world, transition.fromRoom, prevCamX, lights, count);
+            AddTorchLights(world, transition.fromRoom, prevView, lights, count);
         }
         framework::SetPointLights(std::span(lights.data(), static_cast<size_t>(count)));
     }
@@ -437,26 +462,26 @@ void RenderWorld(const World& world, const SpriteSheet& sheet, const RenderOverl
         LOOM_PROFILE_SCOPE("Room");
         if (transition.phase == TransitionPhase::Scrolling) {
             if (sheet.IsLoaded()) {
-                DrawRoom(sheet, world, transition.fromRoom, prevCamX);
+                DrawRoom(sheet, world, transition.fromRoom, prevView);
             } else {
-                DrawRoomShapes(world, transition.fromRoom, prevCamX);
+                DrawRoomShapes(world, transition.fromRoom, prevView);
             }
         }
         if (sheet.IsLoaded()) {
-            DrawRoom(sheet, world, world.CurrentRoomIndex(), camX);
+            DrawRoom(sheet, world, world.CurrentRoomIndex(), view);
         } else {
-            DrawRoomShapes(world, world.CurrentRoomIndex(), camX);
+            DrawRoomShapes(world, world.CurrentRoomIndex(), view);
         }
     }
     {
         LOOM_PROFILE_SCOPE("Actors");
         if (sheet.IsLoaded()) {
-            DrawActors(sheet, world, camX);
+            DrawActors(sheet, world, view);
         } else {
-            DrawActorShapes(world, camX);
+            DrawActorShapes(world, view);
         }
         if (overlay.hitBoxes) {
-            DrawHitBoxes(world, camX);
+            DrawHitBoxes(world, view);
         }
     }
 

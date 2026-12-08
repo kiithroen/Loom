@@ -1,12 +1,16 @@
 // LoomZero 화면 확인용 캡처 도구(데스크톱 전용). 숨긴 창에서 정해진 입력으로 월드를 돌려 정해진 틱의 화면을 한 장의 PNG 시트로 모은다.
 // 게임과 같은 HDR 캔버스·블룸 설정(BloomSettings)과 UI 레이어(kUiScale)로 그리고 화면 배율 kFrameScale 에서 최종 패스를 거친 화면을 찍는다.
-// 사용: loom_loomzero_capture [slash|shot|hurt] <출력.png>. 장면을 주지 않으면 시작 방을 오른쪽으로 달리고(막히면 점프·벽점프, 정해진 틱에 대시,
+// 사용: loom_loomzero_capture [slash|shot|hurt|climb|pit] <출력.png>. 장면을 주지 않으면 시작 방을 오른쪽으로 달리고(막히면 점프·벽점프, 정해진 틱에 대시,
 // 바로 앞에 잡몹이 있으면 베기를 연달아 누른다), slash 는 Stage2 왼쪽 문 앞에 서서 다가오는 잡몹을 땅 베기 2연타로 쓰러뜨린 뒤 뛰어
 // 공중 베기를 하고, 베기 태그·프레임이 바뀌거나 잡몹이 맞을 때마다 판정 테두리를 덧그려 찍는다.
 // shot 은 같은 자리에서 일반 샷을 몇 발 쏜 뒤 샷 키를 눌러 모았다가 떼어 차지샷을 내는 모습을 정해진 틱에 찍는다.
-// hurt 는 시작점에서 베기 없이 오른쪽으로 달려 잡몹과 부딪히고, 처음 맞은 틱부터 정해진 틱 뒤의 화면(피격 색수차가 줄어드는 모습)을 찍는다
+// hurt 는 시작점에서 베기 없이 오른쪽으로 달려 잡몹과 부딪히고, 처음 맞은 틱부터 정해진 틱 뒤의 화면(피격 색수차가 줄어드는 모습)을 찍는다.
+// climb 은 Stage2 오른쪽 문으로 세로로 긴 Shaft 에 들어가 오른쪽 벽을 벽점프로 올라 위쪽 턱에 선 뒤 턱에서 떨어져 바닥으로 내려오고,
+// 전환 스크롤과 카메라가 위아래로 일정 거리 움직일 때마다 찍는다. pit 은 Shaft 위쪽 출구로 Stage3 에 들어가 바닥 구덩이에 떨어져
+// 쓰러지고 방 입구에서 다시 시작하는 모습을 찍는다. 두 장면은 기대한 움직임이 나오지 않으면 실패(종료 코드 1)다
 #include <algorithm>
 #include <array>
+#include <cstdlib>
 #include <cstdio>
 #include <filesystem>
 #include <span>
@@ -51,6 +55,21 @@ constexpr std::array<int, 3> kShotPressTicks{10, 16, 22};
 constexpr int kChargeStart = 50;
 constexpr int kChargeRelease = 140;
 constexpr std::array<int, 9> kShotTicks{12, 18, 26, 34, 70, 130, 142, 148, 156};
+// climb·pit 장면: 전환 스크롤은 kScrollCaptureEvery 틱마다, climb 은 그 밖에 카메라 y 가 지난 장면보다 kClimbCaptureStep 픽셀 이상 움직이면 찍는다.
+// 오르고 내릴 때 카메라 y 가 각각 화면 높이의 절반 이상 움직여야 한다. 바닥에 내려선 뒤 kClimbSettleTicks 틱에 끝낸다
+constexpr std::string_view kClimbFromRoom = "Stage2";
+constexpr std::string_view kClimbRoom = "Shaft";
+constexpr int kScrollCaptureEvery = 16;
+constexpr int kClimbCaptureStep = 40;
+constexpr int kClimbSettleTicks = 20;
+constexpr int kClimbTickLimit = 1500;
+// pit 장면: Shaft 오른쪽 문에서 Stage3 로 들어가 구덩이에 떨어진다. 떨어지는 동안 kPitFallEvery 틱마다, 쓰러진 틱에서 kPitDeathOffsets 뒤,
+// 다시 시작한 틱에서 kPitRespawnOffsets 뒤를 찍는다
+constexpr std::string_view kPitRoom = "Stage3";
+constexpr int kPitFallEvery = 4;
+constexpr std::array<int, 3> kPitDeathOffsets{0, 6, 12};
+constexpr std::array<int, 2> kPitRespawnOffsets{0, 10};
+constexpr int kPitTickLimit = 900;
 
 // 바라보는 쪽 앞에서 가장 가까운 살아 있는 잡몹 몸통까지의 틈(픽셀). 높이가 겹치는 잡몹만 보고, 없으면 큰 값이다
 float GapToMobAhead(const loomzero::World& world) {
@@ -146,22 +165,62 @@ struct SlashBot {
     }
 };
 
-// 이름이 name 인 방의 왼쪽 문 앞, 바닥 줄 위로 옮긴다. 방이 없으면 false
-bool WarpToRoomEntry(loomzero::World& world, std::string_view name) {
+// 이름이 name 인 방의 side 쪽(-1 왼쪽, 1 오른쪽) 문 앞으로 옮기고 그 자리를 다시 시작 자리로 삼는다. 방이나 그쪽 문이 없으면 false
+bool WarpToDoor(loomzero::World& world, std::string_view name, int side) {
     const auto& rooms = world.Rooms();
     for (size_t i = 0; i < rooms.size(); ++i) {
         const loomzero::Room& room = rooms[i];
-        if (room.name != name) {
+        const loomzero::Door* door = room.name == name ? room.DoorOn(side) : nullptr;
+        if (door == nullptr) {
             continue;
         }
-        // 몸통 왼쪽을 왼쪽 문 칸의 오른쪽 면에, 발을 바닥 줄 윗면에 둔다
-        const float x = framework::CenterFromMinEdge(framework::TileOrigin(1, loomzero::kTileSize), loomzero::kTuning.playerWidth);
-        const float floorTop = framework::TileOrigin(room.height - 1, loomzero::kTileSize);
-        world.WarpTo(static_cast<int>(i), x, floorTop - loomzero::kTuning.playerHeight * 0.5f);
+        // 몸통 옆면을 문 칸의 안쪽 면에, 발을 문 아래끝 바로 아래 칸의 윗면에 둔다
+        const float w = loomzero::kTuning.playerWidth;
+        const float x = side < 0 ? framework::CenterFromMinEdge(framework::TileOrigin(1, loomzero::kTileSize), w)
+                                 : framework::CenterFromMaxEdge(framework::TileOrigin(room.width - 1, loomzero::kTileSize), w);
+        const float feet = framework::TileOrigin(door->ty1 + 1, loomzero::kTileSize);
+        world.WarpTo(static_cast<int>(i), x, feet - loomzero::kTuning.playerHeight * 0.5f);
         return true;
     }
     return false;
 }
+
+// climb 장면의 입력. 오른쪽으로 달려 문을 지나 kClimbRoom 에 들어가고, 오른쪽 벽에 막히면 점프를 눌러 벽점프로 오른다.
+// 방 위쪽 절반에 서면(턱) 왼쪽으로 걸어 턱에서 떨어지고, 공중에서는 손을 떼 벽에 붙지 않고 바닥까지 떨어진다
+struct ClimbBot {
+    enum class Phase { Enter, Climb, Descend, Settle };
+    Phase phase = Phase::Enter;
+    float lastX = -1.0f;
+    int settledAt = -1;  // 바닥에 내려선 틱
+
+    loomzero::Input Next(const loomzero::World& world, int tick) {
+        const loomzero::Body& body = world.PlayerState().body;
+        const bool upperHalf = loomzero::Bottom(body) < world.CurrentRoom().PixelHeight() * 0.5f;
+        const bool inRoom = world.CurrentTransition().phase == loomzero::TransitionPhase::None && world.CurrentRoom().name == kClimbRoom;
+        if (phase == Phase::Enter && inRoom) {
+            phase = Phase::Climb;
+            lastX = body.x - 1.0f;  // 들어오자마자 막힌 것으로 보지 않는다
+        } else if (phase == Phase::Climb && body.grounded && upperHalf) {
+            phase = Phase::Descend;
+        } else if (phase == Phase::Descend && body.grounded && !upperHalf) {
+            phase = Phase::Settle;
+            settledAt = tick;
+        }
+        loomzero::Input in;
+        switch (phase) {
+            case Phase::Enter: in.moveX = 1; break;
+            case Phase::Climb:
+                in.moveX = 1;
+                in.jumpPressed = body.x <= lastX;
+                in.jumpHeld = true;
+                break;
+            case Phase::Descend: in.moveX = body.grounded ? -1 : 0; break;
+            case Phase::Settle: break;
+        }
+        lastX = body.x;
+        return in;
+    }
+};
 
 }  // namespace
 
@@ -170,13 +229,15 @@ int main(int argc, char** argv) {
     const bool slashScene = scene == "slash";
     const bool shotScene = scene == "shot";
     const bool hurtScene = scene == "hurt";
-    if (argc < 2 || argc > 3 || (argc == 3 && !slashScene && !shotScene && !hurtScene)) {
-        std::fprintf(stderr, "사용: loom_loomzero_capture [slash|shot|hurt] <출력.png>\n");
+    const bool climbScene = scene == "climb";
+    const bool pitScene = scene == "pit";
+    if (argc < 2 || argc > 3 || (argc == 3 && !slashScene && !shotScene && !hurtScene && !climbScene && !pitScene)) {
+        std::fprintf(stderr, "사용: loom_loomzero_capture [slash|shot|hurt|climb|pit] <출력.png>\n");
         return 2;
     }
     const char* outPath = argv[argc - 1];
     std::span<const int> captureTicks = kRunTicks;
-    if (slashScene || hurtScene) {
+    if (slashScene || hurtScene || climbScene || pitScene) {
         captureTicks = {};
     }
     if (shotScene) {
@@ -200,8 +261,11 @@ int main(int argc, char** argv) {
         CloseWindow();
         return 1;
     }
-    if ((slashScene || shotScene) && !WarpToRoomEntry(world, kSlashRoom)) {
-        std::fprintf(stderr, "%s 방이 없다\n", std::string(kSlashRoom).c_str());
+    // climb 은 Stage2 오른쪽 문 앞, pit 은 Shaft 오른쪽 문 앞(위쪽 턱)에서 시작해 오른쪽으로 달려 다음 방으로 넘어간다
+    const std::string_view warpRoom = climbScene ? kClimbFromRoom : (pitScene ? kClimbRoom : kSlashRoom);
+    const int warpSide = climbScene || pitScene ? 1 : -1;
+    if ((slashScene || shotScene || climbScene || pitScene) && !WarpToDoor(world, warpRoom, warpSide)) {
+        std::fprintf(stderr, "%s 방이나 그 문이 없다\n", std::string(warpRoom).c_str());
         art.Unload();
         framework::UnloadDebugFont();
         CloseWindow();
@@ -223,10 +287,20 @@ int main(int argc, char** argv) {
         int lastFrame = -1;
         bool sawShot = false;               // shot 장면: 일반 샷과 차지샷이 화면에 있었는지
         bool sawCharged = false;
-        for (int tick = 1; !airSlashDone; ++tick) {
-            const int limit = slashScene ? kSlashTickLimit
-                                         : (hurtScene && hurtCaptureTicks.empty() ? kHurtTickLimit : captureTicks.back());
-            if (tick > limit) {
+        ClimbBot climbBot;
+        int startCameraY = 0;               // climb 장면: Shaft 에 들어와 오르기 시작할 때의 카메라 y
+        int minCameraY = 0;                 // climb 장면: 오르는 동안 가장 위의 카메라 y
+        int lastShotCameraY = 0;            // climb 장면: 지난 장면의 카메라 y
+        bool climbing = false;
+        ClimbBot::Phase lastClimbPhase = climbBot.phase;
+        int pitDeathTick = -1;              // pit 장면: 쓰러진 틱
+        int pitRespawnTick = -1;            // pit 장면: 다시 시작한 틱
+        bool pitDeathAtFullHp = false;      // pit 장면: 체력이 가득한 채 쓰러졌는지(체력이 아니라 구덩이로 쓰러졌는지)
+        bool sceneDone = false;
+        for (int tick = 1; !airSlashDone && !sceneDone; ++tick) {
+            int limit = slashScene ? kSlashTickLimit : (hurtScene && hurtCaptureTicks.empty() ? kHurtTickLimit : 0);
+            limit = climbScene ? kClimbTickLimit : (pitScene ? kPitTickLimit : limit);
+            if (tick > (limit > 0 ? limit : captureTicks.back())) {
                 break;
             }
             loomzero::Input in;
@@ -236,11 +310,18 @@ int main(int argc, char** argv) {
                 in = ShotBot(tick);
             } else if (hurtScene) {
                 in = HurtBot(world, lastX, tick);
+            } else if (climbScene) {
+                in = climbBot.Next(world, tick);
+            } else if (pitScene) {
+                // 구덩이에 떨어져 쓰러질 때까지 오른쪽으로 달리고, 다시 시작한 뒤에는 서 있는다
+                in.moveX = pitDeathTick < 0 ? 1 : 0;
             } else {
                 in = RunRightBot(world, lastX, tick);
             }
             lastX = world.PlayerState().body.x;
             const int hpBefore = world.PlayerState().hp;
+            const bool deadBefore = world.PlayerState().deadTicks > 0;
+            const loomzero::TransitionPhase phaseBefore = world.CurrentTransition().phase;
             const size_t explosionsBefore = world.Explosions().size();
             int flashBefore = 0;
             for (const loomzero::Mob& mob : world.Mobs()) {
@@ -278,6 +359,50 @@ int main(int argc, char** argv) {
                 lastTag = world.IsSwinging() ? tag : std::string{};
                 lastFrame = frame;
             }
+            const loomzero::Transition& transition = world.CurrentTransition();
+            // 전환 스크롤의 첫 틱부터 kScrollCaptureEvery 틱마다, 그리고 전환이 끝난 틱
+            const bool scrollShot = (transition.phase == loomzero::TransitionPhase::Scrolling && transition.tick % kScrollCaptureEvery == 1) ||
+                                    (phaseBefore != loomzero::TransitionPhase::None && transition.phase == loomzero::TransitionPhase::None);
+            if (climbScene) {
+                const bool justEntered = !climbing && climbBot.phase == ClimbBot::Phase::Climb;
+                if (justEntered) {
+                    climbing = true;
+                    startCameraY = minCameraY = world.CameraY();
+                }
+                if (climbing && climbBot.phase == ClimbBot::Phase::Climb) {
+                    minCameraY = std::min(minCameraY, world.CameraY());
+                }
+                const bool moved = climbing && std::abs(world.CameraY() - lastShotCameraY) >= kClimbCaptureStep;
+                const bool settled = climbBot.phase == ClimbBot::Phase::Settle && tick >= climbBot.settledAt + kClimbSettleTicks;
+                // 턱에 올라선 틱
+                const bool onLedge = climbBot.phase == ClimbBot::Phase::Descend && lastClimbPhase == ClimbBot::Phase::Climb;
+                lastClimbPhase = climbBot.phase;
+                capture = tick == 1 || scrollShot || onLedge || moved || settled;
+                sceneDone = settled;
+                lastShotCameraY = capture ? world.CameraY() : lastShotCameraY;
+            }
+            if (pitScene) {
+                const bool dead = player.deadTicks > 0;
+                if (dead && !deadBefore) {
+                    pitDeathTick = tick;
+                    pitDeathAtFullHp = hpBefore == loomzero::kTuning.playerMaxHp;
+                }
+                if (!dead && deadBefore) {
+                    pitRespawnTick = tick;
+                }
+                const bool falling = !dead && pitDeathTick < 0 && world.CurrentRoom().name == kPitRoom &&
+                                     loomzero::Bottom(player.body) > world.CurrentRoom().PixelHeight() - loomzero::kTileSize &&
+                                     tick % kPitFallEvery == 0;
+                bool marked = false;
+                for (int offset : kPitDeathOffsets) {
+                    marked = marked || (pitDeathTick >= 0 && tick == pitDeathTick + offset);
+                }
+                for (int offset : kPitRespawnOffsets) {
+                    marked = marked || (pitRespawnTick >= 0 && tick == pitRespawnTick + offset);
+                }
+                capture = tick == 1 || scrollShot || falling || marked;
+                sceneDone = pitRespawnTick >= 0 && tick >= pitRespawnTick + kPitRespawnOffsets.back();
+            }
             if (capture) {
                 canvas.SetAberration(world.Aberration().Amplitude());
                 canvas.Begin();
@@ -314,6 +439,19 @@ int main(int argc, char** argv) {
                     // 피격 장면: 처음 맞은 틱부터 지난 틱, 체력, 피격 색수차 세기(캔버스 픽셀)
                     std::snprintf(label, sizeof(label), "t%d hit+%d hp %d ab %.1f", tick, tick - hurtCaptureTicks.front(), player.hp,
                                   world.Aberration().Amplitude());
+                } else if (climbScene) {
+                    // 오르기 장면: 카메라 x, y 와 몸통 발 높이
+                    std::snprintf(label, sizeof(label), "t%d cam %d,%d foot %d%s", tick, world.CameraX(), world.CameraY(),
+                                  static_cast<int>(loomzero::Bottom(player.body)), motion);
+                } else if (pitScene) {
+                    // 구덩이 장면: 카메라 x, y, 발 높이, 체력. 쓰러져 있으면 다시 시작까지 남은 틱
+                    if (player.deadTicks > 0) {
+                        std::snprintf(label, sizeof(label), "t%d cam %d,%d dead %d", tick, world.CameraX(), world.CameraY(),
+                                      player.deadTicks);
+                    } else {
+                        std::snprintf(label, sizeof(label), "t%d cam %d,%d foot %d hp %d%s", tick, world.CameraX(), world.CameraY(),
+                                      static_cast<int>(loomzero::Bottom(player.body)), player.hp, motion);
+                    }
                 } else {
                     std::snprintf(label, sizeof(label), "t%d cam %d mobs %zu%s", tick, world.CameraX(), world.Mobs().Size(), motion);
                 }
@@ -328,6 +466,26 @@ int main(int argc, char** argv) {
         if (hurtScene && hurtCaptureTicks.empty()) {
             std::fprintf(stderr, "hurt 장면: %d 틱 안에 맞지 않았다\n", kHurtTickLimit);
             code = 1;
+        }
+        if (climbScene) {
+            // 오르면서 카메라가 화면 높이 절반 이상 올라가고, 내려와서 다시 그만큼 내려가야 한다
+            const int rise = startCameraY - minCameraY;
+            const int fall = world.CameraY() - minCameraY;
+            if (!sceneDone || world.CurrentRoom().name != kClimbRoom || rise * 2 < loomzero::kViewHeight ||
+                fall * 2 < loomzero::kViewHeight) {
+                std::fprintf(stderr, "climb 장면: %s 에서 오르고 내려오지 못했다(끝남 %s, 카메라 오름 %d, 내림 %d)\n",
+                             std::string(kClimbRoom).c_str(), sceneDone ? "예" : "아니오", rise, fall);
+                code = 1;
+            }
+        }
+        if (pitScene) {
+            const loomzero::Player& player = world.PlayerState();
+            if (pitDeathTick < 0 || !pitDeathAtFullHp || pitRespawnTick < 0 || world.CurrentRoom().name != kPitRoom ||
+                player.hp != loomzero::kTuning.playerMaxHp) {
+                std::fprintf(stderr, "pit 장면: %s 구덩이에 떨어져 쓰러지고 방 입구에서 다시 시작하지 못했다(쓰러짐 %d, 다시 시작 %d)\n",
+                             std::string(kPitRoom).c_str(), pitDeathTick, pitRespawnTick);
+                code = 1;
+            }
         }
         if (slashScene && (kills == 0 || !airSlashDone)) {
             std::fprintf(stderr, "slash 장면: %d 틱 안에 잡몹을 쓰러뜨리고(%d) 공중 베기를 끝내지(%s) 못했다\n", kSlashTickLimit, kills,

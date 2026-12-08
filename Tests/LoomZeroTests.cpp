@@ -171,6 +171,124 @@ std::vector<loomzero::RoomSource> DoorRooms() {
     return {{"A", std::string(kDoorRoomA)}, {"B", std::string(kDoorRoomB)}, {"C", std::string(kDoorRoomC)}};
 }
 
+// 바닥 줄 9~12칸이 구덩이다. 왼쪽 잡몹은 구덩이 앞에서 돌고, 구덩이 칸에 놓인 잡몹은 바로 떨어진다. 플레이어는 구덩이 오른쪽에서 시작한다
+constexpr std::string_view kPitRoom =
+    "####################\n"
+    "#..................#\n"
+    "#..................#\n"
+    "#..................#\n"
+    "#..................#\n"
+    "#..................#\n"
+    "#..................#\n"
+    "#..................#\n"
+    "#....w..........P..#\n"
+    "#########.w..#######\n";
+constexpr int kPitFirstTx = 9;
+constexpr int kPitLastTx = 12;
+
+// 높이가 다른 문으로 이어진 세 방 A(10줄) - T(24줄) - C(10줄). A 오른쪽 문(5~8줄)은 T 왼쪽 아래 문(19~22줄)에, T 오른쪽 위 문(3~6줄,
+// 아래끝이 7번째 줄 턱 윗면)은 C 왼쪽 문(5~8줄)에 이어진다
+constexpr std::string_view kTallDoorA =
+    "####################\n"
+    "#..................#\n"
+    "#..................#\n"
+    "#..................#\n"
+    "#..................#\n"
+    "#..................|\n"
+    "#..................|\n"
+    "#..................|\n"
+    "#.P................|\n"
+    "####################\n"
+    "\n"
+    "right = T\n";
+constexpr std::string_view kTallDoorT =
+    "####################\n"
+    "#..................#\n"
+    "#..................#\n"
+    "#..................|\n"
+    "#..................|\n"
+    "#..................|\n"
+    "#..................|\n"
+    "#..........#########\n"
+    "#..................#\n"
+    "#..................#\n"
+    "#..................#\n"
+    "#..................#\n"
+    "#..................#\n"
+    "#..................#\n"
+    "#..................#\n"
+    "#..................#\n"
+    "#..................#\n"
+    "#..................#\n"
+    "#..................#\n"
+    "|..................#\n"
+    "|..................#\n"
+    "|..................#\n"
+    "|..................#\n"
+    "####################\n"
+    "\n"
+    "left = A\n"
+    "right = C\n";
+constexpr std::string_view kTallDoorC =
+    "####################\n"
+    "#..................#\n"
+    "#..................#\n"
+    "#..................#\n"
+    "#..................#\n"
+    "|..................#\n"
+    "|..................#\n"
+    "|..................#\n"
+    "|..................#\n"
+    "####################\n"
+    "\n"
+    "left = T\n";
+
+std::vector<loomzero::RoomSource> TallDoorRooms() {
+    return {{"A", std::string(kTallDoorA)}, {"T", std::string(kTallDoorT)}, {"C", std::string(kTallDoorC)}};
+}
+
+// 24줄 높이 방. 플레이어는 왼쪽 위 턱에서 시작하고, 잡몹 스폰 지점은 바닥 줄 위에 있다(가로로는 늘 화면 안이다)
+constexpr std::string_view kTallRoom =
+    "####################\n"
+    "#..................#\n"
+    "#.P................#\n"
+    "#####..............#\n"
+    "#..................#\n"
+    "#..................#\n"
+    "#..................#\n"
+    "#..................#\n"
+    "#..................#\n"
+    "#..................#\n"
+    "#..................#\n"
+    "#..................#\n"
+    "#..................#\n"
+    "#..................#\n"
+    "#..................#\n"
+    "#..................#\n"
+    "#..................#\n"
+    "#..................#\n"
+    "#..................#\n"
+    "#..................#\n"
+    "#..................#\n"
+    "#..................#\n"
+    "#.........w........#\n"
+    "####################\n";
+
+// 방 텍스트의 지도 줄 수(첫 빈 줄까지)
+int MapRows(std::string_view text) {
+    int rows = 0;
+    size_t pos = 0;
+    while (pos < text.size()) {
+        const size_t end = std::min(text.find('\n', pos), text.size());
+        if (end == pos) {
+            break;
+        }
+        ++rows;
+        pos = end + 1;
+    }
+    return rows;
+}
+
 constexpr float kFloorTop = 9.0f * kTileSize;
 constexpr float kRightWallLeft = 19.0f * kTileSize;
 constexpr float kEps = 0.001f;
@@ -1190,14 +1308,40 @@ bool StepUntilTransition(loomzero::World& world, int moveX) {
     return false;
 }
 
-// 전환 하나를 끝까지 확인한다. 열림 doorTicks → 스크롤 scrollTicks → 닫힘 doorTicks 틱이고, 그동안 플레이어 y 와 입력 이벤트는 그대로 버린다.
-// 스크롤이 끝나면 플레이어는 새 방 들어온 문 바로 안쪽, 카메라는 새 방 그쪽 끝이다
+const loomzero::Room* FindRoom(const loomzero::World& world, std::string_view name) {
+    for (const loomzero::Room& room : world.Rooms()) {
+        if (room.name == name) {
+            return &room;
+        }
+    }
+    return nullptr;
+}
+
+// 카메라 한 축의 규칙: 몸통 가운데를 화면 가운데에 두고 방 밖을 비추지 않게 자른 뒤 정수 픽셀로 반올림한다
+int ExpectedCamera(float center, float roomSize, float viewSize) {
+    return framework::SnapToPixel(std::clamp(center - viewSize * 0.5f, 0.0f, std::max(0.0f, roomSize - viewSize)));
+}
+
+// 전환 하나를 끝까지 확인한다. 열림 doorTicks → 스크롤 scrollTicks → 닫힘 doorTicks 틱이고, 그동안 입력 이벤트는 버린다.
+// 스크롤이 시작되면 플레이어 y 는 두 문 아래끝의 차이만큼 옮겨지고 그 뒤로는 그대로다. 카메라는 가로로 한 화면, 세로로는 옛 방 화면에서
+// 새 방 화면까지 한쪽으로만 흐른다. 스크롤이 끝나면 플레이어는 새 방 들어온 문 바로 안쪽, 카메라는 새 방 그쪽 끝·세로 규칙 자리다
 bool CheckTransition(loomzero::World& world, const std::string& toName, std::string& reason) {
     const loomzero::Player& player = world.PlayerState();
     const int instance = player.instance;
-    const float y = player.body.y;
     const int side = world.CurrentTransition().side;
     const std::string where = toName + " 로 가는 전환: ";
+    const loomzero::Room* target = FindRoom(world, toName);
+    const loomzero::Door* exitDoor = world.CurrentRoom().DoorOn(side);
+    const loomzero::Door* entryDoor = target ? target->DoorOn(-side) : nullptr;
+    if (!exitDoor || !entryDoor) {
+        reason = where + "검사 배치가 틀렸다: 나가는 문이나 들어갈 문이 없다";
+        return false;
+    }
+    const float doorShift = static_cast<float>((entryDoor->ty1 - exitDoor->ty1) * kTileSize);
+    const float y = player.body.y + doorShift;
+    const float startCameraY = static_cast<float>(world.CameraY()) + doorShift;
+    const int endCameraY = ExpectedCamera(y, target->PixelHeight(), static_cast<float>(loomzero::kViewHeight));
+    const int cameraDirY = endCameraY > startCameraY ? 1 : (endCameraY < startCameraY ? -1 : 0);
     // 열리는 동안 방·잡몹·플레이어가 멈춰 있다. 첫 틱에 누른 점프는 버린다
     std::vector<float> mobXs;
     for (const loomzero::Mob& mob : world.Mobs()) {
@@ -1227,23 +1371,31 @@ bool CheckTransition(loomzero::World& world, const std::string& toName, std::str
         return false;
     }
     const loomzero::Transition& tr = world.CurrentTransition();
-    if (std::fabs(std::fabs(tr.endCamera - tr.startCamera) - static_cast<float>(loomzero::kVirtualWidth)) > kEps) {
+    if (std::fabs(std::fabs(tr.endCameraX - tr.startCameraX) - static_cast<float>(loomzero::kVirtualWidth)) > kEps) {
         reason = where + "카메라가 한 화면만큼 흐르지 않는다";
         return false;
     }
+    if (std::fabs(player.body.y - y) > kEps || std::fabs(tr.startCameraY - startCameraY) > kEps ||
+        std::fabs(tr.endCameraY - static_cast<float>(endCameraY)) > kEps) {
+        reason = where + "플레이어 y 가 두 문 아래끝 차이만큼 옮겨지지 않았거나 세로 카메라가 옛 방 화면에서 새 방 화면으로 가지 않는다";
+        return false;
+    }
     int lastCamera = world.CameraX();
+    int lastCameraY = world.CameraY();
     for (int t = 0; t < kTuning.scrollTicks; ++t) {
         world.Step(Hold(side));
-        if ((world.CameraX() - lastCamera) * side < 0 || player.body.y != y) {
+        if ((world.CameraX() - lastCamera) * side < 0 || (world.CameraY() - lastCameraY) * cameraDirY < 0 ||
+            (cameraDirY == 0 && world.CameraY() != lastCameraY) || std::fabs(player.body.y - y) > kEps) {
             reason = where + "스크롤 중 카메라가 거꾸로 갔거나 플레이어 높이가 바뀌었다";
             return false;
         }
         lastCamera = world.CameraX();
+        lastCameraY = world.CameraY();
     }
     const float entryLeft = side > 0 ? static_cast<float>(kTileSize) : to.PixelWidth() - kTileSize - kTuning.playerWidth;
     const float entryCamera = side > 0 ? 0.0f : to.PixelWidth() - static_cast<float>(loomzero::kVirtualWidth);
     if (Phase(world) != loomzero::TransitionPhase::Closing || std::fabs(Left(player.body) - entryLeft) > kEps ||
-        std::fabs(static_cast<float>(world.CameraX()) - entryCamera) > kEps) {
+        std::fabs(static_cast<float>(world.CameraX()) - entryCamera) > kEps || world.CameraY() != endCameraY) {
         reason = where + "스크롤이 끝났을 때 플레이어가 들어온 문 안쪽에 없거나 카메라가 새 방 끝에 있지 않다";
         return false;
     }
@@ -1252,6 +1404,10 @@ bool CheckTransition(loomzero::World& world, const std::string& toName, std::str
     }
     if (Phase(world) != loomzero::TransitionPhase::None || player.instance != instance) {
         reason = where + "doorTicks 뒤에 닫힘이 끝나지 않았거나 플레이어 인스턴스가 바뀌었다";
+        return false;
+    }
+    if (world.CameraY() != endCameraY || std::fabs(player.body.y - y) > kEps) {
+        reason = where + "닫힘이 끝날 때 세로 카메라가 튀었거나 플레이어 높이가 바뀌었다";
         return false;
     }
     // 전환 중에 누른 점프는 나가지 않는다
@@ -2009,7 +2165,7 @@ bool RunRoomLinkErrorsTest(std::string& reason) {
         {"모르는 연결 줄", {{"A", a + "up = B\n"}, {"B", b}, {"C", c}}, "빈 줄과"},
         {"없는 방", {{"A", replaced(a, "right = B", "right = Z")}, {"B", b}, {"C", c}}, "찾을 수 없다"},
         {"한쪽만 이은 문", {{"A", a}, {"B", replaced(b, "left = A", "left = C")}, {"C", cWithRightDoor}}, "이어지지 않는다"},
-        {"줄이 다른 문", {{"A", replaced(a, "#..................|", "#..................#")}, {"B", b}, {"C", c}}, "줄이 다르다"},
+        {"칸 수가 다른 문", {{"A", replaced(a, "#..................|", "#..................#")}, {"B", b}, {"C", c}}, "칸 수가 다르다"},
         {"시작점 없음", {{"A", replaced(a, "#.P", "#..")}, {"B", b}, {"C", c}}, "있는 방이 없다"},
         {"시작점 둘", {{"A", a}, {"B", replaced(b, "|....w", "|.P..w")}, {"C", c}}, "두 방"},
     };
@@ -2089,7 +2245,7 @@ bool RunRoomParseErrorsTest(std::string& reason) {
             return false;
         }
     }
-    if (loomzero::ParseRoom("x", std::string(kFlatRoom) + "ability = Slide\n", room, err) || err.find("빈 줄과") == std::string::npos) {
+    if (loomzero::ParseRoom("x", std::string(kFlatRoom) + "\nability = Slide\n", room, err) || err.find("빈 줄과") == std::string::npos) {
         reason = "ability 연결 줄이 있는 방을 받아들였다";
         return false;
     }
@@ -2212,8 +2368,9 @@ std::string LdtkProjectJson(const std::vector<LdtkLevel>& levels, int grid = kTi
 LdtkLevel LdtkLevelFromText(std::string_view name, std::string_view text) {
     LdtkLevel level;
     level.name = std::string(name);
+    // 방 텍스트와 같이 지도는 첫 빈 줄까지다
     size_t pos = 0;
-    int lineNo = 0;
+    bool inMap = true;
     while (pos < text.size()) {
         size_t end = text.find('\n', pos);
         if (end == std::string_view::npos) {
@@ -2221,7 +2378,8 @@ LdtkLevel LdtkLevelFromText(std::string_view name, std::string_view text) {
         }
         const std::string line(text.substr(pos, end - pos));
         pos = end + 1;
-        if (lineNo++ < loomzero::kRoomHeight) {
+        inMap = inMap && !line.empty();
+        if (inMap) {
             level.rows.push_back(line);
             continue;
         }
@@ -2265,7 +2423,8 @@ bool RunLdtkMatchesTextTest(std::string& reason) {
     torches[torches.rfind("..#") + 1] = '*';
     const std::vector<std::vector<loomzero::RoomSource>> sets = {
         DoorRooms(), {{"T", torches}}, {{"P", std::string(kPatrolRoom)}}, {{"O", std::string(kOneWayRoom)}},
-        {{"S", std::string(kSlopeRoom)}}, {{"G", std::string(kGentleSlopeRoom)}}};
+        {{"S", std::string(kSlopeRoom)}}, {{"G", std::string(kGentleSlopeRoom)}}, TallDoorRooms(),
+        {{"Tall", std::string(kTallRoom)}}, {{"Pit", std::string(kPitRoom)}}};
     for (const std::vector<loomzero::RoomSource>& sources : sets) {
         std::vector<loomzero::Room> fromText;
         std::vector<loomzero::Room> fromLdtk;
@@ -2370,7 +2529,7 @@ std::string LdtkTileLayer(const std::string& name, const std::string& type, cons
     const std::string list = JoinJson(tiles);
     return "{\"__identifier\":\"" + name + "\",\"__type\":\"" + type + "\",\"layerDefUid\":9,\"__gridSize\":" +
            std::to_string(kTileSize) + ",\"__cWid\":" + std::to_string(loomzero::kViewTilesX) + ",\"__cHei\":" +
-           std::to_string(loomzero::kRoomHeight) + ",\"__pxTotalOffsetX\":0,\"__pxTotalOffsetY\":0,\"__tilesetDefUid\":7,"
+           std::to_string(loomzero::kViewTilesY) + ",\"__pxTotalOffsetX\":0,\"__pxTotalOffsetY\":0,\"__tilesetDefUid\":7,"
            "\"gridTiles\":[" + (type == "Tiles" ? list : "") + "],\"autoLayerTiles\":[" + (type == "Tiles" ? "" : list) + "]}";
 }
 
@@ -2390,6 +2549,7 @@ bool RunAutoTilesTest(std::string& reason) {
         "#_......../##\\.....#\n"
         "#.Pr_R#Ll./##\\._.._#\n"
         "####################\n"
+        "\n"
         "right = B\n";
     // 반칸 블록 칸이 옆 칸 쪽으로 트였는지: 옆 칸이 고체가 아니고 맞댄 변의 높이가 0 이다
     auto openToward = [](const loomzero::Room& r, int tx, int ty, int side) {
@@ -3741,6 +3901,340 @@ bool RunSlashInteractionsTest(std::string& reason) {
     return true;
 }
 
+// --- 구덩이 ---------------------------------------------------------------------------------------------------
+
+// 몸통 윗변이 top 에서 멈춘 채 떨어지기 시작해 방 아래 끝(bottom) 이하로 내려가기까지의 틱. 물리처럼 틱마다 중력을 더해 maxFallSpeed 로
+// 자르고 PerTick 만큼 옮긴다. 한계 틱 안에 못 지나면 -1
+int TicksToFallBelow(float top, float bottom) {
+    float vy = 0.0f;
+    for (int t = 1; t < kTickLimit; ++t) {
+        vy = std::min(vy + PerTick(kTuning.gravity), kTuning.maxFallSpeed);
+        top += PerTick(vy);
+        if (top >= bottom) {
+            return t;
+        }
+    }
+    return -1;
+}
+
+// 구덩이 가운데 위, 바닥 줄 두 칸 위에 몸통 윗변을 둔다
+void PlaceOverPit(loomzero::World& world) {
+    const float pitCenter = framework::TileOrigin(kPitFirstTx, kTileSize) +
+                            static_cast<float>((kPitLastTx - kPitFirstTx + 1) * kTileSize) * 0.5f;
+    PlacePlayer(world, pitCenter - kTuning.playerWidth * 0.5f, kFloorTop - 2.0f * kTileSize);
+}
+
+bool RunPitFallTest(std::string& reason) {
+    loomzero::World world;
+    if (!MakeWorld(world, kPitRoom, reason)) {
+        return false;
+    }
+    const loomzero::Room& room = world.CurrentRoom();
+    // 물리는 방 아래 바깥을 빈칸으로(왼쪽·오른쪽 바깥은 끝까지 벽), 그림은 고체로 본다. 구덩이 옆 칸은 구덩이 쪽으로만 트였다
+    const int floorRow = room.height - 1;
+    if (room.ShapeAt(kPitFirstTx, room.height) != framework::TileShape::Empty ||
+        room.ShapeAt(-1, room.height) != framework::TileShape::Solid || !room.IsSolid(kPitFirstTx, room.height) ||
+        !room.WallExposed(kPitFirstTx - 1, floorRow, 1, 0) || room.WallExposed(kPitFirstTx - 1, floorRow, 0, 1)) {
+        reason = "방 아래 바깥의 물리·그림 판정이나 구덩이 옆 칸의 트임이 다르다";
+        return false;
+    }
+    // 구덩이 칸에 놓인 잡몹은 떨어져 방 아래로 다 빠진 틱에 폭발 없이 지워지고, 스폰 지점이 화면에 있는 동안 다시 나오지 않는다
+    if (LiveMobs(world) != 2) {
+        reason = "검사 배치가 틀렸다: 잡몹 둘이 나오지 않았다";
+        return false;
+    }
+    const int mobFall = TicksToFallBelow(room.PixelHeight() - kTuning.mobHeight, room.PixelHeight());
+    for (int t = 1; t < mobFall; ++t) {
+        world.Step(Hold(0));
+        if (LiveMobs(world) != 2) {
+            reason = "구덩이에 놓인 잡몹이 방 아래로 다 빠지기 전에 지워졌다";
+            return false;
+        }
+    }
+    world.Step(Hold(0));
+    if (mobFall < 0 || LiveMobs(world) != 1 || world.Mobs().Size() != 1 || !world.Explosions().empty()) {
+        reason = "방 아래로 다 빠진 잡몹이 그 틱에 폭발 없이 지워지지 않았다";
+        return false;
+    }
+    for (int t = 0; t < kStayTicks; ++t) {
+        world.Step(Hold(0));
+        if (LiveMobs(world) != 1) {
+            reason = "스폰 지점이 화면 범위에 있는데 구덩이에 빠진 잡몹이 다시 나왔다";
+            return false;
+        }
+    }
+    // 구덩이 위에 놓은 플레이어는 몸통 윗변이 방 아래 끝에 닿는 틱에 쓰러진다. 폭발은 바닥 줄(화면 아래 가장자리)에 남는다
+    const loomzero::Player& player = world.PlayerState();
+    PlaceOverPit(world);
+    const float dropX = player.body.x;
+    const int fall = TicksToFallBelow(Top(player.body), room.PixelHeight());
+    for (int t = 1; t < fall; ++t) {
+        world.Step(Hold(0));
+        if (player.deadTicks != 0) {
+            reason = "몸통이 방 아래로 다 빠지기 전에 쓰러졌다";
+            return false;
+        }
+    }
+    world.Step(Hold(0));
+    const std::vector<loomzero::Explosion>& explosions = world.Explosions();
+    if (fall < 0 || player.deadTicks != kTuning.respawnTicks || player.instance != -1) {
+        reason = "몸통이 방 아래로 다 빠진 틱에 쓰러지지 않았다";
+        return false;
+    }
+    if (explosions.size() != 1 || std::fabs(explosions.front().x - dropX) > kEps || explosions.front().y > room.PixelHeight() ||
+        explosions.front().y < room.PixelHeight() - kTileSize) {
+        reason = "구덩이에 떨어진 자리의 폭발이 바닥 줄에 하나 남지 않았다";
+        return false;
+    }
+    // 쓰러진 틱 뒤 respawnTicks 번째 틱에 시작점에서 체력을 채워 다시 시작한다
+    for (int t = 1; t < kTuning.respawnTicks; ++t) {
+        world.Step(PressJump(1));
+    }
+    if (player.deadTicks != 1) {
+        reason = "respawnTicks 가 지나기 전에 다시 시작했다";
+        return false;
+    }
+    world.Step(Hold(0));
+    const float startX = framework::TileCenter(room.playerTx, kTileSize);
+    const float startY = framework::TileOrigin(room.playerTy + 1, kTileSize) - kTuning.playerHeight * 0.5f;
+    if (player.deadTicks != 0 || player.hp != kTuning.playerMaxHp || player.instance < 0 || std::fabs(player.body.x - startX) > kEps ||
+        std::fabs(player.body.y - startY) > kEps) {
+        reason = "respawnTicks 뒤에 시작점에서 체력을 채워 다시 시작하지 않았다";
+        return false;
+    }
+    return NoRuntimeErrors(world.RuntimeErrors(), reason);
+}
+
+// 맞고 무적인 동안에도 구덩이에 떨어지면 쓰러진다
+bool RunPitWhileInvulnerableTest(std::string& reason) {
+    loomzero::World world;
+    if (!MakeWorld(world, kPitRoom, reason)) {
+        return false;
+    }
+    const loomzero::Player& player = world.PlayerState();
+    const float roomBottom = world.CurrentRoom().PixelHeight();
+    const int fall = TicksToFallBelow(kFloorTop - 2.0f * kTileSize, roomBottom);
+    if (fall < 0 || fall >= kTuning.invulnTicks) {
+        reason = "검사가 의미 없다: 떨어지는 동안 무적이 끝난다";
+        return false;
+    }
+    world.Step(Hold(0));
+    OverlapPlayerWithMob(world);
+    world.Step(Hold(0));
+    if (player.invulnTicks <= 0 || player.hp >= kTuning.playerMaxHp || player.deadTicks != 0) {
+        reason = "검사 배치가 틀렸다: 잡몹에 맞아 무적이 걸리지 않았다";
+        return false;
+    }
+    PlaceOverPit(world);
+    int ticks = 0;
+    int invulnBefore = 0;
+    int hpBefore = 0;
+    for (; ticks < kTickLimit && player.deadTicks == 0; ++ticks) {
+        invulnBefore = player.invulnTicks;
+        hpBefore = player.hp;
+        world.Step(Hold(0));
+    }
+    if (player.deadTicks != kTuning.respawnTicks || ticks != fall || invulnBefore <= 0 || hpBefore <= 0) {
+        reason = "무적인 동안 구덩이에 떨어졌는데 몸통이 방 아래로 다 빠진 틱에 쓰러지지 않았다: " + std::to_string(ticks) + "틱";
+        return false;
+    }
+    return NoRuntimeErrors(world.RuntimeErrors(), reason);
+}
+
+// Walker 는 구덩이 가장자리에서 돌아서 떨어지지 않는다
+bool RunWalkerPitEdgeTest(std::string& reason) {
+    loomzero::World world;
+    if (!MakeWorld(world, kPitRoom, reason)) {
+        return false;
+    }
+    const float pitLeft = framework::TileOrigin(kPitFirstTx, kTileSize);
+    int turns = 0;
+    int lastFacing = 0;
+    float restY = -1.0f;
+    for (int t = 0; t < kTickLimit; ++t) {
+        world.Step(Hold(0));
+        const loomzero::Mob* walker = nullptr;
+        for (const loomzero::Mob& mob : world.Mobs()) {
+            walker = mob.spawnPoint == 0 ? &mob : walker;
+        }
+        if (!walker) {
+            reason = "구덩이 왼쪽 잡몹이 사라졌다";
+            return false;
+        }
+        const loomzero::Body& b = walker->body;
+        if (b.grounded && restY < 0.0f) {
+            restY = b.y;
+            lastFacing = b.facing;
+        }
+        if (restY < 0.0f) {
+            continue;
+        }
+        if (std::fabs(b.y - restY) > kEps || b.x >= pitLeft) {
+            reason = "잡몹이 구덩이 가장자리를 넘어 떨어졌다";
+            return false;
+        }
+        if (b.facing != lastFacing) {
+            turns++;
+            lastFacing = b.facing;
+        }
+    }
+    if (turns < 2) {
+        reason = "잡몹이 구덩이 가장자리와 벽에서 돌지 않았다";
+        return false;
+    }
+    return NoRuntimeErrors(world.RuntimeErrors(), reason);
+}
+
+// --- 높은 방과 세로 카메라 ------------------------------------------------------------------------------------
+
+// 세로 카메라는 몸통 가운데를 화면(HUD 아래 영역) 가운데에 두고 방 위·아래 끝에서 자른다
+bool RunTallRoomCameraTest(std::string& reason) {
+    loomzero::World world;
+    if (!MakeWorld(world, kTallRoom, reason)) {
+        return false;
+    }
+    const loomzero::Room& room = world.CurrentRoom();
+    if (room.height != MapRows(kTallRoom) || room.height <= loomzero::kViewTilesY) {
+        reason = "높은 방의 높이를 지도 줄 수로 읽지 않았다";
+        return false;
+    }
+    const loomzero::Body& body = world.PlayerState().body;
+    const auto viewH = static_cast<float>(loomzero::kViewHeight);
+    const int bottomCamera = static_cast<int>(room.PixelHeight()) - loomzero::kViewHeight;
+    // 위 끝: 시작점(왼쪽 위 턱)에서는 방 위 끝에서 잘린다
+    world.Step(Hold(0));
+    if (body.y - viewH * 0.5f >= 0.0f) {
+        reason = "검사 배치가 틀렸다: 시작점에서 세로 카메라가 위 끝에서 잘리지 않는다";
+        return false;
+    }
+    if (world.CameraY() != 0 || world.CameraX() != 0) {
+        reason = "방 위쪽에서 세로 카메라가 방 위 끝에서 잘리지 않았다: " + std::to_string(world.CameraY());
+        return false;
+    }
+    // 아래 끝: 바닥에 서면 방 아래 끝에서 잘린다
+    PlacePlayer(world, 8.0f * kTileSize, room.PixelHeight() - kTileSize - kTuning.playerHeight);
+    world.Step(Hold(0));
+    if (body.y + viewH * 0.5f <= room.PixelHeight() || world.CameraY() != bottomCamera) {
+        reason = "바닥에서 세로 카메라가 방 아래 끝에서 잘리지 않았다: " + std::to_string(world.CameraY());
+        return false;
+    }
+    // 가운데: 방 가운데에서 떨어지는 동안은 자르지 않고 몸통 가운데를 따라간다
+    PlacePlayer(world, 8.0f * kTileSize, room.PixelHeight() * 0.5f);
+    for (int t = 0; t < 10; ++t) {
+        world.Step(Hold(0));
+        const int expected = framework::SnapToPixel(body.y - viewH * 0.5f);
+        if (expected <= 0 || expected >= bottomCamera) {
+            reason = "검사 배치가 틀렸다: 가운데에서 세로 카메라가 잘린다";
+            return false;
+        }
+        if (world.CameraY() != expected) {
+            reason = "방 가운데에서 세로 카메라가 몸통 가운데를 화면 가운데에 두지 않았다";
+            return false;
+        }
+    }
+    return NoRuntimeErrors(world.RuntimeErrors(), reason);
+}
+
+// 높이가 다른 문끼리 이어 오가면 두 문 아래끝이 맞게 플레이어 y 가 옮겨지고, 발이 들어온 문 아래끝에 놓인다
+bool RunTallDoorTransitionTest(std::string& reason) {
+    loomzero::World world;
+    std::string err;
+    if (!world.LoadScripts(fs::path(LOOM_LOOMZERO_DIR) / "Scripts", err) || !world.LoadRooms(TallDoorRooms(), err)) {
+        reason = err;
+        return false;
+    }
+    const loomzero::Body& body = world.PlayerState().body;
+    // 들어온 문(side 쪽 반대) 아래끝에 발이 있는지
+    auto feetOnEntryDoor = [&](int side, const char* what) {
+        const loomzero::Door* door = world.CurrentRoom().DoorOn(-side);
+        if (!door || std::fabs(Bottom(body) - framework::TileOrigin(door->ty1 + 1, kTileSize)) > kEps) {
+            reason = std::string(what) + ": 전환 뒤 발이 들어온 문 아래끝에 있지 않다";
+            return false;
+        }
+        return true;
+    };
+    // A 오른쪽 문 → T 왼쪽 아래 문
+    PlacePlayer(world, kRightWallLeft - kTuning.playerWidth - 2.0f, kFloorTop - kTuning.playerHeight);
+    if (!StepUntilTransition(world, 1) || !CheckTransition(world, "T", reason) || !feetOnEntryDoor(1, "A → T")) {
+        reason = reason.empty() ? "A 오른쪽 문이 열리지 않았다" : reason;
+        return false;
+    }
+    world.Step(Hold(0));
+    if (!body.grounded) {
+        reason = "T 에 들어온 뒤 바닥에 서지 않았다";
+        return false;
+    }
+    // T 오른쪽 위 문 → C 왼쪽 문
+    const loomzero::Room& tall = world.CurrentRoom();
+    const loomzero::Door* upper = tall.DoorOn(1);
+    const loomzero::Door* lower = tall.DoorOn(-1);
+    PlacePlayer(world, framework::TileOrigin(tall.width - 1, kTileSize) - kTuning.playerWidth - 2.0f,
+                framework::TileOrigin(upper->ty1 + 1, kTileSize) - kTuning.playerHeight);
+    if (!StepUntilTransition(world, 1) || !CheckTransition(world, "C", reason) || !feetOnEntryDoor(1, "T → C")) {
+        reason = reason.empty() ? "T 오른쪽 위 문이 열리지 않았다" : reason;
+        return false;
+    }
+    // C → T 오른쪽 위 문, T 왼쪽 아래 문 → A
+    if (!StepUntilTransition(world, -1) || !CheckTransition(world, "T", reason) || !feetOnEntryDoor(-1, "C → T")) {
+        reason = reason.empty() ? "C 왼쪽 문이 열리지 않았다" : reason;
+        return false;
+    }
+    PlacePlayer(world, kTileSize + 2.0f, framework::TileOrigin(lower->ty1 + 1, kTileSize) - kTuning.playerHeight);
+    if (!StepUntilTransition(world, -1) || !CheckTransition(world, "A", reason) || !feetOnEntryDoor(-1, "T → A")) {
+        reason = reason.empty() ? "T 왼쪽 아래 문이 열리지 않았다" : reason;
+        return false;
+    }
+    return NoRuntimeErrors(world.RuntimeErrors(), reason);
+}
+
+// 잡몹이 사는 범위는 세로로도 카메라를 cullMarginY 만큼 넓힌 범위다. 범위 밖 스폰 지점은 띄우지 않고, 범위를 나간 잡몹은 지운다
+bool RunVerticalCullTest(std::string& reason) {
+    loomzero::World world;
+    if (!MakeWorld(world, kTallRoom, reason)) {
+        return false;
+    }
+    const loomzero::Room& room = world.CurrentRoom();
+    const loomzero::SpawnPoint spawn = room.spawns.front();
+    const float spawnY = framework::TileCenter(spawn.ty, kTileSize);
+    const float mobTop = framework::TileOrigin(spawn.ty + 1, kTileSize) - kTuning.mobHeight;
+    auto rangeTop = [&]() { return static_cast<float>(world.CameraY()) - kTuning.cullMarginY; };
+    auto rangeBottom = [&]() { return static_cast<float>(world.CameraY() + loomzero::kViewHeight) + kTuning.cullMarginY; };
+    const float startLeft = framework::TileCenter(room.playerTx, kTileSize) - kTuning.playerWidth * 0.5f;
+    const float startTop = framework::TileOrigin(room.playerTy + 1, kTileSize) - kTuning.playerHeight;
+    world.Step(Hold(0));
+    if (spawnY <= rangeBottom()) {
+        reason = "검사 배치가 틀렸다: 시작 화면에서 스폰 지점이 세로 범위 안이다";
+        return false;
+    }
+    if (LiveMobs(world) != 0) {
+        reason = "세로 범위 밖 스폰 지점에서 잡몹이 미리 나왔다";
+        return false;
+    }
+    // 바닥으로 내려가 스폰 지점이 범위에 들어오면 하나 나온다
+    PlacePlayer(world, 4.0f * kTileSize, room.PixelHeight() - kTileSize - kTuning.playerHeight);
+    world.Step(Hold(0));
+    if (spawnY < rangeTop() || spawnY > rangeBottom()) {
+        reason = "검사 배치가 틀렸다: 바닥에서 스폰 지점이 세로 범위 밖이다";
+        return false;
+    }
+    if (LiveMobs(world) != 1) {
+        reason = "세로 범위에 들어온 스폰 지점에서 잡몹이 나오지 않았다";
+        return false;
+    }
+    // 다시 위로 올라가 카메라가 따라 올라가면 범위 밖 잡몹을 지우고 칸을 걷어 낸다
+    PlacePlayer(world, startLeft, startTop);
+    world.Step(Hold(0));
+    if (mobTop <= rangeBottom()) {
+        reason = "검사 배치가 틀렸다: 위로 돌아온 화면 범위에 잡몹이 남는다";
+        return false;
+    }
+    if (LiveMobs(world) != 0 || world.Mobs().Size() != 0) {
+        reason = "세로 범위 밖으로 나간 잡몹이 지워지지 않았거나 칸이 남았다";
+        return false;
+    }
+    return NoRuntimeErrors(world.RuntimeErrors(), reason);
+}
+
 }  // namespace
 
 void RunLoomZeroTests(int& passed, int& failed) {
@@ -3772,6 +4266,12 @@ void RunLoomZeroTests(int& passed, int& failed) {
     RunTest("LoomZero/player_hurt", RunPlayerHurtTest, passed, failed);
     RunTest("LoomZero/player_death_respawn", RunPlayerDeathRespawnTest, passed, failed);
     RunTest("LoomZero/respawn_at_room_entry", RunRespawnAtRoomEntryTest, passed, failed);
+    RunTest("LoomZero/pit_fall", RunPitFallTest, passed, failed);
+    RunTest("LoomZero/pit_while_invulnerable", RunPitWhileInvulnerableTest, passed, failed);
+    RunTest("LoomZero/walker_pit_edge", RunWalkerPitEdgeTest, passed, failed);
+    RunTest("LoomZero/tall_room_camera", RunTallRoomCameraTest, passed, failed);
+    RunTest("LoomZero/tall_door_transition", RunTallDoorTransitionTest, passed, failed);
+    RunTest("LoomZero/vertical_cull", RunVerticalCullTest, passed, failed);
     RunTest("LoomZero/room_link_errors", RunRoomLinkErrorsTest, passed, failed);
     RunTest("LoomZero/room_parse_errors", RunRoomParseErrorsTest, passed, failed);
     RunTest("LoomZero/room_torches", RunRoomTorchTest, passed, failed);
