@@ -379,6 +379,15 @@ bool World::IsSwinging() const {
            !anim.IsFinished();
 }
 
+HitBox World::PlayerHurtBox() const {
+    const Body& b = player_.body;
+    const float gap = std::clamp(kTuning.playerHurtFootGap, 0.0f, b.h);
+    const float w = std::clamp(kTuning.playerHurtWidth, 0.0f, b.w);
+    const float h = std::clamp(kTuning.playerHurtHeight, 0.0f, b.h - gap);
+    const float bottom = Bottom(b) - gap;
+    return {b.x, bottom - h * 0.5f, w, h};
+}
+
 bool World::PlayerAttackBox(HitBox& out) const {
     if (!IsSwinging()) {
         return false;
@@ -1138,7 +1147,7 @@ void World::KillMob(size_t index) {
     mobs_.Despawn(runtime_.Scheduler(), index);
 }
 
-// 살아 있는 플레이어가 피해를 주는 잡몹(몸통이나 켜진 공격 상자, 지난 틱 끝 프레임 기준)이나 적 탄과 겹치면 맞는다.
+// 살아 있는 플레이어의 피격 판정(PlayerHurtBox)이 피해를 주는 잡몹(몸통이나 켜진 공격 상자, 지난 틱 끝 프레임 기준)이나 적 탄과 겹치면 맞는다.
 // 잡몹 테이블 순서로 처음 겹친 잡몹 하나, 없으면 쏜 순서로 처음 겹친 적 탄 하나에만 맞고 맞힌 탄은 사라진다.
 // 무적 틱은 여기서 줄여서, 맞은 틱 뒤 invulnTicks 번의 판정을 건너뛴다(그동안 탄은 지나간다)
 void World::CheckPlayerHits() {
@@ -1150,20 +1159,20 @@ void World::CheckPlayerHits() {
         --p.invulnTicks;
         return;
     }
-    const Body& b = p.body;
+    const HitBox hurt = PlayerHurtBox();
     for (const Mob& mob : mobs_) {
         if (mob.contactDamage <= 0) {
             continue;
         }
         HitBox attack;
-        if (BoxesOverlap(b, mob.body) || (MobAttackBox(mob, attack) && BoxesOverlap(b, attack))) {
+        if (BoxesOverlap(hurt, mob.body) || (MobAttackBox(mob, attack) && BoxesOverlap(hurt, attack))) {
             HurtPlayer(mob.contactDamage, mob.body.x);
             return;
         }
     }
     for (size_t i = 0; i < enemyShots_.size(); ++i) {
         const EnemyShot shot = enemyShots_[i];
-        if (framework::CircleBoxOverlap(shot, b)) {
+        if (framework::CircleBoxOverlap(shot, hurt)) {
             enemyShots_.erase(enemyShots_.begin() + static_cast<std::ptrdiff_t>(i));
             HurtPlayer(shot.damage, shot.x);
             return;

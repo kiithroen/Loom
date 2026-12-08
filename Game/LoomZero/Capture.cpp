@@ -10,7 +10,7 @@
 // climb 은 Stage2 오른쪽 문으로 세로로 긴 Shaft 에 들어가 오른쪽 벽을 벽점프로 올라 위쪽 턱에 선 뒤 턱에서 떨어져 바닥으로 내려오고,
 // 전환 스크롤과 카메라가 위아래로 일정 거리 움직일 때마다 찍는다. pit 은 Shaft 위쪽 출구로 Stage3 에 들어가 바닥 구덩이에 떨어져
 // 쓰러지고 방 입구에서 다시 시작하는 모습을 찍는다. turret 은 고정한 작은 방에서 닫힌 포대에 샷을 쏴 튕겨 내고, 가까이 가 포대가 열려
-// 탄을 쏘고 그 탄에 맞는 모습을 찍는다. boss 는 Boss 방 왼쪽 문 앞에서 보스에게 샷을 쏘며 뛰어 피하고 보스가 뿔로 찌르게 한 뒤 보스를 쓰러뜨리고,
+// 탄을 쏘고 그 탄에 맞는 모습(적 탄이 날아오는 장과 맞은 장은 판정 테두리와 함께)을 찍는다. boss 는 Boss 방 왼쪽 문 앞에서 보스에게 샷을 쏘며 뛰어 피하고 보스가 뿔로 찌르게 한 뒤 보스를 쓰러뜨리고,
 // 보스 등장(체력 칸)과 등장 줌, 적 탄이 날아가는 모습, 뿔 찌르기(판정 테두리와 함께), 폭발, 처치 뒤 문이 열린 모습을 찍는다.
 // spike 는 고정한 작은 방(바닥·천장·벽 가시 띠)에서 오른쪽으로 달려 바닥 가시 위로 뛰어 내려앉아 쓰러지고 다시 시작하는 모습을 찍는다.
 // practice 는 프로젝트의 Practice 방으로 워프해(WarpToRoom) 표적이 플레이어를 겨냥해 쏘게 하고(godMode·무적 켬), 디버그로 Walker 와 Turret 을 띄운 뒤
@@ -855,6 +855,7 @@ int main(int argc, char** argv) {
                 capture = tick == 1 || scrollShot || falling || marked;
                 sceneDone = pitRespawnTick >= 0 && tick >= pitRespawnTick + kPitRespawnOffsets.back();
             }
+            bool showBoxes = slashScene || saberScene;
             if (turretScene) {
                 const bool open = world.Mobs().Size() > 0 && !(*world.Mobs().begin()).guarded;
                 const bool bounced = std::any_of(world.Shots().begin(), world.Shots().end(), [](const loomzero::Shot& s) { return s.deflected; });
@@ -874,6 +875,8 @@ int main(int argc, char** argv) {
                 capture = tick == 1 || at(turretBounceTick, 0) || at(turretBounceTick, kTurretBounceAfter) ||
                           at(turretOpenTick, kTurretOpenAfter) || at(turretShotTick, 0) || at(turretShotTick, kTurretShotAfter) ||
                           at(turretHitTick, 0);
+                // 적 탄이 날아오는 두 장과 맞은 장에는 판정을 덧그려 피격 판정과 탄 판정 원을 보인다
+                showBoxes = at(turretShotTick, 0) || at(turretShotTick, kTurretShotAfter) || at(turretHitTick, 0);
                 sceneDone = turretHitTick >= 0 && tick >= turretHitTick + kTurretHitSettle;
             }
             if (spikeScene) {
@@ -894,7 +897,6 @@ int main(int argc, char** argv) {
                 capture = tick == 1 || at(spikeJumpTick, kSpikeAirAfter) || marked || at(spikeRespawnTick, kSpikeRespawnAfter);
                 sceneDone = spikeRespawnTick >= 0 && tick >= spikeRespawnTick + kSpikeRespawnAfter;
             }
-            bool showBoxes = slashScene || saberScene;
             if (saberScene) {
                 const bool swinging = world.IsSwinging();
                 bool newTag = false;

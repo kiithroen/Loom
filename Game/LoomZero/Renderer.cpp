@@ -46,9 +46,12 @@ constexpr Color kExplosion{255, 196, 96, 255};
 constexpr Color kShot{255, 228, 96, 255};
 constexpr Color kChargedShot{120, 255, 200, 255};
 constexpr Color kEnemyShot{255, 92, 140, 255};
-// 판정 테두리(RenderOverlay::hitBoxes): 몸통과 켜진 베기 상자
+// 판정 테두리(RenderOverlay::hitBoxes): 지형 몸통, 플레이어 피격 판정, 켜진 베기·공격 상자
 constexpr Color kHitBody{120, 255, 160, 255};
+constexpr Color kHitHurt{255, 200, 64, 255};
 constexpr Color kHitAttack{255, 64, 64, 255};
+// 적 탄 판정 원은 분홍 탄 빛에 묻히지 않게 보색으로 그린다
+constexpr Color kHitEnemyShot{64, 232, 255, 255};
 // 로직 화면 테두리(RenderOverlay::logicFrame)
 constexpr Color kLogicFrame{255, 236, 96, 255};
 
@@ -239,7 +242,7 @@ void DrawBoxOutline(const Box& box, const View& view, Color color) {
     DrawRectangleLines(ScreenX(Left(box), view), ScreenY(Top(box), view), static_cast<int>(box.w), static_cast<int>(box.h), color);
 }
 
-// 플레이어·잡몹 몸통과 플레이어·잡몹의 켜진 공격 상자를 테두리로 덧그린다
+// 플레이어·잡몹 몸통, 플레이어 피격 판정, 플레이어·잡몹의 켜진 공격 상자, 적 탄 판정 원을 테두리로 덧그린다
 void DrawHitBoxes(const World& world, const View& view) {
     for (const Mob& mob : world.Mobs()) {
         DrawBoxOutline(mob.body, view, kHitBody);
@@ -251,10 +254,14 @@ void DrawHitBoxes(const World& world, const View& view) {
     const Player& player = world.PlayerState();
     if (player.deadTicks == 0) {
         DrawBoxOutline(player.body, view, kHitBody);
+        DrawBoxOutline(world.PlayerHurtBox(), view, kHitHurt);
     }
     HitBox attack;
     if (world.PlayerAttackBox(attack)) {
         DrawBoxOutline(attack, view, kHitAttack);
+    }
+    for (const EnemyShot& shot : world.EnemyShots()) {
+        DrawCircleLines(ScreenX(shot.x, view), ScreenY(shot.y, view), shot.radius, kHitEnemyShot);
     }
 }
 

@@ -354,6 +354,9 @@ public:
     // 지금 방에서 몸통 아래 가운데를 그릴 월드 정수 y. 그림의 x 는 SnapToPixel(body.x + offsetX) 다. 경사에 선 몸통은 발을 그 x 까지
     // 빗면을 따라 옮긴 뒤 반올림해(framework::SnapFootY) 경사를 오르내릴 때 발이 1픽셀씩 떴다 앉지 않는다
     int DrawnFootY(const Body& body, float offsetX = 0.0f) const;
+    // 플레이어 피격 판정. 적 탄·잡몹 몸통·잡몹 공격 상자는 이 사각형에 겹쳐야 맞힌다(가시·구덩이는 지형 몸통으로 잰다).
+    // 몸통 가운데 x 에 두고 아래끝은 발에서 playerHurtFootGap 위다. 크기는 튜닝 값이되 몸통을 넘지 않는다
+    HitBox PlayerHurtBox() const;
     // 베는 중이고 플레이어 시트의 공격 상자(kAttackBox)가 지금 프레임에서 켜져 있으면 out 에 월드 사각형을 넣고 true 다.
     // 시트 피벗을 몸통 아래 가운데에 두고 그림과 같이 뒤집는다. 베는 중이 아니거나 상자가 꺼져 있으면 false 이고 out 은 그대로다
     bool PlayerAttackBox(HitBox& out) const;

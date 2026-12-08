@@ -5061,7 +5061,7 @@ bool RunEnemyShotInvulnerableTest(std::string& reason) {
     OverlapPlayerWithMob(world);
     FireStep(world, order);
     if (player.hp != hpAfterHit || world.EnemyShots().size() != 1 ||
-        !framework::CircleBoxOverlap(world.EnemyShots().front(), player.body)) {
+        !framework::CircleBoxOverlap(world.EnemyShots().front(), world.PlayerHurtBox())) {
         reason = "무적 중에 겹친 탄이 지나가지 않았다(체력이 줄었거나 탄이 사라졌거나 겹치지 않는다)";
         return false;
     }
@@ -5254,6 +5254,125 @@ bool RunEnemyShotClearedTest(std::string& reason) {
     }
     return NoRuntimeErrors(world.RuntimeErrors(), reason) && NoRuntimeErrors(dying.RuntimeErrors(), reason) &&
            NoRuntimeErrors(doors.RuntimeErrors(), reason);
+}
+
+// 피격 판정(PlayerHurtBox)은 몸통 가운데 x 에 튜닝 크기로 놓이고 아래끝이 발에서 playerHurtFootGap 위다. 적 탄과 잡몹 몸통은 지형 몸통에
+// 겹쳐도 피격 판정에 겹치지 않으면 맞히지 않고(앞·뒤·발밑), 피격 판정에 겹치면 맞힌다
+bool RunPlayerHurtBoxTest(std::string& reason) {
+    const float pw = kTuning.playerWidth;
+    const float ph = kTuning.playerHeight;
+    const float hw = kTuning.playerHurtWidth;
+    const float hh = kTuning.playerHurtHeight;
+    const float gap = kTuning.playerHurtFootGap;
+    const float r = kTuning.enemyShotRadius;
+    if (!(hw < pw && hh + gap <= ph && gap > 1.0f)) {
+        reason = "검사 배치가 틀렸다: 피격 판정이 몸통보다 좁지 않거나 몸통을 넘거나 발 틈이 1px 이하다";
+        return false;
+    }
+
+    // 멈춘 적 탄(속도 0) 하나를 잡몹 몸통 가운데에 둔다. 잡몹은 접촉 피해가 없다
+    ShooterOrder order;
+    order.velocity = {0.0f, 0.0f};
+    loomzero::World world;
+    if (!MakeShooterWorld(world, order, kShotRoom, reason)) {
+        return false;
+    }
+    const loomzero::Player& player = world.PlayerState();
+    const loomzero::Body& body = player.body;
+    {
+        const loomzero::HitBox hurt = world.PlayerHurtBox();
+        if (std::fabs(hurt.x - body.x) > kEps || std::fabs(hurt.w - hw) > kEps || std::fabs(hurt.h - hh) > kEps ||
+            std::fabs(Bottom(hurt) - (Bottom(body) - gap)) > kEps) {
+            reason = "피격 판정이 몸통 가운데 x 에 튜닝 크기로, 발에서 발 틈만큼 위에 있지 않다";
+            return false;
+        }
+    }
+    FireStep(world, order);
+    if (world.EnemyShots().size() != 1) {
+        reason = "검사 배치가 틀렸다: 탄이 나가지 않았다";
+        return false;
+    }
+    const loomzero::EnemyShot shot = world.EnemyShots().front();
+    // 탄 가운데에서 dx 왼쪽, 발이 feetY 인 자리에 세우고 한 틱 돌린다. 그 틱 판정 자리에서 탄이 몸통·피격 판정에 겹쳤는지와 맞았는지를 남긴다
+    struct Probe {
+        bool body = false;
+        bool hurt = false;
+        bool hit = false;
+    };
+    const auto probe = [&](float dx, float feetY) {
+        world.TeleportPlayer(shot.x - dx, feetY - ph * 0.5f);
+        const int hp = player.hp;
+        world.Step(Hold(0));
+        return Probe{framework::CircleBoxOverlap(shot, body), framework::CircleBoxOverlap(shot, world.PlayerHurtBox()), player.hp < hp};
+    };
+    // 앞뒤: 탄 가운데가 피격 판정 끝 + r 과 몸통 끝 + r 의 가운데에 온다
+    const float graze = (hw + pw) * 0.25f + r;
+    for (const float dx : {graze, -graze}) {
+        const Probe p = probe(dx, kFloorTop);
+        if (!p.body || p.hurt) {
+            reason = "검사 배치가 틀렸다: 옆 탄이 몸통에만 겹치는 자리가 아니다";
+            return false;
+        }
+        if (p.hit || world.EnemyShots().size() != 1) {
+            reason = "몸통에만 겹치고 피격 판정에 겹치지 않은 옆 탄에 맞았다";
+            return false;
+        }
+    }
+    // 발밑: 탄 윗끝이 몸통 아래끝 위, 피격 판정 아래끝 아래(발 틈의 가운데)에 온다. 공중이라 한 틱 동안 조금 떨어진다
+    {
+        const Probe p = probe(0.0f, shot.y - r + gap * 0.5f);
+        if (!p.body || p.hurt) {
+            reason = "검사 배치가 틀렸다: 발밑 탄이 몸통에만 겹치는 자리가 아니다";
+            return false;
+        }
+        if (p.hit || world.EnemyShots().size() != 1) {
+            reason = "몸통에만 겹치고 피격 판정에 겹치지 않은 발밑 탄에 맞았다";
+            return false;
+        }
+    }
+    // 피격 판정 끝에 반 픽셀 겹치면 맞고 탄이 사라진다
+    {
+        const Probe p = probe(hw * 0.5f + r - 0.5f, kFloorTop);
+        if (!p.hurt || !p.hit || !world.EnemyShots().empty()) {
+            reason = "피격 판정에 겹친 탄에 맞지 않았거나 맞힌 탄이 남았다";
+            return false;
+        }
+    }
+
+    // 잡몹 몸통: 피격 판정 오른쪽 끝이 잡몹 몸통 왼쪽 끝에서 dx 만큼 안쪽(음수면 바깥)에 오게 바닥에 세운다
+    ShooterOrder touchOrder;
+    touchOrder.contact = 1;
+    loomzero::World touch;
+    if (!MakeShooterWorld(touch, touchOrder, kShotRoom, reason)) {
+        return false;
+    }
+    const loomzero::Player& toucher = touch.PlayerState();
+    const loomzero::Body& mob = (*touch.Mobs().begin()).body;
+    const auto touchAt = [&](float dx) {
+        touch.TeleportPlayer(Left(mob) + dx - hw * 0.5f, kFloorTop - ph * 0.5f);
+        const int hp = toucher.hp;
+        touch.Step(Hold(0));
+        return Probe{loomzero::BoxesOverlap(toucher.body, mob), loomzero::BoxesOverlap(touch.PlayerHurtBox(), mob), toucher.hp < hp};
+    };
+    {
+        const Probe p = touchAt(-(pw - hw) * 0.25f);
+        if (!p.body || p.hurt) {
+            reason = "검사 배치가 틀렸다: 잡몹 몸통이 플레이어 몸통에만 겹치는 자리가 아니다";
+            return false;
+        }
+        if (p.hit) {
+            reason = "몸통에만 겹치고 피격 판정에 겹치지 않은 잡몹에 맞았다";
+            return false;
+        }
+    }
+    {
+        const Probe p = touchAt(0.5f);
+        if (!p.hurt || !p.hit) {
+            reason = "피격 판정에 겹친 잡몹에 맞지 않았다";
+            return false;
+        }
+    }
+    return NoRuntimeErrors(world.RuntimeErrors(), reason) && NoRuntimeErrors(touch.RuntimeErrors(), reason);
 }
 
 // 플레이어 오른쪽 바닥에 포대 하나. 시작점에서는 포대가 여는 거리 밖이다
@@ -6090,7 +6209,7 @@ bool StepRamUntilHurt(loomzero::World& world, size_t boss, int limit, int& armed
     for (int t = 0; t < limit && !hurt; ++t) {
         loomzero::HitBox box;
         const bool armed = world.MobAttackBox(world.Mobs()[boss], box);
-        const bool touching = armed && loomzero::BoxesOverlap(world.PlayerState().body, box);
+        const bool touching = armed && loomzero::BoxesOverlap(world.PlayerHurtBox(), box);
         armedTicks += armed ? 1 : 0;
         world.Step(Hold(0));
         hurt = world.PlayerState().hp < hp;
@@ -6168,12 +6287,17 @@ bool RunMobAttackBoxTest(std::string& reason) {
         return false;
     }
 
-    // 몸통 왼쪽 1px 밖에 세우면 상자가 켜진 틱 다음에 맞는다(몸통에는 닿지 않는다)
+    // 피격 판정의 오른쪽 끝(왼쪽 끝)이 x 에 오게 바닥에 세운다
     const float pw = player.body.w;
     const float ph = player.body.h;
-    PlacePlayer(world, Left(boss.body) - 1.0f - pw, kFloorTop - ph);
-    if (loomzero::BoxesOverlap(player.body, boss.body) || !loomzero::BoxesOverlap(player.body, reach)) {
-        reason = "검사 배치가 틀렸다: 몸통에 닿았거나 상자에 닿지 않는 자리다";
+    const float hw = world.PlayerHurtBox().w;
+    const auto placeHurtRightAt = [&](float x) { PlacePlayer(world, x - (pw + hw) * 0.5f, kFloorTop - ph); };
+    const auto placeHurtLeftAt = [&](float x) { PlacePlayer(world, x - (pw - hw) * 0.5f, kFloorTop - ph); };
+
+    // 피격 판정을 몸통 왼쪽 1px 밖에 세우면 상자가 켜진 틱 다음에 맞는다(몸통에는 닿지 않는다)
+    placeHurtRightAt(Left(boss.body) - 1.0f);
+    if (loomzero::BoxesOverlap(world.PlayerHurtBox(), boss.body) || !loomzero::BoxesOverlap(world.PlayerHurtBox(), reach)) {
+        reason = "검사 배치가 틀렸다: 피격 판정이 몸통에 닿았거나 상자에 닿지 않는 자리다";
         return false;
     }
     int armed = 0;
@@ -6191,7 +6315,7 @@ bool RunMobAttackBoxTest(std::string& reason) {
         reason = "무적이 끝나지 않았다";
         return false;
     }
-    PlacePlayer(world, Left(reach) - 1.0f - pw, kFloorTop - ph);
+    placeHurtRightAt(Left(reach) - 1.0f);
     armed = 0;
     int cycles = 0;
     for (int t = 0; t < kTickLimit && cycles < 2; ++t) {
@@ -6213,7 +6337,7 @@ bool RunMobAttackBoxTest(std::string& reason) {
     }
 
     // 오른쪽에 세우면 다음 찌르기부터 오른쪽을 보고, 상자가 몸통 오른쪽 밖으로 나가 맞힌다
-    PlacePlayer(world, Right(boss.body) + 1.0f, kFloorTop - ph);
+    placeHurtLeftAt(Right(boss.body) + 1.0f);
     if (!StepRamUntilHurt(world, index, kTickLimit, armed, hurt, reason)) {
         return false;
     }
@@ -7075,11 +7199,12 @@ bool RunGodModeTest(std::string& reason) {
         world.MutablePractice().godMode = true;
         const loomzero::Mob& boss = world.Mobs()[static_cast<size_t>(BossIndex(world))];
         const loomzero::Player& player = world.PlayerState();
-        PlacePlayer(world, Left(boss.body) - 1.0f - player.body.w, kFloorTop - player.body.h);
+        // 피격 판정의 오른쪽 끝을 보스 몸통 왼쪽 1px 밖에 둔다
+        PlacePlayer(world, Left(boss.body) - 1.0f - (player.body.w + world.PlayerHurtBox().w) * 0.5f, kFloorTop - player.body.h);
         bool armedOnPlayer = false;
         for (int t = 0; t < kTickLimit / 2; ++t) {
             loomzero::HitBox box;
-            armedOnPlayer = armedOnPlayer || (world.MobAttackBox(boss, box) && loomzero::BoxesOverlap(player.body, box));
+            armedOnPlayer = armedOnPlayer || (world.MobAttackBox(boss, box) && loomzero::BoxesOverlap(world.PlayerHurtBox(), box));
             world.Step(Hold(0));
             if (player.hp != kTuning.playerMaxHp) {
                 reason = "godMode 인데 보스 공격 상자에 맞았다";
@@ -8290,6 +8415,7 @@ void RunLoomZeroTests(int& passed, int& failed) {
     RunTest("LoomZero/enemy_shot_priority", RunEnemyShotPriorityTest, passed, failed);
     RunTest("LoomZero/enemy_shot_view_cull", RunEnemyShotViewCullTest, passed, failed);
     RunTest("LoomZero/enemy_shot_cleared", RunEnemyShotClearedTest, passed, failed);
+    RunTest("LoomZero/player_hurt_box", RunPlayerHurtBoxTest, passed, failed);
     RunTest("LoomZero/guard_deflects_shot", RunGuardDeflectsShotTest, passed, failed);
     RunTest("LoomZero/saber_ignores_guard", RunSaberIgnoresGuardTest, passed, failed);
     RunTest("LoomZero/turret_fires_at_player", RunTurretFiresAtPlayerTest, passed, failed);

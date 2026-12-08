@@ -22,6 +22,11 @@ struct Tuning {
     int wallKickTicks = 8;
     float playerWidth = 12.0f;
     float playerHeight = 22.0f;
+    // 플레이어 피격 판정(World::PlayerHurtBox). 지형 몸통 안에서 가로 가운데에 두고 아래끝을 발에서 playerHurtFootGap 위에 둔다.
+    // 그림의 색 실루엣(외곽선 제외) 몸통 안쪽에 맞춰, 적 탄·잡몹이 그림에 눈에 띄게 겹쳐야 맞는다
+    float playerHurtWidth = 8.0f;
+    float playerHurtHeight = 18.0f;
+    float playerHurtFootGap = 2.0f;
     float mobWidth = 14.0f;
     float mobHeight = 14.0f;
     // 화면을 좌우로 cullMargin, 위아래로 cullMarginY 만큼 넓힌 범위가 잡몹이 사는 범위다. 밖으로 나간 잡몹을 지우고,
@@ -38,8 +43,9 @@ struct Tuning {
     int shotDamage = 1;
     float chargedShotRadius = 6.0f;
     int chargedShotDamage = 3;
-    // 잡몹이 쏘는 탄의 반지름. 속도와 피해는 스크립트가 쏠 때 정한다
-    float enemyShotRadius = 3.0f;
+    // 잡몹이 쏘는 탄의 판정 반지름(지형·플레이어). 그린 탄의 밝은 심지 크기라 바깥 고리와 블룸은 판정 밖이다.
+    // 속도와 피해는 스크립트가 쏠 때 정한다
+    float enemyShotRadius = 2.0f;
     // 맞은 잡몹이 번쩍이는 틱, 쓰러진 자리의 폭발이 남는 틱
     int hitFlashTicks = 6;
     int explosionTicks = 18;
