@@ -224,6 +224,7 @@ void World::Respawn() {
     enemyShots_.clear();
     explosions_.clear();
     hitSparks_.clear();
+    dusts_.clear();
     aberration_.Clear();
     shake_.Clear();
     hitstopTicks_ = 0;
@@ -308,6 +309,8 @@ void World::Step(const Input& input) {
         LOOM_PROFILE_SCOPE("Script");
         runtime_.Tick();
     }
+    // 효과 틱은 효과를 만드는 단계(물리의 움직임 먼지, 구덩이·가시, 샷, 베기)보다 먼저라서 이번 틱에 생긴 효과는 온전한 틱 수만큼 그려진다
+    UpdateEffects();
     {
         LOOM_PROFILE_SCOPE("Physics");
         if (alive) {
@@ -320,9 +323,7 @@ void World::Step(const Input& input) {
     }
     TryEnterDoor();
     UpdateCamera();
-    UpdateEffects();
-    // 몸통이 방 아래로 다 빠지면(구덩이) 무적이어도 쓰러진다. UpdateEffects 뒤에 두어 폭발이 온전한 틱 수만큼 그려진다.
-    // 폭발은 화면 아래 가장자리(방 아래 끝에서 반 칸 위)에 남긴다
+    // 몸통이 방 아래로 다 빠지면(구덩이) 무적이어도 쓰러진다. 폭발은 화면 아래 가장자리(방 아래 끝에서 반 칸 위)에 남긴다
     if (alive) {
         if (const float roomBottom = CurrentRoom().PixelHeight(); Top(player_.body) >= roomBottom) {
             KillPlayer(player_.body.x, roomBottom - static_cast<float>(kTileSize) * 0.5f);
@@ -531,6 +532,7 @@ void World::BeginScroll() {
     enemyShots_.clear();
     explosions_.clear();
     hitSparks_.clear();
+    dusts_.clear();
     Player& p = player_;
     Body& b = p.body;
     const Door* exitDoor = from.DoorOn(t.side);
@@ -585,12 +587,23 @@ float World::DoorOpenAmount(int roomIndex, int side) const {
 
 // 좌우 속도는 피격 밀림 → 대시 → 벽점프 밀림 → 서서 베기 → 입력 순으로 하나만 쓴다. 점프·대시·벽 미끄럼·베기는 스크립트 동사가
 // vy 와 Player 필드를 바꿔 둔다. 베는 동안은 입력으로 바라보는 쪽을 바꾸지 않는다. 땅·벽에서 시작한 베기는 서서 베고,
-// 대시 베기는 대시 틱이 남은 동안 대시로 달리고 대시가 끝나면 서서 벤다(SwingMove)
+// 대시 베기는 대시 틱이 남은 동안 대시로 달리고 대시가 끝나면 서서 벤다(SwingMove).
+// 움직임 먼지는 여기서 앞뒤 상태로 잡는다: 땅 대시(시작 틱부터 주기마다), 벽점프(밀림 틱이 막 채워진 틱), 착지(공중에서 땅으로, 낙하 속도 문턱),
+// 벽 미끄럼(벽에 붙어 내려가는 동안 주기마다)
 void World::MovePlayer() {
     Player& p = player_;
     Body& b = p.body;
     const bool dashing = p.dashTicks > 0;
     const bool swinging = IsSwinging();
+    const bool wasGrounded = b.grounded;
+    // 대시·벽점프 먼지는 움직이기 전 자리에 남긴다. 대시는 스크립트가 dashTicks 를 채운 틱이 0 번째고, 경사에서는 발 뒤 끝 아래 빗면에 붙인다
+    if (dashing && wasGrounded && (kTuning.dashTicks - p.dashTicks) % std::max(1, kTuning.dashDustInterval) == 0) {
+        const float backX = b.facing > 0 ? Left(b) : Right(b);
+        AddDust(DustKind::Dash, backX, FootFloorY(b, backX), b.facing);
+    }
+    if (p.kickTicks > 0 && p.kickTicks == kTuning.wallKickTicks) {
+        AddDust(DustKind::WallKick, b.facing > 0 ? Left(b) : Right(b), Bottom(b), b.facing);
+    }
     if (p.hurtTicks > 0) {
         // 맞은 쪽을 본 채 뒤로 밀린다
         b.vx = static_cast<float>(-b.facing) * kTuning.hurtKnockSpeed;
@@ -610,7 +623,11 @@ void World::MovePlayer() {
             b.facing = p.moveX;
         }
     }
+    const float fallSpeed = b.vy;
     MoveBody(b, p.wallSliding ? kTuning.wallSlideSpeed : kTuning.maxFallSpeed);
+    if (!wasGrounded && b.grounded && fallSpeed >= kTuning.landDustSpeed) {
+        AddDust(DustKind::Land, b.x, Bottom(b), b.facing);
+    }
     // MoveBody 는 막힌 축의 속도를 0 으로 만든다. 벽에 막힌 대시는 남은 틱을 버린다
     if (dashing && b.vx == 0.0f) {
         p.dashTicks = 0;
@@ -618,12 +635,19 @@ void World::MovePlayer() {
     if (b.grounded) {
         p.dashJump = false;
     }
-    // 벽 미끄럼 중에는 벽 반대쪽을 본다
+    // 벽 미끄럼 중에는 벽 반대쪽을 본다. 벽에 붙어 내려가는 동안은 첫 틱부터 주기마다 벽에 닿은 발에 불꽃을 남긴다
     if (p.wallSliding) {
         const int wall = PushingWall(p);
         if (wall != 0) {
             b.facing = -wall;
         }
+    }
+    if (p.wallSliding && !b.grounded && b.vy > 0.0f && WallAt(b, -b.facing)) {
+        if (p.wallSlideTicks++ % std::max(1, kTuning.wallSlideDustInterval) == 0) {
+            AddDust(DustKind::WallSlide, b.facing > 0 ? Left(b) : Right(b), Bottom(b), b.facing);
+        }
+    } else {
+        p.wallSlideTicks = 0;
     }
 }
 
@@ -777,6 +801,17 @@ bool World::LedgeAhead(const Body& body) const {
     float floorY = 0.0f;
     return !framework::FindFloorUnder(CurrentRoom().Grid(), probeX, probeX + 1.0f, Bottom(body) - reach, Bottom(body) + reach,
                                       floorY);
+}
+
+// x 아래, 발 높이에서 위아래 w/2 + 1 안에 있는 가장 높은 바닥(LedgeAhead 와 같은 범위). 없으면 발 높이다.
+// 경사에서는 몸 가장자리 아래 빗면이 발 가운데보다 높거나 낮아서, 가장자리에 남기는 효과를 바닥에 붙일 때 쓴다
+float World::FootFloorY(const Body& body, float x) const {
+    const float reach = std::min(body.w * 0.5f + 1.0f, static_cast<float>(kTileSize) - 1.0f);
+    float floorY = 0.0f;
+    if (!framework::FindFloorUnder(CurrentRoom().Grid(), x - 0.5f, x + 0.5f, Bottom(body) - reach, Bottom(body) + reach, floorY)) {
+        return Bottom(body);
+    }
+    return floorY;
 }
 
 // 좌우 입력 쪽에 벽이 붙어 있으면 그쪽(-1, 1), 아니면 0
@@ -1219,6 +1254,8 @@ void World::CheckPlayerHits() {
 
 void World::Hitstop(int ticks) { hitstopTicks_ = std::max(hitstopTicks_, ticks); }
 
+void World::AddDust(DustKind kind, float x, float y, int facing) { dusts_.push_back({x, y, kind, facing, kTuning.dustTicks}); }
+
 void World::AddHitSpark(const Body& target, float x, float y, HitSparkKind kind, int facing) {
     hitSparks_.push_back({std::clamp(x, Left(target), Right(target)), std::clamp(y, Top(target), Bottom(target)), kind, facing,
                           kTuning.hitSparkTicks});
@@ -1310,6 +1347,7 @@ void World::UpdateEffects() {
     }
     std::erase_if(explosions_, [](Explosion& e) { return --e.ticks <= 0; });
     std::erase_if(hitSparks_, [](HitSpark& s) { return --s.ticks <= 0; });
+    std::erase_if(dusts_, [](Dust& d) { return --d.ticks <= 0; });
 }
 
 Player* World::FindPlayer(int instance) {

@@ -106,6 +106,7 @@ struct Player {
     int kickTicks = 0;         // 벽점프 뒤 입력을 무시하고 밀려나는 남은 틱
     bool dashJump = false;     // 대시 중에 뛴 점프. 착지할 때까지 공중 좌우 속도가 dashSpeed 다
     bool wallSliding = false;  // 켜져 있으면 낙하 속도를 wallSlideSpeed 로 자르고 벽 반대쪽을 본다
+    int wallSlideTicks = 0;    // 벽에 붙어 미끄러져 내려간 틱(벽 불꽃 주기용). 미끄럼이 끊기면 0 이다
     int hp = 0;                // Reset·Respawn 이 playerMaxHp 로 채운다
     int hurtTicks = 0;         // 맞고 입력 대신 밀려나는 남은 틱
     int invulnTicks = 0;       // 다시 맞지 않는 남은 틱(깜박임)
@@ -171,6 +172,18 @@ struct HitBox {
 struct Explosion {
     float x = 0.0f;  // 가운데(월드 픽셀)
     float y = 0.0f;
+    int ticks = 0;   // 남은 틱
+};
+
+// 플레이어 움직임이 일으키는 먼지의 종류. 땅 대시, 착지, 벽 미끄럼(벽에 긁히는 불꽃), 벽차기
+enum class DustKind : uint8_t { Dash, Land, WallSlide, WallKick };
+
+// 플레이어 움직임이 일으키는 먼지. 그리기 전용이고 맞힌 자리 불꽃과 같은 수명 규칙을 따른다(dustTicks 틱)
+struct Dust {
+    float x = 0.0f;  // 기준점(월드 픽셀). 대시 먼지는 발 뒤 끝, 착지 먼지는 발밑 가운데, 벽 먼지·불꽃은 몸통이 벽에 닿은 발이다
+    float y = 0.0f;
+    DustKind kind = DustKind::Land;
+    int facing = 1;  // 그때 플레이어가 보는 쪽. 대시 먼지는 그 뒤로, 벽 먼지·불꽃은 벽 반대쪽으로 그린다
     int ticks = 0;   // 남은 틱
 };
 
@@ -301,9 +314,9 @@ public:
     // 다음 Reset 부터 쓸 스크립트 난수 시드. 같은 시드와 같은 입력이면 같은 판이 된다. 실행 파일은 판마다 새 시드를 넣고, 테스트·캡처는 기본값으로 고정한다
     void SetSeed(uint64_t seed) { seed_ = seed; }
     uint64_t Seed() const { return seed_; }
-    // 한 틱: 입력 이벤트 → 스크립트 → 몸통 물리 → 문 → 카메라 → 효과 틱 → 구덩이 낙사 → 샷 → 베기 → 피격 →
-    // 화면 밖·방 아래 잡몹 정리와 스폰. 문 전환 중에는 전환만 진행한다. 쓰러져 있는 동안은 플레이어 입력·물리·문·피격을 건너뛰고,
-    // respawnTicks 가 지나면 Respawn 한다
+    // 한 틱: 입력 이벤트 → 스크립트 → 효과 틱 → 몸통 물리 → 문 → 카메라 → 구덩이 낙사·가시 → 샷 → 베기 → 피격 →
+    // 화면 밖·방 아래 잡몹 정리와 스폰. 문 전환 중에는 전환만, 히트스톱 중에는 남은 히트스톱 틱만 진행한다. 쓰러져 있는 동안은
+    // 플레이어 입력·물리·문·피격을 건너뛰고, respawnTicks 가 지나면 Respawn 한다
     void Step(const Input& input);
     // 테스트·디버그용. 플레이어 몸통 가운데를 (x, y)로 옮기고 멈춘다. 카메라와 스폰은 다음 Step 에서 따라온다
     void TeleportPlayer(float x, float y);
@@ -385,6 +398,7 @@ public:
     const std::vector<EnemyShot>& EnemyShots() const { return enemyShots_; }
     const std::vector<Explosion>& Explosions() const { return explosions_; }
     const std::vector<HitSpark>& HitSparks() const { return hitSparks_; }
+    const std::vector<Dust>& Dusts() const { return dusts_; }
     // 피격 색수차 세기(캔버스 픽셀). 렌더링 쪽이 Amplitude() 를 캔버스 출력에 넘긴다
     const framework::FxPulse& Aberration() const { return aberration_; }
     // 화면 흔들림. 렌더러가 Offset() 을 그리기 카메라에만 더한다(HUD·UI 는 흔들지 않는다)
@@ -440,6 +454,8 @@ private:
     void MovePlayer();
     bool WallAt(const Body& body, int side) const;
     bool LedgeAhead(const Body& body) const;
+    // x 아래, 발 높이 근처의 바닥 높이(경사에서는 빗면). 바닥이 없으면 발 높이다
+    float FootFloorY(const Body& body, float x) const;
     int PushingWall(const Player& player) const;
     bool WallJump(Player& player) const;
     bool DropThrough(Body& body) const;
@@ -461,6 +477,8 @@ private:
     void Hitstop(int ticks);
     // 맞힌 자리에 불꽃을 남긴다. (x, y) 를 맞은 몸통 안으로 당겨 닿은 자리로 쓴다
     void AddHitSpark(const Body& target, float x, float y, HitSparkKind kind, int facing);
+    // 움직임 먼지를 dustTicks 로 남긴다
+    void AddDust(DustKind kind, float x, float y, int facing);
     // 플레이어가 맞거나 가시에 쓰러질 때의 연출: 피격 색수차, 중간 흔들림, 피격 히트스톱
     void HurtFeedback();
     // 플레이어 몸통이 가시 칸의 면에 닿는지. 몸통을 위아래나 좌우로 1픽셀 넓힌 사각형(다른 축은 그대로)이 가시 칸과 겹치면 닿은 것이고,
@@ -500,6 +518,7 @@ private:
     std::vector<EnemyShot> enemyShots_;  // 쏜 순서
     std::vector<Explosion> explosions_;  // 생긴 순서
     std::vector<HitSpark> hitSparks_;    // 생긴 순서. 폭발과 같은 때 지운다
+    std::vector<Dust> dusts_;            // 생긴 순서. 폭발과 같은 때 지운다
     framework::FxPulse aberration_;      // 문 전환 중에도 줄어든다. Respawn 이 지운다
     framework::ScreenShake shake_;       // 문 전환·히트스톱 중에도 줄어든다. Respawn 이 지운다
     int hitstopTicks_ = 0;               // 문 전환이 시작되거나 Respawn 하면 지운다

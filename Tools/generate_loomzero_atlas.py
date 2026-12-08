@@ -85,6 +85,7 @@ SPRITE_GLOW = {
     "ShotHit": {"W": 3.0, "y": 2.0, "o": 1.5},
     "ChargedHit": {"W": 3.0, "C": 2.0, "c": 1.5},
     "DeflectHit": {"W": 3.0, "6": 1.5, "5": 1.5},
+    "WallSpark": {"W": 3.0, "y": 2.0, "o": 1.5},
     "Torch": {"W": 3.0, "y": 2.0, "o": 1.5},
 }
 
@@ -474,6 +475,73 @@ def hit_spark_sprites():
         "DeflectHit": deflect,
     }
 
+
+def dust_sprites():
+    """플레이어 움직임 먼지. 맞힌 자리 불꽃처럼 생긴 틱부터 차례로 트는 세 프레임이다. 모두 오른쪽을 보는 플레이어 기준으로 그린다.
+
+    대시·착지 먼지는 그림 아래끝 가운데가 발밑에 온다. 대시 먼지는 발 뒤(왼쪽)로 피어오르고, 착지 먼지는 좌우로 퍼진다.
+    벽 먼지·불꽃은 그림 왼쪽 아래 끝이 벽에 닿은 발에 오고(벽이 왼쪽), 벽 반대쪽 위로 튄다. 흙먼지는 빛나지 않고 벽 불꽃만 빛난다."""
+    def puff(g, cx, cy, r, salt, thin):
+        # 둥근 먼지 덩이. 왼쪽 위가 밝고 아래가 어둡다. thin 이면 가장자리 고리만 듬성듬성 남겨 흩어지는 모습이다
+        for y in range(g.h):
+            for x in range(g.w):
+                d = math.hypot(x - cx, (y - cy) * 1.15)
+                if d > r + 0.35:
+                    continue
+                if thin and (d < r - 1.3 or hash2(x, y, salt) % 3 == 0):
+                    continue
+                k = (y - cy) * 0.8 - (x - cx) * 0.4
+                g.put(x, y, "6" if k < -r * 0.3 else ("5" if k < r * 0.4 else "4"))
+
+    dash = []
+    for i in range(3):
+        g = Grid(17, 9)
+        # 큰 덩이는 발 뒤에서 피어올라 뒤로 밀리고, 작은 덩이가 더 뒤에 남는다. 그림 아래끝 가운데가 발밑이다
+        puff(g, 9 - i * 1.5, 6.0 - i * 0.6, 2.6 + i * 0.8, 51 + i, i == 2)
+        if i >= 1:
+            puff(g, 5 - i * 1.5, 6.6 - i * 0.3, 1.6 + i * 0.5, 61 + i, i == 2)
+        dash.append(g)
+    land = []
+    for i in range(3):
+        g = Grid(27, 7)
+        for side in (-1, 1):
+            puff(g, 13 + side * (4 + i * 3), 4.6 - i * 0.5, 2.2 + i * 0.6, 71 + i + side, i == 2)
+        land.append(g)
+    kick = []
+    for i in range(3):
+        g = Grid(11, 13)
+        puff(g, 2.0 + i * 1.3, 9.0 - i * 1.4, 2.4 + i * 0.7, 81 + i, i == 2)
+        kick.append(g)
+    wall_spark = [
+        grid_from([
+            ".....",
+            "..y..",
+            ".y...",
+            "Wo...",
+            ".....",
+        ]),
+        grid_from([
+            "...o.",
+            "..y..",
+            ".....",
+            ".o...",
+            ".....",
+        ]),
+        grid_from([
+            "....o",
+            ".....",
+            ".....",
+            ".....",
+            ".....",
+        ]),
+    ]
+    return {
+        "DashDust": dash,
+        "LandDust": land,
+        "WallKickDust": kick,
+        "WallSpark": wall_spark,
+    }
+
 # ---------------------------------------------------------------------------------------------------------------
 # 타일. 고체는 위·오른쪽·아래·왼쪽이 비었는지(1·2·4·8 비트)로 고른 16 칸 x 무늬 2 가지다
 
@@ -779,6 +847,7 @@ def all_sprites():
     groups.update(projectile_sprites())
     groups.update(buster_effect_sprites())
     groups.update(hit_spark_sprites())
+    groups.update(dust_sprites())
     groups.update(door_sprites())
     groups.update(torch_sprites())
     return groups

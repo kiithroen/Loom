@@ -6685,6 +6685,194 @@ bool RunHitSparkTest(std::string& reason) {
     return true;
 }
 
+// 이번 틱에 생긴(남은 틱이 dustTicks 그대로인) kind 먼지 수
+int NewDusts(const loomzero::World& world, loomzero::DustKind kind) {
+    return static_cast<int>(std::count_if(world.Dusts().begin(), world.Dusts().end(), [kind](const loomzero::Dust& d) {
+        return d.kind == kind && d.ticks == kTuning.dustTicks;
+    }));
+}
+
+// 마지막으로 생긴 kind 먼지. 없으면 nullptr
+const loomzero::Dust* LastDust(const loomzero::World& world, loomzero::DustKind kind) {
+    const auto it = std::find_if(world.Dusts().rbegin(), world.Dusts().rend(), [kind](const loomzero::Dust& d) { return d.kind == kind; });
+    return it == world.Dusts().rend() ? nullptr : &*it;
+}
+
+// 먼지가 (x, y) 에 facing 쪽을 보고 있는지
+bool DustAt(const loomzero::Dust* d, float x, float y, int facing) {
+    return d != nullptr && std::fabs(d->x - x) <= kEps && std::fabs(d->y - y) <= kEps && d->facing == facing;
+}
+
+// 땅 대시는 시작 틱부터 dashDustInterval 틱마다 발 뒤 끝(경사에서는 그 아래 빗면)에 먼지를 남긴다. 낙하 속도 landDustSpeed 이상으로 내려앉으면 발밑 가운데에
+// 먼지가 남고(짧게 뛴 점프는 남기지 않는다), 먼지는 생긴 틱부터 dustTicks 틱 동안 남는다. 벽에 붙어 미끄러지면 첫 틱부터
+// wallSlideDustInterval 틱마다 벽에 닿은 발에 불꽃이, 벽점프하면 차기 전 벽에 닿은 발에 먼지가 남는다
+bool RunMoveDustTest(std::string& reason) {
+    loomzero::World world;
+    if (!MakeWorld(world, kFlatRoom, reason)) {
+        return false;
+    }
+    const loomzero::Body& body = world.PlayerState().body;
+    if (!StepUntilGrounded(world, Hold(0)) || kTuning.dustTicks < 2 || kTuning.dashDustInterval < 1 ||
+        kTuning.dashDustInterval >= kTuning.dashTicks || kTuning.wallSlideDustInterval < 1) {
+        reason = "검사 배치가 틀렸다: 바닥에 서지 않았거나 먼지 길이·주기가 시험할 수 없는 값이다";
+        return false;
+    }
+    for (int t = 0; t < kTuning.dustTicks; ++t) {
+        world.Step(Hold(0));
+    }
+    if (!world.Dusts().empty()) {
+        reason = "서 있는데 먼지가 남았다";
+        return false;
+    }
+
+    // 대시: 시작 틱에 움직이기 전 발 뒤 끝(오른쪽으로 대시하면 왼쪽 끝)에 하나, 그 뒤 주기마다 하나
+    world.Step(PressDash(1));
+    if (NewDusts(world, loomzero::DustKind::Dash) != 1 ||
+        !DustAt(LastDust(world, loomzero::DustKind::Dash), Left(body) - PerTick(kTuning.dashSpeed), Bottom(body), 1)) {
+        reason = "대시를 시작한 틱에 움직이기 전 발 뒤 끝에 대시 먼지가 하나 생기지 않았다";
+        return false;
+    }
+    int dashDusts = 1;
+    for (int t = 1; t < kTuning.dashTicks + kTuning.dashDustInterval; ++t) {
+        world.Step(Hold(0));
+        dashDusts += NewDusts(world, loomzero::DustKind::Dash);
+    }
+    const int expected = (kTuning.dashTicks + kTuning.dashDustInterval - 1) / kTuning.dashDustInterval;
+    if (dashDusts != expected) {
+        reason = "대시 동안 대시 먼지가 dashDustInterval 틱마다 생기지 않았거나 대시가 끝난 뒤에도 생겼다: " + std::to_string(dashDusts) +
+                 " 개(기대 " + std::to_string(expected) + ")";
+        return false;
+    }
+    for (int t = 0; t < kTuning.dustTicks; ++t) {
+        world.Step(Hold(0));
+    }
+
+    // 끝까지 누른 점프는 내려앉은 틱에 발밑 가운데에 착지 먼지를 남기고, 먼지는 dustTicks 틱 동안 남는다
+    if (kTuning.jumpSpeed - 2.0f * PerTick(kTuning.gravity) < kTuning.landDustSpeed) {
+        reason = "검사가 의미 없다: 끝까지 누른 점프가 착지 먼지 문턱보다 느리게 내려앉는다";
+        return false;
+    }
+    world.Step(PressJump());
+    for (int t = 0; t < kTickLimit && !body.grounded; ++t) {
+        world.Step(Hold(0, true));
+        if (!body.grounded && LastDust(world, loomzero::DustKind::Land) != nullptr) {
+            reason = "내려앉기 전에 착지 먼지가 생겼다";
+            return false;
+        }
+    }
+    if (world.Dusts().size() != 1 || NewDusts(world, loomzero::DustKind::Land) != 1 ||
+        !DustAt(LastDust(world, loomzero::DustKind::Land), body.x, Bottom(body), body.facing)) {
+        reason = "끝까지 누른 점프가 내려앉은 틱에 발밑 가운데에 착지 먼지 하나를 남기지 않았다";
+        return false;
+    }
+    for (int t = 1; t < kTuning.dustTicks; ++t) {
+        world.Step(Hold(0));
+        if (world.Dusts().size() != 1 || world.Dusts().front().ticks != kTuning.dustTicks - t) {
+            reason = "먼지 남은 틱이 효과 틱마다 하나씩 줄지 않았거나 dustTicks 보다 일찍 사라졌다";
+            return false;
+        }
+    }
+    world.Step(Hold(0));
+    if (!world.Dusts().empty()) {
+        reason = "먼지가 dustTicks 틱이 지나도 남았다";
+        return false;
+    }
+    // 한 틱 누른 점프는 문턱보다 느리게 내려앉아 먼지를 남기지 않는다(jump_height 시험의 일찍 뗀 점프 한도로 낙하 속도 상한을 잰다)
+    const float hopLimit =
+        PerTick(kTuning.jumpSpeed) + kTuning.jumpCutSpeed * kTuning.jumpCutSpeed / (2.0f * kTuning.gravity) + PerTick(kTuning.jumpCutSpeed);
+    if (std::sqrt(2.0f * kTuning.gravity * hopLimit) + PerTick(kTuning.gravity) >= kTuning.landDustSpeed) {
+        reason = "검사가 의미 없다: 한 틱 누른 점프도 착지 먼지 문턱 이상으로 내려앉을 수 있다";
+        return false;
+    }
+    world.Step(PressJump());
+    for (int t = 0; t < kTickLimit && (t == 0 || !body.grounded); ++t) {
+        world.Step(Hold(0));
+    }
+    if (!body.grounded || !world.Dusts().empty()) {
+        reason = "한 틱 누른 낮은 점프가 착지 먼지를 남겼다";
+        return false;
+    }
+
+    // 벽 미끄럼: 미끄러지는 첫 틱부터 주기마다 벽에 닿은 발(오른쪽 벽이면 몸통 오른쪽 끝, 발 높이)에 불꽃을 남긴다
+    PlacePlayer(world, kRightWallLeft - kTuning.playerWidth, 2.0f * kTileSize);
+    int slideTick = -1;
+    int sparks = 0;
+    for (int t = 0; t < 40; ++t) {
+        world.Step(Hold(1));
+        if (body.grounded) {
+            reason = "검사 배치가 틀렸다: 미끄럼 중에 바닥에 닿았다";
+            return false;
+        }
+        const int fresh = NewDusts(world, loomzero::DustKind::WallSlide);
+        if (slideTick < 0 && world.PlayerState().wallSliding && body.vy > 0.0f) {
+            slideTick = t;
+            if (fresh != 1 || !DustAt(LastDust(world, loomzero::DustKind::WallSlide), Right(body), Bottom(body), -1)) {
+                reason = "벽 미끄럼 첫 틱에 벽에 닿은 발에 벽 불꽃이 하나 생기지 않았다";
+                return false;
+            }
+        }
+        if (fresh > 0 && (slideTick < 0 || (t - slideTick) % kTuning.wallSlideDustInterval != 0)) {
+            reason = "벽 불꽃이 미끄러지기 전이나 wallSlideDustInterval 주기 밖에서 생겼다";
+            return false;
+        }
+        sparks += fresh;
+    }
+    const int expectedSparks = slideTick < 0 ? -1 : (40 - slideTick + kTuning.wallSlideDustInterval - 1) / kTuning.wallSlideDustInterval;
+    if (sparks != expectedSparks) {
+        reason = "벽 미끄럼 동안 벽 불꽃이 주기마다 생기지 않았다";
+        return false;
+    }
+    // 벽점프: 차기 전 벽에 닿은 발에 벽차기 먼지가 생기고, 벽을 떠난 뒤로는 벽 불꽃이 생기지 않는다
+    const float wallX = Right(body);
+    const float footY = Bottom(body);
+    world.Step(PressJump(1));
+    if (NewDusts(world, loomzero::DustKind::WallKick) != 1 || body.facing != -1 ||
+        !DustAt(LastDust(world, loomzero::DustKind::WallKick), wallX, footY, -1)) {
+        reason = "벽점프한 틱에 차기 전 벽에 닿은 발에 벽차기 먼지가 하나 생기지 않았다";
+        return false;
+    }
+    for (int t = 0; t < kTuning.wallKickTicks; ++t) {
+        world.Step(Hold(1, true));
+        if (NewDusts(world, loomzero::DustKind::WallSlide) != 0 || NewDusts(world, loomzero::DustKind::WallKick) != 0) {
+            reason = "벽점프로 벽을 떠난 뒤에도 벽 불꽃이나 벽차기 먼지가 생겼다";
+            return false;
+        }
+    }
+    if (!NoRuntimeErrors(world.RuntimeErrors(), reason)) {
+        return false;
+    }
+
+    // 경사: 언덕을 대시로 오르내리면 대시 먼지는 발 가운데 높이가 아니라 발 뒤 끝 아래 빗면(반 픽셀 안)에 붙는다
+    loomzero::World hill;
+    if (!MakeWorld(hill, kSlopeRoom, reason) || !StepUntilGrounded(hill, Hold(0))) {
+        return false;
+    }
+    const framework::TileGrid& grid = hill.CurrentRoom().Grid();
+    int offFootDusts = 0;
+    for (int t = 0; t < kTickLimit && Left(hill.PlayerState().body) < kHillRight; ++t) {
+        const loomzero::Body before = hill.PlayerState().body;
+        hill.Step(hill.PlayerState().dashTicks == 0 ? PressDash(1) : Hold(1));
+        if (NewDusts(hill, loomzero::DustKind::Dash) == 0) {
+            continue;
+        }
+        const loomzero::Dust* d = LastDust(hill, loomzero::DustKind::Dash);
+        float floorY = 0.0f;
+        if (!framework::FindFloorUnder(grid, d->x - kEps, d->x + kEps, d->y - kTileSize, d->y + kTileSize, floorY) ||
+            std::fabs(floorY - d->y) > 0.5f + kEps) {
+            reason = "언덕에서 대시 먼지가 발 뒤 끝 아래 바닥에 붙지 않았다: x " + std::to_string(d->x) + " y " + std::to_string(d->y);
+            return false;
+        }
+        if (std::fabs(d->y - Bottom(before)) > 1.0f) {
+            offFootDusts++;
+        }
+    }
+    if (Left(hill.PlayerState().body) < kHillRight || offFootDusts == 0) {
+        reason = "검사 배치가 틀렸다: 언덕을 넘지 못했거나 빗면에서 발 가운데와 높이가 다른 대시 먼지가 없었다";
+        return false;
+    }
+    return NoRuntimeErrors(hill.RuntimeErrors(), reason);
+}
+
 // 공격 상자 테스트용 보스: 움직이지 않고 플레이어 쪽을 보며 뿔 찌르기(ram)를 되풀이한다
 constexpr std::string_view kRamScript = R"(
 script Player
@@ -8967,6 +9155,7 @@ void RunLoomZeroTests(int& passed, int& failed) {
     RunTest("LoomZero/shot_hitstop", RunShotHitstopTest, passed, failed);
     RunTest("LoomZero/boss_defeat_hitstop", RunBossDefeatHitstopTest, passed, failed);
     RunTest("LoomZero/hit_spark", RunHitSparkTest, passed, failed);
+    RunTest("LoomZero/move_dust", RunMoveDustTest, passed, failed);
     RunTest("LoomZero/mob_attack_box", RunMobAttackBoxTest, passed, failed);
     RunTest("LoomZero/spike_room", RunSpikeRoomTest, passed, failed);
     RunTest("LoomZero/spike_stand_kills", RunSpikeStandKillsTest, passed, failed);

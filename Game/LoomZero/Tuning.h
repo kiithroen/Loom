@@ -51,6 +51,12 @@ struct Tuning {
     int explosionTicks = 18;
     int muzzleFlashTicks = 6;
     int hitSparkTicks = 9;
+    // 움직임 먼지. 땅에서 대시하면 시작 틱부터 dashDustInterval 틱마다 발 뒤에, 벽에 붙어 미끄러지면 첫 틱부터 wallSlideDustInterval
+    // 틱마다 벽에 닿은 발에, 낙하 속도 landDustSpeed(px/s) 이상으로 내려앉으면 발밑에, 벽점프하면 벽에 닿은 발에 남고 dustTicks 틱 동안 그린다
+    int dustTicks = 12;
+    int dashDustInterval = 6;
+    int wallSlideDustInterval = 5;
+    float landDustSpeed = 180.0f;
     // 히트스톱(월드를 멈추는 틱). 세이버가 잡몹을 맞히면 saberHitstopTicks + 베기 피해 × saberHitstopPerDamage, 차지샷이 맞히면
     // chargedShotHitstopTicks, 플레이어가 맞거나 가시에 쓰러지면 hurtHitstopTicks, 보스가 쓰러지면 bossDefeatHitstopTicks 다.
     // 일반 샷은 멈추지 않는다. 겹치면 긴 쪽을 쓴다

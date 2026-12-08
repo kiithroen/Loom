@@ -371,6 +371,26 @@ std::span<const atlas::Sprite> HitSparkFrames(HitSparkKind kind) {
     return atlas::kShotHit;
 }
 
+// 움직임 먼지 하나. 생긴 틱부터 지난 틱 수로 프레임을 고르게 나눠 고른다. 대시·착지 먼지는 그림 아래끝 가운데를, 벽 먼지·불꽃은 그림의
+// 벽 쪽 아래 모서리를 기준점에 맞추고, facing 이 왼쪽이면 뒤집는다(그림은 오른쪽을 보는 플레이어 기준이다)
+void DrawDust(const SpriteSheet& sheet, const Dust& d, const View& view) {
+    std::span<const atlas::Sprite> frames = atlas::kLandDust;
+    switch (d.kind) {
+        case DustKind::Dash: frames = atlas::kDashDust; break;
+        case DustKind::Land: frames = atlas::kLandDust; break;
+        case DustKind::WallSlide: frames = atlas::kWallSpark; break;
+        case DustKind::WallKick: frames = atlas::kWallKickDust; break;
+    }
+    const int total = std::max(1, kTuning.dustTicks);
+    const int age = std::clamp(total - d.ticks, 0, total - 1);
+    const atlas::Sprite& sprite = frames[static_cast<size_t>(age * static_cast<int>(frames.size()) / total)];
+    const bool flip = d.facing < 0;
+    const bool onWall = d.kind == DustKind::WallSlide || d.kind == DustKind::WallKick;
+    const int x = ScreenX(d.x, view);
+    const int left = onWall ? (flip ? x - sprite.w : x) : x - sprite.w / 2;
+    sheet.Draw(sprite, left, ScreenY(d.y, view) - sprite.h, flip);
+}
+
 // 샷을 낸 뒤 지난 틱 수(낸 틱의 화면이 0). 머즐 플래시를 그리는 동안(muzzleFlashTicks 틱)이 아니면 -1 이다
 int MuzzleAge(const Player& player, int64_t tick) {
     if (player.muzzleTick < 0 || player.deadTicks > 0) {
@@ -694,12 +714,23 @@ void DrawBackdrop(const SpriteSheet& sheet, const Backdrop& backdrop, const Rend
 
 void DrawActors(const SpriteSheet& sheet, const World& world, const View& view) {
     const int64_t tick = world.TickCount();
+    // 흙먼지는 캐릭터 뒤에, 벽 불꽃은 몸통 위로 튀므로 캐릭터 앞에 그린다
+    for (const Dust& d : world.Dusts()) {
+        if (d.kind != DustKind::WallSlide) {
+            DrawDust(sheet, d, view);
+        }
+    }
     UseCharacterRim(true);
     for (const Mob& mob : world.Mobs()) {
         DrawMob(sheet, world, mob, view);
     }
     DrawPlayer(sheet, world, world.PlayerState(), view, tick);
     UseCharacterRim(false);
+    for (const Dust& d : world.Dusts()) {
+        if (d.kind == DustKind::WallSlide) {
+            DrawDust(sheet, d, view);
+        }
+    }
     for (const Shot& shot : world.Shots()) {
         const auto phase = static_cast<size_t>((tick / 3) % 2);
         const atlas::Sprite& sprite = shot.charged ? atlas::kChargedShot[phase] : atlas::kShot[phase];
