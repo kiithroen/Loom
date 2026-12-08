@@ -21,12 +21,13 @@
 |---|---|---|
 | `loomzero_sim` | `Room.*`, `World.*`, `WorldHost.cpp`, `CharacterAnim.*`, `Tuning.h` | 헤드리스 시뮬레이션. 테스트 실행 파일 `loom_tests_loomzero`(`Tests/LoomZeroTests.cpp`)도 링크한다 |
 | `loom_loomzero` | `Main.cpp`, `Renderer.*`, `Art.*`, `AtlasLayout.h` | 데스크톱 실행 파일, 웹 페이지(`loom_loomzero.html`), 안드로이드 공유 라이브러리(`loomzero` 플레이버, 앱 ID `com.loom.loomzero`) |
-| `loom_loomzero_capture` | `Capture.cpp`, `Renderer.*`, `Art.*` | 숨긴 창에서 정해진 입력으로 월드를 돌려 정해진 틱의 화면을 PNG 시트로 남긴다. 게임과 같은 HDR 캔버스·블룸과 UI 레이어로 그리고 화면 배율(`kFrameScale`)에서 최종 패스를 거친 화면을 찍는다. 사용은 `loom_loomzero_capture [slash\|shot\|hurt\|climb\|pit\|turret\|boss\|spike\|practice\|zoom\|outdoor] <출력.png>` 이다. 장면은 아래와 같다 |
+| `loom_loomzero_capture` | `Capture.cpp`, `Renderer.*`, `Art.*` | 숨긴 창에서 정해진 입력으로 월드를 돌려 정해진 틱의 화면을 PNG 시트로 남긴다. 게임과 같은 HDR 캔버스·블룸과 UI 레이어로 그리고 화면 배율(`kFrameScale`)에서 최종 패스를 거친 화면을 찍는다. 사용은 `loom_loomzero_capture [slash\|saber\|shot\|hurt\|climb\|pit\|turret\|boss\|spike\|practice\|zoom\|outdoor] <출력.png>` 이다. 장면은 아래와 같다 |
 
 캡처 장면:
 
 - 기본: 시작 방을 오른쪽으로 달린다(막히면 점프·벽점프, 정해진 틱에 대시, 바로 앞에 잡몹이 있으면 베기를 연달아 누른다)
 - `slash`: `Stage2` 왼쪽 문 앞에서 다가오는 잡몹을 땅 베기 2연타로 쓰러뜨린 뒤 뛰어 공중 베기를 한다. 베기 태그·프레임이 바뀌거나 잡몹이 맞을 때마다 판정 테두리(`RenderOverlay::hitBoxes`: 몸통은 초록, 켜진 베기 상자는 빨강)를 덧그려 찍는다
+- `saber`: 고정한 작은 방(프로젝트 방을 읽지 않는다, 오른쪽에 벽 턱)에서 땅 베기 3연타, 대시 베기, 베기·샷 키를 함께 눌러 둘 다 다 모은 뒤 함께 떼는 차지 베기와 차지샷, 오른쪽 벽에 붙어 미끄러지는 중의 벽 베기를 차례로 쓴다. 3타·대시 베기·차지 베기·벽 베기 태그의 프레임이 바뀔 때, 세이버 충전 단계가 오를 때, 다 모은 뒤 몇 틱마다(두 충전 불꽃이 도는 모습) 판정 테두리를 덧그려 찍는다. 네 베기가 모두 나오지 않았거나 버스터와 세이버가 함께 다 모이지 않으면 실패다
 - `shot`: `Stage2` 왼쪽 문 앞에서 일반 샷을 몇 발 쏜 뒤 샷 키를 눌러 모았다가 떼어 차지샷을 내는 모습을 정해진 틱에 찍는다
 - `hurt`: 시작점에서 베기 없이 오른쪽으로 달려 잡몹과 부딪히고, 처음 맞은 틱부터 정해진 틱 뒤의 화면(피격 색수차가 줄어드는 모습)을 찍는다
 - `climb`: `Stage2` 오른쪽 문 앞에서 달려 `Shaft` 로 넘어가고, 오른쪽 벽을 벽점프로 올라 위쪽 턱에 선 뒤 턱에서 떨어져 바닥으로 내려온다. 전환 스크롤, 턱에 선 틱, 카메라 y 가 지난 장면보다 일정 거리 움직인 틱, 내려선 뒤를 찍는다. 오르고 내리며 카메라 y 가 각각 화면 높이의 절반 이상 움직이지 않으면 실패(종료 코드 1)다
@@ -56,7 +57,7 @@
 
 - 캐릭터(플레이어·잡몹)는 Aseprite 로 그린다. 원본은 `Sprites/<이름>.aseprite` 이고, 고치면 `python Tools/export_aseprite.py Game/LoomZero/Sprites Game/LoomZero/Assets` 로 시트 PNG·JSON 을 `Assets/` 에 내보낸다(내보내기 설정은 [`sprite_animation.md`](../../../Docs/sprite_animation.md)). 아래 "캐릭터 애니메이션"
 - 아틀라스 `Assets/atlas.png`, 타일셋 `Assets/tileset.png`, 사각형 표 `AtlasLayout.h`(아틀라스 `loomzero::atlas::k이름`, 팔레트 `atlas::palette`, 타일셋 `loomzero::tileset::k이름`)는 `Tools/generate_loomzero_atlas.py` 가 만든다. 그림을 고치면 이 생성기를 돌려 셋을 함께 바꾼다(`--preview 경로` 로 4배 미리보기). 그리는 법(타일 띠, 발광 텍셀, 여백)은 횡스크롤 샘플 생성기([`sample_sideview.md`](../../../Docs/sample_sideview.md) 아트)와 같다. 타일셋은 LDtk 타일셋이기도 하므로 타일 순서·격자를 바꾸면 방 묶음의 타일 번호가 어긋난다. 그림 크기가 `AtlasLayout.h` 와 다르면 `SpriteSheet::Load` 가 실패한다
-- 아틀라스는 샷·차지샷·적 탄·폭발·충전 불꽃·문(기둥, 셔터, 보스 방 잠금 때 쓰는 붉은 셔터와 테두리)·횃불이다. 타일셋은 칸에 까는 고체·뒷벽·그림자·발판·경사·완만한 경사·반칸 블록·가시(위·아래·왼쪽·오른쪽을 가리키는 넷) 타일을 `kTileSize` 격자에 둔 것이다. 림 라이트가 텍셀마다 두 칸 안의 이웃을 읽으므로 스프라이트 사이와 가장자리를 비우고, 이어 까는 타일은 둘레에 같은 폭의 띠를 두른다. 타일셋 가장자리 여백(`tileset::kPadding`)과 타일 사이 간격(`tileset::kSpacing`)은 이 띠가 들어가는 폭이다. 그래서 타일 경계가 아니라 덩어리 바깥 윤곽만 림을 받는다. `tileset::Tile::id` 는 LDtk 타일 번호(열 + 행 × `kColumns`)다
+- 아틀라스는 샷·차지샷·적 탄·폭발·충전 불꽃(버스터, 세이버)·문(기둥, 셔터, 보스 방 잠금 때 쓰는 붉은 셔터와 테두리)·횃불이다. 타일셋은 칸에 까는 고체·뒷벽·그림자·발판·경사·완만한 경사·반칸 블록·가시(위·아래·왼쪽·오른쪽을 가리키는 넷) 타일을 `kTileSize` 격자에 둔 것이다. 림 라이트가 텍셀마다 두 칸 안의 이웃을 읽으므로 스프라이트 사이와 가장자리를 비우고, 이어 까는 타일은 둘레에 같은 폭의 띠를 두른다. 타일셋 가장자리 여백(`tileset::kPadding`)과 타일 사이 간격(`tileset::kSpacing`)은 이 띠가 들어가는 폭이다. 그래서 타일 경계가 아니라 덩어리 바깥 윤곽만 림을 받는다. `tileset::Tile::id` 는 LDtk 타일 번호(열 + 행 × `kColumns`)다
 - 렌더링: HDR 캔버스와 블룸(`BloomSettings`)을 켠다([`architecture.md`](../../../Docs/architecture.md) HDR 캔버스·HDR 후처리). 뒷벽은 어둡게(`kBackWallBrightness`) 깔고, 빛은 뒷벽 횃불마다 하나인 점광원(`kTorchLight*`, 불꽃 가운데에 두고 횃불마다 위상이 다르게 깜빡인다)과 폭발 점광원(`kExplosionLight*`, 폭발 가운데에 두고 생길 때 가장 밝다가 남은 틱 비율의 제곱으로 줄어든다)이다. 같은 틱에 `kExplosionMergeDistance` 안에 생긴 폭발은 처음 폭발 자리의 빛 하나로 합치고 합친 수의 제곱근만큼 반지름을 넓힌다. 뒷벽(`kBackWallDiffuse`)과 고체·발판·문(`kTileBrightness`, `kTileDiffuse`)은 그 빛을 확산으로 받는다. 고체·발판은 림 라이트(`kTileRim`·`kTileRimWidth`)도 받고, 문은 조각을 이어 그리므로 림을 받지 않는다. 캐릭터(플레이어·잡몹) 스프라이트는 확산 없이 림 라이트(`kCharacterRim`, `kCharacterRimWidth`)로만 받는다. 횃불 스프라이트는 빛을 받지 않는다. 화면에 빛이 닿는 점광원을 폭발, 지금 방 횃불, 스크롤 중이면 옛 방 횃불 순서로 `kMaxPointLights` 개까지 쓴다. 보스의 금·대시 잔상·충전 불꽃·샷·적 탄·폭발은 림을 받지 않는다. 횃불 불꽃과 샷·적 탄·폭발·충전 불꽃, 플레이어의 베기 칼날과 궤적은 발광 텍셀이라 제 색으로 빛난다
 - 원경: 야외 방(아래 "방 데이터")은 방보다 먼저 원경을 깐다. 원경 표는 `Backdrop.h` 의 `Backdrops`(이름, 하늘 그라데이션 위·아래 색, 먼 것부터의 레이어 목록)이고 레이어(`BackdropLayer`)는 그림 파일, 깊이 계수 `depth`, 아래끝 자리 `bottomGap` 이다. 렌더러는 방 영역에 하늘 그라데이션을 깔고 레이어마다 `PlaceBackdropLayer` 로 배치해 가로로 반복해 그리며, 레이어 아래끝 밑은 그림 맨 아래 줄을 늘여 방 영역 아래끝까지 채운다
   - 배치: 레이어 배율은 `1 + (줌 - 1)·depth`, 화면 가운데에 오는 레이어 점은 그리기 카메라 가운데 × `depth` 를 따라간다(카메라 이동과 배율에 같은 계수). 그래서 `depth` 1 은 방 타일과 똑같이, 0 은 화면에 붙어 움직인다. 세로는 그리기 카메라가 배율 1 로 방 맨 아래에 있을 때 레이어 아래끝이 방 영역 아래끝에서 `bottomGap` 위에 오는 자리를 기준으로 같은 계수로 움직인다. 배율 1 이면 원점을 정수 픽셀로 내린다
@@ -66,7 +67,7 @@
 - 맞은 순간은 흰 실루엣 사본을 그린다. 사본은 불러올 때 `framework::AtlasTexture` 가 그림 아래에 붙인다
 - 팔레트는 이끼 낀 유적 색이다(`atlas::palette`). 캐릭터는 바깥 윤곽을 두른 그림이고, 모두 오른쪽을 보고 그려 왼쪽은 그릴 때 뒤집는다
 - 캐릭터 시트는 피벗(`pivot` 슬라이스, 발밑 가운데)을 몸통 아래 가운데에 맞춰 그린다. 발 높이는 `World::DrawnFootY` 로 그린 x 에 맞춘다(땅에 선 몸통은 `framework::StandingSlopeDy` 기울기로 `SnapFootY`, [`coordinates.md`](../../../Docs/coordinates.md) 반올림). 그래서 경사를 오르내릴 때 발이 1픽셀씩 떴다 앉지 않는다
-- 플레이어: 대시·대시 점프 중에는 지나온 쪽에 잔상 둘(옅은 단색 실루엣 사본), 충전 중에는 몸 둘레를 도는 불꽃 셋(다 모으면 색과 속도가 바뀐다)을 그린다. 무적인 동안 깜박이고 맞은 직후 몇 틱은 흰 실루엣이다. 시트 캔버스는 48x32 이고 피벗은 발밑 가운데이다(`Assets/Player.json`)
+- 플레이어: 대시·대시 점프 중에는 지나온 쪽에 잔상 둘(옅은 단색 실루엣 사본), 충전 중에는 몸 둘레를 도는 불꽃 셋(다 모으면 모양·색과 속도가 바뀐다)을 그린다. 버스터 충전은 노란 불꽃이 시계 방향으로, 세이버 충전은 민트색 불꽃(`SaberSpark`)이 조금 안쪽을 반대 방향으로 돌아 둘을 함께 모아도 구별된다. 무적인 동안 깜박이고 맞은 직후 몇 틱은 흰 실루엣이다. 시트 캔버스는 48x32 이고 피벗은 발밑 가운데이다(`Assets/Player.json`)
 - 잡몹: `Walker` 는 걷는 딱정벌레, `Turret`(포대)은 늘 플레이어 쪽을 보는 조개 포대(막는 동안 닫힌 껍데기, 열리면 붉은 눈)다. 임시 보스 `Boss` 는 횡스크롤 샘플에서 가져온 뿔 달린 갑각 골렘(걷기·공중·막기·뿔 찌르기)이고 체력이 절반 이하면 갑각에 금이 간다. 시트가 없는 잡몹은 판정 사각형으로 그린다
 - 타일 그림은 방의 두 목록(`Room::backTiles` 뒷벽 패스, `Room::frontTiles` 칸 패스)이다. LDtk 레벨에 타일 레이어가 있으면 그 타일을, 없으면 방을 읽을 때 칸으로 정한 코드 오토타일(`AutoBackTiles`·`AutoFrontTiles`)을 패스마다 따로 쓴다(아래 "방 데이터"). 렌더러는 타일셋 칸 하나를 통째로 그리고 화면에 걸친 타일만 목록 순서대로 그린다. 횃불은 두 패스 사이에, 문은 칸 패스 뒤에 렌더러가 타일 없이 그린다(금속 기둥과 아래 테두리부터 위로 쌓은 셔터 판). 문이 잠겨 있는 동안(`DoorsLocked`)에는 닫힌 셔터와 테두리를 붉은 잠금 스프라이트로 바꿔 그리고, 처치로 열리면 보통 셔터로 돌아온다
 - 코드 오토타일: 고체는 위·오른쪽·아래·왼쪽 이웃이 비었는지로 고른 칸과 무늬 변형(위가 비면 이끼 덮개, 방 위쪽 바깥은 막힌 것으로 본다. 경사 이웃은 칸 높이 전체인 변을 맞댈 때만 막혔다), 경사는 빗면 아래만 돌이고 빗면을 따라 이끼 덮개가 덮인다. 반칸 블록은 아래 반칸이 돌이고, 옆 칸이 맞댄 변의 높이가 0 인 쪽을 트인 쪽으로 본 변형(`tileset::kHalfBlock`)이다. 빈칸·원웨이·문·경사 뒤는 어두운 뒷벽(가끔 덩굴과 창살 낀 아치 창, 고체 바로 밑에는 그림자), 원웨이는 양 끝에 받침이 달린 나무 판이다. 가시는 돌이 아닌 고체 칸이라 돌 마스크 계산에서 막힌 쪽으로 보고(가시에 붙은 돌은 가시 쪽에 이끼 덮개나 테두리가 없다), 뒷벽을 깔고 그 위에 쇠판 위에 선 은색 뿔을 얹는다. 뿔은 가시가 아닌 고체(문, 방 위쪽 바깥 포함)에 붙은 반대쪽을 가리킨다(아래, 위, 왼쪽, 오른쪽 이웃 순서로 먼저 맞는 것, 없으면 위, `SpikeOrientation`). 무늬 고르기는 칸 좌표의 해시(`CellHash`)라 같은 방은 늘 같게 보인다
@@ -77,11 +78,11 @@
 - 시트 하나가 캐릭터 하나다. 이름은 플레이어가 `Player`, 잡몹은 띄우는 스크립트 이름(`Walker`·`Turret`·`Boss`, 부하 시험 잡몹은 `Walker`)이다. `World::LoadSprites` 가 `Assets/` 의 시트 JSON 을 헤드리스로 읽고(`LoadCharacterSheets`), 렌더러의 `SpriteSheet` 는 그 시트마다 PNG 텍스처를 올린다
 - 재생기(`framework::SpriteAnimator`)는 `Player`·`Mob` 의 `anim`(`CharacterAnim`)에 있다. 플레이어는 다시 시작할 때, 잡몹은 띄울 때 제 시트로 묶고, 틱 끝마다 지금 상태로 고른 태그를 `Play` 하고 한 틱 `Step` 한다(아래 "한 틱의 순서"). 렌더러는 지금 프레임만 그린다
 - 스크립트가 `PlayAnim`·`LoopAnim`·`WaitAnim`·`WaitAttack` 으로 태그를 틀면 그 태그가 상태로 고른 태그를 덮는다(`AnimOverride`). 한 번 도는 태그는 끝난 다음 틱 끝에 풀리고 `LoopAnim` 은 `StopAnim` 해야 풀린다. 시트를 다시 읽다 태그가 사라져도 풀린다. 재생기가 스크립트 뒤에 진행하므로 `WaitAnim` 은 태그가 끝난 다음 틱에 이어 돈다. 시트를 읽지 않은 헤드리스 시뮬레이션에서는 동사가 아무것도 하지 않고 `WaitAnim`·`WaitAttack` 은 바로 끝나므로(베기 판정도 생기지 않는다), 게임과 같은 진행을 보려면 테스트도 시트를 읽는다
-- 플레이어 시트는 태그 `idle`·`run`·`jump`·`fall`·`wall`·`dash`·`hurt`·`slash1`·`slash2`·`airslash` 와 슬라이스 `pivot`·`attack` 을 갖는다. 상태로 고르는 태그(`PlayerAnimTag`)는 피격 `hurt` → 대시 `dash` → 벽 미끄럼 `wall` → 공중(오르면 `jump`, 내리면 `fall`) → 달리기 `run` → 서기 `idle` 순으로 먼저 맞는 것이다. `LoadCharacterSheets` 는 이 일곱 태그와 스크립트가 트는 베기 태그(`slash1`·`slash2`·`airslash`), `attack` 슬라이스와 같은 이름 이벤트를 검사하고 하나라도 없으면 시트를 읽지 않는다
+- 플레이어 시트는 태그 `idle`·`run`·`jump`·`fall`·`wall`·`dash`·`hurt`·`slash1`·`slash2`·`slash3`·`airslash`·`dashslash`·`wallslash`·`chargeslash` 와 슬라이스 `pivot`·`attack` 을 갖는다. 상태로 고르는 태그(`PlayerAnimTag`)는 피격 `hurt` → 대시 `dash` → 벽 미끄럼 `wall` → 공중(오르면 `jump`, 내리면 `fall`) → 달리기 `run` → 서기 `idle` 순으로 먼저 맞는 것이다. `LoadCharacterSheets` 는 이 일곱 태그와 스크립트가 트는 베기 태그(`kPlayerAttackTags`: `slash1`·`slash2`·`slash3`·`airslash`·`dashslash`·`wallslash`·`chargeslash`), `attack` 슬라이스와 같은 이름 이벤트를 검사하고 하나라도 없으면 시트를 읽지 않는다
 - 잡몹 태그(`MobAnimTag`): 막는 중(`guarded`) `guard` → 공중 `air` → 걷기(`walkSpeed` 가 0 이 아님) `walk` → 서기 `idle` 순으로 조건이 맞고 시트에 있는 첫 태그다. 잡몹 시트는 `idle` 을 가져야 하고 나머지는 없어도 된다. 그림을 뒤집는 쪽(`World::MobDrawnFlipped`)은 `Turret` 이 늘 플레이어 쪽이고 나머지 잡몹은 바라보는 쪽이다
 - 잡몹 시트에 `cracks` 태그가 있으면 체력이 절반 이하이고 번쩍이지 않을 때 그 첫 프레임을 림 없이 몸 위에 겹친다(보스 갑각의 금)
 - 잡몹 시트의 `attack` 슬라이스(`kAttackBox`)는 공격 상자다. 셀 사용자 데이터에 `attack` 이벤트가 있는 프레임에서만 켜지고([`sprite_animation.md`](../../../Docs/sprite_animation.md)), 켜진 상자는 몸통처럼 플레이어를 맞힌다(아래 "플레이어 체력과 피격"). 보스의 `ram` 태그(뿔 찌르기)가 쓴다. 상자는 피벗(몸통 아래 가운데) 기준이고 그림과 같이 뒤집는다(`World::MobAttackBox`). 잡몹 시트는 `attack`·`cracks` 가 없어도 읽는다
-- 플레이어 시트의 `attack` 슬라이스(`kAttackBox`)는 베기 상자다. 셀 사용자 데이터에 `attack` 이벤트가 있는 프레임에서만 켜진다([`sprite_animation.md`](../../../Docs/sprite_animation.md)). 상자는 피벗(몸통 아래 가운데) 기준이고 그림과 같이 뒤집는다(`World::PlayerAttackBox`). 슬라이스 키가 베기마다 따로 있어(`slash1` 은 첫 키, `slash2`·`airslash` 는 첫 프레임의 키) 땅 베기는 몸 앞을, 공중 베기는 머리 뒤에서 앞 아래로 도는 호 전체를 덮는다. 키는 Aseprite UI 에서 그 태그의 프레임을 골라 슬라이스를 고치면 생긴다. 배치 스크립트(Lua)의 `slice.bounds` 는 고른 프레임과 상관없이 첫 키만 고치므로 `slash2`·`airslash` 상자는 스크립트로 고칠 수 없다. 쓰는 곳은 아래 "베기"
+- 플레이어 시트의 `attack` 슬라이스(`kAttackBox`)는 베기 상자다. 셀 사용자 데이터에 `attack` 이벤트가 있는 프레임에서만 켜진다([`sprite_animation.md`](../../../Docs/sprite_animation.md)). 상자는 피벗(몸통 아래 가운데) 기준이고 그림과 같이 뒤집는다(`World::PlayerAttackBox`). 슬라이스 키가 베기마다 따로 있어(`slash1` 은 첫 키, 나머지 베기는 그 태그 첫 프레임의 키) 1·2타와 대시 베기는 몸 앞을, 3타는 머리 위에서 앞 아래까지를, 공중 베기는 머리 뒤에서 앞 아래로 도는 호 전체를, 벽 베기는 벽 반대쪽(바라보는 쪽) 앞을, 차지 베기는 몸 앞뒤를 함께 덮는다. 키는 Aseprite UI 에서 그 태그의 프레임을 골라 슬라이스를 고치면 생긴다. 배치 스크립트(Lua)의 `slice.bounds` 는 고른 프레임과 상관없이 첫 키만 고치므로 첫 키가 아닌 베기 상자는 스크립트로 고칠 수 없다. 쓰는 곳은 아래 "베기"
 - 시트가 없거나 필요한 태그가 빠지면 읽기에 실패하고(`파일 이름: 까닭`) 돌던 시트를 그대로 둔다. 시트를 다시 읽으면 재생기를 새 시트로 다시 묶어 같은 이름 태그를 처음부터 튼다. 렌더러는 텍스처를 올린 시트 객체와 재생기의 시트가 같을 때만 그려서, 텍스처 다시 읽기에 실패해 둘이 어긋나면 판정 사각형을 그린다
 
 ## 한 틱의 순서 (`World::Step`)
@@ -89,8 +90,8 @@
 문 전환 중에는 아래 대신 전환만 한 단계 진행한다(아래 "방 전환"). 전환 중에 누른 키 이벤트는 버리고, 키의 이전 상태는 그대로 두어 전환 중에 뗀 키는 전환 뒤 첫 틱에 뗀 이벤트로 간다. 그래서 스크립트가 받는 누름·뗌은 짝이 맞는다.
 플레이어가 쓰러져 있는 동안은 입력 이벤트·플레이어 물리·문·피격을 건너뛰고 나머지는 그대로 돈다.
 
-1. 입력 이벤트를 플레이어 스크립트에 보낸다(`JumpPressed`, 점프 키를 뗀 틱에 `JumpReleased`, `DashPressed`, `ShotPressed`, 샷 키를 뗀 틱에 `ShotReleased`, `AttackPressed`)
-2. 스크립트 틱(`ScriptRuntime::Tick`). 동사는 몸통의 속도·방향(원웨이 내려가기는 위치)과 플레이어의 대시·밀림 틱, 벽 미끄럼 여부, 충전 단계, 베기 상태, 잡몹 체력·접촉 피해, 애니메이션 덮어쓰기만 바꾸고 샷을 낸다
+1. 입력 이벤트를 플레이어 스크립트에 보낸다(`JumpPressed`, 점프 키를 뗀 틱에 `JumpReleased`, `DashPressed`, `ShotPressed`, 샷 키를 뗀 틱에 `ShotReleased`, `AttackPressed`, 베기 키를 뗀 틱에 `AttackReleased`)
+2. 스크립트 틱(`ScriptRuntime::Tick`). 동사는 몸통의 속도·방향(원웨이 내려가기는 위치)과 플레이어의 대시·밀림 틱, 벽 미끄럼 여부, 충전 단계(버스터·세이버), 베기 상태, 잡몹 체력·접촉 피해, 애니메이션 덮어쓰기만 바꾸고 샷을 낸다
 3. 몸통 물리: 플레이어, 그다음 잡몹 테이블 순서
 4. 문: 플레이어가 문에 들어가는지 본다(보스가 살아 있는 방은 잠겨 있다)
 5. 카메라(로직 카메라. 연출 카메라의 보간은 이 순서 밖에서 틱 맨 앞에 한 틱 옮긴다. 아래 "카메라와 잡몹 수명")
@@ -153,11 +154,11 @@
 - 경사: 몸통은 발 가운데가 빗면에 닿게 서서 오르내린다(한쪽 아래 모서리는 빗면에 묻힌다). 직전 틱에 서 있던 몸통은 내리막에서도 바닥에서 떨어지지 않는다. 경사 칸의 옆 변은 그 높이까지 벽이고(반칸 턱은 뛰어서 넘는다), 경사 칸 아랫변은 머리를 막는다. 가로 속도는 평지와 같고 경사에서 미끄러지지 않는다
 - 원웨이 타일은 내려가는 몸통의 발이 그 틱에 윗면을 위에서 아래로 지날 때만 막는다. 옆으로는 지나가고, 아래에서 뛰어 오르면 통과한다. 잡몹의 낭떠러지 판정은 원웨이와 경사 빗면도 바닥으로 본다
 - 원웨이에서 내려가기(`DropThrough`)는 발밑 줄에 고체·경사가 없고 원웨이가 있을 때만 몸통을 `kDropNudge` 만큼 내려, 다음 물리 단계에서 그 발판을 지나 떨어지게 한다
-- 플레이어 좌우 속도는 피격 밀림 → 대시 → 벽점프 밀림 → 땅 베기 → 입력 순으로 하나만 쓴다
+- 플레이어 좌우 속도는 피격 밀림 → 대시 → 벽점프 밀림 → 서서 베기 → 입력 순으로 하나만 쓴다
   - 대시: `dashTicks` 틱 동안 입력 대신 바라보는 쪽으로 `dashSpeed` 로 달린다. 벽에 막히면 남은 틱을 버린다. 중력은 그대로 받는다
   - 대시 점프: 대시 중에 `Jump` 하면 대시를 끝내고, 착지하거나 벽 미끄럼에 들어갈 때까지 공중 좌우 속도가 `dashSpeed` 다
   - 벽점프 밀림: `wallKickTicks` 틱 동안 입력을 무시하고 벽 반대쪽으로 `runSpeed` 로 밀려난다. 밀림이 끝나고 다시 벽 쪽으로 누르면 더 높은 곳에 붙어 벽을 타고 오를 수 있다
-  - 땅 베기: 땅에서 시작한 베기가 도는 동안 좌우 속도는 0 이다. 베는 동안은 입력으로 바라보는 쪽을 바꾸지 않는다(공중 베기도 같다)
+  - 서서 베기: 움직임이 `SwingMove::Stand` 인 베기가 도는 동안 좌우 속도는 0 이다. 대시 베기(`SwingMove::Dash`)는 대시 틱이 남은 동안 위 대시로 달리고 대시가 끝나면 서서 벤다(아래 "베기"). 베는 동안은 입력으로 바라보는 쪽을 바꾸지 않는다
 - 벽 미끄럼이 켜져 있으면 낙하 속도의 한도가 `maxFallSpeed` 대신 `wallSlideSpeed` 다. 오르는 속도는 자르지 않는다. 벽 미끄럼 중에는 벽 반대쪽을 본다
 - 벽은 옆으로 1픽셀 옮기면 막히는 것이다(`framework::BlockedBeside`). 원웨이는 벽이 아니다
 - 튜닝 값은 `Tuning.h` 의 `kTuning` 이다. `kTuning` 은 전역 저장소(`MutableTuning()`)를 가리키는 읽기 전용 참조이고, 쓰는 곳은 디버그 패널뿐이다(`kDefaultTuning` 이 기본값). 테스트는 이 값으로 기대(점프 높이, 대시 거리, 밀림 거리 등)를 계산하고, 값을 바꾸는 시험은 끝나면 되돌리는 보호 객체를 쓴다
@@ -182,11 +183,16 @@
 
 ## 베기
 
-- 플레이어는 근접 베기를 한다. 땅에서는 2연타(`slash1` → 1타 중에 다시 누르면 `slash2`), 공중에서는 1타(`airslash`)다. 대시 중에 누르면 대시를 끊고 땅이면 `slash1`, 공중이면 `airslash` 를 낸다. 벽 미끄럼 중에는 베지 않는다
-- 베기는 호스트 대기 `WaitAttack(tag, damage)` 로 시작한다. 태그를 스크립트 덮어쓰기(`AnimOverride::Once`)로 한 번 틀고 그 태그가 끝날 때까지 멈춘다. 호스트는 지금 베기(`Swing`: 태그, 피해, 땅에서 시작했는지, 이미 맞힌 잡몹)를 적어 둔다. 피해는 스크립트 상수(`SLASH1_DAMAGE`·`SLASH2_DAMAGE`·`AIR_SLASH_DAMAGE`)다
+- 플레이어는 근접 베기를 한다. 땅에서는 3연타(`slash1` → 1타 중에 다시 누르면 `slash2` → 2타 중에 다시 누르면 `slash3`), 공중에서는 1타(`airslash`)다. 땅에서 대시 중에 누르면 대시를 이어 달리며 베는 대시 베기(`dashslash`), 벽 미끄럼 중에 누르면 벽에 붙은 채 벽 반대쪽을 베는 벽 베기(`wallslash`)다
+- 차지 베기(`chargeslash`): 베기 키를 누르는 순간의 베기는 평소대로 나가고, 누르고 있으면 연타로 잇는 동안에도 세이버가 찬다. 다 모은 채 떼면 땅·공중·벽 미끄럼 어디서든 차지 베기가 나간다. 베는 동안이나 맞고 밀려나는 동안에 떼면 차지 베기 없이 충전만 잃는다. 버스터 충전과 따로 세므로 샷 키와 함께 모아 함께 떼면 차지샷과 차지 베기가 같은 틱에 나간다. 충전 단계는 그리기용으로 호스트에 알린다(`SetSaberCharge`, 아래 "스크립트")
+- 베기는 호스트 대기 `WaitAttack(tag, damage)` 로 시작한다. 태그를 스크립트 덮어쓰기(`AnimOverride::Once`)로 한 번 틀고 그 태그가 끝날 때까지 멈춘다. 호스트는 지금 베기(`Swing`: 태그, 피해, 움직임 `SwingMove`, 이미 맞힌 잡몹)를 적어 둔다. 피해는 베기마다 하나인 스크립트 상수(`SLASH1_DAMAGE` 등)다
 - 판정 상자는 플레이어 시트의 `attack` 슬라이스이고, 베기 태그 프레임 가운데 셀 이벤트 `attack` 이 있는 프레임에서만 켜진다. 규약은 보스 `ram` 의 `attack` 슬라이스·이벤트와 같다(위 "캐릭터 애니메이션"). 상자는 피벗 기준이고 바라보는 쪽에 따라 뒤집는다
 - 켜진 상자와 몸통이 겹친 잡몹은 한 베기에 한 번씩 맞는다(`Swing::hitMobs`, 인스턴스 번호로 기록). 판정은 이번 틱 효과 틱과 샷 뒤에 하고(`World::PlayerAttack`), 상자는 지난 틱 끝에 그려진 프레임으로 잰다. 잡몹 몸통은 이번 틱 물리 뒤 자리다
-- 땅에서 시작한 베기는 서서 벤다. 좌우 속도가 0 이고 바라보는 쪽이 고정이며 대시를 끊는다. 공중 베기는 좌우로 움직이되 바라보는 쪽이 고정이고, 착지하면 끊긴다
+- 베는 동안의 움직임(`SwingMove`)은 태그와 상관없이 `WaitAttack` 을 부른 틱의 플레이어 상태로 호스트가 정한다. 바라보는 쪽은 어느 움직임이든 베는 동안 고정이다
+  - `Dash`: 땅에서 대시 중이었다. 대시를 끊지 않아 남은 대시 틱 동안 `dashSpeed` 로 달리며 베고, 대시가 먼저 끝나면 서서 마저 벤다
+  - `Stand`: 대시 없이 땅에 있었거나 벽 미끄럼 중이었다. 좌우 속도가 0 이다. 벽 베기는 벽 미끄럼을 켠 채라 벽에 붙어 `wallSlideSpeed` 이하로 미끄러진다
+  - `Free`: 공중이었다. 좌우로 입력대로 움직인다
+- 스크립트가 끊는 때: 땅에서 시작한 베기는 땅을 벗어나면, 공중에서 시작한 베기와 벽 베기는 땅에 닿으면 끊긴다(아래 "스크립트")
 - 맞거나 쓰러지거나 스크립트를 다시 읽으면 베기를 버린다(베는 동안은 문 전환이 시작되지 않는다). 대기가 끊기면(`go`·이벤트 다시 시작) 덮어쓰기를 풀어 베기도 끝난다
 - 시트를 읽지 않았거나 플레이어가 아닌 대상이 부르면 `WaitAttack` 은 아무것도 하지 않고 바로 끝난다. 시트에 없는 태그는 런타임 오류다
 
@@ -230,7 +236,7 @@
 
 - 연습 방: 레벨 `Practice` 는 문·시작점·보스가 없고 `Entry` 엔티티(`Room::entryTx`·`entryTy`)와 `Dummy` 스폰이 하나씩 있다. 다른 방의 문이 이어지지 않으며 `WarpToRoom` 으로만 간다. 바닥은 전부 고체이고 가시가 없다. 벽점프 통로, 경사, 원웨이 발판, 횃불이 있다
 - 방 이동: `FindRoomIndex(name)` 은 이름의 방 번호(없으면 -1), `WarpToRoom(index)` 는 그 방의 `Entry`(없으면 시작점, 문, 바닥 가운데 차례)에 플레이어를 세우고 방을 새로 띄운다. 연습 설정·어빌리티·피해 기록은 남는다
-- 어빌리티(`Ability`): `Buster`·`ChargeShot`·`Dash`·`WallJump`·`Saber`·`SaberCombo`·`AirSlash`. 기본은 모두 켜짐이고 `HasAbility`·`SetAbility` 로 읽고 쓴다. 꺼진 어빌리티는 `Player.loom` 이 그 입력을 받지 않는 것으로 막는다(호스트 함수 `HasAbility(ability)` 와 호스트 enum `Ability`). 충전은 `Buster` 와 `ChargeShot` 이 모두 켜져야 하고, 공중 베기는 `Saber` 와 `AirSlash`, 2연타는 `SaberCombo` 가 필요하다. 벽 미끄럼은 `WallJump` 를 따른다
+- 어빌리티(`Ability`): `Buster`·`ChargeShot`·`Dash`·`WallJump`·`Saber`·`SaberCombo`·`AirSlash`·`ChargeSaber`. 기본은 모두 켜짐이고 `HasAbility`·`SetAbility` 로 읽고 쓴다. 꺼진 어빌리티는 `Player.loom` 이 그 입력을 받지 않는 것으로 막는다(호스트 함수 `HasAbility(ability)` 와 호스트 enum `Ability`). 충전은 `Buster` 와 `ChargeShot` 이 모두 켜져야 하고, 공중 베기는 `Saber` 와 `AirSlash`, 2·3타는 `SaberCombo`, 세이버 충전과 차지 베기는 `Saber` 와 `ChargeSaber` 가 필요하다. 벽 미끄럼은 `WallJump` 를 따르고, 대시 베기·벽 베기는 `Saber` 와 그 동작(대시, 벽 미끄럼)을 따른다
 - 연습 설정(`PracticeSettings`, `Practice()`·`MutablePractice()`): `godMode`, `mobsInvincible`(잡몹이 맞아도 체력이 줄지 않고 피해 기록만 남는다), 표적 설정(`dummyHp`, `dummyContactDamage`, `dummyFire`(`DummyFire`: 없음·직선·조준·부채꼴), `dummyFireIntervalTicks`, `dummyShotSpeed`, `dummyShotDamage`, `dummySpreadCount`, `dummySpreadDeg`). 표적 스크립트 `Dummy.loom` 이 호스트 getter(`DummyHp`·`DummyContactDamage`·`DummyFireMode`·`DummyFireIntervalTicks`·`DummyShotSpeed`·`DummyShotDamage`·`DummySpreadCount`·`DummySpreadDeg`)로 읽으므로 체력은 나타날 때, 나머지는 다음 주기부터 반영된다. 설정은 `Reset`·다시 시작·스크립트 다시 읽기에도 남는다
 - 피해 기록(`DamageLog()`, `DamageRecord`: 틱, 피해, 원인(`DamageSource`), 잡몹 인스턴스): 최근 `kDamageLogTicks` 틱의 잡몹 피해다. `Reset`·`ClearDamageLog` 만 지운다. 연습 설정 `mobsInvincible` 로 피해가 막혀도 기록한다
 - 잡몹 제어: `SpawnDebugMob(script, x, feetY)`(스크립트가 있는 스폰 항목만, 실패하면 거짓), `DespawnAllMobs`, `KillAllMobs`(보스 처치 처리 포함), `SetMobHp(index, hp)`(1 이상으로 맞추고 최대 체력이 모자라면 함께 올린다), `SetPlayerHp(hp)`(1 이상 최대 체력 이하로 맞춘다), `SetRespawnHere()`(지금 자리를 다시 시작 자리로). 디버그 잡몹은 스폰 지점이 없고 카메라 밖에서도 지우지 않는다
@@ -257,6 +263,8 @@
 | `WallJump()` | 플레이어 | 붙은 벽(누르는 쪽 먼저) 반대쪽으로 `wallJumpSpeed` 로 차고 오르며 밀림을 시작한다. 벽이 없으면 거짓 |
 | `Fire(bool charged)` | 플레이어 | 일반 샷이나 차지샷을 낸다. 일반 샷이 `maxShots` 발 있으면 내지 않고 거짓 |
 | `SetCharge(int level)` | 플레이어 | 그리기용 충전 단계(0 없음, 1 모으는 중, 2 다 모음)를 정한다 |
+| `HoldingAttack()` | 플레이어 | 이번 틱에 베기 키를 누르고 있는지(세이버 충전) |
+| `SetSaberCharge(int level)` | 플레이어 | 그리기용 세이버 충전 단계(0 없음, 1 모으는 중, 2 다 모음)를 정한다 |
 | `SetHp(int hp)` | 잡몹 | 체력과 최대 체력(`maxHp`)을 정한다 |
 | `obj.Hp`·`obj.MaxHp` | 잡몹 | 지금 체력, 최대 체력(보스 페이즈 조건) |
 | `SetSize(float w, float h)` | 잡몹 | 발 가운데를 두고 몸통 크기를 바꾼다 |
@@ -283,14 +291,17 @@ self 동사는 `framework::BindSelf`, 속성은 `framework::BindObjectProperty` 
 
 ## 스크립트
 
-- `Player`: `Ground`·`Dashing`·`Slash1`·`Slash2`·`Air`·`AirSlash`·`WallSlide`·`Hurt` 상태
+- `Player`: `Ground`·`Dashing`·`Slash1`·`Slash2`·`Slash3`·`DashSlash`·`ChargeSlash`·`Air`·`AirSlash`·`WallSlide`·`WallSlash`·`Hurt` 상태
   - 누른 점프를 몇 틱 기억했다가(점프 버퍼) 땅에 닿으면 뛰고 벽에 붙으면 벽점프한다. 키를 떼면 `CutJump` 한다
   - 걷거나 대시하다 낭떠러지를 나가면 잠깐(코요테 시간, 스크립트 상수) 공중에서도 뛴다. 대시로 나갔으면 대시 점프다. 뛰어서 땅을 떠났거나 `Air` 를 나가면(착지·벽 미끄럼·맞음·공중 베기) 코요테 시간은 없다
   - 땅에서 아래를 누른 채 뛰면 `DropThrough` 를 먼저 해 보고, 안 되면 그냥 뛴다
   - 땅에서만 대시한다(`Dashing`). 대시 중에 뛰면 대시 점프다
   - 공중에서 벽 쪽으로 누르면 `WallSlide` 로 가서 `SetWallSlide` 를 켜고, 나갈 때 끈다
-  - `Ground`·`Dashing` 에서 `AttackPressed` 면 `Slash1`, `Air` 에서는 `AirSlash` 로 간다. `Slash1` 은 `WaitAttack("slash1", SLASH1_DAMAGE)` 가 끝나기 전에 공격 누름이 있었으면 `Slash2`, 아니면 `Ground` 로 간다. `Slash2` 는 끝나면 `Ground` 로 간다. `AirSlash` 는 끝나면 `Air` 로 간다. 땅 베기 중에 땅을 벗어나면 `Air`, 공중 베기 중에 착지하면 `Ground` 로 가며 이 `go` 가 대기를 끊어 베기도 끝난다. 베는 동안 점프 누름은 버퍼에 쌓여 `Ground` 로 돌아간 뒤 뛴다
-  - `Hurt` 이벤트를 받으면 `Hurt` 로 가서 밀림이 끝날 때까지(`IsHurt`) 점프 누름·뗌과 샷 누름을 받지 않는다. 모으던 충전은 이어 간다
+  - `AttackPressed` 면 `Ground` 에서 `Slash1`, `Dashing` 에서 `DashSlash`, `Air` 에서 `AirSlash`, `WallSlide` 에서 `WallSlash` 로 간다. `Slash1`·`Slash2` 는 `WaitAttack` 이 끝나기 전에 공격 누름이 있었으면 다음 타(`Slash2`·`Slash3`), 아니면 `Ground` 로 간다. `Slash3` 은 끝나면 `Ground`, `AirSlash` 는 `Air` 로 간다. `DashSlash` 는 끝났을 때 대시가 남았으면 `Dashing`, 아니면 `Ground` 로 간다. `WallSlash` 는 벽 미끄럼을 켠 채 베고, 끝났을 때 벽 쪽으로 누르고 있으면 `WallSlide`, 아니면 `Air` 로 간다
+  - 땅에서 시작한 베기 중에 땅을 벗어나면 `Air`, 공중 베기·벽 베기 중에 땅에 닿으면 `Ground` 로 가며 이 `go` 가 대기를 끊어 베기도 끝난다. 베는 동안 점프 누름은 버퍼에 쌓여 돌아간 상태에서 뛴다(대시 베기 뒤 `Dashing` 이면 대시 점프, 벽 베기 뒤 `WallSlide` 면 벽점프)
+  - 베기 키를 누르고 있는 틱은 스크립트 전체 `update` 가 센다(`HoldingAttack`). 오래 누를수록 세이버 충전 단계를 1, 2 로 올리고(`SetSaberCharge`), 다 모은 채 떼면 스크립트 전체 `on AttackReleased` 가 `ChargeSlash` 로 간다. 베기 상태와 `Hurt` 는 `AttackReleased` 를 막아(`ignore`) 그동안 떼면 충전만 잃는다. 충전 시간(`SABER_CHARGE_START`·`SABER_CHARGE_FULL`)은 스크립트 상수다. 새 상태에 들어간 틱에는 `update` 가 돌지 않으므로 `ChargeSlash` 로 넘어갈 때는 핸들러가 충전을 지운다
+  - `ChargeSlash` 는 땅에서 시작했으면 땅을 벗어날 때, 공중에서 시작했으면 착지할 때 끊고, 끝나면 시작한 곳에 맞게 `Air`·`Dashing`(대시가 남았으면)·`Ground` 로 간다
+  - `Hurt` 이벤트를 받으면 `Hurt` 로 가서 밀림이 끝날 때까지(`IsHurt`) 점프 누름·뗌, 샷 누름, 베기 뗌을 받지 않는다. 모으던 충전(버스터·세이버)은 이어 간다
   - 어빌리티가 꺼지면 해당 입력을 받지 않는다(위 "연습 방과 디버그 API"). 꺼도 이미 진행 중인 동작은 끝까지 간다
   - 어느 상태에서나 쏜다(베는 동안과 `Hurt` 는 일반 샷 누름을 받지 않는다). 샷 키를 누르면 바로 `Fire(false)` 하고 누른 틱을 센다. 오래 누를수록 충전 단계를 1, 2 로 올리고(`SetCharge`), 다 모은 채 떼면 `Fire(true)` 한다. 충전 시간(`CHARGE_START`·`CHARGE_FULL`)은 스크립트 상수다
 - `Walker`: 나타날 때 `SetHp`·`SetContactDamage` 로 체력과 접촉 피해(`HP`·`DAMAGE`)를 정하고, 바닥을 걷다가(`SPEED`) 벽(`BlockedAhead`)이나 낭떠러지(`LedgeAhead`) 앞에서 돈다
@@ -309,8 +320,8 @@ self 동사는 `framework::BindSelf`, 속성은 `framework::BindObjectProperty` 
 | 좌우 이동 | 방향키·A/D | 왼쪽 면 버튼·스틱(반 이상 기울여야 달린다) | 왼쪽 이동 스틱(좌우 우선) | `moveX` |
 | 점프 | Z·Space·마우스 왼쪽 | A | A | `Button::Action` |
 | 샷(누르고 있으면 충전, 떼면 차지샷) | X·마우스 오른쪽 | B | B | `Button::Secondary` |
-| 대시 | C·왼쪽 Shift·왼쪽 Ctrl | X | C | `Button::Roll` |
-| 베기 | V·E | Y | S | `Button::Skill` |
+| 대시 | C·왼쪽 Shift·왼쪽 Ctrl | X·RB | C | `Button::Roll` |
+| 베기(누르고 있으면 세이버 충전, 떼면 차지 베기) | V·E | Y | S | `Button::Skill` |
 
 - 아래(방향키·S·스틱)를 누른 채 점프하면 원웨이 발판에서 내려간다. 처음부터(R), 일시정지(P·Esc, 패드 Start, 안드로이드 뒤로 가기, 터치 II). 마우스 버튼은 터치 조작을 띄우지 않았고 디버그 UI 가 마우스를 쓰지 않을 때만 읽는다. 터치 조작은 안드로이드와 웹(첫 터치부터)에서 띄운다
 - 데스크톱에서는 F5 를 누르거나 `Scripts/`·`Rooms/`·`Assets/` 파일이 바뀌면 다시 읽는다(캐릭터 시트와 그림도 다시 읽는다). 방 묶음이 그대로면 진행을 두고 스크립트만 바꾼다(`ReloadScripts`: 플레이어 몸통은 두고 인스턴스를 새로 띄우며, 잡몹은 범위 안 스폰 지점에서 새로 띄운다). 읽기에 실패하면 돌던 상태를 두고 화면 아래에 오류를 띄운다
@@ -319,7 +330,7 @@ self 동사는 `framework::BindSelf`, 속성은 `framework::BindObjectProperty` 
   - Player: 체력 슬라이더·Full heal·Set respawn here, 어빌리티 체크박스·All on·All off, 방·위치·속도·접지·피격·무적·쓰러짐 틱 등 상태
   - Tuning: `Tuning` 모든 필드를 묶음별로 `MutableTuning()` 에 바로 쓴다. Reset to Game Default(`kDefaultTuning`), Copy as C++(기본값과 다른 필드만 `.필드 = 값,` 줄), Respawn player(`World::RespawnPlayer`: 몸 크기와 `playerMaxHp` 는 다시 시작할 때, 잡몹 크기는 새로 띄울 때 먹는다)
 - 명령줄 `--practice`: 처음 에셋을 읽은 뒤 Practice 방으로 옮긴다(방이 없으면 경고 로그만). 디버그 패널 없는 구성에서도 동작한다
-- 프로파일러([`profiler.md`](../../../Docs/profiler.md))를 켜 두면 아래를 누른 채 베기 버튼(`Skill`)을 누를 때 베기 대신 지금 화면에서 설 수 있는 빈칸(바로 아래가 고체·원웨이)을 왼쪽 위부터 돌아가며 Walker 를 `kStressSpawn` 마리 띄운다(부하 시험, `World::SpawnStressMobs`). 디버그 빌드(`NDEBUG` 가 아닐 때)에서만 동작한다. 상한을 보지 않고 스폰 지점에 묶이지 않아서, 범위 밖으로 걸어 나가면 지워진 뒤 다시 나오지 않는다
+- 프로파일러([`profiler.md`](../../../Docs/profiler.md))를 켜 두면 아래를 누른 채 베기 버튼(`Skill`)을 누를 때 베기 대신 지금 화면에서 설 수 있는 빈칸(바로 아래가 고체·원웨이)을 왼쪽 위부터 돌아가며 Walker 를 `kStressSpawn` 마리 띄운다(부하 시험, `World::SpawnStressMobs`). 그 누름은 뗄 때까지 세이버 충전으로 세지 않는다. 디버그 빌드(`NDEBUG` 가 아닐 때)에서만 동작한다. 상한을 보지 않고 스폰 지점에 묶이지 않아서, 범위 밖으로 걸어 나가면 지워진 뒤 다시 나오지 않는다
 
 ### 프로파일러 구역
 

@@ -39,6 +39,7 @@ const char* AbilityName(Ability ability) {
         case Ability::Saber: return "Saber";
         case Ability::SaberCombo: return "SaberCombo";
         case Ability::AirSlash: return "AirSlash";
+        case Ability::ChargeSaber: return "ChargeSaber";
     }
     return "";
 }
@@ -94,6 +95,7 @@ bool World::ReloadScripts(const std::filesystem::path& dir, std::string& error, 
     ForgetInstances();
     player_.wallSliding = false;
     player_.charge = 0;
+    player_.saberCharge = 0;
     player_.swing = {};
     player_.anim.scripted = AnimOverride::None;
     if (player_.deadTicks == 0) {
@@ -194,6 +196,7 @@ void World::Reset() {
     damageLog_.clear();
     jumpWasHeld_ = false;
     shotWasHeld_ = false;
+    attackWasHeld_ = false;
     tick_ = 0;
     scriptRandom_->Seed(seed_);
     Respawn();
@@ -262,6 +265,7 @@ void World::Step(const Input& input) {
     const bool alive = player_.deadTicks == 0;
     player_.moveX = alive ? std::clamp(input.moveX, -1, 1) : 0;
     player_.downHeld = alive && input.downHeld;
+    player_.attackHeld = alive && input.attackHeld;
     if (input.jumpPressed) {
         Send(player_.instance, "JumpPressed");
     }
@@ -282,6 +286,10 @@ void World::Step(const Input& input) {
     if (input.attackPressed) {
         Send(player_.instance, "AttackPressed");
     }
+    if (attackWasHeld_ && !input.attackHeld) {
+        Send(player_.instance, "AttackReleased");
+    }
+    attackWasHeld_ = input.attackHeld;
 
     {
         LOOM_PROFILE_SCOPE("Script");
@@ -552,8 +560,9 @@ float World::DoorOpenAmount(int roomIndex, int side) const {
     return 0.0f;
 }
 
-// 좌우 속도는 피격 밀림 → 대시 → 벽점프 밀림 → 땅 베기 → 입력 순으로 하나만 쓴다. 점프·대시·벽 미끄럼·베기는 스크립트 동사가
-// vy 와 Player 필드를 바꿔 둔다. 베는 동안은 입력으로 바라보는 쪽을 바꾸지 않고, 땅에서 시작한 베기는 서서 벤다
+// 좌우 속도는 피격 밀림 → 대시 → 벽점프 밀림 → 서서 베기 → 입력 순으로 하나만 쓴다. 점프·대시·벽 미끄럼·베기는 스크립트 동사가
+// vy 와 Player 필드를 바꿔 둔다. 베는 동안은 입력으로 바라보는 쪽을 바꾸지 않는다. 땅·벽에서 시작한 베기는 서서 베고,
+// 대시 베기는 대시 틱이 남은 동안 대시로 달리고 대시가 끝나면 서서 벤다(SwingMove)
 void World::MovePlayer() {
     Player& p = player_;
     Body& b = p.body;
@@ -569,7 +578,7 @@ void World::MovePlayer() {
     } else if (p.kickTicks > 0) {
         b.vx = static_cast<float>(b.facing) * kTuning.runSpeed;
         --p.kickTicks;
-    } else if (swinging && p.swing.grounded) {
+    } else if (swinging && p.swing.move != SwingMove::Free) {
         b.vx = 0.0f;
     } else {
         const float speed = p.dashJump ? kTuning.dashSpeed : kTuning.runSpeed;
@@ -1227,6 +1236,7 @@ void World::KillPlayer(float explosionX, float explosionY) {
     p.dashJump = false;
     p.wallSliding = false;
     p.charge = 0;
+    p.saberCharge = 0;
     p.swing = {};
     p.anim.scripted = AnimOverride::None;
     p.deadTicks = kTuning.respawnTicks;

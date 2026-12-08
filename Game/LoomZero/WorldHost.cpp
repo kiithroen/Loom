@@ -70,6 +70,11 @@ void World::RegisterHost() {
     framework::BindSelf(host, "SetCharge(level)", players, [](Player& p, int64_t level) {
         p.charge = static_cast<int>(std::clamp<int64_t>(level, 0, 2));
     });
+    // 세이버 충전. 베기 키를 누르고 있는지(HoldingAttack)로 스크립트가 틱을 세고, 그리기용 충전 단계를 SetSaberCharge 로 정한다
+    framework::BindSelf(host, "HoldingAttack", players, [](const Player& p) { return p.attackHeld; });
+    framework::BindSelf(host, "SetSaberCharge(level)", players, [](Player& p, int64_t level) {
+        p.saberCharge = static_cast<int>(std::clamp<int64_t>(level, 0, 2));
+    });
 
     // 잡몹 체력. 띄운 뒤 스크립트가 정한다
     framework::BindSelf(host, "SetHp(hp)", mobs_, [](Mob& m, int64_t hp) {
@@ -178,8 +183,9 @@ void World::RegisterHost() {
             });
     });
     // 베기. tag 를 PlayAnim 처럼 처음부터 한 번 틀고 그 태그가 끝나거나 다른 태그로 바뀔 때까지 멈춘다. 그동안 시트의 공격 상자(kAttackBox)가
-    // attack 이벤트 프레임에서 켜져 겹친 잡몹의 체력을 damage 만큼 깎는다(한 베기에 잡몹마다 한 번). 땅에서 시작하면
-    // 끝날 때까지 서서 베고 대시를 끊는다. 대기가 끊기면(go·이벤트 다시 시작·맞음) 덮어쓰기를 풀어 베기도 끝난다.
+    // attack 이벤트 프레임에서 켜져 겹친 잡몹의 체력을 damage 만큼 깎는다(한 베기에 잡몹마다 한 번). 좌우 이동은 시작할 때 정한다(SwingMove):
+    // 땅에서 대시 중이면 남은 대시를 이어 달리고(대시 베기), 대시 없이 땅이거나 벽 미끄럼 중이면 끝날 때까지 서서 베며, 공중이면 입력대로 움직인다.
+    // 대기가 끊기면(go·이벤트 다시 시작·맞음) 덮어쓰기를 풀어 베기도 끝난다.
     // 플레이어가 아니거나 시트를 읽지 않았으면 아무것도 하지 않고 바로 끝난다. 시트에 없는 태그는 런타임 오류다
     host.BindWait("WaitAttack(tag, damage)",
                   [this, unknownTag](loom::HostSelf self, std::string_view tag, int64_t damage) -> loom::WaitResult<> {
@@ -193,11 +199,12 @@ void World::RegisterHost() {
                       Swing& swing = player->swing;
                       swing.tag = std::string(tag);
                       swing.damage = static_cast<int>(std::max<int64_t>(damage, 0));
-                      swing.grounded = player->body.grounded;
-                      swing.hitMobs.clear();
-                      if (swing.grounded) {
-                          player->dashTicks = 0;
+                      if (player->body.grounded) {
+                          swing.move = player->dashTicks > 0 ? SwingMove::Dash : SwingMove::Stand;
+                      } else {
+                          swing.move = player->wallSliding ? SwingMove::Stand : SwingMove::Free;
                       }
+                      swing.hitMobs.clear();
                       // 대기 중에 플레이어가 쓰러지거나 다시 시작할 수 있으므로 번호로 다시 찾는다
                       const int id = self.id;
                       std::string name(tag);

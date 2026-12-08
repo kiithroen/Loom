@@ -3,7 +3,7 @@
   "enums": [
     {
       "name": "Ability",
-      "members": { "Buster": 0, "ChargeShot": 1, "Dash": 2, "WallJump": 3, "Saber": 4, "SaberCombo": 5, "AirSlash": 6 }
+      "members": { "Buster": 0, "ChargeShot": 1, "Dash": 2, "WallJump": 3, "Saber": 4, "SaberCombo": 5, "AirSlash": 6, "ChargeSaber": 7 }
     },
     {
       "name": "DummyFire",
@@ -849,6 +849,28 @@
     },
     {
       "name": "SetCharge",
+      "params": ["int"],
+      "paramNames": ["level"],
+      "variadic": false,
+      "returns": null,
+      "waits": false,
+      "property": false,
+      "objectMember": false,
+      "formatParam": -1
+    },
+    {
+      "name": "HoldingAttack",
+      "params": [],
+      "paramNames": [],
+      "variadic": false,
+      "returns": "bool",
+      "waits": false,
+      "property": false,
+      "objectMember": false,
+      "formatParam": -1
+    },
+    {
+      "name": "SetSaberCharge",
       "params": ["int"],
       "paramNames": ["level"],
       "variadic": false,

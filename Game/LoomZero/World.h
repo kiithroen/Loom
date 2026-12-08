@@ -27,8 +27,8 @@ inline constexpr int kViewHeight = kViewTilesY * kTileSize;
 inline constexpr int kVirtualHeight = kHudHeight + kViewHeight;
 
 // 스크립트가 HasAbility 로 묻는 어빌리티. 연습 설정이 켜고 끄며, 진행(보상) 체계가 생기기 전까지 모두 켜져 있다
-enum class Ability { Buster, ChargeShot, Dash, WallJump, Saber, SaberCombo, AirSlash };
-inline constexpr int kAbilityCount = 7;
+enum class Ability { Buster, ChargeShot, Dash, WallJump, Saber, SaberCombo, AirSlash, ChargeSaber };
+inline constexpr int kAbilityCount = 8;
 // 호스트 enum Ability 의 멤버 이름이자 패널 표시 이름
 const char* AbilityName(Ability ability);
 
@@ -79,21 +79,29 @@ struct Body {
     bool grounded = false;
 };
 
+// 베기 동안의 좌우 이동. WaitAttack 이 시작할 때 플레이어 상태로 정한다
+enum class SwingMove {
+    Free,   // 공중에서 시작했다. 입력대로 좌우로 움직인다
+    Stand,  // 땅에서(대시 없이) 또는 벽 미끄럼 중에 시작했다. 좌우로 움직이지 않는다
+    Dash,   // 땅에서 대시 중에 시작했다(대시 베기). 남은 대시를 이어 달리고, 대시가 끝나면 서서 벤다
+};
+
 // 플레이어의 베기 한 번. 스크립트가 WaitAttack 으로 시작하고, 재생기가 그 태그를 스크립트 덮어쓰기로 돌리는 동안만 살아 있다(IsSwinging).
 // 판정 상자는 시트의 공격 상자(kAttackBox)이고, 베기 태그 프레임 가운데 같은 이름 이벤트가 있는 프레임에서만 켜진다
 struct Swing {
-    std::string tag;           // 베기 태그. 비어 있으면 베는 중이 아니다
-    int damage = 0;            // 맞은 잡몹이 잃는 체력
-    bool grounded = false;     // 땅에서 시작한 베기. 살아 있는 동안 좌우로 움직이지 않는다
-    std::vector<int> hitMobs;  // 이번 베기에 맞은 잡몹 인스턴스 번호. 한 베기는 같은 잡몹을 한 번만 맞힌다
+    std::string tag;                   // 베기 태그. 비어 있으면 베는 중이 아니다
+    int damage = 0;                    // 맞은 잡몹이 잃는 체력
+    SwingMove move = SwingMove::Free;  // 베는 동안의 좌우 이동
+    std::vector<int> hitMobs;          // 이번 베기에 맞은 잡몹 인스턴스 번호. 한 베기는 같은 잡몹을 한 번만 맞힌다
 };
 
-// 플레이어. 스크립트 동사는 아래 틱 수와 플래그만 바꾸고, 좌우 속도는 물리 단계가 피격 밀림 → 대시 → 벽점프 밀림 → 땅 베기 → 입력 순으로 정한다
+// 플레이어. 스크립트 동사는 아래 틱 수와 플래그만 바꾸고, 좌우 속도는 물리 단계가 피격 밀림 → 대시 → 벽점프 밀림 → 서서 베기 → 입력 순으로 정한다
 struct Player {
     int instance = -1;
     Body body;
     int moveX = 0;             // 이번 틱의 좌우 입력(-1, 0, 1)
     bool downHeld = false;     // 이번 틱에 아래를 누르고 있는지
+    bool attackHeld = false;   // 이번 틱에 베기 키를 누르고 있는지(세이버 충전)
     int dashTicks = 0;         // 남은 대시 틱. 벽에 막히면 0 이 된다
     int kickTicks = 0;         // 벽점프 뒤 입력을 무시하고 밀려나는 남은 틱
     bool dashJump = false;     // 대시 중에 뛴 점프. 착지할 때까지 공중 좌우 속도가 dashSpeed 다
@@ -103,7 +111,8 @@ struct Player {
     int invulnTicks = 0;       // 다시 맞지 않는 남은 틱(깜박임)
     int deadTicks = 0;         // 쓰러진 뒤 다시 시작하기까지 남은 틱. 0 보다 크면 쓰러져 있고 스크립트 인스턴스가 없다
     Swing swing;               // 지금 베기. 맞거나 쓰러지거나 문을 지나면 버린다
-    int charge = 0;            // 그리기용 충전 단계(0 없음, 1 모으는 중, 2 다 모음). 스크립트가 SetCharge 로 정한다
+    int charge = 0;            // 그리기용 버스터 충전 단계(0 없음, 1 모으는 중, 2 다 모음). 스크립트가 SetCharge 로 정한다
+    int saberCharge = 0;       // 그리기용 세이버 충전 단계(charge 와 같은 뜻). 스크립트가 SetSaberCharge 로 정한다
     CharacterAnim anim;        // World 가 틱 끝마다 PlayerAnimTag(스크립트가 덮었으면 그 태그)를 틀고 한 틱 진행한다
 };
 
@@ -179,6 +188,7 @@ struct Input {
     bool shotPressed = false;
     bool shotHeld = false;
     bool attackPressed = false;
+    bool attackHeld = false;
 };
 
 // 방 텍스트 하나(테스트 고정 데이터). name 은 문 연결에 쓰는 방 이름이다
@@ -476,6 +486,7 @@ private:
     CameraTween focusY_;
     bool jumpWasHeld_ = false;
     bool shotWasHeld_ = false;
+    bool attackWasHeld_ = false;
     int64_t tick_ = 0;
 };
 

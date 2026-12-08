@@ -141,6 +141,8 @@ int main(int argc, char** argv) {
         sheet.Unload();
     };
     hooks.onSuspend = [&]() { overlay.paused = true; };
+    // 부하 시험을 띄운 베기 누름. 뗄 때까지 세이버 충전으로 넘기지 않는다
+    bool stressAttackHeld = false;
     hooks.onTick = [&](const framework::InputState& input) {
         // F5 를 누르거나 에셋 폴더의 파일이 바뀌면 다시 읽는다(데스크톱만). 읽기에 실패하면 돌던 스크립트·방을 그대로 둔다
         if (hotReload.Update(input)) {
@@ -166,11 +168,15 @@ int main(int argc, char** argv) {
         in.shotPressed = input.IsPressed(framework::Button::Secondary);
         in.shotHeld = input.IsDown(framework::Button::Secondary);
         in.attackPressed = input.IsPressed(framework::Button::Skill);
+        in.attackHeld = input.IsDown(framework::Button::Skill);
 #if !defined(NDEBUG)
         if (in.attackPressed && in.downHeld && framework::Profiler::Instance().Enabled()) {
             world.SpawnStressMobs(kStressSpawn);
             in.attackPressed = false;
+            stressAttackHeld = true;
         }
+        stressAttackHeld = stressAttackHeld && in.attackHeld;
+        in.attackHeld = in.attackHeld && !stressAttackHeld;
 #endif
         world.Step(in);
         SetProfilerCounters(world);

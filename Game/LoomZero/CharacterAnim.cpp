@@ -24,7 +24,8 @@ constexpr std::string_view kGuard = "guard";
 // PlayerAnimTag 가 고를 수 있는 태그 전부
 constexpr std::array<std::string_view, 7> kPlayerTags{kIdle, kRun, kJump, kFall, kWall, kDash, kHurt};
 // 플레이어 스크립트(Player.loom)가 WaitAttack 으로 트는 베기 태그. 시트를 읽을 때 미리 확인해 베는 순간의 런타임 오류를 막는다
-constexpr std::array<std::string_view, 3> kPlayerAttackTags{"slash1", "slash2", "airslash"};
+constexpr std::array<std::string_view, 7> kPlayerAttackTags{"slash1",    "slash2",    "slash3",     "airslash",
+                                                            "dashslash", "wallslash", "chargeslash"};
 
 const loom::FolderFile* FindFile(const std::vector<loom::FolderFile>& files, std::string_view fileName) {
     for (const loom::FolderFile& file : files) {

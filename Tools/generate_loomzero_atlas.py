@@ -63,6 +63,8 @@ PALETTE = {
     "p": ("PurpleDark", (110, 52, 140, 255)),
     "P": ("Purple", (192, 102, 224, 255)),
     "k": ("Pink", (255, 110, 160, 255)),
+    "m": ("Mint", (120, 245, 160, 255)),
+    "M": ("MintLight", (225, 255, 230, 255)),
 }
 
 
@@ -74,6 +76,7 @@ SPRITE_GLOW = {
     "EnemyShot": {"W": 3.0, "k": 2.0, "r": 1.5},
     "Explosion": {"W": 4.0, "y": 3.0, "o": 2.0, "R": 1.5},
     "Spark": {"W": 3.0, "y": 2.0, "C": 2.0},
+    "SaberSpark": {"W": 3.0, "m": 2.0, "M": 2.5},
     "Torch": {"W": 3.0, "y": 2.0, "o": 1.5},
 }
 
@@ -234,12 +237,15 @@ def projectile_sprites():
                     g.put(x, y, "y" if i >= 1 else "W")
         explosion.append(g)
     spark = [grid_from([".y.", "yWy", ".y."]), grid_from([".C.", "CWC", ".C."])]
+    # 세이버 충전 불꽃. 모으는 중은 박하색, 다 모으면 밝은 박하색 X 자다(베기 궤적과 같은 색)
+    saber_spark = [grid_from([".m.", "mWm", ".m."]), grid_from(["M.M", ".W.", "M.M"])]
     return {
         "Shot": shot,
         "ChargedShot": charged,
         "EnemyShot": enemy,
         "Explosion": explosion,
         "Spark": spark,
+        "SaberSpark": saber_spark,
     }
 
 

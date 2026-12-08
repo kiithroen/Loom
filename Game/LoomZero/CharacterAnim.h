@@ -47,7 +47,8 @@ inline constexpr std::string_view kDamagedOverlayTag = "cracks";
 inline constexpr std::string_view kAttackBox = "attack";
 
 // dir 의 *.json 을 read 로 읽어 플레이어와 SpawnGlyphs 의 스크립트(시트가 없는 것으로 표시한 스크립트는 뺀다)마다 시트 하나씩 그 순서로 out 에 채운다. 다른 JSON 은 읽지 않는다.
-// 플레이어 시트는 PlayerAnimTag 가 고르는 태그와 베기 태그(slash1·slash2·airslash), 공격 상자(kAttackBox)와 같은 이름 이벤트를,
+// 플레이어 시트는 PlayerAnimTag 가 고르는 태그와 베기 태그(slash1·slash2·slash3·airslash·dashslash·wallslash·chargeslash),
+// 공격 상자(kAttackBox)와 같은 이름 이벤트를,
 // 잡몹 시트는 idle 을 가져야 한다.
 // 시트가 없거나 읽기에 실패하거나 태그가 모자라면 error 에 "파일 이름: 까닭"을 넣고 out 을 그대로 둔다
 bool LoadCharacterSheets(const std::filesystem::path& dir, std::vector<CharacterSheet>& out, std::string& error,

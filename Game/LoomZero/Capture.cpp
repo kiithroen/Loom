@@ -1,8 +1,10 @@
 // LoomZero 화면 확인용 캡처 도구(데스크톱 전용). 숨긴 창에서 정해진 입력으로 월드를 돌려 정해진 틱의 화면을 한 장의 PNG 시트로 모은다.
 // 게임과 같은 HDR 캔버스·블룸 설정(BloomSettings)과 UI 레이어(kUiScale)로 그리고 화면 배율 kFrameScale 에서 최종 패스를 거친 화면을 찍는다.
-// 사용: loom_loomzero_capture [slash|shot|hurt|climb|pit|turret|boss|spike|practice|zoom|outdoor] <출력.png>. 장면을 주지 않으면 시작 방을 오른쪽으로 달리고(막히면 점프·벽점프, 정해진 틱에 대시,
+// 사용: loom_loomzero_capture [slash|saber|shot|hurt|climb|pit|turret|boss|spike|practice|zoom|outdoor] <출력.png>. 장면을 주지 않으면 시작 방을 오른쪽으로 달리고(막히면 점프·벽점프, 정해진 틱에 대시,
 // 바로 앞에 잡몹이 있으면 베기를 연달아 누른다), slash 는 Stage2 왼쪽 문 앞에 서서 다가오는 잡몹을 땅 베기 2연타로 쓰러뜨린 뒤 뛰어
 // 공중 베기를 하고, 베기 태그·프레임이 바뀌거나 잡몹이 맞을 때마다 판정 테두리를 덧그려 찍는다.
+// saber 는 고정한 작은 방에서 땅 베기 3연타, 대시 베기, 버스터와 함께 모은 차지 베기, 벽 베기를 차례로 쓰고, 그 베기 태그·프레임이 바뀔 때와
+// 충전 단계가 오를 때, 다 모은 뒤 불꽃이 도는 동안 판정 테두리를 덧그려 찍는다.
 // shot 은 같은 자리에서 일반 샷을 몇 발 쏜 뒤 샷 키를 눌러 모았다가 떼어 차지샷을 내는 모습을 정해진 틱에 찍는다.
 // hurt 는 시작점에서 베기 없이 오른쪽으로 달려 잡몹과 부딪히고, 처음 맞은 틱부터 정해진 틱 뒤의 화면(피격 색수차가 줄어드는 모습)을 찍는다.
 // climb 은 Stage2 오른쪽 문으로 세로로 긴 Shaft 에 들어가 오른쪽 벽을 벽점프로 올라 위쪽 턱에 선 뒤 턱에서 떨어져 바닥으로 내려오고,
@@ -17,7 +19,7 @@
 // 방 밖까지 보이는 큰 줌 아웃을 로직 화면 테두리와 함께 찍는다.
 // outdoor 는 원경이 있는 야외 방 Outdoor 로 워프해 원경을 시험한다: 축소 배율에서 원래 화면으로 들어온 뒤 오른쪽으로 달려 언덕을 넘고
 // (레이어가 깊이마다 다르게 흐르고 카메라를 따라 위아래로 움직인다), 달리는 채로 크게 줄였다가 돌아오는 모습을 찍는다.
-// turret·pit·climb·boss·spike·practice·zoom·outdoor 는 기대한 움직임이 나오지 않으면 실패(종료 코드 1)다
+// saber·turret·pit·climb·boss·spike·practice·zoom·outdoor 는 기대한 움직임이 나오지 않으면 실패(종료 코드 1)다
 #include <algorithm>
 #include <array>
 #include <cstdlib>
@@ -137,6 +139,30 @@ constexpr int kSpikeAirAfter = 14;
 constexpr std::array<int, 3> kSpikeDeathOffsets{0, 6, 14};
 constexpr int kSpikeRespawnAfter = 10;
 constexpr int kSpikeTickLimit = 600;
+
+// saber 장면: 고정한 작은 방(오른쪽에 벽 턱)에서 단계마다 기술 하나를 쓰고, 그 베기가 끝나 kSaberGapTicks 틱 쉰 뒤 다음 단계로 넘어간다.
+// 3연타는 단계 시작에서 kSaberComboTicks 틱에 누르고 2타 중에 한 번 더 누른다. 차지 베기는 베기와 샷을 함께 눌러 둘 다 다 모인 뒤
+// kSaberChargeHoldTicks 틱 더 누르고 있다가 함께 뗀다. 벽 베기는 오른쪽 벽까지 걸어가 뛰어 벽 미끄럼 중에 벤다.
+// kSaberTags 의 태그·프레임이 바뀔 때, 세이버 충전 단계가 오를 때, 다 모은 뒤 kSaberSparkEvery 틱마다 찍는다. kSaberTickLimit 안에
+// 네 베기가 모두 나오고 버스터와 세이버가 함께 다 모이지 않으면 실패다
+constexpr std::string_view kSaberRoomText =
+    "####################\n"
+    "#..................#\n"
+    "#..................#\n"
+    "#..................#\n"
+    "#.............######\n"
+    "#.............######\n"
+    "#.............######\n"
+    "#.............######\n"
+    "#.P...........######\n"
+    "####################\n";
+constexpr std::array<int, 2> kSaberComboTicks{10, 16};
+constexpr int kSaberGapTicks = 12;
+constexpr int kSaberChargeHoldTicks = 13;
+constexpr int kSaberSparkEvery = 4;
+constexpr int kSaberTickLimit = 1200;
+// 단계 순서(SaberBot::Phase)대로 그 단계에서 나와야 하는 베기 태그
+constexpr std::array<std::string_view, 4> kSaberTags{"slash3", "dashslash", "chargeslash", "wallslash"};
 
 // zoom 장면: 첫 틱에 kZoomIntroFrom 배율에서 kZoomIntroTicks 틱 동안 1 로 들어오고, kZoomRunTick 부터 오른쪽으로 달린다.
 // kZoomFocusTick 에 첫 잡몹(없으면 플레이어)으로 kZoomFocusTicks 틱 동안 kZoomFocusZoom 배 당기고, kZoomReturnTick 에 같은 틱 수로 되돌아온다.
@@ -273,6 +299,75 @@ struct SlashBot {
             return in;
         }
         in.attackPressed = tick == jumpTick + kAirSlashDelay;
+        return in;
+    }
+};
+
+// saber 장면의 입력. 단계마다 kSaberTags 의 그 단계 베기를 쓰고, 그 베기가 끝나고(대시도 끝나고) kSaberGapTicks 틱이 지나면 다음 단계로 넘어간다
+struct SaberBot {
+    enum class Phase { Combo, Dash, Charge, Wall, Done };
+    Phase phase = Phase::Combo;
+    int phaseStart = 0;    // 이 단계를 시작한 틱
+    int finishedAt = -1;   // 이 단계의 베기가 끝난 틱
+    bool used = false;     // 이 단계의 베기가 나왔는지
+    bool queued3 = false;  // Combo: 2타 중에 3타를 눌렀는지
+    int fullSince = -1;    // Charge: 버스터와 세이버가 모두 다 모인 틱
+    float lastX = -1.0f;   // Wall: 지난 틱의 몸통 x
+
+    loomzero::Input Next(const loomzero::World& world, int tick) {
+        const loomzero::Player& p = world.PlayerState();
+        const bool swinging = world.IsSwinging();
+        const std::string_view tag = swinging ? std::string_view(p.swing.tag) : std::string_view{};
+        if (phase == Phase::Done) {
+            return {};
+        }
+        used = used || tag == kSaberTags[static_cast<size_t>(phase)];
+        if (used && finishedAt < 0 && !swinging && p.dashTicks == 0) {
+            finishedAt = tick;
+        }
+        if (finishedAt >= 0) {
+            if (tick < finishedAt + kSaberGapTicks) {
+                return {};
+            }
+            phase = static_cast<Phase>(static_cast<int>(phase) + 1);
+            phaseStart = tick;
+            finishedAt = -1;
+            used = false;
+        }
+        const int t = tick - phaseStart;
+        loomzero::Input in;
+        switch (phase) {
+            case Phase::Combo:
+                in.attackPressed = t == kSaberComboTicks[0] || t == kSaberComboTicks[1];
+                if (tag == "slash2" && !queued3) {
+                    queued3 = true;
+                    in.attackPressed = true;
+                }
+                break;
+            case Phase::Dash:
+                in.moveX = t == 0 ? 1 : 0;
+                in.dashPressed = t == 0;
+                in.attackPressed = t == 1;
+                break;
+            case Phase::Charge: {
+                if (p.saberCharge == 2 && p.charge == 2 && fullSince < 0) {
+                    fullSince = tick;
+                }
+                const bool hold = !used && (fullSince < 0 || tick < fullSince + kSaberChargeHoldTicks);
+                in.attackPressed = in.shotPressed = t == 0;
+                in.attackHeld = in.shotHeld = hold;
+                break;
+            }
+            case Phase::Wall:
+                in.moveX = 1;
+                in.jumpHeld = true;
+                in.jumpPressed = p.body.grounded && p.body.x <= lastX && !swinging;
+                in.attackPressed = p.wallSliding && !used;
+                lastX = p.body.x;
+                break;
+            case Phase::Done:
+                break;
+        }
         return in;
     }
 };
@@ -439,6 +534,7 @@ void FinishBoss(loomzero::World& world) {
 int main(int argc, char** argv) {
     const std::string_view scene = argc == 3 ? std::string_view(argv[1]) : std::string_view{};
     const bool slashScene = scene == "slash";
+    const bool saberScene = scene == "saber";
     const bool shotScene = scene == "shot";
     const bool hurtScene = scene == "hurt";
     const bool climbScene = scene == "climb";
@@ -449,14 +545,14 @@ int main(int argc, char** argv) {
     const bool practiceScene = scene == "practice";
     const bool zoomScene = scene == "zoom";
     const bool outdoorScene = scene == "outdoor";
-    if (argc < 2 || argc > 3 || (argc == 3 && !slashScene && !shotScene && !hurtScene && !climbScene && !pitScene && !turretScene &&
+    if (argc < 2 || argc > 3 || (argc == 3 && !slashScene && !saberScene && !shotScene && !hurtScene && !climbScene && !pitScene && !turretScene &&
                                  !bossScene && !spikeScene && !practiceScene && !zoomScene && !outdoorScene)) {
-        std::fprintf(stderr, "사용: loom_loomzero_capture [slash|shot|hurt|climb|pit|turret|boss|spike|practice|zoom|outdoor] <출력.png>\n");
+        std::fprintf(stderr, "사용: loom_loomzero_capture [slash|saber|shot|hurt|climb|pit|turret|boss|spike|practice|zoom|outdoor] <출력.png>\n");
         return 2;
     }
     const char* outPath = argv[argc - 1];
     std::span<const int> captureTicks = kRunTicks;
-    if (slashScene || hurtScene || climbScene || pitScene || turretScene || bossScene || spikeScene || practiceScene) {
+    if (slashScene || saberScene || hurtScene || climbScene || pitScene || turretScene || bossScene || spikeScene || practiceScene) {
         captureTicks = {};
     }
     if (shotScene) {
@@ -480,10 +576,10 @@ int main(int argc, char** argv) {
     std::string err;
     const std::filesystem::path dir = framework::DesktopAssetDir(LOOM_LOOMZERO_DIR);
     loomzero::SpriteSheet art;
-    // turret·spike 장면은 프로젝트 방 대신 고정한 작은 방 하나를 쓴다
-    const bool roomsLoaded = turretScene || spikeScene ? true : world.LoadRoomDirectory(dir / "Rooms", err);
+    // saber·turret·spike 장면은 프로젝트 방 대신 고정한 작은 방 하나를 쓴다
+    const bool roomsLoaded = saberScene || turretScene || spikeScene ? true : world.LoadRoomDirectory(dir / "Rooms", err);
     if (!roomsLoaded || !world.LoadScripts(dir / "Scripts", err) || (turretScene && !world.LoadRoomText("Turret", kTurretRoomText, err)) ||
-        (spikeScene && !world.LoadRoomText("Spike", kSpikeRoomText, err)) ||
+        (spikeScene && !world.LoadRoomText("Spike", kSpikeRoomText, err)) || (saberScene && !world.LoadRoomText("Saber", kSaberRoomText, err)) ||
         !world.LoadSprites(dir / "Assets", err) || !art.Load(dir, world.Sprites(), err)) {
         std::fprintf(stderr, "리소스 로드 실패: %s\n", err.c_str());
         framework::UnloadDebugFont();
@@ -555,6 +651,11 @@ int main(int argc, char** argv) {
         float lastX = -1.0f;
         std::vector<int> hurtCaptureTicks;  // hurt 장면: 처음 맞은 틱에 kHurtOffsets 를 더한 틱. 맞기 전에는 비어 있다
         SlashBot slashBot;
+        SaberBot saberBot;
+        std::array<bool, kSaberTags.size()> saberSeen{};  // saber 장면: kSaberTags 의 베기가 나왔는지
+        bool saberBothFull = false;         // saber 장면: 버스터와 세이버가 함께 다 모였는지
+        int saberFullTick = -1;             // saber 장면: 세이버가 다 모인 틱
+        int lastSaberCharge = 0;            // saber 장면: 지난 틱의 세이버 충전 단계
         int kills = 0;                      // slash 장면: 쓰러뜨린 잡몹 수
         bool airSlashDone = false;          // slash 장면: 공중 베기가 끝났는지
         std::string lastTag;                // slash 장면: 지난 틱의 플레이어 태그와 프레임
@@ -602,12 +703,15 @@ int main(int argc, char** argv) {
             limit = climbScene ? kClimbTickLimit : (pitScene ? kPitTickLimit : (turretScene ? kTurretTickLimit : limit));
             limit = bossScene ? kBossTickLimit : (spikeScene ? kSpikeTickLimit : limit);
             limit = practiceScene ? kPracticeTickLimit : limit;
+            limit = saberScene ? kSaberTickLimit : limit;
             if (tick > (limit > 0 ? limit : captureTicks.back())) {
                 break;
             }
             loomzero::Input in;
             if (slashScene) {
                 in = slashBot.Next(world, tick);
+            } else if (saberScene) {
+                in = saberBot.Next(world, tick);
             } else if (shotScene) {
                 in = ShotBot(tick);
             } else if (hurtScene) {
@@ -790,7 +894,24 @@ int main(int argc, char** argv) {
                 capture = tick == 1 || at(spikeJumpTick, kSpikeAirAfter) || marked || at(spikeRespawnTick, kSpikeRespawnAfter);
                 sceneDone = spikeRespawnTick >= 0 && tick >= spikeRespawnTick + kSpikeRespawnAfter;
             }
-            bool showBoxes = slashScene;
+            bool showBoxes = slashScene || saberScene;
+            if (saberScene) {
+                const bool swinging = world.IsSwinging();
+                bool newTag = false;
+                for (size_t i = 0; i < kSaberTags.size(); ++i) {
+                    const bool now = swinging && tag == kSaberTags[i];
+                    saberSeen[i] = saberSeen[i] || now;
+                    newTag = newTag || now;
+                }
+                saberBothFull = saberBothFull || (player.saberCharge == 2 && player.charge == 2);
+                saberFullTick = player.saberCharge == 2 ? (saberFullTick < 0 ? tick : saberFullTick) : -1;
+                const bool spark = saberFullTick >= 0 && tick > saberFullTick && (tick - saberFullTick) % kSaberSparkEvery == 0;
+                sceneDone = saberBot.phase == SaberBot::Phase::Done;
+                capture = (newTag && (tag != lastTag || frame != lastFrame)) || player.saberCharge > lastSaberCharge || spark || sceneDone;
+                lastTag = swinging ? tag : std::string{};
+                lastFrame = frame;
+                lastSaberCharge = player.saberCharge;
+            }
             if (practiceScene) {
                 if (!world.EnemyShots().empty() && practiceShotTick < 0) {
                     practiceShotTick = tick;
@@ -872,7 +993,11 @@ int main(int argc, char** argv) {
                 }
                 char label[64];
                 loomzero::HitBox box;
-                if (slashScene) {
+                if (saberScene) {
+                    // 세이버 장면: 베는 중이면 태그와 태그 안 프레임, 베기 상자가 켜졌으면 A, 세이버·버스터 충전 단계, 움직임
+                    std::snprintf(label, sizeof(label), "t%d %s f%d%s sc%d bc%d%s", tick, world.IsSwinging() ? tag.c_str() : "-", frame,
+                                  world.PlayerAttackBox(box) ? " A" : "", player.saberCharge, player.charge, motion);
+                } else if (slashScene) {
                     // 베기 장면: 태그와 태그 안 프레임, 베기 상자가 켜졌으면 A, 잡몹이 맞았으면 H, 남은 잡몹 수
                     std::snprintf(label, sizeof(label), "t%d %s f%d%s%s mobs %zu", tick, tag.c_str(), frame,
                                   world.PlayerAttackBox(box) ? " A" : "", hit ? " H" : "", world.Mobs().Size());
@@ -932,6 +1057,12 @@ int main(int argc, char** argv) {
                 }
                 sheet.Add(screen, label);
             }
+        }
+        if (saberScene && (!sceneDone || !saberBothFull || std::find(saberSeen.begin(), saberSeen.end(), false) != saberSeen.end())) {
+            std::fprintf(stderr, "saber 장면: %d 틱 안에 3타(%s)·대시 베기(%s)·차지 베기(%s)·벽 베기(%s)를 모두 쓰지 못했거나 버스터와 세이버를 함께 다 모으지(%s) 못했다\n",
+                         kSaberTickLimit, saberSeen[0] ? "예" : "아니오", saberSeen[1] ? "예" : "아니오", saberSeen[2] ? "예" : "아니오",
+                         saberSeen[3] ? "예" : "아니오", saberBothFull ? "예" : "아니오");
+            code = 1;
         }
         if (shotScene && (!sawShot || !sawCharged)) {
             std::fprintf(stderr, "shot 장면: 일반 샷(%s)과 차지샷(%s)이 모두 나가지 않았다\n", sawShot ? "나감" : "안 나감",

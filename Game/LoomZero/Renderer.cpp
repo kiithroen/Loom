@@ -375,16 +375,22 @@ void DrawPlayer(const SpriteSheet& sheet, const World& world, const Player& play
         DrawBoxShape(b, view, flash ? WHITE : kPlayer);
     }
 
-    // 충전 중이면 불꽃 셋이 몸 둘레를 돈다. 다 모으면 색이 바뀌고 더 빨리 돈다
-    if (player.charge > 0) {
-        const bool full = player.charge >= 2;
-        const float spin = full ? 21.0f : 10.8f;  // rad/s
+    // 충전 중이면 불꽃 셋이 몸 둘레를 돈다. 다 모으면 모양·색이 바뀌고 더 빨리 돈다. 버스터 충전은 시계 방향, 세이버 충전은 반대 방향으로
+    // 조금 안쪽을 돌아 둘을 함께 모아도 구별된다
+    const auto drawSparks = [&](int level, const atlas::Sprite (&sprites)[2], float direction, float rx, float ry) {
+        if (level <= 0) {
+            return;
+        }
+        const bool full = level >= 2;
+        const float spin = (full ? 21.0f : 10.8f) * direction;  // rad/s
         for (int i = 0; i < 3; ++i) {
             const float angle = static_cast<float>(tick) * framework::PerTick(spin) + static_cast<float>(i) * 2.0944f;
-            const atlas::Sprite& spark = atlas::kSpark[full ? 1 : 0];
-            sheet.Draw(spark, ScreenX(b.x + std::cos(angle) * 11.0f, view) - 1, ScreenY(b.y + std::sin(angle) * 13.0f, view) - 1);
+            const atlas::Sprite& spark = sprites[full ? 1 : 0];
+            sheet.Draw(spark, ScreenX(b.x + std::cos(angle) * rx, view) - 1, ScreenY(b.y + std::sin(angle) * ry, view) - 1);
         }
-    }
+    };
+    drawSparks(player.charge, atlas::kSpark, 1.0f, 11.0f, 13.0f);
+    drawSparks(player.saberCharge, atlas::kSaberSpark, -1.0f, 9.0f, 11.0f);
 }
 
 void DrawMob(const SpriteSheet& sheet, const World& world, const Mob& mob, const View& view) {
