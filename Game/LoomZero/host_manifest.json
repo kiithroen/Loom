@@ -11,7 +11,7 @@
     },
     {
       "name": "Sfx",
-      "members": { "Jump": 0, "Land": 1, "Dash": 2, "Slash": 3, "SlashFinish": 4, "ChargeSlash": 5, "Shot": 6, "ChargedShot": 7, "ChargeReady": 8, "ShotHit": 9, "SaberHit": 10, "Deflect": 11, "Parry": 12, "Cut": 13, "Dodge": 14, "Explode": 15, "BossExplode": 16, "EnemyShot": 17, "PlayerHurt": 18, "PlayerDie": 19, "Door": 20 }
+      "members": { "Jump": 0, "Land": 1, "Dash": 2, "Slash": 3, "SlashFinish": 4, "ChargeSlash": 5, "Shot": 6, "ChargedShot": 7, "ChargeReady": 8, "ShotHit": 9, "SaberHit": 10, "Deflect": 11, "Cut": 12, "Dodge": 13, "Explode": 14, "BossExplode": 15, "EnemyShot": 16, "PlayerHurt": 17, "PlayerDie": 18, "Door": 19 }
     }
   ],
   "functions": [

@@ -140,7 +140,6 @@ void World::RegisterHost() {
         shot.vx = velocity.x;
         shot.vy = velocity.y;
         shot.damage = static_cast<int>(std::max<int64_t>(damage, 0));
-        shot.shooter = m.instance;
         enemyShots_.push_back(shot);
         EmitSfx(Sfx::EnemyShot);
     });
@@ -226,7 +225,6 @@ void World::RegisterHost() {
                           swing.move = player->wallSliding ? SwingMove::Stand : SwingMove::Free;
                       }
                       swing.hitMobs.clear();
-                      swing.boxTicks = -1;
                       // 베기로 바꾸면(대시 베기 포함) 저스트 대시 창이 닫힌다
                       player->dodgeTicks = 0;
                       // 대기 중에 플레이어가 쓰러지거나 다시 시작할 수 있으므로 번호로 다시 찾는다

@@ -1072,7 +1072,7 @@ int World::SpawnStressMobs(int count) {
 // (효과 틱보다 먼저 쏘아도 정한 틱 수만큼 그려진다)
 bool World::Fire(Player& player, bool charged) {
     if (!charged) {
-        const auto normal = std::count_if(shots_.begin(), shots_.end(), [](const Shot& s) { return !s.charged && !s.reflected; });
+        const auto normal = std::count_if(shots_.begin(), shots_.end(), [](const Shot& s) { return !s.charged; });
         if (normal >= kTuning.maxShots) {
             return false;
         }
@@ -1104,7 +1104,7 @@ bool World::OutOfView(float x, float y, float radius) const {
 
 // 샷을 옮기고 화면 밖으로 나간 샷을 지운다. 플레이어 샷은 지형을 모두 지나가므로 벽 너머의 잡몹도 맞는다. 남은 샷은 잡몹 표 순서로
 // 피격 판정(MobHurtBox)과 처음 겹친 살아 있는 잡몹 하나를 맞히고 사라진다. 막는 잡몹에 맞으면 피해 없이 뒤쪽 위로 튕겨 나가고, 튕긴 샷은 잡몹을 더 맞히지 않는다.
-// 맞히거나 튕기면 닿은 자리에 불꽃을 남기고, 차지샷이나 되돌린 적 탄이 맞히면 히트스톱과 약한 흔들림을 건다(일반 샷은 걸지 않는다).
+// 맞히거나 튕기면 닿은 자리에 불꽃을 남기고, 차지샷이 맞히면 히트스톱과 약한 흔들림을 건다(일반 샷은 걸지 않는다).
 // 쓰러진 잡몹 칸은 샷을 다 돈 뒤 Compact 로 걷어 낸다
 void World::MoveShots() {
     bool killed = false;
@@ -1127,21 +1127,12 @@ void World::MoveShots() {
                     shot.vy = -std::fabs(shot.vx);
                     shot.deflected = true;
                 } else {
-                    if (shot.charged || shot.reflected) {
+                    if (shot.charged) {
                         Hitstop(kTuning.chargedShotHitstopTicks);
                         shake_.Add(kTuning.shakeLightPx, kTuning.shakeLightTicks);
                     }
-                    HitSparkKind spark = HitSparkKind::Shot;
-                    DamageSource source = DamageSource::Shot;
-                    if (shot.reflected) {
-                        spark = HitSparkKind::Parry;
-                        source = DamageSource::Reflect;
-                    } else if (shot.charged) {
-                        spark = HitSparkKind::ChargedShot;
-                        source = DamageSource::ChargedShot;
-                    }
-                    AddHitSpark(hurt, shot.x, shot.y, spark, dir);
-                    killed = HitMob(m, shot.damage, source) || killed;
+                    AddHitSpark(hurt, shot.x, shot.y, shot.charged ? HitSparkKind::ChargedShot : HitSparkKind::Shot, dir);
+                    killed = HitMob(m, shot.damage, shot.charged ? DamageSource::ChargedShot : DamageSource::Shot) || killed;
                     gone = true;
                 }
                 break;
@@ -1170,21 +1161,14 @@ void World::MoveEnemyShots() {
 
 // 베기 상자와 잡몹 피격 판정(MobHurtBox)이 겹치면 맞는다. 상자들은 지난 틱 끝에 그린 프레임으로 잰다(자리는 이번 틱 물리 뒤 몸통 기준). 쓰러진 잡몹 칸은 다 돈 뒤 Compact 로 걷어 낸다.
 // 맞은 잡몹은 인스턴스 번호로 적어 두어 같은 베기의 다음 프레임에서 다시 맞지 않는다. 맞힐 때마다 불꽃을 남기고 베기 피해에 비례한
-// 히트스톱을 걸며, 차지 베기면 약하게 흔든다
+// 히트스톱을 걸며, 차지 베기면 약하게 흔든다. 잡몹보다 먼저 상자에 닿은 적 탄을 지운다
 void World::PlayerAttack() {
     Player& p = player_;
     HitBox box;
-    const bool boxOn = PlayerAttackBox(box);
-    if (p.swing.boxTicks >= 0) {
-        ++p.swing.boxTicks;
-    } else if (boxOn) {
-        p.swing.boxTicks = 0;
-    }
-    if (!boxOn) {
+    if (!PlayerAttackBox(box)) {
         return;
     }
-    // 잡몹보다 먼저 탄을 보므로 같은 틱에 상자에 닿은 탄은 잡몹을 베기 전에 되돌아간다. 되돌린 탄은 다음 틱 MoveShots 부터 움직인다
-    ParryShots(box);
+    CutShots(box);
     if (p.swing.damage <= 0) {
         return;
     }
@@ -1213,49 +1197,15 @@ void World::PlayerAttack() {
     }
 }
 
-// 되돌린 탄은 쏜 잡몹이 살아 있으면 그 피격 판정 가운데로, 없으면 온 쪽으로 날아간다(움직이지 않던 탄은 플레이어가 보는 쪽). 피해와 속도는 튜닝 값이고
-// 크기는 적 탄 그대로다. 불꽃은 탄 가운데를 베기 상자 안으로 당긴 자리에 남는다
-void World::ParryShots(const HitBox& box) {
-    if (!practice_.saberParry) {
-        return;
-    }
-    const bool reflect = player_.swing.boxTicks < kTuning.parryWindowTicks;
+// 불꽃은 탄 가운데를 베기 상자 안으로 당긴 자리에 플레이어가 보는 쪽을 보고 남는다
+void World::CutShots(const HitBox& box) {
     const int facing = player_.body.facing;
     std::erase_if(enemyShots_, [&](const EnemyShot& shot) {
         if (!framework::CircleBoxOverlap(shot, box)) {
             return false;
         }
-        if (!reflect) {
-            AddHitSpark(box, shot.x, shot.y, HitSparkKind::Cut, facing);
-            EmitSfx(Sfx::Cut);
-            return true;
-        }
-        float dx = -shot.vx;
-        float dy = -shot.vy;
-        if (const Mob* shooter = mobs_.Find(shot.shooter)) {
-            const HitBox target = MobHurtBox(*shooter);
-            dx = target.x - shot.x;
-            dy = target.y - shot.y;
-        }
-        float length = std::hypot(dx, dy);
-        if (length <= 0.0f) {
-            dx = static_cast<float>(facing);
-            dy = 0.0f;
-            length = 1.0f;
-        }
-        Shot back;
-        back.x = shot.x;
-        back.y = shot.y;
-        back.radius = shot.radius;
-        back.vx = dx / length * kTuning.parryShotSpeed;
-        back.vy = dy / length * kTuning.parryShotSpeed;
-        back.damage = kTuning.parryShotDamage;
-        back.reflected = true;
-        back.startX = shot.x;
-        shots_.push_back(back);
-        AddHitSpark(box, shot.x, shot.y, HitSparkKind::Parry, facing);
-        EmitSfx(Sfx::Parry);
-        Hitstop(kTuning.parryHitstopTicks);
+        AddHitSpark(box, shot.x, shot.y, HitSparkKind::Cut, facing);
+        EmitSfx(Sfx::Cut);
         return true;
     });
 }

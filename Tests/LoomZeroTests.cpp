@@ -9849,25 +9849,38 @@ script Player
     return NoRuntimeErrors(world.RuntimeErrors(), reason);
 }
 
-// --- 세이버 패링 ---
+// --- 세이버 탄 지우기 ---
 
-// 패링 시험의 적 탄 속도(px/s). 플레이어 쪽으로 느리게 오르며 날아가 베기를 누른 뒤 상자가 켜질 때까지 상자 안에 머무는 자리 잡기 값이다
-constexpr loom::Vec2 kParryBaitVelocity{-30.0f, -6.0f};
-// 쏜 잡몹이 쏜 뒤 플레이어 반대쪽으로 걷는 속도(px/s, 걷기는 바라보는 쪽 기준이라 음수가 뒤로 간다). 되돌린 탄의 겨냥이 온 길과 갈라지게 하는 자리 잡기 값이다
-constexpr float kParryShooterWalk = -30.0f;
+// 탄 지우기 시험의 날아오는 적 탄 속도(px/s). 플레이어 쪽으로 느리게 오르며 날아가 베기를 누른 뒤 상자가 켜질 때까지 상자 자리 안에 머무는
+// 자리 잡기 값이다
+constexpr loom::Vec2 kCutBaitVelocity{-30.0f, -6.0f};
+// 둘째 탄을 쏘기 전에 잡몹이 걸어갈 거리(칸)와 속도(px/s). 둘째 탄이 첫 탄 자리의 베기 상자에 닿지 않게 떨어뜨리는 자리 잡기 값이다
+constexpr float kCutApartTiles = 4.0f;
+constexpr float kCutApartWalk = 60.0f;
 
-// 이번 틱에 새로 생긴 kind 불꽃 수. 이번 틱에 생긴 불꽃은 남은 틱이 hitSparkTicks 그대로다
-int NewSparks(const loomzero::World& world, loomzero::HitSparkKind kind) {
-    return static_cast<int>(std::count_if(world.HitSparks().begin(), world.HitSparks().end(), [kind](const loomzero::HitSpark& s) {
-        return s.kind == kind && s.ticks == kTuning.hitSparkTicks;
-    }));
+// 이번 틱에 새로 생긴 kind 불꽃(생긴 순서). 이번 틱에 생긴 불꽃은 남은 틱이 hitSparkTicks 그대로다
+std::vector<loomzero::HitSpark> NewSparks(const loomzero::World& world, loomzero::HitSparkKind kind) {
+    std::vector<loomzero::HitSpark> out;
+    for (const loomzero::HitSpark& s : world.HitSparks()) {
+        if (s.kind == kind && s.ticks == kTuning.hitSparkTicks) {
+            out.push_back(s);
+        }
+    }
+    return out;
 }
 
-// 패링 시험 배치. 실제 Player 스크립트와 시트에 ShooterOrder 로 쏘는 Walker(kShotRoom 오른쪽)를 붙여 띄운다. 먼저 빈자리에서 한 번 베어
-// 켜진 공격 상자의 자리(몸통 가운데·발 기준)를 재고, 잡몹이 velocity 로 한 발 쏘고 walk 로 걷게 한 뒤(killShooter 면 쏘자마자 쓰러뜨린다),
-// 움직이는 탄이면 쏜 자리에서 세 칸 날아갈 때까지 기다려 탄이 공격 상자 가운데에 오는 자리로 플레이어를 옮긴다.
-// 끝나면 플레이어는 오른쪽을 보고 서 있고, 탄은 상자 자리 안·피격 판정 밖이며, 다음 틱에 베기를 누르면 된다
-bool SetUpParry(loomzero::World& world, ShooterOrder& order, loom::Vec2 velocity, float walk, bool killShooter, std::string& reason) {
+// 베기 상자가 처음 켜진 프레임의 상자 자리. 몸통 가운데·발 기준으로 적어 두고 지금 몸통으로 월드 사각형을 만든다
+struct SlashReach {
+    float offsetX = 0.0f;
+    float offsetY = 0.0f;
+    float w = 0.0f;
+    float h = 0.0f;
+    loomzero::HitBox At(const loomzero::Body& b) const { return {b.x + offsetX, Bottom(b) + offsetY, w, h}; }
+};
+
+// 탄 지우기 시험 배치. 실제 Player 스크립트와 시트에 ShooterOrder 로 쏘는 Walker(kShotRoom 오른쪽)를 붙여 띄우고, 빈자리에서 한 번 베어
+// 상자가 처음 켜진 프레임의 자리를 reach 에 잰다. 끝나면 플레이어는 오른쪽을 보고 서 있고 베기는 끝나 있다
+bool SetUpSaberCut(loomzero::World& world, ShooterOrder& order, SlashReach& reach, std::string& reason) {
     if (!LoadShooterModule(world, order, reason) || !world.LoadSprites(LoomZeroAssets(), reason) ||
         !world.LoadRoomText("test", kShotRoom, reason)) {
         return false;
@@ -9886,8 +9899,7 @@ bool SetUpParry(loomzero::World& world, ShooterOrder& order, loom::Vec2 velocity
         reason = "빈자리에서 벤 베기의 공격 상자가 켜지지 않았다";
         return false;
     }
-    const float offsetX = box.x - player.body.x;
-    const float offsetY = box.y - Bottom(player.body);
+    reach = {box.x - player.body.x, box.y - Bottom(player.body), box.w, box.h};
     for (int t = 0; world.IsSwinging() && t < kTickLimit; ++t) {
         world.Step(Hold(0));
     }
@@ -9896,257 +9908,291 @@ bool SetUpParry(loomzero::World& world, ShooterOrder& order, loom::Vec2 velocity
         reason = "검사 배치가 틀렸다: 빈자리 베기가 끝나지 않았거나 오른쪽을 보지 않는다";
         return false;
     }
-    order.velocity = velocity;
-    order.damage = 1;
-    order.walk = walk;
-    FireStep(world, order);
-    if (world.EnemyShots().size() != 1) {
-        reason = "잡몹이 적 탄을 한 발 쏘지 않았다";
-        return false;
-    }
-    const float startX = world.EnemyShots().front().x;
-    if (killShooter) {
-        world.KillMobAt(FirstLiveMob(world));
-    }
-    for (int t = 0; velocity.x != 0.0f && world.EnemyShots().size() == 1 &&
-                    world.EnemyShots().front().x > startX - 3.0f * static_cast<float>(kTileSize) && t < kTickLimit;
-         ++t) {
-        world.Step(Hold(0));
-    }
-    if (world.EnemyShots().size() != 1) {
-        reason = "검사 배치가 틀렸다: 적 탄이 기다리는 동안 사라졌다";
-        return false;
-    }
-    world.TeleportPlayer(world.EnemyShots().front().x - offsetX, player.body.y);
-    world.Step(Hold(0));
-    const loomzero::HitBox reach{player.body.x + offsetX, Bottom(player.body) + offsetY, box.w, box.h};
-    if (world.EnemyShots().size() != 1 || !player.body.grounded || player.body.facing != 1 ||
-        !framework::CircleBoxOverlap(world.EnemyShots().front(), reach) ||
-        framework::CircleBoxOverlap(world.EnemyShots().front(), world.PlayerHurtBox())) {
-        reason = "검사 배치가 틀렸다: 적 탄이 베기 상자 자리에 오지 않았거나 피격 판정에 닿는다";
-        return false;
-    }
     return true;
 }
 
-// 패링 시험에서 적 탄이 사라진 틱의 모습
-struct ParryContact {
-    int boxTicks = -1;                  // 그 틱 뒤 Swing::boxTicks
-    int hitstop = 0;                    // 그 틱 뒤 남은 히트스톱
-    int hp = 0;                         // 그 틱 뒤 플레이어 체력
-    std::vector<loomzero::Sfx> sfx;     // 그 틱에 난 효과음
-    std::vector<loomzero::Shot> shots;  // 그 틱 뒤 플레이어 샷
-    loomzero::EnemyShot last;           // 그 틱 전 적 탄
-    int parrySparks = 0;                // 그 틱에 생긴 패링 불꽃 수
-    int cutSparks = 0;                  // 그 틱에 생긴 지움 불꽃 수
+// 플레이어를 서 있는 높이 그대로 옮겨 처음 켜질 상자의 가로 가운데가 x 에 오게 한다
+void PlaceReachAt(loomzero::World& world, const SlashReach& reach, float x) {
+    world.TeleportPlayer(x - reach.offsetX, world.PlayerState().body.y);
+}
+
+// 탄 지우기 시험에서 적 탄이 처음 줄어든 틱의 모습
+struct CutContact {
+    loomzero::HitBox box;                     // 그 틱 판정에 쓴 베기 상자(틱 전 PlayerAttackBox. 서서 베는 동안 몸통은 그대로다)
+    int onSteps = 0;                          // 베기를 누른 틱부터 그 틱까지 상자가 켜진 채 돈 틱 수
+    int hitstop = 0;                          // 그 틱 뒤 남은 히트스톱
+    int hp = 0;                               // 그 틱 뒤 플레이어 체력
+    int facing = 0;                           // 그 틱 뒤 플레이어가 보는 쪽
+    size_t left = 0;                          // 그 틱 뒤 남은 적 탄 수
+    std::vector<loomzero::Sfx> sfx;           // 그 틱에 난 효과음
+    std::vector<loomzero::Shot> shots;        // 그 틱 뒤 플레이어 샷
+    std::vector<loomzero::EnemyShot> before;  // 그 틱 전 적 탄(쏜 순서)
+    std::vector<loomzero::HitSpark> sparks;   // 그 틱에 생긴 지움 불꽃(생긴 순서)
 };
 
-// 베기를 누르고 적 탄이 사라질 때까지 돌린다. 한계 틱 안에 사라지면 true
-bool SlashUntilShotGone(loomzero::World& world, ParryContact& out, std::string& reason) {
+// 베기를 누르고 적 탄 수가 줄 때까지 돌린다. 한계 틱 안에 상자가 켜진 틱에 줄면 true
+bool SlashUntilCut(loomzero::World& world, CutContact& out, std::string& reason) {
+    const loomzero::Player& p = world.PlayerState();
     loomzero::Input input = PressAttack();
+    out.onSteps = 0;
     for (int t = 0; t < kTickLimit && !world.EnemyShots().empty(); ++t) {
-        out.last = world.EnemyShots().front();
+        loomzero::HitBox box;
+        const bool on = world.PlayerAttackBox(box);
+        out.onSteps += on ? 1 : 0;
+        out.before = world.EnemyShots();
+        const float x0 = p.body.x;
+        const float y0 = p.body.y;
         out.sfx = StepSfx(world, input);
         input = Hold(0);
-        if (world.EnemyShots().empty()) {
-            const loomzero::Player& p = world.PlayerState();
-            out.boxTicks = p.swing.boxTicks;
-            out.hitstop = world.HitstopTicks();
-            out.hp = p.hp;
-            out.shots = world.Shots();
-            out.parrySparks = NewSparks(world, loomzero::HitSparkKind::Parry);
-            out.cutSparks = NewSparks(world, loomzero::HitSparkKind::Cut);
-            return true;
+        if (world.EnemyShots().size() == out.before.size()) {
+            continue;
         }
+        if (!on) {
+            reason = "상자가 꺼진 틱에 적 탄이 지워졌다";
+            return false;
+        }
+        if (std::fabs(p.body.x - x0) > kEps || std::fabs(p.body.y - y0) > kEps) {
+            reason = "검사 배치가 틀렸다: 서서 베는 동안 몸통이 움직였다";
+            return false;
+        }
+        out.box = box;
+        out.hitstop = world.HitstopTicks();
+        out.hp = p.hp;
+        out.facing = p.body.facing;
+        out.left = world.EnemyShots().size();
+        out.shots = world.Shots();
+        out.sparks = NewSparks(world, loomzero::HitSparkKind::Cut);
+        return true;
     }
-    reason = "베기를 눌렀는데 적 탄이 사라지지 않았다";
+    reason = "베기를 눌렀는데 적 탄이 지워지지 않았다";
     return false;
 }
 
-// 되돌린 탄 하나만 있고 그 탄이 적 탄이 사라진 자리에서 dir 쪽으로 parryShotSpeed, parryShotDamage 로 나갔는지
-bool CheckReflected(const ParryContact& c, float dirX, float dirY, const char* what, std::string& reason) {
-    const float length = std::hypot(dirX, dirY);
-    if (c.shots.size() != 1 || !c.shots[0].reflected || c.shots[0].charged || c.shots[0].damage != kTuning.parryShotDamage) {
-        reason = std::string(what) + ": 적 탄이 parryShotDamage 를 주는 되돌린 샷 하나가 되지 않았다";
+// 그 틱 전 적 탄이 모두 지워졌고 Cut 소리가 탄 수만큼 났으며, 탄마다 이번 틱 자리(옮긴 뒤)를 그 틱 상자 안으로 당긴 자리에 플레이어가 보는 쪽
+// 지움 불꽃이 쏜 순서로 하나씩 있고, 히트스톱·플레이어 샷·피해가 없는지
+bool CheckCut(const CutContact& c, const std::string& what, std::string& reason) {
+    const size_t n = c.before.size();
+    if (c.left != 0 || CountSfx(c.sfx, loomzero::Sfx::Cut) != static_cast<int>(n) || c.sparks.size() != n || c.hitstop != 0 ||
+        !c.shots.empty() || c.hp != kTuning.playerMaxHp) {
+        reason = what + ": 닿은 적 탄이 모두 Cut 소리·지움 불꽃과 함께 지워지지 않았거나 히트스톱·플레이어 샷·피해가 생겼다: " + SfxList(c.sfx);
         return false;
     }
-    const loomzero::Shot& back = c.shots[0];
-    if (std::fabs(back.x - (c.last.x + PerTick(c.last.vx))) > kEps || std::fabs(back.y - (c.last.y + PerTick(c.last.vy))) > kEps ||
-        std::fabs(back.vx - dirX / length * kTuning.parryShotSpeed) > kEps ||
-        std::fabs(back.vy - dirY / length * kTuning.parryShotSpeed) > kEps) {
-        reason = std::string(what) + ": 되돌린 샷이 적 탄이 사라진 자리에서 기대한 쪽으로 parryShotSpeed 로 나가지 않았다 (" +
-                 std::to_string(back.vx) + ", " + std::to_string(back.vy) + ")";
-        return false;
-    }
-    return true;
-}
-
-// 베기 상자가 처음 켜진 뒤 parryWindowTicks 번의 판정 안에 닿은 적 탄은 쏜 잡몹의 피격 판정 가운데로 날아가는 되돌린 샷이 된다. 그 틱에
-// Parry 소리와 패링 불꽃이 나고 parryHitstopTicks 히트스톱이 걸리며 플레이어는 맞지 않는다. 히트스톱 동안 판정 수와 되돌린 샷은 멈춰 있다.
-// 되돌린 샷은 잡몹을 parryShotDamage 만큼 맞히고(피해 출처 Reflect) 차지샷처럼 히트스톱을 걸며 패링 불꽃을 남긴다
-bool RunParryReflectTest(std::string& reason) {
-    using loomzero::Sfx;
-    // 패링 값이 다른 튜닝 값(샷 속도·차지샷 피해·피격 히트스톱 등)과 우연히 같아도 가려내도록 기본값에서 비튼다
-    TuningGuard guard;
-    loomzero::MutableTuning().parryShotSpeed = loomzero::kDefaultTuning.parryShotSpeed * 0.75f;
-    loomzero::MutableTuning().parryShotDamage = loomzero::kDefaultTuning.parryShotDamage + 1;
-    loomzero::MutableTuning().parryHitstopTicks = loomzero::kDefaultTuning.parryHitstopTicks + 1;
-    ShooterOrder order;
-    loomzero::World world;
-    if (!SetUpParry(world, order, kParryBaitVelocity, kParryShooterWalk, false, reason)) {
-        return false;
-    }
-    ParryContact c;
-    if (!SlashUntilShotGone(world, c, reason)) {
-        return false;
-    }
-    // 탄은 베기를 누를 때부터 상자 자리 안에 있으므로 상자가 처음 켜진 판정(0)에 닿는다
-    if (c.boxTicks != 0 || kTuning.parryWindowTicks <= 0) {
-        reason = "적 탄이 베기 상자가 처음 켜진 판정 수 0 에 닿지 않았거나 패링 창이 비었다 (판정 " + std::to_string(c.boxTicks) + ")";
-        return false;
-    }
-    if (c.hp != kTuning.playerMaxHp || CountSfx(c.sfx, Sfx::Parry) != 1 || CountSfx(c.sfx, Sfx::Cut) != 0 || c.parrySparks != 1 ||
-        c.cutSparks != 0 || c.hitstop != kTuning.parryHitstopTicks) {
-        reason = "패링 창 안에 닿은 적 탄이 Parry 소리·패링 불꽃·parryHitstopTicks 히트스톱과 함께 맞지 않고 사라지지 않았다: " + SfxList(c.sfx);
-        return false;
-    }
-    const loomzero::Mob& shooter = *world.Mobs().begin();
-    const loomzero::HitBox target = world.MobHurtBox(shooter);
-    const float bornX = c.last.x + PerTick(c.last.vx);
-    const float bornY = c.last.y + PerTick(c.last.vy);
-    if (!CheckReflected(c, target.x - bornX, target.y - bornY, "쏜 잡몹이 살아 있을 때", reason)) {
-        return false;
-    }
-    // 온 길을 되짚는 쪽과 겨냥이 갈라져야 위 비교가 겨냥을 가려낸다
-    const float reverseY = -c.last.vy / std::hypot(c.last.vx, c.last.vy) * kTuning.parryShotSpeed;
-    if (std::fabs(c.shots[0].vy - reverseY) < 1.0f) {
-        reason = "검사 배치가 틀렸다: 쏜 잡몹 쪽과 온 길이 갈라지지 않는다";
-        return false;
-    }
-    const loomzero::Shot back = c.shots[0];
-    for (int i = 0; i < kTuning.parryHitstopTicks; ++i) {
-        world.Step(Hold(0));
-        if (world.PlayerState().swing.boxTicks != c.boxTicks || world.Shots().size() != 1 || world.Shots()[0].x != back.x) {
-            reason = "패링 히트스톱 동안 베기 판정 수가 늘었거나 되돌린 샷이 움직였다";
+    for (size_t i = 0; i < n; ++i) {
+        const loomzero::EnemyShot& s = c.before[i];
+        const float x = std::clamp(s.x + PerTick(s.vx), Left(c.box), Right(c.box));
+        const float y = std::clamp(s.y + PerTick(s.vy), Top(c.box), Bottom(c.box));
+        const loomzero::HitSpark& spark = c.sparks[i];
+        if (std::fabs(spark.x - x) > kEps || std::fabs(spark.y - y) > kEps || spark.facing != c.facing) {
+            reason = what + ": 지움 불꽃이 탄 가운데를 상자 안으로 당긴 자리에 플레이어가 보는 쪽으로 남지 않았다";
             return false;
         }
     }
-    world.Step(Hold(0));
-    if (world.PlayerState().swing.boxTicks != c.boxTicks + 1 || world.Shots().size() != 1 ||
-        std::fabs(world.Shots()[0].x - (back.x + PerTick(back.vx))) > kEps || std::fabs(world.Shots()[0].y - (back.y + PerTick(back.vy))) > kEps) {
-        reason = "히트스톱이 끝난 틱에 베기 판정 수가 하나 늘고 되돌린 샷이 한 틱 움직이지 않았다";
-        return false;
-    }
-    const int shooterInstance = shooter.instance;
-    for (int t = 0; t < kTickLimit && !world.Shots().empty(); ++t) {
-        world.Step(Hold(0));
-    }
-    const std::vector<loomzero::DamageRecord>& log = world.DamageLog();
-    if (log.empty() || log.back().source != loomzero::DamageSource::Reflect || log.back().damage != kTuning.parryShotDamage ||
-        log.back().mobInstance != shooterInstance || log.back().tick != world.TickCount() ||
-        world.HitstopTicks() != kTuning.chargedShotHitstopTicks || NewSparks(world, loomzero::HitSparkKind::Parry) != 1) {
-        reason = "되돌린 샷이 쏜 잡몹을 parryShotDamage 만큼(출처 Reflect) 맞히며 차지샷 히트스톱과 패링 불꽃을 남기고 사라지지 않았다";
-        return false;
-    }
-    return NoRuntimeErrors(world.RuntimeErrors(), reason);
-}
-
-// 되돌릴지 지울지는 적 탄이 닿은 판정의 Swing::boxTicks 가 parryWindowTicks 보다 작은지로 가른다. 같은 배치를 창 길이만 바꿔 다시 돌려,
-// 창이 닿은 판정 수와 같으면 Cut 소리·지움 불꽃과 함께 지우기만 하고(되돌린 샷·히트스톱 없음), 하나 더 길면 되돌린다
-bool RunParryWindowTest(std::string& reason) {
-    using loomzero::Sfx;
-    TuningGuard guard;
-    const auto run = [&reason](ParryContact& c) {
-        ShooterOrder order;
-        loomzero::World world;
-        return SetUpParry(world, order, kParryBaitVelocity, kParryShooterWalk, false, reason) && SlashUntilShotGone(world, c, reason) &&
-               NoRuntimeErrors(world.RuntimeErrors(), reason);
-    };
-    ParryContact first;
-    if (!run(first)) {
-        return false;
-    }
-    if (first.boxTicks < 0) {
-        reason = "검사 배치가 틀렸다: 적 탄이 베기 상자가 켜지기 전에 사라졌다";
-        return false;
-    }
-    loomzero::MutableTuning().parryWindowTicks = first.boxTicks;
-    ParryContact cut;
-    if (!run(cut)) {
-        return false;
-    }
-    if (cut.boxTicks != first.boxTicks || cut.hp != kTuning.playerMaxHp || !cut.shots.empty() || CountSfx(cut.sfx, Sfx::Cut) != 1 ||
-        CountSfx(cut.sfx, Sfx::Parry) != 0 || cut.cutSparks != 1 || cut.parrySparks != 0 || cut.hitstop != 0) {
-        reason = "창이 지난 판정에 닿은 적 탄이 Cut 소리·지움 불꽃만 남기고 맞지 않고 지워지지 않았다: " + SfxList(cut.sfx);
-        return false;
-    }
-    loomzero::MutableTuning().parryWindowTicks = first.boxTicks + 1;
-    ParryContact reflect;
-    if (!run(reflect)) {
-        return false;
-    }
-    if (reflect.boxTicks != first.boxTicks || CountSfx(reflect.sfx, Sfx::Parry) != 1 || reflect.shots.size() != 1 ||
-        !reflect.shots[0].reflected) {
-        reason = "창 안의 마지막 판정에 닿은 적 탄이 되돌아가지 않았다: " + SfxList(reflect.sfx);
-        return false;
-    }
     return true;
 }
 
-// 쏜 잡몹이 없으면 되돌린 샷은 온 쪽으로, 움직이지 않던 탄이면 플레이어가 보는 쪽으로 날아간다. 되돌린 샷은 일반 샷 발 수(maxShots)에 들지 않는다
-bool RunParryTargetTest(std::string& reason) {
+// 켜진 베기 상자에 닿은 적 탄은 그 틱에 지워진다. 탄마다 Cut 소리와 지움 불꽃(탄 가운데를 그 틱 상자 안으로 당긴 자리, 플레이어가 보는 쪽)이
+// 하나씩 나고, 히트스톱도 플레이어 샷도 없으며 플레이어는 맞지 않는다. 한 틱에 여러 발이 닿으면 모두 지운다
+bool RunSaberCutTest(std::string& reason) {
+    // (가) 날아오는 탄 한 발. 베기를 누를 때부터 상자 자리 안에 있으므로 상자가 처음 켜진 판정에 지운다. 탄은 플레이어 쪽으로 날아오므로
+    // 불꽃이 탄의 쪽이 아니라 플레이어가 보는 쪽을 따르는지 가려진다
     {
         ShooterOrder order;
         loomzero::World world;
-        ParryContact c;
-        if (!SetUpParry(world, order, kParryBaitVelocity, 0.0f, true, reason) || !SlashUntilShotGone(world, c, reason) ||
-            !CheckReflected(c, -c.last.vx, -c.last.vy, "쏜 잡몹이 쓰러졌을 때", reason)) {
+        SlashReach reach;
+        if (!SetUpSaberCut(world, order, reach, reason)) {
             return false;
         }
-        for (int t = 0; t < kTickLimit && (world.HitstopTicks() > 0 || world.IsSwinging()); ++t) {
-            world.Step(Hold(0));
-        }
-        for (int i = 0; i < kTuning.maxShots; ++i) {
-            world.Step(Hold(0));
-            world.Step(PressShot());
-        }
-        const auto normal = std::count_if(world.Shots().begin(), world.Shots().end(), [](const loomzero::Shot& s) { return !s.reflected; });
-        const auto reflected = std::count_if(world.Shots().begin(), world.Shots().end(), [](const loomzero::Shot& s) { return s.reflected; });
-        if (reflected != 1) {
-            reason = "검사 배치가 틀렸다: 일반 샷을 다 쏘기 전에 되돌린 샷이 사라졌다";
+        const loomzero::Player& player = world.PlayerState();
+        order.velocity = kCutBaitVelocity;
+        FireStep(world, order);
+        if (world.EnemyShots().size() != 1) {
+            reason = "잡몹이 적 탄을 한 발 쏘지 않았다";
             return false;
         }
-        if (normal != kTuning.maxShots) {
-            reason = "되돌린 샷이 날아가는 동안 일반 샷을 maxShots 발 쏘지 못했다 (" + std::to_string(normal) + " 발)";
+        const float startX = world.EnemyShots().front().x;
+        for (int t = 0; world.EnemyShots().size() == 1 &&
+                        world.EnemyShots().front().x > startX - 3.0f * static_cast<float>(kTileSize) && t < kTickLimit;
+             ++t) {
+            world.Step(Hold(0));
+        }
+        if (world.EnemyShots().size() != 1) {
+            reason = "검사 배치가 틀렸다: 적 탄이 기다리는 동안 사라졌다";
+            return false;
+        }
+        PlaceReachAt(world, reach, world.EnemyShots().front().x);
+        world.Step(Hold(0));
+        if (world.EnemyShots().size() != 1 || player.body.facing != 1 || world.EnemyShots().front().vx >= 0.0f ||
+            !framework::CircleBoxOverlap(world.EnemyShots().front(), reach.At(player.body)) ||
+            framework::CircleBoxOverlap(world.EnemyShots().front(), world.PlayerHurtBox())) {
+            reason = "검사 배치가 틀렸다: 플레이어 쪽으로 오는 적 탄이 베기 상자 자리에 오지 않았거나 피격 판정에 닿는다";
+            return false;
+        }
+        CutContact c;
+        if (!SlashUntilCut(world, c, reason) || !CheckCut(c, "날아오는 탄 한 발", reason)) {
+            return false;
+        }
+        if (c.onSteps != 1) {
+            reason = "상자 자리 안에 있던 적 탄이 상자가 처음 켜진 판정에 지워지지 않았다 (" + std::to_string(c.onSteps) + " 번째)";
             return false;
         }
         if (!NoRuntimeErrors(world.RuntimeErrors(), reason)) {
             return false;
         }
     }
+    // (나) 같은 틱에 쏜 정지한 탄 두 발. 가운데가 상자 먼 끝 바로 바깥(반지름의 절반)에 있어도 상자에 닿으므로 둘 다 한 틱에 지우고,
+    // 불꽃은 상자 끝으로 당긴 자리에 둘 남는다. 쏜 잡몹은 상자에 걸리지 않게 쏘자마자 쓰러뜨린다
     ShooterOrder order;
     loomzero::World world;
-    ParryContact c;
-    if (!SetUpParry(world, order, {0.0f, 0.0f}, 0.0f, true, reason) || !SlashUntilShotGone(world, c, reason) ||
-        !CheckReflected(c, static_cast<float>(world.PlayerState().body.facing), 0.0f, "움직이지 않던 탄", reason)) {
+    SlashReach reach;
+    if (!SetUpSaberCut(world, order, reach, reason)) {
+        return false;
+    }
+    const loomzero::Player& player = world.PlayerState();
+    order.velocity = {0.0f, 0.0f};
+    order.damage2 = 1;
+    FireStep(world, order);
+    if (world.EnemyShots().size() != 2) {
+        reason = "잡몹이 같은 틱에 적 탄을 두 발 쏘지 않았다";
+        return false;
+    }
+    world.KillMobAt(FirstLiveMob(world));
+    const loomzero::EnemyShot shot = world.EnemyShots().front();
+    PlaceReachAt(world, reach, shot.x - shot.radius * 0.5f - reach.w * 0.5f);
+    world.Step(Hold(0));
+    const loomzero::HitBox at = reach.At(player.body);
+    bool placed = world.EnemyShots().size() == 2;
+    for (const loomzero::EnemyShot& s : world.EnemyShots()) {
+        placed = placed && s.x > Right(at) && framework::CircleBoxOverlap(s, at) && !framework::CircleBoxOverlap(s, world.PlayerHurtBox());
+    }
+    if (!placed) {
+        reason = "검사 배치가 틀렸다: 두 탄의 가운데가 상자 먼 끝 바깥에서 상자에 닿지 않거나 피격 판정에 닿는다";
+        return false;
+    }
+    CutContact c;
+    if (!SlashUntilCut(world, c, reason) || !CheckCut(c, "같은 틱에 닿은 두 발", reason)) {
+        return false;
+    }
+    if (c.before.size() != 2) {
+        reason = "같은 틱에 상자에 닿은 적 탄 두 발을 한 틱에 모두 지우지 않았다";
         return false;
     }
     return NoRuntimeErrors(world.RuntimeErrors(), reason);
 }
 
-// 연습 설정 saberParry 를 끄면 베기는 적 탄과 상관없고, 상자를 지나간 탄은 플레이어를 맞힌다
-bool RunParryToggleTest(std::string& reason) {
-    using loomzero::Sfx;
+// 상자가 꺼진 프레임에는 상자 자리의 적 탄도 지우지 않는다. 정지한 탄 A 를 처음 켜질 상자 가운데에 두면 베기 전 서 있는 동안과 베기를 누른 뒤
+// 상자가 켜지기 전 프레임에는 남고, 상자가 켜진 첫 판정에 지워진다. 상자가 꺼진 뒤 남은 베기 프레임에는 상자 자리로 옮겨 둔 다른 정지한 탄 B 가 남는다
+bool RunSaberCutBoxOffTest(std::string& reason) {
     ShooterOrder order;
     loomzero::World world;
-    world.MutablePractice().saberParry = false;
-    ParryContact c;
-    if (!SetUpParry(world, order, kParryBaitVelocity, kParryShooterWalk, false, reason) || !SlashUntilShotGone(world, c, reason)) {
+    SlashReach reach;
+    if (!SetUpSaberCut(world, order, reach, reason)) {
         return false;
     }
-    if (c.hp != kTuning.playerMaxHp - order.damage || !c.shots.empty() || CountSfx(c.sfx, Sfx::Parry) != 0 ||
-        CountSfx(c.sfx, Sfx::Cut) != 0 || c.parrySparks != 0 || c.cutSparks != 0) {
-        reason = "패링을 껐는데 베기가 적 탄을 되돌리거나 지웠다: " + SfxList(c.sfx);
+    const loomzero::Player& player = world.PlayerState();
+    // A 를 쏘고, 잡몹을 kCutApartTiles 칸 걸린 자리에서 B 를 쏘게 한 뒤 쓰러뜨린다(잡몹이 상자에 걸리지 않게)
+    order.velocity = {0.0f, 0.0f};
+    FireStep(world, order);
+    if (world.EnemyShots().size() != 1) {
+        reason = "잡몹이 적 탄을 한 발 쏘지 않았다";
+        return false;
+    }
+    const float firstX = world.EnemyShots().front().x;
+    order.walk = kCutApartWalk;
+    for (int t = 0; LiveMobs(world) == 1 && std::fabs((*world.Mobs().begin()).body.x - firstX) < kCutApartTiles * kTileSize && t < kTickLimit;
+         ++t) {
+        world.Step(Hold(0));
+    }
+    order.walk = 0.0f;
+    FireStep(world, order);
+    if (LiveMobs(world) != 1 || world.EnemyShots().size() != 2) {
+        reason = "검사 배치가 틀렸다: 잡몹이 걸어간 자리에서 둘째 탄을 쏘지 않았다";
+        return false;
+    }
+    world.KillMobAt(FirstLiveMob(world));
+    const loomzero::EnemyShot a = world.EnemyShots()[0];
+    const loomzero::EnemyShot b = world.EnemyShots()[1];
+    const auto has = [&world](const loomzero::EnemyShot& s) {
+        return std::any_of(world.EnemyShots().begin(), world.EnemyShots().end(), [&s](const loomzero::EnemyShot& e) {
+            return std::fabs(e.x - s.x) <= kEps && std::fabs(e.y - s.y) <= kEps;
+        });
+    };
+    PlaceReachAt(world, reach, a.x);
+    for (int t = 0; t < kStayTicks; ++t) {
+        world.Step(Hold(0));
+        if (!has(a) || !has(b)) {
+            reason = "베기 전 서 있는데(상자가 꺼져 있다) 적 탄이 지워졌다";
+            return false;
+        }
+    }
+    const loomzero::HitBox at = reach.At(player.body);
+    const loomzero::HitBox hurt = world.PlayerHurtBox();
+    if (!framework::CircleBoxOverlap(a, at) || framework::CircleBoxOverlap(b, at) || framework::CircleBoxOverlap(a, hurt) ||
+        framework::CircleBoxOverlap(b, hurt)) {
+        reason = "검사 배치가 틀렸다: A 만 상자 자리에 있지 않거나 탄이 피격 판정에 닿는다";
+        return false;
+    }
+    // 베기를 누른다. 상자가 켜지기 전 프레임에는 A 가 남고 상자가 켜진 첫 판정에 지워진다
+    loomzero::Input input = PressAttack();
+    int windup = 0;
+    int onSteps = 0;
+    for (int t = 0; t < kTickLimit && has(a); ++t) {
+        loomzero::HitBox box;
+        const bool on = world.PlayerAttackBox(box);
+        onSteps += on ? 1 : 0;
+        world.Step(input);
+        input = Hold(0);
+        if (!has(b)) {
+            reason = "상자에 닿지 않은 적 탄 B 가 지워졌다";
+            return false;
+        }
+        if (!has(a) && (!on || onSteps != 1)) {
+            reason = "상자 자리의 적 탄이 상자가 켜진 첫 판정이 아닌 틱에 지워졌다 (상자 " + std::string(on ? "켜짐" : "꺼짐") + ", 켜진 틱 " +
+                     std::to_string(onSteps) + ")";
+            return false;
+        }
+        windup += has(a) && !on && world.IsSwinging() ? 1 : 0;
+    }
+    if (has(a)) {
+        reason = "상자가 켜졌는데 상자 자리의 적 탄을 지우지 않았다";
+        return false;
+    }
+    if (windup == 0) {
+        reason = "검사 배치가 틀렸다: 베기 첫 판정부터 상자가 켜져 있어 꺼진 프레임을 보지 못했다";
+        return false;
+    }
+    // 상자가 꺼질 때까지 마저 돌리고, 꺼진 뒤 남은 베기 프레임 동안 B 를 상자 자리에 둔다
+    loomzero::HitBox box;
+    for (int t = 0; world.PlayerAttackBox(box) && t < kTickLimit; ++t) {
+        world.Step(Hold(0));
+        if (!has(b)) {
+            reason = "상자에 닿지 않은 적 탄 B 가 지워졌다";
+            return false;
+        }
+    }
+    if (!world.IsSwinging()) {
+        reason = "검사 배치가 틀렸다: 상자가 꺼진 뒤 남은 베기 프레임이 없다";
+        return false;
+    }
+    PlaceReachAt(world, reach, b.x);
+    if (!framework::CircleBoxOverlap(b, reach.At(player.body)) || framework::CircleBoxOverlap(b, world.PlayerHurtBox())) {
+        reason = "검사 배치가 틀렸다: B 를 상자 자리에 두지 못했거나 피격 판정에 닿는다";
+        return false;
+    }
+    int recovery = 0;
+    for (int t = 0; world.IsSwinging() && t < kTickLimit; ++t) {
+        if (world.PlayerAttackBox(box)) {
+            reason = "검사 배치가 틀렸다: 꺼진 상자가 같은 베기에서 다시 켜졌다";
+            return false;
+        }
+        world.Step(Hold(0));
+        ++recovery;
+        if (!has(b)) {
+            reason = "상자가 꺼진 베기 프레임에 상자 자리의 적 탄이 지워졌다";
+            return false;
+        }
+    }
+    if (recovery == 0 || world.IsSwinging()) {
+        reason = "검사 배치가 틀렸다: 상자가 꺼진 뒤 베기가 끝나지 않았다";
         return false;
     }
     return NoRuntimeErrors(world.RuntimeErrors(), reason);
@@ -10868,10 +10914,8 @@ void RunLoomZeroTests(int& passed, int& failed) {
     RunTest("LoomZero/combat_sfx", RunCombatSfxTest, passed, failed);
     RunTest("LoomZero/hurt_sfx", RunHurtSfxTest, passed, failed);
     RunTest("LoomZero/play_sfx_verb", RunPlaySfxVerbTest, passed, failed);
-    RunTest("LoomZero/parry_reflect", RunParryReflectTest, passed, failed);
-    RunTest("LoomZero/parry_window", RunParryWindowTest, passed, failed);
-    RunTest("LoomZero/parry_target", RunParryTargetTest, passed, failed);
-    RunTest("LoomZero/parry_toggle", RunParryToggleTest, passed, failed);
+    RunTest("LoomZero/saber_cut", RunSaberCutTest, passed, failed);
+    RunTest("LoomZero/saber_cut_box_off", RunSaberCutBoxOffTest, passed, failed);
     RunTest("LoomZero/just_dash_shot", RunJustDashShotTest, passed, failed);
     RunTest("LoomZero/just_dash_window", RunJustDashWindowTest, passed, failed);
     RunTest("LoomZero/just_dash_mob", RunJustDashMobTest, passed, failed);

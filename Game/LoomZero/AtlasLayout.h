@@ -44,9 +44,7 @@ inline constexpr Sprite kShutterLocked{2, 63, 12, 4};
 inline constexpr Sprite kShutterRim{16, 63, 12, 2};
 inline constexpr Sprite kShutterRimLocked{30, 63, 12, 2};
 inline constexpr Sprite kTorch[3] = {{44, 63, 7, 14}, {53, 63, 7, 14}, {62, 63, 7, 14}};
-inline constexpr Sprite kParryShot[2] = {{71, 63, 8, 8}, {81, 63, 8, 8}};
-inline constexpr Sprite kParryHit[3] = {{91, 63, 13, 13}, {106, 63, 13, 13}, {121, 63, 13, 13}};
-inline constexpr Sprite kCutHit[3] = {{136, 63, 7, 7}, {145, 63, 7, 7}, {154, 63, 7, 7}};
+inline constexpr Sprite kCutHit[3] = {{71, 63, 7, 7}, {80, 63, 7, 7}, {89, 63, 7, 7}};
 
 namespace palette {
 inline constexpr Rgba kOutline{13, 11, 20, 255};

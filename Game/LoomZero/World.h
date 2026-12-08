@@ -45,8 +45,6 @@ struct PracticeSettings {
     bool godMode = false;
     // 켜면 잡몹 피격은 번쩍임과 피해 기록만 남기고 체력을 깎지 않는다
     bool mobsInvincible = false;
-    // 차별점 세이버 패링. 켜면 베기 상자에 닿은 적 탄을 되돌리거나 지운다(World::PlayerAttack). 끄면 베기는 적 탄과 상관없다
-    bool saberParry = true;
     // 차별점 저스트 대시. 켜면 대시를 시작한 직후 짧은 창 동안 적에게 맞지 않고, 그 창에 적 탄·잡몹이 겹치면 성공한다(World::CheckPlayerHits).
     // 끄면 대시는 보통대로 맞는다
     bool justDash = true;
@@ -60,8 +58,8 @@ struct PracticeSettings {
     float dummySpreadDeg = 20.0f;
 };
 
-// 잡몹 피해의 출처(피해 기록). Reflect 는 패링으로 되돌린 적 탄이다
-enum class DamageSource { Shot, ChargedShot, Saber, Reflect, Debug };
+// 잡몹 피해의 출처(피해 기록)
+enum class DamageSource { Shot, ChargedShot, Saber, Debug };
 
 // 잡몹 피해 기록 한 건. mobInstance 는 맞은 잡몹의 인스턴스 번호다
 struct DamageRecord {
@@ -99,9 +97,6 @@ struct Swing {
     int damage = 0;                    // 맞은 잡몹이 잃는 체력
     SwingMove move = SwingMove::Free;  // 베는 동안의 좌우 이동
     std::vector<int> hitMobs;          // 이번 베기에 맞은 잡몹 인스턴스 번호. 한 베기는 같은 잡몹을 한 번만 맞힌다
-    // 공격 상자가 처음 켜진 판정부터 지난 판정 수(그 판정이 0). 판정은 히트스톱·문 전환 밖의 틱마다 한 번이고 그 뒤로는 상자가 꺼져도 센다.
-    // -1 이면 아직 켜지지 않았다. parryWindowTicks 보다 작은 동안 상자에 닿은 적 탄은 되돌아간다
-    int boxTicks = -1;
 };
 
 // 플레이어. 스크립트 동사는 아래 틱 수와 플래그만 바꾸고, 좌우 속도는 물리 단계가 피격 밀림 → 대시 → 벽점프 밀림 → 서서 베기 → 입력 순으로 정한다
@@ -162,7 +157,6 @@ struct Shot {
     int damage = 0;
     bool charged = false;
     bool deflected = false;  // 막는 잡몹에 튕겨 나간 샷. 더는 잡몹을 맞히지 않는다
-    bool reflected = false;  // 패링으로 되돌린 적 탄. 일반 샷 발 수(maxShots)에 들지 않고 피해 출처는 Reflect 다
     float startX = 0.0f;     // 낸 자리의 가운데 x(그리기용). 꼬리를 낸 자리 뒤로 늘이지 않는다
 };
 
@@ -174,7 +168,6 @@ struct EnemyShot {
     float vx = 0.0f;  // 초당 픽셀
     float vy = 0.0f;
     int damage = 0;
-    int shooter = -1;  // 쏜 잡몹의 인스턴스 번호. 패링하면 그 잡몹이 살아 있을 때 그쪽으로 되돌아간다
 };
 
 // 몸통과 따로 재는 판정 사각형(베기·공격 상자, 피격 판정). 위치는 사각형 가운데(월드 픽셀)다
@@ -204,8 +197,8 @@ struct Dust {
     int ticks = 0;   // 남은 틱
 };
 
-// 맞힌 자리 불꽃의 종류. 세이버 명중, 일반 샷 명중, 차지샷 명중, 막는 잡몹에 튕긴 샷, 적 탄을 되돌린 자리와 되돌린 탄의 명중, 베어 지운 적 탄
-enum class HitSparkKind : uint8_t { Saber, Shot, ChargedShot, Deflect, Parry, Cut };
+// 맞힌 자리 불꽃의 종류. 세이버 명중, 일반 샷 명중, 차지샷 명중, 막는 잡몹에 튕긴 샷, 베어 지운 적 탄
+enum class HitSparkKind : uint8_t { Saber, Shot, ChargedShot, Deflect, Cut };
 
 // 맞힌 자리에 잠깐 남는 불꽃. 그리기 전용이고 폭발과 같은 수명 규칙을 따른다(효과 틱이 줄이고, 히트스톱 중에는 멈춘다)
 struct HitSpark {
@@ -498,11 +491,10 @@ private:
     int PushingWall(const Player& player) const;
     bool WallJump(Player& player) const;
     bool DropThrough(Body& body) const;
-    // 베기 상자의 판정 수(Swing::boxTicks)를 세고, 상자가 켜져 있으면 닿은 적 탄을 패링한 뒤(ParryShots) 이번 베기에 아직 맞지 않은
-    // 잡몹을 잡몹 테이블 순서로 모두 맞힌다
+    // 베기 상자가 켜져 있으면 닿은 적 탄을 지운 뒤(CutShots) 이번 베기에 아직 맞지 않은 잡몹을 잡몹 테이블 순서로 모두 맞힌다
     void PlayerAttack();
-    // 베기 상자 box 에 닿은 적 탄을 쏜 순서로 모두 되돌리거나(판정 수가 parryWindowTicks 보다 작을 때) 지운다. 연습 설정 saberParry 가 꺼져 있으면 아무것도 하지 않는다
-    void ParryShots(const HitBox& box);
+    // 베기 상자 box 에 닿은 적 탄을 쏜 순서로 모두 지운다
+    void CutShots(const HitBox& box);
     // 플레이어 샷을 낸다. 일반 샷이 화면에 maxShots 발이면 내지 않고 false 다. 나가면 머즐 플래시 틱(muzzleTick)을 지금 틱으로 둔다
     bool Fire(Player& player, bool charged);
     void MoveShots();
