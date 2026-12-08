@@ -209,6 +209,7 @@ void World::Reset() {
     respawn_.facing = 1;
     bossDefeated_.assign(rooms_.size(), 0);
     damageLog_.clear();
+    sfxEvents_.clear();
     jumpWasHeld_ = false;
     shotWasHeld_ = false;
     attackWasHeld_ = false;
@@ -481,6 +482,7 @@ void World::TryEnterDoor() {
     }
     transition_ = {};
     transition_.phase = TransitionPhase::Opening;
+    EmitSfx(Sfx::Door);
     transition_.side = side;
     transition_.fromRoom = current_;
     transition_.toRoom = door->targetRoom;
@@ -627,6 +629,7 @@ void World::MovePlayer() {
     MoveBody(b, p.wallSliding ? kTuning.wallSlideSpeed : kTuning.maxFallSpeed);
     if (!wasGrounded && b.grounded && fallSpeed >= kTuning.landDustSpeed) {
         AddDust(DustKind::Land, b.x, Bottom(b), b.facing);
+        EmitSfx(Sfx::Land);
     }
     // MoveBody 는 막힌 축의 속도를 0 으로 만든다. 벽에 막힌 대시는 남은 틱을 버린다
     if (dashing && b.vx == 0.0f) {
@@ -1072,6 +1075,7 @@ bool World::Fire(Player& player, bool charged) {
     shots_.push_back(shot);
     player.muzzleTick = tick_;
     player.muzzleCharged = charged;
+    EmitSfx(charged ? Sfx::ChargedShot : Sfx::Shot);
     return true;
 }
 
@@ -1104,6 +1108,7 @@ void World::MoveShots() {
                 const int dir = shot.vx < 0.0f ? -1 : 1;
                 if (mobs_[m].guarded) {
                     AddHitSpark(hurt, shot.x, shot.y, HitSparkKind::Deflect, dir);
+                    EmitSfx(Sfx::Deflect);
                     shot.vx = -shot.vx;
                     shot.vy = -std::fabs(shot.vx);
                     shot.deflected = true;
@@ -1182,7 +1187,8 @@ void World::LogDamage(int damage, DamageSource source, int mobInstance) {
     damageLog_.erase(damageLog_.begin(), stale);
 }
 
-// 잡몹 체력을 깎고 번쩍이게 하며 피해 기록에 남긴다(무적 연습 설정이면 체력만 그대로다). 체력이 다하면 KillMob 한다
+// 잡몹 체력을 깎고 번쩍이게 하며 피해 기록에 남긴다(무적 연습 설정이면 체력만 그대로다). 체력이 다하면 KillMob 하고,
+// 남으면 출처에 맞는 명중 소리를 낸다(샷은 ShotHit, 베기·디버그는 SaberHit)
 bool World::HitMob(size_t index, int damage, DamageSource source) {
     Mob& mob = mobs_[index];
     LogDamage(damage, source, mob.instance);
@@ -1191,6 +1197,7 @@ bool World::HitMob(size_t index, int damage, DamageSource source) {
     }
     mob.flashTicks = kTuning.hitFlashTicks;
     if (mob.hp > 0) {
+        EmitSfx(source == DamageSource::Shot || source == DamageSource::ChargedShot ? Sfx::ShotHit : Sfx::SaberHit);
         return false;
     }
     KillMob(index);
@@ -1204,6 +1211,7 @@ void World::KillMob(size_t index) {
     Mob& mob = mobs_[index];
     const Body& mb = mob.body;
     explosions_.push_back({mb.x, mb.y, kTuning.explosionTicks});
+    EmitSfx(mob.boss ? Sfx::BossExplode : Sfx::Explode);
     if (mob.boss) {
         for (int corner = 0; corner < 4; ++corner) {
             explosions_.push_back({corner % 2 == 0 ? Left(mb) : Right(mb), corner < 2 ? Top(mb) : Bottom(mb), kTuning.explosionTicks});
@@ -1256,6 +1264,26 @@ void World::CheckPlayerHits() {
 
 void World::Hitstop(int ticks) { hitstopTicks_ = std::max(hitstopTicks_, ticks); }
 
+void World::EmitSfx(Sfx sfx) {
+    if (sfxEvents_.size() < kMaxPendingSfx) {
+        sfxEvents_.push_back(sfx);
+    }
+}
+
+std::vector<Sfx> World::ConsumeSfxEvents() {
+    std::vector<Sfx> out;
+    out.swap(sfxEvents_);
+    return out;
+}
+
+SfxLoop World::CurrentLoop() const {
+    switch (std::max(player_.charge, player_.saberCharge)) {
+        case 1: return SfxLoop::Charging;
+        case 2: return SfxLoop::Charged;
+        default: return SfxLoop::None;
+    }
+}
+
 void World::AddDust(DustKind kind, float x, float y, int facing) { dusts_.push_back({x, y, kind, facing, kTuning.dustTicks}); }
 
 void World::AddHitSpark(const HitBox& target, float x, float y, HitSparkKind kind, int facing) {
@@ -1269,7 +1297,7 @@ void World::HurtFeedback() {
     Hitstop(kTuning.hurtHitstopTicks);
 }
 
-// 체력을 깎고 무적을 건다. 체력이 다하면 쓰러진다. 아니면 맞은 쪽을 보고 위로 튀며 hurtTicks 동안 뒤로 밀리고,
+// 체력을 깎고 무적을 건다. 체력이 다하면 쓰러진다(쓰러지는 소리만 난다). 아니면 피격 소리를 내고 맞은 쪽을 보고 위로 튀며 hurtTicks 동안 뒤로 밀리고,
 // 대시·벽점프 밀림·벽 미끄럼·베기를 버린 뒤 스크립트에 Hurt 를 보낸다(다음 틱 스크립트가 받는다)
 void World::HurtPlayer(int damage, float sourceCenterX) {
     if (practice_.godMode) {
@@ -1283,6 +1311,7 @@ void World::HurtPlayer(int damage, float sourceCenterX) {
         KillPlayer(p.body.x, p.body.y);
         return;
     }
+    EmitSfx(Sfx::PlayerHurt);
     Body& b = p.body;
     b.facing = sourceCenterX < b.x ? -1 : 1;
     b.vy = -kTuning.hurtLiftSpeed;
@@ -1322,6 +1351,7 @@ bool World::TouchesSpike() const {
 void World::KillPlayer(float explosionX, float explosionY) {
     Player& p = player_;
     explosions_.push_back({explosionX, explosionY, kTuning.explosionTicks});
+    EmitSfx(Sfx::PlayerDie);
     if (loom::Scheduler* sched = runtime_.Scheduler(); sched && p.instance >= 0) {
         sched->Despawn(p.instance);
     }

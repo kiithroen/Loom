@@ -26,7 +26,8 @@ void World::RegisterHost() {
     framework::BindSelf(host, "IsGrounded", bodies, [](const Body& b) { return b.grounded; });
 
     // 플레이어 점프. 점프할 수 있는지는 스크립트가 정한다. 대시 중에 뛰면 대시를 끝내고 착지할 때까지 대시 속도로 난다
-    framework::BindSelf(host, "Jump", players, [](Player& p) {
+    framework::BindSelf(host, "Jump", players, [this](Player& p) {
+        EmitSfx(Sfx::Jump);
         p.body.vy = -kTuning.jumpSpeed;
         p.body.grounded = false;
         if (p.dashTicks > 0) {
@@ -48,7 +49,8 @@ void World::RegisterHost() {
     framework::BindSelf(host, "HoldingDown", players, [](const Player& p) { return p.downHeld; });
     framework::BindSelf(host, "DropThrough", players, [this](Player& p) { return DropThrough(p.body); });
     // 이번 틱에 누른 좌우 쪽으로, 누르지 않았으면 바라보는 쪽으로 대시한다
-    framework::BindSelf(host, "Dash", players, [](Player& p) {
+    framework::BindSelf(host, "Dash", players, [this](Player& p) {
+        EmitSfx(Sfx::Dash);
         if (p.moveX != 0) {
             p.body.facing = p.moveX;
         }
@@ -63,17 +65,32 @@ void World::RegisterHost() {
             p.dashJump = false;
         }
     });
-    framework::BindSelf(host, "WallJump", players, [this](Player& p) { return WallJump(p); });
+    framework::BindSelf(host, "WallJump", players, [this](Player& p) {
+        const bool kicked = WallJump(p);
+        if (kicked) {
+            EmitSfx(Sfx::Jump);
+        }
+        return kicked;
+    });
 
-    // 플레이어 샷. 언제 일반 샷·차지샷을 쏠지, 충전이 몇 단계인지는 스크립트가 정한다. Fire 는 샷이 나갔는지 돌려준다
+    // 플레이어 샷. 언제 일반 샷·차지샷을 쏠지, 충전이 몇 단계인지는 스크립트가 정한다. Fire 는 샷이 나갔는지 돌려준다.
+    // 충전 단계가 2(다 모음)로 바뀌는 순간 충전 완료 소리를 낸다(세이버 충전도 같다)
     framework::BindSelf(host, "Fire(charged)", players, [this](Player& p, bool charged) { return Fire(p, charged); });
-    framework::BindSelf(host, "SetCharge(level)", players, [](Player& p, int64_t level) {
-        p.charge = static_cast<int>(std::clamp<int64_t>(level, 0, 2));
+    framework::BindSelf(host, "SetCharge(level)", players, [this](Player& p, int64_t level) {
+        const int next = static_cast<int>(std::clamp<int64_t>(level, 0, 2));
+        if (next == 2 && p.charge != 2) {
+            EmitSfx(Sfx::ChargeReady);
+        }
+        p.charge = next;
     });
     // 세이버 충전. 베기 키를 누르고 있는지(HoldingAttack)로 스크립트가 틱을 세고, 그리기용 충전 단계를 SetSaberCharge 로 정한다
     framework::BindSelf(host, "HoldingAttack", players, [](const Player& p) { return p.attackHeld; });
-    framework::BindSelf(host, "SetSaberCharge(level)", players, [](Player& p, int64_t level) {
-        p.saberCharge = static_cast<int>(std::clamp<int64_t>(level, 0, 2));
+    framework::BindSelf(host, "SetSaberCharge(level)", players, [this](Player& p, int64_t level) {
+        const int next = static_cast<int>(std::clamp<int64_t>(level, 0, 2));
+        if (next == 2 && p.saberCharge != 2) {
+            EmitSfx(Sfx::ChargeReady);
+        }
+        p.saberCharge = next;
     });
 
     // 잡몹 체력. 띄운 뒤 스크립트가 정한다
@@ -122,6 +139,7 @@ void World::RegisterHost() {
         shot.vy = velocity.y;
         shot.damage = static_cast<int>(std::max<int64_t>(damage, 0));
         enemyShots_.push_back(shot);
+        EmitSfx(Sfx::EnemyShot);
     });
 
     // 지금 방에서 두 점 사이를 가리는 고체(꽉 찬 칸·경사·문)가 없는지. 원웨이는 가리지 않는다
@@ -271,6 +289,18 @@ void World::RegisterHost() {
         FocusCamera(static_cast<float>(pos.x), static_cast<float>(pos.y), ticksArg(ticks));
     });
     host.Bind("CameraFollow(ticks)", [this, ticksArg](int64_t ticks) { FollowCamera(ticksArg(ticks)); });
+
+    // 효과음. 스크립트가 골라야 하는 소리(베기 종류, 잡몹·보스 연출)를 PlaySfx(Sfx.Slash) 처럼 낸다. 범위 밖 값은 무시한다
+    loom::HostEnum sfx{"Sfx", {}};
+    for (int i = 0; i < kSfxCount; ++i) {
+        sfx.members.emplace_back(SfxName(static_cast<Sfx>(i)), i);
+    }
+    host.AddEnum(std::move(sfx));
+    host.Bind("PlaySfx(sfx)", [this](int64_t id) {
+        if (id >= 0 && id < kSfxCount) {
+            EmitSfx(static_cast<Sfx>(id));
+        }
+    });
 }
 
 }  // namespace loomzero

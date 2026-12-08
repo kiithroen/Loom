@@ -137,9 +137,11 @@ if(LOOM_BUILD_GAME OR LOOM_BUILD_TESTS)
     target_link_libraries(sideview_sim PUBLIC game_framework_headers game_framework_data PRIVATE loom_project_options)
 
     # LoomZero(출시 게임)의 헤드리스 시뮬레이션
-    loom_sources_exist(_ok Game/LoomZero/CharacterAnim.cpp Game/LoomZero/Room.cpp Game/LoomZero/World.cpp Game/LoomZero/WorldHost.cpp)
+    loom_sources_exist(_ok Game/LoomZero/CharacterAnim.cpp Game/LoomZero/Room.cpp Game/LoomZero/Sound.cpp Game/LoomZero/World.cpp
+        Game/LoomZero/WorldHost.cpp)
     if(_ok)
-        add_library(loomzero_sim STATIC Game/LoomZero/CharacterAnim.cpp Game/LoomZero/Room.cpp Game/LoomZero/World.cpp Game/LoomZero/WorldHost.cpp)
+        add_library(loomzero_sim STATIC Game/LoomZero/CharacterAnim.cpp Game/LoomZero/Room.cpp Game/LoomZero/Sound.cpp
+            Game/LoomZero/World.cpp Game/LoomZero/WorldHost.cpp)
         target_link_libraries(loomzero_sim PUBLIC game_framework_headers game_framework_data PRIVATE loom_project_options)
     endif()
 

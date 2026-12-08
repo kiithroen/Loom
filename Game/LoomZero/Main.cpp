@@ -10,6 +10,7 @@
 
 #include "Framework/App.h"
 #include "Framework/AssetDir.h"
+#include "Framework/AudioPlayer.h"
 #include "Framework/ErrorStrip.h"
 #include "Framework/HotReload.h"
 #include "Framework/Profiler.h"
@@ -18,12 +19,29 @@
 #include "DebugUi.h"
 #include "Loom/RuntimeTools.h"
 #include "Renderer.h"
+#include "Sound.h"
 #include "World.h"
 
 namespace {
 
 // 프로파일러가 켜져 있을 때 아래를 누른 채 스킬(베기) 버튼을 누르면 띄우는 부하 시험용 Walker 수. 그 누름은 베기로 보내지 않는다
 constexpr int kStressSpawn = 200;
+
+// 효과음·루프 효과음에 곱하는 마스터 게인. 소리끼리의 크기 비율은 레시피(Sound.cpp)가 정한다
+constexpr float kSfxGain = 0.5f;
+
+// 오디오 장치가 있으면 효과음과 루프 효과음을 모두 합성해 칸 번호(Sfx·SfxLoop 값)에 올린다
+void LoadSounds(framework::AudioPlayer& audio) {
+    if (!audio.Init()) {
+        return;
+    }
+    for (int i = 0; i < loomzero::kSfxCount; ++i) {
+        audio.LoadSfx(i, loomzero::SfxSamples(static_cast<loomzero::Sfx>(i)), kSfxGain);
+    }
+    for (int i = 0; i < loomzero::kSfxLoopCount; ++i) {
+        audio.LoadLoop(i, loomzero::LoopSamples(static_cast<loomzero::SfxLoop>(i)), kSfxGain);
+    }
+}
 
 // 프로파일러 카운터. 틱마다 마지막 값이 남는다
 void SetProfilerCounters(loomzero::World& world) {
@@ -68,6 +86,7 @@ int main(int argc, char** argv) {
     }
 
     loomzero::World world;
+    framework::AudioPlayer audio;
     world.SetRuntimeErrorSink(framework::LogScriptError);
     world.SetSeed(NewSeed());  // 방·스크립트를 읽을 때의 Reset 부터 쓴다
     loomzero::SpriteSheet sheet;
@@ -122,6 +141,7 @@ int main(int argc, char** argv) {
 
     framework::AppHooks hooks;
     hooks.onInit = [&]() {
+        LoadSounds(audio);
         loadAssets(true);
         if (startInPractice) {
             const int practiceRoom = world.FindRoomIndex("Practice");
@@ -140,9 +160,14 @@ int main(int argc, char** argv) {
 #ifdef LOOM_ENABLE_DEBUG_UI
         debugUi.Shutdown();
 #endif
+        audio.Shutdown();
         sheet.Unload();
     };
-    hooks.onSuspend = [&]() { overlay.paused = true; };
+    // 앱이 화면에서 내려가면(웹 탭 숨김·안드로이드 전환) 일시정지하고 루프 효과음을 멈춘다
+    hooks.onSuspend = [&]() {
+        overlay.paused = true;
+        audio.SetPaused(true);
+    };
     // 부하 시험을 띄운 베기 누름. 뗄 때까지 세이버 충전으로 넘기지 않는다
     bool stressAttackHeld = false;
     hooks.onTick = [&](const framework::InputState& input) {
@@ -158,6 +183,13 @@ int main(int argc, char** argv) {
         if (input.IsPressed(framework::Button::Pause)) {
             overlay.paused = !overlay.paused;
         }
+        // 음소거는 프레임워크 공통 옵션이다. 마스터 볼륨으로 적용되고 저장 파일에 남는다
+        if (input.IsPressed(framework::Button::Mute)) {
+            framework::GameOptions options = framework::CurrentOptions();
+            options.muted = !options.muted;
+            framework::SetOptions(options);
+        }
+        audio.SetPaused(overlay.paused);
         if (overlay.paused) {
             return;
         }
@@ -182,6 +214,13 @@ int main(int argc, char** argv) {
 #endif
         world.Step(in);
         SetProfilerCounters(world);
+        // 이번 틱까지 난 효과음(틱 사이에 디버그 패널이 낸 것 포함)을 틀고, 루프 효과음을 지금 상태에 맞춘다
+        for (loomzero::Sfx sfx : world.ConsumeSfxEvents()) {
+            audio.PlaySfx(static_cast<int>(sfx));
+        }
+        const loomzero::SfxLoop loop = world.CurrentLoop();
+        audio.SetLoop(loop == loomzero::SfxLoop::None ? framework::AudioPlayer::kNoLoop : static_cast<int>(loop));
+        audio.Update();
     };
     hooks.onRender = [&](int, int) {
         framework::SetAberration(world.Aberration().Amplitude());

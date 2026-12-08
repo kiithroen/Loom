@@ -1,5 +1,6 @@
 // 플레이어 상태 머신. 좌우 속도는 호스트가 입력·대시·벽점프 밀림·베기로 정하고, 스크립트는 점프·대시·벽 미끄럼의 시작과 끝,
-// 샷과 차지샷, 베기(땅 3연타, 공중·대시·벽 베기, 차지 베기), 상태 전환을 정한다
+// 샷과 차지샷, 베기(땅 3연타, 공중·대시·벽 베기, 차지 베기), 상태 전환을 정한다. 점프·대시·샷 소리는 호스트 동사가 내고,
+// 베기 소리는 베기마다 여기서 고른다(1·2타와 공중·대시·벽 베기는 Slash, 3타는 SlashFinish, 차지 베기는 ChargeSlash)
 script Player
 {
     // 착지·벽에 붙기 직전에 누른 점프를 몇 틱 동안 기억했다가 땅에 닿거나 벽에 붙으면 뛴다
@@ -240,6 +241,7 @@ script Player
         enter
         {
             _comboQueued = false;
+            PlaySfx(Sfx.Slash);
             WaitAttack("slash1", SLASH1_DAMAGE);
             if (_comboQueued && HasAbility(Ability.SaberCombo))
             {
@@ -270,6 +272,7 @@ script Player
         enter
         {
             _comboQueued = false;
+            PlaySfx(Sfx.Slash);
             WaitAttack("slash2", SLASH2_DAMAGE);
             if (_comboQueued && HasAbility(Ability.SaberCombo))
             {
@@ -294,6 +297,7 @@ script Player
 
         enter
         {
+            PlaySfx(Sfx.SlashFinish);
             WaitAttack("slash3", SLASH3_DAMAGE);
             go Ground;
         }
@@ -315,6 +319,7 @@ script Player
 
         enter
         {
+            PlaySfx(Sfx.Slash);
             WaitAttack("dashslash", DASH_SLASH_DAMAGE);
             if (IsDashing())
             {
@@ -342,6 +347,7 @@ script Player
         enter
         {
             _chargeSlashAir = !IsGrounded();
+            PlaySfx(Sfx.ChargeSlash);
             WaitAttack("chargeslash", CHARGE_SLASH_DAMAGE);
             if (_chargeSlashAir)
             {
@@ -411,6 +417,7 @@ script Player
 
         enter
         {
+            PlaySfx(Sfx.Slash);
             WaitAttack("airslash", AIR_SLASH_DAMAGE);
             go Air;
         }
@@ -488,6 +495,7 @@ script Player
         enter
         {
             SetWallSlide(true);
+            PlaySfx(Sfx.Slash);
             WaitAttack("wallslash", WALL_SLASH_DAMAGE);
             if (PushingWall() != 0 && HasAbility(Ability.WallJump))
             {

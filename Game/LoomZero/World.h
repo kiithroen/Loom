@@ -17,6 +17,7 @@
 #include "Loom/ScriptRuntime.h"
 #include "Loom/StdLib.h"
 #include "Room.h"
+#include "Sound.h"
 
 namespace loomzero {
 
@@ -205,6 +206,9 @@ using framework::Bottom;
 using framework::Left;
 using framework::Right;
 using framework::Top;
+
+// 실행 파일이 가져가지 않은 효과음은 이 개수까지만 쌓고 나머지는 버린다(헤드리스 실행이 끝없이 쌓지 않게)
+inline constexpr size_t kMaxPendingSfx = 256;
 
 // 한 틱의 입력. ...Pressed 는 누른 틱에만 참이다
 struct Input {
@@ -403,6 +407,12 @@ public:
     const std::vector<Explosion>& Explosions() const { return explosions_; }
     const std::vector<HitSpark>& HitSparks() const { return hitSparks_; }
     const std::vector<Dust>& Dusts() const { return dusts_; }
+    // 지난 ConsumeSfxEvents 뒤로 난 효과음을 난 순서로 돌려주고 비운다. 실행 파일이 틱마다 가져가 튼다. Reset 이 비운다
+    std::vector<Sfx> ConsumeSfxEvents();
+    const std::vector<Sfx>& PendingSfx() const { return sfxEvents_; }
+    // 지금 되풀이해 틀 루프 효과음. 플레이어의 버스터·세이버 충전 단계(charge·saberCharge) 가운데 높은 쪽이 모으는 중이면 Charging,
+    // 다 모았으면 Charged, 없으면 None 이다(쓰러지면 충전이 지워져 None 이 된다)
+    SfxLoop CurrentLoop() const;
     // 피격 색수차 세기(캔버스 픽셀). 렌더링 쪽이 Amplitude() 를 캔버스 출력에 넘긴다
     const framework::FxPulse& Aberration() const { return aberration_; }
     // 화면 흔들림. 렌더러가 Offset() 을 그리기 카메라에만 더한다(HUD·UI 는 흔들지 않는다)
@@ -485,6 +495,8 @@ private:
     void AddDust(DustKind kind, float x, float y, int facing);
     // 플레이어가 맞거나 가시에 쓰러질 때의 연출: 피격 색수차, 중간 흔들림, 피격 히트스톱
     void HurtFeedback();
+    // 효과음을 난 순서로 쌓는다. kMaxPendingSfx 개가 쌓여 있으면 버린다
+    void EmitSfx(Sfx sfx);
     // 플레이어 몸통이 가시 칸의 면에 닿는지. 몸통을 위아래나 좌우로 1픽셀 넓힌 사각형(다른 축은 그대로)이 가시 칸과 겹치면 닿은 것이고,
     // 모서리만 맞닿은 대각선 접촉은 닿지 않은 것이다
     bool TouchesSpike() const;
@@ -523,6 +535,7 @@ private:
     std::vector<Explosion> explosions_;  // 생긴 순서
     std::vector<HitSpark> hitSparks_;    // 생긴 순서. 폭발과 같은 때 지운다
     std::vector<Dust> dusts_;            // 생긴 순서. 폭발과 같은 때 지운다
+    std::vector<Sfx> sfxEvents_;         // 난 순서. 실행 파일이 ConsumeSfxEvents 로 가져간다
     framework::FxPulse aberration_;      // 문 전환 중에도 줄어든다. Respawn 이 지운다
     framework::ScreenShake shake_;       // 문 전환·히트스톱 중에도 줄어든다. Respawn 이 지운다
     int hitstopTicks_ = 0;               // 문 전환이 시작되거나 Respawn 하면 지운다

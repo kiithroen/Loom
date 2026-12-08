@@ -19,7 +19,7 @@
 
 | 타깃 | 파일 | 내용 |
 |---|---|---|
-| `loomzero_sim` | `Room.*`, `World.*`, `WorldHost.cpp`, `CharacterAnim.*`, `Tuning.h` | 헤드리스 시뮬레이션. 테스트 실행 파일 `loom_tests_loomzero`(`Tests/LoomZeroTests.cpp`)도 링크한다 |
+| `loomzero_sim` | `Room.*`, `World.*`, `WorldHost.cpp`, `CharacterAnim.*`, `Sound.*`, `Tuning.h` | 헤드리스 시뮬레이션(효과음 레시피 포함). 테스트 실행 파일 `loom_tests_loomzero`(`Tests/LoomZeroTests.cpp`)도 링크한다 |
 | `loom_loomzero` | `Main.cpp`, `Renderer.*`, `Art.*`, `AtlasLayout.h` | 데스크톱 실행 파일, 웹 페이지(`loom_loomzero.html`), 안드로이드 공유 라이브러리(`loomzero` 플레이버, 앱 ID `com.loom.loomzero`) |
 | `loom_loomzero_capture` | `Capture.cpp`, `Renderer.*`, `Art.*` | 숨긴 창에서 정해진 입력으로 월드를 돌려 정해진 틱의 화면을 PNG 시트로 남긴다. 게임과 같은 HDR 캔버스·블룸과 UI 레이어로 그리고 화면 배율(`kFrameScale`)에서 최종 패스를 거친 화면을 찍는다. 사용은 `loom_loomzero_capture [slash\|saber\|shot\|hurt\|climb\|pit\|turret\|boss\|spike\|practice\|zoom\|outdoor] <출력.png>` 이다. 장면은 아래와 같다 |
 
@@ -223,6 +223,30 @@
 - 화면 흔들림(`Shake`, `framework::ScreenShake`)은 세기(캔버스 픽셀)와 틱 길이로 세 가지를 쓴다. 약(`shakeLight*`)은 차지샷·차지 베기 명중, 중(`shakeMedium*`)은 플레이어 피격(가시 포함), 강(`shakeHeavy*`)은 보스 처치다. 지금 남은 세기 이상일 때만 처음부터 다시 걸고, 약하면 버린다. 오프셋은 남은 틱만으로 정해진다
 - 렌더러는 흔들림 오프셋을 정수 캔버스 픽셀로 반올림해 그리기 카메라에만 더한다(HUD·UI 는 흔들지 않는다). 그래서 방 끝에서 흔들려 방 밖이 드러나도 방 밖 칸 메우기(아래 "카메라와 잡몹 수명")가 채운다
 
+## 소리
+
+- 효과음은 `Sound.h` 의 `Sfx`(한 번 나는 소리)와 `SfxLoop`(상태가 이어지는 동안 되풀이하는 소리)다. 파형은 `Sound.cpp` 레시피가 프레임워크 칩튠 합성(`Framework/Synth.h`)으로 만들고(`SfxSamples`·`LoopSamples`, -1~1, 소리끼리의 크기 비율 포함), 월드는 헤드리스로 어떤 소리가 났는지만 쌓는다
+- 월드는 난 효과음을 난 순서로 쌓고(`kMaxPendingSfx` 개까지, 넘치면 버린다) 실행 파일이 틱마다 `ConsumeSfxEvents` 로 가져간다. 틱 사이에 디버그 패널이 낸 소리(Kill All 의 폭발 등)도 다음 틱에 함께 나간다. `Reset` 이 비운다
+- 내는 곳과 때는 아래와 같다. 같은 틱에 같은 소리가 여럿 나도 그대로 쌓는다
+
+| 소리 | 내는 곳 | 때 |
+|---|---|---|
+| `Jump` | 호스트 동사 `Jump`·`WallJump` | 부른 틱(벽점프는 찬 경우만) |
+| `Dash` | 호스트 동사 `Dash` | 부른 틱 |
+| `Land` | 물리 | 착지 먼지가 생기는 틱(낙하 속도 `landDustSpeed` 이상으로 내려앉음) |
+| `Shot`·`ChargedShot` | 샷(`Fire`) | 샷이 나간 틱 |
+| `ChargeReady` | 호스트 동사 `SetCharge`·`SetSaberCharge` | 충전 단계가 2 로 바뀌는 틱 |
+| `Slash`·`SlashFinish`·`ChargeSlash` | 스크립트 `PlaySfx` | 베기를 시작할 때(아래 "스크립트") |
+| `ShotHit`·`SaberHit` | 잡몹 피격 | 맞고 살아남은 틱. 샷이면 `ShotHit`, 베기·디버그 피해면 `SaberHit` |
+| `Deflect` | 샷 | 막는 잡몹에 튕긴 틱 |
+| `Explode`·`BossExplode` | 잡몹 처치 | 쓰러진 틱(그 틱에는 명중 소리가 나지 않는다). 보스면 `BossExplode` |
+| `EnemyShot` | 호스트 동사 `Shoot` | 적 탄을 낸 틱 |
+| `PlayerHurt`·`PlayerDie` | 플레이어 피격 | 맞고 살아남은 틱은 `PlayerHurt`, 쓰러진 틱(체력·가시·구덩이)은 `PlayerDie` 만 |
+| `Door` | 문 전환 | 문이 열리기 시작하는 틱 |
+
+- 루프 효과음(`World::CurrentLoop`)은 플레이어의 버스터·세이버 충전 단계 가운데 높은 쪽을 따른다. 모으는 중이면 `Charging`(낮은 데서 올라가는 떨림), 다 모았으면 `Charged`(두 높이를 빠르게 번갈아 내는 소리), 없으면 `None` 이다. 쓰러지면 충전이 지워져 멈춘다
+- 재생(`Main.cpp`): 창이 생기면 모든 효과음·루프 효과음을 합성해 `framework::AudioPlayer` 의 칸(`Sfx`·`SfxLoop` 값)에 마스터 게인(`kSfxGain`)을 곱해 올린다. 틱마다 쌓인 효과음을 틀고 루프 칸을 `CurrentLoop` 로 맞춘다. 일시정지하거나 앱이 화면에서 내려가면(`onSuspend`) 루프 효과음을 멈추고, 풀면 이어서 튼다. 음소거(M)는 프레임워크 공통 옵션이다
+
 ## 보스
 
 - 보스 스폰이 있는 방은 그 보스를 쓰러뜨리기 전까지 문이 잠긴다(`DoorsLocked`). 잠긴 방에서는 문에 붙어 밀어도 전환이 시작되지 않는다
@@ -300,6 +324,7 @@
 | `CameraZoom(float zoom, int ticks)` | 전역 | 연출 카메라 배율(1 보다 크면 확대)을 `ticks` 틱 동안 옮긴다. `ticks` 는 초 리터럴(`0.5s`)을 그대로 넘기고 0 이면 바로 바꾼다 |
 | `CameraFocus(vec2 pos, int ticks)` | 전역 | 연출 카메라 가운데를 월드 점 `pos` 로 `ticks` 틱 동안 옮긴다 |
 | `CameraFollow(int ticks)` | 전역 | 연출 카메라 가운데를 `ticks` 틱 동안 플레이어 추적(로직 카메라 가운데)으로 되돌린다 |
+| `PlaySfx(Sfx sfx)` | 전역 | 효과음을 낸다(위 "소리"). 값은 호스트 enum `Sfx` 이고 범위 밖 값은 무시한다 |
 | `DummyHp()` 등 `Dummy*` getter | 전역 | 표적 연습 설정을 읽는다(`DummyHp`·`DummyContactDamage`·`DummyFireMode`(호스트 enum `DummyFire`)·`DummyFireIntervalTicks`(1 이상)·`DummyShotSpeed`·`DummyShotDamage`·`DummySpreadCount`·`DummySpreadDeg`) |
 
 self 동사는 `framework::BindSelf`, 속성은 `framework::BindObjectProperty` 로 건다. 애니메이션 동사는 시트를 읽지 않았으면 아무것도 하지 않고(`WaitAnim` 은 바로 끝난다), 시트에 없는 태그를 받으면 런타임 오류다. 그래서 `PlayAnim`·`LoopAnim` 은 `loom::HostFunction` 을 직접, `WaitAnim`·`WaitAttack` 은 `BindWait` 로 건다. 표준 라이브러리(`loom::AddStandardLibrary`)를 먼저 등록한다. 표준 라이브러리의 스크립트 난수(`RandomInt` 등)는 `Reset` 이 `SetSeed` 로 정한 시드로 되돌리고, 쓰러진 뒤 다시 시작할 때는 수열을 이어 간다. 실행 파일은 시작할 때와 리셋할 때 새 시드를 넣고, 테스트·캡처는 기본 시드로 고정한다.
@@ -316,6 +341,7 @@ self 동사는 `framework::BindSelf`, 속성은 `framework::BindObjectProperty` 
   - 땅에서 시작한 베기 중에 땅을 벗어나면 `Air`, 공중 베기·벽 베기 중에 땅에 닿으면 `Ground` 로 가며 이 `go` 가 대기를 끊어 베기도 끝난다. 베는 동안 점프 누름은 버퍼에 쌓여 돌아간 상태에서 뛴다(대시 베기 뒤 `Dashing` 이면 대시 점프, 벽 베기 뒤 `WallSlide` 면 벽점프)
   - 베기 키를 누르고 있는 틱은 스크립트 전체 `update` 가 센다(`HoldingAttack`). 오래 누를수록 세이버 충전 단계를 1, 2 로 올리고(`SetSaberCharge`), 다 모은 채 떼면 스크립트 전체 `on AttackReleased` 가 `ChargeSlash` 로 간다. 베기 상태와 `Hurt` 는 `AttackReleased` 를 막아(`ignore`) 그동안 떼면 충전만 잃는다. 충전 시간(`SABER_CHARGE_START`·`SABER_CHARGE_FULL`)은 스크립트 상수다. 새 상태에 들어간 틱에는 `update` 가 돌지 않으므로 `ChargeSlash` 로 넘어갈 때는 핸들러가 충전을 지운다
   - `ChargeSlash` 는 땅에서 시작했으면 땅을 벗어날 때, 공중에서 시작했으면 착지할 때 끊고, 끝나면 시작한 곳에 맞게 `Air`·`Dashing`(대시가 남았으면)·`Ground` 로 간다
+  - 베기 상태는 `WaitAttack` 직전에 `PlaySfx` 로 베기 소리를 낸다. 1·2타와 공중·대시·벽 베기는 `Slash`, 3타는 `SlashFinish`, 차지 베기는 `ChargeSlash` 다
   - `Hurt` 이벤트를 받으면 `Hurt` 로 가서 밀림이 끝날 때까지(`IsHurt`) 점프 누름·뗌, 샷 누름, 베기 뗌을 받지 않는다. 모으던 충전(버스터·세이버)은 이어 간다
   - 어빌리티가 꺼지면 해당 입력을 받지 않는다(위 "연습 방과 디버그 API"). 꺼도 이미 진행 중인 동작은 끝까지 간다
   - 어느 상태에서나 쏜다(베는 동안과 `Hurt` 는 일반 샷 누름을 받지 않는다). 샷 키를 누르면 바로 `Fire(false)` 하고 누른 틱을 센다. 오래 누를수록 충전 단계를 1, 2 로 올리고(`SetCharge`), 다 모은 채 떼면 `Fire(true)` 한다. 충전 시간(`CHARGE_START`·`CHARGE_FULL`)은 스크립트 상수다
@@ -338,7 +364,7 @@ self 동사는 `framework::BindSelf`, 속성은 `framework::BindObjectProperty` 
 | 대시 | C·왼쪽 Shift·왼쪽 Ctrl | X·RB | C | `Button::Roll` |
 | 베기(누르고 있으면 세이버 충전, 떼면 차지 베기) | V·E | Y | S | `Button::Skill` |
 
-- 아래(방향키·S·스틱)를 누른 채 점프하면 원웨이 발판에서 내려간다. 처음부터(R), 일시정지(P·Esc, 패드 Start, 안드로이드 뒤로 가기, 터치 II). 마우스 버튼은 터치 조작을 띄우지 않았고 디버그 UI 가 마우스를 쓰지 않을 때만 읽는다. 터치 조작은 안드로이드와 웹(첫 터치부터)에서 띄운다
+- 아래(방향키·S·스틱)를 누른 채 점프하면 원웨이 발판에서 내려간다. 처음부터(R), 일시정지(P·Esc, 패드 Start, 안드로이드 뒤로 가기, 터치 II), 음소거(M, 저장 파일에 남는다). 마우스 버튼은 터치 조작을 띄우지 않았고 디버그 UI 가 마우스를 쓰지 않을 때만 읽는다. 터치 조작은 안드로이드와 웹(첫 터치부터)에서 띄운다
 - 데스크톱에서는 F5 를 누르거나 `Scripts/`·`Rooms/`·`Assets/` 파일이 바뀌면 다시 읽는다(캐릭터 시트와 그림도 다시 읽는다). 방 묶음이 그대로면 진행을 두고 스크립트만 바꾼다(`ReloadScripts`: 플레이어 몸통은 두고 인스턴스를 새로 띄우며, 잡몹은 범위 안 스폰 지점에서 새로 띄운다). 읽기에 실패하면 돌던 상태를 두고 화면 아래에 오류를 띄운다
 - 디버그 패널(`DebugUi.h`·`.cpp`, 데스크톱 개발 구성, F1·`` ` ``): 공통 Loom / Time·Render 탭 앞에 게임 탭 셋을 더한다. 모든 탭 맨 위에 `Go to Practice Room` 버튼이 있다(`FindRoomIndex("Practice")`, 방이 없으면 비활성, 이미 그 방이어도 입구로 다시 옮긴다)
   - Practice: 방 이동(목록 콤보), 잡몹 띄우기(`SpawnGlyphs` 표의 스크립트 콤보, 플레이어 앞 거리 슬라이더, 클릭 스폰: 패널 밖 캔버스 클릭 자리를 그리기 카메라(`ViewCamera`)와 `kHudHeight` 로 월드에 옮겨 발 높이로 쓴다), 살아 있는 잡몹 목록(체력 슬라이더 `SetMobHp`, `KillMobAt` 은 무적과 상관없이 쓰러뜨린다), Kill All·Despawn All, God mode·Mobs invincible·Hitboxes(`RenderOverlay::hitBoxes`) 토글, Camera(배율 슬라이더, 로직 화면 테두리 `RenderOverlay::logicFrame`, 연출 미리 보기: 축소에서 들어오기·보스(없으면 플레이어) 당겨 보기·되돌리기), Dummy 설정, DPS 계기판(`DamageLog` 를 현재 게임 틱 기준 1·5·15초 창으로 출처별 합산, Clear)

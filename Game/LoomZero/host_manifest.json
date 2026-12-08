@@ -8,6 +8,10 @@
     {
       "name": "DummyFire",
       "members": { "None": 0, "Straight": 1, "Aimed": 2, "Spread": 3 }
+    },
+    {
+      "name": "Sfx",
+      "members": { "Jump": 0, "Land": 1, "Dash": 2, "Slash": 3, "SlashFinish": 4, "ChargeSlash": 5, "Shot": 6, "ChargedShot": 7, "ChargeReady": 8, "ShotHit": 9, "SaberHit": 10, "Deflect": 11, "Explode": 12, "BossExplode": 13, "EnemyShot": 14, "PlayerHurt": 15, "PlayerDie": 16, "Door": 17 }
     }
   ],
   "functions": [
@@ -1192,6 +1196,17 @@
       "name": "CameraFollow",
       "params": ["int"],
       "paramNames": ["ticks"],
+      "variadic": false,
+      "returns": null,
+      "waits": false,
+      "property": false,
+      "objectMember": false,
+      "formatParam": -1
+    },
+    {
+      "name": "PlaySfx",
+      "params": ["int"],
+      "paramNames": ["sfx"],
       "variadic": false,
       "returns": null,
       "waits": false,
