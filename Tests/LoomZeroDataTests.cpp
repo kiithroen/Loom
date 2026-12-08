@@ -1,0 +1,1050 @@
+// LoomZero 방·스프라이트·스크립트 데이터 테스트: 방 연결·텍스트 방 오류, LDtk 방과 타일 레이어, 스프라이트 시트 읽기·태그·다시 읽기, 스크립트 애니메이션 동사, 스크립트 시드
+
+#include "LoomZeroTestSupport.h"
+
+using namespace loomzero_test;
+
+namespace {
+
+bool RunRoomLinkErrorsTest(std::string& reason) {
+    // 오류가 난 방 묶음은 받지 않고 돌던 묶음을 둔다
+    loomzero::World world;
+    std::string err;
+    if (!world.LoadScripts(fs::path(LOOM_LOOMZERO_DIR) / "Scripts", err) || !world.LoadRooms(DoorRooms(), err)) {
+        reason = err;
+        return false;
+    }
+    auto replaced = [](std::string_view text, std::string_view from, std::string_view to) {
+        std::string s(text);
+        const size_t at = s.find(from);
+        s.replace(at, from.size(), to);
+        return s;
+    };
+    struct Case {
+        const char* what;
+        std::vector<loomzero::RoomSource> rooms;
+        const char* expect;
+    };
+    const std::string a(kDoorRoomA);
+    const std::string b(kDoorRoomB);
+    const std::string c(kDoorRoomC);
+    // 오른쪽 문도 B 로 잇는 C. B 의 왼쪽 문을 C 로 돌리면 B·C 끼리는 서로 맞물리고 A 의 오른쪽 문만 어긋난다
+    std::string cWithRightDoor = c;
+    for (int i = 0; i < 4; ++i) {
+        cWithRightDoor = replaced(cWithRightDoor, "|..................#", "|..................|");
+    }
+    cWithRightDoor += "right = B\n";
+    const std::vector<Case> cases = {
+        {"가운데 열의 문", {{"A", replaced(a, "#.P......w", "#.P..|...w")}, {"B", b}, {"C", c}}, "끝 열"},
+        {"한 줄짜리 문", {{"A", replaced(replaced(replaced(a, "#..................|", "#..................#"), "#..................|", "#..................#"), "#..................|", "#..................#")}, {"B", b}, {"C", c}}, "줄 이상"},
+        {"연결 줄 없는 문", {{"A", replaced(a, "right = B", "")}, {"B", b}, {"C", c}}, "이어지는 방"},
+        {"문 없는 연결", {{"A", a + "left = B\n"}, {"B", b}, {"C", c}}, "문이 없는데"},
+        {"모르는 연결 줄", {{"A", a + "up = B\n"}, {"B", b}, {"C", c}}, "빈 줄과"},
+        {"없는 방", {{"A", replaced(a, "right = B", "right = Z")}, {"B", b}, {"C", c}}, "찾을 수 없다"},
+        {"한쪽만 이은 문", {{"A", a}, {"B", replaced(b, "left = A", "left = C")}, {"C", cWithRightDoor}}, "이어지지 않는다"},
+        {"칸 수가 다른 문", {{"A", replaced(a, "#..................|", "#..................#")}, {"B", b}, {"C", c}}, "칸 수가 다르다"},
+        {"시작점 없음", {{"A", replaced(a, "#.P", "#..")}, {"B", b}, {"C", c}}, "있는 방이 없다"},
+        {"시작점 둘", {{"A", a}, {"B", replaced(b, "|....w", "|.P..w")}, {"C", c}}, "두 방"},
+    };
+    for (const Case& test : cases) {
+        err.clear();
+        if (world.LoadRooms(test.rooms, err) || err.find(test.expect) == std::string::npos) {
+            reason = std::string(test.what) + ": 받아들였거나 오류가 다르다(" + err + ")";
+            return false;
+        }
+        if (world.Rooms().size() != 3 || world.CurrentRoom().name != "A") {
+            reason = std::string(test.what) + ": 실패한 묶음이 돌던 묶음을 바꿨다";
+            return false;
+        }
+    }
+    return true;
+}
+
+bool RunRoomTorchTest(std::string& reason) {
+    // 횃불 글자는 읽은 순서대로 남고 그 칸은 빈칸이다
+    std::string text(kFlatRoom);
+    text[text.find("#...") + 3] = '*';
+    text[text.rfind("..#") + 1] = '*';
+    loomzero::Room room;
+    std::string err;
+    if (!loomzero::ParseRoom("x", text, room, err)) {
+        reason = err;
+        return false;
+    }
+    const std::vector<loomzero::Torch> expected = {{3, 1}, {18, 8}};
+    if (room.torches != expected) {
+        reason = "횃불 위치·순서가 다르다";
+        return false;
+    }
+    for (const loomzero::Torch& torch : room.torches) {
+        if (room.IsSolid(torch.tx, torch.ty) || room.IsOneWay(torch.tx, torch.ty)) {
+            reason = "횃불 칸이 빈칸이 아니다";
+            return false;
+        }
+    }
+    return true;
+}
+
+bool RunRoomParseErrorsTest(std::string& reason) {
+    loomzero::Room room;
+    std::string err;
+    std::string twoPlayers(kFlatRoom);
+    twoPlayers[twoPlayers.find('.')] = 'P';
+    if (loomzero::ParseRoom("x", twoPlayers, room, err) || err.find("'P'") == std::string::npos) {
+        reason = "플레이어 시작점이 둘인 방을 받아들였다";
+        return false;
+    }
+    std::string badGlyph(kFlatRoom);
+    badGlyph[badGlyph.find('.')] = '?';
+    if (loomzero::ParseRoom("x", badGlyph, room, err) || err.find("'?'") == std::string::npos) {
+        reason = "모르는 글자가 있는 방을 받아들였다";
+        return false;
+    }
+    // 완만한 경사의 반칸 변은 같은 높이 변과 맞닿아야 하고, 반칸 블록은 혼자 놓아도 된다
+    std::string brokenGentle(kFlatRoom);
+    brokenGentle[brokenGentle.find("P.") + 3] = 'r';
+    if (loomzero::ParseRoom("x", brokenGentle, room, err) || err.find("칸 (5, 8): 완만한 경사") == std::string::npos) {
+        reason = "반칸 변이 끊긴 완만한 경사를 받아들였다(" + err + ")";
+        return false;
+    }
+    std::string loneHalf(kFlatRoom);
+    loneHalf[loneHalf.find("P.") + 3] = '_';
+    if (!loomzero::ParseRoom("x", loneHalf, room, err) || room.ShapeAt(5, 8) != framework::TileShape::HalfBlock) {
+        reason = "혼자 놓은 반칸 블록을 읽지 못했다: " + err;
+        return false;
+    }
+    // 스폰 글자표에 없는 글자와 지운 기능의 연결 줄은 모르는 것으로 거절한다
+    for (const char unknown : {'Z'}) {
+        std::string unknownGlyph(kFlatRoom);
+        unknownGlyph[unknownGlyph.find('.')] = unknown;
+        if (loomzero::ParseRoom("x", unknownGlyph, room, err) || err.find(std::string("'") + unknown + "'") == std::string::npos) {
+            reason = std::string("스폰 글자표에 없는 글자 '") + unknown + "' 가 있는 방을 받아들였다";
+            return false;
+        }
+    }
+    if (loomzero::ParseRoom("x", std::string(kFlatRoom) + "\nability = Slide\n", room, err) || err.find("빈 줄과") == std::string::npos) {
+        reason = "ability 연결 줄이 있는 방을 받아들였다";
+        return false;
+    }
+    const std::string_view nineLines = kFlatRoom.substr(0, kFlatRoom.rfind('\n', kFlatRoom.size() - 2) + 1);
+    if (loomzero::ParseRoom("x", nineLines, room, err) || err.find("줄") == std::string::npos) {
+        reason = "줄 수가 모자란 방을 받아들였다";
+        return false;
+    }
+    return true;
+}
+
+bool RunLdtkMatchesTextTest(std::string& reason) {
+    // 같은 내용을 방 텍스트와 LDtk 레벨로 적으면 같은 방이 된다(경사를 포함한 타일, 시작점, 스폰 순서, 횃불, 문 연결)
+    std::string torches(kPatrolRoom);
+    torches[torches.find("#...") + 3] = '*';
+    torches[torches.rfind("..#") + 1] = '*';
+    std::string turrets(kPatrolRoom);
+    turrets[turrets.rfind('w')] = 't';
+    const std::string outdoor = std::string(kPatrolRoom) + "\nbackdrop = " + loomzero::Backdrops().front().name + "\n";
+    const std::vector<std::vector<loomzero::RoomSource>> sets = {
+        DoorRooms(), {{"T", torches}}, {{"U", turrets}}, {{"P", std::string(kPatrolRoom)}}, {{"O", std::string(kOneWayRoom)}},
+        {{"S", std::string(kSlopeRoom)}}, {{"G", std::string(kGentleSlopeRoom)}}, TallDoorRooms(),
+        {{"Tall", std::string(kTallRoom)}}, {{"Pit", std::string(kPitRoom)}}, BossRooms(), {{"Out", outdoor}}};
+    for (const std::vector<loomzero::RoomSource>& sources : sets) {
+        std::vector<loomzero::Room> fromText;
+        std::vector<loomzero::Room> fromLdtk;
+        std::vector<LdtkLevel> levels;
+        for (const loomzero::RoomSource& source : sources) {
+            levels.push_back(LdtkLevelFromText(source.name, source.text));
+        }
+        std::string err;
+        if (!ParseTextRooms(sources, fromText, err) || !loomzero::AppendLdtkRooms("test.ldtk", LdtkProjectJson(levels), fromLdtk, err)) {
+            reason = sources.front().name + ": " + err;
+            return false;
+        }
+        if (fromText != fromLdtk) {
+            reason = sources.front().name + " 묶음: 방 텍스트와 LDtk 레벨에서 읽은 방이 다르다";
+            return false;
+        }
+    }
+    return true;
+}
+
+bool RunLdtkRoomErrorsTest(std::string& reason) {
+    const LdtkLevel flat = LdtkLevelFromText("F", kFlatRoom);
+    const LdtkLevel doorA = LdtkLevelFromText("A", kDoorRoomA);
+    auto with = [](LdtkLevel level, auto&& edit) {
+        edit(level);
+        return level;
+    };
+    struct Case {
+        const char* what;
+        std::string json;
+        const char* expect;
+    };
+    const std::vector<Case> cases = {
+        {"모르는 엔티티", LdtkProjectJson({with(flat, [](LdtkLevel& l) { l.entities.push_back(LdtkEntityAt("Ghost", 5, 8, 0.5f, 1.0f)); })}), "모르는 엔티티 Ghost"},
+        {"고체 칸의 엔티티", LdtkProjectJson({with(flat, [](LdtkLevel& l) { l.entities.push_back(LdtkEntityAt("Walker", 5, 9, 0.5f, 1.0f)); })}), "빈칸이 아닌"},
+        {"방 밖 엔티티", LdtkProjectJson({with(flat, [](LdtkLevel& l) { l.entities.push_back(LdtkEntityAt("Torch", 25, 3, 0.0f, 0.0f)); })}), "방 밖"},
+        {"시작점 둘", LdtkProjectJson({with(flat, [](LdtkLevel& l) { l.entities.push_back(LdtkEntityAt("Player", 5, 8, 0.5f, 1.0f)); })}), "Player 엔티티는 한 개까지"},
+        {"보스 둘", LdtkProjectJson({with(flat, [](LdtkLevel& l) {
+             l.entities.push_back(LdtkEntityAt("Boss", 10, 8, 0.5f, 1.0f));
+             l.entities.push_back(LdtkEntityAt("Boss", 14, 8, 0.5f, 1.0f));
+         })}), "보스 스폰은 한 개까지"},
+        {"구덩이가 있는 보스 방", LdtkProjectJson({with(flat, [](LdtkLevel& l) {
+             l.entities.push_back(LdtkEntityAt("Boss", 10, 8, 0.5f, 1.0f));
+             l.rows[9][5] = '.';
+         })}), "구덩이"},
+        {"모르는 Collision 값", LdtkProjectJson({with(flat, [](LdtkLevel& l) { l.rows[8][5] = '~'; })}), "Lava"},
+        {"끊긴 완만한 경사", LdtkProjectJson({with(flat, [](LdtkLevel& l) { l.rows[8][5] = 'r'; })}), "칸 (5, 8): 완만한 경사"},
+        {"Collision 레이어 없음", LdtkProjectJson({with(flat, [](LdtkLevel& l) { l.collisionName = "Walls"; })}), "Collision 이 없다"},
+        {"칸 크기", LdtkProjectJson({flat}, kTileSize / 2), "칸 크기"},
+        {"방 높이", LdtkProjectJson({with(flat, [](LdtkLevel& l) { l.rows.pop_back(); })}), "높이"},
+        {"방 너비", LdtkProjectJson({with(flat, [](LdtkLevel& l) { for (std::string& r : l.rows) r.pop_back(); })}), "너비"},
+        {"가운데 열의 문", LdtkProjectJson({with(flat, [](LdtkLevel& l) { l.rows[7][5] = '|'; l.rows[6][5] = '|'; })}), "끝 열"},
+        {"문자열이 아닌 연결", LdtkProjectJson({with(doorA, [](LdtkLevel& l) { l.fields = {"{\"__identifier\":\"Right\",\"__type\":\"Int\",\"__value\":3}"}; })}), "문자열"},
+        {"연결 없는 문", LdtkProjectJson({with(doorA, [](LdtkLevel& l) { l.fields.clear(); })}), "이어지는 방(Right)"},
+        {"문 없는 연결", LdtkProjectJson({with(flat, [](LdtkLevel& l) { l.fields.push_back(LdtkStringField("Left", "String", "B")); })}), "Left 연결"},
+        {"모르는 원경", LdtkProjectJson({with(flat, [](LdtkLevel& l) { l.fields.push_back(LdtkStringField("Backdrop", "String", "Nowhere")); })}), "모르는 원경 'Nowhere'"},
+        {"JSON 오류", "{\"jsonVersion\":", "test.ldtk: 1:"},
+    };
+    for (const Case& test : cases) {
+        std::vector<loomzero::Room> rooms;
+        std::string err;
+        if (loomzero::AppendLdtkRooms("test.ldtk", test.json, rooms, err) || err.find(test.expect) == std::string::npos ||
+            err.rfind("test.ldtk: ", 0) != 0 || !rooms.empty()) {
+            reason = std::string(test.what) + ": 받아들였거나 오류가 다르다(" + err + ")";
+            return false;
+        }
+    }
+    // 읽기에 실패하면 돌던 방 묶음을 그대로 둔다
+    loomzero::World world;
+    std::string err;
+    if (!world.LoadScripts(fs::path(LOOM_LOOMZERO_DIR) / "Scripts", err) || !world.LoadRooms(DoorRooms(), err)) {
+        reason = err;
+        return false;
+    }
+    if (world.LoadLdtkRooms("test.ldtk", cases.front().json, err) || world.Rooms().size() != 3 || world.CurrentRoom().name != "A") {
+        reason = "실패한 LDtk 프로젝트가 돌던 묶음을 바꿨다";
+        return false;
+    }
+    return true;
+}
+
+// 게임 타일셋(Assets/tileset.png)과 같은 격자의 LDtk 타일셋 정의(uid 7). padding 만 바꿔 어긋난 타일셋을 만든다
+std::string LdtkGameTileset(int padding = loomzero::tileset::kPadding) {
+    namespace ts = loomzero::tileset;
+    return "{\"uid\":7,\"identifier\":\"Tiles\",\"relPath\":\"../Assets/tileset.png\",\"pxWid\":" + std::to_string(ts::kWidth) +
+           ",\"pxHei\":" + std::to_string(ts::kHeight) + ",\"tileGridSize\":" + std::to_string(ts::kTileSize) +
+           ",\"spacing\":" + std::to_string(ts::kSpacing) + ",\"padding\":" + std::to_string(padding) + "}";
+}
+
+// 타일 번호 id 를 (px, py) 에 둔 LDtk 타일 JSON. src 는 게임 타일셋 격자에서 번호로 구하고 srcShift 만큼 어긋나게 할 수 있다
+std::string LdtkTile(int px, int py, int id, int flip = 0, int srcShift = 0) {
+    namespace ts = loomzero::tileset;
+    const int sx = ts::kPadding + (id % ts::kColumns) * (ts::kTileSize + ts::kSpacing) + srcShift;
+    const int sy = ts::kPadding + (id / ts::kColumns) * (ts::kTileSize + ts::kSpacing);
+    return "{\"px\":[" + std::to_string(px) + "," + std::to_string(py) + "],\"src\":[" + std::to_string(sx) + "," + std::to_string(sy) +
+           "],\"f\":" + std::to_string(flip) + ",\"t\":" + std::to_string(id) + ",\"d\":[0]}";
+}
+
+std::string JoinJson(const std::vector<std::string>& items) {
+    std::string out;
+    for (const std::string& item : items) {
+        out += (out.empty() ? "" : ",") + item;
+    }
+    return out;
+}
+
+// 타일셋 7 을 쓰는 레이어 인스턴스 JSON. type 이 Tiles 면 gridTiles, 아니면 autoLayerTiles 에 타일을 넣는다
+std::string LdtkTileLayer(const std::string& name, const std::string& type, const std::vector<std::string>& tiles) {
+    const std::string list = JoinJson(tiles);
+    return "{\"__identifier\":\"" + name + "\",\"__type\":\"" + type + "\",\"layerDefUid\":9,\"__gridSize\":" +
+           std::to_string(kTileSize) + ",\"__cWid\":" + std::to_string(loomzero::kViewTilesX) + ",\"__cHei\":" +
+           std::to_string(loomzero::kViewTilesY) + ",\"__pxTotalOffsetX\":0,\"__pxTotalOffsetY\":0,\"__tilesetDefUid\":7,"
+           "\"gridTiles\":[" + (type == "Tiles" ? list : "") + "],\"autoLayerTiles\":[" + (type == "Tiles" ? "" : list) + "]}";
+}
+
+// 코드 오토타일: 벽은 트인 쪽 마스크의 돌, 경사는 모양마다 정한 타일, 원웨이는 끝 조각이고, 벽이 아닌 칸마다 뒷벽과 바로 위가 벽이면
+// 그림자다. 반칸 블록은 옆 칸이 맞댄 변의 높이가 0 인 쪽이 트인 변형이다. 경사는 칸 높이 전체인 변과 아랫변을 맞댄 벽만 가리고,
+// 문 칸에는 칸 패스 타일이 없다
+bool RunAutoTilesTest(std::string& reason) {
+    namespace ts = loomzero::tileset;
+    constexpr std::string_view kText =
+        "####################\n"
+        "#..................#\n"
+        "#.....====.........#\n"
+        "#..........=.......#\n"
+        "#....##............|\n"
+        "#....##............|\n"
+        "#..................#\n"
+        "#_......../##\\.....#\n"
+        "#.Pr_R#Ll./##\\._.._#\n"
+        "####################\n"
+        "\n"
+        "right = B\n";
+    // 반칸 블록 칸이 옆 칸 쪽으로 트였는지: 옆 칸이 고체가 아니고 맞댄 변의 높이가 0 이다
+    auto openToward = [](const loomzero::Room& r, int tx, int ty, int side) {
+        const framework::TileShape n = r.ShapeAt(tx + side, ty);
+        const framework::SlopeEdges e = framework::SlopeEdgesOf(n);
+        return n != framework::TileShape::Solid && (side > 0 ? e.left : e.right) == 0;
+    };
+    loomzero::Room room;
+    std::string err;
+    if (!loomzero::ParseRoom("A", kText, room, err)) {
+        reason = err;
+        return false;
+    }
+    auto isBack = [](int id) { return id == ts::kBack[0].id || id == ts::kBack[1].id || id == ts::kBack[2].id; };
+    size_t b = 0;
+    for (int ty = 0; ty < room.height; ++ty) {
+        for (int tx = 0; tx < room.width; ++tx) {
+            if (room.IsWall(tx, ty)) {
+                continue;
+            }
+            const loomzero::RoomTile* base = b < room.backTiles.size() ? &room.backTiles[b++] : nullptr;
+            if (!base || base->x != tx * kTileSize || base->y != ty * kTileSize || !isBack(base->id)) {
+                reason = "벽이 아닌 칸 (" + std::to_string(tx) + ", " + std::to_string(ty) + ") 에 뒷벽이 없다";
+                return false;
+            }
+            if (room.IsWall(tx, ty - 1)) {
+                const loomzero::RoomTile* shadow = b < room.backTiles.size() ? &room.backTiles[b++] : nullptr;
+                if (!shadow || shadow->x != base->x || shadow->y != base->y || shadow->id != ts::kBackShadow.id) {
+                    reason = "벽 바로 밑 칸 (" + std::to_string(tx) + ", " + std::to_string(ty) + ") 에 그림자가 없다";
+                    return false;
+                }
+            }
+        }
+    }
+    if (b != room.backTiles.size()) {
+        reason = "뒷벽 패스에 남는 타일이 있다";
+        return false;
+    }
+    auto stoneMask = [](int id) {
+        for (int i = 0; i < 32; ++i) {
+            if (ts::kStone[i].id == id) {
+                return i % 16;
+            }
+        }
+        return -1;
+    };
+    size_t f = 0;
+    for (int ty = 0; ty < room.height; ++ty) {
+        for (int tx = 0; tx < room.width; ++tx) {
+            int expect = -1;
+            const framework::TileShape shape = room.ShapeAt(tx, ty);
+            if (room.IsWall(tx, ty)) {
+                expect = -2;
+            } else if (shape == framework::TileShape::SlopeUpRight) {
+                expect = ts::kSlopeUpRight.id;
+            } else if (shape == framework::TileShape::SlopeUpLeft) {
+                expect = ts::kSlopeUpLeft.id;
+            } else if (shape == framework::TileShape::GentleUpRightLow) {
+                expect = ts::kGentleUpRightLow.id;
+            } else if (shape == framework::TileShape::GentleUpRightHigh) {
+                expect = ts::kGentleUpRightHigh.id;
+            } else if (shape == framework::TileShape::GentleUpLeftLow) {
+                expect = ts::kGentleUpLeftLow.id;
+            } else if (shape == framework::TileShape::GentleUpLeftHigh) {
+                expect = ts::kGentleUpLeftHigh.id;
+            } else if (shape == framework::TileShape::HalfBlock) {
+                expect = ts::kHalfBlock[(openToward(room, tx, ty, -1) ? 1 : 0) | (openToward(room, tx, ty, 1) ? 2 : 0)].id;
+            } else if (room.IsOneWay(tx, ty)) {
+                expect = !room.IsOneWay(tx - 1, ty) ? ts::kPlatformLeft.id : (!room.IsOneWay(tx + 1, ty) ? ts::kPlatformRight.id : ts::kPlatformMid.id);
+            }
+            if (expect == -1) {
+                continue;
+            }
+            const loomzero::RoomTile* tile = f < room.frontTiles.size() ? &room.frontTiles[f++] : nullptr;
+            const std::string at = "칸 (" + std::to_string(tx) + ", " + std::to_string(ty) + ")";
+            if (!tile || tile->x != tx * kTileSize || tile->y != ty * kTileSize) {
+                reason = at + " 에 칸 패스 타일이 없다";
+                return false;
+            }
+            if (expect == -2) {
+                const int mask = (room.WallExposed(tx, ty, 0, -1) ? 1 : 0) | (room.WallExposed(tx, ty, 1, 0) ? 2 : 0) |
+                                 (room.WallExposed(tx, ty, 0, 1) ? 4 : 0) | (room.WallExposed(tx, ty, -1, 0) ? 8 : 0);
+                if (stoneMask(tile->id) != mask) {
+                    reason = at + " 의 돌이 트인 쪽 마스크와 다르다";
+                    return false;
+                }
+            } else if (tile->id != expect) {
+                reason = at + " 의 경사·발판 타일이 다르다";
+                return false;
+            }
+        }
+    }
+    if (f != room.frontTiles.size()) {
+        reason = "칸 패스에 남는 타일이 있다";
+        return false;
+    }
+    // 경사의 높은 쪽 변에 붙은 벽(11, 7)은 위만 트였고, 경사 밑 바닥(10, 9)은 위가 트이지 않았다. 완만한 경사 위 단 사이의 벽(6, 8)은
+    // 양옆이 칸 높이 전체인 변이라 가렸고, 반칸 블록(1, 7)과 맞댄 벽(0, 7)은 반칸만 가려 트였다
+    if (room.WallExposed(11, 7, -1, 0) || !room.WallExposed(11, 7, 0, -1) || room.WallExposed(10, 9, 0, -1) ||
+        room.WallExposed(14, 9, 0, -1) == false || room.WallExposed(6, 8, -1, 0) || room.WallExposed(6, 8, 1, 0) ||
+        !room.WallExposed(6, 8, 0, -1) || !room.WallExposed(0, 7, 1, 0) || room.WallExposed(4, 9, 0, -1)) {
+        reason = "경사 이웃의 트임 판정이 다르다";
+        return false;
+    }
+    // 반칸 블록 변형 넷이 모두 나온다: 양옆이 경사의 반칸 변(4, 8), 왼쪽 벽(1, 7), 양옆 빈칸(15, 8), 오른쪽 벽(18, 8)
+    // (변형 번호는 왼쪽이 트였으면 1, 오른쪽이 트였으면 2 를 더한다)
+    const int halfAt[4][3] = {{4, 8, 0}, {1, 7, 2}, {15, 8, 3}, {18, 8, 1}};
+    for (const auto& [tx, ty, variant] : halfAt) {
+        bool found = false;
+        for (const loomzero::RoomTile& tile : room.frontTiles) {
+            found = found || (tile.x == tx * kTileSize && tile.y == ty * kTileSize && tile.id == ts::kHalfBlock[variant].id);
+        }
+        if (!found) {
+            reason = "반칸 블록 (" + std::to_string(tx) + ", " + std::to_string(ty) + ") 의 변형이 다르다";
+            return false;
+        }
+    }
+    return true;
+}
+
+// LDtk 타일 레이어: "Back" 레이어는 뒷벽 패스, 나머지 타일셋 레이어(규칙을 단 Collision 포함)는 칸 패스이고, 아래 레이어부터 레이어 안 순서대로
+// 쌓으며 뒤집기를 지킨다. 타일 레이어가 없는 패스는 코드 오토타일이고, 비어 있는 타일 레이어는 비어 있는 패스다
+bool RunLdtkTileLayersTest(std::string& reason) {
+    using loomzero::RoomTile;
+    const LdtkLevel flat = LdtkLevelFromText("F", kFlatRoom);
+    LdtkLevel both = flat;
+    both.name = "Both";
+    both.topLayers = {LdtkTileLayer("Deco", "Tiles", {LdtkTile(16, 16, 5, 1)})};
+    both.collisionTiles = ",\"__tilesetDefUid\":7,\"autoLayerTiles\":[" + LdtkTile(0, 0, 3) + "," + LdtkTile(16, 0, 4, 2) + "]";
+    both.bottomLayers = {LdtkTileLayer(loomzero::kBackTileLayer, "AutoLayer", {LdtkTile(0, 16, 32), LdtkTile(0, 16, 35, 3)})};
+    LdtkLevel backOnly = flat;
+    backOnly.name = "BackOnly";
+    backOnly.bottomLayers = {LdtkTileLayer(loomzero::kBackTileLayer, "AutoLayer", {LdtkTile(32, 32, 33)})};
+    LdtkLevel frontOnly = flat;
+    frontOnly.name = "FrontOnly";
+    frontOnly.collisionTiles = ",\"__tilesetDefUid\":7,\"autoLayerTiles\":[" + LdtkTile(48, 0, 7) + "]";
+    LdtkLevel emptyBack = flat;
+    emptyBack.name = "EmptyBack";
+    emptyBack.bottomLayers = {LdtkTileLayer(loomzero::kBackTileLayer, "AutoLayer", {})};
+    std::vector<loomzero::Room> rooms;
+    std::string err;
+    if (!loomzero::AppendLdtkRooms("test.ldtk", LdtkProjectJson({both, backOnly, frontOnly, emptyBack}, kTileSize, LdtkGameTileset()), rooms,
+                                   err)) {
+        reason = err;
+        return false;
+    }
+    std::vector<RoomTile> autoBack;
+    std::vector<RoomTile> autoFront;
+    loomzero::AutoBackTiles(rooms[0], autoBack);
+    loomzero::AutoFrontTiles(rooms[0], autoFront);
+    const std::vector<RoomTile> bothBack = {{0, 16, 32, false, false}, {0, 16, 35, true, true}};
+    const std::vector<RoomTile> bothFront = {{0, 0, 3, false, false}, {16, 0, 4, false, true}, {16, 16, 5, true, false}};
+    if (rooms[0].backTiles != bothBack || rooms[0].frontTiles != bothFront) {
+        reason = "Back 레이어와 칸 패스 레이어의 타일·순서·뒤집기가 다르다";
+        return false;
+    }
+    if (rooms[1].backTiles != std::vector<RoomTile>{{32, 32, 33, false, false}} || rooms[1].frontTiles != autoFront) {
+        reason = "Back 레이어만 있으면 칸 패스는 코드 오토타일이어야 한다";
+        return false;
+    }
+    if (rooms[2].backTiles != autoBack || rooms[2].frontTiles != std::vector<RoomTile>{{48, 0, 7, false, false}}) {
+        reason = "칸 패스 레이어만 있으면 뒷벽 패스는 코드 오토타일이어야 한다";
+        return false;
+    }
+    if (!rooms[3].backTiles.empty() || rooms[3].frontTiles != autoFront) {
+        reason = "비어 있는 Back 레이어는 비어 있는 뒷벽 패스여야 한다";
+        return false;
+    }
+    return true;
+}
+
+bool RunLdtkTileErrorsTest(std::string& reason) {
+    namespace ts = loomzero::tileset;
+    const int count = ts::kColumns * ((ts::kHeight - 2 * ts::kPadding + ts::kSpacing) / (ts::kTileSize + ts::kSpacing));
+    auto withDeco = [](const std::string& tile) {
+        LdtkLevel level = LdtkLevelFromText("F", kFlatRoom);
+        level.topLayers = {LdtkTileLayer("Deco", "Tiles", {tile})};
+        return level;
+    };
+    struct Case {
+        const char* what;
+        std::string json;
+        const char* expect;
+    };
+    const std::vector<Case> cases = {
+        {"어긋난 타일셋", LdtkProjectJson({withDeco(LdtkTile(0, 0, 1))}, kTileSize, LdtkGameTileset(0)), "레이어 Deco: 타일셋이 게임 타일셋"},
+        {"타일셋 밖 번호", LdtkProjectJson({withDeco(LdtkTile(0, 0, count))}, kTileSize, LdtkGameTileset()), "타일셋 밖"},
+        {"번호와 다른 그림 위치", LdtkProjectJson({withDeco(LdtkTile(0, 0, 1, 0, 1))}, kTileSize, LdtkGameTileset()), "그림 위치(src)"},
+        {"방 밖 타일", LdtkProjectJson({withDeco(LdtkTile(loomzero::kViewTilesX * kTileSize, 0, 1))}, kTileSize, LdtkGameTileset()),
+         "방과 겹치지 않는다"},
+    };
+    for (const Case& test : cases) {
+        std::vector<loomzero::Room> rooms;
+        std::string err;
+        if (loomzero::AppendLdtkRooms("test.ldtk", test.json, rooms, err) || err.find(test.expect) == std::string::npos ||
+            err.rfind("test.ldtk: F: ", 0) != 0 || !rooms.empty()) {
+            reason = std::string(test.what) + ": 받아들였거나 오류가 다르다(" + err + ")";
+            return false;
+        }
+    }
+    // 방에 걸친 타일과 마지막 번호는 받아들인다
+    std::vector<loomzero::Room> rooms;
+    std::string err;
+    if (!loomzero::AppendLdtkRooms("test.ldtk", LdtkProjectJson({withDeco(LdtkTile(-kTileSize + 1, 0, count - 1))}, kTileSize, LdtkGameTileset()),
+                                   rooms, err)) {
+        reason = "방에 걸친 타일을 받아들이지 않았다: " + err;
+        return false;
+    }
+    return true;
+}
+
+bool RunLdtkSampleProjectTest(std::string& reason) {
+    // 샘플 방 묶음(Rooms/*.ldtk)이 읽히고 문 연결 검사를 통과하며, 시작 방에서 시작한다
+    loomzero::World world;
+    std::string err;
+    if (!world.LoadScripts(fs::path(LOOM_LOOMZERO_DIR) / "Scripts", err) ||
+        !world.LoadRoomDirectory(fs::path(LOOM_LOOMZERO_DIR) / "Rooms", err)) {
+        reason = err;
+        return false;
+    }
+    if (world.Rooms().empty() || !world.CurrentRoom().hasStart) {
+        reason = "시작 방이 없다";
+        return false;
+    }
+    return true;
+}
+
+// 플레이어와 모든 잡몹의 재생기가 제 이름의 시트로 묶여 태그를 틀고 있는지
+bool AnimatorsBound(const loomzero::World& world, std::string& reason) {
+    const framework::SpriteAnimator& player = world.PlayerState().anim.animator;
+    if (player.Set() == nullptr || player.Set() != SheetNamed(world, loomzero::kPlayerSheet) || player.Current().empty()) {
+        reason = "플레이어 재생기가 플레이어 시트로 묶이지 않았거나 태그가 없다";
+        return false;
+    }
+    for (const loomzero::Mob& mob : world.Mobs()) {
+        if (mob.anim.animator.Set() == nullptr || mob.anim.animator.Set() != SheetNamed(world, world.MobScript(mob)) ||
+            mob.anim.animator.Current().empty()) {
+            reason = "잡몹 재생기가 " + std::string(world.MobScript(mob)) + " 시트로 묶이지 않았거나 태그가 없다";
+            return false;
+        }
+    }
+    return true;
+}
+
+bool RunSpritesLoadTest(std::string& reason) {
+    // 샘플 시트가 플레이어, SpawnGlyphs 순서로 모두 읽힌다. 읽기 전에 띄운 잡몹은 다시 묶이고, 읽은 뒤 띄운 잡몹은 띄울 때 묶인다
+    loomzero::World world;
+    if (!MakeWorld(world, kPatrolRoom, reason)) {
+        return false;
+    }
+    std::vector<std::string_view> expected{loomzero::kPlayerSheet};
+    for (const loomzero::SpawnGlyph& glyph : loomzero::SpawnGlyphs()) {
+        if (glyph.sheet) {
+            expected.push_back(glyph.script);
+        }
+    }
+    if (world.Sprites().size() != expected.size()) {
+        reason = "시트 수가 플레이어와 스폰 스크립트 수와 다르다";
+        return false;
+    }
+    for (size_t i = 0; i < expected.size(); ++i) {
+        if (world.Sprites()[i].name != expected[i] || !world.Sprites()[i].set) {
+            reason = "시트 " + std::to_string(i) + " 가 " + std::string(expected[i]) + " 가 아니다";
+            return false;
+        }
+    }
+    world.Step({});
+    if (LiveMobs(world) == 0 || !AnimatorsBound(world, reason)) {
+        reason = LiveMobs(world) == 0 ? "잡몹이 없다" : reason;
+        return false;
+    }
+    world.Reset();
+    world.Step({});
+    if (LiveMobs(world) == 0 || !AnimatorsBound(world, reason)) {
+        reason = LiveMobs(world) == 0 ? "다시 시작한 뒤 잡몹이 없다" : "다시 시작한 뒤 " + reason;
+        return false;
+    }
+    return NoRuntimeErrors(world.RuntimeErrors(), reason);
+}
+
+bool RunSpriteSheetErrorsTest(std::string& reason) {
+    // 필요한 태그가 빠지거나 시트가 없거나 JSON 이 깨지면 파일 이름을 붙여 실패하고 돌던 시트를 그대로 둔다
+    std::vector<loom::FolderFile> real;
+    std::string err;
+    if (!loom::ReadFolderFiles(LoomZeroAssets(), ".json", "스프라이트 시트", real, err)) {
+        reason = err;
+        return false;
+    }
+    loomzero::World world;
+    g_fakeSheets = real;
+    if (!world.LoadSprites({}, err, ReadFakeSheets)) {
+        reason = "원본 그대로인데 실패했다: " + err;
+        return false;
+    }
+    const framework::SpriteAnimSet* before = SheetNamed(world, loomzero::kPlayerSheet);
+    struct Case {
+        std::string file;
+        std::string from;  // 비면 파일을 뺀다
+        std::string to;
+        std::string expect;  // 오류의 앞부분
+        bool all = false;    // from 을 모두 바꾼다
+    };
+    const std::vector<Case> cases = {
+        {"Player.json", "\"name\": \"hurt\"", "\"name\": \"ouch\"", "Player.json: 태그 hurt 가 없다"},
+        {"Player.json", "\"name\": \"slash2\"", "\"name\": \"slashX\"", "Player.json: 태그 slash2 가 없다"},
+        {"Player.json", "\"name\": \"attack\"", "\"name\": \"strike\"", "Player.json: 상자 attack 가 없다"},
+        {"Player.json", "\"data\": \"attack\"", "\"data\": \"swing\"", "Player.json: 이벤트 attack 가 없다", true},
+        {"Player.json", "\"data\": \"attack\"", "\"data\": \"attack hurtbox\"", "Player.json: 상자 hurtbox 가 없다"},
+        {"Walker.json", "\"slices\": [", "\"slices\": [" + HurtSliceJson({0, 0, 4, 4}), "Walker.json: 이벤트 hurtbox 가 없다"},
+        {"Walker.json", "\"name\": \"idle\"", "\"name\": \"rest\"", "Walker.json: 태그 idle 가 없다"},
+        {"Walker.json", "", "", "Walker.json: 캐릭터 시트가 없다"},
+        {"Walker.json", "{", "[", "Walker.json: "},
+        {"Turret.json", "", "", "Turret.json: 캐릭터 시트가 없다"},
+    };
+    for (const Case& c : cases) {
+        g_fakeSheets.clear();
+        for (const loom::FolderFile& file : real) {
+            if (file.name != c.file) {
+                g_fakeSheets.push_back(file);
+            } else if (!c.from.empty()) {
+                loom::FolderFile changed = file;
+                size_t at = changed.text.find(c.from);
+                if (at == std::string::npos) {
+                    reason = c.file + " 에서 바꿀 글자를 찾지 못했다(고정 데이터가 바뀌었다)";
+                    return false;
+                }
+                do {
+                    changed.text.replace(at, c.from.size(), c.to);
+                    at = c.all ? changed.text.find(c.from, at + c.to.size()) : std::string::npos;
+                } while (at != std::string::npos);
+                g_fakeSheets.push_back(std::move(changed));
+            }
+        }
+        err.clear();
+        if (world.LoadSprites({}, err, ReadFakeSheets)) {
+            reason = c.expect + " 경우가 성공했다";
+            return false;
+        }
+        if (err.rfind(c.expect, 0) != 0) {
+            reason = "오류가 다르다: " + err + " (기대: " + c.expect + ")";
+            return false;
+        }
+        if (SheetNamed(world, loomzero::kPlayerSheet) != before) {
+            reason = "실패했는데 시트가 바뀌었다: " + c.expect;
+            return false;
+        }
+    }
+    return true;
+}
+
+bool RunPlayerAnimTagsTest(std::string& reason) {
+    // 서 있으면 idle, 달리면 run 이고, run 의 첫 프레임은 시트의 길이를 틱으로 올린 만큼 보인 뒤 넘어간다.
+    // 뛰어오르는 동안 jump, 꼭대기를 지나 내려오면 fall 이다
+    loomzero::World world;
+    if (!MakeWorld(world, kFlatRoom, reason)) {
+        return false;
+    }
+    const loomzero::Player& player = world.PlayerState();
+    const framework::SpriteAnimator& anim = player.anim.animator;
+    for (int t = 0; t < kTickLimit && !player.body.grounded; ++t) {
+        world.Step({});
+    }
+    world.Step({});
+    if (anim.Current() != "idle") {
+        reason = "서 있는데 " + std::string(anim.Current()) + " 다";
+        return false;
+    }
+    for (int t = 0; t < kTickLimit && anim.Current() != "run"; ++t) {
+        world.Step(Hold(1));
+    }
+    if (anim.Current() != "run" || anim.ClipFrame() != 0) {
+        reason = "달리는데 run 첫 프레임이 아니다";
+        return false;
+    }
+    const framework::SpriteAnimSet& set = *anim.Set();
+    const framework::AnimClip& run = set.clips[static_cast<size_t>(set.FindClip("run"))];
+    const int firstMs = set.frames[static_cast<size_t>(run.from)].durationMs;
+    const int firstTicks = (firstMs * framework::kTickRate + 999) / 1000;
+    for (int t = 1; t < firstTicks; ++t) {
+        world.Step(Hold(1));
+        if (anim.ClipFrame() != 0) {
+            reason = "run 첫 프레임이 " + std::to_string(t) + " 틱 만에 넘어갔다(기대 " + std::to_string(firstTicks) + ")";
+            return false;
+        }
+    }
+    world.Step(Hold(1));
+    if (run.to > run.from && anim.ClipFrame() != 1) {
+        reason = "run 첫 프레임이 " + std::to_string(firstTicks) + " 틱 뒤에 넘어가지 않았다";
+        return false;
+    }
+    for (int t = 0; t < kTickLimit && anim.Current() != "idle"; ++t) {
+        world.Step({});
+    }
+    world.Step(PressJump());
+    for (int t = 0; t < kStayTicks && player.body.grounded; ++t) {
+        world.Step(Hold(0, true));
+    }
+    if (player.body.grounded || player.body.vy >= 0.0f || anim.Current() != "jump") {
+        reason = "뛰어오르는데 jump 가 아니다";
+        return false;
+    }
+    for (int t = 0; t < kTickLimit && player.body.vy < 0.0f; ++t) {
+        world.Step(Hold(0, true));
+    }
+    world.Step({});
+    if (player.body.grounded || anim.Current() != "fall") {
+        reason = "내려오는데 fall 이 아니다: " + std::string(anim.Current());
+        return false;
+    }
+    return NoRuntimeErrors(world.RuntimeErrors(), reason);
+}
+
+bool RunMobAnimTagsTest(std::string& reason) {
+    // 막기 → 공중 → 걷기 → 서기 순으로 조건이 맞고 시트에 있는 첫 태그를 고른다
+    auto makeSet = [](std::initializer_list<const char*> tags) {
+        framework::SpriteAnimSet set;
+        set.frames.push_back({{0, 0, 1, 1}, 0, 0, 100});
+        for (const char* tag : tags) {
+            set.clips.push_back({tag, 0, 0});
+        }
+        return set;
+    };
+    const framework::SpriteAnimSet full = makeSet({"idle", "walk", "air", "guard"});
+    const framework::SpriteAnimSet walker = makeSet({"idle", "walk"});
+    const framework::SpriteAnimSet idleOnly = makeSet({"idle"});
+    struct Case {
+        bool guarded;
+        bool grounded;
+        float walkSpeed;
+        const framework::SpriteAnimSet* set;
+        std::string_view expect;
+    };
+    const Case cases[] = {
+        {false, true, 0.0f, &full, "idle"},     {false, true, 30.0f, &full, "walk"},
+        {false, false, 30.0f, &full, "air"},    {true, false, 30.0f, &full, "guard"},
+        {false, false, 30.0f, &walker, "walk"}, {false, false, 0.0f, &walker, "idle"},
+        {true, false, 30.0f, &idleOnly, "idle"},
+    };
+    for (size_t i = 0; i < std::size(cases); ++i) {
+        const Case& c = cases[i];
+        loomzero::Mob mob;
+        mob.guarded = c.guarded;
+        mob.body.grounded = c.grounded;
+        mob.walkSpeed = c.walkSpeed;
+        const std::string_view tag = loomzero::MobAnimTag(mob, *c.set);
+        if (tag != c.expect) {
+            reason = "경우 " + std::to_string(i) + ": " + std::string(tag) + " (기대 " + std::string(c.expect) + ")";
+            return false;
+        }
+    }
+    return true;
+}
+
+bool RunSpritesReloadTest(std::string& reason) {
+    // 시트를 다시 읽으면 플레이어·잡몹 재생기가 새 시트로 옮겨 가고 같은 태그를 튼다
+    loomzero::World world;
+    if (!MakeWorld(world, kPatrolRoom, reason)) {
+        return false;
+    }
+    const framework::SpriteAnimator& anim = world.PlayerState().anim.animator;
+    for (int t = 0; t < kTickLimit && anim.Current() != "run"; ++t) {
+        world.Step(Hold(1));
+    }
+    const framework::SpriteAnimSet* oldPlayer = anim.Set();
+    std::string err;
+    if (anim.Current() != "run" || !world.LoadSprites(LoomZeroAssets(), err)) {
+        reason = "달리기 태그가 돌지 않거나 다시 읽기에 실패했다: " + err;
+        return false;
+    }
+    if (anim.Set() == oldPlayer || anim.Current() != "run") {
+        reason = "다시 읽은 뒤 플레이어 재생기가 새 시트의 run 이 아니다";
+        return false;
+    }
+    world.Step(Hold(1));
+    if (!AnimatorsBound(world, reason)) {
+        reason = "다시 읽은 뒤 " + reason;
+        return false;
+    }
+    return NoRuntimeErrors(world.RuntimeErrors(), reason);
+}
+
+// 입력 이벤트로 애니메이션 동사를 부르는 플레이어. Waiting 은 WaitAnim 이 끝나면 충전 단계를 2 로 올린다(대기가 끝난 틱을 보는 표시)
+constexpr std::string_view kAnimVerbScript = R"(
+script Player
+{
+    on DashPressed
+    {
+        LoopAnim("run");
+    }
+
+    on JumpReleased
+    {
+        StopAnim();
+    }
+
+    initial state Idle
+    {
+        enter
+        {
+            SetCharge(0);
+        }
+
+        on JumpPressed
+        {
+            PlayAnim("hurt");
+        }
+
+        on ShotPressed
+        {
+            go Waiting;
+        }
+    }
+
+    state Waiting
+    {
+        enter
+        {
+            WaitAnim("hurt");
+            SetCharge(2);
+        }
+
+        on JumpPressed
+        {
+            go Idle;
+        }
+    }
+}
+)";
+
+// 시트에 없는 태그로 동사를 부르는 플레이어
+constexpr std::string_view kAnimUnknownTagScript = R"(
+script Player
+{
+    on JumpPressed
+    {
+        PlayAnim("missing_tag");
+    }
+
+    on DashPressed
+    {
+        LoopAnim("missing_tag");
+    }
+
+    on ShotPressed
+    {
+        WaitAnim("missing_tag");
+        SetCharge(2);
+    }
+
+    initial state Idle
+    {
+    }
+}
+)";
+
+bool RunScriptedAnimTest(std::string& reason) {
+    // PlayAnim 은 상태로 고른 태그를 한 번 덮고 끝난 다음 틱에 풀린다. LoopAnim 은 StopAnim 까지 돌고 같은 태그로 다시 불러도 처음으로 가지 않는다.
+    // WaitAnim 은 태그가 끝난 다음 틱에 이어 돌고, 대기가 끊기면(go) 덮어쓰기를 푼다
+    loomzero::World world;
+    if (!MakeScriptedWorld(world, kAnimVerbScript, true, reason)) {
+        return false;
+    }
+    const loomzero::Player& player = world.PlayerState();
+    const framework::SpriteAnimator& anim = player.anim.animator;
+    const int hurtTicks = ScriptedPlayTicks(*anim.Set(), "hurt");
+    const int run = anim.Set()->FindClip("run");
+    if (anim.Current() != "idle" || hurtTicks < 1 || run < 0 ||
+        anim.Set()->clips[static_cast<size_t>(run)].to == anim.Set()->clips[static_cast<size_t>(run)].from) {
+        reason = "검사 배치가 틀렸다: 서 있지 않거나 hurt 가 앞으로 도는 태그가 아니거나 run 이 한 프레임이다";
+        return false;
+    }
+
+    // 점프 키를 누른 채 두어 JumpReleased(StopAnim)를 보내지 않는다
+    world.Step(PressJump());
+    for (int t = 1; t <= hurtTicks; ++t) {
+        if (anim.Current() != "hurt" || anim.IsFinished() || player.anim.scripted != loomzero::AnimOverride::Once) {
+            reason = "PlayAnim 한 hurt 가 " + std::to_string(t) + " 번째 틱 전에 끝났거나 풀렸다";
+            return false;
+        }
+        world.Step(Hold(0, true));
+    }
+    if (anim.Current() != "hurt" || !anim.IsFinished()) {
+        reason = "PlayAnim 한 hurt 가 " + std::to_string(hurtTicks) + " 틱 뒤에 끝나지 않았다";
+        return false;
+    }
+    world.Step(Hold(0, true));
+    if (anim.Current() != "idle" || player.anim.scripted != loomzero::AnimOverride::None) {
+        reason = "끝난 hurt 가 풀리지 않았다: " + std::string(anim.Current());
+        return false;
+    }
+    world.Step(Hold(0));
+
+    world.Step(PressDash());
+    if (anim.Current() != "run" || player.anim.scripted != loomzero::AnimOverride::Loop) {
+        reason = "LoopAnim 한 run 이 돌지 않는다: " + std::string(anim.Current());
+        return false;
+    }
+    for (int t = 0; t < kTickLimit && anim.ClipFrame() != 1; ++t) {
+        world.Step(Hold(0));
+    }
+    world.Step(PressDash());
+    if (anim.Current() != "run" || anim.ClipFrame() == 0) {
+        reason = "같은 태그로 다시 부른 LoopAnim 이 처음으로 돌아갔다";
+        return false;
+    }
+    for (int t = 0; t < kStayTicks; ++t) {
+        world.Step(Hold(0));
+        if (anim.Current() != "run" || !anim.IsPlaying()) {
+            reason = "LoopAnim 한 run 이 StopAnim 전에 멈췄다";
+            return false;
+        }
+    }
+    world.Step(Hold(0, true));
+    world.Step(Hold(0));
+    if (anim.Current() != "idle" || player.anim.scripted != loomzero::AnimOverride::None) {
+        reason = "StopAnim 뒤에 서기로 돌아가지 않았다: " + std::string(anim.Current());
+        return false;
+    }
+
+    // WaitAnim: go Waiting 이 enter 를 언제 돌리든, hurt 를 튼 틱부터 센다
+    world.Step(PressShot());
+    for (int t = 0; t < kStayTicks && anim.Current() != "hurt"; ++t) {
+        world.Step(Hold(0));
+    }
+    if (anim.Current() != "hurt" || player.charge != 0) {
+        reason = "WaitAnim 이 hurt 를 틀지 않았거나 기다리지 않았다";
+        return false;
+    }
+    int waited = 0;
+    for (; waited < kTickLimit && player.charge != 2; ++waited) {
+        world.Step(Hold(0));
+    }
+    if (waited != hurtTicks + 1) {
+        reason = "WaitAnim 이 hurt 를 튼 뒤 " + std::to_string(waited) + " 틱 만에 이어 돌았다(기대 " +
+                 std::to_string(hurtTicks + 1) + ")";
+        return false;
+    }
+
+    // 대기 중에 상태를 떠나면 덮어쓰기가 풀리고 대기 뒤 줄은 돌지 않는다
+    world.Step(PressJump());
+    world.Step(Hold(0));
+    world.Step(PressShot());
+    for (int t = 0; t < kStayTicks && anim.Current() != "hurt"; ++t) {
+        world.Step(Hold(0));
+    }
+    world.Step(Hold(0));
+    world.Step(PressJump());
+    if (anim.Current() != "idle" || player.anim.scripted != loomzero::AnimOverride::None || player.charge != 0) {
+        reason = "끊긴 WaitAnim 의 hurt 가 풀리지 않았다: " + std::string(anim.Current());
+        return false;
+    }
+    for (int t = 0; t < hurtTicks + kStayTicks; ++t) {
+        world.Step(Hold(0));
+        if (player.charge != 0) {
+            reason = "끊긴 WaitAnim 뒤 줄이 돌았다";
+            return false;
+        }
+    }
+    return NoRuntimeErrors(world.RuntimeErrors(), reason);
+}
+
+bool RunAnimVerbErrorsTest(std::string& reason) {
+    // 시트에 없는 태그는 동사마다 런타임 오류이고 재생기를 바꾸지 않는다. 시트를 읽지 않았으면 아무것도 하지 않고 WaitAnim 은 바로 끝난다
+    loomzero::World world;
+    if (!MakeScriptedWorld(world, kAnimUnknownTagScript, true, reason)) {
+        return false;
+    }
+    const loomzero::Player& player = world.PlayerState();
+    const loomzero::Input presses[] = {PressJump(), PressDash(), PressShot()};
+    for (size_t i = 0; i < std::size(presses); ++i) {
+        const size_t before = world.RuntimeErrors().size();
+        world.Step(presses[i]);
+        world.Step(Hold(0));
+        if (world.RuntimeErrors().size() != before + 1 ||
+            world.RuntimeErrors().back().message.find("missing_tag") == std::string::npos) {
+            reason = "모르는 태그를 넘긴 " + std::to_string(i) + " 번째 동사가 태그 이름을 담은 런타임 오류를 하나 내지 않았다";
+            return false;
+        }
+        if (player.anim.animator.Current() != "idle" || player.anim.scripted != loomzero::AnimOverride::None ||
+            player.charge != 0) {
+            reason = "모르는 태그를 넘긴 " + std::to_string(i) + " 번째 동사가 재생기나 대기 뒤 줄을 건드렸다";
+            return false;
+        }
+    }
+
+    loomzero::World bare;
+    if (!MakeScriptedWorld(bare, kAnimUnknownTagScript, false, reason)) {
+        return false;
+    }
+    bare.Step(PressJump());
+    bare.Step(PressDash());
+    bare.Step(PressShot());
+    if (bare.PlayerState().charge != 2) {
+        reason = "시트가 없는데 WaitAnim 이 바로 끝나지 않았다";
+        return false;
+    }
+    return NoRuntimeErrors(bare.RuntimeErrors(), reason);
+}
+
+// 띄워질 때 스크립트 난수 넷을 RecordRandom 으로 남기는 플레이어
+constexpr std::string_view kSeedScript = R"(
+script Player
+{
+    initial state Idle
+    {
+        enter
+        {
+            for (int i = 0; i < 4; i++)
+            {
+                RecordRandom(RandomInt(0, 1000000000));
+            }
+        }
+    }
+}
+)";
+
+bool RunScriptSeedTest(std::string& reason) {
+    // Reset 은 스크립트 난수를 SetSeed 로 정한 시드로 되돌린다: 같은 시드로 다시 시작하면 같은 수열이고, 다른 시드면 다른 수열이다
+    loomzero::World world;
+    std::vector<int64_t> values;
+    world.Host().Bind("RecordRandom", [&values](int64_t value) { values.push_back(value); });
+    if (!MakeScriptedWorld(world, kSeedScript, false, reason)) {
+        return false;
+    }
+    auto restart = [&](uint64_t seed) {
+        values.clear();
+        world.SetSeed(seed);
+        world.Reset();
+        world.Step(Hold(0));
+        return values;
+    };
+    const std::vector<int64_t> first = restart(7);
+    const std::vector<int64_t> again = restart(7);
+    const std::vector<int64_t> other = restart(8);
+    if (first.size() != 4) {
+        reason = "검사 배치가 틀렸다: 다시 시작한 플레이어가 난수를 넷 남기지 않았다(" + std::to_string(first.size()) + "개)";
+        return false;
+    }
+    if (again != first) {
+        reason = "같은 시드로 다시 시작했는데 스크립트 난수 수열이 달랐다";
+        return false;
+    }
+    if (other == first) {
+        reason = "다른 시드로 다시 시작했는데 스크립트 난수 수열이 같았다";
+        return false;
+    }
+    return NoRuntimeErrors(world.RuntimeErrors(), reason);
+}
+
+}  // namespace
+
+void RunLoomZeroDataTests(int& passed, int& failed) {
+    RunTest("LoomZero/room_link_errors", RunRoomLinkErrorsTest, passed, failed);
+    RunTest("LoomZero/room_parse_errors", RunRoomParseErrorsTest, passed, failed);
+    RunTest("LoomZero/room_torches", RunRoomTorchTest, passed, failed);
+    RunTest("LoomZero/ldtk_matches_text", RunLdtkMatchesTextTest, passed, failed);
+    RunTest("LoomZero/ldtk_room_errors", RunLdtkRoomErrorsTest, passed, failed);
+    RunTest("LoomZero/auto_tiles", RunAutoTilesTest, passed, failed);
+    RunTest("LoomZero/ldtk_tile_layers", RunLdtkTileLayersTest, passed, failed);
+    RunTest("LoomZero/ldtk_tile_errors", RunLdtkTileErrorsTest, passed, failed);
+    RunTest("LoomZero/ldtk_sample_project", RunLdtkSampleProjectTest, passed, failed);
+    RunTest("LoomZero/sprites_load", RunSpritesLoadTest, passed, failed);
+    RunTest("LoomZero/sprite_sheet_errors", RunSpriteSheetErrorsTest, passed, failed);
+    RunTest("LoomZero/player_anim_tags", RunPlayerAnimTagsTest, passed, failed);
+    RunTest("LoomZero/mob_anim_tags", RunMobAnimTagsTest, passed, failed);
+    RunTest("LoomZero/sprites_reload", RunSpritesReloadTest, passed, failed);
+    RunTest("LoomZero/scripted_anim", RunScriptedAnimTest, passed, failed);
+    RunTest("LoomZero/anim_verb_errors", RunAnimVerbErrorsTest, passed, failed);
+    RunTest("LoomZero/script_seed", RunScriptSeedTest, passed, failed);
+}

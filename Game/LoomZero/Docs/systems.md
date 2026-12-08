@@ -21,7 +21,7 @@
 |---|---|---|
 | `loomzero_sim` | `Room.*`, `Entities.h`(엔티티 값 구조체), `World.h`·`World.cpp`(읽기·틱 진행·조회), `WorldPhysics.cpp`(몸통 물리·지형 판정), `WorldCombat.cpp`(샷·베기·피격), `WorldRooms.cpp`(문 전환·잡몹 정리와 스폰), `WorldDev.cpp`(테스트·디버그 패널·연습 방용 API), `WorldHost.cpp`(호스트 등록), `WorldInternal.h`(분할 파일 공용 도우미), `Feedback.*`(폭발·불꽃·먼지·잔상·효과음·색수차·흔들림·히트스톱), `CameraRig.*`(화면 크기, 로직·연출 카메라), `CharacterAnim.*`, `Sound.*`, `Tuning.h` | 헤드리스 시뮬레이션(효과음 레시피 포함). 테스트 실행 파일 `loom_tests_loomzero`(`Tests/LoomZeroTests.cpp`)도 링크한다 |
 | `loom_loomzero` | `Main.cpp`, `Renderer.*`, `Art.*`, `AtlasLayout.h` | 데스크톱 실행 파일, 웹 페이지(`loom_loomzero.html`), 안드로이드 공유 라이브러리(`loomzero` 플레이버, 앱 ID `com.loom.loomzero`) |
-| `loom_loomzero_capture` | `Capture.cpp`, `Renderer.*`, `Art.*` | 숨긴 창에서 정해진 입력으로 월드를 돌려 정해진 틱의 화면을 PNG 시트로 남긴다. 게임과 같은 HDR 캔버스·블룸과 UI 레이어로 그리고 화면 배율(`kFrameScale`)에서 최종 패스를 거친 화면을 찍는다. 사용은 `loom_loomzero_capture [slash\|saber\|shot\|hurt\|climb\|pit\|turret\|boss\|spike\|practice\|cut\|justdash\|mark\|zoom\|outdoor] <출력.png>` 이다. 장면은 아래와 같다 |
+| `loom_loomzero_capture` | `Capture.cpp`(main·틱 루프·시트 조립), `CaptureCommon.h`(장면 계약), `CaptureScenesBasic.cpp`·`CaptureScenesEnemy.cpp`·`CaptureScenesDodge.cpp`·`CaptureScenesRoom.cpp`(장면별 입력 봇·검사·라벨), `Renderer.*`, `Art.*` | 숨긴 창에서 정해진 입력으로 월드를 돌려 정해진 틱의 화면을 PNG 시트로 남긴다. 게임과 같은 HDR 캔버스·블룸과 UI 레이어로 그리고 화면 배율(`kFrameScale`)에서 최종 패스를 거친 화면을 찍는다. 사용은 `loom_loomzero_capture [slash\|saber\|shot\|hurt\|climb\|pit\|turret\|boss\|spike\|practice\|cut\|justdash\|mark\|zoom\|outdoor] <출력.png>` 이다. 장면은 아래와 같다 |
 
 캡처 장면:
 
