@@ -114,6 +114,8 @@ struct Room {
     // LDtk 타일 레이어가 있으면 그것을, 없으면 코드 오토타일(AutoBackTiles·AutoFrontTiles)을 패스마다 따로 쓴다
     std::vector<RoomTile> backTiles;
     std::vector<RoomTile> frontTiles;
+    // 원경 이름(Backdrops 표). 비어 있지 않으면 야외 방이다: 뒷벽 오토타일을 깔지 않아 빈칸 너머로 원경이 비친다
+    std::string backdrop;
 
     // 그림이 보는 고체 칸(오토타일·트임·도형 그리기). 방 왼쪽·오른쪽·아래 바깥은 고체로 본다(벽과 바닥). 위쪽 바깥은 빈칸이다.
     // 문·가시 타일도 고체이고 경사는 아니다. 물리는 ShapeAt 을 보며 아래 바깥이 빈칸이라 둘은 방 아래에서만 다르다
@@ -147,7 +149,8 @@ struct Room {
 // 'l' 왼쪽이 높은 아래 칸·'L' 위 칸, '_' 반칸 블록, '^' 가시, '|' 문, '.' 빈칸, '*' 뒷벽 횃불(빈칸이다), 'P' 플레이어 시작(한 개까지), 'E' 디버그 워프 진입점(한 개까지, 빈칸이다), 그 밖은 SpawnGlyphs 표의
 // 스폰 지점이다. 완만한 경사 칸의 반칸 변은 같은 높이 변(완만한 경사·반칸 블록)과 맞닿아야 한다(framework::GentleSlopeJoined).
 // 모든 지도 줄의 길이가 같아야 하고 너비는 kViewTilesX 이상이다. 문은 왼쪽·오른쪽 끝 열의 아무 높이에 kMinDoorRows 줄 이상 세로로 이어
-// 둔다(쪽마다 하나). 연결 줄은 빈 줄이거나 'left = 방이름'·'right = 방이름' 이고, 문이 있는 쪽에만, 꼭 적는다
+// 둔다(쪽마다 하나). 연결 줄은 빈 줄이거나 'left = 방이름'·'right = 방이름'·'backdrop = 원경이름' 이다. left·right 는 문이 있는 쪽에만, 꼭 적고,
+// backdrop(한 번까지)은 Backdrops 표의 이름이며 적으면 야외 방이다
 bool ParseRoom(std::string_view name, std::string_view text, Room& out, std::string& error);
 
 // LDtk 레벨 하나를 방으로 읽는다. 방 이름은 레벨 이름이고, 칸 크기는 kTileSize, 너비·높이는 kViewTilesX·kViewTilesY 칸 이상이다.
@@ -155,10 +158,11 @@ bool ParseRoom(std::string_view name, std::string_view text, Room& out, std::str
 // 타일이고(0 은 빈칸), Entities 레이어 "Entities"(없어도 된다)의
 // "Player"(한 개까지)·"Entry"(한 개까지)·"Torch"·SpawnGlyphs 표의 스크립트 이름 엔티티가 시작점·횃불·스폰 지점이다. 엔티티의 칸은 사각형 아래 가운데
 // 바로 위 픽셀이 든 칸이고 빈칸이어야 한다. 스폰·횃불은 위에서 아래로, 줄마다 왼쪽에서 오른쪽 순서로 둔다.
-// 레벨 필드 "Left"·"Right"(String)는 문이 이어지는 방 이름이다. 문·연결 규칙은 방 텍스트와 같다.
+// 레벨 필드 "Left"·"Right"(String)는 문이 이어지는 방 이름이다. 문·연결 규칙은 방 텍스트와 같다. 레벨 필드 "Backdrop"(String)은 원경 이름이다.
 // 타일셋이 있는 레이어(타일 레이어·자동 레이어, 규칙을 단 IntGrid 포함)는 그리는 타일이다. kBackTileLayer 이름의 레이어는 뒷벽 패스, 나머지는 칸 패스이고
 // 아래 레이어부터 레이어 안의 순서대로 쌓는다. 타일셋은 게임 타일셋과 격자·여백·간격·크기가 같아야 하고, 타일 번호는 타일셋 안이며 그림 위치가
-// 번호와 맞아야 하고, 타일은 방과 겹쳐야 한다. 그 패스에 타일 레이어가 없으면 코드 오토타일을 쓴다. 다른 레이어와 필드는 읽지 않는다
+// 번호와 맞아야 하고, 타일은 방과 겹쳐야 한다. 그 패스에 타일 레이어가 없으면 코드 오토타일을 쓴다(야외 방의 뒷벽 패스는 비워 둔다).
+// 다른 레이어와 필드는 읽지 않는다
 inline constexpr const char* kBackTileLayer = "Back";
 bool RoomFromLdtk(const framework::ldtk::Project& project, const framework::ldtk::Level& level, Room& out, std::string& error);
 // LDtk 프로젝트 JSON 의 레벨을 파일 순서대로 방으로 읽어 out 뒤에 붙인다. 오류 앞에 source(파일 이름)를 붙인다. 실패하면 out 을 그대로 둔다

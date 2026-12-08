@@ -19,6 +19,7 @@
 #include "Framework/SpriteAnim.h"
 #include "Framework/WorldSpace.h"
 #include "Game/LoomZero/AtlasLayout.h"
+#include "Game/LoomZero/Backdrop.h"
 #include "Game/LoomZero/CharacterAnim.h"
 #include "Game/LoomZero/Tuning.h"
 #include "Game/LoomZero/World.h"
@@ -2425,7 +2426,7 @@ LdtkLevel LdtkLevelFromText(std::string_view name, std::string_view text) {
         }
         const std::string key = line.substr(0, eq);
         const std::string value = line.substr(eq + 3);
-        level.fields.push_back(LdtkStringField(key == "left" ? "Left" : "Right", "String", value));
+        level.fields.push_back(LdtkStringField(key == "left" ? "Left" : (key == "right" ? "Right" : "Backdrop"), "String", value));
     }
     for (int ty = 0; ty < static_cast<int>(level.rows.size()); ++ty) {
         for (int tx = 0; tx < static_cast<int>(level.rows[static_cast<size_t>(ty)].size()); ++tx) {
@@ -2463,10 +2464,11 @@ bool RunLdtkMatchesTextTest(std::string& reason) {
     torches[torches.rfind("..#") + 1] = '*';
     std::string turrets(kPatrolRoom);
     turrets[turrets.rfind('w')] = 't';
+    const std::string outdoor = std::string(kPatrolRoom) + "\nbackdrop = " + loomzero::Backdrops().front().name + "\n";
     const std::vector<std::vector<loomzero::RoomSource>> sets = {
         DoorRooms(), {{"T", torches}}, {{"U", turrets}}, {{"P", std::string(kPatrolRoom)}}, {{"O", std::string(kOneWayRoom)}},
         {{"S", std::string(kSlopeRoom)}}, {{"G", std::string(kGentleSlopeRoom)}}, TallDoorRooms(),
-        {{"Tall", std::string(kTallRoom)}}, {{"Pit", std::string(kPitRoom)}}, BossRooms()};
+        {{"Tall", std::string(kTallRoom)}}, {{"Pit", std::string(kPitRoom)}}, BossRooms(), {{"Out", outdoor}}};
     for (const std::vector<loomzero::RoomSource>& sources : sets) {
         std::vector<loomzero::Room> fromText;
         std::vector<loomzero::Room> fromLdtk;
@@ -2522,6 +2524,7 @@ bool RunLdtkRoomErrorsTest(std::string& reason) {
         {"문자열이 아닌 연결", LdtkProjectJson({with(doorA, [](LdtkLevel& l) { l.fields = {"{\"__identifier\":\"Right\",\"__type\":\"Int\",\"__value\":3}"}; })}), "문자열"},
         {"연결 없는 문", LdtkProjectJson({with(doorA, [](LdtkLevel& l) { l.fields.clear(); })}), "이어지는 방(Right)"},
         {"문 없는 연결", LdtkProjectJson({with(flat, [](LdtkLevel& l) { l.fields.push_back(LdtkStringField("Left", "String", "B")); })}), "Left 연결"},
+        {"모르는 원경", LdtkProjectJson({with(flat, [](LdtkLevel& l) { l.fields.push_back(LdtkStringField("Backdrop", "String", "Nowhere")); })}), "모르는 원경 'Nowhere'"},
         {"JSON 오류", "{\"jsonVersion\":", "test.ldtk: 1:"},
     };
     for (const Case& test : cases) {
@@ -7638,6 +7641,125 @@ bool RunCameraTweenTest(std::string& reason) {
     return true;
 }
 
+// 원경을 단 방(야외 방)은 뒷벽 패스를 비우고 칸 패스는 원경 없는 같은 방과 같다. 모르는 원경 이름과 두 번 적은 원경은 받지 않는다.
+// 프로젝트의 원경 방은 표에 있는 원경을 달고 뒷벽 타일이 없으며, 그런 방이 하나 이상 있다
+bool RunBackdropRoomTest(std::string& reason) {
+    const std::string name = loomzero::Backdrops().front().name;
+    loomzero::Room indoor;
+    loomzero::Room outdoor;
+    std::string err;
+    if (!loomzero::ParseRoom("In", kFlatRoom, indoor, err) ||
+        !loomzero::ParseRoom("Out", std::string(kFlatRoom) + "\nbackdrop = " + name + "\n", outdoor, err)) {
+        reason = err;
+        return false;
+    }
+    if (outdoor.backdrop != name || !indoor.backdrop.empty() || !outdoor.backTiles.empty() || indoor.backTiles.empty() ||
+        outdoor.frontTiles != indoor.frontTiles) {
+        reason = "원경을 단 방의 원경 이름이나 뒷벽·칸 패스 타일이 틀렸다";
+        return false;
+    }
+    struct Case {
+        const char* what;
+        std::string text;
+        const char* expect;
+    };
+    const std::vector<Case> cases = {
+        {"모르는 원경", std::string(kFlatRoom) + "\nbackdrop = Nowhere\n", "모르는 원경 'Nowhere'"},
+        {"두 번 적은 원경", std::string(kFlatRoom) + "\nbackdrop = " + name + "\nbackdrop = " + name + "\n", "backdrop 이 두 번"},
+    };
+    for (const Case& test : cases) {
+        loomzero::Room room;
+        std::string caseErr;
+        if (loomzero::ParseRoom("X", test.text, room, caseErr) || caseErr.find(test.expect) == std::string::npos) {
+            reason = std::string(test.what) + ": 받아들였거나 오류가 다르다(" + caseErr + ")";
+            return false;
+        }
+    }
+    std::ifstream file(fs::path(LOOM_LOOMZERO_DIR) / "Rooms" / "LoomZero.ldtk", std::ios::binary);
+    const std::string json((std::istreambuf_iterator<char>(file)), std::istreambuf_iterator<char>());
+    std::vector<loomzero::Room> rooms;
+    if (!loomzero::AppendLdtkRooms("LoomZero.ldtk", json, rooms, err)) {
+        reason = err;
+        return false;
+    }
+    int outdoorRooms = 0;
+    for (const loomzero::Room& room : rooms) {
+        if (room.backdrop.empty()) {
+            continue;
+        }
+        ++outdoorRooms;
+        if (loomzero::FindBackdrop(room.backdrop) == nullptr || !room.backTiles.empty()) {
+            reason = room.name + ": 프로젝트 원경 방의 원경이 표에 없거나 뒷벽 타일이 있다";
+            return false;
+        }
+    }
+    if (outdoorRooms == 0) {
+        reason = "프로젝트에 원경 방이 없다";
+        return false;
+    }
+    return true;
+}
+
+// 원경 레이어 배치: 깊이 1 은 월드 좌표와 똑같이 옮겨지고(레이어 아래끝이 월드 y = 방 높이 - bottomGap), 깊이 0 은 카메라·배율과 상관없다.
+// 배율은 1 + (줌 - 1)·깊이이고, 배율이 1 이면 원점이 정수 픽셀이다. 그리기 카메라가 배율 1 로 방 맨 아래에 있으면 레이어 아래끝은
+// 방 영역 아래끝에서 bottomGap 위이고, 카메라가 가로로 d 움직이면 레이어는 반대로 d·깊이(정수로 내린 1 픽셀 안) 움직인다
+bool RunBackdropPlacementTest(std::string& reason) {
+    constexpr float kViewW = static_cast<float>(loomzero::kVirtualWidth);
+    constexpr float kViewH = static_cast<float>(loomzero::kViewHeight);
+    // 자리 잡기 값
+    constexpr float kRoomH = 15.0f * kTileSize;
+    constexpr float kImageH = 50.0f;
+    constexpr float kGap = 12.0f;
+    constexpr float kMidDepth = 0.5f;
+    constexpr float kTol = 1e-3f;
+    const loomzero::BackdropLayer nearLayer{"near", 1.0f, kGap};
+    const loomzero::BackdropLayer farLayer{"far", 0.0f, kGap};
+    const loomzero::BackdropLayer midLayer{"mid", kMidDepth, kGap};
+    auto place = [&](const loomzero::BackdropLayer& layer, float x, float y, float zoom) {
+        return loomzero::PlaceBackdropLayer(layer, kImageH, x, y, zoom, kViewW, kViewH, kRoomH);
+    };
+    struct Cam {
+        float x;
+        float y;
+        float zoom;
+    };
+    const Cam cams[] = {{0.0f, 80.0f, 1.0f}, {137.0f, 41.0f, 1.0f}, {200.5f, 10.25f, 2.0f}, {-40.0f, -30.0f, 0.5f}, {333.0f, 60.0f, 1.37f}};
+    const loomzero::BackdropPlacement still = place(farLayer, 0.0f, 0.0f, 1.0f);
+    for (const Cam& c : cams) {
+        const loomzero::BackdropPlacement n = place(nearLayer, c.x, c.y, c.zoom);
+        if (std::fabs(n.scale - c.zoom) > kTol || std::fabs(n.originX + c.x * c.zoom) > kTol ||
+            std::fabs(n.originY + kImageH * n.scale - (kRoomH - kGap - c.y) * c.zoom) > kTol) {
+            reason = "깊이 1 레이어가 월드 좌표와 똑같이 옮겨지지 않았다";
+            return false;
+        }
+        const loomzero::BackdropPlacement f = place(farLayer, c.x, c.y, c.zoom);
+        if (f.scale != still.scale || f.originX != still.originX || f.originY != still.originY) {
+            reason = "깊이 0 레이어가 카메라나 배율에 따라 움직였다";
+            return false;
+        }
+        const loomzero::BackdropPlacement m = place(midLayer, c.x, c.y, c.zoom);
+        if (std::fabs(m.scale - (1.0f + (c.zoom - 1.0f) * kMidDepth)) > kTol ||
+            (m.scale == 1.0f && (m.originX != std::floor(m.originX) || m.originY != std::floor(m.originY)))) {
+            reason = "중간 깊이 레이어의 배율이 틀렸거나 배율 1 의 원점이 정수 픽셀이 아니다";
+            return false;
+        }
+    }
+    for (const loomzero::BackdropLayer& layer : {nearLayer, midLayer, farLayer}) {
+        const loomzero::BackdropPlacement p = place(layer, 57.0f, kRoomH - kViewH, 1.0f);
+        if (std::fabs(p.originY + kImageH - (kViewH - kGap)) > kTol) {
+            reason = "방 맨 아래 카메라에서 레이어 아래끝이 화면 아래끝에서 bottomGap 위가 아니다";
+            return false;
+        }
+    }
+    constexpr float kShift = 60.0f;  // 자리 잡기 값
+    const float moved = place(midLayer, 100.0f + kShift, 0.0f, 1.0f).originX - place(midLayer, 100.0f, 0.0f, 1.0f).originX;
+    if (std::fabs(moved + kShift * kMidDepth) > 1.0f) {
+        reason = "카메라가 가로로 움직일 때 레이어가 깊이만큼 반대로 움직이지 않았다";
+        return false;
+    }
+    return true;
+}
+
 }  // namespace
 
 void RunLoomZeroTests(int& passed, int& failed) {
@@ -7749,4 +7871,6 @@ void RunLoomZeroTests(int& passed, int& failed) {
     RunTest("LoomZero/camera_zoom_script", RunCameraZoomScriptTest, passed, failed);
     RunTest("LoomZero/camera_view_fit", RunCameraViewFitTest, passed, failed);
     RunTest("LoomZero/camera_tween", RunCameraTweenTest, passed, failed);
+    RunTest("LoomZero/backdrop_room", RunBackdropRoomTest, passed, failed);
+    RunTest("LoomZero/backdrop_placement", RunBackdropPlacementTest, passed, failed);
 }

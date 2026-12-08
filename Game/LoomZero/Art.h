@@ -3,6 +3,7 @@
 #include <filesystem>
 #include <memory>
 #include <string>
+#include <string_view>
 #include <vector>
 
 #include "AtlasLayout.h"
@@ -17,11 +18,12 @@ namespace loomzero {
 // 스프라이트 아틀라스(Assets/atlas.png)는 효과·문·횃불이고 사각형은 생성 파일 AtlasLayout.h 의 atlas::Sprite 로 가리킨다.
 // 타일셋(Assets/tileset.png)은 칸에 까는 16px 격자 타일이고 tileset::Tile 로 가리킨다.
 // 캐릭터는 Aseprite 시트(Assets/<이름>.png)이고 World 가 읽은 시트(CharacterSheet)마다 텍스처 하나를 올린다.
+// 원경 레이어 그림(Backdrops 표의 BackdropLayer::image)은 표 순서대로 한 번씩 올린다.
 // 스프라이트는 모두 오른쪽을 보고 그려져 있다
 class SpriteSheet {
 public:
     // 데스크톱은 assetDir/Assets/, 웹은 /Assets/, 안드로이드는 APK 의 Assets/ 에서 그림을 읽는다. 시트 PNG 는 시트의 image 다.
-    // 아틀라스·타일셋은 크기가 AtlasLayout.h 와, 시트 PNG 는 시트의 sheetWidth·sheetHeight 와 다르면 실패한다.
+    // 아틀라스·타일셋은 크기가 AtlasLayout.h 와, 시트 PNG 는 시트의 sheetWidth·sheetHeight 와 다르면 실패한다. 원경 그림은 크기를 따지지 않는다.
     // 이미 텍스처를 올린 시트(같은 세트 객체)는 다시 읽지 않는다. 하나라도 실패하면 돌던 텍스처를 모두 그대로 두고 false 다.
     // 창(GL 문맥)이 있어야 한다
     bool Load(const std::filesystem::path& assetDir, const std::vector<CharacterSheet>& sheets, std::string& error);
@@ -29,6 +31,7 @@ public:
         atlas_.reset();
         tiles_.reset();
         characters_.clear();
+        backdrops_.clear();
     }
     bool IsLoaded() const { return atlas_ != nullptr && tiles_ != nullptr; }
 
@@ -43,6 +46,8 @@ public:
     bool DrawFrame(const framework::SpriteAnimSet& set, int frame, int x, int y, bool flipX, bool flash, Color tint = WHITE) const;
     // 재생기의 지금 프레임을 그린다. 시트나 태그가 없으면 false 다
     bool DrawAnim(const framework::SpriteAnimator& anim, int x, int y, bool flipX, bool flash, Color tint = WHITE) const;
+    // 원경 레이어 그림 파일 이름(Assets/ 아래)의 텍스처. 읽지 않았으면 nullptr
+    const framework::AtlasTexture* BackdropTexture(std::string_view image) const;
 
 private:
     // 캐릭터 시트 하나의 텍스처. set 을 쥐고 있어 그 세트 객체가 살아 있는 동안 주소로 짝을 찾는다
@@ -55,6 +60,12 @@ private:
     std::unique_ptr<framework::AtlasTexture> atlas_;
     std::unique_ptr<framework::AtlasTexture> tiles_;
     std::vector<CharacterTexture> characters_;
+    // 원경 레이어 그림 하나. image 는 BackdropLayer::image 다
+    struct BackdropImage {
+        std::string image;
+        std::unique_ptr<framework::AtlasTexture> atlas;
+    };
+    std::vector<BackdropImage> backdrops_;
 };
 
 constexpr Color ToColor(atlas::Rgba c) { return Color{c.r, c.g, c.b, c.a}; }

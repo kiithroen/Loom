@@ -7,6 +7,7 @@
 #include <tuple>
 
 #include "AtlasLayout.h"
+#include "Backdrop.h"
 #include "Framework/Ldtk.h"
 
 namespace loomzero {
@@ -38,6 +39,21 @@ struct LinkKeys {
 };
 constexpr LinkKeys kTextKeys{"left", "right"};
 constexpr LinkKeys kLdtkKeys{"Left", "Right"};
+constexpr const char* kLdtkBackdropField = "Backdrop";
+
+// 원경 이름을 확인하고 방에 단다. Backdrops 표에 없는 이름이면 실패한다
+bool SetBackdrop(Room& room, std::string_view name, const std::string& where, std::string& error) {
+    if (!FindBackdrop(name)) {
+        std::string known;
+        for (const Backdrop& backdrop : Backdrops()) {
+            known += (known.empty() ? "" : ", ") + std::string(backdrop.name);
+        }
+        error = where + "모르는 원경 '" + std::string(name) + "' 다(" + known + ")";
+        return false;
+    }
+    room.backdrop = std::string(name);
+    return true;
+}
 
 std::string_view Trim(std::string_view s) {
     while (!s.empty() && (s.front() == ' ' || s.front() == '	')) {
@@ -473,8 +489,9 @@ bool ParseRoom(std::string_view name, std::string_view text, Room& out, std::str
             }
         }
     }
-    // 지도 뒤의 연결 줄. 'left = 방이름'·'right = 방이름' 은 문이 이어지는 방이다
+    // 지도 뒤의 연결 줄. 'left = 방이름'·'right = 방이름' 은 문이 이어지는 방, 'backdrop = 원경이름' 은 야외 방의 원경이다
     std::string links[2];
+    bool hasBackdrop = false;
     for (size_t i = mapRows; i < lines.size(); ++i) {
         const std::string_view line = Trim(lines[i]);
         if (line.empty()) {
@@ -484,9 +501,20 @@ bool ParseRoom(std::string_view name, std::string_view text, Room& out, std::str
         const size_t eq = line.find('=');
         const std::string_view key = eq == std::string_view::npos ? std::string_view{} : Trim(line.substr(0, eq));
         const std::string_view value = eq == std::string_view::npos ? std::string_view{} : Trim(line.substr(eq + 1));
+        if (key == "backdrop" && !value.empty()) {
+            if (hasBackdrop) {
+                error = where + lineNo + "backdrop 이 두 번 있다";
+                return false;
+            }
+            hasBackdrop = true;
+            if (!SetBackdrop(room, value, where, error)) {
+                return false;
+            }
+            continue;
+        }
         const int side = key == "left" ? -1 : (key == "right" ? 1 : 0);
         if (side == 0 || value.empty()) {
-            error = where + lineNo + "지도 뒤에는 빈 줄과 'left = 방이름'·'right = 방이름' 줄만 올 수 있다";
+            error = where + lineNo + "지도 뒤에는 빈 줄과 'left = 방이름'·'right = 방이름'·'backdrop = 원경이름' 줄만 올 수 있다";
             return false;
         }
         std::string& link = links[side < 0 ? 0 : 1];
@@ -499,7 +527,9 @@ bool ParseRoom(std::string_view name, std::string_view text, Room& out, std::str
     if (!FinishRoom(room, links[0], links[1], kTextKeys, where, error)) {
         return false;
     }
-    AutoBackTiles(room, room.backTiles);
+    if (room.backdrop.empty()) {
+        AutoBackTiles(room, room.backTiles);
+    }
     AutoFrontTiles(room, room.frontTiles);
     out = std::move(room);
     return true;
@@ -691,8 +721,13 @@ bool RoomFromLdtk(const framework::ldtk::Project& project, const framework::ldtk
 
     std::string left;
     std::string right;
+    std::string backdrop;
     if (!ReadStringField(level, kLdtkKeys.left, where, left, error) ||
-        !ReadStringField(level, kLdtkKeys.right, where, right, error)) {
+        !ReadStringField(level, kLdtkKeys.right, where, right, error) ||
+        !ReadStringField(level, kLdtkBackdropField, where, backdrop, error)) {
+        return false;
+    }
+    if (!backdrop.empty() && !SetBackdrop(room, backdrop, where, error)) {
         return false;
     }
     if (!FinishRoom(room, left, right, kLdtkKeys, where, error)) {
@@ -703,7 +738,7 @@ bool RoomFromLdtk(const framework::ldtk::Project& project, const framework::ldtk
     if (!CollectLdtkTiles(project, level, where, room, hasBack, hasFront, error)) {
         return false;
     }
-    if (!hasBack) {
+    if (!hasBack && room.backdrop.empty()) {
         AutoBackTiles(room, room.backTiles);
     }
     if (!hasFront) {

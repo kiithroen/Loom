@@ -21,7 +21,7 @@
 |---|---|---|
 | `loomzero_sim` | `Room.*`, `World.*`, `WorldHost.cpp`, `CharacterAnim.*`, `Tuning.h` | 헤드리스 시뮬레이션. 테스트 실행 파일 `loom_tests_loomzero`(`Tests/LoomZeroTests.cpp`)도 링크한다 |
 | `loom_loomzero` | `Main.cpp`, `Renderer.*`, `Art.*`, `AtlasLayout.h` | 데스크톱 실행 파일, 웹 페이지(`loom_loomzero.html`), 안드로이드 공유 라이브러리(`loomzero` 플레이버, 앱 ID `com.loom.loomzero`) |
-| `loom_loomzero_capture` | `Capture.cpp`, `Renderer.*`, `Art.*` | 숨긴 창에서 정해진 입력으로 월드를 돌려 정해진 틱의 화면을 PNG 시트로 남긴다. 게임과 같은 HDR 캔버스·블룸과 UI 레이어로 그리고 화면 배율(`kFrameScale`)에서 최종 패스를 거친 화면을 찍는다. 사용은 `loom_loomzero_capture [slash\|shot\|hurt\|climb\|pit\|turret\|boss\|spike\|practice\|zoom] <출력.png>` 이다. 장면은 아래와 같다 |
+| `loom_loomzero_capture` | `Capture.cpp`, `Renderer.*`, `Art.*` | 숨긴 창에서 정해진 입력으로 월드를 돌려 정해진 틱의 화면을 PNG 시트로 남긴다. 게임과 같은 HDR 캔버스·블룸과 UI 레이어로 그리고 화면 배율(`kFrameScale`)에서 최종 패스를 거친 화면을 찍는다. 사용은 `loom_loomzero_capture [slash\|shot\|hurt\|climb\|pit\|turret\|boss\|spike\|practice\|zoom\|outdoor] <출력.png>` 이다. 장면은 아래와 같다 |
 
 캡처 장면:
 
@@ -36,6 +36,7 @@
 - `spike`: 고정한 작은 방(프로젝트 방을 읽지 않는다)의 바닥 줄에 가시 띠, 천장에 가시 띠, 오른쪽 벽에 가시 띠가 있다. 플레이어가 오른쪽으로 달리다 바닥 가시 앞에서 뛰어 가시 위에 내려앉아 쓰러지고 다시 시작한다. 처음(가시 세 방향), 뛰는 동안, 쓰러진 틱과 폭발이 퍼지는 모습, 다시 시작한 뒤를 찍는다. 체력이 가득한 채 방 안에서 쓰러지고 다시 시작하지 않으면 실패다
 - `practice`: `Practice` 방으로 워프해(`WarpToRoom`) 무적·표적 무적을 켜고, 표적이 조준 탄을 쏘게 두고, 디버그 잡몹(Walker·Turret)을 띄운다. 플레이어가 Walker 쪽으로 걸으며 샷과 베기를 정해진 주기로 눌러, 표적·잡몹의 탄과 맞는 피해가 이어지는 모습을 찍는다. 워프·디버그 스폰이 실패하거나 적 탄·잡몹 피격이 한 번도 없으면 종료 코드 1이다
 - `zoom`: 시작 방에서 연출 카메라를 로직 화면 테두리(`RenderOverlay::logicFrame`)와 함께 찍는다. 축소 배율에서 원래 화면으로 들어오는 스테이지 입장 연출, 달리다 첫 잡몹(없으면 플레이어)을 당겨 보고 되돌아오는 연출, 방 밖까지 보이는 큰 축소를 차례로 찍는다. 축소로 시작하지 않았거나, 들어온 뒤·되돌아온 뒤 그리기 카메라가 로직 카메라와 같지 않거나, 당긴 배율에 닿지 않으면 실패다
+- `outdoor`: 원경이 있는 야외 방 `Outdoor` 로 워프해 원경을 찍는다. 축소 배율에서 원래 화면으로 들어온 뒤 오른쪽으로 달려 언덕을 넘고(레이어가 깊이마다 다른 빠르기로 흐르고 카메라를 따라 위아래로 움직인다), 달리는 채로 크게 줄였다가 돌아온다. 워프하지 못했거나, 언덕에서 로직 카메라가 처음보다 올라가지 않았거나, 줄인 배율에 닿지 않았거나, 돌아온 뒤 그리기 카메라가 로직 카메라와 같지 않으면 실패다
 
 빌드와 실행:
 
@@ -57,6 +58,10 @@
 - 아틀라스 `Assets/atlas.png`, 타일셋 `Assets/tileset.png`, 사각형 표 `AtlasLayout.h`(아틀라스 `loomzero::atlas::k이름`, 팔레트 `atlas::palette`, 타일셋 `loomzero::tileset::k이름`)는 `Tools/generate_loomzero_atlas.py` 가 만든다. 그림을 고치면 이 생성기를 돌려 셋을 함께 바꾼다(`--preview 경로` 로 4배 미리보기). 그리는 법(타일 띠, 발광 텍셀, 여백)은 횡스크롤 샘플 생성기([`sample_sideview.md`](../../../Docs/sample_sideview.md) 아트)와 같다. 타일셋은 LDtk 타일셋이기도 하므로 타일 순서·격자를 바꾸면 방 묶음의 타일 번호가 어긋난다. 그림 크기가 `AtlasLayout.h` 와 다르면 `SpriteSheet::Load` 가 실패한다
 - 아틀라스는 샷·차지샷·적 탄·폭발·충전 불꽃·문(기둥, 셔터, 보스 방 잠금 때 쓰는 붉은 셔터와 테두리)·횃불이다. 타일셋은 칸에 까는 고체·뒷벽·그림자·발판·경사·완만한 경사·반칸 블록·가시(위·아래·왼쪽·오른쪽을 가리키는 넷) 타일을 `kTileSize` 격자에 둔 것이다. 림 라이트가 텍셀마다 두 칸 안의 이웃을 읽으므로 스프라이트 사이와 가장자리를 비우고, 이어 까는 타일은 둘레에 같은 폭의 띠를 두른다. 타일셋 가장자리 여백(`tileset::kPadding`)과 타일 사이 간격(`tileset::kSpacing`)은 이 띠가 들어가는 폭이다. 그래서 타일 경계가 아니라 덩어리 바깥 윤곽만 림을 받는다. `tileset::Tile::id` 는 LDtk 타일 번호(열 + 행 × `kColumns`)다
 - 렌더링: HDR 캔버스와 블룸(`BloomSettings`)을 켠다([`architecture.md`](../../../Docs/architecture.md) HDR 캔버스·HDR 후처리). 뒷벽은 어둡게(`kBackWallBrightness`) 깔고, 빛은 뒷벽 횃불마다 하나인 점광원(`kTorchLight*`, 불꽃 가운데에 두고 횃불마다 위상이 다르게 깜빡인다)과 폭발 점광원(`kExplosionLight*`, 폭발 가운데에 두고 생길 때 가장 밝다가 남은 틱 비율의 제곱으로 줄어든다)이다. 같은 틱에 `kExplosionMergeDistance` 안에 생긴 폭발은 처음 폭발 자리의 빛 하나로 합치고 합친 수의 제곱근만큼 반지름을 넓힌다. 뒷벽(`kBackWallDiffuse`)과 고체·발판·문(`kTileBrightness`, `kTileDiffuse`)은 그 빛을 확산으로 받는다. 고체·발판은 림 라이트(`kTileRim`·`kTileRimWidth`)도 받고, 문은 조각을 이어 그리므로 림을 받지 않는다. 캐릭터(플레이어·잡몹) 스프라이트는 확산 없이 림 라이트(`kCharacterRim`, `kCharacterRimWidth`)로만 받는다. 횃불 스프라이트는 빛을 받지 않는다. 화면에 빛이 닿는 점광원을 폭발, 지금 방 횃불, 스크롤 중이면 옛 방 횃불 순서로 `kMaxPointLights` 개까지 쓴다. 보스의 금·대시 잔상·충전 불꽃·샷·적 탄·폭발은 림을 받지 않는다. 횃불 불꽃과 샷·적 탄·폭발·충전 불꽃, 플레이어의 베기 칼날과 궤적은 발광 텍셀이라 제 색으로 빛난다
+- 원경: 야외 방(아래 "방 데이터")은 방보다 먼저 원경을 깐다. 원경 표는 `Backdrop.h` 의 `Backdrops`(이름, 하늘 그라데이션 위·아래 색, 먼 것부터의 레이어 목록)이고 레이어(`BackdropLayer`)는 그림 파일, 깊이 계수 `depth`, 아래끝 자리 `bottomGap` 이다. 렌더러는 방 영역에 하늘 그라데이션을 깔고 레이어마다 `PlaceBackdropLayer` 로 배치해 가로로 반복해 그리며, 레이어 아래끝 밑은 그림 맨 아래 줄을 늘여 방 영역 아래끝까지 채운다
+  - 배치: 레이어 배율은 `1 + (줌 - 1)·depth`, 화면 가운데에 오는 레이어 점은 그리기 카메라 가운데 × `depth` 를 따라간다(카메라 이동과 배율에 같은 계수). 그래서 `depth` 1 은 방 타일과 똑같이, 0 은 화면에 붙어 움직인다. 세로는 그리기 카메라가 배율 1 로 방 맨 아래에 있을 때 레이어 아래끝이 방 영역 아래끝에서 `bottomGap` 위에 오는 자리를 기준으로 같은 계수로 움직인다. 배율 1 이면 원점을 정수 픽셀로 내린다
+  - 원경은 기본 재질이라 점광원을 받지 않는다. 스크롤 중에는 지금 방, 없으면 옛 방의 원경을 깔고, 방 밖 칸을 메울 때 야외 방의 뚫린 칸은 비워 둔다
+  - 레이어 그림은 `Assets/backdrop_*.png` 이고(`Assets/` 바로 아래, 안드로이드 에셋 동기화가 하위 폴더를 따라가지 않는다) `SpriteSheet::Load` 가 표 순서로 한 번씩 읽는다. 하나라도 불러오지 못하면 아틀라스와 같이 실패로 다룬다. 가로로 반복하므로 좌우 끝이 이어져야 하고, 맨 아래 줄을 늘이므로 맨 아래 줄은 불투명해야 하며, 알파는 0·255 만 쓴다(그 사이는 발광 텍셀). 지금 원경 `Hills` 는 `Tools/generate_loomzero_backdrop.py` 가 만드는 임시 그림(먼 산, 언덕, 전나무 숲)이다
 - 맞은 순간은 흰 실루엣 사본을 그린다. 사본은 불러올 때 `framework::AtlasTexture` 가 그림 아래에 붙인다
 - 팔레트는 이끼 낀 유적 색이다(`atlas::palette`). 캐릭터는 바깥 윤곽을 두른 그림이고, 모두 오른쪽을 보고 그려 왼쪽은 그릴 때 뒤집는다
 - 캐릭터 시트는 피벗(`pivot` 슬라이스, 발밑 가운데)을 몸통 아래 가운데에 맞춰 그린다. 발 높이는 `World::DrawnFootY` 로 그린 x 에 맞춘다(땅에 선 몸통은 `framework::StandingSlopeDy` 기울기로 `SnapFootY`, [`coordinates.md`](../../../Docs/coordinates.md) 반올림). 그래서 경사를 오르내릴 때 발이 1픽셀씩 떴다 앉지 않는다
@@ -99,7 +104,7 @@
 
 ## 방 데이터
 
-방 묶음은 LDtk 1.5.3 프로젝트 `Rooms/LoomZero.ldtk` 다. 프로젝트 읽기는 프레임워크(`framework::ldtk::ParseProject`, [`architecture.md`](../../../Docs/architecture.md) 데이터 읽기)가 하고, 레벨을 방으로 옮기는 규칙(`RoomFromLdtk`, 파일 단위는 `AppendLdtkRooms`)은 이 게임이 정한다. 방은 `Stage1`(시작 방)·`Stage2`·`Shaft`·`Stage3`·`Boss` 다섯이 오른쪽 문으로 차례로 이어지고, 방에 놓인 잡몹은 `Walker` 와 `Boss` 뿐이다(`Turret` 엔티티는 정의만 있다). `Shaft` 는 세로로 긴 방이다. 왼쪽 아래 문으로 들어와 오른쪽 벽을 벽점프로 올라 오른쪽 위 문으로 나간다. `Stage3` 바닥 가운데에는 구덩이가 있다. `Boss` 는 `Stage3` 오른쪽 문으로 들어가는 임시 보스 방이다. 한 화면 크기이고 바닥이 평평하며 보스가 오른쪽에 하나 있다. 1스테이지 보스를 만들면 이 방과 보스 스크립트를 바꾼다.
+방 묶음은 LDtk 1.5.3 프로젝트 `Rooms/LoomZero.ldtk` 다. 프로젝트 읽기는 프레임워크(`framework::ldtk::ParseProject`, [`architecture.md`](../../../Docs/architecture.md) 데이터 읽기)가 하고, 레벨을 방으로 옮기는 규칙(`RoomFromLdtk`, 파일 단위는 `AppendLdtkRooms`)은 이 게임이 정한다. 방은 `Stage1`(시작 방)·`Stage2`·`Shaft`·`Stage3`·`Boss` 다섯이 오른쪽 문으로 차례로 이어지고, 방에 놓인 잡몹은 `Walker` 와 `Boss` 뿐이다(`Turret` 엔티티는 정의만 있다). `Shaft` 는 세로로 긴 방이다. 왼쪽 아래 문으로 들어와 오른쪽 벽을 벽점프로 올라 오른쪽 위 문으로 나간다. `Stage3` 바닥 가운데에는 구덩이가 있다. `Boss` 는 `Stage3` 오른쪽 문으로 들어가는 임시 보스 방이다. 한 화면 크기이고 바닥이 평평하며 보스가 오른쪽에 하나 있다. 1스테이지 보스를 만들면 이 방과 보스 스크립트를 바꾼다. 문으로 이어지지 않고 워프로만 가는 방이 둘 더 있다: 연습 방 `Practice`(아래 "연습 방과 디버그 API")와 원경 시험용 야외 방 `Outdoor`(원경 `Hills`, 화면보다 넓고 높으며 언덕·원웨이 발판·계단 블록과 `Walker` 하나가 있다).
 
 | LDtk | 이름 | 뜻 |
 |---|---|---|
@@ -107,6 +112,7 @@
 | IntGrid 레이어 | `Collision` | 값 이름 `Solid` 고체, `OneWay` 원웨이 발판, `Door` 문, `Spike` 가시, `SlopeUpRight` 오른쪽이 높은 경사, `SlopeUpLeft` 왼쪽이 높은 경사, `GentleUpRightLow`·`GentleUpRightHigh` 오른쪽이 높은 완만한 경사의 아래·위 칸, `GentleUpLeftLow`·`GentleUpLeftHigh` 왼쪽이 높은 완만한 경사의 아래·위 칸, `HalfBlock` 반칸 블록. 0 은 빈칸이다. 값 번호는 정의가 정하고 이름으로 읽는다 |
 | Entities 레이어 | `Entities` | `Player` 플레이어 시작(레벨마다 하나까지), `Torch` 뒷벽 횃불(빈칸이고 그림과 점광원만 있다), `Entry` 디버그 워프 진입점(방마다 하나까지), `Walker`·`Turret`·`Boss`·`Dummy` 스폰 지점(엔티티 이름이 스크립트 이름, 보스는 방마다 하나까지) |
 | 레벨 필드 | `Left`·`Right`(String) | 왼쪽·오른쪽 문이 이어지는 방(레벨 이름) |
+| 레벨 필드 | `Backdrop`(String) | 원경 이름(`Backdrops` 표). 채우면 야외 방이다(`Room::backdrop`): 뒷벽 오토타일을 깔지 않아 빈칸 너머로 원경이 비친다. 표에 없는 이름이면 읽기가 실패한다 |
 | 타일셋 | `Tiles` | `../Assets/tileset.png`(격자 `kTileSize`, 여백·간격은 `tileset::kPadding`·`kSpacing`). 타일 레이어는 이 타일셋(격자·여백·간격·크기가 같은 것)만 쓴다 |
 | 타일 레이어 | `Back`, 그 밖의 이름 | 타일셋이 있는 레이어(Tiles 레이어, AutoLayer, 자동 레이어 규칙을 단 IntGrid)는 그리는 타일이다. `Back`(`kBackTileLayer`)은 뒷벽 패스, 나머지는 칸 패스이고 아래 레이어부터 레이어 안의 순서대로 쌓으며 뒤집기를 지킨다. 한 패스에 타일 레이어가 없으면 그 패스는 코드 오토타일이다(비어 있는 타일 레이어는 비어 있는 패스다) |
 
@@ -126,7 +132,7 @@
 테스트는 방을 텍스트로 적는다(`ParseRoom`, `World::LoadRooms`). LDtk 레벨과 같은 검사를 거쳐 같은 `Room` 이 된다. 첫 빈 줄까지가 지도(`kViewTilesY` 줄 이상)이고, 그 뒤가 연결 줄이다. 끝의 빈 줄은 무시한다.
 
 - 지도는 모든 줄의 길이가 같고 너비는 `kViewTilesX` 이상이다. `#` 고체, `=` 원웨이 발판, `/` 오른쪽이 높은 경사, `\` 왼쪽이 높은 경사, `r`·`R` 오른쪽이 높은 완만한 경사의 아래·위 칸, `l`·`L` 왼쪽이 높은 완만한 경사의 아래·위 칸, `_` 반칸 블록, `^` 가시, `|` 문, `.` 빈칸, `*` 뒷벽 횃불, `P` 플레이어 시작(한 개까지), `w` `Walker`·`t` `Turret`·`B` `Boss`·`d` `Dummy` 스폰 지점, `E` 디버그 워프 진입점(한 개까지)이다
-- 연결 줄은 빈 줄이거나 `left = 방이름`·`right = 방이름`(문이 있는 쪽에만, 꼭)이다. 지도 바로 뒤에 빈 줄 없이 적은 연결 줄은 지도 줄로 읽혀 줄 길이 오류가 난다
+- 연결 줄은 빈 줄이거나 `left = 방이름`·`right = 방이름`(문이 있는 쪽에만, 꼭)·`backdrop = 원경이름`(한 번까지, LDtk `Backdrop` 필드와 같다)이다. 지도 바로 뒤에 빈 줄 없이 적은 연결 줄은 지도 줄로 읽혀 줄 길이 오류가 난다
 
 ## 방 전환
 
@@ -321,5 +327,5 @@ self 동사는 `framework::BindSelf`, 속성은 `framework::BindObjectProperty` 
 | 자리 | 구역 |
 |---|---|
 | `Tick` 아래 (`World::Step`) | `Transition`(문 전환 중에는 이것과 그 아래 `Animation` 만 돈다), `Script`, `Physics`(플레이어·잡몹 몸통), `Shots`(샷의 이동과 맞히기, 적 탄의 이동), `Attack`(베기 판정), `PlayerHits`(잡몹·적 탄과의 피격 판정), `CullSpawn`, `Animation`(캐릭터 재생기). 입력 이벤트·문·카메라·효과 틱은 `Tick` 의 자기 시간이다 |
-| `Render` 아래 (`RenderWorld`·`RenderUi`) | `Room`(스크롤 중에는 옛 방 포함), `Actors`, `Hud`(HUD·일시정지·오류 띠) |
+| `Render` 아래 (`RenderWorld`·`RenderUi`) | `Backdrop`(야외 방 원경), `Room`(스크롤 중에는 옛 방 포함), `Actors`, `Hud`(HUD·일시정지·오류 띠) |
 | 카운터 (`Main.cpp`) | `mobs`, `shots`, `enemy shots`, `explosions`, 스크립트 카운터(`framework::SetScriptCounters`) |

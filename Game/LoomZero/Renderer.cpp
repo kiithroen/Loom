@@ -8,6 +8,7 @@
 #include <span>
 #include <string_view>
 
+#include "Backdrop.h"
 #include "Framework/App.h"
 #include "Framework/ErrorStrip.h"
 #include "Framework/Profiler.h"
@@ -537,7 +538,7 @@ void DrawRoom(const SpriteSheet& sheet, const World& world, int roomIndex, const
     framework::ResetSpriteMaterial();
 }
 
-// 틈 칸(전환 틈, 줌 아웃으로 보이는 방 밖)을 방 오토타일과 같은 규칙으로 메운다. 뚫린 칸은 뒷벽 패스, 벽 칸은 칸 패스 재질로 그리고,
+// 틈 칸(전환 틈, 줌 아웃으로 보이는 방 밖)을 방 오토타일과 같은 규칙으로 메운다. 뚫린 칸은 뒷벽 패스(야외 방이면 비운다), 벽 칸은 칸 패스 재질로 그리고,
 // 타일 무늬는 그 열을 가진 방 칸 좌표로 고른다. 방 가장자리 돌은 방 밖을 고체로 보고 그려지므로(Room::IsSolid) 틈의 돌과 이음매 없이 이어진다
 void DrawGapTiles(const SpriteSheet& sheet, const TransitionGrid& grid, const View& view) {
     framework::SpriteMaterial backWall;
@@ -545,10 +546,11 @@ void DrawGapTiles(const SpriteSheet& sheet, const TransitionGrid& grid, const Vi
     backWall.diffuse = kBackWallDiffuse;
     framework::SetSpriteMaterial(backWall);
     ForEachGapTile(grid, view, [&](int tx, int ty) {
-        if (grid.IsWall(tx, ty)) {
+        const TransitionGrid::Cell c = grid.At(tx, ty);
+        // 야외 방의 뚫린 칸은 비워 원경이 비치게 한다
+        if (grid.IsWall(tx, ty) || !c.room->backdrop.empty()) {
             return;
         }
-        const TransitionGrid::Cell c = grid.At(tx, ty);
         sheet.DrawTileId(AutoBackTileId(c.x, c.y), TileScreenX(tx, view), TileScreenY(ty, view));
         if (grid.IsWall(tx, ty - 1)) {
             sheet.DrawTileId(tileset::kBackShadow.id, TileScreenX(tx, view), TileScreenY(ty, view));
@@ -570,6 +572,36 @@ void DrawGapTiles(const SpriteSheet& sheet, const TransitionGrid& grid, const Vi
         sheet.DrawTileId(AutoStoneTileId(c.x, c.y, mask), TileScreenX(tx, view), TileScreenY(ty, view));
     });
     framework::ResetSpriteMaterial();
+}
+
+// 원경을 방 영역에 그린다. 하늘 그라데이션을 깔고, 레이어를 먼 것부터 깊이 계수 배치(PlaceBackdropLayer)로 가로 반복해 그리며,
+// 레이어 아래끝 밑은 그림 맨 아래 줄을 늘여 방 영역 아래끝까지 채운다. 기본 재질이라 점광원을 받지 않는다. 그림이 없으면 하늘만 깐다
+void DrawBackdrop(const SpriteSheet& sheet, const Backdrop& backdrop, const RenderCamera& cam, float roomHeight) {
+    constexpr float kAreaTop = static_cast<float>(kHudHeight);
+    constexpr float kAreaBottom = static_cast<float>(kVirtualHeight);
+    constexpr float kViewW = static_cast<float>(kVirtualWidth);
+    DrawRectangleGradientV(0, kHudHeight, kVirtualWidth, kViewHeight, ToColor(backdrop.skyTop), ToColor(backdrop.skyBottom));
+    for (const BackdropLayer& layer : backdrop.layers) {
+        const framework::AtlasTexture* texture = sheet.BackdropTexture(layer.image);
+        if (texture == nullptr) {
+            continue;
+        }
+        const float iw = static_cast<float>(texture->Width());
+        const float ih = static_cast<float>(texture->Height());
+        const BackdropPlacement p =
+            PlaceBackdropLayer(layer, ih, cam.x, cam.y, cam.zoom, kViewW, static_cast<float>(kViewHeight), roomHeight);
+        const float tileW = iw * p.scale;
+        const float top = kAreaTop + p.originY;
+        const float bottom = top + ih * p.scale;
+        // 반복 조각 k 의 왼쪽 끝은 originX + k·tileW 다. 화면 왼쪽 끝을 덮는 조각부터 그린다
+        for (int k = static_cast<int>(std::floor(-p.originX / tileW)); p.originX + static_cast<float>(k) * tileW < kViewW; ++k) {
+            const float x = p.originX + static_cast<float>(k) * tileW;
+            texture->Draw({0.0f, 0.0f, iw, ih}, {x, top, tileW, ih * p.scale}, false, false, false, WHITE);
+            if (bottom < kAreaBottom) {
+                texture->Draw({0.0f, ih - 1.0f, iw, 1.0f}, {x, bottom, tileW, kAreaBottom - bottom}, false, false, false, WHITE);
+            }
+        }
+    }
 }
 
 void DrawActors(const SpriteSheet& sheet, const World& world, const View& view) {
@@ -631,7 +663,8 @@ framework::PostFxSettings BloomSettings() {
 
 void RenderWorld(const World& world, const SpriteSheet& sheet, const RenderOverlay& overlay) {
     framework::ClearCanvas(kSky);
-    const View view = ViewOf(world.ViewCamera());
+    const RenderCamera camera = world.ViewCamera();
+    const View view = ViewOf(camera);
 
     // 스크롤 중에는 새 방 좌표에서 (prevOffsetX, prevOffsetY) 에 붙은 옛 방도 함께 그린다
     const Transition& transition = world.CurrentTransition();
@@ -650,6 +683,17 @@ void RenderWorld(const World& world, const SpriteSheet& sheet, const RenderOverl
             AddTorchLights(world, transition.fromRoom, prevView, lights, count);
         }
         framework::SetPointLights(std::span(lights.data(), static_cast<size_t>(count)));
+    }
+    // 야외 방(원경이 있는 방)이면 방보다 먼저 원경을 깐다. 스크롤 중에는 지금 방, 없으면 옛 방의 원경이다
+    {
+        const Backdrop* backdrop = FindBackdrop(world.CurrentRoom().backdrop);
+        if (backdrop == nullptr && scrolling) {
+            backdrop = FindBackdrop(world.Rooms()[static_cast<size_t>(transition.fromRoom)].backdrop);
+        }
+        if (backdrop != nullptr) {
+            LOOM_PROFILE_SCOPE("Backdrop");
+            DrawBackdrop(sheet, *backdrop, camera, world.CurrentRoom().PixelHeight());
+        }
     }
     BeginWorldTransform(view);
     {

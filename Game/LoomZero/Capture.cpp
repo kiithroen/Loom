@@ -1,6 +1,6 @@
 // LoomZero 화면 확인용 캡처 도구(데스크톱 전용). 숨긴 창에서 정해진 입력으로 월드를 돌려 정해진 틱의 화면을 한 장의 PNG 시트로 모은다.
 // 게임과 같은 HDR 캔버스·블룸 설정(BloomSettings)과 UI 레이어(kUiScale)로 그리고 화면 배율 kFrameScale 에서 최종 패스를 거친 화면을 찍는다.
-// 사용: loom_loomzero_capture [slash|shot|hurt|climb|pit|turret|boss|spike|practice|zoom] <출력.png>. 장면을 주지 않으면 시작 방을 오른쪽으로 달리고(막히면 점프·벽점프, 정해진 틱에 대시,
+// 사용: loom_loomzero_capture [slash|shot|hurt|climb|pit|turret|boss|spike|practice|zoom|outdoor] <출력.png>. 장면을 주지 않으면 시작 방을 오른쪽으로 달리고(막히면 점프·벽점프, 정해진 틱에 대시,
 // 바로 앞에 잡몹이 있으면 베기를 연달아 누른다), slash 는 Stage2 왼쪽 문 앞에 서서 다가오는 잡몹을 땅 베기 2연타로 쓰러뜨린 뒤 뛰어
 // 공중 베기를 하고, 베기 태그·프레임이 바뀌거나 잡몹이 맞을 때마다 판정 테두리를 덧그려 찍는다.
 // shot 은 같은 자리에서 일반 샷을 몇 발 쏜 뒤 샷 키를 눌러 모았다가 떼어 차지샷을 내는 모습을 정해진 틱에 찍는다.
@@ -15,7 +15,9 @@
 // 플레이어가 Walker 에게 다가가 샷과 베기를 하는 모습을 찍는다(방 전체, 날아가는 적 탄, 맞는 모습).
 // zoom 은 시작 방에서 연출 카메라를 시험한다: 멀리서 원래 화면으로 들어오는 줌 아웃, 달리다 잡몹(없으면 플레이어)을 당겨 보는 줌 인과 되돌아오기,
 // 방 밖까지 보이는 큰 줌 아웃을 로직 화면 테두리와 함께 찍는다.
-// turret·pit·climb·boss·spike·practice·zoom 은 기대한 움직임이 나오지 않으면 실패(종료 코드 1)다
+// outdoor 는 원경이 있는 야외 방 Outdoor 로 워프해 원경을 시험한다: 축소 배율에서 원래 화면으로 들어온 뒤 오른쪽으로 달려 언덕을 넘고
+// (레이어가 깊이마다 다르게 흐르고 카메라를 따라 위아래로 움직인다), 달리는 채로 크게 줄였다가 돌아오는 모습을 찍는다.
+// turret·pit·climb·boss·spike·practice·zoom·outdoor 는 기대한 움직임이 나오지 않으면 실패(종료 코드 1)다
 #include <algorithm>
 #include <array>
 #include <cstdlib>
@@ -149,6 +151,17 @@ constexpr int kZoomReturnTick = 190;
 constexpr int kZoomWideTick = 240;
 constexpr float kZoomWide = 0.3f;
 constexpr std::array<int, 12> kZoomTicks{1, 30, 60, 91, 131, 145, 161, 191, 205, 221, 240, 241};
+// outdoor 장면: 첫 틱에 kOutdoorIntroFrom 배율에서 kOutdoorIntroTicks 틱 동안 1 로 들어오고 kOutdoorRunTick 부터 오른쪽으로 달린다.
+// kOutdoorWideTick 에 kOutdoorWideTicks 틱 동안 kOutdoorWide 배로 줄이고 kOutdoorBackTick 에 같은 틱 수로 1 로 되돌린다. kOutdoorTicks 의 화면을 찍는다
+constexpr std::string_view kOutdoorRoom = "Outdoor";
+constexpr float kOutdoorIntroFrom = 0.5f;
+constexpr int kOutdoorIntroTicks = 60;
+constexpr int kOutdoorRunTick = 70;
+constexpr int kOutdoorWideTick = 300;
+constexpr int kOutdoorWideTicks = 30;
+constexpr float kOutdoorWide = 0.6f;
+constexpr int kOutdoorBackTick = 360;
+constexpr std::array<int, 12> kOutdoorTicks{1, 30, 61, 100, 130, 160, 190, 220, 260, 331, 360, 400};
 
 // boss 장면: Boss 방 왼쪽 문 앞에서 시작해 kBossShotPeriod 틱마다 샷을 쏘고, 보스가 가까우면 뛴다. 걷는 보스 앞에 플레이어를 세워 뿔 찌르기를
 // 끌어내고, 공격 상자가 처음 켜진 뒤 kBossFinishAfterArmed 틱(또는 kBossFinishTick)에 보스의 남은 체력만큼 피해를 준다. 그 전에 플레이어가 쓰러지면 실패다. 등장(kBossIntroTick)과 등장 줌(kBossIntroZoomTicks), 적 탄이 처음 나온 틱과 kBossShotAfter 틱 뒤, 뿔 찌르기가 시작된 틱과
@@ -398,6 +411,18 @@ void ZoomDirector(loomzero::World& world, int tick) {
     }
 }
 
+// outdoor 장면의 연출 카메라 명령. 그 틱의 Step 전에 건다
+void OutdoorDirector(loomzero::World& world, int tick) {
+    if (tick == 1) {
+        world.ZoomCamera(kOutdoorIntroFrom, 0);
+        world.ZoomCamera(1.0f, kOutdoorIntroTicks);
+    } else if (tick == kOutdoorWideTick) {
+        world.ZoomCamera(kOutdoorWide, kOutdoorWideTicks);
+    } else if (tick == kOutdoorBackTick) {
+        world.ZoomCamera(1.0f, kOutdoorWideTicks);
+    }
+}
+
 // 살아 있는 보스의 남은 체력만큼 피해를 준다
 void FinishBoss(loomzero::World& world) {
     const auto& mobs = world.Mobs();
@@ -423,9 +448,10 @@ int main(int argc, char** argv) {
     const bool spikeScene = scene == "spike";
     const bool practiceScene = scene == "practice";
     const bool zoomScene = scene == "zoom";
+    const bool outdoorScene = scene == "outdoor";
     if (argc < 2 || argc > 3 || (argc == 3 && !slashScene && !shotScene && !hurtScene && !climbScene && !pitScene && !turretScene &&
-                                 !bossScene && !spikeScene && !practiceScene && !zoomScene)) {
-        std::fprintf(stderr, "사용: loom_loomzero_capture [slash|shot|hurt|climb|pit|turret|boss|spike|practice|zoom] <출력.png>\n");
+                                 !bossScene && !spikeScene && !practiceScene && !zoomScene && !outdoorScene)) {
+        std::fprintf(stderr, "사용: loom_loomzero_capture [slash|shot|hurt|climb|pit|turret|boss|spike|practice|zoom|outdoor] <출력.png>\n");
         return 2;
     }
     const char* outPath = argv[argc - 1];
@@ -438,6 +464,9 @@ int main(int argc, char** argv) {
     }
     if (zoomScene) {
         captureTicks = kZoomTicks;
+    }
+    if (outdoorScene) {
+        captureTicks = kOutdoorTicks;
     }
     loomzero::RenderOverlay overlay;
     overlay.hitBoxes = slashScene;
@@ -490,6 +519,19 @@ int main(int argc, char** argv) {
             world.SpawnDebugMob("Turret", framework::TileCenter(kPracticeTurretTx, loomzero::kTileSize), feet);
         if (!spawned) {
             std::fprintf(stderr, "practice 장면: %s 방으로 워프하거나 디버그 잡몹을 띄우지 못했다\n", std::string(kPracticeRoom).c_str());
+            art.Unload();
+            framework::UnloadDebugFont();
+            CloseWindow();
+            return 1;
+        }
+    }
+    if (outdoorScene) {
+        const int outdoorIndex = world.FindRoomIndex(kOutdoorRoom);
+        if (outdoorIndex >= 0) {
+            world.WarpToRoom(outdoorIndex);
+        }
+        if (outdoorIndex < 0 || world.CurrentRoomIndex() != outdoorIndex || world.CurrentRoom().backdrop.empty()) {
+            std::fprintf(stderr, "outdoor 장면: 원경이 있는 %s 방으로 워프하지 못했다\n", std::string(kOutdoorRoom).c_str());
             art.Unload();
             framework::UnloadDebugFont();
             CloseWindow();
@@ -550,6 +592,10 @@ int main(int argc, char** argv) {
         bool zoomIntroLanded = false;       // zoom 장면: 들어온 뒤 그리기 카메라가 로직 카메라와 같았는지
         bool zoomFocusReached = false;      // zoom 장면: 당긴 배율에 닿았는지
         bool zoomReturned = false;          // zoom 장면: 되돌아온 뒤 그리기 카메라가 로직 카메라와 같았는지
+        const int outdoorStartCameraY = world.CameraY();
+        bool outdoorRose = false;           // outdoor 장면: 달리는 동안 로직 카메라가 처음보다 위로 올라갔는지(언덕)
+        bool outdoorWideReached = false;    // outdoor 장면: 줄인 배율에 닿았는지
+        bool outdoorReturned = false;       // outdoor 장면: 되돌아온 뒤 그리기 카메라가 로직 카메라와 같았는지
         bool sceneDone = false;
         for (int tick = 1; !airSlashDone && !sceneDone; ++tick) {
             int limit = slashScene ? kSlashTickLimit : (hurtScene && hurtCaptureTicks.empty() ? kHurtTickLimit : 0);
@@ -578,6 +624,8 @@ int main(int argc, char** argv) {
                 in = PracticeBot(world, tick);
             } else if (zoomScene) {
                 in = tick >= kZoomRunTick ? RunRightBot(world, lastX, tick) : loomzero::Input{};
+            } else if (outdoorScene) {
+                in = tick >= kOutdoorRunTick ? RunRightBot(world, lastX, tick) : loomzero::Input{};
             } else if (pitScene) {
                 // 구덩이에 떨어져 쓰러질 때까지 오른쪽으로 달리고, 다시 시작한 뒤에는 서 있는다
                 in.moveX = pitDeathTick < 0 ? 1 : 0;
@@ -606,7 +654,18 @@ int main(int argc, char** argv) {
             if (zoomScene) {
                 ZoomDirector(world, tick);
             }
+            if (outdoorScene) {
+                OutdoorDirector(world, tick);
+            }
             world.Step(in);
+            if (outdoorScene) {
+                const loomzero::RenderCamera cam = world.ViewCamera();
+                const bool onLogic = cam.zoom == 1.0f && cam.x == static_cast<float>(world.CameraX()) &&
+                                     cam.y == static_cast<float>(world.CameraY());
+                outdoorRose = outdoorRose || world.CameraY() < outdoorStartCameraY;
+                outdoorWideReached = outdoorWideReached || (tick < kOutdoorBackTick && cam.zoom == kOutdoorWide);
+                outdoorReturned = outdoorReturned || (tick > kOutdoorBackTick + kOutdoorWideTicks && onLogic);
+            }
             if (zoomScene) {
                 const loomzero::RenderCamera cam = world.ViewCamera();
                 const bool onLogic = cam.zoom == 1.0f && cam.x == static_cast<float>(world.CameraX()) &&
@@ -847,8 +906,8 @@ int main(int argc, char** argv) {
                     // 연습 장면: 카메라 x, 적 탄 수, 플레이어 샷 수, 잡몹 수, 잡몹이 맞았으면 H
                     std::snprintf(label, sizeof(label), "t%d cam %d enemy %zu shots %zu mobs %zu%s", tick, world.CameraX(),
                                   world.EnemyShots().size(), world.Shots().size(), world.Mobs().Size(), hit ? " H" : "");
-                } else if (zoomScene) {
-                    // 줌 장면: 그리기 카메라 배율과 왼쪽 위, 로직 카메라
+                } else if (zoomScene || outdoorScene) {
+                    // 줌·야외 장면: 그리기 카메라 배율과 왼쪽 위, 로직 카메라
                     const loomzero::RenderCamera cam = world.ViewCamera();
                     std::snprintf(label, sizeof(label), "t%d zoom %.2f view %.0f,%.0f cam %d,%d", tick, cam.zoom, cam.x, cam.y,
                                   world.CameraX(), world.CameraY());
@@ -892,6 +951,11 @@ int main(int argc, char** argv) {
         if (zoomScene && (!zoomIntroSeen || !zoomIntroLanded || !zoomFocusReached || !zoomReturned)) {
             std::fprintf(stderr, "zoom 장면: 줌 아웃(%s) 뒤 원래 화면(%s), 당기기(%s), 되돌아오기(%s)가 나오지 않았다\n", zoomIntroSeen ? "예" : "아니오",
                          zoomIntroLanded ? "예" : "아니오", zoomFocusReached ? "예" : "아니오", zoomReturned ? "예" : "아니오");
+            code = 1;
+        }
+        if (outdoorScene && (!outdoorRose || !outdoorWideReached || !outdoorReturned)) {
+            std::fprintf(stderr, "outdoor 장면: 언덕에서 카메라 오르기(%s), 줄이기(%s), 되돌아오기(%s)가 나오지 않았다\n", outdoorRose ? "예" : "아니오",
+                         outdoorWideReached ? "예" : "아니오", outdoorReturned ? "예" : "아니오");
             code = 1;
         }
         if (spikeScene && (spikeDeathTick < 0 || !spikeDeathOnSpike || spikeRespawnTick < 0 ||

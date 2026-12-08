@@ -22,6 +22,7 @@ inline constexpr int kUiScale = 2;
 // 가상 해상도(kVirtualWidth x kVirtualHeight) HDR 캔버스의 HUD 아래 영역에 그리기 카메라(World::ViewCamera)가 비추는 방을 그린다
 // (맨 위 kHudHeight 줄은 UI 레이어의 HUD 가 덮는다). 연출 줌·초점이 없으면 그리기 카메라는 로직 카메라와 같고 픽셀이 1:1 이다.
 // 줌 아웃으로 방 밖이 보이면 방 밖 칸은 가장 가까운 방 칸이 고체인지 이어 받아 메운다.
+// 야외 방(Room::backdrop)은 방보다 먼저 원경(하늘 그라데이션과 깊이 계수 레이어, Backdrop.h)을 깔고, 뒷벽이 없는 빈칸으로 원경이 비친다.
 // 캐릭터(플레이어·잡몹)는 뒷벽 횃불과 폭발의 점광원 근처에서만 림 라이트를 받고, 어둡게 깐 뒷벽과 타일은 같은 빛을 확산으로 받는다.
 // 아틀라스가 없으면(불러오기 실패) 판정 사각형을 도형으로 그린다
 void RenderWorld(const World& world, const SpriteSheet& sheet, const RenderOverlay& overlay);

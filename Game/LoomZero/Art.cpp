@@ -2,6 +2,7 @@
 
 #include <utility>
 
+#include "Backdrop.h"
 #include "Framework/SpriteAnimDraw.h"
 
 namespace loomzero {
@@ -44,6 +45,23 @@ bool SpriteSheet::Load(const std::filesystem::path& assetDir, const std::vector<
         }
         characters[s].atlas = std::move(texture);
     }
+    std::vector<BackdropImage> backdrops;
+    for (const Backdrop& backdrop : Backdrops()) {
+        for (const BackdropLayer& layer : backdrop.layers) {
+            bool loaded = false;
+            for (const BackdropImage& b : backdrops) {
+                loaded = loaded || b.image == layer.image;
+            }
+            if (loaded) {
+                continue;
+            }
+            auto texture = std::make_unique<framework::AtlasTexture>();
+            if (!texture->Load(assetDir, std::string("Assets/") + layer.image, 0, 0, WHITE, error)) {
+                return false;
+            }
+            backdrops.push_back({layer.image, std::move(texture)});
+        }
+    }
     for (size_t s = 0; s < sheets.size(); ++s) {
         if (reuse[s] >= 0) {
             characters[s].atlas = std::move(characters_[static_cast<size_t>(reuse[s])].atlas);
@@ -52,6 +70,7 @@ bool SpriteSheet::Load(const std::filesystem::path& assetDir, const std::vector<
     atlas_ = std::move(atlas);
     tiles_ = std::move(tiles);
     characters_ = std::move(characters);
+    backdrops_ = std::move(backdrops);
     return true;
 }
 
@@ -85,6 +104,15 @@ bool SpriteSheet::DrawFrame(const framework::SpriteAnimSet& set, int frame, int 
 
 bool SpriteSheet::DrawAnim(const framework::SpriteAnimator& anim, int x, int y, bool flipX, bool flash, Color tint) const {
     return anim.Set() != nullptr && DrawFrame(*anim.Set(), anim.Frame(), x, y, flipX, flash, tint);
+}
+
+const framework::AtlasTexture* SpriteSheet::BackdropTexture(std::string_view image) const {
+    for (const BackdropImage& b : backdrops_) {
+        if (b.image == image) {
+            return b.atlas.get();
+        }
+    }
+    return nullptr;
 }
 
 void SpriteSheet::DrawTileId(int id, int x, int y, bool flipX, bool flipY) const {
