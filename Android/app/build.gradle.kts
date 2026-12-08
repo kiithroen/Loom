@@ -19,7 +19,7 @@ val loomGames = listOf(
     LoomGame("sideview", "com.loom.sideview", "loom_sideview", "SideView",
         listOf("Scripts" to listOf("loom"), "Rooms" to listOf("ldtk"), "Assets" to listOf("png", "json"))),
     LoomGame("loomzero", "com.loom.loomzero", "loom_loomzero", "LoomZero",
-        listOf("Scripts" to listOf("loom"), "Rooms" to listOf("ldtk"), "Assets" to listOf("png", "json"))),
+        listOf("Scripts" to listOf("loom"), "Rooms" to listOf("ldtk"), "Assets" to listOf("png", "json"), "Data" to listOf("json"))),
     LoomGame("survivor", "com.loom.survivor", "loom_survivor", "Survivor",
         listOf("Scripts" to listOf("loom"), "Assets" to listOf("png")))
 )

@@ -42,13 +42,6 @@ struct PracticeSettings {
     bool godMode = false;
     // 켜면 잡몹 피격은 번쩍임과 피해 기록만 남기고 체력을 깎지 않는다
     bool mobsInvincible = false;
-    // 차별점 저스트 대시. 켜면 대시를 시작한 직후 짧은 창 동안 적에게 맞지 않고, 그 창에 적 탄·잡몹이 겹치면 성공한다(World::CheckPlayerHits).
-    // 끄면 대시는 보통대로 맞는다
-    bool justDash = true;
-    // 차별점 즉시 풀차지. 켜면 저스트 대시에 성공할 때 플레이어 스크립트에 JustDodge 이벤트를 보내 버스터를 다 모은 상태로 만든다. 끄면 보내지 않는다
-    bool instantCharge = true;
-    // 차별점 표식 격발. 켜면 차지샷이 맞힌 잡몹에 표식을 걸고, 표식이 남은 잡몹을 세이버가 맞히면 터져 추가 피해를 준다. 끄면 표식을 걸지 않는다
-    bool markBurst = true;
     int dummyHp = 20;
     int dummyContactDamage = 0;
     DummyFire dummyFire = DummyFire::None;

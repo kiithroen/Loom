@@ -798,11 +798,11 @@ bool RunShotKindTest(std::string& reason) {
 // 맞히지 않고 플레이어 뒤로 지나간다
 bool RunJustDashShotTest(std::string& reason) {
     using loomzero::Sfx;
-    // 성공 값이 다른 튜닝 값(피격 무적·피격 히트스톱 등)과 우연히 같아도 가려내도록 기본값에서 비튼다
+    // 성공 값이 다른 튜닝 값(피격 무적·피격 히트스톱 등)과 우연히 같아도 가려내도록 파일 값에서 비튼다
     TuningGuard guard;
-    loomzero::MutableTuning().justDashInvulnTicks = loomzero::kDefaultTuning.justDashInvulnTicks + 1;
-    loomzero::MutableTuning().justDashHitstopTicks = loomzero::kDefaultTuning.justDashHitstopTicks + 1;
-    loomzero::MutableTuning().dodgeGhostTicks = loomzero::kDefaultTuning.dodgeGhostTicks + 1;
+    loomzero::MutableTuning().justDashInvulnTicks = loomzero::LoadedTuning().justDashInvulnTicks + 1;
+    loomzero::MutableTuning().justDashHitstopTicks = loomzero::LoadedTuning().justDashHitstopTicks + 1;
+    loomzero::MutableTuning().dodgeGhostTicks = loomzero::LoadedTuning().dodgeGhostTicks + 1;
     ShooterOrder order;
     loomzero::World world;
     if (!SetUpJustDash(world, order, 0, reason)) {
@@ -886,7 +886,7 @@ bool RunJustDashWindowTest(std::string& reason) {
         if (!SetUpJustDash(world, order, 1, reason)) {
             return false;
         }
-        world.MutablePractice().justDash = justDash;
+        loomzero::MutableTuning().justDash = justDash;
         PlaceHurtBoxLeftOf(world, Left((*world.Mobs().begin()).body), gap);
         return DashUntilContact(world, c, reason) && NoRuntimeErrors(world.RuntimeErrors(), reason);
     };
@@ -1248,15 +1248,16 @@ bool RunJustDashCloseTest(std::string& reason) {
     return NoRuntimeErrors(world.RuntimeErrors(), reason);
 }
 
-// 연습 설정 justDash 를 끄면 대시를 시작해도 회피 창이 없어, 창 길이 안의 판정에 겹친 적 탄에 보통대로 맞고 탄은 사라진다
+// 기능 토글 justDash 를 끄면 대시를 시작해도 회피 창이 없어, 창 길이 안의 판정에 겹친 적 탄에 보통대로 맞고 탄은 사라진다
 bool RunJustDashToggleTest(std::string& reason) {
     using loomzero::Sfx;
+    TuningGuard guard;
     ShooterOrder order;
     loomzero::World world;
     if (!SetUpJustDash(world, order, 0, reason)) {
         return false;
     }
-    world.MutablePractice().justDash = false;
+    loomzero::MutableTuning().justDash = false;
     const loomzero::Player& player = world.PlayerState();
     order.velocity = kDodgeShotVelocity;
     order.damage = 1;

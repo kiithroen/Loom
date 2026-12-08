@@ -1,4 +1,4 @@
-// LoomZero 헤드리스 테스트. 기대값은 Game/LoomZero/Tuning.h 의 튜닝 값으로 계산하고, 시간은 틱 수로 잰다.
+// LoomZero 헤드리스 테스트. 기대값은 튜닝 값(RunLoomZeroTests 가 먼저 읽는 Data/tuning.json, kTuning)으로 계산하고, 시간은 틱 수로 잰다.
 // 튜닝 속도는 초당 값이라 한 틱 이동은 PerTick 으로 바꿔 계산한다. 몸통 위치는 가운데이고 모서리는 Left·Right·Top·Bottom 으로 구한다
 // 여러 테스트 파일이 같이 쓰는 방 텍스트·월드 세우기·입력·진행 도우미. 한 파일만 쓰는 도우미는 그 파일의 익명 네임스페이스에 있다.
 // 함수와 상수는 inline 이라 헤더에서 정의가 하나로 합쳐지고, 전역 상태(가짜 시트)도 한 정의만 생긴다
@@ -24,6 +24,7 @@
 #include "Game/LoomZero/Backdrop.h"
 #include "Game/LoomZero/CharacterAnim.h"
 #include "Game/LoomZero/Tuning.h"
+#include "Game/LoomZero/TuningData.h"
 #include "Game/LoomZero/World.h"
 #include "Loom/RuntimeTools.h"
 #include "TestSupport.h"
@@ -431,13 +432,13 @@ inline void OverlapPlayerWithMob(loomzero::World& world) {
     world.TeleportPlayer(mb.x, Bottom(mb) - world.PlayerState().body.h * 0.5f);
 }
 
-// 피격 히트스톱을 끄고 끝나면 기본값으로 되돌린다. 무적·밀림·다시 시작을 틱 수로 재는 시험에 쓴다(피격 히트스톱과 이 규칙들이
+// 피격 히트스톱을 끄고 끝나면 파일 값(LoadedTuning)으로 되돌린다. 무적·밀림·다시 시작을 틱 수로 재는 시험에 쓴다(피격 히트스톱과 이 규칙들이
 // 맞물리는 것은 hurt_hitstop 시험이 본다)
 struct NoHurtHitstop {
     NoHurtHitstop() { loomzero::MutableTuning().hurtHitstopTicks = 0; }
     NoHurtHitstop(const NoHurtHitstop&) = delete;
     NoHurtHitstop& operator=(const NoHurtHitstop&) = delete;
-    ~NoHurtHitstop() { loomzero::MutableTuning().hurtHitstopTicks = loomzero::kDefaultTuning.hurtHitstopTicks; }
+    ~NoHurtHitstop() { loomzero::MutableTuning().hurtHitstopTicks = loomzero::LoadedTuning().hurtHitstopTicks; }
 };
 
 // LDtk 프로젝트 고정 데이터. 로더가 읽는 필드만 적은 최소 JSON 을 만든다
@@ -1098,12 +1099,13 @@ using loomzero::Ability;
 using loomzero::DamageSource;
 using loomzero::DummyFire;
 
-// MutableTuning 을 쓰는 시험이 끝나면 기본값으로 되돌리는 보호 객체. 튜닝 저장소는 프로세스 전체가 공유하므로 시험이 값을 남기지 않게 한다
+// MutableTuning 을 쓰는 시험이 끝나면 파일 값(LoadedTuning)으로 되돌리는 보호 객체. 튜닝 저장소는 프로세스 전체가 공유하므로
+// 시험이 값을 남기지 않게 한다. 기능 토글(justDash·instantCharge·markBurst)을 바꾸는 시험도 이것을 든다
 struct TuningGuard {
     TuningGuard() = default;
     TuningGuard(const TuningGuard&) = delete;
     TuningGuard& operator=(const TuningGuard&) = delete;
-    ~TuningGuard() { loomzero::MutableTuning() = loomzero::kDefaultTuning; }
+    ~TuningGuard() { loomzero::MutableTuning() = loomzero::LoadedTuning(); }
 };
 
 // 연습 표적과 플레이어가 마주 서는 방. 플레이어는 왼쪽, 표적은 오른쪽 바닥이다

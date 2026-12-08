@@ -20,6 +20,7 @@
 #include "Loom/RuntimeTools.h"
 #include "Renderer.h"
 #include "Sound.h"
+#include "TuningData.h"
 #include "World.h"
 
 namespace {
@@ -91,38 +92,57 @@ int main(int argc, char** argv) {
     world.SetSeed(NewSeed());  // 방·스크립트를 읽을 때의 Reset 부터 쓴다
     loomzero::SpriteSheet sheet;
     loomzero::RenderOverlay overlay;
+    // Scripts·Rooms·Assets 를 살피고 F5 에도 참인 다시 읽기와, Data 만 살펴 튜닝만 다시 읽는 다시 읽기를 따로 둔다.
+    // 튜닝만 바뀌었을 때 스크립트 인스턴스를 다시 띄우지 않기 위해서다
     framework::HotReload hotReload;
+    framework::HotReload tuningReload;
 #ifdef LOOM_ENABLE_DEBUG_UI
     loomzero::DebugUi debugUi;
 #endif
     const std::filesystem::path assetRoot = framework::GameAssetRoot(LOOM_LOOMZERO_DIR);
+    const std::filesystem::path dataDir = assetRoot / "Data";
 
-    // 방 묶음을 먼저 읽고 스크립트를 읽는다. 다시 읽을 때 방 묶음이 그대로면 진행을 두고 스크립트만 바꾼다.
+    // 마지막 튜닝 읽기 오류와 마지막 방·스크립트·시트·그림 읽기 오류. 화면 아래 띠에는 튜닝 오류를 먼저 띄운다
+    std::string tuningError;
+    std::string assetError;
+    auto showLoadError = [&]() { overlay.loadError = !tuningError.empty() ? tuningError : assetError; };
+    // 튜닝을 읽는다. 실패하면 돌던 튜닝을 그대로 둔다
+    auto loadTuning = [&]() {
+        tuningError.clear();
+        if (!loomzero::LoadTuning(dataDir, tuningError, framework::ReadAssetFolder)) {
+            TraceLog(LOG_WARNING, "Failed to load tuning: %s", tuningError.c_str());
+        }
+    };
+
+    // 튜닝, 방 묶음, 스크립트 순서로 읽는다(방을 읽을 때 플레이어를 튜닝 크기로 세운다). 다시 읽을 때 방 묶음이 그대로면 진행을 두고 스크립트만 바꾼다.
     // 캐릭터 시트는 시뮬레이션이 읽고, 그림(아틀라스·타일셋·시트 PNG)은 창이 생긴 뒤(onInit) 그 시트로 읽는다. 실패하면 돌던 것을 그대로 둔다
     auto loadAssets = [&](bool initial) {
         std::string roomErr;
         std::string scriptErr;
         std::string spriteErr;
         std::string atlasErr;
+        loadTuning();
         world.LoadRoomDirectory(assetRoot / "Rooms", roomErr, framework::ReadAssetFolder);
         if (initial) {
             world.LoadScripts(assetRoot / "Scripts", scriptErr, framework::ReadAssetFolder);
             hotReload.Watch({assetRoot / "Scripts", assetRoot / "Rooms", assetRoot / "Assets"});
+            tuningReload.Watch({dataDir});
         } else {
             world.ReloadScripts(assetRoot / "Scripts", scriptErr, framework::ReadAssetFolder);
         }
         world.LoadSprites(assetRoot / "Assets", spriteErr, framework::ReadAssetFolder);
         sheet.Load(assetRoot, world.Sprites(), atlasErr);
-        overlay.loadError.clear();
+        assetError.clear();
         for (const std::string* err : {&roomErr, &scriptErr, &spriteErr, &atlasErr}) {
             if (!err->empty()) {
-                overlay.loadError = *err;
+                assetError = *err;
                 break;
             }
         }
-        if (!overlay.loadError.empty()) {
-            TraceLog(LOG_WARNING, "Failed to load assets: %s", overlay.loadError.c_str());
+        if (!assetError.empty()) {
+            TraceLog(LOG_WARNING, "Failed to load assets: %s", assetError.c_str());
         }
+        showLoadError();
     };
 
     framework::AppConfig config;
@@ -152,7 +172,7 @@ int main(int argc, char** argv) {
             }
         }
 #ifdef LOOM_ENABLE_DEBUG_UI
-        debugUi.Init();
+        debugUi.Init(dataDir);
 #endif
     };
     // 텍스처는 창(GL 문맥)이 닫히기 전에 놓는다
@@ -171,9 +191,18 @@ int main(int argc, char** argv) {
     // 부하 시험을 띄운 베기 누름. 뗄 때까지 세이버 충전으로 넘기지 않는다
     bool stressAttackHeld = false;
     hooks.onTick = [&](const framework::InputState& input) {
-        // F5 를 누르거나 에셋 폴더의 파일이 바뀌면 다시 읽는다(데스크톱만). 읽기에 실패하면 돌던 스크립트·방을 그대로 둔다
-        if (hotReload.Update(input)) {
+        // F5 를 누르거나 Scripts·Rooms·Assets 파일이 바뀌면 튜닝까지 모두 다시 읽고, Data 파일만 바뀌면 튜닝만 다시 읽는다(데스크톱만).
+        // 두 판단은 폴링 주기를 지키도록 틱마다 함께 묻는다(F5 는 둘 다 참이다). 읽기에 실패하면 돌던 튜닝·스크립트·방을 그대로 둔다
+        const bool reloadAll = hotReload.Update(input);
+        const bool reloadTuning = tuningReload.Update(input);
+        if (reloadAll) {
             loadAssets(false);
+        } else if (reloadTuning) {
+            loadTuning();
+            showLoadError();
+            if (tuningError.empty()) {
+                TraceLog(LOG_INFO, "Reloaded tuning");
+            }
         }
         if (input.IsPressed(framework::Button::Reset)) {
             world.SetSeed(NewSeed());

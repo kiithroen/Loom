@@ -532,13 +532,14 @@ bool RunMarkExpiredTest(std::string& reason) {
     return NoRuntimeErrors(world.RuntimeErrors(), reason);
 }
 
-// 연습 설정 markBurst 를 끄면 차지샷이 표식을 걸지 않고 그 잡몹을 베어도 터지지 않는다. 다시 켜면 차지샷이 표식을 건다(설정이 가르는지 본다)
+// 기능 토글 markBurst 를 끄면 차지샷이 표식을 걸지 않고 그 잡몹을 베어도 터지지 않는다. 다시 켜면 차지샷이 표식을 건다(토글이 가르는지 본다)
 bool RunMarkToggleTest(std::string& reason) {
+    const TuningGuard guard;
     loomzero::World world;
     if (!MakeMarkWorld(world, reason)) {
         return false;
     }
-    world.MutablePractice().markBurst = false;
+    loomzero::MutableTuning().markBurst = false;
     if (!ChargeShotKey(world, [] { return true; })) {
         reason = "검사 배치가 틀렸다: 샷 차지가 다 차지 않았다";
         return false;
@@ -570,7 +571,7 @@ bool RunMarkToggleTest(std::string& reason) {
     for (int t = 0; t < kStayTicks; ++t) {
         world.Step(Hold(0));
     }
-    world.MutablePractice().markBurst = true;
+    loomzero::MutableTuning().markBurst = true;
     return MarkFirstMob(world, reason) && NoRuntimeErrors(world.RuntimeErrors(), reason);
 }
 
@@ -1049,14 +1050,15 @@ bool NoBankedCharge(loomzero::World& world, const DodgeCharge& dc, const std::st
     return NoRuntimeErrors(world.RuntimeErrors(), reason);
 }
 
-// 연습 설정 instantCharge 를 끄면 저스트 대시에 성공해도 충전을 쥐지 않고, 누른 샷 키는 일반 샷이다
+// 기능 토글 instantCharge 를 끄면 저스트 대시에 성공해도 충전을 쥐지 않고, 누른 샷 키는 일반 샷이다
 bool RunInstantChargeToggleOffTest(std::string& reason) {
+    const TuningGuard guard;
     ShooterOrder order;
     loomzero::World world;
     if (!SetUpJustDash(world, order, 0, reason)) {
         return false;
     }
-    world.MutablePractice().instantCharge = false;
+    loomzero::MutableTuning().instantCharge = false;
     DodgeCharge dc;
     return DodgeForCharge(world, order, false, dc, reason) && NoBankedCharge(world, dc, "instantCharge 를 끔", reason);
 }

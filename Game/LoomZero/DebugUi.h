@@ -3,6 +3,9 @@
 #ifdef LOOM_ENABLE_DEBUG_UI
 
 #include <cstddef>
+#include <filesystem>
+#include <string>
+#include <utility>
 
 #include "Framework/DebugUi.h"
 
@@ -16,10 +19,14 @@ class World;
 struct RenderOverlay;
 
 // 프레임워크 디버그 패널에 게임 탭(Practice·Player·Tuning)과 클릭 스폰을 더한다. 시뮬레이션 API(World 의 연습 방 디버그 API)와
-// MutableTuning 만 쓰고 게임 규칙은 건드리지 않는다
+// 튜닝(MutableTuning, TuningData.h 의 읽기·쓰기)만 쓰고 게임 규칙은 건드리지 않는다
 class DebugUi {
 public:
-    void Init() { shell_.Init(); }
+    // tuningDir 는 Tuning 탭이 tuning.json 을 쓰고 다시 읽는 데이터 폴더(에셋 뿌리의 Data/)다
+    void Init(std::filesystem::path tuningDir) {
+        tuningDir_ = std::move(tuningDir);
+        shell_.Init();
+    }
     void Shutdown() { shell_.Shutdown(); }
 
     // render.canvas 는 이번 프레임의 캔버스다(비어 있으면 안 된다). overlay.hitBoxes 는 Hitboxes 토글이 바꾼다.
@@ -38,8 +45,13 @@ private:
     void DrawDpsSection(World& world);
     void DrawPlayerTab(World& world);
     void DrawTuningTab(World& world);
+    void SaveTuningFile();
+    void ReloadTuningFile();
 
     framework::DebugUi shell_;
+    std::filesystem::path tuningDir_;
+    std::string tuningStatus_;  // Tuning 탭의 마지막 저장·다시 읽기 결과
+    bool tuningStatusError_ = false;
     bool clickToSpawn_ = false;
     int spawnScript_ = 0;      // SpawnGlyphs 표의 인덱스
     float spawnDistance_ = 48.0f;

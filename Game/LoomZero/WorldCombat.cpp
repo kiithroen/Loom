@@ -49,7 +49,7 @@ bool World::OutOfView(float x, float y, float radius) const {
 // 샷을 옮기고 화면 밖으로 나간 샷을 지운다. 플레이어 샷은 지형을 모두 지나가므로 벽 너머의 잡몹도 맞는다. 남은 샷은 잡몹 표 순서로
 // 피격 판정(MobHurtBox)과 처음 겹친 살아 있는 잡몹 하나를 맞히고 사라진다. 막는 잡몹에 맞으면 피해 없이 뒤쪽 위로 튕겨 나가고, 튕긴 샷은 잡몹을 더 맞히지 않는다.
 // 맞히거나 튕기면 닿은 자리에 불꽃을 남기고, 차지샷이 맞히면 히트스톱과 약한 흔들림을 건다(일반 샷은 걸지 않는다).
-// 차지샷에 맞고 살아남은 잡몹에는 표식을 건다(연습 설정 markBurst).
+// 차지샷에 맞고 살아남은 잡몹에는 표식을 건다(기능 토글 markBurst).
 // 쓰러진 잡몹 칸은 샷을 다 돈 뒤 Compact 로 걷어 낸다
 void World::MoveShots() {
     bool killed = false;
@@ -78,7 +78,7 @@ void World::MoveShots() {
                     }
                     feedback_.AddHitSpark(hurt, shot.x, shot.y, shot.charged ? HitSparkKind::ChargedShot : HitSparkKind::Shot, dir);
                     const bool died = HitMob(m, shot.damage, shot.charged ? DamageSource::ChargedShot : DamageSource::Shot);
-                    if (!died && shot.charged && practice_.markBurst) {
+                    if (!died && shot.charged && kTuning.markBurst) {
                         mobs_[m].markTicks = kTuning.markTicks;
                     }
                     killed = died || killed;
@@ -299,7 +299,7 @@ void World::JustDodge() {
     feedback_.EmitSfx(Sfx::Dodge);
     feedback_.Hitstop(kTuning.justDashHitstopTicks);
     // 충전은 스크립트가 들고 있으므로 이벤트로 알린다. 히트스톱이 끝난 다음 스크립트 틱에 받는다
-    if (practice_.instantCharge) {
+    if (kTuning.instantCharge) {
         Send(p.instance, "JustDodge");
     }
 }

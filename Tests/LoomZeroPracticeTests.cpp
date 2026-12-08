@@ -7,11 +7,11 @@ using namespace loomzero_test;
 namespace {
 
 bool RunTuningStorageTest(std::string& reason) {
-    // kTuning 은 MutableTuning 저장소를 그대로 읽는다. 값을 바꾸면 몸통 물리가 따라가고, 보호 객체가 끝나면 기본값으로 돌아온다
+    // kTuning 은 MutableTuning 저장소를 그대로 읽는다. 값을 바꾸면 몸통 물리가 따라가고, 보호 객체가 끝나면 파일 값으로 돌아온다
     {
         TuningGuard guard;
-        loomzero::MutableTuning().runSpeed = loomzero::kDefaultTuning.runSpeed * 0.5f;
-        if (kTuning.runSpeed != loomzero::MutableTuning().runSpeed || kTuning.runSpeed == loomzero::kDefaultTuning.runSpeed) {
+        loomzero::MutableTuning().runSpeed = loomzero::LoadedTuning().runSpeed * 0.5f;
+        if (kTuning.runSpeed != loomzero::MutableTuning().runSpeed || kTuning.runSpeed == loomzero::LoadedTuning().runSpeed) {
             reason = "kTuning 이 바꾼 튜닝 저장소를 읽지 않는다";
             return false;
         }
@@ -26,8 +26,8 @@ bool RunTuningStorageTest(std::string& reason) {
             return false;
         }
     }
-    if (kTuning.runSpeed != loomzero::kDefaultTuning.runSpeed) {
-        reason = "보호 객체가 끝났는데 튜닝이 기본값으로 돌아오지 않았다";
+    if (kTuning.runSpeed != loomzero::LoadedTuning().runSpeed) {
+        reason = "보호 객체가 끝났는데 튜닝이 파일 값으로 돌아오지 않았다";
         return false;
     }
     return true;

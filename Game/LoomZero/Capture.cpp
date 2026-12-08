@@ -30,6 +30,7 @@
 // (레이어가 깊이마다 다르게 흐르고 카메라를 따라 위아래로 움직인다), 달리는 채로 크게 줄였다가 돌아오는 모습을 찍는다.
 // saber·turret·pit·climb·boss·spike·practice·cut·justdash·mark·zoom·outdoor 는 기대한 움직임이 나오지 않으면 실패(종료 코드 1)다
 #include "CaptureCommon.h"
+#include "TuningData.h"
 
 namespace capture {
 namespace {
@@ -125,6 +126,13 @@ int main(int argc, char** argv) {
     }
     Scene& scene = *scenePtr;
     const char* outPath = argv[argc - 1];
+    // 방을 읽을 때 플레이어를 튜닝 크기로 세우므로 튜닝을 먼저 읽는다
+    const std::filesystem::path dir = framework::DesktopAssetDir(LOOM_LOOMZERO_DIR);
+    std::string err;
+    if (!loomzero::LoadTuning(dir / "Data", err)) {
+        std::fprintf(stderr, "튜닝 로드 실패: %s\n", err.c_str());
+        return 1;
+    }
     loomzero::RenderOverlay overlay;
     overlay.hitBoxes = scene.ShowBoxes();
     overlay.logicFrame = scene.LogicFrame();
@@ -134,8 +142,6 @@ int main(int argc, char** argv) {
     framework::LoadDebugFont();  // 게임처럼 오류 띠를 한글 디버그 글꼴로 그린다
 
     loomzero::World world;
-    std::string err;
-    const std::filesystem::path dir = framework::DesktopAssetDir(LOOM_LOOMZERO_DIR);
     loomzero::SpriteSheet art;
     // 고정 방을 쓰는 장면은 프로젝트 방 대신 고정한 작은 방 하나를 쓴다
     const bool fixedRoom = !scene.FixedRoomName().empty();

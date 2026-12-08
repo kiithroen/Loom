@@ -1,0 +1,98 @@
+{
+  "movement": {
+    "gravity": 900.0,
+    "maxFallSpeed": 300.0,
+    "runSpeed": 90.0,
+    "jumpSpeed": 300.0,
+    "jumpCutSpeed": 90.0
+  },
+  "dash": {
+    "dashSpeed": 180.0,
+    "dashTicks": 24
+  },
+  "wall": {
+    "wallSlideSpeed": 60.0,
+    "wallJumpSpeed": 270.0,
+    "wallKickTicks": 8
+  },
+  "sizes": {
+    "playerWidth": 12.0,
+    "playerHeight": 22.0,
+    "playerHurtWidth": 8.0,
+    "playerHurtHeight": 18.0,
+    "playerHurtFootGap": 2.0,
+    "mobWidth": 14.0,
+    "mobHeight": 14.0
+  },
+  "culling": {
+    "cullMargin": 16.0,
+    "cullMarginY": 16.0
+  },
+  "doors": {
+    "doorTicks": 12,
+    "scrollTicks": 48
+  },
+  "shots": {
+    "shotSpeed": 240.0,
+    "maxShots": 3,
+    "shotRadius": 3.0,
+    "shotDamage": 1,
+    "chargedShotRadius": 6.0,
+    "chargedShotDamage": 3,
+    "enemyShotRadius": 2.0
+  },
+  "justDash": {
+    "justDashWindowTicks": 8,
+    "justDashCooldownTicks": 20,
+    "justDashInvulnTicks": 30,
+    "justDashHitstopTicks": 6
+  },
+  "markBurst": {
+    "markTicks": 180,
+    "markBurstDamage": 4,
+    "markBurstHitstopTicks": 6
+  },
+  "effects": {
+    "hitFlashTicks": 6,
+    "explosionTicks": 18,
+    "muzzleFlashTicks": 6,
+    "hitSparkTicks": 9,
+    "dodgeGhostTicks": 24
+  },
+  "dust": {
+    "dustTicks": 12,
+    "dashDustInterval": 6,
+    "wallSlideDustInterval": 5,
+    "landDustSpeed": 180.0
+  },
+  "hitstop": {
+    "saberHitstopTicks": 2,
+    "saberHitstopPerDamage": 1,
+    "chargedShotHitstopTicks": 4,
+    "hurtHitstopTicks": 4,
+    "bossDefeatHitstopTicks": 20
+  },
+  "shake": {
+    "shakeLightPx": 1.0,
+    "shakeLightTicks": 6,
+    "shakeMediumPx": 2.0,
+    "shakeMediumTicks": 10,
+    "shakeHeavyPx": 3.0,
+    "shakeHeavyTicks": 24
+  },
+  "player": {
+    "playerMaxHp": 10,
+    "hurtKnockSpeed": 60.0,
+    "hurtLiftSpeed": 120.0,
+    "hurtTicks": 16,
+    "invulnTicks": 60,
+    "hurtAberrationPx": 2.0,
+    "hurtAberrationTicks": 20,
+    "respawnTicks": 90
+  },
+  "features": {
+    "justDash": true,
+    "instantCharge": true,
+    "markBurst": true
+  }
+}

@@ -57,7 +57,7 @@ void World::RegisterHost() {
         }
         p.dashTicks = kTuning.dashTicks;
         p.kickTicks = 0;
-        p.dodgeTicks = practice_.justDash && p.dodgeCooldownTicks == 0 ? kTuning.justDashWindowTicks : 0;
+        p.dodgeTicks = kTuning.justDash && p.dodgeCooldownTicks == 0 ? kTuning.justDashWindowTicks : 0;
     });
     framework::BindSelf(host, "IsDashing", players, [](const Player& p) { return p.dashTicks > 0; });
     framework::BindSelf(host, "PushingWall", players, [this](const Player& p) -> int64_t { return PushingWall(p); });

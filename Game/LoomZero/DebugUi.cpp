@@ -5,12 +5,13 @@
 #include <algorithm>
 #include <array>
 #include <cstdio>
+#include <fstream>
 #include <string>
-#include <vector>
 
 #include "Framework/App.h"
 #include "Renderer.h"
 #include "Tuning.h"
+#include "TuningData.h"
 #include "World.h"
 #include "imgui.h"
 #include "raylib.h"
@@ -47,123 +48,11 @@ const char* SourceName(DamageSource source) {
     return "?";
 }
 
-// 튜닝 필드 하나. 이름은 Tuning 의 멤버 이름이고 Copy as C++ 의 지정 초기화 이름이다
-struct FloatField {
-    const char* name;
-    float Tuning::* member;
-    float speed;
-};
-struct IntField {
-    const char* name;
-    int Tuning::* member;
-};
-struct FieldGroup {
-    const char* name;
-    std::vector<FloatField> floats;
-    std::vector<IntField> ints;
-};
-
-const std::vector<FieldGroup>& TuningGroups() {
-    static const std::vector<FieldGroup> groups = {
-        {"Movement",
-         {{"gravity", &Tuning::gravity, 5.0f},
-          {"maxFallSpeed", &Tuning::maxFallSpeed, 1.0f},
-          {"runSpeed", &Tuning::runSpeed, 0.5f},
-          {"jumpSpeed", &Tuning::jumpSpeed, 1.0f},
-          {"jumpCutSpeed", &Tuning::jumpCutSpeed, 1.0f}},
-         {}},
-        {"Dash", {{"dashSpeed", &Tuning::dashSpeed, 1.0f}}, {{"dashTicks", &Tuning::dashTicks}}},
-        {"Wall",
-         {{"wallSlideSpeed", &Tuning::wallSlideSpeed, 1.0f}, {"wallJumpSpeed", &Tuning::wallJumpSpeed, 1.0f}},
-         {{"wallKickTicks", &Tuning::wallKickTicks}}},
-        {"Sizes",
-         {{"playerWidth", &Tuning::playerWidth, 0.25f},
-          {"playerHeight", &Tuning::playerHeight, 0.25f},
-          {"playerHurtWidth", &Tuning::playerHurtWidth, 0.25f},
-          {"playerHurtHeight", &Tuning::playerHurtHeight, 0.25f},
-          {"playerHurtFootGap", &Tuning::playerHurtFootGap, 0.25f},
-          {"mobWidth", &Tuning::mobWidth, 0.25f},
-          {"mobHeight", &Tuning::mobHeight, 0.25f}},
-         {}},
-        {"Culling", {{"cullMargin", &Tuning::cullMargin, 1.0f}, {"cullMarginY", &Tuning::cullMarginY, 1.0f}}, {}},
-        {"Doors", {}, {{"doorTicks", &Tuning::doorTicks}, {"scrollTicks", &Tuning::scrollTicks}}},
-        {"Shots",
-         {{"shotSpeed", &Tuning::shotSpeed, 1.0f},
-          {"shotRadius", &Tuning::shotRadius, 0.1f},
-          {"chargedShotRadius", &Tuning::chargedShotRadius, 0.1f},
-          {"enemyShotRadius", &Tuning::enemyShotRadius, 0.1f}},
-         {{"maxShots", &Tuning::maxShots}, {"shotDamage", &Tuning::shotDamage}, {"chargedShotDamage", &Tuning::chargedShotDamage}}},
-        {"Just dash",
-         {},
-         {{"justDashWindowTicks", &Tuning::justDashWindowTicks},
-          {"justDashCooldownTicks", &Tuning::justDashCooldownTicks},
-          {"justDashInvulnTicks", &Tuning::justDashInvulnTicks},
-          {"justDashHitstopTicks", &Tuning::justDashHitstopTicks}}},
-        {"Mark burst",
-         {},
-         {{"markTicks", &Tuning::markTicks}, {"markBurstDamage", &Tuning::markBurstDamage}, {"markBurstHitstopTicks", &Tuning::markBurstHitstopTicks}}},
-        {"Effects",
-         {{"hurtAberrationPx", &Tuning::hurtAberrationPx, 0.1f},
-          {"shakeLightPx", &Tuning::shakeLightPx, 0.1f},
-          {"shakeMediumPx", &Tuning::shakeMediumPx, 0.1f},
-          {"shakeHeavyPx", &Tuning::shakeHeavyPx, 0.1f},
-          {"landDustSpeed", &Tuning::landDustSpeed, 1.0f}},
-         {{"hitFlashTicks", &Tuning::hitFlashTicks},
-          {"explosionTicks", &Tuning::explosionTicks},
-          {"muzzleFlashTicks", &Tuning::muzzleFlashTicks},
-          {"hitSparkTicks", &Tuning::hitSparkTicks},
-          {"dodgeGhostTicks", &Tuning::dodgeGhostTicks},
-          {"dustTicks", &Tuning::dustTicks},
-          {"dashDustInterval", &Tuning::dashDustInterval},
-          {"wallSlideDustInterval", &Tuning::wallSlideDustInterval},
-          {"hurtAberrationTicks", &Tuning::hurtAberrationTicks},
-          {"shakeLightTicks", &Tuning::shakeLightTicks},
-          {"shakeMediumTicks", &Tuning::shakeMediumTicks},
-          {"shakeHeavyTicks", &Tuning::shakeHeavyTicks}}},
-        {"Hitstop",
-         {},
-         {{"saberHitstopTicks", &Tuning::saberHitstopTicks},
-          {"saberHitstopPerDamage", &Tuning::saberHitstopPerDamage},
-          {"chargedShotHitstopTicks", &Tuning::chargedShotHitstopTicks},
-          {"hurtHitstopTicks", &Tuning::hurtHitstopTicks},
-          {"bossDefeatHitstopTicks", &Tuning::bossDefeatHitstopTicks}}},
-        {"Player",
-         {{"hurtKnockSpeed", &Tuning::hurtKnockSpeed, 1.0f}, {"hurtLiftSpeed", &Tuning::hurtLiftSpeed, 1.0f}},
-         {{"playerMaxHp", &Tuning::playerMaxHp},
-          {"hurtTicks", &Tuning::hurtTicks},
-          {"invulnTicks", &Tuning::invulnTicks},
-          {"respawnTicks", &Tuning::respawnTicks}}},
-    };
-    return groups;
-}
-
-std::string FloatLiteral(float value) {
-    char buf[48];
-    std::snprintf(buf, sizeof(buf), "%.6g", static_cast<double>(value));
-    std::string text = buf;
-    if (text.find_first_of(".en") == std::string::npos) {
-        text += ".0";
-    }
-    return text + "f";
-}
-
-// 기본값과 다른 필드만 `.이름 = 값,` 줄로 만든다
-std::string FormatTuningOverrides(const Tuning& tuning) {
-    std::string out;
-    for (const FieldGroup& group : TuningGroups()) {
-        for (const FloatField& f : group.floats) {
-            if (tuning.*f.member != kDefaultTuning.*f.member) {
-                out += std::string(".") + f.name + " = " + FloatLiteral(tuning.*f.member) + ",\n";
-            }
-        }
-        for (const IntField& f : group.ints) {
-            if (tuning.*f.member != kDefaultTuning.*f.member) {
-                out += std::string(".") + f.name + " = " + std::to_string(tuning.*f.member) + ",\n";
-            }
-        }
-    }
-    return out;
-}
+// Tuning 탭 드래그의 상한. 하한은 표의 최솟값이다
+constexpr float kTuningDragMax = 100000.0f;
+// 파일 값과 다른 튜닝 필드의 이름 색
+constexpr ImVec4 kTuningChangedColor = {1.0f, 0.8f, 0.3f, 1.0f};
+constexpr ImVec4 kTuningErrorColor = {1.0f, 0.4f, 0.4f, 1.0f};
 
 void SeparatorText(const char* text) {
     ImGui::Spacing();
@@ -354,11 +243,6 @@ void DebugUi::DrawPracticeTab(World& world, RenderOverlay& overlay) {
     ImGui::Checkbox("Mobs invincible", &practice.mobsInvincible);
     ImGui::SameLine();
     ImGui::Checkbox("Hitboxes", &overlay.hitBoxes);
-    // 차별점: 켜고 끄며 테스트 표적 앞에서 견준다
-    ImGui::Checkbox("Just dash", &practice.justDash);
-    ImGui::SameLine();
-    ImGui::Checkbox("Instant charge", &practice.instantCharge);
-    ImGui::Checkbox("Mark burst", &practice.markBurst);
 
     DrawCameraSection(world, overlay);
 
@@ -502,36 +386,95 @@ void DebugUi::DrawPlayerTab(World& world) {
     ImGui::Text("Tick: %lld", static_cast<long long>(world.TickCount()));
 }
 
+// 지금 튜닝을 FormatTuning 으로 tuning.json 에 쓰고 다시 읽어 파일 값(LoadedTuning)을 맞춘다
+void DebugUi::SaveTuningFile() {
+    const std::filesystem::path path = tuningDir_ / kTuningFile;
+    const std::string text = FormatTuning(MutableTuning());
+    {
+        std::ofstream file(path, std::ios::binary | std::ios::trunc);
+        file.write(text.data(), static_cast<std::streamsize>(text.size()));
+        if (!file) {
+            tuningStatus_ = "Save failed: " + path.string();
+            tuningStatusError_ = true;
+            return;
+        }
+    }
+    std::string error;
+    tuningStatusError_ = !LoadTuning(tuningDir_, error);
+    tuningStatus_ = tuningStatusError_ ? error : "Saved " + path.string();
+}
+
+void DebugUi::ReloadTuningFile() {
+    std::string error;
+    tuningStatusError_ = !LoadTuning(tuningDir_, error);
+    tuningStatus_ = tuningStatusError_ ? error : "Reloaded " + (tuningDir_ / kTuningFile).string();
+}
+
+// 필드 표(TuningGroups)대로 그린다. 파일 값(LoadedTuning)과 다른 필드는 이름에 * 를 붙이고 색을 바꾸며, 올려 두면 파일 값을 보인다.
+// 위젯 ID 는 ### 뒤의 필드 이름이라 표시가 바뀌어도 드래그가 끊기지 않는다
 void DebugUi::DrawTuningTab(World& world) {
     DrawGoToPractice(world);
     Tuning& tuning = MutableTuning();
-    if (ImGui::Button("Reset to Game Default")) {
-        tuning = kDefaultTuning;
+    const Tuning& file = LoadedTuning();
+    if (ImGui::Button("Save to file")) {
+        SaveTuningFile();
     }
     ImGui::SameLine();
-    if (ImGui::Button("Copy as C++")) {
-        const std::string text = FormatTuningOverrides(tuning);
-        SetClipboardText(text.empty() ? "// game defaults\n" : text.c_str());
+    if (ImGui::Button("Reload from file")) {
+        ReloadTuningFile();
+    }
+    ImGui::SameLine();
+    if (ImGui::Button("Reset to file")) {
+        tuning = file;
     }
     ImGui::SameLine();
     if (ImGui::Button("Respawn player")) {
         world.RespawnPlayer();
     }
-    ImGui::TextWrapped("Sizes and playerMaxHp apply on respawn; mob sizes apply to newly spawned mobs.");
+    if (!tuningStatus_.empty()) {
+        if (tuningStatusError_) {
+            ImGui::PushStyleColor(ImGuiCol_Text, kTuningErrorColor);
+        }
+        ImGui::TextWrapped("%s", tuningStatus_.c_str());
+        if (tuningStatusError_) {
+            ImGui::PopStyleColor();
+        }
+    }
+    ImGui::TextWrapped("* differs from Data/tuning.json. Sizes and playerMaxHp apply on respawn; mob sizes apply to newly spawned mobs.");
 
-    for (const FieldGroup& group : TuningGroups()) {
-        if (!ImGui::CollapsingHeader(group.name, ImGuiTreeNodeFlags_DefaultOpen)) {
+    for (const TuningGroup& group : TuningGroups()) {
+        bool groupChanged = false;
+        for (const TuningField& f : group.fields) {
+            groupChanged = groupChanged || !TuningFieldEqual(f, tuning, file);
+        }
+        const std::string header = std::string(group.name) + (groupChanged ? " *" : "") + "###" + group.name;
+        if (!ImGui::CollapsingHeader(header.c_str(), ImGuiTreeNodeFlags_DefaultOpen)) {
             continue;
         }
-        for (const FloatField& f : group.floats) {
-            ImGui::DragFloat(f.name, &(tuning.*f.member), f.speed, 0.0f, 100000.0f, "%.2f");
-        }
-        for (const IntField& f : group.ints) {
-            int& value = tuning.*f.member;
-            ImGui::DragInt(f.name, &value, 0.2f, 0, 100000);
-            // 0 이면 의미가 없는 값(최대 체력, 샷 수)은 1 이상으로 둔다
-            if (f.member == &Tuning::playerMaxHp || f.member == &Tuning::maxShots) {
-                value = std::max(value, 1);
+        for (const TuningField& f : group.fields) {
+            const bool changed = !TuningFieldEqual(f, tuning, file);
+            const std::string label = std::string(f.name) + (changed ? " *" : "") + "###" + f.name;
+            if (changed) {
+                ImGui::PushStyleColor(ImGuiCol_Text, kTuningChangedColor);
+            }
+            switch (f.kind) {
+                case TuningKind::Float:
+                    ImGui::DragFloat(label.c_str(), &(tuning.*f.floatMember), f.dragSpeed, static_cast<float>(f.min), kTuningDragMax, "%.3f",
+                                     ImGuiSliderFlags_AlwaysClamp);
+                    break;
+                case TuningKind::Int:
+                    ImGui::DragInt(label.c_str(), &(tuning.*f.intMember), f.dragSpeed, static_cast<int>(f.min), static_cast<int>(kTuningDragMax),
+                                   "%d", ImGuiSliderFlags_AlwaysClamp);
+                    break;
+                case TuningKind::Bool:
+                    ImGui::Checkbox(label.c_str(), &(tuning.*f.boolMember));
+                    break;
+            }
+            if (changed) {
+                ImGui::PopStyleColor();
+                if (ImGui::IsItemHovered()) {
+                    ImGui::SetTooltip("file: %s", FormatTuningValue(f, file).c_str());
+                }
             }
         }
     }

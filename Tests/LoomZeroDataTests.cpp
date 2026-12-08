@@ -1,4 +1,7 @@
-// LoomZero 방·스프라이트·스크립트 데이터 테스트: 방 연결·텍스트 방 오류, LDtk 방과 타일 레이어, 스프라이트 시트 읽기·태그·다시 읽기, 스크립트 애니메이션 동사, 스크립트 시드
+// LoomZero 데이터 테스트: 방 연결·텍스트 방 오류, LDtk 방과 타일 레이어, 스프라이트 시트 읽기·태그·다시 읽기, 스크립트 애니메이션 동사, 스크립트 시드, 튜닝 데이터(표·읽기·쓰기)
+
+#include <limits>
+#include <span>
 
 #include "LoomZeroTestSupport.h"
 
@@ -1027,6 +1030,400 @@ bool RunScriptSeedTest(std::string& reason) {
     return NoRuntimeErrors(world.RuntimeErrors(), reason);
 }
 
+// --- 튜닝 데이터(Data/tuning.json) ---
+
+using loomzero::TuningField;
+using loomzero::TuningGroup;
+using loomzero::TuningKind;
+
+fs::path TuningDataDir() {
+    return fs::path(LOOM_LOOMZERO_DIR) / "Data";
+}
+
+// 두 튜닝이 표의 모든 필드에서 같은지. 다르면 diff 에 첫 필드를 "묶음.필드 (a / b)" 로 적는다
+bool SameTuning(const loomzero::Tuning& a, const loomzero::Tuning& b, std::string& diff) {
+    for (const TuningGroup& group : loomzero::TuningGroups()) {
+        for (const TuningField& field : group.fields) {
+            if (!loomzero::TuningFieldEqual(field, a, b)) {
+                diff = std::string(group.name) + "." + field.name + " (" + loomzero::FormatTuningValue(field, a) + " / " +
+                       loomzero::FormatTuningValue(field, b) + ")";
+                return false;
+            }
+        }
+    }
+    return true;
+}
+
+// 모든 필드를 base 와 다르게 바꾼 튜닝. 값은 늘리기만 해서 최솟값을 지키고, Float 는 짧게 적히지 않는 값이 되게 비튼다
+loomzero::Tuning ShiftedTuning(const loomzero::Tuning& base) {
+    loomzero::Tuning t = base;
+    for (const TuningGroup& group : loomzero::TuningGroups()) {
+        for (const TuningField& field : group.fields) {
+            switch (field.kind) {
+                case TuningKind::Float:
+                    t.*field.floatMember = base.*field.floatMember * 1.1f + 0.37f;
+                    break;
+                case TuningKind::Int:
+                    t.*field.intMember = base.*field.intMember * 3 + 7;
+                    break;
+                case TuningKind::Bool:
+                    t.*field.boolMember = !(base.*field.boolMember);
+                    break;
+            }
+        }
+    }
+    return t;
+}
+
+// LoadTuning 에 넘기는 가짜 폴더 읽기. FolderReader 는 함수 포인터라 돌려줄 파일을 전역에 둔다
+std::vector<loom::FolderFile> gFakeTuningFiles;
+bool ReadFakeTuningFolder(const fs::path&, std::string_view, std::string_view, std::vector<loom::FolderFile>& out, std::string&) {
+    out = gFakeTuningFiles;
+    return true;
+}
+
+// 끝날 때 저장소의 tuning.json 을 다시 읽어 튜닝 저장소와 파일 값(LoadedTuning)을 함께 되돌린다
+struct ReloadRepoTuning {
+    ReloadRepoTuning() = default;
+    ReloadRepoTuning(const ReloadRepoTuning&) = delete;
+    ReloadRepoTuning& operator=(const ReloadRepoTuning&) = delete;
+    ~ReloadRepoTuning() {
+        std::string error;
+        loomzero::LoadTuning(TuningDataDir(), error);
+    }
+};
+
+bool RunTuningTableTest(std::string& reason) {
+    // 묶음 이름, 묶음 안의 필드 이름, 멤버 포인터가 겹치지 않고 필드마다 종류에 맞는 멤버 포인터 하나만 있다.
+    // 구조체 필드가 표에 다 있는지는 TuningData.cpp 의 static_assert 가 크기로 본다
+    const std::span<const TuningGroup> groups = loomzero::TuningGroups();
+    std::vector<const TuningField*> seen;
+    for (size_t g = 0; g < groups.size(); ++g) {
+        for (size_t h = 0; h < g; ++h) {
+            if (std::string_view(groups[g].name) == groups[h].name) {
+                reason = std::string("묶음 이름이 겹친다: ") + groups[g].name;
+                return false;
+            }
+        }
+        const std::span<const TuningField> fields = groups[g].fields;
+        for (size_t f = 0; f < fields.size(); ++f) {
+            const TuningField& field = fields[f];
+            const std::string at = std::string(groups[g].name) + "." + field.name;
+            for (size_t e = 0; e < f; ++e) {
+                if (std::string_view(fields[e].name) == field.name) {
+                    reason = "필드 이름이 겹친다: " + at;
+                    return false;
+                }
+            }
+            const int members = (field.floatMember != nullptr) + (field.intMember != nullptr) + (field.boolMember != nullptr);
+            const bool matches = (field.kind == TuningKind::Float && field.floatMember != nullptr) ||
+                                 (field.kind == TuningKind::Int && field.intMember != nullptr) ||
+                                 (field.kind == TuningKind::Bool && field.boolMember != nullptr);
+            if (members != 1 || !matches) {
+                reason = "종류에 맞는 멤버 포인터 하나만 있지 않다: " + at;
+                return false;
+            }
+            for (const TuningField* other : seen) {
+                if (other->kind == field.kind && other->floatMember == field.floatMember && other->intMember == field.intMember &&
+                    other->boolMember == field.boolMember) {
+                    reason = std::string("같은 멤버를 두 필드가 가리킨다: ") + other->name + ", " + at;
+                    return false;
+                }
+            }
+            seen.push_back(&field);
+        }
+    }
+    return true;
+}
+
+bool RunTuningFileLoadsTest(std::string& reason) {
+    // 저장소의 tuning.json 이 읽히고, LoadTuning 은 튜닝 저장소와 파일 값을 둘 다 읽은 값으로 바꾼다.
+    // 두 값이 바뀌는지 보려고 모든 필드를 비튼 가짜 파일을 먼저 읽은 뒤 저장소 파일을 읽는다
+    const std::string text = ReadAll(TuningDataDir() / std::string(loomzero::kTuningFile));
+    loomzero::Tuning parsed{};
+    std::string error;
+    if (text.empty() || !loomzero::ParseTuning(text, parsed, error)) {
+        reason = "저장소의 tuning.json 을 읽지 못했다: " + error;
+        return false;
+    }
+    const ReloadRepoTuning restore;
+    const loomzero::Tuning shifted = ShiftedTuning(parsed);
+    gFakeTuningFiles = {{"aaa.json", "{}"}, {std::string(loomzero::kTuningFile), loomzero::FormatTuning(shifted)}};
+    std::string diff;
+    if (!loomzero::LoadTuning("fake", error, ReadFakeTuningFolder)) {
+        reason = "가짜 tuning.json 을 읽지 못했다: " + error;
+        return false;
+    }
+    if (!SameTuning(kTuning, shifted, diff) || !SameTuning(loomzero::LoadedTuning(), shifted, diff)) {
+        reason = "가짜 tuning.json 을 읽었는데 튜닝 저장소나 파일 값이 그 값이 아니다: " + diff;
+        return false;
+    }
+    if (!loomzero::LoadTuning(TuningDataDir(), error)) {
+        reason = "저장소의 tuning.json 을 LoadTuning 으로 읽지 못했다: " + error;
+        return false;
+    }
+    if (!SameTuning(kTuning, parsed, diff) || !SameTuning(loomzero::LoadedTuning(), parsed, diff)) {
+        reason = "저장소의 tuning.json 을 읽었는데 튜닝 저장소나 파일 값이 그 값이 아니다: " + diff;
+        return false;
+    }
+    return true;
+}
+
+bool RunTuningLoadFailureTest(std::string& reason) {
+    // 읽기에 실패하면(문법 오류, tuning.json 없음, 폴더 없음) 튜닝 저장소와 파일 값을 둘 다 그대로 둔다.
+    // 저장소 값은 파일 값과 다르게 바꿔 두고 본다
+    const TuningGuard guard;
+    loomzero::MutableTuning() = ShiftedTuning(loomzero::LoadedTuning());
+    const loomzero::Tuning storage = kTuning;
+    const loomzero::Tuning loaded = loomzero::LoadedTuning();
+    std::string broken = loomzero::FormatTuning(loaded);
+    broken.erase(broken.rfind('}'));
+    struct Case {
+        const char* what;
+        std::vector<loom::FolderFile> files;
+    };
+    const Case cases[] = {
+        {"닫는 괄호가 없는 tuning.json", {{std::string(loomzero::kTuningFile), broken}}},
+        {"tuning.json 이 없는 폴더", {{"other.json", "{}"}}},
+    };
+    auto unchanged = [&](const char* what, bool ok, const std::string& error) {
+        std::string diff;
+        if (ok) {
+            reason = std::string(what) + ": 읽기가 성공했다";
+            return false;
+        }
+        if (error.find(loomzero::kTuningFile) == std::string::npos && error.find("Data") == std::string::npos) {
+            reason = std::string(what) + ": 오류에 파일·폴더가 없다: " + error;
+            return false;
+        }
+        if (!SameTuning(kTuning, storage, diff) || !SameTuning(loomzero::LoadedTuning(), loaded, diff)) {
+            reason = std::string(what) + ": 읽기에 실패했는데 튜닝 저장소나 파일 값이 바뀌었다: " + diff;
+            return false;
+        }
+        return true;
+    };
+    for (const Case& c : cases) {
+        gFakeTuningFiles = c.files;
+        std::string error;
+        const bool ok = loomzero::LoadTuning("fake", error, ReadFakeTuningFolder);
+        if (!unchanged(c.what, ok, error)) {
+            return false;
+        }
+    }
+    std::string error;
+    const bool ok = loomzero::LoadTuning(TuningDataDir() / "no_such_folder", error);
+    return unchanged("없는 폴더", ok, error);
+}
+
+bool RunTuningRoundTripTest(std::string& reason) {
+    // FormatTuning 을 ParseTuning 으로 다시 읽으면 표의 모든 필드가 같은 값이다(파일 값, 모든 필드를 비튼 값, Float 를 한 ulp 올린 값).
+    // 문서는 LF 줄바꿈으로 끝나고 묶음·필드가 표 순서대로 한 줄씩 나오며, Float 표기는 소수점이나 지수를, Int 표기는 정수 리터럴을 쓴다
+    const loomzero::Tuning& loaded = loomzero::LoadedTuning();
+    loomzero::Tuning ulp = loaded;
+    for (const TuningGroup& group : loomzero::TuningGroups()) {
+        for (const TuningField& field : group.fields) {
+            if (field.kind == TuningKind::Float) {
+                ulp.*field.floatMember = std::nextafter(loaded.*field.floatMember, std::numeric_limits<float>::max());
+            }
+        }
+    }
+    const loomzero::Tuning variants[] = {loaded, ShiftedTuning(loaded), ulp};
+    const char* const names[] = {"파일 값", "비튼 값", "한 ulp 올린 값"};
+    for (size_t i = 0; i < std::size(variants); ++i) {
+        const loomzero::Tuning& v = variants[i];
+        const std::string text = loomzero::FormatTuning(v);
+        loomzero::Tuning back = ShiftedTuning(v);
+        std::string error;
+        std::string diff;
+        if (!loomzero::ParseTuning(text, back, error)) {
+            reason = std::string(names[i]) + ": FormatTuning 결과를 다시 읽지 못했다: " + error;
+            return false;
+        }
+        if (!SameTuning(back, v, diff)) {
+            reason = std::string(names[i]) + ": 다시 읽은 값이 다르다: " + diff;
+            return false;
+        }
+        if (text.find('\r') != std::string::npos || text.empty() || text.back() != '\n') {
+            reason = std::string(names[i]) + ": LF 줄바꿈으로 끝나지 않는다";
+            return false;
+        }
+        size_t at = 0;
+        for (const TuningGroup& group : loomzero::TuningGroups()) {
+            at = text.find("\n  \"" + std::string(group.name) + "\": {\n", at);
+            if (at == std::string::npos) {
+                reason = std::string(names[i]) + ": 묶음 줄이 표 순서대로 나오지 않는다: " + group.name;
+                return false;
+            }
+            for (const TuningField& field : group.fields) {
+                const std::string value = loomzero::FormatTuningValue(field, v);
+                at = text.find("\n    \"" + std::string(field.name) + "\": " + value, at);
+                if (at == std::string::npos) {
+                    reason = std::string(names[i]) + ": 필드 줄이 표 순서대로 나오지 않는다: " + group.name + "." + field.name;
+                    return false;
+                }
+                const bool decimal = value.find_first_of(".e") != std::string::npos;
+                if ((field.kind == TuningKind::Float && !decimal) || (field.kind == TuningKind::Int && decimal)) {
+                    reason = std::string(names[i]) + ": 값 표기가 종류와 맞지 않는다: " + group.name + "." + field.name + " = " + value;
+                    return false;
+                }
+            }
+        }
+    }
+    // Float 는 다시 읽어 같은 float 가 되는 가장 짧은 표기이고(6자리로 모자라면 늘린다), 소수점·지수가 없으면 .0 을 붙인다
+    const TuningField* floatField = nullptr;
+    for (const TuningGroup& group : loomzero::TuningGroups()) {
+        for (const TuningField& field : group.fields) {
+            floatField = floatField == nullptr && field.kind == TuningKind::Float ? &field : floatField;
+        }
+    }
+    if (floatField == nullptr) {
+        reason = "검사 배치가 틀렸다: 표에 Float 필드가 없다";
+        return false;
+    }
+    const struct {
+        float value;
+        const char* text;
+    } formats[] = {{0.1f, "0.1"}, {900.0f, "900.0"}, {16777216.0f, "16777216.0"}, {1.0f / 3.0f, "0.33333334"}, {1.0e-7f, "1e-07"}};
+    for (const auto& f : formats) {
+        loomzero::Tuning t = loaded;
+        t.*floatField->floatMember = f.value;
+        const std::string text = loomzero::FormatTuningValue(*floatField, t);
+        if (text != f.text) {
+            reason = "Float 표기가 " + std::string(f.text) + " 이 아니라 " + text + " 이다";
+            return false;
+        }
+    }
+    return true;
+}
+
+// 표대로 tuning.json 문서를 짓는 시험 도우미. FormatTuning 과 따로 한 줄로 지어 줄 배치에 기대지 않는 것도 본다.
+// 편집으로 묶음·필드를 빼거나, 필드 값 표기를 바꾸거나, 묶음·최상위 끝에 멤버를 덧붙인다
+struct TuningDocEdit {
+    std::string skipGroup;
+    std::string group;  // 아래 필드 편집이 걸리는 묶음
+    std::string skipField;
+    std::string rawField;
+    std::string rawValue;
+    std::string extraField;  // group 끝에 덧붙일 `"키": 값`
+    std::string extraGroup;  // 최상위 끝에 덧붙일 `"키": 값`
+};
+
+std::string TuningDoc(const loomzero::Tuning& t, const TuningDocEdit& edit) {
+    std::string doc = "{";
+    bool firstGroup = true;
+    auto addMember = [](std::string& out, bool& first, const std::string& member) {
+        out += (first ? "" : ", ") + member;
+        first = false;
+    };
+    for (const TuningGroup& group : loomzero::TuningGroups()) {
+        if (edit.skipGroup == group.name) {
+            continue;
+        }
+        const bool here = edit.group == group.name;
+        std::string body = "{";
+        bool firstField = true;
+        for (const TuningField& field : group.fields) {
+            if (here && edit.skipField == field.name) {
+                continue;
+            }
+            const std::string value = here && edit.rawField == field.name ? edit.rawValue : loomzero::FormatTuningValue(field, t);
+            addMember(body, firstField, "\"" + std::string(field.name) + "\": " + value);
+        }
+        if (here && !edit.extraField.empty()) {
+            addMember(body, firstField, edit.extraField);
+        }
+        addMember(doc, firstGroup, "\"" + std::string(group.name) + "\": " + body + "}");
+    }
+    if (!edit.extraGroup.empty()) {
+        addMember(doc, firstGroup, edit.extraGroup);
+    }
+    return doc + "}";
+}
+
+bool RunTuningParseErrorsTest(std::string& reason) {
+    // 표와 맞지 않는 문서(빠진 묶음·필드, 모르는 묶음·필드, 두 번 나온 필드, 종류가 다른 값, 최솟값 미만)는 자리를 붙여 실패하고 out 을
+    // 건드리지 않는다. Float 필드는 정수 리터럴도 받는다. 필드는 종류마다 표의 첫 필드를 쓰고 값은 파일 값에서 만든다
+    const loomzero::Tuning& loaded = loomzero::LoadedTuning();
+    const TuningGroup* groupOf[3] = {};
+    const TuningField* fieldOf[3] = {};
+    for (const TuningGroup& group : loomzero::TuningGroups()) {
+        for (const TuningField& field : group.fields) {
+            const size_t k = static_cast<size_t>(field.kind);
+            if (fieldOf[k] == nullptr) {
+                groupOf[k] = &group;
+                fieldOf[k] = &field;
+            }
+        }
+    }
+    if (fieldOf[0] == nullptr || fieldOf[1] == nullptr || fieldOf[2] == nullptr) {
+        reason = "검사 배치가 틀렸다: 표에 Float·Int·Bool 필드가 다 있지 않다";
+        return false;
+    }
+    const size_t kFloat = static_cast<size_t>(TuningKind::Float);
+    const size_t kInt = static_cast<size_t>(TuningKind::Int);
+    const size_t kBool = static_cast<size_t>(TuningKind::Bool);
+    const std::string fg = groupOf[kFloat]->name;
+    const std::string fn = fieldOf[kFloat]->name;
+    const std::string ig = groupOf[kInt]->name;
+    const std::string in = fieldOf[kInt]->name;
+    const std::string bg = groupOf[kBool]->name;
+    const std::string bn = fieldOf[kBool]->name;
+    const std::string lastGroup = loomzero::TuningGroups().back().name;
+    const int intValue = loaded.*fieldOf[kInt]->intMember;
+
+    std::string error;
+    std::string diff;
+    loomzero::Tuning out = ShiftedTuning(loaded);
+    if (!loomzero::ParseTuning(TuningDoc(loaded, {}), out, error) || !SameTuning(out, loaded, diff)) {
+        reason = "검사 배치가 틀렸다: 편집하지 않은 문서를 읽지 못했거나 값이 다르다: " + error + diff;
+        return false;
+    }
+    // Float 필드의 정수 리터럴
+    const int whole = static_cast<int>(loaded.*fieldOf[kFloat]->floatMember) + 1;
+    out = loaded;
+    if (!loomzero::ParseTuning(TuningDoc(loaded, {.group = fg, .rawField = fn, .rawValue = std::to_string(whole)}), out, error) ||
+        out.*fieldOf[kFloat]->floatMember != static_cast<float>(whole)) {
+        reason = "Float 필드에 쓴 정수 리터럴을 받지 않았다: " + error;
+        return false;
+    }
+
+    struct Case {
+        const char* what;
+        TuningDocEdit edit;
+        std::string expect;  // 오류에 있어야 하는 자리
+    };
+    const Case cases[] = {
+        {"빠진 필드", {.group = ig, .skipField = in}, ig + ": " + in},
+        {"빠진 묶음", {.skipGroup = lastGroup}, lastGroup},
+        {"모르는 필드", {.group = ig, .extraField = "\"unknownField\": 1"}, ig + ".unknownField"},
+        {"두 번 나온 필드", {.group = ig, .extraField = "\"" + in + "\": " + std::to_string(intValue)}, ig + "." + in},
+        {"모르는 묶음", {.extraGroup = "\"unknownGroup\": {}"}, "unknownGroup"},
+        {"Int 필드의 소수", {.group = ig, .rawField = in, .rawValue = std::to_string(intValue) + ".0"}, ig + "." + in},
+        {"Bool 필드의 숫자", {.group = bg, .rawField = bn, .rawValue = "1"}, bg + "." + bn},
+        {"Float 필드의 문자열", {.group = fg, .rawField = fn, .rawValue = "\"1\""}, fg + "." + fn},
+        {"Int 최솟값 미만", {.group = ig, .rawField = in, .rawValue = std::to_string(static_cast<int>(fieldOf[kInt]->min) - 1)}, ig + "." + in},
+        {"Float 최솟값 미만", {.group = fg, .rawField = fn, .rawValue = std::to_string(fieldOf[kFloat]->min - 1.0)}, fg + "." + fn},
+    };
+    const loomzero::Tuning sentinel = ShiftedTuning(loaded);
+    for (const Case& c : cases) {
+        out = sentinel;
+        error.clear();
+        if (loomzero::ParseTuning(TuningDoc(loaded, c.edit), out, error)) {
+            reason = std::string(c.what) + ": 읽기가 성공했다";
+            return false;
+        }
+        if (error.find(c.expect) == std::string::npos) {
+            reason = std::string(c.what) + ": 오류에 자리(" + c.expect + ")가 없다: " + error;
+            return false;
+        }
+        if (!SameTuning(out, sentinel, diff)) {
+            reason = std::string(c.what) + ": 실패했는데 out 이 바뀌었다: " + diff;
+            return false;
+        }
+    }
+    return true;
+}
+
 }  // namespace
 
 void RunLoomZeroDataTests(int& passed, int& failed) {
@@ -1047,4 +1444,9 @@ void RunLoomZeroDataTests(int& passed, int& failed) {
     RunTest("LoomZero/scripted_anim", RunScriptedAnimTest, passed, failed);
     RunTest("LoomZero/anim_verb_errors", RunAnimVerbErrorsTest, passed, failed);
     RunTest("LoomZero/script_seed", RunScriptSeedTest, passed, failed);
+    RunTest("LoomZero/tuning_table", RunTuningTableTest, passed, failed);
+    RunTest("LoomZero/tuning_file_loads", RunTuningFileLoadsTest, passed, failed);
+    RunTest("LoomZero/tuning_load_failure", RunTuningLoadFailureTest, passed, failed);
+    RunTest("LoomZero/tuning_round_trip", RunTuningRoundTripTest, passed, failed);
+    RunTest("LoomZero/tuning_parse_errors", RunTuningParseErrorsTest, passed, failed);
 }

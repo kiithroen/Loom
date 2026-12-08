@@ -139,11 +139,13 @@ if(LOOM_BUILD_GAME OR LOOM_BUILD_TESTS)
     # LoomZero(출시 게임)의 헤드리스 시뮬레이션
     loom_sources_exist(_ok Game/LoomZero/CameraRig.cpp Game/LoomZero/CharacterAnim.cpp Game/LoomZero/Feedback.cpp
         Game/LoomZero/Room.cpp Game/LoomZero/Sound.cpp Game/LoomZero/World.cpp Game/LoomZero/WorldCombat.cpp
-        Game/LoomZero/WorldDev.cpp Game/LoomZero/WorldHost.cpp Game/LoomZero/WorldPhysics.cpp Game/LoomZero/WorldRooms.cpp)
+        Game/LoomZero/WorldDev.cpp Game/LoomZero/WorldHost.cpp Game/LoomZero/WorldPhysics.cpp Game/LoomZero/WorldRooms.cpp
+        Game/LoomZero/TuningData.cpp)
     if(_ok)
         add_library(loomzero_sim STATIC Game/LoomZero/CameraRig.cpp Game/LoomZero/CharacterAnim.cpp Game/LoomZero/Feedback.cpp
             Game/LoomZero/Room.cpp Game/LoomZero/Sound.cpp Game/LoomZero/World.cpp Game/LoomZero/WorldCombat.cpp
-            Game/LoomZero/WorldDev.cpp Game/LoomZero/WorldHost.cpp Game/LoomZero/WorldPhysics.cpp Game/LoomZero/WorldRooms.cpp)
+            Game/LoomZero/WorldDev.cpp Game/LoomZero/WorldHost.cpp Game/LoomZero/WorldPhysics.cpp Game/LoomZero/WorldRooms.cpp
+            Game/LoomZero/TuningData.cpp)
         target_link_libraries(loomzero_sim PUBLIC game_framework_headers game_framework_data PRIVATE loom_project_options)
     endif()
 
@@ -276,7 +278,7 @@ if(LOOM_BUILD_GAME)
         if(_ok AND TARGET loomzero_sim)
             add_executable(loom_loomzero Game/LoomZero/Main.cpp Game/LoomZero/Renderer.cpp Game/LoomZero/Art.cpp)
             target_link_libraries(loom_loomzero PRIVATE loomzero_sim game_framework loom_project_options)
-            loom_web_game(loom_loomzero Game/LoomZero Scripts Rooms Assets)
+            loom_web_game(loom_loomzero Game/LoomZero Scripts Rooms Assets Data)
         endif()
         loom_sources_exist(_ok Game/Survivor/Main.cpp Game/Survivor/Renderer.cpp Game/Survivor/Art.cpp)
         if(_ok)

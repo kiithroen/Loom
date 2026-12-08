@@ -147,11 +147,12 @@ public:
     std::string_view FixedRoomName() const override { return "JustDash"; }
     std::string_view FixedRoomText() const override { return kJustDashRoomText; }
     bool Setup(loomzero::World& world) override {
-        loomzero::PracticeSettings& settings = world.MutablePractice();
-        settings.justDash = true;
-        settings.instantCharge = true;
+        loomzero::Tuning& tuning = loomzero::MutableTuning();
+        tuning.justDash = true;
+        tuning.instantCharge = true;
         // 차지샷이 표적에 표식을 걸어 둘째 시도 장을 어지럽히지 않게 끈다
-        settings.markBurst = false;
+        tuning.markBurst = false;
+        loomzero::PracticeSettings& settings = world.MutablePractice();
         settings.dummyFire = loomzero::DummyFire::Straight;
         settings.dummyFireIntervalTicks = kJustDashFireInterval;
         settings.dummyShotSpeed = loomzero::kTuning.shotSpeed * 0.5f;
@@ -268,8 +269,8 @@ public:
     std::string_view FixedRoomName() const override { return "Mark"; }
     std::string_view FixedRoomText() const override { return kMarkRoomText; }
     bool Setup(loomzero::World& world) override {
+        loomzero::MutableTuning().markBurst = true;
         loomzero::PracticeSettings& settings = world.MutablePractice();
-        settings.markBurst = true;
         settings.dummyFire = loomzero::DummyFire::None;
         settings.dummyHp = kMarkDummyHp;
         return true;
