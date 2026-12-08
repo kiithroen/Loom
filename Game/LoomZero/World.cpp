@@ -193,6 +193,7 @@ void World::Respawn() {
     body.y = respawn_.feetY - body.h * 0.5f;
     body.facing = respawn_.facing;
     shots_.clear();
+    enemyShots_.clear();
     explosions_.clear();
     aberration_.Clear();
     SpawnPlayerScript();
@@ -275,6 +276,7 @@ void World::Step(const Input& input) {
     {
         LOOM_PROFILE_SCOPE("Shots");
         MoveShots();
+        MoveEnemyShots();
     }
     {
         LOOM_PROFILE_SCOPE("Attack");
@@ -426,6 +428,7 @@ void World::BeginScroll() {
     const Room& to = rooms_[static_cast<size_t>(t.toRoom)];
     mobs_.DespawnAll(runtime_.Scheduler());
     shots_.clear();
+    enemyShots_.clear();
     explosions_.clear();
     Player& p = player_;
     Body& b = p.body;
@@ -800,6 +803,17 @@ void World::MoveShots() {
     }
 }
 
+// 적 탄을 곧게 옮기고, 화면(카메라 가로·세로) 밖으로 나가거나 고체 타일에 닿으면 지운다(원웨이는 지나간다).
+// 플레이어를 맞히는 것은 CheckPlayerHits 가 한다
+void World::MoveEnemyShots() {
+    std::erase_if(enemyShots_, [this](EnemyShot& shot) {
+        shot.x += framework::PerTick(shot.vx);
+        shot.y += framework::PerTick(shot.vy);
+        return OutOfView(shot.x, shot.y, shot.radius) ||
+               framework::OverlapsSolidCircle(CurrentRoom().Grid(), shot.x, shot.y, shot.radius);
+    });
+}
+
 // 베기 상자는 지난 틱 끝에 그린 프레임으로 잰다(잡몹 몸통은 이번 틱 물리 뒤 자리). 쓰러진 잡몹 칸은 다 돈 뒤 Compact 로 걷어 낸다.
 // 맞은 잡몹은 인스턴스 번호로 적어 두어 같은 베기의 다음 프레임에서 다시 맞지 않는다
 void World::PlayerAttack() {
@@ -844,8 +858,9 @@ bool World::HitMob(size_t index, int damage) {
     return true;
 }
 
-// 살아 있는 플레이어가 피해를 주는 잡몹의 몸통과 겹치면 맞는다. 잡몹 테이블 순서로 처음 겹친 잡몹 하나에만 맞는다.
-// 무적 틱은 여기서 줄여서, 맞은 틱 뒤 invulnTicks 번의 판정을 건너뛴다
+// 살아 있는 플레이어가 피해를 주는 잡몹의 몸통이나 적 탄과 겹치면 맞는다. 잡몹 테이블 순서로 처음 겹친 잡몹 하나,
+// 없으면 쏜 순서로 처음 겹친 적 탄 하나에만 맞고, 맞힌 탄은 사라진다.
+// 무적 틱은 여기서 줄여서, 맞은 틱 뒤 invulnTicks 번의 판정을 건너뛴다(그동안 탄은 지나간다)
 void World::CheckPlayerHits() {
     Player& p = player_;
     if (p.deadTicks > 0) {
@@ -862,6 +877,14 @@ void World::CheckPlayerHits() {
         }
         if (BoxesOverlap(b, mob.body)) {
             HurtPlayer(mob.contactDamage, mob.body.x);
+            return;
+        }
+    }
+    for (size_t i = 0; i < enemyShots_.size(); ++i) {
+        const EnemyShot shot = enemyShots_[i];
+        if (framework::CircleBoxOverlap(shot, b)) {
+            enemyShots_.erase(enemyShots_.begin() + static_cast<std::ptrdiff_t>(i));
+            HurtPlayer(shot.damage, shot.x);
             return;
         }
     }

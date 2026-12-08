@@ -80,6 +80,19 @@ void World::RegisterHost() {
     });
     framework::BindSelf(host, "IsHurt", players, [](const Player& p) { return p.hurtTicks > 0; });
 
+    // 잡몹 사격. PlayerPos 는 플레이어 몸통 가운데(쓰러져 있으면 쓰러진 자리)이고, Shoot 은 몸통 가운데에서 velocity(px/s)로 적 탄을 낸다
+    host.Bind("PlayerPos", [this]() { return loom::Vec2{player_.body.x, player_.body.y}; });
+    framework::BindSelf(host, "Shoot(velocity, damage)", mobs_, [this](const Mob& m, loom::Vec2 velocity, int64_t damage) {
+        EnemyShot shot;
+        shot.radius = kTuning.enemyShotRadius;
+        shot.x = m.body.x;
+        shot.y = m.body.y;
+        shot.vx = velocity.x;
+        shot.vy = velocity.y;
+        shot.damage = static_cast<int>(std::max<int64_t>(damage, 0));
+        enemyShots_.push_back(shot);
+    });
+
     // 애니메이션. 부른 플레이어·잡몹이 상태로 고른 태그 대신 스크립트가 고른 태그를 튼다(AnimOverride).
     // PlayAnim 은 한 번(태그 repeat 만큼) 돌고 풀리고, LoopAnim 은 StopAnim 하거나 다른 태그를 틀 때까지 돈다.
     // WaitAnim 은 PlayAnim 하고 그 태그가 끝나거나 다른 태그로 바뀔 때까지 멈추며, 끊기면 덮어쓰기를 푼다.

@@ -4258,6 +4258,475 @@ bool RunShotVerticalCullTest(std::string& reason) {
     return NoRuntimeErrors(world.RuntimeErrors(), reason);
 }
 
+// 적 탄 시험용 잡몹. 쏘라는 명령(OrderFire)이 있는 틱에 명령의 속도로 쏘고, 접촉 피해도 명령에서 읽는다. 시험이 명령을 정한다
+constexpr std::string_view kShooterWalkerScript = R"(
+script Walker
+{
+    initial state Idle
+    {
+        enter
+        {
+            SetContactDamage(OrderContact());
+        }
+
+        update
+        {
+            if (OrderFire())
+            {
+                Shoot(OrderVelocity(), OrderDamage());
+                if (OrderDamage2() > 0)
+                {
+                    Shoot(OrderVelocity(), OrderDamage2());
+                }
+            }
+        }
+    }
+}
+)";
+
+// 시험이 잡몹 스크립트에 주는 명령. 월드보다 오래 살아야 한다
+struct ShooterOrder {
+    bool fire = false;
+    loom::Vec2 velocity{};
+    int damage = 1;
+    int damage2 = 0;  // 0 보다 크면 같은 틱에 둘째 탄도 쏜다
+    int contact = 0;
+};
+
+// 실제 Player 스크립트에 ShooterOrder 로 쏘는 Walker 를 붙인 모듈을 읽는다. 방은 부른 쪽이 읽는다
+bool LoadShooterModule(loomzero::World& world, ShooterOrder& order, std::string& reason) {
+    std::ifstream file(fs::path(LOOM_LOOMZERO_DIR) / "Scripts" / "Player.loom", std::ios::binary);
+    if (!file) {
+        reason = "Player.loom 을 열지 못했다";
+        return false;
+    }
+    std::string module((std::istreambuf_iterator<char>(file)), std::istreambuf_iterator<char>());
+    module += kShooterWalkerScript;
+    loom::Host& host = world.Host();
+    host.Bind("OrderFire", [&order]() { return order.fire; });
+    host.Bind("OrderVelocity", [&order]() { return order.velocity; });
+    host.Bind("OrderDamage", [&order]() { return static_cast<int64_t>(order.damage); });
+    host.Bind("OrderDamage2", [&order]() { return static_cast<int64_t>(order.damage2); });
+    host.Bind("OrderContact", [&order]() { return static_cast<int64_t>(order.contact); });
+    return world.LoadSource(module, reason);
+}
+
+// 방 하나에 띄우고 플레이어가 바닥에 서게 한다
+bool MakeShooterWorld(loomzero::World& world, ShooterOrder& order, std::string_view room, std::string& reason) {
+    if (!LoadShooterModule(world, order, reason) || !world.LoadRoomText("test", room, reason)) {
+        return false;
+    }
+    if (!StepUntilGrounded(world, Hold(0))) {
+        reason = "검사 배치가 틀렸다: 바닥에 서지 않았다";
+        return false;
+    }
+    return true;
+}
+
+// 이번 틱에만 쏘라고 명령하고 한 틱 돌린다
+void FireStep(loomzero::World& world, ShooterOrder& order, const loomzero::Input& input = Hold(0)) {
+    order.fire = true;
+    world.Step(input);
+    order.fire = false;
+}
+
+// 적 탄이 모두 사라질 때까지 돌리며 마지막으로 보인 탄을 lastSeen 에 남긴다. 한계 틱 안에 사라지면 true
+bool StepUntilNoEnemyShots(loomzero::World& world, loomzero::EnemyShot& lastSeen) {
+    for (int t = 0; t < kTickLimit; ++t) {
+        if (world.EnemyShots().empty()) {
+            return true;
+        }
+        lastSeen = world.EnemyShots().front();
+        world.Step(Hold(0));
+    }
+    return false;
+}
+
+bool RunEnemyShotHitsPlayerTest(std::string& reason) {
+    // 잡몹이 쏜 탄은 몸통 가운데에서 곧게 나가 플레이어를 맞힌다. 체력이 탄 피해만큼 줄고 맞힌 탄은 사라진다
+    ShooterOrder order;
+    loomzero::World world;
+    if (!MakeShooterWorld(world, order, kShotRoom, reason)) {
+        return false;
+    }
+    const loomzero::Player& player = world.PlayerState();
+    const loomzero::Body& mob = (*world.Mobs().begin()).body;
+    order.velocity = {-kTuning.shotSpeed, 0.0f};
+    order.damage = 1;
+    if (LiveMobs(world) != 1 || order.damage >= kTuning.playerMaxHp || mob.y + kEps < Top(player.body) ||
+        mob.y - kEps > Bottom(player.body)) {
+        reason = "검사 배치가 틀렸다: 잡몹이 하나 없거나 탄이 플레이어 몸통 높이로 가지 않는다";
+        return false;
+    }
+    FireStep(world, order);
+    if (world.EnemyShots().size() != 1) {
+        reason = "Shoot 이 적 탄을 하나 내지 않았다";
+        return false;
+    }
+    float prevX = world.EnemyShots().front().x;
+    {
+        const loomzero::EnemyShot& shot = world.EnemyShots().front();
+        if (std::fabs(shot.radius - kTuning.enemyShotRadius) > kEps || shot.damage != order.damage ||
+            std::fabs(shot.vx - order.velocity.x) > kEps || std::fabs(shot.vy) > kEps || std::fabs(shot.y - mob.y) > kEps ||
+            std::fabs(shot.x - (mob.x + PerTick(order.velocity.x))) > kEps) {
+            reason = "적 탄의 반지름·피해·속도가 틀리거나 몸통 가운데에서 나가지 않았다";
+            return false;
+        }
+    }
+    bool hit = false;
+    for (int t = 0; t < kTickLimit && !hit; ++t) {
+        world.Step(Hold(0));
+        if (player.hp != kTuning.playerMaxHp) {
+            hit = true;
+            break;
+        }
+        const float x = world.EnemyShots().empty() ? prevX : world.EnemyShots().front().x;
+        if (world.EnemyShots().size() != 1 || std::fabs((prevX - x) - PerTick(-order.velocity.x)) > kEps) {
+            reason = "적 탄이 맞히기 전에 한 틱에 속도만큼 곧게 가지 않았거나 사라졌다";
+            return false;
+        }
+        prevX = x;
+    }
+    if (!hit || player.hp != kTuning.playerMaxHp - order.damage || !world.EnemyShots().empty() ||
+        player.invulnTicks != kTuning.invulnTicks || player.hurtTicks != kTuning.hurtTicks) {
+        reason = "적 탄에 맞았을 때 체력이 탄 피해만큼 줄지 않았거나 맞힌 탄이 남았거나 무적·밀림이 걸리지 않았다";
+        return false;
+    }
+    return NoRuntimeErrors(world.RuntimeErrors(), reason);
+}
+
+// 플레이어와 잡몹 사이에 기둥(고체)을 세운다. 바닥 줄 잡몹의 탄은 기둥에서 사라진다
+constexpr std::string_view kShotPillarRoom =
+    "####################\n"
+    "#..................#\n"
+    "#..................#\n"
+    "#..................#\n"
+    "#..................#\n"
+    "#..................#\n"
+    "#..................#\n"
+    "#.....#............#\n"
+    "#.P...#....w.......#\n"
+    "####################\n";
+constexpr float kPillarRight = 7.0f * kTileSize;
+
+bool RunEnemyShotBlockedBySolidTest(std::string& reason) {
+    ShooterOrder order;
+    loomzero::World world;
+    if (!MakeShooterWorld(world, order, kShotPillarRoom, reason)) {
+        return false;
+    }
+    const loomzero::Player& player = world.PlayerState();
+    order.velocity = {-kTuning.shotSpeed, 0.0f};
+    FireStep(world, order);
+    loomzero::EnemyShot last;
+    if (world.EnemyShots().size() != 1 || !StepUntilNoEnemyShots(world, last)) {
+        reason = "탄이 나가지 않았거나 고체 타일에 닿아도 사라지지 않았다";
+        return false;
+    }
+    // 기둥 오른쪽 면에서 사라졌지 지나가지 않았다. 플레이어는 맞지 않는다
+    if (last.x - last.radius < kPillarRight - kEps || last.x - last.radius > kPillarRight + std::fabs(PerTick(order.velocity.x)) ||
+        player.hp != kTuning.playerMaxHp) {
+        reason = "탄이 기둥 면 앞에서 사라지지 않았거나 플레이어를 맞혔다";
+        return false;
+    }
+    return NoRuntimeErrors(world.RuntimeErrors(), reason);
+}
+
+// 오른쪽 경사 칸(8번째 칸)이 있는 언덕. 왼쪽 바닥의 잡몹이 쏜 탄은 경사면 아래의 고체에 닿으면 사라진다
+constexpr std::string_view kShotSlopeRoom =
+    "####################\n"
+    "#..................#\n"
+    "#..................#\n"
+    "#..................#\n"
+    "#..................#\n"
+    "#..................#\n"
+    "#..................#\n"
+    "#......../##\\......#\n"
+    "#.P.w.../####\\.....#\n"
+    "####################\n";
+constexpr float kShotSlopeLeft = 8.0f * kTileSize;
+
+bool RunEnemyShotBlockedBySlopeTest(std::string& reason) {
+    // 경사 칸은 칸 전체가 아니라 경사면 아래만 고체다. 탄은 칸 가장자리를 지나 경사면에 닿을 때까지 날아간다
+    ShooterOrder order;
+    loomzero::World world;
+    if (!MakeShooterWorld(world, order, kShotSlopeRoom, reason)) {
+        return false;
+    }
+    if (world.CurrentRoom().ShapeAt(8, 8) != framework::TileShape::SlopeUpRight) {
+        reason = "검사 배치가 틀렸다: 8번째 칸이 경사가 아니다";
+        return false;
+    }
+    order.velocity = {kTuning.shotSpeed, 0.0f};
+    FireStep(world, order);
+    loomzero::EnemyShot last;
+    if (world.EnemyShots().size() != 1 || !StepUntilNoEnemyShots(world, last)) {
+        reason = "탄이 나가지 않았거나 경사면에 닿아도 사라지지 않았다";
+        return false;
+    }
+    if (last.x + last.radius <= kShotSlopeLeft + kEps || last.x + last.radius >= kShotSlopeLeft + kTileSize) {
+        reason = "탄이 경사 칸 모서리가 아니라 경사면에서 사라지지 않았다";
+        return false;
+    }
+    return NoRuntimeErrors(world.RuntimeErrors(), reason);
+}
+
+// 플레이어와 잡몹 사이 바닥 줄(탄이 나가는 높이)에 원웨이 한 칸이 있다
+constexpr std::string_view kShotOneWayRoom =
+    "####################\n"
+    "#..................#\n"
+    "#..................#\n"
+    "#..................#\n"
+    "#..................#\n"
+    "#..................#\n"
+    "#..................#\n"
+    "#..................#\n"
+    "#.P.....=...w......#\n"
+    "####################\n";
+
+bool RunEnemyShotPassesOneWayTest(std::string& reason) {
+    ShooterOrder order;
+    loomzero::World world;
+    if (!MakeShooterWorld(world, order, kShotOneWayRoom, reason)) {
+        return false;
+    }
+    const loomzero::Player& player = world.PlayerState();
+    if (!world.CurrentRoom().IsOneWay(8, 8)) {
+        reason = "검사 배치가 틀렸다: 8번째 칸이 원웨이가 아니다";
+        return false;
+    }
+    order.velocity = {-kTuning.shotSpeed, 0.0f};
+    FireStep(world, order);
+    for (int t = 0; t < kTickLimit && player.hp == kTuning.playerMaxHp; ++t) {
+        if (world.EnemyShots().size() != 1) {
+            reason = "탄이 원웨이 칸에서 사라졌다";
+            return false;
+        }
+        world.Step(Hold(0));
+    }
+    if (player.hp != kTuning.playerMaxHp - order.damage) {
+        reason = "원웨이를 지나간 탄이 플레이어를 맞히지 않았다";
+        return false;
+    }
+    return NoRuntimeErrors(world.RuntimeErrors(), reason);
+}
+
+bool RunEnemyShotInvulnerableTest(std::string& reason) {
+    // 맞은 뒤 무적인 동안은 겹친 탄이 지나가고 체력도 줄지 않으며 탄도 사라지지 않는다
+    ShooterOrder order;
+    loomzero::World world;
+    if (!MakeShooterWorld(world, order, kShotRoom, reason)) {
+        return false;
+    }
+    const loomzero::Player& player = world.PlayerState();
+    order.velocity = {-kTuning.shotSpeed, 0.0f};
+    FireStep(world, order);
+    for (int t = 0; t < kTickLimit && player.hp == kTuning.playerMaxHp; ++t) {
+        world.Step(Hold(0));
+    }
+    const int hpAfterHit = player.hp;
+    if (hpAfterHit == kTuning.playerMaxHp || player.invulnTicks < 2) {
+        reason = "검사 배치가 틀렸다: 첫 탄에 맞지 않았거나 무적이 짧다";
+        return false;
+    }
+    OverlapPlayerWithMob(world);
+    FireStep(world, order);
+    if (player.hp != hpAfterHit || world.EnemyShots().size() != 1 ||
+        !framework::CircleBoxOverlap(world.EnemyShots().front(), player.body)) {
+        reason = "무적 중에 겹친 탄이 지나가지 않았다(체력이 줄었거나 탄이 사라졌거나 겹치지 않는다)";
+        return false;
+    }
+    return NoRuntimeErrors(world.RuntimeErrors(), reason);
+}
+
+bool RunEnemyShotPriorityTest(std::string& reason) {
+    // 한 틱에 잡몹 몸통과 탄 둘이 겹치면 잡몹 접촉 피해 하나만 받고 탄은 남는다.
+    // 접촉 피해가 없으면 쏜 순서로 첫 탄에만 맞고 둘째 탄은 남는다
+    ShooterOrder order;
+    order.contact = 1;
+    order.damage = 2;
+    order.damage2 = 1;
+    order.velocity = {0.0f, 0.0f};
+    loomzero::World world;
+    if (!MakeShooterWorld(world, order, kShotRoom, reason)) {
+        return false;
+    }
+    const loomzero::Player& player = world.PlayerState();
+    if (order.contact >= kTuning.playerMaxHp || order.damage + order.contact >= kTuning.playerMaxHp ||
+        (*world.Mobs().begin()).contactDamage != order.contact) {
+        reason = "검사 배치가 틀렸다: 접촉 피해가 스크립트에서 정해지지 않았거나 체력에 비해 크다";
+        return false;
+    }
+    OverlapPlayerWithMob(world);
+    FireStep(world, order);
+    if (player.hp != kTuning.playerMaxHp - order.contact || world.EnemyShots().size() != 2) {
+        reason = "몸통과 탄이 한 틱에 겹쳤는데 접촉 피해 하나만 받고 탄 둘이 남지 않았다";
+        return false;
+    }
+
+    // 접촉 피해가 없는 잡몹 자리에서 탄 둘을 쏜다
+    ShooterOrder order2;
+    order2.damage = 2;
+    order2.damage2 = 1;
+    order2.velocity = {0.0f, 0.0f};
+    loomzero::World world2;
+    if (!MakeShooterWorld(world2, order2, kShotRoom, reason)) {
+        return false;
+    }
+    const loomzero::Player& player2 = world2.PlayerState();
+    OverlapPlayerWithMob(world2);
+    FireStep(world2, order2);
+    if (player2.hp != kTuning.playerMaxHp - order2.damage || world2.EnemyShots().size() != 1 ||
+        world2.EnemyShots().front().damage != order2.damage2) {
+        reason = "겹친 탄 둘 중 쏜 순서로 첫 탄에만 맞고 둘째 탄이 남아야 한다";
+        return false;
+    }
+    return NoRuntimeErrors(world.RuntimeErrors(), reason) && NoRuntimeErrors(world2.RuntimeErrors(), reason);
+}
+
+// 60칸 너비. 첫 화면 안 바닥에 잡몹이 있고 오른쪽 벽은 화면 밖 멀리 있다
+constexpr std::string_view kShotWideRoom =
+    "############################################################\n"
+    "#..........................................................#\n"
+    "#..........................................................#\n"
+    "#..........................................................#\n"
+    "#..........................................................#\n"
+    "#..........................................................#\n"
+    "#..........................................................#\n"
+    "#..........................................................#\n"
+    "#.P.........w..............................................#\n"
+    "############################################################\n";
+
+bool RunEnemyShotViewCullTest(std::string& reason) {
+    // 가로: 카메라 오른쪽 화면 밖으로 나간 탄은 방 벽에 닿기 전에 사라진다
+    ShooterOrder order;
+    loomzero::World world;
+    if (!MakeShooterWorld(world, order, kShotWideRoom, reason)) {
+        return false;
+    }
+    order.velocity = {kTuning.shotSpeed, 0.0f};
+    FireStep(world, order);
+    loomzero::EnemyShot last;
+    if (world.EnemyShots().size() != 1 || !StepUntilNoEnemyShots(world, last)) {
+        reason = "탄이 나가지 않았거나 화면 밖으로 나가도 사라지지 않았다";
+        return false;
+    }
+    const float right = static_cast<float>(world.CameraX() + loomzero::kVirtualWidth);
+    const float next = last.x + PerTick(order.velocity.x);
+    if (last.x - last.radius > right || next - last.radius <= right ||
+        next + last.radius >= static_cast<float>(world.CurrentRoom().PixelWidth() - kTileSize)) {
+        reason = "탄이 카메라 가로 화면을 벗어난 틱에 사라지지 않았다";
+        return false;
+    }
+
+    // 세로: 높은 방 바닥으로 내려가 카메라가 따라 내려간 뒤 위로 쏜 탄은 카메라 위쪽 밖으로 나가면 사라진다
+    ShooterOrder orderUp;
+    loomzero::World tall;
+    if (!MakeShooterWorld(tall, orderUp, kTallRoom, reason)) {
+        return false;
+    }
+    PlacePlayer(tall, 4.0f * kTileSize, tall.CurrentRoom().PixelHeight() - kTileSize - kTuning.playerHeight);
+    for (int t = 0; t < kStayTicks && LiveMobs(tall) == 0; ++t) {
+        tall.Step(Hold(0));
+    }
+    // 새로 나온 잡몹 스크립트가 첫 틱을 돈 뒤에 쏘게 한다
+    tall.Step(Hold(0));
+    tall.Step(Hold(0));
+    if (LiveMobs(tall) != 1 || tall.CameraY() < 2 * kTileSize) {
+        reason = "검사 배치가 틀렸다: 바닥 잡몹이 나오지 않았거나 카메라가 내려가지 않았다";
+        return false;
+    }
+    orderUp.velocity = {0.0f, -kTuning.shotSpeed};
+    FireStep(tall, orderUp);
+    if (tall.EnemyShots().size() != 1 || !StepUntilNoEnemyShots(tall, last)) {
+        reason = "위로 쏜 탄이 나가지 않았거나 화면 밖으로 나가도 사라지지 않았다";
+        return false;
+    }
+    const float top = static_cast<float>(tall.CameraY());
+    const float nextY = last.y + PerTick(orderUp.velocity.y);
+    if (last.y + last.radius < top || nextY + last.radius >= top) {
+        reason = "탄이 카메라 세로 화면을 벗어난 틱에 사라지지 않았다";
+        return false;
+    }
+    return NoRuntimeErrors(world.RuntimeErrors(), reason) && NoRuntimeErrors(tall.RuntimeErrors(), reason);
+}
+
+bool RunEnemyShotClearedTest(std::string& reason) {
+    // Reset 이 적 탄을 지운다. 멈춰 있는 탄(속도 0)으로 시험한다
+    ShooterOrder order;
+    loomzero::World world;
+    if (!MakeShooterWorld(world, order, kShotRoom, reason)) {
+        return false;
+    }
+    order.velocity = {0.0f, 0.0f};
+    FireStep(world, order);
+    if (world.EnemyShots().size() != 1) {
+        reason = "검사 배치가 틀렸다: 탄이 나가지 않았다";
+        return false;
+    }
+    world.Reset();
+    if (!world.EnemyShots().empty()) {
+        reason = "Reset 뒤에 적 탄이 남았다";
+        return false;
+    }
+
+    // 쓰러진 뒤 다시 시작하면 적 탄을 지운다
+    ShooterOrder lethal;
+    lethal.contact = kTuning.playerMaxHp;
+    lethal.velocity = {0.0f, 0.0f};
+    loomzero::World dying;
+    if (!MakeShooterWorld(dying, lethal, kShotRoom, reason)) {
+        return false;
+    }
+    const loomzero::Player& player = dying.PlayerState();
+    FireStep(dying, lethal);
+    OverlapPlayerWithMob(dying);
+    dying.Step(Hold(0));
+    if (player.deadTicks != kTuning.respawnTicks || dying.EnemyShots().size() != 1) {
+        reason = "검사 배치가 틀렸다: 쓰러지지 않았거나 쓰러질 때 탄이 사라졌다";
+        return false;
+    }
+    for (int t = 1; t < kTuning.respawnTicks; ++t) {
+        dying.Step(Hold(0));
+    }
+    if (dying.EnemyShots().size() != 1) {
+        reason = "다시 시작하기 전에 적 탄이 사라졌다";
+        return false;
+    }
+    dying.Step(Hold(0));
+    if (player.deadTicks != 0 || !dying.EnemyShots().empty()) {
+        reason = "다시 시작한 뒤에 적 탄이 남았다";
+        return false;
+    }
+
+    // 문 전환 스크롤이 시작되면 옛 방의 적 탄을 지운다
+    ShooterOrder door;
+    door.velocity = {0.0f, 0.0f};
+    loomzero::World doors;
+    if (!LoadShooterModule(doors, door, reason) || !doors.LoadRooms(DoorRooms(), reason)) {
+        return false;
+    }
+    if (!StepUntilGrounded(doors, Hold(0))) {
+        reason = "검사 배치가 틀렸다: 문 시험 방에서 바닥에 서지 않았다";
+        return false;
+    }
+    PlacePlayer(doors, kRightWallLeft - kTuning.playerWidth - 2.0f * kTileSize, kFloorTop - kTuning.playerHeight);
+    FireStep(doors, door);
+    if (doors.EnemyShots().size() != 1 || !StepUntilTransition(doors, 1) || doors.EnemyShots().size() != 1) {
+        reason = "검사 배치가 틀렸다: 탄이 나가지 않았거나 문이 열리기 전에 사라졌다";
+        return false;
+    }
+    for (int t = 0; t < kTickLimit && Phase(doors) == loomzero::TransitionPhase::Opening; ++t) {
+        doors.Step(Hold(1));
+    }
+    if (Phase(doors) != loomzero::TransitionPhase::Scrolling || !doors.EnemyShots().empty()) {
+        reason = "방을 옮기는데 옛 방의 적 탄이 남았다";
+        return false;
+    }
+    return NoRuntimeErrors(world.RuntimeErrors(), reason) && NoRuntimeErrors(dying.RuntimeErrors(), reason) &&
+           NoRuntimeErrors(doors.RuntimeErrors(), reason);
+}
+
 }  // namespace
 
 void RunLoomZeroTests(int& passed, int& failed) {
@@ -4319,4 +4788,12 @@ void RunLoomZeroTests(int& passed, int& failed) {
     RunTest("LoomZero/hurt_cancels_slash", RunHurtCancelsSlashTest, passed, failed);
     RunTest("LoomZero/attack_box_events", RunAttackBoxEventsTest, passed, failed);
     RunTest("LoomZero/slash_interactions", RunSlashInteractionsTest, passed, failed);
+    RunTest("LoomZero/enemy_shot_hits_player", RunEnemyShotHitsPlayerTest, passed, failed);
+    RunTest("LoomZero/enemy_shot_blocked_by_solid", RunEnemyShotBlockedBySolidTest, passed, failed);
+    RunTest("LoomZero/enemy_shot_blocked_by_slope", RunEnemyShotBlockedBySlopeTest, passed, failed);
+    RunTest("LoomZero/enemy_shot_passes_one_way", RunEnemyShotPassesOneWayTest, passed, failed);
+    RunTest("LoomZero/enemy_shot_invulnerable", RunEnemyShotInvulnerableTest, passed, failed);
+    RunTest("LoomZero/enemy_shot_priority", RunEnemyShotPriorityTest, passed, failed);
+    RunTest("LoomZero/enemy_shot_view_cull", RunEnemyShotViewCullTest, passed, failed);
+    RunTest("LoomZero/enemy_shot_cleared", RunEnemyShotClearedTest, passed, failed);
 }

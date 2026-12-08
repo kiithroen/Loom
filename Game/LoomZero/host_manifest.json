@@ -883,6 +883,28 @@
       "formatParam": -1
     },
     {
+      "name": "PlayerPos",
+      "params": [],
+      "paramNames": [],
+      "variadic": false,
+      "returns": "vec2",
+      "waits": false,
+      "property": false,
+      "objectMember": false,
+      "formatParam": -1
+    },
+    {
+      "name": "Shoot",
+      "params": ["vec2", "int"],
+      "paramNames": ["velocity", "damage"],
+      "variadic": false,
+      "returns": null,
+      "waits": false,
+      "property": false,
+      "objectMember": false,
+      "formatParam": -1
+    },
+    {
       "name": "PlayAnim",
       "params": ["string"],
       "paramNames": ["tag"],

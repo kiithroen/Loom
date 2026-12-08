@@ -71,6 +71,7 @@ PALETTE = {
 SPRITE_GLOW = {
     "Shot": {"W": 3.0, "y": 2.0, "o": 1.5},
     "ChargedShot": {"W": 3.0, "C": 2.0, "c": 1.5},
+    "EnemyShot": {"W": 3.0, "k": 2.0, "r": 1.5},
     "Explosion": {"W": 4.0, "y": 3.0, "o": 2.0, "R": 1.5},
     "Spark": {"W": 3.0, "y": 2.0, "C": 2.0},
     "Torch": {"W": 3.0, "y": 2.0, "o": 1.5},
@@ -196,6 +197,19 @@ def projectile_sprites():
         g.layer(tail, 1, 4)
         g.layer(["b", ".", "b"], 0, 4 + phase)
         charged.append(g)
+    enemy = []
+    for phase in range(2):
+        g = Grid(8, 8)
+        for y in range(8):
+            for x in range(8):
+                d = math.hypot(x - 3.5, y - 3.5)
+                if d < 1.6 - phase * 0.4 + 0.4:
+                    g.put(x, y, "W")
+                elif d < 2.8:
+                    g.put(x, y, "k")
+                elif d < 3.9:
+                    g.put(x, y, "r")
+        enemy.append(g)
     explosion = []
     for i in range(5):
         g = Grid(24, 24)
@@ -223,6 +237,7 @@ def projectile_sprites():
     return {
         "Shot": shot,
         "ChargedShot": charged,
+        "EnemyShot": enemy,
         "Explosion": explosion,
         "Spark": spark,
     }

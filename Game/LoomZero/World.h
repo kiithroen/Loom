@@ -89,6 +89,16 @@ struct Shot {
     bool charged = false;
 };
 
+// 잡몹이 쏜 탄. 스크립트 없이 호스트가 곧게 옮기고 플레이어를 맞힌다. 판정은 원이다
+struct EnemyShot {
+    float x = 0.0f;  // 가운데(월드 픽셀)
+    float y = 0.0f;
+    float radius = 0.0f;
+    float vx = 0.0f;  // 초당 픽셀
+    float vy = 0.0f;
+    int damage = 0;
+};
+
 // 몸통 밖 판정 사각형(플레이어의 베기 상자). 위치는 사각형 가운데(월드 픽셀)다
 struct HitBox {
     float x = 0.0f;
@@ -104,7 +114,7 @@ struct Explosion {
     int ticks = 0;   // 남은 틱
 };
 
-// Body·HitBox·Shot 은 프레임워크의 가운데 기준 사각형이다. 타일 판정은 모서리로 한다
+// Body·HitBox·Shot·EnemyShot 은 프레임워크의 가운데 기준 사각형이다. 타일 판정은 모서리로 한다
 using framework::BoxesOverlap;
 using framework::Bottom;
 using framework::Left;
@@ -223,6 +233,7 @@ public:
     const std::vector<CharacterSheet>& Sprites() const { return sprites_; }
     const framework::ObjectTable<Mob>& Mobs() const { return mobs_; }
     const std::vector<Shot>& Shots() const { return shots_; }
+    const std::vector<EnemyShot>& EnemyShots() const { return enemyShots_; }
     const std::vector<Explosion>& Explosions() const { return explosions_; }
     // 피격 색수차 세기(캔버스 픽셀). 렌더링 쪽이 Amplitude() 를 캔버스 출력에 넘긴다
     const framework::FxPulse& Aberration() const { return aberration_; }
@@ -268,13 +279,14 @@ private:
     // 플레이어 샷을 낸다. 일반 샷이 화면에 maxShots 발이면 내지 않고 false 다
     bool Fire(const Player& player, bool charged);
     void MoveShots();
+    void MoveEnemyShots();
     bool OutOfView(float x, float y, float radius) const;
     bool HitMob(size_t index, int damage);
     void CheckPlayerHits();
     void HurtPlayer(int damage, float sourceCenterX);
     // 플레이어를 쓰러뜨린다. 폭발은 (explosionX, explosionY) 에 남긴다
     void KillPlayer(float explosionX, float explosionY);
-    // 마지막 다시 시작 자리에서 체력을 채운 플레이어로 시작한다. 잡몹·샷·폭발을 지우고 그 방의 범위 안 스폰 지점에서 잡몹을 새로 띄운다
+    // 마지막 다시 시작 자리에서 체력을 채운 플레이어로 시작한다. 잡몹·샷·적 탄·폭발을 지우고 그 방의 범위 안 스폰 지점에서 잡몹을 새로 띄운다
     void Respawn();
     void UpdateEffects();
     void TryEnterDoor();
@@ -303,6 +315,7 @@ private:
     Player player_;
     framework::ObjectTable<Mob> mobs_;
     std::vector<Shot> shots_;            // 쏜 순서
+    std::vector<EnemyShot> enemyShots_;  // 쏜 순서
     std::vector<Explosion> explosions_;  // 생긴 순서
     framework::FxPulse aberration_;      // 문 전환 중에도 줄어든다. Respawn 이 지운다
     std::vector<SpawnState> spawnStates_;  // 지금 방 spawns 와 같은 순서

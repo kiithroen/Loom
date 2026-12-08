@@ -39,6 +39,7 @@ constexpr Color kMob{236, 128, 64, 255};
 constexpr Color kExplosion{255, 196, 96, 255};
 constexpr Color kShot{255, 228, 96, 255};
 constexpr Color kChargedShot{120, 255, 200, 255};
+constexpr Color kEnemyShot{255, 92, 140, 255};
 // 판정 테두리(RenderOverlay::hitBoxes): 몸통과 켜진 베기 상자
 constexpr Color kHitBody{120, 255, 160, 255};
 constexpr Color kHitAttack{255, 64, 64, 255};
@@ -249,6 +250,9 @@ void DrawActorShapes(const World& world, const View& view) {
     }
     for (const Shot& shot : world.Shots()) {
         DrawCircle(ScreenX(shot.x, view), ScreenY(shot.y, view), shot.radius, shot.charged ? kChargedShot : kShot);
+    }
+    for (const EnemyShot& shot : world.EnemyShots()) {
+        DrawCircle(ScreenX(shot.x, view), ScreenY(shot.y, view), shot.radius, kEnemyShot);
     }
     for (const Explosion& e : world.Explosions()) {
         DrawCircleLines(ScreenX(e.x, view), ScreenY(e.y, view), 6.0f, kExplosion);
@@ -504,6 +508,9 @@ void DrawActors(const SpriteSheet& sheet, const World& world, const View& view) 
     for (const Shot& shot : world.Shots()) {
         const atlas::Sprite& sprite = shot.charged ? atlas::kChargedShot[(tick / 3) % 2] : atlas::kShot[(tick / 3) % 2];
         DrawCentered(sheet, sprite, shot.x, shot.y, view, shot.vx < 0.0f);
+    }
+    for (const EnemyShot& shot : world.EnemyShots()) {
+        DrawCentered(sheet, atlas::kEnemyShot[(tick / 4) % 2], shot.x, shot.y, view);
     }
     // 폭발은 남은 틱에 따라 퍼지며 연기로 바뀐다
     constexpr int kFrames = static_cast<int>(sizeof(atlas::kExplosion) / sizeof(atlas::kExplosion[0]));
