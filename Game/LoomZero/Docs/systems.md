@@ -19,7 +19,7 @@
 
 | 타깃 | 파일 | 내용 |
 |---|---|---|
-| `loomzero_sim` | `Room.*`, `World.*`, `WorldHost.cpp`, `CharacterAnim.*`, `Sound.*`, `Tuning.h` | 헤드리스 시뮬레이션(효과음 레시피 포함). 테스트 실행 파일 `loom_tests_loomzero`(`Tests/LoomZeroTests.cpp`)도 링크한다 |
+| `loomzero_sim` | `Room.*`, `Entities.h`(엔티티 값 구조체), `World.h`·`World.cpp`(읽기·틱 진행·조회), `WorldPhysics.cpp`(몸통 물리·지형 판정), `WorldCombat.cpp`(샷·베기·피격), `WorldRooms.cpp`(문 전환·잡몹 정리와 스폰), `WorldDev.cpp`(테스트·디버그 패널·연습 방용 API), `WorldHost.cpp`(호스트 등록), `WorldInternal.h`(분할 파일 공용 도우미), `Feedback.*`(폭발·불꽃·먼지·잔상·효과음·색수차·흔들림·히트스톱), `CameraRig.*`(화면 크기, 로직·연출 카메라), `CharacterAnim.*`, `Sound.*`, `Tuning.h` | 헤드리스 시뮬레이션(효과음 레시피 포함). 테스트 실행 파일 `loom_tests_loomzero`(`Tests/LoomZeroTests.cpp`)도 링크한다 |
 | `loom_loomzero` | `Main.cpp`, `Renderer.*`, `Art.*`, `AtlasLayout.h` | 데스크톱 실행 파일, 웹 페이지(`loom_loomzero.html`), 안드로이드 공유 라이브러리(`loomzero` 플레이버, 앱 ID `com.loom.loomzero`) |
 | `loom_loomzero_capture` | `Capture.cpp`, `Renderer.*`, `Art.*` | 숨긴 창에서 정해진 입력으로 월드를 돌려 정해진 틱의 화면을 PNG 시트로 남긴다. 게임과 같은 HDR 캔버스·블룸과 UI 레이어로 그리고 화면 배율(`kFrameScale`)에서 최종 패스를 거친 화면을 찍는다. 사용은 `loom_loomzero_capture [slash\|saber\|shot\|hurt\|climb\|pit\|turret\|boss\|spike\|practice\|cut\|justdash\|mark\|zoom\|outdoor] <출력.png>` 이다. 장면은 아래와 같다 |
 
@@ -156,7 +156,7 @@
 ## 물리
 
 - 좌표·시간 단위는 [`coordinates.md`](../../../Docs/coordinates.md) 규약을 따른다. C++ 월드, 호스트 함수, 스크립트가 같은 단위(위치는 충돌 사각형 가운데의 월드 픽셀, 속도 px/s, 가속도 px/s², 시간 길이는 틱)로 값을 주고받는다
-- 몸통(`Body`)은 위치(사각형 가운데), 크기, 속도(px/s), 바라보는 쪽, 바닥 여부다. 플레이어(`Player`)와 잡몹(`Mob`)이 하위 구조체로 갖는다. 샷과 적 탄은 원이고 위치가 원 가운데다. 타일 판정에 쓰는 모서리는 `Left`·`Right`·`Top`·`Bottom`(`World.h`)으로 구한다
+- 몸통(`Body`)은 위치(사각형 가운데), 크기, 속도(px/s), 바라보는 쪽, 바닥 여부다. 플레이어(`Player`)와 잡몹(`Mob`)이 하위 구조체로 갖는다. 샷과 적 탄은 원이고 위치가 원 가운데다. 타일 판정에 쓰는 모서리는 `Left`·`Right`·`Top`·`Bottom`(`Entities.h`)으로 구한다
 - 중력을 더한 뒤 공용 타일 충돌(`framework::MoveBox`, [`tile_collision.md`](../../../Docs/tile_collision.md))로 x 축, y 축 순서로 옮겨 막힌 면에 붙인다. 한 틱에 더하는 양은 `framework::PerTick` 으로 바꾼다. 막힌 축의 속도는 0 이 되고, 바닥에 서면 그 틱의 `grounded` 가 참이다. 직전 틱에 서 있던 몸통은 바닥에 붙여 옮긴다. 한 틱 이동은 타일 한 칸보다 짧아야 한다
 - 방은 `Room::ShapeAt` 으로 칸 모양을 알린다. 고체·문·가시는 꽉 찬 칸, 경사·완만한 경사·반칸 블록은 같은 이름의 바닥 경사 칸이고, 방 왼쪽·오른쪽 바깥은 꽉 찬 칸, 위쪽·아래 바깥은 빈칸이다. 그래서 바닥 줄의 빈칸은 구덩이이고 몸통은 방 아래로 떨어져 나간다. 잡몹의 낭떠러지 판정은 구덩이 가장자리도 낭떠러지로 본다
 - 경사: 몸통은 발 가운데가 빗면에 닿게 서서 오르내린다(한쪽 아래 모서리는 빗면에 묻힌다). 직전 틱에 서 있던 몸통은 내리막에서도 바닥에서 떨어지지 않는다. 경사 칸의 옆 변은 그 높이까지 벽이고(반칸 턱은 뛰어서 넘는다), 경사 칸 아랫변은 머리를 막는다. 가로 속도는 평지와 같고 경사에서 미끄러지지 않는다

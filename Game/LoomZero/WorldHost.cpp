@@ -27,7 +27,7 @@ void World::RegisterHost() {
 
     // 플레이어 점프. 점프할 수 있는지는 스크립트가 정한다. 대시 중에 뛰면 대시를 끝내고 착지할 때까지 대시 속도로 난다
     framework::BindSelf(host, "Jump", players, [this](Player& p) {
-        EmitSfx(Sfx::Jump);
+        feedback_.EmitSfx(Sfx::Jump);
         p.body.vy = -kTuning.jumpSpeed;
         p.body.grounded = false;
         if (p.dashTicks > 0) {
@@ -51,7 +51,7 @@ void World::RegisterHost() {
     // 이번 틱에 누른 좌우 쪽으로, 누르지 않았으면 바라보는 쪽으로 대시한다. 저스트 대시가 켜져 있고 앞 대시가 끝난 뒤 간격이 지났으면
     // 회피 창을 연다(대시 중에 다시 부르면 간격이 차 있어 열리지 않는다)
     framework::BindSelf(host, "Dash", players, [this](Player& p) {
-        EmitSfx(Sfx::Dash);
+        feedback_.EmitSfx(Sfx::Dash);
         if (p.moveX != 0) {
             p.body.facing = p.moveX;
         }
@@ -70,7 +70,7 @@ void World::RegisterHost() {
     framework::BindSelf(host, "WallJump", players, [this](Player& p) {
         const bool kicked = WallJump(p);
         if (kicked) {
-            EmitSfx(Sfx::Jump);
+            feedback_.EmitSfx(Sfx::Jump);
         }
         return kicked;
     });
@@ -82,7 +82,7 @@ void World::RegisterHost() {
     framework::BindSelf(host, "SetCharge(level)", players, [this](Player& p, int64_t level) {
         const int next = static_cast<int>(std::clamp<int64_t>(level, 0, 2));
         if (next == 2 && p.charge != 2) {
-            EmitSfx(Sfx::ChargeReady);
+            feedback_.EmitSfx(Sfx::ChargeReady);
         }
         p.charge = next;
     });
@@ -91,7 +91,7 @@ void World::RegisterHost() {
     framework::BindSelf(host, "SetSaberCharge(level)", players, [this](Player& p, int64_t level) {
         const int next = static_cast<int>(std::clamp<int64_t>(level, 0, 2));
         if (next == 2 && p.saberCharge != 2) {
-            EmitSfx(Sfx::ChargeReady);
+            feedback_.EmitSfx(Sfx::ChargeReady);
         }
         p.saberCharge = next;
     });
@@ -149,7 +149,7 @@ void World::RegisterHost() {
         shot.damage = static_cast<int>(std::max<int64_t>(damage, 0));
         shot.kind = kind >= 0 && kind < kShotKindCount ? static_cast<ShotKind>(kind) : ShotKind::Normal;
         enemyShots_.push_back(shot);
-        EmitSfx(Sfx::EnemyShot);
+        feedback_.EmitSfx(Sfx::EnemyShot);
     });
 
     // 지금 방에서 두 점 사이를 가리는 고체(꽉 찬 칸·경사·문)가 없는지. 원웨이는 가리지 않는다
@@ -311,7 +311,7 @@ void World::RegisterHost() {
     host.AddEnum(std::move(sfx));
     host.Bind("PlaySfx(sfx)", [this](int64_t id) {
         if (id >= 0 && id < kSfxCount) {
-            EmitSfx(static_cast<Sfx>(id));
+            feedback_.EmitSfx(static_cast<Sfx>(id));
         }
     });
 }
