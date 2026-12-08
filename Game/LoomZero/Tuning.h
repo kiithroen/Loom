@@ -46,9 +46,10 @@ struct Tuning {
     // 잡몹이 쏘는 탄의 판정 반지름(지형·플레이어). 그린 탄의 밝은 심지 크기라 바깥 고리와 블룸은 판정 밖이다.
     // 속도와 피해는 스크립트가 쏠 때 정한다
     float enemyShotRadius = 2.0f;
-    // 맞은 잡몹이 번쩍이는 틱, 쓰러진 자리의 폭발이 남는 틱
+    // 맞은 잡몹이 번쩍이는 틱, 쓰러진 자리의 폭발이 남는 틱, 샷을 낸 버스터 끝에 머즐 플래시가 남는 틱
     int hitFlashTicks = 6;
     int explosionTicks = 18;
+    int muzzleFlashTicks = 6;
     // 플레이어 체력과 피격. 맞으면 hurtTicks 틱 동안 입력 대신 맞은 쪽 반대로 hurtKnockSpeed 로 밀리고(처음에 위로 hurtLiftSpeed 로 튄다),
     // 맞은 뒤 invulnTicks 틱 동안 다시 맞지 않는다
     int playerMaxHp = 10;

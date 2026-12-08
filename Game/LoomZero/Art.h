@@ -37,8 +37,8 @@ public:
 
     // 왼쪽 위 (x, y) 에 그린다. flipX 면 좌우를 뒤집고, flash 면 흰 실루엣 사본을 그린다(tint 를 곱하면 한 색 실루엣이다)
     void Draw(const atlas::Sprite& sprite, int x, int y, bool flipX = false, bool flash = false, Color tint = WHITE) const;
-    // 스프라이트 안의 (sx, sy) 부터 w x h 만 (x, y) 에 그린다
-    void DrawPart(const atlas::Sprite& sprite, int sx, int sy, int w, int h, int x, int y) const;
+    // 스프라이트 안의 (sx, sy) 부터 w x h 만 (x, y) 에 그린다. flipX 면 잘라 낸 그 부분을 좌우로 뒤집는다
+    void DrawPart(const atlas::Sprite& sprite, int sx, int sy, int w, int h, int x, int y, bool flipX = false) const;
     // 타일셋의 타일 번호 id(LDtk 타일 번호) 칸 하나를 왼쪽 위 (x, y) 에 그린다. 칸보다 작은 그림도 칸 전체를 그린다(나머지는 투명하다)
     void DrawTileId(int id, int x, int y, bool flipX = false, bool flipY = false) const;
     // set 의 frame 을 피벗이 (x, y)에 오게 그린다(framework::DrawAnimFrame). 이 시트가 set 의 텍스처를 올리지 않았거나

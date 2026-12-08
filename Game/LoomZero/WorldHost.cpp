@@ -66,7 +66,7 @@ void World::RegisterHost() {
     framework::BindSelf(host, "WallJump", players, [this](Player& p) { return WallJump(p); });
 
     // 플레이어 샷. 언제 일반 샷·차지샷을 쏠지, 충전이 몇 단계인지는 스크립트가 정한다. Fire 는 샷이 나갔는지 돌려준다
-    framework::BindSelf(host, "Fire(charged)", players, [this](const Player& p, bool charged) { return Fire(p, charged); });
+    framework::BindSelf(host, "Fire(charged)", players, [this](Player& p, bool charged) { return Fire(p, charged); });
     framework::BindSelf(host, "SetCharge(level)", players, [](Player& p, int64_t level) {
         p.charge = static_cast<int>(std::clamp<int64_t>(level, 0, 2));
     });

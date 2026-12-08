@@ -69,6 +69,10 @@ constexpr float kExplosionLightIntensity = 3.0f;
 constexpr float kExplosionLightRadius = 64.0f;
 // 같은 틱에 이 거리(화면 픽셀) 안에 생긴 폭발은 점광원 하나로 합친다
 constexpr float kExplosionMergeDistance = 64.0f;
+// 차지샷 머즐 플래시 점광원. 쏜 틱에 가장 밝고 남은 틱 비율의 제곱으로 준다. 일반 샷 플래시는 자잘하므로 발광 텍셀로만 빛낸다
+constexpr Color kMuzzleLightColor{138, 230, 224, 255};
+constexpr float kMuzzleLightIntensity = 2.0f;
+constexpr float kMuzzleLightRadius = 56.0f;
 // 캐릭터(플레이어·잡몹) 스프라이트의 림 라이트 세기와 안쪽으로 번지는 띠 폭. 덧그리는 잔상은 받지 않는다
 constexpr float kCharacterRim = 1.0f;
 constexpr float kCharacterRimWidth = 1.5f;
@@ -356,6 +360,50 @@ void DrawCentered(const SpriteSheet& sheet, const atlas::Sprite& sprite, float x
     sheet.Draw(sprite, ScreenX(x, view) - sprite.w / 2, ScreenY(y, view) - sprite.h / 2, flipX);
 }
 
+// 샷을 낸 뒤 지난 틱 수(낸 틱의 화면이 0). 머즐 플래시를 그리는 동안(muzzleFlashTicks 틱)이 아니면 -1 이다
+int MuzzleAge(const Player& player, int64_t tick) {
+    if (player.muzzleTick < 0 || player.deadTicks > 0) {
+        return -1;
+    }
+    const int64_t age = tick - player.muzzleTick;
+    return age >= 0 && age < kTuning.muzzleFlashTicks ? static_cast<int>(age) : -1;
+}
+
+// 버스터 끝(바라보는 쪽 몸통 끝, 몸통 가운데 높이)에 머즐 플래시를 그린다. 그림 뒤끝이 몸통에 한 텍셀 겹치고,
+// 프레임은 플래시 틱을 프레임 수로 고르게 나눠 지난 틱 수로 고른다
+void DrawMuzzleFlash(const SpriteSheet& sheet, const Player& player, const View& view, int64_t tick) {
+    const int age = MuzzleAge(player, tick);
+    if (age < 0) {
+        return;
+    }
+    const auto& frames = player.muzzleCharged ? atlas::kChargedMuzzle : atlas::kMuzzle;
+    constexpr int kFrames = static_cast<int>(std::size(atlas::kMuzzle));
+    const int frame = std::min(kFrames - 1, age * kFrames / std::max(1, kTuning.muzzleFlashTicks));
+    const atlas::Sprite& sprite = frames[frame];
+    const Body& b = player.body;
+    const int x = b.facing > 0 ? ScreenX(Right(b), view) - 1 : ScreenX(Left(b), view) + 1 - sprite.w;
+    sheet.Draw(sprite, x, ScreenY(b.y, view) - sprite.h / 2, b.facing < 0);
+}
+
+// 샷 그림(sprite, DrawCentered 로 그린다) 뒤끝에 한 텍셀 겹쳐 꼬리를 붙인다. 꼬리는 낸 자리에서 간 거리만큼만 샷 쪽 끝부터 보여
+// 버스터 뒤로 늘어나지 않는다. 튕겨 나간 샷은 비스듬히 날아가므로 꼬리 없이 그린다
+void DrawShotTrail(const SpriteSheet& sheet, const Shot& shot, const atlas::Sprite& sprite, const atlas::Sprite& trail, const View& view) {
+    if (shot.deflected) {
+        return;
+    }
+    const int len = std::min(trail.w, static_cast<int>(std::fabs(shot.x - shot.startX)));
+    if (len <= 0) {
+        return;
+    }
+    const int left = ScreenX(shot.x, view) - sprite.w / 2;
+    const int top = ScreenY(shot.y, view) - trail.h / 2;
+    if (shot.vx >= 0.0f) {
+        sheet.DrawPart(trail, trail.w - len, 0, len, trail.h, left + 1 - len, top);
+    } else {
+        sheet.DrawPart(trail, trail.w - len, 0, len, trail.h, left + sprite.w - 1, top, true);
+    }
+}
+
 void DrawPlayer(const SpriteSheet& sheet, const World& world, const Player& player, const View& view, int64_t tick) {
     if (player.deadTicks > 0) {
         return;
@@ -381,6 +429,7 @@ void DrawPlayer(const SpriteSheet& sheet, const World& world, const Player& play
     if (!drawn) {
         DrawBoxShape(b, view, flash ? WHITE : kPlayer);
     }
+    DrawMuzzleFlash(sheet, player, view, tick);
 
     // 충전 중이면 불꽃 셋이 몸 둘레를 돈다. 다 모으면 모양·색이 바뀌고 더 빨리 돈다. 버스터 충전은 시계 방향, 세이버 충전은 반대 방향으로
     // 조금 안쪽을 돌아 둘을 함께 모아도 구별된다
@@ -505,6 +554,21 @@ void AddExplosionLights(const World& world, const View& view, std::span<framewor
     }
 }
 
+// 차지샷 머즐 플래시가 그려지는 동안 그 자리(버스터 끝 조금 앞)에 점광원을 더한다
+void AddMuzzleLight(const World& world, const View& view, std::span<framework::PointLight> lights, int& count) {
+    const Player& p = world.PlayerState();
+    const int age = MuzzleAge(p, world.TickCount());
+    if (age < 0 || !p.muzzleCharged) {
+        return;
+    }
+    const Body& b = p.body;
+    const float x = (b.facing > 0 ? Right(b) : Left(b)) + static_cast<float>(b.facing) * 3.0f;
+    const float left = 1.0f - static_cast<float>(age) / static_cast<float>(std::max(1, kTuning.muzzleFlashTicks));
+    AddLight({view.ToCanvas(static_cast<float>(ScreenX(x, view)), static_cast<float>(ScreenY(b.y, view))), kMuzzleLightRadius * view.zoom,
+              kMuzzleLightColor, kMuzzleLightIntensity * left * left},
+             lights, count);
+}
+
 // 방 타일 중 화면(HUD 아래 방 영역)에 걸친 것을 목록 순서대로 그린다. HUD 뒤에만 걸친 타일은 건너뛴다
 void DrawRoomTiles(const SpriteSheet& sheet, const std::vector<RoomTile>& tiles, const View& view) {
     const int top = view.y + kHudHeight;
@@ -626,7 +690,9 @@ void DrawActors(const SpriteSheet& sheet, const World& world, const View& view) 
     DrawPlayer(sheet, world, world.PlayerState(), view, tick);
     UseCharacterRim(false);
     for (const Shot& shot : world.Shots()) {
-        const atlas::Sprite& sprite = shot.charged ? atlas::kChargedShot[(tick / 3) % 2] : atlas::kShot[(tick / 3) % 2];
+        const auto phase = static_cast<size_t>((tick / 3) % 2);
+        const atlas::Sprite& sprite = shot.charged ? atlas::kChargedShot[phase] : atlas::kShot[phase];
+        DrawShotTrail(sheet, shot, sprite, shot.charged ? atlas::kChargedTrail[phase] : atlas::kShotTrail[phase], view);
         DrawCentered(sheet, sprite, shot.x, shot.y, view, shot.vx < 0.0f);
     }
     for (const EnemyShot& shot : world.EnemyShots()) {
@@ -686,11 +752,12 @@ void RenderWorld(const World& world, const SpriteSheet& sheet, const RenderOverl
     prevView.x -= framework::SnapToPixel(transition.prevOffsetX);
     prevView.y -= framework::SnapToPixel(transition.prevOffsetY);
     {
-        // 방과 캐릭터가 같은 빛을 받는다. 칸이 모자라면 뒤엣것이 빠지므로 짧고 눈에 띄는 폭발을 먼저, 지금 방 횃불,
+        // 방과 캐릭터가 같은 빛을 받는다. 칸이 모자라면 뒤엣것이 빠지므로 짧고 눈에 띄는 폭발·차지샷 머즐 플래시를 먼저, 지금 방 횃불,
         // 스크롤 중이면 옛 방 횃불 순서로 더한다
         std::array<framework::PointLight, framework::kMaxPointLights> lights{};
         int count = 0;
         AddExplosionLights(world, view, lights, count);
+        AddMuzzleLight(world, view, lights, count);
         AddTorchLights(world, world.CurrentRoomIndex(), view, lights, count);
         if (scrolling) {
             AddTorchLights(world, transition.fromRoom, prevView, lights, count);

@@ -1002,8 +1002,9 @@ int World::SpawnStressMobs(int count) {
 }
 
 // 바라보는 쪽 몸통 바로 옆, 몸통 가운데 높이에 샷을 낸다. 일반 샷은 화면에 maxShots 발이 있으면 나가지 않고,
-// 차지샷은 모은 것을 잃지 않게 그 제한을 받지 않는다
-bool World::Fire(const Player& player, bool charged) {
+// 차지샷은 모은 것을 잃지 않게 그 제한을 받지 않는다. 머즐 플래시는 낸 틱을 적어 두고 렌더러가 지난 틱 수로 그린다
+// (효과 틱보다 먼저 쏘아도 정한 틱 수만큼 그려진다)
+bool World::Fire(Player& player, bool charged) {
     if (!charged) {
         const auto normal = std::count_if(shots_.begin(), shots_.end(), [](const Shot& s) { return !s.charged; });
         if (normal >= kTuning.maxShots) {
@@ -1018,7 +1019,10 @@ bool World::Fire(const Player& player, bool charged) {
     shot.vx = static_cast<float>(b.facing) * kTuning.shotSpeed;
     shot.damage = charged ? kTuning.chargedShotDamage : kTuning.shotDamage;
     shot.charged = charged;
+    shot.startX = shot.x;
     shots_.push_back(shot);
+    player.muzzleTick = tick_;
+    player.muzzleCharged = charged;
     return true;
 }
 

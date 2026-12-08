@@ -81,11 +81,11 @@ void SpriteSheet::Draw(const atlas::Sprite& sprite, int x, int y, bool flipX, bo
     atlas_->Draw(Rect(sprite.x, sprite.y, sprite.w, sprite.h), x, y, flipX, false, flash, tint);
 }
 
-void SpriteSheet::DrawPart(const atlas::Sprite& sprite, int sx, int sy, int w, int h, int x, int y) const {
+void SpriteSheet::DrawPart(const atlas::Sprite& sprite, int sx, int sy, int w, int h, int x, int y, bool flipX) const {
     if (w <= 0 || h <= 0 || !atlas_) {
         return;
     }
-    atlas_->Draw(Rect(sprite.x + sx, sprite.y + sy, w, h), x, y, false, false, false, WHITE);
+    atlas_->Draw(Rect(sprite.x + sx, sprite.y + sy, w, h), x, y, flipX, false, false, WHITE);
 }
 
 bool SpriteSheet::DrawFrame(const framework::SpriteAnimSet& set, int frame, int x, int y, bool flipX, bool flash,

@@ -7,7 +7,7 @@ Game/LoomZero/Assets/tileset.png, 둘의 사각형 표 Game/LoomZero/AtlasLayout
 맞은 순간 번쩍임에 쓰는 흰 실루엣 사본은 실행 때 framework::AtlasTexture 가 붙인다.
 캐릭터는 여기서 그리지 않고 Aseprite 원본(Game/LoomZero/Sprites/)을 시트로 내보낸다(Tools/export_aseprite.py).
 모두 오른쪽을 보고 그리며 왼쪽은 그릴 때 뒤집는다.
-빛나는 픽셀(탄·폭발·충전 불꽃)은 SPRITE_GLOW 의 스프라이트·팔레트 문자에 발광 배율을 주면 발광 텍셀(알파 255 - n,
+빛나는 픽셀(탄·꼬리·머즐 플래시·폭발·충전 불꽃)은 SPRITE_GLOW 의 스프라이트·팔레트 문자에 발광 배율을 주면 발광 텍셀(알파 255 - n,
 Framework/SpriteGlow.h)로 쓴다.
 
 사용: python Tools/generate_loomzero_atlas.py [--preview 미리보기.png]
@@ -77,6 +77,10 @@ SPRITE_GLOW = {
     "Explosion": {"W": 4.0, "y": 3.0, "o": 2.0, "R": 1.5},
     "Spark": {"W": 3.0, "y": 2.0, "C": 2.0},
     "SaberSpark": {"W": 3.0, "m": 2.0, "M": 2.5},
+    "Muzzle": {"W": 3.0, "y": 2.0, "o": 1.5},
+    "ChargedMuzzle": {"W": 3.0, "C": 2.0, "c": 1.5},
+    "ShotTrail": {"y": 2.0, "o": 1.5},
+    "ChargedTrail": {"C": 2.0, "c": 1.5},
     "Torch": {"W": 3.0, "y": 2.0, "o": 1.5},
 }
 
@@ -246,6 +250,114 @@ def projectile_sprites():
         "Explosion": explosion,
         "Spark": spark,
         "SaberSpark": saber_spark,
+    }
+
+
+def buster_effect_sprites():
+    """버스터 머즐 플래시와 샷 꼬리. 모두 오른쪽(쏘는 쪽)을 보고 그린다.
+
+    머즐 플래시는 쏜 틱부터 차례로 트는 세 프레임이고, 왼쪽 끝이 버스터 끝에 닿는다. 꼬리는 오른쪽 끝이 샷 그림의 뒤끝에
+    한 텍셀 겹쳐 붙고, 렌더러가 샷이 낸 자리에서 간 거리만큼 오른쪽부터 잘라 그린다. 두 프레임은 샷 그림과 같은 주기로 번갈아 반짝인다."""
+    muzzle = [
+        grid_from([
+            "..o....",
+            "..yo.o.",
+            ".yWWy..",
+            "oyWWWWy",
+            ".yWWy..",
+            "..yo.o.",
+            "..o....",
+        ]),
+        grid_from([
+            ".......",
+            "...o...",
+            "..yWo..",
+            ".oWWWy.",
+            "..yWo..",
+            "...o...",
+            ".......",
+        ]),
+        grid_from([
+            ".......",
+            ".......",
+            "...o...",
+            "..oyo..",
+            "...o...",
+            ".......",
+            ".......",
+        ]),
+    ]
+    # 차지샷 머즐: 앞으로 긴 십자 빛살과 심지(첫 프레임), 퍼지는 고리(둘째), 흩어지는 고리 조각(셋째)
+    charged_muzzle = []
+    cx, cy = 4, 5
+    for i in range(3):
+        g = Grid(13, 11)
+        for y in range(11):
+            for x in range(13):
+                dx, dy = x - cx, y - cy
+                d = math.hypot(dx, dy)
+                if i == 0:
+                    if d < 1.6:
+                        g.put(x, y, "W")
+                    elif d < 2.9:
+                        g.put(x, y, "C")
+                    elif dy == 0 and -2 <= dx <= 8:
+                        g.put(x, y, "W" if dx <= 5 else "C")
+                    elif dx == 0 and abs(dy) <= 5:
+                        g.put(x, y, "C" if abs(dy) <= 3 else "c")
+                    elif abs(dx) == abs(dy) and d < 4.4:
+                        g.put(x, y, "c")
+                elif i == 1:
+                    if d < 1.2:
+                        g.put(x, y, "W")
+                    elif d < 2.0:
+                        g.put(x, y, "C")
+                    elif 3.4 <= d < 4.6:
+                        g.put(x, y, "C" if hash2(x, y, 7) % 3 else "c")
+                    elif dy == 0 and 5 <= dx <= 8:
+                        g.put(x, y, "c")
+                else:
+                    if 4.4 <= d < 5.4 and hash2(x, y, 11) % 2 == 0:
+                        g.put(x, y, "c")
+                    elif d < 0.8:
+                        g.put(x, y, "C")
+        charged_muzzle.append(g)
+    # 일반 샷 꼬리: 샷 쪽(오른쪽)으로 갈수록 밝고 촘촘하며 먼 쪽은 꺼져 가는 불씨다
+    shot_trail = [
+        grid_from([
+            "........o.",
+            "n.n.oooyyy",
+            "......o...",
+        ]),
+        grid_from([
+            "......o...",
+            ".n.noooyyy",
+            "........o.",
+        ]),
+    ]
+    # 차지샷 꼬리: 샷 그림의 어두운 꼬리(가운데 세 줄)에서 이어지는 가는 줄기다. 가운데 줄(2행)이 그 꼬리의 가운데 줄과 같은 높이이고,
+    # 뒤로 갈수록 가늘고 성기다. 앞쪽 위아래에 밝은 부스러기가 가끔 튄다
+    charged_trail = []
+    width = 16
+    for phase in range(2):
+        g = Grid(width, 6)
+        for x in range(width):
+            t = (x + 1) / width
+            h = hash2(x, 0, 3 + phase)
+            if t > 0.35 or h % 3 == 0:
+                g.put(x, 2, "C" if t > 0.5 and h % 5 == 0 else ("c" if t > 0.45 else "b"))
+            for y in (1, 3):
+                if t > 0.55 and hash2(x, y, 3 + phase) % 3 != 0:
+                    g.put(x, y, "b")
+            for y in (0, 4):
+                if t > 0.6 and hash2(x, y, 5 + phase) % 6 == 0:
+                    g.put(x, y, "C")
+        charged_trail.append(g)
+    return {
+        "Muzzle": muzzle,
+        "ChargedMuzzle": charged_muzzle,
+        "ShotTrail": shot_trail,
+        "ChargedTrail": charged_trail,
     }
 
 
@@ -552,6 +664,7 @@ def grid_tile_sprites():
 def all_sprites():
     groups = {}
     groups.update(projectile_sprites())
+    groups.update(buster_effect_sprites())
     groups.update(door_sprites())
     groups.update(torch_sprites())
     return groups

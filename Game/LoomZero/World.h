@@ -113,6 +113,8 @@ struct Player {
     Swing swing;               // 지금 베기. 맞거나 쓰러지거나 문을 지나면 버린다
     int charge = 0;            // 그리기용 버스터 충전 단계(0 없음, 1 모으는 중, 2 다 모음). 스크립트가 SetCharge 로 정한다
     int saberCharge = 0;       // 그리기용 세이버 충전 단계(charge 와 같은 뜻). 스크립트가 SetSaberCharge 로 정한다
+    int64_t muzzleTick = -1;   // 그리기용 머즐 플래시: 마지막으로 샷을 낸 월드 틱(-1 은 아직 없음). 그 틱부터 muzzleFlashTicks 틱 동안 그린다
+    bool muzzleCharged = false;  // 마지막으로 낸 샷이 차지샷인지(머즐 플래시 모양)
     CharacterAnim anim;        // World 가 틱 끝마다 PlayerAnimTag(스크립트가 덮었으면 그 태그)를 틀고 한 틱 진행한다
 };
 
@@ -144,6 +146,7 @@ struct Shot {
     int damage = 0;
     bool charged = false;
     bool deflected = false;  // 막는 잡몹에 튕겨 나간 샷. 더는 잡몹을 맞히지 않는다
+    float startX = 0.0f;     // 낸 자리의 가운데 x(그리기용). 꼬리를 낸 자리 뒤로 늘이지 않는다
 };
 
 // 잡몹이 쏜 탄. 스크립트 없이 호스트가 곧게 옮기고 플레이어를 맞힌다. 판정은 원이다
@@ -425,8 +428,8 @@ private:
     bool DropThrough(Body& body) const;
     // 켜진 베기 상자와 겹친, 이번 베기에 아직 맞지 않은 잡몹을 잡몹 테이블 순서로 모두 맞힌다
     void PlayerAttack();
-    // 플레이어 샷을 낸다. 일반 샷이 화면에 maxShots 발이면 내지 않고 false 다
-    bool Fire(const Player& player, bool charged);
+    // 플레이어 샷을 낸다. 일반 샷이 화면에 maxShots 발이면 내지 않고 false 다. 나가면 머즐 플래시 틱(muzzleTick)을 지금 틱으로 둔다
+    bool Fire(Player& player, bool charged);
     void MoveShots();
     void MoveEnemyShots();
     bool OutOfView(float x, float y, float radius) const;

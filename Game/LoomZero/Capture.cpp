@@ -62,11 +62,17 @@ constexpr int kSlashTickLimit = 900;
 constexpr std::string_view kSlashRoom = "Stage2";
 constexpr std::array<std::string_view, 3> kAttackTags{"slash1", "slash2", "airslash"};
 // shot 장면: kShotPressTicks 에 일반 샷을 한 발씩 쏘고, kChargeStart 부터 kChargeRelease 직전까지 샷 키를 누르고 있다가 뗀다.
-// 누르고 있는 틱 수는 스크립트의 CHARGE_FULL 보다 넉넉하다. kShotTicks 의 화면을 찍는다
+// 누르고 있는 틱 수는 스크립트의 CHARGE_FULL 보다 넉넉하다. 이어 kShotWalkTick 부터 오른쪽으로 걸어 왼쪽 문에서 떨어진 뒤(문에 붙어 왼쪽을
+// 누르면 전환이 시작된다) kShotTurnTick 한 틱 왼쪽을 눌러 돌아서고 kShotLeftTick 에 왼쪽으로 한 발 쏜다.
+// kShotTicks 의 화면을 찍는다: 첫 샷·차지샷·왼쪽 샷을 낸 틱부터 두 틱마다 세 장(머즐 플래시 세 프레임과 자라는 꼬리), 일반 샷 세 발이
+// 날아가는 장면, 다 모은 충전, 날아가는 차지샷
 constexpr std::array<int, 3> kShotPressTicks{10, 16, 22};
 constexpr int kChargeStart = 50;
 constexpr int kChargeRelease = 140;
-constexpr std::array<int, 9> kShotTicks{12, 18, 26, 34, 70, 130, 142, 148, 156};
+constexpr int kShotWalkTick = 160;
+constexpr int kShotTurnTick = 180;
+constexpr int kShotLeftTick = 182;
+constexpr std::array<int, 12> kShotTicks{10, 12, 14, 26, 130, 140, 142, 144, 156, 182, 184, 186};
 // climb·pit 장면: 전환 스크롤은 kScrollCaptureEvery 틱마다, climb 은 그 밖에 카메라 y 가 지난 장면보다 kClimbCaptureStep 픽셀 이상 움직이면 찍는다.
 // 오르고 내릴 때 카메라 y 가 각각 화면 높이의 절반 이상 움직여야 한다. 바닥에 내려선 뒤 kClimbSettleTicks 틱에 끝낸다
 constexpr std::string_view kClimbFromRoom = "Stage2";
@@ -252,13 +258,14 @@ loomzero::Input HurtBot(const loomzero::World& world, float lastX, int /*tick*/)
     return in;
 }
 
-// shot 장면의 입력. 제자리에 서서 일반 샷은 누른 틱에만 누르고 다음 틱에 떼고, 차지샷은 오래 누르고 있다가 뗀다
+// shot 장면의 입력. 제자리에 서서 일반 샷은 누른 틱에만 누르고 다음 틱에 떼고, 차지샷은 오래 누르고 있다가 뗀다. 끝에 왼쪽으로 돌아 한 발 쏜다
 loomzero::Input ShotBot(int tick) {
     loomzero::Input in;
     for (int at : kShotPressTicks) {
         in.shotPressed = in.shotPressed || tick == at;
     }
-    in.shotPressed = in.shotPressed || tick == kChargeStart;
+    in.moveX = tick == kShotTurnTick ? -1 : (tick >= kShotWalkTick && tick < kShotTurnTick ? 1 : 0);
+    in.shotPressed = in.shotPressed || tick == kChargeStart || tick == kShotLeftTick;
     in.shotHeld = in.shotPressed || (tick >= kChargeStart && tick < kChargeRelease);
     return in;
 }

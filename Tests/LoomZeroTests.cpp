@@ -1702,6 +1702,90 @@ bool RunChargeShotTest(std::string& reason) {
     return NoRuntimeErrors(world.RuntimeErrors(), reason);
 }
 
+// 샷이 나간 틱을 머즐 플래시 틱(muzzleTick)으로 적고(차지샷이면 muzzleCharged), 나가지 않은 샷(maxShots)은 적지 않는다.
+// 샷은 낸 자리 x(startX)를 지닌다. 다시 시작하면 머즐 플래시 틱이 지워진다
+bool RunShotMuzzleTest(std::string& reason) {
+    loomzero::World world;
+    if (!MakeWorld(world, kFlatRoom, reason)) {
+        return false;
+    }
+    if (!StepUntilGrounded(world, Hold(0))) {
+        reason = "시작 바닥에 서지 않았다";
+        return false;
+    }
+    const loomzero::Player& player = world.PlayerState();
+    const loomzero::Body& body = player.body;
+    const std::vector<loomzero::Shot>& shots = world.Shots();
+    if (player.muzzleTick != -1) {
+        reason = "아직 쏘지 않았는데 머즐 플래시 틱이 있다";
+        return false;
+    }
+    world.Step(PressShot());
+    if (shots.size() != 1 || player.muzzleTick != world.TickCount() || player.muzzleCharged) {
+        reason = "일반 샷을 낸 틱이 머즐 플래시 틱으로 적히지 않았거나 차지샷으로 적혔다";
+        return false;
+    }
+    const float spawnX = Right(body) + kTuning.shotRadius;
+    if (std::fabs(shots.front().startX - spawnX) > kEps || std::fabs(shots.front().x - (spawnX + PerTick(kTuning.shotSpeed))) > kEps) {
+        reason = "샷의 낸 자리 x 가 몸통 오른쪽 끝 + 반지름이 아니다";
+        return false;
+    }
+    // maxShots 발이 날아가는 동안 누른 샷은 나가지 않고 머즐 플래시 틱도 그대로다
+    int64_t lastFired = player.muzzleTick;
+    for (int i = 1; i < kTuning.maxShots + 2; ++i) {
+        world.Step(Hold(0));
+        const size_t before = shots.size();
+        world.Step(PressShot());
+        const bool fired = shots.size() > before;
+        if (fired) {
+            lastFired = world.TickCount();
+        }
+        if (player.muzzleTick != lastFired) {
+            reason = fired ? "나간 샷의 틱이 머즐 플래시 틱으로 적히지 않았다" : "나가지 않은 샷이 머즐 플래시 틱을 바꿨다";
+            return false;
+        }
+    }
+    if (static_cast<int>(shots.size()) != kTuning.maxShots) {
+        reason = "검사 배치가 틀렸다: maxShots 에 이르지 않았다";
+        return false;
+    }
+    // 다 모은 차지샷을 떼면 그 틱이 차지샷 머즐 플래시로 적힌다. 낸 자리는 차지샷 반지름만큼 몸통 밖이다
+    for (int t = 0; t < kTickLimit && !shots.empty(); ++t) {
+        world.Step(Hold(0));
+    }
+    world.Step(PressShot());
+    for (int t = 0; t < kTickLimit && player.charge < 2; ++t) {
+        world.Step(HoldShot());
+    }
+    world.Step(Hold(0));
+    if (ChargedShots(world) != 1 || player.muzzleTick != world.TickCount() || !player.muzzleCharged) {
+        reason = "차지샷을 낸 틱이 차지샷 머즐 플래시로 적히지 않았다";
+        return false;
+    }
+    for (const loomzero::Shot& shot : shots) {
+        if (shot.charged && std::fabs(shot.startX - (Right(body) + kTuning.chargedShotRadius)) > kEps) {
+            reason = "차지샷의 낸 자리 x 가 몸통 오른쪽 끝 + 차지샷 반지름이 아니다";
+            return false;
+        }
+    }
+    // 왼쪽을 보면 낸 자리는 몸통 왼쪽 끝 - 반지름이다
+    for (int t = 0; t < kTickLimit && !shots.empty(); ++t) {
+        world.Step(Hold(0));
+    }
+    world.Step(Hold(-1));
+    world.Step(PressShot());
+    if (shots.size() != 1 || std::fabs(shots.front().startX - (Left(body) - kTuning.shotRadius)) > kEps || player.muzzleCharged) {
+        reason = "왼쪽을 볼 때 샷의 낸 자리 x 가 몸통 왼쪽 끝 - 반지름이 아니거나 차지샷으로 적혔다";
+        return false;
+    }
+    world.Reset();
+    if (player.muzzleTick != -1) {
+        reason = "Reset 뒤에 머즐 플래시 틱이 남았다";
+        return false;
+    }
+    return NoRuntimeErrors(world.RuntimeErrors(), reason);
+}
+
 // kShotRoom 의 플레이어와 잡몹 사이(8번째 칸)에 바닥부터 네 칸 높이 벽을 세운다
 constexpr std::string_view kShotWallRoom =
     "####################\n"
@@ -8365,6 +8449,7 @@ void RunLoomZeroTests(int& passed, int& failed) {
     RunTest("LoomZero/door_transition", RunDoorTransitionTest, passed, failed);
     RunTest("LoomZero/shot_fire", RunShotFireTest, passed, failed);
     RunTest("LoomZero/charge_shot", RunChargeShotTest, passed, failed);
+    RunTest("LoomZero/shot_muzzle", RunShotMuzzleTest, passed, failed);
     RunTest("LoomZero/shot_through_wall", RunShotThroughWallTest, passed, failed);
     RunTest("LoomZero/shot_kills_mob", RunShotKillsMobTest, passed, failed);
     RunTest("LoomZero/killed_spawn_respawn", RunKilledSpawnRespawnTest, passed, failed);
