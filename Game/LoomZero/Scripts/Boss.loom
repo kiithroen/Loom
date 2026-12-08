@@ -16,6 +16,11 @@ script Boss
     const float SHOT_SPEED = 96.0;
     // 플레이어가 이 가로 거리(몸통 가운데끼리) 안에 있으면 뛰어들기 대신 뿔로 찌른다(시트의 ram 태그, 찌르는 프레임의 attack 상자)
     const float RAM_RANGE = 56.0;
+    // 등장 연출: 보스를 INTRO_ZOOM 배로 당겨 INTRO_HOLD 동안 보여 준 뒤 INTRO_RETURN 동안 플레이어 화면으로 돌아온다(합쳐 1초)
+    const float INTRO_ZOOM = 1.5;
+    const int INTRO_IN = 0.25s;
+    const int INTRO_HOLD = 0.6s;
+    const int INTRO_RETURN = 0.4s;
 
     initial state Intro
     {
@@ -24,7 +29,12 @@ script Boss
             SetSize(WIDTH, HEIGHT);
             SetHp(HP);
             SetContactDamage(DAMAGE);
-            wait 1.0s;
+            CameraFocus(self.Pos, INTRO_IN);
+            CameraZoom(INTRO_ZOOM, INTRO_IN);
+            wait INTRO_HOLD;
+            CameraFollow(INTRO_RETURN);
+            CameraZoom(1.0, INTRO_RETURN);
+            wait INTRO_RETURN;
             go Phase1;
         }
     }

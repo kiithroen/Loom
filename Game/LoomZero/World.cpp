@@ -221,6 +221,10 @@ void World::Respawn() {
     enemyShots_.clear();
     explosions_.clear();
     aberration_.Clear();
+    zoom_ = {1.0f, 1.0f};
+    focusWeight_ = {};
+    focusX_ = {};
+    focusY_ = {};
     SpawnPlayerScript();
     UpdateCamera();
     CullAndSpawnMobs();
@@ -241,6 +245,11 @@ void World::Send(int instance, std::string_view event) {
 void World::Step(const Input& input) {
     ++tick_;
     aberration_.Step();
+    // 연출 카메라는 문 전환·쓰러짐과 상관없이 틱마다 옮긴다. 이번 틱 스크립트가 새로 건 보간은 다음 틱부터 옮겨진다
+    zoom_.Step();
+    focusWeight_.Step();
+    focusX_.Step();
+    focusY_.Step();
     if (transition_.phase != TransitionPhase::None) {
         // 전환 중에는 스크립트와 물리를 멈추고 누른 이벤트를 버린다. 키 이전 상태는 그대로 두어 전환 중에 뗀 키는 전환 뒤 첫 틱에 뗀 이벤트로 간다.
         // 그래서 스크립트가 받는 누름·뗌은 짝이 맞는다
@@ -787,6 +796,63 @@ bool World::DropThrough(Body& body) const {
     body.y += kDropNudge;
     body.grounded = false;
     return true;
+}
+
+float CameraTween::Value() const {
+    if (elapsed >= ticks) {
+        return to;
+    }
+    const float t = static_cast<float>(elapsed) / static_cast<float>(ticks);
+    return from + (to - from) * t * t * (3.0f - 2.0f * t);
+}
+
+void CameraTween::Start(float target, int durationTicks) {
+    from = Value();
+    to = target;
+    ticks = std::max(0, durationTicks);
+    elapsed = 0;
+}
+
+void World::ZoomCamera(float zoom, int ticks) {
+    zoom_.Start(std::clamp(zoom, kMinCameraZoom, kMaxCameraZoom), ticks);
+}
+
+void World::FocusCamera(float x, float y, int ticks) {
+    // 추적 중이었으면 초점 점을 바로 두고 섞는 비율만 옮긴다. 초점이 있었으면 그 점에서 새 점으로 옮긴다
+    if (focusWeight_.to == 0.0f && focusWeight_.Done()) {
+        focusX_.Start(x, 0);
+        focusY_.Start(y, 0);
+    } else {
+        focusX_.Start(x, ticks);
+        focusY_.Start(y, ticks);
+    }
+    focusWeight_.Start(1.0f, ticks);
+}
+
+void World::FollowCamera(int ticks) { focusWeight_.Start(0.0f, ticks); }
+
+RenderCamera World::ViewCamera() const {
+    const float weight = focusWeight_.Value();
+    const float zoom = zoom_.Value();
+    if (zoom == 1.0f && weight == 0.0f) {
+        return {static_cast<float>(cameraX_), static_cast<float>(cameraY_), 1.0f};
+    }
+    RenderCamera cam;
+    cam.zoom = zoom;
+    const float logicX = static_cast<float>(cameraX_) + static_cast<float>(kVirtualWidth) * 0.5f;
+    const float logicY = static_cast<float>(cameraY_) + static_cast<float>(kViewHeight) * 0.5f;
+    cam.x = logicX + (focusX_.Value() - logicX) * weight - cam.Width() * 0.5f;
+    cam.y = logicY + (focusY_.Value() - logicY) * weight - cam.Height() * 0.5f;
+    if (transition_.phase != TransitionPhase::Scrolling) {
+        // 축마다 방이 보이는 폭보다 넓으면 방 안으로 자르고, 좁으면 방을 가운데 둔다
+        auto fit = [](float pos, float view, float room) {
+            return room >= view ? std::clamp(pos, 0.0f, room - view) : (room - view) * 0.5f;
+        };
+        const Room& room = CurrentRoom();
+        cam.x = fit(cam.x, cam.Width(), room.PixelWidth());
+        cam.y = fit(cam.y, cam.Height(), room.PixelHeight());
+    }
+    return cam;
 }
 
 // 플레이어 몸통 가운데를 화면(HUD 아래 영역) 가운데에 두되 방 밖을 비추지 않게 가로·세로를 따로 자르고 정수 픽셀로 반올림한다

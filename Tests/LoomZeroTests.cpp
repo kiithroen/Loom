@@ -7407,6 +7407,237 @@ bool RunDummySettingsLiveTest(std::string& reason) {
     return NoRuntimeErrors(world.RuntimeErrors(), reason);
 }
 
+// 연출 카메라를 스크립트로 거는 플레이어. 점프는 확대 보간, 대시는 지금 자리로 초점, 샷은 바로 되돌리기다
+constexpr std::string_view kCameraScript = R"(
+script Player
+{
+    const float ZOOM = 2.0;
+    const int ZOOM_TICKS = 10;
+
+    on JumpPressed
+    {
+        CameraZoom(ZOOM, ZOOM_TICKS);
+    }
+
+    on DashPressed
+    {
+        CameraFocus(PlayerPos(), 0);
+    }
+
+    on ShotPressed
+    {
+        CameraFollow(0);
+        CameraZoom(1.0, 0);
+    }
+
+    initial state Idle
+    {
+    }
+}
+)";
+// kCameraScript 의 값(스크립트가 원본이다)
+constexpr float kCameraScriptZoom = 2.0f;
+constexpr int kCameraScriptTicks = 10;
+
+// 줌 아웃해도 방 안에 드는 넓은 방(화면의 3배 x 2배 칸). 플레이어는 바닥 가운데에서 시작한다
+std::string WideCameraRoom() {
+    const int w = loomzero::kViewTilesX * 3;
+    const int h = loomzero::kViewTilesY * 2;
+    std::string text;
+    for (int y = 0; y < h; ++y) {
+        for (int x = 0; x < w; ++x) {
+            const bool wall = x == 0 || x == w - 1 || y == 0 || y == h - 1;
+            text += wall ? '#' : (y == h - 2 && x == w / 2 ? 'P' : '.');
+        }
+        text += '\n';
+    }
+    return text;
+}
+
+bool SameCamera(const loomzero::RenderCamera& cam, const loomzero::World& world) {
+    return cam.zoom == 1.0f && cam.x == static_cast<float>(world.CameraX()) && cam.y == static_cast<float>(world.CameraY());
+}
+
+bool RunCameraZoomScriptTest(std::string& reason) {
+    // 스크립트가 건 확대는 다음 틱부터 옮겨져 ZOOM_TICKS 틱 뒤 정확히 그 배율이 되고, 그동안 배율은 늘기만 한다. 화면 가운데는 로직 카메라 가운데에
+    // 머물고 로직 카메라는 줌과 상관없이 플레이어 규칙 그대로다. 초점은 플레이어 자리로 옮기고, 되돌리면 로직 카메라와 같아진다. Reset 은 연출을 지운다
+    loomzero::World world;
+    std::string err;
+    std::string module(kCameraScript);
+    for (const loomzero::SpawnGlyph& glyph : loomzero::SpawnGlyphs()) {
+        module += "script " + std::string(glyph.script) + " { initial state Idle { } }\n";
+    }
+    if (!world.LoadSource(module, err) || !world.LoadRoomText("wide", WideCameraRoom(), err)) {
+        reason = err;
+        return false;
+    }
+    if (!StepUntilGrounded(world, Hold(0))) {
+        reason = "검사 배치가 틀렸다: 바닥에 서지 않았다";
+        return false;
+    }
+    if (!SameCamera(world.ViewCamera(), world)) {
+        reason = "연출이 없는데 그리기 카메라가 로직 카메라와 다르다";
+        return false;
+    }
+    world.Step(PressJump());
+    float last = world.ViewCamera().zoom;
+    if (last != 1.0f) {
+        reason = "스크립트가 건 확대가 건 틱에 벌써 옮겨졌다";
+        return false;
+    }
+    const loomzero::Room& room = world.CurrentRoom();
+    for (int t = 1; t <= kCameraScriptTicks; ++t) {
+        world.Step(Hold(0));
+        const loomzero::RenderCamera cam = world.ViewCamera();
+        const loomzero::Body& b = world.PlayerState().body;
+        const int logicX = ExpectedCamera(b.x, room.PixelWidth(), static_cast<float>(loomzero::kVirtualWidth));
+        const int logicY = ExpectedCamera(b.y, room.PixelHeight(), static_cast<float>(loomzero::kViewHeight));
+        if (world.CameraX() != logicX || world.CameraY() != logicY) {
+            reason = "줌 중에 로직 카메라가 플레이어 규칙에서 벗어났다";
+            return false;
+        }
+        const float centerX = cam.x + cam.Width() * 0.5f;
+        const float centerY = cam.y + cam.Height() * 0.5f;
+        if (std::fabs(centerX - (static_cast<float>(logicX) + loomzero::kVirtualWidth * 0.5f)) > kEps ||
+            std::fabs(centerY - (static_cast<float>(logicY) + loomzero::kViewHeight * 0.5f)) > kEps) {
+            reason = "줌 중에 그리기 카메라 가운데가 로직 카메라 가운데에서 벗어났다";
+            return false;
+        }
+        if (cam.zoom <= last || (t < kCameraScriptTicks && cam.zoom >= kCameraScriptZoom)) {
+            reason = "확대 보간이 늘기만 하다가 끝 틱에 닿지 않았다 (틱 " + std::to_string(t) + ")";
+            return false;
+        }
+        last = cam.zoom;
+    }
+    if (last != kCameraScriptZoom || world.CameraMoving()) {
+        reason = "확대 보간이 끝났는데 배율이 스크립트 값이 아니다";
+        return false;
+    }
+    world.Step(PressDash());
+    // 초점이 플레이어 자리이되 방 밖을 비추지 않게 잘린 자리다
+    const loomzero::Body& b = world.PlayerState().body;
+    const loomzero::RenderCamera focused = world.ViewCamera();
+    auto fitted = [](float center, float view, float roomSize) { return std::clamp(center - view * 0.5f, 0.0f, roomSize - view); };
+    if (std::fabs(focused.x - fitted(b.x, focused.Width(), room.PixelWidth())) > kEps ||
+        std::fabs(focused.y - fitted(b.y, focused.Height(), room.PixelHeight())) > kEps) {
+        reason = "초점을 플레이어 자리에 바로 두지 않았다";
+        return false;
+    }
+    world.Step(PressShot());
+    world.Step(Hold(0));
+    if (!SameCamera(world.ViewCamera(), world)) {
+        reason = "바로 되돌렸는데 그리기 카메라가 로직 카메라와 다르다";
+        return false;
+    }
+    world.Step(PressJump());
+    world.Step(Hold(0));
+    world.Reset();
+    if (!SameCamera(world.ViewCamera(), world) || world.CameraMoving() || world.CameraZoomTarget() != 1.0f) {
+        reason = "Reset 이 연출 카메라를 지우지 않았다";
+        return false;
+    }
+    return NoRuntimeErrors(world.RuntimeErrors(), reason);
+}
+
+bool RunCameraViewFitTest(std::string& reason) {
+    // 그리기 카메라는 축마다 방이 보이는 폭보다 넓으면 방 안으로 자르고 좁으면 방을 가운데 둔다. 배율은 범위로 자른다.
+    // 따라가기로 되돌리는 보간이 끝나면 로직 카메라와 같다
+    loomzero::World world;
+    if (!MakeWorld(world, kFlatRoom, reason)) {
+        return false;
+    }
+    const loomzero::Room& room = world.CurrentRoom();
+    const float roomW = room.PixelWidth();
+    const float roomH = room.PixelHeight();
+    world.ZoomCamera(0.5f, 0);
+    world.Step(Hold(0));
+    loomzero::RenderCamera cam = world.ViewCamera();
+    if (cam.Width() <= roomW || std::fabs(cam.x - (roomW - cam.Width()) * 0.5f) > kEps ||
+        std::fabs(cam.y - (roomH - cam.Height()) * 0.5f) > kEps) {
+        reason = "방보다 넓은 화면이 방을 가운데 두지 않았다";
+        return false;
+    }
+    world.ZoomCamera(2.0f, 0);
+    world.FocusCamera(0.0f, 0.0f, 0);
+    world.Step(Hold(0));
+    cam = world.ViewCamera();
+    if (std::fabs(cam.x) > kEps || std::fabs(cam.y) > kEps) {
+        reason = "방 왼쪽 위 밖의 초점이 방 안으로 잘리지 않았다";
+        return false;
+    }
+    world.FocusCamera(roomW, roomH, 0);
+    world.Step(Hold(0));
+    cam = world.ViewCamera();
+    if (std::fabs(cam.x + cam.Width() - roomW) > kEps || std::fabs(cam.y + cam.Height() - roomH) > kEps) {
+        reason = "방 오른쪽 아래 밖의 초점이 방 안으로 잘리지 않았다";
+        return false;
+    }
+    world.ZoomCamera(loomzero::kMaxCameraZoom * 10.0f, 0);
+    if (world.CameraZoomTarget() != loomzero::kMaxCameraZoom) {
+        reason = "배율이 최대 배율로 잘리지 않았다";
+        return false;
+    }
+    world.ZoomCamera(loomzero::kMinCameraZoom * 0.1f, 0);
+    if (world.CameraZoomTarget() != loomzero::kMinCameraZoom) {
+        reason = "배율이 최소 배율로 잘리지 않았다";
+        return false;
+    }
+    constexpr int kReturnTicks = 7;  // 자리 잡기 값
+    world.ZoomCamera(1.0f, kReturnTicks);
+    world.FollowCamera(kReturnTicks);
+    for (int t = 0; t < kReturnTicks; ++t) {
+        if (!world.CameraMoving()) {
+            reason = "되돌리는 보간이 일찍 끝났다";
+            return false;
+        }
+        world.Step(Hold(0));
+    }
+    if (world.CameraMoving() || !SameCamera(world.ViewCamera(), world)) {
+        reason = "되돌리는 보간이 끝났는데 그리기 카메라가 로직 카메라와 다르다";
+        return false;
+    }
+    return NoRuntimeErrors(world.RuntimeErrors(), reason);
+}
+
+bool RunCameraTweenTest(std::string& reason) {
+    // 보간은 처음과 끝이 정확하고 그 사이는 늘기만 한다. 0 틱이면 바로 바뀌고, 도중에 새로 걸면 지금 값에서 이어 간다
+    loomzero::CameraTween tween;
+    constexpr int kTicks = 8;  // 자리 잡기 값
+    tween.Start(1.0f, kTicks);
+    float last = tween.Value();
+    if (last != 0.0f) {
+        reason = "보간이 처음 값에서 시작하지 않았다";
+        return false;
+    }
+    for (int t = 1; t <= kTicks; ++t) {
+        tween.Step();
+        if (tween.Value() <= last) {
+            reason = "보간 값이 늘지 않았다";
+            return false;
+        }
+        last = tween.Value();
+    }
+    if (tween.Value() != 1.0f || !tween.Done()) {
+        reason = "보간이 끝 값에서 끝나지 않았다";
+        return false;
+    }
+    tween.Start(0.0f, kTicks);
+    tween.Step();
+    tween.Step();
+    const float mid = tween.Value();
+    tween.Start(2.0f, kTicks);
+    if (tween.Value() != mid) {
+        reason = "도중에 새로 건 보간이 지금 값에서 이어 가지 않았다";
+        return false;
+    }
+    tween.Start(3.0f, 0);
+    if (tween.Value() != 3.0f || !tween.Done()) {
+        reason = "0 틱 보간이 바로 바뀌지 않았다";
+        return false;
+    }
+    return true;
+}
+
 }  // namespace
 
 void RunLoomZeroTests(int& passed, int& failed) {
@@ -7515,4 +7746,7 @@ void RunLoomZeroTests(int& passed, int& failed) {
     RunTest("LoomZero/practice_room_project", RunPracticeRoomProjectTest, passed, failed);
     RunTest("LoomZero/dummy_fire_modes", RunDummyFireModesTest, passed, failed);
     RunTest("LoomZero/dummy_settings_live", RunDummySettingsLiveTest, passed, failed);
+    RunTest("LoomZero/camera_zoom_script", RunCameraZoomScriptTest, passed, failed);
+    RunTest("LoomZero/camera_view_fit", RunCameraViewFitTest, passed, failed);
+    RunTest("LoomZero/camera_tween", RunCameraTweenTest, passed, failed);
 }

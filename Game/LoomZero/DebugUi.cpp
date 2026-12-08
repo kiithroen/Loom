@@ -18,6 +18,12 @@
 namespace loomzero {
 namespace {
 
+// 카메라 연출 미리 보기 버튼의 배율과 틱 수
+constexpr float kPreviewIntroZoom = 0.5f;
+constexpr int kPreviewIntroTicks = 90;
+constexpr float kPreviewFocusZoom = 2.0f;
+constexpr int kPreviewFocusTicks = 30;
+
 constexpr std::array<int, 3> kDpsWindows = {1, 5, 15};
 static_assert(kDpsWindows.back() * framework::kTickRate <= kDamageLogTicks, "DPS 창은 피해 기록 길이 안이어야 한다");
 
@@ -159,8 +165,8 @@ void DebugUi::UpdateAndRender(World& world, RenderOverlay& overlay, const framew
     shell_.Render(tabs, loom, render);
 }
 
-// 캔버스 좌표를 월드로 바꾼다. 렌더러는 월드 (CameraX, CameraY) 를 HUD 바로 아래(캔버스 y = kHudHeight)에 놓는다.
-// HUD 줄이나 캔버스 밖 클릭은 무시한다. 클릭 자리는 잡몹의 발 높이다
+// 캔버스 좌표를 월드로 바꾼다. 렌더러는 그리기 카메라(World::ViewCamera)의 왼쪽 위를 HUD 바로 아래(캔버스 y = kHudHeight)에 놓고
+// 배율만큼 늘인다. HUD 줄이나 캔버스 밖 클릭은 무시한다. 클릭 자리는 잡몹의 발 높이다
 void DebugUi::SpawnAtMouse(World& world, const framework::Canvas& canvas, bool integerScaling) {
     const auto glyphs = SpawnGlyphs();
     if (spawnScript_ < 0 || static_cast<size_t>(spawnScript_) >= glyphs.size()) {
@@ -171,9 +177,45 @@ void DebugUi::SpawnAtMouse(World& world, const framework::Canvas& canvas, bool i
         cpos.y >= static_cast<float>(kVirtualHeight)) {
         return;
     }
-    const float worldX = cpos.x + static_cast<float>(world.CameraX());
-    const float worldY = cpos.y - static_cast<float>(kHudHeight) + static_cast<float>(world.CameraY());
+    const RenderCamera cam = world.ViewCamera();
+    const float worldX = cam.WorldX(cpos.x);
+    const float worldY = cam.WorldY(cpos.y - static_cast<float>(kHudHeight));
     world.SpawnDebugMob(glyphs[static_cast<size_t>(spawnScript_)].script, worldX, worldY);
+}
+
+// 연출 카메라 미리 보기. 배율 슬라이더는 바로 바꾸고, 연출 버튼은 스크립트 연출과 같은 API 로 보간을 건다.
+// 방 크기와 상관없이 배율은 그대로 쓰고, 방 밖은 렌더러가 메운다
+void DebugUi::DrawCameraSection(World& world, RenderOverlay& overlay) {
+    SeparatorText("Camera");
+    const RenderCamera cam = world.ViewCamera();
+    ImGui::Text("zoom %.2f  view (%.0f, %.0f) %.0fx%.0f%s", cam.zoom, cam.x, cam.y, cam.Width(), cam.Height(),
+                world.CameraMoving() ? "  moving" : "");
+    float zoom = world.CameraZoomTarget();
+    ImGui::SetNextItemWidth(180.0f);
+    if (ImGui::SliderFloat("Zoom", &zoom, kMinCameraZoom, kMaxCameraZoom, "%.2f", ImGuiSliderFlags_Logarithmic)) {
+        world.ZoomCamera(zoom, 0);
+    }
+    ImGui::SameLine();
+    ImGui::Checkbox("Logic frame", &overlay.logicFrame);
+    // 스테이지 입장: 멀리서 원래 화면으로 들어온다
+    if (ImGui::Button("Intro zoom-out")) {
+        world.FollowCamera(0);
+        world.ZoomCamera(kPreviewIntroZoom, 0);
+        world.ZoomCamera(1.0f, kPreviewIntroTicks);
+    }
+    ImGui::SameLine();
+    // 보스 등장: 보스(없으면 플레이어)를 당겨 보고 돌아온다. 돌아오기는 Return 으로 건다
+    if (ImGui::Button("Focus zoom-in")) {
+        const Mob* boss = world.FindBoss();
+        const Body& target = boss ? boss->body : world.PlayerState().body;
+        world.FocusCamera(target.x, target.y, kPreviewFocusTicks);
+        world.ZoomCamera(kPreviewFocusZoom, kPreviewFocusTicks);
+    }
+    ImGui::SameLine();
+    if (ImGui::Button("Return")) {
+        world.FollowCamera(kPreviewFocusTicks);
+        world.ZoomCamera(1.0f, kPreviewFocusTicks);
+    }
 }
 
 void DebugUi::DrawPracticeTab(World& world, RenderOverlay& overlay) {
@@ -274,6 +316,8 @@ void DebugUi::DrawPracticeTab(World& world, RenderOverlay& overlay) {
     ImGui::Checkbox("Mobs invincible", &practice.mobsInvincible);
     ImGui::SameLine();
     ImGui::Checkbox("Hitboxes", &overlay.hitBoxes);
+
+    DrawCameraSection(world, overlay);
 
     SeparatorText("Dummy");
     ImGui::TextWrapped("Dummy hp is read when it spawns; the other settings apply from its next cycle.");

@@ -1143,6 +1143,39 @@
       "property": false,
       "objectMember": false,
       "formatParam": -1
+    },
+    {
+      "name": "CameraZoom",
+      "params": ["float", "int"],
+      "paramNames": ["zoom", "ticks"],
+      "variadic": false,
+      "returns": null,
+      "waits": false,
+      "property": false,
+      "objectMember": false,
+      "formatParam": -1
+    },
+    {
+      "name": "CameraFocus",
+      "params": ["vec2", "int"],
+      "paramNames": ["pos", "ticks"],
+      "variadic": false,
+      "returns": null,
+      "waits": false,
+      "property": false,
+      "objectMember": false,
+      "formatParam": -1
+    },
+    {
+      "name": "CameraFollow",
+      "params": ["int"],
+      "paramNames": ["ticks"],
+      "variadic": false,
+      "returns": null,
+      "waits": false,
+      "property": false,
+      "objectMember": false,
+      "formatParam": -1
     }
   ]
 }

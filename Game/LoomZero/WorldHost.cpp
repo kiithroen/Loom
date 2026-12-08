@@ -252,6 +252,18 @@ void World::RegisterHost() {
     host.Bind("DummyShotDamage", [this]() -> int64_t { return practice_.dummyShotDamage; });
     host.Bind("DummySpreadCount", [this]() -> int64_t { return practice_.dummySpreadCount; });
     host.Bind("DummySpreadDeg", [this]() -> double { return practice_.dummySpreadDeg; });
+
+    // 연출 카메라. 그리기만 바꾸고 잡몹 범위·샷 화면(로직 카메라)은 그대로다. ticks 는 틱 수(0.5s 같은 초 리터럴을 그대로 넘긴다)이고
+    // 0 이하면 바로 바꾼다. CameraZoom 은 1 보다 크면 확대, 작으면 축소이고, CameraFocus 는 화면 가운데를 월드 점 pos 로,
+    // CameraFollow 는 플레이어 추적으로 옮긴다
+    auto ticksArg = [](int64_t ticks) { return static_cast<int>(std::clamp<int64_t>(ticks, 0, 60 * framework::kTickRate)); };
+    host.Bind("CameraZoom(zoom, ticks)", [this, ticksArg](double zoom, int64_t ticks) {
+        ZoomCamera(static_cast<float>(zoom), ticksArg(ticks));
+    });
+    host.Bind("CameraFocus(pos, ticks)", [this, ticksArg](loom::Vec2 pos, int64_t ticks) {
+        FocusCamera(static_cast<float>(pos.x), static_cast<float>(pos.y), ticksArg(ticks));
+    });
+    host.Bind("CameraFollow(ticks)", [this, ticksArg](int64_t ticks) { FollowCamera(ticksArg(ticks)); });
 }
 
 }  // namespace loomzero

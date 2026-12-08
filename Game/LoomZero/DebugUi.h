@@ -34,6 +34,7 @@ public:
 private:
     void SpawnAtMouse(World& world, const framework::Canvas& canvas, bool integerScaling);
     void DrawPracticeTab(World& world, RenderOverlay& overlay);
+    void DrawCameraSection(World& world, RenderOverlay& overlay);
     void DrawDpsSection(World& world);
     void DrawPlayerTab(World& world);
     void DrawTuningTab(World& world);

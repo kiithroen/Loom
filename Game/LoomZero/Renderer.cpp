@@ -4,6 +4,7 @@
 #include <array>
 #include <cmath>
 #include <cstdint>
+#include <optional>
 #include <span>
 #include <string_view>
 
@@ -47,6 +48,8 @@ constexpr Color kEnemyShot{255, 92, 140, 255};
 // 판정 테두리(RenderOverlay::hitBoxes): 몸통과 켜진 베기 상자
 constexpr Color kHitBody{120, 255, 160, 255};
 constexpr Color kHitAttack{255, 64, 64, 255};
+// 로직 화면 테두리(RenderOverlay::logicFrame)
+constexpr Color kLogicFrame{255, 236, 96, 255};
 
 // 월드의 빛은 뒷벽 횃불마다 하나인 점광원뿐이다. 뒷벽·타일은 확산으로, 캐릭터는 림 라이트로 받는다. 깜빡임은 세기에 곱하는 배율의 진폭이다
 constexpr Color kTorchLightColor{255, 150, 70, 255};
@@ -80,13 +83,56 @@ constexpr int kHpPipW = 3;
 constexpr int kHpPipH = 8;
 constexpr int kHpPipGap = 1;
 
-// 캔버스에 그릴 카메라. x 는 캔버스 왼쪽 끝, y 는 캔버스 맨 위(HUD 위 끝)에 오는 월드 정수 픽셀이다. 방 영역은 HUD 아래에서
-// 시작하므로 y 는 World::CameraY 에서 kHudHeight 를 뺀 값이다
+// 그리기 좌표의 원점. x 는 캔버스 왼쪽 끝, y 는 캔버스 맨 위(HUD 위 끝)에 오는 월드 정수 픽셀이고(방 영역은 HUD 아래에서 시작하므로
+// y 는 그리기 카메라 y 에서 kHudHeight 를 뺀 값), 그리기 좌표는 배율 1 의 캔버스 픽셀이다. w·h 는 방 영역에 걸치는 월드 픽셀 폭·높이다.
+// 그리기 카메라에 배율이나 소수 원점이 있으면 그리기 좌표 p 를 캔버스 (p - (fracX, kHudHeight + fracY)) * zoom + (0, kHudHeight) 로
+// 옮긴다(BeginWorldTransform). 배율 1 이고 원점이 정수면 그리기 좌표가 곧 캔버스 좌표다
 struct View {
     int x = 0;
     int y = 0;
+    int w = kVirtualWidth;
+    int h = kViewHeight;
+    float zoom = 1.0f;
+    float fracX = 0.0f;
+    float fracY = 0.0f;
+
+    bool Transformed() const { return zoom != 1.0f || fracX != 0.0f || fracY != 0.0f; }
+    // 그리기 좌표를 캔버스 좌표로
+    Vector2 ToCanvas(float px, float py) const {
+        return {(px - fracX) * zoom, (py - static_cast<float>(kHudHeight) - fracY) * zoom + static_cast<float>(kHudHeight)};
+    }
 };
-View ViewAt(int cameraX, int cameraY) { return {cameraX, cameraY - kHudHeight}; }
+
+View ViewOf(const RenderCamera& cam) {
+    View view;
+    view.zoom = cam.zoom;
+    view.x = static_cast<int>(std::floor(cam.x));
+    view.fracX = cam.x - static_cast<float>(view.x);
+    const int top = static_cast<int>(std::floor(cam.y));
+    view.fracY = cam.y - static_cast<float>(top);
+    view.y = top - kHudHeight;
+    // 소수 원점만큼 한 칸 더 걸친다
+    view.w = static_cast<int>(std::ceil(cam.Width() + view.fracX));
+    view.h = static_cast<int>(std::ceil(cam.Height() + view.fracY));
+    return view;
+}
+
+// 그리기 카메라의 배율·소수 원점을 그리기 변환으로 건다. 변환이 없으면 아무것도 하지 않는다. EndWorldTransform 과 짝이다
+void BeginWorldTransform(const View& view) {
+    if (!view.Transformed()) {
+        return;
+    }
+    Camera2D cam{};
+    cam.offset = {0.0f, static_cast<float>(kHudHeight)};
+    cam.target = {view.fracX, static_cast<float>(kHudHeight) + view.fracY};
+    cam.zoom = view.zoom;
+    BeginMode2D(cam);
+}
+void EndWorldTransform(const View& view) {
+    if (view.Transformed()) {
+        EndMode2D();
+    }
+}
 
 // 월드 좌표를 캔버스 좌표로 바꾼다(framework::ToScreen)
 int ScreenX(float x, const View& view) { return framework::ToScreen(x, view.x); }
@@ -105,9 +151,16 @@ struct TileSpan {
 TileSpan VisibleTiles(const Room& room, const View& view) {
     const int top = view.y + kHudHeight;
     return {std::max(0, framework::WorldToTile(static_cast<float>(view.x), kTileSize)),
-            std::min(room.width - 1, framework::WorldToTile(static_cast<float>(view.x + kVirtualWidth), kTileSize)),
+            std::min(room.width - 1, framework::WorldToTile(static_cast<float>(view.x + view.w), kTileSize)),
             std::max(0, framework::WorldToTile(static_cast<float>(top), kTileSize)),
-            std::min(room.height - 1, framework::WorldToTile(static_cast<float>(top + kViewHeight), kTileSize))};
+            std::min(room.height - 1, framework::WorldToTile(static_cast<float>(top + view.h), kTileSize))};
+}
+
+// 화면(HUD 아래 방 영역)이 방 밖에 걸치는지. 걸치면 방 밖 칸을 틈 칸처럼 메운다
+bool ViewLeavesRoom(const Room& room, const View& view) {
+    const int top = view.y + kHudHeight;
+    return view.x < 0 || top < 0 || static_cast<float>(view.x + view.w) > room.PixelWidth() ||
+           static_cast<float>(top + view.h) > room.PixelHeight();
 }
 
 // 방 전환 스크롤 중 화면에 걸친 칸을 지금 방 칸 좌표의 한 격자로 본다. 옛 방은 (offsetTx, offsetTy) 칸에 붙는다
@@ -132,15 +185,16 @@ struct TransitionGrid {
         }
         return {&prev, tx - offsetTx, ty - offsetTy};
     }
+    // 열을 가진 방의 위아래 밖이나, 두 방 어디에도 들지 않는 열(줌 아웃으로 보이는 방 왼쪽·오른쪽 밖)이 틈이다
     bool IsGap(int tx, int ty) const {
         const Cell c = At(tx, ty);
-        return c.y < 0 || c.y >= c.room->height;
+        return c.x < 0 || c.x >= c.room->width || c.y < 0 || c.y >= c.room->height;
     }
     bool IsWall(int tx, int ty) const {
         const Cell c = At(tx, ty);
-        // 틈 칸은 가장자리 줄이 고체(벽·문)인지 이어 받아 문이 방 맨 위·아래에 닿아도 틈을 돌로 메운다
-        if (c.y < 0 || c.y >= c.room->height) {
-            return c.room->IsSolid(c.x, std::clamp(c.y, 0, c.room->height - 1));
+        // 틈 칸은 가장 가까운 방 칸이 고체(벽·문)인지 이어 받아 문이 방 맨 위·아래에 닿아도 틈을 돌로 메운다
+        if (c.x < 0 || c.x >= c.room->width || c.y < 0 || c.y >= c.room->height) {
+            return c.room->IsSolid(std::clamp(c.x, 0, c.room->width - 1), std::clamp(c.y, 0, c.room->height - 1));
         }
         return c.room->IsWall(c.x, c.y);
     }
@@ -151,14 +205,17 @@ TransitionGrid MakeTransitionGrid(const World& world, const Transition& transiti
             framework::WorldToTile(transition.prevOffsetX, kTileSize), framework::WorldToTile(transition.prevOffsetY, kTileSize)};
 }
 
+// 전환이 없을 때 지금 방 하나의 격자. 방 밖 칸이 모두 틈이다
+TransitionGrid MakeRoomGrid(const World& world) { return {world.CurrentRoom(), world.CurrentRoom(), 0, 0}; }
+
 // 화면(HUD 아래 방 영역)에 걸친 틈 칸마다 visit(tx, ty) 를 부른다
 template <typename Visit>
 void ForEachGapTile(const TransitionGrid& grid, const View& view, Visit visit) {
     const int top = view.y + kHudHeight;
     const int tx0 = framework::WorldToTile(static_cast<float>(view.x), kTileSize);
-    const int tx1 = framework::WorldToTile(static_cast<float>(view.x + kVirtualWidth - 1), kTileSize);
+    const int tx1 = framework::WorldToTile(static_cast<float>(view.x + view.w - 1), kTileSize);
     const int ty0 = framework::WorldToTile(static_cast<float>(top), kTileSize);
-    const int ty1 = framework::WorldToTile(static_cast<float>(top + kViewHeight - 1), kTileSize);
+    const int ty1 = framework::WorldToTile(static_cast<float>(top + view.h - 1), kTileSize);
     for (int ty = ty0; ty <= ty1; ++ty) {
         for (int tx = tx0; tx <= tx1; ++tx) {
             if (grid.IsGap(tx, ty)) {
@@ -240,9 +297,8 @@ void DrawRoomShapes(const World& world, int roomIndex, const View& view) {
     }
 }
 
-// 전환 틈 칸 중 벽인 칸을 벽 색으로 칠한다
-void DrawGapShapes(const World& world, const Transition& transition, const View& view) {
-    const TransitionGrid grid = MakeTransitionGrid(world, transition);
+// 틈 칸 중 벽인 칸을 벽 색으로 칠한다
+void DrawGapShapes(const TransitionGrid& grid, const View& view) {
     ForEachGapTile(grid, view, [&](int tx, int ty) {
         if (grid.IsWall(tx, ty)) {
             DrawRectangle(TileScreenX(tx, view), TileScreenY(ty, view), kTileSize, kTileSize, kWall);
@@ -377,7 +433,7 @@ void DrawDoor(const SpriteSheet& sheet, const Door& door, int column, const View
 int TorchScreenX(const Torch& torch, const View& view) { return TileScreenX(torch.tx, view) + (kTileSize - atlas::kTorch[0].w) / 2; }
 int TorchScreenY(const Torch& torch, const View& view) { return TileScreenY(torch.ty, view) + kTileSize - 1 - atlas::kTorch[0].h; }
 
-// 빛(캔버스 좌표)이 화면(HUD 아래)에 닿으면 lights 의 빈칸에 더한다. 칸이 다 차면 버린다(먼저 더한 빛이 남는다).
+// 빛(캔버스 좌표, 반지름은 캔버스 픽셀)이 화면(HUD 아래)에 닿으면 lights 의 빈칸에 더한다. 칸이 다 차면 버린다(먼저 더한 빛이 남는다).
 // 감쇠가 반지름에서 0 이라 화면에 막 닿는 빛을 더하거나 버려도 화면이 튀지 않는다
 void AddLight(const framework::PointLight& light, std::span<framework::PointLight> lights, int& count) {
     const float r = light.radius;
@@ -393,16 +449,16 @@ void AddTorchLights(const World& world, int roomIndex, const View& view, std::sp
     const Room& room = world.Rooms()[static_cast<size_t>(roomIndex)];
     const auto t = static_cast<float>(world.TickCount() % 100000);
     for (const Torch& torch : room.torches) {
-        const float x = static_cast<float>(TorchScreenX(torch, view)) + atlas::kTorch[0].w * 0.5f;
-        const float y = static_cast<float>(TorchScreenY(torch, view)) + kTorchFlameY;
+        const Vector2 pos = view.ToCanvas(static_cast<float>(TorchScreenX(torch, view)) + atlas::kTorch[0].w * 0.5f,
+                                          static_cast<float>(TorchScreenY(torch, view)) + kTorchFlameY);
         const float phase = static_cast<float>(CellHash(torch.tx, torch.ty) % 628) * 0.01f;
         const float wave = 0.6f * std::sin(t * 0.37f + phase) + 0.4f * std::sin(t * 0.91f + 2.1f * phase);
-        AddLight({{x, y}, kTorchLightRadius, kTorchLightColor, kTorchLightIntensity * (1.0f + kTorchFlicker * wave)}, lights,
+        AddLight({pos, kTorchLightRadius * view.zoom, kTorchLightColor, kTorchLightIntensity * (1.0f + kTorchFlicker * wave)}, lights,
                  count);
     }
 }
 
-// 지금 방의 폭발 점광원을 생긴 순서로 더한다. 같은 틱에 가까이 생긴 폭발은 처음 폭발 자리의 빛 하나로
+// 지금 방의 폭발 점광원을 생긴 순서로 더한다. 같은 틱에 가까이(그리기 좌표 거리) 생긴 폭발은 처음 폭발 자리의 빛 하나로
 // 합치고 합친 수의 제곱근만큼 반지름을 넓힌다. 겹친 빛이 한곳을 하얗게 태우거나 칸을 다 차지해 횃불을 밀어내지 않게 한다
 void AddExplosionLights(const World& world, const View& view, std::span<framework::PointLight> lights, int& count) {
     struct Cluster {
@@ -429,7 +485,7 @@ void AddExplosionLights(const World& world, const View& view, std::span<framewor
     for (int i = 0; i < clusterCount; ++i) {
         const Cluster& c = clusters[static_cast<size_t>(i)];
         const float left = std::clamp(static_cast<float>(c.ticks) / total, 0.0f, 1.0f);
-        AddLight({{c.x, c.y}, kExplosionLightRadius * std::sqrt(static_cast<float>(c.members)), kExplosionLightColor,
+        AddLight({view.ToCanvas(c.x, c.y), kExplosionLightRadius * view.zoom * std::sqrt(static_cast<float>(c.members)), kExplosionLightColor,
                   kExplosionLightIntensity * left * left},
                  lights, count);
     }
@@ -439,8 +495,7 @@ void AddExplosionLights(const World& world, const View& view, std::span<framewor
 void DrawRoomTiles(const SpriteSheet& sheet, const std::vector<RoomTile>& tiles, const View& view) {
     const int top = view.y + kHudHeight;
     for (const RoomTile& tile : tiles) {
-        if (tile.x + kTileSize <= view.x || tile.x >= view.x + kVirtualWidth || tile.y + kTileSize <= top ||
-            tile.y >= top + kViewHeight) {
+        if (tile.x + kTileSize <= view.x || tile.x >= view.x + view.w || tile.y + kTileSize <= top || tile.y >= top + view.h) {
             continue;
         }
         sheet.DrawTileId(tile.id, ScreenX(static_cast<float>(tile.x), view), ScreenY(static_cast<float>(tile.y), view), tile.flipX,
@@ -482,10 +537,9 @@ void DrawRoom(const SpriteSheet& sheet, const World& world, int roomIndex, const
     framework::ResetSpriteMaterial();
 }
 
-// 전환 틈 칸을 방 오토타일과 같은 규칙으로 메운다. 뚫린 칸은 뒷벽 패스, 벽 칸은 칸 패스 재질로 그리고, 타일 무늬는 그 열을 가진 방
-// 칸 좌표로 고른다. 방 가장자리 돌은 방 밖을 고체로 보고 그려지므로(Room::IsSolid) 틈의 돌과 이음매 없이 이어진다
-void DrawGapTiles(const SpriteSheet& sheet, const World& world, const Transition& transition, const View& view) {
-    const TransitionGrid grid = MakeTransitionGrid(world, transition);
+// 틈 칸(전환 틈, 줌 아웃으로 보이는 방 밖)을 방 오토타일과 같은 규칙으로 메운다. 뚫린 칸은 뒷벽 패스, 벽 칸은 칸 패스 재질로 그리고,
+// 타일 무늬는 그 열을 가진 방 칸 좌표로 고른다. 방 가장자리 돌은 방 밖을 고체로 보고 그려지므로(Room::IsSolid) 틈의 돌과 이음매 없이 이어진다
+void DrawGapTiles(const SpriteSheet& sheet, const TransitionGrid& grid, const View& view) {
     framework::SpriteMaterial backWall;
     backWall.brightness = kBackWallBrightness;
     backWall.diffuse = kBackWallDiffuse;
@@ -577,11 +631,14 @@ framework::PostFxSettings BloomSettings() {
 
 void RenderWorld(const World& world, const SpriteSheet& sheet, const RenderOverlay& overlay) {
     framework::ClearCanvas(kSky);
-    const View view = ViewAt(world.CameraX(), world.CameraY());
+    const View view = ViewOf(world.ViewCamera());
 
     // 스크롤 중에는 새 방 좌표에서 (prevOffsetX, prevOffsetY) 에 붙은 옛 방도 함께 그린다
     const Transition& transition = world.CurrentTransition();
-    const View prevView{view.x - framework::SnapToPixel(transition.prevOffsetX), view.y - framework::SnapToPixel(transition.prevOffsetY)};
+    const bool scrolling = transition.phase == TransitionPhase::Scrolling;
+    View prevView = view;
+    prevView.x -= framework::SnapToPixel(transition.prevOffsetX);
+    prevView.y -= framework::SnapToPixel(transition.prevOffsetY);
     {
         // 방과 캐릭터가 같은 빛을 받는다. 칸이 모자라면 뒤엣것이 빠지므로 짧고 눈에 띄는 폭발을 먼저, 지금 방 횃불,
         // 스크롤 중이면 옛 방 횃불 순서로 더한다
@@ -589,20 +646,34 @@ void RenderWorld(const World& world, const SpriteSheet& sheet, const RenderOverl
         int count = 0;
         AddExplosionLights(world, view, lights, count);
         AddTorchLights(world, world.CurrentRoomIndex(), view, lights, count);
-        if (transition.phase == TransitionPhase::Scrolling) {
+        if (scrolling) {
             AddTorchLights(world, transition.fromRoom, prevView, lights, count);
         }
         framework::SetPointLights(std::span(lights.data(), static_cast<size_t>(count)));
     }
+    BeginWorldTransform(view);
     {
         LOOM_PROFILE_SCOPE("Room");
-        if (transition.phase == TransitionPhase::Scrolling) {
+        // 스크롤 중에는 두 방 사이 틈을, 아니면 그리기 카메라가 방 밖에 걸칠 때(줌 아웃) 방 밖 칸을 메운다
+        const Room& room = world.CurrentRoom();
+        std::optional<TransitionGrid> gaps;
+        if (scrolling) {
+            gaps.emplace(MakeTransitionGrid(world, transition));
+        } else if (room.width > 0 && room.height > 0 && ViewLeavesRoom(room, view)) {
+            gaps.emplace(MakeRoomGrid(world));
+        }
+        if (scrolling) {
             if (sheet.IsLoaded()) {
                 DrawRoom(sheet, world, transition.fromRoom, prevView);
-                DrawGapTiles(sheet, world, transition, view);
             } else {
                 DrawRoomShapes(world, transition.fromRoom, prevView);
-                DrawGapShapes(world, transition, view);
+            }
+        }
+        if (gaps) {
+            if (sheet.IsLoaded()) {
+                DrawGapTiles(sheet, *gaps, view);
+            } else {
+                DrawGapShapes(*gaps, view);
             }
         }
         if (sheet.IsLoaded()) {
@@ -622,7 +693,11 @@ void RenderWorld(const World& world, const SpriteSheet& sheet, const RenderOverl
             DrawHitBoxes(world, view);
         }
     }
-
+    // 그리기 카메라가 로직 카메라와 다를 때 로직 화면(잡몹 범위·샷 화면의 기준)을 테두리로 덧그린다
+    if (overlay.logicFrame && view.Transformed()) {
+        DrawRectangleLines(world.CameraX() - view.x, world.CameraY() - view.y, kVirtualWidth, kViewHeight, kLogicFrame);
+    }
+    EndWorldTransform(view);
 }
 
 void RenderUi(const World& world, const RenderOverlay& overlay) {

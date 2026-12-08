@@ -187,6 +187,38 @@ struct RoomSource {
     std::string text;
 };
 
+// 연출 카메라의 배율 범위. 1 보다 크면 확대, 작으면 축소다
+inline constexpr float kMinCameraZoom = 0.25f;
+inline constexpr float kMaxCameraZoom = 4.0f;
+
+// 틱 단위 연출 보간. Start 하면 지금 값에서 target 까지 durationTicks 틱 동안 smoothstep 으로 옮기고(0 이하면 바로 바꾼다),
+// 끝나면 Value 는 정확히 target 이다
+struct CameraTween {
+    float from = 0.0f;
+    float to = 0.0f;
+    int ticks = 0;
+    int elapsed = 0;
+
+    float Value() const;
+    bool Done() const { return elapsed >= ticks; }
+    void Start(float target, int durationTicks);
+    void Step() { elapsed = elapsed < ticks ? elapsed + 1 : elapsed; }
+};
+
+// 그리기 카메라. 월드 (x, y) 가 HUD 아래 방 영역의 왼쪽 위에 오고, 그 영역에 가로 Width(), 세로 Height() 월드 픽셀이 보인다.
+// 연출 줌·초점이 꺼져 있으면 로직 카메라(World::CameraX·CameraY)와 같고 zoom 은 1 이다
+struct RenderCamera {
+    float x = 0.0f;
+    float y = 0.0f;
+    float zoom = 1.0f;
+
+    float Width() const { return static_cast<float>(kVirtualWidth) / zoom; }
+    float Height() const { return static_cast<float>(kViewHeight) / zoom; }
+    // 방 영역 왼쪽 위에서 잰 캔버스 좌표(배율이 곱해진 픽셀)의 월드 좌표
+    float WorldX(float areaX) const { return x + areaX / zoom; }
+    float WorldY(float areaY) const { return y + areaY / zoom; }
+};
+
 // 문 전환 단계. Opening 옛 방 문이 열린다 → Scrolling 카메라가 새 방으로 한 화면 흐르고 플레이어가 문을 지난다 → Closing 새 방 문이 닫힌다.
 // 전환 중에는 스크립트와 몸통 물리가 멈춘다
 enum class TransitionPhase { None, Opening, Scrolling, Closing };
@@ -330,6 +362,21 @@ public:
     int CameraX() const { return cameraX_; }
     // HUD 바로 아래(방 영역 맨 위)에 오는 월드 y(정수 픽셀). 잡몹이 사는 범위와 샷이 사라지는 화면(세로)도 이 값으로 정한다
     int CameraY() const { return cameraY_; }
+    // 연출 카메라. 스크립트(CameraZoom·CameraFocus·CameraFollow)와 디버그 패널이 쓴다. 그리기 카메라만 바꾸고 로직 카메라(잡몹 범위·샷 화면)는
+    // 그대로다. Reset·다시 시작이 배율 1, 플레이어 추적으로 되돌리고, 문 전환에는 그대로 이어 간다.
+    // ZoomCamera 는 배율을 kMinCameraZoom..kMaxCameraZoom 으로 잘라 ticks 틱 동안 옮긴다
+    void ZoomCamera(float zoom, int ticks);
+    // 그리기 카메라 가운데를 월드 점 (x, y) 로 ticks 틱 동안 옮긴다. 이미 초점이 있으면 그 점에서 새 점으로 옮긴다
+    void FocusCamera(float x, float y, int ticks);
+    // 그리기 카메라 가운데를 ticks 틱 동안 로직 카메라 가운데(플레이어 추적)로 되돌린다
+    void FollowCamera(int ticks);
+    // 마지막으로 정한 배율(보간이 끝나면 될 값)
+    float CameraZoomTarget() const { return zoom_.to; }
+    // 배율이나 초점이 옮겨지는 중인지
+    bool CameraMoving() const { return !zoom_.Done() || !focusWeight_.Done() || !focusX_.Done() || !focusY_.Done(); }
+    // 지금 그리기 카메라. 축마다 방이 보이는 폭보다 넓으면 방 밖을 비추지 않게 자르고, 좁으면 방을 가운데 둔다(방 밖 칸은 렌더러가 메운다).
+    // 문 전환 스크롤 중에는 자르지 않는다. 배율 1 이고 초점이 없으면 로직 카메라 그대로다
+    RenderCamera ViewCamera() const;
     int64_t TickCount() const { return tick_; }
     loom::Host& Host() { return runtime_.Host(); }
     loom::Scheduler* ScriptScheduler() { return runtime_.Scheduler(); }
@@ -422,6 +469,11 @@ private:
     std::vector<uint8_t> bossDefeated_ = {0};  // rooms_ 와 같은 순서. Reset 이 지운다
     int cameraX_ = 0;
     int cameraY_ = 0;
+    // 연출 카메라. 그리기 가운데는 로직 카메라 가운데와 초점 (focusX_, focusY_) 를 focusWeight_(0 추적 ~ 1 초점) 로 섞은 점이다
+    CameraTween zoom_{1.0f, 1.0f};
+    CameraTween focusWeight_;
+    CameraTween focusX_;
+    CameraTween focusY_;
     bool jumpWasHeld_ = false;
     bool shotWasHeld_ = false;
     int64_t tick_ = 0;
