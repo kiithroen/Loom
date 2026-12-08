@@ -53,6 +53,11 @@ struct Tuning {
     int justDashCooldownTicks = 20;
     int justDashInvulnTicks = 30;
     int justDashHitstopTicks = 6;
+    // 표식 격발(연습 설정 markBurst). 차지샷이 맞히고 살아남은 잡몹에 markTicks 틱 동안 표식을 건다(다시 맞히면 처음부터 다시 센다).
+    // 표식이 남은 잡몹을 세이버가 맞히면 표식이 터져 markBurstHitstopTicks 히트스톱을 걸고, 베기에 쓰러지지 않았으면 markBurstDamage 를 더 준다
+    int markTicks = 180;
+    int markBurstDamage = 4;
+    int markBurstHitstopTicks = 6;
     // 맞은 잡몹이 번쩍이는 틱, 쓰러진 자리의 폭발이 남는 틱, 샷을 낸 버스터 끝에 머즐 플래시가 남는 틱, 맞힌 자리에 불꽃이 남는 틱,
     // 저스트 대시에 성공한 자리에 잔상이 남는 틱
     int hitFlashTicks = 6;
@@ -67,14 +72,14 @@ struct Tuning {
     int wallSlideDustInterval = 5;
     float landDustSpeed = 180.0f;
     // 히트스톱(월드를 멈추는 틱). 세이버가 잡몹을 맞히면 saberHitstopTicks + 베기 피해 × saberHitstopPerDamage, 차지샷이 맞히면
-    // chargedShotHitstopTicks, 플레이어가 맞거나 가시에 쓰러지면 hurtHitstopTicks, 보스가 쓰러지면 bossDefeatHitstopTicks 다.
+    // chargedShotHitstopTicks, 표식이 터지면 markBurstHitstopTicks, 플레이어가 맞거나 가시에 쓰러지면 hurtHitstopTicks, 보스가 쓰러지면 bossDefeatHitstopTicks 다.
     // 일반 샷은 멈추지 않는다. 겹치면 긴 쪽을 쓴다
     int saberHitstopTicks = 2;
     int saberHitstopPerDamage = 1;
     int chargedShotHitstopTicks = 4;
     int hurtHitstopTicks = 4;
     int bossDefeatHitstopTicks = 20;
-    // 화면 흔들림 세기(캔버스 픽셀)와 길이(틱). 약: 차지샷·차지 베기 명중, 중: 플레이어 피격(가시 포함), 강: 보스 처치
+    // 화면 흔들림 세기(캔버스 픽셀)와 길이(틱). 약: 차지샷·차지 베기 명중과 표식 격발, 중: 플레이어 피격(가시 포함), 강: 보스 처치
     float shakeLightPx = 1.0f;
     int shakeLightTicks = 6;
     float shakeMediumPx = 2.0f;

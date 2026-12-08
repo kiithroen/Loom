@@ -1,6 +1,6 @@
 // LoomZero 화면 확인용 캡처 도구(데스크톱 전용). 숨긴 창에서 정해진 입력으로 월드를 돌려 정해진 틱의 화면을 한 장의 PNG 시트로 모은다.
 // 게임과 같은 HDR 캔버스·블룸 설정(BloomSettings)과 UI 레이어(kUiScale)로 그리고 화면 배율 kFrameScale 에서 최종 패스를 거친 화면을 찍는다.
-// 사용: loom_loomzero_capture [slash|saber|shot|hurt|climb|pit|turret|boss|spike|practice|cut|justdash|zoom|outdoor] <출력.png>. 장면을 주지 않으면 시작 방을 오른쪽으로 달리고(막히면 점프·벽점프, 정해진 틱에 대시,
+// 사용: loom_loomzero_capture [slash|saber|shot|hurt|climb|pit|turret|boss|spike|practice|cut|justdash|mark|zoom|outdoor] <출력.png>. 장면을 주지 않으면 시작 방을 오른쪽으로 달리고(막히면 점프·벽점프, 정해진 틱에 대시,
 // 바로 앞에 잡몹이 있으면 베기를 연달아 누른다), slash 는 Stage2 왼쪽 문 앞에 서서 다가오는 잡몹을 땅 베기 2연타로 쓰러뜨린 뒤 뛰어
 // 공중 베기를 하고, 베기 태그·프레임이 바뀌거나 잡몹이 맞을 때마다 판정 테두리를 덧그려 찍는다.
 // saber 는 고정한 작은 방에서 땅 베기 3연타, 대시 베기, 버스터와 함께 모은 차지 베기, 벽 베기를 차례로 쓰고, 그 베기 태그·프레임이 바뀔 때와
@@ -21,11 +21,13 @@
 // justdash 는 고정한 작은 방에서 표적이 곧은 탄을 쏘게 하고, 첫 탄은 가까이 왔을 때 탄 쪽으로 대시해 회피 창 안에 겹치게 해 저스트 대시에 성공하고,
 // 성공 무적·창 간격이 끝난 뒤 오는 탄은 멀 때 일찍 대시해 창이 지난 뒤 겹치게 해 맞는다. 두 대시를 시작한 틱, 성공한 틱과 히트스톱,
 // 옅어지는 잔상(성공 무적 반짝임), 둘째 대시의 창이 닫힌 틱, 맞은 틱을 찍는다.
+// mark 는 고정한 작은 방에서 쏘지 않는 표적에게 차지샷을 맞혀 표식을 걸고, 걸어가 베어 표식을 격발한 뒤, 그 자리에서 다시 차지샷으로 표식을 걸고
+// 베지 않고 기다린다. 표식이 걸린 틱과 조준 틀이 숨 쉬는 모습, 격발한 틱과 격발 불꽃이 퍼지는 모습, 기다린 표식이 깜빡이는 구간과 꺼진 뒤를 찍는다.
 // zoom 은 시작 방에서 연출 카메라를 시험한다: 멀리서 원래 화면으로 들어오는 줌 아웃, 달리다 잡몹(없으면 플레이어)을 당겨 보는 줌 인과 되돌아오기,
 // 방 밖까지 보이는 큰 줌 아웃을 로직 화면 테두리와 함께 찍는다.
 // outdoor 는 원경이 있는 야외 방 Outdoor 로 워프해 원경을 시험한다: 축소 배율에서 원래 화면으로 들어온 뒤 오른쪽으로 달려 언덕을 넘고
 // (레이어가 깊이마다 다르게 흐르고 카메라를 따라 위아래로 움직인다), 달리는 채로 크게 줄였다가 돌아오는 모습을 찍는다.
-// saber·turret·pit·climb·boss·spike·practice·cut·justdash·zoom·outdoor 는 기대한 움직임이 나오지 않으면 실패(종료 코드 1)다
+// saber·turret·pit·climb·boss·spike·practice·cut·justdash·mark·zoom·outdoor 는 기대한 움직임이 나오지 않으면 실패(종료 코드 1)다
 #include <algorithm>
 #include <array>
 #include <cmath>
@@ -164,6 +166,31 @@ constexpr float kJustDashNearReach = 16.0f;
 constexpr float kJustDashLateReach = 64.0f;
 constexpr std::array<int, 3> kJustDashGhostOffsets{3, 9, 15};
 constexpr int kJustDashTickLimit = 600;
+// mark 장면: kMarkRoomText 의 표적(Dummy)은 쏘지 않고 체력이 kMarkDummyHp 다. kMarkStartTick 부터 샷 키를 눌러 다 모이면 떼어 차지샷으로 표식을 걸고,
+// 표식이 걸리면 표적 피격 판정 앞 kMarkSlashGap 안까지 걸어가 벤다(격발). 베기가 끝나면 그 자리에서 다시 모아 차지샷으로 표식을 걸고 기다린다.
+// 첫 표식이 걸린 틱부터 kMarkOffsets 틱 뒤, 격발한 틱과 그 히트스톱이 끝난 틱부터 kBurstOffsets 틱 뒤, 기다린 표식이 깜빡이는 구간(남은 틱이
+// markTicks 의 3분의 1 아래)에 든 틱부터 kMarkBlinkOffsets 틱 뒤, 꺼진 틱부터 kMarkGoneAfter 틱 뒤를 찍는다(걸린 틱·격발한 틱은 판정 테두리와 함께).
+// kMarkOffsets·kMarkBlinkOffsets 의 두 장은 간격이 조준 틀의 숨 쉬기(8틱)·깜빡임(4틱) 반주기라서 두 모습이 함께 나온다.
+// kMarkTickLimit 안에 표식이 걸리지 않거나, 격발(MarkBurst 소리와 Mark 피해 기록)이 없거나, 기다린 표식이 정한 틱에 꺼지지 않으면 실패다
+constexpr std::string_view kMarkRoomText =
+    "####################\n"
+    "#..................#\n"
+    "#..................#\n"
+    "#..................#\n"
+    "#..................#\n"
+    "#..................#\n"
+    "#..................#\n"
+    "#..................#\n"
+    "#.P.......d........#\n"
+    "####################\n";
+constexpr int kMarkDummyHp = 60;
+constexpr int kMarkStartTick = 10;
+constexpr float kMarkSlashGap = 4.0f;
+constexpr std::array<int, 3> kMarkOffsets{0, 4, 12};
+constexpr std::array<int, 2> kBurstOffsets{2, 5};
+constexpr std::array<int, 2> kMarkBlinkOffsets{0, 4};
+constexpr int kMarkGoneAfter = 2;
+constexpr int kMarkTickLimit = 700;
 constexpr std::string_view kPracticeRoom = "Practice";
 constexpr int kPracticeFireInterval = 30;
 constexpr float kPracticeReach = 4.0f;
@@ -471,6 +498,60 @@ loomzero::Input CutBot(const loomzero::World& world, float reach) {
     return in;
 }
 
+// 지금 방의 첫 살아 있는 잡몹. 없으면 nullptr
+const loomzero::Mob* FirstMob(const loomzero::World& world) {
+    auto it = world.Mobs().begin();
+    return it != world.Mobs().end() ? &*it : nullptr;
+}
+
+// mark 장면의 입력. 샷 키를 눌러 버스터가 다 모이면 떼어 차지샷을 쏘고, 표식이 걸리면 표적 앞까지 걸어가 한 번 벤다.
+// 베기와 히트스톱이 끝나면 그 자리에서 다시 모아 쏘고 그 뒤로는 아무것도 누르지 않는다
+struct MarkBot {
+    enum class Phase { Charge, WaitMark, Approach, Slash, Recharge, Idle };
+    Phase phase = Phase::Charge;
+    bool holding = false;  // 샷 키를 누르고 있는지
+
+    loomzero::Input Next(const loomzero::World& world, int tick) {
+        const loomzero::Player& p = world.PlayerState();
+        const loomzero::Mob* dummy = FirstMob(world);
+        loomzero::Input in;
+        if (tick < kMarkStartTick || dummy == nullptr) {
+            return in;
+        }
+        switch (phase) {
+            case Phase::Charge:
+            case Phase::Recharge:
+                // 다 모인 것을 본 다음 틱에 떼면 스크립트가 차지샷을 낸다
+                if (holding && p.charge == 2) {
+                    holding = false;
+                    phase = phase == Phase::Charge ? Phase::WaitMark : Phase::Idle;
+                    break;
+                }
+                in.shotPressed = !holding;
+                in.shotHeld = true;
+                holding = true;
+                break;
+            case Phase::WaitMark:
+                phase = dummy->markTicks > 0 ? Phase::Approach : phase;
+                break;
+            case Phase::Approach:
+                if (loomzero::Left(world.MobHurtBox(*dummy)) - loomzero::Right(p.body) > kMarkSlashGap) {
+                    in.moveX = 1;
+                } else {
+                    in.attackPressed = true;
+                    phase = Phase::Slash;
+                }
+                break;
+            case Phase::Slash:
+                phase = !world.IsSwinging() && world.HitstopTicks() == 0 ? Phase::Recharge : phase;
+                break;
+            case Phase::Idle:
+                break;
+        }
+        return in;
+    }
+};
+
 // justdash 장면의 입력. 땅에 선 채 다가오는 적 탄 앞끝이 피격 판정 오른쪽 끝 앞 reach 안에 오면 오른쪽(탄 쪽)으로 대시를 한 틱 누른다.
 // 첫 대시 뒤에는 성공 무적·대시·창 간격·히트스톱이 다 끝날 때까지 기다렸다가 둘째 대시를 한 번 더 누른다
 struct JustDashBot {
@@ -650,17 +731,18 @@ int main(int argc, char** argv) {
     const bool practiceScene = scene == "practice";
     const bool cutScene = scene == "cut";
     const bool justDashScene = scene == "justdash";
+    const bool markScene = scene == "mark";
     const bool zoomScene = scene == "zoom";
     const bool outdoorScene = scene == "outdoor";
     if (argc < 2 || argc > 3 || (argc == 3 && !slashScene && !saberScene && !shotScene && !hurtScene && !climbScene && !pitScene && !turretScene &&
-                                 !bossScene && !spikeScene && !practiceScene && !cutScene && !justDashScene && !zoomScene && !outdoorScene)) {
-        std::fprintf(stderr, "사용: loom_loomzero_capture [slash|saber|shot|hurt|climb|pit|turret|boss|spike|practice|cut|justdash|zoom|outdoor] <출력.png>\n");
+                                 !bossScene && !spikeScene && !practiceScene && !cutScene && !justDashScene && !markScene && !zoomScene && !outdoorScene)) {
+        std::fprintf(stderr, "사용: loom_loomzero_capture [slash|saber|shot|hurt|climb|pit|turret|boss|spike|practice|cut|justdash|mark|zoom|outdoor] <출력.png>\n");
         return 2;
     }
     const char* outPath = argv[argc - 1];
     std::span<const int> captureTicks = kRunTicks;
     if (slashScene || saberScene || hurtScene || climbScene || pitScene || turretScene || bossScene || spikeScene || practiceScene ||
-        cutScene || justDashScene) {
+        cutScene || justDashScene || markScene) {
         captureTicks = {};
     }
     if (shotScene) {
@@ -684,13 +766,14 @@ int main(int argc, char** argv) {
     std::string err;
     const std::filesystem::path dir = framework::DesktopAssetDir(LOOM_LOOMZERO_DIR);
     loomzero::SpriteSheet art;
-    // saber·turret·spike·cut·justdash 장면은 프로젝트 방 대신 고정한 작은 방 하나를 쓴다
+    // saber·turret·spike·cut·justdash·mark 장면은 프로젝트 방 대신 고정한 작은 방 하나를 쓴다
     const bool roomsLoaded =
-        saberScene || turretScene || spikeScene || cutScene || justDashScene ? true : world.LoadRoomDirectory(dir / "Rooms", err);
+        saberScene || turretScene || spikeScene || cutScene || justDashScene || markScene ? true : world.LoadRoomDirectory(dir / "Rooms", err);
     if (!roomsLoaded || !world.LoadScripts(dir / "Scripts", err) || (turretScene && !world.LoadRoomText("Turret", kTurretRoomText, err)) ||
         (spikeScene && !world.LoadRoomText("Spike", kSpikeRoomText, err)) || (saberScene && !world.LoadRoomText("Saber", kSaberRoomText, err)) ||
         (cutScene && !world.LoadRoomText("Cut", kCutRoomText, err)) ||
         (justDashScene && !world.LoadRoomText("JustDash", kJustDashRoomText, err)) ||
+        (markScene && !world.LoadRoomText("Mark", kMarkRoomText, err)) ||
         !world.LoadSprites(dir / "Assets", err) || !art.Load(dir, world.Sprites(), err)) {
         std::fprintf(stderr, "리소스 로드 실패: %s\n", err.c_str());
         framework::UnloadDebugFont();
@@ -744,6 +827,12 @@ int main(int argc, char** argv) {
         settings.dummyFire = loomzero::DummyFire::Straight;
         settings.dummyFireIntervalTicks = kJustDashFireInterval;
         settings.dummyShotSpeed = loomzero::kTuning.shotSpeed * 0.5f;
+    }
+    if (markScene) {
+        loomzero::PracticeSettings& settings = world.MutablePractice();
+        settings.markBurst = true;
+        settings.dummyFire = loomzero::DummyFire::None;
+        settings.dummyHp = kMarkDummyHp;
     }
     if (outdoorScene) {
         const int outdoorIndex = world.FindRoomIndex(kOutdoorRoom);
@@ -820,6 +909,13 @@ int main(int argc, char** argv) {
         int deflectTick = -1;               // cut 장면: Hard 탄이 처음 튕긴 틱
         int hardHitTick = -1;               // cut 장면: Hard 탄이 튕긴 뒤 처음 맞은 틱
         JustDashBot justDashBot;
+        MarkBot markBot;
+        int markTick = -1;                  // mark 장면: 첫 표식이 걸린 틱
+        int burstTick = -1;                 // mark 장면: 첫 격발 틱(MarkBurst 소리)
+        bool burstDamage = false;           // mark 장면: 격발 틱에 Mark 피해 기록이 생겼는지
+        int remarkTick = -1;                // mark 장면: 격발 뒤 다시 표식이 걸린 틱
+        int blinkTick = -1;                 // mark 장면: 다시 건 표식이 깜빡이는 구간에 든 틱
+        int goneTick = -1;                  // mark 장면: 다시 건 표식이 꺼진 틱
         int dodgeTick = -1;                 // justdash 장면: 처음 저스트 대시에 성공한 틱
         int dodgeCount = 0;                 // justdash 장면: 저스트 대시에 성공한 횟수
         int lateHitTick = -1;               // justdash 장면: 둘째 대시를 누른 뒤 처음 맞은 틱
@@ -841,6 +937,7 @@ int main(int argc, char** argv) {
             limit = practiceScene ? kPracticeTickLimit : limit;
             limit = cutScene ? kCutTickLimit : limit;
             limit = justDashScene ? kJustDashTickLimit : limit;
+            limit = markScene ? kMarkTickLimit : limit;
             limit = saberScene ? kSaberTickLimit : limit;
             if (tick > (limit > 0 ? limit : captureTicks.back())) {
                 break;
@@ -868,6 +965,8 @@ int main(int argc, char** argv) {
                 in = CutBot(world, kCutReach);
             } else if (justDashScene) {
                 in = justDashBot.Next(world, tick);
+            } else if (markScene) {
+                in = markBot.Next(world, tick);
             } else if (zoomScene) {
                 in = tick >= kZoomRunTick ? RunRightBot(world, lastX, tick) : loomzero::Input{};
             } else if (outdoorScene) {
@@ -894,6 +993,7 @@ int main(int argc, char** argv) {
             const loomzero::TransitionPhase phaseBefore = world.CurrentTransition().phase;
             const size_t explosionsBefore = world.Explosions().size();
             const int dodgeInvulnBefore = world.PlayerState().dodgeInvulnTicks;  // justdash 장면: 성공 무적이 새로 걸렸는지 본다
+            const int markBefore = FirstMob(world) != nullptr ? FirstMob(world)->markTicks : 0;  // mark 장면: 표식이 새로 걸리거나 꺼졌는지 본다
             int flashBefore = 0;
             for (const loomzero::Mob& mob : world.Mobs()) {
                 flashBefore += mob.flashTicks;
@@ -1136,6 +1236,48 @@ int main(int argc, char** argv) {
                 showBoxes = at(dodgeTick, 0) || at(lateHitTick, 0);
                 sceneDone = lateHitTick >= 0;
             }
+            if (markScene) {
+                // 격발은 효과음으로 센다. 효과음 대기열은 넘치면 버리므로 틱마다 비워 이번 틱 것만 본다
+                const std::vector<loomzero::Sfx> sfx = world.ConsumeSfxEvents();
+                const bool burst = std::find(sfx.begin(), sfx.end(), loomzero::Sfx::MarkBurst) != sfx.end();
+                const loomzero::Mob* dummy = FirstMob(world);
+                const int markNow = dummy != nullptr ? dummy->markTicks : 0;
+                // 차지샷이 건 틱에는 표식이 markTicks 로 가득 차 있다(효과 틱이 샷보다 먼저 돈다)
+                const bool marked = markBefore < markNow && markNow == loomzero::kTuning.markTicks;
+                if (burst && burstTick < 0 && markTick >= 0) {
+                    burstTick = tick;
+                    const std::vector<loomzero::DamageRecord>& log = world.DamageLog();
+                    burstDamage = std::any_of(log.begin(), log.end(), [&world](const loomzero::DamageRecord& r) {
+                        return r.source == loomzero::DamageSource::Mark && r.tick == world.TickCount();
+                    });
+                }
+                if (marked && markTick < 0) {
+                    markTick = tick;
+                } else if (marked && burstTick >= 0 && remarkTick < 0) {
+                    remarkTick = tick;
+                }
+                if (remarkTick >= 0 && blinkTick < 0 && markNow > 0 && markNow * 3 < loomzero::kTuning.markTicks) {
+                    blinkTick = tick;
+                }
+                if (remarkTick >= 0 && goneTick < 0 && markBefore > 0 && markNow == 0) {
+                    goneTick = tick;
+                }
+                auto at = [tick](int from, int after) { return from >= 0 && tick == from + after; };
+                const int burstStop = burstTick >= 0 ? burstTick + loomzero::kTuning.markBurstHitstopTicks : -1;
+                bool shot = at(burstTick, 0) || at(goneTick, kMarkGoneAfter);
+                for (int offset : kMarkOffsets) {
+                    shot = shot || at(markTick, offset);
+                }
+                for (int offset : kBurstOffsets) {
+                    shot = shot || at(burstStop, offset);
+                }
+                for (int offset : kMarkBlinkOffsets) {
+                    shot = shot || at(blinkTick, offset);
+                }
+                capture = shot;
+                showBoxes = at(markTick, 0) || at(burstTick, 0);
+                sceneDone = goneTick >= 0 && tick >= goneTick + kMarkGoneAfter;
+            }
             if (bossScene) {
                 if (world.PlayerState().deadTicks > 0 && bossDefeatTick < 0) {
                     bossPlayerDied = true;
@@ -1252,6 +1394,11 @@ int main(int argc, char** argv) {
                     // 저스트 대시 장면: 남은 회피 창(dodgeTicks), 남은 성공 무적(dodgeInvulnTicks), 남은 히트스톱, 적 탄 수, 플레이어 체력, 움직임
                     std::snprintf(label, sizeof(label), "t%d win %d inv %d hs %d enemy %zu hp %d%s", tick, player.dodgeTicks,
                                   player.dodgeInvulnTicks, world.HitstopTicks(), world.EnemyShots().size(), player.hp, motion);
+                } else if (markScene) {
+                    // 표식 장면: 표적의 표식 남은 틱과 체력, 버스터 충전 단계, 베는 중이면 태그, 움직임
+                    const loomzero::Mob* dummy = FirstMob(world);
+                    std::snprintf(label, sizeof(label), "t%d mark %d dummy %d charge %d %s%s", tick, dummy ? dummy->markTicks : -1,
+                                  dummy ? dummy->hp : -1, player.charge, world.IsSwinging() ? tag.c_str() : "-", motion);
                 } else if (practiceScene) {
                     // 연습 장면: 카메라 x, 적 탄 수, 플레이어 샷 수, 잡몹 수, 잡몹이 맞았으면 H
                     std::snprintf(label, sizeof(label), "t%d cam %d enemy %zu shots %zu mobs %zu%s", tick, world.CameraX(),
@@ -1321,6 +1468,17 @@ int main(int argc, char** argv) {
                              "창이 지난 뒤 맞기(%s)가 나오지 않았다(첫 대시 %d, 성공 %d, 둘째 대시 %d, 맞음 %d)\n",
                              dodgeCount, hurtBeforeLate ? "아니오" : "예", lateWindowOpened ? "예" : "아니오", lateHit ? "예" : "아니오",
                              justDashBot.nearTick, dodgeTick, justDashBot.lateTick, lateHitTick);
+                code = 1;
+            }
+        }
+        if (markScene) {
+            // 효과 틱은 히트스톱 동안 멈추므로 다시 건 표식은 그 틱의 차지샷 히트스톱만큼 늦게, markTicks 틱 뒤에 꺼져야 한다
+            const int expectedGone =
+                remarkTick >= 0 ? remarkTick + loomzero::kTuning.chargedShotHitstopTicks + loomzero::kTuning.markTicks : -1;
+            if (markTick < 0 || burstTick < 0 || !burstDamage || remarkTick < 0 || goneTick != expectedGone) {
+                std::fprintf(stderr,
+                             "mark 장면: %d 틱 안에 표식 걸기(%d), 격발(%d, Mark 피해 %s), 다시 걸기(%d), 정한 틱(%d)에 꺼지기(%d)가 나오지 않았다\n",
+                             kMarkTickLimit, markTick, burstTick, burstDamage ? "있음" : "없음", remarkTick, expectedGone, goneTick);
                 code = 1;
             }
         }

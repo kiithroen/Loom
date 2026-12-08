@@ -53,6 +53,8 @@ struct PracticeSettings {
     // 차별점 저스트 대시. 켜면 대시를 시작한 직후 짧은 창 동안 적에게 맞지 않고, 그 창에 적 탄·잡몹이 겹치면 성공한다(World::CheckPlayerHits).
     // 끄면 대시는 보통대로 맞는다
     bool justDash = true;
+    // 차별점 표식 격발. 켜면 차지샷이 맞힌 잡몹에 표식을 걸고, 표식이 남은 잡몹을 세이버가 맞히면 터져 추가 피해를 준다. 끄면 표식을 걸지 않는다
+    bool markBurst = true;
     int dummyHp = 20;
     int dummyContactDamage = 0;
     DummyFire dummyFire = DummyFire::None;
@@ -64,8 +66,8 @@ struct PracticeSettings {
     float dummySpreadDeg = 20.0f;
 };
 
-// 잡몹 피해의 출처(피해 기록)
-enum class DamageSource { Shot, ChargedShot, Saber, Debug };
+// 잡몹 피해의 출처(피해 기록). Mark 는 세이버에 터진 표식의 추가 피해다
+enum class DamageSource { Shot, ChargedShot, Saber, Mark, Debug };
 
 // 잡몹 피해 기록 한 건. mobInstance 는 맞은 잡몹의 인스턴스 번호다
 struct DamageRecord {
@@ -143,6 +145,7 @@ struct Mob {
     int spawnPoint = -1;     // 띄운 방 스폰 지점의 인덱스
     int hp = 1;              // 스크립트가 SetHp 로 정한다. 0 이하가 되면 쓰러진다
     int flashTicks = 0;      // 맞고 번쩍이는 남은 틱(그리기용)
+    int markTicks = 0;       // 차지샷이 건 표식의 남은 틱. 0 이면 표식이 없다. 효과 틱이 줄이고 세이버에 맞으면 터져 0 이 된다
     int maxHp = 1;           // SetHp 가 hp 와 함께 정한다(보스 체력 칸, 페이즈 조건, 금 그림)
     int contactDamage = 0;   // 플레이어와 겹치면 주는 피해. 스크립트가 SetContactDamage 로 정한다
     bool boss = false;       // 보스 스폰에서 띄웠는지. 보스는 화면 밖으로 나가도 지우지 않는다
@@ -205,8 +208,8 @@ struct Dust {
     int ticks = 0;   // 남은 틱
 };
 
-// 맞힌 자리 불꽃의 종류. 세이버 명중, 일반 샷 명중, 차지샷 명중, 막는 잡몹에 튕긴 샷, 베어 지운 적 탄
-enum class HitSparkKind : uint8_t { Saber, Shot, ChargedShot, Deflect, Cut };
+// 맞힌 자리 불꽃의 종류. 세이버 명중, 일반 샷 명중, 차지샷 명중, 막는 잡몹에 튕긴 샷, 베어 지운 적 탄, 세이버에 터진 표식
+enum class HitSparkKind : uint8_t { Saber, Shot, ChargedShot, Deflect, Cut, MarkBurst };
 
 // 맞힌 자리에 잠깐 남는 불꽃. 그리기 전용이고 폭발과 같은 수명 규칙을 따른다(효과 틱이 줄이고, 히트스톱 중에는 멈춘다)
 struct HitSpark {
@@ -503,6 +506,9 @@ private:
     void PlayerAttack();
     // 베기 상자 box 에 닿은 적 탄을 쏜 순서로 모두 지운다. Hard 탄은 지우지 않고 처음 닿을 때 튕김 불꽃과 소리만 낸다
     void CutShots(const HitBox& box);
+    // 세이버에 맞은 표식 잡몹 index 의 표식을 터뜨린다. 격발 불꽃·소리·히트스톱·약한 흔들림을 내고, 베기에 쓰러지지 않았으면(died 가 거짓)
+    // 표식을 지우고 markBurstDamage 를 출처 Mark 로 준다. 잡몹이 쓰러져 있으면(베기에든 격발에든) 참이다
+    bool MarkBurst(size_t index, const HitBox& hurt, bool died);
     // 플레이어 샷을 낸다. 일반 샷이 화면에 maxShots 발이면 내지 않고 false 다. 나가면 머즐 플래시 틱(muzzleTick)을 지금 틱으로 둔다
     bool Fire(Player& player, bool charged);
     void MoveShots();

@@ -47,6 +47,7 @@ constexpr Color kShot{255, 228, 96, 255};
 constexpr Color kChargedShot{120, 255, 200, 255};
 constexpr Color kEnemyShot{255, 92, 140, 255};
 constexpr Color kHardShot{192, 102, 224, 255};
+constexpr Color kMark{138, 230, 224, 255};
 // 판정 테두리(RenderOverlay::hitBoxes): 지형 몸통, 피격 판정(잡몹은 몸통과 다를 때만), 켜진 베기·공격 상자
 constexpr Color kHitBody{120, 255, 160, 255};
 constexpr Color kHitHurt{255, 200, 64, 255};
@@ -326,6 +327,9 @@ void DrawGapShapes(const TransitionGrid& grid, const View& view) {
 void DrawActorShapes(const World& world, const View& view) {
     for (const Mob& mob : world.Mobs()) {
         DrawBoxShape(mob.body, view, mob.flashTicks > 0 ? WHITE : (mob.boss ? kBoss : kMob));
+        if (mob.markTicks > 0) {
+            DrawBoxOutline(world.MobHurtBox(mob), view, kMark);
+        }
     }
     const Player& player = world.PlayerState();
     if (player.deadTicks == 0) {
@@ -374,6 +378,7 @@ std::span<const atlas::Sprite> HitSparkFrames(HitSparkKind kind) {
         case HitSparkKind::ChargedShot: return atlas::kChargedHit;
         case HitSparkKind::Deflect: return atlas::kDeflectHit;
         case HitSparkKind::Cut: return atlas::kCutHit;
+        case HitSparkKind::MarkBurst: return atlas::kMarkBurst;
     }
     return atlas::kShotHit;
 }
@@ -522,6 +527,25 @@ void DrawMob(const SpriteSheet& sheet, const World& world, const Mob& mob, const
         sheet.DrawFrame(set, set.clips[static_cast<size_t>(cracks)].from, ScreenX(b.x, view), world.DrawnFootY(b) - view.y, flip, false);
         UseCharacterRim(true);
     }
+}
+
+// 표식 조준 틀. 피격 판정 네 귀퉁이 바깥에 조각을 두고 8 틱마다 한 텍셀씩 벌렸다 좁혀 숨 쉬게 한다.
+// 남은 틱이 markTicks 의 3분의 1 아래로 내려가면 4 틱마다 깜빡여 곧 꺼진다는 것을 알린다
+void DrawMark(const SpriteSheet& sheet, const World& world, const Mob& mob, const View& view, int64_t tick) {
+    if (mob.markTicks <= 0 || (mob.markTicks * 3 < kTuning.markTicks && (tick / 4) % 2 == 1)) {
+        return;
+    }
+    const HitBox hurt = world.MobHurtBox(mob);
+    const int gap = 2 + static_cast<int>((tick / 8) % 2);
+    const int left = ScreenX(Left(hurt), view) - gap;
+    const int top = ScreenY(Top(hurt), view) - gap;
+    const int right = ScreenX(Right(hurt), view) + gap;
+    const int bottom = ScreenY(Bottom(hurt), view) + gap;
+    const atlas::Sprite* c = atlas::kMarkCorner;
+    sheet.Draw(c[0], left, top);
+    sheet.Draw(c[1], right - c[1].w, top);
+    sheet.Draw(c[2], left, bottom - c[2].h);
+    sheet.Draw(c[3], right - c[3].w, bottom - c[3].h);
 }
 
 // 셔터 문. 양옆 기둥은 늘 그리고, 셔터는 열린 만큼 위로 말려 올라가 아래부터 비운다. 셔터 판은 아래 테두리부터 위로 쌓는다
@@ -753,6 +777,9 @@ void DrawActors(const SpriteSheet& sheet, const World& world, const View& view) 
     }
     DrawPlayer(sheet, world, world.PlayerState(), view, tick);
     UseCharacterRim(false);
+    for (const Mob& mob : world.Mobs()) {
+        DrawMark(sheet, world, mob, view, tick);
+    }
     for (const Dust& d : world.Dusts()) {
         if (d.kind == DustKind::WallSlide) {
             DrawDust(sheet, d, view);

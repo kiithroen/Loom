@@ -1113,6 +1113,7 @@ bool World::OutOfView(float x, float y, float radius) const {
 // 샷을 옮기고 화면 밖으로 나간 샷을 지운다. 플레이어 샷은 지형을 모두 지나가므로 벽 너머의 잡몹도 맞는다. 남은 샷은 잡몹 표 순서로
 // 피격 판정(MobHurtBox)과 처음 겹친 살아 있는 잡몹 하나를 맞히고 사라진다. 막는 잡몹에 맞으면 피해 없이 뒤쪽 위로 튕겨 나가고, 튕긴 샷은 잡몹을 더 맞히지 않는다.
 // 맞히거나 튕기면 닿은 자리에 불꽃을 남기고, 차지샷이 맞히면 히트스톱과 약한 흔들림을 건다(일반 샷은 걸지 않는다).
+// 차지샷에 맞고 살아남은 잡몹에는 표식을 건다(연습 설정 markBurst).
 // 쓰러진 잡몹 칸은 샷을 다 돈 뒤 Compact 로 걷어 낸다
 void World::MoveShots() {
     bool killed = false;
@@ -1140,7 +1141,11 @@ void World::MoveShots() {
                         shake_.Add(kTuning.shakeLightPx, kTuning.shakeLightTicks);
                     }
                     AddHitSpark(hurt, shot.x, shot.y, shot.charged ? HitSparkKind::ChargedShot : HitSparkKind::Shot, dir);
-                    killed = HitMob(m, shot.damage, shot.charged ? DamageSource::ChargedShot : DamageSource::Shot) || killed;
+                    const bool died = HitMob(m, shot.damage, shot.charged ? DamageSource::ChargedShot : DamageSource::Shot);
+                    if (!died && shot.charged && practice_.markBurst) {
+                        mobs_[m].markTicks = kTuning.markTicks;
+                    }
+                    killed = died || killed;
                     gone = true;
                 }
                 break;
@@ -1169,7 +1174,7 @@ void World::MoveEnemyShots() {
 
 // 베기 상자와 잡몹 피격 판정(MobHurtBox)이 겹치면 맞는다. 상자들은 지난 틱 끝에 그린 프레임으로 잰다(자리는 이번 틱 물리 뒤 몸통 기준). 쓰러진 잡몹 칸은 다 돈 뒤 Compact 로 걷어 낸다.
 // 맞은 잡몹은 인스턴스 번호로 적어 두어 같은 베기의 다음 프레임에서 다시 맞지 않는다. 맞힐 때마다 불꽃을 남기고 베기 피해에 비례한
-// 히트스톱을 걸며, 차지 베기면 약하게 흔든다. 잡몹보다 먼저 상자에 닿은 적 탄을 지운다
+// 히트스톱을 걸며, 차지 베기면 약하게 흔든다. 표식이 남은 잡몹이면 베기 피해 뒤 표식을 터뜨린다(MarkBurst). 잡몹보다 먼저 상자에 닿은 적 탄을 지운다
 void World::PlayerAttack() {
     Player& p = player_;
     HitBox box;
@@ -1198,11 +1203,29 @@ void World::PlayerAttack() {
         if (p.swing.tag == kChargeSlashTag) {
             shake_.Add(kTuning.shakeLightPx, kTuning.shakeLightTicks);
         }
-        killed = HitMob(i, p.swing.damage, DamageSource::Saber) || killed;
+        const bool marked = mobs_[i].markTicks > 0;
+        bool died = HitMob(i, p.swing.damage, DamageSource::Saber);
+        if (marked) {
+            died = MarkBurst(i, hurt, died);
+        }
+        killed = died || killed;
     }
     if (killed) {
         mobs_.Compact();
     }
+}
+
+// 불꽃은 피격 판정 가운데에 플레이어가 보는 쪽을 보고 남는다. 쓰러진 잡몹 칸(died)은 걷기 전이라도 건드리지 않는다
+bool World::MarkBurst(size_t index, const HitBox& hurt, bool died) {
+    AddHitSpark(hurt, hurt.x, hurt.y, HitSparkKind::MarkBurst, player_.body.facing);
+    EmitSfx(Sfx::MarkBurst);
+    Hitstop(kTuning.markBurstHitstopTicks);
+    shake_.Add(kTuning.shakeLightPx, kTuning.shakeLightTicks);
+    if (died) {
+        return true;
+    }
+    mobs_[index].markTicks = 0;
+    return HitMob(index, kTuning.markBurstDamage, DamageSource::Mark);
 }
 
 // 불꽃은 탄 가운데를 베기 상자 안으로 당긴 자리에 플레이어가 보는 쪽을 보고 남는다. 남는 탄의 순서는 그대로 둔다
@@ -1249,7 +1272,10 @@ bool World::HitMob(size_t index, int damage, DamageSource source) {
     }
     mob.flashTicks = kTuning.hitFlashTicks;
     if (mob.hp > 0) {
-        EmitSfx(source == DamageSource::Saber || source == DamageSource::Debug ? Sfx::SaberHit : Sfx::ShotHit);
+        // 표식 격발은 MarkBurst 소리를 따로 내므로 명중 소리를 더하지 않는다
+        if (source != DamageSource::Mark) {
+            EmitSfx(source == DamageSource::Saber || source == DamageSource::Debug ? Sfx::SaberHit : Sfx::ShotHit);
+        }
         return false;
     }
     KillMob(index);
@@ -1449,11 +1475,14 @@ void World::KillPlayer(float explosionX, float explosionY) {
     p.deadTicks = kTuning.respawnTicks;
 }
 
-// 번쩍임과 폭발의 남은 틱을 줄인다. 샷·베기보다 먼저 돌아서 이번 틱에 생긴 번쩍임·폭발은 온전한 틱 수만큼 그려진다
+// 번쩍임·표식과 폭발의 남은 틱을 줄인다. 샷·베기보다 먼저 돌아서 이번 틱에 생긴 번쩍임·표식·폭발은 온전한 틱 수만큼 남는다
 void World::UpdateEffects() {
     for (Mob& mob : mobs_) {
         if (mob.flashTicks > 0) {
             --mob.flashTicks;
+        }
+        if (mob.markTicks > 0) {
+            --mob.markTicks;
         }
     }
     std::erase_if(explosions_, [](Explosion& e) { return --e.ticks <= 0; });

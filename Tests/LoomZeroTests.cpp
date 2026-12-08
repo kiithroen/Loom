@@ -8407,8 +8407,11 @@ bool RunDamageLogTest(std::string& reason) {
     if (!only(DamageSource::ChargedShot, kTuning.chargedShotDamage, "차지샷")) {
         return false;
     }
-    // 베기: 한 번 베면 한 번 기록되고 피해는 그 베기의 피해다
+    // 베기: 한 번 베면 한 번 기록되고 피해는 그 베기의 피해다. 차지샷이 건 표식이 다 지난 뒤에 벤다(격발의 Mark 기록은 mark_burst 가 본다)
     for (int t = 0; t < kStayTicks; ++t) {
+        world.Step(Hold(0));
+    }
+    for (int t = 0; t < kTickLimit && (*world.Mobs().begin()).markTicks > 0; ++t) {
         world.Step(Hold(0));
     }
     world.ClearDamageLog();
@@ -11249,6 +11252,574 @@ bool RunJustDashSpikeTest(std::string& reason) {
     return NoRuntimeErrors(world.RuntimeErrors(), reason);
 }
 
+// --- 표식 격발 ---
+
+// 첫 살아 있는 잡몹의 표식 남은 틱. 잡몹이 없으면 -1
+int FirstMobMark(const loomzero::World& world) { return LiveMobs(world) == 0 ? -1 : (*world.Mobs().begin()).markTicks; }
+
+// 이번 틱(TickCount)에 남은 피해 기록(남은 순서)
+std::vector<loomzero::DamageRecord> DamageThisTick(const loomzero::World& world) {
+    std::vector<loomzero::DamageRecord> out;
+    for (const loomzero::DamageRecord& r : world.DamageLog()) {
+        if (r.tick == world.TickCount()) {
+            out.push_back(r);
+        }
+    }
+    return out;
+}
+
+// 피해 기록이 출처 source 한 건뿐인지
+bool OnlyDamage(const std::vector<loomzero::DamageRecord>& log, DamageSource source) {
+    return log.size() == 1 && log[0].source == source;
+}
+
+// 실패 메시지용 피해 기록 목록("Saber 2, Mark 4" 꼴)
+std::string DamageList(const std::vector<loomzero::DamageRecord>& log) {
+    std::string out;
+    for (const loomzero::DamageRecord& r : log) {
+        const char* name = "Debug";
+        switch (r.source) {
+            case DamageSource::Shot: name = "Shot"; break;
+            case DamageSource::ChargedShot: name = "ChargedShot"; break;
+            case DamageSource::Saber: name = "Saber"; break;
+            case DamageSource::Mark: name = "Mark"; break;
+            case DamageSource::Debug: break;
+        }
+        out += (out.empty() ? "" : ", ") + std::string(name) + " " + std::to_string(r.damage);
+    }
+    return out;
+}
+
+// 베기 피해 damage 가 거는 세이버 히트스톱
+int SaberHitstop(int damage) { return kTuning.saberHitstopTicks + damage * kTuning.saberHitstopPerDamage; }
+
+// 표식 시험 배치. 실제 Player 스크립트와 시트에 walker 잡몹을 붙여 kSlashRoom(플레이어 바로 앞에 잡몹이 붙어 선다)에 띄운다.
+// 끝나면 플레이어는 잡몹 쪽(오른쪽)을 보고 서 있다
+bool MakeMarkWorld(loomzero::World& world, std::string& reason, std::string_view walker = kDummyWalkerScript) {
+    if (!MakeSlashWorld(world, kSlashRoom, reason, walker)) {
+        return false;
+    }
+    if (!StepUntilGrounded(world, Hold(0)) || LiveMobs(world) != 1 || world.PlayerState().body.facing != 1) {
+        reason = "검사 배치가 틀렸다: 바닥에 서지 않았거나 잡몹이 하나 나오지 않았거나 잡몹 쪽을 보지 않는다";
+        return false;
+    }
+    return true;
+}
+
+// 샷 키를 누르고(그 틱에 일반 샷이 나간다) 차지가 다 찰 때까지 누르고 있는다. 틱을 돌릴 때마다 afterStep() 을 부르고 거짓이면 멈춘다.
+// 다 찼으면 true
+template <typename AfterStep>
+bool ChargeShotKey(loomzero::World& world, AfterStep&& afterStep) {
+    world.Step(PressShot());
+    if (!afterStep()) {
+        return false;
+    }
+    for (int t = 0; t < kTickLimit && world.PlayerState().charge < 2; ++t) {
+        world.Step(HoldShot());
+        if (!afterStep()) {
+            return false;
+        }
+    }
+    return world.PlayerState().charge >= 2;
+}
+
+// 바로 앞 잡몹에 차지샷을 맞혀 표식을 건다. 뗀 틱에 차지샷이 맞히고 잡몹이 살아남아 표식이 markTicks 로 걸렸는지 보고, 차지샷의 히트스톱과
+// 흔들림이 끝날 때까지 돌린다(뒤에 보는 히트스톱·흔들림이 격발 몫만 남게)
+bool MarkFirstMob(loomzero::World& world, std::string& reason) {
+    if (!ChargeShotKey(world, [] { return true; })) {
+        reason = "검사 배치가 틀렸다: 샷 차지가 다 차지 않았다";
+        return false;
+    }
+    world.Step(Hold(0));
+    if (!OnlyDamage(DamageThisTick(world), DamageSource::ChargedShot) || LiveMobs(world) != 1) {
+        reason = "검사 배치가 틀렸다: 뗀 틱에 차지샷이 바로 앞 잡몹을 맞히지 않았거나 잡몹이 쓰러졌다";
+        return false;
+    }
+    if (FirstMobMark(world) != kTuning.markTicks) {
+        reason = "차지샷에 맞고 살아남은 잡몹에 그 틱 표식이 markTicks 로 걸리지 않았다 (" + std::to_string(FirstMobMark(world)) + ")";
+        return false;
+    }
+    for (int t = 0; t < kTickLimit && (world.HitstopTicks() > 0 || world.Shake().Active()); ++t) {
+        world.Step(Hold(0));
+    }
+    if (FirstMobMark(world) <= 0) {
+        reason = "검사 배치가 틀렸다: 차지샷의 히트스톱·흔들림이 끝나기 전에 표식이 다 지났다";
+        return false;
+    }
+    return true;
+}
+
+// 베기가 잡몹에 처음 피해를 준 틱의 모습
+struct BurstStep {
+    int damage = 0;                           // 그 베기의 피해(swing.damage)
+    int saberHitstop = 0;                     // 그 베기 피해가 거는 세이버 히트스톱
+    int hpBefore = 0;                         // 그 틱 전 잡몹 체력
+    int hpAfter = -1;                         // 그 틱 뒤 잡몹 체력. 쓰러졌으면 -1
+    int mark = -1;                            // 그 틱 뒤 표식 남은 틱. 쓰러졌으면 -1
+    int instance = -1;                        // 벤 잡몹의 인스턴스 번호
+    int hitstop = 0;                          // 그 틱 뒤 남은 히트스톱
+    int facing = 0;                           // 그 틱 뒤 플레이어가 보는 쪽
+    bool shake = false;                       // 그 틱에 약한 흔들림이 새로 걸렸는지
+    bool shaking = false;                     // 그 틱 뒤 화면이 흔들리고 있는지
+    loomzero::HitBox hurt;                    // 그 틱 전 잡몹 피격 판정(서 있는 잡몹이라 그 틱 판정 자리와 같다)
+    std::vector<loomzero::Sfx> sfx;           // 그 틱에 난 효과음
+    std::vector<loomzero::DamageRecord> log;  // 그 틱 피해 기록(남은 순서)
+    std::vector<loomzero::HitSpark> bursts;   // 그 틱에 생긴 격발 불꽃
+};
+
+// 베기를 누르고 바로 앞 잡몹이 처음 피해를 입은 틱까지 돌린다. hitstopOffset 이 있으면 누른 틱 뒤 markBurstHitstopTicks 를 그 베기의 세이버
+// 히트스톱 + offset(1 이상)으로 바꾼다(부른 쪽이 TuningGuard 를 든다)
+bool SlashUntilMobHit(loomzero::World& world, BurstStep& out, std::string& reason, const int* hitstopOffset = nullptr) {
+    const loomzero::Player& player = world.PlayerState();
+    loomzero::Input input = PressAttack();
+    for (int t = 0; t < kTickLimit; ++t) {
+        if (LiveMobs(world) != 1) {
+            reason = "검사 배치가 틀렸다: 벨 잡몹이 하나가 아니다";
+            return false;
+        }
+        const loomzero::Mob& mob = *world.Mobs().begin();
+        const loomzero::HitBox hurt = world.MobHurtBox(mob);
+        const int hp = mob.hp;
+        const int instance = mob.instance;
+        std::vector<loomzero::Sfx> sfx = StepSfx(world, input);
+        input = Hold(0);
+        if (t == 0) {
+            if (!world.IsSwinging() || player.swing.damage <= 0) {
+                reason = "검사 배치가 틀렸다: 공격을 누른 틱에 베기가 시작되지 않았다";
+                return false;
+            }
+            out.damage = player.swing.damage;
+            out.saberHitstop = SaberHitstop(out.damage);
+        }
+        std::vector<loomzero::DamageRecord> log = DamageThisTick(world);
+        if (log.empty()) {
+            if (!world.IsSwinging()) {
+                reason = "검사 배치가 틀렸다: 베기가 바로 앞 잡몹에 닿지 않고 끝났다";
+                return false;
+            }
+            if (t == 0 && hitstopOffset != nullptr) {
+                loomzero::MutableTuning().markBurstHitstopTicks = std::max(1, out.saberHitstop + *hitstopOffset);
+            }
+            continue;
+        }
+        if (t == 0 && hitstopOffset != nullptr) {
+            reason = "검사 배치가 틀렸다: 베기를 누른 틱에 맞아 격발 히트스톱을 바꿀 틈이 없다";
+            return false;
+        }
+        out.hurt = hurt;
+        out.hpBefore = hp;
+        out.instance = instance;
+        out.sfx = std::move(sfx);
+        out.log = std::move(log);
+        out.hpAfter = LiveMobs(world) == 1 ? FirstMobHp(world) : -1;
+        out.mark = FirstMobMark(world);
+        out.hitstop = world.HitstopTicks();
+        out.facing = player.body.facing;
+        out.shake = ShakeStarted(world.Shake(), kTuning.shakeLightPx, kTuning.shakeLightTicks);
+        out.shaking = world.Shake().Active();
+        out.bursts = NewSparks(world, loomzero::HitSparkKind::MarkBurst);
+        return true;
+    }
+    reason = "검사 배치가 틀렸다: 베기가 잡몹을 맞히지 않았다";
+    return false;
+}
+
+// 격발 없이 베기만 맞은 틱인지: 기록은 그 베기 피해의 Saber 하나이고 체력도 그만큼만 줄며, 격발 불꽃·MarkBurst 소리·흔들림이 없고
+// 명중 소리는 SaberHit 하나, 히트스톱은 세이버 몫이다
+bool PlainSlashHit(const BurstStep& b) {
+    return OnlyDamage(b.log, DamageSource::Saber) && b.log[0].damage == b.damage && b.hpAfter == b.hpBefore - b.damage && b.bursts.empty() &&
+           CountSfx(b.sfx, loomzero::Sfx::MarkBurst) == 0 && CountSfx(b.sfx, loomzero::Sfx::SaberHit) == 1 && b.hitstop == b.saberHitstop &&
+           !b.shaking;
+}
+
+// 격발 불꽃 하나가 피격 판정 가운데에 플레이어가 보는 쪽(오른쪽)으로 남았고, 히트스톱이 세이버 히트스톱과 markBurstHitstopTicks 가운데
+// 긴 쪽이며 약한 흔들림이 걸렸는지
+bool CheckBurstEffects(const BurstStep& b, const std::string& what, std::string& reason) {
+    if (b.bursts.size() != 1 || b.facing != 1 || !SparkAt(b.bursts[0], b.hurt, b.hurt.x, b.hurt.y, b.facing)) {
+        reason = what + ": 격발 불꽃이 피격 판정 가운데에 플레이어가 보는 쪽으로 하나 남지 않았다 (" + std::to_string(b.bursts.size()) + " 개)";
+        return false;
+    }
+    const int expect = std::max(b.saberHitstop, kTuning.markBurstHitstopTicks);
+    if (b.hitstop != expect || !b.shake) {
+        reason = what + ": 히트스톱이 세이버 히트스톱과 markBurstHitstopTicks 가운데 긴 쪽(" + std::to_string(expect) + ")이 아니거나 약한 흔들림이 " +
+                 "걸리지 않았다 (" + std::to_string(b.hitstop) + ")";
+        return false;
+    }
+    return true;
+}
+
+// 살아남은 표식 잡몹의 격발 틱인지: 기록은 Saber(베기 피해) 다음 Mark(markBurstDamage) 이고 체력이 둘의 합만큼 줄며 표식은 0 이다.
+// 소리는 MarkBurst 와 베기 명중 SaberHit 만 하나씩 나고 Mark 몫의 명중 소리는 없다
+bool CheckBurst(const BurstStep& b, const std::string& what, std::string& reason) {
+    const int burst = kTuning.markBurstDamage;
+    if (b.log.size() != 2 || b.log[0].source != DamageSource::Saber || b.log[0].damage != b.damage || b.log[1].source != DamageSource::Mark ||
+        b.log[1].damage != burst || b.log[0].mobInstance != b.instance || b.log[1].mobInstance != b.instance) {
+        reason = what + ": 표식 잡몹을 벤 틱의 피해 기록이 그 잡몹의 Saber(베기 피해) 다음 Mark(markBurstDamage) 가 아니다 (" + DamageList(b.log) + ")";
+        return false;
+    }
+    if (b.hpAfter != b.hpBefore - b.damage - burst || b.mark != 0) {
+        reason = what + ": 체력이 베기 피해와 격발 피해의 합만큼 줄지 않았거나 표식이 남았다 (표식 " + std::to_string(b.mark) + ")";
+        return false;
+    }
+    if (CountSfx(b.sfx, loomzero::Sfx::MarkBurst) != 1 || CountSfx(b.sfx, loomzero::Sfx::SaberHit) != 1 || CountSfx(b.sfx, loomzero::Sfx::ShotHit) != 0 ||
+        CountSfx(b.sfx, loomzero::Sfx::Explode) != 0) {
+        reason = what + ": 격발 틱에 MarkBurst 소리와 베기 명중 SaberHit 만 하나씩 나지 않았다: " + SfxList(b.sfx);
+        return false;
+    }
+    return CheckBurstEffects(b, what, reason);
+}
+
+// 일반 샷은 표식을 걸지 않는다. 차지샷에 맞고 살아남은 잡몹에는 그 틱에 markTicks 표식이 걸리고, 차지샷 히트스톱 동안은 줄지 않다가 그 뒤
+// 틱마다 하나씩 줄어 markTicks 틱 뒤 0 이 된다. 다 지난 뒤에도, 남아 있는 동안에도 다시 차지샷을 맞히면 처음 값으로 돌아가고, 그 사이 맞힌
+// 일반 샷은 표식을 건드리지 않는다. 막는 잡몹에 튕긴 차지샷은 표식을 걸지 않는다
+bool RunMarkApplyTest(std::string& reason) {
+    const int full = kTuning.markTicks;
+    if (full < 2 || kTuning.chargedShotHitstopTicks < 1) {
+        reason = "검사 배치가 틀렸다: 표식 틱이 두 틱보다 짧거나 차지샷 히트스톱이 없다";
+        return false;
+    }
+    {
+        loomzero::World world;
+        if (!MakeMarkWorld(world, reason)) {
+            return false;
+        }
+        // (가) 누른 틱의 일반 샷이 맞혀도, 모으는 동안에도 표식이 없다
+        bool pressed = false;
+        if (!ChargeShotKey(world, [&] {
+                if (!pressed) {
+                    pressed = true;
+                    if (!OnlyDamage(DamageThisTick(world), DamageSource::Shot)) {
+                        reason = "검사 배치가 틀렸다: 샷 키를 누른 틱에 일반 샷이 바로 앞 잡몹을 맞히지 않았다";
+                        return false;
+                    }
+                }
+                if (FirstMobMark(world) != 0) {
+                    reason = "일반 샷에 맞은 잡몹에 표식이 걸렸다";
+                    return false;
+                }
+                return true;
+            })) {
+            reason = reason.empty() ? "검사 배치가 틀렸다: 샷 차지가 다 차지 않았다" : reason;
+            return false;
+        }
+        // (나) 차지샷: 그 틱에 처음 값, 히트스톱 동안 그대로, 그 뒤 틱마다 하나씩 줄어 full 틱 뒤 0
+        world.Step(Hold(0));
+        if (!OnlyDamage(DamageThisTick(world), DamageSource::ChargedShot) || LiveMobs(world) != 1 || world.HitstopTicks() == 0) {
+            reason = "검사 배치가 틀렸다: 뗀 틱에 차지샷이 바로 앞 잡몹을 맞히고 히트스톱을 걸지 않았거나 잡몹이 쓰러졌다";
+            return false;
+        }
+        if (FirstMobMark(world) != full) {
+            reason = "차지샷에 맞고 살아남은 잡몹에 그 틱 표식이 markTicks 로 걸리지 않았다 (" + std::to_string(FirstMobMark(world)) + ")";
+            return false;
+        }
+        for (int t = 0; t < kTickLimit && world.HitstopTicks() > 0; ++t) {
+            world.Step(Hold(0));
+            if (FirstMobMark(world) != full) {
+                reason = "차지샷 히트스톱 동안 표식이 줄었다 (" + std::to_string(FirstMobMark(world)) + ")";
+                return false;
+            }
+        }
+        for (int k = 1; k <= full; ++k) {
+            world.Step(Hold(0));
+            if (world.HitstopTicks() != 0 || FirstMobMark(world) != full - k) {
+                reason = "히트스톱이 끝난 뒤 표식이 틱마다 하나씩 줄지 않았다 (" + std::to_string(k) + " 틱째 " + std::to_string(FirstMobMark(world)) + ")";
+                return false;
+            }
+        }
+        for (int t = 0; t < kStayTicks; ++t) {
+            world.Step(Hold(0));
+            if (FirstMobMark(world) != 0) {
+                reason = "0 이 된 표식이 다시 생겼다";
+                return false;
+            }
+        }
+        // (다) 다 지난 뒤 다시 맞힌 차지샷은 처음 값으로 건다
+        if (!MarkFirstMob(world, reason)) {
+            return false;
+        }
+        // (라) 남은 표식 위에서: 누른 틱에 맞힌 일반 샷과 모으는 동안은 틱마다 하나씩 줄 뿐이고, 다시 맞힌 차지샷은 처음 값으로 되돌린다
+        int expect = FirstMobMark(world);
+        pressed = false;
+        if (!ChargeShotKey(world, [&] {
+                if (!pressed) {
+                    pressed = true;
+                    if (!OnlyDamage(DamageThisTick(world), DamageSource::Shot)) {
+                        reason = "검사 배치가 틀렸다: 샷 키를 다시 누른 틱에 일반 샷이 바로 앞 잡몹을 맞히지 않았다";
+                        return false;
+                    }
+                }
+                expect = std::max(expect - 1, 0);
+                if (world.HitstopTicks() != 0 || FirstMobMark(world) != expect) {
+                    reason = "표식이 남은 잡몹이 일반 샷을 맞거나 샷을 모으는 동안 표식이 틱마다 하나씩 줄지 않았다 (" + std::to_string(FirstMobMark(world)) +
+                             ", 기대 " + std::to_string(expect) + ")";
+                    return false;
+                }
+                return true;
+            })) {
+            reason = reason.empty() ? "검사 배치가 틀렸다: 샷 차지가 다시 다 차지 않았다" : reason;
+            return false;
+        }
+        if (expect <= 0) {
+            reason = "검사 배치가 틀렸다: 샷을 다시 모으는 동안 표식이 다 지났다";
+            return false;
+        }
+        world.Step(Hold(0));
+        if (!OnlyDamage(DamageThisTick(world), DamageSource::ChargedShot) || FirstMobMark(world) != full) {
+            reason = "표식이 남은 잡몹에 다시 맞힌 차지샷이 표식을 처음 값으로 되돌리지 않았다 (" + std::to_string(expect) + " 에서 " +
+                     std::to_string(FirstMobMark(world)) + ")";
+            return false;
+        }
+        if (!NoRuntimeErrors(world.RuntimeErrors(), reason)) {
+            return false;
+        }
+    }
+    // (마) 막는 잡몹에 튕긴 차지샷
+    loomzero::World world;
+    if (!MakeMarkWorld(world, reason, kGuardedWalkerScript) || !(*world.Mobs().begin()).guarded) {
+        reason = reason.empty() ? "검사 배치가 틀렸다: 잡몹이 막고 있지 않다" : reason;
+        return false;
+    }
+    const int hp0 = FirstMobHp(world);
+    if (!ChargeShotKey(world, [] { return true; })) {
+        reason = "검사 배치가 틀렸다: 샷 차지가 다 차지 않았다";
+        return false;
+    }
+    const std::vector<loomzero::Sfx> ev = StepSfx(world, Hold(0));
+    const bool deflected = std::any_of(world.Shots().begin(), world.Shots().end(), [](const loomzero::Shot& s) { return s.charged && s.deflected; });
+    if (CountSfx(ev, loomzero::Sfx::Deflect) != 1 || !deflected) {
+        reason = "검사 배치가 틀렸다: 뗀 틱에 차지샷이 막는 잡몹에 튕기지 않았다: " + SfxList(ev);
+        return false;
+    }
+    for (int t = 0; t <= kStayTicks; ++t) {
+        if (FirstMobMark(world) != 0 || FirstMobHp(world) != hp0 || !world.DamageLog().empty()) {
+            reason = "막는 잡몹에 튕긴 차지샷이 표식을 걸었거나 피해를 주었다";
+            return false;
+        }
+        world.Step(Hold(0));
+    }
+    return NoRuntimeErrors(world.RuntimeErrors(), reason);
+}
+
+// 표식이 남은 잡몹을 베면 표식이 터진다. 그 틱 피해 기록은 Saber(베기 피해) 다음 Mark(markBurstDamage) 이고 체력이 둘의 합만큼 줄며 표식은
+// 0 이 된다. 격발 불꽃 하나(피격 판정 가운데, 플레이어가 보는 쪽)와 MarkBurst 소리 하나, 베기 명중 SaberHit 하나만 나고 Mark 몫의 명중 소리는
+// 없다. 히트스톱은 세이버 히트스톱과 markBurstHitstopTicks 가운데 긴 쪽이고 약한 흔들림이 걸린다. 같은 베기의 남은 프레임이나 다음 베기에서는
+// 다시 터지지 않는다
+bool RunMarkBurstTest(std::string& reason) {
+    {
+        loomzero::World world;
+        if (!MakeMarkWorld(world, reason) || !MarkFirstMob(world, reason)) {
+            return false;
+        }
+        BurstStep b;
+        if (!SlashUntilMobHit(world, b, reason) || !CheckBurst(b, "기본 튜닝", reason)) {
+            return false;
+        }
+        // 히트스톱으로 멈춘 틱에는 불꽃 틱도 줄지 않아 격발 틱의 불꽃이 새것처럼 보이므로, 멈추지 않은 틱에서만 새 불꽃을 본다
+        for (int t = 0; t < kTickLimit && world.IsSwinging(); ++t) {
+            const bool frozen = world.HitstopTicks() > 0;
+            const std::vector<loomzero::Sfx> ev = StepSfx(world, Hold(0));
+            if (CountSfx(ev, loomzero::Sfx::MarkBurst) != 0 || (!frozen && !NewSparks(world, loomzero::HitSparkKind::MarkBurst).empty()) ||
+                !DamageThisTick(world).empty()) {
+                reason = "같은 베기의 남은 프레임에 표식이 다시 터졌거나 잡몹이 또 맞았다: " + SfxList(ev);
+                return false;
+            }
+        }
+        BurstStep again;
+        if (!SlashUntilMobHit(world, again, reason)) {
+            return false;
+        }
+        if (!PlainSlashHit(again) || again.mark != 0) {
+            reason = "터진 표식이 다음 베기에 다시 터졌다 (" + DamageList(again.log) + "): " + SfxList(again.sfx);
+            return false;
+        }
+        if (!NoRuntimeErrors(world.RuntimeErrors(), reason)) {
+            return false;
+        }
+    }
+    // 히트스톱은 긴 쪽이다: markBurstHitstopTicks 를 그 베기의 세이버 히트스톱보다 한 틱 길게·짧게 바꿔 본다
+    for (const int offset : {1, -1}) {
+        const TuningGuard guard;
+        loomzero::World world;
+        BurstStep b;
+        if (!MakeMarkWorld(world, reason) || !MarkFirstMob(world, reason) || !SlashUntilMobHit(world, b, reason, &offset) ||
+            !CheckBurst(b, offset > 0 ? "격발 히트스톱이 세이버보다 긴 튜닝" : "격발 히트스톱이 세이버보다 짧은 튜닝", reason)) {
+            return false;
+        }
+        if (!NoRuntimeErrors(world.RuntimeErrors(), reason)) {
+            return false;
+        }
+    }
+    return true;
+}
+
+// 베기에 쓰러진 표식 잡몹도 격발 불꽃·MarkBurst 소리·히트스톱·약한 흔들림은 나지만, 피해 기록은 Saber 하나뿐이고 Mark 피해는 없다.
+// 명중 소리 대신 Explode 가 한 번 난다
+bool RunMarkBurstKillTest(std::string& reason) {
+    loomzero::World world;
+    if (!MakeMarkWorld(world, reason) || !MarkFirstMob(world, reason)) {
+        return false;
+    }
+    world.SetMobHp(FirstLiveMob(world), 1);
+    BurstStep b;
+    if (!SlashUntilMobHit(world, b, reason)) {
+        return false;
+    }
+    if (b.hpAfter != -1 || LiveMobs(world) != 0) {
+        reason = "검사 배치가 틀렸다: 체력 1 인 표식 잡몹이 베기에 쓰러지지 않았다";
+        return false;
+    }
+    if (!OnlyDamage(b.log, DamageSource::Saber) || b.log[0].damage != b.damage) {
+        reason = "베기에 쓰러진 표식 잡몹의 피해 기록이 Saber 하나가 아니다 (" + DamageList(b.log) + ")";
+        return false;
+    }
+    if (CountSfx(b.sfx, loomzero::Sfx::MarkBurst) != 1 || CountSfx(b.sfx, loomzero::Sfx::Explode) != 1 ||
+        CountSfx(b.sfx, loomzero::Sfx::SaberHit) != 0 || CountSfx(b.sfx, loomzero::Sfx::ShotHit) != 0) {
+        reason = "베기에 쓰러진 표식 잡몹에서 MarkBurst 와 Explode 만 하나씩 나지 않았다: " + SfxList(b.sfx);
+        return false;
+    }
+    return CheckBurstEffects(b, "베기에 쓰러진 표식 잡몹", reason) && NoRuntimeErrors(world.RuntimeErrors(), reason);
+}
+
+// 베기에는 살아남고 격발의 Mark 피해로 쓰러진 표식 잡몹. 그 틱 피해 기록은 Saber 다음 Mark 이고 소리는 SaberHit·MarkBurst·Explode 차례로 나며,
+// 잡몹 자리에 폭발이 하나 생기고 격발 불꽃·히트스톱·흔들림도 난다. 쓰러진 잡몹 칸은 같은 틱 끝에 걷혀 칸 수가 준다
+bool RunMarkBurstFinishTest(std::string& reason) {
+    if (kTuning.markBurstDamage < 1) {
+        reason = "검사 배치가 틀렸다: 격발 피해가 없다";
+        return false;
+    }
+    loomzero::World world;
+    if (!MakeMarkWorld(world, reason) || !MarkFirstMob(world, reason)) {
+        return false;
+    }
+    const loomzero::Player& player = world.PlayerState();
+    // 베기를 누른 뒤 그 베기 피해를 읽어 체력을 베기 피해 + 1 로 맞춘다(베기에는 1 이 남고 격발 피해에 쓰러진다)
+    world.Step(PressAttack());
+    if (!world.IsSwinging() || player.swing.damage <= 0 || !DamageThisTick(world).empty()) {
+        reason = "검사 배치가 틀렸다: 공격을 누른 틱에 베기가 시작되지 않았거나 그 틱에 맞았다";
+        return false;
+    }
+    BurstStep b;
+    b.damage = player.swing.damage;
+    b.saberHitstop = SaberHitstop(b.damage);
+    world.SetMobHp(FirstLiveMob(world), b.damage + 1);
+    loomzero::Body body;
+    size_t slots = 0;
+    for (int t = 0; t < kTickLimit && b.log.empty(); ++t) {
+        if (LiveMobs(world) != 1 || !world.IsSwinging()) {
+            reason = "검사 배치가 틀렸다: 베기가 바로 앞 잡몹에 닿지 않고 끝났다";
+            return false;
+        }
+        const loomzero::Mob& mob = *world.Mobs().begin();
+        b.hurt = world.MobHurtBox(mob);
+        b.hpBefore = mob.hp;
+        b.instance = mob.instance;
+        body = mob.body;
+        slots = world.Mobs().Size();
+        b.sfx = StepSfx(world, Hold(0));
+        b.log = DamageThisTick(world);
+    }
+    if (b.log.empty() || b.hpBefore != b.damage + 1) {
+        reason = "검사 배치가 틀렸다: 베기가 체력을 맞춘 잡몹을 맞히지 않았다";
+        return false;
+    }
+    b.hitstop = world.HitstopTicks();
+    b.facing = player.body.facing;
+    b.shake = ShakeStarted(world.Shake(), kTuning.shakeLightPx, kTuning.shakeLightTicks);
+    b.bursts = NewSparks(world, loomzero::HitSparkKind::MarkBurst);
+    if (b.log.size() != 2 || b.log[0].source != DamageSource::Saber || b.log[0].damage != b.damage || b.log[1].source != DamageSource::Mark ||
+        b.log[1].damage != kTuning.markBurstDamage || b.log[0].mobInstance != b.instance || b.log[1].mobInstance != b.instance) {
+        reason = "베기에 살아남은 표식 잡몹의 피해 기록이 Saber 다음 Mark 가 아니다 (" + DamageList(b.log) + ")";
+        return false;
+    }
+    if (b.sfx != std::vector<loomzero::Sfx>{loomzero::Sfx::SaberHit, loomzero::Sfx::MarkBurst, loomzero::Sfx::Explode}) {
+        reason = "격발 피해에 쓰러진 틱의 소리가 SaberHit, MarkBurst, Explode 가 아니다: " + SfxList(b.sfx);
+        return false;
+    }
+    int explosions = 0;
+    bool atMob = true;
+    for (const loomzero::Explosion& e : world.Explosions()) {
+        if (e.ticks == kTuning.explosionTicks) {
+            ++explosions;
+            atMob = atMob && std::fabs(e.x - body.x) <= kEps && std::fabs(e.y - body.y) <= kEps;
+        }
+    }
+    if (explosions != 1 || !atMob) {
+        reason = "격발 피해에 쓰러진 잡몹 자리에 폭발이 하나 생기지 않았다 (" + std::to_string(explosions) + " 개)";
+        return false;
+    }
+    if (LiveMobs(world) != 0 || world.Mobs().Size() != slots - 1) {
+        reason = "격발 피해에 쓰러진 잡몹 칸이 같은 틱 끝에 걷히지 않았다 (칸 " + std::to_string(slots) + " 에서 " + std::to_string(world.Mobs().Size()) + ")";
+        return false;
+    }
+    return CheckBurstEffects(b, "격발 피해에 쓰러진 표식 잡몹", reason) && NoRuntimeErrors(world.RuntimeErrors(), reason);
+}
+
+// 다 지난 표식은 터지지 않는다. 표식이 0 이 된 뒤 베면 기록은 Saber 하나이고 격발 불꽃·MarkBurst 소리·흔들림이 없으며 히트스톱은 세이버 몫이다
+bool RunMarkExpiredTest(std::string& reason) {
+    loomzero::World world;
+    if (!MakeMarkWorld(world, reason) || !MarkFirstMob(world, reason)) {
+        return false;
+    }
+    for (int t = 0; t < kTickLimit && FirstMobMark(world) > 0; ++t) {
+        world.Step(Hold(0));
+    }
+    if (FirstMobMark(world) != 0) {
+        reason = "검사 배치가 틀렸다: 표식이 다 지나지 않았다";
+        return false;
+    }
+    BurstStep b;
+    if (!SlashUntilMobHit(world, b, reason)) {
+        return false;
+    }
+    if (!PlainSlashHit(b)) {
+        reason = "다 지난 표식이 베기에 터졌다 (" + DamageList(b.log) + "): " + SfxList(b.sfx);
+        return false;
+    }
+    return NoRuntimeErrors(world.RuntimeErrors(), reason);
+}
+
+// 연습 설정 markBurst 를 끄면 차지샷이 표식을 걸지 않고 그 잡몹을 베어도 터지지 않는다. 다시 켜면 차지샷이 표식을 건다(설정이 가르는지 본다)
+bool RunMarkToggleTest(std::string& reason) {
+    loomzero::World world;
+    if (!MakeMarkWorld(world, reason)) {
+        return false;
+    }
+    world.MutablePractice().markBurst = false;
+    if (!ChargeShotKey(world, [] { return true; })) {
+        reason = "검사 배치가 틀렸다: 샷 차지가 다 차지 않았다";
+        return false;
+    }
+    world.Step(Hold(0));
+    if (!OnlyDamage(DamageThisTick(world), DamageSource::ChargedShot) || LiveMobs(world) != 1) {
+        reason = "검사 배치가 틀렸다: 뗀 틱에 차지샷이 바로 앞 잡몹을 맞히지 않았거나 잡몹이 쓰러졌다";
+        return false;
+    }
+    if (FirstMobMark(world) != 0) {
+        reason = "markBurst 를 껐는데 차지샷이 표식을 걸었다";
+        return false;
+    }
+    for (int t = 0; t < kTickLimit && (world.HitstopTicks() > 0 || world.Shake().Active()); ++t) {
+        world.Step(Hold(0));
+    }
+    BurstStep b;
+    if (!SlashUntilMobHit(world, b, reason)) {
+        return false;
+    }
+    if (!PlainSlashHit(b)) {
+        reason = "markBurst 를 끈 채 차지샷을 맞힌 잡몹을 베었는데 표식이 터졌다 (" + DamageList(b.log) + "): " + SfxList(b.sfx);
+        return false;
+    }
+    // 베기가 끝날 때까지 돌리고 잠깐 서 있다가 다시 쏜다
+    for (int t = 0; t < kTickLimit && world.IsSwinging(); ++t) {
+        world.Step(Hold(0));
+    }
+    for (int t = 0; t < kStayTicks; ++t) {
+        world.Step(Hold(0));
+    }
+    world.MutablePractice().markBurst = true;
+    return MarkFirstMob(world, reason) && NoRuntimeErrors(world.RuntimeErrors(), reason);
+}
+
 }  // namespace
 
 void RunLoomZeroTests(int& passed, int& failed) {
@@ -11395,4 +11966,10 @@ void RunLoomZeroTests(int& passed, int& failed) {
     RunTest("LoomZero/just_dash_close", RunJustDashCloseTest, passed, failed);
     RunTest("LoomZero/just_dash_toggle", RunJustDashToggleTest, passed, failed);
     RunTest("LoomZero/just_dash_spike", RunJustDashSpikeTest, passed, failed);
+    RunTest("LoomZero/mark_apply", RunMarkApplyTest, passed, failed);
+    RunTest("LoomZero/mark_burst", RunMarkBurstTest, passed, failed);
+    RunTest("LoomZero/mark_burst_kill", RunMarkBurstKillTest, passed, failed);
+    RunTest("LoomZero/mark_burst_finish", RunMarkBurstFinishTest, passed, failed);
+    RunTest("LoomZero/mark_expired", RunMarkExpiredTest, passed, failed);
+    RunTest("LoomZero/mark_toggle", RunMarkToggleTest, passed, failed);
 }

@@ -119,6 +119,7 @@ const char* SfxName(Sfx sfx) {
         case Sfx::Deflect: return "Deflect";
         case Sfx::Cut: return "Cut";
         case Sfx::Dodge: return "Dodge";
+        case Sfx::MarkBurst: return "MarkBurst";
         case Sfx::Explode: return "Explode";
         case Sfx::BossExplode: return "BossExplode";
         case Sfx::EnemyShot: return "EnemyShot";
@@ -199,6 +200,13 @@ std::vector<float> SfxSamples(Sfx sfx) {
             MixInto(out, synth::Sweep(0.12f, 700.0f, 2400.0f, 0.125f, true, 1.0f), 0.3f);
             MixInto(out, HeldNoise(0.10f, 1, 1.4f), 0.25f);
             return Scaled(out, 0.65f);
+        }
+        case Sfx::MarkBurst: {
+            // 표식 격발: 묵직하게 터지는 잡음과 내려가는 쓸림 위에 높은 두 음을 얹어 일반 명중과 갈리게 한다
+            std::vector<float> out = Scaled(HeldNoise(0.16f, 3, 1.3f), 0.4f);
+            MixInto(out, synth::Sweep(0.18f, 520.0f, 90.0f, 0.5f, true, 1.3f), 0.35f);
+            MixInto(out, synth::Notes({{88, 0.04f}, {95, 0.12f}}, 0.25f, 1.0f), 0.25f);
+            return Scaled(out, 0.8f);
         }
         case Sfx::Explode: {
             std::vector<float> out = Scaled(HeldNoise(0.38f, 6, 1.0f), 0.65f);
