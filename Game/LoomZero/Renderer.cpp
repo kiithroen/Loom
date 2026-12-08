@@ -46,6 +46,7 @@ constexpr Color kExplosion{255, 196, 96, 255};
 constexpr Color kShot{255, 228, 96, 255};
 constexpr Color kChargedShot{120, 255, 200, 255};
 constexpr Color kEnemyShot{255, 92, 140, 255};
+constexpr Color kParryShot{225, 255, 230, 255};
 // 판정 테두리(RenderOverlay::hitBoxes): 지형 몸통, 피격 판정(잡몹은 몸통과 다를 때만), 켜진 베기·공격 상자
 constexpr Color kHitBody{120, 255, 160, 255};
 constexpr Color kHitHurt{255, 200, 64, 255};
@@ -332,7 +333,8 @@ void DrawActorShapes(const World& world, const View& view) {
         DrawBoxShape(player.body, view, bright ? kPlayerDash : kPlayer);
     }
     for (const Shot& shot : world.Shots()) {
-        DrawCircle(ScreenX(shot.x, view), ScreenY(shot.y, view), shot.radius, shot.charged ? kChargedShot : kShot);
+        DrawCircle(ScreenX(shot.x, view), ScreenY(shot.y, view), shot.radius,
+                   shot.reflected ? kParryShot : (shot.charged ? kChargedShot : kShot));
     }
     for (const EnemyShot& shot : world.EnemyShots()) {
         DrawCircle(ScreenX(shot.x, view), ScreenY(shot.y, view), shot.radius, kEnemyShot);
@@ -371,6 +373,8 @@ std::span<const atlas::Sprite> HitSparkFrames(HitSparkKind kind) {
         case HitSparkKind::Shot: return atlas::kShotHit;
         case HitSparkKind::ChargedShot: return atlas::kChargedHit;
         case HitSparkKind::Deflect: return atlas::kDeflectHit;
+        case HitSparkKind::Parry: return atlas::kParryHit;
+        case HitSparkKind::Cut: return atlas::kCutHit;
     }
     return atlas::kShotHit;
 }
@@ -736,6 +740,11 @@ void DrawActors(const SpriteSheet& sheet, const World& world, const View& view) 
         }
     }
     for (const Shot& shot : world.Shots()) {
+        // 되돌린 적 탄은 어느 쪽으로든 날아가므로 꼬리 없이 둥근 탄만 그린다
+        if (shot.reflected) {
+            DrawCentered(sheet, atlas::kParryShot[(tick / 4) % 2], shot.x, shot.y, view);
+            continue;
+        }
         const auto phase = static_cast<size_t>((tick / 3) % 2);
         const atlas::Sprite& sprite = shot.charged ? atlas::kChargedShot[phase] : atlas::kShot[phase];
         DrawShotTrail(sheet, shot, sprite, shot.charged ? atlas::kChargedTrail[phase] : atlas::kShotTrail[phase], view);

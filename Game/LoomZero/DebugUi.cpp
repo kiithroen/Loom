@@ -27,7 +27,8 @@ constexpr int kPreviewFocusTicks = 30;
 constexpr std::array<int, 3> kDpsWindows = {1, 5, 15};
 static_assert(kDpsWindows.back() * framework::kTickRate <= kDamageLogTicks, "DPS 창은 피해 기록 길이 안이어야 한다");
 
-constexpr std::array<DamageSource, 4> kSources = {DamageSource::Shot, DamageSource::ChargedShot, DamageSource::Saber, DamageSource::Debug};
+constexpr std::array<DamageSource, 5> kSources = {DamageSource::Shot, DamageSource::ChargedShot, DamageSource::Saber, DamageSource::Reflect,
+                                                  DamageSource::Debug};
 
 const char* SourceName(DamageSource source) {
     switch (source) {
@@ -37,6 +38,8 @@ const char* SourceName(DamageSource source) {
             return "ChargedShot";
         case DamageSource::Saber:
             return "Saber";
+        case DamageSource::Reflect:
+            return "Reflect";
         case DamageSource::Debug:
             return "Debug";
     }
@@ -89,6 +92,11 @@ const std::vector<FieldGroup>& TuningGroups() {
           {"chargedShotRadius", &Tuning::chargedShotRadius, 0.1f},
           {"enemyShotRadius", &Tuning::enemyShotRadius, 0.1f}},
          {{"maxShots", &Tuning::maxShots}, {"shotDamage", &Tuning::shotDamage}, {"chargedShotDamage", &Tuning::chargedShotDamage}}},
+        {"Parry",
+         {{"parryShotSpeed", &Tuning::parryShotSpeed, 1.0f}},
+         {{"parryWindowTicks", &Tuning::parryWindowTicks},
+          {"parryShotDamage", &Tuning::parryShotDamage},
+          {"parryHitstopTicks", &Tuning::parryHitstopTicks}}},
         {"Effects",
          {{"hurtAberrationPx", &Tuning::hurtAberrationPx, 0.1f},
           {"shakeLightPx", &Tuning::shakeLightPx, 0.1f},
@@ -340,6 +348,8 @@ void DebugUi::DrawPracticeTab(World& world, RenderOverlay& overlay) {
     ImGui::Checkbox("Mobs invincible", &practice.mobsInvincible);
     ImGui::SameLine();
     ImGui::Checkbox("Hitboxes", &overlay.hitBoxes);
+    // 차별점: 켜고 끄며 테스트 표적 앞에서 견준다
+    ImGui::Checkbox("Saber parry", &practice.saberParry);
 
     DrawCameraSection(world, overlay);
 

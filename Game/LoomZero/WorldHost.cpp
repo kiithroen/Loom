@@ -138,6 +138,7 @@ void World::RegisterHost() {
         shot.vx = velocity.x;
         shot.vy = velocity.y;
         shot.damage = static_cast<int>(std::max<int64_t>(damage, 0));
+        shot.shooter = m.instance;
         enemyShots_.push_back(shot);
         EmitSfx(Sfx::EnemyShot);
     });
@@ -223,6 +224,7 @@ void World::RegisterHost() {
                           swing.move = player->wallSliding ? SwingMove::Stand : SwingMove::Free;
                       }
                       swing.hitMobs.clear();
+                      swing.boxTicks = -1;
                       // 대기 중에 플레이어가 쓰러지거나 다시 시작할 수 있으므로 번호로 다시 찾는다
                       const int id = self.id;
                       std::string name(tag);

@@ -46,6 +46,13 @@ struct Tuning {
     // 잡몹이 쏘는 탄의 판정 반지름(지형·플레이어). 그린 탄의 밝은 심지 크기라 바깥 고리와 블룸은 판정 밖이다.
     // 속도와 피해는 스크립트가 쏠 때 정한다
     float enemyShotRadius = 2.0f;
+    // 세이버 패링(연습 설정 saberParry). 베기의 공격 상자가 처음 켜진 판정부터 parryWindowTicks 번의 판정(히트스톱 틱은 세지 않는다) 안에
+    // 상자에 닿은 적 탄은 parryShotSpeed 로 되돌아가 플레이어 샷처럼 잡몹을 parryShotDamage 만큼 맞히고, 그 뒤에 닿은 탄은 지워진다.
+    // 되돌리면 parryHitstopTicks 히트스톱을 건다
+    int parryWindowTicks = 4;
+    float parryShotSpeed = 240.0f;
+    int parryShotDamage = 3;
+    int parryHitstopTicks = 4;
     // 맞은 잡몹이 번쩍이는 틱, 쓰러진 자리의 폭발이 남는 틱, 샷을 낸 버스터 끝에 머즐 플래시가 남는 틱, 맞힌 자리에 불꽃이 남는 틱
     int hitFlashTicks = 6;
     int explosionTicks = 18;
@@ -57,7 +64,7 @@ struct Tuning {
     int dashDustInterval = 6;
     int wallSlideDustInterval = 5;
     float landDustSpeed = 180.0f;
-    // 히트스톱(월드를 멈추는 틱). 세이버가 잡몹을 맞히면 saberHitstopTicks + 베기 피해 × saberHitstopPerDamage, 차지샷이 맞히면
+    // 히트스톱(월드를 멈추는 틱). 세이버가 잡몹을 맞히면 saberHitstopTicks + 베기 피해 × saberHitstopPerDamage, 차지샷이나 되돌린 적 탄이 맞히면
     // chargedShotHitstopTicks, 플레이어가 맞거나 가시에 쓰러지면 hurtHitstopTicks, 보스가 쓰러지면 bossDefeatHitstopTicks 다.
     // 일반 샷은 멈추지 않는다. 겹치면 긴 쪽을 쓴다
     int saberHitstopTicks = 2;
@@ -65,7 +72,7 @@ struct Tuning {
     int chargedShotHitstopTicks = 4;
     int hurtHitstopTicks = 4;
     int bossDefeatHitstopTicks = 20;
-    // 화면 흔들림 세기(캔버스 픽셀)와 길이(틱). 약: 차지샷·차지 베기 명중, 중: 플레이어 피격(가시 포함), 강: 보스 처치
+    // 화면 흔들림 세기(캔버스 픽셀)와 길이(틱). 약: 차지샷·되돌린 적 탄·차지 베기 명중, 중: 플레이어 피격(가시 포함), 강: 보스 처치
     float shakeLightPx = 1.0f;
     int shakeLightTicks = 6;
     float shakeMediumPx = 2.0f;
