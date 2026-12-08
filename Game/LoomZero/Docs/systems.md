@@ -297,6 +297,11 @@ self 동사는 `framework::BindSelf`, 속성은 `framework::BindObjectProperty` 
 
 - 아래(방향키·S·스틱)를 누른 채 점프하면 원웨이 발판에서 내려간다. 처음부터(R), 일시정지(P·Esc, 패드 Start, 안드로이드 뒤로 가기, 터치 II). 마우스 버튼은 터치 조작을 띄우지 않았고 디버그 UI 가 마우스를 쓰지 않을 때만 읽는다. 터치 조작은 안드로이드와 웹(첫 터치부터)에서 띄운다
 - 데스크톱에서는 F5 를 누르거나 `Scripts/`·`Rooms/`·`Assets/` 파일이 바뀌면 다시 읽는다(캐릭터 시트와 그림도 다시 읽는다). 방 묶음이 그대로면 진행을 두고 스크립트만 바꾼다(`ReloadScripts`: 플레이어 몸통은 두고 인스턴스를 새로 띄우며, 잡몹은 범위 안 스폰 지점에서 새로 띄운다). 읽기에 실패하면 돌던 상태를 두고 화면 아래에 오류를 띄운다
+- 디버그 패널(`DebugUi.h`·`.cpp`, 데스크톱 개발 구성, F1·`` ` ``): 공통 Loom / Time·Render 탭 앞에 게임 탭 셋을 더한다. 모든 탭 맨 위에 `Go to Practice Room` 버튼이 있다(`FindRoomIndex("Practice")`, 방이 없으면 비활성, 이미 그 방이어도 입구로 다시 옮긴다)
+  - Practice: 방 이동(목록 콤보), 잡몹 띄우기(`SpawnGlyphs` 표의 스크립트 콤보, 플레이어 앞 거리 슬라이더, 클릭 스폰: 패널 밖 캔버스 클릭 자리를 `CameraX`·`CameraY` 와 `kHudHeight` 로 월드에 옮겨 발 높이로 쓴다), 살아 있는 잡몹 목록(체력 슬라이더 `SetMobHp`, `KillMobAt` 은 무적과 상관없이 쓰러뜨린다), Kill All·Despawn All, God mode·Mobs invincible·Hitboxes(`RenderOverlay::hitBoxes`) 토글, Dummy 설정, DPS 계기판(`DamageLog` 를 현재 게임 틱 기준 1·5·15초 창으로 출처별 합산, Clear)
+  - Player: 체력 슬라이더·Full heal·Set respawn here, 어빌리티 체크박스·All on·All off, 방·위치·속도·접지·피격·무적·쓰러짐 틱 등 상태
+  - Tuning: `Tuning` 모든 필드를 묶음별로 `MutableTuning()` 에 바로 쓴다. Reset to Game Default(`kDefaultTuning`), Copy as C++(기본값과 다른 필드만 `.필드 = 값,` 줄), Respawn player(`World::RespawnPlayer`: 몸 크기와 `playerMaxHp` 는 다시 시작할 때, 잡몹 크기는 새로 띄울 때 먹는다)
+- 명령줄 `--practice`: 처음 에셋을 읽은 뒤 Practice 방으로 옮긴다(방이 없으면 경고 로그만). 디버그 패널 없는 구성에서도 동작한다
 - 프로파일러([`profiler.md`](../../../Docs/profiler.md))를 켜 두면 아래를 누른 채 베기 버튼(`Skill`)을 누를 때 베기 대신 지금 화면에서 설 수 있는 빈칸(바로 아래가 고체·원웨이)을 왼쪽 위부터 돌아가며 Walker 를 `kStressSpawn` 마리 띄운다(부하 시험, `World::SpawnStressMobs`). 디버그 빌드(`NDEBUG` 가 아닐 때)에서만 동작한다. 상한을 보지 않고 스폰 지점에 묶이지 않아서, 범위 밖으로 걸어 나가면 지워진 뒤 다시 나오지 않는다
 
 ### 프로파일러 구역

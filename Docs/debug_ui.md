@@ -1,6 +1,6 @@
 # 디버그 UI
 
-Dear ImGui와 rlImGui 기반의 인게임 디버그 패널이다. 2계층이 패널 셸과 공통 Loom / Time·Render 탭을 갖고, 게임은 자기 탭을 더한다. 세 샘플 실행 파일(`loom_topview`·`loom_sideview`·`loom_survivor`)이 디버그 UI 를 링크한다. 게임 탭은 탑다운만 있고([`sample_topview.md`](sample_topview.md) "디버그 UI 탭"), 횡스크롤·서바이버는 공통 탭만 쓴다.
+Dear ImGui와 rlImGui 기반의 인게임 디버그 패널이다. 2계층이 패널 셸과 공통 Loom / Time·Render 탭을 갖고, 게임은 자기 탭을 더한다. 네 실행 파일(`loom_topview`·`loom_sideview`·`loom_loomzero`·`loom_survivor`)이 디버그 UI 를 링크한다. 게임 탭은 탑다운([`sample_topview.md`](sample_topview.md) "디버그 UI 탭")과 LoomZero(Practice·Player·Tuning, [`systems.md`](../Game/LoomZero/Docs/systems.md) "입력과 개발 기능")에 있고, 횡스크롤·서바이버는 공통 탭만 쓴다.
 
 ## 빌드 정책
 

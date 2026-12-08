@@ -6717,6 +6717,44 @@ bool RunMobsInvincibleTest(std::string& reason) {
     return NoRuntimeErrors(world.RuntimeErrors(), reason);
 }
 
+bool RunKillMobAtTest(std::string& reason) {
+    loomzero::World world;
+    if (!MakeSlashWorld(world, kSlashRoom, reason) || !StepUntilGrounded(world, Hold(0)) || LiveMobs(world) != 1) {
+        reason = "검사 배치가 틀렸다: " + reason;
+        return false;
+    }
+    if (!world.SpawnDebugMob("Walker", 10.0f * kTileSize, kFloorTop)) {
+        reason = "검사 배치가 틀렸다: 디버그 잡몹을 띄우지 못했다";
+        return false;
+    }
+    world.Step(Hold(0));
+    const size_t count = LiveMobs(world);
+    // 무적이어도 하나만 쓰러지고 폭발이 남으며 피해 기록은 남지 않는다
+    world.MutablePractice().mobsInvincible = true;
+    world.KillMobAt(0);
+    if (LiveMobs(world) != count - 1 || world.Explosions().empty() || !world.DamageLog().empty()) {
+        reason = "KillMobAt 이 무적에서 잡몹 하나를 쓰러뜨리지 않았거나 피해 기록을 남겼다";
+        return false;
+    }
+    world.KillMobAt(1000);
+    if (LiveMobs(world) != count - 1) {
+        reason = "KillMobAt 이 범위 밖 칸에서 잡몹을 지웠다";
+        return false;
+    }
+    // RespawnPlayer 는 지금 튜닝 체력으로 다시 시작한다
+    loomzero::Tuning& tuning = loomzero::MutableTuning();
+    const loomzero::Tuning saved = tuning;
+    tuning.playerMaxHp = saved.playerMaxHp + 3;
+    world.RespawnPlayer();
+    const bool ok = world.PlayerState().hp == tuning.playerMaxHp;
+    tuning = saved;
+    if (!ok) {
+        reason = "RespawnPlayer 가 바뀐 최대 체력으로 시작하지 않았다";
+        return false;
+    }
+    return true;
+}
+
 bool RunDamageLogTest(std::string& reason) {
     loomzero::World world;
     if (!MakeSlashWorld(world, kSlashRoom, reason) || !StepUntilGrounded(world, Hold(0)) || LiveMobs(world) != 1) {
@@ -7467,6 +7505,7 @@ void RunLoomZeroTests(int& passed, int& failed) {
     RunTest("LoomZero/ability_saber", RunAbilitySaberTest, passed, failed);
     RunTest("LoomZero/god_mode", RunGodModeTest, passed, failed);
     RunTest("LoomZero/mobs_invincible", RunMobsInvincibleTest, passed, failed);
+    RunTest("LoomZero/kill_mob_at", RunKillMobAtTest, passed, failed);
     RunTest("LoomZero/damage_log", RunDamageLogTest, passed, failed);
     RunTest("LoomZero/spawn_debug_mob", RunSpawnDebugMobTest, passed, failed);
     RunTest("LoomZero/mob_control", RunMobControlTest, passed, failed);

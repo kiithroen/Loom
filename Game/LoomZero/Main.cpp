@@ -5,16 +5,17 @@
 #include <initializer_list>
 #include <optional>
 #include <string>
+#include <string_view>
 #include <vector>
 
 #include "Framework/App.h"
 #include "Framework/AssetDir.h"
-#include "Framework/DebugUi.h"
 #include "Framework/ErrorStrip.h"
 #include "Framework/HotReload.h"
 #include "Framework/Profiler.h"
 #include "Framework/ScriptCounters.h"
 #include "Art.h"
+#include "DebugUi.h"
 #include "Loom/RuntimeTools.h"
 #include "Renderer.h"
 #include "World.h"
@@ -58,6 +59,12 @@ int main(int argc, char** argv) {
         return loom::DumpHostManifest(world.Host(), *manifestPath);
     }
 
+    // --practice: 처음 에셋을 읽은 뒤 Practice 방으로 옮긴다
+    bool startInPractice = false;
+    for (int i = 1; i < argc; ++i) {
+        startInPractice = startInPractice || std::string_view(argv[i]) == "--practice";
+    }
+
     loomzero::World world;
     world.SetRuntimeErrorSink(framework::LogScriptError);
     world.SetSeed(NewSeed());  // 방·스크립트를 읽을 때의 Reset 부터 쓴다
@@ -65,7 +72,7 @@ int main(int argc, char** argv) {
     loomzero::RenderOverlay overlay;
     framework::HotReload hotReload;
 #ifdef LOOM_ENABLE_DEBUG_UI
-    framework::DebugUi debugUi;
+    loomzero::DebugUi debugUi;
 #endif
     const std::filesystem::path assetRoot = framework::GameAssetRoot(LOOM_LOOMZERO_DIR);
 
@@ -114,6 +121,14 @@ int main(int argc, char** argv) {
     framework::AppHooks hooks;
     hooks.onInit = [&]() {
         loadAssets(true);
+        if (startInPractice) {
+            const int practiceRoom = world.FindRoomIndex("Practice");
+            if (practiceRoom >= 0) {
+                world.WarpToRoom(practiceRoom);
+            } else {
+                TraceLog(LOG_WARNING, "--practice: no Practice room");
+            }
+        }
 #ifdef LOOM_ENABLE_DEBUG_UI
         debugUi.Init();
 #endif
@@ -167,15 +182,11 @@ int main(int argc, char** argv) {
     hooks.onUiRender = [&](int, int) { loomzero::RenderUi(world, overlay); };
 
 #ifdef LOOM_ENABLE_DEBUG_UI
-    // 게임 탭 없이 공통 Loom / Time 탭과 Render 탭만 보인다
     hooks.onOverlayRender = [&](framework::Canvas& canvas) {
-        if (!debugUi.Update(canvas)) {
-            return;
-        }
         framework::LoomDebugView loom;
         loom.scheduler = world.ScriptScheduler();
         loom.runtimeErrors = &world.RuntimeErrors();
-        debugUi.Render({}, loom, {&canvas, config.postFx, config.crt});
+        debugUi.UpdateAndRender(world, overlay, {&canvas, config.postFx, config.crt}, framework::CurrentOptions().integerScaling, loom);
     };
     hooks.shouldBlockMouse = [&]() { return debugUi.WantsCaptureMouse(); };
     hooks.shouldBlockKeyboard = [&]() { return debugUi.WantsCaptureKeyboard(); };

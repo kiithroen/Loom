@@ -262,6 +262,11 @@ public:
     void DespawnAllMobs();
     // 잡몹을 모두 쓰러진 것처럼 지운다(폭발, 보스 스폰의 처치 기록). 피해 기록에는 남기지 않는다
     void KillAllMobs();
+    // index 칸 잡몹 하나를 쓰러진 것처럼 지운다(폭발, 보스 스폰의 처치 기록). 연습 설정의 무적과 상관없고 피해 기록에는 남기지 않는다.
+    // 살아 있지 않은 칸이면 아무것도 하지 않는다
+    void KillMobAt(size_t index);
+    // 마지막 다시 시작 자리에서 지금 튜닝(체력·몸 크기)으로 플레이어를 다시 시작한다. 잡몹·샷은 지우고 범위 안 스폰 지점에서 새로 띄운다
+    void RespawnPlayer() { Respawn(); }
     // index 칸 잡몹의 체력을 hp(1 이상으로 자른다)로 정한다. 최대 체력은 hp 보다 작으면 hp 로 올린다
     void SetMobHp(size_t index, int hp);
     // 살아 있는 플레이어의 체력을 1..playerMaxHp 로 잘라 정한다. 쓰러져 있으면 아무것도 하지 않는다

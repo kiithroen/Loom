@@ -644,6 +644,13 @@ void World::KillAllMobs() {
     mobs_.Compact();
 }
 
+void World::KillMobAt(size_t index) {
+    if (index < mobs_.Size() && mobs_.IsLive(index)) {
+        KillMob(index);
+        mobs_.Compact();
+    }
+}
+
 void World::SetMobHp(size_t index, int hp) {
     if (index >= mobs_.Size() || !mobs_.IsLive(index)) {
         return;

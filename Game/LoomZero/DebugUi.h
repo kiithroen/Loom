@@ -1,0 +1,51 @@
+#pragma once
+
+#ifdef LOOM_ENABLE_DEBUG_UI
+
+#include <cstddef>
+
+#include "Framework/DebugUi.h"
+
+namespace framework {
+class Canvas;
+}
+
+namespace loomzero {
+
+class World;
+struct RenderOverlay;
+
+// 프레임워크 디버그 패널에 게임 탭(Practice·Player·Tuning)과 클릭 스폰을 더한다. 시뮬레이션 API(World 의 연습 방 디버그 API)와
+// MutableTuning 만 쓰고 게임 규칙은 건드리지 않는다
+class DebugUi {
+public:
+    void Init() { shell_.Init(); }
+    void Shutdown() { shell_.Shutdown(); }
+
+    // render.canvas 는 이번 프레임의 캔버스다(비어 있으면 안 된다). overlay.hitBoxes 는 Hitboxes 토글이 바꾼다.
+    // 패널이 열려 있고 클릭 스폰이 켜져 있으면 패널 밖 왼쪽 클릭 자리에 고른 스크립트의 잡몹을 띄운다
+    void UpdateAndRender(World& world, RenderOverlay& overlay, const framework::RenderDebugView& render, bool integerScaling,
+                         const framework::LoomDebugView& loom);
+
+    // 클릭 스폰 중에는 캔버스 클릭도 디버그 UI 가 쓰므로 게임의 마우스 입력을 막는다
+    bool WantsCaptureMouse() const { return shell_.WantsCaptureMouse(clickToSpawn_); }
+    bool WantsCaptureKeyboard() const { return shell_.WantsCaptureKeyboard(); }
+
+private:
+    void SpawnAtMouse(World& world, const framework::Canvas& canvas, bool integerScaling);
+    void DrawPracticeTab(World& world, RenderOverlay& overlay);
+    void DrawDpsSection(World& world);
+    void DrawPlayerTab(World& world);
+    void DrawTuningTab(World& world);
+
+    framework::DebugUi shell_;
+    bool clickToSpawn_ = false;
+    int spawnScript_ = 0;      // SpawnGlyphs 표의 인덱스
+    float spawnDistance_ = 48.0f;
+    int warpRoom_ = 0;
+    int dpsWindowSeconds_ = 5;
+};
+
+}  // namespace loomzero
+
+#endif  // LOOM_ENABLE_DEBUG_UI
