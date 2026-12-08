@@ -159,14 +159,20 @@ bool ParseRoom(std::string_view name, std::string_view text, Room& out, std::str
 // "Player"(한 개까지)·"Entry"(한 개까지)·"Torch"·SpawnGlyphs 표의 스크립트 이름 엔티티가 시작점·횃불·스폰 지점이다. 엔티티의 칸은 사각형 아래 가운데
 // 바로 위 픽셀이 든 칸이고 빈칸이어야 한다. 스폰·횃불은 위에서 아래로, 줄마다 왼쪽에서 오른쪽 순서로 둔다.
 // 레벨 필드 "Left"·"Right"(String)는 문이 이어지는 방 이름이다. 문·연결 규칙은 방 텍스트와 같다. 레벨 필드 "Backdrop"(String)은 원경 이름이다.
+// 레벨 필드 "Dev"(Bool)는 개발 전용 방 표시이고 AppendLdtkRooms 가 본다.
 // 타일셋이 있는 레이어(타일 레이어·자동 레이어, 규칙을 단 IntGrid 포함)는 그리는 타일이다. kBackTileLayer 이름의 레이어는 뒷벽 패스, 나머지는 칸 패스이고
 // 아래 레이어부터 레이어 안의 순서대로 쌓는다. 타일셋은 게임 타일셋과 격자·여백·간격·크기가 같아야 하고, 타일 번호는 타일셋 안이며 그림 위치가
 // 번호와 맞아야 하고, 타일은 방과 겹쳐야 한다. 그 패스에 타일 레이어가 없으면 코드 오토타일을 쓴다(야외 방의 뒷벽 패스는 비워 둔다).
 // 다른 레이어와 필드는 읽지 않는다
 inline constexpr const char* kBackTileLayer = "Back";
 bool RoomFromLdtk(const framework::ldtk::Project& project, const framework::ldtk::Level& level, Room& out, std::string& error);
-// LDtk 프로젝트 JSON 의 레벨을 파일 순서대로 방으로 읽어 out 뒤에 붙인다. 오류 앞에 source(파일 이름)를 붙인다. 실패하면 out 을 그대로 둔다
-bool AppendLdtkRooms(std::string_view source, std::string_view json, std::vector<Room>& out, std::string& error);
+// 개발 전용 방을 표시하는 LDtk 레벨 필드(Bool) 이름
+inline constexpr const char* kLdtkDevField = "Dev";
+// LDtk 프로젝트 JSON 의 레벨을 파일 순서대로 방으로 읽어 out 뒤에 붙인다. 오류 앞에 source(파일 이름)를 붙인다. 실패하면 out 을 그대로 둔다.
+// 레벨 필드 kLdtkDevField(없거나 null 이면 거짓)가 참인 레벨은 개발 전용 방이다. includeDevRooms 가 거짓이면 그 레벨은 방으로 읽지 않고 건너뛴다
+// (그 필드가 Bool 이 아니면 실패한다). World 는 출시 구성에서 건너뛴다
+bool AppendLdtkRooms(std::string_view source, std::string_view json, std::vector<Room>& out, std::string& error,
+                     bool includeDevRooms = true);
 
 // 코드 오토타일. 뒷벽 패스: 벽이 아닌 칸마다 뒷벽(해시로 가끔 덩굴·아치 창)을 깔고, 바로 위가 벽이면 그 위에 그림자를 얹는다.
 // 칸 패스: 벽은 트인 쪽 4방향 마스크(위 1, 오른쪽 2, 아래 4, 왼쪽 8)와 해시 무늬로 고른 돌, 경사 칸은 모양 타일(반칸 블록은 옆 칸이 맞댄 변의

@@ -137,6 +137,12 @@ android {
             ndk {
                 debugSymbolLevel = "SYMBOL_TABLE"
             }
+            // 네이티브는 AGP 기본값 RelWithDebInfo 로 빌드하되 개발 기능(LOOM_DEV)은 끈다(Docs/build.md 구성)
+            externalNativeBuild {
+                cmake {
+                    arguments += listOf("-DLOOM_DEV_FEATURES=OFF")
+                }
+            }
         }
     }
 

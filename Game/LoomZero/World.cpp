@@ -162,7 +162,7 @@ bool World::LoadRooms(const std::vector<RoomSource>& sources, std::string& error
 
 bool World::LoadLdtkRooms(std::string_view source, std::string_view json, std::string& error) {
     std::vector<Room> next;
-    if (!AppendLdtkRooms(source, json, next, error)) {
+    if (!AppendLdtkRooms(source, json, next, error, includeDevRooms_)) {
         return false;
     }
     return SetRooms(std::move(next), error);
@@ -176,7 +176,7 @@ bool World::LoadRoomDirectory(const std::filesystem::path& dir, std::string& err
     // 파일 이름 순서, 파일 안에서는 레벨 순서가 방 인덱스다
     std::vector<Room> next;
     for (const loom::FolderFile& file : files) {
-        if (!AppendLdtkRooms(file.name, file.text, next, error)) {
+        if (!AppendLdtkRooms(file.name, file.text, next, error, includeDevRooms_)) {
             return false;
         }
     }
@@ -201,7 +201,9 @@ void World::Reset() {
     respawn_.feetY = TileOrigin(start.playerTy + 1);
     respawn_.facing = 1;
     bossDefeated_.assign(rooms_.size(), 0);
+#ifdef LOOM_DEV
     damageLog_.clear();
+#endif
     feedback_.ClearSfx();
     jumpWasHeld_ = false;
     shotWasHeld_ = false;
@@ -330,7 +332,7 @@ void World::Step(const Input& input) {
     }
     // 가시: 무적(invulnTicks)이 아닐 때만 즉사한다. 무적 틱은 CheckPlayerHits 가 줄이므로 이번 틱에는 아직 그대로다.
     // 체력이 다한 것과 같은 흐름이라 폭발은 몸통 가운데에 남기고 피격 연출(색수차·흔들림·히트스톱)도 건다
-    if (alive && !practice_.godMode && player_.deadTicks == 0 && player_.invulnTicks == 0 && TouchesSpike()) {
+    if (alive && !Practice().godMode && player_.deadTicks == 0 && player_.invulnTicks == 0 && TouchesSpike()) {
         HurtFeedback();
         KillPlayer(player_.body.x, player_.body.y);
     }

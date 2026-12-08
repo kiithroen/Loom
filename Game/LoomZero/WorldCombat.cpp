@@ -190,6 +190,7 @@ void World::CutShots(const HitBox& box) {
     enemyShots_.resize(kept);
 }
 
+#ifdef LOOM_DEV
 void World::LogDamage(int damage, DamageSource source, int mobInstance) {
     damageLog_.push_back({tick_, damage, source, mobInstance});
     // 기록은 틱 순서로 쌓이므로 오래된 것이 앞에 몰려 있다
@@ -197,13 +198,14 @@ void World::LogDamage(int damage, DamageSource source, int mobInstance) {
                                     [this](const DamageRecord& r) { return r.tick > tick_ - kDamageLogTicks; });
     damageLog_.erase(damageLog_.begin(), stale);
 }
+#endif
 
 // 잡몹 체력을 깎고 번쩍이게 하며 피해 기록에 남긴다(무적 연습 설정이면 체력만 그대로다). 체력이 다하면 KillMob 하고,
 // 남으면 출처에 맞는 명중 소리를 낸다(샷·되돌린 탄은 ShotHit, 베기·디버그는 SaberHit)
 bool World::HitMob(size_t index, int damage, DamageSource source) {
     Mob& mob = mobs_[index];
     LogDamage(damage, source, mob.instance);
-    if (!practice_.mobsInvincible) {
+    if (!Practice().mobsInvincible) {
         mob.hp -= damage;
     }
     mob.flashTicks = kTuning.hitFlashTicks;
@@ -313,7 +315,7 @@ void World::HurtFeedback() {
 // 체력을 깎고 무적을 건다. 체력이 다하면 쓰러진다(쓰러지는 소리만 난다). 아니면 피격 소리를 내고 맞은 쪽을 보고 위로 튀며 hurtTicks 동안 뒤로 밀리고,
 // 대시·벽점프 밀림·벽 미끄럼·베기를 버린 뒤 스크립트에 Hurt 를 보낸다(다음 틱 스크립트가 받는다)
 void World::HurtPlayer(int damage, float sourceCenterX) {
-    if (practice_.godMode) {
+    if (Practice().godMode) {
         return;
     }
     Player& p = player_;

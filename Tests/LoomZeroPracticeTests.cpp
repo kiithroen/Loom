@@ -1,5 +1,9 @@
-// LoomZero 튜닝 저장·어빌리티·연습 기능 테스트: 튜닝 저장소, 어빌리티 끄기, 무적·표적·디버그 잡몹·피해 기록, 방 워프와 진입점, 연습 방 프로젝트, 표적 사격
+// LoomZero 튜닝 저장·어빌리티·연습 기능 테스트: 튜닝 저장소, 어빌리티 끄기, 무적·표적·디버그 잡몹·피해 기록, 방 워프와 진입점, 연습 방 프로젝트, 표적 사격,
+// 개발 변수 표와 설정 파일, 개발 전용 방 건너뛰기
 
+#include <set>
+
+#include "Game/LoomZero/DevVars.h"
 #include "LoomZeroTestSupport.h"
 
 using namespace loomzero_test;
@@ -1114,6 +1118,323 @@ bool RunDummySettingsLiveTest(std::string& reason) {
     return NoRuntimeErrors(world.RuntimeErrors(), reason);
 }
 
+// 표 순서대로 모든 개발 변수 값을 적은 것. 두 설정이 같은지 비교하는 데 쓴다(Float 표기는 다시 읽어 같은 값이 되는 가장 짧은 꼴이다)
+std::vector<std::string> DevVarSnapshot(const loomzero::PracticeSettings& settings) {
+    std::vector<std::string> out;
+    for (const loomzero::DevVar& var : loomzero::DevVars()) {
+        out.push_back(loomzero::FormatDevVar(settings, var));
+    }
+    return out;
+}
+
+// 기본값과 다른, 범위 안의 값 표기. Int·Float 는 표의 끝값 가운데 기본값이 아닌 쪽, Bool 은 반대 값, Enum 은 기본값 다음 멤버다
+std::string OtherDevValue(const loomzero::DevVar& var) {
+    const loomzero::PracticeSettings defaults;
+    switch (var.kind) {
+        case loomzero::DevVarKind::Bool:
+            return defaults.*var.boolMember ? "false" : "true";
+        case loomzero::DevVarKind::Int:
+            return std::to_string(static_cast<int>(defaults.*var.intMember == static_cast<int>(var.min) ? var.max : var.min));
+        case loomzero::DevVarKind::Float: {
+            loomzero::PracticeSettings s;
+            s.*var.floatMember = static_cast<float>(static_cast<double>(defaults.*var.floatMember) == var.min ? var.max : var.min);
+            return loomzero::FormatDevVar(s, var);
+        }
+        case loomzero::DevVarKind::Enum:
+            return var.enumName((var.getEnum(defaults) + 1) % var.enumCount);
+    }
+    return {};
+}
+
+// 표: 이름이 겹치지 않고 설명·묶음이 있으며 같은 묶음이 이어져 있다. 항목마다 기본값과 다른 값을 넣으면 그 항목만 바뀐다.
+// 표 길이가 PracticeSettings 필드 수와 같다는 것은 DevVars.cpp 의 static_assert 가 보므로, 둘을 합치면 모든 필드를 한 번씩 덮는다
+bool RunDevVarTableTest(std::string& reason) {
+    const auto vars = loomzero::DevVars();
+    std::set<std::string> names;
+    std::set<std::string> closedGroups;
+    std::string group;
+    for (const loomzero::DevVar& var : vars) {
+        if (!names.insert(var.name).second || var.help == nullptr || *var.help == '\0') {
+            reason = std::string("이름이 겹치거나 설명이 없다: ") + var.name;
+            return false;
+        }
+        if (loomzero::FindDevVar(var.name) != &var) {
+            reason = std::string("FindDevVar 가 표 항목을 찾지 못한다: ") + var.name;
+            return false;
+        }
+        if (std::string_view(var.group) != loomzero::kDevGroupToggles && std::string_view(var.group) != loomzero::kDevGroupDummy) {
+            reason = std::string("모르는 묶음이다: ") + var.name;
+            return false;
+        }
+        if (var.group != group) {
+            if (!group.empty()) {
+                closedGroups.insert(group);
+            }
+            if (closedGroups.count(var.group) != 0) {
+                reason = std::string("같은 묶음이 이어져 있지 않다: ") + var.group;
+                return false;
+            }
+            group = var.group;
+        }
+        if ((var.kind == loomzero::DevVarKind::Int || var.kind == loomzero::DevVarKind::Float) && !(var.min < var.max)) {
+            reason = std::string("범위가 비었다: ") + var.name;
+            return false;
+        }
+    }
+    const loomzero::PracticeSettings defaults;
+    const std::vector<std::string> base = DevVarSnapshot(defaults);
+    for (size_t i = 0; i < vars.size(); ++i) {
+        loomzero::PracticeSettings s;
+        std::string err;
+        if (!loomzero::SetDevVar(s, vars[i].name, OtherDevValue(vars[i]), err)) {
+            reason = err;
+            return false;
+        }
+        const std::vector<std::string> now = DevVarSnapshot(s);
+        for (size_t j = 0; j < vars.size(); ++j) {
+            if ((now[j] != base[j]) != (i == j)) {
+                reason = std::string(vars[i].name) + " 을 바꿨는데 " + vars[j].name + (i == j ? " 이 바뀌지 않았다" : " 도 바뀌었다");
+                return false;
+            }
+        }
+    }
+    return true;
+}
+
+// 이름으로 정하기: 종류마다 받는 표기와 범위 끝값, 거절하는 표기(모르는 이름, 형식 오류, 범위 밖, 모르는 enum 이름)와 거절하면 값이 그대로인지
+bool RunDevVarSetTest(std::string& reason) {
+    std::string err;
+    for (const loomzero::DevVar& var : loomzero::DevVars()) {
+        std::vector<std::string> accepted;
+        std::vector<std::string> rejected = {"", "x"};
+        switch (var.kind) {
+            case loomzero::DevVarKind::Bool:
+                accepted = {"true", "false", "1", "0"};
+                rejected.insert(rejected.end(), {"yes", "2", "True"});
+                break;
+            case loomzero::DevVarKind::Int:
+                accepted = {std::to_string(static_cast<int>(var.min)), std::to_string(static_cast<int>(var.max))};
+                rejected.insert(rejected.end(), {std::to_string(static_cast<int>(var.min) - 1), std::to_string(static_cast<int>(var.max) + 1),
+                                                 std::to_string(static_cast<int>(var.min)) + ".5", std::to_string(static_cast<int>(var.max)) + "x"});
+                break;
+            case loomzero::DevVarKind::Float: {
+                loomzero::PracticeSettings bound;
+                bound.*var.floatMember = static_cast<float>(var.min);
+                const std::string minText = loomzero::FormatDevVar(bound, var);
+                bound.*var.floatMember = static_cast<float>(var.max);
+                const std::string maxText = loomzero::FormatDevVar(bound, var);
+                bound.*var.floatMember = static_cast<float>((var.min + var.max) * 0.5);
+                accepted = {minText, maxText, loomzero::FormatDevVar(bound, var)};
+                bound.*var.floatMember = static_cast<float>(var.max + 1.0);
+                const std::string overText = loomzero::FormatDevVar(bound, var);
+                bound.*var.floatMember = static_cast<float>(var.min - 1.0);
+                const std::string underText = loomzero::FormatDevVar(bound, var);
+                rejected.insert(rejected.end(), {overText, underText, maxText + "x", "nan", "inf"});
+                break;
+            }
+            case loomzero::DevVarKind::Enum:
+                for (int i = 0; i < var.enumCount; ++i) {
+                    accepted.emplace_back(var.enumName(i));
+                }
+                rejected.insert(rejected.end(), {std::string(var.enumName(0)) + "x", std::to_string(0)});
+                break;
+        }
+        for (const std::string& value : accepted) {
+            loomzero::PracticeSettings s;
+            if (!loomzero::SetDevVar(s, var.name, value, err)) {
+                reason = std::string(var.name) + " = " + value + " 이 거절됐다: " + err;
+                return false;
+            }
+            // 받은 값을 적은 표기를 다시 넣으면 같은 값이다(Bool 의 1·0 은 true·false 로 적힌다)
+            loomzero::PracticeSettings again;
+            if (!loomzero::SetDevVar(again, var.name, loomzero::FormatDevVar(s, var), err) || DevVarSnapshot(again) != DevVarSnapshot(s)) {
+                reason = std::string(var.name) + " = " + value + " 을 적은 표기를 다시 읽으면 값이 다르다";
+                return false;
+            }
+        }
+        for (const std::string& value : rejected) {
+            loomzero::PracticeSettings s;
+            if (!loomzero::SetDevVar(s, var.name, OtherDevValue(var), err)) {
+                reason = err;
+                return false;
+            }
+            const std::vector<std::string> before = DevVarSnapshot(s);
+            err.clear();
+            if (loomzero::SetDevVar(s, var.name, value, err) || err.empty() || DevVarSnapshot(s) != before) {
+                reason = std::string(var.name) + " = '" + value + "' 이 거절되지 않았거나 값을 건드렸다";
+                return false;
+            }
+        }
+    }
+    // Bool 의 1·0 과 Enum 이름이 실제 값으로 들어간다
+    loomzero::PracticeSettings s;
+    if (!loomzero::SetDevVar(s, "godMode", "1", err) || !s.godMode || !loomzero::SetDevVar(s, "godMode", "0", err) || s.godMode ||
+        !loomzero::SetDevVar(s, "dummyFire", loomzero::DummyFireName(DummyFire::Spread), err) || s.dummyFire != DummyFire::Spread ||
+        !loomzero::SetDevVar(s, "dummyShotKind", loomzero::ShotKindName(loomzero::ShotKind::Hard), err) ||
+        s.dummyShotKind != loomzero::ShotKind::Hard) {
+        reason = "Bool 1·0 이나 Enum 이름이 값으로 들어가지 않았다";
+        return false;
+    }
+    const std::vector<std::string> before = DevVarSnapshot(s);
+    if (loomzero::SetDevVar(s, "nope", "1", err) || err.find("nope") == std::string::npos || DevVarSnapshot(s) != before) {
+        reason = "모르는 이름이 거절되지 않았거나 값을 건드렸다";
+        return false;
+    }
+    // 한 마디 적용: 이름·값 둘레 공백은 무시하고 = 이 없으면 거절한다
+    const loomzero::DevVar& hp = *loomzero::FindDevVar("dummyHp");
+    const int hpValue = static_cast<int>(hp.max);
+    if (!loomzero::ApplyDevAssignment("  dummyHp =  " + std::to_string(hpValue) + " ", s, err) || s.dummyHp != hpValue ||
+        loomzero::ApplyDevAssignment("dummyHp", s, err) || s.dummyHp != hpValue) {
+        reason = "ApplyDevAssignment 가 공백·= 규칙을 지키지 않는다";
+        return false;
+    }
+    return true;
+}
+
+// 설정 파일: 주석·빈 줄을 건너뛰고, 잘못된 줄은 줄 번호를 붙인 오류로 모으고 나머지 줄은 적용한다. BOM 과 CRLF 줄 끝을 받는다
+bool RunDevConfigTest(std::string& reason) {
+    const loomzero::DevVar& hp = *loomzero::FindDevVar("dummyHp");
+    const loomzero::DevVar& deg = *loomzero::FindDevVar("dummySpreadDeg");
+    loomzero::PracticeSettings degValue;
+    degValue.*deg.floatMember = static_cast<float>(deg.max);
+    const std::string text = "# 개발 변수\n"                                                      // 1
+                             "godMode = true   # 무적\n"                                          // 2
+                             "\n"                                                                  // 3
+                             "dummyFire=" + std::string(loomzero::DummyFireName(DummyFire::Aimed)) + "\n"  // 4
+                             "  dummyHp = " + std::to_string(static_cast<int>(hp.min) - 1) + "\n"   // 5 범위 밖
+                             "nope = 1\n"                                                          // 6 모르는 이름
+                             "dummyShotKind\n"                                                     // 7 = 이 없다
+                             "dummySpreadDeg = " + loomzero::FormatDevVar(degValue, deg);           // 8 끝 줄바꿈 없음
+    loomzero::PracticeSettings s;
+    std::vector<std::string> errors;
+    if (loomzero::ApplyDevConfig(text, s, errors) || errors.size() != 3) {
+        reason = "잘못된 줄 셋을 오류로 모으지 않았다(" + std::to_string(errors.size()) + "개)";
+        return false;
+    }
+    const char* lines[] = {"5번째 줄: ", "6번째 줄: ", "7번째 줄: "};
+    for (size_t i = 0; i < errors.size(); ++i) {
+        if (errors[i].rfind(lines[i], 0) != 0) {
+            reason = "오류에 줄 번호가 맞게 붙지 않았다: " + errors[i];
+            return false;
+        }
+    }
+    const loomzero::PracticeSettings defaults;
+    if (!s.godMode || s.dummyFire != DummyFire::Aimed || s.dummyHp != defaults.dummyHp ||
+        s.dummySpreadDeg != degValue.dummySpreadDeg || s.mobsInvincible != defaults.mobsInvincible) {
+        reason = "잘못된 줄을 빼고 나머지 줄이 적용되지 않았다";
+        return false;
+    }
+    // 오류 목록은 덧붙인다. BOM·CRLF·주석만 있는 파일은 오류가 없다
+    loomzero::PracticeSettings t;
+    if (!loomzero::ApplyDevConfig("\xEF\xBB\xBFgodMode = 1\r\nmobsInvincible = true\r\n\r\n# 끝\r\n", t, errors) || errors.size() != 3 ||
+        !t.godMode || !t.mobsInvincible) {
+        reason = "BOM·CRLF 파일을 오류 없이 적용하지 않았거나 오류 목록을 비웠다";
+        return false;
+    }
+    loomzero::PracticeSettings u;
+    if (!loomzero::ApplyDevConfig("", u, errors) || !loomzero::ApplyDevConfig("# only\n\n", u, errors) || DevVarSnapshot(u) != DevVarSnapshot(defaults)) {
+        reason = "빈 파일이나 주석만 있는 파일이 값을 바꿨다";
+        return false;
+    }
+    return true;
+}
+
+// 개발 전용 방: LDtk 레벨 필드 Dev 가 참인 레벨은 넣을 때만 방이 된다. 실제 방 묶음에서 Practice·Outdoor 가 그렇고, 건너뛰어도 나머지 방과 문 연결은 그대로다
+bool RunDevRoomsTest(std::string& reason) {
+    std::string err;
+    // 만든 프로젝트: Dev 참인 레벨만 건너뛰고, Bool 이 아닌 Dev 는 실패한다
+    LdtkLevel normal = LdtkLevelFromText("A", kFlatRoom);
+    LdtkLevel dev = LdtkLevelFromText("B", kFlatRoom);
+    dev.fields.push_back("{\"__identifier\":\"Dev\",\"__type\":\"Bool\",\"__value\":true}");
+    LdtkLevel notDev = LdtkLevelFromText("C", kFlatRoom);
+    notDev.fields.push_back("{\"__identifier\":\"Dev\",\"__type\":\"Bool\",\"__value\":false}");
+    std::vector<loomzero::Room> all;
+    std::vector<loomzero::Room> shipped;
+    if (!loomzero::AppendLdtkRooms("test.ldtk", LdtkProjectJson({normal, dev, notDev}), all, err, true) ||
+        !loomzero::AppendLdtkRooms("test.ldtk", LdtkProjectJson({normal, dev, notDev}), shipped, err, false)) {
+        reason = err;
+        return false;
+    }
+    if (all.size() != 3 || shipped.size() != 2 || shipped[0].name != "A" || shipped[1].name != "C") {
+        reason = "Dev 레벨만 건너뛰지 않았다";
+        return false;
+    }
+    LdtkLevel bad = LdtkLevelFromText("D", kFlatRoom);
+    bad.fields.push_back(LdtkStringField("Dev", "String", "true"));
+    std::vector<loomzero::Room> rooms;
+    if (loomzero::AppendLdtkRooms("test.ldtk", LdtkProjectJson({bad}), rooms, err) || err.find("Dev") == std::string::npos || !rooms.empty()) {
+        reason = "Bool 이 아닌 Dev 필드가 실패하지 않았다";
+        return false;
+    }
+
+    // 실제 방 묶음. Dev 레벨 이름은 프로젝트 파일에서 읽는다
+    std::ifstream file(fs::path(LOOM_LOOMZERO_DIR) / "Rooms" / "LoomZero.ldtk", std::ios::binary);
+    const std::string json{std::istreambuf_iterator<char>(file), std::istreambuf_iterator<char>()};
+    framework::ldtk::Project project;
+    if (!framework::ldtk::ParseProject(json, project, err)) {
+        reason = err;
+        return false;
+    }
+    std::set<std::string> devNames;
+    for (const framework::ldtk::Level& level : project.levels) {
+        const framework::ldtk::Field* field = framework::ldtk::FindField(level.fields, loomzero::kLdtkDevField);
+        if (field != nullptr && field->value.AsBool()) {
+            devNames.insert(level.identifier);
+        }
+    }
+    if (devNames != std::set<std::string>{"Practice", "Outdoor"}) {
+        reason = "LoomZero.ldtk 의 Dev 레벨이 Practice·Outdoor 가 아니다";
+        return false;
+    }
+    loomzero::World withDev;
+    loomzero::World withoutDev;
+    withoutDev.SetIncludeDevRooms(false);
+    for (loomzero::World* world : {&withDev, &withoutDev}) {
+        if (!world->LoadScripts(fs::path(LOOM_LOOMZERO_DIR) / "Scripts", err) ||
+            !world->LoadRoomDirectory(fs::path(LOOM_LOOMZERO_DIR) / "Rooms", err)) {
+            reason = err;
+            return false;
+        }
+    }
+    for (const std::string& name : devNames) {
+        if (withDev.FindRoomIndex(name) < 0 || withoutDev.FindRoomIndex(name) >= 0) {
+            reason = name + " 이 넣을 때 있고 건너뛸 때 없어야 한다";
+            return false;
+        }
+    }
+    // 건너뛴 묶음은 넣은 묶음에서 Dev 방만 뺀 것과 순서·내용이 같고, 문은 같은 이름의 방을 가리킨다
+    std::vector<loomzero::Room> expected;
+    for (const loomzero::Room& room : withDev.Rooms()) {
+        if (devNames.count(room.name) == 0) {
+            expected.push_back(room);
+        }
+    }
+    const std::vector<loomzero::Room>& got = withoutDev.Rooms();
+    if (got.size() != expected.size() || withoutDev.CurrentRoom().name != withDev.CurrentRoom().name) {
+        reason = "건너뛴 묶음의 방 수나 시작 방이 다르다";
+        return false;
+    }
+    for (size_t i = 0; i < got.size(); ++i) {
+        loomzero::Room a = got[i];
+        loomzero::Room b = expected[i];
+        for (loomzero::Door& door : a.doors) {
+            if (door.targetRoom < 0 || got[static_cast<size_t>(door.targetRoom)].name != door.target) {
+                reason = a.name + " 의 문이 " + door.target + " 방을 가리키지 않는다";
+                return false;
+            }
+            door.targetRoom = -1;
+        }
+        for (loomzero::Door& door : b.doors) {
+            door.targetRoom = -1;
+        }
+        if (!(a == b)) {
+            reason = a.name + " 방이 건너뛸 때와 넣을 때 다르다";
+            return false;
+        }
+    }
+    return NoRuntimeErrors(withoutDev.RuntimeErrors(), reason);
+}
+
 }  // namespace
 
 void RunLoomZeroPracticeTests(int& passed, int& failed) {
@@ -1135,4 +1456,8 @@ void RunLoomZeroPracticeTests(int& passed, int& failed) {
     RunTest("LoomZero/practice_room_project", RunPracticeRoomProjectTest, passed, failed);
     RunTest("LoomZero/dummy_fire_modes", RunDummyFireModesTest, passed, failed);
     RunTest("LoomZero/dummy_settings_live", RunDummySettingsLiveTest, passed, failed);
+    RunTest("LoomZero/dev_var_table", RunDevVarTableTest, passed, failed);
+    RunTest("LoomZero/dev_var_set", RunDevVarSetTest, passed, failed);
+    RunTest("LoomZero/dev_config", RunDevConfigTest, passed, failed);
+    RunTest("LoomZero/dev_rooms", RunDevRoomsTest, passed, failed);
 }

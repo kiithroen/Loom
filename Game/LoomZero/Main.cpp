@@ -2,7 +2,9 @@
 #include <chrono>
 #include <cstdint>
 #include <filesystem>
+#include <fstream>
 #include <initializer_list>
+#include <iterator>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -17,6 +19,7 @@
 #include "Framework/ScriptCounters.h"
 #include "Art.h"
 #include "DebugUi.h"
+#include "DevVars.h"
 #include "Loom/RuntimeTools.h"
 #include "Renderer.h"
 #include "Sound.h"
@@ -25,8 +28,53 @@
 
 namespace {
 
-// 프로파일러가 켜져 있을 때 아래를 누른 채 스킬(베기) 버튼을 누르면 띄우는 부하 시험용 Walker 수. 그 누름은 베기로 보내지 않는다
+#ifdef LOOM_DEV
+// 프로파일러가 켜져 있을 때 아래를 누른 채 스킬(베기) 버튼을 누르면 띄우는 부하 시험용 Walker 수. 그 누름은 베기로 보내지 않는다(개발 구성)
 constexpr int kStressSpawn = 200;
+
+// 명령줄 개발 옵션(개발 구성). --practice 는 처음 에셋을 읽은 뒤 Practice 방으로 옮기고, --set 이름=값 은 개발 변수를 정한다(여러 번)
+struct DevArgs {
+    bool startInPractice = false;
+    std::vector<std::string> sets;
+};
+
+DevArgs ParseDevArgs(int argc, char** argv) {
+    DevArgs args;
+    for (int i = 1; i < argc; ++i) {
+        const std::string_view arg = argv[i];
+        if (arg == "--practice") {
+            args.startInPractice = true;
+        } else if (arg == "--set") {
+            if (i + 1 < argc) {
+                args.sets.emplace_back(argv[++i]);
+            } else {
+                TraceLog(LOG_WARNING, "--set: missing name=value");
+            }
+        }
+    }
+    return args;
+}
+
+// 개발 변수를 적용한다. 에셋 뿌리의 dev.cfg 가 있으면 먼저, 명령줄 --set 값을 그 뒤에 적용한다. 잘못된 줄·값은 경고 로그로 남기고 나머지는 적용한다
+void ApplyDevVars(loomzero::PracticeSettings& settings, const std::filesystem::path& assetRoot, const std::vector<std::string>& sets) {
+    const std::filesystem::path configPath = assetRoot / loomzero::kDevConfigFile;
+    if (std::ifstream file{configPath, std::ios::binary}) {
+        const std::string text{std::istreambuf_iterator<char>(file), std::istreambuf_iterator<char>()};
+        std::vector<std::string> errors;
+        loomzero::ApplyDevConfig(text, settings, errors);
+        for (const std::string& error : errors) {
+            TraceLog(LOG_WARNING, "dev.cfg: %s", error.c_str());
+        }
+        TraceLog(LOG_INFO, "Applied %s", configPath.generic_string().c_str());
+    }
+    for (const std::string& set : sets) {
+        std::string error;
+        if (!loomzero::ApplyDevAssignment(set, settings, error)) {
+            TraceLog(LOG_WARNING, "--set %s: %s", set.c_str(), error.c_str());
+        }
+    }
+}
+#endif
 
 // 효과음·루프 효과음에 곱하는 마스터 게인. 소리끼리의 크기 비율은 레시피(Sound.cpp)가 정한다
 constexpr float kSfxGain = 0.5f;
@@ -80,11 +128,9 @@ int main(int argc, char** argv) {
         return loom::DumpHostManifest(world.Host(), *manifestPath);
     }
 
-    // --practice: 처음 에셋을 읽은 뒤 Practice 방으로 옮긴다
-    bool startInPractice = false;
-    for (int i = 1; i < argc; ++i) {
-        startInPractice = startInPractice || std::string_view(argv[i]) == "--practice";
-    }
+#ifdef LOOM_DEV
+    const DevArgs devArgs = ParseDevArgs(argc, argv);
+#endif
 
     loomzero::World world;
     framework::AudioPlayer audio;
@@ -101,6 +147,9 @@ int main(int argc, char** argv) {
 #endif
     const std::filesystem::path assetRoot = framework::GameAssetRoot(LOOM_LOOMZERO_DIR);
     const std::filesystem::path dataDir = assetRoot / "Data";
+#ifdef LOOM_DEV
+    ApplyDevVars(world.MutablePractice(), assetRoot, devArgs.sets);
+#endif
 
     // 마지막 튜닝 읽기 오류와 마지막 방·스크립트·시트·그림 읽기 오류. 화면 아래 띠에는 튜닝 오류를 먼저 띄운다
     std::string tuningError;
@@ -163,7 +212,8 @@ int main(int argc, char** argv) {
     hooks.onInit = [&]() {
         LoadSounds(audio);
         loadAssets(true);
-        if (startInPractice) {
+#ifdef LOOM_DEV
+        if (devArgs.startInPractice) {
             const int practiceRoom = world.FindRoomIndex("Practice");
             if (practiceRoom >= 0) {
                 world.WarpToRoom(practiceRoom);
@@ -171,6 +221,7 @@ int main(int argc, char** argv) {
                 TraceLog(LOG_WARNING, "--practice: no Practice room");
             }
         }
+#endif
 #ifdef LOOM_ENABLE_DEBUG_UI
         debugUi.Init(dataDir);
 #endif
@@ -188,8 +239,10 @@ int main(int argc, char** argv) {
         overlay.paused = true;
         audio.SetPaused(true);
     };
+#ifdef LOOM_DEV
     // 부하 시험을 띄운 베기 누름. 뗄 때까지 세이버 충전으로 넘기지 않는다
     bool stressAttackHeld = false;
+#endif
     hooks.onTick = [&](const framework::InputState& input) {
         // F5 를 누르거나 Scripts·Rooms·Assets 파일이 바뀌면 튜닝까지 모두 다시 읽고, Data 파일만 바뀌면 튜닝만 다시 읽는다(데스크톱만).
         // 두 판단은 폴링 주기를 지키도록 틱마다 함께 묻는다(F5 는 둘 다 참이다). 읽기에 실패하면 돌던 튜닝·스크립트·방을 그대로 둔다
@@ -232,7 +285,7 @@ int main(int argc, char** argv) {
         in.shotHeld = input.IsDown(framework::Button::Secondary);
         in.attackPressed = input.IsPressed(framework::Button::Skill);
         in.attackHeld = input.IsDown(framework::Button::Skill);
-#if !defined(NDEBUG)
+#ifdef LOOM_DEV
         if (in.attackPressed && in.downHeld && framework::Profiler::Instance().Enabled()) {
             world.SpawnStressMobs(kStressSpawn);
             in.attackPressed = false;

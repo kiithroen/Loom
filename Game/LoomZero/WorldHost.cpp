@@ -275,21 +275,22 @@ void World::RegisterHost() {
     });
 
     // 연습 표적(Dummy 스크립트)이 읽는 연습 설정. 호스트 enum 이름 DummyFire 와 겹치지 않게 함수는 DummyFireMode 다.
-    // 간격은 1 틱 이상으로 돌려줘 스크립트의 되풀이가 한 틱에 끝없이 돌지 않게 한다
+    // 간격은 1 틱 이상으로 돌려줘 스크립트의 되풀이가 한 틱에 끝없이 돌지 않게 한다. 매니페스트가 구성마다 달라지지 않게 출시 구성에서도
+    // 등록하고, 그때는 기본값 상수(Practice)를 돌려준다
     loom::HostEnum dummyFire{"DummyFire", {}};
     for (int i = 0; i < kDummyFireCount; ++i) {
         dummyFire.members.emplace_back(DummyFireName(static_cast<DummyFire>(i)), i);
     }
     host.AddEnum(std::move(dummyFire));
-    host.Bind("DummyHp", [this]() -> int64_t { return practice_.dummyHp; });
-    host.Bind("DummyContactDamage", [this]() -> int64_t { return practice_.dummyContactDamage; });
-    host.Bind("DummyFireMode", [this]() -> int64_t { return static_cast<int64_t>(practice_.dummyFire); });
-    host.Bind("DummyFireIntervalTicks", [this]() -> int64_t { return std::max(practice_.dummyFireIntervalTicks, 1); });
-    host.Bind("DummyShotSpeed", [this]() -> double { return practice_.dummyShotSpeed; });
-    host.Bind("DummyShotDamage", [this]() -> int64_t { return practice_.dummyShotDamage; });
-    host.Bind("DummyShotKind", [this]() -> int64_t { return static_cast<int64_t>(practice_.dummyShotKind); });
-    host.Bind("DummySpreadCount", [this]() -> int64_t { return practice_.dummySpreadCount; });
-    host.Bind("DummySpreadDeg", [this]() -> double { return practice_.dummySpreadDeg; });
+    host.Bind("DummyHp", [this]() -> int64_t { return Practice().dummyHp; });
+    host.Bind("DummyContactDamage", [this]() -> int64_t { return Practice().dummyContactDamage; });
+    host.Bind("DummyFireMode", [this]() -> int64_t { return static_cast<int64_t>(Practice().dummyFire); });
+    host.Bind("DummyFireIntervalTicks", [this]() -> int64_t { return std::max(Practice().dummyFireIntervalTicks, 1); });
+    host.Bind("DummyShotSpeed", [this]() -> double { return Practice().dummyShotSpeed; });
+    host.Bind("DummyShotDamage", [this]() -> int64_t { return Practice().dummyShotDamage; });
+    host.Bind("DummyShotKind", [this]() -> int64_t { return static_cast<int64_t>(Practice().dummyShotKind); });
+    host.Bind("DummySpreadCount", [this]() -> int64_t { return Practice().dummySpreadCount; });
+    host.Bind("DummySpreadDeg", [this]() -> double { return Practice().dummySpreadDeg; });
 
     // 연출 카메라. 그리기만 바꾸고 잡몹 범위·샷 화면(로직 카메라)은 그대로다. ticks 는 틱 수(0.5s 같은 초 리터럴을 그대로 넘긴다)이고
     // 0 이하면 바로 바꾼다. CameraZoom 은 1 보다 크면 확대, 작으면 축소이고, CameraFocus 는 화면 가운데를 월드 점 pos 로,

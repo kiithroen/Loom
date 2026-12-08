@@ -16,3 +16,4 @@ dist/
 Android/keystore.properties
 *.jks
 *.keystore
+Game/LoomZero/dev.cfg

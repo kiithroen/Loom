@@ -553,6 +553,21 @@ bool ReadStringField(const framework::ldtk::Level& level, const char* key, const
     return true;
 }
 
+// 레벨 필드 key 의 Bool 값. 없거나 null 이면 거짓이고, Bool 이 아니면 실패한다
+bool ReadBoolField(const framework::ldtk::Level& level, const char* key, const std::string& where, bool& out, std::string& error) {
+    out = false;
+    const framework::ldtk::Field* field = framework::ldtk::FindField(level.fields, key);
+    if (!field || field->value.IsNull()) {
+        return true;
+    }
+    if (!field->value.IsBool()) {
+        error = where + "레벨 필드 " + key + " 는 Bool 이어야 한다";
+        return false;
+    }
+    out = field->value.AsBool();
+    return true;
+}
+
 // 엔티티 사각형 아래 가운데 바로 위 픽셀이 든 칸. 기준점(pivot)과 크기를 바꿔도 발이 놓인 칸이 그대로다
 void EntityCell(const framework::ldtk::Entity& entity, int& tx, int& ty) {
     const float left = static_cast<float>(entity.pxX) - entity.pivotX * static_cast<float>(entity.width);
@@ -748,7 +763,7 @@ bool RoomFromLdtk(const framework::ldtk::Project& project, const framework::ldtk
     return true;
 }
 
-bool AppendLdtkRooms(std::string_view source, std::string_view json, std::vector<Room>& out, std::string& error) {
+bool AppendLdtkRooms(std::string_view source, std::string_view json, std::vector<Room>& out, std::string& error, bool includeDevRooms) {
     const std::string where = std::string(source) + ": ";
     framework::ldtk::Project project;
     if (!framework::ldtk::ParseProject(json, project, error)) {
@@ -758,6 +773,15 @@ bool AppendLdtkRooms(std::string_view source, std::string_view json, std::vector
     std::vector<Room> rooms;
     rooms.reserve(project.levels.size());
     for (const framework::ldtk::Level& level : project.levels) {
+        // 건너뛰는 개발 전용 방은 방 검사도 하지 않는다
+        bool dev = false;
+        if (!ReadBoolField(level, kLdtkDevField, level.identifier + ": ", dev, error)) {
+            error = where + error;
+            return false;
+        }
+        if (dev && !includeDevRooms) {
+            continue;
+        }
         Room room;
         if (!RoomFromLdtk(project, level, room, error)) {
             error = where + error;

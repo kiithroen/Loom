@@ -7,7 +7,9 @@
 #include <cstdio>
 #include <fstream>
 #include <string>
+#include <string_view>
 
+#include "DevVars.h"
 #include "Framework/App.h"
 #include "Renderer.h"
 #include "Tuning.h"
@@ -58,6 +60,62 @@ void SeparatorText(const char* text) {
     ImGui::Spacing();
     ImGui::TextDisabled("%s", text);
     ImGui::Separator();
+}
+
+// 개발 변수 하나의 위젯(Bool 체크박스, Int·Float 는 표 범위로 자르는 드래그, Enum 콤보)과 설명 툴팁. 이름이 위젯 이름이자 dev.cfg·--set 의 이름이다
+void DrawDevVar(PracticeSettings& settings, const DevVar& var) {
+    bool hovered = false;
+    switch (var.kind) {
+        case DevVarKind::Bool:
+            ImGui::Checkbox(var.name, &(settings.*var.boolMember));
+            hovered = ImGui::IsItemHovered();
+            break;
+        case DevVarKind::Int:
+            ImGui::DragInt(var.name, &(settings.*var.intMember), var.dragSpeed, static_cast<int>(var.min), static_cast<int>(var.max), "%d",
+                           ImGuiSliderFlags_AlwaysClamp);
+            hovered = ImGui::IsItemHovered();
+            break;
+        case DevVarKind::Float:
+            ImGui::DragFloat(var.name, &(settings.*var.floatMember), var.dragSpeed, static_cast<float>(var.min), static_cast<float>(var.max),
+                             "%.1f", ImGuiSliderFlags_AlwaysClamp);
+            hovered = ImGui::IsItemHovered();
+            break;
+        case DevVarKind::Enum: {
+            const int current = var.getEnum(settings);
+            const bool open = ImGui::BeginCombo(var.name, var.enumName(current));
+            hovered = ImGui::IsItemHovered();
+            if (open) {
+                for (int i = 0; i < var.enumCount; ++i) {
+                    if (ImGui::Selectable(var.enumName(i), i == current)) {
+                        var.setEnum(settings, i);
+                    }
+                    if (i == current) {
+                        ImGui::SetItemDefaultFocus();
+                    }
+                }
+                ImGui::EndCombo();
+            }
+            break;
+        }
+    }
+    if (hovered) {
+        ImGui::SetTooltip("%s", var.help);
+    }
+}
+
+// 개발 변수 표에서 group 묶음의 변수를 표 순서로 그린다. sameLine 이면 한 줄에 잇는다(토글 묶음)
+void DrawDevVarGroup(PracticeSettings& settings, std::string_view group, bool sameLine) {
+    bool first = true;
+    for (const DevVar& var : DevVars()) {
+        if (group != var.group) {
+            continue;
+        }
+        if (sameLine && !first) {
+            ImGui::SameLine();
+        }
+        DrawDevVar(settings, var);
+        first = false;
+    }
 }
 
 // 모든 탭 맨 위에 그리는 Practice 방 이동 버튼. 방이 없으면 비활성이고, 이미 그 방에 있어도 입구로 다시 옮긴다
@@ -236,45 +294,18 @@ void DebugUi::DrawPracticeTab(World& world, RenderOverlay& overlay) {
         world.KillMobAt(killIndex);
     }
 
-    SeparatorText("Toggles");
+    // 연습 설정은 개발 변수 표(DevVars.h)로 그린다. 묶음 이름이 머리말이다
     PracticeSettings& practice = world.MutablePractice();
-    ImGui::Checkbox("God mode", &practice.godMode);
-    ImGui::SameLine();
-    ImGui::Checkbox("Mobs invincible", &practice.mobsInvincible);
+    SeparatorText(kDevGroupToggles);
+    DrawDevVarGroup(practice, kDevGroupToggles, true);
     ImGui::SameLine();
     ImGui::Checkbox("Hitboxes", &overlay.hitBoxes);
 
     DrawCameraSection(world, overlay);
 
-    SeparatorText("Dummy");
+    SeparatorText(kDevGroupDummy);
     ImGui::TextWrapped("Dummy hp is read when it spawns; the other settings apply from its next cycle.");
-    ImGui::DragInt("hp", &practice.dummyHp, 0.5f, 1, 100000);
-    ImGui::DragInt("contact damage", &practice.dummyContactDamage, 0.1f, 0, 1000);
-    ImGui::SetNextItemWidth(140.0f);
-    if (ImGui::BeginCombo("fire mode", DummyFireName(practice.dummyFire))) {
-        for (int i = 0; i < kDummyFireCount; ++i) {
-            const DummyFire fire = static_cast<DummyFire>(i);
-            if (ImGui::Selectable(DummyFireName(fire), fire == practice.dummyFire)) {
-                practice.dummyFire = fire;
-            }
-        }
-        ImGui::EndCombo();
-    }
-    ImGui::DragInt("interval ticks", &practice.dummyFireIntervalTicks, 0.5f, 1, 100000);
-    ImGui::DragFloat("shot speed", &practice.dummyShotSpeed, 1.0f, 0.0f, 2000.0f, "%.0f");
-    ImGui::DragInt("shot damage", &practice.dummyShotDamage, 0.1f, 0, 1000);
-    ImGui::SetNextItemWidth(140.0f);
-    if (ImGui::BeginCombo("shot kind", ShotKindName(practice.dummyShotKind))) {
-        for (int i = 0; i < kShotKindCount; ++i) {
-            const ShotKind kind = static_cast<ShotKind>(i);
-            if (ImGui::Selectable(ShotKindName(kind), kind == practice.dummyShotKind)) {
-                practice.dummyShotKind = kind;
-            }
-        }
-        ImGui::EndCombo();
-    }
-    ImGui::DragInt("spread count", &practice.dummySpreadCount, 0.1f, 1, 32);
-    ImGui::DragFloat("spread deg", &practice.dummySpreadDeg, 0.5f, 0.0f, 180.0f, "%.1f");
+    DrawDevVarGroup(practice, kDevGroupDummy, false);
 
     DrawDpsSection(world);
 }

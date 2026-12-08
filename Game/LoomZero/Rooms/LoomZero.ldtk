@@ -11,7 +11,7 @@
 	"iid": "edbbd8f3-e5ab-53af-89b5-4e070fde42bb",
 	"jsonVersion": "1.5.3",
 	"appBuildId": 473703,
-	"nextUid": 28,
+	"nextUid": 29,
 	"identifierStyle": "Capitalize",
 	"toc": [],
 	"worldLayout": "Free",
@@ -578,6 +578,43 @@
 				"allowedRefsEntityUid": null,
 				"allowedRefTags": [],
 				"tilesetUid": null
+			},
+			{
+				"identifier": "Dev",
+				"doc": "개발 전용 방(문으로 이어지지 않는 연습·시험 방). 출시 구성은 이 방을 읽지 않는다",
+				"__type": "Bool",
+				"uid": 28,
+				"type": "F_Bool",
+				"isArray": false,
+				"canBeNull": false,
+				"arrayMinLength": null,
+				"arrayMaxLength": null,
+				"editorDisplayMode": "NameAndValue",
+				"editorDisplayScale": 1,
+				"editorDisplayPos": "Above",
+				"editorLinkStyle": "StraightArrow",
+				"editorDisplayColor": null,
+				"editorAlwaysShow": false,
+				"editorShowInWorld": true,
+				"editorCutLongValues": true,
+				"editorTextSuffix": null,
+				"editorTextPrefix": null,
+				"useForSmartColor": false,
+				"exportToToc": false,
+				"searchable": false,
+				"min": null,
+				"max": null,
+				"regex": null,
+				"acceptFileTypes": null,
+				"defaultOverride": null,
+				"textLanguageMode": null,
+				"symmetricalRef": false,
+				"autoChainRef": false,
+				"allowOutOfLevelRef": true,
+				"allowedRefs": "OnlySame",
+				"allowedRefsEntityUid": null,
+				"allowedRefTags": [],
+				"tilesetUid": null
 			}
 		]
 	},
@@ -631,6 +668,14 @@
 					"__value": null,
 					"__tile": null,
 					"defUid": 26,
+					"realEditorValues": []
+				},
+				{
+					"__identifier": "Dev",
+					"__type": "Bool",
+					"__value": false,
+					"__tile": null,
+					"defUid": 28,
 					"realEditorValues": []
 				}
 			],
@@ -1562,6 +1607,14 @@
 					"__tile": null,
 					"defUid": 26,
 					"realEditorValues": []
+				},
+				{
+					"__identifier": "Dev",
+					"__type": "Bool",
+					"__value": false,
+					"__tile": null,
+					"defUid": 28,
+					"realEditorValues": []
 				}
 			],
 			"layerInstances": [
@@ -2155,6 +2208,14 @@
 					"__value": null,
 					"__tile": null,
 					"defUid": 26,
+					"realEditorValues": []
+				},
+				{
+					"__identifier": "Dev",
+					"__type": "Bool",
+					"__value": false,
+					"__tile": null,
+					"defUid": 28,
 					"realEditorValues": []
 				}
 			],
@@ -2935,6 +2996,14 @@
 					"__tile": null,
 					"defUid": 26,
 					"realEditorValues": []
+				},
+				{
+					"__identifier": "Dev",
+					"__type": "Bool",
+					"__value": false,
+					"__tile": null,
+					"defUid": 28,
+					"realEditorValues": []
 				}
 			],
 			"layerInstances": [
@@ -3327,6 +3396,14 @@
 					"__tile": null,
 					"defUid": 26,
 					"realEditorValues": []
+				},
+				{
+					"__identifier": "Dev",
+					"__type": "Bool",
+					"__value": false,
+					"__tile": null,
+					"defUid": 28,
+					"realEditorValues": []
 				}
 			],
 			"layerInstances": [
@@ -3708,6 +3785,21 @@
 					"__tile": null,
 					"defUid": 26,
 					"realEditorValues": []
+				},
+				{
+					"__identifier": "Dev",
+					"__type": "Bool",
+					"__value": true,
+					"__tile": null,
+					"defUid": 28,
+					"realEditorValues": [
+						{
+							"id": "V_Bool",
+							"params": [
+								true
+							]
+						}
+					]
 				}
 			],
 			"layerInstances": [
@@ -4548,6 +4640,21 @@
 							"id": "V_String",
 							"params": [
 								"Hills"
+							]
+						}
+					]
+				},
+				{
+					"__identifier": "Dev",
+					"__type": "Bool",
+					"__value": true,
+					"__tile": null,
+					"defUid": 28,
+					"realEditorValues": [
+						{
+							"id": "V_Bool",
+							"params": [
+								true
 							]
 						}
 					]

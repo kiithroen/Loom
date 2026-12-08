@@ -1,5 +1,8 @@
 #include "World.h"
 
+// 개발 구성 전용이다. 출시 구성에는 World.h 의 개발용 선언이 없다
+#ifdef LOOM_DEV
+
 #include <algorithm>
 #include <cmath>
 #include <utility>
@@ -182,3 +185,5 @@ void World::SetRespawnHere() {
 }
 
 }  // namespace loomzero
+
+#endif  // LOOM_DEV

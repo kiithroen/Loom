@@ -1,4 +1,8 @@
-// LoomZero 헤드리스 테스트의 진입점. 튜닝 원본을 읽은 뒤 시스템별 테스트 파일의 묶음 함수를 순서대로 부른다
+// LoomZero 헤드리스 테스트의 진입점. 튜닝 원본을 읽은 뒤 시스템별 테스트 파일의 묶음 함수를 순서대로 부른다.
+// 테스트가 World 의 개발 API 를 쓰므로 개발 구성 전용이다
+#ifndef LOOM_DEV
+#error "개발 구성(Debug·RelWithDebInfo)에서만 빌드한다"
+#endif
 
 #include <cstdio>
 

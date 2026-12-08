@@ -25,7 +25,7 @@
 | `package-web.bat [topview\|sideview\|loomzero\|survivor]` | `build-web.bat` 을 돌린 뒤 한 게임의 올릴 파일(`index.html`·`loom_<게임>.js`·`.wasm`·`.data`)과 서드파티 고지(`THIRD_PARTY_LICENSES.txt`)를 모아 zip 으로 묶는다. 탑다운(기본)은 `dist\web\`·`dist\loom-web.zip`, 나머지는 `dist\web-<게임>\`·`dist\loom-<게임>-web.zip` 이다. zip 은 `index.html` 이 맨 위에 있어 HTML5 게임 호스팅에 그대로 올린다 |
 | `build-android.bat [topview\|sideview\|loomzero\|survivor]` | `Android/` Gradle 래퍼로 디버그 APK 를 만든다. 게임마다 제품 플레이버 하나이고, 게임을 주지 않으면 모든 플레이버를 빌드한다(`assembleDebug`, 주면 `assemble<게임>Debug`) |
 | `build-android.bat [topview\|sideview\|loomzero\|survivor] --release` | 서명한 릴리스 AAB(스토어 업로드용, `bundle…Release`)와 APK(기기 설치 확인용, `assemble…Release`)를 만든다. 서명 정보가 없으면 네이티브 빌드 전에 멈춘다(아래 "안드로이드 릴리스 서명") |
-| `run-topview.bat`·`run-sideview.bat`·`run-loomzero.bat`·`run-survivor.bat` | PC 게임(탑다운·횡스크롤·LoomZero·서바이버)을 실행한다. 실행 파일이 없으면 먼저 그 게임 대상으로 `build.bat <게임>` 을 돌린다. 인자는 게임에 그대로 넘긴다(LoomZero 는 `--practice` 로 Practice 방에서 시작한다) |
+| `run-topview.bat`·`run-sideview.bat`·`run-loomzero.bat`·`run-survivor.bat` | PC 게임(탑다운·횡스크롤·LoomZero·서바이버)을 실행한다. 실행 파일이 없으면 먼저 그 게임 대상으로 `build.bat <게임>` 을 돌린다. 인자는 게임에 그대로 넘긴다(LoomZero 개발 구성은 `--practice` 로 Practice 방에서 시작하고 `--set 이름=값` 으로 개발 변수를 정한다, [`systems.md`](../Game/LoomZero/Docs/systems.md) "입력과 개발 기능") |
 | `run-web.bat [topview\|sideview\|loomzero\|survivor] [포트]` | `build-web.bat` 으로 웹 대상을 증분 빌드한 뒤 `build-web/` 을 로컬 서버(`Tools/serve_web.py`)로 띄우고 그 게임 페이지를 브라우저로 연다(기본은 탑다운·포트 `8000`). 서버는 모든 응답에 `Cache-Control: no-store` 를 붙여 다시 빌드한 wasm·js·data 를 브라우저가 캐시에서 꺼내 쓰지 않게 한다 |
 | `python Tools/generate_survivor_atlas.py [--preview <경로>]` | 서바이버 픽셀아트 아틀라스(`Game/Survivor/Assets/atlas.png`)와 사각형·팔레트 헤더(`Game/Survivor/AtlasLayout.h`)를 다시 만든다(Pillow 필요). 스프라이트를 고친 뒤 돌리고 두 파일을 함께 커밋한다 |
 | `py -3 Tools/generate_atlas.py` | 탑다운 픽셀아트 아틀라스(`Game/TopView/Assets/atlas.png`)와 연출 스프라이트 영역 헤더(`Game/TopView/AtlasFx.h`)를 다시 만든다(Pillow 필요, 연출은 `Tools/atlas_fx.py`). 스프라이트를 고치면 이것을 돌리고 둘을 함께 커밋한다 |
@@ -41,6 +41,18 @@
 
 산출물은 `build\Debug\loom.exe`(CLI), `build\Debug\loom_topview.exe`·`loom_topview_capture.exe`(PC 탑다운 샘플과 캡처 도구), `build\Debug\loom_sideview.exe`·`loom_sideview_capture.exe`(PC 횡스크롤 샘플과 캡처 도구), `build\Debug\loom_loomzero.exe`·`loom_loomzero_capture.exe`(PC LoomZero 와 캡처 도구), `build\Debug\loom_survivor.exe`·`loom_survivor_capture.exe`·`loom_survivor_bench.exe`(PC 서바이버 샘플과 캡처·벤치 도구), `build\Release\loom_survivor_bench.exe`(`bench.bat` 이 만드는 벤치), `build\Debug\loom_tests_common.exe`·`loom_tests_render.exe`·`loom_tests_topview.exe`·`loom_tests_sideview.exe`·`loom_tests_loomzero.exe`·`loom_tests_survivor.exe`(테스트 실행 파일), `build-web\loom_topview.html`·`loom_sideview.html`·`loom_loomzero.html`·`loom_survivor.html`(웹 게임), `build-web\loom_survivor_bench.js`(웹어셈블리 벤치, `node` 로 돌린다), `dist\web\`·`dist\loom-web.zip`·`dist\web-<게임>\`·`dist\loom-<게임>-web.zip`(웹 배포 묶음), `Android\app\build\outputs\apk\<게임>\debug\app-<게임>-debug.apk`(안드로이드 디버그 APK), `Android\app\build\outputs\bundle\<게임>Release\app-<게임>-release.aab`·`Android\app\build\outputs\apk\<게임>\release\app-<게임>-release.apk`(안드로이드 릴리스)다. `<게임>` 은 `topview`·`sideview`·`loomzero`·`survivor` 다.
 
+## 구성
+
+| CMake 구성 | 뜻 | `LOOM_DEV` |
+|---|---|---|
+| `Debug` | 디버그(`build.bat`) | 정의 |
+| `RelWithDebInfo` | 개발: 최적화에 개발 기능(디버그 패널, 연습 설정, 개발 전용 방, 부하 시험)을 켠다 | 정의 |
+| `Release`·`MinSizeRel` | 출시: 웹(`build-web.bat`), PC 배포 | 정의하지 않음 |
+
+- `loom_project_options` 가 `LOOM_DEV=1` 을 정의하므로 한 구성 안의 모든 타깃이 같은 값을 본다. 코드는 `Framework/DevBuild.h` 의 `framework::kDevBuild` 로 값만 바꾸는 분기를 쓰고(`if constexpr`), API·멤버를 없앨 때만 `#ifdef LOOM_DEV` 를 쓴다. 반대 뜻의 매크로는 두지 않는다
+- CMake 옵션 `LOOM_DEV_FEATURES`(기본 켬)를 끄면 구성과 상관없이 `LOOM_DEV` 를 정의하지 않는다. 안드로이드 릴리스 빌드는 AGP 가 네이티브를 `RelWithDebInfo` 로 빌드하므로 Gradle 이 `-DLOOM_DEV_FEATURES=OFF` 를 넘겨 출시 빌드로 만든다(`Android/app/build.gradle.kts`)
+- 개발 구성 전용 타깃: `loom_tests_loomzero`·`loom_loomzero_capture` 는 LoomZero 개발 API 를 쓴다. 출시 구성의 기본 빌드에서 빠지고(`EXCLUDE_FROM_DEFAULT_BUILD_RELEASE`·`..._MINSIZEREL`), 이름을 주어 빌드하면 진입 소스의 `#error` 로 멈춘다
+
 ## 안드로이드 릴리스 서명
 
 `Android/app/build.gradle.kts` 가 서명 정보를 `Android/keystore.properties` 에서 먼저 읽고, 거기 없는 키는 환경변수에서 읽는다. 키 저장소 파일과 `keystore.properties` 는 git 에 올리지 않는다(`.gitignore`).
@@ -54,7 +66,7 @@
 
 - 업로드 키는 JDK 의 `keytool -genkeypair -v -keystore upload.jks -alias upload -keyalg RSA -keysize 2048 -validity 10000` 으로 만든다. 잃어버리면 같은 앱으로 업데이트를 올릴 수 없으므로 저장소 밖에 따로 보관한다
 - 스토어에 올릴 때마다 `build.gradle.kts` 의 `versionCode` 를 올린다. 사용자에게 보이는 버전은 `versionName` 이다
-- 릴리스 빌드는 네이티브 심볼 표(`ndk.debugSymbolLevel = SYMBOL_TABLE`)를 AAB 에 넣어 스토어 콘솔이 크래시 스택을 함수 이름으로 보여 준다
+- 릴리스 빌드는 네이티브를 `RelWithDebInfo` 에 `LOOM_DEV_FEATURES=OFF` 로 빌드하고(위 "구성"), 네이티브 심볼 표(`ndk.debugSymbolLevel = SYMBOL_TABLE`)를 AAB 에 넣어 스토어 콘솔이 크래시 스택을 함수 이름으로 보여 준다
 - 안드로이드 게임 목록은 `build.gradle.kts` 의 `loomGames` 다. 항목마다 플레이버 이름, 앱 ID, 네이티브 라이브러리(CMake 대상, `AndroidManifest.xml` 의 `android.app.lib_name`), 에셋 폴더와 복사할 확장자들을 적는다(한 폴더에 PNG·JSON 처럼 여러 확장자를 둘 수 있다). 빌드 때 그 게임의 에셋 폴더(`Game/<게임>/Scripts` 등)를 `manifest.txt` 와 함께 그 플레이버 APK 의 `assets/` 로 복사하고, 게임은 `framework::ReadAssetFolder` 로 목록 순서대로 읽는다. 프레임워크 에셋(`Framework/Assets/`)은 모든 플레이버의 `assets/Framework/` 로 복사한다. 앱 이름은 `src/main/res/values/strings.xml` 이 기본이고 플레이버 폴더(`src/<게임>/res/values/`)가 덮는다
 - 플레이버는 CMake 에 `-DLOOM_ANDROID_GAME=<게임>` 을 넘긴다. 인자가 같으면 플레이버들이 `.cxx` 구성 폴더를 같이 써서 Gradle 이 작업 의존성 오류로 멈춘다
 
@@ -71,7 +83,7 @@
 ## PC 게임 에셋 경로
 
 `loom_topview.exe` 는 실행 파일 옆에 `Scripts/` 폴더가 있으면 그 폴더를 에셋 루트로 쓰고(배포 묶음), 없으면 빌드 때 박은 소스 트리의 `Game/TopView/` 를 쓴다(`framework::DesktopAssetDir`, `Framework/AssetDir.h`).
-배포할 때는 `Release` 구성으로 빌드한 실행 파일(디버그 패널이 빠진다, [`debug_ui.md`](debug_ui.md)) 옆에 `Scripts/`·`Rooms/`·`Data/`·`Assets/` 와 `Licenses/THIRD_PARTY_LICENSES.txt` 를 함께 둔다. `loom_sideview.exe`·`loom_loomzero.exe`·`loom_survivor.exe` 도 같은 규칙으로 각각 `Game/SideView/`·`Game/LoomZero/`·`Game/Survivor/` 를 쓴다.
+배포할 때는 `Release` 구성으로 빌드한 실행 파일(디버그 패널과 개발 기능이 빠진다, 위 "구성"과 [`debug_ui.md`](debug_ui.md)) 옆에 `Scripts/`·`Rooms/`·`Data/`·`Assets/` 와 `Licenses/THIRD_PARTY_LICENSES.txt` 를 함께 둔다. `loom_sideview.exe`·`loom_loomzero.exe`·`loom_survivor.exe` 도 같은 규칙으로 각각 `Game/SideView/`·`Game/LoomZero/`·`Game/Survivor/` 를 쓴다.
 프레임워크 에셋(디버그 글꼴)은 실행 파일 옆에 `Framework/` 폴더가 있으면 그곳을, 없으면 소스 트리의 `Framework/Assets/` 를 쓰므로(`framework::FrameworkAssetRoot`) 배포 묶음에는 `Framework/Assets/` 를 실행 파일 옆 `Framework/` 로 함께 둔다.
 
 ## 외부 의존성
@@ -119,7 +131,7 @@ raylib 은 받은 뒤 `Tools/patch_raylib.cmake` 로 고친다(`PATCH_COMMAND`, 
 | `LoomZeroSlashTests.cpp` | loomzero | 근접 베기(땅 2연타와 한 베기에 잡몹마다 한 번 맞히기, 땅 베기 중 이동·방향 고정, 공중 베기와 착지 끊김, 맞으면 끊김, `attack` 이벤트 프레임에서만 켜지고 좌우로 뒤집히는 상자), 3타·대시 베기·벽 베기·차지 베기 |
 | `LoomZeroEnemyTests.cpp` | loomzero | 적 탄(지형·경사·원웨이·무적·우선순위·화면 밖 정리)·시트 피격 상자(`hurtbox`: 플레이어·잡몹 판정 갈음, 뒤집기, 샷·베기·적 탄)·막기와 튕김·포대(사격·시야·열림 애니메이션) |
 | `LoomZeroBossTests.cpp` | loomzero | 보스 방(잠금·되살아나기·화면 밖 정리·호스트 함수·단계 감시)·히트스톱(거는 사건과 길이, 멈춘 동안의 무적·밀림·베기, 그동안 누른 키의 전달)과 화면 흔들림·맞힌 자리 불꽃(종류·자리·방향·수명)·움직임 먼지(대시·착지 문턱·벽 미끄럼·벽차기의 자리와 주기, 경사에서 빗면에 붙는 대시 먼지)·잡몹 공격 상자·가시 방 |
-| `LoomZeroPracticeTests.cpp` | loomzero | 튜닝 저장소·어빌리티 끄기·무적·표적·디버그 잡몹·피해 기록·방 워프와 진입점·연습 방 프로젝트·표적 사격 |
+| `LoomZeroPracticeTests.cpp` | loomzero | 튜닝 저장소·어빌리티 끄기·무적·표적·디버그 잡몹·피해 기록·방 워프와 진입점·연습 방 프로젝트·표적 사격·개발 변수(표가 연습 설정 필드를 한 번씩 덮는지, 종류별 이름으로 정하기와 거절, 설정 파일의 주석·빈 줄·줄 번호 오류)·개발 전용 방 건너뛰기(만든 프로젝트와 실제 방 묶음) |
 | `LoomZeroPresentationTests.cpp` | loomzero | 연출 카메라(줌·화면 맞춤·보간)·원경·효과음(레시피 파형, 동작·판정·스크립트가 내는 소리와 그 틱, 충전 루프, `PlaySfx`·쌓기 한도) |
 | `LoomZeroDodgeTests.cpp` | loomzero | 세이버 탄 지우기(켜진 상자에 닿은 적 탄을 한 틱에 모두 지우기, 꺼진 프레임은 지우지 않기, 불꽃 자리·방향과 소리, 히트스톱 없음, 베어지지 않는 `Hard` 탄의 한 번뿐인 튕김 불꽃·소리와 섞인 탄의 순서)·적 탄 종류(호스트 `Shoot` 의 종류 인자와 범위 밖 값, 표적 설정의 탄 종류)·저스트 대시(적 탄·잡몹 회피와 성공 무적·히트스톱, 창 길이, 창 간격과 성공 무적 중 간격 멈춤, 대시가 끝나면 닫히는 창, 켜고 끄기, 가시는 피하지 못함) |
 | `LoomZeroMarkTests.cpp` | loomzero | 표식 격발(차지샷만 거는 표식과 다시 걸기·막기, 히트스톱에 멈추는 남은 틱, 베기의 격발 피해·기록 순서·소리·불꽃·히트스톱, 베기나 격발에 쓰러진 잡몹, 다 지난 표식, 켜고 끄기)·샷 충전(베는 동안·맞고 밀려나는 동안 누른 샷 키의 충전, 누름만 있고 누르고 있지 않은 입력)·즉시 풀차지(저스트 대시 성공으로 쥔 충전과 히트스톱 뒤 받는 틱, 누르는 순간·누르고 있다 뗄 때·히트스톱 중 누를 때의 차지샷, 켜고 끄기, 충전 어빌리티가 꺼져 있거나 쥔 뒤 꺼질 때) |

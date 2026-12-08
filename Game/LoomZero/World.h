@@ -12,6 +12,7 @@
 #include "CharacterAnim.h"
 #include "Entities.h"
 #include "Feedback.h"
+#include "Framework/DevBuild.h"
 #include "Framework/ObjectTable.h"
 #include "Framework/ScreenFx.h"
 #include "Framework/SpriteAnim.h"
@@ -36,7 +37,7 @@ inline constexpr int kDummyFireCount = 4;
 const char* DummyFireName(DummyFire fire);
 
 // 연습 설정. World 가 들고 Reset·Respawn·스크립트 다시 읽기에도 그대로 둔다. Dummy 스크립트는 호스트 getter 로 이 값을 읽는다.
-// 기본값은 여기 한 곳에서 정한다
+// 기본값은 여기 한 곳에서 정하고, 출시 구성은 이 기본값만 상수로 쓴다(World::Practice). 필드를 더하면 개발 변수 표(DevVars.cpp)에도 더한다
 struct PracticeSettings {
     // 켜면 잡몹·공격 상자·적 탄·가시가 플레이어에게 피해를 주지 않는다. 구덩이 낙사는 그대로 쓰러뜨린다
     bool godMode = false;
@@ -56,7 +57,8 @@ struct PracticeSettings {
 // 잡몹 피해의 출처(피해 기록). Mark 는 세이버에 터진 표식의 추가 피해다
 enum class DamageSource { Shot, ChargedShot, Saber, Mark, Debug };
 
-// 잡몹 피해 기록 한 건. mobInstance 는 맞은 잡몹의 인스턴스 번호다
+#ifdef LOOM_DEV
+// 잡몹 피해 기록 한 건(개발 구성 전용, DPS 계기판). mobInstance 는 맞은 잡몹의 인스턴스 번호다
 struct DamageRecord {
     int64_t tick = 0;
     int damage = 0;
@@ -65,6 +67,7 @@ struct DamageRecord {
 };
 // 피해 기록이 남는 틱 수. DPS 계기판(10초 창)을 채우고도 남는 길이다
 inline constexpr int64_t kDamageLogTicks = 15 * framework::kTickRate;
+#endif
 
 // 한 틱의 입력. ...Pressed 는 누른 틱에만 참이다
 struct Input {
@@ -151,14 +154,23 @@ public:
     // 어빌리티. 기본은 모두 켜져 있고 Reset·다시 시작·스크립트 다시 읽기에도 그대로다
     bool HasAbility(Ability ability) const { return (abilities_ & (1u << static_cast<uint32_t>(ability))) != 0; }
     void SetAbility(Ability ability, bool on);
-    // 연습 설정. 디버그 패널이 MutablePractice 로 쓴다
+#ifdef LOOM_DEV
+    // 연습 설정. 디버그 패널과 개발 변수(DevVars.h)가 MutablePractice 로 쓴다
     const PracticeSettings& Practice() const { return practice_; }
+#else
+    // 출시 구성의 연습 설정은 구조체 기본값 상수다. 시뮬레이션의 연습 분기(godMode 등)가 상수로 접힌다
+    const PracticeSettings& Practice() const { return kShipPractice; }
+#endif
+
+#ifdef LOOM_DEV
+    // 개발용(테스트·디버그 패널·연습 방). 출시 구성에는 없다. 정의는 WorldDev.cpp
     PracticeSettings& MutablePractice() { return practice_; }
     // 최근 kDamageLogTicks 틱의 잡몹 피해 기록(오래된 것이 앞). Reset 이 지운다(다시 시작·문 전환은 지우지 않는다)
     const std::vector<DamageRecord>& DamageLog() const { return damageLog_; }
     void ClearDamageLog() { damageLog_.clear(); }
-
-    // 개발용(테스트·디버그 패널·연습 방). 정의는 WorldDev.cpp
+    // LDtk 레벨 필드 Dev 가 참인 방(개발 전용 방)을 다음 방 읽기(LoadLdtkRooms·LoadRoomDirectory)부터 읽을지. 기본은 kDevBuild 다
+    // (개발 구성은 읽고 출시 구성은 건너뛴다). 테스트가 출시 구성의 건너뛰기를 검사할 때 끈다
+    void SetIncludeDevRooms(bool include) { includeDevRooms_ = include; }
     // 테스트·디버그용. 플레이어 몸통 가운데를 (x, y)로 옮기고 멈춘다. 카메라와 스폰은 다음 Step 에서 따라온다
     void TeleportPlayer(float x, float y);
     // 테스트·디버그용. roomIndex 방의 (x, y)(몸통의 가운데)를 다시 시작 자리로 삼고 그 자리에서 다시 시작한다
@@ -191,6 +203,7 @@ public:
     // 지금 방의 지금 플레이어 자리(몸통 가운데 x, 발 높이, 바라보는 쪽)를 다시 시작 자리로 삼는다. 문 전환 중에는 아무것도 하지 않는다
     void SetRespawnHere();
     // 개발용 끝
+#endif
 
     const Room& CurrentRoom() const { return rooms_[static_cast<size_t>(current_)]; }
     int CurrentRoomIndex() const { return current_; }
@@ -340,7 +353,12 @@ private:
     bool HitMob(size_t index, int damage, DamageSource source);
     // 폭발을 남기고(보스는 귀퉁이까지, 보스 스폰이면 처치 기록) 잡몹을 지운다. 지운 칸은 부른 쪽이 Compact 로 걷어 낸다
     void KillMob(size_t index);
+    // 피해 기록에 한 건 더한다. 출시 구성에는 기록이 없어 아무것도 하지 않는다
+#ifdef LOOM_DEV
     void LogDamage(int damage, DamageSource source, int mobInstance);
+#else
+    void LogDamage(int, DamageSource, int) {}
+#endif
     void CheckPlayerHits();
     void HurtPlayer(int damage, float sourceCenterX);
     // 저스트 대시 성공: 회피 창을 닫고 성공 무적·잔상·효과음·히트스톱을 건다
@@ -381,8 +399,14 @@ private:
     std::vector<SpawnState> spawnStates_;  // 지금 방 spawns 와 같은 순서
     RespawnPoint respawn_;
     uint32_t abilities_ = (1u << kAbilityCount) - 1;  // 켜진 어빌리티 비트
+#ifdef LOOM_DEV
     PracticeSettings practice_;
     std::vector<DamageRecord> damageLog_;
+    bool includeDevRooms_ = framework::kDevBuild;  // 방을 읽을 때 Dev 레벨을 읽을지(SetIncludeDevRooms)
+#else
+    static constexpr PracticeSettings kShipPractice{};
+    static constexpr bool includeDevRooms_ = framework::kDevBuild;
+#endif
     std::vector<uint8_t> bossDefeated_ = {0};  // rooms_ 와 같은 순서. Reset 이 지운다
     CameraRig camera_;  // 로직 카메라와 연출 카메라
     bool jumpWasHeld_ = false;

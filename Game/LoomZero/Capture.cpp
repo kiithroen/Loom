@@ -29,6 +29,10 @@
 // outdoor 는 원경이 있는 야외 방 Outdoor 로 워프해 원경을 시험한다: 축소 배율에서 원래 화면으로 들어온 뒤 오른쪽으로 달려 언덕을 넘고
 // (레이어가 깊이마다 다르게 흐르고 카메라를 따라 위아래로 움직인다), 달리는 채로 크게 줄였다가 돌아오는 모습을 찍는다.
 // saber·turret·pit·climb·boss·spike·practice·cut·justdash·mark·zoom·outdoor 는 기대한 움직임이 나오지 않으면 실패(종료 코드 1)다
+// 장면이 World 의 개발 API(연습 설정·워프·디버그 스폰)를 쓰므로 개발 구성 전용이다
+#ifndef LOOM_DEV
+#error "개발 구성(Debug·RelWithDebInfo)에서만 빌드한다"
+#endif
 #include "CaptureCommon.h"
 #include "TuningData.h"
 
