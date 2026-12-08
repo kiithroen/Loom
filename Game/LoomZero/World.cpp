@@ -1363,6 +1363,10 @@ void World::JustDodge() {
     dodgeGhost_ = {p.body, p.anim.animator.Set() != nullptr ? p.anim.animator.Frame() : -1, kTuning.dodgeGhostTicks};
     EmitSfx(Sfx::Dodge);
     Hitstop(kTuning.justDashHitstopTicks);
+    // 충전은 스크립트가 들고 있으므로 이벤트로 알린다. 히트스톱이 끝난 다음 스크립트 틱에 받는다
+    if (practice_.instantCharge) {
+        Send(p.instance, "JustDodge");
+    }
 }
 
 void World::Hitstop(int ticks) { hitstopTicks_ = std::max(hitstopTicks_, ticks); }

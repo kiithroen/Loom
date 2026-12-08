@@ -18,6 +18,9 @@ script Player
     const int CHARGE_START = 0.25s;
     const int CHARGE_FULL = 1.0s;
     int _shotHeld = -1;  // 샷 키를 누르고 있는 틱. 떼고 있으면 -1
+    // 저스트 대시에 성공하면(JustDodge) 다 모은 충전을 쥔다. 누르고 있었으면 뗄 때, 떼고 있었으면 다음에 누르는 순간 차지샷이 나간다.
+    // 차지샷을 쏘거나 충전 어빌리티가 꺼지면 버린다
+    bool _chargeBanked = false;
 
     // 베기 한 번에 잡몹이 잃는 체력. 땅에서는 세 번까지 이어 베고, 공중·대시·벽에서는 한 번 벤다
     const int SLASH1_DAMAGE = 1;
@@ -53,7 +56,13 @@ script Player
     // 충전은 아래 update 가 HoldingShot 으로 센다
     on ShotPressed
     {
-        if (HasAbility(Ability.Buster))
+        if (_chargeBanked && CanCharge())
+        {
+            Fire(true);
+            _chargeBanked = false;
+            SetCharge(0);
+        }
+        else if (HasAbility(Ability.Buster))
         {
             Fire(false);
         }
@@ -61,12 +70,22 @@ script Player
 
     on ShotReleased
     {
-        if (_shotHeld >= CHARGE_FULL && CanCharge())
+        if ((_shotHeld >= CHARGE_FULL || _chargeBanked) && CanCharge())
         {
             Fire(true);
         }
+        _chargeBanked = false;
         _shotHeld = -1;
         SetCharge(0);
+    }
+
+    on JustDodge
+    {
+        if (CanCharge())
+        {
+            _chargeBanked = true;
+            SetCharge(2);
+        }
     }
 
     // 다 모은 세이버를 떼면 차지 베기. 충전 틱은 아래 update 가 HoldingAttack 으로 세고 뗀 틱의 update 가 지운다.
@@ -97,6 +116,11 @@ script Player
         {
             _coyote--;
         }
+        if (_chargeBanked && !CanCharge())
+        {
+            _chargeBanked = false;
+            SetCharge(0);
+        }
         if (HoldingShot() && CanCharge())
         {
             // 누른 틱부터 센다. 누름을 받지 않는 상태(베기·맞음)에서 누른 키도 여기서 세기 시작한다
@@ -105,7 +129,7 @@ script Player
                 _shotHeld = 0;
             }
             _shotHeld++;
-            if (_shotHeld >= CHARGE_FULL)
+            if (_shotHeld >= CHARGE_FULL || _chargeBanked)
             {
                 SetCharge(2);
             }

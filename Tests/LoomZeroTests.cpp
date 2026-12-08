@@ -10706,20 +10706,26 @@ struct DodgeContact {
     int dashBefore = 0;              // 그 틱 전 dashTicks
     int frameBefore = -1;            // 그 틱 전(지난 틱 끝) 플레이어 시트 프레임
     int hp = 0;                      // 그 틱 뒤 플레이어 체력
+    int chargeBefore = 0;            // 그 틱 전 버스터 충전 단계
     std::vector<loomzero::Sfx> sfx;  // 그 틱에 난 효과음
 };
 
-// 오른쪽으로 대시를 누르고 성공(Dodge 소리)하거나 맞을 때까지 돌린다. 대시가 끝나기 전에 둘 중 하나가 생기면 true
-bool DashUntilContact(loomzero::World& world, DodgeContact& out, std::string& reason) {
+// 오른쪽으로 대시를 누르고 성공(Dodge 소리)하거나 맞을 때까지 돌린다. 대시가 끝나기 전에 둘 중 하나가 생기면 true.
+// shotHeld 면 대시를 누르는 틱에 샷 키도 누르고 그 뒤 내내 누르고 있는다
+bool DashUntilContact(loomzero::World& world, DodgeContact& out, std::string& reason, bool shotHeld = false) {
     const loomzero::Player& player = world.PlayerState();
     loomzero::Input input = PressDash(1);
+    input.shotPressed = shotHeld;
+    input.shotHeld = shotHeld;
     for (int judgement = 1; judgement < kTickLimit; ++judgement) {
         out.judgement = judgement;
         out.dashBefore = player.dashTicks;
         out.frameBefore = player.anim.animator.Frame();
+        out.chargeBefore = player.charge;
         const int hpBefore = player.hp;
         out.sfx = StepSfx(world, input);
         input = Hold(0);
+        input.shotHeld = shotHeld;
         out.hp = player.hp;
         if (CountSfx(out.sfx, loomzero::Sfx::Dodge) > 0 || player.hp != hpBefore) {
             return true;
@@ -12051,6 +12057,313 @@ bool RunShotPressWithoutHoldTest(std::string& reason) {
     return NoRuntimeErrors(world.RuntimeErrors(), reason);
 }
 
+// --- 즉시 풀차지 ---
+
+// 샷 키를 누르거나 뗀 틱에 나간 샷. 앞에 잡몹이 있으면 샷이 낸 틱에 맞고 사라질 수 있으므로 샷 수 대신 소리로 센다
+struct ShotSfxCount {
+    int normal = 0;   // Shot 소리(일반 샷)
+    int charged = 0;  // ChargedShot 소리(차지샷)
+};
+
+ShotSfxCount StepShotSfx(loomzero::World& world, const loomzero::Input& input) {
+    const std::vector<loomzero::Sfx> ev = StepSfx(world, input);
+    return {CountSfx(ev, loomzero::Sfx::Shot), CountSfx(ev, loomzero::Sfx::ChargedShot)};
+}
+
+// 저스트 대시 성공으로 충전을 쥐는 시험의 모습
+struct DodgeCharge {
+    int chargeBefore = 0;                  // 성공 직전 버스터 충전 단계
+    std::vector<loomzero::Sfx> eventSfx;  // 히트스톱이 끝난 첫 틱(스크립트가 JustDodge 이벤트를 받는 틱)에 난 효과음
+};
+
+// 저스트 대시 시험 배치에서 적 탄을 한 발 쏘게 하고 대시로 맞서 저스트 대시에 성공한 뒤, 성공 히트스톱 동안 충전이 그대로이고 샷이
+// 나가지 않는지 보며 히트스톱이 끝난 첫 틱까지 돌린다. shotHeld 면 대시를 누를 때 샷 키도 눌러 내내 누르고 있는다. pressInHitstop 이면
+// 성공 히트스톱의 첫 틱에 샷 키를 눌러 그 뒤로 누르고 있는다
+bool DodgeForCharge(loomzero::World& world, ShooterOrder& order, bool shotHeld, DodgeCharge& out, std::string& reason,
+                    bool pressInHitstop = false) {
+    order.velocity = kDodgeShotVelocity;
+    order.damage = 1;
+    FireStep(world, order);
+    if (world.EnemyShots().size() != 1) {
+        reason = "검사 배치가 틀렸다: 잡몹이 적 탄을 한 발 쏘지 않았다";
+        return false;
+    }
+    const loomzero::EnemyShot fired = world.EnemyShots().front();
+    PlaceHurtBoxLeftOf(world, fired.x - fired.radius, DodgeApproachGap());
+    DodgeContact c;
+    if (!DashUntilContact(world, c, reason, shotHeld)) {
+        return false;
+    }
+    const loomzero::Player& player = world.PlayerState();
+    if (CountSfx(c.sfx, loomzero::Sfx::Dodge) != 1 || c.hp != kTuning.playerMaxHp || world.HitstopTicks() == 0) {
+        reason = "검사 배치가 틀렸다: 대시가 적 탄에 닿아 저스트 대시에 성공하지 않았다: " + SfxList(c.sfx);
+        return false;
+    }
+    out.chargeBefore = c.chargeBefore;
+    const int frozen = player.charge;
+    loomzero::Input hold = Hold(0);
+    hold.shotHeld = shotHeld || pressInHitstop;
+    for (int t = 0; t < kTickLimit && world.HitstopTicks() > 0; ++t) {
+        const ShotSfxCount frozenShots = StepShotSfx(world, pressInHitstop && t == 0 ? PressShot() : hold);
+        if (player.charge != frozen || frozenShots.normal != 0 || frozenShots.charged != 0) {
+            reason = "저스트 대시 성공 히트스톱 동안 충전 단계가 바뀌었거나 샷이 나갔다";
+            return false;
+        }
+    }
+    out.eventSfx = StepSfx(world, hold);
+    return true;
+}
+
+// 즉시 풀차지 시험 배치. 저스트 대시 시험과 같은 방·잡몹으로 띄우고 설정을 고친 뒤 샷 키를 누르지 않은 채 저스트 대시에 성공한다
+bool SetUpInstantCharge(loomzero::World& world, ShooterOrder& order, std::string& reason) {
+    DodgeCharge dc;
+    if (!SetUpJustDash(world, order, 0, reason)) {
+        return false;
+    }
+    if (!DodgeForCharge(world, order, false, dc, reason)) {
+        return false;
+    }
+    if (dc.chargeBefore != 0) {
+        reason = "검사 배치가 틀렸다: 샷 키를 누르지 않았는데 성공 직전 충전이 있다";
+        return false;
+    }
+    return true;
+}
+
+// 샷 키를 누르지 않은 채 저스트 대시에 성공하면 히트스톱이 끝난 첫 틱에 다 모은 충전(2)을 쥐고(충전 완료 소리 ChargeReady 한 번) 샷은
+// 아직 없다. 쥔 충전은 기다려도 그대로이고,
+// 샷 키를 누르는 그 틱에 차지샷 한 발만 나가며(일반 샷 없음) 충전이 0 이 된다. 같은 누름을 다 모이기 전까지 누르고 있다 떼도 차지샷이 또
+// 나가지 않는다
+bool RunInstantChargeBankedTest(std::string& reason) {
+    ShooterOrder order;
+    loomzero::World world;
+    if (!SetUpJustDash(world, order, 0, reason)) {
+        return false;
+    }
+    const loomzero::Player& player = world.PlayerState();
+    DodgeCharge dc;
+    if (!DodgeForCharge(world, order, false, dc, reason)) {
+        return false;
+    }
+    if (dc.chargeBefore != 0 || player.charge != 2 || !world.Shots().empty() || CountSfx(dc.eventSfx, loomzero::Sfx::ChargeReady) != 1) {
+        reason = "샷 키를 누르지 않은 채 저스트 대시에 성공했는데 히트스톱이 끝난 첫 틱에 다 모은 충전을 ChargeReady 소리와 함께 쥐지 않았거나 샷이 " +
+                 std::string("나갔다 (충전 ") + std::to_string(dc.chargeBefore) + " -> " + std::to_string(player.charge) + "): " + SfxList(dc.eventSfx);
+        return false;
+    }
+    for (int t = 0; t < kStayTicks; ++t) {
+        world.Step(Hold(0));
+        if (player.charge != 2 || !world.Shots().empty()) {
+            reason = "쥔 충전이 샷 키를 누르기 전에 풀렸거나 샷이 나갔다";
+            return false;
+        }
+    }
+    const ShotSfxCount press = StepShotSfx(world, PressShot());
+    if (press.charged != 1 || press.normal != 0 || !player.muzzleCharged || player.muzzleTick != world.TickCount() || player.charge != 0) {
+        reason = "쥔 충전이 있을 때 누른 샷 키가 그 틱에 차지샷 한 발만 내고 충전을 풀지 않았다 (차지샷 " + std::to_string(press.charged) +
+                 ", 일반 샷 " + std::to_string(press.normal) + ", 충전 " + std::to_string(player.charge) + ")";
+        return false;
+    }
+    // 같은 누름을 모으는 중(1)이 될 때까지 누르고 있다가 다 모이기 전에 뗀다
+    for (int t = 0; t < kTickLimit && player.charge == 0; ++t) {
+        if (StepShotSfx(world, HoldShot()).charged != 0) {
+            reason = "차지샷을 낸 누름을 누르고 있는데 차지샷이 또 나갔다";
+            return false;
+        }
+    }
+    if (player.charge != 1) {
+        reason = "차지샷을 낸 뒤 같은 누름을 누르고 있는데 충전이 처음부터 모으는 중(1)으로 다시 쌓이지 않았다 (" + std::to_string(player.charge) + ")";
+        return false;
+    }
+    const ShotSfxCount release = StepShotSfx(world, Hold(0));
+    if (release.charged != 0 || release.normal != 0 || player.charge != 0) {
+        reason = "쥔 충전으로 차지샷을 낸 누름을 다 모이기 전에 뗐는데 샷이 또 나갔거나 충전이 남았다";
+        return false;
+    }
+    return NoRuntimeErrors(world.RuntimeErrors(), reason);
+}
+
+// 샷 키를 누르고 있어 아직 다 모이지 않은 채(성공 직전 충전 2 미만) 저스트 대시에 성공하면 히트스톱이 끝난 첫 틱에 충전이 2 가 된다
+// (ChargeReady 한 번).
+//  (가) 바로 떼면 차지샷 한 발이 나가고 충전이 풀린다. 쥔 충전도 함께 버려서 다음에 누르면 일반 샷이다
+//  (나) 떼지 않고 누르고 있는 동안 충전은 2 그대로이고(누른 틱 수로 센 단계로 내려가지 않는다), 떼면 차지샷 한 발이다
+bool RunInstantChargeHeldTest(std::string& reason) {
+    for (const bool keepHolding : {false, true}) {
+        const std::string what = keepHolding ? "(나) 누르고 있다 뗌" : "(가) 바로 뗌";
+        ShooterOrder order;
+        loomzero::World world;
+        if (!SetUpJustDash(world, order, 0, reason)) {
+            return false;
+        }
+        const loomzero::Player& player = world.PlayerState();
+        DodgeCharge dc;
+        if (!DodgeForCharge(world, order, true, dc, reason)) {
+            return false;
+        }
+        if (dc.chargeBefore >= 2) {
+            reason = what + ": 검사 배치가 틀렸다: 저스트 대시 성공 직전에 충전이 이미 다 모였다";
+            return false;
+        }
+        if (player.charge != 2 || CountSfx(dc.eventSfx, loomzero::Sfx::ChargeReady) != 1) {
+            reason = what + ": 샷 키를 누른 채 저스트 대시에 성공했는데 히트스톱이 끝난 첫 틱에 충전이 ChargeReady 소리와 함께 2 가 되지 않았다 (" +
+                     std::to_string(player.charge) + "): " + SfxList(dc.eventSfx);
+            return false;
+        }
+        for (int t = 0; keepHolding && t < kStayTicks; ++t) {
+            const ShotSfxCount held = StepShotSfx(world, HoldShot());
+            if (player.charge != 2 || held.charged != 0 || held.normal != 0) {
+                reason = what + ": 쥔 충전을 누르고 있는 동안 충전이 2 에서 내려갔거나 샷이 나갔다 (" + std::to_string(t + 1) + " 틱째 " +
+                         std::to_string(player.charge) + ")";
+                return false;
+            }
+        }
+        const ShotSfxCount release = StepShotSfx(world, Hold(0));
+        if (release.charged != 1 || release.normal != 0 || !player.muzzleCharged || player.muzzleTick != world.TickCount() || player.charge != 0) {
+            reason = what + ": 쥔 충전을 뗀 틱에 차지샷 한 발만 나가고 충전이 풀리지 않았다 (차지샷 " + std::to_string(release.charged) + ")";
+            return false;
+        }
+        world.Step(Hold(0));
+        const ShotSfxCount again = StepShotSfx(world, PressShot());
+        if (again.normal != 1 || again.charged != 0) {
+            reason = what + ": 쥔 충전으로 차지샷을 낸 뒤 다시 누른 샷 키가 일반 샷이 아니다 (차지샷 " + std::to_string(again.charged) + ")";
+            return false;
+        }
+        if (!NoRuntimeErrors(world.RuntimeErrors(), reason)) {
+            return false;
+        }
+    }
+    return true;
+}
+
+// 샷 키를 누르지 않은 채 저스트 대시에 성공하고 성공 히트스톱 동안 샷 키를 누르면(히트스톱 동안의 누름은 미뤄진다) 히트스톱이 끝난
+// 첫 틱에 차지샷 한 발만 나가고(일반 샷 없음) 충전이 0 이 된다. 같은 누름을 다 모이기 전까지 누르고 있다 떼도 샷이 더 나가지 않는다
+bool RunInstantChargePressInHitstopTest(std::string& reason) {
+    ShooterOrder order;
+    loomzero::World world;
+    if (!SetUpJustDash(world, order, 0, reason)) {
+        return false;
+    }
+    const loomzero::Player& player = world.PlayerState();
+    DodgeCharge dc;
+    if (!DodgeForCharge(world, order, false, dc, reason, true)) {
+        return false;
+    }
+    if (dc.chargeBefore != 0) {
+        reason = "검사 배치가 틀렸다: 샷 키를 누르지 않았는데 성공 직전 충전이 있다";
+        return false;
+    }
+    const int charged = CountSfx(dc.eventSfx, loomzero::Sfx::ChargedShot);
+    const int normal = CountSfx(dc.eventSfx, loomzero::Sfx::Shot);
+    if (charged != 1 || normal != 0 || !player.muzzleCharged || player.muzzleTick != world.TickCount() || player.charge != 0) {
+        reason = "성공 히트스톱 동안 누른 샷 키가 히트스톱이 끝난 첫 틱에 차지샷 한 발만 내고 충전을 풀지 않았다 (차지샷 " + std::to_string(charged) +
+                 ", 일반 샷 " + std::to_string(normal) + ", 충전 " + std::to_string(player.charge) + "): " + SfxList(dc.eventSfx);
+        return false;
+    }
+    // 같은 누름을 모으는 중(1)이 될 때까지 누르고 있다가 다 모이기 전에 뗀다
+    for (int t = 0; t < kTickLimit && player.charge == 0; ++t) {
+        const ShotSfxCount held = StepShotSfx(world, HoldShot());
+        if (held.charged != 0 || held.normal != 0) {
+            reason = "히트스톱 동안 누른 샷 키를 누르고 있는데 샷이 또 나갔다";
+            return false;
+        }
+    }
+    if (player.charge != 1) {
+        reason = "차지샷을 낸 누름을 누르고 있는데 충전이 처음부터 모으는 중(1)으로 다시 쌓이지 않았다 (" + std::to_string(player.charge) + ")";
+        return false;
+    }
+    const ShotSfxCount release = StepShotSfx(world, Hold(0));
+    if (release.charged != 0 || release.normal != 0 || player.charge != 0) {
+        reason = "히트스톱 동안 누른 샷 키를 다 모이기 전에 뗐는데 샷이 또 나갔거나 충전이 남았다";
+        return false;
+    }
+    return NoRuntimeErrors(world.RuntimeErrors(), reason);
+}
+
+// 쥔 충전이 없을 때의 모습: 이벤트 틱에 충전 완료 소리가 없고(한 틱 안에 쥐었다 버리지도 않았다), 기다려도 충전이 0 이며, 누른 샷 키는
+// 일반 샷 한 발이다
+bool NoBankedCharge(loomzero::World& world, const DodgeCharge& dc, const std::string& what, std::string& reason) {
+    const loomzero::Player& player = world.PlayerState();
+    if (CountSfx(dc.eventSfx, loomzero::Sfx::ChargeReady) != 0) {
+        reason = what + ": 저스트 대시에 성공한 뒤 히트스톱이 끝난 첫 틱에 충전 완료 소리가 났다: " + SfxList(dc.eventSfx);
+        return false;
+    }
+    for (int t = 0; t <= kStayTicks; ++t) {
+        if (player.charge != 0 || !world.Shots().empty()) {
+            reason = what + ": 저스트 대시에 성공한 뒤 충전을 쥐었거나 샷이 나갔다 (충전 " + std::to_string(player.charge) + ")";
+            return false;
+        }
+        world.Step(Hold(0));
+    }
+    const ShotSfxCount press = StepShotSfx(world, PressShot());
+    if (press.normal != 1 || press.charged != 0 || player.muzzleCharged) {
+        reason = what + ": 누른 샷 키가 일반 샷 한 발이 아니다 (차지샷 " + std::to_string(press.charged) + ")";
+        return false;
+    }
+    return NoRuntimeErrors(world.RuntimeErrors(), reason);
+}
+
+// 연습 설정 instantCharge 를 끄면 저스트 대시에 성공해도 충전을 쥐지 않고, 누른 샷 키는 일반 샷이다
+bool RunInstantChargeToggleOffTest(std::string& reason) {
+    ShooterOrder order;
+    loomzero::World world;
+    if (!SetUpJustDash(world, order, 0, reason)) {
+        return false;
+    }
+    world.MutablePractice().instantCharge = false;
+    DodgeCharge dc;
+    return DodgeForCharge(world, order, false, dc, reason) && NoBankedCharge(world, dc, "instantCharge 를 끔", reason);
+}
+
+// ChargeShot 어빌리티를 끈 채 저스트 대시에 성공하면 충전을 쥐지 않고, 누른 샷 키는 일반 샷이다
+bool RunInstantChargeAbilityOffTest(std::string& reason) {
+    ShooterOrder order;
+    loomzero::World world;
+    if (!SetUpJustDash(world, order, 0, reason)) {
+        return false;
+    }
+    world.SetAbility(Ability::ChargeShot, false);
+    DodgeCharge dc;
+    return DodgeForCharge(world, order, false, dc, reason) && NoBankedCharge(world, dc, "ChargeShot 어빌리티를 끔", reason);
+}
+
+// 충전을 쥔 뒤 ChargeShot 어빌리티를 끄면 다음 틱에 충전이 0 이 되고 누른 샷 키는 일반 샷이다. 쥔 충전은 버린 것이라 어빌리티를 다시 켜도
+// 돌아오지 않는다
+bool RunInstantChargeAbilityLostTest(std::string& reason) {
+    ShooterOrder order;
+    loomzero::World world;
+    if (!SetUpInstantCharge(world, order, reason)) {
+        return false;
+    }
+    const loomzero::Player& player = world.PlayerState();
+    if (player.charge != 2) {
+        reason = "검사 배치가 틀렸다: 저스트 대시에 성공했는데 충전을 쥐지 않았다";
+        return false;
+    }
+    world.SetAbility(Ability::ChargeShot, false);
+    world.Step(Hold(0));
+    if (player.charge != 0) {
+        reason = "충전을 쥔 뒤 ChargeShot 어빌리티를 껐는데 다음 틱에 충전이 0 이 되지 않았다 (" + std::to_string(player.charge) + ")";
+        return false;
+    }
+    const ShotSfxCount press = StepShotSfx(world, PressShot());
+    if (press.normal != 1 || press.charged != 0) {
+        reason = "충전 어빌리티를 끈 뒤 누른 샷 키가 일반 샷 한 발이 아니다 (차지샷 " + std::to_string(press.charged) + ")";
+        return false;
+    }
+    world.Step(Hold(0));
+    world.SetAbility(Ability::ChargeShot, true);
+    world.Step(Hold(0));
+    if (player.charge != 0) {
+        reason = "버린 충전이 ChargeShot 어빌리티를 다시 켜자 돌아왔다";
+        return false;
+    }
+    const ShotSfxCount again = StepShotSfx(world, PressShot());
+    if (again.normal != 1 || again.charged != 0) {
+        reason = "버린 충전이 ChargeShot 어빌리티를 다시 켠 뒤 누른 샷 키에 차지샷으로 나갔다";
+        return false;
+    }
+    return NoRuntimeErrors(world.RuntimeErrors(), reason);
+}
+
 }  // namespace
 
 void RunLoomZeroTests(int& passed, int& failed) {
@@ -12206,4 +12519,10 @@ void RunLoomZeroTests(int& passed, int& failed) {
     RunTest("LoomZero/shot_charge_slash", RunShotChargeSlashTest, passed, failed);
     RunTest("LoomZero/shot_charge_hurt", RunShotChargeHurtTest, passed, failed);
     RunTest("LoomZero/shot_press_without_hold", RunShotPressWithoutHoldTest, passed, failed);
+    RunTest("LoomZero/instant_charge_banked", RunInstantChargeBankedTest, passed, failed);
+    RunTest("LoomZero/instant_charge_held", RunInstantChargeHeldTest, passed, failed);
+    RunTest("LoomZero/instant_charge_press_in_hitstop", RunInstantChargePressInHitstopTest, passed, failed);
+    RunTest("LoomZero/instant_charge_toggle_off", RunInstantChargeToggleOffTest, passed, failed);
+    RunTest("LoomZero/instant_charge_ability_off", RunInstantChargeAbilityOffTest, passed, failed);
+    RunTest("LoomZero/instant_charge_ability_lost", RunInstantChargeAbilityLostTest, passed, failed);
 }

@@ -356,6 +356,8 @@ void DebugUi::DrawPracticeTab(World& world, RenderOverlay& overlay) {
     ImGui::Checkbox("Hitboxes", &overlay.hitBoxes);
     // 차별점: 켜고 끄며 테스트 표적 앞에서 견준다
     ImGui::Checkbox("Just dash", &practice.justDash);
+    ImGui::SameLine();
+    ImGui::Checkbox("Instant charge", &practice.instantCharge);
     ImGui::Checkbox("Mark burst", &practice.markBurst);
 
     DrawCameraSection(world, overlay);
