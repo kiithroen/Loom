@@ -160,7 +160,7 @@ struct EnemyShot {
     int damage = 0;
 };
 
-// 몸통 밖 판정 사각형(플레이어의 베기 상자). 위치는 사각형 가운데(월드 픽셀)다
+// 몸통과 따로 재는 판정 사각형(베기·공격 상자, 피격 판정). 위치는 사각형 가운데(월드 픽셀)다
 struct HitBox {
     float x = 0.0f;
     float y = 0.0f;
@@ -192,7 +192,7 @@ enum class HitSparkKind : uint8_t { Saber, Shot, ChargedShot, Deflect };
 
 // 맞힌 자리에 잠깐 남는 불꽃. 그리기 전용이고 폭발과 같은 수명 규칙을 따른다(효과 틱이 줄이고, 히트스톱 중에는 멈춘다)
 struct HitSpark {
-    float x = 0.0f;  // 가운데(월드 픽셀). 맞은 잡몹 몸통 안의 닿은 자리다
+    float x = 0.0f;  // 가운데(월드 픽셀). 맞은 잡몹 피격 판정 안의 닿은 자리다
     float y = 0.0f;
     HitSparkKind kind = HitSparkKind::Shot;
     int facing = 1;  // 그림을 뒤집는 쪽. 세이버는 플레이어가 보는 쪽, 샷은 날아가던 쪽이다
@@ -383,8 +383,12 @@ public:
     // 빗면을 따라 옮긴 뒤 반올림해(framework::SnapFootY) 경사를 오르내릴 때 발이 1픽셀씩 떴다 앉지 않는다
     int DrawnFootY(const Body& body, float offsetX = 0.0f) const;
     // 플레이어 피격 판정. 적 탄·잡몹 몸통·잡몹 공격 상자는 이 사각형에 겹쳐야 맞힌다(가시·구덩이는 지형 몸통으로 잰다).
-    // 몸통 가운데 x 에 두고 아래끝은 발에서 playerHurtFootGap 위다. 크기는 튜닝 값이되 몸통을 넘지 않는다
+    // 플레이어 시트의 피격 상자(kHurtBox)가 지금 프레임에서 켜져 있으면 그 상자(피벗을 몸통 아래 가운데에 두고 그림과 같이 뒤집는다)다.
+    // 아니면 몸통 가운데 x 에 두고 아래끝을 발에서 playerHurtFootGap 위에 둔 튜닝 크기 상자이되 몸통을 넘지 않는다
     HitBox PlayerHurtBox() const;
+    // 잡몹 피격 판정. 플레이어 샷과 베기 상자는 이 사각형에 겹쳐야 맞힌다(잡몹이 주는 접촉 피해는 몸통과 공격 상자로 잰다).
+    // 잡몹 시트의 피격 상자(kHurtBox)가 지금 프레임에서 켜져 있으면 그 상자(PlayerHurtBox 와 같은 규칙, 뒤집기는 MobDrawnFlipped), 아니면 몸통이다
+    HitBox MobHurtBox(const Mob& mob) const;
     // 베는 중이고 플레이어 시트의 공격 상자(kAttackBox)가 지금 프레임에서 켜져 있으면 out 에 월드 사각형을 넣고 true 다.
     // 시트 피벗을 몸통 아래 가운데에 두고 그림과 같이 뒤집는다. 베는 중이 아니거나 상자가 꺼져 있으면 false 이고 out 은 그대로다
     bool PlayerAttackBox(HitBox& out) const;
@@ -475,8 +479,8 @@ private:
     void HurtPlayer(int damage, float sourceCenterX);
     // 히트스톱을 건다. 남은 틱보다 길 때만 늘린다
     void Hitstop(int ticks);
-    // 맞힌 자리에 불꽃을 남긴다. (x, y) 를 맞은 몸통 안으로 당겨 닿은 자리로 쓴다
-    void AddHitSpark(const Body& target, float x, float y, HitSparkKind kind, int facing);
+    // 맞힌 자리에 불꽃을 남긴다. (x, y) 를 맞은 잡몹의 피격 판정 안으로 당겨 닿은 자리로 쓴다
+    void AddHitSpark(const HitBox& target, float x, float y, HitSparkKind kind, int facing);
     // 움직임 먼지를 dustTicks 로 남긴다
     void AddDust(DustKind kind, float x, float y, int facing);
     // 플레이어가 맞거나 가시에 쓰러질 때의 연출: 피격 색수차, 중간 흔들림, 피격 히트스톱

@@ -2961,6 +2961,71 @@ bool ReadFakeSheets(const fs::path& /*dir*/, std::string_view /*ext*/, std::stri
     return true;
 }
 
+// 시험용 피격 상자(hurtbox) 슬라이스. 키 하나라 모든 프레임에 같은 캔버스 사각형이고, 같은 이름 이벤트를 단 프레임에서만 켜진다.
+// 사각형은 피벗 가로 가운데에서 비켜 두어 좌우 뒤집기가 보인다
+struct HurtSlice {
+    int x = 0;
+    int y = 0;
+    int w = 0;
+    int h = 0;
+};
+std::string HurtSliceJson(const HurtSlice& r) {
+    return "\n   { \"name\": \"hurtbox\", \"keys\": [{ \"frame\": 0, \"bounds\": {\"x\": " + std::to_string(r.x) +
+           ", \"y\": " + std::to_string(r.y) + ", \"w\": " + std::to_string(r.w) + ", \"h\": " + std::to_string(r.h) + " } }] },";
+}
+
+// 시트 JSON 셀 사용자 데이터로 frames 마다 hurtbox 이벤트를 다는 셀 목록(쉼표로 이은 셀들, 앞뒤 쉼표는 없다)
+std::string HurtEventCels(const std::vector<int>& frames) {
+    std::string out;
+    for (const int f : frames) {
+        out += std::string(out.empty() ? "" : ", ") + "{ \"frame\": " + std::to_string(f) + ", \"data\": \"hurtbox\" }";
+    }
+    return out;
+}
+
+// 시트 파일 하나의 글자 바꾸기. from 은 그 파일에 한 번만 나와야 한다
+struct SheetEdit {
+    std::string file;
+    std::string from;
+    std::string to;
+};
+
+// 실제 시트 묶음에 edits 를 적용해 world 에 읽힌다
+bool LoadEditedSheets(loomzero::World& world, const std::vector<SheetEdit>& edits, std::string& reason) {
+    std::string err;
+    g_fakeSheets.clear();
+    if (!loom::ReadFolderFiles(LoomZeroAssets(), ".json", "스프라이트 시트", g_fakeSheets, err)) {
+        reason = err;
+        return false;
+    }
+    for (const SheetEdit& e : edits) {
+        const auto file = std::find_if(g_fakeSheets.begin(), g_fakeSheets.end(), [&e](const loom::FolderFile& f) { return f.name == e.file; });
+        const size_t at = file == g_fakeSheets.end() ? std::string::npos : file->text.find(e.from);
+        if (at == std::string::npos || file->text.find(e.from, at + 1) != std::string::npos) {
+            reason = e.file + " 에서 바꿀 글자가 한 번만 나오지 않는다(고정 데이터가 바뀌었다): " + e.from;
+            return false;
+        }
+        file->text.replace(at, e.from.size(), e.to);
+    }
+    if (!world.LoadSprites({}, err, ReadFakeSheets)) {
+        reason = "고친 시트를 읽지 못했다: " + err;
+        return false;
+    }
+    return true;
+}
+
+// 시트 사각형 r 이 피벗을 body 아래 가운데에 두고 flip 이면 좌우로 뒤집혀 놓인 월드 사각형
+loomzero::HitBox SliceInWorld(const framework::SpriteAnimSet& set, const HurtSlice& r, const loomzero::Body& body, bool flip) {
+    const int left = flip ? set.pivotX - (r.x + r.w) : r.x - set.pivotX;
+    return {body.x + static_cast<float>(left) + static_cast<float>(r.w) * 0.5f,
+            Bottom(body) + static_cast<float>(r.y - set.pivotY) + static_cast<float>(r.h) * 0.5f, static_cast<float>(r.w),
+            static_cast<float>(r.h)};
+}
+
+bool SameBox(const loomzero::HitBox& a, const loomzero::HitBox& b) {
+    return std::fabs(a.x - b.x) <= kEps && std::fabs(a.y - b.y) <= kEps && std::fabs(a.w - b.w) <= kEps && std::fabs(a.h - b.h) <= kEps;
+}
+
 bool RunSpritesLoadTest(std::string& reason) {
     // 샘플 시트가 플레이어, SpawnGlyphs 순서로 모두 읽힌다. 읽기 전에 띄운 잡몹은 다시 묶이고, 읽은 뒤 띄운 잡몹은 띄울 때 묶인다
     loomzero::World world;
@@ -3024,6 +3089,8 @@ bool RunSpriteSheetErrorsTest(std::string& reason) {
         {"Player.json", "\"name\": \"slash2\"", "\"name\": \"slashX\"", "Player.json: 태그 slash2 가 없다"},
         {"Player.json", "\"name\": \"attack\"", "\"name\": \"strike\"", "Player.json: 상자 attack 가 없다"},
         {"Player.json", "\"data\": \"attack\"", "\"data\": \"swing\"", "Player.json: 이벤트 attack 가 없다", true},
+        {"Player.json", "\"data\": \"attack\"", "\"data\": \"attack hurtbox\"", "Player.json: 상자 hurtbox 가 없다"},
+        {"Walker.json", "\"slices\": [", "\"slices\": [" + HurtSliceJson({0, 0, 4, 4}), "Walker.json: 이벤트 hurtbox 가 없다"},
         {"Walker.json", "\"name\": \"idle\"", "\"name\": \"rest\"", "Walker.json: 태그 idle 가 없다"},
         {"Walker.json", "", "", "Walker.json: 캐릭터 시트가 없다"},
         {"Walker.json", "{", "[", "Walker.json: "},
@@ -5474,6 +5541,232 @@ bool RunPlayerHurtBoxTest(std::string& reason) {
     return NoRuntimeErrors(world.RuntimeErrors(), reason) && NoRuntimeErrors(touch.RuntimeErrors(), reason);
 }
 
+// 플레이어 시트의 피격 상자(hurtbox)가 켜진 프레임에서는 그 상자가 피격 판정이고 그림과 같이 뒤집힌다. 이 시험은 몸통 위쪽에 걸친
+// 상자를 idle 두 프레임에만 켜서, 서 있으면 발 가까운 높이의 적 탄을 맞지 않고, 상자가 꺼진 달리기 프레임에서는 기본 상자로 돌아가 맞는다
+bool RunPlayerHurtSliceTest(std::string& reason) {
+    const HurtSlice slice{18, 4, 8, 10};
+    ShooterOrder order;
+    order.velocity = {0.0f, 0.0f};
+    loomzero::World world;
+    if (!LoadShooterModule(world, order, reason) || !world.LoadRoomText("test", kShotRoom, reason) ||
+        !LoadEditedSheets(world, {{"Player.json", "\"slices\": [", "\"slices\": [" + HurtSliceJson(slice)},
+                                  {"Player.json", "\"cels\": [", "\"cels\": [" + HurtEventCels({0, 1}) + ", "}},
+                          reason)) {
+        return false;
+    }
+    const loomzero::Player& player = world.PlayerState();
+    const loomzero::Body& body = player.body;
+    const framework::SpriteAnimSet* set = SheetNamed(world, loomzero::kPlayerSheet);
+    if (set == nullptr || !StepUntilGrounded(world, Hold(0))) {
+        reason = "검사 배치가 틀렸다: 플레이어 시트가 없거나 바닥에 서지 않았다";
+        return false;
+    }
+    world.Step(Hold(0));
+    if (player.anim.animator.Current() != "idle" || !SameBox(world.PlayerHurtBox(), SliceInWorld(*set, slice, body, false))) {
+        reason = "서 있는(idle) 플레이어의 피격 판정이 시트 피격 상자가 아니다";
+        return false;
+    }
+    world.Step(Hold(-1));
+    for (int t = 0; t < kTickLimit && player.anim.animator.Current() != "idle"; ++t) {
+        world.Step(Hold(0));
+    }
+    if (body.facing != -1 || !SameBox(world.PlayerHurtBox(), SliceInWorld(*set, slice, body, true))) {
+        reason = "왼쪽을 보고 선 플레이어의 피격 상자가 그림과 같이 뒤집히지 않았다";
+        return false;
+    }
+
+    // 멈춘 적 탄 하나를 잡몹 몸통 가운데에 두고, 탄 가운데에 서 본다. 기본 상자에는 겹치지만 시트 상자에는 겹치지 않아 맞지 않는다
+    FireStep(world, order);
+    if (world.EnemyShots().size() != 1) {
+        reason = "검사 배치가 틀렸다: 탄이 나가지 않았다";
+        return false;
+    }
+    const loomzero::EnemyShot shot = world.EnemyShots().front();
+    const int hp = player.hp;
+    world.TeleportPlayer(shot.x, kFloorTop - body.h * 0.5f);
+    world.Step(Hold(0));
+    // 시트 상자가 꺼진 프레임의 기본 피격 상자(PlayerHurtBox 의 튜닝 규칙)
+    const auto defaultBox = [&body]() {
+        const float gap = std::clamp(kTuning.playerHurtFootGap, 0.0f, body.h);
+        const float h = std::clamp(kTuning.playerHurtHeight, 0.0f, body.h - gap);
+        return loomzero::HitBox{body.x, Bottom(body) - gap - h * 0.5f, std::clamp(kTuning.playerHurtWidth, 0.0f, body.w), h};
+    };
+    if (!framework::CircleBoxOverlap(shot, defaultBox()) || framework::CircleBoxOverlap(shot, world.PlayerHurtBox())) {
+        reason = "검사 배치가 틀렸다: 탄이 기본 피격 상자에만 겹치는 자리가 아니다";
+        return false;
+    }
+    if (player.hp != hp || world.EnemyShots().size() != 1) {
+        reason = "서 있을 때 시트 피격 상자 밖(기본 상자 안)의 적 탄에 맞았다";
+        return false;
+    }
+    // 탄 왼쪽에서 달려오면 피격 상자가 꺼진 달리기 프레임의 기본 상자로 맞는다
+    world.TeleportPlayer(shot.x - 2.0f * kTileSize, kFloorTop - body.h * 0.5f);
+    bool hit = false;
+    for (int t = 0; t < kTickLimit && !hit && Left(body) < shot.x; ++t) {
+        world.Step(Hold(1));
+        hit = player.hp < hp;
+        if (!hit && player.anim.animator.Current() == "run" && !SameBox(world.PlayerHurtBox(), defaultBox())) {
+            reason = "피격 상자가 꺼진 달리기 프레임의 피격 판정이 기본 상자가 아니다";
+            return false;
+        }
+    }
+    if (!hit) {
+        reason = "피격 상자가 꺼진 달리기 프레임에서 기본 상자에 겹친 적 탄에 맞지 않았다";
+        return false;
+    }
+    return NoRuntimeErrors(world.RuntimeErrors(), reason);
+}
+
+template <typename Box>
+bool CheckNewSpark(const loomzero::World& world, const Box& target, loomzero::HitSparkKind kind, int facing, const char* what,
+                   std::string& reason);
+
+// 늘 플레이어 쪽을 보는 잡몹(그림 뒤집기 시험용). 접촉 피해가 없고 쓰러지지 않는다
+constexpr std::string_view kFacingWalkerScript = R"(
+script Walker
+{
+    initial state Idle
+    {
+        enter
+        {
+            SetHp(100000);
+        }
+
+        update
+        {
+            FacePlayer();
+        }
+    }
+}
+)";
+
+// 잡몹 시트의 피격 상자(hurtbox)가 켜진 프레임에서는 플레이어 샷과 베기가 몸통이 아니라 그 상자로 맞힌다. 이 시험은 몸통 아래쪽만 덮는
+// 상자를 모든 프레임에 켜서, 몸통 위쪽을 지나는 샷은 맞히지 않고 베기는 상자와 겹친 자리에 불꽃을 남기며 맞힌다.
+// 플레이어 반대쪽 끝에만 있는 상자는 몸통에 닿는 베기에도 맞지 않는다
+bool RunMobHurtSliceTest(std::string& reason) {
+    const HurtSlice slice{0, 10, 12, 6};
+    const std::vector<SheetEdit> edits = {
+        {"Walker.json", "\"slices\": [", "\"slices\": [" + HurtSliceJson(slice)},
+        {"Walker.json", "\"blendMode\": \"normal\" }", "\"blendMode\": \"normal\", \"cels\": [" + HurtEventCels({0, 1}) + "] }"},
+    };
+    {
+        loomzero::World world;
+        if (!MakeSlashWorld(world, kShotRoom, reason, kFacingWalkerScript) || !LoadEditedSheets(world, edits, reason)) {
+            return false;
+        }
+        const framework::SpriteAnimSet* set = SheetNamed(world, "Walker");
+        if (set == nullptr || !StepUntilGrounded(world, Hold(0)) || LiveMobs(world) != 1) {
+            reason = "검사 배치가 틀렸다: 잡몹 시트가 없거나 바닥에 서지 않았거나 잡몹이 하나 나오지 않았다";
+            return false;
+        }
+        const loomzero::Mob& mob = *world.Mobs().begin();
+        // 플레이어가 왼쪽에 있으면 잡몹이 왼쪽을 보아 그림이 뒤집힌다
+        for (const bool flip : {false, true}) {
+            world.TeleportPlayer(mob.body.x + (flip ? -3.0f : 3.0f) * kTileSize, world.PlayerState().body.y);
+            world.Step(Hold(0));
+            world.Step(Hold(0));
+            if (world.MobDrawnFlipped(mob) != flip || !SameBox(world.MobHurtBox(mob), SliceInWorld(*set, slice, mob.body, flip))) {
+                reason = std::string("잡몹 피격 판정이 그림과 같이 놓인 시트 피격 상자가 아니다: ") + (flip ? "뒤집힘" : "그대로");
+                return false;
+            }
+        }
+        world.TeleportPlayer(Left(mob.body) - 3.0f * kTileSize, world.PlayerState().body.y);
+        world.Step(Hold(1));
+        const int hp = FirstMobHp(world);
+        world.Step(PressShot());
+        int overBody = 0;
+        for (int t = 0; t < kTickLimit && !world.Shots().empty(); ++t) {
+            world.Step(Hold(0));
+            for (const loomzero::Shot& shot : world.Shots()) {
+                if (framework::CircleBoxOverlap(shot, mob.body)) {
+                    overBody += framework::CircleBoxOverlap(shot, world.MobHurtBox(mob)) ? -1000 : 1;
+                }
+            }
+        }
+        if (overBody <= 0) {
+            reason = "검사 배치가 틀렸다: 샷이 피격 상자에 겹치지 않고 몸통을 지나는 틱이 없었다";
+            return false;
+        }
+        if (FirstMobHp(world) != hp || !world.HitSparks().empty()) {
+            reason = "몸통에만 겹치고 시트 피격 상자에 겹치지 않은 샷이 잡몹을 맞혔다";
+            return false;
+        }
+        if (!NoRuntimeErrors(world.RuntimeErrors(), reason)) {
+            return false;
+        }
+    }
+    // 베기가 몸통에만 닿는다: 상자를 시트 왼쪽 끝에 두면 플레이어(왼쪽) 쪽을 보는 잡몹은 그림이 뒤집혀 상자가 먼 쪽 끝에 온다
+    {
+        const HurtSlice farSlice{0, 0, 3, 16};
+        loomzero::World world;
+        if (!MakeSlashWorld(world, kSlashRoom, reason, kFacingWalkerScript) ||
+            !LoadEditedSheets(world,
+                              {{"Walker.json", "\"slices\": [", "\"slices\": [" + HurtSliceJson(farSlice)},
+                               {"Walker.json", "\"blendMode\": \"normal\" }",
+                                "\"blendMode\": \"normal\", \"cels\": [" + HurtEventCels({0, 1}) + "] }"}},
+                              reason)) {
+            return false;
+        }
+        if (!StepUntilGrounded(world, Hold(0)) || LiveMobs(world) != 1) {
+            reason = "검사 배치가 틀렸다: 바닥에 서지 않았거나 잡몹이 하나 나오지 않았다";
+            return false;
+        }
+        world.Step(Hold(0));
+        const loomzero::Mob& mob = *world.Mobs().begin();
+        const int hp = FirstMobHp(world);
+        world.Step(PressAttack());
+        int bodyOnly = 0;
+        for (int t = 0; t < kTickLimit && world.IsSwinging(); ++t) {
+            loomzero::HitBox attack;
+            if (world.PlayerAttackBox(attack) && BoxesOverlap(attack, mob.body)) {
+                bodyOnly += BoxesOverlap(attack, world.MobHurtBox(mob)) ? -1000 : 1;
+            }
+            world.Step(Hold(0));
+        }
+        if (bodyOnly <= 0) {
+            reason = "검사 배치가 틀렸다: 베기 상자가 피격 상자에 겹치지 않고 몸통에 닿는 틱이 없었다";
+            return false;
+        }
+        if (FirstMobHp(world) != hp || !world.HitSparks().empty()) {
+            reason = "몸통에만 닿고 시트 피격 상자에 닿지 않은 베기가 잡몹을 맞혔다";
+            return false;
+        }
+        if (!NoRuntimeErrors(world.RuntimeErrors(), reason)) {
+            return false;
+        }
+    }
+    // 베기: 1타가 맞힌 틱에 불꽃이 베기 상자와 피격 상자가 겹친 자리(피격 상자 안)에 생긴다
+    loomzero::World world;
+    if (!MakeSlashWorld(world, kSlashRoom, reason) || !LoadEditedSheets(world, edits, reason)) {
+        return false;
+    }
+    if (!StepUntilGrounded(world, Hold(0)) || LiveMobs(world) != 1) {
+        reason = "검사 배치가 틀렸다: 바닥에 서지 않았거나 잡몹이 하나 나오지 않았다";
+        return false;
+    }
+    const loomzero::Mob& mob = *world.Mobs().begin();
+    const int hp = FirstMobHp(world);
+    world.Step(PressAttack());
+    for (int t = 0; t < kTickLimit && FirstMobHp(world) == hp && world.IsSwinging(); ++t) {
+        world.Step(Hold(0));
+    }
+    loomzero::HitBox attack;
+    const loomzero::HitBox hurt = world.MobHurtBox(mob);
+    if (FirstMobHp(world) == hp || !world.PlayerAttackBox(attack)) {
+        reason = "시트 피격 상자에 겹친 베기가 잡몹을 맞히지 않았다";
+        return false;
+    }
+    if (!CheckNewSpark(world, hurt, loomzero::HitSparkKind::Saber, world.PlayerState().body.facing, "피격 상자를 벤 세이버", reason)) {
+        return false;
+    }
+    const float midY = (std::max(Top(attack), Top(hurt)) + std::min(Bottom(attack), Bottom(hurt))) * 0.5f;
+    if (std::fabs(world.HitSparks().back().y - midY) > kEps) {
+        reason = "세이버 불꽃이 베기 상자와 피격 상자가 겹친 사각형 가운데 높이에 생기지 않았다";
+        return false;
+    }
+    return NoRuntimeErrors(world.RuntimeErrors(), reason);
+}
+
 // 플레이어 오른쪽 바닥에 포대 하나. 시작점에서는 포대가 여는 거리 밖이다
 constexpr std::string_view kTurretRoom =
     "####################\n"
@@ -6501,8 +6794,9 @@ bool RunBossDefeatHitstopTest(std::string& reason) {
 }
 
 // 마지막으로 생긴 불꽃이 kind 종류이고, 막 생겨 hitSparkTicks 가 남았으며, facing 쪽을 보고 target 몸통 안에 있는지
-bool CheckNewSpark(const loomzero::World& world, const loomzero::Body& target, loomzero::HitSparkKind kind, int facing,
-                   const char* what, std::string& reason) {
+template <typename Box>
+bool CheckNewSpark(const loomzero::World& world, const Box& target, loomzero::HitSparkKind kind, int facing, const char* what,
+                   std::string& reason) {
     const std::vector<loomzero::HitSpark>& sparks = world.HitSparks();
     if (sparks.empty() || sparks.back().kind != kind || sparks.back().ticks != kTuning.hitSparkTicks || sparks.back().facing != facing) {
         reason = std::string(what) + " 이 맞힌 틱에 그 종류의 불꽃이 hitSparkTicks 로, 날아가던(보던) 쪽을 보고 생기지 않았다";
@@ -9138,6 +9432,8 @@ void RunLoomZeroTests(int& passed, int& failed) {
     RunTest("LoomZero/enemy_shot_view_cull", RunEnemyShotViewCullTest, passed, failed);
     RunTest("LoomZero/enemy_shot_cleared", RunEnemyShotClearedTest, passed, failed);
     RunTest("LoomZero/player_hurt_box", RunPlayerHurtBoxTest, passed, failed);
+    RunTest("LoomZero/player_hurt_slice", RunPlayerHurtSliceTest, passed, failed);
+    RunTest("LoomZero/mob_hurt_slice", RunMobHurtSliceTest, passed, failed);
     RunTest("LoomZero/guard_deflects_shot", RunGuardDeflectsShotTest, passed, failed);
     RunTest("LoomZero/saber_ignores_guard", RunSaberIgnoresGuardTest, passed, failed);
     RunTest("LoomZero/turret_fires_at_player", RunTurretFiresAtPlayerTest, passed, failed);

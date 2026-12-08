@@ -46,7 +46,7 @@ constexpr Color kExplosion{255, 196, 96, 255};
 constexpr Color kShot{255, 228, 96, 255};
 constexpr Color kChargedShot{120, 255, 200, 255};
 constexpr Color kEnemyShot{255, 92, 140, 255};
-// 판정 테두리(RenderOverlay::hitBoxes): 지형 몸통, 플레이어 피격 판정, 켜진 베기·공격 상자
+// 판정 테두리(RenderOverlay::hitBoxes): 지형 몸통, 피격 판정(잡몹은 몸통과 다를 때만), 켜진 베기·공격 상자
 constexpr Color kHitBody{120, 255, 160, 255};
 constexpr Color kHitHurt{255, 200, 64, 255};
 constexpr Color kHitAttack{255, 64, 64, 255};
@@ -246,10 +246,14 @@ void DrawBoxOutline(const Box& box, const View& view, Color color) {
     DrawRectangleLines(ScreenX(Left(box), view), ScreenY(Top(box), view), static_cast<int>(box.w), static_cast<int>(box.h), color);
 }
 
-// 플레이어·잡몹 몸통, 플레이어 피격 판정, 플레이어·잡몹의 켜진 공격 상자, 적 탄 판정 원을 테두리로 덧그린다
+// 플레이어·잡몹 몸통, 피격 판정(잡몹은 시트 피격 상자로 몸통과 달라졌을 때만), 플레이어·잡몹의 켜진 공격 상자, 적 탄 판정 원을 테두리로 덧그린다
 void DrawHitBoxes(const World& world, const View& view) {
     for (const Mob& mob : world.Mobs()) {
         DrawBoxOutline(mob.body, view, kHitBody);
+        if (const HitBox hurt = world.MobHurtBox(mob);
+            hurt.x != mob.body.x || hurt.y != mob.body.y || hurt.w != mob.body.w || hurt.h != mob.body.h) {
+            DrawBoxOutline(hurt, view, kHitHurt);
+        }
         HitBox mobAttack;
         if (world.MobAttackBox(mob, mobAttack)) {
             DrawBoxOutline(mobAttack, view, kHitAttack);

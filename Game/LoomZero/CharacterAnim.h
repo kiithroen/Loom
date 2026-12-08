@@ -45,13 +45,16 @@ inline constexpr std::string_view kDamagedOverlayTag = "cracks";
 // 공격 상자 이름(플레이어·잡몹 시트 공통). 같은 이름 이벤트(셀 사용자 데이터)가 있는 프레임에서만 켜진다.
 // 플레이어의 켜진 상자는 닿은 잡몹을 베고, 잡몹의 켜진 상자는 닿은 플레이어에게 접촉 피해를 준다
 inline constexpr std::string_view kAttackBox = "attack";
+// 피격 상자 이름(플레이어·잡몹 시트 공통, 없어도 된다). 공격 상자와 같이 같은 이름 이벤트가 있는 프레임에서만 켜지고,
+// 켜진 프레임에서는 기본 피격 판정(플레이어는 튜닝 크기 상자, 잡몹은 몸통)을 갈음한다(World::PlayerHurtBox·MobHurtBox)
+inline constexpr std::string_view kHurtBox = "hurtbox";
 // 차지 베기 태그. 이 베기가 잡몹을 맞히면 화면이 약하게 흔들린다
 inline constexpr std::string_view kChargeSlashTag = "chargeslash";
 
 // dir 의 *.json 을 read 로 읽어 플레이어와 SpawnGlyphs 의 스크립트(시트가 없는 것으로 표시한 스크립트는 뺀다)마다 시트 하나씩 그 순서로 out 에 채운다. 다른 JSON 은 읽지 않는다.
 // 플레이어 시트는 PlayerAnimTag 가 고르는 태그와 베기 태그(slash1·slash2·slash3·airslash·dashslash·wallslash·chargeslash),
 // 공격 상자(kAttackBox)와 같은 이름 이벤트를,
-// 잡몹 시트는 idle 을 가져야 한다.
+// 잡몹 시트는 idle 을 가져야 한다. 피격 상자(kHurtBox)는 어느 시트든 없어도 되지만 상자와 같은 이름 이벤트가 함께 있어야 한다.
 // 시트가 없거나 읽기에 실패하거나 태그가 모자라면 error 에 "파일 이름: 까닭"을 넣고 out 을 그대로 둔다
 bool LoadCharacterSheets(const std::filesystem::path& dir, std::vector<CharacterSheet>& out, std::string& error,
                          loom::FolderReader read = loom::ReadFolderFiles);

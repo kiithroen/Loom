@@ -28,6 +28,21 @@ int CameraAxis(float center, float roomSize, float viewSize) {
     return framework::SnapToPixel(std::clamp(center - viewSize * 0.5f, 0.0f, std::max(0.0f, roomSize - viewSize)));
 }
 
+// 재생기의 지금 프레임에서 시트 상자 name 이 켜져 있으면(같은 이름 이벤트가 있는 프레임) out 에 월드 사각형을 넣고 true 다.
+// 상자는 피벗 기준 캔버스 픽셀이고, 피벗은 몸통 아래 가운데에 온다(렌더러와 같다). flip 이면 그림과 같이 좌우로 뒤집는다
+bool SheetBoxAt(const framework::SpriteAnimator& anim, const Body& body, std::string_view name, bool flip, HitBox& out) {
+    const framework::SpriteAnimSet* set = anim.Set();
+    framework::AnimRect r;
+    if (set == nullptr || !framework::AnimBoxAt(*set, set->FindBox(name), anim.Frame(), flip, false, r)) {
+        return false;
+    }
+    out.x = body.x + static_cast<float>(r.x) + static_cast<float>(r.w) * 0.5f;
+    out.y = Bottom(body) + static_cast<float>(r.y) + static_cast<float>(r.h) * 0.5f;
+    out.w = static_cast<float>(r.w);
+    out.h = static_cast<float>(r.h);
+    return true;
+}
+
 }  // namespace
 
 const char* AbilityName(Ability ability) {
@@ -395,6 +410,10 @@ bool World::IsSwinging() const {
 
 HitBox World::PlayerHurtBox() const {
     const Body& b = player_.body;
+    HitBox slice;
+    if (SheetBoxAt(player_.anim.animator, b, kHurtBox, b.facing < 0, slice)) {
+        return slice;
+    }
     const float gap = std::clamp(kTuning.playerHurtFootGap, 0.0f, b.h);
     const float w = std::clamp(kTuning.playerHurtWidth, 0.0f, b.w);
     const float h = std::clamp(kTuning.playerHurtHeight, 0.0f, b.h - gap);
@@ -403,41 +422,22 @@ HitBox World::PlayerHurtBox() const {
 }
 
 bool World::PlayerAttackBox(HitBox& out) const {
-    if (!IsSwinging()) {
-        return false;
+    return IsSwinging() && SheetBoxAt(player_.anim.animator, player_.body, kAttackBox, player_.body.facing < 0, out);
+}
+
+HitBox World::MobHurtBox(const Mob& mob) const {
+    HitBox slice;
+    if (SheetBoxAt(mob.anim.animator, mob.body, kHurtBox, MobDrawnFlipped(mob), slice)) {
+        return slice;
     }
-    const Player& p = player_;
-    const framework::SpriteAnimator& anim = p.anim.animator;
-    const framework::SpriteAnimSet* set = anim.Set();
-    framework::AnimRect r;
-    if (set == nullptr || !framework::AnimBoxAt(*set, set->FindBox(kAttackBox), anim.Frame(), p.body.facing < 0, false, r)) {
-        return false;
-    }
-    // 상자는 피벗 기준 캔버스 픽셀이고, 피벗은 몸통 아래 가운데에 온다(렌더러와 같다)
-    out.x = p.body.x + static_cast<float>(r.x) + static_cast<float>(r.w) * 0.5f;
-    out.y = Bottom(p.body) + static_cast<float>(r.y) + static_cast<float>(r.h) * 0.5f;
-    out.w = static_cast<float>(r.w);
-    out.h = static_cast<float>(r.h);
-    return true;
+    return {mob.body.x, mob.body.y, mob.body.w, mob.body.h};
 }
 
 bool World::MobAttackBox(const Mob& mob, HitBox& out) const {
     if (mob.anim.scripted == AnimOverride::None || mob.anim.animator.IsFinished()) {
         return false;
     }
-    const framework::SpriteAnimator& anim = mob.anim.animator;
-    const framework::SpriteAnimSet* set = anim.Set();
-    framework::AnimRect r;
-    if (set == nullptr ||
-        !framework::AnimBoxAt(*set, set->FindBox(kAttackBox), anim.Frame(), MobDrawnFlipped(mob), false, r)) {
-        return false;
-    }
-    // 상자는 피벗 기준 캔버스 픽셀이고, 피벗은 몸통 아래 가운데에 온다(렌더러와 같다)
-    out.x = mob.body.x + static_cast<float>(r.x) + static_cast<float>(r.w) * 0.5f;
-    out.y = Bottom(mob.body) + static_cast<float>(r.y) + static_cast<float>(r.h) * 0.5f;
-    out.w = static_cast<float>(r.w);
-    out.h = static_cast<float>(r.h);
-    return true;
+    return SheetBoxAt(mob.anim.animator, mob.body, kAttackBox, MobDrawnFlipped(mob), out);
 }
 
 bool World::MobDrawnFlipped(const Mob& mob) const {
@@ -1085,7 +1085,7 @@ bool World::OutOfView(float x, float y, float radius) const {
 }
 
 // 샷을 옮기고 화면 밖으로 나간 샷을 지운다. 플레이어 샷은 지형을 모두 지나가므로 벽 너머의 잡몹도 맞는다. 남은 샷은 잡몹 표 순서로
-// 처음 겹친 살아 있는 잡몹 하나를 맞히고 사라진다. 막는 잡몹에 맞으면 피해 없이 뒤쪽 위로 튕겨 나가고, 튕긴 샷은 잡몹을 더 맞히지 않는다.
+// 피격 판정(MobHurtBox)과 처음 겹친 살아 있는 잡몹 하나를 맞히고 사라진다. 막는 잡몹에 맞으면 피해 없이 뒤쪽 위로 튕겨 나가고, 튕긴 샷은 잡몹을 더 맞히지 않는다.
 // 맞히거나 튕기면 닿은 자리에 불꽃을 남기고, 차지샷이 맞히면 히트스톱과 약한 흔들림을 건다(일반 샷은 걸지 않는다).
 // 쓰러진 잡몹 칸은 샷을 다 돈 뒤 Compact 로 걷어 낸다
 void World::MoveShots() {
@@ -1097,10 +1097,13 @@ void World::MoveShots() {
         shot.y += framework::PerTick(shot.vy);
         bool gone = OutOfView(shot.x, shot.y, shot.radius);
         for (size_t m = 0; !gone && !shot.deflected && m < mobs_.Size(); ++m) {
-            if (mobs_.IsLive(m) && framework::CircleBoxOverlap(shot, mobs_[m].body)) {
+            if (!mobs_.IsLive(m)) {
+                continue;
+            }
+            if (const HitBox hurt = MobHurtBox(mobs_[m]); framework::CircleBoxOverlap(shot, hurt)) {
                 const int dir = shot.vx < 0.0f ? -1 : 1;
                 if (mobs_[m].guarded) {
-                    AddHitSpark(mobs_[m].body, shot.x, shot.y, HitSparkKind::Deflect, dir);
+                    AddHitSpark(hurt, shot.x, shot.y, HitSparkKind::Deflect, dir);
                     shot.vx = -shot.vx;
                     shot.vy = -std::fabs(shot.vx);
                     shot.deflected = true;
@@ -1109,7 +1112,7 @@ void World::MoveShots() {
                         Hitstop(kTuning.chargedShotHitstopTicks);
                         shake_.Add(kTuning.shakeLightPx, kTuning.shakeLightTicks);
                     }
-                    AddHitSpark(mobs_[m].body, shot.x, shot.y, shot.charged ? HitSparkKind::ChargedShot : HitSparkKind::Shot, dir);
+                    AddHitSpark(hurt, shot.x, shot.y, shot.charged ? HitSparkKind::ChargedShot : HitSparkKind::Shot, dir);
                     killed = HitMob(m, shot.damage, shot.charged ? DamageSource::ChargedShot : DamageSource::Shot) || killed;
                     gone = true;
                 }
@@ -1137,7 +1140,7 @@ void World::MoveEnemyShots() {
     });
 }
 
-// 베기 상자는 지난 틱 끝에 그린 프레임으로 잰다(잡몹 몸통은 이번 틱 물리 뒤 자리). 쓰러진 잡몹 칸은 다 돈 뒤 Compact 로 걷어 낸다.
+// 베기 상자와 잡몹 피격 판정(MobHurtBox)이 겹치면 맞는다. 상자들은 지난 틱 끝에 그린 프레임으로 잰다(자리는 이번 틱 물리 뒤 몸통 기준). 쓰러진 잡몹 칸은 다 돈 뒤 Compact 로 걷어 낸다.
 // 맞은 잡몹은 인스턴스 번호로 적어 두어 같은 베기의 다음 프레임에서 다시 맞지 않는다. 맞힐 때마다 불꽃을 남기고 베기 피해에 비례한
 // 히트스톱을 걸며, 차지 베기면 약하게 흔든다
 void World::PlayerAttack() {
@@ -1152,15 +1155,14 @@ void World::PlayerAttack() {
             continue;
         }
         const int instance = mobs_[i].instance;
-        if (std::find(p.swing.hitMobs.begin(), p.swing.hitMobs.end(), instance) != p.swing.hitMobs.end() ||
-            !BoxesOverlap(box, mobs_[i].body)) {
+        const HitBox hurt = MobHurtBox(mobs_[i]);
+        if (std::find(p.swing.hitMobs.begin(), p.swing.hitMobs.end(), instance) != p.swing.hitMobs.end() || !BoxesOverlap(box, hurt)) {
             continue;
         }
         p.swing.hitMobs.push_back(instance);
-        // 불꽃은 베기 상자와 몸통이 겹친 사각형 가운데에 둔다
-        const Body& mb = mobs_[i].body;
-        AddHitSpark(mb, (std::max(Left(box), Left(mb)) + std::min(Right(box), Right(mb))) * 0.5f,
-                    (std::max(Top(box), Top(mb)) + std::min(Bottom(box), Bottom(mb))) * 0.5f, HitSparkKind::Saber, p.body.facing);
+        // 불꽃은 베기 상자와 피격 판정이 겹친 사각형 가운데에 둔다
+        AddHitSpark(hurt, (std::max(Left(box), Left(hurt)) + std::min(Right(box), Right(hurt))) * 0.5f,
+                    (std::max(Top(box), Top(hurt)) + std::min(Bottom(box), Bottom(hurt))) * 0.5f, HitSparkKind::Saber, p.body.facing);
         Hitstop(kTuning.saberHitstopTicks + p.swing.damage * kTuning.saberHitstopPerDamage);
         if (p.swing.tag == kChargeSlashTag) {
             shake_.Add(kTuning.shakeLightPx, kTuning.shakeLightTicks);
@@ -1256,7 +1258,7 @@ void World::Hitstop(int ticks) { hitstopTicks_ = std::max(hitstopTicks_, ticks);
 
 void World::AddDust(DustKind kind, float x, float y, int facing) { dusts_.push_back({x, y, kind, facing, kTuning.dustTicks}); }
 
-void World::AddHitSpark(const Body& target, float x, float y, HitSparkKind kind, int facing) {
+void World::AddHitSpark(const HitBox& target, float x, float y, HitSparkKind kind, int facing) {
     hitSparks_.push_back({std::clamp(x, Left(target), Right(target)), std::clamp(y, Top(target), Bottom(target)), kind, facing,
                           kTuning.hitSparkTicks});
 }

@@ -85,6 +85,12 @@ bool LoadCharacterSheets(const std::filesystem::path& dir, std::vector<Character
             error = fileName + ": 이벤트 " + std::string(kAttackBox) + " 가 없다";
             return false;
         }
+        // 피격 상자는 없어도 되지만, 슬라이스만 있거나 이벤트만 있으면 상자가 켜지지 않으니 그린 쪽의 실수로 본다
+        const bool hurtSlice = set->FindBox(kHurtBox) >= 0;
+        if (hurtSlice != (set->FindEvent(kHurtBox) >= 0)) {
+            error = fileName + (hurtSlice ? ": 이벤트 " : ": 상자 ") + std::string(kHurtBox) + " 가 없다";
+            return false;
+        }
         next.push_back({std::string(name), std::move(set)});
     }
     out = std::move(next);
