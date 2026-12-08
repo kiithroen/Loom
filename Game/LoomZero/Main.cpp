@@ -32,6 +32,7 @@ void SetProfilerCounters(loomzero::World& world) {
     prof.SetCounter("shots", static_cast<int64_t>(world.Shots().size()));
     prof.SetCounter("enemy shots", static_cast<int64_t>(world.EnemyShots().size()));
     prof.SetCounter("explosions", static_cast<int64_t>(world.Explosions().size()));
+    prof.SetCounter("hit sparks", static_cast<int64_t>(world.HitSparks().size()));
     framework::SetScriptCounters(world.ScriptScheduler());
 }
 

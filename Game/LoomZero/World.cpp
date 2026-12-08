@@ -223,6 +223,7 @@ void World::Respawn() {
     shots_.clear();
     enemyShots_.clear();
     explosions_.clear();
+    hitSparks_.clear();
     aberration_.Clear();
     shake_.Clear();
     hitstopTicks_ = 0;
@@ -529,6 +530,7 @@ void World::BeginScroll() {
     shots_.clear();
     enemyShots_.clear();
     explosions_.clear();
+    hitSparks_.clear();
     Player& p = player_;
     Body& b = p.body;
     const Door* exitDoor = from.DoorOn(t.side);
@@ -1049,7 +1051,8 @@ bool World::OutOfView(float x, float y, float radius) const {
 
 // 샷을 옮기고 화면 밖으로 나간 샷을 지운다. 플레이어 샷은 지형을 모두 지나가므로 벽 너머의 잡몹도 맞는다. 남은 샷은 잡몹 표 순서로
 // 처음 겹친 살아 있는 잡몹 하나를 맞히고 사라진다. 막는 잡몹에 맞으면 피해 없이 뒤쪽 위로 튕겨 나가고, 튕긴 샷은 잡몹을 더 맞히지 않는다.
-// 차지샷이 맞히면 히트스톱과 약한 흔들림을 건다(일반 샷은 걸지 않는다). 쓰러진 잡몹 칸은 샷을 다 돈 뒤 Compact 로 걷어 낸다
+// 맞히거나 튕기면 닿은 자리에 불꽃을 남기고, 차지샷이 맞히면 히트스톱과 약한 흔들림을 건다(일반 샷은 걸지 않는다).
+// 쓰러진 잡몹 칸은 샷을 다 돈 뒤 Compact 로 걷어 낸다
 void World::MoveShots() {
     bool killed = false;
     size_t write = 0;
@@ -1060,7 +1063,9 @@ void World::MoveShots() {
         bool gone = OutOfView(shot.x, shot.y, shot.radius);
         for (size_t m = 0; !gone && !shot.deflected && m < mobs_.Size(); ++m) {
             if (mobs_.IsLive(m) && framework::CircleBoxOverlap(shot, mobs_[m].body)) {
+                const int dir = shot.vx < 0.0f ? -1 : 1;
                 if (mobs_[m].guarded) {
+                    AddHitSpark(mobs_[m].body, shot.x, shot.y, HitSparkKind::Deflect, dir);
                     shot.vx = -shot.vx;
                     shot.vy = -std::fabs(shot.vx);
                     shot.deflected = true;
@@ -1069,6 +1074,7 @@ void World::MoveShots() {
                         Hitstop(kTuning.chargedShotHitstopTicks);
                         shake_.Add(kTuning.shakeLightPx, kTuning.shakeLightTicks);
                     }
+                    AddHitSpark(mobs_[m].body, shot.x, shot.y, shot.charged ? HitSparkKind::ChargedShot : HitSparkKind::Shot, dir);
                     killed = HitMob(m, shot.damage, shot.charged ? DamageSource::ChargedShot : DamageSource::Shot) || killed;
                     gone = true;
                 }
@@ -1097,8 +1103,8 @@ void World::MoveEnemyShots() {
 }
 
 // 베기 상자는 지난 틱 끝에 그린 프레임으로 잰다(잡몹 몸통은 이번 틱 물리 뒤 자리). 쓰러진 잡몹 칸은 다 돈 뒤 Compact 로 걷어 낸다.
-// 맞은 잡몹은 인스턴스 번호로 적어 두어 같은 베기의 다음 프레임에서 다시 맞지 않는다. 맞힐 때마다 베기 피해에 비례한 히트스톱을 걸고,
-// 차지 베기면 약하게 흔든다
+// 맞은 잡몹은 인스턴스 번호로 적어 두어 같은 베기의 다음 프레임에서 다시 맞지 않는다. 맞힐 때마다 불꽃을 남기고 베기 피해에 비례한
+// 히트스톱을 걸며, 차지 베기면 약하게 흔든다
 void World::PlayerAttack() {
     Player& p = player_;
     HitBox box;
@@ -1116,6 +1122,10 @@ void World::PlayerAttack() {
             continue;
         }
         p.swing.hitMobs.push_back(instance);
+        // 불꽃은 베기 상자와 몸통이 겹친 사각형 가운데에 둔다
+        const Body& mb = mobs_[i].body;
+        AddHitSpark(mb, (std::max(Left(box), Left(mb)) + std::min(Right(box), Right(mb))) * 0.5f,
+                    (std::max(Top(box), Top(mb)) + std::min(Bottom(box), Bottom(mb))) * 0.5f, HitSparkKind::Saber, p.body.facing);
         Hitstop(kTuning.saberHitstopTicks + p.swing.damage * kTuning.saberHitstopPerDamage);
         if (p.swing.tag == kChargeSlashTag) {
             shake_.Add(kTuning.shakeLightPx, kTuning.shakeLightTicks);
@@ -1209,6 +1219,11 @@ void World::CheckPlayerHits() {
 
 void World::Hitstop(int ticks) { hitstopTicks_ = std::max(hitstopTicks_, ticks); }
 
+void World::AddHitSpark(const Body& target, float x, float y, HitSparkKind kind, int facing) {
+    hitSparks_.push_back({std::clamp(x, Left(target), Right(target)), std::clamp(y, Top(target), Bottom(target)), kind, facing,
+                          kTuning.hitSparkTicks});
+}
+
 void World::HurtFeedback() {
     aberration_.Add(kTuning.hurtAberrationPx, kTuning.hurtAberrationTicks);
     shake_.Add(kTuning.shakeMediumPx, kTuning.shakeMediumTicks);
@@ -1294,6 +1309,7 @@ void World::UpdateEffects() {
         }
     }
     std::erase_if(explosions_, [](Explosion& e) { return --e.ticks <= 0; });
+    std::erase_if(hitSparks_, [](HitSpark& s) { return --s.ticks <= 0; });
 }
 
 Player* World::FindPlayer(int instance) {

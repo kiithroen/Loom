@@ -46,10 +46,11 @@ struct Tuning {
     // 잡몹이 쏘는 탄의 판정 반지름(지형·플레이어). 그린 탄의 밝은 심지 크기라 바깥 고리와 블룸은 판정 밖이다.
     // 속도와 피해는 스크립트가 쏠 때 정한다
     float enemyShotRadius = 2.0f;
-    // 맞은 잡몹이 번쩍이는 틱, 쓰러진 자리의 폭발이 남는 틱, 샷을 낸 버스터 끝에 머즐 플래시가 남는 틱
+    // 맞은 잡몹이 번쩍이는 틱, 쓰러진 자리의 폭발이 남는 틱, 샷을 낸 버스터 끝에 머즐 플래시가 남는 틱, 맞힌 자리에 불꽃이 남는 틱
     int hitFlashTicks = 6;
     int explosionTicks = 18;
     int muzzleFlashTicks = 6;
+    int hitSparkTicks = 9;
     // 히트스톱(월드를 멈추는 틱). 세이버가 잡몹을 맞히면 saberHitstopTicks + 베기 피해 × saberHitstopPerDamage, 차지샷이 맞히면
     // chargedShotHitstopTicks, 플레이어가 맞거나 가시에 쓰러지면 hurtHitstopTicks, 보스가 쓰러지면 bossDefeatHitstopTicks 다.
     // 일반 샷은 멈추지 않는다. 겹치면 긴 쪽을 쓴다

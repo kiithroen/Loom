@@ -97,6 +97,7 @@ const std::vector<FieldGroup>& TuningGroups() {
          {{"hitFlashTicks", &Tuning::hitFlashTicks},
           {"explosionTicks", &Tuning::explosionTicks},
           {"muzzleFlashTicks", &Tuning::muzzleFlashTicks},
+          {"hitSparkTicks", &Tuning::hitSparkTicks},
           {"hurtAberrationTicks", &Tuning::hurtAberrationTicks},
           {"shakeLightTicks", &Tuning::shakeLightTicks},
           {"shakeMediumTicks", &Tuning::shakeMediumTicks},

@@ -7,7 +7,7 @@ Game/LoomZero/Assets/tileset.png, 둘의 사각형 표 Game/LoomZero/AtlasLayout
 맞은 순간 번쩍임에 쓰는 흰 실루엣 사본은 실행 때 framework::AtlasTexture 가 붙인다.
 캐릭터는 여기서 그리지 않고 Aseprite 원본(Game/LoomZero/Sprites/)을 시트로 내보낸다(Tools/export_aseprite.py).
 모두 오른쪽을 보고 그리며 왼쪽은 그릴 때 뒤집는다.
-빛나는 픽셀(탄·꼬리·머즐 플래시·폭발·충전 불꽃)은 SPRITE_GLOW 의 스프라이트·팔레트 문자에 발광 배율을 주면 발광 텍셀(알파 255 - n,
+빛나는 픽셀(탄·꼬리·머즐 플래시·맞힌 자리 불꽃·폭발·충전 불꽃)은 SPRITE_GLOW 의 스프라이트·팔레트 문자에 발광 배율을 주면 발광 텍셀(알파 255 - n,
 Framework/SpriteGlow.h)로 쓴다.
 
 사용: python Tools/generate_loomzero_atlas.py [--preview 미리보기.png]
@@ -81,6 +81,10 @@ SPRITE_GLOW = {
     "ChargedMuzzle": {"W": 3.0, "C": 2.0, "c": 1.5},
     "ShotTrail": {"y": 2.0, "o": 1.5},
     "ChargedTrail": {"C": 2.0, "c": 1.5},
+    "SaberHit": {"W": 3.0, "y": 2.0, "o": 1.5},
+    "ShotHit": {"W": 3.0, "y": 2.0, "o": 1.5},
+    "ChargedHit": {"W": 3.0, "C": 2.0, "c": 1.5},
+    "DeflectHit": {"W": 3.0, "6": 1.5, "5": 1.5},
     "Torch": {"W": 3.0, "y": 2.0, "o": 1.5},
 }
 
@@ -360,6 +364,115 @@ def buster_effect_sprites():
         "ChargedTrail": charged_trail,
     }
 
+
+
+def hit_spark_sprites():
+    """맞힌 자리의 불꽃. 그림 가운데가 닿은 자리이고, 맞힌 틱부터 차례로 트는 세 프레임이다.
+
+    세이버는 플레이어가 보는 쪽(오른쪽)으로 그리고 렌더러가 왼쪽을 뒤집는다. 샷·튕김 불꽃은 위아래·좌우가 같다."""
+    def burst(size, core, ring, rays, frame, inner, outer, edge, salt):
+        g = Grid(size, size)
+        c = (size - 1) / 2
+        for y in range(size):
+            for x in range(size):
+                dx, dy = x - c, y - c
+                d = math.hypot(dx, dy)
+                axis = dx == 0 or dy == 0
+                diag = abs(dx) == abs(dy)
+                if frame == 0:
+                    if d <= core:
+                        g.put(x, y, "W")
+                    elif d <= ring:
+                        g.put(x, y, inner)
+                    elif axis and d <= rays:
+                        g.put(x, y, inner if d <= rays - 2 else outer)
+                    elif diag and d <= rays * 0.6:
+                        g.put(x, y, outer)
+                elif frame == 1:
+                    if d <= core * 0.5:
+                        g.put(x, y, inner)
+                    elif rays * 0.55 <= d <= rays * 0.8 and (axis or diag or hash2(x, y, salt) % 4 == 0):
+                        g.put(x, y, outer if hash2(x, y, salt + 1) % 3 else inner)
+                else:
+                    if rays * 0.75 <= d <= rays + 0.6 and (axis or diag) and hash2(x, y, salt + 2) % 2 == 0:
+                        g.put(x, y, edge)
+        return g
+
+    shot = [burst(9, 1.0, 1.6, 4.0, i, "y", "o", "o", 21) for i in range(3)]
+    charged = [burst(15, 1.8, 2.9, 7.0, i, "C", "c", "c", 31) for i in range(3)]
+    # 세이버: 위 뒤에서 앞 아래로 긋는 2:1 계단 빛줄기. 가운데가 굵고 끝이 가늘며 가운데에 세로 빛살이 선다(첫 프레임),
+    # 길고 가늘어지며 끊기는 줄기(둘째), 양 끝 조각(셋째)
+    saber = []
+    w, h = 19, 11
+    cx, cy = 9, 5
+    for i in range(3):
+        g = Grid(w, h)
+        for dx in range(-9, 10):
+            y = cy + math.floor(dx / 2 + 0.5)
+            x = cx + dx
+            a = abs(dx)
+            keep = hash2(x, y, 41 + i) % 3 != 0
+            if i == 0 and a <= 8:
+                # 흰 심지를 노랑·주황 두 겹이 감싸 맞은 잡몹의 흰 번쩍임과 박하색 칼 궤적 위에서도 줄기가 보인다
+                g.put(x, y, "W" if a <= 5 else ("y" if a <= 7 else "o"))
+                if a <= 6:
+                    g.put(x, y - 1, "y" if a <= 4 else "o")
+                    g.put(x, y + 1, "y" if a <= 4 else "o")
+                if a <= 4:
+                    g.put(x, y - 2, "o")
+                    g.put(x, y + 2, "o")
+            elif i == 1 and a <= 9 and (a <= 4 or keep):
+                g.put(x, y, "y" if a <= 3 else "o")
+                if a <= 3:
+                    g.put(x, y + 1, "o")
+            elif i == 2 and 6 <= a <= 9 and keep:
+                g.put(x, y, "o")
+        for dy in range(1, 5):
+            if i == 0:
+                g.put(cx, cy - dy - 1, "W" if dy <= 1 else ("y" if dy <= 2 else "o"))
+                g.put(cx, cy + dy + 1, "W" if dy <= 1 else ("y" if dy <= 2 else "o"))
+            elif i == 1 and dy >= 3:
+                g.put(cx, cy - dy - 1, "o")
+                g.put(cx, cy + dy + 1, "o")
+        if i == 2:
+            g.put(cx, cy, "o")
+        saber.append(g)
+    # 튕김: 금속에 부딪힌 짧은 흰 십자(첫 프레임), 은빛 X(둘째), 흩어지는 점(셋째)
+    deflect = [
+        grid_from([
+            "...W...",
+            ".6.W.6.",
+            "...W...",
+            "WWWWWWW",
+            "...W...",
+            ".6.W.6.",
+            "...W...",
+        ]),
+        grid_from([
+            "6.....6",
+            ".6...6.",
+            "..5.5..",
+            "...W...",
+            "..5.5..",
+            ".6...6.",
+            "6.....6",
+        ]),
+        grid_from([
+            "5.....5",
+            ".......",
+            ".......",
+            ".......",
+            ".......",
+            ".......",
+            "5.....5",
+        ]),
+    ]
+    return {
+        "SaberHit": saber,
+        "ShotHit": shot,
+        "ChargedHit": charged,
+        "DeflectHit": deflect,
+    }
 
 # ---------------------------------------------------------------------------------------------------------------
 # 타일. 고체는 위·오른쪽·아래·왼쪽이 비었는지(1·2·4·8 비트)로 고른 16 칸 x 무늬 2 가지다
@@ -665,6 +778,7 @@ def all_sprites():
     groups = {}
     groups.update(projectile_sprites())
     groups.update(buster_effect_sprites())
+    groups.update(hit_spark_sprites())
     groups.update(door_sprites())
     groups.update(torch_sprites())
     return groups

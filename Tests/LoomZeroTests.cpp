@@ -6500,6 +6500,191 @@ bool RunBossDefeatHitstopTest(std::string& reason) {
     return NoRuntimeErrors(world.RuntimeErrors(), reason);
 }
 
+// 마지막으로 생긴 불꽃이 kind 종류이고, 막 생겨 hitSparkTicks 가 남았으며, facing 쪽을 보고 target 몸통 안에 있는지
+bool CheckNewSpark(const loomzero::World& world, const loomzero::Body& target, loomzero::HitSparkKind kind, int facing,
+                   const char* what, std::string& reason) {
+    const std::vector<loomzero::HitSpark>& sparks = world.HitSparks();
+    if (sparks.empty() || sparks.back().kind != kind || sparks.back().ticks != kTuning.hitSparkTicks || sparks.back().facing != facing) {
+        reason = std::string(what) + " 이 맞힌 틱에 그 종류의 불꽃이 hitSparkTicks 로, 날아가던(보던) 쪽을 보고 생기지 않았다";
+        return false;
+    }
+    const loomzero::HitSpark& s = sparks.back();
+    if (s.x < Left(target) - kEps || s.x > Right(target) + kEps || s.y < Top(target) - kEps || s.y > Bottom(target) + kEps) {
+        reason = std::string(what) + " 불꽃이 맞은 몸통 밖에 생겼다";
+        return false;
+    }
+    return true;
+}
+
+// 일반 샷·차지샷·막는 잡몹에 튕긴 샷·세이버가 맞힌 틱에 그 종류의 불꽃이 맞은 몸통 안 닿은 자리에 생긴다. 불꽃은 효과 틱마다 줄어
+// hitSparkTicks 틱 동안 남고, 히트스톱 중에는 줄지 않으며, Reset 하면 지워진다
+bool RunHitSparkTest(std::string& reason) {
+    // 일반 샷: 생긴 틱 뒤 hitSparkTicks - 1 틱까지 남고 그다음 틱에 사라진다
+    {
+        loomzero::World world;
+        if (!MakeWorld(world, kShotRoom, reason)) {
+            return false;
+        }
+        if (!StepUntilGrounded(world, Hold(0)) || LiveMobs(world) != 1 || kTuning.hitSparkTicks < 2 ||
+            FirstMobHp(world) <= kTuning.shotDamage) {
+            reason = "검사 배치가 틀렸다: 바닥에 서지 않았거나 잡몹이 하나 나오지 않았거나 불꽃이 두 틱보다 짧거나 샷 한 발에 쓰러진다";
+            return false;
+        }
+        const int hp0 = FirstMobHp(world);
+        world.Step(PressShot());
+        for (int t = 0; t < kTickLimit && FirstMobHp(world) == hp0; ++t) {
+            world.Step(Hold(0));
+        }
+        if (world.HitSparks().size() != 1 ||
+            !CheckNewSpark(world, (*world.Mobs().begin()).body, loomzero::HitSparkKind::Shot, 1, "일반 샷", reason)) {
+            reason = reason.empty() ? "일반 샷이 맞힌 틱에 불꽃이 하나 생기지 않았다" : reason;
+            return false;
+        }
+        for (int t = 1; t < kTuning.hitSparkTicks; ++t) {
+            world.Step(Hold(0));
+            if (world.HitSparks().size() != 1 || world.HitSparks().front().ticks != kTuning.hitSparkTicks - t) {
+                reason = "불꽃 남은 틱이 효과 틱마다 하나씩 줄지 않았거나 hitSparkTicks 보다 일찍 사라졌다";
+                return false;
+            }
+        }
+        world.Step(Hold(0));
+        if (!world.HitSparks().empty()) {
+            reason = "불꽃이 hitSparkTicks 틱이 지나도 남았다";
+            return false;
+        }
+        // 잡몹 오른쪽에서 왼쪽으로 쏘면 불꽃도 왼쪽을 본다(다시 시작해 잡몹 체력을 채운다)
+        {
+            world.Reset();
+            if (!StepUntilGrounded(world, Hold(0)) || LiveMobs(world) != 1) {
+                reason = "검사 배치가 틀렸다: 다시 시작한 뒤 바닥에 서지 않았거나 잡몹이 하나 나오지 않았다";
+                return false;
+            }
+            const loomzero::Body& mb = (*world.Mobs().begin()).body;
+            world.TeleportPlayer(Right(mb) + 3.0f * kTileSize, world.PlayerState().body.y);
+            world.Step(Hold(-1));
+            const int hpLeft = FirstMobHp(world);
+            world.Step(PressShot(-1));
+            for (int t = 0; t < kTickLimit && LiveMobs(world) == 1 && FirstMobHp(world) == hpLeft; ++t) {
+                world.Step(Hold(0));
+            }
+            if (LiveMobs(world) != 1 ||
+                !CheckNewSpark(world, (*world.Mobs().begin()).body, loomzero::HitSparkKind::Shot, -1, "왼쪽으로 쏜 샷", reason)) {
+                reason = reason.empty() ? "검사 배치가 틀렸다: 왼쪽으로 쏜 샷에 잡몹이 쓰러졌거나 맞지 않았다" : reason;
+                return false;
+            }
+        }
+        // 차지샷. 모으기 시작할 때 나가는 일반 샷은 반대쪽 벽으로 보낸다. 다시 시작하면 불꽃을 지운다
+        world.Reset();
+        world.Step(Hold(-1));
+        world.Step(PressShot());
+        for (int t = 0; t < kTickLimit && (world.PlayerState().charge < 2 || !world.Shots().empty()); ++t) {
+            world.Step(HoldShot());
+        }
+        world.Step(HoldShot(1));
+        // 차지샷은 판정 원이 커서 처음 겹친 틱에 가운데가 몸통 밖에 있다. 닿은 자리를 몸통 안에서 보려고 잡몹이 쓰러지지 않게 한다
+        world.SetMobHp(0, kTuning.chargedShotDamage + 1);
+        world.Step(Hold(0));
+        const int hp1 = FirstMobHp(world);
+        for (int t = 0; t < kTickLimit && LiveMobs(world) == 1 && FirstMobHp(world) == hp1; ++t) {
+            world.Step(Hold(0));
+        }
+        if (LiveMobs(world) != 1 || FirstMobHp(world) == hp1 ||
+            !CheckNewSpark(world, (*world.Mobs().begin()).body, loomzero::HitSparkKind::ChargedShot, 1, "차지샷", reason)) {
+            reason = reason.empty() ? "검사 배치가 틀렸다: 차지샷이 잡몹을 맞히지 않았거나 쓰러뜨렸다" : reason;
+            return false;
+        }
+        world.Reset();
+        if (!world.HitSparks().empty()) {
+            reason = "Reset 이 불꽃을 지우지 않았다";
+            return false;
+        }
+        if (!NoRuntimeErrors(world.RuntimeErrors(), reason)) {
+            return false;
+        }
+    }
+    // 막는 포대에 튕긴 샷: 튕긴 틱에 튕김 불꽃이 포대 몸통 안에 생긴다
+    {
+        loomzero::World world;
+        if (!MakeWorld(world, kDeflectRoom, reason)) {
+            return false;
+        }
+        if (!StepUntilGrounded(world, Hold(0)) || LiveMobs(world) != 2) {
+            reason = "검사 배치가 틀렸다: 바닥에 서지 않았거나 포대가 둘 나오지 않았다";
+            return false;
+        }
+        auto it = world.Mobs().begin();
+        const loomzero::Mob& turret = *++it;
+        world.Step(PressShot());
+        for (int t = 0; t < kTickLimit && !world.Shots().empty() && !world.Shots().front().deflected; ++t) {
+            world.Step(Hold(0));
+        }
+        if (world.Shots().empty() || world.HitSparks().size() != 1 ||
+            !CheckNewSpark(world, turret.body, loomzero::HitSparkKind::Deflect, 1, "튕긴 샷", reason)) {
+            reason = reason.empty() ? "샷이 튕긴 틱에 불꽃이 하나 생기지 않았다" : reason;
+            return false;
+        }
+        if (!NoRuntimeErrors(world.RuntimeErrors(), reason)) {
+            return false;
+        }
+    }
+    // 세이버: 1타가 맞힌 틱에 세이버 불꽃이 플레이어가 보는 쪽을 보고 생기고, 히트스톱 동안은 줄지 않는다
+    {
+        loomzero::World world;
+        if (!MakeSlashWorld(world, kSlashRoom, reason)) {
+            return false;
+        }
+        if (!StepUntilGrounded(world, Hold(0)) || LiveMobs(world) != 1) {
+            reason = "검사 배치가 틀렸다: 바닥에 서지 않았거나 잡몹이 하나 나오지 않았다";
+            return false;
+        }
+        const int hp0 = FirstMobHp(world);
+        world.Step(PressAttack());
+        for (int t = 0; t < kTickLimit && FirstMobHp(world) == hp0 && world.IsSwinging(); ++t) {
+            world.Step(Hold(0));
+        }
+        const int facing = world.PlayerState().body.facing;
+        if (world.HitSparks().size() != 1 ||
+            !CheckNewSpark(world, (*world.Mobs().begin()).body, loomzero::HitSparkKind::Saber, facing, "세이버", reason)) {
+            reason = reason.empty() ? "세이버가 맞힌 틱에 불꽃이 하나 생기지 않았다" : reason;
+            return false;
+        }
+        const int stop = world.HitstopTicks();
+        for (int t = 0; t < stop; ++t) {
+            world.Step(Hold(0));
+        }
+        if (stop <= 0 || world.HitSparks().size() != 1 || world.HitSparks().front().ticks != kTuning.hitSparkTicks) {
+            reason = "세이버 히트스톱 동안 불꽃 남은 틱이 줄었다";
+            return false;
+        }
+        world.Step(Hold(0));
+        if (world.HitSparks().size() != 1 || world.HitSparks().front().ticks != kTuning.hitSparkTicks - 1) {
+            reason = "히트스톱이 끝난 첫 틱에 불꽃 남은 틱이 하나 줄지 않았다";
+            return false;
+        }
+        // 잡몹 오른쪽에서 왼쪽을 보고 베면 불꽃도 왼쪽을 본다
+        for (int t = 0; t < kTickLimit && world.IsSwinging(); ++t) {
+            world.Step(Hold(0));
+        }
+        const loomzero::Body& mb = (*world.Mobs().begin()).body;
+        world.TeleportPlayer(Right(mb) + world.PlayerState().body.w * 0.5f + 2.0f, world.PlayerState().body.y);
+        world.Step(Hold(-1));
+        const int hpLeft = FirstMobHp(world);
+        world.Step(PressAttack());
+        for (int t = 0; t < kTickLimit && FirstMobHp(world) == hpLeft && world.IsSwinging(); ++t) {
+            world.Step(Hold(0));
+        }
+        if (world.PlayerState().body.facing != -1 ||
+            !CheckNewSpark(world, mb, loomzero::HitSparkKind::Saber, -1, "왼쪽을 보고 벤 세이버", reason)) {
+            reason = reason.empty() ? "검사 배치가 틀렸다: 왼쪽을 보고 베지 않았다" : reason;
+            return false;
+        }
+        if (!NoRuntimeErrors(world.RuntimeErrors(), reason)) {
+            return false;
+        }
+    }
+    return true;
+}
+
 // 공격 상자 테스트용 보스: 움직이지 않고 플레이어 쪽을 보며 뿔 찌르기(ram)를 되풀이한다
 constexpr std::string_view kRamScript = R"(
 script Player
@@ -8781,6 +8966,7 @@ void RunLoomZeroTests(int& passed, int& failed) {
     RunTest("LoomZero/saber_hitstop", RunSaberHitstopTest, passed, failed);
     RunTest("LoomZero/shot_hitstop", RunShotHitstopTest, passed, failed);
     RunTest("LoomZero/boss_defeat_hitstop", RunBossDefeatHitstopTest, passed, failed);
+    RunTest("LoomZero/hit_spark", RunHitSparkTest, passed, failed);
     RunTest("LoomZero/mob_attack_box", RunMobAttackBoxTest, passed, failed);
     RunTest("LoomZero/spike_room", RunSpikeRoomTest, passed, failed);
     RunTest("LoomZero/spike_stand_kills", RunSpikeStandKillsTest, passed, failed);

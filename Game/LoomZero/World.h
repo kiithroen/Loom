@@ -174,6 +174,18 @@ struct Explosion {
     int ticks = 0;   // 남은 틱
 };
 
+// 맞힌 자리 불꽃의 종류. 세이버 명중, 일반 샷 명중, 차지샷 명중, 막는 잡몹에 튕긴 샷
+enum class HitSparkKind : uint8_t { Saber, Shot, ChargedShot, Deflect };
+
+// 맞힌 자리에 잠깐 남는 불꽃. 그리기 전용이고 폭발과 같은 수명 규칙을 따른다(효과 틱이 줄이고, 히트스톱 중에는 멈춘다)
+struct HitSpark {
+    float x = 0.0f;  // 가운데(월드 픽셀). 맞은 잡몹 몸통 안의 닿은 자리다
+    float y = 0.0f;
+    HitSparkKind kind = HitSparkKind::Shot;
+    int facing = 1;  // 그림을 뒤집는 쪽. 세이버는 플레이어가 보는 쪽, 샷은 날아가던 쪽이다
+    int ticks = 0;   // 남은 틱
+};
+
 // Body·HitBox·Shot·EnemyShot 은 프레임워크의 가운데 기준 사각형이다. 타일 판정은 모서리로 한다
 using framework::BoxesOverlap;
 using framework::Bottom;
@@ -372,6 +384,7 @@ public:
     const std::vector<Shot>& Shots() const { return shots_; }
     const std::vector<EnemyShot>& EnemyShots() const { return enemyShots_; }
     const std::vector<Explosion>& Explosions() const { return explosions_; }
+    const std::vector<HitSpark>& HitSparks() const { return hitSparks_; }
     // 피격 색수차 세기(캔버스 픽셀). 렌더링 쪽이 Amplitude() 를 캔버스 출력에 넘긴다
     const framework::FxPulse& Aberration() const { return aberration_; }
     // 화면 흔들림. 렌더러가 Offset() 을 그리기 카메라에만 더한다(HUD·UI 는 흔들지 않는다)
@@ -446,6 +459,8 @@ private:
     void HurtPlayer(int damage, float sourceCenterX);
     // 히트스톱을 건다. 남은 틱보다 길 때만 늘린다
     void Hitstop(int ticks);
+    // 맞힌 자리에 불꽃을 남긴다. (x, y) 를 맞은 몸통 안으로 당겨 닿은 자리로 쓴다
+    void AddHitSpark(const Body& target, float x, float y, HitSparkKind kind, int facing);
     // 플레이어가 맞거나 가시에 쓰러질 때의 연출: 피격 색수차, 중간 흔들림, 피격 히트스톱
     void HurtFeedback();
     // 플레이어 몸통이 가시 칸의 면에 닿는지. 몸통을 위아래나 좌우로 1픽셀 넓힌 사각형(다른 축은 그대로)이 가시 칸과 겹치면 닿은 것이고,
@@ -484,6 +499,7 @@ private:
     std::vector<Shot> shots_;            // 쏜 순서
     std::vector<EnemyShot> enemyShots_;  // 쏜 순서
     std::vector<Explosion> explosions_;  // 생긴 순서
+    std::vector<HitSpark> hitSparks_;    // 생긴 순서. 폭발과 같은 때 지운다
     framework::FxPulse aberration_;      // 문 전환 중에도 줄어든다. Respawn 이 지운다
     framework::ScreenShake shake_;       // 문 전환·히트스톱 중에도 줄어든다. Respawn 이 지운다
     int hitstopTicks_ = 0;               // 문 전환이 시작되거나 Respawn 하면 지운다

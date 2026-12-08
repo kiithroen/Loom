@@ -360,6 +360,17 @@ void DrawCentered(const SpriteSheet& sheet, const atlas::Sprite& sprite, float x
     sheet.Draw(sprite, ScreenX(x, view) - sprite.w / 2, ScreenY(y, view) - sprite.h / 2, flipX);
 }
 
+// 맞힌 자리 불꽃 종류의 프레임들
+std::span<const atlas::Sprite> HitSparkFrames(HitSparkKind kind) {
+    switch (kind) {
+        case HitSparkKind::Saber: return atlas::kSaberHit;
+        case HitSparkKind::Shot: return atlas::kShotHit;
+        case HitSparkKind::ChargedShot: return atlas::kChargedHit;
+        case HitSparkKind::Deflect: return atlas::kDeflectHit;
+    }
+    return atlas::kShotHit;
+}
+
 // 샷을 낸 뒤 지난 틱 수(낸 틱의 화면이 0). 머즐 플래시를 그리는 동안(muzzleFlashTicks 틱)이 아니면 -1 이다
 int MuzzleAge(const Player& player, int64_t tick) {
     if (player.muzzleTick < 0 || player.deadTicks > 0) {
@@ -704,6 +715,13 @@ void DrawActors(const SpriteSheet& sheet, const World& world, const View& view) 
         const float age = 1.0f - static_cast<float>(e.ticks) / static_cast<float>(std::max(1, kTuning.explosionTicks));
         const int frame = std::clamp(static_cast<int>(age * static_cast<float>(kFrames)), 0, kFrames - 1);
         DrawCentered(sheet, atlas::kExplosion[frame], e.x, e.y, view);
+    }
+    // 맞힌 자리 불꽃은 생긴 틱부터 지난 틱 수로 프레임을 고르게 나눠 고르고, facing 이 왼쪽이면 뒤집는다
+    const int sparkTicks = std::max(1, kTuning.hitSparkTicks);
+    for (const HitSpark& s : world.HitSparks()) {
+        const std::span<const atlas::Sprite> frames = HitSparkFrames(s.kind);
+        const int age = std::clamp(sparkTicks - s.ticks, 0, sparkTicks - 1);
+        DrawCentered(sheet, frames[static_cast<size_t>(age * static_cast<int>(frames.size()) / sparkTicks)], s.x, s.y, view, s.facing < 0);
     }
 }
 
