@@ -256,10 +256,6 @@ void World::Step(const Input& input) {
         LOOM_PROFILE_SCOPE("Physics");
         if (alive) {
             MovePlayer();
-            // 몸통이 방 아래로 다 빠지면(구덩이) 무적이어도 쓰러진다. 폭발은 화면 아래 가장자리(방 아래 끝에서 반 칸 위)에 남긴다
-            if (const float roomBottom = CurrentRoom().PixelHeight(); Top(player_.body) >= roomBottom) {
-                KillPlayer(player_.body.x, roomBottom - static_cast<float>(kTileSize) * 0.5f);
-            }
         }
         for (Mob& mob : mobs_) {
             mob.body.vx = static_cast<float>(mob.body.facing) * mob.walkSpeed;
@@ -269,6 +265,13 @@ void World::Step(const Input& input) {
     TryEnterDoor();
     UpdateCamera();
     UpdateEffects();
+    // 몸통이 방 아래로 다 빠지면(구덩이) 무적이어도 쓰러진다. UpdateEffects 뒤에 두어 폭발이 온전한 틱 수만큼 그려진다.
+    // 폭발은 화면 아래 가장자리(방 아래 끝에서 반 칸 위)에 남긴다
+    if (alive) {
+        if (const float roomBottom = CurrentRoom().PixelHeight(); Top(player_.body) >= roomBottom) {
+            KillPlayer(player_.body.x, roomBottom - static_cast<float>(kTileSize) * 0.5f);
+        }
+    }
     {
         LOOM_PROFILE_SCOPE("Shots");
         MoveShots();
@@ -763,12 +766,13 @@ bool World::Fire(const Player& player, bool charged) {
     return true;
 }
 
-// 가운데 (x, y), 반지름 radius 인 원이 카메라 화면(가로)이나 방 높이(세로)를 벗어났는지
+// 가운데 (x, y), 반지름 radius 인 원이 카메라 화면(HUD 아래 방 영역)을 벗어났는지
 bool World::OutOfView(float x, float y, float radius) const {
     const float left = static_cast<float>(cameraX_);
     const float right = static_cast<float>(cameraX_ + kVirtualWidth);
-    const float bottom = CurrentRoom().PixelHeight();
-    return x + radius < left || x - radius > right || y + radius < 0.0f || y - radius > bottom;
+    const float top = static_cast<float>(cameraY_);
+    const float bottom = static_cast<float>(cameraY_ + kViewHeight);
+    return x + radius < left || x - radius > right || y + radius < top || y - radius > bottom;
 }
 
 // 샷을 옮기고 화면 밖으로 나간 샷을 지운다. 플레이어 샷은 지형을 모두 지나가므로 벽 너머의 잡몹도 맞는다. 남은 샷은 잡몹 표 순서로

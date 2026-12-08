@@ -186,7 +186,7 @@ public:
     // 다음 Reset 부터 쓸 스크립트 난수 시드. 같은 시드와 같은 입력이면 같은 판이 된다. 실행 파일은 판마다 새 시드를 넣고, 테스트·캡처는 기본값으로 고정한다
     void SetSeed(uint64_t seed) { seed_ = seed; }
     uint64_t Seed() const { return seed_; }
-    // 한 틱: 입력 이벤트 → 스크립트 → 몸통 물리(방 아래로 빠진 플레이어는 쓰러진다) → 문 → 카메라 → 효과 틱 → 샷 → 베기 → 피격 →
+    // 한 틱: 입력 이벤트 → 스크립트 → 몸통 물리 → 문 → 카메라 → 효과 틱 → 구덩이 낙사 → 샷 → 베기 → 피격 →
     // 화면 밖·방 아래 잡몹 정리와 스폰. 문 전환 중에는 전환만 진행한다. 쓰러져 있는 동안은 플레이어 입력·물리·문·피격을 건너뛰고,
     // respawnTicks 가 지나면 Respawn 한다
     void Step(const Input& input);
@@ -228,7 +228,7 @@ public:
     const framework::FxPulse& Aberration() const { return aberration_; }
     // 캔버스 왼쪽 끝에 오는 월드 x(정수 픽셀). 잡몹이 사는 범위와 샷이 사라지는 화면(가로)도 이 값으로 정한다
     int CameraX() const { return cameraX_; }
-    // HUD 바로 아래(방 영역 맨 위)에 오는 월드 y(정수 픽셀). 잡몹이 사는 범위(세로)도 이 값으로 정한다
+    // HUD 바로 아래(방 영역 맨 위)에 오는 월드 y(정수 픽셀). 잡몹이 사는 범위와 샷이 사라지는 화면(세로)도 이 값으로 정한다
     int CameraY() const { return cameraY_; }
     int64_t TickCount() const { return tick_; }
     loom::Host& Host() { return runtime_.Host(); }

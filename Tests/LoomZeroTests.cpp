@@ -3981,9 +3981,10 @@ bool RunPitFallTest(std::string& reason) {
         reason = "몸통이 방 아래로 다 빠진 틱에 쓰러지지 않았다";
         return false;
     }
-    if (explosions.size() != 1 || std::fabs(explosions.front().x - dropX) > kEps || explosions.front().y > room.PixelHeight() ||
+    if (explosions.size() != 1 || explosions.front().ticks != kTuning.explosionTicks ||
+        std::fabs(explosions.front().x - dropX) > kEps || explosions.front().y > room.PixelHeight() ||
         explosions.front().y < room.PixelHeight() - kTileSize) {
-        reason = "구덩이에 떨어진 자리의 폭발이 바닥 줄에 하나 남지 않았다";
+        reason = "구덩이에 떨어진 자리의 폭발이 온전한 틱 수로 바닥 줄에 하나 남지 않았다";
         return false;
     }
     // 쓰러진 틱 뒤 respawnTicks 번째 틱에 시작점에서 체력을 채워 다시 시작한다
@@ -4235,6 +4236,28 @@ bool RunVerticalCullTest(std::string& reason) {
     return NoRuntimeErrors(world.RuntimeErrors(), reason);
 }
 
+// 높은 방에서 쏜 샷은 카메라가 세로로 이동해 화면 밖으로 나가면 사라진다
+bool RunShotVerticalCullTest(std::string& reason) {
+    loomzero::World world;
+    if (!MakeWorld(world, kTallRoom, reason)) {
+        return false;
+    }
+    world.Step(Hold(0));
+    world.Step(PressShot());
+    if (world.Shots().size() != 1) {
+        reason = "샷이 나가지 않았다";
+        return false;
+    }
+    const loomzero::Room& room = world.CurrentRoom();
+    PlacePlayer(world, 4.0f * kTileSize, room.PixelHeight() - kTileSize - kTuning.playerHeight);
+    world.Step(Hold(0));
+    if (!world.Shots().empty()) {
+        reason = "카메라 세로 화면 밖으로 나간 샷이 사라지지 않았다";
+        return false;
+    }
+    return NoRuntimeErrors(world.RuntimeErrors(), reason);
+}
+
 }  // namespace
 
 void RunLoomZeroTests(int& passed, int& failed) {
@@ -4272,6 +4295,7 @@ void RunLoomZeroTests(int& passed, int& failed) {
     RunTest("LoomZero/tall_room_camera", RunTallRoomCameraTest, passed, failed);
     RunTest("LoomZero/tall_door_transition", RunTallDoorTransitionTest, passed, failed);
     RunTest("LoomZero/vertical_cull", RunVerticalCullTest, passed, failed);
+    RunTest("LoomZero/shot_vertical_cull", RunShotVerticalCullTest, passed, failed);
     RunTest("LoomZero/room_link_errors", RunRoomLinkErrorsTest, passed, failed);
     RunTest("LoomZero/room_parse_errors", RunRoomParseErrorsTest, passed, failed);
     RunTest("LoomZero/room_torches", RunRoomTorchTest, passed, failed);

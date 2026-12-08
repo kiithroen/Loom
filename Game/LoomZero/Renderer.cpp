@@ -133,7 +133,11 @@ struct TransitionGrid {
     }
     bool IsWall(int tx, int ty) const {
         const Cell c = At(tx, ty);
-        return c.room->IsWall(c.x, std::clamp(c.y, 0, c.room->height - 1));
+        // 틈 칸은 가장자리 줄이 고체(벽·문)인지 이어 받아 문이 방 맨 위·아래에 닿아도 틈을 돌로 메운다
+        if (c.y < 0 || c.y >= c.room->height) {
+            return c.room->IsSolid(c.x, std::clamp(c.y, 0, c.room->height - 1));
+        }
+        return c.room->IsWall(c.x, c.y);
     }
 };
 
