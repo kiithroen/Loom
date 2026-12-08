@@ -1076,6 +1076,8 @@ InputState PollInput(bool touchOverlay, bool readKeyboard, bool readMouse, const
         readPad(Button::Action, GAMEPAD_BUTTON_RIGHT_FACE_DOWN);
         readPad(Button::Secondary, GAMEPAD_BUTTON_RIGHT_FACE_RIGHT);
         readPad(Button::Roll, GAMEPAD_BUTTON_RIGHT_FACE_LEFT);
+        // RB 도 Roll 이다. 면 버튼으로 충전을 쥔 채 오른손 엄지를 떼지 않고 구르기·대시를 쓸 수 있게 한다
+        readPad(Button::Roll, GAMEPAD_BUTTON_RIGHT_TRIGGER_1);
         readPad(Button::Skill, GAMEPAD_BUTTON_RIGHT_FACE_UP);
         readPad(Button::Pause, GAMEPAD_BUTTON_MIDDLE_RIGHT);
     }
