@@ -312,6 +312,7 @@ void World::Step(const Input& input) {
     player_.moveX = alive ? std::clamp(input.moveX, -1, 1) : 0;
     player_.downHeld = alive && input.downHeld;
     player_.attackHeld = alive && input.attackHeld;
+    player_.shotHeld = alive && input.shotHeld;
     // 누름·뗌 이벤트를 보내고 키의 이전 상태를 고친다. buffered 는 히트스톱 중에 모아 둔 누름이다
     const auto sendKey = [this](bool pressed, bool isHeld, bool buffered, bool& wasHeld, const char* pressEvent,
                                 const char* releaseEvent) {

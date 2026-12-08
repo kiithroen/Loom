@@ -114,6 +114,7 @@ struct Player {
     int moveX = 0;             // 이번 틱의 좌우 입력(-1, 0, 1)
     bool downHeld = false;     // 이번 틱에 아래를 누르고 있는지
     bool attackHeld = false;   // 이번 틱에 베기 키를 누르고 있는지(세이버 충전)
+    bool shotHeld = false;     // 이번 틱에 샷 키를 누르고 있는지(버스터 충전)
     int dashTicks = 0;         // 남은 대시 틱. 벽에 막히면 0 이 된다
     int kickTicks = 0;         // 벽점프 뒤 입력을 무시하고 밀려나는 남은 틱
     bool dashJump = false;     // 대시 중에 뛴 점프. 착지할 때까지 공중 좌우 속도가 dashSpeed 다

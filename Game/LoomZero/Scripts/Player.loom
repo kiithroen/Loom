@@ -13,8 +13,8 @@ script Player
     int _coyote = 0;
     bool _wasGrounded = false;  // 실제로 땅을 밟은 적이 있을 때만 코요테 시간을 준다(공중 스폰 첫 틱 제외)
 
-    // 샷 키를 누르면 바로 일반 샷을 쏘고 누르고 있는 틱을 센다. CHARGE_START 부터 모으는 중, CHARGE_FULL 부터 다 모은 것이고,
-    // 다 모은 채 떼면 차지샷이 나간다. 베는 동안에는 일반 샷을 쏘지 않지만 충전은 이어 간다
+    // 샷 키를 누르면 바로 일반 샷을 쏘고, 누르고 있는 틱(HoldingShot)을 센다. CHARGE_START 부터 모으는 중, CHARGE_FULL 부터 다 모은 것이고,
+    // 다 모은 채 떼면 차지샷이 나간다. 베는 동안과 맞고 밀려나는 동안에는 누름을 받지 않아 일반 샷은 없지만, 누르고 있으면 그때 누른 키도 찬다
     const int CHARGE_START = 0.25s;
     const int CHARGE_FULL = 1.0s;
     int _shotHeld = -1;  // 샷 키를 누르고 있는 틱. 떼고 있으면 -1
@@ -49,16 +49,13 @@ script Player
         CutJump();
     }
 
-    // 어빌리티가 꺼진 동작은 시작하지 않는다(HasAbility). 버스터가 꺼지면 샷도 충전도 없고, 차지샷이 꺼지면 충전 없이 일반 샷만 나간다
+    // 어빌리티가 꺼진 동작은 시작하지 않는다(HasAbility). 버스터가 꺼지면 샷도 충전도 없고, 차지샷이 꺼지면 충전 없이 일반 샷만 나간다.
+    // 충전은 아래 update 가 HoldingShot 으로 센다
     on ShotPressed
     {
         if (HasAbility(Ability.Buster))
         {
             Fire(false);
-            if (HasAbility(Ability.ChargeShot))
-            {
-                _shotHeld = 0;
-            }
         }
     }
 
@@ -100,14 +97,13 @@ script Player
         {
             _coyote--;
         }
-        if (_shotHeld >= 0 && !CanCharge())
+        if (HoldingShot() && CanCharge())
         {
-            // 모으는 도중에 어빌리티를 껐다
-            _shotHeld = -1;
-            SetCharge(0);
-        }
-        if (_shotHeld >= 0)
-        {
+            // 누른 틱부터 센다. 누름을 받지 않는 상태(베기·맞음)에서 누른 키도 여기서 세기 시작한다
+            if (_shotHeld < 0)
+            {
+                _shotHeld = 0;
+            }
             _shotHeld++;
             if (_shotHeld >= CHARGE_FULL)
             {
@@ -117,6 +113,12 @@ script Player
             {
                 SetCharge(1);
             }
+        }
+        else if (_shotHeld >= 0)
+        {
+            // 뗐거나 모으는 도중에 어빌리티를 껐다
+            _shotHeld = -1;
+            SetCharge(0);
         }
         if (HoldingAttack() && CanChargeSaber())
         {

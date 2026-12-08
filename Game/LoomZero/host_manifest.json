@@ -856,6 +856,17 @@
       "formatParam": -1
     },
     {
+      "name": "HoldingShot",
+      "params": [],
+      "paramNames": [],
+      "variadic": false,
+      "returns": "bool",
+      "waits": false,
+      "property": false,
+      "objectMember": false,
+      "formatParam": -1
+    },
+    {
       "name": "SetCharge",
       "params": ["int"],
       "paramNames": ["level"],

@@ -337,6 +337,7 @@
 | `Fire(bool charged)` | 플레이어 | 일반 샷이나 차지샷을 낸다. 일반 샷이 `maxShots` 발 있으면 내지 않고 거짓 |
 | `SetCharge(int level)` | 플레이어 | 그리기용 충전 단계(0 없음, 1 모으는 중, 2 다 모음)를 정한다 |
 | `HoldingAttack()` | 플레이어 | 이번 틱에 베기 키를 누르고 있는지(세이버 충전) |
+| `HoldingShot()` | 플레이어 | 이번 틱에 샷 키를 누르고 있는지(버스터 충전) |
 | `SetSaberCharge(int level)` | 플레이어 | 그리기용 세이버 충전 단계(0 없음, 1 모으는 중, 2 다 모음)를 정한다 |
 | `SetHp(int hp)` | 잡몹 | 체력과 최대 체력(`maxHp`)을 정한다 |
 | `obj.Hp`·`obj.MaxHp` | 잡몹 | 지금 체력, 최대 체력(보스 페이즈 조건) |
@@ -378,7 +379,7 @@ self 동사는 `framework::BindSelf`, 속성은 `framework::BindObjectProperty` 
   - 베기 상태는 `WaitAttack` 직전에 `PlaySfx` 로 베기 소리를 낸다. 1·2타와 공중·대시·벽 베기는 `Slash`, 3타는 `SlashFinish`, 차지 베기는 `ChargeSlash` 다
   - `Hurt` 이벤트를 받으면 `Hurt` 로 가서 밀림이 끝날 때까지(`IsHurt`) 점프 누름·뗌, 샷 누름, 베기 뗌을 받지 않는다. 모으던 충전(버스터·세이버)은 이어 간다
   - 어빌리티가 꺼지면 해당 입력을 받지 않는다(위 "연습 방과 디버그 API"). 꺼도 이미 진행 중인 동작은 끝까지 간다
-  - 어느 상태에서나 쏜다(베는 동안과 `Hurt` 는 일반 샷 누름을 받지 않는다). 샷 키를 누르면 바로 `Fire(false)` 하고 누른 틱을 센다. 오래 누를수록 충전 단계를 1, 2 로 올리고(`SetCharge`), 다 모은 채 떼면 `Fire(true)` 한다. 충전 시간(`CHARGE_START`·`CHARGE_FULL`)은 스크립트 상수다
+  - 어느 상태에서나 쏜다(베는 동안과 `Hurt` 는 일반 샷 누름을 받지 않는다). 샷 키를 누르면 바로 `Fire(false)` 한다. 누르고 있는 틱은 스크립트 전체 `update` 가 센다(`HoldingShot`). 그래서 누름을 받지 않는 상태에서 누른 키도 누르고 있으면 찬다. 오래 누를수록 충전 단계를 1, 2 로 올리고(`SetCharge`), 다 모은 채 떼면 `Fire(true)` 한다. 충전 시간(`CHARGE_START`·`CHARGE_FULL`)은 스크립트 상수다
 - `Walker`: 나타날 때 `SetHp`·`SetContactDamage` 로 체력과 접촉 피해(`HP`·`DAMAGE`)를 정하고, 바닥을 걷다가(`SPEED`) 벽(`BlockedAhead`)이나 낭떠러지(`LedgeAhead`) 앞에서 돈다
 - `Turret`: 제자리에 있다. `Closed` 에서 막은 채(`SetGuard`) 잠시 기다린 뒤 플레이어가 정해진 거리 안에 오고 고체에 가리지 않으면(`LineOfSight`, 포대 가운데에서 플레이어 몸통 가운데까지) `Open` 으로 가서, 막기를 풀고 여는 태그 `open` 이 끝날 때까지 기다린 뒤(`WaitAnim`) 플레이어 쪽으로 부채꼴 탄을 쏜 다음 다시 `Closed` 로 간다. 쏘기까지의 틈은 시트의 `open` 프레임 길이가 정한다
 - `Dummy`: 연습 표적. 나타날 때 `DummyHp()` 로 체력을 정하고, 주기마다 접촉 피해를 다시 정하고 플레이어 쪽을 본 뒤 간격을 기다려 설정한 방식(직선·조준·부채꼴, 없음이면 쏘지 않는다)으로 쏜다
