@@ -27,8 +27,10 @@ inline constexpr Sprite kExplosion[5] = {{78, 2, 24, 24}, {104, 2, 24, 24}, {130
 inline constexpr Sprite kSpark[2] = {{208, 2, 3, 3}, {213, 2, 3, 3}};
 inline constexpr Sprite kDoorPost{218, 2, 3, 16};
 inline constexpr Sprite kShutter{223, 2, 12, 4};
-inline constexpr Sprite kShutterRim{237, 2, 12, 2};
-inline constexpr Sprite kTorch[3] = {{2, 28, 7, 14}, {11, 28, 7, 14}, {20, 28, 7, 14}};
+inline constexpr Sprite kShutterLocked{237, 2, 12, 4};
+inline constexpr Sprite kShutterRim{2, 28, 12, 2};
+inline constexpr Sprite kShutterRimLocked{16, 28, 12, 2};
+inline constexpr Sprite kTorch[3] = {{30, 28, 7, 14}, {39, 28, 7, 14}, {48, 28, 7, 14}};
 
 namespace palette {
 inline constexpr Rgba kOutline{13, 11, 20, 255};

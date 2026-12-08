@@ -894,6 +894,61 @@
       "formatParam": -1
     },
     {
+      "name": "Hp",
+      "params": ["object"],
+      "paramNames": [],
+      "variadic": false,
+      "returns": "int",
+      "waits": false,
+      "property": true,
+      "objectMember": true,
+      "formatParam": -1
+    },
+    {
+      "name": "MaxHp",
+      "params": ["object"],
+      "paramNames": [],
+      "variadic": false,
+      "returns": "int",
+      "waits": false,
+      "property": true,
+      "objectMember": true,
+      "formatParam": -1
+    },
+    {
+      "name": "SetSize",
+      "params": ["float", "float"],
+      "paramNames": ["w", "h"],
+      "variadic": false,
+      "returns": null,
+      "waits": false,
+      "property": false,
+      "objectMember": false,
+      "formatParam": -1
+    },
+    {
+      "name": "FacePlayer",
+      "params": [],
+      "paramNames": [],
+      "variadic": false,
+      "returns": null,
+      "waits": false,
+      "property": false,
+      "objectMember": false,
+      "formatParam": -1
+    },
+    {
+      "name": "Hop",
+      "params": ["float"],
+      "paramNames": ["speed"],
+      "variadic": false,
+      "returns": "bool",
+      "waits": false,
+      "property": false,
+      "objectMember": false,
+      "formatParam": -1
+    },
+    {
       "name": "PlayerPos",
       "params": [],
       "paramNames": [],

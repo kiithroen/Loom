@@ -72,7 +72,10 @@ void World::RegisterHost() {
     });
 
     // 잡몹 체력. 띄운 뒤 스크립트가 정한다
-    framework::BindSelf(host, "SetHp(hp)", mobs_, [](Mob& m, int64_t hp) { m.hp = static_cast<int>(hp); });
+    framework::BindSelf(host, "SetHp(hp)", mobs_, [](Mob& m, int64_t hp) {
+        m.hp = static_cast<int>(hp);
+        m.maxHp = m.hp;
+    });
     // 막기. 켜 두면 맞은 플레이어 샷을 피해 없이 튕겨 낸다(베기는 그대로 맞는다)
     framework::BindSelf(host, "SetGuard(on)", mobs_, [](Mob& m, bool on) { m.guarded = on; });
 
@@ -81,6 +84,27 @@ void World::RegisterHost() {
         m.contactDamage = static_cast<int>(std::max<int64_t>(damage, 0));
     });
     framework::BindSelf(host, "IsHurt", players, [](const Player& p) { return p.hurtTicks > 0; });
+
+    // 보스용. Hp·MaxHp 는 잡몹 체력(페이즈 조건), SetSize 는 발 가운데를 그대로 두고 몸통 크기를 바꾼다.
+    // FacePlayer 는 플레이어 쪽을 보게 하고, Hop 은 서 있으면 위쪽 속도를 speed(px/s)로 정해 뛴다(뛰었는지 돌려준다)
+    framework::BindObjectProperty(runtime_, "Hp", mobs_, [](const Mob& m) -> int64_t { return m.hp; });
+    framework::BindObjectProperty(runtime_, "MaxHp", mobs_, [](const Mob& m) -> int64_t { return m.maxHp; });
+    framework::BindSelf(host, "SetSize(w, h)", mobs_, [](Mob& m, double w, double h) {
+        Body& b = m.body;
+        const float feet = Bottom(b);
+        b.w = static_cast<float>(w);
+        b.h = static_cast<float>(h);
+        b.y = feet - b.h * 0.5f;
+    });
+    framework::BindSelf(host, "FacePlayer", mobs_, [this](Mob& m) { m.body.facing = player_.body.x < m.body.x ? -1 : 1; });
+    framework::BindSelf(host, "Hop(speed)", mobs_, [](Mob& m, double speed) {
+        if (!m.body.grounded) {
+            return false;
+        }
+        m.body.vy = -static_cast<float>(speed);
+        m.body.grounded = false;
+        return true;
+    });
 
     // 잡몹 사격. PlayerPos 는 플레이어 몸통 가운데(쓰러져 있으면 쓰러진 자리)이고, Shoot 은 몸통 가운데에서 velocity(px/s)로 적 탄을 낸다
     host.Bind("PlayerPos", [this]() { return loom::Vec2{player_.body.x, player_.body.y}; });

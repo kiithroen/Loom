@@ -26,6 +26,7 @@ constexpr Color kHudText{220, 220, 236, 255};
 constexpr Color kError{255, 96, 96, 255};
 constexpr Color kHpFull{252, 216, 120, 255};
 constexpr Color kHpEmpty{60, 60, 84, 255};
+constexpr Color kBossHp{236, 120, 255, 255};
 
 // 아틀라스가 없을 때 판정 사각형을 칠하는 색
 constexpr Color kWall{78, 84, 120, 255};
@@ -33,9 +34,11 @@ constexpr Color kWallTop{136, 146, 196, 255};
 constexpr Color kOneWay{170, 132, 92, 255};
 constexpr Color kDoorPost{52, 56, 84, 255};
 constexpr Color kShutter{196, 176, 96, 255};
+constexpr Color kShutterLocked{200, 72, 72, 255};
 constexpr Color kPlayer{84, 196, 255, 255};
 constexpr Color kPlayerDash{196, 240, 255, 255};
 constexpr Color kMob{236, 128, 64, 255};
+constexpr Color kBoss{200, 84, 220, 255};
 constexpr Color kExplosion{255, 196, 96, 255};
 constexpr Color kShot{255, 228, 96, 255};
 constexpr Color kChargedShot{120, 255, 200, 255};
@@ -177,10 +180,14 @@ void DrawBoxOutline(const Box& box, const View& view, Color color) {
     DrawRectangleLines(ScreenX(Left(box), view), ScreenY(Top(box), view), static_cast<int>(box.w), static_cast<int>(box.h), color);
 }
 
-// 플레이어·잡몹 몸통과 플레이어의 켜진 베기 상자를 테두리로 덧그린다
+// 플레이어·잡몹 몸통과 플레이어·잡몹의 켜진 공격 상자를 테두리로 덧그린다
 void DrawHitBoxes(const World& world, const View& view) {
     for (const Mob& mob : world.Mobs()) {
         DrawBoxOutline(mob.body, view, kHitBody);
+        HitBox mobAttack;
+        if (world.MobAttackBox(mob, mobAttack)) {
+            DrawBoxOutline(mobAttack, view, kHitAttack);
+        }
     }
     const Player& player = world.PlayerState();
     if (player.deadTicks == 0) {
@@ -218,12 +225,13 @@ void DrawRoomShapes(const World& world, int roomIndex, const View& view) {
             }
         }
     }
+    const bool locked = roomIndex == world.CurrentRoomIndex() && world.DoorsLocked();
     for (const Door& door : room.doors) {
         const int x = TileScreenX(door.side > 0 ? room.width - 1 : 0, view);
         const int y = TileScreenY(door.ty0, view);
         const int h = (door.ty1 - door.ty0 + 1) * kTileSize;
         const int shutter = static_cast<int>(std::lround((1.0f - world.DoorOpenAmount(roomIndex, door.side)) * static_cast<float>(h)));
-        DrawRectangle(x + 2, y, kTileSize - 4, shutter, kShutter);
+        DrawRectangle(x + 2, y, kTileSize - 4, shutter, locked ? kShutterLocked : kShutter);
         DrawRectangle(x, y, 2, h, kDoorPost);
         DrawRectangle(x + kTileSize - 2, y, 2, h, kDoorPost);
     }
@@ -241,7 +249,7 @@ void DrawGapShapes(const World& world, const Transition& transition, const View&
 
 void DrawActorShapes(const World& world, const View& view) {
     for (const Mob& mob : world.Mobs()) {
-        DrawBoxShape(mob.body, view, mob.flashTicks > 0 ? WHITE : kMob);
+        DrawBoxShape(mob.body, view, mob.flashTicks > 0 ? WHITE : (mob.boss ? kBoss : kMob));
     }
     const Player& player = world.PlayerState();
     if (player.deadTicks == 0) {
@@ -324,19 +332,28 @@ void DrawMob(const SpriteSheet& sheet, const World& world, const Mob& mob, const
     const bool flash = mob.flashTicks > 0;
     const bool flip = world.MobDrawnFlipped(mob);
     if (!DrawOnFeet(sheet, world, mob.anim.animator, b, view, flip, flash)) {
-        DrawBoxShape(b, view, flash ? WHITE : kMob);
+        DrawBoxShape(b, view, flash ? WHITE : (mob.boss ? kBoss : kMob));
+        return;
+    }
+    // 시트에 금 태그가 있으면 체력이 절반 이하일 때 그 첫 프레임을 겹친다(보스 갑각). 번쩍이는 동안은 겹치지 않는다
+    const framework::SpriteAnimSet& set = *mob.anim.animator.Set();
+    const int cracks = set.FindClip(kDamagedOverlayTag);
+    if (!flash && cracks >= 0 && mob.hp * 2 <= mob.maxHp) {
+        UseCharacterRim(false);
+        sheet.DrawFrame(set, set.clips[static_cast<size_t>(cracks)].from, ScreenX(b.x, view), world.DrawnFootY(b) - view.y, flip, false);
+        UseCharacterRim(true);
     }
 }
 
 // 셔터 문. 양옆 기둥은 늘 그리고, 셔터는 열린 만큼 위로 말려 올라가 아래부터 비운다. 셔터 판은 아래 테두리부터 위로 쌓는다
-void DrawDoor(const SpriteSheet& sheet, const Door& door, int column, const View& view, float open) {
+void DrawDoor(const SpriteSheet& sheet, const Door& door, int column, const View& view, float open, bool locked) {
     const int x = TileScreenX(column, view);
     const int y = TileScreenY(door.ty0, view);
     const int h = (door.ty1 - door.ty0 + 1) * kTileSize;
     const int shutter = static_cast<int>(std::lround((1.0f - open) * static_cast<float>(h)));
     if (shutter > 0) {
-        const atlas::Sprite& slat = atlas::kShutter;
-        const atlas::Sprite& rim = atlas::kShutterRim;
+        const atlas::Sprite& slat = locked ? atlas::kShutterLocked : atlas::kShutter;
+        const atlas::Sprite& rim = locked ? atlas::kShutterRimLocked : atlas::kShutterRim;
         const int rimY = y + shutter - rim.h;
         for (int top = rimY - slat.h; top + slat.h > y; top -= slat.h) {
             const int clip = std::max(0, y - top);
@@ -455,8 +472,9 @@ void DrawRoom(const SpriteSheet& sheet, const World& world, int roomIndex, const
     // 문 기둥·셔터는 조각을 이어 그리므로 조각 경계가 윤곽으로 보이지 않게 림을 끈다
     tiles.rim = 0.0f;
     framework::SetSpriteMaterial(tiles);
+    const bool locked = roomIndex == world.CurrentRoomIndex() && world.DoorsLocked();
     for (const Door& door : room.doors) {
-        DrawDoor(sheet, door, door.side > 0 ? room.width - 1 : 0, view, world.DoorOpenAmount(roomIndex, door.side));
+        DrawDoor(sheet, door, door.side > 0 ? room.width - 1 : 0, view, world.DoorOpenAmount(roomIndex, door.side), locked);
     }
     framework::ResetSpriteMaterial();
 }
@@ -537,6 +555,10 @@ void DrawHpBar(int x, int y, const char* label, int hp, int maxHp, Color full) {
     }
 }
 
+int HpBarWidth(const char* label, int maxHp) {
+    return framework::MeasureDebugText(label) + 8 + maxHp * (kHpPipW + kHpPipGap) * kUiScale;
+}
+
 // 가운데 맞춰 그린다
 void DrawCenteredText(const char* text, int y, Color color, int scale = 1) {
     framework::DrawDebugText(text, (kUiWidth - framework::MeasureDebugText(text, scale)) / 2, y, color, scale);
@@ -607,6 +629,11 @@ void RenderUi(const World& world, const RenderOverlay& overlay) {
     DrawRectangle(0, 0, kUiWidth, kUiHudHeight, kHudBack);
     framework::DrawDebugText(world.CurrentRoom().name.c_str(), kUiPad, textY, kHudText);
     DrawHpBar(80 * kUiScale, textY, "HP", player.hp, kTuning.playerMaxHp, kHpFull);
+    if (const Mob* boss = world.FindBoss()) {
+        // 보스 칸은 오른쪽 끝에 맞춘다
+        const int x = kUiWidth - kUiPad - HpBarWidth("BOSS", boss->maxHp);
+        DrawHpBar(x, textY, "BOSS", std::max(0, boss->hp), boss->maxHp, kBossHp);
+    }
     if (overlay.paused) {
         DrawCenteredText("일시정지", kUiHudHeight + 8 * kUiScale, kHudText);
     }

@@ -13,9 +13,10 @@ namespace loomzero {
 
 namespace {
 
-constexpr std::array<SpawnGlyph, 2> kSpawnGlyphs{{
-    {'w', "Walker"},
-    {'t', "Turret"},
+constexpr std::array<SpawnGlyph, 3> kSpawnGlyphs{{
+    {'w', "Walker", false},
+    {'t', "Turret", false},
+    {'B', "Boss", true},
 }};
 
 const SpawnGlyph* FindSpawnGlyph(char glyph) {
@@ -120,7 +121,8 @@ bool CollectDoor(int column, int side, const std::string& where, Room& room, std
 }
 
 // 두 원본(방 텍스트·LDtk 레벨)이 타일·시작점·스폰·횃불을 채운 방을 같은 규칙으로 마무리한다. 문 타일은 끝 열에만 두고 쪽마다 한 덩어리이며,
-// 문이 있는 쪽에만 연결(left·right, 이어지는 방 이름)이 꼭 있어야 한다
+// 문이 있는 쪽에만 연결(left·right, 이어지는 방 이름)이 꼭 있어야 한다. 보스 방은 바닥 줄에 빈칸(구덩이)이 없어야 한다
+// (보스가 떨어져 나가 잠긴 방을 풀 수 없게 되는 일을 막는다)
 bool FinishRoom(Room& room, const std::string& left, const std::string& right, const LinkKeys& keys, const std::string& where,
                 std::string& error) {
     for (int ty = 0; ty < room.height; ++ty) {
@@ -128,6 +130,15 @@ bool FinishRoom(Room& room, const std::string& left, const std::string& right, c
             if (room.IsDoor(tx, ty)) {
                 error = where + "칸 (" + std::to_string(tx) + ", " + std::to_string(ty) +
                         "): 문은 왼쪽·오른쪽 끝 열에만 둘 수 있다";
+                return false;
+            }
+        }
+    }
+    if (room.bossSpawn >= 0) {
+        for (int tx = 0; tx < room.width; ++tx) {
+            if (room.tiles[static_cast<size_t>((room.height - 1) * room.width + tx)] == Tile::Empty) {
+                error = where + "보스 방의 바닥 줄 칸 (" + std::to_string(tx) + ", " + std::to_string(room.height - 1) +
+                        ")가 빈칸이다: 보스 방에는 구덩이를 둘 수 없다";
                 return false;
             }
         }
@@ -408,7 +419,14 @@ bool ParseRoom(std::string_view name, std::string_view text, Room& out, std::str
                 room.playerTx = tx;
                 room.playerTy = ty;
             } else if (const SpawnGlyph* glyph = FindSpawnGlyph(c)) {
-                room.spawns.push_back({tx, ty, glyph->script});
+                if (glyph->boss) {
+                    if (room.bossSpawn >= 0) {
+                        error = where + "보스 스폰은 한 개까지다";
+                        return false;
+                    }
+                    room.bossSpawn = static_cast<int>(room.spawns.size());
+                }
+                room.spawns.push_back({tx, ty, glyph->script, glyph->boss});
             } else if (c != '.') {
                 error = where + std::to_string(ty + 1) + "번째 줄에 모르는 글자 '" + std::string(1, c) + "' 가 있다";
                 return false;
@@ -600,7 +618,7 @@ bool RoomFromLdtk(const framework::ldtk::Project& project, const framework::ldtk
             } else if (entity.identifier == "Torch") {
                 room.torches.push_back({tx, ty});
             } else if (const SpawnGlyph* spawn = FindSpawnScript(entity.identifier)) {
-                room.spawns.push_back({tx, ty, spawn->script});
+                room.spawns.push_back({tx, ty, spawn->script, spawn->boss});
             } else {
                 error = where + "모르는 엔티티 " + entity.identifier + " 다";
                 return false;
@@ -611,6 +629,16 @@ bool RoomFromLdtk(const framework::ldtk::Project& project, const framework::ldtk
     const auto readingOrder = [](const auto& a, const auto& b) { return std::tie(a.ty, a.tx) < std::tie(b.ty, b.tx); };
     std::stable_sort(room.spawns.begin(), room.spawns.end(), readingOrder);
     std::stable_sort(room.torches.begin(), room.torches.end(), readingOrder);
+    for (size_t i = 0; i < room.spawns.size(); ++i) {
+        if (!room.spawns[i].boss) {
+            continue;
+        }
+        if (room.bossSpawn >= 0) {
+            error = where + "보스 스폰은 한 개까지다";
+            return false;
+        }
+        room.bossSpawn = static_cast<int>(i);
+    }
 
     std::string left;
     std::string right;

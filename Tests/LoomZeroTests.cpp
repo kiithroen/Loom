@@ -171,6 +171,39 @@ std::vector<loomzero::RoomSource> DoorRooms() {
     return {{"A", std::string(kDoorRoomA)}, {"B", std::string(kDoorRoomB)}, {"C", std::string(kDoorRoomC)}};
 }
 
+// 시작 방(오른쪽 문)과 보스 방(왼쪽 문, 보스 하나, 바닥에 구덩이 없음). 문은 모두 5~8번째 줄이다
+constexpr std::string_view kBossStartRoom =
+    "####################\n"
+    "#..................#\n"
+    "#..................#\n"
+    "#..................#\n"
+    "#..................#\n"
+    "#..................|\n"
+    "#..................|\n"
+    "#..................|\n"
+    "#.P................|\n"
+    "####################\n"
+    "\n"
+    "right = Arena\n";
+constexpr std::string_view kBossArena =
+    "####################\n"
+    "#..................#\n"
+    "#..................#\n"
+    "#..................#\n"
+    "#..................#\n"
+    "|..................#\n"
+    "|..................#\n"
+    "|..................#\n"
+    "|...........B......#\n"
+    "####################\n"
+    "\n"
+    "left = Start\n";
+constexpr int kArenaIndex = 1;
+
+std::vector<loomzero::RoomSource> BossRooms() {
+    return {{"Start", std::string(kBossStartRoom)}, {"Arena", std::string(kBossArena)}};
+}
+
 // 바닥 줄 9~12칸이 구덩이다. 왼쪽 잡몹은 구덩이 앞에서 돌고, 구덩이 칸에 놓인 잡몹은 바로 떨어진다. 플레이어는 구덩이 오른쪽에서 시작한다
 constexpr std::string_view kPitRoom =
     "####################\n"
@@ -2236,12 +2269,12 @@ bool RunRoomParseErrorsTest(std::string& reason) {
         reason = "혼자 놓은 반칸 블록을 읽지 못했다: " + err;
         return false;
     }
-    // 지운 기능의 글자와 연결 줄은 모르는 것으로 거절한다
-    for (const char removed : {'B'}) {
-        std::string removedGlyph(kFlatRoom);
-        removedGlyph[removedGlyph.find('.')] = removed;
-        if (loomzero::ParseRoom("x", removedGlyph, room, err) || err.find(std::string("'") + removed + "'") == std::string::npos) {
-            reason = std::string("스폰 글자표에 없는 글자 '") + removed + "' 가 있는 방을 받아들였다";
+    // 스폰 글자표에 없는 글자와 지운 기능의 연결 줄은 모르는 것으로 거절한다
+    for (const char unknown : {'Z'}) {
+        std::string unknownGlyph(kFlatRoom);
+        unknownGlyph[unknownGlyph.find('.')] = unknown;
+        if (loomzero::ParseRoom("x", unknownGlyph, room, err) || err.find(std::string("'") + unknown + "'") == std::string::npos) {
+            reason = std::string("스폰 글자표에 없는 글자 '") + unknown + "' 가 있는 방을 받아들였다";
             return false;
         }
     }
@@ -2398,6 +2431,7 @@ LdtkLevel LdtkLevelFromText(std::string_view name, std::string_view text) {
                 case '*': level.entities.push_back(LdtkEntityAt("Torch", tx, ty, 0.0f, 0.0f)); break;
                 case 'w': level.entities.push_back(LdtkEntityAt("Walker", tx, ty, 0.5f, 1.0f)); break;
                 case 't': level.entities.push_back(LdtkEntityAt("Turret", tx, ty, 0.5f, 1.0f)); break;
+                case 'B': level.entities.push_back(LdtkEntityAt("Boss", tx, ty, 0.5f, 1.0f, 2 * kTileSize, 2 * kTileSize)); break;
                 default: break;
             }
         }
@@ -2427,7 +2461,7 @@ bool RunLdtkMatchesTextTest(std::string& reason) {
     const std::vector<std::vector<loomzero::RoomSource>> sets = {
         DoorRooms(), {{"T", torches}}, {{"U", turrets}}, {{"P", std::string(kPatrolRoom)}}, {{"O", std::string(kOneWayRoom)}},
         {{"S", std::string(kSlopeRoom)}}, {{"G", std::string(kGentleSlopeRoom)}}, TallDoorRooms(),
-        {{"Tall", std::string(kTallRoom)}}, {{"Pit", std::string(kPitRoom)}}};
+        {{"Tall", std::string(kTallRoom)}}, {{"Pit", std::string(kPitRoom)}}, BossRooms()};
     for (const std::vector<loomzero::RoomSource>& sources : sets) {
         std::vector<loomzero::Room> fromText;
         std::vector<loomzero::Room> fromLdtk;
@@ -2465,7 +2499,14 @@ bool RunLdtkRoomErrorsTest(std::string& reason) {
         {"고체 칸의 엔티티", LdtkProjectJson({with(flat, [](LdtkLevel& l) { l.entities.push_back(LdtkEntityAt("Walker", 5, 9, 0.5f, 1.0f)); })}), "빈칸이 아닌"},
         {"방 밖 엔티티", LdtkProjectJson({with(flat, [](LdtkLevel& l) { l.entities.push_back(LdtkEntityAt("Torch", 25, 3, 0.0f, 0.0f)); })}), "방 밖"},
         {"시작점 둘", LdtkProjectJson({with(flat, [](LdtkLevel& l) { l.entities.push_back(LdtkEntityAt("Player", 5, 8, 0.5f, 1.0f)); })}), "Player 엔티티는 한 개까지"},
-        {"지운 엔티티 Boss", LdtkProjectJson({with(flat, [](LdtkLevel& l) { l.entities.push_back(LdtkEntityAt("Boss", 10, 8, 0.5f, 1.0f)); })}), "모르는 엔티티 Boss"},
+        {"보스 둘", LdtkProjectJson({with(flat, [](LdtkLevel& l) {
+             l.entities.push_back(LdtkEntityAt("Boss", 10, 8, 0.5f, 1.0f));
+             l.entities.push_back(LdtkEntityAt("Boss", 14, 8, 0.5f, 1.0f));
+         })}), "보스 스폰은 한 개까지"},
+        {"구덩이가 있는 보스 방", LdtkProjectJson({with(flat, [](LdtkLevel& l) {
+             l.entities.push_back(LdtkEntityAt("Boss", 10, 8, 0.5f, 1.0f));
+             l.rows[9][5] = '.';
+         })}), "구덩이"},
         {"모르는 Collision 값", LdtkProjectJson({with(flat, [](LdtkLevel& l) { l.rows[8][5] = '~'; })}), "Lava"},
         {"끊긴 완만한 경사", LdtkProjectJson({with(flat, [](LdtkLevel& l) { l.rows[8][5] = 'r'; })}), "칸 (5, 8): 완만한 경사"},
         {"Collision 레이어 없음", LdtkProjectJson({with(flat, [](LdtkLevel& l) { l.collisionName = "Walls"; })}), "Collision 이 없다"},
@@ -3374,6 +3415,8 @@ constexpr std::string_view kSlashRoom =
 
 // 방 스폰 글자가 띄우는 Turret 의 빈 스크립트. 실제 스크립트를 쓰지 않는 모듈이 SpawnGlyphs 의 모든 스크립트를 갖추게 붙인다
 constexpr std::string_view kDummyTurretScript = "\nscript Turret { initial state Idle { } }\n";
+// 같은 까닭의 Boss 빈 스크립트
+constexpr std::string_view kDummyBossScript = "\nscript Boss { initial state Idle { } }\n";
 
 // 가만히 서 있는 잡몹. 체력은 시험 중 쓰러지지 않을 만큼 크게 잡은 자리 잡기 값이다
 constexpr std::string_view kDummyWalkerScript = R"(
@@ -3407,6 +3450,7 @@ bool MakeSlashWorld(loomzero::World& world, std::string_view room, std::string& 
     std::string module((std::istreambuf_iterator<char>(file)), std::istreambuf_iterator<char>());
     module += walker;
     module += kDummyTurretScript;
+    module += kDummyBossScript;
     std::string err;
     if (!world.LoadSource(module, err) || !world.LoadRoomText("test", room, err) || !world.LoadSprites(LoomZeroAssets(), err)) {
         reason = err;
@@ -4315,6 +4359,7 @@ bool LoadShooterModule(loomzero::World& world, ShooterOrder& order, std::string&
     std::string module((std::istreambuf_iterator<char>(file)), std::istreambuf_iterator<char>());
     module += kShooterWalkerScript;
     module += kDummyTurretScript;
+    module += kDummyBossScript;
     loom::Host& host = world.Host();
     host.Bind("OrderFire", [&order]() { return order.fire; });
     host.Bind("OrderVelocity", [&order]() { return order.velocity; });
@@ -5029,6 +5074,698 @@ bool RunTurretOpenAnimTest(std::string& reason) {
     return NoRuntimeErrors(world.RuntimeErrors(), reason);
 }
 
+// --- 보스 틀 -----------------------------------------------------------------------------------------------
+
+// 살아 있는 보스의 칸 인덱스. 없으면 -1
+int BossIndex(const loomzero::World& world) {
+    for (size_t i = 0; i < world.Mobs().Size(); ++i) {
+        if (world.Mobs().IsLive(i) && world.Mobs()[i].boss) {
+            return static_cast<int>(i);
+        }
+    }
+    return -1;
+}
+
+// 실제 Player 스크립트에 bossScript 를 Boss 로 붙인 모듈로 rooms 와 시트를 띄운다. 나머지 스폰 스크립트는 빈 것이다
+bool MakeBossModuleWorld(loomzero::World& world, const std::vector<loomzero::RoomSource>& rooms, std::string_view bossScript,
+                         std::string& reason) {
+    std::ifstream file(fs::path(LOOM_LOOMZERO_DIR) / "Scripts" / "Player.loom", std::ios::binary);
+    if (!file) {
+        reason = "Player.loom 을 열지 못했다";
+        return false;
+    }
+    std::string module((std::istreambuf_iterator<char>(file)), std::istreambuf_iterator<char>());
+    module += bossScript;
+    module += kDummyWalkerScript;
+    module += kDummyTurretScript;
+    std::string err;
+    if (!world.LoadSource(module, err) || !world.LoadRooms(rooms, err) || !world.LoadSprites(LoomZeroAssets(), err)) {
+        reason = err;
+        return false;
+    }
+    return true;
+}
+
+// 가만히 서서 닿으면 플레이어를 한 번에 쓰러뜨리는 보스. 체력은 시험 중 쓰러지지 않을 만큼 크게 잡은 자리 잡기 값이다
+std::string LethalBossScript() {
+    return "\nscript Boss\n{\n    initial state Idle\n    {\n        enter\n        {\n            SetHp(100000);\n"
+           "            SetContactDamage(" + std::to_string(kTuning.playerMaxHp) + ");\n        }\n    }\n}\n";
+}
+
+// 전환이 끝날 때까지 돌린다
+void FinishTransition(loomzero::World& world) {
+    for (int t = 0; t < kTickLimit && Phase(world) != loomzero::TransitionPhase::None; ++t) {
+        world.Step(Hold(0));
+    }
+}
+
+// 보스 방에 들어오면 보스가 나오고 문이 잠긴다. 쓰러뜨리면 문이 열리고, 다시 들어오거나 다시 시작해도 보스가 나오지 않는다. Reset 은 처음으로 돌린다
+bool RunBossRoomLockTest(std::string& reason) {
+    loomzero::World world;
+    std::string err;
+    if (!world.LoadScripts(fs::path(LOOM_LOOMZERO_DIR) / "Scripts", err) || !world.LoadRooms(BossRooms(), err)) {
+        reason = err;
+        return false;
+    }
+    // 왼쪽 문 바로 안쪽 바닥에 선 몸통의 가운데
+    const float doorX = framework::CenterFromMinEdge(static_cast<float>(kTileSize), kTuning.playerWidth);
+    const float standY = kFloorTop - kTuning.playerHeight * 0.5f;
+    world.WarpTo(kArenaIndex, doorX, standY);
+    if (BossIndex(world) < 0 || !world.DoorsLocked() || world.FindBoss() == nullptr) {
+        reason = "보스 방에 들어왔는데 보스가 나오지 않았거나 문이 잠기지 않았다";
+        return false;
+    }
+    for (int t = 0; t < kStayTicks; ++t) {
+        world.TeleportPlayer(doorX, standY);
+        world.Step(Hold(-1));
+        if (Phase(world) != loomzero::TransitionPhase::None) {
+            reason = "보스가 살아 있는데 문으로 나갔다";
+            return false;
+        }
+    }
+    // 적 탄이 날아가는 중에 쓰러뜨려야 탄이 함께 지워지는지 볼 수 있다
+    for (int t = 0; t < kTickLimit && world.EnemyShots().empty(); ++t) {
+        world.TeleportPlayer(doorX, standY);
+        world.Step(Hold(-1));
+    }
+    if (world.EnemyShots().empty() || world.PlayerState().deadTicks != 0) {
+        reason = "검사 배치가 틀렸다: 보스가 적 탄을 쏘지 않았거나 그 전에 플레이어가 쓰러졌다";
+        return false;
+    }
+    const int boss = BossIndex(world);
+    world.DamageMob(static_cast<size_t>(boss), world.Mobs()[static_cast<size_t>(boss)].hp);
+    // 몸통 가운데와 네 귀퉁이에 폭발이 남는다
+    if (BossIndex(world) >= 0 || world.FindBoss() != nullptr || !world.BossDefeated(kArenaIndex) || world.DoorsLocked() ||
+        !world.EnemyShots().empty() || world.Explosions().size() < 5) {
+        reason = "보스를 쓰러뜨렸는데 처치가 적히지 않았거나 문이 그대로 잠겼거나 적 탄이 남았거나 폭발이 모자라다";
+        return false;
+    }
+    world.TeleportPlayer(doorX, standY);
+    if (!StepUntilTransition(world, -1)) {
+        reason = "보스를 쓰러뜨린 뒤 문으로 나가지 못했다";
+        return false;
+    }
+    FinishTransition(world);
+    if (world.CurrentRoom().name != "Start" || !StepUntilTransition(world, 1)) {
+        reason = "시작 방으로 나갔다가 보스 방으로 돌아가지 못했다";
+        return false;
+    }
+    FinishTransition(world);
+    if (world.CurrentRoom().name != "Arena" || BossIndex(world) >= 0 || world.DoorsLocked()) {
+        reason = "쓰러뜨린 보스가 다시 들어온 방에 다시 나왔거나 문이 잠겼다";
+        return false;
+    }
+    world.WarpTo(kArenaIndex, doorX, standY);
+    if (BossIndex(world) >= 0) {
+        reason = "다시 시작했더니 쓰러뜨린 보스가 다시 나왔다";
+        return false;
+    }
+    world.Reset();
+    world.WarpTo(kArenaIndex, doorX, standY);
+    if (BossIndex(world) < 0 || world.BossDefeated(kArenaIndex)) {
+        reason = "Reset 뒤에도 보스 처치가 남았다";
+        return false;
+    }
+    return NoRuntimeErrors(world.RuntimeErrors(), reason);
+}
+
+// 보스 방에서 쓰러지면 그 방 입구(문으로 들어온 자리)에서 다시 시작하고, 보스는 처음 체력으로 다시 나온다. 문은 계속 잠겨 있다
+bool RunBossRespawnTest(std::string& reason) {
+    loomzero::World world;
+    if (!MakeBossModuleWorld(world, BossRooms(), LethalBossScript(), reason)) {
+        return false;
+    }
+    if (!StepUntilTransition(world, 1)) {
+        reason = "검사 배치가 틀렸다: 오른쪽 문으로 전환이 시작되지 않았다";
+        return false;
+    }
+    FinishTransition(world);
+    const loomzero::Player& player = world.PlayerState();
+    const float entryX = player.body.x;
+    const float entryY = player.body.y;
+    if (world.CurrentRoom().name != "Arena" || BossIndex(world) < 0 || !world.DoorsLocked()) {
+        reason = "검사 배치가 틀렸다: 보스 방으로 들어오지 못했거나 보스가 나오지 않았다";
+        return false;
+    }
+    world.Step(Hold(0));
+    const size_t index = static_cast<size_t>(BossIndex(world));
+    const int fullHp = world.Mobs()[index].hp;
+    if (fullHp != world.Mobs()[index].maxHp || fullHp < 2) {
+        reason = "검사 배치가 틀렸다: SetHp 가 체력과 최대 체력을 함께 정하지 않았거나 체력이 너무 적다";
+        return false;
+    }
+    world.DamageMob(index, 1);
+    if (world.Mobs()[index].hp != fullHp - 1 || world.Mobs()[index].maxHp != fullHp) {
+        reason = "맞은 보스의 체력이 줄지 않았거나 최대 체력이 바뀌었다";
+        return false;
+    }
+    // 보스 몸통 위에 서서 쓰러진다
+    PlacePlayer(world, Left(world.Mobs()[index].body), kFloorTop - player.body.h);
+    world.Step(Hold(0));
+    if (player.deadTicks != kTuning.respawnTicks) {
+        reason = "검사 배치가 틀렸다: 보스에 닿았는데 플레이어가 쓰러지지 않았다";
+        return false;
+    }
+    for (int t = 0; t < kTuning.respawnTicks; ++t) {
+        world.Step(Hold(0));
+    }
+    // 다시 나온 보스의 체력은 스크립트가 다음 틱에 정한다
+    world.Step(Hold(0));
+    const int again = BossIndex(world);
+    if (player.deadTicks != 0 || world.CurrentRoom().name != "Arena" || std::fabs(player.body.x - entryX) > kEps ||
+        std::fabs(player.body.y - entryY) > kEps) {
+        reason = "보스 방 입구에서 다시 시작하지 않았다";
+        return false;
+    }
+    if (again < 0 || world.Mobs()[static_cast<size_t>(again)].hp != fullHp || world.BossDefeated(kArenaIndex) || !world.DoorsLocked()) {
+        reason = "다시 시작한 뒤 보스가 처음 체력으로 나오지 않았거나 문이 열렸다";
+        return false;
+    }
+    return NoRuntimeErrors(world.RuntimeErrors(), reason);
+}
+
+// 60칸 너비 방. 보스와 Walker 가 첫 화면 오른쪽 끝 쪽에 있다. 플레이어는 왼쪽 바닥에서 시작한다
+constexpr std::string_view kWideBossRoom =
+    "############################################################\n"
+    "#..........................................................#\n"
+    "#..........................................................#\n"
+    "#..........................................................#\n"
+    "#..........................................................#\n"
+    "#..........................................................#\n"
+    "#..........................................................#\n"
+    "#..........................................................#\n"
+    "#.P.......B..w.............................................#\n"
+    "############################################################\n";
+
+// 20x30 방. 플레이어·보스·Walker 가 바닥 가까이 있고 위로 올라가면 화면이 위로 옮겨 간다
+std::string TallBossRoom() {
+    std::string room(20, '#');
+    room += '\n';
+    for (int row = 1; row < 29; ++row) {
+        std::string line = "#..................#\n";
+        if (row == 28) {
+            line = "#.P.......B..w.....#\n";
+        }
+        room += line;
+    }
+    room += std::string(20, '#') + "\n";
+    return room;
+}
+
+// 보스는 카메라 범위(가로·세로)를 벗어나도 지워지지 않는다. 같은 자리의 Walker 는 지워진다
+bool RunBossNotCulledTest(std::string& reason) {
+    struct Layout {
+        const char* what;
+        std::string room;
+        bool vertical;
+    };
+    const std::vector<Layout> layouts = {{"가로", std::string(kWideBossRoom), false}, {"세로", TallBossRoom(), true}};
+    for (const Layout& layout : layouts) {
+        loomzero::World world;
+        if (!MakeBossModuleWorld(world, {{"test", layout.room}}, LethalBossScript(), reason)) {
+            return false;
+        }
+        for (int t = 0; t < 3; ++t) {
+            world.Step(Hold(0));
+        }
+        if (BossIndex(world) < 0 || LiveMobs(world) != 2) {
+            reason = std::string("검사 배치가 틀렸다(") + layout.what + "): 보스와 Walker 가 둘 다 나오지 않았다";
+            return false;
+        }
+        // 플레이어를 멀리 옮기면 카메라가 따라가 둘 다 범위 밖으로 나간다
+        const loomzero::Room& room = world.CurrentRoom();
+        const float farLeft = layout.vertical ? 2.0f * kTileSize : room.PixelWidth() - 4.0f * kTileSize;
+        const float farTop = layout.vertical ? 2.0f * kTileSize : kFloorTop - kTuning.playerHeight;
+        PlacePlayer(world, farLeft, farTop);
+        for (int t = 0; t < 3; ++t) {
+            world.TeleportPlayer(world.PlayerState().body.x, world.PlayerState().body.y);
+            world.Step(Hold(0));
+        }
+        const loomzero::Mob* boss = world.FindBoss();
+        if (boss == nullptr) {
+            reason = std::string("범위 밖으로 나간 보스가 지워졌다(") + layout.what + ")";
+            return false;
+        }
+        const bool outside = layout.vertical
+                                 ? Top(boss->body) > static_cast<float>(world.CameraY() + loomzero::kViewHeight) + kTuning.cullMarginY
+                                 : Right(boss->body) < static_cast<float>(world.CameraX()) - kTuning.cullMargin;
+        if (!outside) {
+            reason = std::string("검사 배치가 틀렸다(") + layout.what + "): 보스가 카메라 범위 안에 있다";
+            return false;
+        }
+        if (LiveMobs(world) != 1) {
+            reason = std::string("범위 밖으로 나간 Walker 가 지워지지 않았다(") + layout.what + ")";
+            return false;
+        }
+    }
+    return true;
+}
+
+// 보스 스폰은 방마다 하나까지다. 보스 방의 바닥 줄에는 구덩이(빈칸)를 둘 수 없다. 방 텍스트와 LDtk 레벨이 같은 검사를 거친다
+bool RunBossRoomRulesTest(std::string& reason) {
+    loomzero::Room room;
+    std::string err;
+    if (!loomzero::ParseRoom("x", kBossArena, room, err) || room.bossSpawn < 0 ||
+        !room.spawns[static_cast<size_t>(room.bossSpawn)].boss || room.spawns[static_cast<size_t>(room.bossSpawn)].script != "Boss") {
+        reason = "보스 스폰을 읽지 못했다: " + err;
+        return false;
+    }
+    if (!loomzero::ParseRoom("x", kPatrolRoom, room, err) || room.bossSpawn != -1) {
+        reason = "보스가 없는 방의 bossSpawn 이 -1 이 아니다";
+        return false;
+    }
+    std::string twoBosses(kBossArena);
+    twoBosses[twoBosses.find('.')] = 'B';
+    if (loomzero::ParseRoom("x", twoBosses, room, err) || err.find("보스") == std::string::npos) {
+        reason = "보스 둘을 받아들였거나 오류에 보스가 없다: " + err;
+        return false;
+    }
+    // 바닥 줄 한 칸을 비우면 구덩이다. 보스 없는 방은 받아들인다
+    std::string pitBoss(kBossArena);
+    const size_t floorStart = pitBoss.rfind("####################");
+    pitBoss[floorStart + 5] = '.';
+    if (loomzero::ParseRoom("x", pitBoss, room, err) || err.find("구덩이") == std::string::npos) {
+        reason = "구덩이가 있는 보스 방을 받아들였거나 오류에 구덩이가 없다: " + err;
+        return false;
+    }
+    std::string pitNoBoss(kBossArena);
+    pitNoBoss[pitNoBoss.find('B')] = '.';
+    pitNoBoss[pitNoBoss.rfind("####################") + 5] = '.';
+    if (!loomzero::ParseRoom("x", pitNoBoss, room, err)) {
+        reason = "보스가 없는 방의 구덩이를 받아들이지 않았다: " + err;
+        return false;
+    }
+    // 바닥 줄의 원웨이 칸은 구덩이가 아니다
+    std::string floorKinds(kBossArena);
+    floorKinds[floorKinds.rfind("####################") + 5] = '=';
+    if (!loomzero::ParseRoom("x", floorKinds, room, err)) {
+        reason = "바닥 줄의 원웨이 칸을 구덩이로 보았다: " + err;
+        return false;
+    }
+    // LDtk 레벨도 같다
+    std::vector<loomzero::Room> rooms;
+    const LdtkLevel pit = LdtkLevelFromText("Pit", pitBoss);
+    if (loomzero::AppendLdtkRooms("test.ldtk", LdtkProjectJson({pit}), rooms, err) || err.find("구덩이") == std::string::npos) {
+        reason = "LDtk 의 구덩이가 있는 보스 방을 받아들였거나 오류에 구덩이가 없다: " + err;
+        return false;
+    }
+    return true;
+}
+
+// 프로젝트 방 묶음: 임시 보스 방 Boss 는 Stage3 오른쪽 문에서 들어가고, 보스는 그 방에 하나뿐이다
+bool RunBossRoomProjectTest(std::string& reason) {
+    loomzero::World world;
+    std::string err;
+    if (!world.LoadScripts(fs::path(LOOM_LOOMZERO_DIR) / "Scripts", err) ||
+        !world.LoadRoomDirectory(fs::path(LOOM_LOOMZERO_DIR) / "Rooms", err)) {
+        reason = err;
+        return false;
+    }
+    const loomzero::Room* boss = FindRoom(world, "Boss");
+    const loomzero::Room* stage3 = FindRoom(world, "Stage3");
+    if (boss == nullptr || stage3 == nullptr) {
+        reason = "Boss 나 Stage3 방이 없다";
+        return false;
+    }
+    const loomzero::Door* back = boss->DoorOn(-1);
+    const loomzero::Door* forward = stage3->DoorOn(1);
+    if (back == nullptr || forward == nullptr || back->target != "Stage3" || forward->target != "Boss") {
+        reason = "Boss 왼쪽 문과 Stage3 오른쪽 문이 서로 이어지지 않는다";
+        return false;
+    }
+    if (boss->bossSpawn < 0 || stage3->bossSpawn != -1) {
+        reason = "보스 스폰이 Boss 방에만 있어야 한다";
+        return false;
+    }
+    int bossRooms = 0;
+    for (const loomzero::Room& room : world.Rooms()) {
+        bossRooms += room.bossSpawn >= 0 ? 1 : 0;
+    }
+    if (bossRooms != 1) {
+        reason = "보스 방이 하나가 아니다";
+        return false;
+    }
+    return true;
+}
+
+// 호스트 함수: SetSize 는 발 가운데를 두고 크기를 바꾼다. SetHp 는 최대 체력도 정하고 Hp·MaxHp 로 읽는다. FacePlayer 는 플레이어 쪽을 보게 한다.
+// Hop 은 서 있을 때만 뛰고(참), 공중에서는 거짓을 돌려준다
+constexpr float kHostBossWidth = 24.0f;
+constexpr float kHostBossHeight = 28.0f;
+constexpr int kHostBossHp = 7;
+constexpr float kHostHopSpeed = 120.0f;
+
+bool RunBossHostFunctionsTest(std::string& reason) {
+    const std::string script =
+        "\nscript Boss\n{\n    initial state Run\n    {\n        enter\n        {\n"
+        "            SetSize(" + std::to_string(kHostBossWidth) + ", " + std::to_string(kHostBossHeight) + ");\n"
+        "            SetHp(" + std::to_string(kHostBossHp) + ");\n"
+        "            wait until IsGrounded();\n"
+        "            if (Hop(" + std::to_string(kHostHopSpeed) + ")) { SetContactDamage(1); }\n"
+        "            if (!Hop(" + std::to_string(kHostHopSpeed) + ")) { SetGuard(true); }\n"
+        "            wait until IsGrounded();\n"
+        "            while (true)\n            {\n"
+        "                FacePlayer();\n"
+        "                if (self.Hp < self.MaxHp) { SetContactDamage(2); }\n"
+        "                wait 0.1s;\n            }\n        }\n    }\n}\n";
+    loomzero::World world;
+    if (!MakeBossModuleWorld(world, {{"test", std::string(kWideBossRoom)}}, script, reason)) {
+        return false;
+    }
+    world.Step(Hold(0));
+    if (BossIndex(world) < 0) {
+        reason = "검사 배치가 틀렸다: 보스가 나오지 않았다";
+        return false;
+    }
+    const size_t index = static_cast<size_t>(BossIndex(world));
+    const loomzero::Mob& boss = world.Mobs()[index];
+    const float spawnX = boss.body.x;
+    // 서 있게 된 틱에 첫 Hop 이 나간다
+    for (int t = 0; t < kTickLimit && boss.contactDamage != 1; ++t) {
+        world.Step(Hold(0));
+    }
+    if (boss.body.w != kHostBossWidth || boss.body.h != kHostBossHeight || boss.hp != kHostBossHp || boss.maxHp != kHostBossHp) {
+        reason = "SetSize·SetHp 가 크기와 체력·최대 체력을 정하지 않았다";
+        return false;
+    }
+    // 첫 Hop 은 뛰고(contactDamage 1), 같은 틱의 둘째 Hop 은 공중이라 거짓이다(guarded)
+    if (boss.contactDamage != 1 || !boss.guarded || boss.body.grounded) {
+        reason = "서 있을 때 Hop 이 참이 아니었거나 공중에서 Hop 이 거짓이 아니었다";
+        return false;
+    }
+    // 올랐다가 착지하면 발이 처음 바닥 그대로다(SetSize 가 발 가운데를 지켰다)
+    bool rose = false;
+    for (int t = 0; t < kTickLimit && !(rose && boss.body.grounded); ++t) {
+        world.Step(Hold(0));
+        rose = rose || Bottom(boss.body) < kFloorTop - 1.0f;
+    }
+    if (!rose || std::fabs(Bottom(boss.body) - kFloorTop) > kEps || std::fabs(boss.body.x - spawnX) > kEps) {
+        reason = "Hop 으로 오르지 않았거나 SetSize 뒤 발·가운데가 바뀌었다";
+        return false;
+    }
+    // FacePlayer: 플레이어가 왼쪽이면 왼쪽, 오른쪽으로 옮기면 오른쪽을 본다
+    for (int t = 0; t < kStayTicks && boss.body.facing != -1; ++t) {
+        world.Step(Hold(0));
+    }
+    PlacePlayer(world, Right(boss.body) + 2.0f * kTileSize, kFloorTop - world.PlayerState().body.h);
+    for (int t = 0; t < kStayTicks && boss.body.facing != 1; ++t) {
+        world.Step(Hold(0));
+    }
+    if (boss.body.facing != 1) {
+        reason = "FacePlayer 가 오른쪽 플레이어 쪽을 보게 하지 않았다";
+        return false;
+    }
+    // Hp < MaxHp 를 스크립트가 본다
+    world.DamageMob(index, 1);
+    for (int t = 0; t < kStayTicks && boss.contactDamage != 2; ++t) {
+        world.Step(Hold(0));
+    }
+    if (boss.contactDamage != 2 || boss.maxHp != kHostBossHp) {
+        reason = "스크립트가 Hp < MaxHp 를 보지 못했다";
+        return false;
+    }
+    return NoRuntimeErrors(world.RuntimeErrors(), reason);
+}
+
+// 플레이어는 왼쪽 위 벽으로 막힌 칸에 있어 보스의 뛰어들기와 탄이 닿지 않는다
+constexpr std::string_view kBossPhaseRoom =
+    "####################\n"
+    "#...#..............#\n"
+    "#.P.#..............#\n"
+    "#####..............#\n"
+    "#..................#\n"
+    "#..................#\n"
+    "#..................#\n"
+    "#..................#\n"
+    "#...........B......#\n"
+    "####################\n";
+
+// 보스는 체력이 절반 이하가 되는 다음 틱에 하던 일을 끊고 몸부림(막기)에 들어갔다가 2페이즈로 간다. 2페이즈에서는 다시 막지 않는다
+bool RunBossPhaseWatchTest(std::string& reason) {
+    loomzero::World world;
+    if (!MakeWorld(world, kBossPhaseRoom, reason)) {
+        return false;
+    }
+    if (BossIndex(world) < 0) {
+        reason = "검사 배치가 틀렸다: 보스가 나오지 않았다";
+        return false;
+    }
+    // 등장 연출이 끝나고 1페이즈 행동(걷기)을 시작할 때까지 돌린다
+    const loomzero::Mob* boss = nullptr;
+    for (int t = 0; t < kTickLimit; ++t) {
+        world.Step(Hold(0));
+        boss = &world.Mobs()[static_cast<size_t>(BossIndex(world))];
+        if (boss->walkSpeed != 0.0f) {
+            break;
+        }
+    }
+    const size_t index = static_cast<size_t>(BossIndex(world));
+    const int maxHp = boss->maxHp;
+    if (boss->walkSpeed == 0.0f || maxHp < 4 || boss->hp != maxHp || boss->guarded) {
+        reason = "검사 배치가 틀렸다: 보스가 1페이즈에서 걷지 않거나 체력이 너무 적거나 이미 막고 있다";
+        return false;
+    }
+    // 절반보다 1 많게 깎아 두면 페이즈가 바뀌지 않는다
+    world.DamageMob(index, maxHp - (maxHp / 2 + 1));
+    for (int t = 0; t < kStayTicks; ++t) {
+        world.Step(Hold(0));
+        if (world.Mobs()[index].guarded) {
+            reason = "체력이 절반보다 많은데 보스가 몸부림에 들어갔다";
+            return false;
+        }
+    }
+    world.DamageMob(index, 1);
+    world.Step(Hold(0));
+    if (!world.Mobs()[index].guarded || world.Mobs()[index].walkSpeed != 0.0f) {
+        reason = "체력이 절반 이하가 된 다음 틱에 보스가 하던 일을 끊고 몸부림에 들어가지 않았다";
+        return false;
+    }
+    bool phase2 = false;
+    for (int t = 0; t < kTickLimit && !phase2; ++t) {
+        world.Step(Hold(0));
+        phase2 = !world.Mobs()[index].guarded;
+    }
+    if (!phase2) {
+        reason = "몸부림이 끝나지 않았다";
+        return false;
+    }
+    for (int t = 0; t < kStayTicks * 3; ++t) {
+        world.Step(Hold(0));
+        if (world.Mobs()[index].guarded) {
+            reason = "2페이즈에서 보스가 다시 몸부림에 들어갔다";
+            return false;
+        }
+    }
+    if (world.PlayerState().hp != kTuning.playerMaxHp) {
+        reason = "검사 배치가 틀렸다: 막힌 칸의 플레이어가 맞았다";
+        return false;
+    }
+    return NoRuntimeErrors(world.RuntimeErrors(), reason);
+}
+
+// 공격 상자 테스트용 보스: 움직이지 않고 플레이어 쪽을 보며 뿔 찌르기(ram)를 되풀이한다
+constexpr std::string_view kRamScript = R"(
+script Player
+{
+    initial state Idle
+    {
+    }
+}
+
+script Boss
+{
+    initial state Ram
+    {
+        enter
+        {
+            SetContactDamage(3);
+            while (true)
+            {
+                FacePlayer();
+                WaitAnim("ram");
+                wait 0.3s;
+            }
+        }
+    }
+}
+)";
+
+constexpr std::string_view kRamRoom =
+    "####################\n"
+    "#..................#\n"
+    "#..................#\n"
+    "#..................#\n"
+    "#..................#\n"
+    "#..................#\n"
+    "#..................#\n"
+    "#..................#\n"
+    "#..P........B......#\n"
+    "####################\n";
+
+// 플레이어 무적이 끝날 때까지 돌린다
+bool StepUntilVulnerable(loomzero::World& world) {
+    for (int t = 0; t < kTickLimit && world.PlayerState().invulnTicks > 0; ++t) {
+        world.Step(Hold(0));
+    }
+    return world.PlayerState().invulnTicks == 0;
+}
+
+// 플레이어가 맞거나 limit 틱이 지날 때까지 돌리며, 매 틱 Step 전에 보스 공격 상자가 켜져 있었는지(지난 틱 끝 프레임)와 맞았는지가 같은지 본다.
+// 상자가 켜진 틱 수를 armedTicks 에 더한다
+bool StepRamUntilHurt(loomzero::World& world, size_t boss, int limit, int& armedTicks, bool& hurt, std::string& reason) {
+    const int hp = world.PlayerState().hp;
+    hurt = false;
+    for (int t = 0; t < limit && !hurt; ++t) {
+        loomzero::HitBox box;
+        const bool armed = world.MobAttackBox(world.Mobs()[boss], box);
+        const bool touching = armed && loomzero::BoxesOverlap(world.PlayerState().body, box);
+        armedTicks += armed ? 1 : 0;
+        world.Step(Hold(0));
+        hurt = world.PlayerState().hp < hp;
+        if (hurt != touching) {
+            reason = touching ? "켜진 공격 상자에 닿았는데 맞지 않았다" : "공격 상자에 닿지 않았는데 맞았다";
+            return false;
+        }
+        if (hurt && world.PlayerState().hp != hp - world.Mobs()[boss].contactDamage) {
+            reason = "공격 상자의 피해가 접촉 피해와 다르다";
+            return false;
+        }
+    }
+    return true;
+}
+
+// 보스 시트의 attack 상자는 ram 의 찌르는 프레임(같은 이름 이벤트)에서만 켜지고 바라보는 쪽 몸통 밖까지 나가며, 세로로는 피벗을 몸통 아래에 맞춘 자리다.
+// 켜진 상자에 닿으면 몸통에 닿지 않아도 접촉 피해를 받고, 상자 끝보다 멀면 맞지 않는다. 반대쪽을 보면 상자도 뒤집힌다
+bool RunMobAttackBoxTest(std::string& reason) {
+    loomzero::World world;
+    std::string module(kRamScript);
+    for (const loomzero::SpawnGlyph& glyph : loomzero::SpawnGlyphs()) {
+        if (std::string_view(glyph.script) != "Boss") {
+            module += "script " + std::string(glyph.script) + " { initial state Idle { } }\n";
+        }
+    }
+    std::string err;
+    if (!world.LoadSource(module, err) || !world.LoadRoomText("test", kRamRoom, err) || !world.LoadSprites(LoomZeroAssets(), err)) {
+        reason = err;
+        return false;
+    }
+    if (BossIndex(world) < 0 || !StepUntilGrounded(world, Hold(0))) {
+        reason = "검사 배치가 틀렸다: 보스가 나오지 않았거나 플레이어가 서지 않았다";
+        return false;
+    }
+    const size_t index = static_cast<size_t>(BossIndex(world));
+    const loomzero::Mob& boss = world.Mobs()[index];
+    const loomzero::Player& player = world.PlayerState();
+    const framework::SpriteAnimSet& set = *boss.anim.animator.Set();
+    const int attackEvent = set.FindEvent(loomzero::kAttackBox);
+    const int boxIndex = set.FindBox(loomzero::kAttackBox);
+    if (boxIndex < 0 || attackEvent < 0 || set.FindClip("ram") < 0 || boss.contactDamage <= 0) {
+        reason = "보스 시트에 ram 태그나 attack 상자·이벤트가 없거나 접촉 피해가 없다";
+        return false;
+    }
+
+    // 멀리 있는 동안: 상자는 지금 프레임에 attack 이벤트가 있을 때만 켜지고, 켜지면 플레이어 쪽(왼쪽) 몸통 밖으로 나간다
+    loomzero::HitBox reach;
+    bool sawOn = false;
+    bool sawOff = false;
+    for (int t = 0; t < kTickLimit && !(sawOn && sawOff); ++t) {
+        world.Step(Hold(0));
+        loomzero::HitBox box;
+        const bool on = world.MobAttackBox(boss, box);
+        if (on != boss.anim.animator.HasEvent(attackEvent)) {
+            reason = "공격 상자 켜짐이 지금 프레임의 attack 이벤트와 다르다";
+            return false;
+        }
+        if (on && !(Left(box) < Left(boss.body))) {
+            reason = "왼쪽을 보는 보스의 공격 상자가 몸통 왼쪽 밖으로 나가지 않는다";
+            return false;
+        }
+        // 세로 자리는 슬라이스 사각형을 피벗(캔버스 안)이 몸통 아래에 오도록 옮긴 자리다
+        const framework::AnimRect& slice = set.boxes[static_cast<size_t>(boxIndex)].frames[static_cast<size_t>(boss.anim.animator.Frame())];
+        const float sliceTop = Bottom(boss.body) + static_cast<float>(slice.y - set.pivotY);
+        if (on && (std::abs(Top(box) - sliceTop) > kEps || std::abs(box.h - static_cast<float>(slice.h)) > kEps)) {
+            reason = "공격 상자의 세로 자리가 피벗을 몸통 아래에 맞춘 슬라이스 자리와 다르다";
+            return false;
+        }
+        sawOn = sawOn || on;
+        sawOff = sawOff || !on;
+        reach = on ? box : reach;
+    }
+    if (!sawOn || !sawOff || player.hp != kTuning.playerMaxHp) {
+        reason = "공격 상자가 켜졌다 꺼지지 않았거나 멀리 있는 플레이어가 맞았다";
+        return false;
+    }
+
+    // 몸통 왼쪽 1px 밖에 세우면 상자가 켜진 틱 다음에 맞는다(몸통에는 닿지 않는다)
+    const float pw = player.body.w;
+    const float ph = player.body.h;
+    PlacePlayer(world, Left(boss.body) - 1.0f - pw, kFloorTop - ph);
+    if (loomzero::BoxesOverlap(player.body, boss.body) || !loomzero::BoxesOverlap(player.body, reach)) {
+        reason = "검사 배치가 틀렸다: 몸통에 닿았거나 상자에 닿지 않는 자리다";
+        return false;
+    }
+    int armed = 0;
+    bool hurt = false;
+    if (!StepRamUntilHurt(world, index, kTickLimit, armed, hurt, reason)) {
+        return false;
+    }
+    if (!hurt) {
+        reason = "상자에 닿는 자리에서 맞지 않았다";
+        return false;
+    }
+
+    // 상자 끝보다 1px 멀면 찌르기를 두 번 넘게 보는 동안 맞지 않는다
+    if (!StepUntilVulnerable(world)) {
+        reason = "무적이 끝나지 않았다";
+        return false;
+    }
+    PlacePlayer(world, Left(reach) - 1.0f - pw, kFloorTop - ph);
+    armed = 0;
+    int cycles = 0;
+    for (int t = 0; t < kTickLimit && cycles < 2; ++t) {
+        const int before = armed;
+        if (!StepRamUntilHurt(world, index, 1, armed, hurt, reason)) {
+            return false;
+        }
+        if (hurt) {
+            reason = "상자 끝보다 먼 자리에서 맞았다";
+            return false;
+        }
+        // 켜진 구간이 끝날 때마다 한 번으로 센다
+        loomzero::HitBox box;
+        cycles += (armed > before && !world.MobAttackBox(boss, box)) ? 1 : 0;
+    }
+    if (cycles < 2) {
+        reason = "검사 배치가 틀렸다: 찌르기를 두 번 보지 못했다";
+        return false;
+    }
+
+    // 오른쪽에 세우면 다음 찌르기부터 오른쪽을 보고, 상자가 몸통 오른쪽 밖으로 나가 맞힌다
+    PlacePlayer(world, Right(boss.body) + 1.0f, kFloorTop - ph);
+    if (!StepRamUntilHurt(world, index, kTickLimit, armed, hurt, reason)) {
+        return false;
+    }
+    loomzero::HitBox mirrored;
+    if (!hurt || boss.body.facing != 1) {
+        reason = "오른쪽을 본 보스의 공격 상자에 맞지 않았다";
+        return false;
+    }
+    for (int t = 0; t < kTickLimit && !world.MobAttackBox(boss, mirrored); ++t) {
+        world.Step(Hold(0));
+    }
+    if (!(Right(mirrored) > Right(boss.body)) ||
+        std::abs((Right(mirrored) - boss.body.x) - (boss.body.x - Left(reach))) > kEps) {
+        reason = "오른쪽을 본 보스의 공격 상자가 몸통 가운데를 지나는 축에 비친 자리가 아니다";
+        return false;
+    }
+    // 보스 시트는 체력이 절반 이하일 때 겹치는 금 태그를 갖는다
+    if (set.FindClip(loomzero::kDamagedOverlayTag) < 0) {
+        reason = "보스 시트에 금(cracks) 태그가 없다";
+        return false;
+    }
+    return NoRuntimeErrors(world.RuntimeErrors(), reason);
+}
+
 }  // namespace
 
 void RunLoomZeroTests(int& passed, int& failed) {
@@ -5103,4 +5840,12 @@ void RunLoomZeroTests(int& passed, int& failed) {
     RunTest("LoomZero/turret_fires_at_player", RunTurretFiresAtPlayerTest, passed, failed);
     RunTest("LoomZero/turret_needs_sight", RunTurretNeedsSightTest, passed, failed);
     RunTest("LoomZero/turret_open_anim", RunTurretOpenAnimTest, passed, failed);
+    RunTest("LoomZero/boss_room_lock", RunBossRoomLockTest, passed, failed);
+    RunTest("LoomZero/boss_respawn", RunBossRespawnTest, passed, failed);
+    RunTest("LoomZero/boss_not_culled", RunBossNotCulledTest, passed, failed);
+    RunTest("LoomZero/boss_room_rules", RunBossRoomRulesTest, passed, failed);
+    RunTest("LoomZero/boss_room_project", RunBossRoomProjectTest, passed, failed);
+    RunTest("LoomZero/boss_host_functions", RunBossHostFunctionsTest, passed, failed);
+    RunTest("LoomZero/boss_phase_watch", RunBossPhaseWatchTest, passed, failed);
+    RunTest("LoomZero/mob_attack_box", RunMobAttackBoxTest, passed, failed);
 }

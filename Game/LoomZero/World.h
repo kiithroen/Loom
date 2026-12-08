@@ -74,7 +74,9 @@ struct Mob {
     int spawnPoint = -1;     // 띄운 방 스폰 지점의 인덱스
     int hp = 1;              // 스크립트가 SetHp 로 정한다. 0 이하가 되면 쓰러진다
     int flashTicks = 0;      // 맞고 번쩍이는 남은 틱(그리기용)
+    int maxHp = 1;           // SetHp 가 hp 와 함께 정한다(보스 체력 칸, 페이즈 조건, 금 그림)
     int contactDamage = 0;   // 플레이어와 겹치면 주는 피해. 스크립트가 SetContactDamage 로 정한다
+    bool boss = false;       // 보스 스폰에서 띄웠는지. 보스는 화면 밖으로 나가도 지우지 않는다
     bool guarded = false;    // 켜져 있으면 맞은 플레이어 샷을 피해 없이 튕겨 낸다. 베기에는 듣지 않는다. 스크립트가 SetGuard 로 정한다
     bool stress = false;     // 부하 시험으로 띄운 Walker. 스폰 지점이 없다(spawnPoint = -1)
     CharacterAnim anim;      // 띄운 스크립트 이름의 시트로 묶고, World 가 틱 끝마다 MobAnimTag(스크립트가 덮었으면 그 태그)를 튼다
@@ -217,6 +219,11 @@ public:
     int CurrentRoomIndex() const { return current_; }
     const std::vector<Room>& Rooms() const { return rooms_; }
     const Transition& CurrentTransition() const { return transition_; }
+    // 지금 방에 쓰러뜨리지 않은 보스 스폰이 있으면 문이 잠긴다(전환이 시작되지 않는다)
+    bool DoorsLocked() const;
+    bool BossDefeated(int roomIndex) const { return bossDefeated_[static_cast<size_t>(roomIndex)] != 0; }
+    // 지금 방에 살아 있는 보스. 없으면 nullptr
+    const Mob* FindBoss() const;
     // 그릴 때 쓰는 문 열림 정도(0 닫힘 ~ 1 열림). 지금 전환이 지나는 문만 열린다
     float DoorOpenAmount(int roomIndex, int side) const;
     const Player& PlayerState() const { return player_; }
@@ -232,6 +239,9 @@ public:
     // 베는 중이고 플레이어 시트의 공격 상자(kAttackBox)가 지금 프레임에서 켜져 있으면 out 에 월드 사각형을 넣고 true 다.
     // 시트 피벗을 몸통 아래 가운데에 두고 그림과 같이 뒤집는다. 베는 중이 아니거나 상자가 꺼져 있으면 false 이고 out 은 그대로다
     bool PlayerAttackBox(HitBox& out) const;
+    // 잡몹 시트의 공격 상자(kAttackBox)가 지금 프레임에서 켜져 있으면 out 에 월드 사각형을 넣고 true 다.
+    // 시트 피벗을 몸통 아래 가운데에 두고 그림과 같이 뒤집는다. 시트가 없거나 꺼져 있으면 false 이고 out 은 그대로다
+    bool MobAttackBox(const Mob& mob, HitBox& out) const;
     // 읽은 캐릭터 시트(LoadSprites). 플레이어, SpawnGlyphs 순서다. 읽기 전에는 비어 있다
     const std::vector<CharacterSheet>& Sprites() const { return sprites_; }
     const framework::ObjectTable<Mob>& Mobs() const { return mobs_; }
@@ -323,6 +333,7 @@ private:
     framework::FxPulse aberration_;      // 문 전환 중에도 줄어든다. Respawn 이 지운다
     std::vector<SpawnState> spawnStates_;  // 지금 방 spawns 와 같은 순서
     RespawnPoint respawn_;
+    std::vector<uint8_t> bossDefeated_ = {0};  // rooms_ 와 같은 순서. Reset 이 지운다
     int cameraX_ = 0;
     int cameraY_ = 0;
     bool jumpWasHeld_ = false;

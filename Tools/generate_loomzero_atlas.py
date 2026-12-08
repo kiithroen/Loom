@@ -447,8 +447,10 @@ def door_sprites():
         if y % 8 == 3:
             post.put(1, y, "6")
     slat = Grid(12, 4).layer(["666666666666", "555555555555", "444444444444", "333333333333"])
+    slat_locked = Grid(12, 4).layer(["RRRRRRRRRRRR", "RRRRRRRRRRRR", "rrrrrrrrrrrr", "000000000000"])
     rim = Grid(12, 2).layer(["yyyyyyyyyyyy", "nnnnnnnnnnnn"])
-    return {"DoorPost": post, "Shutter": slat, "ShutterRim": rim}
+    rim_locked = Grid(12, 2).layer(["oooooooooooo", "rrrrrrrrrrrr"])
+    return {"DoorPost": post, "Shutter": slat, "ShutterLocked": slat_locked, "ShutterRim": rim, "ShutterRimLocked": rim_locked}
 
 
 def torch_sprites():

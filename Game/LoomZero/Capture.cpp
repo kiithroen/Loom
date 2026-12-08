@@ -1,6 +1,6 @@
 // LoomZero 화면 확인용 캡처 도구(데스크톱 전용). 숨긴 창에서 정해진 입력으로 월드를 돌려 정해진 틱의 화면을 한 장의 PNG 시트로 모은다.
 // 게임과 같은 HDR 캔버스·블룸 설정(BloomSettings)과 UI 레이어(kUiScale)로 그리고 화면 배율 kFrameScale 에서 최종 패스를 거친 화면을 찍는다.
-// 사용: loom_loomzero_capture [slash|shot|hurt|climb|pit|turret] <출력.png>. 장면을 주지 않으면 시작 방을 오른쪽으로 달리고(막히면 점프·벽점프, 정해진 틱에 대시,
+// 사용: loom_loomzero_capture [slash|shot|hurt|climb|pit|turret|boss] <출력.png>. 장면을 주지 않으면 시작 방을 오른쪽으로 달리고(막히면 점프·벽점프, 정해진 틱에 대시,
 // 바로 앞에 잡몹이 있으면 베기를 연달아 누른다), slash 는 Stage2 왼쪽 문 앞에 서서 다가오는 잡몹을 땅 베기 2연타로 쓰러뜨린 뒤 뛰어
 // 공중 베기를 하고, 베기 태그·프레임이 바뀌거나 잡몹이 맞을 때마다 판정 테두리를 덧그려 찍는다.
 // shot 은 같은 자리에서 일반 샷을 몇 발 쏜 뒤 샷 키를 눌러 모았다가 떼어 차지샷을 내는 모습을 정해진 틱에 찍는다.
@@ -8,7 +8,9 @@
 // climb 은 Stage2 오른쪽 문으로 세로로 긴 Shaft 에 들어가 오른쪽 벽을 벽점프로 올라 위쪽 턱에 선 뒤 턱에서 떨어져 바닥으로 내려오고,
 // 전환 스크롤과 카메라가 위아래로 일정 거리 움직일 때마다 찍는다. pit 은 Shaft 위쪽 출구로 Stage3 에 들어가 바닥 구덩이에 떨어져
 // 쓰러지고 방 입구에서 다시 시작하는 모습을 찍는다. turret 은 고정한 작은 방에서 닫힌 포대에 샷을 쏴 튕겨 내고, 가까이 가 포대가 열려
-// 탄을 쏘고 그 탄에 맞는 모습을 찍는다. 이 세 장면은 기대한 움직임이 나오지 않으면 실패(종료 코드 1)다
+// 탄을 쏘고 그 탄에 맞는 모습을 찍는다. boss 는 Boss 방 왼쪽 문 앞에서 보스에게 샷을 쏘며 뛰어 피하고 보스가 뿔로 찌르게 한 뒤 보스를 쓰러뜨리고,
+// 보스 등장(체력 칸), 적 탄이 날아가는 모습, 뿔 찌르기(판정 테두리와 함께), 폭발, 처치 뒤 문이 열린 모습을 찍는다.
+// turret·pit·climb·boss 는 기대한 움직임이 나오지 않으면 실패(종료 코드 1)다
 #include <algorithm>
 #include <array>
 #include <cstdlib>
@@ -92,6 +94,24 @@ constexpr int kTurretOpenAfter = 4;
 constexpr int kTurretShotAfter = 25;
 constexpr int kTurretHitSettle = 16;
 constexpr int kTurretTickLimit = 900;
+
+// boss 장면: Boss 방 왼쪽 문 앞에서 시작해 kBossShotPeriod 틱마다 샷을 쏘고, 보스가 가까우면 뛴다. 걷는 보스 앞에 플레이어를 세워 뿔 찌르기를
+// 끌어내고, 공격 상자가 처음 켜진 뒤 kBossFinishAfterArmed 틱(또는 kBossFinishTick)에 보스의 남은 체력만큼 피해를 준다. 그 전에 플레이어가 쓰러지면 실패다. 등장(kBossIntroTick), 적 탄이 처음 나온 틱과 kBossShotAfter 틱 뒤, 뿔 찌르기가 시작된 틱과
+// 공격 상자가 처음 켜진 틱(둘 다 판정 테두리를 덧그린다), 쓰러진 틱의 kBossDefeatOffsets 뒤, kBossOpenAfter 틱 뒤(폭발이 끝나고 문이 열린 뒤)를 찍는다
+constexpr std::string_view kBossRoom = "Boss";
+constexpr int kBossTickLimit = 1200;
+constexpr int kBossShotPeriod = 24;
+constexpr float kBossJumpDistance = 40.0f;
+constexpr int kBossFinishTick = 700;
+constexpr int kBossIntroTick = 2;
+constexpr int kBossShotAfter = 20;
+constexpr std::array<int, 3> kBossDefeatOffsets{0, 6, 14};
+constexpr int kBossOpenAfter = 90;
+constexpr std::string_view kBossRamTag = "ram";
+// 보스가 걷는 동안 플레이어를 보스가 보는 쪽 몸통 끝에서 이 거리(픽셀) 앞에 세워 걷기를 멈출 때 사거리 안이 되게 한다
+constexpr float kBossRamGap = 6.0f;
+// 공격 상자가 처음 켜진 틱에서 이만큼 지나면 보스를 쓰러뜨려 플레이어가 맞아 쓰러지기 전에 장면을 끝낸다
+constexpr int kBossFinishAfterArmed = 30;
 
 // 바라보는 쪽 앞에서 가장 가까운 살아 있는 잡몹 몸통까지의 틈(픽셀). 높이가 겹치는 잡몹만 보고, 없으면 큰 값이다
 float GapToMobAhead(const loomzero::World& world) {
@@ -256,6 +276,31 @@ struct ClimbBot {
     }
 };
 
+// boss 장면의 입력. 제자리에서 kBossShotPeriod 틱마다 샷을 쏘고, 보스가 가까이 오면 점프로 피한다
+loomzero::Input BossBot(const loomzero::World& world, int tick) {
+    const loomzero::Body& body = world.PlayerState().body;
+    loomzero::Input in;
+    in.shotPressed = tick % kBossShotPeriod == 0;
+    in.shotHeld = in.shotPressed;
+    in.jumpHeld = true;
+    if (const loomzero::Mob* boss = world.FindBoss()) {
+        const float gap = boss->body.x - body.x;
+        in.jumpPressed = gap < kBossJumpDistance && gap > -kBossJumpDistance;
+    }
+    return in;
+}
+
+// 살아 있는 보스의 남은 체력만큼 피해를 준다
+void FinishBoss(loomzero::World& world) {
+    const auto& mobs = world.Mobs();
+    for (size_t i = 0; i < mobs.Size(); ++i) {
+        if (mobs.IsLive(i) && mobs[i].boss) {
+            world.DamageMob(i, mobs[i].hp);
+            return;
+        }
+    }
+}
+
 }  // namespace
 
 int main(int argc, char** argv) {
@@ -266,13 +311,15 @@ int main(int argc, char** argv) {
     const bool climbScene = scene == "climb";
     const bool pitScene = scene == "pit";
     const bool turretScene = scene == "turret";
-    if (argc < 2 || argc > 3 || (argc == 3 && !slashScene && !shotScene && !hurtScene && !climbScene && !pitScene && !turretScene)) {
-        std::fprintf(stderr, "사용: loom_loomzero_capture [slash|shot|hurt|climb|pit|turret] <출력.png>\n");
+    const bool bossScene = scene == "boss";
+    if (argc < 2 || argc > 3 ||
+        (argc == 3 && !slashScene && !shotScene && !hurtScene && !climbScene && !pitScene && !turretScene && !bossScene)) {
+        std::fprintf(stderr, "사용: loom_loomzero_capture [slash|shot|hurt|climb|pit|turret|boss] <출력.png>\n");
         return 2;
     }
     const char* outPath = argv[argc - 1];
     std::span<const int> captureTicks = kRunTicks;
-    if (slashScene || hurtScene || climbScene || pitScene || turretScene) {
+    if (slashScene || hurtScene || climbScene || pitScene || turretScene || bossScene) {
         captureTicks = {};
     }
     if (shotScene) {
@@ -301,6 +348,13 @@ int main(int argc, char** argv) {
     // climb 은 Stage2 오른쪽 문 앞, pit 은 Shaft 오른쪽 문 앞(위쪽 턱)에서 시작해 오른쪽으로 달려 다음 방으로 넘어간다
     const std::string_view warpRoom = climbScene ? kClimbFromRoom : (pitScene ? kClimbRoom : kSlashRoom);
     const int warpSide = climbScene || pitScene ? 1 : -1;
+    if (bossScene && !WarpToDoor(world, kBossRoom, -1)) {
+        std::fprintf(stderr, "%s 방이나 그 왼쪽 문이 없다\n", std::string(kBossRoom).c_str());
+        art.Unload();
+        framework::UnloadDebugFont();
+        CloseWindow();
+        return 1;
+    }
     if ((slashScene || shotScene || climbScene || pitScene) && !WarpToDoor(world, warpRoom, warpSide)) {
         std::fprintf(stderr, "%s 방이나 그 문이 없다\n", std::string(warpRoom).c_str());
         art.Unload();
@@ -337,10 +391,19 @@ int main(int argc, char** argv) {
         int turretOpenTick = -1;            // turret 장면: 포대가 처음 열린 틱
         int turretShotTick = -1;            // turret 장면: 적 탄이 처음 나온 틱
         int turretHitTick = -1;             // turret 장면: 플레이어가 처음 맞은 틱
+        bool bossSeen = false;              // boss 장면: 보스가 나왔는지
+        bool lockedWhileAlive = true;       // boss 장면: 보스가 살아 있는 동안 늘 문이 잠겨 있었는지
+        bool bossWasAlive = false;
+        int bossShotTick = -1;              // boss 장면: 적 탄이 처음 나온 틱
+        int bossRamTick = -1;               // boss 장면: 뿔 찌르기가 처음 시작된 틱
+        int bossArmedTick = -1;             // boss 장면: 보스 공격 상자가 처음 켜진 틱
+        int bossDefeatTick = -1;            // boss 장면: 보스가 쓰러진 틱
+        bool bossPlayerDied = false;        // boss 장면: 보스가 쓰러지기 전에 플레이어가 쓰러졌는지
         bool sceneDone = false;
         for (int tick = 1; !airSlashDone && !sceneDone; ++tick) {
             int limit = slashScene ? kSlashTickLimit : (hurtScene && hurtCaptureTicks.empty() ? kHurtTickLimit : 0);
             limit = climbScene ? kClimbTickLimit : (pitScene ? kPitTickLimit : (turretScene ? kTurretTickLimit : limit));
+            limit = bossScene ? kBossTickLimit : limit;
             if (tick > (limit > 0 ? limit : captureTicks.back())) {
                 break;
             }
@@ -355,11 +418,23 @@ int main(int argc, char** argv) {
                 in = climbBot.Next(world, tick);
             } else if (turretScene) {
                 in = TurretBot(world, tick);
+            } else if (bossScene) {
+                in = BossBot(world, tick);
             } else if (pitScene) {
                 // 구덩이에 떨어져 쓰러질 때까지 오른쪽으로 달리고, 다시 시작한 뒤에는 서 있는다
                 in.moveX = pitDeathTick < 0 ? 1 : 0;
             } else {
                 in = RunRightBot(world, lastX, tick);
+            }
+            if (bossScene && bossRamTick < 0) {
+                // 걷는 보스 바로 앞에 세워 두면 걷기를 멈출 때 사거리 안이라 뿔로 찌른다. 찌르기가 시작되면 그 자리에 둔다
+                const loomzero::Mob* boss = world.FindBoss();
+                if (boss != nullptr && boss->walkSpeed != 0.0f) {
+                    const loomzero::Body& b = boss->body;
+                    const loomzero::Body& p = world.PlayerState().body;
+                    const float edge = b.x + static_cast<float>(b.facing) * b.w * 0.5f;
+                    world.TeleportPlayer(edge + static_cast<float>(b.facing) * (kBossRamGap + p.w * 0.5f), p.y);
+                }
             }
             lastX = world.PlayerState().body.x;
             const int hpBefore = world.PlayerState().hp;
@@ -467,7 +542,50 @@ int main(int argc, char** argv) {
                           at(turretHitTick, 0);
                 sceneDone = turretHitTick >= 0 && tick >= turretHitTick + kTurretHitSettle;
             }
+            bool showBoxes = slashScene;
+            if (bossScene) {
+                if (world.PlayerState().deadTicks > 0 && bossDefeatTick < 0) {
+                    bossPlayerDied = true;
+                }
+                if (tick == kBossFinishTick || (bossArmedTick >= 0 && tick == bossArmedTick + kBossFinishAfterArmed)) {
+                    FinishBoss(world);
+                }
+                const loomzero::Mob* boss = world.FindBoss();
+                if (boss != nullptr) {
+                    bossSeen = true;
+                    lockedWhileAlive = lockedWhileAlive && world.DoorsLocked();
+                }
+                if (bossWasAlive && boss == nullptr && bossDefeatTick < 0 && world.BossDefeated(world.CurrentRoomIndex())) {
+                    bossDefeatTick = tick;
+                }
+                bossWasAlive = boss != nullptr;
+                const bool ramming = boss != nullptr && boss->anim.animator.Current() == kBossRamTag;
+                loomzero::HitBox attack;
+                const bool armed = boss != nullptr && world.MobAttackBox(*boss, attack);
+                if (!world.EnemyShots().empty() && bossShotTick < 0) {
+                    bossShotTick = tick;
+                }
+                bool ramShot = false;
+                if (ramming && bossRamTick < 0) {
+                    bossRamTick = tick;
+                    ramShot = true;
+                }
+                if (armed && bossArmedTick < 0) {
+                    bossArmedTick = tick;
+                    ramShot = true;
+                }
+                auto at = [tick](int from, int after) { return from >= 0 && tick == from + after; };
+                bool defeatShot = false;
+                for (int offset : kBossDefeatOffsets) {
+                    defeatShot = defeatShot || at(bossDefeatTick, offset);
+                }
+                capture = tick == kBossIntroTick || at(bossShotTick, 0) || at(bossShotTick, kBossShotAfter) || ramShot || defeatShot ||
+                          at(bossDefeatTick, kBossOpenAfter);
+                showBoxes = ramShot;
+                sceneDone = bossDefeatTick >= 0 && tick >= bossDefeatTick + kBossOpenAfter;
+            }
             if (capture) {
+                overlay.hitBoxes = showBoxes;
                 canvas.SetAberration(world.Aberration().Amplitude());
                 canvas.Begin();
                 loomzero::RenderWorld(world, art, overlay);
@@ -514,6 +632,14 @@ int main(int argc, char** argv) {
                     const bool closed = world.Mobs().Size() > 0 && (*world.Mobs().begin()).guarded;
                     std::snprintf(label, sizeof(label), "t%d shots %zu%s enemy %zu hp %d%s", tick, world.Shots().size(),
                                   bouncedNow ? " B" : "", world.EnemyShots().size(), player.hp, closed ? " G" : "");
+                } else if (bossScene) {
+                    // 보스 장면: 보스 체력/최대 체력(없으면 -), 문이 잠겼으면 L, 막는 중이면 G, 공격 상자가 켜졌으면 A, 적 탄 수, 플레이어 체력
+                    const loomzero::Mob* boss = world.FindBoss();
+                    loomzero::HitBox attack;
+                    const bool armed = boss != nullptr && world.MobAttackBox(*boss, attack);
+                    std::snprintf(label, sizeof(label), "t%d boss %d/%d%s%s%s enemy %zu hp %d", tick, boss ? boss->hp : -1,
+                                  boss ? boss->maxHp : -1, world.DoorsLocked() ? " L" : "", boss && boss->guarded ? " G" : "",
+                                  armed ? " A" : "", world.EnemyShots().size(), player.hp);
                 } else if (pitScene) {
                     // 구덩이 장면: 카메라 x, y, 발 높이, 체력. 쓰러져 있으면 다시 시작까지 남은 틱
                     if (player.deadTicks > 0) {
@@ -538,6 +664,21 @@ int main(int argc, char** argv) {
             std::fprintf(stderr, "turret 장면: 닫힌 포대가 샷을 튕기고(%s) 열려 탄을 쏘지(%s) 못했다\n", turretBounceTick >= 0 ? "튕김" : "안 튕김",
                          turretShotTick >= 0 ? "쏨" : "안 쏨");
             code = 1;
+        }
+        if (bossScene) {
+            if (bossPlayerDied) {
+                std::fprintf(stderr, "boss 장면: 보스가 쓰러지기 전에 플레이어가 쓰러졌다\n");
+                code = 1;
+            }
+            if (!bossSeen || !lockedWhileAlive || bossDefeatTick < 0 || world.DoorsLocked() ||
+                !world.BossDefeated(world.CurrentRoomIndex())) {
+                std::fprintf(stderr, "boss 장면: 보스가 나오고(%s) 살아 있는 동안 문이 잠기고(%s) 쓰러져 처치가 적혀 문이 열리지(%s) 못했다\n",
+                             bossSeen ? "나옴" : "안 나옴", lockedWhileAlive ? "잠김" : "안 잠김", bossDefeatTick >= 0 ? "열림" : "안 열림");
+                code = 1;
+            }
+            if (bossRamTick < 0) {
+                std::fprintf(stderr, "boss 장면: 뿔 찌르기를 보지 못해 그 장면은 건너뛰었다\n");
+            }
         }
         if (hurtScene && hurtCaptureTicks.empty()) {
             std::fprintf(stderr, "hurt 장면: %d 틱 안에 맞지 않았다\n", kHurtTickLimit);

@@ -27,6 +27,7 @@ struct SpawnPoint {
     int tx = 0;
     int ty = 0;
     std::string script;
+    bool boss = false;  // 보스 스폰. 보스가 살아 있는 방은 문이 잠기고, 쓰러뜨린 보스는 다시 나오지 않는다
 
     bool operator==(const SpawnPoint&) const = default;
 };
@@ -35,6 +36,7 @@ struct SpawnPoint {
 struct SpawnGlyph {
     char glyph;
     const char* script;
+    bool boss;
 };
 std::span<const SpawnGlyph> SpawnGlyphs();
 
@@ -97,6 +99,7 @@ struct Room {
     int playerTx = 0;
     int playerTy = 0;
     std::vector<SpawnPoint> spawns;  // 방 텍스트를 위에서 아래로, 줄마다 왼쪽에서 오른쪽으로 읽은 순서
+    int bossSpawn = -1;              // spawns 안의 보스 스폰 인덱스. 방마다 하나까지이고, 보스 방에는 구덩이(바닥 줄의 빈칸)가 없다
     std::vector<Door> doors;         // 왼쪽 문, 오른쪽 문 순서. 쪽마다 하나까지
     std::vector<Torch> torches;      // 방 텍스트를 위에서 아래로, 줄마다 왼쪽에서 오른쪽으로 읽은 순서
     // 그리는 타일. 뒷벽 패스는 어둡게 깔고 횃불 뒤에, 칸 패스는 림 라이트를 켜고 그 위에 그린다. 앞의 타일이 아래다.
