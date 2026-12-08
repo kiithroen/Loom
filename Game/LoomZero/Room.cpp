@@ -221,6 +221,16 @@ uint32_t CellHash(int tx, int ty) {
     return h ^ (h >> 16);
 }
 
+int AutoBackTileId(int tx, int ty) {
+    const uint32_t h = CellHash(tx, ty);
+    return tileset::kBack[h % 89 == 0 ? 2 : (h % 9 == 0 ? 1 : 0)].id;
+}
+
+int AutoStoneTileId(int tx, int ty, int exposedMask) {
+    const int variant = CellHash(tx, ty) % 6 == 0 ? 1 : 0;
+    return tileset::kStone[variant * 16 + exposedMask].id;
+}
+
 void AutoBackTiles(const Room& room, std::vector<RoomTile>& out) {
     out.clear();
     for (int ty = 0; ty < room.height; ++ty) {
@@ -228,9 +238,7 @@ void AutoBackTiles(const Room& room, std::vector<RoomTile>& out) {
             if (room.IsWall(tx, ty)) {
                 continue;
             }
-            const uint32_t h = CellHash(tx, ty);
-            const int back = h % 89 == 0 ? 2 : (h % 9 == 0 ? 1 : 0);
-            out.push_back({tx * kTileSize, ty * kTileSize, tileset::kBack[back].id});
+            out.push_back({tx * kTileSize, ty * kTileSize, AutoBackTileId(tx, ty)});
             if (room.IsWall(tx, ty - 1)) {
                 out.push_back({tx * kTileSize, ty * kTileSize, tileset::kBackShadow.id});
             }
@@ -276,8 +284,7 @@ void AutoFrontTiles(const Room& room, std::vector<RoomTile>& out) {
             if (room.IsWall(tx, ty)) {
                 const int mask = (room.WallExposed(tx, ty, 0, -1) ? 1 : 0) | (room.WallExposed(tx, ty, 1, 0) ? 2 : 0) |
                                  (room.WallExposed(tx, ty, 0, 1) ? 4 : 0) | (room.WallExposed(tx, ty, -1, 0) ? 8 : 0);
-                const int variant = CellHash(tx, ty) % 6 == 0 ? 1 : 0;
-                out.push_back({x, y, tileset::kStone[variant * 16 + mask].id});
+                out.push_back({x, y, AutoStoneTileId(tx, ty, mask)});
                 continue;
             }
             if (const framework::TileShape shape = room.ShapeAt(tx, ty); framework::IsSlope(shape)) {

@@ -157,6 +157,9 @@ bool AppendLdtkRooms(std::string_view source, std::string_view json, std::vector
 // 위에서 아래로, 줄마다 왼쪽에서 오른쪽 순서로 out 을 채운다
 void AutoBackTiles(const Room& room, std::vector<RoomTile>& out);
 void AutoFrontTiles(const Room& room, std::vector<RoomTile>& out);
+// 오토타일이 칸 (tx, ty) 에 고르는 뒷벽 타일과, 트인 쪽 마스크가 exposedMask 인 돌 타일의 번호. 방 밖 칸을 같은 규칙으로 이어 그릴 때도 쓴다
+int AutoBackTileId(int tx, int ty);
+int AutoStoneTileId(int tx, int ty, int exposedMask);
 
 // 방 묶음의 문 연결을 확인하고 targetRoom 을 채운다. 시작점이 있는 방은 정확히 하나여야 하고, 문이 가리키는 방은 묶음에 있어야 하며,
 // 그 방의 반대쪽 문이 같은 칸 수를 차지하고(높이는 달라도 된다) 이 방을 가리켜야 한다. start 에 시작 방 인덱스를 돌려준다

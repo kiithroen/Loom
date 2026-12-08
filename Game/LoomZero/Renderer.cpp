@@ -105,6 +105,60 @@ TileSpan VisibleTiles(const Room& room, const View& view) {
             std::min(room.height - 1, framework::WorldToTile(static_cast<float>(top + kViewHeight), kTileSize))};
 }
 
+// 방 전환 스크롤 중 화면에 걸친 칸을 지금 방 칸 좌표의 한 격자로 본다. 옛 방은 (offsetTx, offsetTy) 칸에 붙는다
+// (Transition::prevOffsetX·prevOffsetY 는 칸 크기의 배수다). 두 방은 좌우로 맞붙으므로 화면 안 칸의 열은 늘 한 방에 속하고,
+// 그 방의 위아래 밖인 칸이 틈이다. 틈은 그 열의 가장 가까운 방 줄(아래 틈은 맨 아래 줄, 위 틈은 맨 위 줄)이 벽인지를 이어 받아,
+// 구덩이 열 아래는 뚫린 채로, 나머지는 돌로 찬 채로 이어진다
+struct TransitionGrid {
+    const Room& room;
+    const Room& prev;
+    int offsetTx = 0;
+    int offsetTy = 0;
+
+    // 칸 (tx, ty) 의 열을 가진 방과 그 방 칸 좌표. 틈이면 y 가 방 위아래 밖이다
+    struct Cell {
+        const Room* room = nullptr;
+        int x = 0;
+        int y = 0;
+    };
+    Cell At(int tx, int ty) const {
+        if (tx >= 0 && tx < room.width) {
+            return {&room, tx, ty};
+        }
+        return {&prev, tx - offsetTx, ty - offsetTy};
+    }
+    bool IsGap(int tx, int ty) const {
+        const Cell c = At(tx, ty);
+        return c.y < 0 || c.y >= c.room->height;
+    }
+    bool IsWall(int tx, int ty) const {
+        const Cell c = At(tx, ty);
+        return c.room->IsWall(c.x, std::clamp(c.y, 0, c.room->height - 1));
+    }
+};
+
+TransitionGrid MakeTransitionGrid(const World& world, const Transition& transition) {
+    return {world.CurrentRoom(), world.Rooms()[static_cast<size_t>(transition.fromRoom)],
+            framework::WorldToTile(transition.prevOffsetX, kTileSize), framework::WorldToTile(transition.prevOffsetY, kTileSize)};
+}
+
+// 화면(HUD 아래 방 영역)에 걸친 틈 칸마다 visit(tx, ty) 를 부른다
+template <typename Visit>
+void ForEachGapTile(const TransitionGrid& grid, const View& view, Visit visit) {
+    const int top = view.y + kHudHeight;
+    const int tx0 = framework::WorldToTile(static_cast<float>(view.x), kTileSize);
+    const int tx1 = framework::WorldToTile(static_cast<float>(view.x + kVirtualWidth - 1), kTileSize);
+    const int ty0 = framework::WorldToTile(static_cast<float>(top), kTileSize);
+    const int ty1 = framework::WorldToTile(static_cast<float>(top + kViewHeight - 1), kTileSize);
+    for (int ty = ty0; ty <= ty1; ++ty) {
+        for (int tx = tx0; tx <= tx1; ++tx) {
+            if (grid.IsGap(tx, ty)) {
+                visit(tx, ty);
+            }
+        }
+    }
+}
+
 // --- 아틀라스가 없을 때의 도형 그리기 -------------------------------------------------------------------------
 
 // 가운데 기준 사각형을 왼쪽 위 모서리부터 칠한다
@@ -168,6 +222,16 @@ void DrawRoomShapes(const World& world, int roomIndex, const View& view) {
         DrawRectangle(x, y, 2, h, kDoorPost);
         DrawRectangle(x + kTileSize - 2, y, 2, h, kDoorPost);
     }
+}
+
+// 전환 틈 칸 중 벽인 칸을 벽 색으로 칠한다
+void DrawGapShapes(const World& world, const Transition& transition, const View& view) {
+    const TransitionGrid grid = MakeTransitionGrid(world, transition);
+    ForEachGapTile(grid, view, [&](int tx, int ty) {
+        if (grid.IsWall(tx, ty)) {
+            DrawRectangle(TileScreenX(tx, view), TileScreenY(ty, view), kTileSize, kTileSize, kWall);
+        }
+    });
 }
 
 void DrawActorShapes(const World& world, const View& view) {
@@ -389,6 +453,42 @@ void DrawRoom(const SpriteSheet& sheet, const World& world, int roomIndex, const
     framework::ResetSpriteMaterial();
 }
 
+// 전환 틈 칸을 방 오토타일과 같은 규칙으로 메운다. 뚫린 칸은 뒷벽 패스, 벽 칸은 칸 패스 재질로 그리고, 타일 무늬는 그 열을 가진 방
+// 칸 좌표로 고른다. 방 가장자리 돌은 방 밖을 고체로 보고 그려지므로(Room::IsSolid) 틈의 돌과 이음매 없이 이어진다
+void DrawGapTiles(const SpriteSheet& sheet, const World& world, const Transition& transition, const View& view) {
+    const TransitionGrid grid = MakeTransitionGrid(world, transition);
+    framework::SpriteMaterial backWall;
+    backWall.brightness = kBackWallBrightness;
+    backWall.diffuse = kBackWallDiffuse;
+    framework::SetSpriteMaterial(backWall);
+    ForEachGapTile(grid, view, [&](int tx, int ty) {
+        if (grid.IsWall(tx, ty)) {
+            return;
+        }
+        const TransitionGrid::Cell c = grid.At(tx, ty);
+        sheet.DrawTileId(AutoBackTileId(c.x, c.y), TileScreenX(tx, view), TileScreenY(ty, view));
+        if (grid.IsWall(tx, ty - 1)) {
+            sheet.DrawTileId(tileset::kBackShadow.id, TileScreenX(tx, view), TileScreenY(ty, view));
+        }
+    });
+    framework::SpriteMaterial tiles;
+    tiles.brightness = kTileBrightness;
+    tiles.diffuse = kTileDiffuse;
+    tiles.rim = kTileRim;
+    tiles.rimWidth = kTileRimWidth;
+    framework::SetSpriteMaterial(tiles);
+    ForEachGapTile(grid, view, [&](int tx, int ty) {
+        if (!grid.IsWall(tx, ty)) {
+            return;
+        }
+        const int mask = (grid.IsWall(tx, ty - 1) ? 0 : 1) | (grid.IsWall(tx + 1, ty) ? 0 : 2) | (grid.IsWall(tx, ty + 1) ? 0 : 4) |
+                         (grid.IsWall(tx - 1, ty) ? 0 : 8);
+        const TransitionGrid::Cell c = grid.At(tx, ty);
+        sheet.DrawTileId(AutoStoneTileId(c.x, c.y, mask), TileScreenX(tx, view), TileScreenY(ty, view));
+    });
+    framework::ResetSpriteMaterial();
+}
+
 void DrawActors(const SpriteSheet& sheet, const World& world, const View& view) {
     const int64_t tick = world.TickCount();
     UseCharacterRim(true);
@@ -463,8 +563,10 @@ void RenderWorld(const World& world, const SpriteSheet& sheet, const RenderOverl
         if (transition.phase == TransitionPhase::Scrolling) {
             if (sheet.IsLoaded()) {
                 DrawRoom(sheet, world, transition.fromRoom, prevView);
+                DrawGapTiles(sheet, world, transition, view);
             } else {
                 DrawRoomShapes(world, transition.fromRoom, prevView);
+                DrawGapShapes(world, transition, view);
             }
         }
         if (sheet.IsLoaded()) {
