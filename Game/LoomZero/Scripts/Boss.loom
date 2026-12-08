@@ -63,7 +63,7 @@ script Boss
                     }
                     wait 0.3s;
                     FacePlayer();
-                    FireSpread(PlayerPos() - self.Pos, 3, 15.0, SHOT_SPEED, SHOT_DAMAGE);
+                    FireSpread(PlayerPos() - self.Pos, 3, 15.0, SHOT_SPEED, SHOT_DAMAGE, ShotKind.Normal);
                     wait 0.7s;
                 }
             }
@@ -105,7 +105,7 @@ script Boss
             track
             {
                 wait 0.3s;
-                FireSpread(PlayerPos() - self.Pos, 8, 360.0/8, SHOT_SPEED + 24.0, SHOT_DAMAGE);
+                FireSpread(PlayerPos() - self.Pos, 8, 360.0/8, SHOT_SPEED + 24.0, SHOT_DAMAGE, ShotKind.Normal);
                 wait 0.9s;
             }
             go Phase2;

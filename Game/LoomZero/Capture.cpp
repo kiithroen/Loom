@@ -15,8 +15,9 @@
 // spike 는 고정한 작은 방(바닥·천장·벽 가시 띠)에서 오른쪽으로 달려 바닥 가시 위로 뛰어 내려앉아 쓰러지고 다시 시작하는 모습을 찍는다.
 // practice 는 프로젝트의 Practice 방으로 워프해(WarpToRoom) 표적이 플레이어를 겨냥해 쏘게 하고(godMode·무적 켬), 디버그로 Walker 와 Turret 을 띄운 뒤
 // 플레이어가 Walker 에게 다가가 샷과 베기를 하는 모습을 찍는다(방 전체, 날아가는 적 탄, 맞는 모습).
-// cut 은 고정한 작은 방에서 표적이 곧은 탄을 쏘게 하고, 탄이 몸통 앞에 올 때마다 베어 지우기를 몇 번 되풀이한다. 지운 틱(판정 테두리와 함께)과
-// 그 뒤 지운 자리의 불꽃이 퍼지는 모습을 찍는다.
+// cut 은 고정한 작은 방에서 표적이 곧은 탄을 쏘게 하고, 탄이 몸통 앞에 올 때마다 베어 Normal 탄을 몇 번 지운 뒤 못 베는 Hard 탄으로 바꿔
+// 같은 식으로 벤다. Normal 탄을 지운 틱과 처음 지운 뒤 불꽃이 퍼지는 모습, Hard 탄이 베기 상자에 튕긴 틱과 상자를 지나 몸으로 가는 모습,
+// Hard 탄에 맞은 틱을 찍는다(지운 틱·튕긴 틱·맞은 틱은 판정 테두리와 함께).
 // justdash 는 고정한 작은 방에서 표적이 곧은 탄을 쏘게 하고, 첫 탄은 가까이 왔을 때 탄 쪽으로 대시해 회피 창 안에 겹치게 해 저스트 대시에 성공하고,
 // 성공 무적·창 간격이 끝난 뒤 오는 탄은 멀 때 일찍 대시해 창이 지난 뒤 겹치게 해 맞는다. 두 대시를 시작한 틱, 성공한 틱과 히트스톱,
 // 옅어지는 잔상(성공 무적 반짝임), 둘째 대시의 창이 닫힌 틱, 맞은 틱을 찍는다.
@@ -120,8 +121,10 @@ constexpr int kTurretTickLimit = 900;
 // 다가가 kPracticeShotPeriod 틱마다 샷을, kPracticeAttackPeriod 틱마다 베기를 누른다. 첫 틱, 적 탄이 처음 나온 kPracticeShotAfter 틱 뒤,
 // 잡몹이 처음 맞은 틱과 kPracticeHitAfter 틱 뒤를 찍고 kPracticeTickLimit 안에 적 탄이 나가지 않으면 실패다
 // cut 장면: kCutRoomText 의 표적(Dummy)이 kCutFireInterval 틱마다 플레이어 쪽으로 곧은 탄(샷 속도의 절반)을 쏜다. 베지 않는 동안
-// 적 탄 앞끝과 몸통 앞끝 사이가 kCutReach 안에 오면 베기를 눌러 켜진 베기 상자에 닿게 해 지운다. 지울 때마다 그 틱부터 kCutOffsets 틱 뒤를
-// 찍고(지운 틱은 판정 테두리와 함께), kCutCount 번 지운 뒤 끝낸다. kCutTickLimit 안에 kCutCount 번 지우지 못하거나 그 사이 맞으면 실패다
+// 적 탄 앞끝과 몸통 앞끝 사이가 kCutReach 안에 오면 베기를 눌러 켜진 베기 상자에 닿게 한다. 처음 kCutCount 발은 Normal 탄이라 지워지고,
+// 그 뒤로는 Hard 탄이라 상자에 튕긴 뒤 지나가 플레이어를 맞힌다(Hard 구간에서는 맞는 것이 정상이다). 처음 지운 틱부터 kCutOffsets 틱 뒤,
+// 나머지 지운 틱, Hard 탄이 처음 튕긴 틱부터 kDeflectOffsets 틱 뒤, 튕긴 뒤 처음 맞은 틱을 찍는다(지운 틱·튕긴 틱·맞은 틱은 판정 테두리와 함께).
+// kCutTickLimit 안에 Normal 탄을 kCutCount 번 지우지 못하거나 그 사이 맞거나, Hard 탄이 지워지거나 튕기지 않거나 튕긴 뒤 맞히지 않으면 실패다
 constexpr std::string_view kCutRoomText =
     "####################\n"
     "#..................#\n"
@@ -137,6 +140,7 @@ constexpr int kCutFireInterval = 50;
 constexpr float kCutReach = 20.0f;
 constexpr std::array<int, 3> kCutOffsets{0, 3, 6};
 constexpr size_t kCutCount = 3;
+constexpr std::array<int, 3> kDeflectOffsets{0, 2, 4};
 constexpr int kCutTickLimit = 600;
 // justdash 장면: kJustDashRoomText 의 표적(Dummy)이 kJustDashFireInterval 틱마다 플레이어 쪽으로 곧은 탄(샷 속도의 절반)을 쏜다. 땅에 선 채
 // 적 탄 앞끝과 피격 판정 앞끝 사이가 kJustDashNearReach 안에 오면 탄 쪽으로 대시해 회피 창 안에 겹치게 하고(성공), 성공 무적·대시·창 간격이
@@ -809,8 +813,12 @@ int main(int argc, char** argv) {
         bool spikeDeathOnSpike = false;     // spike 장면: 체력이 가득하고 방 안에서(구덩이가 아니라) 쓰러졌는지
         int practiceShotTick = -1;          // practice 장면: 적 탄이 처음 나온 틱
         int practiceHitTick = -1;           // practice 장면: 잡몹이 처음 맞은 틱
-        std::vector<int> cutTicks;          // cut 장면: 적 탄을 지운 틱(지운 순서)
-        bool cutHurt = false;               // cut 장면: 맞은 적이 있는지
+        std::vector<int> cutTicks;          // cut 장면: Normal 탄을 지운 틱(지운 순서, kCutCount 개까지)
+        bool cutHurt = false;               // cut 장면: Normal 탄을 kCutCount 번 지우기 전에 맞았는지
+        int cutFired = 0;                   // cut 장면: 표적이 쏜 탄 수
+        bool hardCut = false;               // cut 장면: Normal 탄을 다 지운 뒤(Hard 탄만 남은 뒤) 지우기가 났는지
+        int deflectTick = -1;               // cut 장면: Hard 탄이 처음 튕긴 틱
+        int hardHitTick = -1;               // cut 장면: Hard 탄이 튕긴 뒤 처음 맞은 틱
         JustDashBot justDashBot;
         int dodgeTick = -1;                 // justdash 장면: 처음 저스트 대시에 성공한 틱
         int dodgeCount = 0;                 // justdash 장면: 저스트 대시에 성공한 횟수
@@ -1062,22 +1070,43 @@ int main(int argc, char** argv) {
                                                                                                practiceShotTick + kPracticeShotAfter);
             }
             if (cutScene) {
-                // CutShots 는 지운 탄마다 Sfx::Cut 을 하나씩 낸다. 효과음 대기열은 넘치면 버리므로 틱마다 비워 이번 틱 것만 센다
+                // 사건은 효과음으로 센다: 표적이 쏠 때 EnemyShot, Normal 탄을 지울 때 Cut, Hard 탄이 처음 튕길 때 Deflect 를 탄마다 하나씩 낸다.
+                // 효과음 대기열은 넘치면 버리므로 틱마다 비워 이번 틱 것만 센다
                 const std::vector<loomzero::Sfx> sfx = world.ConsumeSfxEvents();
-                if (std::find(sfx.begin(), sfx.end(), loomzero::Sfx::Cut) != sfx.end()) {
-                    cutTicks.push_back(tick);
+                const auto heard = [&sfx](loomzero::Sfx s) { return std::find(sfx.begin(), sfx.end(), s) != sfx.end(); };
+                cutFired += static_cast<int>(std::count(sfx.begin(), sfx.end(), loomzero::Sfx::EnemyShot));
+                // 탄 종류는 쏠 때 정해지므로 Normal 탄 kCutCount 발을 쏜 뒤 바꾼다. 그래서 그 kCutCount 번을 지운 뒤 나는 지우기는 Hard 탄이 지워진 것이다
+                if (cutFired >= static_cast<int>(kCutCount)) {
+                    world.MutablePractice().dummyShotKind = loomzero::ShotKind::Hard;
                 }
-                cutHurt = cutHurt || player.hp < hpBefore;
-                auto at = [tick](int from, int after) { return from >= 0 && tick == from + after; };
-                bool marked = false;
-                for (int from : cutTicks) {
-                    for (int offset : kCutOffsets) {
-                        marked = marked || at(from, offset);
+                const bool normalDone = cutTicks.size() >= kCutCount;
+                if (heard(loomzero::Sfx::Cut)) {
+                    if (normalDone) {
+                        hardCut = true;
+                    } else {
+                        cutTicks.push_back(tick);
                     }
                 }
+                const bool hurt = player.hp < hpBefore;
+                cutHurt = cutHurt || (hurt && !normalDone);
+                if (heard(loomzero::Sfx::Deflect) && deflectTick < 0) {
+                    deflectTick = tick;
+                }
+                if (hurt && deflectTick >= 0 && hardHitTick < 0) {
+                    hardHitTick = tick;
+                }
+                auto at = [tick](int from, int after) { return from >= 0 && tick == from + after; };
+                const bool cutNow = !cutTicks.empty() && tick == cutTicks.back();
+                bool marked = cutNow || at(hardHitTick, 0);
+                for (int offset : kCutOffsets) {
+                    marked = marked || (!cutTicks.empty() && at(cutTicks.front(), offset));
+                }
+                for (int offset : kDeflectOffsets) {
+                    marked = marked || at(deflectTick, offset);
+                }
                 capture = marked;
-                showBoxes = !cutTicks.empty() && tick == cutTicks.back();
-                sceneDone = cutTicks.size() >= kCutCount && tick >= cutTicks.back() + kCutOffsets.back();
+                showBoxes = cutNow || at(deflectTick, 0) || at(hardHitTick, 0);
+                sceneDone = hardHitTick >= 0 && tick >= std::max(hardHitTick, deflectTick + kDeflectOffsets.back());
             }
             if (justDashScene) {
                 const bool dodged = dodgeInvulnBefore == 0 && player.dodgeInvulnTicks > 0;
@@ -1213,9 +1242,12 @@ int main(int argc, char** argv) {
                                   boss ? boss->maxHp : -1, world.DoorsLocked() ? " L" : "", boss && boss->guarded ? " G" : "",
                                   armed ? " A" : "", world.EnemyShots().size(), player.hp);
                 } else if (cutScene) {
-                    // 지우기 장면: 베는 중이면 태그와 태그 안 프레임, 베기 상자가 켜졌으면 A, 적 탄 수, 지운 횟수, 플레이어 체력
-                    std::snprintf(label, sizeof(label), "t%d %s f%d%s enemy %zu cuts %zu hp %d", tick, world.IsSwinging() ? tag.c_str() : "-",
-                                  frame, world.PlayerAttackBox(box) ? " A" : "", world.EnemyShots().size(), cutTicks.size(), player.hp);
+                    // 지우기 장면: 베는 중이면 태그와 태그 안 프레임, 베기 상자가 켜졌으면 A, 적 탄 수와 그중 Hard 탄 수, Normal 탄을 지운 횟수, 체력
+                    const auto hard = std::count_if(world.EnemyShots().begin(), world.EnemyShots().end(),
+                                                    [](const loomzero::EnemyShot& s) { return s.kind == loomzero::ShotKind::Hard; });
+                    std::snprintf(label, sizeof(label), "t%d %s f%d%s enemy %zu hard %d cuts %zu hp %d", tick,
+                                  world.IsSwinging() ? tag.c_str() : "-", frame, world.PlayerAttackBox(box) ? " A" : "",
+                                  world.EnemyShots().size(), static_cast<int>(hard), cutTicks.size(), player.hp);
                 } else if (justDashScene) {
                     // 저스트 대시 장면: 남은 회피 창(dodgeTicks), 남은 성공 무적(dodgeInvulnTicks), 남은 히트스톱, 적 탄 수, 플레이어 체력, 움직임
                     std::snprintf(label, sizeof(label), "t%d win %d inv %d hs %d enemy %zu hp %d%s", tick, player.dodgeTicks,
@@ -1272,9 +1304,12 @@ int main(int argc, char** argv) {
                          practiceHitTick >= 0 ? "맞음" : "안 맞음");
             code = 1;
         }
-        if (cutScene && (cutTicks.size() < kCutCount || cutHurt)) {
-            std::fprintf(stderr, "cut 장면: %d 틱 안에 적 탄을 %zu 번 지우지 못했거나(%zu 번) 그 사이 맞았다(%s)\n", kCutTickLimit, kCutCount,
-                         cutTicks.size(), cutHurt ? "예" : "아니오");
+        if (cutScene && (cutTicks.size() < kCutCount || cutHurt || hardCut || deflectTick < 0 || hardHitTick < 0)) {
+            std::fprintf(stderr,
+                         "cut 장면: %d 틱 안에 Normal 탄 %zu 번 지우기(%zu 번), 그동안 맞지 않기(%s), Hard 탄이 지워지지 않기(%s), "
+                         "Hard 탄 튕김(%s), 튕긴 뒤 맞기(%s)가 나오지 않았다\n",
+                         kCutTickLimit, kCutCount, cutTicks.size(), cutHurt ? "아니오" : "예", hardCut ? "아니오" : "예",
+                         deflectTick >= 0 ? "예" : "아니오", hardHitTick >= 0 ? "예" : "아니오");
             code = 1;
         }
         if (justDashScene) {

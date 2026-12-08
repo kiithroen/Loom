@@ -36,7 +36,7 @@
 - `boss`: `Boss` 방 왼쪽 문 앞에서 보스에게 샷을 쏘며 보스가 가까우면 뛴다. 보스가 걷는 동안 플레이어를 보스 바로 앞에 세워 뿔 찌르기를 끌어내고, 공격 상자가 처음 켜진 뒤 정해진 틱에(또는 정해진 틱에 이르면) 보스를 쓰러뜨린다. 보스 등장(체력 칸)과 등장 줌(다 당겨진 틱, 되돌아오는 중인 틱), 적 탄이 날아가는 모습, 뿔 찌르기가 시작된 틱과 공격 상자가 처음 켜진 틱(판정 테두리 포함), 쓰러진 뒤 폭발, 폭발이 끝나고 문이 열린 뒤를 찍는다. 보스가 나오지 않았거나, 살아 있는 동안 문이 늘 잠기지는 않았거나, 쓰러뜨린 뒤 처치가 적히고 문이 열리지 않거나, 보스가 쓰러지기 전에 플레이어가 쓰러지면 실패다. 뿔 찌르기가 나오지 않으면 그 장면만 건너뛴다
 - `spike`: 고정한 작은 방(프로젝트 방을 읽지 않는다)의 바닥 줄에 가시 띠, 천장에 가시 띠, 오른쪽 벽에 가시 띠가 있다. 플레이어가 오른쪽으로 달리다 바닥 가시 앞에서 뛰어 가시 위에 내려앉아 쓰러지고 다시 시작한다. 처음(가시 세 방향), 뛰는 동안, 쓰러진 틱과 폭발이 퍼지는 모습, 다시 시작한 뒤를 찍는다. 체력이 가득한 채 방 안에서 쓰러지고 다시 시작하지 않으면 실패다
 - `practice`: `Practice` 방으로 워프해(`WarpToRoom`) 무적·표적 무적을 켜고, 표적이 조준 탄을 쏘게 두고, 디버그 잡몹(Walker·Turret)을 띄운다. 플레이어가 Walker 쪽으로 걸으며 샷과 베기를 정해진 주기로 눌러, 표적·잡몹의 탄과 맞는 피해가 이어지는 모습을 찍는다. 워프·디버그 스폰이 실패하거나 적 탄·잡몹 피격이 한 번도 없으면 종료 코드 1이다
-- `cut`: 플레이어와 표적만 있는 고정한 작은 방에서 표적이 플레이어 쪽으로 곧은 탄을 쏘게 둔다. 탄이 몸통 앞에 가까이 올 때마다 베어 켜진 베기 상자에 닿게 해 지우기를 몇 번 되풀이하고, 지운 틱(판정 테두리 포함)과 그 뒤 지움 불꽃이 퍼지는 모습을 찍는다. 정한 틱 안에 정한 횟수만큼 지우지 못하거나 그사이 맞으면 종료 코드 1이다
+- `cut`: 플레이어와 표적만 있는 고정한 작은 방에서 표적이 플레이어 쪽으로 곧은 탄을 쏘게 둔다. 탄이 몸통 앞에 가까이 올 때마다 벤다. 처음 몇 발은 `Normal` 탄이라 켜진 베기 상자에 닿아 지워지고, 그 발들을 쏜 직후 표적의 탄 종류를 `Hard` 로 바꿔 다음 탄은 상자에 튕긴 뒤 지나가 플레이어를 맞힌다. 지운 틱과 그 뒤 지움 불꽃이 퍼지는 모습, 튕긴 틱과 그 뒤, 튕긴 뒤 맞은 틱을 찍고, 지운 틱·튕긴 틱·맞은 틱은 판정 테두리를 함께 그린다. 정한 틱 안에 `Normal` 탄을 정한 횟수만큼 지우지 못하거나 그사이 맞으면, 또는 `Hard` 탄이 지워지거나 튕기지 않거나 튕긴 뒤 맞히지 않으면 종료 코드 1이다
 - `justdash`: 플레이어와 표적만 있는 고정한 작은 방에서 저스트 대시를 켜고 표적이 플레이어 쪽으로 곧은 탄을 쏘게 둔다. 땅에 선 채 탄이 피격 판정 앞에 가까이 오면 탄 쪽으로 대시해 회피 창 안에 겹치게 하고(성공), 대시·성공 무적·창 간격·히트스톱이 끝난 뒤 다음 탄에는 일찍 대시해 창이 지난 뒤 겹치게 한다(맞음). 첫 대시 틱, 성공한 틱, 히트스톱 가운데, 히트스톱이 끝난 뒤 잔상이 옅어지는 세 장(성공 무적 반짝임이 켜진 장과 꺼진 장), 둘째 대시 틱, 그 창이 닫힌 틱, 맞은 틱을 찍고, 성공한 틱과 맞은 틱은 판정 테두리를 함께 그린다. 성공이 꼭 한 번이 아니거나, 둘째 대시 전에 체력이 줄었거나, 둘째 대시에 창이 열리지 않았거나, 둘째 대시의 창이 지나기 전에 맞았거나 끝내 맞지 않으면 종료 코드 1이다
 - `zoom`: 시작 방에서 연출 카메라를 로직 화면 테두리(`RenderOverlay::logicFrame`)와 함께 찍는다. 축소 배율에서 원래 화면으로 들어오는 스테이지 입장 연출, 달리다 첫 잡몹(없으면 플레이어)을 당겨 보고 되돌아오는 연출, 방 밖까지 보이는 큰 축소를 차례로 찍는다. 축소로 시작하지 않았거나, 들어온 뒤·되돌아온 뒤 그리기 카메라가 로직 카메라와 같지 않거나, 당긴 배율에 닿지 않으면 실패다
 - `outdoor`: 원경이 있는 야외 방 `Outdoor` 로 워프해 원경을 찍는다. 축소 배율에서 원래 화면으로 들어온 뒤 오른쪽으로 달려 언덕을 넘고(레이어가 깊이마다 다른 빠르기로 흐르고 카메라를 따라 위아래로 움직인다), 달리는 채로 크게 줄였다가 돌아온다. 워프하지 못했거나, 언덕에서 로직 카메라가 처음보다 올라가지 않았거나, 줄인 배율에 닿지 않았거나, 돌아온 뒤 그리기 카메라가 로직 카메라와 같지 않으면 실패다
@@ -59,7 +59,7 @@
 
 - 캐릭터(플레이어·잡몹)는 Aseprite 로 그린다. 원본은 `Sprites/<이름>.aseprite` 이고, 고치면 `python Tools/export_aseprite.py Game/LoomZero/Sprites Game/LoomZero/Assets` 로 시트 PNG·JSON 을 `Assets/` 에 내보낸다(내보내기 설정은 [`sprite_animation.md`](../../../Docs/sprite_animation.md)). 아래 "캐릭터 애니메이션"
 - 아틀라스 `Assets/atlas.png`, 타일셋 `Assets/tileset.png`, 사각형 표 `AtlasLayout.h`(아틀라스 `loomzero::atlas::k이름`, 팔레트 `atlas::palette`, 타일셋 `loomzero::tileset::k이름`)는 `Tools/generate_loomzero_atlas.py` 가 만든다. 그림을 고치면 이 생성기를 돌려 셋을 함께 바꾼다(`--preview 경로` 로 4배 미리보기). 그리는 법(타일 띠, 발광 텍셀, 여백)은 횡스크롤 샘플 생성기([`sample_sideview.md`](../../../Docs/sample_sideview.md) 아트)와 같다. 타일셋은 LDtk 타일셋이기도 하므로 타일 순서·격자를 바꾸면 방 묶음의 타일 번호가 어긋난다. 그림 크기가 `AtlasLayout.h` 와 다르면 `SpriteSheet::Load` 가 실패한다
-- 아틀라스는 샷·차지샷과 그 꼬리, 머즐 플래시(일반·차지샷)·맞힌 자리 불꽃(세이버·일반 샷·차지샷·튕김·지움)·움직임 먼지(대시·착지·벽차기 흙먼지, 벽 불꽃)·적 탄·폭발·충전 불꽃(버스터, 세이버)·문(기둥, 셔터, 보스 방 잠금 때 쓰는 붉은 셔터와 테두리)·횃불이다. 타일셋은 칸에 까는 고체·뒷벽·그림자·발판·경사·완만한 경사·반칸 블록·가시(위·아래·왼쪽·오른쪽을 가리키는 넷) 타일을 `kTileSize` 격자에 둔 것이다. 림 라이트가 텍셀마다 두 칸 안의 이웃을 읽으므로 스프라이트 사이와 가장자리를 비우고, 이어 까는 타일은 둘레에 같은 폭의 띠를 두른다. 타일셋 가장자리 여백(`tileset::kPadding`)과 타일 사이 간격(`tileset::kSpacing`)은 이 띠가 들어가는 폭이다. 그래서 타일 경계가 아니라 덩어리 바깥 윤곽만 림을 받는다. `tileset::Tile::id` 는 LDtk 타일 번호(열 + 행 × `kColumns`)다
+- 아틀라스는 샷·차지샷과 그 꼬리, 머즐 플래시(일반·차지샷)·맞힌 자리 불꽃(세이버·일반 샷·차지샷·튕김·지움)·움직임 먼지(대시·착지·벽차기 흙먼지, 벽 불꽃)·적 탄(일반, 베어지지 않는 탄)·폭발·충전 불꽃(버스터, 세이버)·문(기둥, 셔터, 보스 방 잠금 때 쓰는 붉은 셔터와 테두리)·횃불이다. 타일셋은 칸에 까는 고체·뒷벽·그림자·발판·경사·완만한 경사·반칸 블록·가시(위·아래·왼쪽·오른쪽을 가리키는 넷) 타일을 `kTileSize` 격자에 둔 것이다. 림 라이트가 텍셀마다 두 칸 안의 이웃을 읽으므로 스프라이트 사이와 가장자리를 비우고, 이어 까는 타일은 둘레에 같은 폭의 띠를 두른다. 타일셋 가장자리 여백(`tileset::kPadding`)과 타일 사이 간격(`tileset::kSpacing`)은 이 띠가 들어가는 폭이다. 그래서 타일 경계가 아니라 덩어리 바깥 윤곽만 림을 받는다. `tileset::Tile::id` 는 LDtk 타일 번호(열 + 행 × `kColumns`)다
 - 렌더링: HDR 캔버스와 블룸(`BloomSettings`)을 켠다([`architecture.md`](../../../Docs/architecture.md) HDR 캔버스·HDR 후처리). 뒷벽은 어둡게(`kBackWallBrightness`) 깔고, 빛은 뒷벽 횃불마다 하나인 점광원(`kTorchLight*`, 불꽃 가운데에 두고 횃불마다 위상이 다르게 깜빡인다), 폭발 점광원(`kExplosionLight*`, 폭발 가운데에 두고 생길 때 가장 밝다가 남은 틱 비율의 제곱으로 줄어든다), 차지샷 머즐 플래시 점광원(`kMuzzleLight*`, 버스터 끝 조금 앞에 두고 같은 식으로 줄어든다)이다. 일반 샷 머즐 플래시처럼 자잘한 효과에는 점광원을 붙이지 않는다. 같은 틱에 `kExplosionMergeDistance` 안에 생긴 폭발은 처음 폭발 자리의 빛 하나로 합치고 합친 수의 제곱근만큼 반지름을 넓힌다. 뒷벽(`kBackWallDiffuse`)과 고체·발판·문(`kTileBrightness`, `kTileDiffuse`)은 그 빛을 확산으로 받는다. 고체·발판은 림 라이트(`kTileRim`·`kTileRimWidth`)도 받고, 문은 조각을 이어 그리므로 림을 받지 않는다. 캐릭터(플레이어·잡몹) 스프라이트는 확산 없이 림 라이트(`kCharacterRim`, `kCharacterRimWidth`)로만 받는다. 횃불 스프라이트는 빛을 받지 않는다. 화면에 빛이 닿는 점광원을 폭발, 차지샷 머즐 플래시, 지금 방 횃불, 스크롤 중이면 옛 방 횃불 순서로 `kMaxPointLights` 개까지 쓴다. 보스의 금·대시 잔상·충전 불꽃·머즐 플래시·샷과 꼬리·적 탄·폭발·맞힌 자리 불꽃·움직임 먼지는 림을 받지 않는다. 횃불 불꽃과 샷과 꼬리·머즐 플래시·적 탄·폭발·맞힌 자리 불꽃·벽 불꽃·충전 불꽃, 플레이어의 베기 칼날과 궤적은 발광 텍셀이라 제 색으로 빛난다
 - 원경: 야외 방(아래 "방 데이터")은 방보다 먼저 원경을 깐다. 원경 표는 `Backdrop.h` 의 `Backdrops`(이름, 하늘 그라데이션 위·아래 색, 먼 것부터의 레이어 목록)이고 레이어(`BackdropLayer`)는 그림 파일, 깊이 계수 `depth`, 아래끝 자리 `bottomGap` 이다. 렌더러는 방 영역에 하늘 그라데이션을 깔고 레이어마다 `PlaceBackdropLayer` 로 배치해 가로로 반복해 그리며, 레이어 아래끝 밑은 그림 맨 아래 줄을 늘여 방 영역 아래끝까지 채운다
   - 배치: 레이어 배율은 `1 + (줌 - 1)·depth`, 화면 가운데에 오는 레이어 점은 그리기 카메라 가운데 × `depth` 를 따라간다(카메라 이동과 배율에 같은 계수). 그래서 `depth` 1 은 방 타일과 똑같이, 0 은 화면에 붙어 움직인다. 세로는 그리기 카메라가 배율 1 로 방 맨 아래에 있을 때 레이어 아래끝이 방 영역 아래끝에서 `bottomGap` 위에 오는 자리를 기준으로 같은 계수로 움직인다. 배율 1 이면 원점을 정수 픽셀로 내린다
@@ -185,11 +185,12 @@
 
 ## 적 탄
 
-- 적 탄(`EnemyShot`)은 스크립트 없는 호스트 오브젝트다. 잡몹 스크립트가 `Shoot(velocity, damage)` 를 부르면 그 잡몹 몸통 가운데에서 `velocity`(px/s)로 곧게 나가고, 쏜 순서로 `World::EnemyShots()` 에 쌓인다. 반지름은 `enemyShotRadius` 로, 그린 탄의 밝은 심지 크기다(바깥 고리와 빛은 판정 밖). 피해는 쏠 때 정한다(음수는 0)
+- 적 탄(`EnemyShot`)은 스크립트 없는 호스트 오브젝트다. 잡몹 스크립트가 `Shoot(velocity, damage, kind)` 를 부르면 그 잡몹 몸통 가운데에서 `velocity`(px/s)로 곧게 나가고, 쏜 순서로 `World::EnemyShots()` 에 쌓인다. 반지름은 종류와 상관없이 `enemyShotRadius` 로, 그린 탄의 밝은 심지 크기다(바깥 고리·가시와 빛은 판정 밖). 피해는 쏠 때 정한다(음수는 0)
+- 종류(`ShotKind`, 호스트 enum 도 같은 이름)는 `Normal`(분홍 둥근 탄)과 `Hard`(베어지지 않는 탄, 보라색 네 갈래 가시 별)다. 없는 값은 `Normal` 이다. 종류는 베기와 닿을 때만 다르고(아래 "베기와 적 탄") 이동·지형·플레이어 피격은 같다
 - 탄은 이동한 뒤 화면(카메라 가로·세로) 밖이거나 고체 타일(가시 포함, 경사 칸은 경사면 아래)과 겹치면 사라진다. 원웨이는 지나간다. 플레이어 샷의 화면 밖 판정(`OutOfView`)을 그대로 쓴다
 - 플레이어와 겹치는 판정은 `CheckPlayerHits` 가 한다(아래 "플레이어 체력과 피격"). 문 전환 중에는 스크립트·물리·탄 이동·피격 판정이 모두 멈춘다
 - 문으로 방을 옮길 때(스크롤 시작)·`Reset`·다시 시작을 하면 적 탄을 지운다
-- 베기 상자에 닿은 적 탄은 지워진다(아래 "베기와 적 탄")
+- 베기 상자에 닿은 `Normal` 탄은 지워지고 `Hard` 탄은 남는다(아래 "베기와 적 탄")
 
 ## 베기
 
@@ -208,7 +209,10 @@
 
 ## 베기와 적 탄
 
-- 베기 단계는 잡몹보다 먼저 탄을 본다(`World::CutShots`). 켜진 베기 상자에 원이 겹친 적 탄을 쏜 순서로 모두 지운다. 탄마다 지움 불꽃과 `Cut` 소리를 내고 히트스톱은 걸지 않는다
+- 베기 단계는 잡몹보다 먼저 탄을 본다(`World::CutShots`). 켜진 베기 상자에 원이 겹친 적 탄을 쏜 순서로 본다. 히트스톱은 걸지 않는다
+  - `Normal` 탄은 지운다. 탄마다 지움 불꽃과 `Cut` 소리를 낸다
+  - `Hard` 탄은 지우지 않고 그대로 날아가 플레이어를 맞힐 수 있다. 베기 상자에 처음 닿은 틱에만 튕김 불꽃과 `Deflect` 소리를 내고(`EnemyShot::clanged`), 그 뒤로는 다시 닿아도 내지 않는다
+- 남는 탄은 쏜 순서를 그대로 지킨다
 - 불꽃은 탄 가운데를 베기 상자 안으로 당긴 자리에 플레이어가 보는 쪽을 보고 남는다(맞힌 자리 불꽃과 같은 수명)
 
 ## 저스트 대시
@@ -256,8 +260,8 @@
 | `ChargeReady` | 호스트 동사 `SetCharge`·`SetSaberCharge` | 충전 단계가 2 로 바뀌는 틱 |
 | `Slash`·`SlashFinish`·`ChargeSlash` | 스크립트 `PlaySfx` | 베기를 시작할 때(아래 "스크립트") |
 | `ShotHit`·`SaberHit` | 잡몹 피격 | 맞고 살아남은 틱. 샷이면 `ShotHit`, 베기·디버그 피해면 `SaberHit` |
-| `Deflect` | 샷 | 막는 잡몹에 튕긴 틱 |
-| `Cut` | 베기 | 베기 상자에 닿은 적 탄을 지운 틱(위 "베기와 적 탄") |
+| `Deflect` | 샷, 베기 | 샷이 막는 잡몹에 튕긴 틱, `Hard` 적 탄이 베기 상자에 처음 닿은 틱(위 "베기와 적 탄") |
+| `Cut` | 베기 | 베기 상자에 닿은 `Normal` 적 탄을 지운 틱(위 "베기와 적 탄") |
 | `Dodge` | 플레이어 피격 | 저스트 대시에 성공한 틱(위 "저스트 대시") |
 | `Explode`·`BossExplode` | 잡몹 처치 | 쓰러진 틱(그 틱에는 명중 소리가 나지 않는다). 보스면 `BossExplode` |
 | `EnemyShot` | 호스트 동사 `Shoot` | 적 탄을 낸 틱 |
@@ -296,7 +300,7 @@
 - 연습 방: 레벨 `Practice` 는 문·시작점·보스가 없고 `Entry` 엔티티(`Room::entryTx`·`entryTy`)와 `Dummy` 스폰이 하나씩 있다. 다른 방의 문이 이어지지 않으며 `WarpToRoom` 으로만 간다. 바닥은 전부 고체이고 가시가 없다. 벽점프 통로, 경사, 원웨이 발판, 횃불이 있다
 - 방 이동: `FindRoomIndex(name)` 은 이름의 방 번호(없으면 -1), `WarpToRoom(index)` 는 그 방의 `Entry`(없으면 시작점, 문, 바닥 가운데 차례)에 플레이어를 세우고 방을 새로 띄운다. 연습 설정·어빌리티·피해 기록은 남는다
 - 어빌리티(`Ability`): `Buster`·`ChargeShot`·`Dash`·`WallJump`·`Saber`·`SaberCombo`·`AirSlash`·`ChargeSaber`. 기본은 모두 켜짐이고 `HasAbility`·`SetAbility` 로 읽고 쓴다. 꺼진 어빌리티는 `Player.loom` 이 그 입력을 받지 않는 것으로 막는다(호스트 함수 `HasAbility(ability)` 와 호스트 enum `Ability`). 충전은 `Buster` 와 `ChargeShot` 이 모두 켜져야 하고, 공중 베기는 `Saber` 와 `AirSlash`, 2·3타는 `SaberCombo`, 세이버 충전과 차지 베기는 `Saber` 와 `ChargeSaber` 가 필요하다. 벽 미끄럼은 `WallJump` 를 따르고, 대시 베기·벽 베기는 `Saber` 와 그 동작(대시, 벽 미끄럼)을 따른다
-- 연습 설정(`PracticeSettings`, `Practice()`·`MutablePractice()`): `godMode`, `mobsInvincible`(잡몹이 맞아도 체력이 줄지 않고 피해 기록만 남는다), `justDash`(차별점 저스트 대시, 위 "저스트 대시"), 표적 설정(`dummyHp`, `dummyContactDamage`, `dummyFire`(`DummyFire`: 없음·직선·조준·부채꼴), `dummyFireIntervalTicks`, `dummyShotSpeed`, `dummyShotDamage`, `dummySpreadCount`, `dummySpreadDeg`). 표적 스크립트 `Dummy.loom` 이 호스트 getter(`DummyHp`·`DummyContactDamage`·`DummyFireMode`·`DummyFireIntervalTicks`·`DummyShotSpeed`·`DummyShotDamage`·`DummySpreadCount`·`DummySpreadDeg`)로 읽으므로 체력은 나타날 때, 나머지는 다음 주기부터 반영된다. 설정은 `Reset`·다시 시작·스크립트 다시 읽기에도 남는다
+- 연습 설정(`PracticeSettings`, `Practice()`·`MutablePractice()`): `godMode`, `mobsInvincible`(잡몹이 맞아도 체력이 줄지 않고 피해 기록만 남는다), `justDash`(차별점 저스트 대시, 위 "저스트 대시"), 표적 설정(`dummyHp`, `dummyContactDamage`, `dummyFire`(`DummyFire`: 없음·직선·조준·부채꼴), `dummyFireIntervalTicks`, `dummyShotSpeed`, `dummyShotDamage`, `dummyShotKind`(`ShotKind`), `dummySpreadCount`, `dummySpreadDeg`). 표적 스크립트 `Dummy.loom` 이 호스트 getter(`DummyHp`·`DummyContactDamage`·`DummyFireMode`·`DummyFireIntervalTicks`·`DummyShotSpeed`·`DummyShotDamage`·`DummyShotKind`·`DummySpreadCount`·`DummySpreadDeg`)로 읽으므로 체력은 나타날 때, 나머지는 다음 주기부터 반영된다. 설정은 `Reset`·다시 시작·스크립트 다시 읽기에도 남는다
 - 피해 기록(`DamageLog()`, `DamageRecord`: 틱, 피해, 원인(`DamageSource`), 잡몹 인스턴스): 최근 `kDamageLogTicks` 틱의 잡몹 피해다. `Reset`·`ClearDamageLog` 만 지운다. 연습 설정 `mobsInvincible` 로 피해가 막혀도 기록한다
 - 잡몹 제어: `SpawnDebugMob(script, x, feetY)`(스크립트가 있는 스폰 항목만, 실패하면 거짓), `DespawnAllMobs`, `KillAllMobs`(보스 처치 처리 포함), `SetMobHp(index, hp)`(1 이상으로 맞추고 최대 체력이 모자라면 함께 올린다), `SetPlayerHp(hp)`(1 이상 최대 체력 이하로 맞춘다), `SetRespawnHere()`(지금 자리를 다시 시작 자리로). 디버그 잡몹은 스폰 지점이 없고 카메라 밖에서도 지우지 않는다
 
@@ -331,7 +335,7 @@
 | `Hop(float speed)` | 잡몹 | 서 있으면 위쪽 속도를 `speed`(px/s)로 정해 뛰고 참, 공중이면 거짓 |
 | `SetGuard(bool on)` | 잡몹 | 막기를 켜고 끈다. 켜 두면 맞은 플레이어 샷을 피해 없이 튕겨 낸다(베기는 막지 못한다) |
 | `SetContactDamage(int damage)` | 잡몹 | 플레이어와 겹치면 주는 피해를 정한다(0 이면 맞히지 않는다) |
-| `Shoot(vec2 velocity, int damage)` | 잡몹 | 몸통 가운데에서 `velocity`(px/s)로 적 탄을 낸다 |
+| `Shoot(vec2 velocity, int damage, ShotKind kind)` | 잡몹 | 몸통 가운데에서 `velocity`(px/s)로 `kind` 적 탄을 낸다(위 "적 탄"). 값은 호스트 enum `ShotKind` 이고 범위 밖 값은 `Normal` 이다 |
 | `PlayerPos()` | 전역 | 플레이어 몸통 가운데(쓰러져 있으면 쓰러진 자리) |
 | `LineOfSight(vec2 from, vec2 to)` | 전역 | 지금 방에서 두 점 사이를 가리는 고체(꽉 찬 칸·경사·문·가시)가 없는지. 원웨이는 가리지 않는다 |
 | `IsHurt()` | 플레이어 | 맞고 밀려나는 중인지 |
@@ -345,7 +349,7 @@
 | `CameraFocus(vec2 pos, int ticks)` | 전역 | 연출 카메라 가운데를 월드 점 `pos` 로 `ticks` 틱 동안 옮긴다 |
 | `CameraFollow(int ticks)` | 전역 | 연출 카메라 가운데를 `ticks` 틱 동안 플레이어 추적(로직 카메라 가운데)으로 되돌린다 |
 | `PlaySfx(Sfx sfx)` | 전역 | 효과음을 낸다(위 "소리"). 값은 호스트 enum `Sfx` 이고 범위 밖 값은 무시한다 |
-| `DummyHp()` 등 `Dummy*` getter | 전역 | 표적 연습 설정을 읽는다(`DummyHp`·`DummyContactDamage`·`DummyFireMode`(호스트 enum `DummyFire`)·`DummyFireIntervalTicks`(1 이상)·`DummyShotSpeed`·`DummyShotDamage`·`DummySpreadCount`·`DummySpreadDeg`) |
+| `DummyHp()` 등 `Dummy*` getter | 전역 | 표적 연습 설정을 읽는다(`DummyHp`·`DummyContactDamage`·`DummyFireMode`(호스트 enum `DummyFire`)·`DummyFireIntervalTicks`(1 이상)·`DummyShotSpeed`·`DummyShotDamage`·`DummyShotKind`(호스트 enum `ShotKind`)·`DummySpreadCount`·`DummySpreadDeg`) |
 
 self 동사는 `framework::BindSelf`, 속성은 `framework::BindObjectProperty` 로 건다. 애니메이션 동사는 시트를 읽지 않았으면 아무것도 하지 않고(`WaitAnim` 은 바로 끝난다), 시트에 없는 태그를 받으면 런타임 오류다. 그래서 `PlayAnim`·`LoopAnim` 은 `loom::HostFunction` 을 직접, `WaitAnim`·`WaitAttack` 은 `BindWait` 로 건다. 표준 라이브러리(`loom::AddStandardLibrary`)를 먼저 등록한다. 표준 라이브러리의 스크립트 난수(`RandomInt` 등)는 `Reset` 이 `SetSeed` 로 정한 시드로 되돌리고, 쓰러진 뒤 다시 시작할 때는 수열을 이어 간다. 실행 파일은 시작할 때와 리셋할 때 새 시드를 넣고, 테스트·캡처는 기본 시드로 고정한다.
 
@@ -372,7 +376,7 @@ self 동사는 `framework::BindSelf`, 속성은 `framework::BindObjectProperty` 
   - `Phase1`: 플레이어 쪽으로 걷기 → 뛰어들기(`HopAtPlayer`, 플레이어가 `RAM_RANGE` 안이면 대신 `WaitAnim("ram")` 뿔 찌르기) → 부채꼴 탄을 되풀이한다. 이 고리를 `watch (self.Hp * 2 <= self.MaxHp)` 로 감싸서, 체력이 절반 이하가 되면 하던 일을 그 자리에서 끊고 `else` 에서 `Enrage` 로 간다
   - `Enrage`: 잠시 막기를 켜고(샷을 튕겨 낸다) 몸부림친 뒤 `Phase2` 로 간다
   - `Phase2`: 두 트랙이 동시에 돈다. 한쪽은 연속 뛰어들기, 다른 쪽은 360도 8방향 링 탄이다. 두 트랙이 끝나면 `Phase2` 로 다시 들어가 되풀이한다
-- `Attacks.loom`: 잡몹·보스가 같이 쓰는 사격 패턴(`FireSpread`: 목표 쪽을 가운데로 정해진 간격의 탄 여러 발을 `Shoot` 한다)
+- `Attacks.loom`: 잡몹·보스가 같이 쓰는 사격 패턴(`FireSpread`: 목표 쪽을 가운데로 정해진 간격의 같은 종류 탄 여러 발을 `Shoot` 한다)
 
 ## 입력과 개발 기능
 

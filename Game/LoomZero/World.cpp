@@ -69,6 +69,14 @@ const char* DummyFireName(DummyFire fire) {
     return "";
 }
 
+const char* ShotKindName(ShotKind kind) {
+    switch (kind) {
+        case ShotKind::Normal: return "Normal";
+        case ShotKind::Hard: return "Hard";
+    }
+    return "";
+}
+
 World::World() {
     RegisterHost();
     // 플레이어와 방 스폰 글자가 띄우는 스크립트가 모두 있어야 모듈을 쓴다. 없으면 돌던 모듈을 그대로 둔다
@@ -1197,17 +1205,30 @@ void World::PlayerAttack() {
     }
 }
 
-// 불꽃은 탄 가운데를 베기 상자 안으로 당긴 자리에 플레이어가 보는 쪽을 보고 남는다
+// 불꽃은 탄 가운데를 베기 상자 안으로 당긴 자리에 플레이어가 보는 쪽을 보고 남는다. 남는 탄의 순서는 그대로 둔다
 void World::CutShots(const HitBox& box) {
     const int facing = player_.body.facing;
-    std::erase_if(enemyShots_, [&](const EnemyShot& shot) {
-        if (!framework::CircleBoxOverlap(shot, box)) {
-            return false;
+    size_t kept = 0;
+    for (size_t i = 0; i < enemyShots_.size(); ++i) {
+        EnemyShot& shot = enemyShots_[i];
+        if (framework::CircleBoxOverlap(shot, box)) {
+            if (shot.kind != ShotKind::Hard) {
+                AddHitSpark(box, shot.x, shot.y, HitSparkKind::Cut, facing);
+                EmitSfx(Sfx::Cut);
+                continue;
+            }
+            if (!shot.clanged) {
+                shot.clanged = true;
+                AddHitSpark(box, shot.x, shot.y, HitSparkKind::Deflect, facing);
+                EmitSfx(Sfx::Deflect);
+            }
         }
-        AddHitSpark(box, shot.x, shot.y, HitSparkKind::Cut, facing);
-        EmitSfx(Sfx::Cut);
-        return true;
-    });
+        if (kept != i) {
+            enemyShots_[kept] = shot;
+        }
+        ++kept;
+    }
+    enemyShots_.resize(kept);
 }
 
 void World::LogDamage(int damage, DamageSource source, int mobInstance) {

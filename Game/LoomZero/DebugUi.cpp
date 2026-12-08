@@ -369,6 +369,16 @@ void DebugUi::DrawPracticeTab(World& world, RenderOverlay& overlay) {
     ImGui::DragInt("interval ticks", &practice.dummyFireIntervalTicks, 0.5f, 1, 100000);
     ImGui::DragFloat("shot speed", &practice.dummyShotSpeed, 1.0f, 0.0f, 2000.0f, "%.0f");
     ImGui::DragInt("shot damage", &practice.dummyShotDamage, 0.1f, 0, 1000);
+    ImGui::SetNextItemWidth(140.0f);
+    if (ImGui::BeginCombo("shot kind", ShotKindName(practice.dummyShotKind))) {
+        for (int i = 0; i < kShotKindCount; ++i) {
+            const ShotKind kind = static_cast<ShotKind>(i);
+            if (ImGui::Selectable(ShotKindName(kind), kind == practice.dummyShotKind)) {
+                practice.dummyShotKind = kind;
+            }
+        }
+        ImGui::EndCombo();
+    }
     ImGui::DragInt("spread count", &practice.dummySpreadCount, 0.1f, 1, 32);
     ImGui::DragFloat("spread deg", &practice.dummySpreadDeg, 0.5f, 0.0f, 180.0f, "%.1f");
 

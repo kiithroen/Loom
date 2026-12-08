@@ -46,6 +46,7 @@ constexpr Color kExplosion{255, 196, 96, 255};
 constexpr Color kShot{255, 228, 96, 255};
 constexpr Color kChargedShot{120, 255, 200, 255};
 constexpr Color kEnemyShot{255, 92, 140, 255};
+constexpr Color kHardShot{192, 102, 224, 255};
 // 판정 테두리(RenderOverlay::hitBoxes): 지형 몸통, 피격 판정(잡몹은 몸통과 다를 때만), 켜진 베기·공격 상자
 constexpr Color kHitBody{120, 255, 160, 255};
 constexpr Color kHitHurt{255, 200, 64, 255};
@@ -336,7 +337,7 @@ void DrawActorShapes(const World& world, const View& view) {
                    shot.charged ? kChargedShot : kShot);
     }
     for (const EnemyShot& shot : world.EnemyShots()) {
-        DrawCircle(ScreenX(shot.x, view), ScreenY(shot.y, view), shot.radius, kEnemyShot);
+        DrawCircle(ScreenX(shot.x, view), ScreenY(shot.y, view), shot.radius, shot.kind == ShotKind::Hard ? kHardShot : kEnemyShot);
     }
     for (const Explosion& e : world.Explosions()) {
         DrawCircleLines(ScreenX(e.x, view), ScreenY(e.y, view), 6.0f, kExplosion);
@@ -764,7 +765,8 @@ void DrawActors(const SpriteSheet& sheet, const World& world, const View& view) 
         DrawCentered(sheet, sprite, shot.x, shot.y, view, shot.vx < 0.0f);
     }
     for (const EnemyShot& shot : world.EnemyShots()) {
-        DrawCentered(sheet, atlas::kEnemyShot[(tick / 4) % 2], shot.x, shot.y, view);
+        const int phase = (tick / 4) % 2;
+        DrawCentered(sheet, shot.kind == ShotKind::Hard ? atlas::kHardShot[phase] : atlas::kEnemyShot[phase], shot.x, shot.y, view);
     }
     // 폭발은 남은 틱에 따라 퍼지며 연기로 바뀐다
     constexpr int kFrames = static_cast<int>(sizeof(atlas::kExplosion) / sizeof(atlas::kExplosion[0]));

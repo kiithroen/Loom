@@ -38,6 +38,11 @@ enum class DummyFire { None, Straight, Aimed, Spread };
 inline constexpr int kDummyFireCount = 4;
 const char* DummyFireName(DummyFire fire);
 
+// 적 탄의 종류. 값이 호스트 enum ShotKind 의 멤버 값이고 이름은 ShotKindName 이다. Hard 는 베기 상자에 지워지지 않는다(World::CutShots)
+enum class ShotKind : uint8_t { Normal, Hard };
+inline constexpr int kShotKindCount = 2;
+const char* ShotKindName(ShotKind kind);
+
 // 연습 설정. World 가 들고 Reset·Respawn·스크립트 다시 읽기에도 그대로 둔다. Dummy 스크립트는 호스트 getter 로 이 값을 읽는다.
 // 기본값은 여기 한 곳에서 정한다
 struct PracticeSettings {
@@ -54,6 +59,7 @@ struct PracticeSettings {
     int dummyFireIntervalTicks = 60;
     float dummyShotSpeed = 90.0f;  // px/s
     int dummyShotDamage = 1;
+    ShotKind dummyShotKind = ShotKind::Normal;
     int dummySpreadCount = 3;
     float dummySpreadDeg = 20.0f;
 };
@@ -168,6 +174,8 @@ struct EnemyShot {
     float vx = 0.0f;  // 초당 픽셀
     float vy = 0.0f;
     int damage = 0;
+    ShotKind kind = ShotKind::Normal;
+    bool clanged = false;  // Hard 탄이 베기 상자에 닿아 튕김 불꽃을 냈다. 불꽃과 소리는 탄마다 한 번만 낸다
 };
 
 // 몸통과 따로 재는 판정 사각형(베기·공격 상자, 피격 판정). 위치는 사각형 가운데(월드 픽셀)다
@@ -493,7 +501,7 @@ private:
     bool DropThrough(Body& body) const;
     // 베기 상자가 켜져 있으면 닿은 적 탄을 지운 뒤(CutShots) 이번 베기에 아직 맞지 않은 잡몹을 잡몹 테이블 순서로 모두 맞힌다
     void PlayerAttack();
-    // 베기 상자 box 에 닿은 적 탄을 쏜 순서로 모두 지운다
+    // 베기 상자 box 에 닿은 적 탄을 쏜 순서로 모두 지운다. Hard 탄은 지우지 않고 처음 닿을 때 튕김 불꽃과 소리만 낸다
     void CutShots(const HitBox& box);
     // 플레이어 샷을 낸다. 일반 샷이 화면에 maxShots 발이면 내지 않고 false 다. 나가면 머즐 플래시 틱(muzzleTick)을 지금 틱으로 둔다
     bool Fire(Player& player, bool charged);

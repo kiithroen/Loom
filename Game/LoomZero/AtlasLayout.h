@@ -18,33 +18,34 @@ struct Rgba {
 };
 
 inline constexpr int kWidth = 256;
-inline constexpr int kHeight = 79;
+inline constexpr int kHeight = 80;
 
 inline constexpr Sprite kShot[2] = {{2, 2, 8, 3}, {12, 2, 8, 3}};
 inline constexpr Sprite kChargedShot[2] = {{22, 2, 16, 12}, {40, 2, 16, 12}};
 inline constexpr Sprite kEnemyShot[2] = {{58, 2, 8, 8}, {68, 2, 8, 8}};
-inline constexpr Sprite kExplosion[5] = {{78, 2, 24, 24}, {104, 2, 24, 24}, {130, 2, 24, 24}, {156, 2, 24, 24}, {182, 2, 24, 24}};
-inline constexpr Sprite kSpark[2] = {{208, 2, 3, 3}, {213, 2, 3, 3}};
-inline constexpr Sprite kSaberSpark[2] = {{218, 2, 3, 3}, {223, 2, 3, 3}};
-inline constexpr Sprite kMuzzle[3] = {{228, 2, 7, 7}, {237, 2, 7, 7}, {246, 2, 7, 7}};
-inline constexpr Sprite kChargedMuzzle[3] = {{2, 28, 13, 11}, {17, 28, 13, 11}, {32, 28, 13, 11}};
-inline constexpr Sprite kShotTrail[2] = {{47, 28, 10, 3}, {59, 28, 10, 3}};
-inline constexpr Sprite kChargedTrail[2] = {{71, 28, 16, 6}, {89, 28, 16, 6}};
-inline constexpr Sprite kSaberHit[3] = {{107, 28, 19, 11}, {128, 28, 19, 11}, {149, 28, 19, 11}};
-inline constexpr Sprite kShotHit[3] = {{170, 28, 9, 9}, {181, 28, 9, 9}, {192, 28, 9, 9}};
-inline constexpr Sprite kChargedHit[3] = {{203, 28, 15, 15}, {220, 28, 15, 15}, {237, 28, 15, 15}};
-inline constexpr Sprite kDeflectHit[3] = {{2, 45, 7, 7}, {11, 45, 7, 7}, {20, 45, 7, 7}};
-inline constexpr Sprite kDashDust[3] = {{29, 45, 17, 9}, {48, 45, 17, 9}, {67, 45, 17, 9}};
-inline constexpr Sprite kLandDust[3] = {{86, 45, 27, 7}, {115, 45, 27, 7}, {144, 45, 27, 7}};
-inline constexpr Sprite kWallKickDust[3] = {{173, 45, 11, 13}, {186, 45, 11, 13}, {199, 45, 11, 13}};
-inline constexpr Sprite kWallSpark[3] = {{212, 45, 5, 5}, {219, 45, 5, 5}, {226, 45, 5, 5}};
-inline constexpr Sprite kDoorPost{233, 45, 3, 16};
-inline constexpr Sprite kShutter{238, 45, 12, 4};
-inline constexpr Sprite kShutterLocked{2, 63, 12, 4};
-inline constexpr Sprite kShutterRim{16, 63, 12, 2};
-inline constexpr Sprite kShutterRimLocked{30, 63, 12, 2};
-inline constexpr Sprite kTorch[3] = {{44, 63, 7, 14}, {53, 63, 7, 14}, {62, 63, 7, 14}};
-inline constexpr Sprite kCutHit[3] = {{71, 63, 7, 7}, {80, 63, 7, 7}, {89, 63, 7, 7}};
+inline constexpr Sprite kHardShot[2] = {{78, 2, 12, 12}, {92, 2, 12, 12}};
+inline constexpr Sprite kExplosion[5] = {{106, 2, 24, 24}, {132, 2, 24, 24}, {158, 2, 24, 24}, {184, 2, 24, 24}, {210, 2, 24, 24}};
+inline constexpr Sprite kSpark[2] = {{236, 2, 3, 3}, {241, 2, 3, 3}};
+inline constexpr Sprite kSaberSpark[2] = {{246, 2, 3, 3}, {251, 2, 3, 3}};
+inline constexpr Sprite kMuzzle[3] = {{2, 28, 7, 7}, {11, 28, 7, 7}, {20, 28, 7, 7}};
+inline constexpr Sprite kChargedMuzzle[3] = {{29, 28, 13, 11}, {44, 28, 13, 11}, {59, 28, 13, 11}};
+inline constexpr Sprite kShotTrail[2] = {{74, 28, 10, 3}, {86, 28, 10, 3}};
+inline constexpr Sprite kChargedTrail[2] = {{98, 28, 16, 6}, {116, 28, 16, 6}};
+inline constexpr Sprite kSaberHit[3] = {{134, 28, 19, 11}, {155, 28, 19, 11}, {176, 28, 19, 11}};
+inline constexpr Sprite kShotHit[3] = {{197, 28, 9, 9}, {208, 28, 9, 9}, {219, 28, 9, 9}};
+inline constexpr Sprite kChargedHit[3] = {{230, 28, 15, 15}, {2, 45, 15, 15}, {19, 45, 15, 15}};
+inline constexpr Sprite kDeflectHit[3] = {{36, 45, 7, 7}, {45, 45, 7, 7}, {54, 45, 7, 7}};
+inline constexpr Sprite kDashDust[3] = {{63, 45, 17, 9}, {82, 45, 17, 9}, {101, 45, 17, 9}};
+inline constexpr Sprite kLandDust[3] = {{120, 45, 27, 7}, {149, 45, 27, 7}, {178, 45, 27, 7}};
+inline constexpr Sprite kWallKickDust[3] = {{207, 45, 11, 13}, {220, 45, 11, 13}, {233, 45, 11, 13}};
+inline constexpr Sprite kWallSpark[3] = {{246, 45, 5, 5}, {2, 62, 5, 5}, {9, 62, 5, 5}};
+inline constexpr Sprite kDoorPost{16, 62, 3, 16};
+inline constexpr Sprite kShutter{21, 62, 12, 4};
+inline constexpr Sprite kShutterLocked{35, 62, 12, 4};
+inline constexpr Sprite kShutterRim{49, 62, 12, 2};
+inline constexpr Sprite kShutterRimLocked{63, 62, 12, 2};
+inline constexpr Sprite kTorch[3] = {{77, 62, 7, 14}, {86, 62, 7, 14}, {95, 62, 7, 14}};
+inline constexpr Sprite kCutHit[3] = {{104, 62, 7, 7}, {113, 62, 7, 7}, {122, 62, 7, 7}};
 
 namespace palette {
 inline constexpr Rgba kOutline{13, 11, 20, 255};

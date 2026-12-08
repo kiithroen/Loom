@@ -74,6 +74,7 @@ SPRITE_GLOW = {
     "Shot": {"W": 3.0, "y": 2.0, "o": 1.5},
     "ChargedShot": {"W": 3.0, "C": 2.0, "c": 1.5},
     "EnemyShot": {"W": 3.0, "k": 2.0, "r": 1.5},
+    "HardShot": {"W": 3.0, "P": 2.0, "p": 1.5},
     "Explosion": {"W": 4.0, "y": 3.0, "o": 2.0, "R": 1.5},
     "Spark": {"W": 3.0, "y": 2.0, "C": 2.0},
     "SaberSpark": {"W": 3.0, "m": 2.0, "M": 2.5},
@@ -223,6 +224,25 @@ def projectile_sprites():
                 elif d < 3.9:
                     g.put(x, y, "r")
         enemy.append(g)
+    # 베어지지 않는 적 탄(ShotKind::Hard). 둥근 분홍 탄과 한눈에 갈리게 보라색 네 갈래 가시 별로 그리고, 두 프레임이 45도씩 돈다.
+    # 가운데 흰 심지는 일반 적 탄과 같은 크기라 판정 반지름(enemyShotRadius)도 같다
+    hard = []
+    for phase in range(2):
+        g = Grid(12, 12)
+        off = phase * math.pi / 4
+        sharp = 6 if phase == 0 else 3
+        for y in range(12):
+            for x in range(12):
+                dx, dy = x - 5.5, y - 5.5
+                d = math.hypot(dx, dy)
+                spike = max(0.0, math.cos(4 * (math.atan2(dy, dx) - off))) ** sharp
+                if d < 1.5:
+                    g.put(x, y, "W")
+                elif d < 2.6:
+                    g.put(x, y, "P")
+                elif d < 3.2 + 2.6 * spike:
+                    g.put(x, y, "p")
+        hard.append(g)
     explosion = []
     for i in range(5):
         g = Grid(24, 24)
@@ -253,6 +273,7 @@ def projectile_sprites():
         "Shot": shot,
         "ChargedShot": charged,
         "EnemyShot": enemy,
+        "HardShot": hard,
         "Explosion": explosion,
         "Spark": spark,
         "SaberSpark": saber_spark,

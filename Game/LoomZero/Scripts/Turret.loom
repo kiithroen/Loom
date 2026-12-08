@@ -39,7 +39,7 @@ script Turret
         {
             SetGuard(false);
             WaitAnim("open");
-            FireSpread(PlayerPos() - self.Pos, SHOTS, SPREAD, SHOT_SPEED, SHOT_DAMAGE);
+            FireSpread(PlayerPos() - self.Pos, SHOTS, SPREAD, SHOT_SPEED, SHOT_DAMAGE, ShotKind.Normal);
             wait 0.5s;
             go Closed;
         }

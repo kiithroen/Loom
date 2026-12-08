@@ -2,6 +2,10 @@
   "version": 1,
   "enums": [
     {
+      "name": "ShotKind",
+      "members": { "Normal": 0, "Hard": 1 }
+    },
+    {
       "name": "Ability",
       "members": { "Buster": 0, "ChargeShot": 1, "Dash": 2, "WallJump": 3, "Saber": 4, "SaberCombo": 5, "AirSlash": 6, "ChargeSaber": 7 }
     },
@@ -996,8 +1000,8 @@
     },
     {
       "name": "Shoot",
-      "params": ["vec2", "int"],
-      "paramNames": ["velocity", "damage"],
+      "params": ["vec2", "int", "int"],
+      "paramNames": ["velocity", "damage", "kind"],
       "variadic": false,
       "returns": null,
       "waits": false,
@@ -1139,6 +1143,17 @@
     },
     {
       "name": "DummyShotDamage",
+      "params": [],
+      "paramNames": [],
+      "variadic": false,
+      "returns": "int",
+      "waits": false,
+      "property": false,
+      "objectMember": false,
+      "formatParam": -1
+    },
+    {
+      "name": "DummyShotKind",
       "params": [],
       "paramNames": [],
       "variadic": false,

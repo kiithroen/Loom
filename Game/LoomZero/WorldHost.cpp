@@ -130,9 +130,15 @@ void World::RegisterHost() {
         return true;
     });
 
-    // 잡몹 사격. PlayerPos 는 플레이어 몸통 가운데(쓰러져 있으면 쓰러진 자리)이고, Shoot 은 몸통 가운데에서 velocity(px/s)로 적 탄을 낸다
+    // 잡몹 사격. PlayerPos 는 플레이어 몸통 가운데(쓰러져 있으면 쓰러진 자리)이고, Shoot 은 몸통 가운데에서 velocity(px/s)로 kind(ShotKind) 적 탄을 낸다.
+    // 없는 kind 는 Normal 로 쏜다
     host.Bind("PlayerPos", [this]() { return loom::Vec2{player_.body.x, player_.body.y}; });
-    framework::BindSelf(host, "Shoot(velocity, damage)", mobs_, [this](const Mob& m, loom::Vec2 velocity, int64_t damage) {
+    loom::HostEnum shotKind{"ShotKind", {}};
+    for (int i = 0; i < kShotKindCount; ++i) {
+        shotKind.members.emplace_back(ShotKindName(static_cast<ShotKind>(i)), i);
+    }
+    host.AddEnum(std::move(shotKind));
+    framework::BindSelf(host, "Shoot(velocity, damage, kind)", mobs_, [this](const Mob& m, loom::Vec2 velocity, int64_t damage, int64_t kind) {
         EnemyShot shot;
         shot.radius = kTuning.enemyShotRadius;
         shot.x = m.body.x;
@@ -140,6 +146,7 @@ void World::RegisterHost() {
         shot.vx = velocity.x;
         shot.vy = velocity.y;
         shot.damage = static_cast<int>(std::max<int64_t>(damage, 0));
+        shot.kind = kind >= 0 && kind < kShotKindCount ? static_cast<ShotKind>(kind) : ShotKind::Normal;
         enemyShots_.push_back(shot);
         EmitSfx(Sfx::EnemyShot);
     });
@@ -279,6 +286,7 @@ void World::RegisterHost() {
     host.Bind("DummyFireIntervalTicks", [this]() -> int64_t { return std::max(practice_.dummyFireIntervalTicks, 1); });
     host.Bind("DummyShotSpeed", [this]() -> double { return practice_.dummyShotSpeed; });
     host.Bind("DummyShotDamage", [this]() -> int64_t { return practice_.dummyShotDamage; });
+    host.Bind("DummyShotKind", [this]() -> int64_t { return static_cast<int64_t>(practice_.dummyShotKind); });
     host.Bind("DummySpreadCount", [this]() -> int64_t { return practice_.dummySpreadCount; });
     host.Bind("DummySpreadDeg", [this]() -> double { return practice_.dummySpreadDeg; });
 

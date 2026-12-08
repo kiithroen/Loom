@@ -1,5 +1,5 @@
 // 연습 표적: 제자리에서 플레이어를 보고 서서 연습 설정(DummyFireMode 등)대로 주기적으로 쏜다.
-// 체력·접촉 피해·쏘는 방식·간격·탄속·피해·부채꼴은 모두 호스트 설정 getter 에서 읽고, 간격은 한 번 쏠 때마다 다시 읽어 바뀐 값이 바로 먹는다
+// 체력·접촉 피해·쏘는 방식·간격·탄속·피해·탄 종류·부채꼴은 모두 호스트 설정 getter 에서 읽고, 간격은 한 번 쏠 때마다 다시 읽어 바뀐 값이 바로 먹는다
 script Dummy
 {
     initial state Stand
@@ -16,15 +16,15 @@ script Dummy
                 int mode = DummyFireMode();
                 if (mode == DummyFire.Straight)
                 {
-                    Shoot(vec2(self.Facing * DummyShotSpeed(), 0.0), DummyShotDamage());
+                    Shoot(vec2(self.Facing * DummyShotSpeed(), 0.0), DummyShotDamage(), DummyShotKind());
                 }
                 else if (mode == DummyFire.Aimed)
                 {
-                    FireSpread(PlayerPos() - self.Pos, 1, 0.0, DummyShotSpeed(), DummyShotDamage());
+                    FireSpread(PlayerPos() - self.Pos, 1, 0.0, DummyShotSpeed(), DummyShotDamage(), DummyShotKind());
                 }
                 else if (mode == DummyFire.Spread)
                 {
-                    FireSpread(PlayerPos() - self.Pos, DummySpreadCount(), DummySpreadDeg(), DummyShotSpeed(), DummyShotDamage());
+                    FireSpread(PlayerPos() - self.Pos, DummySpreadCount(), DummySpreadDeg(), DummyShotSpeed(), DummyShotDamage(), DummyShotKind());
                 }
             }
         }
