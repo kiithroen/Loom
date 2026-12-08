@@ -105,8 +105,8 @@ if(LOOM_BUILD_GAME OR LOOM_BUILD_TESTS)
     target_include_directories(game_framework_headers INTERFACE ${CMAKE_CURRENT_SOURCE_DIR})
     target_link_libraries(game_framework_headers INTERFACE loom_runtime)
 
-    # 헤드리스 데이터 읽기(LDtk 프로젝트, Aseprite 시트)와 타일 격자 충돌. raylib 에 기대지 않아 시뮬레이션과 테스트가 같이 쓴다
-    add_library(game_framework_data STATIC Framework/Ldtk.cpp Framework/SpriteAnim.cpp Framework/TileCollision.cpp)
+    # 헤드리스 데이터 읽기(LDtk 프로젝트, Aseprite 시트), 타일 격자 충돌, 칩튠 파형 합성. raylib 에 기대지 않아 시뮬레이션과 테스트가 같이 쓴다
+    add_library(game_framework_data STATIC Framework/Ldtk.cpp Framework/SpriteAnim.cpp Framework/TileCollision.cpp Framework/Synth.cpp)
     target_link_libraries(game_framework_data PUBLIC game_framework_headers PRIVATE loom_project_options)
 
     # 헤드리스 게임 시뮬레이션. raylib 창과 테스트 러너가 같이 쓴다
@@ -187,7 +187,6 @@ if(LOOM_BUILD_GAME)
     add_library(game_framework STATIC
         Framework/App.cpp
         Framework/Storage.cpp
-        Framework/Synth.cpp
         Framework/AudioPlayer.cpp
         Framework/FrameSheet.cpp
         Framework/AtlasTexture.cpp
