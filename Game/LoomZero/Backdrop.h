@@ -25,7 +25,7 @@ struct Backdrop {
     std::span<const BackdropLayer> layers;  // 먼 것부터
 };
 
-// 임시 원경 그림은 Tools/generate_loomzero_backdrop.py 가 만든다
+// 레이어 그림 원본은 Backdrops/<그림 이름>.aseprite 이고 Tools/export_aseprite.py --image 로 Assets/ 에 내보낸다
 inline constexpr BackdropLayer kHillsLayers[] = {
     {"backdrop_hills_far.png", 0.12f, 60.0f},
     {"backdrop_hills_mid.png", 0.3f, 44.0f},

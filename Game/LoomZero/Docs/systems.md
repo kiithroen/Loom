@@ -47,7 +47,7 @@
 | 웹 실행·패키징 | `run-web.bat loomzero`, `package-web.bat loomzero` |
 | 안드로이드 | `build-android.bat loomzero` |
 
-- 에셋은 `Scripts/*.loom`, `Rooms/*.ldtk`(LDtk 프로젝트, 아래 "방 데이터"), `Assets/atlas.png`·`Assets/tileset.png`, 캐릭터 시트 `Assets/<이름>.png`·`Assets/<이름>.json` 이다(아래 "아트"). Aseprite 원본은 `Sprites/<이름>.aseprite` 이다. 실행 파일은 `Rooms/` 의 `*.ldtk` 를 파일 이름 순서로 읽어 파일마다 레벨 순서대로 방을 이어 한 묶음으로 쓰고, 시작점이 있는 방에서 시작한다. 웹은 세 폴더를 가상 파일 시스템의 `/Scripts`·`/Rooms`·`/Assets` 에 미리 싣고, 안드로이드는 빌드 때 APK 에 복사한 목록을 읽는다. 실행 파일은 세 플랫폼 모두 같은 코드로 `GameAssetRoot` 아래 폴더를 `framework::ReadAssetFolder` 로 읽는다
+- 에셋은 `Scripts/*.loom`, `Rooms/*.ldtk`(LDtk 프로젝트, 아래 "방 데이터"), `Assets/atlas.png`·`Assets/tileset.png`, 캐릭터 시트 `Assets/<이름>.png`·`Assets/<이름>.json` 이다(아래 "아트"). Aseprite 원본은 캐릭터가 `Sprites/<이름>.aseprite`, 원경 그림이 `Backdrops/<그림 이름>.aseprite` 이다. 실행 파일은 `Rooms/` 의 `*.ldtk` 를 파일 이름 순서로 읽어 파일마다 레벨 순서대로 방을 이어 한 묶음으로 쓰고, 시작점이 있는 방에서 시작한다. 웹은 세 폴더를 가상 파일 시스템의 `/Scripts`·`/Rooms`·`/Assets` 에 미리 싣고, 안드로이드는 빌드 때 APK 에 복사한 목록을 읽는다. 실행 파일은 세 플랫폼 모두 같은 코드로 `GameAssetRoot` 아래 폴더를 `framework::ReadAssetFolder` 로 읽는다
 - 호스트 매니페스트는 `Game/LoomZero/host_manifest.json` 이고 `build.bat` 이 `loom_loomzero.exe --dump-host` 로 갱신한다
 - 화면 크기는 `kVirtualWidth` x `kVirtualHeight` 이다. 위 `kHudHeight` 픽셀은 HUD(지금 방 이름, 플레이어 체력 칸, 보스가 살아 있으면 오른쪽 끝에 보스 체력 칸)이고, 그 아래 `kTileSize` 픽셀 타일 `kViewTilesX` x `kViewTilesY` 칸(`kVirtualWidth` x `kViewHeight` 픽셀)을 카메라가 비춘다(아래 "카메라와 잡몹 수명")
 - HUD·일시정지 문구·오류 띠는 `kUiScale` 배 UI 레이어([`architecture.md`](../../../Docs/architecture.md) UI 레이어)에 `RenderUi` 가 그리고, 방과 캐릭터는 HDR 캔버스에 `RenderWorld` 가 그린다. 글자는 한글 글꼴(프레임워크 디버그 글꼴) 한 줄이다. 체력 칸 크기(`kHpPip*`)는 게임 픽셀 기준이고 보스 체력 칸도 같은 크기다. UI 는 블룸과 피격 색수차를 받지 않는다
@@ -61,7 +61,8 @@
 - 원경: 야외 방(아래 "방 데이터")은 방보다 먼저 원경을 깐다. 원경 표는 `Backdrop.h` 의 `Backdrops`(이름, 하늘 그라데이션 위·아래 색, 먼 것부터의 레이어 목록)이고 레이어(`BackdropLayer`)는 그림 파일, 깊이 계수 `depth`, 아래끝 자리 `bottomGap` 이다. 렌더러는 방 영역에 하늘 그라데이션을 깔고 레이어마다 `PlaceBackdropLayer` 로 배치해 가로로 반복해 그리며, 레이어 아래끝 밑은 그림 맨 아래 줄을 늘여 방 영역 아래끝까지 채운다
   - 배치: 레이어 배율은 `1 + (줌 - 1)·depth`, 화면 가운데에 오는 레이어 점은 그리기 카메라 가운데 × `depth` 를 따라간다(카메라 이동과 배율에 같은 계수). 그래서 `depth` 1 은 방 타일과 똑같이, 0 은 화면에 붙어 움직인다. 세로는 그리기 카메라가 배율 1 로 방 맨 아래에 있을 때 레이어 아래끝이 방 영역 아래끝에서 `bottomGap` 위에 오는 자리를 기준으로 같은 계수로 움직인다. 배율 1 이면 원점을 정수 픽셀로 내린다
   - 원경은 기본 재질이라 점광원을 받지 않는다. 스크롤 중에는 지금 방, 없으면 옛 방의 원경을 깔고, 방 밖 칸을 메울 때 야외 방의 뚫린 칸은 비워 둔다
-  - 레이어 그림은 `Assets/backdrop_*.png` 이고(`Assets/` 바로 아래, 안드로이드 에셋 동기화가 하위 폴더를 따라가지 않는다) `SpriteSheet::Load` 가 표 순서로 한 번씩 읽는다. 하나라도 불러오지 못하면 아틀라스와 같이 실패로 다룬다. 가로로 반복하므로 좌우 끝이 이어져야 하고, 맨 아래 줄을 늘이므로 맨 아래 줄은 불투명해야 하며, 알파는 0·255 만 쓴다(그 사이는 발광 텍셀). 지금 원경 `Hills` 는 `Tools/generate_loomzero_backdrop.py` 가 만드는 임시 그림(먼 산, 언덕, 전나무 숲)이다
+  - 레이어 그림은 `Assets/backdrop_*.png` 이고(`Assets/` 바로 아래, 안드로이드 에셋 동기화가 하위 폴더를 따라가지 않는다) `SpriteSheet::Load` 가 표 순서로 한 번씩 읽는다. 하나라도 불러오지 못하면 아틀라스와 같이 실패로 다룬다. 가로로 반복하므로 좌우 끝이 이어져야 하고, 맨 아래 줄을 늘이므로 맨 아래 줄은 불투명해야 하며, 알파는 0·255 만 쓴다(그 사이는 발광 텍셀). 지금 원경 `Hills` 는 임시 그림(먼 산, 언덕, 전나무 숲)이다
+  - 레이어 그림은 Aseprite 로 그린다. 원본은 `Backdrops/<그림 이름>.aseprite`(RGB, 팔레트는 그림에 쓴 색, 부분마다 레이어)이고, 고치면 `python Tools/export_aseprite.py Game/LoomZero/Backdrops Game/LoomZero/Assets --image` 로 첫 프레임의 보이는 레이어를 합친 PNG 를 캔버스 크기 그대로 `Assets/` 에 내보낸다(숨긴 레이어는 빠진다). 좌우 이음매는 View > Tiled Mode 의 X 축 반복을 켜고 보며 그린다
 - 맞은 순간은 흰 실루엣 사본을 그린다. 사본은 불러올 때 `framework::AtlasTexture` 가 그림 아래에 붙인다
 - 팔레트는 이끼 낀 유적 색이다(`atlas::palette`). 캐릭터는 바깥 윤곽을 두른 그림이고, 모두 오른쪽을 보고 그려 왼쪽은 그릴 때 뒤집는다
 - 캐릭터 시트는 피벗(`pivot` 슬라이스, 발밑 가운데)을 몸통 아래 가운데에 맞춰 그린다. 발 높이는 `World::DrawnFootY` 로 그린 x 에 맞춘다(땅에 선 몸통은 `framework::StandingSlopeDy` 기울기로 `SnapFootY`, [`coordinates.md`](../../../Docs/coordinates.md) 반올림). 그래서 경사를 오르내릴 때 발이 1픽셀씩 떴다 앉지 않는다
