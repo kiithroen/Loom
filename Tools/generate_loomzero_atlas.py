@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """LoomZero 스프라이트 아틀라스 생성기.
 
-효과·문·횃불을 묶은 Game/LoomZero/Assets/atlas.png, 칸에 까는 타일(고체·뒷벽·그림자·발판·경사·반칸 블록)을 16px 격자로 둔
+효과·문·횃불을 묶은 Game/LoomZero/Assets/atlas.png, 칸에 까는 타일(고체·뒷벽·그림자·발판·경사·반칸 블록·가시)을 16px 격자로 둔
 Game/LoomZero/Assets/tileset.png, 둘의 사각형 표 Game/LoomZero/AtlasLayout.h 를 만든다. 타일셋은 LDtk 타일셋으로도 쓴다:
 가장자리 여백(padding)과 타일 사이 간격(spacing)을 두고, 타일 번호는 열 + 행 × 열 수(LDtk 의 tileId)다.
 맞은 순간 번쩍임에 쓰는 흰 실루엣 사본은 실행 때 framework::AtlasTexture 가 붙인다.
@@ -438,6 +438,47 @@ def half_block_tile(left_open, right_open):
     return g
 
 
+def spike_tiles():
+    # 가시. 위로 솟은 것을 먼저 그리고 나머지 방향은 돌려 만든다. 은색 뿔 넷이 쇠판 위에 선다. 뿔은 뒷벽(어두운 남색)과 갈리도록
+    # 밝은 은색 끝과 어두운 옆면을 쓴다. 쇠판 쪽(받침)이 이웃 고체에 닿고 뿔이 이어 서는 좌우도 이웃 가시로 이어지므로 그 세 쪽 띠를 채운다
+    up = Grid(TILE_SIZE, TILE_SIZE)
+    for i in range(4):
+        for y in range(12):
+            row = ".W5." if y == 0 else (".65." if y < 6 else "6554")
+            for dx, ch in enumerate(row):
+                if ch != ".":
+                    up.put(i * 4 + dx, y, ch)
+    up.layer([
+        "6666666666666666",
+        "5555555555555555",
+        "4444444444444444",
+        "3333333333333333",
+    ], 0, 12)
+    for x in (2, 6, 10, 14):
+        up.put(x, 13, "W")
+        up.put(x, 14, "3")
+    size = TILE_SIZE
+    px = up.px
+
+    def made(pick):
+        g = Grid(size, size)
+        for y in range(size):
+            for x in range(size):
+                g.px[y][x] = pick(x, y)
+        return g
+
+    down = made(lambda x, y: px[size - 1 - y][x])
+    left = made(lambda x, y: px[x][y])
+    right = made(lambda x, y: px[size - 1 - x][y])
+    # 순서는 위·아래·왼쪽·오른쪽을 가리키는 것이다. 띠는 (위, 오른쪽, 아래, 왼쪽) 순서로 받침과 좌우(뿔이 늘어선 쪽)를 채운다
+    return [
+        with_apron(up, False, True, True, True),
+        with_apron(down, True, True, False, True),
+        with_apron(left, True, True, True, False),
+        with_apron(right, True, False, True, True),
+    ]
+
+
 def door_sprites():
     post = Grid(3, 16)
     for y in range(16):
@@ -494,6 +535,8 @@ def grid_tile_sprites():
     sprites["HalfBlock"] = [
         with_apron(half_block_tile(i & 1, i & 2), False, not i & 2, True, not i & 1) for i in range(4)
     ]
+    # 가시는 기존 타일 번호가 밀리지 않게 맨 뒤에 둔다
+    sprites["Spike"] = spike_tiles()
     return sprites
 
 

@@ -14,6 +14,7 @@
 #include <vector>
 
 #include "Framework/HitShapes.h"
+#include "Framework/Ldtk.h"
 #include "Framework/SpriteAnim.h"
 #include "Framework/WorldSpace.h"
 #include "Game/LoomZero/AtlasLayout.h"
@@ -2305,7 +2306,7 @@ struct LdtkLevel {
     std::string name;
     std::vector<std::string> rows;  // '#' Solid(1), '=' OneWay(2), '|' Door(3), '~' Lava(4, 정의에만 있는 값), '/' SlopeUpRight(5),
                                     // '\\' SlopeUpLeft(6), 'r' GentleUpRightLow(7), 'R' GentleUpRightHigh(8), 'l' GentleUpLeftLow(9),
-                                    // 'L' GentleUpLeftHigh(10), '_' HalfBlock(11), 그 밖은 빈칸
+                                    // 'L' GentleUpLeftHigh(10), '_' HalfBlock(11), '^' Spike(12), 그 밖은 빈칸
     std::vector<LdtkEntity> entities;
     std::vector<std::string> fields;  // fieldInstances 원소 JSON
     std::string collisionName = "Collision";
@@ -2337,7 +2338,7 @@ std::string LdtkProjectJson(const std::vector<LdtkLevel>& levels, int grid = kTi
                        "{\"value\":5,\"identifier\":\"SlopeUpRight\"},{\"value\":6,\"identifier\":\"SlopeUpLeft\"},"
                        "{\"value\":7,\"identifier\":\"GentleUpRightLow\"},{\"value\":8,\"identifier\":\"GentleUpRightHigh\"},"
                        "{\"value\":9,\"identifier\":\"GentleUpLeftLow\"},{\"value\":10,\"identifier\":\"GentleUpLeftHigh\"},"
-                       "{\"value\":11,\"identifier\":\"HalfBlock\"}]},"
+                       "{\"value\":11,\"identifier\":\"HalfBlock\"},{\"value\":12,\"identifier\":\"Spike\"}]},"
                        "{\"uid\":2,\"identifier\":\"Entities\",\"__type\":\"Entities\",\"gridSize\":" + g +
                        ",\"intGridValues\":[]}]" + (tilesets.empty() ? std::string() : ",\"tilesets\":[" + tilesets + "]") +
                        "},\"levels\":[";
@@ -2359,6 +2360,7 @@ std::string LdtkProjectJson(const std::vector<LdtkLevel>& levels, int grid = kTi
                                     : c == 'l'  ? "9"
                                     : c == 'L'  ? "10"
                                     : c == '_'  ? "11"
+                                    : c == '^'  ? "12"
                                                 : "0";
                 csv += (csv.empty() ? "" : ",") + std::string(value);
             }
@@ -5766,6 +5768,472 @@ bool RunMobAttackBoxTest(std::string& reason) {
     return NoRuntimeErrors(world.RuntimeErrors(), reason);
 }
 
+// --- 가시 -------------------------------------------------------------------------------------------------------
+
+// 왼쪽은 잡몹 우리(벽 x=8 로 갈린다)이고 플레이어도 거기서 시작한다. 오른쪽에 바닥 가시 띠(9~12칸), 천장에 떠 있는 가시 띠(14~17칸, 아랫변이
+// 5번째 줄 아래), 오른쪽 벽에 붙은 가시 둘(18칸)이 있다
+constexpr std::string_view kSpikeRoom =
+    "####################\n"
+    "#.......#..........#\n"
+    "#.......#..........#\n"
+    "#.......#..........#\n"
+    "#.......#..........#\n"
+    "#.......#.....^^^^.#\n"
+    "#.......#..........#\n"
+    "#.......#.........^#\n"
+    "#.P.w...#.........^#\n"
+    "#########^^^^#######\n";
+constexpr int kSpikeFirstTx = 9;
+constexpr int kSpikeLastTx = 12;
+constexpr int kCeilingSpikeFirstTx = 14;
+constexpr int kCeilingSpikeRow = 5;
+constexpr int kWallSpikeTx = 18;
+
+// 뿔 방향 확인용. 천장에 붙은 띠, 왼쪽·오른쪽 벽에 붙은 띠, 바닥에 붙은 띠, 허공에 뜬 한 칸, 가시가 아닌 돌 사이의 한 칸을 둔다
+constexpr std::string_view kSpikeOrientRoom =
+    "####################\n"
+    "#..^^^^............#\n"
+    "#..................#\n"
+    "#^................^#\n"
+    "#^................^#\n"
+    "#..................#\n"
+    "#........^.........#\n"
+    "#..................#\n"
+    "#...^^^^...........#\n"
+    "####################\n";
+
+// 가시 칸은 그림에서 돌이 아닌 고체이고 물리에서 꽉 찬 칸이다. 뿔은 붙은 고체 반대쪽(아래·위·왼쪽·오른쪽 차례, 없으면 위)을 가리키고,
+// 돌은 가시 쪽을 막힌 것으로 본다. 뒷벽은 가시 칸에도 깔린다
+bool RunSpikeRoomTest(std::string& reason) {
+    namespace ts = loomzero::tileset;
+    loomzero::Room room;
+    std::string err;
+    if (!loomzero::ParseRoom("S", kSpikeOrientRoom, room, err)) {
+        reason = err;
+        return false;
+    }
+    const auto spikeAt = [&](int tx, int ty) -> int {
+        for (const loomzero::RoomTile& tile : room.frontTiles) {
+            if (tile.x == tx * kTileSize && tile.y == ty * kTileSize) {
+                for (int i = 0; i < 4; ++i) {
+                    if (ts::kSpike[i].id == tile.id) {
+                        return i;
+                    }
+                }
+            }
+        }
+        return -1;
+    };
+    // 인덱스 0 위, 1 아래, 2 왼쪽, 3 오른쪽을 가리킨다
+    const struct {
+        int tx;
+        int ty;
+        int pointing;
+        const char* what;
+    } cases[] = {{3, 1, 1, "천장에 붙은 가시"}, {6, 1, 1, "천장에 붙은 가시 끝"}, {1, 3, 3, "왼쪽 벽에 붙은 가시"},
+                 {18, 4, 2, "오른쪽 벽에 붙은 가시"}, {4, 8, 0, "바닥에 붙은 가시"}, {9, 6, 0, "허공에 뜬 가시"}};
+    for (const auto& c : cases) {
+        if (!room.IsSpike(c.tx, c.ty) || spikeAt(c.tx, c.ty) != c.pointing || loomzero::SpikeOrientation(room, c.tx, c.ty) != c.pointing) {
+            reason = std::string(c.what) + " 의 뿔 방향이 다르다";
+            return false;
+        }
+    }
+    for (int ty = 0; ty < room.height; ++ty) {
+        for (int tx = 0; tx < room.width; ++tx) {
+            if (!room.IsSpike(tx, ty)) {
+                continue;
+            }
+            if (room.ShapeAt(tx, ty) != framework::TileShape::Solid || !room.IsSolid(tx, ty) || room.IsWall(tx, ty) || room.IsDoor(tx, ty)) {
+                reason = "가시 칸이 물리에서 꽉 찬 칸이거나 그림에서 돌이 아닌 고체가 아니다";
+                return false;
+            }
+            bool back = false;
+            for (const loomzero::RoomTile& tile : room.backTiles) {
+                back = back || (tile.x == tx * kTileSize && tile.y == ty * kTileSize && tile.id == loomzero::AutoBackTileId(tx, ty));
+            }
+            if (!back) {
+                reason = "가시 칸에 뒷벽이 없다";
+                return false;
+            }
+        }
+    }
+    // 가시에 붙은 돌(천장 (3, 0), 바닥 (4, 9), 왼쪽 벽 (0, 3))은 가시 쪽이 트이지 않았다
+    if (room.WallExposed(3, 0, 0, 1) || room.WallExposed(4, 9, 0, -1) || room.WallExposed(0, 3, 1, 0) || !room.WallExposed(8, 9, 0, -1)) {
+        reason = "가시에 붙은 돌이 가시 쪽을 트인 것으로 본다(또는 가시 없는 위쪽이 막혔다)";
+        return false;
+    }
+    // 방 텍스트의 '^' 와 LDtk 의 Spike 값은 같은 방이다
+    std::vector<loomzero::RoomSource> sources = {{"Spike", std::string(kSpikeRoom)}, {"Orient", std::string(kSpikeOrientRoom)}};
+    std::vector<loomzero::Room> fromText;
+    std::vector<loomzero::Room> fromLdtk;
+    std::vector<LdtkLevel> levels;
+    for (const loomzero::RoomSource& source : sources) {
+        levels.push_back(LdtkLevelFromText(source.name, source.text));
+    }
+    if (!ParseTextRooms(sources, fromText, err) || !loomzero::AppendLdtkRooms("test.ldtk", LdtkProjectJson(levels), fromLdtk, err)) {
+        reason = err;
+        return false;
+    }
+    if (fromText != fromLdtk) {
+        reason = "방 텍스트와 LDtk 레벨에서 읽은 가시 방이 다르다";
+        return false;
+    }
+    // 실제 프로젝트는 Collision 레이어에 Spike 값을 갖고 타일셋 크기가 게임 타일셋과 같다
+    std::ifstream file(fs::path(LOOM_LOOMZERO_DIR) / "Rooms" / "LoomZero.ldtk", std::ios::binary);
+    const std::string json((std::istreambuf_iterator<char>(file)), std::istreambuf_iterator<char>());
+    framework::ldtk::Project project;
+    if (!framework::ldtk::ParseProject(json, project, err)) {
+        reason = err;
+        return false;
+    }
+    bool hasSpikeValue = false;
+    for (const framework::ldtk::LayerDef& def : project.layerDefs) {
+        for (const framework::ldtk::IntGridValue& value : def.intGridValues) {
+            hasSpikeValue = hasSpikeValue || (def.identifier == "Collision" && value.identifier == "Spike");
+        }
+    }
+    if (!hasSpikeValue || project.tilesetDefs.size() != 1 || project.tilesetDefs.front().pxWidth != ts::kWidth ||
+        project.tilesetDefs.front().pxHeight != ts::kHeight) {
+        reason = "프로젝트 Collision 레이어에 Spike 값이 없거나 타일셋 크기가 AtlasLayout.h 와 다르다";
+        return false;
+    }
+    return true;
+}
+
+// 몸통 윗변이 top 인 채 가시 바닥(x 범위의 가운데) 위에 선다
+void PlaceOverSpikeFloor(loomzero::World& world, float top) {
+    const float center = framework::TileOrigin(kSpikeFirstTx, kTileSize) +
+                         static_cast<float>((kSpikeLastTx - kSpikeFirstTx + 1) * kTileSize) * 0.5f;
+    PlacePlayer(world, center - kTuning.playerWidth * 0.5f, top);
+}
+
+// 가시 위에 서면 즉사한다. 체력이 0 이 되고 몸통 가운데에 폭발과 피격 색수차가 걸리며, 체력이 다한 것과 같은 흐름으로 다시 시작한다
+bool RunSpikeStandKillsTest(std::string& reason) {
+    loomzero::World world;
+    if (!MakeWorld(world, kSpikeRoom, reason)) {
+        return false;
+    }
+    const loomzero::Player& player = world.PlayerState();
+    const loomzero::Room& room = world.CurrentRoom();
+    world.Step(Hold(0));
+    if (player.hp != kTuning.playerMaxHp || player.deadTicks != 0) {
+        reason = "검사 배치가 틀렸다: 시작할 때 쓰러져 있다";
+        return false;
+    }
+    const float spikeTop = framework::TileOrigin(room.height - 1, kTileSize);
+    PlaceOverSpikeFloor(world, spikeTop - kTuning.playerHeight - 20.0f);
+    int ticks = 0;
+    for (; ticks < kTickLimit && player.deadTicks == 0; ++ticks) {
+        world.Step(Hold(0));
+    }
+    if (player.deadTicks != kTuning.respawnTicks || player.hp != 0 || player.instance != -1) {
+        reason = "가시 위에 선 플레이어가 쓰러지지 않았다";
+        return false;
+    }
+    // 가시 면에 1픽셀 안으로 다가온 틱에 쓰러진다(공중이어도 면에 닿으면 즉사다)
+    if (Bottom(player.body) < spikeTop - 1.0f - kEps || Bottom(player.body) > spikeTop + kEps) {
+        reason = "가시 면에서 1픽셀 안이 아닌 자리에서 쓰러졌다";
+        return false;
+    }
+    const std::vector<loomzero::Explosion>& explosions = world.Explosions();
+    if (explosions.size() != 1 || explosions.front().ticks != kTuning.explosionTicks ||
+        std::fabs(explosions.front().x - player.body.x) > kEps || std::fabs(explosions.front().y - player.body.y) > kEps) {
+        reason = "몸통 가운데에 온전한 틱 수의 폭발이 하나 남지 않았다";
+        return false;
+    }
+    if (std::fabs(world.Aberration().Amplitude() - kTuning.hurtAberrationPx) > kEps) {
+        reason = "쓰러진 틱에 피격 색수차가 걸리지 않았다";
+        return false;
+    }
+    for (int t = 1; t < kTuning.respawnTicks; ++t) {
+        world.Step(PressJump(1));
+    }
+    if (player.deadTicks != 1) {
+        reason = "respawnTicks 가 지나기 전에 다시 시작했다";
+        return false;
+    }
+    world.Step(Hold(0));
+    const float startX = framework::TileCenter(room.playerTx, kTileSize);
+    const float startY = framework::TileOrigin(room.playerTy + 1, kTileSize) - kTuning.playerHeight * 0.5f;
+    if (player.deadTicks != 0 || player.hp != kTuning.playerMaxHp || player.instance < 0 || std::fabs(player.body.x - startX) > kEps ||
+        std::fabs(player.body.y - startY) > kEps || !world.Explosions().empty()) {
+        reason = "다시 시작 자리에서 체력을 채워 다시 시작하지 않았다";
+        return false;
+    }
+    return NoRuntimeErrors(world.RuntimeErrors(), reason);
+}
+
+// 가시 벽에 몸통 옆면이 닿으면 쓰러진다. 1픽셀 넘게 떨어져 있으면 살아 있다
+bool RunSpikeWallKillsTest(std::string& reason) {
+    loomzero::World world;
+    if (!MakeWorld(world, kSpikeRoom, reason)) {
+        return false;
+    }
+    const loomzero::Player& player = world.PlayerState();
+    const float wallFace = framework::TileOrigin(kWallSpikeTx, kTileSize);
+    const float standTop = kFloorTop - kTuning.playerHeight;
+    // 면에서 떨어져 선 플레이어는 가만히 두면 살아 있다
+    world.Step(Hold(0));
+    PlacePlayer(world, wallFace - 2.0f - kTuning.playerWidth, standTop);
+    for (int t = 0; t < kStayTicks; ++t) {
+        world.Step(Hold(0));
+    }
+    if (player.deadTicks != 0 || player.hp != kTuning.playerMaxHp || !player.body.grounded) {
+        reason = "가시 면에서 1픽셀 넘게 떨어져 선 플레이어가 쓰러졌다";
+        return false;
+    }
+    // 오른쪽으로 밀면 면에 1픽셀 안으로 다가온 틱에 쓰러진다
+    PlacePlayer(world, wallFace - 8.0f - kTuning.playerWidth, standTop);
+    int ticks = 0;
+    for (; ticks < kTickLimit && player.deadTicks == 0; ++ticks) {
+        world.Step(Hold(1));
+    }
+    if (player.deadTicks != kTuning.respawnTicks || player.hp != 0 || Right(player.body) < wallFace - 1.0f - kEps ||
+        Right(player.body) > wallFace + kEps) {
+        reason = "가시 벽을 밀어도 면에서 1픽셀 안에서 쓰러지지 않았다";
+        return false;
+    }
+    return NoRuntimeErrors(world.RuntimeErrors(), reason);
+}
+
+// 천장 가시에 머리를 부딪치면 쓰러진다
+bool RunSpikeCeilingKillsTest(std::string& reason) {
+    loomzero::World world;
+    if (!MakeWorld(world, kSpikeRoom, reason)) {
+        return false;
+    }
+    const loomzero::Player& player = world.PlayerState();
+    const float ceilingBottom = framework::TileOrigin(kCeilingSpikeRow + 1, kTileSize);
+    const float standTop = kFloorTop - kTuning.playerHeight;
+    if (FullJumpRise() < standTop - ceilingBottom + 1.0f + 2.0f) {
+        reason = "검사가 의미 없다: 점프가 천장 가시에 닿지 않는다";
+        return false;
+    }
+    world.Step(Hold(0));
+    PlacePlayer(world, framework::TileOrigin(kCeilingSpikeFirstTx + 1, kTileSize), standTop);
+    world.Step(Hold(0));
+    if (!player.body.grounded || player.deadTicks != 0) {
+        reason = "검사 배치가 틀렸다: 천장 가시 아래 바닥에 서지 않았다";
+        return false;
+    }
+    world.Step(PressJump());
+    bool rising = false;
+    for (int t = 1; t < kTickLimit && player.deadTicks == 0; ++t) {
+        rising = rising || player.body.vy < 0.0f;
+        world.Step(Hold(0, true));
+    }
+    if (player.deadTicks != kTuning.respawnTicks || player.hp != 0 || !rising || Top(player.body) < ceilingBottom - kEps ||
+        Top(player.body) > ceilingBottom + 1.0f + kEps) {
+        reason = "점프로 천장 가시에 머리를 부딪쳤는데 면에서 1픽셀 안에서 쓰러지지 않았다";
+        return false;
+    }
+    return NoRuntimeErrors(world.RuntimeErrors(), reason);
+}
+
+// 모서리만 맞닿은 대각선 접촉은 닿은 것이 아니다. 몸통이 가시 면 쪽으로 움직이면 쓰러진다
+bool RunSpikeCornerTouchTest(std::string& reason) {
+    loomzero::World world;
+    if (!MakeWorld(world, kSpikeRoom, reason)) {
+        return false;
+    }
+    const loomzero::Player& player = world.PlayerState();
+    // 가시 바닥 오른쪽 끝(윗면 오른쪽 모서리)에 바닥 돌 위에 선 몸통의 아래 왼쪽 모서리가 맞닿는다
+    const float cornerX = framework::TileOrigin(kSpikeLastTx + 1, kTileSize);
+    world.Step(Hold(0));
+    PlacePlayer(world, cornerX, kFloorTop - kTuning.playerHeight);
+    for (int t = 0; t < kStayTicks; ++t) {
+        world.Step(Hold(0));
+    }
+    if (player.deadTicks != 0 || !player.body.grounded || std::fabs(Left(player.body) - cornerX) > kEps ||
+        std::fabs(Bottom(player.body) - kFloorTop) > kEps) {
+        reason = "모서리만 가시에 닿은 플레이어가 쓰러졌거나 검사 배치가 틀렸다";
+        return false;
+    }
+    for (int t = 0; t < kTickLimit && player.deadTicks == 0; ++t) {
+        world.Step(Hold(-1));
+    }
+    if (player.deadTicks != kTuning.respawnTicks) {
+        reason = "가시 위로 들어서도 쓰러지지 않았다";
+        return false;
+    }
+    return NoRuntimeErrors(world.RuntimeErrors(), reason);
+}
+
+// 맞고 무적인 동안은 가시에 닿아도 쓰러지지 않고, 무적이 끝난 다음 틱에 닿은 채면 쓰러진다
+bool RunSpikeInvulnerableTest(std::string& reason) {
+    loomzero::World world;
+    if (!MakeWorld(world, kSpikeRoom, reason)) {
+        return false;
+    }
+    const loomzero::Player& player = world.PlayerState();
+    world.Step(Hold(0));
+    if (LiveMobs(world) != 1) {
+        reason = "검사 배치가 틀렸다: 우리 안에 잡몹이 하나 나오지 않았다";
+        return false;
+    }
+    OverlapPlayerWithMob(world);
+    world.Step(Hold(0));
+    const int hpAfterHit = player.hp;
+    const int invuln = player.invulnTicks;
+    if (hpAfterHit >= kTuning.playerMaxHp || invuln <= 0 || player.deadTicks != 0) {
+        reason = "검사 배치가 틀렸다: 잡몹에 맞아 무적이 걸리지 않았다";
+        return false;
+    }
+    PlaceOverSpikeFloor(world, kFloorTop - kTuning.playerHeight - 4.0f);
+    // 무적 틱이 남은 동안은 가시 위에서도 살아 있다. 다음 틱(무적이 0)에 쓰러진다
+    for (int t = 0; t < invuln; ++t) {
+        world.Step(Hold(0));
+        if (player.deadTicks != 0 || player.hp != hpAfterHit) {
+            reason = "무적인 동안 가시에 닿아 쓰러졌다: " + std::to_string(t) + "번째 틱";
+            return false;
+        }
+    }
+    if (player.invulnTicks != 0 || !player.body.grounded) {
+        reason = "검사 배치가 틀렸다: 무적이 끝났는데 가시 위에 서 있지 않다";
+        return false;
+    }
+    world.Step(Hold(0));
+    if (player.deadTicks != kTuning.respawnTicks || player.hp != 0) {
+        reason = "무적이 끝난 뒤에도 가시에 닿은 채인데 쓰러지지 않았다";
+        return false;
+    }
+    return NoRuntimeErrors(world.RuntimeErrors(), reason);
+}
+
+// 가시만 깔린 바닥. 플레이어는 돌 위에 서 있고, 바닥의 잡몹은 가시를 땅으로 걷는다
+constexpr std::string_view kSpikeWalkRoom =
+    "####################\n"
+    "#..................#\n"
+    "#..................#\n"
+    "#.P................#\n"
+    "#.###..............#\n"
+    "#..................#\n"
+    "#..................#\n"
+    "#..................#\n"
+    "#....w.............#\n"
+    "#^^^^^^^^^^^^^^^^^^#\n";
+
+// 잡몹은 가시를 해치지 않고 땅으로 걷는다(낭떠러지로 보지 않는다). 벽에서만 돌아선다
+bool RunSpikeWalkerTest(std::string& reason) {
+    loomzero::World world;
+    if (!MakeWorld(world, kSpikeWalkRoom, reason)) {
+        return false;
+    }
+    if (LiveMobs(world) != 1) {
+        reason = "검사 배치가 틀렸다: 잡몹이 하나 나오지 않았다";
+        return false;
+    }
+    const loomzero::Mob& mob = *world.Mobs().begin();
+    const loomzero::Player& player = world.PlayerState();
+    world.Step(Hold(0));  // 잡몹 스크립트가 체력을 정한 뒤에 읽는다
+    const int hp0 = mob.hp;
+    const float spikeTop = framework::TileOrigin(world.CurrentRoom().height - 1, kTileSize);
+    float minX = 1.0e9f;
+    float maxX = -1.0e9f;
+    int turns = 0;
+    int lastFacing = 0;
+    for (int t = 0; t < 4 * kTickLimit / 3 && turns < 2; ++t) {
+        world.Step(Hold(0));
+        if (LiveMobs(world) != 1 || mob.hp != hp0 || player.deadTicks != 0) {
+            reason = "가시 위의 잡몹이 해를 입거나 플레이어가 쓰러졌다";
+            return false;
+        }
+        if (mob.body.grounded) {
+            if (std::fabs(Bottom(mob.body) - spikeTop) > kEps) {
+                reason = "잡몹이 가시 윗면에서 걷지 않았다";
+                return false;
+            }
+            minX = std::min(minX, mob.body.x);
+            maxX = std::max(maxX, mob.body.x);
+            if (lastFacing != 0 && mob.body.facing != lastFacing) {
+                turns++;
+            }
+            lastFacing = mob.body.facing;
+        }
+    }
+    // 가시 띠 전체(왼쪽 벽 가까이부터 오른쪽 벽 가까이까지)를 걸어 양쪽 벽에서 돌아선다
+    if (turns < 2 || minX > 3.0f * kTileSize || maxX < 17.0f * kTileSize) {
+        reason = "잡몹이 가시 띠를 끝까지 걸어 양쪽 벽에서 돌지 않았다";
+        return false;
+    }
+    return NoRuntimeErrors(world.RuntimeErrors(), reason);
+}
+
+// 플레이어와 잡몹 사이에 가시 기둥(허공에 떠 있는 한 칸과 바닥에 붙은 한 칸)을 세운다
+constexpr std::string_view kSpikePillarRoom =
+    "####################\n"
+    "#..................#\n"
+    "#..................#\n"
+    "#..................#\n"
+    "#..................#\n"
+    "#..................#\n"
+    "#..................#\n"
+    "#.....^............#\n"
+    "#.P...^....w.......#\n"
+    "####################\n";
+
+// 적 탄은 가시 칸에서 사라지고, 플레이어 샷은 지형처럼 가시를 지나가며, 시선은 가시에 가린다
+bool RunSpikeShotsTest(std::string& reason) {
+    ShooterOrder order;
+    loomzero::World enemy;
+    if (!MakeShooterWorld(enemy, order, kSpikePillarRoom, reason)) {
+        return false;
+    }
+    const loomzero::Player& player = enemy.PlayerState();
+    const float pillarRight = 7.0f * kTileSize;
+    order.velocity = {-kTuning.shotSpeed, 0.0f};
+    FireStep(enemy, order);
+    loomzero::EnemyShot last;
+    if (enemy.EnemyShots().size() != 1 || !StepUntilNoEnemyShots(enemy, last)) {
+        reason = "탄이 나가지 않았거나 가시 칸에 닿아도 사라지지 않았다";
+        return false;
+    }
+    if (last.x - last.radius < pillarRight - kEps || last.x - last.radius > pillarRight + std::fabs(PerTick(order.velocity.x)) ||
+        player.hp != kTuning.playerMaxHp) {
+        reason = "탄이 가시 칸 면 앞에서 사라지지 않았거나 플레이어를 맞혔다";
+        return false;
+    }
+    const loomzero::Room& room = enemy.CurrentRoom();
+    const float eyeY = framework::TileOrigin(8, kTileSize) + kTileSize * 0.5f;
+    if (framework::LineOfSight(room.Grid(), 2.0f * kTileSize, eyeY, 11.0f * kTileSize, eyeY) ||
+        !framework::LineOfSight(room.Grid(), 2.0f * kTileSize, framework::TileOrigin(5, kTileSize), 11.0f * kTileSize,
+                                framework::TileOrigin(5, kTileSize))) {
+        reason = "시선이 가시 칸에 가리지 않거나 가시 없는 높이에서 가려졌다";
+        return false;
+    }
+    if (!NoRuntimeErrors(enemy.RuntimeErrors(), reason)) {
+        return false;
+    }
+
+    loomzero::World world;
+    if (!MakeWorld(world, kSpikePillarRoom, reason)) {
+        return false;
+    }
+    if (!StepUntilGrounded(world, Hold(0)) || LiveMobs(world) != 1) {
+        reason = "검사 배치가 틀렸다: 바닥에 서지 않았거나 잡몹이 하나 나오지 않았다";
+        return false;
+    }
+    const loomzero::Mob& mob = *world.Mobs().begin();
+    const int hp0 = mob.hp;
+    if (hp0 <= kTuning.shotDamage) {
+        reason = "검사가 의미 없다: 잡몹 체력이 일반 샷 한 발 피해 이하다";
+        return false;
+    }
+    const float spikeLeft = 6.0f * kTileSize;
+    world.Step(PressShot());
+    bool insideSpike = false;
+    for (int t = 0; t < kTickLimit && !world.Shots().empty(); ++t) {
+        const loomzero::Shot& shot = world.Shots().front();
+        insideSpike = insideSpike || (shot.x - shot.radius > spikeLeft && shot.x + shot.radius < pillarRight);
+        world.Step(Hold(0));
+    }
+    if (!insideSpike || mob.hp != hp0 - kTuning.shotDamage) {
+        reason = "플레이어 샷이 가시 칸을 지나 가시 너머의 잡몹을 맞히지 않았다";
+        return false;
+    }
+    return NoRuntimeErrors(world.RuntimeErrors(), reason);
+}
+
 }  // namespace
 
 void RunLoomZeroTests(int& passed, int& failed) {
@@ -5848,4 +6316,12 @@ void RunLoomZeroTests(int& passed, int& failed) {
     RunTest("LoomZero/boss_host_functions", RunBossHostFunctionsTest, passed, failed);
     RunTest("LoomZero/boss_phase_watch", RunBossPhaseWatchTest, passed, failed);
     RunTest("LoomZero/mob_attack_box", RunMobAttackBoxTest, passed, failed);
+    RunTest("LoomZero/spike_room", RunSpikeRoomTest, passed, failed);
+    RunTest("LoomZero/spike_stand_kills", RunSpikeStandKillsTest, passed, failed);
+    RunTest("LoomZero/spike_wall_kills", RunSpikeWallKillsTest, passed, failed);
+    RunTest("LoomZero/spike_ceiling_kills", RunSpikeCeilingKillsTest, passed, failed);
+    RunTest("LoomZero/spike_corner_touch", RunSpikeCornerTouchTest, passed, failed);
+    RunTest("LoomZero/spike_invulnerable", RunSpikeInvulnerableTest, passed, failed);
+    RunTest("LoomZero/spike_walker", RunSpikeWalkerTest, passed, failed);
+    RunTest("LoomZero/spike_shots", RunSpikeShotsTest, passed, failed);
 }

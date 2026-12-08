@@ -192,7 +192,7 @@ bool Room::IsSolid(int tx, int ty) const {
         return false;
     }
     const Tile tile = tiles[static_cast<size_t>(ty * width + tx)];
-    return tile == Tile::Solid || tile == Tile::Door;
+    return tile == Tile::Solid || tile == Tile::Door || tile == Tile::Spike;
 }
 
 bool Room::IsOneWay(int tx, int ty) const {
@@ -209,6 +209,13 @@ bool Room::IsDoor(int tx, int ty) const {
     return tiles[static_cast<size_t>(ty * width + tx)] == Tile::Door;
 }
 
+bool Room::IsSpike(int tx, int ty) const {
+    if (tx < 0 || tx >= width || ty < 0 || ty >= height) {
+        return false;
+    }
+    return tiles[static_cast<size_t>(ty * width + tx)] == Tile::Spike;
+}
+
 bool Room::WallExposed(int tx, int ty, int dx, int dy) const {
     const int nx = tx + dx;
     const int ny = ty + dy;
@@ -217,7 +224,7 @@ bool Room::WallExposed(int tx, int ty, int dx, int dy) const {
     }
     const framework::TileShape shape = ShapeAt(nx, ny);
     if (!framework::IsSlope(shape)) {
-        return !IsWall(nx, ny);
+        return !IsWall(nx, ny) && !IsSpike(nx, ny);
     }
     // 이웃 경사 칸의 아랫변은 칸 높이 전체이고 윗쪽은 트였다. 옆으로 맞댄 변은 그 높이가 칸 높이 전체일 때만 막는다
     if (dy != 0) {
@@ -287,6 +294,24 @@ int SlopeTileId(const Room& room, int tx, int ty, framework::TileShape shape) {
 
 }  // namespace
 
+int SpikeOrientation(const Room& room, int tx, int ty) {
+    const auto solid = [&](int x, int y) { return room.IsSolid(x, y) && !room.IsSpike(x, y); };
+    if (solid(tx, ty + 1)) {
+        return 0;
+    }
+    // 방 위쪽 바깥은 IsSolid 가 빈칸으로 보지만 천장 너머라 막힌 것으로 본다(WallExposed 와 같다)
+    if (ty == 0 || solid(tx, ty - 1)) {
+        return 1;
+    }
+    if (solid(tx - 1, ty)) {
+        return 3;
+    }
+    if (solid(tx + 1, ty)) {
+        return 2;
+    }
+    return 0;
+}
+
 void AutoFrontTiles(const Room& room, std::vector<RoomTile>& out) {
     out.clear();
     for (int ty = 0; ty < room.height; ++ty) {
@@ -301,6 +326,10 @@ void AutoFrontTiles(const Room& room, std::vector<RoomTile>& out) {
             }
             if (const framework::TileShape shape = room.ShapeAt(tx, ty); framework::IsSlope(shape)) {
                 out.push_back({x, y, SlopeTileId(room, tx, ty, shape)});
+                continue;
+            }
+            if (room.IsSpike(tx, ty)) {
+                out.push_back({x, y, tileset::kSpike[SpikeOrientation(room, tx, ty)].id});
                 continue;
             }
             if (room.IsOneWay(tx, ty)) {
@@ -323,6 +352,7 @@ framework::TileShape Room::ShapeAt(int tx, int ty) const {
     switch (tiles[static_cast<size_t>(ty * width + tx)]) {
         case Tile::Solid:
         case Tile::Door:
+        case Tile::Spike:
             return framework::TileShape::Solid;
         case Tile::OneWay:
             return framework::TileShape::OneWay;
@@ -404,6 +434,8 @@ bool ParseRoom(std::string_view name, std::string_view text, Room& out, std::str
                 tile = Tile::Solid;
             } else if (c == '=') {
                 tile = Tile::OneWay;
+            } else if (c == '^') {
+                tile = Tile::Spike;
             } else if (c == '|') {
                 tile = Tile::Door;
             } else if (const SlopeTile* slope = FindSlopeTile(c)) {
@@ -579,6 +611,8 @@ bool RoomFromLdtk(const framework::ldtk::Project& project, const framework::ldtk
             room.tiles[i] = Tile::OneWay;
         } else if (name == "Door") {
             room.tiles[i] = Tile::Door;
+        } else if (name == "Spike") {
+            room.tiles[i] = Tile::Spike;
         } else if (const SlopeTile* slope = FindSlopeTile(name)) {
             room.tiles[i] = slope->tile;
         } else {

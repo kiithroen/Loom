@@ -31,6 +31,7 @@ constexpr Color kBossHp{236, 120, 255, 255};
 // 아틀라스가 없을 때 판정 사각형을 칠하는 색
 constexpr Color kWall{78, 84, 120, 255};
 constexpr Color kWallTop{136, 146, 196, 255};
+constexpr Color kSpikeShape{214, 220, 236, 255};
 constexpr Color kOneWay{170, 132, 92, 255};
 constexpr Color kDoorPost{52, 56, 84, 255};
 constexpr Color kShutter{196, 176, 96, 255};
@@ -208,6 +209,8 @@ void DrawRoomShapes(const World& world, int roomIndex, const View& view) {
             const int y = TileScreenY(ty, view);
             if (room.IsOneWay(tx, ty)) {
                 DrawRectangle(x, y, kTileSize, 5, kOneWay);
+            } else if (room.IsSpike(tx, ty)) {
+                DrawRectangle(x, y, kTileSize, kTileSize, kSpikeShape);
             } else if (room.IsWall(tx, ty)) {
                 DrawRectangle(x, y, kTileSize, kTileSize, kWall);
                 if (room.WallExposed(tx, ty, 0, -1)) {

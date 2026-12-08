@@ -1,6 +1,6 @@
 // LoomZero 화면 확인용 캡처 도구(데스크톱 전용). 숨긴 창에서 정해진 입력으로 월드를 돌려 정해진 틱의 화면을 한 장의 PNG 시트로 모은다.
 // 게임과 같은 HDR 캔버스·블룸 설정(BloomSettings)과 UI 레이어(kUiScale)로 그리고 화면 배율 kFrameScale 에서 최종 패스를 거친 화면을 찍는다.
-// 사용: loom_loomzero_capture [slash|shot|hurt|climb|pit|turret|boss] <출력.png>. 장면을 주지 않으면 시작 방을 오른쪽으로 달리고(막히면 점프·벽점프, 정해진 틱에 대시,
+// 사용: loom_loomzero_capture [slash|shot|hurt|climb|pit|turret|boss|spike] <출력.png>. 장면을 주지 않으면 시작 방을 오른쪽으로 달리고(막히면 점프·벽점프, 정해진 틱에 대시,
 // 바로 앞에 잡몹이 있으면 베기를 연달아 누른다), slash 는 Stage2 왼쪽 문 앞에 서서 다가오는 잡몹을 땅 베기 2연타로 쓰러뜨린 뒤 뛰어
 // 공중 베기를 하고, 베기 태그·프레임이 바뀌거나 잡몹이 맞을 때마다 판정 테두리를 덧그려 찍는다.
 // shot 은 같은 자리에서 일반 샷을 몇 발 쏜 뒤 샷 키를 눌러 모았다가 떼어 차지샷을 내는 모습을 정해진 틱에 찍는다.
@@ -10,7 +10,8 @@
 // 쓰러지고 방 입구에서 다시 시작하는 모습을 찍는다. turret 은 고정한 작은 방에서 닫힌 포대에 샷을 쏴 튕겨 내고, 가까이 가 포대가 열려
 // 탄을 쏘고 그 탄에 맞는 모습을 찍는다. boss 는 Boss 방 왼쪽 문 앞에서 보스에게 샷을 쏘며 뛰어 피하고 보스가 뿔로 찌르게 한 뒤 보스를 쓰러뜨리고,
 // 보스 등장(체력 칸), 적 탄이 날아가는 모습, 뿔 찌르기(판정 테두리와 함께), 폭발, 처치 뒤 문이 열린 모습을 찍는다.
-// turret·pit·climb·boss 는 기대한 움직임이 나오지 않으면 실패(종료 코드 1)다
+// spike 는 고정한 작은 방(바닥·천장·벽 가시 띠)에서 오른쪽으로 달려 바닥 가시 위로 뛰어 내려앉아 쓰러지고 다시 시작하는 모습을 찍는다.
+// turret·pit·climb·boss·spike 는 기대한 움직임이 나오지 않으면 실패(종료 코드 1)다
 #include <algorithm>
 #include <array>
 #include <cstdlib>
@@ -94,6 +95,27 @@ constexpr int kTurretOpenAfter = 4;
 constexpr int kTurretShotAfter = 25;
 constexpr int kTurretHitSettle = 16;
 constexpr int kTurretTickLimit = 900;
+
+// spike 장면: 고정한 작은 방의 바닥 줄에 가시 띠가 있고 천장 가시 띠와 오른쪽 벽 가시 띠가 따로 있다. 플레이어는 오른쪽으로 달리다 몸통 오른쪽 끝이
+// kSpikeJumpGap 안으로 바닥 가시에 다가오면 뛰어 가시 위로 내려앉아 쓰러진다. 첫 틱, 뛴 kSpikeAirAfter 틱 뒤, 쓰러진 틱의 kSpikeDeathOffsets 뒤,
+// 다시 시작한 틱의 kSpikeRespawnAfter 뒤를 찍는다. 체력이 가득한 채 방 안(구덩이가 아니라 가시)에서 쓰러지고 다시 시작하지 않으면 실패다
+constexpr std::string_view kSpikeRoomText =
+    "####################\n"
+    "#.*..^^^^^^^^....*.#\n"
+    "#..................#\n"
+    "#.................^#\n"
+    "#.................^#\n"
+    "#.................^#\n"
+    "#.................^#\n"
+    "#..................#\n"
+    "#.P................#\n"
+    "########^^^^^^^#####\n";
+constexpr float kSpikeStartX = 8.0f * 16.0f;
+constexpr float kSpikeJumpGap = 24.0f;
+constexpr int kSpikeAirAfter = 14;
+constexpr std::array<int, 3> kSpikeDeathOffsets{0, 6, 14};
+constexpr int kSpikeRespawnAfter = 10;
+constexpr int kSpikeTickLimit = 600;
 
 // boss 장면: Boss 방 왼쪽 문 앞에서 시작해 kBossShotPeriod 틱마다 샷을 쏘고, 보스가 가까우면 뛴다. 걷는 보스 앞에 플레이어를 세워 뿔 찌르기를
 // 끌어내고, 공격 상자가 처음 켜진 뒤 kBossFinishAfterArmed 틱(또는 kBossFinishTick)에 보스의 남은 체력만큼 피해를 준다. 그 전에 플레이어가 쓰러지면 실패다. 등장(kBossIntroTick), 적 탄이 처음 나온 틱과 kBossShotAfter 틱 뒤, 뿔 찌르기가 시작된 틱과
@@ -219,6 +241,20 @@ loomzero::Input TurretBot(const loomzero::World& world, int tick) {
     return in;
 }
 
+// spike 장면의 입력. 쓰러질 때까지 오른쪽으로 달리고, 바닥 가시에 가까워지면 한 번 뛴다. 쓰러진 뒤에는 서 있는다.
+// jumpTick 은 뛴 틱을 받아 적는다
+loomzero::Input SpikeBot(const loomzero::World& world, int tick, bool dead, int& jumpTick) {
+    loomzero::Input in;
+    in.moveX = dead ? 0 : 1;
+    const loomzero::Body& p = world.PlayerState().body;
+    if (!dead && jumpTick < 0 && loomzero::Right(p) >= kSpikeStartX - kSpikeJumpGap) {
+        jumpTick = tick;
+        in.jumpPressed = true;
+    }
+    in.jumpHeld = !dead && jumpTick >= 0 && tick < jumpTick + 20;
+    return in;
+}
+
 // 이름이 name 인 방의 side 쪽(-1 왼쪽, 1 오른쪽) 문 앞으로 옮기고 그 자리를 다시 시작 자리로 삼는다. 방이나 그쪽 문이 없으면 false
 bool WarpToDoor(loomzero::World& world, std::string_view name, int side) {
     const auto& rooms = world.Rooms();
@@ -312,14 +348,15 @@ int main(int argc, char** argv) {
     const bool pitScene = scene == "pit";
     const bool turretScene = scene == "turret";
     const bool bossScene = scene == "boss";
+    const bool spikeScene = scene == "spike";
     if (argc < 2 || argc > 3 ||
-        (argc == 3 && !slashScene && !shotScene && !hurtScene && !climbScene && !pitScene && !turretScene && !bossScene)) {
-        std::fprintf(stderr, "사용: loom_loomzero_capture [slash|shot|hurt|climb|pit|turret|boss] <출력.png>\n");
+        (argc == 3 && !slashScene && !shotScene && !hurtScene && !climbScene && !pitScene && !turretScene && !bossScene && !spikeScene)) {
+        std::fprintf(stderr, "사용: loom_loomzero_capture [slash|shot|hurt|climb|pit|turret|boss|spike] <출력.png>\n");
         return 2;
     }
     const char* outPath = argv[argc - 1];
     std::span<const int> captureTicks = kRunTicks;
-    if (slashScene || hurtScene || climbScene || pitScene || turretScene || bossScene) {
+    if (slashScene || hurtScene || climbScene || pitScene || turretScene || bossScene || spikeScene) {
         captureTicks = {};
     }
     if (shotScene) {
@@ -336,9 +373,10 @@ int main(int argc, char** argv) {
     std::string err;
     const std::filesystem::path dir = framework::DesktopAssetDir(LOOM_LOOMZERO_DIR);
     loomzero::SpriteSheet art;
-    // turret 장면은 프로젝트 방 대신 고정한 작은 방 하나를 쓴다
-    const bool roomsLoaded = turretScene ? true : world.LoadRoomDirectory(dir / "Rooms", err);
+    // turret·spike 장면은 프로젝트 방 대신 고정한 작은 방 하나를 쓴다
+    const bool roomsLoaded = turretScene || spikeScene ? true : world.LoadRoomDirectory(dir / "Rooms", err);
     if (!roomsLoaded || !world.LoadScripts(dir / "Scripts", err) || (turretScene && !world.LoadRoomText("Turret", kTurretRoomText, err)) ||
+        (spikeScene && !world.LoadRoomText("Spike", kSpikeRoomText, err)) ||
         !world.LoadSprites(dir / "Assets", err) || !art.Load(dir, world.Sprites(), err)) {
         std::fprintf(stderr, "리소스 로드 실패: %s\n", err.c_str());
         framework::UnloadDebugFont();
@@ -399,11 +437,15 @@ int main(int argc, char** argv) {
         int bossArmedTick = -1;             // boss 장면: 보스 공격 상자가 처음 켜진 틱
         int bossDefeatTick = -1;            // boss 장면: 보스가 쓰러진 틱
         bool bossPlayerDied = false;        // boss 장면: 보스가 쓰러지기 전에 플레이어가 쓰러졌는지
+        int spikeJumpTick = -1;             // spike 장면: 뛴 틱
+        int spikeDeathTick = -1;            // spike 장면: 쓰러진 틱
+        int spikeRespawnTick = -1;          // spike 장면: 다시 시작한 틱
+        bool spikeDeathOnSpike = false;     // spike 장면: 체력이 가득하고 방 안에서(구덩이가 아니라) 쓰러졌는지
         bool sceneDone = false;
         for (int tick = 1; !airSlashDone && !sceneDone; ++tick) {
             int limit = slashScene ? kSlashTickLimit : (hurtScene && hurtCaptureTicks.empty() ? kHurtTickLimit : 0);
             limit = climbScene ? kClimbTickLimit : (pitScene ? kPitTickLimit : (turretScene ? kTurretTickLimit : limit));
-            limit = bossScene ? kBossTickLimit : limit;
+            limit = bossScene ? kBossTickLimit : (spikeScene ? kSpikeTickLimit : limit);
             if (tick > (limit > 0 ? limit : captureTicks.back())) {
                 break;
             }
@@ -420,6 +462,8 @@ int main(int argc, char** argv) {
                 in = TurretBot(world, tick);
             } else if (bossScene) {
                 in = BossBot(world, tick);
+            } else if (spikeScene) {
+                in = SpikeBot(world, tick, spikeDeathTick >= 0, spikeJumpTick);
             } else if (pitScene) {
                 // 구덩이에 떨어져 쓰러질 때까지 오른쪽으로 달리고, 다시 시작한 뒤에는 서 있는다
                 in.moveX = pitDeathTick < 0 ? 1 : 0;
@@ -542,6 +586,24 @@ int main(int argc, char** argv) {
                           at(turretHitTick, 0);
                 sceneDone = turretHitTick >= 0 && tick >= turretHitTick + kTurretHitSettle;
             }
+            if (spikeScene) {
+                const bool dead = player.deadTicks > 0;
+                if (dead && !deadBefore) {
+                    spikeDeathTick = tick;
+                    spikeDeathOnSpike = hpBefore == loomzero::kTuning.playerMaxHp &&
+                                        loomzero::Top(player.body) < world.CurrentRoom().PixelHeight();
+                }
+                if (!dead && deadBefore) {
+                    spikeRespawnTick = tick;
+                }
+                auto at = [tick](int from, int after) { return from >= 0 && tick == from + after; };
+                bool marked = false;
+                for (int offset : kSpikeDeathOffsets) {
+                    marked = marked || at(spikeDeathTick, offset);
+                }
+                capture = tick == 1 || at(spikeJumpTick, kSpikeAirAfter) || marked || at(spikeRespawnTick, kSpikeRespawnAfter);
+                sceneDone = spikeRespawnTick >= 0 && tick >= spikeRespawnTick + kSpikeRespawnAfter;
+            }
             bool showBoxes = slashScene;
             if (bossScene) {
                 if (world.PlayerState().deadTicks > 0 && bossDefeatTick < 0) {
@@ -640,6 +702,13 @@ int main(int argc, char** argv) {
                     std::snprintf(label, sizeof(label), "t%d boss %d/%d%s%s%s enemy %zu hp %d", tick, boss ? boss->hp : -1,
                                   boss ? boss->maxHp : -1, world.DoorsLocked() ? " L" : "", boss && boss->guarded ? " G" : "",
                                   armed ? " A" : "", world.EnemyShots().size(), player.hp);
+                } else if (spikeScene) {
+                    // 가시 장면: 체력. 쓰러져 있으면 다시 시작까지 남은 틱
+                    if (player.deadTicks > 0) {
+                        std::snprintf(label, sizeof(label), "t%d hp %d dead %d", tick, player.hp, player.deadTicks);
+                    } else {
+                        std::snprintf(label, sizeof(label), "t%d hp %d x %d%s", tick, player.hp, static_cast<int>(player.body.x), motion);
+                    }
                 } else if (pitScene) {
                     // 구덩이 장면: 카메라 x, y, 발 높이, 체력. 쓰러져 있으면 다시 시작까지 남은 틱
                     if (player.deadTicks > 0) {
@@ -663,6 +732,12 @@ int main(int argc, char** argv) {
         if (turretScene && (turretBounceTick < 0 || turretShotTick < 0)) {
             std::fprintf(stderr, "turret 장면: 닫힌 포대가 샷을 튕기고(%s) 열려 탄을 쏘지(%s) 못했다\n", turretBounceTick >= 0 ? "튕김" : "안 튕김",
                          turretShotTick >= 0 ? "쏨" : "안 쏨");
+            code = 1;
+        }
+        if (spikeScene && (spikeDeathTick < 0 || !spikeDeathOnSpike || spikeRespawnTick < 0 ||
+                           world.PlayerState().hp != loomzero::kTuning.playerMaxHp)) {
+            std::fprintf(stderr, "spike 장면: 가시에 닿아 쓰러지고(쓰러짐 %d, 방 안·체력 가득 %s) 다시 시작하지(%d) 못했다\n", spikeDeathTick,
+                         spikeDeathOnSpike ? "예" : "아니오", spikeRespawnTick);
             code = 1;
         }
         if (bossScene) {

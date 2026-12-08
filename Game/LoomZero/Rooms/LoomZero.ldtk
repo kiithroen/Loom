@@ -176,6 +176,13 @@
 						"color": "#4F5D78",
 						"tile": null,
 						"groupUid": 0
+					},
+					{
+						"value": 11,
+						"identifier": "Spike",
+						"color": "#E05A5A",
+						"tile": null,
+						"groupUid": 0
 					}
 				],
 				"intGridValuesGroups": [],

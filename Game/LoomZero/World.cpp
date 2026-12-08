@@ -274,6 +274,12 @@ void World::Step(const Input& input) {
             KillPlayer(player_.body.x, roomBottom - static_cast<float>(kTileSize) * 0.5f);
         }
     }
+    // 가시: 무적(invulnTicks)이 아닐 때만 즉사한다. 무적 틱은 CheckPlayerHits 가 줄이므로 이번 틱에는 아직 그대로다.
+    // 체력이 다한 것과 같은 흐름이라 폭발은 몸통 가운데에 남기고 피격 색수차도 건다
+    if (alive && player_.deadTicks == 0 && player_.invulnTicks == 0 && TouchesSpike()) {
+        aberration_.Add(kTuning.hurtAberrationPx, kTuning.hurtAberrationTicks);
+        KillPlayer(player_.body.x, player_.body.y);
+    }
     {
         LOOM_PROFILE_SCOPE("Shots");
         MoveShots();
@@ -974,6 +980,27 @@ void World::HurtPlayer(int damage, float sourceCenterX) {
     p.swing = {};
     p.anim.scripted = AnimOverride::None;
     Send(p.instance, "Hurt");
+}
+
+bool World::TouchesSpike() const {
+    const Room& room = CurrentRoom();
+    const auto tile = static_cast<float>(kTileSize);
+    // 열린 구간 (a, b) 와 겹치는 칸 범위
+    const auto first = [&](float a) { return TileOf(a); };
+    const auto last = [&](float b) { return static_cast<int>(std::ceil(b / tile)) - 1; };
+    const Body& b = player_.body;
+    const auto touches = [&](float x0, float x1, float y0, float y1) {
+        for (int ty = first(y0); ty <= last(y1); ++ty) {
+            for (int tx = first(x0); tx <= last(x1); ++tx) {
+                if (room.IsSpike(tx, ty)) {
+                    return true;
+                }
+            }
+        }
+        return false;
+    };
+    return touches(Left(b), Right(b), Top(b) - 1.0f, Bottom(b) + 1.0f) ||
+           touches(Left(b) - 1.0f, Right(b) + 1.0f, Top(b), Bottom(b));
 }
 
 // 폭발을 남기고 스크립트 인스턴스를 지운다. 몸통은 그 자리에 둔 채 respawnTicks 뒤 Respawn 한다(체력이 다한 것과 구덩이가 같은 흐름이다)

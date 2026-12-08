@@ -92,5 +92,6 @@ inline constexpr Tile kGentleUpRightHigh{202, 42, 16, 16, 42};
 inline constexpr Tile kGentleUpLeftLow{222, 42, 16, 16, 43};
 inline constexpr Tile kGentleUpLeftHigh{242, 42, 16, 16, 44};
 inline constexpr Tile kHalfBlock[4] = {{262, 42, 16, 16, 45}, {282, 42, 16, 16, 46}, {302, 42, 16, 16, 47}, {2, 62, 16, 16, 48}};
+inline constexpr Tile kSpike[4] = {{22, 62, 16, 16, 49}, {42, 62, 16, 16, 50}, {62, 62, 16, 16, 51}, {82, 62, 16, 16, 52}};
 
 }  // namespace loomzero::tileset

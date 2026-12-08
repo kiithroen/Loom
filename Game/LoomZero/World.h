@@ -297,6 +297,9 @@ private:
     bool HitMob(size_t index, int damage);
     void CheckPlayerHits();
     void HurtPlayer(int damage, float sourceCenterX);
+    // 플레이어 몸통이 가시 칸의 면에 닿는지. 몸통을 위아래나 좌우로 1픽셀 넓힌 사각형(다른 축은 그대로)이 가시 칸과 겹치면 닿은 것이고,
+    // 모서리만 맞닿은 대각선 접촉은 닿지 않은 것이다
+    bool TouchesSpike() const;
     // 플레이어를 쓰러뜨린다. 폭발은 (explosionX, explosionY) 에 남긴다
     void KillPlayer(float explosionX, float explosionY);
     // 마지막 다시 시작 자리에서 체력을 채운 플레이어로 시작한다. 잡몹·샷·적 탄·폭발을 지우고 그 방의 범위 안 스폰 지점에서 잡몹을 새로 띄운다

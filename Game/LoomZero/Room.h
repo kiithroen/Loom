@@ -41,7 +41,8 @@ struct SpawnGlyph {
 std::span<const SpawnGlyph> SpawnGlyphs();
 
 // 타일 종류. 원웨이는 위에서 내려오는 몸통만 받치는 발판이고, 옆이나 아래에서는 지나간다. 문은 물리에서 고체다.
-// 경사 칸은 같은 이름의 framework::TileShape 이다: 45도 경사, 완만한 경사(2:1)의 아래·위 칸, 반칸 블록(Docs/tile_collision.md)
+// 경사 칸은 같은 이름의 framework::TileShape 이다: 45도 경사, 완만한 경사(2:1)의 아래·위 칸, 반칸 블록(Docs/tile_collision.md).
+// 가시는 물리에서 꽉 찬 칸이고, 플레이어 몸통이 칸의 면에 닿으면 즉사시킨다(World::Step). 그림에서는 돌이 아닌 고체 칸이다
 enum class Tile : uint8_t {
     Empty,
     Solid,
@@ -54,6 +55,7 @@ enum class Tile : uint8_t {
     GentleUpLeftLow,
     GentleUpLeftHigh,
     HalfBlock,
+    Spike,
 };
 
 // 뒷벽에 걸린 횃불. 그림과 점광원만 있고 물리·스크립트와 상관없다(그 칸은 빈칸이다)
@@ -108,18 +110,20 @@ struct Room {
     std::vector<RoomTile> frontTiles;
 
     // 그림이 보는 고체 칸(오토타일·트임·도형 그리기). 방 왼쪽·오른쪽·아래 바깥은 고체로 본다(벽과 바닥). 위쪽 바깥은 빈칸이다.
-    // 문 타일도 고체이고 경사는 아니다. 물리는 ShapeAt 을 보며 아래 바깥이 빈칸이라 둘은 방 아래에서만 다르다
+    // 문·가시 타일도 고체이고 경사는 아니다. 물리는 ShapeAt 을 보며 아래 바깥이 빈칸이라 둘은 방 아래에서만 다르다
     bool IsSolid(int tx, int ty) const;
     // 방 바깥은 원웨이가 아니다
     bool IsOneWay(int tx, int ty) const;
     bool IsDoor(int tx, int ty) const;
-    // 문이 아닌 고체 칸(바깥 포함). 그림에서 돌로 칠하는 칸이다
-    bool IsWall(int tx, int ty) const { return IsSolid(tx, ty) && !IsDoor(tx, ty); }
+    // 방 바깥은 가시가 아니다
+    bool IsSpike(int tx, int ty) const;
+    // 문·가시가 아닌 고체 칸(바깥 포함). 그림에서 돌로 칠하는 칸이다
+    bool IsWall(int tx, int ty) const { return IsSolid(tx, ty) && !IsDoor(tx, ty) && !IsSpike(tx, ty); }
     // 벽 칸 (tx, ty) 의 (dx, dy) 쪽 이웃이 트여 보이는지. 방 위쪽 바깥은 천장 너머라 막힌 것으로 본다.
-    // 경사 칸 이웃은 이 칸에 맞댄 변이 칸 높이 전체일 때만 막혔다(아랫변은 늘 전체다)
+    // 경사 칸 이웃은 이 칸에 맞댄 변이 칸 높이 전체일 때만 막혔다(아랫변은 늘 전체다). 가시 이웃은 돌에 붙어 서므로 막혔다
     bool WallExposed(int tx, int ty, int dx, int dy) const;
     // 충돌 모양(물리·잡몹 낭떠러지 판정). 방 왼쪽·오른쪽 바깥은 꽉 찬 칸, 위·아래 바깥은 빈칸이라 바닥 줄의 빈칸은 낙사 구덩이다.
-    // 문은 꽉 찬 칸이다
+    // 문·가시는 꽉 찬 칸이다
     framework::TileShape ShapeAt(int tx, int ty) const;
     // 충돌 모듈에 넘기는 ShapeAt 격자 보기. 방을 소유하지 않으므로 방보다 오래 두지 않는다
     framework::TileGrid Grid() const;
@@ -134,14 +138,14 @@ struct Room {
 // 방 텍스트(테스트 고정 데이터 형식)는 지도와 그 뒤의 연결 줄이다. 지도는 첫 빈 줄(없으면 끝)까지의 줄이고 kViewTilesY 줄 이상이며,
 // 연결 줄은 그 빈 줄 뒤에 둔다. 끝의 빈 줄은 무시한다.
 // 지도 글자는 '#' 고체, '=' 원웨이 발판, '/' 오른쪽이 높은 경사, '\' 왼쪽이 높은 경사, 완만한 경사 'r' 오른쪽이 높은 아래 칸·'R' 위 칸·
-// 'l' 왼쪽이 높은 아래 칸·'L' 위 칸, '_' 반칸 블록, '|' 문, '.' 빈칸, '*' 뒷벽 횃불(빈칸이다), 'P' 플레이어 시작(한 개까지), 그 밖은 SpawnGlyphs 표의
+// 'l' 왼쪽이 높은 아래 칸·'L' 위 칸, '_' 반칸 블록, '^' 가시, '|' 문, '.' 빈칸, '*' 뒷벽 횃불(빈칸이다), 'P' 플레이어 시작(한 개까지), 그 밖은 SpawnGlyphs 표의
 // 스폰 지점이다. 완만한 경사 칸의 반칸 변은 같은 높이 변(완만한 경사·반칸 블록)과 맞닿아야 한다(framework::GentleSlopeJoined).
 // 모든 지도 줄의 길이가 같아야 하고 너비는 kViewTilesX 이상이다. 문은 왼쪽·오른쪽 끝 열의 아무 높이에 kMinDoorRows 줄 이상 세로로 이어
 // 둔다(쪽마다 하나). 연결 줄은 빈 줄이거나 'left = 방이름'·'right = 방이름' 이고, 문이 있는 쪽에만, 꼭 적는다
 bool ParseRoom(std::string_view name, std::string_view text, Room& out, std::string& error);
 
 // LDtk 레벨 하나를 방으로 읽는다. 방 이름은 레벨 이름이고, 칸 크기는 kTileSize, 너비·높이는 kViewTilesX·kViewTilesY 칸 이상이다.
-// IntGrid 레이어 "Collision" 의 값 이름 "Solid"·"OneWay"·"Door" 와 경사 칸 Tile 이름("SlopeUpRight"·"GentleUpRightLow"·"HalfBlock" 등)이
+// IntGrid 레이어 "Collision" 의 값 이름 "Solid"·"OneWay"·"Door" 와 경사 칸 Tile 이름("SlopeUpRight"·"GentleUpRightLow"·"HalfBlock" 등)와 "Spike" 가
 // 타일이고(0 은 빈칸), Entities 레이어 "Entities"(없어도 된다)의
 // "Player"(한 개까지)·"Torch"·SpawnGlyphs 표의 스크립트 이름 엔티티가 시작점·횃불·스폰 지점이다. 엔티티의 칸은 사각형 아래 가운데
 // 바로 위 픽셀이 든 칸이고 빈칸이어야 한다. 스폰·횃불은 위에서 아래로, 줄마다 왼쪽에서 오른쪽 순서로 둔다.
@@ -156,13 +160,17 @@ bool AppendLdtkRooms(std::string_view source, std::string_view json, std::vector
 
 // 코드 오토타일. 뒷벽 패스: 벽이 아닌 칸마다 뒷벽(해시로 가끔 덩굴·아치 창)을 깔고, 바로 위가 벽이면 그 위에 그림자를 얹는다.
 // 칸 패스: 벽은 트인 쪽 4방향 마스크(위 1, 오른쪽 2, 아래 4, 왼쪽 8)와 해시 무늬로 고른 돌, 경사 칸은 모양 타일(반칸 블록은 옆 칸이 맞댄 변의
-// 높이가 0 인 쪽을 트인 쪽으로 본 변형), 원웨이는 끝 조각(왼쪽 끝·가운데·오른쪽 끝)이다.
+// 높이가 0 인 쪽을 트인 쪽으로 본 변형), 원웨이는 끝 조각(왼쪽 끝·가운데·오른쪽 끝), 가시는 돌(문 아님)에 붙은 반대쪽을 가리키는 가시
+// (SpikeOrientation)다. 뒷벽 패스는 가시 칸에도 뒷벽을 깐다.
 // 위에서 아래로, 줄마다 왼쪽에서 오른쪽 순서로 out 을 채운다
 void AutoBackTiles(const Room& room, std::vector<RoomTile>& out);
 void AutoFrontTiles(const Room& room, std::vector<RoomTile>& out);
 // 오토타일이 칸 (tx, ty) 에 고르는 뒷벽 타일과, 트인 쪽 마스크가 exposedMask 인 돌 타일의 번호. 방 밖 칸을 같은 규칙으로 이어 그릴 때도 쓴다
 int AutoBackTileId(int tx, int ty);
 int AutoStoneTileId(int tx, int ty, int exposedMask);
+// 가시 칸의 뿔 방향. 가시가 아닌 고체(문과 방 위쪽 바깥 포함)가 아래면 위, 위면 아래, 왼쪽이면 오른쪽, 오른쪽이면 왼쪽을 가리키고
+// 이 차례로 먼저 맞는 것을 고른다. 맞는 것이 없으면 위다. 반환값은 tileset::kSpike 의 인덱스(0 위, 1 아래, 2 왼쪽, 3 오른쪽을 가리킴)다
+int SpikeOrientation(const Room& room, int tx, int ty);
 
 // 방 묶음의 문 연결을 확인하고 targetRoom 을 채운다. 시작점이 있는 방은 정확히 하나여야 하고, 문이 가리키는 방은 묶음에 있어야 하며,
 // 그 방의 반대쪽 문이 같은 칸 수를 차지하고(높이는 달라도 된다) 이 방을 가리켜야 한다. start 에 시작 방 인덱스를 돌려준다
