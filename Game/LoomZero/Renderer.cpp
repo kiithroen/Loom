@@ -468,6 +468,10 @@ void DrawPlayer(const SpriteSheet& sheet, const World& world, const Player& play
     if (!drawn) {
         DrawBoxShape(b, view, flash ? WHITE : kPlayer);
     }
+    // 저스트 대시 성공 무적 동안은 민트색 실루엣을 2틱마다 덧그려 반짝인다(피격 무적의 깜박임과 구별된다)
+    if (drawn && player.dodgeInvulnTicks > 0 && tick % 4 < 2) {
+        DrawOnFeet(sheet, world, player.anim.animator, b, view, flip, true, Fade(ToColor(pal::kMint), 0.55f));
+    }
     DrawMuzzleFlash(sheet, player, view, tick);
 
     // 충전 중이면 불꽃 셋이 몸 둘레를 돈다. 다 모으면 모양·색이 바뀌고 더 빨리 돈다. 버스터 충전은 시계 방향, 세이버 충전은 반대 방향으로
@@ -486,6 +490,21 @@ void DrawPlayer(const SpriteSheet& sheet, const World& world, const Player& play
     };
     drawSparks(player.charge, atlas::kSpark, 1.0f, 11.0f, 13.0f);
     drawSparks(player.saberCharge, atlas::kSaberSpark, -1.0f, 9.0f, 11.0f);
+}
+
+// 저스트 대시에 성공한 자리의 잔상. 그 틱의 플레이어 프레임을 옅은 민트색 실루엣으로 그리고 남은 틱 비율로 옅게 한다(청록 대시 잔상과 구별된다).
+// 시트를 다시 읽어 프레임이 맞지 않으면 그리지 않는다
+void DrawDodgeGhost(const SpriteSheet& sheet, const World& world, const View& view) {
+    const DodgeGhost& ghost = world.Ghost();
+    const framework::SpriteAnimSet* set = world.PlayerState().anim.animator.Set();
+    if (ghost.ticks <= 0 || set == nullptr) {
+        return;
+    }
+    const float life = static_cast<float>(ghost.ticks) / static_cast<float>(std::max(1, kTuning.dodgeGhostTicks));
+    const Body& b = ghost.body;
+    UseCharacterRim(false);
+    sheet.DrawFrame(*set, ghost.frame, ScreenX(b.x, view), world.DrawnFootY(b) - view.y, b.facing < 0, true,
+                    Fade(ToColor(pal::kMintLight), 0.85f * life));
 }
 
 void DrawMob(const SpriteSheet& sheet, const World& world, const Mob& mob, const View& view) {
@@ -728,6 +747,7 @@ void DrawActors(const SpriteSheet& sheet, const World& world, const View& view) 
             DrawDust(sheet, d, view);
         }
     }
+    DrawDodgeGhost(sheet, world, view);
     UseCharacterRim(true);
     for (const Mob& mob : world.Mobs()) {
         DrawMob(sheet, world, mob, view);

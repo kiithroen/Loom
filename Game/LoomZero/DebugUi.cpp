@@ -97,6 +97,12 @@ const std::vector<FieldGroup>& TuningGroups() {
          {{"parryWindowTicks", &Tuning::parryWindowTicks},
           {"parryShotDamage", &Tuning::parryShotDamage},
           {"parryHitstopTicks", &Tuning::parryHitstopTicks}}},
+        {"Just dash",
+         {},
+         {{"justDashWindowTicks", &Tuning::justDashWindowTicks},
+          {"justDashCooldownTicks", &Tuning::justDashCooldownTicks},
+          {"justDashInvulnTicks", &Tuning::justDashInvulnTicks},
+          {"justDashHitstopTicks", &Tuning::justDashHitstopTicks}}},
         {"Effects",
          {{"hurtAberrationPx", &Tuning::hurtAberrationPx, 0.1f},
           {"shakeLightPx", &Tuning::shakeLightPx, 0.1f},
@@ -107,6 +113,7 @@ const std::vector<FieldGroup>& TuningGroups() {
           {"explosionTicks", &Tuning::explosionTicks},
           {"muzzleFlashTicks", &Tuning::muzzleFlashTicks},
           {"hitSparkTicks", &Tuning::hitSparkTicks},
+          {"dodgeGhostTicks", &Tuning::dodgeGhostTicks},
           {"dustTicks", &Tuning::dustTicks},
           {"dashDustInterval", &Tuning::dashDustInterval},
           {"wallSlideDustInterval", &Tuning::wallSlideDustInterval},
@@ -350,6 +357,8 @@ void DebugUi::DrawPracticeTab(World& world, RenderOverlay& overlay) {
     ImGui::Checkbox("Hitboxes", &overlay.hitBoxes);
     // 차별점: 켜고 끄며 테스트 표적 앞에서 견준다
     ImGui::Checkbox("Saber parry", &practice.saberParry);
+    ImGui::SameLine();
+    ImGui::Checkbox("Just dash", &practice.justDash);
 
     DrawCameraSection(world, overlay);
 

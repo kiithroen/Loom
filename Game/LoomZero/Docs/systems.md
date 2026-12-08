@@ -21,7 +21,7 @@
 |---|---|---|
 | `loomzero_sim` | `Room.*`, `World.*`, `WorldHost.cpp`, `CharacterAnim.*`, `Sound.*`, `Tuning.h` | 헤드리스 시뮬레이션(효과음 레시피 포함). 테스트 실행 파일 `loom_tests_loomzero`(`Tests/LoomZeroTests.cpp`)도 링크한다 |
 | `loom_loomzero` | `Main.cpp`, `Renderer.*`, `Art.*`, `AtlasLayout.h` | 데스크톱 실행 파일, 웹 페이지(`loom_loomzero.html`), 안드로이드 공유 라이브러리(`loomzero` 플레이버, 앱 ID `com.loom.loomzero`) |
-| `loom_loomzero_capture` | `Capture.cpp`, `Renderer.*`, `Art.*` | 숨긴 창에서 정해진 입력으로 월드를 돌려 정해진 틱의 화면을 PNG 시트로 남긴다. 게임과 같은 HDR 캔버스·블룸과 UI 레이어로 그리고 화면 배율(`kFrameScale`)에서 최종 패스를 거친 화면을 찍는다. 사용은 `loom_loomzero_capture [slash\|saber\|shot\|hurt\|climb\|pit\|turret\|boss\|spike\|practice\|parry\|zoom\|outdoor] <출력.png>` 이다. 장면은 아래와 같다 |
+| `loom_loomzero_capture` | `Capture.cpp`, `Renderer.*`, `Art.*` | 숨긴 창에서 정해진 입력으로 월드를 돌려 정해진 틱의 화면을 PNG 시트로 남긴다. 게임과 같은 HDR 캔버스·블룸과 UI 레이어로 그리고 화면 배율(`kFrameScale`)에서 최종 패스를 거친 화면을 찍는다. 사용은 `loom_loomzero_capture [slash\|saber\|shot\|hurt\|climb\|pit\|turret\|boss\|spike\|practice\|parry\|justdash\|zoom\|outdoor] <출력.png>` 이다. 장면은 아래와 같다 |
 
 캡처 장면:
 
@@ -37,6 +37,7 @@
 - `spike`: 고정한 작은 방(프로젝트 방을 읽지 않는다)의 바닥 줄에 가시 띠, 천장에 가시 띠, 오른쪽 벽에 가시 띠가 있다. 플레이어가 오른쪽으로 달리다 바닥 가시 앞에서 뛰어 가시 위에 내려앉아 쓰러지고 다시 시작한다. 처음(가시 세 방향), 뛰는 동안, 쓰러진 틱과 폭발이 퍼지는 모습, 다시 시작한 뒤를 찍는다. 체력이 가득한 채 방 안에서 쓰러지고 다시 시작하지 않으면 실패다
 - `practice`: `Practice` 방으로 워프해(`WarpToRoom`) 무적·표적 무적을 켜고, 표적이 조준 탄을 쏘게 두고, 디버그 잡몹(Walker·Turret)을 띄운다. 플레이어가 Walker 쪽으로 걸으며 샷과 베기를 정해진 주기로 눌러, 표적·잡몹의 탄과 맞는 피해가 이어지는 모습을 찍는다. 워프·디버그 스폰이 실패하거나 적 탄·잡몹 피격이 한 번도 없으면 종료 코드 1이다
 - `parry`: 플레이어와 표적만 있는 고정한 작은 방에서 표적이 플레이어 쪽으로 곧은 탄을 쏘게 둔다. 탄이 몸통 앞에 가까이 오면 베어 상자가 켜지자마자 닿게 해 되돌리고, 되돌린 탄이 표적을 맞힌 뒤에는 더 일찍 베어 패링 창이 지난 뒤 닿게 해 지운다. 되돌린 틱과 그 뒤(히트스톱, 날아가는 되돌린 탄), 되돌린 탄이 표적을 맞힌 틱, 지운 틱과 그 뒤를 찍고, 되돌린 틱과 지운 틱은 판정 테두리를 함께 그린다. 되돌리기·되돌린 탄의 명중·지우기 가운데 하나라도 없으면 종료 코드 1이다
+- `justdash`: 플레이어와 표적만 있는 고정한 작은 방에서 저스트 대시를 켜고 표적이 플레이어 쪽으로 곧은 탄을 쏘게 둔다. 땅에 선 채 탄이 피격 판정 앞에 가까이 오면 탄 쪽으로 대시해 회피 창 안에 겹치게 하고(성공), 대시·성공 무적·창 간격·히트스톱이 끝난 뒤 다음 탄에는 일찍 대시해 창이 지난 뒤 겹치게 한다(맞음). 첫 대시 틱, 성공한 틱, 히트스톱 가운데, 히트스톱이 끝난 뒤 잔상이 옅어지는 세 장(성공 무적 반짝임이 켜진 장과 꺼진 장), 둘째 대시 틱, 그 창이 닫힌 틱, 맞은 틱을 찍고, 성공한 틱과 맞은 틱은 판정 테두리를 함께 그린다. 성공이 꼭 한 번이 아니거나, 둘째 대시 전에 체력이 줄었거나, 둘째 대시에 창이 열리지 않았거나, 둘째 대시의 창이 지나기 전에 맞았거나 끝내 맞지 않으면 종료 코드 1이다
 - `zoom`: 시작 방에서 연출 카메라를 로직 화면 테두리(`RenderOverlay::logicFrame`)와 함께 찍는다. 축소 배율에서 원래 화면으로 들어오는 스테이지 입장 연출, 달리다 첫 잡몹(없으면 플레이어)을 당겨 보고 되돌아오는 연출, 방 밖까지 보이는 큰 축소를 차례로 찍는다. 축소로 시작하지 않았거나, 들어온 뒤·되돌아온 뒤 그리기 카메라가 로직 카메라와 같지 않거나, 당긴 배율에 닿지 않으면 실패다
 - `outdoor`: 원경이 있는 야외 방 `Outdoor` 로 워프해 원경을 찍는다. 축소 배율에서 원래 화면으로 들어온 뒤 오른쪽으로 달려 언덕을 넘고(레이어가 깊이마다 다른 빠르기로 흐르고 카메라를 따라 위아래로 움직인다), 달리는 채로 크게 줄였다가 돌아온다. 워프하지 못했거나, 언덕에서 로직 카메라가 처음보다 올라가지 않았거나, 줄인 배율에 닿지 않았거나, 돌아온 뒤 그리기 카메라가 로직 카메라와 같지 않으면 실패다
 
@@ -70,7 +71,7 @@
 - 맞힌 자리 불꽃(`HitSpark`)은 그림 가운데를 닿은 자리에 맞추고, 생긴 틱부터 지난 틱 수로 세 프레임을 고르게 나눠 고른다. 세이버 불꽃은 위 뒤에서 앞 아래로 긋는 흰 심지에 노랑·주황 테두리를 두른 빛줄기라(박하색 칼 궤적과 맞은 잡몹의 흰 번쩍임 위에서도 보인다) 플레이어가 보는 쪽으로 뒤집고, 일반 샷은 노란 별, 차지샷은 큰 청록 별과 퍼지는 고리, 튕김은 흰 십자와 은빛 X, 패링(적 탄을 되돌린 자리와 되돌린 샷이 맞힌 자리)은 박하색 별과 흩어지는 조각, 지움은 적 탄 색의 작은 별이다
 - 팔레트는 이끼 낀 유적 색이다(`atlas::palette`). 캐릭터는 바깥 윤곽을 두른 그림이고, 모두 오른쪽을 보고 그려 왼쪽은 그릴 때 뒤집는다
 - 캐릭터 시트는 피벗(`pivot` 슬라이스, 발밑 가운데)을 몸통 아래 가운데에 맞춰 그린다. 발 높이는 `World::DrawnFootY` 로 그린 x 에 맞춘다(땅에 선 몸통은 `framework::StandingSlopeDy` 기울기로 `SnapFootY`, [`coordinates.md`](../../../Docs/coordinates.md) 반올림). 그래서 경사를 오르내릴 때 발이 1픽셀씩 떴다 앉지 않는다
-- 플레이어: 대시·대시 점프 중에는 지나온 쪽에 잔상 둘(옅은 단색 실루엣 사본), 충전 중에는 몸 둘레를 도는 불꽃 셋(다 모으면 모양·색과 속도가 바뀐다)을 그린다. 버스터 충전은 노란 불꽃이 시계 방향으로, 세이버 충전은 민트색 불꽃(`SaberSpark`)이 조금 안쪽을 반대 방향으로 돌아 둘을 함께 모아도 구별된다. 샷을 낸 틱부터 `muzzleFlashTicks` 틱 동안 버스터 끝(바라보는 쪽 몸통 끝, 몸통 가운데 높이)에 머즐 플래시(일반 샷은 노란 별, 차지샷은 청록 빛살과 퍼지는 고리)를 그린다. 세 프레임을 지난 틱 수로 고르게 나눠 고르고, 그림 뒤끝이 몸통에 한 텍셀 겹친다. 무적인 동안 깜박이고 맞은 직후 몇 틱은 흰 실루엣이다. 시트 캔버스는 48x32 이고 피벗은 발밑 가운데이다(`Assets/Player.json`)
+- 플레이어: 대시·대시 점프 중에는 지나온 쪽에 잔상 둘(옅은 단색 실루엣 사본), 충전 중에는 몸 둘레를 도는 불꽃 셋(다 모으면 모양·색과 속도가 바뀐다)을 그린다. 버스터 충전은 노란 불꽃이 시계 방향으로, 세이버 충전은 민트색 불꽃(`SaberSpark`)이 조금 안쪽을 반대 방향으로 돌아 둘을 함께 모아도 구별된다. 샷을 낸 틱부터 `muzzleFlashTicks` 틱 동안 버스터 끝(바라보는 쪽 몸통 끝, 몸통 가운데 높이)에 머즐 플래시(일반 샷은 노란 별, 차지샷은 청록 빛살과 퍼지는 고리)를 그린다. 세 프레임을 지난 틱 수로 고르게 나눠 고르고, 그림 뒤끝이 몸통에 한 텍셀 겹친다. 무적인 동안 깜박이고 맞은 직후 몇 틱은 흰 실루엣이다. 저스트 대시의 성공 무적과 잔상은 아래 "저스트 대시"에 있다. 시트 캔버스는 48x32 이고 피벗은 발밑 가운데이다(`Assets/Player.json`)
 - 잡몹: `Walker` 는 걷는 딱정벌레, `Turret`(포대)은 늘 플레이어 쪽을 보는 조개 포대(막는 동안 닫힌 껍데기, 열리면 붉은 눈)다. 임시 보스 `Boss` 는 횡스크롤 샘플에서 가져온 뿔 달린 갑각 골렘(걷기·공중·막기·뿔 찌르기)이고 체력이 절반 이하면 갑각에 금이 간다. 시트가 없는 잡몹은 판정 사각형으로 그린다
 - 타일 그림은 방의 두 목록(`Room::backTiles` 뒷벽 패스, `Room::frontTiles` 칸 패스)이다. LDtk 레벨에 타일 레이어가 있으면 그 타일을, 없으면 방을 읽을 때 칸으로 정한 코드 오토타일(`AutoBackTiles`·`AutoFrontTiles`)을 패스마다 따로 쓴다(아래 "방 데이터"). 렌더러는 타일셋 칸 하나를 통째로 그리고 화면에 걸친 타일만 목록 순서대로 그린다. 횃불은 두 패스 사이에, 문은 칸 패스 뒤에 렌더러가 타일 없이 그린다(금속 기둥과 아래 테두리부터 위로 쌓은 셔터 판). 문이 잠겨 있는 동안(`DoorsLocked`)에는 닫힌 셔터와 테두리를 붉은 잠금 스프라이트로 바꿔 그리고, 처치로 열리면 보통 셔터로 돌아온다
 - 코드 오토타일: 고체는 위·오른쪽·아래·왼쪽 이웃이 비었는지로 고른 칸과 무늬 변형(위가 비면 이끼 덮개, 방 위쪽 바깥은 막힌 것으로 본다. 경사 이웃은 칸 높이 전체인 변을 맞댈 때만 막혔다), 경사는 빗면 아래만 돌이고 빗면을 따라 이끼 덮개가 덮인다. 반칸 블록은 아래 반칸이 돌이고, 옆 칸이 맞댄 변의 높이가 0 인 쪽을 트인 쪽으로 본 변형(`tileset::kHalfBlock`)이다. 빈칸·원웨이·문·경사 뒤는 어두운 뒷벽(가끔 덩굴과 창살 낀 아치 창, 고체 바로 밑에는 그림자), 원웨이는 양 끝에 받침이 달린 나무 판이다. 가시는 돌이 아닌 고체 칸이라 돌 마스크 계산에서 막힌 쪽으로 보고(가시에 붙은 돌은 가시 쪽에 이끼 덮개나 테두리가 없다), 뒷벽을 깔고 그 위에 쇠판 위에 선 은색 뿔을 얹는다. 뿔은 가시가 아닌 고체(문, 방 위쪽 바깥 포함)에 붙은 반대쪽을 가리킨다(아래, 위, 왼쪽, 오른쪽 이웃 순서로 먼저 맞는 것, 없으면 위, `SpikeOrientation`). 무늬 고르기는 칸 좌표의 해시(`CellHash`)라 같은 방은 늘 같게 보인다
@@ -105,7 +106,7 @@
 7. 구덩이 낙사와 가시: 플레이어 몸통이 방 아래로 다 빠지면 그 자리에서 쓰러진다. 이어 무적이 아닌 플레이어 몸통이 가시 칸의 면에 닿으면 쓰러진다(아래 "플레이어 체력과 피격")
 8. 샷: 플레이어 샷을 옮기고, 화면 밖에서 지우고(지형은 지나간다), 잡몹을 맞힌다. 이어 적 탄을 옮기고 화면 밖이거나 고체 타일에 닿으면 지운다(아래 "적 탄")
 9. 베기: 베기 상자 판정 수를 세고, 켜진 베기 상자에 닿은 적 탄을 패링한 뒤(아래 "세이버 패링") 상자에 겹친 잡몹을 맞힌다(아래 "베기")
-10. 피격: 플레이어 피격 판정이 잡몹(몸통이나 켜진 공격 상자)이나 적 탄과 겹치면 맞는다
+10. 피격: 플레이어 피격 판정이 잡몹(몸통이나 켜진 공격 상자)이나 적 탄과 겹치면 맞는다. 저스트 대시 창이 열려 있으면 맞는 대신 성공한다(아래 "저스트 대시")
 11. 범위 밖·방 아래 잡몹 정리(보스는 지우지 않는다)와 스폰(아래 "카메라와 잡몹 수명")
 12. 쓰러져 있으면 다시 시작까지 남은 틱을 줄이고, 다 되면 다시 시작한다
 13. 캐릭터 애니메이션: 플레이어·잡몹 재생기에 지금 상태의 태그(스크립트가 덮었으면 그 태그)를 틀고 한 틱 진행한다(위 "캐릭터 애니메이션"). 문 전환 중에도 전환 단계 뒤에 돈다
@@ -215,11 +216,22 @@
   - 불꽃은 탄 가운데를 베기 상자 안으로 당긴 자리에 플레이어가 보는 쪽을 보고 남는다(맞힌 자리 불꽃과 같은 수명)
 - 되돌린 샷은 다음 틱부터 플레이어 샷 규칙(위 "샷과 잡몹 체력")대로 움직인다. 지형을 지나가고, 잡몹을 맞히며, 막는 잡몹에 튕긴다. 맞히면 차지샷처럼 히트스톱과 약한 흔들림을 걸고 패링 불꽃을 남긴다. 피해 기록 출처는 `Reflect` 다
 
+## 저스트 대시
+
+- 차별점이다. 연습 설정 `justDash`(기본 켬)가 켜져 있을 때만 돈다. 끄면 대시는 보통대로 맞는다
+- 회피 창(`Player::dodgeTicks`): 호스트 동사 `Dash` 가 간격(`dodgeCooldownTicks`)이 0 일 때만 `justDashWindowTicks` 로 연다. 창은 피격 판정마다 하나씩 줄어 `Dash` 를 부른 틱의 판정부터 `justDashWindowTicks` 번이다(히트스톱·문 전환 틱은 판정이 없어 세지 않는다). 대시가 끝나면(다 달림·벽에 막힘·대시 점프·맞음·문 전환) 물리 단계 끝에서, 베기를 시작하면(대시 베기 포함) `WaitAttack` 이 닫는다
+- 간격(`dodgeCooldownTicks`): 물리 단계가 대시하는 동안은 `justDashCooldownTicks` 로 채우고, 대시도 성공 무적도 아닐 때 하나씩 줄인다. 그래서 창은 앞 대시가 끝난 뒤 그만큼의 틱이 지나야 다시 열리고, 대시 중에 다시 부른 `Dash` 는 창을 열지 않는다. 대시 점프로 대시를 일찍 끊어도 성공 무적이 끝난 뒤 적어도 간격만큼은 창이 없어 무적을 이어 붙이지 못한다
+- 창이 열린 판정에서는 맞지 않는다. 그 판정에 접촉 피해 잡몹(몸통·켜진 공격 상자)이나 적 탄이 피격 판정에 겹치면 성공한다(`JustDodge`). 창을 닫고 `justDashInvulnTicks` 번의 판정 동안 더 맞지 않으며(`dodgeInvulnTicks`), `Dodge` 소리와 `justDashHitstopTicks` 히트스톱을 걸고 성공 자리에 잔상(`DodgeGhost`, 아래)을 남긴다. 겹친 적 탄은 지우지 않고 지나가게 둔다
+- 창과 성공 무적은 적에게만 듣는다. 가시·구덩이는 그대로 쓰러뜨린다. 피격 무적(`invulnTicks`)과 같은 판정 단계에서 함께 줄어든다
+- 연습 설정 `godMode` 에서도 성공 판정과 연출은 그대로 난다(타이밍 연습)
+- 그림: 성공 무적 동안 플레이어 위에 민트색 실루엣을 4틱 중 2틱씩 덧그려(피격 무적의 깜박임과 구별된다) 반짝이고, 잔상(`World::Ghost`)은 성공한 틱의 몸통과 플레이어 시트 프레임을 민트색 실루엣으로 `dodgeGhostTicks` 틱 동안 남은 틱 비율로 옅게 그린다. 잔상은 맞힌 자리 불꽃과 같은 수명 규칙(효과 틱이 줄이고 히트스톱 중에는 멈추며, 문 전환·다시 시작에 지운다)을 따르고 캐릭터 뒤에 그린다
+
 ## 플레이어 체력과 피격
 
 - 피격 판정(`World::PlayerHurtBox`)은 플레이어 시트의 `hurtbox` 상자가 켜진 프레임에서는 그 상자이고(위 "캐릭터 애니메이션"), 아니면 지형 몸통 안의 더 작은 사각형이다. 몸통 가운데 x 에 `playerHurtWidth` x `playerHurtHeight` 로 두고 아래끝을 발에서 `playerHurtFootGap` 위에 둔다(몸통을 넘으면 몸통 크기로 자른다). 그림의 색 실루엣(외곽선 제외) 몸통 안쪽에 맞춰, 잡몹·적 탄이 그림에 눈에 띄게 겹쳐야 맞는다. 잡몹 몸통·공격 상자·적 탄은 이 사각형으로 재고, 가시와 구덩이는 지형 몸통으로 잰다
 - 플레이어 체력은 `playerMaxHp` 로 시작한다. 잡몹은 스크립트가 `SetContactDamage` 로 정한 피해가 0 보다 크면 몸통이나 켜진 공격 상자가 피격 판정에 겹친 플레이어를 같은 피해로 맞힌다. 공격 상자는 지난 틱 끝에 그린 프레임으로 잰다. 잡몹 테이블 순서로 처음 겹친 잡몹 하나에만 맞는다. 겹친 잡몹이 없으면 쏜 순서로 처음 겹친 적 탄 하나에만 맞고, 맞힌 탄은 사라진다
 - 연습 설정의 `godMode` 가 켜져 있으면 접촉·적 탄 피격과 가시 즉사를 모두 건너뛴다(구덩이 낙사는 그대로다)
+- 저스트 대시의 회피 창과 성공 무적 동안은 접촉·적 탄 피격을 건너뛴다(위 "저스트 대시")
 - 맞으면 체력이 그 피해만큼 줄고 맞은 쪽을 보며 위로 `hurtLiftSpeed` 로 튄다. `hurtTicks` 틱 동안 입력 대신 뒤로 `hurtKnockSpeed` 로 밀리고, 대시·벽점프 밀림·벽 미끄럼·베기는 버린다. 스크립트는 다음 틱에 `Hurt` 이벤트를 받는다
 - 맞은 뒤 `invulnTicks` 틱 동안은 다시 맞지 않는다(그동안 적 탄은 플레이어를 지나가고 사라지지 않는다). 겹친 채로 있으면 맞은 틱 뒤 `invulnTicks + 1` 번째 틱에 다시 맞는다
 - 맞으면(쓰러지는 피격 포함) 피격 히트스톱과 중간 흔들림(아래 "히트스톱과 화면 흔들림")과 함께 화면에 피격 색수차를 건다. 세기는 `hurtAberrationPx` 에서 `hurtAberrationTicks` 틱 동안 0 까지 줄고(`framework::FxPulse`, 문 전환 중에도 줄며 다시 시작하면 지운다), 그릴 때마다 지금 세기를 캔버스 출력에 넘긴다(`framework::SetAberration`)
@@ -230,7 +242,7 @@
 
 ## 히트스톱과 화면 흔들림
 
-- 히트스톱은 월드를 정한 틱 수만큼 멈춘다(위 "한 틱의 순서"). 세이버가 잡몹을 맞히면 `saberHitstopTicks` + 그 베기 피해 × `saberHitstopPerDamage`, 차지샷이나 되돌린 샷이 잡몹을 맞히면 `chargedShotHitstopTicks`, 적 탄을 되돌리면 `parryHitstopTicks`, 플레이어가 맞거나 가시에 쓰러지면 `hurtHitstopTicks`, 보스가 쓰러지면 `bossDefeatHitstopTicks` 를 건다. 일반 샷과 막기에 튕긴 샷은 걸지 않는다. 남은 틱보다 길 때만 늘리므로 한 틱에 여럿을 맞혀도 가장 긴 것 하나만 남는다
+- 히트스톱은 월드를 정한 틱 수만큼 멈춘다(위 "한 틱의 순서"). 세이버가 잡몹을 맞히면 `saberHitstopTicks` + 그 베기 피해 × `saberHitstopPerDamage`, 차지샷이나 되돌린 샷이 잡몹을 맞히면 `chargedShotHitstopTicks`, 적 탄을 되돌리면 `parryHitstopTicks`, 저스트 대시에 성공하면 `justDashHitstopTicks`, 플레이어가 맞거나 가시에 쓰러지면 `hurtHitstopTicks`, 보스가 쓰러지면 `bossDefeatHitstopTicks` 를 건다. 일반 샷과 막기에 튕긴 샷은 걸지 않는다. 남은 틱보다 길 때만 늘리므로 한 틱에 여럿을 맞혀도 가장 긴 것 하나만 남는다
 - 화면 흔들림(`Shake`, `framework::ScreenShake`)은 세기(캔버스 픽셀)와 틱 길이로 세 가지를 쓴다. 약(`shakeLight*`)은 차지샷·되돌린 샷·차지 베기 명중, 중(`shakeMedium*`)은 플레이어 피격(가시 포함), 강(`shakeHeavy*`)은 보스 처치다. 지금 남은 세기 이상일 때만 처음부터 다시 걸고, 약하면 버린다. 오프셋은 남은 틱만으로 정해진다
 - 렌더러는 흔들림 오프셋을 정수 캔버스 픽셀로 반올림해 그리기 카메라에만 더한다(HUD·UI 는 흔들지 않는다). 그래서 방 끝에서 흔들려 방 밖이 드러나도 방 밖 칸 메우기(아래 "카메라와 잡몹 수명")가 채운다
 
@@ -251,6 +263,7 @@
 | `ShotHit`·`SaberHit` | 잡몹 피격 | 맞고 살아남은 틱. 샷·되돌린 샷이면 `ShotHit`, 베기·디버그 피해면 `SaberHit` |
 | `Deflect` | 샷 | 막는 잡몹에 튕긴 틱 |
 | `Parry`·`Cut` | 베기(패링) | 베기 상자에 닿은 적 탄을 되돌린 틱은 `Parry`, 지운 틱은 `Cut`(위 "세이버 패링") |
+| `Dodge` | 플레이어 피격 | 저스트 대시에 성공한 틱(위 "저스트 대시") |
 | `Explode`·`BossExplode` | 잡몹 처치 | 쓰러진 틱(그 틱에는 명중 소리가 나지 않는다). 보스면 `BossExplode` |
 | `EnemyShot` | 호스트 동사 `Shoot` | 적 탄을 낸 틱 |
 | `PlayerHurt`·`PlayerDie` | 플레이어 피격 | 맞고 살아남은 틱은 `PlayerHurt`, 쓰러진 틱(체력·가시·구덩이)은 `PlayerDie` 만 |
@@ -288,7 +301,7 @@
 - 연습 방: 레벨 `Practice` 는 문·시작점·보스가 없고 `Entry` 엔티티(`Room::entryTx`·`entryTy`)와 `Dummy` 스폰이 하나씩 있다. 다른 방의 문이 이어지지 않으며 `WarpToRoom` 으로만 간다. 바닥은 전부 고체이고 가시가 없다. 벽점프 통로, 경사, 원웨이 발판, 횃불이 있다
 - 방 이동: `FindRoomIndex(name)` 은 이름의 방 번호(없으면 -1), `WarpToRoom(index)` 는 그 방의 `Entry`(없으면 시작점, 문, 바닥 가운데 차례)에 플레이어를 세우고 방을 새로 띄운다. 연습 설정·어빌리티·피해 기록은 남는다
 - 어빌리티(`Ability`): `Buster`·`ChargeShot`·`Dash`·`WallJump`·`Saber`·`SaberCombo`·`AirSlash`·`ChargeSaber`. 기본은 모두 켜짐이고 `HasAbility`·`SetAbility` 로 읽고 쓴다. 꺼진 어빌리티는 `Player.loom` 이 그 입력을 받지 않는 것으로 막는다(호스트 함수 `HasAbility(ability)` 와 호스트 enum `Ability`). 충전은 `Buster` 와 `ChargeShot` 이 모두 켜져야 하고, 공중 베기는 `Saber` 와 `AirSlash`, 2·3타는 `SaberCombo`, 세이버 충전과 차지 베기는 `Saber` 와 `ChargeSaber` 가 필요하다. 벽 미끄럼은 `WallJump` 를 따르고, 대시 베기·벽 베기는 `Saber` 와 그 동작(대시, 벽 미끄럼)을 따른다
-- 연습 설정(`PracticeSettings`, `Practice()`·`MutablePractice()`): `godMode`, `mobsInvincible`(잡몹이 맞아도 체력이 줄지 않고 피해 기록만 남는다), `saberParry`(차별점 세이버 패링, 위 "세이버 패링"), 표적 설정(`dummyHp`, `dummyContactDamage`, `dummyFire`(`DummyFire`: 없음·직선·조준·부채꼴), `dummyFireIntervalTicks`, `dummyShotSpeed`, `dummyShotDamage`, `dummySpreadCount`, `dummySpreadDeg`). 표적 스크립트 `Dummy.loom` 이 호스트 getter(`DummyHp`·`DummyContactDamage`·`DummyFireMode`·`DummyFireIntervalTicks`·`DummyShotSpeed`·`DummyShotDamage`·`DummySpreadCount`·`DummySpreadDeg`)로 읽으므로 체력은 나타날 때, 나머지는 다음 주기부터 반영된다. 설정은 `Reset`·다시 시작·스크립트 다시 읽기에도 남는다
+- 연습 설정(`PracticeSettings`, `Practice()`·`MutablePractice()`): `godMode`, `mobsInvincible`(잡몹이 맞아도 체력이 줄지 않고 피해 기록만 남는다), `saberParry`(차별점 세이버 패링, 위 "세이버 패링"), `justDash`(차별점 저스트 대시, 위 "저스트 대시"), 표적 설정(`dummyHp`, `dummyContactDamage`, `dummyFire`(`DummyFire`: 없음·직선·조준·부채꼴), `dummyFireIntervalTicks`, `dummyShotSpeed`, `dummyShotDamage`, `dummySpreadCount`, `dummySpreadDeg`). 표적 스크립트 `Dummy.loom` 이 호스트 getter(`DummyHp`·`DummyContactDamage`·`DummyFireMode`·`DummyFireIntervalTicks`·`DummyShotSpeed`·`DummyShotDamage`·`DummySpreadCount`·`DummySpreadDeg`)로 읽으므로 체력은 나타날 때, 나머지는 다음 주기부터 반영된다. 설정은 `Reset`·다시 시작·스크립트 다시 읽기에도 남는다
 - 피해 기록(`DamageLog()`, `DamageRecord`: 틱, 피해, 원인(`DamageSource`), 잡몹 인스턴스): 최근 `kDamageLogTicks` 틱의 잡몹 피해다. `Reset`·`ClearDamageLog` 만 지운다. 연습 설정 `mobsInvincible` 로 피해가 막혀도 기록한다
 - 잡몹 제어: `SpawnDebugMob(script, x, feetY)`(스크립트가 있는 스폰 항목만, 실패하면 거짓), `DespawnAllMobs`, `KillAllMobs`(보스 처치 처리 포함), `SetMobHp(index, hp)`(1 이상으로 맞추고 최대 체력이 모자라면 함께 올린다), `SetPlayerHp(hp)`(1 이상 최대 체력 이하로 맞춘다), `SetRespawnHere()`(지금 자리를 다시 시작 자리로). 디버그 잡몹은 스폰 지점이 없고 카메라 밖에서도 지우지 않는다
 
@@ -307,7 +320,7 @@
 | `LedgeAhead()` | 잡몹 | 바라보는 쪽 앞 1픽셀 기둥 아래, 발 높이에서 위아래로 몸통 반 너비 + 1픽셀 안에 디딜 바닥(고체·원웨이 윗면, 경사 빗면)이 없는지 |
 | `HoldingDown()` | 플레이어 | 이번 틱에 아래를 누르고 있는지 |
 | `DropThrough()` | 플레이어 | 원웨이 발판 아래로 내려간다. 서 있지 않거나 발밑에 고체·경사가 섞이면 아무것도 하지 않고 거짓 |
-| `Dash()` | 플레이어 | 이번 틱에 누른 좌우 쪽으로, 누르지 않았으면 바라보는 쪽으로 대시를 시작한다 |
+| `Dash()` | 플레이어 | 이번 틱에 누른 좌우 쪽으로, 누르지 않았으면 바라보는 쪽으로 대시를 시작한다. 저스트 대시 창을 연다(위 "저스트 대시") |
 | `IsDashing()` | 플레이어 | 대시 틱이 남았는지 |
 | `PushingWall()` | 플레이어 | 좌우 입력 쪽에 벽이 붙어 있으면 그쪽(-1, 1), 아니면 0 |
 | `SetWallSlide(bool on)` | 플레이어 | 벽 미끄럼(낙하 속도 한도)을 켜고 끈다. 켜면 대시 점프 속도를 버린다 |
@@ -379,7 +392,7 @@ self 동사는 `framework::BindSelf`, 속성은 `framework::BindObjectProperty` 
 - 아래(방향키·S·스틱)를 누른 채 점프하면 원웨이 발판에서 내려간다. 처음부터(R), 일시정지(P·Esc, 패드 Start, 안드로이드 뒤로 가기, 터치 II), 음소거(M, 저장 파일에 남는다). 마우스 버튼은 터치 조작을 띄우지 않았고 디버그 UI 가 마우스를 쓰지 않을 때만 읽는다. 터치 조작은 안드로이드와 웹(첫 터치부터)에서 띄운다
 - 데스크톱에서는 F5 를 누르거나 `Scripts/`·`Rooms/`·`Assets/` 파일이 바뀌면 다시 읽는다(캐릭터 시트와 그림도 다시 읽는다). 방 묶음이 그대로면 진행을 두고 스크립트만 바꾼다(`ReloadScripts`: 플레이어 몸통은 두고 인스턴스를 새로 띄우며, 잡몹은 범위 안 스폰 지점에서 새로 띄운다). 읽기에 실패하면 돌던 상태를 두고 화면 아래에 오류를 띄운다
 - 디버그 패널(`DebugUi.h`·`.cpp`, 데스크톱 개발 구성, F1·`` ` ``): 공통 Loom / Time·Render 탭 앞에 게임 탭 셋을 더한다. 모든 탭 맨 위에 `Go to Practice Room` 버튼이 있다(`FindRoomIndex("Practice")`, 방이 없으면 비활성, 이미 그 방이어도 입구로 다시 옮긴다)
-  - Practice: 방 이동(목록 콤보), 잡몹 띄우기(`SpawnGlyphs` 표의 스크립트 콤보, 플레이어 앞 거리 슬라이더, 클릭 스폰: 패널 밖 캔버스 클릭 자리를 그리기 카메라(`ViewCamera`)와 `kHudHeight` 로 월드에 옮겨 발 높이로 쓴다), 살아 있는 잡몹 목록(체력 슬라이더 `SetMobHp`, `KillMobAt` 은 무적과 상관없이 쓰러뜨린다), Kill All·Despawn All, God mode·Mobs invincible·Hitboxes(`RenderOverlay::hitBoxes`)·Saber parry(차별점) 토글, Camera(배율 슬라이더, 로직 화면 테두리 `RenderOverlay::logicFrame`, 연출 미리 보기: 축소에서 들어오기·보스(없으면 플레이어) 당겨 보기·되돌리기), Dummy 설정, DPS 계기판(`DamageLog` 를 현재 게임 틱 기준 1·5·15초 창으로 출처별 합산, Clear)
+  - Practice: 방 이동(목록 콤보), 잡몹 띄우기(`SpawnGlyphs` 표의 스크립트 콤보, 플레이어 앞 거리 슬라이더, 클릭 스폰: 패널 밖 캔버스 클릭 자리를 그리기 카메라(`ViewCamera`)와 `kHudHeight` 로 월드에 옮겨 발 높이로 쓴다), 살아 있는 잡몹 목록(체력 슬라이더 `SetMobHp`, `KillMobAt` 은 무적과 상관없이 쓰러뜨린다), Kill All·Despawn All, God mode·Mobs invincible·Hitboxes(`RenderOverlay::hitBoxes`)·Saber parry·Just dash(차별점) 토글, Camera(배율 슬라이더, 로직 화면 테두리 `RenderOverlay::logicFrame`, 연출 미리 보기: 축소에서 들어오기·보스(없으면 플레이어) 당겨 보기·되돌리기), Dummy 설정, DPS 계기판(`DamageLog` 를 현재 게임 틱 기준 1·5·15초 창으로 출처별 합산, Clear)
   - Player: 체력 슬라이더·Full heal·Set respawn here, 어빌리티 체크박스·All on·All off, 방·위치·속도·접지·피격·무적·쓰러짐 틱 등 상태
   - Tuning: `Tuning` 모든 필드를 묶음별로 `MutableTuning()` 에 바로 쓴다. Reset to Game Default(`kDefaultTuning`), Copy as C++(기본값과 다른 필드만 `.필드 = 값,` 줄), Respawn player(`World::RespawnPlayer`: 몸 크기와 `playerMaxHp` 는 다시 시작할 때, 잡몹 크기는 새로 띄울 때 먹고, 피격 판정 크기는 바로 먹는다)
 - 명령줄 `--practice`: 처음 에셋을 읽은 뒤 Practice 방으로 옮긴다(방이 없으면 경고 로그만). 디버그 패널 없는 구성에서도 동작한다

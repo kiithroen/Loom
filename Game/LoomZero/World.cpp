@@ -241,6 +241,7 @@ void World::Respawn() {
     explosions_.clear();
     hitSparks_.clear();
     dusts_.clear();
+    dodgeGhost_ = {};
     aberration_.Clear();
     shake_.Clear();
     hitstopTicks_ = 0;
@@ -535,6 +536,7 @@ void World::BeginScroll() {
     explosions_.clear();
     hitSparks_.clear();
     dusts_.clear();
+    dodgeGhost_ = {};
     Player& p = player_;
     Body& b = p.body;
     const Door* exitDoor = from.DoorOn(t.side);
@@ -557,6 +559,7 @@ void World::BeginScroll() {
     b.vy = 0.0f;
     b.facing = t.side;
     p.dashTicks = 0;
+    p.dodgeTicks = 0;
     p.kickTicks = 0;
     p.hurtTicks = 0;
     p.wallSliding = false;
@@ -598,6 +601,13 @@ void World::MovePlayer() {
     const bool dashing = p.dashTicks > 0;
     const bool swinging = IsSwinging();
     const bool wasGrounded = b.grounded;
+    // 저스트 대시 창은 앞 대시가 끝난 뒤 justDashCooldownTicks 틱이 지나야 다시 열린다(Dash 동사가 본다). 대시하는 동안은 간격을 채워 두고,
+    // 성공 무적 동안은 줄이지 않는다. 그래서 대시를 일찍 끊어도 성공 무적이 끝난 뒤 적어도 간격만큼은 창이 없어 무적을 이어 붙이지 못한다
+    if (dashing) {
+        p.dodgeCooldownTicks = kTuning.justDashCooldownTicks;
+    } else if (p.dodgeCooldownTicks > 0 && p.dodgeInvulnTicks == 0) {
+        --p.dodgeCooldownTicks;
+    }
     // 대시·벽점프 먼지는 움직이기 전 자리에 남긴다. 대시는 스크립트가 dashTicks 를 채운 틱이 0 번째고, 경사에서는 발 뒤 끝 아래 빗면에 붙인다
     if (dashing && wasGrounded && (kTuning.dashTicks - p.dashTicks) % std::max(1, kTuning.dashDustInterval) == 0) {
         const float backX = b.facing > 0 ? Left(b) : Right(b);
@@ -634,6 +644,10 @@ void World::MovePlayer() {
     // MoveBody 는 막힌 축의 속도를 0 으로 만든다. 벽에 막힌 대시는 남은 틱을 버린다
     if (dashing && b.vx == 0.0f) {
         p.dashTicks = 0;
+    }
+    // 대시가 끝나면(다 달림·벽·대시 점프) 저스트 대시 창도 닫힌다
+    if (p.dashTicks == 0) {
+        p.dodgeTicks = 0;
     }
     if (b.grounded) {
         p.dashJump = false;
@@ -1298,14 +1312,20 @@ void World::KillMob(size_t index) {
 
 // 살아 있는 플레이어의 피격 판정(PlayerHurtBox)이 피해를 주는 잡몹(몸통이나 켜진 공격 상자, 지난 틱 끝 프레임 기준)이나 적 탄과 겹치면 맞는다.
 // 잡몹 테이블 순서로 처음 겹친 잡몹 하나, 없으면 쏜 순서로 처음 겹친 적 탄 하나에만 맞고 맞힌 탄은 사라진다.
-// 무적 틱은 여기서 줄여서, 맞은 틱 뒤 invulnTicks 번의 판정을 건너뛴다(그동안 탄은 지나간다)
+// 무적 틱(피격 무적, 저스트 대시의 창과 성공 무적)은 여기서 함께 줄여서, 건 틱 뒤 그 수만큼의 판정을 건너뛴다(그동안 탄은 지나간다).
+// 저스트 대시 창이 열린 판정에서는 겹친 적이 있으면 맞는 대신 성공한다
 void World::CheckPlayerHits() {
     Player& p = player_;
     if (p.deadTicks > 0) {
         return;
     }
-    if (p.invulnTicks > 0) {
-        --p.invulnTicks;
+    const bool hurtInvuln = p.invulnTicks > 0;
+    const bool dodgeInvuln = p.dodgeInvulnTicks > 0;
+    const bool dodging = p.dodgeTicks > 0;
+    p.invulnTicks -= hurtInvuln ? 1 : 0;
+    p.dodgeInvulnTicks -= dodgeInvuln ? 1 : 0;
+    p.dodgeTicks -= dodging ? 1 : 0;
+    if (hurtInvuln || dodgeInvuln) {
         return;
     }
     const HitBox hurt = PlayerHurtBox();
@@ -1315,18 +1335,36 @@ void World::CheckPlayerHits() {
         }
         HitBox attack;
         if (BoxesOverlap(hurt, mob.body) || (MobAttackBox(mob, attack) && BoxesOverlap(hurt, attack))) {
-            HurtPlayer(mob.contactDamage, mob.body.x);
+            if (dodging) {
+                JustDodge();
+            } else {
+                HurtPlayer(mob.contactDamage, mob.body.x);
+            }
             return;
         }
     }
     for (size_t i = 0; i < enemyShots_.size(); ++i) {
         const EnemyShot shot = enemyShots_[i];
         if (framework::CircleBoxOverlap(shot, hurt)) {
+            if (dodging) {
+                JustDodge();
+                return;
+            }
             enemyShots_.erase(enemyShots_.begin() + static_cast<std::ptrdiff_t>(i));
             HurtPlayer(shot.damage, shot.x);
             return;
         }
     }
+}
+
+// 겹친 적 탄은 지우지 않고 지나가게 둔다. 잔상은 이번 틱 물리 뒤 몸통과 지난 틱 끝에 그려진 프레임으로 남긴다
+void World::JustDodge() {
+    Player& p = player_;
+    p.dodgeTicks = 0;
+    p.dodgeInvulnTicks = kTuning.justDashInvulnTicks;
+    dodgeGhost_ = {p.body, p.anim.animator.Set() != nullptr ? p.anim.animator.Frame() : -1, kTuning.dodgeGhostTicks};
+    EmitSfx(Sfx::Dodge);
+    Hitstop(kTuning.justDashHitstopTicks);
 }
 
 void World::Hitstop(int ticks) { hitstopTicks_ = std::max(hitstopTicks_, ticks); }
@@ -1385,6 +1423,7 @@ void World::HurtPlayer(int damage, float sourceCenterX) {
     b.grounded = false;
     p.hurtTicks = kTuning.hurtTicks;
     p.dashTicks = 0;
+    p.dodgeTicks = 0;
     p.kickTicks = 0;
     p.dashJump = false;
     p.wallSliding = false;
@@ -1426,6 +1465,8 @@ void World::KillPlayer(float explosionX, float explosionY) {
     p.hp = 0;
     p.hurtTicks = 0;
     p.invulnTicks = 0;
+    p.dodgeTicks = 0;
+    p.dodgeInvulnTicks = 0;
     p.dashTicks = 0;
     p.kickTicks = 0;
     p.dashJump = false;
@@ -1447,6 +1488,9 @@ void World::UpdateEffects() {
     std::erase_if(explosions_, [](Explosion& e) { return --e.ticks <= 0; });
     std::erase_if(hitSparks_, [](HitSpark& s) { return --s.ticks <= 0; });
     std::erase_if(dusts_, [](Dust& d) { return --d.ticks <= 0; });
+    if (dodgeGhost_.ticks > 0) {
+        --dodgeGhost_.ticks;
+    }
 }
 
 Player* World::FindPlayer(int instance) {

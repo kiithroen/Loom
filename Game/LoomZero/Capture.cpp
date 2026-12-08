@@ -1,6 +1,6 @@
 // LoomZero 화면 확인용 캡처 도구(데스크톱 전용). 숨긴 창에서 정해진 입력으로 월드를 돌려 정해진 틱의 화면을 한 장의 PNG 시트로 모은다.
 // 게임과 같은 HDR 캔버스·블룸 설정(BloomSettings)과 UI 레이어(kUiScale)로 그리고 화면 배율 kFrameScale 에서 최종 패스를 거친 화면을 찍는다.
-// 사용: loom_loomzero_capture [slash|saber|shot|hurt|climb|pit|turret|boss|spike|practice|parry|zoom|outdoor] <출력.png>. 장면을 주지 않으면 시작 방을 오른쪽으로 달리고(막히면 점프·벽점프, 정해진 틱에 대시,
+// 사용: loom_loomzero_capture [slash|saber|shot|hurt|climb|pit|turret|boss|spike|practice|parry|justdash|zoom|outdoor] <출력.png>. 장면을 주지 않으면 시작 방을 오른쪽으로 달리고(막히면 점프·벽점프, 정해진 틱에 대시,
 // 바로 앞에 잡몹이 있으면 베기를 연달아 누른다), slash 는 Stage2 왼쪽 문 앞에 서서 다가오는 잡몹을 땅 베기 2연타로 쓰러뜨린 뒤 뛰어
 // 공중 베기를 하고, 베기 태그·프레임이 바뀌거나 잡몹이 맞을 때마다 판정 테두리를 덧그려 찍는다.
 // saber 는 고정한 작은 방에서 땅 베기 3연타, 대시 베기, 버스터와 함께 모은 차지 베기, 벽 베기를 차례로 쓰고, 그 베기 태그·프레임이 바뀔 때와
@@ -17,11 +17,14 @@
 // 플레이어가 Walker 에게 다가가 샷과 베기를 하는 모습을 찍는다(방 전체, 날아가는 적 탄, 맞는 모습).
 // parry 는 고정한 작은 방에서 표적이 곧은 탄을 쏘게 하고, 첫 탄은 제때 베어 표적에게 되돌리고 되돌린 탄이 맞힌 뒤 오는 탄은 일찍 베어
 // 패링 창이 지난 뒤 닿게 해 지운다. 되돌린 틱과 그 뒤(히트스톱, 날아가는 되돌린 탄), 되돌린 탄이 맞힌 틱, 지운 틱과 그 뒤를 찍는다.
+// justdash 는 고정한 작은 방에서 표적이 곧은 탄을 쏘게 하고, 첫 탄은 가까이 왔을 때 탄 쪽으로 대시해 회피 창 안에 겹치게 해 저스트 대시에 성공하고,
+// 성공 무적·창 간격이 끝난 뒤 오는 탄은 멀 때 일찍 대시해 창이 지난 뒤 겹치게 해 맞는다. 두 대시를 시작한 틱, 성공한 틱과 히트스톱,
+// 옅어지는 잔상(성공 무적 반짝임), 둘째 대시의 창이 닫힌 틱, 맞은 틱을 찍는다.
 // zoom 은 시작 방에서 연출 카메라를 시험한다: 멀리서 원래 화면으로 들어오는 줌 아웃, 달리다 잡몹(없으면 플레이어)을 당겨 보는 줌 인과 되돌아오기,
 // 방 밖까지 보이는 큰 줌 아웃을 로직 화면 테두리와 함께 찍는다.
 // outdoor 는 원경이 있는 야외 방 Outdoor 로 워프해 원경을 시험한다: 축소 배율에서 원래 화면으로 들어온 뒤 오른쪽으로 달려 언덕을 넘고
 // (레이어가 깊이마다 다르게 흐르고 카메라를 따라 위아래로 움직인다), 달리는 채로 크게 줄였다가 돌아오는 모습을 찍는다.
-// saber·turret·pit·climb·boss·spike·practice·parry·zoom·outdoor 는 기대한 움직임이 나오지 않으면 실패(종료 코드 1)다
+// saber·turret·pit·climb·boss·spike·practice·parry·justdash·zoom·outdoor 는 기대한 움직임이 나오지 않으면 실패(종료 코드 1)다
 #include <algorithm>
 #include <array>
 #include <cmath>
@@ -137,6 +140,28 @@ constexpr float kParryLateReach = 28.0f;
 constexpr std::array<int, 4> kParryOffsets{0, 2, 6, 10};
 constexpr std::array<int, 2> kCutOffsets{0, 3};
 constexpr int kParryTickLimit = 600;
+// justdash 장면: kJustDashRoomText 의 표적(Dummy)이 kJustDashFireInterval 틱마다 플레이어 쪽으로 곧은 탄(샷 속도의 절반)을 쏜다. 땅에 선 채
+// 적 탄 앞끝과 피격 판정 앞끝 사이가 kJustDashNearReach 안에 오면 탄 쪽으로 대시해 회피 창 안에 겹치게 하고(성공), 성공 무적·대시·창 간격이
+// 다 끝난 뒤에는 kJustDashLateReach 안에 오면 바로 대시해 창이 지난 뒤 겹치게 한다(맞음). 첫 대시 틱, 성공한 틱(판정 테두리), 히트스톱 가운데,
+// 히트스톱이 끝난 틱부터 kJustDashGhostOffsets 틱 뒤, 둘째 대시 틱과 그 창이 닫힌 틱, 맞은 틱(판정 테두리)을 찍는다. 잔상 장끼리의 간격을
+// 4로 나눈 나머지가 2라서 4틱 주기 성공 무적 반짝임이 켜진 장과 꺼진 장이 함께 나온다. kJustDashTickLimit 안에 성공이 꼭 한 번이 아니거나,
+// 둘째 대시 전에 체력이 줄거나, 둘째 대시의 창이 열리지 않거나 창이 지난 뒤 맞지 않으면 실패다
+constexpr std::string_view kJustDashRoomText =
+    "####################\n"
+    "#..................#\n"
+    "#..................#\n"
+    "#..................#\n"
+    "#..................#\n"
+    "#..................#\n"
+    "#..................#\n"
+    "#..................#\n"
+    "#.P............d...#\n"
+    "####################\n";
+constexpr int kJustDashFireInterval = 120;
+constexpr float kJustDashNearReach = 16.0f;
+constexpr float kJustDashLateReach = 64.0f;
+constexpr std::array<int, 3> kJustDashGhostOffsets{3, 9, 15};
+constexpr int kJustDashTickLimit = 600;
 constexpr std::string_view kPracticeRoom = "Practice";
 constexpr int kPracticeFireInterval = 30;
 constexpr float kPracticeReach = 4.0f;
@@ -444,6 +469,38 @@ loomzero::Input ParryBot(const loomzero::World& world, float reach) {
     return in;
 }
 
+// justdash 장면의 입력. 땅에 선 채 다가오는 적 탄 앞끝이 피격 판정 오른쪽 끝 앞 reach 안에 오면 오른쪽(탄 쪽)으로 대시를 한 틱 누른다.
+// 첫 대시 뒤에는 성공 무적·대시·창 간격·히트스톱이 다 끝날 때까지 기다렸다가 둘째 대시를 한 번 더 누른다
+struct JustDashBot {
+    enum class Phase { Near, Wait, Late, Done };
+    Phase phase = Phase::Near;
+    int nearTick = -1;  // 첫 대시를 누른 틱
+    int lateTick = -1;  // 둘째 대시를 누른 틱
+
+    loomzero::Input Next(const loomzero::World& world, int tick) {
+        const loomzero::Player& p = world.PlayerState();
+        if (phase == Phase::Wait && p.dashTicks == 0 && p.dodgeInvulnTicks == 0 && p.dodgeCooldownTicks == 0 && world.HitstopTicks() == 0) {
+            phase = Phase::Late;
+        }
+        loomzero::Input in;
+        if ((phase != Phase::Near && phase != Phase::Late) || !p.body.grounded) {
+            return in;
+        }
+        const float reach = phase == Phase::Near ? kJustDashNearReach : kJustDashLateReach;
+        const float front = loomzero::Right(world.PlayerHurtBox());
+        for (const loomzero::EnemyShot& s : world.EnemyShots()) {
+            const float gap = s.x - s.radius - front;
+            in.dashPressed = in.dashPressed || (gap >= 0.0f && gap <= reach);
+        }
+        if (in.dashPressed) {
+            in.moveX = 1;
+            (phase == Phase::Near ? nearTick : lateTick) = tick;
+            phase = phase == Phase::Near ? Phase::Wait : Phase::Done;
+        }
+        return in;
+    }
+};
+
 // practice 장면의 입력. Walker 몸통 왼쪽까지 걸어가 서고, 주기마다 샷과 베기를 누른다
 loomzero::Input PracticeBot(const loomzero::World& world, int tick) {
     loomzero::Input in;
@@ -590,17 +647,18 @@ int main(int argc, char** argv) {
     const bool spikeScene = scene == "spike";
     const bool practiceScene = scene == "practice";
     const bool parryScene = scene == "parry";
+    const bool justDashScene = scene == "justdash";
     const bool zoomScene = scene == "zoom";
     const bool outdoorScene = scene == "outdoor";
     if (argc < 2 || argc > 3 || (argc == 3 && !slashScene && !saberScene && !shotScene && !hurtScene && !climbScene && !pitScene && !turretScene &&
-                                 !bossScene && !spikeScene && !practiceScene && !parryScene && !zoomScene && !outdoorScene)) {
-        std::fprintf(stderr, "사용: loom_loomzero_capture [slash|saber|shot|hurt|climb|pit|turret|boss|spike|practice|parry|zoom|outdoor] <출력.png>\n");
+                                 !bossScene && !spikeScene && !practiceScene && !parryScene && !justDashScene && !zoomScene && !outdoorScene)) {
+        std::fprintf(stderr, "사용: loom_loomzero_capture [slash|saber|shot|hurt|climb|pit|turret|boss|spike|practice|parry|justdash|zoom|outdoor] <출력.png>\n");
         return 2;
     }
     const char* outPath = argv[argc - 1];
     std::span<const int> captureTicks = kRunTicks;
     if (slashScene || saberScene || hurtScene || climbScene || pitScene || turretScene || bossScene || spikeScene || practiceScene ||
-        parryScene) {
+        parryScene || justDashScene) {
         captureTicks = {};
     }
     if (shotScene) {
@@ -624,11 +682,13 @@ int main(int argc, char** argv) {
     std::string err;
     const std::filesystem::path dir = framework::DesktopAssetDir(LOOM_LOOMZERO_DIR);
     loomzero::SpriteSheet art;
-    // saber·turret·spike·parry 장면은 프로젝트 방 대신 고정한 작은 방 하나를 쓴다
-    const bool roomsLoaded = saberScene || turretScene || spikeScene || parryScene ? true : world.LoadRoomDirectory(dir / "Rooms", err);
+    // saber·turret·spike·parry·justdash 장면은 프로젝트 방 대신 고정한 작은 방 하나를 쓴다
+    const bool roomsLoaded =
+        saberScene || turretScene || spikeScene || parryScene || justDashScene ? true : world.LoadRoomDirectory(dir / "Rooms", err);
     if (!roomsLoaded || !world.LoadScripts(dir / "Scripts", err) || (turretScene && !world.LoadRoomText("Turret", kTurretRoomText, err)) ||
         (spikeScene && !world.LoadRoomText("Spike", kSpikeRoomText, err)) || (saberScene && !world.LoadRoomText("Saber", kSaberRoomText, err)) ||
         (parryScene && !world.LoadRoomText("Parry", kParryRoomText, err)) ||
+        (justDashScene && !world.LoadRoomText("JustDash", kJustDashRoomText, err)) ||
         !world.LoadSprites(dir / "Assets", err) || !art.Load(dir, world.Sprites(), err)) {
         std::fprintf(stderr, "리소스 로드 실패: %s\n", err.c_str());
         framework::UnloadDebugFont();
@@ -674,6 +734,13 @@ int main(int argc, char** argv) {
         loomzero::PracticeSettings& settings = world.MutablePractice();
         settings.dummyFire = loomzero::DummyFire::Straight;
         settings.dummyFireIntervalTicks = kParryFireInterval;
+        settings.dummyShotSpeed = loomzero::kTuning.shotSpeed * 0.5f;
+    }
+    if (justDashScene) {
+        loomzero::PracticeSettings& settings = world.MutablePractice();
+        settings.justDash = true;
+        settings.dummyFire = loomzero::DummyFire::Straight;
+        settings.dummyFireIntervalTicks = kJustDashFireInterval;
         settings.dummyShotSpeed = loomzero::kTuning.shotSpeed * 0.5f;
     }
     if (outdoorScene) {
@@ -747,6 +814,12 @@ int main(int argc, char** argv) {
         int parryTick = -1;                 // parry 장면: 적 탄을 처음 되돌린 틱
         int parryHitTick = -1;              // parry 장면: 되돌린 탄이 처음 맞힌 틱
         int cutTick = -1;                   // parry 장면: 되돌린 탄이 맞힌 뒤 적 탄을 처음 지운 틱
+        JustDashBot justDashBot;
+        int dodgeTick = -1;                 // justdash 장면: 처음 저스트 대시에 성공한 틱
+        int dodgeCount = 0;                 // justdash 장면: 저스트 대시에 성공한 횟수
+        int lateHitTick = -1;               // justdash 장면: 둘째 대시를 누른 뒤 처음 맞은 틱
+        bool lateWindowOpened = false;      // justdash 장면: 둘째 대시에서 회피 창이 열렸는지
+        bool hurtBeforeLate = false;        // justdash 장면: 둘째 대시를 누르기 전에 체력이 줄었는지
         bool zoomIntroSeen = false;         // zoom 장면: 들어오는 동안 배율이 1 보다 작았는지
         bool zoomIntroLanded = false;       // zoom 장면: 들어온 뒤 그리기 카메라가 로직 카메라와 같았는지
         bool zoomFocusReached = false;      // zoom 장면: 당긴 배율에 닿았는지
@@ -762,6 +835,7 @@ int main(int argc, char** argv) {
             limit = bossScene ? kBossTickLimit : (spikeScene ? kSpikeTickLimit : limit);
             limit = practiceScene ? kPracticeTickLimit : limit;
             limit = parryScene ? kParryTickLimit : limit;
+            limit = justDashScene ? kJustDashTickLimit : limit;
             limit = saberScene ? kSaberTickLimit : limit;
             if (tick > (limit > 0 ? limit : captureTicks.back())) {
                 break;
@@ -787,6 +861,8 @@ int main(int argc, char** argv) {
                 in = PracticeBot(world, tick);
             } else if (parryScene) {
                 in = ParryBot(world, parryHitTick < 0 ? kParryEarlyReach : kParryLateReach);
+            } else if (justDashScene) {
+                in = justDashBot.Next(world, tick);
             } else if (zoomScene) {
                 in = tick >= kZoomRunTick ? RunRightBot(world, lastX, tick) : loomzero::Input{};
             } else if (outdoorScene) {
@@ -812,6 +888,7 @@ int main(int argc, char** argv) {
             const bool deadBefore = world.PlayerState().deadTicks > 0;
             const loomzero::TransitionPhase phaseBefore = world.CurrentTransition().phase;
             const size_t explosionsBefore = world.Explosions().size();
+            const int dodgeInvulnBefore = world.PlayerState().dodgeInvulnTicks;  // justdash 장면: 성공 무적이 새로 걸렸는지 본다
             const auto reflectedBefore =
                 std::count_if(world.Shots().begin(), world.Shots().end(), [](const loomzero::Shot& s) { return s.reflected; });
             int flashBefore = 0;
@@ -1018,6 +1095,34 @@ int main(int argc, char** argv) {
                 showBoxes = at(parryTick, 0) || at(cutTick, 0);
                 sceneDone = cutTick >= 0 && tick >= cutTick + kCutOffsets.back();
             }
+            if (justDashScene) {
+                const bool dodged = dodgeInvulnBefore == 0 && player.dodgeInvulnTicks > 0;
+                const bool hurt = player.hp < hpBefore;
+                dodgeCount += dodged ? 1 : 0;
+                if (dodged && dodgeTick < 0) {
+                    dodgeTick = tick;
+                }
+                // 둘째 대시를 누른 틱에는 창이 열려 있어야 한다(그 틱에 바로 성공했으면 JustDodge 가 창을 닫았다)
+                if (tick == justDashBot.lateTick) {
+                    lateWindowOpened = player.dodgeTicks > 0 || dodged;
+                }
+                hurtBeforeLate = hurtBeforeLate || (hurt && justDashBot.lateTick < 0);
+                if (hurt && justDashBot.lateTick >= 0 && lateHitTick < 0) {
+                    lateHitTick = tick;
+                }
+                auto at = [tick](int from, int after) { return from >= 0 && tick == from + after; };
+                // 잔상은 히트스톱 동안 줄지 않으므로 히트스톱이 끝난 틱부터 잰다
+                const int stopTicks = loomzero::kTuning.justDashHitstopTicks;
+                bool marked = at(justDashBot.nearTick, 0) || at(dodgeTick, 0) || at(dodgeTick, std::max(1, stopTicks / 2)) ||
+                              at(justDashBot.lateTick, 0) || at(justDashBot.lateTick, loomzero::kTuning.justDashWindowTicks) ||
+                              at(lateHitTick, 0);
+                for (int offset : kJustDashGhostOffsets) {
+                    marked = marked || at(dodgeTick, stopTicks + offset);
+                }
+                capture = marked;
+                showBoxes = at(dodgeTick, 0) || at(lateHitTick, 0);
+                sceneDone = lateHitTick >= 0;
+            }
             if (bossScene) {
                 if (world.PlayerState().deadTicks > 0 && bossDefeatTick < 0) {
                     bossPlayerDied = true;
@@ -1129,6 +1234,10 @@ int main(int argc, char** argv) {
                         std::count_if(world.Shots().begin(), world.Shots().end(), [](const loomzero::Shot& s) { return s.reflected; });
                     std::snprintf(label, sizeof(label), "t%d box %d hs %d enemy %zu back %d hp %d", tick, player.swing.boxTicks,
                                   world.HitstopTicks(), world.EnemyShots().size(), static_cast<int>(reflected), player.hp);
+                } else if (justDashScene) {
+                    // 저스트 대시 장면: 남은 회피 창(dodgeTicks), 남은 성공 무적(dodgeInvulnTicks), 남은 히트스톱, 적 탄 수, 플레이어 체력, 움직임
+                    std::snprintf(label, sizeof(label), "t%d win %d inv %d hs %d enemy %zu hp %d%s", tick, player.dodgeTicks,
+                                  player.dodgeInvulnTicks, world.HitstopTicks(), world.EnemyShots().size(), player.hp, motion);
                 } else if (practiceScene) {
                     // 연습 장면: 카메라 x, 적 탄 수, 플레이어 샷 수, 잡몹 수, 잡몹이 맞았으면 H
                     std::snprintf(label, sizeof(label), "t%d cam %d enemy %zu shots %zu mobs %zu%s", tick, world.CameraX(),
@@ -1185,6 +1294,18 @@ int main(int argc, char** argv) {
             std::fprintf(stderr, "parry 장면: 적 탄 되돌리기(%s), 되돌린 탄의 명중(%s), 창이 지난 뒤 지우기(%s)가 나오지 않았다\n",
                          parryTick >= 0 ? "예" : "아니오", parryHitTick >= 0 ? "예" : "아니오", cutTick >= 0 ? "예" : "아니오");
             code = 1;
+        }
+        if (justDashScene) {
+            // 둘째 대시 뒤의 피격은 창(justDashWindowTicks 번의 판정)이 지난 뒤여야 한다
+            const bool lateHit = lateHitTick >= 0 && lateHitTick >= justDashBot.lateTick + loomzero::kTuning.justDashWindowTicks;
+            if (dodgeTick < 0 || dodgeCount != 1 || hurtBeforeLate || !lateWindowOpened || !lateHit) {
+                std::fprintf(stderr,
+                             "justdash 장면: 저스트 대시 성공(%d번, 한 번이어야 한다), 둘째 대시 전까지 체력 유지(%s), 둘째 대시의 창 열림(%s), "
+                             "창이 지난 뒤 맞기(%s)가 나오지 않았다(첫 대시 %d, 성공 %d, 둘째 대시 %d, 맞음 %d)\n",
+                             dodgeCount, hurtBeforeLate ? "아니오" : "예", lateWindowOpened ? "예" : "아니오", lateHit ? "예" : "아니오",
+                             justDashBot.nearTick, dodgeTick, justDashBot.lateTick, lateHitTick);
+                code = 1;
+            }
         }
         if (zoomScene && (!zoomIntroSeen || !zoomIntroLanded || !zoomFocusReached || !zoomReturned)) {
             std::fprintf(stderr, "zoom 장면: 줌 아웃(%s) 뒤 원래 화면(%s), 당기기(%s), 되돌아오기(%s)가 나오지 않았다\n", zoomIntroSeen ? "예" : "아니오",

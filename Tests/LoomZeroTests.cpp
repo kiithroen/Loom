@@ -10152,6 +10152,589 @@ bool RunParryToggleTest(std::string& reason) {
     return NoRuntimeErrors(world.RuntimeErrors(), reason);
 }
 
+// --- 저스트 대시 ---
+
+// 저스트 대시 시험의 적 탄 속도(px/s). 대시하는 플레이어와 마주 날아와 몇 판정 만에 엇갈려 지나가는 자리 잡기 값이다
+constexpr loom::Vec2 kDodgeShotVelocity{-60.0f, 0.0f};
+
+// 저스트 대시 시험 배치. 실제 Player 스크립트와 시트에 ShooterOrder 로 움직이는 Walker(kShotRoom 오른쪽, 걷지 않고 접촉 피해 contact)를
+// 붙여 띄우고, 플레이어를 바닥에 세운 뒤 한 틱 더 둔다(착지한 틱에는 스크립트가 아직 공중 상태라 대시를 받지 않는다)
+bool SetUpJustDash(loomzero::World& world, ShooterOrder& order, int contact, std::string& reason) {
+    order.contact = contact;
+    if (!LoadShooterModule(world, order, reason) || !world.LoadSprites(LoomZeroAssets(), reason) ||
+        !world.LoadRoomText("test", kShotRoom, reason)) {
+        return false;
+    }
+    if (!StepUntilGrounded(world, Hold(0)) || LiveMobs(world) != 1) {
+        reason = "검사 배치가 틀렸다: 바닥에 서지 않았거나 잡몹이 하나가 아니다";
+        return false;
+    }
+    world.Step(Hold(0));
+    return true;
+}
+
+// 플레이어를 서 있는 높이 그대로 옮겨 피격 판정 오른끝이 targetLeft 에서 gap 만큼 왼쪽에 오게 한다. 지금 프레임의 피격 판정으로 잰다
+void PlaceHurtBoxLeftOf(loomzero::World& world, float targetLeft, float gap) {
+    const loomzero::Player& player = world.PlayerState();
+    const float offset = Right(world.PlayerHurtBox()) - player.body.x;
+    world.TeleportPlayer(targetLeft - gap - offset, player.body.y);
+}
+
+// 대시를 누르기 전 피격 판정과 적 사이에 둘 거리. 회피 창 판정 수의 절반을 대시로 달리는 거리라 창 한가운데쯤에서 처음 겹친다
+float DodgeApproachGap() { return PerTick(kTuning.dashSpeed) * static_cast<float>(kTuning.justDashWindowTicks) * 0.5f; }
+
+// 저스트 대시 시험에서 대시가 처음 적에 닿은 틱(성공하거나 맞은 틱)의 모습
+struct DodgeContact {
+    int judgement = 0;               // 대시를 누른 틱의 판정을 1 로 센 판정 번호(닿기 전에는 히트스톱이 없다)
+    int dashBefore = 0;              // 그 틱 전 dashTicks
+    int frameBefore = -1;            // 그 틱 전(지난 틱 끝) 플레이어 시트 프레임
+    int hp = 0;                      // 그 틱 뒤 플레이어 체력
+    std::vector<loomzero::Sfx> sfx;  // 그 틱에 난 효과음
+};
+
+// 오른쪽으로 대시를 누르고 성공(Dodge 소리)하거나 맞을 때까지 돌린다. 대시가 끝나기 전에 둘 중 하나가 생기면 true
+bool DashUntilContact(loomzero::World& world, DodgeContact& out, std::string& reason) {
+    const loomzero::Player& player = world.PlayerState();
+    loomzero::Input input = PressDash(1);
+    for (int judgement = 1; judgement < kTickLimit; ++judgement) {
+        out.judgement = judgement;
+        out.dashBefore = player.dashTicks;
+        out.frameBefore = player.anim.animator.Frame();
+        const int hpBefore = player.hp;
+        out.sfx = StepSfx(world, input);
+        input = Hold(0);
+        out.hp = player.hp;
+        if (CountSfx(out.sfx, loomzero::Sfx::Dodge) > 0 || player.hp != hpBefore) {
+            return true;
+        }
+        if (player.dashTicks == 0) {
+            break;
+        }
+    }
+    reason = "검사 배치가 틀렸다: 대시가 끝날 때까지 적에 닿지 않았다";
+    return false;
+}
+
+// 회피 창 안에 적 탄이 피격 판정에 겹치면 맞지 않고 저스트 대시에 성공한다. 그 틱에 창이 닫히고 Dodge 소리와 justDashInvulnTicks 성공 무적,
+// justDashHitstopTicks 히트스톱, dodgeGhostTicks 잔상(그 틱 몸통과 지난 틱 끝 프레임)이 걸린다. 탄은 지워지지 않고 히트스톱 동안 멈췄다가
+// 맞히지 않고 플레이어 뒤로 지나간다
+bool RunJustDashShotTest(std::string& reason) {
+    using loomzero::Sfx;
+    // 성공 값이 다른 튜닝 값(피격 무적·피격 히트스톱 등)과 우연히 같아도 가려내도록 기본값에서 비튼다
+    TuningGuard guard;
+    loomzero::MutableTuning().justDashInvulnTicks = loomzero::kDefaultTuning.justDashInvulnTicks + 1;
+    loomzero::MutableTuning().justDashHitstopTicks = loomzero::kDefaultTuning.justDashHitstopTicks + 1;
+    loomzero::MutableTuning().dodgeGhostTicks = loomzero::kDefaultTuning.dodgeGhostTicks + 1;
+    ShooterOrder order;
+    loomzero::World world;
+    if (!SetUpJustDash(world, order, 0, reason)) {
+        return false;
+    }
+    const loomzero::Player& player = world.PlayerState();
+    order.velocity = kDodgeShotVelocity;
+    order.damage = 1;
+    FireStep(world, order);
+    if (world.EnemyShots().size() != 1) {
+        reason = "잡몹이 적 탄을 한 발 쏘지 않았다";
+        return false;
+    }
+    const loomzero::EnemyShot fired = world.EnemyShots().front();
+    PlaceHurtBoxLeftOf(world, fired.x - fired.radius, DodgeApproachGap());
+    DodgeContact c;
+    if (!DashUntilContact(world, c, reason)) {
+        return false;
+    }
+    if (c.hp != kTuning.playerMaxHp || CountSfx(c.sfx, Sfx::Dodge) != 1 || CountSfx(c.sfx, Sfx::PlayerHurt) != 0 ||
+        c.judgement > kTuning.justDashWindowTicks) {
+        reason = "회피 창 안에 겹친 적 탄에 맞지 않고 Dodge 소리와 함께 성공하지 않았다 (판정 " + std::to_string(c.judgement) + "): " +
+                 SfxList(c.sfx);
+        return false;
+    }
+    if (player.dodgeTicks != 0 || player.dodgeInvulnTicks != kTuning.justDashInvulnTicks || player.invulnTicks != 0 ||
+        world.HitstopTicks() != kTuning.justDashHitstopTicks) {
+        reason = "성공한 틱에 창이 닫히고 justDashInvulnTicks 성공 무적과 justDashHitstopTicks 히트스톱만 걸리지 않았다";
+        return false;
+    }
+    const loomzero::DodgeGhost& ghost = world.Ghost();
+    if (ghost.ticks != kTuning.dodgeGhostTicks || !SameBody(ghost.body, player.body) || ghost.frame < 0 || ghost.frame != c.frameBefore) {
+        reason = "성공한 자리에 그 틱 몸통과 지난 틱 끝 프레임으로 dodgeGhostTicks 잔상이 남지 않았다";
+        return false;
+    }
+    if (world.EnemyShots().size() != 1) {
+        reason = "성공한 틱에 겹친 적 탄이 지워졌다";
+        return false;
+    }
+    // 히트스톱 동안은 탄·플레이어·성공 무적 판정 수·잔상이 모두 멈춰 있다
+    const loomzero::EnemyShot frozen = world.EnemyShots().front();
+    const loomzero::Body body = player.body;
+    for (int i = 0; i < kTuning.justDashHitstopTicks; ++i) {
+        world.Step(Hold(0));
+        if (world.EnemyShots().size() != 1 || world.EnemyShots().front().x != frozen.x || !SameBody(player.body, body) ||
+            player.dodgeInvulnTicks != kTuning.justDashInvulnTicks || world.Ghost().ticks != kTuning.dodgeGhostTicks) {
+            reason = "성공 히트스톱 동안 적 탄·플레이어·성공 무적·잔상이 멈춰 있지 않았다";
+            return false;
+        }
+    }
+    // 히트스톱이 끝나면 대시가 이어지고 탄은 맞히지 않고 플레이어 뒤로 지나간다
+    const auto behind = [&world] {
+        const loomzero::EnemyShot& s = world.EnemyShots().front();
+        return s.x + s.radius < Left(world.PlayerHurtBox());
+    };
+    for (int t = 0; t < kTickLimit && world.EnemyShots().size() == 1 && !behind(); ++t) {
+        world.Step(Hold(0));
+        if (player.hp != kTuning.playerMaxHp) {
+            reason = "성공한 뒤 지나가는 적 탄에 맞았다";
+            return false;
+        }
+    }
+    if (world.EnemyShots().size() != 1 || !behind()) {
+        reason = "성공한 뒤 적 탄이 사라지지 않은 채 플레이어 뒤로 지나가지 않았다";
+        return false;
+    }
+    return NoRuntimeErrors(world.RuntimeErrors(), reason);
+}
+
+// 회피 창은 Dash 를 부른 틱의 판정부터 justDashWindowTicks 번이다. 서 있는 접촉 피해 잡몹 쪽으로 대시하는 배치를 저스트 대시 없이 돌려
+// 처음 겹치는 판정 k 를 재고, 같은 배치를 창 길이만 바꿔 다시 돌린다. 창이 k 이면 그 판정(창의 마지막)에 성공하고, k - 1 이면 창이 지난
+// 뒤라 아직 대시 중이어도 보통대로 맞는다
+bool RunJustDashWindowTest(std::string& reason) {
+    using loomzero::Sfx;
+    TuningGuard guard;
+    // 창 길이를 바꿔도 배치는 같아야 하므로 거리는 기본 창으로 한 번만 잰다
+    const float gap = DodgeApproachGap();
+    const auto run = [&reason, gap](bool justDash, DodgeContact& c) {
+        ShooterOrder order;
+        loomzero::World world;
+        if (!SetUpJustDash(world, order, 1, reason)) {
+            return false;
+        }
+        world.MutablePractice().justDash = justDash;
+        PlaceHurtBoxLeftOf(world, Left((*world.Mobs().begin()).body), gap);
+        return DashUntilContact(world, c, reason) && NoRuntimeErrors(world.RuntimeErrors(), reason);
+    };
+    DodgeContact probe;
+    if (!run(false, probe)) {
+        return false;
+    }
+    if (probe.hp >= kTuning.playerMaxHp) {
+        reason = "저스트 대시를 껐는데 대시 중에 겹친 잡몹에 맞지 않았다: " + SfxList(probe.sfx);
+        return false;
+    }
+    // 창을 k - 1 로 줄여도 한 판정은 남고, 그 판정 뒤에도 대시가 이어져야 창이 지나서 맞은 것이다
+    if (probe.judgement < 2 || probe.dashBefore < 2) {
+        reason = "검사 배치가 틀렸다: 대시 둘째 판정 뒤, 대시가 끝나기 전에 잡몹에 처음 겹치지 않았다 (판정 " +
+                 std::to_string(probe.judgement) + ")";
+        return false;
+    }
+    loomzero::MutableTuning().justDashWindowTicks = probe.judgement;
+    DodgeContact last;
+    if (!run(true, last)) {
+        return false;
+    }
+    if (last.judgement != probe.judgement || last.hp != kTuning.playerMaxHp || CountSfx(last.sfx, Sfx::Dodge) != 1) {
+        reason = "창의 마지막 판정에 처음 겹친 잡몹에 맞지 않고 성공하지 않았다 (판정 " + std::to_string(last.judgement) + "): " +
+                 SfxList(last.sfx);
+        return false;
+    }
+    loomzero::MutableTuning().justDashWindowTicks = probe.judgement - 1;
+    DodgeContact late;
+    if (!run(true, late)) {
+        return false;
+    }
+    if (late.judgement != probe.judgement || late.hp != probe.hp || CountSfx(late.sfx, Sfx::Dodge) != 0 ||
+        CountSfx(late.sfx, Sfx::PlayerHurt) != 1) {
+        reason = "창이 지난 뒤(아직 대시 중) 처음 겹친 잡몹에 보통대로 맞지 않았다 (판정 " + std::to_string(late.judgement) + "): " +
+                 SfxList(late.sfx);
+        return false;
+    }
+    return true;
+}
+
+// 접촉 피해 잡몹 몸통도 회피 창 안에 겹치면 맞지 않고 성공하며, 대시는 이어져 잡몹을 지나간다. 성공 무적은 히트스톱 틱을 빼고
+// justDashInvulnTicks 번의 판정이라, 겹친 채 두면 그다음 판정에 접촉 피해를 받는다
+bool RunJustDashMobTest(std::string& reason) {
+    using loomzero::Sfx;
+    // (가) 성공한 대시가 잡몹을 지나간다
+    {
+        ShooterOrder order;
+        loomzero::World world;
+        if (!SetUpJustDash(world, order, 1, reason)) {
+            return false;
+        }
+        const loomzero::Player& player = world.PlayerState();
+        PlaceHurtBoxLeftOf(world, Left((*world.Mobs().begin()).body), DodgeApproachGap());
+        DodgeContact c;
+        if (!DashUntilContact(world, c, reason)) {
+            return false;
+        }
+        if (c.hp != kTuning.playerMaxHp || CountSfx(c.sfx, Sfx::Dodge) != 1 || c.judgement > kTuning.justDashWindowTicks ||
+            player.dodgeInvulnTicks != kTuning.justDashInvulnTicks || world.HitstopTicks() != kTuning.justDashHitstopTicks) {
+            reason = "회피 창 안에 겹친 잡몹 몸통에 맞지 않고 성공하지 않았다 (판정 " + std::to_string(c.judgement) + "): " + SfxList(c.sfx);
+            return false;
+        }
+        for (int t = 0; t < kTickLimit && (world.HitstopTicks() > 0 || player.dashTicks > 0 || player.dodgeInvulnTicks > 0); ++t) {
+            world.Step(Hold(0));
+        }
+        world.Step(Hold(0));
+        if (player.hp != kTuning.playerMaxHp || Left(world.PlayerHurtBox()) <= Right((*world.Mobs().begin()).body)) {
+            reason = "성공한 대시가 맞지 않고 잡몹을 지나가지 않았다";
+            return false;
+        }
+        if (!NoRuntimeErrors(world.RuntimeErrors(), reason)) {
+            return false;
+        }
+    }
+    // (나) 성공한 뒤 잡몹에 겹친 채 두면 히트스톱 뒤 justDashInvulnTicks 번의 판정 동안 맞지 않고 그다음 판정에 맞는다
+    ShooterOrder order;
+    loomzero::World world;
+    if (!SetUpJustDash(world, order, 1, reason)) {
+        return false;
+    }
+    const loomzero::Player& player = world.PlayerState();
+    PlaceHurtBoxLeftOf(world, Left((*world.Mobs().begin()).body), DodgeApproachGap());
+    DodgeContact c;
+    if (!DashUntilContact(world, c, reason)) {
+        return false;
+    }
+    if (CountSfx(c.sfx, Sfx::Dodge) != 1) {
+        reason = "검사 배치가 틀렸다: 잡몹에 성공하지 않았다";
+        return false;
+    }
+    for (int i = 0; i < kTuning.justDashHitstopTicks; ++i) {
+        OverlapPlayerWithMob(world);
+        world.Step(Hold(0));
+    }
+    if (world.HitstopTicks() != 0 || player.dodgeInvulnTicks != kTuning.justDashInvulnTicks) {
+        reason = "성공 히트스톱이 justDashHitstopTicks 틱이 아니거나 그동안 성공 무적 판정 수가 줄었다";
+        return false;
+    }
+    for (int i = 0; i < kTuning.justDashInvulnTicks; ++i) {
+        OverlapPlayerWithMob(world);
+        world.Step(Hold(0));
+        if (player.hp != kTuning.playerMaxHp) {
+            reason = "성공 무적 " + std::to_string(i + 1) + " 번째 판정에 겹친 잡몹에 맞았다";
+            return false;
+        }
+    }
+    OverlapPlayerWithMob(world);
+    const std::vector<Sfx> ev = StepSfx(world, Hold(0));
+    if (player.hp != kTuning.playerMaxHp - order.contact || CountSfx(ev, Sfx::PlayerHurt) != 1 || CountSfx(ev, Sfx::Dodge) != 0) {
+        reason = "성공 무적이 끝난 다음 판정에 겹친 잡몹의 접촉 피해를 받지 않았다: " + SfxList(ev);
+        return false;
+    }
+    return NoRuntimeErrors(world.RuntimeErrors(), reason);
+}
+
+// 회피 창은 앞 대시가 끝난 틱 뒤 justDashCooldownTicks 틱이 지나야 다시 열린다. 그보다 한 틱 이르게 다시 대시하면 대시는 나가도 창이 없고,
+// 그 대시가 끝난 뒤 간격을 다 채우고 대시하면 창이 열린다
+bool RunJustDashCooldownTest(std::string& reason) {
+    // 창은 누른 틱의 판정에서 하나 줄어도 남아야 보이고, 간격은 대시가 끝난 뒤 서 있는 상태로 돌아올 틱이 있어야 다시 누를 수 있다
+    if (kTuning.justDashWindowTicks < 2 || kTuning.justDashCooldownTicks < 2) {
+        reason = "검사가 의미 없다: 회피 창이나 간격이 두 틱보다 짧다";
+        return false;
+    }
+    loomzero::World world;
+    if (!MakeWorld(world, kFlatRoom, reason) || !StepUntilGrounded(world, Hold(0))) {
+        return false;
+    }
+    world.Step(Hold(0));
+    const loomzero::Player& player = world.PlayerState();
+    // dir 쪽으로 대시를 누르고 끝날 때까지 돌린다. 누른 틱 뒤 창이 열렸는지 opened 에 남긴다
+    const auto dash = [&world, &player, &reason](int dir, bool& opened) {
+        world.Step(PressDash(dir));
+        if (player.dashTicks != kTuning.dashTicks - 1) {
+            reason = "검사 배치가 틀렸다: 대시가 나가지 않았다";
+            return false;
+        }
+        opened = player.dodgeTicks > 0;
+        if (opened && player.dodgeTicks != kTuning.justDashWindowTicks - 1) {
+            reason = "대시를 누른 틱에 창이 justDashWindowTicks 로 열리지 않았다";
+            return false;
+        }
+        for (int t = 0; t < kTickLimit && player.dashTicks > 0; ++t) {
+            world.Step(Hold(0));
+        }
+        if (player.dashTicks != 0 || player.dodgeTicks != 0) {
+            reason = "대시가 끝났는데 창이 닫히지 않았다";
+            return false;
+        }
+        return true;
+    };
+    bool opened = false;
+    if (!dash(1, opened)) {
+        return false;
+    }
+    if (!opened) {
+        reason = "앞 대시가 없는 첫 대시에 창이 열리지 않았다";
+        return false;
+    }
+    // 대시가 끝난 틱 뒤 justDashCooldownTicks - 1 틱을 서 있다가 다음 틱에 누르면 아직 간격이 남았다
+    for (int t = 1; t < kTuning.justDashCooldownTicks; ++t) {
+        world.Step(Hold(0));
+    }
+    if (!dash(-1, opened)) {
+        return false;
+    }
+    if (opened) {
+        reason = "앞 대시가 끝난 뒤 justDashCooldownTicks 틱이 지나기 전에 다시 대시했는데 창이 열렸다";
+        return false;
+    }
+    for (int t = 0; t < kTuning.justDashCooldownTicks; ++t) {
+        world.Step(Hold(0));
+    }
+    if (!dash(1, opened)) {
+        return false;
+    }
+    if (!opened) {
+        reason = "앞 대시가 끝난 뒤 justDashCooldownTicks 틱이 지나고 대시했는데 창이 열리지 않았다";
+        return false;
+    }
+    return NoRuntimeErrors(world.RuntimeErrors(), reason);
+}
+
+// 이어 붙이기 시험 한 번. 적 탄에 창 안에서 성공하고 히트스톱이 끝난 첫 틱(성공 무적의 첫 판정, 틱 1)에 제자리 대시 점프로 대시를 끊은 뒤
+// 바로 떼어 낮게 뛴다. 틱 pressTick 에 오른쪽으로 다시 대시를 누르고 누른 틱 뒤 창이 열렸는지 opened 에, 처음 땅에 내려선 틱을 landed 에 남긴다
+bool RedashAfterDodge(int pressTick, bool& opened, int& landed, std::string& reason) {
+    ShooterOrder order;
+    loomzero::World world;
+    if (!SetUpJustDash(world, order, 0, reason)) {
+        return false;
+    }
+    const loomzero::Player& player = world.PlayerState();
+    order.velocity = kDodgeShotVelocity;
+    order.damage = 1;
+    FireStep(world, order);
+    if (world.EnemyShots().size() != 1) {
+        reason = "잡몹이 적 탄을 한 발 쏘지 않았다";
+        return false;
+    }
+    const loomzero::EnemyShot fired = world.EnemyShots().front();
+    PlaceHurtBoxLeftOf(world, fired.x - fired.radius, DodgeApproachGap());
+    DodgeContact c;
+    if (!DashUntilContact(world, c, reason)) {
+        return false;
+    }
+    if (CountSfx(c.sfx, loomzero::Sfx::Dodge) != 1) {
+        reason = "검사 배치가 틀렸다: 적 탄에 성공하지 않았다: " + SfxList(c.sfx);
+        return false;
+    }
+    for (int t = 0; t < kTickLimit && world.HitstopTicks() > 0; ++t) {
+        world.Step(Hold(0));
+    }
+    world.Step(PressJump(0));
+    if (player.dashTicks != 0 || !player.dashJump || player.body.grounded || player.dodgeInvulnTicks <= 0) {
+        reason = "검사 배치가 틀렸다: 성공 무적 첫 판정에 대시 점프로 대시를 끊지 못했다";
+        return false;
+    }
+    landed = 0;
+    for (int tick = 2; tick < pressTick; ++tick) {
+        world.Step(Hold(0));
+        if (landed == 0 && player.body.grounded) {
+            landed = tick;
+        }
+        if (player.hp != kTuning.playerMaxHp) {
+            reason = "검사 배치가 틀렸다: 다시 대시하기 전에 맞았다";
+            return false;
+        }
+    }
+    world.Step(PressDash(1));
+    if (player.dashTicks != kTuning.dashTicks - 1) {
+        reason = "검사 배치가 틀렸다: 틱 " + std::to_string(pressTick) + " 에 다시 누른 대시가 나가지 않았다(땅에 내려서 서 있지 않다)";
+        return false;
+    }
+    opened = player.dodgeTicks > 0;
+    return NoRuntimeErrors(world.RuntimeErrors(), reason);
+}
+
+// 간격은 성공 무적 동안 줄지 않아 대시를 일찍 끊어도 무적을 이어 붙이지 못한다. 성공 무적 판정 수를 I, 간격을 C 로 두고 성공 무적 첫 판정을
+// 틱 1 로 세면, 대시 점프로 대시를 끊고 내려선 뒤 다시 대시할 때 창은 틱 I + C + 1 에 처음 열린다. 간격을 대시가 끝난 틱부터 세는 규칙에서
+// 가장 이른 때, 성공 무적의 마지막 판정(I), 무적이 끝난 직후(I + 1), 한 틱 이른 I + C 에는 대시가 나가도 창이 없다. 누르는 틱마다 같은 배치를
+// 새로 돌린다(앞서 누른 대시가 간격을 다시 채우므로)
+bool RunJustDashChainTest(std::string& reason) {
+    if (kTuning.justDashWindowTicks < 2) {
+        reason = "검사가 의미 없다: 회피 창이 누른 틱의 판정 뒤에 남지 않는다";
+        return false;
+    }
+    const int invuln = kTuning.justDashInvulnTicks;
+    const int cooldown = kTuning.justDashCooldownTicks;
+    bool opened = false;
+    int landed = 0;
+    if (!RedashAfterDodge(invuln + cooldown + 1, opened, landed, reason)) {
+        return false;
+    }
+    if (!opened) {
+        reason = "성공 무적이 끝난 판정 뒤 justDashCooldownTicks 틱이 지나고 다시 대시했는데 창이 열리지 않았다";
+        return false;
+    }
+    if (landed == 0) {
+        reason = "검사 배치가 틀렸다: 다시 대시하기 전에 땅에 내려서지 않았다";
+        return false;
+    }
+    struct Press {
+        int tick;
+        const char* what;
+    };
+    std::vector<Press> closed = {{invuln, "성공 무적의 마지막 판정"}, {invuln + 1, "성공 무적이 끝난 직후"}, {invuln + cooldown, "간격이 한 틱 남은 때"}};
+    // 대시가 끝난 틱(틱 1)부터 간격을 세면 틱 cooldown + 1 에 열린다. 내려선 틱에는 스크립트가 아직 공중 상태라 그다음 틱부터 누를 수 있다
+    const int oldEarliest = std::max(cooldown + 1, landed + 2);
+    if (oldEarliest < invuln) {
+        closed.insert(closed.begin(), {oldEarliest, "간격을 대시가 끝난 틱부터 세면 가장 이른 때"});
+    }
+    for (const Press& press : closed) {
+        if (!RedashAfterDodge(press.tick, opened, landed, reason)) {
+            return false;
+        }
+        if (opened) {
+            reason = std::string(press.what) + "(틱 " + std::to_string(press.tick) + ")에 다시 대시했는데 창이 열렸다";
+            return false;
+        }
+    }
+    return true;
+}
+
+// 회피 창은 대시가 이어지는 동안만 열려 있다. 대시 중에 베어 대시 베기로 바꾸면 대시는 이어져도 창이 닫히고, 대시 점프하거나 벽에 막혀
+// 대시가 끝나면 창도 닫힌다
+bool RunJustDashCloseTest(std::string& reason) {
+    // 누른 틱과 다음 틱의 판정에서 하나씩 줄어도 남아야 닫힌 것을 가려낸다
+    if (kTuning.justDashWindowTicks < 3) {
+        reason = "검사가 의미 없다: 회피 창이 대시 둘째 판정 뒤까지 남지 않는다";
+        return false;
+    }
+    // 평지 바닥 left 에 서서 오른쪽으로 대시를 누르고 창이 열렸는지 본다
+    const auto startDash = [&reason](loomzero::World& world, float left) {
+        if (!MakeWorld(world, kFlatRoom, reason)) {
+            return false;
+        }
+        PlacePlayer(world, left, kFloorTop - kTuning.playerHeight);
+        for (int t = 0; t < 3; ++t) {
+            world.Step(Hold(0));
+        }
+        world.Step(PressDash(1));
+        const loomzero::Player& p = world.PlayerState();
+        if (p.dashTicks <= 0 || p.dodgeTicks != kTuning.justDashWindowTicks - 1) {
+            reason = "검사 배치가 틀렸다: 대시를 누른 틱 뒤 창이 열린 대시가 이어지지 않았다";
+            return false;
+        }
+        return true;
+    };
+    // (가) 대시 베기: 대시는 이어지고 창은 닫혀 다시 열리지 않는다
+    {
+        loomzero::World world;
+        if (!startDash(world, 2.0f * kTileSize)) {
+            return false;
+        }
+        const loomzero::Player& player = world.PlayerState();
+        world.Step(PressAttack(1));
+        if (player.swing.tag != "dashslash" || player.dashTicks <= 0 || player.dodgeTicks != 0) {
+            reason = "대시 중에 대시 베기로 바꿨는데 대시가 이어지며 창이 닫히지 않았다";
+            return false;
+        }
+        for (int t = 0; t < kTickLimit && (world.IsSwinging() || player.dashTicks > 0); ++t) {
+            world.Step(Hold(0));
+            if (player.dodgeTicks != 0) {
+                reason = "대시 베기로 닫힌 창이 대시가 이어지는 동안 다시 열렸다";
+                return false;
+            }
+        }
+        if (!NoRuntimeErrors(world.RuntimeErrors(), reason)) {
+            return false;
+        }
+    }
+    // (나) 대시 점프
+    {
+        loomzero::World world;
+        if (!startDash(world, 2.0f * kTileSize)) {
+            return false;
+        }
+        const loomzero::Player& player = world.PlayerState();
+        world.Step(PressJump(1));
+        if (!player.dashJump || player.body.grounded || player.dashTicks != 0 || player.dodgeTicks != 0) {
+            reason = "대시 점프로 대시를 끝냈는데 창이 닫히지 않았다";
+            return false;
+        }
+        if (!NoRuntimeErrors(world.RuntimeErrors(), reason)) {
+            return false;
+        }
+    }
+    // (다) 벽: 대시 한 판정 반 거리에서 벽 쪽으로 대시하면 둘째 판정에 막혀 대시와 창이 함께 끝난다
+    loomzero::World world;
+    if (!startDash(world, kRightWallLeft - kTuning.playerWidth - PerTick(kTuning.dashSpeed) * 1.5f)) {
+        return false;
+    }
+    const loomzero::Player& player = world.PlayerState();
+    world.Step(Hold(0));
+    if (player.dashTicks != 0 || player.dodgeTicks != 0 || std::fabs(Right(player.body) - kRightWallLeft) > kEps) {
+        reason = "벽에 막혀 대시가 끝났는데 창이 닫히지 않았다";
+        return false;
+    }
+    return NoRuntimeErrors(world.RuntimeErrors(), reason);
+}
+
+// 연습 설정 justDash 를 끄면 대시를 시작해도 회피 창이 없어, 창 길이 안의 판정에 겹친 적 탄에 보통대로 맞고 탄은 사라진다
+bool RunJustDashToggleTest(std::string& reason) {
+    using loomzero::Sfx;
+    ShooterOrder order;
+    loomzero::World world;
+    if (!SetUpJustDash(world, order, 0, reason)) {
+        return false;
+    }
+    world.MutablePractice().justDash = false;
+    const loomzero::Player& player = world.PlayerState();
+    order.velocity = kDodgeShotVelocity;
+    order.damage = 1;
+    FireStep(world, order);
+    if (world.EnemyShots().size() != 1) {
+        reason = "잡몹이 적 탄을 한 발 쏘지 않았다";
+        return false;
+    }
+    const loomzero::EnemyShot fired = world.EnemyShots().front();
+    PlaceHurtBoxLeftOf(world, fired.x - fired.radius, DodgeApproachGap());
+    DodgeContact c;
+    if (!DashUntilContact(world, c, reason)) {
+        return false;
+    }
+    if (c.judgement > kTuning.justDashWindowTicks) {
+        reason = "검사 배치가 틀렸다: 회피 창 길이 안의 판정에 겹치지 않았다 (판정 " + std::to_string(c.judgement) + ")";
+        return false;
+    }
+    if (c.hp != kTuning.playerMaxHp - order.damage || !world.EnemyShots().empty() || CountSfx(c.sfx, Sfx::Dodge) != 0 ||
+        player.dodgeInvulnTicks != 0 || world.Ghost().ticks != 0) {
+        reason = "저스트 대시를 껐는데 대시 중에 겹친 적 탄을 피했다: " + SfxList(c.sfx);
+        return false;
+    }
+    return NoRuntimeErrors(world.RuntimeErrors(), reason);
+}
+
+// 회피 창은 적에게만 듣는다. 가시 띠 오른쪽 돌 바닥에서 대시 한 판정 반 거리를 두고 가시 쪽으로 대시하면, 누른 틱 뒤에는 창이 열린 채
+// 살아 있고 둘째 판정에 가시에 닿아 보통대로 쓰러진다
+bool RunJustDashSpikeTest(std::string& reason) {
+    loomzero::World world;
+    if (!MakeWorld(world, kSpikeRoom, reason)) {
+        return false;
+    }
+    const loomzero::Player& player = world.PlayerState();
+    const float spikeRight = framework::TileOrigin(kSpikeLastTx + 1, kTileSize);
+    PlacePlayer(world, spikeRight + PerTick(kTuning.dashSpeed) * 1.5f, kFloorTop - kTuning.playerHeight);
+    for (int t = 0; t < 3; ++t) {
+        world.Step(Hold(0));
+    }
+    if (player.deadTicks != 0 || !player.body.grounded) {
+        reason = "검사 배치가 틀렸다: 가시 옆 돌 바닥에 살아서 서지 못했다";
+        return false;
+    }
+    world.Step(PressDash(-1));
+    if (player.deadTicks != 0 || player.dashTicks <= 0 || player.dodgeTicks <= 0) {
+        reason = "검사 배치가 틀렸다: 가시에 닿기 전 판정에 창이 열린 대시가 이어지지 않았다";
+        return false;
+    }
+    world.Step(Hold(0));
+    if (player.deadTicks != kTuning.respawnTicks || player.hp != 0) {
+        reason = "회피 창이 열린 대시로 가시에 닿았는데 쓰러지지 않았다";
+        return false;
+    }
+    return NoRuntimeErrors(world.RuntimeErrors(), reason);
+}
+
 }  // namespace
 
 void RunLoomZeroTests(int& passed, int& failed) {
@@ -10289,4 +10872,12 @@ void RunLoomZeroTests(int& passed, int& failed) {
     RunTest("LoomZero/parry_window", RunParryWindowTest, passed, failed);
     RunTest("LoomZero/parry_target", RunParryTargetTest, passed, failed);
     RunTest("LoomZero/parry_toggle", RunParryToggleTest, passed, failed);
+    RunTest("LoomZero/just_dash_shot", RunJustDashShotTest, passed, failed);
+    RunTest("LoomZero/just_dash_window", RunJustDashWindowTest, passed, failed);
+    RunTest("LoomZero/just_dash_mob", RunJustDashMobTest, passed, failed);
+    RunTest("LoomZero/just_dash_cooldown", RunJustDashCooldownTest, passed, failed);
+    RunTest("LoomZero/just_dash_chain", RunJustDashChainTest, passed, failed);
+    RunTest("LoomZero/just_dash_close", RunJustDashCloseTest, passed, failed);
+    RunTest("LoomZero/just_dash_toggle", RunJustDashToggleTest, passed, failed);
+    RunTest("LoomZero/just_dash_spike", RunJustDashSpikeTest, passed, failed);
 }

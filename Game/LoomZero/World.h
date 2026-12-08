@@ -47,6 +47,9 @@ struct PracticeSettings {
     bool mobsInvincible = false;
     // 차별점 세이버 패링. 켜면 베기 상자에 닿은 적 탄을 되돌리거나 지운다(World::PlayerAttack). 끄면 베기는 적 탄과 상관없다
     bool saberParry = true;
+    // 차별점 저스트 대시. 켜면 대시를 시작한 직후 짧은 창 동안 적에게 맞지 않고, 그 창에 적 탄·잡몹이 겹치면 성공한다(World::CheckPlayerHits).
+    // 끄면 대시는 보통대로 맞는다
+    bool justDash = true;
     int dummyHp = 20;
     int dummyContactDamage = 0;
     DummyFire dummyFire = DummyFire::None;
@@ -116,6 +119,12 @@ struct Player {
     int hp = 0;                // Reset·Respawn 이 playerMaxHp 로 채운다
     int hurtTicks = 0;         // 맞고 입력 대신 밀려나는 남은 틱
     int invulnTicks = 0;       // 다시 맞지 않는 남은 틱(깜박임)
+    // 저스트 대시. dodgeTicks 는 남은 회피 창(맞지 않고, 적이 겹치면 성공), dodgeInvulnTicks 는 성공한 뒤 더 맞지 않는 남은 판정 수다.
+    // 둘 다 적(잡몹·공격 상자·적 탄)에게만 듣고 가시·구덩이는 막지 않는다. 대시가 끝나거나 베기로 바뀌면 창이 닫힌다.
+    // dodgeCooldownTicks 는 창이 다시 열리기까지 남은 틱이고 대시하는 동안은 justDashCooldownTicks 로 채워 두며 성공 무적 동안은 줄지 않는다
+    int dodgeTicks = 0;
+    int dodgeInvulnTicks = 0;
+    int dodgeCooldownTicks = 0;
     int deadTicks = 0;         // 쓰러진 뒤 다시 시작하기까지 남은 틱. 0 보다 크면 쓰러져 있고 스크립트 인스턴스가 없다
     Swing swing;               // 지금 베기. 맞거나 쓰러지거나 문을 지나면 버린다
     int charge = 0;            // 그리기용 버스터 충전 단계(0 없음, 1 모으는 중, 2 다 모음). 스크립트가 SetCharge 로 정한다
@@ -205,6 +214,14 @@ struct HitSpark {
     HitSparkKind kind = HitSparkKind::Shot;
     int facing = 1;  // 그림을 뒤집는 쪽. 세이버는 플레이어가 보는 쪽, 샷은 날아가던 쪽이다
     int ticks = 0;   // 남은 틱
+};
+
+// 저스트 대시에 성공한 자리에 남는 플레이어 잔상. 그리기 전용이고 맞힌 자리 불꽃과 같은 수명 규칙을 따른다(dodgeGhostTicks 틱).
+// 성공한 틱의 몸통과 플레이어 시트 프레임을 그대로 지닌다
+struct DodgeGhost {
+    Body body;
+    int frame = -1;  // 플레이어 시트의 프레임 번호. 시트가 없었으면 -1 이다
+    int ticks = 0;   // 남은 틱. 0 이면 없다
 };
 
 // Body·HitBox·Shot·EnemyShot 은 프레임워크의 가운데 기준 사각형이다. 타일 판정은 모서리로 한다
@@ -414,6 +431,7 @@ public:
     const std::vector<Explosion>& Explosions() const { return explosions_; }
     const std::vector<HitSpark>& HitSparks() const { return hitSparks_; }
     const std::vector<Dust>& Dusts() const { return dusts_; }
+    const DodgeGhost& Ghost() const { return dodgeGhost_; }
     // 지난 ConsumeSfxEvents 뒤로 난 효과음을 난 순서로 돌려주고 비운다. 실행 파일이 틱마다 가져가 튼다. Reset 이 비운다
     std::vector<Sfx> ConsumeSfxEvents();
     const std::vector<Sfx>& PendingSfx() const { return sfxEvents_; }
@@ -497,6 +515,8 @@ private:
     void LogDamage(int damage, DamageSource source, int mobInstance);
     void CheckPlayerHits();
     void HurtPlayer(int damage, float sourceCenterX);
+    // 저스트 대시 성공: 회피 창을 닫고 성공 무적·잔상·효과음·히트스톱을 건다
+    void JustDodge();
     // 히트스톱을 건다. 남은 틱보다 길 때만 늘린다
     void Hitstop(int ticks);
     // 맞힌 자리에 불꽃을 남긴다. (x, y) 를 맞은 잡몹의 피격 판정 안으로 당겨 닿은 자리로 쓴다
@@ -545,6 +565,7 @@ private:
     std::vector<Explosion> explosions_;  // 생긴 순서
     std::vector<HitSpark> hitSparks_;    // 생긴 순서. 폭발과 같은 때 지운다
     std::vector<Dust> dusts_;            // 생긴 순서. 폭발과 같은 때 지운다
+    DodgeGhost dodgeGhost_;              // 폭발과 같은 때 지운다
     std::vector<Sfx> sfxEvents_;         // 난 순서. 실행 파일이 ConsumeSfxEvents 로 가져간다
     framework::FxPulse aberration_;      // 문 전환 중에도 줄어든다. Respawn 이 지운다
     framework::ScreenShake shake_;       // 문 전환·히트스톱 중에도 줄어든다. Respawn 이 지운다

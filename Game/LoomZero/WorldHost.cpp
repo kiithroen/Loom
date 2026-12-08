@@ -48,7 +48,8 @@ void World::RegisterHost() {
     // 플레이어 원웨이 내려가기·대시·벽 미끄럼·벽점프. 언제 쓸지는 스크립트가 정한다
     framework::BindSelf(host, "HoldingDown", players, [](const Player& p) { return p.downHeld; });
     framework::BindSelf(host, "DropThrough", players, [this](Player& p) { return DropThrough(p.body); });
-    // 이번 틱에 누른 좌우 쪽으로, 누르지 않았으면 바라보는 쪽으로 대시한다
+    // 이번 틱에 누른 좌우 쪽으로, 누르지 않았으면 바라보는 쪽으로 대시한다. 저스트 대시가 켜져 있고 앞 대시가 끝난 뒤 간격이 지났으면
+    // 회피 창을 연다(대시 중에 다시 부르면 간격이 차 있어 열리지 않는다)
     framework::BindSelf(host, "Dash", players, [this](Player& p) {
         EmitSfx(Sfx::Dash);
         if (p.moveX != 0) {
@@ -56,6 +57,7 @@ void World::RegisterHost() {
         }
         p.dashTicks = kTuning.dashTicks;
         p.kickTicks = 0;
+        p.dodgeTicks = practice_.justDash && p.dodgeCooldownTicks == 0 ? kTuning.justDashWindowTicks : 0;
     });
     framework::BindSelf(host, "IsDashing", players, [](const Player& p) { return p.dashTicks > 0; });
     framework::BindSelf(host, "PushingWall", players, [this](const Player& p) -> int64_t { return PushingWall(p); });
@@ -225,6 +227,8 @@ void World::RegisterHost() {
                       }
                       swing.hitMobs.clear();
                       swing.boxTicks = -1;
+                      // 베기로 바꾸면(대시 베기 포함) 저스트 대시 창이 닫힌다
+                      player->dodgeTicks = 0;
                       // 대기 중에 플레이어가 쓰러지거나 다시 시작할 수 있으므로 번호로 다시 찾는다
                       const int id = self.id;
                       std::string name(tag);
