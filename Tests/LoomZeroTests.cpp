@@ -2097,7 +2097,17 @@ int OverlapUntilDead(loomzero::World& world, std::string& reason) {
     return hits;
 }
 
+// 피격 히트스톱을 끄고 끝나면 기본값으로 되돌린다. 무적·밀림·다시 시작을 틱 수로 재는 시험에 쓴다(피격 히트스톱과 이 규칙들이
+// 맞물리는 것은 hurt_hitstop 시험이 본다)
+struct NoHurtHitstop {
+    NoHurtHitstop() { loomzero::MutableTuning().hurtHitstopTicks = 0; }
+    NoHurtHitstop(const NoHurtHitstop&) = delete;
+    NoHurtHitstop& operator=(const NoHurtHitstop&) = delete;
+    ~NoHurtHitstop() { loomzero::MutableTuning().hurtHitstopTicks = loomzero::kDefaultTuning.hurtHitstopTicks; }
+};
+
 bool RunPlayerHurtTest(std::string& reason) {
+    const NoHurtHitstop noHitstop;
     loomzero::World world;
     if (!MakeWorld(world, kShotRoom, reason)) {
         return false;
@@ -2161,6 +2171,7 @@ bool RunPlayerHurtTest(std::string& reason) {
 }
 
 bool RunPlayerDeathRespawnTest(std::string& reason) {
+    const NoHurtHitstop noHitstop;
     loomzero::World world;
     if (!MakeWorld(world, kShotRoom, reason)) {
         return false;
@@ -2210,6 +2221,7 @@ bool RunPlayerDeathRespawnTest(std::string& reason) {
 
 // 문으로 들어온 방에서 쓰러지면 그 방 입구에서 다시 시작한다. Reset 은 시작 방으로 돌아간다
 bool RunRespawnAtRoomEntryTest(std::string& reason) {
+    const NoHurtHitstop noHitstop;
     loomzero::World world;
     std::string err;
     if (!world.LoadScripts(fs::path(LOOM_LOOMZERO_DIR) / "Scripts", err) || !world.LoadRooms(DoorRooms(), err)) {
@@ -4618,6 +4630,7 @@ bool RunPitFallTest(std::string& reason) {
 
 // 맞고 무적인 동안에도 구덩이에 떨어지면 쓰러진다
 bool RunPitWhileInvulnerableTest(std::string& reason) {
+    const NoHurtHitstop noHitstop;
     loomzero::World world;
     if (!MakeWorld(world, kPitRoom, reason)) {
         return false;
@@ -5125,6 +5138,7 @@ bool RunEnemyShotPassesOneWayTest(std::string& reason) {
 }
 
 bool RunEnemyShotInvulnerableTest(std::string& reason) {
+    const NoHurtHitstop noHitstop;
     // 맞은 뒤 무적인 동안은 겹친 탄이 지나가고 체력도 줄지 않으며 탄도 사라지지 않는다
     ShooterOrder order;
     loomzero::World world;
@@ -5265,6 +5279,7 @@ bool RunEnemyShotViewCullTest(std::string& reason) {
 }
 
 bool RunEnemyShotClearedTest(std::string& reason) {
+    const NoHurtHitstop noHitstop;
     // Reset 이 적 탄을 지운다. 멈춰 있는 탄(속도 0)으로 시험한다
     ShooterOrder order;
     loomzero::World world;
@@ -5866,6 +5881,7 @@ bool RunBossRoomLockTest(std::string& reason) {
 
 // 보스 방에서 쓰러지면 그 방 입구(문으로 들어온 자리)에서 다시 시작하고, 보스는 처음 체력으로 다시 나온다. 문은 계속 잠겨 있다
 bool RunBossRespawnTest(std::string& reason) {
+    const NoHurtHitstop noHitstop;
     loomzero::World world;
     if (!MakeBossModuleWorld(world, BossRooms(), LethalBossScript(), reason)) {
         return false;
@@ -6238,6 +6254,252 @@ bool RunBossPhaseWatchTest(std::string& reason) {
     return NoRuntimeErrors(world.RuntimeErrors(), reason);
 }
 
+// --- 타격감: 히트스톱·화면 흔들림 ---------------------------------------------------------------------------------
+
+// 플레이어 몸통의 위치·속도가 같은지
+bool SameBody(const loomzero::Body& a, const loomzero::Body& b) {
+    return std::fabs(a.x - b.x) <= kEps && std::fabs(a.y - b.y) <= kEps && std::fabs(a.vx - b.vx) <= kEps &&
+           std::fabs(a.vy - b.vy) <= kEps;
+}
+
+// 화면 흔들림이 세기 px, 남은 틱 ticks 로 막 시작했는지
+bool ShakeStarted(const framework::ScreenShake& shake, float px, int ticks) {
+    return shake.ticks == ticks && shake.totalTicks == ticks && std::fabs(shake.magnitude - px) <= kEps;
+}
+
+// 잡몹에 부딪힌 틱부터 hurtHitstopTicks 틱 동안 플레이어·잡몹이 멈추고 무적·밀림 틱도 줄지 않는다. 중간 흔들림은 맞은 틱에 걸려
+// 그동안에도 틱마다 줄어든다. 히트스톱이 끝난 첫 틱에 밀림이 시작된다
+bool RunHurtHitstopTest(std::string& reason) {
+    loomzero::World world;
+    if (!MakeWorld(world, kShotRoom, reason)) {
+        return false;
+    }
+    const loomzero::Player& player = world.PlayerState();
+    if (!StepUntilGrounded(world, Hold(0)) || LiveMobs(world) != 1 || kTuning.hurtHitstopTicks <= 0) {
+        reason = "검사 배치가 틀렸다: 바닥에 서지 않았거나 잡몹이 하나 나오지 않았거나 피격 히트스톱이 꺼져 있다";
+        return false;
+    }
+    bool hit = false;
+    for (int t = 0; t < kTickLimit && !hit; ++t) {
+        world.Step(Hold(1));
+        hit = player.hp != kTuning.playerMaxHp;
+    }
+    const framework::ScreenShake& shake = world.Shake();
+    if (!hit || world.HitstopTicks() != kTuning.hurtHitstopTicks ||
+        !ShakeStarted(shake, kTuning.shakeMediumPx, kTuning.shakeMediumTicks)) {
+        reason = "맞은 틱에 피격 히트스톱이나 중간 흔들림이 걸리지 않았다";
+        return false;
+    }
+    const loomzero::Body body = player.body;
+    const loomzero::Body mobBody = (*world.Mobs().begin()).body;
+    for (int t = 1; t <= kTuning.hurtHitstopTicks; ++t) {
+        world.Step(Hold(-1));
+        if (!SameBody(player.body, body) || !SameBody((*world.Mobs().begin()).body, mobBody)) {
+            reason = "히트스톱 중에 플레이어나 잡몹이 움직였다";
+            return false;
+        }
+        if (player.invulnTicks != kTuning.invulnTicks || player.hurtTicks != kTuning.hurtTicks) {
+            reason = "히트스톱 중에 무적·밀림 틱이 줄었다";
+            return false;
+        }
+        if (world.HitstopTicks() != kTuning.hurtHitstopTicks - t || shake.ticks != std::max(0, kTuning.shakeMediumTicks - t)) {
+            reason = "히트스톱이나 흔들림 남은 틱이 틱마다 하나씩 줄지 않았다";
+            return false;
+        }
+    }
+    // 끝난 첫 틱에 무적·밀림 틱이 하나 줄고 hurtKnockSpeed 로 한 틱 물러난다
+    world.Step(Hold(1));
+    if (player.invulnTicks != kTuning.invulnTicks - 1 || player.hurtTicks != kTuning.hurtTicks - 1 ||
+        std::fabs(player.body.x - (body.x - PerTick(kTuning.hurtKnockSpeed))) > kEps) {
+        reason = "히트스톱이 끝난 첫 틱에 밀림이 시작되지 않았다";
+        return false;
+    }
+    return NoRuntimeErrors(world.RuntimeErrors(), reason);
+}
+
+// 땅 베기가 잡몹을 맞힌 틱부터 saberHitstopTicks + 피해 × saberHitstopPerDamage 틱 동안 베기 애니메이션과 잡몹 번쩍임이 멈추고
+// 화면은 흔들리지 않는다. 그동안 누른 공격은 끝난 뒤 이어 베기로 가고, 1타는 히트스톱만큼 늦게 끝난다.
+// 차지 베기가 맞히면 같은 식의 히트스톱에 약한 흔들림이 더해진다
+bool RunSaberHitstopTest(std::string& reason) {
+    loomzero::World world;
+    if (!MakeSlashWorld(world, kSlashRoom, reason)) {
+        return false;
+    }
+    if (!StepUntilGrounded(world, Hold(0)) || LiveMobs(world) != 1) {
+        reason = "검사 배치가 틀렸다: 바닥에 서지 않았거나 잡몹이 하나 나오지 않았다";
+        return false;
+    }
+    const loomzero::Player& player = world.PlayerState();
+    const framework::SpriteAnimator& anim = player.anim.animator;
+    const int slash1Ticks = ScriptedPlayTicks(*anim.Set(), "slash1");
+    std::vector<SlashHit> hits;
+    std::vector<std::string> tags;
+    StepLogging(world, PressAttack(), hits, tags);
+    int ticks = 1;
+    for (int t = 0; t < kTickLimit && hits.empty() && world.IsSwinging(); ++t) {
+        StepLogging(world, Hold(0), hits, tags);
+        ticks++;
+    }
+    const int stop = kTuning.saberHitstopTicks + player.swing.damage * kTuning.saberHitstopPerDamage;
+    if (hits.size() != 1 || player.swing.tag != "slash1" || stop < 2 || slash1Ticks < 1) {
+        reason = "검사 배치가 틀렸다: 1타가 잡몹을 맞히지 않았거나 세이버 히트스톱이 두 틱보다 짧다";
+        return false;
+    }
+    if (world.HitstopTicks() != stop || world.Shake().Active()) {
+        reason = "1타가 맞힌 틱에 히트스톱이 saberHitstopTicks + 피해 × saberHitstopPerDamage 가 아니거나 화면이 흔들렸다";
+        return false;
+    }
+    // 멈춘 동안 프레임·번쩍임이 그대로다. 첫 틱에 공격을 눌러 둔다
+    const int frame = anim.Frame();
+    const int flash = (*world.Mobs().begin()).flashTicks;
+    for (int t = 0; t < stop; ++t) {
+        StepLogging(world, t == 0 ? PressAttack() : Hold(0), hits, tags);
+        ticks++;
+        if (anim.Frame() != frame || anim.Current() != "slash1" || (*world.Mobs().begin()).flashTicks != flash) {
+            reason = "히트스톱 중에 베기 애니메이션이나 잡몹 번쩍임이 움직였다";
+            return false;
+        }
+    }
+    int slash2Start = -1;
+    for (int t = 0; t < kTickLimit && slash2Start < 0 && ticks <= 2 * (slash1Ticks + stop); ++t) {
+        StepLogging(world, Hold(0), hits, tags);
+        ticks++;
+        slash2Start = player.swing.tag == "slash2" ? ticks : -1;
+    }
+    if (tags != std::vector<std::string>{"slash1", "slash2"}) {
+        reason = "히트스톱 중에 누른 공격이 1타 뒤 slash2 로 이어지지 않았다";
+        return false;
+    }
+    if (slash2Start < slash1Ticks + stop) {
+        reason = "1타가 히트스톱만큼 늦게 끝나지 않았다: 2타가 " + std::to_string(slash2Start) + " 틱째에 시작했다";
+        return false;
+    }
+    for (int t = 0; t < kTickLimit && world.IsSwinging(); ++t) {
+        world.Step(Hold(0));
+    }
+    // 차지 베기: 다 모은 채 떼고 맞힌 틱을 찾는다
+    world.Step(PressHoldAttack());
+    for (int t = 0; t < kTickLimit && (player.saberCharge < 2 || world.IsSwinging()); ++t) {
+        world.Step(HoldAttack());
+    }
+    world.Step(Hold(0));
+    if (player.swing.tag != loomzero::kChargeSlashTag) {
+        reason = "검사 배치가 틀렸다: 차지 베기가 나가지 않았다";
+        return false;
+    }
+    hits.clear();
+    for (int t = 0; t < kTickLimit && hits.empty() && world.IsSwinging(); ++t) {
+        StepLogging(world, Hold(0), hits, tags);
+    }
+    if (hits.size() != 1 || world.HitstopTicks() != kTuning.saberHitstopTicks + player.swing.damage * kTuning.saberHitstopPerDamage ||
+        !ShakeStarted(world.Shake(), kTuning.shakeLightPx, kTuning.shakeLightTicks)) {
+        reason = "차지 베기가 맞힌 틱에 세이버 히트스톱이나 약한 흔들림이 걸리지 않았다";
+        return false;
+    }
+    return NoRuntimeErrors(world.RuntimeErrors(), reason);
+}
+
+// 일반 샷이 맞히면 멈추지도 흔들리지도 않고, 차지샷이 맞히면 chargedShotHitstopTicks 히트스톱과 약한 흔들림이 걸린다.
+// 그 히트스톱 중에 점프를 눌렀다 떼면 끝난 첫 틱에 뛰고 다음 틱에 뗀 것으로 쳐서 낮게 뛴다
+bool RunShotHitstopTest(std::string& reason) {
+    loomzero::World world;
+    if (!MakeWorld(world, kShotRoom, reason)) {
+        return false;
+    }
+    if (!StepUntilGrounded(world, Hold(0)) || LiveMobs(world) != 1 || kTuning.chargedShotHitstopTicks < 2) {
+        reason = "검사 배치가 틀렸다: 바닥에 서지 않았거나 잡몹이 하나 나오지 않았거나 차지샷 히트스톱이 두 틱보다 짧다";
+        return false;
+    }
+    const int hp0 = FirstMobHp(world);
+    world.Step(PressShot());
+    for (int t = 0; t < kTickLimit && FirstMobHp(world) == hp0; ++t) {
+        world.Step(Hold(0));
+    }
+    if (FirstMobHp(world) == hp0) {
+        reason = "검사 배치가 틀렸다: 일반 샷이 잡몹을 맞히지 않았다";
+        return false;
+    }
+    if (world.HitstopTicks() != 0 || world.Shake().Active()) {
+        reason = "일반 샷이 맞힌 틱에 히트스톱이나 흔들림이 걸렸다";
+        return false;
+    }
+    // 차지샷. 걸어오던 잡몹을 처음 자리로 되돌리고, 모으기 시작할 때 나가는 일반 샷은 반대쪽 벽으로 보낸다
+    world.Reset();
+    world.Step(Hold(-1));
+    world.Step(PressShot());
+    for (int t = 0; t < kTickLimit && (world.PlayerState().charge < 2 || !world.Shots().empty()); ++t) {
+        world.Step(HoldShot());
+    }
+    world.Step(HoldShot(1));
+    world.Step(Hold(0));
+    if (ChargedShots(world) != 1 || LiveMobs(world) != 1) {
+        reason = "검사 배치가 틀렸다: 잡몹 쪽으로 차지샷이 한 발 나가지 않았다";
+        return false;
+    }
+    const int hp1 = FirstMobHp(world);
+    for (int t = 0; t < kTickLimit && LiveMobs(world) == 1 && FirstMobHp(world) == hp1; ++t) {
+        world.Step(Hold(0));
+    }
+    if (world.HitstopTicks() != kTuning.chargedShotHitstopTicks ||
+        !ShakeStarted(world.Shake(), kTuning.shakeLightPx, kTuning.shakeLightTicks)) {
+        reason = "차지샷이 맞힌 틱에 chargedShotHitstopTicks 히트스톱이나 약한 흔들림이 걸리지 않았다";
+        return false;
+    }
+    // 히트스톱 첫 틱에 점프를 누르고 다음 틱에 뗀다. 끝날 때까지 바닥에 그대로 있다
+    const loomzero::Player& player = world.PlayerState();
+    const float floorY = player.body.y;
+    for (int t = 0; t < kTuning.chargedShotHitstopTicks; ++t) {
+        world.Step(t == 0 ? PressJump() : Hold(0));
+        if (std::fabs(player.body.y - floorY) > kEps || !player.body.grounded) {
+            reason = "히트스톱 중에 누른 점프가 바로 나갔다";
+            return false;
+        }
+    }
+    // 끝난 첫 틱에 뛰고, 한 틱 누른 점프만큼만 오른다(jump_height 시험의 일찍 뗀 점프 한도)
+    float minY = floorY;
+    bool landed = false;
+    for (int t = 0; t < kTickLimit && !landed; ++t) {
+        world.Step(Hold(0));
+        if (t == 0 && player.body.vy >= 0.0f) {
+            reason = "히트스톱 중에 누른 점프가 끝난 첫 틱에 나가지 않았다";
+            return false;
+        }
+        minY = std::min(minY, player.body.y);
+        landed = t > 0 && player.body.grounded;
+    }
+    const float hop = floorY - minY;
+    const float hopLimit =
+        PerTick(kTuning.jumpSpeed) + kTuning.jumpCutSpeed * kTuning.jumpCutSpeed / (2.0f * kTuning.gravity) + PerTick(kTuning.jumpCutSpeed);
+    if (!landed || hop > hopLimit) {
+        reason = "히트스톱 중에 눌렀다 뗀 점프가 낮게 뛰지 않았다: " + std::to_string(hop) + " (한도 " + std::to_string(hopLimit) + ")";
+        return false;
+    }
+    return NoRuntimeErrors(world.RuntimeErrors(), reason);
+}
+
+// 보스가 쓰러지면 bossDefeatHitstopTicks 히트스톱과 강한 흔들림이 걸린다
+bool RunBossDefeatHitstopTest(std::string& reason) {
+    loomzero::World world;
+    if (!MakeBossModuleWorld(world, {{"test", std::string(kWideBossRoom)}}, LethalBossScript(), reason)) {
+        return false;
+    }
+    for (int t = 0; t < 3; ++t) {
+        world.Step(Hold(0));
+    }
+    const int boss = BossIndex(world);
+    if (boss < 0 || world.HitstopTicks() != 0 || world.Shake().Active()) {
+        reason = "검사 배치가 틀렸다: 보스가 나오지 않았거나 처음부터 히트스톱·흔들림이 걸려 있다";
+        return false;
+    }
+    world.DamageMob(static_cast<size_t>(boss), world.Mobs()[static_cast<size_t>(boss)].hp);
+    if (BossIndex(world) >= 0 || world.HitstopTicks() != kTuning.bossDefeatHitstopTicks ||
+        !ShakeStarted(world.Shake(), kTuning.shakeHeavyPx, kTuning.shakeHeavyTicks)) {
+        reason = "보스가 쓰러질 때 bossDefeatHitstopTicks 히트스톱이나 강한 흔들림이 걸리지 않았다";
+        return false;
+    }
+    return NoRuntimeErrors(world.RuntimeErrors(), reason);
+}
+
 // 공격 상자 테스트용 보스: 움직이지 않고 플레이어 쪽을 보며 뿔 찌르기(ram)를 되풀이한다
 constexpr std::string_view kRamScript = R"(
 script Player
@@ -6587,6 +6849,7 @@ void PlaceOverSpikeFloor(loomzero::World& world, float top) {
 
 // 가시 위에 서면 즉사한다. 체력이 0 이 되고 몸통 가운데에 폭발과 피격 색수차가 걸리며, 체력이 다한 것과 같은 흐름으로 다시 시작한다
 bool RunSpikeStandKillsTest(std::string& reason) {
+    const NoHurtHitstop noHitstop;
     loomzero::World world;
     if (!MakeWorld(world, kSpikeRoom, reason)) {
         return false;
@@ -6739,6 +7002,7 @@ bool RunSpikeCornerTouchTest(std::string& reason) {
 
 // 맞고 무적인 동안은 가시에 닿아도 쓰러지지 않고, 무적이 끝난 다음 틱에 닿은 채면 쓰러진다
 bool RunSpikeInvulnerableTest(std::string& reason) {
+    const NoHurtHitstop noHitstop;
     loomzero::World world;
     if (!MakeWorld(world, kSpikeRoom, reason)) {
         return false;
@@ -8513,6 +8777,10 @@ void RunLoomZeroTests(int& passed, int& failed) {
     RunTest("LoomZero/boss_room_project", RunBossRoomProjectTest, passed, failed);
     RunTest("LoomZero/boss_host_functions", RunBossHostFunctionsTest, passed, failed);
     RunTest("LoomZero/boss_phase_watch", RunBossPhaseWatchTest, passed, failed);
+    RunTest("LoomZero/hurt_hitstop", RunHurtHitstopTest, passed, failed);
+    RunTest("LoomZero/saber_hitstop", RunSaberHitstopTest, passed, failed);
+    RunTest("LoomZero/shot_hitstop", RunShotHitstopTest, passed, failed);
+    RunTest("LoomZero/boss_defeat_hitstop", RunBossDefeatHitstopTest, passed, failed);
     RunTest("LoomZero/mob_attack_box", RunMobAttackBoxTest, passed, failed);
     RunTest("LoomZero/spike_room", RunSpikeRoomTest, passed, failed);
     RunTest("LoomZero/spike_stand_kills", RunSpikeStandKillsTest, passed, failed);

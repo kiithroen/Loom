@@ -742,7 +742,11 @@ framework::PostFxSettings BloomSettings() {
 
 void RenderWorld(const World& world, const SpriteSheet& sheet, const RenderOverlay& overlay) {
     framework::ClearCanvas(kSky);
-    const RenderCamera camera = world.ViewCamera();
+    // 화면 흔들림은 그리기 카메라에만 정수 캔버스 픽셀로 더한다(배율이 있으면 월드 픽셀로 나눈다). 방 밖이 비치면 아래에서 방 밖 칸을 메운다
+    RenderCamera camera = world.ViewCamera();
+    const auto [shakeX, shakeY] = world.Shake().Offset();
+    camera.x += std::round(shakeX) / camera.zoom;
+    camera.y += std::round(shakeY) / camera.zoom;
     const View view = ViewOf(camera);
 
     // 스크롤 중에는 새 방 좌표에서 (prevOffsetX, prevOffsetY) 에 붙은 옛 방도 함께 그린다

@@ -224,6 +224,9 @@ void World::Respawn() {
     enemyShots_.clear();
     explosions_.clear();
     aberration_.Clear();
+    shake_.Clear();
+    hitstopTicks_ = 0;
+    hitstopPresses_ = {};
     zoom_ = {1.0f, 1.0f};
     focusWeight_ = {};
     focusX_ = {};
@@ -248,6 +251,7 @@ void World::Send(int instance, std::string_view event) {
 void World::Step(const Input& input) {
     ++tick_;
     aberration_.Step();
+    shake_.Step();
     // 연출 카메라는 문 전환·쓰러짐과 상관없이 틱마다 옮긴다. 이번 틱 스크립트가 새로 건 보간은 다음 틱부터 옮겨진다
     zoom_.Step();
     focusWeight_.Step();
@@ -257,39 +261,47 @@ void World::Step(const Input& input) {
         // 전환 중에는 스크립트와 물리를 멈추고 누른 이벤트를 버린다. 키 이전 상태는 그대로 두어 전환 중에 뗀 키는 전환 뒤 첫 틱에 뗀 이벤트로 간다.
         // 그래서 스크립트가 받는 누름·뗌은 짝이 맞는다
         LOOM_PROFILE_SCOPE("Transition");
+        // 전환이 시작된 틱에 생긴 히트스톱은 버린다(전환 뒤에 멈추지 않게)
+        hitstopTicks_ = 0;
+        hitstopPresses_ = {};
         StepTransition();
         UpdateAnimations();
         return;
     }
+    // 히트스톱 중에는 이 값만 줄이고 나머지(스크립트·물리·샷·피격·애니메이션·효과 틱)를 멈춘다. 누른 키는 모아 두었다가 끝난 첫 틱에
+    // 누른 이벤트로 보내고 그 틱은 누르고 있는 것으로 친다. 그동안 뗀 키는 다음 틱에 뗀 이벤트로 가서 짧게 두드린 점프도 한 틱 누른 낮은
+    // 점프가 된다. 누르고 있던 키를 떼었다 다시 눌렀으면 뗌을 먼저 보낸다. 그래서 누름·뗌은 짝이 맞는다
+    if (hitstopTicks_ > 0) {
+        --hitstopTicks_;
+        hitstopPresses_.jump = hitstopPresses_.jump || input.jumpPressed;
+        hitstopPresses_.dash = hitstopPresses_.dash || input.dashPressed;
+        hitstopPresses_.shot = hitstopPresses_.shot || input.shotPressed;
+        hitstopPresses_.attack = hitstopPresses_.attack || input.attackPressed;
+        return;
+    }
+    const HeldPresses held = std::exchange(hitstopPresses_, {});
     // 쓰러져 있는 동안은 플레이어 스크립트가 없으므로 이벤트를 보내지 않는다(Send 가 걸러 낸다). 키 이전 상태는 그대로 따라간다
     const bool alive = player_.deadTicks == 0;
     player_.moveX = alive ? std::clamp(input.moveX, -1, 1) : 0;
     player_.downHeld = alive && input.downHeld;
     player_.attackHeld = alive && input.attackHeld;
-    if (input.jumpPressed) {
-        Send(player_.instance, "JumpPressed");
-    }
-    if (jumpWasHeld_ && !input.jumpHeld) {
-        Send(player_.instance, "JumpReleased");
-    }
-    jumpWasHeld_ = input.jumpHeld;
-    if (input.dashPressed) {
+    // 누름·뗌 이벤트를 보내고 키의 이전 상태를 고친다. buffered 는 히트스톱 중에 모아 둔 누름이다
+    const auto sendKey = [this](bool pressed, bool isHeld, bool buffered, bool& wasHeld, const char* pressEvent,
+                                const char* releaseEvent) {
+        if (wasHeld && (!isHeld || buffered)) {
+            Send(player_.instance, releaseEvent);
+        }
+        if (pressed || buffered) {
+            Send(player_.instance, pressEvent);
+        }
+        wasHeld = isHeld || buffered;
+    };
+    sendKey(input.jumpPressed, input.jumpHeld, held.jump, jumpWasHeld_, "JumpPressed", "JumpReleased");
+    if (input.dashPressed || held.dash) {
         Send(player_.instance, "DashPressed");
     }
-    if (input.shotPressed) {
-        Send(player_.instance, "ShotPressed");
-    }
-    if (shotWasHeld_ && !input.shotHeld) {
-        Send(player_.instance, "ShotReleased");
-    }
-    shotWasHeld_ = input.shotHeld;
-    if (input.attackPressed) {
-        Send(player_.instance, "AttackPressed");
-    }
-    if (attackWasHeld_ && !input.attackHeld) {
-        Send(player_.instance, "AttackReleased");
-    }
-    attackWasHeld_ = input.attackHeld;
+    sendKey(input.shotPressed, input.shotHeld, held.shot, shotWasHeld_, "ShotPressed", "ShotReleased");
+    sendKey(input.attackPressed, input.attackHeld, held.attack, attackWasHeld_, "AttackPressed", "AttackReleased");
 
     {
         LOOM_PROFILE_SCOPE("Script");
@@ -316,9 +328,9 @@ void World::Step(const Input& input) {
         }
     }
     // 가시: 무적(invulnTicks)이 아닐 때만 즉사한다. 무적 틱은 CheckPlayerHits 가 줄이므로 이번 틱에는 아직 그대로다.
-    // 체력이 다한 것과 같은 흐름이라 폭발은 몸통 가운데에 남기고 피격 색수차도 건다
+    // 체력이 다한 것과 같은 흐름이라 폭발은 몸통 가운데에 남기고 피격 연출(색수차·흔들림·히트스톱)도 건다
     if (alive && !practice_.godMode && player_.deadTicks == 0 && player_.invulnTicks == 0 && TouchesSpike()) {
-        aberration_.Add(kTuning.hurtAberrationPx, kTuning.hurtAberrationTicks);
+        HurtFeedback();
         KillPlayer(player_.body.x, player_.body.y);
     }
     {
@@ -1037,7 +1049,7 @@ bool World::OutOfView(float x, float y, float radius) const {
 
 // 샷을 옮기고 화면 밖으로 나간 샷을 지운다. 플레이어 샷은 지형을 모두 지나가므로 벽 너머의 잡몹도 맞는다. 남은 샷은 잡몹 표 순서로
 // 처음 겹친 살아 있는 잡몹 하나를 맞히고 사라진다. 막는 잡몹에 맞으면 피해 없이 뒤쪽 위로 튕겨 나가고, 튕긴 샷은 잡몹을 더 맞히지 않는다.
-// 쓰러진 잡몹 칸은 샷을 다 돈 뒤 Compact 로 걷어 낸다
+// 차지샷이 맞히면 히트스톱과 약한 흔들림을 건다(일반 샷은 걸지 않는다). 쓰러진 잡몹 칸은 샷을 다 돈 뒤 Compact 로 걷어 낸다
 void World::MoveShots() {
     bool killed = false;
     size_t write = 0;
@@ -1053,6 +1065,10 @@ void World::MoveShots() {
                     shot.vy = -std::fabs(shot.vx);
                     shot.deflected = true;
                 } else {
+                    if (shot.charged) {
+                        Hitstop(kTuning.chargedShotHitstopTicks);
+                        shake_.Add(kTuning.shakeLightPx, kTuning.shakeLightTicks);
+                    }
                     killed = HitMob(m, shot.damage, shot.charged ? DamageSource::ChargedShot : DamageSource::Shot) || killed;
                     gone = true;
                 }
@@ -1081,7 +1097,8 @@ void World::MoveEnemyShots() {
 }
 
 // 베기 상자는 지난 틱 끝에 그린 프레임으로 잰다(잡몹 몸통은 이번 틱 물리 뒤 자리). 쓰러진 잡몹 칸은 다 돈 뒤 Compact 로 걷어 낸다.
-// 맞은 잡몹은 인스턴스 번호로 적어 두어 같은 베기의 다음 프레임에서 다시 맞지 않는다
+// 맞은 잡몹은 인스턴스 번호로 적어 두어 같은 베기의 다음 프레임에서 다시 맞지 않는다. 맞힐 때마다 베기 피해에 비례한 히트스톱을 걸고,
+// 차지 베기면 약하게 흔든다
 void World::PlayerAttack() {
     Player& p = player_;
     HitBox box;
@@ -1099,6 +1116,10 @@ void World::PlayerAttack() {
             continue;
         }
         p.swing.hitMobs.push_back(instance);
+        Hitstop(kTuning.saberHitstopTicks + p.swing.damage * kTuning.saberHitstopPerDamage);
+        if (p.swing.tag == kChargeSlashTag) {
+            shake_.Add(kTuning.shakeLightPx, kTuning.shakeLightTicks);
+        }
         killed = HitMob(i, p.swing.damage, DamageSource::Saber) || killed;
     }
     if (killed) {
@@ -1131,7 +1152,7 @@ bool World::HitMob(size_t index, int damage, DamageSource source) {
 
 // 가운데에 폭발을 남기고 지운다. 그 스폰 지점은 비지만 wasInView 는 그대로라서
 // 지점이 범위를 벗어났다가 다시 들어와야 잡몹이 다시 나온다. 보스가 쓰러지면 몸통 가운데와 네 귀퉁이에 폭발을 남기고, 그 방의 보스를
-// 쓰러뜨린 것으로 적어(문이 열리고 다시 나오지 않는다. 디버그로 띄운 보스는 적지 않는다) 남은 적 탄을 지운다
+// 쓰러뜨린 것으로 적어(문이 열리고 다시 나오지 않는다. 디버그로 띄운 보스는 적지 않는다) 남은 적 탄을 지우며, 긴 히트스톱과 강한 흔들림을 건다
 void World::KillMob(size_t index) {
     Mob& mob = mobs_[index];
     const Body& mb = mob.body;
@@ -1144,6 +1165,8 @@ void World::KillMob(size_t index) {
             bossDefeated_[static_cast<size_t>(current_)] = 1;
         }
         enemyShots_.clear();
+        Hitstop(kTuning.bossDefeatHitstopTicks);
+        shake_.Add(kTuning.shakeHeavyPx, kTuning.shakeHeavyTicks);
     }
     if (mob.spawnPoint >= 0) {
         spawnStates_[static_cast<size_t>(mob.spawnPoint)].instance = -1;
@@ -1184,6 +1207,14 @@ void World::CheckPlayerHits() {
     }
 }
 
+void World::Hitstop(int ticks) { hitstopTicks_ = std::max(hitstopTicks_, ticks); }
+
+void World::HurtFeedback() {
+    aberration_.Add(kTuning.hurtAberrationPx, kTuning.hurtAberrationTicks);
+    shake_.Add(kTuning.shakeMediumPx, kTuning.shakeMediumTicks);
+    Hitstop(kTuning.hurtHitstopTicks);
+}
+
 // 체력을 깎고 무적을 건다. 체력이 다하면 쓰러진다. 아니면 맞은 쪽을 보고 위로 튀며 hurtTicks 동안 뒤로 밀리고,
 // 대시·벽점프 밀림·벽 미끄럼·베기를 버린 뒤 스크립트에 Hurt 를 보낸다(다음 틱 스크립트가 받는다)
 void World::HurtPlayer(int damage, float sourceCenterX) {
@@ -1193,7 +1224,7 @@ void World::HurtPlayer(int damage, float sourceCenterX) {
     Player& p = player_;
     p.hp -= damage;
     p.invulnTicks = kTuning.invulnTicks;
-    aberration_.Add(kTuning.hurtAberrationPx, kTuning.hurtAberrationTicks);
+    HurtFeedback();
     if (p.hp <= 0) {
         KillPlayer(p.body.x, p.body.y);
         return;

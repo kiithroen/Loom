@@ -45,6 +45,8 @@ inline constexpr std::string_view kDamagedOverlayTag = "cracks";
 // 공격 상자 이름(플레이어·잡몹 시트 공통). 같은 이름 이벤트(셀 사용자 데이터)가 있는 프레임에서만 켜진다.
 // 플레이어의 켜진 상자는 닿은 잡몹을 베고, 잡몹의 켜진 상자는 닿은 플레이어에게 접촉 피해를 준다
 inline constexpr std::string_view kAttackBox = "attack";
+// 차지 베기 태그. 이 베기가 잡몹을 맞히면 화면이 약하게 흔들린다
+inline constexpr std::string_view kChargeSlashTag = "chargeslash";
 
 // dir 의 *.json 을 read 로 읽어 플레이어와 SpawnGlyphs 의 스크립트(시트가 없는 것으로 표시한 스크립트는 뺀다)마다 시트 하나씩 그 순서로 out 에 채운다. 다른 JSON 은 읽지 않는다.
 // 플레이어 시트는 PlayerAnimTag 가 고르는 태그와 베기 태그(slash1·slash2·slash3·airslash·dashslash·wallslash·chargeslash),

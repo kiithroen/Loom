@@ -374,6 +374,10 @@ public:
     const std::vector<Explosion>& Explosions() const { return explosions_; }
     // 피격 색수차 세기(캔버스 픽셀). 렌더링 쪽이 Amplitude() 를 캔버스 출력에 넘긴다
     const framework::FxPulse& Aberration() const { return aberration_; }
+    // 화면 흔들림. 렌더러가 Offset() 을 그리기 카메라에만 더한다(HUD·UI 는 흔들지 않는다)
+    const framework::ScreenShake& Shake() const { return shake_; }
+    // 남은 히트스톱 틱. 0 보다 크면 다음 Step 들은 스크립트·물리·샷·피격·애니메이션을 멈추고 이 값만 줄인다
+    int HitstopTicks() const { return hitstopTicks_; }
     // 캔버스 왼쪽 끝에 오는 월드 x(정수 픽셀). 잡몹이 사는 범위와 샷이 사라지는 화면(가로)도 이 값으로 정한다
     int CameraX() const { return cameraX_; }
     // HUD 바로 아래(방 영역 맨 위)에 오는 월드 y(정수 픽셀). 잡몹이 사는 범위와 샷이 사라지는 화면(세로)도 이 값으로 정한다
@@ -440,6 +444,10 @@ private:
     void LogDamage(int damage, DamageSource source, int mobInstance);
     void CheckPlayerHits();
     void HurtPlayer(int damage, float sourceCenterX);
+    // 히트스톱을 건다. 남은 틱보다 길 때만 늘린다
+    void Hitstop(int ticks);
+    // 플레이어가 맞거나 가시에 쓰러질 때의 연출: 피격 색수차, 중간 흔들림, 피격 히트스톱
+    void HurtFeedback();
     // 플레이어 몸통이 가시 칸의 면에 닿는지. 몸통을 위아래나 좌우로 1픽셀 넓힌 사각형(다른 축은 그대로)이 가시 칸과 겹치면 닿은 것이고,
     // 모서리만 맞닿은 대각선 접촉은 닿지 않은 것이다
     bool TouchesSpike() const;
@@ -477,6 +485,16 @@ private:
     std::vector<EnemyShot> enemyShots_;  // 쏜 순서
     std::vector<Explosion> explosions_;  // 생긴 순서
     framework::FxPulse aberration_;      // 문 전환 중에도 줄어든다. Respawn 이 지운다
+    framework::ScreenShake shake_;       // 문 전환·히트스톱 중에도 줄어든다. Respawn 이 지운다
+    int hitstopTicks_ = 0;               // 문 전환이 시작되거나 Respawn 하면 지운다
+    // 히트스톱 동안 누른 키. 히트스톱이 끝난 첫 틱에 누른 이벤트로 보낸다
+    struct HeldPresses {
+        bool jump = false;
+        bool dash = false;
+        bool shot = false;
+        bool attack = false;
+    };
+    HeldPresses hitstopPresses_;
     std::vector<SpawnState> spawnStates_;  // 지금 방 spawns 와 같은 순서
     RespawnPoint respawn_;
     uint32_t abilities_ = (1u << kAbilityCount) - 1;  // 켜진 어빌리티 비트

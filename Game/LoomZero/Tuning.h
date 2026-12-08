@@ -50,6 +50,21 @@ struct Tuning {
     int hitFlashTicks = 6;
     int explosionTicks = 18;
     int muzzleFlashTicks = 6;
+    // 히트스톱(월드를 멈추는 틱). 세이버가 잡몹을 맞히면 saberHitstopTicks + 베기 피해 × saberHitstopPerDamage, 차지샷이 맞히면
+    // chargedShotHitstopTicks, 플레이어가 맞거나 가시에 쓰러지면 hurtHitstopTicks, 보스가 쓰러지면 bossDefeatHitstopTicks 다.
+    // 일반 샷은 멈추지 않는다. 겹치면 긴 쪽을 쓴다
+    int saberHitstopTicks = 2;
+    int saberHitstopPerDamage = 1;
+    int chargedShotHitstopTicks = 4;
+    int hurtHitstopTicks = 4;
+    int bossDefeatHitstopTicks = 20;
+    // 화면 흔들림 세기(캔버스 픽셀)와 길이(틱). 약: 차지샷·차지 베기 명중, 중: 플레이어 피격(가시 포함), 강: 보스 처치
+    float shakeLightPx = 1.0f;
+    int shakeLightTicks = 6;
+    float shakeMediumPx = 2.0f;
+    int shakeMediumTicks = 10;
+    float shakeHeavyPx = 3.0f;
+    int shakeHeavyTicks = 24;
     // 플레이어 체력과 피격. 맞으면 hurtTicks 틱 동안 입력 대신 맞은 쪽 반대로 hurtKnockSpeed 로 밀리고(처음에 위로 hurtLiftSpeed 로 튄다),
     // 맞은 뒤 invulnTicks 틱 동안 다시 맞지 않는다
     int playerMaxHp = 10;

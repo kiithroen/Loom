@@ -22,6 +22,7 @@
 // saber·turret·pit·climb·boss·spike·practice·zoom·outdoor 는 기대한 움직임이 나오지 않으면 실패(종료 코드 1)다
 #include <algorithm>
 #include <array>
+#include <cmath>
 #include <cstdlib>
 #include <cstdio>
 #include <filesystem>
@@ -45,7 +46,7 @@ constexpr int kSheetColumns = 3;
 constexpr int kFrameScale = 2;
 constexpr std::array<int, 12> kRunTicks{1, 60, 120, 180, 240, 300, 360, 420, 480, 540, 600, 660};
 // hurt 장면은 처음 맞은 틱에서 이만큼 지난 틱을 찍는다. kHurtTickLimit 틱 안에 맞지 않으면 실패다
-constexpr std::array<int, 6> kHurtOffsets{0, 4, 8, 12, 16, 30};
+constexpr std::array<int, 6> kHurtOffsets{0, 2, 4, 6, 8, 30};
 constexpr int kHurtTickLimit = 900;
 // 이 틱에 대시를 누른다(땅에 있을 때만 나간다)
 constexpr std::array<int, 2> kDashTicks{30, 280};
@@ -1014,9 +1015,11 @@ int main(int argc, char** argv) {
                     // 샷 장면: 화면의 샷 수와 충전 단계
                     std::snprintf(label, sizeof(label), "t%d shots %zu charge %d", tick, world.Shots().size(), player.charge);
                 } else if (hurtScene) {
-                    // 피격 장면: 처음 맞은 틱부터 지난 틱, 체력, 피격 색수차 세기(캔버스 픽셀)
-                    std::snprintf(label, sizeof(label), "t%d hit+%d hp %d ab %.1f", tick, tick - hurtCaptureTicks.front(), player.hp,
-                                  world.Aberration().Amplitude());
+                    // 피격 장면: 처음 맞은 틱부터 지난 틱, 체력, 피격 색수차 세기와 흔들림 오프셋(캔버스 픽셀), 남은 히트스톱 틱
+                    const auto [shakeX, shakeY] = world.Shake().Offset();
+                    std::snprintf(label, sizeof(label), "t%d hit+%d hp %d ab %.1f sh %+.0f,%+.0f hs %d", tick,
+                                  tick - hurtCaptureTicks.front(), player.hp, world.Aberration().Amplitude(), std::round(shakeX),
+                                  std::round(shakeY), world.HitstopTicks());
                 } else if (climbScene) {
                     // 오르기 장면: 카메라 x, y 와 몸통 발 높이
                     std::snprintf(label, sizeof(label), "t%d cam %d,%d foot %d%s", tick, world.CameraX(), world.CameraY(),
