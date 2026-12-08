@@ -1,6 +1,15 @@
 {
   "version": 1,
-  "enums": [],
+  "enums": [
+    {
+      "name": "Ability",
+      "members": { "Buster": 0, "ChargeShot": 1, "Dash": 2, "WallJump": 3, "Saber": 4, "SaberCombo": 5, "AirSlash": 6 }
+    },
+    {
+      "name": "DummyFire",
+      "members": { "None": 0, "Straight": 1, "Aimed": 2, "Spread": 3 }
+    }
+  ],
   "functions": [
     {
       "name": "Abs",
@@ -1032,6 +1041,105 @@
       "variadic": false,
       "returns": null,
       "waits": true,
+      "property": false,
+      "objectMember": false,
+      "formatParam": -1
+    },
+    {
+      "name": "HasAbility",
+      "params": ["int"],
+      "paramNames": ["ability"],
+      "variadic": false,
+      "returns": "bool",
+      "waits": false,
+      "property": false,
+      "objectMember": false,
+      "formatParam": -1
+    },
+    {
+      "name": "DummyHp",
+      "params": [],
+      "paramNames": [],
+      "variadic": false,
+      "returns": "int",
+      "waits": false,
+      "property": false,
+      "objectMember": false,
+      "formatParam": -1
+    },
+    {
+      "name": "DummyContactDamage",
+      "params": [],
+      "paramNames": [],
+      "variadic": false,
+      "returns": "int",
+      "waits": false,
+      "property": false,
+      "objectMember": false,
+      "formatParam": -1
+    },
+    {
+      "name": "DummyFireMode",
+      "params": [],
+      "paramNames": [],
+      "variadic": false,
+      "returns": "int",
+      "waits": false,
+      "property": false,
+      "objectMember": false,
+      "formatParam": -1
+    },
+    {
+      "name": "DummyFireIntervalTicks",
+      "params": [],
+      "paramNames": [],
+      "variadic": false,
+      "returns": "int",
+      "waits": false,
+      "property": false,
+      "objectMember": false,
+      "formatParam": -1
+    },
+    {
+      "name": "DummyShotSpeed",
+      "params": [],
+      "paramNames": [],
+      "variadic": false,
+      "returns": "float",
+      "waits": false,
+      "property": false,
+      "objectMember": false,
+      "formatParam": -1
+    },
+    {
+      "name": "DummyShotDamage",
+      "params": [],
+      "paramNames": [],
+      "variadic": false,
+      "returns": "int",
+      "waits": false,
+      "property": false,
+      "objectMember": false,
+      "formatParam": -1
+    },
+    {
+      "name": "DummySpreadCount",
+      "params": [],
+      "paramNames": [],
+      "variadic": false,
+      "returns": "int",
+      "waits": false,
+      "property": false,
+      "objectMember": false,
+      "formatParam": -1
+    },
+    {
+      "name": "DummySpreadDeg",
+      "params": [],
+      "paramNames": [],
+      "variadic": false,
+      "returns": "float",
+      "waits": false,
       "property": false,
       "objectMember": false,
       "formatParam": -1

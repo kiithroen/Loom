@@ -30,6 +30,29 @@ int CameraAxis(float center, float roomSize, float viewSize) {
 
 }  // namespace
 
+const char* AbilityName(Ability ability) {
+    switch (ability) {
+        case Ability::Buster: return "Buster";
+        case Ability::ChargeShot: return "ChargeShot";
+        case Ability::Dash: return "Dash";
+        case Ability::WallJump: return "WallJump";
+        case Ability::Saber: return "Saber";
+        case Ability::SaberCombo: return "SaberCombo";
+        case Ability::AirSlash: return "AirSlash";
+    }
+    return "";
+}
+
+const char* DummyFireName(DummyFire fire) {
+    switch (fire) {
+        case DummyFire::None: return "None";
+        case DummyFire::Straight: return "Straight";
+        case DummyFire::Aimed: return "Aimed";
+        case DummyFire::Spread: return "Spread";
+    }
+    return "";
+}
+
 World::World() {
     RegisterHost();
     // 플레이어와 방 스폰 글자가 띄우는 스크립트가 모두 있어야 모듈을 쓴다. 없으면 돌던 모듈을 그대로 둔다
@@ -92,7 +115,7 @@ bool World::LoadSprites(const std::filesystem::path& dir, std::string& error, lo
     sprites_ = std::move(next);
     player_.anim.animator.Bind(SheetFor(kPlayerSheet));
     for (Mob& mob : mobs_) {
-        mob.anim.animator.Bind(SheetFor(MobScript(mob)));
+        mob.anim.animator.Bind(SheetFor(mob.script));
     }
     return true;
 }
@@ -168,6 +191,7 @@ void World::Reset() {
     respawn_.feetY = TileOrigin(start.playerTy + 1);
     respawn_.facing = 1;
     bossDefeated_.assign(rooms_.size(), 0);
+    damageLog_.clear();
     jumpWasHeld_ = false;
     shotWasHeld_ = false;
     tick_ = 0;
@@ -276,7 +300,7 @@ void World::Step(const Input& input) {
     }
     // 가시: 무적(invulnTicks)이 아닐 때만 즉사한다. 무적 틱은 CheckPlayerHits 가 줄이므로 이번 틱에는 아직 그대로다.
     // 체력이 다한 것과 같은 흐름이라 폭발은 몸통 가운데에 남기고 피격 색수차도 건다
-    if (alive && player_.deadTicks == 0 && player_.invulnTicks == 0 && TouchesSpike()) {
+    if (alive && !practice_.godMode && player_.deadTicks == 0 && player_.invulnTicks == 0 && TouchesSpike()) {
         aberration_.Add(kTuning.hurtAberrationPx, kTuning.hurtAberrationTicks);
         KillPlayer(player_.body.x, player_.body.y);
     }
@@ -383,16 +407,7 @@ bool World::MobDrawnFlipped(const Mob& mob) const {
     return mob.body.facing < 0;
 }
 
-std::string_view World::MobScript(const Mob& mob) const {
-    if (mob.stress) {
-        return kStressScript;
-    }
-    const Room& room = CurrentRoom();
-    if (mob.spawnPoint < 0 || mob.spawnPoint >= static_cast<int>(room.spawns.size())) {
-        return {};
-    }
-    return room.spawns[static_cast<size_t>(mob.spawnPoint)].script;
-}
+std::string_view World::MobScript(const Mob& mob) const { return mob.script; }
 
 bool World::DoorsLocked() const {
     return CurrentRoom().bossSpawn >= 0 && !BossDefeated(current_);
@@ -584,9 +599,104 @@ void World::WarpTo(int roomIndex, float x, float y) {
 }
 
 void World::DamageMob(size_t index, int damage) {
-    if (index < mobs_.Size() && mobs_.IsLive(index) && HitMob(index, damage)) {
+    if (index < mobs_.Size() && mobs_.IsLive(index) && HitMob(index, damage, DamageSource::Debug)) {
         mobs_.Compact();
     }
+}
+
+void World::SetAbility(Ability ability, bool on) {
+    const uint32_t bit = 1u << static_cast<uint32_t>(ability);
+    abilities_ = on ? (abilities_ | bit) : (abilities_ & ~bit);
+}
+
+bool World::SpawnDebugMob(std::string_view script, float x, float feetY) {
+    loom::Scheduler* sched = runtime_.Scheduler();
+    const SpawnGlyph* entry = FindSpawnScript(script);
+    if (!sched || entry == nullptr) {
+        return false;
+    }
+    Mob mob;
+    mob.debug = true;
+    mob.boss = entry->boss;
+    mob.script = entry->script;
+    mob.body.w = kTuning.mobWidth;
+    mob.body.h = kTuning.mobHeight;
+    mob.body.x = x;
+    mob.body.y = feetY - mob.body.h * 0.5f;
+    mob.body.facing = player_.body.x < mob.body.x ? -1 : 1;
+    mob.anim.animator.Bind(SheetFor(mob.script));
+    return mobs_.Spawn(*sched, mob.script, {}, std::move(mob)) >= 0;
+}
+
+void World::DespawnAllMobs() {
+    for (SpawnState& state : spawnStates_) {
+        state.instance = -1;
+    }
+    mobs_.DespawnAll(runtime_.Scheduler());
+}
+
+void World::KillAllMobs() {
+    for (size_t i = 0; i < mobs_.Size(); ++i) {
+        if (mobs_.IsLive(i)) {
+            KillMob(i);
+        }
+    }
+    mobs_.Compact();
+}
+
+void World::SetMobHp(size_t index, int hp) {
+    if (index >= mobs_.Size() || !mobs_.IsLive(index)) {
+        return;
+    }
+    Mob& mob = mobs_[index];
+    mob.hp = std::max(hp, 1);
+    mob.maxHp = std::max(mob.maxHp, mob.hp);
+}
+
+void World::SetPlayerHp(int hp) {
+    if (player_.deadTicks == 0) {
+        player_.hp = std::clamp(hp, 1, kTuning.playerMaxHp);
+    }
+}
+
+void World::SetRespawnHere() {
+    if (transition_.phase != TransitionPhase::None) {
+        return;
+    }
+    respawn_ = {current_, player_.body.x, Bottom(player_.body), player_.body.facing};
+}
+
+int World::FindRoomIndex(std::string_view name) const {
+    for (size_t i = 0; i < rooms_.size(); ++i) {
+        if (rooms_[i].name == name) {
+            return static_cast<int>(i);
+        }
+    }
+    return -1;
+}
+
+void World::WarpToRoom(int roomIndex) {
+    if (roomIndex < 0 || roomIndex >= static_cast<int>(rooms_.size())) {
+        return;
+    }
+    const Room& room = rooms_[static_cast<size_t>(roomIndex)];
+    const float bodyW = kTuning.playerWidth;
+    float x = framework::TileCenter(room.width / 2, kTileSize);
+    float feetY = TileOrigin(room.height - 1);
+    if (room.entryTx >= 0) {
+        x = framework::TileCenter(room.entryTx, kTileSize);
+        feetY = TileOrigin(room.entryTy + 1);
+    } else if (room.hasStart) {
+        x = framework::TileCenter(room.playerTx, kTileSize);
+        feetY = TileOrigin(room.playerTy + 1);
+    } else if (const Door* door = room.DoorOn(-1)) {
+        x = framework::CenterFromMinEdge(TileOrigin(1), bodyW);
+        feetY = TileOrigin(door->ty1 + 1);
+    } else if (const Door* door = room.DoorOn(1)) {
+        x = framework::CenterFromMaxEdge(TileOrigin(room.width - 1), bodyW);
+        feetY = TileOrigin(door->ty1 + 1);
+    }
+    WarpTo(roomIndex, x, feetY - kTuning.playerHeight * 0.5f);
 }
 
 // 중력을 더한 뒤 충돌 모듈(MoveBox)로 x 축, y 축 순서로 옮긴다. 막힌 축의 속도는 0 이 되고, grounded 는 이번 틱에 바닥에 섰는지다.
@@ -695,8 +805,9 @@ void World::CullAndSpawnMobs() {
         }
         const Body& body = mobs_[i].body;
         const bool outside = Right(body) < left || Left(body) > right || Bottom(body) < top || Top(body) > bottom;
-        // 보스는 화면 밖으로 나가도 지우지 않는다(보스 방에는 구덩이가 없다)
-        if (!mobs_[i].boss && (outside || Top(body) >= roomBottom)) {
+        // 보스는 화면 밖으로 나가도 지우지 않는다(보스 방에는 구덩이가 없다). 디버그 잡몹은 화면 밖에서는 남기고 방 아래로 빠지면 지운다
+        const Mob& m = mobs_[i];
+        if (!m.boss && ((outside && !m.debug) || Top(body) >= roomBottom)) {
             const int spawnPoint = mobs_[i].spawnPoint;
             if (spawnPoint >= 0) {
                 spawnStates_[static_cast<size_t>(spawnPoint)].instance = -1;
@@ -730,6 +841,7 @@ void World::SpawnMob(size_t spawnIndex) {
     Mob mob;
     mob.spawnPoint = static_cast<int>(spawnIndex);
     mob.boss = point.boss;
+    mob.script = FindSpawnScript(point.script)->script;
     mob.body.w = kTuning.mobWidth;
     mob.body.h = kTuning.mobHeight;
     // 스폰 칸 가운데 바닥에 발을 둔다
@@ -737,7 +849,7 @@ void World::SpawnMob(size_t spawnIndex) {
     mob.body.y = TileOrigin(point.ty + 1) - mob.body.h * 0.5f;
     // 나타날 때 플레이어 쪽을 본다
     mob.body.facing = player_.body.x < mob.body.x ? -1 : 1;
-    mob.anim.animator.Bind(SheetFor(point.script));
+    mob.anim.animator.Bind(SheetFor(mob.script));
     const int index = mobs_.Spawn(*sched, point.script, {}, std::move(mob));
     if (index >= 0) {
         spawnStates_[spawnIndex].instance = mobs_[static_cast<size_t>(index)].instance;
@@ -783,6 +895,7 @@ int World::SpawnStressMobs(int count) {
         const float frac = std::fmod(static_cast<float>(lap) * 0.618034f, 1.0f);
         Mob mob;
         mob.stress = true;
+        mob.script = kStressScript;
         mob.body.w = kTuning.mobWidth;
         mob.body.h = kTuning.mobHeight;
         mob.body.x = framework::CenterFromMinEdge(TileOrigin(tx) + slack * frac, mob.body.w);
@@ -845,7 +958,7 @@ void World::MoveShots() {
                     shot.vy = -std::fabs(shot.vx);
                     shot.deflected = true;
                 } else {
-                    killed = HitMob(m, shot.damage) || killed;
+                    killed = HitMob(m, shot.damage, shot.charged ? DamageSource::ChargedShot : DamageSource::Shot) || killed;
                     gone = true;
                 }
                 break;
@@ -891,37 +1004,56 @@ void World::PlayerAttack() {
             continue;
         }
         p.swing.hitMobs.push_back(instance);
-        killed = HitMob(i, p.swing.damage) || killed;
+        killed = HitMob(i, p.swing.damage, DamageSource::Saber) || killed;
     }
     if (killed) {
         mobs_.Compact();
     }
 }
 
-// 잡몹 체력을 깎고 번쩍이게 한다. 체력이 다하면 가운데에 폭발을 남기고 지운다. 그 스폰 지점은 비지만 wasInView 는 그대로라서
-// 지점이 범위를 벗어났다가 다시 들어와야 잡몹이 다시 나온다. 보스가 쓰러지면 몸통 가운데와 네 귀퉁이에 폭발을 남기고, 그 방의 보스를
-// 쓰러뜨린 것으로 적어(문이 열리고 다시 나오지 않는다) 남은 적 탄을 지운다. 지운 칸은 부른 쪽이 Compact 로 걷어 낸다
-bool World::HitMob(size_t index, int damage) {
+void World::LogDamage(int damage, DamageSource source, int mobInstance) {
+    damageLog_.push_back({tick_, damage, source, mobInstance});
+    // 기록은 틱 순서로 쌓이므로 오래된 것이 앞에 몰려 있다
+    const auto stale = std::find_if(damageLog_.begin(), damageLog_.end(),
+                                    [this](const DamageRecord& r) { return r.tick > tick_ - kDamageLogTicks; });
+    damageLog_.erase(damageLog_.begin(), stale);
+}
+
+// 잡몹 체력을 깎고 번쩍이게 하며 피해 기록에 남긴다(무적 연습 설정이면 체력만 그대로다). 체력이 다하면 KillMob 한다
+bool World::HitMob(size_t index, int damage, DamageSource source) {
     Mob& mob = mobs_[index];
-    mob.hp -= damage;
+    LogDamage(damage, source, mob.instance);
+    if (!practice_.mobsInvincible) {
+        mob.hp -= damage;
+    }
     mob.flashTicks = kTuning.hitFlashTicks;
     if (mob.hp > 0) {
         return false;
     }
+    KillMob(index);
+    return true;
+}
+
+// 가운데에 폭발을 남기고 지운다. 그 스폰 지점은 비지만 wasInView 는 그대로라서
+// 지점이 범위를 벗어났다가 다시 들어와야 잡몹이 다시 나온다. 보스가 쓰러지면 몸통 가운데와 네 귀퉁이에 폭발을 남기고, 그 방의 보스를
+// 쓰러뜨린 것으로 적어(문이 열리고 다시 나오지 않는다. 디버그로 띄운 보스는 적지 않는다) 남은 적 탄을 지운다
+void World::KillMob(size_t index) {
+    Mob& mob = mobs_[index];
     const Body& mb = mob.body;
     explosions_.push_back({mb.x, mb.y, kTuning.explosionTicks});
     if (mob.boss) {
         for (int corner = 0; corner < 4; ++corner) {
             explosions_.push_back({corner % 2 == 0 ? Left(mb) : Right(mb), corner < 2 ? Top(mb) : Bottom(mb), kTuning.explosionTicks});
         }
-        bossDefeated_[static_cast<size_t>(current_)] = 1;
+        if (!mob.debug) {
+            bossDefeated_[static_cast<size_t>(current_)] = 1;
+        }
         enemyShots_.clear();
     }
     if (mob.spawnPoint >= 0) {
         spawnStates_[static_cast<size_t>(mob.spawnPoint)].instance = -1;
     }
     mobs_.Despawn(runtime_.Scheduler(), index);
-    return true;
 }
 
 // 살아 있는 플레이어가 피해를 주는 잡몹(몸통이나 켜진 공격 상자, 지난 틱 끝 프레임 기준)이나 적 탄과 겹치면 맞는다.
@@ -960,6 +1092,9 @@ void World::CheckPlayerHits() {
 // 체력을 깎고 무적을 건다. 체력이 다하면 쓰러진다. 아니면 맞은 쪽을 보고 위로 튀며 hurtTicks 동안 뒤로 밀리고,
 // 대시·벽점프 밀림·벽 미끄럼·베기를 버린 뒤 스크립트에 Hurt 를 보낸다(다음 틱 스크립트가 받는다)
 void World::HurtPlayer(int damage, float sourceCenterX) {
+    if (practice_.godMode) {
+        return;
+    }
     Player& p = player_;
     p.hp -= damage;
     p.invulnTicks = kTuning.invulnTicks;

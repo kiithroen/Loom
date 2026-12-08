@@ -1,6 +1,6 @@
 // LoomZero 화면 확인용 캡처 도구(데스크톱 전용). 숨긴 창에서 정해진 입력으로 월드를 돌려 정해진 틱의 화면을 한 장의 PNG 시트로 모은다.
 // 게임과 같은 HDR 캔버스·블룸 설정(BloomSettings)과 UI 레이어(kUiScale)로 그리고 화면 배율 kFrameScale 에서 최종 패스를 거친 화면을 찍는다.
-// 사용: loom_loomzero_capture [slash|shot|hurt|climb|pit|turret|boss|spike] <출력.png>. 장면을 주지 않으면 시작 방을 오른쪽으로 달리고(막히면 점프·벽점프, 정해진 틱에 대시,
+// 사용: loom_loomzero_capture [slash|shot|hurt|climb|pit|turret|boss|spike|practice] <출력.png>. 장면을 주지 않으면 시작 방을 오른쪽으로 달리고(막히면 점프·벽점프, 정해진 틱에 대시,
 // 바로 앞에 잡몹이 있으면 베기를 연달아 누른다), slash 는 Stage2 왼쪽 문 앞에 서서 다가오는 잡몹을 땅 베기 2연타로 쓰러뜨린 뒤 뛰어
 // 공중 베기를 하고, 베기 태그·프레임이 바뀌거나 잡몹이 맞을 때마다 판정 테두리를 덧그려 찍는다.
 // shot 은 같은 자리에서 일반 샷을 몇 발 쏜 뒤 샷 키를 눌러 모았다가 떼어 차지샷을 내는 모습을 정해진 틱에 찍는다.
@@ -11,7 +11,9 @@
 // 탄을 쏘고 그 탄에 맞는 모습을 찍는다. boss 는 Boss 방 왼쪽 문 앞에서 보스에게 샷을 쏘며 뛰어 피하고 보스가 뿔로 찌르게 한 뒤 보스를 쓰러뜨리고,
 // 보스 등장(체력 칸), 적 탄이 날아가는 모습, 뿔 찌르기(판정 테두리와 함께), 폭발, 처치 뒤 문이 열린 모습을 찍는다.
 // spike 는 고정한 작은 방(바닥·천장·벽 가시 띠)에서 오른쪽으로 달려 바닥 가시 위로 뛰어 내려앉아 쓰러지고 다시 시작하는 모습을 찍는다.
-// turret·pit·climb·boss·spike 는 기대한 움직임이 나오지 않으면 실패(종료 코드 1)다
+// practice 는 프로젝트의 Practice 방으로 워프해(WarpToRoom) 표적이 플레이어를 겨냥해 쏘게 하고(godMode·무적 켬), 디버그로 Walker 와 Turret 을 띄운 뒤
+// 플레이어가 Walker 에게 다가가 샷과 베기를 하는 모습을 찍는다(방 전체, 날아가는 적 탄, 맞는 모습).
+// turret·pit·climb·boss·spike·practice 는 기대한 움직임이 나오지 않으면 실패(종료 코드 1)다
 #include <algorithm>
 #include <array>
 #include <cstdlib>
@@ -95,6 +97,21 @@ constexpr int kTurretOpenAfter = 4;
 constexpr int kTurretShotAfter = 25;
 constexpr int kTurretHitSettle = 16;
 constexpr int kTurretTickLimit = 900;
+
+// practice 장면: Practice 방의 표적(Dummy)은 kPracticeFireInterval 틱마다 플레이어를 겨냥해 쏜다. 플레이어는 Walker 몸통 왼쪽 kPracticeReach 안까지
+// 다가가 kPracticeShotPeriod 틱마다 샷을, kPracticeAttackPeriod 틱마다 베기를 누른다. 첫 틱, 적 탄이 처음 나온 kPracticeShotAfter 틱 뒤,
+// 잡몹이 처음 맞은 틱과 kPracticeHitAfter 틱 뒤를 찍고 kPracticeTickLimit 안에 적 탄이 나가지 않으면 실패다
+constexpr std::string_view kPracticeRoom = "Practice";
+constexpr int kPracticeFireInterval = 30;
+constexpr float kPracticeReach = 4.0f;
+constexpr int kPracticeShotPeriod = 20;
+constexpr int kPracticeAttackPeriod = 14;
+constexpr int kPracticeShotAfter = 14;
+constexpr int kPracticeHitAfter = 8;
+constexpr int kPracticeTickLimit = 600;
+// 디버그로 띄우는 잡몹의 칸 열(Walker 는 플레이어 진입점 가까이, Turret 은 오른쪽 끝 바닥)
+constexpr int kPracticeWalkerTx = 13;
+constexpr int kPracticeTurretTx = 33;
 
 // spike 장면: 고정한 작은 방의 바닥 줄에 가시 띠가 있고 천장 가시 띠와 오른쪽 벽 가시 띠가 따로 있다. 플레이어는 오른쪽으로 달리다 몸통 오른쪽 끝이
 // kSpikeJumpGap 안으로 바닥 가시에 다가오면 뛰어 가시 위로 내려앉아 쓰러진다. 첫 틱, 뛴 kSpikeAirAfter 틱 뒤, 쓰러진 틱의 kSpikeDeathOffsets 뒤,
@@ -255,6 +272,21 @@ loomzero::Input SpikeBot(const loomzero::World& world, int tick, bool dead, int&
     return in;
 }
 
+// practice 장면의 입력. Walker 몸통 왼쪽까지 걸어가 서고, 주기마다 샷과 베기를 누른다
+loomzero::Input PracticeBot(const loomzero::World& world, int tick) {
+    loomzero::Input in;
+    const loomzero::Body& p = world.PlayerState().body;
+    for (const loomzero::Mob& mob : world.Mobs()) {
+        if (world.MobScript(mob) == "Walker") {
+            in.moveX = loomzero::Right(p) < loomzero::Left(mob.body) - kPracticeReach ? 1 : 0;
+        }
+    }
+    in.shotPressed = tick % kPracticeShotPeriod == 0;
+    in.shotHeld = in.shotPressed;
+    in.attackPressed = in.moveX == 0 && tick % kPracticeAttackPeriod == 0;
+    return in;
+}
+
 // 이름이 name 인 방의 side 쪽(-1 왼쪽, 1 오른쪽) 문 앞으로 옮기고 그 자리를 다시 시작 자리로 삼는다. 방이나 그쪽 문이 없으면 false
 bool WarpToDoor(loomzero::World& world, std::string_view name, int side) {
     const auto& rooms = world.Rooms();
@@ -349,14 +381,15 @@ int main(int argc, char** argv) {
     const bool turretScene = scene == "turret";
     const bool bossScene = scene == "boss";
     const bool spikeScene = scene == "spike";
-    if (argc < 2 || argc > 3 ||
-        (argc == 3 && !slashScene && !shotScene && !hurtScene && !climbScene && !pitScene && !turretScene && !bossScene && !spikeScene)) {
-        std::fprintf(stderr, "사용: loom_loomzero_capture [slash|shot|hurt|climb|pit|turret|boss|spike] <출력.png>\n");
+    const bool practiceScene = scene == "practice";
+    if (argc < 2 || argc > 3 || (argc == 3 && !slashScene && !shotScene && !hurtScene && !climbScene && !pitScene && !turretScene &&
+                                 !bossScene && !spikeScene && !practiceScene)) {
+        std::fprintf(stderr, "사용: loom_loomzero_capture [slash|shot|hurt|climb|pit|turret|boss|spike|practice] <출력.png>\n");
         return 2;
     }
     const char* outPath = argv[argc - 1];
     std::span<const int> captureTicks = kRunTicks;
-    if (slashScene || hurtScene || climbScene || pitScene || turretScene || bossScene || spikeScene) {
+    if (slashScene || hurtScene || climbScene || pitScene || turretScene || bossScene || spikeScene || practiceScene) {
         captureTicks = {};
     }
     if (shotScene) {
@@ -392,6 +425,31 @@ int main(int argc, char** argv) {
         framework::UnloadDebugFont();
         CloseWindow();
         return 1;
+    }
+    if (practiceScene) {
+        // 표적이 플레이어를 겨냥해 쏘게 하고, 플레이어가 쓰러지거나 잡몹이 쓰러져 장면이 끊기지 않게 godMode 와 무적을 켠다
+        const int practiceIndex = world.FindRoomIndex(kPracticeRoom);
+        if (practiceIndex >= 0) {
+            world.WarpToRoom(practiceIndex);
+        }
+        loomzero::PracticeSettings& settings = world.MutablePractice();
+        settings.godMode = true;
+        settings.mobsInvincible = true;
+        settings.dummyFire = loomzero::DummyFire::Aimed;
+        settings.dummyFireIntervalTicks = kPracticeFireInterval;
+        settings.dummyShotSpeed = loomzero::kTuning.shotSpeed * 0.5f;
+        const float feet = framework::TileOrigin(world.CurrentRoom().height - 1, loomzero::kTileSize);
+        const bool spawned =
+            practiceIndex >= 0 && world.CurrentRoomIndex() == practiceIndex &&
+            world.SpawnDebugMob("Walker", framework::TileCenter(kPracticeWalkerTx, loomzero::kTileSize), feet) &&
+            world.SpawnDebugMob("Turret", framework::TileCenter(kPracticeTurretTx, loomzero::kTileSize), feet);
+        if (!spawned) {
+            std::fprintf(stderr, "practice 장면: %s 방으로 워프하거나 디버그 잡몹을 띄우지 못했다\n", std::string(kPracticeRoom).c_str());
+            art.Unload();
+            framework::UnloadDebugFont();
+            CloseWindow();
+            return 1;
+        }
     }
     if ((slashScene || shotScene || climbScene || pitScene) && !WarpToDoor(world, warpRoom, warpSide)) {
         std::fprintf(stderr, "%s 방이나 그 문이 없다\n", std::string(warpRoom).c_str());
@@ -441,11 +499,14 @@ int main(int argc, char** argv) {
         int spikeDeathTick = -1;            // spike 장면: 쓰러진 틱
         int spikeRespawnTick = -1;          // spike 장면: 다시 시작한 틱
         bool spikeDeathOnSpike = false;     // spike 장면: 체력이 가득하고 방 안에서(구덩이가 아니라) 쓰러졌는지
+        int practiceShotTick = -1;          // practice 장면: 적 탄이 처음 나온 틱
+        int practiceHitTick = -1;           // practice 장면: 잡몹이 처음 맞은 틱
         bool sceneDone = false;
         for (int tick = 1; !airSlashDone && !sceneDone; ++tick) {
             int limit = slashScene ? kSlashTickLimit : (hurtScene && hurtCaptureTicks.empty() ? kHurtTickLimit : 0);
             limit = climbScene ? kClimbTickLimit : (pitScene ? kPitTickLimit : (turretScene ? kTurretTickLimit : limit));
             limit = bossScene ? kBossTickLimit : (spikeScene ? kSpikeTickLimit : limit);
+            limit = practiceScene ? kPracticeTickLimit : limit;
             if (tick > (limit > 0 ? limit : captureTicks.back())) {
                 break;
             }
@@ -464,6 +525,8 @@ int main(int argc, char** argv) {
                 in = BossBot(world, tick);
             } else if (spikeScene) {
                 in = SpikeBot(world, tick, spikeDeathTick >= 0, spikeJumpTick);
+            } else if (practiceScene) {
+                in = PracticeBot(world, tick);
             } else if (pitScene) {
                 // 구덩이에 떨어져 쓰러질 때까지 오른쪽으로 달리고, 다시 시작한 뒤에는 서 있는다
                 in.moveX = pitDeathTick < 0 ? 1 : 0;
@@ -605,6 +668,18 @@ int main(int argc, char** argv) {
                 sceneDone = spikeRespawnTick >= 0 && tick >= spikeRespawnTick + kSpikeRespawnAfter;
             }
             bool showBoxes = slashScene;
+            if (practiceScene) {
+                if (!world.EnemyShots().empty() && practiceShotTick < 0) {
+                    practiceShotTick = tick;
+                }
+                if (hit && practiceHitTick < 0) {
+                    practiceHitTick = tick;
+                }
+                auto at = [tick](int from, int after) { return from >= 0 && tick == from + after; };
+                capture = tick == 1 || at(practiceShotTick, kPracticeShotAfter) || at(practiceHitTick, 0) || at(practiceHitTick, kPracticeHitAfter);
+                sceneDone = practiceHitTick >= 0 && practiceShotTick >= 0 && tick >= std::max(practiceHitTick + kPracticeHitAfter,
+                                                                                               practiceShotTick + kPracticeShotAfter);
+            }
             if (bossScene) {
                 if (world.PlayerState().deadTicks > 0 && bossDefeatTick < 0) {
                     bossPlayerDied = true;
@@ -702,6 +777,10 @@ int main(int argc, char** argv) {
                     std::snprintf(label, sizeof(label), "t%d boss %d/%d%s%s%s enemy %zu hp %d", tick, boss ? boss->hp : -1,
                                   boss ? boss->maxHp : -1, world.DoorsLocked() ? " L" : "", boss && boss->guarded ? " G" : "",
                                   armed ? " A" : "", world.EnemyShots().size(), player.hp);
+                } else if (practiceScene) {
+                    // 연습 장면: 카메라 x, 적 탄 수, 플레이어 샷 수, 잡몹 수, 잡몹이 맞았으면 H
+                    std::snprintf(label, sizeof(label), "t%d cam %d enemy %zu shots %zu mobs %zu%s", tick, world.CameraX(),
+                                  world.EnemyShots().size(), world.Shots().size(), world.Mobs().Size(), hit ? " H" : "");
                 } else if (spikeScene) {
                     // 가시 장면: 체력. 쓰러져 있으면 다시 시작까지 남은 틱
                     if (player.deadTicks > 0) {
@@ -732,6 +811,11 @@ int main(int argc, char** argv) {
         if (turretScene && (turretBounceTick < 0 || turretShotTick < 0)) {
             std::fprintf(stderr, "turret 장면: 닫힌 포대가 샷을 튕기고(%s) 열려 탄을 쏘지(%s) 못했다\n", turretBounceTick >= 0 ? "튕김" : "안 튕김",
                          turretShotTick >= 0 ? "쏨" : "안 쏨");
+            code = 1;
+        }
+        if (practiceScene && (practiceShotTick < 0 || practiceHitTick < 0)) {
+            std::fprintf(stderr, "practice 장면: 표적이 적 탄을 쏘고(%s) 잡몹이 맞는(%s) 모습을 보지 못했다\n", practiceShotTick >= 0 ? "쏨" : "안 쏨",
+                         practiceHitTick >= 0 ? "맞음" : "안 맞음");
             code = 1;
         }
         if (spikeScene && (spikeDeathTick < 0 || !spikeDeathOnSpike || spikeRespawnTick < 0 ||

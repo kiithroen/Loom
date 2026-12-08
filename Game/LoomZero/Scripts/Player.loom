@@ -36,15 +36,22 @@ script Player
         CutJump();
     }
 
+    // 어빌리티가 꺼진 동작은 시작하지 않는다(HasAbility). 버스터가 꺼지면 샷도 충전도 없고, 차지샷이 꺼지면 충전 없이 일반 샷만 나간다
     on ShotPressed
     {
-        Fire(false);
-        _shotHeld = 0;
+        if (HasAbility(Ability.Buster))
+        {
+            Fire(false);
+            if (HasAbility(Ability.ChargeShot))
+            {
+                _shotHeld = 0;
+            }
+        }
     }
 
     on ShotReleased
     {
-        if (_shotHeld >= CHARGE_FULL)
+        if (_shotHeld >= CHARGE_FULL && CanCharge())
         {
             Fire(true);
         }
@@ -68,6 +75,12 @@ script Player
         {
             _coyote--;
         }
+        if (_shotHeld >= 0 && !CanCharge())
+        {
+            // 모으는 도중에 어빌리티를 껐다
+            _shotHeld = -1;
+            SetCharge(0);
+        }
         if (_shotHeld >= 0)
         {
             _shotHeld++;
@@ -86,19 +99,25 @@ script Player
     {
         on DashPressed
         {
-            Dash();
-            go Dashing;
+            if (HasAbility(Ability.Dash))
+            {
+                Dash();
+                go Dashing;
+            }
         }
 
         on AttackPressed
         {
-            if (IsGrounded())
+            if (HasAbility(Ability.Saber))
             {
-                go Slash1;
-            }
-            else
-            {
-                go AirSlash;
+                if (IsGrounded())
+                {
+                    go Slash1;
+                }
+                else if (HasAbility(Ability.AirSlash))
+                {
+                    go AirSlash;
+                }
             }
         }
 
@@ -128,13 +147,16 @@ script Player
         // 대시 중에 베면 대시를 끊고 선 채 벤다
         on AttackPressed
         {
-            if (IsGrounded())
+            if (HasAbility(Ability.Saber))
             {
-                go Slash1;
-            }
-            else
-            {
-                go AirSlash;
+                if (IsGrounded())
+                {
+                    go Slash1;
+                }
+                else if (HasAbility(Ability.AirSlash))
+                {
+                    go AirSlash;
+                }
             }
         }
 
@@ -177,7 +199,7 @@ script Player
         {
             _comboQueued = false;
             WaitAttack("slash1", SLASH1_DAMAGE);
-            if (_comboQueued)
+            if (_comboQueued && HasAbility(Ability.SaberCombo))
             {
                 go Slash2;
             }
@@ -217,7 +239,10 @@ script Player
     {
         on AttackPressed
         {
-            go AirSlash;
+            if (HasAbility(Ability.Saber) && HasAbility(Ability.AirSlash))
+            {
+                go AirSlash;
+            }
         }
 
         exit
@@ -239,7 +264,7 @@ script Player
                 _wasGrounded = true;
                 go Ground;
             }
-            if (PushingWall() != 0)
+            if (PushingWall() != 0 && HasAbility(Ability.WallJump))
             {
                 go WallSlide;
             }
@@ -306,12 +331,18 @@ script Player
                 WallJump();
                 go Air;
             }
-            if (PushingWall() == 0)
+            if (PushingWall() == 0 || !HasAbility(Ability.WallJump))
             {
                 go Air;
             }
         }
     }
+}
+
+// 샷을 모아 차지샷을 쏠 수 있는지(버스터와 차지샷 어빌리티가 모두 켜져 있는지)
+bool CanCharge()
+{
+    return HasAbility(Ability.Buster) && HasAbility(Ability.ChargeShot);
 }
 
 // 아래를 누른 채 뛰면 원웨이 발판 아래로 내려간다. 고체 위에서는 그냥 뛴다

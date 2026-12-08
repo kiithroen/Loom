@@ -45,7 +45,9 @@ bool LoadCharacterSheets(const std::filesystem::path& dir, std::vector<Character
     }
     std::vector<std::string_view> names{kPlayerSheet};
     for (const SpawnGlyph& glyph : SpawnGlyphs()) {
-        names.push_back(glyph.script);
+        if (glyph.sheet) {
+            names.push_back(glyph.script);
+        }
     }
     std::vector<CharacterSheet> next;
     for (const std::string_view name : names) {

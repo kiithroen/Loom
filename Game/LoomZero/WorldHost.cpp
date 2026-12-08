@@ -226,6 +226,32 @@ void World::RegisterHost() {
                               }
                           });
                   });
+
+    // 어빌리티. 스크립트가 HasAbility(Ability.Dash) 처럼 묻고, 꺼진 동작은 스크립트가 시작하지 않는다
+    loom::HostEnum abilities{"Ability", {}};
+    for (int i = 0; i < kAbilityCount; ++i) {
+        abilities.members.emplace_back(AbilityName(static_cast<Ability>(i)), i);
+    }
+    host.AddEnum(std::move(abilities));
+    host.Bind("HasAbility(ability)", [this](int64_t ability) {
+        return ability >= 0 && ability < kAbilityCount && HasAbility(static_cast<Ability>(ability));
+    });
+
+    // 연습 표적(Dummy 스크립트)이 읽는 연습 설정. 호스트 enum 이름 DummyFire 와 겹치지 않게 함수는 DummyFireMode 다.
+    // 간격은 1 틱 이상으로 돌려줘 스크립트의 되풀이가 한 틱에 끝없이 돌지 않게 한다
+    loom::HostEnum dummyFire{"DummyFire", {}};
+    for (int i = 0; i < kDummyFireCount; ++i) {
+        dummyFire.members.emplace_back(DummyFireName(static_cast<DummyFire>(i)), i);
+    }
+    host.AddEnum(std::move(dummyFire));
+    host.Bind("DummyHp", [this]() -> int64_t { return practice_.dummyHp; });
+    host.Bind("DummyContactDamage", [this]() -> int64_t { return practice_.dummyContactDamage; });
+    host.Bind("DummyFireMode", [this]() -> int64_t { return static_cast<int64_t>(practice_.dummyFire); });
+    host.Bind("DummyFireIntervalTicks", [this]() -> int64_t { return std::max(practice_.dummyFireIntervalTicks, 1); });
+    host.Bind("DummyShotSpeed", [this]() -> double { return practice_.dummyShotSpeed; });
+    host.Bind("DummyShotDamage", [this]() -> int64_t { return practice_.dummyShotDamage; });
+    host.Bind("DummySpreadCount", [this]() -> int64_t { return practice_.dummySpreadCount; });
+    host.Bind("DummySpreadDeg", [this]() -> double { return practice_.dummySpreadDeg; });
 }
 
 }  // namespace loomzero

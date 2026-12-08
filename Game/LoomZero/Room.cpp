@@ -13,24 +13,16 @@ namespace loomzero {
 
 namespace {
 
-constexpr std::array<SpawnGlyph, 3> kSpawnGlyphs{{
+constexpr std::array<SpawnGlyph, 4> kSpawnGlyphs{{
     {'w', "Walker", false},
     {'t', "Turret", false},
     {'B', "Boss", true},
+    {'d', "Dummy", false, false},
 }};
 
 const SpawnGlyph* FindSpawnGlyph(char glyph) {
     for (const SpawnGlyph& entry : kSpawnGlyphs) {
         if (entry.glyph == glyph) {
-            return &entry;
-        }
-    }
-    return nullptr;
-}
-
-const SpawnGlyph* FindSpawnScript(std::string_view script) {
-    for (const SpawnGlyph& entry : kSpawnGlyphs) {
-        if (script == entry.script) {
             return &entry;
         }
     }
@@ -183,6 +175,15 @@ bool FinishRoom(Room& room, const std::string& left, const std::string& right, c
 }  // namespace
 
 std::span<const SpawnGlyph> SpawnGlyphs() { return kSpawnGlyphs; }
+
+const SpawnGlyph* FindSpawnScript(std::string_view script) {
+    for (const SpawnGlyph& entry : kSpawnGlyphs) {
+        if (script == entry.script) {
+            return &entry;
+        }
+    }
+    return nullptr;
+}
 
 bool Room::IsSolid(int tx, int ty) const {
     if (tx < 0 || tx >= width || ty >= height) {
@@ -450,6 +451,13 @@ bool ParseRoom(std::string_view name, std::string_view text, Room& out, std::str
                 room.hasStart = true;
                 room.playerTx = tx;
                 room.playerTy = ty;
+            } else if (c == 'E') {
+                if (room.entryTx >= 0) {
+                    error = where + "디버그 워프 진입점 'E' 는 한 개까지다";
+                    return false;
+                }
+                room.entryTx = tx;
+                room.entryTy = ty;
             } else if (const SpawnGlyph* glyph = FindSpawnGlyph(c)) {
                 if (glyph->boss) {
                     if (room.bossSpawn >= 0) {
@@ -649,6 +657,13 @@ bool RoomFromLdtk(const framework::ldtk::Project& project, const framework::ldtk
                 room.hasStart = true;
                 room.playerTx = tx;
                 room.playerTy = ty;
+            } else if (entity.identifier == "Entry") {
+                if (room.entryTx >= 0) {
+                    error = where + "Entry 엔티티는 한 개까지다";
+                    return false;
+                }
+                room.entryTx = tx;
+                room.entryTy = ty;
             } else if (entity.identifier == "Torch") {
                 room.torches.push_back({tx, ty});
             } else if (const SpawnGlyph* spawn = FindSpawnScript(entity.identifier)) {

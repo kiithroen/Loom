@@ -37,8 +37,11 @@ struct SpawnGlyph {
     char glyph;
     const char* script;
     bool boss;
+    bool sheet = true;  // 캐릭터 시트(Assets/<script>.json)가 있는지. 없으면 판정 사각형으로 그린다
 };
 std::span<const SpawnGlyph> SpawnGlyphs();
+// 스크립트 이름으로 SpawnGlyphs 표의 항목을 찾는다. 없으면 nullptr
+const SpawnGlyph* FindSpawnScript(std::string_view script);
 
 // 타일 종류. 원웨이는 위에서 내려오는 몸통만 받치는 발판이고, 옆이나 아래에서는 지나간다. 문은 물리에서 고체다.
 // 경사 칸은 같은 이름의 framework::TileShape 이다: 45도 경사, 완만한 경사(2:1)의 아래·위 칸, 반칸 블록(Docs/tile_collision.md).
@@ -104,6 +107,9 @@ struct Room {
     int bossSpawn = -1;              // spawns 안의 보스 스폰 인덱스. 방마다 하나까지이고, 보스 방에는 구덩이(바닥 줄의 빈칸)가 없다
     std::vector<Door> doors;         // 왼쪽 문, 오른쪽 문 순서. 쪽마다 하나까지
     std::vector<Torch> torches;      // 방 텍스트를 위에서 아래로, 줄마다 왼쪽에서 오른쪽으로 읽은 순서
+    // 디버그 워프 진입점 'E'(Entry 엔티티). 방마다 하나까지이고 없으면 -1 이다. 일반 플레이는 보지 않는다
+    int entryTx = -1;
+    int entryTy = -1;
     // 그리는 타일. 뒷벽 패스는 어둡게 깔고 횃불 뒤에, 칸 패스는 림 라이트를 켜고 그 위에 그린다. 앞의 타일이 아래다.
     // LDtk 타일 레이어가 있으면 그것을, 없으면 코드 오토타일(AutoBackTiles·AutoFrontTiles)을 패스마다 따로 쓴다
     std::vector<RoomTile> backTiles;
@@ -138,7 +144,7 @@ struct Room {
 // 방 텍스트(테스트 고정 데이터 형식)는 지도와 그 뒤의 연결 줄이다. 지도는 첫 빈 줄(없으면 끝)까지의 줄이고 kViewTilesY 줄 이상이며,
 // 연결 줄은 그 빈 줄 뒤에 둔다. 끝의 빈 줄은 무시한다.
 // 지도 글자는 '#' 고체, '=' 원웨이 발판, '/' 오른쪽이 높은 경사, '\' 왼쪽이 높은 경사, 완만한 경사 'r' 오른쪽이 높은 아래 칸·'R' 위 칸·
-// 'l' 왼쪽이 높은 아래 칸·'L' 위 칸, '_' 반칸 블록, '^' 가시, '|' 문, '.' 빈칸, '*' 뒷벽 횃불(빈칸이다), 'P' 플레이어 시작(한 개까지), 그 밖은 SpawnGlyphs 표의
+// 'l' 왼쪽이 높은 아래 칸·'L' 위 칸, '_' 반칸 블록, '^' 가시, '|' 문, '.' 빈칸, '*' 뒷벽 횃불(빈칸이다), 'P' 플레이어 시작(한 개까지), 'E' 디버그 워프 진입점(한 개까지, 빈칸이다), 그 밖은 SpawnGlyphs 표의
 // 스폰 지점이다. 완만한 경사 칸의 반칸 변은 같은 높이 변(완만한 경사·반칸 블록)과 맞닿아야 한다(framework::GentleSlopeJoined).
 // 모든 지도 줄의 길이가 같아야 하고 너비는 kViewTilesX 이상이다. 문은 왼쪽·오른쪽 끝 열의 아무 높이에 kMinDoorRows 줄 이상 세로로 이어
 // 둔다(쪽마다 하나). 연결 줄은 빈 줄이거나 'left = 방이름'·'right = 방이름' 이고, 문이 있는 쪽에만, 꼭 적는다
@@ -147,7 +153,7 @@ bool ParseRoom(std::string_view name, std::string_view text, Room& out, std::str
 // LDtk 레벨 하나를 방으로 읽는다. 방 이름은 레벨 이름이고, 칸 크기는 kTileSize, 너비·높이는 kViewTilesX·kViewTilesY 칸 이상이다.
 // IntGrid 레이어 "Collision" 의 값 이름 "Solid"·"OneWay"·"Door" 와 경사 칸 Tile 이름("SlopeUpRight"·"GentleUpRightLow"·"HalfBlock" 등)와 "Spike" 가
 // 타일이고(0 은 빈칸), Entities 레이어 "Entities"(없어도 된다)의
-// "Player"(한 개까지)·"Torch"·SpawnGlyphs 표의 스크립트 이름 엔티티가 시작점·횃불·스폰 지점이다. 엔티티의 칸은 사각형 아래 가운데
+// "Player"(한 개까지)·"Entry"(한 개까지)·"Torch"·SpawnGlyphs 표의 스크립트 이름 엔티티가 시작점·횃불·스폰 지점이다. 엔티티의 칸은 사각형 아래 가운데
 // 바로 위 픽셀이 든 칸이고 빈칸이어야 한다. 스폰·횃불은 위에서 아래로, 줄마다 왼쪽에서 오른쪽 순서로 둔다.
 // 레벨 필드 "Left"·"Right"(String)는 문이 이어지는 방 이름이다. 문·연결 규칙은 방 텍스트와 같다.
 // 타일셋이 있는 레이어(타일 레이어·자동 레이어, 규칙을 단 IntGrid 포함)는 그리는 타일이다. kBackTileLayer 이름의 레이어는 뒷벽 패스, 나머지는 칸 패스이고
@@ -172,7 +178,7 @@ int AutoStoneTileId(int tx, int ty, int exposedMask);
 // 이 차례로 먼저 맞는 것을 고른다. 맞는 것이 없으면 위다. 반환값은 tileset::kSpike 의 인덱스(0 위, 1 아래, 2 왼쪽, 3 오른쪽을 가리킴)다
 int SpikeOrientation(const Room& room, int tx, int ty);
 
-// 방 묶음의 문 연결을 확인하고 targetRoom 을 채운다. 시작점이 있는 방은 정확히 하나여야 하고, 문이 가리키는 방은 묶음에 있어야 하며,
+// 방 묶음의 문 연결을 확인하고 targetRoom 을 채운다. 시작점이 있는 방은 정확히 하나여야 하고(시작점이 없는 방은 문이 없으면 어느 방과도 이어지지 않아도 된다), 문이 가리키는 방은 묶음에 있어야 하며,
 // 그 방의 반대쪽 문이 같은 칸 수를 차지하고(높이는 달라도 된다) 이 방을 가리켜야 한다. start 에 시작 방 인덱스를 돌려준다
 bool LinkRooms(std::vector<Room>& rooms, int& start, std::string& error);
 

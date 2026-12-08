@@ -57,6 +57,12 @@ struct Tuning {
     int respawnTicks = 90;
 };
 
-inline constexpr Tuning kTuning{};
+// 튜닝 기본값. 컴파일 시간 상수가 꼭 필요한 곳만 이 값을 쓴다
+inline constexpr Tuning kDefaultTuning{};
+
+// 실행 중 바꿀 수 있는 튜닝 저장소. 읽는 쪽은 kTuning 을 그대로 읽고, 쓰는 쪽은 디버그 패널뿐이다(테스트는 되돌리는 보호 객체로만 쓴다)
+inline Tuning gTuningStorage{};
+inline Tuning& MutableTuning() { return gTuningStorage; }
+inline const Tuning& kTuning = gTuningStorage;
 
 }  // namespace loomzero

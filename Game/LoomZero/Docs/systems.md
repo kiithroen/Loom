@@ -21,7 +21,7 @@
 |---|---|---|
 | `loomzero_sim` | `Room.*`, `World.*`, `WorldHost.cpp`, `CharacterAnim.*`, `Tuning.h` | 헤드리스 시뮬레이션. 테스트 실행 파일 `loom_tests_loomzero`(`Tests/LoomZeroTests.cpp`)도 링크한다 |
 | `loom_loomzero` | `Main.cpp`, `Renderer.*`, `Art.*`, `AtlasLayout.h` | 데스크톱 실행 파일, 웹 페이지(`loom_loomzero.html`), 안드로이드 공유 라이브러리(`loomzero` 플레이버, 앱 ID `com.loom.loomzero`) |
-| `loom_loomzero_capture` | `Capture.cpp`, `Renderer.*`, `Art.*` | 숨긴 창에서 정해진 입력으로 월드를 돌려 정해진 틱의 화면을 PNG 시트로 남긴다. 게임과 같은 HDR 캔버스·블룸과 UI 레이어로 그리고 화면 배율(`kFrameScale`)에서 최종 패스를 거친 화면을 찍는다. 사용은 `loom_loomzero_capture [slash\|shot\|hurt\|climb\|pit\|turret\|boss\|spike] <출력.png>` 이다. 장면은 아래와 같다 |
+| `loom_loomzero_capture` | `Capture.cpp`, `Renderer.*`, `Art.*` | 숨긴 창에서 정해진 입력으로 월드를 돌려 정해진 틱의 화면을 PNG 시트로 남긴다. 게임과 같은 HDR 캔버스·블룸과 UI 레이어로 그리고 화면 배율(`kFrameScale`)에서 최종 패스를 거친 화면을 찍는다. 사용은 `loom_loomzero_capture [slash\|shot\|hurt\|climb\|pit\|turret\|boss\|spike\|practice] <출력.png>` 이다. 장면은 아래와 같다 |
 
 캡처 장면:
 
@@ -34,6 +34,7 @@
 - `turret`: 고정한 작은 방(프로젝트 방을 읽지 않는다)에서 포대가 닫혀 있는 동안 일반 샷을 몇 발 쏴 튕기게 하고, 포대가 열릴 때까지 오른쪽으로 걸어 열린 포대가 부채꼴 탄을 쏘고 그 탄에 맞는 모습을 찍는다. 샷이 처음 튕긴 틱(과 조금 뒤), 포대가 열린 뒤, 적 탄이 처음 나온 틱(과 조금 뒤), 처음 맞은 틱을 찍는다. 샷이 튕기지 않았거나 포대가 탄을 쏘지 않으면 실패다
 - `boss`: `Boss` 방 왼쪽 문 앞에서 보스에게 샷을 쏘며 보스가 가까우면 뛴다. 보스가 걷는 동안 플레이어를 보스 바로 앞에 세워 뿔 찌르기를 끌어내고, 공격 상자가 처음 켜진 뒤 정해진 틱에(또는 정해진 틱에 이르면) 보스를 쓰러뜨린다. 보스 등장(체력 칸), 적 탄이 날아가는 모습, 뿔 찌르기가 시작된 틱과 공격 상자가 처음 켜진 틱(판정 테두리 포함), 쓰러진 뒤 폭발, 폭발이 끝나고 문이 열린 뒤를 찍는다. 보스가 나오지 않았거나, 살아 있는 동안 문이 늘 잠기지는 않았거나, 쓰러뜨린 뒤 처치가 적히고 문이 열리지 않거나, 보스가 쓰러지기 전에 플레이어가 쓰러지면 실패다. 뿔 찌르기가 나오지 않으면 그 장면만 건너뛴다
 - `spike`: 고정한 작은 방(프로젝트 방을 읽지 않는다)의 바닥 줄에 가시 띠, 천장에 가시 띠, 오른쪽 벽에 가시 띠가 있다. 플레이어가 오른쪽으로 달리다 바닥 가시 앞에서 뛰어 가시 위에 내려앉아 쓰러지고 다시 시작한다. 처음(가시 세 방향), 뛰는 동안, 쓰러진 틱과 폭발이 퍼지는 모습, 다시 시작한 뒤를 찍는다. 체력이 가득한 채 방 안에서 쓰러지고 다시 시작하지 않으면 실패다
+- `practice`: `Practice` 방으로 워프해(`WarpToRoom`) 무적·표적 무적을 켜고, 표적이 조준 탄을 쏘게 두고, 디버그 잡몹(Walker·Turret)을 띄운다. 플레이어가 Walker 쪽으로 걸으며 샷과 베기를 정해진 주기로 눌러, 표적·잡몹의 탄과 맞는 피해가 이어지는 모습을 찍는다. 워프·디버그 스폰이 실패하거나 적 탄·잡몹 피격이 한 번도 없으면 종료 코드 1이다
 
 빌드와 실행:
 
@@ -103,7 +104,7 @@
 |---|---|---|
 | 레벨 | 레벨 이름 | 방 이름(문 연결에 쓴다). 칸 크기 `kTileSize`, 너비 `kViewTilesX` 칸 이상, 높이 `kViewTilesY` 칸 이상 |
 | IntGrid 레이어 | `Collision` | 값 이름 `Solid` 고체, `OneWay` 원웨이 발판, `Door` 문, `Spike` 가시, `SlopeUpRight` 오른쪽이 높은 경사, `SlopeUpLeft` 왼쪽이 높은 경사, `GentleUpRightLow`·`GentleUpRightHigh` 오른쪽이 높은 완만한 경사의 아래·위 칸, `GentleUpLeftLow`·`GentleUpLeftHigh` 왼쪽이 높은 완만한 경사의 아래·위 칸, `HalfBlock` 반칸 블록. 0 은 빈칸이다. 값 번호는 정의가 정하고 이름으로 읽는다 |
-| Entities 레이어 | `Entities` | `Player` 플레이어 시작(레벨마다 하나까지), `Torch` 뒷벽 횃불(빈칸이고 그림과 점광원만 있다), `Walker`·`Turret`·`Boss` 스폰 지점(엔티티 이름이 스크립트 이름, 보스는 방마다 하나까지) |
+| Entities 레이어 | `Entities` | `Player` 플레이어 시작(레벨마다 하나까지), `Torch` 뒷벽 횃불(빈칸이고 그림과 점광원만 있다), `Entry` 디버그 워프 진입점(방마다 하나까지), `Walker`·`Turret`·`Boss`·`Dummy` 스폰 지점(엔티티 이름이 스크립트 이름, 보스는 방마다 하나까지) |
 | 레벨 필드 | `Left`·`Right`(String) | 왼쪽·오른쪽 문이 이어지는 방(레벨 이름) |
 | 타일셋 | `Tiles` | `../Assets/tileset.png`(격자 `kTileSize`, 여백·간격은 `tileset::kPadding`·`kSpacing`). 타일 레이어는 이 타일셋(격자·여백·간격·크기가 같은 것)만 쓴다 |
 | 타일 레이어 | `Back`, 그 밖의 이름 | 타일셋이 있는 레이어(Tiles 레이어, AutoLayer, 자동 레이어 규칙을 단 IntGrid)는 그리는 타일이다. `Back`(`kBackTileLayer`)은 뒷벽 패스, 나머지는 칸 패스이고 아래 레이어부터 레이어 안의 순서대로 쌓으며 뒤집기를 지킨다. 한 패스에 타일 레이어가 없으면 그 패스는 코드 오토타일이다(비어 있는 타일 레이어는 비어 있는 패스다) |
@@ -111,7 +112,7 @@
 - 엔티티가 놓인 칸은 엔티티 사각형의 아래 가운데 바로 위 픽셀이 든 칸이다. 기준점(pivot)·크기를 바꿔도 발이 놓인 칸이 그대로다. 그 칸은 빈칸이어야 한다
 - 보스 스폰은 방마다 하나까지이고(`Room::bossSpawn`), 보스 방은 바닥 줄(맨 아래 줄)에 빈칸이 없어야 한다. 보스가 구덩이로 떨어져 잠긴 방을 풀 수 없게 되는 일을 막으려고 읽을 때 거절한다
 - 스폰·횃불은 에디터에 놓은 순서와 상관없이 위에서 아래로, 줄마다 왼쪽에서 오른쪽 순서로 둔다. 스폰 순서가 같은 틱에 띄우는 순서다
-- 스폰 엔티티 표(글자, 스크립트, 보스 여부)는 `Room.cpp` 의 `kSpawnGlyphs` 에 있고, 모듈을 바꿀 때 `Player` 와 표의 스크립트가 모두 있는지 검사한다(없으면 그 모듈을 쓰지 않는다)
+- 스폰 엔티티 표(글자, 스크립트, 보스 여부, 캐릭터 시트 여부)는 `Room.cpp` 의 `kSpawnGlyphs` 에 있고, 시트가 없는 항목(`Dummy`)은 캐릭터 시트를 읽지 않고 그림도 임시 사각형이다.  모듈을 바꿀 때 `Player` 와 표의 스크립트가 모두 있는지 검사한다(없으면 그 모듈을 쓰지 않는다)
 - 타일 레이어의 타일은 번호가 타일셋 안이고, 그림 위치(src)가 번호의 칸과 같으며, 방과 겹쳐야 한다. 타일·레이어 투명도는 읽지 않는다. 지금 `LoomZero.ldtk` 에는 타일 레이어가 없어 모든 방을 코드 오토타일로 그린다
 - 타일셋이 없는 다른 레이어와 필드는 읽지 않는다. 문 연결은 필드로만 정하고 월드 보기의 레벨 위치는 쓰지 않는다(에디터에서는 이어지는 두 문의 아래끝이 같은 높이에 오게 레벨을 놓는다). 레벨을 따로 저장하는 설정, 여러 월드, 레이어 오프셋은 읽기가 실패한다
 - 그림(`Room::IsSolid`, 코드 오토타일)은 방 왼쪽·오른쪽·아래 바깥을 고체, 위쪽 바깥을 빈칸으로 본다. 가시도 고체이지만 돌(`Room::IsWall`)은 아니다. 물리(`Room::ShapeAt`)는 아래 바깥도 빈칸으로 보므로 바닥 줄의 빈칸이 구덩이다(아래 "물리")
@@ -123,7 +124,7 @@
 
 테스트는 방을 텍스트로 적는다(`ParseRoom`, `World::LoadRooms`). LDtk 레벨과 같은 검사를 거쳐 같은 `Room` 이 된다. 첫 빈 줄까지가 지도(`kViewTilesY` 줄 이상)이고, 그 뒤가 연결 줄이다. 끝의 빈 줄은 무시한다.
 
-- 지도는 모든 줄의 길이가 같고 너비는 `kViewTilesX` 이상이다. `#` 고체, `=` 원웨이 발판, `/` 오른쪽이 높은 경사, `\` 왼쪽이 높은 경사, `r`·`R` 오른쪽이 높은 완만한 경사의 아래·위 칸, `l`·`L` 왼쪽이 높은 완만한 경사의 아래·위 칸, `_` 반칸 블록, `^` 가시, `|` 문, `.` 빈칸, `*` 뒷벽 횃불, `P` 플레이어 시작(한 개까지), `w` `Walker`·`t` `Turret`·`B` `Boss` 스폰 지점이다
+- 지도는 모든 줄의 길이가 같고 너비는 `kViewTilesX` 이상이다. `#` 고체, `=` 원웨이 발판, `/` 오른쪽이 높은 경사, `\` 왼쪽이 높은 경사, `r`·`R` 오른쪽이 높은 완만한 경사의 아래·위 칸, `l`·`L` 왼쪽이 높은 완만한 경사의 아래·위 칸, `_` 반칸 블록, `^` 가시, `|` 문, `.` 빈칸, `*` 뒷벽 횃불, `P` 플레이어 시작(한 개까지), `w` `Walker`·`t` `Turret`·`B` `Boss`·`d` `Dummy` 스폰 지점, `E` 디버그 워프 진입점(한 개까지)이다
 - 연결 줄은 빈 줄이거나 `left = 방이름`·`right = 방이름`(문이 있는 쪽에만, 꼭)이다. 지도 바로 뒤에 빈 줄 없이 적은 연결 줄은 지도 줄로 읽혀 줄 길이 오류가 난다
 
 ## 방 전환
@@ -151,7 +152,7 @@
   - 땅 베기: 땅에서 시작한 베기가 도는 동안 좌우 속도는 0 이다. 베는 동안은 입력으로 바라보는 쪽을 바꾸지 않는다(공중 베기도 같다)
 - 벽 미끄럼이 켜져 있으면 낙하 속도의 한도가 `maxFallSpeed` 대신 `wallSlideSpeed` 다. 오르는 속도는 자르지 않는다. 벽 미끄럼 중에는 벽 반대쪽을 본다
 - 벽은 옆으로 1픽셀 옮기면 막히는 것이다(`framework::BlockedBeside`). 원웨이는 벽이 아니다
-- 튜닝 값은 `Tuning.h` 의 `kTuning` 이다. 테스트는 이 값으로 기대(점프 높이, 대시 거리, 밀림 거리 등)를 계산한다
+- 튜닝 값은 `Tuning.h` 의 `kTuning` 이다. `kTuning` 은 전역 저장소(`MutableTuning()`)를 가리키는 읽기 전용 참조이고, 쓰는 곳은 디버그 패널뿐이다(`kDefaultTuning` 이 기본값). 테스트는 이 값으로 기대(점프 높이, 대시 거리, 밀림 거리 등)를 계산하고, 값을 바꾸는 시험은 끝나면 되돌리는 보호 객체를 쓴다
 
 ## 샷과 잡몹 체력
 
@@ -184,12 +185,13 @@
 ## 플레이어 체력과 피격
 
 - 플레이어 체력은 `playerMaxHp` 로 시작한다. 잡몹은 스크립트가 `SetContactDamage` 로 정한 피해가 0 보다 크면 몸통이나 켜진 공격 상자가 겹친 플레이어를 같은 피해로 맞힌다. 공격 상자는 지난 틱 끝에 그린 프레임으로 잰다. 잡몹 테이블 순서로 처음 겹친 잡몹 하나에만 맞는다. 겹친 잡몹이 없으면 쏜 순서로 처음 겹친 적 탄 하나에만 맞고, 맞힌 탄은 사라진다
+- 연습 설정의 `godMode` 가 켜져 있으면 접촉·적 탄 피격과 가시 즉사를 모두 건너뛴다(구덩이 낙사는 그대로다)
 - 맞으면 체력이 그 피해만큼 줄고 맞은 쪽을 보며 위로 `hurtLiftSpeed` 로 튄다. `hurtTicks` 틱 동안 입력 대신 뒤로 `hurtKnockSpeed` 로 밀리고, 대시·벽점프 밀림·벽 미끄럼·베기는 버린다. 스크립트는 다음 틱에 `Hurt` 이벤트를 받는다
 - 맞은 뒤 `invulnTicks` 틱 동안은 다시 맞지 않는다(그동안 적 탄은 플레이어를 지나가고 사라지지 않는다). 겹친 채로 있으면 맞은 틱 뒤 `invulnTicks + 1` 번째 틱에 다시 맞는다
 - 맞으면(쓰러지는 피격 포함) 화면에 피격 색수차를 건다. 세기는 `hurtAberrationPx` 에서 `hurtAberrationTicks` 틱 동안 0 까지 줄고(`framework::FxPulse`, 문 전환 중에도 줄며 다시 시작하면 지운다), 그릴 때마다 지금 세기를 캔버스 출력에 넘긴다(`framework::SetAberration`)
 - 체력이 0 이하가 되면 쓰러진다. 몸통 가운데에 폭발을 남기고 플레이어 스크립트 인스턴스를 지운다. 쓰러진 틱 뒤 `respawnTicks` 번째 틱에 다시 시작한다
 - 가시: 몸통이 가시 칸의 면에 닿으면 즉사한다. 몸통을 위아래로 1픽셀(가로 범위는 그대로)이나 좌우로 1픽셀(세로 범위는 그대로) 넓힌 사각형이 가시 칸과 겹치면 닿은 것이다. 그래서 가시 위에 서거나, 가시 벽을 밀거나, 천장 가시에 머리를 부딪치면 쓰러지고, 모서리만 맞닿은 대각선 접촉은 닿은 것이 아니다. 맞고 무적(`invulnTicks > 0`)인 동안은 가시에 닿아도 쓰러지지 않고, 무적이 끝난 다음 틱에 닿은 채면 쓰러진다. 쓰러지는 흐름은 체력이 다한 것과 같다(체력 0, 몸통 가운데에 폭발, 피격 색수차, 같은 다시 시작). 구덩이 판정 바로 뒤에 보고, 문 전환 중이거나 이미 쓰러져 있으면 보지 않는다. 잡몹은 가시에 해를 입지 않는다
-- 몸통 전체가 방 아래로 빠지면(몸통 위끝이 방 아래끝 아래) 무적이어도 쓰러진다(효과 틱 바로 뒤). 체력을 0 으로 하고 체력이 다한 것과 같은 흐름으로 다시 시작한다. 폭발은 보이는 자리인 몸통 x, 방 아래끝에서 반 칸 위에 남기고, 피격 색수차는 걸지 않는다
+- 몸통 전체가 방 아래로 빠지면(몸통 위끝이 방 아래끝 아래) 무적이어도 쓰러진다(효과 틱 바로 뒤). 체력을 0 으로 하고 체력이 다한 것과 같은 흐름으로 다시 시작한다(연습 설정의 무적에서도 쓰러진다). 폭발은 보이는 자리인 몸통 x, 방 아래끝에서 반 칸 위에 남기고, 피격 색수차는 걸지 않는다
 - 다시 시작하는 자리는 마지막으로 문 전환을 마친 자리(처음에는 시작점)다. 체력을 채우고 스크립트를 새로 띄우며, 잡몹·샷·적 탄·폭발을 지우고 그 방의 범위 안 스폰 지점에서 잡몹을 새로 띄운다(아래 "보스"). `Reset` 은 다시 시작 자리를 시작점으로 되돌린다
 
 ## 보스
@@ -204,9 +206,20 @@
 
 - 카메라는 축마다 플레이어 몸통 가운데를 HUD 아래 방 영역(`kVirtualWidth` x `kViewHeight`)의 가운데에 두고, 방 밖을 비추지 않게 자른 뒤 정수 픽셀로 반올림한다(`CameraX`, `CameraY` 는 HUD 바로 아래에 오는 월드 y). 방 크기가 화면과 같은 축은 0 이다. 스크롤 중에도 틱마다 반올림한다
 - 렌더러는 카메라 x·y 를 타일·문·횃불·잡몹·샷·폭발과 점광원에 똑같이 빼서 그리고, 방 영역에 걸치지 않은 타일·횃불은 건너뛴다
-- 잡몹이 사는 범위는 카메라 화면을 좌우로 `cullMargin`, 위아래로 `cullMarginY` 만큼 넓힌 범위다. 보스가 아닌 잡몹 중 밖으로 나간 것과 몸통 전체가 방 아래로 빠진(구덩이) 것은 폭발 없이 `ObjectTable::Despawn` 하고, 순회를 마친 뒤 `Compact` 로 칸을 걷어 낸다
+- 잡몹이 사는 범위는 카메라 화면을 좌우로 `cullMargin`, 위아래로 `cullMarginY` 만큼 넓힌 범위다. 보스가 아닌 잡몹 중 밖으로 나간 것(디버그로 띄운 잡몹은 제외)과 몸통 전체가 방 아래로 빠진(구덩이) 것은 폭발 없이 `ObjectTable::Despawn` 하고, 순회를 마친 뒤 `Compact` 로 칸을 걷어 낸다
 - 스폰 지점(칸 가운데)은 같은 범위 밖에 있다가 안으로 들어올 때, 그 지점에서 띄운 잡몹이 살아 있지 않으면 잡몹을 하나 띄운다. 지점이 범위 안에 머무는 동안에는 다시 띄우지 않는다. 쓰러뜨린 잡몹의 지점도 범위를 벗어났다가 다시 들어와야 다시 띄운다. 쓰러뜨린 보스의 지점은 띄우지 않는다. 지점은 잡몹을 인스턴스 번호로 가리킨다(`Compact` 가 인덱스를 바꾼다). 잡몹은 나타날 때 플레이어 쪽을 본다
 - 문으로 방을 옮기거나, 방 묶음을 바꾸거나, `Reset` 하면 `DespawnAll` 로 잡몹을 모두 지운다. `Reset` 은 시작 방으로 돌아간다
+
+## 연습 방과 디버그 API
+
+디버그 패널과 테스트가 쓰는 `World` 의 공개 API다. 게임 규칙은 바꾸지 않고 연습 설정이 꺼진 기본값에서는 아무 영향이 없다.
+
+- 연습 방: 레벨 `Practice` 는 문·시작점·보스가 없고 `Entry` 엔티티(`Room::entryTx`·`entryTy`)와 `Dummy` 스폰이 하나씩 있다. 다른 방의 문이 이어지지 않으며 `WarpToRoom` 으로만 간다. 바닥은 전부 고체이고 가시가 없다. 벽점프 통로, 경사, 원웨이 발판, 횃불이 있다
+- 방 이동: `FindRoomIndex(name)` 은 이름의 방 번호(없으면 -1), `WarpToRoom(index)` 는 그 방의 `Entry`(없으면 시작점, 문, 바닥 가운데 차례)에 플레이어를 세우고 방을 새로 띄운다. 연습 설정·어빌리티·피해 기록은 남는다
+- 어빌리티(`Ability`): `Buster`·`ChargeShot`·`Dash`·`WallJump`·`Saber`·`SaberCombo`·`AirSlash`. 기본은 모두 켜짐이고 `HasAbility`·`SetAbility` 로 읽고 쓴다. 꺼진 어빌리티는 `Player.loom` 이 그 입력을 받지 않는 것으로 막는다(호스트 함수 `HasAbility(ability)` 와 호스트 enum `Ability`). 충전은 `Buster` 와 `ChargeShot` 이 모두 켜져야 하고, 공중 베기는 `Saber` 와 `AirSlash`, 2연타는 `SaberCombo` 가 필요하다. 벽 미끄럼은 `WallJump` 를 따른다
+- 연습 설정(`PracticeSettings`, `Practice()`·`MutablePractice()`): `godMode`, `mobsInvincible`(잡몹이 맞아도 체력이 줄지 않고 피해 기록만 남는다), 표적 설정(`dummyHp`, `dummyContactDamage`, `dummyFire`(`DummyFire`: 없음·직선·조준·부채꼴), `dummyFireIntervalTicks`, `dummyShotSpeed`, `dummyShotDamage`, `dummySpreadCount`, `dummySpreadDeg`). 표적 스크립트 `Dummy.loom` 이 호스트 getter(`DummyHp`·`DummyContactDamage`·`DummyFireMode`·`DummyFireIntervalTicks`·`DummyShotSpeed`·`DummyShotDamage`·`DummySpreadCount`·`DummySpreadDeg`)로 읽으므로 체력은 나타날 때, 나머지는 다음 주기부터 반영된다. 설정은 `Reset`·다시 시작·스크립트 다시 읽기에도 남는다
+- 피해 기록(`DamageLog()`, `DamageRecord`: 틱, 피해, 원인(`DamageSource`), 잡몹 인스턴스): 최근 `kDamageLogTicks` 틱의 잡몹 피해다. `Reset`·`ClearDamageLog` 만 지운다. 연습 설정 `mobsInvincible` 로 피해가 막혀도 기록한다
+- 잡몹 제어: `SpawnDebugMob(script, x, feetY)`(스크립트가 있는 스폰 항목만, 실패하면 거짓), `DespawnAllMobs`, `KillAllMobs`(보스 처치 처리 포함), `SetMobHp(index, hp)`(1 이상으로 맞추고 최대 체력이 모자라면 함께 올린다), `SetPlayerHp(hp)`(1 이상 최대 체력 이하로 맞춘다), `SetRespawnHere()`(지금 자리를 다시 시작 자리로). 디버그 잡몹은 스폰 지점이 없고 카메라 밖에서도 지우지 않는다
 
 ## 호스트 함수
 
@@ -246,6 +259,8 @@
 | `StopAnim()` | 플레이어·잡몹 | 스크립트가 튼 태그를 풀어 상태로 고른 태그로 돌아간다 |
 | `WaitAnim(string tag)` | 플레이어·잡몹 | `PlayAnim(tag)` 하고 그 태그가 끝나거나 다른 태그로 바뀔 때까지 멈춘다. 대기가 끊기면(`go`·`watch`·이벤트 다시 시작·Despawn) 덮어쓰기를 푼다 |
 | `WaitAttack(string tag, int damage)` | 플레이어 | 베기. 위 "베기" |
+| `HasAbility(Ability ability)` | 전역 | 그 어빌리티가 켜져 있는지. 값은 호스트 enum `Ability` |
+| `DummyHp()` 등 `Dummy*` getter | 전역 | 표적 연습 설정을 읽는다(`DummyHp`·`DummyContactDamage`·`DummyFireMode`(호스트 enum `DummyFire`)·`DummyFireIntervalTicks`(1 이상)·`DummyShotSpeed`·`DummyShotDamage`·`DummySpreadCount`·`DummySpreadDeg`) |
 
 self 동사는 `framework::BindSelf`, 속성은 `framework::BindObjectProperty` 로 건다. 애니메이션 동사는 시트를 읽지 않았으면 아무것도 하지 않고(`WaitAnim` 은 바로 끝난다), 시트에 없는 태그를 받으면 런타임 오류다. 그래서 `PlayAnim`·`LoopAnim` 은 `loom::HostFunction` 을 직접, `WaitAnim`·`WaitAttack` 은 `BindWait` 로 건다. 표준 라이브러리(`loom::AddStandardLibrary`)를 먼저 등록한다. 표준 라이브러리의 스크립트 난수(`RandomInt` 등)는 `Reset` 이 `SetSeed` 로 정한 시드로 되돌리고, 쓰러진 뒤 다시 시작할 때는 수열을 이어 간다. 실행 파일은 시작할 때와 리셋할 때 새 시드를 넣고, 테스트·캡처는 기본 시드로 고정한다.
 
@@ -259,9 +274,11 @@ self 동사는 `framework::BindSelf`, 속성은 `framework::BindObjectProperty` 
   - 공중에서 벽 쪽으로 누르면 `WallSlide` 로 가서 `SetWallSlide` 를 켜고, 나갈 때 끈다
   - `Ground`·`Dashing` 에서 `AttackPressed` 면 `Slash1`, `Air` 에서는 `AirSlash` 로 간다. `Slash1` 은 `WaitAttack("slash1", SLASH1_DAMAGE)` 가 끝나기 전에 공격 누름이 있었으면 `Slash2`, 아니면 `Ground` 로 간다. `Slash2` 는 끝나면 `Ground` 로 간다. `AirSlash` 는 끝나면 `Air` 로 간다. 땅 베기 중에 땅을 벗어나면 `Air`, 공중 베기 중에 착지하면 `Ground` 로 가며 이 `go` 가 대기를 끊어 베기도 끝난다. 베는 동안 점프 누름은 버퍼에 쌓여 `Ground` 로 돌아간 뒤 뛴다
   - `Hurt` 이벤트를 받으면 `Hurt` 로 가서 밀림이 끝날 때까지(`IsHurt`) 점프 누름·뗌과 샷 누름을 받지 않는다. 모으던 충전은 이어 간다
+  - 어빌리티가 꺼지면 해당 입력을 받지 않는다(위 "연습 방과 디버그 API"). 꺼도 이미 진행 중인 동작은 끝까지 간다
   - 어느 상태에서나 쏜다(베는 동안과 `Hurt` 는 일반 샷 누름을 받지 않는다). 샷 키를 누르면 바로 `Fire(false)` 하고 누른 틱을 센다. 오래 누를수록 충전 단계를 1, 2 로 올리고(`SetCharge`), 다 모은 채 떼면 `Fire(true)` 한다. 충전 시간(`CHARGE_START`·`CHARGE_FULL`)은 스크립트 상수다
 - `Walker`: 나타날 때 `SetHp`·`SetContactDamage` 로 체력과 접촉 피해(`HP`·`DAMAGE`)를 정하고, 바닥을 걷다가(`SPEED`) 벽(`BlockedAhead`)이나 낭떠러지(`LedgeAhead`) 앞에서 돈다
 - `Turret`: 제자리에 있다. `Closed` 에서 막은 채(`SetGuard`) 잠시 기다린 뒤 플레이어가 정해진 거리 안에 오고 고체에 가리지 않으면(`LineOfSight`, 포대 가운데에서 플레이어 몸통 가운데까지) `Open` 으로 가서, 막기를 풀고 여는 태그 `open` 이 끝날 때까지 기다린 뒤(`WaitAnim`) 플레이어 쪽으로 부채꼴 탄을 쏜 다음 다시 `Closed` 로 간다. 쏘기까지의 틈은 시트의 `open` 프레임 길이가 정한다
+- `Dummy`: 연습 표적. 나타날 때 `DummyHp()` 로 체력을 정하고, 주기마다 접촉 피해를 다시 정하고 플레이어 쪽을 본 뒤 간격을 기다려 설정한 방식(직선·조준·부채꼴, 없음이면 쏘지 않는다)으로 쏜다
 - `Boss`(횡스크롤 샘플에서 가져온 임시 보스): `Intro` 에서 크기·체력·접촉 피해를 정하고 잠시 기다린 뒤 `Phase1` 로 간다
   - `Phase1`: 플레이어 쪽으로 걷기 → 뛰어들기(`HopAtPlayer`, 플레이어가 `RAM_RANGE` 안이면 대신 `WaitAnim("ram")` 뿔 찌르기) → 부채꼴 탄을 되풀이한다. 이 고리를 `watch (self.Hp * 2 <= self.MaxHp)` 로 감싸서, 체력이 절반 이하가 되면 하던 일을 그 자리에서 끊고 `else` 에서 `Enrage` 로 간다
   - `Enrage`: 잠시 막기를 켜고(샷을 튕겨 낸다) 몸부림친 뒤 `Phase2` 로 간다

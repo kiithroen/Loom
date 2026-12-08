@@ -26,6 +26,47 @@ inline constexpr int kVirtualWidth = kViewTilesX * kTileSize;
 inline constexpr int kViewHeight = kViewTilesY * kTileSize;
 inline constexpr int kVirtualHeight = kHudHeight + kViewHeight;
 
+// 스크립트가 HasAbility 로 묻는 어빌리티. 연습 설정이 켜고 끄며, 진행(보상) 체계가 생기기 전까지 모두 켜져 있다
+enum class Ability { Buster, ChargeShot, Dash, WallJump, Saber, SaberCombo, AirSlash };
+inline constexpr int kAbilityCount = 7;
+// 호스트 enum Ability 의 멤버 이름이자 패널 표시 이름
+const char* AbilityName(Ability ability);
+
+// 연습용 표적(Dummy 스크립트)이 쏘는 방식
+enum class DummyFire { None, Straight, Aimed, Spread };
+inline constexpr int kDummyFireCount = 4;
+const char* DummyFireName(DummyFire fire);
+
+// 연습 설정. World 가 들고 Reset·Respawn·스크립트 다시 읽기에도 그대로 둔다. Dummy 스크립트는 호스트 getter 로 이 값을 읽는다.
+// 기본값은 여기 한 곳에서 정한다
+struct PracticeSettings {
+    // 켜면 잡몹·공격 상자·적 탄·가시가 플레이어에게 피해를 주지 않는다. 구덩이 낙사는 그대로 쓰러뜨린다
+    bool godMode = false;
+    // 켜면 잡몹 피격은 번쩍임과 피해 기록만 남기고 체력을 깎지 않는다
+    bool mobsInvincible = false;
+    int dummyHp = 20;
+    int dummyContactDamage = 0;
+    DummyFire dummyFire = DummyFire::None;
+    int dummyFireIntervalTicks = 60;
+    float dummyShotSpeed = 90.0f;  // px/s
+    int dummyShotDamage = 1;
+    int dummySpreadCount = 3;
+    float dummySpreadDeg = 20.0f;
+};
+
+// 잡몹 피해의 출처(피해 기록)
+enum class DamageSource { Shot, ChargedShot, Saber, Debug };
+
+// 잡몹 피해 기록 한 건. mobInstance 는 맞은 잡몹의 인스턴스 번호다
+struct DamageRecord {
+    int64_t tick = 0;
+    int damage = 0;
+    DamageSource source = DamageSource::Shot;
+    int mobInstance = -1;
+};
+// 피해 기록이 남는 틱 수. DPS 계기판(10초 창)을 채우고도 남는 길이다
+inline constexpr int64_t kDamageLogTicks = 15 * framework::kTickRate;
+
 // 타일과 부딪는 몸통. 위치는 사각형 가운데(월드 픽셀), 속도는 초당 픽셀이다(Docs/coordinates.md)
 struct Body {
     float x = 0.0f;
@@ -77,6 +118,8 @@ struct Mob {
     int maxHp = 1;           // SetHp 가 hp 와 함께 정한다(보스 체력 칸, 페이즈 조건, 금 그림)
     int contactDamage = 0;   // 플레이어와 겹치면 주는 피해. 스크립트가 SetContactDamage 로 정한다
     bool boss = false;       // 보스 스폰에서 띄웠는지. 보스는 화면 밖으로 나가도 지우지 않는다
+    bool debug = false;      // 디버그로 띄웠는지(SpawnDebugMob). 스폰 지점이 없고 화면 밖으로 나가도 지우지 않지만 방 아래로 빠지면 지운다
+    std::string_view script;  // 띄운 스크립트 이름(SpawnGlyphs 표나 부하 시험의 정적 문자열). 시트 이름이기도 하다
     bool guarded = false;    // 켜져 있으면 맞은 플레이어 샷을 피해 없이 튕겨 낸다. 베기에는 듣지 않는다. 스크립트가 SetGuard 로 정한다
     bool stress = false;     // 부하 시험으로 띄운 Walker. 스폰 지점이 없다(spawnPoint = -1)
     CharacterAnim anim;      // 띄운 스크립트 이름의 시트로 묶고, World 가 틱 끝마다 MobAnimTag(스크립트가 덮었으면 그 태그)를 튼다
@@ -211,6 +254,34 @@ public:
     void WarpTo(int roomIndex, float x, float y);
     // 테스트·디버그용. index 칸 잡몹이 베기에 맞은 것처럼 체력을 깎는다(번쩍임, 쓰러짐 포함)
     void DamageMob(size_t index, int damage);
+    // 연습 방 디버그. script(SpawnGlyphs 표의 스크립트)의 잡몹을 몸통 가운데 x, 발 높이 feetY 에 띄운다. 플레이어 쪽을 보고,
+    // 스폰 지점에 묶이지 않으며(debug 표시), 화면 밖으로 나가도 지우지 않는다. 표의 보스 스크립트면 boss 로 띄워 HUD 체력 칸이 나오지만
+    // 방에 보스 스폰이 없으므로 문은 잠기지 않고 쓰러져도 보스 처치 기록은 남기지 않는다. 표에 없거나 모듈에 없는 스크립트면 false 다
+    bool SpawnDebugMob(std::string_view script, float x, float feetY);
+    // 잡몹을 폭발 없이 모두 지운다. 스폰 지점은 범위를 벗어났다 들어와야 다시 띄운다
+    void DespawnAllMobs();
+    // 잡몹을 모두 쓰러진 것처럼 지운다(폭발, 보스 스폰의 처치 기록). 피해 기록에는 남기지 않는다
+    void KillAllMobs();
+    // index 칸 잡몹의 체력을 hp(1 이상으로 자른다)로 정한다. 최대 체력은 hp 보다 작으면 hp 로 올린다
+    void SetMobHp(size_t index, int hp);
+    // 살아 있는 플레이어의 체력을 1..playerMaxHp 로 잘라 정한다. 쓰러져 있으면 아무것도 하지 않는다
+    void SetPlayerHp(int hp);
+    // 지금 방의 지금 플레이어 자리(몸통 가운데 x, 발 높이, 바라보는 쪽)를 다시 시작 자리로 삼는다. 문 전환 중에는 아무것도 하지 않는다
+    void SetRespawnHere();
+    // 방 이름의 인덱스. 없으면 -1
+    int FindRoomIndex(std::string_view name) const;
+    // roomIndex 방으로 플레이어를 옮기고 그 자리를 다시 시작 자리로 삼는다(WarpTo). 자리는 Entry 점, 없으면 플레이어 시작점, 없으면 왼쪽 문 안쪽,
+    // 없으면 오른쪽 문 안쪽, 없으면 방 아래 가운데 줄 바닥이다. 범위 밖 인덱스면 아무것도 하지 않는다
+    void WarpToRoom(int roomIndex);
+    // 어빌리티. 기본은 모두 켜져 있고 Reset·다시 시작·스크립트 다시 읽기에도 그대로다
+    bool HasAbility(Ability ability) const { return (abilities_ & (1u << static_cast<uint32_t>(ability))) != 0; }
+    void SetAbility(Ability ability, bool on);
+    // 연습 설정. 디버그 패널이 MutablePractice 로 쓴다
+    const PracticeSettings& Practice() const { return practice_; }
+    PracticeSettings& MutablePractice() { return practice_; }
+    // 최근 kDamageLogTicks 틱의 잡몹 피해 기록(오래된 것이 앞). Reset 이 지운다(다시 시작·문 전환은 지우지 않는다)
+    const std::vector<DamageRecord>& DamageLog() const { return damageLog_; }
+    void ClearDamageLog() { damageLog_.clear(); }
     // 부하 시험용. 지금 화면에서 설 수 있는 빈칸(아래가 고체·원웨이)을 왼쪽 위부터 돌아가며 Walker 를 count 마리 띄운다.
     // 스폰 지점에 묶이지 않고 상한도 보지 않는다. 띄운 수를 돌려준다(설 칸이 없거나 스크립트가 없으면 0)
     int SpawnStressMobs(int count);
@@ -227,7 +298,7 @@ public:
     // 그릴 때 쓰는 문 열림 정도(0 닫힘 ~ 1 열림). 지금 전환이 지나는 문만 열린다
     float DoorOpenAmount(int roomIndex, int side) const;
     const Player& PlayerState() const { return player_; }
-    // 잡몹을 띄운 스크립트 이름(시트 이름). 부하 시험 잡몹은 Walker 다
+    // 잡몹을 띄운 스크립트 이름(시트 이름). Mob::script 다. 부하 시험 잡몹은 Walker 다
     std::string_view MobScript(const Mob& mob) const;
     // 잡몹 그림을 좌우로 뒤집어 그리는지(시트는 오른쪽을 보고 그려져 있다). 포대는 늘 플레이어 쪽을 보고, 나머지는 바라보는 쪽을 본다
     bool MobDrawnFlipped(const Mob& mob) const;
@@ -294,7 +365,11 @@ private:
     void MoveShots();
     void MoveEnemyShots();
     bool OutOfView(float x, float y, float radius) const;
-    bool HitMob(size_t index, int damage);
+    // 잡몹에 damage 를 주고 피해 기록에 남긴다(무적이면 체력은 그대로). 쓰러졌으면 KillMob 하고 true 다
+    bool HitMob(size_t index, int damage, DamageSource source);
+    // 폭발을 남기고(보스는 귀퉁이까지, 보스 스폰이면 처치 기록) 잡몹을 지운다. 지운 칸은 부른 쪽이 Compact 로 걷어 낸다
+    void KillMob(size_t index);
+    void LogDamage(int damage, DamageSource source, int mobInstance);
     void CheckPlayerHits();
     void HurtPlayer(int damage, float sourceCenterX);
     // 플레이어 몸통이 가시 칸의 면에 닿는지. 몸통을 위아래나 좌우로 1픽셀 넓힌 사각형(다른 축은 그대로)이 가시 칸과 겹치면 닿은 것이고,
@@ -336,6 +411,9 @@ private:
     framework::FxPulse aberration_;      // 문 전환 중에도 줄어든다. Respawn 이 지운다
     std::vector<SpawnState> spawnStates_;  // 지금 방 spawns 와 같은 순서
     RespawnPoint respawn_;
+    uint32_t abilities_ = (1u << kAbilityCount) - 1;  // 켜진 어빌리티 비트
+    PracticeSettings practice_;
+    std::vector<DamageRecord> damageLog_;
     std::vector<uint8_t> bossDefeated_ = {0};  // rooms_ 와 같은 순서. Reset 이 지운다
     int cameraX_ = 0;
     int cameraY_ = 0;
