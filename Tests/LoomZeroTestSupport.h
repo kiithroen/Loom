@@ -627,6 +627,7 @@ inline LdtkLevel LdtkLevelFromText(std::string_view name, std::string_view text)
                 case '*': level.entities.push_back(LdtkEntityAt("Torch", tx, ty, 0.0f, 0.0f)); break;
                 case 'w': level.entities.push_back(LdtkEntityAt("Walker", tx, ty, 0.5f, 1.0f)); break;
                 case 't': level.entities.push_back(LdtkEntityAt("Turret", tx, ty, 0.5f, 1.0f)); break;
+                case 'f': level.entities.push_back(LdtkEntityAt("Flyer", tx, ty, 0.5f, 1.0f)); break;
                 case 'd': level.entities.push_back(LdtkEntityAt("Dummy", tx, ty, 0.5f, 1.0f)); break;
                 case 'E': level.entities.push_back(LdtkEntityAt("Entry", tx, ty, 0.5f, 1.0f)); break;
                 case 'B': level.entities.push_back(LdtkEntityAt("Boss", tx, ty, 0.5f, 1.0f, 2 * kTileSize, 2 * kTileSize)); break;
@@ -749,6 +750,8 @@ inline constexpr std::string_view kSlashRoom =
 
 // 방 스폰 글자가 띄우는 Turret 의 빈 스크립트. 실제 스크립트를 쓰지 않는 모듈이 SpawnGlyphs 의 모든 스크립트를 갖추게 붙인다
 inline constexpr std::string_view kDummyTurretScript = "\nscript Turret { initial state Idle { } }\n";
+// 같은 까닭의 Flyer 빈 스크립트
+inline constexpr std::string_view kDummyFlyerScript = "\nscript Flyer { initial state Idle { } }\n";
 // 같은 까닭의 Boss 빈 스크립트
 inline constexpr std::string_view kDummyBossScript = "\nscript Boss { initial state Idle { } }\n";
 // 같은 까닭의 Dummy 빈 스크립트
@@ -786,6 +789,7 @@ inline bool MakeSlashWorld(loomzero::World& world, std::string_view room, std::s
     std::string module((std::istreambuf_iterator<char>(file)), std::istreambuf_iterator<char>());
     module += walker;
     module += kDummyTurretScript;
+    module += kDummyFlyerScript;
     module += kDummyBossScript;
     module += kDummyPracticeScript;
     module += DummyGimmickScripts();
@@ -948,6 +952,7 @@ inline bool LoadShooterModule(loomzero::World& world, ShooterOrder& order, std::
     std::string module((std::istreambuf_iterator<char>(file)), std::istreambuf_iterator<char>());
     module += kShooterWalkerScript;
     module += kDummyTurretScript;
+    module += kDummyFlyerScript;
     module += kDummyBossScript;
     module += kDummyPracticeScript;
     module += DummyGimmickScripts();

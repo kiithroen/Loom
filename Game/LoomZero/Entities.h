@@ -96,6 +96,16 @@ struct Mob {
     std::string_view script;  // 띄운 스크립트 이름(SpawnGlyphs 표나 부하 시험의 정적 문자열). 시트 이름이기도 하다
     bool guarded = false;    // 켜져 있으면 맞은 플레이어 샷을 피해 없이 튕겨 낸다. 베기에는 듣지 않는다. 스크립트가 SetGuard 로 정한다
     bool stress = false;     // 부하 시험으로 띄운 Walker. 스폰 지점이 없다(spawnPoint = -1)
+    // 비행. 켜져 있으면 중력을 받지 않고 바닥에 붙여 옮기지 않는다(World::MoveFlyingMob). 스크립트가 SetFlying 으로 정한다
+    bool flying = false;
+    // WaitFlyTo 가 건 곧은 비행. active 동안 물리 단계가 (x, y) 쪽으로 speed(px/s)로 옮기고, 남은 거리가 한 틱 이동 이하인 틱에 그 자리에 놓거나
+    // 지형에 막힌 틱에 속도를 0 으로 끄고 끝낸다. 비행 중이 아니면 쓰지 않는다
+    struct FlyMove {
+        bool active = false;
+        float x = 0.0f;
+        float y = 0.0f;
+        float speed = 0.0f;
+    } fly;
     CharacterAnim anim;      // 띄운 스크립트 이름의 시트로 묶고, World 가 틱 끝마다 MobAnimTag(스크립트가 덮었으면 그 태그)를 튼다
 };
 

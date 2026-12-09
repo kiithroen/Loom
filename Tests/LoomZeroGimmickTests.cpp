@@ -1178,6 +1178,7 @@ bool RunBreakableSlashOnceTest(std::string& reason) {
     std::string module((std::istreambuf_iterator<char>(file)), std::istreambuf_iterator<char>());
     module += kDummyWalkerScript;
     module += kDummyTurretScript;
+    module += kDummyFlyerScript;
     module += kDummyBossScript;
     module += kDummyPracticeScript;
     for (const loomzero::GimmickKind& kind : loomzero::GimmickKinds()) {

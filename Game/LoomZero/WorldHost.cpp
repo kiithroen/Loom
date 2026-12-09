@@ -87,7 +87,8 @@ void World::RegisterHost() {
     framework::BindSelf(host, "Walk(speed)", mobs_, [](Mob& m, double speed) { m.walkSpeed = static_cast<float>(speed); });
     framework::BindSelf(host, "Turn", mobs_, [](Mob& m) { m.body.facing = -m.body.facing; });
     framework::BindSelf(host, "BlockedAhead", mobs_, [this](const Mob& m) { return WallAt(m.body, m.body.facing); });
-    framework::BindSelf(host, "LedgeAhead", mobs_, [this](const Mob& m) { return LedgeAhead(m.body); });
+    // 비행 잡몹은 떠 있으므로 낭떠러지가 없다
+    framework::BindSelf(host, "LedgeAhead", mobs_, [this](const Mob& m) { return !m.flying && LedgeAhead(m.body); });
 
     // 플레이어 원웨이 내려가기·대시·벽 미끄럼·벽점프. 언제 쓸지는 스크립트가 정한다
     framework::BindSelf(host, "HoldingDown", players, [](const Player& p) { return p.downHeld; });
@@ -155,7 +156,7 @@ void World::RegisterHost() {
     framework::BindSelf(host, "IsHurt", players, [](const Player& p) { return p.hurtTicks > 0; });
 
     // 보스용. Hp·MaxHp 는 잡몹 체력(페이즈 조건), SetSize 는 발 가운데를 그대로 두고 몸통 크기를 바꾼다.
-    // FacePlayer 는 플레이어 쪽을 보게 하고, Hop 은 서 있으면 위쪽 속도를 speed(px/s)로 정해 뛴다(뛰었는지 돌려준다)
+    // FacePlayer 는 플레이어 쪽을 보게 하고, Hop 은 서 있으면 위쪽 속도를 speed(px/s)로 정해 뛴다(뛰었는지 돌려준다. 비행 중이면 거짓)
     framework::BindObjectProperty(runtime_, "Hp", mobs_, [](const Mob& m) -> int64_t { return m.hp; });
     framework::BindObjectProperty(runtime_, "MaxHp", mobs_, [](const Mob& m) -> int64_t { return m.maxHp; });
     framework::BindSelf(host, "SetSize(w, h)", mobs_, [](Mob& m, double w, double h) {
@@ -167,7 +168,8 @@ void World::RegisterHost() {
     });
     framework::BindSelf(host, "FacePlayer", mobs_, [this](Mob& m) { m.body.facing = player_.body.x < m.body.x ? -1 : 1; });
     framework::BindSelf(host, "Hop(speed)", mobs_, [](Mob& m, double speed) {
-        if (!m.body.grounded) {
+        // 비행 잡몹은 세로 속도를 비행 이동이 정하므로 뛰지 않는다
+        if (!m.body.grounded || m.flying) {
             return false;
         }
         m.body.vy = -static_cast<float>(speed);
@@ -518,6 +520,51 @@ void World::RegisterHost() {
         }
         return std::nullopt;
     }));
+
+    // 비행 잡몹. SetFlying 은 중력을 끄고 켠다. 바뀔 때 세로 속도와 진행 중인 WaitFlyTo 이동을 버리고, 켜면 바닥 여부를 끈다.
+    // WaitFlyTo 는 부른 비행 잡몹의 몸통 가운데를 pos 까지 speed(px/s)로 곧게 옮기고, 닿거나 지형에 막혀 이동이 끝날 때까지 멈춘다(MoveFlyingMob).
+    // 이미 그 자리이거나 speed 가 0 이하면 바로 끝나고, 대기가 끊기면(go·watch·잡몹이 사라짐) 이동을 버리고 속도를 0 으로 둔다.
+    // 비행이 꺼진 잡몹이 부르면 런타임 오류이고, 잡몹이 아닌 스크립트(플레이어·기믹)가 부르면 다른 잡몹 동사처럼 아무것도 하지 않고 바로 끝난다
+    framework::BindSelf(host, "SetFlying(on)", mobs_, [](Mob& m, bool on) {
+        if (m.flying == on) {
+            return;
+        }
+        m.flying = on;
+        m.fly.active = false;
+        m.body.vy = 0.0f;
+        if (on) {
+            m.body.grounded = false;
+        }
+    });
+    host.BindWait("WaitFlyTo(pos, speed)", [this](loom::HostSelf self, loom::Vec2 pos, double speed) -> loom::WaitResult<> {
+        Mob* m = mobs_.Find(self.id);
+        if (m == nullptr) {
+            return loom::WaitResult<>::Done();
+        }
+        if (!m->flying) {
+            return loom::WaitResult<>::Fail("WaitFlyTo: 비행이 꺼진 잡몹이다(먼저 SetFlying(true) 를 부른다)");
+        }
+        const auto x = static_cast<float>(pos.x);
+        const auto y = static_cast<float>(pos.y);
+        if (speed <= 0.0 || (m->body.x == x && m->body.y == y)) {
+            return loom::WaitResult<>::Done();
+        }
+        m->fly = {true, x, y, static_cast<float>(speed)};
+        // 대기 중에 잡몹이 사라지거나 테이블 칸이 옮겨질 수 있으므로 번호로 다시 찾는다
+        const int id = self.id;
+        return loom::WaitResult<>::Pending(
+            [this, id] {
+                const Mob* flying = mobs_.Find(id);
+                return flying == nullptr || !flying->fly.active;
+            },
+            [this, id] {
+                if (Mob* flying = mobs_.Find(id)) {
+                    flying->fly.active = false;
+                    flying->body.vx = 0.0f;
+                    flying->body.vy = 0.0f;
+                }
+            });
+    });
 }
 
 std::string World::GimmickOnlyError(std::string_view verb) { return std::string(verb) + " 는 기믹 스크립트에서만 부를 수 있다"; }

@@ -376,6 +376,9 @@ private:
     void MovePlayerBody(float maxFallSpeed);
     // 기믹을 타일과 상관없이 한 틱 옮기고 옮겨진 거리(dx, dy)를 남긴다. 플레이어보다 먼저 옮긴다
     void MoveGimmicks();
+    // 비행 잡몹(Mob::flying)을 중력 없이 타일 충돌(MoveBox)을 지키며 한 틱 옮긴다. WaitFlyTo 이동(Mob::fly) 중이면 목표 쪽으로, 아니면 가로는
+    // Walk 속도·세로는 0 으로 옮긴다. 이동 중 어느 축이든 지형에 막히거나 목표에 닿으면 그 틱에 이동을 끝내고 속도를 0 으로 둔다
+    void MoveFlyingMob(Mob& mob) const;
     bool WallAt(const Body& body, int side) const;
     bool LedgeAhead(const Body& body) const;
     // x 아래, 발 높이 근처의 바닥 높이(경사에서는 빗면). 바닥이 없으면 발 높이다

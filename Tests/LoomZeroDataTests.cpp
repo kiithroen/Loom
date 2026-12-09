@@ -273,11 +273,13 @@ bool RunLdtkMatchesTextTest(std::string& reason) {
     torches[torches.rfind("..#") + 1] = '*';
     std::string turrets(kPatrolRoom);
     turrets[turrets.rfind('w')] = 't';
+    std::string flyers(kPatrolRoom);
+    flyers[flyers.find('w')] = 'f';
     const std::string outdoor = std::string(kPatrolRoom) + "\nbackdrop = " + loomzero::Backdrops().front().name + "\n";
     const std::string locks = std::string(kPatrolRoom) + "\nlock = 10 1 5 4\nlock = 1 1 9 4\nlock = 0 5 20 5\n";
     const std::string checkpoints = std::string(kCheckpointFloorsRoom) + "\ncheckpoint = 14 5 1 3\ncheckpoint = 3 6 1 3\ncheckpoint = 9 2 2 3\n";
     const std::vector<std::vector<loomzero::RoomSource>> sets = {
-        DoorRooms(), {{"T", torches}}, {{"U", turrets}}, {{"P", std::string(kPatrolRoom)}}, {{"O", std::string(kOneWayRoom)}},
+        DoorRooms(), {{"T", torches}}, {{"U", turrets}}, {{"F", flyers}}, {{"P", std::string(kPatrolRoom)}}, {{"O", std::string(kOneWayRoom)}},
         {{"S", std::string(kSlopeRoom)}}, {{"G", std::string(kGentleSlopeRoom)}}, TallDoorRooms(),
         {{"Tall", std::string(kTallRoom)}}, {{"Pit", std::string(kPitRoom)}}, BossRooms(), {{"Out", outdoor}}, {{"Lock", locks}},
         {{"Check", checkpoints}}};
@@ -845,6 +847,7 @@ bool RunSpriteSheetErrorsTest(std::string& reason) {
         {"Walker.json", "", "", "Walker.json: 캐릭터 시트가 없다"},
         {"Walker.json", "{", "[", "Walker.json: "},
         {"Turret.json", "", "", "Turret.json: 캐릭터 시트가 없다"},
+        {"Flyer.json", "", "", "Flyer.json: 캐릭터 시트가 없다"},
     };
     for (const Case& c : cases) {
         g_fakeSheets.clear();

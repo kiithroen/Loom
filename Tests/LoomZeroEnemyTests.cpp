@@ -1,4 +1,5 @@
-// LoomZero 적 탄·피격 판정·포대 테스트: 적 탄과 지형·무적·우선순위·화면 밖 정리, 플레이어·잡몹 피격 슬라이스, 막기와 튕김, 포대 사격·시야·열림 애니메이션
+// LoomZero 적 탄·피격 판정·포대·비행 잡몹 테스트: 적 탄과 지형·무적·우선순위·화면 밖 정리, 플레이어·잡몹 피격 슬라이스, 막기와 튕김,
+// 포대 사격·시야·열림 애니메이션, 비행 물리와 WaitFlyTo, Flyer 행동·쓰러뜨리기·베기 높이
 
 #include "LoomZeroTestSupport.h"
 
@@ -1089,6 +1090,679 @@ bool RunTurretOpenAnimTest(std::string& reason) {
     return NoRuntimeErrors(world.RuntimeErrors(), reason);
 }
 
+
+// --- 비행 잡몹 -------------------------------------------------------------------------------------------------
+
+// 시험이 비행 시험 잡몹에 주는 명령과 스크립트가 알린 횟수. 월드보다 오래 살아야 한다
+struct FlyOrder {
+    bool on = true;         // 틱마다 SetFlying 에 넘긴다
+    bool go = false;        // 참인 틱에 WaitFlyTo(target, speed)를 건다
+    loom::Vec2 target{};
+    double speed = 0.0;
+    float walk = 0.0f;      // 틱마다 Walk 에 넘기는 속도(px/s, 바라보는 쪽 기준)
+    bool cancel = false;    // 참이면 watch 가 비행 대기를 끊는다
+    int arrived = 0;        // WaitFlyTo 가 돌아온 횟수
+    int cancelled = 0;      // watch 가 끊은 횟수
+};
+
+// 비행 시험 잡몹. 틱마다 비행·걷기를 명령대로 정하고, 명령이 오면 WaitFlyTo 를 건 뒤 돌아오면 알린다(명령 한 번에 한 번). 명령이 끊으라고 하면 그만둔다.
+// 체력은 시험 중 쓰러지지 않을 만큼 크게 잡은 자리 잡기 값이다
+constexpr std::string_view kFlyTestScript = R"(
+script Walker
+{
+    initial state Idle
+    {
+        enter
+        {
+            SetHp(100000);
+            watch (FlyCancel())
+            {
+                while (true)
+                {
+                    wait until FlyGo();
+                    WaitFlyTo(FlyTarget(), FlySpeed());
+                    FlyArrived();
+                    wait until !FlyGo();
+                }
+            }
+            else
+            {
+                FlyCancelled();
+            }
+        }
+
+        update
+        {
+            SetFlying(FlyOn());
+            Walk(FlyWalk());
+        }
+    }
+}
+)";
+
+// 비행 시험 잡몹이 방 가운데 높이 떠서 시작하는 방. 플레이어는 왼쪽 바닥에 선다
+constexpr std::string_view kFlyRoom =
+    "####################\n"
+    "#..................#\n"
+    "#..................#\n"
+    "#..................#\n"
+    "#.........w........#\n"
+    "#..................#\n"
+    "#..................#\n"
+    "#..................#\n"
+    "#.P................#\n"
+    "####################\n";
+
+constexpr float kCeilingBottom = 1.0f * kTileSize;
+constexpr float kLeftWallRight = 1.0f * kTileSize;
+
+// 실제 Player 스크립트에 비행 시험 잡몹을 붙여 kFlyRoom 에 띄우고 플레이어가 바닥에 설 때까지 돌린다
+bool MakeFlyWorld(loomzero::World& world, FlyOrder& order, std::string& reason) {
+    loom::Host& host = world.Host();
+    host.Bind("FlyOn", [&order]() { return order.on; });
+    host.Bind("FlyGo", [&order]() { return order.go; });
+    host.Bind("FlyTarget", [&order]() { return order.target; });
+    host.Bind("FlySpeed", [&order]() { return order.speed; });
+    host.Bind("FlyWalk", [&order]() { return static_cast<double>(order.walk); });
+    host.Bind("FlyCancel", [&order]() { return order.cancel; });
+    host.Bind("FlyArrived", [&order]() { order.arrived++; });
+    host.Bind("FlyCancelled", [&order]() { order.cancelled++; });
+    if (!MakeSlashWorld(world, kFlyRoom, reason, kFlyTestScript)) {
+        return false;
+    }
+    if (!StepUntilGrounded(world, Hold(0)) || LiveMobs(world) != 1) {
+        reason = "검사 배치가 틀렸다: 바닥에 서지 않았거나 잡몹이 하나 나오지 않았다";
+        return false;
+    }
+    // 잡몹 스크립트가 아직 한 번도 돌지 않았을 수 있으니 한 틱 더 돌려 비행 설정을 받게 한다
+    world.Step(Hold(0));
+    if ((*world.Mobs().begin()).flying != order.on) {
+        reason = "검사 배치가 틀렸다: 시험 잡몹이 비행 명령을 받지 않았다";
+        return false;
+    }
+    return true;
+}
+
+// 이번 틱에만 비행 이동을 명령하고 한 틱 돌린다
+void FlyStep(loomzero::World& world, FlyOrder& order, loom::Vec2 target, double speed) {
+    order.target = target;
+    order.speed = speed;
+    order.go = true;
+    world.Step(Hold(0));
+    order.go = false;
+}
+
+const loomzero::Mob& FirstMob(const loomzero::World& world) { return *world.Mobs().begin(); }
+
+// 비행은 중력을 받지 않고(떠서 그대로 머문다), 걸어도 벽을 지나지 않고 벽 면에 멈춘다. 비행을 끄면 다시 떨어져 바닥에 선다
+bool RunFlyingMobPhysicsTest(std::string& reason) {
+    loomzero::World world;
+    FlyOrder order;
+    if (!MakeFlyWorld(world, order, reason)) {
+        return false;
+    }
+    const loomzero::Mob& mob = FirstMob(world);
+    const float y0 = mob.body.y;
+    const float x0 = mob.body.x;
+    if (!mob.flying || mob.body.grounded || Bottom(mob.body) >= kFloorTop) {
+        reason = "검사 배치가 틀렸다: 시험 잡몹이 떠서 비행하고 있지 않다";
+        return false;
+    }
+    for (int t = 0; t < kStayTicks; ++t) {
+        world.Step(Hold(0));
+        if (mob.body.y != y0 || mob.body.x != x0 || mob.body.vy != 0.0f || mob.body.grounded) {
+            reason = "비행 잡몹이 제자리에 머물지 않고 움직였다(중력을 받았다)";
+            return false;
+        }
+    }
+    // 바라보는 쪽(플레이어가 있는 왼쪽)으로 걸어 왼쪽 벽까지 간다. 한 틱 이동은 자리 잡기 값이다
+    if (mob.body.facing != -1) {
+        reason = "검사 배치가 틀렸다: 시험 잡몹이 왼쪽을 보지 않는다";
+        return false;
+    }
+    order.walk = 2.5f * static_cast<float>(framework::kTickRate);
+    bool reached = false;
+    for (int t = 0; t < kTickLimit && !reached; ++t) {
+        world.Step(Hold(0));
+        if (Left(mob.body) < kLeftWallRight - kEps || mob.body.y != y0) {
+            reason = "비행 잡몹이 벽을 지나갔거나 걷는 동안 높이가 바뀌었다";
+            return false;
+        }
+        reached = std::fabs(Left(mob.body) - kLeftWallRight) <= kEps;
+    }
+    for (int t = 0; reached && t < kStayTicks; ++t) {
+        world.Step(Hold(0));
+        if (std::fabs(Left(mob.body) - kLeftWallRight) > kEps || mob.body.vx != 0.0f || mob.body.y != y0) {
+            reason = "벽에 막힌 비행 잡몹이 벽 면에 머물지 않거나 막힌 축 속도가 0 이 아니다";
+            return false;
+        }
+    }
+    if (!reached) {
+        reason = "비행 잡몹이 걸어서 벽 면에 닿지 않았다";
+        return false;
+    }
+    order.walk = 0.0f;
+    order.on = false;
+    if (!StepUntilGrounded(world, Hold(0)) || mob.flying) {
+        reason = "플레이어 착지 대기가 틀렸다";
+        return false;
+    }
+    for (int t = 0; t < kTickLimit && !mob.body.grounded; ++t) {
+        world.Step(Hold(0));
+    }
+    if (!mob.body.grounded || std::fabs(Bottom(mob.body) - kFloorTop) > kEps) {
+        reason = "비행을 끈 잡몹이 떨어져 바닥에 서지 않았다";
+        return false;
+    }
+    return NoRuntimeErrors(world.RuntimeErrors(), reason);
+}
+
+// WaitFlyTo 는 곧게 speed 로 날아 남은 거리가 한 틱 이동 이하인 틱에 목표 좌표에 정확히 놓고 끝난다. 지나치지 않고, 끝난 뒤 그 자리에 머문다.
+// 이미 그 자리면 멈추지 않고 바로 끝난다
+bool RunWaitFlyToArrivesTest(std::string& reason) {
+    loomzero::World world;
+    FlyOrder order;
+    if (!MakeFlyWorld(world, order, reason)) {
+        return false;
+    }
+    const loomzero::Mob& mob = FirstMob(world);
+    // 목표 거리와 속도는 자리 잡기 값이다. 걸리는 틱 수(거리 / 한 틱 이동)가 정수에 가깝지 않게 고른다
+    const float sx = mob.body.x;
+    const float sy = mob.body.y;
+    const loom::Vec2 target{sx + 37.3f, sy - 21.7f};
+    const double speed = 50.0;
+    const float tx = static_cast<float>(target.x);
+    const float ty = static_cast<float>(target.y);
+    const float step = PerTick(static_cast<float>(speed));
+    const float dist = std::sqrt((tx - sx) * (tx - sx) + (ty - sy) * (ty - sy));
+    const int expectedTicks = static_cast<int>(std::ceil(dist / step));
+    if (std::fabs(dist / step - std::round(dist / step)) < 0.1f) {
+        reason = "검사 배치가 틀렸다: 걸리는 틱 수가 정수에 너무 가깝다";
+        return false;
+    }
+    FlyStep(world, order, target, speed);
+    int ticks = 1;
+    float prevRemaining = dist;
+    while (mob.fly.active && ticks < kTickLimit) {
+        const float remaining = std::sqrt((tx - mob.body.x) * (tx - mob.body.x) + (ty - mob.body.y) * (ty - mob.body.y));
+        // 출발점에서 목표 쪽으로 곧게, 한 틱에 정확히 한 틱 이동만큼 다가간다(부동소수 오차만 허용)
+        const float along = ((mob.body.x - sx) * (tx - sx) + (mob.body.y - sy) * (ty - sy)) / dist;
+        if (std::fabs(prevRemaining - remaining - step) > 0.01f || along > dist || std::fabs(along + remaining - dist) > 0.01f) {
+            reason = "비행 중 " + std::to_string(ticks) + " 틱에 곧게 한 틱 이동만큼 다가가지 않았거나 목표를 지나쳤다";
+            return false;
+        }
+        prevRemaining = remaining;
+        world.Step(Hold(0));
+        ticks++;
+    }
+    if (ticks != expectedTicks || mob.body.x != tx || mob.body.y != ty || mob.body.vx != 0.0f || mob.body.vy != 0.0f) {
+        reason = "WaitFlyTo 가 " + std::to_string(ticks) + " 틱 만에 끝났거나(기대 " + std::to_string(expectedTicks) +
+                 ") 목표 좌표에 정확히 놓이지 않았거나 속도가 남았다";
+        return false;
+    }
+    // 물리 단계가 이동을 끝낸 틱의 다음 스크립트 단계에서 대기가 돌아온다
+    if (order.arrived != 0) {
+        reason = "도착한 물리 단계보다 먼저 대기가 돌아왔다";
+        return false;
+    }
+    world.Step(Hold(0));
+    if (order.arrived != 1) {
+        reason = "도착한 다음 틱에 WaitFlyTo 가 돌아오지 않았다";
+        return false;
+    }
+    for (int t = 0; t < kStayTicks; ++t) {
+        world.Step(Hold(0));
+        if (mob.body.x != tx || mob.body.y != ty) {
+            reason = "도착한 비행 잡몹이 그 자리에 머물지 않았다";
+            return false;
+        }
+    }
+    FlyStep(world, order, target, speed);
+    if (order.arrived != 2 || mob.fly.active || mob.body.x != tx || mob.body.y != ty) {
+        reason = "이미 그 자리인데 WaitFlyTo 가 같은 틱에 끝나지 않았다";
+        return false;
+    }
+    return NoRuntimeErrors(world.RuntimeErrors(), reason);
+}
+
+// 지형이 앞길을 막으면 WaitFlyTo 는 막힌 틱에 끝나고 속도를 0 으로 둔다. 벽, 천장(가로로는 더 갈 수 있어도), 바닥 모두 같다.
+// 대기가 끊기면 이동을 버리고 속도를 0 으로 두어 그 자리에 멈춘다
+bool RunWaitFlyToBlockedTest(std::string& reason) {
+    struct Case {
+        const char* what;
+        float dx;  // 출발점에서 목표까지(자리 잡기 값). 목표는 지형 너머다
+        float dy;
+    };
+    const Case cases[] = {{"오른쪽 벽", 400.0f, 0.0f}, {"천장", -60.0f, -120.0f}, {"바닥", 30.0f, 200.0f}};
+    const double speed = 120.0;  // 자리 잡기 값
+    for (const Case& c : cases) {
+        loomzero::World world;
+        FlyOrder order;
+        if (!MakeFlyWorld(world, order, reason)) {
+            return false;
+        }
+        const loomzero::Mob& mob = FirstMob(world);
+        FlyStep(world, order, {mob.body.x + c.dx, mob.body.y + c.dy}, speed);
+        int contact = -1;  // 몸통이 지형 면에 처음 닿은 틱
+        int ended = -1;    // 물리 단계가 이동을 끝낸 틱
+        for (int t = 1; t < kTickLimit && order.arrived == 0; ++t) {
+            if (Right(mob.body) > kRightWallLeft + kEps || Top(mob.body) < kCeilingBottom - kEps || Bottom(mob.body) > kFloorTop + kEps) {
+                reason = std::string(c.what) + ": 비행 잡몹이 지형을 지나갔다";
+                return false;
+            }
+            const bool touching = std::fabs(Right(mob.body) - kRightWallLeft) <= kEps || std::fabs(Top(mob.body) - kCeilingBottom) <= kEps ||
+                                  std::fabs(Bottom(mob.body) - kFloorTop) <= kEps;
+            if (touching && contact < 0) {
+                contact = t;
+            }
+            if (!mob.fly.active && ended < 0) {
+                ended = t;
+                if (mob.body.vx != 0.0f || mob.body.vy != 0.0f) {
+                    reason = std::string(c.what) + ": 막혀 끝난 비행의 속도가 0 이 아니다";
+                    return false;
+                }
+            }
+            world.Step(Hold(0));
+        }
+        // 면에 정확히 닿는 틱에는 막히지 않을 수 있어 다음 틱(더 갈 수 없는 틱)까지 허용한다. 대기는 끝난 다음 틱에 돌아온다
+        if (contact < 0 || ended < contact || ended > contact + 1 || order.arrived != 1) {
+            reason = std::string(c.what) + ": 막힌 틱에 WaitFlyTo 가 끝나지 않았다(닿은 틱 " + std::to_string(contact) + ", 끝난 틱 " +
+                     std::to_string(ended) + ")";
+            return false;
+        }
+        const float x = mob.body.x;
+        const float y = mob.body.y;
+        for (int t = 0; t < kStayTicks; ++t) {
+            world.Step(Hold(0));
+            if (mob.body.x != x || mob.body.y != y) {
+                reason = std::string(c.what) + ": 막혀 끝난 비행 잡몹이 면을 따라 미끄러지거나 움직였다";
+                return false;
+            }
+        }
+        if (!NoRuntimeErrors(world.RuntimeErrors(), reason)) {
+            return false;
+        }
+    }
+    // 대기 끊기
+    loomzero::World world;
+    FlyOrder order;
+    if (!MakeFlyWorld(world, order, reason)) {
+        return false;
+    }
+    const loomzero::Mob& mob = FirstMob(world);
+    FlyStep(world, order, {mob.body.x + 120.0f, mob.body.y}, 30.0);
+    for (int t = 0; t < 10; ++t) {
+        world.Step(Hold(0));
+    }
+    if (!mob.fly.active || mob.body.vx <= 0.0f) {
+        reason = "검사 배치가 틀렸다: 비행 이동이 진행 중이 아니다";
+        return false;
+    }
+    order.cancel = true;
+    world.Step(Hold(0));
+    if (order.cancelled != 1 || order.arrived != 0 || mob.fly.active || mob.body.vx != 0.0f || mob.body.vy != 0.0f) {
+        reason = "끊긴 WaitFlyTo 가 이동을 버리고 속도를 0 으로 두지 않았다";
+        return false;
+    }
+    const float x = mob.body.x;
+    for (int t = 0; t < kStayTicks; ++t) {
+        world.Step(Hold(0));
+        if (mob.body.x != x) {
+            reason = "끊긴 비행 잡몹이 계속 움직였다";
+            return false;
+        }
+    }
+    return NoRuntimeErrors(world.RuntimeErrors(), reason);
+}
+
+// 비행이 꺼진 잡몹이 WaitFlyTo 를 부르면 런타임 오류이고 움직이지 않는다
+bool RunWaitFlyToNeedsFlyingTest(std::string& reason) {
+    loomzero::World world;
+    FlyOrder order;
+    order.on = false;
+    if (!MakeFlyWorld(world, order, reason)) {
+        return false;
+    }
+    const loomzero::Mob& mob = FirstMob(world);
+    for (int t = 0; t < kTickLimit && !mob.body.grounded; ++t) {
+        world.Step(Hold(0));
+    }
+    if (mob.flying || !mob.body.grounded || !world.RuntimeErrors().empty()) {
+        reason = "검사 배치가 틀렸다: 비행을 끈 잡몹이 바닥에 서지 않았다";
+        return false;
+    }
+    const float x = mob.body.x;
+    const float y = mob.body.y;
+    FlyStep(world, order, {x + 40.0f, y - 40.0f}, 60.0);
+    for (int t = 0; t < kStayTicks; ++t) {
+        world.Step(Hold(0));
+    }
+    const auto& errors = world.RuntimeErrors();
+    const bool reported = std::any_of(errors.begin(), errors.end(), [](const loom::Diagnostic& d) {
+        return d.message.find("WaitFlyTo") != std::string::npos;
+    });
+    if (!reported || mob.fly.active || mob.body.x != x || mob.body.y != y || order.arrived != 0) {
+        reason = "비행이 꺼진 잡몹의 WaitFlyTo 가 런타임 오류가 되지 않았거나 잡몹이 움직였다";
+        return false;
+    }
+    return true;
+}
+
+// 실제 Flyer 시험 방. 천장이 높아 Flyer 가 머무는 높이를 천장이 막지 않는다(점프 베기가 못 닿을 만큼 높게 머물면 시험이 잡는다).
+// Flyer 스폰 칸은 바닥 한 칸 위(서서 쏜 버스터 높이)이고 플레이어는 왼쪽 끝에 선다
+constexpr std::string_view kFlyerRoom =
+    "####################\n"
+    "#..................#\n"
+    "#..................#\n"
+    "#..................#\n"
+    "#..................#\n"
+    "#..................#\n"
+    "#..................#\n"
+    "#..................#\n"
+    "#..................#\n"
+    "#................f.#\n"
+    "#.P................#\n"
+    "####################\n";
+constexpr int kFlyerTx = 17;
+constexpr int kFlyerTy = 9;
+constexpr float kFlyerFloorTop = 11.0f * kTileSize;
+// 덤비게 할 때 플레이어 몸통 왼쪽 끝을 둘 칸. Flyer 가 플레이어 양쪽 위로 오갈 자리가 트여 있다(자리 잡기 값)
+constexpr int kFlyerNearTx = 12;
+
+// Flyer.loom 의 'const <형> name = <수>;' 값. 시험이 스크립트 상수를 옮겨 적지 않고 원본에서 읽는다. 못 찾으면 NaN
+float FlyerConst(std::string_view name) {
+    std::ifstream file(fs::path(LOOM_LOOMZERO_DIR) / "Scripts" / "Enemies" / "Flyer.loom", std::ios::binary);
+    const std::string text((std::istreambuf_iterator<char>(file)), std::istreambuf_iterator<char>());
+    for (const char* type : {"float", "int"}) {
+        const std::string key = "const " + std::string(type) + " " + std::string(name) + " = ";
+        const size_t at = text.find(key);
+        if (at != std::string::npos) {
+            return std::strtof(text.c_str() + at + key.size(), nullptr);
+        }
+    }
+    return std::nanf("");
+}
+
+// 실제 스크립트·시트로 kFlyerRoom 에 띄우고 Flyer 하나가 나와 비행을 켤 때까지 돌린다. 플레이어는 맞아도 체력이 줄지 않는다(godMode)
+bool MakeFlyerWorld(loomzero::World& world, std::string& reason, bool god = true) {
+    if (!MakeWorld(world, kFlyerRoom, reason)) {
+        return false;
+    }
+    if (!StepUntilGrounded(world, Hold(0)) || LiveMobs(world) != 1 || world.MobScript(FirstMob(world)) != "Flyer" || !FirstMob(world).flying) {
+        reason = "검사 배치가 틀렸다: Flyer 가 하나 나와 비행하고 있지 않다";
+        return false;
+    }
+    world.MutablePractice().godMode = god;
+    return true;
+}
+
+// 플레이어를 kFlyerNearTx 바닥에 세운다
+void PlacePlayerNearFlyer(loomzero::World& world) { PlacePlayer(world, static_cast<float>(kFlyerNearTx * kTileSize), kFlyerFloorTop - kTuning.playerHeight); }
+
+float Dist(float ax, float ay, float bx, float by) { return std::sqrt((ax - bx) * (ax - bx) + (ay - by) * (ay - by)); }
+
+// Flyer 는 멀리 있거나 가린 플레이어에게는 스폰 자리 위아래로 떠다니기만 하고, 가까이 오면 플레이어 머리 위 비스듬한 자리로 날아가
+// 플레이어를 겨냥해 쏘기를 양쪽을 바꿔 가며 되풀이한다. 베어지지 않는 탄을 섞고, 플레이어가 멀어지면 스폰 자리로 돌아간다
+bool RunFlyerHoversAndShootsTest(std::string& reason) {
+    loomzero::World world;
+    if (!MakeFlyerWorld(world, reason)) {
+        return false;
+    }
+    const float range = FlyerConst("RANGE");
+    const float leash = FlyerConst("LEASH");
+    const float bob = FlyerConst("BOB");
+    if (!(range > 0.0f && leash > range && bob >= 0.0f)) {
+        reason = "Flyer.loom 에서 RANGE·LEASH·BOB 을 읽지 못했다";
+        return false;
+    }
+    const loomzero::Mob& flyer = FirstMob(world);
+    const loomzero::Body& pb = world.PlayerState().body;
+    const float homeX = framework::TileCenter(kFlyerTx, kTileSize);
+    const float homeY = framework::TileOrigin(kFlyerTy + 1, kTileSize) - flyer.body.h * 0.5f;
+    if (Dist(pb.x, pb.y, homeX, homeY) <= leash) {
+        reason = "검사 배치가 틀렸다: 시작 자리의 플레이어가 LEASH 안이다";
+        return false;
+    }
+    auto nearHome = [&]() { return std::fabs(flyer.body.x - homeX) <= kEps && std::fabs(flyer.body.y - homeY) <= bob + kEps; };
+    for (int t = 0; t < kStayTicks; ++t) {
+        world.Step(Hold(0));
+        if (!world.EnemyShots().empty() || !nearHome()) {
+            reason = "멀리 있는 플레이어에게 Flyer 가 쏘았거나 스폰 자리 근처에서 떠다니지 않았다";
+            return false;
+        }
+    }
+    PlacePlayerNearFlyer(world);
+    if (Dist(pb.x, pb.y, homeX, homeY) >= range) {
+        reason = "검사 배치가 틀렸다: 다가간 자리가 RANGE 밖이다";
+        return false;
+    }
+    // 쏜 틱마다 Flyer·플레이어 자리와 새 탄. 탄 수는 자리 잡기 값이다
+    constexpr int kShots = 6;
+    int lastSide = 0;
+    bool sawNormal = false;
+    bool sawHard = false;
+    int fired = 0;
+    for (int t = 0; t < kTickLimit * 2 && fired < kShots; ++t) {
+        const size_t before = world.EnemyShots().size();
+        world.Step(Hold(0));
+        if (world.EnemyShots().size() <= before) {
+            continue;
+        }
+        fired++;
+        const loomzero::EnemyShot& shot = world.EnemyShots().back();
+        const float dx = pb.x - flyer.body.x;
+        const float dy = pb.y - flyer.body.y;
+        const int side = flyer.body.x > pb.x ? 1 : -1;
+        if (Bottom(flyer.body) >= Top(pb) || std::fabs(dx) < (pb.w + flyer.body.w) * 0.5f) {
+            reason = std::to_string(fired) + " 번째 탄: Flyer 가 플레이어 머리 위 비스듬한 자리에서 쏘지 않았다";
+            return false;
+        }
+        const float speed = std::sqrt(shot.vx * shot.vx + shot.vy * shot.vy);
+        const float len = std::sqrt(dx * dx + dy * dy);
+        if (speed <= 0.0f || (shot.vx * dx + shot.vy * dy) / (speed * len) < 0.9999f) {
+            reason = std::to_string(fired) + " 번째 탄이 플레이어를 겨냥하지 않는다";
+            return false;
+        }
+        if (side == lastSide) {
+            reason = std::to_string(fired) + " 번째 탄: 쏜 뒤 플레이어 반대쪽으로 자리를 옮기지 않았다";
+            return false;
+        }
+        lastSide = side;
+        sawNormal = sawNormal || shot.kind == loomzero::ShotKind::Normal;
+        sawHard = sawHard || shot.kind == loomzero::ShotKind::Hard;
+    }
+    if (fired < kShots || !sawNormal || !sawHard) {
+        reason = "Flyer 가 되풀이해 쏘지 않았거나 일반 탄과 베어지지 않는 탄을 섞지 않았다";
+        return false;
+    }
+    PlacePlayer(world, framework::TileOrigin(2, kTileSize), kFlyerFloorTop - kTuning.playerHeight);
+    if (Dist(pb.x, pb.y, homeX, homeY) <= leash) {
+        reason = "검사 배치가 틀렸다: 물러난 자리가 LEASH 안이다";
+        return false;
+    }
+    for (int t = 0; t < kTickLimit && (!nearHome() || !world.EnemyShots().empty()); ++t) {
+        world.Step(Hold(0));
+    }
+    for (int t = 0; t < kStayTicks; ++t) {
+        world.Step(Hold(0));
+        if (!world.EnemyShots().empty() || !nearHome()) {
+            reason = "플레이어가 멀어졌는데 Flyer 가 스폰 자리로 돌아가 떠다니지 않았다";
+            return false;
+        }
+    }
+    return NoRuntimeErrors(world.RuntimeErrors(), reason);
+}
+
+// Flyer 는 일반 샷 몇 발에 쓰러지고(체력 / 샷 피해), 몸통에 닿으면 접촉 피해를 준다
+bool RunFlyerShotDownTest(std::string& reason) {
+    {
+        loomzero::World world;
+        if (!MakeFlyerWorld(world, reason)) {
+            return false;
+        }
+        const int hp = FirstMob(world).hp;
+        const int expected = (hp + kTuning.shotDamage - 1) / kTuning.shotDamage;
+        if (hp <= 0 || kTuning.shotDamage <= 0 || world.PlayerState().body.facing != 1) {
+            reason = "검사 배치가 틀렸다: Flyer 체력이 없거나 플레이어가 오른쪽을 보지 않는다";
+            return false;
+        }
+        int shots = 0;
+        for (; shots < expected + 1 && LiveMobs(world) == 1; ++shots) {
+            world.Step(PressShot());
+            for (int t = 0; t < kTickLimit && !world.Shots().empty(); ++t) {
+                world.Step(Hold(0));
+            }
+        }
+        if (LiveMobs(world) != 0 || shots != expected) {
+            reason = "Flyer 가 샷 " + std::to_string(expected) + " 발에 쓰러지지 않았다(" + std::to_string(shots) + " 발)";
+            return false;
+        }
+        if (!NoRuntimeErrors(world.RuntimeErrors(), reason)) {
+            return false;
+        }
+    }
+    loomzero::World world;
+    if (!MakeFlyerWorld(world, reason, false)) {
+        return false;
+    }
+    const int damage = FirstMob(world).contactDamage;
+    OverlapPlayerWithMob(world);
+    world.Step(Hold(0));
+    if (damage <= 0 || world.PlayerState().hp != kTuning.playerMaxHp - damage) {
+        reason = "Flyer 몸통에 닿았는데 접촉 피해를 받지 않았다";
+        return false;
+    }
+    return NoRuntimeErrors(world.RuntimeErrors(), reason);
+}
+
+// 플레이어 시트 attack 상자를 프레임 frame 에서 몸통 b 에 둔 월드 사각형. 꺼진 프레임이면 false
+bool AttackBoxAt(const framework::SpriteAnimSet& set, int frame, const loomzero::Body& b, bool flip, loomzero::HitBox& out) {
+    framework::AnimRect r;
+    if (!framework::AnimBoxAt(set, set.FindBox("attack"), frame, flip, false, r)) {
+        return false;
+    }
+    out = {b.x + static_cast<float>(r.x) + static_cast<float>(r.w) * 0.5f, Bottom(b) + static_cast<float>(r.y) + static_cast<float>(r.h) * 0.5f,
+           static_cast<float>(r.w), static_cast<float>(r.h)};
+    return true;
+}
+
+// 머무는 자리의 Flyer 에게 땅에서 베는 상자(서서·대시·차지 베기의 모든 프레임, 어느 쪽을 보든)는 닿지 않고, 끝까지 누른 점프 꼭대기의
+// 공중 베기 상자는 닿는다. 실제 시트 상자와 실제 스크립트가 머무는 자리로 재고, 실제로 서서 베어도 체력이 그대로이며 점프해 베면 준다
+bool RunFlyerSlashReachTest(std::string& reason) {
+    loomzero::World world;
+    if (!MakeFlyerWorld(world, reason)) {
+        return false;
+    }
+    const loomzero::Mob& flyer = FirstMob(world);
+    const loomzero::Player& player = world.PlayerState();
+    const framework::SpriteAnimSet* set = SheetNamed(world, loomzero::kPlayerSheet);
+    if (set == nullptr || set->FindBox("attack") < 0) {
+        reason = "플레이어 시트에 attack 상자가 없다";
+        return false;
+    }
+    // 머무는 자리에 닿아 겨누기 시작하는 틱(aim 태그로 바뀐 틱)까지 돌린다
+    auto stepUntilAim = [&]() {
+        bool aiming = flyer.anim.animator.Current() == "aim";
+        for (int t = 0; t < kTickLimit; ++t) {
+            world.Step(Hold(0));
+            const bool now = flyer.anim.animator.Current() == "aim";
+            if (now && !aiming) {
+                return true;
+            }
+            aiming = now;
+        }
+        return false;
+    };
+    PlacePlayerNearFlyer(world);
+    if (!stepUntilAim() || !player.body.grounded) {
+        reason = "Flyer 가 머무는 자리에서 겨누지 않았거나 플레이어가 서 있지 않다";
+        return false;
+    }
+    const loomzero::HitBox hover = world.MobHurtBox(flyer);
+    // 땅 베기 태그의 모든 프레임 상자(양쪽)는 머무는 Flyer 에 닿지 않는다
+    int groundBoxes = 0;
+    for (const char* tag : {"slash1", "slash2", "slash3", "chargeslash", "dashslash"}) {
+        const int clip = set->FindClip(tag);
+        if (clip < 0) {
+            reason = std::string("플레이어 시트에 ") + tag + " 태그가 없다";
+            return false;
+        }
+        for (int f = set->clips[static_cast<size_t>(clip)].from; f <= set->clips[static_cast<size_t>(clip)].to; ++f) {
+            for (const bool flip : {false, true}) {
+                loomzero::HitBox box;
+                if (AttackBoxAt(*set, f, player.body, flip, box)) {
+                    groundBoxes++;
+                    if (loomzero::BoxesOverlap(box, hover)) {
+                        reason = std::string(tag) + " 의 프레임 " + std::to_string(f) + " 상자가 머무는 Flyer 에 닿는다";
+                        return false;
+                    }
+                }
+            }
+        }
+    }
+    // 끝까지 누른 점프의 꼭대기(틱 적분 오차만큼 낮춰 잡는다)에서 Flyer 쪽을 본 공중 베기 상자 중 하나는 닿는다
+    loomzero::Body apex = player.body;
+    apex.y -= FullJumpRise() - PerTick(kTuning.jumpSpeed);
+    const bool flyerLeft = flyer.body.x < player.body.x;
+    bool airReach = false;
+    const int air = set->FindClip("airslash");
+    for (int f = air < 0 ? 1 : set->clips[static_cast<size_t>(air)].from; air >= 0 && f <= set->clips[static_cast<size_t>(air)].to; ++f) {
+        loomzero::HitBox box;
+        airReach = airReach || (AttackBoxAt(*set, f, apex, flyerLeft, box) && loomzero::BoxesOverlap(box, hover));
+    }
+    if (groundBoxes == 0 || !airReach) {
+        reason = "땅 베기 상자가 없거나 점프 꼭대기의 공중 베기 상자가 머무는 Flyer 에 닿지 않는다";
+        return false;
+    }
+    // 실제로 Flyer 쪽을 보고 서서 연달아 벤다. 누르는 간격은 자리 잡기 값이다
+    const int hp = flyer.hp;
+    world.Step(Hold(flyerLeft ? -1 : 1));
+    int boxTicks = 0;
+    for (int t = 0; t < 90; ++t) {
+        world.Step(t % 8 == 0 ? PressAttack() : Hold(0));
+        loomzero::HitBox box;
+        if (world.PlayerAttackBox(box)) {
+            boxTicks++;
+            if (loomzero::BoxesOverlap(box, world.MobHurtBox(flyer))) {
+                reason = "서서 벤 상자가 Flyer 에 닿았다";
+                return false;
+            }
+        }
+        if (!player.body.grounded || LiveMobs(world) != 1 || flyer.hp != hp) {
+            reason = "서서 베는 동안 플레이어가 떴거나 Flyer 체력이 줄었다";
+            return false;
+        }
+    }
+    for (int t = 0; t < kTickLimit && world.IsSwinging(); ++t) {
+        world.Step(Hold(0));
+    }
+    if (boxTicks == 0) {
+        reason = "검사 배치가 틀렸다: 서서 베는 동안 공격 상자가 켜지지 않았다";
+        return false;
+    }
+    // 다음 머무는 자리에서 겨누기 시작하면 그쪽을 보고 끝까지 눌러 뛰어 꼭대기에서 벤다
+    if (!stepUntilAim()) {
+        reason = "Flyer 가 다음 자리에서 겨누지 않았다";
+        return false;
+    }
+    world.Step(Hold(flyer.body.x < player.body.x ? -1 : 1));
+    world.Step(PressJump());
+    for (int t = 0; t < kTickLimit && player.body.vy < 0.0f; ++t) {
+        world.Step(Hold(0, true));
+    }
+    loomzero::Input slash = PressAttack();
+    slash.jumpHeld = true;
+    world.Step(slash);
+    for (int t = 0; t < kTickLimit && world.IsSwinging() && LiveMobs(world) == 1 && flyer.hp == hp; ++t) {
+        world.Step(Hold(0, true));
+    }
+    if (LiveMobs(world) == 1 && flyer.hp == hp) {
+        reason = "점프 꼭대기에서 벤 공중 베기가 Flyer 에 닿지 않았다";
+        return false;
+    }
+    return NoRuntimeErrors(world.RuntimeErrors(), reason);
+}
+
 }  // namespace
 
 void RunLoomZeroEnemyTests(int& passed, int& failed) {
@@ -1108,4 +1782,11 @@ void RunLoomZeroEnemyTests(int& passed, int& failed) {
     RunTest("LoomZero/turret_fires_at_player", RunTurretFiresAtPlayerTest, passed, failed);
     RunTest("LoomZero/turret_needs_sight", RunTurretNeedsSightTest, passed, failed);
     RunTest("LoomZero/turret_open_anim", RunTurretOpenAnimTest, passed, failed);
+    RunTest("LoomZero/flying_mob_physics", RunFlyingMobPhysicsTest, passed, failed);
+    RunTest("LoomZero/wait_fly_to_arrives", RunWaitFlyToArrivesTest, passed, failed);
+    RunTest("LoomZero/wait_fly_to_blocked", RunWaitFlyToBlockedTest, passed, failed);
+    RunTest("LoomZero/wait_fly_to_needs_flying", RunWaitFlyToNeedsFlyingTest, passed, failed);
+    RunTest("LoomZero/flyer_hovers_and_shoots", RunFlyerHoversAndShootsTest, passed, failed);
+    RunTest("LoomZero/flyer_shot_down", RunFlyerShotDownTest, passed, failed);
+    RunTest("LoomZero/flyer_slash_reach", RunFlyerSlashReachTest, passed, failed);
 }

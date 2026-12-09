@@ -294,6 +294,61 @@ void World::MoveGimmicks() {
     }
 }
 
+// 비행 잡몹은 중력을 받지 않고 바닥에 붙여 옮기지 않는다(stickToFloor 거짓). grounded 는 이번 틱 이동이 바닥 윗면에서 끝났는지다.
+// WaitFlyTo 이동은 기믹 이동(MoveGimmicks)과 같은 식으로 목표 쪽 한 틱 이동을 정하되 MoveBox 로 옮긴다. MoveBox 는 막히지 않은 축을 요청한
+// 만큼 그대로 더하므로, 벽·천장에 막혔거나 바닥이 세로 이동을 바꿨으면(세로 위치가 요청과 다르면) 막힌 것으로 보고 그 틱에 끝낸다.
+// 막히지 않고 남은 거리가 한 틱 이동 이하였던 틱에는 목표 좌표를 그대로 넣어 부동소수 오차 없이 그 자리에 둔다
+void World::MoveFlyingMob(Mob& mob) const {
+    // 바닥이 세로 이동을 바꿨는지 보는 여유(월드 픽셀). 막히지 않은 세로 이동은 정확히 더해지므로 부동소수 오차만 넘기면 된다
+    constexpr float kFlyBlockSlack = 0.001f;
+    Body& b = mob.body;
+    Mob::FlyMove& fly = mob.fly;
+    float stepX = 0.0f;
+    float stepY = 0.0f;
+    bool arriving = false;
+    if (fly.active) {
+        const float dx = fly.x - b.x;
+        const float dy = fly.y - b.y;
+        const float dist = std::sqrt(dx * dx + dy * dy);
+        if (dist <= framework::PerTick(fly.speed)) {
+            stepX = dx;
+            stepY = dy;
+            arriving = true;
+        } else {
+            b.vx = dx / dist * fly.speed;
+            b.vy = dy / dist * fly.speed;
+            stepX = framework::PerTick(b.vx);
+            stepY = framework::PerTick(b.vy);
+        }
+    } else {
+        b.vx = static_cast<float>(b.facing) * mob.walkSpeed;
+        b.vy = 0.0f;
+        stepX = framework::PerTick(b.vx);
+    }
+    const float wantY = b.y + stepY;
+    const framework::TileMove move = framework::MoveBox(Grid(), b.x, b.y, b.w, b.h, stepX, stepY, false);
+    if (move.hitWall) {
+        b.vx = 0.0f;
+    }
+    if (move.hitCeiling || move.grounded) {
+        b.vy = 0.0f;
+    }
+    b.grounded = move.grounded;
+    if (!fly.active) {
+        return;
+    }
+    const bool blocked = move.hitWall || move.hitCeiling || std::fabs(b.y - wantY) > kFlyBlockSlack;
+    if (!blocked && arriving) {
+        b.x = fly.x;
+        b.y = fly.y;
+    }
+    if (blocked || arriving) {
+        fly.active = false;
+        b.vx = 0.0f;
+        b.vy = 0.0f;
+    }
+}
+
 bool World::TouchesSpike() const {
     const Room& room = CurrentRoom();
     const auto tile = static_cast<float>(kTileSize);

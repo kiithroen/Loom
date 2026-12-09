@@ -344,6 +344,10 @@ void World::Step(const Input& input) {
             MovePlayer();
         }
         for (Mob& mob : mobs_) {
+            if (mob.flying) {
+                MoveFlyingMob(mob);
+                continue;
+            }
             mob.body.vx = static_cast<float>(mob.body.facing) * mob.walkSpeed;
             MoveBody(mob.body, kTuning.maxFallSpeed);
         }

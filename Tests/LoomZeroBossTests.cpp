@@ -19,6 +19,7 @@ bool MakeBossModuleWorld(loomzero::World& world, const std::vector<loomzero::Roo
     module += bossScript;
     module += kDummyWalkerScript;
     module += kDummyTurretScript;
+    module += kDummyFlyerScript;
     module += kDummyPracticeScript;
     module += DummyGimmickScripts();
     std::string err;

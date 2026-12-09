@@ -1361,6 +1361,28 @@
       "property": false,
       "objectMember": false,
       "formatParam": -1
+    },
+    {
+      "name": "SetFlying",
+      "params": ["bool"],
+      "paramNames": ["on"],
+      "variadic": false,
+      "returns": null,
+      "waits": false,
+      "property": false,
+      "objectMember": false,
+      "formatParam": -1
+    },
+    {
+      "name": "WaitFlyTo",
+      "params": ["vec2", "float"],
+      "paramNames": ["pos", "speed"],
+      "variadic": false,
+      "returns": null,
+      "waits": true,
+      "property": false,
+      "objectMember": false,
+      "formatParam": -1
     }
   ]
 }
