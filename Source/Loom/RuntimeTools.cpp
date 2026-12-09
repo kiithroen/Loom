@@ -160,11 +160,19 @@ std::vector<SourceWatcher::FileStamp> SourceWatcher::Scan(const std::vector<std:
         std::filesystem::recursive_directory_iterator it(dir, ec);
         for (; !ec && it != std::filesystem::recursive_directory_iterator(); it.increment(ec)) {
             std::error_code fileEc;
+            if (it->is_directory(fileEc)) {
+                const std::u8string name = it->path().filename().u8string();
+                if (!name.empty() && name.front() == u8'.') {
+                    it.disable_recursion_pending();
+                }
+                continue;
+            }
             if (!it->is_regular_file(fileEc)) {
                 continue;
             }
             FileStamp stamp;
-            stamp.path = it->path().generic_string();
+            const std::u8string u8 = it->path().generic_u8string();
+            stamp.path.assign(reinterpret_cast<const char*>(u8.data()), u8.size());
             stamp.size = it->file_size(fileEc);
             stamp.writeTime = static_cast<int64_t>(it->last_write_time(fileEc).time_since_epoch().count());
             stamps.push_back(std::move(stamp));

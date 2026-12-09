@@ -625,9 +625,15 @@ void Server::Handle(const JsonValue& message) {
             } else if (!docs_.contains(key)) {
                 std::string dirKey = PathKey(FromFsPath(ToFsPath(path).parent_path()));
                 for (auto& [projKey, entry] : projects_) {
-                    if ((!entry->singleFile.empty() && PathKey(entry->singleFile) == key) ||
-                        (entry->singleFile.empty() && !entry->dir.empty() && PathKey(entry->dir) == dirKey)) {
-                        entry->dirty = entry->diagnosticsDirty = true;
+                    if (!entry->singleFile.empty()) {
+                        if (PathKey(entry->singleFile) == key) {
+                            entry->dirty = entry->diagnosticsDirty = true;
+                        }
+                    } else if (!entry->dir.empty()) {
+                        const std::string entryDirKey = PathKey(entry->dir);
+                        if (dirKey == entryDirKey || dirKey.starts_with(entryDirKey + "/")) {
+                            entry->dirty = entry->diagnosticsDirty = true;
+                        }
                     }
                 }
             }
@@ -826,8 +832,14 @@ void Server::EnsureBuilt(ProjectEntry& entry) {
         }
         const std::string dirKey = PathKey(entry.dir) + "/";
         for (const auto& [key, doc] : docs_) {
-            if (key.starts_with(dirKey) && doc.path.ends_with(".loom") &&
-                std::none_of(paths.begin(), paths.end(), [&](const std::string& p) { return PathKey(p) == key; })) {
+            if (!key.starts_with(dirKey) || !doc.path.ends_with(".loom")) {
+                continue;
+            }
+            const std::string_view rel = std::string_view(key).substr(dirKey.size());
+            if (rel.starts_with('.') || rel.find("/.") != std::string_view::npos) {
+                continue;
+            }
+            if (std::none_of(paths.begin(), paths.end(), [&](const std::string& p) { return PathKey(p) == key; })) {
                 paths.push_back(doc.path);
             }
         }
