@@ -189,71 +189,111 @@ def hash2(x, y, seed):
 # ---------------------------------------------------------------------------------------------------------------
 # 투사체·효과
 
+# 탄·효과 그림 배율. 절차로 그리는 효과는 배율 1 기준 치수·반지름에 이 값을 곱해 그리고, 손으로 그린 격자는 이 배율에 맞춘 크기다
+# (배율을 바꾸면 손으로 그린 격자도 다시 그린다). 탄 판정 반지름(tuning.json shots)은 그림과 같이 맞춘다
+EFFECT_SCALE = 1.7
+
+
+def sc(v):
+    return v * EFFECT_SCALE
+
+
+def odd(v):
+    # 가운데 텍셀이 있게 배율을 곱한 크기를 홀수로 올린다
+    n = int(round(sc(v)))
+    return n if n % 2 else n + 1
+
+
 def projectile_sprites():
     shot = [
-        grid_from(["..ooyy..", ".oyyyWW.", "..ooyy.."]),
-        grid_from(["...oyy..", "ooyyyWW.", "...oyy.."]),
+        grid_from([
+            "......ooyy....",
+            "..oooyyyyWWW..",
+            "ooyyyyyWWWWWW.",
+            "..oooyyyyWWW..",
+            "......ooyy....",
+        ]),
+        grid_from([
+            ".......oyy....",
+            ".ooooyyyyWWW..",
+            "oyyyyyyWWWWWW.",
+            ".ooooyyyyWWW..",
+            ".......oyy....",
+        ]),
     ]
+    # 차지샷: 앞쪽의 둥근 빛덩이와 뒤로 끌리는 어두운 꼬리. 가운데 줄(cy)이 차지샷 꼬리(ChargedTrail)의 가운데 줄과 같은 높이다
     charged = []
+    cw, ch = int(round(sc(16))), odd(11)
+    cx, cy = sc(10.5), (ch - 1) // 2
+    tail_end = int(cx - sc(3.5))
     for phase in range(2):
-        g = Grid(16, 12)
-        for y in range(12):
-            for x in range(16):
-                dx = (x - 10.5) / 1.0
-                dy = (y - 5.5) / 1.0
-                d = math.hypot(dx, dy)
-                if d < 2.2:
+        g = Grid(cw, ch)
+        for y in range(ch):
+            for x in range(cw):
+                d = math.hypot(x - cx, y - cy)
+                if d < sc(2.2):
                     g.put(x, y, "W")
-                elif d < 3.6:
+                elif d < sc(3.6):
                     g.put(x, y, "C")
-                elif d < 5.2:
+                elif d < sc(5.2):
                     g.put(x, y, "c")
-        # 꼬리
-        tail = (["bbcc", ".bbc", "bbcc"], ["bccc", "bbc.", "bccc"])[phase]
-        g.layer(tail, 1, 4)
-        g.layer(["b", ".", "b"], 0, 4 + phase)
+        for x in range(tail_end):
+            t = x / tail_end
+            for dy in range(-2, 3):
+                if abs(dy) > (2 if t > 0.55 else 1) or g.get(x, cy + dy) != ".":
+                    continue
+                if hash2(x, dy, 91 + phase) % (2 if t < 0.35 else 6) == 0:
+                    continue
+                g.put(x, cy + dy, "c" if t > 0.6 and abs(dy) <= 1 else "b")
         charged.append(g)
     enemy = []
+    es = odd(8)
+    ec = (es - 1) / 2
     for phase in range(2):
-        g = Grid(8, 8)
-        for y in range(8):
-            for x in range(8):
-                d = math.hypot(x - 3.5, y - 3.5)
-                if d < 1.6 - phase * 0.4 + 0.4:
+        g = Grid(es, es)
+        for y in range(es):
+            for x in range(es):
+                d = math.hypot(x - ec, y - ec)
+                if d < sc(2.0 - phase * 0.4):
                     g.put(x, y, "W")
-                elif d < 2.8:
+                elif d < sc(2.8):
                     g.put(x, y, "k")
-                elif d < 3.9:
+                elif d < sc(3.9):
                     g.put(x, y, "r")
         enemy.append(g)
     # 베어지지 않는 적 탄(ShotKind::Hard). 둥근 분홍 탄과 한눈에 갈리게 보라색 네 갈래 가시 별로 그리고, 두 프레임이 45도씩 돈다.
     # 가운데 흰 심지는 일반 적 탄과 같은 크기라 판정 반지름(enemyShotRadius)도 같다
     hard = []
+    hs = odd(12)
+    hc = (hs - 1) / 2
     for phase in range(2):
-        g = Grid(12, 12)
+        g = Grid(hs, hs)
         off = phase * math.pi / 4
         sharp = 6 if phase == 0 else 3
-        for y in range(12):
-            for x in range(12):
-                dx, dy = x - 5.5, y - 5.5
+        for y in range(hs):
+            for x in range(hs):
+                dx, dy = x - hc, y - hc
                 d = math.hypot(dx, dy)
                 spike = max(0.0, math.cos(4 * (math.atan2(dy, dx) - off))) ** sharp
-                if d < 1.5:
+                if d < sc(1.5):
                     g.put(x, y, "W")
-                elif d < 2.6:
+                elif d < sc(2.6):
                     g.put(x, y, "P")
-                elif d < 3.2 + 2.6 * spike:
+                elif d < sc(3.2 + 2.6 * spike):
                     g.put(x, y, "p")
         hard.append(g)
     explosion = []
+    xs = odd(24)
+    xc = (xs - 1) / 2
     for i in range(5):
-        g = Grid(24, 24)
+        g = Grid(xs, xs)
         t = i / 4.0
-        outer = 4.0 + t * 7.5
-        inner = max(0.0, outer - 3.0 - t * 1.5)
-        for y in range(24):
-            for x in range(24):
-                d = math.hypot(x - 11.5, y - 11.5)
+        outer = sc(4.0 + t * 7.5)
+        # 첫 프레임은 가운데까지 찬 불덩이이고, 그 뒤로 가운데가 비며 고리로 퍼진다
+        inner = 0.0 if i == 0 else max(0.0, outer - sc(3.0 + t * 1.5))
+        for y in range(xs):
+            for x in range(xs):
+                d = math.hypot(x - xc, y - xc)
                 if d > outer or d < inner:
                     continue
                 k = (d - inner) / max(0.1, outer - inner)
@@ -268,9 +308,12 @@ def projectile_sprites():
                 else:
                     g.put(x, y, "y" if i >= 1 else "W")
         explosion.append(g)
-    spark = [grid_from([".y.", "yWy", ".y."]), grid_from([".C.", "CWC", ".C."])]
-    # 세이버 충전 불꽃. 모으는 중은 박하색, 다 모으면 밝은 박하색 X 자다(베기 궤적과 같은 색)
-    saber_spark = [grid_from([".m.", "mWm", ".m."]), grid_from(["M.M", ".W.", "M.M"])]
+    # 버스터 충전 불꽃. 모으는 중은 노란 마름모, 다 모으면 청록 마름모다
+    spark = [grid_from(["..y..", ".yWy.", "yWWWy", ".yWy.", "..y.."]),
+             grid_from(["..C..", ".CWC.", "CWWWC", ".CWC.", "..C.."])]
+    # 세이버 충전 불꽃. 모으는 중은 박하색 마름모, 다 모으면 밝은 박하색 X 자다(베기 궤적과 같은 색)
+    saber_spark = [grid_from(["..m..", ".mWm.", "mWWWm", ".mWm.", "..m.."]),
+                   grid_from(["M...M", ".M.M.", "..W..", ".M.M.", "M...M"])]
     return {
         "Shot": shot,
         "ChargedShot": charged,
@@ -289,98 +332,119 @@ def buster_effect_sprites():
     한 텍셀 겹쳐 붙고, 렌더러가 샷이 낸 자리에서 간 거리만큼 오른쪽부터 잘라 그린다. 두 프레임은 샷 그림과 같은 주기로 번갈아 반짝인다."""
     muzzle = [
         grid_from([
-            "..o....",
-            "..yo.o.",
-            ".yWWy..",
-            "oyWWWWy",
-            ".yWWy..",
-            "..yo.o.",
-            "..o....",
+            "...........",
+            "....o.o..o.",
+            "....yWy....",
+            "...yWWWy.o.",
+            "..yWWWWWyo.",
+            "oyWWWWWWWyy",
+            "..yWWWWWyo.",
+            "...yWWWy.o.",
+            "....yWy....",
+            "....o.o..o.",
+            "...........",
         ]),
         grid_from([
-            ".......",
-            "...o...",
-            "..yWo..",
-            ".oWWWy.",
-            "..yWo..",
-            "...o...",
-            ".......",
+            "...........",
+            "...........",
+            "...........",
+            ".....o.....",
+            "....yWo..o.",
+            "..oyWWWyo..",
+            "....yWo..o.",
+            ".....o.....",
+            "...........",
+            "...........",
+            "...........",
         ]),
         grid_from([
-            ".......",
-            ".......",
-            "...o...",
-            "..oyo..",
-            "...o...",
-            ".......",
-            ".......",
+            "...........",
+            "...........",
+            "...........",
+            "...........",
+            ".....o.....",
+            "....oyo....",
+            ".....o.....",
+            "...........",
+            "...........",
+            "...........",
+            "...........",
         ]),
     ]
     # 차지샷 머즐: 앞으로 긴 십자 빛살과 심지(첫 프레임), 퍼지는 고리(둘째), 흩어지는 고리 조각(셋째)
     charged_muzzle = []
-    cx, cy = 4, 5
+    mw, mh = int(round(sc(13))), odd(11)
+    cx, cy = int(round(sc(4))), (mh - 1) // 2
     for i in range(3):
-        g = Grid(13, 11)
-        for y in range(11):
-            for x in range(13):
+        g = Grid(mw, mh)
+        for y in range(mh):
+            for x in range(mw):
                 dx, dy = x - cx, y - cy
                 d = math.hypot(dx, dy)
                 if i == 0:
-                    if d < 1.6:
+                    if d < sc(1.6):
                         g.put(x, y, "W")
-                    elif d < 2.9:
+                    elif d < sc(2.9):
                         g.put(x, y, "C")
-                    elif dy == 0 and -2 <= dx <= 8:
-                        g.put(x, y, "W" if dx <= 5 else "C")
-                    elif dx == 0 and abs(dy) <= 5:
-                        g.put(x, y, "C" if abs(dy) <= 3 else "c")
-                    elif abs(dx) == abs(dy) and d < 4.4:
+                    elif dy == 0 and -sc(2) <= dx <= sc(8):
+                        g.put(x, y, "W" if dx <= sc(5) else "C")
+                    elif dx == 0 and abs(dy) <= sc(5):
+                        g.put(x, y, "C" if abs(dy) <= sc(3) else "c")
+                    elif abs(dx) == abs(dy) and d < sc(4.4):
                         g.put(x, y, "c")
                 elif i == 1:
-                    if d < 1.2:
+                    if d < sc(1.2):
                         g.put(x, y, "W")
-                    elif d < 2.0:
+                    elif d < sc(2.0):
                         g.put(x, y, "C")
-                    elif 3.4 <= d < 4.6:
+                    elif sc(3.4) <= d < sc(4.6):
                         g.put(x, y, "C" if hash2(x, y, 7) % 3 else "c")
-                    elif dy == 0 and 5 <= dx <= 8:
+                    elif dy == 0 and sc(5) <= dx <= sc(8):
                         g.put(x, y, "c")
                 else:
-                    if 4.4 <= d < 5.4 and hash2(x, y, 11) % 2 == 0:
+                    if sc(4.4) <= d < sc(5.4) and hash2(x, y, 11) % 2 == 0:
                         g.put(x, y, "c")
-                    elif d < 0.8:
+                    elif d < sc(0.8):
                         g.put(x, y, "C")
         charged_muzzle.append(g)
-    # 일반 샷 꼬리: 샷 쪽(오른쪽)으로 갈수록 밝고 촘촘하며 먼 쪽은 꺼져 가는 불씨다
+    # 일반 샷 꼬리: 샷 쪽(오른쪽)으로 갈수록 밝고 촘촘하며 먼 쪽은 꺼져 가는 불씨다. 가운데 줄이 샷 그림의 가운데 줄과 같은 높이다
     shot_trail = [
         grid_from([
-            "........o.",
-            "n.n.oooyyy",
-            "......o...",
+            "...........o.....",
+            "......n..o..ooy..",
+            "n..n.n.ooooyyyyyy",
+            "........n..ooy...",
+            "............o....",
         ]),
         grid_from([
-            "......o...",
-            ".n.noooyyy",
-            "........o.",
+            ".........o.......",
+            "....n...o...ooy..",
+            ".n..n..nooooyyyyy",
+            "..........ooy....",
+            "..............o..",
         ]),
     ]
-    # 차지샷 꼬리: 샷 그림의 어두운 꼬리(가운데 세 줄)에서 이어지는 가는 줄기다. 가운데 줄(2행)이 그 꼬리의 가운데 줄과 같은 높이이고,
+    # 차지샷 꼬리: 샷 그림의 어두운 꼬리에서 이어지는 줄기다. 가운데 줄이 그 꼬리의 가운데 줄과 같은 높이이고,
     # 뒤로 갈수록 가늘고 성기다. 앞쪽 위아래에 밝은 부스러기가 가끔 튄다
     charged_trail = []
-    width = 16
+    width, height = int(round(sc(16))), odd(5)
+    mid = (height - 1) // 2
     for phase in range(2):
-        g = Grid(width, 6)
+        g = Grid(width, height)
         for x in range(width):
             t = (x + 1) / width
             h = hash2(x, 0, 3 + phase)
             if t > 0.35 or h % 3 == 0:
-                g.put(x, 2, "C" if t > 0.5 and h % 5 == 0 else ("c" if t > 0.45 else "b"))
-            for y in (1, 3):
-                if t > 0.55 and hash2(x, y, 3 + phase) % 3 != 0:
-                    g.put(x, y, "b")
-            for y in (0, 4):
-                if t > 0.6 and hash2(x, y, 5 + phase) % 6 == 0:
-                    g.put(x, y, "C")
+                g.put(x, mid, "C" if t > 0.5 and h % 5 == 0 else ("c" if t > 0.45 else "b"))
+            for dy in (-1, 1):
+                if t > 0.55 and hash2(x, dy, 3 + phase) % 3 != 0:
+                    g.put(x, mid + dy, "b")
+            for dy in (-2, 2):
+                if t > 0.7 and hash2(x, dy, 9 + phase) % 3 == 0:
+                    g.put(x, mid + dy, "b")
+            for dy in (-mid, mid):
+                if t > 0.6 and hash2(x, dy, 5 + phase) % 6 == 0:
+                    g.put(x, mid + dy, "C")
         charged_trail.append(g)
     return {
         "Muzzle": muzzle,
@@ -391,9 +455,11 @@ def buster_effect_sprites():
 
 
 def burst(size, core, ring, rays, frame, inner, outer, edge, salt):
-    """가운데에서 터지는 불꽃 한 프레임. 첫 프레임은 흰 심지·고리·십자 빛살, 둘째는 퍼지는 조각, 셋째는 끝에 남는 점이다."""
+    """가운데에서 터지는 불꽃 한 프레임. 첫 프레임은 흰 심지·고리·십자 빛살, 둘째는 퍼지는 조각, 셋째는 끝에 남는 점이다.
+    size 는 텍셀 수(홀수), 나머지 길이는 배율 1 기준이라 EFFECT_SCALE 을 곱한다."""
     g = Grid(size, size)
     c = (size - 1) / 2
+    core, ring, rays = sc(core), sc(ring), sc(rays)
     for y in range(size):
         for x in range(size):
             dx, dy = x - c, y - c
@@ -406,7 +472,7 @@ def burst(size, core, ring, rays, frame, inner, outer, edge, salt):
                 elif d <= ring:
                     g.put(x, y, inner)
                 elif axis and d <= rays:
-                    g.put(x, y, inner if d <= rays - 2 else outer)
+                    g.put(x, y, inner if d <= rays - sc(2) else outer)
                 elif diag and d <= rays * 0.6:
                     g.put(x, y, outer)
             elif frame == 1:
@@ -424,75 +490,65 @@ def hit_spark_sprites():
     """맞힌 자리의 불꽃. 그림 가운데가 닿은 자리이고, 맞힌 틱부터 차례로 트는 세 프레임이다.
 
     세이버는 플레이어가 보는 쪽(오른쪽)으로 그리고 렌더러가 왼쪽을 뒤집는다. 샷·튕김 불꽃은 위아래·좌우가 같다."""
-    shot = [burst(9, 1.0, 1.6, 4.0, i, "y", "o", "o", 21) for i in range(3)]
-    charged = [burst(15, 1.8, 2.9, 7.0, i, "C", "c", "c", 31) for i in range(3)]
+    shot = [burst(odd(9), 1.0, 1.6, 4.0, i, "y", "o", "o", 21) for i in range(3)]
+    charged = [burst(odd(15), 1.8, 2.9, 7.0, i, "C", "c", "c", 31) for i in range(3)]
     # 세이버: 위 뒤에서 앞 아래로 긋는 2:1 계단 빛줄기. 가운데가 굵고 끝이 가늘며 가운데에 세로 빛살이 선다(첫 프레임),
     # 길고 가늘어지며 끊기는 줄기(둘째), 양 끝 조각(셋째)
     saber = []
-    w, h = 19, 11
-    cx, cy = 9, 5
+    w, h = odd(19), odd(11)
+    cx, cy = (w - 1) // 2, (h - 1) // 2
+    reach = int(sc(9))
     for i in range(3):
         g = Grid(w, h)
-        for dx in range(-9, 10):
+        for dx in range(-reach, reach + 1):
             y = cy + math.floor(dx / 2 + 0.5)
             x = cx + dx
             a = abs(dx)
             keep = hash2(x, y, 41 + i) % 3 != 0
-            if i == 0 and a <= 8:
-                # 흰 심지를 노랑·주황 두 겹이 감싸 맞은 잡몹의 흰 번쩍임과 박하색 칼 궤적 위에서도 줄기가 보인다
-                g.put(x, y, "W" if a <= 5 else ("y" if a <= 7 else "o"))
-                if a <= 6:
-                    g.put(x, y - 1, "y" if a <= 4 else "o")
-                    g.put(x, y + 1, "y" if a <= 4 else "o")
-                if a <= 4:
-                    g.put(x, y - 2, "o")
-                    g.put(x, y + 2, "o")
-            elif i == 1 and a <= 9 and (a <= 4 or keep):
-                g.put(x, y, "y" if a <= 3 else "o")
-                if a <= 3:
+            if i == 0 and a <= sc(8):
+                # 흰 심지를 노랑·주황 겹이 감싸 맞은 잡몹의 흰 번쩍임과 박하색 칼 궤적 위에서도 줄기가 보인다
+                g.put(x, y, "W" if a <= sc(5) else ("y" if a <= sc(7) else "o"))
+                for k, limit, bright in ((1, sc(6), sc(4)), (2, sc(4.5), sc(2.5)), (3, sc(3), -1)):
+                    if a <= limit:
+                        g.put(x, y - k, "y" if a <= bright else "o")
+                        g.put(x, y + k, "y" if a <= bright else "o")
+            elif i == 1 and a <= sc(9) and (a <= sc(4) or keep):
+                g.put(x, y, "y" if a <= sc(3) else "o")
+                if a <= sc(3):
                     g.put(x, y + 1, "o")
-            elif i == 2 and 6 <= a <= 9 and keep:
+            elif i == 2 and sc(6) <= a <= sc(9) and keep:
                 g.put(x, y, "o")
-        for dy in range(1, 5):
+        for dy in range(1, int(sc(4)) + 1):
             if i == 0:
-                g.put(cx, cy - dy - 1, "W" if dy <= 1 else ("y" if dy <= 2 else "o"))
-                g.put(cx, cy + dy + 1, "W" if dy <= 1 else ("y" if dy <= 2 else "o"))
-            elif i == 1 and dy >= 3:
+                ch = "W" if dy <= sc(1) else ("y" if dy <= sc(2) else "o")
+                g.put(cx, cy - dy - 1, ch)
+                g.put(cx, cy + dy + 1, ch)
+            elif i == 1 and dy >= sc(3):
                 g.put(cx, cy - dy - 1, "o")
                 g.put(cx, cy + dy + 1, "o")
         if i == 2:
             g.put(cx, cy, "o")
         saber.append(g)
     # 튕김: 금속에 부딪힌 짧은 흰 십자(첫 프레임), 은빛 X(둘째), 흩어지는 점(셋째)
-    deflect = [
-        grid_from([
-            "...W...",
-            ".6.W.6.",
-            "...W...",
-            "WWWWWWW",
-            "...W...",
-            ".6.W.6.",
-            "...W...",
-        ]),
-        grid_from([
-            "6.....6",
-            ".6...6.",
-            "..5.5..",
-            "...W...",
-            "..5.5..",
-            ".6...6.",
-            "6.....6",
-        ]),
-        grid_from([
-            "5.....5",
-            ".......",
-            ".......",
-            ".......",
-            ".......",
-            ".......",
-            "5.....5",
-        ]),
-    ]
+    deflect = []
+    ds = odd(7)
+    dc = (ds - 1) // 2
+    for i in range(3):
+        g = Grid(ds, ds)
+        for y in range(ds):
+            for x in range(ds):
+                dx, dy = abs(x - dc), abs(y - dc)
+                if i == 0:
+                    if dx == 0 or dy == 0:
+                        g.put(x, y, "W" if max(dx, dy) < dc else "6")
+                    elif dx == dy == int(round(sc(2))):
+                        g.put(x, y, "6")
+                elif i == 1:
+                    if dx == dy:
+                        g.put(x, y, "W" if dx <= 1 else ("5" if dx <= sc(2) else "6"))
+                elif dx == dy and dx >= dc - 1 and hash2(x, y, 13) % 2 == 0 or (dx == dy == dc):
+                    g.put(x, y, "5")
+        deflect.append(g)
     return {
         "SaberHit": saber,
         "ShotHit": shot,
@@ -505,7 +561,8 @@ def dust_sprites():
     """플레이어 움직임 먼지. 맞힌 자리 불꽃처럼 생긴 틱부터 차례로 트는 세 프레임이다. 모두 오른쪽을 보는 플레이어 기준으로 그린다.
 
     대시·착지 먼지는 그림 아래끝 가운데가 발밑에 온다. 대시 먼지는 발 뒤(왼쪽)로 피어오르고, 착지 먼지는 좌우로 퍼진다.
-    벽 먼지·불꽃은 그림 왼쪽 아래 끝이 벽에 닿은 발에 오고(벽이 왼쪽), 벽 반대쪽 위로 튄다. 흙먼지는 빛나지 않고 벽 불꽃만 빛난다."""
+    벽 먼지·불꽃은 그림 왼쪽 아래 끝이 벽에 닿은 발에 오고(벽이 왼쪽), 벽 반대쪽 위로 튄다. 흙먼지는 빛나지 않고 벽 불꽃만 빛난다.
+    덩이 자리·반지름은 배율 1 기준으로 그림 아래끝(벽 먼지는 왼쪽 아래 끝, 대시·착지 먼지는 아래끝 가운데)에서 잰다."""
     def puff(g, cx, cy, r, salt, thin):
         # 둥근 먼지 덩이. 왼쪽 위가 밝고 아래가 어둡다. thin 이면 가장자리 고리만 듬성듬성 남겨 흩어지는 모습이다
         for y in range(g.h):
@@ -513,51 +570,68 @@ def dust_sprites():
                 d = math.hypot(x - cx, (y - cy) * 1.15)
                 if d > r + 0.35:
                     continue
-                if thin and (d < r - 1.3 or hash2(x, y, salt) % 3 == 0):
+                if thin and (d < r - sc(1.3) or hash2(x, y, salt) % 3 == 0):
                     continue
                 k = (y - cy) * 0.8 - (x - cx) * 0.4
                 g.put(x, y, "6" if k < -r * 0.3 else ("5" if k < r * 0.4 else "4"))
 
+    def puff_at(g, ox, up, r, salt, thin, center=True):
+        # ox: 가운데(center) 또는 왼쪽 끝에서 잰 가로 자리, up: 아래끝에서 잰 높이
+        base = (g.w - 1) / 2 if center else 0.0
+        puff(g, base + sc(ox), g.h - sc(up), sc(r), salt, thin)
+
     dash = []
     for i in range(3):
-        g = Grid(17, 9)
-        # 큰 덩이는 발 뒤에서 피어올라 뒤로 밀리고, 작은 덩이가 더 뒤에 남는다. 그림 아래끝 가운데가 발밑이다
-        puff(g, 9 - i * 1.5, 6.0 - i * 0.6, 2.6 + i * 0.8, 51 + i, i == 2)
+        g = Grid(odd(17), int(round(sc(9))))
+        # 큰 덩이는 발 뒤에서 피어올라 뒤로 밀리고, 작은 덩이가 더 뒤에 남는다
+        puff_at(g, 1 - i * 1.5, 3.0 + i * 0.6, 2.6 + i * 0.8, 51 + i, i == 2)
         if i >= 1:
-            puff(g, 5 - i * 1.5, 6.6 - i * 0.3, 1.6 + i * 0.5, 61 + i, i == 2)
+            puff_at(g, -3 - i * 1.5, 2.4 + i * 0.3, 1.6 + i * 0.5, 61 + i, i == 2)
         dash.append(g)
     land = []
     for i in range(3):
-        g = Grid(27, 7)
+        g = Grid(odd(27), int(round(sc(7))))
         for side in (-1, 1):
-            puff(g, 13 + side * (4 + i * 3), 4.6 - i * 0.5, 2.2 + i * 0.6, 71 + i + side, i == 2)
+            puff_at(g, side * (4 + i * 3), 2.4 + i * 0.5, 2.2 + i * 0.6, 71 + i + side, i == 2)
         land.append(g)
     kick = []
     for i in range(3):
-        g = Grid(11, 13)
-        puff(g, 2.0 + i * 1.3, 9.0 - i * 1.4, 2.4 + i * 0.7, 81 + i, i == 2)
+        g = Grid(int(round(sc(11))), int(round(sc(13))))
+        puff_at(g, 2.0 + i * 1.3, 4.0 + i * 1.4, 2.4 + i * 0.7, 81 + i, i == 2, center=False)
         kick.append(g)
     wall_spark = [
         grid_from([
-            ".....",
-            "..y..",
-            ".y...",
-            "Wo...",
-            ".....",
+            ".........",
+            ".....o...",
+            "....y....",
+            "...y.....",
+            "..yo.....",
+            ".yo......",
+            "WWo......",
+            ".o.......",
+            ".........",
         ]),
         grid_from([
-            "...o.",
-            "..y..",
-            ".....",
-            ".o...",
-            ".....",
+            "......o..",
+            ".....y...",
+            "....o....",
+            ".........",
+            "..o......",
+            ".........",
+            ".o.......",
+            ".........",
+            ".........",
         ]),
         grid_from([
-            "....o",
-            ".....",
-            ".....",
-            ".....",
-            ".....",
+            "........o",
+            ".........",
+            "......o..",
+            ".........",
+            ".........",
+            ".........",
+            ".........",
+            ".........",
+            ".........",
         ]),
     ]
     return {
@@ -870,20 +944,20 @@ def grid_tile_sprites():
 def mark_sprites():
     """표식 격발. MarkCorner 는 표식이 걸린 잡몹의 피격 판정 네 귀퉁이에 두는 조준 틀 조각(왼쪽 위·오른쪽 위·왼쪽 아래·오른쪽 아래 순)이고,
     MarkBurst 는 세이버에 터진 표식의 불꽃 세 프레임이다. 버스터(청록)로 걸고 세이버(박하색)로 터뜨리므로 두 색을 섞는다."""
-    top_left = ["CCcc", "C...", "c...", "c..."]
+    top_left = ["CCCccc", "CC....", "C.....", "C.....", "c.....", "c....."]
     corners = []
     for flip_x, flip_y in ((False, False), (True, False), (False, True), (True, True)):
         rows = [r[::-1] if flip_x else r for r in top_left]
         corners.append(grid_from(rows[::-1] if flip_y else rows))
     return {
         "MarkCorner": corners,
-        "MarkBurst": [burst(17, 2.0, 3.2, 8.0, i, "C", "m", "M", 71) for i in range(3)],
+        "MarkBurst": [burst(odd(17), 2.0, 3.2, 8.0, i, "C", "m", "M", 71) for i in range(3)],
     }
 
 
 def cut_sprites():
     """베어 지운 적 탄의 불꽃(적 탄 색, 세 프레임)이다. 위아래·좌우가 같다."""
-    return {"CutHit": [burst(7, 0.8, 1.2, 3.0, i, "k", "r", "r", 61) for i in range(3)]}
+    return {"CutHit": [burst(odd(7), 0.8, 1.2, 3.0, i, "k", "r", "r", 61) for i in range(3)]}
 
 
 def all_sprites():

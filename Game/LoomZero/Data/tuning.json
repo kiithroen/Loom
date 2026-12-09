@@ -42,11 +42,11 @@
   "shots": {
     "shotSpeed": 240.0,
     "maxShots": 3,
-    "shotRadius": 3.0,
+    "shotRadius": 5.0,
     "shotDamage": 1,
-    "chargedShotRadius": 6.0,
+    "chargedShotRadius": 10.0,
     "chargedShotDamage": 3,
-    "enemyShotRadius": 2.0
+    "enemyShotRadius": 3.5
   },
   "justDash": {
     "justDashWindowTicks": 8,
