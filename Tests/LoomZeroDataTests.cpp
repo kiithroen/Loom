@@ -693,25 +693,30 @@ std::vector<std::string> LowHeadroomSpots(const loomzero::Room& room, int need) 
     return out;
 }
 
-// 방 묶음의 설 수 있는 자리는 모두 플레이어 몸통이 드는 칸 수만큼 위가 비었다(원웨이 발판 밑은 지나갈 수 있다).
-// 검사 함수는 블록 위·아래로 두 칸이 안 되는 자리를 넣은 시험 방에서 그 자리만 잡는지 먼저 본다
+// 방 묶음의 설 수 있는 자리는 모두 플레이어 몸통이 드는 칸 수보다 한 칸 더 위가 비었다(원웨이 발판 밑은 지나갈 수 있다).
+// 몸이 겨우 드는 천장 밑에서는 뛰자마자 머리를 박기 때문이다. 검사 함수는 머리 위가 꼭 한 칸 모자란 자리(블록 위 두 줄)와
+// 꼭 맞는 자리(블록 밑, 원웨이 발판 위)를 넣은 시험 방에서 모자란 자리만 잡는지 먼저 본다
 bool RunRoomHeadroomTest(std::string& reason) {
-    const int need = static_cast<int>(std::ceil(kTuning.playerHeight / static_cast<float>(kTileSize)));
+    const int need = static_cast<int>(std::ceil(kTuning.playerHeight / static_cast<float>(kTileSize))) + 1;
     loomzero::Room probe;
     std::string err;
     const std::string_view probeText =
         "####################\n"
         "#..................#\n"
-        "#...#####..........#\n"
         "#..................#\n"
-        "#...#####...=====..#\n"
+        "#..................#\n"
+        "#...#####..........#\n"
+        "#...........=====..#\n"
+        "#..................#\n"
+        "#..................#\n"
+        "#...#####..........#\n"
         "#..................#\n"
         "#..................#\n"
         "#..................#\n"
         "#.P................#\n"
         "####################\n";
-    if (need != 3) {
-        reason = "검사 배치가 틀렸다: 시험 방은 몸통이 세 칸에 드는 것을 전제로 그렸다";
+    if (need != 4) {
+        reason = "검사 배치가 틀렸다: 시험 방은 몸통이 세 칸에 들어 머리 위 네 칸을 요구하는 것을 전제로 그렸다";
         return false;
     }
     if (!loomzero::ParseRoom("probe", std::string(probeText), probe, err)) {
@@ -719,7 +724,7 @@ bool RunRoomHeadroomTest(std::string& reason) {
         return false;
     }
     std::vector<std::string> expected;
-    for (const int ty : {1, 3}) {
+    for (const int ty : {3, 7}) {
         for (int tx = 4; tx <= 8; ++tx) {
             expected.push_back("probe (" + std::to_string(tx) + ", " + std::to_string(ty) + ")");
         }
@@ -738,6 +743,76 @@ bool RunRoomHeadroomTest(std::string& reason) {
         const std::vector<std::string> low = LowHeadroomSpots(room, need);
         if (!low.empty()) {
             reason = "머리 위가 " + std::to_string(need) + " 칸이 안 되는 자리가 있다: " + low.front() + " 외 " + std::to_string(low.size() - 1) + " 곳";
+            return false;
+        }
+    }
+    return true;
+}
+
+// 원웨이 칸(TileShape::OneWay)이 가로로 끊기지 않고 이어진 줄 가운데 width 칸보다 짧은 줄을 위 줄부터, 줄마다 왼쪽부터
+// "방 (왼쪽 끝 x, y) 길이칸" 꼴로 모은다. 원웨이 칸만 세고 맞닿은 고체·경사·반칸 블록은 줄에 넣지 않는다
+std::vector<std::string> NarrowPlatformRuns(const loomzero::Room& room, int width) {
+    const auto oneWay = [&room](int tx, int ty) { return room.ShapeAt(tx, ty) == framework::TileShape::OneWay; };
+    std::vector<std::string> out;
+    for (int ty = 0; ty < room.height; ++ty) {
+        for (int tx = 0; tx < room.width;) {
+            if (!oneWay(tx, ty)) {
+                ++tx;
+                continue;
+            }
+            const int start = tx;
+            while (tx < room.width && oneWay(tx, ty)) {
+                ++tx;
+            }
+            if (tx - start < width) {
+                out.push_back(room.name + " (" + std::to_string(start) + ", " + std::to_string(ty) + ") " + std::to_string(tx - start) + "칸");
+            }
+        }
+    }
+    return out;
+}
+
+// 방 묶음(개발 방 포함)의 원웨이 발판 줄은 모두 기본 잡몹 몸통(mobWidth)이 드는 칸 수보다 한 칸 넓어 잡몹이 올라서서 돌아설 수 있다.
+// 기믹 발판은 플레이어만 밟아(잡몹은 지나간다) 이 검사 밖이다. 검사 함수는 꼭 한 칸 모자란 줄·한 칸짜리 줄과 꼭 맞는 줄을 넣은
+// 시험 방에서 모자란 줄만 잡는지 먼저 본다
+bool RunRoomPlatformWidthTest(std::string& reason) {
+    const int width = static_cast<int>(std::ceil(kTuning.mobWidth / static_cast<float>(kTileSize))) + 1;
+    loomzero::Room probe;
+    std::string err;
+    const std::string_view probeText =
+        "####################\n"
+        "#..................#\n"
+        "#..................#\n"
+        "#.==....===...==...#\n"
+        "#..................#\n"
+        "#...........=......#\n"
+        "#....====..........#\n"
+        "#..................#\n"
+        "#.P................#\n"
+        "####################\n";
+    if (width != 3) {
+        reason = "검사 배치가 틀렸다: 시험 방은 잡몹 몸통이 두 칸에 들어 세 칸을 요구하는 것을 전제로 그렸다";
+        return false;
+    }
+    if (!loomzero::ParseRoom("probe", std::string(probeText), probe, err)) {
+        reason = err;
+        return false;
+    }
+    const std::vector<std::string> expected = {"probe (2, 3) 2칸", "probe (14, 3) 2칸", "probe (12, 5) 1칸"};
+    if (NarrowPlatformRuns(probe, width) != expected) {
+        reason = "시험 방에서 좁은 원웨이 발판 줄을 정확히 잡지 못했다";
+        return false;
+    }
+    loomzero::World world;
+    if (!world.LoadScripts(fs::path(LOOM_LOOMZERO_DIR) / "Scripts", err) ||
+        !world.LoadRoomDirectory(fs::path(LOOM_LOOMZERO_DIR) / "Rooms", err)) {
+        reason = err;
+        return false;
+    }
+    for (const loomzero::Room& room : world.Rooms()) {
+        const std::vector<std::string> narrow = NarrowPlatformRuns(room, width);
+        if (!narrow.empty()) {
+            reason = "원웨이 발판 줄이 " + std::to_string(width) + " 칸보다 좁다: " + narrow.front() + " 외 " + std::to_string(narrow.size() - 1) + " 곳";
             return false;
         }
     }
@@ -1823,6 +1898,7 @@ void RunLoomZeroDataTests(int& passed, int& failed) {
     RunTest("LoomZero/ldtk_tile_errors", RunLdtkTileErrorsTest, passed, failed);
     RunTest("LoomZero/ldtk_sample_project", RunLdtkSampleProjectTest, passed, failed);
     RunTest("LoomZero/room_headroom", RunRoomHeadroomTest, passed, failed);
+    RunTest("LoomZero/room_platform_width", RunRoomPlatformWidthTest, passed, failed);
     RunTest("LoomZero/sprites_load", RunSpritesLoadTest, passed, failed);
     RunTest("LoomZero/sprite_sheet_errors", RunSpriteSheetErrorsTest, passed, failed);
     RunTest("LoomZero/player_anim_tags", RunPlayerAnimTagsTest, passed, failed);

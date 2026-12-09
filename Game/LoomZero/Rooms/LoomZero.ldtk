@@ -942,10 +942,10 @@
 			"iid": "812bfabd-6e63-560a-9f7a-96943adc3f2b",
 			"uid": 14,
 			"worldX": 0,
-			"worldY": 0,
+			"worldY": -32,
 			"worldDepth": 0,
 			"pxWid": 896,
-			"pxHei": 160,
+			"pxHei": 192,
 			"__bgColor": "#1A1C2C",
 			"bgColor": null,
 			"useAutoIdentifier": false,
@@ -1002,7 +1002,7 @@
 					"__identifier": "Entities",
 					"__type": "Entities",
 					"__cWid": 56,
-					"__cHei": 10,
+					"__cHei": 12,
 					"__gridSize": 16,
 					"__opacity": 1,
 					"__pxTotalOffsetX": 0,
@@ -1026,7 +1026,7 @@
 							"__identifier": "Torch",
 							"__grid": [
 								29,
-								3
+								5
 							],
 							"__pivot": [
 								0.5,
@@ -1041,7 +1041,7 @@
 							"defUid": 6,
 							"px": [
 								472,
-								56
+								88
 							],
 							"fieldInstances": [],
 							"__worldX": 472,
@@ -1051,7 +1051,7 @@
 							"__identifier": "Torch",
 							"__grid": [
 								6,
-								4
+								6
 							],
 							"__pivot": [
 								0.5,
@@ -1066,7 +1066,7 @@
 							"defUid": 6,
 							"px": [
 								104,
-								72
+								104
 							],
 							"fieldInstances": [],
 							"__worldX": 104,
@@ -1076,7 +1076,7 @@
 							"__identifier": "Torch",
 							"__grid": [
 								50,
-								4
+								6
 							],
 							"__pivot": [
 								0.5,
@@ -1091,7 +1091,7 @@
 							"defUid": 6,
 							"px": [
 								808,
-								72
+								104
 							],
 							"fieldInstances": [],
 							"__worldX": 808,
@@ -1101,7 +1101,7 @@
 							"__identifier": "Walker",
 							"__grid": [
 								45,
-								5
+								7
 							],
 							"__pivot": [
 								0.5,
@@ -1116,7 +1116,7 @@
 							"defUid": 7,
 							"px": [
 								728,
-								96
+								128
 							],
 							"fieldInstances": [],
 							"__worldX": 728,
@@ -1126,7 +1126,7 @@
 							"__identifier": "Walker",
 							"__grid": [
 								7,
-								6
+								8
 							],
 							"__pivot": [
 								0.5,
@@ -1141,7 +1141,7 @@
 							"defUid": 7,
 							"px": [
 								120,
-								112
+								144
 							],
 							"fieldInstances": [],
 							"__worldX": 120,
@@ -1151,7 +1151,7 @@
 							"__identifier": "Torch",
 							"__grid": [
 								17,
-								6
+								8
 							],
 							"__pivot": [
 								0.5,
@@ -1166,7 +1166,7 @@
 							"defUid": 6,
 							"px": [
 								280,
-								104
+								136
 							],
 							"fieldInstances": [],
 							"__worldX": 280,
@@ -1176,7 +1176,7 @@
 							"__identifier": "Torch",
 							"__grid": [
 								36,
-								6
+								8
 							],
 							"__pivot": [
 								0.5,
@@ -1191,7 +1191,7 @@
 							"defUid": 6,
 							"px": [
 								584,
-								104
+								136
 							],
 							"fieldInstances": [],
 							"__worldX": 584,
@@ -1201,7 +1201,7 @@
 							"__identifier": "Player",
 							"__grid": [
 								14,
-								8
+								10
 							],
 							"__pivot": [
 								0.5,
@@ -1216,7 +1216,7 @@
 							"defUid": 5,
 							"px": [
 								232,
-								144
+								176
 							],
 							"fieldInstances": [],
 							"__worldX": 232,
@@ -1226,7 +1226,7 @@
 							"__identifier": "Walker",
 							"__grid": [
 								27,
-								8
+								10
 							],
 							"__pivot": [
 								0.5,
@@ -1241,7 +1241,7 @@
 							"defUid": 7,
 							"px": [
 								440,
-								144
+								176
 							],
 							"fieldInstances": [],
 							"__worldX": 440,
@@ -1251,7 +1251,7 @@
 							"__identifier": "Walker",
 							"__grid": [
 								50,
-								8
+								10
 							],
 							"__pivot": [
 								0.5,
@@ -1266,7 +1266,7 @@
 							"defUid": 7,
 							"px": [
 								808,
-								144
+								176
 							],
 							"fieldInstances": [],
 							"__worldX": 808,
@@ -1276,7 +1276,7 @@
 							"__identifier": "Checkpoint",
 							"__grid": [
 								30,
-								8
+								10
 							],
 							"__pivot": [
 								0.5,
@@ -1287,11 +1287,11 @@
 							"__smartColor": "#73EFF7",
 							"iid": "6c1f3a52-8e4d-4b7a-9f20-3d5b7e91a4c6",
 							"width": 16,
-							"height": 128,
+							"height": 160,
 							"defUid": 31,
 							"px": [
 								488,
-								144
+								176
 							],
 							"fieldInstances": [],
 							"__worldX": 488,
@@ -1303,7 +1303,7 @@
 					"__identifier": "Collision",
 					"__type": "IntGrid",
 					"__cWid": 56,
-					"__cHei": 10,
+					"__cHei": 12,
 					"__gridSize": 16,
 					"__opacity": 1,
 					"__pxTotalOffsetX": 0,
@@ -1555,12 +1555,124 @@
 						0,
 						0,
 						0,
+						0,
+						0,
+						0,
+						0,
+						0,
+						0,
+						0,
+						0,
+						0,
+						0,
+						0,
+						0,
+						0,
+						0,
+						0,
+						0,
+						0,
+						0,
+						0,
+						0,
+						0,
+						0,
+						0,
+						0,
+						0,
+						0,
+						0,
+						0,
+						0,
+						0,
+						0,
+						0,
+						0,
+						0,
+						0,
+						0,
+						0,
+						0,
+						0,
+						0,
+						0,
+						0,
+						1,
+						1,
+						0,
+						0,
+						0,
+						0,
+						0,
+						0,
+						0,
+						0,
+						0,
+						0,
+						0,
+						0,
+						0,
+						0,
+						0,
+						0,
+						0,
+						0,
+						0,
+						0,
+						0,
+						0,
+						0,
+						0,
+						0,
+						0,
+						0,
+						0,
+						0,
+						0,
+						0,
+						0,
+						0,
+						0,
+						0,
+						0,
+						0,
+						0,
+						0,
+						0,
+						0,
+						0,
+						0,
+						0,
+						0,
+						0,
+						0,
+						0,
+						0,
+						0,
+						0,
+						0,
+						0,
+						0,
+						1,
+						1,
+						0,
+						0,
+						0,
+						0,
+						0,
+						0,
+						0,
+						0,
+						0,
+						0,
+						0,
+						0,
 						1,
 						1,
 						1,
-						1,
-						1,
-						1,
+						0,
+						0,
+						0,
 						0,
 						0,
 						0,
@@ -1898,10 +2010,10 @@
 			"iid": "191dda97-786a-5dec-b635-f3c53f2c49c9",
 			"uid": 15,
 			"worldX": 896,
-			"worldY": 0,
+			"worldY": -32,
 			"worldDepth": 0,
 			"pxWid": 512,
-			"pxHei": 160,
+			"pxHei": 192,
 			"__bgColor": "#1A1C2C",
 			"bgColor": null,
 			"useAutoIdentifier": false,
@@ -1965,7 +2077,7 @@
 					"__identifier": "Entities",
 					"__type": "Entities",
 					"__cWid": 32,
-					"__cHei": 10,
+					"__cHei": 12,
 					"__gridSize": 16,
 					"__opacity": 1,
 					"__pxTotalOffsetX": 0,
@@ -1989,7 +2101,7 @@
 							"__identifier": "Torch",
 							"__grid": [
 								27,
-								3
+								5
 							],
 							"__pivot": [
 								0.5,
@@ -2004,7 +2116,7 @@
 							"defUid": 6,
 							"px": [
 								440,
-								56
+								88
 							],
 							"fieldInstances": [],
 							"__worldX": 1336,
@@ -2014,7 +2126,7 @@
 							"__identifier": "Walker",
 							"__grid": [
 								23,
-								4
+								6
 							],
 							"__pivot": [
 								0.5,
@@ -2029,7 +2141,7 @@
 							"defUid": 7,
 							"px": [
 								376,
-								80
+								112
 							],
 							"fieldInstances": [],
 							"__worldX": 1272,
@@ -2039,7 +2151,7 @@
 							"__identifier": "Torch",
 							"__grid": [
 								9,
-								6
+								8
 							],
 							"__pivot": [
 								0.5,
@@ -2054,7 +2166,7 @@
 							"defUid": 6,
 							"px": [
 								152,
-								104
+								136
 							],
 							"fieldInstances": [],
 							"__worldX": 1048,
@@ -2064,7 +2176,7 @@
 							"__identifier": "Walker",
 							"__grid": [
 								15,
-								6
+								8
 							],
 							"__pivot": [
 								0.5,
@@ -2079,7 +2191,7 @@
 							"defUid": 7,
 							"px": [
 								248,
-								112
+								144
 							],
 							"fieldInstances": [],
 							"__worldX": 1144,
@@ -2089,7 +2201,7 @@
 							"__identifier": "Torch",
 							"__grid": [
 								20,
-								7
+								9
 							],
 							"__pivot": [
 								0.5,
@@ -2104,7 +2216,7 @@
 							"defUid": 6,
 							"px": [
 								328,
-								120
+								152
 							],
 							"fieldInstances": [],
 							"__worldX": 1224,
@@ -2114,7 +2226,7 @@
 							"__identifier": "Walker",
 							"__grid": [
 								8,
-								8
+								10
 							],
 							"__pivot": [
 								0.5,
@@ -2129,7 +2241,7 @@
 							"defUid": 7,
 							"px": [
 								136,
-								144
+								176
 							],
 							"fieldInstances": [],
 							"__worldX": 1032,
@@ -2141,7 +2253,7 @@
 					"__identifier": "Collision",
 					"__type": "IntGrid",
 					"__cWid": 32,
-					"__cHei": 10,
+					"__cHei": 12,
 					"__gridSize": 16,
 					"__opacity": 1,
 					"__pxTotalOffsetX": 0,
@@ -2187,6 +2299,70 @@
 						1,
 						1,
 						1,
+						1,
+						1,
+						0,
+						0,
+						0,
+						0,
+						0,
+						0,
+						0,
+						0,
+						0,
+						0,
+						0,
+						0,
+						0,
+						0,
+						0,
+						0,
+						0,
+						0,
+						0,
+						0,
+						0,
+						0,
+						0,
+						0,
+						0,
+						0,
+						0,
+						0,
+						0,
+						0,
+						1,
+						1,
+						0,
+						0,
+						0,
+						0,
+						0,
+						0,
+						0,
+						0,
+						0,
+						0,
+						0,
+						0,
+						0,
+						0,
+						0,
+						0,
+						0,
+						0,
+						0,
+						0,
+						0,
+						0,
+						0,
+						0,
+						0,
+						0,
+						0,
+						0,
+						0,
+						0,
 						1,
 						1,
 						0,
@@ -3287,10 +3463,10 @@
 			"iid": "2ec69629-e753-5965-8e01-a079eb38b925",
 			"uid": 16,
 			"worldX": 1728,
-			"worldY": -256,
+			"worldY": -288,
 			"worldDepth": 0,
 			"pxWid": 320,
-			"pxHei": 160,
+			"pxHei": 192,
 			"__bgColor": "#1A1C2C",
 			"bgColor": null,
 			"useAutoIdentifier": false,
@@ -3354,7 +3530,7 @@
 					"__identifier": "Entities",
 					"__type": "Entities",
 					"__cWid": 20,
-					"__cHei": 10,
+					"__cHei": 12,
 					"__gridSize": 16,
 					"__opacity": 1,
 					"__pxTotalOffsetX": 0,
@@ -3378,7 +3554,7 @@
 							"__identifier": "Torch",
 							"__grid": [
 								4,
-								4
+								6
 							],
 							"__pivot": [
 								0.5,
@@ -3393,7 +3569,7 @@
 							"defUid": 6,
 							"px": [
 								72,
-								72
+								104
 							],
 							"fieldInstances": [],
 							"__worldX": 1800,
@@ -3403,7 +3579,7 @@
 							"__identifier": "Torch",
 							"__grid": [
 								15,
-								4
+								6
 							],
 							"__pivot": [
 								0.5,
@@ -3418,7 +3594,7 @@
 							"defUid": 6,
 							"px": [
 								248,
-								72
+								104
 							],
 							"fieldInstances": [],
 							"__worldX": 1976,
@@ -3428,7 +3604,7 @@
 							"__identifier": "Torch",
 							"__grid": [
 								9,
-								7
+								9
 							],
 							"__pivot": [
 								0.5,
@@ -3443,7 +3619,7 @@
 							"defUid": 6,
 							"px": [
 								152,
-								120
+								152
 							],
 							"fieldInstances": [],
 							"__worldX": 1880,
@@ -3455,7 +3631,7 @@
 					"__identifier": "Collision",
 					"__type": "IntGrid",
 					"__cWid": 20,
-					"__cHei": 10,
+					"__cHei": 12,
 					"__gridSize": 16,
 					"__opacity": 1,
 					"__pxTotalOffsetX": 0,
@@ -3489,6 +3665,46 @@
 						1,
 						1,
 						1,
+						1,
+						1,
+						0,
+						0,
+						0,
+						0,
+						0,
+						0,
+						0,
+						0,
+						0,
+						0,
+						0,
+						0,
+						0,
+						0,
+						0,
+						0,
+						0,
+						0,
+						1,
+						1,
+						0,
+						0,
+						0,
+						0,
+						0,
+						0,
+						0,
+						0,
+						0,
+						0,
+						0,
+						0,
+						0,
+						0,
+						0,
+						0,
+						0,
+						0,
 						1,
 						1,
 						0,
@@ -6942,7 +7158,7 @@
 						0,
 						0,
 						0,
-						1,
+						0,
 						0,
 						0,
 						0,
