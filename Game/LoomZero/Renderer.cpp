@@ -39,6 +39,8 @@ constexpr Color kWallTop{136, 146, 196, 255};
 constexpr Color kSpikeShape{214, 220, 236, 255};
 constexpr Color kOneWay{170, 132, 92, 255};
 constexpr Color kCrumble{224, 120, 47, 255};
+constexpr Color kBreakable{120, 120, 156, 255};
+constexpr Color kBreakableCrack{28, 26, 46, 255};
 constexpr Color kDoorPost{52, 56, 84, 255};
 constexpr Color kShutter{196, 176, 96, 255};
 constexpr Color kShutterLocked{200, 72, 72, 255};
@@ -352,14 +354,25 @@ int GimmickShakeX(const Gimmick& g) {
     return (g.lookTicks / kShakePeriod) % 2 == 0 ? 1 : -1;
 }
 
-// 보이는 기믹을 원웨이 칸 도형처럼 윗변 띠로 칠한다(무너지는 발판은 다른 색)
+// 보이는 기믹을 원웨이 칸 도형처럼 윗변 띠로 칠한다(무너지는 발판은 다른 색). 부서지는 벽은 사각형 전체를 칠하고 칸마다 대각선 금을 긋는다
 template <typename Gimmicks>
 void DrawGimmickShapes(const Gimmicks& gimmicks, const View& view) {
     for (const Gimmick& g : gimmicks) {
-        if (g.visible) {
-            DrawRectangle(ScreenX(Left(g), view) + GimmickShakeX(g), ScreenY(Top(g), view), static_cast<int>(g.w), 5,
-                          g.art == GimmickArt::CrumblePlatform ? kCrumble : kOneWay);
+        if (!g.visible) {
+            continue;
         }
+        const int x = ScreenX(Left(g), view) + GimmickShakeX(g);
+        const int y = ScreenY(Top(g), view);
+        if (g.art == GimmickArt::BreakableWall) {
+            DrawRectangle(x, y, static_cast<int>(g.w), static_cast<int>(g.h), kBreakable);
+            for (int cy = 0; cy < static_cast<int>(g.h); cy += kTileSize) {
+                for (int cx = 0; cx < static_cast<int>(g.w); cx += kTileSize) {
+                    DrawLine(x + cx + 3, y + cy + 3, x + cx + kTileSize - 3, y + cy + kTileSize - 3, kBreakableCrack);
+                }
+            }
+            continue;
+        }
+        DrawRectangle(x, y, static_cast<int>(g.w), 5, g.art == GimmickArt::CrumblePlatform ? kCrumble : kOneWay);
     }
 }
 
@@ -793,9 +806,10 @@ void DrawRoom(const SpriteSheet& sheet, const World& world, int roomIndex, const
     framework::ResetSpriteMaterial();
 }
 
-// 보이는 기믹(visible)을 사각형 맨 윗줄 칸마다 끝 조각(왼쪽 끝·가운데·오른쪽 끝, AutoFrontTiles 와 같은 규칙)으로 칸 패스 재질로 그린다.
-// 그림(GimmickArt)은 움직이는 발판이 타일셋의 원웨이 발판 타일, 무너지는 발판이 아틀라스의 금 간 판자이고, 충돌 모양과 상관없이 그린다
-// (무너져 떨어지는 동안도 그린다). 흔들리면 GimmickShakeX 만큼 옆으로 옮겨 그린다.
+// 보이는 기믹(visible)을 칸 패스 재질로 그린다. 발판(GimmickArt Platform·CrumblePlatform)은 사각형 맨 윗줄 칸마다 끝 조각(왼쪽 끝·가운데·
+// 오른쪽 끝, AutoFrontTiles 와 같은 규칙)으로, 움직이는 발판은 타일셋의 원웨이 발판 타일, 무너지는 발판은 아틀라스의 금 간 판자다. 부서지는 벽은
+// 사각형이 덮는 모든 칸에 아틀라스의 금 간 돌 블록을 한 장씩 그린다. 충돌 모양과 상관없이 그린다(무너져 떨어지는 동안도 그린다).
+// 흔들리면 GimmickShakeX 만큼 옆으로 옮겨 그린다.
 // 그림 왼쪽 위는 사각형 왼쪽 위를 정수 픽셀로 반올림한 자리라서 윗면에 선 몸통의 발(DrawnFootY)과 같은 줄에 온다
 template <typename Gimmicks>
 void DrawGimmicks(const SpriteSheet& sheet, const Gimmicks& gimmicks, const View& view) {
@@ -812,7 +826,16 @@ void DrawGimmicks(const SpriteSheet& sheet, const Gimmicks& gimmicks, const View
         const int x = ScreenX(Left(g), view) + GimmickShakeX(g);
         const int y = ScreenY(Top(g), view);
         const int columns = std::max(1, static_cast<int>(std::lround(g.w / static_cast<float>(kTileSize))));
-        if (x + columns * kTileSize <= 0 || x >= view.w || y + kTileSize <= 0 || y >= view.h) {
+        const int rows = g.art == GimmickArt::BreakableWall ? std::max(1, static_cast<int>(std::lround(g.h / static_cast<float>(kTileSize)))) : 1;
+        if (x + columns * kTileSize <= 0 || x >= view.w || y + rows * kTileSize <= 0 || y >= view.h) {
+            continue;
+        }
+        if (g.art == GimmickArt::BreakableWall) {
+            for (int r = 0; r < rows; ++r) {
+                for (int c = 0; c < columns; ++c) {
+                    sheet.Draw(atlas::kBreakableWall, x + c * kTileSize, y + r * kTileSize);
+                }
+            }
             continue;
         }
         for (int i = 0; i < columns; ++i) {

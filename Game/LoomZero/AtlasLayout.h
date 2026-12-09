@@ -51,6 +51,7 @@ inline constexpr Sprite kMarkBurst[3] = {{221, 162, 29, 29}, {2, 193, 29, 29}, {
 inline constexpr Sprite kCrumbleLeft{66, 195, 16, 8};
 inline constexpr Sprite kCrumbleMid{88, 195, 16, 8};
 inline constexpr Sprite kCrumbleRight{110, 195, 16, 8};
+inline constexpr Sprite kBreakableWall{132, 195, 16, 16};
 
 namespace palette {
 inline constexpr Rgba kOutline{13, 11, 20, 255};

@@ -211,10 +211,12 @@ void World::SpawnGimmicks() {
             gimmicks_.Add(std::move(g));
         }
     }
+    RebuildTileOverrides();
 }
 
 void World::DespawnGimmicks() {
     gimmicks_.DespawnAll(runtime_.Scheduler());
+    RebuildTileOverrides();
     player_.gimmick = -1;
 }
 

@@ -92,6 +92,7 @@ int World::SpawnStressMobs(int count) {
     // 화면 안에 몸통 전체가 드는 자리 중에서, 몸통 너비·높이만큼(cols x rows 칸) 빈칸이고 그 열마다 바로 아래가 방 안의 고체·원웨이
     // (경사는 뺀다)인 자리를 왼쪽 열 (tx, 발 칸 ty)로 모은다. 양 끝 열(벽·문)은 뺀다
     const Room& room = CurrentRoom();
+    const framework::TileGrid grid = Grid();
     const auto tileF = static_cast<float>(kTileSize);
     const int cols = std::max(1, static_cast<int>(std::ceil(kTuning.mobWidth / tileF)));
     const int rows = static_cast<int>(std::ceil(kTuning.mobHeight / tileF));
@@ -104,10 +105,10 @@ int World::SpawnStressMobs(int count) {
         for (int tx = firstTx; tx <= lastTx; ++tx) {
             bool clear = true;
             for (int c = 0; c < cols && clear; ++c) {
-                const framework::TileShape floor = room.ShapeAt(tx + c, ty + 1);
+                const framework::TileShape floor = grid.ShapeAt(tx + c, ty + 1);
                 clear = floor == framework::TileShape::Solid || floor == framework::TileShape::OneWay;
                 for (int r = 0; r < rows && clear; ++r) {
-                    clear = room.ShapeAt(tx + c, ty - r) == framework::TileShape::Empty;
+                    clear = grid.ShapeAt(tx + c, ty - r) == framework::TileShape::Empty;
                 }
             }
             if (clear) {

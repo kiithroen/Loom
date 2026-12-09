@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """LoomZero 스프라이트 아틀라스 생성기.
 
-효과·문·횃불·무너지는 발판을 묶은 Game/LoomZero/Assets/atlas.png, 칸에 까는 타일(고체·뒷벽·그림자·발판·경사·반칸 블록·가시)을 16px 격자로 둔
+효과·문·횃불·무너지는 발판·부서지는 블록을 묶은 Game/LoomZero/Assets/atlas.png, 칸에 까는 타일(고체·뒷벽·그림자·발판·경사·반칸 블록·가시)을 16px 격자로 둔
 Game/LoomZero/Assets/tileset.png, 둘의 사각형 표 Game/LoomZero/AtlasLayout.h 를 만든다. 타일셋은 LDtk 타일셋으로도 쓴다:
 가장자리 여백(padding)과 타일 사이 간격(spacing)을 두고, 타일 번호는 열 + 행 × 열 수(LDtk 의 tileId)다.
 맞은 순간 번쩍임에 쓰는 흰 실루엣 사본은 실행 때 framework::AtlasTexture 가 붙인다.
@@ -787,6 +787,49 @@ def crumble_sprites():
     }
 
 
+def breakable_sprites():
+    """부서지는 벽·블록. 칸마다 한 장씩 까는 16x16 돌 블록이다. 고체 타일과 같은 돌 색이지만 벽돌 줄눈 대신 블록 하나의 테두리(위·왼쪽 밝게,
+    아래·오른쪽 어둡게)를 두르고, 위에서 아래로 꺾이며 내려가는 굵은 금과 떨어져 나간 귀퉁이로 부술 수 있는 블록임을 보인다. 블록끼리도 테두리가
+    보여야 하므로 띠를 채우지 않는다"""
+    g = Grid(16, 16, "4")
+    for i in range(16):
+        g.put(i, 0, "5")
+        g.put(0, i, "5")
+        g.put(i, 15, "2")
+        g.put(15, i, "2")
+        g.put(i, 14, "3")
+        g.put(14, i, "3")
+    g.put(0, 15, "3")
+    g.put(15, 0, "3")
+    g.put(1, 1, "6")
+    for x in range(2, 14):
+        for y in range(2, 14):
+            h = hash2(x, y, 53)
+            if h % 13 == 0:
+                g.put(x, y, "3")
+            elif h % 19 == 0:
+                g.put(x, y, "5")
+    # 윗변에서 아랫변까지 꺾이며 내려가는 굵은 금과 옆으로 뻗은 잔금(어두운 틈에 밝은 깨진 모서리)
+    crack = [
+        (6, 1), (6, 2), (7, 3), (7, 4), (8, 5), (8, 6), (7, 7), (7, 8), (8, 9), (9, 10), (9, 11), (10, 12), (10, 13),
+        (9, 6), (10, 6), (11, 7), (12, 7), (13, 8),
+        (6, 8), (5, 9), (4, 9), (3, 10),
+        (9, 12), (8, 13),
+    ]
+    for x, y in crack:
+        g.put(x, y, "1")
+    for x, y in ((5, 2), (6, 4), (7, 5), (6, 7), (8, 10), (9, 13), (10, 7), (12, 8), (5, 8), (3, 9)):
+        g.put(x, y, "5")
+    # 떨어져 나간 오른쪽 위·왼쪽 아래 귀퉁이
+    g.put(14, 1, "3")
+    g.put(13, 1, "3")
+    g.put(14, 2, "3")
+    g.put(1, 13, "3")
+    g.put(1, 12, "3")
+    g.put(2, 13, "3")
+    return {"BreakableWall": with_apron(g, False, False, False, False)}
+
+
 def surface_top_row(left, right):
     """왼쪽 변 높이 left 와 오른쪽 변 높이 right(칸 아랫변에서 잰 픽셀)를 잇는 빗면 아래가 고체인 칸에서 열 x 의 첫 고체 줄을
     돌려주는 함수. 픽셀 가운데가 그 열 가운데의 빗면 높이 이하면 고체다. 45도 빗면은 픽셀 가운데를 지나므로 이끼 첫 줄이 발 높이이고,
@@ -994,6 +1037,7 @@ def all_sprites():
     groups.update(cut_sprites())
     groups.update(mark_sprites())
     groups.update(crumble_sprites())
+    groups.update(breakable_sprites())
     return groups
 
 

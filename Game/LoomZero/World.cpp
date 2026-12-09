@@ -199,6 +199,7 @@ bool World::LoadRoomText(std::string_view name, std::string_view text, std::stri
 void World::ForgetInstances() {
     mobs_.Clear();
     gimmicks_.Clear();
+    RebuildTileOverrides();
     player_.gimmick = -1;
     player_.instance = -1;
     spawnStates_.assign(CurrentRoom().spawns.size(), {});
@@ -458,9 +459,51 @@ const framework::SpriteAnimSet* World::SheetFor(std::string_view name) const {
 }
 
 int World::DrawnFootY(const Body& body, float offsetX) const {
-    const float slope =
-        body.grounded ? framework::StandingSlopeDy(CurrentRoom().Grid(), body.x, body.y, body.w, body.h) : 0.0f;
+    const float slope = body.grounded ? framework::StandingSlopeDy(Grid(), body.x, body.y, body.w, body.h) : 0.0f;
     return framework::SnapFootY(body.x + offsetX, Bottom(body), slope);
+}
+
+// 방 안 칸은 덮어쓰기가 있으면 그 모양, 없으면 방 칸이다. 방 밖 칸 규칙(옆은 고체, 위아래는 빈칸)은 Room::ShapeAt 그대로다
+framework::TileGrid World::Grid() const {
+    return framework::TileGrid(kTileSize, this, [](const void* context, int tx, int ty) {
+        const World& world = *static_cast<const World*>(context);
+        const Room& room = world.CurrentRoom();
+        if (tx >= 0 && tx < room.width && ty >= 0 && ty < room.height &&
+            world.tileOverrides_.size() == static_cast<size_t>(room.width) * static_cast<size_t>(room.height)) {
+            if (const std::optional<framework::TileShape>& shape = world.tileOverrides_[static_cast<size_t>(ty * room.width + tx)]) {
+                return *shape;
+            }
+        }
+        return room.ShapeAt(tx, ty);
+    });
+}
+
+void World::RebuildTileOverrides() {
+    const Room& room = CurrentRoom();
+    tileOverrides_.assign(static_cast<size_t>(room.width) * static_cast<size_t>(room.height), std::nullopt);
+    for (const Gimmick& g : gimmicks_) {
+        if (g.shape != GimmickShape::Solid) {
+            continue;
+        }
+        // SetShape 가 Solid 를 칸 격자에 맞는 기믹에만 허락하므로 모서리를 반올림한 칸이 곧 사각형 칸이다
+        const int tx0 = static_cast<int>(std::lround(Left(g) / static_cast<float>(kTileSize)));
+        const int ty0 = static_cast<int>(std::lround(Top(g) / static_cast<float>(kTileSize)));
+        const int tx1 = static_cast<int>(std::lround(Right(g) / static_cast<float>(kTileSize)));
+        const int ty1 = static_cast<int>(std::lround(Bottom(g) / static_cast<float>(kTileSize)));
+        for (int ty = std::max(ty0, 0); ty < std::min(ty1, room.height); ++ty) {
+            for (int tx = std::max(tx0, 0); tx < std::min(tx1, room.width); ++tx) {
+                tileOverrides_[static_cast<size_t>(ty * room.width + tx)] = framework::TileShape::Solid;
+            }
+        }
+    }
+}
+
+void World::StrikeGimmick(const Gimmick& g, StrikeKind kind) {
+    loom::Scheduler* sched = runtime_.Scheduler();
+    if (sched && g.instance >= 0 && sched->IsAlive(g.instance)) {
+        const loom::Value arg = loom::Value::Int(static_cast<int64_t>(kind));
+        sched->SendEvent(g.instance, "Struck", {&arg, 1});
+    }
 }
 
 bool World::IsSwinging() const {

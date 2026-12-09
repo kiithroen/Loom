@@ -11,7 +11,7 @@
 	"iid": "edbbd8f3-e5ab-53af-89b5-4e070fde42bb",
 	"jsonVersion": "1.5.3",
 	"appBuildId": 473703,
-	"nextUid": 36,
+	"nextUid": 37,
 	"identifierStyle": "Capitalize",
 	"toc": [],
 	"worldLayout": "Free",
@@ -604,6 +604,41 @@
 				"lineOpacity": 1,
 				"hollow": false,
 				"color": "#E0782F",
+				"renderMode": "Rectangle",
+				"showName": true,
+				"tilesetId": null,
+				"tileRenderMode": "FitInside",
+				"tileRect": null,
+				"uiTileRect": null,
+				"nineSliceBorders": [],
+				"maxCount": 0,
+				"limitScope": "PerLevel",
+				"limitBehavior": "MoveLastOne",
+				"pivotX": 0,
+				"pivotY": 0,
+				"fieldDefs": []
+			},
+			{
+				"identifier": "BreakableWall",
+				"uid": 36,
+				"tags": [],
+				"exportToToc": false,
+				"allowOutOfBounds": false,
+				"doc": "부서지는 벽·블록(고체). 사각형이 덮는 칸을 막고 차지샷·베기로 부순다. 칸 격자에 맞추고 Collision 이 빈칸인 자리에만 둔다",
+				"width": 16,
+				"height": 16,
+				"resizableX": true,
+				"resizableY": true,
+				"minWidth": 16,
+				"maxWidth": null,
+				"minHeight": 16,
+				"maxHeight": null,
+				"keepAspectRatio": false,
+				"tileOpacity": 1,
+				"fillOpacity": 0.25,
+				"lineOpacity": 1,
+				"hollow": false,
+				"color": "#85859F",
 				"renderMode": "Rectangle",
 				"showName": true,
 				"tilesetId": null,
@@ -7358,6 +7393,56 @@
 							"fieldInstances": [],
 							"__worldX": 160,
 							"__worldY": 1200
+						},
+						{
+							"__identifier": "BreakableWall",
+							"__grid": [
+								4,
+								1
+							],
+							"__pivot": [
+								0,
+								0
+							],
+							"__tags": [],
+							"__tile": null,
+							"__smartColor": "#85859F",
+							"iid": "b438c012-c4ba-407b-84a8-b3f649a901a6",
+							"width": 16,
+							"height": 64,
+							"defUid": 36,
+							"px": [
+								64,
+								16
+							],
+							"fieldInstances": [],
+							"__worldX": 64,
+							"__worldY": 1136
+						},
+						{
+							"__identifier": "BreakableWall",
+							"__grid": [
+								6,
+								10
+							],
+							"__pivot": [
+								0,
+								0
+							],
+							"__tags": [],
+							"__tile": null,
+							"__smartColor": "#85859F",
+							"iid": "ed28645e-f9bc-451f-ab11-81da5fe29a0f",
+							"width": 16,
+							"height": 32,
+							"defUid": 36,
+							"px": [
+								96,
+								160
+							],
+							"fieldInstances": [],
+							"__worldX": 96,
+							"__worldY": 1280
 						}
 					]
 				},

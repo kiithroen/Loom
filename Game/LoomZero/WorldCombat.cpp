@@ -46,7 +46,9 @@ bool World::OutOfView(float x, float y, float radius) const {
     return x + radius < left || x - radius > right || y + radius < top || y - radius > bottom;
 }
 
-// 샷을 옮기고 화면 밖으로 나간 샷을 지운다. 플레이어 샷은 지형을 모두 지나가므로 벽 너머의 잡몹도 맞는다. 남은 샷은 잡몹 표 순서로
+// 샷을 옮기고 화면 밖으로 나간 샷을 지운다. 플레이어 샷은 지형을 모두 지나가므로 벽 너머의 잡몹도 맞는다. 다만 Solid 기믹(부서지는 벽)
+// 사각형에 닿으면 잡몹보다 먼저 막혀 사라지고(기믹 표 순서로 처음 닿은 하나) 그 기믹에 Struck(Shot·ChargedShot)을 보낸다. 일반 샷은 튕김 불꽃과
+// 소리로 막힌 것을 보이고, 차지샷은 차지샷 불꽃과 명중 소리를 낸다. 튕겨 나간 샷은 기믹에도 닿지 않는다. 남은 샷은 잡몹 표 순서로
 // 피격 판정(MobHurtBox)과 처음 겹친 살아 있는 잡몹 하나를 맞히고 사라진다. 막는 잡몹에 맞으면 피해 없이 뒤쪽 위로 튕겨 나가고, 튕긴 샷은 잡몹을 더 맞히지 않는다.
 // 맞히거나 튕기면 닿은 자리에 불꽃을 남기고, 차지샷이 맞히면 히트스톱과 약한 흔들림을 건다(일반 샷은 걸지 않는다).
 // 차지샷에 맞고 살아남은 잡몹에는 표식을 건다(기능 토글 markBurst).
@@ -59,6 +61,19 @@ void World::MoveShots() {
         shot.x += framework::PerTick(shot.vx);
         shot.y += framework::PerTick(shot.vy);
         bool gone = OutOfView(shot.x, shot.y, shot.radius);
+        for (const Gimmick& g : gimmicks_) {
+            if (gone || shot.deflected) {
+                break;
+            }
+            if (g.shape == GimmickShape::Solid && framework::CircleBoxOverlap(shot, g)) {
+                const HitBox box{g.x, g.y, g.w, g.h};
+                const int dir = shot.vx < 0.0f ? -1 : 1;
+                feedback_.AddHitSpark(box, shot.x, shot.y, shot.charged ? HitSparkKind::ChargedShot : HitSparkKind::Deflect, dir);
+                feedback_.EmitSfx(shot.charged ? Sfx::ShotHit : Sfx::Deflect);
+                StrikeGimmick(g, shot.charged ? StrikeKind::ChargedShot : StrikeKind::Shot);
+                gone = true;
+            }
+        }
         for (size_t m = 0; !gone && !shot.deflected && m < mobs_.Size(); ++m) {
             if (!mobs_.IsLive(m)) {
                 continue;
@@ -104,13 +119,15 @@ void World::MoveEnemyShots() {
         shot.x += framework::PerTick(shot.vx);
         shot.y += framework::PerTick(shot.vy);
         return OutOfView(shot.x, shot.y, shot.radius) ||
-               framework::OverlapsSolidCircle(CurrentRoom().Grid(), shot.x, shot.y, shot.radius);
+               framework::OverlapsSolidCircle(Grid(), shot.x, shot.y, shot.radius);
     });
 }
 
 // 베기 상자와 잡몹 피격 판정(MobHurtBox)이 겹치면 맞는다. 상자들은 지난 틱 끝에 그린 프레임으로 잰다(자리는 이번 틱 물리 뒤 몸통 기준). 쓰러진 잡몹 칸은 다 돈 뒤 Compact 로 걷어 낸다.
 // 맞은 잡몹은 인스턴스 번호로 적어 두어 같은 베기의 다음 프레임에서 다시 맞지 않는다. 맞힐 때마다 불꽃을 남기고 베기 피해에 비례한
-// 히트스톱을 걸며, 차지 베기면 약하게 흔든다. 표식이 남은 잡몹이면 베기 피해 뒤 표식을 터뜨린다(MarkBurst). 잡몹보다 먼저 상자에 닿은 적 탄을 지운다
+// 히트스톱을 걸며, 차지 베기면 약하게 흔든다. 표식이 남은 잡몹이면 베기 피해 뒤 표식을 터뜨린다(MarkBurst). 잡몹보다 먼저 상자에 닿은 적 탄을 지운다.
+// 피해가 있는 베기는 잡몹보다 먼저 상자에 닿은 Solid 기믹에 기믹 표 순서로 Struck(Slash)을 보낸다. 같은 베기는 기믹마다 한 번(인스턴스 번호로 적는다)이고,
+// 닿은 자리에 세이버 불꽃과 세이버 명중 소리를 낸다(히트스톱은 걸지 않는다)
 void World::PlayerAttack() {
     Player& p = player_;
     HitBox box;
@@ -120,6 +137,18 @@ void World::PlayerAttack() {
     CutShots(box);
     if (p.swing.damage <= 0) {
         return;
+    }
+    for (const Gimmick& g : gimmicks_) {
+        if (g.shape != GimmickShape::Solid || !BoxesOverlap(box, g) ||
+            std::find(p.swing.hitGimmicks.begin(), p.swing.hitGimmicks.end(), g.instance) != p.swing.hitGimmicks.end()) {
+            continue;
+        }
+        p.swing.hitGimmicks.push_back(g.instance);
+        const HitBox wall{g.x, g.y, g.w, g.h};
+        feedback_.AddHitSpark(wall, (std::max(Left(box), Left(wall)) + std::min(Right(box), Right(wall))) * 0.5f,
+                              (std::max(Top(box), Top(wall)) + std::min(Bottom(box), Bottom(wall))) * 0.5f, HitSparkKind::Saber, p.body.facing);
+        feedback_.EmitSfx(Sfx::SaberHit);
+        StrikeGimmick(g, StrikeKind::Slash);
     }
     bool killed = false;
     for (size_t i = 0; i < mobs_.Size(); ++i) {

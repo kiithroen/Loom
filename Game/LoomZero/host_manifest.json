@@ -19,11 +19,15 @@
     },
     {
       "name": "GimmickShape",
-      "members": { "None": 0, "OneWay": 1 }
+      "members": { "None": 0, "OneWay": 1, "Solid": 2 }
     },
     {
       "name": "GimmickLook",
       "members": { "Still": 0, "Shake": 1 }
+    },
+    {
+      "name": "StrikeKind",
+      "members": { "Shot": 0, "ChargedShot": 1, "Slash": 2 }
     }
   ],
   "functions": [
@@ -1340,6 +1344,17 @@
       "name": "SetVelocity",
       "params": ["vec2"],
       "paramNames": ["velocity"],
+      "variadic": false,
+      "returns": null,
+      "waits": false,
+      "property": false,
+      "objectMember": false,
+      "formatParam": -1
+    },
+    {
+      "name": "Explode",
+      "params": [],
+      "paramNames": [],
       "variadic": false,
       "returns": null,
       "waits": false,

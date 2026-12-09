@@ -648,6 +648,10 @@ void SceneHost::Register(loom::Host& host) {
               gimmickFlag("GimmickVisible", [](const G& g) { return g.visible; })});
     host.Add({"GimmickShaking(index)", {loom::HostType::Int}, false, loom::HostType::Bool,
               gimmickFlag("GimmickShaking", [](const G& g) { return g.look == loomzero::GimmickLook::Shake; })});
+
+    // GimmickSolid 는 충돌 모양이 Solid(칸을 고체로 덮어쓰는 부서지는 벽)인지다. 없는 번호는 런타임 오류다
+    host.Add({"GimmickSolid(index)", {loom::HostType::Int}, false, loom::HostType::Bool,
+              gimmickFlag("GimmickSolid", [](const G& g) { return g.shape == loomzero::GimmickShape::Solid; })});
 }
 
 std::string SceneNameOf(std::string_view script) {

@@ -44,6 +44,7 @@ struct Swing {
     int damage = 0;                    // 맞은 잡몹이 잃는 체력
     SwingMove move = SwingMove::Free;  // 베는 동안의 좌우 이동
     std::vector<int> hitMobs;          // 이번 베기에 맞은 잡몹 인스턴스 번호. 한 베기는 같은 잡몹을 한 번만 맞힌다
+    std::vector<int> hitGimmicks;      // 이번 베기에 닿은 Solid 기믹 인스턴스 번호. 한 베기는 같은 기믹에 Struck 을 한 번만 보낸다
 };
 
 // 플레이어. 스크립트 동사는 아래 틱 수와 플래그만 바꾸고, 좌우 속도는 물리 단계가 피격 밀림 → 대시 → 벽점프 밀림 → 서서 베기 → 입력 순으로 정한다
@@ -102,9 +103,10 @@ struct Mob {
 enum class GimmickLook : uint8_t { Still, Shake, Count };
 inline constexpr std::array<std::string_view, static_cast<size_t>(GimmickLook::Count)> kGimmickLookNames{"Still", "Shake"};
 
-// 방에 놓인 기믹(움직이는 발판 등) 하나. 테이블(framework::ObjectTable)에 넣는 값이다. 종류마다 구조체를 따로 두지 않고 움직임·모양·그리기
-// 상태는 스크립트가 호스트 동사(WaitMoveTo·SetVelocity·SetShape·SetVisible·SetLook·WarpHome)로 정한다. 방에 들어오면 방의 기믹을 모두 띄우고 나가면 모두 지우며, 화면 밖에서도 살아 있다.
-// 위치는 사각형 가운데(월드 픽셀), 속도는 초당 픽셀이다. 타일과 부딪지 않는다
+// 방에 놓인 기믹(움직이는 발판·무너지는 발판·부서지는 벽) 하나. 테이블(framework::ObjectTable)에 넣는 값이다. 종류마다 구조체를 따로 두지 않고
+// 움직임·모양·그리기 상태는 스크립트가 호스트 동사(WaitMoveTo·SetVelocity·SetShape·SetVisible·SetLook·WarpHome·Explode)로 정한다. 방에 들어오면
+// 방의 기믹을 모두 띄우고 나가면 모두 지우며, 화면 밖에서도 살아 있다. 위치는 사각형 가운데(월드 픽셀), 속도는 초당 픽셀이다. 타일과 부딪지 않는다.
+// Solid 인 기믹은 움직이지 않고 사각형 칸을 고체로 덮어쓴다(World::Grid)
 struct Gimmick {
     int instance = -1;
     float x = 0.0f;

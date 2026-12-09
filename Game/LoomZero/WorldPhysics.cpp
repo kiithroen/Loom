@@ -6,7 +6,7 @@
 #include "Tuning.h"
 #include "WorldInternal.h"
 
-// World 의 몸통 물리와 지형 판정(벽·낭떠러지·바닥 높이·벽점프·원웨이 내려가기·가시)
+// World 의 몸통 물리와 지형 판정(벽·낭떠러지·바닥 높이·벽점프·원웨이 내려가기·가시). 지형은 칸 덮어쓰기를 얹은 격자(Grid)로 본다
 namespace loomzero {
 using namespace detail;
 
@@ -104,7 +104,7 @@ void World::MovePlayer() {
 // 타일 경계에 딱 붙는다
 void World::MoveBody(Body& body, float maxFallSpeed) const {
     body.vy = std::min(body.vy + framework::PerTick(kTuning.gravity), maxFallSpeed);
-    const framework::TileMove move = framework::MoveBox(CurrentRoom().Grid(), body.x, body.y, body.w, body.h,
+    const framework::TileMove move = framework::MoveBox(Grid(), body.x, body.y, body.w, body.h,
                                                         framework::PerTick(body.vx), framework::PerTick(body.vy), body.grounded);
     if (move.hitWall) {
         body.vx = 0.0f;
@@ -136,7 +136,7 @@ void World::MovePlayerBody(float maxFallSpeed) {
     const float feetBefore = Bottom(body);
     body.vy = std::min(body.vy + framework::PerTick(kTuning.gravity), maxFallSpeed);
     const framework::TileMove move =
-        framework::MoveBox(CurrentRoom().Grid(), body.x, body.y, body.w, body.h, framework::PerTick(body.vx) + carryX,
+        framework::MoveBox(Grid(), body.x, body.y, body.w, body.h, framework::PerTick(body.vx) + carryX,
                            framework::PerTick(body.vy) + carryY, onTileFloor);
     if (move.hitWall) {
         body.vx = 0.0f;
@@ -162,7 +162,7 @@ void World::MovePlayerBody(float maxFallSpeed) {
             continue;
         }
         if ((landed < 0 || top < landTop) &&
-            framework::BoxFits(CurrentRoom().Grid(), body.x, top - body.h * 0.5f, body.w, body.h)) {
+            framework::BoxFits(Grid(), body.x, top - body.h * 0.5f, body.w, body.h)) {
             landed = static_cast<int>(i);
             landTop = top;
         }
@@ -177,7 +177,7 @@ void World::MovePlayerBody(float maxFallSpeed) {
 
 // side 쪽(-1 왼쪽, 1 오른쪽)으로 1픽셀 옮기면 막히는지. 원웨이는 벽이 아니고, 경사는 높은 쪽 변으로 들어갈 때만 벽이다
 bool World::WallAt(const Body& body, int side) const {
-    return framework::BlockedBeside(CurrentRoom().Grid(), body.x, body.y, body.w, body.h, side);
+    return framework::BlockedBeside(Grid(), body.x, body.y, body.w, body.h, side);
 }
 
 // 바라보는 쪽 앞 1픽셀 기둥 아래, 발 높이에서 위아래 w/2 + 1 안에 디딜 바닥(고체·원웨이 윗면, 경사 빗면)이 없으면 낭떠러지다.
@@ -186,7 +186,7 @@ bool World::LedgeAhead(const Body& body) const {
     const float probeX = body.facing > 0 ? Right(body) : Left(body) - 1.0f;
     const float reach = std::min(body.w * 0.5f + 1.0f, static_cast<float>(kTileSize) - 1.0f);
     float floorY = 0.0f;
-    return !framework::FindFloorUnder(CurrentRoom().Grid(), probeX, probeX + 1.0f, Bottom(body) - reach, Bottom(body) + reach,
+    return !framework::FindFloorUnder(Grid(), probeX, probeX + 1.0f, Bottom(body) - reach, Bottom(body) + reach,
                                       floorY);
 }
 
@@ -195,7 +195,7 @@ bool World::LedgeAhead(const Body& body) const {
 float World::FootFloorY(const Body& body, float x) const {
     const float reach = std::min(body.w * 0.5f + 1.0f, static_cast<float>(kTileSize) - 1.0f);
     float floorY = 0.0f;
-    if (!framework::FindFloorUnder(CurrentRoom().Grid(), x - 0.5f, x + 0.5f, Bottom(body) - reach, Bottom(body) + reach, floorY)) {
+    if (!framework::FindFloorUnder(Grid(), x - 0.5f, x + 0.5f, Bottom(body) - reach, Bottom(body) + reach, floorY)) {
         return Bottom(body);
     }
     return floorY;
@@ -242,9 +242,10 @@ bool World::DropThrough(Player& player) const {
     const int row = TileOf(Bottom(body) + kEdge);
     const int tx0 = TileOf(Left(body));
     const int tx1 = TileOf(Right(body) - kEdge);
+    const framework::TileGrid grid = Grid();
     bool hasOneWay = false;
     for (int tx = tx0; tx <= tx1; ++tx) {
-        const framework::TileShape shape = CurrentRoom().ShapeAt(tx, row);
+        const framework::TileShape shape = grid.ShapeAt(tx, row);
         if (shape == framework::TileShape::Solid || framework::IsSlope(shape)) {
             return false;
         }

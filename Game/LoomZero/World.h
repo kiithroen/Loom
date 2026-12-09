@@ -1,8 +1,10 @@
 #pragma once
 
+#include <array>
 #include <cstdint>
 #include <filesystem>
 #include <memory>
+#include <optional>
 #include <span>
 #include <string>
 #include <string_view>
@@ -16,6 +18,7 @@
 #include "Framework/ObjectTable.h"
 #include "Framework/ScreenFx.h"
 #include "Framework/SpriteAnim.h"
+#include "Framework/TileCollision.h"
 #include "Framework/WorldSpace.h"
 #include "Loom/RuntimeTools.h"
 #include "Loom/ScriptRuntime.h"
@@ -34,6 +37,10 @@ enum class Ability { Buster, ChargeShot, Dash, WallJump, Saber, SaberCombo, AirS
 inline constexpr int kAbilityCount = 8;
 // 호스트 enum Ability 의 멤버 이름이자 패널 표시 이름
 const char* AbilityName(Ability ability);
+
+// Solid 기믹이 받는 Struck 이벤트의 인자(호스트 enum StrikeKind). 일반 샷, 차지샷, 베기
+enum class StrikeKind { Shot, ChargedShot, Slash, Count };
+inline constexpr std::array<std::string_view, static_cast<size_t>(StrikeKind::Count)> kStrikeKindNames{"Shot", "ChargedShot", "Slash"};
 
 // 연습용 표적(Dummy 스크립트)이 쏘는 방식
 enum class DummyFire { None, Straight, Aimed, Spread };
@@ -212,6 +219,9 @@ public:
 #endif
 
     const Room& CurrentRoom() const { return rooms_[static_cast<size_t>(current_)]; }
+    // 지형 판정 격자. 지금 방 칸(Room::ShapeAt) 위에 Solid 기믹이 덮어쓴 칸을 얹은 것이고, 몸통 이동·벽·낭떠러지·바닥 질의·적 탄·시야가 모두 본다.
+    // 그리기 오토타일과 방 데이터 검사는 방 칸만 본다. World 를 소유하지 않으므로 World 보다 오래 두지 않는다
+    framework::TileGrid Grid() const;
     int CurrentRoomIndex() const { return current_; }
     const std::vector<Room>& Rooms() const { return rooms_; }
     const Transition& CurrentTransition() const { return transition_; }
@@ -351,6 +361,11 @@ private:
     Gimmick* FindGimmick(int instance) { return gimmicks_.Find(instance); }
     // 기믹 전용 호스트 함수를 기믹이 아닌 스크립트가 불렀을 때의 런타임 오류 문구
     static std::string GimmickOnlyError(std::string_view verb);
+    // 칸 덮어쓰기(tileOverrides_)를 지금 방 크기로 비우고 살아 있는 Solid 기믹의 사각형 칸을 고체로 다시 채운다. 기믹을 띄우거나 지우거나
+    // 모양을 바꾼 뒤 부른다. 기믹끼리 겹쳐도 남은 Solid 기믹 칸은 지워지지 않는다
+    void RebuildTileOverrides();
+    // Solid 기믹 g 에 Struck(kind) 이벤트를 보낸다. 이벤트는 다음 틱 스크립트 단계에서 처리된다
+    void StrikeGimmick(const Gimmick& g, StrikeKind kind);
 
     // WorldPhysics.cpp: 몸통 물리와 지형 판정
     void MoveBody(Body& body, float maxFallSpeed) const;
@@ -410,9 +425,9 @@ private:
     void BeginScroll();
     void CullAndSpawnMobs();
     void SpawnMob(size_t spawnIndex);
-    // 지금 방의 기믹을 방 gimmicks 순서로 모두 처음 자리에 띄운다. 스크립트 모듈이 없으면 스크립트 없이 넣어 제자리에 둔다
+    // 지금 방의 기믹을 방 gimmicks 순서로 모두 처음 자리에 띄우고 칸 덮어쓰기를 다시 채운다. 스크립트 모듈이 없으면 스크립트 없이 넣어 제자리에 둔다
     void SpawnGimmicks();
-    // 기믹을 모두 지우고 플레이어가 선 기믹을 잊는다
+    // 기믹을 모두 지우고 칸 덮어쓰기를 비우며 플레이어가 선 기믹을 잊는다
     void DespawnGimmicks();
 
     loom::ScriptRuntime runtime_;
@@ -426,6 +441,8 @@ private:
     Player player_;
     framework::ObjectTable<Mob> mobs_;
     framework::ObjectTable<Gimmick> gimmicks_;  // 지금 방의 기믹. 방에 들어올 때 모두 띄우고 나갈 때 모두 지운다
+    // 지금 방의 칸 덮어쓰기(행 우선, 방 크기). 값이 있으면 그 칸은 방 칸 대신 그 모양이다. 크기가 지금 방과 다르면 Grid 가 쓰지 않는다
+    std::vector<std::optional<framework::TileShape>> tileOverrides_;
     std::vector<Shot> shots_;            // 쏜 순서
     std::vector<EnemyShot> enemyShots_;  // 쏜 순서
     Feedback feedback_;                  // 폭발·불꽃·먼지·잔상·효과음·색수차·흔들림·히트스톱

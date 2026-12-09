@@ -107,15 +107,18 @@ struct Checkpoint {
 };
 
 // 기믹의 충돌 모양. OneWay 는 위에서 내려오는 플레이어 몸통만 윗면에 받치는 발판이고(옆·아래에서는 지나간다), None 은 아무것과도
-// 부딪지 않는다. 잡몹·플레이어 샷·적 탄은 모양과 상관없이 기믹과 부딪지 않는다
-enum class GimmickShape : uint8_t { None, OneWay };
+// 부딪지 않는다. Solid 는 사각형이 덮는 칸을 고체 칸으로 덮어써(World::Grid) 지형을 보는 모든 판정(몸통·적 탄·시야)이 고체로 보고,
+// 플레이어 샷과 베기 상자는 이 사각형에 닿으면 기믹 스크립트에 Struck 이벤트를 보낸다. Solid 는 칸 격자에 맞고 멈춘 기믹만 쓴다.
+// 잡몹은 원웨이 기믹을 보지 않는다
+enum class GimmickShape : uint8_t { None, OneWay, Solid };
 
-// 기믹을 그리는 그림 종류. Platform 은 타일셋의 원웨이 발판 타일, CrumblePlatform 은 아틀라스의 금 간 판자다
-enum class GimmickArt : uint8_t { Platform, CrumblePlatform };
+// 기믹을 그리는 그림 종류. Platform 은 타일셋의 원웨이 발판 타일, CrumblePlatform 은 아틀라스의 금 간 판자, BreakableWall 은 칸마다
+// 그리는 아틀라스의 금 간 돌 블록이다
+enum class GimmickArt : uint8_t { Platform, CrumblePlatform, BreakableWall };
 
 // 방에 놓는 기믹 종류. 스크립트 이름이 방 텍스트 gimmick 줄의 이름이자 LDtk 엔티티 이름이고, 그 스크립트가 기믹의 움직임을 정한다.
 // shape 는 띄울 때의 충돌 모양, art 는 그림, path 는 경로 끝(방 텍스트 toTx toTy, LDtk 필드 To)을 받는지다. 받지 않는 종류에 경로 끝을
-// 적으면 읽기가 실패한다
+// 적으면 읽기가 실패한다. 띄울 때 Solid 인 종류는 처음 자리가 덮는 칸이 모두 빈칸이어야 한다(아니면 읽기가 실패한다)
 struct GimmickKind {
     const char* script;
     GimmickShape shape;

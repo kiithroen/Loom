@@ -2,6 +2,7 @@
 // 순서를 바꾸지 않고 새 함수는 끝에 더한다
 
 #include <algorithm>
+#include <cmath>
 #include <functional>
 #include <optional>
 #include <string>
@@ -13,6 +14,22 @@
 #include "World.h"
 
 namespace loomzero {
+
+namespace {
+
+// 기믹을 Solid 로 둘 수 있는지: 사각형 모서리와 크기가 칸 격자에 맞고 멈춰 있다(속도 0, WaitMoveTo 이동 없음)
+bool SolidReady(const Gimmick& g) {
+    const auto onGrid = [](float v) {
+        const float t = v / static_cast<float>(kTileSize);
+        return std::fabs(t - std::round(t)) < 1e-4f;
+    };
+    return onGrid(Left(g)) && onGrid(Top(g)) && onGrid(g.w) && onGrid(g.h) && g.vx == 0.0f && g.vy == 0.0f && !g.move.active;
+}
+
+// Solid 기믹을 움직이려 했을 때의 런타임 오류 문구
+std::string SolidMoveError(std::string_view verb) { return std::string(verb) + ": Solid 기믹은 움직일 수 없다(먼저 SetShape 로 모양을 바꾼다)"; }
+
+}  // namespace
 
 void World::RegisterHost() {
     auto& host = runtime_.Host();
@@ -181,7 +198,7 @@ void World::RegisterHost() {
 
     // 지금 방에서 두 점 사이를 가리는 고체(꽉 찬 칸·경사·문)가 없는지. 원웨이는 가리지 않는다
     host.Bind("LineOfSight(from, to)", [this](loom::Vec2 from, loom::Vec2 to) {
-        return framework::LineOfSight(CurrentRoom().Grid(), from.x, from.y, to.x, to.y);
+        return framework::LineOfSight(Grid(), from.x, from.y, to.x, to.y);
     });
 
     // 애니메이션. 부른 플레이어·잡몹이 상태로 고른 태그 대신 스크립트가 고른 태그를 튼다(AnimOverride).
@@ -260,6 +277,7 @@ void World::RegisterHost() {
                           swing.move = player->wallSliding ? SwingMove::Stand : SwingMove::Free;
                       }
                       swing.hitMobs.clear();
+                      swing.hitGimmicks.clear();
                       // 베기로 바꾸면(대시 베기 포함) 저스트 대시 창이 닫힌다
                       player->dodgeTicks = 0;
                       // 대기 중에 플레이어가 쓰러지거나 다시 시작할 수 있으므로 번호로 다시 찾는다
@@ -346,7 +364,7 @@ void World::RegisterHost() {
     // 기믹. Home 은 처음 자리, Target 은 경로 끝(적지 않았으면 처음 자리)의 사각형 가운데(월드 픽셀)이고 기믹이 아니면 런타임 오류다.
     // WaitMoveTo 는 부른 기믹을 pos(사각형 가운데)까지 speed(px/s)로 곧게 옮기고 닿을 때까지 멈춘다. 남은 거리가 한 틱 이동 이하인 틱에
     // 딱 그 자리에 놓고 속도를 0 으로 끄므로 넘어가지 않는다(MoveGimmicks). 이미 그 자리이거나 speed 가 0 이하면 바로 끝나고,
-    // 대기가 끊기면(go·기믹이 사라짐) 그 자리에 멈춘다. 기믹이 아닌 스크립트가 부르면 런타임 오류다
+    // 대기가 끊기면(go·기믹이 사라짐) 그 자리에 멈춘다. 기믹이 아닌 스크립트가 부르거나 Solid 기믹을 옮기려 하면 런타임 오류다
     auto gimmicks = [this](int instance) { return FindGimmick(instance); };
     framework::BindObjectProperty(runtime_, "Home", gimmicks, [](const Gimmick& g) { return loom::Vec2{g.homeX, g.homeY}; });
     framework::BindObjectProperty(runtime_, "Target", gimmicks, [](const Gimmick& g) { return loom::Vec2{g.targetX, g.targetY}; });
@@ -359,6 +377,9 @@ void World::RegisterHost() {
         const auto y = static_cast<float>(pos.y);
         if (speed <= 0.0 || (g->x == x && g->y == y)) {
             return loom::WaitResult<>::Done();
+        }
+        if (g->shape == GimmickShape::Solid) {
+            return loom::WaitResult<>::Fail(SolidMoveError("WaitMoveTo"));
         }
         g->move = {true, x, y, static_cast<float>(speed)};
         // 대기 중에 기믹이 사라질 수 있으므로 번호로 다시 찾는다
@@ -380,8 +401,13 @@ void World::RegisterHost() {
     // 기믹 self 동사. 부른 스크립트가 기믹이 아니면(플레이어·잡몹·스크립트 밖) 아무것도 하지 않고 런타임 오류다.
     // PlayerOnTop 은 살아 있는 플레이어가 지난 물리 단계 끝에 이 기믹 윗면에 서 있었는지(Player::gimmick)이고 원웨이가 아니면 거짓이다.
     // SetShape 는 충돌 모양(GimmickShape), SetVisible 은 그리기 여부, SetLook 은 그리기 상태(GimmickLook, 바뀌면 그 틱 수를 0 부터 센다),
-    // WarpHome 은 처음 자리로 옮기고 속도·이동을 끄며, SetVelocity 는 속도(px/s)를 정하고 진행 중인 WaitMoveTo 이동을 끝낸다
-    loom::HostEnum shapeEnum{"GimmickShape", {{"None", static_cast<int64_t>(GimmickShape::None)}, {"OneWay", static_cast<int64_t>(GimmickShape::OneWay)}}};
+    // WarpHome 은 처음 자리로 옮기고 속도·이동을 끄며, SetVelocity 는 속도(px/s)를 정하고 진행 중인 WaitMoveTo 이동을 끝낸다.
+    // Solid 는 칸 격자에 맞고 멈춘 기믹만 될 수 있고(아니면 런타임 오류), Solid 인 동안 자리를 바꾸는 WarpHome·0 이 아닌 SetVelocity 는 런타임 오류다.
+    // Solid 로 바뀌거나 Solid 에서 벗어나면 칸 덮어쓰기를 바로 다시 채운다
+    loom::HostEnum shapeEnum{"GimmickShape",
+                             {{"None", static_cast<int64_t>(GimmickShape::None)},
+                              {"OneWay", static_cast<int64_t>(GimmickShape::OneWay)},
+                              {"Solid", static_cast<int64_t>(GimmickShape::Solid)}}};
     host.AddEnum(std::move(shapeEnum));
     loom::HostEnum lookEnum{"GimmickLook", {}};
     for (size_t i = 0; i < kGimmickLookNames.size(); ++i) {
@@ -416,12 +442,21 @@ void World::RegisterHost() {
         return std::nullopt;
     }));
     host.Add(gimmickVerb("SetShape", {loom::HostType::Int}, {"shape"}, std::nullopt,
-                         [](Gimmick& g, loom::HostCall& call) -> std::optional<std::string> {
+                         [this](Gimmick& g, loom::HostCall& call) -> std::optional<std::string> {
                              const int64_t shape = call.args[0].integer;
-                             if (shape != static_cast<int64_t>(GimmickShape::None) && shape != static_cast<int64_t>(GimmickShape::OneWay)) {
+                             if (shape != static_cast<int64_t>(GimmickShape::None) && shape != static_cast<int64_t>(GimmickShape::OneWay) &&
+                                 shape != static_cast<int64_t>(GimmickShape::Solid)) {
                                  return "SetShape: GimmickShape 가 아니다(" + std::to_string(shape) + ")";
                              }
-                             g.shape = static_cast<GimmickShape>(shape);
+                             const auto next = static_cast<GimmickShape>(shape);
+                             if (next == GimmickShape::Solid && g.shape != GimmickShape::Solid && !SolidReady(g)) {
+                                 return std::string("SetShape: Solid 는 칸 격자에 맞고 멈춘 기믹만 쓸 수 있다");
+                             }
+                             const bool solidChanged = (next == GimmickShape::Solid) != (g.shape == GimmickShape::Solid);
+                             g.shape = next;
+                             if (solidChanged) {
+                                 RebuildTileOverrides();
+                             }
                              return std::nullopt;
                          }));
     host.Add(gimmickVerb("SetVisible", {loom::HostType::Bool}, {"on"}, std::nullopt,
@@ -442,6 +477,9 @@ void World::RegisterHost() {
                              return std::nullopt;
                          }));
     host.Add(gimmickVerb("WarpHome", {}, {}, std::nullopt, [](Gimmick& g, loom::HostCall&) -> std::optional<std::string> {
+        if (g.shape == GimmickShape::Solid && (g.x != g.homeX || g.y != g.homeY)) {
+            return SolidMoveError("WarpHome");
+        }
         g.x = g.homeX;
         g.y = g.homeY;
         g.vx = 0.0f;
@@ -451,11 +489,35 @@ void World::RegisterHost() {
     }));
     host.Add(gimmickVerb("SetVelocity", {loom::HostType::Vec2}, {"velocity"}, std::nullopt,
                          [](Gimmick& g, loom::HostCall& call) -> std::optional<std::string> {
-                             g.vx = static_cast<float>(call.args[0].vec2.x);
-                             g.vy = static_cast<float>(call.args[0].vec2.y);
+                             const auto vx = static_cast<float>(call.args[0].vec2.x);
+                             const auto vy = static_cast<float>(call.args[0].vec2.y);
+                             if (g.shape == GimmickShape::Solid && (vx != 0.0f || vy != 0.0f)) {
+                                 return SolidMoveError("SetVelocity");
+                             }
+                             g.vx = vx;
+                             g.vy = vy;
                              g.move.active = false;
                              return std::nullopt;
                          }));
+
+    // 부서지는 벽. Solid 기믹은 플레이어 샷·베기 상자에 닿으면 on Struck(int kind) 이벤트를 받는다(kind 는 호스트 enum StrikeKind).
+    // Explode 는 부른 기믹 사각형이 덮는 칸마다 그 가운데에 폭발을 남긴다(소리는 내지 않으니 PlaySfx 로 고른다)
+    loom::HostEnum strikeEnum{"StrikeKind", {}};
+    for (size_t i = 0; i < kStrikeKindNames.size(); ++i) {
+        strikeEnum.members.emplace_back(std::string(kStrikeKindNames[i]), static_cast<int64_t>(i));
+    }
+    host.AddEnum(std::move(strikeEnum));
+    host.Add(gimmickVerb("Explode", {}, {}, std::nullopt, [this](Gimmick& g, loom::HostCall&) -> std::optional<std::string> {
+        const int columns = std::max(1, static_cast<int>(std::lround(g.w / static_cast<float>(kTileSize))));
+        const int rows = std::max(1, static_cast<int>(std::lround(g.h / static_cast<float>(kTileSize))));
+        for (int r = 0; r < rows; ++r) {
+            for (int c = 0; c < columns; ++c) {
+                feedback_.AddExplosion(Left(g) + (static_cast<float>(c) + 0.5f) * static_cast<float>(kTileSize),
+                                       Top(g) + (static_cast<float>(r) + 0.5f) * static_cast<float>(kTileSize));
+            }
+        }
+        return std::nullopt;
+    }));
 }
 
 std::string World::GimmickOnlyError(std::string_view verb) { return std::string(verb) + " 는 기믹 스크립트에서만 부를 수 있다"; }

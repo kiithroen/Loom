@@ -22,9 +22,10 @@ constexpr std::array<SpawnGlyph, 4> kSpawnGlyphs{{
     {'d', "Dummy", false, false},
 }};
 
-constexpr std::array<GimmickKind, 2> kGimmickKinds{{
+constexpr std::array<GimmickKind, 3> kGimmickKinds{{
     {"MovingPlatform", GimmickShape::OneWay, GimmickArt::Platform, true},
     {"CrumblePlatform", GimmickShape::OneWay, GimmickArt::CrumblePlatform, false},
+    {"BreakableWall", GimmickShape::Solid, GimmickArt::BreakableWall, false},
 }};
 
 const SpawnGlyph* FindSpawnGlyph(char glyph) {
@@ -255,7 +256,8 @@ bool FinishCameraLocks(Room& room, const std::string& where, std::string& error)
 }
 
 // 기믹을 원본 순서와 상관없이 위에서 아래로, 줄마다 왼쪽에서 오른쪽(처음 자리 왼쪽 위 칸 기준) 순서로 두고, 크기가 1칸 이상인지,
-// 처음 자리와 경로 끝 사각형이 방 안에 드는지 본다. 스크립트 이름은 원본을 읽을 때 GimmickKinds 표로 확인했다
+// 처음 자리와 경로 끝 사각형이 방 안에 드는지, 띄울 때 Solid 인 종류의 처음 자리가 빈칸만 덮는지 본다. 스크립트 이름은 원본을 읽을 때
+// GimmickKinds 표로 확인했다
 bool FinishGimmicks(Room& room, const std::string& where, std::string& error) {
     std::stable_sort(room.gimmicks.begin(), room.gimmicks.end(),
                      [](const GimmickSpot& a, const GimmickSpot& b) { return std::tie(a.ty, a.tx) < std::tie(b.ty, b.tx); });
@@ -272,6 +274,18 @@ bool FinishGimmicks(Room& room, const std::string& where, std::string& error) {
         if (g.toTx < 0 || g.toTy < 0 || g.toTx + g.w > room.width || g.toTy + g.h > room.height) {
             error = what + " 의 경로 끝 " + CellText(g.toTx, g.toTy) + " 사각형이 방 밖으로 나간다";
             return false;
+        }
+        // 덮어쓰기로 고체가 되는 칸은 방 데이터에서 빈칸이어야 부순 뒤 뒷벽이 보이는 빈칸으로 돌아간다
+        const GimmickKind* kind = FindGimmickKind(g.script);
+        if (kind != nullptr && kind->shape == GimmickShape::Solid) {
+            for (int ty = g.ty; ty < g.ty + g.h; ++ty) {
+                for (int tx = g.tx; tx < g.tx + g.w; ++tx) {
+                    if (room.tiles[static_cast<size_t>(ty * room.width + tx)] != Tile::Empty) {
+                        error = what + " 가 덮는 칸 " + CellText(tx, ty) + " 가 빈칸이 아니다";
+                        return false;
+                    }
+                }
+            }
         }
     }
     return true;
