@@ -14,6 +14,9 @@ using namespace detail;
 // 발사 간격(fireCooldownTicks)이 남았으면 샷을 내지 않고 기억해 둔다. 기억은 한 발이라 이미 있으면 차지샷 쪽을 남기고,
 // 간격이 끝나는 틱에 FireQueuedShot 이 낸다. 간격이 끝났으면 FireNow 로 바로 낸다
 bool World::Fire(Player& player, bool charged) {
+    if (player.deadTicks > 0 || player.hurtTicks > 0 || IsSwinging()) {
+        return false;
+    }
     if (player.fireCooldownTicks > 0) {
         if (charged || player.queuedShot == QueuedShot::None) {
             player.queuedShot = charged ? QueuedShot::Charged : QueuedShot::Normal;
@@ -359,6 +362,7 @@ void World::KillMob(size_t index) {
             bossDefeated_[static_cast<size_t>(current_)] = 1;
         }
         enemyShots_.clear();
+        camera_.ResetZoomFocus();
         feedback_.Hitstop(kTuning.bossDefeatHitstopTicks);
         feedback_.AddShake(kTuning.shakeHeavyPx, kTuning.shakeHeavyTicks);
     }

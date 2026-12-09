@@ -84,7 +84,12 @@ script Flyer
                     {
                         kind = ShotKind.Hard;
                     }
-                    Shoot(Normalize(PlayerPos() - self.Pos) * SHOT_SPEED, SHOT_DAMAGE, kind);
+                    vec2 dir = Normalize(PlayerPos() - self.Pos);
+                    if (dir.x == 0.0 && dir.y == 0.0)
+                    {
+                        dir = vec2(self.Facing, 0.0);
+                    }
+                    Shoot(dir * SHOT_SPEED, SHOT_DAMAGE, kind);
                     wait REST;
                     _side = -_side;
                 }

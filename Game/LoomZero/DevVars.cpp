@@ -1,3 +1,4 @@
+#ifdef LOOM_DEV
 #include "DevVars.h"
 
 #include <charconv>
@@ -265,3 +266,4 @@ bool ApplyDevConfig(std::string_view text, PracticeSettings& settings, std::vect
 }
 
 }  // namespace loomzero
+#endif  // LOOM_DEV

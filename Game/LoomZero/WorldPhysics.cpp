@@ -236,10 +236,17 @@ bool World::DropThrough(Player& player) const {
         return false;
     }
     if (player.gimmick >= 0) {
-        body.y += kDropNudge;
-        body.grounded = false;
+        const size_t idx = static_cast<size_t>(player.gimmick);
+        if (idx < gimmicks_.Size() && gimmicks_.IsLive(idx) && gimmicks_[idx].shape == GimmickShape::OneWay) {
+            if (!framework::BoxFits(Grid(), body.x, body.y + kDropNudge, body.w, body.h)) {
+                return false;
+            }
+            body.y += kDropNudge;
+            body.grounded = false;
+            player.gimmick = -1;
+            return true;
+        }
         player.gimmick = -1;
-        return true;
     }
     const int row = TileOf(Bottom(body) + kEdge);
     const int tx0 = TileOf(Left(body));

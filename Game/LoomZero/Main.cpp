@@ -20,7 +20,9 @@
 #include "Art.h"
 #include "Controls.h"
 #include "DebugUi.h"
+#ifdef LOOM_DEV
 #include "DevVars.h"
+#endif
 #include "Loom/RuntimeTools.h"
 #include "Renderer.h"
 #include "Sound.h"
@@ -253,6 +255,7 @@ int main(int argc, char** argv) {
         const bool reloadTuning = tuningReload.Update(input);
         if (reloadAll) {
             loadAssets(false);
+            audio.SetLoop(static_cast<int>(world.CurrentLoop()));
         } else if (reloadTuning) {
             loadTuning();
             showLoadError();
@@ -263,6 +266,8 @@ int main(int argc, char** argv) {
         if (input.IsPressed(framework::Button::Reset)) {
             world.SetSeed(NewSeed());
             world.Reset();
+            (void)world.ConsumeSfxEvents();
+            audio.SetLoop(static_cast<int>(world.CurrentLoop()));
             overlay.paused = false;
         }
         if (input.IsPressed(framework::Button::Pause)) {

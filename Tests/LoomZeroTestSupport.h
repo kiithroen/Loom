@@ -637,6 +637,7 @@ inline LdtkLevel LdtkLevelFromText(std::string_view name, std::string_view text)
                 case 't': level.entities.push_back(LdtkEntityAt("Turret", tx, ty, 0.5f, 1.0f)); break;
                 case 'f': level.entities.push_back(LdtkEntityAt("Flyer", tx, ty, 0.5f, 1.0f)); break;
                 case 's': level.entities.push_back(LdtkEntityAt("ShieldGuard", tx, ty, 0.5f, 1.0f)); break;
+                case 'C': level.entities.push_back(LdtkEntityAt("WallCannon", tx, ty, 0.5f, 1.0f)); break;
                 case 'd': level.entities.push_back(LdtkEntityAt("Dummy", tx, ty, 0.5f, 1.0f)); break;
                 case 'E': level.entities.push_back(LdtkEntityAt("Entry", tx, ty, 0.5f, 1.0f)); break;
                 case 'B': level.entities.push_back(LdtkEntityAt("VoltHunter", tx, ty, 0.5f, 1.0f, 2 * kTileSize, 2 * kTileSize)); break;

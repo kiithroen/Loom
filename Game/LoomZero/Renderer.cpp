@@ -236,7 +236,10 @@ struct TransitionGrid {
         if (tx >= 0 && tx < room.width) {
             return {&room, tx, ty};
         }
-        return {&prev, tx - offsetTx, ty - offsetTy};
+        if ((offsetTx < 0 && tx < 0) || (offsetTx > 0 && tx >= room.width)) {
+            return {&prev, tx - offsetTx, ty - offsetTy};
+        }
+        return {&room, tx, ty};
     }
     // 열을 가진 방의 위아래 밖이나, 두 방 어디에도 들지 않는 열(줌 아웃으로 보이는 방 왼쪽·오른쪽 밖)이 틈이다
     bool IsGap(int tx, int ty) const {
@@ -1134,12 +1137,21 @@ void RenderWorld(const World& world, const SpriteSheet& sheet, const RenderOverl
     // 야외 방(원경이 있는 방)이면 방보다 먼저 원경을 깐다. 스크롤 중에는 지금 방, 없으면 옛 방의 원경이다
     {
         const Backdrop* backdrop = FindBackdrop(world.CurrentRoom().backdrop);
+        bool fromPrev = false;
         if (backdrop == nullptr && scrolling) {
             backdrop = FindBackdrop(world.Rooms()[static_cast<size_t>(transition.fromRoom)].backdrop);
+            fromPrev = backdrop != nullptr;
         }
         if (backdrop != nullptr) {
             LOOM_PROFILE_SCOPE("Backdrop");
-            DrawBackdrop(sheet, *backdrop, camera, world.CurrentRoom().PixelHeight());
+            RenderCamera prevCam = camera;
+            if (fromPrev) {
+                prevCam.x -= transition.prevOffsetX;
+                prevCam.y -= transition.prevOffsetY;
+            }
+            const float height = fromPrev ? world.Rooms()[static_cast<size_t>(transition.fromRoom)].PixelHeight()
+                                          : world.CurrentRoom().PixelHeight();
+            DrawBackdrop(sheet, *backdrop, fromPrev ? prevCam : camera, height);
         }
     }
     BeginWorldTransform(view);
@@ -1195,7 +1207,7 @@ void RenderWorld(const World& world, const SpriteSheet& sheet, const RenderOverl
         }
     }
     // 그리기 카메라가 로직 카메라와 다를 때 로직 화면(잡몹 범위·샷 화면의 기준)을 테두리로 덧그린다
-    if (overlay.logicFrame && view.Transformed()) {
+    if (overlay.logicFrame && (view.Transformed() || view.x != world.CameraX() || view.y != world.CameraY())) {
         DrawRectangleLines(world.CameraX() - view.x, world.CameraY() - view.y, kVirtualWidth, kViewHeight, kLogicFrame);
     }
     // 개발 구성에서는 로직 화면 테두리를 켜면 지금 방의 카메라 고정 구역도 덧그리고(그리기 카메라가 로직 카메라와 같아도 그린다),

@@ -2,6 +2,7 @@
 // 개발 구성의 실행 파일·패널·테스트만 쓴다. raylib 을 쓰지 않는다
 #pragma once
 
+#ifdef LOOM_DEV
 #include <span>
 #include <string>
 #include <string_view>
@@ -58,3 +59,4 @@ bool ApplyDevAssignment(std::string_view assignment, PracticeSettings& settings,
 bool ApplyDevConfig(std::string_view text, PracticeSettings& settings, std::vector<std::string>& errors);
 
 }  // namespace loomzero
+#endif  // LOOM_DEV

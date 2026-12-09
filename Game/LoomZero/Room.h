@@ -21,7 +21,7 @@ inline constexpr int kViewTilesX = 20;
 // 방의 최소 높이(타일). 세로 시야보다 낮은 방은 화면 아래끝에 맞춰 그리고 위쪽 방 밖을 메운다(CameraRig)
 inline constexpr int kMinRoomTilesY = 10;
 // 문은 이만큼 이상의 줄을 차지해야 한다(플레이어 키보다 커야 몸통이 문 높이 안에 든다)
-inline constexpr int kMinDoorRows = 2;
+inline constexpr int kMinDoorRows = 3;
 
 // 적 스폰 지점. 카메라 범위 밖에 있던 지점이 범위 안으로 들어오면 script 인스턴스를 하나 띄운다
 struct SpawnPoint {

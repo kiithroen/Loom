@@ -184,17 +184,21 @@ bool FinishCheckpoints(Room& room, const std::string& where, std::string& error)
                 return false;
             }
         }
-        // 아래 가운데 바로 위 픽셀은 x = (tx + w/2) 칸 면, y = 아랫변 - 1 이라 칸 (tx + w/2(내림), ty + h - 1) 에 든다
+        // 아래 가운데 바로 위 픽셀은 x = (tx + w/2) 칸 면, y = 아랫변 - 1 이라 칸 (tx + w/2(내림), ty + h - 1) 에 든다.
+        // 너비가 짝수면 spotTx - 1 과 spotTx 경계에 서므로 왼쪽 칸도 함께 빈칸·발밑 안전 여부를 본다
         const int spotTx = cp.tx + cp.w / 2;
         const int spotTy = cp.ty + cp.h - 1;
-        if (room.tiles[static_cast<size_t>(spotTy * room.width + spotTx)] != Tile::Empty) {
-            error = what + " 의 자리 칸 " + CellText(spotTx, spotTy) + " 가 빈칸이 아니다";
-            return false;
-        }
-        if (!StandableCell(room, spotTx, spotTy + 1)) {
-            error = what + " 의 발밑 칸 " + CellText(spotTx, spotTy + 1) +
-                    " 가 설 수 있는 칸(고체·원웨이·경사·반칸 블록)이 아니다(가시·문·빈칸·방 아래 바깥은 안 된다)";
-            return false;
+        const int firstSpotTx = cp.w % 2 == 0 ? spotTx - 1 : spotTx;
+        for (int tx = firstSpotTx; tx <= spotTx; ++tx) {
+            if (room.tiles[static_cast<size_t>(spotTy * room.width + tx)] != Tile::Empty) {
+                error = what + " 의 자리 칸 " + CellText(tx, spotTy) + " 가 빈칸이 아니다";
+                return false;
+            }
+            if (!StandableCell(room, tx, spotTy + 1)) {
+                error = what + " 의 발밑 칸 " + CellText(tx, spotTy + 1) +
+                        " 가 설 수 있는 칸(고체·원웨이·경사·반칸 블록)이 아니다(가시·문·빈칸·방 아래 바깥은 안 된다)";
+                return false;
+            }
         }
     }
     return true;

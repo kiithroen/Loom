@@ -1995,6 +1995,54 @@ bool RunRespawnResetsRoomTest(std::string& reason) {
     return NoRuntimeErrors(world.RuntimeErrors(), reason);
 }
 
+// 문 전환이 시작된 틱에는 문 아래·위 가시에 닿아도 즉사하지 않고 정상적으로 방을 넘어간다
+bool RunDoorTransitionIgnoresSpikeTest(std::string& reason) {
+    const std::string roomA =
+        "####################\n"
+        "#..................#\n"
+        "#..................#\n"
+        "#..................#\n"
+        "#..................#\n"
+        "#..................#\n"
+        "#..................|\n"
+        "#..................|\n"
+        "#..P...............|\n"
+        "###################^\n"
+        "\n"
+        "right = B\n";
+    const std::string roomB =
+        "####################\n"
+        "#..................#\n"
+        "#..................#\n"
+        "#..................#\n"
+        "#..................#\n"
+        "#..................#\n"
+        "|..................#\n"
+        "|..................#\n"
+        "|..................#\n"
+        "####################\n"
+        "\n"
+        "left = A\n";
+    loomzero::World world;
+    std::string err;
+    if (!world.LoadScripts(fs::path(LOOM_LOOMZERO_DIR) / "Scripts", err) ||
+        !world.LoadRooms({{"A", roomA}, {"B", roomB}}, err)) {
+        reason = err;
+        return false;
+    }
+    PlacePlayer(world, 19.0f * kTileSize - kTuning.playerWidth, 9.0f * kTileSize - kTuning.playerHeight);
+    if (!StepUntilGrounded(world, Hold(0))) {
+        reason = "문 앞 착지 실패";
+        return false;
+    }
+    world.Step(Hold(1));
+    if (world.CurrentTransition().phase != loomzero::TransitionPhase::Opening || world.PlayerState().deadTicks != 0) {
+        reason = "문 전환 시작 틱에 가시로 즉사했거나 전환이 시작되지 않았다";
+        return false;
+    }
+    return NoRuntimeErrors(world.RuntimeErrors(), reason);
+}
+
 }  // namespace
 
 void RunLoomZeroBossTests(int& passed, int& failed) {
@@ -2023,5 +2071,6 @@ void RunLoomZeroBossTests(int& passed, int& failed) {
     RunTest("LoomZero/checkpoint_door_order", RunCheckpointDoorOrderTest, passed, failed);
     RunTest("LoomZero/checkpoint_transition", RunCheckpointTransitionTest, passed, failed);
     RunTest("LoomZero/checkpoint_same_tick_spike", RunCheckpointSameTickSpikeTest, passed, failed);
+    RunTest("LoomZero/door_transition_ignores_spike", RunDoorTransitionIgnoresSpikeTest, passed, failed);
     RunTest("LoomZero/respawn_resets_room", RunRespawnResetsRoomTest, passed, failed);
 }

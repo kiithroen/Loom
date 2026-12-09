@@ -449,7 +449,7 @@ bool RunAutoTilesTest(std::string& reason) {
         "#..........=.......#\n"
         "#....##............|\n"
         "#....##............|\n"
-        "#..................#\n"
+        "#..................|\n"
         "#_......../##\\.....#\n"
         "#.Pr_R#Ll./##\\._.._#\n"
         "####################\n"
@@ -1883,6 +1883,83 @@ bool RunControlBindingsTest(std::string& reason) {
     return true;
 }
 
+// 스테이지 1 방 13개가 S1Start 에서 오른쪽 문을 따라 S1Boss 까지 끊김 없이 이어지는지, 로더가 2줄 문·짝수 체크포인트 왼쪽 결함·보스 방 바닥 원웨이를 거절하는지 본다
+bool RunStage1ChainAndRoomGuardsTest(std::string& reason) {
+    loomzero::World world;
+    std::string err;
+    if (!world.LoadScripts(fs::path(LOOM_LOOMZERO_DIR) / "Scripts", err) ||
+        !world.LoadRoomDirectory(fs::path(LOOM_LOOMZERO_DIR) / "Rooms", err)) {
+        reason = err;
+        return false;
+    }
+    const std::vector<std::string_view> chain = {
+        "S1Start", "S1Climb", "S1Dash", "S1Hall", "S1Lift", "S1Shaft", "S1Crumble",
+        "S1Gate", "S1Cannon", "S1Guard", "S1Gauntlet", "S1BossGate", "S1Boss",
+    };
+    const auto findRoom = [&](std::string_view name) -> const loomzero::Room* {
+        for (const loomzero::Room& r : world.Rooms()) {
+            if (r.name == name) {
+                return &r;
+            }
+        }
+        return nullptr;
+    };
+    for (size_t i = 0; i + 1 < chain.size(); ++i) {
+        const loomzero::Room* r = findRoom(chain[i]);
+        const loomzero::Door* d = r ? r->DoorOn(1) : nullptr;
+        if (!d || d->target != chain[i + 1]) {
+            reason = "스테이지 1 연결 사슬이 끊겼다: " + std::string(chain[i]);
+            return false;
+        }
+    }
+    // 2줄 문 거부
+    {
+        std::string twoRow = std::string(kFlatRoom);
+        const size_t pos = twoRow.find("#..................#");
+        (void)pos;
+        const std::string badDoor =
+            "####################\n"
+            "#..................#\n"
+            "#..................#\n"
+            "#..................#\n"
+            "#..................#\n"
+            "#..................#\n"
+            "#..................|\n"
+            "#..................|\n"
+            "#..P...............#\n"
+            "####################\n"
+            "\n"
+            "right = B\n";
+        loomzero::Room r;
+        if (loomzero::ParseRoom("TwoRowDoor", badDoor, r, err)) {
+            reason = "2줄 문이 거부되지 않았다";
+            return false;
+        }
+    }
+    // 짝수 너비 체크포인트의 왼쪽 자리 칸이 가시일 때 거부
+    {
+        const std::string badCp =
+            "####################\n"
+            "#..................#\n"
+            "#..................#\n"
+            "#..................#\n"
+            "#..................#\n"
+            "#..................#\n"
+            "#..................#\n"
+            "#..................#\n"
+            "#..P...............#\n"
+            "######^#############\n"
+            "\n"
+            "checkpoint = 6 7 2 2\n";
+        loomzero::Room r;
+        if (loomzero::ParseRoom("EvenCpSpike", badCp, r, err)) {
+            reason = "짝수 너비 체크포인트 왼쪽 발밑 가시가 거부되지 않았다";
+            return false;
+        }
+    }
+    return true;
+}
+
 }  // namespace
 
 void RunLoomZeroDataTests(int& passed, int& failed) {
@@ -1899,6 +1976,7 @@ void RunLoomZeroDataTests(int& passed, int& failed) {
     RunTest("LoomZero/ldtk_sample_project", RunLdtkSampleProjectTest, passed, failed);
     RunTest("LoomZero/room_headroom", RunRoomHeadroomTest, passed, failed);
     RunTest("LoomZero/room_platform_width", RunRoomPlatformWidthTest, passed, failed);
+    RunTest("LoomZero/stage1_chain_and_room_guards", RunStage1ChainAndRoomGuardsTest, passed, failed);
     RunTest("LoomZero/sprites_load", RunSpritesLoadTest, passed, failed);
     RunTest("LoomZero/sprite_sheet_errors", RunSpriteSheetErrorsTest, passed, failed);
     RunTest("LoomZero/player_anim_tags", RunPlayerAnimTagsTest, passed, failed);

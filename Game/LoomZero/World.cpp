@@ -366,15 +366,16 @@ void World::Step(const Input& input) {
     if (alive && transition_.phase == TransitionPhase::None) {
         TouchCheckpoints();
     }
-    // 몸통이 방 아래로 다 빠지면(구덩이) 무적이어도 쓰러진다. 폭발은 화면 아래 가장자리(방 아래 끝에서 반 칸 위)에 남긴다
-    if (alive) {
+    // 몸통이 방 아래로 다 빠지면(구덩이) 무적이어도 쓰러진다. 이번 틱에 문 전환이 시작됐으면 보지 않는다. 폭발은 화면 아래 가장자리(방 아래 끝에서 반 칸 위)에 남긴다
+    if (alive && transition_.phase == TransitionPhase::None) {
         if (const float roomBottom = CurrentRoom().PixelHeight(); Top(player_.body) >= roomBottom) {
             KillPlayer(player_.body.x, roomBottom - static_cast<float>(kTileSize) * 0.5f);
         }
     }
     // 가시: 무적(invulnTicks)이 아닐 때만 즉사한다. 무적 틱은 CheckPlayerHits 가 줄이므로 이번 틱에는 아직 그대로다.
     // 체력이 다한 것과 같은 흐름이라 폭발은 몸통 가운데에 남기고 피격 연출(색수차·흔들림·히트스톱)도 건다
-    if (alive && !Practice().godMode && player_.deadTicks == 0 && player_.invulnTicks == 0 && TouchesSpike()) {
+    if (alive && transition_.phase == TransitionPhase::None && !Practice().godMode && player_.deadTicks == 0 && player_.invulnTicks == 0 &&
+        TouchesSpike()) {
         HurtFeedback();
         KillPlayer(player_.body.x, player_.body.y);
     }
@@ -610,6 +611,9 @@ int World::FindRoomIndex(std::string_view name) const {
 }
 
 SfxLoop World::CurrentLoop() const {
+    if (transition_.phase != TransitionPhase::None) {
+        return SfxLoop::None;
+    }
     switch (player_.charge) {
         case 1: return SfxLoop::Charging;
         case 2: return SfxLoop::Charged;

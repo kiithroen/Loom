@@ -71,7 +71,12 @@ script ShieldGuard
             Walk(0.0);
             SetGuard(false);
             WaitAnim("shoot");
-            Shoot(Normalize(PlayerPos() - self.Pos) * SHOT_SPEED, SHOT_DAMAGE, ShotKind.Normal);
+            vec2 dir = Normalize(PlayerPos() - self.Pos);
+            if (dir.x == 0.0 && dir.y == 0.0)
+            {
+                dir = vec2(self.Facing, 0.0);
+            }
+            Shoot(dir * SHOT_SPEED, SHOT_DAMAGE, ShotKind.Normal);
             wait LOWERED;
             go Advance;
         }

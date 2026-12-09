@@ -79,6 +79,7 @@ script WallCannon
     {
         enter
         {
+            StopAnim();
             while (true)
             {
                 wait Rest();

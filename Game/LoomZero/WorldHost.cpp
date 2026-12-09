@@ -171,8 +171,12 @@ void World::RegisterHost() {
         if (m.breakTicks > 0) {
             return;
         }
+        const bool wasOpen = m.punishTicks > 0;
         m.punishTicks = static_cast<int>(std::clamp<int64_t>(ticks, 0, std::numeric_limits<int>::max()));
         m.punishLength = m.punishTicks;
+        if (wasOpen && m.punishTicks == 0) {
+            m.contactHeld = true;
+        }
     });
     framework::BindObjectProperty(runtime_, "PunishTicks", mobs_, [](const Mob& m) -> int64_t { return m.punishTicks; });
     // 숨 고르기 김이 피어오르는 자리. offset 은 몸통 가운데에서 잰 (바라보는 쪽 거리, 아래쪽 거리) 픽셀이고 width 는 덩이를 펼칠 폭이다.
@@ -430,7 +434,7 @@ void World::RegisterHost() {
         }
         const auto x = static_cast<float>(pos.x);
         const auto y = static_cast<float>(pos.y);
-        if (speed <= 0.0 || (g->x == x && g->y == y)) {
+        if (!std::isfinite(speed) || speed <= 0.0 || !std::isfinite(x) || !std::isfinite(y) || (g->x == x && g->y == y)) {
             return loom::WaitResult<>::Done();
         }
         if (g->shape == GimmickShape::Solid) {
@@ -584,6 +588,7 @@ void World::RegisterHost() {
         }
         m.flying = on;
         m.fly.active = false;
+        m.pushTicks = 0;
         m.body.vy = 0.0f;
         if (on) {
             m.body.grounded = false;
@@ -599,7 +604,7 @@ void World::RegisterHost() {
         }
         const auto x = static_cast<float>(pos.x);
         const auto y = static_cast<float>(pos.y);
-        if (speed <= 0.0 || (m->body.x == x && m->body.y == y)) {
+        if (!std::isfinite(speed) || speed <= 0.0 || !std::isfinite(x) || !std::isfinite(y) || (m->body.x == x && m->body.y == y)) {
             return loom::WaitResult<>::Done();
         }
         m->fly = {true, x, y, static_cast<float>(speed)};

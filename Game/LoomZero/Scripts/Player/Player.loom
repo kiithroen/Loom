@@ -107,7 +107,7 @@ script Player
     {
         on DashPressed
         {
-            if (HasAbility(Ability.Dash))
+            if (HasAbility(Ability.Dash) && IsGrounded())
             {
                 Dash();
                 go Dashing;
@@ -159,7 +159,14 @@ script Player
             {
                 if (IsGrounded())
                 {
-                    go DashSlash;
+                    if (IsDashing())
+                    {
+                        go DashSlash;
+                    }
+                    else
+                    {
+                        go Slash1;
+                    }
                 }
                 else if (HasAbility(Ability.AirSlash))
                 {
@@ -369,7 +376,15 @@ script Player
         {
             if (!IsHurt())
             {
-                go Air;
+                if (IsGrounded())
+                {
+                    _wasGrounded = true;
+                    go Ground;
+                }
+                else
+                {
+                    go Air;
+                }
             }
         }
     }
