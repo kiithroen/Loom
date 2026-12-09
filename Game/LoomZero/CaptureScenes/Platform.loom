@@ -1,0 +1,190 @@
+// platform 장면: 고정한 작은 방(Rooms/Platform.txt)에서 구덩이 위를 오가는 가로 발판(기믹 0)을 타고 건너 기둥(PILLAR_TX 칸부터)에 내리고,
+// 오르내리는 세로 발판(기믹 1)이 처음 자리로 돌아오면 올라타 경로 끝까지 올라간 뒤 턱(LEDGE_TX 칸부터, 윗면 LEDGE_TY 줄)으로 걸어 나간다. 발판에 서면 가운데까지
+// 걷고 멈춰 탄다. 세로 발판이 경로 절반을 지나면 샷을 한 번 쏜다.
+// 첫 틱, 가로 발판이 경로 절반을 지난 틱(판정 테두리와 함께), 샷을 쏜 SHOT_AFTER 틱 뒤(판정 테두리와 함께), 턱에 선 SETTLE_TICKS 틱 뒤(끝)를
+// 찍는다. 라벨은 틱, 서 있는 기믹 번호(-1 은 기믹이 아님), 몸통 x, 발 높이, 움직임 표식이다.
+// 기믹이 둘이 아니면 바로 실패다. TICK_LIMIT 안에 두 발판에 올라서고, 타는 동안 내내 발이 발판 윗면에 붙어 있고, 오르며 샷을 쏘고, 쓰러지지 않고
+// 턱 위에 서지 않으면 실패다
+script Platform
+{
+    const int PILLAR_TX = 11;
+    const int LEDGE_TX = 16;
+    const int LEDGE_TY = 4;
+    const int SHOT_AFTER = 6;
+    const int SETTLE_TICKS = 10;
+    const int TICK_LIMIT = 1500;
+    const float EPS = 0.01;
+
+    // 봇 단계: 가로 발판에 오르는 중, 가로 발판을 타는 중, 기둥으로 걷는 중, 세로 발판을 기다리는 중, 세로 발판에 오르는 중,
+    // 세로 발판을 타는 중, 턱으로 걷는 중, 턱에 선 뒤
+    const int BOARD_H = 0;
+    const int RIDE_H = 1;
+    const int TO_PILLAR = 2;
+    const int WAIT_V = 3;
+    const int BOARD_V = 4;
+    const int RIDE_V = 5;
+    const int TO_LEDGE = 6;
+    const int DONE = 7;
+
+    int _phase = 0;
+    int _shotTick = -1;  // 샷 입력이 들어간 Step 번호(봇이 쏜 턴의 Tick + 1)
+
+    initial state Run
+    {
+        enter
+        {
+            track
+            {
+                Monitor();
+            }
+            track
+            {
+                Bot();
+            }
+        }
+    }
+
+    // 기믹 index 의 윗면 y
+    float GimmickTop(int index)
+    {
+        return GimmickY(index) - GimmickHeight(index) * 0.5;
+    }
+
+    // 플레이어가 기믹 index 윗면에 서 있는지
+    bool StandsOn(int index)
+    {
+        return PlayerGrounded && PlayerGimmick == index && Abs(PlayerFeetY - GimmickTop(index)) < EPS;
+    }
+
+    void Monitor()
+    {
+        bool startOk = GimmickCount == 2;
+        Check("기믹 둘로 시작함", startOk);
+        if (!startOk)
+        {
+            EndScene();
+            return;
+        }
+        float midX = (GimmickHomeX(0) + GimmickTargetX(0)) * 0.5;
+        bool onH = false;     // 가로 발판에 서 본 적이 있는지
+        bool onV = false;     // 세로 발판에 서 본 적이 있는지
+        bool rideOk = true;   // 타는 단계에서 늘 발판 윗면에 서 있었는지
+        bool died = false;
+        int midTick = -1;     // 가로 발판이 경로 절반을 지난 틱
+        int shotCount = 0;    // 샷을 쏜 SHOT_AFTER 틱 뒤의 플레이어 샷 수
+        int settledTick = -1; // 턱에 선 틱
+        bool done = false;
+        while (!done && Tick < TICK_LIMIT)
+        {
+            wait 1;
+            onH = onH || StandsOn(0);
+            onV = onV || StandsOn(1);
+            if (_phase == RIDE_H)
+            {
+                rideOk = rideOk && StandsOn(0);
+            }
+            if (_phase == RIDE_V)
+            {
+                rideOk = rideOk && StandsOn(1);
+            }
+            died = died || PlayerDead;
+            if (midTick < 0 && _phase == RIDE_H && GimmickX(0) >= midX)
+            {
+                midTick = Tick;
+            }
+            if (At(_shotTick, SHOT_AFTER))
+            {
+                shotCount = ShotCount;
+            }
+            if (settledTick < 0 && _phase == DONE)
+            {
+                settledTick = Tick;
+            }
+            if (Tick == 1 || At(midTick, 0) || At(_shotTick, SHOT_AFTER) || At(settledTick, SETTLE_TICKS))
+            {
+                SetHitBoxes(At(midTick, 0) || At(_shotTick, SHOT_AFTER));
+                Capture("t{0} g{1} x {2} foot {3}{4}", Tick, PlayerGimmick, Floor(PlayerX), Floor(PlayerFeetY), Motion);
+            }
+            done = settledTick >= 0 && Tick >= settledTick + SETTLE_TICKS;
+        }
+        Check("가로 발판에 올라섬", onH);
+        Check("세로 발판에 올라섬", onV);
+        Check("타는 동안 발이 발판 윗면에 붙어 있음", rideOk);
+        Check("세로 발판이 경로 절반을 지난 뒤 샷을 쏨", _shotTick >= 0 && shotCount > 0);
+        Check("쓰러지지 않음", !died);
+        Check("턱 위에 섬", settledTick >= 0 && PlayerGrounded && PlayerGimmick < 0 && Abs(PlayerFeetY - LEDGE_TY * TileSize) < EPS);
+        EndScene();
+    }
+
+    // 단계마다 걷거나 서서 기다린다. 턴마다 입력을 모두 놓고 그 턴의 입력만 다시 정한다
+    void Bot()
+    {
+        bool sawAway = false;  // 세로 발판이 처음 자리를 떠난 것을 보았는지
+        while (true)
+        {
+            ClearInput();
+            if (_phase == BOARD_H)
+            {
+                Move(1);
+                if (StandsOn(0) && PlayerX >= GimmickX(0))
+                {
+                    _phase = RIDE_H;
+                }
+            }
+            else if (_phase == RIDE_H)
+            {
+                if (Abs(GimmickX(0) - GimmickTargetX(0)) < EPS)
+                {
+                    _phase = TO_PILLAR;
+                }
+            }
+            else if (_phase == TO_PILLAR)
+            {
+                Move(1);
+                if (PlayerGrounded && PlayerGimmick < 0 && PlayerX >= (PILLAR_TX + 1) * TileSize)
+                {
+                    _phase = WAIT_V;
+                }
+            }
+            else if (_phase == WAIT_V)
+            {
+                // 세로 발판이 처음 자리로 막 돌아왔을 때 올라야 멈춰 있는 동안 올라선다
+                bool home = Abs(GimmickY(1) - GimmickHomeY(1)) < EPS;
+                sawAway = sawAway || !home;
+                if (sawAway && home)
+                {
+                    _phase = BOARD_V;
+                }
+            }
+            else if (_phase == BOARD_V)
+            {
+                Move(1);
+                if (StandsOn(1) && PlayerX >= GimmickX(1))
+                {
+                    _phase = RIDE_V;
+                }
+            }
+            else if (_phase == RIDE_V)
+            {
+                if (_shotTick < 0 && GimmickY(1) <= (GimmickHomeY(1) + GimmickTargetY(1)) * 0.5)
+                {
+                    _shotTick = Tick + 1;
+                    Press(Button.Shot);
+                }
+                if (Abs(GimmickY(1) - GimmickTargetY(1)) < EPS)
+                {
+                    _phase = TO_LEDGE;
+                }
+            }
+            else if (_phase == TO_LEDGE)
+            {
+                Move(1);
+                if (PlayerGrounded && PlayerGimmick < 0 && PlayerX >= (LEDGE_TX + 1) * TileSize)
+                {
+                    _phase = DONE;
+                }
+            }
+            wait 1;
+        }
+    }
+}

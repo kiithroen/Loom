@@ -26,4 +26,5 @@ void RunLoomZeroTests(int& passed, int& failed) {
     RunLoomZeroPresentationTests(passed, failed);
     RunLoomZeroDodgeTests(passed, failed);
     RunLoomZeroMarkTests(passed, failed);
+    RunLoomZeroGimmickTests(passed, failed);
 }

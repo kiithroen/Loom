@@ -1,0 +1,21 @@
+// 움직이는 발판: 처음 자리(self.Home)와 경로 끝(self.Target) 사이를 일정한 속도로 곧게 오가고, 양 끝에서 잠깐 멈춘다.
+// 경로 끝을 적지 않은 발판은 경로 끝이 처음 자리라서 제자리에 있다. 플레이어만 윗면에 서고, 선 동안 발판과 함께 옮겨진다
+script MovingPlatform
+{
+    const float SPEED = 45.0;  // px/s
+    const int PAUSE = 0.5s;    // 양 끝에서 멈추는 틱
+
+    initial state Shuttle
+    {
+        enter
+        {
+            while (true)
+            {
+                wait PAUSE;
+                WaitMoveTo(self.Target, SPEED);
+                wait PAUSE;
+                WaitMoveTo(self.Home, SPEED);
+            }
+        }
+    }
+}

@@ -27,6 +27,7 @@ void World::TeleportPlayer(float x, float y) {
     player_.body.y = y;
     player_.body.vx = 0.0f;
     player_.body.vy = 0.0f;
+    player_.gimmick = -1;
 }
 
 void World::WarpTo(int roomIndex, float x, float y) {

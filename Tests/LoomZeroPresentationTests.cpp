@@ -79,6 +79,7 @@ bool RunCameraZoomScriptTest(std::string& reason) {
     for (const loomzero::SpawnGlyph& glyph : loomzero::SpawnGlyphs()) {
         module += "script " + std::string(glyph.script) + " { initial state Idle { } }\n";
     }
+    module += DummyGimmickScripts();
     if (!world.LoadSource(module, err) || !world.LoadRoomText("wide", WideCameraRoom(), err)) {
         reason = err;
         return false;

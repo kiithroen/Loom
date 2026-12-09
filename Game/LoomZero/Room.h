@@ -106,6 +106,38 @@ struct Checkpoint {
     bool operator==(const Checkpoint&) const = default;
 };
 
+// 기믹의 충돌 모양. OneWay 는 위에서 내려오는 플레이어 몸통만 윗면에 받치는 발판이고(옆·아래에서는 지나간다), None 은 아무것과도
+// 부딪지 않는다. 잡몹·플레이어 샷·적 탄은 모양과 상관없이 기믹과 부딪지 않는다
+enum class GimmickShape : uint8_t { None, OneWay };
+
+// 방에 놓는 기믹 종류. 스크립트 이름이 방 텍스트 gimmick 줄의 이름이자 LDtk 엔티티 이름이고, 그 스크립트가 기믹의 움직임을 정한다
+struct GimmickKind {
+    const char* script;
+    GimmickShape shape;
+};
+std::span<const GimmickKind> GimmickKinds();
+// 스크립트 이름으로 GimmickKinds 표의 항목을 찾는다. 없으면 nullptr
+const GimmickKind* FindGimmickKind(std::string_view script);
+
+// 방에 놓인 기믹(칸 단위). (tx, ty, w, h) 가 처음 자리 사각형(왼쪽 위 칸과 크기)이고, (toTx, toTy) 는 크기가 같은 경로 끝 사각형의
+// 왼쪽 위 칸이다. 경로 끝을 적지 않았으면 처음 자리와 같다. 두 사각형 모두 방 안에 든다
+struct GimmickSpot {
+    std::string script;  // GimmickKinds 표의 스크립트 이름
+    int tx = 0;
+    int ty = 0;
+    int w = 0;
+    int h = 0;
+    int toTx = 0;
+    int toTy = 0;
+
+    // 처음 자리·경로 끝 사각형의 가운데(월드 픽셀)
+    float HomeX() const { return (static_cast<float>(tx) + static_cast<float>(w) * 0.5f) * static_cast<float>(kTileSize); }
+    float HomeY() const { return (static_cast<float>(ty) + static_cast<float>(h) * 0.5f) * static_cast<float>(kTileSize); }
+    float TargetX() const { return (static_cast<float>(toTx) + static_cast<float>(w) * 0.5f) * static_cast<float>(kTileSize); }
+    float TargetY() const { return (static_cast<float>(toTy) + static_cast<float>(h) * 0.5f) * static_cast<float>(kTileSize); }
+    bool operator==(const GimmickSpot&) const = default;
+};
+
 // 방에 까는 타일셋(Assets/tileset.png) 타일 하나. (x, y) 는 방 왼쪽 위 기준 그림 왼쪽 위(월드 픽셀)이고 그림은 칸 한 개 크기다.
 // id 는 LDtk 타일 번호(AtlasLayout.h 의 tileset::Tile::id)다
 struct RoomTile {
@@ -147,6 +179,9 @@ struct Room {
     // 체크포인트. 방 안에 들고 서로 겹치지 않으며, 자리 칸(아래 가운데 바로 위 픽셀이 든 칸)은 빈칸이고 그 아래 칸은 설 수 있는 칸
     // (고체·원웨이·경사·반칸 블록, 가시·문은 아니다)이다. 위에서 아래로, 줄마다 왼쪽에서 오른쪽 순서다(왼쪽 위 칸 기준)
     std::vector<Checkpoint> checkpoints;
+    // 기믹. 처음 자리 왼쪽 위 칸 기준으로 위에서 아래로, 줄마다 왼쪽에서 오른쪽 순서다. 방에 들어오면 모두 띄우고 나가면 모두 지운다(World).
+    // 칸과 겹쳐도 되고 서로 겹쳐도 된다(기믹은 타일과 부딪지 않는다)
+    std::vector<GimmickSpot> gimmicks;
 
     // 그림이 보는 고체 칸(오토타일·트임·도형 그리기). 방 왼쪽·오른쪽·아래 바깥은 고체로 본다(벽과 바닥). 위쪽 바깥은 빈칸이다.
     // 문·가시 타일도 고체이고 경사는 아니다. 물리는 ShapeAt 을 보며 아래 바깥이 빈칸이라 둘은 방 아래에서만 다르다
@@ -182,9 +217,11 @@ struct Room {
 // 'l' 왼쪽이 높은 아래 칸·'L' 위 칸, '_' 반칸 블록, '^' 가시, '|' 문, '.' 빈칸, '*' 뒷벽 횃불(빈칸이다), 'P' 플레이어 시작(한 개까지), 'E' 디버그 워프 진입점(한 개까지, 빈칸이다), 그 밖은 SpawnGlyphs 표의
 // 스폰 지점이다. 완만한 경사 칸의 반칸 변은 같은 높이 변(완만한 경사·반칸 블록)과 맞닿아야 한다(framework::GentleSlopeJoined).
 // 모든 지도 줄의 길이가 같아야 하고 너비는 kViewTilesX 이상이다. 문은 왼쪽·오른쪽 끝 열의 아무 높이에 kMinDoorRows 줄 이상 세로로 이어
-// 둔다(쪽마다 하나). 연결 줄은 빈 줄이거나 'left = 방이름'·'right = 방이름'·'backdrop = 원경이름'·'lock = tx ty w h'·'checkpoint = tx ty w h' 이다.
+// 둔다(쪽마다 하나). 연결 줄은 빈 줄이거나 'left = 방이름'·'right = 방이름'·'backdrop = 원경이름'·'lock = tx ty w h'·'checkpoint = tx ty w h'·
+// 'gimmick = 스크립트이름 tx ty w h [toTx toTy]' 이다.
 // left·right 는 문이 있는 쪽에만, 꼭 적고, backdrop(한 번까지)은 Backdrops 표의 이름이며 적으면 야외 방이다. lock 은 카메라 고정 구역,
-// checkpoint 는 체크포인트(둘 다 칸 단위 왼쪽 위와 크기)이고 여러 번 적을 수 있다
+// checkpoint 는 체크포인트(둘 다 칸 단위 왼쪽 위와 크기)이고 여러 번 적을 수 있다. gimmick 은 GimmickKinds 표의 기믹(Room::gimmicks)이고
+// 여러 번 적을 수 있으며, toTx toTy(경로 끝 왼쪽 위 칸)는 함께 적거나 함께 뺀다
 bool ParseRoom(std::string_view name, std::string_view text, Room& out, std::string& error);
 
 // LDtk 레벨 하나를 방으로 읽는다. 방 이름은 레벨 이름이고, 칸 크기는 kTileSize, 너비·높이는 kViewTilesX·kMinRoomTilesY 칸 이상이다.
@@ -194,6 +231,8 @@ bool ParseRoom(std::string_view name, std::string_view text, Room& out, std::str
 // 바로 위 픽셀이 든 칸이고 빈칸이어야 한다. 스폰·횃불은 위에서 아래로, 줄마다 왼쪽에서 오른쪽 순서로 둔다.
 // "CameraLock" 엔티티는 사각형 자체가 카메라 고정 구역이다(칸 격자에 맞춘 위치·크기, 칸이 비었는지는 보지 않는다).
 // "Checkpoint" 엔티티도 사각형 자체가 체크포인트다(칸 격자에 맞춘 위치·크기, 자리 칸과 그 아래 칸 검사는 Room::checkpoints 규칙).
+// GimmickKinds 표의 스크립트 이름 엔티티는 사각형 자체가 기믹의 처음 자리이고(칸 격자에 맞춘 위치·크기), Point 필드 "To" 가 경로 끝 사각형의
+// 왼쪽 위 칸이다(없거나 null 이면 처음 자리). 범위 검사는 Room::gimmicks 규칙이다.
 // 레벨 필드 "Left"·"Right"(String)는 문이 이어지는 방 이름이다. 문·연결 규칙은 방 텍스트와 같다. 레벨 필드 "Backdrop"(String)은 원경 이름이다.
 // 레벨 필드 "Dev"(Bool)는 개발 전용 방 표시이고 AppendLdtkRooms 가 본다.
 // 타일셋이 있는 레이어(타일 레이어·자동 레이어, 규칙을 단 IntGrid 포함)는 그리는 타일이다. kBackTileLayer 이름의 레이어는 뒷벽 패스, 나머지는 칸 패스이고

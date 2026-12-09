@@ -51,12 +51,14 @@ constexpr Color kChargedShot{120, 255, 200, 255};
 constexpr Color kEnemyShot{255, 92, 140, 255};
 constexpr Color kHardShot{192, 102, 224, 255};
 constexpr Color kMark{138, 230, 224, 255};
-// 판정 테두리(RenderOverlay::hitBoxes): 지형 몸통, 피격 판정(잡몹은 몸통과 다를 때만), 켜진 베기·공격 상자
+// 판정 테두리(RenderOverlay::hitBoxes): 지형 몸통, 피격 판정(잡몹은 몸통과 다를 때만), 켜진 베기·공격 상자, 기믹 사각형
 constexpr Color kHitBody{120, 255, 160, 255};
 constexpr Color kHitHurt{255, 200, 64, 255};
 constexpr Color kHitAttack{255, 64, 64, 255};
 // 적 탄 판정 원은 분홍 탄 빛에 묻히지 않게 보색으로 그린다
 constexpr Color kHitEnemyShot{64, 232, 255, 255};
+// 기믹 사각형 테두리
+constexpr Color kHitGimmick{255, 140, 220, 255};
 // 로직 화면 테두리(RenderOverlay::logicFrame)와, 함께 켜지는 카메라 고정 구역 테두리(개발 구성)
 constexpr Color kLogicFrame{255, 236, 96, 255};
 constexpr Color kCameraLockFrame{255, 120, 220, 255};
@@ -266,7 +268,8 @@ void DrawBoxOutline(const Box& box, const View& view, Color color) {
     DrawRectangleLines(ScreenX(Left(box), view), ScreenY(Top(box), view), static_cast<int>(box.w), static_cast<int>(box.h), color);
 }
 
-// 플레이어·잡몹 몸통, 피격 판정(잡몹은 시트 피격 상자로 몸통과 달라졌을 때만), 플레이어·잡몹의 켜진 공격 상자, 적 탄 판정 원을 테두리로 덧그린다
+// 플레이어·잡몹 몸통, 피격 판정(잡몹은 시트 피격 상자로 몸통과 달라졌을 때만), 플레이어·잡몹의 켜진 공격 상자, 적 탄 판정 원, 지금 방 기믹 사각형을
+// 테두리로 덧그린다
 void DrawHitBoxes(const World& world, const View& view) {
     for (const Mob& mob : world.Mobs()) {
         DrawBoxOutline(mob.body, view, kHitBody);
@@ -290,6 +293,9 @@ void DrawHitBoxes(const World& world, const View& view) {
     }
     for (const EnemyShot& shot : world.EnemyShots()) {
         DrawCircleLines(ScreenX(shot.x, view), ScreenY(shot.y, view), shot.radius, kHitEnemyShot);
+    }
+    for (const Gimmick& g : world.Gimmicks()) {
+        DrawBoxOutline(g, view, kHitGimmick);
     }
 }
 
@@ -330,6 +336,16 @@ void DrawRoomShapes(const World& world, int roomIndex, const View& view) {
         DrawRectangle(x + 2, y, kTileSize - 4, shutter, locked ? kShutterLocked : kShutter);
         DrawRectangle(x, y, 2, h, kDoorPost);
         DrawRectangle(x + kTileSize - 2, y, 2, h, kDoorPost);
+    }
+}
+
+// 원웨이 기믹을 원웨이 칸 도형처럼 윗변 띠로 칠한다
+template <typename Gimmicks>
+void DrawGimmickShapes(const Gimmicks& gimmicks, const View& view) {
+    for (const Gimmick& g : gimmicks) {
+        if (g.shape == GimmickShape::OneWay) {
+            DrawRectangle(ScreenX(Left(g), view), ScreenY(Top(g), view), static_cast<int>(g.w), 5, kOneWay);
+        }
     }
 }
 
@@ -763,6 +779,34 @@ void DrawRoom(const SpriteSheet& sheet, const World& world, int roomIndex, const
     framework::ResetSpriteMaterial();
 }
 
+// 원웨이 기믹을 사각형 맨 윗줄 칸마다 원웨이 끝 조각(왼쪽 끝·가운데·오른쪽 끝, AutoFrontTiles 와 같은 규칙)으로 칸 패스 재질로 그린다.
+// 그림 왼쪽 위는 사각형 왼쪽 위를 정수 픽셀로 반올림한 자리라서 윗면에 선 몸통의 발(DrawnFootY)과 같은 줄에 온다
+template <typename Gimmicks>
+void DrawGimmicks(const SpriteSheet& sheet, const Gimmicks& gimmicks, const View& view) {
+    framework::SpriteMaterial tiles;
+    tiles.brightness = kTileBrightness;
+    tiles.diffuse = kTileDiffuse;
+    tiles.rim = kTileRim;
+    tiles.rimWidth = kTileRimWidth;
+    framework::SetSpriteMaterial(tiles);
+    for (const Gimmick& g : gimmicks) {
+        if (g.shape != GimmickShape::OneWay) {
+            continue;
+        }
+        const int x = ScreenX(Left(g), view);
+        const int y = ScreenY(Top(g), view);
+        const int columns = std::max(1, static_cast<int>(std::lround(g.w / static_cast<float>(kTileSize))));
+        if (x + columns * kTileSize <= 0 || x >= view.w || y + kTileSize <= 0 || y >= view.h) {
+            continue;
+        }
+        for (int i = 0; i < columns; ++i) {
+            const tileset::Tile& tile = i == 0 ? tileset::kPlatformLeft : (i == columns - 1 ? tileset::kPlatformRight : tileset::kPlatformMid);
+            sheet.DrawTileId(tile.id, x + i * kTileSize, y);
+        }
+    }
+    framework::ResetSpriteMaterial();
+}
+
 // 틈 칸(전환 틈, 줌 아웃으로 보이는 방 밖)을 방 오토타일과 같은 규칙으로 메운다. 뚫린 칸은 뒷벽 패스(야외 방이면 비운다), 벽 칸은 칸 패스 재질로 그리고,
 // 타일 무늬는 그 열을 가진 방 칸 좌표로 고른다. 방 가장자리 돌은 방 밖을 고체로 보고 그려지므로(Room::IsSolid) 틈의 돌과 이음매 없이 이어진다
 void DrawGapTiles(const SpriteSheet& sheet, const TransitionGrid& grid, const View& view) {
@@ -973,11 +1017,14 @@ void RenderWorld(const World& world, const SpriteSheet& sheet, const RenderOverl
         } else if (room.width > 0 && room.height > 0 && ViewLeavesRoom(room, view)) {
             gaps.emplace(MakeRoomGrid(world));
         }
+        // 스크롤 중의 옛 방 기믹은 나갈 때 남긴 마지막 모습(Transition::prevGimmicks)이다
         if (scrolling) {
             if (sheet.IsLoaded()) {
                 DrawRoom(sheet, world, transition.fromRoom, prevView);
+                DrawGimmicks(sheet, transition.prevGimmicks, prevView);
             } else {
                 DrawRoomShapes(world, transition.fromRoom, prevView);
+                DrawGimmickShapes(transition.prevGimmicks, prevView);
             }
         }
         if (gaps) {
@@ -989,8 +1036,10 @@ void RenderWorld(const World& world, const SpriteSheet& sheet, const RenderOverl
         }
         if (sheet.IsLoaded()) {
             DrawRoom(sheet, world, world.CurrentRoomIndex(), view);
+            DrawGimmicks(sheet, world.Gimmicks(), view);
         } else {
             DrawRoomShapes(world, world.CurrentRoomIndex(), view);
+            DrawGimmickShapes(world.Gimmicks(), view);
         }
     }
     {

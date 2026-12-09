@@ -7,6 +7,7 @@
 
 #include "CharacterAnim.h"
 #include "Framework/WorldSpace.h"
+#include "Room.h"
 
 // LoomZero 시뮬레이션의 엔티티 값 구조체. 행동은 .loom 스크립트와 호스트 바인딩이 정하고, 여기에는 필드만 둔다
 namespace loomzero {
@@ -72,6 +73,8 @@ struct Player {
     int saberCharge = 0;       // 그리기용 세이버 충전 단계(charge 와 같은 뜻). 스크립트가 SetSaberCharge 로 정한다
     int64_t muzzleTick = -1;   // 그리기용 머즐 플래시: 마지막으로 샷을 낸 월드 틱(-1 은 아직 없음). 그 틱부터 muzzleFlashTicks 틱 동안 그린다
     bool muzzleCharged = false;  // 마지막으로 낸 샷이 차지샷인지(머즐 플래시 모양)
+    // 지난 물리 단계 끝에 윗면에 서 있던 기믹의 테이블 인덱스(World::Gimmicks). 없으면 -1 이다. 서 있는 동안 그 기믹이 움직인 만큼 함께 옮겨진다
+    int gimmick = -1;
     CharacterAnim anim;        // World 가 틱 끝마다 PlayerAnimTag(스크립트가 덮었으면 그 태그)를 틀고 한 틱 진행한다
 };
 
@@ -92,6 +95,36 @@ struct Mob {
     bool guarded = false;    // 켜져 있으면 맞은 플레이어 샷을 피해 없이 튕겨 낸다. 베기에는 듣지 않는다. 스크립트가 SetGuard 로 정한다
     bool stress = false;     // 부하 시험으로 띄운 Walker. 스폰 지점이 없다(spawnPoint = -1)
     CharacterAnim anim;      // 띄운 스크립트 이름의 시트로 묶고, World 가 틱 끝마다 MobAnimTag(스크립트가 덮었으면 그 태그)를 튼다
+};
+
+// 방에 놓인 기믹(움직이는 발판 등) 하나. 테이블(framework::ObjectTable)에 넣는 값이다. 종류마다 구조체를 따로 두지 않고 움직임은 스크립트가
+// 호스트 동사(WaitMoveTo)로 정한다. 방에 들어오면 방의 기믹을 모두 띄우고 나가면 모두 지우며, 화면 밖에서도 살아 있다.
+// 위치는 사각형 가운데(월드 픽셀), 속도는 초당 픽셀이다. 타일과 부딪지 않는다
+struct Gimmick {
+    int instance = -1;
+    float x = 0.0f;
+    float y = 0.0f;
+    float w = 0.0f;
+    float h = 0.0f;
+    float vx = 0.0f;
+    float vy = 0.0f;
+    GimmickShape shape = GimmickShape::None;
+    float homeX = 0.0f;    // 처음 자리 가운데(Room::gimmicks 의 처음 자리 사각형)
+    float homeY = 0.0f;
+    float targetX = 0.0f;  // 경로 끝 가운데. 경로 끝을 적지 않았으면 처음 자리다
+    float targetY = 0.0f;
+    int spot = -1;             // 지금 방 gimmicks 목록의 인덱스
+    std::string_view script;   // 띄운 스크립트 이름(GimmickKinds 표의 정적 문자열)
+    // WaitMoveTo 가 건 곧은 이동. active 동안 물리 단계가 (x, y) 쪽으로 speed 로 옮기고, 남은 거리가 한 틱 이동 이하인 틱에 그 자리에 놓고
+    // 속도를 0 으로 끈다. 꺼져 있으면 (vx, vy) 로 옮긴다
+    struct Move {
+        bool active = false;
+        float x = 0.0f;
+        float y = 0.0f;
+        float speed = 0.0f;
+    } move;
+    float dx = 0.0f;  // 이번 틱 물리 단계에서 옮겨진 거리(월드 픽셀). 윗면에 선 몸통을 같은 만큼 옮긴다
+    float dy = 0.0f;
 };
 
 // 플레이어 샷. 스크립트 없이 호스트가 옮기고 맞힌다. 판정은 원이다
@@ -127,7 +160,7 @@ struct HitBox {
     float h = 0.0f;
 };
 
-// Body·HitBox·Shot·EnemyShot 은 프레임워크의 가운데 기준 사각형이다. 타일 판정은 모서리로 한다
+// Body·HitBox·Gimmick·Shot·EnemyShot 은 프레임워크의 가운데 기준 사각형이다. 타일 판정은 모서리로 한다
 using framework::BoxesOverlap;
 using framework::Bottom;
 using framework::Left;

@@ -77,6 +77,13 @@ void World::BeginScroll() {
     const Room& from = rooms_[static_cast<size_t>(t.fromRoom)];
     const Room& to = rooms_[static_cast<size_t>(t.toRoom)];
     mobs_.DespawnAll(runtime_.Scheduler());
+    // 옛 방 기믹은 지우되 마지막 모습을 남겨 스크롤 동안 옛 방과 함께 그린다
+    t.prevGimmicks.clear();
+    for (Gimmick g : gimmicks_) {
+        g.instance = -1;
+        t.prevGimmicks.push_back(g);
+    }
+    DespawnGimmicks();
     shots_.clear();
     enemyShots_.clear();
     feedback_.ClearEffects();
@@ -113,6 +120,8 @@ void World::BeginScroll() {
     p.anim.scripted = AnimOverride::None;
     current_ = t.toRoom;
     spawnStates_.assign(to.spawns.size(), {});
+    // 새 방 기믹은 스크롤이 시작될 때 처음 자리에 띄운다. 전환 동안은 스크립트·물리가 멈춰 있어 제자리에 있다
+    SpawnGimmicks();
     t.phase = TransitionPhase::Scrolling;
     t.tick = 0;
 }
@@ -176,6 +185,36 @@ void World::CullAndSpawnMobs() {
         }
         state.wasInView = inView;
     }
+}
+
+void World::SpawnGimmicks() {
+    loom::Scheduler* sched = runtime_.Scheduler();
+    const Room& room = CurrentRoom();
+    for (size_t i = 0; i < room.gimmicks.size(); ++i) {
+        const GimmickSpot& spot = room.gimmicks[i];
+        const GimmickKind* kind = FindGimmickKind(spot.script);
+        Gimmick g;
+        g.w = static_cast<float>(spot.w * kTileSize);
+        g.h = static_cast<float>(spot.h * kTileSize);
+        g.homeX = spot.HomeX();
+        g.homeY = spot.HomeY();
+        g.targetX = spot.TargetX();
+        g.targetY = spot.TargetY();
+        g.x = g.homeX;
+        g.y = g.homeY;
+        g.shape = kind != nullptr ? kind->shape : GimmickShape::None;
+        g.spot = static_cast<int>(i);
+        g.script = kind != nullptr ? std::string_view(kind->script) : std::string_view{};
+        // 모듈 검사가 기믹 스크립트를 보장하므로 띄우기가 실패하는 것은 모듈을 읽기 전뿐이다. 그때는 스크립트 없이 넣어 발판만 둔다
+        if (sched == nullptr || gimmicks_.Spawn(*sched, spot.script, {}, g) < 0) {
+            gimmicks_.Add(std::move(g));
+        }
+    }
+}
+
+void World::DespawnGimmicks() {
+    gimmicks_.DespawnAll(runtime_.Scheduler());
+    player_.gimmick = -1;
 }
 
 void World::SpawnMob(size_t spawnIndex) {

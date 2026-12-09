@@ -453,6 +453,7 @@ struct LdtkEntity {
     float pivotY = 1.0f;
     int w = kTileSize;
     int h = kTileSize;
+    std::string fields;  // fieldInstances 원소 JSON(쉼표로 이음). 비면 필드가 없다
 };
 
 struct LdtkLevel {
@@ -524,7 +525,7 @@ inline std::string LdtkProjectJson(const std::vector<LdtkLevel>& levels, int gri
                         std::to_string(e.px) + "," + std::to_string(e.py) + "],\"__pivot\":[" + std::to_string(e.pivotX) + "," +
                         std::to_string(e.pivotY) + "],\"width\":" + std::to_string(e.w) + ",\"height\":" + std::to_string(e.h) +
                         ",\"__grid\":[" + std::to_string((e.px - (e.pivotX == 1.0f ? 1 : 0)) / grid) + "," +
-                        std::to_string((e.py - (e.pivotY == 1.0f ? 1 : 0)) / grid) + "],\"fieldInstances\":[]}";
+                        std::to_string((e.py - (e.pivotY == 1.0f ? 1 : 0)) / grid) + "],\"fieldInstances\":[" + e.fields + "]}";
         }
         std::string fields;
         for (const std::string& f : level.fields) {
@@ -597,6 +598,24 @@ inline LdtkLevel LdtkLevelFromText(std::string_view name, std::string_view text)
             std::istringstream(value) >> tx >> ty >> w >> h;
             level.entities.push_back({"Checkpoint", tx * kTileSize + w * kTileSize / 2, (ty + h) * kTileSize, 0.5f, 1.0f, w * kTileSize,
                                       h * kTileSize});
+            continue;
+        }
+        if (key == "gimmick") {
+            // 기믹은 스크립트 이름 엔티티로 옮기고 기준점을 왼쪽 아래에 둔다(프로젝트 정의의 왼쪽 위와 다른 기준점). 경로 끝을 적지 않았으면
+            // To 필드를 null 로 둔다
+            std::istringstream in(value);
+            std::string script;
+            int tx = 0;
+            int ty = 0;
+            int w = 0;
+            int h = 0;
+            in >> script >> tx >> ty >> w >> h;
+            int toTx = 0;
+            int toTy = 0;
+            const bool hasTo = static_cast<bool>(in >> toTx >> toTy);
+            const std::string to = hasTo ? "{\"cx\":" + std::to_string(toTx) + ",\"cy\":" + std::to_string(toTy) + "}" : "null";
+            level.entities.push_back({script, tx * kTileSize, (ty + h) * kTileSize, 0.0f, 1.0f, w * kTileSize, h * kTileSize,
+                                      "{\"__identifier\":\"To\",\"__type\":\"Point\",\"__value\":" + to + "}"});
             continue;
         }
         level.fields.push_back(LdtkStringField(key == "left" ? "Left" : (key == "right" ? "Right" : "Backdrop"), "String", value));
@@ -684,12 +703,22 @@ inline int ScriptedPlayTicks(const framework::SpriteAnimSet& set, std::string_vi
     return static_cast<int>((ms * framework::kTickRate + 999) / 1000);
 }
 
-// source 의 플레이어에 방 스폰 글자가 띄우는 잡몹 스크립트(빈 것)를 붙여 잡몹 없는 방에 띄운다
+// GimmickKinds 표의 기믹 스크립트마다 빈 스크립트. 실제 기믹 스크립트를 쓰지 않는 모듈이 월드의 모듈 검사를 지나게 붙인다
+inline std::string DummyGimmickScripts() {
+    std::string out;
+    for (const loomzero::GimmickKind& kind : loomzero::GimmickKinds()) {
+        out += "\nscript " + std::string(kind.script) + " { initial state Idle { } }\n";
+    }
+    return out;
+}
+
+// source 의 플레이어에 방 스폰 글자가 띄우는 잡몹 스크립트와 기믹 스크립트(빈 것)를 붙여 잡몹 없는 방에 띄운다
 inline bool MakeScriptedWorld(loomzero::World& world, std::string_view source, bool sprites, std::string& reason) {
     std::string module(source);
     for (const loomzero::SpawnGlyph& glyph : loomzero::SpawnGlyphs()) {
         module += "script " + std::string(glyph.script) + " { initial state Idle { } }\n";
     }
+    module += DummyGimmickScripts();
     std::string err;
     if (!world.LoadSource(module, err) || !world.LoadRoomText("test", kFlatRoom, err) ||
         (sprites && !world.LoadSprites(LoomZeroAssets(), err))) {
@@ -759,6 +788,7 @@ inline bool MakeSlashWorld(loomzero::World& world, std::string_view room, std::s
     module += kDummyTurretScript;
     module += kDummyBossScript;
     module += kDummyPracticeScript;
+    module += DummyGimmickScripts();
     std::string err;
     if (!world.LoadSource(module, err) || !world.LoadRoomText("test", room, err) || !world.LoadSprites(LoomZeroAssets(), err)) {
         reason = err;
@@ -920,6 +950,7 @@ inline bool LoadShooterModule(loomzero::World& world, ShooterOrder& order, std::
     module += kDummyTurretScript;
     module += kDummyBossScript;
     module += kDummyPracticeScript;
+    module += DummyGimmickScripts();
     loom::Host& host = world.Host();
     host.Bind("OrderFire", [&order]() { return order.fire; });
     host.Bind("OrderVelocity", [&order]() { return order.velocity; });
@@ -1315,3 +1346,5 @@ void RunLoomZeroPresentationTests(int& passed, int& failed);
 void RunLoomZeroDodgeTests(int& passed, int& failed);
 // LoomZero 표식·충전 테스트
 void RunLoomZeroMarkTests(int& passed, int& failed);
+// LoomZero 기믹(움직이는 발판) 테스트
+void RunLoomZeroGimmickTests(int& passed, int& failed);

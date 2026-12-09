@@ -111,6 +111,8 @@ struct Transition {
     float endCameraX = 0.0f;
     float startCameraY = 0.0f;
     float endCameraY = 0.0f;
+    // Scrolling 부터: 옛 방을 나갈 때 지운 기믹의 마지막 모습(옛 방 좌표). 스크립트·물리 없이 옛 방과 함께 그리기만 한다
+    std::vector<Gimmick> prevGimmicks;
 };
 
 // LoomZero 의 헤드리스 시뮬레이션. 셔터 문으로 이어진 방 묶음, 타일 충돌(고체·원웨이·경사), 플레이어·잡몹 몸통 물리, 샷·베기 판정, 카메라,
@@ -124,7 +126,7 @@ public:
     // dir 의 스크립트를 read 로 읽어 컴파일해 바꾸고 방을 처음 상태로 되돌린다. 실패하면 돌던 모듈·상태를 그대로 둔다
     bool LoadScripts(const std::filesystem::path& dir, std::string& error, loom::FolderReader read = loom::ReadFolderFiles);
     bool LoadSource(std::string_view source, std::string& error);
-    // 핫 리로드. 플레이어 몸통은 두고 스크립트 인스턴스를 새 모듈로 다시 띄운다. 잡몹은 스폰 지점에서 새로 띄운다
+    // 핫 리로드. 플레이어 몸통은 두고 스크립트 인스턴스를 새 모듈로 다시 띄운다. 잡몹은 스폰 지점에서, 기믹은 처음 자리에서 새로 띄운다
     bool ReloadScripts(const std::filesystem::path& dir, std::string& error,
                        loom::FolderReader read = loom::ReadFolderFiles);
     // 방 묶음을 바꾸고 시작 방에서 처음 상태로 되돌린다. 연결 검사(LinkRooms)에 실패하면 돌던 묶음을 그대로 두고,
@@ -143,13 +145,13 @@ public:
     // 실패하면 돌던 시트를 그대로 둔다. 시트를 읽지 않으면 재생기가 비어 있고 스크립트의 WaitAnim 은 기다리지 않고 바로 끝난다
     bool LoadSprites(const std::filesystem::path& dir, std::string& error, loom::FolderReader read = loom::ReadFolderFiles);
 
-    // 시작 방으로 돌아가 플레이어를 시작점에 두고, 잡몹을 모두 지운 뒤 플레이어 스크립트를 다시 띄운다.
+    // 시작 방으로 돌아가 플레이어를 시작점에 두고, 잡몹을 모두 지운 뒤 플레이어 스크립트와 그 방의 기믹을 다시 띄운다.
     // 스크립트 난수(RandomInt 등)를 SetSeed 로 정한 시드로 되돌린다. 쓰러진 뒤 다시 시작(Respawn)은 시드를 건드리지 않는다
     void Reset();
     // 다음 Reset 부터 쓸 스크립트 난수 시드. 같은 시드와 같은 입력이면 같은 판이 된다. 실행 파일은 판마다 새 시드를 넣고, 테스트·캡처는 기본값으로 고정한다
     void SetSeed(uint64_t seed) { seed_ = seed; }
     uint64_t Seed() const { return seed_; }
-    // 한 틱: 입력 이벤트 → 스크립트 → 효과 틱 → 몸통 물리 → 문 → 카메라(선행 오프셋, 로직 카메라) → 체크포인트 → 구덩이 낙사·가시 → 샷 → 베기 →
+    // 한 틱: 입력 이벤트 → 스크립트 → 효과 틱 → 몸통 물리(기믹 → 플레이어 → 잡몹) → 문 → 카메라(선행 오프셋, 로직 카메라) → 체크포인트 → 구덩이 낙사·가시 → 샷 → 베기 →
     // 피격 → 화면 밖·방 아래 잡몹 정리와 스폰. 문 전환 중에는 전환만, 히트스톱 중에는 남은 히트스톱 틱만 진행한다. 쓰러져 있는 동안은
     // 플레이어 입력·물리·문·체크포인트·피격을 건너뛰고, respawnTicks 가 지나면 Respawn 한다
     void Step(const Input& input);
@@ -260,6 +262,8 @@ public:
     // 읽은 캐릭터 시트(LoadSprites). 플레이어, SpawnGlyphs 순서다. 읽기 전에는 비어 있다
     const std::vector<CharacterSheet>& Sprites() const { return sprites_; }
     const framework::ObjectTable<Mob>& Mobs() const { return mobs_; }
+    // 지금 방의 기믹. 방 gimmicks 순서로 띄운다. Player::gimmick 이 이 테이블의 인덱스다
+    const framework::ObjectTable<Gimmick>& Gimmicks() const { return gimmicks_; }
     const std::vector<Shot>& Shots() const { return shots_; }
     const std::vector<EnemyShot>& EnemyShots() const { return enemyShots_; }
     // 그리기·소리 전용 연출 상태(Feedback)
@@ -322,7 +326,8 @@ private:
     void ForgetInstances();
     void SpawnPlayerScript();
     void Send(int instance, std::string_view event);
-    // 마지막 다시 시작 자리에서 체력을 채운 플레이어로 시작한다. 잡몹·샷·적 탄·폭발을 지우고 그 방의 범위 안 스폰 지점에서 잡몹을 새로 띄운다
+    // 마지막 다시 시작 자리에서 체력을 채운 플레이어로 시작한다. 잡몹·기믹·샷·적 탄·폭발을 지우고 그 방의 기믹을 처음 자리에, 범위 안 스폰 지점에서
+    // 잡몹을 새로 띄운다
     void Respawn();
     // 잡몹 번쩍임·표식과 연출 효과(Feedback::StepEffects)의 남은 틱을 줄인다
     void UpdateEffects();
@@ -342,17 +347,25 @@ private:
     Body* FindBody(int instance);
     // 스크립트 인스턴스의 플레이어·잡몹 애니메이션 상태. 없으면 nullptr
     CharacterAnim* FindAnim(int instance);
+    // 스크립트 인스턴스의 기믹. 없으면 nullptr
+    Gimmick* FindGimmick(int instance) { return gimmicks_.Find(instance); }
 
     // WorldPhysics.cpp: 몸통 물리와 지형 판정
     void MoveBody(Body& body, float maxFallSpeed) const;
     void MovePlayer();
+    // 플레이어 몸통을 중력과 함께 옮기고(MoveBody 와 같은 규칙) 기믹에 태우고 내려앉힌다. 지난 물리 단계 끝에 기믹 윗면에 서 있었고 아직 땅에
+    // 있으면 그 기믹이 이번 틱에 옮겨진 거리를 이동에 더하고(벽에 막히면 밀려난다), 타일 이동 뒤 원웨이 기믹 윗면에 내려앉았는지 본다
+    void MovePlayerBody(float maxFallSpeed);
+    // 기믹을 타일과 상관없이 한 틱 옮기고 옮겨진 거리(dx, dy)를 남긴다. 플레이어보다 먼저 옮긴다
+    void MoveGimmicks();
     bool WallAt(const Body& body, int side) const;
     bool LedgeAhead(const Body& body) const;
     // x 아래, 발 높이 근처의 바닥 높이(경사에서는 빗면). 바닥이 없으면 발 높이다
     float FootFloorY(const Body& body, float x) const;
     int PushingWall(const Player& player) const;
     bool WallJump(Player& player) const;
-    bool DropThrough(Body& body) const;
+    // 원웨이 발판(타일·기믹) 위에 서 있으면 몸통을 살짝 내려 다음 물리 단계에서 지나 떨어지게 한다. 내려갔는지 돌려준다
+    bool DropThrough(Player& player) const;
     // 플레이어 몸통이 가시 칸의 면에 닿는지. 몸통을 위아래나 좌우로 1픽셀 넓힌 사각형(다른 축은 그대로)이 가시 칸과 겹치면 닿은 것이고,
     // 모서리만 맞닿은 대각선 접촉은 닿지 않은 것이다
     bool TouchesSpike() const;
@@ -395,6 +408,10 @@ private:
     void BeginScroll();
     void CullAndSpawnMobs();
     void SpawnMob(size_t spawnIndex);
+    // 지금 방의 기믹을 방 gimmicks 순서로 모두 처음 자리에 띄운다. 스크립트 모듈이 없으면 스크립트 없이 넣어 제자리에 둔다
+    void SpawnGimmicks();
+    // 기믹을 모두 지우고 플레이어가 선 기믹을 잊는다
+    void DespawnGimmicks();
 
     loom::ScriptRuntime runtime_;
     std::shared_ptr<loom::StandardRandom> scriptRandom_;  // 스크립트 표준 라이브러리 난수. Reset 이 seed_ 로 되돌린다
@@ -406,6 +423,7 @@ private:
     Transition transition_;
     Player player_;
     framework::ObjectTable<Mob> mobs_;
+    framework::ObjectTable<Gimmick> gimmicks_;  // 지금 방의 기믹. 방에 들어올 때 모두 띄우고 나갈 때 모두 지운다
     std::vector<Shot> shots_;            // 쏜 순서
     std::vector<EnemyShot> enemyShots_;  // 쏜 순서
     Feedback feedback_;                  // 폭발·불꽃·먼지·잔상·효과음·색수차·흔들림·히트스톱

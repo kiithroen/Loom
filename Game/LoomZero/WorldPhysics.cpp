@@ -14,6 +14,9 @@ namespace {
 
 // DropThrough 가 몸통을 내리는 거리. kEdge 보다 커야 다음 틱에 발이 원웨이 윗면 아래에 있다고 본다
 constexpr float kDropNudge = 1.0f;
+// 기믹 윗면에 내려앉는 판정에서 "움직이기 전 발이 윗면 위였다"로 보는 여유(월드 픽셀). 윗면에 서 있던 발이 부동소수 오차로 윗면보다
+// 아주 조금 아래로 잡혀도 계속 서 있게 하되, kDropNudge 보다 훨씬 작아 내려가기로 내린 발은 윗면 아래로 본다
+constexpr float kGimmickLandSlack = 0.01f;
 
 }  // namespace
 
@@ -63,7 +66,7 @@ void World::MovePlayer() {
         }
     }
     const float fallSpeed = b.vy;
-    MoveBody(b, p.wallSliding ? kTuning.wallSlideSpeed : kTuning.maxFallSpeed);
+    MovePlayerBody(p.wallSliding ? kTuning.wallSlideSpeed : kTuning.maxFallSpeed);
     if (!wasGrounded && b.grounded && fallSpeed >= kTuning.landDustSpeed) {
         feedback_.AddDust(DustKind::Land, b.x, Bottom(b), b.facing);
         feedback_.EmitSfx(Sfx::Land);
@@ -110,6 +113,65 @@ void World::MoveBody(Body& body, float maxFallSpeed) const {
         body.vy = 0.0f;
     }
     body.grounded = move.grounded;
+}
+
+// 지난 물리 단계 끝에 선 기믹(Player::gimmick)이 아직 살아 있고 몸통이 땅에 있으면(이번 틱 스크립트가 점프·내려가기로 띄우지 않았으면) 그 기믹이
+// 이번 틱에 옮겨진 거리를 몸통 이동에 더한다. 점프로 떠난 틱부터는 더하지 않으므로 발판 속도를 이어 받지 않는다. 바닥에 붙이기(stickToFloor)는
+// 타일 바닥에 서 있던 몸통만 한다(기믹 위에서 붙이면 발판 밑 타일로 끌려 내려간다).
+// 타일 이동 뒤에는 원웨이 기믹 윗면에 내려앉았는지 본다. 가로로 몸통 폭이 겹치고, 움직이기 전 발이 그 기믹의 움직이기 전 윗면 위(여유 포함)였고,
+// 움직인 뒤 발이 지금 윗면 아래면 내려앉는다. 여럿이면 가장 높은 윗면이고, 같은 틱에 타일 바닥에도 섰으면 더 높은 쪽이 이긴다(같으면 타일).
+// 내려앉을 자리가 고체와 겹치면(천장에 끼임) 내려앉지 않고 지나간다. 내려앉으면 발을 윗면에 맞추고 vy 를 0 으로, grounded 를 켠다
+void World::MovePlayerBody(float maxFallSpeed) {
+    Player& p = player_;
+    Body& body = p.body;
+    float carryX = 0.0f;
+    float carryY = 0.0f;
+    if (p.gimmick >= 0 && body.grounded && gimmicks_.IsLive(static_cast<size_t>(p.gimmick))) {
+        const Gimmick& riding = gimmicks_[static_cast<size_t>(p.gimmick)];
+        carryX = riding.dx;
+        carryY = riding.dy;
+    }
+    const bool onTileFloor = body.grounded && p.gimmick < 0;
+    const float feetBefore = Bottom(body);
+    body.vy = std::min(body.vy + framework::PerTick(kTuning.gravity), maxFallSpeed);
+    const framework::TileMove move =
+        framework::MoveBox(CurrentRoom().Grid(), body.x, body.y, body.w, body.h, framework::PerTick(body.vx) + carryX,
+                           framework::PerTick(body.vy) + carryY, onTileFloor);
+    if (move.hitWall) {
+        body.vx = 0.0f;
+    }
+    if (move.hitCeiling || move.grounded) {
+        body.vy = 0.0f;
+    }
+    body.grounded = move.grounded;
+    p.gimmick = -1;
+    const float feetAfter = Bottom(body);
+    int landed = -1;
+    float landTop = 0.0f;
+    for (size_t i = 0; i < gimmicks_.Size(); ++i) {
+        if (!gimmicks_.IsLive(i) || gimmicks_[i].shape != GimmickShape::OneWay) {
+            continue;
+        }
+        const Gimmick& g = gimmicks_[i];
+        const float top = Top(g);
+        if (Right(body) <= Left(g) || Left(body) >= Right(g) || feetBefore > top - g.dy + kGimmickLandSlack || feetAfter < top) {
+            continue;
+        }
+        if (move.grounded && top >= feetAfter) {
+            continue;
+        }
+        if ((landed < 0 || top < landTop) &&
+            framework::BoxFits(CurrentRoom().Grid(), body.x, top - body.h * 0.5f, body.w, body.h)) {
+            landed = static_cast<int>(i);
+            landTop = top;
+        }
+    }
+    if (landed >= 0) {
+        body.y = landTop - body.h * 0.5f;
+        body.vy = 0.0f;
+        body.grounded = true;
+        p.gimmick = landed;
+    }
 }
 
 // side 쪽(-1 왼쪽, 1 오른쪽)으로 1픽셀 옮기면 막히는지. 원웨이는 벽이 아니고, 경사는 높은 쪽 변으로 들어갈 때만 벽이다
@@ -163,10 +225,18 @@ bool World::WallJump(Player& player) const {
     return true;
 }
 
-// 서 있는 발밑 줄에 고체·경사가 없으면(그러면 발은 원웨이 위에 있다) 몸통을 kDropNudge 만큼 내려 다음 물리 단계에서 그 발판을 지나 떨어지게 한다
-bool World::DropThrough(Body& body) const {
+// 원웨이 기믹 위에 서 있거나, 서 있는 발밑 줄에 고체·경사가 없으면(그러면 발은 원웨이 위에 있다) 몸통을 kDropNudge 만큼 내려 다음 물리 단계에서
+// 그 발판을 지나 떨어지게 한다
+bool World::DropThrough(Player& player) const {
+    Body& body = player.body;
     if (!body.grounded) {
         return false;
+    }
+    if (player.gimmick >= 0) {
+        body.y += kDropNudge;
+        body.grounded = false;
+        player.gimmick = -1;
+        return true;
     }
     const int row = TileOf(Bottom(body) + kEdge);
     const int tx0 = TileOf(Left(body));
@@ -187,6 +257,37 @@ bool World::DropThrough(Body& body) const {
     body.y += kDropNudge;
     body.grounded = false;
     return true;
+}
+
+// WaitMoveTo 이동 중이면 목표 쪽으로 speed 만큼, 남은 거리가 한 틱 이동 이하면 목표에 딱 놓고 속도를 0 으로 끈다(넘어가지 않는다).
+// 아니면 (vx, vy) 로 옮긴다. 거리는 sqrt 하나로 재서(가로·세로 이동이면 남은 거리가 축 거리와 같다) 실행마다 같은 값이 나온다
+void World::MoveGimmicks() {
+    for (Gimmick& g : gimmicks_) {
+        const float x0 = g.x;
+        const float y0 = g.y;
+        if (g.move.active) {
+            const float dx = g.move.x - g.x;
+            const float dy = g.move.y - g.y;
+            const float dist = std::sqrt(dx * dx + dy * dy);
+            if (dist <= framework::PerTick(g.move.speed)) {
+                g.x = g.move.x;
+                g.y = g.move.y;
+                g.vx = 0.0f;
+                g.vy = 0.0f;
+                g.move.active = false;
+            } else {
+                g.vx = dx / dist * g.move.speed;
+                g.vy = dy / dist * g.move.speed;
+                g.x += framework::PerTick(g.vx);
+                g.y += framework::PerTick(g.vy);
+            }
+        } else {
+            g.x += framework::PerTick(g.vx);
+            g.y += framework::PerTick(g.vy);
+        }
+        g.dx = g.x - x0;
+        g.dy = g.y - y0;
+    }
 }
 
 bool World::TouchesSpike() const {

@@ -22,6 +22,10 @@ constexpr std::array<SpawnGlyph, 4> kSpawnGlyphs{{
     {'d', "Dummy", false, false},
 }};
 
+constexpr std::array<GimmickKind, 1> kGimmickKinds{{
+    {"MovingPlatform", GimmickShape::OneWay},
+}};
+
 const SpawnGlyph* FindSpawnGlyph(char glyph) {
     for (const SpawnGlyph& entry : kSpawnGlyphs) {
         if (entry.glyph == glyph) {
@@ -43,6 +47,8 @@ constexpr LinkKeys kLdtkKeys{"Left", "Right"};
 constexpr const char* kLdtkBackdropField = "Backdrop";
 constexpr const char* kLdtkCameraLockEntity = "CameraLock";
 constexpr const char* kLdtkCheckpointEntity = "Checkpoint";
+// 기믹 엔티티의 경로 끝 필드(Point, 경로 끝 사각형의 왼쪽 위 칸)
+constexpr const char* kLdtkGimmickTargetField = "To";
 
 // 원경 이름을 확인하고 방에 단다. Backdrops 표에 없는 이름이면 실패한다
 bool SetBackdrop(Room& room, std::string_view name, const std::string& where, std::string& error) {
@@ -188,24 +194,30 @@ bool FinishCheckpoints(Room& room, const std::string& where, std::string& error)
     return true;
 }
 
-// 연결 줄 값을 공백으로 가른 칸 단위 정수 넷(tx ty w h)으로 읽는다. 범위·겹침은 FinishRoom 이 본다
-template <typename Rect>
-bool ParseTileRect(std::string_view value, Rect& out) {
-    int numbers[4] = {};
-    int count = 0;
-    bool ok = true;
-    for (std::string_view rest = value; ok && !rest.empty(); ++count) {
+// 연결 줄 값을 공백으로 가른 정수들로 읽는다. 정수가 아닌 조각이 있거나 numbers 보다 많으면 false 다. 읽은 수를 count 에 돌려준다
+template <size_t N>
+bool ParseIntList(std::string_view value, std::array<int, N>& numbers, size_t& count) {
+    count = 0;
+    for (std::string_view rest = value; !rest.empty(); ++count) {
         const size_t end = std::min(rest.find_first_of(" \t"), rest.size());
         const std::string_view token = rest.substr(0, end);
         rest = Trim(rest.substr(end));
         int n = 0;
         const auto [ptr, ec] = std::from_chars(token.data(), token.data() + token.size(), n);
-        ok = count < 4 && ec == std::errc{} && ptr == token.data() + token.size();
-        if (ok) {
-            numbers[count] = n;
+        if (count >= N || ec != std::errc{} || ptr != token.data() + token.size()) {
+            return false;
         }
+        numbers[count] = n;
     }
-    if (!ok || count != 4) {
+    return true;
+}
+
+// 연결 줄 값을 공백으로 가른 칸 단위 정수 넷(tx ty w h)으로 읽는다. 범위·겹침은 FinishRoom 이 본다
+template <typename Rect>
+bool ParseTileRect(std::string_view value, Rect& out) {
+    std::array<int, 4> numbers{};
+    size_t count = 0;
+    if (!ParseIntList(value, numbers, count) || count != 4) {
         return false;
     }
     out.tx = numbers[0];
@@ -241,12 +253,36 @@ bool FinishCameraLocks(Room& room, const std::string& where, std::string& error)
     return true;
 }
 
-// 두 원본(방 텍스트·LDtk 레벨)이 타일·시작점·스폰·횃불·카메라 고정 구역·체크포인트를 채운 방을 같은 규칙으로 마무리한다. 문 타일은 끝 열에만
+// 기믹을 원본 순서와 상관없이 위에서 아래로, 줄마다 왼쪽에서 오른쪽(처음 자리 왼쪽 위 칸 기준) 순서로 두고, 크기가 1칸 이상인지,
+// 처음 자리와 경로 끝 사각형이 방 안에 드는지 본다. 스크립트 이름은 원본을 읽을 때 GimmickKinds 표로 확인했다
+bool FinishGimmicks(Room& room, const std::string& where, std::string& error) {
+    std::stable_sort(room.gimmicks.begin(), room.gimmicks.end(),
+                     [](const GimmickSpot& a, const GimmickSpot& b) { return std::tie(a.ty, a.tx) < std::tie(b.ty, b.tx); });
+    for (const GimmickSpot& g : room.gimmicks) {
+        const std::string what = where + "기믹 " + g.script + " " + RectText(g);
+        if (g.w < 1 || g.h < 1) {
+            error = what + ": 크기는 1칸 이상이어야 한다";
+            return false;
+        }
+        if (g.tx < 0 || g.ty < 0 || g.tx + g.w > room.width || g.ty + g.h > room.height) {
+            error = what + " 가 방 밖으로 나간다";
+            return false;
+        }
+        if (g.toTx < 0 || g.toTy < 0 || g.toTx + g.w > room.width || g.toTy + g.h > room.height) {
+            error = what + " 의 경로 끝 " + CellText(g.toTx, g.toTy) + " 사각형이 방 밖으로 나간다";
+            return false;
+        }
+    }
+    return true;
+}
+
+// 두 원본(방 텍스트·LDtk 레벨)이 타일·시작점·스폰·횃불·카메라 고정 구역·체크포인트·기믹을 채운 방을 같은 규칙으로 마무리한다. 문 타일은 끝 열에만
 // 두고 쪽마다 한 덩어리이며, 문이 있는 쪽에만 연결(left·right, 이어지는 방 이름)이 꼭 있어야 한다. 보스 방은 바닥 줄에 빈칸(구덩이)이 없어야 한다
-// (보스가 떨어져 나가 잠긴 방을 풀 수 없게 되는 일을 막는다). 카메라 고정 구역은 FinishCameraLocks, 체크포인트는 FinishCheckpoints 규칙을 따른다
+// (보스가 떨어져 나가 잠긴 방을 풀 수 없게 되는 일을 막는다). 카메라 고정 구역은 FinishCameraLocks, 체크포인트는 FinishCheckpoints,
+// 기믹은 FinishGimmicks 규칙을 따른다
 bool FinishRoom(Room& room, const std::string& left, const std::string& right, const LinkKeys& keys, const std::string& where,
                 std::string& error) {
-    if (!FinishCameraLocks(room, where, error) || !FinishCheckpoints(room, where, error)) {
+    if (!FinishCameraLocks(room, where, error) || !FinishCheckpoints(room, where, error) || !FinishGimmicks(room, where, error)) {
         return false;
     }
     for (int ty = 0; ty < room.height; ++ty) {
@@ -307,6 +343,17 @@ bool FinishRoom(Room& room, const std::string& left, const std::string& right, c
 }  // namespace
 
 std::span<const SpawnGlyph> SpawnGlyphs() { return kSpawnGlyphs; }
+
+std::span<const GimmickKind> GimmickKinds() { return kGimmickKinds; }
+
+const GimmickKind* FindGimmickKind(std::string_view script) {
+    for (const GimmickKind& kind : kGimmickKinds) {
+        if (script == kind.script) {
+            return &kind;
+        }
+    }
+    return nullptr;
+}
 
 const SpawnGlyph* FindSpawnScript(std::string_view script) {
     for (const SpawnGlyph& entry : kSpawnGlyphs) {
@@ -618,7 +665,7 @@ bool ParseRoom(std::string_view name, std::string_view text, Room& out, std::str
         }
     }
     // 지도 뒤의 연결 줄. 'left = 방이름'·'right = 방이름' 은 문이 이어지는 방, 'backdrop = 원경이름' 은 야외 방의 원경,
-    // 'lock = tx ty w h' 는 카메라 고정 구역, 'checkpoint = tx ty w h' 는 체크포인트다
+    // 'lock = tx ty w h' 는 카메라 고정 구역, 'checkpoint = tx ty w h' 는 체크포인트, 'gimmick = 스크립트이름 tx ty w h [toTx toTy]' 는 기믹이다
     std::string links[2];
     bool hasBackdrop = false;
     for (size_t i = mapRows; i < lines.size(); ++i) {
@@ -648,6 +695,32 @@ bool ParseRoom(std::string_view name, std::string_view text, Room& out, std::str
             room.checkpoints.push_back(checkpoint);
             continue;
         }
+        if (key == "gimmick") {
+            const size_t nameEnd = std::min(value.find_first_of(" \t"), value.size());
+            const std::string_view script = value.substr(0, nameEnd);
+            std::array<int, 6> numbers{};
+            size_t count = 0;
+            if (!ParseIntList(Trim(value.substr(nameEnd)), numbers, count) || (count != 4 && count != 6)) {
+                error = where + lineNo + "gimmick 은 'gimmick = 스크립트이름 tx ty w h [toTx toTy]'(칸 단위 정수 넷이나 여섯)로 적는다";
+                return false;
+            }
+            const GimmickKind* kind = FindGimmickKind(script);
+            if (kind == nullptr) {
+                std::string known;
+                for (const GimmickKind& k : kGimmickKinds) {
+                    known += (known.empty() ? "" : ", ") + std::string(k.script);
+                }
+                error = where + lineNo + "모르는 기믹 '" + std::string(script) + "' 다(" + known + ")";
+                return false;
+            }
+            GimmickSpot spot{kind->script, numbers[0], numbers[1], numbers[2], numbers[3], numbers[0], numbers[1]};
+            if (count == 6) {
+                spot.toTx = numbers[4];
+                spot.toTy = numbers[5];
+            }
+            room.gimmicks.push_back(std::move(spot));
+            continue;
+        }
         if (key == "backdrop" && !value.empty()) {
             if (hasBackdrop) {
                 error = where + lineNo + "backdrop 이 두 번 있다";
@@ -662,7 +735,8 @@ bool ParseRoom(std::string_view name, std::string_view text, Room& out, std::str
         const int side = key == "left" ? -1 : (key == "right" ? 1 : 0);
         if (side == 0 || value.empty()) {
             error = where + lineNo +
-                    "지도 뒤에는 빈 줄과 'left = 방이름'·'right = 방이름'·'backdrop = 원경이름'·'lock = tx ty w h'·'checkpoint = tx ty w h' 줄만 올 수 있다";
+                    "지도 뒤에는 빈 줄과 'left = 방이름'·'right = 방이름'·'backdrop = 원경이름'·'lock = tx ty w h'·'checkpoint = tx ty w h'·"
+                    "'gimmick = 스크립트이름 tx ty w h [toTx toTy]' 줄만 올 수 있다";
             return false;
         }
         std::string& link = links[side < 0 ? 0 : 1];
@@ -734,6 +808,24 @@ bool LdtkTileRect(const framework::ldtk::Entity& entity, const std::string& wher
     out.ty = static_cast<int>(std::round(top / static_cast<float>(kTileSize)));
     out.w = entity.width / kTileSize;
     out.h = entity.height / kTileSize;
+    return true;
+}
+
+// 기믹 엔티티의 경로 끝(Point 필드 kLdtkGimmickTargetField 의 칸 cx, cy)을 spot.toTx·toTy 에 넣는다. 필드가 없거나 null 이면 처음 자리다
+bool LdtkGimmickTarget(const framework::ldtk::Entity& entity, const std::string& where, GimmickSpot& spot, std::string& error) {
+    spot.toTx = spot.tx;
+    spot.toTy = spot.ty;
+    const framework::ldtk::Field* field = framework::ldtk::FindField(entity.fields, kLdtkGimmickTargetField);
+    if (field == nullptr || field->value.IsNull()) {
+        return true;
+    }
+    const loom::JsonValue* cx = field->value.IsObject() ? field->value.Find("cx") : nullptr;
+    const loom::JsonValue* cy = field->value.IsObject() ? field->value.Find("cy") : nullptr;
+    if (cx == nullptr || cy == nullptr || !cx->GetInt(spot.toTx) || !cy->GetInt(spot.toTy)) {
+        error = where + "엔티티 " + entity.identifier + " (px " + std::to_string(entity.pxX) + ", " + std::to_string(entity.pxY) + ") 의 필드 " +
+                kLdtkGimmickTargetField + " 는 Point(칸 cx, cy)여야 한다";
+        return false;
+    }
     return true;
 }
 
@@ -865,6 +957,15 @@ bool RoomFromLdtk(const framework::ldtk::Project& project, const framework::ldtk
                     return false;
                 }
                 room.checkpoints.push_back(checkpoint);
+                continue;
+            }
+            if (const GimmickKind* kind = FindGimmickKind(entity.identifier)) {
+                GimmickSpot spot;
+                spot.script = kind->script;
+                if (!LdtkTileRect(entity, where, spot, error) || !LdtkGimmickTarget(entity, where, spot, error)) {
+                    return false;
+                }
+                room.gimmicks.push_back(std::move(spot));
                 continue;
             }
             int tx = 0;

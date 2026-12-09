@@ -65,7 +65,7 @@ const char* ShotKindName(ShotKind kind) {
 
 World::World() {
     RegisterHost();
-    // 플레이어와 방 스폰 글자가 띄우는 스크립트가 모두 있어야 모듈을 쓴다. 없으면 돌던 모듈을 그대로 둔다
+    // 플레이어와 방 스폰 글자·기믹 종류가 띄우는 스크립트가 모두 있어야 모듈을 쓴다. 없으면 돌던 모듈을 그대로 둔다
     runtime_.SetModuleCheck([](const loom::Module& module) -> std::optional<std::string> {
         if (module.FindScript("Player") < 0) {
             return "Player 스크립트가 없다";
@@ -73,6 +73,11 @@ World::World() {
         for (const SpawnGlyph& entry : SpawnGlyphs()) {
             if (module.FindScript(entry.script) < 0) {
                 return std::string(entry.script) + " 스크립트가 없다";
+            }
+        }
+        for (const GimmickKind& kind : GimmickKinds()) {
+            if (module.FindScript(kind.script) < 0) {
+                return std::string(kind.script) + " 스크립트가 없다";
             }
         }
         return std::nullopt;
@@ -110,6 +115,8 @@ bool World::ReloadScripts(const std::filesystem::path& dir, std::string& error, 
     if (player_.deadTicks == 0) {
         SpawnPlayerScript();
     }
+    // 기믹은 방에 사는 동안 늘 있으므로 전환 중에도 지금 방 것을 처음 자리에 다시 띄운다
+    SpawnGimmicks();
     if (transition_.phase == TransitionPhase::None) {
         CullAndSpawnMobs();
     }
@@ -139,8 +146,9 @@ bool World::SetRooms(std::vector<Room> next, std::string& error) {
     if (next == rooms_) {
         return true;
     }
-    // 옛 방의 스폰 지점을 가리키는 잡몹을 먼저 지운다
+    // 옛 방의 스폰 지점·기믹 자리를 가리키는 잡몹과 기믹을 먼저 지운다
     mobs_.DespawnAll(runtime_.Scheduler());
+    DespawnGimmicks();
     rooms_ = std::move(next);
     start_ = start;
     current_ = start;
@@ -190,6 +198,8 @@ bool World::LoadRoomText(std::string_view name, std::string_view text, std::stri
 
 void World::ForgetInstances() {
     mobs_.Clear();
+    gimmicks_.Clear();
+    player_.gimmick = -1;
     player_.instance = -1;
     spawnStates_.assign(CurrentRoom().spawns.size(), {});
 }
@@ -223,6 +233,7 @@ void World::Reset() {
 void World::Respawn() {
     loom::Scheduler* sched = runtime_.Scheduler();
     mobs_.DespawnAll(sched);
+    DespawnGimmicks();
     if (sched && player_.instance >= 0) {
         sched->Despawn(player_.instance);
     }
@@ -245,6 +256,7 @@ void World::Respawn() {
     hitstopPresses_ = {};
     camera_.ResetZoomFocus();
     SpawnPlayerScript();
+    SpawnGimmicks();
     // 다시 시작은 선행 오프셋과 로직 카메라를 흐르지 않게 바로 맞춘다
     camera_.ResetLead(body.facing);
     camera_.Snap(CurrentRoom(), body.x, body.y);
@@ -325,6 +337,8 @@ void World::Step(const Input& input) {
     const bool driven = alive && player_.hurtTicks == 0;
     {
         LOOM_PROFILE_SCOPE("Physics");
+        // 기믹을 먼저 옮겨야 그 위에 선 플레이어가 같은 틱에 같은 만큼 옮겨진다
+        MoveGimmicks();
         if (alive) {
             MovePlayer();
         }

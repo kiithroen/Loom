@@ -603,6 +603,31 @@ void SceneHost::Register(loom::Host& host) {
 
     // 경고 한 줄을 stderr 에 적는다(실패가 아니다)
     host.Bind("Warn(message)", [](std::string message) { std::fprintf(stderr, "%s\n", message.c_str()); });
+
+    // 지금 방 기믹(index 는 방 데이터의 기믹 순서). GimmickX·Y 는 지금 가운데, Width·Height 는 크기, HomeX·Y 와 TargetX·Y 는 처음 자리와
+    // 경로 끝 가운데(월드 픽셀)이고 없는 번호는 런타임 오류다. PlayerGimmick 은 플레이어가 서 있는 기믹 번호이고 아니면 -1 이다
+    host.Property("GimmickCount", [this]() -> int64_t { return static_cast<int64_t>(world_.Gimmicks().Size()); });
+    const auto gimmickField = [this](const char* name, float loomzero::Gimmick::*member) {
+        return [this, name, member](loom::HostCall& call) -> std::optional<std::string> {
+            const auto& gimmicks = world_.Gimmicks();
+            const int64_t index = call.args[0].integer;
+            if (index < 0 || index >= static_cast<int64_t>(gimmicks.Size()) || !gimmicks.IsLive(static_cast<size_t>(index))) {
+                return std::string(name) + ": 기믹 " + std::to_string(index) + " 이 없다(기믹 칸 " + std::to_string(gimmicks.Size()) + "개)";
+            }
+            call.result = loom::Value::Float(gimmicks[static_cast<size_t>(index)].*member);
+            return std::nullopt;
+        };
+    };
+    using G = loomzero::Gimmick;
+    host.Add({"GimmickX(index)", {loom::HostType::Int}, false, loom::HostType::Float, gimmickField("GimmickX", &G::x)});
+    host.Add({"GimmickY(index)", {loom::HostType::Int}, false, loom::HostType::Float, gimmickField("GimmickY", &G::y)});
+    host.Add({"GimmickWidth(index)", {loom::HostType::Int}, false, loom::HostType::Float, gimmickField("GimmickWidth", &G::w)});
+    host.Add({"GimmickHeight(index)", {loom::HostType::Int}, false, loom::HostType::Float, gimmickField("GimmickHeight", &G::h)});
+    host.Add({"GimmickHomeX(index)", {loom::HostType::Int}, false, loom::HostType::Float, gimmickField("GimmickHomeX", &G::homeX)});
+    host.Add({"GimmickHomeY(index)", {loom::HostType::Int}, false, loom::HostType::Float, gimmickField("GimmickHomeY", &G::homeY)});
+    host.Add({"GimmickTargetX(index)", {loom::HostType::Int}, false, loom::HostType::Float, gimmickField("GimmickTargetX", &G::targetX)});
+    host.Add({"GimmickTargetY(index)", {loom::HostType::Int}, false, loom::HostType::Float, gimmickField("GimmickTargetY", &G::targetY)});
+    host.Property("PlayerGimmick", [this]() -> int64_t { return world_.PlayerState().gimmick; });
 }
 
 std::string SceneNameOf(std::string_view script) {

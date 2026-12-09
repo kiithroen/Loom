@@ -20,6 +20,7 @@ bool MakeBossModuleWorld(loomzero::World& world, const std::vector<loomzero::Roo
     module += kDummyWalkerScript;
     module += kDummyTurretScript;
     module += kDummyPracticeScript;
+    module += DummyGimmickScripts();
     std::string err;
     if (!world.LoadSource(module, err) || !world.LoadRooms(rooms, err) || !world.LoadSprites(LoomZeroAssets(), err)) {
         reason = err;
@@ -1139,6 +1140,7 @@ bool RunMobAttackBoxTest(std::string& reason) {
             module += "script " + std::string(glyph.script) + " { initial state Idle { } }\n";
         }
     }
+    module += DummyGimmickScripts();
     std::string err;
     if (!world.LoadSource(module, err) || !world.LoadRoomText("test", kRamRoom, err) || !world.LoadSprites(LoomZeroAssets(), err)) {
         reason = err;

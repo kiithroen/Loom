@@ -20,8 +20,33 @@ void World::RegisterHost() {
     auto players = [this](int instance) { return FindPlayer(instance); };
 
     // 플레이어·잡몹 몸통 공통. 단위는 Docs/coordinates.md 규약이다(위치는 몸통 가운데 월드 픽셀, 속도는 px/s).
-    // Pos 는 몸통 가운데, Facing 은 -1 왼쪽, 1 오른쪽
-    framework::BindObjectProperty(runtime_, "Pos", bodies, [](const Body& b) { return loom::Vec2{b.x, b.y}; });
+    // Pos 는 몸통 가운데(기믹이면 기믹 사각형 가운데), Facing 은 -1 왼쪽, 1 오른쪽. Pos 는 몸통과 기믹을 함께 찾으므로
+    // BindObjectProperty 와 같은 꼴(object 속성, 찾지 못하면 같은 문구의 런타임 오류)을 직접 건다
+    {
+        loom::HostFunction pos{
+            "Pos",
+            {loom::HostType::Object},
+            false,
+            loom::HostType::Vec2,
+            [this](loom::HostCall& call) -> std::optional<std::string> {
+                const loom::Scheduler* sched = runtime_.Scheduler();
+                const loom::ObjectHandle target =
+                    call.args[0].type == loom::ValueType::Handle ? call.args[0].handle : loom::ObjectHandle::Null();
+                const int instance = sched ? sched->ResolveHandle(target) : -1;
+                if (const Body* b = FindBody(instance)) {
+                    call.result = loom::Value::Vec2(b->x, b->y);
+                } else if (const Gimmick* g = FindGimmick(instance)) {
+                    call.result = loom::Value::Vec2(g->x, g->y);
+                } else {
+                    return std::string("유효하지 않은 object 핸들의 Pos 에 접근했다");
+                }
+                return std::nullopt;
+            },
+        };
+        pos.objectMember = true;
+        pos.property = true;
+        host.Add(std::move(pos));
+    }
     framework::BindObjectProperty(runtime_, "Facing", bodies, [](const Body& b) -> int64_t { return b.facing; });
     framework::BindSelf(host, "IsGrounded", bodies, [](const Body& b) { return b.grounded; });
 
@@ -47,7 +72,7 @@ void World::RegisterHost() {
 
     // 플레이어 원웨이 내려가기·대시·벽 미끄럼·벽점프. 언제 쓸지는 스크립트가 정한다
     framework::BindSelf(host, "HoldingDown", players, [](const Player& p) { return p.downHeld; });
-    framework::BindSelf(host, "DropThrough", players, [this](Player& p) { return DropThrough(p.body); });
+    framework::BindSelf(host, "DropThrough", players, [this](Player& p) { return DropThrough(p); });
     // 이번 틱에 누른 좌우 쪽으로, 누르지 않았으면 바라보는 쪽으로 대시한다. 저스트 대시가 켜져 있고 앞 대시가 끝난 뒤 간격이 지났으면
     // 회피 창을 연다(대시 중에 다시 부르면 간격이 차 있어 열리지 않는다)
     framework::BindSelf(host, "Dash", players, [this](Player& p) {
@@ -314,6 +339,37 @@ void World::RegisterHost() {
         if (id >= 0 && id < kSfxCount) {
             feedback_.EmitSfx(static_cast<Sfx>(id));
         }
+    });
+
+    // 기믹. Home 은 처음 자리, Target 은 경로 끝(적지 않았으면 처음 자리)의 사각형 가운데(월드 픽셀)이고 기믹이 아니면 런타임 오류다.
+    // WaitMoveTo 는 부른 기믹을 pos(사각형 가운데)까지 speed(px/s)로 곧게 옮기고 닿을 때까지 멈춘다. 남은 거리가 한 틱 이동 이하인 틱에
+    // 딱 그 자리에 놓고 속도를 0 으로 끄므로 넘어가지 않는다(MoveGimmicks). 이미 그 자리이거나 speed 가 0 이하면 바로 끝나고,
+    // 대기가 끊기면(go·기믹이 사라짐) 그 자리에 멈춘다. 기믹이 아니면 아무것도 하지 않고 바로 끝난다
+    auto gimmicks = [this](int instance) { return FindGimmick(instance); };
+    framework::BindObjectProperty(runtime_, "Home", gimmicks, [](const Gimmick& g) { return loom::Vec2{g.homeX, g.homeY}; });
+    framework::BindObjectProperty(runtime_, "Target", gimmicks, [](const Gimmick& g) { return loom::Vec2{g.targetX, g.targetY}; });
+    host.BindWait("WaitMoveTo(pos, speed)", [this](loom::HostSelf self, loom::Vec2 pos, double speed) -> loom::WaitResult<> {
+        Gimmick* g = FindGimmick(self.id);
+        const auto x = static_cast<float>(pos.x);
+        const auto y = static_cast<float>(pos.y);
+        if (g == nullptr || speed <= 0.0 || (g->x == x && g->y == y)) {
+            return loom::WaitResult<>::Done();
+        }
+        g->move = {true, x, y, static_cast<float>(speed)};
+        // 대기 중에 기믹이 사라질 수 있으므로 번호로 다시 찾는다
+        const int id = self.id;
+        return loom::WaitResult<>::Pending(
+            [this, id] {
+                const Gimmick* moving = FindGimmick(id);
+                return moving == nullptr || !moving->move.active;
+            },
+            [this, id] {
+                if (Gimmick* moving = FindGimmick(id)) {
+                    moving->move.active = false;
+                    moving->vx = 0.0f;
+                    moving->vy = 0.0f;
+                }
+            });
     });
 }
 

@@ -1239,6 +1239,39 @@
       "property": false,
       "objectMember": false,
       "formatParam": -1
+    },
+    {
+      "name": "Home",
+      "params": ["object"],
+      "paramNames": [],
+      "variadic": false,
+      "returns": "vec2",
+      "waits": false,
+      "property": true,
+      "objectMember": true,
+      "formatParam": -1
+    },
+    {
+      "name": "Target",
+      "params": ["object"],
+      "paramNames": [],
+      "variadic": false,
+      "returns": "vec2",
+      "waits": false,
+      "property": true,
+      "objectMember": true,
+      "formatParam": -1
+    },
+    {
+      "name": "WaitMoveTo",
+      "params": ["vec2", "float"],
+      "paramNames": ["pos", "speed"],
+      "variadic": false,
+      "returns": null,
+      "waits": true,
+      "property": false,
+      "objectMember": false,
+      "formatParam": -1
     }
   ]
 }
