@@ -1,7 +1,7 @@
 {
   "rig": "shapes",
-  "canvas": [32, 32],
-  "pivot": [16, 32],
+  "canvas": [36, 46],
+  "pivot": [18, 46],
   "colors": {
     "inner": "#2A2433",
     "eye": "#E8404A",
@@ -13,16 +13,16 @@
   "layers": ["inner", "eye", "pupil", "lid", "shell", "base"],
   "event_layer": "shell",
   "base": {
-    "inner": [["rect", -7, 10, 7, 16]],
-    "eye": [["disc", [2.5, 13.5], 2.5]],
-    "pupil": [["disc", [3.5, 14], 1]],
-    "lid": [["ellipse", 0, 10, 11, 9, "top"]],
-    "shell": [["rect", -10, 4, 10, 11]],
-    "base": [["rect", -12, 0, 12, 4]]
+    "inner": [["rect", -9, 14, 9, 27]],
+    "eye": [["disc", [3, 22], 3.5]],
+    "pupil": [["disc", [4.5, 22.5], 1.3]],
+    "lid": [["ellipse", 0, 15, 13, 15, "top"]],
+    "shell": [["rect", -12, 5, 12, 16]],
+    "base": [["rect", -14, 0, 14, 5]]
   },
   "poses": {
     "closed": {},
-    "open": {"offset": {"lid": [-2, 7]}}
+    "open": {"offset": {"lid": [-3, 13]}}
   },
   "tags": [
     {"name": "open", "frames": [{"ms": 100, "pose": "closed"}, {"ms": 150, "pose": "open"}]},

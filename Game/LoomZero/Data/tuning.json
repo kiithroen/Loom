@@ -21,8 +21,8 @@
     "playerHurtWidth": 8.0,
     "playerHurtHeight": 30.0,
     "playerHurtFootGap": 2.0,
-    "mobWidth": 24.0,
-    "mobHeight": 24.0
+    "mobWidth": 28.0,
+    "mobHeight": 30.0
   },
   "culling": {
     "cullMargin": 16.0,
@@ -41,7 +41,7 @@
   },
   "shots": {
     "shotSpeed": 240.0,
-    "busterHeight": 26.0,
+    "busterHeight": 24.0,
     "maxShots": 3,
     "shotRadius": 5.0,
     "shotDamage": 1,

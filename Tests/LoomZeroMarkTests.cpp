@@ -726,8 +726,8 @@ bool RunShotChargeSlashTest(std::string& reason) {
 }
 
 // 맞고 밀려나는 동안(스크립트 Hurt) 누른 샷 키는 일반 샷 없이 그 틱부터 충전을 센다. 서서 누른 기준과 같은 틱에 1·2 가 되고 뗀 틱에 차지샷이
-// 나간다(밀려남이 끝나 공중으로 가는 전환과 착지도 셈을 건너뛰지 않는다). 접촉 피해를 주는 잡몹에 겹쳐 맞고, 스크립트가 Hurt 에 들어간 뒤
-// 아직 밀려나는 틱에 누른다
+// 나간다(밀려남이 끝나 공중으로 가는 전환과 착지도 셈을 건너뛰지 않는다). 접촉 피해를 주는 잡몹의 왼쪽 끝에 조금 겹쳐 맞고(밀려난 뒤
+// 무적이 끝나도 다시 닿지 않는다), 스크립트가 Hurt 에 들어간 뒤 아직 밀려나는 틱에 누른다
 bool RunShotChargeHurtTest(std::string& reason) {
     ChargeRun base;
     {
@@ -743,7 +743,7 @@ bool RunShotChargeHurtTest(std::string& reason) {
         return false;
     }
     const loomzero::Player& player = world.PlayerState();
-    OverlapPlayerWithMob(world);
+    PlaceHurtBoxLeftOf(world, Left((*world.Mobs().begin()).body), -2.0f);
     world.Step(Hold(0));
     if (player.hp != kTuning.playerMaxHp - 1 || player.hurtTicks <= 0) {
         reason = "검사 배치가 틀렸다: 잡몹에 겹쳤는데 맞지 않았다";
