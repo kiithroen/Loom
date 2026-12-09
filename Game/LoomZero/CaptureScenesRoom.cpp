@@ -1,4 +1,4 @@
-// LoomZero 캡처 도구의 방·카메라 장면: climb(벽점프 오르내리기), pit(구덩이), spike(가시), zoom(연출 카메라), outdoor(원경)
+// LoomZero 캡처 도구의 방·카메라 장면: climb(벽점프 오르내리기), pit(구덩이), spike(가시), zoom(연출 카메라), outdoor(원경), camera(선행 오프셋·고정 구역)
 #include "CaptureCommon.h"
 
 namespace capture {
@@ -452,6 +452,254 @@ private:
     bool outdoorReturned = false;     // 되돌아온 뒤 그리기 카메라가 로직 카메라와 같았는지
 };
 
+// camera 장면: 로직 카메라의 선행 오프셋과 고정 구역을 로직 화면 테두리(고정 구역 사각형 포함)와 함께 시험한다. 시작 방(godMode)에서 서 있다가
+// kCameraRunRightTicks 틱 오른쪽으로 달리고(카메라가 앞서 간다), 선행 방향을 바꾸지 않을 만큼 톡 쳐서 뒤돌아 쏜 뒤(오프셋 그대로), 왼쪽으로 이어
+// 달려 오프셋이 반대쪽으로 넘어가는 동안과 그 뒤를 찍는다. 그다음 kCameraArenaRoom 으로 워프해 복도에서 아레나로 걸어 들어가 고정 구역에 섞여
+// 고정되는 동안과 그 뒤, 아레나 안에서 좌우로 달려도 화면이 그대로인 모습을 찍는다
+constexpr std::string_view kCameraArenaRoom = "Arena";
+constexpr int kCameraStandTicks = 10;
+constexpr int kCameraRunRightTicks = 60;
+constexpr int kCameraShotWatchTicks = 8;      // 뒤돌아 쏜 뒤 서서 보는 틱
+constexpr int kCameraLeftSettleTicks = 15;    // 오프셋이 반대쪽에 닿은 뒤 더 달리는 틱
+constexpr int kCameraCorridorEvery = 90;      // 복도를 걷는 동안 찍는 간격(틱)
+constexpr std::array<int, 3> kCameraArenaRuns{60, -60, 30};  // 섞기가 끝난 뒤 아레나 안에서 달리는 틱(부호가 방향)
+constexpr int kCameraTickLimit = 1200;
+
+class CameraScene final : public Scene {
+public:
+    int TickLimit() const override { return kCameraTickLimit; }
+    bool LogicFrame() const override { return true; }
+    bool Setup(loomzero::World& world) override {
+        // 잡몹에 밀리면 선행 방향을 바꾸지 않으므로 맞지 않게 한다. 장면은 튜닝을 읽기 전에 만들어지므로 첫 오프셋은 여기서 잰다
+        world.MutablePractice().godMode = true;
+        lastLead = world.CameraLead();
+        return true;
+    }
+    loomzero::Input Bot(loomzero::World& world, int tick, float lastX) override {
+        const loomzero::Body& body = world.PlayerState().body;
+        loomzero::Input in;
+        const int elapsed = tick - phaseTick;
+        switch (phase) {
+            case Phase::Stand: break;
+            case Phase::RunRight: in.moveX = 1; break;
+            case Phase::Tap: in.moveX = -1; break;
+            case Phase::Shoot:
+                in.shotPressed = elapsed == 0;
+                in.shotHeld = elapsed == 0;
+                break;
+            case Phase::RunLeft: in.moveX = -1; break;
+            case Phase::Warp: break;
+            case Phase::Corridor: in.moveX = 1; break;
+            case Phase::Arena: in.moveX = kCameraArenaRuns[static_cast<size_t>(arenaRun)] > 0 ? 1 : -1; break;
+            case Phase::Done: break;
+        }
+        // 막히면 뛰어넘는다
+        if (in.moveX != 0 && body.grounded && std::fabs(body.x - lastX) < 0.01f && elapsed > 1) {
+            in.jumpPressed = true;
+        }
+        in.jumpHeld = in.jumpPressed || !body.grounded;
+        return in;
+    }
+    void BeforeStep(loomzero::World& world, int /*tick*/) override {
+        if (phase == Phase::Warp && !warped) {
+            const int arena = world.FindRoomIndex(kCameraArenaRoom);
+            if (arena >= 0) {
+                world.WarpToRoom(arena);
+            }
+            warped = true;
+            warpOk = arena >= 0 && world.CurrentRoomIndex() == arena && world.CurrentRoom().cameraLocks.size() == 1;
+        }
+    }
+    void AfterStep(const TickView& v, TickResult& r) override {
+        loomzero::World& world = v.world;
+        const int tick = v.tick;
+        const float lead = world.CameraLead();
+        const float full = loomzero::kTuning.cameraLead;
+        const int elapsed = tick - phaseTick + 1;  // 이 단계에서 지난 틱(첫 틱이 1)
+        // 선행 오프셋은 틱마다 PerTick(cameraLeadSpeed) 를 넘게 움직이지 않는다(다시 시작·워프 틱은 바로 맞춘다)
+        if (phase != Phase::Warp && std::fabs(lead - lastLead) > framework::PerTick(loomzero::kTuning.cameraLeadSpeed) + 1.0e-3f) {
+            leadJumped = true;
+        }
+        lastLead = lead;
+        switch (phase) {
+            case Phase::Stand:
+                r.capture = tick == 1;
+                leadAtStart = lead == full && FollowsLead(world);
+                if (elapsed >= kCameraStandTicks) {
+                    Next(Phase::RunRight, tick);
+                }
+                break;
+            case Phase::RunRight:
+                if (elapsed >= kCameraRunRightTicks) {
+                    r.capture = true;
+                    leadAhead = lead == full && FollowsLead(world);
+                    Next(Phase::Tap, tick);
+                }
+                break;
+            case Phase::Tap:
+                if (elapsed >= std::max(1, loomzero::kTuning.cameraLeadTurnTicks / 2)) {
+                    Next(Phase::Shoot, tick);
+                }
+                break;
+            case Phase::Shoot:
+                if (elapsed >= kCameraShotWatchTicks) {
+                    r.capture = true;
+                    const auto& shots = world.Shots();
+                    const bool shotLeft = std::any_of(shots.begin(), shots.end(), [](const loomzero::Shot& s) { return s.vx < 0.0f; });
+                    backShotKept = shotLeft && v.player.body.facing < 0 && lead == full && FollowsLead(world);
+                    Next(Phase::RunLeft, tick);
+                }
+                break;
+            case Phase::RunLeft:
+                // 넘어가기 시작한 틱, 가운데를 지난 틱, 반대쪽에 닿은 틱과 그 뒤를 찍는다
+                if (lead < full && crossStart < 0) {
+                    crossStart = tick;
+                    r.capture = true;
+                }
+                if (lead <= 0.0f && crossMid < 0) {
+                    crossMid = tick;
+                    r.capture = true;
+                }
+                if (lead == -full && crossEnd < 0) {
+                    crossEnd = tick;
+                    r.capture = true;
+                }
+                if (!FollowsLead(world)) {
+                    leadFollowBroken = true;
+                }
+                if (crossEnd >= 0 && tick - crossEnd >= kCameraLeftSettleTicks) {
+                    r.capture = true;
+                    crossed = crossStart >= 0 && crossMid > crossStart && crossEnd > crossMid && lead == -full &&
+                              crossStart - phaseTick + 1 >= std::max(1, loomzero::kTuning.cameraLeadTurnTicks);
+                    Next(Phase::Warp, tick);
+                } else if (elapsed > kCameraTickLimit / 4) {
+                    Next(Phase::Warp, tick);
+                }
+                break;
+            case Phase::Warp:
+                r.capture = true;
+                Next(Phase::Corridor, tick);
+                break;
+            case Phase::Corridor:
+                if (world.CameraLockZone() < 0) {
+                    r.capture = elapsed % kCameraCorridorEvery == 0;
+                    corridorFollow = corridorFollow && FollowsLead(world);
+                    preLockX = world.CameraX();
+                    preLockY = world.CameraY();
+                    if (elapsed > kCameraTickLimit / 2) {
+                        Next(Phase::Done, tick);
+                    }
+                    break;
+                }
+                // 든 틱부터 cameraLockBlendTicks 틱 동안 섞는다. 첫 틱, 가운데, 끝을 찍는다
+                if (blendStart < 0) {
+                    blendStart = tick;
+                }
+                {
+                    const int blendTick = tick - blendStart + 1;
+                    const int blendTicks = loomzero::kTuning.cameraLockBlendTicks;
+                    r.capture = blendTick == 1 || blendTick == std::max(1, blendTicks / 2) || blendTick >= blendTicks;
+                    blendSeen = blendSeen || (world.CameraLockBlending() && blendTick < blendTicks);
+                    if (blendTick >= blendTicks) {
+                        const loomzero::CameraLock& lock = world.CurrentRoom().cameraLocks.front();
+                        lockX = lock.tx * loomzero::kTileSize;
+                        lockY = lock.ty * loomzero::kTileSize;
+                        blendLanded = !world.CameraLockBlending() && world.CameraX() == lockX && world.CameraY() == lockY &&
+                                      (preLockX != lockX || preLockY != lockY);
+                        arenaStartX = v.player.body.x;
+                        Next(Phase::Arena, tick);
+                    }
+                }
+                break;
+            case Phase::Arena: {
+                const loomzero::Body& body = v.player.body;
+                arenaFixed = arenaFixed && world.CameraLockZone() == 0 && world.CameraX() == lockX && world.CameraY() == lockY;
+                arenaMinX = std::min(arenaMinX, body.x);
+                arenaMaxX = std::max(arenaMaxX, body.x);
+                if (elapsed >= std::abs(kCameraArenaRuns[static_cast<size_t>(arenaRun)])) {
+                    r.capture = true;
+                    if (++arenaRun >= static_cast<int>(kCameraArenaRuns.size())) {
+                        Next(Phase::Done, tick);
+                        r.sceneDone = true;
+                    } else {
+                        phaseTick = tick + 1;
+                    }
+                }
+                break;
+            }
+            case Phase::Done: r.sceneDone = true; break;
+        }
+    }
+    void Label(const TickView& v, char* out, std::size_t size) const override {
+        const loomzero::World& world = v.world;
+        std::snprintf(out, size, "t%d cam %d,%d lead %+.0f z%d%s", v.tick, world.CameraX(), world.CameraY(), world.CameraLead(),
+                      world.CameraLockZone(), world.CameraLockBlending() ? " blend" : "");
+    }
+    bool Check(loomzero::World& /*world*/, bool /*sceneDone*/) override {
+        const float minTravel = 2.0f * static_cast<float>(loomzero::kTileSize);
+        const bool arenaMoved = arenaMaxX - arenaStartX >= minTravel && arenaMaxX - arenaMinX >= minTravel;
+        const bool ok = leadAtStart && leadAhead && backShotKept && crossed && !leadFollowBroken && !leadJumped && warpOk &&
+                        corridorFollow && blendSeen && blendLanded && arenaFixed && arenaMoved && phase == Phase::Done;
+        if (!ok) {
+            std::fprintf(stderr,
+                         "camera 장면: 시작 선행(%s), 달리며 앞섬(%s), 뒤돌아 쏴도 그대로(%s), 반대쪽으로 넘어감(%s), 늘 (몸통+오프셋) 기준(%s), "
+                         "틱마다 빠르기 안(%s), %s 워프(%s), 복도 따라감(%s), 섞기(%s), 구역에 고정(%s), 아레나 안 고정(%s), 아레나 안 이동(%s), 끝까지 진행(%s)\n",
+                         Yes(leadAtStart), Yes(leadAhead), Yes(backShotKept), Yes(crossed), Yes(!leadFollowBroken), Yes(!leadJumped),
+                         std::string(kCameraArenaRoom).c_str(), Yes(warpOk), Yes(corridorFollow), Yes(blendSeen), Yes(blendLanded),
+                         Yes(arenaFixed), Yes(arenaMoved), Yes(phase == Phase::Done));
+        }
+        return ok;
+    }
+
+private:
+    enum class Phase { Stand, RunRight, Tap, Shoot, RunLeft, Warp, Corridor, Arena, Done };
+
+    static const char* Yes(bool v) { return v ? "예" : "아니오"; }
+    // 고정 구역 밖의 로직 카메라 규칙: (몸통 x + 선행 오프셋, 몸통 y)를 화면 가운데에 두고 방 끝에서 자른다
+    static bool FollowsLead(const loomzero::World& world) {
+        const loomzero::Body& b = world.PlayerState().body;
+        const loomzero::Room& room = world.CurrentRoom();
+        const auto axis = [](float center, float roomSize, float view) {
+            return framework::SnapToPixel(std::clamp(center - view * 0.5f, 0.0f, std::max(0.0f, roomSize - view)));
+        };
+        return world.CameraLockZone() < 0 &&
+               world.CameraX() == axis(b.x + world.CameraLead(), room.PixelWidth(), static_cast<float>(loomzero::kVirtualWidth)) &&
+               world.CameraY() == axis(b.y, room.PixelHeight(), static_cast<float>(loomzero::kViewHeight));
+    }
+    void Next(Phase next, int tick) {
+        phase = next;
+        phaseTick = tick + 1;
+    }
+
+    Phase phase = Phase::Stand;
+    int phaseTick = 1;  // 지금 단계의 첫 틱
+    float lastLead = 0.0f;  // 지난 틱의 선행 오프셋
+    int crossStart = -1;  // 선행 오프셋이 반대쪽으로 움직이기 시작한 틱
+    int crossMid = -1;    // 0 을 지난 틱
+    int crossEnd = -1;    // 반대쪽 크기에 닿은 틱
+    bool warped = false;
+    int blendStart = -1;  // 고정 구역에 든 틱
+    int preLockX = 0;     // 구역에 들기 직전 카메라
+    int preLockY = 0;
+    int lockX = 0;  // 구역 카메라(구역 왼쪽 위)
+    int lockY = 0;
+    int arenaRun = 0;
+    float arenaStartX = 0.0f;
+    float arenaMinX = 1.0e9f;
+    float arenaMaxX = -1.0e9f;
+    bool leadAtStart = false;       // 시작할 때 바라보는 쪽 크기였는지
+    bool leadAhead = false;         // 오른쪽으로 달린 뒤 카메라가 오른쪽으로 앞섰는지
+    bool backShotKept = false;      // 톡 쳐서 뒤돌아 왼쪽으로 쏜 뒤에도 오프셋이 그대로였는지
+    bool crossed = false;           // 왼쪽으로 이어 달려 뒤돌기 틱 뒤에 반대쪽으로 넘어갔는지
+    bool leadFollowBroken = false;  // 넘어가는 동안 카메라가 (몸통 x + 오프셋) 기준을 벗어났는지
+    bool leadJumped = false;        // 오프셋이 한 틱에 빠르기보다 많이 움직였는지
+    bool warpOk = false;            // 고정 구역이 하나인 아레나 방으로 워프했는지
+    bool corridorFollow = true;     // 복도에서 카메라가 구역 밖 규칙을 따랐는지
+    bool blendSeen = false;         // 구역에 들 때 섞는 틱이 있었는지
+    bool blendLanded = false;       // 섞기가 끝난 틱에 구역 카메라(들기 직전과 다른 화면)에 닿았는지
+    bool arenaFixed = true;         // 아레나 안에서 달리는 동안 카메라가 그대로였는지
+};
+
 }  // namespace
 
 std::unique_ptr<Scene> MakeRoomScene(std::string_view name) {
@@ -469,6 +717,9 @@ std::unique_ptr<Scene> MakeRoomScene(std::string_view name) {
     }
     if (name == "outdoor") {
         return std::make_unique<OutdoorScene>();
+    }
+    if (name == "camera") {
+        return std::make_unique<CameraScene>();
     }
     return nullptr;
 }

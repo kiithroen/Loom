@@ -56,6 +56,13 @@ constexpr TuningField kCulling[] = {
     FloatField("cullMargin", &Tuning::cullMargin, 1.0f),
     FloatField("cullMarginY", &Tuning::cullMarginY, 1.0f),
 };
+constexpr TuningField kCamera[] = {
+    FloatField("cameraLead", &Tuning::cameraLead, 1.0f),
+    FloatField("cameraLeadSpeed", &Tuning::cameraLeadSpeed, 1.0f),
+    FloatField("cameraLeadMinSpeed", &Tuning::cameraLeadMinSpeed, 1.0f),
+    IntField("cameraLeadTurnTicks", &Tuning::cameraLeadTurnTicks),
+    IntField("cameraLockBlendTicks", &Tuning::cameraLockBlendTicks),
+};
 // 문 열림·스크롤 진행도를 이 틱 수로 나누므로 1 이상이다
 constexpr TuningField kDoors[] = {
     IntField("doorTicks", &Tuning::doorTicks, 1),
@@ -133,6 +140,7 @@ constexpr TuningGroup kGroups[] = {
     {"wall", kWall},
     {"sizes", kSizes},
     {"culling", kCulling},
+    {"camera", kCamera},
     {"doors", kDoors},
     {"shots", kShots},
     {"justDash", kJustDash},

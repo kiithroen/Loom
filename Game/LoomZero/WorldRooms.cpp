@@ -69,8 +69,9 @@ void World::StepTransition() {
 
 // 방을 바꾸고 플레이어·카메라 좌표를 새 방 기준으로 옮긴다. 오른쪽 문으로 나가면 옛 방이 새 방 왼쪽에, 왼쪽 문이면 오른쪽에 붙어 있고,
 // 세로로는 두 문 아래끝이 같은 높이에 오게 붙어 있다고 본다. 플레이어 y 는 그 차이만큼 옮긴다(LinkRooms 가 두 문의 칸 수가 같음을 보장하므로
-// 몸통은 새 문 높이 안에 든다). 카메라는 이 이어 붙인 좌표에서 가로로 정확히 한 화면 흐르고(문 앞의 카메라는 옛 방 끝에서 잘려 있다),
-// 세로로는 같은 비율로 새 방에서 UpdateCamera 가 정할 높이까지 옮긴다
+// 몸통은 새 문 높이 안에 든다). 카메라는 이 이어 붙인 좌표에서 옛 방 화면부터, 플레이어가 걸어 들어가 멈출 자리에서 UpdateCamera 와 같은 규칙
+// (선행 오프셋·고정 구역)으로 섞지 않고 정한 새 방 화면까지 두 축을 같은 비율로 옮긴다. 문 앞에 고정 구역이 없으면 두 화면 모두 방 끝에서
+// 잘려 있어 가로로 정확히 한 화면 흐른다
 void World::BeginScroll() {
     Transition& t = transition_;
     const Room& from = rooms_[static_cast<size_t>(t.fromRoom)];
@@ -92,9 +93,12 @@ void World::BeginScroll() {
     t.endX = t.side > 0 ? framework::CenterFromMinEdge(TileOrigin(1), b.w)
                         : framework::CenterFromMaxEdge(TileOrigin(to.width - 1), b.w);
     t.startCameraX = static_cast<float>(CameraX()) + t.prevOffsetX;
-    t.endCameraX = t.side > 0 ? 0.0f : std::max(0.0f, to.PixelWidth() - static_cast<float>(kVirtualWidth));
     t.startCameraY = static_cast<float>(CameraY()) + t.prevOffsetY;
-    t.endCameraY = static_cast<float>(CameraAxis(b.y, to.PixelHeight(), static_cast<float>(kViewHeight)));
+    // 끝 화면을 정하며 고정 구역 상태도 들어와 멈출 자리로 맞춰 둔다. 전환 중에는 선행 오프셋이 그대로이므로 닫힘 끝의 UpdateCamera 와
+    // 그다음 틱이 이 화면에서 튀지 않는다. 그 뒤 카메라를 옛 방 화면에 둔다(SetPosition 은 고정 구역 상태를 건드리지 않는다)
+    camera_.Snap(to, t.endX, b.y);
+    t.endCameraX = static_cast<float>(camera_.X());
+    t.endCameraY = static_cast<float>(camera_.Y());
     camera_.SetPosition(framework::SnapToPixel(t.startCameraX), framework::SnapToPixel(t.startCameraY));
     b.vx = 0.0f;
     b.vy = 0.0f;

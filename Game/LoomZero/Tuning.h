@@ -34,6 +34,15 @@ struct Tuning {
     // 안으로 들어온 스폰 지점에서 띄운다
     float cullMargin;
     float cullMarginY;
+    // 로직 카메라 선행(CameraRig). 플레이어가 살아 있고 밀리지 않으며 가로 속력이 cameraLeadMinSpeed 이상이면 그 쪽으로 움직이는 것으로 보고,
+    // 지금 선행 방향과 반대쪽으로 cameraLeadTurnTicks 틱 이어 움직여야 선행 방향을 바꾼다(톡 쳐서 뒤돌아 쏘면 그대로다).
+    // 가로 오프셋은 방향 × cameraLead 로 cameraLeadSpeed(px/s)로 다가간다
+    float cameraLead;
+    float cameraLeadSpeed;
+    float cameraLeadMinSpeed;
+    int cameraLeadTurnTicks;
+    // 카메라 고정 구역(Room::cameraLocks)에 들거나 나가면 로직 카메라가 이 틱 동안 섞여 옮겨진다(0 이면 바로 옮긴다)
+    int cameraLockBlendTicks;
     // 문 전환: 셔터가 열리고 닫히는 틱, 카메라가 새 방으로 한 화면 흐르는 틱
     int doorTicks;
     int scrollTicks;

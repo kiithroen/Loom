@@ -1339,7 +1339,7 @@ bool RunDevConfigTest(std::string& reason) {
     return true;
 }
 
-// 개발 전용 방: LDtk 레벨 필드 Dev 가 참인 레벨은 넣을 때만 방이 된다. 실제 방 묶음에서 Practice·Outdoor 가 그렇고, 건너뛰어도 나머지 방과 문 연결은 그대로다
+// 개발 전용 방: LDtk 레벨 필드 Dev 가 참인 레벨은 넣을 때만 방이 된다. 실제 방 묶음에서 Practice·Outdoor·Arena 가 그렇고, 건너뛰어도 나머지 방과 문 연결은 그대로다
 bool RunDevRoomsTest(std::string& reason) {
     std::string err;
     // 만든 프로젝트: Dev 참인 레벨만 건너뛰고, Bool 이 아닌 Dev 는 실패한다
@@ -1382,8 +1382,8 @@ bool RunDevRoomsTest(std::string& reason) {
             devNames.insert(level.identifier);
         }
     }
-    if (devNames != std::set<std::string>{"Practice", "Outdoor"}) {
-        reason = "LoomZero.ldtk 의 Dev 레벨이 Practice·Outdoor 가 아니다";
+    if (devNames != std::set<std::string>{"Practice", "Outdoor", "Arena"}) {
+        reason = "LoomZero.ldtk 의 Dev 레벨이 Practice·Outdoor·Arena 가 아니다";
         return false;
     }
     loomzero::World withDev;

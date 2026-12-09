@@ -10,6 +10,7 @@
 
 #include "Backdrop.h"
 #include "Framework/App.h"
+#include "Framework/DevBuild.h"
 #include "Framework/ErrorStrip.h"
 #include "Framework/Profiler.h"
 #include "Framework/SceneShader.h"
@@ -54,8 +55,9 @@ constexpr Color kHitHurt{255, 200, 64, 255};
 constexpr Color kHitAttack{255, 64, 64, 255};
 // 적 탄 판정 원은 분홍 탄 빛에 묻히지 않게 보색으로 그린다
 constexpr Color kHitEnemyShot{64, 232, 255, 255};
-// 로직 화면 테두리(RenderOverlay::logicFrame)
+// 로직 화면 테두리(RenderOverlay::logicFrame)와, 함께 켜지는 카메라 고정 구역 테두리(개발 구성)
 constexpr Color kLogicFrame{255, 236, 96, 255};
+constexpr Color kCameraLockFrame{255, 120, 220, 255};
 
 // 월드의 빛은 뒷벽 횃불마다 하나인 점광원뿐이다. 뒷벽·타일은 확산으로, 캐릭터는 림 라이트로 받는다. 깜빡임은 세기에 곱하는 배율의 진폭이다
 constexpr Color kTorchLightColor{255, 150, 70, 255};
@@ -928,6 +930,15 @@ void RenderWorld(const World& world, const SpriteSheet& sheet, const RenderOverl
     // 그리기 카메라가 로직 카메라와 다를 때 로직 화면(잡몹 범위·샷 화면의 기준)을 테두리로 덧그린다
     if (overlay.logicFrame && view.Transformed()) {
         DrawRectangleLines(world.CameraX() - view.x, world.CameraY() - view.y, kVirtualWidth, kViewHeight, kLogicFrame);
+    }
+    // 개발 구성에서는 로직 화면 테두리를 켜면 지금 방의 카메라 고정 구역도 덧그린다(그리기 카메라가 로직 카메라와 같아도 그린다)
+    if constexpr (framework::kDevBuild) {
+        if (overlay.logicFrame) {
+            for (const CameraLock& lock : world.CurrentRoom().cameraLocks) {
+                DrawRectangleLines(lock.tx * kTileSize - view.x, lock.ty * kTileSize - view.y, lock.w * kTileSize, lock.h * kTileSize,
+                                   kCameraLockFrame);
+            }
+        }
     }
     EndWorldTransform(view);
 }

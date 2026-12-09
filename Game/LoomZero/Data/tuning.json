@@ -28,6 +28,13 @@
     "cullMargin": 16.0,
     "cullMarginY": 16.0
   },
+  "camera": {
+    "cameraLead": 48.0,
+    "cameraLeadSpeed": 192.0,
+    "cameraLeadMinSpeed": 45.0,
+    "cameraLeadTurnTicks": 10,
+    "cameraLockBlendTicks": 24
+  },
   "doors": {
     "doorTicks": 12,
     "scrollTicks": 48

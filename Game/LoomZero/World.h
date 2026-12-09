@@ -145,7 +145,7 @@ public:
     // 다음 Reset 부터 쓸 스크립트 난수 시드. 같은 시드와 같은 입력이면 같은 판이 된다. 실행 파일은 판마다 새 시드를 넣고, 테스트·캡처는 기본값으로 고정한다
     void SetSeed(uint64_t seed) { seed_ = seed; }
     uint64_t Seed() const { return seed_; }
-    // 한 틱: 입력 이벤트 → 스크립트 → 효과 틱 → 몸통 물리 → 문 → 카메라 → 구덩이 낙사·가시 → 샷 → 베기 → 피격 →
+    // 한 틱: 입력 이벤트 → 스크립트 → 효과 틱 → 몸통 물리 → 문 → 카메라(선행 오프셋, 로직 카메라) → 구덩이 낙사·가시 → 샷 → 베기 → 피격 →
     // 화면 밖·방 아래 잡몹 정리와 스폰. 문 전환 중에는 전환만, 히트스톱 중에는 남은 히트스톱 틱만 진행한다. 쓰러져 있는 동안은
     // 플레이어 입력·물리·문·피격을 건너뛰고, respawnTicks 가 지나면 Respawn 한다
     void Step(const Input& input);
@@ -265,6 +265,11 @@ public:
     int CameraX() const { return camera_.X(); }
     // HUD 바로 아래(방 영역 맨 위)에 오는 월드 y(정수 픽셀). 잡몹이 사는 범위와 샷이 사라지는 화면(세로)도 이 값으로 정한다
     int CameraY() const { return camera_.Y(); }
+    // 로직 카메라의 가로 선행 오프셋(월드 픽셀). 카메라 목표 x 는 몸통 가운데 x 에 이 값을 더한 점이다(CameraRig)
+    float CameraLead() const { return camera_.Lead(); }
+    // 플레이어 몸통 가운데가 든 카메라 고정 구역(지금 방 cameraLocks 인덱스, 없으면 -1)과 그 구역으로 섞여 옮겨지는 중인지
+    int CameraLockZone() const { return camera_.LockZone(); }
+    bool CameraLockBlending() const { return camera_.LockBlending(); }
     // 연출 카메라. 스크립트(CameraZoom·CameraFocus·CameraFollow)와 디버그 패널이 쓴다. 그리기 카메라만 바꾸고 로직 카메라(잡몹 범위·샷 화면)는
     // 그대로다. Reset·다시 시작이 배율 1, 플레이어 추적으로 되돌리고, 문 전환에는 그대로 이어 간다.
     // ZoomCamera 는 배율을 kMinCameraZoom..kMaxCameraZoom 으로 잘라 ticks 틱 동안 옮긴다
@@ -311,8 +316,11 @@ private:
     void Respawn();
     // 잡몹 번쩍임·표식과 연출 효과(Feedback::StepEffects)의 남은 틱을 줄인다
     void UpdateEffects();
-    // 로직 카메라가 플레이어 몸통 가운데를 따라가게 한다(CameraRig::Update)
+    // 로직 카메라가 플레이어 몸통 가운데(선행 오프셋·고정 구역 포함)를 한 틱 따라가게 한다(CameraRig::Update)
     void UpdateCamera() { camera_.Update(CurrentRoom(), player_.body.x, player_.body.y); }
+    // 선행 오프셋을 한 틱 옮긴다(CameraRig::StepLead). driven(이번 틱 물리 전에 살아 있고 밀리지 않았음)이고 가로 속력이 cameraLeadMinSpeed 이상일
+    // 때만 vx 부호 쪽으로 움직이는 것으로 넘긴다. 몸통 물리(막히면 vx 가 0 이다) 뒤, UpdateCamera 앞에 부른다
+    void StepCameraLead(bool driven);
     Player* FindPlayer(int instance);
     // name 시트. 없으면 nullptr
     const framework::SpriteAnimSet* SheetFor(std::string_view name) const;

@@ -88,6 +88,43 @@ bool RunRoomTorchTest(std::string& reason) {
     return true;
 }
 
+// 카메라 고정 구역 줄(lock = tx ty w h)은 여러 번 적을 수 있고, 위에서 아래·왼쪽에서 오른쪽 순서로 정렬된다. 맞닿은 구역은 겹치지 않는다.
+// CameraLockAt 은 반열린 구간(왼쪽·위 끝 포함, 오른쪽·아래 끝 제외)으로 점이 든 구역을 찾는다
+bool RunRoomCameraLockTest(std::string& reason) {
+    loomzero::Room room;
+    std::string err;
+    if (!loomzero::ParseRoom("x", std::string(kFlatRoom) + "\nlock = 10 1 5 4\nlock=1 5 4 4\nlock = 1 1 9 4\n", room, err)) {
+        reason = err;
+        return false;
+    }
+    const std::vector<loomzero::CameraLock> expected = {{1, 1, 9, 4}, {10, 1, 5, 4}, {1, 5, 4, 4}};
+    if (room.cameraLocks != expected) {
+        reason = "카메라 고정 구역이 위에서 아래·왼쪽에서 오른쪽 순서로 남지 않았다";
+        return false;
+    }
+    const float t = static_cast<float>(kTileSize);
+    struct Probe {
+        float x, y;
+        int zone;
+    };
+    const std::vector<Probe> probes = {
+        {1.0f * t, 1.0f * t, 0},          {10.0f * t - 0.01f, 3.0f * t, 0}, {10.0f * t, 3.0f * t, 1},       {15.0f * t - 0.01f, 1.0f * t, 1},
+        {15.0f * t, 1.0f * t, -1},        {2.0f * t, 5.0f * t - 0.01f, 0},  {2.0f * t, 5.0f * t, 2},        {5.0f * t, 6.0f * t, -1},
+        {1.0f * t - 0.01f, 2.0f * t, -1}, {2.0f * t, 9.0f * t, -1},         {12.0f * t, 1.0f * t - 0.01f, -1}};
+    for (const Probe& probe : probes) {
+        if (room.CameraLockAt(probe.x, probe.y) != probe.zone) {
+            reason = "CameraLockAt(" + std::to_string(probe.x) + ", " + std::to_string(probe.y) + ") 이 " +
+                     std::to_string(room.CameraLockAt(probe.x, probe.y)) + " 다(기대 " + std::to_string(probe.zone) + ")";
+            return false;
+        }
+    }
+    if (!loomzero::ParseRoom("x", kFlatRoom, room, err) || !room.cameraLocks.empty() || room.CameraLockAt(t * 5.0f, t * 5.0f) != -1) {
+        reason = "lock 줄이 없는 방에 카메라 고정 구역이 있다";
+        return false;
+    }
+    return true;
+}
+
 bool RunRoomParseErrorsTest(std::string& reason) {
     loomzero::Room room;
     std::string err;
@@ -129,6 +166,24 @@ bool RunRoomParseErrorsTest(std::string& reason) {
         reason = "ability 연결 줄이 있는 방을 받아들였다";
         return false;
     }
+    // 카메라 고정 구역: 칸 단위 정수 넷이어야 하고, 1칸 이상, 방 안이며 서로 겹치지 않는다
+    const std::string flat(kFlatRoom);
+    const std::vector<std::pair<std::string, std::string>> badLocks = {
+        {"\nlock = 1 1 5\n", "'lock = tx ty w h'"},
+        {"\nlock = 1 1 5 5 5\n", "'lock = tx ty w h'"},
+        {"\nlock = 1 1 5 x\n", "'lock = tx ty w h'"},
+        {"\nlock = 1 1 0 3\n", "카메라 고정 구역 (1, 1, 0, 3): 크기는 1칸 이상"},
+        {"\nlock = 15 1 6 5\n", "카메라 고정 구역 (15, 1, 6, 5) 가 방 밖"},
+        {"\nlock = 1 6 5 5\n", "카메라 고정 구역 (1, 6, 5, 5) 가 방 밖"},
+        {"\nlock = -1 1 5 5\n", "방 밖"},
+        {"\nlock = 3 3 5 5\nlock = 1 1 5 5\n", "카메라 고정 구역 (1, 1, 5, 5) 와 (3, 3, 5, 5) 가 겹친다"},
+    };
+    for (const auto& [lines, expect] : badLocks) {
+        if (loomzero::ParseRoom("x", flat + lines, room, err) || err.find(expect) == std::string::npos) {
+            reason = "잘못된 카메라 고정 구역 줄을 받아들였거나 오류가 다르다:" + lines + "(" + err + ")";
+            return false;
+        }
+    }
     const std::string_view nineLines = kFlatRoom.substr(0, kFlatRoom.rfind('\n', kFlatRoom.size() - 2) + 1);
     if (loomzero::ParseRoom("x", nineLines, room, err) || err.find("줄") == std::string::npos) {
         reason = "줄 수가 모자란 방을 받아들였다";
@@ -138,17 +193,18 @@ bool RunRoomParseErrorsTest(std::string& reason) {
 }
 
 bool RunLdtkMatchesTextTest(std::string& reason) {
-    // 같은 내용을 방 텍스트와 LDtk 레벨로 적으면 같은 방이 된다(경사를 포함한 타일, 시작점, 스폰 순서, 횃불, 문 연결)
+    // 같은 내용을 방 텍스트와 LDtk 레벨로 적으면 같은 방이 된다(경사를 포함한 타일, 시작점, 스폰 순서, 횃불, 문 연결, 카메라 고정 구역)
     std::string torches(kPatrolRoom);
     torches[torches.find("#...") + 3] = '*';
     torches[torches.rfind("..#") + 1] = '*';
     std::string turrets(kPatrolRoom);
     turrets[turrets.rfind('w')] = 't';
     const std::string outdoor = std::string(kPatrolRoom) + "\nbackdrop = " + loomzero::Backdrops().front().name + "\n";
+    const std::string locks = std::string(kPatrolRoom) + "\nlock = 10 1 5 4\nlock = 1 1 9 4\nlock = 0 5 20 5\n";
     const std::vector<std::vector<loomzero::RoomSource>> sets = {
         DoorRooms(), {{"T", torches}}, {{"U", turrets}}, {{"P", std::string(kPatrolRoom)}}, {{"O", std::string(kOneWayRoom)}},
         {{"S", std::string(kSlopeRoom)}}, {{"G", std::string(kGentleSlopeRoom)}}, TallDoorRooms(),
-        {{"Tall", std::string(kTallRoom)}}, {{"Pit", std::string(kPitRoom)}}, BossRooms(), {{"Out", outdoor}}};
+        {{"Tall", std::string(kTallRoom)}}, {{"Pit", std::string(kPitRoom)}}, BossRooms(), {{"Out", outdoor}}, {{"Lock", locks}}};
     for (const std::vector<loomzero::RoomSource>& sources : sets) {
         std::vector<loomzero::Room> fromText;
         std::vector<loomzero::Room> fromLdtk;
@@ -205,6 +261,19 @@ bool RunLdtkRoomErrorsTest(std::string& reason) {
         {"연결 없는 문", LdtkProjectJson({with(doorA, [](LdtkLevel& l) { l.fields.clear(); })}), "이어지는 방(Right)"},
         {"문 없는 연결", LdtkProjectJson({with(flat, [](LdtkLevel& l) { l.fields.push_back(LdtkStringField("Left", "String", "B")); })}), "Left 연결"},
         {"모르는 원경", LdtkProjectJson({with(flat, [](LdtkLevel& l) { l.fields.push_back(LdtkStringField("Backdrop", "String", "Nowhere")); })}), "모르는 원경 'Nowhere'"},
+        {"칸 격자에 어긋난 CameraLock", LdtkProjectJson({with(flat, [](LdtkLevel& l) {
+             l.entities.push_back({"CameraLock", 2 * kTileSize + kTileSize / 2, kTileSize, 0.0f, 0.0f, 4 * kTileSize, 4 * kTileSize});
+         })}), "엔티티 CameraLock (px 40, 16) 의 위치·크기가 칸 격자"},
+        {"칸 크기에 어긋난 CameraLock", LdtkProjectJson({with(flat, [](LdtkLevel& l) {
+             l.entities.push_back({"CameraLock", 2 * kTileSize, kTileSize, 0.0f, 0.0f, 4 * kTileSize + 1, 4 * kTileSize});
+         })}), "칸 격자"},
+        {"방 밖 CameraLock", LdtkProjectJson({with(flat, [](LdtkLevel& l) {
+             l.entities.push_back({"CameraLock", 12 * kTileSize, kTileSize, 0.0f, 0.0f, 10 * kTileSize, 4 * kTileSize});
+         })}), "카메라 고정 구역 (12, 1, 10, 4) 가 방 밖"},
+        {"겹친 CameraLock", LdtkProjectJson({with(flat, [](LdtkLevel& l) {
+             l.entities.push_back({"CameraLock", 4 * kTileSize, 2 * kTileSize, 0.0f, 0.0f, 4 * kTileSize, 4 * kTileSize});
+             l.entities.push_back({"CameraLock", kTileSize, kTileSize, 0.0f, 0.0f, 4 * kTileSize, 4 * kTileSize});
+         })}), "카메라 고정 구역 (1, 1, 4, 4) 와 (4, 2, 4, 4) 가 겹친다"},
         {"JSON 오류", "{\"jsonVersion\":", "test.ldtk: 1:"},
     };
     for (const Case& test : cases) {
@@ -1458,6 +1527,7 @@ bool RunTuningZeroGuardTest(std::string& reason) {
 void RunLoomZeroDataTests(int& passed, int& failed) {
     RunTest("LoomZero/room_link_errors", RunRoomLinkErrorsTest, passed, failed);
     RunTest("LoomZero/room_parse_errors", RunRoomParseErrorsTest, passed, failed);
+    RunTest("LoomZero/room_camera_locks", RunRoomCameraLockTest, passed, failed);
     RunTest("LoomZero/room_torches", RunRoomTorchTest, passed, failed);
     RunTest("LoomZero/ldtk_matches_text", RunLdtkMatchesTextTest, passed, failed);
     RunTest("LoomZero/ldtk_room_errors", RunLdtkRoomErrorsTest, passed, failed);

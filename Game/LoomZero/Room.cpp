@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <array>
+#include <charconv>
 #include <cmath>
 #include <iterator>
 #include <tuple>
@@ -40,6 +41,7 @@ struct LinkKeys {
 constexpr LinkKeys kTextKeys{"left", "right"};
 constexpr LinkKeys kLdtkKeys{"Left", "Right"};
 constexpr const char* kLdtkBackdropField = "Backdrop";
+constexpr const char* kLdtkCameraLockEntity = "CameraLock";
 
 // 원경 이름을 확인하고 방에 단다. Backdrops 표에 없는 이름이면 실패한다
 bool SetBackdrop(Room& room, std::string_view name, const std::string& where, std::string& error) {
@@ -128,11 +130,44 @@ bool CollectDoor(int column, int side, const std::string& where, Room& room, std
     return true;
 }
 
-// 두 원본(방 텍스트·LDtk 레벨)이 타일·시작점·스폰·횃불을 채운 방을 같은 규칙으로 마무리한다. 문 타일은 끝 열에만 두고 쪽마다 한 덩어리이며,
-// 문이 있는 쪽에만 연결(left·right, 이어지는 방 이름)이 꼭 있어야 한다. 보스 방은 바닥 줄에 빈칸(구덩이)이 없어야 한다
-// (보스가 떨어져 나가 잠긴 방을 풀 수 없게 되는 일을 막는다)
+std::string LockText(const CameraLock& lock) {
+    return "(" + std::to_string(lock.tx) + ", " + std::to_string(lock.ty) + ", " + std::to_string(lock.w) + ", " + std::to_string(lock.h) + ")";
+}
+
+// 카메라 고정 구역을 원본 순서와 상관없이 위에서 아래로, 줄마다 왼쪽에서 오른쪽(왼쪽 위 칸 기준) 순서로 두고, 크기가 1칸 이상인지,
+// 방 안에 드는지, 서로 겹치지 않는지 본다
+bool FinishCameraLocks(Room& room, const std::string& where, std::string& error) {
+    std::stable_sort(room.cameraLocks.begin(), room.cameraLocks.end(),
+                     [](const CameraLock& a, const CameraLock& b) { return std::tie(a.ty, a.tx) < std::tie(b.ty, b.tx); });
+    for (size_t i = 0; i < room.cameraLocks.size(); ++i) {
+        const CameraLock& lock = room.cameraLocks[i];
+        if (lock.w < 1 || lock.h < 1) {
+            error = where + "카메라 고정 구역 " + LockText(lock) + ": 크기는 1칸 이상이어야 한다";
+            return false;
+        }
+        if (lock.tx < 0 || lock.ty < 0 || lock.tx + lock.w > room.width || lock.ty + lock.h > room.height) {
+            error = where + "카메라 고정 구역 " + LockText(lock) + " 가 방 밖으로 나간다";
+            return false;
+        }
+        for (size_t j = 0; j < i; ++j) {
+            const CameraLock& other = room.cameraLocks[j];
+            if (lock.tx < other.tx + other.w && other.tx < lock.tx + lock.w && lock.ty < other.ty + other.h && other.ty < lock.ty + lock.h) {
+                error = where + "카메라 고정 구역 " + LockText(other) + " 와 " + LockText(lock) + " 가 겹친다";
+                return false;
+            }
+        }
+    }
+    return true;
+}
+
+// 두 원본(방 텍스트·LDtk 레벨)이 타일·시작점·스폰·횃불·카메라 고정 구역을 채운 방을 같은 규칙으로 마무리한다. 문 타일은 끝 열에만 두고 쪽마다 한
+// 덩어리이며, 문이 있는 쪽에만 연결(left·right, 이어지는 방 이름)이 꼭 있어야 한다. 보스 방은 바닥 줄에 빈칸(구덩이)이 없어야 한다
+// (보스가 떨어져 나가 잠긴 방을 풀 수 없게 되는 일을 막는다). 카메라 고정 구역은 FinishCameraLocks 규칙을 따른다
 bool FinishRoom(Room& room, const std::string& left, const std::string& right, const LinkKeys& keys, const std::string& where,
                 std::string& error) {
+    if (!FinishCameraLocks(room, where, error)) {
+        return false;
+    }
     for (int ty = 0; ty < room.height; ++ty) {
         for (int tx = 1; tx < room.width - 1; ++tx) {
             if (room.IsDoor(tx, ty)) {
@@ -401,6 +436,18 @@ const Door* Room::DoorOn(int side) const {
     return nullptr;
 }
 
+int Room::CameraLockAt(float x, float y) const {
+    for (size_t i = 0; i < cameraLocks.size(); ++i) {
+        const CameraLock& lock = cameraLocks[i];
+        const auto left = static_cast<float>(lock.tx * kTileSize);
+        const auto top = static_cast<float>(lock.ty * kTileSize);
+        if (x >= left && x < left + static_cast<float>(lock.w * kTileSize) && y >= top && y < top + static_cast<float>(lock.h * kTileSize)) {
+            return static_cast<int>(i);
+        }
+    }
+    return -1;
+}
+
 bool ParseRoom(std::string_view name, std::string_view text, Room& out, std::string& error) {
     std::vector<std::string_view> lines;
     size_t pos = 0;
@@ -489,7 +536,8 @@ bool ParseRoom(std::string_view name, std::string_view text, Room& out, std::str
             }
         }
     }
-    // 지도 뒤의 연결 줄. 'left = 방이름'·'right = 방이름' 은 문이 이어지는 방, 'backdrop = 원경이름' 은 야외 방의 원경이다
+    // 지도 뒤의 연결 줄. 'left = 방이름'·'right = 방이름' 은 문이 이어지는 방, 'backdrop = 원경이름' 은 야외 방의 원경,
+    // 'lock = tx ty w h' 는 카메라 고정 구역이다
     std::string links[2];
     bool hasBackdrop = false;
     for (size_t i = mapRows; i < lines.size(); ++i) {
@@ -501,6 +549,29 @@ bool ParseRoom(std::string_view name, std::string_view text, Room& out, std::str
         const size_t eq = line.find('=');
         const std::string_view key = eq == std::string_view::npos ? std::string_view{} : Trim(line.substr(0, eq));
         const std::string_view value = eq == std::string_view::npos ? std::string_view{} : Trim(line.substr(eq + 1));
+        if (key == "lock") {
+            // 공백으로 가른 정수 넷. 범위·겹침은 FinishRoom 이 본다
+            int numbers[4] = {};
+            int count = 0;
+            bool ok = true;
+            for (std::string_view rest = value; ok && !rest.empty(); ++count) {
+                const size_t end = std::min(rest.find_first_of(" \t"), rest.size());
+                const std::string_view token = rest.substr(0, end);
+                rest = Trim(rest.substr(end));
+                int n = 0;
+                const auto [ptr, ec] = std::from_chars(token.data(), token.data() + token.size(), n);
+                ok = count < 4 && ec == std::errc{} && ptr == token.data() + token.size();
+                if (ok) {
+                    numbers[count] = n;
+                }
+            }
+            if (!ok || count != 4) {
+                error = where + lineNo + "lock 은 'lock = tx ty w h'(칸 단위 정수 넷)로 적는다";
+                return false;
+            }
+            room.cameraLocks.push_back({numbers[0], numbers[1], numbers[2], numbers[3]});
+            continue;
+        }
         if (key == "backdrop" && !value.empty()) {
             if (hasBackdrop) {
                 error = where + lineNo + "backdrop 이 두 번 있다";
@@ -514,7 +585,7 @@ bool ParseRoom(std::string_view name, std::string_view text, Room& out, std::str
         }
         const int side = key == "left" ? -1 : (key == "right" ? 1 : 0);
         if (side == 0 || value.empty()) {
-            error = where + lineNo + "지도 뒤에는 빈 줄과 'left = 방이름'·'right = 방이름'·'backdrop = 원경이름' 줄만 올 수 있다";
+            error = where + lineNo + "지도 뒤에는 빈 줄과 'left = 방이름'·'right = 방이름'·'backdrop = 원경이름'·'lock = tx ty w h' 줄만 올 수 있다";
             return false;
         }
         std::string& link = links[side < 0 ? 0 : 1];
@@ -565,6 +636,26 @@ bool ReadBoolField(const framework::ldtk::Level& level, const char* key, const s
         return false;
     }
     out = field->value.AsBool();
+    return true;
+}
+
+// CameraLock 엔티티의 사각형을 칸 단위 고정 구역으로 옮긴다. 왼쪽 위와 크기가 칸 격자에 맞아야 한다(범위·겹침은 FinishRoom 이 본다)
+bool LdtkCameraLock(const framework::ldtk::Entity& entity, const std::string& where, CameraLock& out, std::string& error) {
+    const float left = static_cast<float>(entity.pxX) - entity.pivotX * static_cast<float>(entity.width);
+    const float top = static_cast<float>(entity.pxY) - entity.pivotY * static_cast<float>(entity.height);
+    const auto onGrid = [](float v) {
+        const float cells = v / static_cast<float>(kTileSize);
+        return std::fabs(cells - std::round(cells)) < 1.0e-4f;
+    };
+    if (!onGrid(left) || !onGrid(top) || entity.width % kTileSize != 0 || entity.height % kTileSize != 0) {
+        error = where + "엔티티 " + entity.identifier + " (px " + std::to_string(entity.pxX) + ", " + std::to_string(entity.pxY) +
+                ") 의 위치·크기가 칸 격자(" + std::to_string(kTileSize) + "px)에 맞지 않는다";
+        return false;
+    }
+    out.tx = static_cast<int>(std::round(left / static_cast<float>(kTileSize)));
+    out.ty = static_cast<int>(std::round(top / static_cast<float>(kTileSize)));
+    out.w = entity.width / kTileSize;
+    out.h = entity.height / kTileSize;
     return true;
 }
 
@@ -682,6 +773,14 @@ bool RoomFromLdtk(const framework::ldtk::Project& project, const framework::ldtk
             return false;
         }
         for (const framework::ldtk::Entity& entity : entities->entities) {
+            if (entity.identifier == kLdtkCameraLockEntity) {
+                CameraLock lock;
+                if (!LdtkCameraLock(entity, where, lock, error)) {
+                    return false;
+                }
+                room.cameraLocks.push_back(lock);
+                continue;
+            }
             int tx = 0;
             int ty = 0;
             EntityCell(entity, tx, ty);

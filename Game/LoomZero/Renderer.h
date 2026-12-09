@@ -12,7 +12,8 @@ namespace loomzero {
 struct RenderOverlay {
     bool paused = false;
     bool hitBoxes = false;  // 판정(플레이어·잡몹 몸통, 피격 판정, 켜진 베기·공격 상자, 적 탄)을 테두리로 덧그린다
-    bool logicFrame = false;  // 그리기 카메라가 로직 카메라와 다를 때(연출 줌·초점) 로직 화면을 테두리로 덧그린다
+    // 그리기 카메라가 로직 카메라와 다를 때(연출 줌·초점) 로직 화면을 테두리로 덧그린다. 개발 구성에서는 지금 방의 카메라 고정 구역도 늘 덧그린다
+    bool logicFrame = false;
     std::string loadError;
 };
 

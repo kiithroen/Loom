@@ -1,6 +1,7 @@
 #include "World.h"
 
 #include <algorithm>
+#include <cmath>
 #include <utility>
 
 #include "Framework/Profiler.h"
@@ -238,7 +239,9 @@ void World::Respawn() {
     hitstopPresses_ = {};
     camera_.ResetZoomFocus();
     SpawnPlayerScript();
-    UpdateCamera();
+    // 다시 시작은 선행 오프셋과 로직 카메라를 흐르지 않게 바로 맞춘다
+    camera_.ResetLead(body.facing);
+    camera_.Snap(CurrentRoom(), body.x, body.y);
     CullAndSpawnMobs();
 }
 
@@ -312,6 +315,8 @@ void World::Step(const Input& input) {
     }
     // 효과 틱은 효과를 만드는 단계(물리의 움직임 먼지, 구덩이·가시, 샷, 베기)보다 먼저라서 이번 틱에 생긴 효과는 온전한 틱 수만큼 그려진다
     UpdateEffects();
+    // 이번 틱 움직임을 플레이어가 몰았는지(밀림이 아닌지)는 MovePlayer 가 hurtTicks 를 줄이기 전에 잰다. 그래야 밀림 마지막 틱도 밀림으로 본다
+    const bool driven = alive && player_.hurtTicks == 0;
     {
         LOOM_PROFILE_SCOPE("Physics");
         if (alive) {
@@ -323,6 +328,7 @@ void World::Step(const Input& input) {
         }
     }
     TryEnterDoor();
+    StepCameraLead(driven);
     UpdateCamera();
     // 몸통이 방 아래로 다 빠지면(구덩이) 무적이어도 쓰러진다. 폭발은 화면 아래 가장자리(방 아래 끝에서 반 칸 위)에 남긴다
     if (alive) {
@@ -358,6 +364,12 @@ void World::Step(const Input& input) {
         Respawn();
     }
     UpdateAnimations();
+}
+
+void World::StepCameraLead(bool driven) {
+    const float vx = player_.body.vx;
+    const bool steer = driven && vx != 0.0f && std::fabs(vx) >= kTuning.cameraLeadMinSpeed;
+    camera_.StepLead(steer ? (vx > 0.0f ? 1 : -1) : 0);
 }
 
 void World::UpdateAnimations() {

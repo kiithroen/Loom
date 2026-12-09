@@ -13,6 +13,7 @@
 #include <iterator>
 #include <map>
 #include <numbers>
+#include <sstream>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -574,6 +575,17 @@ inline LdtkLevel LdtkLevelFromText(std::string_view name, std::string_view text)
         }
         const std::string key = line.substr(0, eq);
         const std::string value = line.substr(eq + 3);
+        if (key == "lock") {
+            // 카메라 고정 구역은 기준점을 가운데에 둔 CameraLock 엔티티로 옮겨 기준점과 상관없이 사각형을 읽는지 본다
+            int tx = 0;
+            int ty = 0;
+            int w = 0;
+            int h = 0;
+            std::istringstream(value) >> tx >> ty >> w >> h;
+            level.entities.push_back({"CameraLock", tx * kTileSize + w * kTileSize / 2, ty * kTileSize + h * kTileSize / 2, 0.5f, 0.5f,
+                                      w * kTileSize, h * kTileSize});
+            continue;
+        }
         level.fields.push_back(LdtkStringField(key == "left" ? "Left" : (key == "right" ? "Right" : "Backdrop"), "String", value));
     }
     for (int ty = 0; ty < static_cast<int>(level.rows.size()); ++ty) {

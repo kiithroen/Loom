@@ -175,6 +175,8 @@ void DebugUi::DrawCameraSection(World& world, RenderOverlay& overlay) {
     const RenderCamera cam = world.ViewCamera();
     ImGui::Text("zoom %.2f  view (%.0f, %.0f) %.0fx%.0f%s", cam.zoom, cam.x, cam.y, cam.Width(), cam.Height(),
                 world.CameraMoving() ? "  moving" : "");
+    ImGui::Text("logic (%d, %d)  lead %.1f  lock %d%s", world.CameraX(), world.CameraY(), world.CameraLead(), world.CameraLockZone(),
+                world.CameraLockBlending() ? "  blending" : "");
     float zoom = world.CameraZoomTarget();
     ImGui::SetNextItemWidth(180.0f);
     if (ImGui::SliderFloat("Zoom", &zoom, kMinCameraZoom, kMaxCameraZoom, "%.2f", ImGuiSliderFlags_Logarithmic)) {
