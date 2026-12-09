@@ -25,16 +25,18 @@
 | `Capture.cpp` | 캡처 도구(`loom_survivor_capture [skills\|boss\|stress\|stress-skills\|stress-render]`). 시드를 고정하고 원을 그리며 걷고, 레벨업은 저절로 골라 정해진 틱의 화면을 PNG 시트로 남긴다. 앱과 같은 HDR 캔버스·블룸 설정(`BloomSettings`)으로 그리고 화면 배율(`kFrameScale`)에서 최종 패스를 거친 화면을 찍는다. `skills` 장면은 공격 스킬 넷을 최대 레벨로 올리고 진화시킨 채 걷는다. `boss` 장면은 같은 스킬로 기사와 리치를 바로 띄우고, 종류마다 첫 예고·상자 알림을 따라 찍고, 끝에 클리어시켜 결과 화면을 찍는다. `stress` 장면은 무적으로 좀비 `kStressCount` 마리를 깔아 몰려들게 둔 뒤, 프로파일러 기록 창만큼 틱과 그리기를 재 보고서를 찍는다(Release 로 잰다). `stress-skills` 는 `skills` 장면의 스킬을 주고 매 틱 스폰 고리에서 적 상한까지 좀비를 채운다. 실제 웨이브보다 훨씬 많이 들어오는 상한 시험으로, 처치 이벤트·히트박스 판정·히트박스 그리기를 잰다. `stress-render` 는 `stress` 와 같은 부하를 깔고 프레임마다 HDR+블룸·HDR(블룸 끔)·LDR 캔버스를 돌아가며 그려, 단계(그리기·후처리·`kRenderBenchWidth` x `kRenderBenchHeight` 최종 출력)마다 GPU 가 끝날 때까지 기다린 시간을 모드별 표로 찍는다 |
 | `Bench.h`·`Bench.cpp`·`BenchMain.cpp` | 층 비교 벤치 시나리오(`survivor_sim` 에 들어 있어 테스트도 돌린다), 부하 시험 스폰(`SpawnStressRing`: 플레이어 둘레 고리에 상한 없이 좀비를 깐다)과 벤치 실행 파일(`loom_survivor_bench`, 데스크톱과 node 로 도는 웹어셈블리 판) |
 
-| 스크립트 (`Scripts/`) | 내용 |
+`Scripts/` 는 종류별 하위 폴더에 스크립트를 두고, 여러 종류가 같이 쓰는 파일은 `Scripts/` 바로 아래에 둔다. 폴더는 묶음일 뿐이라 이름 찾기와 스크립트 이름(`script X`)에 영향이 없다.
+
+| 스크립트 | 내용 |
 |---|---|
-| `Common.loom` | `TAU`, 보정치를 적용하는 `Damage`·`Cooldown`·`Area` |
-| `Director.loom` | 웨이브 시간표와 런 규칙. 물결마다 트랙 하나로 런 시각을 기다렸다가 `SpawnRing`·`SpawnSquad`·`SpawnScriptedEnemy` 한다. 적이 많으면 상시 물결을 쉰다. 박쥐·좀비·해골 투척병·덩치는 군체 물결, 포위 박쥐는 무리다. 엘리트는 보스가 나올 때까지 주기적으로, 보스는 정한 시각에 한 번 나오고, 클리어 시각이 되면 `ClearRun` 한다 |
-| `Encircle.loom` | 포위 무리. 스폰 고리에서 대형 반지름을 줄여 둘러싼 뒤 반지름 0·빠른 속도로 덮친다 |
-| `Charger.loom` | 엘리트 돌격 기사(개체). 다가오다 가까워지면 멈춰 예고하고, 예고를 시작할 때 본 쪽으로 돌진한 뒤 쉰다(`Approach` → `Windup` → `Dash`) |
-| `Lich.loom` | 보스(개체). 첫 페이즈는 쫓다가 예고 뒤 고리 탄, 체력이 절반 아래면 `watch` 가 끊고 화난 페이즈로 가서 더 빨리 쫓으며 나선 탄과 박쥐 소환을 병렬 트랙으로 한다 |
-| `Progression.loom` | 스킬 표(`SKILLS`), 진화 표(`EVOLUTIONS`), 시작 스킬, 후보 뽑기와 `WaitChooseSkill`, 보물 상자 열기. 고를 후보가 없으면 회복한다 |
-| `Bolt.loom`·`Orbit.loom`·`Aura.loom`·`Slash.loom`·`Firebomb.loom` | 공격 스킬(아래 "스킬과 검증하는 Loom 기능"). 진화 스킬은 원래 스킬 파일 끝에 상속으로 둔다(`Bolt.loom` 의 `HolyBolt`, `Aura.loom` 의 `SoulAura`) |
-| `Passives.loom` | 패시브 바탕 `Passive` 와 그것을 상속해 필드만 바꾼 `Might`·`Haste`·`Reach`·`Swift`·`Magnet`·`Vigor` |
+| `Common.loom`(바로 아래) | `TAU`, 보정치를 적용하는 `Damage`·`Cooldown`·`Area` |
+| `Run/Director.loom` | 웨이브 시간표와 런 규칙. 물결마다 트랙 하나로 런 시각을 기다렸다가 `SpawnRing`·`SpawnSquad`·`SpawnScriptedEnemy` 한다. 적이 많으면 상시 물결을 쉰다. 박쥐·좀비·해골 투척병·덩치는 군체 물결, 포위 박쥐는 무리다. 엘리트는 보스가 나올 때까지 주기적으로, 보스는 정한 시각에 한 번 나오고, 클리어 시각이 되면 `ClearRun` 한다 |
+| `Enemies/Encircle.loom` | 포위 무리. 스폰 고리에서 대형 반지름을 줄여 둘러싼 뒤 반지름 0·빠른 속도로 덮친다 |
+| `Enemies/Charger.loom` | 엘리트 돌격 기사(개체). 다가오다 가까워지면 멈춰 예고하고, 예고를 시작할 때 본 쪽으로 돌진한 뒤 쉰다(`Approach` → `Windup` → `Dash`) |
+| `Bosses/Lich.loom` | 보스(개체). 첫 페이즈는 쫓다가 예고 뒤 고리 탄, 체력이 절반 아래면 `watch` 가 끊고 화난 페이즈로 가서 더 빨리 쫓으며 나선 탄과 박쥐 소환을 병렬 트랙으로 한다 |
+| `Run/Progression.loom` | 스킬 표(`SKILLS`), 진화 표(`EVOLUTIONS`), 시작 스킬, 후보 뽑기와 `WaitChooseSkill`, 보물 상자 열기. 고를 후보가 없으면 회복한다 |
+| `Skills/` 의 `Bolt.loom`·`Orbit.loom`·`Aura.loom`·`Slash.loom`·`Firebomb.loom` | 공격 스킬(아래 "스킬과 검증하는 Loom 기능"). 진화 스킬은 원래 스킬 파일 끝에 상속으로 둔다(`Bolt.loom` 의 `HolyBolt`, `Aura.loom` 의 `SoulAura`) |
+| `Skills/Passives.loom` | 패시브 바탕 `Passive` 와 그것을 상속해 필드만 바꾼 `Might`·`Haste`·`Reach`·`Swift`·`Magnet`·`Vigor` |
 
 - `Director`·`Progression` 은 런 스크립트다. 리셋과 핫 리로드 때 모듈에 그 스크립트가 있으면 띄운다
 - 벤치 스크립트(`Bench/BenchSquad.loom`·`BenchChaser.loom`)는 게임 모듈과 따로 읽는다

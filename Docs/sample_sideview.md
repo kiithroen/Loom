@@ -31,7 +31,7 @@
 | `loom_sideview` | `Main.cpp`, `Renderer.*`, `Art.*`, `AtlasLayout.h` | 데스크톱 실행 파일, 웹 페이지(`loom_sideview.html`), 안드로이드 공유 라이브러리(`sideview` 플레이버) |
 | `loom_sideview_capture` | `Capture.cpp`, `Renderer.*` | 숨긴 창에서 정해진 입력으로 월드를 돌려 정해진 틱의 화면을 PNG 시트로 남긴다. 게임과 같은 HDR 캔버스·블룸과 UI 레이어로 그리고 화면 배율(`kFrameScale`)에서 최종 패스를 거친 화면을 찍는다. 기본 장면은 시작 방부터 오른쪽으로 달리고(막히면 점프·벽점프, 정해진 틱에 대시, 틈틈이 샷과 한 번의 차지샷, 문을 지나 다음 방으로), `boss` 장면은 보스 방 입구에서 제자리 샷을 쏘다가 보스가 다가오면 뛰고 정해진 틱에 보스를 쓰러뜨리며, `slide` 장면은 슬라이드를 얻은 채 시작점에서 왼쪽으로 달리다 한 칸 높이 통로 앞에서 미끄러져 `Vault` 로 가고, `hurt` 장면은 시작점에서 샷 없이 오른쪽으로 달려 잡몹과 부딪힌 뒤 처음 맞은 틱부터 정해진 틱 뒤의 화면(피격 색수차가 줄어드는 모습)을 찍고, `ram` 장면은 보스 방에서 걷는 보스 바로 앞에 플레이어를 세워 두어 보스가 처음 뿔로 찌르는 동안 프레임이 바뀌거나 플레이어가 맞은 틱을 판정 테두리(`RenderOverlay::hitBoxes`: 몸통은 초록, 켜진 공격 상자는 빨강)와 함께 찍는다 |
 
-- 에셋은 `Scripts/*.loom`, `Rooms/*.ldtk`(LDtk 프로젝트, 아래 "방 데이터"), `Assets/atlas.png`·`Assets/tileset.png`, 캐릭터 시트 `Assets/<이름>.png`·`Assets/<이름>.json` 이다(아래 "아트"). Aseprite 원본 `Sprites/*.aseprite` 는 싣지 않는다. 실행 파일은 `Rooms/` 의 `*.ldtk` 를 파일 이름 순서로 읽어 파일마다 레벨 순서대로 방을 이어 한 묶음으로 쓰고, 시작점이 있는 방에서 시작한다. 웹은 세 폴더를 가상 파일 시스템의 `/Scripts`·`/Rooms`·`/Assets` 에 미리 싣고, 안드로이드는 빌드 때 APK 에 복사한 `manifest.txt` 목록 순서대로 읽는다. 실행 파일은 세 플랫폼 모두 같은 코드로 `GameAssetRoot` 아래 폴더를 `framework::ReadAssetFolder` 로 읽는다
+- 에셋은 `Scripts/**/*.loom`, `Rooms/*.ldtk`(LDtk 프로젝트, 아래 "방 데이터"), `Assets/atlas.png`·`Assets/tileset.png`, 캐릭터 시트 `Assets/<이름>.png`·`Assets/<이름>.json` 이다(아래 "아트"). Aseprite 원본 `Sprites/*.aseprite` 는 싣지 않는다. 실행 파일은 `Rooms/` 의 `*.ldtk` 를 파일 이름 순서로 읽어 파일마다 레벨 순서대로 방을 이어 한 묶음으로 쓰고, 시작점이 있는 방에서 시작한다. 웹은 세 폴더를 가상 파일 시스템의 `/Scripts`·`/Rooms`·`/Assets` 에 미리 싣고, 안드로이드는 빌드 때 APK 에 복사한 `manifest.txt` 목록 순서대로 읽는다. 실행 파일은 세 플랫폼 모두 같은 코드로 `GameAssetRoot` 아래 폴더를 `framework::ReadAssetFolder` 로 읽는다
 - 호스트 매니페스트는 `Game/SideView/host_manifest.json` 이고 `build.bat` 이 `loom_sideview.exe --dump-host` 로 갱신한다
 - 화면은 320x180 이다. 위 20px 은 HUD(지금 방 이름, 플레이어 체력 칸, 보스가 있으면 오른쪽 끝에 보스 체력 칸)이고 어빌리티를 얻으면 HUD 바로 아래 띠에 이름과 조작이 잠시 뜬다. 그 아래 16px 타일 20x10 칸을 카메라가 비춘다.
 - HUD·어빌리티 띠·일시정지 문구·오류 띠는 2배 UI 레이어(`kUiScale`, [`architecture.md`](architecture.md) UI 레이어)에 `RenderUi` 가 그리고, 방과 캐릭터는 HDR 캔버스에 `RenderWorld` 가 그린다. 글자는 한글 글꼴(프레임워크 디버그 글꼴 Neo둥근모) 한 줄이 UI 16픽셀(게임 8픽셀)이고 띠 제목은 2배다. 체력 칸 크기는 게임 픽셀 기준이다. UI 는 블룸과 피격 색수차를 받지 않는다. 그림은 아래 "아트" 를 따른다
@@ -247,6 +247,15 @@ right = Stage2
 self 동사는 `framework::BindSelf`, 속성은 `framework::BindObjectProperty` 로 건다. 애니메이션 동사는 시트를 읽지 않았으면 아무것도 하지 않고(`WaitAnim` 은 바로 끝난다), 시트에 없는 태그를 받으면 런타임 오류다. 그래서 `PlayAnim`·`LoopAnim` 은 `loom::HostFunction` 을 직접, `WaitAnim` 은 `BindWait` 로 건다. 표준 라이브러리(`loom::AddStandardLibrary`)를 먼저 등록한다. 표준 라이브러리의 스크립트 난수(`RandomInt` 등)는 `Reset` 이 `SetSeed` 로 정한 시드로 되돌리고, 쓰러진 뒤 다시 시작할 때는 수열을 이어 간다. 실행 파일은 시작할 때와 리셋할 때 새 시드를 넣고, 테스트·캡처는 기본 시드로 고정한다.
 
 ## 스크립트
+
+`Scripts/` 는 종류별 하위 폴더에 스크립트를 두고, 여러 종류가 같이 쓰는 파일은 `Scripts/` 바로 아래에 둔다. 폴더는 묶음일 뿐이라 이름 찾기와 스크립트 이름(`script X`)에 영향이 없다.
+
+| 자리 | 스크립트 |
+|---|---|
+| `Scripts/` | `Attacks.loom`(공통 사격 패턴) |
+| `Scripts/Player/` | `Player` |
+| `Scripts/Enemies/` | 잡몹(`Walker`·`Turret`) |
+| `Scripts/Bosses/` | 보스(`Boss`) |
 
 - `Player`: `Ground`·`Dashing`·`Sliding`·`Air`·`WallSlide`·`Hurt` 상태
   - 누른 점프를 몇 틱 기억했다가(점프 버퍼) 땅에 닿으면 뛰고 벽에 붙으면 벽점프한다. 키를 떼면 `CutJump` 한다

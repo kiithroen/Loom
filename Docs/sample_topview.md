@@ -58,7 +58,7 @@ Loom과 `loom_runtime` + `game_framework` 위에서 만드는 고전 판타지 �
 | 항목 | 내용 |
 |---|---|
 | 엔진 | C++ + raylib (FetchContent 6.2) |
-| 자리 | `Game/TopView/` (`Art.*`, `Audio.*`, `Dungeon.*`, `GameData.*`, `MetaProgress.*`, `Renderer.*`, `DialogueLayout.h`(대화창 자리와 터치로 선택지 고르기), `World.h`, `World*.cpp`(틱·스크립트 로드 `World`, 런·층·방 진행 `WorldRun`, 받침대·보상·유물 `WorldRewards`, 상점·골드·대화창 `WorldShop`, 플레이어 틱 `WorldPlayer`, 스폰·액터 조회 `WorldActors`, 전투 판정 `WorldCombat`, 이동·충돌·방 전환 `WorldPhysics`, 연출 `WorldFx`, 호스트 바인딩 `WorldHost*`), `Main.cpp`, `Assets/atlas.png`, `Data/*.json`, `Rooms/*.txt`, `Scripts/*.loom`) |
+| 자리 | `Game/TopView/` (`Art.*`, `Audio.*`, `Dungeon.*`, `GameData.*`, `MetaProgress.*`, `Renderer.*`, `DialogueLayout.h`(대화창 자리와 터치로 선택지 고르기), `World.h`, `World*.cpp`(틱·스크립트 로드 `World`, 런·층·방 진행 `WorldRun`, 받침대·보상·유물 `WorldRewards`, 상점·골드·대화창 `WorldShop`, 플레이어 틱 `WorldPlayer`, 스폰·액터 조회 `WorldActors`, 전투 판정 `WorldCombat`, 이동·충돌·방 전환 `WorldPhysics`, 연출 `WorldFx`, 호스트 바인딩 `WorldHost*`), `Main.cpp`, `Assets/atlas.png`, `Data/*.json`, `Rooms/*.txt`, `Scripts/**/*.loom`) |
 | 아트·렌더링 | 지하묘지 20색 제한 팔레트(`game::palette`), `512×512` 스프라이트 아틀라스(`Game/TopView/Assets/atlas.png`, `Tools/generate_atlas.py` 생성, 왼쪽 위 `256×256` 이 `16×16` 셀이고 나머지는 연출 스프라이트): 던전 타일셋(바닥 4변형·벽 오토타일링·수평/수직 문·가시 함정 3단계·받침대·스폰 마법진), 주인공 3방향(하·상·좌 + 좌우 반전), 적 3종 쿼터뷰 2방향(앞대각·뒤대각 + 좌우 반전), 2·3층 잡몹 4종(12·13행, 8칸 묶음마다 앞대각 0~2·사망 3·뒤대각 4~6), 보스 `32×32` 정면, 유물 아이콘(7행, `relics.json` `atlasCol`)·하트 HUD, 상점(상인·금화 각 2프레임, 진열대, 8행 5~7열 상점 물건과 14열 깃털), 체급 강화 아이콘 3종(돌판 테두리, 10×10 축소에서 남는 줄·열에 맞춰 그림), 드랍 아이콘(8행 11열 파란 하트, 12·13열 공격·속도 구슬), 부서지는 타일(9행 0열 항아리, 1열 해골 더미), 영혼 조각(9행 2열, 금화와 같은 자리 크기), 무기 아이콘(9행 3~5열 검·창·활, 7·8열 대검·버클러, 받침대·제단에 10×10 으로 줄여 그린다), 저주 제단(9행 6열), 스킬 아이콘(9행 9~11열 회전 베기·돌진 베기·불꽃 파도, `skills.json` `atlasCol`, 받침대·제단·HUD 스킬 칸에 10×10 으로 그린다). 캔버스는 LDR 이고 창에는 CRT 출력(`CrtLook`, [`architecture.md`](architecture.md) CRT 출력)으로 늘려 그린다. 캡처 도구도 같은 설정으로 화면 배율에서 찍는다 |
 | 연출 스프라이트 | `Tools/atlas_fx.py` 가 기준점(플레이어·적·투사체 중심) 둘레 캔버스에 픽셀로 그린 뒤 그린 만큼 잘라 아틀라스 빈자리에 채우고, 사각형과 기준점 표를 `AtlasFx.h`(`fx::k*`, 손으로 고치지 않는다)로 쓴다. 렌더러는 게임 화면의 연출을 선·원·삼각형으로 그리지 않고 `SpriteAtlas::DrawRegion` 으로만 그린다(UI 상자·막대·미니맵은 사각형). 칼 휘두르기(검·대검 초승달 3 장, 버클러 찌르기, 칼 색 흰·청록·금 변형), 회전 베기 8 장, 차지 칼과 칼끝 빛, 창·활, 가드 방패 막대·버클러, 원(반지름 2 픽셀 간격, 스킬·패링·카운터·적 예고에 `tint` 로 색을 입힌다), 적 근접 초승달, 패링 불가 느낌표, 파티클(불꽃 줄·타격 별·먼지·패링 십자), 검기, 화살(적 화살과 되받아친 금빛 화살), 대화창 넘김 화살표다. 방향이 있는 것은 동·남으로 그리고 서·북은 기준점을 축으로 뒤집으며, 임의 방향(적 공격·불꽃·검기·화살)은 8 방향으로 맞춘 그림을 고른다. 구르기 잔상은 몸 스프라이트를 옅게 한 번 더 그린다 |
 | 오디오 | `Game/TopView/Audio.*` 가 `SfxId` 마다 효과음 레시피와 BGM 곡 데이터(층별 던전 테마·보스 테마)를 갖고, 프레임워크 칩튠 합성(`Framework/Synth.h`)으로 만들어 `Framework/AudioPlayer.h` 로 튼다. 월드는 헤드리스로 `SfxId` 이벤트만 쌓는다 |
@@ -126,7 +126,7 @@ Loom과 `loom_runtime` + `game_framework` 위에서 만드는 고전 판타지 �
 - **고르기** (`StepEndMenu`): 재시작 대기(`kRunEndRestartDelayTicks`)가 끝나면 새로 누른 방향 입력마다 `RetrySeed`(같은 시드 재도전)와 `NewSeed`(다음 시드)를 오가고 A 로 시작한다. 처음 고른 쪽은 `NewSeed` 다. 런이 끝날 때 누르고 있던 방향은 한 번 뗀 뒤부터 받는다. R 은 언제나 다음 시드로 다시 시작한다. 창 루프는 런이 끝난 동안 입력을 `StepEndMenu` 로만 넘긴다
 - **재도전** (`RetryRun`): 보상 풀은 끝난 런의 해금 목록(`runUnlocks_`)으로 만들고 해금 제단을 두지 않는다. 그 사이 메타 진행에서 더 해금했어도 같은 런이 나온다. `runUnlocks_` 는 새 런이면 메타 진행의 해금 목록을 복사하고 제단에서 해금할 때 함께 늘며, 보상 풀(`IsUnlocked`)은 이것만 본다
 
-### 저주 제단 (`WorldRewards.cpp`, `Scripts/CurseAltar.loom`)
+### 저주 제단 (`WorldRewards.cpp`, `Scripts/Objects/CurseAltar.loom`)
 
 - **설정** (`Data/curse.json`): `hpCost`(바칠 최대 체력, 1 이상), `gold`(1층 값, 0 이면 골드를 내놓지 않음), `relics`(내놓을 유물 후보)다. 없는 유물, 빈 ID·중복 ID 는 로드 오류다. `relics` 가 비면 제단을 두지 않는다
 - **자리**: 2층부터 층마다 시작 방 정해진 자리에 하나 놓는다(`PopulateCurseAltar`). 바닥이 아닌 자리면 그 층에는 없다. 한 번 쓰면 꺼진 제단으로 남는다
@@ -135,7 +135,7 @@ Loom과 `loom_runtime` + `game_framework` 위에서 만드는 고전 판타지 �
 - **화면**: 제단 위에 내놓는 유물(없으면 금화), 아래에 하트와 바칠 체력을 띄운다. 안내는 `A: Blood altar (-<hpCost> max heart)` 다
 - **불변식** (`Game/curse_altar`): 1층에는 없고, 같은 시드면 같은 유물을 내놓으며, 골드는 같은 층 상점 유물 값보다 싸야 한다. 값을 바꾸면 이 테스트로 확인한다
 
-### 메타 성장 (`WorldRewards.cpp`, `MetaProgress.*`, `Scripts/Altar.loom`)
+### 메타 성장 (`WorldRewards.cpp`, `MetaProgress.*`, `Scripts/Objects/Altar.loom`)
 
 영구 스탯은 오르지 않는다. 런 사이에 남는 것은 영혼 조각과 해금 목록뿐이고, 해금은 보상 풀에 유물·무기·스킬을 더하기만 한다.
 
@@ -256,6 +256,22 @@ Loom과 `loom_runtime` + `game_framework` 위에서 만드는 고전 판타지 �
 | `CurseChoice` / `CurseResult` | 호스트 `enum` | 받을 것(`Relic`, `Gold`)과 결과(`Accepted`, `TooWeak`, `Unavailable`, `CannotCarry`) |
 | `CurseOfferLabel(choice)` | 함수 | 선택지에 바로 넘기는 유물 이름·`"N gold"`. 받을 수 없으면 빈 문자열(숨긴 선택지) |
 | `AcceptCurse(choice)` | 함수 | 최대 체력을 바치고 고른 것을 받아 `CurseResult` 를 돌려준다 |
+
+### 스크립트 자리
+
+`Scripts/` 는 종류별 하위 폴더에 스크립트를 두고, 여러 종류가 같이 쓰는 파일은 `Scripts/` 바로 아래에 둔다. 폴더는 묶음일 뿐이라 이름 찾기와 스크립트 이름(`script X`)에 영향이 없다.
+
+| 자리 | 스크립트 |
+|---|---|
+| `Scripts/` | 공용(`Common.loom`, 일반 적 바탕 `Mob`, 보스 바탕 `Boss`) |
+| `Scripts/Player/` | `Player` 와 무기별 상속(`PlayerSword`·`PlayerSpear`·`PlayerBow`·`PlayerGreatsword`·`PlayerBuckler`) |
+| `Scripts/Enemies/` | 일반 적(`Mob` 상속) |
+| `Scripts/Bosses/` | 보스(`Boss` 상속) |
+| `Scripts/Relics/` | 유물(`Relic*`) |
+| `Scripts/Skills/` | 액티브 스킬(`Skill*`) |
+| `Scripts/Rooms/` | 방 연출과 지형(`CombatRoom`·`BossRoom`·`SpikeTrap`) |
+| `Scripts/Objects/` | 제단과 상인(`Altar`·`CurseAltar`·`Shopkeeper`) |
+| `Scripts/Modes/` | 게임 모드(`StandardMode`) |
 
 ### 공용 스크립트 (`Scripts/Common.loom`, `Scripts/Mob.loom`, `Scripts/Boss.loom`)
 

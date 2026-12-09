@@ -155,7 +155,7 @@ raylib 은 받은 뒤 `Tools/patch_raylib.cmake` 로 고친다(`PATCH_COMMAND`, 
 | `Source/Loom/` | 언어 본체 구현 및 내부 헤더(`loom_core`), 테스트·CLI용 디버그 유틸리티(`loom_debug`) |
 | `Source/Cli/` | `loom.exe` (`LOOM_BUILD_CLI`) |
 | `Framework/` | 샘플 게임들이 같이 쓰는 2계층 플랫폼 셸과 공통 도구(`game_framework`), 프레임워크 에셋(`Framework/Assets/`, 디버그 글꼴). 샘플과 함께 `LOOM_BUILD_GAME` 으로 켠다 |
-| `Game/TopView/` | 탑다운 샘플 게임(`topview_sim`, `loom_topview.exe`, `Scripts/Enemy.loom`) |
+| `Game/TopView/` | 탑다운 샘플 게임(`topview_sim`, `loom_topview.exe`, `Scripts/**/*.loom`) |
 | `Game/SideView/` | 횡스크롤 샘플 게임(`sideview_sim`, `loom_sideview.exe`) |
 | `Game/LoomZero/` | 출시 게임 LoomZero(`loomzero_sim`, `loom_loomzero.exe`) |
 | `Game/Survivor/` | 서바이버 샘플 게임(`survivor_sim`, `loom_survivor.exe`) |

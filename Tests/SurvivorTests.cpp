@@ -37,7 +37,7 @@ const fs::path& ScriptDir() {
     return dir;
 }
 
-// 실제 스크립트 파일 몇 개를 이어 붙인 소스. 함수·레코드·스크립트는 모두 맨 바깥 선언이라 이어 붙여도 된다
+// 실제 스크립트 파일 몇 개를 이어 붙인 소스. 이름은 Scripts 아래 상대 경로에서 .loom 을 뺀 것이다. 함수·레코드·스크립트는 모두 맨 바깥 선언이라 이어 붙여도 된다
 std::string GameScripts(std::initializer_list<std::string_view> names) {
     std::string source;
     for (std::string_view name : names) {
@@ -647,7 +647,7 @@ script Progression { initial state S { enter { GrantSkill("Grower"); GrantSkill(
 
 bool RunBoltKillsTest(std::string& reason) {
     World world;
-    if (!Load(world, GameScripts({"Common", "Bolt"}) + GrantOnStart("Bolt"), reason)) {
+    if (!Load(world, GameScripts({"Common", "Skills/Bolt"}) + GrantOnStart("Bolt"), reason)) {
         return false;
     }
     world.SpawnEnemy(kBat, 60.0f, 0.0f);
@@ -663,7 +663,7 @@ bool RunBoltKillsTest(std::string& reason) {
 
 bool RunOrbitUpgradeTest(std::string& reason) {
     World world;
-    if (!Load(world, GameScripts({"Common", "Orbit"}) + GrantOnStart("Orbit"), reason)) {
+    if (!Load(world, GameScripts({"Common", "Skills/Orbit"}) + GrantOnStart("Orbit"), reason)) {
         return false;
     }
     StepIdle(world, 3);
@@ -703,7 +703,7 @@ bool RunOrbitUpgradeTest(std::string& reason) {
 
 bool RunAuraFollowsTest(std::string& reason) {
     World world;
-    if (!Load(world, GameScripts({"Common", "Aura"}) + GrantOnStart("Aura"), reason)) {
+    if (!Load(world, GameScripts({"Common", "Skills/Aura"}) + GrantOnStart("Aura"), reason)) {
         return false;
     }
     Input right;
@@ -722,7 +722,7 @@ bool RunAuraFollowsTest(std::string& reason) {
 
 bool RunPassiveStatTest(std::string& reason) {
     World world;
-    if (!Load(world, GameScripts({"Common", "Passives"}) + GrantOnStart("Might"), reason)) {
+    if (!Load(world, GameScripts({"Common", "Skills/Passives"}) + GrantOnStart("Might"), reason)) {
         return false;
     }
     StepIdle(world, 2);
@@ -1152,7 +1152,7 @@ bool RunBenchTiersTest(std::string& reason) {
 bool RunDirectorSquadWaveTest(std::string& reason) {
     // 실제 웨이브 시간표에서 포위 무리가 나오고, 스폰 고리에서 안쪽으로 좁혀 들어온다. 스킬이 없어 적이 줄지 않고 선택 화면도 없다
     World world;
-    if (!Load(world, GameScripts({"Director", "Encircle"}), reason)) {
+    if (!Load(world, GameScripts({"Run/Director", "Enemies/Encircle"}), reason)) {
         return false;
     }
     world.SetGodMode(true);
@@ -1201,7 +1201,7 @@ bool RunDirectorSquadWaveTest(std::string& reason) {
 bool RunSlashTracksTest(std::string& reason) {
     // 베기는 레벨이 오르면 바라보는 쪽과 반대쪽을 두 트랙이 엇박으로 벤다(같은 틱에 두 쪽이 함께 나오지 않는다)
     World world;
-    if (!Load(world, GameScripts({"Common", "Slash"}) + GrantOnStart("Slash"), reason)) {
+    if (!Load(world, GameScripts({"Common", "Skills/Slash"}) + GrantOnStart("Slash"), reason)) {
         return false;
     }
     StepIdle(world, 1);
@@ -1246,7 +1246,7 @@ bool RunSlashTracksTest(std::string& reason) {
 bool RunFirebombChainTest(std::string& reason) {
     // 화염병: 피해 없는 병이 적 쪽으로 날아가고, 병이 없어진 다음 틱에 병의 마지막 자리에 불 장판이 생겨 적을 태운다
     World world;
-    if (!Load(world, GameScripts({"Common", "Firebomb"}) + GrantOnStart("Firebomb"), reason)) {
+    if (!Load(world, GameScripts({"Common", "Skills/Firebomb"}) + GrantOnStart("Firebomb"), reason)) {
         return false;
     }
     const int target = world.SpawnEnemy(kBrute, 60.0f, 0.0f);
@@ -1351,7 +1351,7 @@ bool RunMorePassivesTest(std::string& reason) {
     const std::string progression =
         "script Progression { initial state Run { enter { GrantSkill(\"Reach\"); GrantSkill(\"Swift\"); "
         "GrantSkill(\"Magnet\"); GrantSkill(\"Vigor\"); } } }\n";
-    if (!Load(world, GameScripts({"Passives"}) + progression, reason)) {
+    if (!Load(world, GameScripts({"Skills/Passives"}) + progression, reason)) {
         return false;
     }
     StepIdle(world, 2);
@@ -1372,7 +1372,7 @@ bool RunEvolutionTest(std::string& reason) {
     // 최대 레벨 Bolt 와 Might 를 가지면 진화가 첫 후보로 나오고, 고르면 같은 레벨의 HolyBolt 로 갈아 끼운다.
     // 진화한 뒤에는 원래 스킬도 진화도 다시 후보에 나오지 않는다
     World world;
-    if (!Load(world, GameScripts({"Common", "Bolt", "Passives", "Progression"}), reason)) {
+    if (!Load(world, GameScripts({"Common", "Skills/Bolt", "Skills/Passives", "Run/Progression"}), reason)) {
         return false;
     }
     StepIdle(world, 1);
@@ -1430,7 +1430,7 @@ struct VolleyStats {
 // 첫 사격 한 번 동안 띄운 탄 수와 크기·관통. 표적은 멀리 둔 덩치 하나라 첫 사격 안에 쓰러지지 않는다
 bool FirstVolley(std::string_view skill, VolleyStats& out, std::string& reason) {
     World world;
-    if (!Load(world, GameScripts({"Common", "Bolt"}) + GrantOnStart(skill), reason)) {
+    if (!Load(world, GameScripts({"Common", "Skills/Bolt"}) + GrantOnStart(skill), reason)) {
         return false;
     }
     world.SetGodMode(true);
@@ -1473,7 +1473,7 @@ bool RunKillReactionTest(std::string& reason) {
     // 처치 반응: HolyBolt 탄이 적을 쓰러뜨린 자리에서 터지고, SoulAura 가 쓰러뜨리면 체력이 찬다
     {
         World world;
-        if (!Load(world, GameScripts({"Common", "Bolt"}) + GrantOnStart("HolyBolt"), reason)) {
+        if (!Load(world, GameScripts({"Common", "Skills/Bolt"}) + GrantOnStart("HolyBolt"), reason)) {
             return false;
         }
         world.SetGodMode(true);
@@ -1511,7 +1511,7 @@ bool RunKillReactionTest(std::string& reason) {
         }
     }
     World world;
-    if (!Load(world, GameScripts({"Common", "Aura"}) + GrantOnStart("SoulAura"), reason)) {
+    if (!Load(world, GameScripts({"Common", "Skills/Aura"}) + GrantOnStart("SoulAura"), reason)) {
         return false;
     }
     constexpr int kHurt = 30;
@@ -1563,7 +1563,7 @@ bool RunEliteDashTest(std::string& reason) {
     // 돌격 기사: 다가오다 멈춰 예고하고, 예고를 시작할 때 본 쪽으로 종류 속도보다 훨씬 빠르게 돌진한다.
     // 예고 동안 플레이어가 비켜서도 쪽은 바뀌지 않는다
     World world;
-    if (!Load(world, GameScripts({"Charger"}), reason)) {
+    if (!Load(world, GameScripts({"Enemies/Charger"}), reason)) {
         return false;
     }
     world.SetGodMode(true);
@@ -1682,7 +1682,7 @@ bool RunChestOpensTest(std::string& reason) {
     // 상자는 선택 화면 없이 열린다. 진화 조건이 맞으면 진화하고, 아니면 가진 스킬 하나가 한 레벨 오른다
     for (bool evolve : {true, false}) {
         World world;
-        if (!Load(world, GameScripts({"Common", "Bolt", "Passives", "Progression"}) + KillAtStart(40.0f, 0.0f), reason)) {
+        if (!Load(world, GameScripts({"Common", "Skills/Bolt", "Skills/Passives", "Run/Progression"}) + KillAtStart(40.0f, 0.0f), reason)) {
             return false;
         }
         const int knight = KindIndex("Knight");
@@ -1903,7 +1903,7 @@ bool RunBossPhasesTest(std::string& reason) {
                                "s; SpawnHitbox(HitboxLook.Burst, NearestEnemyPos(1000.0), 30.0, " + std::to_string(cut) +
                                ", 1); } } }\n";
     World world;
-    if (!Load(world, GameScripts({"Common", "Lich"}) + cutter, reason)) {
+    if (!Load(world, GameScripts({"Common", "Bosses/Lich"}) + cutter, reason)) {
         return false;
     }
     world.SetGodMode(true);
@@ -1994,7 +1994,7 @@ bool RunDirectorRunRulesTest(std::string& reason) {
     const std::string sweeper = "script Progression { initial state S { update { SpawnHitbox(HitboxLook.Burst, PlayerPos, 1000.0, " +
                                 std::to_string(sweep) + ", 1); } } }\n";
     World world;
-    if (!Load(world, GameScripts({"Common", "Director", "Encircle", "Charger", "Lich"}) + sweeper, reason)) {
+    if (!Load(world, GameScripts({"Common", "Run/Director", "Enemies/Encircle", "Enemies/Charger", "Bosses/Lich"}) + sweeper, reason)) {
         return false;
     }
     world.SetGodMode(true);
