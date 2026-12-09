@@ -49,7 +49,8 @@ bool World::OutOfView(float x, float y, float radius) const {
 // 샷을 옮기고 화면 밖으로 나간 샷을 지운다. 플레이어 샷은 지형을 모두 지나가므로 벽 너머의 잡몹도 맞는다. 다만 Solid 기믹(부서지는 벽)
 // 사각형에 닿으면 잡몹보다 먼저 막혀 사라지고(기믹 표 순서로 처음 닿은 하나) 그 기믹에 Struck(Shot·ChargedShot)을 보낸다. 일반 샷은 튕김 불꽃과
 // 소리로 막힌 것을 보이고, 차지샷은 차지샷 불꽃과 명중 소리를 낸다. 튕겨 나간 샷은 기믹에도 닿지 않는다. 남은 샷은 잡몹 표 순서로
-// 피격 판정(MobHurtBox)과 처음 겹친 살아 있는 잡몹 하나를 맞히고 사라진다. 막는 잡몹에 맞으면 피해 없이 뒤쪽 위로 튕겨 나가고, 튕긴 샷은 잡몹을 더 맞히지 않는다.
+// 피격 판정(MobHurtBox)과 처음 겹친 살아 있는 잡몹 하나를 맞히고 사라진다. 그 잡몹의 막기가 막으면(GuardBlocksShot) 피해 없이 뒤쪽 위로 튕겨 나가고
+// 잡몹 스크립트에 Guarded(Shot·ChargedShot)를 보낸다. 튕김 불꽃은 All 막기면 닿은 자리, Front 막기면 방패 면(보는 쪽 피격 판정 끝)에 둔다. 튕긴 샷은 잡몹을 더 맞히지 않는다.
 // 맞히거나 튕기면 닿은 자리에 불꽃을 남기고, 차지샷이 맞히면 히트스톱과 약한 흔들림을 건다(일반 샷은 걸지 않는다).
 // 차지샷에 맞고 살아남은 잡몹에는 표식을 건다(기능 토글 markBurst).
 // 쓰러진 잡몹 칸은 샷을 다 돈 뒤 Compact 로 걷어 낸다
@@ -80,9 +81,11 @@ void World::MoveShots() {
             }
             if (const HitBox hurt = MobHurtBox(mobs_[m]); framework::CircleBoxOverlap(shot, hurt)) {
                 const int dir = shot.vx < 0.0f ? -1 : 1;
-                if (mobs_[m].guarded) {
-                    feedback_.AddHitSpark(hurt, shot.x, shot.y, HitSparkKind::Deflect, dir);
+                if (Mob& mob = mobs_[m]; GuardBlocksShot(mob, shot)) {
+                    const float sparkX = mob.guardSide == GuardSide::Front ? (mob.body.facing > 0 ? Right(hurt) : Left(hurt)) : shot.x;
+                    feedback_.AddHitSpark(hurt, sparkX, shot.y, HitSparkKind::Deflect, dir);
                     feedback_.EmitSfx(Sfx::Deflect);
+                    GuardHit(mob, shot.charged ? StrikeKind::ChargedShot : StrikeKind::Shot);
                     shot.vx = -shot.vx;
                     shot.vy = -std::fabs(shot.vx);
                     shot.deflected = true;
@@ -127,7 +130,9 @@ void World::MoveEnemyShots() {
 // 맞은 잡몹은 인스턴스 번호로 적어 두어 같은 베기의 다음 프레임에서 다시 맞지 않는다. 맞힐 때마다 불꽃을 남기고 베기 피해에 비례한
 // 히트스톱을 걸며, 차지 베기면 약하게 흔든다. 표식이 남은 잡몹이면 베기 피해 뒤 표식을 터뜨린다(MarkBurst). 잡몹보다 먼저 상자에 닿은 적 탄을 지운다.
 // 피해가 있는 베기는 잡몹보다 먼저 상자에 닿은 Solid 기믹에 기믹 표 순서로 Struck(Slash)을 보낸다. 같은 베기는 기믹마다 한 번(인스턴스 번호로 적는다)이고,
-// 닿은 자리에 세이버 불꽃과 세이버 명중 소리를 낸다(히트스톱은 걸지 않는다)
+// 닿은 자리에 세이버 불꽃과 세이버 명중 소리를 낸다(히트스톱은 걸지 않는다).
+// 잡몹의 Front 막기가 막는 베기(GuardBlocksSlash)는 피해·히트스톱·표식 격발 없이 방패 면(보는 쪽 피격 판정 끝)에 튕김 불꽃과 튕김 소리를 내고
+// 잡몹 스크립트에 Guarded(Slash)를 보낸다. 맞은 잡몹과 같이 인스턴스 번호를 적으므로 한 베기는 한 번만 막히고 이벤트도 한 번 간다
 void World::PlayerAttack() {
     Player& p = player_;
     HitBox box;
@@ -161,9 +166,17 @@ void World::PlayerAttack() {
             continue;
         }
         p.swing.hitMobs.push_back(instance);
+        const float overlapY = (std::max(Top(box), Top(hurt)) + std::min(Bottom(box), Bottom(hurt))) * 0.5f;
+        if (GuardBlocksSlash(mobs_[i])) {
+            const float faceX = mobs_[i].body.facing > 0 ? Right(hurt) : Left(hurt);
+            feedback_.AddHitSpark(hurt, faceX, overlapY, HitSparkKind::Deflect, p.body.facing);
+            feedback_.EmitSfx(Sfx::Deflect);
+            GuardHit(mobs_[i], StrikeKind::Slash);
+            continue;
+        }
         // 불꽃은 베기 상자와 피격 판정이 겹친 사각형 가운데에 둔다
-        feedback_.AddHitSpark(hurt, (std::max(Left(box), Left(hurt)) + std::min(Right(box), Right(hurt))) * 0.5f,
-                    (std::max(Top(box), Top(hurt)) + std::min(Bottom(box), Bottom(hurt))) * 0.5f, HitSparkKind::Saber, p.body.facing);
+        feedback_.AddHitSpark(hurt, (std::max(Left(box), Left(hurt)) + std::min(Right(box), Right(hurt))) * 0.5f, overlapY,
+                              HitSparkKind::Saber, p.body.facing);
         feedback_.Hitstop(kTuning.saberHitstopTicks + p.swing.damage * kTuning.saberHitstopPerDamage);
         if (p.swing.tag == kChargeSlashTag) {
             feedback_.AddShake(kTuning.shakeLightPx, kTuning.shakeLightTicks);
@@ -178,6 +191,18 @@ void World::PlayerAttack() {
     if (killed) {
         mobs_.Compact();
     }
+}
+
+bool World::GuardBlocksShot(const Mob& mob, const Shot& shot) {
+    if (!mob.guarded) {
+        return false;
+    }
+    return mob.guardSide != GuardSide::Front || shot.vx * static_cast<float>(mob.body.facing) < 0.0f;
+}
+
+bool World::GuardBlocksSlash(const Mob& mob) const {
+    return mob.guarded && mob.guardSide == GuardSide::Front &&
+           (player_.body.x - mob.body.x) * static_cast<float>(mob.body.facing) > 0.0f;
 }
 
 // 불꽃은 피격 판정 가운데에 플레이어가 보는 쪽을 보고 남는다. 쓰러진 잡몹 칸(died)은 걷기 전이라도 건드리지 않는다

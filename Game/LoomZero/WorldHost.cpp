@@ -146,8 +146,18 @@ void World::RegisterHost() {
         m.hp = static_cast<int>(hp);
         m.maxHp = m.hp;
     });
-    // 막기. 켜 두면 맞은 플레이어 샷을 피해 없이 튕겨 낸다(베기는 그대로 맞는다)
+    // 막기. SetGuard 로 켜 두면 SetGuardSide 로 정한 쪽(GuardSide, 처음은 All)에서 온 플레이어 공격을 피해 없이 막는다. All 은 모든 샷을 튕기고
+    // 베기는 그대로 맞는다. Front 는 잡몹이 보는 쪽에서 온 샷과 베기만 막는다. 막으면 잡몹은 on Guarded(int kind) 이벤트를 받는다(kind 는 StrikeKind).
+    // 없는 side 는 All 로 둔다
     framework::BindSelf(host, "SetGuard(on)", mobs_, [](Mob& m, bool on) { m.guarded = on; });
+    loom::HostEnum guardSide{"GuardSide", {}};
+    for (size_t i = 0; i < kGuardSideNames.size(); ++i) {
+        guardSide.members.emplace_back(std::string(kGuardSideNames[i]), static_cast<int64_t>(i));
+    }
+    host.AddEnum(std::move(guardSide));
+    framework::BindSelf(host, "SetGuardSide(side)", mobs_, [](Mob& m, int64_t side) {
+        m.guardSide = side >= 0 && side < static_cast<int64_t>(GuardSide::Count) ? static_cast<GuardSide>(side) : GuardSide::All;
+    });
 
     // 피격. 잡몹이 플레이어와 겹치면 주는 피해는 스크립트가 정한다. IsHurt 는 플레이어가 맞고 밀려나는 중인지다
     framework::BindSelf(host, "SetContactDamage(damage)", mobs_, [](Mob& m, int64_t damage) {

@@ -65,7 +65,8 @@
     "explosionTicks": 18,
     "muzzleFlashTicks": 6,
     "hitSparkTicks": 9,
-    "dodgeGhostTicks": 24
+    "dodgeGhostTicks": 24,
+    "guardFlashTicks": 6
   },
   "dust": {
     "dustTicks": 12,

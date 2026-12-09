@@ -628,6 +628,7 @@ inline LdtkLevel LdtkLevelFromText(std::string_view name, std::string_view text)
                 case 'w': level.entities.push_back(LdtkEntityAt("Walker", tx, ty, 0.5f, 1.0f)); break;
                 case 't': level.entities.push_back(LdtkEntityAt("Turret", tx, ty, 0.5f, 1.0f)); break;
                 case 'f': level.entities.push_back(LdtkEntityAt("Flyer", tx, ty, 0.5f, 1.0f)); break;
+                case 's': level.entities.push_back(LdtkEntityAt("ShieldGuard", tx, ty, 0.5f, 1.0f)); break;
                 case 'd': level.entities.push_back(LdtkEntityAt("Dummy", tx, ty, 0.5f, 1.0f)); break;
                 case 'E': level.entities.push_back(LdtkEntityAt("Entry", tx, ty, 0.5f, 1.0f)); break;
                 case 'B': level.entities.push_back(LdtkEntityAt("Boss", tx, ty, 0.5f, 1.0f, 2 * kTileSize, 2 * kTileSize)); break;
@@ -752,6 +753,8 @@ inline constexpr std::string_view kSlashRoom =
 inline constexpr std::string_view kDummyTurretScript = "\nscript Turret { initial state Idle { } }\n";
 // 같은 까닭의 Flyer 빈 스크립트
 inline constexpr std::string_view kDummyFlyerScript = "\nscript Flyer { initial state Idle { } }\n";
+// 같은 까닭의 ShieldGuard 빈 스크립트
+inline constexpr std::string_view kDummyShieldGuardScript = "\nscript ShieldGuard { initial state Idle { } }\n";
 // 같은 까닭의 Boss 빈 스크립트
 inline constexpr std::string_view kDummyBossScript = "\nscript Boss { initial state Idle { } }\n";
 // 같은 까닭의 Dummy 빈 스크립트
@@ -790,6 +793,7 @@ inline bool MakeSlashWorld(loomzero::World& world, std::string_view room, std::s
     module += walker;
     module += kDummyTurretScript;
     module += kDummyFlyerScript;
+    module += kDummyShieldGuardScript;
     module += kDummyBossScript;
     module += kDummyPracticeScript;
     module += DummyGimmickScripts();
@@ -953,6 +957,7 @@ inline bool LoadShooterModule(loomzero::World& world, ShooterOrder& order, std::
     module += kShooterWalkerScript;
     module += kDummyTurretScript;
     module += kDummyFlyerScript;
+    module += kDummyShieldGuardScript;
     module += kDummyBossScript;
     module += kDummyPracticeScript;
     module += DummyGimmickScripts();

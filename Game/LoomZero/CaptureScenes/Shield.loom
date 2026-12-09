@@ -1,0 +1,142 @@
+// shield 장면: 고정한 작은 방(Rooms/Shield.txt, 프로젝트 방을 읽지 않는다)에서 무적을 켜고, 방패병(ShieldGuard)이 쏘는 거리 밖에 선 채 SHOT_TICK 에
+// 일반 샷을 쏴 앞쪽 방패에 튕기게 한다. 그다음 방패병 몸통 앞 WAIT_GAP 까지 걸어가 방패병이 방패를 내리고 쏜 뒤 다시 들 때까지 기다리고,
+// 몸통 앞 SLASH_GAP 까지 다가가 막고 있는 방패를 앞에서 벤다(막힌 베기는 피해 없이 방패를 부순다). 그 뒤 방패를 잃은 방패병 쪽을 보고 쓰러질 때까지 벤다.
+// 찍는 때는 첫 장, 샷이 튕긴 틱(과 BOUNCE_AFTER 틱 뒤), 방패병이 방패를 내리고 처음 쏜 틱, 베기가 방패에 막힌 틱과 그 뒤 휘청이는 두 장
+// (BREAK_AFTER·BREAK_LATE 틱 뒤), 방패를 잃은 방패병이 처음 맞은 틱, 쓰러진 틱(과 KILL_AFTER 틱 뒤)이다. 막힌 틱과 처음 맞은 틱은 판정 테두리와 함께 찍는다.
+// 라벨은 틱, 방패병 체력(없으면 -1), 막는 중이면 G, 튕긴 샷이 있으면 B 다.
+// TICK_LIMIT 안에 샷이 튕기지 않거나, 베기가 방패에 막히지 않거나, 막힌 베기가 피해를 주거나 다음 틱에 막기가 꺼지지 않거나, 방패를 잃은 뒤 다시 막거나,
+// 방패병을 쓰러뜨리지 못하면 실패다
+script Shield
+{
+    const int SHOT_TICK = 10;
+    // 방패병 피격 판정 왼쪽 끝과 플레이어 몸통 오른쪽 끝 사이 틈(FirstMobHurtGap, 픽셀). WAIT_GAP 은 방패병이 쏘는 거리 안이고, SLASH_GAP 은 땅 베기 상자가 닿는 틈이다
+    const float WAIT_GAP = 48.0;
+    const float SLASH_GAP = 4.0;
+    const int BOUNCE_AFTER = 8;
+    const int BREAK_AFTER = 3;
+    const int BREAK_LATE = 10;
+    const int KILL_AFTER = 10;
+    const int TICK_LIMIT = 1500;
+
+    initial state Run
+    {
+        enter
+        {
+            SetGodMode(true);
+            track
+            {
+                Monitor();
+            }
+            track
+            {
+                Bot();
+            }
+        }
+    }
+
+    void Monitor()
+    {
+        int bounceTick = -1;     // 샷이 처음 튕긴 틱
+        int fireTick = -1;       // 방패병이 처음 쏜 틱
+        int blockTick = -1;      // 베기가 방패에 처음 막힌 틱
+        bool blockHurt = false;  // 막힌 틱에 방패병 체력이 줄었다
+        bool shieldLost = false; // 막힌 다음 틱에 막기가 꺼졌다
+        bool reguarded = false;  // 방패를 잃은 뒤 다시 막았다
+        int hitTick = -1;        // 방패를 잃은 방패병이 처음 맞은 틱
+        int killTick = -1;       // 방패병이 쓰러진 틱
+        int lastHp = FirstMobHp;
+        int lastEnemy = 0;
+        bool done = false;
+        while (!done && Tick < TICK_LIMIT)
+        {
+            wait 1;
+            if (DeflectedShotCount > 0 && bounceTick < 0)
+            {
+                bounceTick = Tick;
+            }
+            if (EnemyShotCount > lastEnemy && fireTick < 0)
+            {
+                fireTick = Tick;
+            }
+            lastEnemy = EnemyShotCount;
+            if (IsSwinging && StepSfxCount(Sfx.Deflect) > 0 && blockTick < 0)
+            {
+                blockTick = Tick;
+                blockHurt = FirstMobHp != lastHp;
+            }
+            if (At(blockTick, 1))
+            {
+                shieldLost = !FirstMobGuarded;
+            }
+            if (blockTick >= 0 && Tick > blockTick + 1 && FirstMobGuarded)
+            {
+                reguarded = true;
+            }
+            if (blockTick >= 0 && (StepKilled || (FirstMobPresent && FirstMobHp < lastHp)) && hitTick < 0)
+            {
+                hitTick = Tick;
+            }
+            if (StepKilled && killTick < 0)
+            {
+                killTick = Tick;
+            }
+            lastHp = FirstMobHp;
+            bool capture = Tick == 1 || At(bounceTick, 0) || At(bounceTick, BOUNCE_AFTER) || At(fireTick, 0) || At(blockTick, 0) ||
+                           At(blockTick, BREAK_AFTER) || At(blockTick, BREAK_LATE) || At(hitTick, 0) || At(killTick, 0) || At(killTick, KILL_AFTER);
+            if (capture)
+            {
+                // 막힌 장과 처음 맞은 장에는 판정을 덧그려 베기 상자와 방패병 몸통을 보인다
+                SetHitBoxes(At(blockTick, 0) || At(hitTick, 0));
+                Capture("t{0} hp {1}{2}{3}", Tick, FirstMobHp, FirstMobGuarded ? " G" : "", DeflectedShotCount > 0 ? " B" : "");
+            }
+            done = killTick >= 0 && Tick >= killTick + KILL_AFTER;
+        }
+        Check("샷이 방패에 튕김", bounceTick >= 0);
+        Check("베기가 방패에 막힘", blockTick >= 0);
+        Check("막힌 베기는 피해 없이 방패를 부숨", blockTick >= 0 && !blockHurt && shieldLost);
+        Check("방패를 잃은 뒤 다시 막지 않음", !reguarded);
+        Check("방패병을 쓰러뜨림", killTick >= 0);
+        EndScene();
+    }
+
+    // SHOT_TICK 에 샷을 쏘고 튕길 때까지 기다린 뒤, WAIT_GAP 까지 걸어가 방패병이 한 번 쏘고 방패를 다시 들 때까지 기다린다.
+    // 다시 든 방패는 한동안 내려가지 않으므로 그사이 SLASH_GAP 까지 다가가 벤다. 그 뒤 방패병이 쓰러질 때까지 그쪽을 보고 베기를 누른다
+    void Bot()
+    {
+        WaitTick(SHOT_TICK);
+        ClearInput();
+        Tap(Button.Shot);
+        wait until DeflectedShotCount > 0;
+        WalkUntilGap(WAIT_GAP);
+        wait until !FirstMobGuarded;
+        wait until FirstMobGuarded;
+        WalkUntilGap(SLASH_GAP);
+        Tap(Button.Attack);
+        wait until !IsSwinging;
+        while (FirstMobPresent)
+        {
+            ClearInput();
+            if (!IsSwinging)
+            {
+                Move(FirstMobX < PlayerX ? -1 : 1);
+                wait 1;
+                ClearInput();
+                Tap(Button.Attack);
+            }
+            wait 1;
+        }
+        ClearInput();
+    }
+
+    // 방패병 피격 판정과의 틈이 gap 이하가 될 때까지 오른쪽으로 걷고 멈춘다
+    void WalkUntilGap(float gap)
+    {
+        while (FirstMobPresent && FirstMobHurtGap > gap)
+        {
+            ClearInput();
+            Move(1);
+            wait 1;
+        }
+        ClearInput();
+    }
+}

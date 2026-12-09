@@ -396,6 +396,14 @@ private:
     void PlayerAttack();
     // 베기 상자 box 에 닿은 적 탄을 쏜 순서로 모두 지운다. Hard 탄은 지우지 않고 처음 닿을 때 튕김 불꽃과 소리만 낸다
     void CutShots(const HitBox& box);
+    // 막는 잡몹 mob 이 플레이어 샷 shot 을 막는지. 막기가 꺼져 있으면 거짓이고, All 이면 늘 막는다. Front 는 샷 가로 속도가 잡몹이 보는 쪽에서
+    // 몸 쪽으로 올 때(vx 와 facing 의 부호가 반대)만 막고, 가로 속도가 0 이면 막지 않는다
+    static bool GuardBlocksShot(const Mob& mob, const Shot& shot);
+    // 막는 잡몹 mob 이 지금 플레이어 베기를 막는지. Front 막기이고 플레이어 몸통 가운데가 잡몹 몸통 가운데보다 잡몹이 보는 쪽에 있을 때만 막는다
+    // (가로 자리가 같으면 막지 않는다). All 은 베기를 막지 않는다
+    bool GuardBlocksSlash(const Mob& mob) const;
+    // 막기가 샷·베기를 막았다: 막기 번쩍임 틱을 걸고 잡몹 스크립트에 Guarded(kind) 이벤트를 보낸다(다음 틱 스크립트 단계에서 처리된다)
+    void GuardHit(Mob& mob, StrikeKind kind);
     // 세이버에 맞은 표식 잡몹 index 의 표식을 터뜨린다. 격발 불꽃·소리·히트스톱·약한 흔들림을 내고, 베기에 쓰러지지 않았으면(died 가 거짓)
     // 표식을 지우고 markBurstDamage 를 출처 Mark 로 준다. 잡몹이 쓰러져 있으면(베기에든 격발에든) 참이다
     bool MarkBurst(size_t index, const HitBox& hurt, bool died);

@@ -71,12 +71,13 @@ struct Tuning {
     int markBurstDamage;
     int markBurstHitstopTicks;
     // 맞은 잡몹이 번쩍이는 틱, 쓰러진 자리의 폭발이 남는 틱, 샷을 낸 버스터 끝에 머즐 플래시가 남는 틱, 맞힌 자리에 불꽃이 남는 틱,
-    // 저스트 대시에 성공한 자리에 잔상이 남는 틱
+    // 저스트 대시에 성공한 자리에 잔상이 남는 틱, 잡몹 막기가 샷·베기를 막고 번쩍이는 틱
     int hitFlashTicks;
     int explosionTicks;
     int muzzleFlashTicks;
     int hitSparkTicks;
     int dodgeGhostTicks;
+    int guardFlashTicks;
     // 움직임 먼지. 땅에서 대시하면 시작 틱부터 dashDustInterval 틱마다 발 뒤에, 벽에 붙어 미끄러지면 첫 틱부터 wallSlideDustInterval
     // 틱마다 벽에 닿은 발에, 낙하 속도 landDustSpeed(px/s) 이상으로 내려앉으면 발밑에, 벽점프하면 벽에 닿은 발에 남고 dustTicks 틱 동안 그린다
     int dustTicks;

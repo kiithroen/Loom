@@ -16,10 +16,11 @@ namespace loomzero {
 
 namespace {
 
-constexpr std::array<SpawnGlyph, 5> kSpawnGlyphs{{
+constexpr std::array<SpawnGlyph, 6> kSpawnGlyphs{{
     {'w', "Walker", false},
     {'t', "Turret", false},
     {'f', "Flyer", false},
+    {'s', "ShieldGuard", false},
     {'B', "Boss", true},
     {'d', "Dummy", false, false},
 }};

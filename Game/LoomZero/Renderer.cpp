@@ -588,6 +588,13 @@ void DrawMob(const SpriteSheet& sheet, const World& world, const Mob& mob, const
         sheet.DrawFrame(set, set.clips[static_cast<size_t>(cracks)].from, ScreenX(b.x, view), world.DrawnFootY(b) - view.y, flip, false);
         UseCharacterRim(true);
     }
+    // 막기가 막은 직후에는 방패 번쩍임 태그 첫 프레임을 흰 실루엣으로 겹친다. 막기를 끈 뒤(방패를 내리거나 잃은 그림)에는 겹치지 않는다
+    const int guardFlash = set.FindClip(kGuardFlashTag);
+    if (mob.guarded && mob.guardFlashTicks > 0 && guardFlash >= 0) {
+        UseCharacterRim(false);
+        sheet.DrawFrame(set, set.clips[static_cast<size_t>(guardFlash)].from, ScreenX(b.x, view), world.DrawnFootY(b) - view.y, flip, true);
+        UseCharacterRim(true);
+    }
 }
 
 // 표식 조준 틀. 피격 판정 네 귀퉁이 바깥에 조각을 두고 8 틱마다 한 텍셀씩 벌렸다 좁혀 숨 쉬게 한다.

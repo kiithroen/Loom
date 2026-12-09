@@ -80,6 +80,11 @@ struct Player {
     CharacterAnim anim;        // World 가 틱 끝마다 PlayerAnimTag(스크립트가 덮었으면 그 태그)를 틀고 한 틱 진행한다
 };
 
+// 잡몹 막기가 막는 쪽. 값이 호스트 enum GuardSide 의 멤버 값이다. All 은 어느 쪽에서 온 플레이어 샷이든 튕기고 베기는 막지 않는다.
+// Front 는 잡몹이 보는 쪽(앞)에서 온 샷과 베기만 막는다(앞인지는 World::GuardBlocksShot·GuardBlocksSlash)
+enum class GuardSide : uint8_t { All, Front, Count };
+inline constexpr std::array<std::string_view, static_cast<size_t>(GuardSide::Count)> kGuardSideNames{"All", "Front"};
+
 // 잡몹. 테이블(framework::ObjectTable)에 넣는 값이다
 struct Mob {
     int instance = -1;
@@ -94,7 +99,9 @@ struct Mob {
     bool boss = false;       // 보스 스폰에서 띄웠는지. 보스는 화면 밖으로 나가도 지우지 않는다
     bool debug = false;      // 디버그로 띄웠는지(SpawnDebugMob). 스폰 지점이 없고 화면 밖으로 나가도 지우지 않지만 방 아래로 빠지면 지운다
     std::string_view script;  // 띄운 스크립트 이름(SpawnGlyphs 표나 부하 시험의 정적 문자열). 시트 이름이기도 하다
-    bool guarded = false;    // 켜져 있으면 맞은 플레이어 샷을 피해 없이 튕겨 낸다. 베기에는 듣지 않는다. 스크립트가 SetGuard 로 정한다
+    bool guarded = false;    // 켜져 있으면 guardSide 쪽에서 온 플레이어 샷(Front 면 베기도)을 피해 없이 막는다. 스크립트가 SetGuard 로 정한다
+    GuardSide guardSide = GuardSide::All;  // 막기가 막는 쪽. 스크립트가 SetGuardSide 로 정한다
+    int guardFlashTicks = 0;  // 막기가 샷·베기를 막고 번쩍이는 남은 틱(그리기용, 시트의 guardflash 태그를 겹친다)
     bool stress = false;     // 부하 시험으로 띄운 Walker. 스폰 지점이 없다(spawnPoint = -1)
     // 비행. 켜져 있으면 중력을 받지 않고 바닥에 붙여 옮기지 않는다(World::MoveFlyingMob). 스크립트가 SetFlying 으로 정한다
     bool flying = false;

@@ -1,5 +1,6 @@
-// LoomZero 적 탄·피격 판정·포대·비행 잡몹 테스트: 적 탄과 지형·무적·우선순위·화면 밖 정리, 플레이어·잡몹 피격 슬라이스, 막기와 튕김,
-// 포대 사격·시야·열림 애니메이션, 비행 물리와 WaitFlyTo, Flyer 행동·쓰러뜨리기·베기 높이
+// LoomZero 적 탄·피격 판정·포대·비행 잡몹·방패병 테스트: 적 탄과 지형·무적·우선순위·화면 밖 정리, 플레이어·잡몹 피격 슬라이스, 막기와 튕김,
+// 포대 사격·시야·열림 애니메이션, 비행 물리와 WaitFlyTo, Flyer 행동·쓰러뜨리기·베기 높이, 앞쪽 막기(샷·베기·Guarded 이벤트),
+// 방패병 방패 부수기·사격 틈·다시 시작·낭떠러지·돌아서기
 
 #include "LoomZeroTestSupport.h"
 
@@ -1469,19 +1470,38 @@ constexpr float kFlyerFloorTop = 11.0f * kTileSize;
 // 덤비게 할 때 플레이어 몸통 왼쪽 끝을 둘 칸. Flyer 가 플레이어 양쪽 위로 오갈 자리가 트여 있다(자리 잡기 값)
 constexpr int kFlyerNearTx = 12;
 
-// Flyer.loom 의 'const <형> name = <수>;' 값. 시험이 스크립트 상수를 옮겨 적지 않고 원본에서 읽는다. 못 찾으면 NaN
-float FlyerConst(std::string_view name) {
-    std::ifstream file(fs::path(LOOM_LOOMZERO_DIR) / "Scripts" / "Enemies" / "Flyer.loom", std::ios::binary);
+// Scripts/Enemies/<script>.loom 의 'const <형> name = <수>;' 값. 시험이 스크립트 상수를 옮겨 적지 않고 원본에서 읽는다. 못 찾으면 NaN 이다.
+// 초 리터럴(수 뒤에 s)이면 seconds 가 참이고 value 는 초다
+struct ScriptNumber {
+    float value = std::nanf("");
+    bool seconds = false;
+};
+ScriptNumber EnemyNumber(std::string_view script, std::string_view name) {
+    std::ifstream file(fs::path(LOOM_LOOMZERO_DIR) / "Scripts" / "Enemies" / (std::string(script) + ".loom"), std::ios::binary);
     const std::string text((std::istreambuf_iterator<char>(file)), std::istreambuf_iterator<char>());
     for (const char* type : {"float", "int"}) {
         const std::string key = "const " + std::string(type) + " " + std::string(name) + " = ";
         const size_t at = text.find(key);
         if (at != std::string::npos) {
-            return std::strtof(text.c_str() + at + key.size(), nullptr);
+            char* end = nullptr;
+            ScriptNumber n;
+            n.value = std::strtof(text.c_str() + at + key.size(), &end);
+            n.seconds = end != nullptr && *end == 's';
+            return n;
         }
     }
-    return std::nanf("");
+    return {};
 }
+float EnemyConst(std::string_view script, std::string_view name) { return EnemyNumber(script, name).value; }
+// 틱 수 상수. 초 리터럴이면 가장 가까운 틱 수로 바꾼다. 못 찾으면 -1
+int EnemyTicks(std::string_view script, std::string_view name) {
+    const ScriptNumber n = EnemyNumber(script, name);
+    if (std::isnan(n.value)) {
+        return -1;
+    }
+    return n.seconds ? framework::SecondsToTicks(n.value) : static_cast<int>(n.value);
+}
+float FlyerConst(std::string_view name) { return EnemyConst("Flyer", name); }
 
 // 실제 스크립트·시트로 kFlyerRoom 에 띄우고 Flyer 하나가 나와 비행을 켤 때까지 돌린다. 플레이어는 맞아도 체력이 줄지 않는다(godMode)
 bool MakeFlyerWorld(loomzero::World& world, std::string& reason, bool god = true) {
@@ -1763,6 +1783,665 @@ bool RunFlyerSlashReachTest(std::string& reason) {
     return NoRuntimeErrors(world.RuntimeErrors(), reason);
 }
 
+// --- 앞쪽 막기(GuardSide.Front)와 방패병 ------------------------------------------------------------------------
+
+// 시험이 정하는 앞쪽 막기 잡몹(kFrontGuardScript)의 막기·보는 쪽과, 그 잡몹들이 받은 Guarded 이벤트 kind 를 받은 순서대로 적은 기록
+struct FrontGuardOrder {
+    bool on = true;
+    int facing = -1;
+    std::vector<int64_t> guarded;
+};
+
+// Walker 자리에 띄우는 앞쪽 막기 잡몹. 틱마다 FrontGuardOrder 대로 막기를 켜고 끄고 보는 쪽을 맞추며, Guarded 를 받으면 kind 를 적는다.
+// 체력은 시험 중 쓰러지지 않을 만큼 크게 잡은 자리 잡기 값이다
+constexpr std::string_view kFrontGuardScript = R"(
+script Walker
+{
+    on Guarded(int kind)
+    {
+        ReportGuarded(kind);
+    }
+
+    initial state Idle
+    {
+        enter
+        {
+            SetHp(100000);
+            SetGuardSide(GuardSide.Front);
+        }
+
+        update
+        {
+            SetGuard(OrderGuard());
+            if (self.Facing != OrderFacing())
+            {
+                Turn();
+            }
+        }
+    }
+}
+)";
+
+// 앞쪽 막기 시험 방. 바닥 잡몹이 튕긴 샷(뒤쪽 위로 45도)이 원웨이 발판 위 잡몹을 지난다(포대 튕김 시험과 같은 배치)
+constexpr std::string_view kFrontDeflectRoom =
+    "####################\n"
+    "#..................#\n"
+    "#..................#\n"
+    "#..................#\n"
+    "#..................#\n"
+    "#.........w........#\n"
+    "#.........=........#\n"
+    "#..................#\n"
+    "#.P..........w.....#\n"
+    "####################\n";
+
+// 실제 Player 스크립트에 kFrontGuardScript 를 Walker 로 붙인 모듈로 room 과 시트를 띄우고, 플레이어가 바닥에 선 뒤 잡몹이 막기와 보는 쪽을
+// 맞추게 한 틱 더 둔다
+bool MakeFrontGuardWorld(loomzero::World& world, FrontGuardOrder& order, std::string_view room, std::string& reason) {
+    std::ifstream file(fs::path(LOOM_LOOMZERO_DIR) / "Scripts" / "Player" / "Player.loom", std::ios::binary);
+    if (!file) {
+        reason = "Player.loom 을 열지 못했다";
+        return false;
+    }
+    std::string module((std::istreambuf_iterator<char>(file)), std::istreambuf_iterator<char>());
+    module += kFrontGuardScript;
+    module += kDummyTurretScript;
+    module += kDummyFlyerScript;
+    module += kDummyShieldGuardScript;
+    module += kDummyBossScript;
+    module += kDummyPracticeScript;
+    module += DummyGimmickScripts();
+    loom::Host& host = world.Host();
+    host.Bind("OrderGuard", [&order]() { return order.on; });
+    host.Bind("OrderFacing", [&order]() { return static_cast<int64_t>(order.facing); });
+    host.Bind("ReportGuarded(kind)", [&order](int64_t kind) { order.guarded.push_back(kind); });
+    std::string err;
+    if (!world.LoadSource(module, err) || !world.LoadRoomText("test", room, err) || !world.LoadSprites(LoomZeroAssets(), err)) {
+        reason = err;
+        return false;
+    }
+    if (!StepUntilGrounded(world, Hold(0))) {
+        reason = "검사 배치가 틀렸다: 플레이어가 바닥에 서지 않았다";
+        return false;
+    }
+    world.Step(Hold(0));
+    return true;
+}
+
+constexpr int64_t StrikeValue(loomzero::StrikeKind kind) { return static_cast<int64_t>(kind); }
+
+// charged 인 플레이어 샷이 처음 튕긴 틱까지 손을 놓고 돌린다. 그 틱에 막은 잡몹 guard 는 체력·피격 번쩍임이 그대로이고 막기 번쩍임이 막 켜졌으며,
+// 방패 면(보는 쪽 피격 판정 끝)에 튕김 불꽃 하나와 튕김 소리 하나가 났고, 샷은 뒤쪽 위로 날아가야 한다
+bool StepUntilFrontDeflect(loomzero::World& world, const loomzero::Mob& guard, bool charged, std::string& reason) {
+    const int hp = guard.hp;
+    for (int t = 0; t < kTickLimit; ++t) {
+        const std::vector<loomzero::Sfx> sfx = StepSfx(world, Hold(0));
+        const auto shot = std::find_if(world.Shots().begin(), world.Shots().end(),
+                                       [charged](const loomzero::Shot& s) { return s.deflected && s.charged == charged; });
+        if (shot == world.Shots().end()) {
+            continue;
+        }
+        const std::vector<loomzero::HitSpark> sparks = NewSparks(world, loomzero::HitSparkKind::Deflect);
+        const loomzero::HitBox hurt = world.MobHurtBox(guard);
+        const float face = guard.body.facing > 0 ? Right(hurt) : Left(hurt);
+        if (sparks.size() != 1 || std::fabs(sparks[0].x - face) > kEps || CountSfx(sfx, loomzero::Sfx::Deflect) != 1) {
+            reason = std::string(charged ? "차지샷" : "일반 샷") + "이 튕긴 틱에 방패 면에 튕김 불꽃·소리가 하나씩 나지 않았다: " + SfxList(sfx);
+            return false;
+        }
+        if (guard.hp != hp || guard.flashTicks != 0 || guard.guardFlashTicks != kTuning.guardFlashTicks || shot->vx * guard.body.facing <= 0.0f ||
+            shot->vy >= 0.0f) {
+            reason = std::string(charged ? "차지샷" : "일반 샷") + "이 피해 없이 막기 번쩍임과 함께 뒤쪽 위로 튕기지 않았다";
+            return false;
+        }
+        return true;
+    }
+    reason = std::string(charged ? "차지샷" : "일반 샷") + "이 앞쪽 막기에 튕기지 않았다";
+    return false;
+}
+
+// 화면의 플레이어 샷이 모두 사라질 때까지 돌린다. 샷이 몸통 other 를 지나갔으면 crossed 를 켠다
+bool StepUntilShotsGone(loomzero::World& world, const loomzero::Body& other, bool& crossed) {
+    for (int t = 0; t < kTickLimit && !world.Shots().empty(); ++t) {
+        world.Step(Hold(0));
+        for (const loomzero::Shot& s : world.Shots()) {
+            crossed = crossed || framework::CircleBoxOverlap(s, other);
+        }
+    }
+    return world.Shots().empty();
+}
+
+// 앞쪽 막기는 보는 쪽에서 온 일반 샷·차지샷을 피해 없이 튕기고, 튕길 때마다 Guarded(Shot·ChargedShot)를 한 번씩 받는다.
+// 튕긴 샷은 길에 있는 다른 잡몹(그 샷을 등 뒤에서 맞을 쪽을 본다)을 지나가도 맞히지 않고 Guarded 도 더 보내지 않는다
+bool RunFrontGuardDeflectsShotsTest(std::string& reason) {
+    loomzero::World world;
+    FrontGuardOrder order;
+    if (!MakeFrontGuardWorld(world, order, kFrontDeflectRoom, reason)) {
+        return false;
+    }
+    // 스폰 순서는 방 텍스트 위 줄부터다. 둘째가 바닥 잡몹이다
+    auto it = world.Mobs().begin();
+    const loomzero::Mob& upper = *it;
+    const loomzero::Mob& guard = *++it;
+    if (LiveMobs(world) != 2 || world.PlayerState().body.facing != 1 || !guard.guarded || guard.guardSide != loomzero::GuardSide::Front ||
+        guard.body.facing != -1 || upper.body.facing != -1) {
+        reason = "검사 배치가 틀렸다: 앞쪽 막기 잡몹 둘이 플레이어 쪽을 보고 막고 있지 않다";
+        return false;
+    }
+    const int hp0 = guard.hp;
+    const int upperHp0 = upper.hp;
+    bool crossedUpper = false;
+    world.Step(PressShot());
+    if (!StepUntilFrontDeflect(world, guard, false, reason) || !StepUntilShotsGone(world, upper.body, crossedUpper)) {
+        return false;
+    }
+    if (order.guarded != std::vector<int64_t>{StrikeValue(loomzero::StrikeKind::Shot)}) {
+        reason = "튕긴 일반 샷 하나에 Guarded(Shot)가 한 번 가지 않았다(" + std::to_string(order.guarded.size()) + " 번)";
+        return false;
+    }
+    // 차지샷. 모으기 시작하는 틱에 나간 일반 샷이 먼저 튕긴다
+    world.Step(PressShot());
+    for (int t = 0; t < kTickLimit && world.PlayerState().charge < 2; ++t) {
+        world.Step(HoldShot());
+    }
+    world.Step(Hold(0));
+    if (ChargedShots(world) != 1) {
+        reason = "다 모은 뒤 뗐는데 차지샷이 나가지 않았다";
+        return false;
+    }
+    if (!StepUntilFrontDeflect(world, guard, true, reason) || !StepUntilShotsGone(world, upper.body, crossedUpper)) {
+        return false;
+    }
+    if (!crossedUpper) {
+        reason = "검사가 의미 없다: 튕긴 샷이 위쪽 잡몹을 지나지 않았다";
+        return false;
+    }
+    world.Step(Hold(0));
+    const std::vector<int64_t> expected = {StrikeValue(loomzero::StrikeKind::Shot), StrikeValue(loomzero::StrikeKind::Shot),
+                                           StrikeValue(loomzero::StrikeKind::ChargedShot)};
+    if (order.guarded != expected) {
+        reason = "튕긴 샷마다 Guarded 가 한 번씩, 샷 종류대로 가지 않았다(" + std::to_string(order.guarded.size()) + " 번)";
+        return false;
+    }
+    if (guard.hp != hp0 || upper.hp != upperHp0) {
+        reason = "튕긴 샷이 잡몹을 맞혔다";
+        return false;
+    }
+    return NoRuntimeErrors(world.RuntimeErrors(), reason);
+}
+
+// 앞쪽 막기 시험 방. 플레이어 오른쪽 바닥에 잡몹 하나가 선다
+constexpr std::string_view kFrontGuardRoom =
+    "####################\n"
+    "#..................#\n"
+    "#..................#\n"
+    "#..................#\n"
+    "#..................#\n"
+    "#..................#\n"
+    "#..................#\n"
+    "#..................#\n"
+    "#.P..........w.....#\n"
+    "####################\n";
+
+// 앞쪽 막기를 등지고 온 일반 샷·차지샷과, 막기를 끈 잡몹의 앞에서 온 샷은 피해를 주고 Guarded 를 보내지 않는다
+bool RunFrontGuardBackShotTest(std::string& reason) {
+    loomzero::World world;
+    FrontGuardOrder order;
+    if (!MakeFrontGuardWorld(world, order, kFrontGuardRoom, reason)) {
+        return false;
+    }
+    const loomzero::Mob& guard = FirstMob(world);
+    order.facing = 1;
+    world.Step(Hold(0));
+    if (LiveMobs(world) != 1 || !guard.guarded || guard.body.facing != 1 || world.PlayerState().body.facing != 1) {
+        reason = "검사 배치가 틀렸다: 앞쪽 막기 잡몹이 플레이어를 등지고 막고 있지 않다";
+        return false;
+    }
+    // 일반 샷 하나를 쏘고 사라질 때까지 돌려 체력이 그 피해만큼 줄었는지 본다
+    auto shotHits = [&world, &guard](std::string& why, const char* what) {
+        const int hp = guard.hp;
+        world.Step(PressShot());
+        for (int t = 0; t < kTickLimit && !world.Shots().empty(); ++t) {
+            world.Step(Hold(0));
+        }
+        if (guard.hp != hp - kTuning.shotDamage) {
+            why = std::string(what) + " 샷이 피해를 주지 않았다";
+            return false;
+        }
+        return true;
+    };
+    if (!shotHits(reason, "등 뒤에서 온")) {
+        return false;
+    }
+    // 등 뒤에서 온 차지샷. 모으기 시작하는 틱에 나간 일반 샷도 맞는다
+    const int hp = guard.hp;
+    world.Step(PressShot());
+    for (int t = 0; t < kTickLimit && world.PlayerState().charge < 2; ++t) {
+        world.Step(HoldShot());
+    }
+    world.Step(Hold(0));
+    for (int t = 0; t < kTickLimit && !world.Shots().empty(); ++t) {
+        world.Step(Hold(0));
+    }
+    if (guard.hp != hp - kTuning.shotDamage - kTuning.chargedShotDamage) {
+        reason = "등 뒤에서 온 차지샷이 피해를 주지 않았다";
+        return false;
+    }
+    // 막기를 끈 잡몹은 앞에서 온 샷에 맞는다. 차지샷 히트스톱이 풀려야 잡몹 스크립트가 돈다
+    order.on = false;
+    order.facing = -1;
+    for (int t = 0; t < kTickLimit && (guard.guarded || guard.body.facing != -1); ++t) {
+        world.Step(Hold(0));
+    }
+    if (guard.guarded || guard.body.facing != -1) {
+        reason = "검사 배치가 틀렸다: 잡몹이 막기를 끄고 플레이어 쪽을 보지 않는다";
+        return false;
+    }
+    if (!shotHits(reason, "막기를 끈 잡몹의 앞에서 온")) {
+        return false;
+    }
+    world.Step(Hold(0));
+    if (!order.guarded.empty()) {
+        reason = "맞은 샷이 Guarded 를 보냈다";
+        return false;
+    }
+    return NoRuntimeErrors(world.RuntimeErrors(), reason);
+}
+
+// 베기 한 번을 끝까지 돌리고(그 뒤 kStayTicks 를 더 둔다) 그동안 난 튕김 불꽃·튕김 소리·세이버 명중 소리 수와 히트스톱이 걸렸는지 센다
+struct SlashTally {
+    int deflectSparks = 0;
+    int deflectSfx = 0;
+    int saberHitSfx = 0;
+    bool hitstop = false;
+    float sparkX = 0.0f;
+};
+SlashTally SlashOnce(loomzero::World& world) {
+    SlashTally tally;
+    auto step = [&world, &tally](const loomzero::Input& input) {
+        const std::vector<loomzero::Sfx> sfx = StepSfx(world, input);
+        const std::vector<loomzero::HitSpark> sparks = NewSparks(world, loomzero::HitSparkKind::Deflect);
+        if (!sparks.empty()) {
+            tally.sparkX = sparks.front().x;
+        }
+        tally.deflectSparks += static_cast<int>(sparks.size());
+        tally.deflectSfx += CountSfx(sfx, loomzero::Sfx::Deflect);
+        tally.saberHitSfx += CountSfx(sfx, loomzero::Sfx::SaberHit);
+        tally.hitstop = tally.hitstop || world.HitstopTicks() > 0;
+    };
+    step(PressAttack());
+    for (int t = 0; t < kTickLimit && world.IsSwinging(); ++t) {
+        step(Hold(0));
+    }
+    for (int t = 0; t < kStayTicks; ++t) {
+        step(Hold(0));
+    }
+    return tally;
+}
+
+// 앞쪽 막기는 보는 쪽에 선 플레이어의 베기를 피해·히트스톱 없이 막고, 베기 상자가 여러 틱 겹쳐도 한 베기에 Guarded(Slash)를 한 번만 보낸다.
+// 막을 때 방패 면에 튕김 불꽃 하나와 튕김 소리 하나가 난다. 등 뒤에 선 플레이어의 베기와, 막기를 끈 잡몹을 앞에서 벤 베기는 피해를 준다
+bool RunFrontGuardSlashTest(std::string& reason) {
+    loomzero::World world;
+    FrontGuardOrder order;
+    if (!MakeFrontGuardWorld(world, order, kSlashRoom, reason)) {
+        return false;
+    }
+    const loomzero::Mob& guard = FirstMob(world);
+    if (LiveMobs(world) != 1 || !guard.guarded || guard.body.facing != -1 || world.PlayerState().body.facing != 1 ||
+        world.PlayerState().body.x >= guard.body.x) {
+        reason = "검사 배치가 틀렸다: 앞쪽 막기 잡몹이 왼쪽에 선 플레이어를 보고 막고 있지 않다";
+        return false;
+    }
+    const int hp = guard.hp;
+    for (int n = 1; n <= 2; ++n) {
+        const SlashTally tally = SlashOnce(world);
+        const float face = Left(world.MobHurtBox(guard));
+        if (guard.hp != hp || tally.hitstop || tally.saberHitSfx != 0) {
+            reason = "앞에서 벤 베기가 막히지 않고 피해나 히트스톱, 세이버 명중 소리를 냈다";
+            return false;
+        }
+        if (tally.deflectSparks != 1 || tally.deflectSfx != 1 || std::fabs(tally.sparkX - face) > kEps) {
+            reason = "막힌 베기 하나에 방패 면의 튕김 불꽃·소리가 하나씩 나지 않았다(" + std::to_string(tally.deflectSparks) + ", " +
+                     std::to_string(tally.deflectSfx) + ")";
+            return false;
+        }
+        if (order.guarded != std::vector<int64_t>(static_cast<size_t>(n), StrikeValue(loomzero::StrikeKind::Slash))) {
+            reason = "막힌 베기 " + std::to_string(n) + " 번에 Guarded(Slash)가 " + std::to_string(n) + " 번 가지 않았다(" +
+                     std::to_string(order.guarded.size()) + " 번)";
+            return false;
+        }
+    }
+    order.facing = 1;
+    world.Step(Hold(0));
+    if (guard.body.facing != 1 || !CheckSingleSlash(world, reason)) {
+        reason = "등 뒤에서 벤 베기: " + reason;
+        return false;
+    }
+    order.on = false;
+    order.facing = -1;
+    world.Step(Hold(0));
+    if (guard.guarded || guard.body.facing != -1 || !CheckSingleSlash(world, reason)) {
+        reason = "막기를 끈 잡몹을 앞에서 벤 베기: " + reason;
+        return false;
+    }
+    world.Step(Hold(0));
+    if (order.guarded.size() != 2) {
+        reason = "맞은 베기가 Guarded 를 보냈다";
+        return false;
+    }
+    return NoRuntimeErrors(world.RuntimeErrors(), reason);
+}
+
+// 방패병 시험 방. 플레이어 오른쪽 바닥에 방패병이 선다
+constexpr std::string_view kShieldGuardRoom =
+    "####################\n"
+    "#..................#\n"
+    "#..................#\n"
+    "#..................#\n"
+    "#..................#\n"
+    "#..................#\n"
+    "#..................#\n"
+    "#..................#\n"
+    "#.P.......s........#\n"
+    "####################\n";
+
+// 실제 스크립트·시트로 room 에 띄우고 방패병 하나가 나와 앞쪽 막기를 켤 때까지 돌린다. 플레이어는 맞아도 체력이 줄지 않는다(godMode)
+bool MakeShieldGuardWorld(loomzero::World& world, std::string_view room, std::string& reason) {
+    if (!MakeWorld(world, room, reason)) {
+        return false;
+    }
+    world.MutablePractice().godMode = true;
+    if (!StepUntilGrounded(world, Hold(0))) {
+        reason = "검사 배치가 틀렸다: 플레이어가 바닥에 서지 않았다";
+        return false;
+    }
+    world.Step(Hold(0));
+    if (LiveMobs(world) != 1 || world.MobScript(FirstMob(world)) != "ShieldGuard" || !FirstMob(world).guarded ||
+        FirstMob(world).guardSide != loomzero::GuardSide::Front) {
+        reason = "검사 배치가 틀렸다: 방패병이 하나 나와 앞쪽 막기를 켜지 않았다";
+        return false;
+    }
+    return true;
+}
+
+// 플레이어를 방패병 앞(보는 쪽) 바닥에, 몸통 앞끝을 방패병 몸통 앞끝에서 gap 만큼 떨어뜨려 세운다(gap 이 음수면 겹친다)
+void PlacePlayerBeforeGuard(loomzero::World& world, float gap) {
+    const loomzero::Body& g = FirstMob(world).body;
+    const float top = Bottom(g) - kTuning.playerHeight;
+    if (g.facing < 0) {
+        PlacePlayer(world, Left(g) - gap - kTuning.playerWidth, top);
+    } else {
+        PlacePlayer(world, Right(g) + gap, top);
+    }
+}
+
+// 방패병이 한 번 쏘고 방패를 다시 들 때까지 돌린다. 쏘는 거리 안(RANGE 의 절반 앞)에 서서 기다린다.
+// 다시 든 틱부터 FIRE_COOLDOWN 동안은 막은 채로 걸으므로, 막고 있어야 하는 시험을 사격 주기와 상관없이 그 뒤에 한다
+bool WaitFireCycle(loomzero::World& world, std::string& reason) {
+    const loomzero::Mob& guard = FirstMob(world);
+    const float range = EnemyConst("ShieldGuard", "RANGE");
+    if (std::isnan(range)) {
+        reason = "ShieldGuard.loom 에서 RANGE 를 읽지 못했다";
+        return false;
+    }
+    PlacePlayerBeforeGuard(world, range * 0.5f);
+    for (int t = 0; t < kTickLimit && guard.guarded; ++t) {
+        world.Step(Hold(0));
+    }
+    for (int t = 0; t < kTickLimit && !guard.guarded; ++t) {
+        world.Step(Hold(0));
+    }
+    if (!guard.guarded) {
+        reason = "가까이 선 플레이어에게 방패병이 방패를 내렸다가 다시 들지 않았다";
+        return false;
+    }
+    return true;
+}
+
+// 방패병의 앞쪽 막기를 앞에서 베어 부순다. 방패병이 막고 있는 동안 몸통에 조금 겹쳐 베고, 막힌 다음 틱에 막기가 꺼지고 stagger 를 트는지 본다
+bool BreakShield(loomzero::World& world, std::string& reason) {
+    const loomzero::Mob& guard = FirstMob(world);
+    const int hp = guard.hp;
+    PlacePlayerBeforeGuard(world, -2.0f);
+    world.Step(PressAttack());
+    bool blocked = false;
+    for (int t = 0; t < kTickLimit && world.IsSwinging() && !blocked; ++t) {
+        blocked = !NewSparks(world, loomzero::HitSparkKind::Deflect).empty();
+        if (!blocked) {
+            if (!guard.guarded) {
+                reason = "검사 배치가 틀렸다: 베기가 닿기 전에 방패병이 막기를 껐다";
+                return false;
+            }
+            world.Step(Hold(0));
+        }
+    }
+    if (!blocked) {
+        reason = "앞에서 벤 베기가 방패에 막히지 않았다";
+        return false;
+    }
+    world.Step(Hold(0));
+    if (guard.guarded || guard.anim.animator.Current() != "stagger" || guard.hp != hp) {
+        reason = "앞에서 벤 베기가 피해 없이 방패를 부수지 않았다(막기가 꺼지고 stagger 를 틀어야 한다)";
+        return false;
+    }
+    return true;
+}
+
+// 방패병은 앞에서 온 샷을 튕기고, 앞에서 벤 베기에는 피해 없이 방패를 잃는다. 휘청인 뒤로는 다시 막지 않고, 앞에서 쏜 샷에 맞는다
+bool RunShieldGuardBreakTest(std::string& reason) {
+    loomzero::World world;
+    if (!MakeShieldGuardWorld(world, kShieldGuardRoom, reason)) {
+        return false;
+    }
+    const loomzero::Mob& guard = FirstMob(world);
+    if (!WaitFireCycle(world, reason)) {
+        return false;
+    }
+    const int hp0 = guard.hp;
+    PlacePlayerBeforeGuard(world, kTileSize * 2.0f);
+    world.Step(PressShot());
+    bool deflected = false;
+    for (int t = 0; t < kTickLimit && !world.Shots().empty() && !deflected; ++t) {
+        world.Step(Hold(0));
+        deflected = std::any_of(world.Shots().begin(), world.Shots().end(), [](const loomzero::Shot& s) { return s.deflected; });
+    }
+    if (!deflected || guard.hp != hp0) {
+        reason = "방패병이 앞에서 온 샷을 피해 없이 튕기지 않았다";
+        return false;
+    }
+    if (!BreakShield(world, reason)) {
+        return false;
+    }
+    // 휘청임이 끝나고 걷기와 사격(막기를 내리는 자리)을 한 번 넘게 거친 뒤에도 막기는 다시 켜지지 않는다
+    PlacePlayerBeforeGuard(world, EnemyConst("ShieldGuard", "RANGE") * 0.5f);
+    bool fired = false;
+    for (int t = 0; t < kTickLimit && (!fired || guard.anim.animator.Current() == "shoot"); ++t) {
+        world.Step(Hold(0));
+        fired = fired || guard.anim.animator.Current() == "shoot";
+        if (guard.guarded) {
+            reason = "방패를 잃은 방패병이 다시 막았다";
+            return false;
+        }
+    }
+    if (!fired) {
+        reason = "방패를 잃은 방패병이 쏘지 않았다";
+        return false;
+    }
+    PlacePlayerBeforeGuard(world, kTileSize * 2.0f);
+    const int hp = guard.hp;
+    world.Step(PressShot());
+    for (int t = 0; t < kTickLimit && !world.Shots().empty(); ++t) {
+        world.Step(Hold(0));
+    }
+    if (guard.hp != hp - kTuning.shotDamage) {
+        reason = "방패를 잃은 방패병이 앞에서 온 샷에 맞지 않았다";
+        return false;
+    }
+    return NoRuntimeErrors(world.RuntimeErrors(), reason);
+}
+
+// 방패병이 쏘려고 방패를 내린 동안(막기를 끈 동안)은 앞에서 쏜 샷이 맞는다. 쏜 뒤에는 방패를 다시 든다
+bool RunShieldGuardLoweredTest(std::string& reason) {
+    loomzero::World world;
+    if (!MakeShieldGuardWorld(world, kShieldGuardRoom, reason)) {
+        return false;
+    }
+    const loomzero::Mob& guard = FirstMob(world);
+    const float range = EnemyConst("ShieldGuard", "RANGE");
+    if (std::isnan(range)) {
+        reason = "ShieldGuard.loom 에서 RANGE 를 읽지 못했다";
+        return false;
+    }
+    // 쏘는 거리 안, 샷이 금방 닿는 자리에 선다
+    PlacePlayerBeforeGuard(world, range * 0.5f);
+    for (int t = 0; t < kTickLimit && guard.guarded; ++t) {
+        world.Step(Hold(0));
+    }
+    if (guard.guarded || guard.anim.animator.Current() != "shoot") {
+        reason = "가까이 선 플레이어에게 방패병이 방패를 내리고 쏘려 하지 않았다";
+        return false;
+    }
+    const int hp = guard.hp;
+    world.Step(PressShot());
+    bool loweredAtHit = false;
+    for (int t = 0; t < kTickLimit && !world.Shots().empty(); ++t) {
+        world.Step(Hold(0));
+        if (guard.hp != hp) {
+            loweredAtHit = !guard.guarded;
+            break;
+        }
+    }
+    if (guard.hp != hp - kTuning.shotDamage || !loweredAtHit) {
+        reason = "방패를 내린 방패병이 앞에서 온 샷에 맞지 않았다";
+        return false;
+    }
+    bool fired = false;
+    for (int t = 0; t < kTickLimit && !guard.guarded; ++t) {
+        world.Step(Hold(0));
+        fired = fired || !world.EnemyShots().empty();
+    }
+    if (!fired || !guard.guarded || guard.guardSide != loomzero::GuardSide::Front) {
+        reason = "방패를 내린 방패병이 쏜 뒤 방패를 다시 들지 않았다";
+        return false;
+    }
+    return NoRuntimeErrors(world.RuntimeErrors(), reason);
+}
+
+// 방패를 잃은 방패병도 다시 시작하면 새로 띄워져 방패를 든다(방패를 잃은 방패병은 다시 막지 않는다. shield_guard_break 가 본다)
+bool RunShieldGuardRespawnTest(std::string& reason) {
+    loomzero::World world;
+    if (!MakeShieldGuardWorld(world, kShieldGuardRoom, reason) || !WaitFireCycle(world, reason) || !BreakShield(world, reason)) {
+        return false;
+    }
+    world.MutablePractice().godMode = false;
+    world.SetPlayerHp(1);
+    OverlapPlayerWithMob(world);
+    bool died = false;
+    for (int t = 0; t < kTickLimit; ++t) {
+        const bool deadBefore = world.PlayerState().deadTicks > 0;
+        world.Step(Hold(0));
+        died = died || world.PlayerState().deadTicks > 0;
+        if (deadBefore && world.PlayerState().deadTicks == 0) {
+            world.Step(Hold(0));
+            const loomzero::Mob& guard = FirstMob(world);
+            if (LiveMobs(world) != 1 || world.MobScript(guard) != "ShieldGuard" || !guard.guarded || guard.guardSide != loomzero::GuardSide::Front) {
+                reason = "다시 시작한 뒤 방패병이 새로 띄워져 방패를 들지 않았다";
+                return false;
+            }
+            return NoRuntimeErrors(world.RuntimeErrors(), reason);
+        }
+    }
+    reason = died ? "쓰러진 뒤 다시 시작하지 않았다" : "방패병 몸통에 닿아 쓰러지지 않았다";
+    return false;
+}
+
+// 방패병 낭떠러지 시험 방. 방패병은 높은 단 위에, 플레이어는 단 왼쪽 아래 바닥에 선다
+constexpr std::string_view kShieldGuardLedgeRoom =
+    "####################\n"
+    "#..................#\n"
+    "#..................#\n"
+    "#..................#\n"
+    "#..................#\n"
+    "#..................#\n"
+    "#........s.........#\n"
+    "#.......#########..#\n"
+    "#.P.....#########..#\n"
+    "####################\n";
+constexpr float kShieldGuardLedgeTop = 7.0f * kTileSize;
+constexpr float kShieldGuardLedgeX = 8.0f * kTileSize;
+
+// 방패병은 플레이어 쪽으로 걷다가 낭떠러지 앞에서 멈춰 서고 떨어지지 않는다. 막은 채 걸으면 guard, 막은 채 서면 guardidle 을 튼다
+bool RunShieldGuardLedgeTest(std::string& reason) {
+    loomzero::World world;
+    if (!MakeShieldGuardWorld(world, kShieldGuardLedgeRoom, reason)) {
+        return false;
+    }
+    const loomzero::Mob& guard = FirstMob(world);
+    bool walkedGuarded = false;
+    bool stoodGuarded = false;
+    for (int t = 0; t < kTickLimit && !stoodGuarded; ++t) {
+        world.Step(Hold(0));
+        if (!guard.body.grounded || std::fabs(Bottom(guard.body) - kShieldGuardLedgeTop) > kEps) {
+            reason = "방패병이 낭떠러지에서 떨어졌다";
+            return false;
+        }
+        const std::string_view tag = guard.anim.animator.Current();
+        if (guard.guarded && guard.walkSpeed != 0.0f && guard.body.vx != 0.0f) {
+            walkedGuarded = true;
+            if (tag != "guard") {
+                reason = "막은 채 걷는 방패병이 guard 를 틀지 않았다: " + std::string(tag);
+                return false;
+            }
+        }
+        // 사격을 마치고 다시 막는 틱에도 걷기 속도가 잠깐 0 이므로 낭떠러지 한 칸 안에서 선 것만 센다
+        stoodGuarded = walkedGuarded && guard.guarded && guard.walkSpeed == 0.0f && guard.anim.scripted == loomzero::AnimOverride::None &&
+                       Left(guard.body) < kShieldGuardLedgeX + kTileSize;
+        if (stoodGuarded && tag != "guardidle") {
+            reason = "막은 채 선 방패병이 guardidle 을 틀지 않았다: " + std::string(tag);
+            return false;
+        }
+    }
+    if (!stoodGuarded || guard.body.facing != -1) {
+        reason = "방패병이 플레이어 쪽으로 걷다가 낭떠러지 앞에서 막은 채 멈춰 서지 않았다";
+        return false;
+    }
+    for (int t = 0; t < kStayTicks; ++t) {
+        world.Step(Hold(0));
+        if (!guard.body.grounded || std::fabs(Bottom(guard.body) - kShieldGuardLedgeTop) > kEps) {
+            reason = "멈춰 선 방패병이 낭떠러지에서 떨어졌다";
+            return false;
+        }
+    }
+    return NoRuntimeErrors(world.RuntimeErrors(), reason);
+}
+
+// 플레이어가 등 뒤로 넘어가면 방패병은 TURN_DELAY 틱 동안 줄곧 등 뒤에 있은 뒤에야 돌아선다
+bool RunShieldGuardTurnDelayTest(std::string& reason) {
+    loomzero::World world;
+    if (!MakeShieldGuardWorld(world, kShieldGuardRoom, reason)) {
+        return false;
+    }
+    const loomzero::Mob& guard = FirstMob(world);
+    const int delay = EnemyTicks("ShieldGuard", "TURN_DELAY");
+    if (delay <= 1 || guard.body.facing != -1) {
+        reason = "검사 배치가 틀렸다: TURN_DELAY 를 읽지 못했거나 방패병이 플레이어 쪽을 보지 않는다";
+        return false;
+    }
+    // 방패병 등 뒤(오른쪽) 바닥으로 옮긴다
+    const loomzero::Body& g = guard.body;
+    PlacePlayer(world, Right(g) + kTileSize * 2.0f, Bottom(g) - kTuning.playerHeight);
+    int ticks = 0;
+    while (ticks < kTickLimit && guard.body.facing == -1) {
+        world.Step(Hold(0));
+        ++ticks;
+    }
+    if (ticks != delay) {
+        reason = "방패병이 등 뒤의 플레이어에게 TURN_DELAY(" + std::to_string(delay) + " 틱) 만에 돌아서지 않았다(" + std::to_string(ticks) + " 틱)";
+        return false;
+    }
+    return NoRuntimeErrors(world.RuntimeErrors(), reason);
+}
+
 }  // namespace
 
 void RunLoomZeroEnemyTests(int& passed, int& failed) {
@@ -1789,4 +2468,12 @@ void RunLoomZeroEnemyTests(int& passed, int& failed) {
     RunTest("LoomZero/flyer_hovers_and_shoots", RunFlyerHoversAndShootsTest, passed, failed);
     RunTest("LoomZero/flyer_shot_down", RunFlyerShotDownTest, passed, failed);
     RunTest("LoomZero/flyer_slash_reach", RunFlyerSlashReachTest, passed, failed);
+    RunTest("LoomZero/front_guard_deflects_shots", RunFrontGuardDeflectsShotsTest, passed, failed);
+    RunTest("LoomZero/front_guard_back_shot", RunFrontGuardBackShotTest, passed, failed);
+    RunTest("LoomZero/front_guard_slash", RunFrontGuardSlashTest, passed, failed);
+    RunTest("LoomZero/shield_guard_break", RunShieldGuardBreakTest, passed, failed);
+    RunTest("LoomZero/shield_guard_lowered", RunShieldGuardLoweredTest, passed, failed);
+    RunTest("LoomZero/shield_guard_respawn", RunShieldGuardRespawnTest, passed, failed);
+    RunTest("LoomZero/shield_guard_ledge", RunShieldGuardLedgeTest, passed, failed);
+    RunTest("LoomZero/shield_guard_turn_delay", RunShieldGuardTurnDelayTest, passed, failed);
 }

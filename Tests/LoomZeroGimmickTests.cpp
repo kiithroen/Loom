@@ -1179,6 +1179,7 @@ bool RunBreakableSlashOnceTest(std::string& reason) {
     module += kDummyWalkerScript;
     module += kDummyTurretScript;
     module += kDummyFlyerScript;
+    module += kDummyShieldGuardScript;
     module += kDummyBossScript;
     module += kDummyPracticeScript;
     for (const loomzero::GimmickKind& kind : loomzero::GimmickKinds()) {

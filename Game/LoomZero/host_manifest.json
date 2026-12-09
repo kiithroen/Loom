@@ -2,6 +2,10 @@
   "version": 1,
   "enums": [
     {
+      "name": "GuardSide",
+      "members": { "All": 0, "Front": 1 }
+    },
+    {
       "name": "ShotKind",
       "members": { "Normal": 0, "Hard": 1 }
     },
@@ -926,6 +930,17 @@
       "name": "SetGuard",
       "params": ["bool"],
       "paramNames": ["on"],
+      "variadic": false,
+      "returns": null,
+      "waits": false,
+      "property": false,
+      "objectMember": false,
+      "formatParam": -1
+    },
+    {
+      "name": "SetGuardSide",
+      "params": ["int"],
+      "paramNames": ["side"],
       "variadic": false,
       "returns": null,
       "waits": false,

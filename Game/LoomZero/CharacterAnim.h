@@ -42,6 +42,9 @@ struct CharacterAnim {
 inline constexpr std::string_view kPlayerSheet = "Player";
 // 잡몹 시트에 이 태그가 있으면 체력이 절반 이하일 때 태그 첫 프레임을 몸 위에 겹쳐 그린다(보스 갑각의 금)
 inline constexpr std::string_view kDamagedOverlayTag = "cracks";
+// 잡몹 시트에 이 태그가 있으면 막는 동안 막기 번쩍임 틱(Mob::guardFlashTicks)이 남아 있을 때 태그 첫 프레임을 흰 실루엣으로 겹쳐 그린다(방패 번쩍임).
+// 태그 프레임에는 막기 태그(guard·guardidle) 프레임과 같은 자리에 방패만 그린다
+inline constexpr std::string_view kGuardFlashTag = "guardflash";
 // 공격 상자 이름(플레이어·잡몹 시트 공통). 같은 이름 이벤트(셀 사용자 데이터)가 있는 프레임에서만 켜진다.
 // 플레이어의 켜진 상자는 닿은 잡몹을 베고, 잡몹의 켜진 상자는 닿은 플레이어에게 접촉 피해를 준다
 inline constexpr std::string_view kAttackBox = "attack";
@@ -61,7 +64,8 @@ bool LoadCharacterSheets(const std::filesystem::path& dir, std::vector<Character
 
 // 플레이어 상태로 고른 태그. 피격 → 대시 → 벽 미끄럼 → 공중(오르면 jump, 내리면 fall) → 달리기 → 서기 순으로 먼저 맞는 것이다
 std::string_view PlayerAnimTag(const Player& player);
-// 잡몹 상태로 고른 태그. 막기(guard) → 공중(air) → 걷기(walk) → 서기(idle) 순으로 조건이 맞고 set 에 있는 첫 태그다
+// 잡몹 상태로 고른 태그. 막기(멈춰 있으면 guardidle, 아니면 guard) → 공중(air) → 걷기(walk) → 서기(idle) 순으로 조건이 맞고 set 에 있는 첫 태그다.
+// 멈춰 막는데 guardidle 이 없으면 guard 를 쓴다
 std::string_view MobAnimTag(const Mob& mob, const framework::SpriteAnimSet& set);
 
 // 스크립트 동사가 tag 를 mode(None 이 아니다)로 덮어 튼다. Once 는 태그에 repeat 가 있으면 그만큼, 없으면 한 바퀴 돈다.

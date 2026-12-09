@@ -510,6 +510,15 @@ void World::StrikeGimmick(const Gimmick& g, StrikeKind kind) {
     }
 }
 
+void World::GuardHit(Mob& mob, StrikeKind kind) {
+    mob.guardFlashTicks = kTuning.guardFlashTicks;
+    loom::Scheduler* sched = runtime_.Scheduler();
+    if (sched && mob.instance >= 0 && sched->IsAlive(mob.instance)) {
+        const loom::Value arg = loom::Value::Int(static_cast<int64_t>(kind));
+        sched->SendEvent(mob.instance, "Guarded", {&arg, 1});
+    }
+}
+
 bool World::IsSwinging() const {
     const Player& p = player_;
     const framework::SpriteAnimator& anim = p.anim.animator;
@@ -593,11 +602,14 @@ SfxLoop World::CurrentLoop() const {
     }
 }
 
-// 번쩍임·표식과 폭발의 남은 틱을 줄인다. 샷·베기보다 먼저 돌아서 이번 틱에 생긴 번쩍임·표식·폭발은 온전한 틱 수만큼 남는다
+// 번쩍임·막기 번쩍임·표식과 폭발의 남은 틱을 줄인다. 샷·베기보다 먼저 돌아서 이번 틱에 생긴 번쩍임·표식·폭발은 온전한 틱 수만큼 남는다
 void World::UpdateEffects() {
     for (Mob& mob : mobs_) {
         if (mob.flashTicks > 0) {
             --mob.flashTicks;
+        }
+        if (mob.guardFlashTicks > 0) {
+            --mob.guardFlashTicks;
         }
         if (mob.markTicks > 0) {
             --mob.markTicks;
