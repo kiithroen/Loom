@@ -19,7 +19,7 @@
 // 플레이어가 쓰러지면 실패다
 script Boss
 {
-    const string ROOM = "Boss";
+    const string ROOM = "S1Boss";
     const int TICK_LIMIT = 3000;
     // 보스 몸통 가운데와 플레이어 몸통 가운데의 가로 거리. FAR_GAP 은 보스가 달려오지도 물러나지도 않으면서 순서 표를 FAR_ORDER 로 고르는 거리,
     // FAR_TOLERANCE 는 그 거리를 맞췄다고 보는 오차, ADJUST_DASH 보다 많이 어긋나면 대시로 맞춘다

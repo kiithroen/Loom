@@ -1,11 +1,11 @@
-// pit 장면: FROM_ROOM 오른쪽 문 앞(위쪽 턱)에서 시작해 오른쪽으로 달려 PIT_ROOM 으로 넘어가고, 바닥 구덩이에 떨어져 쓰러진 뒤 방 입구에서 다시 시작한다.
+// pit 장면: FROM_ROOM 오른쪽 문 앞에서 시작해 오른쪽으로 달려 PIT_ROOM 으로 넘어가고, 바닥 구덩이에 떨어져 쓰러진 뒤 방 입구에서 다시 시작한다.
 // 첫 틱, 전환 스크롤, 구덩이로 떨어지는 동안 FALL_EVERY 틱마다, 쓰러진 틱의 DEATH_OFFSETS 틱 뒤, 다시 시작한 틱의 RESPAWN_OFFSETS 틱 뒤를 찍고
 // 마지막 장을 찍으면 끝낸다. 라벨은 틱, 로직 카메라 x·y, 쓰러져 있으면 다시 시작까지 남은 틱, 아니면 몸통 발 높이와 체력과 움직임 표식이다.
 // TICK_LIMIT 안에 체력이 가득한 채 구덩이로 쓰러지지 않거나, PIT_ROOM 에서 체력을 채워 다시 시작하지 않으면 실패다
 script Pit
 {
-    const string FROM_ROOM = "Shaft";
-    const string PIT_ROOM = "Stage3";
+    const string FROM_ROOM = "S1Hall";
+    const string PIT_ROOM = "S1Lift";
     const int FALL_EVERY = 4;
     const int[] DEATH_OFFSETS = { 0, 6, 12 };
     const int[] RESPAWN_OFFSETS = { 0, 10 };

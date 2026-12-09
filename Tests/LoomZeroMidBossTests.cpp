@@ -1,4 +1,4 @@
-// LoomZero 중간 보스 WallCannon 테스트: 실제 스크립트·시트·개발 방 MidBoss 로 방 데이터, 장갑 튕김, 코어 높이(점프 샷·점프 베기만 닿는다),
+// LoomZero 중간 보스 WallCannon 테스트: 실제 스크립트·시트·스테이지 1 아레나 S1Cannon 으로 방 데이터, 장갑 튕김, 코어 높이(점프 샷·점프 베기만 닿는다),
 // 내려치기 자리와 주먹, 주먹이 바닥에 놓인 확정 딜 타임, 주먹 땅 콤보와 브레이크 게이지, 탄막의 Hard 탄, 브레이크 중 멈춤과 회복 뒤 재개,
 // 처치 뒤 문 열림과 기록
 
@@ -12,7 +12,7 @@ using namespace loomzero_test;
 
 namespace {
 
-constexpr std::string_view kCannonRoom = "MidBoss";
+constexpr std::string_view kCannonRoom = "S1Cannon";
 constexpr std::string_view kCannonScript = "WallCannon";
 
 // Scripts/Bosses/WallCannon.loom 의 'const <형> name = <수>;' 값. 시험이 스크립트 상수를 옮겨 적지 않고 원본에서 읽는다. 못 찾으면 NaN 이다.
@@ -120,7 +120,7 @@ float SpotX(const loomzero::World& world, std::string_view name) {
     return b.x + static_cast<float>(b.facing) * CannonConst(name);
 }
 
-// 개발 방 MidBoss 에 들어가 등장 거리 안 바닥에 서서, 포대가 나와 등장 연출을 마치고 게이지를 달 때까지(싸움 시작) 돌린다.
+// 아레나 S1Cannon 에 들어가 등장 거리 안 바닥에 서서, 포대가 나와 등장 연출을 마치고 게이지를 달 때까지(싸움 시작) 돌린다.
 // 플레이어는 무적(godMode)이고 오른쪽(포대 쪽)을 본다
 bool MakeCannonWorld(loomzero::World& world, std::string& reason) {
     std::string err;
@@ -131,14 +131,14 @@ bool MakeCannonWorld(loomzero::World& world, std::string& reason) {
     }
     const int room = world.FindRoomIndex(kCannonRoom);
     if (room < 0) {
-        reason = "MidBoss 방이 없다";
+        reason = "S1Cannon 방이 없다";
         return false;
     }
     world.MutablePractice().godMode = true;
     world.WarpToRoom(room);
     const loomzero::Room& r = world.CurrentRoom();
     if (r.bossSpawn < 0 || r.spawns[static_cast<size_t>(r.bossSpawn)].script != kCannonScript) {
-        reason = "MidBoss 방의 보스 스폰이 WallCannon 이 아니다";
+        reason = "S1Cannon 방의 보스 스폰이 WallCannon 이 아니다";
         return false;
     }
     const loomzero::SpawnPoint& spawn = r.spawns[static_cast<size_t>(r.bossSpawn)];
@@ -350,7 +350,7 @@ bool FistComboSpot(const loomzero::World& world, float& x) {
     return x + reach > Left(fist) && x < Left(fist);
 }
 
-// 방 데이터: MidBoss 는 카메라 고정 구역 안에 WallCannon 보스 스폰을 두고, 디버그 진입점과 잠금을 확인할 왼쪽 문이 있다(문은 MidBossGate 와 이어진다).
+// 방 데이터: S1Cannon 은 카메라 고정 구역 안에 WallCannon 보스 스폰을 두고, 디버그 진입점과 잠금을 확인할 왼쪽 문이 있다(문은 S1Gate 와 이어진다).
 // 방 텍스트 글자도 WallCannon 보스 스폰이다. 포대 몸통 높이는 스폰 칸 위로 트인 높이(아레나 안쪽 높이)의 절반 이상이다
 bool RunMidBossRoomTest(std::string& reason) {
     loomzero::World world;
@@ -362,8 +362,8 @@ bool RunMidBossRoomTest(std::string& reason) {
     const loomzero::Door* door = room.DoorOn(-1);
     const float spawnX = framework::TileCenter(spawn.tx, loomzero::kTileSize);
     const float spawnY = framework::TileCenter(spawn.ty, loomzero::kTileSize);
-    if (room.cameraLocks.empty() || room.CameraLockAt(spawnX, spawnY) < 0 || room.entryTx < 0 || door == nullptr || door->target != "MidBossGate") {
-        reason = "MidBoss 방에 보스 스폰을 덮는 카메라 고정 구역·진입점·MidBossGate 로 가는 왼쪽 문이 모두 있지 않다";
+    if (room.cameraLocks.empty() || room.CameraLockAt(spawnX, spawnY) < 0 || room.entryTx < 0 || door == nullptr || door->target != "S1Gate") {
+        reason = "S1Cannon 방에 보스 스폰을 덮는 카메라 고정 구역·진입점·S1Gate 로 가는 왼쪽 문이 모두 있지 않다";
         return false;
     }
     int open = 0;

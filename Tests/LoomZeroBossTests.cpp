@@ -354,7 +354,7 @@ bool RunBossRoomRulesTest(std::string& reason) {
     return true;
 }
 
-// 프로젝트 방 묶음: 보스 1 방 Boss 는 Stage3 오른쪽 문에서 들어가고, 보스 스폰은 그 방과 개발 방 MidBoss(중간 보스 WallCannon 아레나)에만 있다
+// 프로젝트 방 묶음: 보스 1 방 S1Boss 는 S1BossGate 오른쪽 문에서 들어가고, 보스 스폰은 그 방과 중간 보스 아레나 S1Cannon(WallCannon)에만 있다
 bool RunBossRoomProjectTest(std::string& reason) {
     loomzero::World world;
     std::string err;
@@ -363,20 +363,20 @@ bool RunBossRoomProjectTest(std::string& reason) {
         reason = err;
         return false;
     }
-    const loomzero::Room* boss = FindRoom(world, "Boss");
-    const loomzero::Room* stage3 = FindRoom(world, "Stage3");
-    if (boss == nullptr || stage3 == nullptr) {
-        reason = "Boss 나 Stage3 방이 없다";
+    const loomzero::Room* boss = FindRoom(world, "S1Boss");
+    const loomzero::Room* gate = FindRoom(world, "S1BossGate");
+    if (boss == nullptr || gate == nullptr) {
+        reason = "S1Boss 나 S1BossGate 방이 없다";
         return false;
     }
     const loomzero::Door* back = boss->DoorOn(-1);
-    const loomzero::Door* forward = stage3->DoorOn(1);
-    if (back == nullptr || forward == nullptr || back->target != "Stage3" || forward->target != "Boss") {
-        reason = "Boss 왼쪽 문과 Stage3 오른쪽 문이 서로 이어지지 않는다";
+    const loomzero::Door* forward = gate->DoorOn(1);
+    if (back == nullptr || forward == nullptr || back->target != "S1BossGate" || forward->target != "S1Boss") {
+        reason = "S1Boss 왼쪽 문과 S1BossGate 오른쪽 문이 서로 이어지지 않는다";
         return false;
     }
-    if (boss->bossSpawn < 0 || stage3->bossSpawn != -1) {
-        reason = "보스 스폰이 Boss 방에만 있어야 한다";
+    if (boss->bossSpawn < 0 || gate->bossSpawn != -1) {
+        reason = "보스 스폰이 S1Boss 방에 있고 S1BossGate 에는 없어야 한다";
         return false;
     }
     std::set<std::string> bossRooms;
@@ -385,8 +385,8 @@ bool RunBossRoomProjectTest(std::string& reason) {
             bossRooms.insert(room.name);
         }
     }
-    if (bossRooms != std::set<std::string>{"Boss", "MidBoss"}) {
-        reason = "보스 스폰이 있는 방이 Boss·MidBoss 가 아니다";
+    if (bossRooms != std::set<std::string>{"S1Boss", "S1Cannon"}) {
+        reason = "보스 스폰이 있는 방이 S1Boss·S1Cannon 이 아니다";
         return false;
     }
     return true;

@@ -832,10 +832,10 @@ bool RunLdtkSampleProjectTest(std::string& reason) {
         reason = "시작 방이 없다";
         return false;
     }
-    // 손으로 적은 Checkpoint 엔티티 정의와 Stage1 배치가 읽힌다(배치 자리는 검사 규칙이 아니다)
-    const loomzero::Room* stage1 = FindRoom(world, "Stage1");
+    // 손으로 적은 Checkpoint 엔티티 정의와 S1Hall 배치가 읽힌다(배치 자리는 검사 규칙이 아니다)
+    const loomzero::Room* stage1 = FindRoom(world, "S1Hall");
     if (stage1 == nullptr || stage1->checkpoints.empty()) {
-        reason = "Stage1 에 체크포인트가 없다";
+        reason = "S1Hall 에 체크포인트가 없다";
         return false;
     }
     return true;

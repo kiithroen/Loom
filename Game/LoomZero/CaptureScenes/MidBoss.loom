@@ -15,7 +15,7 @@
 // 그 전에 플레이어가 쓰러지면 실패다
 script MidBoss
 {
-    const string ROOM = "MidBoss";
+    const string ROOM = "S1Cannon";
     const string CANNON = "WallCannon";
     const int TICK_LIMIT = 3000;
     // 포대 몸통 왼쪽 끝과 플레이어 몸통 오른쪽 끝 사이 틈(ScriptMobGap, 픽셀). CLOSE_GAP 은 붙어 서는 틈(벽 가까운 자리를 고르게 하고 점프 샷·점프 베기가

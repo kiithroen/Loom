@@ -5,8 +5,8 @@
 // TICK_LIMIT 안에 끝내지 못하거나, SHAFT 에서 끝나지 않거나, 오르고 내릴 때 카메라 y 가 각각 화면 높이의 절반 이상 움직이지 않으면 실패다
 script Climb
 {
-    const string FROM_ROOM = "Stage2";
-    const string SHAFT = "Shaft";
+    const string FROM_ROOM = "S1Start";
+    const string SHAFT = "S1Climb";
     const int CAPTURE_STEP = 40;
     const int SETTLE_TICKS = 20;
     const int TICK_LIMIT = 1500;

@@ -1400,8 +1400,8 @@ bool RunDevRoomsTest(std::string& reason) {
             devNames.insert(level.identifier);
         }
     }
-    if (devNames != std::set<std::string>{"Practice", "Outdoor", "Arena", "Lift", "MidBossGate", "MidBoss"}) {
-        reason = "LoomZero.ldtk 의 Dev 레벨이 Practice·Outdoor·Arena·Lift·MidBossGate·MidBoss 가 아니다";
+    if (devNames != std::set<std::string>{"Practice", "Outdoor", "Arena", "Lift"}) {
+        reason = "LoomZero.ldtk 의 Dev 레벨이 Practice·Outdoor·Arena·Lift 가 아니다";
         return false;
     }
     loomzero::World withDev;

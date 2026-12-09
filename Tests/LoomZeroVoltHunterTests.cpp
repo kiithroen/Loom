@@ -12,7 +12,7 @@ using namespace loomzero_test;
 
 namespace {
 
-constexpr std::string_view kHunterRoom = "Boss";
+constexpr std::string_view kHunterRoom = "S1Boss";
 constexpr std::string_view kHunterScript = "VoltHunter";
 // 한 시험이 원하는 기술을 기다리며 넘겨 볼 기술 수의 한계(자리 잡기 값)
 constexpr int kMoveTries = 12;
@@ -185,14 +185,14 @@ bool MakeHunterWorld(loomzero::World& world, std::string& reason, SlashReach* re
     }
     const int room = world.FindRoomIndex(kHunterRoom);
     if (room < 0) {
-        reason = "Boss 방이 없다";
+        reason = "S1Boss 방이 없다";
         return false;
     }
     world.MutablePractice().godMode = true;
     world.WarpToRoom(room);
     const loomzero::Room& r = world.CurrentRoom();
     if (r.bossSpawn < 0 || r.spawns[static_cast<size_t>(r.bossSpawn)].script != kHunterScript) {
-        reason = "Boss 방의 보스 스폰이 VoltHunter 가 아니다";
+        reason = "S1Boss 방의 보스 스폰이 VoltHunter 가 아니다";
         return false;
     }
     if (!StepUntilGrounded(world, Hold(0)) || world.FindBoss() == nullptr || Hunter(world).poiseMax != 0) {
@@ -362,7 +362,7 @@ bool RunHunterRoomTest(std::string& reason) {
     }
     const loomzero::Room* room = FindRoom(world, kHunterRoom);
     if (room == nullptr || room->bossSpawn < 0 || room->spawns[static_cast<size_t>(room->bossSpawn)].script != kHunterScript) {
-        reason = "Boss 방이 없거나 보스 스폰이 VoltHunter 가 아니다";
+        reason = "S1Boss 방이 없거나 보스 스폰이 VoltHunter 가 아니다";
         return false;
     }
     const int floorRow = room->height - 1;
@@ -373,7 +373,7 @@ bool RunHunterRoomTest(std::string& reason) {
         }
     }
     if (room->DoorOn(-1) == nullptr || room->DoorOn(1) != nullptr) {
-        reason = "Boss 방은 왼쪽 문 하나만 가져야 한다";
+        reason = "S1Boss 방은 왼쪽 문 하나만 가져야 한다";
         return false;
     }
     const float need = HunterConst("CLING_HEIGHT") + HunterConst("HEIGHT");
