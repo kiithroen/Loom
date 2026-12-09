@@ -1,5 +1,5 @@
 // LoomZero 캡처 도구의 C++ 장면 공용 선언. 장면 스크립트(CaptureScenes/*.loom, CaptureScript.h)로 옮기지 않은 장면은 Scene 하나가
-// 입력 봇·고정 방·상태·검사·화면 표식을 맡고, Capture.cpp 의 main 이 틱 루프와 시트 조립을 맡는다. 장면 구현은 CaptureScenes*.cpp 에 나눠 둔다
+// 입력 봇·고정 방·상태·검사·화면 표식을 맡고, Capture.cpp 의 main 이 틱 루프와 시트 조립을 맡는다. 장면 구현은 CaptureScenesRoom.cpp 에 둔다
 #pragma once
 
 #include <algorithm>
@@ -108,9 +108,7 @@ public:
 
 // 장면 이름으로 C++ 장면을 만든다. 모르는 이름은 nullptr 이다
 std::unique_ptr<Scene> MakeScene(std::string_view name);
-// 장면 파일마다 자기 장면을 만드는 함수. 자기 이름이 아니면 nullptr 이다
-std::unique_ptr<Scene> MakeEnemyScene(std::string_view name);
-std::unique_ptr<Scene> MakeDodgeScene(std::string_view name);
+// 방·카메라 장면(CaptureScenesRoom.cpp)을 만드는 함수. 자기 이름이 아니면 nullptr 이다
 std::unique_ptr<Scene> MakeRoomScene(std::string_view name);
 
 // 바라보는 쪽 앞에서 가장 가까운 살아 있는 잡몹 몸통까지의 틈(픽셀). 높이가 겹치는 잡몹만 보고, 없으면 큰 값이다

@@ -43,7 +43,7 @@ public:
     SceneHost& operator=(const SceneHost&) = delete;
 
     void SetCapture(CaptureFn capture) { capture_ = std::move(capture); }
-    // Step 전 값을 재고, 모은 입력으로 월드를 한 Step 진행한 뒤 그 Step 의 사건을 재고 누름(Press)을 비운다
+    // Step 전 값을 재고, 모은 입력으로 월드를 한 Step 진행한 뒤 그 Step 의 사건과 난 효과음을 재고 누름(Press)을 비운다
     void Step();
 
     int Ticks() const { return ticks_; }  // 이 장면에서 진행한 Step 수(스크립트의 Tick)
@@ -65,6 +65,7 @@ private:
     std::vector<SceneCheck> checks_;
     std::optional<StepBefore> before_;  // 지난 Step 전에 잰 값. 아직 Step 이 없으면 비어 있다
     StepEvents events_;                 // 지난 Step 의 사건
+    std::vector<loomzero::Sfx> sfx_;    // 지난 Step 에 난 효과음(Step 이 대기열을 비워 가져온다)
 };
 
 // 장면 이름에 맞는 스크립트 이름. 스크립트 이름을 ASCII 소문자로 바꾼 것이 장면 이름이고, 빈 장면 이름은 kDefaultSceneScript 다. 없으면 빈 문자열

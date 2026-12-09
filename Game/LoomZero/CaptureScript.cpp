@@ -10,6 +10,7 @@
 #include <cstdio>
 
 #include "Loom/StdLib.h"
+#include "TuningData.h"
 
 namespace capture {
 namespace {
@@ -23,6 +24,31 @@ std::string ButtonName(int64_t button) {
                                                                                : std::to_string(button);
 }
 
+// 튜닝 필드 표(TuningGroups)에서 이름이 name 인 첫 필드. 없으면 nullptr
+const loomzero::TuningField* FindTuningField(std::string_view name) {
+    for (const loomzero::TuningGroup& group : loomzero::TuningGroups()) {
+        for (const loomzero::TuningField& field : group.fields) {
+            if (name == field.name) {
+                return &field;
+            }
+        }
+    }
+    return nullptr;
+}
+
+// 플레이어 몸통(또는 피격 판정) 오른쪽 끝 right 에서 오른쪽 앞(0 이상)에 있는 적 탄 앞끝(x - radius)까지의 가장 작은 틈. 없으면 큰 값이다.
+// 틈은 float 로 잰다
+double EnemyShotGapAhead(const loomzero::World& world, float right) {
+    float best = 1.0e9f;
+    for (const loomzero::EnemyShot& s : world.EnemyShots()) {
+        const float gap = s.x - s.radius - right;
+        if (gap >= 0.0f) {
+            best = std::min(best, gap);
+        }
+    }
+    return best;
+}
+
 }  // namespace
 
 SceneHost::SceneHost(loomzero::World& world, loom::Host& host) : world_(world) { Register(host); }
@@ -31,6 +57,7 @@ void SceneHost::Step() {
     before_ = StepBefore::Take(world_);
     world_.Step(input_);
     events_ = MeasureStep(*before_, world_);
+    sfx_ = world_.ConsumeSfxEvents();
     input_.jumpPressed = false;
     input_.dashPressed = false;
     input_.shotPressed = false;
@@ -167,6 +194,128 @@ void SceneHost::Register(loom::Host& host) {
     host.Property("ShakeY", [this]() -> double { return std::round(world_.Shake().Offset().y); });
     host.Property("HitstopTicks", [this]() -> int64_t { return world_.HitstopTicks(); });
 
+    host.Property("PlayerDead", [this]() { return world_.PlayerState().deadTicks > 0; });
+    // 저스트 대시: 남은 회피 창·성공 무적(판정 수)·창이 다시 열리기까지 남은 틱
+    host.Property("PlayerDodgeTicks", [this]() -> int64_t { return world_.PlayerState().dodgeTicks; });
+    host.Property("PlayerDodgeInvulnTicks", [this]() -> int64_t { return world_.PlayerState().dodgeInvulnTicks; });
+    host.Property("PlayerDodgeCooldownTicks", [this]() -> int64_t { return world_.PlayerState().dodgeCooldownTicks; });
+    // 튕겨 나간 플레이어 샷 수
+    host.Property("DeflectedShotCount", [this]() -> int64_t {
+        return std::count_if(world_.Shots().begin(), world_.Shots().end(), [](const loomzero::Shot& s) { return s.deflected; });
+    });
+
+    // 적 탄. EnemyShotsOfKind 는 kind(ShotKind) 인 적 탄 수다. *GapFromBody·*GapFromHurtBox 는 플레이어 몸통(피격 판정) 오른쪽 끝에서
+    // 오른쪽 앞에 있는 적 탄 앞끝까지의 가장 작은 틈(픽셀, 지나친 탄은 빼고 없으면 큰 값)이다
+    host.Property("EnemyShotCount", [this]() -> int64_t { return static_cast<int64_t>(world_.EnemyShots().size()); });
+    loom::HostEnum shotKind{"ShotKind", {}};
+    for (int i = 0; i < loomzero::kShotKindCount; ++i) {
+        shotKind.members.emplace_back(loomzero::ShotKindName(static_cast<loomzero::ShotKind>(i)), i);
+    }
+    host.AddEnum(std::move(shotKind));
+    host.Bind("EnemyShotsOfKind(kind)", [this](int64_t kind) -> int64_t {
+        return std::count_if(world_.EnemyShots().begin(), world_.EnemyShots().end(),
+                             [kind](const loomzero::EnemyShot& s) { return static_cast<int64_t>(s.kind) == kind; });
+    });
+    host.Property("EnemyShotGapFromBody", [this]() { return EnemyShotGapAhead(world_, loomzero::Right(world_.PlayerState().body)); });
+    host.Property("EnemyShotGapFromHurtBox", [this]() { return EnemyShotGapAhead(world_, loomzero::Right(world_.PlayerHurtBox())); });
+
+    // 지금 방의 첫 살아 있는 잡몹(FirstMobPresent 는 그런 잡몹이 있는지). 없으면 FirstMobHp·FirstMobMarkTicks 는 -1, FirstMobGuarded 는 false, FirstMobHurtGap 은 큰 값이다.
+    // FirstMobHurtGap 은 첫 잡몹 피격 판정 왼쪽 끝에서 플레이어 몸통 오른쪽 끝까지의 틈(픽셀, 겹치면 음수)이다.
+    // ScriptMobGap(script) 은 이름이 script 인 잡몹(여럿이면 마지막으로 찾은 것)의 몸통 왼쪽 끝에서 플레이어 몸통 오른쪽 끝까지의 틈이고,
+    // 그런 잡몹이 없으면 아주 작은 값(-1e9)이다
+    host.Property("FirstMobPresent", [this]() { return FirstMob(world_) != nullptr; });
+    host.Property("FirstMobHp", [this]() -> int64_t { return FirstMob(world_) != nullptr ? FirstMob(world_)->hp : -1; });
+    host.Property("FirstMobMarkTicks", [this]() -> int64_t { return FirstMob(world_) != nullptr ? FirstMob(world_)->markTicks : -1; });
+    host.Property("FirstMobGuarded", [this]() { return FirstMob(world_) != nullptr && FirstMob(world_)->guarded; });
+    host.Property("FirstMobHurtGap", [this]() -> double {
+        const loomzero::Mob* mob = FirstMob(world_);
+        return mob != nullptr ? loomzero::Left(world_.MobHurtBox(*mob)) - loomzero::Right(world_.PlayerState().body) : 1.0e9f;
+    });
+    host.Bind("ScriptMobGap(script)", [this](std::string script) -> double {
+        float gap = -1.0e9f;
+        for (const loomzero::Mob& mob : world_.Mobs()) {
+            if (world_.MobScript(mob) == script) {
+                gap = loomzero::Left(mob.body) - loomzero::Right(world_.PlayerState().body);
+            }
+        }
+        return gap;
+    });
+
+    // 보스(지금 방의 첫 살아 있는 보스 잡몹, FindBoss. BossPresent 는 그런 보스가 있는지). 없으면 BossHp·BossMaxHp 는 -1, BossGuarded·BossAttackBoxOn 은 false,
+    // BossAnimTag 는 빈 문자열, BossGapX 는 큰 값이다. BossGapX 는 보스 몸통 가운데 x 에서 플레이어 몸통 가운데 x 를 뺀 값이다.
+    // BossAttackBoxOn 은 보스 공격 상자가 켜졌는지, DoorsLocked 는 문이 잠겼는지, BossDefeatedHere 는 지금 방의 보스 처치가 적혔는지다
+    host.Property("BossPresent", [this]() { return world_.FindBoss() != nullptr; });
+    host.Property("BossHp", [this]() -> int64_t { return world_.FindBoss() != nullptr ? world_.FindBoss()->hp : -1; });
+    host.Property("BossMaxHp", [this]() -> int64_t { return world_.FindBoss() != nullptr ? world_.FindBoss()->maxHp : -1; });
+    host.Property("BossGuarded", [this]() { return world_.FindBoss() != nullptr && world_.FindBoss()->guarded; });
+    host.Property("BossAttackBoxOn", [this]() {
+        loomzero::HitBox attack;
+        return world_.FindBoss() != nullptr && world_.MobAttackBox(*world_.FindBoss(), attack);
+    });
+    host.Property("BossAnimTag", [this]() -> std::string_view {
+        return world_.FindBoss() != nullptr ? world_.FindBoss()->anim.animator.Current() : std::string_view{};
+    });
+    host.Property("BossGapX", [this]() -> double {
+        const loomzero::Mob* boss = world_.FindBoss();
+        return boss != nullptr ? boss->body.x - world_.PlayerState().body.x : 1.0e9f;
+    });
+    host.Property("DoorsLocked", [this]() { return world_.DoorsLocked(); });
+    host.Property("BossDefeatedHere", [this]() { return world_.BossDefeated(world_.CurrentRoomIndex()); });
+
+    // 효과음. Sfx 는 게임의 효과음 enum 과 같은 멤버다. StepSfxCount 는 지난 Step 에 난 sfx 효과음 수다(Step 마다 대기열을 비워 센다).
+    // StepMarkDamage 는 지난 Step 에 표식 격발 피해 기록이 났는지다
+    loom::HostEnum sfxEnum{"Sfx", {}};
+    for (int i = 0; i < loomzero::kSfxCount; ++i) {
+        sfxEnum.members.emplace_back(loomzero::SfxName(static_cast<loomzero::Sfx>(i)), i);
+    }
+    host.AddEnum(std::move(sfxEnum));
+    host.Bind("StepSfxCount(sfx)", [this](int64_t sfx) -> int64_t {
+        return std::count(sfx_.begin(), sfx_.end(), static_cast<loomzero::Sfx>(sfx));
+    });
+    host.Property("StepMarkDamage", [this]() {
+        const std::vector<loomzero::DamageRecord>& log = world_.DamageLog();
+        return std::any_of(log.begin(), log.end(), [this](const loomzero::DamageRecord& r) {
+            return r.source == loomzero::DamageSource::Mark && r.tick == world_.TickCount();
+        });
+    });
+
+    // 튜닝. 필드는 tuning.json 표(TuningGroups)의 필드 이름으로 찾고(표 순서 첫 일치), 종류가 다르거나 없는 이름은 런타임 오류다.
+    // TuningInt·TuningFloat 은 지금 값을 읽고, SetTuningBool 은 켜고 끄는 필드를 바꾼다(이 장면이 도는 동안만, 파일은 건드리지 않는다)
+    const auto tuningField = [](const std::string& name, loomzero::TuningKind kind) -> const loomzero::TuningField* {
+        const loomzero::TuningField* field = FindTuningField(name);
+        return field != nullptr && field->kind == kind ? field : nullptr;
+    };
+    host.Add({"TuningInt(name)", {loom::HostType::String}, false, loom::HostType::Int,
+              [tuningField](loom::HostCall& call) -> std::optional<std::string> {
+                  const std::string name = call.strings.GetString(call.args[0].stringId);
+                  const loomzero::TuningField* field = tuningField(name, loomzero::TuningKind::Int);
+                  if (field == nullptr) {
+                      return "TuningInt: 정수 튜닝 " + name + " 이 없다";
+                  }
+                  call.result = loom::Value::Int(loomzero::kTuning.*field->intMember);
+                  return std::nullopt;
+              }});
+    host.Add({"TuningFloat(name)", {loom::HostType::String}, false, loom::HostType::Float,
+              [tuningField](loom::HostCall& call) -> std::optional<std::string> {
+                  const std::string name = call.strings.GetString(call.args[0].stringId);
+                  const loomzero::TuningField* field = tuningField(name, loomzero::TuningKind::Float);
+                  if (field == nullptr) {
+                      return "TuningFloat: 실수 튜닝 " + name + " 이 없다";
+                  }
+                  call.result = loom::Value::Float(loomzero::kTuning.*field->floatMember);
+                  return std::nullopt;
+              }});
+    host.Add({"SetTuningBool(name, on)", {loom::HostType::String, loom::HostType::Bool}, false, std::nullopt,
+              [tuningField](loom::HostCall& call) -> std::optional<std::string> {
+                  const std::string name = call.strings.GetString(call.args[0].stringId);
+                  const loomzero::TuningField* field = tuningField(name, loomzero::TuningKind::Bool);
+                  if (field == nullptr) {
+                      return "SetTuningBool: 켜고 끄는 튜닝 " + name + " 이 없다";
+                  }
+                  loomzero::MutableTuning().*field->boolMember = call.args[1].boolean;
+                  return std::nullopt;
+              }});
+
     // 준비. WarpToDoor 는 이름이 room 인 방의 side 쪽(-1 왼쪽, 1 오른쪽) 문 앞으로 옮기고 그 자리를 다시 시작 자리로 삼는다
     host.Add({"WarpToDoor(room, side)", {loom::HostType::String, loom::HostType::Int}, false, std::nullopt,
               [this](loom::HostCall& call) -> std::optional<std::string> {
@@ -176,6 +325,85 @@ void SceneHost::Register(loom::Host& host) {
                   }
                   return std::nullopt;
               }});
+
+    // 개발 API. WarpToRoom 은 이름이 room 인 방으로 옮기고 그 자리를 다시 시작 자리로 삼는다(없으면 런타임 오류).
+    // SpawnDebugMob 은 이름이 script 인 잡몹을 지금 방 맨 아래 칸 줄의 윗면 위, tileX 칸 열 가운데에 띄운다(띄우지 못하면 런타임 오류).
+    // 연습 설정: SetGodMode 는 피해를 막고, SetMobsInvincible 은 잡몹 체력을 깎지 않으며, SetDummyHp 는 표적(Dummy) 체력이고,
+    // SetDummyFire 는 표적의 사격 방식(DummyFire)을, SetDummyFireInterval 은 쏘는 간격(틱)을, SetDummyShotSpeed 는 탄 속도(px/s)를,
+    // SetDummyShotKind 는 표적이 쏘는 탄 종류(ShotKind)를 정한다
+    // StandInFrontOfBoss 는 보스가 걷는 중이면 플레이어를 보스가 보는 쪽 몸통 끝에서 gap 픽셀 앞에 (높이는 그대로) 세운다. 아니면 아무것도 하지 않는다.
+    // FinishBoss 는 살아 있는 보스(없으면 아무것도 안 함)에게 남은 체력만큼 피해를 준다
+    host.Add({"WarpToRoom(room)", {loom::HostType::String}, false, std::nullopt,
+              [this](loom::HostCall& call) -> std::optional<std::string> {
+                  const std::string room = call.strings.GetString(call.args[0].stringId);
+                  const int index = world_.FindRoomIndex(room);
+                  if (index < 0) {
+                      return "WarpToRoom: " + room + " 방이 없다";
+                  }
+                  world_.WarpToRoom(index);
+                  return std::nullopt;
+              }});
+    host.Add({"SpawnDebugMob(script, tileX)", {loom::HostType::String, loom::HostType::Int}, false, std::nullopt,
+              [this](loom::HostCall& call) -> std::optional<std::string> {
+                  const std::string script = call.strings.GetString(call.args[0].stringId);
+                  const float feet = framework::TileOrigin(world_.CurrentRoom().height - 1, loomzero::kTileSize);
+                  const float x = framework::TileCenter(static_cast<int>(call.args[1].integer), loomzero::kTileSize);
+                  if (!world_.SpawnDebugMob(script, x, feet)) {
+                      return "SpawnDebugMob: " + script + " 잡몹을 띄우지 못했다";
+                  }
+                  return std::nullopt;
+              }});
+    host.Bind("SetGodMode(on)", [this](bool on) { world_.MutablePractice().godMode = on; });
+    host.Bind("SetMobsInvincible(on)", [this](bool on) { world_.MutablePractice().mobsInvincible = on; });
+    host.Bind("SetDummyHp(hp)", [this](int64_t hp) { world_.MutablePractice().dummyHp = static_cast<int>(hp); });
+    loom::HostEnum dummyFire{"DummyFire", {}};
+    for (int i = 0; i < loomzero::kDummyFireCount; ++i) {
+        dummyFire.members.emplace_back(loomzero::DummyFireName(static_cast<loomzero::DummyFire>(i)), i);
+    }
+    host.AddEnum(std::move(dummyFire));
+    host.Add({"SetDummyFire(mode)", {loom::HostType::Int}, false, std::nullopt,
+              [this](loom::HostCall& call) -> std::optional<std::string> {
+                  const int64_t mode = call.args[0].integer;
+                  if (mode < 0 || mode >= loomzero::kDummyFireCount) {
+                      return "SetDummyFire: DummyFire 가 아니다(" + std::to_string(mode) + ")";
+                  }
+                  world_.MutablePractice().dummyFire = static_cast<loomzero::DummyFire>(mode);
+                  return std::nullopt;
+              }});
+    host.Bind("SetDummyFireInterval(ticks)", [this](int64_t ticks) { world_.MutablePractice().dummyFireIntervalTicks = static_cast<int>(ticks); });
+    host.Bind("SetDummyShotSpeed(speed)", [this](double speed) { world_.MutablePractice().dummyShotSpeed = static_cast<float>(speed); });
+    host.Add({"SetDummyShotKind(kind)", {loom::HostType::Int}, false, std::nullopt,
+              [this](loom::HostCall& call) -> std::optional<std::string> {
+                  const int64_t kind = call.args[0].integer;
+                  if (kind < 0 || kind >= loomzero::kShotKindCount) {
+                      return "SetDummyShotKind: ShotKind 가 아니다(" + std::to_string(kind) + ")";
+                  }
+                  world_.MutablePractice().dummyShotKind = static_cast<loomzero::ShotKind>(kind);
+                  return std::nullopt;
+              }});
+    host.Bind("StandInFrontOfBoss(gap)", [this](double gap) {
+        const loomzero::Mob* boss = world_.FindBoss();
+        if (boss == nullptr || boss->walkSpeed == 0.0f) {
+            return;
+        }
+        const loomzero::Body& b = boss->body;
+        const loomzero::Body& p = world_.PlayerState().body;
+        const float facing = static_cast<float>(b.facing);
+        const float edge = b.x + facing * b.w * 0.5f;
+        world_.TeleportPlayer(edge + facing * (static_cast<float>(gap) + p.w * 0.5f), p.y);
+    });
+    host.Bind("FinishBoss", [this]() {
+        const auto& mobs = world_.Mobs();
+        for (size_t i = 0; i < mobs.Size(); ++i) {
+            if (mobs.IsLive(i) && mobs[i].boss) {
+                world_.DamageMob(i, mobs[i].hp);
+                return;
+            }
+        }
+    });
+
+    // 경고 한 줄을 stderr 에 적는다(실패가 아니다)
+    host.Bind("Warn(message)", [](std::string message) { std::fprintf(stderr, "%s\n", message.c_str()); });
 }
 
 std::string SceneNameOf(std::string_view script) {

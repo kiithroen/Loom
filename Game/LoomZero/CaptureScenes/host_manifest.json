@@ -4,6 +4,18 @@
     {
       "name": "Button",
       "members": { "Jump": 0, "Dash": 1, "Shot": 2, "Attack": 3, "Down": 4 }
+    },
+    {
+      "name": "ShotKind",
+      "members": { "Normal": 0, "Hard": 1 }
+    },
+    {
+      "name": "Sfx",
+      "members": { "Jump": 0, "Land": 1, "Dash": 2, "Slash": 3, "SlashFinish": 4, "ChargeSlash": 5, "Shot": 6, "ChargedShot": 7, "ChargeReady": 8, "ShotHit": 9, "SaberHit": 10, "Deflect": 11, "Cut": 12, "Dodge": 13, "MarkBurst": 14, "Explode": 15, "BossExplode": 16, "EnemyShot": 17, "PlayerHurt": 18, "PlayerDie": 19, "Door": 20 }
+    },
+    {
+      "name": "DummyFire",
+      "members": { "None": 0, "Straight": 1, "Aimed": 2, "Spread": 3 }
     }
   ],
   "functions": [
@@ -1108,9 +1120,460 @@
       "formatParam": -1
     },
     {
+      "name": "PlayerDead",
+      "params": [],
+      "paramNames": [],
+      "variadic": false,
+      "returns": "bool",
+      "waits": false,
+      "property": true,
+      "objectMember": false,
+      "formatParam": -1
+    },
+    {
+      "name": "PlayerDodgeTicks",
+      "params": [],
+      "paramNames": [],
+      "variadic": false,
+      "returns": "int",
+      "waits": false,
+      "property": true,
+      "objectMember": false,
+      "formatParam": -1
+    },
+    {
+      "name": "PlayerDodgeInvulnTicks",
+      "params": [],
+      "paramNames": [],
+      "variadic": false,
+      "returns": "int",
+      "waits": false,
+      "property": true,
+      "objectMember": false,
+      "formatParam": -1
+    },
+    {
+      "name": "PlayerDodgeCooldownTicks",
+      "params": [],
+      "paramNames": [],
+      "variadic": false,
+      "returns": "int",
+      "waits": false,
+      "property": true,
+      "objectMember": false,
+      "formatParam": -1
+    },
+    {
+      "name": "DeflectedShotCount",
+      "params": [],
+      "paramNames": [],
+      "variadic": false,
+      "returns": "int",
+      "waits": false,
+      "property": true,
+      "objectMember": false,
+      "formatParam": -1
+    },
+    {
+      "name": "EnemyShotCount",
+      "params": [],
+      "paramNames": [],
+      "variadic": false,
+      "returns": "int",
+      "waits": false,
+      "property": true,
+      "objectMember": false,
+      "formatParam": -1
+    },
+    {
+      "name": "EnemyShotsOfKind",
+      "params": ["int"],
+      "paramNames": ["kind"],
+      "variadic": false,
+      "returns": "int",
+      "waits": false,
+      "property": false,
+      "objectMember": false,
+      "formatParam": -1
+    },
+    {
+      "name": "EnemyShotGapFromBody",
+      "params": [],
+      "paramNames": [],
+      "variadic": false,
+      "returns": "float",
+      "waits": false,
+      "property": true,
+      "objectMember": false,
+      "formatParam": -1
+    },
+    {
+      "name": "EnemyShotGapFromHurtBox",
+      "params": [],
+      "paramNames": [],
+      "variadic": false,
+      "returns": "float",
+      "waits": false,
+      "property": true,
+      "objectMember": false,
+      "formatParam": -1
+    },
+    {
+      "name": "FirstMobPresent",
+      "params": [],
+      "paramNames": [],
+      "variadic": false,
+      "returns": "bool",
+      "waits": false,
+      "property": true,
+      "objectMember": false,
+      "formatParam": -1
+    },
+    {
+      "name": "FirstMobHp",
+      "params": [],
+      "paramNames": [],
+      "variadic": false,
+      "returns": "int",
+      "waits": false,
+      "property": true,
+      "objectMember": false,
+      "formatParam": -1
+    },
+    {
+      "name": "FirstMobMarkTicks",
+      "params": [],
+      "paramNames": [],
+      "variadic": false,
+      "returns": "int",
+      "waits": false,
+      "property": true,
+      "objectMember": false,
+      "formatParam": -1
+    },
+    {
+      "name": "FirstMobGuarded",
+      "params": [],
+      "paramNames": [],
+      "variadic": false,
+      "returns": "bool",
+      "waits": false,
+      "property": true,
+      "objectMember": false,
+      "formatParam": -1
+    },
+    {
+      "name": "FirstMobHurtGap",
+      "params": [],
+      "paramNames": [],
+      "variadic": false,
+      "returns": "float",
+      "waits": false,
+      "property": true,
+      "objectMember": false,
+      "formatParam": -1
+    },
+    {
+      "name": "ScriptMobGap",
+      "params": ["string"],
+      "paramNames": ["script"],
+      "variadic": false,
+      "returns": "float",
+      "waits": false,
+      "property": false,
+      "objectMember": false,
+      "formatParam": -1
+    },
+    {
+      "name": "BossPresent",
+      "params": [],
+      "paramNames": [],
+      "variadic": false,
+      "returns": "bool",
+      "waits": false,
+      "property": true,
+      "objectMember": false,
+      "formatParam": -1
+    },
+    {
+      "name": "BossHp",
+      "params": [],
+      "paramNames": [],
+      "variadic": false,
+      "returns": "int",
+      "waits": false,
+      "property": true,
+      "objectMember": false,
+      "formatParam": -1
+    },
+    {
+      "name": "BossMaxHp",
+      "params": [],
+      "paramNames": [],
+      "variadic": false,
+      "returns": "int",
+      "waits": false,
+      "property": true,
+      "objectMember": false,
+      "formatParam": -1
+    },
+    {
+      "name": "BossGuarded",
+      "params": [],
+      "paramNames": [],
+      "variadic": false,
+      "returns": "bool",
+      "waits": false,
+      "property": true,
+      "objectMember": false,
+      "formatParam": -1
+    },
+    {
+      "name": "BossAttackBoxOn",
+      "params": [],
+      "paramNames": [],
+      "variadic": false,
+      "returns": "bool",
+      "waits": false,
+      "property": true,
+      "objectMember": false,
+      "formatParam": -1
+    },
+    {
+      "name": "BossAnimTag",
+      "params": [],
+      "paramNames": [],
+      "variadic": false,
+      "returns": "string",
+      "waits": false,
+      "property": true,
+      "objectMember": false,
+      "formatParam": -1
+    },
+    {
+      "name": "BossGapX",
+      "params": [],
+      "paramNames": [],
+      "variadic": false,
+      "returns": "float",
+      "waits": false,
+      "property": true,
+      "objectMember": false,
+      "formatParam": -1
+    },
+    {
+      "name": "DoorsLocked",
+      "params": [],
+      "paramNames": [],
+      "variadic": false,
+      "returns": "bool",
+      "waits": false,
+      "property": true,
+      "objectMember": false,
+      "formatParam": -1
+    },
+    {
+      "name": "BossDefeatedHere",
+      "params": [],
+      "paramNames": [],
+      "variadic": false,
+      "returns": "bool",
+      "waits": false,
+      "property": true,
+      "objectMember": false,
+      "formatParam": -1
+    },
+    {
+      "name": "StepSfxCount",
+      "params": ["int"],
+      "paramNames": ["sfx"],
+      "variadic": false,
+      "returns": "int",
+      "waits": false,
+      "property": false,
+      "objectMember": false,
+      "formatParam": -1
+    },
+    {
+      "name": "StepMarkDamage",
+      "params": [],
+      "paramNames": [],
+      "variadic": false,
+      "returns": "bool",
+      "waits": false,
+      "property": true,
+      "objectMember": false,
+      "formatParam": -1
+    },
+    {
+      "name": "TuningInt",
+      "params": ["string"],
+      "paramNames": ["name"],
+      "variadic": false,
+      "returns": "int",
+      "waits": false,
+      "property": false,
+      "objectMember": false,
+      "formatParam": -1
+    },
+    {
+      "name": "TuningFloat",
+      "params": ["string"],
+      "paramNames": ["name"],
+      "variadic": false,
+      "returns": "float",
+      "waits": false,
+      "property": false,
+      "objectMember": false,
+      "formatParam": -1
+    },
+    {
+      "name": "SetTuningBool",
+      "params": ["string", "bool"],
+      "paramNames": ["name", "on"],
+      "variadic": false,
+      "returns": null,
+      "waits": false,
+      "property": false,
+      "objectMember": false,
+      "formatParam": -1
+    },
+    {
       "name": "WarpToDoor",
       "params": ["string", "int"],
       "paramNames": ["room", "side"],
+      "variadic": false,
+      "returns": null,
+      "waits": false,
+      "property": false,
+      "objectMember": false,
+      "formatParam": -1
+    },
+    {
+      "name": "WarpToRoom",
+      "params": ["string"],
+      "paramNames": ["room"],
+      "variadic": false,
+      "returns": null,
+      "waits": false,
+      "property": false,
+      "objectMember": false,
+      "formatParam": -1
+    },
+    {
+      "name": "SpawnDebugMob",
+      "params": ["string", "int"],
+      "paramNames": ["script", "tileX"],
+      "variadic": false,
+      "returns": null,
+      "waits": false,
+      "property": false,
+      "objectMember": false,
+      "formatParam": -1
+    },
+    {
+      "name": "SetGodMode",
+      "params": ["bool"],
+      "paramNames": ["on"],
+      "variadic": false,
+      "returns": null,
+      "waits": false,
+      "property": false,
+      "objectMember": false,
+      "formatParam": -1
+    },
+    {
+      "name": "SetMobsInvincible",
+      "params": ["bool"],
+      "paramNames": ["on"],
+      "variadic": false,
+      "returns": null,
+      "waits": false,
+      "property": false,
+      "objectMember": false,
+      "formatParam": -1
+    },
+    {
+      "name": "SetDummyHp",
+      "params": ["int"],
+      "paramNames": ["hp"],
+      "variadic": false,
+      "returns": null,
+      "waits": false,
+      "property": false,
+      "objectMember": false,
+      "formatParam": -1
+    },
+    {
+      "name": "SetDummyFire",
+      "params": ["int"],
+      "paramNames": ["mode"],
+      "variadic": false,
+      "returns": null,
+      "waits": false,
+      "property": false,
+      "objectMember": false,
+      "formatParam": -1
+    },
+    {
+      "name": "SetDummyFireInterval",
+      "params": ["int"],
+      "paramNames": ["ticks"],
+      "variadic": false,
+      "returns": null,
+      "waits": false,
+      "property": false,
+      "objectMember": false,
+      "formatParam": -1
+    },
+    {
+      "name": "SetDummyShotSpeed",
+      "params": ["float"],
+      "paramNames": ["speed"],
+      "variadic": false,
+      "returns": null,
+      "waits": false,
+      "property": false,
+      "objectMember": false,
+      "formatParam": -1
+    },
+    {
+      "name": "SetDummyShotKind",
+      "params": ["int"],
+      "paramNames": ["kind"],
+      "variadic": false,
+      "returns": null,
+      "waits": false,
+      "property": false,
+      "objectMember": false,
+      "formatParam": -1
+    },
+    {
+      "name": "StandInFrontOfBoss",
+      "params": ["float"],
+      "paramNames": ["gap"],
+      "variadic": false,
+      "returns": null,
+      "waits": false,
+      "property": false,
+      "objectMember": false,
+      "formatParam": -1
+    },
+    {
+      "name": "FinishBoss",
+      "params": [],
+      "paramNames": [],
+      "variadic": false,
+      "returns": null,
+      "waits": false,
+      "property": false,
+      "objectMember": false,
+      "formatParam": -1
+    },
+    {
+      "name": "Warn",
+      "params": ["string"],
+      "paramNames": ["message"],
       "variadic": false,
       "returns": null,
       "waits": false,

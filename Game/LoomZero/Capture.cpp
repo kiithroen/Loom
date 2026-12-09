@@ -2,26 +2,13 @@
 // 게임과 같은 HDR 캔버스·블룸 설정(BloomSettings)과 UI 레이어(kUiScale)로 그리고 화면 배율 kFrameScale 에서 최종 패스를 거친 화면을 찍는다.
 // 사용: loom_loomzero_capture [장면] <출력.png>, loom_loomzero_capture --dump-host <매니페스트.json>.
 // 장면은 먼저 장면 스크립트(CaptureScenes/*.loom, CaptureScript.h)에서 찾고(스크립트 이름의 소문자, 장면을 주지 않으면 Default),
-// 없으면 아래 C++ 장면(CaptureScenes*.cpp)에서 찾는다. 장면 스크립트가 무엇을 하는지는 각 스크립트 머리 주석에 있다.
+// 없으면 아래 C++ 장면(CaptureScenesRoom.cpp)에서 찾는다. 장면 스크립트가 무엇을 하는지는 각 스크립트 머리 주석에 있다.
 // climb 은 Stage2 오른쪽 문으로 세로로 긴 Shaft 에 들어가 오른쪽 벽을 벽점프로 올라 위쪽 턱에 선 뒤 턱에서 떨어져 바닥으로 내려오고,
 // 전환 스크롤과 카메라가 위아래로 일정 거리 움직일 때마다 찍는다. pit 은 Shaft 위쪽 출구로 Stage3 에 들어가 바닥 구덩이에 떨어져
-// 쓰러지고 방 입구에서 다시 시작하는 모습을 찍는다. turret 은 고정한 작은 방에서 닫힌 포대에 샷을 쏴 튕겨 내고, 가까이 가 포대가 열려
-// 탄을 쏘고 그 탄에 맞는 모습(적 탄이 날아오는 장과 맞은 장은 판정 테두리와 함께)을 찍는다. boss 는 Boss 방 왼쪽 문 앞에서 보스에게 샷을 쏘며 뛰어 피하고 보스가 뿔로 찌르게 한 뒤 보스를 쓰러뜨리고,
-// 보스 등장(체력 칸)과 등장 줌, 적 탄이 날아가는 모습, 뿔 찌르기(판정 테두리와 함께), 폭발, 처치 뒤 문이 열린 모습을 찍는다.
+// 쓰러지고 방 입구에서 다시 시작하는 모습을 찍는다.
 // spike 는 고정한 작은 방(바닥·천장·벽 가시 띠)에서 오른쪽으로 달려 바닥 가시 위로 뛰어 내려앉아 쓰러지고 다시 시작하는 모습을 찍는다.
 // checkpoint 는 시작 방 Stage1 에서 무적으로 달려 체크포인트를 밟고(꺼진 등, 밟은 틱의 판정 테두리, 켜진 등), 무적을 끄고 체력을 1 로 줄여 앞의 잡몹에게
 // 맞아 쓰러진 뒤 체크포인트 자리에서 다시 시작하는 모습을 찍는다.
-// practice 는 프로젝트의 Practice 방으로 워프해(WarpToRoom) 표적이 플레이어를 겨냥해 쏘게 하고(godMode·무적 켬), 디버그로 Walker 와 Turret 을 띄운 뒤
-// 플레이어가 Walker 에게 다가가 샷과 베기를 하는 모습을 찍는다(방 전체, 날아가는 적 탄, 맞는 모습).
-// cut 은 고정한 작은 방에서 표적이 곧은 탄을 쏘게 하고, 탄이 몸통 앞에 올 때마다 베어 Normal 탄을 몇 번 지운 뒤 못 베는 Hard 탄으로 바꿔
-// 같은 식으로 벤다. Normal 탄을 지운 틱과 처음 지운 뒤 불꽃이 퍼지는 모습, Hard 탄이 베기 상자에 튕긴 틱과 상자를 지나 몸으로 가는 모습,
-// Hard 탄에 맞은 틱을 찍는다(지운 틱·튕긴 틱·맞은 틱은 판정 테두리와 함께).
-// justdash 는 고정한 작은 방에서 표적이 곧은 탄을 쏘게 하고, 첫 탄은 가까이 왔을 때 탄 쪽으로 대시해 회피 창 안에 겹치게 해 저스트 대시에 성공하고,
-// 성공 무적·창 간격이 끝난 뒤 오는 탄은 멀 때 일찍 대시해 창이 지난 뒤 겹치게 해 맞는다. 성공 전에는 샷 키를 누르지 않고, 성공으로 쥔 다 모은 충전
-// (즉시 풀차지)은 잔상을 다 찍은 뒤 샷 키를 한 번 눌러 차지샷으로 쏜다. 두 대시를 시작한 틱, 성공한 틱과 히트스톱, 히트스톱이 끝나 충전을 쥔 틱,
-// 옅어지는 잔상(성공 무적 반짝임), 쥔 충전을 쏜 직후, 둘째 대시의 창이 닫힌 틱, 맞은 틱을 찍는다.
-// mark 는 고정한 작은 방에서 쏘지 않는 표적에게 차지샷을 맞혀 표식을 걸고, 걸어가 베어 표식을 격발한 뒤, 그 자리에서 다시 차지샷으로 표식을 걸고
-// 베지 않고 기다린다. 표식이 걸린 틱과 조준 틀이 숨 쉬는 모습, 격발한 틱과 격발 불꽃이 퍼지는 모습, 기다린 표식이 깜빡이는 구간과 꺼진 뒤를 찍는다.
 // zoom 은 시작 방에서 연출 카메라를 시험한다: 멀리서 원래 화면으로 들어오는 줌 아웃, 달리다 잡몹(없으면 플레이어)을 당겨 보는 줌 인과 되돌아오기,
 // 방 밖까지 보이는 큰 줌 아웃을 로직 화면 테두리와 함께 찍는다.
 // outdoor 는 원경이 있는 야외 방 Outdoor 로 워프해 원경을 시험한다: 축소 배율에서 원래 화면으로 들어온 뒤 오른쪽으로 달려 언덕을 넘고
@@ -29,7 +16,7 @@
 // camera 는 로직 카메라를 시험한다: 시작 방에서 오른쪽으로 달려 카메라가 앞서 가고, 톡 쳐서 뒤돌아 쏴도 그대로이며, 왼쪽으로 이어 달리면 선행 오프셋이
 // 반대쪽으로 넘어가는 모습을 찍고, 개발 방 Arena 로 워프해 복도에서 아레나로 걸어 들어가 고정 구역에 섞여 고정되고 아레나 안에서 좌우로 달려도 화면이
 // 그대로인 모습을 로직 화면 테두리(고정 구역 사각형 포함)와 함께 찍는다.
-// turret·pit·climb·boss·spike·checkpoint·practice·cut·justdash·mark·zoom·outdoor·camera 는 기대한 움직임이 나오지 않으면 실패(종료 코드 1)다.
+// climb·pit·spike·checkpoint·zoom·outdoor·camera 는 기대한 움직임이 나오지 않으면 실패(종료 코드 1)다.
 // 장면 스크립트는 Check 로 남긴 검사가 하나라도 false 면 실패다
 // 장면이 World 의 개발 API(연습 설정·워프·디버그 스폰)를 쓰므로 개발 구성 전용이다
 #ifndef LOOM_DEV
@@ -50,7 +37,7 @@ namespace {
 constexpr int kSheetColumns = 3;
 constexpr int kFrameScale = 2;
 // C++ 장면 이름(사용법 안내용). 장면 스크립트 이름은 모듈에서 읽는다
-constexpr std::string_view kCppSceneNames = "climb|pit|turret|boss|spike|checkpoint|practice|cut|justdash|mark|zoom|outdoor|camera";
+constexpr std::string_view kCppSceneNames = "climb|pit|spike|checkpoint|zoom|outdoor|camera";
 // 이 틱에 대시를 누른다(땅에 있을 때만 나간다)
 constexpr std::array<int, 2> kDashTicks{30, 280};
 // 달리기 장면은 잡몹 몸통이 플레이어 몸통 앞 이 거리(픽셀) 안에 있으면 kAttackPeriod 틱마다 베기를 누른다
@@ -256,12 +243,7 @@ bool WarpToDoor(loomzero::World& world, std::string_view name, int side) {
 }
 
 std::unique_ptr<Scene> MakeScene(std::string_view name) {
-    for (auto make : {MakeEnemyScene, MakeDodgeScene, MakeRoomScene}) {
-        if (std::unique_ptr<Scene> scene = make(name)) {
-            return scene;
-        }
-    }
-    return nullptr;
+    return MakeRoomScene(name);
 }
 
 }  // namespace capture

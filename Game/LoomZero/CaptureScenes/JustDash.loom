@@ -1,0 +1,182 @@
+// justdash 장면: 고정한 작은 방(Rooms/JustDash.txt)의 표적(Dummy)이 FIRE_INTERVAL 틱마다 플레이어 쪽으로 곧은 탄(샷 속도의 절반)을 쏜다. 땅에 선 채
+// 적 탄 앞끝과 피격 판정 앞끝 사이가 NEAR_REACH 안에 오면 탄 쪽으로 대시해 회피 창 안에 겹치게 하고(성공), 성공 무적·대시·창 간격이 다 끝난 뒤에는
+// LATE_REACH 안에 오면 바로 대시해 창이 지난 뒤 겹치게 한다(맞음). 저스트 대시와 즉시 풀차지를 켜고 표식 격발은 끈다.
+// 첫 대시 틱, 성공한 틱(판정 테두리), 히트스톱 가운데, 히트스톱이 끝난 틱부터 GHOST_OFFSETS 틱 뒤, 둘째 대시 틱과 그 창이 닫힌 틱, 맞은 틱(판정 테두리)을
+// 찍는다. 잔상 장끼리의 간격을 4로 나눈 나머지가 2라서 4틱 주기 성공 무적 반짝임이 켜진 장과 꺼진 장이 함께 나온다. 즉시 풀차지: 히트스톱이 끝난 다음
+// 틱에 충전이 다 모인 상태(charge 2)가 되는 틱을 찍고, 마지막 잔상 장 다음 틱(InstantShotTick)에 샷 키를 한 번 눌러 INSTANT_SHOT_AFTER 틱 뒤를 찍는다.
+// 라벨은 틱, 남은 회피 창, 남은 성공 무적, 남은 히트스톱, 적 탄 수, 체력, 버스터 충전 단계, 화면의 샷 수, 움직임 표식이다.
+// TICK_LIMIT 안에 성공이 꼭 한 번이 아니거나, 둘째 대시 전에 체력이 줄거나, 둘째 대시의 창이 열리지 않거나 창이 지난 뒤 맞지 않으면 실패다.
+// 충전을 쥔 틱이 히트스톱 다음 틱이 아니거나 그때 플레이어 샷이 있거나, 누른 틱에 차지샷이 새로 나가 충전이 비지 않거나, 그 뒤 장에서 차지샷이
+// 날아가지 않거나 충전이 다시 차 있어도 실패다. 아래 틱 변수는 그 틱의 Step 번호(Tick)다. 대시·샷은 그 Step 에 들어가므로 누르는 턴의 Tick + 1 이다
+script JustDash
+{
+    const int FIRE_INTERVAL = 120;
+    const float NEAR_REACH = 16.0;
+    const float LATE_REACH = 64.0;
+    const int[] GHOST_OFFSETS = { 3, 9, 15 };
+    const int TICK_LIMIT = 600;
+    const int INSTANT_SHOT_AFTER = 2;
+
+    int _nearTick = -1;   // 첫 대시를 누른 틱
+    int _lateTick = -1;   // 둘째 대시를 누른 틱
+    int _dodgeTick = -1;  // 처음 저스트 대시에 성공한 틱
+
+    initial state Run
+    {
+        enter
+        {
+            SetTuningBool("justDash", true);
+            SetTuningBool("instantCharge", true);
+            // 차지샷이 표적에 표식을 걸어 둘째 시도 장을 어지럽히지 않게 끈다
+            SetTuningBool("markBurst", false);
+            SetDummyFire(DummyFire.Straight);
+            SetDummyFireInterval(FIRE_INTERVAL);
+            SetDummyShotSpeed(TuningFloat("shotSpeed") * 0.5);
+            track
+            {
+                Monitor();
+            }
+            track
+            {
+                Bot();
+            }
+        }
+    }
+
+    // 성공 틱이 dodgeTick 일 때 즉시 풀차지로 쥔 충전을 쏘려고 샷 키를 한 번 누르는 틱. 마지막 잔상 장의 다음 틱이고, 성공 전이면 -1 이다
+    int InstantShotTick(int dodgeTick)
+    {
+        if (dodgeTick < 0)
+        {
+            return -1;
+        }
+        return dodgeTick + TuningInt("justDashHitstopTicks") + GHOST_OFFSETS[GHOST_OFFSETS.Length - 1] + 1;
+    }
+
+    void Monitor()
+    {
+        int dodgeCount = 0;             // 저스트 대시에 성공한 횟수
+        int lateHitTick = -1;           // 둘째 대시를 누른 뒤 처음 맞은 틱
+        bool lateWindowOpened = false;  // 둘째 대시에서 회피 창이 열렸는지
+        bool hurtBeforeLate = false;    // 둘째 대시를 누르기 전에 체력이 줄었는지
+        int bankTick = -1;              // 성공 뒤 충전이 처음 다 모인 상태(charge 2)가 된 틱
+        bool bankClean = false;         // 그 틱에 플레이어 샷이 하나도 없었는지(샷 키를 누르지 않았다)
+        bool instantFired = false;      // 샷 키를 누른 틱에 차지샷이 새로 나가고 충전이 비었는지
+        bool instantFlying = false;     // 그 INSTANT_SHOT_AFTER 틱 뒤에 차지샷이 날아가고 충전이 비어 있는지
+        bool done = false;
+        while (!done && Tick < TICK_LIMIT)
+        {
+            wait 1;
+            bool dodged = DodgeInvulnBeforeStep == 0 && PlayerDodgeInvulnTicks > 0;
+            bool hurt = PlayerHp < HpBeforeStep;
+            if (dodged)
+            {
+                dodgeCount++;
+            }
+            if (dodged && _dodgeTick < 0)
+            {
+                _dodgeTick = Tick;
+            }
+            // 둘째 대시를 누른 틱에는 창이 열려 있어야 한다(그 틱에 바로 성공했으면 JustDodge 가 창을 닫았다)
+            if (Tick == _lateTick)
+            {
+                lateWindowOpened = PlayerDodgeTicks > 0 || dodged;
+            }
+            hurtBeforeLate = hurtBeforeLate || (hurt && _lateTick < 0);
+            if (hurt && _lateTick >= 0 && lateHitTick < 0)
+            {
+                lateHitTick = Tick;
+            }
+            // 잔상은 히트스톱 동안 줄지 않으므로 히트스톱이 끝난 틱부터 잰다
+            int stopTicks = TuningInt("justDashHitstopTicks");
+            int halfStop = stopTicks / 2 > 1 ? stopTicks / 2 : 1;
+            bool marked = At(_nearTick, 0) || At(_dodgeTick, 0) || At(_dodgeTick, halfStop) || At(_lateTick, 0) ||
+                          At(_lateTick, TuningInt("justDashWindowTicks")) || At(lateHitTick, 0);
+            for (int i = 0; i < GHOST_OFFSETS.Length; i++)
+            {
+                marked = marked || At(_dodgeTick, stopTicks + GHOST_OFFSETS[i]);
+            }
+            // 즉시 풀차지: 쥔 충전은 샷 키를 누르기 전까지 쏘지 않고, 누른 틱에 차지샷으로 나간다
+            if (_dodgeTick >= 0 && bankTick < 0 && PlayerCharge == 2)
+            {
+                bankTick = Tick;
+                bankClean = ShotCount == 0;
+            }
+            int pressTick = InstantShotTick(_dodgeTick);
+            if (At(pressTick, 0))
+            {
+                instantFired = ChargedShotCount > ChargedShotsBeforeStep && PlayerCharge == 0;
+            }
+            if (At(pressTick, INSTANT_SHOT_AFTER))
+            {
+                instantFlying = ChargedShotCount > 0 && PlayerCharge == 0;
+            }
+            marked = marked || At(bankTick, 0) || At(pressTick, INSTANT_SHOT_AFTER);
+            if (marked)
+            {
+                SetHitBoxes(At(_dodgeTick, 0) || At(lateHitTick, 0));
+                Capture("t{0} win {1} inv {2} hs {3} enemy {4} hp {5} ch {6} shots {7}{8}", Tick, PlayerDodgeTicks, PlayerDodgeInvulnTicks,
+                        HitstopTicks, EnemyShotCount, PlayerHp, PlayerCharge, ShotCount, Motion);
+            }
+            done = lateHitTick >= 0;
+        }
+        // 둘째 대시 뒤의 피격은 창(justDashWindowTicks 번의 판정)이 지난 뒤여야 한다
+        bool lateHit = lateHitTick >= 0 && lateHitTick >= _lateTick + TuningInt("justDashWindowTicks");
+        Check("저스트 대시 성공이 한 번", _dodgeTick >= 0 && dodgeCount == 1);
+        Check("둘째 대시 전까지 체력 유지", !hurtBeforeLate);
+        Check("둘째 대시의 창 열림", lateWindowOpened);
+        Check("창이 지난 뒤 맞음", lateHit);
+        // 즉시 풀차지: JustDodge 이벤트는 히트스톱이 끝난 다음 스크립트 틱에 받는다
+        int expectedBank = _dodgeTick >= 0 ? _dodgeTick + TuningInt("justDashHitstopTicks") + 1 : -1;
+        Check("히트스톱 다음 틱에 충전을 쥠", bankTick >= 0 && bankTick == expectedBank);
+        Check("그때 플레이어 샷이 없음", bankClean);
+        Check("누른 틱에 차지샷이 나가고 충전이 빔", instantFired);
+        Check("차지샷이 날아감", instantFlying);
+        EndScene();
+    }
+
+    // 땅에 선 채 다가오는 적 탄 앞끝이 피격 판정 오른쪽 끝 앞 reach 안에 오면 오른쪽(탄 쪽)으로 대시를 한 틱 누른다. 첫 대시 뒤에는 성공 무적·대시·
+    // 창 간격·히트스톱이 다 끝날 때까지 기다렸다가 둘째 대시를 한 번 더 누른다. 마지막 잔상 장 다음 틱에는 샷 키를 한 번 누른다.
+    // 턴마다 입력을 모두 놓고 그 턴의 입력만 다시 정한다
+    void Bot()
+    {
+        const int NEAR = 0;
+        const int WAIT = 1;
+        const int LATE = 2;
+        const int DONE = 3;
+        int phase = NEAR;
+        while (true)
+        {
+            ClearInput();
+            if (phase == WAIT && PlayerDashTicks == 0 && PlayerDodgeInvulnTicks == 0 && PlayerDodgeCooldownTicks == 0 && HitstopTicks == 0)
+            {
+                phase = LATE;
+            }
+            if ((phase == NEAR || phase == LATE) && PlayerGrounded)
+            {
+                float reach = phase == NEAR ? NEAR_REACH : LATE_REACH;
+                if (EnemyShotGapFromHurtBox <= reach)
+                {
+                    Press(Button.Dash);
+                    Move(1);
+                    if (phase == NEAR)
+                    {
+                        _nearTick = Tick + 1;
+                        phase = WAIT;
+                    }
+                    else
+                    {
+                        _lateTick = Tick + 1;
+                        phase = DONE;
+                    }
+                }
+            }
+            if (Tick + 1 == InstantShotTick(_dodgeTick))
+            {
+                Press(Button.Shot);
+                Hold(Button.Shot);
+            }
+            wait 1;
+        }
+    }
+}

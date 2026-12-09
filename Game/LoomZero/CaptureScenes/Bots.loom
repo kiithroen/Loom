@@ -13,6 +13,12 @@ void WaitTick(int t)
     wait until Tick >= t;
 }
 
+// from 이 0 이상이고(그 사건이 났고) 지금 Tick 이 from + after 이면 참이다. 사건이 난 틱을 기준으로 몇 틱 뒤를 찍을 때 쓴다
+bool At(int from, int after)
+{
+    return from >= 0 && Tick == from + after;
+}
+
 // 다음 Step 한 번만 누르고 그다음 Step 에는 뗀다(한 턴 기다린다). 누르고 있을 수 있는 키(Jump·Shot·Attack)만 된다
 void Tap(int button)
 {

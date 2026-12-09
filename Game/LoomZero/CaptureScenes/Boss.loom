@@ -1,0 +1,150 @@
+// boss 장면: Boss 방 왼쪽 문 앞에서 시작해 SHOT_PERIOD 틱마다 샷을 쏘고, 보스가 JUMP_DISTANCE 안에 오면 뛴다. 걷는 보스 앞 RAM_GAP 에 플레이어를
+// 세워(StandInFrontOfBoss) 뿔 찌르기를 끌어내고, 공격 상자가 처음 켜진 뒤 FINISH_AFTER_ARMED 틱(또는 FINISH_TICK)에 보스의 남은 체력만큼 피해를 준다.
+// 찍는 때는 등장(INTRO_TICK)과 등장 줌(INTRO_ZOOM_TICKS), 적 탄이 처음 나온 틱과 SHOT_AFTER 틱 뒤, 뿔 찌르기가 시작된 틱과 공격 상자가 처음 켜진 틱
+// (둘 다 판정 테두리와 함께), 쓰러진 틱의 DEFEAT_OFFSETS 뒤, OPEN_AFTER 틱 뒤(폭발이 끝나고 문이 열린 뒤)이고 마지막 장을 찍으면 끝낸다.
+// 라벨은 틱, 보스 체력/최대 체력(없으면 -1), 문이 잠겼으면 L, 보스가 막는 중이면 G, 공격 상자가 켜졌으면 A, 적 탄 수, 플레이어 체력이다.
+// TICK_LIMIT 안에 보스가 나오고 살아 있는 동안 문이 잠기고 쓰러져 처치가 적혀 문이 열리지 않거나, 그 전에 플레이어가 쓰러지면 실패다.
+// 뿔 찌르기를 보지 못하면 그 장면을 건너뛴 경고만 남긴다(실패가 아니다)
+script Boss
+{
+    const string ROOM = "Boss";
+    const int TICK_LIMIT = 1200;
+    const int SHOT_PERIOD = 24;
+    const float JUMP_DISTANCE = 40.0;
+    const int FINISH_TICK = 700;
+    const int INTRO_TICK = 2;
+    // 보스 등장 연출(Boss 스크립트의 카메라 줌)이 다 당겨진 틱과 되돌아오는 중인 틱
+    const int[] INTRO_ZOOM_TICKS = { 20, 48 };
+    const int SHOT_AFTER = 20;
+    const int[] DEFEAT_OFFSETS = { 0, 6, 14 };
+    const int OPEN_AFTER = 90;
+    const string RAM_TAG = "ram";
+    // 보스가 걷는 동안 플레이어를 보스가 보는 쪽 몸통 끝에서 이 거리(픽셀) 앞에 세워 걷기를 멈출 때 사거리 안이 되게 한다
+    const float RAM_GAP = 6.0;
+    // 공격 상자가 처음 켜진 틱에서 이만큼 지나면 보스를 쓰러뜨려 플레이어가 맞아 쓰러지기 전에 장면을 끝낸다
+    const int FINISH_AFTER_ARMED = 30;
+
+    int _ramTick = -1;    // 뿔 찌르기가 처음 시작된 틱
+    int _armedTick = -1;  // 보스 공격 상자가 처음 켜진 틱
+
+    initial state Run
+    {
+        enter
+        {
+            WarpToDoor(ROOM, -1);
+            track
+            {
+                Monitor();
+            }
+            track
+            {
+                Bot();
+            }
+        }
+    }
+
+    void Monitor()
+    {
+        bool bossSeen = false;         // 보스가 나왔는지
+        bool lockedWhileAlive = true;  // 보스가 살아 있는 동안 늘 문이 잠겨 있었는지
+        bool bossWasAlive = false;
+        int shotTick = -1;             // 적 탄이 처음 나온 틱
+        int defeatTick = -1;           // 보스가 쓰러진 틱
+        bool playerDied = false;       // 보스가 쓰러지기 전에 플레이어가 쓰러졌는지
+        bool done = false;
+        while (!done && Tick < TICK_LIMIT)
+        {
+            wait 1;
+            if (PlayerDead && defeatTick < 0)
+            {
+                playerDied = true;
+            }
+            if (Tick == FINISH_TICK || At(_armedTick, FINISH_AFTER_ARMED))
+            {
+                FinishBoss();
+            }
+            bool present = BossPresent;
+            if (present)
+            {
+                bossSeen = true;
+                lockedWhileAlive = lockedWhileAlive && DoorsLocked;
+            }
+            if (bossWasAlive && !present && defeatTick < 0 && BossDefeatedHere)
+            {
+                defeatTick = Tick;
+            }
+            bossWasAlive = present;
+            bool ramming = present && BossAnimTag == RAM_TAG;
+            bool armed = BossAttackBoxOn;
+            if (EnemyShotCount > 0 && shotTick < 0)
+            {
+                shotTick = Tick;
+            }
+            bool ramShot = false;
+            if (ramming && _ramTick < 0)
+            {
+                _ramTick = Tick;
+                ramShot = true;
+            }
+            if (armed && _armedTick < 0)
+            {
+                _armedTick = Tick;
+                ramShot = true;
+            }
+            bool defeatShot = false;
+            for (int i = 0; i < DEFEAT_OFFSETS.Length; i++)
+            {
+                defeatShot = defeatShot || At(defeatTick, DEFEAT_OFFSETS[i]);
+            }
+            bool introZoomShot = false;
+            for (int i = 0; i < INTRO_ZOOM_TICKS.Length; i++)
+            {
+                introZoomShot = introZoomShot || Tick == INTRO_ZOOM_TICKS[i];
+            }
+            if (Tick == INTRO_TICK || introZoomShot || At(shotTick, 0) || At(shotTick, SHOT_AFTER) || ramShot || defeatShot ||
+                At(defeatTick, OPEN_AFTER))
+            {
+                SetHitBoxes(ramShot);
+                Capture("t{0} boss {1}/{2}{3}{4}{5} enemy {6} hp {7}", Tick, BossHp, BossMaxHp, DoorsLocked ? " L" : "", BossGuarded ? " G" : "",
+                        armed ? " A" : "", EnemyShotCount, PlayerHp);
+            }
+            done = defeatTick >= 0 && Tick >= defeatTick + OPEN_AFTER;
+        }
+        Check("보스가 쓰러지기 전에 플레이어가 쓰러지지 않음", !playerDied);
+        Check("보스가 나옴", bossSeen);
+        Check("살아 있는 동안 문이 잠김", lockedWhileAlive);
+        Check("보스가 쓰러짐", defeatTick >= 0);
+        Check("처치가 적혀 문이 열림", !DoorsLocked && BossDefeatedHere);
+        if (_ramTick < 0)
+        {
+            Warn("boss 장면: 뿔 찌르기를 보지 못해 그 장면은 건너뛰었다");
+        }
+        EndScene();
+    }
+
+    // 제자리에서 SHOT_PERIOD 틱마다 샷을 쏘고, 보스가 가까이 오면 점프로 피한다. 뿔 찌르기가 시작되기 전까지는 걷는 보스 바로 앞에 세운다.
+    // 턴마다 입력을 모두 놓고 그 턴의 입력만 다시 정한다
+    void Bot()
+    {
+        while (true)
+        {
+            ClearInput();
+            if ((Tick + 1) % SHOT_PERIOD == 0)
+            {
+                Press(Button.Shot);
+                Hold(Button.Shot);
+            }
+            Hold(Button.Jump);
+            float gap = BossGapX;
+            if (gap < JUMP_DISTANCE && gap > -JUMP_DISTANCE)
+            {
+                Press(Button.Jump);
+            }
+            if (_ramTick < 0)
+            {
+                StandInFrontOfBoss(RAM_GAP);
+            }
+            wait 1;
+        }
+    }
+}

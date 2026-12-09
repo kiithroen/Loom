@@ -338,12 +338,12 @@ if(LOOM_BUILD_GAME)
         endif()
 
         # LoomZero 와 그 캡처 도구
-        loom_sources_exist(_ok Game/LoomZero/Main.cpp Game/LoomZero/Renderer.cpp Game/LoomZero/Art.cpp Game/LoomZero/Capture.cpp Game/LoomZero/CaptureScript.cpp Game/LoomZero/CaptureScenesEnemy.cpp Game/LoomZero/CaptureScenesDodge.cpp Game/LoomZero/CaptureScenesRoom.cpp)
+        loom_sources_exist(_ok Game/LoomZero/Main.cpp Game/LoomZero/Renderer.cpp Game/LoomZero/Art.cpp Game/LoomZero/Capture.cpp Game/LoomZero/CaptureScript.cpp Game/LoomZero/CaptureScenesRoom.cpp)
         if(_ok AND TARGET loomzero_sim)
             add_executable(loom_loomzero Game/LoomZero/Main.cpp Game/LoomZero/Renderer.cpp Game/LoomZero/Art.cpp)
             target_link_libraries(loom_loomzero PRIVATE loomzero_sim game_framework loom_project_options)
             if(LOOM_DEV_TARGETS)
-                add_executable(loom_loomzero_capture Game/LoomZero/Capture.cpp Game/LoomZero/CaptureScript.cpp Game/LoomZero/CaptureScenesEnemy.cpp Game/LoomZero/CaptureScenesDodge.cpp Game/LoomZero/CaptureScenesRoom.cpp Game/LoomZero/Renderer.cpp Game/LoomZero/Art.cpp)
+                add_executable(loom_loomzero_capture Game/LoomZero/Capture.cpp Game/LoomZero/CaptureScript.cpp Game/LoomZero/CaptureScenesRoom.cpp Game/LoomZero/Renderer.cpp Game/LoomZero/Art.cpp)
                 target_link_libraries(loom_loomzero_capture PRIVATE loomzero_sim game_framework loom_project_options)
                 target_compile_definitions(loom_loomzero_capture PRIVATE LOOM_LOOMZERO_DIR="${CMAKE_CURRENT_SOURCE_DIR}/Game/LoomZero")
                 # 개발 API(연습 설정·워프·디버그 스폰)를 쓰므로 개발 구성에서만 빌드한다
