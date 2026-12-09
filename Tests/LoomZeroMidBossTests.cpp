@@ -1,8 +1,10 @@
 // LoomZero 중간 보스 WallCannon 테스트: 실제 스크립트·시트·개발 방 MidBoss 로 방 데이터, 장갑 튕김, 코어 높이(점프 샷·점프 베기만 닿는다),
-// 내려치기 자리와 주먹, 주먹 땅 콤보와 브레이크 게이지, 탄막의 Hard 탄, 브레이크 중 멈춤과 회복 뒤 재개, 처치 뒤 문 열림과 기록
+// 내려치기 자리와 주먹, 주먹이 바닥에 놓인 확정 딜 타임, 주먹 땅 콤보와 브레이크 게이지, 탄막의 Hard 탄, 브레이크 중 멈춤과 회복 뒤 재개,
+// 처치 뒤 문 열림과 기록
 
 #include <functional>
 #include <tuple>
+#include <utility>
 
 #include "LoomZeroTestSupport.h"
 
@@ -557,6 +559,79 @@ bool RunMidBossSlamTest(std::string& reason) {
     return NoRuntimeErrors(world.RuntimeErrors(), reason);
 }
 
+// 확정 딜 타임: 두 자리 내려치기 모두 주먹이 바닥에 놓인 틱(recover_*)에 FIST_DOWN 틱 창이 열리고, 열린 틱부터 남은 틱이 0 이 된 틱까지
+// 주먹이 바닥에 놓여 있으며 포대 몸통에 겹쳐 선 플레이어(무적을 끈 채)는 맞지 않는다. 창이 닫힌 다음 틱에 주먹을 거두고(return_*), 겹친 채
+// 거두는 동안은 맞지 않으며(접촉 보류) 떨어졌다가 다시 닿으면 접촉 피해를 받는다
+bool RunMidBossPunishTest(std::string& reason) {
+    loomzero::World world;
+    if (!MakeCannonWorld(world, reason)) {
+        return false;
+    }
+    const loomzero::Player& player = world.PlayerState();
+    const auto overlap = [&] {
+        const loomzero::Body& b = world.FindBoss()->body;
+        world.TeleportPlayer(b.x, Bottom(b) - player.body.h * 0.5f);
+    };
+    for (const auto& [spot, side] : {std::pair{"NEAR_SPOT", "near"}, std::pair{"FAR_SPOT", "far"}}) {
+        world.MutablePractice().godMode = true;
+        Stand(world, SpotX(world, spot));
+        const std::string recover = std::string("recover_") + side;
+        if (!StepUntilNextRaise(world) || CannonTag(world) != std::string("raise_") + side || !StepUntilTag(world, recover)) {
+            reason = std::string("검사 배치가 틀렸다: ") + side + " 내려치기의 주먹이 바닥에 놓이지 않았다";
+            return false;
+        }
+        const loomzero::Mob& cannon = *world.FindBoss();
+        if (cannon.punishTicks <= 0 || cannon.punishLength != CannonTicks("FIST_DOWN") || player.invulnTicks != 0) {
+            reason = std::string(side) + " 주먹이 바닥에 놓인 틱에 FIST_DOWN 틱 확정 딜 타임이 열리지 않았다";
+            return false;
+        }
+        world.MutablePractice().godMode = false;
+        const int hp = player.hp;
+        int window = 1;
+        for (int t = 0; t < kTickLimit && cannon.punishTicks > 0; ++t) {
+            overlap();
+            world.Step(Hold(0));
+            ++window;
+            if (player.hp != hp || CannonTag(world) != recover) {
+                reason = std::string(side) + " 확정 딜 타임 동안 겹쳐 선 플레이어가 맞았거나 주먹이 바닥을 떠났다(지금 " + CannonTag(world) + ")";
+                return false;
+            }
+        }
+        if (window != CannonTicks("FIST_DOWN") || !cannon.contactHeld) {
+            reason = std::string(side) + " 확정 딜 타임이 FIST_DOWN 틱이 아니거나 겹친 채 닫혀도 접촉 보류가 걸리지 않았다(" + std::to_string(window) + " 틱)";
+            return false;
+        }
+        world.Step(Hold(0));
+        const std::string back = std::string("return_") + side;
+        if (CannonTag(world) != back) {
+            reason = std::string(side) + " 확정 딜 타임이 닫힌 다음 틱에 주먹을 거두지 않았다(다음 " + CannonTag(world) + ")";
+            return false;
+        }
+        for (int t = 0; t < kTickLimit && CannonTag(world) == back; ++t) {
+            world.Step(Hold(0));
+            if (player.hp != hp) {
+                reason = std::string(side) + " 확정 딜 타임이 닫힌 순간 겹쳐 있던 플레이어가 겹친 채 맞았다";
+                return false;
+            }
+        }
+        StandBeforeBody(world, 2.0f * loomzero::kTileSize);
+        world.Step(Hold(0));
+        if (cannon.contactHeld || player.hp != hp) {
+            reason = std::string(side) + " 떨어진 판정에서 접촉 보류가 풀리지 않았거나 맞았다";
+            return false;
+        }
+        overlap();
+        world.Step(Hold(0));
+        if (player.hp != hp - cannon.contactDamage) {
+            reason = std::string(side) + " 확정 딜 타임이 닫힌 뒤 떨어졌다가 다시 닿은 플레이어가 접촉 피해를 받지 않았다";
+            return false;
+        }
+        world.MutablePractice().godMode = true;
+        Settle(world);
+    }
+    return NoRuntimeErrors(world.RuntimeErrors(), reason);
+}
+
 // 주먹: 내려친 뒤 바닥에 놓인 동안(recover_near) 맞는 부위는 벽 가까운 자리를 덮는 주먹이고, 땅 3연타가 세 번 다 맞으며 3타만 게이지를 poiseComboFinish 깎는다
 bool RunMidBossFistComboTest(std::string& reason) {
     loomzero::World world;
@@ -768,6 +843,7 @@ void RunLoomZeroMidBossTests(int& passed, int& failed) {
     RunTest("LoomZero/midboss_armor", RunMidBossArmorTest, passed, failed);
     RunTest("LoomZero/midboss_core", RunMidBossCoreTest, passed, failed);
     RunTest("LoomZero/midboss_slam", RunMidBossSlamTest, passed, failed);
+    RunTest("LoomZero/midboss_punish", RunMidBossPunishTest, passed, failed);
     RunTest("LoomZero/midboss_fist_combo", RunMidBossFistComboTest, passed, failed);
     RunTest("LoomZero/midboss_barrage", RunMidBossBarrageTest, passed, failed);
     RunTest("LoomZero/midboss_break", RunMidBossBreakTest, passed, failed);

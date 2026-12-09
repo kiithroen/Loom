@@ -98,6 +98,7 @@ constexpr TuningField kBoss[] = {
     IntField("poiseMarkBurst", &Tuning::poiseMarkBurst),
     IntField("breakTicks", &Tuning::breakTicks, 1),
     IntField("breakWarnTicks", &Tuning::breakWarnTicks),
+    IntField("punishWarnTicks", &Tuning::punishWarnTicks),
 };
 constexpr TuningField kEffects[] = {
     IntField("hitFlashTicks", &Tuning::hitFlashTicks),
@@ -113,9 +114,10 @@ constexpr TuningField kDust[] = {
     IntField("wallSlideDustInterval", &Tuning::wallSlideDustInterval),
     FloatField("landDustSpeed", &Tuning::landDustSpeed, 1.0f),
 };
+// saberHitstopDamagePerTick 은 베기 피해를 나누는 수라 1 이상이다
 constexpr TuningField kHitstop[] = {
     IntField("saberHitstopTicks", &Tuning::saberHitstopTicks),
-    IntField("saberHitstopPerDamage", &Tuning::saberHitstopPerDamage),
+    IntField("saberHitstopDamagePerTick", &Tuning::saberHitstopDamagePerTick, 1),
     IntField("chargedShotHitstopTicks", &Tuning::chargedShotHitstopTicks),
     IntField("hurtHitstopTicks", &Tuning::hurtHitstopTicks),
     IntField("bossDefeatHitstopTicks", &Tuning::bossDefeatHitstopTicks),
@@ -141,8 +143,13 @@ constexpr TuningField kPlayer[] = {
 };
 constexpr TuningField kFeatures[] = {
     BoolField("justDash", &Tuning::justDash),
-    BoolField("instantCharge", &Tuning::instantCharge),
     BoolField("markBurst", &Tuning::markBurst),
+};
+
+constexpr TuningField kGuard[] = {
+    FloatField("guardPushSpeed", &Tuning::guardPushSpeed, 1.0f),
+    IntField("guardPushTicks", &Tuning::guardPushTicks),
+    IntField("chargedGuardPushTicks", &Tuning::chargedGuardPushTicks),
 };
 
 constexpr TuningGroup kGroups[] = {
@@ -154,6 +161,7 @@ constexpr TuningGroup kGroups[] = {
     {"camera", kCamera},
     {"doors", kDoors},
     {"shots", kShots},
+    {"guard", kGuard},
     {"justDash", kJustDash},
     {"markBurst", kMarkBurst},
     {"boss", kBoss},

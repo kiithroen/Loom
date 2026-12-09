@@ -10,10 +10,13 @@
 // 찍는 때는 등장 줌(시작되고 INTRO_AFTER 틱 뒤), 구슬을 벤 틱, 파동을 뛰어넘으려 누른 틱의 WAVE_OVER 틱 뒤, 돌진 예고(CROUCH_AFTER 틱 뒤), 돌진을 뛰어넘으려
 // 누른 틱의 DASH_OVER 틱 뒤, 숨 고르기 중 처음 맞힌 틱, 매달림(CLING_AFTER 틱 뒤), 조준 예고(AIM_AFTER 틱 뒤), 급강하(DIVE_AFTER 틱 뒤), 착지 불꽃이 나온 틱,
 // 불꽃을 뛰어넘으려 누른 틱의 SPARK_OVER 틱 뒤, 브레이크에 빠진 틱, 러시가 처음 맞힌 틱, 쓰러진 틱의 DEFEAT_OFFSETS 뒤, OPEN_AFTER 틱 뒤(문이 열린 뒤)다.
+// 확정 딜 타임(숨 고르기 김)은 돌진 숨 고르기와 착지에서 창이 열리고 STEAM_AFTER 틱이 지난 뒤 처음으로 보스가 번쩍이지 않는 틱, 김을 끊는 예고 구간이
+// 시작되고 WARN_AFTER 틱 뒤(김이 다 사라진 때)에 찍는다.
 // 구슬 베기·뛰어넘기·숨 고르기 명중·급강하·러시 장은 판정 테두리와 함께 찍는다.
-// 라벨은 틱, 보스 애니메이션 태그, 보스 체력/최대 체력, 게이지/최대, 문이 잠겼으면 L, 적 탄 수, 플레이어 체력이다.
+// 라벨은 틱, 보스 애니메이션 태그, 보스 체력/최대 체력, 게이지/최대, 문이 잠겼으면 L, 적 탄 수, 플레이어 체력, 남은 딜 타임 틱(예고 구간이면 W)이다.
 // TICK_LIMIT 안에 위 사건이 다 나오지 않거나, 첫 세 기술이 그 순서가 아니거나, 착지 불꽃이 두 발이 아니거나, 피하는 구간에 맞거나, 살아 있는 동안 문이 늘 잠기지는 않았거나,
-// 쓰러뜨린 뒤 처치가 적히고 문이 열리지 않거나, 보스가 쓰러지기 전에 플레이어가 쓰러지면 실패다
+// 돌진 숨 고르기·착지에 딜 타임이 열리지 않거나 그 김 장·예고 장을 찍지 못했거나, 쓰러뜨린 뒤 처치가 적히고 문이 열리지 않거나, 보스가 쓰러지기 전에
+// 플레이어가 쓰러지면 실패다
 script Boss
 {
     const string ROOM = "Boss";
@@ -41,6 +44,8 @@ script Boss
     const int DIVE_AFTER = 12;
     const int SPARK_OVER = 14;
     const int RUSH_AFTER = 40;
+    const int STEAM_AFTER = 14;
+    const int WARN_AFTER = 16;
     const int[] DEFEAT_OFFSETS = { 0, 14 };
     const int OPEN_AFTER = 90;
 
@@ -117,6 +122,14 @@ script Boss
         int landShots = 0;       // 그 틱의 적 탄 소리 수
         int breakTick = -1;
         int defeatTick = -1;
+        int punishDashTick = -1;  // 돌진 숨 고르기의 딜 타임이 처음 보인 틱
+        int punishLandTick = -1;  // 착지의 딜 타임이 처음 보인 틱
+        int steamDashTick = -1;   // 돌진 숨 고르기 김 장을 찍는 틱
+        int steamLandTick = -1;   // 착지 김 장을 찍는 틱
+        int warnTick = -1;        // 딜 타임 예고 구간이 처음 보인 틱
+        int hurtTick = -1;        // 보스가 마지막으로 맞은 틱
+        // 맞은 번쩍임이 어두운 색을 덮으므로 김 장은 번쩍임과 그 히트스톱이 끝난 뒤에 찍는다
+        int quietAfter = TuningInt("hitFlashTicks") + TuningInt("saberHitstopTicks") + 4;
         bool playerDied = false;
         int lastBossHp = -1;
         int lastPlayerHp = PlayerHp;
@@ -178,6 +191,32 @@ script Boss
                 {
                     breakTick = Tick;
                 }
+                if (hurt)
+                {
+                    hurtTick = Tick;
+                }
+                bool punishing = BossPunishTicks > 0;
+                bool quiet = punishing && !BossPunishWarning && Tick - hurtTick > quietAfter;
+                if (punishing && tag == "recover" && _move == "Dash" && punishDashTick < 0)
+                {
+                    punishDashTick = Tick;
+                }
+                if (punishing && tag == "land" && punishLandTick < 0)
+                {
+                    punishLandTick = Tick;
+                }
+                if (quiet && punishDashTick >= 0 && Tick >= punishDashTick + STEAM_AFTER && steamDashTick < 0)
+                {
+                    steamDashTick = Tick;
+                }
+                if (quiet && punishLandTick >= 0 && Tick >= punishLandTick + STEAM_AFTER && steamLandTick < 0)
+                {
+                    steamLandTick = Tick;
+                }
+                if (BossPunishWarning && warnTick < 0)
+                {
+                    warnTick = Tick;
+                }
                 if (hurt && breakTick >= 0 && Tick > breakTick && BossBreakTicks > 0 && tag == "stagger" && _rushTick < 0)
                 {
                     _rushTick = Tick;
@@ -198,11 +237,12 @@ script Boss
             bool boxes = At(cutTick, 0) || At(_waveJumpTick, WAVE_OVER) || At(_dashJumpTick, DASH_OVER) || At(recoverHit, 0) || At(diveTick, DIVE_AFTER) ||
                          At(_sparkJumpTick, SPARK_OVER) || At(_rushTick, 0);
             if (boxes || At(zoomTick, INTRO_AFTER) || At(crouchTick, CROUCH_AFTER) || At(clingTick, CLING_AFTER) || At(aimTick, AIM_AFTER) ||
-                At(landTick, 0) || At(breakTick, 0) || defeatShot || At(defeatTick, OPEN_AFTER))
+                At(landTick, 0) || At(breakTick, 0) || defeatShot || At(defeatTick, OPEN_AFTER) || At(steamDashTick, 0) || At(steamLandTick, 0) ||
+                At(warnTick, WARN_AFTER))
             {
                 SetHitBoxes(boxes);
-                Capture("t{0} {1} hp {2}/{3} poise {4}/{5}{6} enemy {7} player {8}", Tick, tag, BossHp, BossMaxHp, BossPoise, BossPoiseMax,
-                        DoorsLocked ? " L" : "", EnemyShotCount, PlayerHp);
+                Capture("t{0} {1} hp {2}/{3} poise {4}/{5}{6} enemy {7} player {8} punish {9}{10}", Tick, tag, BossHp, BossMaxHp, BossPoise, BossPoiseMax,
+                        DoorsLocked ? " L" : "", EnemyShotCount, PlayerHp, BossPunishTicks, BossPunishWarning ? " W" : "");
             }
             done = defeatTick >= 0 && Tick >= defeatTick + OPEN_AFTER;
         }
@@ -217,6 +257,9 @@ script Boss
         Check("벽에 매달려 조준을 예고한 뒤 급강하", clingTick >= 0 && aimTick > clingTick && diveTick > aimTick);
         Check("착지 불꽃 두 발이 나와 뛰어넘음", landTick >= 0 && landShots == 2 && _sparkJumpTick > landTick);
         Check("피하는 구간에 맞지 않음", !_dodgeHit);
+        Check("돌진 숨 고르기에 딜 타임이 열려 김 장을 찍음", punishDashTick >= 0 && steamDashTick >= 0);
+        Check("착지에 딜 타임이 열려 김 장을 찍음", punishLandTick >= 0 && steamLandTick >= 0);
+        Check("딜 타임 예고 장을 찍음", warnTick >= 0 && Tick >= warnTick + WARN_AFTER);
         Check("브레이크에 빠져 러시가 맞힘", breakTick >= 0 && _rushTick >= 0);
         Check("보스가 쓰러져 처치가 적혀 문이 열림", defeatTick >= 0 && !DoorsLocked && BossDefeatedHere);
         EndScene();

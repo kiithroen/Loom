@@ -1,6 +1,6 @@
 // LoomZero 적 탄·피격 판정·포대·비행 잡몹·방패병 테스트: 적 탄과 지형·무적·우선순위·화면 밖 정리, 플레이어·잡몹 피격 슬라이스, 막기와 튕김,
 // 포대 사격·시야·열림 애니메이션, 비행 물리와 WaitFlyTo, Flyer 행동·쓰러뜨리기·베기 높이, 앞쪽 막기(샷·베기·Guarded 이벤트),
-// 방패병 방패 부수기·사격 틈·다시 시작·낭떠러지·돌아서기
+// 방패병 방패 부수기·사격 틈·다시 시작·낭떠러지·돌아서기·막기 밀림(거리·벽·낭떠러지·등 뒤)
 
 #include "LoomZeroTestSupport.h"
 
@@ -2176,9 +2176,9 @@ void PlacePlayerBeforeGuard(loomzero::World& world, float gap) {
     }
 }
 
-// 방패병이 한 번 쏘고 방패를 다시 들 때까지 돌린다. 쏘는 거리 안(RANGE 의 절반 앞)에 서서 기다린다.
+// 방패병이 한 번 쏘고 방패를 다시 들 때까지 input 으로 돌린다(샷 키를 쥐고 기다리면 충전이 모인다). 쏘는 거리 안(RANGE 의 절반 앞)에 서서 기다린다.
 // 다시 든 틱부터 FIRE_COOLDOWN 동안은 막은 채로 걸으므로, 막고 있어야 하는 시험을 사격 주기와 상관없이 그 뒤에 한다
-bool WaitFireCycle(loomzero::World& world, std::string& reason) {
+bool WaitFireCycle(loomzero::World& world, std::string& reason, const loomzero::Input& input = Hold(0)) {
     const loomzero::Mob& guard = FirstMob(world);
     const float range = EnemyConst("ShieldGuard", "RANGE");
     if (std::isnan(range)) {
@@ -2187,10 +2187,10 @@ bool WaitFireCycle(loomzero::World& world, std::string& reason) {
     }
     PlacePlayerBeforeGuard(world, range * 0.5f);
     for (int t = 0; t < kTickLimit && guard.guarded; ++t) {
-        world.Step(Hold(0));
+        world.Step(input);
     }
     for (int t = 0; t < kTickLimit && !guard.guarded; ++t) {
-        world.Step(Hold(0));
+        world.Step(input);
     }
     if (!guard.guarded) {
         reason = "가까이 선 플레이어에게 방패병이 방패를 내렸다가 다시 들지 않았다";
@@ -2356,6 +2356,177 @@ bool RunShieldGuardRespawnTest(std::string& reason) {
     return false;
 }
 
+// 방패병이 막은 채 걷는 동안 앞에서 gap 떨어진 자리에서 샷(charged 면 다 모은 차지샷)을 쏘고, 앞쪽 막기가 그 샷을 튕겨 밀리기 시작한 틱까지 돌린다.
+// 차지샷은 사격 주기를 기다리는 동안 샷 키를 쥐어 모아 두었다가 gap 에 선 틱에 뗀다
+bool ShootGuardUntilPushed(loomzero::World& world, bool charged, float gap, std::string& reason) {
+    const loomzero::Mob& guard = FirstMob(world);
+    if (!WaitFireCycle(world, reason, charged ? HoldShot() : Hold(0))) {
+        return false;
+    }
+    if (charged && world.PlayerState().charge != 2) {
+        reason = "검사 배치가 틀렸다: 사격 주기를 기다리는 동안 충전이 다 모이지 않았다";
+        return false;
+    }
+    PlacePlayerBeforeGuard(world, gap);
+    world.Step(charged ? Hold(0) : PressShot());
+    for (int t = 0; t < kTickLimit && guard.pushTicks == 0 && !world.Shots().empty(); ++t) {
+        world.Step(Hold(0));
+    }
+    if (guard.pushTicks == 0) {
+        reason = charged ? "앞에서 쏜 차지샷이 방패병을 밀지 않았다" : "앞에서 쏜 샷이 방패병을 밀지 않았다";
+        return false;
+    }
+    return true;
+}
+
+// 앞쪽 막기가 튕긴 샷은 방패병을 샷이 날아가던 쪽(방패병 뒤쪽)으로 민다: 튕긴 틱 다음 틱부터 guardPushTicks 틱 동안 틱마다 guardPushSpeed 로
+// 밀리고, 그동안 걷지 않으며 막기와 체력은 그대로다. 차지샷은 chargedGuardPushTicks 틱 동안 밀어 일반 샷보다 멀리 민다
+bool RunShieldGuardPushTest(std::string& reason) {
+    loomzero::World world;
+    if (!MakeShieldGuardWorld(world, kShieldGuardRoom, reason)) {
+        return false;
+    }
+    if (kTuning.chargedGuardPushTicks <= kTuning.guardPushTicks || kTuning.guardPushTicks <= 0 || kTuning.guardPushSpeed <= 0.0f) {
+        reason = "차지샷 밀림 틱이 일반 샷보다 길지 않거나 밀림이 없다";
+        return false;
+    }
+    const loomzero::Mob& guard = FirstMob(world);
+    for (const bool charged : {false, true}) {
+        const int hp = guard.hp;
+        if (!ShootGuardUntilPushed(world, charged, 3.0f * kTileSize, reason)) {
+            return false;
+        }
+        const int ticks = charged ? kTuning.chargedGuardPushTicks : kTuning.guardPushTicks;
+        const float dir = world.PlayerState().body.x < guard.body.x ? 1.0f : -1.0f;
+        const float x0 = guard.body.x;
+        if (guard.pushTicks != ticks || guard.pushVx * dir <= 0.0f) {
+            reason = std::string(charged ? "차지샷" : "일반 샷") + " 밀림이 그 틱 수가 아니거나 샷이 날아가던 쪽이 아니다(" + std::to_string(guard.pushTicks) + " 틱)";
+            return false;
+        }
+        for (int t = 0; t < ticks; ++t) {
+            world.Step(Hold(0));
+            if (!guard.guarded || guard.hp != hp) {
+                reason = "밀리는 동안 막기가 꺼졌거나 체력이 줄었다";
+                return false;
+            }
+        }
+        const float moved = (guard.body.x - x0) * dir;
+        const float expected = framework::PerTick(kTuning.guardPushSpeed) * static_cast<float>(ticks);
+        if (guard.pushTicks != 0 || std::fabs(moved - expected) > kEps) {
+            reason = std::string(charged ? "차지샷" : "일반 샷") + " 밀린 거리가 틀렸다: " + std::to_string(moved) + " (기대 " + std::to_string(expected) + ")";
+            return false;
+        }
+    }
+    return NoRuntimeErrors(world.RuntimeErrors(), reason);
+}
+
+// 시험에서 밀림을 길게 늘인 틱 수. 방패병이 방 끝이나 낭떠러지에 닿을 만큼 미는 자리 잡기 값이다
+constexpr int kLongPushTicks = 600;
+
+// 밀리는 방패병은 벽을 뚫지 않고 벽에 붙어 선다. 밀리는 동안에도 앞에서 온 샷은 막아 튕기고(피해 없음) 밀림을 처음부터 다시 센다
+bool RunShieldGuardPushWallTest(std::string& reason) {
+    TuningGuard tuning;
+    loomzero::MutableTuning().guardPushTicks = kLongPushTicks;
+    loomzero::World world;
+    if (!MakeShieldGuardWorld(world, kShieldGuardRoom, reason)) {
+        return false;
+    }
+    const loomzero::Mob& guard = FirstMob(world);
+    const int hp = guard.hp;
+    if (!ShootGuardUntilPushed(world, false, 2.0f * kTileSize, reason)) {
+        return false;
+    }
+    const loomzero::Room& room = world.CurrentRoom();
+    const float wall = static_cast<float>((room.width - 1) * kTileSize);
+    // 밀리는 중에 한 발 더 쏜다
+    world.Step(Hold(0));
+    PlacePlayerBeforeGuard(world, 2.0f * kTileSize);
+    world.Step(PressShot());
+    bool again = false;
+    for (int t = 0; t < kTickLimit && guard.pushTicks > 0; ++t) {
+        const int before = guard.pushTicks;
+        world.Step(Hold(0));
+        again = again || guard.pushTicks > before;
+        if (Right(guard.body) > wall + kEps || guard.hp != hp || !guard.guarded) {
+            reason = "밀리는 방패병이 벽을 뚫었거나 밀리는 동안 맞았다";
+            return false;
+        }
+    }
+    if (!again || std::fabs(Right(guard.body) - wall) > kEps) {
+        reason = "밀리는 중에 쏜 샷이 다시 밀지 않았거나 벽에 붙어 서지 않았다(오른쪽 끝 " + std::to_string(Right(guard.body)) + ", 벽 " + std::to_string(wall) + ")";
+        return false;
+    }
+    return NoRuntimeErrors(world.RuntimeErrors(), reason);
+}
+
+// 방패병 밀림 낭떠러지 시험 방. 플레이어와 방패병이 같은 단 위에 서고, 단은 방패병 뒤에서 끝난다
+constexpr std::string_view kShieldGuardPushLedgeRoom =
+    "####################\n"
+    "#..................#\n"
+    "#..................#\n"
+    "#..................#\n"
+    "#..................#\n"
+    "#..................#\n"
+    "#.P.......s........#\n"
+    "############.......#\n"
+    "#..................#\n"
+    "####################\n";
+constexpr float kShieldGuardPushLedgeTop = 7.0f * kTileSize;
+constexpr float kShieldGuardPushLedgeX = 12.0f * kTileSize;
+
+// 땅에 선 방패병은 밀려도 낭떠러지 끝에서 멈추고 떨어지지 않는다
+bool RunShieldGuardPushLedgeTest(std::string& reason) {
+    TuningGuard tuning;
+    loomzero::MutableTuning().guardPushTicks = kLongPushTicks;
+    loomzero::World world;
+    if (!MakeShieldGuardWorld(world, kShieldGuardPushLedgeRoom, reason)) {
+        return false;
+    }
+    const loomzero::Mob& guard = FirstMob(world);
+    if (!ShootGuardUntilPushed(world, false, 2.0f * kTileSize, reason)) {
+        return false;
+    }
+    const float step = framework::PerTick(kTuning.guardPushSpeed);
+    for (int t = 0; t < kTickLimit && guard.pushTicks > 0; ++t) {
+        world.Step(Hold(0));
+        if (!guard.body.grounded || std::fabs(Bottom(guard.body) - kShieldGuardPushLedgeTop) > kEps) {
+            reason = "밀리는 방패병이 낭떠러지에서 떨어졌다";
+            return false;
+        }
+    }
+    if (std::fabs(Right(guard.body) - kShieldGuardPushLedgeX) > step + kEps) {
+        reason = "밀리는 방패병이 낭떠러지 끝에서 멈추지 않았다(오른쪽 끝 " + std::to_string(Right(guard.body)) + ")";
+        return false;
+    }
+    return NoRuntimeErrors(world.RuntimeErrors(), reason);
+}
+
+// 등 뒤에서 쏜 샷은 막기에 막히지 않고 맞으며 방패병을 밀지 않는다
+bool RunShieldGuardBackNoPushTest(std::string& reason) {
+    loomzero::World world;
+    if (!MakeShieldGuardWorld(world, kShieldGuardRoom, reason) || !WaitFireCycle(world, reason)) {
+        return false;
+    }
+    const loomzero::Mob& guard = FirstMob(world);
+    const loomzero::Body& g = guard.body;
+    const float behind = g.facing < 0 ? Right(g) + 2.0f * kTileSize + kTuning.playerWidth * 0.5f : Left(g) - 2.0f * kTileSize - kTuning.playerWidth * 0.5f;
+    PlacePlayer(world, behind - kTuning.playerWidth * 0.5f, Bottom(g) - kTuning.playerHeight);
+    world.Step(Hold(g.facing));
+    PlacePlayer(world, behind - kTuning.playerWidth * 0.5f, Bottom(g) - kTuning.playerHeight);
+    const int hp = guard.hp;
+    world.Step(PressShot());
+    bool pushed = false;
+    for (int t = 0; t < kTickLimit && !world.Shots().empty(); ++t) {
+        world.Step(Hold(0));
+        pushed = pushed || guard.pushTicks > 0;
+    }
+    if (guard.hp != hp - kTuning.shotDamage || pushed) {
+        reason = "등 뒤에서 쏜 샷이 맞지 않았거나 방패병을 밀었다";
+        return false;
+    }
+    return NoRuntimeErrors(world.RuntimeErrors(), reason);
+}
+
 // 방패병 낭떠러지 시험 방. 방패병은 높은 단 위에, 플레이어는 단 왼쪽 아래 바닥에 선다
 constexpr std::string_view kShieldGuardLedgeRoom =
     "####################\n"
@@ -2477,4 +2648,8 @@ void RunLoomZeroEnemyTests(int& passed, int& failed) {
     RunTest("LoomZero/shield_guard_respawn", RunShieldGuardRespawnTest, passed, failed);
     RunTest("LoomZero/shield_guard_ledge", RunShieldGuardLedgeTest, passed, failed);
     RunTest("LoomZero/shield_guard_turn_delay", RunShieldGuardTurnDelayTest, passed, failed);
+    RunTest("LoomZero/shield_guard_push", RunShieldGuardPushTest, passed, failed);
+    RunTest("LoomZero/shield_guard_push_wall", RunShieldGuardPushWallTest, passed, failed);
+    RunTest("LoomZero/shield_guard_push_ledge", RunShieldGuardPushLedgeTest, passed, failed);
+    RunTest("LoomZero/shield_guard_back_no_push", RunShieldGuardBackNoPushTest, passed, failed);
 }

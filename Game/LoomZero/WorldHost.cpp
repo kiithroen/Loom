@@ -165,6 +165,17 @@ void World::RegisterHost() {
         DamagePoise(m, static_cast<int>(std::clamp<int64_t>(amount, 0, std::numeric_limits<int>::max())));
     });
 
+    // 확정 딜 타임(보스의 큰 패턴 뒤 숨 고르기). OpenPunishWindow 는 ticks 틱 동안 그 잡몹의 접촉 피해를 끄고 숨 고르기를 그린다
+    // (Mob::punishTicks, 0 이하면 바로 닫는다). 브레이크 중에는 아무것도 하지 않는다. PunishTicks 는 남은 틱이다
+    framework::BindSelf(host, "OpenPunishWindow(ticks)", mobs_, [](Mob& m, int64_t ticks) {
+        if (m.breakTicks > 0) {
+            return;
+        }
+        m.punishTicks = static_cast<int>(std::clamp<int64_t>(ticks, 0, std::numeric_limits<int>::max()));
+        m.punishLength = m.punishTicks;
+    });
+    framework::BindObjectProperty(runtime_, "PunishTicks", mobs_, [](const Mob& m) -> int64_t { return m.punishTicks; });
+
     // 피격. 잡몹이 플레이어와 겹치면 주는 피해는 스크립트가 정한다. IsHurt 는 플레이어가 맞고 밀려나는 중인지다
     framework::BindSelf(host, "SetContactDamage(damage)", mobs_, [](Mob& m, int64_t damage) {
         m.contactDamage = static_cast<int>(std::max<int64_t>(damage, 0));

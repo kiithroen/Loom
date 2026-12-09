@@ -1901,6 +1901,28 @@
       "formatParam": -1
     },
     {
+      "name": "BossPunishTicks",
+      "params": [],
+      "paramNames": [],
+      "variadic": false,
+      "returns": "int",
+      "waits": false,
+      "property": true,
+      "objectMember": false,
+      "formatParam": -1
+    },
+    {
+      "name": "BossPunishWarning",
+      "params": [],
+      "paramNames": [],
+      "variadic": false,
+      "returns": "bool",
+      "waits": false,
+      "property": true,
+      "objectMember": false,
+      "formatParam": -1
+    },
+    {
       "name": "StepSfxCount",
       "params": ["int"],
       "paramNames": ["sfx"],

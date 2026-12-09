@@ -10,15 +10,15 @@ enum VoltMove
 // 쉬는 틈(REST) 동안 플레이어를 보고 거리를 맞춘 뒤(멀면 달려오고 너무 가까우면 뒤로 뛴다) 기술 하나를 쓰고 되풀이한다.
 // 기술은 쉬는 틈이 끝난 순간의 가로 거리가 NEAR_RANGE 안이면 NEAR_ORDER, 아니면 FAR_ORDER 의 다음 칸이다. 두 표는 한 차례 번호를 같이 쓴다.
 // - 번개 돌진(Dash): 웅크려 예고(crouch)한 뒤 공격 상자를 켜고 바닥을 빠르게 가로지른다(dash). 벽에 막히거나 DASH_DISTANCE 를 가면 서서
-//   숨을 고른다(recover, 세이버 틈). 저스트 대시나 점프로 피한다
+//   숨을 고른다(recover, 접촉 피해를 끈 확정 딜 타임). 저스트 대시나 점프로 피한다
 // - 전기 구슬(Orbs): VOLLEY 표 차례로 플레이어를 겨눈 전기 구슬(Normal, 벨 수 있다)과 바닥을 따라가는 낮은 전기 파동(Hard, 뛰어넘는다)을 쏜다.
 //   구슬은 두 손에 모아(orb_charge), 파동은 팔을 들어(wave_charge) 예고한다
 // - 벽 내려찍기(Slam): 가까운 벽 쪽으로 뛰어올라 매달리고(cling, 버스터 틈) 조준을 예고한 뒤(aim) 예고가 끝난 순간 플레이어 자리로
-//   비스듬히 내리꽂는다(dive). 내려앉으면 양옆 바닥으로 낮은 불꽃(Hard)을 낸다(land)
+//   비스듬히 내리꽂는다(dive). 내려앉으면 양옆 바닥으로 낮은 불꽃(Hard)을 내고(land) 숨을 고른다(recover, 확정 딜 타임)
 // 브레이크에 빠지면(Broken) 하던 기술을 끊고 공중이면 떨어진 뒤 비틀거리고(stagger), 끝나면(Recovered) 거리 맞추기부터 다시 한다
 script VoltHunter
 {
-    const int HP = 32;
+    const int HP = 96;
     const int DAMAGE = 4;
     // 몸통 크기(픽셀). 플레이어보다 조금 크다. 속도는 모두 px/s 다
     const float WIDTH = 16.0;
@@ -43,11 +43,11 @@ script VoltHunter
     const float NEAR_RANGE = 96.0;
     const int[] NEAR_ORDER = { VoltMove.Dash, VoltMove.Slam, VoltMove.Orbs, VoltMove.Dash };
     const int[] FAR_ORDER = { VoltMove.Orbs, VoltMove.Dash, VoltMove.Slam, VoltMove.Orbs };
-    // 번개 돌진: DASH_TELEGRAPH 동안 웅크린 뒤 DASH_SPEED 로 달리다 벽에 막히거나 DASH_DISTANCE 를 가면 DASH_RECOVER 동안 숨을 고른다
+    // 번개 돌진: DASH_TELEGRAPH 동안 웅크린 뒤 DASH_SPEED 로 달리다 벽에 막히거나 DASH_DISTANCE 를 가면 DASH_RECOVER 동안 숨을 고른다(확정 딜 타임)
     const int DASH_TELEGRAPH = 0.5s;
     const float DASH_SPEED = 260.0;
     const float DASH_DISTANCE = 256.0;
-    const int DASH_RECOVER = 0.6s;
+    const int DASH_RECOVER = 1.0s;
     // 전기 구슬: VOLLEY 의 칸마다 Normal 이면 ORB_TELEGRAPH 예고 뒤 플레이어 몸통 가운데로 ORB_SPEED 구슬을, Hard 면 WAVE_TELEGRAPH 예고 뒤
     // 보는 쪽 바닥을 따라 WAVE_SPEED 파동을 쏘고 VOLLEY_GAP 동안 쉰다
     const int[] VOLLEY = { ShotKind.Normal, ShotKind.Hard, ShotKind.Normal, ShotKind.Hard };
@@ -58,13 +58,15 @@ script VoltHunter
     const int SHOT_DAMAGE = 3;
     const int VOLLEY_GAP = 0.3s;
     // 벽 내려찍기: 발이 바닥에서 CLING_HEIGHT 높이에 오게 LEAP_SPEED 로 뛰어올라 가까운 벽에 붙고, CLING 동안 매달린 뒤 AIM 동안 조준을 예고하고
-    // DIVE_SPEED 로 내리꽂는다. 내려앉으면 양옆으로 SPARK_SPEED 불꽃을 낸다. 벽은 몸통 가운데 높이에서 PROBE_STEP 씩 멀리 보며 찾는다
+    // DIVE_SPEED 로 내리꽂는다. 내려앉으면 양옆으로 SPARK_SPEED 불꽃을 내고 LAND_RECOVER 동안 숨을 고른다(확정 딜 타임, 착지 그림이 그 앞머리다).
+    // 벽은 몸통 가운데 높이에서 PROBE_STEP 씩 멀리 보며 찾는다
     const float CLING_HEIGHT = 72.0;
     const float LEAP_SPEED = 240.0;
     const int CLING = 0.5s;
     const int AIM = 0.45s;
     const float DIVE_SPEED = 300.0;
     const float SPARK_SPEED = 120.0;
+    const int LAND_RECOVER = 1.0s;
     const float PROBE_STEP = 4.0;
     const float PROBE_LIMIT = 640.0;
 
@@ -194,6 +196,7 @@ script VoltHunter
         wait until BlockedAhead() || Abs(self.Pos.x - startX) >= DASH_DISTANCE;
         Walk(0.0);
         LoopAnim("recover");
+        OpenPunishWindow(DASH_RECOVER);
         wait DASH_RECOVER;
         StopAnim();
     }
@@ -245,7 +248,7 @@ script VoltHunter
         return -self.Facing;
     }
 
-    // 뛰어오르기 → 매달림 → 조준 예고 → 급강하 → 착지 불꽃. 아레나 바닥이 평평하므로 뛰기 전 몸통 높이가 내려앉을 높이다
+    // 뛰어오르기 → 매달림 → 조준 예고 → 급강하 → 착지 불꽃 → 숨 고르기. 아레나 바닥이 평평하므로 뛰기 전 몸통 높이가 내려앉을 높이다
     void WallSlam()
     {
         float groundY = self.Pos.y;
@@ -275,6 +278,10 @@ script VoltHunter
         wait until IsGrounded();
         ShootLow(vec2(-SPARK_SPEED, 0.0), SHOT_DAMAGE, ShotKind.Hard);
         ShootLow(vec2(SPARK_SPEED, 0.0), SHOT_DAMAGE, ShotKind.Hard);
+        OpenPunishWindow(LAND_RECOVER);
         WaitAnim("land");
+        LoopAnim("recover");
+        wait until self.PunishTicks <= 0;
+        StopAnim();
     }
 }

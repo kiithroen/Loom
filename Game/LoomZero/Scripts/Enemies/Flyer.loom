@@ -3,7 +3,7 @@
 // 플레이어가 스폰 자리에서 멀어지면 스폰 자리로 돌아간다. 서서 베는 높이보다 위에 머무므로 버스터(점프 샷)나 점프 베기로 떨어뜨린다
 script Flyer
 {
-    const int HP = 2;
+    const int HP = 6;
     const int DAMAGE = 2;
     // 몸통 크기(픽셀)
     const float WIDTH = 22.0;

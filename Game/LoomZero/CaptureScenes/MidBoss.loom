@@ -6,10 +6,13 @@
 // 찍는 때는 등장 줌(줌이 시작되고 INTRO_AFTER 틱 뒤), 샷이 튕긴 틱과 BOUNCE_AFTER 틱 뒤, 점프 샷이 코어를 처음 맞힌 틱과 번쩍임이 끝난 뒤,
 // 팔을 드는 예고(RAISE_AFTER 틱 뒤), 내려치기 공격 상자가 처음 켜진 틱, 주먹 3타가 게이지를 처음 깎고 번쩍임이 끝난 뒤, 브레이크에 빠지고 번쩍임이 끝난 뒤,
 // 러시가 코어를 처음 맞힌 틱, 쓰러진 틱의 DEFEAT_OFFSETS 뒤, OPEN_AFTER 틱 뒤(문이 열린 뒤)이고 마지막 장을 찍으면 끝낸다.
+// 주먹이 바닥에 놓인 확정 딜 타임(숨 고르기 김)은 창이 열리고 STEAM_AFTER 틱이 지난 뒤 처음으로 포대가 번쩍이지 않는 틱, 김을 끊는 예고 구간이 시작되고
+// WARN_AFTER 틱 뒤(김이 다 사라진 때)에 찍는다.
 // 코어 명중 뒤 장과 내려치기 장은 판정 테두리와 함께 찍는다.
-// 라벨은 틱, 포대 애니메이션 태그, 포대 체력/최대 체력, 게이지/최대, 남은 브레이크 틱, 문이 잠겼으면 L, 플레이어 체력이다.
+// 라벨은 틱, 포대 애니메이션 태그, 포대 체력/최대 체력, 게이지/최대, 남은 브레이크 틱, 문이 잠겼으면 L, 플레이어 체력, 남은 딜 타임 틱(예고 구간이면 W)이다.
 // TICK_LIMIT 안에 포대가 나와 살아 있는 동안 문이 잠기고, 샷이 피해 없이 튕기고, 점프 샷이 코어를 맞히고, 내려치기를 맞지 않고 피하고, 주먹 3타가 게이지를
-// 깎고, 브레이크에 빠져 러시가 코어를 맞히고, 쓰러져 처치가 적혀 문이 열리지 않거나, 그 전에 플레이어가 쓰러지면 실패다
+// 깎고, 주먹이 바닥에 놓인 동안 딜 타임이 열려 김 장과 예고 장을 찍고, 브레이크에 빠져 러시가 코어를 맞히고, 쓰러져 처치가 적혀 문이 열리지 않거나,
+// 그 전에 플레이어가 쓰러지면 실패다
 script MidBoss
 {
     const string ROOM = "MidBoss";
@@ -27,6 +30,8 @@ script MidBoss
     const int[] DEFEAT_OFFSETS = { 0, 14 };
     const int OPEN_AFTER = 90;
     const int COMBO_GAP = 2;
+    const int STEAM_AFTER = 14;
+    const int WARN_AFTER = 16;
     const string FIRE_TAG = "core_fire";
     const string RAISE_TAG = "raise_near";
     const string RECOVER_TAG = "recover_near";
@@ -66,12 +71,18 @@ script MidBoss
         int breakShot = -1;            // 브레이크에 빠뜨린 타의 히트스톱과 번쩍임이 끝나는 틱
         int rushTick = -1;             // 브레이크 중 코어가 처음 맞은 틱
         int defeatTick = -1;
+        int punishTick = -1;           // 주먹이 바닥에 놓인 딜 타임이 처음 보인 틱
+        int steamTick = -1;            // 김 장을 찍는 틱
+        int warnTick = -1;             // 딜 타임 예고 구간이 처음 보인 틱
+        int hurtTick = -1;             // 포대가 마지막으로 맞은 틱
         bool playerDied = false;
         int lastHp = -1;
         int lastPoise = -1;
         int lastPlayerHp = PlayerHp;
         // 맞은 번쩍임이 몸통 전체를 덮으므로 코어 명중 판정·주먹·브레이크 자세는 번쩍임이 끝난 뒤에 찍는다(번쩍임은 히트스톱 동안 멈춘다)
         int afterFlash = TuningInt("hitFlashTicks") + 1;
+        // 김 장은 번쩍임과 베기 히트스톱이 끝난 뒤에 찍는다
+        int quietAfter = TuningInt("hitFlashTicks") + TuningInt("saberHitstopTicks") + 4;
         bool done = false;
         while (!done && Tick < TICK_LIMIT)
         {
@@ -122,6 +133,23 @@ script MidBoss
                     breakTick = Tick;
                     breakShot = Tick + HitstopTicks + afterFlash;
                 }
+                if (hurt)
+                {
+                    hurtTick = Tick;
+                }
+                if (BossPunishTicks > 0 && StartsWith(tag, "recover_") && punishTick < 0)
+                {
+                    punishTick = Tick;
+                }
+                if (punishTick >= 0 && Tick >= punishTick + STEAM_AFTER && BossPunishTicks > 0 && !BossPunishWarning && Tick - hurtTick > quietAfter &&
+                    steamTick < 0)
+                {
+                    steamTick = Tick;
+                }
+                if (BossPunishWarning && warnTick < 0)
+                {
+                    warnTick = Tick;
+                }
                 // 브레이크에 빠뜨린 3타가 맞은 틱은 러시가 아니다
                 if (hurt && breakTick >= 0 && Tick > breakTick && BossBreakTicks > 0 && rushTick < 0)
                 {
@@ -143,11 +171,12 @@ script MidBoss
             }
             bool boxes = At(coreTick, afterFlash) || At(slamTick, 0);
             if (At(zoomTick, INTRO_AFTER) || At(bounceTick, 0) || At(bounceTick, BOUNCE_AFTER) || At(coreTick, 0) || boxes || At(raiseTick, RAISE_AFTER) ||
-                At(fistShot, 0) || At(breakShot, 0) || At(rushTick, 0) || defeatShot || At(defeatTick, OPEN_AFTER))
+                At(fistShot, 0) || At(breakShot, 0) || At(rushTick, 0) || defeatShot || At(defeatTick, OPEN_AFTER) || At(steamTick, 0) ||
+                At(warnTick, WARN_AFTER))
             {
                 SetHitBoxes(boxes);
-                Capture("t{0} {1} hp {2}/{3} poise {4}/{5} break {6}{7} player {8}", Tick, tag, BossHp, BossMaxHp, BossPoise, BossPoiseMax, BossBreakTicks,
-                        DoorsLocked ? " L" : "", PlayerHp);
+                Capture("t{0} {1} hp {2}/{3} poise {4}/{5} break {6}{7} player {8} punish {9}{10}", Tick, tag, BossHp, BossMaxHp, BossPoise, BossPoiseMax,
+                        BossBreakTicks, DoorsLocked ? " L" : "", PlayerHp, BossPunishTicks, BossPunishWarning ? " W" : "");
             }
             done = defeatTick >= 0 && Tick >= defeatTick + OPEN_AFTER;
         }
@@ -158,6 +187,8 @@ script MidBoss
         Check("탄막 중 점프 샷이 코어를 맞힘", coreTick >= 0);
         Check("벽 가까운 자리 내려치기를 맞지 않고 피함", raiseTick >= 0 && slamTick >= 0 && !slamHit);
         Check("주먹 3타가 게이지를 깎음", fistTick >= 0);
+        Check("주먹이 바닥에 놓인 동안 딜 타임이 열려 김 장을 찍음", punishTick >= 0 && steamTick >= 0);
+        Check("딜 타임 예고 장을 찍음", warnTick >= 0 && Tick >= warnTick + WARN_AFTER);
         Check("브레이크에 빠져 러시가 코어를 맞힘", breakTick >= 0 && rushTick >= 0);
         Check("포대가 쓰러져 처치가 적혀 문이 열림", defeatTick >= 0 && !DoorsLocked && BossDefeatedHere);
         EndScene();

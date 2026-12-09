@@ -1082,6 +1082,29 @@ def cut_sprites():
     return {"CutHit": [burst(odd(7), 0.8, 1.2, 3.0, i, "k", "r", "r", 61) for i in range(3)]}
 
 
+def steam_sprites():
+    """확정 딜 타임 숨 고르기 김. 몸 위로 피어오르며 커지고 흩어지는 네 프레임이다(빛나지 않는다). 위아래·좌우가 같은 둥근 덩이라 가운데를 맞춰 그린다.
+    밝은 흰색과 은색만 써서 돌덩이처럼 보이지 않게 하고, 뒤 두 프레임은 가장자리 고리만 듬성듬성 남겨 흩어지는 모습이다."""
+    frames = []
+    size = odd(9)
+    for i, (r, thin) in enumerate(((1.4, False), (2.3, False), (3.2, True), (3.9, True))):
+        g = Grid(size, size)
+        c = (size - 1) / 2
+        rr = sc(r)
+        for y in range(size):
+            for x in range(size):
+                d = math.hypot(x - c, y - c)
+                if d > rr + 0.35:
+                    continue
+                if thin and (d < rr - sc(1.2) or hash2(x, y, 91 + i) % 3 == 0):
+                    continue
+                # 위가 밝고 아래쪽 가장자리만 은색이다
+                k = (y - c) * 0.7 + (x - c) * 0.3
+                g.put(x, y, "W" if k < rr * 0.35 else "6")
+        frames.append(g)
+    return {"Steam": frames}
+
+
 def all_sprites():
     groups = {}
     groups.update(projectile_sprites())
@@ -1096,6 +1119,7 @@ def all_sprites():
     groups.update(crumble_sprites())
     groups.update(breakable_sprites())
     groups.update(volt_sprites())
+    groups.update(steam_sprites())
     return groups
 
 

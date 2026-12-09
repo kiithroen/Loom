@@ -180,17 +180,19 @@ bool World::WallAt(const Body& body, int side) const {
     return framework::BlockedBeside(Grid(), body.x, body.y, body.w, body.h, side);
 }
 
-// 바라보는 쪽 앞 1픽셀 기둥 아래, 발 높이에서 위아래 w/2 + 1 안에 디딜 바닥(고체·원웨이 윗면, 경사 빗면)이 없으면 낭떠러지다.
+// side 쪽 몸통 끝 앞 1픽셀 기둥 아래, 발 높이에서 위아래 w/2 + 1 안에 디딜 바닥(고체·원웨이 윗면, 경사 빗면)이 없으면 낭떠러지다.
 // 45도 경사에서는 앞 모서리 아래 빗면이 발 가운데보다 w/2 만큼 높거나 낮다. 범위는 칸 하나보다 짧아서 위아래 다른 줄의 윗면은 보지 않는다
-bool World::LedgeAhead(const Body& body) const {
-    const float probeX = body.facing > 0 ? Right(body) : Left(body) - 1.0f;
+bool World::LedgeAt(const Body& body, int side) const {
+    const float probeX = side > 0 ? Right(body) : Left(body) - 1.0f;
     const float reach = std::min(body.w * 0.5f + 1.0f, static_cast<float>(kTileSize) - 1.0f);
     float floorY = 0.0f;
     return !framework::FindFloorUnder(Grid(), probeX, probeX + 1.0f, Bottom(body) - reach, Bottom(body) + reach,
                                       floorY);
 }
 
-// x 아래, 발 높이에서 위아래 w/2 + 1 안에 있는 가장 높은 바닥(LedgeAhead 와 같은 범위). 없으면 발 높이다.
+bool World::LedgeAhead(const Body& body) const { return LedgeAt(body, body.facing); }
+
+// x 아래, 발 높이에서 위아래 w/2 + 1 안에 있는 가장 높은 바닥(LedgeAt 과 같은 범위). 없으면 발 높이다.
 // 경사에서는 몸 가장자리 아래 빗면이 발 가운데보다 높거나 낮아서, 가장자리에 남기는 효과를 바닥에 붙일 때 쓴다
 float World::FootFloorY(const Body& body, float x) const {
     const float reach = std::min(body.w * 0.5f + 1.0f, static_cast<float>(kTileSize) - 1.0f);

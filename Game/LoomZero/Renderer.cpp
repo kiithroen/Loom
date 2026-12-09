@@ -59,6 +59,8 @@ constexpr Color kHardShot{192, 102, 224, 255};
 constexpr Color kMark{138, 230, 224, 255};
 // 브레이크 중인 잡몹에 곱하는 색(기운이 빠진 푸른 기). 예고 구간에는 이 색과 흰 실루엣을 번갈아 그린다
 constexpr Color kBrokenTint{150, 160, 230, 255};
+// 확정 딜 타임(숨 고르기) 중인 잡몹에 곱하는 색. 브레이크의 푸른 기와 헷갈리지 않게 색을 빼지 않고 살짝 어둡게만 한다
+constexpr Color kPunishTint{178, 174, 170, 255};
 // 판정 테두리(RenderOverlay::hitBoxes): 지형 몸통, 피격 판정(잡몹은 몸통과 다를 때만), 켜진 베기·공격 상자, 기믹 사각형
 constexpr Color kHitBody{120, 255, 160, 255};
 constexpr Color kHitHurt{255, 200, 64, 255};
@@ -121,15 +123,21 @@ constexpr float kTileDiffuse = 1.3f;
 constexpr float kTileRim = 1.0f;
 constexpr float kTileRimWidth = 1.5f;
 
-// HUD 체력 칸. 칸 하나가 체력 1 이다
+// HUD 체력 칸. 플레이어는 칸 하나가 체력 1 이고, 보스는 칸 수를 kBossHpPips 로 정해 두고 남은 체력 비율로 채운다(BossHpPipsFilled)
 constexpr int kHpPipW = 3;
 constexpr int kHpPipH = 8;
 constexpr int kHpPipGap = 1;
+constexpr int kBossHpPips = 32;
 // 보스 체력 칸 아래 브레이크 게이지 막대의 높이와 칸 줄과의 틈(게임 픽셀)
 constexpr int kPoiseBarH = 2;
 constexpr int kPoiseBarGap = 2;
 // 브레이크 예고 깜빡임 주기(남은 브레이크 틱). 반 주기마다 흰 실루엣과 브레이크 색을 바꾼다
 constexpr int kBreakBlinkTicks = 6;
+// 숨 고르기 김(atlas::kSteam). kSteamIntervalTicks 마다 한 덩이씩 몸 위에서 피어올라 kSteamLifeTicks 동안 커지며 옅어진다.
+// 수명이 punishWarnTicks 보다 짧으면 예고 구간에 새 덩이를 멈춘 뒤 창이 닫히기 전에 김이 다 사라진다
+constexpr int kSteamIntervalTicks = 5;
+constexpr int kSteamLifeTicks = 16;
+constexpr float kSteamRisePerTick = 0.9f;
 
 // 그리기 좌표의 원점. x·y 는 캔버스 왼쪽 위에 오는 월드 정수 픽셀이고, 그리기 좌표는 배율 1 의 캔버스 픽셀이다. w·h 는 캔버스에 걸치는
 // 월드 픽셀 폭·높이다. 그리기 카메라에 배율이나 소수 원점이 있으면 그리기 좌표 p 를 캔버스 (p - (fracX, fracY)) * zoom 으로
@@ -579,14 +587,16 @@ void DrawDodgeGhost(const SpriteSheet& sheet, const World& world, const View& vi
                     Fade(ToColor(pal::kMintLight), 0.85f * life));
 }
 
-// 브레이크 중이면 푸른 기를 곱해 그리고, 끝나기 전 예고 구간(World::BreakWarning)에는 남은 브레이크 틱으로 흰 실루엣을 번갈아 그린다
+// 브레이크 중이면 푸른 기를 곱해 그리고, 끝나기 전 예고 구간(World::BreakWarning)에는 남은 브레이크 틱으로 흰 실루엣을 번갈아 그린다.
+// 확정 딜 타임(punishTicks) 중이면 살짝 어둡게 그린다(김은 DrawSteam). 브레이크가 시작되면 딜 타임이 지워지므로 둘은 겹치지 않는다
 void DrawMob(const SpriteSheet& sheet, const World& world, const Mob& mob, const View& view) {
     const Body& b = mob.body;
     const bool blink = World::BreakWarning(mob) && (mob.breakTicks / (kBreakBlinkTicks / 2)) % 2 == 0;
     const bool flash = mob.flashTicks > 0 || blink;
     const bool flip = world.MobDrawnFlipped(mob);
-    if (!DrawOnFeet(sheet, world, mob.anim.animator, b, view, flip, flash, mob.breakTicks > 0 && !flash ? kBrokenTint : WHITE)) {
-        DrawBoxShape(b, view, flash ? WHITE : (mob.breakTicks > 0 ? kBrokenTint : (mob.boss ? kBoss : kMob)));
+    const Color tint = mob.breakTicks > 0 ? kBrokenTint : (mob.punishTicks > 0 ? kPunishTint : WHITE);
+    if (!DrawOnFeet(sheet, world, mob.anim.animator, b, view, flip, flash, flash ? WHITE : tint)) {
+        DrawBoxShape(b, view, flash ? WHITE : (mob.breakTicks > 0 || mob.punishTicks > 0 ? tint : (mob.boss ? kBoss : kMob)));
         return;
     }
     // 시트에 금 태그가 있으면 체력이 절반 이하일 때 그 첫 프레임을 겹친다(보스 갑각). 번쩍이는 동안은 겹치지 않는다
@@ -603,6 +613,30 @@ void DrawMob(const SpriteSheet& sheet, const World& world, const Mob& mob, const
         UseCharacterRim(false);
         sheet.DrawFrame(set, set.clips[static_cast<size_t>(guardFlash)].from, ScreenX(b.x, view), world.DrawnFootY(b) - view.y, flip, true);
         UseCharacterRim(true);
+    }
+}
+
+// 확정 딜 타임의 숨 고르기 김. 연 뒤 흐른 틱(punishLength - punishTicks)으로 덩이마다 피어난 틱을 정하므로 히트스톱에는 함께 멈춘다.
+// 덩이는 몸 윗변 가로 가운데 2/3 안에서 번호로 정한 자리에 피어 위로 오르고, 피어난 틱이 예고 구간(World::PunishWarning)이면 피우지 않는다
+void DrawSteam(const SpriteSheet& sheet, const Mob& mob, const View& view) {
+    if (mob.punishTicks <= 0) {
+        return;
+    }
+    const int elapsed = mob.punishLength - mob.punishTicks;
+    const int first = std::max(0, (elapsed - kSteamLifeTicks + 1 + kSteamIntervalTicks - 1) / kSteamIntervalTicks);
+    for (int i = first; i * kSteamIntervalTicks <= elapsed; ++i) {
+        const int born = i * kSteamIntervalTicks;
+        if (mob.punishLength - born <= kTuning.punishWarnTicks) {
+            break;
+        }
+        const int age = elapsed - born;
+        // 덩이 번호로 고른 -3..3 칸을 몸 폭 2/3 에 펼친다
+        const float lane = static_cast<float>((i * 5 + 3) % 7 - 3) / 3.0f;
+        const float x = mob.body.x + mob.body.w * 0.5f + lane * mob.body.w / 3.0f + static_cast<float>(age) * 0.15f * (lane < 0.0f ? -1.0f : 1.0f);
+        const float y = Top(mob.body) + 2.0f - static_cast<float>(age) * kSteamRisePerTick;
+        const atlas::Sprite& sprite = atlas::kSteam[static_cast<size_t>(age * static_cast<int>(std::size(atlas::kSteam)) / kSteamLifeTicks)];
+        const float life = static_cast<float>(age) / static_cast<float>(kSteamLifeTicks);
+        sheet.Draw(sprite, ScreenX(x, view) - sprite.w / 2, ScreenY(y, view) - sprite.h / 2, false, false, Fade(WHITE, 0.7f * (1.0f - 0.8f * life)));
     }
 }
 
@@ -950,6 +984,7 @@ void DrawActors(const SpriteSheet& sheet, const World& world, const View& view) 
     DrawPlayer(sheet, world, world.PlayerState(), view, tick);
     UseCharacterRim(false);
     for (const Mob& mob : world.Mobs()) {
+        DrawSteam(sheet, mob, view);
         DrawMark(sheet, world, mob, view, tick);
     }
     for (const Dust& d : world.Dusts()) {
@@ -1001,20 +1036,29 @@ void DrawHudText(const char* text, int x, int y, Color color) {
     framework::DrawDebugText(text, x, y, color);
 }
 
-// 라벨 뒤에 체력 칸을 왼쪽부터 채워 그린다. 칸 크기는 게임 픽셀 기준(kHpPip*)이고, 칸 줄 뒤에 반투명 받침을 깐다
-void DrawHpBar(int x, int y, const char* label, int hp, int maxHp, Color full) {
+// 라벨 뒤에 pips 칸 가운데 filled 칸을 왼쪽부터 채워 그린다. 칸 크기는 게임 픽셀 기준(kHpPip*)이고, 칸 줄 뒤에 반투명 받침을 깐다
+void DrawHpBar(int x, int y, const char* label, int filled, int pips, Color full) {
     DrawHudText(label, x, y, kHudText);
     const int barX = x + framework::MeasureDebugText(label) + 8;
-    const int barW = maxHp * (kHpPipW + kHpPipGap) * kUiScale - kHpPipGap * kUiScale;
+    const int barW = pips * (kHpPipW + kHpPipGap) * kUiScale - kHpPipGap * kUiScale;
     DrawRectangle(barX - kUiPipBackPad, y - kUiPipBackPad, barW + kUiPipBackPad * 2, kHpPipH * kUiScale + kUiPipBackPad * 2, kHudShade);
-    for (int i = 0; i < maxHp; ++i) {
+    for (int i = 0; i < pips; ++i) {
         DrawRectangle(barX + i * (kHpPipW + kHpPipGap) * kUiScale, y, kHpPipW * kUiScale, kHpPipH * kUiScale,
-                      i < hp ? full : kHpEmpty);
+                      i < filled ? full : kHpEmpty);
     }
 }
 
-int HpBarWidth(const char* label, int maxHp) {
-    return framework::MeasureDebugText(label) + 8 + maxHp * (kHpPipW + kHpPipGap) * kUiScale;
+int HpBarWidth(const char* label, int pips) {
+    return framework::MeasureDebugText(label) + 8 + pips * (kHpPipW + kHpPipGap) * kUiScale;
+}
+
+// 보스 체력 칸 kBossHpPips 가운데 채울 칸 수. 남은 체력 비율을 올림해서 체력이 0 보다 크면 적어도 한 칸, 가득하면 모든 칸이다
+int BossHpPipsFilled(int hp, int maxHp) {
+    if (hp <= 0 || maxHp <= 0) {
+        return 0;
+    }
+    const int64_t filled = (static_cast<int64_t>(std::min(hp, maxHp)) * kBossHpPips + maxHp - 1) / maxHp;
+    return static_cast<int>(filled);
 }
 
 // 보스 체력 칸(x 에서 시작한 DrawHpBar) 바로 아래에 같은 폭의 브레이크 게이지 막대를 그린다. 게이지가 없는 보스는 그리지 않는다.
@@ -1024,7 +1068,7 @@ void DrawPoiseBar(int x, int y, const char* label, const Mob& boss) {
         return;
     }
     const int barX = x + framework::MeasureDebugText(label) + 8;
-    const int barW = boss.maxHp * (kHpPipW + kHpPipGap) * kUiScale - kHpPipGap * kUiScale;
+    const int barW = kBossHpPips * (kHpPipW + kHpPipGap) * kUiScale - kHpPipGap * kUiScale;
     const int top = y + (kHpPipH + kPoiseBarGap) * kUiScale;
     const int h = kPoiseBarH * kUiScale;
     DrawRectangle(barX - kUiPipBackPad, top - kUiPipBackPad, barW + kUiPipBackPad * 2, h + kUiPipBackPad * 2, kHudShade);
@@ -1176,8 +1220,8 @@ void RenderUi(const World& world, const RenderOverlay& overlay) {
     DrawHpBar(80 * kUiScale, textY, "HP", player.hp, kTuning.playerMaxHp, kHpFull);
     if (const Mob* boss = world.FindBoss()) {
         // 보스 칸은 오른쪽 끝에 맞춘다
-        const int x = kUiWidth - kUiPad - HpBarWidth("BOSS", boss->maxHp);
-        DrawHpBar(x, textY, "BOSS", std::max(0, boss->hp), boss->maxHp, kBossHp);
+        const int x = kUiWidth - kUiPad - HpBarWidth("BOSS", kBossHpPips);
+        DrawHpBar(x, textY, "BOSS", BossHpPipsFilled(boss->hp, boss->maxHp), kBossHpPips, kBossHp);
         DrawPoiseBar(x, textY, "BOSS", *boss);
     }
     if (overlay.paused) {

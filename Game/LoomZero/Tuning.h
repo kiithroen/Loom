@@ -60,6 +60,11 @@ struct Tuning {
     // 잡몹이 쏘는 탄의 판정 반지름(지형·플레이어). 그린 탄의 밝은 심지 크기라 바깥 고리와 블룸은 판정 밖이다.
     // 속도와 피해는 스크립트가 쏠 때 정한다
     float enemyShotRadius;
+    // 막기 밀림. 앞쪽 막기(GuardSide::Front)가 플레이어 샷을 튕기면 그 잡몹이 샷이 날아가던 쪽으로 guardPushSpeed(px/s)로 밀린다.
+    // 일반 샷은 guardPushTicks, 차지샷은 chargedGuardPushTicks 물리 틱 동안이다
+    float guardPushSpeed;
+    int guardPushTicks;
+    int chargedGuardPushTicks;
     // 저스트 대시(기능 토글 justDash). 대시를 시작한 판정부터 justDashWindowTicks 번의 판정 동안 대시가 이어지면 적에게 맞지 않고, 그동안 적 탄·
     // 잡몹(몸통·공격 상자)이 피격 판정에 겹치면 성공이다. 성공하면 justDashInvulnTicks 번의 판정 동안 더 맞지 않고 justDashHitstopTicks 히트스톱을 건다.
     // 창은 앞 대시가 끝난 뒤 justDashCooldownTicks 틱이 지나야 다시 열리고, 성공 무적 동안은 이 간격이 줄지 않는다
@@ -80,6 +85,8 @@ struct Tuning {
     int poiseMarkBurst;
     int breakTicks;
     int breakWarnTicks;
+    // 확정 딜 타임(OpenPunishWindow)이 끝나기 전 punishWarnTicks 틱 동안은 숨 고르기 김을 끊어 접촉 피해가 곧 돌아오는 것을 알린다
+    int punishWarnTicks;
     // 맞은 잡몹이 번쩍이는 틱, 쓰러진 자리의 폭발이 남는 틱, 샷을 낸 버스터 끝에 머즐 플래시가 남는 틱, 맞힌 자리에 불꽃이 남는 틱,
     // 저스트 대시에 성공한 자리에 잔상이 남는 틱, 잡몹 막기가 샷·베기를 막고 번쩍이는 틱
     int hitFlashTicks;
@@ -94,11 +101,11 @@ struct Tuning {
     int dashDustInterval;
     int wallSlideDustInterval;
     float landDustSpeed;
-    // 히트스톱(월드를 멈추는 틱). 세이버가 잡몹을 맞히면 saberHitstopTicks + 베기 피해 × saberHitstopPerDamage, 차지샷이 맞히면
+    // 히트스톱(월드를 멈추는 틱). 세이버가 잡몹을 맞히면 saberHitstopTicks + 베기 피해 ÷ saberHitstopDamagePerTick(나머지 버림), 차지샷이 맞히면
     // chargedShotHitstopTicks, 표식이 터지면 markBurstHitstopTicks, 플레이어가 맞거나 가시에 쓰러지면 hurtHitstopTicks, 보스가 쓰러지면 bossDefeatHitstopTicks 다.
     // 일반 샷은 멈추지 않는다. 겹치면 긴 쪽을 쓴다
     int saberHitstopTicks;
-    int saberHitstopPerDamage;
+    int saberHitstopDamagePerTick;
     int chargedShotHitstopTicks;
     int hurtHitstopTicks;
     int bossDefeatHitstopTicks;
@@ -124,8 +131,6 @@ struct Tuning {
     // 기능 토글(차별점). justDash: 켜면 대시를 시작한 직후 짧은 창 동안 적에게 맞지 않고, 그 창에 적 탄·잡몹이 겹치면 성공한다
     // (World::CheckPlayerHits). 끄면 대시는 보통대로 맞는다
     bool justDash;
-    // instantCharge: 켜면 저스트 대시에 성공할 때 플레이어 스크립트에 JustDodge 이벤트를 보내 버스터를 다 모은 상태로 만든다. 끄면 보내지 않는다
-    bool instantCharge;
     // markBurst: 켜면 차지샷이 맞힌 잡몹에 표식을 걸고, 표식이 남은 잡몹을 땅 콤보 3타가 맞히면 터져 추가 피해를 준다. 끄면 표식을 걸지 않는다
     bool markBurst;
 };

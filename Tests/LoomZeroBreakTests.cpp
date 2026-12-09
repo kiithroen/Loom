@@ -1,5 +1,6 @@
 // LoomZero 보스 피격 규칙 테스트: 보스 피격 무적 없음, 발사 간격으로 정해지는 버스터 초당 피해와 세이버의 관계, 일반 샷이 보스·잡몹을
-// 매 발 맞히는 것, 브레이크 게이지(깎는 공격, 브레이크와 접촉 피해 해제, 예고, 회복, 끝난 순간 겹친 플레이어), 게이지 없는 보스와 잡몹
+// 매 발 맞히는 것, 브레이크 게이지(깎는 공격, 브레이크와 접촉 피해 해제, 예고, 회복, 끝난 순간 겹친 플레이어), 게이지 없는 보스와 잡몹,
+// 확정 딜 타임(OpenPunishWindow 의 접촉 피해 해제와 길이, 끝난 순간 겹친 플레이어, 브레이크와의 관계, 김을 끊는 예고)
 
 #include "LoomZeroTestSupport.h"
 
@@ -55,6 +56,27 @@ std::string BreakBossScript(int poise, int contact, int damagePoise = 0) {
     s += "        }\n    }\n}\n";
     return s;
 }
+
+// 확정 딜 타임 시험 보스. 제자리에 서서 체력이 줄 때마다 OpenPunishWindow(punish) 를 부른다. poise 는 BreakBossScript 와 같다
+std::string PunishBossScript(int poise, int contact, int punish) {
+    std::string s = "\nscript VoltHunter\n{\n";
+    s += "    initial state Idle\n    {\n        enter\n        {\n";
+    s += "            SetHp(" + std::to_string(kBossHp) + ");\n";
+    if (poise > 0) {
+        s += "            SetPoise(" + std::to_string(poise) + ");\n";
+    }
+    s += "            SetContactDamage(" + std::to_string(contact) + ");\n";
+    s += "            while (true)\n            {\n";
+    s += "                int hp = self.Hp;\n";
+    s += "                wait until self.Hp < hp;\n";
+    s += "                OpenPunishWindow(" + std::to_string(punish) + ");\n";
+    s += "            }\n";
+    s += "        }\n    }\n}\n";
+    return s;
+}
+
+// 시험 보스의 확정 딜 타임 길이(틱). 자리 잡기 값이다
+constexpr int kPunishTestTicks = 30;
 
 // 실제 Player 스크립트에 boss 를 Boss, walker 를 Walker 로 붙인 모듈로 방과 시트를 띄우고 플레이어가 바닥에 설 때까지 돌린다
 bool MakeBreakWorld(loomzero::World& world, std::string_view room, const std::string& boss, std::string& reason,
@@ -217,7 +239,7 @@ bool RunBusterBelowSaberTest(std::string& reason) {
             return false;
         }
         damage += d;
-        ticks += t + kTuning.saberHitstopTicks + d * kTuning.saberHitstopPerDamage;
+        ticks += t + kTuning.saberHitstopTicks + d / kTuning.saberHitstopDamagePerTick;
     }
     if (kTuning.shotFireInterval <= 0 || kTuning.shotDamage <= 0) {
         reason = "shotFireInterval 이나 shotDamage 가 0 이하라 버스터 초당 피해에 상한이 없다";
@@ -672,6 +694,103 @@ bool RunDamagePoiseVerbTest(std::string& reason) {
     return NoRuntimeErrors(world.RuntimeErrors(), reason);
 }
 
+// 확정 딜 타임: 체력이 준 다음 스크립트 틱에 OpenPunishWindow 가 창을 열고, 열린 틱부터 남은 틱이 0 이 된 틱까지 kPunishTestTicks 틱 동안
+// 겹쳐 선 플레이어는 맞지 않는다. 겹친 채 창이 닫히면 겹친 동안은 맞지 않고(접촉 보류), 떨어졌다가 다시 닿으면 맞는다
+bool RunPunishWindowContactTest(std::string& reason) {
+    NoHurtHitstop noStop;
+    loomzero::World world;
+    if (!MakeBreakWorld(world, kBreakRoom, PunishBossScript(0, 1, kPunishTestTicks), reason)) {
+        return false;
+    }
+    const loomzero::Player& player = world.PlayerState();
+    const int hp0 = player.hp;
+    PlaceLeftOf(world, 2.0f * kTileSize);
+    world.DamageMob(FirstLiveMob(world), 1);
+    world.Step(Hold(0));
+    const loomzero::Mob& boss = Target(world);
+    if (boss.punishTicks <= 0 || boss.punishLength != kPunishTestTicks) {
+        reason = "체력이 준 다음 스크립트 틱에 확정 딜 타임이 열리지 않았다";
+        return false;
+    }
+    int window = 1;
+    for (int t = 0; t < kTickLimit && boss.punishTicks > 0; ++t) {
+        OverlapPlayerWithMob(world);
+        world.Step(Hold(0));
+        ++window;
+        if (player.hp != hp0) {
+            reason = "확정 딜 타임 동안 겹쳐 선 플레이어가 맞았다";
+            return false;
+        }
+    }
+    if (window != kPunishTestTicks || !boss.contactHeld) {
+        reason = "확정 딜 타임이 kPunishTestTicks 틱이 아니거나 겹친 채 닫혀도 접촉 보류가 걸리지 않았다(" + std::to_string(window) + " 틱)";
+        return false;
+    }
+    for (int t = 0; t < kStayTicks; ++t) {
+        world.Step(Hold(0));
+        if (player.hp != hp0) {
+            reason = "확정 딜 타임이 닫힌 순간 겹쳐 있던 플레이어가 겹친 채 맞았다";
+            return false;
+        }
+    }
+    PlaceLeftOf(world, 2.0f * kTileSize);
+    world.Step(Hold(0));
+    if (boss.contactHeld || player.hp != hp0) {
+        reason = "떨어진 판정에서 접촉 보류가 풀리지 않았거나 맞았다";
+        return false;
+    }
+    OverlapPlayerWithMob(world);
+    world.Step(Hold(0));
+    if (player.hp != hp0 - boss.contactDamage) {
+        reason = "확정 딜 타임이 닫힌 뒤 떨어졌다가 다시 닿은 플레이어가 접촉 피해를 받지 않았다";
+        return false;
+    }
+    return NoRuntimeErrors(world.RuntimeErrors(), reason);
+}
+
+// 브레이크에 빠지면 열린 확정 딜 타임이 지워지고(브레이크가 접촉 피해 해제와 표시를 이어받는다), 브레이크 중에 부른 OpenPunishWindow 는 창을 열지 않는다
+bool RunPunishWindowBreakTest(std::string& reason) {
+    loomzero::World world;
+    if (!MakeBreakWorld(world, kBreakRoom, PunishBossScript(1, 0, kPunishTestTicks), reason)) {
+        return false;
+    }
+    PlaceLeftOf(world, 2.0f * kTileSize);
+    const size_t index = FirstLiveMob(world);
+    world.DamageMob(index, 1);
+    world.Step(Hold(0));
+    const loomzero::Mob& boss = Target(world);
+    if (boss.punishTicks <= 0) {
+        reason = "검사 배치가 틀렸다: 확정 딜 타임이 열리지 않았다";
+        return false;
+    }
+    world.BreakMob(index);
+    if (boss.breakTicks == 0 || boss.punishTicks != 0) {
+        reason = "브레이크에 빠졌는데 확정 딜 타임이 남았다";
+        return false;
+    }
+    world.DamageMob(index, 1);
+    world.Step(Hold(0));
+    if (boss.breakTicks == 0 || boss.punishTicks != 0) {
+        reason = "브레이크 중에 부른 OpenPunishWindow 가 창을 열었다";
+        return false;
+    }
+    return NoRuntimeErrors(world.RuntimeErrors(), reason);
+}
+
+// 확정 딜 타임 중 예고(김을 끊는다)가 남은 틱의 마지막 punishWarnTicks 동안만 켜진다(World::PunishWarning)
+bool RunPunishWarningRangeTest(std::string& reason) {
+    loomzero::Mob mob;
+    for (int left = 0; left <= kTuning.punishWarnTicks + kPunishTestTicks; ++left) {
+        mob.punishTicks = left;
+        const bool expected = left > 0 && left <= kTuning.punishWarnTicks;
+        if (loomzero::World::PunishWarning(mob) != expected) {
+            reason = "남은 딜 타임 " + std::to_string(left) + " 틱의 예고가 틀렸다";
+            return false;
+        }
+    }
+    return true;
+}
+
 }  // namespace
 
 void RunLoomZeroBreakTests(int& passed, int& failed) {
@@ -685,4 +804,7 @@ void RunLoomZeroBreakTests(int& passed, int& failed) {
     RunTest("LoomZero/poise_none", RunPoiseNoneTest, passed, failed);
     RunTest("LoomZero/poise_mob_unaffected", RunPoiseMobUnaffectedTest, passed, failed);
     RunTest("LoomZero/damage_poise_verb", RunDamagePoiseVerbTest, passed, failed);
+    RunTest("LoomZero/punish_window_contact", RunPunishWindowContactTest, passed, failed);
+    RunTest("LoomZero/punish_window_break", RunPunishWindowBreakTest, passed, failed);
+    RunTest("LoomZero/punish_warning_range", RunPunishWarningRangeTest, passed, failed);
 }

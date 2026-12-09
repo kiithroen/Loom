@@ -18,7 +18,7 @@ struct Rgba {
 };
 
 inline constexpr int kWidth = 256;
-inline constexpr int kHeight = 224;
+inline constexpr int kHeight = 241;
 
 inline constexpr Sprite kShot[2] = {{2, 2, 14, 5}, {18, 2, 14, 5}};
 inline constexpr Sprite kChargedShot[2] = {{34, 2, 27, 19}, {63, 2, 27, 19}};
@@ -53,6 +53,7 @@ inline constexpr Sprite kCrumbleRight{79, 195, 16, 8};
 inline constexpr Sprite kBreakableWall{101, 195, 16, 16};
 inline constexpr Sprite kVoltOrb[2] = {{121, 193, 15, 15}, {138, 193, 15, 15}};
 inline constexpr Sprite kVoltSpark[2] = {{155, 193, 15, 11}, {172, 193, 15, 11}};
+inline constexpr Sprite kSteam[4] = {{189, 193, 15, 15}, {206, 193, 15, 15}, {223, 193, 15, 15}, {2, 224, 15, 15}};
 
 namespace palette {
 inline constexpr Rgba kOutline{13, 11, 20, 255};

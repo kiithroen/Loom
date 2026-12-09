@@ -521,7 +521,7 @@ bool RunHurtHitstopTest(std::string& reason) {
     return NoRuntimeErrors(world.RuntimeErrors(), reason);
 }
 
-// 땅 베기가 잡몹을 맞힌 틱부터 saberHitstopTicks + 피해 × saberHitstopPerDamage 틱 동안 베기 애니메이션과 잡몹 번쩍임이 멈추고
+// 땅 베기가 잡몹을 맞힌 틱부터 saberHitstopTicks + 피해 ÷ saberHitstopDamagePerTick 틱 동안 베기 애니메이션과 잡몹 번쩍임이 멈추고
 // 화면은 흔들리지 않는다. 그동안 누른 공격은 끝난 뒤 이어 베기로 가고, 1타는 히트스톱만큼 늦게 끝난다
 bool RunSaberHitstopTest(std::string& reason) {
     loomzero::World world;
@@ -543,13 +543,13 @@ bool RunSaberHitstopTest(std::string& reason) {
         StepLogging(world, Hold(0), hits, tags);
         ticks++;
     }
-    const int stop = kTuning.saberHitstopTicks + player.swing.damage * kTuning.saberHitstopPerDamage;
+    const int stop = kTuning.saberHitstopTicks + player.swing.damage / kTuning.saberHitstopDamagePerTick;
     if (hits.size() != 1 || player.swing.tag != "slash1" || stop < 2 || slash1Ticks < 1) {
         reason = "검사 배치가 틀렸다: 1타가 잡몹을 맞히지 않았거나 세이버 히트스톱이 두 틱보다 짧다";
         return false;
     }
     if (world.HitstopTicks() != stop || world.Shake().Active()) {
-        reason = "1타가 맞힌 틱에 히트스톱이 saberHitstopTicks + 피해 × saberHitstopPerDamage 가 아니거나 화면이 흔들렸다";
+        reason = "1타가 맞힌 틱에 히트스톱이 saberHitstopTicks + 피해 ÷ saberHitstopDamagePerTick 가 아니거나 화면이 흔들렸다";
         return false;
     }
     // 멈춘 동안 프레임·번쩍임이 그대로다. 첫 틱에 공격을 눌러 둔다

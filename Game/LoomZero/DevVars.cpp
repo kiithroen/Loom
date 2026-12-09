@@ -48,7 +48,7 @@ constexpr DevVar kVars[] = {
             "Mobs, attack boxes, enemy shots and spikes deal no damage to the player. Pits still kill."),
     BoolVar("mobsInvincible", kDevGroupToggles, &PracticeSettings::mobsInvincible,
             "Hits on mobs flash and are logged but do not reduce their hp."),
-    IntVar("dummyHp", kDevGroupDummy, &PracticeSettings::dummyHp, 1, 100000, 0.5f, "Dummy hp. Read when the dummy spawns."),
+    IntVar("dummyHp", kDevGroupDummy, &PracticeSettings::dummyHp, 1, 100000, 1.5f, "Dummy hp. Read when the dummy spawns."),
     IntVar("dummyContactDamage", kDevGroupDummy, &PracticeSettings::dummyContactDamage, 0, 1000, 0.1f,
            "Damage the dummy deals on contact. Applies from its next cycle."),
     EnumVar<DummyFire, &PracticeSettings::dummyFire, DummyFireName, kDummyFireCount>(

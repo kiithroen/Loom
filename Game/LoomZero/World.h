@@ -54,7 +54,7 @@ struct PracticeSettings {
     bool godMode = false;
     // 켜면 잡몹 피격은 번쩍임과 피해 기록만 남기고 체력을 깎지 않는다
     bool mobsInvincible = false;
-    int dummyHp = 20;
+    int dummyHp = 60;
     int dummyContactDamage = 0;
     DummyFire dummyFire = DummyFire::None;
     int dummyFireIntervalTicks = 60;
@@ -250,6 +250,8 @@ public:
     const Mob* FindBoss() const;
     // 잡몹이 브레이크가 끝나기 전 예고 구간인지(남은 브레이크 틱이 1 이상 breakWarnTicks 이하). 렌더러가 깜빡임에 쓴다
     static bool BreakWarning(const Mob& mob);
+    // 확정 딜 타임이 끝나기 전 punishWarnTicks 틱 안인지(숨 고르기 김을 끊는다)
+    static bool PunishWarning(const Mob& mob);
     // 그릴 때 쓰는 문 열림 정도(0 닫힘 ~ 1 열림). 지금 전환이 지나는 문만 열린다
     float DoorOpenAmount(int roomIndex, int side) const;
     const Player& PlayerState() const { return player_; }
@@ -388,6 +390,8 @@ private:
     // Walk 속도·세로는 0 으로 옮긴다. 이동 중 어느 축이든 지형에 막히거나 목표에 닿으면 그 틱에 이동을 끝내고 속도를 0 으로 둔다
     void MoveFlyingMob(Mob& mob) const;
     bool WallAt(const Body& body, int side) const;
+    // side 쪽(-1 왼쪽, 1 오른쪽) 몸통 끝 바로 앞이 낭떠러지인지. LedgeAhead 는 바라보는 쪽이다
+    bool LedgeAt(const Body& body, int side) const;
     bool LedgeAhead(const Body& body) const;
     // x 아래, 발 높이 근처의 바닥 높이(경사에서는 빗면). 바닥이 없으면 발 높이다
     float FootFloorY(const Body& body, float x) const;

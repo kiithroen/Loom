@@ -3,7 +3,7 @@ script Walker
 {
     // 걷는 속도(px/s)
     const float SPEED = 30.0;
-    const int HP = 2;
+    const int HP = 6;
     const int DAMAGE = 2;
 
     initial state Patrol

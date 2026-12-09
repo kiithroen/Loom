@@ -964,6 +964,28 @@
       "formatParam": -1
     },
     {
+      "name": "OpenPunishWindow",
+      "params": ["int"],
+      "paramNames": ["ticks"],
+      "variadic": false,
+      "returns": null,
+      "waits": false,
+      "property": false,
+      "objectMember": false,
+      "formatParam": -1
+    },
+    {
+      "name": "PunishTicks",
+      "params": ["object"],
+      "paramNames": [],
+      "variadic": false,
+      "returns": "int",
+      "waits": false,
+      "property": true,
+      "objectMember": true,
+      "formatParam": -1
+    },
+    {
       "name": "SetContactDamage",
       "params": ["int"],
       "paramNames": ["damage"],

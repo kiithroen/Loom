@@ -1,6 +1,6 @@
 // LoomZero 보스 1 VoltHunter(전격 사냥꾼) 테스트: 실제 스크립트·시트·프로젝트 방 Boss 로 방 데이터, 시트 태그와 공격 상자, 번개 돌진(예고·공격·
-// 회복, 벽에서 멈춤, 맞힘, 저스트 대시 회피와 즉시 풀차지), 전기 구슬 베기, 전기 파동(베이지 않음·뛰어넘기), 벽 내려찍기(매달림·조준 자리 착지·
-// 착지 불꽃), 거리에 따른 기술 고르기, 바닥·공중 브레이크와 회복 뒤 재개, 처치 뒤 문 열림과 기록
+// 회복, 벽에서 멈춤, 맞힘, 저스트 대시 회피), 전기 구슬 베기, 전기 파동(베이지 않음·뛰어넘기), 벽 내려찍기(매달림·조준 자리 착지·
+// 착지 불꽃), 돌진 숨 고르기·착지의 확정 딜 타임, 거리에 따른 기술 고르기, 바닥·공중 브레이크와 회복 뒤 재개, 처치 뒤 문 열림과 기록
 
 #include <functional>
 #include <regex>
@@ -455,7 +455,7 @@ bool RunHunterSheetTest(std::string& reason) {
 
 // 번개 돌진: 웅크림(crouch) 예고는 DASH_TELEGRAPH 틱 동안 공격 상자 없이 제자리에 있다. 돌진(dash) 동안은 공격 상자를 켜고 틱마다 DASH_SPEED 를
 // 넘지 않게 보는 쪽으로 나아가며 길에 선 플레이어를 접촉 피해(DAMAGE)로 한 번 맞힌다. DASH_DISTANCE 안에 벽이 있으면 벽에 붙어 멈추고,
-// DASH_RECOVER 틱 동안 공격 상자 없이 제자리에서 숨을 고른 뒤(recover, 세이버 틈) 거리 맞추기로 돌아간다
+// DASH_RECOVER 틱 동안 공격 상자 없이 제자리에서 숨을 고른 뒤(recover, 확정 딜 타임은 volt_punish 가 본다) 거리 맞추기로 돌아간다
 bool RunHunterDashTest(std::string& reason) {
     loomzero::World world;
     if (!MakeHunterWorld(world, reason)) {
@@ -533,11 +533,11 @@ bool RunHunterDashTest(std::string& reason) {
     return false;
 }
 
-// 저스트 대시: 돌진해 오는 보스 쪽으로 회피 창 한가운데쯤에서 닿게 대시를 누르면 저스트 대시에 성공하고(Dodge 소리, 피해 없음) 샷 키를 누르지
-// 않았어도 히트스톱이 끝난 첫 틱에 다 모은 충전(2)을 쥐며, 보스가 지나가 멈출 때까지 맞지 않는다
+// 저스트 대시: 돌진해 오는 보스 쪽으로 회피 창 한가운데쯤에서 닿게 대시를 누르면 저스트 대시에 성공하고(Dodge 소리, 피해 없음),
+// 성공 무적이 켜지며 충전은 생기지 않고, 보스가 지나가 멈출 때까지 맞지 않는다
 bool RunHunterJustDashTest(std::string& reason) {
-    if (!kTuning.justDash || !kTuning.instantCharge) {
-        reason = "검사 배치가 틀렸다: 저스트 대시나 즉시 풀차지 기능이 꺼져 있다";
+    if (!kTuning.justDash) {
+        reason = "검사 배치가 틀렸다: 저스트 대시 기능이 꺼져 있다";
         return false;
     }
     loomzero::World world;
@@ -596,8 +596,8 @@ bool RunHunterJustDashTest(std::string& reason) {
             world.Step(Hold(0));
         }
         sfx = StepSfx(world, Hold(0));
-        if (player.charge != 2 || CountSfx(sfx, loomzero::Sfx::ChargeReady) != 1) {
-            reason = "돌진을 저스트 대시로 피했는데 히트스톱이 끝난 첫 틱에 다 모은 충전을 쥐지 않았다(충전 " + std::to_string(player.charge) + ")";
+        if (player.dodgeInvulnTicks <= 0 || player.charge != 0 || CountSfx(sfx, loomzero::Sfx::ChargeReady) != 0) {
+            reason = "돌진을 저스트 대시로 피했는데 히트스톱이 끝난 첫 틱에 성공 무적이 없거나 충전이 생겼다(충전 " + std::to_string(player.charge) + ")";
             return false;
         }
         if (!StepUntil(world, [&] { return HunterTag(world) != "dash"; }) || player.hp != hp) {
@@ -826,7 +826,8 @@ bool RunHunterWaveJumpTest(std::string& reason) {
 
 // 벽 내려찍기: 몸통 가운데에서 가까운 벽 쪽으로 돌아 뛰어올라(leap, 비행) 발이 바닥에서 CLING_HEIGHT 높이인 자리로 그 벽에 붙고, 벽을 등지고
 // CLING 틱 매달린 뒤 AIM 틱 조준을 예고한다(둘 다 제자리). 예고가 끝난 순간의 플레이어 몸통 가운데 x 로 공격 상자를 켠 채 내리꽂아(dive) 그
-// 자리 바닥에 내려앉고, 내려앉은 틱에 몸통 가운데에서 양옆으로 SPARK_SPEED 의 낮은 Hard 전기 불꽃을 한 발씩 낸다(land)
+// 자리 바닥에 내려앉고, 내려앉은 틱에 몸통 가운데에서 양옆으로 SPARK_SPEED 의 낮은 Hard 전기 불꽃을 한 발씩 낸다(land). 착지와 숨 고르기(recover)를
+// 공격 상자 없이 지난 뒤 거리 맞추기로 돌아간다(확정 딜 타임 길이는 volt_punish 가 본다)
 bool RunHunterWallSlamTest(std::string& reason) {
     loomzero::World world;
     if (!MakeHunterWorld(world, reason)) {
@@ -914,14 +915,88 @@ bool RunHunterWallSlamTest(std::string& reason) {
             reason = "내려앉은 틱에 양옆으로 낮은 Hard 전기 불꽃이 한 발씩 나오지 않았다(" + std::to_string(sparks.size()) + " 발)";
             return false;
         }
-        if (CountTag(world, [&] { return !Armed(world); }) < 0 || !RestTag(HunterTag(world))) {
-            reason = "착지 뒤 거리 맞추기로 돌아가지 않았다(다음 " + HunterTag(world) + ")";
+        const auto quiet = [&] { return !Armed(world); };
+        if (CountTag(world, quiet) < 0 || HunterTag(world) != "recover" || CountTag(world, quiet) < 0 || !RestTag(HunterTag(world))) {
+            reason = "착지 뒤 숨 고르기를 지나 거리 맞추기로 돌아가지 않았다(다음 " + HunterTag(world) + ")";
             return false;
         }
         return NoRuntimeErrors(world.RuntimeErrors(), reason);
     }
     reason = "검사 배치가 틀렸다: 가까운 벽이 분명한 벽 내려찍기가 오지 않았다";
     return false;
+}
+
+// 열린 확정 딜 타임이 닫힐 때까지 돌리며 열린 틱부터 남은 틱이 0 이 된 틱까지 센다(이미 본 지금 틱을 1 로 센다). 틱마다 Step 전에 each 를 불러
+// false 면 -1 이다
+int CountPunish(loomzero::World& world, const std::function<bool()>& each) {
+    int ticks = 1;
+    while (ticks <= kTickLimit && Hunter(world).punishTicks > 0) {
+        if (each && !each()) {
+            return -1;
+        }
+        world.Step(Hold(0));
+        ++ticks;
+    }
+    return ticks;
+}
+
+// 확정 딜 타임: 번개 돌진의 숨 고르기(recover)에 들어선 틱에 DASH_RECOVER 틱 창이 열리고, 창이 닫힐 때까지 보스 몸통에 겹쳐 선 플레이어(무적을
+// 끈 채)는 맞지 않으며 겹친 채 닫히면 접촉 보류가 걸린다. 벽 내려찍기가 내려앉은 틱에 LAND_RECOVER 틱 창이 열리고, 창이 닫힐 때까지 착지(land)와
+// 숨 고르기(recover)를 공격 상자 없이 제자리에서 지난 뒤 다음 틱에 거리 맞추기로 돌아간다
+bool RunHunterPunishTest(std::string& reason) {
+    loomzero::World world;
+    if (!MakeHunterWorld(world, reason)) {
+        return false;
+    }
+    const float far = FarGap();
+    MoveReader reader;
+    const loomzero::Player& player = world.PlayerState();
+    if (!StepUntilMoveIs(world, reader, Move::Dash, [&] { KeepGap(world, far); }) || !StepUntil(world, [&] { return HunterTag(world) == "recover"; })) {
+        reason = "검사 배치가 틀렸다: 번개 돌진의 숨 고르기가 오지 않았다";
+        return false;
+    }
+    if (Hunter(world).punishTicks <= 0 || Hunter(world).punishLength != HunterTicks("DASH_RECOVER") || player.invulnTicks != 0) {
+        reason = "숨 고르기에 들어선 틱에 DASH_RECOVER 틱 확정 딜 타임이 열리지 않았다";
+        return false;
+    }
+    world.MutablePractice().godMode = false;
+    const int hp = player.hp;
+    const int dash = CountPunish(world, [&] {
+        const loomzero::Body& b = Hunter(world).body;
+        world.TeleportPlayer(b.x, Bottom(b) - player.body.h * 0.5f);
+        return player.hp == hp;
+    });
+    if (dash != HunterTicks("DASH_RECOVER") || player.hp != hp || !Hunter(world).contactHeld) {
+        reason = "돌진 숨 고르기의 확정 딜 타임 동안 겹쳐 선 플레이어가 맞았거나 길이가 DASH_RECOVER 가 아니거나 접촉 보류가 걸리지 않았다(" + std::to_string(dash) +
+                 " 틱)";
+        return false;
+    }
+    world.MutablePractice().godMode = true;
+    if (!StepUntilMoveIs(world, reader, Move::Slam, [&] { KeepGap(world, far); }) || !StepUntil(world, [&] { return HunterTag(world) == "land"; })) {
+        reason = "검사 배치가 틀렸다: 벽 내려찍기의 착지가 오지 않았다";
+        return false;
+    }
+    if (Hunter(world).punishTicks <= 0 || Hunter(world).punishLength != HunterTicks("LAND_RECOVER")) {
+        reason = "내려앉은 틱에 LAND_RECOVER 틱 확정 딜 타임이 열리지 않았다";
+        return false;
+    }
+    const loomzero::Body& b = Hunter(world).body;
+    const float x0 = b.x;
+    const int land = CountPunish(world, [&] {
+        const std::string tag = HunterTag(world);
+        return (tag == "land" || tag == "recover") && !Armed(world) && std::fabs(b.x - x0) <= kEps;
+    });
+    if (land != HunterTicks("LAND_RECOVER") || HunterTag(world) != "recover") {
+        reason = "착지의 확정 딜 타임이 LAND_RECOVER 틱이 아니거나 그동안 착지·숨 고르기를 제자리에서 지나지 않았다(" + std::to_string(land) + " 틱, 지금 " +
+                 HunterTag(world) + ")";
+        return false;
+    }
+    world.Step(Hold(0));
+    if (!RestTag(HunterTag(world))) {
+        reason = "착지의 확정 딜 타임이 닫힌 다음 틱에 거리 맞추기로 돌아가지 않았다(다음 " + HunterTag(world) + ")";
+        return false;
+    }
+    return NoRuntimeErrors(world.RuntimeErrors(), reason);
 }
 
 // 플레이어를 쉬는 틈마다 차례 번호별 거리(near 면 NearGap, 아니면 FarGap)에 세우며 기술 count 개를 읽는다. 시작된 기술과 그 차례에 기대한
@@ -1158,6 +1233,7 @@ void RunLoomZeroVoltHunterTests(int& passed, int& failed) {
     RunTest("LoomZero/volt_wave_uncut", RunHunterWaveUncutTest, passed, failed);
     RunTest("LoomZero/volt_wave_jump", RunHunterWaveJumpTest, passed, failed);
     RunTest("LoomZero/volt_wall_slam", RunHunterWallSlamTest, passed, failed);
+    RunTest("LoomZero/volt_punish", RunHunterPunishTest, passed, failed);
     RunTest("LoomZero/volt_move_choice", RunHunterMoveChoiceTest, passed, failed);
     RunTest("LoomZero/volt_break_ground", RunHunterBreakGroundTest, passed, failed);
     RunTest("LoomZero/volt_break_air", RunHunterBreakAirTest, passed, failed);

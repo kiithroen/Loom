@@ -4,11 +4,12 @@
 // - 주먹: 내려친 뒤 바닥에 놓여 있는 동안 맞는다. 땅 콤보가 통하고 3타가 브레이크 게이지를 깎는다
 // 패턴은 탄막과 내려치기를 번갈아 한다. 탄막은 코어를 열고 플레이어를 겨냥한 부채꼴을 여러 번 쏘되 Normal 과 Hard 를 번갈아 섞는다.
 // 내려치기는 팔을 들어 예고하고(바닥 표시) 벽 가까이와 아레나 가운데의 두 자리 중 플레이어에 가까운 쪽을 내려친 뒤 주먹을 바닥에 두었다가 거둔다.
+// 주먹이 바닥에 있는 동안은 접촉 피해를 끈 확정 딜 타임이다.
 // 체력이 절반 이하면 쉬는 틈이 짧아지고 탄막 횟수가 늘어날 뿐 페이즈 연출은 없다.
 // 브레이크에 빠지면(Broken) 하던 패턴을 끊고 코어를 연 채 굳고, 끝나면(Recovered) 패턴을 처음부터 다시 한다
 script WallCannon
 {
-    const int HP = 32;
+    const int HP = 96;
     const int DAMAGE = 4;
     // 몸통 크기(픽셀). 시트의 몸통 그림과 맞춘다. 높이는 아레나 안쪽 높이의 절반을 넘는다
     const float WIDTH = 48.0;
@@ -37,6 +38,8 @@ script WallCannon
     // 내려치는 두 자리. 몸통 가운데에서 보는 쪽으로 잰 가로 거리(픽셀)이고, 시트의 slam_near·slam_far 주먹이 이 자리에 떨어진다
     const float NEAR_SPOT = 40.0;
     const float FAR_SPOT = 120.0;
+    // 내려친 주먹을 바닥에 두는 틱(확정 딜 타임)
+    const int FIST_DOWN = 1.4s;
 
     on Broken()
     {
@@ -129,7 +132,8 @@ script WallCannon
         WaitAnim("core_close");
     }
 
-    // 플레이어 몸통 가운데에 가까운 자리를 고르고(같으면 벽 가까이) 들기 → 내려치기(공격 상자) → 바닥에 둔 주먹(피격 상자) → 거두기를 튼다
+    // 플레이어 몸통 가운데에 가까운 자리를 고르고(같으면 벽 가까이) 들기 → 내려치기(공격 상자) → 바닥에 둔 주먹(피격 상자, FIST_DOWN 동안
+    // 확정 딜 타임) → 거두기를 튼다
     void Slam()
     {
         float nearX = self.Pos.x + self.Facing * NEAR_SPOT;
@@ -138,14 +142,18 @@ script WallCannon
         {
             WaitAnim("raise_near");
             WaitAnim("slam_near");
-            WaitAnim("recover_near");
+            LoopAnim("recover_near");
+            OpenPunishWindow(FIST_DOWN);
+            wait FIST_DOWN;
             WaitAnim("return_near");
         }
         else
         {
             WaitAnim("raise_far");
             WaitAnim("slam_far");
-            WaitAnim("recover_far");
+            LoopAnim("recover_far");
+            OpenPunishWindow(FIST_DOWN);
+            wait FIST_DOWN;
             WaitAnim("return_far");
         }
     }

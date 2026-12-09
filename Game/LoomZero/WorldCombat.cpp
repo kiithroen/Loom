@@ -77,6 +77,7 @@ bool World::OutOfView(float x, float y, float radius) const {
 // 소리로 막힌 것을 보이고, 차지샷은 차지샷 불꽃과 명중 소리를 낸다. 튕겨 나간 샷은 기믹에도 닿지 않는다. 남은 샷은 잡몹 표 순서로
 // 피격 판정(MobHurtBox)과 처음 겹친 살아 있는 잡몹 하나를 맞히고 사라진다. 그 잡몹의 막기가 막으면(GuardBlocksShot) 피해 없이 뒤쪽 위로 튕겨 나가고
 // 잡몹 스크립트에 Guarded(Shot·ChargedShot)를 보낸다. 튕김 불꽃은 All 막기면 닿은 자리, Front 막기면 방패 면(보는 쪽 피격 판정 끝)에 둔다. 튕긴 샷은 잡몹을 더 맞히지 않는다.
+// Front 막기로 튕기면 땅의 그 잡몹을 샷이 날아가던 쪽으로 민다(Mob::pushTicks, 차지샷은 더 오래). 미는 동안에도 막기는 그대로다.
 // 맞히거나 튕기면 닿은 자리에 불꽃을 남기고, 차지샷이 맞히면 히트스톱과 약한 흔들림을 건다(일반 샷은 걸지 않는다). 보스도 잡몹과 같이 맞는다.
 // 차지샷에 맞고 살아남은 잡몹에는 표식을 건다(기능 토글 markBurst).
 // 장갑 잡몹은 맞는 부위(MobHurtRegion)가 피격 판정을 갈음하고, 맞는 부위와 겹치지 않은 채 몸통에 닿은 샷은 피해 없이 닿은 자리에 튕김 불꽃을 남기고
@@ -114,6 +115,10 @@ void World::MoveShots() {
                     feedback_.AddHitSpark(hurt, sparkX, shot.y, HitSparkKind::Deflect, dir);
                     feedback_.EmitSfx(Sfx::Deflect);
                     GuardHit(mob, shot.charged ? StrikeKind::ChargedShot : StrikeKind::Shot);
+                    if (mob.guardSide == GuardSide::Front && !mob.flying) {
+                        mob.pushTicks = shot.charged ? kTuning.chargedGuardPushTicks : kTuning.guardPushTicks;
+                        mob.pushVx = static_cast<float>(dir) * kTuning.guardPushSpeed;
+                    }
                     shot.vx = -shot.vx;
                     shot.vy = -std::fabs(shot.vx);
                     shot.deflected = true;
@@ -218,7 +223,7 @@ void World::PlayerAttack() {
         // 불꽃은 베기 상자와 피격 판정이 겹친 사각형 가운데에 둔다
         feedback_.AddHitSpark(hurt, (std::max(Left(box), Left(hurt)) + std::min(Right(box), Right(hurt))) * 0.5f, overlapY,
                               HitSparkKind::Saber, p.body.facing);
-        feedback_.Hitstop(kTuning.saberHitstopTicks + p.swing.damage * kTuning.saberHitstopPerDamage);
+        feedback_.Hitstop(kTuning.saberHitstopTicks + p.swing.damage / kTuning.saberHitstopDamagePerTick);
         const bool marked = mobs_[i].markTicks > 0;
         const bool finish = p.swing.tag == kComboFinishTag;
         bool died = HitMob(i, p.swing.damage, DamageSource::Saber);
@@ -277,6 +282,7 @@ void World::DamagePoise(Mob& mob, int amount) {
     }
     mob.breakTicks = kTuning.breakTicks;
     mob.contactHeld = false;
+    mob.punishTicks = 0;
     feedback_.EmitSfx(Sfx::PoiseBreak);
     Send(mob.instance, "Broken");
 }
@@ -364,7 +370,7 @@ void World::KillMob(size_t index) {
 
 // 살아 있는 플레이어의 피격 판정(PlayerHurtBox)이 피해를 주는 잡몹(몸통이나 켜진 공격 상자, 지난 틱 끝 프레임 기준)이나 적 탄과 겹치면 맞는다.
 // 잡몹 테이블 순서로 처음 겹친 잡몹 하나, 없으면 쏜 순서로 처음 겹친 적 탄 하나에만 맞고 맞힌 탄은 사라진다.
-// 브레이크 중인 잡몹과 브레이크가 끝난 뒤 아직 겹쳐 있는 잡몹(contactHeld)은 접촉 피해를 주지 않는다. contactHeld 는 무적 틱과 상관없이
+// 브레이크 중이거나 확정 딜 타임(punishTicks)인 잡몹과 그것이 끝난 뒤 아직 겹쳐 있는 잡몹(contactHeld)은 접촉 피해를 주지 않는다. contactHeld 는 무적 틱과 상관없이
 // 판정마다 보고 겹침이 풀린 판정에서 지운다. 그래서 떨어졌다가 다시 닿으면 맞는다.
 // 무적 틱(피격 무적, 저스트 대시의 창과 성공 무적)은 여기서 함께 줄여서, 건 틱 뒤 그 수만큼의 판정을 건너뛴다(그동안 탄은 지나간다).
 // 저스트 대시 창이 열린 판정에서는 겹친 적이 있으면 맞는 대신 성공한다
@@ -393,7 +399,7 @@ void World::CheckPlayerHits() {
         return;
     }
     for (const Mob& mob : mobs_) {
-        if (mob.contactDamage <= 0 || mob.breakTicks > 0 || mob.contactHeld) {
+        if (mob.contactDamage <= 0 || mob.breakTicks > 0 || mob.punishTicks > 0 || mob.contactHeld) {
             continue;
         }
         if (touches(mob)) {
@@ -427,10 +433,6 @@ void World::JustDodge() {
     feedback_.AddGhost(p.body, p.anim.animator.Set() != nullptr ? p.anim.animator.Frame() : -1);
     feedback_.EmitSfx(Sfx::Dodge);
     feedback_.Hitstop(kTuning.justDashHitstopTicks);
-    // 충전은 스크립트가 들고 있으므로 이벤트로 알린다. 히트스톱이 끝난 다음 스크립트 틱에 받는다
-    if (kTuning.instantCharge) {
-        Send(p.instance, "JustDodge");
-    }
 }
 
 void World::HurtFeedback() {

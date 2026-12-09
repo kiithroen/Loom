@@ -1209,7 +1209,7 @@ using loomzero::DamageSource;
 using loomzero::DummyFire;
 
 // MutableTuning 을 쓰는 시험이 끝나면 파일 값(LoadedTuning)으로 되돌리는 보호 객체. 튜닝 저장소는 프로세스 전체가 공유하므로
-// 시험이 값을 남기지 않게 한다. 기능 토글(justDash·instantCharge·markBurst)을 바꾸는 시험도 이것을 든다
+// 시험이 값을 남기지 않게 한다. 기능 토글(justDash·markBurst)을 바꾸는 시험도 이것을 든다
 struct TuningGuard {
     TuningGuard() = default;
     TuningGuard(const TuningGuard&) = delete;
@@ -1349,13 +1349,10 @@ struct DodgeContact {
     std::vector<loomzero::Sfx> sfx;  // 그 틱에 난 효과음
 };
 
-// 오른쪽으로 대시를 누르고 성공(Dodge 소리)하거나 맞을 때까지 돌린다. 대시가 끝나기 전에 둘 중 하나가 생기면 true.
-// shotHeld 면 대시를 누르는 틱에 샷 키도 누르고 그 뒤 내내 누르고 있는다
-inline bool DashUntilContact(loomzero::World& world, DodgeContact& out, std::string& reason, bool shotHeld = false) {
+// 오른쪽으로 대시를 누르고 성공(Dodge 소리)하거나 맞을 때까지 돌린다. 대시가 끝나기 전에 둘 중 하나가 생기면 true
+inline bool DashUntilContact(loomzero::World& world, DodgeContact& out, std::string& reason) {
     const loomzero::Player& player = world.PlayerState();
     loomzero::Input input = PressDash(1);
-    input.shotPressed = shotHeld;
-    input.shotHeld = shotHeld;
     for (int judgement = 1; judgement < kTickLimit; ++judgement) {
         out.judgement = judgement;
         out.dashBefore = player.dashTicks;
@@ -1364,7 +1361,6 @@ inline bool DashUntilContact(loomzero::World& world, DodgeContact& out, std::str
         const int hpBefore = player.hp;
         out.sfx = StepSfx(world, input);
         input = Hold(0);
-        input.shotHeld = shotHeld;
         out.hp = player.hp;
         if (CountSfx(out.sfx, loomzero::Sfx::Dodge) > 0 || player.hp != hpBefore) {
             return true;

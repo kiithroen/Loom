@@ -506,6 +506,12 @@ void SceneHost::Register(loom::Host& host) {
     host.Property("BossBreakWarning", [this]() {
         return world_.FindBoss() != nullptr && loomzero::World::BreakWarning(*world_.FindBoss());
     });
+    // 보스 확정 딜 타임(없으면 BossPunishTicks 는 -1, BossPunishWarning 은 false). BossPunishTicks 는 남은 딜 타임 틱(0 이면 딜 타임이 아니다),
+    // BossPunishWarning 은 딜 타임이 끝나기 전 김을 끊는 예고 구간인지다
+    host.Property("BossPunishTicks", [this]() -> int64_t { return world_.FindBoss() != nullptr ? world_.FindBoss()->punishTicks : -1; });
+    host.Property("BossPunishWarning", [this]() {
+        return world_.FindBoss() != nullptr && loomzero::World::PunishWarning(*world_.FindBoss());
+    });
 
     // 효과음. Sfx 는 게임의 효과음 enum 과 같은 멤버다. StepSfxCount 는 지난 Step 에 난 sfx 효과음 수다(Step 마다 대기열을 비워 센다).
     // StepMarkDamage 는 지난 Step 에 표식 격발 피해 기록이 났는지다

@@ -117,7 +117,15 @@ struct Mob {
     int poiseMax = 0;
     int poise = 0;
     int breakTicks = 0;        // 브레이크의 남은 틱. 0 보다 큰 동안 접촉 피해(몸통·공격 상자)가 꺼지고 게이지가 깎이지 않는다
-    bool contactHeld = false;  // 브레이크가 끝난 틱부터 플레이어 피격 판정과 접촉 판정의 겹침이 풀릴 때까지 접촉 피해를 꺼 둔다
+    bool contactHeld = false;  // 브레이크·확정 딜 타임이 끝난 틱부터 플레이어 피격 판정과 접촉 판정의 겹침이 풀릴 때까지 접촉 피해를 꺼 둔다
+    // 확정 딜 타임(큰 패턴 뒤 숨 고르기). 스크립트 OpenPunishWindow 가 punishTicks·punishLength 를 정하고 효과 틱이 punishTicks 를 줄인다.
+    // 0 보다 큰 동안 접촉 피해가 꺼지고, 0 이 된 틱부터는 브레이크처럼 contactHeld 로 겹침이 풀릴 때까지 꺼 둔다. punishLength 는 연 길이(그리기용)다
+    int punishTicks = 0;
+    int punishLength = 0;
+    // 막기 밀림. 앞쪽 막기가 플레이어 샷을 튕기면 pushTicks 물리 틱 동안 걷기 속도 대신 pushVx(샷이 날아가던 쪽)로 밀린다(World::MoveShots).
+    // 벽에 막히면 그 자리에 서고, 땅에 선 채 미는 쪽 앞이 낭떠러지면 더 밀리지 않는다
+    int pushTicks = 0;
+    float pushVx = 0.0f;
     bool stress = false;     // 부하 시험으로 띄운 Walker. 스폰 지점이 없다(spawnPoint = -1)
     // 장갑. 켜져 있으면 시트 피격 상자가 켜진 프레임에만 맞고(World::MobHurtRegion), 그 밖에 몸통에 닿은 플레이어 샷은 피해 없이 튕기며
     // 베기는 피해가 없다. 스크립트가 SetArmor 로 정한다
