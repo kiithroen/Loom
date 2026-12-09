@@ -40,6 +40,9 @@ script WallCannon
     const float FAR_SPOT = 120.0;
     // 내려친 주먹을 바닥에 두는 틱(확정 딜 타임)
     const int FIST_DOWN = 1.4s;
+    // 바닥에 놓인 주먹의 윗변 높이(몸통 아래끝에서)와 폭(픽셀). 확정 딜 타임의 김이 주먹 윗변에서 주먹 폭으로 피어올라 플레이어 눈높이에 보인다
+    const float FIST_TOP = 16.0;
+    const float FIST_WIDTH = 24.0;
 
     on Broken()
     {
@@ -133,7 +136,7 @@ script WallCannon
     }
 
     // 플레이어 몸통 가운데에 가까운 자리를 고르고(같으면 벽 가까이) 들기 → 내려치기(공격 상자) → 바닥에 둔 주먹(피격 상자, FIST_DOWN 동안
-    // 확정 딜 타임) → 거두기를 튼다
+    // 확정 딜 타임, 김은 주먹에서 피어오른다) → 거두기를 튼다
     void Slam()
     {
         float nearX = self.Pos.x + self.Facing * NEAR_SPOT;
@@ -143,6 +146,7 @@ script WallCannon
             WaitAnim("raise_near");
             WaitAnim("slam_near");
             LoopAnim("recover_near");
+            SetSteamSpot(vec2(NEAR_SPOT, HEIGHT * 0.5 - FIST_TOP), FIST_WIDTH);
             OpenPunishWindow(FIST_DOWN);
             wait FIST_DOWN;
             WaitAnim("return_near");
@@ -152,6 +156,7 @@ script WallCannon
             WaitAnim("raise_far");
             WaitAnim("slam_far");
             LoopAnim("recover_far");
+            SetSteamSpot(vec2(FAR_SPOT, HEIGHT * 0.5 - FIST_TOP), FIST_WIDTH);
             OpenPunishWindow(FIST_DOWN);
             wait FIST_DOWN;
             WaitAnim("return_far");

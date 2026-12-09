@@ -1,6 +1,6 @@
 {
-  "canvas": [96, 64],
-  "pivot": [48, 64],
+  "canvas": [128, 80],
+  "pivot": [64, 80],
   "body": {
     "thigh": 7.5, "shin": 7.5, "foot": 3.0,
     "pelvis_up": 4.0, "chest_h": 10.0, "shoulder_drop": 2.2,
@@ -10,8 +10,8 @@
     "shoulder_w": 2.6, "hip_w": 1.3,
     "pelvis_poly": [[-4.0, 4.0], [3.8, 4.0], [4.2, 0.0], [2.8, -2.6], [-2.6, -2.6], [-4.2, 0.0]],
     "chest_poly": [[-3.0, -0.5, 0], [3.0, -0.5, 0], [4.2, -3.2, 1], [2.4, 0.0, 1], [-2.4, 0.0, 1], [-4.2, -3.2, 1]],
-    "blade": 18.0, "r_blade": 0.9,
-    "trail_thin": 1.0, "trail_thick": 5.0
+    "blade": 28.0, "r_blade": 0.9,
+    "trail_thin": 1.0, "trail_thick": 11.0
   },
   "colors": {
     "head": "#66CCEE",
@@ -58,40 +58,40 @@
       {"ms": 100, "lean": -20, "head_dx": -1, "near_leg": [-22, 24], "far_leg": [14, 34], "near_arm": [70, 20], "far_arm": [120, 10]}
     ]},
     {"name": "slash1", "boxes": ["attack"], "box_min_x": 2, "frames": [
-      {"ms": 50, "lean": -4, "near_leg": [-12, 6], "far_leg": [22, 16], "near_arm": [200, -20], "far_arm": [40, 30], "saber": 200},
-      {"ms": 50, "lean": 6, "near_leg": [-16, 6], "far_leg": [26, 20], "near_arm": [130, -10], "far_arm": [20, 30], "saber": 110, "trail": 210, "events": ["attack"]},
-      {"ms": 67, "lean": 12, "near_leg": [-18, 8], "far_leg": [28, 24], "near_arm": [56, 0], "far_arm": [0, 30], "saber": 22, "trail": 150, "events": ["attack"]},
-      {"ms": 50, "lean": 8, "near_leg": [-16, 6], "far_leg": [26, 20], "near_arm": [50, 6], "far_arm": [10, 30], "saber": 14}
+      {"ms": 50, "lean": -10, "near_leg": [-12, 6], "far_leg": [22, 16], "near_arm": [215, -30], "far_arm": [50, 30], "saber": 235},
+      {"ms": 50, "lean": 4, "hip_dx": 1, "near_leg": [-16, 6], "far_leg": [26, 20], "near_arm": [150, -10], "far_arm": [20, 30], "saber": 150, "trail": 240, "events": ["attack"]},
+      {"ms": 67, "lean": 16, "hip_dx": 1, "near_leg": [-20, 8], "far_leg": [30, 26], "near_arm": [70, 0], "far_arm": [-10, 30], "saber": 40, "trail": 160, "events": ["attack"]},
+      {"ms": 50, "lean": 12, "hip_dx": 1, "near_leg": [-18, 8], "far_leg": [28, 24], "near_arm": [40, 6], "far_arm": [0, 30], "saber": 6}
     ]},
     {"name": "slash2", "boxes": ["attack"], "box_min_x": 2, "frames": [
-      {"ms": 33, "lean": 10, "near_leg": [-14, 8], "far_leg": [24, 24], "near_arm": [-30, 20], "far_arm": [40, 40], "saber": -30},
-      {"ms": 50, "lean": 4, "near_leg": [-16, 6], "far_leg": [26, 20], "near_arm": [60, 10], "far_arm": [10, 30], "saber": 84, "trail": -20, "events": ["attack"]},
-      {"ms": 67, "lean": -2, "near_leg": [-12, 4], "far_leg": [22, 16], "near_arm": [128, 10], "far_arm": [-10, 30], "saber": 150, "trail": 40, "events": ["attack"]},
-      {"ms": 117, "lean": 0, "near_leg": [-12, 4], "far_leg": [22, 16], "near_arm": [140, 0], "far_arm": [-6, 30], "saber": 166}
+      {"ms": 33, "lean": 14, "near_leg": [-14, 8], "far_leg": [24, 24], "near_arm": [-40, 20], "far_arm": [40, 40], "saber": -50},
+      {"ms": 50, "lean": 6, "hip_dx": 1, "near_leg": [-16, 6], "far_leg": [26, 20], "near_arm": [62, 10], "far_arm": [10, 30], "saber": 80, "trail": -30, "events": ["attack"]},
+      {"ms": 67, "lean": -6, "hip_dx": 1, "near_leg": [-12, 4], "far_leg": [22, 16], "near_arm": [146, 10], "far_arm": [-10, 30], "saber": 168, "trail": 50, "events": ["attack"]},
+      {"ms": 117, "lean": -4, "hip_dx": 1, "near_leg": [-12, 4], "far_leg": [22, 16], "near_arm": [160, 0], "far_arm": [-6, 30], "saber": 190}
     ]},
     {"name": "airslash", "boxes": ["attack"], "box_min_x": -16, "frames": [
-      {"ms": 33, "lean": 0, "near_leg": [-6, 60], "far_leg": [50, 90], "near_arm": [210, -20], "far_arm": [60, 40], "saber": 210},
-      {"ms": 50, "lean": 10, "near_leg": [-6, 60], "far_leg": [54, 96], "near_arm": [120, 0], "far_arm": [20, 40], "saber": 96, "trail": 220, "events": ["attack"]},
-      {"ms": 67, "lean": 16, "near_leg": [-4, 64], "far_leg": [56, 100], "near_arm": [40, 10], "far_arm": [-20, 40], "saber": 10, "trail": 110, "events": ["attack"]},
-      {"ms": 83, "lean": 10, "near_leg": [-6, 60], "far_leg": [50, 90], "near_arm": [20, 20], "far_arm": [0, 40], "saber": -20}
+      {"ms": 33, "lean": -4, "near_leg": [-6, 60], "far_leg": [50, 90], "near_arm": [220, -30], "far_arm": [60, 40], "saber": 230},
+      {"ms": 50, "lean": 10, "near_leg": [-6, 60], "far_leg": [54, 96], "near_arm": [130, 0], "far_arm": [20, 40], "saber": 110, "trail": 240, "events": ["attack"]},
+      {"ms": 67, "lean": 18, "near_leg": [-4, 64], "far_leg": [56, 100], "near_arm": [36, 10], "far_arm": [-20, 40], "saber": 0, "trail": 120, "events": ["attack"]},
+      {"ms": 83, "lean": 12, "near_leg": [-6, 60], "far_leg": [50, 90], "near_arm": [10, 20], "far_arm": [0, 40], "saber": -30}
     ]},
-    {"name": "slash3", "boxes": ["attack"], "box_min_x": -12, "frames": [
-      {"ms": 67, "lean": -8, "near_leg": [-16, 10], "far_leg": [26, 22], "near_arm": [215, -10], "far_arm": [60, 30], "saber": 230},
-      {"ms": 50, "lean": 6, "near_leg": [-22, 14], "far_leg": [34, 36], "near_arm": [140, -10], "far_arm": [30, 30], "saber": 124, "trail": 240, "events": ["attack"]},
-      {"ms": 67, "lean": 18, "near_leg": [-28, 18], "far_leg": [40, 50], "near_arm": [62, 0], "far_arm": [-10, 30], "saber": 22, "trail": 150, "events": ["attack"]},
-      {"ms": 133, "lean": 14, "near_leg": [-26, 16], "far_leg": [38, 46], "near_arm": [50, 6], "far_arm": [0, 30], "saber": 12}
+    {"name": "slash3", "boxes": ["attack"], "box_min_x": -14, "frames": [
+      {"ms": 67, "lean": -14, "hip_dx": -1, "near_leg": [-16, 10], "far_leg": [26, 22], "near_arm": [228, -20], "far_arm": [70, 30], "saber": 255},
+      {"ms": 50, "lean": 6, "hip_dx": 1, "near_leg": [-22, 14], "far_leg": [34, 36], "near_arm": [150, -10], "far_arm": [30, 30], "saber": 140, "trail": 268, "events": ["attack"]},
+      {"ms": 67, "lean": 26, "hip_dx": 5, "near_leg": [-32, 20], "far_leg": [44, 58], "near_arm": [70, 0], "far_arm": [-10, 30], "saber": 30, "trail": 165, "events": ["attack"]},
+      {"ms": 133, "lean": 22, "hip_dx": 5, "near_leg": [-30, 18], "far_leg": [42, 54], "near_arm": [40, 6], "far_arm": [0, 30], "saber": 2}
     ]},
     {"name": "dashslash", "boxes": ["attack"], "box_min_x": -4, "frames": [
-      {"ms": 33, "lean": 28, "near_leg": [-58, 12], "far_leg": [46, 76], "near_arm": [-60, 60], "far_arm": [50, 40], "saber": 260},
-      {"ms": 67, "lean": 26, "near_leg": [-58, 12], "far_leg": [46, 76], "near_arm": [76, 0], "far_arm": [-30, 30], "saber": 64, "trail": 130, "events": ["attack"]},
-      {"ms": 67, "lean": 26, "near_leg": [-58, 12], "far_leg": [46, 76], "near_arm": [60, 0], "far_arm": [-40, 30], "saber": 34, "trail": 100, "events": ["attack"]},
-      {"ms": 83, "lean": 22, "near_leg": [-54, 12], "far_leg": [44, 72], "near_arm": [56, 6], "far_arm": [-30, 30], "saber": 28}
+      {"ms": 33, "lean": 30, "near_leg": [-58, 12], "far_leg": [46, 76], "near_arm": [-70, 60], "far_arm": [50, 40], "saber": 270},
+      {"ms": 67, "lean": 26, "near_leg": [-58, 12], "far_leg": [46, 76], "near_arm": [84, 0], "far_arm": [-30, 30], "saber": 72, "trail": 150, "events": ["attack"]},
+      {"ms": 67, "lean": 26, "near_leg": [-58, 12], "far_leg": [46, 76], "near_arm": [62, 0], "far_arm": [-40, 30], "saber": 30, "trail": 110, "events": ["attack"]},
+      {"ms": 83, "lean": 22, "near_leg": [-54, 12], "far_leg": [44, 72], "near_arm": [54, 6], "far_arm": [-30, 30], "saber": 20}
     ]},
     {"name": "wallslash", "boxes": ["attack"], "box_min_x": 2, "frames": [
-      {"ms": 33, "lean": -6, "hip_dx": 1, "near_leg": [-40, 80], "far_leg": [24, 40], "near_arm": [200, -20], "far_arm": [30, 50], "saber": 200},
-      {"ms": 50, "lean": 0, "hip_dx": 1, "near_leg": [-40, 80], "far_leg": [24, 40], "near_arm": [126, -10], "far_arm": [10, 40], "saber": 106, "trail": 210, "events": ["attack"]},
-      {"ms": 67, "lean": 6, "hip_dx": 1, "near_leg": [-40, 80], "far_leg": [24, 40], "near_arm": [56, 0], "far_arm": [-10, 40], "saber": 22, "trail": 140, "events": ["attack"]},
-      {"ms": 83, "lean": 2, "hip_dx": 1, "near_leg": [-40, 80], "far_leg": [24, 40], "near_arm": [50, 6], "far_arm": [0, 40], "saber": 14}
+      {"ms": 33, "lean": -8, "hip_dx": 1, "near_leg": [-40, 80], "far_leg": [24, 40], "near_arm": [192, -26], "far_arm": [30, 50], "saber": 200},
+      {"ms": 50, "lean": 2, "hip_dx": 1, "near_leg": [-40, 80], "far_leg": [24, 40], "near_arm": [144, -10], "far_arm": [10, 40], "saber": 144, "trail": 204, "events": ["attack"]},
+      {"ms": 67, "lean": 10, "hip_dx": 1, "near_leg": [-40, 80], "far_leg": [24, 40], "near_arm": [66, 0], "far_arm": [-10, 40], "saber": 36, "trail": 156, "events": ["attack"]},
+      {"ms": 83, "lean": 6, "hip_dx": 1, "near_leg": [-40, 80], "far_leg": [24, 40], "near_arm": [44, 6], "far_arm": [0, 40], "saber": 10}
     ]}
   ]
 }

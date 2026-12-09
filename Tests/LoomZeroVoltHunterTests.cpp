@@ -959,6 +959,12 @@ bool RunHunterPunishTest(std::string& reason) {
         reason = "숨 고르기에 들어선 틱에 DASH_RECOVER 틱 확정 딜 타임이 열리지 않았다";
         return false;
     }
+    // 김 자리를 정하지 않은 보스의 김은 몸통 윗변 가운데에서 피어오른다
+    const loomzero::World::SteamSource steam = loomzero::World::SteamSourceOf(Hunter(world));
+    if (Hunter(world).steamSpot || steam.x != Hunter(world).body.x || steam.y != Top(Hunter(world).body)) {
+        reason = "김 자리를 정하지 않은 보스의 김이 몸통 윗변 가운데에서 피어오르지 않는다";
+        return false;
+    }
     world.MutablePractice().godMode = false;
     const int hp = player.hp;
     const int dash = CountPunish(world, [&] {

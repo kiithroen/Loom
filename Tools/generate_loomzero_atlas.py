@@ -1083,24 +1083,26 @@ def cut_sprites():
 
 
 def steam_sprites():
-    """확정 딜 타임 숨 고르기 김. 몸 위로 피어오르며 커지고 흩어지는 네 프레임이다(빛나지 않는다). 위아래·좌우가 같은 둥근 덩이라 가운데를 맞춰 그린다.
-    밝은 흰색과 은색만 써서 돌덩이처럼 보이지 않게 하고, 뒤 두 프레임은 가장자리 고리만 듬성듬성 남겨 흩어지는 모습이다."""
+    """확정 딜 타임 숨 고르기 김. 몸 위로 피어오르며 커지는 네 프레임이다(빛나지 않는다). 가운데를 맞춰 그린다.
+    둥근 원 넷을 겹친 속이 찬 뭉게 덩이이고, 흰색 몸에 아래쪽 가장자리만 은색으로 그늘진다. 마지막 프레임은 가장자리를 듬성듬성 비워 흩어지는 모습이다."""
     frames = []
-    size = odd(9)
-    for i, (r, thin) in enumerate(((1.4, False), (2.3, False), (3.2, True), (3.9, True))):
+    size = odd(10)
+    c = (size - 1) / 2
+    # (가운데에서의 가로·세로 자리, 반지름) 비율. 반지름 r 에 곱한다
+    lobes = ((0.0, 0.25, 0.72), (-0.45, 0.2, 0.52), (0.45, 0.22, 0.52), (0.08, -0.32, 0.58))
+    for i, r in enumerate((2.2, 3.2, 4.0, 4.6)):
         g = Grid(size, size)
-        c = (size - 1) / 2
         rr = sc(r)
         for y in range(size):
             for x in range(size):
-                d = math.hypot(x - c, y - c)
-                if d > rr + 0.35:
+                # 겹친 원 가운데 이 텍셀이 가장 깊이 든 정도(1 이면 원 가운데, 0 이면 둘레)
+                depth = max(1.0 - math.hypot(x - c - lx * rr, y - c - ly * rr) / (lr * rr + 0.35) for lx, ly, lr in lobes)
+                if depth < 0.0:
                     continue
-                if thin and (d < rr - sc(1.2) or hash2(x, y, 91 + i) % 3 == 0):
+                if i == 3 and depth < 0.3 and hash2(x, y, 97) % 3 == 0:
                     continue
-                # 위가 밝고 아래쪽 가장자리만 은색이다
-                k = (y - c) * 0.7 + (x - c) * 0.3
-                g.put(x, y, "W" if k < rr * 0.35 else "6")
+                # 아래쪽 둘레는 은색 그늘이다
+                g.put(x, y, "6" if depth < 0.35 and y > c + rr * 0.15 else "W")
         frames.append(g)
     return {"Steam": frames}
 

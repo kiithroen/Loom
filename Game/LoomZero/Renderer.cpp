@@ -59,8 +59,8 @@ constexpr Color kHardShot{192, 102, 224, 255};
 constexpr Color kMark{138, 230, 224, 255};
 // 브레이크 중인 잡몹에 곱하는 색(기운이 빠진 푸른 기). 예고 구간에는 이 색과 흰 실루엣을 번갈아 그린다
 constexpr Color kBrokenTint{150, 160, 230, 255};
-// 확정 딜 타임(숨 고르기) 중인 잡몹에 곱하는 색. 브레이크의 푸른 기와 헷갈리지 않게 색을 빼지 않고 살짝 어둡게만 한다
-constexpr Color kPunishTint{178, 174, 170, 255};
+// 확정 딜 타임(숨 고르기) 중인 잡몹에 곱하는 색. 브레이크의 푸른 기와 헷갈리지 않게 색은 빼지 않고 밝기만 낮춘다
+constexpr Color kPunishTint{150, 144, 138, 255};
 // 판정 테두리(RenderOverlay::hitBoxes): 지형 몸통, 피격 판정(잡몹은 몸통과 다를 때만), 켜진 베기·공격 상자, 기믹 사각형
 constexpr Color kHitBody{120, 255, 160, 255};
 constexpr Color kHitHurt{255, 200, 64, 255};
@@ -133,11 +133,12 @@ constexpr int kPoiseBarH = 2;
 constexpr int kPoiseBarGap = 2;
 // 브레이크 예고 깜빡임 주기(남은 브레이크 틱). 반 주기마다 흰 실루엣과 브레이크 색을 바꾼다
 constexpr int kBreakBlinkTicks = 6;
-// 숨 고르기 김(atlas::kSteam). kSteamIntervalTicks 마다 한 덩이씩 몸 위에서 피어올라 kSteamLifeTicks 동안 커지며 옅어진다.
-// 수명이 punishWarnTicks 보다 짧으면 예고 구간에 새 덩이를 멈춘 뒤 창이 닫히기 전에 김이 다 사라진다
-constexpr int kSteamIntervalTicks = 5;
-constexpr int kSteamLifeTicks = 16;
-constexpr float kSteamRisePerTick = 0.9f;
+// 숨 고르기 김(atlas::kSteam). kSteamIntervalTicks 마다 kSteamPerBurst 덩이씩 김 자리(World::SteamSourceOf)에서 피어올라
+// kSteamLifeTicks 동안 커지며 옅어진다. 수명은 punishWarnTicks 를 넘지 않게 잘라, 예고 구간에 새 덩이를 멈추면 창이 닫히기 전에 김이 다 사라진다
+constexpr int kSteamIntervalTicks = 4;
+constexpr int kSteamPerBurst = 2;
+constexpr int kSteamLifeTicks = 18;
+constexpr float kSteamRisePerTick = 0.8f;
 
 // 그리기 좌표의 원점. x·y 는 캔버스 왼쪽 위에 오는 월드 정수 픽셀이고, 그리기 좌표는 배율 1 의 캔버스 픽셀이다. w·h 는 캔버스에 걸치는
 // 월드 픽셀 폭·높이다. 그리기 카메라에 배율이나 소수 원점이 있으면 그리기 좌표 p 를 캔버스 (p - (fracX, fracY)) * zoom 으로
@@ -588,7 +589,7 @@ void DrawDodgeGhost(const SpriteSheet& sheet, const World& world, const View& vi
 }
 
 // 브레이크 중이면 푸른 기를 곱해 그리고, 끝나기 전 예고 구간(World::BreakWarning)에는 남은 브레이크 틱으로 흰 실루엣을 번갈아 그린다.
-// 확정 딜 타임(punishTicks) 중이면 살짝 어둡게 그린다(김은 DrawSteam). 브레이크가 시작되면 딜 타임이 지워지므로 둘은 겹치지 않는다
+// 확정 딜 타임(punishTicks) 중이면 어둡게 그린다(김은 DrawSteam). 브레이크가 시작되면 딜 타임이 지워지므로 둘은 겹치지 않는다
 void DrawMob(const SpriteSheet& sheet, const World& world, const Mob& mob, const View& view) {
     const Body& b = mob.body;
     const bool blink = World::BreakWarning(mob) && (mob.breakTicks / (kBreakBlinkTicks / 2)) % 2 == 0;
@@ -617,26 +618,30 @@ void DrawMob(const SpriteSheet& sheet, const World& world, const Mob& mob, const
 }
 
 // 확정 딜 타임의 숨 고르기 김. 연 뒤 흐른 틱(punishLength - punishTicks)으로 덩이마다 피어난 틱을 정하므로 히트스톱에는 함께 멈춘다.
-// 덩이는 몸 윗변 가로 가운데 2/3 안에서 번호로 정한 자리에 피어 위로 오르고, 피어난 틱이 예고 구간(World::PunishWarning)이면 피우지 않는다
+// 덩이는 김 자리(World::SteamSourceOf)의 폭 안에서 번호로 정한 자리에 피어 위로 오르고, 피어난 틱이 예고 구간(World::PunishWarning)이면 피우지 않는다
 void DrawSteam(const SpriteSheet& sheet, const Mob& mob, const View& view) {
     if (mob.punishTicks <= 0) {
         return;
     }
+    const int life = std::max(1, std::min(kSteamLifeTicks, kTuning.punishWarnTicks));
+    const World::SteamSource source = World::SteamSourceOf(mob);
     const int elapsed = mob.punishLength - mob.punishTicks;
-    const int first = std::max(0, (elapsed - kSteamLifeTicks + 1 + kSteamIntervalTicks - 1) / kSteamIntervalTicks);
+    const int first = std::max(0, (elapsed - life + 1 + kSteamIntervalTicks - 1) / kSteamIntervalTicks);
     for (int i = first; i * kSteamIntervalTicks <= elapsed; ++i) {
         const int born = i * kSteamIntervalTicks;
         if (mob.punishLength - born <= kTuning.punishWarnTicks) {
             break;
         }
         const int age = elapsed - born;
-        // 덩이 번호로 고른 -3..3 칸을 몸 폭 2/3 에 펼친다
-        const float lane = static_cast<float>((i * 5 + 3) % 7 - 3) / 3.0f;
-        const float x = mob.body.x + mob.body.w * 0.5f + lane * mob.body.w / 3.0f + static_cast<float>(age) * 0.15f * (lane < 0.0f ? -1.0f : 1.0f);
-        const float y = Top(mob.body) + 2.0f - static_cast<float>(age) * kSteamRisePerTick;
-        const atlas::Sprite& sprite = atlas::kSteam[static_cast<size_t>(age * static_cast<int>(std::size(atlas::kSteam)) / kSteamLifeTicks)];
-        const float life = static_cast<float>(age) / static_cast<float>(kSteamLifeTicks);
-        sheet.Draw(sprite, ScreenX(x, view) - sprite.w / 2, ScreenY(y, view) - sprite.h / 2, false, false, Fade(WHITE, 0.7f * (1.0f - 0.8f * life)));
+        const float fade = static_cast<float>(age) / static_cast<float>(life);
+        const atlas::Sprite& sprite = atlas::kSteam[static_cast<size_t>(age * static_cast<int>(std::size(atlas::kSteam)) / life)];
+        for (int k = 0; k < kSteamPerBurst; ++k) {
+            // 덩이 번호로 고른 -3..3 칸을 김 폭에 펼치고, 바깥 칸일수록 옆으로 흩어진다
+            const float lane = static_cast<float>(((i * kSteamPerBurst + k) * 5 + 3) % 7 - 3) / 3.0f;
+            const float x = source.x + lane * source.width * 0.5f + static_cast<float>(age) * 0.2f * lane;
+            const float y = source.y - static_cast<float>(age) * kSteamRisePerTick;
+            sheet.Draw(sprite, ScreenX(x, view) - sprite.w / 2, ScreenY(y, view) - sprite.h / 2, false, false, Fade(WHITE, 0.95f * (1.0f - 0.7f * fade)));
+        }
     }
 }
 

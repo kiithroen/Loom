@@ -585,6 +585,14 @@ bool RunMidBossPunishTest(std::string& reason) {
             reason = std::string(side) + " 주먹이 바닥에 놓인 틱에 FIST_DOWN 틱 확정 딜 타임이 열리지 않았다";
             return false;
         }
+        // 김은 바닥에 놓인 주먹(시트 피격 상자) 윗변에서 주먹 폭으로 피어오른다. 1px 은 시트 정수 상자와 스크립트 상수의 반올림 허용치다
+        loomzero::HitBox fist;
+        const loomzero::World::SteamSource steam = loomzero::World::SteamSourceOf(cannon);
+        if (!world.MobHurtRegion(cannon, fist) || std::abs(steam.x - fist.x) > 1.0f || std::abs(steam.y - Top(fist)) > 1.0f ||
+            std::abs(steam.width - fist.w) > 1.0f) {
+            reason = std::string(side) + " 확정 딜 타임의 김이 바닥에 놓인 주먹 윗변에서 주먹 폭으로 피어오르지 않는다";
+            return false;
+        }
         world.MutablePractice().godMode = false;
         const int hp = player.hp;
         int window = 1;

@@ -650,6 +650,13 @@ bool World::BreakWarning(const Mob& mob) { return mob.breakTicks > 0 && mob.brea
 
 bool World::PunishWarning(const Mob& mob) { return mob.punishTicks > 0 && mob.punishTicks <= kTuning.punishWarnTicks; }
 
+World::SteamSource World::SteamSourceOf(const Mob& mob) {
+    if (mob.steamSpot) {
+        return {mob.body.x + static_cast<float>(mob.body.facing) * mob.steamForward, mob.body.y + mob.steamDown, mob.steamWidth};
+    }
+    return {mob.body.x, Top(mob.body), mob.body.w * 2.0f / 3.0f};
+}
+
 Player* World::FindPlayer(int instance) {
     return instance >= 0 && instance == player_.instance ? &player_ : nullptr;
 }

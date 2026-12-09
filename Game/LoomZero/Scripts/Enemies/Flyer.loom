@@ -11,7 +11,7 @@ script Flyer
     // 머무는 자리: 몸통 가운데가 플레이어 몸통 가운데보다 HOVER_ABOVE 위, 가로로 HOVER_SIDE 떨어진 곳(픽셀). 땅에 선 플레이어의 서서 베기 상자
     // (플레이어 시트 attack 슬라이스의 땅 베기 키) 윗끝보다 몸통 아래끝이 높고, 끝까지 누른 점프의 꼭대기 근처에서는 공중 베기 상자와 버스터 높이에
     // 몸통이 들게 정한다. 가로로는 공중 베기 상자의 앞끝 안에 들고 뛰어오른 플레이어 몸통과는 겹치지 않는 거리다
-    const float HOVER_ABOVE = 68.0;
+    const float HOVER_ABOVE = 72.0;
     const float HOVER_SIDE = 28.0;
     const float FLY_SPEED = 80.0;  // px/s
     // 기다리는 동안 스폰 자리에서 위아래로 BOB 픽셀씩 BOB_SPEED(px/s)로 떠다닌다

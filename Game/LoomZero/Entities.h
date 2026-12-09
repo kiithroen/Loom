@@ -122,6 +122,12 @@ struct Mob {
     // 0 보다 큰 동안 접촉 피해가 꺼지고, 0 이 된 틱부터는 브레이크처럼 contactHeld 로 겹침이 풀릴 때까지 꺼 둔다. punishLength 는 연 길이(그리기용)다
     int punishTicks = 0;
     int punishLength = 0;
+    // 숨 고르기 김이 피어오르는 자리(SetSteamSpot, 그리기용). steamSpot 이 켜져 있으면 몸통 가운데에서 바라보는 쪽으로 steamForward,
+    // 아래로 steamDown 옮긴 곳에서 steamWidth 폭으로 피어오르고, 꺼져 있으면 몸통 윗변에서 피어오른다(World::SteamSourceOf)
+    bool steamSpot = false;
+    float steamForward = 0.0f;
+    float steamDown = 0.0f;
+    float steamWidth = 0.0f;
     // 막기 밀림. 앞쪽 막기가 플레이어 샷을 튕기면 pushTicks 물리 틱 동안 걷기 속도 대신 pushVx(샷이 날아가던 쪽)로 밀린다(World::MoveShots).
     // 벽에 막히면 그 자리에 서고, 땅에 선 채 미는 쪽 앞이 낭떠러지면 더 밀리지 않는다
     int pushTicks = 0;

@@ -252,6 +252,14 @@ public:
     static bool BreakWarning(const Mob& mob);
     // 확정 딜 타임이 끝나기 전 punishWarnTicks 틱 안인지(숨 고르기 김을 끊는다)
     static bool PunishWarning(const Mob& mob);
+    // 숨 고르기 김이 피어오르는 자리(월드 픽셀)와 덩이를 펼칠 가로 폭. SetSteamSpot 으로 정했으면 그 자리(바라보는 쪽 기준), 아니면
+    // 몸통 윗변 가운데이고 폭은 몸통 폭의 2/3 다
+    struct SteamSource {
+        float x = 0.0f;
+        float y = 0.0f;
+        float width = 0.0f;
+    };
+    static SteamSource SteamSourceOf(const Mob& mob);
     // 그릴 때 쓰는 문 열림 정도(0 닫힘 ~ 1 열림). 지금 전환이 지나는 문만 열린다
     float DoorOpenAmount(int roomIndex, int side) const;
     const Player& PlayerState() const { return player_; }

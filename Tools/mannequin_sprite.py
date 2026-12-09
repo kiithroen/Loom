@@ -13,10 +13,11 @@ humanoid: 각도는 도(degree)이고 아래 방향이 0, 앞(오른쪽)이 90, 
 - lean: 가슴이 똑바로 선 데서 앞으로 기운 각도. 골반은 그 절반만 기운다
 - near_leg·far_leg: [허벅지 각도, 무릎을 뒤로 접은 각도]. 정강이 각도 = 허벅지 - 무릎
 - near_arm·far_arm: [위팔 각도, 팔꿈치를 앞으로 접은 각도]. 아래팔 각도 = 위팔 + 팔꿈치
-- lift: 바닥에서 뜬 높이(px). 가장 낮은 픽셀이 바닥 - lift 에 오게 세로로 맞춘다
+- lift: 바닥에서 뜬 높이(px). 가장 낮은 몸 픽셀(칼날·궤적은 빼고)이 바닥 - lift 에 오게 세로로 맞춘다
 - bob: 가슴 높이 변화(px), hip_dx·head_dx: 엉덩이·머리 가로 이동(px)
 - saber: 칼날 각도. 칼은 saber_arm(기본 near) 손에 쥔다
-- trail: 베기 궤적이 시작한 칼끝 각도. 칼을 쥔 어깨를 중심으로 지금 칼끝 각도까지 띠를 그린다(각도는 감싸지 않고 적은 그대로 잇는다)
+- trail: 베기 궤적이 시작한 칼끝 각도. 칼을 쥔 어깨를 중심으로 지금 칼끝 각도까지 초승달 띠를 그린다(각도는 감싸지 않고 적은 그대로 잇는다).
+  바깥 둘레는 칼끝이 지나는 원이고, 두께는 양 끝에서 body.trail_thin, 가운데에서 body.trail_thick 이다
 - events: 셀 사용자 데이터로 넣을 프레임 이벤트 이름
 
 - 이벤트는 가슴(torso) 셀에, 상자는 칼날·궤적(saber·trail) 픽셀로 잰다
@@ -97,7 +98,7 @@ def inside(shape, x, y):
             return False
         return ((x - cx) / rx) ** 2 + ((y - cy) / ry) ** 2 <= 1.0
     if kind == "band":
-        # 중심 둘레의 부채꼴 띠. a0 에서 a1 쪽으로 갈수록 두꺼워진다
+        # 중심 둘레의 초승달 띠. 바깥 둘레는 radius 이고, 두께는 양 끝(a0·a1)에서 thin, 가운데에서 thick 이다
         _, (cx, cy), radius, a0, a1, thin, thick = shape
         dx, dy = x - cx, y - cy
         dist = math.hypot(dx, dy)
@@ -111,7 +112,7 @@ def inside(shape, x, y):
         if not lo <= ang <= hi:
             return False
         t = 0.0 if a1 == a0 else (ang - a0) / (a1 - a0)
-        width = thin + (thick - thin) * t
+        width = thin + (thick - thin) * math.sin(math.pi * t)
         return radius - width <= dist <= radius
     _, (ax, ay), (bx, by), ra, rb = shape  # 캡슐: 두 끝 반지름이 다를 수 있다
     dx, dy = bx - ax, by - ay
@@ -261,9 +262,9 @@ class Rig:
             for shape in shapes[name]:
                 got |= raster(shape, self.w, self.h)
             pixels[name] = got
-        # 칼날이 있는 프레임에서 궤적은 칼날 밑으로만 보이게 칼날 픽셀을 뺄 필요가 없다(레이어 순서로 덮인다)
-        everything = set().union(*pixels.values())
-        bottom = max(y for _, y in everything) + 1
+        # 바닥에는 몸만 맞춘다. 발보다 낮게 내린 칼날·궤적은 몸을 들어 올리지 않고 캔버스 밖으로 잘린다
+        body = set().union(*(got for name, got in pixels.items() if name not in self.box_layers))
+        bottom = max(y for _, y in body) + 1
         dy = (self.ground - p.get("lift", 0)) - bottom
         if dy:
             pixels = {name: {(x, y + dy) for (x, y) in got if 0 <= y + dy < self.h} for name, got in pixels.items()}

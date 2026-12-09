@@ -986,6 +986,17 @@
       "formatParam": -1
     },
     {
+      "name": "SetSteamSpot",
+      "params": ["vec2", "float"],
+      "paramNames": ["offset", "width"],
+      "variadic": false,
+      "returns": null,
+      "waits": false,
+      "property": false,
+      "objectMember": false,
+      "formatParam": -1
+    },
+    {
       "name": "SetContactDamage",
       "params": ["int"],
       "paramNames": ["damage"],

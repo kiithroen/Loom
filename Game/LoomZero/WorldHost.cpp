@@ -175,6 +175,14 @@ void World::RegisterHost() {
         m.punishLength = m.punishTicks;
     });
     framework::BindObjectProperty(runtime_, "PunishTicks", mobs_, [](const Mob& m) -> int64_t { return m.punishTicks; });
+    // 숨 고르기 김이 피어오르는 자리. offset 은 몸통 가운데에서 잰 (바라보는 쪽 거리, 아래쪽 거리) 픽셀이고 width 는 덩이를 펼칠 폭이다.
+    // 부르지 않으면 몸통 윗변에서 피어오른다(World::SteamSourceOf)
+    framework::BindSelf(host, "SetSteamSpot(offset, width)", mobs_, [](Mob& m, loom::Vec2 offset, double width) {
+        m.steamSpot = true;
+        m.steamForward = offset.x;
+        m.steamDown = offset.y;
+        m.steamWidth = static_cast<float>(std::max(width, 0.0));
+    });
 
     // 피격. 잡몹이 플레이어와 겹치면 주는 피해는 스크립트가 정한다. IsHurt 는 플레이어가 맞고 밀려나는 중인지다
     framework::BindSelf(host, "SetContactDamage(damage)", mobs_, [](Mob& m, int64_t damage) {
