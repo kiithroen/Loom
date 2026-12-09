@@ -92,13 +92,6 @@
       {"ms": 50, "lean": 0, "hip_dx": 1, "near_leg": [-40, 80], "far_leg": [24, 40], "near_arm": [126, -10], "far_arm": [10, 40], "saber": 106, "trail": 210, "events": ["attack"]},
       {"ms": 67, "lean": 6, "hip_dx": 1, "near_leg": [-40, 80], "far_leg": [24, 40], "near_arm": [56, 0], "far_arm": [-10, 40], "saber": 22, "trail": 140, "events": ["attack"]},
       {"ms": 83, "lean": 2, "hip_dx": 1, "near_leg": [-40, 80], "far_leg": [24, 40], "near_arm": [50, 6], "far_arm": [0, 40], "saber": 14}
-    ]},
-    {"name": "chargeslash", "boxes": ["attack"], "box_min_x": -40, "frames": [
-      {"ms": 67, "lean": -6, "bob": -1, "near_leg": [-20, 30], "far_leg": [30, 50], "near_arm": [230, 0], "far_arm": [70, 30], "saber": 250},
-      {"ms": 50, "lean": 10, "near_leg": [-30, 16], "far_leg": [44, 54], "near_arm": [150, -10], "far_arm": [30, 30], "saber": 140, "trail": 262, "events": ["attack"]},
-      {"ms": 83, "lean": 20, "near_leg": [-34, 18], "far_leg": [46, 60], "near_arm": [60, 0], "far_arm": [-20, 30], "saber": 24, "trail": 170, "events": ["attack"]},
-      {"ms": 100, "lean": 18, "near_leg": [-34, 18], "far_leg": [46, 60], "near_arm": [40, 10], "far_arm": [-10, 30], "saber": 0, "trail": 70},
-      {"ms": 100, "lean": 12, "near_leg": [-30, 16], "far_leg": [42, 54], "near_arm": [40, 10], "far_arm": [0, 30], "saber": -10}
     ]}
   ]
 }

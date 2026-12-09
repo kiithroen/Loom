@@ -88,6 +88,7 @@ void World::BeginScroll() {
     enemyShots_.clear();
     feedback_.ClearEffects();
     Player& p = player_;
+    p.queuedShot = QueuedShot::None;
     Body& b = p.body;
     const Door* exitDoor = from.DoorOn(t.side);
     const Door* entryDoor = to.DoorOn(-t.side);

@@ -52,13 +52,15 @@ struct Swing {
     std::vector<int> hitGimmicks;      // 이번 베기에 닿은 Solid 기믹 인스턴스 번호. 한 베기는 같은 기믹에 Struck 을 한 번만 보낸다
 };
 
+// 발사 간격 안에 눌러 기억해 둔 플레이어 샷(World::Fire). 둘이 겹치면 차지샷이 이긴다
+enum class QueuedShot : uint8_t { None, Normal, Charged };
+
 // 플레이어. 스크립트 동사는 아래 틱 수와 플래그만 바꾸고, 좌우 속도는 물리 단계가 피격 밀림 → 대시 → 벽점프 밀림 → 서서 베기 → 입력 순으로 정한다
 struct Player {
     int instance = -1;
     Body body;
     int moveX = 0;             // 이번 틱의 좌우 입력(-1, 0, 1)
     bool downHeld = false;     // 이번 틱에 아래를 누르고 있는지
-    bool attackHeld = false;   // 이번 틱에 베기 키를 누르고 있는지(세이버 충전)
     bool shotHeld = false;     // 이번 틱에 샷 키를 누르고 있는지(버스터 충전)
     int dashTicks = 0;         // 남은 대시 틱. 벽에 막히면 0 이 된다
     int kickTicks = 0;         // 벽점프 뒤 입력을 무시하고 밀려나는 남은 틱
@@ -77,7 +79,10 @@ struct Player {
     int deadTicks = 0;         // 쓰러진 뒤 다시 시작하기까지 남은 틱. 0 보다 크면 쓰러져 있고 스크립트 인스턴스가 없다
     Swing swing;               // 지금 베기. 맞거나 쓰러지거나 문을 지나면 버린다
     int charge = 0;            // 그리기용 버스터 충전 단계(0 없음, 1 모으는 중, 2 다 모음). 스크립트가 SetCharge 로 정한다
-    int saberCharge = 0;       // 그리기용 세이버 충전 단계(charge 와 같은 뜻). 스크립트가 SetSaberCharge 로 정한다
+    // 발사 간격. fireCooldownTicks 는 다음 샷이 나갈 수 있기까지 남은 틱이다(샷이 나가면 shotFireInterval 로 채우고 효과 틱이 줄인다).
+    // queuedShot 은 간격 안에 누른 샷 하나이고 간격이 끝나는 틱에 나간다(World::Fire·FireQueuedShot)
+    int fireCooldownTicks = 0;
+    QueuedShot queuedShot = QueuedShot::None;
     int64_t muzzleTick = -1;   // 그리기용 머즐 플래시: 마지막으로 샷을 낸 월드 틱(-1 은 아직 없음). 그 틱부터 muzzleFlashTicks 틱 동안 그린다
     bool muzzleCharged = false;  // 마지막으로 낸 샷이 차지샷인지(머즐 플래시 모양)
     // 지난 물리 단계 끝에 윗면에 서 있던 기믹의 테이블 인덱스(World::Gimmicks). 없으면 -1 이다. 서 있는 동안 그 기믹이 움직인 만큼 함께 옮겨진다
@@ -98,7 +103,7 @@ struct Mob {
     int spawnPoint = -1;     // 띄운 방 스폰 지점의 인덱스
     int hp = 1;              // 스크립트가 SetHp 로 정한다. 0 이하가 되면 쓰러진다
     int flashTicks = 0;      // 맞고 번쩍이는 남은 틱(그리기용)
-    int markTicks = 0;       // 차지샷이 건 표식의 남은 틱. 0 이면 표식이 없다. 효과 틱이 줄이고 세이버에 맞으면 터져 0 이 된다
+    int markTicks = 0;       // 차지샷이 건 표식의 남은 틱. 0 이면 표식이 없다. 효과 틱이 줄이고 땅 콤보 3타에 맞으면 터져 0 이 된다
     int maxHp = 1;           // SetHp 가 hp 와 함께 정한다(보스 체력 칸, 페이즈 조건, 금 그림)
     int contactDamage = 0;   // 플레이어와 겹치면 주는 피해. 스크립트가 SetContactDamage 로 정한다
     bool boss = false;       // 보스 스폰에서 띄웠는지. 보스는 화면 밖으로 나가도 지우지 않는다
@@ -107,9 +112,6 @@ struct Mob {
     bool guarded = false;    // 켜져 있으면 guardSide 쪽에서 온 플레이어 샷(Front 면 베기도)을 피해 없이 막는다. 스크립트가 SetGuard 로 정한다
     GuardSide guardSide = GuardSide::All;  // 막기가 막는 쪽. 스크립트가 SetGuardSide 로 정한다
     int guardFlashTicks = 0;  // 막기가 샷·베기를 막고 번쩍이는 남은 틱(그리기용, 시트의 guardflash 태그를 겹친다)
-    // 보스 일반 샷 피격 간격. 보스가 일반 샷 피해를 받으면 bossShotHitInterval 로 채우고 효과 틱이 줄인다. 0 보다 큰 동안 맞은 일반 샷은
-    // 피해 없이 사라진다(차지샷은 상관없고 이 값도 건드리지 않는다). 보스가 아닌 잡몹은 늘 0 이다
-    int shotCooldownTicks = 0;
     // 브레이크 게이지. poiseMax 는 스크립트가 SetPoise 로 정하고(0 이면 브레이크가 없다) poise 는 지금 값이다. poise 가 0 이 되면
     // breakTicks 로 브레이크에 빠지고, 효과 틱이 줄여 0 이 되면 poise 를 다시 채운다(World::DamagePoise·UpdateEffects)
     int poiseMax = 0;

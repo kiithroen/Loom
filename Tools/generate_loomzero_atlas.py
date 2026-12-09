@@ -77,7 +77,6 @@ SPRITE_GLOW = {
     "HardShot": {"W": 3.0, "P": 2.0, "p": 1.5},
     "Explosion": {"W": 4.0, "y": 3.0, "o": 2.0, "R": 1.5},
     "Spark": {"W": 3.0, "y": 2.0, "C": 2.0},
-    "SaberSpark": {"W": 3.0, "m": 2.0, "M": 2.5},
     "Muzzle": {"W": 3.0, "y": 2.0, "o": 1.5},
     "ChargedMuzzle": {"W": 3.0, "C": 2.0, "c": 1.5},
     "ShotTrail": {"y": 2.0, "o": 1.5},
@@ -313,9 +312,6 @@ def projectile_sprites():
     # 버스터 충전 불꽃. 모으는 중은 노란 마름모, 다 모으면 청록 마름모다
     spark = [grid_from(["..y..", ".yWy.", "yWWWy", ".yWy.", "..y.."]),
              grid_from(["..C..", ".CWC.", "CWWWC", ".CWC.", "..C.."])]
-    # 세이버 충전 불꽃. 모으는 중은 박하색 마름모, 다 모으면 밝은 박하색 X 자다(베기 궤적과 같은 색)
-    saber_spark = [grid_from(["..m..", ".mWm.", "mWWWm", ".mWm.", "..m.."]),
-                   grid_from(["M...M", ".M.M.", "..W..", ".M.M.", "M...M"])]
     return {
         "Shot": shot,
         "ChargedShot": charged,
@@ -323,7 +319,6 @@ def projectile_sprites():
         "HardShot": hard,
         "Explosion": explosion,
         "Spark": spark,
-        "SaberSpark": saber_spark,
     }
 
 

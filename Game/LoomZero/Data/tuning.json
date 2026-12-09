@@ -43,6 +43,7 @@
     "shotSpeed": 240.0,
     "busterHeight": 24.0,
     "maxShots": 3,
+    "shotFireInterval": 12,
     "shotRadius": 5.0,
     "shotDamage": 1,
     "chargedShotRadius": 10.0,
@@ -57,13 +58,12 @@
   },
   "markBurst": {
     "markTicks": 180,
+    "markHoldTicks": 30,
     "markBurstDamage": 4,
     "markBurstHitstopTicks": 6
   },
   "boss": {
-    "bossShotHitInterval": 20,
     "poiseComboFinish": 3,
-    "poiseChargeSlash": 4,
     "poiseMarkBurst": 3,
     "breakTicks": 120,
     "breakWarnTicks": 36

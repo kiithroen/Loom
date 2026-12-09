@@ -358,6 +358,14 @@ inline size_t ChargedShots(const loomzero::World& world) {
                                              [](const loomzero::Shot& s) { return s.charged; }));
 }
 
+// 앞 샷의 발사 간격(shotFireInterval)이 끝날 때까지 input 으로 돌린다. 간격 안에 누른 샷은 그 틱에 나가지 않고 간격 끝에 나가므로,
+// 누른 틱에 샷이 나가는지 보는 시험이 누르기 전에 부른다
+inline void WaitFireInterval(loomzero::World& world, const loomzero::Input& input = loomzero::Input{}) {
+    for (int t = 0; t < kTickLimit && world.PlayerState().fireCooldownTicks > 0; ++t) {
+        world.Step(input);
+    }
+}
+
 // 끝까지 누른 점프가 오르는 높이 v^2/(2g). 틱 단위 적분 오차는 한 틱 이동(PerTick(jumpSpeed)) 안이다
 inline float FullJumpRise() { return kTuning.jumpSpeed * kTuning.jumpSpeed / (2.0f * kTuning.gravity); }
 
@@ -866,7 +874,7 @@ inline bool CheckSingleSlash(loomzero::World& world, std::string& reason) {
     return true;
 }
 
-// --- 세이버 확장: 3타, 대시 베기, 벽 베기, 차지 베기 ---------------------------------------------------------------
+// --- 세이버 확장: 3타, 대시 베기, 벽 베기 -------------------------------------------------------------------------
 
 inline loomzero::Input HoldAttack(int moveX = 0) {
     loomzero::Input in = Hold(moveX);

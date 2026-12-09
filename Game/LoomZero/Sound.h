@@ -14,7 +14,6 @@ enum class Sfx : uint8_t {
     Dash,
     Slash,
     SlashFinish,
-    ChargeSlash,
     Shot,
     ChargedShot,
     ChargeReady,

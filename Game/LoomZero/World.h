@@ -33,8 +33,8 @@ namespace loomzero {
 inline float BusterY(const Body& b) { return Bottom(b) - kTuning.busterHeight; }
 
 // 스크립트가 HasAbility 로 묻는 어빌리티. 연습 설정이 켜고 끄며, 진행(보상) 체계가 생기기 전까지 모두 켜져 있다
-enum class Ability { Buster, ChargeShot, Dash, WallJump, Saber, SaberCombo, AirSlash, ChargeSaber };
-inline constexpr int kAbilityCount = 8;
+enum class Ability { Buster, ChargeShot, Dash, WallJump, Saber, SaberCombo, AirSlash };
+inline constexpr int kAbilityCount = 7;
 // 호스트 enum Ability 의 멤버 이름이자 패널 표시 이름
 const char* AbilityName(Ability ability);
 
@@ -293,7 +293,7 @@ public:
     // 지난 ConsumeSfxEvents 뒤로 난 효과음을 난 순서로 돌려주고 비운다. 실행 파일이 틱마다 가져가 튼다. Reset 이 비운다
     std::vector<Sfx> ConsumeSfxEvents() { return feedback_.ConsumeSfxEvents(); }
     const std::vector<Sfx>& PendingSfx() const { return feedback_.PendingSfx(); }
-    // 지금 되풀이해 틀 루프 효과음. 플레이어의 버스터·세이버 충전 단계(charge·saberCharge) 가운데 높은 쪽이 모으는 중이면 Charging,
+    // 지금 되풀이해 틀 루프 효과음. 플레이어의 버스터 충전 단계(charge)가 모으는 중이면 Charging,
     // 다 모았으면 Charged, 없으면 None 이다(쓰러지면 충전이 지워져 None 이 된다)
     SfxLoop CurrentLoop() const;
     // 피격 색수차 세기(캔버스 픽셀). 렌더링 쪽이 Amplitude() 를 캔버스 출력에 넘긴다
@@ -418,8 +418,14 @@ private:
     // 잡몹의 브레이크 게이지를 amount 만큼 깎는다. 게이지가 없거나(poiseMax 0) 브레이크 중이면 아무것도 하지 않는다. 0 이 되면 breakTicks 로
     // 브레이크에 빠지고 브레이크 소리를 내며 잡몹 스크립트에 Broken 이벤트를 보낸다(다음 틱 스크립트 단계에서 처리된다)
     void DamagePoise(Mob& mob, int amount);
-    // 플레이어 샷을 낸다. 일반 샷이 화면에 maxShots 발이면 내지 않고 false 다. 나가면 머즐 플래시 틱(muzzleTick)을 지금 틱으로 둔다
+    // 플레이어 샷을 낸다. 발사 간격(fireCooldownTicks)이 남았으면 내지 않고 한 발을 기억해 두며(queuedShot) false 다.
+    // 지금 나갔으면 true 다(FireNow)
     bool Fire(Player& player, bool charged);
+    // 기억한 샷을 발사 간격이 끝난 틱에 낸다. 한 틱의 입력 이벤트보다 먼저 돈다
+    void FireQueuedShot();
+    // 간격과 상관없이 지금 샷을 낸다. 일반 샷이 화면에 maxShots 발이면 내지 않고 false 다. 나가면 발사 간격을 채우고
+    // 머즐 플래시 틱(muzzleTick)을 지금 틱으로 둔다
+    bool FireNow(Player& player, bool charged);
     void MoveShots();
     void MoveEnemyShots();
     bool OutOfView(float x, float y, float radius) const;

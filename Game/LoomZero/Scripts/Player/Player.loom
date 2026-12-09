@@ -1,6 +1,6 @@
 // 플레이어 상태 머신. 좌우 속도는 호스트가 입력·대시·벽점프 밀림·베기로 정하고, 스크립트는 점프·대시·벽 미끄럼의 시작과 끝,
-// 샷과 차지샷, 베기(땅 3연타, 공중·대시·벽 베기, 차지 베기), 상태 전환을 정한다. 점프·대시·샷 소리는 호스트 동사가 내고,
-// 베기 소리는 베기마다 여기서 고른다(1·2타와 공중·대시·벽 베기는 Slash, 3타는 SlashFinish, 차지 베기는 ChargeSlash)
+// 샷과 차지샷, 베기(땅 3연타, 공중·대시·벽 베기), 상태 전환을 정한다. 점프·대시·샷 소리는 호스트 동사가 내고,
+// 베기 소리는 베기마다 여기서 고른다(1·2타와 공중·대시·벽 베기는 Slash, 3타는 SlashFinish). 베기는 누르는 순간 나가고 모으지 않는다
 script Player
 {
     // 착지·벽에 붙기 직전에 누른 점프를 몇 틱 동안 기억했다가 땅에 닿거나 벽에 붙으면 뛴다
@@ -13,8 +13,9 @@ script Player
     int _coyote = 0;
     bool _wasGrounded = false;  // 실제로 땅을 밟은 적이 있을 때만 코요테 시간을 준다(공중 스폰 첫 틱 제외)
 
-    // 샷 키를 누르면 바로 일반 샷을 쏘고, 누르고 있는 틱(HoldingShot)을 센다. CHARGE_START 부터 모으는 중, CHARGE_FULL 부터 다 모은 것이고,
-    // 다 모은 채 떼면 차지샷이 나간다. 베는 동안과 맞고 밀려나는 동안에는 누름을 받지 않아 일반 샷은 없지만, 누르고 있으면 그때 누른 키도 찬다
+    // 샷 키를 누르면 일반 샷을 쏘고, 누르고 있는 틱(HoldingShot)을 센다. CHARGE_START 부터 모으는 중, CHARGE_FULL 부터 다 모은 것이고,
+    // 다 모은 채 떼면 차지샷이 나간다. 베는 동안과 맞고 밀려나는 동안에는 누름을 받지 않아 일반 샷은 없지만, 누르고 있으면 그때 누른 키도 찬다.
+    // 발사 간격은 엔진이 지킨다(Fire 가 간격 안이면 한 발을 기억했다가 간격이 끝나는 틱에 낸다)
     const int CHARGE_START = 0.25s;
     const int CHARGE_FULL = 1.0s;
     int _shotHeld = -1;  // 샷 키를 누르고 있는 틱. 떼고 있으면 -1
@@ -29,17 +30,8 @@ script Player
     const int AIR_SLASH_DAMAGE = 2;
     const int DASH_SLASH_DAMAGE = 2;
     const int WALL_SLASH_DAMAGE = 2;
-    const int CHARGE_SLASH_DAMAGE = 4;
     // 1·2타 중에 누른 공격. 그 타가 끝나는 대로 다음 타로 잇는다
     bool _comboQueued = false;
-
-    // 베기 키를 누르고 있는 틱을 센다(HoldingAttack). 누르는 순간의 베기는 평소대로 나가고, 연타로 잇는 동안에도 누르고 있으면 찬다.
-    // SABER_CHARGE_START 부터 모으는 중, SABER_CHARGE_FULL 부터 다 모은 것이고, 다 모은 채 떼면 차지 베기가 나간다.
-    // 베는 동안과 맞고 밀려나는 동안에 떼면 차지 베기 없이 충전을 잃는다
-    const int SABER_CHARGE_START = 0.25s;
-    const int SABER_CHARGE_FULL = 1.0s;
-    int _attackHeld = -1;  // 베기 키를 누르고 있는 틱. 떼고 있으면 -1
-    bool _chargeSlashAir = false;  // 차지 베기를 공중에서 시작했는지(착지하면 끊는다)
 
     on JumpPressed
     {
@@ -88,18 +80,6 @@ script Player
         }
     }
 
-    // 다 모은 세이버를 떼면 차지 베기. 충전 틱은 아래 update 가 HoldingAttack 으로 세고 뗀 틱의 update 가 지운다.
-    // 새 상태에 들어간 틱에는 update 가 돌지 않으므로 차지 베기로 넘어갈 때는 여기서 지운다
-    on AttackReleased
-    {
-        if (_attackHeld >= SABER_CHARGE_FULL && CanChargeSaber())
-        {
-            _attackHeld = -1;
-            SetSaberCharge(0);
-            go ChargeSlash;
-        }
-    }
-
     // 맞으면 밀려나는 동안 조작을 받지 않는다(호스트가 대시·벽점프 밀림·벽 미끄럼·베기를 이미 버렸다). 모으던 충전은 이어 간다
     on Hurt
     {
@@ -143,24 +123,6 @@ script Player
             // 뗐거나 모으는 도중에 어빌리티를 껐다
             _shotHeld = -1;
             SetCharge(0);
-        }
-        if (HoldingAttack() && CanChargeSaber())
-        {
-            _attackHeld++;
-            if (_attackHeld >= SABER_CHARGE_FULL)
-            {
-                SetSaberCharge(2);
-            }
-            else if (_attackHeld >= SABER_CHARGE_START)
-            {
-                SetSaberCharge(1);
-            }
-        }
-        else if (_attackHeld >= 0)
-        {
-            // 뗐거나 모으는 도중에 어빌리티를 껐다
-            _attackHeld = -1;
-            SetSaberCharge(0);
         }
     }
 
@@ -257,7 +219,7 @@ script Player
     // 끝나기 직전에 누른 점프는 땅으로 돌아가서 뛴다
     state Slash1
     {
-        ignore ShotPressed, AttackReleased;
+        ignore ShotPressed;
 
         on AttackPressed
         {
@@ -288,7 +250,7 @@ script Player
     // 땅 베기 2타. 그동안 누른 공격은 3타로 잇는다
     state Slash2
     {
-        ignore ShotPressed, AttackReleased;
+        ignore ShotPressed;
 
         on AttackPressed
         {
@@ -319,7 +281,7 @@ script Player
     // 땅 베기 3타(마무리). 끝나면 땅으로 돌아간다
     state Slash3
     {
-        ignore ShotPressed, AttackReleased;
+        ignore ShotPressed;
 
         enter
         {
@@ -341,7 +303,7 @@ script Player
     // 대시로 돌아가 마저 달린다(그동안 누른 점프는 대시 점프가 된다). 땅을 벗어나면 끊고 공중으로 간다
     state DashSlash
     {
-        ignore ShotPressed, AttackReleased;
+        ignore ShotPressed;
 
         enter
         {
@@ -359,42 +321,6 @@ script Player
             if (!IsGrounded())
             {
                 _coyote = COYOTE;
-                go Air;
-            }
-        }
-    }
-
-    // 차지 베기. 땅에서는 서서(대시 중이면 대시를 이어 달리며), 공중에서는 좌우로 움직이며 벤다. 땅에서 시작했으면 땅을 벗어날 때,
-    // 공중에서 시작했으면 착지할 때 끊는다
-    state ChargeSlash
-    {
-        ignore ShotPressed, AttackReleased;
-
-        enter
-        {
-            _chargeSlashAir = !IsGrounded();
-            PlaySfx(Sfx.ChargeSlash);
-            WaitAttack("chargeslash", CHARGE_SLASH_DAMAGE);
-            if (_chargeSlashAir)
-            {
-                go Air;
-            }
-            if (IsDashing())
-            {
-                go Dashing;
-            }
-            go Ground;
-        }
-
-        update
-        {
-            if (_chargeSlashAir && IsGrounded())
-            {
-                _wasGrounded = true;
-                go Ground;
-            }
-            if (!_chargeSlashAir && !IsGrounded())
-            {
                 go Air;
             }
         }
@@ -439,7 +365,7 @@ script Player
     // 공중 베기. 좌우로는 움직이지만 바라보는 쪽은 그대로다. 땅에 닿으면 그 자리에서 끊는다(go 가 대기를 끊어 베기도 끝난다)
     state AirSlash
     {
-        ignore ShotPressed, AttackReleased;
+        ignore ShotPressed;
 
         enter
         {
@@ -460,7 +386,7 @@ script Player
 
     state Hurt
     {
-        ignore JumpPressed, JumpReleased, ShotPressed, AttackReleased;
+        ignore JumpPressed, JumpReleased, ShotPressed;
 
         update
         {
@@ -516,7 +442,7 @@ script Player
     // 아니면 공중으로 돌아간다. 그동안 누른 점프는 벽 미끄럼으로 돌아가서 벽점프한다. 땅에 닿으면 끊는다
     state WallSlash
     {
-        ignore ShotPressed, AttackReleased;
+        ignore ShotPressed;
 
         enter
         {
@@ -550,12 +476,6 @@ script Player
 bool CanCharge()
 {
     return HasAbility(Ability.Buster) && HasAbility(Ability.ChargeShot);
-}
-
-// 세이버를 모아 차지 베기를 할 수 있는지(세이버와 차지 세이버 어빌리티가 모두 켜져 있는지)
-bool CanChargeSaber()
-{
-    return HasAbility(Ability.Saber) && HasAbility(Ability.ChargeSaber);
 }
 
 // 아래를 누른 채 뛰면 원웨이 발판 아래로 내려간다. 고체 위에서는 그냥 뛴다

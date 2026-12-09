@@ -15,7 +15,7 @@
     },
     {
       "name": "Ability",
-      "members": { "Buster": 0, "ChargeShot": 1, "Dash": 2, "WallJump": 3, "Saber": 4, "SaberCombo": 5, "AirSlash": 6, "ChargeSaber": 7 }
+      "members": { "Buster": 0, "ChargeShot": 1, "Dash": 2, "WallJump": 3, "Saber": 4, "SaberCombo": 5, "AirSlash": 6 }
     },
     {
       "name": "DummyFire",
@@ -23,7 +23,7 @@
     },
     {
       "name": "Sfx",
-      "members": { "Jump": 0, "Land": 1, "Dash": 2, "Slash": 3, "SlashFinish": 4, "ChargeSlash": 5, "Shot": 6, "ChargedShot": 7, "ChargeReady": 8, "ShotHit": 9, "SaberHit": 10, "Deflect": 11, "Cut": 12, "Dodge": 13, "MarkBurst": 14, "Explode": 15, "BossExplode": 16, "EnemyShot": 17, "PlayerHurt": 18, "PlayerDie": 19, "Door": 20, "PoiseBreak": 21 }
+      "members": { "Jump": 0, "Land": 1, "Dash": 2, "Slash": 3, "SlashFinish": 4, "Shot": 5, "ChargedShot": 6, "ChargeReady": 7, "ShotHit": 8, "SaberHit": 9, "Deflect": 10, "Cut": 11, "Dodge": 12, "MarkBurst": 13, "Explode": 14, "BossExplode": 15, "EnemyShot": 16, "PlayerHurt": 17, "PlayerDie": 18, "Door": 19, "PoiseBreak": 20 }
     },
     {
       "name": "GimmickShape",
@@ -888,28 +888,6 @@
     },
     {
       "name": "SetCharge",
-      "params": ["int"],
-      "paramNames": ["level"],
-      "variadic": false,
-      "returns": null,
-      "waits": false,
-      "property": false,
-      "objectMember": false,
-      "formatParam": -1
-    },
-    {
-      "name": "HoldingAttack",
-      "params": [],
-      "paramNames": [],
-      "variadic": false,
-      "returns": "bool",
-      "waits": false,
-      "property": false,
-      "objectMember": false,
-      "formatParam": -1
-    },
-    {
-      "name": "SetSaberCharge",
       "params": ["int"],
       "paramNames": ["level"],
       "variadic": false,

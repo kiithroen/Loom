@@ -522,8 +522,7 @@ bool RunHurtHitstopTest(std::string& reason) {
 }
 
 // 땅 베기가 잡몹을 맞힌 틱부터 saberHitstopTicks + 피해 × saberHitstopPerDamage 틱 동안 베기 애니메이션과 잡몹 번쩍임이 멈추고
-// 화면은 흔들리지 않는다. 그동안 누른 공격은 끝난 뒤 이어 베기로 가고, 1타는 히트스톱만큼 늦게 끝난다.
-// 차지 베기가 맞히면 같은 식의 히트스톱에 약한 흔들림이 더해진다
+// 화면은 흔들리지 않는다. 그동안 누른 공격은 끝난 뒤 이어 베기로 가고, 1타는 히트스톱만큼 늦게 끝난다
 bool RunSaberHitstopTest(std::string& reason) {
     loomzero::World world;
     if (!MakeSlashWorld(world, kSlashRoom, reason)) {
@@ -576,28 +575,6 @@ bool RunSaberHitstopTest(std::string& reason) {
     }
     if (slash2Start < slash1Ticks + stop) {
         reason = "1타가 히트스톱만큼 늦게 끝나지 않았다: 2타가 " + std::to_string(slash2Start) + " 틱째에 시작했다";
-        return false;
-    }
-    for (int t = 0; t < kTickLimit && world.IsSwinging(); ++t) {
-        world.Step(Hold(0));
-    }
-    // 차지 베기: 다 모은 채 떼고 맞힌 틱을 찾는다
-    world.Step(PressHoldAttack());
-    for (int t = 0; t < kTickLimit && (player.saberCharge < 2 || world.IsSwinging()); ++t) {
-        world.Step(HoldAttack());
-    }
-    world.Step(Hold(0));
-    if (player.swing.tag != loomzero::kChargeSlashTag) {
-        reason = "검사 배치가 틀렸다: 차지 베기가 나가지 않았다";
-        return false;
-    }
-    hits.clear();
-    for (int t = 0; t < kTickLimit && hits.empty() && world.IsSwinging(); ++t) {
-        StepLogging(world, Hold(0), hits, tags);
-    }
-    if (hits.size() != 1 || world.HitstopTicks() != kTuning.saberHitstopTicks + player.swing.damage * kTuning.saberHitstopPerDamage ||
-        !ShakeStarted(world.Shake(), kTuning.shakeLightPx, kTuning.shakeLightTicks)) {
-        reason = "차지 베기가 맞힌 틱에 세이버 히트스톱이나 약한 흔들림이 걸리지 않았다";
         return false;
     }
     return NoRuntimeErrors(world.RuntimeErrors(), reason);

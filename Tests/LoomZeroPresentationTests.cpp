@@ -1123,7 +1123,7 @@ bool RunMoveSfxTest(std::string& reason) {
 
 // 충전 단계로 고를 루프 효과음
 loomzero::SfxLoop ExpectedLoop(const loomzero::Player& player) {
-    switch (std::max(player.charge, player.saberCharge)) {
+    switch (player.charge) {
         case 1: return loomzero::SfxLoop::Charging;
         case 2: return loomzero::SfxLoop::Charged;
         default: return loomzero::SfxLoop::None;
@@ -1160,7 +1160,7 @@ bool ChargeUntilFull(loomzero::World& world, const loomzero::Input& input, const
 }
 
 // 일반 샷은 낸 틱에 Shot, 차지샷은 ChargedShot 소리를 낸다. 충전이 다 차는 틱에 ChargeReady 가 한 번 나고, 루프 효과음은 틱마다 충전 단계를 따른다
-// (모으는 중 Charging, 다 모음 Charged, 없으면 None). 세이버 충전도 같고, 차지 베기는 스크립트가 고른 ChargeSlash 소리를 낸다
+// (모으는 중 Charging, 다 모음 Charged, 없으면 None). 베기 키는 모으지 않아 오래 누르고 있어도 루프·충전 완료 소리가 없고 떼도 소리가 없다
 bool RunChargeSfxTest(std::string& reason) {
     using loomzero::Sfx;
     loomzero::World world;
@@ -1188,20 +1188,22 @@ bool RunChargeSfxTest(std::string& reason) {
         reason = "다 모은 샷 키를 뗐는데 차지샷이 나가면서 ChargedShot 소리만 나고 루프가 멈추지 않았다: " + SfxList(ev);
         return false;
     }
-    // 세이버: 누르는 순간의 1타는 Slash, 다 모은 채 떼면 차지 베기와 함께 ChargeSlash
+    // 세이버: 누르는 순간의 1타는 Slash 이고, 누르고 있는 동안 루프·충전 완료 소리가 없으며 떼도 소리가 나지 않는다
     ev = StepSfx(world, PressHoldAttack());
     if (CountSfx(ev, Sfx::Slash) != 1 || player.swing.tag != "slash1") {
         reason = "베기를 누른 틱에 1타가 나가면서 Slash 소리가 한 번 나지 않았다: " + SfxList(ev);
         return false;
     }
-    if (!ChargeUntilFull(world, HoldAttack(), player.saberCharge, reason)) {
-        reason = "세이버: " + reason;
-        return false;
+    for (int t = 0; t < kStayTicks; ++t) {
+        ev = StepSfx(world, HoldAttack());
+        if (CountSfx(ev, Sfx::ChargeReady) != 0 || world.CurrentLoop() != loomzero::SfxLoop::None) {
+            reason = "베기 키를 누르고 있는데 충전 루프나 충전 완료 소리가 났다: " + SfxList(ev);
+            return false;
+        }
     }
     ev = StepSfx(world, Hold(0));
-    if (CountSfx(ev, Sfx::ChargeSlash) != 1 || CountSfx(ev, Sfx::Slash) != 0 || player.swing.tag != "chargeslash" ||
-        world.CurrentLoop() != loomzero::SfxLoop::None) {
-        reason = "다 모은 베기 키를 뗐는데 차지 베기가 나가면서 ChargeSlash 소리만 나고 루프가 멈추지 않았다: " + SfxList(ev);
+    if (!ev.empty() || world.IsSwinging()) {
+        reason = "오래 누른 베기 키를 뗐는데 소리가 나거나 베기가 나갔다: " + SfxList(ev);
         return false;
     }
     return NoRuntimeErrors(world.RuntimeErrors(), reason);
@@ -1252,7 +1254,7 @@ bool RunCombatSfxTest(std::string& reason) {
             }
             hits += dropped ? 1 : 0;
             for (Sfx s : ev) {
-                if (s == Sfx::Slash || s == Sfx::SlashFinish || s == Sfx::ChargeSlash) {
+                if (s == Sfx::Slash || s == Sfx::SlashFinish) {
                     slashes.push_back(s);
                 }
             }

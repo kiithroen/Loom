@@ -260,14 +260,14 @@ bool RunShotFireTest(std::string& reason) {
         reason = "샷이 몸통 오른쪽 버스터 높이에서 일반 샷 크기·피해로 shotSpeed 로 나가지 않았다";
         return false;
     }
-    // 일반 샷은 화면에 maxShots 발까지다. 떼고 다시 누르기를 되풀이해도 더 늘지 않는다
+    // 일반 샷은 화면에 maxShots 발까지다. 발사 간격이 끝날 때마다 다시 눌러도 더 늘지 않는다
     const int presses = kTuning.maxShots + 2;
-    if (Right(body) + 2.0f * static_cast<float>(presses) * PerTick(kTuning.shotSpeed) >= kRightWallLeft) {
+    if (Right(body) + static_cast<float>(presses * kTuning.shotFireInterval) * PerTick(kTuning.shotSpeed) >= kRightWallLeft) {
         reason = "검사 배치가 틀렸다: 첫 샷이 벽에 닿기 전에 다 누르지 못한다";
         return false;
     }
     for (int i = 1; i < presses; ++i) {
-        world.Step(Hold(0));
+        WaitFireInterval(world);
         world.Step(PressShot());
     }
     if (static_cast<int>(shots.size()) != kTuning.maxShots) {
@@ -367,6 +367,161 @@ bool RunChargeShotTest(std::string& reason) {
     return NoRuntimeErrors(world.RuntimeErrors(), reason);
 }
 
+// 샷 키를 매 틱 새로 누르는 입력(누르고 있지 않아 모이지 않는다)
+loomzero::Input TapShot(int moveX = 0) {
+    loomzero::Input in = Hold(moveX);
+    in.shotPressed = true;
+    return in;
+}
+
+// 지금 틱부터 n 틱을 input 으로 돌리며 그동안 나간 일반 샷·차지샷 수를 소리로 센다
+struct FiredCount {
+    int normal = 0;
+    int charged = 0;
+};
+FiredCount StepFired(loomzero::World& world, const loomzero::Input& input, int n) {
+    FiredCount out;
+    for (int t = 0; t < n; ++t) {
+        const std::vector<loomzero::Sfx> ev = StepSfx(world, input);
+        out.normal += CountSfx(ev, loomzero::Sfx::Shot);
+        out.charged += CountSfx(ev, loomzero::Sfx::ChargedShot);
+    }
+    return out;
+}
+
+// 플레이어 샷은 앞 발사로부터 shotFireInterval 틱이 지나야 나간다. 간격 안에 누른 샷은 버리지 않고 한 발만 기억했다가 간격이 끝나는 틱에 낸다
+//  (가) 간격 안에서 매 틱 눌러도 그동안은 나가지 않고, 간격이 끝나는 틱에 한 발만 나간다. 그 뒤로 누르지 않으면 더 나가지 않는다
+//  (나) 간격 안에 누르지 않았으면 간격이 끝나도 나가지 않는다
+//  (다) 간격 안에 뗀 다 모은 차지샷도 기억했다가 간격이 끝나는 틱에 차지샷으로 낸다. 먼저 기억한 일반 샷은 차지샷으로 바뀌어 한 발만 나간다
+//      (간격을 모으는 시간보다 길게 늘려 본다)
+//  (라) 기억한 샷은 간격이 끝나는 틱에 베고 있으면 버린다(베기가 끝난 뒤에도 나가지 않는다)
+bool RunShotFireIntervalTest(std::string& reason) {
+    const int interval = kTuning.shotFireInterval;
+    if (interval < 2) {
+        reason = "검사 배치가 틀렸다: shotFireInterval 이 2 틱보다 짧아 간격 안에 누를 틱이 없다";
+        return false;
+    }
+    // (가)·(나)
+    {
+        loomzero::World world;
+        if (!MakeWorld(world, kFlatRoom, reason) || !StepUntilGrounded(world, Hold(0))) {
+            return false;
+        }
+        const loomzero::Player& player = world.PlayerState();
+        if (StepFired(world, PressShot(), 1).normal != 1) {
+            reason = "샷 키를 누른 틱에 일반 샷이 나가지 않았다";
+            return false;
+        }
+        const int64_t first = player.muzzleTick;
+        const FiredCount inside = StepFired(world, TapShot(), interval - 1);
+        if (inside.normal != 0 || inside.charged != 0 || player.muzzleTick != first) {
+            reason = "발사 간격 안에 누른 샷이 간격이 끝나기 전에 나갔다 (" + std::to_string(inside.normal) + " 발)";
+            return false;
+        }
+        const FiredCount atEnd = StepFired(world, Hold(0), 1);
+        if (atEnd.normal != 1 || atEnd.charged != 0 || player.muzzleTick != first + interval) {
+            reason = "발사 간격 안에 누른 샷이 간격이 끝나는 틱(" + std::to_string(interval) + " 틱 뒤)에 한 발 나가지 않았다 (" +
+                     std::to_string(atEnd.normal) + " 발, 머즐 틱 차 " + std::to_string(player.muzzleTick - first) + ")";
+            return false;
+        }
+        const FiredCount after = StepFired(world, Hold(0), 2 * interval);
+        if (after.normal != 0 || after.charged != 0) {
+            reason = "간격 안에 여러 번 누른 샷이 한 발보다 많이 기억되었다 (" + std::to_string(after.normal) + " 발 더)";
+            return false;
+        }
+        // (나)
+        const FiredCount lone = StepFired(world, PressShot(), 1);
+        const FiredCount idle = StepFired(world, Hold(0), 2 * interval);
+        if (lone.normal != 1 || idle.normal != 0 || idle.charged != 0) {
+            reason = "간격 안에 누르지 않았는데 간격이 끝난 뒤 샷이 나갔다";
+            return false;
+        }
+        if (!NoRuntimeErrors(world.RuntimeErrors(), reason)) {
+            return false;
+        }
+    }
+    // (다) 간격을 모으는 시간보다 길게 늘린다
+    for (const bool queueNormalFirst : {false, true}) {
+        const std::string what = queueNormalFirst ? "(다) 일반 샷을 기억한 뒤" : "(다)";
+        const TuningGuard guard;
+        loomzero::MutableTuning().shotFireInterval = kTickLimit / 4;
+        loomzero::World world;
+        if (!MakeWorld(world, kFlatRoom, reason) || !StepUntilGrounded(world, Hold(0))) {
+            return false;
+        }
+        const loomzero::Player& player = world.PlayerState();
+        if (StepFired(world, PressShot(), 1).normal != 1) {
+            reason = what + ": 샷 키를 누른 틱에 일반 샷이 나가지 않았다";
+            return false;
+        }
+        const int64_t first = player.muzzleTick;
+        FiredCount fired;
+        if (queueNormalFirst) {
+            const FiredCount tap = StepFired(world, Hold(0), 1);
+            const FiredCount press = StepFired(world, PressShot(), 1);
+            fired.normal += tap.normal + press.normal;
+        }
+        for (int t = 0; t < kTickLimit && player.charge < 2; ++t) {
+            const FiredCount held = StepFired(world, HoldShot(), 1);
+            fired.normal += held.normal;
+            fired.charged += held.charged;
+        }
+        if (player.charge != 2 || world.TickCount() + 1 >= first + loomzero::kTuning.shotFireInterval) {
+            reason = what + ": 검사 배치가 틀렸다: 발사 간격 안에 다 모으지 못했다";
+            return false;
+        }
+        const FiredCount release = StepFired(world, Hold(0), 1);
+        fired.normal += release.normal;
+        fired.charged += release.charged;
+        if (fired.normal != 0 || fired.charged != 0 || player.charge != 0) {
+            reason = what + ": 간격 안에 뗀 차지샷이 그 틱에 나갔거나(일반 샷 " + std::to_string(fired.normal) + ", 차지샷 " +
+                     std::to_string(fired.charged) + ") 충전이 풀리지 않았다";
+            return false;
+        }
+        const int remaining = static_cast<int>(first + loomzero::kTuning.shotFireInterval - world.TickCount());
+        const FiredCount before = StepFired(world, Hold(0), remaining - 1);
+        const FiredCount atEnd = StepFired(world, Hold(0), 1);
+        if (before.normal != 0 || before.charged != 0 || atEnd.normal != 0 || atEnd.charged != 1 || !player.muzzleCharged ||
+            player.muzzleTick != first + loomzero::kTuning.shotFireInterval) {
+            reason = what + ": 간격 안에 뗀 차지샷이 간격이 끝나는 틱에 차지샷 한 발로 나가지 않았다 (끝 틱 일반 " + std::to_string(atEnd.normal) +
+                     ", 차지 " + std::to_string(atEnd.charged) + ")";
+            return false;
+        }
+        if (!NoRuntimeErrors(world.RuntimeErrors(), reason)) {
+            return false;
+        }
+    }
+    // (라) 간격이 끝나기 한 틱 전에 베기를 시작한다
+    {
+        loomzero::World world;
+        if (!MakeWorld(world, kFlatRoom, reason) || !StepUntilGrounded(world, Hold(0))) {
+            return false;
+        }
+        StepFired(world, PressShot(), 1);
+        const FiredCount inside = StepFired(world, TapShot(), interval - 2);
+        world.Step(PressAttack());
+        if (!world.IsSwinging() || inside.normal != 0) {
+            reason = "검사 배치가 틀렸다: 간격이 끝나기 전에 베기가 시작되지 않았다";
+            return false;
+        }
+        FiredCount swing;
+        for (int t = 0; t < kTickLimit && world.IsSwinging(); ++t) {
+            const FiredCount s = StepFired(world, Hold(0), 1);
+            swing.normal += s.normal;
+            swing.charged += s.charged;
+        }
+        const FiredCount after = StepFired(world, Hold(0), 2 * interval);
+        if (swing.normal != 0 || after.normal != 0 || swing.charged != 0 || after.charged != 0) {
+            reason = "간격이 끝나는 틱에 베고 있었는데 기억한 샷이 버려지지 않고 나갔다";
+            return false;
+        }
+        if (!NoRuntimeErrors(world.RuntimeErrors(), reason)) {
+            return false;
+        }
+    }
+    return true;
+}
+
 // 샷이 나간 틱을 머즐 플래시 틱(muzzleTick)으로 적고(차지샷이면 muzzleCharged), 나가지 않은 샷(maxShots)은 적지 않는다.
 // 샷은 낸 자리 x(startX)를 지닌다. 다시 시작하면 머즐 플래시 틱이 지워진다
 bool RunShotMuzzleTest(std::string& reason) {
@@ -395,10 +550,10 @@ bool RunShotMuzzleTest(std::string& reason) {
         reason = "샷의 낸 자리 x 가 몸통 오른쪽 끝 + 반지름이 아니다";
         return false;
     }
-    // maxShots 발이 날아가는 동안 누른 샷은 나가지 않고 머즐 플래시 틱도 그대로다
+    // maxShots 발이 날아가는 동안 누른 샷은 나가지 않고 머즐 플래시 틱도 그대로다. 발사 간격이 끝날 때마다 누른다
     int64_t lastFired = player.muzzleTick;
     for (int i = 1; i < kTuning.maxShots + 2; ++i) {
-        world.Step(Hold(0));
+        WaitFireInterval(world);
         const size_t before = shots.size();
         world.Step(PressShot());
         const bool fired = shots.size() > before;
@@ -1252,6 +1407,7 @@ void RunLoomZeroShotTests(int& passed, int& failed) {
     RunTest("LoomZero/door_transition", RunDoorTransitionTest, passed, failed);
     RunTest("LoomZero/shot_fire", RunShotFireTest, passed, failed);
     RunTest("LoomZero/charge_shot", RunChargeShotTest, passed, failed);
+    RunTest("LoomZero/shot_fire_interval", RunShotFireIntervalTest, passed, failed);
     RunTest("LoomZero/shot_muzzle", RunShotMuzzleTest, passed, failed);
     RunTest("LoomZero/shot_through_wall", RunShotThroughWallTest, passed, failed);
     RunTest("LoomZero/shot_kills_mob", RunShotKillsMobTest, passed, failed);

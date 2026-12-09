@@ -28,7 +28,7 @@ script VoltHunter
     const int INTRO_IN = 0.25s;
     const int INTRO_HOLD = 0.6s;
     const int INTRO_RETURN = 0.4s;
-    // 브레이크 게이지 최대치. 깎는 양은 튜닝(poiseComboFinish·poiseChargeSlash·poiseMarkBurst)이 정한다
+    // 브레이크 게이지 최대치. 깎는 양은 튜닝(poiseComboFinish·poiseMarkBurst)이 정한다
     const int POISE = 8;
     // 기술 사이에 거리를 맞추며 쉬는 틱
     const int REST = 0.8s;

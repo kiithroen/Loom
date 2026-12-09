@@ -110,7 +110,6 @@ const char* SfxName(Sfx sfx) {
         case Sfx::Dash: return "Dash";
         case Sfx::Slash: return "Slash";
         case Sfx::SlashFinish: return "SlashFinish";
-        case Sfx::ChargeSlash: return "ChargeSlash";
         case Sfx::Shot: return "Shot";
         case Sfx::ChargedShot: return "ChargedShot";
         case Sfx::ChargeReady: return "ChargeReady";
@@ -155,16 +154,6 @@ std::vector<float> SfxSamples(Sfx sfx) {
             std::vector<float> out = Scaled(synth::Sweep(0.16f, 1800.0f, 360.0f, 0.125f, true, 1.1f), 0.55f);
             MixInto(out, HeldNoise(0.16f, 1, 1.2f), 0.45f);
             return Scaled(out, 0.7f);
-        }
-        case Sfx::ChargeSlash: {
-            // 짧게 올라갔다가 길게 내려오는 휘두름에 잡음과 낮은 쿵을 섞는다
-            std::vector<float> out = synth::Sweep(0.05f, 500.0f, 1700.0f, 0.25f, true, 0.3f);
-            const std::vector<float> fall = synth::Sweep(0.24f, 1700.0f, 160.0f, 0.25f, true, 1.0f);
-            out.insert(out.end(), fall.begin(), fall.end());
-            out = Scaled(out, 0.55f);
-            MixInto(out, HeldNoise(0.29f, 2, 1.0f), 0.3f);
-            MixInto(out, synth::Sweep(0.16f, 140.0f, 50.0f, 0.5f, true, 1.2f), 0.15f, SampleCount(0.05f));
-            return Scaled(out, 0.85f);
         }
         case Sfx::Shot:
             return Scaled(synth::Sweep(0.075f, 1300.0f, 760.0f, 0.25f, true, 1.3f), 0.45f);

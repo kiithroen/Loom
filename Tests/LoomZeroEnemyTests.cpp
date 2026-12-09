@@ -1666,7 +1666,7 @@ bool AttackBoxAt(const framework::SpriteAnimSet& set, int frame, const loomzero:
     return true;
 }
 
-// 머무는 자리의 Flyer 에게 땅에서 베는 상자(서서·대시·차지 베기의 모든 프레임, 어느 쪽을 보든)는 닿지 않고, 끝까지 누른 점프 꼭대기의
+// 머무는 자리의 Flyer 에게 땅에서 베는 상자(서서·대시 베기의 모든 프레임, 어느 쪽을 보든)는 닿지 않고, 끝까지 누른 점프 꼭대기의
 // 공중 베기 상자는 닿는다. 실제 시트 상자와 실제 스크립트가 머무는 자리로 재고, 실제로 서서 베어도 체력이 그대로이며 점프해 베면 준다
 bool RunFlyerSlashReachTest(std::string& reason) {
     loomzero::World world;
@@ -1701,7 +1701,7 @@ bool RunFlyerSlashReachTest(std::string& reason) {
     const loomzero::HitBox hover = world.MobHurtBox(flyer);
     // 땅 베기 태그의 모든 프레임 상자(양쪽)는 머무는 Flyer 에 닿지 않는다
     int groundBoxes = 0;
-    for (const char* tag : {"slash1", "slash2", "slash3", "chargeslash", "dashslash"}) {
+    for (const char* tag : {"slash1", "slash2", "slash3", "dashslash"}) {
         const int clip = set->FindClip(tag);
         if (clip < 0) {
             reason = std::string("플레이어 시트에 ") + tag + " 태그가 없다";

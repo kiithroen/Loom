@@ -121,8 +121,9 @@ void World::RegisterHost() {
         return kicked;
     });
 
-    // 플레이어 샷. 언제 일반 샷·차지샷을 쏠지, 충전이 몇 단계인지는 스크립트가 정한다. Fire 는 샷이 나갔는지 돌려준다.
-    // 충전 단계가 2(다 모음)로 바뀌는 순간 충전 완료 소리를 낸다(세이버 충전도 같다). 스크립트는 샷 키를 누르고 있는지(HoldingShot)로 충전 틱을 센다
+    // 플레이어 샷. 언제 일반 샷·차지샷을 쏠지, 충전이 몇 단계인지는 스크립트가 정한다. Fire 는 샷이 지금 나갔는지 돌려준다(발사 간격 안이면
+    // 기억했다가 간격이 끝나는 틱에 엔진이 낸다). 충전 단계가 2(다 모음)로 바뀌는 순간 충전 완료 소리를 낸다. 스크립트는 샷 키를 누르고 있는지
+    // (HoldingShot)로 충전 틱을 센다
     framework::BindSelf(host, "Fire(charged)", players, [this](Player& p, bool charged) { return Fire(p, charged); });
     framework::BindSelf(host, "HoldingShot", players, [](const Player& p) { return p.shotHeld; });
     framework::BindSelf(host, "SetCharge(level)", players, [this](Player& p, int64_t level) {
@@ -131,15 +132,6 @@ void World::RegisterHost() {
             feedback_.EmitSfx(Sfx::ChargeReady);
         }
         p.charge = next;
-    });
-    // 세이버 충전. 베기 키를 누르고 있는지(HoldingAttack)로 스크립트가 틱을 세고, 그리기용 충전 단계를 SetSaberCharge 로 정한다
-    framework::BindSelf(host, "HoldingAttack", players, [](const Player& p) { return p.attackHeld; });
-    framework::BindSelf(host, "SetSaberCharge(level)", players, [this](Player& p, int64_t level) {
-        const int next = static_cast<int>(std::clamp<int64_t>(level, 0, 2));
-        if (next == 2 && p.saberCharge != 2) {
-            feedback_.EmitSfx(Sfx::ChargeReady);
-        }
-        p.saberCharge = next;
     });
 
     // 잡몹 체력. 띄운 뒤 스크립트가 정한다

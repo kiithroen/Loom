@@ -1,4 +1,4 @@
-// LoomZero 베기 테스트: 땅 베기 연타·이동 잠금·공중 베기·피격 취소·베기 상자 이벤트·상호작용, 3타·대시 베기·벽 베기·차지 베기
+// LoomZero 베기 테스트: 땅 베기 연타·이동 잠금·공중 베기·피격 취소·베기 상자 이벤트·상호작용, 3타·대시 베기·벽 베기·세이버 차지 없음
 
 #include "LoomZeroTestSupport.h"
 
@@ -709,61 +709,49 @@ bool RunWallSlashTest(std::string& reason) {
     return NoRuntimeErrors(world.RuntimeErrors(), reason);
 }
 
-// 베기 키를 눌러 1타가 나간 뒤 누르고 있으면 세이버 충전 단계가 1, 2 로 오른다. 다 모은 채 떼면 차지 베기(chargeslash)가 나가 앞의 잡몹을
-// 한 번, 1타보다 큰 피해로 맞히고, 다 모으기 전에 떼면 나가지 않는다. 차지 세이버 어빌리티를 끄면 모으지 않는다
-bool RunChargeSaberTest(std::string& reason) {
-    // (가) 누르고 있으면 0 → 1 → 2 로 오르고, 다 모은 채 떼면 차지 베기
+// 세이버는 모으지 않는다. 베기 키를 누르는 순간 1타가 나가고, 그 뒤로 오래 누르고 있어도 충전 표시(버스터 충전 단계)·충전 루프·충전 완료 소리가
+// 없으며 앞의 잡몹은 1타에 한 번만 맞는다. 땅에서도 공중에서도 떼는 순간 베기가 나가지 않는다. 버스터와 함께 누르고 있으면 버스터만 모여
+// 떼면 차지샷만 나간다. 플레이어 시트에는 차지 베기 태그가 없다
+bool RunNoSaberChargeTest(std::string& reason) {
+    // (가) 땅: 누르고 있다가 떼도 1타 한 번뿐이다
     {
         loomzero::World world;
         if (!MakeSlashWorld(world, kSlashRoom, reason) || !StepUntilGrounded(world, Hold(0)) || LiveMobs(world) != 1) {
             reason = reason.empty() ? "검사 배치가 틀렸다: 잡몹이 하나 나오지 않았다" : reason;
             return false;
         }
-        const loomzero::Player& player = world.PlayerState();
-        world.Step(PressHoldAttack());
-        const int slash1Damage = player.swing.damage;
-        if (player.swing.tag != "slash1" || slash1Damage <= 0) {
-            reason = "누르는 순간 평소 베기(slash1)가 나가지 않았다";
+        const framework::SpriteAnimSet* set = SheetNamed(world, loomzero::kPlayerSheet);
+        if (set == nullptr || set->FindClip("chargeslash") >= 0) {
+            reason = "플레이어 시트가 없거나 차지 베기 태그(chargeslash)가 남아 있다";
             return false;
         }
-        int level = player.saberCharge;
-        int reached1 = -1;
-        int reached2 = -1;
-        for (int t = 1; t < kTickLimit && reached2 < 0; ++t) {
-            world.Step(HoldAttack());
-            if (player.saberCharge < level) {
-                reason = "누르고 있는 동안 세이버 충전 단계가 내려갔다";
+        const loomzero::Player& player = world.PlayerState();
+        world.ClearDamageLog();
+        world.Step(PressHoldAttack());
+        if (player.swing.tag != "slash1" || !world.IsSwinging()) {
+            reason = "누르는 순간 1타(slash1)가 나가지 않았다";
+            return false;
+        }
+        for (int t = 0; t < kStayTicks; ++t) {
+            const std::vector<loomzero::Sfx> ev = StepSfx(world, HoldAttack());
+            if (player.charge != 0 || world.CurrentLoop() != loomzero::SfxLoop::None || CountSfx(ev, loomzero::Sfx::ChargeReady) != 0) {
+                reason = "베기 키를 누르고 있는데 충전 단계·충전 루프·충전 완료 소리가 생겼다";
                 return false;
             }
-            level = player.saberCharge;
-            reached1 = reached1 < 0 && level >= 1 ? t : reached1;
-            reached2 = level >= 2 ? t : -1;
         }
-        if (reached1 < 0 || reached2 <= reached1 || player.charge != 0) {
-            reason = "세이버 충전 단계가 1 을 거쳐 2 로 오르지 않았거나 버스터 충전이 함께 올랐다";
+        if (world.IsSwinging()) {
+            reason = "검사 배치가 틀렸다: 오래 누르는 동안 1타가 끝나지 않았다";
             return false;
         }
-        for (int t = 0; t < 5; ++t) {
-            world.Step(HoldAttack());
-        }
-        if (player.saberCharge != 2 || world.IsSwinging()) {
-            reason = "다 모은 뒤 누르고 있는데 충전 단계가 2 에 머물지 않았거나 베기가 나갔다";
-            return false;
-        }
-        world.ClearDamageLog();
-        world.Step(Hold(0));
-        const int chargeDamage = player.swing.damage;
-        if (!world.IsSwinging() || player.swing.tag != "chargeslash" || player.swing.move != loomzero::SwingMove::Stand ||
-            player.saberCharge != 0) {
-            reason = "다 모은 채 뗐는데 땅에서 서서 베는 차지 베기가 나가지 않았거나 충전 단계가 남았다";
-            return false;
-        }
-        for (int t = 0; t < kTickLimit && world.IsSwinging(); ++t) {
+        for (int t = 0; t < kStayTicks; ++t) {
             world.Step(Hold(0));
+            if (world.IsSwinging()) {
+                reason = "오래 누른 베기 키를 땅에서 뗐는데 베기가 나갔다(" + player.swing.tag + ")";
+                return false;
+            }
         }
-        int last = 0;
-        if (SaberHits(world, &last) != 1 || last != chargeDamage || chargeDamage <= slash1Damage) {
-            reason = "차지 베기가 잡몹을 정확히 한 번, 1타보다 큰 그 베기의 피해로 맞히지 않았다";
+        if (SaberHits(world) != 1) {
+            reason = "누르고 있다 뗀 베기 키가 앞의 잡몹을 1타 한 번이 아니게 맞혔다 (" + std::to_string(SaberHits(world)) + " 번)";
             return false;
         }
         if (!NoRuntimeErrors(world.RuntimeErrors(), reason)) {
@@ -771,78 +759,7 @@ bool RunChargeSaberTest(std::string& reason) {
         }
     }
 
-    // (나) 다 모으기 전에 떼면 차지 베기가 나가지 않는다
-    {
-        loomzero::World world;
-        if (!MakeWorld(world, kFlatRoom, reason) || !StepUntilGrounded(world, Hold(0))) {
-            return false;
-        }
-        const loomzero::Player& player = world.PlayerState();
-        world.Step(PressHoldAttack());
-        for (int t = 0; t < kTickLimit && player.saberCharge < 1; ++t) {
-            world.Step(HoldAttack());
-        }
-        if (player.saberCharge != 1) {
-            reason = "검사 배치가 틀렸다: 세이버 충전 단계가 1 이 되지 않았다";
-            return false;
-        }
-        for (int t = 0; t < kStayTicks; ++t) {
-            world.Step(Hold(0));
-            if (player.swing.tag == "chargeslash" || player.saberCharge != 0) {
-                reason = "다 모으기 전에 뗐는데 차지 베기가 나갔거나 충전 단계가 남았다";
-                return false;
-            }
-        }
-    }
-
-    // (다) 차지 세이버 어빌리티를 끄면 모으지 않고 떼도 차지 베기가 없다
-    {
-        loomzero::World world;
-        if (!MakeWorld(world, kFlatRoom, reason) || !StepUntilGrounded(world, Hold(0))) {
-            return false;
-        }
-        const loomzero::Player& player = world.PlayerState();
-        world.SetAbility(loomzero::Ability::ChargeSaber, false);
-        world.Step(PressHoldAttack());
-        for (int t = 0; t < kStayTicks; ++t) {
-            world.Step(HoldAttack());
-            if (player.saberCharge != 0) {
-                reason = "차지 세이버가 꺼져 있는데 세이버를 모았다";
-                return false;
-            }
-        }
-        world.Step(Hold(0));
-        if (player.swing.tag == "chargeslash") {
-            reason = "차지 세이버가 꺼져 있는데 차지 베기가 나갔다";
-            return false;
-        }
-    }
-
-    // (라) 연타로 2타를 이은 뒤에도 누르고 있으면 차서 차지 베기가 나간다
-    {
-        loomzero::World world;
-        if (!MakeSlashWorld(world, kSlashRoom, reason) || !StepUntilGrounded(world, Hold(0))) {
-            return false;
-        }
-        const loomzero::Player& player = world.PlayerState();
-        std::vector<SlashHit> hits;
-        std::vector<std::string> tags;
-        StepLogging(world, PressHoldAttack(), hits, tags);
-        StepLogging(world, Hold(0), hits, tags);
-        StepLogging(world, PressHoldAttack(), hits, tags);
-        bool sawCombo = false;
-        for (int t = 0; t < kTickLimit && player.saberCharge < 2; ++t) {
-            StepLogging(world, HoldAttack(), hits, tags);
-            sawCombo = sawCombo || player.swing.tag == "slash2";
-        }
-        world.Step(Hold(0));
-        if (!sawCombo || tags.size() < 2 || tags[1] != "slash2" || player.swing.tag != "chargeslash") {
-            reason = "2타로 이은 뒤 누르고 있던 세이버가 차지 베기로 나가지 않았다";
-            return false;
-        }
-    }
-
-    // (마) 공중에서 떼면 좌우로 움직이는 차지 베기다. 버스터와 함께 모아 둘 다 떼면 차지샷과 차지 베기가 함께 나간다
+    // (나) 공중: 버스터와 베기 키를 함께 누르고 있다가 뛰어서 둘 다 떼면 차지샷만 나가고 베기는 없다
     {
         loomzero::World world;
         if (!MakeWorld(world, kFlatRoom, reason) || !StepUntilGrounded(world, Hold(0))) {
@@ -855,11 +772,11 @@ bool RunChargeSaberTest(std::string& reason) {
         world.Step(both);
         both.attackPressed = false;
         both.shotPressed = false;
-        for (int t = 0; t < kTickLimit && (player.saberCharge < 2 || player.charge < 2); ++t) {
+        for (int t = 0; t < kTickLimit && (player.charge < 2 || world.IsSwinging()); ++t) {
             world.Step(both);
         }
-        if (player.saberCharge != 2 || player.charge != 2) {
-            reason = "버스터와 세이버를 함께 누르고 있는데 둘 다 다 모이지 않았다";
+        if (player.charge != 2 || world.IsSwinging()) {
+            reason = "버스터와 베기 키를 함께 누르고 있는데 버스터가 다 모이지 않았다";
             return false;
         }
         loomzero::Input jump = both;
@@ -867,7 +784,7 @@ bool RunChargeSaberTest(std::string& reason) {
         jump.jumpHeld = true;
         world.Step(jump);
         jump.jumpPressed = false;
-        for (int t = 0; t < 4; ++t) {
+        for (int t = 0; t < kTickLimit && player.body.grounded; ++t) {
             world.Step(jump);
         }
         if (player.body.grounded) {
@@ -875,11 +792,9 @@ bool RunChargeSaberTest(std::string& reason) {
             return false;
         }
         const size_t chargedBefore = ChargedShots(world);
-        loomzero::Input release = Hold(0, true);
-        world.Step(release);
-        if (player.swing.tag != "chargeslash" || player.swing.move != loomzero::SwingMove::Free ||
-            ChargedShots(world) != chargedBefore + 1) {
-            reason = "공중에서 둘 다 뗐는데 공중 차지 베기와 차지샷이 함께 나가지 않았다";
+        world.Step(Hold(0, true));
+        if (world.IsSwinging() || ChargedShots(world) != chargedBefore + 1) {
+            reason = "공중에서 둘 다 뗐는데 차지샷만 나가지 않았다(베기가 나갔거나 차지샷이 없다)";
             return false;
         }
         if (!NoRuntimeErrors(world.RuntimeErrors(), reason)) {
@@ -901,5 +816,5 @@ void RunLoomZeroSlashTests(int& passed, int& failed) {
     RunTest("LoomZero/slash_third_hit", RunSlashThirdHitTest, passed, failed);
     RunTest("LoomZero/dash_slash", RunDashSlashTest, passed, failed);
     RunTest("LoomZero/wall_slash", RunWallSlashTest, passed, failed);
-    RunTest("LoomZero/charge_saber", RunChargeSaberTest, passed, failed);
+    RunTest("LoomZero/no_saber_charge", RunNoSaberChargeTest, passed, failed);
 }

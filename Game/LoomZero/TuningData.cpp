@@ -68,11 +68,12 @@ constexpr TuningField kDoors[] = {
     IntField("doorTicks", &Tuning::doorTicks, 1),
     IntField("scrollTicks", &Tuning::scrollTicks, 1),
 };
-// 샷이 0 발이면 쏠 수 없으므로 maxShots 는 1 이상이다
+// 샷이 0 발이면 쏠 수 없으므로 maxShots 는 1 이상이다. 발사 간격이 0 이면 매 틱 쏠 수 있어 초당 피해 상한이 없으므로 shotFireInterval 도 1 이상이다
 constexpr TuningField kShots[] = {
     FloatField("shotSpeed", &Tuning::shotSpeed, 1.0f),
     FloatField("busterHeight", &Tuning::busterHeight, 0.25f),
     IntField("maxShots", &Tuning::maxShots, 1),
+    IntField("shotFireInterval", &Tuning::shotFireInterval, 1),
     FloatField("shotRadius", &Tuning::shotRadius, 0.1f),
     IntField("shotDamage", &Tuning::shotDamage),
     FloatField("chargedShotRadius", &Tuning::chargedShotRadius, 0.1f),
@@ -87,14 +88,13 @@ constexpr TuningField kJustDash[] = {
 };
 constexpr TuningField kMarkBurst[] = {
     IntField("markTicks", &Tuning::markTicks),
+    IntField("markHoldTicks", &Tuning::markHoldTicks),
     IntField("markBurstDamage", &Tuning::markBurstDamage),
     IntField("markBurstHitstopTicks", &Tuning::markBurstHitstopTicks),
 };
 // 브레이크가 0 틱이면 게이지가 빈 채로 남으므로 breakTicks 는 1 이상이다
 constexpr TuningField kBoss[] = {
-    IntField("bossShotHitInterval", &Tuning::bossShotHitInterval),
     IntField("poiseComboFinish", &Tuning::poiseComboFinish),
-    IntField("poiseChargeSlash", &Tuning::poiseChargeSlash),
     IntField("poiseMarkBurst", &Tuning::poiseMarkBurst),
     IntField("breakTicks", &Tuning::breakTicks, 1),
     IntField("breakWarnTicks", &Tuning::breakWarnTicks),

@@ -1,5 +1,5 @@
-// LoomZero 보스 피격 규칙 테스트: 보스 피격 무적 없음, 보스 일반 샷 피격 간격과 버스터·세이버 초당 피해 관계, 브레이크 게이지(깎는 공격,
-// 브레이크와 접촉 피해 해제, 예고, 회복, 끝난 순간 겹친 플레이어), 게이지 없는 보스와 잡몹
+// LoomZero 보스 피격 규칙 테스트: 보스 피격 무적 없음, 발사 간격으로 정해지는 버스터 초당 피해와 세이버의 관계, 일반 샷이 보스·잡몹을
+// 매 발 맞히는 것, 브레이크 게이지(깎는 공격, 브레이크와 접촉 피해 해제, 예고, 회복, 끝난 순간 겹친 플레이어), 게이지 없는 보스와 잡몹
 
 #include "LoomZeroTestSupport.h"
 
@@ -193,9 +193,10 @@ int PlayerConst(std::string_view name) {
     return at == std::string::npos ? -1 : std::atoi(text.c_str() + at + key.size());
 }
 
-// 데이터로 잰 초당 피해: 보스에게 주는 일반 샷 피해의 상한(샷 피해 ÷ 간격)이 세이버 땅 3연타의 초당 피해보다 낮다.
-// 3연타 시간은 실제 플레이어 시트의 베기 태그 길이에 타마다 거는 세이버 히트스톱을 더한 틱이고, 피해는 Player.loom 의 베기 피해 상수다
-bool RunBossBusterBelowSaberTest(std::string& reason) {
+// 데이터로 잰 초당 피해: 일반 샷 초당 피해의 상한(샷 피해 ÷ 발사 간격)이 세이버 땅 3연타의 초당 피해보다 낮다. 발사 간격은 플레이어 쪽
+// 규칙이라 보스·잡몹 모든 대상에 같다. 3연타 시간은 실제 플레이어 시트의 베기 태그 길이에 타마다 거는 세이버 히트스톱을 더한 틱이고,
+// 피해는 Player.loom 의 베기 피해 상수다
+bool RunBusterBelowSaberTest(std::string& reason) {
     loomzero::World world;
     if (!MakeWorld(world, kFlatRoom, reason)) {
         return false;
@@ -218,13 +219,13 @@ bool RunBossBusterBelowSaberTest(std::string& reason) {
         damage += d;
         ticks += t + kTuning.saberHitstopTicks + d * kTuning.saberHitstopPerDamage;
     }
-    if (kTuning.bossShotHitInterval <= 0 || kTuning.shotDamage <= 0) {
-        reason = "bossShotHitInterval 이나 shotDamage 가 0 이하라 버스터 초당 피해에 상한이 없다";
+    if (kTuning.shotFireInterval <= 0 || kTuning.shotDamage <= 0) {
+        reason = "shotFireInterval 이나 shotDamage 가 0 이하라 버스터 초당 피해에 상한이 없다";
         return false;
     }
     // 틱당 피해를 곱셈으로 견준다: shotDamage / interval < damage / ticks
-    if (kTuning.shotDamage * ticks >= damage * kTuning.bossShotHitInterval) {
-        reason = "보스에게 주는 일반 샷 초당 피해 상한(" + std::to_string(kTuning.shotDamage) + "/" + std::to_string(kTuning.bossShotHitInterval) +
+    if (kTuning.shotDamage * ticks >= damage * kTuning.shotFireInterval) {
+        reason = "일반 샷 초당 피해 상한(" + std::to_string(kTuning.shotDamage) + "/" + std::to_string(kTuning.shotFireInterval) +
                  " 틱)이 세이버 3연타(" + std::to_string(damage) + "/" + std::to_string(ticks) + " 틱)보다 낮지 않다";
         return false;
     }
@@ -238,107 +239,80 @@ loomzero::Input TapShot() {
     return in;
 }
 
-// 보스는 일반 샷 피해를 bossShotHitInterval 틱에 한 번만 받는다. 매 틱 쏘는 연타로도 피해 틱 사이는 간격 이상이고 체력 감소는 상한을 넘지 않는다.
-// 간격 안에 맞은 일반 샷은 튕기지 않고 사라지며 피해·번쩍임·히트스톱 없이 약한 불꽃만 남는다. 차지샷은 간격 안에도 맞고 간격을 건드리지 않는다
-bool RunBossShotIntervalTest(std::string& reason) {
-    loomzero::World world;
-    if (!MakeBreakWorld(world, kBreakRoom, BreakBossScript(0, 0), reason)) {
-        return false;
-    }
-    const int interval = kTuning.bossShotHitInterval;
-    const int window = interval * 6;
-    std::vector<int> damageTicks;
-    int fizzles = 0;
-    int hpLoss = 0;
-    const int hp0 = Target(world).hp;
-    for (int t = 0; t < window; ++t) {
-        const int hp = Target(world).hp;
-        const int flash = Target(world).flashTicks;
-        world.Step(TapShot());
-        const loomzero::Mob& boss = Target(world);
-        const std::vector<loomzero::HitSpark> fizzled = NewSparks(world, loomzero::HitSparkKind::Fizzle);
-        if (boss.hp != hp) {
-            if (hp - boss.hp != kTuning.shotDamage) {
-                reason = "보스가 일반 샷에 샷 피해와 다르게 맞았다";
+// 일반 샷은 보스와 잡몹을 가리지 않고 맞힌 발마다 shotDamage 를 준다(튕기거나 피해 없이 사라지는 샷이 없다). 매 틱 새로 누르는 연타로도
+// 샷은 shotFireInterval 틱마다 한 발씩만 나가므로 피해 틱 사이는 간격 이상이고, 준 피해는 초당 피해 상한(shotDamage ÷ shotFireInterval)을
+// 넘지 않는다
+bool RunShotEveryHitTest(std::string& reason) {
+    struct Case {
+        const char* name;
+        std::string_view room;
+        std::string boss;
+    };
+    const Case cases[] = {{"보스", kBreakRoom, BreakBossScript(0, 0)}, {"Walker", kBreakWalkerRoom, std::string(kDummyBossScript)}};
+    for (const Case& c : cases) {
+        loomzero::World world;
+        if (!MakeBreakWorld(world, c.room, c.boss, reason)) {
+            return false;
+        }
+        const int interval = kTuning.shotFireInterval;
+        const int window = interval * 6;
+        const int hp0 = Target(world).hp;
+        std::vector<int> damageTicks;
+        int fired = 0;
+        int firedInWindow = 0;
+        // 연타 구간 뒤에도 기억한 한 발이 나가고 날아가는 샷이 다 맞을 때까지 돌린다
+        for (int t = 0; t < kTickLimit && (t < window || !world.Shots().empty() || world.PlayerState().queuedShot != loomzero::QueuedShot::None); ++t) {
+            const int hp = Target(world).hp;
+            const std::vector<loomzero::Sfx> ev = StepSfx(world, t < window ? TapShot() : Hold(0));
+            fired += CountSfx(ev, loomzero::Sfx::Shot);
+            firedInWindow += t < window ? CountSfx(ev, loomzero::Sfx::Shot) : 0;
+            const int drop = hp - Target(world).hp;
+            if (drop != 0 && drop != kTuning.shotDamage) {
+                reason = std::string(c.name) + " 이(가) 한 틱에 일반 샷 피해와 다르게 맞았다: " + std::to_string(drop);
                 return false;
             }
-            damageTicks.push_back(t);
-        } else if (!fizzled.empty() && (boss.flashTicks > flash || world.HitstopTicks() != 0)) {
-            reason = "간격 안의 일반 샷이 보스를 번쩍이게 하거나 히트스톱을 걸었다";
-            return false;
-        }
-        fizzles += static_cast<int>(fizzled.size());
-        for (const loomzero::Shot& s : world.Shots()) {
-            if (s.deflected) {
-                reason = "간격 안의 일반 샷이 튕겨 나갔다";
+            if (drop != 0) {
+                damageTicks.push_back(t);
+            }
+            if (!NewSparks(world, loomzero::HitSparkKind::Deflect).empty() ||
+                std::any_of(world.Shots().begin(), world.Shots().end(), [](const loomzero::Shot& s) { return s.deflected; })) {
+                reason = std::string(c.name) + " 에게 쏜 일반 샷이 튕겼다";
                 return false;
             }
         }
-    }
-    hpLoss = hp0 - Target(world).hp;
-    if (damageTicks.size() < 3 || fizzles == 0) {
-        reason = "검사 배치가 틀렸다: 연타가 보스를 세 번 이상 맞히지 않았거나 간격 안의 샷이 없었다";
-        return false;
-    }
-    for (size_t i = 1; i < damageTicks.size(); ++i) {
-        if (damageTicks[i] - damageTicks[i - 1] < interval) {
-            reason = "일반 샷 피해 틱 사이가 bossShotHitInterval 보다 짧다: " + std::to_string(damageTicks[i] - damageTicks[i - 1]) + " 틱";
+        if (fired < 3 || static_cast<int>(damageTicks.size()) != fired || hp0 - Target(world).hp != fired * kTuning.shotDamage) {
+            reason = std::string(c.name) + " 이(가) 쏜 일반 샷을 매 발 맞지 않았다: " + std::to_string(fired) + " 발 쏘아 " +
+                     std::to_string(damageTicks.size()) + " 번 맞음";
+            return false;
+        }
+        // 매 틱 누른 연타라도 window 틱 동안 나간 샷은 window ÷ interval 발(첫 틱에 한 발이 나가므로 나머지를 올림)을 넘지 않는다
+        if (firedInWindow > (window + interval - 1) / interval) {
+            reason = std::string(c.name) + ": 매 틱 누른 연타가 " + std::to_string(window) + " 틱에 " + std::to_string(firedInWindow) +
+                     " 발을 내 발사 간격으로 정한 초당 피해 상한을 넘었다";
+            return false;
+        }
+        for (size_t i = 1; i < damageTicks.size(); ++i) {
+            if (damageTicks[i] - damageTicks[i - 1] < interval) {
+                reason = std::string(c.name) + " 이(가) 맞은 틱 사이가 shotFireInterval 보다 짧다: " +
+                         std::to_string(damageTicks[i] - damageTicks[i - 1]) + " 틱";
+                return false;
+            }
+        }
+        if (!NoRuntimeErrors(world.RuntimeErrors(), reason)) {
             return false;
         }
     }
-    if (hpLoss > kTuning.shotDamage * (window / interval + 1)) {
-        reason = "연타로 준 피해가 일반 샷 초당 피해 상한을 넘었다";
-        return false;
-    }
-    // 차지샷: 간격을 길게 늘려 두고 일반 샷 한 발로 간격을 채운 뒤, 간격 안에 차지샷을 맞힌다
-    TuningGuard guard;
-    loomzero::MutableTuning().bossShotHitInterval = kTickLimit * 4;
-    world.Reset();
-    if (!StepUntilGrounded(world, Hold(0))) {
-        reason = "검사 배치가 틀렸다: 다시 바닥에 서지 않았다";
-        return false;
-    }
-    const int hp1 = Target(world).hp;
-    world.Step(PressShot());
-    for (int t = 0; t < kTickLimit && Target(world).hp == hp1; ++t) {
-        world.Step(HoldShot());
-    }
-    for (int t = 0; t < kTickLimit && world.PlayerState().charge < 2; ++t) {
-        world.Step(HoldShot());
-    }
-    const int hp2 = Target(world).hp;
-    if (hp1 - hp2 != kTuning.shotDamage || Target(world).shotCooldownTicks <= 0 || world.PlayerState().charge < 2) {
-        reason = "검사 배치가 틀렸다: 모으기 시작할 때 나간 일반 샷이 간격을 채우지 않았거나 다 모이지 않았다";
-        return false;
-    }
-    world.Step(Hold(0));
-    int cooldown = Target(world).shotCooldownTicks;
-    bool hit = false;
-    for (int t = 0; t < kTickLimit && !hit; ++t) {
-        cooldown = Target(world).shotCooldownTicks;
-        const bool frozen = world.HitstopTicks() > 0;
-        world.Step(Hold(0));
-        hit = Target(world).hp != hp2;
-        const int expected = frozen ? cooldown : cooldown - 1;
-        if (Target(world).shotCooldownTicks != expected) {
-            reason = "차지샷이 보스 샷 간격을 건드렸다";
-            return false;
-        }
-    }
-    if (!hit || hp2 - Target(world).hp != kTuning.chargedShotDamage) {
-        reason = "간격 안의 차지샷이 보스를 차지샷 피해만큼 맞히지 않았다";
-        return false;
-    }
-    return NoRuntimeErrors(world.RuntimeErrors(), reason);
+    return true;
 }
 
-// 세이버 땅 콤보 마지막 타·차지 베기·표식 격발만 브레이크 게이지를 그 튜닝 양만큼 깎는다. 1·2타, 공중 베기, 대시 베기, 일반 샷, 차지샷은 깎지 않는다
+// 세이버 땅 콤보 마지막 타와 표식 격발만 브레이크 게이지를 그 튜닝 양만큼 깎는다. 1·2타, 공중 베기, 대시 베기, 일반 샷, 차지샷은
+// 깎지 않는다. 표식이 걸린 채 맞은 1·2타도 깎지 않고, 3타가 맞은 틱에 3타 몫과 격발 몫이 함께 깎인다
 bool RunPoiseSourcesTest(std::string& reason) {
     loomzero::World world;
     if (!MakeBreakWorld(world, kBreakRoom, BreakBossScript(kBossHp, 0), reason)) {
         return false;
     }
-    if (kTuning.poiseComboFinish <= 0 || kTuning.poiseChargeSlash <= 0 || kTuning.poiseMarkBurst <= 0 || !kTuning.markBurst) {
+    if (kTuning.poiseComboFinish <= 0 || kTuning.poiseMarkBurst <= 0 || !kTuning.markBurst) {
         reason = "검사 배치가 틀렸다: 게이지를 깎는 양이 0 이거나 표식 격발이 꺼져 있다";
         return false;
     }
@@ -390,20 +364,6 @@ bool RunPoiseSourcesTest(std::string& reason) {
         reason = "공중 베기나 대시 베기가 게이지를 깎았다";
         return false;
     }
-    // 차지 베기: 누르는 순간의 1타를 맞힌 뒤 다 모으고 뗀다
-    log.clear();
-    PlaceLeftOf(world, 1.0f);
-    StepTarget(world, PressHoldAttack(), log);
-    for (int t = 0; t < kTickLimit && (player.saberCharge < 2 || world.IsSwinging() || world.HitstopTicks() > 0); ++t) {
-        StepTarget(world, HoldAttack(), log);
-    }
-    StepTarget(world, Hold(0), log);
-    Settle(world, log);
-    const TargetHit* charge = HitWith(log, loomzero::kChargeSlashTag);
-    if (charge == nullptr || charge->poiseDrop != kTuning.poiseChargeSlash) {
-        reason = "차지 베기가 게이지를 poiseChargeSlash 만큼 깎지 않았다";
-        return false;
-    }
     // 일반 샷·차지샷: 조금 떨어져 쏘고 다 모아 뗀다. 차지샷은 표식을 건다
     log.clear();
     PlaceLeftOf(world, 3.0f * kTileSize);
@@ -424,14 +384,23 @@ bool RunPoiseSourcesTest(std::string& reason) {
         reason = "일반 샷이나 차지샷이 게이지를 깎았다";
         return false;
     }
-    // 표식 격발: 표식이 걸린 보스를 1타로 벤다. 1타는 깎지 않으므로 그 틱에 깎인 양이 격발 몫이다
+    // 표식 격발: 표식이 걸린 보스에게 땅 3연타. 1·2타는 깎지 않고 표식도 남으며, 3타가 맞은 틱에 3타 몫과 격발 몫이 깎인다
     log.clear();
     PlaceLeftOf(world, 1.0f);
-    StepTarget(world, PressAttack(), log);
+    if (!GroundCombo(world, log, reason)) {
+        return false;
+    }
     Settle(world, log);
-    const TargetHit* burst = HitWith(log, "slash1");
-    if (burst == nullptr || Target(world).markTicks != 0 || burst->poiseDrop != kTuning.poiseMarkBurst) {
-        reason = "표식 격발이 게이지를 poiseMarkBurst 만큼 깎지 않았다";
+    const TargetHit* m1 = HitWith(log, "slash1");
+    const TargetHit* m2 = HitWith(log, "slash2");
+    const TargetHit* m3 = HitWith(log, loomzero::kComboFinishTag);
+    if (m1 == nullptr || m2 == nullptr || m3 == nullptr || Target(world).markTicks != 0) {
+        reason = "검사 배치가 틀렸다: 표식이 걸린 보스를 3연타가 모두 맞히지 않았거나 표식이 터지지 않았다";
+        return false;
+    }
+    if (m1->poiseDrop != 0 || m2->poiseDrop != 0 || m3->poiseDrop != kTuning.poiseComboFinish + kTuning.poiseMarkBurst) {
+        reason = "표식이 걸린 보스에게 3연타가 게이지를 1·2타 0, 3타 poiseComboFinish + poiseMarkBurst 로 깎지 않았다: " +
+                 std::to_string(m1->poiseDrop) + ", " + std::to_string(m2->poiseDrop) + ", " + std::to_string(m3->poiseDrop);
         return false;
     }
     if (Target(world).breakTicks != 0) {
@@ -613,7 +582,7 @@ bool RunBreakRecoverOverlapTest(std::string& reason) {
     return NoRuntimeErrors(world.RuntimeErrors(), reason);
 }
 
-// 게이지가 없는 보스(SetPoise 를 부르지 않음)는 3타·차지 베기·표식 격발에도 브레이크에 빠지지 않고 접촉 피해도 그대로다
+// 게이지가 없는 보스(SetPoise 를 부르지 않음)는 3타·표식 격발에도 브레이크에 빠지지 않고 접촉 피해도 그대로다
 bool RunPoiseNoneTest(std::string& reason) {
     NoHurtHitstop noStop;
     loomzero::World world;
@@ -622,7 +591,7 @@ bool RunPoiseNoneTest(std::string& reason) {
     }
     const loomzero::Player& player = world.PlayerState();
     std::vector<TargetHit> log;
-    // 차지샷으로 표식을 걸어 두고 3연타(1타에 격발), 이어 차지 베기
+    // 차지샷으로 표식을 걸어 두고 3연타(3타에 격발)
     PlaceLeftOf(world, 3.0f * kTileSize);
     world.Step(PressShot());
     for (int t = 0; t < kTickLimit && player.charge < 2; ++t) {
@@ -638,16 +607,9 @@ bool RunPoiseNoneTest(std::string& reason) {
         return false;
     }
     Settle(world, log);
-    PlaceLeftOf(world, 1.0f);
-    StepTarget(world, PressHoldAttack(), log);
-    for (int t = 0; t < kTickLimit && (player.saberCharge < 2 || world.IsSwinging() || world.HitstopTicks() > 0); ++t) {
-        StepTarget(world, HoldAttack(), log);
-    }
-    StepTarget(world, Hold(0), log);
-    Settle(world, log);
     const loomzero::Mob& boss = Target(world);
-    if (HitWith(log, loomzero::kComboFinishTag) == nullptr || HitWith(log, loomzero::kChargeSlashTag) == nullptr || boss.markTicks != 0) {
-        reason = "검사 배치가 틀렸다: 3타·차지 베기·표식 격발이 모두 나오지 않았다";
+    if (HitWith(log, loomzero::kComboFinishTag) == nullptr || boss.markTicks != 0) {
+        reason = "검사 배치가 틀렸다: 3타와 표식 격발이 나오지 않았다";
         return false;
     }
     if (boss.poiseMax != 0 || boss.poise != 0 || boss.breakTicks != 0 || boss.guardSide != loomzero::GuardSide::All ||
@@ -665,7 +627,7 @@ bool RunPoiseNoneTest(std::string& reason) {
     return NoRuntimeErrors(world.RuntimeErrors(), reason);
 }
 
-// 잡몹은 보스 피격 규칙을 받지 않는다: 3타에도 게이지·브레이크가 없고, 일반 샷 연타는 bossShotHitInterval 보다 촘촘히 맞는다
+// 잡몹은 브레이크 규칙을 받지 않는다: 3타에도 게이지·브레이크·접촉 보류가 없다
 bool RunPoiseMobUnaffectedTest(std::string& reason) {
     loomzero::World world;
     if (!MakeBreakWorld(world, kBreakWalkerRoom, kDummyBossScript.data(), reason)) {
@@ -684,23 +646,6 @@ bool RunPoiseMobUnaffectedTest(std::string& reason) {
     }
     if (walker.poise != 0 || walker.breakTicks != 0 || walker.contactHeld) {
         reason = "Walker 가 브레이크 게이지를 가졌다";
-        return false;
-    }
-    PlaceLeftOf(world, 2.0f * kTileSize);
-    std::vector<int> damageTicks;
-    for (int t = 0; t < kTuning.bossShotHitInterval * 2; ++t) {
-        const int hp = walker.hp;
-        world.Step(TapShot());
-        if (walker.hp != hp) {
-            damageTicks.push_back(t);
-        }
-        if (!NewSparks(world, loomzero::HitSparkKind::Fizzle).empty() || walker.shotCooldownTicks != 0) {
-            reason = "Walker 에게 일반 샷 간격이 걸렸다";
-            return false;
-        }
-    }
-    if (damageTicks.size() < 2 || damageTicks[1] - damageTicks[0] >= kTuning.bossShotHitInterval) {
-        reason = "Walker 가 일반 샷 연타를 bossShotHitInterval 보다 촘촘히 맞지 않았다";
         return false;
     }
     return NoRuntimeErrors(world.RuntimeErrors(), reason);
@@ -731,8 +676,8 @@ bool RunDamagePoiseVerbTest(std::string& reason) {
 
 void RunLoomZeroBreakTests(int& passed, int& failed) {
     RunTest("LoomZero/boss_no_hit_invuln", RunBossNoHitInvulnTest, passed, failed);
-    RunTest("LoomZero/boss_buster_below_saber", RunBossBusterBelowSaberTest, passed, failed);
-    RunTest("LoomZero/boss_shot_interval", RunBossShotIntervalTest, passed, failed);
+    RunTest("LoomZero/buster_below_saber", RunBusterBelowSaberTest, passed, failed);
+    RunTest("LoomZero/shot_every_hit", RunShotEveryHitTest, passed, failed);
     RunTest("LoomZero/poise_sources", RunPoiseSourcesTest, passed, failed);
     RunTest("LoomZero/poise_break", RunPoiseBreakTest, passed, failed);
     RunTest("LoomZero/break_warning_range", RunBreakWarningRangeTest, passed, failed);

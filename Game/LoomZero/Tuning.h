@@ -46,11 +46,13 @@ struct Tuning {
     // 문 전환: 셔터가 열리고 닫히는 틱, 카메라가 새 방으로 한 화면 흐르는 틱
     int doorTicks;
     int scrollTicks;
-    // 샷. 화면에 maxShots 발까지 있을 수 있다. 차지샷은 크기와 피해가 다르다
+    // 샷. 화면에 maxShots 발까지 있을 수 있다. 차지샷은 크기와 피해가 다르다. 플레이어 샷(일반·차지)은 앞 샷이 나간 뒤
+    // shotFireInterval 틱이 지나야 다시 나가고, 그 안에 누른 샷은 하나만 기억했다가 간격이 끝나는 틱에 낸다(World::Fire)
     float shotSpeed;
     // 샷이 나가는 높이(몸통 발에서 위로 잰 px). 앞으로 뻗은 팔의 버스터 높이다. 서서 쏜 샷은 꼭대기가 이 높이 - shotRadius 보다 낮은 잡몹에 닿지 않는다
     float busterHeight;
     int maxShots;
+    int shotFireInterval;
     float shotRadius;
     int shotDamage;
     float chargedShotRadius;
@@ -66,16 +68,15 @@ struct Tuning {
     int justDashInvulnTicks;
     int justDashHitstopTicks;
     // 표식 격발(기능 토글 markBurst). 차지샷이 맞히고 살아남은 잡몹에 markTicks 틱 동안 표식을 건다(다시 맞히면 처음부터 다시 센다).
-    // 표식이 남은 잡몹을 세이버가 맞히면 표식이 터져 markBurstHitstopTicks 히트스톱을 걸고, 베기에 쓰러지지 않았으면 markBurstDamage 를 더 준다
+    // 표식이 남은 잡몹을 땅 콤보 3타(kComboFinishTag)가 맞히면 표식이 터져 markBurstHitstopTicks 히트스톱을 걸고, 베기에 쓰러지지 않았으면
+    // markBurstDamage 를 더 준다. 1·2타가 맞히면 터지지 않고 남은 틱을 markHoldTicks 까지 늘려 콤보를 끝낼 동안 표식이 남게 한다
     int markTicks;
+    int markHoldTicks;
     int markBurstDamage;
     int markBurstHitstopTicks;
-    // 보스 피격 규칙. 보스는 일반 샷 피해를 bossShotHitInterval 틱에 한 번만 받는다(차지샷·세이버·표식 격발은 상관없다).
-    // 브레이크 게이지는 세이버 땅 콤보 마지막 타가 poiseComboFinish, 차지 베기가 poiseChargeSlash, 표식 격발이 poiseMarkBurst 만큼 깎는다.
+    // 브레이크 게이지. 세이버 땅 콤보 마지막 타가 poiseComboFinish, 표식 격발이 poiseMarkBurst 만큼 깎는다(스크립트 DamagePoise 도 깎는다).
     // 0 이 되면 breakTicks 틱 동안 브레이크이고, 그 마지막 breakWarnTicks 틱 동안 깜빡여 끝나기 전을 알린다
-    int bossShotHitInterval;
     int poiseComboFinish;
-    int poiseChargeSlash;
     int poiseMarkBurst;
     int breakTicks;
     int breakWarnTicks;
@@ -101,7 +102,7 @@ struct Tuning {
     int chargedShotHitstopTicks;
     int hurtHitstopTicks;
     int bossDefeatHitstopTicks;
-    // 화면 흔들림 세기(캔버스 픽셀)와 길이(틱). 약: 차지샷·차지 베기 명중과 표식 격발, 중: 플레이어 피격(가시 포함), 강: 보스 처치
+    // 화면 흔들림 세기(캔버스 픽셀)와 길이(틱). 약: 차지샷 명중과 표식 격발, 중: 플레이어 피격(가시 포함), 강: 보스 처치
     float shakeLightPx;
     int shakeLightTicks;
     float shakeMediumPx;
@@ -125,7 +126,7 @@ struct Tuning {
     bool justDash;
     // instantCharge: 켜면 저스트 대시에 성공할 때 플레이어 스크립트에 JustDodge 이벤트를 보내 버스터를 다 모은 상태로 만든다. 끄면 보내지 않는다
     bool instantCharge;
-    // markBurst: 켜면 차지샷이 맞힌 잡몹에 표식을 걸고, 표식이 남은 잡몹을 세이버가 맞히면 터져 추가 피해를 준다. 끄면 표식을 걸지 않는다
+    // markBurst: 켜면 차지샷이 맞힌 잡몹에 표식을 걸고, 표식이 남은 잡몹을 땅 콤보 3타가 맞히면 터져 추가 피해를 준다. 끄면 표식을 걸지 않는다
     bool markBurst;
 };
 

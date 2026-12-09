@@ -40,7 +40,6 @@ const char* AbilityName(Ability ability) {
         case Ability::Saber: return "Saber";
         case Ability::SaberCombo: return "SaberCombo";
         case Ability::AirSlash: return "AirSlash";
-        case Ability::ChargeSaber: return "ChargeSaber";
     }
     return "";
 }
@@ -109,7 +108,7 @@ bool World::ReloadScripts(const std::filesystem::path& dir, std::string& error, 
     ForgetInstances();
     player_.wallSliding = false;
     player_.charge = 0;
-    player_.saberCharge = 0;
+    player_.queuedShot = QueuedShot::None;
     player_.swing = {};
     player_.anim.scripted = AnimOverride::None;
     if (player_.deadTicks == 0) {
@@ -304,11 +303,12 @@ void World::Step(const Input& input) {
         return;
     }
     const HeldPresses held = std::exchange(hitstopPresses_, {});
+    // 기억한 샷은 이번 틱 누름보다 먼저 낸다. 그래서 같은 틱에 새로 누른 샷은 다음 간격으로 기억된다
+    FireQueuedShot();
     // 쓰러져 있는 동안은 플레이어 스크립트가 없으므로 이벤트를 보내지 않는다(Send 가 걸러 낸다). 키 이전 상태는 그대로 따라간다
     const bool alive = player_.deadTicks == 0;
     player_.moveX = alive ? std::clamp(input.moveX, -1, 1) : 0;
     player_.downHeld = alive && input.downHeld;
-    player_.attackHeld = alive && input.attackHeld;
     player_.shotHeld = alive && input.shotHeld;
     // 누름·뗌 이벤트를 보내고 키의 이전 상태를 고친다. buffered 는 히트스톱 중에 모아 둔 누름이다
     const auto sendKey = [this](bool pressed, bool isHeld, bool buffered, bool& wasHeld, const char* pressEvent,
@@ -603,17 +603,20 @@ int World::FindRoomIndex(std::string_view name) const {
 }
 
 SfxLoop World::CurrentLoop() const {
-    switch (std::max(player_.charge, player_.saberCharge)) {
+    switch (player_.charge) {
         case 1: return SfxLoop::Charging;
         case 2: return SfxLoop::Charged;
         default: return SfxLoop::None;
     }
 }
 
-// 번쩍임·막기 번쩍임·표식·보스 샷 간격·브레이크와 폭발의 남은 틱을 줄인다. 샷·베기보다 먼저 돌아서 이번 틱에 생긴 번쩍임·표식·폭발·간격·브레이크는
+// 번쩍임·막기 번쩍임·표식·브레이크와 폭발, 플레이어 발사 간격의 남은 틱을 줄인다. 샷·베기보다 먼저 돌아서 이번 틱에 생긴 번쩍임·표식·폭발·간격·브레이크는
 // 온전한 틱 수만큼 남는다(히트스톱 중에는 돌지 않으므로 함께 멈춘다). 브레이크가 끝난 틱에는 게이지를 다 채우고 잡몹 스크립트에 Recovered 를 보내며,
 // 접촉 피해를 겹침이 풀릴 때까지 꺼 둔다(contactHeld, 이번 틱 피격 판정에서 겹치지 않았으면 풀린다)
 void World::UpdateEffects() {
+    if (player_.fireCooldownTicks > 0) {
+        --player_.fireCooldownTicks;
+    }
     for (Mob& mob : mobs_) {
         if (mob.flashTicks > 0) {
             --mob.flashTicks;
@@ -623,9 +626,6 @@ void World::UpdateEffects() {
         }
         if (mob.markTicks > 0) {
             --mob.markTicks;
-        }
-        if (mob.shotCooldownTicks > 0) {
-            --mob.shotCooldownTicks;
         }
         if (mob.breakTicks > 0 && --mob.breakTicks == 0) {
             mob.poise = mob.poiseMax;

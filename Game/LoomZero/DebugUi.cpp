@@ -413,7 +413,7 @@ void DebugUi::DrawPlayerTab(World& world) {
     ImGui::Text("Grounded: %s  Facing: %d  Wall sliding: %s", p.body.grounded ? "yes" : "no", p.body.facing, p.wallSliding ? "yes" : "no");
     ImGui::Text("HP: %d / %d", p.hp, kTuning.playerMaxHp);
     ImGui::Text("Hurt: %d  Invuln: %d  Dead: %d", p.hurtTicks, p.invulnTicks, p.deadTicks);
-    ImGui::Text("Dash: %d  Kick: %d  Charge: %d  Saber charge: %d  Swinging: %s", p.dashTicks, p.kickTicks, p.charge, p.saberCharge,
+    ImGui::Text("Dash: %d  Kick: %d  Charge: %d  Fire cooldown: %d  Swinging: %s", p.dashTicks, p.kickTicks, p.charge, p.fireCooldownTicks,
                 world.IsSwinging() ? "yes" : "no");
     ImGui::Text("Tick: %lld", static_cast<long long>(world.TickCount()));
 }

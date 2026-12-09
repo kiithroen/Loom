@@ -1,10 +1,12 @@
 // mark 장면: 고정한 작은 방(Rooms/Mark.txt)의 표적(Dummy)은 쏘지 않고 체력이 DUMMY_HP 다. START_TICK 턴부터 샷 키를 눌러 다 모이면 떼어 차지샷으로
-// 표식을 걸고, 표식이 걸리면 표적 피격 판정 앞 SLASH_GAP 안까지 걸어가 벤다(격발). 베기가 끝나면 그 자리에서 다시 모아 차지샷으로 표식을 걸고 기다린다.
-// 첫 표식이 걸린 틱부터 MARK_OFFSETS 틱 뒤, 격발한 틱과 그 히트스톱이 끝난 틱부터 BURST_OFFSETS 틱 뒤, 기다린 표식이 깜빡이는 구간(남은 틱이
-// markTicks 의 3분의 1 아래)에 든 틱부터 BLINK_OFFSETS 틱 뒤, 꺼진 틱부터 GONE_AFTER 틱 뒤를 찍는다(걸린 틱·격발한 틱은 판정 테두리와 함께).
-// MARK_OFFSETS·BLINK_OFFSETS 의 두 장은 간격이 조준 틀의 숨 쉬기(8틱)·깜빡임(4틱) 반주기라서 두 모습이 함께 나온다.
+// 표식을 걸고, 표식이 걸리면 표적 피격 판정 앞 SLASH_GAP 안까지 걸어가 땅 3연타를 한다. 1·2타는 표식을 터뜨리지 않고(남은 틱이 markHoldTicks 보다
+// 적으면 그만큼으로 늘린다) 3타가 터뜨린다. 베기가 끝나면 그 자리에서 다시 모아 차지샷으로 표식을 걸고 기다린다.
+// 첫 표식이 걸린 틱부터 MARK_OFFSETS 틱 뒤, 1·2타가 맞은 틱, 격발한 틱과 그 히트스톱이 끝난 틱부터 BURST_OFFSETS 틱 뒤, 기다린 표식이 깜빡이는
+// 구간(남은 틱이 markTicks 의 3분의 1 아래)에 든 틱부터 BLINK_OFFSETS 틱 뒤, 꺼진 틱부터 GONE_AFTER 틱 뒤를 찍는다(걸린 틱·1·2타가 맞은 틱·격발한
+// 틱은 판정 테두리와 함께). MARK_OFFSETS·BLINK_OFFSETS 의 두 장은 간격이 조준 틀의 숨 쉬기(8틱)·깜빡임(4틱) 반주기라서 두 모습이 함께 나온다.
 // 라벨은 틱, 표적의 표식 남은 틱과 체력, 버스터 충전 단계, 베는 중이면 애니메이션 태그(아니면 -), 움직임 표식이다.
-// TICK_LIMIT 안에 표식이 걸리지 않거나, 격발(MarkBurst 소리와 Mark 피해 기록)이 없거나, 기다린 표식이 정한 틱에 꺼지지 않으면 실패다
+// TICK_LIMIT 안에 표식이 걸리지 않거나, 1·2타가 맞은 틱에 표식이 터지거나 꺼지거나, 격발(MarkBurst 소리와 Mark 피해 기록)이 3타가 아니거나 없거나,
+// 기다린 표식이 정한 틱에 꺼지지 않으면 실패다
 script Mark
 {
     const int DUMMY_HP = 60;
@@ -15,7 +17,7 @@ script Mark
     const int[] BURST_OFFSETS = { 2, 5 };
     const int[] BLINK_OFFSETS = { 0, 4 };
     const int GONE_AFTER = 2;
-    const int TICK_LIMIT = 700;
+    const int TICK_LIMIT = 900;
 
     initial state Run
     {
@@ -35,11 +37,15 @@ script Mark
         }
     }
 
-    // 격발은 효과음으로 센다. 효과음 대기열은 넘치면 버리므로 Step 마다 비워 지난 Step 것만 본다
+    // 격발과 베기 명중은 효과음으로 센다. 효과음 대기열은 넘치면 버리므로 Step 마다 비워 지난 Step 것만 본다
     void Monitor()
     {
         int markTick = -1;         // 첫 표식이 걸린 틱
+        int lead1Tick = -1;        // 표식이 남은 표적을 1타·2타가 처음 맞힌 틱
+        int lead2Tick = -1;
+        bool leadKept = true;      // 1·2타가 맞은 틱마다 격발 없이 표식이 남았는지
         int burstTick = -1;        // 첫 격발 틱(MarkBurst 소리)
+        string burstTag = "";      // 격발 틱의 베기 태그
         bool burstDamage = false;  // 격발 틱에 Mark 피해 기록이 생겼는지
         int remarkTick = -1;       // 격발 뒤 다시 표식이 걸린 틱
         int blinkTick = -1;        // 다시 건 표식이 깜빡이는 구간에 든 틱
@@ -49,13 +55,29 @@ script Mark
         {
             wait 1;
             bool burst = StepSfxCount(Sfx.MarkBurst) > 0;
+            bool saberHit = StepSfxCount(Sfx.SaberHit) > 0;
+            string tag = SwingTag;
             int markNow = FirstMobPresent ? FirstMobMarkTicks : 0;
             int markTicks = TuningInt("markTicks");
             // 차지샷이 건 틱에는 표식이 markTicks 로 가득 차 있다(효과 틱이 샷보다 먼저 돈다)
             bool marked = MarkBeforeStep < markNow && markNow == markTicks;
+            bool lead = markTick >= 0 && burstTick < 0 && saberHit && (tag == "slash1" || tag == "slash2");
+            if (lead)
+            {
+                leadKept = leadKept && !burst && markNow > 0;
+                if (tag == "slash1" && lead1Tick < 0)
+                {
+                    lead1Tick = Tick;
+                }
+                if (tag == "slash2" && lead2Tick < 0)
+                {
+                    lead2Tick = Tick;
+                }
+            }
             if (burst && burstTick < 0 && markTick >= 0)
             {
                 burstTick = Tick;
+                burstTag = tag;
                 burstDamage = StepMarkDamage;
             }
             if (marked && markTick < 0)
@@ -75,7 +97,8 @@ script Mark
                 goneTick = Tick;
             }
             int burstStop = burstTick >= 0 ? burstTick + TuningInt("markBurstHitstopTicks") : -1;
-            bool shot = At(burstTick, 0) || At(goneTick, GONE_AFTER);
+            bool boxes = At(markTick, 0) || At(lead1Tick, 0) || At(lead2Tick, 0) || At(burstTick, 0);
+            bool shot = boxes || At(goneTick, GONE_AFTER);
             for (int i = 0; i < MARK_OFFSETS.Length; i++)
             {
                 shot = shot || At(markTick, MARK_OFFSETS[i]);
@@ -90,7 +113,7 @@ script Mark
             }
             if (shot)
             {
-                SetHitBoxes(At(markTick, 0) || At(burstTick, 0));
+                SetHitBoxes(boxes);
                 Capture("t{0} mark {1} dummy {2} charge {3} {4}{5}", Tick, FirstMobMarkTicks, FirstMobHp, PlayerCharge,
                         IsSwinging ? AnimTag : "-", Motion);
             }
@@ -99,25 +122,32 @@ script Mark
         // 효과 틱은 히트스톱 동안 멈추므로 다시 건 표식은 그 틱의 차지샷 히트스톱만큼 늦게, markTicks 틱 뒤에 꺼져야 한다
         int expectedGone = remarkTick >= 0 ? remarkTick + TuningInt("chargedShotHitstopTicks") + TuningInt("markTicks") : -1;
         Check("표식이 걸림", markTick >= 0);
+        Check("1타가 표식 남은 표적을 맞힘", lead1Tick >= 0);
+        Check("2타가 표식 남은 표적을 맞힘", lead2Tick >= 0);
+        Check("1·2타에 표식이 터지지 않고 남음", leadKept);
         Check("격발", burstTick >= 0);
+        Check("격발은 3타", burstTag == "slash3");
         Check("격발 틱에 Mark 피해 기록", burstDamage);
         Check("격발 뒤 표식을 다시 검", remarkTick >= 0);
         Check("다시 건 표식이 정한 틱에 꺼짐", goneTick == expectedGone);
         EndScene();
     }
 
-    // 샷 키를 눌러 버스터가 다 모이면 떼어 차지샷을 쏘고, 표식이 걸리면 표적 앞까지 걸어가 한 번 벤다. 베기와 히트스톱이 끝나면 그 자리에서
-    // 다시 모아 쏘고 그 뒤로는 아무것도 누르지 않는다. 턴마다 입력을 모두 놓고 그 턴의 입력만 다시 정한다
+    // 샷 키를 눌러 버스터가 다 모이면 떼어 차지샷을 쏘고, 표식이 걸리면 표적 앞까지 걸어가 땅 3연타를 한다(첫 틱에 1타를 누르고 1·2타가 도는 동안
+    // 한 번씩 다시 누른다). 3타와 히트스톱이 끝나면 그 자리에서 다시 모아 쏘고 그 뒤로는 아무것도 누르지 않는다. 턴마다 입력을 모두 놓고 그 턴의
+    // 입력만 다시 정한다
     void Bot()
     {
         const int CHARGE = 0;
         const int WAIT_MARK = 1;
         const int APPROACH = 2;
-        const int SLASH = 3;
+        const int COMBO = 3;
         const int RECHARGE = 4;
         const int IDLE = 5;
         int phase = CHARGE;
-        bool holding = false;  // 샷 키를 누르고 있는지
+        bool holding = false;      // 샷 키를 누르고 있는지
+        string pressedFor = "";    // 3연타: 이어 베기를 누른 태그
+        bool sawFinish = false;    // 3연타: 3타가 나왔는지
         while (true)
         {
             ClearInput();
@@ -157,12 +187,19 @@ script Mark
                     else
                     {
                         Press(Button.Attack);
-                        phase = SLASH;
+                        phase = COMBO;
                     }
                 }
-                else if (phase == SLASH)
+                else if (phase == COMBO)
                 {
-                    if (!IsSwinging && HitstopTicks == 0)
+                    string tag = SwingTag;
+                    if (HitstopTicks == 0 && (tag == "slash1" || tag == "slash2") && pressedFor != tag)
+                    {
+                        pressedFor = tag;
+                        Press(Button.Attack);
+                    }
+                    sawFinish = sawFinish || tag == "slash3";
+                    if (sawFinish && !IsSwinging && HitstopTicks == 0)
                     {
                         phase = RECHARGE;
                     }

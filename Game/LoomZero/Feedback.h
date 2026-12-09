@@ -29,9 +29,8 @@ struct Dust {
     int ticks = 0;   // 남은 틱
 };
 
-// 맞힌 자리 불꽃의 종류. 세이버 명중, 일반 샷 명중, 차지샷 명중, 막는 잡몹에 튕긴 샷, 베어 지운 적 탄, 세이버에 터진 표식,
-// 보스 샷 간격 안이라 피해 없이 사라진 일반 샷(약한 불꽃)
-enum class HitSparkKind : uint8_t { Saber, Shot, ChargedShot, Deflect, Cut, MarkBurst, Fizzle };
+// 맞힌 자리 불꽃의 종류. 세이버 명중, 일반 샷 명중, 차지샷 명중, 막는 잡몹에 튕긴 샷, 베어 지운 적 탄, 세이버에 터진 표식
+enum class HitSparkKind : uint8_t { Saber, Shot, ChargedShot, Deflect, Cut, MarkBurst };
 
 // 맞힌 자리에 잠깐 남는 불꽃. 그리기 전용이고 폭발과 같은 수명 규칙을 따른다(효과 틱이 줄이고, 히트스톱 중에는 멈춘다)
 struct HitSpark {

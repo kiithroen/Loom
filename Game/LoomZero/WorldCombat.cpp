@@ -11,10 +11,35 @@
 namespace loomzero {
 using namespace detail;
 
-// 바라보는 쪽 몸통 바로 옆, 버스터 높이(BusterY)에 샷을 낸다. 일반 샷은 화면에 maxShots 발이 있으면 나가지 않고,
-// 차지샷은 모은 것을 잃지 않게 그 제한을 받지 않는다. 머즐 플래시는 낸 틱을 적어 두고 렌더러가 지난 틱 수로 그린다
-// (효과 틱보다 먼저 쏘아도 정한 틱 수만큼 그려진다)
+// 발사 간격(fireCooldownTicks)이 남았으면 샷을 내지 않고 기억해 둔다. 기억은 한 발이라 이미 있으면 차지샷 쪽을 남기고,
+// 간격이 끝나는 틱에 FireQueuedShot 이 낸다. 간격이 끝났으면 FireNow 로 바로 낸다
 bool World::Fire(Player& player, bool charged) {
+    if (player.fireCooldownTicks > 0) {
+        if (charged || player.queuedShot == QueuedShot::None) {
+            player.queuedShot = charged ? QueuedShot::Charged : QueuedShot::Normal;
+        }
+        return false;
+    }
+    return FireNow(player, charged);
+}
+
+// 기억한 샷은 발사 간격이 끝난 틱에 낸다. 스크립트가 샷 누름을 받지 않는 동안(베기·맞음)이나 쓰러져 있으면 내지 않고 버린다
+void World::FireQueuedShot() {
+    Player& p = player_;
+    if (p.queuedShot == QueuedShot::None || p.fireCooldownTicks > 0) {
+        return;
+    }
+    const bool charged = p.queuedShot == QueuedShot::Charged;
+    p.queuedShot = QueuedShot::None;
+    if (p.deadTicks == 0 && p.hurtTicks == 0 && !IsSwinging()) {
+        FireNow(p, charged);
+    }
+}
+
+// 바라보는 쪽 몸통 바로 옆, 버스터 높이(BusterY)에 샷을 낸다. 일반 샷은 화면에 maxShots 발이 있으면 나가지 않고(간격도 채우지 않는다),
+// 차지샷은 모은 것을 잃지 않게 그 제한을 받지 않는다. 나가면 발사 간격을 shotFireInterval 로 채운다. 머즐 플래시는 낸 틱을 적어 두고
+// 렌더러가 지난 틱 수로 그린다(효과 틱보다 먼저 쏘아도 정한 틱 수만큼 그려진다)
+bool World::FireNow(Player& player, bool charged) {
     if (!charged) {
         const auto normal = std::count_if(shots_.begin(), shots_.end(), [](const Shot& s) { return !s.charged; });
         if (normal >= kTuning.maxShots) {
@@ -31,6 +56,7 @@ bool World::Fire(Player& player, bool charged) {
     shot.charged = charged;
     shot.startX = shot.x;
     shots_.push_back(shot);
+    player.fireCooldownTicks = kTuning.shotFireInterval;
     player.muzzleTick = tick_;
     player.muzzleCharged = charged;
     feedback_.EmitSfx(charged ? Sfx::ChargedShot : Sfx::Shot);
@@ -51,9 +77,7 @@ bool World::OutOfView(float x, float y, float radius) const {
 // 소리로 막힌 것을 보이고, 차지샷은 차지샷 불꽃과 명중 소리를 낸다. 튕겨 나간 샷은 기믹에도 닿지 않는다. 남은 샷은 잡몹 표 순서로
 // 피격 판정(MobHurtBox)과 처음 겹친 살아 있는 잡몹 하나를 맞히고 사라진다. 그 잡몹의 막기가 막으면(GuardBlocksShot) 피해 없이 뒤쪽 위로 튕겨 나가고
 // 잡몹 스크립트에 Guarded(Shot·ChargedShot)를 보낸다. 튕김 불꽃은 All 막기면 닿은 자리, Front 막기면 방패 면(보는 쪽 피격 판정 끝)에 둔다. 튕긴 샷은 잡몹을 더 맞히지 않는다.
-// 맞히거나 튕기면 닿은 자리에 불꽃을 남기고, 차지샷이 맞히면 히트스톱과 약한 흔들림을 건다(일반 샷은 걸지 않는다).
-// 보스는 일반 샷 피해를 bossShotHitInterval 틱에 한 번만 받는다. 피해를 받으면 간격(shotCooldownTicks)을 채우고, 간격 안에 맞은 일반 샷은
-// 피해·번쩍임·소리 없이 닿은 자리에 약한 불꽃(Fizzle)만 남기고 사라진다. 차지샷은 간격과 상관없이 맞고 간격도 건드리지 않는다.
+// 맞히거나 튕기면 닿은 자리에 불꽃을 남기고, 차지샷이 맞히면 히트스톱과 약한 흔들림을 건다(일반 샷은 걸지 않는다). 보스도 잡몹과 같이 맞는다.
 // 차지샷에 맞고 살아남은 잡몹에는 표식을 건다(기능 토글 markBurst).
 // 장갑 잡몹은 맞는 부위(MobHurtRegion)가 피격 판정을 갈음하고, 맞는 부위와 겹치지 않은 채 몸통에 닿은 샷은 피해 없이 닿은 자리에 튕김 불꽃을 남기고
 // 튕겨 나간다(막기처럼 뒤쪽 위로, Guarded 이벤트는 없다). 맞는 부위가 몸통과 겹치면 맞는 부위가 먼저다.
@@ -93,13 +117,7 @@ void World::MoveShots() {
                     shot.vx = -shot.vx;
                     shot.vy = -std::fabs(shot.vx);
                     shot.deflected = true;
-                } else if (mob.boss && !shot.charged && mob.shotCooldownTicks > 0) {
-                    feedback_.AddHitSpark(hurt, shot.x, shot.y, HitSparkKind::Fizzle, dir);
-                    gone = true;
                 } else {
-                    if (mob.boss && !shot.charged) {
-                        mob.shotCooldownTicks = kTuning.bossShotHitInterval;
-                    }
                     if (shot.charged) {
                         feedback_.Hitstop(kTuning.chargedShotHitstopTicks);
                         feedback_.AddShake(kTuning.shakeLightPx, kTuning.shakeLightTicks);
@@ -147,12 +165,13 @@ void World::MoveEnemyShots() {
 
 // 베기 상자와 잡몹 피격 판정(MobHurtBox)이 겹치면 맞는다. 상자들은 지난 틱 끝에 그린 프레임으로 잰다(자리는 이번 틱 물리 뒤 몸통 기준). 쓰러진 잡몹 칸은 다 돈 뒤 Compact 로 걷어 낸다.
 // 맞은 잡몹은 인스턴스 번호로 적어 두어 같은 베기의 다음 프레임에서 다시 맞지 않는다. 맞힐 때마다 불꽃을 남기고 베기 피해에 비례한
-// 히트스톱을 걸며, 차지 베기면 약하게 흔든다. 표식이 남은 잡몹이면 베기 피해 뒤 표식을 터뜨린다(MarkBurst). 잡몹보다 먼저 상자에 닿은 적 탄을 지운다.
+// 히트스톱을 건다. 표식이 남은 잡몹은 땅 콤보 3타(kComboFinishTag)면 베기 피해 뒤 표식을 터뜨리고(MarkBurst), 1·2타(kComboLeadTags)면
+// 살아남았을 때 남은 틱을 markHoldTicks 까지 늘리며, 공중·대시·벽 베기는 건드리지 않는다. 잡몹보다 먼저 상자에 닿은 적 탄을 지운다.
 // 피해가 있는 베기는 잡몹보다 먼저 상자에 닿은 Solid 기믹에 기믹 표 순서로 Struck(Slash)을 보낸다. 같은 베기는 기믹마다 한 번(인스턴스 번호로 적는다)이고,
 // 닿은 자리에 세이버 불꽃과 세이버 명중 소리를 낸다(히트스톱은 걸지 않는다).
 // 잡몹의 Front 막기가 막는 베기(GuardBlocksSlash)는 피해·히트스톱·표식 격발 없이 방패 면(보는 쪽 피격 판정 끝)에 튕김 불꽃과 튕김 소리를 내고
 // 잡몹 스크립트에 Guarded(Slash)를 보낸다. 맞은 잡몹과 같이 인스턴스 번호를 적으므로 한 베기는 한 번만 막히고 이벤트도 한 번 간다.
-// 땅 콤보 마지막 타(kComboFinishTag)와 차지 베기는 맞고 살아남은 잡몹의 브레이크 게이지를 깎는다(표식 격발이 깎는 것은 MarkBurst 가 한다).
+// 땅 콤보 마지막 타(kComboFinishTag)는 맞고 살아남은 잡몹의 브레이크 게이지를 깎는다(표식 격발이 깎는 것은 MarkBurst 가 한다).
 // 장갑 잡몹은 맞는 부위(MobHurtRegion)와 겹칠 때만 맞고, 맞는 부위가 없거나 겹치지 않으면 막지도 적어 두지도 않고 지나간다(피해·불꽃 없음)
 void World::PlayerAttack() {
     Player& p = player_;
@@ -200,20 +219,16 @@ void World::PlayerAttack() {
         feedback_.AddHitSpark(hurt, (std::max(Left(box), Left(hurt)) + std::min(Right(box), Right(hurt))) * 0.5f, overlapY,
                               HitSparkKind::Saber, p.body.facing);
         feedback_.Hitstop(kTuning.saberHitstopTicks + p.swing.damage * kTuning.saberHitstopPerDamage);
-        if (p.swing.tag == kChargeSlashTag) {
-            feedback_.AddShake(kTuning.shakeLightPx, kTuning.shakeLightTicks);
-        }
         const bool marked = mobs_[i].markTicks > 0;
+        const bool finish = p.swing.tag == kComboFinishTag;
         bool died = HitMob(i, p.swing.damage, DamageSource::Saber);
-        if (!died) {
-            if (p.swing.tag == kComboFinishTag) {
-                DamagePoise(mobs_[i], kTuning.poiseComboFinish);
-            } else if (p.swing.tag == kChargeSlashTag) {
-                DamagePoise(mobs_[i], kTuning.poiseChargeSlash);
-            }
+        if (!died && finish) {
+            DamagePoise(mobs_[i], kTuning.poiseComboFinish);
         }
-        if (marked) {
+        if (marked && finish) {
             died = MarkBurst(i, hurt, died);
+        } else if (marked && !died && IsComboLeadTag(p.swing.tag)) {
+            mobs_[i].markTicks = std::max(mobs_[i].markTicks, kTuning.markHoldTicks);
         }
         killed = died || killed;
     }
@@ -475,7 +490,8 @@ void World::KillPlayer(float explosionX, float explosionY) {
     p.dashJump = false;
     p.wallSliding = false;
     p.charge = 0;
-    p.saberCharge = 0;
+    p.fireCooldownTicks = 0;
+    p.queuedShot = QueuedShot::None;
     p.swing = {};
     p.anim.scripted = AnimOverride::None;
     p.deadTicks = kTuning.respawnTicks;

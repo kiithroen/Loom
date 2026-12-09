@@ -243,7 +243,7 @@ int main(int argc, char** argv) {
         audio.SetPaused(true);
     };
 #ifdef LOOM_DEV
-    // 부하 시험을 띄운 베기 누름. 뗄 때까지 세이버 충전으로 넘기지 않는다
+    // 부하 시험을 띄운 베기 누름. 뗄 때까지 누르지 않은 것으로 쳐서 스크립트에 뗀 이벤트(AttackReleased)도 가지 않는다
     bool stressAttackHeld = false;
 #endif
     hooks.onTick = [&](const framework::InputState& input) {

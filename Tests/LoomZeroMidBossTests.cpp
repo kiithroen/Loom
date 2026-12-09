@@ -209,7 +209,7 @@ ShotOutcome FireAndFollow(loomzero::World& world, const loomzero::Input& input, 
     for (int t = 0; t < kTickLimit; ++t) {
         out.deflectSfx += CountSfx(sfx, loomzero::Sfx::Deflect);
         out.deflectSparks += static_cast<int>(NewSparks(world, loomzero::HitSparkKind::Deflect).size());
-        const bool hit = !NewSparks(world, loomzero::HitSparkKind::Shot).empty() || !NewSparks(world, loomzero::HitSparkKind::Fizzle).empty();
+        const bool hit = !NewSparks(world, loomzero::HitSparkKind::Shot).empty();
         loomzero::HitBox region;
         if (out.deflectSparks > 0 || hit || live() == 0) {
             out.deflected = out.deflectSparks > 0 && !world.Shots().empty() && world.Shots().back().deflected;
@@ -448,7 +448,7 @@ bool RunMidBossCoreTest(std::string& reason) {
         reason = "서서 쏜 샷이 코어 높이에 닿거나 점프한 버스터 높이가 코어에 닿지 않는다";
         return false;
     }
-    for (std::string_view tag : {"slash1", "slash2", "slash3", "dashslash", "chargeslash"}) {
+    for (std::string_view tag : {"slash1", "slash2", "slash3", "dashslash"}) {
         loomzero::HitBox box;
         if (!StandingSlashBox(world, tag, 0.0f, box) || Top(box) <= Bottom(core)) {
             reason = "땅 베기 " + std::string(tag) + " 상자가 코어 높이에 닿는다";
