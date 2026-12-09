@@ -3,6 +3,9 @@
 // 한 턴은 장면 런타임의 Tick 한 번이고 월드 Step 바로 전에 돈다. 그래서 턴은 지난 Step 뒤의 월드를 보고, 턴에서 정한 입력은 다음 Step 에 들어간다
 #pragma once
 
+#include <algorithm>
+#include <array>
+#include <cstddef>
 #include <functional>
 #include <optional>
 #include <span>
@@ -10,12 +13,45 @@
 #include <string_view>
 #include <vector>
 
-#include "CaptureCommon.h"
 #include "Loom/Host.h"
 #include "Loom/Proto.h"
 #include "Loom/Value.h"
+#include "World.h"
 
 namespace capture {
+
+// Step 바로 전에 잰 월드 값. 장면 스크립트 호스트가 월드를 한 Step 진행할 때마다 잰다
+struct StepBefore {
+    int hp = 0;
+    bool dead = false;
+    loomzero::TransitionPhase phase = loomzero::TransitionPhase::None;
+    size_t explosions = 0;
+    int dodgeInvuln = 0;
+    std::ptrdiff_t charged = 0;  // 화면의 차지샷 수
+    int mark = 0;                // 첫 잡몹의 표식 남은 틱(잡몹이 없으면 0)
+    int flash = 0;               // 잡몹 번쩍임 남은 틱의 합
+
+    static StepBefore Take(const loomzero::World& world);
+};
+
+// Step 하나에서 일어난 일. killed 는 폭발이 늘었는지, hit 는 쓰러졌거나 잡몹 번쩍임 합이 늘었는지다
+struct StepEvents {
+    bool hit = false;
+    bool killed = false;
+};
+StepEvents MeasureStep(const StepBefore& before, const loomzero::World& world);
+// 화면 라벨 끝에 붙이는 움직임 표식: " D" 대시(대시 점프 포함), " W" 벽 미끄럼, " X" 베는 중, 문 전환 중이면 " O" 열림·" S" 스크롤·" C" 닫힘.
+// 뒤의 것이 앞의 것을 덮고, 없으면 빈 문자열이다
+const char* MotionMark(const loomzero::World& world);
+// 전환 스크롤을 찍을 틱인지: 스크롤의 첫 틱부터 일정 틱마다, 그리고 전환이 끝난 틱. phaseBefore 는 지난 Step 전의 전환 단계다
+bool IsScrollShot(const loomzero::World& world, loomzero::TransitionPhase phaseBefore);
+
+// 바라보는 쪽 앞에서 가장 가까운 살아 있는 잡몹 몸통까지의 틈(픽셀). 높이가 겹치는 잡몹만 보고, 없으면 큰 값이다
+float GapToMobAhead(const loomzero::World& world);
+// 지금 방의 첫 살아 있는 잡몹. 없으면 nullptr
+const loomzero::Mob* FirstMob(const loomzero::World& world);
+// 이름이 name 인 방의 side 쪽(-1 왼쪽, 1 오른쪽) 문 앞으로 옮기고 그 자리를 다시 시작 자리로 삼는다. 방이나 그쪽 문이 없으면 false
+bool WarpToDoor(loomzero::World& world, std::string_view name, int side);
 
 // 장면 스크립트 폴더(게임 폴더 아래)와 그 아래 고정 방 폴더. 고정 방은 "<스크립트 이름>.txt" 이고 방 이름이 스크립트 이름이다
 inline constexpr std::string_view kSceneScriptDir = "CaptureScenes";

@@ -15,6 +15,9 @@
 namespace capture {
 namespace {
 
+// 전환 스크롤을 찍는 간격(틱)
+constexpr int kScrollCaptureEvery = 16;
+
 // 스크립트의 Button enum. 값은 순서대로 0 부터다
 enum class Button { Jump, Dash, Shot, Attack, Down, Count };
 constexpr std::array<std::string_view, static_cast<size_t>(Button::Count)> kButtonNames{"Jump", "Dash", "Shot", "Attack", "Down"};
@@ -50,6 +53,97 @@ double EnemyShotGapAhead(const loomzero::World& world, float right) {
 }
 
 }  // namespace
+
+StepBefore StepBefore::Take(const loomzero::World& world) {
+    StepBefore b;
+    const loomzero::Player& player = world.PlayerState();
+    b.hp = player.hp;
+    b.dead = player.deadTicks > 0;
+    b.phase = world.CurrentTransition().phase;
+    b.explosions = world.Explosions().size();
+    b.dodgeInvuln = player.dodgeInvulnTicks;
+    b.charged = std::count_if(world.Shots().begin(), world.Shots().end(), [](const loomzero::Shot& s) { return s.charged; });
+    b.mark = FirstMob(world) != nullptr ? FirstMob(world)->markTicks : 0;
+    for (const loomzero::Mob& mob : world.Mobs()) {
+        b.flash += mob.flashTicks;
+    }
+    return b;
+}
+
+StepEvents MeasureStep(const StepBefore& before, const loomzero::World& world) {
+    int flash = 0;
+    for (const loomzero::Mob& mob : world.Mobs()) {
+        flash += mob.flashTicks;
+    }
+    StepEvents events;
+    events.killed = world.Explosions().size() > before.explosions;
+    events.hit = events.killed || flash > before.flash;
+    return events;
+}
+
+const char* MotionMark(const loomzero::World& world) {
+    const loomzero::Player& player = world.PlayerState();
+    const char* motion = player.dashTicks > 0 || player.dashJump ? " D" : (player.wallSliding ? " W" : "");
+    if (world.IsSwinging()) {
+        motion = " X";
+    }
+    switch (world.CurrentTransition().phase) {
+        case loomzero::TransitionPhase::Opening: motion = " O"; break;
+        case loomzero::TransitionPhase::Scrolling: motion = " S"; break;
+        case loomzero::TransitionPhase::Closing: motion = " C"; break;
+        case loomzero::TransitionPhase::None: break;
+    }
+    return motion;
+}
+
+bool IsScrollShot(const loomzero::World& world, loomzero::TransitionPhase phaseBefore) {
+    const loomzero::Transition& transition = world.CurrentTransition();
+    return (transition.phase == loomzero::TransitionPhase::Scrolling && transition.tick % kScrollCaptureEvery == 1) ||
+           (phaseBefore != loomzero::TransitionPhase::None && transition.phase == loomzero::TransitionPhase::None);
+}
+
+// 바라보는 쪽 앞에서 가장 가까운 살아 있는 잡몹 몸통까지의 틈(픽셀). 높이가 겹치는 잡몹만 보고, 없으면 큰 값이다
+float GapToMobAhead(const loomzero::World& world) {
+    const loomzero::Body& p = world.PlayerState().body;
+    float best = 1.0e9f;
+    for (const loomzero::Mob& mob : world.Mobs()) {
+        const loomzero::Body& m = mob.body;
+        if (loomzero::Bottom(m) <= loomzero::Top(p) || loomzero::Top(m) >= loomzero::Bottom(p)) {
+            continue;
+        }
+        const float gap = p.facing > 0 ? loomzero::Left(m) - loomzero::Right(p) : loomzero::Left(p) - loomzero::Right(m);
+        if (gap >= -m.w) {
+            best = std::min(best, gap);
+        }
+    }
+    return best;
+}
+
+// 지금 방의 첫 살아 있는 잡몹. 없으면 nullptr
+const loomzero::Mob* FirstMob(const loomzero::World& world) {
+    auto it = world.Mobs().begin();
+    return it != world.Mobs().end() ? &*it : nullptr;
+}
+
+// 이름이 name 인 방의 side 쪽(-1 왼쪽, 1 오른쪽) 문 앞으로 옮기고 그 자리를 다시 시작 자리로 삼는다. 방이나 그쪽 문이 없으면 false
+bool WarpToDoor(loomzero::World& world, std::string_view name, int side) {
+    const auto& rooms = world.Rooms();
+    for (size_t i = 0; i < rooms.size(); ++i) {
+        const loomzero::Room& room = rooms[i];
+        const loomzero::Door* door = room.name == name ? room.DoorOn(side) : nullptr;
+        if (door == nullptr) {
+            continue;
+        }
+        // 몸통 옆면을 문 칸의 안쪽 면에, 발을 문 아래끝 바로 아래 칸의 윗면에 둔다
+        const float w = loomzero::kTuning.playerWidth;
+        const float x = side < 0 ? framework::CenterFromMinEdge(framework::TileOrigin(1, loomzero::kTileSize), w)
+                                 : framework::CenterFromMaxEdge(framework::TileOrigin(room.width - 1, loomzero::kTileSize), w);
+        const float feet = framework::TileOrigin(door->ty1 + 1, loomzero::kTileSize);
+        world.WarpTo(static_cast<int>(i), x, feet - loomzero::kTuning.playerHeight * 0.5f);
+        return true;
+    }
+    return false;
+}
 
 SceneHost::SceneHost(loomzero::World& world, loom::Host& host) : world_(world) { Register(host); }
 
@@ -193,6 +287,111 @@ void SceneHost::Register(loom::Host& host) {
     host.Property("ShakeX", [this]() -> double { return std::round(world_.Shake().Offset().x); });
     host.Property("ShakeY", [this]() -> double { return std::round(world_.Shake().Offset().y); });
     host.Property("HitstopTicks", [this]() -> int64_t { return world_.HitstopTicks(); });
+
+    // 플레이어 몸통(월드 픽셀). PlayerY 는 가운데 y, PlayerTop·PlayerFeetY 는 위·아래 끝 y, PlayerRight 는 오른쪽 끝 x, PlayerFacing 은
+    // 바라보는 쪽(-1 왼쪽, 1 오른쪽), PlayerDeadTicks 는 쓰러진 뒤 다시 시작까지 남은 틱(살아 있으면 0)이다
+    host.Property("PlayerY", [this]() -> double { return world_.PlayerState().body.y; });
+    host.Property("PlayerTop", [this]() -> double { return loomzero::Top(world_.PlayerState().body); });
+    host.Property("PlayerFeetY", [this]() -> double { return loomzero::Bottom(world_.PlayerState().body); });
+    host.Property("PlayerRight", [this]() -> double { return loomzero::Right(world_.PlayerState().body); });
+    host.Property("PlayerFacing", [this]() -> int64_t { return world_.PlayerState().body.facing; });
+    host.Property("PlayerDeadTicks", [this]() -> int64_t { return world_.PlayerState().deadTicks; });
+
+    // 방과 화면 크기(월드 픽셀). RoomName·RoomWidth·RoomHeight 는 지금 방, RoomHasBackdrop 은 지금 방이 원경이 있는 야외 방인지,
+    // InTransition 은 문 전환(열림·스크롤·닫힘) 중인지, TileSize 는 칸 크기, ViewWidth·ViewHeight 는 카메라가 비추는 화면 크기다
+    host.Property("RoomName", [this]() -> std::string_view { return world_.CurrentRoom().name; });
+    host.Property("RoomWidth", [this]() -> double { return world_.CurrentRoom().PixelWidth(); });
+    host.Property("RoomHeight", [this]() -> double { return world_.CurrentRoom().PixelHeight(); });
+    host.Property("RoomHasBackdrop", [this]() { return !world_.CurrentRoom().backdrop.empty(); });
+    host.Property("InTransition", [this]() { return world_.CurrentTransition().phase != loomzero::TransitionPhase::None; });
+    host.Property("TileSize", []() -> int64_t { return loomzero::kTileSize; });
+    host.Property("ViewWidth", []() -> int64_t { return loomzero::kVirtualWidth; });
+    host.Property("ViewHeight", []() -> int64_t { return loomzero::kViewHeight; });
+
+    // 로직 카메라(월드 픽셀). CameraY 는 CameraX 와 짝이고, CameraLead 는 선행 오프셋(바라보는 쪽 크기가 양수, 반대쪽이면 음수)이다.
+    // CameraFollowsLead 는 카메라가 고정 구역 밖에서 (몸통 x + 선행 오프셋, 몸통 y)를 화면 가운데에 두고 방 끝에서 자른 자리에 있는지다.
+    // CameraLockZone 은 지금 든 고정 구역 번호(없으면 -1), CameraLockBlending 은 구역 카메라로 섞는 중인지, CameraLockCount 는 지금 방의 고정 구역 수다.
+    // CameraLockX·Y·Width·Height(zone) 는 지금 방 zone 번 고정 구역 사각형(월드 픽셀)이고 없는 번호는 런타임 오류다
+    host.Property("CameraY", [this]() -> int64_t { return world_.CameraY(); });
+    host.Property("CameraLead", [this]() -> double { return world_.CameraLead(); });
+    host.Property("CameraFollowsLead", [this]() {
+        const loomzero::Body& b = world_.PlayerState().body;
+        const loomzero::Room& room = world_.CurrentRoom();
+        const auto axis = [](float center, float roomSize, float view) {
+            const float pos = center - view * 0.5f;
+            return framework::SnapToPixel(roomSize >= view ? std::clamp(pos, 0.0f, roomSize - view) : roomSize - view);
+        };
+        return world_.CameraLockZone() < 0 &&
+               world_.CameraX() == axis(b.x + world_.CameraLead(), room.PixelWidth(), static_cast<float>(loomzero::kVirtualWidth)) &&
+               world_.CameraY() == axis(b.y, room.PixelHeight(), static_cast<float>(loomzero::kViewHeight));
+    });
+    host.Property("CameraLockZone", [this]() -> int64_t { return world_.CameraLockZone(); });
+    host.Property("CameraLockBlending", [this]() { return world_.CameraLockBlending(); });
+    host.Property("CameraLockCount", [this]() -> int64_t { return static_cast<int64_t>(world_.CurrentRoom().cameraLocks.size()); });
+    const auto lockField = [this](const char* name, int loomzero::CameraLock::*member) {
+        return [this, name, member](loom::HostCall& call) -> std::optional<std::string> {
+            const auto& locks = world_.CurrentRoom().cameraLocks;
+            const int64_t zone = call.args[0].integer;
+            if (zone < 0 || zone >= static_cast<int64_t>(locks.size())) {
+                return std::string(name) + ": 고정 구역 " + std::to_string(zone) + " 이 없다(구역 " + std::to_string(locks.size()) + "개)";
+            }
+            const int value = locks[static_cast<size_t>(zone)].*member;
+            call.result = loom::Value::Int(value * loomzero::kTileSize);
+            return std::nullopt;
+        };
+    };
+    host.Add({"CameraLockX(zone)", {loom::HostType::Int}, false, loom::HostType::Int, lockField("CameraLockX", &loomzero::CameraLock::tx)});
+    host.Add({"CameraLockY(zone)", {loom::HostType::Int}, false, loom::HostType::Int, lockField("CameraLockY", &loomzero::CameraLock::ty)});
+    host.Add({"CameraLockWidth(zone)", {loom::HostType::Int}, false, loom::HostType::Int,
+              lockField("CameraLockWidth", &loomzero::CameraLock::w)});
+    host.Add({"CameraLockHeight(zone)", {loom::HostType::Int}, false, loom::HostType::Int,
+              lockField("CameraLockHeight", &loomzero::CameraLock::h)});
+
+    // 그리기 카메라(연출 줌·초점). ViewZoom 은 배율, ViewX·ViewY 는 화면 왼쪽 위(월드 픽셀)이고, ViewOnLogicCamera 는 연출이 없어
+    // 배율 1 에 로직 카메라(CameraX, CameraY)와 같은 자리인지다. ZoomCamera 는 배율을 ticks 틱 동안 옮기고(0 이면 바로),
+    // FocusCamera 는 화면 가운데를 월드 (x, y) 로 ticks 틱 동안 옮기며, FollowCamera 는 ticks 틱 동안 다시 로직 카메라를 따라간다
+    host.Property("ViewZoom", [this]() -> double { return world_.ViewCamera().zoom; });
+    host.Property("ViewX", [this]() -> double { return world_.ViewCamera().x; });
+    host.Property("ViewY", [this]() -> double { return world_.ViewCamera().y; });
+    host.Property("ViewOnLogicCamera", [this]() {
+        const loomzero::RenderCamera cam = world_.ViewCamera();
+        return cam.zoom == 1.0f && cam.x == static_cast<float>(world_.CameraX()) && cam.y == static_cast<float>(world_.CameraY());
+    });
+    host.Bind("ZoomCamera(zoom, ticks)", [this](double zoom, int64_t ticks) {
+        world_.ZoomCamera(static_cast<float>(zoom), static_cast<int>(ticks));
+    });
+    host.Bind("FocusCamera(x, y, ticks)", [this](double x, double y, int64_t ticks) {
+        world_.FocusCamera(static_cast<float>(x), static_cast<float>(y), static_cast<int>(ticks));
+    });
+    host.Bind("FollowCamera(ticks)", [this](int64_t ticks) { world_.FollowCamera(static_cast<int>(ticks)); });
+
+    // 체크포인트(지금 방의 index 번). CheckpointCount 는 지금 방의 체크포인트 수, CheckpointActive 는 켜졌는지, CheckpointSpotX·FeetY 는
+    // 다시 시작 자리(몸통 가운데 x, 발 높이, 월드 픽셀)이고 없는 번호는 런타임 오류다. RetryCount 는 쓰러져 다시 시작한 횟수다
+    host.Property("CheckpointCount", [this]() -> int64_t { return static_cast<int64_t>(world_.CurrentRoom().checkpoints.size()); });
+    host.Bind("CheckpointActive(index)", [this](int64_t index) { return world_.CheckpointActive(world_.CurrentRoomIndex(), static_cast<int>(index)); });
+    const auto spotField = [this](const char* name, bool feet) {
+        return [this, name, feet](loom::HostCall& call) -> std::optional<std::string> {
+            const auto& points = world_.CurrentRoom().checkpoints;
+            const int64_t index = call.args[0].integer;
+            if (index < 0 || index >= static_cast<int64_t>(points.size())) {
+                return std::string(name) + ": 체크포인트 " + std::to_string(index) + " 이 없다(체크포인트 " + std::to_string(points.size()) + "개)";
+            }
+            const loomzero::Checkpoint& cp = points[static_cast<size_t>(index)];
+            call.result = loom::Value::Float(feet ? cp.SpotFeetY() : cp.SpotX());
+            return std::nullopt;
+        };
+    };
+    host.Add({"CheckpointSpotX(index)", {loom::HostType::Int}, false, loom::HostType::Float, spotField("CheckpointSpotX", false)});
+    host.Add({"CheckpointSpotFeetY(index)", {loom::HostType::Int}, false, loom::HostType::Float, spotField("CheckpointSpotFeetY", true)});
+    host.Property("RetryCount", [this]() -> int64_t { return world_.RetryCount(); });
+    host.Bind("SetPlayerHp(hp)", [this](int64_t hp) { world_.SetPlayerHp(static_cast<int>(hp)); });
+
+    // 지금 방의 첫 살아 있는 잡몹 몸통 가운데(월드 픽셀, 없으면 0)와 왼쪽으로 날아가는 플레이어 샷 수
+    host.Property("FirstMobX", [this]() -> double { return FirstMob(world_) != nullptr ? FirstMob(world_)->body.x : 0.0f; });
+    host.Property("FirstMobY", [this]() -> double { return FirstMob(world_) != nullptr ? FirstMob(world_)->body.y : 0.0f; });
+    host.Property("LeftwardShotCount", [this]() -> int64_t {
+        return std::count_if(world_.Shots().begin(), world_.Shots().end(), [](const loomzero::Shot& s) { return s.vx < 0.0f; });
+    });
 
     host.Property("PlayerDead", [this]() { return world_.PlayerState().deadTicks > 0; });
     // 저스트 대시: 남은 회피 창·성공 무적(판정 수)·창이 다시 열리기까지 남은 틱

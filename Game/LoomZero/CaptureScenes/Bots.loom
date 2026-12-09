@@ -1,4 +1,4 @@
-// 캡처 장면 스크립트가 함께 쓰는 봇 도우미. 월드는 캡처 호스트 함수로 읽고, 입력을 정하는 논리만 여기 둔다.
+// 캡처 장면 스크립트가 함께 쓰는 봇·찍기 도우미. 월드는 캡처 호스트 함수로 읽고, 입력을 정하는 논리와 여러 장면이 같이 쓰는 라벨만 여기 둔다.
 // 한 턴은 월드 Step 바로 전에 돌고 지난 Step 뒤의 월드를 본다. 턴에서 정한 입력은 Step Tick+1 에 들어간다
 
 // 달리기 봇은 이 Tick 의 턴에 대시를 누른다(땅에 있을 때만 나간다)
@@ -64,4 +64,10 @@ void RunRightBot()
         lastX = PlayerX;
         wait 1;
     }
+}
+
+// 연출 카메라 장면(zoom·outdoor)이 찍는 화면: 그리기 카메라 배율과 왼쪽 위, 로직 카메라를 라벨에 적는다
+void CaptureCamera()
+{
+    Capture("t{0} zoom {1:F2} view {2:F0},{3:F0} cam {4},{5}", Tick, ViewZoom, ViewX, ViewY, CameraX, CameraY);
 }

@@ -1,0 +1,145 @@
+// checkpoint 장면: 시작 방 ROOM 에서 무적으로 오른쪽으로 달려(RunRightInput) 첫 체크포인트를 밟는다. 등이 화면 안쪽 VIEW_MARGIN 픽셀 안에 처음 든 틱(꺼진 등),
+// 밟은 틱(판정 테두리와 함께)과 그 LIT_AFTER 틱 뒤(켜진 등)를 찍는다. 밟은 ARM_AFTER 틱 뒤 무적을 끄고 체력을 1 로 줄여 베지 않고 달리다(막히면 점프)
+// 앞의 잡몹에게 맞아 쓰러지고, 체크포인트 자리에서 다시 시작한다. 쓰러진 틱의 DEATH_OFFSETS 틱 뒤, 다시 시작한 틱의 RESPAWN_OFFSETS 틱 뒤를 찍고
+// 마지막 장을 찍으면 끝낸다. 라벨은 틱, 체크포인트 켜짐(on·off), 재도전 횟수, 쓰러져 있으면 다시 시작까지 남은 틱, 아니면 체력과 움직임 표식이다.
+// TICK_LIMIT 안에 꺼진 등을 보고 체크포인트를 밟아 무적을 끈 뒤 방 안에서 잡몹에게 쓰러지고, 체크포인트 자리에서 켜진 채 재도전 횟수 1 로
+// 다시 시작하지 않으면 실패다. 시작 방이 ROOM 이 아니거나 체크포인트가 없으면 바로 실패다
+script Checkpoint
+{
+    const string ROOM = "Stage1";
+    const int VIEW_MARGIN = 40;
+    const int LIT_AFTER = 10;
+    const int ARM_AFTER = 20;
+    const int[] DEATH_OFFSETS = { 0, 8 };
+    const int[] RESPAWN_OFFSETS = { 0, 10 };
+    const int TICK_LIMIT = 1500;
+
+    bool _armed = false;  // 무적을 끄고 체력을 1 로 줄였는지
+    int _litTick = -1;    // 체크포인트를 밟은 틱
+    int _deathTick = -1;  // 쓰러진 틱
+
+    initial state Run
+    {
+        enter
+        {
+            SetGodMode(true);
+            track
+            {
+                Monitor();
+            }
+            track
+            {
+                Bot();
+            }
+        }
+    }
+
+    void Monitor()
+    {
+        bool startOk = RoomName == ROOM && CheckpointCount > 0;
+        Check(ROOM + " 에서 시작하고 체크포인트가 있음", startOk);
+        if (!startOk)
+        {
+            EndScene();
+            return;
+        }
+        int seenTick = -1;           // 꺼진 등이 처음 화면 안쪽에 든 틱
+        bool deathByHp = false;      // 무적을 끈 뒤 방 안에서(구덩이가 아니라) 쓰러졌는지
+        int respawnTick = -1;        // 다시 시작한 틱
+        bool respawnAtSpot = false;  // 다시 시작한 틱에 체크포인트 자리(아래 가운데)에 섰는지
+        bool done = false;
+        while (!done && Tick < TICK_LIMIT)
+        {
+            wait 1;
+            bool lit = CheckpointActive(0);
+            int lampX = Floor(CheckpointSpotX(0)) - CameraX;
+            if (!lit && seenTick < 0 && lampX >= VIEW_MARGIN && lampX <= ViewWidth - VIEW_MARGIN)
+            {
+                seenTick = Tick;
+            }
+            if (lit && _litTick < 0)
+            {
+                _litTick = Tick;
+            }
+            bool dead = PlayerDead;
+            if (dead && !DeadBeforeStep && _deathTick < 0)
+            {
+                _deathTick = Tick;
+                deathByHp = _armed && HpBeforeStep > 0 && PlayerTop < RoomHeight;
+            }
+            if (!dead && DeadBeforeStep && respawnTick < 0)
+            {
+                respawnTick = Tick;
+                respawnAtSpot = RoomName == ROOM && Abs(PlayerX - CheckpointSpotX(0)) < 0.01 && Abs(PlayerFeetY - CheckpointSpotFeetY(0)) < 0.01;
+            }
+            bool marked = false;
+            for (int i = 0; i < DEATH_OFFSETS.Length; i++)
+            {
+                marked = marked || At(_deathTick, DEATH_OFFSETS[i]);
+            }
+            for (int i = 0; i < RESPAWN_OFFSETS.Length; i++)
+            {
+                marked = marked || At(respawnTick, RESPAWN_OFFSETS[i]);
+            }
+            if (Tick == 1 || Tick == seenTick || At(_litTick, 0) || At(_litTick, LIT_AFTER) || marked)
+            {
+                SetHitBoxes(Tick == _litTick);
+                string lamp = lit ? "on" : "off";
+                if (dead)
+                {
+                    Capture("t{0} cp {1} retry {2} dead {3}", Tick, lamp, RetryCount, PlayerDeadTicks);
+                }
+                else
+                {
+                    Capture("t{0} cp {1} retry {2} hp {3}{4}", Tick, lamp, RetryCount, PlayerHp, Motion);
+                }
+            }
+            done = respawnTick >= 0 && Tick >= respawnTick + RESPAWN_OFFSETS[RESPAWN_OFFSETS.Length - 1];
+        }
+        Check("꺼진 등을 봄", seenTick >= 0);
+        Check("체크포인트를 밟음", _litTick >= 0);
+        Check("무적을 끈 뒤 방 안에서 쓰러짐", _deathTick >= 0 && deathByHp);
+        Check("다시 시작함", respawnTick >= 0);
+        Check("체크포인트 자리에서 다시 시작함", respawnAtSpot);
+        Check("체크포인트가 켜진 채", CheckpointActive(0));
+        Check("재도전 횟수 1", RetryCount == 1);
+        Check("끝까지 진행", done);
+        EndScene();
+    }
+
+    // 밟기 전에는 기본 장면처럼 오른쪽으로 달린다(RunRightInput). 밟은 뒤 ARM_AFTER 틱이 지난 입력에서 무적을 끄고 체력을 1 로 줄이고,
+    // 그 뒤로는 베지 않고 달린다(막히면 점프). 쓰러진 뒤와 다시 시작한 뒤에는 서 있는다. 달리는 입력의 lastX 는 턴마다 이어 간다
+    void Bot()
+    {
+        float lastX = -1.0;
+        while (true)
+        {
+            if (!_armed)
+            {
+                RunRightInput(lastX);
+            }
+            else
+            {
+                ClearInput();
+                if (_deathTick < 0)
+                {
+                    Move(1);
+                    if (PlayerX <= lastX)
+                    {
+                        Press(Button.Jump);
+                    }
+                    Hold(Button.Jump);
+                }
+            }
+            // 이 입력이 들어갈 Step(Tick + 1)이 밟은 틱의 ARM_AFTER 틱 뒤이면 입력을 정한 다음 무적을 끄고 체력을 줄인다
+            if (!_armed && _litTick >= 0 && Tick + 1 == _litTick + ARM_AFTER)
+            {
+                _armed = true;
+                SetGodMode(false);
+                SetPlayerHp(1);
+            }
+            lastX = PlayerX;
+            wait 1;
+        }
+    }
+}

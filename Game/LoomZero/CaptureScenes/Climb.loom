@@ -1,0 +1,124 @@
+// climb 장면: FROM_ROOM 오른쪽 문 앞에서 시작해 오른쪽으로 달려 문을 지나 SHAFT(세로로 긴 방)에 들어가고, 오른쪽 벽에 막히면 점프를 눌러
+// 벽점프로 오른다. 방 위쪽 절반에 서면(턱) 왼쪽으로 걸어 턱에서 떨어지고, 공중에서는 손을 떼 벽에 붙지 않고 바닥까지 떨어진다.
+// 첫 틱, 전환 스크롤, 턱에 선 틱, 카메라 y 가 지난 장면보다 CAPTURE_STEP 픽셀 이상 움직인 틱(오르기 시작한 뒤), 바닥에 내려선 지
+// SETTLE_TICKS 틱 뒤(끝)를 찍는다. 라벨은 틱, 로직 카메라 x·y, 몸통 발 높이, 움직임 표식이다.
+// TICK_LIMIT 안에 끝내지 못하거나, SHAFT 에서 끝나지 않거나, 오르고 내릴 때 카메라 y 가 각각 화면 높이의 절반 이상 움직이지 않으면 실패다
+script Climb
+{
+    const string FROM_ROOM = "Stage2";
+    const string SHAFT = "Shaft";
+    const int CAPTURE_STEP = 40;
+    const int SETTLE_TICKS = 20;
+    const int TICK_LIMIT = 1500;
+
+    // 봇 단계: 문으로 들어가는 중, 벽점프로 오르는 중, 턱에서 내려오는 중, 바닥에 내려선 뒤
+    const int ENTER = 0;
+    const int CLIMB = 1;
+    const int DESCEND = 2;
+    const int SETTLE = 3;
+
+    int _phase = 0;
+    int _settledAt = -1;  // 바닥에 내려선 입력이 들어간 Step 번호(내려선 것을 본 턴의 Tick + 1)
+
+    initial state Run
+    {
+        enter
+        {
+            WarpToDoor(FROM_ROOM, 1);
+            track
+            {
+                Monitor();
+            }
+            track
+            {
+                Bot();
+            }
+        }
+    }
+
+    // 장면 끝의 검사는 오르고 내릴 때 카메라 y 가 움직인 거리로 한다. 오르기 시작한 틱(climbing)부터 가장 위의 카메라 y 를 모은다
+    void Monitor()
+    {
+        bool climbing = false;
+        int startCameraY = 0;     // SHAFT 에 들어와 오르기 시작할 때의 카메라 y
+        int minCameraY = 0;       // 오르는 동안 가장 위의 카메라 y
+        int lastShotCameraY = 0;  // 지난 장면의 카메라 y
+        int lastPhase = ENTER;
+        bool settled = false;
+        while (!settled && Tick < TICK_LIMIT)
+        {
+            wait 1;
+            if (!climbing && _phase == CLIMB)
+            {
+                climbing = true;
+                startCameraY = CameraY;
+                minCameraY = CameraY;
+            }
+            if (climbing && _phase == CLIMB)
+            {
+                minCameraY = MinInt(minCameraY, CameraY);
+            }
+            bool moved = climbing && AbsInt(CameraY - lastShotCameraY) >= CAPTURE_STEP;
+            settled = _phase == SETTLE && Tick >= _settledAt + SETTLE_TICKS;
+            bool onLedge = _phase == DESCEND && lastPhase == CLIMB;
+            lastPhase = _phase;
+            if (Tick == 1 || ScrollShot || onLedge || moved || settled)
+            {
+                Capture("t{0} cam {1},{2} foot {3}{4}", Tick, CameraX, CameraY, Floor(PlayerFeetY), Motion);
+                lastShotCameraY = CameraY;
+            }
+        }
+        // 오르면서 카메라가 화면 높이 절반 이상 올라가고, 내려와서 다시 그만큼 내려가야 한다
+        Check("바닥에 내려서 끝남", settled);
+        Check(SHAFT + " 에서 끝남", RoomName == SHAFT);
+        Check("오르며 카메라 y 가 화면 높이 절반 이상 올라감", (startCameraY - minCameraY) * 2 >= ViewHeight);
+        Check("내려오며 카메라 y 가 화면 높이 절반 이상 내려감", (CameraY - minCameraY) * 2 >= ViewHeight);
+        EndScene();
+    }
+
+    // 오른쪽으로 달려 문을 지나 SHAFT 에 들어가고, 벽에 막히면(지난 턴보다 앞으로 나아가지 못하면) 점프를 눌러 벽점프로 오른다.
+    // 턱(방 위쪽 절반의 땅)에 서면 왼쪽으로 걸어 떨어지고, 바닥에 내려서면 서 있는다. 턴마다 입력을 모두 놓고 그 턴의 입력만 다시 정한다
+    void Bot()
+    {
+        float lastX = -1.0;
+        while (true)
+        {
+            bool upperHalf = PlayerFeetY < RoomHeight * 0.5;
+            bool inRoom = !InTransition && RoomName == SHAFT;
+            if (_phase == ENTER && inRoom)
+            {
+                _phase = CLIMB;
+                lastX = PlayerX - 1.0;  // 들어오자마자 막힌 것으로 보지 않는다
+            }
+            else if (_phase == CLIMB && PlayerGrounded && upperHalf)
+            {
+                _phase = DESCEND;
+            }
+            else if (_phase == DESCEND && PlayerGrounded && !upperHalf)
+            {
+                _phase = SETTLE;
+                _settledAt = Tick + 1;
+            }
+            ClearInput();
+            if (_phase == ENTER)
+            {
+                Move(1);
+            }
+            else if (_phase == CLIMB)
+            {
+                Move(1);
+                Hold(Button.Jump);
+                if (PlayerX <= lastX)
+                {
+                    Press(Button.Jump);
+                }
+            }
+            else if (_phase == DESCEND)
+            {
+                Move(PlayerGrounded ? -1 : 0);
+            }
+            lastX = PlayerX;
+            wait 1;
+        }
+    }
+}
