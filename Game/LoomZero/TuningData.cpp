@@ -90,6 +90,15 @@ constexpr TuningField kMarkBurst[] = {
     IntField("markBurstDamage", &Tuning::markBurstDamage),
     IntField("markBurstHitstopTicks", &Tuning::markBurstHitstopTicks),
 };
+// 브레이크가 0 틱이면 게이지가 빈 채로 남으므로 breakTicks 는 1 이상이다
+constexpr TuningField kBoss[] = {
+    IntField("bossShotHitInterval", &Tuning::bossShotHitInterval),
+    IntField("poiseComboFinish", &Tuning::poiseComboFinish),
+    IntField("poiseChargeSlash", &Tuning::poiseChargeSlash),
+    IntField("poiseMarkBurst", &Tuning::poiseMarkBurst),
+    IntField("breakTicks", &Tuning::breakTicks, 1),
+    IntField("breakWarnTicks", &Tuning::breakWarnTicks),
+};
 constexpr TuningField kEffects[] = {
     IntField("hitFlashTicks", &Tuning::hitFlashTicks),
     IntField("explosionTicks", &Tuning::explosionTicks),
@@ -147,6 +156,7 @@ constexpr TuningGroup kGroups[] = {
     {"shots", kShots},
     {"justDash", kJustDash},
     {"markBurst", kMarkBurst},
+    {"boss", kBoss},
     {"effects", kEffects},
     {"dust", kDust},
     {"hitstop", kHitstop},

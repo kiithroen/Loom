@@ -30,8 +30,9 @@ enum class Sfx : uint8_t {
     PlayerHurt,
     PlayerDie,
     Door,
+    PoiseBreak,
 };
-inline constexpr int kSfxCount = static_cast<int>(Sfx::Door) + 1;
+inline constexpr int kSfxCount = static_cast<int>(Sfx::PoiseBreak) + 1;
 // 호스트 enum Sfx 의 멤버 이름
 const char* SfxName(Sfx sfx);
 

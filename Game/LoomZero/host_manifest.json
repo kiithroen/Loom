@@ -19,7 +19,7 @@
     },
     {
       "name": "Sfx",
-      "members": { "Jump": 0, "Land": 1, "Dash": 2, "Slash": 3, "SlashFinish": 4, "ChargeSlash": 5, "Shot": 6, "ChargedShot": 7, "ChargeReady": 8, "ShotHit": 9, "SaberHit": 10, "Deflect": 11, "Cut": 12, "Dodge": 13, "MarkBurst": 14, "Explode": 15, "BossExplode": 16, "EnemyShot": 17, "PlayerHurt": 18, "PlayerDie": 19, "Door": 20 }
+      "members": { "Jump": 0, "Land": 1, "Dash": 2, "Slash": 3, "SlashFinish": 4, "ChargeSlash": 5, "Shot": 6, "ChargedShot": 7, "ChargeReady": 8, "ShotHit": 9, "SaberHit": 10, "Deflect": 11, "Cut": 12, "Dodge": 13, "MarkBurst": 14, "Explode": 15, "BossExplode": 16, "EnemyShot": 17, "PlayerHurt": 18, "PlayerDie": 19, "Door": 20, "PoiseBreak": 21 }
     },
     {
       "name": "GimmickShape",
@@ -941,6 +941,28 @@
       "name": "SetGuardSide",
       "params": ["int"],
       "paramNames": ["side"],
+      "variadic": false,
+      "returns": null,
+      "waits": false,
+      "property": false,
+      "objectMember": false,
+      "formatParam": -1
+    },
+    {
+      "name": "SetPoise",
+      "params": ["int"],
+      "paramNames": ["max"],
+      "variadic": false,
+      "returns": null,
+      "waits": false,
+      "property": false,
+      "objectMember": false,
+      "formatParam": -1
+    },
+    {
+      "name": "DamagePoise",
+      "params": ["int"],
+      "paramNames": ["amount"],
       "variadic": false,
       "returns": null,
       "waits": false,

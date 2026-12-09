@@ -30,14 +30,16 @@ struct StepBefore {
     std::ptrdiff_t charged = 0;  // 화면의 차지샷 수
     int mark = 0;                // 첫 잡몹의 표식 남은 틱(잡몹이 없으면 0)
     int flash = 0;               // 잡몹 번쩍임 남은 틱의 합
+    int hitstop = 0;             // 남은 히트스톱 틱(0 보다 크면 이 Step 은 멈춘다)
 
     static StepBefore Take(const loomzero::World& world);
 };
 
-// Step 하나에서 일어난 일. killed 는 폭발이 늘었는지, hit 는 쓰러졌거나 잡몹 번쩍임 합이 늘었는지다
+// Step 하나에서 일어난 일. killed 는 폭발이 늘었는지, hit 는 쓰러졌거나 잡몹 번쩍임 합이 늘었는지, fizzles 는 새로 생긴 약한 불꽃(보스 샷 간격) 수다
 struct StepEvents {
     bool hit = false;
     bool killed = false;
+    int fizzles = 0;
 };
 StepEvents MeasureStep(const StepBefore& before, const loomzero::World& world);
 // 화면 라벨 끝에 붙이는 움직임 표식: " D" 대시(대시 점프 포함), " W" 벽 미끄럼, " X" 베는 중, 문 전환 중이면 " O" 열림·" S" 스크롤·" C" 닫힘.

@@ -1358,3 +1358,5 @@ void RunLoomZeroDodgeTests(int& passed, int& failed);
 void RunLoomZeroMarkTests(int& passed, int& failed);
 // LoomZero 기믹(움직이는 발판) 테스트
 void RunLoomZeroGimmickTests(int& passed, int& failed);
+// LoomZero 보스 피격 규칙(샷 간격·브레이크 게이지) 테스트
+void RunLoomZeroBreakTests(int& passed, int& failed);

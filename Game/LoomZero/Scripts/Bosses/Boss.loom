@@ -1,6 +1,7 @@
 // 임시 보스. 횡스크롤 샘플(Game/SideView)의 보스를 그대로 가져와 보스 틀(방 잠금·체력 칸·처치 기록)을 시험한다. 1스테이지 보스 패턴을 만들면 이 스크립트와 방을 바꾼다
 // 보스. 1페이즈는 플레이어 쪽으로 걷기 → 뛰어들기(가까우면 뿔 찌르기) → 부채꼴 탄을 되풀이한다. 체력이 절반 이하가 되면 watch 가 하던 일을 그 자리에서 끊고,
-// 잠시 샷을 튕겨 내며 몸부림친 뒤(Enrage) 2페이즈로 간다. 2페이즈는 두 트랙이 동시에 돈다: 한쪽은 연속 뛰어들기, 다른 쪽은 360도 8방향 링 탄이다
+// 잠시 샷을 튕겨 내며 몸부림친 뒤(Enrage) 2페이즈로 간다. 2페이즈는 두 트랙이 동시에 돈다: 한쪽은 연속 뛰어들기, 다른 쪽은 360도 8방향 링 탄이다.
+// 등장 연출이 끝나면 브레이크 게이지(POISE)를 단다. 브레이크에 빠지면(Broken) 하던 패턴을 끊고 멈춰 휘청이다가, 끝나면(Recovered) 지금 페이즈로 돌아간다
 script Boss
 {
     const int HP = 24;
@@ -21,6 +22,27 @@ script Boss
     const int INTRO_IN = 0.25s;
     const int INTRO_HOLD = 0.6s;
     const int INTRO_RETURN = 0.4s;
+    // 브레이크 게이지 최대치. 깎는 양은 튜닝(poiseComboFinish·poiseChargeSlash·poiseMarkBurst)이 정한다
+    const int POISE = 8;
+
+    bool _phase2 = false;  // 몸부림(Enrage)에 들어갔다. 브레이크가 끝나면 2페이즈로 돌아간다
+
+    on Broken()
+    {
+        go Staggered;
+    }
+
+    on Recovered()
+    {
+        if (_phase2)
+        {
+            go Phase2;
+        }
+        else
+        {
+            go Phase1;
+        }
+    }
 
     initial state Intro
     {
@@ -35,6 +57,7 @@ script Boss
             CameraFollow(INTRO_RETURN);
             CameraZoom(1.0, INTRO_RETURN);
             wait INTRO_RETURN;
+            SetPoise(POISE);
             go Phase1;
         }
     }
@@ -84,6 +107,7 @@ script Boss
     {
         enter
         {
+            _phase2 = true;
             SetGuard(true);
             wait 1.0s;
             SetGuard(false);
@@ -113,6 +137,16 @@ script Boss
 
         exit
         {
+            Walk(0.0);
+        }
+    }
+
+    // 브레이크: 막기를 풀고 멈춰 선다(시트에 휘청이는 태그가 없어 서기 그림을 쓴다). Recovered 가 올 때까지 아무것도 하지 않는다
+    state Staggered
+    {
+        enter
+        {
+            SetGuard(false);
             Walk(0.0);
         }
     }

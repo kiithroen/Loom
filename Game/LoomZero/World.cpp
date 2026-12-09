@@ -602,7 +602,9 @@ SfxLoop World::CurrentLoop() const {
     }
 }
 
-// 번쩍임·막기 번쩍임·표식과 폭발의 남은 틱을 줄인다. 샷·베기보다 먼저 돌아서 이번 틱에 생긴 번쩍임·표식·폭발은 온전한 틱 수만큼 남는다
+// 번쩍임·막기 번쩍임·표식·보스 샷 간격·브레이크와 폭발의 남은 틱을 줄인다. 샷·베기보다 먼저 돌아서 이번 틱에 생긴 번쩍임·표식·폭발·간격·브레이크는
+// 온전한 틱 수만큼 남는다(히트스톱 중에는 돌지 않으므로 함께 멈춘다). 브레이크가 끝난 틱에는 게이지를 다 채우고 잡몹 스크립트에 Recovered 를 보내며,
+// 접촉 피해를 겹침이 풀릴 때까지 꺼 둔다(contactHeld, 이번 틱 피격 판정에서 겹치지 않았으면 풀린다)
 void World::UpdateEffects() {
     for (Mob& mob : mobs_) {
         if (mob.flashTicks > 0) {
@@ -614,9 +616,19 @@ void World::UpdateEffects() {
         if (mob.markTicks > 0) {
             --mob.markTicks;
         }
+        if (mob.shotCooldownTicks > 0) {
+            --mob.shotCooldownTicks;
+        }
+        if (mob.breakTicks > 0 && --mob.breakTicks == 0) {
+            mob.poise = mob.poiseMax;
+            mob.contactHeld = true;
+            Send(mob.instance, "Recovered");
+        }
     }
     feedback_.StepEffects();
 }
+
+bool World::BreakWarning(const Mob& mob) { return mob.breakTicks > 0 && mob.breakTicks <= kTuning.breakWarnTicks; }
 
 Player* World::FindPlayer(int instance) {
     return instance >= 0 && instance == player_.instance ? &player_ : nullptr;

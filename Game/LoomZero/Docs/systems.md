@@ -34,6 +34,7 @@
 - `flyer`(`Flyer.loom`, 고정 방 `Rooms/Flyer.txt`): 고정한 작은 방(프로젝트 방을 읽지 않는다)에서 무적을 켜고, 공중에 뜬 `Flyer` 쪽으로 걸어 덤비는 거리에 막 든 자리에 선다. `Flyer` 가 머리 위 비스듬한 자리로 와서 쏘면, 머무는 자리에 막 멈춘 `Flyer` 쪽을 보고 끝까지 눌러 뛰어 꼭대기에서 샷을 쏘고, 다음 자리에서는 같은 식으로 뛰어 꼭대기에서 벤다. 첫 장, 처음 쏜 틱(과 조금 뒤), 점프 샷이 맞은 틱, 공중 베기 상자가 처음 켜진 틱, 쓰러진 틱(과 조금 뒤)을 찍고, 처음 쏜 장과 공중 베기 상자가 켜진 장은 판정 테두리와 함께 찍는다. `Flyer` 가 처음 쏠 때 플레이어 머리보다 위에 있지 않았거나, 점프 샷이 맞지 않았거나, 쓰러지지 않으면 실패다
 - `shield`(`Shield.loom`, 고정 방 `Rooms/Shield.txt`): 고정한 작은 방(프로젝트 방을 읽지 않는다)에서 무적을 켜고, 방패병(`ShieldGuard`)이 쏘는 거리 밖에서 일반 샷을 쏴 앞쪽 방패에 튕기게 한다. 이어 방패병 앞으로 걸어가 방패병이 방패를 내리고 쏜 뒤 다시 들 때까지 기다리고, 바로 앞까지 다가가 든 방패를 앞에서 벤다(막힌 베기가 방패를 부순다). 그 뒤 방패를 잃은 방패병 쪽을 보고 쓰러질 때까지 벤다. 첫 장, 샷이 튕긴 틱(과 조금 뒤, 방패 반짝임과 튕김 불꽃), 방패병이 처음 쏜 틱, 베기가 막힌 틱과 그 뒤 휘청이는 두 장, 방패를 잃은 방패병이 처음 맞은 틱, 쓰러진 틱(과 조금 뒤)을 찍고, 막힌 장과 처음 맞은 장은 판정 테두리와 함께 찍는다. 라벨은 틱, 방패병 체력, 막는 중(`G`), 튕긴 샷이 있음(`B`)이다. 샷이 튕기지 않았거나, 베기가 막히지 않았거나, 막힌 베기가 피해를 주거나 다음 틱에 막기가 꺼지지 않았거나, 방패를 잃은 뒤 다시 막았거나, 쓰러뜨리지 못하면 실패다
 - `boss`(`Boss.loom`): `Boss` 방 왼쪽 문 앞에서 보스에게 샷을 쏘며 보스가 가까우면 뛴다. 보스가 걷는 동안 플레이어를 보스 바로 앞에 세워 뿔 찌르기를 끌어내고, 공격 상자가 처음 켜진 뒤 정해진 틱에(또는 정해진 틱에 이르면) 보스를 쓰러뜨린다. 보스 등장(체력 칸)과 등장 줌(다 당겨진 틱, 되돌아오는 중인 틱), 적 탄이 날아가는 모습, 뿔 찌르기가 시작된 틱과 공격 상자가 처음 켜진 틱(판정 테두리 포함), 쓰러진 뒤 폭발, 폭발이 끝나고 문이 열린 뒤를 찍는다. 보스가 나오지 않았거나, 살아 있는 동안 문이 늘 잠기지는 않았거나, 쓰러뜨린 뒤 처치가 적히고 문이 열리지 않거나, 보스가 쓰러지기 전에 플레이어가 쓰러지면 실패다. 뿔 찌르기가 나오지 않으면 그 장면만 건너뛴다
+- `break`(`Break.loom`, 고정 방 `Rooms/Break.txt`): 플레이어와 실제 `Boss` 만 있는 고정한 작은 방에서 무적과 잡몹 무적을 켜(보스가 1페이즈에 머문다) 싸운다. 등장 연출이 끝나 브레이크 게이지가 달리면 일반 샷을 매 틱 새로 눌러 보스 샷 간격 안의 샷이 사그라들게 하고, 다 모은 차지샷으로 표식을 건 뒤 다가가 땅 3연타를 되풀이한다(첫 1타가 표식을 격발한다). 브레이크에 빠져도 예고가 켜질 때까지 계속 베고, 예고부터는 손을 놓고 회복을 기다린다. 앞 피해의 번쩍임이 끝난 뒤 처음 사그라든 샷, 브레이크에 빠진 틱(판정 테두리 포함)과 그 뒤 러시, 예고가 켜진 틱과 깜빡임 반주기 뒤(흰 실루엣과 브레이크 색), 회복한 틱과 그 뒤 다시 걷는 모습을 찍는다. 라벨은 틱, 보스 게이지/최대치, 남은 브레이크 틱, 예고 중(`W`), 그 Step 에 사그라든 샷 수, 보스 애니메이션 태그다. 사그라든 샷·표식 격발·게이지 0 의 브레이크·예고·게이지가 다 차는 회복이 나오지 않거나, 브레이크가 `breakTicks` 보다 짧거나, 브레이크 중 보스가 걷거나, 회복 뒤 다시 걷지 않으면 종료 코드 1이다
 - `practice`(`Practice.loom`): `Practice` 방으로 워프해(`WarpToRoom`) 무적·표적 무적을 켜고, 표적이 조준 탄을 쏘게 두고, 디버그 잡몹(Walker·Turret)을 띄운다. 플레이어가 Walker 쪽으로 걸으며 샷과 베기를 정해진 주기로 눌러, 표적·잡몹의 탄과 맞는 피해가 이어지는 모습을 찍는다. 워프·디버그 스폰이 실패하거나 적 탄·잡몹 피격이 한 번도 없으면 종료 코드 1이다
 - `cut`(`Cut.loom`, 고정 방 `Rooms/Cut.txt`): 플레이어와 표적만 있는 고정한 작은 방에서 표적이 플레이어 쪽으로 곧은 탄을 쏘게 둔다. 탄이 몸통 앞에 가까이 올 때마다 벤다. 처음 몇 발은 `Normal` 탄이라 켜진 베기 상자에 닿아 지워지고, 그 발들을 쏜 직후 표적의 탄 종류를 `Hard` 로 바꿔 다음 탄은 상자에 튕긴 뒤 지나가 플레이어를 맞힌다. 지운 틱과 그 뒤 지움 불꽃이 퍼지는 모습, 튕긴 틱과 그 뒤, 튕긴 뒤 맞은 틱을 찍고, 지운 틱·튕긴 틱·맞은 틱은 판정 테두리를 함께 그린다. 정한 틱 안에 `Normal` 탄을 정한 횟수만큼 지우지 못하거나 그사이 맞으면, 또는 `Hard` 탄이 지워지거나 튕기지 않거나 튕긴 뒤 맞히지 않으면 종료 코드 1이다
 - `justdash`(`JustDash.loom`, 고정 방 `Rooms/JustDash.txt`): 플레이어와 표적만 있는 고정한 작은 방에서 저스트 대시와 즉시 풀차지를 켜고(표식 격발은 끈다) 표적이 플레이어 쪽으로 곧은 탄을 쏘게 둔다. 땅에 선 채 탄이 피격 판정 앞에 가까이 오면 탄 쪽으로 대시해 회피 창 안에 겹치게 하고(성공), 샷 키를 누르지 않은 채 쥔 충전을 보인 뒤 샷 키를 한 틱 눌러 차지샷을 쏜다. 대시·성공 무적·창 간격·히트스톱이 끝난 뒤 다음 탄에는 일찍 대시해 창이 지난 뒤 겹치게 한다(맞음). 첫 대시 틱, 성공한 틱, 히트스톱 가운데, 히트스톱이 끝나 충전을 쥔 틱, 잔상이 옅어지는 세 장(성공 무적 반짝임이 켜진 장과 꺼진 장), 차지샷이 나간 직후, 둘째 대시 틱, 그 창이 닫힌 틱, 맞은 틱을 찍고, 성공한 틱과 맞은 틱은 판정 테두리를 함께 그린다. 성공이 꼭 한 번이 아니거나, 히트스톱이 끝난 다음 틱에 샷 없이 충전을 쥐지 않았거나, 누른 틱에 차지샷이 나가며 충전이 비지 않았거나, 둘째 대시 전에 체력이 줄었거나, 둘째 대시에 창이 열리지 않았거나, 둘째 대시의 창이 지나기 전에 맞았거나 끝내 맞지 않으면 종료 코드 1이다
@@ -84,7 +85,7 @@
 | 진행 | `Tick`, `EndScene()`, `Check(name, ok)` | 위 "한 턴"·"끝"·"검사" |
 | 찍기 | `Capture(format, args)`, `SetHitBoxes(on)`, `SetLogicFrame(on)` | 위 "찍기". 덧그림은 처음에 둘 다 꺼져 있다 |
 | 입력 | enum `Button`(`Jump`·`Dash`·`Shot`·`Attack`·`Down`), `Move(dx)`, `Press(button)`, `Hold(button)`, `Release(button)`, `ClearInput()` | 다음 Step 의 입력. `Move`·`Hold`·`Release` 는 바꿀 때까지 이어지고, `Press` 는 다음 Step 한 번만 누른 사건을 보낸다(누르고 있는 것과 따로라 누르고 있는 키를 다시 누를 수 있다). `ClearInput` 은 모두 놓는다. `Dash` 는 누르기만, `Down` 은 누르고 있기만 있고, 없는 조합과 -1·0·1 밖의 `dx` 는 런타임 오류다 |
-| 지난 Step | `HpBeforeStep`, `DeadBeforeStep`, `DodgeInvulnBeforeStep`, `ChargedShotsBeforeStep`, `MarkBeforeStep`, `StepHit`, `StepKilled`, `ScrollShot` | `*BeforeStep` 은 지난 Step 바로 전(그 턴이 끝난 뒤)에 잰 값이고 아직 Step 이 없으면 지금 값이다(`MarkBeforeStep` 은 첫 잡몹의 표식 남은 틱). `StepHit` 은 지난 Step 에 잡몹 번쩍임이 새로 켜졌거나 잡몹이 쓰러졌는지, `StepKilled` 는 폭발이 늘었는지(아직 Step 이 없으면 둘 다 false), `ScrollShot` 은 전환 스크롤의 첫 틱부터 일정 틱마다와 전환이 끝난 틱인지다 |
+| 지난 Step | `HpBeforeStep`, `DeadBeforeStep`, `DodgeInvulnBeforeStep`, `ChargedShotsBeforeStep`, `MarkBeforeStep`, `StepHit`, `StepKilled`, `StepFizzleCount`, `ScrollShot` | `*BeforeStep` 은 지난 Step 바로 전(그 턴이 끝난 뒤)에 잰 값이고 아직 Step 이 없으면 지금 값이다(`MarkBeforeStep` 은 첫 잡몹의 표식 남은 틱). `StepHit` 은 지난 Step 에 잡몹 번쩍임이 새로 켜졌거나 잡몹이 쓰러졌는지, `StepKilled` 는 폭발이 늘었는지(아직 Step 이 없으면 둘 다 false), `StepFizzleCount` 는 보스 샷 간격 때문에 사그라든 일반 샷 수(새로 생긴 약한 불꽃 수, 히트스톱으로 멈춘 Step 은 0), `ScrollShot` 은 전환 스크롤의 첫 틱부터 일정 틱마다와 전환이 끝난 틱인지다 |
 | 월드 조회 | `PlayerX`, `PlayerY`, `PlayerTop`, `PlayerRight`, `PlayerFeetY`, `PlayerFacing`, `PlayerGrounded`, `PlayerWallSliding`, `PlayerDashTicks`, `PlayerHp`, `PlayerDead`, `PlayerDeadTicks`, `PlayerDodgeTicks`, `PlayerDodgeInvulnTicks`, `PlayerDodgeCooldownTicks`, `PlayerCharge`, `PlayerSaberCharge`, `IsSwinging`, `SwingTag`, `AnimTag`, `AnimFrame`, `AttackBoxOn`, `Motion`, `MobCount`, `GapToMobAhead`, `ShotCount`, `ChargedShotCount`, `DeflectedShotCount`, `LeftwardShotCount`, `Aberration`, `ShakeX`, `ShakeY`, `HitstopTicks` | 부른 그 순간의 값이다. `SwingTag` 는 베는 중일 때만 베기 태그(아니면 빈 문자열), `AnimTag`·`AnimFrame` 은 플레이어 애니메이션 태그와 그 태그 안 프레임, `AttackBoxOn` 은 베기 상자가 켜졌는지, `Motion` 은 라벨 끝 움직임 표식(" D" 대시, " W" 벽 미끄럼, " X" 베는 중, 전환 중이면 " O"·" S"·" C", 없으면 빈 문자열), `GapToMobAhead` 는 바라보는 쪽 앞에서 높이가 겹치는 가장 가까운 잡몹 몸통까지의 틈(없으면 큰 값), `Aberration` 은 피격 색수차 세기, `ShakeX`·`ShakeY` 는 반올림한 흔들림 오프셋(캔버스 픽셀)이다. `PlayerY` 는 몸통 가운데 y, `PlayerTop`·`PlayerFeetY` 는 위·아래 끝 y, `PlayerRight` 는 오른쪽 끝 x, `PlayerFacing` 은 바라보는 쪽(-1·1), `PlayerDeadTicks` 는 쓰러진 뒤 다시 시작까지 남은 틱(살아 있으면 0), `LeftwardShotCount` 는 왼쪽으로 날아가는 플레이어 샷 수다 |
 | 방·화면 | `RoomName`, `RoomWidth`, `RoomHeight`, `RoomHasBackdrop`, `InTransition`, `TileSize`, `ViewWidth`, `ViewHeight` | 부른 그 순간의 값이다. `Room*` 은 지금 방(월드 픽셀, `RoomHasBackdrop` 은 원경이 있는 야외 방인지), `InTransition` 은 문 전환(열림·스크롤·닫힘) 중인지, `TileSize` 는 칸 크기, `ViewWidth`·`ViewHeight` 는 카메라가 비추는 화면 크기다 |
 | 로직 카메라 | `CameraX`, `CameraY`, `CameraLead`, `CameraFollowsLead`, `CameraLockZone`, `CameraLockBlending`, `CameraLockCount`, `CameraLockX(zone)`, `CameraLockY(zone)`, `CameraLockWidth(zone)`, `CameraLockHeight(zone)` | 월드 픽셀이다. `CameraLead` 는 선행 오프셋(바라보는 쪽 크기가 양수), `CameraFollowsLead` 는 고정 구역 밖에서 카메라가 (몸통 x + 선행 오프셋, 몸통 y)를 화면 가운데에 두고 방 끝에서 자른 자리에 있는지, `CameraLockZone` 은 지금 든 고정 구역 번호(없으면 -1), `CameraLockBlending` 은 구역 카메라로 섞는 중인지, `CameraLockCount` 는 지금 방의 고정 구역 수, `CameraLock*(zone)` 은 `zone` 번 구역 사각형이고 없는 번호는 런타임 오류다 |
@@ -92,7 +93,7 @@
 | 체크포인트 | `CheckpointCount`, `CheckpointActive(index)`, `CheckpointSpotX(index)`, `CheckpointSpotFeetY(index)`, `RetryCount`, `SetPlayerHp(hp)` | 지금 방의 `index` 번 체크포인트다(`CheckpointCount` 는 지금 방의 수, `CheckpointActive` 는 켜졌는지, `CheckpointSpot*` 은 다시 시작 자리의 몸통 가운데 x·발 높이이고 없는 번호는 런타임 오류). `RetryCount` 는 쓰러져 다시 시작한 횟수, `SetPlayerHp` 는 살아 있는 플레이어 체력을 1..최대 체력으로 잘라 정한다 |
 | 기믹 | `GimmickCount`, `GimmickX(index)`, `GimmickY(index)`, `GimmickWidth(index)`, `GimmickHeight(index)`, `GimmickHomeX(index)`, `GimmickHomeY(index)`, `GimmickTargetX(index)`, `GimmickTargetY(index)`, `GimmickOneWay(index)`, `GimmickSolid(index)`, `GimmickVisible(index)`, `GimmickShaking(index)`, `PlayerGimmick` | 지금 방의 `index` 번 기믹이다(번호는 방 데이터의 기믹 순서). `GimmickCount` 는 기믹 칸 수, `GimmickX`·`Y` 는 지금 사각형 가운데, `Width`·`Height` 는 크기, `Home*`·`Target*` 은 처음 자리와 경로 끝 사각형 가운데(월드 픽셀), `GimmickOneWay` 는 충돌 모양이 원웨이인지, `GimmickSolid` 는 Solid 인지, `GimmickVisible` 은 그려지는지, `GimmickShaking` 은 그리기 상태가 흔들림인지이고 없는 번호는 런타임 오류다. `PlayerGimmick` 은 플레이어가 서 있는 기믹 번호(아니면 -1)다 |
 | 준비 | `WarpToDoor(room, side)` | 이름이 `room` 인 방의 `side`(-1 왼쪽, 1 오른쪽) 문 앞으로 옮기고 그 자리를 다시 시작 자리로 삼는다. 방이나 그쪽 문이 없으면 런타임 오류다 |
-| 적 탄·잡몹·보스 | `EnemyShotCount`, `EnemyShotsOfKind(kind)`, `EnemyShotGapFromBody`, `EnemyShotGapFromHurtBox`, enum `ShotKind`, `FirstMobPresent`, `FirstMobHp`, `FirstMobMarkTicks`, `FirstMobGuarded`, `FirstMobHurtGap`, `FirstMobX`, `FirstMobY`, `ScriptMobGap(script)`, `BossPresent`, `BossHp`, `BossMaxHp`, `BossGuarded`, `BossAttackBoxOn`, `BossAnimTag`, `BossGapX`, `DoorsLocked`, `BossDefeatedHere` | 부른 그 순간의 값이다. `*GapFromBody`·`*GapFromHurtBox` 는 플레이어 몸통(피격 판정) 오른쪽 끝에서 오른쪽 앞에 있는 적 탄 앞끝까지 가장 작은 틈(지나친 탄은 빼고 없으면 큰 값), `FirstMob*` 은 지금 방의 첫 살아 있는 잡몹(없으면 `FirstMobHp`·`FirstMobMarkTicks` 는 -1, `FirstMobGuarded` 는 false, `FirstMobHurtGap` 은 큰 값, `FirstMobX`·`FirstMobY`(몸통 가운데, 월드 픽셀)는 0)이고 `FirstMobHurtGap` 은 그 피격 판정 왼쪽 끝에서 플레이어 몸통 오른쪽 끝까지의 틈, `ScriptMobGap` 은 이름이 `script` 인 잡몹(여럿이면 마지막으로 찾은 것)의 몸통 왼쪽 끝에서 플레이어 몸통 오른쪽 끝까지의 틈(없으면 -1e9), `Boss*` 는 `FindBoss` 의 보스(없으면 `BossHp`·`BossMaxHp` 는 -1, `BossGapX`(보스 x - 플레이어 x)는 큰 값, 나머지는 false·빈 문자열)다 |
+| 적 탄·잡몹·보스 | `EnemyShotCount`, `EnemyShotsOfKind(kind)`, `EnemyShotGapFromBody`, `EnemyShotGapFromHurtBox`, enum `ShotKind`, `FirstMobPresent`, `FirstMobHp`, `FirstMobMarkTicks`, `FirstMobGuarded`, `FirstMobHurtGap`, `FirstMobX`, `FirstMobY`, `ScriptMobGap(script)`, `BossPresent`, `BossHp`, `BossMaxHp`, `BossGuarded`, `BossAttackBoxOn`, `BossAnimTag`, `BossGapX`, `BossPoise`, `BossPoiseMax`, `BossBreakTicks`, `BossBreakWarning`, `DoorsLocked`, `BossDefeatedHere` | 부른 그 순간의 값이다. `*GapFromBody`·`*GapFromHurtBox` 는 플레이어 몸통(피격 판정) 오른쪽 끝에서 오른쪽 앞에 있는 적 탄 앞끝까지 가장 작은 틈(지나친 탄은 빼고 없으면 큰 값), `FirstMob*` 은 지금 방의 첫 살아 있는 잡몹(없으면 `FirstMobHp`·`FirstMobMarkTicks` 는 -1, `FirstMobGuarded` 는 false, `FirstMobHurtGap` 은 큰 값, `FirstMobX`·`FirstMobY`(몸통 가운데, 월드 픽셀)는 0)이고 `FirstMobHurtGap` 은 그 피격 판정 왼쪽 끝에서 플레이어 몸통 오른쪽 끝까지의 틈, `ScriptMobGap` 은 이름이 `script` 인 잡몹(여럿이면 마지막으로 찾은 것)의 몸통 왼쪽 끝에서 플레이어 몸통 오른쪽 끝까지의 틈(없으면 -1e9), `Boss*` 는 `FindBoss` 의 보스(없으면 `BossHp`·`BossMaxHp`·`BossPoise`·`BossPoiseMax`·`BossBreakTicks` 는 -1, `BossGapX`(보스 x - 플레이어 x)는 큰 값, 나머지는 false·빈 문자열)이고 `BossPoise`·`BossPoiseMax` 는 브레이크 게이지와 최대치, `BossBreakTicks` 는 남은 브레이크 틱(0 이면 브레이크가 아니다), `BossBreakWarning` 은 브레이크 예고 구간인지다(아래 "보스") |
 | 효과음·튜닝 | enum `Sfx`, `StepSfxCount(sfx)`, `StepMarkDamage`, `TuningInt(name)`, `TuningFloat(name)`, `SetTuningBool(name, on)` | `StepSfxCount` 는 지난 Step 에 난 효과음 수(Step 마다 대기열을 비워 센다), `StepMarkDamage` 는 지난 Step 에 `Mark` 피해 기록이 났는지다. 튜닝은 `TuningGroups()` 표의 필드 이름(표 순서 첫 일치)으로 찾고, 종류가 다르거나 없는 이름은 런타임 오류다. `SetTuningBool` 은 켜고 끄는 필드를 이 장면이 도는 동안만 바꾼다 |
 | 개발 API | `WarpToRoom(room)`, `SpawnDebugMob(script, tileX)`, `SetGodMode(on)`, `SetMobsInvincible(on)`, `SetDummyHp(hp)`, enum `DummyFire`, `SetDummyFire(mode)`, `SetDummyFireInterval(ticks)`, `SetDummyShotSpeed(speed)`, `SetDummyShotKind(kind)`, `StandInFrontOfBoss(gap)`, `FinishBoss()`, `Warn(message)` | `WarpToRoom` 은 이름이 `room` 인 방으로 옮기고 그 자리를 다시 시작 자리로 삼는다(없으면 런타임 오류). `SpawnDebugMob` 은 `script` 잡몹을 지금 방 맨 아래 칸 줄 윗면의 `tileX` 칸 열 가운데에 띄운다(못 띄우면 런타임 오류). 나머지는 연습 설정(`PracticeSettings`)을 바꾼다. `StandInFrontOfBoss` 는 보스가 걷는 중이면 플레이어를 보스가 보는 쪽 몸통 끝에서 `gap` 픽셀 앞에 세운다(아니면 아무것도 안 한다), `FinishBoss` 는 살아 있는 보스에게 남은 체력만큼 피해를 주고, `Warn` 은 stderr 에 한 줄을 적는다(실패가 아니다) |
 
@@ -109,7 +110,7 @@
   - 레이어 그림은 Aseprite 로 그린다. 원본은 `Backdrops/<그림 이름>.aseprite`(RGB, 팔레트는 그림에 쓴 색, 부분마다 레이어)이고, 고치면 `python Tools/export_aseprite.py Game/LoomZero/Backdrops Game/LoomZero/Assets --image` 로 첫 프레임의 보이는 레이어를 합친 PNG 를 캔버스 크기 그대로 `Assets/` 에 내보낸다(숨긴 레이어는 빠진다). 좌우 이음매는 View > Tiled Mode 의 X 축 반복을 켜고 보며 그린다
 - 맞은 순간은 흰 실루엣 사본을 그린다. 사본은 불러올 때 `framework::AtlasTexture` 가 그림 아래에 붙인다
 - 움직임 먼지는 생긴 틱부터 지난 틱 수로 세 프레임을 고르게 나눠 고른다. 대시 먼지는 발 뒤로 피어올라 밀리는 흙먼지, 착지 먼지는 좌우로 퍼지는 흙먼지, 벽차기 먼지는 벽에서 위로 피어오르는 흙먼지, 벽 불꽃은 벽에서 위로 튀는 노란 불티다. 대시·착지 먼지는 그림 아래끝 가운데를, 벽 먼지·불꽃은 그림의 벽 쪽 아래 모서리를 기준점에 맞추고, 왼쪽을 보면 뒤집는다. 흙먼지는 캐릭터 뒤에, 벽 불꽃은 몸통 위로 튀므로 캐릭터 앞에 그린다
-- 맞힌 자리 불꽃(`HitSpark`)은 그림 가운데를 닿은 자리에 맞추고, 생긴 틱부터 지난 틱 수로 세 프레임을 고르게 나눠 고른다. 세이버 불꽃은 위 뒤에서 앞 아래로 긋는 흰 심지에 노랑·주황 테두리를 두른 빛줄기라(박하색 칼 궤적과 맞은 잡몹의 흰 번쩍임 위에서도 보인다) 플레이어가 보는 쪽으로 뒤집고, 일반 샷은 노란 별, 차지샷은 큰 청록 별과 퍼지는 고리, 튕김은 흰 십자와 은빛 X, 지움은 적 탄 색의 작은 별, 표식 격발은 청록 고리에 박하색 빛살이 퍼지는 큰 불꽃이다(버스터로 걸고 세이버로 터뜨리므로 두 색을 섞는다)
+- 맞힌 자리 불꽃(`HitSpark`)은 그림 가운데를 닿은 자리에 맞추고, 생긴 틱부터 지난 틱 수로 세 프레임을 고르게 나눠 고른다. 세이버 불꽃은 위 뒤에서 앞 아래로 긋는 흰 심지에 노랑·주황 테두리를 두른 빛줄기라(박하색 칼 궤적과 맞은 잡몹의 흰 번쩍임 위에서도 보인다) 플레이어가 보는 쪽으로 뒤집고, 일반 샷은 노란 별, 차지샷은 큰 청록 별과 퍼지는 고리, 튕김은 흰 십자와 은빛 X, 지움은 적 탄 색의 작은 별, 표식 격발은 청록 고리에 박하색 빛살이 퍼지는 큰 불꽃이다(버스터로 걸고 세이버로 터뜨리므로 두 색을 섞는다). 보스 샷 간격 안에서 사그라든 샷은 충전 불꽃과 같은 작은 별 두 프레임이다(아래 "보스")
 - 팔레트는 이끼 낀 유적 색이다(`atlas::palette`). 캐릭터는 바깥 윤곽을 두른 그림이고, 모두 오른쪽을 보고 그려 왼쪽은 그릴 때 뒤집는다
 - 캐릭터 시트는 피벗(`pivot` 슬라이스, 발밑 가운데)을 몸통 아래 가운데에 맞춰 그린다. 발 높이는 `World::DrawnFootY` 로 그린 x 에 맞춘다(땅에 선 몸통은 `framework::StandingSlopeDy` 기울기로 `SnapFootY`, [`coordinates.md`](../../../Docs/coordinates.md) 반올림). 그래서 경사를 오르내릴 때 발이 1픽셀씩 떴다 앉지 않는다
 - 플레이어: 대시·대시 점프 중에는 지나온 쪽에 잔상 둘(옅은 단색 실루엣 사본), 충전 중에는 몸통 둘레의 타원(몸통 반너비·반높이에 여백을 더한 반지름)을 도는 불꽃 셋(다 모으면 모양·색과 속도가 바뀐다)을 그린다. 버스터 충전은 노란 불꽃이 시계 방향으로, 세이버 충전은 민트색 불꽃(`SaberSpark`)이 조금 안쪽을 반대 방향으로 돌아 둘을 함께 모아도 구별된다. 샷을 낸 틱부터 `muzzleFlashTicks` 틱 동안 버스터 끝(바라보는 쪽 몸통 끝, 버스터 높이)에 머즐 플래시(일반 샷은 노란 별, 차지샷은 청록 빛살과 퍼지는 고리)를 그린다. 세 프레임을 지난 틱 수로 고르게 나눠 고르고, 그림 뒤끝이 몸통에 한 텍셀 겹친다. 무적인 동안 깜박이고 맞은 직후 몇 틱은 흰 실루엣이다. 저스트 대시의 성공 무적과 잔상은 아래 "저스트 대시"에 있다. 시트 피벗은 발밑 가운데다(`Assets/Player.json`)
@@ -141,20 +142,20 @@
 
 1. 입력 이벤트를 플레이어 스크립트에 보낸다(`JumpPressed`, 점프 키를 뗀 틱에 `JumpReleased`, `DashPressed`, `ShotPressed`, 샷 키를 뗀 틱에 `ShotReleased`, `AttackPressed`, 베기 키를 뗀 틱에 `AttackReleased`)
 2. 스크립트 틱(`ScriptRuntime::Tick`). 동사는 몸통의 속도·방향(원웨이 내려가기는 위치)과 기믹의 이동 목표, 플레이어의 대시·밀림 틱, 벽 미끄럼 여부, 충전 단계(버스터·세이버), 베기 상태, 잡몹 체력·접촉 피해, 애니메이션 덮어쓰기만 바꾸고 샷을 낸다
-3. 효과 틱: 잡몹 번쩍임·막기 반짝임·표식과 폭발·맞힌 자리 불꽃·움직임 먼지의 남은 틱을 줄인다. 효과를 만드는 단계(물리의 움직임 먼지, 구덩이 낙사·가시, 샷, 베기)보다 먼저라서 이번 틱에 생긴 효과는 온전한 틱 수만큼 그려진다
+3. 효과 틱: 잡몹 번쩍임·막기 반짝임·표식·보스 샷 간격·브레이크와 폭발·맞힌 자리 불꽃·움직임 먼지의 남은 틱을 줄인다. 브레이크 틱이 0 이 되면 게이지를 다 채우고 `Recovered` 를 보낸다(아래 "보스"). 효과를 만드는 단계(물리의 움직임 먼지, 구덩이 낙사·가시, 샷, 베기)보다 먼저라서 이번 틱에 생긴 효과는 온전한 틱 수만큼 그려진다
 4. 몸통 물리: 기믹(테이블 순서로 옮기고 이번 틱 이동량을 남긴다, 아래 "기믹"), 플레이어(타고 있던 기믹의 이동량만큼 함께 옮기고 움직임 먼지를 남긴다, 아래 "물리"), 그다음 잡몹 테이블 순서
 5. 문: 플레이어가 문에 들어가는지 본다(보스가 살아 있는 방은 잠겨 있다)
 6. 카메라: 선행 오프셋을 한 틱 옮기고 로직 카메라를 정한다(연출 카메라의 보간은 이 순서 밖에서 틱 맨 앞에 한 틱 옮긴다. 아래 "카메라와 잡몹 수명")
 7. 체크포인트: 이번 틱에 문 전환이 시작되지 않았으면 플레이어 지형 몸통이 겹친 지금 방 체크포인트로 다시 시작 자리를 옮긴다(아래 "플레이어 체력과 피격"). 구덩이·가시보다 먼저라서 밟은 틱에 쓰러져도 그 체크포인트에서 다시 시작한다
 8. 구덩이 낙사와 가시: 플레이어 몸통이 방 아래로 다 빠지면 그 자리에서 쓰러진다. 이어 무적이 아닌 플레이어 몸통이 가시 칸의 면에 닿으면 쓰러진다(아래 "플레이어 체력과 피격")
-9. 샷: 플레이어 샷을 옮기고, 화면 밖에서 지우고(지형은 지나간다), Solid 기믹에 닿으면 지우며 그 기믹에 `Struck` 을 보내고, 잡몹을 맞힌다(차지샷은 표식을 건다, 아래 "표식 격발". 막기가 막으면 튕기고 그 잡몹에 `Guarded` 를 보낸다). 이어 적 탄을 옮기고 화면 밖이거나 고체 칸(칸 덮어쓰기 포함)에 닿으면 지운다(아래 "적 탄")
-10. 베기: 켜진 베기 상자에 닿은 적 탄을 지운 뒤(아래 "베기와 적 탄") 피해가 있는 베기면 상자에 겹친 Solid 기믹에 `Struck(StrikeKind.Slash)` 를 보내고 상자에 겹친 잡몹을 맞힌다(아래 "베기". 앞쪽 막기가 막으면 피해 없이 그 잡몹에 `Guarded(StrikeKind.Slash)` 를 보낸다). 표식이 남은 잡몹이면 표식을 터뜨린다(아래 "표식 격발")
-11. 피격: 플레이어 피격 판정이 잡몹(몸통이나 켜진 공격 상자)이나 적 탄과 겹치면 맞는다. 저스트 대시 창이 열려 있으면 맞는 대신 성공한다(아래 "저스트 대시")
+9. 샷: 플레이어 샷을 옮기고, 화면 밖에서 지우고(지형은 지나간다), Solid 기믹에 닿으면 지우며 그 기믹에 `Struck` 을 보내고, 잡몹을 맞힌다(차지샷은 표식을 건다, 아래 "표식 격발". 막기가 막으면 튕기고 그 잡몹에 `Guarded` 를 보낸다. 보스 샷 간격 안의 일반 샷은 피해 없이 사그라든다, 아래 "보스"). 이어 적 탄을 옮기고 화면 밖이거나 고체 칸(칸 덮어쓰기 포함)에 닿으면 지운다(아래 "적 탄")
+10. 베기: 켜진 베기 상자에 닿은 적 탄을 지운 뒤(아래 "베기와 적 탄") 피해가 있는 베기면 상자에 겹친 Solid 기믹에 `Struck(StrikeKind.Slash)` 를 보내고 상자에 겹친 잡몹을 맞힌다(아래 "베기". 앞쪽 막기가 막으면 피해 없이 그 잡몹에 `Guarded(StrikeKind.Slash)` 를 보낸다). 표식이 남은 잡몹이면 표식을 터뜨린다(아래 "표식 격발"). 콤보 마지막 타·차지 베기·표식 격발은 살아남은 잡몹의 브레이크 게이지를 깎고, 0 이 되면 그 잡몹이 브레이크에 빠지며 `Broken` 을 보낸다(아래 "보스")
+11. 피격: 플레이어 피격 판정이 잡몹(몸통이나 켜진 공격 상자)이나 적 탄과 겹치면 맞는다. 브레이크 중이거나 브레이크가 끝난 뒤 아직 겹쳐 있는 잡몹은 맞히지 않는다(아래 "보스"). 저스트 대시 창이 열려 있으면 맞는 대신 성공한다(아래 "저스트 대시")
 12. 범위 밖·방 아래 잡몹 정리(보스는 지우지 않는다)와 스폰(아래 "카메라와 잡몹 수명")
 13. 쓰러져 있으면 다시 시작까지 남은 틱을 줄이고, 다 되면 다시 시작한다
 14. 캐릭터 애니메이션: 플레이어·잡몹 재생기에 지금 상태의 태그(스크립트가 덮었으면 그 태그)를 틀고 한 틱 진행한다(위 "캐릭터 애니메이션"). 문 전환 중에도 전환 단계 뒤에 돈다
 
-9·10 단계에서 보낸 기믹 `Struck` 과 잡몹 `Guarded` 이벤트는 스케줄러 대기열에 쌓였다가 다음에 도는 2단계(스크립트 틱, 히트스톱이 걸렸으면 끝난 뒤) 맨 앞에서 처리된다. 그래서 벽 스크립트가 모양을 `None` 으로 바꾸면 그 틱의 물리부터 지나갈 수 있고, 방패병 스크립트가 막기를 끄면 그 틱의 샷·베기부터 맞는다.
+9·10 단계에서 보낸 기믹 `Struck` 과 잡몹 `Guarded`·`Broken` 이벤트, 3단계에서 보낸 `Recovered` 는 스케줄러 대기열에 쌓였다가 다음에 도는 2단계(스크립트 틱, 히트스톱이 걸렸으면 끝난 뒤) 맨 앞에서 처리된다. 그래서 벽 스크립트가 모양을 `None` 으로 바꾸면 그 틱의 물리부터 지나갈 수 있고, 방패병 스크립트가 막기를 끄면 그 틱의 샷·베기부터 맞는다.
 
 ## 방 데이터
 
@@ -259,7 +260,8 @@
   - `All`(기본): 어느 쪽에서 온 플레이어 샷이든 막는다. 베기(`PlayerAttack`)는 막지 않고 보통대로 맞는다
   - `Front`: 앞쪽만 막는다. 샷은 가로 속도가 잡몹이 바라보는 쪽과 반대일 때(얼굴로 날아올 때), 베기는 플레이어 몸통 가운데가 잡몹 몸통 가운데보다 바라보는 쪽에 있을 때 막는다. 가로 속도가 0 이거나 두 가운데의 가로 자리가 같으면 앞이 아니라서 막지 않는다. 막는 베기는 피해·히트스톱·표식 격발이 없다
   - 막을 때마다 그 잡몹 스크립트에 `Guarded(kind)`(호스트 enum `StrikeKind`: 샷은 `Shot`·`ChargedShot`, 베기는 `Slash`)를 보내고 `guardFlashTicks` 동안 막기 반짝임(`Mob::guardFlashTicks`, 위 "아트" `guardflash`)을 켠다. 튕김 불꽃과 `Deflect` 소리를 내고, 불꽃은 `Front` 면 방패 면(바라보는 쪽 피격 판정 끝, 베기는 상자와 겹친 높이 가운데), `All` 이면 샷이 닿은 자리에 둔다. 막힌 베기는 그 잡몹을 맞은 잡몹과 같이 적으므로(`Swing::hitMobs`) 한 베기에 한 번만 막히고 이벤트도 한 번 간다. 막기에 반응하는 일(방패가 부서지는 것 등)은 잡몹 스크립트가 정한다(아래 "스크립트" `ShieldGuard`)
-- 맞은 잡몹은 체력이 피해만큼 줄고 `hitFlashTicks` 동안 번쩍인다. 체력이 0 이하가 되면 가운데에 폭발(그리기 전용, `explosionTicks` 틱)을 남기고 지운다. 체력은 잡몹 스크립트가 `SetHp` 로 정한다
+- 보스는 일반 샷 피해를 `bossShotHitInterval` 틱에 한 번만 받는다(아래 "보스" 샷 간격). 간격 안에 맞은 일반 샷은 피해·번쩍임·소리 없이 닿은 자리에 약한 불꽃만 남기고 사라진다(튕기지 않는다)
+- 맞은 잡몹은 체력이 피해만큼 줄고 `hitFlashTicks` 동안 번쩍인다. 피격 무적은 없다(보스도 같다). 그래서 다른 공격이나 새 베기는 번쩍이는 동안에도 맞는다. 체력이 0 이하가 되면 가운데에 폭발(그리기 전용, `explosionTicks` 틱)을 남기고 지운다. 체력은 잡몹 스크립트가 `SetHp` 로 정한다
 - 벽 미끄럼 중에는 벽 반대쪽을 보므로 샷이 벽 반대쪽으로 나간다
 - 샷이 나가면 `Fire` 가 그 틱을 플레이어의 머즐 플래시 틱(`Player::muzzleTick`, 차지샷이면 `muzzleCharged`)으로 적고, 샷은 낸 자리 x(`Shot::startX`)를 지닌다. 둘 다 그리기용이다. 렌더러는 머즐 플래시를 그 틱부터 지난 틱 수로 그려, 효과 틱보다 먼저 쏘아도 정한 틱 수만큼 보인다
 - 샷 그림 뒤끝에는 꼬리(일반 샷은 꺼져 가는 불씨 줄, 차지샷은 그림의 꼬리에서 이어지는 가는 청록 줄기)를 한 텍셀 겹쳐 붙인다. 꼬리는 낸 자리에서 간 거리만큼만 샷 쪽 끝부터 보여 버스터 뒤로 늘어나지 않고, 튕겨 나간 샷은 꼬리 없이 그린다.
@@ -282,6 +284,7 @@
 - 판정 상자는 플레이어 시트의 `attack` 슬라이스이고, 베기 태그 프레임 가운데 셀 이벤트 `attack` 이 있는 프레임에서만 켜진다. 규약은 보스 `ram` 의 `attack` 슬라이스·이벤트와 같다(위 "캐릭터 애니메이션"). 상자는 피벗 기준이고 바라보는 쪽에 따라 뒤집는다
 - 켜진 상자와 피격 판정(`MobHurtBox`)이 겹친 잡몹은 한 베기에 한 번씩 맞는다(`Swing::hitMobs`, 인스턴스 번호로 기록). 판정은 이번 틱 효과 틱과 샷 뒤에 하고(`World::PlayerAttack`), 상자들(베기 상자, 잡몹 시트 피격 상자)은 지난 틱 끝에 그려진 프레임으로 재고 자리는 이번 틱 물리 뒤 몸통 기준이다. 맞힐 때마다 상자와 피격 판정이 겹친 사각형 가운데에 플레이어가 보는 쪽을 보는 세이버 불꽃을 남긴다(위 "샷과 잡몹 체력"과 같은 수명). 잡몹의 `Front` 막기가 막는 베기는 맞히지 않는다(위 "샷과 잡몹 체력" 막기 규칙)
 - 피해가 있는 베기의 켜진 상자가 Solid 기믹(부서지는 벽) 사각형과 겹치면 잡몹보다 먼저 기믹 테이블 순서로 그 기믹 스크립트에 `Struck(StrikeKind.Slash)` 를 보낸다. 한 베기에 기믹마다 한 번이고(`Swing::hitGimmicks`, 인스턴스 번호로 기록), 겹친 자리 가운데에 세이버 불꽃과 세이버 명중 소리를 낸다(히트스톱은 걸지 않는다). 베기 상자는 기믹에 막히지 않아 벽 너머 잡몹도 맞는다
+- 땅 콤보 마지막 타(`slash3`, `kComboFinishTag`)와 차지 베기(`chargeslash`)는 맞고 살아남은 잡몹의 브레이크 게이지를 `poiseComboFinish`·`poiseChargeSlash` 만큼 깎는다(아래 "보스" 브레이크). 1·2타, 공중·대시·벽 베기는 깎지 않는다
 - 베는 동안의 움직임(`SwingMove`)은 태그와 상관없이 `WaitAttack` 을 부른 틱의 플레이어 상태로 호스트가 정한다. 바라보는 쪽은 어느 움직임이든 베는 동안 고정이다
   - `Dash`: 땅에서 대시 중이었다. 대시를 끊지 않아 남은 대시 틱 동안 `dashSpeed` 로 달리며 베고, 대시가 먼저 끝나면 서서 마저 벤다
   - `Stand`: 대시 없이 땅에 있었거나 벽 미끄럼 중이었다. 좌우 속도가 0 이다. 벽 베기는 벽 미끄럼을 켠 채라 벽에 붙어 `wallSlideSpeed` 이하로 미끄러진다
@@ -313,14 +316,14 @@
 
 - 차별점이다. 기능 토글 `markBurst`(`Tuning`, `tuning.json` 의 `features` 묶음)가 꺼져 있으면 표식을 걸지 않는다
 - 표식(`Mob::markTicks`): 차지샷이 잡몹을 맞히고 그 잡몹이 살아남으면 `markTicks` 로 건다. 다시 맞히면 처음부터 다시 센다. 일반 샷, 막기에 튕긴 샷, 베기는 걸지 않는다. 효과 틱마다 하나씩 줄어 히트스톱 중에는 멈춘다
-- 격발(`World::MarkBurst`): 베기가 표식이 남은 잡몹을 맞히면 베기 피해 뒤에 표식이 터진다. 피격 판정 가운데에 격발 불꽃(플레이어가 보는 쪽)과 `MarkBurst` 소리를 내고 `markBurstHitstopTicks` 히트스톱과 약한 흔들림을 건다. 베기에 쓰러지지 않았으면 표식을 지우고 `markBurstDamage` 를 더 준다(피해 기록 출처 `Mark`, 명중 소리는 따로 내지 않는다). 베기에 쓰러졌으면 연출만 난다
+- 격발(`World::MarkBurst`): 베기가 표식이 남은 잡몹을 맞히면 베기 피해 뒤에 표식이 터진다. 피격 판정 가운데에 격발 불꽃(플레이어가 보는 쪽)과 `MarkBurst` 소리를 내고 `markBurstHitstopTicks` 히트스톱과 약한 흔들림을 건다. 베기에 쓰러지지 않았으면 표식을 지우고 `markBurstDamage` 를 더 준다(피해 기록 출처 `Mark`, 명중 소리는 따로 내지 않는다). 그 피해에도 살아남으면 브레이크 게이지를 `poiseMarkBurst` 만큼 깎는다(아래 "보스" 브레이크). 베기에 쓰러졌으면 연출만 난다
 - 한 베기는 잡몹마다 한 번만 맞히므로 표식도 한 번만 터진다. 같은 틱에 차지샷이 건 표식은 그 틱 베기에 바로 터질 수 있다(샷 단계가 베기보다 먼저다)
 - 그림: 표식 잡몹의 피격 판정 네 귀퉁이 바깥에 청록 조준 틀 조각을 두고 8 틱마다 한 텍셀씩 벌렸다 좁힌다. 남은 틱이 `markTicks` 의 3분의 1 아래면 4 틱마다 깜빡인다. 캐릭터 앞에 그린다
 
 ## 플레이어 체력과 피격
 
 - 피격 판정(`World::PlayerHurtBox`)은 플레이어 시트의 `hurtbox` 상자가 켜진 프레임에서는 그 상자이고(위 "캐릭터 애니메이션"), 아니면 지형 몸통 안의 더 작은 사각형이다. 몸통 가운데 x 에 `playerHurtWidth` x `playerHurtHeight` 로 두고 아래끝을 발에서 `playerHurtFootGap` 위에 둔다(몸통을 넘으면 몸통 크기로 자른다). 그림의 색 실루엣(외곽선 제외) 몸통 안쪽에 맞춰, 잡몹·적 탄이 그림에 눈에 띄게 겹쳐야 맞는다. 잡몹 몸통·공격 상자·적 탄은 이 사각형으로 재고, 가시와 구덩이는 지형 몸통으로 잰다
-- 플레이어 체력은 `playerMaxHp` 로 시작한다. 잡몹은 스크립트가 `SetContactDamage` 로 정한 피해가 0 보다 크면 몸통이나 켜진 공격 상자가 피격 판정에 겹친 플레이어를 같은 피해로 맞힌다. 공격 상자는 지난 틱 끝에 그린 프레임으로 잰다. 잡몹 테이블 순서로 처음 겹친 잡몹 하나에만 맞는다. 겹친 잡몹이 없으면 쏜 순서로 처음 겹친 적 탄 하나에만 맞고, 맞힌 탄은 사라진다
+- 플레이어 체력은 `playerMaxHp` 로 시작한다. 잡몹은 스크립트가 `SetContactDamage` 로 정한 피해가 0 보다 크면 몸통이나 켜진 공격 상자가 피격 판정에 겹친 플레이어를 같은 피해로 맞힌다. 공격 상자는 지난 틱 끝에 그린 프레임으로 잰다. 잡몹 테이블 순서로 처음 겹친 잡몹 하나에만 맞는다. 브레이크 중인 잡몹과 브레이크가 끝난 뒤 아직 겹쳐 있는 잡몹(`Mob::contactHeld`)은 맞히지 않는다(아래 "보스" 브레이크). 겹친 잡몹이 없으면 쏜 순서로 처음 겹친 적 탄 하나에만 맞고, 맞힌 탄은 사라진다
 - 연습 설정의 `godMode` 가 켜져 있으면 접촉·적 탄 피격과 가시 즉사를 모두 건너뛴다(구덩이 낙사는 그대로다)
 - 저스트 대시의 회피 창과 성공 무적 동안은 접촉·적 탄 피격을 건너뛴다(위 "저스트 대시")
 - 맞으면 체력이 그 피해만큼 줄고 맞은 쪽을 보며 위로 `hurtLiftSpeed` 로 튄다. `hurtTicks` 틱 동안 입력 대신 뒤로 `hurtKnockSpeed` 로 밀리고, 대시·벽점프 밀림·벽 미끄럼·베기는 버린다. 스크립트는 다음 틱에 `Hurt` 이벤트를 받는다
@@ -339,7 +342,7 @@
 
 ## 히트스톱과 화면 흔들림
 
-- 히트스톱은 월드를 정한 틱 수만큼 멈춘다(위 "한 틱의 순서"). 세이버가 잡몹을 맞히면 `saberHitstopTicks` + 그 베기 피해 × `saberHitstopPerDamage`, 차지샷이 잡몹을 맞히면 `chargedShotHitstopTicks`, 표식이 터지면 `markBurstHitstopTicks`, 저스트 대시에 성공하면 `justDashHitstopTicks`, 플레이어가 맞거나 가시에 쓰러지면 `hurtHitstopTicks`, 보스가 쓰러지면 `bossDefeatHitstopTicks` 를 건다. 일반 샷, 막기에 튕긴 샷, 막기에 막힌 베기는 걸지 않는다. 남은 틱보다 길 때만 늘리므로 한 틱에 여럿을 맞혀도 가장 긴 것 하나만 남는다
+- 히트스톱은 월드를 정한 틱 수만큼 멈춘다(위 "한 틱의 순서"). 세이버가 잡몹을 맞히면 `saberHitstopTicks` + 그 베기 피해 × `saberHitstopPerDamage`, 차지샷이 잡몹을 맞히면 `chargedShotHitstopTicks`, 표식이 터지면 `markBurstHitstopTicks`, 저스트 대시에 성공하면 `justDashHitstopTicks`, 플레이어가 맞거나 가시에 쓰러지면 `hurtHitstopTicks`, 보스가 쓰러지면 `bossDefeatHitstopTicks` 를 건다. 일반 샷(보스 샷 간격 안에서 사그라든 샷 포함), 막기에 튕긴 샷, 막기에 막힌 베기, 브레이크에 빠진 것은 걸지 않는다. 남은 틱보다 길 때만 늘리므로 한 틱에 여럿을 맞혀도 가장 긴 것 하나만 남는다
 - 화면 흔들림(`Shake`, `framework::ScreenShake`)은 세기(캔버스 픽셀)와 틱 길이로 세 가지를 쓴다. 약(`shakeLight*`)은 차지샷·차지 베기 명중과 표식 격발, 중(`shakeMedium*`)은 플레이어 피격(가시 포함), 강(`shakeHeavy*`)은 보스 처치다. 지금 남은 세기 이상일 때만 처음부터 다시 걸고, 약하면 버린다. 오프셋은 남은 틱만으로 정해진다
 - 렌더러는 흔들림 오프셋을 정수 캔버스 픽셀로 반올림해 그리기 카메라에만 더한다(HUD·UI 는 흔들지 않는다). 그래서 방 끝에서 흔들려 방 밖이 드러나도 방 밖 칸 메우기(아래 "카메라와 잡몹 수명")가 채운다
 
@@ -366,6 +369,7 @@
 | `EnemyShot` | 호스트 동사 `Shoot` | 적 탄을 낸 틱 |
 | `PlayerHurt`·`PlayerDie` | 플레이어 피격 | 맞고 살아남은 틱은 `PlayerHurt`, 쓰러진 틱(체력·가시·구덩이)은 `PlayerDie` 만 |
 | `Door` | 문 전환 | 문이 열리기 시작하는 틱 |
+| `PoiseBreak` | 브레이크 게이지 | 게이지가 0 이 되어 잡몹이 브레이크에 빠진 틱(아래 "보스") |
 
 - 루프 효과음(`World::CurrentLoop`)은 플레이어의 버스터·세이버 충전 단계 가운데 높은 쪽을 따른다. 모으는 중이면 `Charging`(낮은 데서 올라가는 떨림), 다 모았으면 `Charged`(두 높이를 빠르게 번갈아 내는 소리), 없으면 `None` 이다. 쓰러지면 충전이 지워져 멈춘다
 - 재생(`Main.cpp`): 창이 생기면 모든 효과음·루프 효과음을 합성해 `framework::AudioPlayer` 의 칸(`Sfx`·`SfxLoop` 값)에 마스터 게인(`kSfxGain`)을 곱해 올린다. 틱마다 쌓인 효과음을 틀고 루프 칸을 `CurrentLoop` 로 맞춘다. 일시정지하거나 앱이 화면에서 내려가면(`onSuspend`) 루프 효과음을 멈추고, 풀면 이어서 튼다. 음소거(M)는 프레임워크 공통 옵션이다
@@ -376,7 +380,24 @@
 - 보스는 잡몹 테이블에 든 잡몹이다(`Mob::boss`). 스폰 규칙은 잡몹과 같고, 카메라 범위(가로·세로) 밖으로 나가도 지우지 않는다. 체력 칸의 최대치는 `SetHp` 가 함께 정한 `maxHp` 다
 - 보스가 쓰러지면 몸통 가운데와 네 귀퉁이에 폭발을 남기고, 그 방의 보스를 쓰러뜨린 것으로 적어(`BossDefeated`) 문을 열고 남은 적 탄을 지우며, 긴 히트스톱과 강한 흔들림을 건다. 쓰러뜨린 보스는 방을 다시 드나들거나 다시 시작해도 나오지 않는다. `Reset` 은 처치 기록을 지운다
 - 보스 방에서 쓰러지면 그 방 입구(문으로 들어온 자리, 다시 시작 자리)에서 다시 시작하고, 보스는 처음 체력으로 다시 나온다. 보스 방은 보스가 살아 있는 동안 나갈 수 없다
-- HUD 오른쪽 끝에 지금 방에 살아 있는 보스(`FindBoss`)의 체력 칸이 뜬다. 칸 수는 `maxHp` 다
+- HUD 오른쪽 끝에 지금 방에 살아 있는 보스(`FindBoss`)의 체력 칸이 뜬다. 칸 수는 `maxHp` 다. 브레이크 게이지가 있는 보스는 칸 줄 바로 아래에 같은 폭의 가는 막대를 그린다. 평소에는 남은 게이지 비율(주황), 브레이크 중에는 남은 브레이크 틱 비율(하늘색)을 채우고 예고 구간에는 깜빡인다
+- 피격 무적이 없다. 땅 3연타의 세 타가 모두 맞고, 다른 공격도 번쩍이는 동안 맞는다
+
+### 샷 간격
+
+- 보스(`Mob::boss`)는 일반 샷 피해를 받으면 `Mob::shotCooldownTicks` 를 `bossShotHitInterval` 로 채운다. 효과 틱이 하나씩 줄이고(히트스톱 중에는 멈춘다) 0 보다 큰 동안 맞은 일반 샷은 피해·번쩍임·히트스톱·소리 없이 닿은 자리에 약한 불꽃(`HitSparkKind::Fizzle`)만 남기고 사라진다. 튕기지 않는다
+- 차지샷은 간격과 상관없이 맞고 간격도 건드리지 않는다. 베기·표식 격발도 간격과 상관없다. 보스가 아닌 잡몹은 간격이 없다
+- 그래서 일반 샷 연타의 초당 피해는 `shotDamage` ÷ `bossShotHitInterval` 을 넘지 못한다. 이 상한은 세이버 땅 3연타의 초당 피해(베기 피해 합 ÷ 세 베기 태그 길이와 세이버 히트스톱의 합)보다 낮아야 한다(테스트 `boss_buster_below_saber` 가 데이터로 잰다)
+
+### 브레이크
+
+- 브레이크 게이지는 잡몹 스크립트가 `SetPoise(max)` 로 단다(`Mob::poiseMax`·`poise`, 게이지를 다 채운다). 최대치가 0 이면 브레이크가 없다. 규칙은 게이지가 있는 잡몹 모두에 같고, 지금은 `Boss` 만 단다
+- 깎는 것: 땅 콤보 마지막 타(`poiseComboFinish`), 차지 베기(`poiseChargeSlash`), 표식 격발(`poiseMarkBurst`)이 맞고 살아남은 잡몹을, 스크립트 동사 `DamagePoise(amount)`(약점 공격처럼 스크립트가 정하는 감소)가 자기 잡몹을 깎는다(`World::DamagePoise`). 다른 공격은 깎지 않는다. 깎는 양은 튜닝 `boss` 묶음이다
+- 게이지가 0 이 되면 `breakTicks` 동안 브레이크에 빠진다(`Mob::breakTicks`). 그 틱에 `PoiseBreak` 소리를 내고 잡몹 스크립트에 `Broken` 을 보낸다. 브레이크 중에는 접촉 피해(몸통·공격 상자)가 꺼지고 게이지가 깎이지 않는다. 받는 피해는 평소와 같다
+- 브레이크 틱은 효과 틱이 하나씩 줄이고(히트스톱 중에는 멈춘다) 0 이 되면 게이지를 다 채우고 `Recovered` 를 보낸다. 남은 브레이크 틱이 `breakWarnTicks` 이하인 동안이 예고 구간이다(`World::BreakWarning`)
+- 브레이크가 끝난 틱에 플레이어 피격 판정과 접촉 판정이 겹쳐 있으면 겹침이 풀릴 때까지 그 잡몹의 접촉 피해를 꺼 둔다(`Mob::contactHeld`). 피격 단계가 무적 틱과 상관없이 판정마다 겹침을 보고 풀린 판정에서 지우므로, 떨어졌다가 다시 닿으면 맞는다
+- 패턴을 멈추거나 휘청이는 것은 스크립트가 `Broken`·`Recovered` 로 정한다(아래 "스크립트" `Boss`)
+- 그림: 브레이크 중인 잡몹은 푸른 기를 곱해 그리고(`kBrokenTint`), 예고 구간에는 남은 브레이크 틱으로 흰 실루엣과 번갈아 그린다(히트스톱 중에는 멈춘다)
 
 ## 카메라와 잡몹 수명
 
@@ -450,6 +471,8 @@
 | `SetGuard(bool on)` | 잡몹 | 막기를 켜고 끈다. 켜 두면 막는 쪽(`SetGuardSide`)에 맞게 플레이어 샷을 피해 없이 튕겨 내고, `Front` 면 앞에서 온 베기도 막는다(위 "샷과 잡몹 체력") |
 | `SetGuardSide(GuardSide side)` | 잡몹 | 막기가 막는 쪽(호스트 enum `GuardSide`: `All` 어느 쪽 샷이든·`Front` 앞쪽 샷과 베기)을 정한다. 기본은 `All` 이고 범위 밖 값은 `All` 이다 |
 | `SetContactDamage(int damage)` | 잡몹 | 플레이어와 겹치면 주는 피해를 정한다(0 이면 맞히지 않는다) |
+| `SetPoise(int max)` | 잡몹 | 브레이크 게이지 최대치를 정하고 게이지를 다 채운다. 0 이하는 0 이고 브레이크가 없다(위 "보스" 브레이크) |
+| `DamagePoise(int amount)` | 잡몹 | 브레이크 게이지를 깎는다. 게이지가 없거나 브레이크 중이면 아무것도 하지 않고, 0 이 되면 브레이크에 빠진다(위 "보스" 브레이크) |
 | `Shoot(vec2 velocity, int damage, ShotKind kind)` | 잡몹 | 몸통 가운데에서 `velocity`(px/s)로 `kind` 적 탄을 낸다(위 "적 탄"). 값은 호스트 enum `ShotKind` 이고 범위 밖 값은 `Normal` 이다 |
 | `PlayerPos()` | 전역 | 플레이어 몸통 가운데(쓰러져 있으면 쓰러진 자리) |
 | `LineOfSight(vec2 from, vec2 to)` | 전역 | 지금 방에서 두 점 사이를 가리는 고체(꽉 찬 칸·경사·문·가시)가 없는지. 원웨이는 가리지 않는다 |
@@ -475,6 +498,8 @@
 | `Explode()` | 기믹 | 기믹 사각형이 덮는 칸마다 그 가운데에 폭발(그리기 전용)을 남긴다. 소리는 내지 않으니 `PlaySfx` 로 고른다 |
 | `on Struck(int kind)` | 기믹(이벤트) | 플레이어 샷이나 베기가 이 Solid 기믹에 닿았다(위 "샷과 잡몹 체력"·"베기"). `kind` 는 호스트 enum `StrikeKind`(`Shot`·`ChargedShot`·`Slash`)다 |
 | `on Guarded(int kind)` | 잡몹(이벤트) | 이 잡몹의 막기가 플레이어 샷이나 베기를 막았다(위 "샷과 잡몹 체력"). `kind` 는 호스트 enum `StrikeKind`(`Shot`·`ChargedShot`·`Slash`)다 |
+| `on Broken()` | 잡몹(이벤트) | 브레이크 게이지가 0 이 되어 브레이크에 빠졌다(위 "보스" 브레이크) |
+| `on Recovered()` | 잡몹(이벤트) | 브레이크가 끝나 게이지가 다시 찼다(위 "보스" 브레이크) |
 | `DummyHp()` 등 `Dummy*` getter | 전역 | 표적 연습 설정을 읽는다(`DummyHp`·`DummyContactDamage`·`DummyFireMode`(호스트 enum `DummyFire`)·`DummyFireIntervalTicks`(1 이상)·`DummyShotSpeed`·`DummyShotDamage`·`DummyShotKind`(호스트 enum `ShotKind`)·`DummySpreadCount`·`DummySpreadDeg`) |
 
 self 동사는 `framework::BindSelf`, 속성은 `framework::BindObjectProperty` 로 건다. 애니메이션 동사는 시트를 읽지 않았으면 아무것도 하지 않고(`WaitAnim` 은 바로 끝난다), 시트에 없는 태그를 받으면 런타임 오류다. 그래서 `PlayAnim`·`LoopAnim` 은 `loom::HostFunction` 을 직접, `WaitAnim`·`WaitAttack` 은 `BindWait` 로 건다. `obj.Pos` 는 몸통과 기믹을 함께 받으려고 `loom::HostFunction` 을 직접 건다(둘 다 아닌 핸들은 런타임 오류). 기믹 self 동사(`WaitMoveTo`·`SetVelocity`·`WarpHome`·`SetShape`·`SetVisible`·`SetLook`·`PlayerOnTop`·`Explode`)는 기믹이 아닌 스크립트가 부르면 아무것도 하지 않고 런타임 오류(`<이름> 는 기믹 스크립트에서만 부를 수 있다`)이고, `WaitMoveTo` 는 `BindWait`, 나머지는 `loom::HostFunction` 으로 직접 건다. 플레이어·잡몹 self 동사(`BindSelf`)는 대상이 아닌 스크립트(기믹 포함)가 부르면 오류 없이 아무것도 하지 않는다. `WaitFlyTo` 도 잡몹이 아닌 스크립트가 부르면 바로 끝나고(`BindWait`), 잡몹이면 비행이 켜져 있어야 한다. 표준 라이브러리(`loom::AddStandardLibrary`)를 먼저 등록한다. 표준 라이브러리의 스크립트 난수(`RandomInt` 등)는 `Reset` 이 `SetSeed` 로 정한 시드로 되돌리고, 쓰러진 뒤 다시 시작할 때는 수열을 이어 간다. 실행 파일은 시작할 때와 리셋할 때 새 시드를 넣고, 테스트·캡처는 기본 시드로 고정한다.
@@ -519,7 +544,8 @@ self 동사는 `framework::BindSelf`, 속성은 `framework::BindObjectProperty` 
   - `Fire`: 멈춰 막기를 끄고(방패를 내린다) `shoot` 을 튼 뒤(`WaitAnim`) 플레이어를 겨냥해 한 발 쏘고(`SHOT_SPEED`·`SHOT_DAMAGE`), `LOWERED` 동안 내린 채 머문 뒤 `Advance` 로 간다. 내린 동안은 앞에서 쏜 샷도 맞는다
   - 스크립트 전체 `on Guarded` 가 `Slash` 를 받으면(앞에서 벤 베기가 방패에 막혔다) 방패를 잃고 `Stagger` 로 간다. `Stagger` 는 막기를 끄고 멈춰 `stagger` 를 튼 뒤 `Advance` 로 간다. 그 뒤로는 막지 않고 걷고 쏜다. 다시 시작하거나 방에 다시 들어오면 새로 띄워져 방패가 돌아온다
 - `Dummy`: 연습 표적. 나타날 때 `DummyHp()` 로 체력을 정하고, 주기마다 접촉 피해를 다시 정하고 플레이어 쪽을 본 뒤 간격을 기다려 설정한 방식(직선·조준·부채꼴, 없음이면 쏘지 않는다)으로 쏜다
-- `Boss`(횡스크롤 샘플에서 가져온 임시 보스): `Intro` 에서 크기·체력·접촉 피해를 정하고, 등장 연출로 자기 자리를 당겨 보여 준 뒤(`CameraFocus`·`CameraZoom`) 플레이어 화면으로 돌아오면(`CameraFollow`) `Phase1` 로 간다
+- `Boss`(횡스크롤 샘플에서 가져온 임시 보스): `Intro` 에서 크기·체력·접촉 피해를 정하고, 등장 연출로 자기 자리를 당겨 보여 준 뒤(`CameraFocus`·`CameraZoom`) 플레이어 화면으로 돌아오면(`CameraFollow`) 브레이크 게이지를 달고(`SetPoise(POISE)`) `Phase1` 로 간다
+  - 스크립트 전체 `on Broken` 은 `Staggered` 로 가고, `on Recovered` 는 몸부림에 들어간 적이 있으면 `Phase2`, 아니면 `Phase1` 로 돌아간다. `Staggered` 는 막기를 끄고 멈춰 선다(시트에 휘청이는 태그가 없어 서기 그림이다)
   - `Phase1`: 플레이어 쪽으로 걷기 → 뛰어들기(`HopAtPlayer`, 플레이어가 `RAM_RANGE` 안이면 대신 `WaitAnim("ram")` 뿔 찌르기) → 부채꼴 탄을 되풀이한다. 이 고리를 `watch (self.Hp * 2 <= self.MaxHp)` 로 감싸서, 체력이 절반 이하가 되면 하던 일을 그 자리에서 끊고 `else` 에서 `Enrage` 로 간다
   - `Enrage`: 잠시 막기를 켜고(샷을 튕겨 낸다) 몸부림친 뒤 `Phase2` 로 간다
   - `Phase2`: 두 트랙이 동시에 돈다. 한쪽은 연속 뛰어들기, 다른 쪽은 360도 8방향 링 탄이다. 두 트랙이 끝나면 `Phase2` 로 다시 들어가 되풀이한다

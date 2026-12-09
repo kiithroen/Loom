@@ -32,6 +32,9 @@ constexpr Color kError{255, 96, 96, 255};
 constexpr Color kHpFull{252, 216, 120, 255};
 constexpr Color kHpEmpty{60, 60, 84, 255};
 constexpr Color kBossHp{236, 120, 255, 255};
+// 보스 체력 칸 아래 브레이크 게이지 막대: 남은 게이지, 브레이크 중 남은 브레이크 틱
+constexpr Color kPoise{255, 186, 92, 255};
+constexpr Color kBreakLeft{150, 236, 255, 255};
 
 // 아틀라스가 없을 때 판정 사각형을 칠하는 색
 constexpr Color kWall{78, 84, 120, 255};
@@ -54,6 +57,8 @@ constexpr Color kChargedShot{120, 255, 200, 255};
 constexpr Color kEnemyShot{255, 92, 140, 255};
 constexpr Color kHardShot{192, 102, 224, 255};
 constexpr Color kMark{138, 230, 224, 255};
+// 브레이크 중인 잡몹에 곱하는 색(기운이 빠진 푸른 기). 예고 구간에는 이 색과 흰 실루엣을 번갈아 그린다
+constexpr Color kBrokenTint{150, 160, 230, 255};
 // 판정 테두리(RenderOverlay::hitBoxes): 지형 몸통, 피격 판정(잡몹은 몸통과 다를 때만), 켜진 베기·공격 상자, 기믹 사각형
 constexpr Color kHitBody{120, 255, 160, 255};
 constexpr Color kHitHurt{255, 200, 64, 255};
@@ -120,6 +125,11 @@ constexpr float kTileRimWidth = 1.5f;
 constexpr int kHpPipW = 3;
 constexpr int kHpPipH = 8;
 constexpr int kHpPipGap = 1;
+// 보스 체력 칸 아래 브레이크 게이지 막대의 높이와 칸 줄과의 틈(게임 픽셀)
+constexpr int kPoiseBarH = 2;
+constexpr int kPoiseBarGap = 2;
+// 브레이크 예고 깜빡임 주기(남은 브레이크 틱). 반 주기마다 흰 실루엣과 브레이크 색을 바꾼다
+constexpr int kBreakBlinkTicks = 6;
 
 // 그리기 좌표의 원점. x·y 는 캔버스 왼쪽 위에 오는 월드 정수 픽셀이고, 그리기 좌표는 배율 1 의 캔버스 픽셀이다. w·h 는 캔버스에 걸치는
 // 월드 픽셀 폭·높이다. 그리기 카메라에 배율이나 소수 원점이 있으면 그리기 좌표 p 를 캔버스 (p - (fracX, fracY)) * zoom 으로
@@ -440,6 +450,7 @@ std::span<const atlas::Sprite> HitSparkFrames(HitSparkKind kind) {
         case HitSparkKind::Deflect: return atlas::kDeflectHit;
         case HitSparkKind::Cut: return atlas::kCutHit;
         case HitSparkKind::MarkBurst: return atlas::kMarkBurst;
+        case HitSparkKind::Fizzle: return atlas::kSpark;
     }
     return atlas::kShotHit;
 }
@@ -572,12 +583,14 @@ void DrawDodgeGhost(const SpriteSheet& sheet, const World& world, const View& vi
                     Fade(ToColor(pal::kMintLight), 0.85f * life));
 }
 
+// 브레이크 중이면 푸른 기를 곱해 그리고, 끝나기 전 예고 구간(World::BreakWarning)에는 남은 브레이크 틱으로 흰 실루엣을 번갈아 그린다
 void DrawMob(const SpriteSheet& sheet, const World& world, const Mob& mob, const View& view) {
     const Body& b = mob.body;
-    const bool flash = mob.flashTicks > 0;
+    const bool blink = World::BreakWarning(mob) && (mob.breakTicks / (kBreakBlinkTicks / 2)) % 2 == 0;
+    const bool flash = mob.flashTicks > 0 || blink;
     const bool flip = world.MobDrawnFlipped(mob);
-    if (!DrawOnFeet(sheet, world, mob.anim.animator, b, view, flip, flash)) {
-        DrawBoxShape(b, view, flash ? WHITE : (mob.boss ? kBoss : kMob));
+    if (!DrawOnFeet(sheet, world, mob.anim.animator, b, view, flip, flash, mob.breakTicks > 0 && !flash ? kBrokenTint : WHITE)) {
+        DrawBoxShape(b, view, flash ? WHITE : (mob.breakTicks > 0 ? kBrokenTint : (mob.boss ? kBoss : kMob)));
         return;
     }
     // 시트에 금 태그가 있으면 체력이 절반 이하일 때 그 첫 프레임을 겹친다(보스 갑각). 번쩍이는 동안은 겹치지 않는다
@@ -1004,6 +1017,28 @@ int HpBarWidth(const char* label, int maxHp) {
     return framework::MeasureDebugText(label) + 8 + maxHp * (kHpPipW + kHpPipGap) * kUiScale;
 }
 
+// 보스 체력 칸(x 에서 시작한 DrawHpBar) 바로 아래에 같은 폭의 브레이크 게이지 막대를 그린다. 게이지가 없는 보스는 그리지 않는다.
+// 평소에는 남은 게이지 비율, 브레이크 중에는 남은 브레이크 틱 비율을 채우고 예고 구간에는 깜빡인다
+void DrawPoiseBar(int x, int y, const char* label, const Mob& boss) {
+    if (boss.poiseMax <= 0) {
+        return;
+    }
+    const int barX = x + framework::MeasureDebugText(label) + 8;
+    const int barW = boss.maxHp * (kHpPipW + kHpPipGap) * kUiScale - kHpPipGap * kUiScale;
+    const int top = y + (kHpPipH + kPoiseBarGap) * kUiScale;
+    const int h = kPoiseBarH * kUiScale;
+    DrawRectangle(barX - kUiPipBackPad, top - kUiPipBackPad, barW + kUiPipBackPad * 2, h + kUiPipBackPad * 2, kHudShade);
+    DrawRectangle(barX, top, barW, h, kHpEmpty);
+    const bool broken = boss.breakTicks > 0;
+    if (broken && World::BreakWarning(boss) && (boss.breakTicks / (kBreakBlinkTicks / 2)) % 2 == 0) {
+        return;
+    }
+    const float fill = broken ? static_cast<float>(boss.breakTicks) / static_cast<float>(std::max(1, kTuning.breakTicks))
+                              : static_cast<float>(boss.poise) / static_cast<float>(boss.poiseMax);
+    DrawRectangle(barX, top, static_cast<int>(std::lround(static_cast<float>(barW) * std::clamp(fill, 0.0f, 1.0f))), h,
+                  broken ? kBreakLeft : kPoise);
+}
+
 // 가운데 맞춰 그림자와 함께 그린다
 void DrawCenteredText(const char* text, int y, Color color) {
     DrawHudText(text, (kUiWidth - framework::MeasureDebugText(text)) / 2, y, color);
@@ -1143,6 +1178,7 @@ void RenderUi(const World& world, const RenderOverlay& overlay) {
         // 보스 칸은 오른쪽 끝에 맞춘다
         const int x = kUiWidth - kUiPad - HpBarWidth("BOSS", boss->maxHp);
         DrawHpBar(x, textY, "BOSS", std::max(0, boss->hp), boss->maxHp, kBossHp);
+        DrawPoiseBar(x, textY, "BOSS", *boss);
     }
     if (overlay.paused) {
         DrawCenteredText("일시정지", textY + framework::DebugTextHeight() + 8 * kUiScale, kHudText);

@@ -4,6 +4,7 @@
 #include <algorithm>
 #include <cmath>
 #include <functional>
+#include <limits>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -157,6 +158,16 @@ void World::RegisterHost() {
     host.AddEnum(std::move(guardSide));
     framework::BindSelf(host, "SetGuardSide(side)", mobs_, [](Mob& m, int64_t side) {
         m.guardSide = side >= 0 && side < static_cast<int64_t>(GuardSide::Count) ? static_cast<GuardSide>(side) : GuardSide::All;
+    });
+
+    // 브레이크 게이지. SetPoise 는 최대치를 정하고 게이지를 다 채운다(0 이하는 0 이고 브레이크가 없다). DamagePoise 는 게이지를 amount 만큼 깎는다
+    // (약점 공격처럼 스크립트가 정하는 감소, World::DamagePoise). 0 이 되면 잡몹은 on Broken() 을, 브레이크가 끝나면 on Recovered() 를 받는다
+    framework::BindSelf(host, "SetPoise(max)", mobs_, [](Mob& m, int64_t max) {
+        m.poiseMax = static_cast<int>(std::clamp<int64_t>(max, 0, std::numeric_limits<int>::max()));
+        m.poise = m.poiseMax;
+    });
+    framework::BindSelf(host, "DamagePoise(amount)", mobs_, [this](Mob& m, int64_t amount) {
+        DamagePoise(m, static_cast<int>(std::clamp<int64_t>(amount, 0, std::numeric_limits<int>::max())));
     });
 
     // 피격. 잡몹이 플레이어와 겹치면 주는 피해는 스크립트가 정한다. IsHurt 는 플레이어가 맞고 밀려나는 중인지다

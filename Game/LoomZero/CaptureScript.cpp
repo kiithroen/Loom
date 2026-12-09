@@ -67,6 +67,7 @@ StepBefore StepBefore::Take(const loomzero::World& world) {
     for (const loomzero::Mob& mob : world.Mobs()) {
         b.flash += mob.flashTicks;
     }
+    b.hitstop = world.HitstopTicks();
     return b;
 }
 
@@ -78,6 +79,12 @@ StepEvents MeasureStep(const StepBefore& before, const loomzero::World& world) {
     StepEvents events;
     events.killed = world.Explosions().size() > before.explosions;
     events.hit = events.killed || flash > before.flash;
+    // 히트스톱으로 멈춘 Step 은 불꽃을 만들지도 줄이지도 않는다. 아니면 남은 틱이 가득한 약한 불꽃이 이번 Step 에 생긴 것이다
+    if (before.hitstop == 0) {
+        events.fizzles = static_cast<int>(std::count_if(world.HitSparks().begin(), world.HitSparks().end(), [](const loomzero::HitSpark& s) {
+            return s.kind == loomzero::HitSparkKind::Fizzle && s.ticks == loomzero::kTuning.hitSparkTicks;
+        }));
+    }
     return events;
 }
 
@@ -245,6 +252,8 @@ void SceneHost::Register(loom::Host& host) {
     });
     host.Property("MarkBeforeStep", [this]() -> int64_t { return before_ ? before_->mark : StepBefore::Take(world_).mark; });
     host.Property("StepHit", [this]() { return events_.hit; });
+    // 지난 Step 에 보스 샷 간격 때문에 피해 없이 사라진 일반 샷 수(새로 생긴 약한 불꽃 수)
+    host.Property("StepFizzleCount", [this]() -> int64_t { return events_.fizzles; });
     host.Property("StepKilled", [this]() { return events_.killed; });
     host.Property("ScrollShot", [this]() {
         return IsScrollShot(world_, before_ ? before_->phase : world_.CurrentTransition().phase);
@@ -458,6 +467,14 @@ void SceneHost::Register(loom::Host& host) {
     });
     host.Property("DoorsLocked", [this]() { return world_.DoorsLocked(); });
     host.Property("BossDefeatedHere", [this]() { return world_.BossDefeated(world_.CurrentRoomIndex()); });
+    // 보스 브레이크 게이지(없으면 BossPoise·BossPoiseMax·BossBreakTicks 는 -1, BossBreakWarning 은 false). BossBreakTicks 는 남은 브레이크 틱(0 이면 브레이크가 아니다),
+    // BossBreakWarning 은 브레이크가 끝나기 전 예고 구간인지다
+    host.Property("BossPoise", [this]() -> int64_t { return world_.FindBoss() != nullptr ? world_.FindBoss()->poise : -1; });
+    host.Property("BossPoiseMax", [this]() -> int64_t { return world_.FindBoss() != nullptr ? world_.FindBoss()->poiseMax : -1; });
+    host.Property("BossBreakTicks", [this]() -> int64_t { return world_.FindBoss() != nullptr ? world_.FindBoss()->breakTicks : -1; });
+    host.Property("BossBreakWarning", [this]() {
+        return world_.FindBoss() != nullptr && loomzero::World::BreakWarning(*world_.FindBoss());
+    });
 
     // 효과음. Sfx 는 게임의 효과음 enum 과 같은 멤버다. StepSfxCount 는 지난 Step 에 난 sfx 효과음 수다(Step 마다 대기열을 비워 센다).
     // StepMarkDamage 는 지난 Step 에 표식 격발 피해 기록이 났는지다

@@ -126,6 +126,7 @@ const char* SfxName(Sfx sfx) {
         case Sfx::PlayerHurt: return "PlayerHurt";
         case Sfx::PlayerDie: return "PlayerDie";
         case Sfx::Door: return "Door";
+        case Sfx::PoiseBreak: return "PoiseBreak";
     }
     return "";
 }
@@ -242,6 +243,13 @@ std::vector<float> SfxSamples(Sfx sfx) {
             std::vector<float> out = Scaled(HeldNoise(0.28f, 10, 0.5f), 0.55f);
             MixInto(out, synth::Sweep(0.28f, 95.0f, 75.0f, 0.5f, false, 0.5f), 0.45f);
             return Scaled(out, 0.5f);
+        }
+        case Sfx::PoiseBreak: {
+            // 브레이크: 무겁게 깨지는 잡음과 길게 떨어지는 낮은 쓸림 위에 내려가는 두 음을 이어 표식 격발보다 크고 길게 낸다
+            std::vector<float> out = Scaled(HeldNoise(0.30f, 4, 1.1f), 0.45f);
+            MixInto(out, synth::Sweep(0.36f, 700.0f, 60.0f, 0.5f, true, 1.0f), 0.3f);
+            MixInto(out, synth::Notes({{79, 0.06f}, {67, 0.16f}}, 0.25f, 1.0f), 0.25f, SampleCount(0.04f));
+            return Scaled(out, 0.85f);
         }
     }
     return {};

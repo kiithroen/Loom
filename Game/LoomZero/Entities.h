@@ -102,6 +102,15 @@ struct Mob {
     bool guarded = false;    // 켜져 있으면 guardSide 쪽에서 온 플레이어 샷(Front 면 베기도)을 피해 없이 막는다. 스크립트가 SetGuard 로 정한다
     GuardSide guardSide = GuardSide::All;  // 막기가 막는 쪽. 스크립트가 SetGuardSide 로 정한다
     int guardFlashTicks = 0;  // 막기가 샷·베기를 막고 번쩍이는 남은 틱(그리기용, 시트의 guardflash 태그를 겹친다)
+    // 보스 일반 샷 피격 간격. 보스가 일반 샷 피해를 받으면 bossShotHitInterval 로 채우고 효과 틱이 줄인다. 0 보다 큰 동안 맞은 일반 샷은
+    // 피해 없이 사라진다(차지샷은 상관없고 이 값도 건드리지 않는다). 보스가 아닌 잡몹은 늘 0 이다
+    int shotCooldownTicks = 0;
+    // 브레이크 게이지. poiseMax 는 스크립트가 SetPoise 로 정하고(0 이면 브레이크가 없다) poise 는 지금 값이다. poise 가 0 이 되면
+    // breakTicks 로 브레이크에 빠지고, 효과 틱이 줄여 0 이 되면 poise 를 다시 채운다(World::DamagePoise·UpdateEffects)
+    int poiseMax = 0;
+    int poise = 0;
+    int breakTicks = 0;        // 브레이크의 남은 틱. 0 보다 큰 동안 접촉 피해(몸통·공격 상자)가 꺼지고 게이지가 깎이지 않는다
+    bool contactHeld = false;  // 브레이크가 끝난 틱부터 플레이어 피격 판정과 접촉 판정의 겹침이 풀릴 때까지 접촉 피해를 꺼 둔다
     bool stress = false;     // 부하 시험으로 띄운 Walker. 스폰 지점이 없다(spawnPoint = -1)
     // 비행. 켜져 있으면 중력을 받지 않고 바닥에 붙여 옮기지 않는다(World::MoveFlyingMob). 스크립트가 SetFlying 으로 정한다
     bool flying = false;

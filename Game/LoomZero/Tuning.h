@@ -70,6 +70,15 @@ struct Tuning {
     int markTicks;
     int markBurstDamage;
     int markBurstHitstopTicks;
+    // 보스 피격 규칙. 보스는 일반 샷 피해를 bossShotHitInterval 틱에 한 번만 받는다(차지샷·세이버·표식 격발은 상관없다).
+    // 브레이크 게이지는 세이버 땅 콤보 마지막 타가 poiseComboFinish, 차지 베기가 poiseChargeSlash, 표식 격발이 poiseMarkBurst 만큼 깎는다.
+    // 0 이 되면 breakTicks 틱 동안 브레이크이고, 그 마지막 breakWarnTicks 틱 동안 깜빡여 끝나기 전을 알린다
+    int bossShotHitInterval;
+    int poiseComboFinish;
+    int poiseChargeSlash;
+    int poiseMarkBurst;
+    int breakTicks;
+    int breakWarnTicks;
     // 맞은 잡몹이 번쩍이는 틱, 쓰러진 자리의 폭발이 남는 틱, 샷을 낸 버스터 끝에 머즐 플래시가 남는 틱, 맞힌 자리에 불꽃이 남는 틱,
     // 저스트 대시에 성공한 자리에 잔상이 남는 틱, 잡몹 막기가 샷·베기를 막고 번쩍이는 틱
     int hitFlashTicks;

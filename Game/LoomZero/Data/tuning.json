@@ -60,6 +60,14 @@
     "markBurstDamage": 4,
     "markBurstHitstopTicks": 6
   },
+  "boss": {
+    "bossShotHitInterval": 20,
+    "poiseComboFinish": 3,
+    "poiseChargeSlash": 4,
+    "poiseMarkBurst": 3,
+    "breakTicks": 120,
+    "breakWarnTicks": 36
+  },
   "effects": {
     "hitFlashTicks": 6,
     "explosionTicks": 18,
