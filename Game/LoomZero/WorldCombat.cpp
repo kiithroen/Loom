@@ -342,9 +342,11 @@ void World::HurtPlayer(int damage, float sourceCenterX) {
     Send(p.instance, "Hurt");
 }
 
-// 폭발을 남기고 스크립트 인스턴스를 지운다. 몸통은 그 자리에 둔 채 respawnTicks 뒤 Respawn 한다(체력이 다한 것과 구덩이가 같은 흐름이다)
+// 폭발을 남기고 스크립트 인스턴스를 지운다. 몸통은 그 자리에 둔 채 respawnTicks 뒤 Respawn 한다(체력이 다한 것과 구덩이가 같은 흐름이다).
+// 쓰러질 때마다 재도전 횟수(RetryCount)를 하나 센다
 void World::KillPlayer(float explosionX, float explosionY) {
     Player& p = player_;
+    ++retryCount_;
     feedback_.AddExplosion(explosionX, explosionY);
     feedback_.EmitSfx(Sfx::PlayerDie);
     if (loom::Scheduler* sched = runtime_.Scheduler(); sched && p.instance >= 0) {

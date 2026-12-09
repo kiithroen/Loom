@@ -57,7 +57,7 @@ void World::StepTransition() {
         case TransitionPhase::Closing:
             if (t.tick >= kTuning.doorTicks) {
                 transition_ = {};
-                respawn_ = {current_, player_.body.x, Bottom(player_.body), player_.body.facing};
+                respawn_ = {current_, player_.body.x, Bottom(player_.body), player_.body.facing, -1};
                 UpdateCamera();
                 CullAndSpawnMobs();
             }

@@ -1,6 +1,6 @@
 // LoomZero 화면 확인용 캡처 도구(데스크톱 전용). 숨긴 창에서 정해진 입력으로 월드를 돌려 정해진 틱의 화면을 한 장의 PNG 시트로 모은다.
 // 게임과 같은 HDR 캔버스·블룸 설정(BloomSettings)과 UI 레이어(kUiScale)로 그리고 화면 배율 kFrameScale 에서 최종 패스를 거친 화면을 찍는다.
-// 사용: loom_loomzero_capture [slash|saber|shot|hurt|climb|pit|turret|boss|spike|practice|cut|justdash|mark|zoom|outdoor|camera] <출력.png>. 장면을 주지 않으면 시작 방을 오른쪽으로 달리고(막히면 점프·벽점프, 정해진 틱에 대시,
+// 사용: loom_loomzero_capture [slash|saber|shot|hurt|climb|pit|turret|boss|spike|checkpoint|practice|cut|justdash|mark|zoom|outdoor|camera] <출력.png>. 장면을 주지 않으면 시작 방을 오른쪽으로 달리고(막히면 점프·벽점프, 정해진 틱에 대시,
 // 바로 앞에 잡몹이 있으면 베기를 연달아 누른다), slash 는 Stage2 왼쪽 문 앞에 서서 다가오는 잡몹을 땅 베기 2연타로 쓰러뜨린 뒤 뛰어
 // 공중 베기를 하고, 베기 태그·프레임이 바뀌거나 잡몹이 맞을 때마다 판정 테두리를 덧그려 찍는다.
 // saber 는 고정한 작은 방에서 땅 베기 3연타, 대시 베기, 버스터와 함께 모은 차지 베기, 벽 베기를 차례로 쓰고, 그 베기 태그·프레임이 바뀔 때와
@@ -13,6 +13,8 @@
 // 탄을 쏘고 그 탄에 맞는 모습(적 탄이 날아오는 장과 맞은 장은 판정 테두리와 함께)을 찍는다. boss 는 Boss 방 왼쪽 문 앞에서 보스에게 샷을 쏘며 뛰어 피하고 보스가 뿔로 찌르게 한 뒤 보스를 쓰러뜨리고,
 // 보스 등장(체력 칸)과 등장 줌, 적 탄이 날아가는 모습, 뿔 찌르기(판정 테두리와 함께), 폭발, 처치 뒤 문이 열린 모습을 찍는다.
 // spike 는 고정한 작은 방(바닥·천장·벽 가시 띠)에서 오른쪽으로 달려 바닥 가시 위로 뛰어 내려앉아 쓰러지고 다시 시작하는 모습을 찍는다.
+// checkpoint 는 시작 방 Stage1 에서 무적으로 달려 체크포인트를 밟고(꺼진 등, 밟은 틱의 판정 테두리, 켜진 등), 무적을 끄고 체력을 1 로 줄여 앞의 잡몹에게
+// 맞아 쓰러진 뒤 체크포인트 자리에서 다시 시작하는 모습을 찍는다.
 // practice 는 프로젝트의 Practice 방으로 워프해(WarpToRoom) 표적이 플레이어를 겨냥해 쏘게 하고(godMode·무적 켬), 디버그로 Walker 와 Turret 을 띄운 뒤
 // 플레이어가 Walker 에게 다가가 샷과 베기를 하는 모습을 찍는다(방 전체, 날아가는 적 탄, 맞는 모습).
 // cut 은 고정한 작은 방에서 표적이 곧은 탄을 쏘게 하고, 탄이 몸통 앞에 올 때마다 베어 Normal 탄을 몇 번 지운 뒤 못 베는 Hard 탄으로 바꿔
@@ -31,7 +33,7 @@
 // camera 는 로직 카메라를 시험한다: 시작 방에서 오른쪽으로 달려 카메라가 앞서 가고, 톡 쳐서 뒤돌아 쏴도 그대로이며, 왼쪽으로 이어 달리면 선행 오프셋이
 // 반대쪽으로 넘어가는 모습을 찍고, 개발 방 Arena 로 워프해 복도에서 아레나로 걸어 들어가 고정 구역에 섞여 고정되고 아레나 안에서 좌우로 달려도 화면이
 // 그대로인 모습을 로직 화면 테두리(고정 구역 사각형 포함)와 함께 찍는다.
-// saber·turret·pit·climb·boss·spike·practice·cut·justdash·mark·zoom·outdoor·camera 는 기대한 움직임이 나오지 않으면 실패(종료 코드 1)다
+// saber·turret·pit·climb·boss·spike·checkpoint·practice·cut·justdash·mark·zoom·outdoor·camera 는 기대한 움직임이 나오지 않으면 실패(종료 코드 1)다
 // 장면이 World 의 개발 API(연습 설정·워프·디버그 스폰)를 쓰므로 개발 구성 전용이다
 #ifndef LOOM_DEV
 #error "개발 구성(Debug·RelWithDebInfo)에서만 빌드한다"
@@ -128,7 +130,7 @@ int main(int argc, char** argv) {
     const std::string_view sceneName = argc == 3 ? std::string_view(argv[1]) : std::string_view{};
     std::unique_ptr<Scene> scenePtr = MakeScene(sceneName);
     if (argc < 2 || argc > 3 || scenePtr == nullptr) {
-        std::fprintf(stderr, "사용: loom_loomzero_capture [slash|saber|shot|hurt|climb|pit|turret|boss|spike|practice|cut|justdash|mark|zoom|outdoor|camera] <출력.png>\n");
+        std::fprintf(stderr, "사용: loom_loomzero_capture [slash|saber|shot|hurt|climb|pit|turret|boss|spike|checkpoint|practice|cut|justdash|mark|zoom|outdoor|camera] <출력.png>\n");
         return 2;
     }
     Scene& scene = *scenePtr;

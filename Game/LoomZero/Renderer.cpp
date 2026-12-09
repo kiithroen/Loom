@@ -60,6 +60,25 @@ constexpr Color kHitEnemyShot{64, 232, 255, 255};
 // 로직 화면 테두리(RenderOverlay::logicFrame)와, 함께 켜지는 카메라 고정 구역 테두리(개발 구성)
 constexpr Color kLogicFrame{255, 236, 96, 255};
 constexpr Color kCameraLockFrame{255, 120, 220, 255};
+// 판정 테두리와 함께 켜지는 체크포인트 판정 구역 테두리(개발 구성)
+constexpr Color kCheckpointFrame{176, 132, 255, 255};
+
+// 체크포인트 임시 그림: 다시 시작 자리(아래 가운데)에 선 기둥과 그 위의 등(월드 픽셀). 꺼진 등은 어둡고, 켜진 등은 밝기 배율로 블룸이 번지게
+// 밝히고 점광원 하나를 단다. 기둥은 칸 패스와 같은 재질로 횃불 빛을 받는다
+constexpr Color kCheckpointPost{92, 98, 132, 255};
+constexpr Color kCheckpointLampOff{44, 52, 72, 255};
+constexpr Color kCheckpointLampOn{120, 240, 220, 255};
+constexpr float kCheckpointLampBrightness = 3.0f;
+constexpr int kCheckpointPostW = 4;
+constexpr int kCheckpointPostH = 20;
+constexpr int kCheckpointBaseW = 10;
+constexpr int kCheckpointBaseH = 3;
+constexpr int kCheckpointLampW = 8;
+constexpr int kCheckpointLampH = 6;
+constexpr int kCheckpointCapH = 2;
+constexpr Color kCheckpointLightColor{120, 240, 220, 255};
+constexpr float kCheckpointLightIntensity = 1.6f;
+constexpr float kCheckpointLightRadius = 60.0f;
 
 // 월드의 빛은 뒷벽 횃불마다 하나인 점광원뿐이다. 뒷벽·타일은 확산으로, 캐릭터는 림 라이트로 받는다. 깜빡임은 세기에 곱하는 배율의 진폭이다
 constexpr Color kTorchLightColor{255, 150, 70, 255};
@@ -601,6 +620,56 @@ void AddTorchLights(const World& world, int roomIndex, const View& view, std::sp
     }
 }
 
+// 체크포인트 등 가운데(월드 픽셀). 기둥 위에 얹은 등의 가운데다
+Vector2 CheckpointLampCenter(const Checkpoint& cp) {
+    return {cp.SpotX(), cp.SpotFeetY() - static_cast<float>(kCheckpointPostH) - static_cast<float>(kCheckpointLampH) * 0.5f};
+}
+
+// 한 방의 켜진 체크포인트 등마다 점광원을 더한다
+void AddCheckpointLights(const World& world, int roomIndex, const View& view, std::span<framework::PointLight> lights, int& count) {
+    const Room& room = world.Rooms()[static_cast<size_t>(roomIndex)];
+    for (size_t i = 0; i < room.checkpoints.size(); ++i) {
+        if (!world.CheckpointActive(roomIndex, static_cast<int>(i))) {
+            continue;
+        }
+        const Vector2 lamp = CheckpointLampCenter(room.checkpoints[i]);
+        AddLight({view.ToCanvas(static_cast<float>(ScreenX(lamp.x, view)), static_cast<float>(ScreenY(lamp.y, view))),
+                  kCheckpointLightRadius * view.zoom, kCheckpointLightColor, kCheckpointLightIntensity},
+                 lights, count);
+    }
+}
+
+// 한 방의 체크포인트를 기둥(받침·기둥·갓)과 등으로 그린다. 아틀라스가 없어도 같은 도형이다. 방 위, 캐릭터 뒤에 그린다
+void DrawCheckpoints(const World& world, int roomIndex, const View& view) {
+    const Room& room = world.Rooms()[static_cast<size_t>(roomIndex)];
+    if (room.checkpoints.empty()) {
+        return;
+    }
+    framework::SpriteMaterial post;
+    post.brightness = kTileBrightness;
+    post.diffuse = kTileDiffuse;
+    for (size_t i = 0; i < room.checkpoints.size(); ++i) {
+        const Checkpoint& cp = room.checkpoints[i];
+        const int x = ScreenX(cp.SpotX(), view);
+        const int feet = ScreenY(cp.SpotFeetY(), view);
+        const int lampTop = feet - kCheckpointPostH - kCheckpointLampH;
+        framework::SetSpriteMaterial(post);
+        DrawRectangle(x - kCheckpointBaseW / 2, feet - kCheckpointBaseH, kCheckpointBaseW, kCheckpointBaseH, kCheckpointPost);
+        DrawRectangle(x - kCheckpointPostW / 2, feet - kCheckpointPostH, kCheckpointPostW, kCheckpointPostH, kCheckpointPost);
+        DrawRectangle(x - kCheckpointBaseW / 2, lampTop - kCheckpointCapH, kCheckpointBaseW, kCheckpointCapH, kCheckpointPost);
+        if (world.CheckpointActive(roomIndex, static_cast<int>(i))) {
+            framework::SpriteMaterial lit;
+            lit.brightness = kCheckpointLampBrightness;
+            framework::SetSpriteMaterial(lit);
+            DrawRectangle(x - kCheckpointLampW / 2, lampTop, kCheckpointLampW, kCheckpointLampH, kCheckpointLampOn);
+        } else {
+            framework::ResetSpriteMaterial();
+            DrawRectangle(x - kCheckpointLampW / 2, lampTop, kCheckpointLampW, kCheckpointLampH, kCheckpointLampOff);
+        }
+    }
+    framework::ResetSpriteMaterial();
+}
+
 // 지금 방의 폭발 점광원을 생긴 순서로 더한다. 같은 틱에 가까이(그리기 좌표 거리) 생긴 폭발은 처음 폭발 자리의 빛 하나로
 // 합치고 합친 수의 제곱근만큼 반지름을 넓힌다. 겹친 빛이 한곳을 하얗게 태우거나 칸을 다 차지해 횃불을 밀어내지 않게 한다
 void AddExplosionLights(const World& world, const View& view, std::span<framework::PointLight> lights, int& count) {
@@ -868,14 +937,16 @@ void RenderWorld(const World& world, const SpriteSheet& sheet, const RenderOverl
     prevView.x -= framework::SnapToPixel(transition.prevOffsetX);
     prevView.y -= framework::SnapToPixel(transition.prevOffsetY);
     {
-        // 방과 캐릭터가 같은 빛을 받는다. 칸이 모자라면 뒤엣것이 빠지므로 짧고 눈에 띄는 폭발·차지샷 머즐 플래시를 먼저, 지금 방 횃불,
-        // 스크롤 중이면 옛 방 횃불 순서로 더한다
+        // 방과 캐릭터가 같은 빛을 받는다. 칸이 모자라면 뒤엣것이 빠지므로 짧고 눈에 띄는 폭발·차지샷 머즐 플래시를 먼저, 지금 방의 켜진
+        // 체크포인트 등(진행 표시라 횃불보다 앞), 지금 방 횃불, 스크롤 중이면 옛 방 체크포인트 등과 횃불 순서로 더한다
         std::array<framework::PointLight, framework::kMaxPointLights> lights{};
         int count = 0;
         AddExplosionLights(world, view, lights, count);
         AddMuzzleLight(world, view, lights, count);
+        AddCheckpointLights(world, world.CurrentRoomIndex(), view, lights, count);
         AddTorchLights(world, world.CurrentRoomIndex(), view, lights, count);
         if (scrolling) {
+            AddCheckpointLights(world, transition.fromRoom, prevView, lights, count);
             AddTorchLights(world, transition.fromRoom, prevView, lights, count);
         }
         framework::SetPointLights(std::span(lights.data(), static_cast<size_t>(count)));
@@ -924,6 +995,11 @@ void RenderWorld(const World& world, const SpriteSheet& sheet, const RenderOverl
     }
     {
         LOOM_PROFILE_SCOPE("Actors");
+        // 체크포인트는 방 위, 캐릭터 뒤다. 스크롤 중이면 옛 방 것도 그린다
+        if (scrolling) {
+            DrawCheckpoints(world, transition.fromRoom, prevView);
+        }
+        DrawCheckpoints(world, world.CurrentRoomIndex(), view);
         if (sheet.IsLoaded()) {
             DrawActors(sheet, world, view);
         } else {
@@ -937,12 +1013,18 @@ void RenderWorld(const World& world, const SpriteSheet& sheet, const RenderOverl
     if (overlay.logicFrame && view.Transformed()) {
         DrawRectangleLines(world.CameraX() - view.x, world.CameraY() - view.y, kVirtualWidth, kViewHeight, kLogicFrame);
     }
-    // 개발 구성에서는 로직 화면 테두리를 켜면 지금 방의 카메라 고정 구역도 덧그린다(그리기 카메라가 로직 카메라와 같아도 그린다)
+    // 개발 구성에서는 로직 화면 테두리를 켜면 지금 방의 카메라 고정 구역도 덧그리고(그리기 카메라가 로직 카메라와 같아도 그린다),
+    // 판정 테두리를 켜면 지금 방의 체크포인트 판정 구역을 덧그린다
     if constexpr (framework::kDevBuild) {
         if (overlay.logicFrame) {
             for (const CameraLock& lock : world.CurrentRoom().cameraLocks) {
                 DrawRectangleLines(lock.tx * kTileSize - view.x, lock.ty * kTileSize - view.y, lock.w * kTileSize, lock.h * kTileSize,
                                    kCameraLockFrame);
+            }
+        }
+        if (overlay.hitBoxes) {
+            for (const Checkpoint& cp : world.CurrentRoom().checkpoints) {
+                DrawRectangleLines(cp.tx * kTileSize - view.x, cp.ty * kTileSize - view.y, cp.w * kTileSize, cp.h * kTileSize, kCheckpointFrame);
             }
         }
     }

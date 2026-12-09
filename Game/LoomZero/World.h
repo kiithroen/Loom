@@ -145,9 +145,9 @@ public:
     // 다음 Reset 부터 쓸 스크립트 난수 시드. 같은 시드와 같은 입력이면 같은 판이 된다. 실행 파일은 판마다 새 시드를 넣고, 테스트·캡처는 기본값으로 고정한다
     void SetSeed(uint64_t seed) { seed_ = seed; }
     uint64_t Seed() const { return seed_; }
-    // 한 틱: 입력 이벤트 → 스크립트 → 효과 틱 → 몸통 물리 → 문 → 카메라(선행 오프셋, 로직 카메라) → 구덩이 낙사·가시 → 샷 → 베기 → 피격 →
-    // 화면 밖·방 아래 잡몹 정리와 스폰. 문 전환 중에는 전환만, 히트스톱 중에는 남은 히트스톱 틱만 진행한다. 쓰러져 있는 동안은
-    // 플레이어 입력·물리·문·피격을 건너뛰고, respawnTicks 가 지나면 Respawn 한다
+    // 한 틱: 입력 이벤트 → 스크립트 → 효과 틱 → 몸통 물리 → 문 → 카메라(선행 오프셋, 로직 카메라) → 체크포인트 → 구덩이 낙사·가시 → 샷 → 베기 →
+    // 피격 → 화면 밖·방 아래 잡몹 정리와 스폰. 문 전환 중에는 전환만, 히트스톱 중에는 남은 히트스톱 틱만 진행한다. 쓰러져 있는 동안은
+    // 플레이어 입력·물리·문·체크포인트·피격을 건너뛰고, respawnTicks 가 지나면 Respawn 한다
     void Step(const Input& input);
     // 방 이름의 인덱스. 없으면 -1
     int FindRoomIndex(std::string_view name) const;
@@ -212,6 +212,20 @@ public:
     // 지금 방에 쓰러뜨리지 않은 보스 스폰이 있으면 문이 잠긴다(전환이 시작되지 않는다)
     bool DoorsLocked() const;
     bool BossDefeated(int roomIndex) const { return bossDefeated_[static_cast<size_t>(roomIndex)] != 0; }
+    // 쓰러진 뒤 다시 시작할 자리(몸통 가운데 x 와 발 높이, 바라보는 쪽). Reset 은 시작점으로, 문 전환이 끝나면 들어온 자리로, 체크포인트를 밟으면
+    // 그 체크포인트 자리로 정한다(마지막에 지난 쪽이 이긴다). checkpoint 는 이 자리를 정한 room 의 체크포인트 인덱스이고, 시작점·문·개발 API 가 정했으면 -1 이다
+    struct RespawnPoint {
+        int room = 0;
+        float x = 0.0f;
+        float feetY = 0.0f;
+        int facing = 1;
+        int checkpoint = -1;
+    };
+    const RespawnPoint& CurrentRespawn() const { return respawn_; }
+    // roomIndex 방의 index 번 체크포인트를 밟아 켰는지. 켜진 상태는 다시 시작에도 남고 Reset 이 끈다. 범위 밖이면 false 다
+    bool CheckpointActive(int roomIndex, int index) const;
+    // 플레이어가 쓰러진 횟수(체력·가시·구덩이 모두). Reset 이 0 으로 되돌리고, 개발 API RespawnPlayer 는 세지 않는다
+    int RetryCount() const { return retryCount_; }
     // 지금 방에 살아 있는 보스. 없으면 nullptr
     const Mob* FindBoss() const;
     // 그릴 때 쓰는 문 열림 정도(0 닫힘 ~ 1 열림). 지금 전환이 지나는 문만 열린다
@@ -298,14 +312,6 @@ private:
         bool wasInView = false;  // 지난 판정 때 범위 안이었는지. 밖에서 안으로 들어올 때만 띄운다
     };
 
-    // 쓰러진 뒤 다시 시작할 자리(몸통 가운데 x 와 발 높이). Reset 은 시작점으로, 문 전환이 끝나면 들어온 자리로 정한다
-    struct RespawnPoint {
-        int room = 0;
-        float x = 0.0f;
-        float feetY = 0.0f;
-        int facing = 1;
-    };
-
     // World.cpp: 읽기·처음 상태·틱 진행·애니메이션·조회
     void RegisterHost();  // WorldHost.cpp
     // 모듈을 바꾼 뒤 부른다. 새 스케줄러는 인스턴스 번호를 처음부터 매기므로 옛 번호를 Despawn 없이 버린다
@@ -321,6 +327,9 @@ private:
     // 선행 오프셋을 한 틱 옮긴다(CameraRig::StepLead). driven(이번 틱 물리 전에 살아 있고 밀리지 않았음)이고 가로 속력이 cameraLeadMinSpeed 이상일
     // 때만 vx 부호 쪽으로 움직이는 것으로 넘긴다. 몸통 물리(막히면 vx 가 0 이다) 뒤, UpdateCamera 앞에 부른다
     void StepCameraLead(bool driven);
+    // 살아 있는 플레이어의 지형 몸통이 겹친 지금 방 체크포인트로 다시 시작 자리를 옮기고 그 체크포인트를 켠다. 겹친 체크포인트 하나가 이미
+    // 다시 시작 자리면 아무것도 하지 않는다(문을 지난 뒤 다시 밟으면 다시 옮긴다). 카메라 뒤, 구덩이·가시 앞에 부른다(밟은 틱에 쓰러져도 그 자리에서 다시 시작한다)
+    void TouchCheckpoints();
     Player* FindPlayer(int instance);
     // name 시트. 없으면 nullptr
     const framework::SpriteAnimSet* SheetFor(std::string_view name) const;
@@ -416,6 +425,8 @@ private:
     static constexpr bool includeDevRooms_ = framework::kDevBuild;
 #endif
     std::vector<uint8_t> bossDefeated_ = {0};  // rooms_ 와 같은 순서. Reset 이 지운다
+    std::vector<std::vector<uint8_t>> checkpointsActive_;  // rooms_ 와 같은 순서, 방마다 checkpoints 순서. Reset 이 끈다
+    int retryCount_ = 0;                                   // KillPlayer 가 센다. Reset 이 0 으로 되돌린다
     CameraRig camera_;  // 로직 카메라와 연출 카메라
     bool jumpWasHeld_ = false;
     bool shotWasHeld_ = false;

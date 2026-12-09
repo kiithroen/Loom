@@ -588,6 +588,17 @@ inline LdtkLevel LdtkLevelFromText(std::string_view name, std::string_view text)
                                       w * kTileSize, h * kTileSize});
             continue;
         }
+        if (key == "checkpoint") {
+            // 체크포인트는 프로젝트 정의처럼 기준점을 아래 가운데에 둔 Checkpoint 엔티티로 옮긴다(고정 구역과 다른 기준점)
+            int tx = 0;
+            int ty = 0;
+            int w = 0;
+            int h = 0;
+            std::istringstream(value) >> tx >> ty >> w >> h;
+            level.entities.push_back({"Checkpoint", tx * kTileSize + w * kTileSize / 2, (ty + h) * kTileSize, 0.5f, 1.0f, w * kTileSize,
+                                      h * kTileSize});
+            continue;
+        }
         level.fields.push_back(LdtkStringField(key == "left" ? "Left" : (key == "right" ? "Right" : "Backdrop"), "String", value));
     }
     for (int ty = 0; ty < static_cast<int>(level.rows.size()); ++ty) {

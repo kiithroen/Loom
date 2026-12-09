@@ -1,4 +1,5 @@
-// LoomZero 캡처 도구의 방·카메라 장면: climb(벽점프 오르내리기), pit(구덩이), spike(가시), zoom(연출 카메라), outdoor(원경), camera(선행 오프셋·고정 구역)
+// LoomZero 캡처 도구의 방·카메라 장면: climb(벽점프 오르내리기), pit(구덩이), spike(가시), checkpoint(체크포인트), zoom(연출 카메라), outdoor(원경),
+// camera(선행 오프셋·고정 구역)
 #include "CaptureCommon.h"
 
 namespace capture {
@@ -38,6 +39,18 @@ constexpr int kSpikeAirAfter = 14;
 constexpr std::array<int, 3> kSpikeDeathOffsets{0, 6, 14};
 constexpr int kSpikeRespawnAfter = 10;
 constexpr int kSpikeTickLimit = 600;
+
+// checkpoint 장면: 시작 방 Stage1 에서 무적으로 오른쪽으로 달려(RunRightBot) 첫 체크포인트를 밟는다. 등이 화면 안쪽 kCheckpointViewMargin 픽셀 안에
+// 처음 든 틱(꺼진 등), 밟은 틱(판정 테두리와 함께)과 그 kCheckpointLitAfter 틱 뒤(켜진 등)를 찍는다. 밟은 kCheckpointArmAfter 틱 뒤 무적을 끄고
+// 체력을 1 로 줄여 베지 않고 달리다 앞의 잡몹에게 맞아 쓰러지고, 체크포인트 자리에서 다시 시작한다. 쓰러진 틱의 kCheckpointDeathOffsets 뒤,
+// 다시 시작한 틱의 kCheckpointRespawnOffsets 뒤를 찍는다. 체크포인트 자리에서 켜진 채 재도전 횟수 1 로 다시 시작하지 않으면 실패다
+constexpr std::string_view kCheckpointRoom = "Stage1";
+constexpr int kCheckpointViewMargin = 40;
+constexpr int kCheckpointLitAfter = 10;
+constexpr int kCheckpointArmAfter = 20;
+constexpr std::array<int, 2> kCheckpointDeathOffsets{0, 8};
+constexpr std::array<int, 2> kCheckpointRespawnOffsets{0, 10};
+constexpr int kCheckpointTickLimit = 1500;
 
 // zoom 장면: 첫 틱에 kZoomIntroFrom 배율에서 kZoomIntroTicks 틱 동안 1 로 들어오고, kZoomRunTick 부터 오른쪽으로 달린다.
 // kZoomFocusTick 에 첫 잡몹(없으면 플레이어)으로 kZoomFocusTicks 틱 동안 kZoomFocusZoom 배 당기고, kZoomReturnTick 에 같은 틱 수로 되돌아온다.
@@ -365,6 +378,109 @@ private:
     int spikeDeathTick = -1;     // 쓰러진 틱
     int spikeRespawnTick = -1;   // 다시 시작한 틱
     bool spikeDeathOnSpike = false;  // 체력이 가득하고 방 안에서(구덩이가 아니라) 쓰러졌는지
+};
+
+class CheckpointScene final : public Scene {
+public:
+    int TickLimit() const override { return kCheckpointTickLimit; }
+    bool Setup(loomzero::World& world) override {
+        if (world.CurrentRoom().name != kCheckpointRoom || world.CurrentRoom().checkpoints.empty()) {
+            std::fprintf(stderr, "checkpoint 장면: 시작 방이 %s 가 아니거나 체크포인트가 없다\n", std::string(kCheckpointRoom).c_str());
+            return false;
+        }
+        room = world.CurrentRoomIndex();
+        world.MutablePractice().godMode = true;
+        return true;
+    }
+    loomzero::Input Bot(loomzero::World& world, int tick, float lastX) override {
+        if (!armed) {
+            return RunRightBot(world, lastX, tick);
+        }
+        // 무적을 끈 뒤에는 베지 않고 달린다(막히면 점프). 쓰러진 뒤와 다시 시작한 뒤에는 서 있는다
+        loomzero::Input in;
+        if (deathTick < 0) {
+            in.moveX = 1;
+            in.jumpPressed = world.PlayerState().body.x <= lastX;
+            in.jumpHeld = true;
+        }
+        return in;
+    }
+    void BeforeStep(loomzero::World& world, int tick) override {
+        if (!armed && litTick >= 0 && tick == litTick + kCheckpointArmAfter) {
+            armed = true;
+            world.MutablePractice().godMode = false;
+            world.SetPlayerHp(1);
+        }
+    }
+    void AfterStep(const TickView& v, TickResult& r) override {
+        loomzero::World& world = v.world;
+        const int tick = v.tick;
+        const loomzero::Player& player = v.player;
+        const loomzero::Checkpoint& cp = world.Rooms()[static_cast<size_t>(room)].checkpoints.front();
+        const bool lit = world.CheckpointActive(room, 0);
+        const int lampX = static_cast<int>(cp.SpotX()) - world.CameraX();
+        if (!lit && seenTick < 0 && world.CurrentRoomIndex() == room && lampX >= kCheckpointViewMargin &&
+            lampX <= loomzero::kVirtualWidth - kCheckpointViewMargin) {
+            seenTick = tick;
+        }
+        if (lit && litTick < 0) {
+            litTick = tick;
+            r.showBoxes = true;
+        }
+        const bool dead = player.deadTicks > 0;
+        if (dead && !v.deadBefore && deathTick < 0) {
+            deathTick = tick;
+            deathByHp = armed && v.hpBefore > 0 && loomzero::Top(player.body) < world.CurrentRoom().PixelHeight();
+        }
+        if (!dead && v.deadBefore && respawnTick < 0) {
+            respawnTick = tick;
+            respawnAtSpot = world.CurrentRoomIndex() == room && std::fabs(player.body.x - cp.SpotX()) < 0.01f &&
+                            std::fabs(loomzero::Bottom(player.body) - cp.SpotFeetY()) < 0.01f;
+        }
+        auto at = [tick](int from, int after) { return from >= 0 && tick == from + after; };
+        bool marked = false;
+        for (int offset : kCheckpointDeathOffsets) {
+            marked = marked || at(deathTick, offset);
+        }
+        for (int offset : kCheckpointRespawnOffsets) {
+            marked = marked || at(respawnTick, offset);
+        }
+        r.capture = tick == 1 || tick == seenTick || at(litTick, 0) || at(litTick, kCheckpointLitAfter) || marked;
+        r.sceneDone = respawnTick >= 0 && tick >= respawnTick + kCheckpointRespawnOffsets.back();
+    }
+    void Label(const TickView& v, char* out, std::size_t size) const override {
+        const loomzero::World& world = v.world;
+        const loomzero::Player& player = v.player;
+        // 체크포인트 장면: 체크포인트 켜짐, 재도전 횟수, 체력. 쓰러져 있으면 다시 시작까지 남은 틱
+        const char* lamp = world.CheckpointActive(room, 0) ? "on" : "off";
+        if (player.deadTicks > 0) {
+            std::snprintf(out, size, "t%d cp %s retry %d dead %d", v.tick, lamp, world.RetryCount(), player.deadTicks);
+        } else {
+            std::snprintf(out, size, "t%d cp %s retry %d hp %d%s", v.tick, lamp, world.RetryCount(), player.hp, v.motion);
+        }
+    }
+    bool Check(loomzero::World& world, bool sceneDone) override {
+        if (seenTick < 0 || litTick < 0 || deathTick < 0 || !deathByHp || respawnTick < 0 || !respawnAtSpot ||
+            !world.CheckpointActive(room, 0) || world.RetryCount() != 1 || !sceneDone) {
+            std::fprintf(stderr,
+                         "checkpoint 장면: 꺼진 등을 보고(%d) 체크포인트를 밟아(%d) 잡몹에게 쓰러진 뒤(%d, 무적을 끈 뒤 방 안 %s) 체크포인트 자리에서(%s) "
+                         "켜진 채(%s) 다시 시작하지(%d) 못했거나 재도전 횟수(%d)가 1 이 아니다\n",
+                         seenTick, litTick, deathTick, deathByHp ? "예" : "아니오", respawnAtSpot ? "예" : "아니오",
+                         world.CheckpointActive(room, 0) ? "예" : "아니오", respawnTick, world.RetryCount());
+            return false;
+        }
+        return true;
+    }
+
+private:
+    int room = 0;
+    bool armed = false;          // 무적을 끄고 체력을 1 로 줄였는지
+    int seenTick = -1;           // 꺼진 등이 처음 화면 안쪽에 든 틱
+    int litTick = -1;            // 체크포인트를 밟은 틱
+    int deathTick = -1;          // 쓰러진 틱
+    int respawnTick = -1;        // 다시 시작한 틱
+    bool deathByHp = false;      // 무적을 끈 뒤 방 안에서(구덩이가 아니라) 쓰러졌는지
+    bool respawnAtSpot = false;  // 다시 시작한 틱에 체크포인트 자리(아래 가운데)에 섰는지
 };
 
 class ZoomScene final : public Scene {
@@ -716,6 +832,9 @@ std::unique_ptr<Scene> MakeRoomScene(std::string_view name) {
     }
     if (name == "spike") {
         return std::make_unique<SpikeScene>();
+    }
+    if (name == "checkpoint") {
+        return std::make_unique<CheckpointScene>();
     }
     if (name == "zoom") {
         return std::make_unique<ZoomScene>();

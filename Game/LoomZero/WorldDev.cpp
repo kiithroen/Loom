@@ -30,7 +30,7 @@ void World::TeleportPlayer(float x, float y) {
 }
 
 void World::WarpTo(int roomIndex, float x, float y) {
-    respawn_ = {roomIndex, x, y + kTuning.playerHeight * 0.5f, 1};
+    respawn_ = {roomIndex, x, y + kTuning.playerHeight * 0.5f, 1, -1};
     Respawn();
 }
 
@@ -181,7 +181,7 @@ void World::SetRespawnHere() {
     if (transition_.phase != TransitionPhase::None) {
         return;
     }
-    respawn_ = {current_, player_.body.x, Bottom(player_.body), player_.body.facing};
+    respawn_ = {current_, player_.body.x, Bottom(player_.body), player_.body.facing, -1};
 }
 
 }  // namespace loomzero

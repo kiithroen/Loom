@@ -201,7 +201,13 @@ void World::Reset() {
     respawn_.x = framework::TileCenter(start.playerTx, kTileSize);
     respawn_.feetY = TileOrigin(start.playerTy + 1);
     respawn_.facing = 1;
+    respawn_.checkpoint = -1;
     bossDefeated_.assign(rooms_.size(), 0);
+    checkpointsActive_.assign(rooms_.size(), {});
+    for (size_t i = 0; i < rooms_.size(); ++i) {
+        checkpointsActive_[i].assign(rooms_[i].checkpoints.size(), 0);
+    }
+    retryCount_ = 0;
 #ifdef LOOM_DEV
     damageLog_.clear();
 #endif
@@ -330,6 +336,10 @@ void World::Step(const Input& input) {
     TryEnterDoor();
     StepCameraLead(driven);
     UpdateCamera();
+    // 체크포인트는 구덩이·가시보다 먼저 본다. 그래서 밟은 틱에 쓰러져도 그 체크포인트에서 다시 시작한다. 이번 틱에 문 전환이 시작됐으면 보지 않는다
+    if (alive && transition_.phase == TransitionPhase::None) {
+        TouchCheckpoints();
+    }
     // 몸통이 방 아래로 다 빠지면(구덩이) 무적이어도 쓰러진다. 폭발은 화면 아래 가장자리(방 아래 끝에서 반 칸 위)에 남긴다
     if (alive) {
         if (const float roomBottom = CurrentRoom().PixelHeight(); Top(player_.body) >= roomBottom) {
@@ -370,6 +380,46 @@ void World::StepCameraLead(bool driven) {
     const float vx = player_.body.vx;
     const bool steer = driven && vx != 0.0f && std::fabs(vx) >= kTuning.cameraLeadMinSpeed;
     camera_.StepLead(steer ? (vx > 0.0f ? 1 : -1) : 0);
+}
+
+void World::TouchCheckpoints() {
+    if (player_.deadTicks > 0) {
+        return;
+    }
+    const Room& room = CurrentRoom();
+    const Body& b = player_.body;
+    int touched = -1;
+    for (size_t i = 0; i < room.checkpoints.size(); ++i) {
+        const Checkpoint& cp = room.checkpoints[i];
+        const auto left = static_cast<float>(cp.tx * kTileSize);
+        const auto top = static_cast<float>(cp.ty * kTileSize);
+        const auto right = static_cast<float>((cp.tx + cp.w) * kTileSize);
+        const auto bottom = static_cast<float>((cp.ty + cp.h) * kTileSize);
+        if (Right(b) <= left || Left(b) >= right || Bottom(b) <= top || Top(b) >= bottom) {
+            continue;
+        }
+        // 겹친 것 가운데 하나가 이미 다시 시작 자리면 그대로 둔다(맞닿은 두 체크포인트를 함께 밟아도 자리가 오가지 않는다)
+        if (respawn_.room == current_ && respawn_.checkpoint == static_cast<int>(i)) {
+            return;
+        }
+        if (touched < 0) {
+            touched = static_cast<int>(i);
+        }
+    }
+    if (touched < 0) {
+        return;
+    }
+    const Checkpoint& cp = room.checkpoints[static_cast<size_t>(touched)];
+    respawn_ = {current_, cp.SpotX(), cp.SpotFeetY(), b.facing, touched};
+    checkpointsActive_[static_cast<size_t>(current_)][static_cast<size_t>(touched)] = 1;
+}
+
+bool World::CheckpointActive(int roomIndex, int index) const {
+    if (roomIndex < 0 || roomIndex >= static_cast<int>(checkpointsActive_.size())) {
+        return false;
+    }
+    const std::vector<uint8_t>& active = checkpointsActive_[static_cast<size_t>(roomIndex)];
+    return index >= 0 && index < static_cast<int>(active.size()) && active[static_cast<size_t>(index)] != 0;
 }
 
 void World::UpdateAnimations() {

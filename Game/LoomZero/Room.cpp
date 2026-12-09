@@ -42,6 +42,7 @@ constexpr LinkKeys kTextKeys{"left", "right"};
 constexpr LinkKeys kLdtkKeys{"Left", "Right"};
 constexpr const char* kLdtkBackdropField = "Backdrop";
 constexpr const char* kLdtkCameraLockEntity = "CameraLock";
+constexpr const char* kLdtkCheckpointEntity = "Checkpoint";
 
 // 원경 이름을 확인하고 방에 단다. Backdrops 표에 없는 이름이면 실패한다
 bool SetBackdrop(Room& room, std::string_view name, const std::string& where, std::string& error) {
@@ -130,8 +131,88 @@ bool CollectDoor(int column, int side, const std::string& where, Room& room, std
     return true;
 }
 
-std::string LockText(const CameraLock& lock) {
-    return "(" + std::to_string(lock.tx) + ", " + std::to_string(lock.ty) + ", " + std::to_string(lock.w) + ", " + std::to_string(lock.h) + ")";
+// 칸 단위 사각형(CameraLock·Checkpoint)을 오류 문구용 "(tx, ty, w, h)" 로 적는다
+template <typename Rect>
+std::string RectText(const Rect& r) {
+    return "(" + std::to_string(r.tx) + ", " + std::to_string(r.ty) + ", " + std::to_string(r.w) + ", " + std::to_string(r.h) + ")";
+}
+
+std::string CellText(int tx, int ty) { return "(" + std::to_string(tx) + ", " + std::to_string(ty) + ")"; }
+
+// 다시 시작한 몸통이 발을 디딜 수 있는 칸인지. 고체·원웨이·경사·반칸 블록이고, 가시·문(물리에서 고체다)과 빈칸·방 아래 바깥은 아니다
+bool StandableCell(const Room& room, int tx, int ty) {
+    if (room.IsSpike(tx, ty) || room.IsDoor(tx, ty)) {
+        return false;
+    }
+    const framework::TileShape shape = room.ShapeAt(tx, ty);
+    return shape == framework::TileShape::Solid || shape == framework::TileShape::OneWay || shape == framework::TileShape::HalfBlock ||
+           framework::IsSlope(shape);
+}
+
+// 체크포인트를 원본 순서와 상관없이 위에서 아래로, 줄마다 왼쪽에서 오른쪽(왼쪽 위 칸 기준) 순서로 두고, 크기가 1칸 이상인지, 방 안에 드는지,
+// 서로 겹치지 않는지, 자리 칸(EntityCell 과 같은 아래 가운데 바로 위 픽셀의 칸)이 빈칸이고 그 아래 칸에 설 수 있는지 본다
+bool FinishCheckpoints(Room& room, const std::string& where, std::string& error) {
+    std::stable_sort(room.checkpoints.begin(), room.checkpoints.end(),
+                     [](const Checkpoint& a, const Checkpoint& b) { return std::tie(a.ty, a.tx) < std::tie(b.ty, b.tx); });
+    for (size_t i = 0; i < room.checkpoints.size(); ++i) {
+        const Checkpoint& cp = room.checkpoints[i];
+        const std::string what = where + "체크포인트 " + RectText(cp);
+        if (cp.w < 1 || cp.h < 1) {
+            error = what + ": 크기는 1칸 이상이어야 한다";
+            return false;
+        }
+        if (cp.tx < 0 || cp.ty < 0 || cp.tx + cp.w > room.width || cp.ty + cp.h > room.height) {
+            error = what + " 가 방 밖으로 나간다";
+            return false;
+        }
+        for (size_t j = 0; j < i; ++j) {
+            const Checkpoint& other = room.checkpoints[j];
+            if (cp.tx < other.tx + other.w && other.tx < cp.tx + cp.w && cp.ty < other.ty + other.h && other.ty < cp.ty + cp.h) {
+                error = where + "체크포인트 " + RectText(other) + " 와 " + RectText(cp) + " 가 겹친다";
+                return false;
+            }
+        }
+        // 아래 가운데 바로 위 픽셀은 x = (tx + w/2) 칸 면, y = 아랫변 - 1 이라 칸 (tx + w/2(내림), ty + h - 1) 에 든다
+        const int spotTx = cp.tx + cp.w / 2;
+        const int spotTy = cp.ty + cp.h - 1;
+        if (room.tiles[static_cast<size_t>(spotTy * room.width + spotTx)] != Tile::Empty) {
+            error = what + " 의 자리 칸 " + CellText(spotTx, spotTy) + " 가 빈칸이 아니다";
+            return false;
+        }
+        if (!StandableCell(room, spotTx, spotTy + 1)) {
+            error = what + " 의 발밑 칸 " + CellText(spotTx, spotTy + 1) +
+                    " 가 설 수 있는 칸(고체·원웨이·경사·반칸 블록)이 아니다(가시·문·빈칸·방 아래 바깥은 안 된다)";
+            return false;
+        }
+    }
+    return true;
+}
+
+// 연결 줄 값을 공백으로 가른 칸 단위 정수 넷(tx ty w h)으로 읽는다. 범위·겹침은 FinishRoom 이 본다
+template <typename Rect>
+bool ParseTileRect(std::string_view value, Rect& out) {
+    int numbers[4] = {};
+    int count = 0;
+    bool ok = true;
+    for (std::string_view rest = value; ok && !rest.empty(); ++count) {
+        const size_t end = std::min(rest.find_first_of(" \t"), rest.size());
+        const std::string_view token = rest.substr(0, end);
+        rest = Trim(rest.substr(end));
+        int n = 0;
+        const auto [ptr, ec] = std::from_chars(token.data(), token.data() + token.size(), n);
+        ok = count < 4 && ec == std::errc{} && ptr == token.data() + token.size();
+        if (ok) {
+            numbers[count] = n;
+        }
+    }
+    if (!ok || count != 4) {
+        return false;
+    }
+    out.tx = numbers[0];
+    out.ty = numbers[1];
+    out.w = numbers[2];
+    out.h = numbers[3];
+    return true;
 }
 
 // 카메라 고정 구역을 원본 순서와 상관없이 위에서 아래로, 줄마다 왼쪽에서 오른쪽(왼쪽 위 칸 기준) 순서로 두고, 크기가 1칸 이상인지,
@@ -142,17 +223,17 @@ bool FinishCameraLocks(Room& room, const std::string& where, std::string& error)
     for (size_t i = 0; i < room.cameraLocks.size(); ++i) {
         const CameraLock& lock = room.cameraLocks[i];
         if (lock.w < 1 || lock.h < 1) {
-            error = where + "카메라 고정 구역 " + LockText(lock) + ": 크기는 1칸 이상이어야 한다";
+            error = where + "카메라 고정 구역 " + RectText(lock) + ": 크기는 1칸 이상이어야 한다";
             return false;
         }
         if (lock.tx < 0 || lock.ty < 0 || lock.tx + lock.w > room.width || lock.ty + lock.h > room.height) {
-            error = where + "카메라 고정 구역 " + LockText(lock) + " 가 방 밖으로 나간다";
+            error = where + "카메라 고정 구역 " + RectText(lock) + " 가 방 밖으로 나간다";
             return false;
         }
         for (size_t j = 0; j < i; ++j) {
             const CameraLock& other = room.cameraLocks[j];
             if (lock.tx < other.tx + other.w && other.tx < lock.tx + lock.w && lock.ty < other.ty + other.h && other.ty < lock.ty + lock.h) {
-                error = where + "카메라 고정 구역 " + LockText(other) + " 와 " + LockText(lock) + " 가 겹친다";
+                error = where + "카메라 고정 구역 " + RectText(other) + " 와 " + RectText(lock) + " 가 겹친다";
                 return false;
             }
         }
@@ -160,12 +241,12 @@ bool FinishCameraLocks(Room& room, const std::string& where, std::string& error)
     return true;
 }
 
-// 두 원본(방 텍스트·LDtk 레벨)이 타일·시작점·스폰·횃불·카메라 고정 구역을 채운 방을 같은 규칙으로 마무리한다. 문 타일은 끝 열에만 두고 쪽마다 한
-// 덩어리이며, 문이 있는 쪽에만 연결(left·right, 이어지는 방 이름)이 꼭 있어야 한다. 보스 방은 바닥 줄에 빈칸(구덩이)이 없어야 한다
-// (보스가 떨어져 나가 잠긴 방을 풀 수 없게 되는 일을 막는다). 카메라 고정 구역은 FinishCameraLocks 규칙을 따른다
+// 두 원본(방 텍스트·LDtk 레벨)이 타일·시작점·스폰·횃불·카메라 고정 구역·체크포인트를 채운 방을 같은 규칙으로 마무리한다. 문 타일은 끝 열에만
+// 두고 쪽마다 한 덩어리이며, 문이 있는 쪽에만 연결(left·right, 이어지는 방 이름)이 꼭 있어야 한다. 보스 방은 바닥 줄에 빈칸(구덩이)이 없어야 한다
+// (보스가 떨어져 나가 잠긴 방을 풀 수 없게 되는 일을 막는다). 카메라 고정 구역은 FinishCameraLocks, 체크포인트는 FinishCheckpoints 규칙을 따른다
 bool FinishRoom(Room& room, const std::string& left, const std::string& right, const LinkKeys& keys, const std::string& where,
                 std::string& error) {
-    if (!FinishCameraLocks(room, where, error)) {
+    if (!FinishCameraLocks(room, where, error) || !FinishCheckpoints(room, where, error)) {
         return false;
     }
     for (int ty = 0; ty < room.height; ++ty) {
@@ -537,7 +618,7 @@ bool ParseRoom(std::string_view name, std::string_view text, Room& out, std::str
         }
     }
     // 지도 뒤의 연결 줄. 'left = 방이름'·'right = 방이름' 은 문이 이어지는 방, 'backdrop = 원경이름' 은 야외 방의 원경,
-    // 'lock = tx ty w h' 는 카메라 고정 구역이다
+    // 'lock = tx ty w h' 는 카메라 고정 구역, 'checkpoint = tx ty w h' 는 체크포인트다
     std::string links[2];
     bool hasBackdrop = false;
     for (size_t i = mapRows; i < lines.size(); ++i) {
@@ -550,26 +631,21 @@ bool ParseRoom(std::string_view name, std::string_view text, Room& out, std::str
         const std::string_view key = eq == std::string_view::npos ? std::string_view{} : Trim(line.substr(0, eq));
         const std::string_view value = eq == std::string_view::npos ? std::string_view{} : Trim(line.substr(eq + 1));
         if (key == "lock") {
-            // 공백으로 가른 정수 넷. 범위·겹침은 FinishRoom 이 본다
-            int numbers[4] = {};
-            int count = 0;
-            bool ok = true;
-            for (std::string_view rest = value; ok && !rest.empty(); ++count) {
-                const size_t end = std::min(rest.find_first_of(" \t"), rest.size());
-                const std::string_view token = rest.substr(0, end);
-                rest = Trim(rest.substr(end));
-                int n = 0;
-                const auto [ptr, ec] = std::from_chars(token.data(), token.data() + token.size(), n);
-                ok = count < 4 && ec == std::errc{} && ptr == token.data() + token.size();
-                if (ok) {
-                    numbers[count] = n;
-                }
-            }
-            if (!ok || count != 4) {
+            CameraLock lock;
+            if (!ParseTileRect(value, lock)) {
                 error = where + lineNo + "lock 은 'lock = tx ty w h'(칸 단위 정수 넷)로 적는다";
                 return false;
             }
-            room.cameraLocks.push_back({numbers[0], numbers[1], numbers[2], numbers[3]});
+            room.cameraLocks.push_back(lock);
+            continue;
+        }
+        if (key == "checkpoint") {
+            Checkpoint checkpoint;
+            if (!ParseTileRect(value, checkpoint)) {
+                error = where + lineNo + "checkpoint 는 'checkpoint = tx ty w h'(칸 단위 정수 넷)로 적는다";
+                return false;
+            }
+            room.checkpoints.push_back(checkpoint);
             continue;
         }
         if (key == "backdrop" && !value.empty()) {
@@ -585,7 +661,8 @@ bool ParseRoom(std::string_view name, std::string_view text, Room& out, std::str
         }
         const int side = key == "left" ? -1 : (key == "right" ? 1 : 0);
         if (side == 0 || value.empty()) {
-            error = where + lineNo + "지도 뒤에는 빈 줄과 'left = 방이름'·'right = 방이름'·'backdrop = 원경이름'·'lock = tx ty w h' 줄만 올 수 있다";
+            error = where + lineNo +
+                    "지도 뒤에는 빈 줄과 'left = 방이름'·'right = 방이름'·'backdrop = 원경이름'·'lock = tx ty w h'·'checkpoint = tx ty w h' 줄만 올 수 있다";
             return false;
         }
         std::string& link = links[side < 0 ? 0 : 1];
@@ -639,8 +716,9 @@ bool ReadBoolField(const framework::ldtk::Level& level, const char* key, const s
     return true;
 }
 
-// CameraLock 엔티티의 사각형을 칸 단위 고정 구역으로 옮긴다. 왼쪽 위와 크기가 칸 격자에 맞아야 한다(범위·겹침은 FinishRoom 이 본다)
-bool LdtkCameraLock(const framework::ldtk::Entity& entity, const std::string& where, CameraLock& out, std::string& error) {
+// 사각형 엔티티(CameraLock·Checkpoint)를 칸 단위 사각형으로 옮긴다. 왼쪽 위와 크기가 칸 격자에 맞아야 한다(범위·겹침·칸 검사는 FinishRoom 이 본다)
+template <typename Rect>
+bool LdtkTileRect(const framework::ldtk::Entity& entity, const std::string& where, Rect& out, std::string& error) {
     const float left = static_cast<float>(entity.pxX) - entity.pivotX * static_cast<float>(entity.width);
     const float top = static_cast<float>(entity.pxY) - entity.pivotY * static_cast<float>(entity.height);
     const auto onGrid = [](float v) {
@@ -775,10 +853,18 @@ bool RoomFromLdtk(const framework::ldtk::Project& project, const framework::ldtk
         for (const framework::ldtk::Entity& entity : entities->entities) {
             if (entity.identifier == kLdtkCameraLockEntity) {
                 CameraLock lock;
-                if (!LdtkCameraLock(entity, where, lock, error)) {
+                if (!LdtkTileRect(entity, where, lock, error)) {
                     return false;
                 }
                 room.cameraLocks.push_back(lock);
+                continue;
+            }
+            if (entity.identifier == kLdtkCheckpointEntity) {
+                Checkpoint checkpoint;
+                if (!LdtkTileRect(entity, where, checkpoint, error)) {
+                    return false;
+                }
+                room.checkpoints.push_back(checkpoint);
                 continue;
             }
             int tx = 0;

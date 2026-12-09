@@ -11,7 +11,7 @@
 	"iid": "edbbd8f3-e5ab-53af-89b5-4e070fde42bb",
 	"jsonVersion": "1.5.3",
 	"appBuildId": 473703,
-	"nextUid": 31,
+	"nextUid": 32,
 	"identifierStyle": "Capitalize",
 	"toc": [],
 	"worldLayout": "Free",
@@ -473,6 +473,41 @@
 				"limitBehavior": "MoveLastOne",
 				"pivotX": 0,
 				"pivotY": 0,
+				"fieldDefs": []
+			},
+			{
+				"identifier": "Checkpoint",
+				"uid": 31,
+				"tags": [],
+				"exportToToc": false,
+				"allowOutOfBounds": false,
+				"doc": "체크포인트. 사각형이 밟는 판정 구역이고 아래 가운데가 다시 시작 자리다. 자리 칸은 비우고 그 아래 칸은 설 수 있는 칸(고체·원웨이·경사·반칸 블록)에 둔다. 칸 격자에 맞춰 둔다",
+				"width": 16,
+				"height": 48,
+				"resizableX": true,
+				"resizableY": true,
+				"minWidth": 16,
+				"maxWidth": null,
+				"minHeight": 16,
+				"maxHeight": null,
+				"keepAspectRatio": false,
+				"tileOpacity": 1,
+				"fillOpacity": 0.25,
+				"lineOpacity": 1,
+				"hollow": false,
+				"color": "#73EFF7",
+				"renderMode": "Rectangle",
+				"showName": true,
+				"tilesetId": null,
+				"tileRenderMode": "FitInside",
+				"tileRect": null,
+				"uiTileRect": null,
+				"nineSliceBorders": [],
+				"maxCount": 0,
+				"limitScope": "PerLevel",
+				"limitBehavior": "MoveLastOne",
+				"pivotX": 0.5,
+				"pivotY": 1,
 				"fieldDefs": []
 			}
 		],
@@ -987,6 +1022,31 @@
 							],
 							"fieldInstances": [],
 							"__worldX": 808,
+							"__worldY": 144
+						},
+						{
+							"__identifier": "Checkpoint",
+							"__grid": [
+								30,
+								8
+							],
+							"__pivot": [
+								0.5,
+								1
+							],
+							"__tags": [],
+							"__tile": null,
+							"__smartColor": "#73EFF7",
+							"iid": "6c1f3a52-8e4d-4b7a-9f20-3d5b7e91a4c6",
+							"width": 16,
+							"height": 48,
+							"defUid": 31,
+							"px": [
+								488,
+								144
+							],
+							"fieldInstances": [],
+							"__worldX": 488,
 							"__worldY": 144
 						}
 					]

@@ -92,6 +92,20 @@ struct CameraLock {
     bool operator==(const CameraLock&) const = default;
 };
 
+// 체크포인트(칸 단위 사각형). 사각형이 밟는 판정 구역이고, 아래 가운데(가운데 x, 아랫변)가 다시 시작 자리다.
+// 살아 있는 플레이어의 지형 몸통이 구역에 겹치면 다시 시작 자리를 이 자리로 옮긴다(World::Step)
+struct Checkpoint {
+    int tx = 0;
+    int ty = 0;
+    int w = 0;
+    int h = 0;
+
+    // 다시 시작 자리의 몸통 가운데 x 와 발 높이(월드 픽셀)
+    float SpotX() const { return (static_cast<float>(tx) + static_cast<float>(w) * 0.5f) * static_cast<float>(kTileSize); }
+    float SpotFeetY() const { return static_cast<float>((ty + h) * kTileSize); }
+    bool operator==(const Checkpoint&) const = default;
+};
+
 // 방에 까는 타일셋(Assets/tileset.png) 타일 하나. (x, y) 는 방 왼쪽 위 기준 그림 왼쪽 위(월드 픽셀)이고 그림은 칸 한 개 크기다.
 // id 는 LDtk 타일 번호(AtlasLayout.h 의 tileset::Tile::id)다
 struct RoomTile {
@@ -130,6 +144,9 @@ struct Room {
     std::string backdrop;
     // 카메라 고정 구역. 방 안에 들고 서로 겹치지 않으며, 위에서 아래로, 줄마다 왼쪽에서 오른쪽 순서다(왼쪽 위 칸 기준)
     std::vector<CameraLock> cameraLocks;
+    // 체크포인트. 방 안에 들고 서로 겹치지 않으며, 자리 칸(아래 가운데 바로 위 픽셀이 든 칸)은 빈칸이고 그 아래 칸은 설 수 있는 칸
+    // (고체·원웨이·경사·반칸 블록, 가시·문은 아니다)이다. 위에서 아래로, 줄마다 왼쪽에서 오른쪽 순서다(왼쪽 위 칸 기준)
+    std::vector<Checkpoint> checkpoints;
 
     // 그림이 보는 고체 칸(오토타일·트임·도형 그리기). 방 왼쪽·오른쪽·아래 바깥은 고체로 본다(벽과 바닥). 위쪽 바깥은 빈칸이다.
     // 문·가시 타일도 고체이고 경사는 아니다. 물리는 ShapeAt 을 보며 아래 바깥이 빈칸이라 둘은 방 아래에서만 다르다
@@ -165,8 +182,9 @@ struct Room {
 // 'l' 왼쪽이 높은 아래 칸·'L' 위 칸, '_' 반칸 블록, '^' 가시, '|' 문, '.' 빈칸, '*' 뒷벽 횃불(빈칸이다), 'P' 플레이어 시작(한 개까지), 'E' 디버그 워프 진입점(한 개까지, 빈칸이다), 그 밖은 SpawnGlyphs 표의
 // 스폰 지점이다. 완만한 경사 칸의 반칸 변은 같은 높이 변(완만한 경사·반칸 블록)과 맞닿아야 한다(framework::GentleSlopeJoined).
 // 모든 지도 줄의 길이가 같아야 하고 너비는 kViewTilesX 이상이다. 문은 왼쪽·오른쪽 끝 열의 아무 높이에 kMinDoorRows 줄 이상 세로로 이어
-// 둔다(쪽마다 하나). 연결 줄은 빈 줄이거나 'left = 방이름'·'right = 방이름'·'backdrop = 원경이름'·'lock = tx ty w h' 이다. left·right 는 문이 있는
-// 쪽에만, 꼭 적고, backdrop(한 번까지)은 Backdrops 표의 이름이며 적으면 야외 방이다. lock 은 카메라 고정 구역(칸 단위 왼쪽 위와 크기)이고 여러 번 적을 수 있다
+// 둔다(쪽마다 하나). 연결 줄은 빈 줄이거나 'left = 방이름'·'right = 방이름'·'backdrop = 원경이름'·'lock = tx ty w h'·'checkpoint = tx ty w h' 이다.
+// left·right 는 문이 있는 쪽에만, 꼭 적고, backdrop(한 번까지)은 Backdrops 표의 이름이며 적으면 야외 방이다. lock 은 카메라 고정 구역,
+// checkpoint 는 체크포인트(둘 다 칸 단위 왼쪽 위와 크기)이고 여러 번 적을 수 있다
 bool ParseRoom(std::string_view name, std::string_view text, Room& out, std::string& error);
 
 // LDtk 레벨 하나를 방으로 읽는다. 방 이름은 레벨 이름이고, 칸 크기는 kTileSize, 너비·높이는 kViewTilesX·kMinRoomTilesY 칸 이상이다.
@@ -175,6 +193,7 @@ bool ParseRoom(std::string_view name, std::string_view text, Room& out, std::str
 // "Player"(한 개까지)·"Entry"(한 개까지)·"Torch"·SpawnGlyphs 표의 스크립트 이름 엔티티가 시작점·횃불·스폰 지점이다. 엔티티의 칸은 사각형 아래 가운데
 // 바로 위 픽셀이 든 칸이고 빈칸이어야 한다. 스폰·횃불은 위에서 아래로, 줄마다 왼쪽에서 오른쪽 순서로 둔다.
 // "CameraLock" 엔티티는 사각형 자체가 카메라 고정 구역이다(칸 격자에 맞춘 위치·크기, 칸이 비었는지는 보지 않는다).
+// "Checkpoint" 엔티티도 사각형 자체가 체크포인트다(칸 격자에 맞춘 위치·크기, 자리 칸과 그 아래 칸 검사는 Room::checkpoints 규칙).
 // 레벨 필드 "Left"·"Right"(String)는 문이 이어지는 방 이름이다. 문·연결 규칙은 방 텍스트와 같다. 레벨 필드 "Backdrop"(String)은 원경 이름이다.
 // 레벨 필드 "Dev"(Bool)는 개발 전용 방 표시이고 AppendLdtkRooms 가 본다.
 // 타일셋이 있는 레이어(타일 레이어·자동 레이어, 규칙을 단 IntGrid 포함)는 그리는 타일이다. kBackTileLayer 이름의 레이어는 뒷벽 패스, 나머지는 칸 패스이고

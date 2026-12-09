@@ -1,4 +1,5 @@
-// LoomZero 보스·타격감·가시 테스트: 보스 방 잠금·재등장·호스트 함수·단계 감시, 히트스톱·피격 불꽃·이동 먼지, 잡몹 공격 상자, 가시 방
+// LoomZero 보스·타격감·가시·체크포인트 테스트: 보스 방 잠금·재등장·호스트 함수·단계 감시, 히트스톱·피격 불꽃·이동 먼지, 잡몹 공격 상자, 가시 방,
+// 체크포인트 밟기·문과의 순서·다시 시작 규칙
 
 #include "LoomZeroTestSupport.h"
 
@@ -110,11 +111,17 @@ bool RunBossRoomLockTest(std::string& reason) {
     return NoRuntimeErrors(world.RuntimeErrors(), reason);
 }
 
-// 보스 방에서 쓰러지면 그 방 입구(문으로 들어온 자리)에서 다시 시작하고, 보스는 처음 체력으로 다시 나온다. 문은 계속 잠겨 있다
+// 보스 방에서 쓰러지면 그 방 입구(문으로 들어온 자리)에서 다시 시작하고, 보스는 처음 체력으로 다시 나온다. 문은 계속 잠겨 있다.
+// 쓰러뜨린 보스의 처치 기록은 다시 시작해도 남는다: 그 뒤 쓰러지면 보스 없이 문이 열린 채 다시 시작한다. 쓰러질 때마다 재도전 횟수가 하나 는다
 bool RunBossRespawnTest(std::string& reason) {
     const NoHurtHitstop noHitstop;
     loomzero::World world;
-    if (!MakeBossModuleWorld(world, BossRooms(), LethalBossScript(), reason)) {
+    // 보스 방 바닥 줄 5칸을 가시로 바꿔 보스를 쓰러뜨린 뒤에도 쓰러질 곳을 둔다(입구와 보스 자리 사이)
+    std::vector<loomzero::RoomSource> rooms = BossRooms();
+    std::string& arena = rooms[kArenaIndex].text;
+    arena.replace(arena.find("####################\n\n"), 20, "#####^##############");
+    constexpr int kArenaSpikeTx = 5;
+    if (!MakeBossModuleWorld(world, rooms, LethalBossScript(), reason)) {
         return false;
     }
     if (!StepUntilTransition(world, 1)) {
@@ -148,6 +155,10 @@ bool RunBossRespawnTest(std::string& reason) {
         reason = "검사 배치가 틀렸다: 보스에 닿았는데 플레이어가 쓰러지지 않았다";
         return false;
     }
+    if (world.RetryCount() != 1) {
+        reason = "체력이 다해 쓰러졌는데 재도전 횟수가 1 이 아니다";
+        return false;
+    }
     for (int t = 0; t < kTuning.respawnTicks; ++t) {
         world.Step(Hold(0));
     }
@@ -161,6 +172,32 @@ bool RunBossRespawnTest(std::string& reason) {
     }
     if (again < 0 || world.Mobs()[static_cast<size_t>(again)].hp != fullHp || world.BossDefeated(kArenaIndex) || !world.DoorsLocked()) {
         reason = "다시 시작한 뒤 보스가 처음 체력으로 나오지 않았거나 문이 열렸다";
+        return false;
+    }
+    world.DamageMob(static_cast<size_t>(again), world.Mobs()[static_cast<size_t>(again)].hp);
+    if (!world.BossDefeated(kArenaIndex) || world.DoorsLocked()) {
+        reason = "검사 배치가 틀렸다: 보스를 쓰러뜨렸는데 처치가 적히지 않았거나 문이 잠겼다";
+        return false;
+    }
+    PlacePlayer(world, framework::TileOrigin(kArenaSpikeTx, kTileSize) + (static_cast<float>(kTileSize) - player.body.w) * 0.5f,
+                kFloorTop - player.body.h);
+    for (int t = 0; t < kTickLimit && player.deadTicks == 0; ++t) {
+        world.Step(Hold(0));
+    }
+    if (player.deadTicks == 0 || world.RetryCount() != 2) {
+        reason = "보스를 쓰러뜨린 뒤 가시에 쓰러지지 않았거나 재도전 횟수가 2 가 아니다";
+        return false;
+    }
+    for (int t = 0; t < kTickLimit && player.deadTicks != 0; ++t) {
+        world.Step(Hold(0));
+    }
+    world.Step(Hold(0));
+    if (player.deadTicks != 0 || std::fabs(player.body.x - entryX) > kEps || std::fabs(player.body.y - entryY) > kEps) {
+        reason = "보스를 쓰러뜨린 뒤 쓰러져 보스 방 입구에서 다시 시작하지 않았다";
+        return false;
+    }
+    if (BossIndex(world) >= 0 || world.FindBoss() != nullptr || !world.BossDefeated(kArenaIndex) || world.DoorsLocked()) {
+        reason = "쓰러뜨린 보스가 다시 시작한 뒤 다시 나왔거나 처치 기록이 지워졌거나 문이 잠겼다";
         return false;
     }
     return NoRuntimeErrors(world.RuntimeErrors(), reason);
@@ -1672,6 +1709,366 @@ bool RunSpikeShotsTest(std::string& reason) {
     return NoRuntimeErrors(world.RuntimeErrors(), reason);
 }
 
+// --- 체크포인트와 다시 시작 규칙 ----------------------------------------------------------------------------
+
+// 체크포인트 방. 플레이어는 4칸에서 시작하고 왼쪽 바닥 1~2칸이 가시다. 체크포인트는 가운데 바닥 위, 오른쪽 문(5~8번째 줄)은 B 로 이어진다
+constexpr std::string_view kCheckpointRoomMap =
+    "####################\n"
+    "#..................#\n"
+    "#..................#\n"
+    "#..................#\n"
+    "#..................#\n"
+    "#..................|\n"
+    "#..................|\n"
+    "#..................|\n"
+    "#...P..............|\n"
+    "#^^#################\n"
+    "\n"
+    "right = B\n";
+constexpr std::string_view kCheckpointRoomB =
+    "####################\n"
+    "#..................#\n"
+    "#..................#\n"
+    "#..................#\n"
+    "#..................#\n"
+    "|..................#\n"
+    "|..................#\n"
+    "|..................#\n"
+    "|..................#\n"
+    "####################\n"
+    "\n"
+    "left = A\n";
+
+// A 방(체크포인트 줄 checkpointLine)과 B 방
+std::vector<loomzero::RoomSource> CheckpointRooms(std::string_view checkpointLine) {
+    return {{"A", std::string(kCheckpointRoomMap) + std::string(checkpointLine) + "\n"}, {"B", std::string(kCheckpointRoomB)}};
+}
+
+// 실제 스크립트로 rooms 를 띄운다
+bool MakeRoomsWorld(loomzero::World& world, const std::vector<loomzero::RoomSource>& rooms, std::string& reason) {
+    std::string err;
+    if (!world.LoadScripts(fs::path(LOOM_LOOMZERO_DIR) / "Scripts", err) || !world.LoadRooms(rooms, err) ||
+        !world.LoadSprites(LoomZeroAssets(), err)) {
+        reason = err;
+        return false;
+    }
+    return true;
+}
+
+// 몸통이 체크포인트 판정 구역에 겹치는지(맞닿기만 하면 겹치지 않는다)
+bool OverlapsCheckpoint(const loomzero::Body& b, const loomzero::Checkpoint& cp) {
+    const auto t = static_cast<float>(kTileSize);
+    return Right(b) > static_cast<float>(cp.tx) * t && Left(b) < static_cast<float>(cp.tx + cp.w) * t && Bottom(b) > static_cast<float>(cp.ty) * t &&
+           Top(b) < static_cast<float>(cp.ty + cp.h) * t;
+}
+
+// 몸통이 체크포인트 자리(아래 가운데)에 서 있고 그 쪽을 바라보는지
+bool StandsAtCheckpoint(const loomzero::Player& player, const loomzero::Checkpoint& cp, int facing) {
+    return player.deadTicks == 0 && std::fabs(player.body.x - cp.SpotX()) < kEps && std::fabs(Bottom(player.body) - cp.SpotFeetY()) < kEps &&
+           player.body.facing == facing;
+}
+
+// 다시 시작 자리가 checkpoint 번 체크포인트 자리(room 방, 바라보는 쪽 facing)인지
+bool RespawnAtCheckpoint(const loomzero::World& world, int room, int checkpoint, int facing) {
+    const loomzero::World::RespawnPoint& r = world.CurrentRespawn();
+    const loomzero::Checkpoint& cp = world.Rooms()[static_cast<size_t>(room)].checkpoints[static_cast<size_t>(checkpoint)];
+    return r.room == room && r.checkpoint == checkpoint && r.x == cp.SpotX() && r.feetY == cp.SpotFeetY() && r.facing == facing;
+}
+
+// 다시 시작할 때까지 돌린다
+void StepUntilRespawned(loomzero::World& world, const loomzero::Input& input) {
+    for (int t = 0; t < kTickLimit && world.PlayerState().deadTicks != 0; ++t) {
+        world.Step(input);
+    }
+}
+
+// 달려서 체크포인트에 처음 겹친 틱에 다시 시작 자리(아래 가운데, 그 틱에 바라본 쪽)를 옮기고 켠다. 이미 그 자리면 다시 정하지 않는다.
+// 가시에 쓰러지면 재도전 횟수가 하나 늘고 체크포인트 자리에서 다시 시작하며, 켜진 상태는 남는다. 개발 API RespawnPlayer 는 세지 않는다.
+// Reset 은 켜진 상태와 재도전 횟수를 지운다. 쓰러져 있는 동안은 구역에 몸통이 있어도 밟지 않는다
+bool RunCheckpointStepTest(std::string& reason) {
+    const NoHurtHitstop noHitstop;
+    loomzero::World world;
+    if (!MakeRoomsWorld(world, CheckpointRooms("checkpoint = 9 6 1 3"), reason)) {
+        return false;
+    }
+    const loomzero::Player& player = world.PlayerState();
+    const loomzero::Checkpoint& cp = world.CurrentRoom().checkpoints.at(0);
+    if (world.CurrentRespawn().checkpoint != -1 || world.CheckpointActive(0, 0) || world.RetryCount() != 0 || !StepUntilGrounded(world, Hold(0))) {
+        reason = "검사 배치가 틀렸다: 처음부터 체크포인트가 켜졌거나 재도전 횟수가 0 이 아니거나 바닥에 서지 않았다";
+        return false;
+    }
+    bool reached = false;
+    for (int t = 0; t < kTickLimit && !reached; ++t) {
+        world.Step(Hold(1));
+        reached = OverlapsCheckpoint(player.body, cp);
+        if (reached != (world.CurrentRespawn().checkpoint == 0)) {
+            reason = "몸통이 체크포인트에 처음 겹친 틱에 다시 시작 자리가 옮겨지지 않았다(또는 겹치기 전에 옮겨졌다)";
+            return false;
+        }
+    }
+    if (!reached || !RespawnAtCheckpoint(world, 0, 0, 1) || !world.CheckpointActive(0, 0)) {
+        reason = "체크포인트를 밟았는데 다시 시작 자리가 아래 가운데·오른쪽을 보는 자리가 아니거나 켜지지 않았다";
+        return false;
+    }
+    // 구역 안에서 뒤돌아도 이미 다시 시작 자리라 바라보는 쪽이 바뀌지 않는다
+    world.TeleportPlayer(cp.SpotX(), cp.SpotFeetY() - player.body.h * 0.5f);
+    world.Step(Hold(-1));
+    if (player.body.facing != -1 || !OverlapsCheckpoint(player.body, cp)) {
+        reason = "검사 배치가 틀렸다: 구역 안에서 왼쪽을 보지 않았다";
+        return false;
+    }
+    if (!RespawnAtCheckpoint(world, 0, 0, 1)) {
+        reason = "이미 다시 시작 자리인 체크포인트를 다시 밟아 자리를 다시 정했다";
+        return false;
+    }
+    for (int t = 0; t < kTickLimit && player.deadTicks == 0; ++t) {
+        world.Step(Hold(-1));
+    }
+    if (player.deadTicks == 0 || world.RetryCount() != 1) {
+        reason = "가시에 쓰러지지 않았거나 재도전 횟수가 1 이 아니다";
+        return false;
+    }
+    StepUntilRespawned(world, Hold(0));
+    if (!StandsAtCheckpoint(player, cp, 1) || !world.CheckpointActive(0, 0) || !RespawnAtCheckpoint(world, 0, 0, 1)) {
+        reason = "체크포인트 자리에서 그 때 바라본 쪽으로 다시 시작하지 않았거나 켜진 상태가 지워졌다";
+        return false;
+    }
+    world.RespawnPlayer();
+    if (world.RetryCount() != 1 || !StandsAtCheckpoint(player, cp, 1)) {
+        reason = "개발 API RespawnPlayer 가 재도전 횟수를 셌거나 체크포인트 자리에서 다시 시작하지 않았다";
+        return false;
+    }
+    world.Reset();
+    if (world.RetryCount() != 0 || world.CheckpointActive(0, 0) || world.CurrentRespawn().checkpoint != -1) {
+        reason = "Reset 이 재도전 횟수나 체크포인트 켜진 상태를 지우지 않았다";
+        return false;
+    }
+    // 쓰러진 몸통을 구역에 옮겨 두어도 다시 시작할 때까지 밟지 않는다
+    for (int t = 0; t < kTickLimit && player.deadTicks == 0; ++t) {
+        world.Step(Hold(-1));
+    }
+    while (player.deadTicks > 1) {
+        world.TeleportPlayer(cp.SpotX(), cp.SpotFeetY() - player.body.h * 0.5f);
+        world.Step(Hold(0));
+        if (world.CurrentRespawn().checkpoint != -1 || world.CheckpointActive(0, 0)) {
+            reason = "쓰러져 있는 동안 체크포인트를 밟았다";
+            return false;
+        }
+    }
+    return NoRuntimeErrors(world.RuntimeErrors(), reason);
+}
+
+// 다시 시작 자리는 문과 체크포인트 가운데 마지막에 지난 쪽이다: 체크포인트 → 문(들어온 자리) → 돌아와 다시 밟은 체크포인트(왼쪽을 보는 자리)
+bool RunCheckpointDoorOrderTest(std::string& reason) {
+    const NoHurtHitstop noHitstop;
+    loomzero::World world;
+    if (!MakeRoomsWorld(world, CheckpointRooms("checkpoint = 9 6 1 3"), reason)) {
+        return false;
+    }
+    const loomzero::Player& player = world.PlayerState();
+    const loomzero::Checkpoint& cp = world.CurrentRoom().checkpoints.at(0);
+    for (int t = 0; t < kTickLimit && world.CurrentRespawn().checkpoint != 0; ++t) {
+        world.Step(Hold(1));
+    }
+    if (!RespawnAtCheckpoint(world, 0, 0, 1) || !StepUntilTransition(world, 1)) {
+        reason = "검사 배치가 틀렸다: 체크포인트를 밟지 못했거나 오른쪽 문으로 나가지 못했다";
+        return false;
+    }
+    FinishTransition(world);
+    const loomzero::World::RespawnPoint& r = world.CurrentRespawn();
+    if (world.CurrentRoomIndex() != 1 || r.room != 1 || r.checkpoint != -1 || r.x != player.body.x || r.feetY != Bottom(player.body) ||
+        !world.CheckpointActive(0, 0)) {
+        reason = "체크포인트 뒤에 문을 지났는데 다시 시작 자리가 들어온 자리가 아니거나 A 체크포인트가 꺼졌다";
+        return false;
+    }
+    if (!StepUntilTransition(world, -1)) {
+        reason = "검사 배치가 틀렸다: B 의 왼쪽 문으로 돌아가지 못했다";
+        return false;
+    }
+    FinishTransition(world);
+    if (world.CurrentRoomIndex() != 0 || r.room != 0 || r.checkpoint != -1 || r.x != player.body.x) {
+        reason = "A 로 돌아왔는데 다시 시작 자리가 들어온 자리가 아니다";
+        return false;
+    }
+    for (int t = 0; t < kTickLimit && r.checkpoint != 0; ++t) {
+        world.Step(Hold(-1));
+    }
+    if (!RespawnAtCheckpoint(world, 0, 0, -1)) {
+        reason = "문을 지난 뒤 다시 밟은 체크포인트가 다시 시작 자리(왼쪽을 보는 자리)가 되지 않았다";
+        return false;
+    }
+    for (int t = 0; t < kTickLimit && player.deadTicks == 0; ++t) {
+        world.Step(Hold(-1));
+    }
+    StepUntilRespawned(world, Hold(0));
+    if (world.RetryCount() != 1 || !StandsAtCheckpoint(player, cp, -1)) {
+        reason = "다시 밟은 체크포인트 자리에서 왼쪽을 보며 다시 시작하지 않았다";
+        return false;
+    }
+    return NoRuntimeErrors(world.RuntimeErrors(), reason);
+}
+
+// 문 전환이 시작된 틱에는 문 옆 체크포인트에 몸통이 겹쳐 있어도 밟지 않는다
+bool RunCheckpointTransitionTest(std::string& reason) {
+    loomzero::World world;
+    if (!MakeRoomsWorld(world, CheckpointRooms("checkpoint = 18 6 1 3"), reason)) {
+        return false;
+    }
+    const loomzero::Player& player = world.PlayerState();
+    const loomzero::Checkpoint& cp = world.CurrentRoom().checkpoints.at(0);
+    world.Step(Hold(0));
+    PlacePlayer(world, kRightWallLeft - player.body.w, kFloorTop - player.body.h);
+    world.Step(Hold(1));
+    if (Phase(world) == loomzero::TransitionPhase::None || !OverlapsCheckpoint(player.body, cp)) {
+        reason = "검사 배치가 틀렸다: 체크포인트에 겹친 채 문 전환이 시작되지 않았다";
+        return false;
+    }
+    if (world.CurrentRespawn().checkpoint != -1 || world.CheckpointActive(0, 0)) {
+        reason = "문 전환이 시작된 틱에 체크포인트를 밟았다";
+        return false;
+    }
+    FinishTransition(world);
+    if (world.CurrentRoomIndex() != 1 || world.CheckpointActive(0, 0) || world.CurrentRespawn().room != 1) {
+        reason = "문 전환 중에 체크포인트가 켜졌거나 B 의 들어온 자리가 다시 시작 자리가 아니다";
+        return false;
+    }
+    return NoRuntimeErrors(world.RuntimeErrors(), reason);
+}
+
+// 바닥 줄 10칸이 가시이고 바로 왼쪽 바닥 위에 체크포인트가 있다
+constexpr std::string_view kCheckpointSpikeRoom =
+    "####################\n"
+    "#..................#\n"
+    "#..................#\n"
+    "#..................#\n"
+    "#..................#\n"
+    "#..................#\n"
+    "#..................#\n"
+    "#..................#\n"
+    "#.P................#\n"
+    "##########^#########\n"
+    "\n"
+    "checkpoint = 7 6 3 3\n";
+
+// 같은 틱에 체크포인트를 밟고 가시에 쓰러지면 그 체크포인트에서 다시 시작한다(체크포인트를 구덩이·가시보다 먼저 본다)
+bool RunCheckpointSameTickSpikeTest(std::string& reason) {
+    const NoHurtHitstop noHitstop;
+    loomzero::World world;
+    if (!MakeWorld(world, kCheckpointSpikeRoom, reason)) {
+        return false;
+    }
+    const loomzero::Player& player = world.PlayerState();
+    const loomzero::Checkpoint& cp = world.CurrentRoom().checkpoints.at(0);
+    const auto spikeLeft = static_cast<float>(10 * kTileSize);
+    if (cp.SpotX() + player.body.w * 0.5f >= spikeLeft - 1.0f) {
+        reason = "검사 배치가 틀렸다: 체크포인트 자리에 선 몸통이 가시에 닿는다";
+        return false;
+    }
+    world.Step(Hold(0));
+    // 몸통 가운데를 체크포인트 오른쪽 끝(가시 칸 왼쪽 끝)에 두어 두 칸에 걸쳐 내려앉게 한다
+    world.TeleportPlayer(spikeLeft, kFloorTop - 0.5f - player.body.h * 0.5f);
+    world.Step(Hold(0));
+    if (player.deadTicks == 0) {
+        reason = "검사 배치가 틀렸다: 가시에 쓰러지지 않았다";
+        return false;
+    }
+    if (!RespawnAtCheckpoint(world, 0, 0, player.body.facing) || !world.CheckpointActive(0, 0)) {
+        reason = "가시에 쓰러진 틱에 겹친 체크포인트를 밟지 않았다";
+        return false;
+    }
+    StepUntilRespawned(world, Hold(0));
+    if (!StandsAtCheckpoint(player, cp, world.CurrentRespawn().facing) || world.RetryCount() != 1) {
+        reason = "같은 틱에 밟은 체크포인트에서 다시 시작하지 않았다";
+        return false;
+    }
+    return NoRuntimeErrors(world.RuntimeErrors(), reason);
+}
+
+// 다시 시작은 방을 처음 상태로 되돌린다: 잡몹을 모두 지우고(디버그로 띄운 것 포함) 스폰 지점에서 처음 상태로 다시 띄우며, 샷·적 탄·효과를 지운다
+bool RunRespawnResetsRoomTest(std::string& reason) {
+    const TuningGuard guard;
+    loomzero::MutableTuning().hurtHitstopTicks = 0;
+    // 자리 잡기 값: 다시 시작하기 직전까지 샷·적 탄·폭발이 남아 있게 짧게 잡는다
+    loomzero::MutableTuning().respawnTicks = 2;
+    ShooterOrder order;
+    loomzero::World world;
+    if (!LoadShooterModule(world, order, reason) || !world.LoadRoomText("test", kSpikeRoom, reason)) {
+        return false;
+    }
+    const auto onlyMob = [&world]() -> const loomzero::Mob* {
+        for (size_t i = 0; i < world.Mobs().Size(); ++i) {
+            if (world.Mobs().IsLive(i)) {
+                return &world.Mobs()[i];
+            }
+        }
+        return nullptr;
+    };
+    const auto mobIndex = [&world]() {
+        for (size_t i = 0; i < world.Mobs().Size(); ++i) {
+            if (world.Mobs().IsLive(i)) {
+                return i;
+            }
+        }
+        return world.Mobs().Size();
+    };
+    if (LiveMobs(world) != 1) {
+        reason = "검사 배치가 틀렸다: 잡몹이 하나 나오지 않았다";
+        return false;
+    }
+    const loomzero::Body spawned = onlyMob()->body;
+    world.Step(Hold(0));
+    const int hp0 = onlyMob()->hp;
+    // 잡몹을 걷게 하고 체력을 바꾼 뒤, 제자리에 머무는 적 탄을 쏘게 하고 디버그 잡몹을 하나 더 띄운다
+    order.walk = 40.0f;  // 자리 잡기 값(px/s): 우리 안에서 조금 걸어 자리를 바꾼다
+    for (int t = 0; t < kStayTicks / 4; ++t) {
+        world.Step(Hold(0));
+    }
+    order.walk = 0.0f;
+    world.SetMobHp(mobIndex(), hp0 + 3);
+    order.velocity = {0.0f, 0.0f};
+    FireStep(world, order);
+    const float cageFloor = kFloorTop;
+    if (!world.SpawnDebugMob("Walker", 6.5f * static_cast<float>(kTileSize), cageFloor) || LiveMobs(world) != 2 ||
+        world.EnemyShots().size() != 1 || std::fabs(onlyMob()->body.x - spawned.x) < kEps) {
+        reason = "검사 배치가 틀렸다: 잡몹이 걷지 않았거나 적 탄·디버그 잡몹이 나오지 않았다";
+        return false;
+    }
+    // 가시 띠 오른쪽 바닥에서 샷을 쏘고 다음 틱에 가시 위에 내려선다
+    PlacePlayer(world, 15.0f * static_cast<float>(kTileSize), kFloorTop - kTuning.playerHeight);
+    world.Step(Hold(0));
+    world.Step(PressShot(-1));
+    const float spikeTop = framework::TileOrigin(world.CurrentRoom().height - 1, kTileSize);
+    PlaceOverSpikeFloor(world, spikeTop - kTuning.playerHeight);
+    world.Step(Hold(0));
+    const loomzero::Player& player = world.PlayerState();
+    world.Step(Hold(0));
+    if (player.deadTicks != 1 || world.Shots().empty() || world.EnemyShots().empty() || world.Explosions().empty()) {
+        reason = "검사 배치가 틀렸다: 가시에 쓰러지지 않았거나 다시 시작 직전에 샷·적 탄·폭발이 없다";
+        return false;
+    }
+    world.Step(Hold(0));
+    const loomzero::Mob* mob = onlyMob();
+    if (player.deadTicks != 0 || LiveMobs(world) != 1 || mob == nullptr || mob->debug) {
+        reason = "다시 시작했는데 잡몹이 스폰 지점의 하나만 남지 않았다";
+        return false;
+    }
+    if (mob->body.x != spawned.x || mob->body.y != spawned.y || mob->body.facing != spawned.facing) {
+        reason = "다시 띄운 잡몹이 처음 스폰된 자리·방향이 아니다";
+        return false;
+    }
+    if (!world.Shots().empty() || !world.EnemyShots().empty() || !world.Explosions().empty() || !world.HitSparks().empty() ||
+        world.RetryCount() != 1) {
+        reason = "다시 시작했는데 샷·적 탄·효과가 남았거나 재도전 횟수가 1 이 아니다";
+        return false;
+    }
+    world.Step(Hold(0));
+    if (onlyMob() == nullptr || onlyMob()->hp != hp0) {
+        reason = "다시 띄운 잡몹의 체력이 처음 체력이 아니다";
+        return false;
+    }
+    return NoRuntimeErrors(world.RuntimeErrors(), reason);
+}
+
 }  // namespace
 
 void RunLoomZeroBossTests(int& passed, int& failed) {
@@ -1697,4 +2094,9 @@ void RunLoomZeroBossTests(int& passed, int& failed) {
     RunTest("LoomZero/spike_invulnerable", RunSpikeInvulnerableTest, passed, failed);
     RunTest("LoomZero/spike_walker", RunSpikeWalkerTest, passed, failed);
     RunTest("LoomZero/spike_shots", RunSpikeShotsTest, passed, failed);
+    RunTest("LoomZero/checkpoint_step", RunCheckpointStepTest, passed, failed);
+    RunTest("LoomZero/checkpoint_door_order", RunCheckpointDoorOrderTest, passed, failed);
+    RunTest("LoomZero/checkpoint_transition", RunCheckpointTransitionTest, passed, failed);
+    RunTest("LoomZero/checkpoint_same_tick_spike", RunCheckpointSameTickSpikeTest, passed, failed);
+    RunTest("LoomZero/respawn_resets_room", RunRespawnResetsRoomTest, passed, failed);
 }

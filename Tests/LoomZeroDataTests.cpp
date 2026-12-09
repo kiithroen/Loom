@@ -1,4 +1,4 @@
-// LoomZero 데이터 테스트: 방 연결·텍스트 방 오류, LDtk 방과 타일 레이어, 스프라이트 시트 읽기·태그·다시 읽기, 스크립트 애니메이션 동사, 스크립트 시드, 튜닝 데이터(표·읽기·쓰기)
+// LoomZero 데이터 테스트: 방 연결·텍스트 방 오류·고정 구역·체크포인트, LDtk 방과 타일 레이어, 스프라이트 시트 읽기·태그·다시 읽기, 스크립트 애니메이션 동사, 스크립트 시드, 튜닝 데이터(표·읽기·쓰기)
 
 #include <limits>
 #include <span>
@@ -125,6 +125,49 @@ bool RunRoomCameraLockTest(std::string& reason) {
     return true;
 }
 
+// 체크포인트 시험 방. 5번째 줄 8~11칸이 원웨이 발판, 바닥 줄 위 13칸이 반칸 블록, 14칸이 45도 경사다
+constexpr std::string_view kCheckpointFloorsRoom =
+    "####################\n"
+    "#..................#\n"
+    "#..................#\n"
+    "#..................#\n"
+    "#..................#\n"
+    "#.......====.......#\n"
+    "#..................#\n"
+    "#..................#\n"
+    "#.P.........._/....#\n"
+    "####################\n";
+
+// 체크포인트 줄(checkpoint = tx ty w h)은 여러 번 적을 수 있고, 위에서 아래·왼쪽에서 오른쪽 순서로 정렬된다. 자리 칸 아래가 고체·원웨이·
+// 반칸 블록·경사면 받고, 맞닿은 체크포인트는 겹치지 않는다. 다시 시작 자리는 사각형 아래 가운데다(너비가 짝수면 가운데 칸 경계)
+bool RunRoomCheckpointTest(std::string& reason) {
+    loomzero::Room room;
+    std::string err;
+    const std::string text = std::string(kCheckpointFloorsRoom) +
+                             "\ncheckpoint = 14 5 1 3\ncheckpoint=3 6 1 3\ncheckpoint = 13 5 1 3\ncheckpoint = 9 2 2 3\n";
+    if (!loomzero::ParseRoom("x", text, room, err)) {
+        reason = err;
+        return false;
+    }
+    const std::vector<loomzero::Checkpoint> expected = {{9, 2, 2, 3}, {13, 5, 1, 3}, {14, 5, 1, 3}, {3, 6, 1, 3}};
+    if (room.checkpoints != expected) {
+        reason = "체크포인트가 위에서 아래·왼쪽에서 오른쪽 순서로 남지 않았다";
+        return false;
+    }
+    const float t = static_cast<float>(kTileSize);
+    const loomzero::Checkpoint& wide = room.checkpoints.front();
+    const loomzero::Checkpoint& floor = room.checkpoints.back();
+    if (wide.SpotX() != 10.0f * t || wide.SpotFeetY() != 5.0f * t || floor.SpotX() != 3.5f * t || floor.SpotFeetY() != 9.0f * t) {
+        reason = "다시 시작 자리가 사각형 아래 가운데가 아니다";
+        return false;
+    }
+    if (!loomzero::ParseRoom("x", kFlatRoom, room, err) || !room.checkpoints.empty()) {
+        reason = "checkpoint 줄이 없는 방에 체크포인트가 있다";
+        return false;
+    }
+    return true;
+}
+
 bool RunRoomParseErrorsTest(std::string& reason) {
     loomzero::Room room;
     std::string err;
@@ -184,6 +227,34 @@ bool RunRoomParseErrorsTest(std::string& reason) {
             return false;
         }
     }
+    // 체크포인트: 칸 단위 정수 넷이어야 하고, 1칸 이상, 방 안, 서로 겹치지 않으며, 자리 칸이 빈칸이고 그 아래 칸에 설 수 있어야 한다
+    std::string spikeFloor(kFlatRoom);
+    spikeFloor[spikeFloor.rfind('\n', spikeFloor.size() - 2) + 1 + 5] = '^';  // 바닥 줄 5칸
+    std::string doorUnder(kDoorRoomA);
+    doorUnder.replace(doorUnder.find("#..................#\n#..................|"), 20, "#...................");  // 오른쪽 문 바로 위 칸을 비운다
+    const std::vector<std::pair<std::string, std::string>> badCheckpoints = {
+        {flat + "\ncheckpoint = 1 1 5\n", "'checkpoint = tx ty w h'"},
+        {flat + "\ncheckpoint = 1 1 x 3\n", "'checkpoint = tx ty w h'"},
+        {flat + "\ncheckpoint = 5 6 0 3\n", "체크포인트 (5, 6, 0, 3): 크기는 1칸 이상"},
+        {flat + "\ncheckpoint = 19 6 2 3\n", "체크포인트 (19, 6, 2, 3) 가 방 밖"},
+        {flat + "\ncheckpoint = 5 8 1 3\n", "체크포인트 (5, 8, 1, 3) 가 방 밖"},
+        {flat + "\ncheckpoint = 6 7 1 2\ncheckpoint = 5 6 2 3\n", "체크포인트 (5, 6, 2, 3) 와 (6, 7, 1, 2) 가 겹친다"},
+        {flat + "\ncheckpoint = 5 7 1 3\n", "체크포인트 (5, 7, 1, 3) 의 자리 칸 (5, 9) 가 빈칸이 아니다"},
+        {flat + "\ncheckpoint = 5 3 1 3\n", "체크포인트 (5, 3, 1, 3) 의 발밑 칸 (5, 6) 가 설 수 있는 칸"},
+        {spikeFloor + "\ncheckpoint = 5 6 1 3\n", "체크포인트 (5, 6, 1, 3) 의 발밑 칸 (5, 9) 가 설 수 있는 칸"},
+        {doorUnder + "checkpoint = 19 2 1 3\n", "체크포인트 (19, 2, 1, 3) 의 발밑 칸 (19, 5) 가 설 수 있는 칸"},
+    };
+    for (const auto& [text, expect] : badCheckpoints) {
+        if (loomzero::ParseRoom("x", text, room, err) || err.find(expect) == std::string::npos) {
+            reason = "잘못된 체크포인트를 받아들였거나 오류가 다르다: " + expect + "(" + err + ")";
+            return false;
+        }
+    }
+    // 같은 바닥에서 가시·문이 아닌 칸 위면 받는다(오류 문구가 검사 자리의 칸 때문인지 확인한다)
+    if (!loomzero::ParseRoom("x", flat + "\ncheckpoint = 6 6 1 3\n", room, err) || !loomzero::ParseRoom("x", spikeFloor + "\ncheckpoint = 6 6 1 3\n", room, err)) {
+        reason = "고체 바닥 위 체크포인트를 받아들이지 않았다: " + err;
+        return false;
+    }
     const std::string_view nineLines = kFlatRoom.substr(0, kFlatRoom.rfind('\n', kFlatRoom.size() - 2) + 1);
     if (loomzero::ParseRoom("x", nineLines, room, err) || err.find("줄") == std::string::npos) {
         reason = "줄 수가 모자란 방을 받아들였다";
@@ -193,7 +264,7 @@ bool RunRoomParseErrorsTest(std::string& reason) {
 }
 
 bool RunLdtkMatchesTextTest(std::string& reason) {
-    // 같은 내용을 방 텍스트와 LDtk 레벨로 적으면 같은 방이 된다(경사를 포함한 타일, 시작점, 스폰 순서, 횃불, 문 연결, 카메라 고정 구역)
+    // 같은 내용을 방 텍스트와 LDtk 레벨로 적으면 같은 방이 된다(경사를 포함한 타일, 시작점, 스폰 순서, 횃불, 문 연결, 카메라 고정 구역, 체크포인트)
     std::string torches(kPatrolRoom);
     torches[torches.find("#...") + 3] = '*';
     torches[torches.rfind("..#") + 1] = '*';
@@ -201,10 +272,12 @@ bool RunLdtkMatchesTextTest(std::string& reason) {
     turrets[turrets.rfind('w')] = 't';
     const std::string outdoor = std::string(kPatrolRoom) + "\nbackdrop = " + loomzero::Backdrops().front().name + "\n";
     const std::string locks = std::string(kPatrolRoom) + "\nlock = 10 1 5 4\nlock = 1 1 9 4\nlock = 0 5 20 5\n";
+    const std::string checkpoints = std::string(kCheckpointFloorsRoom) + "\ncheckpoint = 14 5 1 3\ncheckpoint = 3 6 1 3\ncheckpoint = 9 2 2 3\n";
     const std::vector<std::vector<loomzero::RoomSource>> sets = {
         DoorRooms(), {{"T", torches}}, {{"U", turrets}}, {{"P", std::string(kPatrolRoom)}}, {{"O", std::string(kOneWayRoom)}},
         {{"S", std::string(kSlopeRoom)}}, {{"G", std::string(kGentleSlopeRoom)}}, TallDoorRooms(),
-        {{"Tall", std::string(kTallRoom)}}, {{"Pit", std::string(kPitRoom)}}, BossRooms(), {{"Out", outdoor}}, {{"Lock", locks}}};
+        {{"Tall", std::string(kTallRoom)}}, {{"Pit", std::string(kPitRoom)}}, BossRooms(), {{"Out", outdoor}}, {{"Lock", locks}},
+        {{"Check", checkpoints}}};
     for (const std::vector<loomzero::RoomSource>& sources : sets) {
         std::vector<loomzero::Room> fromText;
         std::vector<loomzero::Room> fromLdtk;
@@ -274,6 +347,27 @@ bool RunLdtkRoomErrorsTest(std::string& reason) {
              l.entities.push_back({"CameraLock", 4 * kTileSize, 2 * kTileSize, 0.0f, 0.0f, 4 * kTileSize, 4 * kTileSize});
              l.entities.push_back({"CameraLock", kTileSize, kTileSize, 0.0f, 0.0f, 4 * kTileSize, 4 * kTileSize});
          })}), "카메라 고정 구역 (1, 1, 4, 4) 와 (4, 2, 4, 4) 가 겹친다"},
+        // 체크포인트는 기준점을 아래 가운데에 둔다(프로젝트 정의와 같다)
+        {"칸 격자에 어긋난 Checkpoint", LdtkProjectJson({with(flat, [](LdtkLevel& l) {
+             l.entities.push_back({"Checkpoint", 5 * kTileSize + 4, 9 * kTileSize, 0.5f, 1.0f, kTileSize, 3 * kTileSize});
+         })}), "엔티티 Checkpoint (px 84, 144) 의 위치·크기가 칸 격자"},
+        {"방 밖 Checkpoint", LdtkProjectJson({with(flat, [](LdtkLevel& l) {
+             l.entities.push_back({"Checkpoint", 20 * kTileSize, 9 * kTileSize, 0.5f, 1.0f, 2 * kTileSize, 3 * kTileSize});
+         })}), "체크포인트 (19, 6, 2, 3) 가 방 밖"},
+        {"겹친 Checkpoint", LdtkProjectJson({with(flat, [](LdtkLevel& l) {
+             l.entities.push_back({"Checkpoint", 6 * kTileSize + kTileSize / 2, 9 * kTileSize, 0.5f, 1.0f, kTileSize, 2 * kTileSize});
+             l.entities.push_back({"Checkpoint", 6 * kTileSize, 9 * kTileSize, 0.5f, 1.0f, 2 * kTileSize, 3 * kTileSize});
+         })}), "체크포인트 (5, 6, 2, 3) 와 (6, 7, 1, 2) 가 겹친다"},
+        {"고체 칸 자리의 Checkpoint", LdtkProjectJson({with(flat, [](LdtkLevel& l) {
+             l.entities.push_back({"Checkpoint", 5 * kTileSize + kTileSize / 2, 10 * kTileSize, 0.5f, 1.0f, kTileSize, 3 * kTileSize});
+         })}), "체크포인트 (5, 7, 1, 3) 의 자리 칸 (5, 9) 가 빈칸이 아니다"},
+        {"공중의 Checkpoint", LdtkProjectJson({with(flat, [](LdtkLevel& l) {
+             l.entities.push_back({"Checkpoint", 5 * kTileSize + kTileSize / 2, 6 * kTileSize, 0.5f, 1.0f, kTileSize, 3 * kTileSize});
+         })}), "체크포인트 (5, 3, 1, 3) 의 발밑 칸 (5, 6) 가 설 수 있는 칸"},
+        {"가시 위 Checkpoint", LdtkProjectJson({with(flat, [](LdtkLevel& l) {
+             l.rows[9][5] = '^';
+             l.entities.push_back({"Checkpoint", 5 * kTileSize + kTileSize / 2, 9 * kTileSize, 0.5f, 1.0f, kTileSize, 3 * kTileSize});
+         })}), "체크포인트 (5, 6, 1, 3) 의 발밑 칸 (5, 9) 가 설 수 있는 칸"},
         {"JSON 오류", "{\"jsonVersion\":", "test.ldtk: 1:"},
     };
     for (const Case& test : cases) {
@@ -562,7 +656,7 @@ bool RunLdtkTileErrorsTest(std::string& reason) {
 }
 
 bool RunLdtkSampleProjectTest(std::string& reason) {
-    // 샘플 방 묶음(Rooms/*.ldtk)이 읽히고 문 연결 검사를 통과하며, 시작 방에서 시작한다
+    // 샘플 방 묶음(Rooms/*.ldtk)이 읽히고 문 연결 검사를 통과하며, 시작 방에서 시작한다. 체크포인트 배치도 본다
     loomzero::World world;
     std::string err;
     if (!world.LoadScripts(fs::path(LOOM_LOOMZERO_DIR) / "Scripts", err) ||
@@ -572,6 +666,12 @@ bool RunLdtkSampleProjectTest(std::string& reason) {
     }
     if (world.Rooms().empty() || !world.CurrentRoom().hasStart) {
         reason = "시작 방이 없다";
+        return false;
+    }
+    // 손으로 적은 Checkpoint 엔티티 정의와 Stage1 배치가 읽힌다(배치 자리는 검사 규칙이 아니다)
+    const loomzero::Room* stage1 = FindRoom(world, "Stage1");
+    if (stage1 == nullptr || stage1->checkpoints.empty()) {
+        reason = "Stage1 에 체크포인트가 없다";
         return false;
     }
     return true;
@@ -1528,6 +1628,7 @@ void RunLoomZeroDataTests(int& passed, int& failed) {
     RunTest("LoomZero/room_link_errors", RunRoomLinkErrorsTest, passed, failed);
     RunTest("LoomZero/room_parse_errors", RunRoomParseErrorsTest, passed, failed);
     RunTest("LoomZero/room_camera_locks", RunRoomCameraLockTest, passed, failed);
+    RunTest("LoomZero/room_checkpoints", RunRoomCheckpointTest, passed, failed);
     RunTest("LoomZero/room_torches", RunRoomTorchTest, passed, failed);
     RunTest("LoomZero/ldtk_matches_text", RunLdtkMatchesTextTest, passed, failed);
     RunTest("LoomZero/ldtk_room_errors", RunLdtkRoomErrorsTest, passed, failed);
