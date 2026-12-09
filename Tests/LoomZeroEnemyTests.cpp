@@ -714,11 +714,12 @@ bool RunMobHurtSliceTest(std::string& reason) {
             return false;
         }
     }
-    // 베기가 몸통에만 닿는다: 상자를 시트 왼쪽 끝에 두면 플레이어(왼쪽) 쪽을 보는 잡몹은 그림이 뒤집혀 상자가 먼 쪽 끝에 온다
+    // 베기가 몸통에만 닿는다: 상자를 시트 왼쪽 끝에 두면 플레이어(왼쪽) 쪽을 보는 잡몹은 그림이 뒤집혀 상자가 먼 쪽 끝에 온다.
+    // 플레이어는 1타 베기 상자가 가장 멀리 닿는 끝(플레이어 시트에서 읽는다)이 몸통 앞끝과 피격 상자 앞끝 사이 가운데에 오게 세운다
     {
         const HurtSlice farSlice{0, 0, 3, 16};
         loomzero::World world;
-        if (!MakeSlashWorld(world, kSlashRoom, reason, kFacingWalkerScript) ||
+        if (!MakeSlashWorld(world, kShotRoom, reason, kFacingWalkerScript) ||
             !LoadEditedSheets(world,
                               {{"Walker.json", "\"slices\": [", "\"slices\": [" + HurtSliceJson(farSlice)},
                                {"Walker.json", "\"blendMode\": \"normal\" }",
@@ -732,6 +733,25 @@ bool RunMobHurtSliceTest(std::string& reason) {
         }
         world.Step(Hold(0));
         const loomzero::Mob& mob = *world.Mobs().begin();
+        const framework::SpriteAnimSet* playerSet = SheetNamed(world, loomzero::kPlayerSheet);
+        const int clip = playerSet != nullptr ? playerSet->FindClip("slash1") : -1;
+        bool armed = false;
+        int reach = 0;
+        for (int f = clip >= 0 ? playerSet->clips[static_cast<size_t>(clip)].from : 0;
+             clip >= 0 && f <= playerSet->clips[static_cast<size_t>(clip)].to; ++f) {
+            framework::AnimRect r;
+            if (framework::AnimBoxAt(*playerSet, playerSet->FindBox("attack"), f, false, false, r)) {
+                reach = armed ? std::max(reach, r.x + r.w) : r.x + r.w;
+                armed = true;
+            }
+        }
+        const loomzero::HitBox farHurt = world.MobHurtBox(mob);
+        if (!armed || !world.MobDrawnFlipped(mob) || world.PlayerState().body.facing != 1 || Left(farHurt) <= Left(mob.body)) {
+            reason = "검사 배치가 틀렸다: 1타 베기 상자가 없거나 플레이어가 오른쪽을 보지 않거나 피격 상자가 몸통 먼 쪽에 있지 않다";
+            return false;
+        }
+        world.TeleportPlayer((Left(mob.body) + Left(farHurt)) * 0.5f - static_cast<float>(reach), world.PlayerState().body.y);
+        world.Step(Hold(0));
         const int hp = FirstMobHp(world);
         world.Step(PressAttack());
         int bodyOnly = 0;

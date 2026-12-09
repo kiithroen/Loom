@@ -3,7 +3,7 @@
     "gravity": 900.0,
     "maxFallSpeed": 300.0,
     "runSpeed": 90.0,
-    "jumpSpeed": 300.0,
+    "jumpSpeed": 340.0,
     "jumpCutSpeed": 90.0
   },
   "dash": {
@@ -12,17 +12,17 @@
   },
   "wall": {
     "wallSlideSpeed": 60.0,
-    "wallJumpSpeed": 270.0,
+    "wallJumpSpeed": 306.0,
     "wallKickTicks": 8
   },
   "sizes": {
     "playerWidth": 12.0,
-    "playerHeight": 22.0,
+    "playerHeight": 38.0,
     "playerHurtWidth": 8.0,
-    "playerHurtHeight": 18.0,
+    "playerHurtHeight": 30.0,
     "playerHurtFootGap": 2.0,
-    "mobWidth": 14.0,
-    "mobHeight": 14.0
+    "mobWidth": 24.0,
+    "mobHeight": 24.0
   },
   "culling": {
     "cullMargin": 16.0,

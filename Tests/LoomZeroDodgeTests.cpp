@@ -649,7 +649,24 @@ bool RunSaberCutMixedTest(std::string& reason) {
         if (!SlashRestQuiet(world, touches, what + " 첫 베기의 남은 판정", reason)) {
             return false;
         }
-        // 다음 베기: 남은 Hard 둘이 처음 켜진 상자에 다시 닿아도 불꽃·소리가 없고 순서도 그대로다
+        // 다음 베기: 남은 Hard 둘의 가운데를 처음 켜질 상자 먼 끝 바로 안(반지름의 절반)에 다시 두고 벤다. 처음 켜진 상자에 다시 닿아도
+        // 불꽃·소리가 없고 순서도 그대로다
+        if (world.EnemyShots().size() != hard.size()) {
+            reason = what + ": 검사 배치가 틀렸다: 첫 베기 뒤 남은 Hard 탄 수가 다르다";
+            return false;
+        }
+        const float restX = world.EnemyShots().front().x + world.EnemyShots().front().radius * 0.5f;
+        PlaceReachAt(world, reach, restX - reach.w * 0.5f);
+        world.Step(Hold(0));
+        bool replaced = world.EnemyShots().size() == hard.size() && player.body.facing == 1;
+        for (const loomzero::EnemyShot& s : world.EnemyShots()) {
+            replaced = replaced && framework::CircleBoxOverlap(s, reach.At(player.body)) &&
+                       !framework::CircleBoxOverlap(s, world.PlayerHurtBox());
+        }
+        if (!replaced) {
+            reason = what + ": 검사 배치가 틀렸다: 다음 베기 전에 남은 Hard 탄을 베기 상자 자리에 다시 두지 못했거나 피격 판정에 닿는다";
+            return false;
+        }
         ClangStep second;
         if (!SlashUntilBoxOn(world, second, reason)) {
             return false;

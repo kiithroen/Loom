@@ -6,8 +6,8 @@ script Boss
     const int HP = 24;
     const int DAMAGE = 4;
     // 몸통 크기(픽셀). 속도는 모두 px/s 다
-    const float WIDTH = 24.0;
-    const float HEIGHT = 28.0;
+    const float WIDTH = 40.0;
+    const float HEIGHT = 46.0;
     const float WALK_SPEED = 36.0;
     // 뛰어들기의 위쪽 속도와 공중 가로 속도
     const float HOP_SPEED = 300.0;

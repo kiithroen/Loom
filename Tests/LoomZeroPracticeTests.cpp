@@ -740,9 +740,22 @@ bool RunMobControlTest(std::string& reason) {
     return NoRuntimeErrors(world.RuntimeErrors(), reason);
 }
 
+// kPitRoom 의 구덩이 칸에 놓인 잡몹이 방 아래로 빠져 지워질 때까지 제자리에 서서 돌린다(구덩이 왼쪽 잡몹 하나만 남는다).
+// 구덩이 위에 놓은 몸통이 떨어지는 잡몹에 맞지 않고 구덩이로만 쓰러지게 한다
+bool StepUntilPitMobGone(loomzero::World& world) {
+    for (int t = 0; t < kTickLimit && LiveMobs(world) > 1; ++t) {
+        world.Step(Hold(0));
+    }
+    return LiveMobs(world) == 1;
+}
+
 bool RunPlayerHpAndRespawnHereTest(std::string& reason) {
     loomzero::World world;
     if (!MakeWorld(world, kPitRoom, reason) || !StepUntilGrounded(world, Hold(0))) {
+        return false;
+    }
+    if (!StepUntilPitMobGone(world)) {
+        reason = "검사 배치가 틀렸다: 구덩이 칸의 잡몹이 빠지지 않았다";
         return false;
     }
     const loomzero::Player& player = world.PlayerState();
@@ -785,7 +798,11 @@ bool RunPlayerHpAndRespawnHereTest(std::string& reason) {
         reason = "SetRespawnHere 자리에서 다시 시작하지 않았다";
         return false;
     }
-    // 쓰러져 있는 동안은 체력을 바꾸지 않는다
+    // 쓰러져 있는 동안은 체력을 바꾸지 않는다. 다시 시작하며 구덩이 칸 잡몹도 다시 나오므로 빠질 때까지 기다린다
+    if (!StepUntilPitMobGone(world)) {
+        reason = "검사 배치가 틀렸다: 다시 시작한 뒤 구덩이 칸의 잡몹이 빠지지 않았다";
+        return false;
+    }
     PlaceOverPit(world);
     for (int t = 0; t < kTickLimit && player.deadTicks == 0; ++t) {
         world.Step(Hold(0));

@@ -88,22 +88,26 @@ int World::SpawnStressMobs(int count) {
     if (!sched || count <= 0 || transition_.phase != TransitionPhase::None) {
         return 0;
     }
-    // 화면 안에 몸통 전체가 드는 칸 중에서, 몸통 높이만큼 빈칸이고 바로 아래가 방 안의 고체·원웨이(경사는 뺀다)인 칸을 모은다.
-    // 양 끝 열(벽·문)은 뺀다
+    // 화면 안에 몸통 전체가 드는 자리 중에서, 몸통 너비·높이만큼(cols x rows 칸) 빈칸이고 그 열마다 바로 아래가 방 안의 고체·원웨이
+    // (경사는 뺀다)인 자리를 왼쪽 열 (tx, 발 칸 ty)로 모은다. 양 끝 열(벽·문)은 뺀다
     const Room& room = CurrentRoom();
     const auto tileF = static_cast<float>(kTileSize);
+    const int cols = std::max(1, static_cast<int>(std::ceil(kTuning.mobWidth / tileF)));
     const int rows = static_cast<int>(std::ceil(kTuning.mobHeight / tileF));
     const int firstTx = std::max(1, static_cast<int>(std::ceil(static_cast<float>(CameraX()) / tileF)));
-    const int lastTx = std::min(room.width - 2, TileOf(static_cast<float>(CameraX() + kVirtualWidth)) - 1);
+    const int lastTx = std::min(room.width - 2, TileOf(static_cast<float>(CameraX() + kVirtualWidth)) - 1) - (cols - 1);
     const int firstTy = std::max(rows - 1, static_cast<int>(std::ceil(static_cast<float>(CameraY()) / tileF)) + rows - 1);
     const int lastTy = std::min(room.height - 2, TileOf(static_cast<float>(CameraY() + kViewHeight)) - 1);
     std::vector<std::pair<int, int>> cells;
     for (int ty = firstTy; ty <= lastTy; ++ty) {
         for (int tx = firstTx; tx <= lastTx; ++tx) {
-            const framework::TileShape floor = room.ShapeAt(tx, ty + 1);
-            bool clear = floor == framework::TileShape::Solid || floor == framework::TileShape::OneWay;
-            for (int r = 0; r < rows && clear; ++r) {
-                clear = room.ShapeAt(tx, ty - r) == framework::TileShape::Empty;
+            bool clear = true;
+            for (int c = 0; c < cols && clear; ++c) {
+                const framework::TileShape floor = room.ShapeAt(tx + c, ty + 1);
+                clear = floor == framework::TileShape::Solid || floor == framework::TileShape::OneWay;
+                for (int r = 0; r < rows && clear; ++r) {
+                    clear = room.ShapeAt(tx + c, ty - r) == framework::TileShape::Empty;
+                }
             }
             if (clear) {
                 cells.emplace_back(tx, ty);
@@ -113,8 +117,8 @@ int World::SpawnStressMobs(int count) {
     if (cells.empty()) {
         return 0;
     }
-    // 칸을 한 바퀴 돌 때마다 칸 안에서 황금비 간격만큼 비켜 세운다
-    const float slack = std::max(0.0f, static_cast<float>(kTileSize) - kTuning.mobWidth);
+    // 자리를 한 바퀴 돌 때마다 cols 칸 안에서 황금비 간격만큼 비켜 세운다
+    const float slack = std::max(0.0f, static_cast<float>(cols * kTileSize) - kTuning.mobWidth);
     int spawned = 0;
     for (int i = 0; i < count; ++i) {
         const auto [tx, ty] = cells[static_cast<size_t>(i) % cells.size()];
