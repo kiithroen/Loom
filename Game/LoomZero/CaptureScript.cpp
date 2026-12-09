@@ -628,6 +628,26 @@ void SceneHost::Register(loom::Host& host) {
     host.Add({"GimmickTargetX(index)", {loom::HostType::Int}, false, loom::HostType::Float, gimmickField("GimmickTargetX", &G::targetX)});
     host.Add({"GimmickTargetY(index)", {loom::HostType::Int}, false, loom::HostType::Float, gimmickField("GimmickTargetY", &G::targetY)});
     host.Property("PlayerGimmick", [this]() -> int64_t { return world_.PlayerState().gimmick; });
+
+    // 지금 방 기믹의 상태(번호는 위와 같다). GimmickOneWay 는 충돌 모양이 원웨이인지, GimmickVisible 은 그려지는지, GimmickShaking 은
+    // 그리기 상태가 흔들림인지이고 없는 번호는 런타임 오류다
+    const auto gimmickFlag = [this](const char* name, bool (*get)(const loomzero::Gimmick&)) {
+        return [this, name, get](loom::HostCall& call) -> std::optional<std::string> {
+            const auto& gimmicks = world_.Gimmicks();
+            const int64_t index = call.args[0].integer;
+            if (index < 0 || index >= static_cast<int64_t>(gimmicks.Size()) || !gimmicks.IsLive(static_cast<size_t>(index))) {
+                return std::string(name) + ": 기믹 " + std::to_string(index) + " 이 없다(기믹 칸 " + std::to_string(gimmicks.Size()) + "개)";
+            }
+            call.result = loom::Value::Bool(get(gimmicks[static_cast<size_t>(index)]));
+            return std::nullopt;
+        };
+    };
+    host.Add({"GimmickOneWay(index)", {loom::HostType::Int}, false, loom::HostType::Bool,
+              gimmickFlag("GimmickOneWay", [](const G& g) { return g.shape == loomzero::GimmickShape::OneWay; })});
+    host.Add({"GimmickVisible(index)", {loom::HostType::Int}, false, loom::HostType::Bool,
+              gimmickFlag("GimmickVisible", [](const G& g) { return g.visible; })});
+    host.Add({"GimmickShaking(index)", {loom::HostType::Int}, false, loom::HostType::Bool,
+              gimmickFlag("GimmickShaking", [](const G& g) { return g.look == loomzero::GimmickLook::Shake; })});
 }
 
 std::string SceneNameOf(std::string_view script) {

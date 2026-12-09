@@ -349,6 +349,8 @@ private:
     CharacterAnim* FindAnim(int instance);
     // 스크립트 인스턴스의 기믹. 없으면 nullptr
     Gimmick* FindGimmick(int instance) { return gimmicks_.Find(instance); }
+    // 기믹 전용 호스트 함수를 기믹이 아닌 스크립트가 불렀을 때의 런타임 오류 문구
+    static std::string GimmickOnlyError(std::string_view verb);
 
     // WorldPhysics.cpp: 몸통 물리와 지형 판정
     void MoveBody(Body& body, float maxFallSpeed) const;

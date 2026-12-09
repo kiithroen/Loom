@@ -110,10 +110,17 @@ struct Checkpoint {
 // 부딪지 않는다. 잡몹·플레이어 샷·적 탄은 모양과 상관없이 기믹과 부딪지 않는다
 enum class GimmickShape : uint8_t { None, OneWay };
 
-// 방에 놓는 기믹 종류. 스크립트 이름이 방 텍스트 gimmick 줄의 이름이자 LDtk 엔티티 이름이고, 그 스크립트가 기믹의 움직임을 정한다
+// 기믹을 그리는 그림 종류. Platform 은 타일셋의 원웨이 발판 타일, CrumblePlatform 은 아틀라스의 금 간 판자다
+enum class GimmickArt : uint8_t { Platform, CrumblePlatform };
+
+// 방에 놓는 기믹 종류. 스크립트 이름이 방 텍스트 gimmick 줄의 이름이자 LDtk 엔티티 이름이고, 그 스크립트가 기믹의 움직임을 정한다.
+// shape 는 띄울 때의 충돌 모양, art 는 그림, path 는 경로 끝(방 텍스트 toTx toTy, LDtk 필드 To)을 받는지다. 받지 않는 종류에 경로 끝을
+// 적으면 읽기가 실패한다
 struct GimmickKind {
     const char* script;
     GimmickShape shape;
+    GimmickArt art;
+    bool path;
 };
 std::span<const GimmickKind> GimmickKinds();
 // 스크립트 이름으로 GimmickKinds 표의 항목을 찾는다. 없으면 nullptr
@@ -218,7 +225,7 @@ struct Room {
 // 스폰 지점이다. 완만한 경사 칸의 반칸 변은 같은 높이 변(완만한 경사·반칸 블록)과 맞닿아야 한다(framework::GentleSlopeJoined).
 // 모든 지도 줄의 길이가 같아야 하고 너비는 kViewTilesX 이상이다. 문은 왼쪽·오른쪽 끝 열의 아무 높이에 kMinDoorRows 줄 이상 세로로 이어
 // 둔다(쪽마다 하나). 연결 줄은 빈 줄이거나 'left = 방이름'·'right = 방이름'·'backdrop = 원경이름'·'lock = tx ty w h'·'checkpoint = tx ty w h'·
-// 'gimmick = 스크립트이름 tx ty w h [toTx toTy]' 이다.
+// 'gimmick = 스크립트이름 tx ty w h [toTx toTy]' 이다(경로 끝은 GimmickKind::path 인 종류만).
 // left·right 는 문이 있는 쪽에만, 꼭 적고, backdrop(한 번까지)은 Backdrops 표의 이름이며 적으면 야외 방이다. lock 은 카메라 고정 구역,
 // checkpoint 는 체크포인트(둘 다 칸 단위 왼쪽 위와 크기)이고 여러 번 적을 수 있다. gimmick 은 GimmickKinds 표의 기믹(Room::gimmicks)이고
 // 여러 번 적을 수 있으며, toTx toTy(경로 끝 왼쪽 위 칸)는 함께 적거나 함께 뺀다

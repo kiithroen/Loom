@@ -2,9 +2,11 @@
 // 순서를 바꾸지 않고 새 함수는 끝에 더한다
 
 #include <algorithm>
+#include <functional>
 #include <optional>
 #include <string>
 #include <string_view>
+#include <vector>
 
 #include "Loom/StdLib.h"
 #include "Tuning.h"
@@ -344,15 +346,18 @@ void World::RegisterHost() {
     // 기믹. Home 은 처음 자리, Target 은 경로 끝(적지 않았으면 처음 자리)의 사각형 가운데(월드 픽셀)이고 기믹이 아니면 런타임 오류다.
     // WaitMoveTo 는 부른 기믹을 pos(사각형 가운데)까지 speed(px/s)로 곧게 옮기고 닿을 때까지 멈춘다. 남은 거리가 한 틱 이동 이하인 틱에
     // 딱 그 자리에 놓고 속도를 0 으로 끄므로 넘어가지 않는다(MoveGimmicks). 이미 그 자리이거나 speed 가 0 이하면 바로 끝나고,
-    // 대기가 끊기면(go·기믹이 사라짐) 그 자리에 멈춘다. 기믹이 아니면 아무것도 하지 않고 바로 끝난다
+    // 대기가 끊기면(go·기믹이 사라짐) 그 자리에 멈춘다. 기믹이 아닌 스크립트가 부르면 런타임 오류다
     auto gimmicks = [this](int instance) { return FindGimmick(instance); };
     framework::BindObjectProperty(runtime_, "Home", gimmicks, [](const Gimmick& g) { return loom::Vec2{g.homeX, g.homeY}; });
     framework::BindObjectProperty(runtime_, "Target", gimmicks, [](const Gimmick& g) { return loom::Vec2{g.targetX, g.targetY}; });
     host.BindWait("WaitMoveTo(pos, speed)", [this](loom::HostSelf self, loom::Vec2 pos, double speed) -> loom::WaitResult<> {
         Gimmick* g = FindGimmick(self.id);
+        if (g == nullptr) {
+            return loom::WaitResult<>::Fail(GimmickOnlyError("WaitMoveTo"));
+        }
         const auto x = static_cast<float>(pos.x);
         const auto y = static_cast<float>(pos.y);
-        if (g == nullptr || speed <= 0.0 || (g->x == x && g->y == y)) {
+        if (speed <= 0.0 || (g->x == x && g->y == y)) {
             return loom::WaitResult<>::Done();
         }
         g->move = {true, x, y, static_cast<float>(speed)};
@@ -371,6 +376,88 @@ void World::RegisterHost() {
                 }
             });
     });
+
+    // 기믹 self 동사. 부른 스크립트가 기믹이 아니면(플레이어·잡몹·스크립트 밖) 아무것도 하지 않고 런타임 오류다.
+    // PlayerOnTop 은 살아 있는 플레이어가 지난 물리 단계 끝에 이 기믹 윗면에 서 있었는지(Player::gimmick)이고 원웨이가 아니면 거짓이다.
+    // SetShape 는 충돌 모양(GimmickShape), SetVisible 은 그리기 여부, SetLook 은 그리기 상태(GimmickLook, 바뀌면 그 틱 수를 0 부터 센다),
+    // WarpHome 은 처음 자리로 옮기고 속도·이동을 끄며, SetVelocity 는 속도(px/s)를 정하고 진행 중인 WaitMoveTo 이동을 끝낸다
+    loom::HostEnum shapeEnum{"GimmickShape", {{"None", static_cast<int64_t>(GimmickShape::None)}, {"OneWay", static_cast<int64_t>(GimmickShape::OneWay)}}};
+    host.AddEnum(std::move(shapeEnum));
+    loom::HostEnum lookEnum{"GimmickLook", {}};
+    for (size_t i = 0; i < kGimmickLookNames.size(); ++i) {
+        lookEnum.members.emplace_back(std::string(kGimmickLookNames[i]), static_cast<int64_t>(i));
+    }
+    host.AddEnum(std::move(lookEnum));
+    using GimmickVerbFn = std::function<std::optional<std::string>(Gimmick&, loom::HostCall&)>;
+    auto gimmickVerb = [this](std::string name, std::vector<loom::HostType> params, std::vector<std::string> paramNames,
+                              std::optional<loom::HostType> returns, GimmickVerbFn fn) {
+        std::string verb = name;
+        loom::HostFunction entry{
+            std::move(name),
+            std::move(params),
+            false,
+            returns,
+            [this, verb, fn = std::move(fn)](loom::HostCall& call) -> std::optional<std::string> {
+                Gimmick* g = FindGimmick(call.self);
+                if (g == nullptr) {
+                    return GimmickOnlyError(verb);
+                }
+                return fn(*g, call);
+            },
+        };
+        entry.paramNames = std::move(paramNames);
+        return entry;
+    };
+    host.Add(gimmickVerb("PlayerOnTop", {}, {}, loom::HostType::Bool, [this](Gimmick& g, loom::HostCall& call) -> std::optional<std::string> {
+        const int index = player_.gimmick;
+        const bool onTop = index >= 0 && gimmicks_.IsLive(static_cast<size_t>(index)) && &gimmicks_[static_cast<size_t>(index)] == &g &&
+                           g.shape == GimmickShape::OneWay && player_.body.grounded && player_.deadTicks == 0;
+        call.result = loom::Value::Bool(onTop);
+        return std::nullopt;
+    }));
+    host.Add(gimmickVerb("SetShape", {loom::HostType::Int}, {"shape"}, std::nullopt,
+                         [](Gimmick& g, loom::HostCall& call) -> std::optional<std::string> {
+                             const int64_t shape = call.args[0].integer;
+                             if (shape != static_cast<int64_t>(GimmickShape::None) && shape != static_cast<int64_t>(GimmickShape::OneWay)) {
+                                 return "SetShape: GimmickShape 가 아니다(" + std::to_string(shape) + ")";
+                             }
+                             g.shape = static_cast<GimmickShape>(shape);
+                             return std::nullopt;
+                         }));
+    host.Add(gimmickVerb("SetVisible", {loom::HostType::Bool}, {"on"}, std::nullopt,
+                         [](Gimmick& g, loom::HostCall& call) -> std::optional<std::string> {
+                             g.visible = call.args[0].boolean;
+                             return std::nullopt;
+                         }));
+    host.Add(gimmickVerb("SetLook", {loom::HostType::Int}, {"look"}, std::nullopt,
+                         [](Gimmick& g, loom::HostCall& call) -> std::optional<std::string> {
+                             const int64_t look = call.args[0].integer;
+                             if (look < 0 || look >= static_cast<int64_t>(GimmickLook::Count)) {
+                                 return "SetLook: GimmickLook 이 아니다(" + std::to_string(look) + ")";
+                             }
+                             if (g.look != static_cast<GimmickLook>(look)) {
+                                 g.look = static_cast<GimmickLook>(look);
+                                 g.lookTicks = 0;
+                             }
+                             return std::nullopt;
+                         }));
+    host.Add(gimmickVerb("WarpHome", {}, {}, std::nullopt, [](Gimmick& g, loom::HostCall&) -> std::optional<std::string> {
+        g.x = g.homeX;
+        g.y = g.homeY;
+        g.vx = 0.0f;
+        g.vy = 0.0f;
+        g.move.active = false;
+        return std::nullopt;
+    }));
+    host.Add(gimmickVerb("SetVelocity", {loom::HostType::Vec2}, {"velocity"}, std::nullopt,
+                         [](Gimmick& g, loom::HostCall& call) -> std::optional<std::string> {
+                             g.vx = static_cast<float>(call.args[0].vec2.x);
+                             g.vy = static_cast<float>(call.args[0].vec2.y);
+                             g.move.active = false;
+                             return std::nullopt;
+                         }));
 }
+
+std::string World::GimmickOnlyError(std::string_view verb) { return std::string(verb) + " 는 기믹 스크립트에서만 부를 수 있다"; }
 
 }  // namespace loomzero

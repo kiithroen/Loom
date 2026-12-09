@@ -74,7 +74,8 @@ constexpr std::string_view kVerticalLinks = "gimmick = MovingPlatform 8 8 3 1 8 
 // 방 텍스트와 LDtk 레벨에 같은 기믹을 적으면 같은 방이 되고, 기믹은 처음 자리 왼쪽 위 칸의 읽기 순서로 놓인다. 경로 끝을 적지 않았거나
 // LDtk To 필드가 null 이거나 없으면 경로 끝이 처음 자리다
 bool RunGimmickParseTest(std::string& reason) {
-    const std::string text = RoomWith(kFlatRoom, "gimmick = MovingPlatform 10 6 3 1 14 6\ngimmick = MovingPlatform 2 3 2 1\n");
+    const std::string text =
+        RoomWith(kFlatRoom, "gimmick = MovingPlatform 10 6 3 1 14 6\ngimmick = MovingPlatform 2 3 2 1\ngimmick = CrumblePlatform 5 4 2 1\n");
     std::vector<loomzero::Room> fromText;
     std::vector<loomzero::Room> fromLdtk;
     std::string err;
@@ -87,7 +88,8 @@ bool RunGimmickParseTest(std::string& reason) {
         reason = "방 텍스트와 LDtk 레벨에서 읽은 기믹 방이 다르다";
         return false;
     }
-    const std::vector<loomzero::GimmickSpot> expected = {{"MovingPlatform", 2, 3, 2, 1, 2, 3}, {"MovingPlatform", 10, 6, 3, 1, 14, 6}};
+    const std::vector<loomzero::GimmickSpot> expected = {
+        {"MovingPlatform", 2, 3, 2, 1, 2, 3}, {"CrumblePlatform", 5, 4, 2, 1, 5, 4}, {"MovingPlatform", 10, 6, 3, 1, 14, 6}};
     if (fromText.front().gimmicks != expected) {
         reason = "기믹 목록이 읽기 순서의 처음 자리·경로 끝이 아니다";
         return false;
@@ -108,7 +110,8 @@ bool RunGimmickParseTest(std::string& reason) {
     return true;
 }
 
-// 잘못 적은 기믹(모르는 스크립트, 틀린 꼴, 크기 0, 방 밖, 경로 끝이 방 밖, 칸 격자에 어긋남, Point 가 아닌 To)은 자리를 밝힌 오류로 거부한다
+// 잘못 적은 기믹(모르는 스크립트, 틀린 꼴, 크기 0, 방 밖, 경로 끝이 방 밖, 칸 격자에 어긋남, Point 가 아닌 To, 경로 끝을 받지 않는 종류의
+// 경로 끝)은 자리를 밝힌 오류로 거부한다
 bool RunGimmickParseErrorsTest(std::string& reason) {
     struct TextCase {
         const char* line;
@@ -124,6 +127,7 @@ bool RunGimmickParseErrorsTest(std::string& reason) {
         {"gimmick = MovingPlatform 18 3 3 1", "test: 기믹 MovingPlatform (18, 3, 3, 1) 가 방 밖"},
         {"gimmick = MovingPlatform 2 3 3 1 18 3", "test: 기믹 MovingPlatform (2, 3, 3, 1) 의 경로 끝 (18, 3) 사각형이 방 밖"},
         {"gimmick = MovingPlatform 2 3 3 1 2 -1", "test: 기믹 MovingPlatform (2, 3, 3, 1) 의 경로 끝 (2, -1) 사각형이 방 밖"},
+        {"gimmick = CrumblePlatform 2 3 2 1 4 3", "test: 12번째 줄: 기믹 CrumblePlatform 은 경로 끝을 받지 않는다"},
     };
     for (const TextCase& test : textCases) {
         loomzero::Room room;
@@ -157,6 +161,9 @@ bool RunGimmickParseErrorsTest(std::string& reason) {
          "test.ldtk: F: 기믹 MovingPlatform (2, 3, 3, 1) 의 경로 끝 (2, 10) 사각형이 방 밖"},
         {"Point 가 아닌 To", with({"MovingPlatform", 2 * kTileSize, 3 * kTileSize, 0.0f, 0.0f, 3 * kTileSize, kTileSize, to("\"5,3\"")}),
          "test.ldtk: F: 엔티티 MovingPlatform (px 32, 48) 의 필드 To 는 Point"},
+        {"경로 끝을 받지 않는 종류의 To",
+         with({"CrumblePlatform", 2 * kTileSize, 3 * kTileSize, 0.0f, 0.0f, 2 * kTileSize, kTileSize, to("{\"cx\":4,\"cy\":3}")}),
+         "test.ldtk: F: 엔티티 CrumblePlatform (px 32, 48) 는 필드 To 를 받지 않는다"},
     };
     for (const LdtkCase& test : ldtkCases) {
         std::vector<loomzero::Room> rooms;
@@ -492,6 +499,365 @@ bool RunGimmickDoorTransitionTest(std::string& reason) {
     return NoRuntimeErrors(world.RuntimeErrors(), reason);
 }
 
+// --- 무너지는 발판 ---
+
+// 평지 위 공중의 무너지는 발판 둘(3~5칸, 11~13칸, 5번째 줄). 발판 밑 바닥에 선 몸통의 머리는 발판 밑면보다 아래다
+constexpr std::string_view kCrumbleLinks = "gimmick = CrumblePlatform 3 5 3 1\ngimmick = CrumblePlatform 11 5 3 1\n";
+
+// 바닥 가운데에 구덩이(7~12칸)가 있고 그 위 공중에 무너지는 발판(8~10칸, 5번째 줄)이 있다
+constexpr std::string_view kCrumblePitRoom =
+    "####################\n"
+    "#..................#\n"
+    "#..................#\n"
+    "#..................#\n"
+    "#..................#\n"
+    "#..................#\n"
+    "#..................#\n"
+    "#..................#\n"
+    "#.P................#\n"
+    "#######......#######\n"
+    "\n"
+    "gimmick = CrumblePlatform 8 5 3 1\n";
+
+// 처음 상태(처음 자리에 원웨이로 보이고 흔들리지 않으며 움직이지 않음)인지
+bool Untouched(const loomzero::Gimmick& g) {
+    return g.x == g.homeX && g.y == g.homeY && g.vx == 0.0f && g.vy == 0.0f && g.shape == loomzero::GimmickShape::OneWay && g.visible &&
+           g.look == loomzero::GimmickLook::Still;
+}
+
+// 기믹 index 위에서 떨어뜨려 윗면에 세운 뒤 땅 상태로 넘긴다
+bool StandOn(loomzero::World& world, size_t index, std::string& reason) {
+    PlaceAbove(world, *GimmickAt(world, index), 2.0f);
+    if (!StepUntilGrounded(world, Hold(0)) || !StandsOn(world, index)) {
+        reason = "검사 배치가 틀렸다: 무너지는 발판 " + std::to_string(index) + " 위에 서지 않았다";
+        return false;
+    }
+    return true;
+}
+
+// 서지 않은 발판은 무너지지 않는다. 처음 자리에 머물고, 발판 밑에 서서 몸통이 사각형과 겹쳐도 그대로이며, 다른 발판에 서도 그 발판만 무너진다
+bool RunCrumbleWaitsForRiderTest(std::string& reason) {
+    loomzero::World world;
+    if (!MakeWorld(world, RoomWith(kFlatRoom, kCrumbleLinks), reason)) {
+        return false;
+    }
+    if (LiveGimmicks(world) != 2) {
+        reason = "무너지는 발판 둘이 띄워지지 않았다";
+        return false;
+    }
+    const loomzero::Gimmick& first = *GimmickAt(world, 0);
+    const loomzero::Gimmick& second = *GimmickAt(world, 1);
+    world.TeleportPlayer(first.x, kFloorTop - world.PlayerState().body.h * 0.5f);
+    for (int t = 0; t < kStayTicks; ++t) {
+        world.Step(Hold(0));
+        if (!Untouched(first) || !Untouched(second)) {
+            reason = "아무도 서지 않은 발판이 처음 상태를 벗어났다(틱 " + std::to_string(t) + ")";
+            return false;
+        }
+    }
+    if (!StandOn(world, 1, reason)) {
+        return false;
+    }
+    bool shook = false;
+    for (int t = 0; t < kTickLimit && second.shape == loomzero::GimmickShape::OneWay; ++t) {
+        world.Step(Hold(0));
+        shook = shook || second.look == loomzero::GimmickLook::Shake;
+        if (!Untouched(first)) {
+            reason = "다른 발판에 섰는데 이 발판이 처음 상태를 벗어났다";
+            return false;
+        }
+    }
+    if (!shook || second.shape != loomzero::GimmickShape::None) {
+        reason = "선 발판이 흔들리다 무너지지 않았다";
+        return false;
+    }
+    return NoRuntimeErrors(world.RuntimeErrors(), reason);
+}
+
+// 서면 흔들리는 동안 계속 서 있다가, 충돌이 꺼진 틱에 발판에서 떨어진다. 발판은 처음 자리 아래로 떨어지다 숨겨지고, 그동안 플레이어는
+// 발판에 다시 서지 않고 바닥까지 떨어진다
+bool RunCrumbleFallsWithRiderTest(std::string& reason) {
+    loomzero::World world;
+    if (!MakeWorld(world, RoomWith(kFlatRoom, kCrumbleLinks), reason) || !StandOn(world, 0, reason)) {
+        return false;
+    }
+    const loomzero::Gimmick& g = *GimmickAt(world, 0);
+    const loomzero::Player& p = world.PlayerState();
+    bool shook = false;
+    float yBefore = p.body.y;
+    for (int t = 0; t < kTickLimit; ++t) {
+        yBefore = p.body.y;
+        world.Step(Hold(0));
+        if (g.shape == loomzero::GimmickShape::None) {
+            break;
+        }
+        shook = shook || g.look == loomzero::GimmickLook::Shake;
+        if (!StandsOn(world, 0) || g.y != g.homeY) {
+            reason = "충돌이 꺼지기 전에 발판이 움직였거나 플레이어가 떨어졌다(틱 " + std::to_string(t) + ")";
+            return false;
+        }
+    }
+    if (!shook || g.shape != loomzero::GimmickShape::None) {
+        reason = "선 발판이 흔들리다 충돌을 끄지 않았다";
+        return false;
+    }
+    if (p.gimmick != -1 || p.body.grounded) {
+        reason = "충돌이 꺼진 틱에 플레이어가 발판에서 떨어지지 않았다";
+        return false;
+    }
+    // 그 틱에는 멈춰 서 있던 몸통이 중력만으로 떨어진다(떨어지기 시작한 발판에 실려 내려가지 않는다)
+    const float freeFall = PerTick(std::min(PerTick(kTuning.gravity), kTuning.maxFallSpeed));
+    if (std::fabs((p.body.y - yBefore) - freeFall) > kEps) {
+        reason = "충돌이 꺼진 틱에 플레이어가 중력만으로 떨어지지 않았다(발판에 실려 내려갔다)";
+        return false;
+    }
+    bool fellBelowHome = false;
+    float lastY = g.y;
+    for (int t = 0; t < kTickLimit && g.visible; ++t) {
+        world.Step(Hold(0));
+        if (p.gimmick != -1 || g.y < lastY) {
+            reason = "떨어지는 발판에 플레이어가 다시 섰거나 발판이 올라갔다";
+            return false;
+        }
+        fellBelowHome = fellBelowHome || g.y > g.homeY;
+        lastY = g.y;
+    }
+    if (g.visible || !fellBelowHome) {
+        reason = "발판이 처음 자리 아래로 떨어진 뒤 숨겨지지 않았다";
+        return false;
+    }
+    if (!StepUntilGrounded(world, Hold(0)) || p.gimmick != -1 || std::fabs(Bottom(p.body) - kFloorTop) > kEps) {
+        reason = "발판에서 떨어진 플레이어가 바닥에 서지 않았다";
+        return false;
+    }
+    return NoRuntimeErrors(world.RuntimeErrors(), reason);
+}
+
+// 흔들리기 시작한 뒤 플레이어가 발판에서 내려가도(아래를 누른 점프) 흔들림이 이어져 충돌이 꺼지고 숨겨진다
+bool RunCrumbleContinuesAfterLeavingTest(std::string& reason) {
+    loomzero::World world;
+    if (!MakeWorld(world, RoomWith(kFlatRoom, kCrumbleLinks), reason) || !StandOn(world, 0, reason)) {
+        return false;
+    }
+    Settle(world);
+    const loomzero::Gimmick& g = *GimmickAt(world, 0);
+    if (g.look != loomzero::GimmickLook::Shake || g.shape != loomzero::GimmickShape::OneWay || !StandsOn(world, 0)) {
+        reason = "검사 배치가 틀렸다: 선 뒤 땅 상태로 넘어간 틱에 발판이 흔들리는 중이 아니다";
+        return false;
+    }
+    loomzero::Input drop = PressJump();
+    drop.downHeld = true;
+    world.Step(drop);
+    if (world.PlayerState().gimmick != -1 || g.shape != loomzero::GimmickShape::OneWay) {
+        reason = "검사 배치가 틀렸다: 흔들리는 동안 발판에서 내려가지 않았다";
+        return false;
+    }
+    bool collapsed = false;
+    for (int t = 0; t < kTickLimit && g.visible; ++t) {
+        world.Step(Hold(0));
+        if (world.PlayerState().gimmick != -1) {
+            reason = "내려간 플레이어가 발판에 다시 섰다";
+            return false;
+        }
+        if (g.shape == loomzero::GimmickShape::OneWay && g.look != loomzero::GimmickLook::Shake) {
+            reason = "플레이어가 떠나자 흔들림이 멈췄다";
+            return false;
+        }
+        collapsed = collapsed || g.shape == loomzero::GimmickShape::None;
+    }
+    if (!collapsed || g.visible) {
+        reason = "플레이어가 떠난 발판이 무너져 숨겨지지 않았다";
+        return false;
+    }
+    return NoRuntimeErrors(world.RuntimeErrors(), reason);
+}
+
+// 숨겨진 동안은 충돌이 없어 위에서 떨어져도 서지 않는다. 다시 나타난 틱에 처음 자리·원웨이·보임·흔들림 없음으로 돌아오고, 다시 서면 또 무너진다
+bool RunCrumbleRegrowsTest(std::string& reason) {
+    loomzero::World world;
+    if (!MakeWorld(world, RoomWith(kFlatRoom, kCrumbleLinks), reason) || !StandOn(world, 0, reason)) {
+        return false;
+    }
+    const loomzero::Gimmick& g = *GimmickAt(world, 0);
+    for (int t = 0; t < kTickLimit && g.visible; ++t) {
+        world.Step(Hold(0));
+    }
+    if (g.visible) {
+        reason = "선 발판이 숨겨지지 않았다";
+        return false;
+    }
+    // 처음 자리 윗면 바로 위에서 떨어뜨린다
+    world.TeleportPlayer(g.homeX, g.homeY - g.h * 0.5f - 2.0f - world.PlayerState().body.h * 0.5f);
+    for (int t = 0; t < kTickLimit && !g.visible; ++t) {
+        world.Step(Hold(0));
+        if (g.visible) {
+            break;
+        }
+        if (g.shape != loomzero::GimmickShape::None || world.PlayerState().gimmick != -1) {
+            reason = "숨겨진 발판에 충돌이 있다";
+            return false;
+        }
+    }
+    if (!g.visible || !Untouched(g)) {
+        reason = "숨겨진 발판이 처음 자리에 원웨이로 다시 나타나지 않았다";
+        return false;
+    }
+    if (!StandOn(world, 0, reason)) {
+        return false;
+    }
+    for (int t = 0; t < kTickLimit && g.look != loomzero::GimmickLook::Shake; ++t) {
+        world.Step(Hold(0));
+    }
+    if (g.look != loomzero::GimmickLook::Shake) {
+        reason = "다시 나타난 발판에 섰는데 흔들리지 않았다";
+        return false;
+    }
+    return NoRuntimeErrors(world.RuntimeErrors(), reason);
+}
+
+// 구덩이 위 발판이 무너져 떨어진 플레이어가 쓰러졌다 다시 시작하면 발판이 처음 상태로 다시 띄워지고, 서지 않는 동안 그대로 있다
+bool RunCrumbleRespawnTest(std::string& reason) {
+    loomzero::World world;
+    if (!MakeWorld(world, kCrumblePitRoom, reason) || !StandOn(world, 0, reason)) {
+        return false;
+    }
+    bool died = false;
+    for (int t = 0; t < kTickLimit; ++t) {
+        const bool deadBefore = world.PlayerState().deadTicks > 0;
+        const bool untouchedBefore = Untouched(*GimmickAt(world, 0));
+        world.Step(Hold(0));
+        died = died || world.PlayerState().deadTicks > 0;
+        if (deadBefore && world.PlayerState().deadTicks == 0) {
+            if (untouchedBefore) {
+                reason = "검사 배치가 틀렸다: 다시 시작 직전에 발판이 처음 상태였다";
+                return false;
+            }
+            const loomzero::Gimmick* g = GimmickAt(world, 0);
+            if (LiveGimmicks(world) != 1 || g == nullptr || !Untouched(*g)) {
+                reason = "다시 시작한 틱에 발판이 처음 상태가 아니다";
+                return false;
+            }
+            for (int s = 0; s < kStayTicks; ++s) {
+                world.Step(Hold(0));
+                if (!Untouched(*GimmickAt(world, 0))) {
+                    reason = "다시 시작한 뒤 아무도 서지 않은 발판이 처음 상태를 벗어났다";
+                    return false;
+                }
+            }
+            return NoRuntimeErrors(world.RuntimeErrors(), reason);
+        }
+    }
+    reason = died ? "쓰러진 뒤 다시 시작하지 않았다" : "무너진 발판에서 구덩이로 떨어져 쓰러지지 않았다";
+    return false;
+}
+
+// 플레이어 스크립트가 틱마다 기믹 동사를 하나씩 부르고, 샷을 누르면 WaitMoveTo 를 부른다. 기믹 스크립트는 띄워질 때 플레이어·잡몹 동사를 부른다
+constexpr std::string_view kGimmickVerbTargetScript = R"(
+script Player
+{
+    int _n = 0;
+
+    on ShotPressed
+    {
+        WaitMoveTo(vec2(0.0, 0.0), 10.0);
+    }
+
+    initial state Idle
+    {
+        update
+        {
+            _n = _n + 1;
+            if (_n == 1)
+            {
+                bool onTop = PlayerOnTop();
+            }
+            else if (_n == 2)
+            {
+                SetShape(GimmickShape.None);
+            }
+            else if (_n == 3)
+            {
+                SetVisible(false);
+            }
+            else if (_n == 4)
+            {
+                SetLook(GimmickLook.Shake);
+            }
+            else if (_n == 5)
+            {
+                WarpHome();
+            }
+            else if (_n == 6)
+            {
+                SetVelocity(vec2(1.0, 0.0));
+            }
+        }
+    }
+}
+
+script CrumblePlatform
+{
+    initial state Idle
+    {
+        enter
+        {
+            Jump();
+            Walk(10.0);
+            SetHp(1);
+        }
+    }
+}
+
+script MovingPlatform
+{
+    initial state Idle
+    {
+    }
+}
+)";
+
+// 기믹이 아닌 스크립트(플레이어)가 기믹 동사를 부르면 동사 이름을 담은 런타임 오류가 하나씩 나고 기믹은 그대로다. 기믹이 플레이어·잡몹 동사를
+// 부르면 다른 self 동사처럼 아무것도 하지 않는다(오류도 없다)
+bool RunGimmickVerbTargetsTest(std::string& reason) {
+    std::string module(kGimmickVerbTargetScript);
+    for (const loomzero::SpawnGlyph& glyph : loomzero::SpawnGlyphs()) {
+        module += "script " + std::string(glyph.script) + " { initial state Idle { } }\n";
+    }
+    loomzero::World world;
+    std::string err;
+    if (!world.LoadSource(module, err) || !world.LoadRoomText("test", RoomWith(kFlatRoom, "gimmick = CrumblePlatform 8 5 3 1\n"), err)) {
+        reason = err;
+        return false;
+    }
+    if (!world.RuntimeErrors().empty() || world.PlayerState().body.vy < 0.0f) {
+        reason = "기믹이 부른 플레이어·잡몹 동사가 오류를 냈거나 플레이어를 띄웠다";
+        return false;
+    }
+    // 갱신 블록이 처음 여섯 번 돌 때 동사를 하나씩 부르므로 몇 틱 넉넉히 돌린 뒤 오류 순서를 보고, 이어 샷을 눌러 WaitMoveTo 를 부른다
+    const char* verbs[] = {"PlayerOnTop", "SetShape", "SetVisible", "SetLook", "WarpHome", "SetVelocity", "WaitMoveTo"};
+    for (int t = 0; t < 10; ++t) {
+        world.Step(Hold(0));
+    }
+    world.Step(PressShot());
+    world.Step(Hold(0));
+    const auto& errors = world.RuntimeErrors();
+    if (errors.size() != std::size(verbs)) {
+        reason = "기믹 동사 " + std::to_string(std::size(verbs)) + "개가 오류를 하나씩 내지 않았다(오류 " + std::to_string(errors.size()) + "개)";
+        return false;
+    }
+    for (size_t i = 0; i < std::size(verbs); ++i) {
+        if (errors[i].message.find(std::string(verbs[i]) + " 는 기믹 스크립트에서만") == std::string::npos) {
+            reason = std::string("플레이어가 부른 ") + verbs[i] + " 의 런타임 오류가 동사 이름을 담지 않았다(" + errors[i].message + ")";
+            return false;
+        }
+    }
+    if (!Untouched(*GimmickAt(world, 0))) {
+        reason = "기믹이 아닌 스크립트의 기믹 동사가 기믹을 바꿨다";
+        return false;
+    }
+    return true;
+}
+
 }  // namespace
 
 void RunLoomZeroGimmickTests(int& passed, int& failed) {
@@ -505,4 +871,10 @@ void RunLoomZeroGimmickTests(int& passed, int& failed) {
     RunTest("LoomZero/platform_wall_push", RunPlatformWallPushTest, passed, failed);
     RunTest("LoomZero/platform_respawn", RunPlatformRespawnTest, passed, failed);
     RunTest("LoomZero/gimmick_door_transition", RunGimmickDoorTransitionTest, passed, failed);
+    RunTest("LoomZero/crumble_waits_for_rider", RunCrumbleWaitsForRiderTest, passed, failed);
+    RunTest("LoomZero/crumble_falls_with_rider", RunCrumbleFallsWithRiderTest, passed, failed);
+    RunTest("LoomZero/crumble_continues_after_leaving", RunCrumbleContinuesAfterLeavingTest, passed, failed);
+    RunTest("LoomZero/crumble_regrows", RunCrumbleRegrowsTest, passed, failed);
+    RunTest("LoomZero/crumble_respawn", RunCrumbleRespawnTest, passed, failed);
+    RunTest("LoomZero/gimmick_verb_targets", RunGimmickVerbTargetsTest, passed, failed);
 }

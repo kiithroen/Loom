@@ -2130,6 +2130,39 @@
       "property": true,
       "objectMember": false,
       "formatParam": -1
+    },
+    {
+      "name": "GimmickOneWay",
+      "params": ["int"],
+      "paramNames": ["index"],
+      "variadic": false,
+      "returns": "bool",
+      "waits": false,
+      "property": false,
+      "objectMember": false,
+      "formatParam": -1
+    },
+    {
+      "name": "GimmickVisible",
+      "params": ["int"],
+      "paramNames": ["index"],
+      "variadic": false,
+      "returns": "bool",
+      "waits": false,
+      "property": false,
+      "objectMember": false,
+      "formatParam": -1
+    },
+    {
+      "name": "GimmickShaking",
+      "params": ["int"],
+      "paramNames": ["index"],
+      "variadic": false,
+      "returns": "bool",
+      "waits": false,
+      "property": false,
+      "objectMember": false,
+      "formatParam": -1
     }
   ]
 }

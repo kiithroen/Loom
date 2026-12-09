@@ -11,7 +11,7 @@
 	"iid": "edbbd8f3-e5ab-53af-89b5-4e070fde42bb",
 	"jsonVersion": "1.5.3",
 	"appBuildId": 473703,
-	"nextUid": 35,
+	"nextUid": 36,
 	"identifierStyle": "Capitalize",
 	"toc": [],
 	"worldLayout": "Free",
@@ -582,6 +582,41 @@
 						"tilesetUid": null
 					}
 				]
+			},
+			{
+				"identifier": "CrumblePlatform",
+				"uid": 35,
+				"tags": [],
+				"exportToToc": false,
+				"allowOutOfBounds": false,
+				"doc": "무너지는 발판(원웨이). 사각형이 처음 자리다. 서면 흔들리다 떨어지고 잠시 뒤 다시 생긴다. 칸 격자에 맞추고 높이는 1칸으로 둔다",
+				"width": 32,
+				"height": 16,
+				"resizableX": true,
+				"resizableY": true,
+				"minWidth": 16,
+				"maxWidth": null,
+				"minHeight": 16,
+				"maxHeight": null,
+				"keepAspectRatio": false,
+				"tileOpacity": 1,
+				"fillOpacity": 0.25,
+				"lineOpacity": 1,
+				"hollow": false,
+				"color": "#E0782F",
+				"renderMode": "Rectangle",
+				"showName": true,
+				"tilesetId": null,
+				"tileRenderMode": "FitInside",
+				"tileRect": null,
+				"uiTileRect": null,
+				"nineSliceBorders": [],
+				"maxCount": 0,
+				"limitScope": "PerLevel",
+				"limitBehavior": "MoveLastOne",
+				"pivotX": 0,
+				"pivotY": 0,
+				"fieldDefs": []
 			}
 		],
 		"tilesets": [
@@ -7248,6 +7283,81 @@
 							],
 							"__worldX": 352,
 							"__worldY": 1312
+						},
+						{
+							"__identifier": "CrumblePlatform",
+							"__grid": [
+								18,
+								5
+							],
+							"__pivot": [
+								0,
+								0
+							],
+							"__tags": [],
+							"__tile": null,
+							"__smartColor": "#E0782F",
+							"iid": "7bf221de-4d00-44a0-8dd0-8eaed5044876",
+							"width": 32,
+							"height": 16,
+							"defUid": 35,
+							"px": [
+								288,
+								80
+							],
+							"fieldInstances": [],
+							"__worldX": 288,
+							"__worldY": 1200
+						},
+						{
+							"__identifier": "CrumblePlatform",
+							"__grid": [
+								14,
+								5
+							],
+							"__pivot": [
+								0,
+								0
+							],
+							"__tags": [],
+							"__tile": null,
+							"__smartColor": "#E0782F",
+							"iid": "25b0e463-afed-4962-bf81-b2e478799efe",
+							"width": 32,
+							"height": 16,
+							"defUid": 35,
+							"px": [
+								224,
+								80
+							],
+							"fieldInstances": [],
+							"__worldX": 224,
+							"__worldY": 1200
+						},
+						{
+							"__identifier": "CrumblePlatform",
+							"__grid": [
+								10,
+								5
+							],
+							"__pivot": [
+								0,
+								0
+							],
+							"__tags": [],
+							"__tile": null,
+							"__smartColor": "#E0782F",
+							"iid": "1bdf953a-48f3-4781-8f30-48316a9db269",
+							"width": 32,
+							"height": 16,
+							"defUid": 35,
+							"px": [
+								160,
+								80
+							],
+							"fieldInstances": [],
+							"__worldX": 160,
+							"__worldY": 1200
 						}
 					]
 				},
@@ -7431,13 +7541,13 @@
 						0,
 						1,
 						1,
-						0,
-						0,
-						0,
-						0,
-						0,
-						0,
-						0,
+						1,
+						1,
+						1,
+						1,
+						1,
+						1,
+						1,
 						0,
 						0,
 						0,

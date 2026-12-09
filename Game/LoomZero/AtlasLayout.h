@@ -48,6 +48,9 @@ inline constexpr Sprite kTorch[3] = {{117, 162, 7, 14}, {126, 162, 7, 14}, {135,
 inline constexpr Sprite kCutHit[3] = {{144, 162, 13, 13}, {159, 162, 13, 13}, {174, 162, 13, 13}};
 inline constexpr Sprite kMarkCorner[4] = {{189, 162, 6, 6}, {197, 162, 6, 6}, {205, 162, 6, 6}, {213, 162, 6, 6}};
 inline constexpr Sprite kMarkBurst[3] = {{221, 162, 29, 29}, {2, 193, 29, 29}, {33, 193, 29, 29}};
+inline constexpr Sprite kCrumbleLeft{66, 195, 16, 8};
+inline constexpr Sprite kCrumbleMid{88, 195, 16, 8};
+inline constexpr Sprite kCrumbleRight{110, 195, 16, 8};
 
 namespace palette {
 inline constexpr Rgba kOutline{13, 11, 20, 255};

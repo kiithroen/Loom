@@ -22,8 +22,9 @@ constexpr std::array<SpawnGlyph, 4> kSpawnGlyphs{{
     {'d', "Dummy", false, false},
 }};
 
-constexpr std::array<GimmickKind, 1> kGimmickKinds{{
-    {"MovingPlatform", GimmickShape::OneWay},
+constexpr std::array<GimmickKind, 2> kGimmickKinds{{
+    {"MovingPlatform", GimmickShape::OneWay, GimmickArt::Platform, true},
+    {"CrumblePlatform", GimmickShape::OneWay, GimmickArt::CrumblePlatform, false},
 }};
 
 const SpawnGlyph* FindSpawnGlyph(char glyph) {
@@ -713,6 +714,11 @@ bool ParseRoom(std::string_view name, std::string_view text, Room& out, std::str
                 error = where + lineNo + "모르는 기믹 '" + std::string(script) + "' 다(" + known + ")";
                 return false;
             }
+            if (count == 6 && !kind->path) {
+                error = where + lineNo + "기믹 " + std::string(script) + " 은 경로 끝을 받지 않는다('gimmick = " + std::string(script) +
+                        " tx ty w h')";
+                return false;
+            }
             GimmickSpot spot{kind->script, numbers[0], numbers[1], numbers[2], numbers[3], numbers[0], numbers[1]};
             if (count == 6) {
                 spot.toTx = numbers[4];
@@ -811,13 +817,20 @@ bool LdtkTileRect(const framework::ldtk::Entity& entity, const std::string& wher
     return true;
 }
 
-// 기믹 엔티티의 경로 끝(Point 필드 kLdtkGimmickTargetField 의 칸 cx, cy)을 spot.toTx·toTy 에 넣는다. 필드가 없거나 null 이면 처음 자리다
-bool LdtkGimmickTarget(const framework::ldtk::Entity& entity, const std::string& where, GimmickSpot& spot, std::string& error) {
+// 기믹 엔티티의 경로 끝(Point 필드 kLdtkGimmickTargetField 의 칸 cx, cy)을 spot.toTx·toTy 에 넣는다. 필드가 없거나 null 이면 처음 자리다.
+// 경로 끝을 받지 않는 종류(GimmickKind::path 가 거짓)는 필드가 null 이 아니면 실패한다
+bool LdtkGimmickTarget(const framework::ldtk::Entity& entity, const GimmickKind& kind, const std::string& where, GimmickSpot& spot,
+                       std::string& error) {
     spot.toTx = spot.tx;
     spot.toTy = spot.ty;
     const framework::ldtk::Field* field = framework::ldtk::FindField(entity.fields, kLdtkGimmickTargetField);
     if (field == nullptr || field->value.IsNull()) {
         return true;
+    }
+    if (!kind.path) {
+        error = where + "엔티티 " + entity.identifier + " (px " + std::to_string(entity.pxX) + ", " + std::to_string(entity.pxY) + ") 는 필드 " +
+                kLdtkGimmickTargetField + " 를 받지 않는다";
+        return false;
     }
     const loom::JsonValue* cx = field->value.IsObject() ? field->value.Find("cx") : nullptr;
     const loom::JsonValue* cy = field->value.IsObject() ? field->value.Find("cy") : nullptr;
@@ -962,7 +975,7 @@ bool RoomFromLdtk(const framework::ldtk::Project& project, const framework::ldtk
             if (const GimmickKind* kind = FindGimmickKind(entity.identifier)) {
                 GimmickSpot spot;
                 spot.script = kind->script;
-                if (!LdtkTileRect(entity, where, spot, error) || !LdtkGimmickTarget(entity, where, spot, error)) {
+                if (!LdtkTileRect(entity, where, spot, error) || !LdtkGimmickTarget(entity, *kind, where, spot, error)) {
                     return false;
                 }
                 room.gimmicks.push_back(std::move(spot));

@@ -1,5 +1,6 @@
 #pragma once
 
+#include <array>
 #include <cstdint>
 #include <string>
 #include <string_view>
@@ -97,8 +98,12 @@ struct Mob {
     CharacterAnim anim;      // 띄운 스크립트 이름의 시트로 묶고, World 가 틱 끝마다 MobAnimTag(스크립트가 덮었으면 그 태그)를 튼다
 };
 
-// 방에 놓인 기믹(움직이는 발판 등) 하나. 테이블(framework::ObjectTable)에 넣는 값이다. 종류마다 구조체를 따로 두지 않고 움직임은 스크립트가
-// 호스트 동사(WaitMoveTo)로 정한다. 방에 들어오면 방의 기믹을 모두 띄우고 나가면 모두 지우며, 화면 밖에서도 살아 있다.
+// 기믹의 그리기 상태. 스크립트가 SetLook 으로 정하고 렌더러만 읽는다(판정에 쓰지 않는다). Shake 는 좌우로 떤다
+enum class GimmickLook : uint8_t { Still, Shake, Count };
+inline constexpr std::array<std::string_view, static_cast<size_t>(GimmickLook::Count)> kGimmickLookNames{"Still", "Shake"};
+
+// 방에 놓인 기믹(움직이는 발판 등) 하나. 테이블(framework::ObjectTable)에 넣는 값이다. 종류마다 구조체를 따로 두지 않고 움직임·모양·그리기
+// 상태는 스크립트가 호스트 동사(WaitMoveTo·SetVelocity·SetShape·SetVisible·SetLook·WarpHome)로 정한다. 방에 들어오면 방의 기믹을 모두 띄우고 나가면 모두 지우며, 화면 밖에서도 살아 있다.
 // 위치는 사각형 가운데(월드 픽셀), 속도는 초당 픽셀이다. 타일과 부딪지 않는다
 struct Gimmick {
     int instance = -1;
@@ -125,6 +130,10 @@ struct Gimmick {
     } move;
     float dx = 0.0f;  // 이번 틱 물리 단계에서 옮겨진 거리(월드 픽셀). 윗면에 선 몸통을 같은 만큼 옮긴다
     float dy = 0.0f;
+    GimmickArt art = GimmickArt::Platform;  // 종류 표(GimmickKinds)의 그림
+    bool visible = true;                    // 거짓이면 그리지 않는다. 판정은 shape 만 본다
+    GimmickLook look = GimmickLook::Still;
+    int lookTicks = 0;                      // look 을 바꾼 뒤 지난 물리 단계 수. 흔들림 오프셋을 틱 수로 고르는 데 쓴다
 };
 
 // 플레이어 샷. 스크립트 없이 호스트가 옮기고 맞힌다. 판정은 원이다

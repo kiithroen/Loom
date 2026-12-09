@@ -203,6 +203,7 @@ void World::SpawnGimmicks() {
         g.x = g.homeX;
         g.y = g.homeY;
         g.shape = kind != nullptr ? kind->shape : GimmickShape::None;
+        g.art = kind != nullptr ? kind->art : GimmickArt::Platform;
         g.spot = static_cast<int>(i);
         g.script = kind != nullptr ? std::string_view(kind->script) : std::string_view{};
         // 모듈 검사가 기믹 스크립트를 보장하므로 띄우기가 실패하는 것은 모듈을 읽기 전뿐이다. 그때는 스크립트 없이 넣어 발판만 둔다

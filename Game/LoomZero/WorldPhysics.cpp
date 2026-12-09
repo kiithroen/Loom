@@ -115,8 +115,8 @@ void World::MoveBody(Body& body, float maxFallSpeed) const {
     body.grounded = move.grounded;
 }
 
-// 지난 물리 단계 끝에 선 기믹(Player::gimmick)이 아직 살아 있고 몸통이 땅에 있으면(이번 틱 스크립트가 점프·내려가기로 띄우지 않았으면) 그 기믹이
-// 이번 틱에 옮겨진 거리를 몸통 이동에 더한다. 점프로 떠난 틱부터는 더하지 않으므로 발판 속도를 이어 받지 않는다. 바닥에 붙이기(stickToFloor)는
+// 지난 물리 단계 끝에 선 기믹(Player::gimmick)이 아직 살아 있고 원웨이이며 몸통이 땅에 있으면(이번 틱 스크립트가 점프·내려가기로 띄우지
+// 않았고 기믹이 충돌을 끄지 않았으면) 그 기믹이 이번 틱에 옮겨진 거리를 몸통 이동에 더한다. 점프로 떠난 틱부터는 더하지 않으므로 발판 속도를 이어 받지 않는다. 바닥에 붙이기(stickToFloor)는
 // 타일 바닥에 서 있던 몸통만 한다(기믹 위에서 붙이면 발판 밑 타일로 끌려 내려간다).
 // 타일 이동 뒤에는 원웨이 기믹 윗면에 내려앉았는지 본다. 가로로 몸통 폭이 겹치고, 움직이기 전 발이 그 기믹의 움직이기 전 윗면 위(여유 포함)였고,
 // 움직인 뒤 발이 지금 윗면 아래면 내려앉는다. 여럿이면 가장 높은 윗면이고, 같은 틱에 타일 바닥에도 섰으면 더 높은 쪽이 이긴다(같으면 타일).
@@ -126,7 +126,8 @@ void World::MovePlayerBody(float maxFallSpeed) {
     Body& body = p.body;
     float carryX = 0.0f;
     float carryY = 0.0f;
-    if (p.gimmick >= 0 && body.grounded && gimmicks_.IsLive(static_cast<size_t>(p.gimmick))) {
+    if (p.gimmick >= 0 && body.grounded && gimmicks_.IsLive(static_cast<size_t>(p.gimmick)) &&
+        gimmicks_[static_cast<size_t>(p.gimmick)].shape == GimmickShape::OneWay) {
         const Gimmick& riding = gimmicks_[static_cast<size_t>(p.gimmick)];
         carryX = riding.dx;
         carryY = riding.dy;
@@ -260,9 +261,11 @@ bool World::DropThrough(Player& player) const {
 }
 
 // WaitMoveTo 이동 중이면 목표 쪽으로 speed 만큼, 남은 거리가 한 틱 이동 이하면 목표에 딱 놓고 속도를 0 으로 끈다(넘어가지 않는다).
-// 아니면 (vx, vy) 로 옮긴다. 거리는 sqrt 하나로 재서(가로·세로 이동이면 남은 거리가 축 거리와 같다) 실행마다 같은 값이 나온다
+// 아니면 (vx, vy) 로 옮긴다. 거리는 sqrt 하나로 재서(가로·세로 이동이면 남은 거리가 축 거리와 같다) 실행마다 같은 값이 나온다.
+// 그리기 상태의 틱 수(lookTicks)도 여기서 센다. 그래서 문 전환·히트스톱 동안은 흔들림도 멈춘다
 void World::MoveGimmicks() {
     for (Gimmick& g : gimmicks_) {
+        ++g.lookTicks;
         const float x0 = g.x;
         const float y0 = g.y;
         if (g.move.active) {

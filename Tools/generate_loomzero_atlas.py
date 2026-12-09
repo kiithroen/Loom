@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """LoomZero 스프라이트 아틀라스 생성기.
 
-효과·문·횃불을 묶은 Game/LoomZero/Assets/atlas.png, 칸에 까는 타일(고체·뒷벽·그림자·발판·경사·반칸 블록·가시)을 16px 격자로 둔
+효과·문·횃불·무너지는 발판을 묶은 Game/LoomZero/Assets/atlas.png, 칸에 까는 타일(고체·뒷벽·그림자·발판·경사·반칸 블록·가시)을 16px 격자로 둔
 Game/LoomZero/Assets/tileset.png, 둘의 사각형 표 Game/LoomZero/AtlasLayout.h 를 만든다. 타일셋은 LDtk 타일셋으로도 쓴다:
 가장자리 여백(padding)과 타일 사이 간격(spacing)을 두고, 타일 번호는 열 + 행 × 열 수(LDtk 의 tileId)다.
 맞은 순간 번쩍임에 쓰는 흰 실루엣 사본은 실행 때 framework::AtlasTexture 가 붙인다.
@@ -765,6 +765,28 @@ def platform_tiles():
     }
 
 
+def crumble_sprites():
+    """무너지는 발판. 원웨이 발판과 같은 16x8 칸 조각(왼쪽 끝·가운데·오른쪽 끝)을 가로로 이어 깐다. 받침 없는 낡은 판자에 금이 가고
+    윗면 귀퉁이가 떨어져 나갔고 밑면이 들쭉날쭉하다. 이어지는 쪽 띠를 채워 이음매에 림 라이트가 생기지 않게 한다"""
+    mid = Grid(16, 8).layer([
+        "oooooo.ooooooooo",
+        "nonn0nnnnonnn0nn",
+        "nnnn0nnnnnnn0nnn",
+        "nnn0nnnnnnnnn0nn",
+        "000.0000000.0000",
+        "0..........0....",
+    ])
+    left = mid.copy().layer(["0", "0", "0", "0", "."], 0, 0)
+    left.layer(["o", "n", "n", "0"], 1, 0)
+    right = mid.copy().layer(["0", "0", "0", "0", "."], 15, 0)
+    right.layer(["o", "n", "n", "0"], 14, 0)
+    return {
+        "CrumbleLeft": with_apron(left, False, True, False, False),
+        "CrumbleMid": with_apron(mid, False, True, False, True),
+        "CrumbleRight": with_apron(right, False, False, False, True),
+    }
+
+
 def surface_top_row(left, right):
     """왼쪽 변 높이 left 와 오른쪽 변 높이 right(칸 아랫변에서 잰 픽셀)를 잇는 빗면 아래가 고체인 칸에서 열 x 의 첫 고체 줄을
     돌려주는 함수. 픽셀 가운데가 그 열 가운데의 빗면 높이 이하면 고체다. 45도 빗면은 픽셀 가운데를 지나므로 이끼 첫 줄이 발 높이이고,
@@ -971,6 +993,7 @@ def all_sprites():
     # 뒤에 붙여 앞 스프라이트의 자리를 바꾸지 않는다
     groups.update(cut_sprites())
     groups.update(mark_sprites())
+    groups.update(crumble_sprites())
     return groups
 
 

@@ -16,6 +16,14 @@
     {
       "name": "Sfx",
       "members": { "Jump": 0, "Land": 1, "Dash": 2, "Slash": 3, "SlashFinish": 4, "ChargeSlash": 5, "Shot": 6, "ChargedShot": 7, "ChargeReady": 8, "ShotHit": 9, "SaberHit": 10, "Deflect": 11, "Cut": 12, "Dodge": 13, "MarkBurst": 14, "Explode": 15, "BossExplode": 16, "EnemyShot": 17, "PlayerHurt": 18, "PlayerDie": 19, "Door": 20 }
+    },
+    {
+      "name": "GimmickShape",
+      "members": { "None": 0, "OneWay": 1 }
+    },
+    {
+      "name": "GimmickLook",
+      "members": { "Still": 0, "Shake": 1 }
     }
   ],
   "functions": [
@@ -1269,6 +1277,72 @@
       "variadic": false,
       "returns": null,
       "waits": true,
+      "property": false,
+      "objectMember": false,
+      "formatParam": -1
+    },
+    {
+      "name": "PlayerOnTop",
+      "params": [],
+      "paramNames": [],
+      "variadic": false,
+      "returns": "bool",
+      "waits": false,
+      "property": false,
+      "objectMember": false,
+      "formatParam": -1
+    },
+    {
+      "name": "SetShape",
+      "params": ["int"],
+      "paramNames": ["shape"],
+      "variadic": false,
+      "returns": null,
+      "waits": false,
+      "property": false,
+      "objectMember": false,
+      "formatParam": -1
+    },
+    {
+      "name": "SetVisible",
+      "params": ["bool"],
+      "paramNames": ["on"],
+      "variadic": false,
+      "returns": null,
+      "waits": false,
+      "property": false,
+      "objectMember": false,
+      "formatParam": -1
+    },
+    {
+      "name": "SetLook",
+      "params": ["int"],
+      "paramNames": ["look"],
+      "variadic": false,
+      "returns": null,
+      "waits": false,
+      "property": false,
+      "objectMember": false,
+      "formatParam": -1
+    },
+    {
+      "name": "WarpHome",
+      "params": [],
+      "paramNames": [],
+      "variadic": false,
+      "returns": null,
+      "waits": false,
+      "property": false,
+      "objectMember": false,
+      "formatParam": -1
+    },
+    {
+      "name": "SetVelocity",
+      "params": ["vec2"],
+      "paramNames": ["velocity"],
+      "variadic": false,
+      "returns": null,
+      "waits": false,
       "property": false,
       "objectMember": false,
       "formatParam": -1

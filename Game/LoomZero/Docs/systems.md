@@ -43,6 +43,7 @@
 - `zoom`(`Zoom.loom`): 시작 방에서 연출 카메라를 로직 화면 테두리(`RenderOverlay::logicFrame`)와 함께 찍는다. 축소 배율에서 원래 화면으로 들어오는 스테이지 입장 연출, 달리다 첫 잡몹(없으면 플레이어)을 당겨 보고 되돌아오는 연출, 방 밖까지 보이는 큰 축소를 차례로 찍는다. 축소로 시작하지 않았거나, 들어온 뒤·되돌아온 뒤 그리기 카메라가 로직 카메라와 같지 않거나, 당긴 배율에 닿지 않으면 실패다
 - `outdoor`(`Outdoor.loom`): 원경이 있는 야외 방 `Outdoor` 로 워프해 원경을 찍는다. 축소 배율에서 원래 화면으로 들어온 뒤 오른쪽으로 달려 언덕을 넘고(레이어가 깊이마다 다른 빠르기로 흐르고 카메라를 따라 위아래로 움직인다), 달리는 채로 크게 줄였다가 돌아온다. 워프하지 못했거나, 언덕에서 로직 카메라가 처음보다 올라가지 않았거나, 줄인 배율에 닿지 않았거나, 돌아온 뒤 그리기 카메라가 로직 카메라와 같지 않으면 실패다
 - `platform`(`Platform.loom`, 고정 방 `Rooms/Platform.txt`): 고정한 작은 방에서 구덩이 위를 오가는 가로 발판을 타고 건너 기둥에 내리고, 오르내리는 세로 발판이 처음 자리로 돌아오면 올라타 경로 끝까지 올라간 뒤 턱으로 걸어 나간다. 세로 발판이 경로 절반을 지나면 샷을 한 번 쏜다. 처음, 가로 발판이 경로 절반을 지난 틱, 샷을 쏜 뒤(둘 다 판정 테두리와 함께), 턱에 선 뒤를 찍는다. 라벨은 서 있는 기믹 번호(`g`, 없으면 -1), 몸통 x, 발 높이다. 기믹이 둘이 아니거나, 두 발판에 올라서지 않았거나, 타는 동안 발이 발판 윗면에서 떨어졌거나, 오르며 샷을 쏘지 않았거나, 쓰러졌거나, 턱 위에 서지 않으면 실패다
+- `crumble`(`Crumble.loom`, 고정 방 `Rooms/Crumble.txt`): 고정한 작은 방의 바닥 위 공중에 무너지는 발판 하나가 있다. 오른쪽으로 걷다 뛰어 발판 위에 내려서고 서 있는다. 처음, 발판에 선 틱(판정 테두리와 함께), 흔들리는 두 장(좌우로 떠는 모습), 충돌이 꺼져 발판과 플레이어가 함께 떨어지는 중, 숨겨진 뒤, 다시 나타난 틱(판정 테두리와 함께)과 그 뒤를 찍는다. 라벨은 서 있는 기믹 번호(`g`), 발판 충돌(`oneway`·`none`), 보임(`shown`·`hidden`), 흔들림(`shake`), 발 높이다. 기믹이 하나가 아니거나 처음 상태가 아니거나, 발판에 서지 않았거나, 선 뒤 흔들리지 않았거나, 흔들린 뒤 충돌이 꺼지지 않았거나, 꺼진 뒤 발판과 플레이어가 함께 떨어지지 않았거나, 숨겨진 뒤 처음 자리에 원웨이로 다시 나타나지 않았거나, 쓰러지면 실패다
 - `camera`(`Camera.loom`): 로직 카메라의 선행 오프셋과 고정 구역을 로직 화면 테두리(고정 구역 사각형 포함)와 함께 찍는다. 시작 방(무적)에서 서 있다가 오른쪽으로 달리고(카메라가 앞서 간다), 선행 방향을 바꾸지 않을 만큼 톡 쳐서 뒤돌아 왼쪽으로 쏜 뒤, 왼쪽으로 이어 달려 오프셋이 반대쪽으로 넘어가기 시작한 틱·0 을 지난 틱·반대쪽에 닿은 틱과 그 뒤를 찍는다. 이어 개발 방 `Arena` 로 워프해 복도를 걸어 아레나로 들어가고, 고정 구역에 든 틱·섞기 가운데·섞기가 끝난 틱, 아레나 안에서 좌우로 달린 뒤를 찍는다. 라벨은 로직 카메라, 선행 오프셋, 지금 고정 구역(`z`, 없으면 -1), 섞는 중(`blend`)이다. 시작·달린 뒤 오프셋이 바라보는 쪽 크기가 아니거나, 뒤돌아 쏜 뒤 오프셋이 바뀌었거나, 뒤돌기 틱 전에 넘어가기 시작했거나, 오프셋이 한 틱에 빠르기보다 많이 움직였거나, 구역 밖에서 카메라가 (몸통 x + 오프셋) 기준이 아니거나, 섞지 않고 구역에 들었거나, 섞기가 끝난 틱에 구역 카메라(들기 직전과 다른 화면)가 아니거나, 아레나 안에서 두 칸 이상 움직이는 동안 카메라가 움직였으면 실패다
 
 빌드와 실행:
@@ -86,7 +87,7 @@
 | 로직 카메라 | `CameraX`, `CameraY`, `CameraLead`, `CameraFollowsLead`, `CameraLockZone`, `CameraLockBlending`, `CameraLockCount`, `CameraLockX(zone)`, `CameraLockY(zone)`, `CameraLockWidth(zone)`, `CameraLockHeight(zone)` | 월드 픽셀이다. `CameraLead` 는 선행 오프셋(바라보는 쪽 크기가 양수), `CameraFollowsLead` 는 고정 구역 밖에서 카메라가 (몸통 x + 선행 오프셋, 몸통 y)를 화면 가운데에 두고 방 끝에서 자른 자리에 있는지, `CameraLockZone` 은 지금 든 고정 구역 번호(없으면 -1), `CameraLockBlending` 은 구역 카메라로 섞는 중인지, `CameraLockCount` 는 지금 방의 고정 구역 수, `CameraLock*(zone)` 은 `zone` 번 구역 사각형이고 없는 번호는 런타임 오류다 |
 | 연출 카메라 | `ViewZoom`, `ViewX`, `ViewY`, `ViewOnLogicCamera`, `ZoomCamera(zoom, ticks)`, `FocusCamera(x, y, ticks)`, `FollowCamera(ticks)` | `View*` 는 그리기 카메라의 배율과 화면 왼쪽 위(월드 픽셀)이고 `ViewOnLogicCamera` 는 연출이 없어 배율 1 에 로직 카메라와 같은 자리인지다(배율은 float 라 비교는 오차를 둔다). `ZoomCamera` 는 배율을 `ticks` 틱 동안 옮기고(0 이면 바로), `FocusCamera` 는 화면 가운데를 월드 (x, y) 로 옮기며, `FollowCamera` 는 `ticks` 틱 동안 다시 로직 카메라를 따라간다 |
 | 체크포인트 | `CheckpointCount`, `CheckpointActive(index)`, `CheckpointSpotX(index)`, `CheckpointSpotFeetY(index)`, `RetryCount`, `SetPlayerHp(hp)` | 지금 방의 `index` 번 체크포인트다(`CheckpointCount` 는 지금 방의 수, `CheckpointActive` 는 켜졌는지, `CheckpointSpot*` 은 다시 시작 자리의 몸통 가운데 x·발 높이이고 없는 번호는 런타임 오류). `RetryCount` 는 쓰러져 다시 시작한 횟수, `SetPlayerHp` 는 살아 있는 플레이어 체력을 1..최대 체력으로 잘라 정한다 |
-| 기믹 | `GimmickCount`, `GimmickX(index)`, `GimmickY(index)`, `GimmickWidth(index)`, `GimmickHeight(index)`, `GimmickHomeX(index)`, `GimmickHomeY(index)`, `GimmickTargetX(index)`, `GimmickTargetY(index)`, `PlayerGimmick` | 지금 방의 `index` 번 기믹이다(번호는 방 데이터의 기믹 순서). `GimmickCount` 는 기믹 칸 수, `GimmickX`·`Y` 는 지금 사각형 가운데, `Width`·`Height` 는 크기, `Home*`·`Target*` 은 처음 자리와 경로 끝 사각형 가운데(월드 픽셀)이고 없는 번호는 런타임 오류다. `PlayerGimmick` 은 플레이어가 서 있는 기믹 번호(아니면 -1)다 |
+| 기믹 | `GimmickCount`, `GimmickX(index)`, `GimmickY(index)`, `GimmickWidth(index)`, `GimmickHeight(index)`, `GimmickHomeX(index)`, `GimmickHomeY(index)`, `GimmickTargetX(index)`, `GimmickTargetY(index)`, `GimmickOneWay(index)`, `GimmickVisible(index)`, `GimmickShaking(index)`, `PlayerGimmick` | 지금 방의 `index` 번 기믹이다(번호는 방 데이터의 기믹 순서). `GimmickCount` 는 기믹 칸 수, `GimmickX`·`Y` 는 지금 사각형 가운데, `Width`·`Height` 는 크기, `Home*`·`Target*` 은 처음 자리와 경로 끝 사각형 가운데(월드 픽셀), `GimmickOneWay` 는 충돌 모양이 원웨이인지, `GimmickVisible` 은 그려지는지, `GimmickShaking` 은 그리기 상태가 흔들림인지이고 없는 번호는 런타임 오류다. `PlayerGimmick` 은 플레이어가 서 있는 기믹 번호(아니면 -1)다 |
 | 준비 | `WarpToDoor(room, side)` | 이름이 `room` 인 방의 `side`(-1 왼쪽, 1 오른쪽) 문 앞으로 옮기고 그 자리를 다시 시작 자리로 삼는다. 방이나 그쪽 문이 없으면 런타임 오류다 |
 | 적 탄·잡몹·보스 | `EnemyShotCount`, `EnemyShotsOfKind(kind)`, `EnemyShotGapFromBody`, `EnemyShotGapFromHurtBox`, enum `ShotKind`, `FirstMobPresent`, `FirstMobHp`, `FirstMobMarkTicks`, `FirstMobGuarded`, `FirstMobHurtGap`, `FirstMobX`, `FirstMobY`, `ScriptMobGap(script)`, `BossPresent`, `BossHp`, `BossMaxHp`, `BossGuarded`, `BossAttackBoxOn`, `BossAnimTag`, `BossGapX`, `DoorsLocked`, `BossDefeatedHere` | 부른 그 순간의 값이다. `*GapFromBody`·`*GapFromHurtBox` 는 플레이어 몸통(피격 판정) 오른쪽 끝에서 오른쪽 앞에 있는 적 탄 앞끝까지 가장 작은 틈(지나친 탄은 빼고 없으면 큰 값), `FirstMob*` 은 지금 방의 첫 살아 있는 잡몹(없으면 `FirstMobHp`·`FirstMobMarkTicks` 는 -1, `FirstMobGuarded` 는 false, `FirstMobHurtGap` 은 큰 값, `FirstMobX`·`FirstMobY`(몸통 가운데, 월드 픽셀)는 0)이고 `FirstMobHurtGap` 은 그 피격 판정 왼쪽 끝에서 플레이어 몸통 오른쪽 끝까지의 틈, `ScriptMobGap` 은 이름이 `script` 인 잡몹(여럿이면 마지막으로 찾은 것)의 몸통 왼쪽 끝에서 플레이어 몸통 오른쪽 끝까지의 틈(없으면 -1e9), `Boss*` 는 `FindBoss` 의 보스(없으면 `BossHp`·`BossMaxHp` 는 -1, `BossGapX`(보스 x - 플레이어 x)는 큰 값, 나머지는 false·빈 문자열)다 |
 | 효과음·튜닝 | enum `Sfx`, `StepSfxCount(sfx)`, `StepMarkDamage`, `TuningInt(name)`, `TuningFloat(name)`, `SetTuningBool(name, on)` | `StepSfxCount` 는 지난 Step 에 난 효과음 수(Step 마다 대기열을 비워 센다), `StepMarkDamage` 는 지난 Step 에 `Mark` 피해 기록이 났는지다. 튜닝은 `TuningGroups()` 표의 필드 이름(표 순서 첫 일치)으로 찾고, 종류가 다르거나 없는 이름은 런타임 오류다. `SetTuningBool` 은 켜고 끄는 필드를 이 장면이 도는 동안만 바꾼다 |
@@ -96,7 +97,7 @@
 
 - 캐릭터(플레이어·잡몹)는 Aseprite 로 그린다. 원본은 `Sprites/<이름>.aseprite` 이고, 지금 캐릭터는 모두 부위별 단색 임시 마네킹이라 원본을 `Sprites/<이름>.poses.json` 에서 `Tools/mannequin_sprite.py` 로 만든다([`build.md`](../../../Docs/build.md) 도구). 원본을 고치면 `python Tools/export_aseprite.py Game/LoomZero/Sprites Game/LoomZero/Assets` 로 시트 PNG·JSON 을 `Assets/` 에 내보낸다(내보내기 설정은 [`sprite_animation.md`](../../../Docs/sprite_animation.md)). 아래 "캐릭터 애니메이션"
 - 아틀라스 `Assets/atlas.png`, 타일셋 `Assets/tileset.png`, 사각형 표 `AtlasLayout.h`(아틀라스 `loomzero::atlas::k이름`, 팔레트 `atlas::palette`, 타일셋 `loomzero::tileset::k이름`)는 `Tools/generate_loomzero_atlas.py` 가 만든다. 그림을 고치면 이 생성기를 돌려 셋을 함께 바꾼다(`--preview 경로` 로 4배 미리보기). 그리는 법(타일 띠, 발광 텍셀, 여백)은 횡스크롤 샘플 생성기([`sample_sideview.md`](../../../Docs/sample_sideview.md) 아트)와 같다. 타일셋은 LDtk 타일셋이기도 하므로 타일 순서·격자를 바꾸면 방 묶음의 타일 번호가 어긋난다. 그림 크기가 `AtlasLayout.h` 와 다르면 `SpriteSheet::Load` 가 실패한다. 탄·효과 그림의 크기는 생성기의 배율 `EFFECT_SCALE` 하나로 정하고, 탄 판정 반지름(`shotRadius`·`chargedShotRadius`·`enemyShotRadius`)은 그 그림에 맞춘다
-- 아틀라스는 샷·차지샷과 그 꼬리, 머즐 플래시(일반·차지샷)·맞힌 자리 불꽃(세이버·일반 샷·차지샷·튕김·지움·표식 격발)·표식 조준 틀 조각·움직임 먼지(대시·착지·벽차기 흙먼지, 벽 불꽃)·적 탄(일반, 베어지지 않는 탄)·폭발·충전 불꽃(버스터, 세이버)·문(기둥, 셔터, 보스 방 잠금 때 쓰는 붉은 셔터와 테두리)·횃불이다. 타일셋은 칸에 까는 고체·뒷벽·그림자·발판·경사·완만한 경사·반칸 블록·가시(위·아래·왼쪽·오른쪽을 가리키는 넷) 타일을 `kTileSize` 격자에 둔 것이다. 림 라이트가 텍셀마다 두 칸 안의 이웃을 읽으므로 스프라이트 사이와 가장자리를 비우고, 이어 까는 타일은 둘레에 같은 폭의 띠를 두른다. 타일셋 가장자리 여백(`tileset::kPadding`)과 타일 사이 간격(`tileset::kSpacing`)은 이 띠가 들어가는 폭이다. 그래서 타일 경계가 아니라 덩어리 바깥 윤곽만 림을 받는다. `tileset::Tile::id` 는 LDtk 타일 번호(열 + 행 × `kColumns`)다
+- 아틀라스는 샷·차지샷과 그 꼬리, 머즐 플래시(일반·차지샷)·맞힌 자리 불꽃(세이버·일반 샷·차지샷·튕김·지움·표식 격발)·표식 조준 틀 조각·움직임 먼지(대시·착지·벽차기 흙먼지, 벽 불꽃)·적 탄(일반, 베어지지 않는 탄)·폭발·충전 불꽃(버스터, 세이버)·문(기둥, 셔터, 보스 방 잠금 때 쓰는 붉은 셔터와 테두리)·횃불·무너지는 발판(금 간 판자의 왼쪽 끝·가운데·오른쪽 끝 조각, 타일처럼 이어지는 쪽에 띠를 두른다)이다. 타일셋은 칸에 까는 고체·뒷벽·그림자·발판·경사·완만한 경사·반칸 블록·가시(위·아래·왼쪽·오른쪽을 가리키는 넷) 타일을 `kTileSize` 격자에 둔 것이다. 림 라이트가 텍셀마다 두 칸 안의 이웃을 읽으므로 스프라이트 사이와 가장자리를 비우고, 이어 까는 타일은 둘레에 같은 폭의 띠를 두른다. 타일셋 가장자리 여백(`tileset::kPadding`)과 타일 사이 간격(`tileset::kSpacing`)은 이 띠가 들어가는 폭이다. 그래서 타일 경계가 아니라 덩어리 바깥 윤곽만 림을 받는다. `tileset::Tile::id` 는 LDtk 타일 번호(열 + 행 × `kColumns`)다
 - 렌더링: HDR 캔버스와 블룸(`BloomSettings`)을 켠다([`architecture.md`](../../../Docs/architecture.md) HDR 캔버스·HDR 후처리). 뒷벽은 어둡게(`kBackWallBrightness`) 깔고, 빛은 뒷벽 횃불마다 하나인 점광원(`kTorchLight*`, 불꽃 가운데에 두고 횃불마다 위상이 다르게 깜빡인다), 폭발 점광원(`kExplosionLight*`, 폭발 가운데에 두고 생길 때 가장 밝다가 남은 틱 비율의 제곱으로 줄어든다), 차지샷 머즐 플래시 점광원(`kMuzzleLight*`, 버스터 끝 조금 앞에 두고 같은 식으로 줄어든다)이다. 일반 샷 머즐 플래시처럼 자잘한 효과에는 점광원을 붙이지 않는다. 같은 틱에 `kExplosionMergeDistance` 안에 생긴 폭발은 처음 폭발 자리의 빛 하나로 합치고 합친 수의 제곱근만큼 반지름을 넓힌다. 뒷벽(`kBackWallDiffuse`)과 고체·발판·문(`kTileBrightness`, `kTileDiffuse`)은 그 빛을 확산으로 받는다. 고체·발판은 림 라이트(`kTileRim`·`kTileRimWidth`)도 받고, 문은 조각을 이어 그리므로 림을 받지 않는다. 캐릭터(플레이어·잡몹) 스프라이트는 확산 없이 림 라이트(`kCharacterRim`, `kCharacterRimWidth`)로만 받는다. 횃불 스프라이트는 빛을 받지 않는다. 체크포인트(아래 "플레이어 체력과 피격")는 다시 시작 자리에 선 임시 기둥(받침·기둥·갓)과 그 위의 등으로 그린다(`DrawCheckpoints`, 아틀라스가 없어도 같은 도형). 방 위, 캐릭터 뒤에 그리고 스크롤 중이면 옛 방 것도 그린다. 기둥은 고체와 같은 재질로 빛을 받고, 꺼진 등은 어두운 색이며, 켜진 등은 밝기 배율(`kCheckpointLampBrightness`)로 블룸이 번지고 점광원(`kCheckpointLight*`, 등 가운데) 하나를 단다. 화면에 빛이 닿는 점광원을 폭발, 차지샷 머즐 플래시, 지금 방의 켜진 체크포인트 등, 지금 방 횃불, 스크롤 중이면 옛 방의 켜진 체크포인트 등과 옛 방 횃불 순서로 `kMaxPointLights` 개까지 쓴다. 보스의 금·대시 잔상·충전 불꽃·머즐 플래시·샷과 꼬리·적 탄·폭발·맞힌 자리 불꽃·움직임 먼지는 림을 받지 않는다. 횃불 불꽃과 샷과 꼬리·머즐 플래시·적 탄·폭발·맞힌 자리 불꽃·벽 불꽃·충전 불꽃, 플레이어의 베기 칼날과 궤적은 발광 텍셀이라 제 색으로 빛난다
 - 원경: 야외 방(아래 "방 데이터")은 방보다 먼저 원경을 깐다. 원경 표는 `Backdrop.h` 의 `Backdrops`(이름, 하늘 그라데이션 위·아래 색, 먼 것부터의 레이어 목록)이고 레이어(`BackdropLayer`)는 그림 파일, 깊이 계수 `depth`, 아래끝 자리 `bottomGap` 이다. 렌더러는 방 영역에 하늘 그라데이션을 깔고 레이어마다 `PlaceBackdropLayer` 로 배치해 가로로 반복해 그리며, 레이어 아래끝 밑은 그림 맨 아래 줄을 늘여 방 영역 아래끝까지 채운다
   - 배치: 레이어 배율은 `1 + (줌 - 1)·depth`, 화면 가운데에 오는 레이어 점은 그리기 카메라 가운데 × `depth` 를 따라간다(카메라 이동과 배율에 같은 계수). 그래서 `depth` 1 은 방 타일과 똑같이, 0 은 화면에 붙어 움직인다. 세로는 그리기 카메라가 배율 1 로 방 맨 아래에 있을 때 레이어 아래끝이 방 영역 아래끝에서 `bottomGap` 위에 오는 자리를 기준으로 같은 계수로 움직인다. 배율 1 이면 원점을 정수 픽셀로 내린다
@@ -151,13 +152,13 @@
 
 ## 방 데이터
 
-방 묶음은 LDtk 1.5.3 프로젝트 `Rooms/LoomZero.ldtk` 다. 프로젝트 읽기는 프레임워크(`framework::ldtk::ParseProject`, [`architecture.md`](../../../Docs/architecture.md) 데이터 읽기)가 하고, 레벨을 방으로 옮기는 규칙(`RoomFromLdtk`, 파일 단위는 `AppendLdtkRooms`)은 이 게임이 정한다. 방은 `Stage1`(시작 방)·`Stage2`·`Shaft`·`Stage3`·`Boss` 다섯이 오른쪽 문으로 차례로 이어지고, 방에 놓인 잡몹은 `Walker` 와 `Boss` 뿐이다(`Turret` 엔티티는 정의만 있다). 긴 시작 방 `Stage1` 가운데쯤에 바닥부터 천장 밑까지 덮는 체크포인트가 하나 있다(발판으로 건너뛰어도 밟힌다). `Shaft` 는 세로로 긴 방이다. 왼쪽 아래 문으로 들어와 오른쪽 벽을 벽점프로 올라 오른쪽 위 문으로 나간다. `Stage3` 바닥 가운데에는 구덩이가 있다. `Boss` 는 `Stage3` 오른쪽 문으로 들어가는 임시 보스 방이다. 한 화면 크기이고 바닥이 평평하며 보스가 오른쪽에 하나 있다. 1스테이지 보스를 만들면 이 방과 보스 스크립트를 바꾼다. 문으로 이어지지 않고 워프로만 가는 개발 전용 방이 넷 더 있다: 연습 방 `Practice`(아래 "연습 방과 디버그 API"), 원경 시험용 야외 방 `Outdoor`(원경 `Hills`, 화면보다 넓고 높으며 언덕·원웨이 발판·계단 블록과 `Walker` 하나가 있다), 카메라 고정 구역 시험용 `Arena`(`Entry` 가 있는 한 화면 남짓한 복도 끝에, 너비는 화면과 같고 높이는 시야보다 낮은 `CameraLock` 이 덮은 아레나가 있고 잡몹·문은 없다), 움직이는 발판 시험용 `Lift`(`Entry` 옆 구덩이 위를 오가는 가로 발판과, 바닥에서 오른쪽 턱 높이까지 오르내리는 세로 발판이 있다). 넷은 레벨 필드 `Dev` 가 참이라 출시 구성은 읽지 않는다. 플레이어가 설 수 있는 자리는 위로 몸통이 드는 칸 수(`playerHeight` 를 칸 크기로 올림)만큼 비운다. 원웨이 발판은 밑을 지나갈 수 있어 막는 칸으로 세지 않고, 위가 방 밖까지 트였으면 된다(테스트 `room_headroom`).
+방 묶음은 LDtk 1.5.3 프로젝트 `Rooms/LoomZero.ldtk` 다. 프로젝트 읽기는 프레임워크(`framework::ldtk::ParseProject`, [`architecture.md`](../../../Docs/architecture.md) 데이터 읽기)가 하고, 레벨을 방으로 옮기는 규칙(`RoomFromLdtk`, 파일 단위는 `AppendLdtkRooms`)은 이 게임이 정한다. 방은 `Stage1`(시작 방)·`Stage2`·`Shaft`·`Stage3`·`Boss` 다섯이 오른쪽 문으로 차례로 이어지고, 방에 놓인 잡몹은 `Walker` 와 `Boss` 뿐이다(`Turret` 엔티티는 정의만 있다). 긴 시작 방 `Stage1` 가운데쯤에 바닥부터 천장 밑까지 덮는 체크포인트가 하나 있다(발판으로 건너뛰어도 밟힌다). `Shaft` 는 세로로 긴 방이다. 왼쪽 아래 문으로 들어와 오른쪽 벽을 벽점프로 올라 오른쪽 위 문으로 나간다. `Stage3` 바닥 가운데에는 구덩이가 있다. `Boss` 는 `Stage3` 오른쪽 문으로 들어가는 임시 보스 방이다. 한 화면 크기이고 바닥이 평평하며 보스가 오른쪽에 하나 있다. 1스테이지 보스를 만들면 이 방과 보스 스크립트를 바꾼다. 문으로 이어지지 않고 워프로만 가는 개발 전용 방이 넷 더 있다: 연습 방 `Practice`(아래 "연습 방과 디버그 API"), 원경 시험용 야외 방 `Outdoor`(원경 `Hills`, 화면보다 넓고 높으며 언덕·원웨이 발판·계단 블록과 `Walker` 하나가 있다), 카메라 고정 구역 시험용 `Arena`(`Entry` 가 있는 한 화면 남짓한 복도 끝에, 너비는 화면과 같고 높이는 시야보다 낮은 `CameraLock` 이 덮은 아레나가 있고 잡몹·문은 없다), 움직이는 발판 시험용 `Lift`(`Entry` 옆 구덩이 위를 오가는 가로 발판과, 바닥에서 오른쪽 턱 높이까지 오르내리는 세로 발판이 있고, 오른쪽 턱 높이에서 왼쪽 위 턱까지 무너지는 발판을 밟아 건넌다). 넷은 레벨 필드 `Dev` 가 참이라 출시 구성은 읽지 않는다. 플레이어가 설 수 있는 자리는 위로 몸통이 드는 칸 수(`playerHeight` 를 칸 크기로 올림)만큼 비운다. 원웨이 발판은 밑을 지나갈 수 있어 막는 칸으로 세지 않고, 위가 방 밖까지 트였으면 된다(테스트 `room_headroom`).
 
 | LDtk | 이름 | 뜻 |
 |---|---|---|
 | 레벨 | 레벨 이름 | 방 이름(문 연결에 쓴다). 칸 크기 `kTileSize`, 너비 `kViewTilesX` 칸 이상, 높이 `kMinRoomTilesY` 칸 이상(시야보다 낮을 수 있다) |
 | IntGrid 레이어 | `Collision` | 값 이름 `Solid` 고체, `OneWay` 원웨이 발판, `Door` 문, `Spike` 가시, `SlopeUpRight` 오른쪽이 높은 경사, `SlopeUpLeft` 왼쪽이 높은 경사, `GentleUpRightLow`·`GentleUpRightHigh` 오른쪽이 높은 완만한 경사의 아래·위 칸, `GentleUpLeftLow`·`GentleUpLeftHigh` 왼쪽이 높은 완만한 경사의 아래·위 칸, `HalfBlock` 반칸 블록. 0 은 빈칸이다. 값 번호는 정의가 정하고 이름으로 읽는다 |
-| Entities 레이어 | `Entities` | `Player` 플레이어 시작(레벨마다 하나까지), `Torch` 뒷벽 횃불(빈칸이고 그림과 점광원만 있다), `Entry` 디버그 워프 진입점(방마다 하나까지), `Walker`·`Turret`·`Boss`·`Dummy` 스폰 지점(엔티티 이름이 스크립트 이름, 보스는 방마다 하나까지), `CameraLock` 카메라 고정 구역(크기를 바꿀 수 있는 사각형, 아래), `Checkpoint` 체크포인트(크기를 바꿀 수 있는 사각형, 아래), `MovingPlatform` 기믹(크기를 바꿀 수 있는 사각형, 엔티티 이름이 스크립트 이름, 아래) |
+| Entities 레이어 | `Entities` | `Player` 플레이어 시작(레벨마다 하나까지), `Torch` 뒷벽 횃불(빈칸이고 그림과 점광원만 있다), `Entry` 디버그 워프 진입점(방마다 하나까지), `Walker`·`Turret`·`Boss`·`Dummy` 스폰 지점(엔티티 이름이 스크립트 이름, 보스는 방마다 하나까지), `CameraLock` 카메라 고정 구역(크기를 바꿀 수 있는 사각형, 아래), `Checkpoint` 체크포인트(크기를 바꿀 수 있는 사각형, 아래), `MovingPlatform`·`CrumblePlatform` 기믹(크기를 바꿀 수 있는 사각형, 엔티티 이름이 스크립트 이름, 아래) |
 | 레벨 필드 | `Left`·`Right`(String) | 왼쪽·오른쪽 문이 이어지는 방(레벨 이름) |
 | 레벨 필드 | `Backdrop`(String) | 원경 이름(`Backdrops` 표). 채우면 야외 방이다(`Room::backdrop`): 뒷벽 오토타일을 깔지 않아 빈칸 너머로 원경이 비친다. 표에 없는 이름이면 읽기가 실패한다 |
 | 레벨 필드 | `Dev`(Bool, 기본 false) | 개발 전용 방. `AppendLdtkRooms` 는 인자 `includeDevRooms` 가 거짓이면 이 레벨을 방 검사 없이 건너뛴다. World 는 기본으로 개발 구성에서 읽고 출시 구성에서 건너뛴다(`SetIncludeDevRooms`). 필드가 없거나 null 이면 거짓이고, Bool 이 아니면 읽기가 실패한다. 건너뛴 방을 가리키는 문은 방 연결에서 실패하므로 개발 전용 방은 다른 방의 문이 가리키지 않게 둔다 |
@@ -167,7 +168,7 @@
 - 엔티티가 놓인 칸은 엔티티 사각형의 아래 가운데 바로 위 픽셀이 든 칸이다. 기준점(pivot)·크기를 바꿔도 발이 놓인 칸이 그대로다. 그 칸은 빈칸이어야 한다(`CameraLock`·`Checkpoint`·기믹은 칸을 차지하지 않아 이 규칙 밖이다)
 - `CameraLock` 은 엔티티 사각형(기준점과 크기로 구한 왼쪽 위와 너비·높이)이 그대로 칸 단위 사각형(`Room::cameraLocks`, `tx ty w h`)이 된다. 왼쪽 위와 크기가 칸 격자(`kTileSize`)에 맞지 않으면 읽기가 실패한다. 구역은 1칸 이상이고 방 안에 들며 서로 겹치지 않아야 하고(맞닿는 것은 된다), 놓은 순서와 상관없이 위에서 아래로, 줄마다 왼쪽에서 오른쪽(왼쪽 위 칸 기준) 순서로 둔다
 - `Checkpoint` 도 엔티티 사각형이 그대로 칸 단위 사각형(`Room::checkpoints`, `tx ty w h`)이 되고 칸 격자에 맞지 않으면 읽기가 실패한다(정의의 기준점은 아래 가운데다). 사각형이 밟는 판정 구역이고, 아래 가운데(가운데 x, 아랫변)가 다시 시작 자리다(`Checkpoint::SpotX`·`SpotFeetY`). 1칸 이상이고 방 안에 들며 서로 겹치지 않아야 하고(맞닿는 것은 된다), 자리 칸(엔티티가 놓인 칸과 같은 셈으로 아래 가운데 바로 위 픽셀이 든 칸)은 빈칸, 그 아래 칸은 설 수 있는 칸(고체·원웨이·경사·반칸 블록. 가시·문·빈칸·방 아래 바깥은 안 된다)이어야 한다. 순서는 `CameraLock` 과 같다. 긴 방 안쪽에 두고 보스 방에는 두지 않는다(배치 지침이고 읽기 검사는 아니다)
-- 기믹(엔티티 이름이 `Room.cpp` 의 기믹 표 `kGimmickKinds` 에 있는 스크립트 이름)도 엔티티 사각형이 그대로 처음 자리 칸 사각형(`Room::gimmicks` 의 `GimmickSpot`, `tx ty w h`)이 되고 칸 격자에 맞지 않으면 읽기가 실패한다. Point 필드 `To` 는 경로 끝 사각형의 왼쪽 위 칸이고(크기는 처음 자리와 같다), 필드가 없거나 null 이면 경로 끝이 처음 자리다. Point 가 아니면 읽기가 실패한다. 처음 자리와 경로 끝은 1칸 이상이고 방 안에 들어야 하며, 타일·다른 기믹과 겹쳐도 된다. 순서는 `CameraLock` 과 같고(처음 자리 왼쪽 위 칸 기준) 이 순서가 띄우는 순서다. 기믹 표의 스크립트도 모듈 검사에 든다(아래)
+- 기믹(엔티티 이름이 `Room.cpp` 의 기믹 표 `kGimmickKinds` 에 있는 스크립트 이름)도 엔티티 사각형이 그대로 처음 자리 칸 사각형(`Room::gimmicks` 의 `GimmickSpot`, `tx ty w h`)이 되고 칸 격자에 맞지 않으면 읽기가 실패한다. Point 필드 `To` 는 경로 끝 사각형의 왼쪽 위 칸이고(크기는 처음 자리와 같다), 필드가 없거나 null 이면 경로 끝이 처음 자리다. Point 가 아니면 읽기가 실패한다. 경로 끝을 받는 종류는 기믹 표의 `path` 가 참인 것(`MovingPlatform`)뿐이고, 받지 않는 종류(`CrumblePlatform`, 정의에 `To` 필드가 없다)는 `To` 가 null 이 아니면 읽기가 실패한다. 처음 자리와 경로 끝은 1칸 이상이고 방 안에 들어야 하며, 타일·다른 기믹과 겹쳐도 된다. 순서는 `CameraLock` 과 같고(처음 자리 왼쪽 위 칸 기준) 이 순서가 띄우는 순서다. 기믹 표의 스크립트도 모듈 검사에 든다(아래)
 - 보스 스폰은 방마다 하나까지이고(`Room::bossSpawn`), 보스 방은 바닥 줄(맨 아래 줄)에 빈칸이 없어야 한다. 보스가 구덩이로 떨어져 잠긴 방을 풀 수 없게 되는 일을 막으려고 읽을 때 거절한다
 - 스폰·횃불은 에디터에 놓은 순서와 상관없이 위에서 아래로, 줄마다 왼쪽에서 오른쪽 순서로 둔다. 스폰 순서가 같은 틱에 띄우는 순서다
 - 스폰 엔티티 표(글자, 스크립트, 보스 여부, 캐릭터 시트 여부)는 `Room.cpp` 의 `kSpawnGlyphs` 에 있고, 시트가 없는 항목(`Dummy`)은 캐릭터 시트를 읽지 않고 그림도 임시 사각형이다.  모듈을 바꿀 때 `Player` 와 이 표·기믹 표의 스크립트가 모두 있는지 검사한다(없으면 그 모듈을 쓰지 않는다)
@@ -183,7 +184,7 @@
 테스트는 방을 텍스트로 적는다(`ParseRoom`, `World::LoadRooms`). LDtk 레벨과 같은 검사를 거쳐 같은 `Room` 이 된다. 첫 빈 줄까지가 지도(`kMinRoomTilesY` 줄 이상)이고, 그 뒤가 연결 줄이다. 끝의 빈 줄은 무시한다.
 
 - 지도는 모든 줄의 길이가 같고 너비는 `kViewTilesX` 이상이다. `#` 고체, `=` 원웨이 발판, `/` 오른쪽이 높은 경사, `\` 왼쪽이 높은 경사, `r`·`R` 오른쪽이 높은 완만한 경사의 아래·위 칸, `l`·`L` 왼쪽이 높은 완만한 경사의 아래·위 칸, `_` 반칸 블록, `^` 가시, `|` 문, `.` 빈칸, `*` 뒷벽 횃불, `P` 플레이어 시작(한 개까지), `w` `Walker`·`t` `Turret`·`B` `Boss`·`d` `Dummy` 스폰 지점, `E` 디버그 워프 진입점(한 개까지)이다
-- 연결 줄은 빈 줄이거나 `left = 방이름`·`right = 방이름`(문이 있는 쪽에만, 꼭)·`backdrop = 원경이름`(한 번까지, LDtk `Backdrop` 필드와 같다)·`lock = tx ty w h`(칸 단위 정수 넷, 여러 번, LDtk `CameraLock` 과 같다)·`checkpoint = tx ty w h`(칸 단위 정수 넷, 여러 번, LDtk `Checkpoint` 와 같다)·`gimmick = 스크립트이름 tx ty w h [toTx toTy]`(처음 자리 칸 사각형과 경로 끝 왼쪽 위 칸, 경로 끝을 빼면 처음 자리, 여러 번, LDtk 기믹 엔티티와 같다)이다. 지도 바로 뒤에 빈 줄 없이 적은 연결 줄은 지도 줄로 읽혀 줄 길이 오류가 난다
+- 연결 줄은 빈 줄이거나 `left = 방이름`·`right = 방이름`(문이 있는 쪽에만, 꼭)·`backdrop = 원경이름`(한 번까지, LDtk `Backdrop` 필드와 같다)·`lock = tx ty w h`(칸 단위 정수 넷, 여러 번, LDtk `CameraLock` 과 같다)·`checkpoint = tx ty w h`(칸 단위 정수 넷, 여러 번, LDtk `Checkpoint` 와 같다)·`gimmick = 스크립트이름 tx ty w h [toTx toTy]`(처음 자리 칸 사각형과 경로 끝 왼쪽 위 칸, 경로 끝을 빼면 처음 자리, 경로 끝은 받는 종류만, 여러 번, LDtk 기믹 엔티티와 같다)이다. 지도 바로 뒤에 빈 줄 없이 적은 연결 줄은 지도 줄로 읽혀 줄 길이 오류가 난다
 
 ## 방 전환
 
@@ -204,7 +205,7 @@
 - 원웨이 타일은 내려가는 몸통의 발이 그 틱에 윗면을 위에서 아래로 지날 때만 막는다. 옆으로는 지나가고, 아래에서 뛰어 오르면 통과한다. 잡몹의 낭떠러지 판정은 원웨이와 경사 빗면도 바닥으로 본다
 - 원웨이에서 내려가기(`DropThrough`)는 발밑 줄에 고체·경사가 없고 원웨이가 있을 때만 몸통을 `kDropNudge` 만큼 내려, 다음 물리 단계에서 그 발판을 지나 떨어지게 한다. 기믹 발판에 서 있으면 발밑 줄과 상관없이 같은 만큼 내리고 선 기믹을 놓는다
 - 기믹 발판(모양 `GimmickShape::OneWay`, 아래 "기믹")은 플레이어만 밟는다(잡몹·샷·적 탄은 지나간다). 플레이어 물리 단계는 다음 순서다
-  - 지난 물리 단계 끝에 기믹 위에 서 있었으면(`Player::gimmick`) 이번 틱 그 기믹의 이동량(`Gimmick::dx`·`dy`)을 플레이어 이동에 더해 함께 `MoveBox` 로 옮긴다. 그래서 고체에 막히면 함께 가지 못하고 밀려나 발판에서 떨어질 수 있다. 기믹 위에서는 바닥에 붙여 옮기지 않는다(바닥 붙이기는 타일 바닥에 서 있었을 때만)
+  - 지난 물리 단계 끝에 기믹 위에 서 있었고(`Player::gimmick`) 그 기믹이 아직 원웨이면 이번 틱 그 기믹의 이동량(`Gimmick::dx`·`dy`)을 플레이어 이동에 더해 함께 `MoveBox` 로 옮긴다. 충돌이 꺼진 기믹은 이동량을 더하지 않아 위에 있던 플레이어가 그 틱부터 중력으로 떨어진다. 그래서 고체에 막히면 함께 가지 못하고 밀려나 발판에서 떨어질 수 있다. 기믹 위에서는 바닥에 붙여 옮기지 않는다(바닥 붙이기는 타일 바닥에 서 있었을 때만)
   - 타일 이동 뒤 원웨이 착지 규칙으로 기믹 윗면을 본다: 가로로 겹치고, 이번 틱 발이 (기믹이 이번 틱 옮긴 만큼 되돌린) 지난 윗면 위에 있다가 지금 윗면 아래로 내려왔으면 그 윗면에 선다. 여럿이면 가장 높은 윗면이고, 그 자리에 몸통이 들지 않으면(`BoxFits`, 천장에 끼면) 서지 않는다. 같은 틱에 타일 바닥에 섰으면 타일 바닥과 같거나 낮은 윗면은 보지 않는다(같은 높이면 타일이 이긴다). 서면 발을 윗면에 붙이고 세로 속도를 0 으로, 바닥 여부를 참으로 두고 선 기믹을 기억한다
   - 아래에서 뛰어 오르면 지나간다. 뛰어서 떠나면 기믹 속도를 물려받지 않는다. 오르는 기믹은 그 경로 안의 타일 바닥에 선 플레이어를 들어 올린다
 - 플레이어 좌우 속도는 피격 밀림 → 대시 → 벽점프 밀림 → 서서 베기 → 입력 순으로 하나만 쓴다
@@ -224,13 +225,15 @@
 
 ## 기믹
 
-기믹(`Gimmick`, `Entities.h`)은 방에 놓인 움직이는 장치의 공통 값 구조체다. 종류마다 구조체를 두지 않고, 종류는 스크립트 이름과 충돌 모양(`GimmickShape`)으로 가른다. 종류 표(스크립트 이름, 모양)는 `Room.cpp` 의 `kGimmickKinds` 이고 지금은 `MovingPlatform`(원웨이 발판) 하나다.
+기믹(`Gimmick`, `Entities.h`)은 방에 놓인 움직이는 장치의 공통 값 구조체다. 종류마다 구조체를 두지 않고, 종류는 스크립트 이름으로 가르며 움직임·충돌 모양·그리기 상태는 그 스크립트가 호스트 동사로 정한다. 종류 표(스크립트 이름, 띄울 때의 충돌 모양, 그림 `GimmickArt`, 경로 끝을 받는지)는 `Room.cpp` 의 `kGimmickKinds` 이고 `MovingPlatform`(움직이는 발판)·`CrumblePlatform`(무너지는 발판) 둘이다. 둘 다 원웨이로 띄운다.
 
-- 값: 스크립트 인스턴스, 사각형 가운데·크기(월드 픽셀), 속도(px/s), 모양, 처음 자리·경로 끝 가운데, 방 데이터의 기믹 번호, 스크립트 이름, 진행 중인 이동(`WaitMoveTo` 의 목표와 빠르기), 이번 틱 이동량(`dx`·`dy`)이다
+정지한 원웨이 발판은 타일(`=`, `OneWay`)로 두고, 기믹 원웨이는 움직이거나 상태가 바뀌는 발판에만 쓴다. 타일은 잡몹·낭떠러지 판정·바닥 질의가 모두 보지만 기믹은 플레이어만 보기 때문이다.
+
+- 값: 스크립트 인스턴스, 사각형 가운데·크기(월드 픽셀), 속도(px/s), 충돌 모양, 처음 자리·경로 끝 가운데, 방 데이터의 기믹 번호, 스크립트 이름, 진행 중인 이동(`WaitMoveTo` 의 목표와 빠르기), 이번 틱 이동량(`dx`·`dy`), 그림, 보임 여부, 그리기 상태(`GimmickLook`: `Still`·`Shake`)와 그 상태로 바꾼 뒤 지난 물리 단계 수다. 띄울 때는 종류 표의 모양·그림으로 보이고 흔들리지 않는다
 - 수명: 방 전체가 단위다. 방에 들어올 때(시작, 워프·다시 읽기, 문 전환 스크롤 시작) 그 방의 기믹을 방 데이터 순서로 모두 처음 자리에 띄우고(`SpawnGimmicks`, 테이블 번호가 방 데이터 순서와 같다), 방을 떠날 때 모두 지운다(`DespawnGimmicks`). 화면 밖이어도 지우지 않는다. 쓰러졌다 다시 시작하면 지웠다가 처음 자리에 새로 띄운다. 스크립트를 다시 읽을 때도 잡몹처럼 새로 띄운다. 스크립트 모듈이 없거나 띄우지 못하면 스크립트 없이 처음 자리에 멈춘 채 둔다
 - 이동: 몸통 물리 단계 맨 앞에서 테이블 순서로 옮긴다. 진행 중인 이동이 있으면 목표 쪽으로 빠르기만큼 가고, 남은 거리가 한 틱 이동 이하이면 목표에 딱 놓고 속도를 0 으로 둔 뒤 이동을 끝낸다(넘어가지 않는다). 없으면 속도대로 간다. 지형과 부딪히지 않는다. 문 전환·히트스톱 동안은 멈춘다
-- 판정: 플레이어만 기믹과 부딪힌다(위 "물리"). `OneWay` 는 사각형 윗면이 원웨이 발판이다
-- 그리기: 칸 패스 위에 타일셋의 원웨이 발판 타일(왼쪽 끝·가운데·오른쪽 끝)을 정수 픽셀 자리에 칸 수만큼 잇고, 타일과 같은 재질로 그린다. 스크롤 중에는 옛 방 기믹의 마지막 모습을 옛 방 화면 자리에 함께 그린다. 그림을 불러오지 못하면 윗면 띠 도형으로 그린다. 판정 테두리 덧그림에서는 기믹 사각형을 분홍으로 그린다
+- 판정: 플레이어만 기믹과 부딪힌다(위 "물리"). `OneWay` 는 사각형 윗면이 원웨이 발판이고 `None` 은 아무것과도 부딪지 않는다. 판정은 충돌 모양만 보고 보임 여부와 그리기 상태는 보지 않는다
+- 그리기: 보이는 기믹을 충돌 모양과 상관없이 칸 패스 위에 그린다. 그림 조각(왼쪽 끝·가운데·오른쪽 끝)을 정수 픽셀 자리에 칸 수만큼 잇고 타일과 같은 재질로 그린다. 움직이는 발판은 타일셋의 원웨이 발판 타일, 무너지는 발판은 아틀라스의 금 간 판자다. 그리기 상태가 `Shake` 면 그 상태로 바꾼 뒤 지난 틱 수로 몇 틱마다 1픽셀씩 좌우로 번갈아 옮겨 그린다(결정적이고 판정과 상관없다). 스크롤 중에는 옛 방 기믹의 마지막 모습을 옛 방 화면 자리에 함께 그린다. 그림을 불러오지 못하면 윗면 띠 도형(무너지는 발판은 다른 색)으로 그린다. 판정 테두리 덧그림에서는 충돌 모양이 있는 기믹 사각형을 분홍으로 그린다
 
 ## 샷과 잡몹 체력
 
@@ -441,9 +444,15 @@
 | `PlaySfx(Sfx sfx)` | 전역 | 효과음을 낸다(위 "소리"). 값은 호스트 enum `Sfx` 이고 범위 밖 값은 무시한다 |
 | `obj.Home`·`obj.Target` | 기믹 | 처음 자리·경로 끝 사각형 가운데(`vec2`, 월드 픽셀) |
 | `WaitMoveTo(vec2 pos, float speed)` | 기믹 | 사각형 가운데를 `pos` 쪽으로 `speed`(px/s)로 옮기고 `pos` 에 딱 멈출 때까지 멈춘다(위 "기믹"). `speed` 가 0 이하이거나 이미 `pos` 면 바로 끝난다. 대기가 끊기면 이동을 버리고 속도를 0 으로 둔다 |
+| `SetVelocity(vec2 velocity)` | 기믹 | 속도(px/s)를 정하고 진행 중인 `WaitMoveTo` 이동을 끝낸다 |
+| `WarpHome()` | 기믹 | 처음 자리로 옮기고 속도와 진행 중인 이동을 끈다 |
+| `SetShape(GimmickShape shape)` | 기믹 | 충돌 모양(호스트 enum `GimmickShape`: `None`·`OneWay`)을 바꾼다. 범위 밖 값은 런타임 오류다 |
+| `SetVisible(bool on)` | 기믹 | 그릴지를 정한다(판정과 상관없다) |
+| `SetLook(GimmickLook look)` | 기믹 | 그리기 상태(호스트 enum `GimmickLook`: `Still`·`Shake`)를 정한다. 바뀌면 그 상태의 틱 수를 0 부터 다시 센다. 범위 밖 값은 런타임 오류다 |
+| `PlayerOnTop()` | 기믹 | 살아 있는 플레이어가 지난 물리 단계 끝에 이 기믹 윗면에 서 있었는지(`Player::gimmick`). 원웨이가 아니면 거짓 |
 | `DummyHp()` 등 `Dummy*` getter | 전역 | 표적 연습 설정을 읽는다(`DummyHp`·`DummyContactDamage`·`DummyFireMode`(호스트 enum `DummyFire`)·`DummyFireIntervalTicks`(1 이상)·`DummyShotSpeed`·`DummyShotDamage`·`DummyShotKind`(호스트 enum `ShotKind`)·`DummySpreadCount`·`DummySpreadDeg`) |
 
-self 동사는 `framework::BindSelf`, 속성은 `framework::BindObjectProperty` 로 건다. 애니메이션 동사는 시트를 읽지 않았으면 아무것도 하지 않고(`WaitAnim` 은 바로 끝난다), 시트에 없는 태그를 받으면 런타임 오류다. 그래서 `PlayAnim`·`LoopAnim` 은 `loom::HostFunction` 을 직접, `WaitAnim`·`WaitAttack` 은 `BindWait` 로 건다. `obj.Pos` 는 몸통과 기믹을 함께 받으려고 `loom::HostFunction` 을 직접 건다(둘 다 아닌 핸들은 런타임 오류). `WaitMoveTo` 도 `BindWait` 로 건다. 표준 라이브러리(`loom::AddStandardLibrary`)를 먼저 등록한다. 표준 라이브러리의 스크립트 난수(`RandomInt` 등)는 `Reset` 이 `SetSeed` 로 정한 시드로 되돌리고, 쓰러진 뒤 다시 시작할 때는 수열을 이어 간다. 실행 파일은 시작할 때와 리셋할 때 새 시드를 넣고, 테스트·캡처는 기본 시드로 고정한다.
+self 동사는 `framework::BindSelf`, 속성은 `framework::BindObjectProperty` 로 건다. 애니메이션 동사는 시트를 읽지 않았으면 아무것도 하지 않고(`WaitAnim` 은 바로 끝난다), 시트에 없는 태그를 받으면 런타임 오류다. 그래서 `PlayAnim`·`LoopAnim` 은 `loom::HostFunction` 을 직접, `WaitAnim`·`WaitAttack` 은 `BindWait` 로 건다. `obj.Pos` 는 몸통과 기믹을 함께 받으려고 `loom::HostFunction` 을 직접 건다(둘 다 아닌 핸들은 런타임 오류). 기믹 self 동사(`WaitMoveTo`·`SetVelocity`·`WarpHome`·`SetShape`·`SetVisible`·`SetLook`·`PlayerOnTop`)는 기믹이 아닌 스크립트가 부르면 아무것도 하지 않고 런타임 오류(`<이름> 는 기믹 스크립트에서만 부를 수 있다`)이고, `WaitMoveTo` 는 `BindWait`, 나머지는 `loom::HostFunction` 으로 직접 건다. 플레이어·잡몹 self 동사(`BindSelf`)는 대상이 아닌 스크립트(기믹 포함)가 부르면 오류 없이 아무것도 하지 않는다. 표준 라이브러리(`loom::AddStandardLibrary`)를 먼저 등록한다. 표준 라이브러리의 스크립트 난수(`RandomInt` 등)는 `Reset` 이 `SetSeed` 로 정한 시드로 되돌리고, 쓰러진 뒤 다시 시작할 때는 수열을 이어 간다. 실행 파일은 시작할 때와 리셋할 때 새 시드를 넣고, 테스트·캡처는 기본 시드로 고정한다.
 
 ## 스크립트
 
@@ -456,7 +465,7 @@ self 동사는 `framework::BindSelf`, 속성은 `framework::BindObjectProperty` 
 | `Scripts/Enemies/` | 잡몹(`Walker`·`Turret`) |
 | `Scripts/Bosses/` | 보스(`Boss`) |
 | `Scripts/Practice/` | 연습 방 전용(`Dummy`) |
-| `Scripts/Gimmicks/` | 기믹(`MovingPlatform`) |
+| `Scripts/Gimmicks/` | 기믹(`MovingPlatform`·`CrumblePlatform`) |
 
 - `Player`: `Ground`·`Dashing`·`Slash1`·`Slash2`·`Slash3`·`DashSlash`·`ChargeSlash`·`Air`·`AirSlash`·`WallSlide`·`WallSlash`·`Hurt` 상태
   - 누른 점프를 몇 틱 기억했다가(점프 버퍼) 땅에 닿으면 뛰고 벽에 붙으면 벽점프한다. 키를 떼면 `CutJump` 한다
@@ -481,6 +490,7 @@ self 동사는 `framework::BindSelf`, 속성은 `framework::BindObjectProperty` 
   - `Enrage`: 잠시 막기를 켜고(샷을 튕겨 낸다) 몸부림친 뒤 `Phase2` 로 간다
   - `Phase2`: 두 트랙이 동시에 돈다. 한쪽은 연속 뛰어들기, 다른 쪽은 360도 8방향 링 탄이다. 두 트랙이 끝나면 `Phase2` 로 다시 들어가 되풀이한다
 - `MovingPlatform`: 처음 자리에서 잠깐 멈췄다가(`PAUSE`) 경로 끝까지 `WaitMoveTo` 로 가고(`SPEED`), 다시 멈췄다가 처음 자리로 돌아오기를 되풀이한다
+- `CrumblePlatform`: `Idle` 에서 `PlayerOnTop` 이면 `Crumble` 로 간다. `Crumble` 은 흔들리다가(`SetLook(Shake)`, `SHAKE`) 충돌을 끄고(`SetShape(None)`) 아래로 떨어지고(`SetVelocity`, `FALL_SPEED`), `FALL` 뒤 멈춰 숨긴다(`SetVisible(false)`). `REGROW` 뒤 처음 자리로 옮겨(`WarpHome`) 원웨이로 다시 보이고 `Idle` 로 돌아간다. 흔들리기 시작한 뒤에는 플레이어가 떠나도 끝까지 간다. 충돌을 끈 틱에 위에 서 있던 플레이어는 함께 실려 가지 않고 떨어진다(위 "물리")
 - `Attacks.loom`: 잡몹·보스가 같이 쓰는 사격 패턴(`FireSpread`: 목표 쪽을 가운데로 정해진 간격의 같은 종류 탄 여러 발을 `Shoot` 한다)
 
 ## 입력과 개발 기능

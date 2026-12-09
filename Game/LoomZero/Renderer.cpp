@@ -38,6 +38,7 @@ constexpr Color kWall{78, 84, 120, 255};
 constexpr Color kWallTop{136, 146, 196, 255};
 constexpr Color kSpikeShape{214, 220, 236, 255};
 constexpr Color kOneWay{170, 132, 92, 255};
+constexpr Color kCrumble{224, 120, 47, 255};
 constexpr Color kDoorPost{52, 56, 84, 255};
 constexpr Color kShutter{196, 176, 96, 255};
 constexpr Color kShutterLocked{200, 72, 72, 255};
@@ -295,7 +296,9 @@ void DrawHitBoxes(const World& world, const View& view) {
         DrawCircleLines(ScreenX(shot.x, view), ScreenY(shot.y, view), shot.radius, kHitEnemyShot);
     }
     for (const Gimmick& g : world.Gimmicks()) {
-        DrawBoxOutline(g, view, kHitGimmick);
+        if (g.shape != GimmickShape::None) {
+            DrawBoxOutline(g, view, kHitGimmick);
+        }
     }
 }
 
@@ -339,12 +342,23 @@ void DrawRoomShapes(const World& world, int roomIndex, const View& view) {
     }
 }
 
-// 원웨이 기믹을 원웨이 칸 도형처럼 윗변 띠로 칠한다
+// 흔들리는 기믹(GimmickLook::Shake)을 좌우로 떠는 픽셀 오프셋. 그리기 상태를 바꾼 뒤 지난 틱 수(lookTicks)로 kShakePeriod 틱마다
+// +1·-1 을 오가므로 결정적이다
+constexpr int kShakePeriod = 2;
+int GimmickShakeX(const Gimmick& g) {
+    if (g.look != GimmickLook::Shake) {
+        return 0;
+    }
+    return (g.lookTicks / kShakePeriod) % 2 == 0 ? 1 : -1;
+}
+
+// 보이는 기믹을 원웨이 칸 도형처럼 윗변 띠로 칠한다(무너지는 발판은 다른 색)
 template <typename Gimmicks>
 void DrawGimmickShapes(const Gimmicks& gimmicks, const View& view) {
     for (const Gimmick& g : gimmicks) {
-        if (g.shape == GimmickShape::OneWay) {
-            DrawRectangle(ScreenX(Left(g), view), ScreenY(Top(g), view), static_cast<int>(g.w), 5, kOneWay);
+        if (g.visible) {
+            DrawRectangle(ScreenX(Left(g), view) + GimmickShakeX(g), ScreenY(Top(g), view), static_cast<int>(g.w), 5,
+                          g.art == GimmickArt::CrumblePlatform ? kCrumble : kOneWay);
         }
     }
 }
@@ -779,7 +793,9 @@ void DrawRoom(const SpriteSheet& sheet, const World& world, int roomIndex, const
     framework::ResetSpriteMaterial();
 }
 
-// 원웨이 기믹을 사각형 맨 윗줄 칸마다 원웨이 끝 조각(왼쪽 끝·가운데·오른쪽 끝, AutoFrontTiles 와 같은 규칙)으로 칸 패스 재질로 그린다.
+// 보이는 기믹(visible)을 사각형 맨 윗줄 칸마다 끝 조각(왼쪽 끝·가운데·오른쪽 끝, AutoFrontTiles 와 같은 규칙)으로 칸 패스 재질로 그린다.
+// 그림(GimmickArt)은 움직이는 발판이 타일셋의 원웨이 발판 타일, 무너지는 발판이 아틀라스의 금 간 판자이고, 충돌 모양과 상관없이 그린다
+// (무너져 떨어지는 동안도 그린다). 흔들리면 GimmickShakeX 만큼 옆으로 옮겨 그린다.
 // 그림 왼쪽 위는 사각형 왼쪽 위를 정수 픽셀로 반올림한 자리라서 윗면에 선 몸통의 발(DrawnFootY)과 같은 줄에 온다
 template <typename Gimmicks>
 void DrawGimmicks(const SpriteSheet& sheet, const Gimmicks& gimmicks, const View& view) {
@@ -790,18 +806,24 @@ void DrawGimmicks(const SpriteSheet& sheet, const Gimmicks& gimmicks, const View
     tiles.rimWidth = kTileRimWidth;
     framework::SetSpriteMaterial(tiles);
     for (const Gimmick& g : gimmicks) {
-        if (g.shape != GimmickShape::OneWay) {
+        if (!g.visible) {
             continue;
         }
-        const int x = ScreenX(Left(g), view);
+        const int x = ScreenX(Left(g), view) + GimmickShakeX(g);
         const int y = ScreenY(Top(g), view);
         const int columns = std::max(1, static_cast<int>(std::lround(g.w / static_cast<float>(kTileSize))));
         if (x + columns * kTileSize <= 0 || x >= view.w || y + kTileSize <= 0 || y >= view.h) {
             continue;
         }
         for (int i = 0; i < columns; ++i) {
-            const tileset::Tile& tile = i == 0 ? tileset::kPlatformLeft : (i == columns - 1 ? tileset::kPlatformRight : tileset::kPlatformMid);
-            sheet.DrawTileId(tile.id, x + i * kTileSize, y);
+            const int edge = i == 0 ? 0 : (i == columns - 1 ? 2 : 1);
+            if (g.art == GimmickArt::CrumblePlatform) {
+                const atlas::Sprite& piece = edge == 0 ? atlas::kCrumbleLeft : (edge == 2 ? atlas::kCrumbleRight : atlas::kCrumbleMid);
+                sheet.Draw(piece, x + i * kTileSize, y);
+            } else {
+                const tileset::Tile& tile = edge == 0 ? tileset::kPlatformLeft : (edge == 2 ? tileset::kPlatformRight : tileset::kPlatformMid);
+                sheet.DrawTileId(tile.id, x + i * kTileSize, y);
+            }
         }
     }
     framework::ResetSpriteMaterial();
