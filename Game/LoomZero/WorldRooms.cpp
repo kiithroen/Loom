@@ -96,9 +96,8 @@ void World::BeginScroll() {
     b.x += t.prevOffsetX;
     b.y += t.prevOffsetY;
     t.startX = b.x;
-    // 들어온 문 바로 안쪽: 몸통 왼쪽이 왼쪽 문 칸의 오른쪽 면에, 또는 몸통 오른쪽이 오른쪽 문 칸의 왼쪽 면에 닿는 자리
-    t.endX = t.side > 0 ? framework::CenterFromMinEdge(TileOrigin(1), b.w)
-                        : framework::CenterFromMaxEdge(TileOrigin(to.width - 1), b.w);
+    // 들어온 문 바로 안쪽(오른쪽 문으로 나가면 새 방의 왼쪽 문)
+    t.endX = to.DoorEntryX(-t.side, b.w);
     t.startCameraX = static_cast<float>(CameraX()) + t.prevOffsetX;
     t.startCameraY = static_cast<float>(CameraY()) + t.prevOffsetY;
     // 끝 화면을 정하며 고정 구역 상태도 들어와 멈출 자리로 맞춰 둔다. 전환 중에는 선행 오프셋이 그대로이므로 닫힘 끝의 UpdateCamera 와

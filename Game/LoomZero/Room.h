@@ -213,6 +213,9 @@ struct Room {
     framework::TileGrid Grid() const;
     // side 쪽 문. 없으면 nullptr
     const Door* DoorOn(int side) const;
+    // side 쪽 문으로 들어온 너비 bodyW 몸통이 걸어 들어와 멈추는 몸통 가운데 x. 몸통 왼쪽이 왼쪽 문 칸의 오른쪽 면에, 또는 몸통 오른쪽이
+    // 오른쪽 문 칸의 왼쪽 면에 닿는 자리다. 문 전환·문 앞 워프·다시 시작 자리 검사가 함께 쓴다
+    float DoorEntryX(int side, float bodyW) const;
     // 월드 점 (x, y) 가 든 카메라 고정 구역의 인덱스. 구역은 [왼쪽, 오른쪽)·[위, 아래) 라 맞닿은 구역에도 한 점은 하나에만 든다. 없으면 -1
     int CameraLockAt(float x, float y) const;
     float PixelWidth() const { return static_cast<float>(width * kTileSize); }
@@ -276,5 +279,11 @@ int SpikeOrientation(const Room& room, int tx, int ty);
 // 방 묶음의 문 연결을 확인하고 targetRoom 을 채운다. 시작점이 있는 방은 정확히 하나여야 하고(시작점이 없는 방은 문이 없으면 어느 방과도 이어지지 않아도 된다), 문이 가리키는 방은 묶음에 있어야 하며,
 // 그 방의 반대쪽 문이 같은 칸 수를 차지하고(높이는 달라도 된다) 이 방을 가리켜야 한다. start 에 시작 방 인덱스를 돌려준다
 bool LinkRooms(std::vector<Room>& rooms, int& start, std::string& error);
+
+// 플레이어가 놓일 수 있는 자리마다 그 자리에 선 지형 몸통(너비 bodyW, 높이 bodyH, 몸통 가운데가 자리 x, 발이 자리 높이)이 띄울 때 Solid 인
+// 기믹 종류의 처음 자리 사각형과 넓이 있게 겹치면 방 이름·자리·기믹 번호를 밝힌 오류로 실패한다. 자리는 시작점, 디버그 진입점,
+// 체크포인트의 다시 시작 자리(SpotX·SpotFeetY), 문으로 들어와 멈추는 자리(DoorEntryX, 발은 문 아래끝)다. 문으로는 문 높이 안 어디로든
+// 들어오므로 문 자리는 문 첫 줄 위(몸통이 더 길면 몸통 머리)부터 문 아래끝까지를 세로로 본다. World 가 방 묶음을 받을 때 부른다
+bool CheckSpawnSpotsClear(const std::vector<Room>& rooms, float bodyW, float bodyH, std::string& error);
 
 }  // namespace loomzero

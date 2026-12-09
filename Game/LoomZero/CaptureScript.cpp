@@ -134,10 +134,8 @@ bool WarpToDoor(loomzero::World& world, std::string_view name, int side) {
         if (door == nullptr) {
             continue;
         }
-        // 몸통 옆면을 문 칸의 안쪽 면에, 발을 문 아래끝 바로 아래 칸의 윗면에 둔다
-        const float w = loomzero::kTuning.playerWidth;
-        const float x = side < 0 ? framework::CenterFromMinEdge(framework::TileOrigin(1, loomzero::kTileSize), w)
-                                 : framework::CenterFromMaxEdge(framework::TileOrigin(room.width - 1, loomzero::kTileSize), w);
+        // 몸통 옆면을 문 칸의 안쪽 면에(문 전환이 걸어 들이는 자리), 발을 문 아래끝 바로 아래 칸의 윗면에 둔다
+        const float x = room.DoorEntryX(side, loomzero::kTuning.playerWidth);
         const float feet = framework::TileOrigin(door->ty1 + 1, loomzero::kTileSize);
         world.WarpTo(static_cast<int>(i), x, feet - loomzero::kTuning.playerHeight * 0.5f);
         return true;

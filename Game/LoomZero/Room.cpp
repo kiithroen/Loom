@@ -10,6 +10,7 @@
 #include "AtlasLayout.h"
 #include "Backdrop.h"
 #include "Framework/Ldtk.h"
+#include "Framework/WorldSpace.h"
 
 namespace loomzero {
 
@@ -577,6 +578,11 @@ const Door* Room::DoorOn(int side) const {
         }
     }
     return nullptr;
+}
+
+float Room::DoorEntryX(int side, float bodyW) const {
+    return side < 0 ? framework::CenterFromMinEdge(framework::TileOrigin(1, kTileSize), bodyW)
+                    : framework::CenterFromMaxEdge(framework::TileOrigin(width - 1, kTileSize), bodyW);
 }
 
 int Room::CameraLockAt(float x, float y) const {
@@ -1156,6 +1162,54 @@ bool LinkRooms(std::vector<Room>& rooms, int& start, std::string& error) {
                 return false;
             }
             door.targetRoom = target;
+        }
+    }
+    return true;
+}
+
+bool CheckSpawnSpotsClear(const std::vector<Room>& rooms, float bodyW, float bodyH, std::string& error) {
+    // 자리 하나: 오류 문구용 이름과 몸통이 차지할 수 있는 세로 구간(발은 bottom)
+    struct Spot {
+        std::string what;
+        float x = 0.0f;
+        float top = 0.0f;
+        float bottom = 0.0f;
+    };
+    const auto origin = [](int tile) { return framework::TileOrigin(tile, kTileSize); };
+    for (const Room& room : rooms) {
+        std::vector<Spot> spots;
+        if (room.hasStart) {
+            const float feet = origin(room.playerTy + 1);
+            spots.push_back({"시작점 " + CellText(room.playerTx, room.playerTy), framework::TileCenter(room.playerTx, kTileSize), feet - bodyH, feet});
+        }
+        if (room.entryTx >= 0) {
+            const float feet = origin(room.entryTy + 1);
+            spots.push_back({"진입점 " + CellText(room.entryTx, room.entryTy), framework::TileCenter(room.entryTx, kTileSize), feet - bodyH, feet});
+        }
+        for (const Checkpoint& cp : room.checkpoints) {
+            spots.push_back({"체크포인트 " + RectText(cp) + " 의 다시 시작 자리", cp.SpotX(), cp.SpotFeetY() - bodyH, cp.SpotFeetY()});
+        }
+        for (const Door& door : room.doors) {
+            const float feet = origin(door.ty1 + 1);
+            spots.push_back({std::string(SideName(door.side)) + " 문으로 들어와 멈추는 자리", room.DoorEntryX(door.side, bodyW),
+                             std::min(origin(door.ty0), feet - bodyH), feet});
+        }
+        for (const Spot& spot : spots) {
+            const float left = spot.x - bodyW * 0.5f;
+            const float right = spot.x + bodyW * 0.5f;
+            for (size_t i = 0; i < room.gimmicks.size(); ++i) {
+                const GimmickSpot& g = room.gimmicks[i];
+                const GimmickKind* kind = FindGimmickKind(g.script);
+                if (kind == nullptr || kind->shape != GimmickShape::Solid) {
+                    continue;
+                }
+                // 맞닿기만 한 것은 겹침이 아니다(넓이가 있어야 한다)
+                if (left < origin(g.tx + g.w) && origin(g.tx) < right && spot.top < origin(g.ty + g.h) && origin(g.ty) < spot.bottom) {
+                    error = room.name + ": " + spot.what + " 에 선 플레이어 몸통이 기믹 " + std::to_string(i) + " " + g.script + " " + RectText(g) +
+                            " 와 겹친다";
+                    return false;
+                }
+            }
         }
     }
     return true;

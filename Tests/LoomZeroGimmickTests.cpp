@@ -1,5 +1,5 @@
 // LoomZero 기믹 테스트: 방 데이터(방 텍스트·LDtk)의 기믹, 움직이는 발판의 오가기·태우기·올라서기·내려가기·벽 밀림, 무너지는 발판, 부서지는 벽(칸 덮어쓰기·막기·샷·베기),
-// 다시 시작과 문 전환의 기믹 수명, 기믹 동사의 대상 검사
+// 다시 시작과 문 전환의 기믹 수명, 기믹 동사의 대상 검사, 플레이어가 놓이는 자리와 고체 기믹의 겹침 검사
 
 #include "LoomZeroTestSupport.h"
 
@@ -1437,6 +1437,103 @@ bool RunSolidShapeRulesTest(std::string& reason) {
     return true;
 }
 
+// --- 다시 시작 자리와 고체 기믹 ---
+
+// 시작점(2번째 열)·진입점(12번째 열)·체크포인트(7번째 열)·오른쪽 문(5~8번째 줄)이 있는 방 A 와 그 문으로 이어진 방 B
+constexpr std::string_view kSpotRoomA =
+    "####################\n"
+    "#..................#\n"
+    "#..................#\n"
+    "#..................#\n"
+    "#..................#\n"
+    "#..................|\n"
+    "#..................|\n"
+    "#..................|\n"
+    "#.P.........E......|\n"
+    "####################\n"
+    "\n"
+    "right = B\n"
+    "checkpoint = 7 5 1 4\n";
+constexpr std::string_view kSpotRoomB =
+    "####################\n"
+    "#..................#\n"
+    "#..................#\n"
+    "#..................#\n"
+    "#..................#\n"
+    "|..................#\n"
+    "|..................#\n"
+    "|..................#\n"
+    "|..................#\n"
+    "####################\n"
+    "\n"
+    "left = A\n";
+
+// 방 A 의 (tx, ty) 칸 하나를 덮는 부서지는 벽 줄
+std::string SpotWall(int tx, int ty) { return "gimmick = BreakableWall " + std::to_string(tx) + " " + std::to_string(ty) + " 1 1\n"; }
+
+// 다시 시작 자리 검사를 지나는 World 읽기. 방 텍스트 묶음(ldtk 가 참이면 같은 방을 LDtk 프로젝트로 옮긴 것)을 읽어 본다
+bool LoadSpotRooms(const std::string& a, bool ldtk, std::string& err) {
+    loomzero::World world;
+    err.clear();
+    if (ldtk) {
+        return world.LoadLdtkRooms("test.ldtk", LdtkProjectJson({LdtkLevelFromText("A", a), LdtkLevelFromText("B", kSpotRoomB)}), err);
+    }
+    return world.LoadRooms({{"A", a}, {"B", std::string(kSpotRoomB)}}, err);
+}
+
+// 플레이어가 놓이는 자리(시작점·진입점·체크포인트 다시 시작 자리·문으로 들어와 멈추는 자리)에 선 몸통과 고체 기믹이 겹치는 방은 자리를 밝힌
+// 오류로 읽지 않는다(방 텍스트와 LDtk 가 같다). 벽을 몸통이 닿지 않는 옆 칸(튜닝 플레이어 너비로 정한다)으로 비키면 읽는다.
+// 문으로는 문 높이 안 어디로든 들어오므로 문 첫 줄의 벽도 거절한다
+bool RunSpawnSpotSolidTest(std::string& reason) {
+    loomzero::Room a;
+    std::string err;
+    if (!loomzero::ParseRoom("A", kSpotRoomA, a, err) || a.checkpoints.size() != 1 || a.DoorOn(1) == nullptr || a.entryTx < 0) {
+        reason = "검사 배치가 틀렸다: 방 A 를 읽지 못했거나 체크포인트·오른쪽 문·진입점이 없다(" + err + ")";
+        return false;
+    }
+    const float w = kTuning.playerWidth;
+    const loomzero::Checkpoint& cp = a.checkpoints.front();
+    const loomzero::Door& door = *a.DoorOn(1);
+    const float doorX = a.DoorEntryX(door.side, w);
+    const auto cell = [](int tx, int ty) { return "(" + std::to_string(tx) + ", " + std::to_string(ty) + ")"; };
+    // 자리 몸통 가운데 x, 벽을 놓을 줄, 오류 문구의 자리 이름, 비킬 쪽(1 오른쪽, -1 왼쪽)
+    struct Case {
+        float x;
+        int row;
+        std::string what;
+        int clearSide;
+    };
+    const Case cases[] = {
+        {framework::TileCenter(a.playerTx, kTileSize), a.playerTy, "시작점 " + cell(a.playerTx, a.playerTy), 1},
+        {framework::TileCenter(a.entryTx, kTileSize), a.entryTy, "진입점 " + cell(a.entryTx, a.entryTy), 1},
+        {cp.SpotX(), cp.ty + cp.h - 1,
+         "체크포인트 (" + std::to_string(cp.tx) + ", " + std::to_string(cp.ty) + ", " + std::to_string(cp.w) + ", " + std::to_string(cp.h) + ") 의 다시 시작 자리",
+         1},
+        {doorX, door.ty1, "오른쪽 문으로 들어와 멈추는 자리", -1},
+        {doorX, door.ty0, "오른쪽 문으로 들어와 멈추는 자리", -1},
+    };
+    for (const Case& c : cases) {
+        // 자리 x 가 든 칸은 발 바로 위 줄이든 문 첫 줄이든 몸통과 넓이 있게 겹친다
+        const int tx = static_cast<int>(std::floor(c.x / static_cast<float>(kTileSize)));
+        const std::string expected =
+            "A: " + c.what + " 에 선 플레이어 몸통이 기믹 0 BreakableWall (" + std::to_string(tx) + ", " + std::to_string(c.row) + ", 1, 1) 와 겹친다";
+        for (bool ldtk : {false, true}) {
+            if (LoadSpotRooms(std::string(kSpotRoomA) + SpotWall(tx, c.row), ldtk, err) || err != expected) {
+                reason = std::string(ldtk ? "LDtk" : "방 텍스트") + ": " + c.what + " 에 겹친 벽을 받아들였거나 오류가 다르다(" + err + ")";
+                return false;
+            }
+        }
+        // 몸통 옆면에 닿거나 떨어진 첫 칸
+        const int clearTx = c.clearSide > 0 ? static_cast<int>(std::ceil((c.x + w * 0.5f) / static_cast<float>(kTileSize)))
+                                            : static_cast<int>(std::floor((c.x - w * 0.5f) / static_cast<float>(kTileSize))) - 1;
+        if (!LoadSpotRooms(std::string(kSpotRoomA) + SpotWall(clearTx, c.row), false, err)) {
+            reason = c.what + " 옆 칸 " + cell(clearTx, c.row) + " 으로 비킨 벽을 거절했다(" + err + ")";
+            return false;
+        }
+    }
+    return true;
+}
+
 }  // namespace
 
 void RunLoomZeroGimmickTests(int& passed, int& failed) {
@@ -1464,4 +1561,5 @@ void RunLoomZeroGimmickTests(int& passed, int& failed) {
     RunTest("LoomZero/breakable_respawn", RunBreakableRespawnTest, passed, failed);
     RunTest("LoomZero/breakable_door_reentry", RunBreakableDoorReentryTest, passed, failed);
     RunTest("LoomZero/solid_shape_rules", RunSolidShapeRulesTest, passed, failed);
+    RunTest("LoomZero/spawn_spot_solid", RunSpawnSpotSolidTest, passed, failed);
 }

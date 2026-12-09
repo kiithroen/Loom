@@ -140,7 +140,7 @@ bool World::LoadSprites(const std::filesystem::path& dir, std::string& error, lo
 
 bool World::SetRooms(std::vector<Room> next, std::string& error) {
     int start = -1;
-    if (!LinkRooms(next, start, error)) {
+    if (!LinkRooms(next, start, error) || !CheckSpawnSpotsClear(next, kTuning.playerWidth, kTuning.playerHeight, error)) {
         return false;
     }
     if (next == rooms_) {

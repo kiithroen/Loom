@@ -50,10 +50,10 @@ void World::WarpToRoom(int roomIndex) {
         x = framework::TileCenter(room.playerTx, kTileSize);
         feetY = TileOrigin(room.playerTy + 1);
     } else if (const Door* door = room.DoorOn(-1)) {
-        x = framework::CenterFromMinEdge(TileOrigin(1), bodyW);
+        x = room.DoorEntryX(-1, bodyW);
         feetY = TileOrigin(door->ty1 + 1);
     } else if (const Door* door = room.DoorOn(1)) {
-        x = framework::CenterFromMaxEdge(TileOrigin(room.width - 1), bodyW);
+        x = room.DoorEntryX(1, bodyW);
         feetY = TileOrigin(door->ty1 + 1);
     }
     WarpTo(roomIndex, x, feetY - kTuning.playerHeight * 0.5f);
