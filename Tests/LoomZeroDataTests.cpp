@@ -658,6 +658,85 @@ bool RunLdtkTileErrorsTest(std::string& reason) {
     return true;
 }
 
+// 플레이어가 설 수 있는 칸(빈칸이고 바로 아래가 고체·원웨이·경사·반칸 블록, 문·가시는 아니다) 가운데 그 칸부터 위로 막히지 않은 칸
+// (빈칸·원웨이)이 need 칸보다 적은 칸을 위 줄부터, 줄마다 왼쪽부터 "방 (x, y)" 꼴로 모은다. 위로 방 밖까지 트였으면 낮지 않다.
+// 원웨이 발판은 밑을 지나갈 수 있어 막지 않는다
+std::vector<std::string> LowHeadroomSpots(const loomzero::Room& room, int need) {
+    using framework::TileShape;
+    const auto passable = [&room](int tx, int ty) {
+        const TileShape shape = room.ShapeAt(tx, ty);
+        return shape == TileShape::Empty || shape == TileShape::OneWay;
+    };
+    std::vector<std::string> out;
+    for (int ty = 0; ty + 1 < room.height; ++ty) {
+        for (int tx = 0; tx < room.width; ++tx) {
+            if (room.ShapeAt(tx, ty) != TileShape::Empty || room.ShapeAt(tx, ty + 1) == TileShape::Empty || room.IsDoor(tx, ty + 1) ||
+                room.IsSpike(tx, ty + 1)) {
+                continue;
+            }
+            int y = ty;
+            while (y >= 0 && passable(tx, y)) {
+                --y;
+            }
+            if (y >= 0 && ty - y < need) {
+                out.push_back(room.name + " (" + std::to_string(tx) + ", " + std::to_string(ty) + ")");
+            }
+        }
+    }
+    return out;
+}
+
+// 방 묶음의 설 수 있는 자리는 모두 플레이어 몸통이 드는 칸 수만큼 위가 비었다(원웨이 발판 밑은 지나갈 수 있다).
+// 검사 함수는 블록 위·아래로 두 칸이 안 되는 자리를 넣은 시험 방에서 그 자리만 잡는지 먼저 본다
+bool RunRoomHeadroomTest(std::string& reason) {
+    const int need = static_cast<int>(std::ceil(kTuning.playerHeight / static_cast<float>(kTileSize)));
+    loomzero::Room probe;
+    std::string err;
+    const std::string_view probeText =
+        "####################\n"
+        "#..................#\n"
+        "#...#####..........#\n"
+        "#..................#\n"
+        "#...#####...=====..#\n"
+        "#..................#\n"
+        "#..................#\n"
+        "#..................#\n"
+        "#.P................#\n"
+        "####################\n";
+    if (need != 3) {
+        reason = "검사 배치가 틀렸다: 시험 방은 몸통이 세 칸에 드는 것을 전제로 그렸다";
+        return false;
+    }
+    if (!loomzero::ParseRoom("probe", std::string(probeText), probe, err)) {
+        reason = err;
+        return false;
+    }
+    std::vector<std::string> expected;
+    for (const int ty : {1, 3}) {
+        for (int tx = 4; tx <= 8; ++tx) {
+            expected.push_back("probe (" + std::to_string(tx) + ", " + std::to_string(ty) + ")");
+        }
+    }
+    if (LowHeadroomSpots(probe, need) != expected) {
+        reason = "시험 방에서 머리 위가 낮은 자리를 블록 위 두 줄만 정확히 잡지 못했다";
+        return false;
+    }
+    loomzero::World world;
+    if (!world.LoadScripts(fs::path(LOOM_LOOMZERO_DIR) / "Scripts", err) ||
+        !world.LoadRoomDirectory(fs::path(LOOM_LOOMZERO_DIR) / "Rooms", err)) {
+        reason = err;
+        return false;
+    }
+    for (const loomzero::Room& room : world.Rooms()) {
+        const std::vector<std::string> low = LowHeadroomSpots(room, need);
+        if (!low.empty()) {
+            reason = "머리 위가 " + std::to_string(need) + " 칸이 안 되는 자리가 있다: " + low.front() + " 외 " + std::to_string(low.size() - 1) + " 곳";
+            return false;
+        }
+    }
+    return true;
+}
+
 bool RunLdtkSampleProjectTest(std::string& reason) {
     // 샘플 방 묶음(Rooms/*.ldtk)이 읽히고 문 연결 검사를 통과하며, 시작 방에서 시작한다. 체크포인트 배치도 본다
     loomzero::World world;
@@ -1701,6 +1780,7 @@ void RunLoomZeroDataTests(int& passed, int& failed) {
     RunTest("LoomZero/ldtk_tile_layers", RunLdtkTileLayersTest, passed, failed);
     RunTest("LoomZero/ldtk_tile_errors", RunLdtkTileErrorsTest, passed, failed);
     RunTest("LoomZero/ldtk_sample_project", RunLdtkSampleProjectTest, passed, failed);
+    RunTest("LoomZero/room_headroom", RunRoomHeadroomTest, passed, failed);
     RunTest("LoomZero/sprites_load", RunSpritesLoadTest, passed, failed);
     RunTest("LoomZero/sprite_sheet_errors", RunSpriteSheetErrorsTest, passed, failed);
     RunTest("LoomZero/player_anim_tags", RunPlayerAnimTagsTest, passed, failed);
