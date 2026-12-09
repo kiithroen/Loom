@@ -37,12 +37,16 @@ fun registerSyncAssetTask(game: LoomGame, targetSubdir: String, extensions: List
             val targetDir = outDir.get().asFile
             targetDir.deleteRecursively()
             targetDir.mkdirs()
-            val files = srcDir.listFiles { f -> f.isFile && f.extension in extensions }
-                ?.sortedBy { it.name }
-                ?: emptyList()
-            files.forEach { it.copyTo(file("$targetDir/${it.name}"), overwrite = true) }
+            // 하위 폴더까지 상대 경로('/' 구분) 순서로 모은다. 데스크톱 loom::ReadFolderFiles 와 같은 순서이고 점으로 시작하는 폴더는 건너뛴다
+            val names = srcDir.walkTopDown()
+                .onEnter { it == srcDir || !it.name.startsWith(".") }
+                .filter { it.isFile && it.extension in extensions }
+                .map { it.relativeTo(srcDir).invariantSeparatorsPath }
+                .sorted()
+                .toList()
+            names.forEach { file("$srcDir/$it").copyTo(file("$targetDir/$it"), overwrite = true) }
             file("$targetDir/manifest.txt").writeText(
-                files.joinToString("\n") { it.name } + if (files.isNotEmpty()) "\n" else ""
+                names.joinToString("\n") + if (names.isNotEmpty()) "\n" else ""
             )
         }
     }

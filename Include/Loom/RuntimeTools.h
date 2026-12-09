@@ -8,6 +8,7 @@
 #include <string_view>
 #include <vector>
 
+#include "Loom/FolderList.h"
 #include "Loom/Host.h"
 #include "Loom/Scheduler.h"
 
@@ -38,19 +39,19 @@ std::string DescribeTrackWait(const TrackSnapshot& snapshot);
 // 깊으면 맨 위와 맨 아래 몇 단만 남기고 가운데를 줄인다)과 난 곳(스크립트 인스턴스와 상태)을 두 칸 들여 적는다. 끝에 줄바꿈은 없다
 std::string FormatRuntimeError(const Diagnostic& d);
 
-// 폴더에서 읽은 파일 하나. name 은 확장자를 포함한 파일 이름, text 는 바이트 그대로의 내용이다
+// 폴더에서 읽은 파일 하나. name 은 읽은 폴더 기준 상대 경로(구분자 '/', 확장자 포함, 바로 아래 파일이면 파일 이름), text 는 바이트 그대로의 내용이다
 struct FolderFile {
     std::string name;
     std::string text;
 };
 
-// dir 바로 아래에서 확장자가 ext(".loom" 처럼 점 포함)인 일반 파일을 파일 이름 오름차순으로 모두 읽어 out 을 채운다.
-// 디렉터리 순회 순서에 기대지 않으므로 결과 순서가 결정적이다. 폴더가 없거나 순회·읽기에 실패하거나 파일이 하나도 없으면
+// dir 와 그 하위 폴더에서 확장자가 ext(".loom" 처럼 점 포함)인 일반 파일을 상대 경로(FolderFile::name) 오름차순으로 모두 읽어 out 을 채운다.
+// 디렉터리 순회 순서에 기대지 않으므로 결과 순서가 결정적이다. 이름이 점으로 시작하는 하위 폴더는 건너뛴다. 폴더가 없거나 순회·읽기에 실패하거나 파일이 하나도 없으면
 // error 에 noun(예: "스크립트")을 넣은 사유를 적고 false 를 돌려준다. 실패하면 out 은 건드리지 않는다
 bool ReadFolderFiles(const std::filesystem::path& dir, std::string_view ext, std::string_view noun,
                      std::vector<FolderFile>& out, std::string& error);
 
-// ReadFolderFiles 와 같은 계약(이름 순서, 실패하면 out 을 건드리지 않음)으로 폴더 하나를 읽는 함수.
+// ReadFolderFiles 와 같은 계약(하위 폴더 포함, 상대 경로 순서, 실패하면 out 을 건드리지 않음)으로 폴더 하나를 읽는 함수.
 // 플랫폼마다 에셋을 읽는 방법이 달라 폴더를 읽는 로드 함수가 받는다(안드로이드 APK 에셋: framework::ReadAssetFolder)
 using FolderReader = bool (*)(const std::filesystem::path& dir, std::string_view ext, std::string_view noun,
                               std::vector<FolderFile>& out, std::string& error);
@@ -65,7 +66,7 @@ bool WriteHostManifest(const Host& host, const std::filesystem::path& path, std:
 int DumpHostManifest(const Host& host, const std::filesystem::path& path);
 
 // 디렉터리들의 파일 목록과 파일마다 크기·수정 시각을 잡아 두고 바뀌었는지 본다(개발용 핫 리로드 감지).
-// 하위 디렉터리는 보지 않는다. 없는 디렉터리는 빈 디렉터리로 본다
+// 하위 디렉터리까지 본다. 없는 디렉터리는 빈 디렉터리로 본다
 class SourceWatcher {
 public:
     // 볼 디렉터리를 정하고 지금 상태를 기준으로 잡는다

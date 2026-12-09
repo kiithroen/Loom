@@ -51,7 +51,7 @@
 | 웹 실행·패키징 | `run-web.bat loomzero`, `package-web.bat loomzero` |
 | 안드로이드 | `build-android.bat loomzero` |
 
-- 에셋은 `Scripts/*.loom`, `Rooms/*.ldtk`(LDtk 프로젝트, 아래 "방 데이터"), 튜닝 `Data/tuning.json`(아래 "물리"), `Assets/atlas.png`·`Assets/tileset.png`, 캐릭터 시트 `Assets/<이름>.png`·`Assets/<이름>.json` 이다(아래 "아트"). Aseprite 원본은 캐릭터가 `Sprites/<이름>.aseprite`, 원경 그림이 `Backdrops/<그림 이름>.aseprite` 이다. 실행 파일은 `Rooms/` 의 `*.ldtk` 를 파일 이름 순서로 읽어 파일마다 레벨 순서대로 방을 이어 한 묶음으로 쓰고, 시작점이 있는 방에서 시작한다. 웹은 네 폴더를 가상 파일 시스템의 `/Scripts`·`/Rooms`·`/Data`·`/Assets` 에 미리 싣고, 안드로이드는 빌드 때 APK 에 복사한 목록을 읽는다. 실행 파일은 세 플랫폼 모두 같은 코드로 `GameAssetRoot` 아래 폴더를 `framework::ReadAssetFolder` 로 읽는다
+- 에셋은 `Scripts/**/*.loom`(아래 "스크립트"), `Rooms/*.ldtk`(LDtk 프로젝트, 아래 "방 데이터"), 튜닝 `Data/tuning.json`(아래 "물리"), `Assets/atlas.png`·`Assets/tileset.png`, 캐릭터 시트 `Assets/<이름>.png`·`Assets/<이름>.json` 이다(아래 "아트"). Aseprite 원본은 캐릭터가 `Sprites/<이름>.aseprite`, 원경 그림이 `Backdrops/<그림 이름>.aseprite` 이다. 실행 파일은 `Rooms/` 의 `*.ldtk` 를 파일 이름 순서로 읽어 파일마다 레벨 순서대로 방을 이어 한 묶음으로 쓰고, 시작점이 있는 방에서 시작한다. 웹은 네 폴더를 가상 파일 시스템의 `/Scripts`·`/Rooms`·`/Data`·`/Assets` 에 미리 싣고, 안드로이드는 빌드 때 APK 에 복사한 목록을 읽는다. 실행 파일은 세 플랫폼 모두 같은 코드로 `GameAssetRoot` 아래 폴더를 `framework::ReadAssetFolder` 로 읽는다
 - 호스트 매니페스트는 `Game/LoomZero/host_manifest.json` 이고 `build.bat` 이 `loom_loomzero.exe --dump-host` 로 갱신한다
 - 화면 크기는 `kVirtualWidth` x `kVirtualHeight` 이다. 위 `kHudHeight` 픽셀은 HUD(지금 방 이름, 플레이어 체력 칸, 보스가 살아 있으면 오른쪽 끝에 보스 체력 칸)이고, 그 아래 `kTileSize` 픽셀 타일 `kViewTilesX` x `kViewTilesY` 칸(`kVirtualWidth` x `kViewHeight` 픽셀)을 카메라가 비춘다(아래 "카메라와 잡몹 수명")
 - HUD·일시정지 문구·오류 띠는 `kUiScale` 배 UI 레이어([`architecture.md`](../../../Docs/architecture.md) UI 레이어)에 `RenderUi` 가 그리고, 방과 캐릭터는 HDR 캔버스에 `RenderWorld` 가 그린다. 글자는 한글 글꼴(프레임워크 디버그 글꼴) 한 줄이다. 체력 칸 크기(`kHpPip*`)는 게임 픽셀 기준이고 보스 체력 칸도 같은 크기다. UI 는 블룸과 피격 색수차를 받지 않는다
@@ -373,6 +373,16 @@
 self 동사는 `framework::BindSelf`, 속성은 `framework::BindObjectProperty` 로 건다. 애니메이션 동사는 시트를 읽지 않았으면 아무것도 하지 않고(`WaitAnim` 은 바로 끝난다), 시트에 없는 태그를 받으면 런타임 오류다. 그래서 `PlayAnim`·`LoopAnim` 은 `loom::HostFunction` 을 직접, `WaitAnim`·`WaitAttack` 은 `BindWait` 로 건다. 표준 라이브러리(`loom::AddStandardLibrary`)를 먼저 등록한다. 표준 라이브러리의 스크립트 난수(`RandomInt` 등)는 `Reset` 이 `SetSeed` 로 정한 시드로 되돌리고, 쓰러진 뒤 다시 시작할 때는 수열을 이어 간다. 실행 파일은 시작할 때와 리셋할 때 새 시드를 넣고, 테스트·캡처는 기본 시드로 고정한다.
 
 ## 스크립트
+
+`Scripts/` 는 종류별 하위 폴더에 스크립트를 두고, 여러 종류가 같이 쓰는 파일은 `Scripts/` 바로 아래에 둔다. 폴더는 묶음일 뿐이라 이름 찾기와 스크립트 이름(`script X`)에 영향이 없다.
+
+| 자리 | 스크립트 |
+|---|---|
+| `Scripts/` | `Attacks.loom`(공통 사격 패턴) |
+| `Scripts/Player/` | `Player` |
+| `Scripts/Enemies/` | 잡몹(`Walker`·`Turret`) |
+| `Scripts/Bosses/` | 보스(`Boss`) |
+| `Scripts/Practice/` | 연습 방 전용(`Dummy`) |
 
 - `Player`: `Ground`·`Dashing`·`Slash1`·`Slash2`·`Slash3`·`DashSlash`·`ChargeSlash`·`Air`·`AirSlash`·`WallSlide`·`WallSlash`·`Hurt` 상태
   - 누른 점프를 몇 틱 기억했다가(점프 버퍼) 땅에 닿으면 뛰고 벽에 붙으면 벽점프한다. 키를 떼면 `CutJump` 한다

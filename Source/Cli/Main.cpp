@@ -21,6 +21,7 @@
 #include "Loom/Compiler.h"
 #include "Loom/Debug.h"
 #include "Loom/Lexer.h"
+#include "Loom/FolderList.h"
 #include "Loom/Serializer.h"
 #include "Loom/StdLib.h"
 #include "Lsp/Server.h"
@@ -68,22 +69,15 @@ bool CollectSourceFiles(const std::vector<const char*>& inputs, std::vector<std:
         std::filesystem::path p(raw);
         std::error_code ec;
         if (std::filesystem::is_directory(p, ec)) {
-            std::vector<std::filesystem::path> dirFiles;
-            for (const auto& entry : std::filesystem::directory_iterator(p, ec)) {
-                if (entry.is_regular_file() && entry.path().extension() == ".loom") {
-                    dirFiles.push_back(entry.path());
-                }
-            }
-            if (ec) {
-                std::fprintf(stderr, "디렉터리를 열 수 없다: %s\n", raw);
+            // 게임 런타임(loom::ReadFolderFiles)과 같은 파일 집합·순서로 하위 폴더까지 모은다
+            std::vector<loom::FolderEntry> dirFiles;
+            std::string error;
+            if (!loom::ListFolderFiles(p, ".loom", "스크립트", dirFiles, error)) {
+                std::fprintf(stderr, "%s\n", error.c_str());
                 return false;
             }
-            std::sort(dirFiles.begin(), dirFiles.end(),
-                      [](const std::filesystem::path& a, const std::filesystem::path& b) {
-                          return a.filename().string() < b.filename().string();
-                      });
-            for (const auto& f : dirFiles) {
-                outPaths.push_back(f.string());
+            for (const loom::FolderEntry& f : dirFiles) {
+                outPaths.push_back(f.path.string());
             }
         } else {
             outPaths.push_back(raw);

@@ -352,6 +352,17 @@ script Lamp {
         reason = "SourceWatcher 가 지운 파일을 한 번만 알리지 않았다";
         return false;
     }
+    fs::create_directories(dir / "sub", ec);
+    writeFile(dir / "sub" / "c.loom", "c");
+    if (!watcher.Poll() || watcher.Poll()) {
+        reason = "SourceWatcher 가 하위 폴더의 새 파일을 한 번만 알리지 않았다";
+        return false;
+    }
+    writeFile(dir / "sub" / "c.loom", "cd");
+    if (!watcher.Poll()) {
+        reason = "SourceWatcher 가 하위 폴더 파일 수정을 알리지 않았다";
+        return false;
+    }
     fs::remove_all(dir, ec);
     return true;
 }
@@ -396,12 +407,14 @@ script Deep {
     return true;
 }
 
-// ReadFolderFiles: 바이트 순 파일 이름 정렬, 확장자 거르기, 하위 폴더 건너뛰기, 실패 사유와 out 보존
+// ReadFolderFiles: 하위 폴더까지 상대 경로 바이트 순 정렬, 확장자 거르기, 점 폴더 건너뛰기, 실패 사유와 out 보존
 static bool TestReadFolderFiles(std::string& reason) {
     const fs::path dir = fs::temp_directory_path() / "loom_read_folder_files_test";
     std::error_code ec;
     fs::remove_all(dir, ec);
     fs::create_directories(dir / "sub.loom", ec);
+    fs::create_directories(dir / "Enemies", ec);
+    fs::create_directories(dir / ".hidden", ec);
     auto writeFile = [](const fs::path& path, std::string_view text) {
         std::ofstream out(path, std::ios::binary | std::ios::trunc);
         out.write(text.data(), static_cast<std::streamsize>(text.size()));
@@ -410,6 +423,9 @@ static bool TestReadFolderFiles(std::string& reason) {
     writeFile(dir / "a.loom", "ay");
     writeFile(dir / "B.loom", "bee");
     writeFile(dir / "c.txt", "sea");
+    // 하위 폴더 파일은 상대 경로로 정렬된다('B' < 'E' < 'a'). 점으로 시작하는 폴더는 읽지 않는다
+    writeFile(dir / "Enemies" / "walker.loom", "walk");
+    writeFile(dir / ".hidden" / "skip.loom", "skip");
     auto fail = [&](std::string why) {
         reason = std::move(why);
         fs::remove_all(dir, ec);
@@ -417,17 +433,18 @@ static bool TestReadFolderFiles(std::string& reason) {
     };
     std::vector<loom::FolderFile> files;
     std::string err;
-    if (!loom::ReadFolderFiles(dir, ".loom", "스크립트", files, err) || files.size() != 2 || files[0].name != "B.loom" ||
-        files[0].text != "bee" || files[1].name != "a.loom" || files[1].text != "ay") {
-        return fail("ReadFolderFiles 가 .loom 일반 파일만 바이트 순 이름으로 읽지 않았다: " + err);
+    if (!loom::ReadFolderFiles(dir, ".loom", "스크립트", files, err) || files.size() != 3 || files[0].name != "B.loom" ||
+        files[0].text != "bee" || files[1].name != "Enemies/walker.loom" || files[1].text != "walk" || files[2].name != "a.loom" ||
+        files[2].text != "ay") {
+        return fail("ReadFolderFiles 가 .loom 일반 파일만 하위 폴더까지 상대 경로 바이트 순으로 읽지 않았다: " + err);
     }
     err.clear();
-    if (loom::ReadFolderFiles(dir, ".json", "데이터", files, err) || files.size() != 2 ||
+    if (loom::ReadFolderFiles(dir, ".json", "데이터", files, err) || files.size() != 3 ||
         err.find("데이터") == std::string::npos) {
         return fail("맞는 파일이 없을 때 실패하지 않았거나 out 을 바꿨거나 사유에 이름이 없다: " + err);
     }
     err.clear();
-    if (loom::ReadFolderFiles(dir / "missing", ".loom", "스크립트", files, err) || files.size() != 2 ||
+    if (loom::ReadFolderFiles(dir / "missing", ".loom", "스크립트", files, err) || files.size() != 3 ||
         err.find("스크립트") == std::string::npos) {
         return fail("없는 폴더에서 실패하지 않았거나 out 을 바꿨거나 사유에 이름이 없다: " + err);
     }

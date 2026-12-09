@@ -16,6 +16,7 @@
 
 #include "Loom/Debug.h"
 #include "Loom/Json.h"
+#include "Loom/FolderList.h"
 #include "Loom/StdLib.h"
 #include "Lsp/Analysis.h"
 #include "Lsp/Binder.h"
@@ -379,9 +380,10 @@ struct OpenDoc {
     std::string text;
 };
 
-// 함께 컴파일하는 묶음 하나. 매니페스트가 있으면 그 폴더의 .loom 전부, 없으면 파일 하나(테스트 호스트)다
+// 함께 컴파일하는 묶음 하나. 매니페스트가 있으면 스크립트 뿌리 폴더(매니페스트 폴더 바로 아래 폴더, 예: Game/X/Scripts)와
+// 그 하위 폴더의 .loom 전부, 없으면 파일 하나(테스트 호스트)다
 struct ProjectEntry {
-    std::string dir;
+    std::string dir;  // 스크립트 뿌리 폴더(매니페스트가 없으면 파일의 폴더)
     std::string singleFile;  // 매니페스트가 없을 때만
     std::string manifestPath;
     fs::file_time_type manifestTime{};
@@ -728,9 +730,24 @@ std::string Server::FindManifest(const std::string& dir) const {
     return {};
 }
 
+// 파일 폴더 dir 에서 매니페스트 폴더 바로 아래까지 올라간 폴더가 스크립트 뿌리다(Game/X/Scripts/Enemies → Game/X/Scripts).
+// dir 가 매니페스트 폴더 자체면 그 폴더다
+static std::string ScriptRootFor(const std::string& dir, const std::string& manifestPath) {
+    const std::string manifestKey = PathKey(ParentDir(manifestPath));
+    std::string current = dir;
+    while (!current.empty() && PathKey(current) != manifestKey) {
+        std::string parent = ParentDir(current);
+        if (PathKey(parent) == manifestKey || parent == current) {
+            return current;
+        }
+        current = parent;
+    }
+    return dir;
+}
+
 ProjectEntry& Server::ProjectFor(const std::string& path) {
-    std::string dir = ParentDir(path);
-    std::string manifest = FindManifest(dir);
+    std::string manifest = FindManifest(ParentDir(path));
+    std::string dir = manifest.empty() ? ParentDir(path) : ScriptRootFor(ParentDir(path), manifest);
     std::string key = manifest.empty() ? PathKey(path) : PathKey(dir);
     auto& slot = projects_[key];
     if (!slot) {
@@ -799,23 +816,25 @@ void Server::EnsureBuilt(ProjectEntry& entry) {
     if (!entry.singleFile.empty()) {
         paths.push_back(entry.singleFile);
     } else {
-        // 게임 런타임(ScriptRuntime::LoadDirectory)과 같이 파일 이름 순서로 컴파일한다
-        std::error_code ec;
-        for (const auto& item : fs::directory_iterator(ToFsPath(entry.dir), ec)) {
-            std::error_code itemEc;
-            if (item.is_regular_file(itemEc) && !itemEc && item.path().extension() == ".loom") {
-                paths.push_back(FromFsPath(item.path()));
-            }
+        // 게임 런타임(loom::ReadFolderFiles)과 같이 하위 폴더까지 뿌리 기준 상대 경로 순서로 컴파일한다.
+        // 디스크에 아직 없는 열린 문서도 뿌리 아래면 넣는다
+        std::vector<FolderEntry> listed;
+        std::string listError;
+        ListFolderFiles(ToFsPath(entry.dir), ".loom", "스크립트", listed, listError);
+        for (const FolderEntry& item : listed) {
+            paths.push_back(FromFsPath(item.path));
         }
-        std::string dirKey = PathKey(entry.dir);
+        const std::string dirKey = PathKey(entry.dir) + "/";
         for (const auto& [key, doc] : docs_) {
-            if (PathKey(ParentDir(doc.path)) == dirKey && doc.path.ends_with(".loom") &&
+            if (key.starts_with(dirKey) && doc.path.ends_with(".loom") &&
                 std::none_of(paths.begin(), paths.end(), [&](const std::string& p) { return PathKey(p) == key; })) {
                 paths.push_back(doc.path);
             }
         }
-        std::sort(paths.begin(), paths.end(),
-                  [](const std::string& a, const std::string& b) { return FileName(a) < FileName(b); });
+        const size_t rootLength = dirKey.size();
+        std::sort(paths.begin(), paths.end(), [rootLength](const std::string& a, const std::string& b) {
+            return std::string_view(a).substr(std::min(rootLength, a.size())) < std::string_view(b).substr(std::min(rootLength, b.size()));
+        });
     }
     std::vector<Project::FileInput> inputs;
     for (const std::string& path : paths) {

@@ -89,6 +89,7 @@ add_library(loom_core STATIC
     Source/Loom/Host.cpp
     Source/Loom/Json.cpp
     Source/Loom/StdLib.cpp
+    Source/Loom/FolderList.cpp
 )
 target_compile_features(loom_core PUBLIC cxx_std_20)
 target_include_directories(loom_core PUBLIC Include PRIVATE Source)

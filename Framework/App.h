@@ -205,7 +205,8 @@ void DrawTouchOverlay(int screenW, int screenH, const TouchControls& touch = {},
 bool IsTouchOverlayActive();
 std::optional<std::vector<uint8_t>> LoadAssetBytes(const char* path);
 // 게임 에셋 폴더 하나를 loom::FolderReader 계약으로 읽는다. 데스크톱·웹은 loom::ReadFolderFiles 로 폴더를 직접 읽는다.
-// 안드로이드는 APK 에셋을 순회할 수 없어 빌드가 이름 순서로 적어 둔 dir/manifest.txt 에서 확장자가 ext 인 파일을 그 순서로 읽는다
+// 안드로이드는 APK 에셋을 순회할 수 없어 빌드가 상대 경로 순서로 적어 둔 dir/manifest.txt(하위 폴더 파일은 "Enemies/Walker.loom" 꼴)에서
+// 확장자가 ext 인 파일을 그 순서로 읽는다
 bool ReadAssetFolder(const std::filesystem::path& dir, std::string_view ext, std::string_view noun,
                      std::vector<loom::FolderFile>& files, std::string& error);
 int RunApp(const AppConfig& config, AppHooks hooks);

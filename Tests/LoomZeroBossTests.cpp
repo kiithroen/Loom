@@ -9,7 +9,7 @@ namespace {
 // 실제 Player 스크립트에 bossScript 를 Boss 로 붙인 모듈로 rooms 와 시트를 띄운다. 나머지 스폰 스크립트는 빈 것이다
 bool MakeBossModuleWorld(loomzero::World& world, const std::vector<loomzero::RoomSource>& rooms, std::string_view bossScript,
                          std::string& reason) {
-    std::ifstream file(fs::path(LOOM_LOOMZERO_DIR) / "Scripts" / "Player.loom", std::ios::binary);
+    std::ifstream file(fs::path(LOOM_LOOMZERO_DIR) / "Scripts" / "Player" / "Player.loom", std::ios::binary);
     if (!file) {
         reason = "Player.loom 을 열지 못했다";
         return false;

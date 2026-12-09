@@ -76,35 +76,17 @@ std::string FormatRuntimeError(const Diagnostic& d) {
 
 bool ReadFolderFiles(const std::filesystem::path& dir, std::string_view ext, std::string_view noun,
                      std::vector<FolderFile>& out, std::string& error) {
-    std::error_code ec;
-    if (!std::filesystem::exists(dir, ec) || !std::filesystem::is_directory(dir, ec)) {
-        error = std::format("{} 디렉터리를 열 수 없다: {}", noun, dir.string());
-        return false;
-    }
-    // 순회·파일 검사 오류(권한, 끊긴 링크)를 예외 대신 error_code 로 받는다
-    std::vector<std::filesystem::path> paths;
-    std::filesystem::directory_iterator it(dir, ec);
-    for (; !ec && it != std::filesystem::directory_iterator(); it.increment(ec)) {
-        std::error_code fileEc;
-        if (it->is_regular_file(fileEc) && it->path().extension() == ext) {
-            paths.push_back(it->path());
-        }
-    }
-    if (ec) {
-        error = std::format("{} 디렉터리 순회 실패: {}", noun, dir.string());
+    std::vector<FolderEntry> paths;
+    if (!ListFolderFiles(dir, ext, noun, paths, error)) {
         return false;
     }
     if (paths.empty()) {
         error = std::format("{} 파일이 없다: {}", noun, dir.string());
         return false;
     }
-    // 결과 순서(컴파일 순서, 방 인덱스)가 결정적이도록 파일 이름 오름차순으로 정렬한다
-    std::sort(paths.begin(), paths.end(), [](const std::filesystem::path& a, const std::filesystem::path& b) {
-        return a.filename().string() < b.filename().string();
-    });
     std::vector<FolderFile> files;
     files.reserve(paths.size());
-    for (const std::filesystem::path& path : paths) {
+    for (const auto& [path, name] : paths) {
         std::ifstream in(path, std::ios::binary);
         if (!in) {
             error = std::format("{} 파일을 열 수 없다: {}", noun, path.string());
@@ -116,7 +98,7 @@ bool ReadFolderFiles(const std::filesystem::path& dir, std::string_view ext, std
             error = std::format("{} 파일을 읽을 수 없다: {}", noun, path.string());
             return false;
         }
-        files.push_back({path.filename().string(), ss.str()});
+        files.push_back({name, ss.str()});
     }
     out = std::move(files);
     return true;
@@ -175,8 +157,8 @@ std::vector<SourceWatcher::FileStamp> SourceWatcher::Scan(const std::vector<std:
     for (const std::filesystem::path& dir : dirs) {
         // 순회 중 오류(없는 디렉터리, 권한)는 예외 대신 ec 로 받고, 그때까지 본 파일만 쓴다
         std::error_code ec;
-        std::filesystem::directory_iterator it(dir, ec);
-        for (; !ec && it != std::filesystem::directory_iterator(); it.increment(ec)) {
+        std::filesystem::recursive_directory_iterator it(dir, ec);
+        for (; !ec && it != std::filesystem::recursive_directory_iterator(); it.increment(ec)) {
             std::error_code fileEc;
             if (!it->is_regular_file(fileEc)) {
                 continue;

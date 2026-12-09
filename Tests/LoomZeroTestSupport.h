@@ -724,7 +724,7 @@ inline loomzero::Input PressAttack(int moveX = 0) {
 // 플레이어의 swing.damage 로 읽는다
 inline bool MakeSlashWorld(loomzero::World& world, std::string_view room, std::string& reason,
                     std::string_view walker = kDummyWalkerScript) {
-    std::ifstream file(fs::path(LOOM_LOOMZERO_DIR) / "Scripts" / "Player.loom", std::ios::binary);
+    std::ifstream file(fs::path(LOOM_LOOMZERO_DIR) / "Scripts" / "Player" / "Player.loom", std::ios::binary);
     if (!file) {
         reason = "Player.loom 을 열지 못했다";
         return false;
@@ -885,7 +885,7 @@ struct ShooterOrder {
 
 // 실제 Player 스크립트에 ShooterOrder 로 쏘는 Walker 를 붙인 모듈을 읽는다. 방은 부른 쪽이 읽는다
 inline bool LoadShooterModule(loomzero::World& world, ShooterOrder& order, std::string& reason) {
-    std::ifstream file(fs::path(LOOM_LOOMZERO_DIR) / "Scripts" / "Player.loom", std::ios::binary);
+    std::ifstream file(fs::path(LOOM_LOOMZERO_DIR) / "Scripts" / "Player" / "Player.loom", std::ios::binary);
     if (!file) {
         reason = "Player.loom 을 열지 못했다";
         return false;

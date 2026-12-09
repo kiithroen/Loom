@@ -391,12 +391,13 @@ std::string PositionParams(const std::string& uri, int line, int character) {
 }
 
 // 매니페스트가 붙은 임시 스크립트 폴더로 서버를 돌린다: 호스트 함수로 가기(C++ 등록 자리), hover 의 C++ 주석 설명,
-// 열린 문서의 진단, 다른 파일까지 고치는 이름 바꾸기, shutdown → exit 의 종료 코드
+// 열린 문서의 진단, 다른 파일까지 고치는 이름 바꾸기, shutdown → exit 의 종료 코드. 게임처럼 매니페스트 옆 Scripts/ 아래에 두고
+// 한 파일은 하위 폴더(Scripts/Enemies)에 두어 하위 폴더까지 한 프로젝트로 묶는지도 본다
 bool RunLspServerRoundTripTest(std::string& reason) {
     fs::path dir = fs::temp_directory_path() / "loom_lsp_test";
     std::error_code ec;
     fs::remove_all(dir, ec);
-    fs::create_directories(dir, ec);
+    fs::create_directories(dir / "Scripts" / "Enemies", ec);
     loom::FakeWorld world;
     loom::Host host = MakeLspHost(world);
     std::ofstream(dir / "host_manifest.json", std::ios::binary) << host.ExportManifestJson();
@@ -404,11 +405,11 @@ bool RunLspServerRoundTripTest(std::string& reason) {
                                                          "    // 두 수를 섞는다\n"
                                                          "    host.Bind(\"Mix(a, b)\", Mix);\n"
                                                          "}\n";
-    std::ofstream(dir / "b.loom", std::ios::binary) << kRunner;
+    std::ofstream(dir / "Scripts" / "Enemies" / "b.loom", std::ios::binary) << kRunner;
     std::string walker = Edited("float m = Mix(1.0, 2.0);", "float m = Mix(1.0, true);");  // 인자 타입 오류
-    std::ofstream(dir / "a.loom", std::ios::binary) << walker;
+    std::ofstream(dir / "Scripts" / "a.loom", std::ios::binary) << walker;
 
-    std::string a = Uri(dir / "a.loom");
+    std::string a = Uri(dir / "Scripts" / "a.loom");
     // 줄·칸(0 부터): "Mix(" 의 M, "hp = 3" 의 h
     auto lineCol = [&](std::string_view needle) {
         size_t at = walker.find(needle);
@@ -461,9 +462,9 @@ bool RunLspServerRoundTripTest(std::string& reason) {
            Expect(hover.find("float Mix(float a, float b)") != std::string::npos && hover.find("두 수를 섞는다") != std::string::npos,
                   reason, "hover: 인자 이름과 C++ 주석 설명: " + hover) &&
            Expect(definition.find("Host.cpp") != std::string::npos, reason, "호스트 함수 정의는 C++ 등록 자리: " + definition) &&
-           Expect(rename.find("a.loom") != std::string::npos && rename.find("b.loom") != std::string::npos &&
+           Expect(rename.find("a.loom") != std::string::npos && rename.find("Enemies/b.loom") != std::string::npos &&
                       rename.find("health") != std::string::npos,
-                  reason, "이름 바꾸기는 두 파일을 고친다: " + rename) &&
+                  reason, "이름 바꾸기는 하위 폴더 파일까지 두 파일을 고친다: " + rename) &&
            Expect(completion.find("label=Mix") != std::string::npos, reason, "완성 목록") &&
            Expect(unknown && unknown->Find("error"), reason, "모르는 요청은 오류로 답한다") &&
            Expect(diagnostics.find("a.loom") != std::string::npos && diagnostics.find("message=") != std::string::npos, reason,
