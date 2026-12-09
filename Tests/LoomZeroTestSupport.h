@@ -631,7 +631,7 @@ inline LdtkLevel LdtkLevelFromText(std::string_view name, std::string_view text)
                 case 's': level.entities.push_back(LdtkEntityAt("ShieldGuard", tx, ty, 0.5f, 1.0f)); break;
                 case 'd': level.entities.push_back(LdtkEntityAt("Dummy", tx, ty, 0.5f, 1.0f)); break;
                 case 'E': level.entities.push_back(LdtkEntityAt("Entry", tx, ty, 0.5f, 1.0f)); break;
-                case 'B': level.entities.push_back(LdtkEntityAt("Boss", tx, ty, 0.5f, 1.0f, 2 * kTileSize, 2 * kTileSize)); break;
+                case 'B': level.entities.push_back(LdtkEntityAt("VoltHunter", tx, ty, 0.5f, 1.0f, 2 * kTileSize, 2 * kTileSize)); break;
                 default: break;
             }
         }
@@ -755,8 +755,8 @@ inline constexpr std::string_view kDummyTurretScript = "\nscript Turret { initia
 inline constexpr std::string_view kDummyFlyerScript = "\nscript Flyer { initial state Idle { } }\n";
 // 같은 까닭의 ShieldGuard 빈 스크립트
 inline constexpr std::string_view kDummyShieldGuardScript = "\nscript ShieldGuard { initial state Idle { } }\n";
-// 같은 까닭의 Boss 빈 스크립트
-inline constexpr std::string_view kDummyBossScript = "\nscript Boss { initial state Idle { } }\n";
+// 같은 까닭의 VoltHunter(보스 1) 빈 스크립트
+inline constexpr std::string_view kDummyBossScript = "\nscript VoltHunter { initial state Idle { } }\n";
 // 같은 까닭의 WallCannon 빈 스크립트
 inline constexpr std::string_view kDummyWallCannonScript = "\nscript WallCannon { initial state Idle { } }\n";
 // 같은 까닭의 Dummy 빈 스크립트
@@ -1120,8 +1120,8 @@ inline int NewDusts(const loomzero::World& world, loomzero::DustKind kind) {
     }));
 }
 
-// 공격 상자 테스트용 보스: 움직이지 않고 플레이어 쪽을 보며 뿔 찌르기(ram)를 되풀이한다
-inline constexpr std::string_view kRamScript = R"(
+// 공격 상자 테스트용 보스: 실제 보스 1 시트로 움직이지 않고 플레이어 쪽을 보며 번개 돌진 태그(dash, 프레임마다 공격 상자)를 잠깐씩 돌렸다 멈춘다
+inline constexpr std::string_view kBossDashScript = R"(
 script Player
 {
     initial state Idle
@@ -1129,7 +1129,7 @@ script Player
     }
 }
 
-script Boss
+script VoltHunter
 {
     initial state Ram
     {
@@ -1139,7 +1139,9 @@ script Boss
             while (true)
             {
                 FacePlayer();
-                WaitAnim("ram");
+                LoopAnim("dash");
+                wait 0.1s;
+                StopAnim();
                 wait 0.3s;
             }
         }
@@ -1147,7 +1149,7 @@ script Boss
 }
 )";
 
-inline constexpr std::string_view kRamRoom =
+inline constexpr std::string_view kBossDashRoom =
     "####################\n"
     "#..................#\n"
     "#..................#\n"
@@ -1395,3 +1397,5 @@ void RunLoomZeroGimmickTests(int& passed, int& failed);
 void RunLoomZeroBreakTests(int& passed, int& failed);
 // LoomZero 중간 보스(WallCannon) 테스트
 void RunLoomZeroMidBossTests(int& passed, int& failed);
+// LoomZero 보스 1(VoltHunter) 테스트
+void RunLoomZeroVoltHunterTests(int& passed, int& failed);

@@ -1,37 +1,66 @@
-// boss 장면: Boss 방 왼쪽 문 앞에서 시작해 SHOT_PERIOD 틱마다 샷을 쏘고, 보스가 JUMP_DISTANCE 안에 오면 뛴다. 걷는 보스 앞 RAM_GAP 에 플레이어를
-// 세워(StandInFrontOfBoss) 뿔 찌르기를 끌어내고, 공격 상자가 처음 켜진 뒤 FINISH_AFTER_ARMED 틱(또는 FINISH_TICK)에 보스의 남은 체력만큼 피해를 준다.
-// 찍는 때는 등장(INTRO_TICK)과 등장 줌(INTRO_ZOOM_TICKS), 적 탄이 처음 나온 틱과 SHOT_AFTER 틱 뒤, 뿔 찌르기가 시작된 틱과 공격 상자가 처음 켜진 틱
-// (둘 다 판정 테두리와 함께), 쓰러진 틱의 DEFEAT_OFFSETS 뒤, OPEN_AFTER 틱 뒤(폭발이 끝나고 문이 열린 뒤)이고 마지막 장을 찍으면 끝낸다.
-// 라벨은 틱, 보스 체력/최대 체력(없으면 -1), 문이 잠겼으면 L, 보스가 막는 중이면 G, 공격 상자가 켜졌으면 A, 적 탄 수, 플레이어 체력이다.
-// TICK_LIMIT 안에 보스가 나오고 살아 있는 동안 문이 잠기고 쓰러져 처치가 적혀 문이 열리지 않거나, 그 전에 플레이어가 쓰러지면 실패다.
-// 뿔 찌르기를 보지 못하면 그 장면을 건너뛴 경고만 남긴다(실패가 아니다)
+// boss 장면: Boss 방 왼쪽 문 앞에서 시작해 실제 VoltHunter 스크립트(보스 1 전격 사냥꾼)와 싸운다. 보스는 쉬는 틈이 끝날 때의 가로 거리로 기술 순서 표를
+// 고르므로(멀면 FAR_ORDER) 쉬는 틈마다 보스에게서 멀리 서서 첫 세 기술이 전기 구슬 → 번개 돌진 → 벽 내려찍기가 되게 한다.
+// - 전기 구슬: 등장 연출 동안 왼쪽 벽 가까운 자리(WALL_X)에 보스 쪽을 보고 서서, 날아오는 구슬(Normal)이 CUT_LEAD 안에 오면 베어 지우고 파동(Hard)이 JUMP_LEAD 안에 오면 뛰어넘는다
+// - 번개 돌진: 그 뒤 쉬는 틈에도 그 자리에 서서 보스가 달려오다 멀리서 돌진하게 하고, 돌진해 오는 보스가 DASH_JUMP_GAP 안에 오면 뛰어넘는다.
+//   보스가 바로 뒤 벽에 막혀 숨을 고르는 동안(recover) 돌아서서 한 번 벤다
+// - 벽 내려찍기: 그 뒤 쉬는 틈에 FAR_GAP 까지 떨어져 서고, 매달림과 조준 예고를 지켜보다 급강하가 시작되면 보스 반대쪽으로 대시해 피한 뒤 착지 불꽃을 뛰어넘는다
+// 세 기술을 다 보면 보스에게 붙어 3연타를 되풀이해 브레이크에 빠뜨리고, 브레이크 동안 계속 벤 뒤(러시) 러시가 비틀거리는 보스를 처음 맞힌 틱에서 RUSH_AFTER 틱 뒤에 남은 체력만큼
+// 피해를 줘(FinishBoss) 쓰러뜨린다. 피하는 구간(구슬 기술부터 돌진의 숨 고르기 전까지, 급강하부터 불꽃을 넘어 내려앉고 날아오는 탄이 없어질 때까지)에만
+// 무적을 끄고 그 구간에 맞으면 실패다.
+// 찍는 때는 등장 줌(시작되고 INTRO_AFTER 틱 뒤), 구슬을 벤 틱, 파동을 뛰어넘으려 누른 틱의 WAVE_OVER 틱 뒤, 돌진 예고(CROUCH_AFTER 틱 뒤), 돌진을 뛰어넘으려
+// 누른 틱의 DASH_OVER 틱 뒤, 숨 고르기 중 처음 맞힌 틱, 매달림(CLING_AFTER 틱 뒤), 조준 예고(AIM_AFTER 틱 뒤), 급강하(DIVE_AFTER 틱 뒤), 착지 불꽃이 나온 틱,
+// 불꽃을 뛰어넘으려 누른 틱의 SPARK_OVER 틱 뒤, 브레이크에 빠진 틱, 러시가 처음 맞힌 틱, 쓰러진 틱의 DEFEAT_OFFSETS 뒤, OPEN_AFTER 틱 뒤(문이 열린 뒤)다.
+// 구슬 베기·뛰어넘기·숨 고르기 명중·급강하·러시 장은 판정 테두리와 함께 찍는다.
+// 라벨은 틱, 보스 애니메이션 태그, 보스 체력/최대 체력, 게이지/최대, 문이 잠겼으면 L, 적 탄 수, 플레이어 체력이다.
+// TICK_LIMIT 안에 위 사건이 다 나오지 않거나, 첫 세 기술이 그 순서가 아니거나, 착지 불꽃이 두 발이 아니거나, 피하는 구간에 맞거나, 살아 있는 동안 문이 늘 잠기지는 않았거나,
+// 쓰러뜨린 뒤 처치가 적히고 문이 열리지 않거나, 보스가 쓰러지기 전에 플레이어가 쓰러지면 실패다
 script Boss
 {
     const string ROOM = "Boss";
-    const int TICK_LIMIT = 1200;
-    const int SHOT_PERIOD = 24;
-    const float JUMP_DISTANCE = 40.0;
-    const int FINISH_TICK = 700;
-    const int INTRO_TICK = 2;
-    // 보스 등장 연출(Boss 스크립트의 카메라 줌)이 다 당겨진 틱과 되돌아오는 중인 틱
-    const int[] INTRO_ZOOM_TICKS = { 20, 48 };
-    const int SHOT_AFTER = 20;
-    const int[] DEFEAT_OFFSETS = { 0, 6, 14 };
+    const int TICK_LIMIT = 3000;
+    // 보스 몸통 가운데와 플레이어 몸통 가운데의 가로 거리. FAR_GAP 은 보스가 달려오지도 물러나지도 않으면서 순서 표를 FAR_ORDER 로 고르는 거리,
+    // FAR_TOLERANCE 는 그 거리를 맞췄다고 보는 오차, ADJUST_DASH 보다 많이 어긋나면 대시로 맞춘다
+    const float FAR_GAP = 104.0;
+    const float FAR_TOLERANCE = 4.0;
+    const float ADJUST_DASH = 32.0;
+    // 등장 연출부터 돌진 기술까지 설 왼쪽 벽 가까운 자리(플레이어 몸통 가운데 x). 보스가 그 뒤 벽까지 돌진해 플레이어 바로 뒤에서 멈춘다
+    const float WALL_X = 40.0;
+    // 날아오는 적 탄 앞끝과 피격 판정 사이 틈(IncomingShotGap)이 이 안이면 구슬은 베고 파동·불꽃은 뛴다
+    const float CUT_LEAD = 28.0;
+    const float JUMP_LEAD = 30.0;
+    // 돌진 중인 보스와의 가로 거리가 이 안이 되면 뛴다. 보스 몸통이 발밑을 지날 때 발이 보스 머리보다 높다
+    const float DASH_JUMP_GAP = 100.0;
+    // 이 가로 거리 안이면 벤다. 보스 몸통 반폭과 땅 베기 상자가 닿는 거리 사이다
+    const float SLASH_REACH = 26.0;
+    const int INTRO_AFTER = 20;
+    const int WAVE_OVER = 18;
+    const int CROUCH_AFTER = 4;
+    const int DASH_OVER = 20;
+    const int CLING_AFTER = 6;
+    const int AIM_AFTER = 4;
+    const int DIVE_AFTER = 12;
+    const int SPARK_OVER = 14;
+    const int RUSH_AFTER = 40;
+    const int[] DEFEAT_OFFSETS = { 0, 14 };
     const int OPEN_AFTER = 90;
-    const string RAM_TAG = "ram";
-    // 보스가 걷는 동안 플레이어를 보스가 보는 쪽 몸통 끝에서 이 거리(픽셀) 앞에 세워 걷기를 멈출 때 사거리 안이 되게 한다
-    const float RAM_GAP = 6.0;
-    // 공격 상자가 처음 켜진 틱에서 이만큼 지나면 보스를 쓰러뜨려 플레이어가 맞아 쓰러지기 전에 장면을 끝낸다
-    const int FINISH_AFTER_ARMED = 30;
 
-    int _ramTick = -1;    // 뿔 찌르기가 처음 시작된 틱
-    int _armedTick = -1;  // 보스 공격 상자가 처음 켜진 틱
+    // 지금까지 본 기술(쉼표로 이은 이름)과 그 수, 지금 기술
+    string _moves = "";
+    int _moveCount = 0;
+    string _move = "";
+    bool _dodging = false;   // 피하는 구간(무적을 끈다)
+    bool _dodgeHit = false;  // 피하는 구간에 맞았다
+    int _waveJumpTick = -1;  // 파동을 뛰어넘으려 처음 누른 틱
+    int _dashJumpTick = -1;  // 돌진을 뛰어넘으려 누른 틱
+    int _sparkJumpTick = -1; // 착지 불꽃을 뛰어넘으려 누른 틱
+    int _rushTick = -1;      // 러시가 비틀거리는(stagger) 보스를 처음 맞힌 틱
 
     initial state Run
     {
         enter
         {
             WarpToDoor(ROOM, -1);
+            SetGodMode(true);
             track
             {
                 Monitor();
@@ -43,14 +72,55 @@ script Boss
         }
     }
 
+    bool RestTag(string tag)
+    {
+        return tag == "idle" || tag == "walk" || tag == "air";
+    }
+
+    // 보스 태그로 기술이 시작됐는지 본다. 구슬 기술은 예고(구슬·파동)를 여러 번 하므로 다른 기술 다음의 첫 예고만 센다
+    void ReadMove(string tag)
+    {
+        string started = "";
+        if (tag == "crouch" && _move != "Dash")
+        {
+            started = "Dash";
+        }
+        else if (tag == "leap" && _move != "Slam")
+        {
+            started = "Slam";
+        }
+        else if ((tag == "orb_charge" || tag == "wave_charge") && _move != "Orbs")
+        {
+            started = "Orbs";
+        }
+        if (started != "")
+        {
+            _move = started;
+            _moves = _moveCount == 0 ? started : _moves + "," + started;
+            _moveCount = _moveCount + 1;
+        }
+    }
+
     void Monitor()
     {
-        bool bossSeen = false;         // 보스가 나왔는지
-        bool lockedWhileAlive = true;  // 보스가 살아 있는 동안 늘 문이 잠겨 있었는지
+        bool bossSeen = false;
+        bool lockedWhileAlive = true;
         bool bossWasAlive = false;
-        int shotTick = -1;             // 적 탄이 처음 나온 틱
-        int defeatTick = -1;           // 보스가 쓰러진 틱
-        bool playerDied = false;       // 보스가 쓰러지기 전에 플레이어가 쓰러졌는지
+        int zoomTick = -1;
+        int cutTick = -1;        // 구슬 기술 중 구슬을 처음 벤 틱
+        int crouchTick = -1;     // 돌진 예고가 처음 보인 틱
+        int recoverHit = -1;     // 숨 고르기 중 처음 맞힌 틱
+        int clingTick = -1;
+        int aimTick = -1;
+        int diveTick = -1;
+        int landTick = -1;       // 착지 불꽃이 나온 틱
+        int landShots = 0;       // 그 틱의 적 탄 소리 수
+        int breakTick = -1;
+        int defeatTick = -1;
+        bool playerDied = false;
+        int lastBossHp = -1;
+        int lastPlayerHp = PlayerHp;
+        string lastTag = "";
         bool done = false;
         while (!done && Tick < TICK_LIMIT)
         {
@@ -59,92 +129,282 @@ script Boss
             {
                 playerDied = true;
             }
-            if (Tick == FINISH_TICK || At(_armedTick, FINISH_AFTER_ARMED))
+            if (_dodging && PlayerHp < lastPlayerHp)
             {
-                FinishBoss();
+                _dodgeHit = true;
             }
+            lastPlayerHp = PlayerHp;
             bool present = BossPresent;
+            string tag = BossAnimTag;
             if (present)
             {
                 bossSeen = true;
                 lockedWhileAlive = lockedWhileAlive && DoorsLocked;
+                if (ViewZoom > 1.0 && zoomTick < 0)
+                {
+                    zoomTick = Tick;
+                }
+                bool hurt = lastBossHp >= 0 && BossHp < lastBossHp;
+                if (_move == "Orbs" && StepSfxCount(Sfx.Cut) > 0 && cutTick < 0)
+                {
+                    cutTick = Tick;
+                }
+                if (tag == "crouch" && crouchTick < 0)
+                {
+                    crouchTick = Tick;
+                }
+                if (hurt && tag == "recover" && recoverHit < 0)
+                {
+                    recoverHit = Tick;
+                }
+                if (tag == "cling" && clingTick < 0)
+                {
+                    clingTick = Tick;
+                }
+                if (tag == "aim" && aimTick < 0)
+                {
+                    aimTick = Tick;
+                }
+                if (tag == "dive" && diveTick < 0)
+                {
+                    diveTick = Tick;
+                }
+                if (tag == "land" && lastTag != "land" && landTick < 0)
+                {
+                    landTick = Tick;
+                    landShots = StepSfxCount(Sfx.EnemyShot);
+                }
+                if (BossBreakTicks > 0 && breakTick < 0)
+                {
+                    breakTick = Tick;
+                }
+                if (hurt && breakTick >= 0 && Tick > breakTick && BossBreakTicks > 0 && tag == "stagger" && _rushTick < 0)
+                {
+                    _rushTick = Tick;
+                }
+                lastBossHp = BossHp;
             }
+            lastTag = tag;
             if (bossWasAlive && !present && defeatTick < 0 && BossDefeatedHere)
             {
                 defeatTick = Tick;
             }
             bossWasAlive = present;
-            bool ramming = present && BossAnimTag == RAM_TAG;
-            bool armed = BossAttackBoxOn;
-            if (EnemyShotCount > 0 && shotTick < 0)
-            {
-                shotTick = Tick;
-            }
-            bool ramShot = false;
-            if (ramming && _ramTick < 0)
-            {
-                _ramTick = Tick;
-                ramShot = true;
-            }
-            if (armed && _armedTick < 0)
-            {
-                _armedTick = Tick;
-                ramShot = true;
-            }
             bool defeatShot = false;
             for (int i = 0; i < DEFEAT_OFFSETS.Length; i++)
             {
                 defeatShot = defeatShot || At(defeatTick, DEFEAT_OFFSETS[i]);
             }
-            bool introZoomShot = false;
-            for (int i = 0; i < INTRO_ZOOM_TICKS.Length; i++)
+            bool boxes = At(cutTick, 0) || At(_waveJumpTick, WAVE_OVER) || At(_dashJumpTick, DASH_OVER) || At(recoverHit, 0) || At(diveTick, DIVE_AFTER) ||
+                         At(_sparkJumpTick, SPARK_OVER) || At(_rushTick, 0);
+            if (boxes || At(zoomTick, INTRO_AFTER) || At(crouchTick, CROUCH_AFTER) || At(clingTick, CLING_AFTER) || At(aimTick, AIM_AFTER) ||
+                At(landTick, 0) || At(breakTick, 0) || defeatShot || At(defeatTick, OPEN_AFTER))
             {
-                introZoomShot = introZoomShot || Tick == INTRO_ZOOM_TICKS[i];
-            }
-            if (Tick == INTRO_TICK || introZoomShot || At(shotTick, 0) || At(shotTick, SHOT_AFTER) || ramShot || defeatShot ||
-                At(defeatTick, OPEN_AFTER))
-            {
-                SetHitBoxes(ramShot);
-                Capture("t{0} boss {1}/{2}{3}{4}{5} enemy {6} hp {7}", Tick, BossHp, BossMaxHp, DoorsLocked ? " L" : "", BossGuarded ? " G" : "",
-                        armed ? " A" : "", EnemyShotCount, PlayerHp);
+                SetHitBoxes(boxes);
+                Capture("t{0} {1} hp {2}/{3} poise {4}/{5}{6} enemy {7} player {8}", Tick, tag, BossHp, BossMaxHp, BossPoise, BossPoiseMax,
+                        DoorsLocked ? " L" : "", EnemyShotCount, PlayerHp);
             }
             done = defeatTick >= 0 && Tick >= defeatTick + OPEN_AFTER;
         }
         Check("보스가 쓰러지기 전에 플레이어가 쓰러지지 않음", !playerDied);
-        Check("보스가 나옴", bossSeen);
+        Check("보스가 나와 등장 줌을 함", bossSeen && zoomTick >= 0);
         Check("살아 있는 동안 문이 잠김", lockedWhileAlive);
-        Check("보스가 쓰러짐", defeatTick >= 0);
-        Check("처치가 적혀 문이 열림", !DoorsLocked && BossDefeatedHere);
-        if (_ramTick < 0)
-        {
-            Warn("boss 장면: 뿔 찌르기를 보지 못해 그 장면은 건너뛰었다");
-        }
+        Check("첫 세 기술이 전기 구슬, 번개 돌진, 벽 내려찍기", StartsWith(_moves, "Orbs,Dash,Slam"));
+        Check("전기 구슬을 베어 지움", cutTick >= 0);
+        Check("전기 파동을 뛰어넘음", _waveJumpTick >= 0);
+        Check("돌진 예고 뒤 돌진을 뛰어넘음", crouchTick >= 0 && _dashJumpTick > crouchTick);
+        Check("숨 고르기 중 베어 맞힘", recoverHit >= 0);
+        Check("벽에 매달려 조준을 예고한 뒤 급강하", clingTick >= 0 && aimTick > clingTick && diveTick > aimTick);
+        Check("착지 불꽃 두 발이 나와 뛰어넘음", landTick >= 0 && landShots == 2 && _sparkJumpTick > landTick);
+        Check("피하는 구간에 맞지 않음", !_dodgeHit);
+        Check("브레이크에 빠져 러시가 맞힘", breakTick >= 0 && _rushTick >= 0);
+        Check("보스가 쓰러져 처치가 적혀 문이 열림", defeatTick >= 0 && !DoorsLocked && BossDefeatedHere);
         EndScene();
     }
 
-    // 제자리에서 SHOT_PERIOD 틱마다 샷을 쏘고, 보스가 가까이 오면 점프로 피한다. 뿔 찌르기가 시작되기 전까지는 걷는 보스 바로 앞에 세운다.
-    // 턴마다 입력을 모두 놓고 그 턴의 입력만 다시 정한다
+    void SetDodging(bool dodging)
+    {
+        _dodging = dodging;
+        SetGodMode(!dodging);
+    }
+
+    // 보스 몸통 가운데와의 가로 거리를 gap 에 맞춘다. 가까우면 보스 반대쪽으로, 멀면 보스 쪽으로 걷고 많이 어긋나면 대시한다
+    void KeepGap(float gap)
+    {
+        float d = BossGapX;
+        int away = d > 0.0 ? -1 : 1;
+        float off = Abs(d) - gap;
+        if (off < -FAR_TOLERANCE)
+        {
+            Move(away);
+        }
+        else if (off > FAR_TOLERANCE)
+        {
+            Move(-away);
+        }
+        if (Abs(off) > ADJUST_DASH && PlayerGrounded && PlayerDashTicks == 0)
+        {
+            Press(Button.Dash);
+        }
+    }
+
+    // 날아오는 구슬은 베고 파동·불꽃은 뛴다. 뛰었으면 참이다
+    bool HandleShots()
+    {
+        float gap = IncomingShotGap;
+        int kind = IncomingShotKind;
+        if (kind == ShotKind.Normal && gap <= CUT_LEAD && !IsSwinging)
+        {
+            Press(Button.Attack);
+        }
+        if (kind == ShotKind.Hard && gap <= JUMP_LEAD && PlayerGrounded)
+        {
+            Press(Button.Jump);
+            return true;
+        }
+        return false;
+    }
+
+    // 붙어서 3연타를 되풀이한다(1타·2타 중에 한 번씩 다시 눌러 잇는다. 히트스톱 중 입력은 버려지므로 풀린 틱에 누른다). 멀면 다가가고 많이 멀면 대시한다
+    string Combo(string pressedFor)
+    {
+        int toward = BossGapX < 0.0 ? -1 : 1;
+        string swing = SwingTag;
+        if (IsSwinging)
+        {
+            if ((swing == "slash1" || swing == "slash2") && swing != pressedFor && HitstopTicks == 0)
+            {
+                Press(Button.Attack);
+                return swing;
+            }
+            return pressedFor;
+        }
+        if (Abs(BossGapX) > SLASH_REACH || PlayerFacing != toward)
+        {
+            Move(toward);
+            if (Abs(BossGapX) > ADJUST_DASH * 2.0 && PlayerGrounded && PlayerDashTicks == 0)
+            {
+                Press(Button.Dash);
+            }
+            return pressedFor;
+        }
+        Press(Button.Attack);
+        return "";
+    }
+
     void Bot()
     {
-        while (true)
+        string pressedFor = "";
+        bool recoverSlashed = false;  // 숨 고르기 중 한 번 벴다
+        bool diveDashed = false;      // 급강하를 피하려 대시했다
+        bool finished = false;
+        while (Tick < TICK_LIMIT && !finished)
         {
             ClearInput();
-            if ((Tick + 1) % SHOT_PERIOD == 0)
+            // 뛰는 동안은 점프 키를 누르고 있어 끝까지 오른다
+            if (!PlayerGrounded)
             {
-                Press(Button.Shot);
-                Hold(Button.Shot);
+                Hold(Button.Jump);
             }
-            Hold(Button.Jump);
-            float gap = BossGapX;
-            if (gap < JUMP_DISTANCE && gap > -JUMP_DISTANCE)
+            if (BossPresent)
             {
-                Press(Button.Jump);
-            }
-            if (_ramTick < 0)
-            {
-                StandInFrontOfBoss(RAM_GAP);
+                string tag = BossAnimTag;
+                ReadMove(tag);
+                bool rest = RestTag(tag);
+                if (_moveCount == 0)
+                {
+                    // 등장 연출과 첫 쉬는 틈: 왼쪽 벽 가까운 자리에 보스 쪽(오른쪽)을 보고 선다. 보스가 달려오다 멀리서 첫 기술을 고른다
+                    if (PlayerX < WALL_X - FAR_TOLERANCE || PlayerFacing < 0)
+                    {
+                        Move(1);
+                    }
+                    else if (PlayerX > WALL_X + FAR_TOLERANCE)
+                    {
+                        Move(-1);
+                    }
+                }
+                else if (_moveCount == 1)
+                {
+                    // 전기 구슬: 제자리에서 구슬은 베고 파동은 뛰어넘는다. 그 뒤 쉬는 틈에도 그대로 서서 보스가 달려와 멀리서 돌진하게 한다
+                    SetDodging(true);
+                    if (HandleShots() && _waveJumpTick < 0)
+                    {
+                        _waveJumpTick = Tick + 1;
+                    }
+                }
+                else if (_moveCount == 2)
+                {
+                    // 번개 돌진: 돌진해 오면 뛰어넘고, 바로 뒤 벽에서 숨을 고르는 보스를 돌아서서 한 번 벤다. 그 뒤 쉬는 틈에는 FAR_GAP 까지 떨어진다
+                    if (tag == "crouch" || tag == "dash")
+                    {
+                        SetDodging(true);
+                        if (tag == "dash" && Abs(BossGapX) <= DASH_JUMP_GAP && PlayerGrounded && _dashJumpTick < 0)
+                        {
+                            Press(Button.Jump);
+                            _dashJumpTick = Tick + 1;
+                        }
+                    }
+                    else if (tag == "recover")
+                    {
+                        SetDodging(false);
+                        int toward = BossGapX < 0.0 ? -1 : 1;
+                        if (PlayerGrounded && !recoverSlashed && !IsSwinging)
+                        {
+                            if (PlayerFacing != toward || Abs(BossGapX) > SLASH_REACH)
+                            {
+                                Move(toward);
+                            }
+                            else
+                            {
+                                Press(Button.Attack);
+                                recoverSlashed = true;
+                            }
+                        }
+                    }
+                    else if (rest && !IsSwinging)
+                    {
+                        KeepGap(FAR_GAP);
+                    }
+                }
+                else if (_moveCount == 3 && _sparkJumpTick < 0)
+                {
+                    // 벽 내려찍기: 매달림과 조준 예고 동안 서서 보고, 급강하가 시작되면 보스 반대쪽으로 대시해 피한 뒤 서서 착지 불꽃을 뛰어넘는다
+                    if (tag == "dive")
+                    {
+                        SetDodging(true);
+                        Move(BossGapX > 0.0 ? -1 : 1);
+                        if (!diveDashed && PlayerGrounded && PlayerDashTicks == 0)
+                        {
+                            Press(Button.Dash);
+                            diveDashed = true;
+                        }
+                    }
+                    if (_dodging && HandleShots())
+                    {
+                        _sparkJumpTick = Tick + 1;
+                    }
+                }
+                else
+                {
+                    // 불꽃을 넘어 내려앉고 날아오는 탄이 없으면 붙어서 3연타를 되풀이한다. 브레이크에 빠져도 계속 베다가(러시) 끝낸다
+                    if (_dodging && PlayerGrounded && IncomingShotKind < 0)
+                    {
+                        SetDodging(false);
+                    }
+                    if (!_dodging)
+                    {
+                        pressedFor = Combo(pressedFor);
+                    }
+                    if (_rushTick >= 0 && Tick >= _rushTick + RUSH_AFTER)
+                    {
+                        ClearInput();
+                        FinishBoss();
+                        finished = true;
+                    }
+                }
             }
             wait 1;
         }
+        ClearInput();
     }
 }

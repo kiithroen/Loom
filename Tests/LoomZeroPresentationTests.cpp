@@ -1325,7 +1325,7 @@ bool RunCombatSfxTest(std::string& reason) {
             reason = reason.empty() ? "검사 배치가 틀렸다: 바닥에 서지 않았다" : reason;
             return false;
         }
-        if (!world.SpawnDebugMob("Boss", 12.0f * kTileSize, kFloorTop)) {
+        if (!world.SpawnDebugMob("VoltHunter", 12.0f * kTileSize, kFloorTop)) {
             reason = "검사 배치가 틀렸다: 보스를 띄우지 못했다";
             return false;
         }

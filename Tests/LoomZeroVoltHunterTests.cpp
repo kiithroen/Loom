@@ -1,0 +1,1165 @@
+// LoomZero 보스 1 VoltHunter(전격 사냥꾼) 테스트: 실제 스크립트·시트·프로젝트 방 Boss 로 방 데이터, 시트 태그와 공격 상자, 번개 돌진(예고·공격·
+// 회복, 벽에서 멈춤, 맞힘, 저스트 대시 회피와 즉시 풀차지), 전기 구슬 베기, 전기 파동(베이지 않음·뛰어넘기), 벽 내려찍기(매달림·조준 자리 착지·
+// 착지 불꽃), 거리에 따른 기술 고르기, 바닥·공중 브레이크와 회복 뒤 재개, 처치 뒤 문 열림과 기록
+
+#include <functional>
+#include <regex>
+#include <set>
+
+#include "LoomZeroTestSupport.h"
+
+using namespace loomzero_test;
+
+namespace {
+
+constexpr std::string_view kHunterRoom = "Boss";
+constexpr std::string_view kHunterScript = "VoltHunter";
+// 한 시험이 원하는 기술을 기다리며 넘겨 볼 기술 수의 한계(자리 잡기 값)
+constexpr int kMoveTries = 12;
+
+std::string HunterSource() {
+    std::ifstream file(fs::path(LOOM_LOOMZERO_DIR) / "Scripts" / "Bosses" / (std::string(kHunterScript) + ".loom"), std::ios::binary);
+    return std::string((std::istreambuf_iterator<char>(file)), std::istreambuf_iterator<char>());
+}
+
+// 스크립트의 'const <형> name = <수>;' 값. 시험이 스크립트 상수를 옮겨 적지 않고 원본에서 읽는다. 못 찾으면 NaN 이다.
+// 초 리터럴(수 뒤에 s)이면 seconds 가 참이고 value 는 초다
+struct HunterNumber {
+    float value = std::nanf("");
+    bool seconds = false;
+};
+HunterNumber ReadHunterNumber(std::string_view name) {
+    const std::string text = HunterSource();
+    for (const char* type : {"float", "int"}) {
+        const std::string key = "const " + std::string(type) + " " + std::string(name) + " = ";
+        const size_t at = text.find(key);
+        if (at != std::string::npos) {
+            char* end = nullptr;
+            HunterNumber n;
+            n.value = std::strtof(text.c_str() + at + key.size(), &end);
+            n.seconds = end != nullptr && *end == 's';
+            return n;
+        }
+    }
+    return {};
+}
+float HunterConst(std::string_view name) { return ReadHunterNumber(name).value; }
+// 틱 수 상수. 초 리터럴이면 가장 가까운 틱 수로 바꾼다. 못 찾으면 -1
+int HunterTicks(std::string_view name) {
+    const HunterNumber n = ReadHunterNumber(name);
+    if (std::isnan(n.value)) {
+        return -1;
+    }
+    return n.seconds ? framework::SecondsToTicks(n.value) : static_cast<int>(n.value);
+}
+// 스크립트의 'const int[] name = { Enum.Member, ... };' 칸의 멤버 이름(앞의 enum 이름은 뗀다). 못 찾으면 빈 목록이다
+std::vector<std::string> HunterList(std::string_view name) {
+    const std::string text = HunterSource();
+    const std::string key = "const int[] " + std::string(name) + " = {";
+    const size_t at = text.find(key);
+    std::vector<std::string> out;
+    if (at == std::string::npos) {
+        return out;
+    }
+    const size_t close = text.find('}', at);
+    const std::string body = text.substr(at + key.size(), close - at - key.size());
+    const std::regex item(R"(\w+\.(\w+))");
+    for (std::sregex_iterator it(body.begin(), body.end(), item), end; it != end; ++it) {
+        out.push_back((*it)[1].str());
+    }
+    return out;
+}
+
+enum class Move { None, Dash, Orbs, Slam };
+
+Move MoveNamed(std::string_view name) {
+    if (name == "Dash") {
+        return Move::Dash;
+    }
+    if (name == "Orbs") {
+        return Move::Orbs;
+    }
+    return name == "Slam" ? Move::Slam : Move::None;
+}
+
+const char* MoveName(Move move) {
+    switch (move) {
+    case Move::Dash: return "Dash";
+    case Move::Orbs: return "Orbs";
+    case Move::Slam: return "Slam";
+    default: return "None";
+    }
+}
+
+std::string HunterTag(const loomzero::World& world) {
+    const loomzero::Mob* boss = world.FindBoss();
+    return boss != nullptr ? std::string(boss->anim.animator.Current()) : std::string();
+}
+
+// 거리 맞추기(쉬는 틈) 동안의 기본 태그
+bool RestTag(std::string_view tag) { return tag == "idle" || tag == "walk" || tag == "air"; }
+
+// 기술의 첫 예고 태그. 전기 구슬은 VOLLEY 칸마다 구슬(orb_charge)이나 파동(wave_charge)을 예고한다
+Move TelegraphMove(std::string_view tag) {
+    if (tag == "crouch") {
+        return Move::Dash;
+    }
+    if (tag == "orb_charge" || tag == "wave_charge") {
+        return Move::Orbs;
+    }
+    return tag == "leap" ? Move::Slam : Move::None;
+}
+
+const loomzero::Mob& Hunter(const loomzero::World& world) { return *world.FindBoss(); }
+
+size_t HunterIndex(const loomzero::World& world) { return static_cast<size_t>(BossIndex(world)); }
+
+// 아레나 바닥(방 맨 아래 줄의 윗면) 높이
+float FloorTop(const loomzero::World& world) { return static_cast<float>((world.CurrentRoom().height - 1) * kTileSize); }
+
+// 높이 y 의 줄에서 x 에서 side 쪽으로 처음 만나는 고체 칸(문 포함)의 안쪽 면(월드 픽셀)
+float WallEdge(const loomzero::Room& room, float x, float y, int side) {
+    const int ty = static_cast<int>(std::floor(y / static_cast<float>(kTileSize)));
+    int tx = static_cast<int>(std::floor(x / static_cast<float>(kTileSize)));
+    while (!room.IsSolid(tx, ty)) {
+        tx += side;
+    }
+    return static_cast<float>((side < 0 ? tx + 1 : tx) * kTileSize);
+}
+
+// 플레이어 몸통 가운데 x 를 x 에 두고 발을 아레나 바닥에 세운다
+void Stand(loomzero::World& world, float x) {
+    const loomzero::Body& p = world.PlayerState().body;
+    PlacePlayer(world, x - p.w * 0.5f, FloorTop(world) - p.h);
+}
+
+// 플레이어를 x 에 세우고 dir 쪽을 보게 한다. 다른 쪽을 보고 있으면 한 틱 dir 로 돌린 뒤 다시 x 에 세운다
+bool StandFacing(loomzero::World& world, float x, int dir) {
+    Stand(world, x);
+    if (world.PlayerState().body.facing != dir) {
+        world.Step(Hold(dir));
+        Stand(world, x);
+    }
+    return world.PlayerState().body.facing == dir;
+}
+
+// 플레이어를 피격 판정의 dir 반대쪽 끝(보스 쪽 끝)이 edge 에 오게 세운다. 지금 프레임의 피격 판정으로 잰다
+void StandHurtEdgeAt(loomzero::World& world, float edge, int dir) {
+    const loomzero::Player& p = world.PlayerState();
+    const loomzero::HitBox hurt = world.PlayerHurtBox();
+    const float near = dir > 0 ? Left(hurt) : Right(hurt);
+    Stand(world, p.body.x + edge - near);
+}
+
+// 거리 맞추기 범위: 이 거리에 세우면 보스는 달려오지도 물러나지도 않고, far 는 NEAR_RANGE 밖·near 는 안이다
+float FarGap() { return (HunterConst("NEAR_RANGE") + HunterConst("KEEP_FAR")) * 0.5f; }
+float NearGap() { return (HunterConst("KEEP_NEAR") + HunterConst("NEAR_RANGE")) * 0.5f; }
+
+// 보스 몸통 가운데에서 가로로 gap 떨어진 바닥에 플레이어를 세운다. 방 가운데 쪽(넓은 쪽)에 세운다
+void KeepGap(loomzero::World& world, float gap) {
+    const loomzero::Mob& boss = Hunter(world);
+    const float side = boss.body.x < world.CurrentRoom().PixelWidth() * 0.5f ? 1.0f : -1.0f;
+    Stand(world, boss.body.x + side * gap);
+}
+
+// 베기 상자가 처음 켜진 프레임의 자리(오른쪽을 볼 때, 몸통 가운데·발 기준)와 누른 틱부터 켜질 때까지의 틱 수
+struct SlashReach {
+    float offsetX = 0.0f;
+    float offsetY = 0.0f;
+    float w = 0.0f;
+    float h = 0.0f;
+    int startup = 0;
+    loomzero::HitBox At(const loomzero::Body& b) const {
+        return {b.x + static_cast<float>(b.facing) * offsetX, Bottom(b) + offsetY, w, h};
+    }
+};
+
+// 프로젝트 방 Boss 에 들어가 보스가 등장 연출을 마치고 브레이크 게이지를 달 때까지(싸움 시작) 돌린다. 플레이어는 무적(godMode)이다.
+// reach 가 있으면 등장 연출 동안 문 앞 빈자리에서 한 번 베어 상자 자리와 켜지는 틱을 잰다
+bool MakeHunterWorld(loomzero::World& world, std::string& reason, SlashReach* reach = nullptr) {
+    std::string err;
+    if (!world.LoadScripts(fs::path(LOOM_LOOMZERO_DIR) / "Scripts", err) || !world.LoadRoomDirectory(fs::path(LOOM_LOOMZERO_DIR) / "Rooms", err) ||
+        !world.LoadSprites(LoomZeroAssets(), err)) {
+        reason = err;
+        return false;
+    }
+    const int room = world.FindRoomIndex(kHunterRoom);
+    if (room < 0) {
+        reason = "Boss 방이 없다";
+        return false;
+    }
+    world.MutablePractice().godMode = true;
+    world.WarpToRoom(room);
+    const loomzero::Room& r = world.CurrentRoom();
+    if (r.bossSpawn < 0 || r.spawns[static_cast<size_t>(r.bossSpawn)].script != kHunterScript) {
+        reason = "Boss 방의 보스 스폰이 VoltHunter 가 아니다";
+        return false;
+    }
+    if (!StepUntilGrounded(world, Hold(0)) || world.FindBoss() == nullptr || Hunter(world).poiseMax != 0) {
+        reason = "검사 배치가 틀렸다: 플레이어가 바닥에 서기 전에 등장 연출이 끝났거나 보스가 나오지 않았다";
+        return false;
+    }
+    if (reach != nullptr) {
+        const loomzero::Player& p = world.PlayerState();
+        world.Step(PressAttack());
+        loomzero::HitBox box;
+        int startup = 1;
+        for (; !world.PlayerAttackBox(box) && startup < kTickLimit; ++startup) {
+            world.Step(Hold(0));
+        }
+        if (!world.PlayerAttackBox(box) || p.body.facing != 1) {
+            reason = "검사 배치가 틀렸다: 문 앞 빈자리 베기의 상자가 켜지지 않았거나 오른쪽을 보지 않는다";
+            return false;
+        }
+        *reach = {box.x - p.body.x, box.y - Bottom(p.body), box.w, box.h, startup};
+        for (int t = 0; world.IsSwinging() && t < kTickLimit; ++t) {
+            world.Step(Hold(0));
+        }
+    }
+    for (int t = 0; t < kTickLimit && Hunter(world).poiseMax == 0; ++t) {
+        world.Step(Hold(0));
+    }
+    if (Hunter(world).poiseMax == 0) {
+        reason = "보스가 등장 연출을 마치고 브레이크 게이지를 달지 않았다";
+        return false;
+    }
+    return true;
+}
+
+// 보스 기술을 차례로 읽는다. 예고 태그로 바뀐 틱에 새 기술로 센다. 전기 구슬은 VOLLEY 칸 수만큼 예고(구슬·파동)를 이어 쓰므로 첫 예고만 센다
+struct MoveReader {
+    size_t volley = HunterList("VOLLEY").size();
+    size_t chargesLeft = 0;
+    std::string last;
+    Move Read(const std::string& tag) {
+        Move started = Move::None;
+        if (tag != last) {
+            const Move m = TelegraphMove(tag);
+            if (m == Move::Orbs && chargesLeft > 0) {
+                --chargesLeft;
+            } else if (m != Move::None) {
+                started = m;
+                chargesLeft = m == Move::Orbs ? volley - 1 : 0;
+            }
+        }
+        last = tag;
+        return started;
+    }
+};
+
+// 쉬는 틈(기본 태그)이면 틱마다 rest 를 부르며 다음 기술이 시작될 때까지 돌린다. 시작된 기술(한계 안에 없으면 None)
+Move StepUntilMove(loomzero::World& world, MoveReader& reader, const std::function<void()>& rest) {
+    for (int t = 0; t < kTickLimit; ++t) {
+        if (world.FindBoss() == nullptr) {
+            return Move::None;
+        }
+        if (rest && RestTag(HunterTag(world))) {
+            rest();
+        }
+        world.Step(Hold(0));
+        const Move m = reader.Read(HunterTag(world));
+        if (m != Move::None) {
+            return m;
+        }
+    }
+    return Move::None;
+}
+
+bool StepUntilMoveIs(loomzero::World& world, MoveReader& reader, Move want, const std::function<void()>& rest) {
+    for (int i = 0; i < kMoveTries; ++i) {
+        const Move m = StepUntilMove(world, reader, rest);
+        if (m == want) {
+            return true;
+        }
+        if (m == Move::None) {
+            return false;
+        }
+    }
+    return false;
+}
+
+bool StepUntil(loomzero::World& world, const std::function<bool()>& done, const loomzero::Input& input = Hold(0)) {
+    for (int t = 0; t < kTickLimit; ++t) {
+        if (done()) {
+            return true;
+        }
+        world.Step(input);
+    }
+    return done();
+}
+
+// 지금 태그가 이어지는 동안 돌려 이어진 틱 수를 센다(이미 본 지금 틱을 1 로 센다). 틱마다 Step 전에 each 를 불러 false 면 -1 이다
+int CountTag(loomzero::World& world, const std::function<bool()>& each) {
+    const std::string tag = HunterTag(world);
+    int ticks = 0;
+    while (ticks < kTickLimit && HunterTag(world) == tag) {
+        ++ticks;
+        if (each && !each()) {
+            return -1;
+        }
+        world.Step(Hold(0));
+    }
+    return ticks;
+}
+
+// 보스 공격 상자가 지금 켜져 있는지
+bool Armed(const loomzero::World& world) {
+    loomzero::HitBox box;
+    return world.MobAttackBox(Hunter(world), box);
+}
+
+// 보스가 보는 쪽(dir)으로 몸통이나 켜진 공격 상자가 닿는 가장 먼 가로 자리
+float HazardFront(const loomzero::World& world, int dir) {
+    const loomzero::Body& b = Hunter(world).body;
+    float front = dir > 0 ? Right(b) : Left(b);
+    loomzero::HitBox box;
+    if (world.MobAttackBox(Hunter(world), box)) {
+        front = dir > 0 ? std::max(front, Right(box)) : std::min(front, Left(box));
+    }
+    return front;
+}
+
+// 시트 tag 의 공격 상자가 몸통(너비 w) 앞끝보다 앞으로 나가는 가장 큰 거리(오른쪽을 볼 때 피벗 기준 상자로 잰다). 켜진 프레임이 없으면 0
+float AttackReach(const framework::SpriteAnimSet& set, std::string_view tag, float w) {
+    const int clip = set.FindClip(tag);
+    const int box = set.FindBox(loomzero::kAttackBox);
+    float reach = 0.0f;
+    if (clip < 0 || box < 0) {
+        return reach;
+    }
+    const framework::AnimClip& c = set.clips[static_cast<size_t>(clip)];
+    for (int f = c.from; f <= c.to; ++f) {
+        framework::AnimRect r;
+        if (framework::AnimBoxAt(set, box, f, false, false, r)) {
+            reach = std::max(reach, static_cast<float>(r.x + r.w) - w * 0.5f);
+        }
+    }
+    return reach;
+}
+
+// 이번 틱 새로 생긴 적 탄(쏜 순서). before 는 Step 전 적 탄 수
+std::vector<loomzero::EnemyShot> NewShots(const loomzero::World& world, size_t before) {
+    const auto& shots = world.EnemyShots();
+    return before < shots.size() ? std::vector<loomzero::EnemyShot>(shots.begin() + static_cast<std::ptrdiff_t>(before), shots.end())
+                                 : std::vector<loomzero::EnemyShot>{};
+}
+
+// 낮은 탄: 원 아래끝이 바닥 위 반지름 안에 있다(바닥에 닿지 않아 지워지지 않고 바닥을 따라간다)
+bool LowShot(const loomzero::EnemyShot& s, float floorTop) {
+    const float clear = floorTop - (s.y + s.radius);
+    return clear >= 0.0f && clear < s.radius;
+}
+
+// 방 데이터: 프로젝트 방 Boss 의 보스 스폰은 VoltHunter 이다. 왼쪽 끝 열은 벽과 문(들어오는 문), 오른쪽 끝 열은 벽으로 바닥에서 천장까지 막혔고,
+// 안쪽 바닥은 평평하며 방 전체가 카메라 고정 구역이다. 안쪽 칸마다 천장이 바닥에서 매달림 높이(CLING_HEIGHT)에 몸통 키(HEIGHT)를 더한 것보다 높다
+bool RunHunterRoomTest(std::string& reason) {
+    loomzero::World world;
+    std::string err;
+    if (!world.LoadScripts(fs::path(LOOM_LOOMZERO_DIR) / "Scripts", err) ||
+        !world.LoadRoomDirectory(fs::path(LOOM_LOOMZERO_DIR) / "Rooms", err)) {
+        reason = err;
+        return false;
+    }
+    const loomzero::Room* room = FindRoom(world, kHunterRoom);
+    if (room == nullptr || room->bossSpawn < 0 || room->spawns[static_cast<size_t>(room->bossSpawn)].script != kHunterScript) {
+        reason = "Boss 방이 없거나 보스 스폰이 VoltHunter 가 아니다";
+        return false;
+    }
+    const int floorRow = room->height - 1;
+    for (int ty = 0; ty < floorRow; ++ty) {
+        if (!room->IsSolid(0, ty) || !room->IsWall(room->width - 1, ty)) {
+            reason = "양옆 끝 열이 바닥에서 천장까지 막히지 않았다(줄 " + std::to_string(ty) + ")";
+            return false;
+        }
+    }
+    if (room->DoorOn(-1) == nullptr || room->DoorOn(1) != nullptr) {
+        reason = "Boss 방은 왼쪽 문 하나만 가져야 한다";
+        return false;
+    }
+    const float need = HunterConst("CLING_HEIGHT") + HunterConst("HEIGHT");
+    const float floorTop = static_cast<float>(floorRow * kTileSize);
+    for (int tx = 1; tx < room->width - 1; ++tx) {
+        if (!room->IsWall(tx, floorRow) || room->IsSolid(tx, floorRow - 1)) {
+            reason = "안쪽 바닥이 평평하지 않다(열 " + std::to_string(tx) + ")";
+            return false;
+        }
+        int ty = floorRow - 1;
+        while (ty >= 0 && !room->IsSolid(tx, ty)) {
+            --ty;
+        }
+        if (floorTop - static_cast<float>((ty + 1) * kTileSize) < need) {
+            reason = "천장이 벽 내려찍기 매달림 높이보다 낮다(열 " + std::to_string(tx) + ")";
+            return false;
+        }
+    }
+    const bool covered = std::any_of(room->cameraLocks.begin(), room->cameraLocks.end(), [&](const loomzero::CameraLock& lock) {
+        return lock.tx <= 0 && lock.ty <= 0 && lock.tx + lock.w >= room->width && lock.ty + lock.h >= room->height;
+    });
+    if (!covered) {
+        reason = "카메라 고정 구역이 방 전체를 덮지 않는다";
+        return false;
+    }
+    return true;
+}
+
+// 시트: 스크립트가 트는 태그와 기본 태그(idle·walk·air)가 모두 있다. 공격 상자는 번개 돌진(dash)과 급강하(dive)의 모든 프레임에서만 켜지고,
+// 예고 태그(crouch·orb_charge·wave_charge·aim)는 깜빡이도록 프레임이 둘 이상이다
+bool RunHunterSheetTest(std::string& reason) {
+    loomzero::World world;
+    std::string err;
+    if (!world.LoadSprites(LoomZeroAssets(), err)) {
+        reason = err;
+        return false;
+    }
+    const framework::SpriteAnimSet* set = SheetNamed(world, kHunterScript);
+    if (set == nullptr) {
+        reason = "VoltHunter 시트가 없다";
+        return false;
+    }
+    std::set<std::string> tags = {"idle", "walk", "air"};
+    const std::string text = HunterSource();
+    const std::regex anim(R"re((?:Loop|Play|Wait)Anim\("(\w+)"\))re");
+    for (std::sregex_iterator it(text.begin(), text.end(), anim), end; it != end; ++it) {
+        tags.insert((*it)[1].str());
+    }
+    for (const std::string& tag : tags) {
+        if (set->FindClip(tag) < 0) {
+            reason = "시트에 스크립트가 쓰는 태그 " + tag + " 가 없다";
+            return false;
+        }
+    }
+    const int box = set->FindBox(loomzero::kAttackBox);
+    if (box < 0) {
+        reason = "시트에 공격 상자가 없다";
+        return false;
+    }
+    for (const framework::AnimClip& clip : set->clips) {
+        const bool attack = clip.name == "dash" || clip.name == "dive";
+        for (int f = clip.from; f <= clip.to; ++f) {
+            framework::AnimRect r;
+            if (framework::AnimBoxAt(*set, box, f, false, false, r) != attack) {
+                reason = "공격 상자가 " + clip.name + " 의 프레임 " + std::to_string(f) + " 에서 " + (attack ? "꺼져" : "켜져") + " 있다";
+                return false;
+            }
+        }
+    }
+    for (const char* tag : {"crouch", "orb_charge", "wave_charge", "aim"}) {
+        const framework::AnimClip& clip = set->clips[static_cast<size_t>(set->FindClip(tag))];
+        if (clip.to <= clip.from) {
+            reason = std::string("예고 태그 ") + tag + " 의 프레임이 하나뿐이라 깜빡이지 않는다";
+            return false;
+        }
+    }
+    return true;
+}
+
+// 번개 돌진: 웅크림(crouch) 예고는 DASH_TELEGRAPH 틱 동안 공격 상자 없이 제자리에 있다. 돌진(dash) 동안은 공격 상자를 켜고 틱마다 DASH_SPEED 를
+// 넘지 않게 보는 쪽으로 나아가며 길에 선 플레이어를 접촉 피해(DAMAGE)로 한 번 맞힌다. DASH_DISTANCE 안에 벽이 있으면 벽에 붙어 멈추고,
+// DASH_RECOVER 틱 동안 공격 상자 없이 제자리에서 숨을 고른 뒤(recover, 세이버 틈) 거리 맞추기로 돌아간다
+bool RunHunterDashTest(std::string& reason) {
+    loomzero::World world;
+    if (!MakeHunterWorld(world, reason)) {
+        return false;
+    }
+    const float distance = HunterConst("DASH_DISTANCE");
+    const float speed = framework::PerTick(HunterConst("DASH_SPEED"));
+    const int damage = static_cast<int>(HunterConst("DAMAGE"));
+    const float far = FarGap();
+    MoveReader reader;
+    const loomzero::Player& player = world.PlayerState();
+    for (int tries = 0; tries < kMoveTries; ++tries) {
+        if (!StepUntilMoveIs(world, reader, Move::Dash, [&] { KeepGap(world, far); })) {
+            reason = "검사 배치가 틀렸다: 번개 돌진이 오지 않았다";
+            return false;
+        }
+        const loomzero::Body& b = Hunter(world).body;
+        const int dir = b.facing;
+        const float front = dir > 0 ? Right(b) : Left(b);
+        const float wall = WallEdge(world.CurrentRoom(), b.x, b.y, dir);
+        const float ahead = (wall - front) * static_cast<float>(dir);
+        // 거리로 멈추는 돌진이거나 플레이어를 세울 자리가 없으면 다음 돌진을 기다린다
+        if (ahead > distance || ahead < 2.0f * (player.body.w + 4.0f * speed)) {
+            continue;
+        }
+        const float x0 = b.x;
+        Stand(world, front + static_cast<float>(dir) * ahead * 0.5f);
+        world.MutablePractice().godMode = false;
+        const int hp = player.hp;
+        const int crouch = CountTag(world, [&] { return !Armed(world) && std::fabs(b.x - x0) <= kEps && player.hp == hp; });
+        if (crouch != HunterTicks("DASH_TELEGRAPH") || HunterTag(world) != "dash") {
+            reason = "웅크림 예고가 공격 상자 없이 제자리에서 DASH_TELEGRAPH 틱 이어진 뒤 돌진하지 않았다(" + std::to_string(crouch) + " 틱, 다음 " +
+                     HunterTag(world) + ")";
+            return false;
+        }
+        float prev = b.x;
+        bool slow = false;
+        int frozen = 0;  // 맞힌 히트스톱으로 멈춘 틱
+        const int dash = CountTag(world, [&] {
+            frozen += world.HitstopTicks() > 0 ? 1 : 0;
+            const float step = (b.x - prev) * static_cast<float>(dir);
+            slow = slow || step < -kEps || step > speed + kEps;
+            prev = b.x;
+            if (player.hp < hp) {
+                world.MutablePractice().godMode = true;
+            }
+            return Armed(world);
+        });
+        if (dash < 0 || slow || HunterTag(world) != "recover") {
+            reason = "돌진이 공격 상자를 켠 채 DASH_SPEED 로 나아간 뒤 숨 고르기로 넘어가지 않았다";
+            return false;
+        }
+        const float stop = dir > 0 ? Right(b) : Left(b);
+        const float moving = static_cast<float>(dash - frozen);
+        if (std::fabs(stop - wall) > kEps || std::fabs(b.x - x0) >= distance || moving < ahead / speed || moving > ahead / speed + 2.0f) {
+            reason = "DASH_DISTANCE 안의 벽에 붙어 멈추지 않았다(멈춘 끝 " + std::to_string(stop) + ", 벽 " + std::to_string(wall) + ", " + std::to_string(dash) +
+                     " 틱, 히트스톱 " + std::to_string(frozen) + ")";
+            return false;
+        }
+        if (player.hp != hp - damage) {
+            reason = "길에 선 플레이어를 돌진이 접촉 피해로 한 번 맞히지 않았다(체력 " + std::to_string(hp) + " -> " + std::to_string(player.hp) + ")";
+            return false;
+        }
+        world.MutablePractice().godMode = true;
+        const float rest = b.x;
+        const int recover = CountTag(world, [&] { return !Armed(world) && std::fabs(b.x - rest) <= kEps; });
+        if (recover != HunterTicks("DASH_RECOVER") || !RestTag(HunterTag(world))) {
+            reason = "숨 고르기가 공격 상자 없이 제자리에서 DASH_RECOVER 틱 이어진 뒤 거리 맞추기로 돌아가지 않았다(" + std::to_string(recover) + " 틱, 다음 " +
+                     HunterTag(world) + ")";
+            return false;
+        }
+        return NoRuntimeErrors(world.RuntimeErrors(), reason);
+    }
+    reason = "검사 배치가 틀렸다: DASH_DISTANCE 안에 벽이 있는 번개 돌진이 오지 않았다";
+    return false;
+}
+
+// 저스트 대시: 돌진해 오는 보스 쪽으로 회피 창 한가운데쯤에서 닿게 대시를 누르면 저스트 대시에 성공하고(Dodge 소리, 피해 없음) 샷 키를 누르지
+// 않았어도 히트스톱이 끝난 첫 틱에 다 모은 충전(2)을 쥐며, 보스가 지나가 멈출 때까지 맞지 않는다
+bool RunHunterJustDashTest(std::string& reason) {
+    if (!kTuning.justDash || !kTuning.instantCharge) {
+        reason = "검사 배치가 틀렸다: 저스트 대시나 즉시 풀차지 기능이 꺼져 있다";
+        return false;
+    }
+    loomzero::World world;
+    if (!MakeHunterWorld(world, reason)) {
+        return false;
+    }
+    const float bossStep = framework::PerTick(HunterConst("DASH_SPEED"));
+    const float approach = (bossStep + framework::PerTick(kTuning.dashSpeed)) * static_cast<float>(kTuning.justDashWindowTicks) * 0.5f;
+    const float far = FarGap();
+    MoveReader reader;
+    const loomzero::Player& player = world.PlayerState();
+    const framework::SpriteAnimSet& set = *Hunter(world).anim.animator.Set();
+    for (int tries = 0; tries < kMoveTries; ++tries) {
+        if (!StepUntilMoveIs(world, reader, Move::Dash, [&] { KeepGap(world, far); })) {
+            reason = "검사 배치가 틀렸다: 번개 돌진이 오지 않았다";
+            return false;
+        }
+        const loomzero::Body& b = Hunter(world).body;
+        const int dir = b.facing;
+        const float front = dir > 0 ? Right(b) : Left(b);
+        const float start = AttackReach(set, "dash", b.w) + approach + 6.0f * bossStep;
+        const float ahead = (WallEdge(world.CurrentRoom(), b.x, b.y, dir) - front) * static_cast<float>(dir);
+        if (ahead < start + 2.0f * player.body.w) {
+            continue;
+        }
+        if (!StandFacing(world, front + static_cast<float>(dir) * (start + player.body.w), -dir)) {
+            reason = "검사 배치가 틀렸다: 플레이어가 보스 쪽을 보지 않는다";
+            return false;
+        }
+        StandHurtEdgeAt(world, front + static_cast<float>(dir) * start, dir);
+        world.MutablePractice().godMode = false;
+        const int hp = player.hp;
+        const auto gap = [&] {
+            const loomzero::HitBox hurt = world.PlayerHurtBox();
+            return ((dir > 0 ? Left(hurt) : Right(hurt)) - HazardFront(world, dir)) * static_cast<float>(dir);
+        };
+        if (!StepUntil(world, [&] { return HunterTag(world) == "dash" && gap() <= approach; }) || player.hp != hp || player.charge != 0) {
+            reason = "검사 배치가 틀렸다: 돌진이 다가오기 전에 맞았거나 충전이 있다";
+            return false;
+        }
+        loomzero::Input input = PressDash(-dir);
+        int judgement = 0;
+        std::vector<loomzero::Sfx> sfx;
+        for (judgement = 1; judgement < kTickLimit; ++judgement) {
+            sfx = StepSfx(world, input);
+            input = Hold(0);
+            if (CountSfx(sfx, loomzero::Sfx::Dodge) > 0 || player.hp != hp || player.dashTicks == 0) {
+                break;
+            }
+        }
+        if (CountSfx(sfx, loomzero::Sfx::Dodge) != 1 || player.hp != hp || judgement > kTuning.justDashWindowTicks) {
+            reason = "회피 창 안에 돌진에 닿게 누른 대시가 저스트 대시에 성공하지 않았다(판정 " + std::to_string(judgement) + "): " + SfxList(sfx);
+            return false;
+        }
+        for (int t = 0; t < kTickLimit && world.HitstopTicks() > 0; ++t) {
+            world.Step(Hold(0));
+        }
+        sfx = StepSfx(world, Hold(0));
+        if (player.charge != 2 || CountSfx(sfx, loomzero::Sfx::ChargeReady) != 1) {
+            reason = "돌진을 저스트 대시로 피했는데 히트스톱이 끝난 첫 틱에 다 모은 충전을 쥐지 않았다(충전 " + std::to_string(player.charge) + ")";
+            return false;
+        }
+        if (!StepUntil(world, [&] { return HunterTag(world) != "dash"; }) || player.hp != hp) {
+            reason = "저스트 대시로 피한 돌진이 지나가는 동안 맞았다";
+            return false;
+        }
+        world.MutablePractice().godMode = true;
+        return NoRuntimeErrors(world.RuntimeErrors(), reason);
+    }
+    reason = "검사 배치가 틀렸다: 플레이어를 세울 자리가 있는 번개 돌진이 오지 않았다";
+    return false;
+}
+
+// 쉬는 틈마다 플레이어를 FarGap 에 세우며 보스 태그가 tag 가 될 때까지 돌린다
+bool StepUntilTagKeeping(loomzero::World& world, std::string_view tag) {
+    const float far = FarGap();
+    for (int t = 0; t < kTickLimit; ++t) {
+        if (HunterTag(world) == tag) {
+            return true;
+        }
+        if (RestTag(HunterTag(world))) {
+            KeepGap(world, far);
+        }
+        world.Step(Hold(0));
+    }
+    return HunterTag(world) == tag;
+}
+
+// 전기 구슬 기술의 탄 한 발을 쏠 때까지 돌린다. 예고 태그 charge(구슬 orb_charge·파동 wave_charge)에 들어간 틱에 플레이어를 보스 몸통에서
+// gap 떨어진 방 가운데 쪽 바닥에 보스 쪽을 보고 세우고 예고 틱 수를 센다. 예고가 끝난 틱에 탄 하나가 생겨야 하고, 그 탄 말고 날고 있는
+// 적 탄이 있으면(앞서 쏜 탄이 아직 플레이어에 닿지 않았다) 다음 예고를 기다린다
+bool StepUntilVolley(loomzero::World& world, std::string_view charge, float gap, int& telegraph, loomzero::EnemyShot& shot,
+                     std::string& reason) {
+    const std::string tag(charge);
+    for (int tries = 0; tries < kMoveTries * 4; ++tries) {
+        if (!StepUntilTagKeeping(world, charge)) {
+            break;
+        }
+        const loomzero::Body& b = Hunter(world).body;
+        const int side = b.x < world.CurrentRoom().PixelWidth() * 0.5f ? 1 : -1;
+        const bool turn = world.PlayerState().body.facing != -side;
+        if (!StandFacing(world, b.x + static_cast<float>(side) * gap, -side)) {
+            reason = "검사 배치가 틀렸다: 플레이어가 보스 쪽을 보지 않는다";
+            return false;
+        }
+        // 이미 본 지금 틱과 StandFacing 이 돌린 틱도 예고 틱으로 센다
+        telegraph = 1 + (turn && HunterTag(world) == tag ? 1 : 0);
+        size_t before = world.EnemyShots().size();
+        while (telegraph < kTickLimit && HunterTag(world) == tag) {
+            before = world.EnemyShots().size();
+            world.Step(Hold(0));
+            telegraph += HunterTag(world) == tag ? 1 : 0;
+        }
+        const std::vector<loomzero::EnemyShot> fired = NewShots(world, before);
+        if (fired.size() != 1) {
+            reason = tag + " 예고가 끝난 틱에 탄 한 발이 나오지 않았다(" + std::to_string(fired.size()) + " 발)";
+            return false;
+        }
+        if (world.EnemyShots().size() != 1) {
+            continue;
+        }
+        shot = fired.front();
+        return true;
+    }
+    reason = "검사 배치가 틀렸다: 다른 탄이 없을 때의 " + tag + " 예고가 오지 않았다";
+    return false;
+}
+
+// 마지막 적 탄이 베기 상자에 닿게 베기를 누르고 지우거나(Cut) 튕긴(Deflect) 틱이나 베기가 끝난 틱까지 돌린다. 베기 상자가 처음 판정에 쓰이는
+// 틱(누른 틱부터 startup + 1 번째 Step)의 탄 자리가 상자에 닿는 틱에 누른다. 돌린 틱의 효과음을 모두 sfx 에 모은다
+bool SlashShot(loomzero::World& world, const SlashReach& reach, std::vector<loomzero::Sfx>& sfx, std::string& reason) {
+    const loomzero::Player& player = world.PlayerState();
+    const float ticks = static_cast<float>(reach.startup + 1);
+    for (int t = 0;; ++t) {
+        if (world.EnemyShots().empty() || t >= kTickLimit) {
+            reason = "검사 배치가 틀렸다: 베기 상자에 닿기 전에 탄이 사라졌다";
+            return false;
+        }
+        loomzero::EnemyShot ahead = world.EnemyShots().back();
+        ahead.x += framework::PerTick(ahead.vx) * ticks;
+        ahead.y += framework::PerTick(ahead.vy) * ticks;
+        if (framework::CircleBoxOverlap(ahead, reach.At(player.body))) {
+            break;
+        }
+        world.Step(Hold(0));
+    }
+    loomzero::Input input = PressAttack();
+    for (int t = 0; t < kTickLimit; ++t) {
+        const std::vector<loomzero::Sfx> step = StepSfx(world, input);
+        input = Hold(0);
+        sfx.insert(sfx.end(), step.begin(), step.end());
+        if (CountSfx(step, loomzero::Sfx::Cut) > 0 || CountSfx(step, loomzero::Sfx::Deflect) > 0 || !world.IsSwinging()) {
+            break;
+        }
+    }
+    return true;
+}
+
+// 전기 구슬: 구슬 예고(orb_charge)가 ORB_TELEGRAPH 틱 이어진 뒤 쏜 구슬은 Normal·전기 모양(Volt)·SHOT_DAMAGE 이고 플레이어 몸통 가운데를 겨눈
+// ORB_SPEED 로 난다. 베기로 지울 수 있다(Cut 소리, 플레이어는 맞지 않는다)
+bool RunHunterOrbCutTest(std::string& reason) {
+    loomzero::World world;
+    SlashReach reach;
+    if (!MakeHunterWorld(world, reason, &reach)) {
+        return false;
+    }
+    int telegraph = 0;
+    loomzero::EnemyShot orb;
+    if (!StepUntilVolley(world, "orb_charge", FarGap(), telegraph, orb, reason)) {
+        return false;
+    }
+    const loomzero::Body& b = Hunter(world).body;
+    const loomzero::Player& player = world.PlayerState();
+    const float speed = HunterConst("ORB_SPEED");
+    const float dx = player.body.x - b.x;
+    const float dy = player.body.y - b.y;
+    const float len = std::sqrt(dx * dx + dy * dy);
+    if (telegraph != HunterTicks("ORB_TELEGRAPH") || orb.kind != loomzero::ShotKind::Normal || orb.look != loomzero::ShotLook::Volt ||
+        orb.damage != static_cast<int>(HunterConst("SHOT_DAMAGE")) || std::fabs(orb.vx - dx / len * speed) > 0.01f ||
+        std::fabs(orb.vy - dy / len * speed) > 0.01f) {
+        reason = "구슬 예고가 ORB_TELEGRAPH 틱 이어진 뒤 플레이어를 겨눈 Normal 전기 구슬이 나오지 않았다(예고 " + std::to_string(telegraph) + " 틱)";
+        return false;
+    }
+    world.MutablePractice().godMode = false;
+    const int hp = player.hp;
+    std::vector<loomzero::Sfx> sfx;
+    if (!SlashShot(world, reach, sfx, reason)) {
+        return false;
+    }
+    const bool gone = std::none_of(world.EnemyShots().begin(), world.EnemyShots().end(),
+                                   [](const loomzero::EnemyShot& s) { return s.kind == loomzero::ShotKind::Normal; });
+    if (CountSfx(sfx, loomzero::Sfx::Cut) != 1 || !gone || player.hp != hp) {
+        reason = "베기에 닿은 전기 구슬이 Cut 소리와 함께 지워지지 않았거나 플레이어가 맞았다: " + SfxList(sfx);
+        return false;
+    }
+    world.MutablePractice().godMode = true;
+    return NoRuntimeErrors(world.RuntimeErrors(), reason);
+}
+
+// 전기 파동: 파동 예고(wave_charge)가 WAVE_TELEGRAPH 틱 이어진 뒤 쏜 파동은 Hard·전기 모양·SHOT_DAMAGE 이고 보는 쪽으로 WAVE_SPEED 로 바닥을
+// 따라 낮게 난다. 베기에 닿아도 지워지지 않고(튕김 소리 Deflect) 같은 속도로 계속 난다
+bool RunHunterWaveUncutTest(std::string& reason) {
+    loomzero::World world;
+    SlashReach reach;
+    if (!MakeHunterWorld(world, reason, &reach)) {
+        return false;
+    }
+    int telegraph = 0;
+    loomzero::EnemyShot wave;
+    if (!StepUntilVolley(world, "wave_charge", NearGap(), telegraph, wave, reason)) {
+        return false;
+    }
+    const int facing = Hunter(world).body.facing;
+    if (telegraph != HunterTicks("WAVE_TELEGRAPH") || wave.kind != loomzero::ShotKind::Hard || wave.look != loomzero::ShotLook::Volt ||
+        wave.damage != static_cast<int>(HunterConst("SHOT_DAMAGE")) || std::fabs(wave.vx - static_cast<float>(facing) * HunterConst("WAVE_SPEED")) > kEps ||
+        wave.vy != 0.0f || !LowShot(wave, FloorTop(world))) {
+        reason = "파동 예고가 WAVE_TELEGRAPH 틱 이어진 뒤 보는 쪽 바닥을 따라 낮게 나는 Hard 전기 파동이 나오지 않았다(예고 " + std::to_string(telegraph) + " 틱)";
+        return false;
+    }
+    std::vector<loomzero::Sfx> sfx;
+    if (!SlashShot(world, reach, sfx, reason)) {
+        return false;
+    }
+    const auto& shots = world.EnemyShots();
+    const bool kept = std::any_of(shots.begin(), shots.end(), [&](const loomzero::EnemyShot& s) {
+        return s.kind == loomzero::ShotKind::Hard && s.clanged && s.vx == wave.vx && s.vy == 0.0f && LowShot(s, FloorTop(world));
+    });
+    if (CountSfx(sfx, loomzero::Sfx::Deflect) != 1 || CountSfx(sfx, loomzero::Sfx::Cut) != 0 || !kept) {
+        reason = "베기에 닿은 전기 파동이 튕김 소리만 내고 같은 속도로 남지 않았다: " + SfxList(sfx);
+        return false;
+    }
+    return NoRuntimeErrors(world.RuntimeErrors(), reason);
+}
+
+// 전기 파동은 뛰어넘을 수 있다: 체공 시간(점프 속도·중력)의 가운데에 파동이 피격 판정 아래를 지나가게 점프를 누르면, 파동이 플레이어 뒤로
+// 빠져나갈 때까지 맞지 않고 파동도 그대로 남는다
+bool RunHunterWaveJumpTest(std::string& reason) {
+    loomzero::World world;
+    if (!MakeHunterWorld(world, reason)) {
+        return false;
+    }
+    int telegraph = 0;
+    loomzero::EnemyShot wave;
+    if (!StepUntilVolley(world, "wave_charge", NearGap(), telegraph, wave, reason)) {
+        return false;
+    }
+    const loomzero::Player& player = world.PlayerState();
+    const int dir = wave.vx > 0.0f ? 1 : -1;
+    const float step = framework::PerTick(std::fabs(wave.vx));
+    const float airTicks = 2.0f * kTuning.jumpSpeed / kTuning.gravity / framework::PerTick(1.0f);
+    const float crossTicks = (world.PlayerHurtBox().w + 2.0f * wave.radius) / step;
+    if (crossTicks >= airTicks) {
+        reason = "파동이 피격 판정 아래를 지나는 틱이 점프 체공 틱보다 길어 뛰어넘을 수 없다";
+        return false;
+    }
+    const float lead = (airTicks - crossTicks) * 0.5f * step;
+    world.MutablePractice().godMode = false;
+    const int hp = player.hp;
+    const auto waveFront = [&] {
+        const auto& shots = world.EnemyShots();
+        const auto it = std::find_if(shots.begin(), shots.end(), [](const loomzero::EnemyShot& s) { return s.kind == loomzero::ShotKind::Hard; });
+        return it == shots.end() ? std::nanf("") : it->x + static_cast<float>(dir) * it->radius;
+    };
+    const auto nearEdge = [&] {
+        const loomzero::HitBox hurt = world.PlayerHurtBox();
+        return dir > 0 ? Left(hurt) : Right(hurt);
+    };
+    if (!StepUntil(world, [&] { return (nearEdge() - waveFront()) * static_cast<float>(dir) <= lead; }) || player.hp != hp) {
+        reason = "검사 배치가 틀렸다: 파동이 다가오기 전에 맞았거나 파동이 사라졌다";
+        return false;
+    }
+    const loomzero::HitBox standing = world.PlayerHurtBox();
+    const float farEdge = dir > 0 ? Right(standing) : Left(standing);
+    world.Step(PressJump());
+    const auto passed = [&] {
+        const float back = waveFront() - static_cast<float>(dir) * 2.0f * wave.radius;
+        return std::isnan(back) || (back - farEdge) * static_cast<float>(dir) > 0.0f;
+    };
+    if (!StepUntil(world, passed, Hold(0, true)) || player.hp != hp || std::isnan(waveFront())) {
+        reason = "체공 가운데에 지나가게 뛰었는데 전기 파동에 맞았거나 파동이 사라졌다(체력 " + std::to_string(hp) + " -> " + std::to_string(player.hp) + ")";
+        return false;
+    }
+    world.MutablePractice().godMode = true;
+    return NoRuntimeErrors(world.RuntimeErrors(), reason);
+}
+
+// 벽 내려찍기: 몸통 가운데에서 가까운 벽 쪽으로 돌아 뛰어올라(leap, 비행) 발이 바닥에서 CLING_HEIGHT 높이인 자리로 그 벽에 붙고, 벽을 등지고
+// CLING 틱 매달린 뒤 AIM 틱 조준을 예고한다(둘 다 제자리). 예고가 끝난 순간의 플레이어 몸통 가운데 x 로 공격 상자를 켠 채 내리꽂아(dive) 그
+// 자리 바닥에 내려앉고, 내려앉은 틱에 몸통 가운데에서 양옆으로 SPARK_SPEED 의 낮은 Hard 전기 불꽃을 한 발씩 낸다(land)
+bool RunHunterWallSlamTest(std::string& reason) {
+    loomzero::World world;
+    if (!MakeHunterWorld(world, reason)) {
+        return false;
+    }
+    const float far = FarGap();
+    const float probe = HunterConst("PROBE_STEP");
+    const float clingHeight = HunterConst("CLING_HEIGHT");
+    const float floorTop = FloorTop(world);
+    const loomzero::Room& room = world.CurrentRoom();
+    MoveReader reader;
+    for (int tries = 0; tries < kMoveTries; ++tries) {
+        if (!StepUntilMoveIs(world, reader, Move::Slam, [&] { KeepGap(world, far); })) {
+            reason = "검사 배치가 틀렸다: 벽 내려찍기가 오지 않았다";
+            return false;
+        }
+        const loomzero::Body& b = Hunter(world).body;
+        const float x0 = b.x;
+        const float toLeft = x0 - WallEdge(room, x0, b.y, -1);
+        const float toRight = WallEdge(room, x0, b.y, 1) - x0;
+        // 두 벽이 같은 탐색 칸 안이면 등 뒤 쪽을 고르므로 다음 내려찍기를 기다린다
+        if (std::fabs(toLeft - toRight) <= probe) {
+            continue;
+        }
+        const int wall = toLeft < toRight ? -1 : 1;
+        if (b.facing != wall || !Hunter(world).flying) {
+            reason = "벽 내려찍기가 가까운 벽 쪽으로 돌아 날아오르지 않았다";
+            return false;
+        }
+        // 곧게 위로 매달림 높이까지 오른 뒤에만 옆으로 난다
+        const auto rising = [&] { return Hunter(world).flying && (std::fabs(b.x - x0) <= kEps || Bottom(b) <= floorTop - clingHeight + kEps); };
+        if (CountTag(world, rising) < 0 ||
+            HunterTag(world) != "cling") {
+            reason = "뛰어오르기 뒤 매달림으로 넘어가지 않았다(다음 " + HunterTag(world) + ")";
+            return false;
+        }
+        const float clingY = floorTop - clingHeight - b.h * 0.5f;
+        const float edge = WallEdge(room, x0, clingY, wall);
+        if (std::fabs(Bottom(b) - (floorTop - clingHeight)) > kEps || std::fabs((wall > 0 ? Right(b) : Left(b)) - edge) > kEps || b.facing != -wall ||
+            !Hunter(world).flying) {
+            reason = "매달린 자리가 바닥에서 CLING_HEIGHT 높이의 가까운 벽이 아니거나 벽을 등지지 않았다(발 " + std::to_string(Bottom(b)) + ")";
+            return false;
+        }
+        const float aimX = room.PixelWidth() * 0.5f;
+        Stand(world, aimX);
+        const float hx = b.x;
+        const float hy = b.y;
+        const auto still = [&] { return std::fabs(b.x - hx) <= kEps && std::fabs(b.y - hy) <= kEps && !Armed(world); };
+        const int cling = CountTag(world, still);
+        const std::string afterCling = HunterTag(world);
+        const int aim = CountTag(world, still);
+        if (cling != HunterTicks("CLING") || afterCling != "aim" || aim != HunterTicks("AIM") || HunterTag(world) != "dive") {
+            reason = "매달림 CLING 틱과 조준 예고 AIM 틱을 제자리에서 지난 뒤 급강하하지 않았다(" + std::to_string(cling) + "·" + std::to_string(aim) + " 틱)";
+            return false;
+        }
+        // 착지 불꽃이 플레이어에 닿아 지워지지 않게 조준이 끝난 뒤 매달렸던 벽 밑으로 옮긴다
+        Stand(world, edge - static_cast<float>(wall) * world.PlayerState().body.w);
+        std::vector<loomzero::Sfx> sfx;
+        size_t before = 0;
+        bool unarmed = false;
+        for (int t = 0; t < kTickLimit && HunterTag(world) == "dive" && !unarmed; ++t) {
+            unarmed = !Armed(world);
+            before = world.EnemyShots().size();
+            sfx = StepSfx(world, Hold(0));
+        }
+        if (unarmed || HunterTag(world) != "land") {
+            reason = "급강하가 공격 상자를 켠 채 내려앉지 않았다(다음 " + HunterTag(world) + ")";
+            return false;
+        }
+        if (std::fabs(b.x - aimX) > kEps || std::fabs(Bottom(b) - floorTop) > kEps || Hunter(world).flying) {
+            reason = "조준이 끝난 순간의 플레이어 자리 바닥에 내려앉지 않았다(" + std::to_string(b.x) + ", 발 " + std::to_string(Bottom(b)) + ")";
+            return false;
+        }
+        const std::vector<loomzero::EnemyShot> sparks = NewShots(world, before);
+        const float sparkSpeed = HunterConst("SPARK_SPEED");
+        bool left = false;
+        bool right = false;
+        for (const loomzero::EnemyShot& s : sparks) {
+            const bool ok = s.kind == loomzero::ShotKind::Hard && s.look == loomzero::ShotLook::Volt && s.vy == 0.0f && LowShot(s, floorTop) &&
+                            std::fabs(std::fabs(s.vx) - sparkSpeed) <= kEps && std::fabs(s.x - b.x) <= framework::PerTick(sparkSpeed) + kEps;
+            left = left || (ok && s.vx < 0.0f);
+            right = right || (ok && s.vx > 0.0f);
+        }
+        if (sparks.size() != 2 || !left || !right || CountSfx(sfx, loomzero::Sfx::EnemyShot) != 2) {
+            reason = "내려앉은 틱에 양옆으로 낮은 Hard 전기 불꽃이 한 발씩 나오지 않았다(" + std::to_string(sparks.size()) + " 발)";
+            return false;
+        }
+        if (CountTag(world, [&] { return !Armed(world); }) < 0 || !RestTag(HunterTag(world))) {
+            reason = "착지 뒤 거리 맞추기로 돌아가지 않았다(다음 " + HunterTag(world) + ")";
+            return false;
+        }
+        return NoRuntimeErrors(world.RuntimeErrors(), reason);
+    }
+    reason = "검사 배치가 틀렸다: 가까운 벽이 분명한 벽 내려찍기가 오지 않았다";
+    return false;
+}
+
+// 플레이어를 쉬는 틈마다 차례 번호별 거리(near 면 NearGap, 아니면 FarGap)에 세우며 기술 count 개를 읽는다. 시작된 기술과 그 차례에 기대한
+// 기술(가로 거리가 NEAR_RANGE 안이면 NEAR_ORDER, 아니면 FAR_ORDER 의 차례 번호 % 길이 칸)이 모두 같아야 한다. 전기 구슬의 첫 예고는 VOLLEY 첫
+// 칸의 예고다
+bool CheckMoveOrder(const std::function<bool(int)>& nearAt, int count, std::string& got, std::string& reason) {
+    loomzero::World world;
+    if (!MakeHunterWorld(world, reason)) {
+        return false;
+    }
+    const std::vector<std::string> nearOrder = HunterList("NEAR_ORDER");
+    const std::vector<std::string> farOrder = HunterList("FAR_ORDER");
+    const std::vector<std::string> volley = HunterList("VOLLEY");
+    MoveReader reader;
+    for (int turn = 0; turn < count; ++turn) {
+        const bool near = nearAt(turn);
+        const Move m = StepUntilMove(world, reader, [&] { KeepGap(world, near ? NearGap() : FarGap()); });
+        const std::vector<std::string>& order = near ? nearOrder : farOrder;
+        const Move want = MoveNamed(order[static_cast<size_t>(turn) % order.size()]);
+        got += std::string(MoveName(m)) + " ";
+        if (m != want) {
+            reason = std::to_string(turn) + " 번째 기술이 " + (near ? "NEAR_ORDER" : "FAR_ORDER") + " 의 " + MoveName(want) + " 가 아니다: " + got;
+            return false;
+        }
+        if (m == Move::Orbs && HunterTag(world) != (volley.front() == "Hard" ? "wave_charge" : "orb_charge")) {
+            reason = "전기 구슬의 첫 예고가 VOLLEY 첫 칸의 예고가 아니다";
+            return false;
+        }
+    }
+    return NoRuntimeErrors(world.RuntimeErrors(), reason);
+}
+
+// 기술 고르기: 쉬는 틈이 끝난 순간의 가로 거리가 NEAR_RANGE 안이면 NEAR_ORDER, 아니면 FAR_ORDER 의 다음 칸을 쓰고 두 표는 차례 번호를 같이
+// 쓴다. 늘 멀리·늘 가까이·번갈아 세운 세 경우 모두 기대한 순서와 같다(같은 차례에 두 표가 다른 칸이 있어야 의미가 있다)
+bool RunHunterMoveChoiceTest(std::string& reason) {
+    const std::vector<std::string> nearOrder = HunterList("NEAR_ORDER");
+    const std::vector<std::string> farOrder = HunterList("FAR_ORDER");
+    if (nearOrder.empty() || farOrder.empty() || nearOrder == farOrder || HunterList("VOLLEY").empty()) {
+        reason = "검사 배치가 틀렸다: 순서 표가 비었거나 두 표가 같다";
+        return false;
+    }
+    if (!(HunterConst("KEEP_NEAR") < HunterConst("NEAR_RANGE") && HunterConst("NEAR_RANGE") < HunterConst("KEEP_FAR"))) {
+        reason = "검사 배치가 틀렸다: KEEP_NEAR < NEAR_RANGE < KEEP_FAR 가 아니다";
+        return false;
+    }
+    const int count = static_cast<int>(std::max(nearOrder.size(), farOrder.size())) + 1;
+    struct Case {
+        const char* what;
+        std::function<bool(int)> nearAt;
+    };
+    const Case cases[] = {
+        {"늘 멀리", [](int) { return false; }},
+        {"늘 가까이", [](int) { return true; }},
+        {"번갈아", [](int turn) { return turn % 2 == 1; }},
+    };
+    for (const Case& c : cases) {
+        std::string got;
+        if (!CheckMoveOrder(c.nearAt, count, got, reason)) {
+            reason = std::string(c.what) + ": " + reason;
+            return false;
+        }
+    }
+    return true;
+}
+
+// 브레이크 뒤 회복: 게이지가 다시 차는 틱(breakTicks 가 0 이 된 틱)부터 거리 맞추기(기본 태그)로 다시 시작해 REST 틱 이상 지난 뒤 다음 기술을
+// 시작한다
+bool CheckResume(loomzero::World& world, std::string& reason) {
+    const float far = FarGap();
+    if (!RestTag(HunterTag(world)) && HunterTag(world) != "stagger") {
+        reason = "회복한 틱의 태그가 비틀거림이나 기본 태그가 아니다(" + HunterTag(world) + ")";
+        return false;
+    }
+    MoveReader reader;
+    int ticks = 0;
+    bool restSeen = false;
+    for (; ticks < kTickLimit; ++ticks) {
+        const std::string tag = HunterTag(world);
+        restSeen = restSeen || RestTag(tag);
+        if (reader.Read(tag) != Move::None) {
+            break;
+        }
+        if (tag != "stagger" && !RestTag(tag)) {
+            reason = "회복 뒤 거리 맞추기 전에 기술 태그 " + tag + " 로 넘어갔다";
+            return false;
+        }
+        if (RestTag(tag)) {
+            KeepGap(world, far);
+        }
+        world.Step(Hold(0));
+    }
+    if (!restSeen || ticks < HunterTicks("REST") || ticks > HunterTicks("REST") + kStayTicks) {
+        reason = "회복 뒤 거리 맞추기를 REST 틱 넘게 하고 다음 기술을 시작하지 않았다(" + std::to_string(ticks) + " 틱)";
+        return false;
+    }
+    return true;
+}
+
+// 바닥 브레이크: 돌진 예고(웅크림) 중에 브레이크에 빠지면 다음 두 틱 안에 비틀거림(stagger)으로 바뀌고, 브레이크 동안 제자리에서 공격 상자도
+// 탄도 없이 비틀거리며 돌진하지 않는다. 회복하면 거리 맞추기부터 다시 한다
+bool RunHunterBreakGroundTest(std::string& reason) {
+    loomzero::World world;
+    if (!MakeHunterWorld(world, reason)) {
+        return false;
+    }
+    const float far = FarGap();
+    MoveReader reader;
+    if (!StepUntilMoveIs(world, reader, Move::Dash, [&] { KeepGap(world, far); })) {
+        reason = "검사 배치가 틀렸다: 번개 돌진이 오지 않았다";
+        return false;
+    }
+    world.BreakMob(HunterIndex(world));
+    const loomzero::Mob& boss = Hunter(world);
+    if (boss.breakTicks == 0) {
+        reason = "검사 배치가 틀렸다: BreakMob 이 브레이크에 빠뜨리지 않았다";
+        return false;
+    }
+    const float x0 = boss.body.x;
+    for (int t = 0; t < 2 && HunterTag(world) != "stagger"; ++t) {
+        world.Step(Hold(0));
+    }
+    if (HunterTag(world) != "stagger") {
+        reason = "바닥에서 브레이크에 빠진 뒤 두 틱 안에 비틀거리지 않았다(" + HunterTag(world) + ")";
+        return false;
+    }
+    while (boss.breakTicks > 0) {
+        if (HunterTag(world) != "stagger" || Armed(world) || std::fabs(boss.body.x - x0) > kEps) {
+            reason = "브레이크 중 제자리에서 공격 상자 없이 비틀거리지 않았다(" + HunterTag(world) + ")";
+            return false;
+        }
+        if (CountSfx(StepSfx(world, Hold(0)), loomzero::Sfx::EnemyShot) != 0) {
+            reason = "브레이크 중 탄을 쐈다";
+            return false;
+        }
+    }
+    if (!CheckResume(world, reason)) {
+        return false;
+    }
+    return NoRuntimeErrors(world.RuntimeErrors(), reason);
+}
+
+// 공중 브레이크: 벽에 매달린 채 브레이크에 빠지면 다음 두 틱 안에 비행을 끄고 그 자리에서 곧게 떨어지며(공격 상자 없음), 바닥에 내려앉으면
+// 브레이크가 끝나기 전에 비틀거린다. 내려앉아도 착지 불꽃을 내지 않는다. 회복하면 거리 맞추기부터 다시 한다
+bool RunHunterBreakAirTest(std::string& reason) {
+    loomzero::World world;
+    if (!MakeHunterWorld(world, reason)) {
+        return false;
+    }
+    const float far = FarGap();
+    MoveReader reader;
+    if (!StepUntilMoveIs(world, reader, Move::Slam, [&] { KeepGap(world, far); }) || !StepUntil(world, [&] { return HunterTag(world) == "cling"; })) {
+        reason = "검사 배치가 틀렸다: 벽 매달림이 오지 않았다";
+        return false;
+    }
+    world.BreakMob(HunterIndex(world));
+    const loomzero::Mob& boss = Hunter(world);
+    const float x0 = boss.body.x;
+    for (int t = 0; t < 2 && boss.flying; ++t) {
+        world.Step(Hold(0));
+    }
+    if (boss.flying || boss.breakTicks == 0) {
+        reason = "공중에서 브레이크에 빠진 뒤 두 틱 안에 비행을 끄지 않았다";
+        return false;
+    }
+    float prevY = boss.body.y;
+    int shots = 0;
+    while (boss.breakTicks > 0 && !(boss.body.grounded && HunterTag(world) == "stagger")) {
+        if (Armed(world) || std::fabs(boss.body.x - x0) > kEps || boss.body.y < prevY - kEps || !RestTag(HunterTag(world))) {
+            reason = "공중 브레이크 뒤 그 자리에서 공격 상자 없이 곧게 떨어지지 않았다(" + HunterTag(world) + ")";
+            return false;
+        }
+        prevY = boss.body.y;
+        shots += CountSfx(StepSfx(world, Hold(0)), loomzero::Sfx::EnemyShot);
+    }
+    if (HunterTag(world) != "stagger" || std::fabs(Bottom(boss.body) - FloorTop(world)) > kEps || boss.breakTicks == 0) {
+        reason = "공중 브레이크 뒤 브레이크가 끝나기 전에 바닥에 내려앉아 비틀거리지 않았다(" + HunterTag(world) + ")";
+        return false;
+    }
+    while (boss.breakTicks > 0) {
+        if (HunterTag(world) != "stagger" || Armed(world)) {
+            reason = "내려앉은 뒤 브레이크가 끝날 때까지 비틀거리지 않았다";
+            return false;
+        }
+        shots += CountSfx(StepSfx(world, Hold(0)), loomzero::Sfx::EnemyShot);
+    }
+    if (shots != 0) {
+        reason = "공중 브레이크로 떨어져 내려앉았는데 탄(착지 불꽃)을 냈다";
+        return false;
+    }
+    if (!CheckResume(world, reason)) {
+        return false;
+    }
+    return NoRuntimeErrors(world.RuntimeErrors(), reason);
+}
+
+// 처치: 보스가 살아 있는 동안 문이 잠기고, 쓰러뜨리면 문이 풀리고 방에 처치가 기록되며 그대로 있어도 다시 들어와도 보스는 다시 나오지 않는다
+bool RunHunterDefeatTest(std::string& reason) {
+    loomzero::World world;
+    if (!MakeHunterWorld(world, reason)) {
+        return false;
+    }
+    const int room = world.CurrentRoomIndex();
+    if (!world.DoorsLocked() || world.BossDefeated(room)) {
+        reason = "보스가 살아 있는데 문이 잠기지 않았거나 처치가 기록돼 있다";
+        return false;
+    }
+    world.DamageMob(HunterIndex(world), Hunter(world).hp);
+    if (world.FindBoss() != nullptr || world.DoorsLocked() || !world.BossDefeated(room)) {
+        reason = "보스를 쓰러뜨렸는데 남아 있거나 문이 잠겨 있거나 처치가 기록되지 않았다";
+        return false;
+    }
+    for (int t = 0; t < kStayTicks; ++t) {
+        world.Step(Hold(0));
+    }
+    world.WarpToRoom(room);
+    for (int t = 0; t < kStayTicks; ++t) {
+        world.Step(Hold(0));
+        if (world.FindBoss() != nullptr || world.DoorsLocked()) {
+            reason = "쓰러뜨린 보스가 다시 나왔거나 문이 다시 잠겼다";
+            return false;
+        }
+    }
+    return NoRuntimeErrors(world.RuntimeErrors(), reason);
+}
+
+}  // namespace
+
+void RunLoomZeroVoltHunterTests(int& passed, int& failed) {
+    RunTest("LoomZero/volt_room", RunHunterRoomTest, passed, failed);
+    RunTest("LoomZero/volt_sheet", RunHunterSheetTest, passed, failed);
+    RunTest("LoomZero/volt_dash", RunHunterDashTest, passed, failed);
+    RunTest("LoomZero/volt_just_dash", RunHunterJustDashTest, passed, failed);
+    RunTest("LoomZero/volt_orb_cut", RunHunterOrbCutTest, passed, failed);
+    RunTest("LoomZero/volt_wave_uncut", RunHunterWaveUncutTest, passed, failed);
+    RunTest("LoomZero/volt_wave_jump", RunHunterWaveJumpTest, passed, failed);
+    RunTest("LoomZero/volt_wall_slam", RunHunterWallSlamTest, passed, failed);
+    RunTest("LoomZero/volt_move_choice", RunHunterMoveChoiceTest, passed, failed);
+    RunTest("LoomZero/volt_break_ground", RunHunterBreakGroundTest, passed, failed);
+    RunTest("LoomZero/volt_break_air", RunHunterBreakAirTest, passed, failed);
+    RunTest("LoomZero/volt_defeat", RunHunterDefeatTest, passed, failed);
+}

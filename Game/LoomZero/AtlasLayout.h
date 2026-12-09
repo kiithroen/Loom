@@ -52,6 +52,8 @@ inline constexpr Sprite kCrumbleLeft{66, 195, 16, 8};
 inline constexpr Sprite kCrumbleMid{88, 195, 16, 8};
 inline constexpr Sprite kCrumbleRight{110, 195, 16, 8};
 inline constexpr Sprite kBreakableWall{132, 195, 16, 16};
+inline constexpr Sprite kVoltOrb[2] = {{152, 193, 15, 15}, {169, 193, 15, 15}};
+inline constexpr Sprite kVoltSpark[2] = {{186, 193, 15, 11}, {203, 193, 15, 11}};
 
 namespace palette {
 inline constexpr Rgba kOutline{13, 11, 20, 255};

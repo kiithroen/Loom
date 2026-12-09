@@ -21,7 +21,7 @@ constexpr std::array<SpawnGlyph, 7> kSpawnGlyphs{{
     {'t', "Turret", false},
     {'f', "Flyer", false},
     {'s', "ShieldGuard", false},
-    {'B', "Boss", true},
+    {'B', "VoltHunter", true},
     {'C', "WallCannon", true},
     {'d', "Dummy", false, false},
 }};

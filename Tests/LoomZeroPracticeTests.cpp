@@ -339,15 +339,15 @@ bool RunGodModeTest(std::string& reason) {
     // 보스 공격 상자
     {
         loomzero::World world;
-        std::string module(kRamScript);
+        std::string module(kBossDashScript);
         for (const loomzero::SpawnGlyph& glyph : loomzero::SpawnGlyphs()) {
-            if (std::string_view(glyph.script) != "Boss") {
+            if (std::string_view(glyph.script) != "VoltHunter") {
                 module += "script " + std::string(glyph.script) + " { initial state Idle { } }\n";
             }
         }
         module += DummyGimmickScripts();
         std::string err;
-        if (!world.LoadSource(module, err) || !world.LoadRoomText("test", kRamRoom, err) || !world.LoadSprites(LoomZeroAssets(), err) ||
+        if (!world.LoadSource(module, err) || !world.LoadRoomText("test", kBossDashRoom, err) || !world.LoadSprites(LoomZeroAssets(), err) ||
             BossIndex(world) < 0 || !StepUntilGrounded(world, Hold(0))) {
             reason = "검사 배치가 틀렸다: " + err;
             return false;
@@ -655,8 +655,8 @@ bool RunSpawnDebugMobTest(std::string& reason) {
             reason = "SpawnGlyphs 표에 없는 스크립트를 띄웠다";
             return false;
         }
-        if (!world.SpawnDebugMob("Boss", 200.0f, kFloorTop) || world.FindBoss() == nullptr || !world.FindBoss()->debug || world.DoorsLocked()) {
-            reason = "Boss 를 boss 로 띄우지 못했거나 문이 잠겼다";
+        if (!world.SpawnDebugMob("VoltHunter", 200.0f, kFloorTop) || world.FindBoss() == nullptr || !world.FindBoss()->debug || world.DoorsLocked()) {
+            reason = "VoltHunter 를 boss 로 띄우지 못했거나 문이 잠겼다";
             return false;
         }
         world.KillAllMobs();

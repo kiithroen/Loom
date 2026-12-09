@@ -91,6 +91,8 @@ SPRITE_GLOW = {
     "MarkBurst": {"W": 3.0, "C": 2.0, "m": 2.0, "M": 2.5},
     "WallSpark": {"W": 3.0, "y": 2.0, "o": 1.5},
     "Torch": {"W": 3.0, "y": 2.0, "o": 1.5},
+    "VoltOrb": {"W": 3.0, "y": 2.0, "C": 2.0, "c": 1.5},
+    "VoltSpark": {"W": 3.0, "y": 2.0, "C": 2.0, "c": 1.5},
 }
 
 
@@ -830,6 +832,66 @@ def breakable_sprites():
     return {"BreakableWall": with_apron(g, False, False, False, False)}
 
 
+def volt_sprites():
+    """전기 적 탄(ShotLook::Volt). 보스 1 전격 사냥꾼이 쏜다. 둘 다 청록과 노랑으로 그려 분홍·보라인 기본 적 탄과 갈린다.
+
+    VoltOrb 는 베어지는 일반 탄(ShotKind::Normal)이다. 흰 심지와 노란 고리를 청록 테가 두르고, 네 갈래 짧은 번개가 밖으로 튄다.
+    두 프레임은 번개 갈래가 45도씩 돌며 지직거린다. 심지 크기는 기본 적 탄과 같아 판정 반지름(enemyShotRadius)과 맞는다.
+    VoltSpark 는 베어지지 않는 낮은 탄(ShotKind::Hard)으로, 바닥을 따라가는 전기 파동과 착지 불꽃이다. 탄 가운데는 바닥보다 판정 반지름만큼
+    위에 있으므로(ShootLow) 아래 두 줄은 비워 바닥에 묻히게 둔다. 가운데가 높고 끝이 들쭉날쭉한 불꽃 띠로, 밑동은 흰색·노랑이고 위로 갈수록
+    청록이며 두 프레임은 기둥 높이가 달라 일렁인다"""
+    orb = []
+    os_ = odd(8)
+    oc = (os_ - 1) / 2
+    for phase in range(2):
+        g = Grid(os_, os_)
+        off = phase * math.pi / 4
+        for y in range(os_):
+            for x in range(os_):
+                dx, dy = x - oc, y - oc
+                d = math.hypot(dx, dy)
+                if d < sc(1.5):
+                    g.put(x, y, "W")
+                elif d < sc(2.3):
+                    g.put(x, y, "y")
+                elif d < sc(3.0):
+                    g.put(x, y, "C")
+                elif d < sc(4.3):
+                    # 갈래마다 반지름을 따라 좌우로 꺾이는 번개. 끝으로 갈수록 가늘다
+                    ang = math.atan2(dy, dx) - off
+                    bend = 0.35 * math.sin(d * 2.1 + phase * 1.7)
+                    near = min(abs(math.remainder(ang - k * math.pi / 2 - bend, 2 * math.pi)) for k in range(4))
+                    if near * d < 1.1:
+                        g.put(x, y, "y" if d < sc(3.6) else "c")
+        orb.append(g)
+    spark = []
+    sw, sh = odd(9), odd(6)
+    scx = (sw - 1) / 2
+    base = sh - 3  # 바닥 바로 위 줄
+    for phase in range(2):
+        g = Grid(sw, sh)
+        for x in range(sw):
+            t = abs(x - scx) / (scx + 0.5)
+            # 가운데가 높은 불꽃 띠. 기둥 높이를 프레임마다 다른 잡음으로 들쭉날쭉하게 한다
+            height = (1.0 - t * t) * (base + 0.5) + (hash2(x, phase, 71) % 5 - 2) * 0.8
+            height = max(1.0, min(float(base + 1), height))
+            for i in range(int(round(height))):
+                frac = i / height
+                if frac > 0.55 and hash2(x, i + 9 * phase, 29) % 4 == 0:
+                    continue
+                if frac < 0.35 and t < 0.35:
+                    ch = "W"
+                elif frac < 0.55:
+                    ch = "y"
+                elif frac < 0.85:
+                    ch = "C"
+                else:
+                    ch = "c"
+                g.put(x, base - i, ch)
+        spark.append(g)
+    return {"VoltOrb": orb, "VoltSpark": spark}
+
+
 def surface_top_row(left, right):
     """왼쪽 변 높이 left 와 오른쪽 변 높이 right(칸 아랫변에서 잰 픽셀)를 잇는 빗면 아래가 고체인 칸에서 열 x 의 첫 고체 줄을
     돌려주는 함수. 픽셀 가운데가 그 열 가운데의 빗면 높이 이하면 고체다. 45도 빗면은 픽셀 가운데를 지나므로 이끼 첫 줄이 발 높이이고,
@@ -1038,6 +1100,7 @@ def all_sprites():
     groups.update(mark_sprites())
     groups.update(crumble_sprites())
     groups.update(breakable_sprites())
+    groups.update(volt_sprites())
     return groups
 
 

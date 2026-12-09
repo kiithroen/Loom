@@ -202,24 +202,42 @@ void World::RegisterHost() {
     });
 
     // 잡몹 사격. PlayerPos 는 플레이어 몸통 가운데(쓰러져 있으면 쓰러진 자리)이고, Shoot 은 몸통 가운데에서 velocity(px/s)로 kind(ShotKind) 적 탄을 낸다.
-    // 없는 kind 는 Normal 로 쏜다
+    // ShootLow 는 같은 탄을 몸통 아래끝 높이에서 낸다: 탄 원의 아래끝이 몸통 아래끝보다 kLowShotClearance 위에 오게 놓아, 서 있는 잡몹이 쏘면
+    // 바닥을 스치며 날아가고 바닥 칸에 닿아 지워지지 않는다(바닥을 따라가는 파동·착지 불꽃). 없는 kind 는 Normal 로 쏜다.
+    // SetShotLook 은 이 잡몹이 앞으로 쏘는 탄의 그림(ShotLook)을 정한다. 없는 값은 Plain 이다
+    constexpr float kLowShotClearance = 0.5f;
     host.Bind("PlayerPos", [this]() { return loom::Vec2{player_.body.x, player_.body.y}; });
     loom::HostEnum shotKind{"ShotKind", {}};
     for (int i = 0; i < kShotKindCount; ++i) {
         shotKind.members.emplace_back(ShotKindName(static_cast<ShotKind>(i)), i);
     }
     host.AddEnum(std::move(shotKind));
-    framework::BindSelf(host, "Shoot(velocity, damage, kind)", mobs_, [this](const Mob& m, loom::Vec2 velocity, int64_t damage, int64_t kind) {
+    loom::HostEnum shotLook{"ShotLook", {}};
+    for (size_t i = 0; i < kShotLookNames.size(); ++i) {
+        shotLook.members.emplace_back(std::string(kShotLookNames[i]), static_cast<int64_t>(i));
+    }
+    host.AddEnum(std::move(shotLook));
+    const auto fireShot = [this](const Mob& m, float y, loom::Vec2 velocity, int64_t damage, int64_t kind) {
         EnemyShot shot;
         shot.radius = kTuning.enemyShotRadius;
         shot.x = m.body.x;
-        shot.y = m.body.y;
+        shot.y = y;
         shot.vx = velocity.x;
         shot.vy = velocity.y;
         shot.damage = static_cast<int>(std::max<int64_t>(damage, 0));
         shot.kind = kind >= 0 && kind < kShotKindCount ? static_cast<ShotKind>(kind) : ShotKind::Normal;
+        shot.look = m.shotLook;
         enemyShots_.push_back(shot);
         feedback_.EmitSfx(Sfx::EnemyShot);
+    };
+    framework::BindSelf(host, "Shoot(velocity, damage, kind)", mobs_, [fireShot](const Mob& m, loom::Vec2 velocity, int64_t damage, int64_t kind) {
+        fireShot(m, m.body.y, velocity, damage, kind);
+    });
+    framework::BindSelf(host, "ShootLow(velocity, damage, kind)", mobs_, [fireShot](const Mob& m, loom::Vec2 velocity, int64_t damage, int64_t kind) {
+        fireShot(m, Bottom(m.body) - kTuning.enemyShotRadius - kLowShotClearance, velocity, damage, kind);
+    });
+    framework::BindSelf(host, "SetShotLook(look)", mobs_, [](Mob& m, int64_t look) {
+        m.shotLook = look >= 0 && look < static_cast<int64_t>(ShotLook::Count) ? static_cast<ShotLook>(look) : ShotLook::Plain;
     });
 
     // 지금 방에서 두 점 사이를 가리는 고체(꽉 찬 칸·경사·문)가 없는지. 원웨이는 가리지 않는다

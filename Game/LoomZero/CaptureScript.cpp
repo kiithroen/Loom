@@ -52,6 +52,26 @@ double EnemyShotGapAhead(const loomzero::World& world, float right) {
     return best;
 }
 
+// 플레이어 피격 판정 쪽으로 가로로 날아오는 적 탄 가운데 탄 앞끝에서 피격 판정의 가까운 끝까지 틈이 가장 작은 탄(아직 닿지 않아 틈이 0 이상인 탄만,
+// 같으면 먼저 쏜 탄). 없으면 nullptr 이고 gap 은 그대로다
+const loomzero::EnemyShot* IncomingEnemyShot(const loomzero::World& world, float& gap) {
+    const loomzero::HitBox hurt = world.PlayerHurtBox();
+    const loomzero::EnemyShot* best = nullptr;
+    for (const loomzero::EnemyShot& s : world.EnemyShots()) {
+        float g = -1.0f;
+        if (s.vx < 0.0f) {
+            g = s.x - s.radius - loomzero::Right(hurt);
+        } else if (s.vx > 0.0f) {
+            g = loomzero::Left(hurt) - (s.x + s.radius);
+        }
+        if (g >= 0.0f && (best == nullptr || g < gap)) {
+            best = &s;
+            gap = g;
+        }
+    }
+    return best;
+}
+
 }  // namespace
 
 StepBefore StepBefore::Take(const loomzero::World& world) {
@@ -424,6 +444,17 @@ void SceneHost::Register(loom::Host& host) {
     });
     host.Property("EnemyShotGapFromBody", [this]() { return EnemyShotGapAhead(world_, loomzero::Right(world_.PlayerState().body)); });
     host.Property("EnemyShotGapFromHurtBox", [this]() { return EnemyShotGapAhead(world_, loomzero::Right(world_.PlayerHurtBox())); });
+    // 양쪽에서 피격 판정 쪽으로 날아오는 가장 가까운 적 탄(IncomingEnemyShot)의 틈(없으면 큰 값)과 종류(ShotKind, 없으면 -1)
+    host.Property("IncomingShotGap", [this]() -> double {
+        float gap = 1.0e9f;
+        IncomingEnemyShot(world_, gap);
+        return gap;
+    });
+    host.Property("IncomingShotKind", [this]() -> int64_t {
+        float gap = 0.0f;
+        const loomzero::EnemyShot* shot = IncomingEnemyShot(world_, gap);
+        return shot != nullptr ? static_cast<int64_t>(shot->kind) : -1;
+    });
 
     // 지금 방의 첫 살아 있는 잡몹(FirstMobPresent 는 그런 잡몹이 있는지). 없으면 FirstMobHp·FirstMobMarkTicks 는 -1, FirstMobGuarded 는 false, FirstMobHurtGap 은 큰 값이다.
     // FirstMobHurtGap 은 첫 잡몹 피격 판정 왼쪽 끝에서 플레이어 몸통 오른쪽 끝까지의 틈(픽셀, 겹치면 음수)이다.
@@ -555,7 +586,6 @@ void SceneHost::Register(loom::Host& host) {
     // 연습 설정: SetGodMode 는 피해를 막고, SetMobsInvincible 은 잡몹 체력을 깎지 않으며, SetDummyHp 는 표적(Dummy) 체력이고,
     // SetDummyFire 는 표적의 사격 방식(DummyFire)을, SetDummyFireInterval 은 쏘는 간격(틱)을, SetDummyShotSpeed 는 탄 속도(px/s)를,
     // SetDummyShotKind 는 표적이 쏘는 탄 종류(ShotKind)를 정한다
-    // StandInFrontOfBoss 는 보스가 걷는 중이면 플레이어를 보스가 보는 쪽 몸통 끝에서 gap 픽셀 앞에 (높이는 그대로) 세운다. 아니면 아무것도 하지 않는다.
     // FinishBoss 는 살아 있는 보스(없으면 아무것도 안 함)에게 남은 체력만큼 피해를 준다
     host.Add({"WarpToRoom(room)", {loom::HostType::String}, false, std::nullopt,
               [this](loom::HostCall& call) -> std::optional<std::string> {
@@ -605,17 +635,6 @@ void SceneHost::Register(loom::Host& host) {
                   world_.MutablePractice().dummyShotKind = static_cast<loomzero::ShotKind>(kind);
                   return std::nullopt;
               }});
-    host.Bind("StandInFrontOfBoss(gap)", [this](double gap) {
-        const loomzero::Mob* boss = world_.FindBoss();
-        if (boss == nullptr || boss->walkSpeed == 0.0f) {
-            return;
-        }
-        const loomzero::Body& b = boss->body;
-        const loomzero::Body& p = world_.PlayerState().body;
-        const float facing = static_cast<float>(b.facing);
-        const float edge = b.x + facing * b.w * 0.5f;
-        world_.TeleportPlayer(edge + facing * (static_cast<float>(gap) + p.w * 0.5f), p.y);
-    });
     host.Bind("FinishBoss", [this]() {
         const auto& mobs = world_.Mobs();
         for (size_t i = 0; i < mobs.Size(); ++i) {

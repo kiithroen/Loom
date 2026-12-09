@@ -1,0 +1,280 @@
+// 보스 1 전격 사냥꾼의 기술. 순서 표(NEAR_ORDER·FAR_ORDER)의 칸 값이다
+enum VoltMove
+{
+    Dash,
+    Orbs,
+    Slam
+}
+
+// 보스 1: 전격 사냥꾼. 전기 속성 인간형 기계 라이벌로, 플레이어와 같은 대시·점프·벽 매달림을 쓴다.
+// 쉬는 틈(REST) 동안 플레이어를 보고 거리를 맞춘 뒤(멀면 달려오고 너무 가까우면 뒤로 뛴다) 기술 하나를 쓰고 되풀이한다.
+// 기술은 쉬는 틈이 끝난 순간의 가로 거리가 NEAR_RANGE 안이면 NEAR_ORDER, 아니면 FAR_ORDER 의 다음 칸이다. 두 표는 한 차례 번호를 같이 쓴다.
+// - 번개 돌진(Dash): 웅크려 예고(crouch)한 뒤 공격 상자를 켜고 바닥을 빠르게 가로지른다(dash). 벽에 막히거나 DASH_DISTANCE 를 가면 서서
+//   숨을 고른다(recover, 세이버 틈). 저스트 대시나 점프로 피한다
+// - 전기 구슬(Orbs): VOLLEY 표 차례로 플레이어를 겨눈 전기 구슬(Normal, 벨 수 있다)과 바닥을 따라가는 낮은 전기 파동(Hard, 뛰어넘는다)을 쏜다.
+//   구슬은 두 손에 모아(orb_charge), 파동은 팔을 들어(wave_charge) 예고한다
+// - 벽 내려찍기(Slam): 가까운 벽 쪽으로 뛰어올라 매달리고(cling, 버스터 틈) 조준을 예고한 뒤(aim) 예고가 끝난 순간 플레이어 자리로
+//   비스듬히 내리꽂는다(dive). 내려앉으면 양옆 바닥으로 낮은 불꽃(Hard)을 낸다(land)
+// 브레이크에 빠지면(Broken) 하던 기술을 끊고 공중이면 떨어진 뒤 비틀거리고(stagger), 끝나면(Recovered) 거리 맞추기부터 다시 한다
+script VoltHunter
+{
+    const int HP = 32;
+    const int DAMAGE = 4;
+    // 몸통 크기(픽셀). 플레이어보다 조금 크다. 속도는 모두 px/s 다
+    const float WIDTH = 16.0;
+    const float HEIGHT = 44.0;
+    // 등장 연출: 보스를 INTRO_ZOOM 배로 당겨 INTRO_HOLD 동안 보여 준 뒤 INTRO_RETURN 동안 플레이어 화면으로 돌아온다
+    const float INTRO_ZOOM = 1.5;
+    const int INTRO_IN = 0.25s;
+    const int INTRO_HOLD = 0.6s;
+    const int INTRO_RETURN = 0.4s;
+    // 브레이크 게이지 최대치. 깎는 양은 튜닝(poiseComboFinish·poiseChargeSlash·poiseMarkBurst)이 정한다
+    const int POISE = 8;
+    // 기술 사이에 거리를 맞추며 쉬는 틱
+    const int REST = 0.8s;
+    // 거리 맞추기: 몸통 가운데끼리 가로 거리가 KEEP_FAR 보다 멀면 RUN_SPEED 로 다가가고, KEEP_NEAR 보다 가까우면 쉬는 틈마다 한 번
+    // BACK_HOP 위쪽 속도로 뛰며 BACK_SPEED 로 물러난다
+    const float KEEP_NEAR = 48.0;
+    const float KEEP_FAR = 112.0;
+    const float RUN_SPEED = 72.0;
+    const float BACK_HOP = 220.0;
+    const float BACK_SPEED = 96.0;
+    // 기술 고르기: 가로 거리가 NEAR_RANGE 안이면 NEAR_ORDER, 아니면 FAR_ORDER 의 (차례 번호 % 길이) 칸을 쓴다
+    const float NEAR_RANGE = 96.0;
+    const int[] NEAR_ORDER = { VoltMove.Dash, VoltMove.Slam, VoltMove.Orbs, VoltMove.Dash };
+    const int[] FAR_ORDER = { VoltMove.Orbs, VoltMove.Dash, VoltMove.Slam, VoltMove.Orbs };
+    // 번개 돌진: DASH_TELEGRAPH 동안 웅크린 뒤 DASH_SPEED 로 달리다 벽에 막히거나 DASH_DISTANCE 를 가면 DASH_RECOVER 동안 숨을 고른다
+    const int DASH_TELEGRAPH = 0.5s;
+    const float DASH_SPEED = 260.0;
+    const float DASH_DISTANCE = 256.0;
+    const int DASH_RECOVER = 0.6s;
+    // 전기 구슬: VOLLEY 의 칸마다 Normal 이면 ORB_TELEGRAPH 예고 뒤 플레이어 몸통 가운데로 ORB_SPEED 구슬을, Hard 면 WAVE_TELEGRAPH 예고 뒤
+    // 보는 쪽 바닥을 따라 WAVE_SPEED 파동을 쏘고 VOLLEY_GAP 동안 쉰다
+    const int[] VOLLEY = { ShotKind.Normal, ShotKind.Hard, ShotKind.Normal, ShotKind.Hard };
+    const int ORB_TELEGRAPH = 0.35s;
+    const int WAVE_TELEGRAPH = 0.4s;
+    const float ORB_SPEED = 130.0;
+    const float WAVE_SPEED = 110.0;
+    const int SHOT_DAMAGE = 3;
+    const int VOLLEY_GAP = 0.3s;
+    // 벽 내려찍기: 발이 바닥에서 CLING_HEIGHT 높이에 오게 LEAP_SPEED 로 뛰어올라 가까운 벽에 붙고, CLING 동안 매달린 뒤 AIM 동안 조준을 예고하고
+    // DIVE_SPEED 로 내리꽂는다. 내려앉으면 양옆으로 SPARK_SPEED 불꽃을 낸다. 벽은 몸통 가운데 높이에서 PROBE_STEP 씩 멀리 보며 찾는다
+    const float CLING_HEIGHT = 72.0;
+    const float LEAP_SPEED = 240.0;
+    const int CLING = 0.5s;
+    const int AIM = 0.45s;
+    const float DIVE_SPEED = 300.0;
+    const float SPARK_SPEED = 120.0;
+    const float PROBE_STEP = 4.0;
+    const float PROBE_LIMIT = 640.0;
+
+    int _turn = 0;  // 지금까지 고른 기술 수. 순서 표의 칸 번호다
+
+    on Broken()
+    {
+        go Staggered;
+    }
+
+    on Recovered()
+    {
+        go Fight;
+    }
+
+    initial state Intro
+    {
+        enter
+        {
+            SetSize(WIDTH, HEIGHT);
+            SetHp(HP);
+            SetContactDamage(DAMAGE);
+            SetShotLook(ShotLook.Volt);
+            FacePlayer();
+            CameraFocus(self.Pos, INTRO_IN);
+            CameraZoom(INTRO_ZOOM, INTRO_IN);
+            wait INTRO_HOLD;
+            CameraFollow(INTRO_RETURN);
+            CameraZoom(1.0, INTRO_RETURN);
+            wait INTRO_RETURN;
+            SetPoise(POISE);
+            go Fight;
+        }
+    }
+
+    state Fight
+    {
+        enter
+        {
+            StopAnim();
+            while (true)
+            {
+                KeepDistance();
+                int move = NextMove();
+                if (move == VoltMove.Dash)
+                {
+                    LightningDash();
+                }
+                else if (move == VoltMove.Orbs)
+                {
+                    VoltOrbs();
+                }
+                else
+                {
+                    WallSlam();
+                }
+            }
+        }
+    }
+
+    // 브레이크: 하던 기술을 끊는다. 공중(매달림·급강하·뛰기)이면 비행을 끄고 공중 자세로 떨어진 뒤, 바닥에서 Recovered 가 올 때까지 비틀거린다.
+    // 떨어지는 동안 공중 자세를 붙들어 두어 내려앉은 틱에 기본 태그(idle)로 한 장 돌아갔다가 비틀거리지 않게 한다
+    state Staggered
+    {
+        enter
+        {
+            Walk(0.0);
+            SetFlying(false);
+            if (!IsGrounded())
+            {
+                LoopAnim("air");
+                wait until IsGrounded();
+            }
+            LoopAnim("stagger");
+        }
+    }
+
+    // REST 틱 동안 플레이어를 보고 거리를 맞춘다. 뛰는 중에는 방향을 바꾸지 않고, 틈이 끝날 때 공중이면 내려앉을 때까지 기다린다
+    void KeepDistance()
+    {
+        bool hopped = false;
+        for (int t = 0; t < REST; t++)
+        {
+            if (IsGrounded())
+            {
+                FacePlayer();
+                float gap = Abs(PlayerPos().x - self.Pos.x);
+                if (gap < KEEP_NEAR && !hopped && Hop(BACK_HOP))
+                {
+                    Walk(-BACK_SPEED);
+                    hopped = true;
+                }
+                else if (gap > KEEP_FAR)
+                {
+                    Walk(RUN_SPEED);
+                }
+                else
+                {
+                    Walk(0.0);
+                }
+            }
+            wait 1;
+        }
+        wait until IsGrounded();
+        Walk(0.0);
+        FacePlayer();
+    }
+
+    int NextMove()
+    {
+        int move = FAR_ORDER[_turn % FAR_ORDER.Length];
+        if (Abs(PlayerPos().x - self.Pos.x) < NEAR_RANGE)
+        {
+            move = NEAR_ORDER[_turn % NEAR_ORDER.Length];
+        }
+        _turn++;
+        return move;
+    }
+
+    void LightningDash()
+    {
+        LoopAnim("crouch");
+        wait DASH_TELEGRAPH;
+        LoopAnim("dash");
+        float startX = self.Pos.x;
+        Walk(DASH_SPEED);
+        wait until BlockedAhead() || Abs(self.Pos.x - startX) >= DASH_DISTANCE;
+        Walk(0.0);
+        LoopAnim("recover");
+        wait DASH_RECOVER;
+        StopAnim();
+    }
+
+    void VoltOrbs()
+    {
+        for (int i = 0; i < VOLLEY.Length; i++)
+        {
+            FacePlayer();
+            if (VOLLEY[i] == ShotKind.Hard)
+            {
+                LoopAnim("wave_charge");
+                wait WAVE_TELEGRAPH;
+                PlayAnim("wave_slam");
+                ShootLow(vec2(self.Facing * WAVE_SPEED, 0.0), SHOT_DAMAGE, ShotKind.Hard);
+            }
+            else
+            {
+                LoopAnim("orb_charge");
+                wait ORB_TELEGRAPH;
+                PlayAnim("orb_shoot");
+                Shoot(Normalize(PlayerPos() - self.Pos) * ORB_SPEED, SHOT_DAMAGE, ShotKind.Normal);
+            }
+            wait VOLLEY_GAP;
+        }
+        StopAnim();
+    }
+
+    // 몸통 가운데 높이에서 왼쪽·오른쪽으로 PROBE_STEP 씩 멀리 보아 먼저 막히는 쪽(-1 왼쪽, 1 오른쪽). 같은 거리에서 막히면 등 뒤 쪽이다
+    int NearestWall()
+    {
+        for (float d = PROBE_STEP; d < PROBE_LIMIT; d += PROBE_STEP)
+        {
+            bool left = !LineOfSight(self.Pos, self.Pos + vec2(-d, 0.0));
+            bool right = !LineOfSight(self.Pos, self.Pos + vec2(d, 0.0));
+            if (left && right)
+            {
+                return -self.Facing;
+            }
+            if (left)
+            {
+                return -1;
+            }
+            if (right)
+            {
+                return 1;
+            }
+        }
+        return -self.Facing;
+    }
+
+    // 뛰어오르기 → 매달림 → 조준 예고 → 급강하 → 착지 불꽃. 아레나 바닥이 평평하므로 뛰기 전 몸통 높이가 내려앉을 높이다
+    void WallSlam()
+    {
+        float groundY = self.Pos.y;
+        int wall = NearestWall();
+        if (self.Facing != wall)
+        {
+            Turn();
+        }
+        LoopAnim("leap");
+        SetFlying(true);
+        WaitFlyTo(vec2(self.Pos.x, groundY - CLING_HEIGHT), LEAP_SPEED);
+        // 벽에 막혀 멈출 때까지 옆으로 난다
+        WaitFlyTo(vec2(self.Pos.x + wall * PROBE_LIMIT, self.Pos.y), LEAP_SPEED);
+        Turn();
+        LoopAnim("cling");
+        wait CLING;
+        LoopAnim("aim");
+        wait AIM;
+        float aimX = PlayerPos().x;
+        if ((aimX - self.Pos.x) * self.Facing < 0.0)
+        {
+            Turn();
+        }
+        LoopAnim("dive");
+        WaitFlyTo(vec2(aimX, groundY), DIVE_SPEED);
+        SetFlying(false);
+        wait until IsGrounded();
+        ShootLow(vec2(-SPARK_SPEED, 0.0), SHOT_DAMAGE, ShotKind.Hard);
+        ShootLow(vec2(SPARK_SPEED, 0.0), SHOT_DAMAGE, ShotKind.Hard);
+        WaitAnim("land");
+    }
+}

@@ -406,7 +406,7 @@
 				"fieldDefs": []
 			},
 			{
-				"identifier": "Boss",
+				"identifier": "VoltHunter",
 				"uid": 21,
 				"tags": [],
 				"exportToToc": false,
@@ -425,7 +425,7 @@
 				"fillOpacity": 1,
 				"lineOpacity": 1,
 				"hollow": false,
-				"color": "#B55088",
+				"color": "#4F7BD8",
 				"renderMode": "Rectangle",
 				"showName": true,
 				"tilesetId": null,
@@ -3694,10 +3694,10 @@
 			"iid": "6aea6a2d-946a-52a9-bc0f-769f4d4cc00d",
 			"uid": 22,
 			"worldX": 2048,
-			"worldY": -256,
+			"worldY": -288,
 			"worldDepth": 0,
 			"pxWid": 320,
-			"pxHei": 160,
+			"pxHei": 192,
 			"__bgColor": "#1A1C2C",
 			"bgColor": null,
 			"useAutoIdentifier": false,
@@ -3754,7 +3754,7 @@
 					"__identifier": "Entities",
 					"__type": "Entities",
 					"__cWid": 20,
-					"__cHei": 10,
+					"__cHei": 12,
 					"__gridSize": 16,
 					"__opacity": 1,
 					"__pxTotalOffsetX": 0,
@@ -3775,10 +3775,35 @@
 					"gridTiles": [],
 					"entityInstances": [
 						{
+							"__identifier": "CameraLock",
+							"__grid": [
+								0,
+								0
+							],
+							"__pivot": [
+								0,
+								0
+							],
+							"__tags": [],
+							"__tile": null,
+							"__smartColor": "#FFEC60",
+							"iid": "30d8cd66-ed6a-5df3-9e22-80e28910cf10",
+							"width": 320,
+							"height": 192,
+							"defUid": 29,
+							"px": [
+								0,
+								0
+							],
+							"fieldInstances": [],
+							"__worldX": 2048,
+							"__worldY": -288
+						},
+						{
 							"__identifier": "Torch",
 							"__grid": [
 								4,
-								4
+								5
 							],
 							"__pivot": [
 								0.5,
@@ -3793,17 +3818,17 @@
 							"defUid": 6,
 							"px": [
 								72,
-								72
+								88
 							],
 							"fieldInstances": [],
 							"__worldX": 2120,
-							"__worldY": -184
+							"__worldY": -200
 						},
 						{
 							"__identifier": "Torch",
 							"__grid": [
 								15,
-								4
+								5
 							],
 							"__pivot": [
 								0.5,
@@ -3818,17 +3843,17 @@
 							"defUid": 6,
 							"px": [
 								248,
-								72
+								88
 							],
 							"fieldInstances": [],
 							"__worldX": 2296,
-							"__worldY": -184
+							"__worldY": -200
 						},
 						{
-							"__identifier": "Boss",
+							"__identifier": "VoltHunter",
 							"__grid": [
 								14,
-								8
+								10
 							],
 							"__pivot": [
 								0.5,
@@ -3836,14 +3861,14 @@
 							],
 							"__tags": [],
 							"__tile": null,
-							"__smartColor": "#B55088",
+							"__smartColor": "#4F7BD8",
 							"iid": "faa8e9a8-e289-5650-b284-2a8d4d17901f",
 							"width": 16,
 							"height": 16,
 							"defUid": 21,
 							"px": [
 								232,
-								144
+								176
 							],
 							"fieldInstances": [],
 							"__worldX": 2280,
@@ -3855,7 +3880,7 @@
 					"__identifier": "Collision",
 					"__type": "IntGrid",
 					"__cWid": 20,
-					"__cHei": 10,
+					"__cHei": 12,
 					"__gridSize": 16,
 					"__opacity": 1,
 					"__pxTotalOffsetX": 0,
@@ -3889,6 +3914,46 @@
 						1,
 						1,
 						1,
+						1,
+						1,
+						0,
+						0,
+						0,
+						0,
+						0,
+						0,
+						0,
+						0,
+						0,
+						0,
+						0,
+						0,
+						0,
+						0,
+						0,
+						0,
+						0,
+						0,
+						1,
+						1,
+						0,
+						0,
+						0,
+						0,
+						0,
+						0,
+						0,
+						0,
+						0,
+						0,
+						0,
+						0,
+						0,
+						0,
+						0,
+						0,
+						0,
+						0,
 						1,
 						1,
 						0,

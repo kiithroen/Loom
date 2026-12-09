@@ -65,6 +65,12 @@ void World::DamageMob(size_t index, int damage) {
     }
 }
 
+void World::BreakMob(size_t index) {
+    if (index < mobs_.Size() && mobs_.IsLive(index)) {
+        DamagePoise(mobs_[index], mobs_[index].poise);
+    }
+}
+
 bool World::SpawnDebugMob(std::string_view script, float x, float feetY) {
     loom::Scheduler* sched = runtime_.Scheduler();
     const SpawnGlyph* entry = FindSpawnScript(script);

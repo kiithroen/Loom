@@ -1670,6 +1670,28 @@
       "formatParam": -1
     },
     {
+      "name": "IncomingShotGap",
+      "params": [],
+      "paramNames": [],
+      "variadic": false,
+      "returns": "float",
+      "waits": false,
+      "property": true,
+      "objectMember": false,
+      "formatParam": -1
+    },
+    {
+      "name": "IncomingShotKind",
+      "params": [],
+      "paramNames": [],
+      "variadic": false,
+      "returns": "int",
+      "waits": false,
+      "property": true,
+      "objectMember": false,
+      "formatParam": -1
+    },
+    {
       "name": "FirstMobPresent",
       "params": [],
       "paramNames": [],
@@ -2058,17 +2080,6 @@
       "name": "SetDummyShotKind",
       "params": ["int"],
       "paramNames": ["kind"],
-      "variadic": false,
-      "returns": null,
-      "waits": false,
-      "property": false,
-      "objectMember": false,
-      "formatParam": -1
-    },
-    {
-      "name": "StandInFrontOfBoss",
-      "params": ["float"],
-      "paramNames": ["gap"],
       "variadic": false,
       "returns": null,
       "waits": false,

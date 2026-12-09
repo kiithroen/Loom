@@ -39,7 +39,7 @@ constexpr int kBossHp = 100000;
 // 제자리에 선 시험 보스. poise 가 0 보다 크면 SetPoise 로 게이지를 단다. Broken 을 받으면 막는 쪽을 Front 로, Recovered 를 받으면 All 로
 // 바꿔 시험이 이벤트를 읽게 한다(막기는 켜지 않으므로 판정에는 영향이 없다). damagePoise 가 0 보다 크면 체력이 줄어든 틱에 DamagePoise 를 한 번 부른다
 std::string BreakBossScript(int poise, int contact, int damagePoise = 0) {
-    std::string s = "\nscript Boss\n{\n";
+    std::string s = "\nscript VoltHunter\n{\n";
     s += "    on Broken() { SetGuardSide(GuardSide.Front); }\n";
     s += "    on Recovered() { SetGuardSide(GuardSide.All); }\n";
     s += "    initial state Idle\n    {\n        enter\n        {\n";

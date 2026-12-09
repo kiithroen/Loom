@@ -323,11 +323,11 @@ bool RunLdtkRoomErrorsTest(std::string& reason) {
         {"방 밖 엔티티", LdtkProjectJson({with(flat, [](LdtkLevel& l) { l.entities.push_back(LdtkEntityAt("Torch", 25, 3, 0.0f, 0.0f)); })}), "방 밖"},
         {"시작점 둘", LdtkProjectJson({with(flat, [](LdtkLevel& l) { l.entities.push_back(LdtkEntityAt("Player", 5, 8, 0.5f, 1.0f)); })}), "Player 엔티티는 한 개까지"},
         {"보스 둘", LdtkProjectJson({with(flat, [](LdtkLevel& l) {
-             l.entities.push_back(LdtkEntityAt("Boss", 10, 8, 0.5f, 1.0f));
-             l.entities.push_back(LdtkEntityAt("Boss", 14, 8, 0.5f, 1.0f));
+             l.entities.push_back(LdtkEntityAt("VoltHunter", 10, 8, 0.5f, 1.0f));
+             l.entities.push_back(LdtkEntityAt("VoltHunter", 14, 8, 0.5f, 1.0f));
          })}), "보스 스폰은 한 개까지"},
         {"구덩이가 있는 보스 방", LdtkProjectJson({with(flat, [](LdtkLevel& l) {
-             l.entities.push_back(LdtkEntityAt("Boss", 10, 8, 0.5f, 1.0f));
+             l.entities.push_back(LdtkEntityAt("VoltHunter", 10, 8, 0.5f, 1.0f));
              l.rows[9][5] = '.';
          })}), "구덩이"},
         {"모르는 Collision 값", LdtkProjectJson({with(flat, [](LdtkLevel& l) { l.rows[8][5] = '~'; })}), "Lava"},

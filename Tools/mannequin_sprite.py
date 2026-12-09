@@ -20,6 +20,10 @@ humanoid: 각도는 도(degree)이고 아래 방향이 0, 앞(오른쪽)이 90, 
 - events: 셀 사용자 데이터로 넣을 프레임 이벤트 이름
 
 - 이벤트는 가슴(torso) 셀에, 상자는 칼날·궤적(saber·trail) 픽셀로 잰다
+- body.chest_parts: 레이어 -> 다각형 목록. 점은 chest_poly 와 같은 [앞 거리, 위 거리, 가슴 높이 배율]이고 가슴과 함께 기운다(등에 멘 장치처럼 몸에 붙은 부품)
+- fx: 레이어 -> 도형 목록(전기 불꽃·잔상 같은 효과). 도형은 shapes 리그와 같은 꼴이고 좌표는 피벗 기준(x 앞, y 바닥에서 위)이라 몸을 세로로
+  맞출 때 옮기지 않는다. {"at": 점 이름, "shapes": [...]} 로 묶으면 그 관절 기준 좌표(x 앞, y 위)가 되어 몸과 함께 옮겨진다.
+  점 이름: head, neck, waist, hip, shoulder_near·far, hand_near·far, toe_near·far. 몸을 바닥에 맞출 때 fx 레이어 픽셀은 세지 않는다
 
 shapes: 좌표는 피벗 기준 px 이고 x 는 앞(오른쪽), y 는 바닥에서 위로 잰 높이다. 세로로 맞추지 않고 적은 자리에 그린다.
 - 도형: ["rect", x0, y0, x1, y1], ["ellipse", cx, cy, rx, ry](끝에 "top"·"bottom" 을 붙이면 그 절반만), ["disc", [x, y], r],
@@ -131,6 +135,26 @@ def raster(shape, width, height):
 
 # ---- 포즈 ----
 
+def canvas_shape(entry, pt):
+    """shapes 리그 꼴 도형 하나를 캔버스 도형으로 바꾼다. pt(x, y) 는 도형 좌표(y 위가 +)를 캔버스 좌표로 옮긴다"""
+    kind = entry[0]
+    if kind == "rect":
+        _, x0, y0, x1, y1 = entry
+        (ax, ay), (bx, by) = pt(x0, y0), pt(x1, y1)
+        return ("rect", min(ax, bx), min(ay, by), max(ax, bx), max(ay, by))
+    if kind == "ellipse":
+        half = {"top": -1, "bottom": 1}.get(entry[5] if len(entry) > 5 else "", 0)
+        return ("ellipse", pt(entry[1], entry[2]), entry[3], entry[4], half)
+    if kind == "disc":
+        return ("disc", pt(*entry[1]), entry[2])
+    if kind == "cap":
+        r0 = entry[3]
+        return ("cap", pt(*entry[1]), pt(*entry[2]), r0, entry[4] if len(entry) > 4 else r0)
+    if kind == "poly":
+        return ("poly", [pt(*q) for q in entry[1]])
+    raise SystemExit(f"모르는 도형: {kind}")
+
+
 class Rig:
     event_layer = "torso"
     box_layers = ("saber", "trail")
@@ -184,6 +208,7 @@ class Rig:
 
         shapes = {name: [] for name in self.layers}
         hands = {}
+        toes = {}
         for side in SIDES:
             shoulder_angle, elbow = p[f"{side}_arm"]
             sh = shoulders[side]
@@ -195,6 +220,7 @@ class Rig:
             shapes[f"arm_{side}"] += [("cap", sh, e, b["r_arm"], b["r_arm"]),
                                       ("cap", e, hand, b["r_arm"], b["r_arm"] + 0.3)]
             k, ankle, toe = self.leg_points(hips[side], *p[f"{side}_leg"])
+            toes[side] = toe
             shapes[f"leg_{side}"] += [("cap", hips[side], k, b["r_leg"], b["r_shin"] + 0.2),
                                       ("cap", k, ankle, b["r_shin"], b["r_shin"]),
                                       ("cap", ankle, toe, b["r_shin"] - 0.3, 1.1)]
@@ -202,6 +228,14 @@ class Rig:
         shapes["pelvis"].append(("poly", [at(hip, pelvis_ax, w, d) for w, d in b["pelvis_poly"]]))
         shapes["torso"].append(("poly", [at(waist, chest_ax, w, d + t * top) for w, d, t in b["chest_poly"]]))
         shapes["head"].append(("disc", head_c, b["head_r"]))
+        for layer, polys in b.get("chest_parts", {}).items():
+            for poly in polys:
+                shapes[layer].append(("poly", [at(waist, chest_ax, w, d + t * top) for w, d, t in poly]))
+        points = {"head": head_c, "neck": neck_base, "waist": waist, "hip": hip}
+        for side in SIDES:
+            points[f"shoulder_{side}"] = shoulders[side]
+            points[f"hand_{side}"] = hands[side]
+            points[f"toe_{side}"] = toes[side]
 
         if "saber" in p:
             side = p.get("saber_arm", "near")
@@ -233,6 +267,18 @@ class Rig:
         dy = (self.ground - p.get("lift", 0)) - bottom
         if dy:
             pixels = {name: {(x, y + dy) for (x, y) in got if 0 <= y + dy < self.h} for name, got in pixels.items()}
+        # 효과는 몸을 바닥에 맞춘 뒤에 그린다. 피벗 기준 도형은 그대로, 관절 기준 도형은 몸과 같이 dy 만큼 옮긴 자리에 둔다
+        for layer, entries in p.get("fx", {}).items():
+            for entry in entries:
+                if isinstance(entry, dict):
+                    ax, ay = points[entry["at"]]
+                    pt = (lambda ax, ay: lambda x, y: (ax + x, ay + dy - y))(ax, ay)
+                    group = entry["shapes"]
+                else:
+                    pt = lambda x, y: (self.pivot_x + x, self.ground - y)
+                    group = [entry]
+                for shape in group:
+                    pixels[layer] |= raster(canvas_shape(shape, pt), self.w, self.h)
         return pixels
 
 
@@ -263,24 +309,7 @@ class ShapeRig:
         return merged
 
     def canvas_shape(self, entry, dx, dy):
-        def pt(x, y):
-            return (self.pivot_x + x + dx, self.ground - (y + dy))
-        kind = entry[0]
-        if kind == "rect":
-            _, x0, y0, x1, y1 = entry
-            (ax, ay), (bx, by) = pt(x0, y0), pt(x1, y1)
-            return ("rect", min(ax, bx), min(ay, by), max(ax, bx), max(ay, by))
-        if kind == "ellipse":
-            half = {"top": -1, "bottom": 1}.get(entry[5] if len(entry) > 5 else "", 0)
-            return ("ellipse", pt(entry[1], entry[2]), entry[3], entry[4], half)
-        if kind == "disc":
-            return ("disc", pt(*entry[1]), entry[2])
-        if kind == "cap":
-            r0 = entry[3]
-            return ("cap", pt(*entry[1]), pt(*entry[2]), r0, entry[4] if len(entry) > 4 else r0)
-        if kind == "poly":
-            return ("poly", [pt(*q) for q in entry[1]])
-        raise SystemExit(f"모르는 도형: {kind}")
+        return canvas_shape(entry, lambda x, y: (self.pivot_x + x + dx, self.ground - (y + dy)))
 
     def expand(self, entries, dx, dy):
         # 부품 이름과 {"part": ..} 를 풀어 캔버스 도형 목록으로 바꾼다

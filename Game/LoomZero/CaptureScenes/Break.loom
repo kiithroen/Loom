@@ -1,10 +1,11 @@
-// break 장면: 고정한 작은 방(Rooms/Break.txt)에서 무적과 잡몹 무적을 켜(보스 체력이 줄지 않아 1페이즈에 머문다) 실제 Boss 스크립트와 싸운다.
+// break 장면: 고정한 작은 방(Rooms/Break.txt)에서 무적과 잡몹 무적을 켜(보스 체력이 줄지 않는다) 실제 VoltHunter 스크립트(보스 1)와 싸운다.
 // 등장 연출이 끝나 게이지가 달리면 일반 샷을 매 틱 새로 눌러 보스 샷 간격 안의 샷이 사그라들게 하고, 다 모은 차지샷으로 표식을 건 뒤
 // 보스에게 다가가 땅 3연타를 되풀이한다(첫 1타가 표식을 격발한다). 브레이크에 빠져도 예고가 켜질 때까지 계속 베고(러시), 예고부터는 손을 놓고 회복을 기다린다.
 // 찍는 때는 앞 피해의 번쩍임이 끝난 뒤 일반 샷이 처음 사그라든 틱, 브레이크에 빠진 틱(판정 테두리와 함께)과 RUSH_AFTER 틱 뒤, 예고가 켜진 틱과 BLINK_HALF 틱 뒤(깜빡임의 두 모습),
-// 회복한 틱과 WALK_AFTER 틱 뒤다. 라벨은 틱, 보스 게이지/최대치, 남은 브레이크 틱, 예고 중이면 W, 그 Step 에 사그라든 샷 수, 보스 애니메이션 태그다.
+// 회복한 틱과 MOVE_AFTER 틱 뒤다. 라벨은 틱, 보스 게이지/최대치, 남은 브레이크 틱, 예고 중이면 W, 그 Step 에 사그라든 샷 수, 보스 애니메이션 태그다.
 // TICK_LIMIT 안에 사그라든 샷·표식 격발·브레이크(게이지 0)·예고·회복(게이지가 다 참)이 나오지 않거나, 브레이크가 breakTicks 보다 짧거나,
-// 브레이크 중 보스가 걷거나, 회복 뒤 다시 걷지 않으면 실패다
+// 브레이크 중(Broken 을 받은 다음 틱부터, 히트스톱으로 멈춘 틱은 빼고) 보스가 비틀거리지(stagger, 그 전에는 떨어지는 air 만) 않거나, 회복 뒤 MOVE_AFTER 틱 안에 거리 맞추기(기본 태그)로 다시
+// 움직이지(가만히 선 플레이어와의 가로 거리가 바뀌지) 않으면 실패다
 script Break
 {
     const int TICK_LIMIT = 1500;
@@ -13,8 +14,7 @@ script Break
     const int RUSH_AFTER = 24;
     // 예고 깜빡임(남은 브레이크 틱으로 6 틱 주기)의 반주기. 예고가 켜진 틱과 이만큼 뒤 틱은 흰 실루엣과 브레이크 색으로 갈린다
     const int BLINK_HALF = 3;
-    const int WALK_AFTER = 30;
-    const string WALK_TAG = "walk";
+    const int MOVE_AFTER = 30;
 
     int _fizzleTick = -1;  // 보스가 번쩍이지 않을 때 일반 샷이 보스 샷 간격 때문에 처음 사그라든 틱
 
@@ -41,12 +41,15 @@ script Break
         int burstTick = -1;          // 표식이 처음 격발한 틱(MarkBurst 소리)
         int breakTick = -1;          // 브레이크에 빠진 틱
         bool brokeAtZero = false;    // 빠진 틱에 게이지가 0 이었다
-        bool walkedInBreak = false;  // 브레이크 중(Broken 을 받은 다음 틱부터) 보스가 걸었다
+        bool staggered = false;      // 브레이크 중 보스가 비틀거렸다(stagger)
+        bool unsteady = false;       // 브레이크 중(Broken 을 받은 다음 틱부터, 멈춘 틱 빼고) 비틀거리기 전에 떨어짐(air) 말고, 비틀거린 뒤에 stagger 말고 다른 태그였다
         int warnTick = -1;           // 예고가 처음 켜진 틱
         int recoverTick = -1;        // 회복한 틱
         bool recoverFull = false;    // 회복한 틱에 게이지가 다 찼다
-        int walkTick = -1;           // 회복 뒤 보스가 다시 걸은 틱
+        int moveTick = -1;           // 회복 뒤 보스가 기본 태그로 다시 움직인 틱
+        float recoverGap = 0.0;      // 회복한 틱의 BossGapX
         int lastBreak = 0;
+        int lastHitstop = 0;         // 앞 틱 Step 뒤의 히트스톱. 0 보다 크면 이번 Step 은 멈춰 애니메이션도 그대로다
         int lastHitTick = -1;        // 보스가 마지막으로 맞아 번쩍이기 시작한 틱
         bool done = false;
         while (!done && Tick < TICK_LIMIT)
@@ -72,9 +75,11 @@ script Break
                 breakTick = Tick;
                 brokeAtZero = BossPoise == 0;
             }
-            if (breakTick >= 0 && recoverTick < 0 && Tick > breakTick + 1 && brk > 0 && BossAnimTag == WALK_TAG)
+            string tag = BossAnimTag;
+            if (breakTick >= 0 && recoverTick < 0 && Tick > breakTick + 1 && lastHitstop == 0 && brk > 0)
             {
-                walkedInBreak = true;
+                staggered = staggered || tag == "stagger";
+                unsteady = unsteady || (staggered ? tag != "stagger" : tag != "air");
             }
             if (breakTick >= 0 && BossBreakWarning && warnTick < 0)
             {
@@ -84,31 +89,34 @@ script Break
             {
                 recoverTick = Tick;
                 recoverFull = BossPoiseMax > 0 && BossPoise == BossPoiseMax;
+                recoverGap = BossGapX;
             }
-            if (recoverTick >= 0 && walkTick < 0 && BossAnimTag == WALK_TAG)
+            bool basic = tag == "idle" || tag == "walk" || tag == "air";
+            if (recoverTick >= 0 && moveTick < 0 && Tick <= recoverTick + MOVE_AFTER && basic && Abs(BossGapX - recoverGap) > 1.0)
             {
-                walkTick = Tick;
+                moveTick = Tick;
             }
             lastBreak = brk;
+            lastHitstop = HitstopTicks;
             bool shot = At(_fizzleTick, 0) || At(breakTick, 0) || At(breakTick, RUSH_AFTER) || At(warnTick, 0) || At(warnTick, BLINK_HALF) ||
-                        At(recoverTick, 0) || At(recoverTick, WALK_AFTER);
+                        At(recoverTick, 0) || At(recoverTick, MOVE_AFTER);
             if (shot)
             {
                 SetHitBoxes(At(breakTick, 0));
                 Capture("t{0} poise {1}/{2} break {3}{4} fizzle {5} {6}", Tick, BossPoise, BossPoiseMax, BossBreakTicks, BossBreakWarning ? " W" : "",
                         fizzles, BossAnimTag);
             }
-            done = recoverTick >= 0 && Tick >= recoverTick + WALK_AFTER;
+            done = recoverTick >= 0 && Tick >= recoverTick + MOVE_AFTER;
         }
         Check("일반 샷이 보스 샷 간격 안에서 사그라듦", _fizzleTick >= 0);
         Check("표식 격발", burstTick >= 0);
         Check("게이지가 0 이 되어 브레이크에 빠짐", breakTick >= 0 && brokeAtZero);
-        Check("브레이크 중 보스가 걷지 않음", breakTick >= 0 && !walkedInBreak);
+        Check("브레이크 중 보스가 비틀거림", breakTick >= 0 && staggered && !unsteady);
         Check("예고가 켜짐", warnTick >= 0);
         Check("회복하며 게이지가 다 참", recoverTick >= 0 && recoverFull);
         // 브레이크 틱은 히트스톱 동안 멈추므로 빠진 틱부터 회복까지는 breakTicks 이상이다
         Check("브레이크가 breakTicks 이상 이어짐", recoverTick >= 0 && recoverTick - breakTick >= TuningInt("breakTicks"));
-        Check("회복 뒤 다시 걸음", walkTick >= 0);
+        Check("회복 뒤 거리 맞추기로 다시 움직임", moveTick >= 0);
         EndScene();
     }
 

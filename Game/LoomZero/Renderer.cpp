@@ -967,9 +967,13 @@ void DrawActors(const SpriteSheet& sheet, const World& world, const View& view) 
         DrawShotTrail(sheet, shot, sprite, shot.charged ? atlas::kChargedTrail[phase] : atlas::kShotTrail[phase], view);
         DrawCentered(sheet, sprite, shot.x, shot.y, view, shot.vx < 0.0f);
     }
+    // 적 탄 그림은 그림(ShotLook)과 종류(ShotKind)로 고른다
     for (const EnemyShot& shot : world.EnemyShots()) {
         const int phase = (tick / 4) % 2;
-        DrawCentered(sheet, shot.kind == ShotKind::Hard ? atlas::kHardShot[phase] : atlas::kEnemyShot[phase], shot.x, shot.y, view);
+        const bool hard = shot.kind == ShotKind::Hard;
+        const atlas::Sprite& sprite = shot.look == ShotLook::Volt ? (hard ? atlas::kVoltSpark[phase] : atlas::kVoltOrb[phase])
+                                                                  : (hard ? atlas::kHardShot[phase] : atlas::kEnemyShot[phase]);
+        DrawCentered(sheet, sprite, shot.x, shot.y, view);
     }
     // 폭발은 남은 틱에 따라 퍼지며 연기로 바뀐다
     constexpr int kFrames = static_cast<int>(sizeof(atlas::kExplosion) / sizeof(atlas::kExplosion[0]));

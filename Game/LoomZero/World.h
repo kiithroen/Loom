@@ -194,6 +194,9 @@ public:
     void WarpToRoom(int roomIndex);
     // 테스트·디버그용. index 칸 잡몹이 베기에 맞은 것처럼 체력을 깎는다(번쩍임, 쓰러짐 포함)
     void DamageMob(size_t index, int damage);
+    // 테스트·디버그용. index 칸 잡몹의 브레이크 게이지를 남은 만큼 깎아 브레이크에 빠뜨린다(DamagePoise 와 같은 소리·Broken 이벤트).
+    // 게이지가 없거나 이미 브레이크 중이거나 살아 있지 않은 칸이면 아무것도 하지 않는다
+    void BreakMob(size_t index);
     // 연습 방 디버그. script(SpawnGlyphs 표의 스크립트)의 잡몹을 몸통 가운데 x, 발 높이 feetY 에 띄운다. 플레이어 쪽을 보고,
     // 스폰 지점에 묶이지 않으며(debug 표시), 화면 밖으로 나가도 지우지 않는다. 표의 보스 스크립트면 boss 로 띄워 HUD 체력 칸이 나오지만
     // 방에 보스 스폰이 없으므로 문은 잠기지 않고 쓰러져도 보스 처치 기록은 남기지 않는다. 표에 없거나 모듈에 없는 스크립트면 false 다

@@ -10,6 +10,10 @@
       "members": { "Normal": 0, "Hard": 1 }
     },
     {
+      "name": "ShotLook",
+      "members": { "Plain": 0, "Volt": 1 }
+    },
+    {
       "name": "Ability",
       "members": { "Buster": 0, "ChargeShot": 1, "Dash": 2, "WallJump": 3, "Saber": 4, "SaberCombo": 5, "AirSlash": 6, "ChargeSaber": 7 }
     },
@@ -1073,6 +1077,28 @@
       "name": "Shoot",
       "params": ["vec2", "int", "int"],
       "paramNames": ["velocity", "damage", "kind"],
+      "variadic": false,
+      "returns": null,
+      "waits": false,
+      "property": false,
+      "objectMember": false,
+      "formatParam": -1
+    },
+    {
+      "name": "ShootLow",
+      "params": ["vec2", "int", "int"],
+      "paramNames": ["velocity", "damage", "kind"],
+      "variadic": false,
+      "returns": null,
+      "waits": false,
+      "property": false,
+      "objectMember": false,
+      "formatParam": -1
+    },
+    {
+      "name": "SetShotLook",
+      "params": ["int"],
+      "paramNames": ["look"],
       "variadic": false,
       "returns": null,
       "waits": false,

@@ -18,6 +18,11 @@ enum class ShotKind : uint8_t { Normal, Hard };
 inline constexpr int kShotKindCount = 2;
 const char* ShotKindName(ShotKind kind);
 
+// 적 탄의 그림. 값이 호스트 enum ShotLook 의 멤버 값이다. 렌더러만 읽고 판정에는 쓰지 않는다.
+// Plain 은 종류별 기본 탄(Normal 분홍 구슬, Hard 보라 가시 별), Volt 는 전기 탄(Normal 전기 구슬, Hard 낮은 전기 불꽃)이다
+enum class ShotLook : uint8_t { Plain, Volt, Count };
+inline constexpr std::array<std::string_view, static_cast<size_t>(ShotLook::Count)> kShotLookNames{"Plain", "Volt"};
+
 // 타일과 부딪는 몸통. 위치는 사각형 가운데(월드 픽셀), 속도는 초당 픽셀이다(Docs/coordinates.md)
 struct Body {
     float x = 0.0f;
@@ -125,6 +130,7 @@ struct Mob {
         float y = 0.0f;
         float speed = 0.0f;
     } fly;
+    ShotLook shotLook = ShotLook::Plain;  // 이 잡몹이 쏘는 적 탄의 그림. 스크립트가 SetShotLook 으로 정한다
     CharacterAnim anim;      // 띄운 스크립트 이름의 시트로 묶고, World 가 틱 끝마다 MobAnimTag(스크립트가 덮었으면 그 태그)를 튼다
 };
 
@@ -189,6 +195,7 @@ struct EnemyShot {
     float vy = 0.0f;
     int damage = 0;
     ShotKind kind = ShotKind::Normal;
+    ShotLook look = ShotLook::Plain;  // 쏜 잡몹의 Mob::shotLook
     bool clanged = false;  // Hard 탄이 베기 상자에 닿아 튕김 불꽃을 냈다. 불꽃과 소리는 탄마다 한 번만 낸다
 };
 
