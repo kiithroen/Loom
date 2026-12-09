@@ -433,6 +433,7 @@ void DebugUi::SaveTuningFile() {
     std::string error;
     tuningStatusError_ = !LoadTuning(tuningDir_, error);
     tuningStatus_ = tuningStatusError_ ? error : "Saved " + path.string();
+    tuningSaved_ = true;
 }
 
 void DebugUi::ReloadTuningFile() {

@@ -118,9 +118,10 @@ bool ParseInt(std::string_view text, int& out) {
     return !text.empty() && ec == std::errc{} && ptr == end;
 }
 
-// 유한한 숫자 전체를 읽으면 true. 부동소수 from_chars 는 웹·안드로이드 툴체인 지원이 불확실해 strtod 로 읽는다
+// 유한한 십진수 전체를 읽으면 true. 부동소수 from_chars 는 웹·안드로이드 툴체인 지원이 불확실해 strtod 로 읽는다.
+// strtod 가 받는 앞 공백·16진수·inf·nan 은 미리 막는다(부호, 숫자, 소수점, 지수만 허용)
 bool ParseFloat(std::string_view text, float& out) {
-    if (text.empty() || text.front() == ' ' || text.front() == '\t') {
+    if (text.empty() || text.find_first_not_of("+-.0123456789eE") != std::string_view::npos) {
         return false;
     }
     const std::string copy(text);

@@ -42,22 +42,24 @@ constexpr TuningField kWall[] = {
     FloatField("wallJumpSpeed", &Tuning::wallJumpSpeed, 1.0f),
     IntField("wallKickTicks", &Tuning::wallKickTicks),
 };
+// 몸통·피격 상자가 0 이면 충돌과 피격이 성립하지 않으므로 크기는 1 이상이다(발 간격은 0 이 될 수 있다)
 constexpr TuningField kSizes[] = {
-    FloatField("playerWidth", &Tuning::playerWidth, 0.25f),
-    FloatField("playerHeight", &Tuning::playerHeight, 0.25f),
-    FloatField("playerHurtWidth", &Tuning::playerHurtWidth, 0.25f),
-    FloatField("playerHurtHeight", &Tuning::playerHurtHeight, 0.25f),
+    FloatField("playerWidth", &Tuning::playerWidth, 0.25f, 1.0),
+    FloatField("playerHeight", &Tuning::playerHeight, 0.25f, 1.0),
+    FloatField("playerHurtWidth", &Tuning::playerHurtWidth, 0.25f, 1.0),
+    FloatField("playerHurtHeight", &Tuning::playerHurtHeight, 0.25f, 1.0),
     FloatField("playerHurtFootGap", &Tuning::playerHurtFootGap, 0.25f),
-    FloatField("mobWidth", &Tuning::mobWidth, 0.25f),
-    FloatField("mobHeight", &Tuning::mobHeight, 0.25f),
+    FloatField("mobWidth", &Tuning::mobWidth, 0.25f, 1.0),
+    FloatField("mobHeight", &Tuning::mobHeight, 0.25f, 1.0),
 };
 constexpr TuningField kCulling[] = {
     FloatField("cullMargin", &Tuning::cullMargin, 1.0f),
     FloatField("cullMarginY", &Tuning::cullMarginY, 1.0f),
 };
+// 문 열림·스크롤 진행도를 이 틱 수로 나누므로 1 이상이다
 constexpr TuningField kDoors[] = {
-    IntField("doorTicks", &Tuning::doorTicks),
-    IntField("scrollTicks", &Tuning::scrollTicks),
+    IntField("doorTicks", &Tuning::doorTicks, 1),
+    IntField("scrollTicks", &Tuning::scrollTicks, 1),
 };
 // 샷이 0 발이면 쏠 수 없으므로 maxShots 는 1 이상이다
 constexpr TuningField kShots[] = {
@@ -108,7 +110,7 @@ constexpr TuningField kShake[] = {
     FloatField("shakeHeavyPx", &Tuning::shakeHeavyPx, 0.1f),
     IntField("shakeHeavyTicks", &Tuning::shakeHeavyTicks),
 };
-// 최대 체력이 0 이면 시작하자마자 쓰러지므로 playerMaxHp 는 1 이상이다
+// 최대 체력이 0 이면 시작하자마자 쓰러지므로 playerMaxHp 는 1 이상이다. 쓰러짐은 deadTicks > 0 으로 나타내므로 respawnTicks 도 1 이상이다
 constexpr TuningField kPlayer[] = {
     IntField("playerMaxHp", &Tuning::playerMaxHp, 1),
     FloatField("hurtKnockSpeed", &Tuning::hurtKnockSpeed, 1.0f),
@@ -117,7 +119,7 @@ constexpr TuningField kPlayer[] = {
     IntField("invulnTicks", &Tuning::invulnTicks),
     FloatField("hurtAberrationPx", &Tuning::hurtAberrationPx, 0.1f),
     IntField("hurtAberrationTicks", &Tuning::hurtAberrationTicks),
-    IntField("respawnTicks", &Tuning::respawnTicks),
+    IntField("respawnTicks", &Tuning::respawnTicks, 1),
 };
 constexpr TuningField kFeatures[] = {
     BoolField("justDash", &Tuning::justDash),

@@ -1424,6 +1424,35 @@ bool RunTuningParseErrorsTest(std::string& reason) {
     return true;
 }
 
+bool RunTuningZeroGuardTest(std::string& reason) {
+    // 나누는 수로 쓰거나(doorTicks·scrollTicks) 0 이 다른 상태를 뜻하는(respawnTicks 는 deadTicks > 0 이 쓰러짐) 필드와 몸통·피격 상자 크기는
+    // 0 을 받지 않는다. 표에서 필드를 찾아 그 묶음에 0 을 써 본다
+    const char* const names[] = {"doorTicks", "scrollTicks", "respawnTicks", "playerWidth", "playerHeight", "playerHurtWidth",
+                                 "playerHurtHeight", "mobWidth", "mobHeight"};
+    const loomzero::Tuning& loaded = loomzero::LoadedTuning();
+    for (const char* name : names) {
+        const TuningGroup* found = nullptr;
+        for (const TuningGroup& group : loomzero::TuningGroups()) {
+            for (const TuningField& field : group.fields) {
+                if (std::string_view(field.name) == name) {
+                    found = &group;
+                }
+            }
+        }
+        if (found == nullptr) {
+            reason = std::string("검사 배치가 틀렸다: 표에 ") + name + " 이 없다";
+            return false;
+        }
+        loomzero::Tuning out = loaded;
+        std::string error;
+        if (loomzero::ParseTuning(TuningDoc(loaded, {.group = found->name, .rawField = name, .rawValue = "0"}), out, error)) {
+            reason = std::string(name) + " 에 0 을 받았다";
+            return false;
+        }
+    }
+    return true;
+}
+
 }  // namespace
 
 void RunLoomZeroDataTests(int& passed, int& failed) {
@@ -1449,4 +1478,5 @@ void RunLoomZeroDataTests(int& passed, int& failed) {
     RunTest("LoomZero/tuning_load_failure", RunTuningLoadFailureTest, passed, failed);
     RunTest("LoomZero/tuning_round_trip", RunTuningRoundTripTest, passed, failed);
     RunTest("LoomZero/tuning_parse_errors", RunTuningParseErrorsTest, passed, failed);
+    RunTest("LoomZero/tuning_zero_guard", RunTuningZeroGuardTest, passed, failed);
 }

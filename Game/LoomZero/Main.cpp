@@ -316,6 +316,10 @@ int main(int argc, char** argv) {
         loom.scheduler = world.ScriptScheduler();
         loom.runtimeErrors = &world.RuntimeErrors();
         debugUi.UpdateAndRender(world, overlay, {&canvas, config.postFx, config.crt}, framework::CurrentOptions().integerScaling, loom);
+        // 패널이 저장한 tuning.json 을 감시가 바뀐 파일로 보고 다시 읽으면 그사이 패널에서 고친 값을 덮으므로 기준을 새로 잡는다
+        if (debugUi.ConsumeTuningSaved()) {
+            tuningReload.Watch({dataDir});
+        }
     };
     hooks.shouldBlockMouse = [&]() { return debugUi.WantsCaptureMouse(); };
     hooks.shouldBlockKeyboard = [&]() { return debugUi.WantsCaptureKeyboard(); };

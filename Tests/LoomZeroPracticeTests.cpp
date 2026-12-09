@@ -1229,7 +1229,7 @@ bool RunDevVarSetTest(std::string& reason) {
                 const std::string overText = loomzero::FormatDevVar(bound, var);
                 bound.*var.floatMember = static_cast<float>(var.min - 1.0);
                 const std::string underText = loomzero::FormatDevVar(bound, var);
-                rejected.insert(rejected.end(), {overText, underText, maxText + "x", "nan", "inf"});
+                rejected.insert(rejected.end(), {overText, underText, maxText + "x", "nan", "inf", "0x1p0", "\v" + minText, "\f" + minText});
                 break;
             }
             case loomzero::DevVarKind::Enum:

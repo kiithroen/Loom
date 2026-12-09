@@ -50,9 +50,21 @@ endif()
 # 디버그 패널을 링크하는 조건과 같다. 모든 타깃이 이 대상을 링크하므로 한 구성 안에서는 모두 같은 값을 본다.
 # LOOM_DEV_FEATURES 를 끄면 구성과 상관없이 정의하지 않는다(안드로이드 릴리스는 AGP 가 RelWithDebInfo 로 빌드하므로 Gradle 이 끈다)
 option(LOOM_DEV_FEATURES "Define LOOM_DEV in Debug and RelWithDebInfo" ON)
-if(LOOM_DEV_FEATURES)
-    target_compile_definitions(loom_project_options INTERFACE $<$<NOT:$<CONFIG:Release,MinSizeRel>>:LOOM_DEV=1>)
+# LOOM_DEV_GENEX 는 개발 구성에서 참인 생성식이고, LOOM_DEV_TARGETS 는 개발 전용 타깃(캡처·LoomZero 테스트)을 만들지 여부다.
+# 단일 구성 생성기(Ninja·Makefile)는 출시 구성이면 개발 전용 타깃을 만들지 않고, 다중 구성은 VS 의 EXCLUDE_FROM_DEFAULT_BUILD_* 로 출시 구성 빌드에서 뺀다
+get_property(_loom_multi_config GLOBAL PROPERTY GENERATOR_IS_MULTI_CONFIG)
+if(NOT LOOM_DEV_FEATURES)
+    set(LOOM_DEV_GENEX "0")
+    set(LOOM_DEV_TARGETS OFF)
+else()
+    set(LOOM_DEV_GENEX "$<NOT:$<CONFIG:Release,MinSizeRel>>")
+    if(NOT _loom_multi_config AND CMAKE_BUILD_TYPE MATCHES "^(Release|MinSizeRel)$")
+        set(LOOM_DEV_TARGETS OFF)
+    else()
+        set(LOOM_DEV_TARGETS ON)
+    endif()
 endif()
+target_compile_definitions(loom_project_options INTERFACE $<${LOOM_DEV_GENEX}:LOOM_DEV=1>)
 
 # 언어 본체. 외부 의존성이 없다
 add_library(loom_core STATIC
@@ -329,11 +341,13 @@ if(LOOM_BUILD_GAME)
         if(_ok AND TARGET loomzero_sim)
             add_executable(loom_loomzero Game/LoomZero/Main.cpp Game/LoomZero/Renderer.cpp Game/LoomZero/Art.cpp)
             target_link_libraries(loom_loomzero PRIVATE loomzero_sim game_framework loom_project_options)
-            add_executable(loom_loomzero_capture Game/LoomZero/Capture.cpp Game/LoomZero/CaptureScenesBasic.cpp Game/LoomZero/CaptureScenesEnemy.cpp Game/LoomZero/CaptureScenesDodge.cpp Game/LoomZero/CaptureScenesRoom.cpp Game/LoomZero/Renderer.cpp Game/LoomZero/Art.cpp)
-            target_link_libraries(loom_loomzero_capture PRIVATE loomzero_sim game_framework loom_project_options)
-            target_compile_definitions(loom_loomzero_capture PRIVATE LOOM_LOOMZERO_DIR="${CMAKE_CURRENT_SOURCE_DIR}/Game/LoomZero")
-            # 개발 API(연습 설정·워프·디버그 스폰)를 쓰므로 개발 구성에서만 빌드한다
-            set_target_properties(loom_loomzero_capture PROPERTIES EXCLUDE_FROM_DEFAULT_BUILD_RELEASE ON EXCLUDE_FROM_DEFAULT_BUILD_MINSIZEREL ON)
+            if(LOOM_DEV_TARGETS)
+                add_executable(loom_loomzero_capture Game/LoomZero/Capture.cpp Game/LoomZero/CaptureScenesBasic.cpp Game/LoomZero/CaptureScenesEnemy.cpp Game/LoomZero/CaptureScenesDodge.cpp Game/LoomZero/CaptureScenesRoom.cpp Game/LoomZero/Renderer.cpp Game/LoomZero/Art.cpp)
+                target_link_libraries(loom_loomzero_capture PRIVATE loomzero_sim game_framework loom_project_options)
+                target_compile_definitions(loom_loomzero_capture PRIVATE LOOM_LOOMZERO_DIR="${CMAKE_CURRENT_SOURCE_DIR}/Game/LoomZero")
+                # 개발 API(연습 설정·워프·디버그 스폰)를 쓰므로 개발 구성에서만 빌드한다
+                set_target_properties(loom_loomzero_capture PROPERTIES EXCLUDE_FROM_DEFAULT_BUILD_RELEASE ON EXCLUDE_FROM_DEFAULT_BUILD_MINSIZEREL ON)
+            endif()
         endif()
 
         # 서바이버 샘플과 그 캡처 도구
@@ -385,7 +399,7 @@ if(LOOM_BUILD_GAME)
 
             # 출시 구성(Release·MinSizeRel)은 패널을 링크하지 않는다. 그러면 LOOM_ENABLE_DEBUG_UI 가 정의되지 않아 패널 코드와 ImGui 가 실행 파일에서 빠진다
             target_sources(loom_topview PRIVATE Game/TopView/DebugUi.cpp)
-            target_link_libraries(loom_topview PRIVATE $<$<NOT:$<CONFIG:Release,MinSizeRel>>:game_debug_ui>)
+            target_link_libraries(loom_topview PRIVATE $<${LOOM_DEV_GENEX}:game_debug_ui>)
             # LoomZero 는 자기 탭(Practice·Player·Tuning)을 더한다
             if(TARGET loom_loomzero)
                 target_sources(loom_loomzero PRIVATE Game/LoomZero/DebugUi.cpp)
@@ -393,7 +407,7 @@ if(LOOM_BUILD_GAME)
             # 횡스크롤·서바이버는 게임 탭 없이 공통 탭만 쓴다
             foreach(_game loom_sideview loom_loomzero loom_survivor)
                 if(TARGET ${_game})
-                    target_link_libraries(${_game} PRIVATE $<$<NOT:$<CONFIG:Release,MinSizeRel>>:game_debug_ui>)
+                    target_link_libraries(${_game} PRIVATE $<${LOOM_DEV_GENEX}:game_debug_ui>)
                 endif()
             endforeach()
         endif()
@@ -445,7 +459,7 @@ if(LOOM_BUILD_TESTS)
     endif()
 
     loom_sources_exist(_ok Tests/TestMain.cpp Tests/LoomZeroBundle.cpp Tests/LoomZeroTests.cpp Tests/LoomZeroMoveTests.cpp Tests/LoomZeroShotTests.cpp Tests/LoomZeroDataTests.cpp Tests/LoomZeroSlashTests.cpp Tests/LoomZeroEnemyTests.cpp Tests/LoomZeroBossTests.cpp Tests/LoomZeroPracticeTests.cpp Tests/LoomZeroPresentationTests.cpp Tests/LoomZeroDodgeTests.cpp Tests/LoomZeroMarkTests.cpp)
-    if(_ok AND TARGET loomzero_sim)
+    if(_ok AND TARGET loomzero_sim AND LOOM_DEV_TARGETS)
         add_executable(loom_tests_loomzero Tests/TestMain.cpp Tests/LoomZeroBundle.cpp Tests/LoomZeroTests.cpp Tests/LoomZeroMoveTests.cpp Tests/LoomZeroShotTests.cpp Tests/LoomZeroDataTests.cpp Tests/LoomZeroSlashTests.cpp Tests/LoomZeroEnemyTests.cpp Tests/LoomZeroBossTests.cpp Tests/LoomZeroPracticeTests.cpp Tests/LoomZeroPresentationTests.cpp Tests/LoomZeroDodgeTests.cpp Tests/LoomZeroMarkTests.cpp)
         target_link_libraries(loom_tests_loomzero PRIVATE loomzero_sim loom_project_options)
         target_compile_definitions(loom_tests_loomzero PRIVATE LOOM_LOOMZERO_DIR="${CMAKE_CURRENT_SOURCE_DIR}/Game/LoomZero")

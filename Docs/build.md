@@ -50,8 +50,8 @@
 | `Release`·`MinSizeRel` | 출시: 웹(`build-web.bat`), PC 배포 | 정의하지 않음 |
 
 - `loom_project_options` 가 `LOOM_DEV=1` 을 정의하므로 한 구성 안의 모든 타깃이 같은 값을 본다. 코드는 `Framework/DevBuild.h` 의 `framework::kDevBuild` 로 값만 바꾸는 분기를 쓰고(`if constexpr`), API·멤버를 없앨 때만 `#ifdef LOOM_DEV` 를 쓴다. 반대 뜻의 매크로는 두지 않는다
-- CMake 옵션 `LOOM_DEV_FEATURES`(기본 켬)를 끄면 구성과 상관없이 `LOOM_DEV` 를 정의하지 않는다. 안드로이드 릴리스 빌드는 AGP 가 네이티브를 `RelWithDebInfo` 로 빌드하므로 Gradle 이 `-DLOOM_DEV_FEATURES=OFF` 를 넘겨 출시 빌드로 만든다(`Android/app/build.gradle.kts`)
-- 개발 구성 전용 타깃: `loom_tests_loomzero`·`loom_loomzero_capture` 는 LoomZero 개발 API 를 쓴다. 출시 구성의 기본 빌드에서 빠지고(`EXCLUDE_FROM_DEFAULT_BUILD_RELEASE`·`..._MINSIZEREL`), 이름을 주어 빌드하면 진입 소스의 `#error` 로 멈춘다
+- CMake 옵션 `LOOM_DEV_FEATURES`(기본 켬)를 끄면 구성과 상관없이 `LOOM_DEV` 를 정의하지 않고 디버그 패널도 링크하지 않는다(`LOOM_DEV_GENEX` 하나가 두 조건을 정한다). 안드로이드 릴리스 빌드는 AGP 가 네이티브를 `RelWithDebInfo` 로 빌드하므로 Gradle 이 `-DLOOM_DEV_FEATURES=OFF` 를 넘겨 출시 빌드로 만든다(`Android/app/build.gradle.kts`)
+- 개발 구성 전용 타깃: `loom_tests_loomzero`·`loom_loomzero_capture` 는 LoomZero 개발 API 를 쓴다. `LOOM_DEV_FEATURES` 를 끄거나 단일 구성 생성기(Ninja·Makefile)에서 출시 구성을 고르면 타깃을 만들지 않는다. VS 같은 다중 구성 생성기에서는 출시 구성의 기본 빌드에서 빠지고(`EXCLUDE_FROM_DEFAULT_BUILD_RELEASE`·`..._MINSIZEREL`), 이름을 주어 빌드하면 진입 소스의 `#error` 로 멈춘다
 
 ## 안드로이드 릴리스 서명
 

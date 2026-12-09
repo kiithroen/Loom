@@ -38,6 +38,9 @@ public:
     bool WantsCaptureMouse() const { return shell_.WantsCaptureMouse(clickToSpawn_); }
     bool WantsCaptureKeyboard() const { return shell_.WantsCaptureKeyboard(); }
 
+    // Tuning 탭이 tuning.json 을 썼으면 한 번 참을 돌려준다. 호스트는 Data 감시 기준을 새로 잡아 방금 쓴 파일을 다시 읽지 않는다
+    bool ConsumeTuningSaved() { return std::exchange(tuningSaved_, false); }
+
 private:
     void SpawnAtMouse(World& world, const framework::Canvas& canvas, bool integerScaling);
     void DrawPracticeTab(World& world, RenderOverlay& overlay);
@@ -52,6 +55,7 @@ private:
     std::filesystem::path tuningDir_;
     std::string tuningStatus_;  // Tuning 탭의 마지막 저장·다시 읽기 결과
     bool tuningStatusError_ = false;
+    bool tuningSaved_ = false;
     bool clickToSpawn_ = false;
     int spawnScript_ = 0;      // SpawnGlyphs 표의 인덱스
     float spawnDistance_ = 48.0f;
