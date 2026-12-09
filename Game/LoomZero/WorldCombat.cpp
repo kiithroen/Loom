@@ -11,7 +11,7 @@
 namespace loomzero {
 using namespace detail;
 
-// 바라보는 쪽 몸통 바로 옆, 몸통 가운데 높이에 샷을 낸다. 일반 샷은 화면에 maxShots 발이 있으면 나가지 않고,
+// 바라보는 쪽 몸통 바로 옆, 버스터 높이(BusterY)에 샷을 낸다. 일반 샷은 화면에 maxShots 발이 있으면 나가지 않고,
 // 차지샷은 모은 것을 잃지 않게 그 제한을 받지 않는다. 머즐 플래시는 낸 틱을 적어 두고 렌더러가 지난 틱 수로 그린다
 // (효과 틱보다 먼저 쏘아도 정한 틱 수만큼 그려진다)
 bool World::Fire(Player& player, bool charged) {
@@ -25,7 +25,7 @@ bool World::Fire(Player& player, bool charged) {
     Shot shot;
     shot.radius = charged ? kTuning.chargedShotRadius : kTuning.shotRadius;
     shot.x = b.facing > 0 ? Right(b) + shot.radius : Left(b) - shot.radius;
-    shot.y = b.y;
+    shot.y = BusterY(b);
     shot.vx = static_cast<float>(b.facing) * kTuning.shotSpeed;
     shot.damage = charged ? kTuning.chargedShotDamage : kTuning.shotDamage;
     shot.charged = charged;

@@ -247,17 +247,17 @@ bool RunShotFireTest(std::string& reason) {
         reason = "검사 배치가 틀렸다: 플레이어가 오른쪽을 보고 시작하지 않는다";
         return false;
     }
-    // 누른 틱에 바라보는 쪽 몸통 바로 옆, 몸통 가운데 높이에서 나와 그 틱에 한 틱 이동(PerTick(shotSpeed))만큼 간다
+    // 누른 틱에 바라보는 쪽 몸통 바로 옆, 버스터 높이(발에서 busterHeight 위)에서 나와 그 틱에 한 틱 이동(PerTick(shotSpeed))만큼 간다
     world.Step(PressShot());
     if (shots.size() != 1) {
         reason = "샷 키를 눌렀는데 샷이 한 발 나가지 않았다";
         return false;
     }
     const loomzero::Shot& first = shots.front();
-    if (std::fabs(first.x - first.radius - (Right(body) + PerTick(kTuning.shotSpeed))) > kEps || std::fabs(first.y - body.y) > kEps ||
+    if (std::fabs(first.x - first.radius - (Right(body) + PerTick(kTuning.shotSpeed))) > kEps || std::fabs(first.y - loomzero::BusterY(body)) > kEps ||
         first.vx != kTuning.shotSpeed ||
         first.radius != kTuning.shotRadius || first.damage != kTuning.shotDamage || first.charged) {
-        reason = "샷이 몸통 오른쪽 가운데 높이에서 일반 샷 크기·피해로 shotSpeed 로 나가지 않았다";
+        reason = "샷이 몸통 오른쪽 버스터 높이에서 일반 샷 크기·피해로 shotSpeed 로 나가지 않았다";
         return false;
     }
     // 일반 샷은 화면에 maxShots 발까지다. 떼고 다시 누르기를 되풀이해도 더 늘지 않는다

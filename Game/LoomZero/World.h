@@ -22,8 +22,12 @@
 #include "Loom/StdLib.h"
 #include "Room.h"
 #include "Sound.h"
+#include "Tuning.h"
 
 namespace loomzero {
+
+// 플레이어 샷이 나가고 머즐 플래시를 그리는 높이(월드 y). 몸통 발에서 busterHeight 위다
+inline float BusterY(const Body& b) { return Bottom(b) - kTuning.busterHeight; }
 
 // 스크립트가 HasAbility 로 묻는 어빌리티. 연습 설정이 켜고 끄며, 진행(보상) 체계가 생기기 전까지 모두 켜져 있다
 enum class Ability { Buster, ChargeShot, Dash, WallJump, Saber, SaberCombo, AirSlash, ChargeSaber };

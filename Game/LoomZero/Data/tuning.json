@@ -41,6 +41,7 @@
   },
   "shots": {
     "shotSpeed": 240.0,
+    "busterHeight": 26.0,
     "maxShots": 3,
     "shotRadius": 5.0,
     "shotDamage": 1,

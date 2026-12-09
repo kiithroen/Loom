@@ -71,6 +71,7 @@ constexpr TuningField kDoors[] = {
 // 샷이 0 발이면 쏠 수 없으므로 maxShots 는 1 이상이다
 constexpr TuningField kShots[] = {
     FloatField("shotSpeed", &Tuning::shotSpeed, 1.0f),
+    FloatField("busterHeight", &Tuning::busterHeight, 0.25f),
     IntField("maxShots", &Tuning::maxShots, 1),
     FloatField("shotRadius", &Tuning::shotRadius, 0.1f),
     IntField("shotDamage", &Tuning::shotDamage),

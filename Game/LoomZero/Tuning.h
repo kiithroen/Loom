@@ -48,6 +48,8 @@ struct Tuning {
     int scrollTicks;
     // 샷. 화면에 maxShots 발까지 있을 수 있다. 차지샷은 크기와 피해가 다르다
     float shotSpeed;
+    // 샷이 나가는 높이(몸통 발에서 위로 잰 px). 앞으로 뻗은 팔의 버스터 높이다. 서서 쏜 샷은 꼭대기가 이 높이 - shotRadius 보다 낮은 잡몹에 닿지 않는다
+    float busterHeight;
     int maxShots;
     float shotRadius;
     int shotDamage;
