@@ -1,0 +1,223 @@
+// saber 장면: 고정한 작은 방(Rooms/Saber.txt, 오른쪽에 벽 턱)에서 땅 베기 3연타, 대시 베기, 버스터와 함께 모은 차지 베기, 벽 베기를 차례로 쓰고,
+// 그 베기 태그·프레임이 바뀔 때와 세이버 충전 단계가 오를 때, 다 모은 뒤 불꽃이 도는 동안(SPARK_EVERY 틱마다) 판정 테두리를 덧그려 찍는다.
+// 라벨은 틱, 베는 중이면 애니메이션 태그(아니면 -)와 그 안 프레임, 베기 상자가 켜졌으면 A, 세이버·버스터 충전 단계, 움직임 표식이다.
+// TICK_LIMIT 안에 마지막 단계까지 끝내고 네 베기가 모두 나오고 버스터와 세이버가 함께 다 모이지 않으면 실패다
+script Saber
+{
+    // 단계(0 3연타, 1 대시 베기, 2 차지 베기, 3 벽 베기) 순서대로 그 단계에서 나와야 하는 베기 태그. 한 단계의 베기가 끝나고(대시도 끝나고)
+    // GAP_TICKS 틱 쉰 뒤 다음 단계로 넘어간다
+    const string[] SABER_TAGS = { "slash3", "dashslash", "chargeslash", "wallslash" };
+    const int GAP_TICKS = 12;
+    // 3연타는 단계를 시작하고 COMBO_TICKS 틱 뒤의 턴에 누르고, 2타 중에 한 번 더 누른다
+    const int[] COMBO_TICKS = { 9, 15 };
+    // 차지 베기는 베기와 샷을 함께 눌러 둘 다 다 모인 뒤 CHARGE_HOLD_TICKS 틱 더 누르고 있다가 함께 뗀다
+    const int CHARGE_HOLD_TICKS = 13;
+    const int SPARK_EVERY = 4;
+    const int TICK_LIMIT = 1200;
+
+    bool _botDone = false;  // 봇이 마지막 단계까지 끝냈는지
+
+    initial state Run
+    {
+        enter
+        {
+            SetHitBoxes(true);
+            // 지켜보는 트랙이 앞이라 _botDone 은 봇이 켠 다음 턴에 본다(마지막 단계를 끝낸 Step 의 화면을 찍는다)
+            track
+            {
+                Monitor();
+            }
+            track
+            {
+                Bot();
+            }
+        }
+    }
+
+    // 턴마다 지난 Step 의 화면을 보고 찍을지 정한다. 봇이 끝나거나 TICK_LIMIT 에 이르면 검사를 남기고 장면을 끝낸다
+    void Monitor()
+    {
+        bool seenSlash3 = false;
+        bool seenDashSlash = false;
+        bool seenChargeSlash = false;
+        bool seenWallSlash = false;
+        bool bothFull = false;    // 버스터와 세이버가 함께 다 모였는지
+        int fullTick = -1;        // 세이버가 다 모인 틱. 다 모여 있지 않으면 -1
+        int lastSaberCharge = 0;  // 지난 턴의 세이버 충전 단계
+        string lastTag = "";      // 지난 턴에 베던 태그(베지 않았으면 빈 문자열)와 프레임
+        int lastFrame = -1;
+        bool done = false;
+        while (!done && Tick < TICK_LIMIT)
+        {
+            wait 1;
+            bool swinging = IsSwinging;
+            string tag = AnimTag;
+            int frame = AnimFrame;
+            int index = swinging ? SaberTagIndex(tag) : -1;
+            if (index == 0)
+            {
+                seenSlash3 = true;
+            }
+            else if (index == 1)
+            {
+                seenDashSlash = true;
+            }
+            else if (index == 2)
+            {
+                seenChargeSlash = true;
+            }
+            else if (index == 3)
+            {
+                seenWallSlash = true;
+            }
+            if (PlayerSaberCharge == 2 && PlayerCharge == 2)
+            {
+                bothFull = true;
+            }
+            if (PlayerSaberCharge != 2)
+            {
+                fullTick = -1;
+            }
+            else if (fullTick < 0)
+            {
+                fullTick = Tick;
+            }
+            bool spark = fullTick >= 0 && Tick > fullTick && (Tick - fullTick) % SPARK_EVERY == 0;
+            done = _botDone;
+            bool capture = (index >= 0 && (tag != lastTag || frame != lastFrame)) || PlayerSaberCharge > lastSaberCharge || spark || done;
+            lastTag = swinging ? tag : "";
+            lastFrame = frame;
+            lastSaberCharge = PlayerSaberCharge;
+            if (capture)
+            {
+                Capture("t{0} {1} f{2}{3} sc{4} bc{5}{6}", Tick, swinging ? tag : "-", frame, AttackBoxOn ? " A" : "", PlayerSaberCharge,
+                        PlayerCharge, Motion);
+            }
+        }
+        Check("3타", seenSlash3);
+        Check("대시 베기", seenDashSlash);
+        Check("차지 베기", seenChargeSlash);
+        Check("벽 베기", seenWallSlash);
+        Check("버스터·세이버 함께 다 모음", bothFull);
+        Check("마지막 단계 끝", done);
+        EndScene();
+    }
+
+    // 단계마다 SABER_TAGS 의 그 단계 베기를 쓴다. 턴마다 입력을 모두 놓고 그 턴의 입력만 다시 정한다
+    void Bot()
+    {
+        int phase = 0;
+        int phaseStart = 0;    // 이 단계를 시작한 틱
+        int finishedAt = -1;   // 이 단계의 베기가 끝난 틱
+        bool used = false;     // 이 단계의 베기가 나왔는지
+        bool queued3 = false;  // 3연타: 2타 중에 3타를 눌렀는지
+        int fullSince = -1;    // 차지 베기: 버스터와 세이버가 모두 다 모인 틱
+        float lastX = -1.0;    // 벽 베기: 지난 턴의 몸통 x
+        while (true)
+        {
+            ClearInput();
+            string tag = SwingTag;
+            if (tag == SABER_TAGS[phase])
+            {
+                used = true;
+            }
+            if (used && finishedAt < 0 && !IsSwinging && PlayerDashTicks == 0)
+            {
+                finishedAt = Tick;
+            }
+            bool resting = false;
+            if (finishedAt >= 0)
+            {
+                if (Tick < finishedAt + GAP_TICKS)
+                {
+                    resting = true;
+                }
+                else
+                {
+                    phase++;
+                    phaseStart = Tick;
+                    finishedAt = -1;
+                    used = false;
+                }
+            }
+            if (phase == SABER_TAGS.Length)
+            {
+                _botDone = true;
+                return;
+            }
+            if (!resting)
+            {
+                int t = Tick - phaseStart;
+                if (phase == 0)
+                {
+                    if (t == COMBO_TICKS[0] || t == COMBO_TICKS[1])
+                    {
+                        Press(Button.Attack);
+                    }
+                    if (tag == "slash2" && !queued3)
+                    {
+                        queued3 = true;
+                        Press(Button.Attack);
+                    }
+                }
+                else if (phase == 1)
+                {
+                    if (t == 0)
+                    {
+                        Move(1);
+                        Press(Button.Dash);
+                    }
+                    if (t == 1)
+                    {
+                        Press(Button.Attack);
+                    }
+                }
+                else if (phase == 2)
+                {
+                    if (PlayerSaberCharge == 2 && PlayerCharge == 2 && fullSince < 0)
+                    {
+                        fullSince = Tick;
+                    }
+                    if (t == 0)
+                    {
+                        Press(Button.Attack);
+                        Press(Button.Shot);
+                    }
+                    if (!used && (fullSince < 0 || Tick < fullSince + CHARGE_HOLD_TICKS))
+                    {
+                        Hold(Button.Attack);
+                        Hold(Button.Shot);
+                    }
+                }
+                else
+                {
+                    Move(1);
+                    Hold(Button.Jump);
+                    if (PlayerGrounded && PlayerX <= lastX && !IsSwinging)
+                    {
+                        Press(Button.Jump);
+                    }
+                    if (PlayerWallSliding && !used)
+                    {
+                        Press(Button.Attack);
+                    }
+                    lastX = PlayerX;
+                }
+            }
+            wait 1;
+        }
+    }
+
+    // SABER_TAGS 에서 tag 의 자리. 없으면 -1
+    int SaberTagIndex(string tag)
+    {
+        for (int i = 0; i < SABER_TAGS.Length; i++)
+        {
+            if (tag == SABER_TAGS[i])
+            {
+                return i;
+            }
+        }
+        return -1;
+    }
+}

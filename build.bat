@@ -5,7 +5,7 @@ rem   no scope  everything: all targets, every sample manifest, every test execu
 rem   common    loom CLI, loom_tests_common (Loom language/VM, runtime, framework) and loom_tests_render (GPU drawing)
 rem   topview   top-down sample, its capture tool, manifest and loom_tests_topview
 rem   sideview  side-scroller sample, its capture tool, manifest and loom_tests_sideview
-rem   loomzero  LoomZero game, its capture tool, manifest and loom_tests_loomzero
+rem   loomzero  LoomZero game, its capture tool, manifests (game and capture scenes) and loom_tests_loomzero
 rem   survivor  survivor sample, its capture and bench tools, manifest and loom_tests_survivor
 rem   --update  rewrite golden expected files (only the common tests have them)
 setlocal
@@ -83,6 +83,8 @@ if defined DUMP_SIDEVIEW (
 )
 if defined DUMP_LOOMZERO (
     build\Debug\loom_loomzero.exe --dump-host Game\LoomZero\host_manifest.json || exit /b 1
+    rem Capture scene host manifest; loom_tests_loomzero compiles CaptureScenes against it
+    build\Debug\loom_loomzero_capture.exe --dump-host Game\LoomZero\CaptureScenes\host_manifest.json || exit /b 1
 )
 if defined DUMP_SURVIVOR (
     build\Debug\loom_survivor.exe --dump-host Game\Survivor\host_manifest.json || exit /b 1

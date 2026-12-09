@@ -1,0 +1,61 @@
+// 캡처 장면 스크립트가 함께 쓰는 봇 도우미. 월드는 캡처 호스트 함수로 읽고, 입력을 정하는 논리만 여기 둔다.
+// 한 턴은 월드 Step 바로 전에 돌고 지난 Step 뒤의 월드를 본다. 턴에서 정한 입력은 Step Tick+1 에 들어간다
+
+// 달리기 봇은 이 Tick 의 턴에 대시를 누른다(땅에 있을 때만 나간다)
+const int[] RUN_DASH_TICKS = { 29, 279 };
+// 달리기 봇은 잡몹 몸통이 플레이어 몸통 앞 이 거리(픽셀) 안에 있으면 RUN_ATTACK_PERIOD 틱마다 베기를 누른다
+const float RUN_ATTACK_REACH = 20.0;
+const int RUN_ATTACK_PERIOD = 8;
+
+// Tick 이 t 가 될 때까지(월드를 t 번 Step 할 때까지) 기다린다. 이미 지났으면 바로 돌아온다
+void WaitTick(int t)
+{
+    wait until Tick >= t;
+}
+
+// 다음 Step 한 번만 누르고 그다음 Step 에는 뗀다(한 턴 기다린다). 누르고 있을 수 있는 키(Jump·Shot·Attack)만 된다
+void Tap(int button)
+{
+    Press(button);
+    Hold(button);
+    wait 1;
+    Release(button);
+}
+
+// 오른쪽으로 달리는 봇의 이번 턴 입력. 지난 턴보다 앞으로 나아가지 못했으면(PlayerX <= lastX) 점프를 누른다. 땅에서는 점프,
+// 벽에 붙은 공중에서는 벽점프가 된다. 점프 키는 계속 누르고 있고, RUN_DASH_TICKS 에 대시하며, 바로 앞에 잡몹이 있으면
+// RUN_ATTACK_PERIOD 틱마다 베기를 누른다(땅이면 2연타로 이어진다). 다른 입력은 모두 놓는다
+void RunRightInput(float lastX)
+{
+    ClearInput();
+    Move(1);
+    Hold(Button.Jump);
+    if (PlayerX <= lastX && !IsSwinging)
+    {
+        Press(Button.Jump);
+    }
+    for (int i = 0; i < RUN_DASH_TICKS.Length; i++)
+    {
+        if (Tick == RUN_DASH_TICKS[i])
+        {
+            Press(Button.Dash);
+        }
+    }
+    // 이번 입력이 들어갈 Step(Tick + 1)이 RUN_ATTACK_PERIOD 의 배수일 때 누른다
+    if (GapToMobAhead <= RUN_ATTACK_REACH && (Tick + 1) % RUN_ATTACK_PERIOD == 0)
+    {
+        Press(Button.Attack);
+    }
+}
+
+// RunRightInput 을 턴마다 되풀이한다. 끝나지 않는다
+void RunRightBot()
+{
+    float lastX = -1.0;
+    while (true)
+    {
+        RunRightInput(lastX);
+        lastX = PlayerX;
+        wait 1;
+    }
+}

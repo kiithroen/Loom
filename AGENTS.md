@@ -9,7 +9,7 @@
 - 실행 순서는 결정적이어야 한다. 해시 순서·포인터 주소·디렉터리 순회 순서에 기대는 반복을 쓰지 않는다
 - 스레드를 도입하지 않는다. 틱·스크립트 VM·그리기는 메인 스레드 하나에서 돈다([`Docs/architecture.md`](Docs/architecture.md) 스레드 절). 결정성, 스레드 없는 웹 배포, 발열 때문이다
 - 게임 스크립트(`.loom`)를 수정할 때는 C++ 호스트 코드를 뒤지지 말고 먼저 그 게임의 `host_manifest.json`(`Game/TopView/`, `Game/SideView/`, `Game/LoomZero/`, `Game/Survivor/`)에서 사용 가능한 호스트 함수·속성·enum 시그니처를 확인한다
-- `.loom` 파일만 수정했다면 `build.bat` 전에 `build\Debug\loom.exe check --host Game/TopView/host_manifest.json Game/TopView/Scripts/`(횡스크롤은 `Game/SideView/`, LoomZero 는 `Game/LoomZero/`, 서바이버는 `Game/Survivor/`)로 먼저 문법·타입을 검증한다
+- `.loom` 파일만 수정했다면 `build.bat` 전에 `build\Debug\loom.exe check --host Game/TopView/host_manifest.json Game/TopView/Scripts/`(횡스크롤은 `Game/SideView/`, LoomZero 는 `Game/LoomZero/`, 서바이버는 `Game/Survivor/`)로 먼저 문법·타입을 검증한다. LoomZero 캡처 장면 스크립트는 자기 매니페스트로 `--host Game/LoomZero/CaptureScenes/host_manifest.json Game/LoomZero/CaptureScenes/` 이다
 - C++에서 호스트 함수·속성·enum을 추가하거나 바꿨다면 `build.bat` 실행 시 그 게임의 `host_manifest.json`이 최신 상태로 갱신되었는지 확인한다. 등록 이름에는 인자 이름을 붙인다(`"SetHp(hp)"`, [`Docs/host.md`](Docs/host.md))
 - 언어 문법·이름 찾기 규칙(키워드, 문장, 선언, 스코프)을 바꾸면 언어 서버 `Source/Lsp/`(Binder·완성 문맥·키워드 설명)와 `Tools/vscode-loom` 문법 강조도 맞춘다([`Docs/editor.md`](Docs/editor.md))
 - 게임 월드의 위치·속도·시간 단위는 `Framework/WorldSpace.h` 규약([`Docs/coordinates.md`](Docs/coordinates.md): 월드 픽셀, 충돌 모양 가운데 기준, 초당 비율, 틱 길이)을 따른다. 새 게임도 이 헤더 위에서 시작하고 게임마다 다른 단위를 만들지 않는다

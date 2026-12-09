@@ -1,8 +1,11 @@
-// LoomZero 데이터 테스트: 방 연결·텍스트 방 오류·고정 구역·체크포인트, LDtk 방과 타일 레이어, 스프라이트 시트 읽기·태그·다시 읽기, 스크립트 애니메이션 동사, 스크립트 시드, 튜닝 데이터(표·읽기·쓰기)
+// LoomZero 데이터 테스트: 방 연결·텍스트 방 오류·고정 구역·체크포인트, LDtk 방과 타일 레이어, 스프라이트 시트 읽기·태그·다시 읽기, 스크립트 애니메이션 동사, 스크립트 시드, 튜닝 데이터(표·읽기·쓰기),
+// 캡처 장면 스크립트(매니페스트로 컴파일·장면 이름·고정 방)
 
+#include <cctype>
 #include <limits>
 #include <span>
 
+#include "Loom/ScriptRuntime.h"
 #include "LoomZeroTestSupport.h"
 
 using namespace loomzero_test;
@@ -1622,6 +1625,68 @@ bool RunTuningZeroGuardTest(std::string& reason) {
     return true;
 }
 
+// 캡처 장면 스크립트(CaptureScenes/*.loom)가 캡처 호스트 매니페스트(CaptureScenes/host_manifest.json, build.bat 이 캡처 도구의
+// --dump-host 로 갱신한다)로 컴파일되는지 본다. 장면 이름(스크립트 이름의 ASCII 소문자)이 겹치지 않고 기본 장면 스크립트 Default 가 있어야 하며,
+// 고정 방(CaptureScenes/Rooms/*.txt)마다 같은 이름의 장면 스크립트가 있고 방 텍스트로 읽혀야 한다(CaptureScript.h 의 규약)
+bool RunCaptureSceneScriptsTest(std::string& reason) {
+    const fs::path dir = fs::path(LOOM_LOOMZERO_DIR) / "CaptureScenes";
+    std::ifstream manifestFile(dir / "host_manifest.json", std::ios::binary);
+    if (!manifestFile) {
+        reason = "CaptureScenes/host_manifest.json 을 열 수 없다";
+        return false;
+    }
+    std::ostringstream manifest;
+    manifest << manifestFile.rdbuf();
+    loom::ScriptRuntime runtime;
+    std::string error;
+    if (!runtime.Host().ImportManifestJson(manifest.str(), &error)) {
+        reason = "캡처 호스트 매니페스트를 읽지 못했다: " + error;
+        return false;
+    }
+    if (!runtime.LoadDirectory(dir, error, framework::kTickRate)) {
+        reason = "장면 스크립트 컴파일 실패: " + error;
+        return false;
+    }
+    std::vector<std::string> scenes;
+    for (const loom::ScriptInfo& script : runtime.Module()->scripts) {
+        std::string scene = script.name;
+        for (char& c : scene) {
+            c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+        }
+        if (std::find(scenes.begin(), scenes.end(), scene) != scenes.end()) {
+            reason = "장면 이름이 겹친다: " + scene;
+            return false;
+        }
+        scenes.push_back(std::move(scene));
+    }
+    if (runtime.Module()->FindScript("Default") < 0) {
+        reason = "기본 장면 스크립트 Default 가 없다";
+        return false;
+    }
+    if (!fs::exists(dir / "Rooms")) {
+        return true;
+    }
+    std::vector<loom::FolderFile> rooms;
+    if (!loom::ReadFolderFiles(dir / "Rooms", ".txt", "고정 방", rooms, error)) {
+        reason = error;
+        return false;
+    }
+    for (const loom::FolderFile& file : rooms) {
+        const fs::path path(file.name);
+        const std::string name = path.stem().string();
+        if (path.has_parent_path() || runtime.Module()->FindScript(name) < 0) {
+            reason = "고정 방 " + file.name + " 에 맞는 장면 스크립트가 없다";
+            return false;
+        }
+        loomzero::Room room;
+        if (!loomzero::ParseRoom(name, file.text, room, error)) {
+            reason = "고정 방을 읽지 못했다: " + error;
+            return false;
+        }
+    }
+    return true;
+}
+
 }  // namespace
 
 void RunLoomZeroDataTests(int& passed, int& failed) {
@@ -1650,4 +1715,5 @@ void RunLoomZeroDataTests(int& passed, int& failed) {
     RunTest("LoomZero/tuning_round_trip", RunTuningRoundTripTest, passed, failed);
     RunTest("LoomZero/tuning_parse_errors", RunTuningParseErrorsTest, passed, failed);
     RunTest("LoomZero/tuning_zero_guard", RunTuningZeroGuardTest, passed, failed);
+    RunTest("LoomZero/capture_scene_scripts", RunCaptureSceneScriptsTest, passed, failed);
 }

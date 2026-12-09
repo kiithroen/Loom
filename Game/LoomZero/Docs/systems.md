@@ -21,15 +21,15 @@
 |---|---|---|
 | `loomzero_sim` | `Room.*`, `Entities.h`(엔티티 값 구조체), `World.h`·`World.cpp`(읽기·틱 진행·조회), `WorldPhysics.cpp`(몸통 물리·지형 판정), `WorldCombat.cpp`(샷·베기·피격), `WorldRooms.cpp`(문 전환·잡몹 정리와 스폰), `WorldDev.cpp`(테스트·디버그 패널·연습 방용 API, 개발 구성 전용), `WorldHost.cpp`(호스트 등록), `WorldInternal.h`(분할 파일 공용 도우미), `Feedback.*`(폭발·불꽃·먼지·잔상·효과음·색수차·흔들림·히트스톱), `CameraRig.*`(화면 크기, 로직·연출 카메라), `CharacterAnim.*`, `Sound.*`, `Tuning.h`(튜닝 구조체와 전역 저장소), `TuningData.*`(튜닝 필드 표, `Data/tuning.json` 읽기·쓰기), `DevVars.*`(개발 변수 표, `dev.cfg`·`--set`) | 헤드리스 시뮬레이션(효과음 레시피 포함). 테스트 실행 파일 `loom_tests_loomzero`(`Tests/LoomZeroTests.cpp`)도 링크한다 |
 | `loom_loomzero` | `Main.cpp`, `Renderer.*`, `Art.*`, `AtlasLayout.h` | 데스크톱 실행 파일, 웹 페이지(`loom_loomzero.html`), 안드로이드 공유 라이브러리(`loomzero` 플레이버, 앱 ID `com.loom.loomzero`) |
-| `loom_loomzero_capture` | `Capture.cpp`(main·틱 루프·시트 조립), `CaptureCommon.h`(장면 계약), `CaptureScenesBasic.cpp`·`CaptureScenesEnemy.cpp`·`CaptureScenesDodge.cpp`·`CaptureScenesRoom.cpp`(장면별 입력 봇·검사·라벨), `Renderer.*`, `Art.*` | 개발 구성 전용(테스트 `loom_tests_loomzero` 도 같다, [`build.md`](../../../Docs/build.md) 구성). 숨긴 창에서 정해진 입력으로 월드를 돌려 정해진 틱의 화면을 PNG 시트로 남긴다. 게임과 같은 HDR 캔버스·블룸과 UI 레이어로 그리고 화면 배율(`kFrameScale`)에서 최종 패스를 거친 화면을 찍는다. 사용은 `loom_loomzero_capture [slash\|saber\|shot\|hurt\|climb\|pit\|turret\|boss\|spike\|checkpoint\|practice\|cut\|justdash\|mark\|zoom\|outdoor\|camera] <출력.png>` 이다. 장면은 아래와 같다 |
+| `loom_loomzero_capture` | `Capture.cpp`(main·장면 고르기·두 장면 경로의 틱 진행·Step 전후 측정·시트 조립), `CaptureScript.*`(장면 스크립트 호스트 `SceneHost`), `CaptureScenes/`(장면 스크립트 `*.loom`·고정 방 `Rooms/*.txt`·캡처 호스트 매니페스트, 아래 "캡처 장면 스크립트"), `CaptureCommon.h`(C++ 장면 계약), `CaptureScenesEnemy.cpp`·`CaptureScenesDodge.cpp`·`CaptureScenesRoom.cpp`(C++ 장면별 입력 봇·검사·라벨), `Renderer.*`, `Art.*` | 개발 구성 전용(테스트 `loom_tests_loomzero` 도 같다, [`build.md`](../../../Docs/build.md) 구성). 숨긴 창에서 정해진 입력으로 월드를 돌려 정해진 틱의 화면을 PNG 시트로 남긴다. 게임과 같은 HDR 캔버스·블룸과 UI 레이어로 그리고 화면 배율(`kFrameScale`)에서 최종 패스를 거친 화면을 찍는다. 사용은 `loom_loomzero_capture [장면] <출력.png>` 이다. 장면은 먼저 장면 스크립트에서, 없으면 C++ 장면에서 찾고, 모르는 장면이면 둘의 장면 이름을 모두 보이고 종료 코드 2 로 끝난다. 장면은 아래와 같다 |
 
 캡처 장면:
 
-- 기본: 시작 방을 오른쪽으로 달린다(막히면 점프·벽점프, 정해진 틱에 대시, 바로 앞에 잡몹이 있으면 베기를 연달아 누른다)
-- `slash`: `Stage2` 왼쪽 문 앞에서 다가오는 잡몹을 땅 베기 2연타로 쓰러뜨린 뒤 뛰어 공중 베기를 한다. 베기 태그·프레임이 바뀌거나 잡몹이 맞을 때마다 판정 테두리(`RenderOverlay::hitBoxes`: 몸통은 초록, 피격 판정은 노랑(잡몹은 시트 피격 상자로 몸통과 달라졌을 때만), 켜진 베기·공격 상자는 빨강, 적 탄 판정 원은 하늘색)를 덧그려 찍는다
-- `saber`: 고정한 작은 방(프로젝트 방을 읽지 않는다, 오른쪽에 벽 턱)에서 땅 베기 3연타, 대시 베기, 베기·샷 키를 함께 눌러 둘 다 다 모은 뒤 함께 떼는 차지 베기와 차지샷, 오른쪽 벽에 붙어 미끄러지는 중의 벽 베기를 차례로 쓴다. 3타·대시 베기·차지 베기·벽 베기 태그의 프레임이 바뀔 때, 세이버 충전 단계가 오를 때, 다 모은 뒤 몇 틱마다(두 충전 불꽃이 도는 모습) 판정 테두리를 덧그려 찍는다. 네 베기가 모두 나오지 않았거나 버스터와 세이버가 함께 다 모이지 않으면 실패다
-- `shot`: `Stage2` 왼쪽 문 앞에서 일반 샷을 몇 발 쏜 뒤 샷 키를 눌러 모았다가 떼어 차지샷을 내고, 오른쪽으로 조금 걸어가 돌아서서 왼쪽으로 한 발 쏘는 모습을 정해진 틱에 찍는다. 첫 샷·차지샷·왼쪽 샷은 낸 틱부터 두 틱마다 세 장(머즐 플래시 세 프레임과 자라는 꼬리)을 찍는다
-- `hurt`: 시작점에서 베기 없이 오른쪽으로 달려 잡몹과 부딪히고, 처음 맞은 틱부터 정해진 틱 뒤의 화면(히트스톱으로 멈춘 모습, 화면 흔들림과 피격 색수차가 줄어드는 모습)을 찍는다. 라벨에 흔들림 오프셋과 남은 히트스톱 틱을 적는다
+- 기본(장면 스크립트 `Default.loom`): 시작 방을 오른쪽으로 달린다(막히면 점프·벽점프, 정해진 틱에 대시, 바로 앞에 잡몹이 있으면 베기를 연달아 누른다. `Bots.loom` 의 `RunRightBot`). 정한 틱마다 찍는다
+- `slash`(`Slash.loom`): `Stage2` 왼쪽 문 앞에서 다가오는 잡몹을 땅 베기 2연타로 쓰러뜨린 뒤 뛰어 공중 베기를 한다. 베기 태그·프레임이 바뀌거나 잡몹이 맞을 때마다 판정 테두리(`RenderOverlay::hitBoxes`: 몸통은 초록, 피격 판정은 노랑(잡몹은 시트 피격 상자로 몸통과 달라졌을 때만), 켜진 베기·공격 상자는 빨강, 적 탄 판정 원은 하늘색)를 덧그려 찍는다. 틱 한도 안에 잡몹을 쓰러뜨리고 공중 베기를 끝내지 못하면 실패다
+- `saber`(`Saber.loom`, 고정 방 `Rooms/Saber.txt`): 고정한 작은 방(오른쪽에 벽 턱)에서 땅 베기 3연타, 대시 베기, 베기·샷 키를 함께 눌러 둘 다 다 모은 뒤 함께 떼는 차지 베기와 차지샷, 오른쪽 벽에 붙어 미끄러지는 중의 벽 베기를 차례로 쓴다. 3타·대시 베기·차지 베기·벽 베기 태그의 프레임이 바뀔 때, 세이버 충전 단계가 오를 때, 다 모은 뒤 몇 틱마다(두 충전 불꽃이 도는 모습) 판정 테두리를 덧그려 찍는다. 틱 한도 안에 마지막 단계까지 끝내지 못했거나, 네 베기가 모두 나오지 않았거나, 버스터와 세이버가 함께 다 모이지 않으면 실패다
+- `shot`(`Shot.loom`): `Stage2` 왼쪽 문 앞에서 일반 샷을 몇 발 쏜 뒤 샷 키를 눌러 모았다가 떼어 차지샷을 내고, 오른쪽으로 조금 걸어가 돌아서서 왼쪽으로 한 발 쏘는 모습을 정해진 틱에 찍는다. 첫 샷·차지샷·왼쪽 샷은 낸 틱부터 두 틱마다 세 장(머즐 플래시 세 프레임과 자라는 꼬리)을 찍는다. 일반 샷과 차지샷이 둘 다 화면에 나오지 않으면 실패다
+- `hurt`(`Hurt.loom`): 시작점에서 베기 없이 오른쪽으로 달려 잡몹과 부딪히고, 처음 맞은 틱부터 정해진 틱 뒤의 화면(히트스톱으로 멈춘 모습, 화면 흔들림과 피격 색수차가 줄어드는 모습)을 찍는다. 라벨에 흔들림 오프셋과 남은 히트스톱 틱을 적는다. 틱 한도 안에 맞지 않으면 실패다
 - `climb`: `Stage2` 오른쪽 문 앞에서 달려 `Shaft` 로 넘어가고, 오른쪽 벽을 벽점프로 올라 위쪽 턱에 선 뒤 턱에서 떨어져 바닥으로 내려온다. 전환 스크롤, 턱에 선 틱, 카메라 y 가 지난 장면보다 일정 거리 움직인 틱, 내려선 뒤를 찍는다. 오르고 내리며 카메라 y 가 각각 화면 높이의 절반 이상 움직이지 않으면 실패(종료 코드 1)다
 - `pit`: `Shaft` 오른쪽 위 문 앞에서 달려 `Stage3` 로 넘어가고(카메라가 x·y 를 함께 옮긴다), 바닥 구덩이에 떨어져 쓰러진 뒤 방 입구에서 다시 시작한다. 전환 스크롤, 떨어지는 동안, 쓰러진 뒤, 다시 시작한 뒤를 찍는다. 체력이 가득한 채 구덩이로 쓰러지고 `Stage3` 에서 체력을 채워 다시 시작하지 않으면 실패다
 - `turret`: 고정한 작은 방(프로젝트 방을 읽지 않는다)에서 포대가 닫혀 있는 동안 일반 샷을 몇 발 쏴 튕기게 하고, 포대가 열릴 때까지 오른쪽으로 걸어 열린 포대가 부채꼴 탄을 쏘고 그 탄에 맞는 모습을 찍는다. 샷이 처음 튕긴 틱(과 조금 뒤), 포대가 열린 뒤, 적 탄이 처음 나온 틱(과 조금 뒤), 처음 맞은 틱을 찍고, 적 탄이 나온 뒤 두 장과 맞은 장에는 판정 테두리를 덧그린다. 샷이 튕기지 않았거나 포대가 탄을 쏘지 않으면 실패다
@@ -57,6 +57,31 @@
 - 호스트 매니페스트는 `Game/LoomZero/host_manifest.json` 이고 `build.bat` 이 `loom_loomzero.exe --dump-host` 로 갱신한다
 - 화면 크기는 `kVirtualWidth` x `kVirtualHeight`(16:9) 이고, 캔버스 전체(`kVirtualWidth` x `kViewHeight`)를 카메라가 비춘다(아래 "카메라와 잡몹 수명"). 가로는 `kTileSize` 픽셀 타일 `kViewTilesX` 칸이고, 세로는 칸으로 나누어떨어지지 않는다. HUD(지금 방 이름, 플레이어 체력 칸, 보스가 살아 있으면 오른쪽 끝에 보스 체력 칸)는 띠 없이 방 위 맨 윗줄에 겹쳐 그린다
 - HUD·일시정지 문구·오류 띠는 `kUiScale` 배 UI 레이어([`architecture.md`](../../../Docs/architecture.md) UI 레이어)에 `RenderUi` 가 그리고, 방과 캐릭터는 HDR 캔버스에 `RenderWorld` 가 그린다. 글자는 한글 글꼴(프레임워크 디버그 글꼴) 한 줄이다. 방 위에서 읽히게 글자 밑에 그림자를, 체력 칸 줄 뒤에 반투명 받침을 깐다. 체력 칸 크기(`kHpPip*`)는 게임 픽셀 기준이고 보스 체력 칸도 같은 크기다. UI 는 블룸과 피격 색수차를 받지 않는다
+
+## 캡처 장면 스크립트
+
+캡처 도구의 장면은 먼저 `Game/LoomZero/CaptureScenes/*.loom`(장면 스크립트)에서 찾고, 없으면 C++ 장면(`CaptureScenes*.cpp` 의 `Make*Scene`)에서 찾는다. 장면 이름은 스크립트 이름의 ASCII 소문자이고(`Slash` → `slash`), 장면을 주지 않으면 `Default` 가 돈다.
+
+- **런타임:** 장면 스크립트는 게임 월드의 스크립트 런타임과 따로 도는 캡처 도구 자신의 `loom::ScriptRuntime` 에서 돈다. 호스트는 표준 라이브러리와 캡처 호스트(`CaptureScript.*` 의 `SceneHost`)뿐이라 게임 매니페스트와 섞이지 않는다. 폴더의 `.loom` 을 모두 한 모듈로 컴파일하고(틱 레이트는 게임과 같다), 고른 장면 스크립트의 인스턴스 하나를 띄운다
+- **구조:** 장면 하나가 스크립트 하나다. `initial` 상태의 `enter` 에서 준비(덧그림 설정, `WarpToDoor`)를 한 뒤 `track` 블록 둘을 띄운다. 앞 트랙은 화면을 보고 찍고 검사를 남기고 장면을 끝내는 지켜보는 트랙이고, 뒤 트랙은 입력을 정하는 봇 트랙이다. 여러 장면이 쓰는 봇 도우미(`WaitTick`, `Tap`, `RunRightInput`·`RunRightBot`)는 `Bots.loom` 의 맨 바깥 함수다. 장면 연출 상수(찍을 틱, 지연 틱, 틱 한도)는 스크립트 상수다
+- **한 턴:** 캡처 도구는 턴(장면 런타임 `Tick` 한 번) → 끝났는지 보기 → 월드 `Step` 을 되풀이한다. 턴은 늘 Step 바로 전에 돌아 지난 Step 뒤의 월드를 보고, 턴에서 정한 입력은 다음 Step 에 들어간다. 스크립트의 `Tick` 은 이 장면에서 진행한 Step 수다. 첫 턴은 `Tick` 0(Step 전 월드)이고, 턴의 입력은 Step `Tick + 1` 에 들어가 그 결과가 다음 턴(`Tick + 1`)에 보인다
+- **트랙 순서:** 한 턴에서 트랙은 만든 순서로 돈다. 지켜보는 트랙이 봇 트랙보다 앞이라 지켜보는 트랙은 봇이 지난 턴까지 정한 것의 결과만 본다(봇 → Step → 지켜보기). 봇이 필드로 알린 것(`saber` 의 `_botDone`)은 다음 턴에 보인다
+- **찍기:** `Capture(format, args...)` 는 부른 그 순간의 월드를 그려 라벨과 함께 시트에 더한다. 지켜보는 트랙이 찍으면 그 화면은 Step `Tick` 뒤의 월드이고 라벨의 `t` 는 `Tick` 이다. 판정 테두리(`SetHitBoxes`)와 로직 화면 테두리(`SetLogicFrame`)는 켠 뒤에 찍는 화면에 그린다. 라벨 포맷은 `{n}`(Loom 표시 꼴), `{n:F자릿수}`·`{n:+F자릿수}`(고정 소수점, `+` 는 부호를 늘 붙인다), `{{`·`}}` 이고 잘못된 포맷은 런타임 오류다
+- **끝:** `EndScene()` 을 부른 턴이 끝나면 더 Step 하지 않는다. 장면의 트랙이 모두 끝나도 끝난다. 틱 한도는 지켜보는 트랙이 정한다(`Tick` 이 한도에 이르면 검사를 남기고 `EndScene`). `EndScene` 없이 `kMaxSceneTicks` 번 Step 하면 실패다
+- **검사:** `Check(name, ok)` 로 장면 끝 검사를 남긴다. 하나라도 `false` 면 남긴 순서대로 `<장면> 장면: 이름(예)·이름(아니오)` 한 줄을 stderr 에 찍고 종료 코드 1 이다. 모두 참이면 아무것도 찍지 않는다. 장면 스크립트 런타임 오류(호스트 함수가 거부한 호출 포함)는 그 턴에서 장면을 멈추고 종료 코드 1 이다. 어느 경우든 모은 장은 시트로 저장한다
+- **고정 방:** 장면 스크립트 폴더의 `Rooms/<스크립트 이름>.txt` 가 있으면 프로젝트 방 대신 그 방 텍스트(아래 "방 텍스트") 하나를 쓴다. 방 이름은 스크립트 이름이다
+- **매니페스트와 검증:** 캡처 호스트 매니페스트는 `CaptureScenes/host_manifest.json` 이고 `build.bat`(`loomzero` 대상과 전체)이 `loom_loomzero_capture.exe --dump-host` 로 갱신한다. 테스트 `LoomZero/capture_scene_scripts` 가 그 매니페스트로 장면 스크립트를 컴파일하고(문법·타입 오류면 실패), 장면 이름이 겹치지 않는지, `Default` 가 있는지, 고정 방마다 같은 이름의 스크립트가 있고 방으로 읽히는지 본다. 편집기와 `loom check --host Game/LoomZero/CaptureScenes/host_manifest.json Game/LoomZero/CaptureScenes/` 도 이 매니페스트를 쓴다
+
+캡처 호스트 함수의 이름·인자·반환 타입의 원본은 매니페스트이고(등록은 `CaptureScript.cpp`), 묶음과 계약은 아래와 같다. 인자 없는 조회는 괄호 없이 읽는 속성이다.
+
+| 묶음 | 이름 | 계약 |
+|---|---|---|
+| 진행 | `Tick`, `EndScene()`, `Check(name, ok)` | 위 "한 턴"·"끝"·"검사" |
+| 찍기 | `Capture(format, args)`, `SetHitBoxes(on)`, `SetLogicFrame(on)` | 위 "찍기". 덧그림은 처음에 둘 다 꺼져 있다 |
+| 입력 | enum `Button`(`Jump`·`Dash`·`Shot`·`Attack`·`Down`), `Move(dx)`, `Press(button)`, `Hold(button)`, `Release(button)`, `ClearInput()` | 다음 Step 의 입력. `Move`·`Hold`·`Release` 는 바꿀 때까지 이어지고, `Press` 는 다음 Step 한 번만 누른 사건을 보낸다(누르고 있는 것과 따로라 누르고 있는 키를 다시 누를 수 있다). `ClearInput` 은 모두 놓는다. `Dash` 는 누르기만, `Down` 은 누르고 있기만 있고, 없는 조합과 -1·0·1 밖의 `dx` 는 런타임 오류다 |
+| 지난 Step | `HpBeforeStep`, `DeadBeforeStep`, `DodgeInvulnBeforeStep`, `ChargedShotsBeforeStep`, `MarkBeforeStep`, `StepHit`, `StepKilled`, `ScrollShot` | `*BeforeStep` 은 지난 Step 바로 전(그 턴이 끝난 뒤)에 잰 값이고 아직 Step 이 없으면 지금 값이다(`MarkBeforeStep` 은 첫 잡몹의 표식 남은 틱). `StepHit` 은 지난 Step 에 잡몹 번쩍임이 새로 켜졌거나 잡몹이 쓰러졌는지, `StepKilled` 는 폭발이 늘었는지(아직 Step 이 없으면 둘 다 false), `ScrollShot` 은 전환 스크롤의 첫 틱부터 일정 틱마다와 전환이 끝난 틱인지다 |
+| 월드 조회 | `PlayerX`, `PlayerGrounded`, `PlayerWallSliding`, `PlayerDashTicks`, `PlayerHp`, `PlayerCharge`, `PlayerSaberCharge`, `IsSwinging`, `SwingTag`, `AnimTag`, `AnimFrame`, `AttackBoxOn`, `Motion`, `MobCount`, `GapToMobAhead`, `ShotCount`, `ChargedShotCount`, `CameraX`, `Aberration`, `ShakeX`, `ShakeY`, `HitstopTicks` | 부른 그 순간의 값이다. `SwingTag` 는 베는 중일 때만 베기 태그(아니면 빈 문자열), `AnimTag`·`AnimFrame` 은 플레이어 애니메이션 태그와 그 태그 안 프레임, `AttackBoxOn` 은 베기 상자가 켜졌는지, `Motion` 은 라벨 끝 움직임 표식(" D" 대시, " W" 벽 미끄럼, " X" 베는 중, 전환 중이면 " O"·" S"·" C", 없으면 빈 문자열), `GapToMobAhead` 는 바라보는 쪽 앞에서 높이가 겹치는 가장 가까운 잡몹 몸통까지의 틈(없으면 큰 값), `Aberration` 은 피격 색수차 세기, `ShakeX`·`ShakeY` 는 반올림한 흔들림 오프셋(캔버스 픽셀)이다 |
+| 준비 | `WarpToDoor(room, side)` | 이름이 `room` 인 방의 `side`(-1 왼쪽, 1 오른쪽) 문 앞으로 옮기고 그 자리를 다시 시작 자리로 삼는다. 방이나 그쪽 문이 없으면 런타임 오류다 |
 
 ## 아트
 

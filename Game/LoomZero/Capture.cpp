@@ -1,12 +1,8 @@
 // LoomZero 화면 확인용 캡처 도구(데스크톱 전용). 숨긴 창에서 정해진 입력으로 월드를 돌려 정해진 틱의 화면을 한 장의 PNG 시트로 모은다.
 // 게임과 같은 HDR 캔버스·블룸 설정(BloomSettings)과 UI 레이어(kUiScale)로 그리고 화면 배율 kFrameScale 에서 최종 패스를 거친 화면을 찍는다.
-// 사용: loom_loomzero_capture [slash|saber|shot|hurt|climb|pit|turret|boss|spike|checkpoint|practice|cut|justdash|mark|zoom|outdoor|camera] <출력.png>. 장면을 주지 않으면 시작 방을 오른쪽으로 달리고(막히면 점프·벽점프, 정해진 틱에 대시,
-// 바로 앞에 잡몹이 있으면 베기를 연달아 누른다), slash 는 Stage2 왼쪽 문 앞에 서서 다가오는 잡몹을 땅 베기 2연타로 쓰러뜨린 뒤 뛰어
-// 공중 베기를 하고, 베기 태그·프레임이 바뀌거나 잡몹이 맞을 때마다 판정 테두리를 덧그려 찍는다.
-// saber 는 고정한 작은 방에서 땅 베기 3연타, 대시 베기, 버스터와 함께 모은 차지 베기, 벽 베기를 차례로 쓰고, 그 베기 태그·프레임이 바뀔 때와
-// 충전 단계가 오를 때, 다 모은 뒤 불꽃이 도는 동안 판정 테두리를 덧그려 찍는다.
-// shot 은 같은 자리에서 일반 샷을 몇 발 쏜 뒤 샷 키를 눌러 모았다가 떼어 차지샷을 내는 모습을 정해진 틱에 찍는다.
-// hurt 는 시작점에서 베기 없이 오른쪽으로 달려 잡몹과 부딪히고, 처음 맞은 틱부터 정해진 틱 뒤의 화면(피격 색수차가 줄어드는 모습)을 찍는다.
+// 사용: loom_loomzero_capture [장면] <출력.png>, loom_loomzero_capture --dump-host <매니페스트.json>.
+// 장면은 먼저 장면 스크립트(CaptureScenes/*.loom, CaptureScript.h)에서 찾고(스크립트 이름의 소문자, 장면을 주지 않으면 Default),
+// 없으면 아래 C++ 장면(CaptureScenes*.cpp)에서 찾는다. 장면 스크립트가 무엇을 하는지는 각 스크립트 머리 주석에 있다.
 // climb 은 Stage2 오른쪽 문으로 세로로 긴 Shaft 에 들어가 오른쪽 벽을 벽점프로 올라 위쪽 턱에 선 뒤 턱에서 떨어져 바닥으로 내려오고,
 // 전환 스크롤과 카메라가 위아래로 일정 거리 움직일 때마다 찍는다. pit 은 Shaft 위쪽 출구로 Stage3 에 들어가 바닥 구덩이에 떨어져
 // 쓰러지고 방 입구에서 다시 시작하는 모습을 찍는다. turret 은 고정한 작은 방에서 닫힌 포대에 샷을 쏴 튕겨 내고, 가까이 가 포대가 열려
@@ -33,12 +29,19 @@
 // camera 는 로직 카메라를 시험한다: 시작 방에서 오른쪽으로 달려 카메라가 앞서 가고, 톡 쳐서 뒤돌아 쏴도 그대로이며, 왼쪽으로 이어 달리면 선행 오프셋이
 // 반대쪽으로 넘어가는 모습을 찍고, 개발 방 Arena 로 워프해 복도에서 아레나로 걸어 들어가 고정 구역에 섞여 고정되고 아레나 안에서 좌우로 달려도 화면이
 // 그대로인 모습을 로직 화면 테두리(고정 구역 사각형 포함)와 함께 찍는다.
-// saber·turret·pit·climb·boss·spike·checkpoint·practice·cut·justdash·mark·zoom·outdoor·camera 는 기대한 움직임이 나오지 않으면 실패(종료 코드 1)다
+// turret·pit·climb·boss·spike·checkpoint·practice·cut·justdash·mark·zoom·outdoor·camera 는 기대한 움직임이 나오지 않으면 실패(종료 코드 1)다.
+// 장면 스크립트는 Check 로 남긴 검사가 하나라도 false 면 실패다
 // 장면이 World 의 개발 API(연습 설정·워프·디버그 스폰)를 쓰므로 개발 구성 전용이다
 #ifndef LOOM_DEV
 #error "개발 구성(Debug·RelWithDebInfo)에서만 빌드한다"
 #endif
+#include <fstream>
+#include <sstream>
+
 #include "CaptureCommon.h"
+#include "CaptureScript.h"
+#include "Loom/RuntimeTools.h"
+#include "Loom/ScriptRuntime.h"
 #include "TuningData.h"
 
 namespace capture {
@@ -46,6 +49,8 @@ namespace {
 
 constexpr int kSheetColumns = 3;
 constexpr int kFrameScale = 2;
+// C++ 장면 이름(사용법 안내용). 장면 스크립트 이름은 모듈에서 읽는다
+constexpr std::string_view kCppSceneNames = "climb|pit|turret|boss|spike|checkpoint|practice|cut|justdash|mark|zoom|outdoor|camera";
 // 이 틱에 대시를 누른다(땅에 있을 때만 나간다)
 constexpr std::array<int, 2> kDashTicks{30, 280};
 // 달리기 장면은 잡몹 몸통이 플레이어 몸통 앞 이 거리(픽셀) 안에 있으면 kAttackPeriod 틱마다 베기를 누른다
@@ -54,7 +59,143 @@ constexpr int kAttackPeriod = 8;
 // 전환 스크롤을 찍는 간격(틱)
 constexpr int kScrollCaptureEvery = 16;
 
+// 지금 화면을 그려 label 을 달고 시트에 더한다. hitBoxes·logicFrame 은 판정 테두리·로직 화면 테두리를 덧그릴지다
+using RenderFn = std::function<void(const std::string& label, bool hitBoxes, bool logicFrame)>;
+
+// 장면 스크립트 하나를 끝까지 돌린다. 턴(장면 런타임 Tick) → 끝났는지 보기 → 월드 Step 순서로 되풀이하고, 턴은 늘 Step 바로 전에 돈다.
+// EndScene 을 부른 턴이 끝나거나 장면의 트랙이 모두 끝나면 더 Step 하지 않는다. 장면 스크립트 런타임 오류·안전 한도 초과·false 검사가 있으면 false
+bool RunScriptScene(loom::ScriptRuntime& runtime, SceneHost& host, const std::string& script, const RenderFn& render) {
+    host.SetCapture([&](const std::string& label) { render(label, host.HitBoxes(), host.LogicFrame()); });
+    loom::Scheduler& scheduler = *runtime.Scheduler();
+    scheduler.SpawnScript(script);
+    const std::string scene = SceneNameOf(script);
+    bool ok = true;
+    for (;;) {
+        runtime.Tick();
+        if (!runtime.RuntimeErrors().empty()) {
+            std::fprintf(stderr, "장면 스크립트 오류: %s\n", loom::FormatRuntimeError(runtime.RuntimeErrors().front()).c_str());
+            ok = false;
+            break;
+        }
+        if (host.EndRequested() || scheduler.Idle()) {
+            break;
+        }
+        if (host.Ticks() >= kMaxSceneTicks) {
+            std::fprintf(stderr, "%s 장면: %d 틱 안에 끝나지 않았다(EndScene 이 없다)\n", scene.c_str(), kMaxSceneTicks);
+            ok = false;
+            break;
+        }
+        host.Step();
+    }
+    // 장면 끝 검사: 하나라도 아니오면 남긴 순서대로 "이름(예/아니오)" 를 한 줄에 찍는다
+    bool checksOk = true;
+    std::string line;
+    for (const SceneCheck& check : host.Checks()) {
+        checksOk = checksOk && check.ok;
+        line += (line.empty() ? "" : "·") + check.name + (check.ok ? "(예)" : "(아니오)");
+    }
+    if (!checksOk) {
+        std::fprintf(stderr, "%s 장면: %s\n", scene.c_str(), line.c_str());
+    }
+    return ok && checksOk;
+}
+
+// C++ 장면 하나를 끝까지 돌린다. 틱마다 봇 입력 → BeforeStep → Step → AfterStep → (찍을 틱이면) 그리기 순서다. 장면 검사가 실패하면 false
+bool RunCppScene(loomzero::World& world, Scene& scene, const RenderFn& render) {
+    float lastX = -1.0f;
+    bool sceneDone = false;
+    for (int tick = 1; !sceneDone; ++tick) {
+        const int limit = scene.TickLimit();
+        if (tick > (limit > 0 ? limit : scene.CaptureTicks().back())) {
+            break;
+        }
+        const loomzero::Input in = scene.Bot(world, tick, lastX);
+        scene.BeforeStep(world, tick);
+        lastX = world.PlayerState().body.x;
+        const StepBefore before = StepBefore::Take(world);
+        world.Step(in);
+        const StepEvents events = MeasureStep(before, world);
+        const std::span<const int> captureTicks = scene.CaptureTicks();
+        TickResult result;
+        result.capture = std::find(captureTicks.begin(), captureTicks.end(), tick) != captureTicks.end();
+        result.showBoxes = scene.ShowBoxes();
+        const loomzero::Player& player = world.PlayerState();
+        const std::string tag(player.anim.animator.Current());
+        const int frame = player.anim.animator.ClipFrame();
+        const TickView view{world, tick, before.hp, before.dead, before.phase, before.dodgeInvuln, before.charged, before.mark,
+                            events.hit, events.killed, tag, frame, player, IsScrollShot(world, before.phase), MotionMark(world)};
+        scene.AfterStep(view, result);
+        sceneDone = result.sceneDone;
+        if (result.capture) {
+            char label[64];
+            scene.Label(view, label, sizeof(label));
+            render(label, result.showBoxes, scene.LogicFrame());
+        }
+    }
+    return scene.Check(world, sceneDone);
+}
+
+// 장면 스크립트의 고정 방 본문. 장면 스크립트 폴더의 Rooms/<스크립트 이름>.txt 가 있으면 true 이고 text 에 본문을 담는다
+bool ReadFixedRoom(const std::filesystem::path& sceneDir, const std::string& script, std::string& text) {
+    std::ifstream file(sceneDir / kFixedRoomDir / (script + ".txt"), std::ios::binary);
+    if (!file) {
+        return false;
+    }
+    std::ostringstream body;
+    body << file.rdbuf();
+    text = body.str();
+    return true;
+}
+
 }  // namespace
+
+StepBefore StepBefore::Take(const loomzero::World& world) {
+    StepBefore b;
+    const loomzero::Player& player = world.PlayerState();
+    b.hp = player.hp;
+    b.dead = player.deadTicks > 0;
+    b.phase = world.CurrentTransition().phase;
+    b.explosions = world.Explosions().size();
+    b.dodgeInvuln = player.dodgeInvulnTicks;
+    b.charged = std::count_if(world.Shots().begin(), world.Shots().end(), [](const loomzero::Shot& s) { return s.charged; });
+    b.mark = FirstMob(world) != nullptr ? FirstMob(world)->markTicks : 0;
+    for (const loomzero::Mob& mob : world.Mobs()) {
+        b.flash += mob.flashTicks;
+    }
+    return b;
+}
+
+StepEvents MeasureStep(const StepBefore& before, const loomzero::World& world) {
+    int flash = 0;
+    for (const loomzero::Mob& mob : world.Mobs()) {
+        flash += mob.flashTicks;
+    }
+    StepEvents events;
+    events.killed = world.Explosions().size() > before.explosions;
+    events.hit = events.killed || flash > before.flash;
+    return events;
+}
+
+const char* MotionMark(const loomzero::World& world) {
+    const loomzero::Player& player = world.PlayerState();
+    const char* motion = player.dashTicks > 0 || player.dashJump ? " D" : (player.wallSliding ? " W" : "");
+    if (world.IsSwinging()) {
+        motion = " X";
+    }
+    switch (world.CurrentTransition().phase) {
+        case loomzero::TransitionPhase::Opening: motion = " O"; break;
+        case loomzero::TransitionPhase::Scrolling: motion = " S"; break;
+        case loomzero::TransitionPhase::Closing: motion = " C"; break;
+        case loomzero::TransitionPhase::None: break;
+    }
+    return motion;
+}
+
+bool IsScrollShot(const loomzero::World& world, loomzero::TransitionPhase phaseBefore) {
+    const loomzero::Transition& transition = world.CurrentTransition();
+    return (transition.phase == loomzero::TransitionPhase::Scrolling && transition.tick % kScrollCaptureEvery == 1) ||
+           (phaseBefore != loomzero::TransitionPhase::None && transition.phase == loomzero::TransitionPhase::None);
+}
 
 // 바라보는 쪽 앞에서 가장 가까운 살아 있는 잡몹 몸통까지의 틈(픽셀). 높이가 겹치는 잡몹만 보고, 없으면 큰 값이다
 float GapToMobAhead(const loomzero::World& world) {
@@ -115,7 +256,7 @@ bool WarpToDoor(loomzero::World& world, std::string_view name, int side) {
 }
 
 std::unique_ptr<Scene> MakeScene(std::string_view name) {
-    for (auto make : {MakeBasicScene, MakeEnemyScene, MakeDodgeScene, MakeRoomScene}) {
+    for (auto make : {MakeEnemyScene, MakeDodgeScene, MakeRoomScene}) {
         if (std::unique_ptr<Scene> scene = make(name)) {
             return scene;
         }
@@ -127,43 +268,74 @@ std::unique_ptr<Scene> MakeScene(std::string_view name) {
 
 int main(int argc, char** argv) {
     using namespace capture;
-    const std::string_view sceneName = argc == 3 ? std::string_view(argv[1]) : std::string_view{};
-    std::unique_ptr<Scene> scenePtr = MakeScene(sceneName);
-    if (argc < 2 || argc > 3 || scenePtr == nullptr) {
-        std::fprintf(stderr, "사용: loom_loomzero_capture [slash|saber|shot|hurt|climb|pit|turret|boss|spike|checkpoint|practice|cut|justdash|mark|zoom|outdoor|camera] <출력.png>\n");
+    const std::filesystem::path dir = framework::DesktopAssetDir(LOOM_LOOMZERO_DIR);
+    const std::filesystem::path sceneDir = dir / kSceneScriptDir;
+    // 장면 스크립트 호스트 매니페스트만 쓰고 끝낸다(build.bat 이 CaptureScenes/host_manifest.json 을 갱신한다)
+    if (const std::optional<std::filesystem::path> manifest = loom::FindDumpHostArg(argc, argv)) {
+        loomzero::World world;
+        loom::ScriptRuntime runtime;
+        SceneHost host(world, runtime.Host());
+        return loom::DumpHostManifest(runtime.Host(), *manifest);
+    }
+    if (argc < 2 || argc > 3) {
+        std::fprintf(stderr, "사용: loom_loomzero_capture [장면] <출력.png>\n");
         return 2;
     }
-    Scene& scene = *scenePtr;
+    const std::string_view sceneName = argc == 3 ? std::string_view(argv[1]) : std::string_view{};
     const char* outPath = argv[argc - 1];
     // 방을 읽을 때 플레이어를 튜닝 크기로 세우므로 튜닝을 먼저 읽는다
-    const std::filesystem::path dir = framework::DesktopAssetDir(LOOM_LOOMZERO_DIR);
     std::string err;
     if (!loomzero::LoadTuning(dir / "Data", err)) {
         std::fprintf(stderr, "튜닝 로드 실패: %s\n", err.c_str());
         return 1;
     }
-    loomzero::RenderOverlay overlay;
-    overlay.hitBoxes = scene.ShowBoxes();
-    overlay.logicFrame = scene.LogicFrame();
+
+    // 장면 스크립트는 게임 월드의 스크립트 런타임과 따로 도는 이 런타임에서 돈다
+    loomzero::World world;
+    loom::ScriptRuntime sceneRuntime;
+    SceneHost sceneHost(world, sceneRuntime.Host());
+    if (!sceneRuntime.LoadDirectory(sceneDir, err, framework::kTickRate)) {
+        std::fprintf(stderr, "장면 스크립트 로드 실패: %s\n", err.c_str());
+        return 1;
+    }
+    const std::string script = FindSceneScript(*sceneRuntime.Module(), sceneName);
+    std::unique_ptr<Scene> cppScene = script.empty() ? MakeScene(sceneName) : nullptr;
+    if (script.empty() && cppScene == nullptr) {
+        std::string names;
+        for (const loom::ScriptInfo& info : sceneRuntime.Module()->scripts) {
+            if (info.name != kDefaultSceneScript) {
+                names += SceneNameOf(info.name) + "|";
+            }
+        }
+        std::fprintf(stderr, "사용: loom_loomzero_capture [%s%s] <출력.png>\n", names.c_str(), std::string(kCppSceneNames).c_str());
+        return 2;
+    }
+    // 고정 방을 쓰는 장면은 프로젝트 방 대신 고정한 작은 방 하나를 쓴다
+    std::string fixedName;
+    std::string fixedText;
+    if (cppScene != nullptr) {
+        fixedName = cppScene->FixedRoomName();
+        fixedText = cppScene->FixedRoomText();
+    } else if (ReadFixedRoom(sceneDir, script, fixedText)) {
+        fixedName = script;
+    }
+    const bool fixedRoom = !fixedName.empty();
+
     SetTraceLogLevel(LOG_WARNING);
     SetConfigFlags(FLAG_WINDOW_HIDDEN);
     InitWindow(loomzero::kVirtualWidth, loomzero::kVirtualHeight, "loom_loomzero_capture");
     framework::LoadDebugFont();  // 게임처럼 오류 띠를 한글 디버그 글꼴로 그린다
 
-    loomzero::World world;
     loomzero::SpriteSheet art;
-    // 고정 방을 쓰는 장면은 프로젝트 방 대신 고정한 작은 방 하나를 쓴다
-    const bool fixedRoom = !scene.FixedRoomName().empty();
     const bool roomsLoaded = fixedRoom ? true : world.LoadRoomDirectory(dir / "Rooms", err);
-    if (!roomsLoaded || !world.LoadScripts(dir / "Scripts", err) ||
-        (fixedRoom && !world.LoadRoomText(scene.FixedRoomName(), scene.FixedRoomText(), err)) ||
+    if (!roomsLoaded || !world.LoadScripts(dir / "Scripts", err) || (fixedRoom && !world.LoadRoomText(fixedName, fixedText, err)) ||
         !world.LoadSprites(dir / "Assets", err) || !art.Load(dir, world.Sprites(), err)) {
         std::fprintf(stderr, "리소스 로드 실패: %s\n", err.c_str());
         framework::UnloadDebugFont();
         CloseWindow();
         return 1;
     }
-    if (!scene.Setup(world)) {
+    if (cppScene != nullptr && !cppScene->Setup(world)) {
         art.Unload();
         framework::UnloadDebugFont();
         CloseWindow();
@@ -176,81 +348,25 @@ int main(int argc, char** argv) {
         framework::Canvas canvas(loomzero::kVirtualWidth, loomzero::kVirtualHeight, true, loomzero::BloomSettings());
         canvas.SetUiScale(loomzero::kUiScale);
         framework::FrameSheet sheet(kSheetColumns, 1);
-        float lastX = -1.0f;
-        bool sceneDone = false;
-        for (int tick = 1; !sceneDone; ++tick) {
-            const int limit = scene.TickLimit();
-            if (tick > (limit > 0 ? limit : scene.CaptureTicks().back())) {
-                break;
-            }
-            const loomzero::Input in = scene.Bot(world, tick, lastX);
-            scene.BeforeStep(world, tick);
-            lastX = world.PlayerState().body.x;
-            const int hpBefore = world.PlayerState().hp;
-            const bool deadBefore = world.PlayerState().deadTicks > 0;
-            const loomzero::TransitionPhase phaseBefore = world.CurrentTransition().phase;
-            const size_t explosionsBefore = world.Explosions().size();
-            const int dodgeInvulnBefore = world.PlayerState().dodgeInvulnTicks;  // justdash 장면: 성공 무적이 새로 걸렸는지 본다
-            // justdash 장면: 차지샷이 새로 나갔는지 본다
-            const auto chargedBefore = std::count_if(world.Shots().begin(), world.Shots().end(), [](const loomzero::Shot& s) { return s.charged; });
-            const int markBefore = FirstMob(world) != nullptr ? FirstMob(world)->markTicks : 0;  // mark 장면: 표식이 새로 걸리거나 꺼졌는지 본다
-            int flashBefore = 0;
-            for (const loomzero::Mob& mob : world.Mobs()) {
-                flashBefore += mob.flashTicks;
-            }
-            world.Step(in);
-            const std::span<const int> captureTicks = scene.CaptureTicks();
-            TickResult result;
-            result.capture = std::find(captureTicks.begin(), captureTicks.end(), tick) != captureTicks.end();
-            result.showBoxes = scene.ShowBoxes();
-            const loomzero::Player& player = world.PlayerState();
-            const std::string tag(player.anim.animator.Current());
-            const int frame = player.anim.animator.ClipFrame();
-            // 이번 틱에 잡몹이 맞았는지(번쩍임이 새로 켜졌거나 쓰러져 폭발이 생겼다)
-            int flashAfter = 0;
-            for (const loomzero::Mob& mob : world.Mobs()) {
-                flashAfter += mob.flashTicks;
-            }
-            const bool killed = world.Explosions().size() > explosionsBefore;
-            const bool hit = killed || flashAfter > flashBefore;
-            const loomzero::Transition& transition = world.CurrentTransition();
-            // 전환 스크롤의 첫 틱부터 kScrollCaptureEvery 틱마다, 그리고 전환이 끝난 틱
-            const bool scrollShot = (transition.phase == loomzero::TransitionPhase::Scrolling && transition.tick % kScrollCaptureEvery == 1) ||
-                                    (phaseBefore != loomzero::TransitionPhase::None && transition.phase == loomzero::TransitionPhase::None);
-            // D 대시(대시 점프 포함), W 벽 미끄럼, X 베는 중, 문 전환 중이면 O 열림·S 스크롤·C 닫힘
-            const char* motion = player.dashTicks > 0 || player.dashJump ? " D" : (player.wallSliding ? " W" : "");
-            if (world.IsSwinging()) {
-                motion = " X";
-            }
-            switch (world.CurrentTransition().phase) {
-                case loomzero::TransitionPhase::Opening: motion = " O"; break;
-                case loomzero::TransitionPhase::Scrolling: motion = " S"; break;
-                case loomzero::TransitionPhase::Closing: motion = " C"; break;
-                case loomzero::TransitionPhase::None: break;
-            }
-            const TickView view{world, tick, hpBefore, deadBefore, phaseBefore, dodgeInvulnBefore, chargedBefore, markBefore,
-                                hit, killed, tag, frame, player, scrollShot, motion};
-            scene.AfterStep(view, result);
-            sceneDone = result.sceneDone;
-            if (result.capture) {
-                overlay.hitBoxes = result.showBoxes;
-                canvas.SetAberration(world.Aberration().Amplitude());
-                canvas.Begin();
-                loomzero::RenderWorld(world, art, overlay);
-                canvas.End();
-                canvas.BeginUi();
-                loomzero::RenderUi(world, overlay);
-                canvas.EndUi();
-                canvas.ApplyPostFx();
-                BeginTextureMode(screen);
-                canvas.PresentTo(screen.texture.width, screen.texture.height, BLACK, true);
-                EndTextureMode();
-                char label[64];
-                scene.Label(view, label, sizeof(label));
-                sheet.Add(screen, label);
-            }
-        }
-        if (!scene.Check(world, sceneDone)) {
+        loomzero::RenderOverlay overlay;
+        const RenderFn render = [&](const std::string& label, bool hitBoxes, bool logicFrame) {
+            overlay.hitBoxes = hitBoxes;
+            overlay.logicFrame = logicFrame;
+            canvas.SetAberration(world.Aberration().Amplitude());
+            canvas.Begin();
+            loomzero::RenderWorld(world, art, overlay);
+            canvas.End();
+            canvas.BeginUi();
+            loomzero::RenderUi(world, overlay);
+            canvas.EndUi();
+            canvas.ApplyPostFx();
+            BeginTextureMode(screen);
+            canvas.PresentTo(screen.texture.width, screen.texture.height, BLACK, true);
+            EndTextureMode();
+            sheet.Add(screen, label);
+        };
+        const bool ok = cppScene != nullptr ? RunCppScene(world, *cppScene, render) : RunScriptScene(sceneRuntime, sceneHost, script, render);
+        if (!ok) {
             code = 1;
         }
         if (!world.RuntimeErrors().empty()) {

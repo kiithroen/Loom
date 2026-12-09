@@ -1,0 +1,80 @@
+// LoomZero 캡처 도구의 장면 스크립트 호스트. 장면 스크립트(CaptureScenes/*.loom)는 게임 월드의 스크립트 런타임과 따로 도는
+// 캡처 도구 자신의 loom::ScriptRuntime 에서 돌고, 여기 건 함수로 다음 Step 의 입력을 정하고 월드를 읽고 화면을 찍고 검사를 남긴다.
+// 한 턴은 장면 런타임의 Tick 한 번이고 월드 Step 바로 전에 돈다. 그래서 턴은 지난 Step 뒤의 월드를 보고, 턴에서 정한 입력은 다음 Step 에 들어간다
+#pragma once
+
+#include <functional>
+#include <optional>
+#include <span>
+#include <string>
+#include <string_view>
+#include <vector>
+
+#include "CaptureCommon.h"
+#include "Loom/Host.h"
+#include "Loom/Proto.h"
+#include "Loom/Value.h"
+
+namespace capture {
+
+// 장면 스크립트 폴더(게임 폴더 아래)와 그 아래 고정 방 폴더. 고정 방은 "<스크립트 이름>.txt" 이고 방 이름이 스크립트 이름이다
+inline constexpr std::string_view kSceneScriptDir = "CaptureScenes";
+inline constexpr std::string_view kFixedRoomDir = "Rooms";
+// 장면 이름 없이 부르면 도는 장면 스크립트
+inline constexpr std::string_view kDefaultSceneScript = "Default";
+// 장면이 EndScene 없이 이만큼 Step 을 넘기면 실패로 끝낸다(끝나지 않는 장면을 막는 안전 한도)
+inline constexpr int kMaxSceneTicks = 6000;
+
+// 장면 스크립트가 Check 로 남긴 검사 하나
+struct SceneCheck {
+    std::string name;
+    bool ok = false;
+};
+
+// 장면 스크립트가 부르는 캡처 호스트. 만들 때 host 에 표준 라이브러리와 캡처 호스트 함수·enum 을 건다(등록 순서가 매니페스트 순서다).
+// 입력·검사·장면 끝 요청·덧그림 설정을 모으고, Step 이 모은 입력으로 월드를 진행한다
+class SceneHost {
+public:
+    // label 을 단 지금 월드 화면을 시트에 한 장 더한다
+    using CaptureFn = std::function<void(const std::string& label)>;
+
+    SceneHost(loomzero::World& world, loom::Host& host);
+    SceneHost(const SceneHost&) = delete;
+    SceneHost& operator=(const SceneHost&) = delete;
+
+    void SetCapture(CaptureFn capture) { capture_ = std::move(capture); }
+    // Step 전 값을 재고, 모은 입력으로 월드를 한 Step 진행한 뒤 그 Step 의 사건을 재고 누름(Press)을 비운다
+    void Step();
+
+    int Ticks() const { return ticks_; }  // 이 장면에서 진행한 Step 수(스크립트의 Tick)
+    bool EndRequested() const { return endRequested_; }
+    bool HitBoxes() const { return hitBoxes_; }
+    bool LogicFrame() const { return logicFrame_; }
+    const std::vector<SceneCheck>& Checks() const { return checks_; }
+
+private:
+    void Register(loom::Host& host);
+
+    loomzero::World& world_;
+    CaptureFn capture_;
+    loomzero::Input input_;  // 다음 Step 의 입력. 누름(*Pressed)은 Step 마다 비우고 나머지는 바꿀 때까지 이어진다
+    int ticks_ = 0;
+    bool endRequested_ = false;
+    bool hitBoxes_ = false;
+    bool logicFrame_ = false;
+    std::vector<SceneCheck> checks_;
+    std::optional<StepBefore> before_;  // 지난 Step 전에 잰 값. 아직 Step 이 없으면 비어 있다
+    StepEvents events_;                 // 지난 Step 의 사건
+};
+
+// 장면 이름에 맞는 스크립트 이름. 스크립트 이름을 ASCII 소문자로 바꾼 것이 장면 이름이고, 빈 장면 이름은 kDefaultSceneScript 다. 없으면 빈 문자열
+std::string FindSceneScript(const loom::Module& module, std::string_view scene);
+// 스크립트 이름을 장면 이름(ASCII 소문자)으로 바꾼다
+std::string SceneNameOf(std::string_view script);
+
+// 화면 라벨을 조립한다. {n} 은 n 번째 인자를 Loom 표시 꼴로, {n:F자릿수}·{n:+F자릿수} 는 수를 고정 소수점(+ 는 부호를 늘 붙인다)으로 넣고,
+// {{ }} 는 중괄호 글자다. 잘못된 포맷이면 까닭을 돌려준다
+std::optional<std::string> FormatLabel(std::string_view format, std::span<const loom::Value> args, const loom::StringPool& strings,
+                                       std::string& out);
+
+}  // namespace capture

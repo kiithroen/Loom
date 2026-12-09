@@ -1,5 +1,5 @@
-// LoomZero 캡처 도구의 장면 공용 선언. 장면마다 Scene 하나가 입력 봇·고정 방·상태·검사·화면 표식을 맡고,
-// Capture.cpp 의 main 이 틱 루프와 시트 조립을 맡는다. 장면 구현은 CaptureScenes*.cpp 에 나눠 둔다
+// LoomZero 캡처 도구의 C++ 장면 공용 선언. 장면 스크립트(CaptureScenes/*.loom, CaptureScript.h)로 옮기지 않은 장면은 Scene 하나가
+// 입력 봇·고정 방·상태·검사·화면 표식을 맡고, Capture.cpp 의 main 이 틱 루프와 시트 조립을 맡는다. 장면 구현은 CaptureScenes*.cpp 에 나눠 둔다
 #pragma once
 
 #include <algorithm>
@@ -26,9 +26,34 @@
 
 namespace capture {
 
-// 시작 방을 오르내리는 장면(slash·shot·기본)이 쓰는 방과, climb·pit 이 같이 쓰는 세로로 긴 방
-inline constexpr std::string_view kSlashRoom = "Stage2";
+// climb·pit 이 같이 쓰는 세로로 긴 방
 inline constexpr std::string_view kClimbRoom = "Shaft";
+
+// Step 바로 전에 잰 월드 값. 두 장면 경로(C++ 장면의 틱 루프와 장면 스크립트 호스트)가 같은 값을 같은 때에 잰다
+struct StepBefore {
+    int hp = 0;
+    bool dead = false;
+    loomzero::TransitionPhase phase = loomzero::TransitionPhase::None;
+    size_t explosions = 0;
+    int dodgeInvuln = 0;
+    std::ptrdiff_t charged = 0;  // 화면의 차지샷 수
+    int mark = 0;                // 첫 잡몹의 표식 남은 틱(잡몹이 없으면 0)
+    int flash = 0;               // 잡몹 번쩍임 남은 틱의 합
+
+    static StepBefore Take(const loomzero::World& world);
+};
+
+// Step 하나에서 일어난 일. killed 는 폭발이 늘었는지, hit 는 쓰러졌거나 잡몹 번쩍임 합이 늘었는지다
+struct StepEvents {
+    bool hit = false;
+    bool killed = false;
+};
+StepEvents MeasureStep(const StepBefore& before, const loomzero::World& world);
+// 화면 라벨 끝에 붙이는 움직임 표식: " D" 대시(대시 점프 포함), " W" 벽 미끄럼, " X" 베는 중, 문 전환 중이면 " O" 열림·" S" 스크롤·" C" 닫힘.
+// 뒤의 것이 앞의 것을 덮고, 없으면 빈 문자열이다
+const char* MotionMark(const loomzero::World& world);
+// 전환 스크롤을 찍을 틱인지: 스크롤의 첫 틱부터 일정 틱마다, 그리고 전환이 끝난 틱. phaseBefore 는 지난 Step 전의 전환 단계다
+bool IsScrollShot(const loomzero::World& world, loomzero::TransitionPhase phaseBefore);
 
 // 한 틱을 진행한 뒤 main 이 장면에 넘기는 읽기 전용 값. *Before 는 Step 전에 잰 값이다
 struct TickView {
@@ -81,10 +106,9 @@ public:
     virtual bool Check(loomzero::World& /*world*/, bool /*sceneDone*/) { return true; }
 };
 
-// 장면 이름으로 장면을 만든다. 빈 이름은 시작 방을 달리는 기본 장면이고, 모르는 이름은 nullptr 이다
+// 장면 이름으로 C++ 장면을 만든다. 모르는 이름은 nullptr 이다
 std::unique_ptr<Scene> MakeScene(std::string_view name);
 // 장면 파일마다 자기 장면을 만드는 함수. 자기 이름이 아니면 nullptr 이다
-std::unique_ptr<Scene> MakeBasicScene(std::string_view name);
 std::unique_ptr<Scene> MakeEnemyScene(std::string_view name);
 std::unique_ptr<Scene> MakeDodgeScene(std::string_view name);
 std::unique_ptr<Scene> MakeRoomScene(std::string_view name);
