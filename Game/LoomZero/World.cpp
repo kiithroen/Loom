@@ -551,6 +551,14 @@ HitBox World::MobHurtBox(const Mob& mob) const {
     return {mob.body.x, mob.body.y, mob.body.w, mob.body.h};
 }
 
+bool World::MobHurtRegion(const Mob& mob, HitBox& out) const {
+    if (mob.armored) {
+        return SheetBoxAt(mob.anim.animator, mob.body, kHurtBox, MobDrawnFlipped(mob), out);
+    }
+    out = MobHurtBox(mob);
+    return true;
+}
+
 bool World::MobAttackBox(const Mob& mob, HitBox& out) const {
     if (mob.anim.scripted == AnimOverride::None || mob.anim.animator.IsFinished()) {
         return false;

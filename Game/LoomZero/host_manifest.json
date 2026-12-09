@@ -949,6 +949,17 @@
       "formatParam": -1
     },
     {
+      "name": "SetArmor",
+      "params": ["bool"],
+      "paramNames": ["on"],
+      "variadic": false,
+      "returns": null,
+      "waits": false,
+      "property": false,
+      "objectMember": false,
+      "formatParam": -1
+    },
+    {
       "name": "SetPoise",
       "params": ["int"],
       "paramNames": ["max"],

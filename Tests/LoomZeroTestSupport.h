@@ -757,6 +757,8 @@ inline constexpr std::string_view kDummyFlyerScript = "\nscript Flyer { initial 
 inline constexpr std::string_view kDummyShieldGuardScript = "\nscript ShieldGuard { initial state Idle { } }\n";
 // 같은 까닭의 Boss 빈 스크립트
 inline constexpr std::string_view kDummyBossScript = "\nscript Boss { initial state Idle { } }\n";
+// 같은 까닭의 WallCannon 빈 스크립트
+inline constexpr std::string_view kDummyWallCannonScript = "\nscript WallCannon { initial state Idle { } }\n";
 // 같은 까닭의 Dummy 빈 스크립트
 inline constexpr std::string_view kDummyPracticeScript = "\nscript Dummy { initial state Idle { } }\n";
 
@@ -794,6 +796,7 @@ inline bool MakeSlashWorld(loomzero::World& world, std::string_view room, std::s
     module += kDummyTurretScript;
     module += kDummyFlyerScript;
     module += kDummyShieldGuardScript;
+    module += kDummyWallCannonScript;
     module += kDummyBossScript;
     module += kDummyPracticeScript;
     module += DummyGimmickScripts();
@@ -877,6 +880,35 @@ inline loomzero::Input PressHoldAttack(int moveX = 0) {
     return in;
 }
 
+// 땅 3연타 입력. 첫 틱에 1타를 누르고, 1타·2타 태그가 도는 동안 태그마다 한 번(히트스톱이 아닌 틱에) 다시 눌러 다음 타로 잇는다.
+// 한 타가 끝난 틱과 다음 타가 시작하는 틱 사이에 베기가 아닌 틱이 하나 끼므로 끝은 3타 태그를 본 뒤 베기가 멈춘 것으로 본다
+struct ComboInput {
+    std::vector<std::string> tags;  // 본 베기 태그(바뀔 때마다)
+    std::string pressedFor;
+    bool started = false;
+
+    loomzero::Input Next(const loomzero::World& world) {
+        if (!started) {
+            started = true;
+            return PressAttack();
+        }
+        const std::string tag(world.PlayerState().anim.animator.Current());
+        if (world.HitstopTicks() == 0 && world.IsSwinging() && (tag == "slash1" || tag == "slash2") && pressedFor != tag) {
+            pressedFor = tag;
+            return PressAttack();
+        }
+        return Hold(0);
+    }
+    void Observe(const loomzero::World& world) {
+        const std::string tag(world.PlayerState().anim.animator.Current());
+        if (tag.rfind("slash", 0) == 0 && (tags.empty() || tags.back() != tag)) {
+            tags.push_back(tag);
+        }
+    }
+    bool Done(const loomzero::World& world) const { return started && tags.size() >= 3 && !world.IsSwinging(); }
+    bool Complete() const { return tags == std::vector<std::string>{"slash1", "slash2", std::string(loomzero::kComboFinishTag)}; }
+};
+
 // --- 구덩이 ---------------------------------------------------------------------------------------------------
 
 // 몸통 윗변이 top 에서 멈춘 채 떨어지기 시작해 방 아래 끝(bottom) 이하로 내려가기까지의 틱. 물리처럼 틱마다 중력을 더해 maxFallSpeed 로
@@ -958,6 +990,7 @@ inline bool LoadShooterModule(loomzero::World& world, ShooterOrder& order, std::
     module += kDummyTurretScript;
     module += kDummyFlyerScript;
     module += kDummyShieldGuardScript;
+    module += kDummyWallCannonScript;
     module += kDummyBossScript;
     module += kDummyPracticeScript;
     module += DummyGimmickScripts();
@@ -1360,3 +1393,5 @@ void RunLoomZeroMarkTests(int& passed, int& failed);
 void RunLoomZeroGimmickTests(int& passed, int& failed);
 // LoomZero 보스 피격 규칙(샷 간격·브레이크 게이지) 테스트
 void RunLoomZeroBreakTests(int& passed, int& failed);
+// LoomZero 중간 보스(WallCannon) 테스트
+void RunLoomZeroMidBossTests(int& passed, int& failed);

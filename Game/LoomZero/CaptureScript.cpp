@@ -461,6 +461,16 @@ void SceneHost::Register(loom::Host& host) {
     host.Property("BossAnimTag", [this]() -> std::string_view {
         return world_.FindBoss() != nullptr ? world_.FindBoss()->anim.animator.Current() : std::string_view{};
     });
+    // 보스의 맞는 부위(World::MobHurtRegion). BossHurtOn 은 지금 맞는 부위가 있는지(장갑 보스는 시트 피격 상자가 켜진 프레임만), BossHurtBottom 은
+    // 그 아래 끝 y 다(없으면 큰 값). 장갑 보스의 약점 높이를 노리는 봇이 쓴다
+    host.Property("BossHurtOn", [this]() {
+        loomzero::HitBox hurt;
+        return world_.FindBoss() != nullptr && world_.MobHurtRegion(*world_.FindBoss(), hurt);
+    });
+    host.Property("BossHurtBottom", [this]() -> double {
+        loomzero::HitBox hurt;
+        return world_.FindBoss() != nullptr && world_.MobHurtRegion(*world_.FindBoss(), hurt) ? loomzero::Bottom(hurt) : 1.0e9f;
+    });
     host.Property("BossGapX", [this]() -> double {
         const loomzero::Mob* boss = world_.FindBoss();
         return boss != nullptr ? boss->body.x - world_.PlayerState().body.x : 1.0e9f;

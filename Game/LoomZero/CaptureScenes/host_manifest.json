@@ -1802,6 +1802,28 @@
       "formatParam": -1
     },
     {
+      "name": "BossHurtOn",
+      "params": [],
+      "paramNames": [],
+      "variadic": false,
+      "returns": "bool",
+      "waits": false,
+      "property": true,
+      "objectMember": false,
+      "formatParam": -1
+    },
+    {
+      "name": "BossHurtBottom",
+      "params": [],
+      "paramNames": [],
+      "variadic": false,
+      "returns": "float",
+      "waits": false,
+      "property": true,
+      "objectMember": false,
+      "formatParam": -1
+    },
+    {
       "name": "BossGapX",
       "params": [],
       "paramNames": [],

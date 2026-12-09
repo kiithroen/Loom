@@ -266,6 +266,9 @@ public:
     // 잡몹 피격 판정. 플레이어 샷과 베기 상자는 이 사각형에 겹쳐야 맞힌다(잡몹이 주는 접촉 피해는 몸통과 공격 상자로 잰다).
     // 잡몹 시트의 피격 상자(kHurtBox)가 지금 프레임에서 켜져 있으면 그 상자(PlayerHurtBox 와 같은 규칙, 뒤집기는 MobDrawnFlipped), 아니면 몸통이다
     HitBox MobHurtBox(const Mob& mob) const;
+    // 플레이어 샷과 베기가 피해를 줄 수 있는 잡몹 부위. 장갑 잡몹(Mob::armored)은 시트 피격 상자가 켜진 프레임에만 그 상자를 out 에 넣고 true 이고,
+    // 꺼져 있으면 맞는 곳이 없어 false 다. 장갑이 아니면 늘 MobHurtBox 를 넣고 true 다
+    bool MobHurtRegion(const Mob& mob, HitBox& out) const;
     // 베는 중이고 플레이어 시트의 공격 상자(kAttackBox)가 지금 프레임에서 켜져 있으면 out 에 월드 사각형을 넣고 true 다.
     // 시트 피벗을 몸통 아래 가운데에 두고 그림과 같이 뒤집는다. 베는 중이 아니거나 상자가 꺼져 있으면 false 이고 out 은 그대로다
     bool PlayerAttackBox(HitBox& out) const;

@@ -1,6 +1,8 @@
 // LoomZero 보스·타격감·가시·체크포인트 테스트: 보스 방 잠금·재등장·호스트 함수·단계 감시, 히트스톱·피격 불꽃·이동 먼지, 잡몹 공격 상자, 가시 방,
 // 체크포인트 밟기·문과의 순서·다시 시작 규칙
 
+#include <set>
+
 #include "LoomZeroTestSupport.h"
 
 using namespace loomzero_test;
@@ -21,6 +23,7 @@ bool MakeBossModuleWorld(loomzero::World& world, const std::vector<loomzero::Roo
     module += kDummyTurretScript;
     module += kDummyFlyerScript;
     module += kDummyShieldGuardScript;
+    module += kDummyWallCannonScript;
     module += kDummyPracticeScript;
     module += DummyGimmickScripts();
     std::string err;
@@ -334,7 +337,7 @@ bool RunBossRoomRulesTest(std::string& reason) {
     return true;
 }
 
-// 프로젝트 방 묶음: 임시 보스 방 Boss 는 Stage3 오른쪽 문에서 들어가고, 보스는 그 방에 하나뿐이다
+// 프로젝트 방 묶음: 임시 보스 방 Boss 는 Stage3 오른쪽 문에서 들어가고, 보스 스폰은 그 방과 개발 방 MidBoss(중간 보스 WallCannon 아레나)에만 있다
 bool RunBossRoomProjectTest(std::string& reason) {
     loomzero::World world;
     std::string err;
@@ -359,12 +362,14 @@ bool RunBossRoomProjectTest(std::string& reason) {
         reason = "보스 스폰이 Boss 방에만 있어야 한다";
         return false;
     }
-    int bossRooms = 0;
+    std::set<std::string> bossRooms;
     for (const loomzero::Room& room : world.Rooms()) {
-        bossRooms += room.bossSpawn >= 0 ? 1 : 0;
+        if (room.bossSpawn >= 0) {
+            bossRooms.insert(room.name);
+        }
     }
-    if (bossRooms != 1) {
-        reason = "보스 방이 하나가 아니다";
+    if (bossRooms != std::set<std::string>{"Boss", "MidBoss"}) {
+        reason = "보스 스폰이 있는 방이 Boss·MidBoss 가 아니다";
         return false;
     }
     return true;

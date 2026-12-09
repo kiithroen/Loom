@@ -6,7 +6,7 @@
 상자 슬라이스(태그 첫 프레임마다 키), 셀 사용자 데이터(프레임 이벤트).
 
 공통 필드: canvas [너비, 높이], pivot [x, 바닥 y](캔버스 픽셀), colors 와 layers(아래에서 위로, 레이어마다 단색 하나),
-tags [{name, frames: [{ms, events, ...}], boxes, box_min_x}]. 캐릭터는 오른쪽을 본다.
+tags [{name, frames: [{ms, events, ...}], boxes, box_min_x, box_layers}]. 캐릭터는 오른쪽을 본다.
 rig 필드가 리그 종류를 고른다. humanoid(기본)는 관절 각도로 사람 몸을, shapes 는 도형 목록으로 잡몹·보스 같은 몸을 그린다.
 
 humanoid: 각도는 도(degree)이고 아래 방향이 0, 앞(오른쪽)이 90, 위가 180, 뒤가 270(-90)이다.
@@ -32,6 +32,7 @@ shapes: 좌표는 피벗 기준 px 이고 x 는 앞(오른쪽), y 는 바닥에�
 
 상자 슬라이스는 태그의 boxes 에 이름을 적으면, 그 이름 이벤트가 있는 프레임들에서 상자 레이어 픽셀을 모두 덮는 사각형을 태그 첫 프레임 키로 넣는다.
 태그의 box_min_x(피벗 기준 px, 기본 0)보다 뒤쪽 픽셀은 상자에서 뺀다. 머리 위로 넘기는 궤적이 몸 뒤까지 판정을 넓히지 않게 한다.
+태그에 box_layers 를 적으면 그 태그의 상자는 리그의 box_layers 대신 그 레이어로 잰다. 한 상자를 태그마다 다른 부위(약점·주먹)에 둘 때 쓴다.
 
 사용: python Tools/mannequin_sprite.py <포즈.json> <출력.aseprite> [--preview 폴더]
 예:   python Tools/mannequin_sprite.py Game/LoomZero/Sprites/Player.poses.json Game/LoomZero/Sprites/Player.aseprite
@@ -446,11 +447,12 @@ def build(spec):
         for box in tag.get("boxes", []):
             got = set()
             min_x = rig.pivot_x + tag.get("box_min_x", 0)
+            layers = tuple(tag.get("box_layers", rig.box_layers))
             for i in range(start, end + 1):
                 if box in frames[i][2]:
-                    got |= {(x, y) for name in rig.box_layers for (x, y) in frames[i][1][name] if x >= min_x}
+                    got |= {(x, y) for name in layers for (x, y) in frames[i][1][name] if x >= min_x}
             if not got:
-                raise SystemExit(f"{tag['name']}: 상자 {box} 를 덮을 {'·'.join(rig.box_layers)} 픽셀이 없다")
+                raise SystemExit(f"{tag['name']}: 상자 {box} 를 덮을 {'·'.join(layers)} 픽셀이 없다")
             x0 = min(x for x, _ in got)
             y0 = min(y for _, y in got)
             rect = (x0, y0, max(x for x, _ in got) - x0 + 1, max(y for _, y in got) - y0 + 1)

@@ -160,6 +160,9 @@ void World::RegisterHost() {
         m.guardSide = side >= 0 && side < static_cast<int64_t>(GuardSide::Count) ? static_cast<GuardSide>(side) : GuardSide::All;
     });
 
+    // 장갑(Mob::armored). 켜 두면 시트 피격 상자(kHurtBox)가 켜진 프레임에만 맞고, 상자 밖 몸통에 닿은 플레이어 샷은 피해 없이 튕기며 베기는 피해가 없다
+    framework::BindSelf(host, "SetArmor(on)", mobs_, [](Mob& m, bool on) { m.armored = on; });
+
     // 브레이크 게이지. SetPoise 는 최대치를 정하고 게이지를 다 채운다(0 이하는 0 이고 브레이크가 없다). DamagePoise 는 게이지를 amount 만큼 깎는다
     // (약점 공격처럼 스크립트가 정하는 감소, World::DamagePoise). 0 이 되면 잡몹은 on Broken() 을, 브레이크가 끝나면 on Recovered() 를 받는다
     framework::BindSelf(host, "SetPoise(max)", mobs_, [](Mob& m, int64_t max) {

@@ -1848,6 +1848,7 @@ bool MakeFrontGuardWorld(loomzero::World& world, FrontGuardOrder& order, std::st
     module += kDummyTurretScript;
     module += kDummyFlyerScript;
     module += kDummyShieldGuardScript;
+    module += kDummyWallCannonScript;
     module += kDummyBossScript;
     module += kDummyPracticeScript;
     module += DummyGimmickScripts();

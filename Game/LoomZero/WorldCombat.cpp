@@ -55,6 +55,8 @@ bool World::OutOfView(float x, float y, float radius) const {
 // 보스는 일반 샷 피해를 bossShotHitInterval 틱에 한 번만 받는다. 피해를 받으면 간격(shotCooldownTicks)을 채우고, 간격 안에 맞은 일반 샷은
 // 피해·번쩍임·소리 없이 닿은 자리에 약한 불꽃(Fizzle)만 남기고 사라진다. 차지샷은 간격과 상관없이 맞고 간격도 건드리지 않는다.
 // 차지샷에 맞고 살아남은 잡몹에는 표식을 건다(기능 토글 markBurst).
+// 장갑 잡몹은 맞는 부위(MobHurtRegion)가 피격 판정을 갈음하고, 맞는 부위와 겹치지 않은 채 몸통에 닿은 샷은 피해 없이 닿은 자리에 튕김 불꽃을 남기고
+// 튕겨 나간다(막기처럼 뒤쪽 위로, Guarded 이벤트는 없다). 맞는 부위가 몸통과 겹치면 맞는 부위가 먼저다.
 // 쓰러진 잡몹 칸은 샷을 다 돈 뒤 Compact 로 걷어 낸다
 void World::MoveShots() {
     bool killed = false;
@@ -81,7 +83,7 @@ void World::MoveShots() {
             if (!mobs_.IsLive(m)) {
                 continue;
             }
-            if (const HitBox hurt = MobHurtBox(mobs_[m]); framework::CircleBoxOverlap(shot, hurt)) {
+            if (HitBox hurt; MobHurtRegion(mobs_[m], hurt) && framework::CircleBoxOverlap(shot, hurt)) {
                 const int dir = shot.vx < 0.0f ? -1 : 1;
                 if (Mob& mob = mobs_[m]; GuardBlocksShot(mob, shot)) {
                     const float sparkX = mob.guardSide == GuardSide::Front ? (mob.body.facing > 0 ? Right(hurt) : Left(hurt)) : shot.x;
@@ -110,6 +112,15 @@ void World::MoveShots() {
                     killed = died || killed;
                     gone = true;
                 }
+                break;
+            }
+            if (Mob& mob = mobs_[m]; mob.armored && framework::CircleBoxOverlap(shot, mob.body)) {
+                const HitBox body{mob.body.x, mob.body.y, mob.body.w, mob.body.h};
+                feedback_.AddHitSpark(body, shot.x, shot.y, HitSparkKind::Deflect, shot.vx < 0.0f ? -1 : 1);
+                feedback_.EmitSfx(Sfx::Deflect);
+                shot.vx = -shot.vx;
+                shot.vy = -std::fabs(shot.vx);
+                shot.deflected = true;
                 break;
             }
         }
@@ -141,7 +152,8 @@ void World::MoveEnemyShots() {
 // 닿은 자리에 세이버 불꽃과 세이버 명중 소리를 낸다(히트스톱은 걸지 않는다).
 // 잡몹의 Front 막기가 막는 베기(GuardBlocksSlash)는 피해·히트스톱·표식 격발 없이 방패 면(보는 쪽 피격 판정 끝)에 튕김 불꽃과 튕김 소리를 내고
 // 잡몹 스크립트에 Guarded(Slash)를 보낸다. 맞은 잡몹과 같이 인스턴스 번호를 적으므로 한 베기는 한 번만 막히고 이벤트도 한 번 간다.
-// 땅 콤보 마지막 타(kComboFinishTag)와 차지 베기는 맞고 살아남은 잡몹의 브레이크 게이지를 깎는다(표식 격발이 깎는 것은 MarkBurst 가 한다)
+// 땅 콤보 마지막 타(kComboFinishTag)와 차지 베기는 맞고 살아남은 잡몹의 브레이크 게이지를 깎는다(표식 격발이 깎는 것은 MarkBurst 가 한다).
+// 장갑 잡몹은 맞는 부위(MobHurtRegion)와 겹칠 때만 맞고, 맞는 부위가 없거나 겹치지 않으면 막지도 적어 두지도 않고 지나간다(피해·불꽃 없음)
 void World::PlayerAttack() {
     Player& p = player_;
     HitBox box;
@@ -170,8 +182,9 @@ void World::PlayerAttack() {
             continue;
         }
         const int instance = mobs_[i].instance;
-        const HitBox hurt = MobHurtBox(mobs_[i]);
-        if (std::find(p.swing.hitMobs.begin(), p.swing.hitMobs.end(), instance) != p.swing.hitMobs.end() || !BoxesOverlap(box, hurt)) {
+        HitBox hurt;
+        if (!MobHurtRegion(mobs_[i], hurt) ||
+            std::find(p.swing.hitMobs.begin(), p.swing.hitMobs.end(), instance) != p.swing.hitMobs.end() || !BoxesOverlap(box, hurt)) {
             continue;
         }
         p.swing.hitMobs.push_back(instance);

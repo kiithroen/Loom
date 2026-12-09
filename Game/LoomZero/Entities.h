@@ -112,6 +112,9 @@ struct Mob {
     int breakTicks = 0;        // 브레이크의 남은 틱. 0 보다 큰 동안 접촉 피해(몸통·공격 상자)가 꺼지고 게이지가 깎이지 않는다
     bool contactHeld = false;  // 브레이크가 끝난 틱부터 플레이어 피격 판정과 접촉 판정의 겹침이 풀릴 때까지 접촉 피해를 꺼 둔다
     bool stress = false;     // 부하 시험으로 띄운 Walker. 스폰 지점이 없다(spawnPoint = -1)
+    // 장갑. 켜져 있으면 시트 피격 상자가 켜진 프레임에만 맞고(World::MobHurtRegion), 그 밖에 몸통에 닿은 플레이어 샷은 피해 없이 튕기며
+    // 베기는 피해가 없다. 스크립트가 SetArmor 로 정한다
+    bool armored = false;
     // 비행. 켜져 있으면 중력을 받지 않고 바닥에 붙여 옮기지 않는다(World::MoveFlyingMob). 스크립트가 SetFlying 으로 정한다
     bool flying = false;
     // WaitFlyTo 가 건 곧은 비행. active 동안 물리 단계가 (x, y) 쪽으로 speed(px/s)로 옮기고, 남은 거리가 한 틱 이동 이하인 틱에 그 자리에 놓거나
