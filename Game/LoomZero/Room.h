@@ -16,9 +16,10 @@ struct Level;
 namespace loomzero {
 
 inline constexpr int kTileSize = 16;
-// 카메라가 한 화면에 비추는 칸 수(HUD 아래 영역). 방 너비·높이는 이 이상에서 방마다 다르다(타일)
+// 카메라가 한 화면에 비추는 가로 칸 수이자 방의 최소 너비(타일). 세로 시야는 칸으로 나누어떨어지지 않는다(CameraRig.h kViewHeight)
 inline constexpr int kViewTilesX = 20;
-inline constexpr int kViewTilesY = 10;
+// 방의 최소 높이(타일). 세로 시야보다 낮은 방은 화면 아래끝에 맞춰 그리고 위쪽 방 밖을 메운다(CameraRig)
+inline constexpr int kMinRoomTilesY = 10;
 // 문은 이만큼 이상의 줄을 차지해야 한다(플레이어 키보다 커야 몸통이 문 높이 안에 든다)
 inline constexpr int kMinDoorRows = 2;
 
@@ -158,7 +159,7 @@ struct Room {
     bool operator==(const Room&) const = default;
 };
 
-// 방 텍스트(테스트 고정 데이터 형식)는 지도와 그 뒤의 연결 줄이다. 지도는 첫 빈 줄(없으면 끝)까지의 줄이고 kViewTilesY 줄 이상이며,
+// 방 텍스트(테스트 고정 데이터 형식)는 지도와 그 뒤의 연결 줄이다. 지도는 첫 빈 줄(없으면 끝)까지의 줄이고 kMinRoomTilesY 줄 이상이며,
 // 연결 줄은 그 빈 줄 뒤에 둔다. 끝의 빈 줄은 무시한다.
 // 지도 글자는 '#' 고체, '=' 원웨이 발판, '/' 오른쪽이 높은 경사, '\' 왼쪽이 높은 경사, 완만한 경사 'r' 오른쪽이 높은 아래 칸·'R' 위 칸·
 // 'l' 왼쪽이 높은 아래 칸·'L' 위 칸, '_' 반칸 블록, '^' 가시, '|' 문, '.' 빈칸, '*' 뒷벽 횃불(빈칸이다), 'P' 플레이어 시작(한 개까지), 'E' 디버그 워프 진입점(한 개까지, 빈칸이다), 그 밖은 SpawnGlyphs 표의
@@ -168,7 +169,7 @@ struct Room {
 // 쪽에만, 꼭 적고, backdrop(한 번까지)은 Backdrops 표의 이름이며 적으면 야외 방이다. lock 은 카메라 고정 구역(칸 단위 왼쪽 위와 크기)이고 여러 번 적을 수 있다
 bool ParseRoom(std::string_view name, std::string_view text, Room& out, std::string& error);
 
-// LDtk 레벨 하나를 방으로 읽는다. 방 이름은 레벨 이름이고, 칸 크기는 kTileSize, 너비·높이는 kViewTilesX·kViewTilesY 칸 이상이다.
+// LDtk 레벨 하나를 방으로 읽는다. 방 이름은 레벨 이름이고, 칸 크기는 kTileSize, 너비·높이는 kViewTilesX·kMinRoomTilesY 칸 이상이다.
 // IntGrid 레이어 "Collision" 의 값 이름 "Solid"·"OneWay"·"Door" 와 경사 칸 Tile 이름("SlopeUpRight"·"GentleUpRightLow"·"HalfBlock" 등)와 "Spike" 가
 // 타일이고(0 은 빈칸), Entities 레이어 "Entities"(없어도 된다)의
 // "Player"(한 개까지)·"Entry"(한 개까지)·"Torch"·SpawnGlyphs 표의 스크립트 이름 엔티티가 시작점·횃불·스폰 지점이다. 엔티티의 칸은 사각형 아래 가운데

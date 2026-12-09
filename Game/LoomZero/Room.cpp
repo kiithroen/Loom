@@ -470,8 +470,8 @@ bool ParseRoom(std::string_view name, std::string_view text, Room& out, std::str
     // 지도는 첫 빈 줄까지다. 지도 글자 '=' 가 원웨이 발판이라 연결 줄과 섞이지 않게 빈 줄로 가른다
     const std::string where = std::string(name) + ": ";
     const size_t mapRows = static_cast<size_t>(std::find(lines.begin(), lines.end(), std::string_view{}) - lines.begin());
-    if (static_cast<int>(mapRows) < kViewTilesY) {
-        error = where + "방 높이는 " + std::to_string(kViewTilesY) + "줄 이상이어야 한다(지도는 첫 빈 줄까지다)";
+    if (static_cast<int>(mapRows) < kMinRoomTilesY) {
+        error = where + "방 높이는 " + std::to_string(kMinRoomTilesY) + "줄 이상이어야 한다(지도는 첫 빈 줄까지다)";
         return false;
     }
     const std::vector<std::string_view> map(lines.begin(), lines.begin() + static_cast<std::ptrdiff_t>(mapRows));
@@ -730,8 +730,8 @@ bool RoomFromLdtk(const framework::ldtk::Project& project, const framework::ldtk
         error = where + "Collision 레이어의 칸 크기는 " + std::to_string(kTileSize) + "px 이어야 한다";
         return false;
     }
-    if (collision->cellHeight < kViewTilesY) {
-        error = where + "방 높이는 " + std::to_string(kViewTilesY) + "칸 이상이어야 한다";
+    if (collision->cellHeight < kMinRoomTilesY) {
+        error = where + "방 높이는 " + std::to_string(kMinRoomTilesY) + "칸 이상이어야 한다";
         return false;
     }
     if (collision->cellWidth < kViewTilesX) {

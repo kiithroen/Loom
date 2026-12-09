@@ -150,21 +150,20 @@ void DebugUi::UpdateAndRender(World& world, RenderOverlay& overlay, const framew
     shell_.Render(tabs, loom, render);
 }
 
-// 캔버스 좌표를 월드로 바꾼다. 렌더러는 그리기 카메라(World::ViewCamera)의 왼쪽 위를 HUD 바로 아래(캔버스 y = kHudHeight)에 놓고
-// 배율만큼 늘인다. HUD 줄이나 캔버스 밖 클릭은 무시한다. 클릭 자리는 잡몹의 발 높이다
+// 캔버스 좌표를 월드로 바꾼다. 렌더러는 그리기 카메라(World::ViewCamera)의 왼쪽 위를 캔버스 왼쪽 위에 놓고 배율만큼 늘인다.
+// 캔버스 밖 클릭은 무시한다. 클릭 자리는 잡몹의 발 높이다
 void DebugUi::SpawnAtMouse(World& world, const framework::Canvas& canvas, bool integerScaling) {
     const auto glyphs = SpawnGlyphs();
     if (spawnScript_ < 0 || static_cast<size_t>(spawnScript_) >= glyphs.size()) {
         return;
     }
     const Vector2 cpos = canvas.ScreenToCanvas(GetMousePosition(), integerScaling);
-    if (cpos.x < 0.0f || cpos.x >= static_cast<float>(kVirtualWidth) || cpos.y < static_cast<float>(kHudHeight) ||
-        cpos.y >= static_cast<float>(kVirtualHeight)) {
+    if (cpos.x < 0.0f || cpos.x >= static_cast<float>(kVirtualWidth) || cpos.y < 0.0f || cpos.y >= static_cast<float>(kVirtualHeight)) {
         return;
     }
     const RenderCamera cam = world.ViewCamera();
     const float worldX = cam.WorldX(cpos.x);
-    const float worldY = cam.WorldY(cpos.y - static_cast<float>(kHudHeight));
+    const float worldY = cam.WorldY(cpos.y);
     world.SpawnDebugMob(glyphs[static_cast<size_t>(spawnScript_)].script, worldX, worldY);
 }
 

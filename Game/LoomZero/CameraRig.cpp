@@ -10,16 +10,20 @@ namespace loomzero {
 namespace {
 
 // 로직 카메라 한 축의 반올림 전 목표. center 를 화면 가운데에 두고, 고정 구역 [lockMin, lockMin + lockSize) 가 있으면(lockSize > 0) 화면이 구역 안에
-// 들게 자르되 구역이 화면보다 작으면 구역 가운데에 화면 가운데를 둔다. 그 뒤 방 [0, roomSize) 밖을 비추지 않게 자른다. 방이 화면만 하면 0 이다
+// 들게 자르되 구역이 화면보다 작으면 구역 가운데에 화면 가운데를 둔다. 그 뒤 CameraRoomAxis 로 방에 맞춘다. 방이 화면만 하면 0 이다
 float AxisTarget(float center, float lockMin, float lockSize, float roomSize, float viewSize) {
     float pos = center - viewSize * 0.5f;
     if (lockSize > 0.0f) {
         pos = lockSize >= viewSize ? std::clamp(pos, lockMin, lockMin + lockSize - viewSize) : lockMin + (lockSize - viewSize) * 0.5f;
     }
-    return std::clamp(pos, 0.0f, std::max(0.0f, roomSize - viewSize));
+    return CameraRoomAxis(pos, roomSize, viewSize);
 }
 
 }  // namespace
+
+float CameraRoomAxis(float pos, float roomSize, float viewSize) {
+    return roomSize >= viewSize ? std::clamp(pos, 0.0f, roomSize - viewSize) : roomSize - viewSize;
+}
 
 float CameraTween::Value() const {
     if (elapsed >= ticks) {
@@ -159,12 +163,11 @@ RenderCamera CameraRig::View(const Room& current, bool scrolling) const {
     cam.x = logicX + (focusX_.Value() - logicX) * weight - cam.Width() * 0.5f;
     cam.y = logicY + (focusY_.Value() - logicY) * weight - cam.Height() * 0.5f;
     if (!scrolling) {
-        // 축마다 방이 보이는 폭보다 넓으면 방 안으로 자르고, 좁으면 방을 가운데 둔다
-        auto fit = [](float pos, float view, float room) {
-            return room >= view ? std::clamp(pos, 0.0f, room - view) : (room - view) * 0.5f;
-        };
-        cam.x = fit(cam.x, cam.Width(), current.PixelWidth());
-        cam.y = fit(cam.y, cam.Height(), current.PixelHeight());
+        // 축마다 방이 보이는 폭보다 넓으면 방 안으로 자른다. 좁으면 가로는 방을 가운데 두고, 세로는 로직 카메라처럼 방 아래끝을
+        // 화면 아래끝에 맞춘다(배율 1 근처에서 로직 카메라와 이어진다)
+        const float roomW = current.PixelWidth();
+        cam.x = roomW >= cam.Width() ? std::clamp(cam.x, 0.0f, roomW - cam.Width()) : (roomW - cam.Width()) * 0.5f;
+        cam.y = CameraRoomAxis(cam.y, current.PixelHeight(), cam.Height());
     }
     return cam;
 }

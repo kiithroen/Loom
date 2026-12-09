@@ -25,6 +25,8 @@ namespace pal = atlas::palette;
 
 constexpr Color kSky = ToColor(pal::kNight);
 constexpr Color kHudBack{10, 10, 18, 255};
+// 방 위에 겹친 HUD 의 글자 그림자와 체력 칸 받침
+constexpr Color kHudShade{10, 10, 18, 170};
 constexpr Color kHudText{220, 220, 236, 255};
 constexpr Color kError{255, 96, 96, 255};
 constexpr Color kHpFull{252, 216, 120, 255};
@@ -95,9 +97,8 @@ constexpr int kHpPipW = 3;
 constexpr int kHpPipH = 8;
 constexpr int kHpPipGap = 1;
 
-// 그리기 좌표의 원점. x 는 캔버스 왼쪽 끝, y 는 캔버스 맨 위(HUD 위 끝)에 오는 월드 정수 픽셀이고(방 영역은 HUD 아래에서 시작하므로
-// y 는 그리기 카메라 y 에서 kHudHeight 를 뺀 값), 그리기 좌표는 배율 1 의 캔버스 픽셀이다. w·h 는 방 영역에 걸치는 월드 픽셀 폭·높이다.
-// 그리기 카메라에 배율이나 소수 원점이 있으면 그리기 좌표 p 를 캔버스 (p - (fracX, kHudHeight + fracY)) * zoom + (0, kHudHeight) 로
+// 그리기 좌표의 원점. x·y 는 캔버스 왼쪽 위에 오는 월드 정수 픽셀이고, 그리기 좌표는 배율 1 의 캔버스 픽셀이다. w·h 는 캔버스에 걸치는
+// 월드 픽셀 폭·높이다. 그리기 카메라에 배율이나 소수 원점이 있으면 그리기 좌표 p 를 캔버스 (p - (fracX, fracY)) * zoom 으로
 // 옮긴다(BeginWorldTransform). 배율 1 이고 원점이 정수면 그리기 좌표가 곧 캔버스 좌표다
 struct View {
     int x = 0;
@@ -111,7 +112,7 @@ struct View {
     bool Transformed() const { return zoom != 1.0f || fracX != 0.0f || fracY != 0.0f; }
     // 그리기 좌표를 캔버스 좌표로
     Vector2 ToCanvas(float px, float py) const {
-        return {(px - fracX) * zoom, (py - static_cast<float>(kHudHeight) - fracY) * zoom + static_cast<float>(kHudHeight)};
+        return {(px - fracX) * zoom, (py - fracY) * zoom};
     }
 };
 
@@ -120,9 +121,8 @@ View ViewOf(const RenderCamera& cam) {
     view.zoom = cam.zoom;
     view.x = static_cast<int>(std::floor(cam.x));
     view.fracX = cam.x - static_cast<float>(view.x);
-    const int top = static_cast<int>(std::floor(cam.y));
-    view.fracY = cam.y - static_cast<float>(top);
-    view.y = top - kHudHeight;
+    view.y = static_cast<int>(std::floor(cam.y));
+    view.fracY = cam.y - static_cast<float>(view.y);
     // 소수 원점만큼 한 칸 더 걸친다
     view.w = static_cast<int>(std::ceil(cam.Width() + view.fracX));
     view.h = static_cast<int>(std::ceil(cam.Height() + view.fracY));
@@ -135,8 +135,8 @@ void BeginWorldTransform(const View& view) {
         return;
     }
     Camera2D cam{};
-    cam.offset = {0.0f, static_cast<float>(kHudHeight)};
-    cam.target = {view.fracX, static_cast<float>(kHudHeight) + view.fracY};
+    cam.offset = {0.0f, 0.0f};
+    cam.target = {view.fracX, view.fracY};
     cam.zoom = view.zoom;
     BeginMode2D(cam);
 }
@@ -153,7 +153,7 @@ int ScreenY(float y, const View& view) { return framework::ToScreen(y, view.y); 
 int TileScreenX(int tx, const View& view) { return ScreenX(framework::TileOrigin(tx, kTileSize), view); }
 int TileScreenY(int ty, const View& view) { return ScreenY(framework::TileOrigin(ty, kTileSize), view); }
 
-// 화면(HUD 아래 방 영역)에 걸친 칸 범위. 방 밖은 자른다
+// 화면에 걸친 칸 범위. 방 밖은 자른다
 struct TileSpan {
     int tx0 = 0;
     int tx1 = -1;
@@ -161,18 +161,16 @@ struct TileSpan {
     int ty1 = -1;
 };
 TileSpan VisibleTiles(const Room& room, const View& view) {
-    const int top = view.y + kHudHeight;
     return {std::max(0, framework::WorldToTile(static_cast<float>(view.x), kTileSize)),
             std::min(room.width - 1, framework::WorldToTile(static_cast<float>(view.x + view.w), kTileSize)),
-            std::max(0, framework::WorldToTile(static_cast<float>(top), kTileSize)),
-            std::min(room.height - 1, framework::WorldToTile(static_cast<float>(top + view.h), kTileSize))};
+            std::max(0, framework::WorldToTile(static_cast<float>(view.y), kTileSize)),
+            std::min(room.height - 1, framework::WorldToTile(static_cast<float>(view.y + view.h), kTileSize))};
 }
 
-// 화면(HUD 아래 방 영역)이 방 밖에 걸치는지. 걸치면 방 밖 칸을 틈 칸처럼 메운다
+// 화면이 방 밖에 걸치는지(줌 아웃, 시야보다 낮은 방). 걸치면 방 밖 칸을 틈 칸처럼 메운다
 bool ViewLeavesRoom(const Room& room, const View& view) {
-    const int top = view.y + kHudHeight;
-    return view.x < 0 || top < 0 || static_cast<float>(view.x + view.w) > room.PixelWidth() ||
-           static_cast<float>(top + view.h) > room.PixelHeight();
+    return view.x < 0 || view.y < 0 || static_cast<float>(view.x + view.w) > room.PixelWidth() ||
+           static_cast<float>(view.y + view.h) > room.PixelHeight();
 }
 
 // 방 전환 스크롤 중 화면에 걸친 칸을 지금 방 칸 좌표의 한 격자로 본다. 옛 방은 (offsetTx, offsetTy) 칸에 붙는다
@@ -220,14 +218,13 @@ TransitionGrid MakeTransitionGrid(const World& world, const Transition& transiti
 // 전환이 없을 때 지금 방 하나의 격자. 방 밖 칸이 모두 틈이다
 TransitionGrid MakeRoomGrid(const World& world) { return {world.CurrentRoom(), world.CurrentRoom(), 0, 0}; }
 
-// 화면(HUD 아래 방 영역)에 걸친 틈 칸마다 visit(tx, ty) 를 부른다
+// 화면에 걸친 틈 칸마다 visit(tx, ty) 를 부른다
 template <typename Visit>
 void ForEachGapTile(const TransitionGrid& grid, const View& view, Visit visit) {
-    const int top = view.y + kHudHeight;
     const int tx0 = framework::WorldToTile(static_cast<float>(view.x), kTileSize);
     const int tx1 = framework::WorldToTile(static_cast<float>(view.x + view.w - 1), kTileSize);
-    const int ty0 = framework::WorldToTile(static_cast<float>(top), kTileSize);
-    const int ty1 = framework::WorldToTile(static_cast<float>(top + view.h - 1), kTileSize);
+    const int ty0 = framework::WorldToTile(static_cast<float>(view.y), kTileSize);
+    const int ty1 = framework::WorldToTile(static_cast<float>(view.y + view.h - 1), kTileSize);
     for (int ty = ty0; ty <= ty1; ++ty) {
         for (int tx = tx0; tx <= tx1; ++tx) {
             if (grid.IsGap(tx, ty)) {
@@ -579,12 +576,12 @@ void DrawDoor(const SpriteSheet& sheet, const Door& door, int column, const View
 int TorchScreenX(const Torch& torch, const View& view) { return TileScreenX(torch.tx, view) + (kTileSize - atlas::kTorch[0].w) / 2; }
 int TorchScreenY(const Torch& torch, const View& view) { return TileScreenY(torch.ty, view) + kTileSize - 1 - atlas::kTorch[0].h; }
 
-// 빛(캔버스 좌표, 반지름은 캔버스 픽셀)이 화면(HUD 아래)에 닿으면 lights 의 빈칸에 더한다. 칸이 다 차면 버린다(먼저 더한 빛이 남는다).
+// 빛(캔버스 좌표, 반지름은 캔버스 픽셀)이 화면에 닿으면 lights 의 빈칸에 더한다. 칸이 다 차면 버린다(먼저 더한 빛이 남는다).
 // 감쇠가 반지름에서 0 이라 화면에 막 닿는 빛을 더하거나 버려도 화면이 튀지 않는다
 void AddLight(const framework::PointLight& light, std::span<framework::PointLight> lights, int& count) {
     const float r = light.radius;
     if (count >= static_cast<int>(lights.size()) || light.position.x < -r || light.position.x > kVirtualWidth + r ||
-        light.position.y < kHudHeight - r || light.position.y > kVirtualHeight + r) {
+        light.position.y < -r || light.position.y > kVirtualHeight + r) {
         return;
     }
     lights[static_cast<size_t>(count++)] = light;
@@ -652,11 +649,10 @@ void AddMuzzleLight(const World& world, const View& view, std::span<framework::P
              lights, count);
 }
 
-// 방 타일 중 화면(HUD 아래 방 영역)에 걸친 것을 목록 순서대로 그린다. HUD 뒤에만 걸친 타일은 건너뛴다
+// 방 타일 중 화면에 걸친 것을 목록 순서대로 그린다
 void DrawRoomTiles(const SpriteSheet& sheet, const std::vector<RoomTile>& tiles, const View& view) {
-    const int top = view.y + kHudHeight;
     for (const RoomTile& tile : tiles) {
-        if (tile.x + kTileSize <= view.x || tile.x >= view.x + view.w || tile.y + kTileSize <= top || tile.y >= top + view.h) {
+        if (tile.x + kTileSize <= view.x || tile.x >= view.x + view.w || tile.y + kTileSize <= view.y || tile.y >= view.y + view.h) {
             continue;
         }
         sheet.DrawTileId(tile.id, ScreenX(static_cast<float>(tile.x), view), ScreenY(static_cast<float>(tile.y), view), tile.flipX,
@@ -734,13 +730,13 @@ void DrawGapTiles(const SpriteSheet& sheet, const TransitionGrid& grid, const Vi
     framework::ResetSpriteMaterial();
 }
 
-// 원경을 방 영역에 그린다. 하늘 그라데이션을 깔고, 레이어를 먼 것부터 깊이 계수 배치(PlaceBackdropLayer)로 가로 반복해 그리며,
-// 레이어 아래끝 밑은 그림 맨 아래 줄을 늘여 방 영역 아래끝까지 채운다. 기본 재질이라 점광원을 받지 않는다. 그림이 없으면 하늘만 깐다
+// 원경을 화면에 그린다. 하늘 그라데이션을 깔고, 레이어를 먼 것부터 깊이 계수 배치(PlaceBackdropLayer)로 가로 반복해 그리며,
+// 레이어 아래끝 밑은 그림 맨 아래 줄을 늘여 화면 아래끝까지 채운다. 기본 재질이라 점광원을 받지 않는다. 그림이 없으면 하늘만 깐다
 void DrawBackdrop(const SpriteSheet& sheet, const Backdrop& backdrop, const RenderCamera& cam, float roomHeight) {
-    constexpr float kAreaTop = static_cast<float>(kHudHeight);
+    constexpr float kAreaTop = 0.0f;
     constexpr float kAreaBottom = static_cast<float>(kVirtualHeight);
     constexpr float kViewW = static_cast<float>(kVirtualWidth);
-    DrawRectangleGradientV(0, kHudHeight, kVirtualWidth, kViewHeight, ToColor(backdrop.skyTop), ToColor(backdrop.skyBottom));
+    DrawRectangleGradientV(0, 0, kVirtualWidth, kViewHeight, ToColor(backdrop.skyTop), ToColor(backdrop.skyBottom));
     for (const BackdropLayer& layer : backdrop.layers) {
         const framework::AtlasTexture* texture = sheet.BackdropTexture(layer.image);
         if (texture == nullptr) {
@@ -816,13 +812,23 @@ void DrawActors(const SpriteSheet& sheet, const World& world, const View& view) 
 // 아래 UI 함수는 UI 레이어 좌표(가상 해상도 × kUiScale)로 그린다. 글자는 한글 글꼴(framework::DrawDebugText) 한 줄이 UI 16픽셀이다
 constexpr int kUiWidth = kVirtualWidth * kUiScale;
 constexpr int kUiHeight = kVirtualHeight * kUiScale;
-constexpr int kUiHudHeight = kHudHeight * kUiScale;
 constexpr int kUiPad = 12;
+// 방 위에 겹친 HUD 의 글자 그림자 거리와 체력 칸 받침 여백(UI 픽셀)
+constexpr int kUiShadow = kUiScale;
+constexpr int kUiPipBackPad = kUiScale;
 
-// 라벨 뒤에 체력 칸을 왼쪽부터 채워 그린다. 칸 크기는 게임 픽셀 기준(kHpPip*)이다
+// 방 위에 겹쳐 읽히게 그림자를 깔고 글자를 그린다
+void DrawHudText(const char* text, int x, int y, Color color) {
+    framework::DrawDebugText(text, x + kUiShadow, y + kUiShadow, kHudShade);
+    framework::DrawDebugText(text, x, y, color);
+}
+
+// 라벨 뒤에 체력 칸을 왼쪽부터 채워 그린다. 칸 크기는 게임 픽셀 기준(kHpPip*)이고, 칸 줄 뒤에 반투명 받침을 깐다
 void DrawHpBar(int x, int y, const char* label, int hp, int maxHp, Color full) {
-    framework::DrawDebugText(label, x, y, kHudText);
+    DrawHudText(label, x, y, kHudText);
     const int barX = x + framework::MeasureDebugText(label) + 8;
+    const int barW = maxHp * (kHpPipW + kHpPipGap) * kUiScale - kHpPipGap * kUiScale;
+    DrawRectangle(barX - kUiPipBackPad, y - kUiPipBackPad, barW + kUiPipBackPad * 2, kHpPipH * kUiScale + kUiPipBackPad * 2, kHudShade);
     for (int i = 0; i < maxHp; ++i) {
         DrawRectangle(barX + i * (kHpPipW + kHpPipGap) * kUiScale, y, kHpPipW * kUiScale, kHpPipH * kUiScale,
                       i < hp ? full : kHpEmpty);
@@ -833,9 +839,9 @@ int HpBarWidth(const char* label, int maxHp) {
     return framework::MeasureDebugText(label) + 8 + maxHp * (kHpPipW + kHpPipGap) * kUiScale;
 }
 
-// 가운데 맞춰 그린다
-void DrawCenteredText(const char* text, int y, Color color, int scale = 1) {
-    framework::DrawDebugText(text, (kUiWidth - framework::MeasureDebugText(text, scale)) / 2, y, color, scale);
+// 가운데 맞춰 그림자와 함께 그린다
+void DrawCenteredText(const char* text, int y, Color color) {
+    DrawHudText(text, (kUiWidth - framework::MeasureDebugText(text)) / 2, y, color);
 }
 
 
@@ -946,9 +952,9 @@ void RenderWorld(const World& world, const SpriteSheet& sheet, const RenderOverl
 void RenderUi(const World& world, const RenderOverlay& overlay) {
     LOOM_PROFILE_SCOPE("Hud");
     const Player& player = world.PlayerState();
-    const int textY = (kUiHudHeight - framework::DebugTextHeight()) / 2;
-    DrawRectangle(0, 0, kUiWidth, kUiHudHeight, kHudBack);
-    framework::DrawDebugText(world.CurrentRoom().name.c_str(), kUiPad, textY, kHudText);
+    // HUD 는 띠 없이 방 위 맨 윗줄에 겹쳐 그린다
+    const int textY = kUiPad;
+    DrawHudText(world.CurrentRoom().name.c_str(), kUiPad, textY, kHudText);
     DrawHpBar(80 * kUiScale, textY, "HP", player.hp, kTuning.playerMaxHp, kHpFull);
     if (const Mob* boss = world.FindBoss()) {
         // 보스 칸은 오른쪽 끝에 맞춘다
@@ -956,7 +962,7 @@ void RenderUi(const World& world, const RenderOverlay& overlay) {
         DrawHpBar(x, textY, "BOSS", std::max(0, boss->hp), boss->maxHp, kBossHp);
     }
     if (overlay.paused) {
-        DrawCenteredText("일시정지", kUiHudHeight + 8 * kUiScale, kHudText);
+        DrawCenteredText("일시정지", textY + framework::DebugTextHeight() + 8 * kUiScale, kHudText);
     }
     // 로드 오류가 먼저다. 없으면 스크립트 런타임 오류 중 첫 것(원인일 가능성이 가장 크다)을 보인다
     if (!overlay.loadError.empty()) {

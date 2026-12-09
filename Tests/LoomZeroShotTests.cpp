@@ -1083,7 +1083,7 @@ bool RunTallRoomCameraTest(std::string& reason) {
         return false;
     }
     const loomzero::Room& room = world.CurrentRoom();
-    if (room.height != MapRows(kTallRoom) || room.height <= loomzero::kViewTilesY) {
+    if (room.height != MapRows(kTallRoom) || room.PixelHeight() <= static_cast<float>(loomzero::kViewHeight)) {
         reason = "높은 방의 높이를 지도 줄 수로 읽지 않았다";
         return false;
     }

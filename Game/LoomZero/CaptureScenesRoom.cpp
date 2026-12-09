@@ -601,9 +601,13 @@ public:
                     r.capture = blendTick == 1 || blendTick == std::max(1, blendTicks / 2) || blendTick >= blendTicks;
                     blendSeen = blendSeen || (world.CameraLockBlending() && blendTick < blendTicks);
                     if (blendTick >= blendTicks) {
-                        const loomzero::CameraLock& lock = world.CurrentRoom().cameraLocks.front();
+                        // 아레나 구역은 너비가 화면과 같아 구역 왼쪽 끝에, 높이는 시야보다 낮아 구역 가운데에 화면 가운데가 온다
+                        const loomzero::Room& room = world.CurrentRoom();
+                        const loomzero::CameraLock& lock = room.cameraLocks.front();
+                        const float viewH = static_cast<float>(loomzero::kViewHeight);
+                        const float centerY = (static_cast<float>(lock.ty) + static_cast<float>(lock.h) * 0.5f) * loomzero::kTileSize;
                         lockX = lock.tx * loomzero::kTileSize;
-                        lockY = lock.ty * loomzero::kTileSize;
+                        lockY = framework::SnapToPixel(std::clamp(centerY - viewH * 0.5f, 0.0f, std::max(0.0f, room.PixelHeight() - viewH)));
                         blendLanded = !world.CameraLockBlending() && world.CameraX() == lockX && world.CameraY() == lockY &&
                                       (preLockX != lockX || preLockY != lockY);
                         arenaStartX = v.player.body.x;
@@ -660,7 +664,8 @@ private:
         const loomzero::Body& b = world.PlayerState().body;
         const loomzero::Room& room = world.CurrentRoom();
         const auto axis = [](float center, float roomSize, float view) {
-            return framework::SnapToPixel(std::clamp(center - view * 0.5f, 0.0f, std::max(0.0f, roomSize - view)));
+            const float pos = center - view * 0.5f;
+            return framework::SnapToPixel(roomSize >= view ? std::clamp(pos, 0.0f, roomSize - view) : roomSize - view);
         };
         return world.CameraLockZone() < 0 &&
                world.CameraX() == axis(b.x + world.CameraLead(), room.PixelWidth(), static_cast<float>(loomzero::kVirtualWidth)) &&
@@ -681,7 +686,7 @@ private:
     int blendStart = -1;  // 고정 구역에 든 틱
     int preLockX = 0;     // 구역에 들기 직전 카메라
     int preLockY = 0;
-    int lockX = 0;  // 구역 카메라(구역 왼쪽 위)
+    int lockX = 0;  // 섞기가 끝난 뒤의 구역 카메라
     int lockY = 0;
     int arenaRun = 0;
     float arenaStartX = 0.0f;

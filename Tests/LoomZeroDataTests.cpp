@@ -329,7 +329,7 @@ std::string LdtkTileLayer(const std::string& name, const std::string& type, cons
     const std::string list = JoinJson(tiles);
     return "{\"__identifier\":\"" + name + "\",\"__type\":\"" + type + "\",\"layerDefUid\":9,\"__gridSize\":" +
            std::to_string(kTileSize) + ",\"__cWid\":" + std::to_string(loomzero::kViewTilesX) + ",\"__cHei\":" +
-           std::to_string(loomzero::kViewTilesY) + ",\"__pxTotalOffsetX\":0,\"__pxTotalOffsetY\":0,\"__tilesetDefUid\":7,"
+           std::to_string(loomzero::kMinRoomTilesY) + ",\"__pxTotalOffsetX\":0,\"__pxTotalOffsetY\":0,\"__tilesetDefUid\":7,"
            "\"gridTiles\":[" + (type == "Tiles" ? list : "") + "],\"autoLayerTiles\":[" + (type == "Tiles" ? "" : list) + "]}";
 }
 

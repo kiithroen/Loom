@@ -39,11 +39,22 @@ script Player
 // kCameraScript 의 값(스크립트가 원본이다)
 constexpr float kCameraScriptZoom = 2.0f;
 constexpr int kCameraScriptTicks = 10;
+// 세로 시야(칸으로 나누어떨어지지 않는다)에 통째로 드는 줄 수. 이 높이의 고정 구역은 시야보다 낮아 세로로 고정된다
+constexpr int kViewRows = loomzero::kViewHeight / kTileSize;
 
-// 줌 아웃해도 방 안에 드는 넓은 방(화면의 3배 x 2배 칸). 플레이어는 바닥 가운데에서 시작한다
+// 시야보다 낮은 고정 구역의 세로 로직 카메라(문서 규칙): 구역 가운데를 화면 가운데에 두고 방 안으로 자른다(방이 시야보다 낮으면 방
+// 아래끝을 화면 아래끝에 맞춘다)
+int LowZoneCameraY(const loomzero::CameraLock& lock, const loomzero::Room& room) {
+    const float viewH = static_cast<float>(loomzero::kViewHeight);
+    const float pos = (static_cast<float>(lock.ty) + static_cast<float>(lock.h) * 0.5f) * kTileSize - viewH * 0.5f;
+    const float roomH = room.PixelHeight();
+    return framework::SnapToPixel(roomH >= viewH ? std::clamp(pos, 0.0f, roomH - viewH) : roomH - viewH);
+}
+
+// 줌 아웃해도 방 안에 드는 넓은 방(화면의 3배 너비, 최소 높이의 2배). 플레이어는 바닥 가운데에서 시작한다
 std::string WideCameraRoom() {
     const int w = loomzero::kViewTilesX * 3;
-    const int h = loomzero::kViewTilesY * 2;
+    const int h = loomzero::kMinRoomTilesY * 2;
     std::string text;
     for (int y = 0; y < h; ++y) {
         for (int x = 0; x < w; ++x) {
@@ -141,7 +152,8 @@ bool RunCameraZoomScriptTest(std::string& reason) {
 }
 
 bool RunCameraViewFitTest(std::string& reason) {
-    // 그리기 카메라는 축마다 방이 보이는 폭보다 넓으면 방 안으로 자르고 좁으면 방을 가운데 둔다. 배율은 범위로 자른다.
+    // 그리기 카메라는 축마다 방이 보이는 폭보다 넓으면 방 안으로 자르고, 좁으면 가로는 방을 가운데 두고 세로는 방 아래끝을 화면 아래끝에
+    // 맞춘다. 배율은 범위로 자른다.
     // 따라가기로 되돌리는 보간이 끝나면 로직 카메라와 같다
     loomzero::World world;
     if (!MakeWorld(world, kFlatRoom, reason)) {
@@ -154,8 +166,8 @@ bool RunCameraViewFitTest(std::string& reason) {
     world.Step(Hold(0));
     loomzero::RenderCamera cam = world.ViewCamera();
     if (cam.Width() <= roomW || std::fabs(cam.x - (roomW - cam.Width()) * 0.5f) > kEps ||
-        std::fabs(cam.y - (roomH - cam.Height()) * 0.5f) > kEps) {
-        reason = "방보다 넓은 화면이 방을 가운데 두지 않았다";
+        std::fabs(cam.y - (roomH - cam.Height())) > kEps) {
+        reason = "방보다 넓은 화면이 가로로 방을 가운데 두지 않았거나 세로로 방 아래끝에 맞추지 않았다";
         return false;
     }
     world.ZoomCamera(2.0f, 0);
@@ -241,10 +253,10 @@ bool RunCameraTweenTest(std::string& reason) {
 
 // --- 로직 카메라: 선행 오프셋과 고정 구역 -------------------------------------------------------------------------
 
-// 잡몹 없는 넓은 평지(화면의 3배 너비, 한 화면 높이). 플레이어는 바닥 가운데에서 오른쪽을 보고 시작한다
+// 잡몹 없는 넓은 평지(화면의 3배 너비, 최소 높이라 시야보다 낮다). 플레이어는 바닥 가운데에서 오른쪽을 보고 시작한다
 std::string LeadRoom() {
     const int w = loomzero::kViewTilesX * 3;
-    const int h = loomzero::kViewTilesY;
+    const int h = loomzero::kMinRoomTilesY;
     std::string text;
     for (int y = 0; y < h; ++y) {
         for (int x = 0; x < w; ++x) {
@@ -439,10 +451,11 @@ bool RunCameraLeadConditionsTest(std::string& reason) {
     }
 }
 
-// 고정 구역 시험 방: 60x14 칸 평지, 바닥 가운데 오른쪽에 화면 크기 고정 구역이 있다. 플레이어는 구역 왼쪽 바깥 바닥에서 시작한다
+// 고정 구역 시험 방: 평지, 바닥 가운데 오른쪽에 화면 크기(가로는 화면과 같고 세로는 시야에 드는 줄 수) 고정 구역이 있다.
+// 플레이어는 구역 왼쪽 바깥 바닥에서 시작한다
 std::string LockRoom() {
     const int w = loomzero::kViewTilesX * 3;
-    const int h = loomzero::kViewTilesY + 4;
+    const int h = kViewRows + 4;
     std::string text;
     for (int y = 0; y < h; ++y) {
         for (int x = 0; x < w; ++x) {
@@ -451,9 +464,9 @@ std::string LockRoom() {
         }
         text += '\n';
     }
-    // 바닥 줄 위로 한 화면 높이, 가로 30칸부터 한 화면 너비
-    return text + "\nlock = 30 " + std::to_string(h - 1 - loomzero::kViewTilesY) + " " + std::to_string(loomzero::kViewTilesX) + " " +
-           std::to_string(loomzero::kViewTilesY) + "\n";
+    // 바닥 줄 위로 시야에 드는 줄 수, 가로 30칸부터 한 화면 너비
+    return text + "\nlock = 30 " + std::to_string(h - 1 - kViewRows) + " " + std::to_string(loomzero::kViewTilesX) + " " +
+           std::to_string(kViewRows) + "\n";
 }
 
 // 시험이 따로 세는 로직 카메라(문서 규칙): 축마다 (몸통 + 선행) 가운데를 몸통 가운데가 든 구역 안으로, 그다음 방 안으로 자르고,
@@ -472,7 +485,7 @@ struct LockModel {
         if (lockSize > 0.0f) {
             pos = lockSize >= view ? std::clamp(pos, lockMin, lockMin + lockSize - view) : lockMin + (lockSize - view) * 0.5f;
         }
-        return std::clamp(pos, 0.0f, std::max(0.0f, roomSize - view));
+        return roomSize >= view ? std::clamp(pos, 0.0f, roomSize - view) : roomSize - view;
     }
     static int ZoneAt(const loomzero::Room& room, float px, float py) {
         for (size_t i = 0; i < room.cameraLocks.size(); ++i) {
@@ -544,7 +557,7 @@ bool RunCameraLockTest(std::string& reason) {
     }
     const loomzero::CameraLock lock = room.cameraLocks.front();
     const int lockX = lock.tx * kTileSize;
-    const int lockY = lock.ty * kTileSize;
+    const int lockY = LowZoneCameraY(lock, room);
     const float lockLeft = static_cast<float>(lockX);
     const float lockRight = static_cast<float>((lock.tx + lock.w) * kTileSize);
     LockModel model;
@@ -749,7 +762,7 @@ bool RunCameraLockTransitionTest(std::string& reason) {
         "####################\n"
         "\n"
         "right = B\n";
-    // 24x24 칸. 왼쪽 문은 가운데 높이이고 문 아래 턱에 내려선다. 문 앞 한 화면이 고정 구역이다
+    // 24x24 칸. 왼쪽 문은 가운데 높이이고 문 아래 턱에 내려선다. 문 앞 화면 크기(세로는 시야에 드는 줄 수) 구역이 고정 구역이다
     std::string b;
     for (int y = 0; y < 24; ++y) {
         for (int x = 0; x < 24; ++x) {
@@ -758,7 +771,7 @@ bool RunCameraLockTransitionTest(std::string& reason) {
         }
         b += '\n';
     }
-    b += "\nleft = A\nlock = 0 6 " + std::to_string(loomzero::kViewTilesX) + " " + std::to_string(loomzero::kViewTilesY) + "\n";
+    b += "\nleft = A\nlock = 0 6 " + std::to_string(loomzero::kViewTilesX) + " " + std::to_string(kViewRows) + "\n";
     loomzero::World world;
     std::string err;
     if (!world.LoadScripts(fs::path(LOOM_LOOMZERO_DIR) / "Scripts", err) || !world.LoadRooms({{"A", a}, {"B", b}}, err)) {
@@ -767,8 +780,13 @@ bool RunCameraLockTransitionTest(std::string& reason) {
     }
     const loomzero::Room* to = FindRoom(world, "B");
     const loomzero::CameraLock lock = to->cameraLocks.front();
+    // 구역 너비는 화면과 같아 구역 왼쪽 끝에, 높이는 시야보다 낮아 구역 가운데에 화면 가운데가 온다
     const int lockX = lock.tx * kTileSize;
-    const int lockY = lock.ty * kTileSize;
+    const int lockY = LowZoneCameraY(lock, *to);
+    if (lock.h * kTileSize >= loomzero::kViewHeight) {
+        reason = "검사 배치가 틀렸다: 구역이 시야보다 낮지 않다";
+        return false;
+    }
     if (!StepUntilTransition(world, 1)) {
         reason = "문 전환이 시작되지 않았다";
         return false;
@@ -826,14 +844,14 @@ bool RunCameraLockArenaTest(std::string& reason) {
     world.WarpToRoom(arena);
     const loomzero::Room& room = world.CurrentRoom();
     if (world.CurrentRoomIndex() != arena || room.entryTx < 0 || room.cameraLocks.size() != 1 ||
-        room.cameraLocks.front().w != loomzero::kViewTilesX || room.cameraLocks.front().h != loomzero::kViewTilesY ||
+        room.cameraLocks.front().w * kTileSize > loomzero::kVirtualWidth || room.cameraLocks.front().h * kTileSize > loomzero::kViewHeight ||
         world.CameraLockZone() != -1) {
-        reason = "Arena 에 Entry 와 화면 크기 고정 구역 하나가 없거나 Entry 가 구역 안이다";
+        reason = "Arena 에 Entry 와 화면 이하 크기 고정 구역 하나가 없거나 Entry 가 구역 안이다";
         return false;
     }
     const loomzero::CameraLock lock = room.cameraLocks.front();
     const int lockX = lock.tx * kTileSize;
-    const int lockY = lock.ty * kTileSize;
+    const int lockY = LowZoneCameraY(lock, room);
     int corridorX = world.CameraX();
     int corridorY = world.CameraY();
     int t = 0;

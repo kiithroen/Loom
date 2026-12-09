@@ -54,8 +54,8 @@
 
 - 에셋은 `Scripts/**/*.loom`(아래 "스크립트"), `Rooms/*.ldtk`(LDtk 프로젝트, 아래 "방 데이터"), 튜닝 `Data/tuning.json`(아래 "물리"), `Assets/atlas.png`·`Assets/tileset.png`, 캐릭터 시트 `Assets/<이름>.png`·`Assets/<이름>.json` 이다(아래 "아트"). Aseprite 원본은 캐릭터가 `Sprites/<이름>.aseprite`, 원경 그림이 `Backdrops/<그림 이름>.aseprite` 이다. 실행 파일은 `Rooms/` 의 `*.ldtk` 를 파일 이름 순서로 읽어 파일마다 레벨 순서대로 방을 이어 한 묶음으로 쓰고, 시작점이 있는 방에서 시작한다. 웹은 네 폴더를 가상 파일 시스템의 `/Scripts`·`/Rooms`·`/Data`·`/Assets` 에 미리 싣고, 안드로이드는 빌드 때 APK 에 복사한 목록을 읽는다. 실행 파일은 세 플랫폼 모두 같은 코드로 `GameAssetRoot` 아래 폴더를 `framework::ReadAssetFolder` 로 읽는다
 - 호스트 매니페스트는 `Game/LoomZero/host_manifest.json` 이고 `build.bat` 이 `loom_loomzero.exe --dump-host` 로 갱신한다
-- 화면 크기는 `kVirtualWidth` x `kVirtualHeight` 이다. 위 `kHudHeight` 픽셀은 HUD(지금 방 이름, 플레이어 체력 칸, 보스가 살아 있으면 오른쪽 끝에 보스 체력 칸)이고, 그 아래 `kTileSize` 픽셀 타일 `kViewTilesX` x `kViewTilesY` 칸(`kVirtualWidth` x `kViewHeight` 픽셀)을 카메라가 비춘다(아래 "카메라와 잡몹 수명")
-- HUD·일시정지 문구·오류 띠는 `kUiScale` 배 UI 레이어([`architecture.md`](../../../Docs/architecture.md) UI 레이어)에 `RenderUi` 가 그리고, 방과 캐릭터는 HDR 캔버스에 `RenderWorld` 가 그린다. 글자는 한글 글꼴(프레임워크 디버그 글꼴) 한 줄이다. 체력 칸 크기(`kHpPip*`)는 게임 픽셀 기준이고 보스 체력 칸도 같은 크기다. UI 는 블룸과 피격 색수차를 받지 않는다
+- 화면 크기는 `kVirtualWidth` x `kVirtualHeight`(16:9) 이고, 캔버스 전체(`kVirtualWidth` x `kViewHeight`)를 카메라가 비춘다(아래 "카메라와 잡몹 수명"). 가로는 `kTileSize` 픽셀 타일 `kViewTilesX` 칸이고, 세로는 칸으로 나누어떨어지지 않는다. HUD(지금 방 이름, 플레이어 체력 칸, 보스가 살아 있으면 오른쪽 끝에 보스 체력 칸)는 띠 없이 방 위 맨 윗줄에 겹쳐 그린다
+- HUD·일시정지 문구·오류 띠는 `kUiScale` 배 UI 레이어([`architecture.md`](../../../Docs/architecture.md) UI 레이어)에 `RenderUi` 가 그리고, 방과 캐릭터는 HDR 캔버스에 `RenderWorld` 가 그린다. 글자는 한글 글꼴(프레임워크 디버그 글꼴) 한 줄이다. 방 위에서 읽히게 글자 밑에 그림자를, 체력 칸 줄 뒤에 반투명 받침을 깐다. 체력 칸 크기(`kHpPip*`)는 게임 픽셀 기준이고 보스 체력 칸도 같은 크기다. UI 는 블룸과 피격 색수차를 받지 않는다
 
 ## 아트
 
@@ -115,11 +115,11 @@
 
 ## 방 데이터
 
-방 묶음은 LDtk 1.5.3 프로젝트 `Rooms/LoomZero.ldtk` 다. 프로젝트 읽기는 프레임워크(`framework::ldtk::ParseProject`, [`architecture.md`](../../../Docs/architecture.md) 데이터 읽기)가 하고, 레벨을 방으로 옮기는 규칙(`RoomFromLdtk`, 파일 단위는 `AppendLdtkRooms`)은 이 게임이 정한다. 방은 `Stage1`(시작 방)·`Stage2`·`Shaft`·`Stage3`·`Boss` 다섯이 오른쪽 문으로 차례로 이어지고, 방에 놓인 잡몹은 `Walker` 와 `Boss` 뿐이다(`Turret` 엔티티는 정의만 있다). `Shaft` 는 세로로 긴 방이다. 왼쪽 아래 문으로 들어와 오른쪽 벽을 벽점프로 올라 오른쪽 위 문으로 나간다. `Stage3` 바닥 가운데에는 구덩이가 있다. `Boss` 는 `Stage3` 오른쪽 문으로 들어가는 임시 보스 방이다. 한 화면 크기이고 바닥이 평평하며 보스가 오른쪽에 하나 있다. 1스테이지 보스를 만들면 이 방과 보스 스크립트를 바꾼다. 문으로 이어지지 않고 워프로만 가는 개발 전용 방이 셋 더 있다: 연습 방 `Practice`(아래 "연습 방과 디버그 API"), 원경 시험용 야외 방 `Outdoor`(원경 `Hills`, 화면보다 넓고 높으며 언덕·원웨이 발판·계단 블록과 `Walker` 하나가 있다), 카메라 고정 구역 시험용 `Arena`(`Entry` 가 있는 한 화면 남짓한 복도 끝에 화면 크기 `CameraLock` 이 덮은 아레나가 있고 잡몹·문은 없다). 셋은 레벨 필드 `Dev` 가 참이라 출시 구성은 읽지 않는다.
+방 묶음은 LDtk 1.5.3 프로젝트 `Rooms/LoomZero.ldtk` 다. 프로젝트 읽기는 프레임워크(`framework::ldtk::ParseProject`, [`architecture.md`](../../../Docs/architecture.md) 데이터 읽기)가 하고, 레벨을 방으로 옮기는 규칙(`RoomFromLdtk`, 파일 단위는 `AppendLdtkRooms`)은 이 게임이 정한다. 방은 `Stage1`(시작 방)·`Stage2`·`Shaft`·`Stage3`·`Boss` 다섯이 오른쪽 문으로 차례로 이어지고, 방에 놓인 잡몹은 `Walker` 와 `Boss` 뿐이다(`Turret` 엔티티는 정의만 있다). `Shaft` 는 세로로 긴 방이다. 왼쪽 아래 문으로 들어와 오른쪽 벽을 벽점프로 올라 오른쪽 위 문으로 나간다. `Stage3` 바닥 가운데에는 구덩이가 있다. `Boss` 는 `Stage3` 오른쪽 문으로 들어가는 임시 보스 방이다. 한 화면 크기이고 바닥이 평평하며 보스가 오른쪽에 하나 있다. 1스테이지 보스를 만들면 이 방과 보스 스크립트를 바꾼다. 문으로 이어지지 않고 워프로만 가는 개발 전용 방이 셋 더 있다: 연습 방 `Practice`(아래 "연습 방과 디버그 API"), 원경 시험용 야외 방 `Outdoor`(원경 `Hills`, 화면보다 넓고 높으며 언덕·원웨이 발판·계단 블록과 `Walker` 하나가 있다), 카메라 고정 구역 시험용 `Arena`(`Entry` 가 있는 한 화면 남짓한 복도 끝에, 너비는 화면과 같고 높이는 시야보다 낮은 `CameraLock` 이 덮은 아레나가 있고 잡몹·문은 없다). 셋은 레벨 필드 `Dev` 가 참이라 출시 구성은 읽지 않는다.
 
 | LDtk | 이름 | 뜻 |
 |---|---|---|
-| 레벨 | 레벨 이름 | 방 이름(문 연결에 쓴다). 칸 크기 `kTileSize`, 너비 `kViewTilesX` 칸 이상, 높이 `kViewTilesY` 칸 이상 |
+| 레벨 | 레벨 이름 | 방 이름(문 연결에 쓴다). 칸 크기 `kTileSize`, 너비 `kViewTilesX` 칸 이상, 높이 `kMinRoomTilesY` 칸 이상(시야보다 낮을 수 있다) |
 | IntGrid 레이어 | `Collision` | 값 이름 `Solid` 고체, `OneWay` 원웨이 발판, `Door` 문, `Spike` 가시, `SlopeUpRight` 오른쪽이 높은 경사, `SlopeUpLeft` 왼쪽이 높은 경사, `GentleUpRightLow`·`GentleUpRightHigh` 오른쪽이 높은 완만한 경사의 아래·위 칸, `GentleUpLeftLow`·`GentleUpLeftHigh` 왼쪽이 높은 완만한 경사의 아래·위 칸, `HalfBlock` 반칸 블록. 0 은 빈칸이다. 값 번호는 정의가 정하고 이름으로 읽는다 |
 | Entities 레이어 | `Entities` | `Player` 플레이어 시작(레벨마다 하나까지), `Torch` 뒷벽 횃불(빈칸이고 그림과 점광원만 있다), `Entry` 디버그 워프 진입점(방마다 하나까지), `Walker`·`Turret`·`Boss`·`Dummy` 스폰 지점(엔티티 이름이 스크립트 이름, 보스는 방마다 하나까지), `CameraLock` 카메라 고정 구역(크기를 바꿀 수 있는 사각형, 아래) |
 | 레벨 필드 | `Left`·`Right`(String) | 왼쪽·오른쪽 문이 이어지는 방(레벨 이름) |
@@ -142,7 +142,7 @@
 
 ### 방 텍스트 (테스트 고정 데이터)
 
-테스트는 방을 텍스트로 적는다(`ParseRoom`, `World::LoadRooms`). LDtk 레벨과 같은 검사를 거쳐 같은 `Room` 이 된다. 첫 빈 줄까지가 지도(`kViewTilesY` 줄 이상)이고, 그 뒤가 연결 줄이다. 끝의 빈 줄은 무시한다.
+테스트는 방을 텍스트로 적는다(`ParseRoom`, `World::LoadRooms`). LDtk 레벨과 같은 검사를 거쳐 같은 `Room` 이 된다. 첫 빈 줄까지가 지도(`kMinRoomTilesY` 줄 이상)이고, 그 뒤가 연결 줄이다. 끝의 빈 줄은 무시한다.
 
 - 지도는 모든 줄의 길이가 같고 너비는 `kViewTilesX` 이상이다. `#` 고체, `=` 원웨이 발판, `/` 오른쪽이 높은 경사, `\` 왼쪽이 높은 경사, `r`·`R` 오른쪽이 높은 완만한 경사의 아래·위 칸, `l`·`L` 왼쪽이 높은 완만한 경사의 아래·위 칸, `_` 반칸 블록, `^` 가시, `|` 문, `.` 빈칸, `*` 뒷벽 횃불, `P` 플레이어 시작(한 개까지), `w` `Walker`·`t` `Turret`·`B` `Boss`·`d` `Dummy` 스폰 지점, `E` 디버그 워프 진입점(한 개까지)이다
 - 연결 줄은 빈 줄이거나 `left = 방이름`·`right = 방이름`(문이 있는 쪽에만, 꼭)·`backdrop = 원경이름`(한 번까지, LDtk `Backdrop` 필드와 같다)·`lock = tx ty w h`(칸 단위 정수 넷, 여러 번, LDtk `CameraLock` 과 같다)이다. 지도 바로 뒤에 빈 줄 없이 적은 연결 줄은 지도 줄로 읽혀 줄 길이 오류가 난다
@@ -300,7 +300,7 @@
 
 ## 카메라와 잡몹 수명
 
-- 로직 카메라(`CameraRig`, `CameraX`·`CameraY`)는 잡몹 범위·스폰·샷과 적 탄의 화면 밖 판정이 쓰는 정수 픽셀 카메라다. 축마다 목표 점(가로는 몸통 가운데 x + 선행 오프셋, 세로는 몸통 가운데 y)을 HUD 아래 방 영역(`kVirtualWidth` x `kViewHeight`)의 가운데에 두고, 지금 고정 구역이 있으면 그 구역 규칙으로 자른 뒤 방 밖을 비추지 않게 자르고 정수 픽셀로 반올림한다(`CameraY` 는 HUD 바로 아래에 오는 월드 y). 방 크기가 화면과 같은 축은 0 이다. 스크롤 중에도 틱마다 반올림한다
+- 로직 카메라(`CameraRig`, `CameraX`·`CameraY`)는 잡몹 범위·스폰·샷과 적 탄의 화면 밖 판정이 쓰는 정수 픽셀 카메라다. 축마다 목표 점(가로는 몸통 가운데 x + 선행 오프셋, 세로는 몸통 가운데 y)을 화면(`kVirtualWidth` x `kViewHeight`)의 가운데에 두고, 지금 고정 구역이 있으면 그 구역 규칙으로 자른 뒤 방 밖을 비추지 않게 자르고 정수 픽셀로 반올림한다(`CameraY` 는 캔버스 맨 위에 오는 월드 y). 방 크기가 화면과 같은 축은 0 이다. 방이 시야보다 낮으면(`CameraRoomAxis`) 방 아래끝을 화면 아래끝에 맞춰(음수) 위쪽 방 밖이 보이고, 그 자리는 방 밖 칸 메우기(아래)가 채우고 HUD 가 덮는다. 스크롤 중에도 틱마다 반올림한다
 - 선행 오프셋(`CameraLead`, 가로 월드 픽셀)은 `Step` 의 일반 진행에서만 몸통 물리 뒤에 한 틱 옮긴다(문 전환·히트스톱 중에는 그대로다)
   - 물리 전에 살아 있고 밀리지 않았으며(`hurtTicks` 0, 그래서 밀림 마지막 틱도 밀림이다) 물리 뒤 가로 속력이 `cameraLeadMinSpeed` 이상이면 그 틱은 `vx` 부호 쪽으로 움직인 것이다. 지금 선행 방향과 반대쪽으로 `cameraLeadTurnTicks` 틱 이어 움직이면 선행 방향을 바꾸고, 같은 쪽이거나 움직이지 않은 틱이 끼면 센 틱을 버린다. 좌우 속도는 입력을 누른 틱부터 달리기 속력이라, 이 틱 수가 없으면 톡 쳐서 뒤돌아 쏘기만 해도 화면이 넘어간다
   - 오프셋은 선행 방향 × `cameraLead` 로 틱마다 `PerTick(cameraLeadSpeed)` 만큼까지 선형으로 다가간다
@@ -315,7 +315,7 @@
 - 렌더러는 그리기 카메라(`ViewCamera`)로 그린다. 연출 줌·초점이 없으면 그리기 카메라는 로직 카메라(`CameraX`·`CameraY`)와 같고, 렌더러는 카메라 x·y 를 타일·문·횃불·잡몹·샷·폭발과 점광원에 똑같이 빼서 1:1 로 그린다. 방 영역에 걸치지 않은 타일·횃불은 건너뛴다
 - 연출 카메라: 스크립트(`CameraZoom`·`CameraFocus`·`CameraFollow`)와 디버그 패널이 배율과 초점을 틱 단위로 옮긴다(`CameraTween`, smoothstep, 끝나면 정확히 목표 값). 그리기 카메라만 바꾸고 잡몹 범위·샷 화면·스폰은 로직 카메라 그대로다
   - 그리기 카메라 가운데는 로직 카메라 가운데와 초점을 섞는 비율(0 추적 ~ 1 초점)로 섞은 점이고, 보이는 크기는 방 영역을 배율로 나눈 것이다. 배율은 `kMinCameraZoom`..`kMaxCameraZoom` 으로 자른다
-  - 축마다 방이 보이는 크기보다 크면 방 밖을 비추지 않게 자르고, 작으면 방을 가운데 둔다. 문 전환 스크롤 중에는 자르지 않는다. 방 밖이 보이면 방 밖 칸은 문 전환 틈과 같은 규칙(가장 가까운 방 칸이 고체인지 이어 받는다)으로 메운다
+  - 축마다 방이 보이는 크기보다 크면 방 밖을 비추지 않게 자르고, 작으면 가로는 방을 가운데 두고 세로는 로직 카메라처럼 방 아래끝을 화면 아래끝에 맞춘다(배율 1 근처에서 로직 카메라와 이어진다). 문 전환 스크롤 중에는 자르지 않는다. 방 밖이 보이면(줌 아웃, 시야보다 낮은 방) 방 밖 칸은 문 전환 틈과 같은 규칙(가장 가까운 방 칸이 고체인지 이어 받는다)으로 메운다
   - 렌더러는 그리기 좌표를 정수 원점 기준으로 두고 배율과 소수 원점을 그리기 변환(`Camera2D`)으로 얹는다. 점광원의 위치와 반지름도 같은 변환으로 캔버스에 옮긴다. 배율 1 이고 원점이 정수면 변환을 걸지 않는다. 실수 배율에서는 텍셀 크기가 고르지 않다(연출 중에만 쓴다)
   - 축소하면 화면에 든 횃불이 점광원 칸(`kMaxPointLights`)보다 많아질 수 있고, 넘친 빛은 버린다
   - `Reset`·다시 시작은 배율 1·추적으로 되돌리고, 문 전환에는 그대로 이어 간다. 연출 중에도 월드는 그대로 돈다(입력·잡몹을 멈추지 않는다)
@@ -434,7 +434,7 @@ self 동사는 `framework::BindSelf`, 속성은 `framework::BindObjectProperty` 
 - 아래(방향키·S·스틱)를 누른 채 점프하면 원웨이 발판에서 내려간다. 처음부터(R), 일시정지(P·Esc, 패드 Start, 안드로이드 뒤로 가기, 터치 II), 음소거(M, 저장 파일에 남는다). 마우스 버튼은 터치 조작을 띄우지 않았고 디버그 UI 가 마우스를 쓰지 않을 때만 읽는다. 터치 조작은 안드로이드와 웹(첫 터치부터)에서 띄운다
 - 데스크톱에서는 F5 를 누르거나 `Scripts/`·`Rooms/`·`Assets/` 파일이 바뀌면 튜닝까지 모두 다시 읽는다(캐릭터 시트와 그림도 다시 읽는다). 방 묶음이 그대로면 진행을 두고 스크립트만 바꾼다(`ReloadScripts`: 플레이어 몸통은 두고 인스턴스를 새로 띄우며, 잡몹은 범위 안 스폰 지점에서 새로 띄운다). `Data/` 파일만 바뀌면 따로 살피는 `HotReload` 가 튜닝만 다시 읽어(`Reloaded tuning` 로그) 스크립트 인스턴스를 다시 띄우지 않는다. 몸 크기·`playerMaxHp` 는 다시 시작할 때, 잡몹 크기는 새로 띄울 때 먹는다. 읽기에 실패하면 돌던 상태를 두고 화면 아래에 오류를 띄운다(튜닝 오류를 먼저)
 - 디버그 패널(`DebugUi.h`·`.cpp`, 데스크톱 개발 구성, F1·`` ` ``): 공통 Loom / Time·Render 탭 앞에 게임 탭 셋을 더한다. 모든 탭 맨 위에 `Go to Practice Room` 버튼이 있다(`FindRoomIndex("Practice")`, 방이 없으면 비활성, 이미 그 방이어도 입구로 다시 옮긴다)
-  - Practice: 방 이동(목록 콤보), 잡몹 띄우기(`SpawnGlyphs` 표의 스크립트 콤보, 플레이어 앞 거리 슬라이더, 클릭 스폰: 패널 밖 캔버스 클릭 자리를 그리기 카메라(`ViewCamera`)와 `kHudHeight` 로 월드에 옮겨 발 높이로 쓴다), 살아 있는 잡몹 목록(체력 슬라이더 `SetMobHp`, `KillMobAt` 은 무적과 상관없이 쓰러뜨린다), Kill All·Despawn All, Toggles(개발 변수 `Toggles` 묶음 한 줄과 Hitboxes(`RenderOverlay::hitBoxes`) 토글), Camera(로직 카메라 자리·선행 오프셋·지금 고정 구역·섞는 중 표시, 배율 슬라이더, 로직 화면 테두리 `RenderOverlay::logicFrame`(고정 구역 사각형 포함), 연출 미리 보기: 축소에서 들어오기·보스(없으면 플레이어) 당겨 보기·되돌리기), Dummy(개발 변수 `Dummy` 묶음), DPS 계기판(`DamageLog` 를 현재 게임 틱 기준 1·5·15초 창으로 출처별 합산, Clear). 개발 변수는 표 순서대로 변수 이름을 위젯 이름으로 그린다(Bool 체크박스, Int·Float 는 표 범위로 자르는 드래그, Enum 콤보, 설명 툴팁)
+  - Practice: 방 이동(목록 콤보), 잡몹 띄우기(`SpawnGlyphs` 표의 스크립트 콤보, 플레이어 앞 거리 슬라이더, 클릭 스폰: 패널 밖 캔버스 클릭 자리를 그리기 카메라(`ViewCamera`)로 월드에 옮겨 발 높이로 쓴다), 살아 있는 잡몹 목록(체력 슬라이더 `SetMobHp`, `KillMobAt` 은 무적과 상관없이 쓰러뜨린다), Kill All·Despawn All, Toggles(개발 변수 `Toggles` 묶음 한 줄과 Hitboxes(`RenderOverlay::hitBoxes`) 토글), Camera(로직 카메라 자리·선행 오프셋·지금 고정 구역·섞는 중 표시, 배율 슬라이더, 로직 화면 테두리 `RenderOverlay::logicFrame`(고정 구역 사각형 포함), 연출 미리 보기: 축소에서 들어오기·보스(없으면 플레이어) 당겨 보기·되돌리기), Dummy(개발 변수 `Dummy` 묶음), DPS 계기판(`DamageLog` 를 현재 게임 틱 기준 1·5·15초 창으로 출처별 합산, Clear). 개발 변수는 표 순서대로 변수 이름을 위젯 이름으로 그린다(Bool 체크박스, Int·Float 는 표 범위로 자르는 드래그, Enum 콤보, 설명 툴팁)
   - Player: 체력 슬라이더·Full heal·Set respawn here, 어빌리티 체크박스·All on·All off, 방·위치·속도·접지·피격·무적·쓰러짐 틱 등 상태
   - Tuning: 필드 표(`TuningGroups`)대로 묶음(머리말은 JSON 묶음 이름)마다 모든 필드를 `MutableTuning()` 에 바로 쓴다(Float·Int 는 표의 최솟값 이상 드래그, Bool 은 체크박스, 기능 토글은 `features` 묶음). 파일 값(`LoadedTuning()`)과 다른 필드와 그 묶음 머리말은 이름 뒤에 `*` 를 붙이고 색을 바꾸며, 필드에 올려 두면 파일 값을 보인다. Save to file(`FormatTuning` 결과를 에셋 뿌리의 `Data/tuning.json` 에 쓰고 다시 읽는다. 호스트는 Data 감시 기준을 새로 잡아 방금 쓴 파일을 다시 읽지 않는다), Reload from file(`LoadTuning`), Reset to file(`LoadedTuning()` 으로 되돌림), Respawn player(`World::RespawnPlayer`: 몸 크기와 `playerMaxHp` 는 다시 시작할 때, 잡몹 크기는 새로 띄울 때 먹고, 피격 판정 크기는 바로 먹는다). 저장·다시 읽기 결과(실패하면 오류)를 버튼 아래에 띄운다
 - 명령줄 `--practice`(개발 구성): 처음 에셋을 읽은 뒤 Practice 방으로 옮긴다(방이 없으면 경고 로그만). 디버그 패널을 끈 빌드에서도 동작한다

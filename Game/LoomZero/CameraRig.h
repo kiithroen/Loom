@@ -4,11 +4,11 @@
 
 namespace loomzero {
 
-// 캔버스는 위 kHudHeight 줄의 HUD 와 그 아래 카메라가 방을 비추는 kVirtualWidth x kViewHeight 영역이다
-inline constexpr int kHudHeight = 20;
+// 캔버스(16:9) 전체가 카메라가 방을 비추는 영역이고, HUD 는 UI 레이어가 그 위에 겹쳐 그린다. 세로 시야 kViewHeight 는 칸으로
+// 나누어떨어지지 않는다. 시야보다 낮은 방은 방 아래끝을 화면 아래끝에 맞추고 위쪽 방 밖은 렌더러가 메운다
 inline constexpr int kVirtualWidth = kViewTilesX * kTileSize;
-inline constexpr int kViewHeight = kViewTilesY * kTileSize;
-inline constexpr int kVirtualHeight = kHudHeight + kViewHeight;
+inline constexpr int kVirtualHeight = kVirtualWidth * 9 / 16;
+inline constexpr int kViewHeight = kVirtualHeight;
 
 // 연출 카메라의 배율 범위. 1 보다 크면 확대, 작으면 축소다
 inline constexpr float kMinCameraZoom = 0.25f;
@@ -28,7 +28,7 @@ struct CameraTween {
     void Step() { elapsed = elapsed < ticks ? elapsed + 1 : elapsed; }
 };
 
-// 그리기 카메라. 월드 (x, y) 가 HUD 아래 방 영역의 왼쪽 위에 오고, 그 영역에 가로 Width(), 세로 Height() 월드 픽셀이 보인다.
+// 그리기 카메라. 월드 (x, y) 가 캔버스 왼쪽 위에 오고, 캔버스에 가로 Width(), 세로 Height() 월드 픽셀이 보인다.
 // 연출 줌·초점이 꺼져 있으면 로직 카메라(World::CameraX·CameraY)와 같고 zoom 은 1 이다
 struct RenderCamera {
     float x = 0.0f;
@@ -37,17 +37,22 @@ struct RenderCamera {
 
     float Width() const { return static_cast<float>(kVirtualWidth) / zoom; }
     float Height() const { return static_cast<float>(kViewHeight) / zoom; }
-    // 방 영역 왼쪽 위에서 잰 캔버스 좌표(배율이 곱해진 픽셀)의 월드 좌표
+    // 캔버스 좌표(배율이 곱해진 픽셀)의 월드 좌표
     float WorldX(float areaX) const { return x + areaX / zoom; }
     float WorldY(float areaY) const { return y + areaY / zoom; }
 };
 
+// 로직 카메라 한 축의 방 자르기. 방이 시야 이상이면 pos 를 방 안으로 자르고, 시야보다 작으면(세로로 낮은 방) 방 아래끝을 화면 아래끝에
+// 맞춘 자리(음수)다. 그래서 낮은 방은 위쪽 방 밖이 보이고 그 자리를 HUD 가 덮는다
+float CameraRoomAxis(float pos, float roomSize, float viewSize);
+
 // LoomZero 카메라. 로직 카메라(정수 픽셀. 잡몹이 사는 범위와 샷이 사라지는 화면을 정한다)와, 그리기만 바꾸는 연출 카메라(배율·초점 보간)를 갖는다.
 // 로직 카메라의 목표는 몸통 가운데에 가로 선행 오프셋(Lead)을 더한 점을 화면 가운데에 두고, 몸통 가운데가 든 고정 구역(Room::cameraLocks)이 있으면
-// 축마다 그 안으로 자른 뒤(구역이 화면보다 작은 축은 구역 가운데에 화면 가운데를 둔다) 방 밖을 비추지 않게 자른 자리다. 방과 문 전환 상태는 World 가 인자로 넘긴다
+// 축마다 그 안으로 자른 뒤(구역이 화면보다 작은 축은 구역 가운데에 화면 가운데를 둔다) 방 밖을 비추지 않게 자른 자리다(방이 시야보다 낮으면
+// 방 아래끝을 화면 아래끝에 맞춘다, CameraRoomAxis). 방과 문 전환 상태는 World 가 인자로 넘긴다
 class CameraRig {
 public:
-    // 로직 카메라. 캔버스 왼쪽 끝·방 영역 맨 위에 오는 월드 정수 픽셀이다
+    // 로직 카메라. 캔버스 왼쪽 끝·맨 위에 오는 월드 정수 픽셀이다
     int X() const { return x_; }
     int Y() const { return y_; }
     // 로직 카메라를 그대로 정한다(문 전환 스크롤). 고정 구역 상태는 건드리지 않는다
@@ -85,7 +90,8 @@ public:
     // 배율이나 초점이 옮겨지는 중인지
     bool Moving() const { return !zoom_.Done() || !focusWeight_.Done() || !focusX_.Done() || !focusY_.Done(); }
     // 지금 그리기 카메라. scrolling(문 전환 스크롤 중)이 아니면 축마다 지금 방 current 가 보이는 폭보다 넓으면 방 밖을 비추지 않게 자르고,
-    // 좁으면 방을 가운데 둔다. 배율 1 이고 초점이 없으면 로직 카메라 그대로다
+    // 좁으면 가로는 방을 가운데 두고 세로는 방 아래끝을 화면 아래끝에 맞춘다(배율 1 의 로직 카메라와 이어지게). 배율 1 이고 초점이 없으면
+    // 로직 카메라 그대로다
     RenderCamera View(const Room& current, bool scrolling) const;
 
 private:

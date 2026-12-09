@@ -422,9 +422,11 @@ inline const loomzero::Room* FindRoom(const loomzero::World& world, std::string_
     return nullptr;
 }
 
-// 카메라 한 축의 규칙: 몸통 가운데를 화면 가운데에 두고 방 밖을 비추지 않게 자른 뒤 정수 픽셀로 반올림한다
+// 카메라 한 축의 규칙: 몸통 가운데를 화면 가운데에 두고 방 밖을 비추지 않게 자른 뒤(방이 시야보다 낮으면 방 아래끝을 화면 아래끝에
+// 맞춘다) 정수 픽셀로 반올림한다
 inline int ExpectedCamera(float center, float roomSize, float viewSize) {
-    return framework::SnapToPixel(std::clamp(center - viewSize * 0.5f, 0.0f, std::max(0.0f, roomSize - viewSize)));
+    const float pos = center - viewSize * 0.5f;
+    return framework::SnapToPixel(roomSize >= viewSize ? std::clamp(pos, 0.0f, roomSize - viewSize) : roomSize - viewSize);
 }
 
 // 플레이어 몸통 가운데를 첫 잡몹 몸통 가운데에 맞추고 발을 잡몹 발 높이에 둔다
