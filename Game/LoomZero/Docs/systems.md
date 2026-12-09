@@ -20,7 +20,7 @@
 | 타깃 | 파일 | 내용 |
 |---|---|---|
 | `loomzero_sim` | `Room.*`, `Entities.h`(엔티티 값 구조체), `World.h`·`World.cpp`(읽기·틱 진행·조회), `WorldPhysics.cpp`(몸통 물리·지형 판정·기믹 이동과 태우기), `WorldCombat.cpp`(샷·베기·피격), `WorldRooms.cpp`(문 전환·잡몹 정리와 스폰·기믹 띄우기와 지우기), `WorldDev.cpp`(테스트·디버그 패널·연습 방용 API, 개발 구성 전용), `WorldHost.cpp`(호스트 등록), `WorldInternal.h`(분할 파일 공용 도우미), `Feedback.*`(폭발·불꽃·먼지·잔상·효과음·색수차·흔들림·히트스톱), `CameraRig.*`(화면 크기, 로직·연출 카메라), `CharacterAnim.*`, `Sound.*`, `Tuning.h`(튜닝 구조체와 전역 저장소), `TuningData.*`(튜닝 필드 표, `Data/tuning.json` 읽기·쓰기), `DevVars.*`(개발 변수 표, `dev.cfg`·`--set`) | 헤드리스 시뮬레이션(효과음 레시피 포함). 테스트 실행 파일 `loom_tests_loomzero`(`Tests/LoomZeroTests.cpp`)도 링크한다 |
-| `loom_loomzero` | `Main.cpp`, `Renderer.*`, `Art.*`, `AtlasLayout.h` | 데스크톱 실행 파일, 웹 페이지(`loom_loomzero.html`), 안드로이드 공유 라이브러리(`loomzero` 플레이버, 앱 ID `com.loom.loomzero`) |
+| `loom_loomzero` | `Main.cpp`, `Controls.h`, `Renderer.*`, `Art.*`, `AtlasLayout.h` | 데스크톱 실행 파일, 웹 페이지(`loom_loomzero.html`), 안드로이드 공유 라이브러리(`loomzero` 플레이버, 앱 ID `com.loom.loomzero`) |
 | `loom_loomzero_capture` | `Capture.cpp`(main·장면 고르기·장면 스크립트의 턴·Step 진행·시트 조립), `CaptureScript.*`(장면 스크립트 호스트 `SceneHost`와 Step 전후 측정), `CaptureScenes/`(장면 스크립트 `*.loom`·고정 방 `Rooms/*.txt`·캡처 호스트 매니페스트, 아래 "캡처 장면 스크립트"), `Renderer.*`, `Art.*` | 개발 구성 전용(테스트 `loom_tests_loomzero` 도 같다, [`build.md`](../../../Docs/build.md) 구성). 숨긴 창에서 정해진 입력으로 월드를 돌려 정해진 틱의 화면을 PNG 시트로 남긴다. 게임과 같은 HDR 캔버스·블룸과 UI 레이어로 그리고 화면 배율(`kFrameScale`)에서 최종 패스를 거친 화면을 찍는다. 사용은 `loom_loomzero_capture [장면] <출력.png>` 이다. 장면은 장면 스크립트에서 찾고, 모르는 장면이면 장면 스크립트 이름을 보이고 종료 코드 2 로 끝난다. 장면은 아래와 같다 |
 
 캡처 장면:
@@ -571,15 +571,17 @@ self 동사는 `framework::BindSelf`, 속성은 `framework::BindObjectProperty` 
 
 ## 입력과 개발 기능
 
-| 동작 | 키보드 | 패드 | 터치 | 입력 |
+키보드·마우스·패드 배치는 `Controls.h` 의 `ControlBindings` 이고 `Main.cpp` 가 `AppConfig::bindings` 로 넘긴다.
+
+| 동작 | 키보드·마우스 | 패드 | 터치 | 입력 |
 |---|---|---|---|---|
 | 좌우 이동 | 방향키·A/D | 왼쪽 면 버튼·스틱(반 이상 기울여야 달린다) | 왼쪽 이동 스틱(좌우 우선) | `moveX` |
-| 점프 | Z·Space·마우스 왼쪽 | A | A | `Button::Action` |
+| 점프 | Z·Space | A | A | `Button::Action` |
 | 샷(누르고 있으면 충전, 떼면 차지샷) | X·마우스 오른쪽 | B | B | `Button::Secondary` |
 | 대시 | C·왼쪽 Shift·왼쪽 Ctrl | X·RB | C | `Button::Roll` |
-| 베기(누르고 있으면 세이버 충전, 떼면 차지 베기) | V·E | Y | S | `Button::Skill` |
+| 베기(누르고 있으면 세이버 충전, 떼면 차지 베기) | V·E·마우스 왼쪽 | Y | S | `Button::Skill` |
 
-- 아래(방향키·S·스틱)를 누른 채 점프하면 원웨이 발판에서 내려간다. 처음부터(R), 일시정지(P·Esc, 패드 Start, 안드로이드 뒤로 가기, 터치 II), 음소거(M, 저장 파일에 남는다). 마우스 버튼은 터치 조작을 띄우지 않았고 디버그 UI 가 마우스를 쓰지 않을 때만 읽는다. 터치 조작은 안드로이드와 웹(첫 터치부터)에서 띄운다
+- 아래(방향키·S·스틱)를 누른 채 점프하면 원웨이 발판에서 내려간다. 처음부터(R), 일시정지(P·Esc, 패드 Start, 안드로이드 뒤로 가기, 터치 II), 음소거(M, 저장 파일에 남는다). 마우스 버튼은 터치 조작을 띄우지 않았고 디버그 UI 가 마우스를 쓰지 않을 때만 읽는다(디버그 패널의 클릭 스폰을 켠 동안에는 캔버스 클릭도 패널이 쓴다). 터치 조작은 안드로이드와 웹(첫 터치부터)에서 띄운다
 - 데스크톱에서는 F5 를 누르거나 `Scripts/`·`Rooms/`·`Assets/` 파일이 바뀌면 튜닝까지 모두 다시 읽는다(캐릭터 시트와 그림도 다시 읽는다). 방 묶음이 그대로면 진행을 두고 스크립트만 바꾼다(`ReloadScripts`: 플레이어 몸통은 두고 인스턴스를 새로 띄우며, 잡몹은 범위 안 스폰 지점에서 새로 띄운다). `Data/` 파일만 바뀌면 따로 살피는 `HotReload` 가 튜닝만 다시 읽어(`Reloaded tuning` 로그) 스크립트 인스턴스를 다시 띄우지 않는다. 몸 크기·`playerMaxHp` 는 다시 시작할 때, 잡몹 크기는 새로 띄울 때 먹는다. 읽기에 실패하면 돌던 상태를 두고 화면 아래에 오류를 띄운다(튜닝 오류를 먼저)
 - 디버그 패널(`DebugUi.h`·`.cpp`, 데스크톱 개발 구성, F1·`` ` ``): 공통 Loom / Time·Render 탭 앞에 게임 탭 셋을 더한다. 모든 탭 맨 위에 `Go to Practice Room` 버튼이 있다(`FindRoomIndex("Practice")`, 방이 없으면 비활성, 이미 그 방이어도 입구로 다시 옮긴다)
   - Practice: 방 이동(목록 콤보), 잡몹 띄우기(`SpawnGlyphs` 표의 스크립트 콤보, 플레이어 앞 거리 슬라이더, 클릭 스폰: 패널 밖 캔버스 클릭 자리를 그리기 카메라(`ViewCamera`)로 월드에 옮겨 발 높이로 쓴다), 살아 있는 잡몹 목록(체력 슬라이더 `SetMobHp`, `KillMobAt` 은 무적과 상관없이 쓰러뜨린다), Kill All·Despawn All, Toggles(개발 변수 `Toggles` 묶음 한 줄과 Hitboxes(`RenderOverlay::hitBoxes`) 토글), Camera(로직 카메라 자리·선행 오프셋·지금 고정 구역·섞는 중 표시, 배율 슬라이더, 로직 화면 테두리 `RenderOverlay::logicFrame`(고정 구역 사각형 포함), 연출 미리 보기: 축소에서 들어오기·보스(없으면 플레이어) 당겨 보기·되돌리기), Dummy(개발 변수 `Dummy` 묶음), DPS 계기판(`DamageLog` 를 현재 게임 틱 기준 1·5·15초 창으로 출처별 합산, Clear). 개발 변수는 표 순서대로 변수 이름을 위젯 이름으로 그린다(Bool 체크박스, Int·Float 는 표 범위로 자르는 드래그, Enum 콤보, 설명 툴팁)

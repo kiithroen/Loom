@@ -28,7 +28,7 @@
 | 타깃 | 파일 | 내용 |
 |---|---|---|
 | `sideview_sim` | `Room.*`, `World.*`, `WorldHost.cpp`, `CharacterAnim.*`, `Tuning.h` | 헤드리스 시뮬레이션. 테스트(`Tests/SideviewTests.cpp`)도 링크한다 |
-| `loom_sideview` | `Main.cpp`, `Renderer.*`, `Art.*`, `AtlasLayout.h` | 데스크톱 실행 파일, 웹 페이지(`loom_sideview.html`), 안드로이드 공유 라이브러리(`sideview` 플레이버) |
+| `loom_sideview` | `Main.cpp`, `Controls.h`, `Renderer.*`, `Art.*`, `AtlasLayout.h` | 데스크톱 실행 파일, 웹 페이지(`loom_sideview.html`), 안드로이드 공유 라이브러리(`sideview` 플레이버) |
 | `loom_sideview_capture` | `Capture.cpp`, `Renderer.*` | 숨긴 창에서 정해진 입력으로 월드를 돌려 정해진 틱의 화면을 PNG 시트로 남긴다. 게임과 같은 HDR 캔버스·블룸과 UI 레이어로 그리고 화면 배율(`kFrameScale`)에서 최종 패스를 거친 화면을 찍는다. 기본 장면은 시작 방부터 오른쪽으로 달리고(막히면 점프·벽점프, 정해진 틱에 대시, 틈틈이 샷과 한 번의 차지샷, 문을 지나 다음 방으로), `boss` 장면은 보스 방 입구에서 제자리 샷을 쏘다가 보스가 다가오면 뛰고 정해진 틱에 보스를 쓰러뜨리며, `slide` 장면은 슬라이드를 얻은 채 시작점에서 왼쪽으로 달리다 한 칸 높이 통로 앞에서 미끄러져 `Vault` 로 가고, `hurt` 장면은 시작점에서 샷 없이 오른쪽으로 달려 잡몹과 부딪힌 뒤 처음 맞은 틱부터 정해진 틱 뒤의 화면(피격 색수차가 줄어드는 모습)을 찍고, `ram` 장면은 보스 방에서 걷는 보스 바로 앞에 플레이어를 세워 두어 보스가 처음 뿔로 찌르는 동안 프레임이 바뀌거나 플레이어가 맞은 틱을 판정 테두리(`RenderOverlay::hitBoxes`: 몸통은 초록, 켜진 공격 상자는 빨강)와 함께 찍는다 |
 
 - 에셋은 `Scripts/**/*.loom`, `Rooms/*.ldtk`(LDtk 프로젝트, 아래 "방 데이터"), `Assets/atlas.png`·`Assets/tileset.png`, 캐릭터 시트 `Assets/<이름>.png`·`Assets/<이름>.json` 이다(아래 "아트"). Aseprite 원본 `Sprites/*.aseprite` 는 싣지 않는다. 실행 파일은 `Rooms/` 의 `*.ldtk` 를 파일 이름 순서로 읽어 파일마다 레벨 순서대로 방을 이어 한 묶음으로 쓰고, 시작점이 있는 방에서 시작한다. 웹은 세 폴더를 가상 파일 시스템의 `/Scripts`·`/Rooms`·`/Assets` 에 미리 싣고, 안드로이드는 빌드 때 APK 에 복사한 `manifest.txt` 목록 순서대로 읽는다. 실행 파일은 세 플랫폼 모두 같은 코드로 `GameAssetRoot` 아래 폴더를 `framework::ReadAssetFolder` 로 읽는다
@@ -276,9 +276,9 @@ self 동사는 `framework::BindSelf`, 속성은 `framework::BindObjectProperty` 
 
 ## 입력과 개발 기능
 
-- 좌우 이동(방향키·A/D·스틱, 스틱은 반 이상 기울여야 달린다), 점프(Space·Z, `Button::Action`), 대시(Shift·C·Ctrl, `Button::Roll`), 샷(X·마우스 오른쪽 버튼·패드 오른쪽 면 버튼, `Button::Secondary`. 누르고 있다 떼면 차지샷), 아래(방향키·S·스틱. 누른 채 대시하면 슬라이드), 처음부터(R), 일시정지(P·Esc). 안드로이드와 웹(첫 터치부터)은 화면 터치 조작을 띄운다: 왼쪽 이동 스틱(좌우 우선이라 수평에서 60도 안은 좌우만, 거의 수직으로 내려야 아래), A 점프, B 샷, C 대시, II 일시정지. S 는 프로파일러를 켰을 때만 보인다
+- 키보드·마우스·패드 배치는 `Controls.h`(`ControlBindings`, `AppConfig::bindings`)다. 좌우 이동(방향키·A/D·패드 방향 버튼·왼쪽 스틱, 스틱은 반 이상 기울여야 달린다), 점프(Space·Z·마우스 왼쪽·패드 A, `Button::Action`), 대시(왼쪽 Shift·C·왼쪽 Ctrl·패드 X·RB, `Button::Roll`), 샷(X·마우스 오른쪽·패드 B, `Button::Secondary`. 누르고 있다 떼면 차지샷), 아래(방향키·S·패드 방향 버튼·스틱. 누른 채 대시하면 슬라이드), 처음부터(R), 일시정지(P·Esc·패드 Start·안드로이드 뒤로 가기). 안드로이드와 웹(첫 터치부터)은 화면 터치 조작을 띄운다: 왼쪽 이동 스틱(좌우 우선이라 수평에서 60도 안은 좌우만, 거의 수직으로 내려야 아래), A 점프, B 샷, C 대시, II 일시정지. S 는 프로파일러를 켰을 때만 보인다
 - 데스크톱에서는 F5 를 누르거나 `Scripts/`·`Rooms/`·`Assets/` 파일이 바뀌면 다시 읽는다(캐릭터 시트와 그림도 다시 읽는다). 방 묶음이 그대로면 진행을 두고 스크립트만 바꾼다(`ReloadScripts`: 플레이어 몸통은 두고 인스턴스를 새로 띄우며, 잡몹은 범위 안 스폰 지점에서 새로 띄운다). 읽기에 실패하면 돌던 상태를 두고 화면 아래에 오류를 띄운다
-- 프로파일러([`profiler.md`](profiler.md))를 켜 두면 스킬 버튼(`Skill`: E·V, 프로파일러를 켜야 보이는 터치 S)이 지금 화면에서 설 수 있는 빈칸(바로 아래가 고체·원웨이)을 왼쪽 위부터 돌아가며 Walker 를 `kStressSpawn` 마리 띄운다(부하 시험, `World::SpawnStressMobs`). 상한을 보지 않고 스폰 지점에 묶이지 않아서, 범위 밖으로 걸어 나가면 지워진 뒤 다시 나오지 않는다
+- 프로파일러([`profiler.md`](profiler.md))를 켜 두면 스킬 버튼(`Skill`: E·V·패드 Y, 프로파일러를 켜야 보이는 터치 S)이 지금 화면에서 설 수 있는 빈칸(바로 아래가 고체·원웨이)을 왼쪽 위부터 돌아가며 Walker 를 `kStressSpawn` 마리 띄운다(부하 시험, `World::SpawnStressMobs`). 상한을 보지 않고 스폰 지점에 묶이지 않아서, 범위 밖으로 걸어 나가면 지워진 뒤 다시 나오지 않는다
 
 ### 프로파일러 구역
 

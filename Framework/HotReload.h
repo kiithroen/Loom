@@ -12,8 +12,8 @@ namespace framework {
 
 #if !defined(__ANDROID__) && !defined(__EMSCRIPTEN__)
 
-// 틱마다 Update 를 부르면 F5(Button::Reload)를 눌렀거나, pollTicks 틱마다 살핀 폴더의 파일이 바뀌었을 때 true 를 돌려준다.
-// 무엇을 다시 읽고 실패하면 무엇을 남길지는 게임이 정한다. 웹·안드로이드 판은 에셋이 묶여 있어 늘 false 다(아래)
+// 틱마다 Update 를 부르면 Button::Reload 를 눌렀거나(키는 게임 바인딩 표가 정한다), pollTicks 틱마다 살핀 폴더의 파일이 바뀌었을 때
+// true 를 돌려준다. 무엇을 다시 읽고 실패하면 무엇을 남길지는 게임이 정한다. 웹·안드로이드 판은 에셋이 묶여 있어 늘 false 다(아래)
 class HotReload {
 public:
     explicit HotReload(int pollTicks = 30) : pollTicks_(pollTicks > 0 ? pollTicks : 1) {}
@@ -25,7 +25,7 @@ public:
         bool reload = input.IsPressed(Button::Reload);
         if (++ticks_ >= pollTicks_) {
             ticks_ = 0;
-            // 폴링은 F5 와 관계없이 기준을 새로 잡도록 늘 부른다
+            // 폴링은 Reload 누름과 관계없이 기준을 새로 잡도록 늘 부른다
             reload = watcher_.Poll() || reload;
         }
         return reload;

@@ -216,6 +216,49 @@ TouchFrame ReadTouchFrame() {
     return frame;
 }
 
+// 바인딩 표의 장치 코드(Framework/InputBindings.h)는 raylib 값을 그대로 쓴다
+#define LOOM_CHECK_KEY(name, raylibName, value) \
+    static_assert(static_cast<int>(Key::name) == KEY_##raylibName, "Key::" #name " 가 raylib 값과 다르다");
+#define LOOM_CHECK_MOUSE(name, raylibName, value) \
+    static_assert(static_cast<int>(Mouse::name) == MOUSE_BUTTON_##raylibName, "Mouse::" #name " 가 raylib 값과 다르다");
+#define LOOM_CHECK_PAD(name, raylibName, value) \
+    static_assert(static_cast<int>(Pad::name) == GAMEPAD_BUTTON_##raylibName, "Pad::" #name " 가 raylib 값과 다르다");
+LOOM_INPUT_KEYS(LOOM_CHECK_KEY)
+LOOM_INPUT_MOUSE_BUTTONS(LOOM_CHECK_MOUSE)
+LOOM_INPUT_PAD_BUTTONS(LOOM_CHECK_PAD)
+#undef LOOM_CHECK_KEY
+#undef LOOM_CHECK_MOUSE
+#undef LOOM_CHECK_PAD
+
+// ReadBindings 에 넘기는 raylib 장치 읽기(InputDevices). 패드는 0번만 본다
+struct RaylibDevices {
+    ButtonEdges KeyState(Key key) const {
+        const int k = static_cast<int>(key);
+        return {IsKeyDown(k), IsKeyPressed(k), IsKeyReleased(k)};
+    }
+    ButtonEdges MouseState(Mouse button) const {
+        const int b = static_cast<int>(button);
+        return {IsMouseButtonDown(b), IsMouseButtonPressed(b), IsMouseButtonReleased(b)};
+    }
+    bool PadAvailable() const { return IsGamepadAvailable(0); }
+    ButtonEdges PadState(Pad button) const {
+        const int b = static_cast<int>(button);
+        return {IsGamepadButtonDown(0, b), IsGamepadButtonPressed(0, b), IsGamepadButtonReleased(0, b)};
+    }
+    StickTilt PadStickTilt(PadStick stick) const {
+        switch (stick) {
+            case PadStick::Left:
+                return {GetGamepadAxisMovement(0, GAMEPAD_AXIS_LEFT_X), GetGamepadAxisMovement(0, GAMEPAD_AXIS_LEFT_Y)};
+            case PadStick::Right:
+                return {GetGamepadAxisMovement(0, GAMEPAD_AXIS_RIGHT_X), GetGamepadAxisMovement(0, GAMEPAD_AXIS_RIGHT_Y)};
+            case PadStick::None:
+                break;
+        }
+        return {};
+    }
+};
+static_assert(InputDevices<RaylibDevices>);
+
 // round 면 둥근 버튼(TouchButtonContains), 아니면 네모 안을 본다. skipId 가 있으면 그 손가락은 보지 않는다(이동 스틱이 잡은 손가락)
 bool AnyPointerOnButton(std::span<const TouchPoint> points, Rectangle button, bool round, std::optional<int> skipId) {
     for (const TouchPoint& p : points) {
@@ -691,7 +734,8 @@ struct AppState {
             const bool blockKeyboard = hooks.shouldBlockKeyboard && hooks.shouldBlockKeyboard();
             const bool blockMouse = consumedMouse || (hooks.shouldBlockMouse && hooks.shouldBlockMouse());
             InputState frame =
-                PollInput(touchOverlayActive, !blockKeyboard, !blockMouse, ActiveTouchControls(), &touchStick, &touchTaps);
+                PollInput(config.bindings, touchOverlayActive, !blockKeyboard, !blockMouse, ActiveTouchControls(), &touchStick,
+                          &touchTaps);
             if (touchOverlayActive) {
                 if (touchTaps.Tapped()) {
                     const TouchVec at = touchTaps.TapPos();
@@ -1015,72 +1059,10 @@ bool TouchButtonContains(Rectangle button, Vector2 point) {
     return CheckCollisionPointCircle(point, {button.x + r, button.y + button.height * 0.5f}, r * 1.15f);
 }
 
-InputState PollInput(bool touchOverlay, bool readKeyboard, bool readMouse, const TouchControls& touch, TouchStick* stick,
-                     TouchTaps* taps) {
-    InputState state{};
-    if (readKeyboard) {
-        if (IsKeyDown(KEY_A) || IsKeyDown(KEY_LEFT)) state.moveX -= 1.0f;
-        if (IsKeyDown(KEY_D) || IsKeyDown(KEY_RIGHT)) state.moveX += 1.0f;
-        if (IsKeyDown(KEY_W) || IsKeyDown(KEY_UP)) state.moveY -= 1.0f;
-        if (IsKeyDown(KEY_S) || IsKeyDown(KEY_DOWN)) state.moveY += 1.0f;
-    }
-
-    auto readKey = [&](Button b, KeyboardKey k1, KeyboardKey k2 = KEY_NULL) {
-        if (!readKeyboard) {
-            return;
-        }
-        uint32_t m = Mask(b);
-        if (IsKeyDown(k1) || (k2 != KEY_NULL && IsKeyDown(k2))) state.down |= m;
-        if (IsKeyPressed(k1) || (k2 != KEY_NULL && IsKeyPressed(k2))) state.pressed |= m;
-        if (IsKeyReleased(k1) || (k2 != KEY_NULL && IsKeyReleased(k2))) state.released |= m;
-    };
-
-    readKey(Button::Action, KEY_SPACE, KEY_Z);
-    readKey(Button::Secondary, KEY_X);
-    readKey(Button::Roll, KEY_LEFT_SHIFT, KEY_C);
-    readKey(Button::Roll, KEY_LEFT_CONTROL);
-    if (!touchOverlay && readMouse) {
-        auto readMouseButton = [&](Button b, MouseButton mb) {
-            uint32_t m = Mask(b);
-            if (IsMouseButtonDown(mb)) state.down |= m;
-            if (IsMouseButtonPressed(mb)) state.pressed |= m;
-            if (IsMouseButtonReleased(mb)) state.released |= m;
-        };
-        readMouseButton(Button::Action, MOUSE_BUTTON_LEFT);
-        readMouseButton(Button::Secondary, MOUSE_BUTTON_RIGHT);
-    }
-    readKey(Button::Skill, KEY_E, KEY_V);
-    readKey(Button::Reset, KEY_R);
-    readKey(Button::Reload, KEY_F5);
-    readKey(Button::Pause, KEY_P, KEY_ESCAPE);
-    readKey(Button::Pause, KEY_BACK);  // 안드로이드 뒤로 가기. raylib 이 OS 에 넘기지 않고 키로만 남긴다
-    readKey(Button::Debug, KEY_F3);
-    readKey(Button::Mute, KEY_M);
-
-    if (IsGamepadAvailable(0)) {
-        float gx = GetGamepadAxisMovement(0, GAMEPAD_AXIS_LEFT_X);
-        float gy = GetGamepadAxisMovement(0, GAMEPAD_AXIS_LEFT_Y);
-        if (std::abs(gx) > 0.25f) state.moveX += gx;
-        if (std::abs(gy) > 0.25f) state.moveY += gy;
-        if (IsGamepadButtonDown(0, GAMEPAD_BUTTON_LEFT_FACE_LEFT)) state.moveX -= 1.0f;
-        if (IsGamepadButtonDown(0, GAMEPAD_BUTTON_LEFT_FACE_RIGHT)) state.moveX += 1.0f;
-        if (IsGamepadButtonDown(0, GAMEPAD_BUTTON_LEFT_FACE_UP)) state.moveY -= 1.0f;
-        if (IsGamepadButtonDown(0, GAMEPAD_BUTTON_LEFT_FACE_DOWN)) state.moveY += 1.0f;
-
-        auto readPad = [&](Button b, GamepadButton gb) {
-            uint32_t m = Mask(b);
-            if (IsGamepadButtonDown(0, gb)) state.down |= m;
-            if (IsGamepadButtonPressed(0, gb)) state.pressed |= m;
-            if (IsGamepadButtonReleased(0, gb)) state.released |= m;
-        };
-        readPad(Button::Action, GAMEPAD_BUTTON_RIGHT_FACE_DOWN);
-        readPad(Button::Secondary, GAMEPAD_BUTTON_RIGHT_FACE_RIGHT);
-        readPad(Button::Roll, GAMEPAD_BUTTON_RIGHT_FACE_LEFT);
-        // RB 도 Roll 이다. 면 버튼으로 충전을 쥔 채 오른손 엄지를 떼지 않고 구르기·대시를 쓸 수 있게 한다
-        readPad(Button::Roll, GAMEPAD_BUTTON_RIGHT_TRIGGER_1);
-        readPad(Button::Skill, GAMEPAD_BUTTON_RIGHT_FACE_UP);
-        readPad(Button::Pause, GAMEPAD_BUTTON_MIDDLE_RIGHT);
-    }
+InputState PollInput(const InputBindings& bindings, bool touchOverlay, bool readKeyboard, bool readMouse, const TouchControls& touch,
+                     TouchStick* stick, TouchTaps* taps) {
+    // 터치 오버레이가 켜져 있으면 데스크톱 마우스 왼쪽은 터치 점이므로(ReadTouchFrame) 마우스 버튼을 표대로 읽지 않는다
+    InputState state = ReadBindings(bindings, RaylibDevices{}, readKeyboard, readMouse && !touchOverlay);
 
     if (touchOverlay) {
         const TouchLayout layout = ComputeTouchLayout(GetScreenWidth(), GetScreenHeight(), DisplayScale());
@@ -1332,7 +1314,7 @@ int RunApp(const AppConfig& config, AppHooks hooks) {
             return 1;
         }
     }
-    SetExitKey(KEY_NULL);  // ESC 는 Pause 다. raylib 기본값이면 ESC 가 창을 닫는다
+    SetExitKey(KEY_NULL);  // ESC 는 게임이 바인딩 표로 쓴다. raylib 기본값이면 ESC 가 창을 닫는다
     InitAudioDevice();
     LoadDebugFont();
 #ifndef __EMSCRIPTEN__

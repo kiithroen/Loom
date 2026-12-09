@@ -17,8 +17,10 @@
 #include "Framework/WorldSpace.h"
 #include "Game/SideView/AtlasLayout.h"
 #include "Game/SideView/CharacterAnim.h"
+#include "Game/SideView/Controls.h"
 #include "Game/SideView/Tuning.h"
 #include "Game/SideView/World.h"
+#include "InputTestSupport.h"
 #include "Loom/RuntimeTools.h"
 #include "TestSupport.h"
 
@@ -4126,6 +4128,17 @@ bool RunScriptSeedTest(std::string& reason) {
     return NoRuntimeErrors(world.RuntimeErrors(), reason);
 }
 
+
+// 조작 배치 표가 샘플 게임 셋의 배치(input_test::SampleLayout)와 같은지
+bool RunControlBindingsTest(std::string& reason) {
+    const std::string diff = input_test::FirstDifference(sideview::ControlBindings(), input_test::SampleLayout());
+    if (!diff.empty()) {
+        reason = "샘플 배치와 다른 칸: " + diff;
+        return false;
+    }
+    return true;
+}
+
 }  // namespace
 
 void RunSideviewTests(int& passed, int& failed) {
@@ -4184,4 +4197,5 @@ void RunSideviewTests(int& passed, int& failed) {
     RunTest("Sideview/anim_verb_errors", RunAnimVerbErrorsTest, passed, failed);
     RunTest("Sideview/turret_open_anim", RunTurretOpenAnimTest, passed, failed);
     RunTest("Sideview/script_seed", RunScriptSeedTest, passed, failed);
+    RunTest("Sideview/control_bindings", RunControlBindingsTest, passed, failed);
 }

@@ -18,6 +18,7 @@
 #include "Framework/Profiler.h"
 #include "Framework/ScriptCounters.h"
 #include "Art.h"
+#include "Controls.h"
 #include "DebugUi.h"
 #include "DevVars.h"
 #include "Loom/RuntimeTools.h"
@@ -200,7 +201,9 @@ int main(int argc, char** argv) {
     config.virtualHeight = loomzero::kVirtualHeight;
     config.uiScale = loomzero::kUiScale;
     config.tickRate = framework::kTickRate;
-    // A 점프, B 샷(누르고 있으면 충전), C 대시, S 베기. 스틱은 좌우 우선이라 달리다 아래가 섞이지 않는다
+    // 키보드·마우스·패드 배치는 Controls.h 다(마우스 왼쪽 베기, 오른쪽 샷)
+    config.bindings = loomzero::ControlBindings();
+    // 터치는 A 점프, B 샷(누르고 있으면 충전), C 대시, S 베기. 스틱은 좌우 우선이라 달리다 아래가 섞이지 않는다
     config.touchButtons = framework::Mask(framework::Button::Action) | framework::Mask(framework::Button::Secondary) |
                           framework::Mask(framework::Button::Roll) | framework::Mask(framework::Button::Skill) |
                           framework::Mask(framework::Button::Pause);

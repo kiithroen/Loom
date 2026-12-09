@@ -12,8 +12,10 @@
 
 #include "Framework/WorldSpace.h"
 #include "Game/Survivor/Bench.h"
+#include "Game/Survivor/Controls.h"
 #include "Game/Survivor/Tuning.h"
 #include "Game/Survivor/World.h"
+#include "InputTestSupport.h"
 #include "TestSupport.h"
 
 namespace {
@@ -2031,6 +2033,17 @@ bool RunDirectorRunRulesTest(std::string& reason) {
     return true;
 }
 
+
+// 조작 배치 표가 샘플 게임 셋의 배치(input_test::SampleLayout)와 같은지
+bool RunControlBindingsTest(std::string& reason) {
+    const std::string diff = input_test::FirstDifference(survivor::ControlBindings(), input_test::SampleLayout());
+    if (!diff.empty()) {
+        reason = "샘플 배치와 다른 칸: " + diff;
+        return false;
+    }
+    return true;
+}
+
 }  // namespace
 
 void RunSurvivorTests(int& passed, int& failed) {
@@ -2078,4 +2091,5 @@ void RunSurvivorTests(int& passed, int& failed) {
     RunTest("Survivor/clear_run", RunClearRunTest, passed, failed);
     RunTest("Survivor/director_run_rules", RunDirectorRunRulesTest, passed, failed);
     RunTest("Survivor/script_seed", RunScriptSeedTest, passed, failed);
+    RunTest("Survivor/control_bindings", RunControlBindingsTest, passed, failed);
 }

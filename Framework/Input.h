@@ -1,9 +1,13 @@
 #pragma once
 
+#include <bit>
+#include <cstddef>
 #include <cstdint>
 
 namespace framework {
 
+// 공용 버튼. 이름은 터치 오버레이 자리(A·B·C·S·일시정지)를 따르고, 게임마다의 뜻과 키 배치는 게임이 정한다(Framework/InputBindings.h).
+// 비트 하나씩이고 새 버튼은 다음 비트에 더하며 kButtonCount 를 늘린다
 enum class Button : uint32_t {
     Action = 1u << 0,
     Secondary = 1u << 1,
@@ -16,7 +20,12 @@ enum class Button : uint32_t {
     Skill = 1u << 8,
 };
 
+inline constexpr size_t kButtonCount = 9;
+
 constexpr uint32_t Mask(Button b) { return static_cast<uint32_t>(b); }
+// 버튼의 비트 자리(0 ~ kButtonCount - 1). 버튼마다의 표(InputBindings::buttons)가 이 순서로 칸을 둔다
+constexpr size_t ButtonIndex(Button b) { return static_cast<size_t>(std::countr_zero(Mask(b))); }
+static_assert(ButtonIndex(Button::Skill) + 1 == kButtonCount, "마지막 버튼 비트와 kButtonCount 가 맞아야 한다");
 
 // 키보드·게임패드·터치 입력을 통합한 프레임/틱 단위 입력 상태
 struct InputState {

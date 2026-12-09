@@ -7,6 +7,7 @@
 
 #include "Art.h"
 #include "Audio.h"
+#include "Controls.h"
 #include "DebugUi.h"
 #include "DialogueLayout.h"
 #include "Framework/App.h"
@@ -94,6 +95,7 @@ int main(int argc, char** argv) {
     config.virtualWidth = game::kVirtualWidth;
     config.virtualHeight = game::kVirtualHeight;
     config.tickRate = framework::kTickRate;
+    config.bindings = game::ControlBindings();
     config.letterboxColor = game::palette::kVoid;
     config.crt = game::CrtLook();
 

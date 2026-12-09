@@ -15,6 +15,7 @@
 #include "Framework/Profiler.h"
 #include "Framework/ScriptCounters.h"
 #include "Art.h"
+#include "Controls.h"
 #include "Loom/RuntimeTools.h"
 #include "Renderer.h"
 #include "World.h"
@@ -103,6 +104,7 @@ int main(int argc, char** argv) {
     config.virtualHeight = sideview::kVirtualHeight;
     config.uiScale = sideview::kUiScale;
     config.tickRate = framework::kTickRate;
+    config.bindings = sideview::ControlBindings();
     // S 는 게임에서 쓰지 않고 프로파일러 부하 시험(Walker 띄우기)에만 보인다. 스틱은 좌우 우선이라 달리다 아래가 섞이지 않는다
     config.touchButtons = framework::Mask(framework::Button::Action) | framework::Mask(framework::Button::Secondary) |
                           framework::Mask(framework::Button::Roll) | framework::Mask(framework::Button::Pause);

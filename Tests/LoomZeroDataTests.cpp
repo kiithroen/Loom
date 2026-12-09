@@ -1,10 +1,13 @@
 // LoomZero 데이터 테스트: 방 연결·텍스트 방 오류·고정 구역·체크포인트, LDtk 방과 타일 레이어, 스프라이트 시트 읽기·태그·다시 읽기, 스크립트 애니메이션 동사, 스크립트 시드, 튜닝 데이터(표·읽기·쓰기),
-// 캡처 장면 스크립트(매니페스트로 컴파일·장면 이름·고정 방)
+// 캡처 장면 스크립트(매니페스트로 컴파일·장면 이름·고정 방), 조작 배치 표(마우스 왼쪽 베기, 나머지는 샘플 배치)
 
 #include <cctype>
+#include <format>
 #include <limits>
 #include <span>
 
+#include "Game/LoomZero/Controls.h"
+#include "InputTestSupport.h"
 #include "Loom/ScriptRuntime.h"
 #include "LoomZeroTestSupport.h"
 
@@ -1772,6 +1775,39 @@ bool RunCaptureSceneScriptsTest(std::string& reason) {
     return true;
 }
 
+
+// 마우스 왼쪽은 베기(Skill)이고 점프(Action)가 아니다. 표로 읽어도 왼쪽 클릭은 베기만 누르며, 마우스 밖의 키·패드는 샘플 배치와 같다
+bool RunControlBindingsTest(std::string& reason) {
+    using framework::Button;
+    using framework::Mouse;
+    const framework::InputBindings table = loomzero::ControlBindings();
+    auto has = [](const std::vector<Mouse>& buttons, Mouse button) { return std::find(buttons.begin(), buttons.end(), button) != buttons.end(); };
+    if (!has(table[Button::Skill].mouse, Mouse::Left)) {
+        reason = "마우스 왼쪽이 베기(Skill)에 없다";
+        return false;
+    }
+    if (has(table[Button::Action].mouse, Mouse::Left)) {
+        reason = "마우스 왼쪽이 점프(Action)에 있다";
+        return false;
+    }
+    input_test::FakeDevices devices;
+    devices.mouse[Mouse::Left] = input_test::kPressed;
+    const framework::InputState click = framework::ReadBindings(table, devices, true, true);
+    if (click.down != framework::Mask(Button::Skill) || click.pressed != framework::Mask(Button::Skill)) {
+        reason = std::format("마우스 왼쪽 클릭이 down {:#x} pressed {:#x} 를 냈다", click.down, click.pressed);
+        return false;
+    }
+    framework::InputBindings expected = input_test::SampleLayout();
+    expected[Button::Action].mouse = {};
+    expected[Button::Skill].mouse = {Mouse::Left};
+    const std::string diff = input_test::FirstDifference(table, expected);
+    if (!diff.empty()) {
+        reason = "마우스 말고 샘플 배치와 다른 칸: " + diff;
+        return false;
+    }
+    return true;
+}
+
 }  // namespace
 
 void RunLoomZeroDataTests(int& passed, int& failed) {
@@ -1802,4 +1838,5 @@ void RunLoomZeroDataTests(int& passed, int& failed) {
     RunTest("LoomZero/tuning_parse_errors", RunTuningParseErrorsTest, passed, failed);
     RunTest("LoomZero/tuning_zero_guard", RunTuningZeroGuardTest, passed, failed);
     RunTest("LoomZero/capture_scene_scripts", RunCaptureSceneScriptsTest, passed, failed);
+    RunTest("LoomZero/control_bindings", RunControlBindingsTest, passed, failed);
 }

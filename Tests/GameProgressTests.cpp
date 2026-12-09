@@ -16,6 +16,8 @@
 
 #include "Framework/FixedLoop.h"
 #include "Framework/Input.h"
+#include "Game/TopView/Controls.h"
+#include "InputTestSupport.h"
 #include "Loom/ScriptRuntime.h"
 #include "Loom/Compiler.h"
 #include "Loom/CompilerInternal.h"
@@ -2731,6 +2733,17 @@ bool RunGameStressSpawnTest(std::string& reason) {
     return true;
 }
 
+
+// 조작 배치 표가 샘플 게임 셋의 배치(input_test::SampleLayout)와 같은지
+bool RunGameControlBindingsTest(std::string& reason) {
+    const std::string diff = input_test::FirstDifference(game::ControlBindings(), input_test::SampleLayout());
+    if (!diff.empty()) {
+        reason = "샘플 배치와 다른 칸: " + diff;
+        return false;
+    }
+    return true;
+}
+
 }  // namespace
 
 void RunGameProgressTests(int& passed, int& failed) {
@@ -2756,4 +2769,5 @@ void RunGameProgressTests(int& passed, int& failed) {
     RunTest("Game/player_script", RunGamePlayerScriptTest, passed, failed);
     RunTest("Game/data_parsing", RunGameDataParsingTest, passed, failed);
     RunTest("Game/host_manifest_scripts", TestGameHostManifestScripts, passed, failed);
+    RunTest("Game/control_bindings", RunGameControlBindingsTest, passed, failed);
 }

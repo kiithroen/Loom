@@ -18,6 +18,7 @@
 #include "Loom/RuntimeTools.h"
 #include "Art.h"
 #include "Bench.h"
+#include "Controls.h"
 #include "Renderer.h"
 #include "Tuning.h"
 #include "World.h"
@@ -89,6 +90,7 @@ int main(int argc, char** argv) {
     config.virtualWidth = survivor::kVirtualWidth;
     config.virtualHeight = survivor::kVirtualHeight;
     config.tickRate = framework::kTickRate;
+    config.bindings = survivor::ControlBindings();
     // 확정(A)과 일시정지만 쓴다. S 는 프로파일러 부하 시험(좀비 띄우기)에만 보인다
     config.touchButtons = framework::Mask(framework::Button::Action) | framework::Mask(framework::Button::Pause);
     // 이동은 여덟 방향에 묶지 않고 스틱이 기운 쪽으로 간다

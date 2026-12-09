@@ -11,6 +11,7 @@
 
 #include "Framework/Crt.h"
 #include "Framework/Input.h"
+#include "Framework/InputBindings.h"
 #include "Framework/Options.h"
 #include "Framework/PostFx.h"
 #include "Framework/TouchStick.h"
@@ -21,7 +22,8 @@
 namespace framework {
 
 // 화면 터치 조작(왼쪽 이동 스틱과 A·B·C·S·일시정지 버튼) 표시 방식. OnFirstTouch 는 첫 터치가 들어온 뒤부터 켠다(웹 빌드 하나를 PC·모바일 브라우저가 함께 쓴다).
-// Auto 는 플랫폼 기본값이다: 안드로이드 On, 웹 OnFirstTouch, 데스크톱 Off. 켜져 있는 동안 마우스 버튼은 공격·가드로 읽지 않는다
+// Auto 는 플랫폼 기본값이다: 안드로이드 On, 웹 OnFirstTouch, 데스크톱 Off. 켜져 있는 동안 마우스 버튼은 바인딩 표대로 읽지 않는다
+// (데스크톱 마우스 왼쪽은 터치 점이다)
 enum class TouchOverlay { Off, On, OnFirstTouch, Auto };
 // 화면 터치 버튼이 있는 버튼(A·B·C·S·일시정지). 이동 스틱은 이동 축이라 여기에 없다
 inline constexpr uint32_t kTouchButtons = Mask(Button::Action) | Mask(Button::Secondary) | Mask(Button::Roll) |
@@ -39,6 +41,9 @@ struct AppConfig {
     // 데스크톱 첫 창의 화면 배율로 바라는 값. 실제 배율은 InitialWindowScale 이 UI 레이어와 모니터 크기를 보고 정한다
     int initialScale = 3;
     int tickRate = 60;
+    // 키보드·마우스·패드 바인딩 표(Framework/InputBindings.h). 게임이 준다. 비어 있으면 키보드·마우스·패드로는 아무 입력도 들어오지 않는다.
+    // 터치 조작과 프레임워크 개발 키(F2 프로파일러, F4·F8 프로파일러 조작, F11 전체 화면)는 표와 상관없다
+    InputBindings bindings;
     TouchOverlay touchOverlay = TouchOverlay::Auto;
     // 보이고 누를 수 있는 화면 터치 버튼(kTouchButtons 안의 비트). 이동 스틱은 늘 있다. 숨긴 버튼 자리는 비워 두고 다른 버튼을 옮기지 않는다
     uint32_t touchButtons = kTouchButtons;
@@ -191,13 +196,13 @@ TouchLayout ComputeTouchLayout(int screenW, int screenH, float displayScale);
 // 이웃 버튼의 누르는 자리끼리는 겹치지 않는다. 일시정지 버튼은 그린 네모 안이 누르는 자리다
 bool TouchButtonContains(Rectangle button, Vector2 point);
 
-// 키보드·마우스(터치 오버레이 포함)는 디버그 UI 가 잡고 있을 때 따로 끌 수 있다. 게임패드는 항상 읽는다.
-// 화면 터치 버튼은 touch 에 보이는 것만 읽는다. stick 이 있으면 터치 오버레이가 켜진 동안 이동 스틱을 갱신해 이동 축에 더하고,
+// 키보드·마우스·패드는 bindings 표대로 읽는다(ReadBindings). 키보드·마우스(터치 오버레이 포함)는 디버그 UI 가 잡고 있을 때 따로 끌 수
+// 있고, 게임패드는 항상 읽는다. 터치 오버레이가 켜져 있으면 마우스 버튼은 표대로 읽지 않는다. 화면 터치 버튼은 touch 에 보이는 것만 읽는다. stick 이 있으면 터치 오버레이가 켜진 동안 이동 스틱을 갱신해 이동 축에 더하고,
 // 스틱이 잡은 손가락으로는 버튼을 누르지 않는다. taps 가 있으면 터치 오버레이가 켜진 동안 갱신해 탭으로 잡은 손가락을 스틱·버튼에서
 // 뺀다. 탭 모드에서 새로 탭하면 Action 이 눌리고 탭한 손가락이 닿아 있는 동안 Action 이 눌려 있다. 탭 자리는 taps 에서 읽는다
 // (InputState::tapped 는 앱 루프가 캔버스 좌표로 바꿔 채운다). 스틱과 taps 는 프레임 사이에 손가락을 기억하므로 프레임마다 같은 것을 넘긴다
-InputState PollInput(bool touchOverlay, bool readKeyboard = true, bool readMouse = true, const TouchControls& touch = {},
-                     TouchStick* stick = nullptr, TouchTaps* taps = nullptr);
+InputState PollInput(const InputBindings& bindings, bool touchOverlay, bool readKeyboard = true, bool readMouse = true,
+                     const TouchControls& touch = {}, TouchStick* stick = nullptr, TouchTaps* taps = nullptr);
 // touch 에 보이는 화면 터치 버튼과 이동 스틱(탭 모드가 아닐 때)을 그린다. stick 이 손가락을 잡고 있으면 받침과 손잡이를 그 자리에,
 // 아니면 쉬는 자리에 그린다
 void DrawTouchOverlay(int screenW, int screenH, const TouchControls& touch = {}, const TouchStick* stick = nullptr);

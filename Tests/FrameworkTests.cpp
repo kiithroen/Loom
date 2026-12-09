@@ -7,7 +7,8 @@
 // framework::OptionsText 의 키=값 줄 규칙과 공통 옵션(GameOptions) 읽기·쓰기·마스터 볼륨 곡선, framework::OptionsMenu 의 줄·커서·값 바꾸기 규칙,
 // framework::FxPulse 의 센 쪽 우선·선형 감쇠와 framework::ScreenShake 의 결정적 오프셋 규칙,
 // 월드 좌표 규약 도우미(Framework/WorldSpace.h)의 반올림·칸 번호·틱 변환,
-// 화면 터치 스틱과 터치 탭 모드(framework::TouchTaps, InputState 의 탭 누적) 규칙을 확인한다
+// 화면 터치 스틱과 터치 탭 모드(framework::TouchTaps, InputState 의 탭 누적) 규칙,
+// 바인딩 표(framework::InputBindings)대로 키보드·마우스·패드를 읽는 framework::ReadBindings 를 확인한다
 
 #include <algorithm>
 #include <array>
@@ -26,6 +27,7 @@
 #include "Framework/HitShapes.h"
 #include "Framework/HotReload.h"
 #include "Framework/Input.h"
+#include "Framework/InputBindings.h"
 #include "Framework/ObjectTable.h"
 #include "Framework/Options.h"
 #include "Framework/OptionsMenu.h"
@@ -38,6 +40,7 @@
 #include "Framework/TouchStick.h"
 #include "Framework/TouchTaps.h"
 #include "Framework/WorldSpace.h"
+#include "InputTestSupport.h"
 #include "Loom/ScriptRuntime.h"
 #include "TestSupport.h"
 
@@ -1755,6 +1758,125 @@ bool RunInputStateTapTest(std::string& reason) {
     return true;
 }
 
+// 바인딩 표대로 읽은 InputState 가 키보드·마우스·패드 각각 표를 따르고, 끈 장치·없는 패드·묶지 않은 입력은 보지 않는지
+bool RunInputBindingsReadTest(std::string& reason) {
+    using framework::Button;
+    using framework::Key;
+    using framework::Mask;
+    using framework::Mouse;
+    using framework::Pad;
+    using input_test::FakeDevices;
+    using input_test::kHeld;
+    using input_test::kPressed;
+    using input_test::kReleased;
+
+    framework::InputBindings table;
+    table.left = {{Key::A}, {Pad::LeftFaceLeft}};
+    table.right = {{Key::D}, {Pad::LeftFaceRight}};
+    table.up = {{Key::W}, {Pad::LeftFaceUp}};
+    table.down = {{Key::S}, {Pad::LeftFaceDown}};
+    table.moveStick = framework::PadStick::Left;
+    table[Button::Action] = {{Key::Space}, {Mouse::Left}, {Pad::RightFaceDown}};
+    table[Button::Secondary] = {{Key::X}, {Mouse::Right}, {Pad::RightFaceRight}};
+    table[Button::Pause] = {{Key::P, Key::Escape}, {}, {Pad::MiddleRight}};
+    table[Button::Skill] = {{Key::E}};
+
+    const float outside = framework::kPadStickDeadZone + 0.1f;
+    const float inside = framework::kPadStickDeadZone * 0.8f;
+    struct Case {
+        const char* what;
+        FakeDevices devices;
+        bool keyboard = true;
+        bool mouse = true;
+        uint32_t down = 0;
+        uint32_t pressed = 0;
+        uint32_t released = 0;
+        float moveX = 0.0f;
+        float moveY = 0.0f;
+    };
+    const Case cases[] = {
+        {"키보드 키 누름", {.keys = {{Key::Space, kPressed}}}, true, true, Mask(Button::Action), Mask(Button::Action)},
+        {"목록의 두 번째 키", {.keys = {{Key::Escape, kPressed}}}, true, true, Mask(Button::Pause), Mask(Button::Pause)},
+        {"키 뗌", {.keys = {{Key::X, kReleased}}}, true, true, 0, 0, Mask(Button::Secondary)},
+        {"마지막 비트 버튼", {.keys = {{Key::E, kHeld}}}, true, true, Mask(Button::Skill)},
+        {"묶지 않은 키", {.keys = {{Key::Q, kPressed}, {Key::M, kPressed}}}},
+        {"키보드를 끄면 키를 보지 않는다", {.keys = {{Key::Space, kPressed}, {Key::A, kHeld}}}, false, true},
+        {"마우스 왼쪽", {.mouse = {{Mouse::Left, kPressed}}}, true, true, Mask(Button::Action), Mask(Button::Action)},
+        {"마우스 오른쪽 뗌", {.mouse = {{Mouse::Right, kReleased}}}, true, true, 0, 0, Mask(Button::Secondary)},
+        {"묶지 않은 마우스 버튼", {.mouse = {{Mouse::Middle, kPressed}}}},
+        {"마우스를 끄면 마우스를 보지 않는다", {.mouse = {{Mouse::Left, kPressed}}}, true, false},
+        {"패드 버튼", {.padButtons = {{Pad::RightFaceRight, kPressed}}, .pad = true}, true, true, Mask(Button::Secondary),
+         Mask(Button::Secondary)},
+        {"키보드·마우스를 꺼도 패드는 읽는다", {.padButtons = {{Pad::MiddleRight, kPressed}}, .pad = true}, false, false,
+         Mask(Button::Pause), Mask(Button::Pause)},
+        {"패드가 없으면 패드를 보지 않는다",
+         {.padButtons = {{Pad::RightFaceDown, kPressed}, {Pad::LeftFaceLeft, kHeld}}, .leftStick = {1.0f, 1.0f}}},
+        {"방향 키", {.keys = {{Key::A, kHeld}, {Key::W, kHeld}}}, true, true, 0, 0, 0, -1.0f, -1.0f},
+        {"같은 축 양쪽 키", {.keys = {{Key::A, kHeld}, {Key::D, kHeld}}}},
+        {"키보드와 패드 방향은 따로 더하고 자르지 않는다",
+         {.keys = {{Key::A, kHeld}}, .padButtons = {{Pad::LeftFaceLeft, kHeld}}, .pad = true}, true, true, 0, 0, 0, -2.0f},
+        {"데드존 안 스틱", {.pad = true, .leftStick = {inside, -inside}}},
+        {"데드존 밖 스틱", {.pad = true, .leftStick = {outside, -outside}}, true, true, 0, 0, 0, outside, -outside},
+        {"이동 스틱이 아닌 스틱", {.pad = true, .rightStick = {1.0f, 1.0f}}},
+    };
+    for (const Case& c : cases) {
+        const framework::InputState s = framework::ReadBindings(table, c.devices, c.keyboard, c.mouse);
+        if (s.down != c.down || s.pressed != c.pressed || s.released != c.released) {
+            reason = std::format("{}: down {:#x} pressed {:#x} released {:#x}, 기대 {:#x} {:#x} {:#x}", c.what, s.down, s.pressed, s.released,
+                                 c.down, c.pressed, c.released);
+            return false;
+        }
+        if (std::abs(s.moveX - c.moveX) > 1e-6f || std::abs(s.moveY - c.moveY) > 1e-6f) {
+            reason = std::format("{}: 이동 ({}, {}), 기대 ({}, {})", c.what, s.moveX, s.moveY, c.moveX, c.moveY);
+            return false;
+        }
+    }
+
+    // 이동 스틱 자리는 표가 정한다
+    const FakeDevices sticks{.pad = true, .leftStick = {outside, 0.0f}, .rightStick = {0.0f, outside}};
+    framework::InputBindings noStick = table;
+    noStick.moveStick = framework::PadStick::None;
+    const framework::InputState none = framework::ReadBindings(noStick, sticks, true, true);
+    if (none.moveX != 0.0f || none.moveY != 0.0f) {
+        reason = "moveStick 이 None 인데 스틱을 읽었다";
+        return false;
+    }
+    framework::InputBindings rightStick = table;
+    rightStick.moveStick = framework::PadStick::Right;
+    const framework::InputState right = framework::ReadBindings(rightStick, sticks, true, true);
+    if (right.moveX != 0.0f || right.moveY != outside) {
+        reason = std::format("오른쪽 스틱 표가 ({}, {}) 를 읽었다", right.moveX, right.moveY);
+        return false;
+    }
+    return true;
+}
+
+// 빈 표는 모든 키·마우스 버튼·패드 버튼을 누르고 스틱을 끝까지 기울여도 아무 버튼도, 이동도 내지 않는다
+bool RunInputBindingsEmptyTest(std::string& reason) {
+    constexpr framework::ButtonEdges kAll{true, true, true};
+    input_test::FakeDevices devices;
+    devices.pad = true;
+    devices.leftStick = {1.0f, 1.0f};
+    devices.rightStick = {1.0f, 1.0f};
+#define LOOM_TEST_PRESS_KEY(name, raylibName, value) devices.keys[framework::Key::name] = kAll;
+#define LOOM_TEST_PRESS_MOUSE(name, raylibName, value) devices.mouse[framework::Mouse::name] = kAll;
+#define LOOM_TEST_PRESS_PAD(name, raylibName, value) devices.padButtons[framework::Pad::name] = kAll;
+    LOOM_INPUT_KEYS(LOOM_TEST_PRESS_KEY)
+    LOOM_INPUT_MOUSE_BUTTONS(LOOM_TEST_PRESS_MOUSE)
+    LOOM_INPUT_PAD_BUTTONS(LOOM_TEST_PRESS_PAD)
+#undef LOOM_TEST_PRESS_KEY
+#undef LOOM_TEST_PRESS_MOUSE
+#undef LOOM_TEST_PRESS_PAD
+
+    const framework::InputState s = framework::ReadBindings(framework::InputBindings{}, devices, true, true);
+    if (s.down != 0 || s.pressed != 0 || s.released != 0 || s.moveX != 0.0f || s.moveY != 0.0f) {
+        reason = std::format("빈 표가 입력을 냈다: down {:#x} pressed {:#x} released {:#x} 이동 ({}, {})", s.down, s.pressed, s.released,
+                             s.moveX, s.moveY);
+        return false;
+    }
+    return true;
+}
+
 }  // namespace
 
 void RunFrameworkTests(int& passed, int& failed) {
@@ -1787,4 +1909,6 @@ void RunFrameworkTests(int& passed, int& failed) {
     RunTest("Framework/touch_stick_capture", RunTouchStickCaptureTest, passed, failed);
     RunTest("Framework/touch_taps", RunTouchTapsTest, passed, failed);
     RunTest("Framework/input_state_tap", RunInputStateTapTest, passed, failed);
+    RunTest("Framework/input_bindings_read", RunInputBindingsReadTest, passed, failed);
+    RunTest("Framework/input_bindings_empty", RunInputBindingsEmptyTest, passed, failed);
 }
