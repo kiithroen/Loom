@@ -15,12 +15,37 @@ std::string HurtEventCels(const std::vector<int>& frames) {
     return out;
 }
 
+// 시트 JSON meta.layers 맨 앞에 끼울, frames 마다 hurtbox 이벤트만 단 레이어(뒤에 쉼표가 붙는다). 이벤트는 모든 레이어의 셀에서 읽는다
+std::string HurtEventLayer(const std::vector<int>& frames) {
+    return "{ \"name\": \"hurtbox_events\", \"opacity\": 255, \"blendMode\": \"normal\", \"cels\": [" + HurtEventCels(frames) + "] }, ";
+}
+
 // 시트 파일 하나의 글자 바꾸기. from 은 그 파일에 한 번만 나와야 한다
 struct SheetEdit {
     std::string file;
     std::string from;
     std::string to;
 };
+
+// world 가 읽은 실제 Walker 시트에 slice 를 hurtbox 슬라이스로 더하고 모든 프레임에 hurtbox 이벤트를 다는 고치기
+std::vector<SheetEdit> WalkerHurtEdits(const loomzero::World& world, const HurtSlice& slice) {
+    const framework::SpriteAnimSet* set = SheetNamed(world, "Walker");
+    std::vector<int> frames;
+    for (int f = 0; set != nullptr && f < static_cast<int>(set->frames.size()); ++f) {
+        frames.push_back(f);
+    }
+    return {{"Walker.json", "\"slices\": [", "\"slices\": [" + HurtSliceJson(slice)},
+            {"Walker.json", "\"layers\": [", "\"layers\": [" + HurtEventLayer(frames)}};
+}
+
+// world 가 읽은 Walker 시트에서 피벗 기준 사각형(왼쪽 끝 x 는 피벗에서 앞쪽으로, 아래 끝은 바닥에서 bottom 높이, 너비 w, 높이 h)을
+// 캔버스 좌표 슬라이스로 옮긴다
+HurtSlice WalkerSliceAt(const loomzero::World& world, int x, int bottom, int w, int h) {
+    const framework::SpriteAnimSet* set = SheetNamed(world, "Walker");
+    const int px = set != nullptr ? set->pivotX : 0;
+    const int py = set != nullptr ? set->pivotY : 0;
+    return {px + x, py - bottom - h, w, h};
+}
 
 // 실제 시트 묶음에 edits 를 적용해 world 에 읽힌다
 bool LoadEditedSheets(loomzero::World& world, const std::vector<SheetEdit>& edits, std::string& reason) {
@@ -663,14 +688,16 @@ script Walker
 // 상자를 모든 프레임에 켜서, 몸통 위쪽을 지나는 샷은 맞히지 않고 베기는 상자와 겹친 자리에 불꽃을 남기며 맞힌다.
 // 플레이어 반대쪽 끝에만 있는 상자는 몸통에 닿는 베기에도 맞지 않는다
 bool RunMobHurtSliceTest(std::string& reason) {
-    const HurtSlice slice{0, 10, 12, 6};
-    const std::vector<SheetEdit> edits = {
-        {"Walker.json", "\"slices\": [", "\"slices\": [" + HurtSliceJson(slice)},
-        {"Walker.json", "\"blendMode\": \"normal\" }", "\"blendMode\": \"normal\", \"cels\": [" + HurtEventCels({0, 1}) + "] }"},
-    };
+    // 몸통 아래쪽 띠: 몸통 뒤 끝에서 가운데 조금 앞까지, 바닥에서 몇 px 높이. 플레이어 샷은 그 위를 지난다
+    const int halfW = static_cast<int>(kTuning.mobWidth * 0.5f);
+    const auto lowSlice = [halfW](const loomzero::World& w) { return WalkerSliceAt(w, -halfW, 0, halfW + 4, 6); };
     {
         loomzero::World world;
-        if (!MakeSlashWorld(world, kShotRoom, reason, kFacingWalkerScript) || !LoadEditedSheets(world, edits, reason)) {
+        if (!MakeSlashWorld(world, kShotRoom, reason, kFacingWalkerScript)) {
+            return false;
+        }
+        const HurtSlice slice = lowSlice(world);
+        if (!LoadEditedSheets(world, WalkerHurtEdits(world, slice), reason)) {
             return false;
         }
         const framework::SpriteAnimSet* set = SheetNamed(world, "Walker");
@@ -717,14 +744,9 @@ bool RunMobHurtSliceTest(std::string& reason) {
     // 베기가 몸통에만 닿는다: 상자를 시트 왼쪽 끝에 두면 플레이어(왼쪽) 쪽을 보는 잡몹은 그림이 뒤집혀 상자가 먼 쪽 끝에 온다.
     // 플레이어는 1타 베기 상자가 가장 멀리 닿는 끝(플레이어 시트에서 읽는다)이 몸통 앞끝과 피격 상자 앞끝 사이 가운데에 오게 세운다
     {
-        const HurtSlice farSlice{0, 0, 3, 16};
         loomzero::World world;
         if (!MakeSlashWorld(world, kShotRoom, reason, kFacingWalkerScript) ||
-            !LoadEditedSheets(world,
-                              {{"Walker.json", "\"slices\": [", "\"slices\": [" + HurtSliceJson(farSlice)},
-                               {"Walker.json", "\"blendMode\": \"normal\" }",
-                                "\"blendMode\": \"normal\", \"cels\": [" + HurtEventCels({0, 1}) + "] }"}},
-                              reason)) {
+            !LoadEditedSheets(world, WalkerHurtEdits(world, WalkerSliceAt(world, -halfW, 0, 3, static_cast<int>(kTuning.mobHeight))), reason)) {
             return false;
         }
         if (!StepUntilGrounded(world, Hold(0)) || LiveMobs(world) != 1) {
@@ -776,7 +798,7 @@ bool RunMobHurtSliceTest(std::string& reason) {
     }
     // 베기: 1타가 맞힌 틱에 불꽃이 베기 상자와 피격 상자가 겹친 자리(피격 상자 안)에 생긴다
     loomzero::World world;
-    if (!MakeSlashWorld(world, kSlashRoom, reason) || !LoadEditedSheets(world, edits, reason)) {
+    if (!MakeSlashWorld(world, kSlashRoom, reason) || !LoadEditedSheets(world, WalkerHurtEdits(world, lowSlice(world)), reason)) {
         return false;
     }
     if (!StepUntilGrounded(world, Hold(0)) || LiveMobs(world) != 1) {

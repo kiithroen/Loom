@@ -1,0 +1,32 @@
+{
+  "rig": "shapes",
+  "canvas": [32, 32],
+  "pivot": [16, 32],
+  "colors": {
+    "inner": "#2A2433",
+    "eye": "#E8404A",
+    "pupil": "#F4F4F4",
+    "lid": "#9AA2B8",
+    "shell": "#6E7590",
+    "base": "#4A4E62"
+  },
+  "layers": ["inner", "eye", "pupil", "lid", "shell", "base"],
+  "event_layer": "shell",
+  "base": {
+    "inner": [["rect", -7, 10, 7, 16]],
+    "eye": [["disc", [2.5, 13.5], 2.5]],
+    "pupil": [["disc", [3.5, 14], 1]],
+    "lid": [["ellipse", 0, 10, 11, 9, "top"]],
+    "shell": [["rect", -10, 4, 10, 11]],
+    "base": [["rect", -12, 0, 12, 4]]
+  },
+  "poses": {
+    "closed": {},
+    "open": {"offset": {"lid": [-2, 7]}}
+  },
+  "tags": [
+    {"name": "open", "frames": [{"ms": 100, "pose": "closed"}, {"ms": 150, "pose": "open"}]},
+    {"name": "guard", "frames": [{"ms": 100, "pose": "closed"}]},
+    {"name": "idle", "frames": [{"ms": 150, "pose": "open"}]}
+  ]
+}

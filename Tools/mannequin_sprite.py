@@ -1,11 +1,15 @@
 #!/usr/bin/env python3
 """포즈 데이터(JSON)로 부위별 단색 마네킹을 그려 Aseprite 원본(.aseprite)을 쓴다.
 
-디자인 없는 임시 캐릭터용이다. 관절 각도 표로 프레임을 그리고, 부위마다 레이어를 나눠 쓰므로 진짜 그림은 이 파일을 열어 포즈 위에 덧그린다.
+디자인 없는 임시 캐릭터용이다. 부위마다 레이어를 나눠 쓰므로 진짜 그림은 이 파일을 열어 포즈 위에 덧그린다.
 출력은 Tools/export_aseprite.py 가 읽는 표준 원본이다(Docs/sprite_animation.md): 태그, 프레임 길이, pivot 슬라이스(피벗 켬),
 상자 슬라이스(태그 첫 프레임마다 키), 셀 사용자 데이터(프레임 이벤트).
 
-각도는 도(degree)이고 캐릭터는 오른쪽을 본다. 아래 방향이 0, 앞(오른쪽)이 90, 위가 180, 뒤가 270(-90)이다.
+공통 필드: canvas [너비, 높이], pivot [x, 바닥 y](캔버스 픽셀), colors 와 layers(아래에서 위로, 레이어마다 단색 하나),
+tags [{name, frames: [{ms, events, ...}], boxes, box_min_x}]. 캐릭터는 오른쪽을 본다.
+rig 필드가 리그 종류를 고른다. humanoid(기본)는 관절 각도로 사람 몸을, shapes 는 도형 목록으로 잡몹·보스 같은 몸을 그린다.
+
+humanoid: 각도는 도(degree)이고 아래 방향이 0, 앞(오른쪽)이 90, 위가 180, 뒤가 270(-90)이다.
 - lean: 가슴이 똑바로 선 데서 앞으로 기운 각도. 골반은 그 절반만 기운다
 - near_leg·far_leg: [허벅지 각도, 무릎을 뒤로 접은 각도]. 정강이 각도 = 허벅지 - 무릎
 - near_arm·far_arm: [위팔 각도, 팔꿈치를 앞으로 접은 각도]. 아래팔 각도 = 위팔 + 팔꿈치
@@ -15,7 +19,18 @@
 - trail: 베기 궤적이 시작한 칼끝 각도. 칼을 쥔 어깨를 중심으로 지금 칼끝 각도까지 띠를 그린다(각도는 감싸지 않고 적은 그대로 잇는다)
 - events: 셀 사용자 데이터로 넣을 프레임 이벤트 이름
 
-상자 슬라이스는 태그의 boxes 에 이름을 적으면, 그 이름 이벤트가 있는 프레임들에서 칼날·궤적 픽셀을 모두 덮는 사각형을 태그 첫 프레임 키로 넣는다.
+- 이벤트는 가슴(torso) 셀에, 상자는 칼날·궤적(saber·trail) 픽셀로 잰다
+
+shapes: 좌표는 피벗 기준 px 이고 x 는 앞(오른쪽), y 는 바닥에서 위로 잰 높이다. 세로로 맞추지 않고 적은 자리에 그린다.
+- 도형: ["rect", x0, y0, x1, y1], ["ellipse", cx, cy, rx, ry](끝에 "top"·"bottom" 을 붙이면 그 절반만), ["disc", [x, y], r],
+  ["cap", [x0, y0], [x1, y1], r0, r1](두 끝 반지름이 다른 캡슐, r1 을 빼면 r0), ["poly", [[x, y], ...]]
+- parts: 이름 -> 도형 목록. 프레임에서는 도형 대신 부품 이름이나 {"part": 이름, "dx": .., "dy": ..} 를 적는다
+- base: 레이어 -> 도형 목록. 프레임은 base 위에 shapes(레이어 -> 도형 목록)로 레이어를 통째로 갈음하고, "base": false 면 base 를 쓰지 않는다
+- 프레임 offset: 레이어 -> [dx, dy] 로 그 레이어를 옮기고, dx·dy 는 프레임 전체를 옮긴다. pose: poses 의 이름을 적으면 그 프레임 필드를 깔고
+  덮어쓴다(shapes·offset 은 레이어 단위로 덮는다)
+- event_layer: 이벤트를 넣을 셀의 레이어(기본 맨 아래 레이어), box_layers: 상자를 잴 레이어 목록
+
+상자 슬라이스는 태그의 boxes 에 이름을 적으면, 그 이름 이벤트가 있는 프레임들에서 상자 레이어 픽셀을 모두 덮는 사각형을 태그 첫 프레임 키로 넣는다.
 태그의 box_min_x(피벗 기준 px, 기본 0)보다 뒤쪽 픽셀은 상자에서 뺀다. 머리 위로 넘기는 궤적이 몸 뒤까지 판정을 넓히지 않게 한다.
 
 사용: python Tools/mannequin_sprite.py <포즈.json> <출력.aseprite> [--preview 폴더]
@@ -67,6 +82,15 @@ def inside(shape, x, y):
     if kind == "disc":
         _, (cx, cy), r = shape
         return (x - cx) ** 2 + (y - cy) ** 2 <= r * r
+    if kind == "rect":
+        _, x0, y0, x1, y1 = shape
+        return x0 <= x < x1 and y0 <= y < y1
+    if kind == "ellipse":
+        # half: 화면 위쪽 절반(-1)만, 아래쪽 절반(1)만, 전부(0)
+        _, (cx, cy), rx, ry, half = shape
+        if half and (y - cy) * half < 0:
+            return False
+        return ((x - cx) / rx) ** 2 + ((y - cy) / ry) ** 2 <= 1.0
     if kind == "band":
         # 중심 둘레의 부채꼴 띠. a0 에서 a1 쪽으로 갈수록 두꺼워진다
         _, (cx, cy), radius, a0, a1, thin, thick = shape
@@ -97,7 +121,8 @@ def raster(shape, width, height):
     mask = {(x, y) for y in range(height) for x in range(width) if inside(shape, x + 0.5, y + 0.5)}
     # 원을 픽셀 가운데로 찍으면 상하좌우 끝에 1px 혹이 생긴다. 같은 모양 안 이웃이 하나 이하인 픽셀은 버린다.
     # 칼날·궤적처럼 1px 굵기로 그리는 모양은 대각선 픽셀이 통째로 지워지므로 거르지 않는다
-    if shape[0] == "band" or (shape[0] == "cap" and min(shape[3], shape[4]) < 1.4):
+    if shape[0] in ("band", "rect") or (shape[0] == "cap" and min(shape[3], shape[4]) < 1.4) \
+            or (shape[0] == "ellipse" and min(shape[2], shape[3]) < 1.4):
         return mask
     return {(x, y) for (x, y) in mask
             if ((x - 1, y) in mask) + ((x + 1, y) in mask) + ((x, y - 1) in mask) + ((x, y + 1) in mask) >= 2}
@@ -106,6 +131,9 @@ def raster(shape, width, height):
 # ---- 포즈 ----
 
 class Rig:
+    event_layer = "torso"
+    box_layers = ("saber", "trail")
+
     def __init__(self, spec):
         self.w, self.h = spec["canvas"]
         self.pivot_x, self.ground = spec["pivot"]
@@ -207,6 +235,79 @@ class Rig:
         return pixels
 
 
+class ShapeRig:
+    """도형 목록으로 프레임을 그린다. 좌표는 피벗 기준이고 y 는 바닥에서 위로 잰 높이다"""
+
+    def __init__(self, spec):
+        self.w, self.h = spec["canvas"]
+        self.pivot_x, self.ground = spec["pivot"]
+        self.colors = {name: hex_rgb(c) for name, c in spec["colors"].items()}
+        self.layers = spec["layers"]  # 아래에서 위로
+        self.parts = spec.get("parts", {})
+        self.base = spec.get("base", {})
+        self.poses = spec.get("poses", {})
+        self.event_layer = spec.get("event_layer", self.layers[0])
+        self.box_layers = tuple(spec.get("box_layers", ()))
+
+    def frame_spec(self, p):
+        if "pose" not in p:
+            return p
+        merged = dict(self.frame_spec(self.poses[p["pose"]]))
+        for k, v in p.items():
+            if k in ("shapes", "offset"):
+                # 레이어 표는 레이어 단위로 덮는다
+                merged[k] = {**merged.get(k, {}), **v}
+            elif k != "pose":
+                merged[k] = v
+        return merged
+
+    def canvas_shape(self, entry, dx, dy):
+        def pt(x, y):
+            return (self.pivot_x + x + dx, self.ground - (y + dy))
+        kind = entry[0]
+        if kind == "rect":
+            _, x0, y0, x1, y1 = entry
+            (ax, ay), (bx, by) = pt(x0, y0), pt(x1, y1)
+            return ("rect", min(ax, bx), min(ay, by), max(ax, bx), max(ay, by))
+        if kind == "ellipse":
+            half = {"top": -1, "bottom": 1}.get(entry[5] if len(entry) > 5 else "", 0)
+            return ("ellipse", pt(entry[1], entry[2]), entry[3], entry[4], half)
+        if kind == "disc":
+            return ("disc", pt(*entry[1]), entry[2])
+        if kind == "cap":
+            r0 = entry[3]
+            return ("cap", pt(*entry[1]), pt(*entry[2]), r0, entry[4] if len(entry) > 4 else r0)
+        if kind == "poly":
+            return ("poly", [pt(*q) for q in entry[1]])
+        raise SystemExit(f"모르는 도형: {kind}")
+
+    def expand(self, entries, dx, dy):
+        # 부품 이름과 {"part": ..} 를 풀어 캔버스 도형 목록으로 바꾼다
+        out = []
+        for e in entries:
+            if isinstance(e, str):
+                e = {"part": e}
+            if isinstance(e, dict):
+                out += self.expand(self.parts[e["part"]], dx + e.get("dx", 0), dy + e.get("dy", 0))
+            else:
+                out.append(self.canvas_shape(e, dx, dy))
+        return out
+
+    def pose(self, p):
+        p = self.frame_spec(p)
+        layers = dict(self.base) if p.get("base", True) else {}
+        layers.update(p.get("shapes", {}))
+        offsets = p.get("offset", {})
+        pixels = {}
+        for name in self.layers:
+            ox, oy = offsets.get(name, (0, 0))
+            got = set()
+            for shape in self.expand(layers.get(name, []), p.get("dx", 0) + ox, p.get("dy", 0) + oy):
+                got |= raster(shape, self.w, self.h)
+            pixels[name] = got
+        return pixels
+
+
 # ---- Aseprite 쓰기 ----
 
 def s_string(text):
@@ -262,7 +363,7 @@ def color_profile_chunk():
 
 def write_aseprite(path, rig, frames, tags, slices):
     """frames: [(길이 ms, {레이어: 픽셀 집합}, [이벤트])], tags: [(이름, 처음,끝)], slices: [(이름, [(프레임, 사각형)], 피벗)]"""
-    event_layer = rig.layers.index("torso")
+    event_layer = rig.layers.index(rig.event_layer)
     body = b""
     for fi, (ms, pixels, events) in enumerate(frames):
         chunks = []
@@ -286,7 +387,7 @@ def write_aseprite(path, rig, frames, tags, slices):
                 o = ((y - y0) * w + (x - x0)) * 4
                 buf[o:o + 4] = bytes((r, g, b, 255))
             chunks.append(cel_chunk(li, x0, y0, w, h, bytes(buf)))
-            # 이벤트는 늘 그리는 가슴 셀의 사용자 데이터로 넣는다
+            # 이벤트는 늘 그리는 셀(사람 몸은 가슴)의 사용자 데이터로 넣는다
             if li == event_layer and events:
                 chunks.append(user_data_chunk(" ".join(events)))
         data = b"".join(chunks)
@@ -332,7 +433,8 @@ def write_preview(folder, rig, frames, tags, scale=4):
 # ---- 본문 ----
 
 def build(spec):
-    rig = Rig(spec)
+    rigs = {"humanoid": Rig, "shapes": ShapeRig}
+    rig = rigs[spec.get("rig", "humanoid")](spec)
     frames, tags, slices = [], [], []
     box_keys = {}
     for tag in spec["tags"]:
@@ -346,9 +448,9 @@ def build(spec):
             min_x = rig.pivot_x + tag.get("box_min_x", 0)
             for i in range(start, end + 1):
                 if box in frames[i][2]:
-                    got |= {(x, y) for (x, y) in frames[i][1]["saber"] | frames[i][1]["trail"] if x >= min_x}
+                    got |= {(x, y) for name in rig.box_layers for (x, y) in frames[i][1][name] if x >= min_x}
             if not got:
-                raise SystemExit(f"{tag['name']}: 상자 {box} 를 덮을 칼날·궤적 픽셀이 없다")
+                raise SystemExit(f"{tag['name']}: 상자 {box} 를 덮을 {'·'.join(rig.box_layers)} 픽셀이 없다")
             x0 = min(x for x, _ in got)
             y0 = min(y for _, y in got)
             rect = (x0, y0, max(x for x, _ in got) - x0 + 1, max(y for _, y in got) - y0 + 1)
