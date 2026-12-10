@@ -134,6 +134,7 @@ void World::MovePlayerBody(float maxFallSpeed) {
     }
     const bool onTileFloor = body.grounded && p.gimmick < 0;
     const float feetBefore = Bottom(body);
+    const float wantVx = body.vx;
     body.vy = std::min(body.vy + framework::PerTick(kTuning.gravity), maxFallSpeed);
     const framework::TileMove move =
         framework::MoveBox(Grid(), body.x, body.y, body.w, body.h, framework::PerTick(body.vx) + carryX,
@@ -172,6 +173,13 @@ void World::MovePlayerBody(float maxFallSpeed) {
         body.vy = 0.0f;
         body.grounded = true;
         p.gimmick = landed;
+        // 발판 위에 가만히 서 있으면(이번 틱 좌우 속도 0, 막히지 않음) 발판 왼쪽 끝과의 가로 거리를 정수 픽셀로 맞춘다. 발판과 몸통을 따로
+        // 반올림해 그려도(ToScreen) 둘의 화면 거리가 틱마다 같아서 가로로 움직이는 발판 위에서 둘 중 하나가 1픽셀씩 떨리지 않는다
+        const Gimmick& g = gimmicks_[static_cast<size_t>(landed)];
+        const float snappedX = Left(g) + std::round(body.x - Left(g));
+        if (wantVx == 0.0f && !move.hitWall && snappedX != body.x && framework::BoxFits(Grid(), snappedX, body.y, body.w, body.h)) {
+            body.x = snappedX;
+        }
     }
 }
 

@@ -277,6 +277,52 @@ bool RideTest(std::string_view links, bool vertical, std::string& reason) {
 }
 
 bool RunPlatformRideHorizontalTest(std::string& reason) { return RideTest(kHorizontalLinks, false, reason); }
+
+// 가로 발판 위에 가만히 서 있는 동안 몸통 가운데와 발판 왼쪽 끝을 따로 화면 픽셀로 반올림한(ToScreen) 거리가 틱마다 같다(둘 중 하나가 떨리지
+// 않는다). 소수 픽셀 자리에 내려앉았을 때와, 발판 위를 걷다가 소수 픽셀 자리에서 멈췄을 때 모두 본다
+bool RunPlatformRidePixelLockTest(std::string& reason) {
+    loomzero::World world;
+    if (!MakeWorld(world, RoomWith(kHorizontalMap, kHorizontalLinks), reason)) {
+        return false;
+    }
+    const loomzero::Body& b = world.PlayerState().body;
+    PlaceAbove(world, *GimmickAt(world, 0), 4.0f);
+    world.TeleportPlayer(b.x + 0.37f, b.y);
+    if (!StepUntilGrounded(world, Hold(0)) || !StandsOn(world, 0)) {
+        reason = "검사 배치가 틀렸다: 발판 윗면에 내려앉지 않았다";
+        return false;
+    }
+    auto screenGap = [&]() { return framework::ToScreen(b.x, 0) - framework::ToScreen(Left(*GimmickAt(world, 0)), 0); };
+    // ticks 틱 가만히 서 있는 동안 화면 거리가 처음과 같고, 그동안 발판이 가로로 움직였는지 본다
+    auto holdsStill = [&](int ticks, const char* when) {
+        const int gap = screenGap();
+        float moved = 0.0f;
+        for (int t = 0; t < ticks; ++t) {
+            world.Step(Hold(0));
+            moved += std::fabs(GimmickAt(world, 0)->dx);
+            if (!StandsOn(world, 0) || screenGap() != gap) {
+                reason = std::string(when) + " 발판에 선 몸통과 발판의 화면 거리가 바뀌었다(틱 " + std::to_string(t) + ")";
+                return false;
+            }
+        }
+        if (moved < static_cast<float>(kTileSize)) {
+            reason = "검사 배치가 틀렸다: 발판이 충분히 움직이지 않았다";
+            return false;
+        }
+        return true;
+    };
+    if (!holdsStill(150, "내려앉은 뒤")) {
+        return false;
+    }
+    for (int t = 0; t < 3; ++t) {
+        world.Step(Hold(1));
+    }
+    world.Step(Hold(0));
+    if (!holdsStill(150, "걷다 멈춘 뒤")) {
+        return false;
+    }
+    return NoRuntimeErrors(world.RuntimeErrors(), reason);
+}
 bool RunPlatformRideVerticalTest(std::string& reason) { return RideTest(kVerticalLinks, true, reason); }
 
 // 끝까지 누른 점프가 닿는 높이 안에 놓은 멈춘 발판(경로 끝 없음, 8~10칸). 윗면 줄은 발 꼭대기(틱 적분 오차로 한 틱 이동만큼 낮춰 잡는다)보다
@@ -1544,6 +1590,7 @@ void RunLoomZeroGimmickTests(int& passed, int& failed) {
     RunTest("LoomZero/gimmick_parse_errors", RunGimmickParseErrorsTest, passed, failed);
     RunTest("LoomZero/platform_round_trip", RunPlatformRoundTripTest, passed, failed);
     RunTest("LoomZero/platform_ride_horizontal", RunPlatformRideHorizontalTest, passed, failed);
+    RunTest("LoomZero/platform_ride_pixel_lock", RunPlatformRidePixelLockTest, passed, failed);
     RunTest("LoomZero/platform_ride_vertical", RunPlatformRideVerticalTest, passed, failed);
     RunTest("LoomZero/platform_jump_through", RunPlatformJumpThroughTest, passed, failed);
     RunTest("LoomZero/platform_drop_through", RunPlatformDropThroughTest, passed, failed);
