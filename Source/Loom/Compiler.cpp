@@ -325,7 +325,7 @@ Compiler::Place Compiler::Writable(const Token& name) {
     if (const FieldContext* field = FindField(name.text)) {
         return {nullptr, field, field->type};
     }
-    if (FindConst(name.text)) {
+    if (FindConst(name.text) || FindConstArray(name.text)) {
         Fail(name, std::format("상수에는 넣을 수 없다: {}", name.text));
     }
     if (FindProperty(name.text) >= 0) {

@@ -374,6 +374,7 @@ struct ModuleContext {
 
     // 레코드 상수 배열을 표 참조로 쓸 때 만든 행 번호 배열(Module::arrays 의 번호). 같은 배열은 하나만 만든다
     struct RecordArrayRef {
+        std::string_view name;
         int recordIndex;
         size_t rowStart;
         size_t length;
@@ -382,13 +383,15 @@ struct ModuleContext {
     std::vector<RecordArrayRef> recordArrayRefs;
 
     // 상수 배열 arr 을 가리키는 표 참조의 값(Module::arrays 의 번호). 스칼라 배열은 그 배열 자체이고,
-    // 레코드 배열은 요소가 통합 SoA 의 행 번호인 int 배열을 처음 쓸 때 만든다. 그래서 p[i] 가 레코드 행 참조를 돌려준다
+    // 레코드 배열은 요소가 통합 SoA 의 행 번호인 int 배열을 처음 쓸 때 만든다. 그래서 p[i] 가 레코드 행 참조를 돌려준다.
+    // 빈 배열(length == 0)은 선언 이름까지 비교해 서로 다른 빈 배열이 같은 번호를 공유하지 않게 한다
     int ArrayRef(const ConstArrayInfo& arr) {
         if (arr.recordIndex < 0) {
             return arr.arrayIndex;
         }
         for (const RecordArrayRef& ref : recordArrayRefs) {
-            if (ref.recordIndex == arr.recordIndex && ref.rowStart == arr.rowStart && ref.length == arr.length) {
+            if (ref.recordIndex == arr.recordIndex && ref.rowStart == arr.rowStart && ref.length == arr.length &&
+                (arr.length > 0 || ref.name == arr.name)) {
                 return ref.arrayIndex;
             }
         }
@@ -399,7 +402,7 @@ struct ModuleContext {
             rows.elements.push_back(Value::Int(static_cast<int64_t>(arr.rowStart + i)));
         }
         moduleArrays.push_back(std::move(rows));
-        recordArrayRefs.push_back({arr.recordIndex, arr.rowStart, arr.length, idx});
+        recordArrayRefs.push_back({arr.name, arr.recordIndex, arr.rowStart, arr.length, idx});
         return idx;
     }
 

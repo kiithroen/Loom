@@ -681,6 +681,9 @@ TrackState Track::Resume(const Host& host, StringPool& strings) {
             }
             // 표 참조는 Module::arrays 의 번호다. 컴파일러가 상수 배열 이름에서만 만들지만 읽은 모듈의 값은 믿지 않고 범위를 본다
             case Op::Index: {
+                if (R[GetB(i)].type != ValueType::Int || R[GetC(i)].type != ValueType::Int) {
+                    return Fail(pc, "배열 표 참조와 인덱스는 정수여야 한다");
+                }
                 int64_t ref = R[GetB(i)].integer;
                 if (ref < 0 || static_cast<size_t>(ref) >= module_->arrays.size()) {
                     return Fail(pc, std::format("잘못된 표 참조다({})", ref));
@@ -694,6 +697,9 @@ TrackState Track::Resume(const Host& host, StringPool& strings) {
                 break;
             }
             case Op::Len: {
+                if (R[GetB(i)].type != ValueType::Int) {
+                    return Fail(pc, "배열 표 참조는 정수여야 한다");
+                }
                 int64_t ref = R[GetB(i)].integer;
                 if (ref < 0 || static_cast<size_t>(ref) >= module_->arrays.size()) {
                     return Fail(pc, std::format("잘못된 표 참조다({})", ref));
