@@ -172,6 +172,16 @@ void World::KillMobAt(size_t index) {
     }
 }
 
+bool World::KillBoss() {
+    for (size_t i = 0; i < mobs_.Size(); ++i) {
+        if (mobs_.IsLive(i) && mobs_[i].boss) {
+            KillMobAt(i);
+            return true;
+        }
+    }
+    return false;
+}
+
 void World::SetMobHp(size_t index, int hp) {
     if (index >= mobs_.Size() || !mobs_.IsLive(index)) {
         return;

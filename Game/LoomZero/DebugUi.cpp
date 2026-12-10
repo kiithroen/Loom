@@ -115,8 +115,9 @@ void DrawDevVarGroup(PracticeSettings& settings, std::string_view group, bool sa
     }
 }
 
-// 모든 탭 맨 위에 그리는 Practice 방 이동 버튼. 방이 없으면 비활성이고, 이미 그 방에 있어도 입구로 다시 옮긴다
-void DrawGoToPractice(World& world) {
+// 모든 탭 맨 위에 그리는 줄. Practice 방 이동 버튼(방이 없으면 비활성, 이미 그 방에 있어도 입구로 다시 옮긴다)과
+// 테스트용 무적 토글(연습 설정 godMode), 보스 즉사 버튼(지금 방에 살아 있는 보스가 없으면 비활성)이다
+void DrawTopBar(World& world) {
     const int index = world.FindRoomIndex("Practice");
     ImGui::BeginDisabled(index < 0);
     if (ImGui::Button("Go to Practice Room", ImVec2(-1.0f, 0.0f))) {
@@ -126,6 +127,13 @@ void DrawGoToPractice(World& world) {
     if (index < 0 && ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) {
         ImGui::SetTooltip("No room named Practice");
     }
+    ImGui::Checkbox("God mode", &world.MutablePractice().godMode);
+    ImGui::SameLine();
+    ImGui::BeginDisabled(world.FindBoss() == nullptr);
+    if (ImGui::Button("Kill boss")) {
+        world.KillBoss();
+    }
+    ImGui::EndDisabled();
 }
 
 }  // namespace
@@ -202,7 +210,7 @@ void DebugUi::DrawCameraSection(World& world, RenderOverlay& overlay) {
 }
 
 void DebugUi::DrawPracticeTab(World& world, RenderOverlay& overlay) {
-    DrawGoToPractice(world);
+    DrawTopBar(world);
     SeparatorText("Warp");
     const auto& rooms = world.Rooms();
     warpRoom_ = std::clamp(warpRoom_, 0, std::max(0, static_cast<int>(rooms.size()) - 1));
@@ -383,7 +391,7 @@ void DebugUi::DrawDpsSection(World& world) {
 }
 
 void DebugUi::DrawPlayerTab(World& world) {
-    DrawGoToPractice(world);
+    DrawTopBar(world);
     const Player& p = world.PlayerState();
     SeparatorText("Health");
     int hp = p.hp;
@@ -458,7 +466,7 @@ void DebugUi::ReloadTuningFile() {
 // 필드 표(TuningGroups)대로 그린다. 파일 값(LoadedTuning)과 다른 필드는 이름에 * 를 붙이고 색을 바꾸며, 올려 두면 파일 값을 보인다.
 // 위젯 ID 는 ### 뒤의 필드 이름이라 표시가 바뀌어도 드래그가 끊기지 않는다
 void DebugUi::DrawTuningTab(World& world) {
-    DrawGoToPractice(world);
+    DrawTopBar(world);
     Tuning& tuning = MutableTuning();
     const Tuning& file = LoadedTuning();
     if (ImGui::Button("Save to file")) {

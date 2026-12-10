@@ -665,6 +665,42 @@ bool RunSpawnDebugMobTest(std::string& reason) {
     return true;
 }
 
+// KillBoss 는 지금 방의 살아 있는 보스를 잡몹 무적과 상관없이 쓰러뜨려 처치를 적고 문을 연다. 보스가 없으면 아무것도 하지 않고 false 다
+bool RunKillBossTest(std::string& reason) {
+    loomzero::World world;
+    std::string err;
+    if (!world.LoadScripts(fs::path(LOOM_LOOMZERO_DIR) / "Scripts", err) || !world.LoadRoomDirectory(fs::path(LOOM_LOOMZERO_DIR) / "Rooms", err)) {
+        reason = err;
+        return false;
+    }
+    world.Step(Hold(0));
+    if (world.FindBoss() != nullptr || world.KillBoss()) {
+        reason = "보스가 없는 방에서 KillBoss 가 true 를 돌려줬다";
+        return false;
+    }
+    const int room = world.FindRoomIndex("S1Boss");
+    if (room < 0) {
+        reason = "검사 배치가 틀렸다: S1Boss 방이 없다";
+        return false;
+    }
+    world.MutablePractice().godMode = true;
+    world.MutablePractice().mobsInvincible = true;
+    world.WarpToRoom(room);
+    if (!StepUntilGrounded(world, Hold(0)) || world.FindBoss() == nullptr || !world.DoorsLocked()) {
+        reason = "검사 배치가 틀렸다: S1Boss 에 보스가 나오지 않았거나 문이 잠기지 않았다";
+        return false;
+    }
+    if (!world.KillBoss() || world.FindBoss() != nullptr || world.DoorsLocked() || !world.BossDefeated(room) || world.Explosions().empty()) {
+        reason = "KillBoss 가 보스를 쓰러뜨려 처치를 적고 문을 열지 않았다";
+        return false;
+    }
+    if (world.KillBoss()) {
+        reason = "보스를 쓰러뜨린 뒤 KillBoss 가 다시 true 를 돌려줬다";
+        return false;
+    }
+    return NoRuntimeErrors(world.RuntimeErrors(), reason);
+}
+
 bool RunMobControlTest(std::string& reason) {
     // 지우기는 폭발이 없고, 쓰러뜨리기는 잡몹마다 폭발이 남는다
     loomzero::World world;
@@ -1465,6 +1501,7 @@ void RunLoomZeroPracticeTests(int& passed, int& failed) {
     RunTest("LoomZero/damage_log", RunDamageLogTest, passed, failed);
     RunTest("LoomZero/spawn_debug_mob", RunSpawnDebugMobTest, passed, failed);
     RunTest("LoomZero/mob_control", RunMobControlTest, passed, failed);
+    RunTest("LoomZero/kill_boss", RunKillBossTest, passed, failed);
     RunTest("LoomZero/player_hp_respawn_here", RunPlayerHpAndRespawnHereTest, passed, failed);
     RunTest("LoomZero/warp_to_room", RunWarpToRoomTest, passed, failed);
     RunTest("LoomZero/entry_parse", RunEntryParseTest, passed, failed);
