@@ -332,6 +332,10 @@ void World::RegisterHost() {
                       swing.damage = static_cast<int>(std::max<int64_t>(damage, 0));
                       if (player->body.grounded) {
                           swing.move = player->dashTicks > 0 ? SwingMove::Dash : SwingMove::Stand;
+                          // 땅에 서서 시작하는 베기는 누른 좌우 쪽으로 돌아서 벤다. 그래서 콤보의 타 사이에 방향을 바꿀 수 있다
+                          if (swing.move == SwingMove::Stand && !player->wallSliding && player->moveX != 0) {
+                              player->body.facing = player->moveX;
+                          }
                       } else {
                           swing.move = player->wallSliding ? SwingMove::Stand : SwingMove::Free;
                       }

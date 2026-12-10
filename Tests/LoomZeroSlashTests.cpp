@@ -140,6 +140,51 @@ bool RunSlashLocksMovementTest(std::string& reason) {
     return NoRuntimeErrors(world.RuntimeErrors(), reason);
 }
 
+// 땅 콤보의 다음 타는 그 타가 시작하는 틱에 누른 좌우 쪽으로 돌아서 벤다. 타가 도는 동안에는 반대쪽을 눌러도 바라보는 쪽이 그대로이고
+// 몸통은 움직이지 않는다
+bool RunSlashComboTurnTest(std::string& reason) {
+    loomzero::World world;
+    if (!MakeSlashWorld(world, kFlatRoom, reason)) {
+        return false;
+    }
+    const loomzero::Player& player = world.PlayerState();
+    const loomzero::Body& body = player.body;
+    PlacePlayer(world, 8.0f * kTileSize, kFloorTop - kTuning.playerHeight);
+    for (int t = 0; t < 3; ++t) {
+        world.Step(Hold(0));
+    }
+    if (!body.grounded || body.facing != 1) {
+        reason = "검사 배치가 틀렸다: 바닥에 서지 않았거나 오른쪽을 보지 않는다";
+        return false;
+    }
+    const float x0 = body.x;
+    world.Step(PressAttack());
+    if (player.swing.tag != "slash1" || body.facing != 1) {
+        reason = "공격을 누른 틱에 오른쪽을 본 1타가 시작되지 않았다";
+        return false;
+    }
+    // 지금 타가 도는 동안 next 쪽을 누르며 공격하면, 다음 타(tag)가 시작하는 틱까지 지금 쪽(now)을 보다가 그 틱에 next 쪽으로 돈다
+    auto turnInto = [&](const char* tag, int now, int next) {
+        world.Step(PressAttack(next));
+        for (int t = 0; t < kTickLimit && player.swing.tag != tag; ++t) {
+            if (body.facing != now) {
+                reason = std::string(tag) + " 가 시작하기 전에 바라보는 쪽이 바뀌었다";
+                return false;
+            }
+            world.Step(Hold(next));
+        }
+        if (player.swing.tag != tag || body.facing != next || std::fabs(body.x - x0) > kEps) {
+            reason = std::string(tag) + " 가 시작할 때 누른 쪽으로 돌아서지 않았거나 몸통이 움직였다";
+            return false;
+        }
+        return true;
+    };
+    if (!turnInto("slash2", 1, -1) || !turnInto("slash3", -1, 1)) {
+        return false;
+    }
+    return NoRuntimeErrors(world.RuntimeErrors(), reason);
+}
+
 // 공중 베기는 좌우로 움직이지만 바라보는 쪽은 그대로이고, 착지하면 그 자리에서 끊긴다
 bool RunAirSlashTest(std::string& reason) {
     loomzero::World world;
@@ -809,6 +854,7 @@ bool RunNoSaberChargeTest(std::string& reason) {
 void RunLoomZeroSlashTests(int& passed, int& failed) {
     RunTest("LoomZero/slash_combo", RunSlashComboTest, passed, failed);
     RunTest("LoomZero/slash_locks_movement", RunSlashLocksMovementTest, passed, failed);
+    RunTest("LoomZero/slash_combo_turn", RunSlashComboTurnTest, passed, failed);
     RunTest("LoomZero/air_slash", RunAirSlashTest, passed, failed);
     RunTest("LoomZero/hurt_cancels_slash", RunHurtCancelsSlashTest, passed, failed);
     RunTest("LoomZero/attack_box_events", RunAttackBoxEventsTest, passed, failed);
