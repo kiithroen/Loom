@@ -20,6 +20,7 @@
 | `build.bat loomzero` | LoomZero·캡처 도구·`loom_tests_loomzero` 만 빌드하고, LoomZero 매니페스트와 캡처 호스트 매니페스트를 다시 쓰고, 그 테스트만 돈다. 캡처 장면 스크립트가 문법·타입 오류면 `LoomZero/capture_scene_scripts` 가, 장면을 끝까지 돌려 검사(`Check`)가 하나라도 아니오면 `LoomZero/capture_scene_checks` 가 실패한다 |
 | `build.bat survivor` | 서바이버 샘플·캡처 도구·벤치·`loom_tests_survivor` 만 빌드하고, 서바이버 매니페스트를 다시 쓰고, 그 테스트만 돈다 |
 | `build.bat --update` | 골든 기대 파일을 지금 출력으로 다시 쓴다(기대 파일은 공통 테스트에만 있다). 대상과 함께 줄 수 있다. 쓴 뒤 `git diff` 로 바뀐 줄을 눈으로 확인한다 |
+| `build.bat <대상> <말>...` | 그 대상의 테스트 중 묶음 이름이 말과 같거나 이름에 말이 든 테스트만 돈다(`build.bat loomzero move shot`, `build.bat loomzero air_dash`). 대상 없이는 줄 수 없다. 실행 파일은 `고른 테스트만 돌렸다:` 줄을 찍고 끝 줄에 ` only:` 가 붙는다. 대상의 실행 파일 어디에도 맞는 테스트가 없으면 묶음 이름을 알리고 실패한다. 고치는 동안 빨리 돌려 보는 용도이고, 검증은 말 없이 한다 |
 | `bench.bat [적 수...]` | 서바이버 적 층 비교 벤치(`loom_survivor_bench`)를 Release 로 빌드해 돌리고 층·적 수마다 마크다운 표 한 줄을 찍는다(기본 적 수 100·300·1000, [`sample_survivor.md`](sample_survivor.md) "층 비교 벤치") |
 | `build-web.bat` | 처음이면 `build-web/` 에 Emscripten/Ninja 로 구성하고 웹 대상(탑다운·횡스크롤·LoomZero·서바이버와 서바이버 웹어셈블리 벤치)을 Release 로 빌드한다 |
 | `package-web.bat [topview\|sideview\|loomzero\|survivor]` | `build-web.bat` 을 돌린 뒤 한 게임의 올릴 파일(`index.html`·`loom_<게임>.js`·`.wasm`·`.data`)과 서드파티 고지(`THIRD_PARTY_LICENSES.txt`)를 모아 zip 으로 묶는다. 탑다운(기본)은 `dist\web\`·`dist\loom-web.zip`, 나머지는 `dist\web-<게임>\`·`dist\loom-<게임>-web.zip` 이다. zip 은 `index.html` 이 맨 위에 있어 HTML5 게임 호스팅에 그대로 올린다 |
@@ -106,6 +107,10 @@ raylib 은 받은 뒤 `Tools/patch_raylib.cmake` 로 고친다(`PATCH_COMMAND`, 
 - 묶음은 `Tests/GoldenTests.cpp` 의 `suites` 표에 한 줄로 더한다(폴더, 기대 파일 확장자, 출력을 만드는 함수)
 - C++ API 테스트는 묶음별 파일에 둔다. 각 파일이 `RunXxxTests(passed, failed)` 를 내보낸다(`TestSupport.h` 에 선언, PASS/FAIL 을 찍는 `RunTest` 는 `Loom/HeadlessTest.h`)
 - 테스트 실행 파일은 여섯이다. 공통 `main`(`TestMain.cpp`)에 실행 파일마다 묶음 파일 하나(`CommonBundle.cpp`·`RenderBundle.cpp`·`TopViewBundle.cpp`·`SideviewBundle.cpp`·`LoomZeroBundle.cpp`·`SurvivorBundle.cpp`)를 링크하고, 그 파일의 `RunTestBundle` 이 부를 `RunXxxTests` 를 정한다. 새 묶음 파일은 맞는 실행 파일의 소스 목록(`CMakeLists.txt`)과 묶음 파일에 더한다
+- 묶음 파일(LoomZero 는 `LoomZeroTests.cpp`)은 `RunXxxTests` 를 `RunTestGroup("묶음 이름", ...)` 으로 부른다. 실행 파일 인자는 돌릴 테스트를 고르는 말이고, 말이 지금 묶음 이름과 같거나 테스트 이름에 들어 있으면 그 테스트가 돈다(`loom::test::Select`, 골든은 묶음 `golden` 에서 파일마다 고른다). 고른 말에 맞는 테스트가 그 실행 파일에 없으면 묶음 이름을 찍고 4 로 끝난다
+  - common: `golden`·`core_api`·`core_runtime`·`json`·`framework`·`framework_data`·`sprite_anim`·`tile_collision`·`lsp`, render: `render`
+  - topview: `dungeon`·`combat`·`progress`·`feel`·`shop`, sideview: `sideview`, survivor: `survivor`
+  - loomzero: `move`·`shot`·`data`·`slash`·`enemy`·`boss`·`practice`·`presentation`·`dodge`·`gimmick`·`break`·`midboss`·`volthunter`·`chip`·`capture`
 - 공통 실행 파일은 게임 코드를 링크하지 않는다. 공통 테스트와 `TestSupport.h` 에서 게임 헤더를 include 하지 않는다
 - 그리기 테스트(`loom_tests_render`)는 데스크톱에서 숨긴 창을 띄워 실제 GL 3.3 컨텍스트로 그리고, 결과를 GPU 에서 읽어 비교한다(골든 파일 없음). 그래픽 컨텍스트를 못 만드는 환경에서는 `Render/window` 로 실패한다. GLES·WebGL 셰이더는 이 테스트로 돌지 않으므로 셰이더를 고치면 웹·안드로이드에서 띄워 본다
 

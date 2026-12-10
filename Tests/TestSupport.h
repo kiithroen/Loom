@@ -12,6 +12,7 @@ namespace fs = std::filesystem;
 using loom::test::NoRuntimeErrors;
 using loom::test::ReadAll;
 using loom::test::RunTest;
+using loom::test::RunTestGroup;
 
 // 실행 파일마다 하나씩 정의한다(CommonBundle.cpp, TopViewBundle.cpp, SideviewBundle.cpp, LoomZeroBundle.cpp, SurvivorBundle.cpp, RenderBundle.cpp). update 는 --update 가 주어졌는지다
 void RunTestBundle(bool update, int& passed, int& failed);

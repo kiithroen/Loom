@@ -6,5 +6,5 @@ void RunTestBundle(bool update, int& passed, int& failed) {
     if (update) {
         return;
     }
-    RunSideviewTests(passed, failed);
+    RunTestGroup("sideview", RunSideviewTests, passed, failed);
 }

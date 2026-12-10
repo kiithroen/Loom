@@ -5,6 +5,7 @@
 #include <format>
 #include <string>
 
+#include "TestSupport.h"
 #include "World.h"
 
 namespace {
@@ -615,13 +616,6 @@ const FeelTest kFeelTests[] = {
 
 void RunGameFeelTests(int& passed, int& failed) {
     for (const FeelTest& t : kFeelTests) {
-        std::string reason;
-        if (t.fn(reason)) {
-            std::printf("PASS   %s\n", t.name);
-            passed++;
-        } else {
-            std::printf("FAIL   %s (%s)\n", t.name, reason.c_str());
-            failed++;
-        }
+        RunTest(t.name, t.fn, passed, failed);
     }
 }

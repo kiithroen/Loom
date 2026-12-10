@@ -6,5 +6,5 @@ void RunTestBundle(bool update, int& passed, int& failed) {
     if (update) {
         return;
     }
-    RunRenderTests(passed, failed);
+    RunTestGroup("render", RunRenderTests, passed, failed);
 }

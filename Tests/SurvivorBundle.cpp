@@ -6,5 +6,5 @@ void RunTestBundle(bool update, int& passed, int& failed) {
     if (update) {
         return;
     }
-    RunSurvivorTests(passed, failed);
+    RunTestGroup("survivor", RunSurvivorTests, passed, failed);
 }

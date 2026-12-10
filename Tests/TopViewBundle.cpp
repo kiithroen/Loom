@@ -6,9 +6,9 @@ void RunTestBundle(bool update, int& passed, int& failed) {
     if (update) {
         return;
     }
-    RunGameDungeonTests(passed, failed);
-    RunGameCombatTests(passed, failed);
-    RunGameProgressTests(passed, failed);
-    RunGameFeelTests(passed, failed);
-    RunGameShopTests(passed, failed);
+    RunTestGroup("dungeon", RunGameDungeonTests, passed, failed);
+    RunTestGroup("combat", RunGameCombatTests, passed, failed);
+    RunTestGroup("progress", RunGameProgressTests, passed, failed);
+    RunTestGroup("feel", RunGameFeelTests, passed, failed);
+    RunTestGroup("shop", RunGameShopTests, passed, failed);
 }

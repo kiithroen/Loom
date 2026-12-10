@@ -100,16 +100,16 @@ void RunGoldenTests(bool update, int& passed, int& failed) {
         std::sort(inputs.begin(), inputs.end());
 
         for (const fs::path& input : inputs) {
+            std::string name = std::string(suite.label ? suite.label : suite.folder) + "/" + input.filename().string();
+            if ((update && !suite.update) || !loom::test::Select(name)) {
+                continue;
+            }
             std::string actual = loom::ForEachCase(ReadAll(input), suite.run);
             fs::path expectedPath = input;
             expectedPath.replace_extension(suite.extension);
             fs::path actualPath = input;
             actualPath.replace_extension(".actual");
-            std::string name = std::string(suite.label ? suite.label : suite.folder) + "/" + input.filename().string();
 
-            if (update && !suite.update) {
-                continue;
-            }
             if (update) {
                 WriteAll(expectedPath, actual);
                 fs::remove(actualPath);

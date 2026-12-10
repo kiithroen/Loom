@@ -3,16 +3,16 @@
 #include "TestSupport.h"
 
 void RunTestBundle(bool update, int& passed, int& failed) {
-    RunGoldenTests(update, passed, failed);
+    RunTestGroup("golden", [&] { RunGoldenTests(update, passed, failed); });
     if (update) {
         return;
     }
-    RunCoreApiTests(passed, failed);
-    RunCoreRuntimeTests(passed, failed);
-    RunJsonTests(passed, failed);
-    RunFrameworkTests(passed, failed);
-    RunFrameworkDataTests(passed, failed);
-    RunSpriteAnimTests(passed, failed);
-    RunTileCollisionTests(passed, failed);
-    RunLspTests(passed, failed);
+    RunTestGroup("core_api", RunCoreApiTests, passed, failed);
+    RunTestGroup("core_runtime", RunCoreRuntimeTests, passed, failed);
+    RunTestGroup("json", RunJsonTests, passed, failed);
+    RunTestGroup("framework", RunFrameworkTests, passed, failed);
+    RunTestGroup("framework_data", RunFrameworkDataTests, passed, failed);
+    RunTestGroup("sprite_anim", RunSpriteAnimTests, passed, failed);
+    RunTestGroup("tile_collision", RunTileCollisionTests, passed, failed);
+    RunTestGroup("lsp", RunLspTests, passed, failed);
 }

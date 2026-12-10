@@ -1,14 +1,16 @@
 @echo off
 rem Configure (first time) -> Debug build -> host manifests -> tests.
-rem Usage: build.bat [common|topview|sideview|loomzero|survivor] [--update]
+rem Usage: build.bat [common|topview|sideview|loomzero|survivor] [test words...] [--update]
 rem   no scope  everything: all targets, every sample manifest, every test executable
 rem   common    loom CLI, loom_tests_common (Loom language/VM, runtime, framework) and loom_tests_render (GPU drawing)
 rem   topview   top-down sample, its capture tool, manifest and loom_tests_topview
 rem   sideview  side-scroller sample, its capture tool, manifest and loom_tests_sideview
 rem   loomzero  LoomZero game, its capture tool, manifests (game and capture scenes) and loom_tests_loomzero
 rem   survivor  survivor sample, its capture and bench tools, manifest and loom_tests_survivor
+rem   test words  run only the tests whose group name equals a word or whose name contains it (needs a scope)
+rem              e.g. build.bat loomzero move shot
 rem   --update  rewrite golden expected files (only the common tests have them)
-setlocal
+setlocal EnableDelayedExpansion
 cd /d "%~dp0"
 set "CMAKE=cmake"
 where cmake >nul 2>nul
@@ -16,6 +18,7 @@ if errorlevel 1 set "CMAKE=C:\Program Files\Microsoft Visual Studio\18\Community
 
 set "SCOPE=all"
 set "UPDATE="
+set "WORDS="
 :args
 if "%~1"=="" goto args_done
 if /i "%~1"=="--update" (
@@ -31,13 +34,15 @@ if /i "%~1"=="--update" (
 ) else if /i "%~1"=="survivor" (
     set "SCOPE=survivor"
 ) else (
-    echo unknown argument: %~1
-    echo usage: build.bat [common^|topview^|sideview^|loomzero^|survivor] [--update]
-    exit /b 2
+    set "WORDS=%WORDS% %~1"
 )
 shift
 goto args
 :args_done
+if defined WORDS if "%SCOPE%"=="all" (
+    echo test words need a scope: build.bat [common^|topview^|sideview^|loomzero^|survivor] [test words...]
+    exit /b 2
+)
 
 if not exist build\CMakeCache.txt (
     "%CMAKE%" -S . -B build -G "Visual Studio 18 2026" -A x64 || exit /b 1
@@ -93,15 +98,28 @@ if defined DUMP_SURVIVOR (
 
 rem Run every selected test executable even if an earlier one fails, then report once
 set "FAILED="
+set "ONLY="
+if defined WORDS set "ONLY= only:%WORDS%"
+rem A test executable exits with 4 when none of its tests matched the words; that fails only if no executable matched.
+rem Any other non-zero exit, crashes included, is a failure (delayed !errorlevel! is read after each run; no labels, the file is LF)
+set "MATCHED="
 for %%t in (%TESTS%) do (
-    build\Debug\loom_tests_%%t.exe %UPDATE% || set "FAILED=1"
+    build\Debug\loom_tests_%%t.exe %UPDATE% %WORDS%
+    if !errorlevel! neq 4 (
+        if !errorlevel! neq 0 set "FAILED=1"
+        set "MATCHED=1"
+    )
+)
+if defined WORDS if not defined MATCHED (
+    echo build.bat: no test matched:%WORDS%
+    set "FAILED=1"
 )
 if defined FAILED (
-    echo build.bat: tests FAILED [%TESTS%]
+    echo build.bat: tests FAILED [%TESTS%]%ONLY%
     exit /b 1
 )
 if defined UPDATE (
     echo build.bat: expected files rewritten, review them with git diff
     exit /b 0
 )
-echo build.bat: tests passed [%TESTS%]
+echo build.bat: tests passed [%TESTS%]%ONLY%
