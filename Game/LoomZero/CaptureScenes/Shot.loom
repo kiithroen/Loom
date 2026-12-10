@@ -6,11 +6,11 @@ script Shot : Scene
 {
     const string ROOM = "S1Hall";
     // SHOT_TICKS 턴에 일반 샷을 한 발씩 쏘고(다음 턴에 뗀다. 칸 사이는 발사 간격보다 짧지 않다), CHARGE_PRESS 턴부터 CHARGE_RELEASE 턴 전까지 샷 키를 누르고 있다가 뗀다.
-    // 누르고 있는 틱 수는 플레이어 스크립트의 CHARGE_FULL 보다 넉넉하다. 이어 WALK 턴부터 오른쪽으로 걸어 왼쪽 문에서 떨어진 뒤(문에 붙어
+    // 누르고 있는 틱 수는 플레이어 스크립트의 CHARGE_FULL 보다 넉넉하고, 다가오는 잡몹이 플레이어에 닿기 전에 떼어 차지샷이 날아가는 것이 보이게 한다. 이어 WALK 턴부터 오른쪽으로 걸어 왼쪽 문에서 떨어진 뒤(문에 붙어
     // 왼쪽을 누르면 전환이 시작된다) TURN 턴에 한 틱 왼쪽을 눌러 돌아서고 LEFT_SHOT 턴에 왼쪽으로 한 발 쏜다
     const int[] SHOT_TICKS = { 9, 21, 33 };
     const int CHARGE_PRESS = 49;
-    const int CHARGE_RELEASE = 139;
+    const int CHARGE_RELEASE = 119;
     const int WALK = 159;
     const int TURN = 179;
     const int LEFT_SHOT = 181;

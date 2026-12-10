@@ -1,6 +1,8 @@
-// LoomZero 데이터 테스트: 방 연결·텍스트 방 오류·고정 구역·체크포인트, LDtk 방과 타일 레이어, 스프라이트 시트 읽기·태그(사격 변형 포함)·다시 읽기, 스크립트 애니메이션 동사, 스크립트 시드, 튜닝 데이터(표·읽기·쓰기),
+// LoomZero 데이터 테스트: 방 연결·텍스트 방 오류·고정 구역·체크포인트, LDtk 방과 타일 레이어, 스프라이트 시트 읽기·태그(사격 변형과 그 손끝 픽셀 포함)·다시 읽기, 스크립트 애니메이션 동사, 스크립트 시드, 튜닝 데이터(표·읽기·쓰기),
 // 조작 배치 표(마우스 왼쪽 베기, 나머지는 샘플 배치)
 
+#include <array>
+#include <cstdlib>
 #include <format>
 #include <limits>
 #include <span>
@@ -1081,6 +1083,362 @@ bool RunPlayerShootSheetTest(std::string& reason) {
             if (bf.durationMs != sf.durationMs || bf.events != sf.events) {
                 reason = std::string(shoot) + " 프레임 " + std::to_string(i) + " 의 길이·이벤트가 " + std::string(tag) + " 와 다르다";
                 return false;
+            }
+        }
+    }
+    return true;
+}
+
+// 검사용 최소 inflate(RFC 1951). 저장·고정 허프만·동적 허프만 블록을 읽는다. 시트 PNG 의 픽셀을 보는 시험에만 쓴다
+class Inflater {
+public:
+    explicit Inflater(std::span<const uint8_t> in) : in_(in) {}
+
+    // in 전체를 풀어 out 에 붙인다. 깨진 입력이면 false
+    bool Run(std::vector<uint8_t>& out) {
+        bool last = false;
+        while (!last && !bad_) {
+            last = Bits(1) != 0;
+            const int type = Bits(2);
+            if (type == 0) {
+                if (!Stored(out)) {
+                    return false;
+                }
+            } else if (type == 1) {
+                std::array<uint8_t, 288 + 30> lengths{};
+                std::fill(lengths.begin(), lengths.begin() + 144, uint8_t{8});
+                std::fill(lengths.begin() + 144, lengths.begin() + 256, uint8_t{9});
+                std::fill(lengths.begin() + 256, lengths.begin() + 280, uint8_t{7});
+                std::fill(lengths.begin() + 280, lengths.begin() + 288, uint8_t{8});
+                std::fill(lengths.begin() + 288, lengths.end(), uint8_t{5});
+                Huffman lit;
+                Huffman dist;
+                Build(lit, {lengths.data(), 288});
+                Build(dist, {lengths.data() + 288, 30});
+                if (!Codes(lit, dist, out)) {
+                    return false;
+                }
+            } else if (type == 2) {
+                if (!Dynamic(out)) {
+                    return false;
+                }
+            } else {
+                return false;
+            }
+        }
+        return !bad_;
+    }
+
+private:
+    // 길이별 부호 수와 부호 순서로 늘어놓은 기호(정준 허프만)
+    struct Huffman {
+        std::array<uint16_t, 16> count{};
+        std::vector<uint16_t> symbol;
+    };
+
+    int Bits(int n) {
+        int v = 0;
+        for (int i = 0; i < n; ++i) {
+            if (pos_ >= in_.size()) {
+                bad_ = true;
+                return 0;
+            }
+            v |= ((in_[pos_] >> bit_) & 1) << i;
+            if (++bit_ == 8) {
+                bit_ = 0;
+                ++pos_;
+            }
+        }
+        return v;
+    }
+
+    static void Build(Huffman& h, std::span<const uint8_t> lengths) {
+        h.count.fill(0);
+        for (const uint8_t len : lengths) {
+            ++h.count[len];
+        }
+        h.count[0] = 0;
+        std::array<uint16_t, 16> offset{};
+        for (size_t len = 1; len < 15; ++len) {
+            offset[len + 1] = static_cast<uint16_t>(offset[len] + h.count[len]);
+        }
+        h.symbol.assign(lengths.size(), 0);
+        for (size_t sym = 0; sym < lengths.size(); ++sym) {
+            if (lengths[sym] != 0) {
+                h.symbol[offset[lengths[sym]]++] = static_cast<uint16_t>(sym);
+            }
+        }
+    }
+
+    // 부호를 한 비트씩 늘려 가며 그 길이의 첫 부호와 견준다
+    int Decode(const Huffman& h) {
+        int code = 0;
+        int first = 0;
+        int index = 0;
+        for (int len = 1; len < 16; ++len) {
+            code |= Bits(1);
+            const int count = h.count[static_cast<size_t>(len)];
+            if (code - count < first) {
+                return h.symbol[static_cast<size_t>(index + (code - first))];
+            }
+            index += count;
+            first = (first + count) << 1;
+            code <<= 1;
+        }
+        bad_ = true;
+        return 0;
+    }
+
+    bool Stored(std::vector<uint8_t>& out) {
+        if (bit_ != 0) {
+            bit_ = 0;
+            ++pos_;
+        }
+        if (pos_ + 4 > in_.size()) {
+            return false;
+        }
+        const size_t len = in_[pos_] | (in_[pos_ + 1] << 8);
+        const size_t nlen = in_[pos_ + 2] | (in_[pos_ + 3] << 8);
+        pos_ += 4;
+        if ((len ^ 0xffff) != nlen || pos_ + len > in_.size()) {
+            return false;
+        }
+        out.insert(out.end(), in_.begin() + static_cast<std::ptrdiff_t>(pos_), in_.begin() + static_cast<std::ptrdiff_t>(pos_ + len));
+        pos_ += len;
+        return true;
+    }
+
+    bool Codes(const Huffman& lit, const Huffman& dist, std::vector<uint8_t>& out) {
+        static constexpr uint16_t kLenBase[29] = {3,  4,  5,  6,  7,  8,  9,  10, 11,  13,  15,  17,  19,  23, 27,
+                                                  31, 35, 43, 51, 59, 67, 83, 99, 115, 131, 163, 195, 227, 258};
+        static constexpr uint8_t kLenExtra[29] = {0, 0, 0, 0, 0, 0, 0, 0, 1, 1, 1, 1, 2, 2, 2, 2, 3, 3, 3, 3, 4, 4, 4, 4, 5, 5, 5, 5, 0};
+        static constexpr uint16_t kDistBase[30] = {1,   2,   3,   4,   5,   7,    9,    13,   17,   25,   33,   49,   65,    97,    129,
+                                                   193, 257, 385, 513, 769, 1025, 1537, 2049, 3073, 4097, 6145, 8193, 12289, 16385, 24577};
+        static constexpr uint8_t kDistExtra[30] = {0, 0, 0, 0, 1, 1, 2, 2, 3, 3, 4, 4, 5, 5, 6, 6, 7, 7, 8, 8, 9, 9, 10, 10, 11, 11, 12, 12, 13, 13};
+        for (;;) {
+            int sym = Decode(lit);
+            if (bad_) {
+                return false;
+            }
+            if (sym < 256) {
+                out.push_back(static_cast<uint8_t>(sym));
+                continue;
+            }
+            if (sym == 256) {
+                return true;
+            }
+            sym -= 257;
+            if (sym >= 29) {
+                return false;
+            }
+            const int len = kLenBase[sym] + Bits(kLenExtra[sym]);
+            const int ds = Decode(dist);
+            if (bad_ || ds >= 30) {
+                return false;
+            }
+            const size_t back = static_cast<size_t>(kDistBase[ds] + Bits(kDistExtra[ds]));
+            if (back > out.size()) {
+                return false;
+            }
+            for (int i = 0; i < len; ++i) {
+                out.push_back(out[out.size() - back]);
+            }
+        }
+    }
+
+    bool Dynamic(std::vector<uint8_t>& out) {
+        static constexpr uint8_t kOrder[19] = {16, 17, 18, 0, 8, 7, 9, 6, 10, 5, 11, 4, 12, 3, 13, 2, 14, 1, 15};
+        const int nlen = Bits(5) + 257;
+        const int ndist = Bits(5) + 1;
+        const int ncode = Bits(4) + 4;
+        if (nlen > 286 || ndist > 30) {
+            return false;
+        }
+        std::array<uint8_t, 286 + 30> lengths{};
+        for (int i = 0; i < ncode; ++i) {
+            lengths[kOrder[i]] = static_cast<uint8_t>(Bits(3));
+        }
+        Huffman codeLen;
+        Build(codeLen, {lengths.data(), 19});
+        std::fill(lengths.begin(), lengths.end(), uint8_t{0});
+        int index = 0;
+        while (index < nlen + ndist) {
+            int sym = Decode(codeLen);
+            if (bad_) {
+                return false;
+            }
+            if (sym < 16) {
+                lengths[static_cast<size_t>(index++)] = static_cast<uint8_t>(sym);
+                continue;
+            }
+            uint8_t len = 0;
+            int repeat = 0;
+            if (sym == 16) {
+                if (index == 0) {
+                    return false;
+                }
+                len = lengths[static_cast<size_t>(index - 1)];
+                repeat = 3 + Bits(2);
+            } else if (sym == 17) {
+                repeat = 3 + Bits(3);
+            } else {
+                repeat = 11 + Bits(7);
+            }
+            if (index + repeat > nlen + ndist) {
+                return false;
+            }
+            while (repeat-- > 0) {
+                lengths[static_cast<size_t>(index++)] = len;
+            }
+        }
+        Huffman lit;
+        Huffman dist;
+        Build(lit, {lengths.data(), static_cast<size_t>(nlen)});
+        Build(dist, {lengths.data() + nlen, static_cast<size_t>(ndist)});
+        return Codes(lit, dist, out);
+    }
+
+    std::span<const uint8_t> in_;
+    size_t pos_ = 0;
+    int bit_ = 0;
+    bool bad_ = false;
+};
+
+// 8비트 RGBA·비인터레이스 PNG 를 읽어 줄 순서 RGBA 바이트로 푼다. 시트 PNG(Aseprite 내보내기)만 읽으면 되므로 다른 꼴은 받지 않는다
+bool ReadRgbaPng(const fs::path& path, int& width, int& height, std::vector<uint8_t>& rgba, std::string& err) {
+    std::ifstream file(path, std::ios::binary);
+    const std::vector<uint8_t> data((std::istreambuf_iterator<char>(file)), std::istreambuf_iterator<char>());
+    static constexpr uint8_t kSignature[8] = {0x89, 'P', 'N', 'G', '\r', '\n', 0x1a, '\n'};
+    if (data.size() < 8 || !std::equal(std::begin(kSignature), std::end(kSignature), data.begin())) {
+        err = path.string() + " 이 PNG 가 아니다";
+        return false;
+    }
+    const auto be32 = [&](size_t at) {
+        return (static_cast<uint32_t>(data[at]) << 24) | (static_cast<uint32_t>(data[at + 1]) << 16) | (static_cast<uint32_t>(data[at + 2]) << 8) |
+               data[at + 3];
+    };
+    std::vector<uint8_t> idat;
+    width = height = 0;
+    for (size_t at = 8; at + 8 <= data.size();) {
+        const size_t len = be32(at);
+        const std::string_view type(reinterpret_cast<const char*>(&data[at + 4]), 4);
+        if (at + 12 + len > data.size()) {
+            break;
+        }
+        if (type == "IHDR") {
+            width = static_cast<int>(be32(at + 8));
+            height = static_cast<int>(be32(at + 12));
+            if (data[at + 16] != 8 || data[at + 17] != 6 || data[at + 20] != 0) {
+                err = path.string() + " 이 8비트 RGBA 비인터레이스 PNG 가 아니다";
+                return false;
+            }
+        } else if (type == "IDAT") {
+            idat.insert(idat.end(), data.begin() + static_cast<std::ptrdiff_t>(at + 8), data.begin() + static_cast<std::ptrdiff_t>(at + 8 + len));
+        }
+        at += 12 + len;
+    }
+    std::vector<uint8_t> raw;
+    if (width <= 0 || height <= 0 || idat.size() < 2 || !Inflater({idat.data() + 2, idat.size() - 2}).Run(raw)) {
+        err = path.string() + " 의 그림 데이터를 풀지 못했다";
+        return false;
+    }
+    const size_t stride = static_cast<size_t>(width) * 4;
+    if (raw.size() < (stride + 1) * static_cast<size_t>(height)) {
+        err = path.string() + " 의 그림 데이터가 짧다";
+        return false;
+    }
+    // 줄마다 앞 바이트가 필터 종류다(0 없음, 1 왼쪽, 2 위, 3 평균, 4 Paeth). 왼쪽·위·왼쪽 위 이웃은 이미 푼 바이트다
+    rgba.assign(stride * static_cast<size_t>(height), 0);
+    for (size_t y = 0; y < static_cast<size_t>(height); ++y) {
+        const uint8_t filter = raw[y * (stride + 1)];
+        const uint8_t* src = &raw[y * (stride + 1) + 1];
+        uint8_t* row = &rgba[y * stride];
+        const uint8_t* up = y > 0 ? &rgba[(y - 1) * stride] : nullptr;
+        for (size_t i = 0; i < stride; ++i) {
+            const int a = i >= 4 ? row[i - 4] : 0;
+            const int b = up != nullptr ? up[i] : 0;
+            const int c = i >= 4 && up != nullptr ? up[i - 4] : 0;
+            int pred = 0;
+            if (filter == 1) {
+                pred = a;
+            } else if (filter == 2) {
+                pred = b;
+            } else if (filter == 3) {
+                pred = (a + b) / 2;
+            } else if (filter == 4) {
+                const int p = a + b - c;
+                const int pa = std::abs(p - a);
+                const int pb = std::abs(p - b);
+                const int pc = std::abs(p - c);
+                pred = pa <= pb && pa <= pc ? a : (pb <= pc ? b : c);
+            } else if (filter != 0) {
+                err = path.string() + " 에 모르는 필터가 있다";
+                return false;
+            }
+            row[i] = static_cast<uint8_t>(src[i] + pred);
+        }
+    }
+    return true;
+}
+
+// 시트 프레임 frame 의 캔버스 (x, y) 픽셀(RGBA 를 한 값으로 묶음). 잘라 낸(trim) 밖은 투명(0)이다
+uint32_t CanvasPixel(const framework::AnimFrame& frame, const std::vector<uint8_t>& rgba, int sheetWidth, int x, int y) {
+    const int px = x - frame.offsetX;
+    const int py = y - frame.offsetY;
+    if (px < 0 || py < 0 || px >= frame.src.w || py >= frame.src.h) {
+        return 0;
+    }
+    const size_t at = (static_cast<size_t>(frame.src.y + py) * static_cast<size_t>(sheetWidth) + static_cast<size_t>(frame.src.x + px)) * 4;
+    const uint32_t alpha = rgba[at + 3];
+    return alpha == 0 ? 0 : (static_cast<uint32_t>(rgba[at]) << 24) | (static_cast<uint32_t>(rgba[at + 1]) << 16) |
+                                (static_cast<uint32_t>(rgba[at + 2]) << 8) | alpha;
+}
+
+bool RunPlayerShootHandTest(std::string& reason) {
+    // 사격 변형마다 앞으로 뻗은 손끝이 버스터 끝에 온다. 피벗 열은 몸통 가운데, 피벗 행은 발이고 한 텍셀이 월드 1px 이므로 버스터 끝 바로
+    // 안쪽 텍셀은 피벗에서 playerWidth/2 + busterReach - 1 열, 버스터 높이는 피벗에서 busterHeight 위 행이다(머즐 플래시 뒤끝이 이 텍셀에 겹친다).
+    // 변형 프레임은 원래 태그 프레임과 팔만 다르므로 그 텍셀은 원래 프레임과 달라야 하고(뻗은 팔이 덮는다), 그보다 앞 열은 모두 원래
+    // 프레임과 같아야 한다(팔이 버스터 끝을 넘지 않는다)
+    std::vector<loomzero::CharacterSheet> sheets;
+    std::string err;
+    if (!loomzero::LoadCharacterSheets(LoomZeroAssets(), sheets, err)) {
+        reason = err;
+        return false;
+    }
+    const auto player = std::find_if(sheets.begin(), sheets.end(), [](const auto& s) { return s.name == loomzero::kPlayerSheet; });
+    int width = 0;
+    int height = 0;
+    std::vector<uint8_t> rgba;
+    if (player == sheets.end() || !ReadRgbaPng(LoomZeroAssets() / (std::string(loomzero::kPlayerSheet) + ".png"), width, height, rgba, err)) {
+        reason = player == sheets.end() ? "Player 시트가 없다" : err;
+        return false;
+    }
+    const framework::SpriteAnimSet& set = *player->set;
+    const int tipCol = set.pivotX + static_cast<int>(std::lround(kTuning.playerWidth * 0.5f + kTuning.busterReach)) - 1;
+    const int busterRow = set.pivotY - static_cast<int>(std::lround(kTuning.busterHeight));
+    if (tipCol < 0 || tipCol >= set.canvasWidth || busterRow < 0 || busterRow >= set.canvasHeight) {
+        reason = "버스터 끝 텍셀이 Player 캔버스 밖이다";
+        return false;
+    }
+    for (const auto& [tag, shoot] : kShootPairs) {
+        const framework::AnimClip& b = set.clips[static_cast<size_t>(set.FindClip(tag))];
+        const framework::AnimClip& s = set.clips[static_cast<size_t>(set.FindClip(shoot))];
+        for (int i = 0; i <= b.to - b.from; ++i) {
+            const framework::AnimFrame& bf = set.frames[static_cast<size_t>(b.from + i)];
+            const framework::AnimFrame& sf = set.frames[static_cast<size_t>(s.from + i)];
+            const std::string where = std::string(shoot) + " 프레임 " + std::to_string(i);
+            const uint32_t tip = CanvasPixel(sf, rgba, width, tipCol, busterRow);
+            if (tip == 0 || tip == CanvasPixel(bf, rgba, width, tipCol, busterRow)) {
+                reason = where + " 의 손끝이 버스터 끝 텍셀(" + std::to_string(tipCol) + ", " + std::to_string(busterRow) + ")에 닿지 않는다";
+                return false;
+            }
+            for (int y = 0; y < set.canvasHeight; ++y) {
+                for (int x = tipCol + 1; x < set.canvasWidth; ++x) {
+                    if (CanvasPixel(sf, rgba, width, x, y) != CanvasPixel(bf, rgba, width, x, y)) {
+                        reason = where + " 의 팔이 버스터 끝을 넘는다(" + std::to_string(x) + ", " + std::to_string(y) + ")";
+                        return false;
+                    }
+                }
             }
         }
     }
@@ -2170,6 +2528,7 @@ void RunLoomZeroDataTests(int& passed, int& failed) {
     RunTest("LoomZero/sprite_sheet_errors", RunSpriteSheetErrorsTest, passed, failed);
     RunTest("LoomZero/player_anim_tags", RunPlayerAnimTagsTest, passed, failed);
     RunTest("LoomZero/player_shoot_sheet", RunPlayerShootSheetTest, passed, failed);
+    RunTest("LoomZero/player_shoot_hand", RunPlayerShootHandTest, passed, failed);
     RunTest("LoomZero/player_shoot_pose", RunPlayerShootPoseTest, passed, failed);
     RunTest("LoomZero/player_shoot_priority", RunPlayerShootPriorityTest, passed, failed);
     RunTest("LoomZero/mob_anim_tags", RunMobAnimTagsTest, passed, failed);

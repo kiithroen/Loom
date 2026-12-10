@@ -54,6 +54,9 @@ struct Tuning {
     float shotSpeed;
     // 샷이 나가는 높이(몸통 발에서 위로 잰 px). 앞으로 뻗은 팔의 버스터 높이다. 서서 쏜 샷은 꼭대기가 이 높이 - shotRadius 보다 낮은 잡몹에 닿지 않는다
     float busterHeight;
+    // 바라보는 쪽 몸통 끝에서 버스터 끝(샷이 나오고 머즐 플래시를 그리는 자리)까지의 가로 px. 사격 자세에서 앞으로 뻗은 팔 끝이다.
+    // 몸통 끝과 버스터 끝 사이 틈은 갓 낸 샷이 이동 전에 지나며 잰다(World::MoveShots)
+    float busterReach;
     int maxShots;
     int shotFireInterval;
     float shotRadius;

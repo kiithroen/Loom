@@ -74,6 +74,7 @@ constexpr TuningField kDoors[] = {
 constexpr TuningField kShots[] = {
     FloatField("shotSpeed", &Tuning::shotSpeed, 1.0f),
     FloatField("busterHeight", &Tuning::busterHeight, 0.25f),
+    FloatField("busterReach", &Tuning::busterReach, 0.25f),
     IntField("maxShots", &Tuning::maxShots, 1),
     IntField("shotFireInterval", &Tuning::shotFireInterval, 1),
     FloatField("shotRadius", &Tuning::shotRadius, 0.1f),

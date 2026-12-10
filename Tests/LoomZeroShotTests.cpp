@@ -1,4 +1,4 @@
-// LoomZero 문 전환·샷·피격 테스트: 문 전환과 카메라, 샷·차지샷·머즐, 샷이 잡몹·벽·문과 만나는 경우, 플레이어 피격·죽음·다시 시작, 구덩이, 세로로 긴 방, 화면 밖 정리,
+// LoomZero 문 전환·샷·피격 테스트: 문 전환과 카메라, 샷·차지샷·머즐, 샷이 잡몹·벽·문과 만나는 경우(버스터 틈 안의 벽·잡몹 포함), 플레이어 피격·죽음·다시 시작, 구덩이, 세로로 긴 방, 화면 밖 정리,
 // 베기·밀려남 중에 누른 샷 키의 충전
 
 #include "LoomZeroTestSupport.h"
@@ -248,22 +248,23 @@ bool RunShotFireTest(std::string& reason) {
         reason = "검사 배치가 틀렸다: 플레이어가 오른쪽을 보고 시작하지 않는다";
         return false;
     }
-    // 누른 틱에 바라보는 쪽 몸통 바로 옆, 버스터 높이(발에서 busterHeight 위)에서 나와 그 틱에 한 틱 이동(PerTick(shotSpeed))만큼 간다
+    // 누른 틱에 버스터 끝(BusterX: 바라보는 쪽 몸통 끝에서 busterReach 앞, BusterY: 발에서 busterHeight 위)에서 나와 그 틱에 한 틱 이동(PerTick(shotSpeed))만큼 간다
     world.Step(PressShot());
     if (shots.size() != 1) {
         reason = "샷 키를 눌렀는데 샷이 한 발 나가지 않았다";
         return false;
     }
     const loomzero::Shot& first = shots.front();
-    if (std::fabs(first.x - first.radius - (Right(body) + PerTick(kTuning.shotSpeed))) > kEps || std::fabs(first.y - loomzero::BusterY(body)) > kEps ||
+    if (std::fabs(first.x - first.radius - (loomzero::BusterX(body) + PerTick(kTuning.shotSpeed))) > kEps ||
+        std::fabs(first.y - loomzero::BusterY(body)) > kEps ||
         first.vx != kTuning.shotSpeed ||
         first.radius != kTuning.shotRadius || first.damage != kTuning.shotDamage || first.charged) {
-        reason = "샷이 몸통 오른쪽 버스터 높이에서 일반 샷 크기·피해로 shotSpeed 로 나가지 않았다";
+        reason = "샷이 오른쪽 버스터 끝에서 일반 샷 크기·피해로 shotSpeed 로 나가지 않았다";
         return false;
     }
     // 일반 샷은 화면에 maxShots 발까지다. 발사 간격이 끝날 때마다 다시 눌러도 더 늘지 않는다
     const int presses = kTuning.maxShots + 2;
-    if (Right(body) + static_cast<float>(presses * kTuning.shotFireInterval) * PerTick(kTuning.shotSpeed) >= kRightWallLeft) {
+    if (loomzero::BusterX(body) + static_cast<float>(presses * kTuning.shotFireInterval) * PerTick(kTuning.shotSpeed) >= kRightWallLeft) {
         reason = "검사 배치가 틀렸다: 첫 샷이 벽에 닿기 전에 다 누르지 못한다";
         return false;
     }
@@ -292,12 +293,12 @@ bool RunShotFireTest(std::string& reason) {
         reason = "샷이 벽을 지나가지 않았거나 화면 밖에서 사라지지 않았다";
         return false;
     }
-    // 왼쪽을 보면 몸통 왼쪽에서 왼쪽으로 나간다
+    // 왼쪽을 보면 왼쪽 버스터 끝(몸통 왼쪽에서 busterReach 앞)에서 왼쪽으로 나간다
     world.Step(Hold(-1));
     world.Step(PressShot());
-    if (shots.size() != 1 || std::fabs(shots.front().x + shots.front().radius - (Left(body) - PerTick(kTuning.shotSpeed))) > kEps ||
+    if (shots.size() != 1 || std::fabs(shots.front().x + shots.front().radius - (loomzero::BusterX(body) - PerTick(kTuning.shotSpeed))) > kEps ||
         shots.front().vx != -kTuning.shotSpeed) {
-        reason = "왼쪽을 볼 때 샷이 몸통 왼쪽에서 왼쪽으로 나가지 않았다";
+        reason = "왼쪽을 볼 때 샷이 왼쪽 버스터 끝에서 왼쪽으로 나가지 않았다";
         return false;
     }
     world.Reset();
@@ -580,7 +581,7 @@ bool RunShotFireIntervalTest(std::string& reason) {
 }
 
 // 샷이 나간 틱을 머즐 플래시 틱(muzzleTick)으로 적고(차지샷이면 muzzleCharged), 나가지 않은 샷(maxShots)은 적지 않는다.
-// 샷은 낸 자리 x(startX)를 지닌다. 다시 시작하면 머즐 플래시 틱이 지워진다
+// 샷은 낸 자리 x(startX, 버스터 끝에 샷 뒤끝을 붙인 가운데)를 지닌다. 다시 시작하면 머즐 플래시 틱이 지워진다
 bool RunShotMuzzleTest(std::string& reason) {
     loomzero::World world;
     if (!MakeWorld(world, kFlatRoom, reason)) {
@@ -602,9 +603,9 @@ bool RunShotMuzzleTest(std::string& reason) {
         reason = "일반 샷을 낸 틱이 머즐 플래시 틱으로 적히지 않았거나 차지샷으로 적혔다";
         return false;
     }
-    const float spawnX = Right(body) + kTuning.shotRadius;
+    const float spawnX = loomzero::BusterX(body) + kTuning.shotRadius;
     if (std::fabs(shots.front().startX - spawnX) > kEps || std::fabs(shots.front().x - (spawnX + PerTick(kTuning.shotSpeed))) > kEps) {
-        reason = "샷의 낸 자리 x 가 몸통 오른쪽 끝 + 반지름이 아니다";
+        reason = "샷의 낸 자리 x 가 오른쪽 버스터 끝 + 반지름이 아니다";
         return false;
     }
     // maxShots 발이 날아가는 동안 누른 샷은 나가지 않고 머즐 플래시 틱도 그대로다. 발사 간격이 끝날 때마다 누른다
@@ -626,7 +627,7 @@ bool RunShotMuzzleTest(std::string& reason) {
         reason = "검사 배치가 틀렸다: maxShots 에 이르지 않았다";
         return false;
     }
-    // 다 모은 차지샷을 떼면 그 틱이 차지샷 머즐 플래시로 적힌다. 낸 자리는 차지샷 반지름만큼 몸통 밖이다
+    // 다 모은 차지샷을 떼면 그 틱이 차지샷 머즐 플래시로 적힌다. 낸 자리는 버스터 끝에서 차지샷 반지름만큼 밖이다
     for (int t = 0; t < kTickLimit && !shots.empty(); ++t) {
         world.Step(Hold(0));
     }
@@ -640,19 +641,19 @@ bool RunShotMuzzleTest(std::string& reason) {
         return false;
     }
     for (const loomzero::Shot& shot : shots) {
-        if (shot.charged && std::fabs(shot.startX - (Right(body) + kTuning.chargedShotRadius)) > kEps) {
-            reason = "차지샷의 낸 자리 x 가 몸통 오른쪽 끝 + 차지샷 반지름이 아니다";
+        if (shot.charged && std::fabs(shot.startX - (loomzero::BusterX(body) + kTuning.chargedShotRadius)) > kEps) {
+            reason = "차지샷의 낸 자리 x 가 오른쪽 버스터 끝 + 차지샷 반지름이 아니다";
             return false;
         }
     }
-    // 왼쪽을 보면 낸 자리는 몸통 왼쪽 끝 - 반지름이다
+    // 왼쪽을 보면 낸 자리는 왼쪽 버스터 끝 - 반지름이다
     for (int t = 0; t < kTickLimit && !shots.empty(); ++t) {
         world.Step(Hold(0));
     }
     world.Step(Hold(-1));
     world.Step(PressShot());
-    if (shots.size() != 1 || std::fabs(shots.front().startX - (Left(body) - kTuning.shotRadius)) > kEps || player.muzzleCharged) {
-        reason = "왼쪽을 볼 때 샷의 낸 자리 x 가 몸통 왼쪽 끝 - 반지름이 아니거나 차지샷으로 적혔다";
+    if (shots.size() != 1 || std::fabs(shots.front().startX - (loomzero::BusterX(body) - kTuning.shotRadius)) > kEps || player.muzzleCharged) {
+        reason = "왼쪽을 볼 때 샷의 낸 자리 x 가 왼쪽 버스터 끝 - 반지름이 아니거나 차지샷으로 적혔다";
         return false;
     }
     world.Reset();
@@ -707,6 +708,110 @@ bool RunShotThroughWallTest(std::string& reason) {
     }
     if (mob.hp != hp0 - kTuning.shotDamage) {
         reason = "벽을 지나간 샷이 벽 너머의 잡몹을 맞히지 않았다";
+        return false;
+    }
+    return NoRuntimeErrors(world.RuntimeErrors(), reason);
+}
+
+// 몸통 오른쪽이 오른쪽 벽 면(kRightWallLeft)에서 gap px 앞에 오게 바닥에 세운다(오른쪽을 본다)
+bool StandBeforeRightWall(loomzero::World& world, float gap, std::string& reason) {
+    const loomzero::Body& b = world.PlayerState().body;
+    PlacePlayer(world, kRightWallLeft - gap - b.w, kFloorTop - b.h);
+    if (!StepUntilGrounded(world, Hold(0)) || b.facing != 1 || std::fabs(Right(b) - (kRightWallLeft - gap)) > kEps) {
+        reason = "검사 배치가 틀렸다: 오른쪽 벽 앞 바닥에 오른쪽을 보고 서지 않았다";
+        return false;
+    }
+    return true;
+}
+
+// 이번 틱에 생긴(남은 틱이 hitSparkTicks 그대로인) 불꽃 중 kinds 에 든 종류가 (x, y) 에 있는지
+bool HasFreshSpark(const loomzero::World& world, std::initializer_list<loomzero::HitSparkKind> kinds, float x, float y) {
+    return std::any_of(world.HitSparks().begin(), world.HitSparks().end(), [&](const loomzero::HitSpark& s) {
+        return s.ticks == kTuning.hitSparkTicks && std::find(kinds.begin(), kinds.end(), s.kind) != kinds.end() && std::fabs(s.x - x) < kEps &&
+               std::fabs(s.y - y) < kEps;
+    });
+}
+
+// 플레이어 샷은 지형을 지나가므로 몸통 끝과 버스터 끝 사이 틈 안에 벽 면이 있어도(벽에 붙어 서도) 막히지 않고 벽을 지나 날아간다.
+// 그래서 벽에 붙어 서서 벽 너머의 잡몹을 쏠 수 있다. 오른쪽 벽(붙어 서기·틈 가운데에 면)과 왼쪽 벽 모두 같다
+bool RunShotPointBlankWallTest(std::string& reason) {
+    if (kTuning.busterReach <= 0.0f) {
+        reason = "검사가 의미 없다: busterReach 가 0 이라 몸통 끝과 버스터 끝 사이 틈이 없다";
+        return false;
+    }
+    using loomzero::HitSparkKind;
+    for (const float gap : {0.0f, kTuning.busterReach * 0.5f}) {
+        loomzero::World world;
+        if (!MakeWorld(world, kFlatRoom, reason) || !StandBeforeRightWall(world, gap, reason)) {
+            return false;
+        }
+        const loomzero::Player& player = world.PlayerState();
+        world.Step(PressShot());
+        if (world.Shots().size() != 1 || player.muzzleTick != world.TickCount() ||
+            HasFreshSpark(world, {HitSparkKind::Deflect}, kRightWallLeft, loomzero::BusterY(player.body))) {
+            reason = "벽 면이 몸통 끝에서 " + std::to_string(gap) + "px 앞인데 샷이 벽에 막혔거나 나가지 않았다";
+            return false;
+        }
+    }
+    {
+        // 왼쪽 벽(0번째 열)에 붙어 왼쪽을 본다
+        loomzero::World world;
+        if (!MakeWorld(world, kFlatRoom, reason)) {
+            return false;
+        }
+        const loomzero::Body& body = world.PlayerState().body;
+        const float wallRight = kTileSize;
+        PlacePlayer(world, wallRight, kFloorTop - body.h);
+        if (!StepUntilGrounded(world, Hold(-1)) || body.facing != -1 || std::fabs(Left(body) - wallRight) > kEps) {
+            reason = "검사 배치가 틀렸다: 왼쪽 벽에 붙어 왼쪽을 보고 서지 않았다";
+            return false;
+        }
+        world.Step(PressShot(-1));
+        if (world.Shots().size() != 1 || HasFreshSpark(world, {HitSparkKind::Deflect}, wallRight, loomzero::BusterY(body))) {
+            reason = "왼쪽 벽에 붙어 쏜 샷이 벽에 막혔거나 나가지 않았다";
+            return false;
+        }
+    }
+    return true;
+}
+
+// 피격 판정이 몸통 끝과 버스터 끝 사이 틈에만 걸친 잡몹(버스터 끝에서 나온 샷 원과는 겹치지 않는다)도 그 틱에 맞는다. 불꽃은 틈 안에 남는다
+bool RunShotPointBlankMobTest(std::string& reason) {
+    if (kTuning.busterReach <= 0.0f) {
+        reason = "검사가 의미 없다: busterReach 가 0 이라 몸통 끝과 버스터 끝 사이 틈이 없다";
+        return false;
+    }
+    loomzero::World world;
+    if (!MakeSlashWorld(world, kSlashRoom, reason)) {
+        return false;
+    }
+    if (!StepUntilGrounded(world, Hold(0)) || LiveMobs(world) != 1) {
+        reason = "검사 배치가 틀렸다: 바닥에 서지 않았거나 잡몹이 하나 나오지 않았다";
+        return false;
+    }
+    const loomzero::Mob& mob = *world.Mobs().begin();
+    const loomzero::Body& body = world.PlayerState().body;
+    const loomzero::HitBox hurt = world.MobHurtBox(mob);
+    // 몸통 오른쪽을 피격 판정 오른쪽 끝에서 busterReach 의 절반 뒤에 둔다. 틈 [Right, BusterX] 가운데에 피격 판정 끝이 온다
+    world.TeleportPlayer(Right(hurt) - kTuning.busterReach * 0.5f - body.w * 0.5f, Bottom(mob.body) - body.h * 0.5f);
+    const float busterY = loomzero::BusterY(body);
+    if (body.facing != 1 || Right(hurt) <= Right(body) || Right(hurt) >= loomzero::BusterX(body) || Top(hurt) >= busterY + kTuning.shotRadius ||
+        Bottom(hurt) <= busterY - kTuning.shotRadius) {
+        reason = "검사 배치가 틀렸다: 피격 판정 오른쪽 끝이 틈 안에 오지 않았거나 버스터 높이의 샷과 세로로 겹치지 않는다";
+        return false;
+    }
+    const int hp0 = mob.hp;
+    const float tip = loomzero::BusterX(body);
+    world.Step(PressShot());
+    if (mob.hp != hp0 - kTuning.shotDamage || !world.Shots().empty()) {
+        reason = "틈에 걸친 잡몹이 쏜 틱에 일반 샷 한 발에 맞지 않았다";
+        return false;
+    }
+    const bool sparkInGap = std::any_of(world.HitSparks().begin(), world.HitSparks().end(), [&](const loomzero::HitSpark& s) {
+        return s.kind == loomzero::HitSparkKind::Shot && s.ticks == kTuning.hitSparkTicks && s.x < tip;
+    });
+    if (!sparkInGap) {
+        reason = "틈에 걸친 잡몹을 맞힌 불꽃이 버스터 끝 안쪽에 남지 않았다";
         return false;
     }
     return NoRuntimeErrors(world.RuntimeErrors(), reason);
@@ -883,7 +988,7 @@ bool RunWallSlideShotTest(std::string& reason) {
     }
     world.Step(PressShot(1));
     const std::vector<loomzero::Shot>& shots = world.Shots();
-    if (shots.size() != 1 || shots.front().vx != -kTuning.shotSpeed || shots.front().x + shots.front().radius > Left(body) + kEps) {
+    if (shots.size() != 1 || shots.front().vx != -kTuning.shotSpeed || shots.front().x + shots.front().radius > loomzero::BusterX(body) + kEps) {
         reason = "벽 미끄럼 중 쏜 샷이 벽 반대쪽으로 나가지 않았다";
         return false;
     }
@@ -1698,6 +1803,8 @@ void RunLoomZeroShotTests(int& passed, int& failed) {
     RunTest("LoomZero/shot_fire_interval", RunShotFireIntervalTest, passed, failed);
     RunTest("LoomZero/shot_muzzle", RunShotMuzzleTest, passed, failed);
     RunTest("LoomZero/shot_through_wall", RunShotThroughWallTest, passed, failed);
+    RunTest("LoomZero/shot_point_blank_wall", RunShotPointBlankWallTest, passed, failed);
+    RunTest("LoomZero/shot_point_blank_mob", RunShotPointBlankMobTest, passed, failed);
     RunTest("LoomZero/shot_kills_mob", RunShotKillsMobTest, passed, failed);
     RunTest("LoomZero/killed_spawn_respawn", RunKilledSpawnRespawnTest, passed, failed);
     RunTest("LoomZero/wall_slide_shot", RunWallSlideShotTest, passed, failed);

@@ -1,6 +1,6 @@
 { "frames": {
    "Player 0.aseprite": {
-    "frame": { "x": 165, "y": 266, "w": 13, "h": 40 },
+    "frame": { "x": 219, "y": 273, "w": 13, "h": 40 },
     "rotated": false,
     "trimmed": true,
     "spriteSourceSize": { "x": 59, "y": 40, "w": 13, "h": 40 },
@@ -8,7 +8,7 @@
     "duration": 333
    },
    "Player 1.aseprite": {
-    "frame": { "x": 343, "y": 240, "w": 14, "h": 39 },
+    "frame": { "x": 183, "y": 272, "w": 14, "h": 39 },
     "rotated": false,
     "trimmed": true,
     "spriteSourceSize": { "x": 59, "y": 41, "w": 14, "h": 39 },
@@ -16,7 +16,7 @@
     "duration": 167
    },
    "Player 2.aseprite": {
-    "frame": { "x": 165, "y": 266, "w": 13, "h": 40 },
+    "frame": { "x": 219, "y": 273, "w": 13, "h": 40 },
     "rotated": false,
     "trimmed": true,
     "spriteSourceSize": { "x": 59, "y": 40, "w": 13, "h": 40 },
@@ -24,7 +24,7 @@
     "duration": 333
    },
    "Player 3.aseprite": {
-    "frame": { "x": 182, "y": 272, "w": 13, "h": 40 },
+    "frame": { "x": 314, "y": 283, "w": 13, "h": 40 },
     "rotated": false,
     "trimmed": true,
     "spriteSourceSize": { "x": 59, "y": 40, "w": 13, "h": 40 },
@@ -328,34 +328,34 @@
     "duration": 83
    },
    "Player 41.aseprite": {
-    "frame": { "x": 192, "y": 74, "w": 12, "h": 40 },
+    "frame": { "x": 343, "y": 240, "w": 14, "h": 40 },
     "rotated": false,
     "trimmed": true,
-    "spriteSourceSize": { "x": 60, "y": 40, "w": 12, "h": 40 },
+    "spriteSourceSize": { "x": 60, "y": 40, "w": 14, "h": 40 },
     "sourceSize": { "w": 128, "h": 80 },
     "duration": 333
    },
    "Player 42.aseprite": {
-    "frame": { "x": 199, "y": 273, "w": 13, "h": 39 },
+    "frame": { "x": 201, "y": 273, "w": 14, "h": 39 },
     "rotated": false,
     "trimmed": true,
-    "spriteSourceSize": { "x": 60, "y": 41, "w": 13, "h": 39 },
+    "spriteSourceSize": { "x": 60, "y": 41, "w": 14, "h": 39 },
     "sourceSize": { "w": 128, "h": 80 },
     "duration": 167
    },
    "Player 43.aseprite": {
-    "frame": { "x": 192, "y": 74, "w": 12, "h": 40 },
+    "frame": { "x": 343, "y": 240, "w": 14, "h": 40 },
     "rotated": false,
     "trimmed": true,
-    "spriteSourceSize": { "x": 60, "y": 40, "w": 12, "h": 40 },
+    "spriteSourceSize": { "x": 60, "y": 40, "w": 14, "h": 40 },
     "sourceSize": { "w": 128, "h": 80 },
     "duration": 333
    },
    "Player 44.aseprite": {
-    "frame": { "x": 216, "y": 273, "w": 12, "h": 40 },
+    "frame": { "x": 165, "y": 266, "w": 14, "h": 40 },
     "rotated": false,
     "trimmed": true,
-    "spriteSourceSize": { "x": 60, "y": 40, "w": 12, "h": 40 },
+    "spriteSourceSize": { "x": 60, "y": 40, "w": 14, "h": 40 },
     "sourceSize": { "w": 128, "h": 80 },
     "duration": 167
    },
@@ -461,7 +461,7 @@
   "version": "1.3.18.6-x64",
   "image": "Player.png",
   "format": "RGBA8888",
-  "size": { "w": 359, "h": 315 },
+  "size": { "w": 359, "h": 325 },
   "scale": "1",
   "frameTags": [
    { "name": "idle", "from": 0, "to": 3, "direction": "forward", "color": "#000000ff" },

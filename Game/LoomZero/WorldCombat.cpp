@@ -46,7 +46,8 @@ void World::FireQueuedShot() {
     }
 }
 
-// 바라보는 쪽 몸통 바로 옆, 버스터 높이(BusterY)에 샷을 낸다. 일반 샷은 화면에 maxShots 발이 있으면 나가지 않고(간격도 채우지 않는다),
+// 버스터 끝(BusterX, BusterY)에 샷의 뒤끝을 붙여 낸다. 몸통 끝에서 버스터 끝까지의 틈(busterReach)은 이번 틱 MoveShots 가
+// 이동 전에 지나며 잰다(CrossBusterGap). 일반 샷은 화면에 maxShots 발이 있으면 나가지 않고(간격도 채우지 않는다),
 // 차지샷은 모은 것을 잃지 않게 그 제한을 받지 않는다. 나가면 발사 간격을 shotFireInterval 로 채운다. 머즐 플래시는 낸 틱을 적어 두고
 // 렌더러가 지난 틱 수로 그린다(효과 틱보다 먼저 쏘아도 정한 틱 수만큼 그려진다). 차지샷에는 나가는 이 틱에 끼운 속성 칩이 실린다
 // (기억해 둔 차지샷도 누른 틱이 아니라 나가는 틱의 칩이다)
@@ -60,8 +61,9 @@ bool World::FireNow(Player& player, bool charged) {
     const Body& b = player.body;
     Shot shot;
     shot.radius = charged ? kTuning.chargedShotRadius : kTuning.shotRadius;
-    shot.x = b.facing > 0 ? Right(b) + shot.radius : Left(b) - shot.radius;
+    shot.x = BusterX(b) + static_cast<float>(b.facing) * shot.radius;
     shot.y = BusterY(b);
+    shot.reach = kTuning.busterReach;
     shot.vx = static_cast<float>(b.facing) * kTuning.shotSpeed;
     shot.damage = charged ? kTuning.chargedShotDamage : kTuning.shotDamage;
     shot.charged = charged;
@@ -85,75 +87,104 @@ bool World::OutOfView(float x, float y, float radius) const {
     return x + radius < left || x - radius > right || y + radius < top || y - radius > bottom;
 }
 
-// 샷을 옮기고 화면 밖으로 나간 샷을 지운다. 플레이어 샷은 지형을 모두 지나가므로 벽 너머의 잡몹도 맞는다. 다만 Solid 기믹(부서지는 벽)
-// 사각형에 닿으면 잡몹보다 먼저 막혀 사라지고(기믹 표 순서로 처음 닿은 하나) 그 기믹에 Struck(Shot·ChargedShot)을 보낸다. 일반 샷은 튕김 불꽃과
-// 소리로 막힌 것을 보이고, 차지샷은 차지샷 불꽃과 명중 소리를 낸다. 튕겨 나간 샷은 기믹에도 닿지 않는다. 남은 샷은 잡몹 표 순서로
-// 피격 판정(MobHurtBox)과 처음 겹친 살아 있는 잡몹 하나를 맞히고 사라진다. 그 잡몹의 막기가 막으면(GuardBlocksShot) 피해 없이 뒤쪽 위로 튕겨 나가고
-// 잡몹 스크립트에 Guarded(Shot·ChargedShot)를 보낸다. 튕김 불꽃은 All 막기면 닿은 자리, Front 막기면 방패 면(보는 쪽 피격 판정 끝)에 둔다. 튕긴 샷은 잡몹을 더 맞히지 않는다.
-// Front 막기로 튕기면 땅의 그 잡몹을 샷이 날아가던 쪽으로 민다(Mob::pushTicks, 차지샷은 더 오래). 미는 동안에도 막기는 그대로다.
-// 맞히거나 튕기면 닿은 자리에 불꽃을 남기고, 차지샷이 맞히면 히트스톱과 약한 흔들림을 건다(일반 샷은 걸지 않는다). 보스도 잡몹과 같이 맞는다.
-// 장갑 잡몹은 맞는 부위(MobHurtRegion)가 피격 판정을 갈음하고, 맞는 부위와 겹치지 않은 채 몸통에 닿은 샷은 피해 없이 닿은 자리에 튕김 불꽃을 남기고
-// 튕겨 나간다(막기처럼 뒤쪽 위로, Guarded 이벤트는 없다). 맞는 부위가 몸통과 겹치면 맞는 부위가 먼저다.
+// 샷 하나를 지금 자리에서 잰다. Solid 기믹 사각형에 닿으면 잡몹보다 먼저 막혀 사라지고(기믹 표 순서로 처음 닿은 하나) 그 기믹에
+// Struck(Shot·ChargedShot)을 보낸다. 일반 샷은 튕김 불꽃과 소리, 차지샷은 차지샷 불꽃과 명중 소리를 낸다. 아니면 잡몹 표 순서로 피격 판정(MobHurtBox)과 처음 겹친 살아 있는 잡몹 하나를 맞히고 사라진다. 그 잡몹의 막기가 막으면(GuardBlocksShot)
+// 피해 없이 뒤쪽 위로 튕겨 나가고 잡몹 스크립트에 Guarded(Shot·ChargedShot)를 보낸다. 튕김 불꽃은 All 막기면 닿은 자리, Front 막기면
+// 방패 면(보는 쪽 피격 판정 끝)에 둔다. Front 막기로 튕기면 땅의 그 잡몹을 샷이 날아가던 쪽으로 민다(Mob::pushTicks, 차지샷은 더 오래).
+// 미는 동안에도 막기는 그대로다. 맞히거나 튕기면 닿은 자리에 불꽃을 남기고, 차지샷이 맞히면 히트스톱과 약한 흔들림을 건다(일반 샷은 걸지 않는다).
+// 보스도 잡몹과 같이 맞는다. 장갑 잡몹은 맞는 부위(MobHurtRegion)가 피격 판정을 갈음하고, 맞는 부위와 겹치지 않은 채 몸통에 닿은 샷은
+// 피해 없이 닿은 자리에 튕김 불꽃을 남기고 튕겨 나간다(막기처럼 뒤쪽 위로, Guarded 이벤트는 없다). 맞는 부위가 몸통과 겹치면 맞는 부위가 먼저다.
+// 튕겨 나간 샷은 기믹·잡몹을 더 재지 않는다. 사라지면 true 이고, 쓰러뜨렸으면 killed 를 켠다
+bool World::CollideShot(Shot& shot, bool& killed) {
+    if (shot.deflected) {
+        return false;
+    }
+    for (const Gimmick& g : gimmicks_) {
+        if (g.shape == GimmickShape::Solid && framework::CircleBoxOverlap(shot, g)) {
+            const HitBox box{g.x, g.y, g.w, g.h};
+            const int dir = shot.vx < 0.0f ? -1 : 1;
+            feedback_.AddHitSpark(box, shot.x, shot.y, shot.charged ? ChargedSparkKind(shot) : HitSparkKind::Deflect, dir);
+            feedback_.EmitSfx(shot.charged ? Sfx::ShotHit : Sfx::Deflect);
+            StrikeGimmick(g, shot.charged ? StrikeKind::ChargedShot : StrikeKind::Shot);
+            return true;
+        }
+    }
+    for (size_t m = 0; m < mobs_.Size(); ++m) {
+        if (!mobs_.IsLive(m)) {
+            continue;
+        }
+        if (HitBox hurt; MobHurtRegion(mobs_[m], hurt) && framework::CircleBoxOverlap(shot, hurt)) {
+            const int dir = shot.vx < 0.0f ? -1 : 1;
+            if (Mob& mob = mobs_[m]; GuardBlocksShot(mob, shot)) {
+                const float sparkX = mob.guardSide == GuardSide::Front ? (mob.body.facing > 0 ? Right(hurt) : Left(hurt)) : shot.x;
+                feedback_.AddHitSpark(hurt, sparkX, shot.y, HitSparkKind::Deflect, dir);
+                feedback_.EmitSfx(Sfx::Deflect);
+                GuardHit(mob, shot.charged ? StrikeKind::ChargedShot : StrikeKind::Shot);
+                if (mob.guardSide == GuardSide::Front && !mob.flying) {
+                    mob.pushTicks = shot.charged ? kTuning.chargedGuardPushTicks : kTuning.guardPushTicks;
+                    mob.pushVx = static_cast<float>(dir) * kTuning.guardPushSpeed;
+                }
+                shot.vx = -shot.vx;
+                shot.vy = -std::fabs(shot.vx);
+                shot.deflected = true;
+                return false;
+            }
+            if (shot.charged) {
+                feedback_.Hitstop(kTuning.chargedShotHitstopTicks);
+                feedback_.AddShake(kTuning.shakeLightPx, kTuning.shakeLightTicks);
+            }
+            feedback_.AddHitSpark(hurt, shot.x, shot.y, shot.charged ? ChargedSparkKind(shot) : HitSparkKind::Shot, dir);
+            killed = HitMob(m, shot.damage, shot.charged ? DamageSource::ChargedShot : DamageSource::Shot) || killed;
+            return true;
+        }
+        if (Mob& mob = mobs_[m]; mob.armored && framework::CircleBoxOverlap(shot, mob.body)) {
+            const HitBox body{mob.body.x, mob.body.y, mob.body.w, mob.body.h};
+            feedback_.AddHitSpark(body, shot.x, shot.y, HitSparkKind::Deflect, shot.vx < 0.0f ? -1 : 1);
+            feedback_.EmitSfx(Sfx::Deflect);
+            shot.vx = -shot.vx;
+            shot.vy = -std::fabs(shot.vx);
+            shot.deflected = true;
+            return false;
+        }
+    }
+    return false;
+}
+
+// 갓 낸 샷이 이번 틱 이동 전에 몸통 끝에서 버스터 끝까지의 틈(shot.reach)을 지나며 잰다. 샷 원을 몸통 끝에 뒤끝을 붙인 자리부터 낸 자리까지
+// 반지름 이하 간격으로 밀며 CollideShot 으로 Solid 기믹·잡몹을 잰다. 그래서 몸통에 겹치거나 맞닿은 잡몹과 붙어 선 부서지는 벽도 맞는다.
+// 지형은 틈 밖에서처럼 지나간다. 사라지면 true 다. 남으면 낸 자리(튕겼으면 튕긴 자리)에 있고 reach 는 0 이 된다
+bool World::CrossBusterGap(Shot& shot, bool& killed) {
+    const float dir = shot.vx < 0.0f ? -1.0f : 1.0f;
+    const float reach = shot.reach;
+    const float spawnX = shot.x;
+    shot.reach = 0.0f;
+    // 간격 수를 정수로 정해 마지막 자리가 정확히 낸 자리가 되게 한다
+    const int steps = static_cast<int>(std::ceil(reach / std::max(shot.radius, 1.0f)));
+    for (int k = 0; k <= steps; ++k) {
+        shot.x = k == steps ? spawnX : spawnX - dir * reach * (1.0f - static_cast<float>(k) / static_cast<float>(steps));
+        if (CollideShot(shot, killed)) {
+            return true;
+        }
+        if (shot.deflected) {
+            return false;
+        }
+    }
+    return false;
+}
+
+// 샷을 옮기고 화면 밖으로 나간 샷을 지운다. 갓 낸 샷은 옮기기 전에 버스터 틈을 지나며 잰다(CrossBusterGap). 플레이어 샷은
+// 지형을 모두 지나가므로 벽 너머의 잡몹도 맞는다. 옮긴 자리에서 기믹·잡몹을 재는 것은 CollideShot 이다.
 // 쓰러진 잡몹 칸은 샷을 다 돈 뒤 Compact 로 걷어 낸다
 void World::MoveShots() {
     bool killed = false;
     size_t write = 0;
     for (size_t i = 0; i < shots_.size(); ++i) {
         Shot shot = shots_[i];
-        shot.x += framework::PerTick(shot.vx);
-        shot.y += framework::PerTick(shot.vy);
-        bool gone = OutOfView(shot.x, shot.y, shot.radius);
-        for (const Gimmick& g : gimmicks_) {
-            if (gone || shot.deflected) {
-                break;
-            }
-            if (g.shape == GimmickShape::Solid && framework::CircleBoxOverlap(shot, g)) {
-                const HitBox box{g.x, g.y, g.w, g.h};
-                const int dir = shot.vx < 0.0f ? -1 : 1;
-                feedback_.AddHitSpark(box, shot.x, shot.y, shot.charged ? ChargedSparkKind(shot) : HitSparkKind::Deflect, dir);
-                feedback_.EmitSfx(shot.charged ? Sfx::ShotHit : Sfx::Deflect);
-                StrikeGimmick(g, shot.charged ? StrikeKind::ChargedShot : StrikeKind::Shot);
-                gone = true;
-            }
-        }
-        for (size_t m = 0; !gone && !shot.deflected && m < mobs_.Size(); ++m) {
-            if (!mobs_.IsLive(m)) {
-                continue;
-            }
-            if (HitBox hurt; MobHurtRegion(mobs_[m], hurt) && framework::CircleBoxOverlap(shot, hurt)) {
-                const int dir = shot.vx < 0.0f ? -1 : 1;
-                if (Mob& mob = mobs_[m]; GuardBlocksShot(mob, shot)) {
-                    const float sparkX = mob.guardSide == GuardSide::Front ? (mob.body.facing > 0 ? Right(hurt) : Left(hurt)) : shot.x;
-                    feedback_.AddHitSpark(hurt, sparkX, shot.y, HitSparkKind::Deflect, dir);
-                    feedback_.EmitSfx(Sfx::Deflect);
-                    GuardHit(mob, shot.charged ? StrikeKind::ChargedShot : StrikeKind::Shot);
-                    if (mob.guardSide == GuardSide::Front && !mob.flying) {
-                        mob.pushTicks = shot.charged ? kTuning.chargedGuardPushTicks : kTuning.guardPushTicks;
-                        mob.pushVx = static_cast<float>(dir) * kTuning.guardPushSpeed;
-                    }
-                    shot.vx = -shot.vx;
-                    shot.vy = -std::fabs(shot.vx);
-                    shot.deflected = true;
-                } else {
-                    if (shot.charged) {
-                        feedback_.Hitstop(kTuning.chargedShotHitstopTicks);
-                        feedback_.AddShake(kTuning.shakeLightPx, kTuning.shakeLightTicks);
-                    }
-                    feedback_.AddHitSpark(hurt, shot.x, shot.y, shot.charged ? ChargedSparkKind(shot) : HitSparkKind::Shot, dir);
-                    killed = HitMob(m, shot.damage, shot.charged ? DamageSource::ChargedShot : DamageSource::Shot) || killed;
-                    gone = true;
-                }
-                break;
-            }
-            if (Mob& mob = mobs_[m]; mob.armored && framework::CircleBoxOverlap(shot, mob.body)) {
-                const HitBox body{mob.body.x, mob.body.y, mob.body.w, mob.body.h};
-                feedback_.AddHitSpark(body, shot.x, shot.y, HitSparkKind::Deflect, shot.vx < 0.0f ? -1 : 1);
-                feedback_.EmitSfx(Sfx::Deflect);
-                shot.vx = -shot.vx;
-                shot.vy = -std::fabs(shot.vx);
-                shot.deflected = true;
-                break;
-            }
+        bool gone = shot.reach > 0.0f && CrossBusterGap(shot, killed);
+        if (!gone) {
+            shot.x += framework::PerTick(shot.vx);
+            shot.y += framework::PerTick(shot.vy);
+            gone = OutOfView(shot.x, shot.y, shot.radius) || CollideShot(shot, killed);
         }
         if (!gone) {
             shots_[write++] = shot;

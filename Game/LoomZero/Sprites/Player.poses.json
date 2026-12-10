@@ -94,32 +94,32 @@
       {"ms": 83, "lean": 6, "hip_dx": 1, "near_leg": [-40, 80], "far_leg": [24, 40], "near_arm": [44, 6], "far_arm": [0, 40], "saber": 10}
     ]},
     {"name": "shoot", "base": "idle", "frames": [
-      {"near_arm": [12, 93]},
-      {"near_arm": [16, 98]},
-      {"near_arm": [12, 93]},
-      {"near_arm": [12, 93]}
+      {"near_arm": [65, 0]},
+      {"near_arm": [66, 0]},
+      {"near_arm": [65, 0]},
+      {"near_arm": [65, 0]}
     ]},
     {"name": "runshoot", "base": "run", "frames": [
-      {"near_arm": [-19, 124]},
-      {"near_arm": [-22, 125]},
-      {"near_arm": [-22, 118]},
-      {"near_arm": [-20, 110]},
-      {"near_arm": [-19, 124]},
-      {"near_arm": [-23, 117]},
-      {"near_arm": [-22, 118]},
-      {"near_arm": [-20, 110]}
+      {"near_arm": [28, 63]},
+      {"near_arm": [26, 63]},
+      {"near_arm": [27, 54]},
+      {"near_arm": [32, 38]},
+      {"near_arm": [28, 63]},
+      {"near_arm": [27, 52]},
+      {"near_arm": [27, 54]},
+      {"near_arm": [32, 38]}
     ]},
     {"name": "jumpshoot", "base": "jump", "frames": [
-      {"near_arm": [-7, 114]}
+      {"near_arm": [41, 42]}
     ]},
     {"name": "fallshoot", "base": "fall", "frames": [
-      {"near_arm": [7, 92]}
+      {"near_arm": [62, 0]}
     ]},
     {"name": "wallshoot", "base": "wall", "frames": [
-      {"near_arm": [18, 93]}
+      {"near_arm": [70, 0]}
     ]},
     {"name": "dashshoot", "base": "dash", "frames": [
-      {"near_arm": [-59, 149]}
+      {"near_arm": [-2, 104]}
     ]}
   ]
 }

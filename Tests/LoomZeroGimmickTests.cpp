@@ -1172,6 +1172,43 @@ bool RunBreakableChargedShotTest(std::string& reason) {
     return NoRuntimeErrors(world.RuntimeErrors(), reason);
 }
 
+// 벽에 붙어 쏜 샷은 몸통 끝과 버스터 끝 사이 틈을 지나며 벽에 막힌다. 일반 샷은 그 틱에 벽 안 버스터 높이에 튕김 불꽃을 남기고 사라지며
+// 벽은 그대로다. 다 모은 차지샷도 그 틱에 막혀 남지 않고 벽에 Struck 이 가서 벽이 부서진다
+bool RunBreakablePointBlankTest(std::string& reason) {
+    loomzero::World world;
+    if (!MakeWorld(world, RoomWith(kFlatRoom, kWallLinks), reason) || !StandBeforeWall(world, 0, 0.0f, reason)) {
+        return false;
+    }
+    const loomzero::Gimmick& wall = *GimmickAt(world, 0);
+    const loomzero::Player& player = world.PlayerState();
+    world.Step(PressShot());
+    const float busterY = loomzero::BusterY(player.body);
+    const bool deflect = std::any_of(world.HitSparks().begin(), world.HitSparks().end(), [&](const loomzero::HitSpark& s) {
+        return s.kind == loomzero::HitSparkKind::Deflect && s.ticks == kTuning.hitSparkTicks && s.x >= Left(wall) && s.x <= Right(wall) &&
+               std::fabs(s.y - busterY) < kEps;
+    });
+    if (!world.Shots().empty() || !deflect) {
+        reason = "벽에 붙어 쏜 일반 샷이 그 틱에 벽에 막혀 벽 안에 튕김 불꽃을 남기지 않았다";
+        return false;
+    }
+    for (int t = 0; t < kTickLimit && player.charge != loomzero::ChargeLevel::Full; ++t) {
+        world.Step(HoldShot());
+    }
+    if (player.charge != loomzero::ChargeLevel::Full || !WallStanding(world, 0)) {
+        reason = "다 모으기 전에 벽이 부서졌거나 충전이 다 차지 않았다";
+        return false;
+    }
+    world.Step(Hold(0));
+    if (!world.Shots().empty() || player.muzzleTick != world.TickCount() || !player.muzzleCharged) {
+        reason = "벽에 붙어 뗀 차지샷이 그 틱에 막히지 않고 남았거나 차지샷 머즐 플래시로 적히지 않았다";
+        return false;
+    }
+    if (!StepUntilWallBroken(world, 0, reason)) {
+        return false;
+    }
+    return NoRuntimeErrors(world.RuntimeErrors(), reason);
+}
+
 // 벽 바로 앞에서 벤 베기는 벽을 부수고, 플레이어가 지나간다
 bool RunBreakableSlashTest(std::string& reason) {
     loomzero::World world;
@@ -1606,6 +1643,7 @@ void RunLoomZeroGimmickTests(int& passed, int& failed) {
     RunTest("LoomZero/breakable_blocks", RunBreakableBlocksTest, passed, failed);
     RunTest("LoomZero/breakable_shot_blocked", RunBreakableShotBlockedTest, passed, failed);
     RunTest("LoomZero/breakable_charged_shot", RunBreakableChargedShotTest, passed, failed);
+    RunTest("LoomZero/breakable_point_blank", RunBreakablePointBlankTest, passed, failed);
     RunTest("LoomZero/breakable_slash", RunBreakableSlashTest, passed, failed);
     RunTest("LoomZero/breakable_slash_once", RunBreakableSlashOnceTest, passed, failed);
     RunTest("LoomZero/breakable_respawn", RunBreakableRespawnTest, passed, failed);

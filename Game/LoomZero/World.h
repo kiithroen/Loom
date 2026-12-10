@@ -31,6 +31,10 @@ namespace loomzero {
 
 // 플레이어 샷이 나가고 머즐 플래시를 그리는 높이(월드 y). 몸통 발에서 busterHeight 위다
 inline float BusterY(const Body& b) { return Bottom(b) - kTuning.busterHeight; }
+// 버스터 끝(월드 x). 샷의 뒤끝과 머즐 플래시의 뒤끝이 여기다. 바라보는 쪽 몸통 끝에서 busterReach 앞이다
+inline float BusterX(const Body& b) {
+    return (b.facing > 0 ? Right(b) : Left(b)) + static_cast<float>(b.facing) * kTuning.busterReach;
+}
 
 // 스크립트가 HasAbility 로 묻는 어빌리티. 연습 설정이 켜고 끄며, 진행(보상) 체계가 생기기 전까지 모두 켜져 있다
 enum class Ability { Buster, ChargeShot, Dash, WallJump, Saber, SaberCombo, AirSlash, AirDash };
@@ -452,6 +456,10 @@ private:
     // 머즐 플래시 틱(muzzleTick)을 지금 틱으로 둔다
     bool FireNow(Player& player, bool charged);
     void MoveShots();
+    // 샷 하나를 지금 자리에서 Solid 기믹 → 잡몹 순서로 잰다. 사라지면 true(MoveShots·CrossBusterGap 이 쓴다)
+    bool CollideShot(Shot& shot, bool& killed);
+    // 갓 낸 샷이 몸통 끝 ~ 버스터 끝 틈을 지나며 CollideShot 으로 잰다. 사라지면 true 다
+    bool CrossBusterGap(Shot& shot, bool& killed);
     void MoveEnemyShots();
     bool OutOfView(float x, float y, float radius) const;
     // 잡몹에 damage 를 주고 피해 기록에 남긴다(무적이면 체력은 그대로). 쓰러졌으면 KillMob 하고 true 다

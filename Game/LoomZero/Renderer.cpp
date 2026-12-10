@@ -492,7 +492,7 @@ int MuzzleAge(const Player& player, int64_t tick) {
     return age >= 0 && age < kTuning.muzzleFlashTicks ? static_cast<int>(age) : -1;
 }
 
-// 버스터 끝(바라보는 쪽 몸통 끝, BusterY 높이)에 머즐 플래시를 그린다. 그림 뒤끝이 몸통에 한 텍셀 겹치고,
+// 버스터 끝(BusterX, BusterY)에 머즐 플래시를 그린다. 그림 뒤끝이 사격 자세의 손끝(버스터 끝 바로 안쪽 텍셀)에 한 텍셀 겹치고,
 // 프레임은 플래시 틱을 프레임 수로 고르게 나눠 지난 틱 수로 고른다
 void DrawMuzzleFlash(const SpriteSheet& sheet, const Player& player, const View& view, int64_t tick) {
     const int age = MuzzleAge(player, tick);
@@ -506,7 +506,7 @@ void DrawMuzzleFlash(const SpriteSheet& sheet, const Player& player, const View&
     const int frame = std::min(kFrames - 1, age * kFrames / std::max(1, kTuning.muzzleFlashTicks));
     const atlas::Sprite& sprite = frames[frame];
     const Body& b = player.body;
-    const int x = b.facing > 0 ? ScreenX(Right(b), view) - 1 : ScreenX(Left(b), view) + 1 - sprite.w;
+    const int x = b.facing > 0 ? ScreenX(BusterX(b), view) - 1 : ScreenX(BusterX(b), view) + 1 - sprite.w;
     sheet.Draw(sprite, x, ScreenY(BusterY(b), view) - sprite.h / 2, b.facing < 0);
 }
 
@@ -794,7 +794,7 @@ void AddMuzzleLight(const World& world, const View& view, std::span<framework::P
         return;
     }
     const Body& b = p.body;
-    const float x = (b.facing > 0 ? Right(b) : Left(b)) + static_cast<float>(b.facing) * 3.0f;
+    const float x = BusterX(b) + static_cast<float>(b.facing) * 3.0f;
     const float left = 1.0f - static_cast<float>(age) / static_cast<float>(std::max(1, kTuning.muzzleFlashTicks));
     AddLight({view.ToCanvas(static_cast<float>(ScreenX(x, view)), static_cast<float>(ScreenY(BusterY(b), view))), kMuzzleLightRadius * view.zoom,
               p.muzzleElement == Element::Volt ? kVoltMuzzleLightColor : kMuzzleLightColor, kMuzzleLightIntensity * left * left},

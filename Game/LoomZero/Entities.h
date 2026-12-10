@@ -216,6 +216,7 @@ struct Shot {
     Element element = Element::None;  // 실린 속성. 차지샷은 나가는 틱에 끼운 칩이고 일반 샷은 늘 None 이다. 피해·판정에는 쓰지 않는다
     bool deflected = false;  // 막는 잡몹에 튕겨 나간 샷. 더는 잡몹을 맞히지 않는다
     float startX = 0.0f;     // 낸 자리의 가운데 x(그리기용). 꼬리를 낸 자리 뒤로 늘이지 않는다
+    float reach = 0.0f;      // 갓 낸 샷이 이번 틱 이동 전에 지나며 잴 몸통 끝 ~ 버스터 끝 틈(px). 잰 뒤에는 0 이다(World::CrossBusterGap)
 };
 
 // 잡몹이 쏜 탄. 스크립트 없이 호스트가 곧게 옮기고 플레이어를 맞힌다. 판정은 원이다
