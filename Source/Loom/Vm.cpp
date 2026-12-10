@@ -170,6 +170,9 @@ void Track::Reset(const Module& module, int function, std::span<const Value> cap
     waitSignal_ = 0;
     stack_.clear();
     frames_.clear();
+    if (state_ == TrackState::Failed || !error_.message.empty()) {
+        error_ = Diagnostic{};
+    }
     state_ = TrackState::Ready;
     waitTicks_ = 0;
     spawnFunction_ = 0;
@@ -188,9 +191,6 @@ void Track::Reset(const Module& module, int function, std::span<const Value> cap
     }
     hostResultSlot_ = 0;
     result_ = Value{};
-    if (state_ == TrackState::Failed || !error_.message.empty()) {
-        error_ = Diagnostic{};
-    }
     Enter(module.functions[function].get(), 0);
     std::copy(captured.begin(), captured.end(), stack_.begin());
 }
@@ -657,12 +657,14 @@ TrackState Track::Resume(const Host& host, StringPool& strings) {
                 if (function.fastCallback) {
                     FastHostCall call{std::span<const Value>(R + a, argc), Value::Nil(), strings, owner_.instance,
                                       owner_.handle};
-                    if (!function.fastCallback(call, hostError)) {
-                        budget_ = budget;
+                    hostError.clear();
+                    budget_ = budget;
+                    bool ok = function.fastCallback(call, hostError);
+                    budget = budget_;
+                    if (!ok) {
                         return Fail(pc, std::move(hostError));
                     }
                     if (checkAlive && !*checkAlive) {
-                        budget_ = budget;
                         return Abandon(pc, host, strings);
                     }
                     R[a] = call.result;
@@ -671,12 +673,13 @@ TrackState Track::Resume(const Host& host, StringPool& strings) {
                 HostCall call{std::span<const Value>(R + a, argc), Value::Nil(), strings};
                 call.self = owner_.instance;
                 call.selfHandle = owner_.handle;
-                if (std::optional<std::string> error = function.callback(call)) {
-                    budget_ = budget;
+                budget_ = budget;
+                std::optional<std::string> error = function.callback(call);
+                budget = budget_;
+                if (error) {
                     return Fail(pc, std::move(*error));
                 }
                 if (checkAlive && !*checkAlive) {
-                    budget_ = budget;
                     return Abandon(pc, host, strings);
                 }
                 // 멈추는 호스트 함수: 끝났는지 묻는 함수를 맡아 두고 멈춘다. 끝나면 스케줄러가 결과를 R[A] 에 넣고 다음 명령부터 이어 돌린다
@@ -889,16 +892,6 @@ TrackState Track::Resume(const Host& host, StringPool& strings) {
                 load();
                 continue;
             }
-            default:
-#ifdef LOOM_DEV
-                LOOM_UNREACHABLE("알 수 없는 opcode");
-#else
-#if defined(_MSC_VER)
-                __assume(0);
-#else
-                __builtin_unreachable();
-#endif
-#endif
         }
     }
 }

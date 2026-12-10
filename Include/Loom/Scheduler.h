@@ -186,7 +186,6 @@ private:
     std::string TransitionLimitMessage() const;
     size_t CollectGarbageNow();
     void EnterState(int instance);
-    void RunUpdate(int instance);
     void DispatchEvents();
 
     // 쌓인 이벤트 하나

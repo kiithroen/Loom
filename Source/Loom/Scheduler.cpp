@@ -366,30 +366,6 @@ void Scheduler::EnterState(int instance) {
     }
 }
 
-// 지금 상태의 update 를 처음부터 끝까지 한 번 돌린다. 멈출 수 없으니 트랙 목록에 넣지 않고 그 자리에서 돌린다.
-// 이번 틱에 상태에 들어왔으면 건너뛴다(enter 가 먼저 돈 뒤 다음 틱부터 update 가 돈다).
-// go 하면 상태를 바꾼다. 그 상태의 트랙은 끊겨서 이번 틱에 돌지 않는다
-// 모든 상태에 붙는 update 가 먼저 돈다. 그것이 go 하면 상태가 바뀌었으니 (옛) 상태의 update 는 이번 틱에 돌지 않는다
-void Scheduler::RunUpdate(int instance) {
-    if (!IsAlive(instance)) {
-        return;
-    }
-    Instance& in = *instances_[instance].instance;
-    if (in.enteredTick == now_) {
-        return;
-    }
-    const ScriptInfo& script = module_.scripts[in.script];
-    if (RunUpdateHandler(instance, script.any.update)) {
-        return;
-    }
-    if (!IsAlive(instance)) {
-        return;
-    }
-    if (in.state >= 0) {
-        RunUpdateHandler(instance, script.states[in.state].update);
-    }
-}
-
 // update 핸들러 하나를 그 자리에서 끝까지 돌린다. go 했으면 상태를 바꾸고 true
 Scheduler::ScratchGuard::ScratchGuard(Scheduler& scheduler, const Module& module, int function, TrackOwner owner,
                                     TrackMode mode)

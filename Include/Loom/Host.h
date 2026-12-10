@@ -140,16 +140,16 @@ public:
             new (storage_.data()) Fn(std::forward<F>(fn));
             isInline_ = true;
             invoke_ = [](const void* storage, FastHostCall& call, std::string& error) -> bool {
-                return (*static_cast<const Fn*>(storage))(call, error);
+                return (*std::launder(static_cast<const Fn*>(storage)))(call, error);
             };
             if constexpr (!std::is_trivially_copyable_v<Fn> || !std::is_trivially_destructible_v<Fn>) {
                 ops_ = [](int op, void* dst, const void* src) {
                     if (op == 0) {
-                        static_cast<Fn*>(dst)->~Fn();
+                        std::launder(static_cast<Fn*>(dst))->~Fn();
                     } else if (op == 1) {
-                        new (dst) Fn(*static_cast<const Fn*>(src));
+                        new (dst) Fn(*std::launder(static_cast<const Fn*>(src)));
                     } else {
-                        new (dst) Fn(std::move(*static_cast<Fn*>(const_cast<void*>(src))));
+                        new (dst) Fn(std::move(*std::launder(static_cast<Fn*>(const_cast<void*>(src)))));
                     }
                 };
             }
@@ -197,16 +197,16 @@ private:
         if (!other.invoke_) {
             return;
         }
+        if (!other.ops_) {
+            std::memcpy(storage_.data(), other.storage_.data(), kBufferSize);
+        } else if (other.isInline_) {
+            other.ops_(1, storage_.data(), other.storage_.data());
+        } else {
+            other.ops_(1, &heap_, &other.heap_);
+        }
         invoke_ = other.invoke_;
         ops_ = other.ops_;
         isInline_ = other.isInline_;
-        if (!ops_) {
-            std::memcpy(storage_.data(), other.storage_.data(), kBufferSize);
-        } else if (isInline_) {
-            ops_(1, storage_.data(), other.storage_.data());
-        } else {
-            ops_(1, &heap_, &other.heap_);
-        }
     }
 
     void MoveFrom(FastHostCallback& other) noexcept {
