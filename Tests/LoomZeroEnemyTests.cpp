@@ -1470,38 +1470,7 @@ constexpr float kFlyerFloorTop = 11.0f * kTileSize;
 // 덤비게 할 때 플레이어 몸통 왼쪽 끝을 둘 칸. Flyer 가 플레이어 양쪽 위로 오갈 자리가 트여 있다(자리 잡기 값)
 constexpr int kFlyerNearTx = 12;
 
-// Scripts/Enemies/<script>.loom 의 'const <형> name = <수>;' 값. 시험이 스크립트 상수를 옮겨 적지 않고 원본에서 읽는다. 못 찾으면 NaN 이다.
-// 초 리터럴(수 뒤에 s)이면 seconds 가 참이고 value 는 초다
-struct ScriptNumber {
-    float value = std::nanf("");
-    bool seconds = false;
-};
-ScriptNumber EnemyNumber(std::string_view script, std::string_view name) {
-    std::ifstream file(fs::path(LOOM_LOOMZERO_DIR) / "Scripts" / "Enemies" / (std::string(script) + ".loom"), std::ios::binary);
-    const std::string text((std::istreambuf_iterator<char>(file)), std::istreambuf_iterator<char>());
-    for (const char* type : {"float", "int"}) {
-        const std::string key = "const " + std::string(type) + " " + std::string(name) + " = ";
-        const size_t at = text.find(key);
-        if (at != std::string::npos) {
-            char* end = nullptr;
-            ScriptNumber n;
-            n.value = std::strtof(text.c_str() + at + key.size(), &end);
-            n.seconds = end != nullptr && *end == 's';
-            return n;
-        }
-    }
-    return {};
-}
-float EnemyConst(std::string_view script, std::string_view name) { return EnemyNumber(script, name).value; }
-// 틱 수 상수. 초 리터럴이면 가장 가까운 틱 수로 바꾼다. 못 찾으면 -1
-int EnemyTicks(std::string_view script, std::string_view name) {
-    const ScriptNumber n = EnemyNumber(script, name);
-    if (std::isnan(n.value)) {
-        return -1;
-    }
-    return n.seconds ? framework::SecondsToTicks(n.value) : static_cast<int>(n.value);
-}
-float FlyerConst(std::string_view name) { return EnemyConst("Flyer", name); }
+float FlyerConst(std::string_view name) { return ScriptNumber("Flyer", name); }
 
 // 실제 스크립트·시트로 kFlyerRoom 에 띄우고 Flyer 하나가 나와 비행을 켤 때까지 돌린다. 플레이어는 맞아도 체력이 줄지 않는다(godMode)
 bool MakeFlyerWorld(loomzero::World& world, std::string& reason, bool god = true) {
@@ -1941,7 +1910,7 @@ bool RunFrontGuardDeflectsShotsTest(std::string& reason) {
     }
     // 차지샷. 모으기 시작하는 틱에 나간 일반 샷이 먼저 튕긴다
     world.Step(PressShot());
-    for (int t = 0; t < kTickLimit && world.PlayerState().charge < 2; ++t) {
+    for (int t = 0; t < kTickLimit && world.PlayerState().charge != loomzero::ChargeLevel::Full; ++t) {
         world.Step(HoldShot());
     }
     world.Step(Hold(0));
@@ -2016,7 +1985,7 @@ bool RunFrontGuardBackShotTest(std::string& reason) {
     // 등 뒤에서 온 차지샷. 모으기 시작하는 틱에 나간 일반 샷도 맞는다
     const int hp = guard.hp;
     world.Step(PressShot());
-    for (int t = 0; t < kTickLimit && world.PlayerState().charge < 2; ++t) {
+    for (int t = 0; t < kTickLimit && world.PlayerState().charge != loomzero::ChargeLevel::Full; ++t) {
         world.Step(HoldShot());
     }
     world.Step(Hold(0));
@@ -2180,7 +2149,7 @@ void PlacePlayerBeforeGuard(loomzero::World& world, float gap) {
 // 다시 든 틱부터 FIRE_COOLDOWN 동안은 막은 채로 걸으므로, 막고 있어야 하는 시험을 사격 주기와 상관없이 그 뒤에 한다
 bool WaitFireCycle(loomzero::World& world, std::string& reason, const loomzero::Input& input = Hold(0)) {
     const loomzero::Mob& guard = FirstMob(world);
-    const float range = EnemyConst("ShieldGuard", "RANGE");
+    const float range = ScriptNumber("ShieldGuard", "RANGE");
     if (std::isnan(range)) {
         reason = "ShieldGuard.loom 에서 RANGE 를 읽지 못했다";
         return false;
@@ -2254,7 +2223,7 @@ bool RunShieldGuardBreakTest(std::string& reason) {
         return false;
     }
     // 휘청임이 끝나고 걷기와 사격(막기를 내리는 자리)을 한 번 넘게 거친 뒤에도 막기는 다시 켜지지 않는다
-    PlacePlayerBeforeGuard(world, EnemyConst("ShieldGuard", "RANGE") * 0.5f);
+    PlacePlayerBeforeGuard(world, ScriptNumber("ShieldGuard", "RANGE") * 0.5f);
     bool fired = false;
     for (int t = 0; t < kTickLimit && (!fired || guard.anim.animator.Current() == "shoot"); ++t) {
         world.Step(Hold(0));
@@ -2288,7 +2257,7 @@ bool RunShieldGuardLoweredTest(std::string& reason) {
         return false;
     }
     const loomzero::Mob& guard = FirstMob(world);
-    const float range = EnemyConst("ShieldGuard", "RANGE");
+    const float range = ScriptNumber("ShieldGuard", "RANGE");
     if (std::isnan(range)) {
         reason = "ShieldGuard.loom 에서 RANGE 를 읽지 못했다";
         return false;
@@ -2363,7 +2332,7 @@ bool ShootGuardUntilPushed(loomzero::World& world, bool charged, float gap, std:
     if (!WaitFireCycle(world, reason, charged ? HoldShot() : Hold(0))) {
         return false;
     }
-    if (charged && world.PlayerState().charge != 2) {
+    if (charged && world.PlayerState().charge != loomzero::ChargeLevel::Full) {
         reason = "검사 배치가 틀렸다: 사격 주기를 기다리는 동안 충전이 다 모이지 않았다";
         return false;
     }
@@ -2594,7 +2563,7 @@ bool RunShieldGuardTurnDelayTest(std::string& reason) {
         return false;
     }
     const loomzero::Mob& guard = FirstMob(world);
-    const int delay = EnemyTicks("ShieldGuard", "TURN_DELAY");
+    const int delay = ScriptInt("ShieldGuard", "TURN_DELAY");
     if (delay <= 1 || guard.body.facing != -1) {
         reason = "검사 배치가 틀렸다: TURN_DELAY 를 읽지 못했거나 방패병이 플레이어 쪽을 보지 않는다";
         return false;

@@ -22,64 +22,34 @@ std::string HunterSource() {
     return std::string((std::istreambuf_iterator<char>(file)), std::istreambuf_iterator<char>());
 }
 
-// 스크립트의 'const <형> name = <수>;' 값. 시험이 스크립트 상수를 옮겨 적지 않고 원본에서 읽는다. 못 찾으면 NaN 이다.
-// 초 리터럴(수 뒤에 s)이면 seconds 가 참이고 value 는 초다
-struct HunterNumber {
-    float value = std::nanf("");
-    bool seconds = false;
-};
-HunterNumber ReadHunterNumber(std::string_view name) {
-    const std::string text = HunterSource();
-    for (const char* type : {"float", "int"}) {
-        const std::string key = "const " + std::string(type) + " " + std::string(name) + " = ";
-        const size_t at = text.find(key);
-        if (at != std::string::npos) {
-            char* end = nullptr;
-            HunterNumber n;
-            n.value = std::strtof(text.c_str() + at + key.size(), &end);
-            n.seconds = end != nullptr && *end == 's';
-            return n;
-        }
-    }
-    return {};
-}
-float HunterConst(std::string_view name) { return ReadHunterNumber(name).value; }
-// 틱 수 상수. 초 리터럴이면 가장 가까운 틱 수로 바꾼다. 못 찾으면 -1
-int HunterTicks(std::string_view name) {
-    const HunterNumber n = ReadHunterNumber(name);
-    if (std::isnan(n.value)) {
-        return -1;
-    }
-    return n.seconds ? framework::SecondsToTicks(n.value) : static_cast<int>(n.value);
-}
-// 스크립트의 'const int[] name = { Enum.Member, ... };' 칸의 멤버 이름(앞의 enum 이름은 뗀다). 못 찾으면 빈 목록이다
-std::vector<std::string> HunterList(std::string_view name) {
-    const std::string text = HunterSource();
-    const std::string key = "const int[] " + std::string(name) + " = {";
-    const size_t at = text.find(key);
-    std::vector<std::string> out;
-    if (at == std::string::npos) {
-        return out;
-    }
-    const size_t close = text.find('}', at);
-    const std::string body = text.substr(at + key.size(), close - at - key.size());
-    const std::regex item(R"(\w+\.(\w+))");
-    for (std::sregex_iterator it(body.begin(), body.end(), item), end; it != end; ++it) {
-        out.push_back((*it)[1].str());
-    }
-    return out;
-}
+float HunterConst(std::string_view name) { return ScriptNumber(kHunterScript, name); }
+int HunterTicks(std::string_view name) { return ScriptInt(kHunterScript, name); }
 
 enum class Move { None, Dash, Orbs, Slam };
 
-Move MoveNamed(std::string_view name) {
-    if (name == "Dash") {
-        return Move::Dash;
+// enum VoltMove 의 멤버를 맨 바깥 상수로 옮기는 탐침. 모듈은 스크립트 enum 을 남기지 않으므로 이것을 더해 컴파일해 멤버 값을 읽는다
+constexpr std::string_view kMoveProbe =
+    "const int PROBE_VOLT_DASH = VoltMove.Dash;\nconst int PROBE_VOLT_ORBS = VoltMove.Orbs;\nconst int PROBE_VOLT_SLAM = VoltMove.Slam;\n";
+
+// VoltMove 값의 기술. 멤버가 아니면 None
+Move MoveOfValue(int64_t value) {
+    const std::pair<const char*, Move> members[] = {{"PROBE_VOLT_DASH", Move::Dash}, {"PROBE_VOLT_ORBS", Move::Orbs}, {"PROBE_VOLT_SLAM", Move::Slam}};
+    for (const auto& [probe, move] : members) {
+        const loom::ConstantInfo* c = ScriptConstant({}, probe, kMoveProbe);
+        if (c != nullptr && c->type == loom::ValueType::Int && c->value.integer == value) {
+            return move;
+        }
     }
-    if (name == "Orbs") {
-        return Move::Orbs;
+    return Move::None;
+}
+
+// 스크립트의 VoltMove 순서 표(NEAR_ORDER·FAR_ORDER)의 칸마다 기술. 표가 없으면 빈 목록이다
+std::vector<Move> HunterOrder(std::string_view name) {
+    std::vector<Move> out;
+    for (const int64_t value : ScriptInts(kHunterScript, name)) {
+        out.push_back(MoveOfValue(value));
     }
-    return name == "Slam" ? Move::Slam : Move::None;
+    return out;
 }
 
 const char* MoveName(Move move) {
@@ -228,7 +198,7 @@ bool MakeHunterWorld(loomzero::World& world, std::string& reason, SlashReach* re
 
 // 보스 기술을 차례로 읽는다. 예고 태그로 바뀐 틱에 새 기술로 센다. 전기 구슬은 VOLLEY 칸 수만큼 예고(구슬·파동)를 이어 쓰므로 첫 예고만 센다
 struct MoveReader {
-    size_t volley = HunterList("VOLLEY").size();
+    size_t volley = ScriptInts(kHunterScript, "VOLLEY").size();
     size_t chargesLeft = 0;
     std::string last;
     Move Read(const std::string& tag) {
@@ -574,7 +544,7 @@ bool RunHunterJustDashTest(std::string& reason) {
             const loomzero::HitBox hurt = world.PlayerHurtBox();
             return ((dir > 0 ? Left(hurt) : Right(hurt)) - HazardFront(world, dir)) * static_cast<float>(dir);
         };
-        if (!StepUntil(world, [&] { return HunterTag(world) == "dash" && gap() <= approach; }) || player.hp != hp || player.charge != 0) {
+        if (!StepUntil(world, [&] { return HunterTag(world) == "dash" && gap() <= approach; }) || player.hp != hp || player.charge != loomzero::ChargeLevel::None) {
             reason = "검사 배치가 틀렸다: 돌진이 다가오기 전에 맞았거나 충전이 있다";
             return false;
         }
@@ -596,8 +566,8 @@ bool RunHunterJustDashTest(std::string& reason) {
             world.Step(Hold(0));
         }
         sfx = StepSfx(world, Hold(0));
-        if (player.dodgeInvulnTicks <= 0 || player.charge != 0 || CountSfx(sfx, loomzero::Sfx::ChargeReady) != 0) {
-            reason = "돌진을 저스트 대시로 피했는데 히트스톱이 끝난 첫 틱에 성공 무적이 없거나 충전이 생겼다(충전 " + std::to_string(player.charge) + ")";
+        if (player.dodgeInvulnTicks <= 0 || player.charge != loomzero::ChargeLevel::None || CountSfx(sfx, loomzero::Sfx::ChargeReady) != 0) {
+            reason = "돌진을 저스트 대시로 피했는데 히트스톱이 끝난 첫 틱에 성공 무적이 없거나 충전이 생겼다(충전 " + ChargeName(player.charge) + ")";
             return false;
         }
         if (!StepUntil(world, [&] { return HunterTag(world) != "dash"; }) || player.hp != hp) {
@@ -1081,21 +1051,21 @@ bool CheckMoveOrder(const std::function<bool(int)>& nearAt, int count, std::stri
     if (!MakeHunterWorld(world, reason)) {
         return false;
     }
-    const std::vector<std::string> nearOrder = HunterList("NEAR_ORDER");
-    const std::vector<std::string> farOrder = HunterList("FAR_ORDER");
-    const std::vector<std::string> volley = HunterList("VOLLEY");
+    const std::vector<Move> nearOrder = HunterOrder("NEAR_ORDER");
+    const std::vector<Move> farOrder = HunterOrder("FAR_ORDER");
+    const std::vector<int64_t> volley = ScriptInts(kHunterScript, "VOLLEY");
     MoveReader reader;
     for (int turn = 0; turn < count; ++turn) {
         const bool near = nearAt(turn);
         const Move m = StepUntilMove(world, reader, [&] { KeepGap(world, near ? NearGap() : FarGap()); });
-        const std::vector<std::string>& order = near ? nearOrder : farOrder;
-        const Move want = MoveNamed(order[static_cast<size_t>(turn) % order.size()]);
+        const std::vector<Move>& order = near ? nearOrder : farOrder;
+        const Move want = order[static_cast<size_t>(turn) % order.size()];
         got += std::string(MoveName(m)) + " ";
         if (m != want) {
             reason = std::to_string(turn) + " 번째 기술이 " + (near ? "NEAR_ORDER" : "FAR_ORDER") + " 의 " + MoveName(want) + " 가 아니다: " + got;
             return false;
         }
-        if (m == Move::Orbs && HunterTag(world) != (volley.front() == "Hard" ? "wave_charge" : "orb_charge")) {
+        if (m == Move::Orbs && HunterTag(world) != (volley.front() == static_cast<int64_t>(loomzero::ShotKind::Hard) ? "wave_charge" : "orb_charge")) {
             reason = "전기 구슬의 첫 예고가 VOLLEY 첫 칸의 예고가 아니다";
             return false;
         }
@@ -1106,10 +1076,12 @@ bool CheckMoveOrder(const std::function<bool(int)>& nearAt, int count, std::stri
 // 기술 고르기: 쉬는 틈이 끝난 순간의 가로 거리가 NEAR_RANGE 안이면 NEAR_ORDER, 아니면 FAR_ORDER 의 다음 칸을 쓰고 두 표는 차례 번호를 같이
 // 쓴다. 늘 멀리·늘 가까이·번갈아 세운 세 경우 모두 기대한 순서와 같다(같은 차례에 두 표가 다른 칸이 있어야 의미가 있다)
 bool RunHunterMoveChoiceTest(std::string& reason) {
-    const std::vector<std::string> nearOrder = HunterList("NEAR_ORDER");
-    const std::vector<std::string> farOrder = HunterList("FAR_ORDER");
-    if (nearOrder.empty() || farOrder.empty() || nearOrder == farOrder || HunterList("VOLLEY").empty()) {
-        reason = "검사 배치가 틀렸다: 순서 표가 비었거나 두 표가 같다";
+    const std::vector<Move> nearOrder = HunterOrder("NEAR_ORDER");
+    const std::vector<Move> farOrder = HunterOrder("FAR_ORDER");
+    if (nearOrder.empty() || farOrder.empty() || nearOrder == farOrder || ScriptInts(kHunterScript, "VOLLEY").empty() ||
+        std::find(nearOrder.begin(), nearOrder.end(), Move::None) != nearOrder.end() ||
+        std::find(farOrder.begin(), farOrder.end(), Move::None) != farOrder.end()) {
+        reason = "검사 배치가 틀렸다: 순서 표가 비었거나 두 표가 같거나 VoltMove 가 아닌 칸이 있다";
         return false;
     }
     if (!(HunterConst("KEEP_NEAR") < HunterConst("NEAR_RANGE") && HunterConst("NEAR_RANGE") < HunterConst("KEEP_FAR"))) {

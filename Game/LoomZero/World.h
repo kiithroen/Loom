@@ -226,6 +226,8 @@ public:
     void SetRespawnHere();
     // 속성 칩 해금을 켜고 끈다(None 은 무시한다). 끄는 칩을 끼우고 있었으면 칩을 뺀다
     void SetChipUnlocked(Element element, bool unlocked);
+    // 지금 돌고 있는 컴파일한 모듈(스크립트를 읽지 않았으면 nullptr). 테스트가 스크립트 상수를 이름으로 읽는다(Docs/scripts.md 상수 읽기)
+    const loom::Module* ScriptModule() const { return runtime_.Module(); }
     // 개발용 끝
 #endif
 
@@ -347,6 +349,8 @@ public:
     // 문 전환 스크롤 중에는 자르지 않는다. 배율 1 이고 초점이 없으면 로직 카메라 그대로다
     RenderCamera ViewCamera() const { return camera_.View(CurrentRoom(), transition_.phase == TransitionPhase::Scrolling); }
     int64_t TickCount() const { return tick_; }
+    // 스크립트 시계(호스트 속성 Now). 스크립트가 돈 틱마다 하나씩 늘어 wait 와 같이 히트스톱·문 전환 중에는 멈춘다. Reset 이 0 으로 되돌린다
+    int64_t ScriptTicks() const { return scriptTicks_; }
     loom::Host& Host() { return runtime_.Host(); }
     loom::Scheduler* ScriptScheduler() { return runtime_.Scheduler(); }
     const std::vector<loom::Diagnostic>& RuntimeErrors() const { return runtime_.RuntimeErrors(); }
@@ -523,6 +527,7 @@ private:
     bool shotWasHeld_ = false;
     bool attackWasHeld_ = false;
     int64_t tick_ = 0;
+    int64_t scriptTicks_ = 0;  // 지난 스크립트 틱 수. 스크립트 틱 동안 Now 가 읽는 값이고, 첫 스크립트 틱에는 0 이다
 };
 
 }  // namespace loomzero

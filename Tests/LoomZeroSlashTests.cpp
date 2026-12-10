@@ -734,7 +734,7 @@ bool RunNoSaberChargeTest(std::string& reason) {
         }
         for (int t = 0; t < kStayTicks; ++t) {
             const std::vector<loomzero::Sfx> ev = StepSfx(world, HoldAttack());
-            if (player.charge != 0 || world.CurrentLoop() != loomzero::SfxLoop::None || CountSfx(ev, loomzero::Sfx::ChargeReady) != 0) {
+            if (player.charge != loomzero::ChargeLevel::None || world.CurrentLoop() != loomzero::SfxLoop::None || CountSfx(ev, loomzero::Sfx::ChargeReady) != 0) {
                 reason = "베기 키를 누르고 있는데 충전 단계·충전 루프·충전 완료 소리가 생겼다";
                 return false;
             }
@@ -772,10 +772,10 @@ bool RunNoSaberChargeTest(std::string& reason) {
         world.Step(both);
         both.attackPressed = false;
         both.shotPressed = false;
-        for (int t = 0; t < kTickLimit && (player.charge < 2 || world.IsSwinging()); ++t) {
+        for (int t = 0; t < kTickLimit && (player.charge != loomzero::ChargeLevel::Full || world.IsSwinging()); ++t) {
             world.Step(both);
         }
-        if (player.charge != 2 || world.IsSwinging()) {
+        if (player.charge != loomzero::ChargeLevel::Full || world.IsSwinging()) {
             reason = "버스터와 베기 키를 함께 누르고 있는데 버스터가 다 모이지 않았다";
             return false;
         }

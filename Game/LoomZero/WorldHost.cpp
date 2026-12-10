@@ -122,13 +122,13 @@ void World::RegisterHost() {
     });
 
     // 플레이어 샷. 언제 일반 샷·차지샷을 쏠지, 충전이 몇 단계인지는 스크립트가 정한다. Fire 는 샷이 지금 나갔는지 돌려준다(발사 간격 안이면
-    // 기억했다가 간격이 끝나는 틱에 엔진이 낸다). 충전 단계가 2(다 모음)로 바뀌는 순간 충전 완료 소리를 낸다. 스크립트는 샷 키를 누르고 있는지
-    // (HoldingShot)로 충전 틱을 센다
+    // 기억했다가 간격이 끝나는 틱에 엔진이 낸다). 충전 단계(호스트 enum ChargeLevel)가 Full 로 바뀌는 순간 충전 완료 소리를 낸다. 스크립트는
+    // 샷 키를 누르고 있는지(HoldingShot)와 스크립트 시계(Now)로 충전 틱을 잰다
     framework::BindSelf(host, "Fire(charged)", players, [this](Player& p, bool charged) { return Fire(p, charged); });
     framework::BindSelf(host, "HoldingShot", players, [](const Player& p) { return p.shotHeld; });
     framework::BindSelf(host, "SetCharge(level)", players, [this](Player& p, int64_t level) {
-        const int next = static_cast<int>(std::clamp<int64_t>(level, 0, 2));
-        if (next == 2 && p.charge != 2) {
+        const auto next = static_cast<ChargeLevel>(std::clamp<int64_t>(level, 0, static_cast<int64_t>(ChargeLevel::Count) - 1));
+        if (next == ChargeLevel::Full && p.charge != ChargeLevel::Full) {
             feedback_.EmitSfx(Sfx::ChargeReady);
         }
         p.charge = next;
@@ -634,6 +634,16 @@ void World::RegisterHost() {
     framework::BindSelf(host, "SetRewardChip(element)", mobs_, [](Mob& m, int64_t e) {
         m.rewardChip = e >= 0 && e < static_cast<int64_t>(Element::Count) ? static_cast<Element>(e) : Element::None;
     });
+
+    // 스크립트 시계. 스크립트가 돈 틱 수라 wait 와 같이 히트스톱·문 전환 중에는 멈춘다. 플레이어가 점프 버퍼·코요테 시간을 마감 틱(Now + 길이)으로,
+    // 샷 충전을 세기 시작한 틱으로 적어 update 에서 깎지 않게 한다
+    host.Property("Now", [this]() -> int64_t { return scriptTicks_; });
+    // SetCharge 에 넘기는 그리기용 충전 단계(없음, 모으는 중, 다 모음). 값은 Entities.h ChargeLevel 이다
+    loom::HostEnum chargeLevel{"ChargeLevel", {}};
+    for (size_t i = 0; i < kChargeLevelNames.size(); ++i) {
+        chargeLevel.members.emplace_back(std::string(kChargeLevelNames[i]), static_cast<int64_t>(i));
+    }
+    host.AddEnum(std::move(chargeLevel));
 
     // 부른 잡몹 몸통 가운데에서 side 쪽(음수 왼쪽, 아니면 오른쪽)으로 가로로 잰 고체(꽉 찬 칸·경사·문)까지의 거리. reach 안에 없으면 -1,
     // 가운데가 고체 안이면 0 이다. 가운데에서 그쪽으로 d 만큼 뻗은 LineOfSight 는 d 가 이 거리보다 크면 막히고 작으면 막히지 않는다(World::WallDistance)

@@ -80,10 +80,10 @@ bool FireCharged(loomzero::World& world, Element& element, std::string& reason) 
     WaitFireInterval(world, Hold(0));
     const loomzero::Player& p = world.PlayerState();
     world.Step(PressShot());
-    for (int t = 0; t < kTickLimit && p.charge < 2; ++t) {
+    for (int t = 0; t < kTickLimit && p.charge != loomzero::ChargeLevel::Full; ++t) {
         world.Step(HoldShot());
     }
-    if (p.charge != 2) {
+    if (p.charge != loomzero::ChargeLevel::Full) {
         reason = "샷 키를 누르고 있어도 충전이 다 차지 않았다";
         return false;
     }
@@ -187,7 +187,7 @@ bool RunChipShotElementTest(std::string& reason) {
     const loomzero::Player& p = world.PlayerState();
     world.Step(PressShot());
     const int64_t first = p.muzzleTick;
-    for (int t = 0; t < kTickLimit && p.charge < 2; ++t) {
+    for (int t = 0; t < kTickLimit && p.charge != loomzero::ChargeLevel::Full; ++t) {
         world.Step(HoldShot());
     }
     world.Step(Hold(0));

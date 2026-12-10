@@ -424,7 +424,8 @@ void DebugUi::DrawPlayerTab(World& world) {
     ImGui::Text("Grounded: %s  Facing: %d  Wall sliding: %s", p.body.grounded ? "yes" : "no", p.body.facing, p.wallSliding ? "yes" : "no");
     ImGui::Text("HP: %d / %d", p.hp, kTuning.playerMaxHp);
     ImGui::Text("Hurt: %d  Invuln: %d  Dead: %d", p.hurtTicks, p.invulnTicks, p.deadTicks);
-    ImGui::Text("Dash: %d  Kick: %d  Charge: %d  Fire cooldown: %d  Swinging: %s", p.dashTicks, p.kickTicks, p.charge, p.fireCooldownTicks,
+    ImGui::Text("Dash: %d  Kick: %d  Charge: %s  Fire cooldown: %d  Swinging: %s", p.dashTicks, p.kickTicks,
+                std::string(kChargeLevelNames[static_cast<size_t>(p.charge)]).c_str(), p.fireCooldownTicks,
                 world.IsSwinging() ? "yes" : "no");
     ImGui::Text("Tick: %lld", static_cast<long long>(world.TickCount()));
 }

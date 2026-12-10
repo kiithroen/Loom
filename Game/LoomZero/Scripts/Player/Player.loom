@@ -1,24 +1,26 @@
 // 플레이어 상태 머신. 좌우 속도는 호스트가 입력·대시·벽점프 밀림·베기로 정하고, 스크립트는 점프·대시·벽 미끄럼의 시작과 끝,
 // 샷과 차지샷, 베기(땅 3연타, 공중·대시·벽 베기), 상태 전환을 정한다. 점프·대시·샷 소리는 호스트 동사가 내고,
-// 베기 소리는 베기마다 여기서 고른다(1·2타와 공중·대시·벽 베기는 Slash, 3타는 SlashFinish). 베기는 누르는 순간 나가고 모으지 않는다
+// 베기 소리는 베기마다 여기서 고른다(1·2타와 공중·대시·벽 베기는 Slash, 3타는 SlashFinish). 베기는 누르는 순간 나가고 모으지 않는다.
+// 시간은 스크립트 시계 Now 로 잰다: 기한이 있는 것은 마감 틱을, 누르고 있는 것은 세기 시작한 틱을 적고 update 에서 깎지 않는다
 script Player
 {
-    // 착지·벽에 붙기 직전에 누른 점프를 JUMP_BUFFER 동안 기억했다가 땅에 닿거나 벽에 붙으면 뛴다
-    const int JUMP_BUFFER = 0.1s;
-    int _jumpBuffer = 0;
+    // 착지·벽에 붙기 직전에 누른 점프를 누른 틱부터 JUMP_BUFFER 동안 기억했다가 땅에 닿거나 벽에 붙으면 뛴다
+    const int JUMP_BUFFER = 0.08s;
+    int _jumpUntil = 0;  // 기억한 점프 누름의 마감 틱. Now 가 이보다 작을 때만 쓴다
 
-    // 걷거나 대시하다 낭떠러지를 나간 뒤 잠깐은 공중에서도 땅에서처럼 뛴다(코요테 시간). 뛰어서 땅을 떠났으면 주지 않고,
-    // Air 를 나가면(착지·벽 미끄럼·맞음·공중 베기) 버린다
+    // 걷거나 대시하다 낭떠러지를 나간 뒤 잠깐은 공중에서도 땅에서처럼 뛴다(코요테 시간). 땅을 벗어난 틱 다음부터 COYOTE - 1 틱 동안이다.
+    // 뛰어서 땅을 떠났으면 주지 않고, Air 를 나가면(착지·벽 미끄럼·맞음·공중 베기) 버린다
     const int COYOTE = 0.1s;
-    int _coyote = 0;
+    int _coyoteUntil = 0;  // 코요테 시간의 마감 틱. Now 가 이보다 작을 때만 뛴다
     bool _wasGrounded = false;  // 실제로 땅을 밟은 적이 있을 때만 코요테 시간을 준다(공중 스폰 첫 틱 제외). 스크립트 전체 update 가 켠다
 
-    // 샷 키를 누르면 일반 샷을 쏘고, 누르고 있는 틱(HoldingShot)을 센다. CHARGE_START 부터 모으는 중, CHARGE_FULL 부터 다 모은 것이고,
-    // 다 모은 채 떼면 차지샷이 나간다. 베는 동안과 맞고 밀려나는 동안에는 누름을 받지 않아 일반 샷은 없지만, 누르고 있으면 그때 누른 키도 찬다.
-    // 발사 간격은 엔진이 지킨다(Fire 가 간격 안이면 한 발을 기억했다가 간격이 끝나는 틱에 낸다)
+    // 샷 키를 누르면 일반 샷을 쏘고, 누르고 있으면(HoldingShot) 스크립트 전체 update 가 처음 본 틱부터 센다. 그 틱을 1 로 센 틱 수가
+    // CHARGE_START 부터 모으는 중, CHARGE_FULL 부터 다 모은 것이고, 다 모은 다음 틱부터 떼면 차지샷이 나간다. 베는 동안과 맞고 밀려나는 동안에는
+    // 누름을 받지 않아 일반 샷은 없지만, 누르고 있으면 그때 누른 키도 찬다. 발사 간격은 엔진이 지킨다(Fire 가 간격 안이면 한 발을 기억했다가
+    // 간격이 끝나는 틱에 낸다)
     const int CHARGE_START = 0.25s;
     const int CHARGE_FULL = 1.0s;
-    int _shotHeld = -1;  // 샷 키를 누르고 있는 틱. 떼고 있으면 -1
+    int _shotFrom = -1;  // 샷 키를 누르고 있는 것을 세기 시작한 틱(Now). 떼고 있으면 -1
 
     // 베기 한 번에 잡몹이 잃는 체력(일반 샷 피해가 단위다). 땅에서는 세 번까지 이어 베고, 공중·대시·벽에서는 한 번 벤다.
     // 3타 한 번은 1·2타를 합친 것보다 크다
@@ -33,7 +35,7 @@ script Player
 
     on JumpPressed
     {
-        _jumpBuffer = JUMP_BUFFER;
+        _jumpUntil = Now + JUMP_BUFFER;
     }
 
     // 오르는 중에 점프 키를 떼면 상승을 끊어 낮게 뛴다. 땅에서는 오르는 속도가 없어 아무 일도 없다
@@ -52,14 +54,15 @@ script Player
         }
     }
 
+    // 세기 시작한 틱부터 뗀 틱 앞까지가 누르고 있던 틱 수다
     on ShotReleased
     {
-        if (_shotHeld >= CHARGE_FULL && CanCharge())
+        if (_shotFrom >= 0 && Now - _shotFrom >= CHARGE_FULL && CanCharge())
         {
             Fire(true);
         }
-        _shotHeld = -1;
-        SetCharge(0);
+        _shotFrom = -1;
+        SetCharge(ChargeLevel.None);
     }
 
     // 맞으면 밀려나는 동안 조작을 받지 않는다(호스트가 대시·벽점프 밀림·벽 미끄럼·베기를 이미 버렸다). 모으던 충전은 이어 간다
@@ -89,36 +92,28 @@ script Player
         {
             _wasGrounded = true;
         }
-        if (_jumpBuffer > 0)
-        {
-            _jumpBuffer--;
-        }
-        if (_coyote > 0)
-        {
-            _coyote--;
-        }
         if (HoldingShot() && CanCharge())
         {
             // 누른 틱부터 센다. 누름을 받지 않는 상태(베기·맞음)에서 누른 키도 여기서 세기 시작한다
-            if (_shotHeld < 0)
+            if (_shotFrom < 0)
             {
-                _shotHeld = 0;
+                _shotFrom = Now;
             }
-            _shotHeld++;
-            if (_shotHeld >= CHARGE_FULL)
+            int held = Now - _shotFrom + 1;
+            if (held >= CHARGE_FULL)
             {
-                SetCharge(2);
+                SetCharge(ChargeLevel.Full);
             }
-            else if (_shotHeld >= CHARGE_START)
+            else if (held >= CHARGE_START)
             {
-                SetCharge(1);
+                SetCharge(ChargeLevel.Charging);
             }
         }
-        else if (_shotHeld >= 0)
+        else if (_shotFrom >= 0)
         {
             // 뗐거나 모으는 도중에 어빌리티를 껐다
-            _shotHeld = -1;
-            SetCharge(0);
+            _shotFrom = -1;
+            SetCharge(ChargeLevel.None);
         }
     }
 
@@ -232,7 +227,7 @@ script Player
         {
             if (!IsGrounded())
             {
-                _coyote = COYOTE;
+                _coyoteUntil = Now + COYOTE;
                 go Air;
             }
         }
@@ -242,16 +237,16 @@ script Player
     {
         exit
         {
-            _coyote = 0;
+            _coyoteUntil = 0;
         }
 
         update
         {
             // 코요테 시간 안에 누른 점프. 대시로 나갔으면 대시 점프가 된다
-            if (_coyote > 0 && _jumpBuffer > 0)
+            if (Now < _coyoteUntil && Now < _jumpUntil)
             {
-                _coyote = 0;
-                _jumpBuffer = 0;
+                _coyoteUntil = 0;
+                _jumpUntil = 0;
                 Jump();
             }
             LandIfGrounded();
@@ -310,9 +305,9 @@ script Player
         update
         {
             LandIfGrounded();
-            if (_jumpBuffer > 0)
+            if (Now < _jumpUntil)
             {
-                _jumpBuffer = 0;
+                _jumpUntil = 0;
                 WallJump();
                 go Air;
             }
@@ -371,9 +366,9 @@ script Player
     // 걷거나 대시해서 벗어났고 땅을 밟은 적이 있으면 코요테 시간을 준다
     void UpdateOnGround()
     {
-        if (_jumpBuffer > 0)
+        if (Now < _jumpUntil)
         {
-            _jumpBuffer = 0;
+            _jumpUntil = 0;
             JumpOrDrop();
             go Air;
         }
@@ -381,7 +376,7 @@ script Player
         {
             if (_wasGrounded)
             {
-                _coyote = COYOTE;
+                _coyoteUntil = Now + COYOTE;
             }
             go Air;
         }

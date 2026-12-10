@@ -206,15 +206,6 @@ bool RunBossNoHitInvulnTest(std::string& reason) {
     return NoRuntimeErrors(world.RuntimeErrors(), reason);
 }
 
-// Player.loom 의 'const int name = <수>;' 값. 시험이 스크립트 상수를 옮겨 적지 않고 원본에서 읽는다. 못 찾으면 -1
-int PlayerConst(std::string_view name) {
-    std::ifstream file(fs::path(LOOM_LOOMZERO_DIR) / "Scripts" / "Player" / "Player.loom", std::ios::binary);
-    const std::string text((std::istreambuf_iterator<char>(file)), std::istreambuf_iterator<char>());
-    const std::string key = "const int " + std::string(name) + " = ";
-    const size_t at = text.find(key);
-    return at == std::string::npos ? -1 : std::atoi(text.c_str() + at + key.size());
-}
-
 // 데이터로 잰 초당 피해: 일반 샷 초당 피해의 상한(샷 피해 ÷ 발사 간격)이 세이버 땅 3연타의 초당 피해보다 낮다. 발사 간격은 플레이어 쪽
 // 규칙이라 보스·잡몹 모든 대상에 같다. 3연타 시간은 실제 플레이어 시트의 베기 태그 길이에 타마다 거는 세이버 히트스톱을 더한 틱이고,
 // 피해는 Player.loom 의 베기 피해 상수다
@@ -232,7 +223,7 @@ bool RunBusterBelowSaberTest(std::string& reason) {
     int ticks = 0;
     const std::pair<const char*, const char*> combo[] = {{"slash1", "SLASH1_DAMAGE"}, {"slash2", "SLASH2_DAMAGE"}, {"slash3", "SLASH3_DAMAGE"}};
     for (const auto& [tag, constant] : combo) {
-        const int d = PlayerConst(constant);
+        const int d = ScriptInt("Player", constant);
         const int t = ScriptedPlayTicks(*set, tag);
         if (d <= 0 || t <= 0) {
             reason = std::string("검사 배치가 틀렸다: ") + tag + " 태그 길이나 " + constant + " 를 읽지 못했다";
@@ -390,7 +381,7 @@ bool RunPoiseSourcesTest(std::string& reason) {
     log.clear();
     PlaceLeftOf(world, 3.0f * kTileSize);
     StepTarget(world, PressShot(), log);
-    for (int t = 0; t < kTickLimit && (player.charge < 2 || !world.Shots().empty()); ++t) {
+    for (int t = 0; t < kTickLimit && (player.charge != loomzero::ChargeLevel::Full || !world.Shots().empty()); ++t) {
         StepTarget(world, HoldShot(), log);
     }
     StepTarget(world, Hold(0), log);

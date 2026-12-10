@@ -146,13 +146,13 @@ bool RunAbilityShotTest(std::string& reason) {
         world.Step(PressShot());
         for (int t = 0; t < kStayTicks; ++t) {
             world.Step(HoldShot());
-            if (!world.Shots().empty() || world.PlayerState().charge != 0) {
+            if (!world.Shots().empty() || world.PlayerState().charge != loomzero::ChargeLevel::None) {
                 reason = "버스터가 꺼져 있는데 샷이 나갔거나 충전했다";
                 return false;
             }
         }
         world.Step(Hold(0));
-        if (!world.Shots().empty() || world.PlayerState().charge != 0) {
+        if (!world.Shots().empty() || world.PlayerState().charge != loomzero::ChargeLevel::None) {
             reason = "버스터가 꺼져 있는데 뗀 샷 키가 샷을 쏘았다";
             return false;
         }
@@ -171,7 +171,7 @@ bool RunAbilityShotTest(std::string& reason) {
         }
         for (int t = 0; t < kStayTicks; ++t) {
             world.Step(HoldShot());
-            if (world.PlayerState().charge != 0) {
+            if (world.PlayerState().charge != loomzero::ChargeLevel::None) {
                 reason = "차지샷이 꺼져 있는데 충전했다";
                 return false;
             }
@@ -189,17 +189,17 @@ bool RunAbilityShotTest(std::string& reason) {
             return false;
         }
         world.Step(PressShot());
-        for (int t = 0; t < kTickLimit && world.PlayerState().charge < 2; ++t) {
+        for (int t = 0; t < kTickLimit && world.PlayerState().charge != loomzero::ChargeLevel::Full; ++t) {
             world.Step(HoldShot());
         }
-        if (world.PlayerState().charge != 2) {
+        if (world.PlayerState().charge != loomzero::ChargeLevel::Full) {
             reason = "검사 배치가 틀렸다: 충전이 다 차지 않았다";
             return false;
         }
         world.SetAbility(Ability::ChargeShot, false);
         world.Step(HoldShot());
         world.Step(Hold(0));
-        if (world.PlayerState().charge != 0 || ChargedShots(world) != 0) {
+        if (world.PlayerState().charge != loomzero::ChargeLevel::None || ChargedShots(world) != 0) {
             reason = "모으던 도중에 차지샷을 껐는데 충전이 남았거나 차지샷이 나갔다";
             return false;
         }
@@ -524,7 +524,7 @@ bool RunDamageLogTest(std::string& reason) {
         return false;
     }
     // 차지샷: 모아서 뗀다
-    for (int t = 0; t < kTickLimit && player.charge < 2; ++t) {
+    for (int t = 0; t < kTickLimit && player.charge != loomzero::ChargeLevel::Full; ++t) {
         world.Step(HoldShot());
     }
     world.ClearDamageLog();

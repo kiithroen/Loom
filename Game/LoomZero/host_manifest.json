@@ -40,6 +40,10 @@
     {
       "name": "Element",
       "members": { "None": 0, "Volt": 1 }
+    },
+    {
+      "name": "ChargeLevel",
+      "members": { "None": 0, "Charging": 1, "Full": 2 }
     }
   ],
   "functions": [
@@ -1481,6 +1485,17 @@
       "returns": null,
       "waits": false,
       "property": false,
+      "objectMember": false,
+      "formatParam": -1
+    },
+    {
+      "name": "Now",
+      "params": [],
+      "paramNames": [],
+      "variadic": false,
+      "returns": "int",
+      "waits": false,
+      "property": true,
       "objectMember": false,
       "formatParam": -1
     },

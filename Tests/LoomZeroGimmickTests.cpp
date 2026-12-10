@@ -1096,10 +1096,10 @@ bool RunBreakableChargedShotTest(std::string& reason) {
     }
     const loomzero::Gimmick& wall = *GimmickAt(world, 0);
     world.Step(PressShot());
-    for (int t = 0; t < kTickLimit && world.PlayerState().charge < 2; ++t) {
+    for (int t = 0; t < kTickLimit && world.PlayerState().charge != loomzero::ChargeLevel::Full; ++t) {
         world.Step(HoldShot());
     }
-    if (world.PlayerState().charge != 2 || !WallStanding(world, 0)) {
+    if (world.PlayerState().charge != loomzero::ChargeLevel::Full || !WallStanding(world, 0)) {
         reason = "다 모으기 전에 벽이 부서졌거나 충전이 다 차지 않았다";
         return false;
     }

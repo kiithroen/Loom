@@ -382,7 +382,7 @@
 | `Dash` | 호스트 동사 `Dash` | 부른 틱 |
 | `Land` | 물리 | 착지 먼지가 생기는 틱(낙하 속도 `landDustSpeed` 이상으로 내려앉음) |
 | `Shot`·`ChargedShot` | 샷(`Fire`) | 샷이 나간 틱 |
-| `ChargeReady` | 호스트 동사 `SetCharge` | 충전 단계가 2 로 바뀌는 틱 |
+| `ChargeReady` | 호스트 동사 `SetCharge` | 충전 단계가 `Full` 로 바뀌는 틱 |
 | `Slash`·`SlashFinish` | 스크립트 `PlaySfx` | 베기를 시작할 때(아래 "스크립트") |
 | `ShotHit`·`SaberHit` | 잡몹 피격 | 맞고 살아남은 틱. 샷이면 `ShotHit`, 베기·디버그 피해면 `SaberHit` |
 | `Deflect` | 샷, 베기 | 방패·장갑(`ShieldGuard`·`WallCannon` 등)이나 `BreakableWall` 에 샷·베기가 막힌 틱, 앞쪽 막기(`SetGuard`)에 튕긴 틱, `Hard` 적 탄이 베기 상자에 처음 닿은 틱(위 "베기와 적 탄") |
@@ -394,7 +394,7 @@
 | `Door` | 문 전환 | 문이 열리기 시작하는 틱 |
 | `PoiseBreak` | 브레이크 게이지 | 게이지가 0 이 되어 잡몹이 브레이크에 빠진 틱(아래 "보스") |
 
-- 루프 효과음(`World::CurrentLoop`)은 플레이어의 버스터 충전 단계를 따른다. 모으는 중이면 `Charging`(낮은 데서 올라가는 떨림), 다 모았으면 `Charged`(두 높이를 빠르게 번갈아 내는 소리), 없으면 `None` 이다. 쓰러지면 충전이 지워져 멈춘다
+- 루프 효과음(`World::CurrentLoop`)은 플레이어의 버스터 충전 단계(`Player::charge`, `ChargeLevel`)를 따른다. 모으는 중이면 `Charging`(낮은 데서 올라가는 떨림), 다 모았으면 `Charged`(두 높이를 빠르게 번갈아 내는 소리), 없으면 `None` 이다. 쓰러지면 충전이 지워져 멈춘다
 - 재생(`Main.cpp`): 창이 생기면 모든 효과음·루프 효과음을 합성해 `framework::AudioPlayer` 의 칸(`Sfx`·`SfxLoop` 값)에 마스터 게인(`kSfxGain`)을 곱해 올린다. 틱마다 쌓인 효과음을 틀고 루프 칸을 `CurrentLoop` 로 맞춘다. 일시정지하거나 앱이 화면에서 내려가면(`onSuspend`) 루프 효과음을 멈추고, 풀면 이어서 튼다. 음소거(M)는 프레임워크 공통 옵션이다
 
 ## 보스
@@ -485,7 +485,7 @@
 | `SetWallSlide(bool on)` | 플레이어 | 벽 미끄럼(낙하 속도 한도)을 켜고 끈다. 켜면 대시 점프 속도를 버린다 |
 | `WallJump()` | 플레이어 | 붙은 벽(누르는 쪽 먼저) 반대쪽으로 `wallJumpSpeed` 로 차고 오르며 밀림을 시작한다. 벽이 없으면 거짓 |
 | `Fire(bool charged)` | 플레이어 | 일반 샷이나 차지샷을 낸다. 발사 간격 안이면 내지 않고 한 발을 기억해 간격 끝에 내며 거짓, 일반 샷이 `maxShots` 발 있으면 내지 않고 거짓(위 "샷과 잡몹 체력") |
-| `SetCharge(int level)` | 플레이어 | 그리기용 충전 단계(0 없음, 1 모으는 중, 2 다 모음)를 정한다 |
+| `SetCharge(int level)` | 플레이어 | 그리기용 충전 단계(호스트 enum `ChargeLevel`: `None` 없음·`Charging` 모으는 중·`Full` 다 모음)를 정한다. 범위 밖 값은 가까운 끝 값이다 |
 | `HoldingShot()` | 플레이어 | 이번 틱에 샷 키를 누르고 있는지(버스터 충전) |
 | `SetHp(int hp)` | 잡몹 | 체력과 최대 체력(`maxHp`)을 정한다 |
 | `obj.Hp`·`obj.MaxHp` | 잡몹 | 지금 체력, 최대 체력(보스 페이즈 조건) |
@@ -510,6 +510,7 @@
 | `PlayerPos()` | 전역 | 플레이어 몸통 가운데(쓰러져 있으면 쓰러진 자리) |
 | `LineOfSight(vec2 from, vec2 to)` | 전역 | 지금 방에서 두 점 사이를 가리는 고체(꽉 찬 칸·경사·문·가시)가 없는지. 원웨이는 가리지 않는다 |
 | `WallDistance(int side, float reach)` | 잡몹 | 몸통 가운데에서 `side` 쪽(음수 왼쪽, 아니면 오른쪽)으로 가로로 잰 고체(`LineOfSight` 와 같은 격자)까지의 거리(px). `reach` 안에 없으면 -1, 가운데가 고체 안이면 0 이다. 가운데에서 그쪽으로 `d` 만큼 뻗은 `LineOfSight` 는 `d` 가 이 거리보다 크면 막히고 작으면 막히지 않는다(`World::WallDistance`, 레이 하나). 세로 면은 칸 경계에서 바로 빼서 반올림 없이 잰다 |
+| `Now` | 전역 | 스크립트 시계(int). 지난 스크립트 틱 수로 첫 스크립트 틱에 0 이고, 스크립트가 돌지 않는 틱(히트스톱·문 전환)에는 늘지 않는다. `Reset` 이 0 으로 되돌리고 다시 시작·스크립트 리로드에서는 이어 간다(`World::ScriptTicks`). 기한은 마감 틱(`Now + 길이`)으로 적어 update 에서 깎지 않는다 |
 | `IsHurt()` | 플레이어 | 맞고 밀려나는 중인지 |
 | `PlayAnim(string tag)` | 플레이어·잡몹 | 상태로 고른 태그 대신 tag 를 처음부터 한 번(태그 repeat 가 있으면 그만큼) 튼다. 끝나면 상태로 고른 태그로 돌아간다 |
 | `LoopAnim(string tag)` | 플레이어·잡몹 | tag 를 끝없이 돌린다. 같은 태그를 돌리는 중이면 처음으로 돌리지 않는다. `StopAnim` 하거나 다른 태그를 틀 때까지 덮는다 |
@@ -552,8 +553,9 @@ self 동사는 `framework::BindSelf`, 속성은 `framework::BindObjectProperty` 
 | `Scripts/Gimmicks/` | 기믹(`MovingPlatform`·`CrumblePlatform`·`BreakableWall`) |
 
 - `Player`: `Ground`·`Dashing`·`Slash1`·`Slash2`·`Slash3`·`DashSlash`·`Air`·`AirSlash`·`WallSlide`·`WallSlash`·`Hurt` 상태
-  - 누른 점프를 몇 틱 기억했다가(점프 버퍼) 땅에 닿으면 뛰고 벽에 붙으면 벽점프한다. 키를 떼면 `CutJump` 한다
-  - 걷거나 대시하다 낭떠러지를 나가면 잠깐(코요테 시간, 스크립트 상수) 공중에서도 뛴다. 대시로 나갔으면 대시 점프다. 뛰어서 땅을 떠났거나 `Air` 를 나가면(착지·벽 미끄럼·맞음·공중 베기) 코요테 시간은 없다
+  - 시간은 `Now` 로 잰다. 점프 버퍼·코요테 시간은 마감 틱, 충전은 세기 시작한 틱을 적고, 이벤트로 상태가 바뀌어 update 가 건너뛴 틱에도 밀리지 않는다
+  - 누른 점프를 누른 틱부터 `JUMP_BUFFER` 동안 기억했다가(점프 버퍼) 땅에 닿으면 뛰고 벽에 붙으면 벽점프한다. 키를 떼면 `CutJump` 한다
+  - 걷거나 대시하다 낭떠러지를 나가면 땅을 벗어난 틱 다음부터 `COYOTE - 1` 틱 동안(코요테 시간) 공중에서도 뛴다. 대시로 나갔으면 대시 점프다. 뛰어서 땅을 떠났거나 `Air` 를 나가면(착지·벽 미끄럼·맞음·공중 베기) 코요테 시간은 없다
   - 땅에서 아래를 누른 채 뛰면 `DropThrough` 를 먼저 해 보고, 안 되면 그냥 뛴다
   - 땅에서만 대시한다(`Dashing`). 대시 중에 뛰면 대시 점프다
   - 공중에서 벽 쪽으로 누르면 `WallSlide` 로 가서 `SetWallSlide` 를 켜고, 나갈 때 끈다
@@ -562,7 +564,7 @@ self 동사는 `framework::BindSelf`, 속성은 `framework::BindObjectProperty` 
   - 베기 상태는 `WaitAttack` 직전에 `PlaySfx` 로 베기 소리를 낸다. 1·2타와 공중·대시·벽 베기는 `Slash`, 3타는 `SlashFinish` 다
   - `Hurt` 이벤트를 받으면 `Hurt` 로 가서 밀림이 끝날 때까지(`IsHurt`) 점프 누름·뗌, 샷 누름을 받지 않는다. 모으던 버스터 충전은 이어 간다
   - 어빌리티가 꺼지면 해당 입력을 받지 않는다(위 "연습 방과 디버그 API"). 꺼도 이미 진행 중인 동작은 끝까지 간다
-  - 어느 상태에서나 쏜다(베는 동안과 `Hurt` 는 일반 샷 누름을 받지 않는다). 샷 키를 누르면 바로 `Fire(false)` 한다(발사 간격 안이면 간격 끝에 나간다, 위 "샷과 잡몹 체력"). 누르고 있는 틱은 스크립트 전체 `update` 가 센다(`HoldingShot`). 그래서 누름을 받지 않는 상태에서 누른 키도 누르고 있으면 찬다. 오래 누를수록 충전 단계를 1, 2 로 올리고(`SetCharge`), 다 모은 채 떼면 `Fire(true)` 한다. 충전 시간(`CHARGE_START`·`CHARGE_FULL`)은 스크립트 상수다
+  - 어느 상태에서나 쏜다(베는 동안과 `Hurt` 는 일반 샷 누름을 받지 않는다). 샷 키를 누르면 바로 `Fire(false)` 한다(발사 간격 안이면 간격 끝에 나간다, 위 "샷과 잡몹 체력"). 누르고 있는 것은 스크립트 전체 `update` 가 처음 본 틱부터 센다(`HoldingShot`, `Now`). 그래서 누름을 받지 않는 상태에서 누른 키도 누르고 있으면 찬다. 그 틱을 1 로 센 틱 수가 `CHARGE_START` 부터 충전 단계를 `Charging`, `CHARGE_FULL` 부터 `Full` 로 올리고(`SetCharge`), 다 모인 다음 틱부터 떼면 `Fire(true)` 한다
 - `Walker`: 나타날 때 `SetHp`·`SetContactDamage` 로 체력과 접촉 피해(`HP`·`DAMAGE`)를 정하고, 바닥을 걷다가(`SPEED`) 벽(`BlockedAhead`)이나 낭떠러지(`LedgeAhead`) 앞에서 돈다
 - `Turret`: 제자리에 있다. `Closed` 에서 막은 채(`SetGuard`) 잠시 기다린 뒤 플레이어가 정해진 거리 안에 오고 고체에 가리지 않으면(`LineOfSight`, 포대 가운데에서 플레이어 몸통 가운데까지) `Open` 으로 가서, 막기를 풀고 여는 태그 `open` 이 끝날 때까지 기다린 뒤(`WaitAnim`) 플레이어 쪽으로 부채꼴 탄을 쏜 다음 다시 `Closed` 로 간다. 쏘기까지의 틈은 시트의 `open` 프레임 길이가 정한다
 - `Flyer`: 버스터가 유리한 공중 구간용 잡몹이다. 나타날 때 크기·체력·접촉 피해(`WIDTH`·`HEIGHT`·`HP`·`DAMAGE`)를 정하고 비행을 켠다(`SetFlying`). 나타난 자리가 스폰 자리다

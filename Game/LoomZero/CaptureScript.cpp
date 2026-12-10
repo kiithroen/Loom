@@ -274,7 +274,7 @@ void SceneHost::Register(loom::Host& host) {
     host.Property("PlayerWallSliding", [this]() { return world_.PlayerState().wallSliding; });
     host.Property("PlayerDashTicks", [this]() -> int64_t { return world_.PlayerState().dashTicks; });
     host.Property("PlayerHp", [this]() -> int64_t { return world_.PlayerState().hp; });
-    host.Property("PlayerCharge", [this]() -> int64_t { return world_.PlayerState().charge; });
+    host.Property("PlayerCharge", [this]() -> int64_t { return static_cast<int64_t>(world_.PlayerState().charge); });
     host.Property("IsSwinging", [this]() { return world_.IsSwinging(); });
     // 베는 중이면 지금 베기 태그, 아니면 빈 문자열
     host.Property("SwingTag", [this]() -> std::string_view {

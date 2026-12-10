@@ -12,6 +12,7 @@
 #include <initializer_list>
 #include <iterator>
 #include <map>
+#include <memory>
 #include <numbers>
 #include <sstream>
 #include <string>
@@ -322,6 +323,92 @@ inline bool MakeWorld(loomzero::World& world, std::string_view room, std::string
     }
     return true;
 }
+
+// --- 스크립트 상수 ---------------------------------------------------------------------------------------------
+// 테스트는 스크립트의 수치를 옮겨 적지 않고, 실제 스크립트 폴더(Scripts/)를 컴파일한 모듈에 남은 상수로 읽는다(Docs/scripts.md 상수 읽기).
+// 그래서 상수를 표·조상 스크립트·식(A + 1)으로 옮겨도 그대로 읽힌다. 값은 접은 결과라 초 리터럴(0.5s)은 틱 수 int 다
+
+// ReadScriptsWithProbe 가 Scripts/ 의 파일 뒤에 한 파일로 더하는 탐침 소스. 비면 더하지 않는다
+inline std::string g_scriptProbe;
+
+// loom::FolderReader 계약으로 폴더를 읽고 g_scriptProbe 를 마지막 파일로 더한다
+inline bool ReadScriptsWithProbe(const fs::path& dir, std::string_view ext, std::string_view noun, std::vector<loom::FolderFile>& out,
+                                 std::string& error) {
+    if (!loom::ReadFolderFiles(dir, ext, noun, out, error)) {
+        return false;
+    }
+    if (!g_scriptProbe.empty()) {
+        out.push_back({"TestProbe.loom", g_scriptProbe});
+    }
+    return true;
+}
+
+// Scripts/ 에 probe 를 더해 컴파일한 모듈. probe 는 맨 바깥 선언만 둔 소스로, 스크립트 enum 멤버처럼 모듈에 남지 않는 이름을 맨 바깥 상수로
+// 옮겨 읽을 때 쓴다(비면 Scripts/ 만). probe 마다 처음 부를 때 한 번 컴파일해 둔다. 컴파일하지 못하면 nullptr 이다
+inline const loom::Module* CompiledScripts(std::string_view probe = {}) {
+    static std::map<std::string, std::unique_ptr<loomzero::World>, std::less<>> worlds;
+    auto it = worlds.find(probe);
+    if (it == worlds.end()) {
+        auto world = std::make_unique<loomzero::World>();
+        g_scriptProbe = std::string(probe);
+        std::string err;
+        if (!world->LoadScripts(fs::path(LOOM_LOOMZERO_DIR) / "Scripts", err, ReadScriptsWithProbe)) {
+            world.reset();
+        }
+        g_scriptProbe.clear();
+        it = worlds.emplace(std::string(probe), std::move(world)).first;
+    }
+    return it->second ? it->second->ScriptModule() : nullptr;
+}
+
+// 스크립트 script 의 상수 name. script 가 비면 맨 바깥 상수다. 없으면 nullptr
+inline const loom::ConstantInfo* ScriptConstant(std::string_view script, std::string_view name, std::string_view probe = {}) {
+    const loom::Module* module = CompiledScripts(probe);
+    if (module == nullptr) {
+        return nullptr;
+    }
+    if (script.empty()) {
+        return module->FindConstant(name);
+    }
+    const int index = module->FindScript(script);
+    return index < 0 ? nullptr : module->scripts[static_cast<size_t>(index)].FindConstant(name);
+}
+
+// 수 상수(int·float)의 값. 없거나 수 스칼라가 아니면 NaN 이다
+inline float ScriptNumber(std::string_view script, std::string_view name) {
+    const loom::ConstantInfo* c = ScriptConstant(script, name);
+    if (c == nullptr || c->array >= 0) {
+        return std::nanf("");
+    }
+    if (c->type == loom::ValueType::Int) {
+        return static_cast<float>(c->value.integer);
+    }
+    return c->type == loom::ValueType::Float ? static_cast<float>(c->value.number) : std::nanf("");
+}
+
+// int 상수(틱 수·개수·피해)의 값. 없거나 int 스칼라가 아니면 -1 이다
+inline int ScriptInt(std::string_view script, std::string_view name) {
+    const loom::ConstantInfo* c = ScriptConstant(script, name);
+    return c != nullptr && c->array < 0 && c->type == loom::ValueType::Int ? static_cast<int>(c->value.integer) : -1;
+}
+
+// int 상수 배열(enum 값을 담은 표 포함)의 요소. 없거나 int 배열이 아니면 빈 목록이다
+inline std::vector<int64_t> ScriptInts(std::string_view script, std::string_view name) {
+    std::vector<int64_t> out;
+    const loom::ConstantInfo* c = ScriptConstant(script, name);
+    const loom::Module* module = CompiledScripts();
+    const loom::ConstArray* array = c != nullptr && module != nullptr ? module->ArrayOf(*c) : nullptr;
+    if (array == nullptr || array->elementType != loom::ValueType::Int) {
+        return out;
+    }
+    for (const loom::Value& v : array->elements) {
+        out.push_back(v.integer);
+    }
+    return out;
+}
+
+// 충전 단계의 호스트 enum 멤버 이름(실패 메시지용)
+inline std::string ChargeName(loomzero::ChargeLevel level) { return std::string(loomzero::kChargeLevelNames[static_cast<size_t>(level)]); }
 
 // 몸통 왼쪽 위 모서리가 (left, top)에 오게 플레이어를 옮긴다. 검사 배치는 타일 면에 맞춘 모서리로 적는다
 inline void PlacePlayer(loomzero::World& world, float left, float top) {
@@ -1346,7 +1433,7 @@ struct DodgeContact {
     int dashBefore = 0;              // 그 틱 전 dashTicks
     int frameBefore = -1;            // 그 틱 전(지난 틱 끝) 플레이어 시트 프레임
     int hp = 0;                      // 그 틱 뒤 플레이어 체력
-    int chargeBefore = 0;            // 그 틱 전 버스터 충전 단계
+    loomzero::ChargeLevel chargeBefore = loomzero::ChargeLevel::None;  // 그 틱 전 버스터 충전 단계
     std::vector<loomzero::Sfx> sfx;  // 그 틱에 난 효과음
 };
 

@@ -1124,19 +1124,19 @@ bool RunMoveSfxTest(std::string& reason) {
 // 충전 단계로 고를 루프 효과음
 loomzero::SfxLoop ExpectedLoop(const loomzero::Player& player) {
     switch (player.charge) {
-        case 1: return loomzero::SfxLoop::Charging;
-        case 2: return loomzero::SfxLoop::Charged;
+        case loomzero::ChargeLevel::Charging: return loomzero::SfxLoop::Charging;
+        case loomzero::ChargeLevel::Full: return loomzero::SfxLoop::Charged;
         default: return loomzero::SfxLoop::None;
     }
 }
 
-// level 이 2 에 닿을 때까지 input 으로 돌리며 틱마다 루프 효과음이 충전 단계를 따르는지, 충전 완료 소리가 2 가 된 틱에만 한 번 나는지 본다.
+// level 이 Full 에 닿을 때까지 input 으로 돌리며 틱마다 루프 효과음이 충전 단계를 따르는지, 충전 완료 소리가 Full 이 된 틱에만 한 번 나는지 본다.
 // 다 찬 뒤에도 몇 틱 더 누르고 있어 소리가 다시 나지 않는지 본다
-bool ChargeUntilFull(loomzero::World& world, const loomzero::Input& input, const int& level, std::string& reason) {
+bool ChargeUntilFull(loomzero::World& world, const loomzero::Input& input, const loomzero::ChargeLevel& level, std::string& reason) {
     bool sawCharging = false;
-    for (int t = 0; t < kTickLimit && level < 2; ++t) {
+    for (int t = 0; t < kTickLimit && level != loomzero::ChargeLevel::Full; ++t) {
         const std::vector<loomzero::Sfx> ev = StepSfx(world, input);
-        if (CountSfx(ev, loomzero::Sfx::ChargeReady) != (level == 2 ? 1 : 0)) {
+        if (CountSfx(ev, loomzero::Sfx::ChargeReady) != (level == loomzero::ChargeLevel::Full ? 1 : 0)) {
             reason = "충전 완료 소리가 다 찬 틱에만 한 번 나지 않았다: " + SfxList(ev);
             return false;
         }
@@ -1146,7 +1146,7 @@ bool ChargeUntilFull(loomzero::World& world, const loomzero::Input& input, const
         }
         sawCharging = sawCharging || world.CurrentLoop() == loomzero::SfxLoop::Charging;
     }
-    if (level != 2 || !sawCharging) {
+    if (level != loomzero::ChargeLevel::Full || !sawCharging) {
         reason = "누르고 있었는데 모으는 중(Charging)을 거쳐 다 차지 않았다";
         return false;
     }

@@ -321,28 +321,28 @@ bool RunChargeShotTest(std::string& reason) {
     // 눌렀다 바로 떼면 일반 샷만 나간다
     world.Step(PressShot());
     world.Step(Hold(0));
-    if (ChargedShots(world) != 0 || player.charge != 0) {
+    if (ChargedShots(world) != 0 || player.charge != loomzero::ChargeLevel::None) {
         reason = "바로 뗀 샷 키가 차지샷을 쏘았거나 충전이 남았다";
         return false;
     }
     // 누르고 있으면 모으는 중(1)을 먼저 거친다. 다 모으기 전에 떼면 차지샷이 나가지 않는다
     world.Step(PressShot());
-    for (int t = 0; t < kTickLimit && player.charge == 0; ++t) {
+    for (int t = 0; t < kTickLimit && player.charge == loomzero::ChargeLevel::None; ++t) {
         world.Step(HoldShot());
     }
-    if (player.charge != 1) {
+    if (player.charge != loomzero::ChargeLevel::Charging) {
         reason = "샷 키를 누르고 있는데 충전이 모으는 중(1)을 거치지 않았다";
         return false;
     }
     world.Step(Hold(0));
-    if (ChargedShots(world) != 0 || player.charge != 0) {
+    if (ChargedShots(world) != 0 || player.charge != loomzero::ChargeLevel::None) {
         reason = "다 모으기 전에 뗐는데 차지샷이 나갔거나 충전이 남았다";
         return false;
     }
     // 다 모은 뒤 떼면 차지샷이 한 발 나가고 충전이 풀린다. 모으는 동안 충전 단계는 내려가지 않는다
     world.Step(PressShot());
-    int last = 0;
-    for (int t = 0; t < kTickLimit && player.charge < 2; ++t) {
+    loomzero::ChargeLevel last = loomzero::ChargeLevel::None;
+    for (int t = 0; t < kTickLimit && player.charge != loomzero::ChargeLevel::Full; ++t) {
         world.Step(HoldShot());
         if (player.charge < last) {
             reason = "모으는 동안 충전 단계가 내려갔다";
@@ -350,12 +350,12 @@ bool RunChargeShotTest(std::string& reason) {
         }
         last = player.charge;
     }
-    if (player.charge != 2) {
+    if (player.charge != loomzero::ChargeLevel::Full) {
         reason = "샷 키를 누르고 있어도 충전이 다 차지 않았다";
         return false;
     }
     world.Step(Hold(0));
-    if (ChargedShots(world) != 1 || player.charge != 0) {
+    if (ChargedShots(world) != 1 || player.charge != loomzero::ChargeLevel::None) {
         reason = "다 모은 뒤 뗐는데 차지샷이 한 발 나가지 않았거나 충전이 남았다";
         return false;
     }
@@ -366,6 +366,62 @@ bool RunChargeShotTest(std::string& reason) {
         }
     }
     return NoRuntimeErrors(world.RuntimeErrors(), reason);
+}
+
+// 충전 틱: 샷 키를 누른 틱을 1 틱째로 세어 Player 의 CHARGE_START 틱째에 Charging, CHARGE_FULL 틱째에 Full 이 된다. 다 모인 다음
+// 틱에 떼면 차지샷이 나가고, 다 모이는 틱에 떼면(그 앞 틱까지 CHARGE_FULL - 1 틱 눌렀다) 차지샷 없이 충전이 풀린다.
+// 모으는 동안 대시·베기를 시작해 이벤트로 상태가 바뀌어(그 틱은 update 가 돌지 않는다) 셈은 스크립트 시계로 재므로 밀리지 않는다
+bool RunChargeTimingTest(std::string& reason) {
+    const int start = ScriptInt("Player", "CHARGE_START");
+    const int full = ScriptInt("Player", "CHARGE_FULL");
+    if (start < 2 || full <= start) {
+        reason = "검사 배치가 틀렸다: Player 의 CHARGE_START·CHARGE_FULL 을 읽지 못했거나 1 < CHARGE_START < CHARGE_FULL 이 아니다";
+        return false;
+    }
+    // 섞는 대시·베기 누름은 단계가 바뀌는 틱을 피한다(누른 틱은 update 가 돌지 않아 그 틱에 바뀔 단계는 다음 틱에 SetCharge 한다)
+    const int dashAt = 2;
+    const int slashAt = start + 2;
+    if (slashAt >= full) {
+        reason = "검사 배치가 틀렸다: CHARGE_START + 2 가 CHARGE_FULL 보다 작지 않다";
+        return false;
+    }
+    for (const int mode : {0, 1, 2}) {
+        const bool early = mode == 0;
+        const bool mixed = mode == 2;
+        loomzero::World world;
+        if (!MakeWorld(world, kFlatRoom, reason) || !StepUntilGrounded(world, Hold(0))) {
+            reason = reason.empty() ? "시작 바닥에 서지 않았다" : reason;
+            return false;
+        }
+        const loomzero::Player& player = world.PlayerState();
+        const int release = early ? full : full + 1;
+        for (int t = 1; t < release; ++t) {
+            loomzero::Input in = t == 1 ? PressShot() : HoldShot();
+            in.dashPressed = mixed && t == dashAt;
+            in.attackPressed = in.attackHeld = mixed && t == slashAt;
+            world.Step(in);
+            if ((in.dashPressed && player.dashTicks <= 0) || (in.attackPressed && !world.IsSwinging())) {
+                reason = "검사 배치가 틀렸다: 모으는 동안 누른 " + std::string(in.dashPressed ? "대시" : "공격") + "가 시작되지 않았다";
+                return false;
+            }
+            const loomzero::ChargeLevel expected =
+                t >= full ? loomzero::ChargeLevel::Full : (t >= start ? loomzero::ChargeLevel::Charging : loomzero::ChargeLevel::None);
+            if (player.charge != expected) {
+                reason = std::string(mixed ? "대시·베기를 섞어 " : "") + "누른 틱부터 " + std::to_string(t) + " 틱째 충전이 " + ChargeName(player.charge) +
+                         " 로 기대 " + ChargeName(expected) + " 와 다르다 (CHARGE_START " + std::to_string(start) + ", CHARGE_FULL " + std::to_string(full) + ")";
+                return false;
+            }
+        }
+        world.Step(Hold(0));
+        if (ChargedShots(world) != (early ? 0u : 1u) || player.charge != loomzero::ChargeLevel::None) {
+            reason = std::string(early ? "다 모이는 틱에 뗐는데 차지샷이 나갔거나" : "다 모인 다음 틱에 뗐는데 차지샷이 한 발 나가지 않았거나") + " 충전이 남았다";
+            return false;
+        }
+        if (!NoRuntimeErrors(world.RuntimeErrors(), reason)) {
+            return false;
+        }
+    }
+    return true;
 }
 
 // 샷 키를 매 틱 새로 누르는 입력(누르고 있지 않아 모이지 않는다)
@@ -462,19 +518,19 @@ bool RunShotFireIntervalTest(std::string& reason) {
             const FiredCount press = StepFired(world, PressShot(), 1);
             fired.normal += tap.normal + press.normal;
         }
-        for (int t = 0; t < kTickLimit && player.charge < 2; ++t) {
+        for (int t = 0; t < kTickLimit && player.charge != loomzero::ChargeLevel::Full; ++t) {
             const FiredCount held = StepFired(world, HoldShot(), 1);
             fired.normal += held.normal;
             fired.charged += held.charged;
         }
-        if (player.charge != 2 || world.TickCount() + 1 >= first + loomzero::kTuning.shotFireInterval) {
+        if (player.charge != loomzero::ChargeLevel::Full || world.TickCount() + 1 >= first + loomzero::kTuning.shotFireInterval) {
             reason = what + ": 검사 배치가 틀렸다: 발사 간격 안에 다 모으지 못했다";
             return false;
         }
         const FiredCount release = StepFired(world, Hold(0), 1);
         fired.normal += release.normal;
         fired.charged += release.charged;
-        if (fired.normal != 0 || fired.charged != 0 || player.charge != 0) {
+        if (fired.normal != 0 || fired.charged != 0 || player.charge != loomzero::ChargeLevel::None) {
             reason = what + ": 간격 안에 뗀 차지샷이 그 틱에 나갔거나(일반 샷 " + std::to_string(fired.normal) + ", 차지샷 " +
                      std::to_string(fired.charged) + ") 충전이 풀리지 않았다";
             return false;
@@ -575,7 +631,7 @@ bool RunShotMuzzleTest(std::string& reason) {
         world.Step(Hold(0));
     }
     world.Step(PressShot());
-    for (int t = 0; t < kTickLimit && player.charge < 2; ++t) {
+    for (int t = 0; t < kTickLimit && player.charge != loomzero::ChargeLevel::Full; ++t) {
         world.Step(HoldShot());
     }
     world.Step(Hold(0));
@@ -728,11 +784,11 @@ bool RunShotKillsMobTest(std::string& reason) {
     world.Reset();
     world.Step(Hold(-1));
     world.Step(PressShot());
-    for (int t = 0; t < kTickLimit && (world.PlayerState().charge < 2 || !world.Shots().empty()); ++t) {
+    for (int t = 0; t < kTickLimit && (world.PlayerState().charge != loomzero::ChargeLevel::Full || !world.Shots().empty()); ++t) {
         world.Step(HoldShot());
     }
     world.Step(HoldShot(1));
-    if (LiveMobs(world) != 1 || world.PlayerState().charge != 2 || !world.Shots().empty() ||
+    if (LiveMobs(world) != 1 || world.PlayerState().charge != loomzero::ChargeLevel::Full || !world.Shots().empty() ||
         world.PlayerState().body.facing != 1 || (*world.Mobs().begin()).hp != hp0) {
         reason = "검사 배치가 틀렸다: 다 모으기 전에 잡몹이 맞았거나 샷이 끝나지 않았거나 잡몹 쪽을 보지 않는다";
         return false;
@@ -845,13 +901,13 @@ bool RunShotAcrossDoorTest(std::string& reason) {
     // A 오른쪽 문 두 칸 앞에서 다 모은 뒤 샷 키를 누른 채 문으로 들어간다
     PlacePlayer(world, kRightWallLeft - kTuning.playerWidth - 2.0f * kTileSize, kFloorTop - kTuning.playerHeight);
     world.Step(PressShot());
-    for (int t = 0; t < kTickLimit && player.charge < 2; ++t) {
+    for (int t = 0; t < kTickLimit && player.charge != loomzero::ChargeLevel::Full; ++t) {
         world.Step(HoldShot());
     }
     for (int t = 0; t < kTickLimit && Phase(world) == loomzero::TransitionPhase::None; ++t) {
         world.Step(HoldShot(1));
     }
-    if (player.charge != 2 || Phase(world) == loomzero::TransitionPhase::None) {
+    if (player.charge != loomzero::ChargeLevel::Full || Phase(world) == loomzero::TransitionPhase::None) {
         reason = "검사 배치가 틀렸다: 다 모으지 못했거나 문 전환이 시작되지 않았다";
         return false;
     }
@@ -860,7 +916,7 @@ bool RunShotAcrossDoorTest(std::string& reason) {
         world.Step(Hold(0));
     }
     world.Step(Hold(0));
-    if (world.CurrentRoom().name != "B" || player.charge != 0 || ChargedShots(world) != 1) {
+    if (world.CurrentRoom().name != "B" || player.charge != loomzero::ChargeLevel::None || ChargedShots(world) != 1) {
         reason = "전환 중에 뗀 샷 키가 전환 뒤에 차지샷으로 나가지 않았거나 충전이 남았다";
         return false;
     }
@@ -1415,33 +1471,33 @@ struct ChargeRun {
     std::string pressState;            // 누르기 전 플레이어 스크립트 상태
     bool pressFired = false;           // 누른 틱에 일반 샷이 나갔는지(샷 수가 늘었다)
     std::vector<loomzero::Sfx> pressSfx;  // 누른 틱에 난 효과음
-    int toStart = -1;                  // 충전이 1(모으는 중)이 된 틱
-    int toFull = -1;                   // 충전이 2(다 모음)가 된 틱
+    int toStart = -1;                  // 충전이 Charging 이 된 틱
+    int toFull = -1;                   // 충전이 Full 이 된 틱
     bool releasedCharged = false;      // 뗀 틱에 차지샷이 나가고(ChargedShot 소리, 차지 머즐 플래시) 충전이 풀렸는지
 };
 
-// 지금 틱부터 샷 키를 누르고 충전이 2 가 될 때까지 누르고 있다가 뗀다. 충전은 0 에서 1 을 거쳐 2 로만 올라가야 한다
+// 지금 틱부터 샷 키를 누르고 충전이 Full 이 될 때까지 누르고 있다가 뗀다. 충전은 None 에서 Charging 을 거쳐 Full 로만 올라가야 한다
 bool HoldShotUntilFull(loomzero::World& world, ChargeRun& out, std::string& reason) {
     const loomzero::Player& player = world.PlayerState();
     out.pressState = PlayerScriptState(world);
     const size_t shots = world.Shots().size();
     out.pressSfx = StepSfx(world, PressShot());
     out.pressFired = world.Shots().size() > shots;
-    int last = 0;
+    loomzero::ChargeLevel last = loomzero::ChargeLevel::None;
     for (int t = 1; t <= kTickLimit; ++t) {
         if (t > 1) {
             world.Step(HoldShot());
         }
-        if (player.charge < last || player.charge > last + 1) {
-            reason = "샷 키를 누르고 있는 동안 충전이 0, 1, 2 차례로 오르지 않았다 (" + std::to_string(t) + " 틱째 " + std::to_string(last) + " 에서 " +
-                     std::to_string(player.charge) + ")";
+        if (player.charge < last || static_cast<int>(player.charge) > static_cast<int>(last) + 1) {
+            reason = "샷 키를 누르고 있는 동안 충전이 None, Charging, Full 차례로 오르지 않았다 (" + std::to_string(t) + " 틱째 " + ChargeName(last) + " 에서 " +
+                     ChargeName(player.charge) + ")";
             return false;
         }
-        if (player.charge == 1 && out.toStart < 0) {
+        if (player.charge == loomzero::ChargeLevel::Charging && out.toStart < 0) {
             out.toStart = t;
         }
         last = player.charge;
-        if (player.charge == 2) {
+        if (player.charge == loomzero::ChargeLevel::Full) {
             out.toFull = t;
             break;
         }
@@ -1453,15 +1509,15 @@ bool HoldShotUntilFull(loomzero::World& world, ChargeRun& out, std::string& reas
     // 차지샷은 앞에 잡몹이 있으면 낸 틱에 맞고 사라지므로 샷 수 대신 소리와 머즐 플래시로 본다
     const std::vector<loomzero::Sfx> ev = StepSfx(world, Hold(0));
     out.releasedCharged = CountSfx(ev, loomzero::Sfx::ChargedShot) == 1 && player.muzzleTick == world.TickCount() && player.muzzleCharged &&
-                          player.charge == 0;
+                          player.charge == loomzero::ChargeLevel::None;
     return true;
 }
 
-// 충전이 서서 누른 기준과 같은 틱에 1·2 가 되고 뗀 틱에 차지샷이 나갔는지
+// 충전이 서서 누른 기준과 같은 틱에 Charging·Full 이 되고 뗀 틱에 차지샷이 나갔는지
 bool SameChargeTiming(const ChargeRun& run, const ChargeRun& base, const std::string& what, std::string& reason) {
     if (run.toStart != base.toStart || run.toFull != base.toFull || !run.releasedCharged) {
-        reason = what + ": 누른 틱부터 센 충전이 서서 누른 것과 같은 틱에 1·2 가 되지 않았거나 뗀 틱에 차지샷이 나가지 않았다 (1: " +
-                 std::to_string(run.toStart) + "/" + std::to_string(base.toStart) + ", 2: " + std::to_string(run.toFull) + "/" +
+        reason = what + ": 누른 틱부터 센 충전이 서서 누른 것과 같은 틱에 Charging·Full 이 되지 않았거나 뗀 틱에 차지샷이 나가지 않았다 (Charging: " +
+                 std::to_string(run.toStart) + "/" + std::to_string(base.toStart) + ", Full: " + std::to_string(run.toFull) + "/" +
                  std::to_string(base.toFull) + ")";
         return false;
     }
@@ -1469,8 +1525,7 @@ bool SameChargeTiming(const ChargeRun& run, const ChargeRun& base, const std::st
 }
 
 // 베기·밀려남처럼 샷 누름을 받지 않는 상태에서 누른 샷 키도 누르고 있으면 그 틱부터 충전을 센다. 스크립트 충전 상수는 옮겨 적지 않고
-// 같은 방에서 서서 누른 기준과 충전이 1·2 가 되는 틱 수를 견준다. 이벤트로 새 상태에 들어간 틱은 update 가 돌지 않아 셈이 한 틱 밀리므로
-// 충전하는 동안 공격 누름 같은 입력은 섞지 않는다. 그동안 일어나는 상태 전환(베기 끝, 착지)은 이벤트로 일어나지 않아 셈을 건너뛰지 않는다
+// 같은 방에서 서서 누른 기준과 충전이 Charging·Full 이 되는 틱 수를 견준다. 그동안 일어나는 상태 전환(베기 끝, 착지)도 셈을 건너뛰지 않는다
 //  (가) 서서 누르면 그 틱에 일반 샷과 Shot 소리가 나고, 누르고 있으면 차서 뗀 틱에 차지샷이 나간다(기준)
 //  (나) 베기 상자가 켜진 틱에 누르면 그 틱에 일반 샷도 Shot 소리도 없고, 충전은 기준과 같은 틱에 찬다
 //  (다) 베기가 끝나 IsSwinging 이 거짓이 된 바로 다음 틱(스크립트는 아직 베기 상태다)에 누르면 기준과 같은 틱에 찬다
@@ -1552,7 +1607,7 @@ bool RunShotChargeSlashTest(std::string& reason) {
     return SameChargeTiming(run, base, "베기가 끝난 바로 다음 틱에 누른 샷 키", reason) && NoRuntimeErrors(world.RuntimeErrors(), reason);
 }
 
-// 맞고 밀려나는 동안(스크립트 Hurt) 누른 샷 키는 일반 샷 없이 그 틱부터 충전을 센다. 서서 누른 기준과 같은 틱에 1·2 가 되고 뗀 틱에 차지샷이
+// 맞고 밀려나는 동안(스크립트 Hurt) 누른 샷 키는 일반 샷 없이 그 틱부터 충전을 센다. 서서 누른 기준과 같은 틱에 Charging·Full 이 되고 뗀 틱에 차지샷이
 // 나간다(밀려남이 끝나 공중으로 가는 전환과 착지도 셈을 건너뛰지 않는다). 접촉 피해를 주는 잡몹의 왼쪽 끝에 조금 겹쳐 맞고(밀려난 뒤
 // 무적이 끝나도 다시 닿지 않는다), 스크립트가 Hurt 에 들어간 뒤 아직 밀려나는 틱에 누른다
 bool RunShotChargeHurtTest(std::string& reason) {
@@ -1624,8 +1679,8 @@ bool RunShotPressWithoutHoldTest(std::string& reason) {
         }
     }
     for (int t = 0; t < base.toFull + kStayTicks; ++t) {
-        if (player.charge != 0 || ChargedShots(world) != 0) {
-            reason = "누르고 있음 없이 누른 샷 키가 충전을 세었다 (" + std::to_string(t) + " 틱 뒤 충전 " + std::to_string(player.charge) + ")";
+        if (player.charge != loomzero::ChargeLevel::None || ChargedShots(world) != 0) {
+            reason = "누르고 있음 없이 누른 샷 키가 충전을 세었다 (" + std::to_string(t) + " 틱 뒤 충전 " + ChargeName(player.charge) + ")";
             return false;
         }
         world.Step(Hold(0));
@@ -1639,6 +1694,7 @@ void RunLoomZeroShotTests(int& passed, int& failed) {
     RunTest("LoomZero/door_transition", RunDoorTransitionTest, passed, failed);
     RunTest("LoomZero/shot_fire", RunShotFireTest, passed, failed);
     RunTest("LoomZero/charge_shot", RunChargeShotTest, passed, failed);
+    RunTest("LoomZero/charge_timing", RunChargeTimingTest, passed, failed);
     RunTest("LoomZero/shot_fire_interval", RunShotFireIntervalTest, passed, failed);
     RunTest("LoomZero/shot_muzzle", RunShotMuzzleTest, passed, failed);
     RunTest("LoomZero/shot_through_wall", RunShotThroughWallTest, passed, failed);

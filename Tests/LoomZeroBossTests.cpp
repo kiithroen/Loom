@@ -608,7 +608,7 @@ bool RunShotHitstopTest(std::string& reason) {
     world.Reset();
     world.Step(Hold(-1));
     world.Step(PressShot());
-    for (int t = 0; t < kTickLimit && (world.PlayerState().charge < 2 || !world.Shots().empty()); ++t) {
+    for (int t = 0; t < kTickLimit && (world.PlayerState().charge != loomzero::ChargeLevel::Full || !world.Shots().empty()); ++t) {
         world.Step(HoldShot());
     }
     world.Step(HoldShot(1));
@@ -742,7 +742,7 @@ bool RunHitSparkTest(std::string& reason) {
         world.Reset();
         world.Step(Hold(-1));
         world.Step(PressShot());
-        for (int t = 0; t < kTickLimit && (world.PlayerState().charge < 2 || !world.Shots().empty()); ++t) {
+        for (int t = 0; t < kTickLimit && (world.PlayerState().charge != loomzero::ChargeLevel::Full || !world.Shots().empty()); ++t) {
             world.Step(HoldShot());
         }
         world.Step(HoldShot(1));

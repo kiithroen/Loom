@@ -563,8 +563,8 @@ void DrawPlayer(const SpriteSheet& sheet, const World& world, const Player& play
 
     // 버스터 충전 중이면 불꽃 셋이 몸통 둘레의 타원(몸통 반너비·반높이에 여백을 더한 반지름)을 시계 방향으로 돈다.
     // 다 모으면 모양·색이 바뀌고 더 빨리 돈다. Volt 속성 칩을 끼우고 있으면 다 모은 불꽃이 번개 조각이다
-    if (player.charge > 0) {
-        const bool full = player.charge >= 2;
+    if (player.charge != ChargeLevel::None) {
+        const bool full = player.charge == ChargeLevel::Full;
         const float spin = full ? 21.0f : 10.8f;  // rad/s
         const float rx = b.w * 0.5f + 5.0f;
         const float ry = b.h * 0.5f + 2.0f;

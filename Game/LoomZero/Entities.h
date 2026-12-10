@@ -28,6 +28,11 @@ inline constexpr std::array<std::string_view, static_cast<size_t>(ShotLook::Coun
 enum class Element : uint8_t { None, Volt, Count };
 inline constexpr std::array<std::string_view, static_cast<size_t>(Element::Count)> kElementNames{"None", "Volt"};
 
+// 그리기용 버스터 충전 단계. 값이 호스트 enum ChargeLevel 의 멤버 값이고 스크립트가 SetCharge 로 정한다. 루프 효과음(World::CurrentLoop)과
+// 충전 불꽃이 따르고, Full 로 바뀌는 틱에 ChargeReady 소리가 난다
+enum class ChargeLevel : uint8_t { None, Charging, Full, Count };
+inline constexpr std::array<std::string_view, static_cast<size_t>(ChargeLevel::Count)> kChargeLevelNames{"None", "Charging", "Full"};
+
 // 타일과 부딪는 몸통. 위치는 사각형 가운데(월드 픽셀), 속도는 초당 픽셀이다(Docs/coordinates.md)
 struct Body {
     float x = 0.0f;
@@ -83,7 +88,7 @@ struct Player {
     int dodgeCooldownTicks = 0;
     int deadTicks = 0;         // 쓰러진 뒤 다시 시작하기까지 남은 틱. 0 보다 크면 쓰러져 있고 스크립트 인스턴스가 없다
     Swing swing;               // 지금 베기. 맞거나 쓰러지거나 문을 지나면 버린다
-    int charge = 0;            // 그리기용 버스터 충전 단계(0 없음, 1 모으는 중, 2 다 모음). 스크립트가 SetCharge 로 정한다
+    ChargeLevel charge = ChargeLevel::None;  // 그리기용 버스터 충전 단계. 스크립트가 SetCharge 로 정한다
     // 발사 간격. fireCooldownTicks 는 다음 샷이 나갈 수 있기까지 남은 틱이다(샷이 나가면 shotFireInterval 로 채우고 효과 틱이 줄인다).
     // queuedShot 은 간격 안에 누른 샷 하나이고 간격이 끝나는 틱에 나간다(World::Fire·FireQueuedShot)
     int fireCooldownTicks = 0;

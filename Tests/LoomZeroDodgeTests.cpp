@@ -1346,7 +1346,7 @@ ShotSfxCount StepShotSfx(loomzero::World& world, const loomzero::Input& input) {
 
 // 저스트 대시 성공 뒤 충전을 보는 시험의 모습
 struct DodgeCharge {
-    int chargeBefore = 0;                  // 성공 직전 버스터 충전 단계
+    loomzero::ChargeLevel chargeBefore = loomzero::ChargeLevel::None;  // 성공 직전 버스터 충전 단계
     std::vector<loomzero::Sfx> eventSfx;  // 성공 히트스톱이 끝난 첫 틱에 난 효과음
 };
 
@@ -1372,7 +1372,7 @@ bool DodgeForCharge(loomzero::World& world, ShooterOrder& order, DodgeCharge& ou
         return false;
     }
     out.chargeBefore = c.chargeBefore;
-    const int frozen = player.charge;
+    const loomzero::ChargeLevel frozen = player.charge;
     for (int t = 0; t < kTickLimit && world.HitstopTicks() > 0; ++t) {
         const ShotSfxCount frozenShots = StepShotSfx(world, Hold(0));
         if (player.charge != frozen || frozenShots.normal != 0 || frozenShots.charged != 0) {
@@ -1393,8 +1393,8 @@ bool NoBankedCharge(loomzero::World& world, const DodgeCharge& dc, const std::st
         return false;
     }
     for (int t = 0; t <= kStayTicks; ++t) {
-        if (player.charge != 0 || !world.Shots().empty()) {
-            reason = what + ": 저스트 대시에 성공한 뒤 충전을 쥐었거나 샷이 나갔다 (충전 " + std::to_string(player.charge) + ")";
+        if (player.charge != loomzero::ChargeLevel::None || !world.Shots().empty()) {
+            reason = what + ": 저스트 대시에 성공한 뒤 충전을 쥐었거나 샷이 나갔다 (충전 " + ChargeName(player.charge) + ")";
             return false;
         }
         world.Step(Hold(0));
@@ -1419,7 +1419,7 @@ bool RunJustDashNoChargeTest(std::string& reason) {
     if (!DodgeForCharge(world, order, dc, reason)) {
         return false;
     }
-    if (dc.chargeBefore != 0) {
+    if (dc.chargeBefore != loomzero::ChargeLevel::None) {
         reason = "검사 배치가 틀렸다: 샷 키를 누르지 않았는데 성공 직전 충전이 있다";
         return false;
     }

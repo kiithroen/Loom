@@ -15,37 +15,8 @@ namespace {
 constexpr std::string_view kCannonRoom = "S1Cannon";
 constexpr std::string_view kCannonScript = "WallCannon";
 
-// Scripts/Bosses/WallCannon.loom 의 'const <형> name = <수>;' 값. 시험이 스크립트 상수를 옮겨 적지 않고 원본에서 읽는다. 못 찾으면 NaN 이다.
-// 초 리터럴(수 뒤에 s)이면 seconds 가 참이고 value 는 초다
-struct CannonNumber {
-    float value = std::nanf("");
-    bool seconds = false;
-};
-CannonNumber ReadCannonNumber(std::string_view name) {
-    std::ifstream file(fs::path(LOOM_LOOMZERO_DIR) / "Scripts" / "Bosses" / (std::string(kCannonScript) + ".loom"), std::ios::binary);
-    const std::string text((std::istreambuf_iterator<char>(file)), std::istreambuf_iterator<char>());
-    for (const char* type : {"float", "int"}) {
-        const std::string key = "const " + std::string(type) + " " + std::string(name) + " = ";
-        const size_t at = text.find(key);
-        if (at != std::string::npos) {
-            char* end = nullptr;
-            CannonNumber n;
-            n.value = std::strtof(text.c_str() + at + key.size(), &end);
-            n.seconds = end != nullptr && *end == 's';
-            return n;
-        }
-    }
-    return {};
-}
-float CannonConst(std::string_view name) { return ReadCannonNumber(name).value; }
-// 틱 수 상수. 초 리터럴이면 가장 가까운 틱 수로 바꾼다. 못 찾으면 -1
-int CannonTicks(std::string_view name) {
-    const CannonNumber n = ReadCannonNumber(name);
-    if (std::isnan(n.value)) {
-        return -1;
-    }
-    return n.seconds ? framework::SecondsToTicks(n.value) : static_cast<int>(n.value);
-}
+float CannonConst(std::string_view name) { return ScriptNumber(kCannonScript, name); }
+int CannonTicks(std::string_view name) { return ScriptInt(kCannonScript, name); }
 
 std::string CannonTag(const loomzero::World& world) {
     const loomzero::Mob* boss = world.FindBoss();

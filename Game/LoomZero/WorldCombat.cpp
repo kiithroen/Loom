@@ -476,7 +476,7 @@ void World::KillPlayer(float explosionX, float explosionY) {
     p.kickTicks = 0;
     p.dashJump = false;
     p.wallSliding = false;
-    p.charge = 0;
+    p.charge = ChargeLevel::None;
     p.fireCooldownTicks = 0;
     p.queuedShot = QueuedShot::None;
     p.swing = {};

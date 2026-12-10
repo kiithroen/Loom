@@ -107,7 +107,7 @@ bool World::ReloadScripts(const std::filesystem::path& dir, std::string& error, 
     }
     ForgetInstances();
     player_.wallSliding = false;
-    player_.charge = 0;
+    player_.charge = ChargeLevel::None;
     player_.queuedShot = QueuedShot::None;
     player_.swing = {};
     player_.anim.scripted = AnimOverride::None;
@@ -228,6 +228,7 @@ void World::Reset() {
     shotWasHeld_ = false;
     attackWasHeld_ = false;
     tick_ = 0;
+    scriptTicks_ = 0;
     scriptRandom_->Seed(seed_);
     Respawn();
 }
@@ -333,6 +334,7 @@ void World::Step(const Input& input) {
     {
         LOOM_PROFILE_SCOPE("Script");
         runtime_.Tick();
+        ++scriptTicks_;
     }
     // 효과 틱은 효과를 만드는 단계(물리의 움직임 먼지, 구덩이·가시, 샷, 베기)보다 먼저라서 이번 틱에 생긴 효과는 온전한 틱 수만큼 그려진다
     UpdateEffects();
@@ -629,8 +631,8 @@ SfxLoop World::CurrentLoop() const {
         return SfxLoop::None;
     }
     switch (player_.charge) {
-        case 1: return SfxLoop::Charging;
-        case 2: return SfxLoop::Charged;
+        case ChargeLevel::Charging: return SfxLoop::Charging;
+        case ChargeLevel::Full: return SfxLoop::Charged;
         default: return SfxLoop::None;
     }
 }

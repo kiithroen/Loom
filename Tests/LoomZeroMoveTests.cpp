@@ -95,38 +95,91 @@ bool RunJumpHeightTest(std::string& reason) {
     return NoRuntimeErrors(world.RuntimeErrors(), reason);
 }
 
-bool RunJumpBufferTest(std::string& reason) {
+// 공중에서 떨어져 착지하는 같은 배치에서 press 번째 Step 에 점프를 눌러 끝까지 누르고 있을 때 뛰어오른(위로 움직이기 시작한) Step 번호.
+// 뛰지 않고 착지 뒤 kStayTicks 가 지나면 -1, 배치에 실패하면 -2 다
+int JumpStepAfterPress(int press, std::string& reason) {
     loomzero::World world;
     if (!MakeWorld(world, kFlatRoom, reason)) {
-        return false;
+        return -2;
     }
-    // 떨어지는 중 착지 직전에 누른 점프는 땅에 닿자마자 뛴다
     PlacePlayer(world, 5.0f * kTileSize, 3.0f * kTileSize);
+    int landed = -1;
     for (int t = 0; t < kTickLimit; ++t) {
+        world.Step(t < press ? Hold(0) : (t == press ? PressJump() : Hold(0, true)));
         const loomzero::Body& b = world.PlayerState().body;
-        if (kFloorTop - Bottom(b) < PerTick(b.vy) * 2.0f) {
-            break;
+        if (b.vy < 0.0f) {
+            return t;
         }
-        world.Step(Hold(0));
-    }
-    world.Step(PressJump());
-    bool rose = false;
-    for (int t = 0; t < 10; ++t) {
-        world.Step(Hold(0, true));
-        if (world.PlayerState().body.vy < 0.0f) {
-            rose = true;
-            break;
+        if (b.grounded && landed < 0) {
+            landed = t;
+        }
+        if (landed >= 0 && t >= press && t - landed > kStayTicks) {
+            return -1;
         }
     }
-    if (!rose) {
-        reason = "착지 직전에 누른 점프가 착지 뒤에 나가지 않았다";
-        return false;
-    }
-    return NoRuntimeErrors(world.RuntimeErrors(), reason);
+    return -2;
 }
 
-// 코요테 시간: 걸어서 선반을 나간 뒤 잠깐은 공중에서도 뛰고, 그 시간이 지나면 못 뛴다. 시간 길이는 스크립트 상수라 옮겨 적지 않고
-// 나간 뒤 기다린 틱을 늘려 가며 뛸 수 있는 구간이 앞쪽에 한 덩어리로 끝나는지 본다. 코요테 점프 뒤나 땅에서 뛴 뒤에는 다시 못 뛴다
+// 점프 버퍼: 착지 직전에 누른 점프는 땅 상태가 처음 점프를 받는 틱(땅에서 누르면 그 틱에 바로 뛰는 첫 틱)에 뛴다. 누른 점프는 누른 틱부터
+// JUMP_BUFFER 틱 동안 기억하므로, 그 틱보다 JUMP_BUFFER - 1 틱 앞까지 누른 점프가 거기서 뛰고 더 일찍 누른 점프는 사라진다
+bool RunJumpBufferTest(std::string& reason) {
+    const int buffer = ScriptInt("Player", "JUMP_BUFFER");
+    if (buffer < 1) {
+        reason = "검사 배치가 틀렸다: Player 의 JUMP_BUFFER 를 읽지 못했거나 1 틱보다 짧다";
+        return false;
+    }
+    // 착지한 Step 을 기준 삼아 그 앞뒤로 누르는 틱을 옮겨 본다
+    int landed = -1;
+    {
+        loomzero::World world;
+        if (!MakeWorld(world, kFlatRoom, reason)) {
+            return false;
+        }
+        PlacePlayer(world, 5.0f * kTileSize, 3.0f * kTileSize);
+        for (int t = 0; t < kTickLimit && landed < 0; ++t) {
+            world.Step(Hold(0));
+            if (world.PlayerState().body.grounded) {
+                landed = t;
+            }
+        }
+    }
+    if (landed < buffer + 1) {
+        reason = "검사 배치가 틀렸다: 착지하지 않았거나 버퍼를 재기에 너무 빨리 착지했다";
+        return false;
+    }
+    // ground: 누른 그 Step 에 바로 뛰는 첫 Step(땅 상태가 점프를 받기 시작한 틱)
+    int ground = -1;
+    for (int press = landed; press <= landed + 4 && ground < 0; ++press) {
+        const int jumped = JumpStepAfterPress(press, reason);
+        if (jumped == -2) {
+            return false;
+        }
+        if (jumped == press) {
+            ground = press;
+        }
+    }
+    if (ground < 0) {
+        reason = "착지한 뒤 누른 점프가 그 틱에 나가지 않았다";
+        return false;
+    }
+    for (int press = ground - buffer; press < ground; ++press) {
+        const int jumped = JumpStepAfterPress(press, reason);
+        if (jumped == -2) {
+            return false;
+        }
+        const int expected = press >= ground - (buffer - 1) ? ground : -1;
+        if (jumped != expected) {
+            reason = "땅에서 점프를 받는 틱보다 " + std::to_string(ground - press) + " 틱 앞에 누른 점프가 " +
+                     (expected < 0 ? "사라지지 않았다" : "그 틱에 나가지 않았다") + " (뛴 틱 " + std::to_string(jumped) + ", 받는 틱 " +
+                     std::to_string(ground) + ", JUMP_BUFFER " + std::to_string(buffer) + ")";
+            return false;
+        }
+    }
+    return true;
+}
+
+// 코요테 시간: 걸어서 선반을 나간 뒤 잠깐은 공중에서도 뛰고, 그 시간이 지나면 못 뛴다. 나간 뒤 기다린 틱을 늘려 가며 뛸 수 있는 구간이
+// 앞쪽에 한 덩어리로 끝나고 그 길이가 Player 의 COYOTE 인지 본다. 코요테 점프 뒤나 땅에서 뛴 뒤에는 다시 못 뛴다
 bool RunCoyoteJumpTest(std::string& reason) {
     // 선반을 나간 틱 뒤 delay 틱을 더 걷고 점프를 누른다. 누른 틱에 뛰어오르면 1, 아니면 0, 누르기 전에 착지했으면 -1.
     // secondJump 에는 뛴 뒤 떼었다 다시 누른 점프가 또 뛰었는지를 넣는다
@@ -186,6 +239,12 @@ bool RunCoyoteJumpTest(std::string& reason) {
     }
     if (expired < 0) {
         reason = "착지할 때까지 코요테 시간이 끝나지 않았다";
+        return false;
+    }
+    // 나간 틱(땅 상태가 공중으로 보낸 틱) 뒤 COYOTE - 1 틱까지 누른 점프가 뛴다
+    if (expired != ScriptInt("Player", "COYOTE")) {
+        reason = "코요테 시간이 Player 의 COYOTE 틱이 아니다 (나간 뒤 " + std::to_string(expired) + " 틱째부터 못 뛴다, COYOTE " +
+                 std::to_string(ScriptInt("Player", "COYOTE")) + ")";
         return false;
     }
     // 땅에서 뛰어 떠났으면 코요테 시간이 없다

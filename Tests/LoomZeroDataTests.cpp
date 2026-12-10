@@ -1240,12 +1240,12 @@ bool RunScriptedAnimTest(std::string& reason) {
     for (int t = 0; t < kStayTicks && anim.Current() != "hurt"; ++t) {
         world.Step(Hold(0));
     }
-    if (anim.Current() != "hurt" || player.charge != 0) {
+    if (anim.Current() != "hurt" || player.charge != loomzero::ChargeLevel::None) {
         reason = "WaitAnim 이 hurt 를 틀지 않았거나 기다리지 않았다";
         return false;
     }
     int waited = 0;
-    for (; waited < kTickLimit && player.charge != 2; ++waited) {
+    for (; waited < kTickLimit && player.charge != loomzero::ChargeLevel::Full; ++waited) {
         world.Step(Hold(0));
     }
     if (waited != hurtTicks + 1) {
@@ -1263,13 +1263,13 @@ bool RunScriptedAnimTest(std::string& reason) {
     }
     world.Step(Hold(0));
     world.Step(PressJump());
-    if (anim.Current() != "idle" || player.anim.scripted != loomzero::AnimOverride::None || player.charge != 0) {
+    if (anim.Current() != "idle" || player.anim.scripted != loomzero::AnimOverride::None || player.charge != loomzero::ChargeLevel::None) {
         reason = "끊긴 WaitAnim 의 hurt 가 풀리지 않았다: " + std::string(anim.Current());
         return false;
     }
     for (int t = 0; t < hurtTicks + kStayTicks; ++t) {
         world.Step(Hold(0));
-        if (player.charge != 0) {
+        if (player.charge != loomzero::ChargeLevel::None) {
             reason = "끊긴 WaitAnim 뒤 줄이 돌았다";
             return false;
         }
@@ -1295,7 +1295,7 @@ bool RunAnimVerbErrorsTest(std::string& reason) {
             return false;
         }
         if (player.anim.animator.Current() != "idle" || player.anim.scripted != loomzero::AnimOverride::None ||
-            player.charge != 0) {
+            player.charge != loomzero::ChargeLevel::None) {
             reason = "모르는 태그를 넘긴 " + std::to_string(i) + " 번째 동사가 재생기나 대기 뒤 줄을 건드렸다";
             return false;
         }
@@ -1308,7 +1308,7 @@ bool RunAnimVerbErrorsTest(std::string& reason) {
     bare.Step(PressJump());
     bare.Step(PressDash());
     bare.Step(PressShot());
-    if (bare.PlayerState().charge != 2) {
+    if (bare.PlayerState().charge != loomzero::ChargeLevel::Full) {
         reason = "시트가 없는데 WaitAnim 이 바로 끝나지 않았다";
         return false;
     }
