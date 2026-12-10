@@ -1,5 +1,6 @@
 // 보스. 1페이즈는 플레이어 쪽으로 걷기 → 뛰어들기(가까우면 뿔 찌르기) → 부채꼴 탄을 되풀이한다. 체력이 절반 이하가 되면 watch 가 하던 일을 그 자리에서 끊고,
-// 잠시 샷을 튕겨 내며 몸부림친 뒤(Enrage) 2페이즈로 간다. 2페이즈는 두 트랙이 동시에 돈다: 한쪽은 연속 뛰어들기, 다른 쪽은 360도 8방향 링 탄이다
+// 잠시 샷을 튕겨 내며 몸부림친 뒤(Enrage) 2페이즈로 간다. 2페이즈는 두 트랙이 동시에 돈다: 한쪽은 연속 뛰어들기, 다른 쪽은 360도 8방향 링 탄이다.
+// 걷기 속도는 걷는 함수의 defer 가 0 으로 되돌리므로 페이즈가 끊겨도 걷는 채 남지 않는다
 script Boss
 {
     const int HP = 24;
@@ -15,6 +16,27 @@ script Boss
     const float SHOT_SPEED = 96.0;
     // 플레이어가 이 가로 거리(몸통 가운데끼리) 안에 있으면 뛰어들기 대신 뿔로 찌른다(시트의 ram 태그, 찌르는 프레임의 attack 상자)
     const float RAM_RANGE = 56.0;
+    const int INTRO_WAIT = 1.0s;
+
+    // 1페이즈 한 바퀴: 걷기 → 멈춤 → 뛰어들기·뿔 찌르기 → 쉼 → 부채꼴 탄 → 쉼
+    const int WALK_TIME = 0.8s;
+    const int WALK_PAUSE = 0.2s;
+    const int ATTACK_REST = 0.3s;
+    const int SPREAD_SHOTS = 3;
+    const float SPREAD_DEG = 15.0;  // 부채꼴 탄 사이 각도
+    const int SPREAD_REST = 0.7s;
+
+    const int ENRAGE_TIME = 1.0s;
+
+    // 2페이즈 한 바퀴. 뛰어들기 트랙은 보통 뛰어들기 다음에 더 높고 멀리 뛰고, 링 트랙은 잠깐 뒤 사방으로 쏜다
+    const int HOP_GAP = 0.4s;
+    const float BIG_HOP_SPEED = HOP_SPEED + 30.0;
+    const float BIG_HOP_RUN = HOP_RUN + 50.0;
+    const int HOP_REST = 0.6s;
+    const int RING_DELAY = 0.3s;
+    const int RING_SHOTS = 8;
+    const float RING_SHOT_SPEED = SHOT_SPEED + 24.0;
+    const int RING_REST = 0.9s;
 
     initial state Intro
     {
@@ -23,7 +45,7 @@ script Boss
             SetSize(WIDTH, HEIGHT);
             SetHp(HP);
             SetContactDamage(DAMAGE);
-            wait 1.0s;
+            wait INTRO_WAIT;
             go Phase1;
         }
     }
@@ -37,10 +59,8 @@ script Boss
                 while (true)
                 {
                     FacePlayer();
-                    Walk(WALK_SPEED);
-                    wait 0.8s;
-                    Walk(0.0);
-                    wait 0.2s;
+                    WalkFor(WALK_SPEED, WALK_TIME);
+                    wait WALK_PAUSE;
                     if (Abs(PlayerPos().x - self.Pos.x) < RAM_RANGE)
                     {
                         FacePlayer();
@@ -50,21 +70,16 @@ script Boss
                     {
                         HopAtPlayer(HOP_SPEED, HOP_RUN);
                     }
-                    wait 0.3s;
+                    wait ATTACK_REST;
                     FacePlayer();
-                    FireSpread(PlayerPos() - self.Pos, 3, 15.0, SHOT_SPEED, SHOT_DAMAGE);
-                    wait 0.7s;
+                    FireSpread(PlayerPos() - self.Pos, SPREAD_SHOTS, SPREAD_DEG, SHOT_SPEED, SHOT_DAMAGE);
+                    wait SPREAD_REST;
                 }
             }
             else
             {
                 go Enrage;
             }
-        }
-
-        exit
-        {
-            Walk(0.0);
         }
     }
 
@@ -74,7 +89,7 @@ script Boss
         enter
         {
             SetGuard(true);
-            wait 1.0s;
+            wait ENRAGE_TIME;
             SetGuard(false);
             go Phase2;
         }
@@ -87,33 +102,36 @@ script Boss
             track
             {
                 HopAtPlayer(HOP_SPEED, HOP_RUN);
-                wait 0.4s;
-                HopAtPlayer(HOP_SPEED + 30.0, HOP_RUN + 50.0);
-                wait 0.6s;
+                wait HOP_GAP;
+                HopAtPlayer(BIG_HOP_SPEED, BIG_HOP_RUN);
+                wait HOP_REST;
             }
             track
             {
-                wait 0.3s;
-                FireSpread(PlayerPos() - self.Pos, 8, 360.0/8, SHOT_SPEED + 24.0, SHOT_DAMAGE);
-                wait 0.9s;
+                wait RING_DELAY;
+                FireSpread(PlayerPos() - self.Pos, RING_SHOTS, 360.0 / RING_SHOTS, RING_SHOT_SPEED, SHOT_DAMAGE);
+                wait RING_REST;
             }
             go Phase2;
-        }
-
-        exit
-        {
-            Walk(0.0);
         }
     }
 }
 
-// 착지해 있을 때 플레이어 쪽으로 뛰어들고, 다시 착지하면 멈춘다
+// ticks 동안 바라보는 쪽으로 speed 로 걷고 선다. 끊겨도 선다
+void WalkFor(float speed, int ticks)
+{
+    Walk(speed);
+    defer Walk(0.0);
+    wait ticks;
+}
+
+// 착지해 있을 때 플레이어 쪽으로 뛰어들고, 다시 착지하면 멈춘다. 끊겨도 공중 가로 속도를 버린다
 void HopAtPlayer(float speed, float run)
 {
     wait until IsGrounded();
     FacePlayer();
     Walk(run);
+    defer Walk(0.0);
     Hop(speed);
     wait until IsGrounded();
-    Walk(0.0);
 }

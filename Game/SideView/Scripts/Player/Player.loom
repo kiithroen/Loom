@@ -18,6 +18,52 @@ script Player
     const int CHARGE_FULL = 1.0s;
     int _shotHeld = -1;  // 샷 키를 누르고 있는 틱. 떼고 있으면 -1
 
+    // SetCharge 에 넘기는 그리기용 충전 단계
+    const int CHARGE_NONE = 0;
+    const int CHARGE_BUILDING = 1;
+    const int CHARGE_READY = 2;
+
+    // 기억해 둔 점프 누름이 있으면 써 버리고 참을 돌려준다
+    bool UseJumpBuffer()
+    {
+        if (_jumpBuffer > 0)
+        {
+            _jumpBuffer = 0;
+            return true;
+        }
+        return false;
+    }
+
+    // 땅을 딛는 상태(Ground·Dashing)의 매 틱 처리. 기억해 둔 점프가 있으면 뛰고, 땅을 벗어났으면 공중으로 간다.
+    // 걸어서(대시로) 벗어났으면 코요테 시간을 준다
+    void UpdateOnGround()
+    {
+        if (UseJumpBuffer())
+        {
+            JumpOrDrop();
+            go Air;
+        }
+        if (!IsGrounded())
+        {
+            if (_wasGrounded)
+            {
+                _coyote = COYOTE;
+            }
+            go Air;
+        }
+        _wasGrounded = true;
+    }
+
+    // 공중 상태(Air·WallSlide)에서 땅에 닿았으면 Ground 로 간다
+    void LandIfGrounded()
+    {
+        if (IsGrounded())
+        {
+            _wasGrounded = true;
+            go Ground;
+        }
+    }
+
     on JumpPressed
     {
         _jumpBuffer = JUMP_BUFFER;
@@ -48,7 +94,7 @@ script Player
             Fire(true);
         }
         _shotHeld = -1;
-        SetCharge(0);
+        SetCharge(CHARGE_NONE);
     }
 
     update
@@ -66,11 +112,11 @@ script Player
             _shotHeld++;
             if (_shotHeld >= CHARGE_FULL)
             {
-                SetCharge(2);
+                SetCharge(CHARGE_READY);
             }
             else if (_shotHeld >= CHARGE_START)
             {
-                SetCharge(1);
+                SetCharge(CHARGE_BUILDING);
             }
         }
     }
@@ -99,21 +145,7 @@ script Player
             {
                 go Sliding;
             }
-            if (_jumpBuffer > 0)
-            {
-                _jumpBuffer = 0;
-                JumpOrDrop();
-                go Air;
-            }
-            if (!IsGrounded())
-            {
-                if (_wasGrounded)
-                {
-                    _coyote = COYOTE;
-                }
-                go Air;
-            }
-            _wasGrounded = true;
+            UpdateOnGround();
         }
     }
 
@@ -122,21 +154,7 @@ script Player
     {
         update
         {
-            if (_jumpBuffer > 0)
-            {
-                _jumpBuffer = 0;
-                JumpOrDrop();
-                go Air;
-            }
-            if (!IsGrounded())
-            {
-                if (_wasGrounded)
-                {
-                    _coyote = COYOTE;
-                }
-                go Air;
-            }
-            _wasGrounded = true;
+            UpdateOnGround();
             if (!IsDashing())
             {
                 go Ground;
@@ -175,17 +193,12 @@ script Player
         update
         {
             // 코요테 시간 안에 누른 점프. 대시로 나갔으면 대시 점프가 된다
-            if (_coyote > 0 && _jumpBuffer > 0)
+            if (_coyote > 0 && UseJumpBuffer())
             {
                 _coyote = 0;
-                _jumpBuffer = 0;
                 Jump();
             }
-            if (IsGrounded())
-            {
-                _wasGrounded = true;
-                go Ground;
-            }
+            LandIfGrounded();
             if (PushingWall() != 0 && !IsSliding())
             {
                 go WallSlide;
@@ -225,14 +238,9 @@ script Player
 
         update
         {
-            if (IsGrounded())
+            LandIfGrounded();
+            if (UseJumpBuffer())
             {
-                _wasGrounded = true;
-                go Ground;
-            }
-            if (_jumpBuffer > 0)
-            {
-                _jumpBuffer = 0;
                 WallJump();
                 go Air;
             }
