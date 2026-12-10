@@ -4,8 +4,6 @@ script AbyssalLord : Boss
     string _enrageMsg = "Abyssal Lord awakens!";
     string _staggerMsg = "Abyssal Lord staggered!";
     string _pillarCrashMsg = "Abyssal Lord crashed into a pillar!";
-    int _groggyTicks = 1.5s;
-    int _pillarGroggyTicks = 2.0s;
     float _dashSpeed = 128.0;
     float _shotSpeed = 96.0;
     int _dashTicks = 0.32s;

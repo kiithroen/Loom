@@ -1013,6 +1013,96 @@ static bool TestGameEnemyArchetypes(std::string& reason) {
     return true;
 }
 
+// 패링 기절 길이의 원본은 C++(적 정의 parryStunTicks, 벽꿍 연장 wallSlamStunTicks)이다. 오른쪽 벽 앞에서 패링해 넉백이 벽에 부딪혀
+// 기절이 늘어나도 스크립트 Stunned 는 C++ 기절(stunTicks)이 남은 틱마다 그대로 있고, 기절이 끝난 틱에 나간다
+static bool TestGameStunSync(std::string& reason) {
+    game::World world;
+    std::string err;
+    const fs::path topviewDir = fs::path(LOOM_TOPVIEW_DIR);
+    if (!world.LoadData(topviewDir / "Data", err) || !world.LoadScripts(topviewDir / "Scripts", err)) {
+        reason = "로드 실패: " + err;
+        return false;
+    }
+    const game::EnemyDef* def = world.FindEnemyDef("Slime");
+    if (!def) {
+        reason = "Slime 적 정의가 없다";
+        return false;
+    }
+    const int parryStun = def->parryStunTicks > 0 ? def->parryStunTicks : world.Combat().parryStunTicks;
+
+    // 시작 방 첫 줄(바닥)의 오른쪽 벽 앞에 슬라임을 두고, 플레이어는 박치기 사거리 안 서쪽에서 동쪽을 본다
+    const float rowY = game::TileCenter(1);
+    const float slimeX = game::TileOrigin(world.CurrentRoom().width - 1) - def->radius - 8.0f;
+    const float playerX = slimeX - 18.0f;
+    world.SetPlayerPosition(playerX, rowY);
+    world.Step({1.0f, 0.0f});
+    world.SetPlayerPosition(playerX, rowY);
+    const int spawned = world.SpawnEnemyById("Slime", slimeX, rowY);
+    if (spawned < 0) {
+        reason = "Slime 스폰 실패";
+        return false;
+    }
+    const size_t idx = static_cast<size_t>(spawned);
+
+    // 예고가 패링 창 절반만큼 남았을 때부터 B 를 누르고 있어 박치기를 패링한다
+    bool guarding = false;
+    bool parried = false;
+    for (int i = 0; i < 240 && !parried; ++i) {
+        const game::Enemy& e = world.EnemyState(idx);
+        guarding = guarding || (e.telegraph != game::TelegraphKind::None && e.telegraphTotalTicks > 0 &&
+                                e.telegraphTotalTicks - e.telegraphTicks <= world.Combat().baseParryWindowTicks / 2);
+        world.Step({0.0f, 0.0f, false, guarding});
+        parried = world.HitstopTicks() == world.Combat().parryHitstopTicks && world.EnemyState(idx).stunTicks > 0;
+    }
+    if (!parried) {
+        reason = "벽 앞 슬라임의 박치기를 패링하지 못했다";
+        return false;
+    }
+    if (world.EnemyState(idx).stunTicks != parryStun) {
+        reason = std::format("패링 기절이 적 정의의 값이 아니다({} != {})", world.EnemyState(idx).stunTicks, parryStun);
+        return false;
+    }
+
+    int prevStun = world.EnemyState(idx).stunTicks;
+    int extended = 0;
+    bool entered = false;
+    bool released = false;
+    for (int i = 0; i < 600 && !released; ++i) {
+        world.Step({});
+        const game::Enemy& e = world.EnemyState(idx);
+        // 벽꿍은 틱 처음에 기절이 한 틱 줄어든 뒤 적 이동 단계에서 늘린다
+        if (e.stunTicks > prevStun) {
+            extended += e.stunTicks - prevStun + 1;
+        }
+        prevStun = e.stunTicks;
+        const std::string state(world.EnemyStateName(idx));
+        entered = entered || state == "Stunned";
+        if (!entered) {
+            continue;
+        }
+        if (e.stunTicks > 0 && state != "Stunned") {
+            reason = std::format("C++ 기절이 {}틱 남았는데 스크립트가 Stunned 를 나갔다({})", e.stunTicks, state);
+            return false;
+        }
+        if (e.stunTicks == 0) {
+            if (state == "Stunned") {
+                reason = "C++ 기절이 끝난 틱에 스크립트가 Stunned 에 남았다";
+                return false;
+            }
+            released = true;
+        }
+    }
+    if (!entered || !released) {
+        reason = "패링한 슬라임이 Stunned 에 들어갔다 나오지 않았다";
+        return false;
+    }
+    if (extended != world.Combat().wallSlamStunTicks) {
+        reason = std::format("패링 넉백이 벽에 부딪혀 기절이 한 번 늘지 않았다(늘어난 틱 {})", extended);
+        return false;
+    }
+    return NoRuntimeErrors(world.RuntimeErrors(), reason);
+}
+
 static bool TestGamePlayerRoll(std::string& reason) {
     game::World world;
     std::string err;
@@ -1516,6 +1606,7 @@ void RunGameCombatTests(int& passed, int& failed) {
     RunTest("Game/parry_and_guard", TestGameParryAndGuard, passed, failed);
     RunTest("Game/projectiles_and_hitstop", TestGameProjectilesAndHitstop, passed, failed);
     RunTest("Game/enemy_archetypes", TestGameEnemyArchetypes, passed, failed);
+    RunTest("Game/stun_sync", TestGameStunSync, passed, failed);
     RunTest("Game/player_roll", TestGamePlayerRoll, passed, failed);
     RunTest("Game/guard_break_and_counter", TestGameGuardBreakAndCounter, passed, failed);
     RunTest("Game/environment_synergy", TestGameEnvironmentSynergy, passed, failed);

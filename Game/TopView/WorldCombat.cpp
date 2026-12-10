@@ -326,7 +326,7 @@ void World::UpdateProjectiles() {
                         }
                         DamageEnemy(enemy, proj.damage, proj.vx, proj.vy, data_.combat.swordKnockbackSpeed, data_.combat.swordHitstopTicks);
                         if (proj.reflected && enemy.isBoss && !enemy.dead) {
-                            enemy.stunTicks = std::max(enemy.stunTicks, data_.combat.parryStunTicks);
+                            enemy.stunTicks = std::max(enemy.stunTicks, ParryStunTicksOf(enemy));
                             enemy.telegraph = TelegraphKind::None;
                             enemy.move.hasTarget = false;
                             enemy.move.chaseVx = 0.0f;
@@ -403,7 +403,7 @@ World::IncomingHitResult World::ResolvePlayerIncomingHit(Enemy* attacker, float 
             float awayX = attacker->x - player_.x;
             float awayY = attacker->y - player_.y;
             ApplyEnemyKnockback(*attacker, awayX, awayY, data_.combat.parryEnemyKnockbackSpeed, /*fromParry=*/true);
-            attacker->stunTicks = std::max(attacker->stunTicks, data_.combat.parryStunTicks);
+            attacker->stunTicks = std::max(attacker->stunTicks, ParryStunTicksOf(*attacker));
             attacker->telegraph = TelegraphKind::None;
             attacker->move.hasTarget = false;
             attacker->move.chaseVx = 0.0f;
@@ -520,6 +520,11 @@ void World::ApplyEnemyKnockback(Enemy& enemy, float dirX, float dirY, float spee
     enemy.knockback.fromParry = fromParry;
 }
 
+int World::ParryStunTicksOf(const Enemy& enemy) const {
+    const EnemyDef* def = data_.FindEnemy(enemy.defId);
+    return def && def->parryStunTicks > 0 ? def->parryStunTicks : data_.combat.parryStunTicks;
+}
+
 void World::ApplyDirectEnemyDamage(Enemy& enemy, int damage) {
     if (enemy.dead || damage <= 0) {
         return;
@@ -583,8 +588,9 @@ void World::StepEnemyKnockback(Enemy& enemy) {
         enemy.knockback.vx *= 0.35f;
         enemy.knockback.vy *= 0.35f;
         enemy.knockback.ticks = std::min(enemy.knockback.ticks, 5);
+        // 패링 넉백이나 기절 중 넉백이 벽에 부딪히면 기절이 늘어난다. 스크립트 기절 상태는 늘어난 끝까지 기다린다
         if (enemy.knockback.fromParry || enemy.stunTicks > 0) {
-            enemy.stunTicks += 30;
+            enemy.stunTicks += data_.combat.wallSlamStunTicks;
         }
         ApplyDirectEnemyDamage(enemy, 1 + player_.mods.wallSlamDamageBonus);
         return;

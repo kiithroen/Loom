@@ -5,7 +5,6 @@ script SkeletonKnight : Mob
     float _slashMargin = 8.0;  // 일반 베기 판정 사거리에 더하는 여유
     float _slamMargin = 9.6;  // 내려찍기 판정 사거리에 더하는 여유
     int _staggerTicks = 0.15s;
-    int _stunTicks = 1.2s;
     int _attackIndex = 0;
     object _ally = nil;
 

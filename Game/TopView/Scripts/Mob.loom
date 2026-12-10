@@ -1,8 +1,7 @@
-// 일반 적의 공통 반응: 피격 경직, 패링 기절, 사망. 상속한 스크립트가 Chase 상태를 채우고 경직·기절 틱을 바꾼다
+// 일반 적의 공통 반응: 피격 경직, 패링 기절, 사망. 상속한 스크립트가 Chase 상태를 채우고 경직 틱을 바꾼다
 script Mob
 {
     int _staggerTicks = 0.25s;
-    int _stunTicks = 0.8s;  // 패링 기절 길이. C++ 의 패링 기절(combat.json parryStunTicks)보다 짧으면 풀린 뒤에도 C++ 가 공격·이동을 막는다
     int _goldDrop = 2;  // 죽을 때 흘리는 골드. enemies.json 의 fields 로 적마다 덮어쓴다
     float _orbDropChance = 0.08;  // 죽을 때 강화 구슬을 떨어뜨릴 확률. 구슬 종류(공격력·이동 속도)는 따로 무작위로 고른다
 
@@ -61,6 +60,7 @@ script Mob
         }
     }
 
+    // 패링 기절. 길이는 C++ 이 정하고(enemies.json parryStunTicks, 벽꿍하면 늘어난다) 그 기절이 끝날 때까지 선다.
     // 기절 중에 맞아도 Stagger 로 넘어가 기절이 짧아지지 않게 Hit 을 버린다
     state Stunned
     {
@@ -68,7 +68,7 @@ script Mob
 
         enter
         {
-            wait _stunTicks;
+            wait until !self.IsStunned;
             go Chase;
         }
     }

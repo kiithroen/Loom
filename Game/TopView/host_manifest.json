@@ -770,6 +770,17 @@
       "formatParam": -1
     },
     {
+      "name": "IsStunned",
+      "params": ["object"],
+      "paramNames": [],
+      "variadic": false,
+      "returns": "bool",
+      "waits": false,
+      "property": true,
+      "objectMember": true,
+      "formatParam": -1
+    },
+    {
       "name": "PlayerPos",
       "params": [],
       "paramNames": [],

@@ -456,7 +456,7 @@ void World::MoveEnemies() {
                 const bool lethal = enemy.hp > 0 && enemy.hp <= 2;
                 ApplyDirectEnemyDamage(enemy, 2);
                 if (!lethal && !enemy.dead) {
-                    enemy.stunTicks = std::max(enemy.stunTicks, 132);
+                    enemy.stunTicks = std::max(enemy.stunTicks, data_.combat.pillarCrashStunTicks);
                     if (sched && enemy.instance >= 0) {
                         sched->SendEvent(enemy.instance, "PillarCrash", {});
                     }

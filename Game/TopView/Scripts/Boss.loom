@@ -5,8 +5,6 @@ script Boss
     string _enrageMsg = "Boss enrages!";
     string _staggerMsg = "Boss staggered!";
     string _pillarCrashMsg = "Boss crashed into a pillar!";
-    int _groggyTicks = 1.6s;
-    int _pillarGroggyTicks = 2.2s;  // C++ 의 기둥 충돌 기절(World.cpp)보다 짧으면 풀린 뒤에도 C++ 가 공격·이동을 막는다
     int _phase2RestTicks = 0.35s;  // 2페이즈 두 트랙이 모두 끝난 뒤 다음 바퀴까지 쉬는 틱
     float _dashSpeed = 108.8;
     float _shotSpeed = 86.4;
@@ -47,12 +45,12 @@ script Boss
     {
     }
 
-    // 그로기: 알림을 남기고 ticks 동안 선 뒤 2페이즈에 들어섰으면 Phase2, 아니면 Phase1 로 돌아간다.
-    // 그사이 체력이 절반 이하가 됐으면 Phase1 의 watch 가 곧바로 Phase2Intro 로 넘긴다
-    void StayGroggy(string msg, int ticks)
+    // 그로기: 알림을 남기고 C++ 의 기절(enemies.json parryStunTicks, combat.json pillarCrashStunTicks)이 끝날 때까지 선 뒤
+    // 2페이즈에 들어섰으면 Phase2, 아니면 Phase1 로 돌아간다. 그사이 체력이 절반 이하가 됐으면 Phase1 의 watch 가 곧바로 Phase2Intro 로 넘긴다
+    void StayGroggy(string msg)
     {
         Log("{0}", msg);
-        wait ticks;
+        wait until !self.IsStunned;
         if (_enraged)
         {
             go Phase2;
@@ -114,7 +112,7 @@ script Boss
 
         enter
         {
-            StayGroggy(_staggerMsg, _groggyTicks);
+            StayGroggy(_staggerMsg);
         }
     }
 
@@ -125,7 +123,7 @@ script Boss
 
         enter
         {
-            StayGroggy(_pillarCrashMsg, _pillarGroggyTicks);
+            StayGroggy(_pillarCrashMsg);
         }
     }
 

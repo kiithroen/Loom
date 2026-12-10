@@ -55,6 +55,8 @@
     "hurtSpeed": 144.0,
     "parryEnemySpeed": 208.0,
     "parryStunTicks": 48,
+    "pillarCrashStunTicks": 132,
+    "wallSlamStunTicks": 30,
     "reflectedProjectileSpeedScale": 1.4,
     "reflectedProjectileDamageBonus": 1,
     "swordHitstopTicks": 3,

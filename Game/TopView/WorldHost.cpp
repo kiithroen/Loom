@@ -41,6 +41,8 @@ void World::RegisterObjectHost() {
         auto [fx, fy] = DirectionDelta(a.facing);
         return loom::Vec2{static_cast<float>(fx), static_cast<float>(fy)};
     });
+    // 기절 중인지(stunTicks > 0). 기절 길이의 원본은 C++ 이고, 스크립트의 기절·그로기 상태는 이것이 꺼질 때까지 기다린다
+    framework::BindObjectProperty(runtime_, "IsStunned", actors, [](const Actor& a) { return a.stunTicks > 0; });
     host.Bind("PlayerPos", [this]() -> loom::Vec2 { return {player_.x, player_.y}; });
     host.Bind("PlayerHp", [this]() -> int64_t { return player_.hp; });
     host.Bind("PlayerMaxHp", [this]() -> int64_t { return player_.maxHp; });

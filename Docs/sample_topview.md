@@ -76,7 +76,8 @@ Loom과 `loom_runtime` + `game_framework` 위에서 만드는 고전 판타지 �
 - **근접 베기 및 풀피 검기**: `facing` 기준 전방 사각형 히트박스(`PlayerMeleeBox`. 연 틱부터 `attack.sweepTicks` 틱 동안 히트스톱이 아닌 틱마다 현재 위치에서 같은 상자를 다시 보고, 같은 스윙(`attackSerial`)에 이미 맞은 적은 건너뛴다. 판정 안의 항아리·해골 더미를 먼저 부수고, 그다음 칼끝이 벽·기둥·잠긴 문에 닿으면 스윙마다 한 번 `Clank` 효과음과 불꽃을 낸다. 구르기·가드로 공격을 끊으면 스윕도 끝난다. 휘두르기 연출의 칼 길이는 마지막 상자의 앞쪽 끝(`attack.range`)을 따른다. 플레이어 무기 스크립트는 `Player.loom`을 상속해 `Data/weapons.json`으로 정의(아래 "무기"); 시작 방 거치대 맞교환 및 1·2층 보스 처치 시 무기 받침대 획득) 범위의 적에게 피해와 넉백(`knockback.swordSpeed`)을 준다. 공격 시 `StandardMode.loom`의 `on PlayerAttack`에서 풀피 또는 패링 카운터 조건을 확인해 넓은 소닉붐 형태의 검기(`FireSwordBeam`)를 발사하며, `attackSerial` 로 같은 스윙의 근접 스윕과 검기가 한 적을 두 번 맞히지 않는다
 - **무기** (`Data/weapons.json`): 항목은 `id`·`name`·`script`(무기 스크립트)·`cooldownTicks`·`atlasCol`(아틀라스 9행 아이콘 칸, 0~15)·`parryWindowBonusTicks`(든 동안 패링 창에 더하는 틱, 유물 보너스와 더한다, 0 이상)다. 무기는 검(`PlayerSword.loom` 3타 콤보), 창(`PlayerSpear.loom` 길고 좁은 찌르기), 활(`PlayerBow.loom` 원거리), 대검(`PlayerGreatsword.loom` 느리고 넓은 한 방, 휘두르는 동안과 회복 구간에 느리게 움직인다), 버클러(`PlayerBuckler.loom` 짧고 빠른 찌르기와 긴 패링 창, 가드할 때 둥근 방패를 든다)다. 활·버클러·대검은 해금 목록에 있다. 시작 방 무기 거치대(1층 시작 방 두 자리)는 들지 않은 해금 무기를 층 시드로 섞은 순서의 앞에서 고른다
 - **가드 유지 및 저스트 패링**: B 를 누른 첫 틱에 `ParryWindowForDecay(parryDecayCount)` 에 유물·무기 보너스(`PlayerParryBonusTicks`)를 더한 틱 길이의 패링 창이 열리고, 연속 입력 시 `guard.parryDecayStepTicks` 씩 `guard.minParryWindowTicks` 까지 줄어든다. 패링에 성공하거나 `guard.parryRecoveryTicks` 동안 재입력 없이 대기하면 기본 창으로 복구된다. 패링 창 뒤 B 를 유지하면 이동 속도가 `guard.moveSpeedScale` 배가 되고 바라보기가 고정되며, 정면(`guard.frontDotMin`) 피격을 피해 없이 막고 플레이어가 밀려난다
-- **패링 리턴 및 투사체 반사**: 근접 공격 패링 시 적에게 넉백·경직(`stunTicks`)과 `Parried` 이벤트를 보내며, 적 투사체 패링 시 진영(`ProjectileFaction::Player`)과 방향을 반전하고 속도(`knockback.reflectedProjectileSpeedScale` 배)·피해(`knockback.reflectedProjectileDamageBonus` 가산)를 높여 되돌린다. 투사체는 벽·기둥·문 타일에 닿으면 소멸한다
+- **패링 리턴 및 투사체 반사**: 근접 공격 패링 시 적에게 넉백·기절(`stunTicks`, 아래 "적 기절")과 `Parried` 이벤트를 보내며, 적 투사체 패링 시 진영(`ProjectileFaction::Player`)과 방향을 반전하고 속도(`knockback.reflectedProjectileSpeedScale` 배)·피해(`knockback.reflectedProjectileDamageBonus` 가산)를 높여 되돌린다. 투사체는 벽·기둥·문 타일에 닿으면 소멸한다
+- **적 기절**: 기절 길이의 원본은 C++ 의 `Actor::stunTicks` 하나다. 패링(보스가 되받아친 투사체에 맞을 때 포함)은 `enemies.json` 항목의 `parryStunTicks`(없으면 `knockback.parryStunTicks`, `World::ParryStunTicksOf`), 보스 기둥 충돌은 `knockback.pillarCrashStunTicks` 로 기절시키고(남은 기절이 더 길면 그대로), 패링 넉백이나 기절 중 넉백이 벽에 부딪히면 `knockback.wallSlamStunTicks` 만큼 늘린다. 기절 동안 C++ 은 적의 이동·돌진·공격 호스트 함수를 막는다. 스크립트의 기절 상태(`Mob` 의 `Stunned`, `Boss` 의 `Groggy`·`PillarGroggy`)는 길이 필드 없이 `wait until !self.IsStunned` 로 C++ 기절이 끝나는 틱까지 기다린다
 - **적 피격 이벤트**: 체력이 남는 피격은 `Hit(damage)`, 체력을 0 으로 만드는 피격은 `Died` 하나만 보낸다. 적 스크립트는 `on Died` 에서 사망 상태로 가고 `on Hit` 은 경직만 다룬다. `Hit` 을 받지 않는 스크립트(보스)는 일반 피격에 패턴이 끊기지 않는다
 - **플레이어 피격 이벤트**: 적 공격·가드 브레이크·용암·가시 피격은 모두 `World::ApplyPlayerDamage` 를 거쳐 게임 모드와 장착한 유물 스크립트에 `PlayerDamaged` 를 보내고, 체력이 0 이 되면 플레이어 스크립트에 `Died` 를 보낸다. 가드 브레이크는 `GuardBroken` 을 `Died` 보다 먼저 보낸다. 디버그 무적은 이 경로 전체를 막는다
 - **유물 스크립트 수명**: 유물 슬롯마다 유물 스크립트 인스턴스를 하나 둔다. 유물 스크립트는 `enter` 에서 플레이어 플래그·보정치(`PlayerMods`)를 건다. 이벤트만 받는 유물은 상태 없이 스크립트 바로 아래 `on` 만 둔다. 유물을 빼거나 스크립트를 핫 리로드하면 보정치를 모두 지우고 남은 유물 스크립트를 슬롯 순서대로 다시 띄워 다시 건다
@@ -197,12 +198,13 @@ Loom과 `loom_runtime` + `game_framework` 위에서 만드는 고전 판타지 �
 | `obj.Pos` | `object` 속성 | 액터(플레이어·적)의 위치(`vec2`, 월드 픽셀). `self.Pos` 로 읽는다. 유효하지 않은 핸들이면 런타임 오류 |
 | `obj.MaxHp` / `obj.Speed` / `obj.Damage` / `obj.Facing` | `object` 속성 | 액터의 최대 체력·기본 이속(px/s)·기본 공격력·바라보는 방향(`vec2`). 유효하지 않은 핸들이면 런타임 오류 |
 | `obj.IsAlive` | `object` 속성 | 대상 오브젝트 핸들이 아직 살아 있는지 돌려준다 |
+| `obj.IsStunned` | `object` 속성 | 액터가 기절 중인지(`stunTicks > 0`) 돌려준다. 스크립트의 기절·그로기 상태가 이것이 꺼질 때까지 기다린다. 유효하지 않은 핸들이면 런타임 오류 |
 | `obj.Send(fmt, ...)` | `object` 메서드 | 대상 오브젝트에 이벤트를 보낸다. 대상이 사라졌으면 `false` |
 | `PlayerPos()` | 함수 | 플레이어 위치(`vec2`, 월드 픽셀) |
 | `WaitMoveTo(target, speed)` | 멈추는 함수 | 목표 위치(`vec2`)까지 `speed`(px/s)로 이동한다. 도착하거나 적이 사라지거나 죽으면 끝나고, 상태 전환 등으로 끊기면 `onCancel` 로 이동을 멈춘다 |
 | `MoveTowardPlayer(speed)` | 함수 | 한 틱 동안 플레이어 쪽으로 이동 속도(px/s)를 준다. 벽·기둥에 가려지면 BFS 거리장으로 모서리를 우회한다 |
 | `MoveDir(dir, speed)` | 함수 | 한 틱 동안 지정 방향으로 이동 속도(px/s)를 준다 |
-| `WaitDash(dir, speed, ticks, damage, unparryable)` | 멈추는 함수 | 지정 방향으로 `speed`(px/s)로 `ticks` 틱 동안 돌진하며 플레이어 접촉 시 가드·패링·피격 판정을 수행한다. 보스가 기둥에 부딪히면 기둥을 파괴하고 `PillarCrash` 를 보낸다 |
+| `WaitDash(dir, speed, ticks, damage, unparryable)` | 멈추는 함수 | 지정 방향으로 `speed`(px/s)로 `ticks` 틱 동안 돌진하며 플레이어 접촉 시 가드·패링·피격 판정을 수행한다. 보스가 기둥에 부딪히면 기둥을 파괴하고 기절(`knockback.pillarCrashStunTicks`)시킨 뒤 `PillarCrash` 를 보낸다 |
 | `StopMove()` | 함수 | 이동 목표와 속도를 지운다 |
 | `TelegraphKind` | 호스트 `enum` | 공격 예고 종류(`None`, `Normal`, `Unparryable`) |
 | `SetTelegraph(kind, ticks)` | 함수 | 공격 예고 표시(`TelegraphKind`)와 예고 길이(틱, 모르면 0)를 설정한다. 종류가 바뀔 때 진행 틱을 0 으로 되돌린다 |
@@ -277,8 +279,8 @@ Loom과 `loom_runtime` + `game_framework` 위에서 만드는 고전 판타지 �
 
 일반 적(`Enemy`·`Slime`·`SkeletonArcher`·`SkeletonKnight`·`BogToad`·`SporeMage`·`CinderImp`·`AbyssalWarden`)은 `Mob` 을 상속하고, 보스(`CryptGuardian`·`MireHydra`·`AbyssalLord`)는 `Boss` 를 상속한다. 둘 다 `Dead` 에서 `_goldDrop` 만큼 골드를 떨어뜨린다.
 
-- **`Mob`**: 피격 경직(`Stagger`)·패링 기절(`Stunned`)·사망(`Dead`) 상태와 `Hit`·`Died`·`Parried` 반응을 갖는다. `Stunned` 는 `Hit` 을 버려 기절 중에 맞아도 기절이 짧아지지 않는다. 근접 공격 한 바퀴 `MeleeRound(telegraph, range, dmg, unparryable, recovery)`(예고, 한 번 치기, 후딜, `Chase` 복귀)와 거리 맞추기 한 틱 `KeepDistance(near, far)`(가까우면 물러나고 멀면 다가가며 그 사이면 `true`)를 준다
-- **`Boss`**: `Hit` 을 받지 않는다. 골격을 모두 갖고 자손은 패턴 함수만 덮어쓴다. `Phase1` 은 `watch` 로 체력 절반 이하를 지켜보며 `RunPhase1()` 을 돌리다 끊기면 `Phase2Intro`(`_enraged` 를 켜고 페이즈 표시·로그·예고)로 간다. `Phase2` 는 `Phase2Assault()`·`Phase2Barrage()` 두 `track` 을 함께 돌리고 둘 다 끝나면 `_phase2RestTicks` 뒤 다시 돈다. 그로기(`Groggy` 패링, `PillarGroggy` 기둥 충돌)가 끝나면 `_enraged` 면 `Phase2`, 아니면 `Phase1` 로 돌아가고, 그사이 체력이 절반 이하가 됐으면 `Phase1` 의 `watch` 가 곧바로 `Phase2Intro` 로 넘긴다. 공용 필드는 `_dashSpeed`·`_shotSpeed`·`_shotDamage`(탄 피해, 근접·돌진은 `self.Damage`)다
+- **`Mob`**: 피격 경직(`Stagger`)·패링 기절(`Stunned`)·사망(`Dead`) 상태와 `Hit`·`Died`·`Parried` 반응을 갖는다. `Stunned` 는 C++ 기절이 끝날 때까지(`self.IsStunned`) 서 있고, `Hit` 을 버려 기절 중에 맞아도 기절이 짧아지지 않는다. 근접 공격 한 바퀴 `MeleeRound(telegraph, range, dmg, unparryable, recovery)`(예고, 한 번 치기, 후딜, `Chase` 복귀)와 거리 맞추기 한 틱 `KeepDistance(near, far)`(가까우면 물러나고 멀면 다가가며 그 사이면 `true`)를 준다
+- **`Boss`**: `Hit` 을 받지 않는다. 골격을 모두 갖고 자손은 패턴 함수만 덮어쓴다. `Phase1` 은 `watch` 로 체력 절반 이하를 지켜보며 `RunPhase1()` 을 돌리다 끊기면 `Phase2Intro`(`_enraged` 를 켜고 페이즈 표시·로그·예고)로 간다. `Phase2` 는 `Phase2Assault()`·`Phase2Barrage()` 두 `track` 을 함께 돌리고 둘 다 끝나면 `_phase2RestTicks` 뒤 다시 돈다. 그로기(`Groggy` 패링, `PillarGroggy` 기둥 충돌)는 C++ 기절이 끝날 때까지 서 있고, 끝나면 `_enraged` 면 `Phase2`, 아니면 `Phase1` 로 돌아가고, 그사이 체력이 절반 이하가 됐으면 `Phase1` 의 `watch` 가 곧바로 `Phase2Intro` 로 넘긴다. 공용 필드는 `_dashSpeed`·`_shotSpeed`·`_shotDamage`(탄 피해, 근접·돌진은 `self.Damage`)다
 
 | 함수 | 하는 일 |
 |---|---|
@@ -306,7 +308,7 @@ Loom과 `loom_runtime` + `game_framework` 위에서 만드는 고전 판타지 �
 - **일시정지 화면** (`Main.cpp`, `Renderer.cpp` `DrawPauseMenu`): 가운데 상자에 공통 옵션 줄(프레임워크 설정 화면 `framework::OptionsMenu`, [`architecture.md`](architecture.md) 설정 화면)이 있다. 탑다운은 음량·소리·전체 화면(데스크톱)·정수 배율(`PIXEL PERFECT`)·CRT 다. 위아래로 줄을 고르고 좌우로 값을 바꾸며 A 로도 켜고 끈다. 음량은 칸 막대(음소거 중이면 어둡게), 나머지는 ON/OFF 로 그린다. 바꾸면 바로 적용하고 `settings.txt` 에 남는다. 일시정지할 때마다(앱 전환으로 저절로 멈출 때도) 커서는 맨 위다. 캡처 도구 `pause` 장면으로 화면을 본다
 - **부하 시험**: 프로파일러([`profiler.md`](profiler.md), F2·네 손가락 터치)를 켜 두면 스킬 버튼(`Skill`: E·V·패드 Y, 터치 S)이 스킬 대신 지금 방에 부하 시험 적 `kStressSpawn` 마리를 띄운다(`World::SpawnStressEnemies`). 플레이어 둘레 `kStressClearRadius` 밖의 바닥 칸을 왼쪽 위부터 돌아가며 보스가 아닌 적을 `Data/enemies.json` 순서대로 번갈아 띄우고, 한 바퀴를 돌 때마다 칸 안에서 조금씩 비켜 세운다. 방 스크립트·적 상한과 상관없이 띄운다
 - **호스트 매니페스트**: `loom_topview --dump-host Game/TopView/host_manifest.json` 으로 호스트 시그니처를 덤프하고 `loom check --host Game/TopView/host_manifest.json Game/TopView/Scripts` 로 게임 빌드 없이 스크립트를 검증한다
-- **검증**: `Tests/Game*Tests.cpp` 의 `Game/*` 테스트(`Game/enemy_script`, `Game/combat_melee`, `Game/parry_and_guard`, `Game/spike_trap`, `Game/run_lifecycle`, `Game/damage_events_and_relics`, `Game/run_flow`, `Game/boss_reward_choice`, `Game/drop_pickups`, `Game/breakables`, `Game/fast_move`, `Game/shop_buy_through_dialogue`, `Game/shop_item_effects`, `Game/shop_economy`, `Game/meta_unlocks`, `Game/curse_altar`, `Game/run_results`, `Game/minimap_leftovers`, `Game/weapon_variants`, `Game/stress_spawn` 등)가 `game::World` 와 `Dungeon` 을 헤드리스 틱 단위로 확인한다
+- **검증**: `Tests/Game*Tests.cpp` 의 `Game/*` 테스트(`Game/enemy_script`, `Game/combat_melee`, `Game/parry_and_guard`, `Game/stun_sync`, `Game/spike_trap`, `Game/run_lifecycle`, `Game/damage_events_and_relics`, `Game/run_flow`, `Game/boss_reward_choice`, `Game/drop_pickups`, `Game/breakables`, `Game/fast_move`, `Game/shop_buy_through_dialogue`, `Game/shop_item_effects`, `Game/shop_economy`, `Game/meta_unlocks`, `Game/curse_altar`, `Game/run_results`, `Game/minimap_leftovers`, `Game/weapon_variants`, `Game/stress_spawn` 등)가 `game::World` 와 `Dungeon` 을 헤드리스 틱 단위로 확인한다
 
 ### 프로파일러 구역
 

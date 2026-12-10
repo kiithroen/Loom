@@ -901,6 +901,8 @@ private:
     // 체력이 0 이 되면 플레이어 스크립트에 Died 를 보낸다. 갓 모드이거나 이미 죽었으면 아무것도 하지 않고 false
     bool ApplyPlayerDamage(int damage);
     void ApplyEnemyKnockback(Enemy& enemy, float dirX, float dirY, float speed, bool fromParry = false);
+    // 이 적의 패링 기절 틱. 적 정의의 parryStunTicks 가 있으면 그것, 없으면 combat.json 의 knockback.parryStunTicks 다
+    int ParryStunTicksOf(const Enemy& enemy) const;
     void StepKnockback(float& x, float& y, float radius, float& vx, float& vy, int& ticks,
                        bool blockDoors = false) const;
     void StepEnemyKnockback(Enemy& enemy);

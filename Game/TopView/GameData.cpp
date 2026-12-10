@@ -127,6 +127,7 @@ bool ParseEnemiesJson(std::string_view json, std::vector<EnemyDef>& out, std::st
         if (!r.ExpectObject(item, at) || !r.OptionalString(item, "id", at, def.id) ||
             !r.OptionalString(item, "script", at, def.script) || !r.OptionalInt(item, "hp", at, def.hp) ||
             !r.OptionalFloat(item, "speed", at, def.speed) || !r.OptionalInt(item, "damage", at, def.damage) ||
+            !r.OptionalInt(item, "parryStunTicks", at, def.parryStunTicks) ||
             !r.OptionalFloat(item, "radius", at, def.radius) || !r.OptionalBool(item, "isBoss", at, def.isBoss) ||
             !r.OptionalBool(item, "ignoresWater", at, def.ignoresWater) ||
             !r.OptionalBool(item, "ignoresLava", at, def.ignoresLava) ||
@@ -145,6 +146,11 @@ bool ParseEnemiesJson(std::string_view json, std::vector<EnemyDef>& out, std::st
         }
         if (def.hp <= 0 || def.radius <= 0.0f) {
             error = "enemies.json: hp 와 radius 는 양수여야 한다 (" + def.id + ")";
+            return false;
+        }
+        // 0 은 "combat.json 값을 쓴다" 는 뜻이라 적은 값은 양수여야 한다
+        if (item.Find("parryStunTicks") != nullptr && def.parryStunTicks <= 0) {
+            error = "enemies.json: parryStunTicks 는 양수여야 한다 (" + def.id + ")";
             return false;
         }
         if (!seenIds.insert(def.id).second) {
@@ -599,6 +605,8 @@ bool ParseCombatJson(std::string_view json, CombatConfig& out, std::string& erro
                            r.OptionalFloat(s, "hurtSpeed", at, cfg.hurtKnockbackSpeed) &&
                            r.OptionalFloat(s, "parryEnemySpeed", at, cfg.parryEnemyKnockbackSpeed) &&
                            r.OptionalInt(s, "parryStunTicks", at, cfg.parryStunTicks) &&
+                           r.OptionalInt(s, "pillarCrashStunTicks", at, cfg.pillarCrashStunTicks) &&
+                           r.OptionalInt(s, "wallSlamStunTicks", at, cfg.wallSlamStunTicks) &&
                            r.OptionalFloat(s, "reflectedProjectileSpeedScale", at, cfg.reflectedProjectileSpeedScale) &&
                            r.OptionalInt(s, "reflectedProjectileDamageBonus", at, cfg.reflectedProjectileDamageBonus) &&
                            r.OptionalInt(s, "swordHitstopTicks", at, cfg.swordHitstopTicks) &&
@@ -617,6 +625,10 @@ bool ParseCombatJson(std::string_view json, CombatConfig& out, std::string& erro
         error = "combat.json: 기본 플레이어/구르기 수치는 양수여야 한다";
         return false;
     }
+    if (cfg.parryStunTicks < 0 || cfg.pillarCrashStunTicks < 0 || cfg.wallSlamStunTicks < 0) {
+        error = "combat.json: knockback 의 parryStunTicks·pillarCrashStunTicks·wallSlamStunTicks 는 0 이상이어야 한다";
+        return false;
+    }
     if (cfg.maxShield < 0 || cfg.orbAttackBonus < 0 || cfg.orbSpeedScale <= 0.0f) {
         error = "combat.json: drops 의 maxShield·orbAttackBonus 는 0 이상, orbSpeedScale 은 양수여야 한다";
         return false;
@@ -630,7 +642,7 @@ bool ParseCombatJson(std::string_view json, CombatConfig& out, std::string& erro
 GameData GameData::BuiltinDefaults() {
     GameData d;
     d.enemies = {
-        {"Slime", "Slime", 3, 32.0f, 1, 5.44f, false, false, false, 2, EnemySpriteStyle::Slime, {}},
+        {"Slime", "Slime", 3, 32.0f, 1, 5.44f, false, false, false, 2, EnemySpriteStyle::Slime, {}, 54},
         {"ElderSlime",
          "Slime",
          6,
@@ -643,7 +655,8 @@ GameData GameData::BuiltinDefaults() {
          2,
          EnemySpriteStyle::Slime,
          {{"_telegraphTicks", EnemyFieldOverride::Kind::Int, 16, 0.0, false},
-          {"_restTicks", EnemyFieldOverride::Kind::Int, 6, 0.0, false}}},
+          {"_restTicks", EnemyFieldOverride::Kind::Int, 6, 0.0, false}},
+         54},
         {"SkeletonArcher", "SkeletonArcher", 3, 30.4f, 1, 5.6f, false, false, false, 3, EnemySpriteStyle::Archer, {}},
         {"CrimsonArcher",
          "SkeletonArcher",
@@ -657,15 +670,15 @@ GameData GameData::BuiltinDefaults() {
          3,
          EnemySpriteStyle::Archer,
          {{"_burstCount", EnemyFieldOverride::Kind::Int, 2, 0.0, false}}},
-        {"SkeletonKnight", "SkeletonKnight", 5, 27.2f, 1, 6.72f, false, false, false, 4, EnemySpriteStyle::Knight, {}},
-        {"CryptGuardian", "CryptGuardian", 16, 28.8f, 2, 9.28f, true, false, false, 5, EnemySpriteStyle::Boss, {}},
+        {"SkeletonKnight", "SkeletonKnight", 5, 27.2f, 1, 6.72f, false, false, false, 4, EnemySpriteStyle::Knight, {}, 72},
+        {"CryptGuardian", "CryptGuardian", 16, 28.8f, 2, 9.28f, true, false, false, 5, EnemySpriteStyle::Boss, {}, 96},
         {"Generic", "Enemy", 3, 32.0f, 1, 6.08f, false, false, false, 2, EnemySpriteStyle::Generic, {}},
         {"BogToad", "BogToad", 4, 41.6f, 1, 5.76f, false, true, false, 12, EnemySpriteStyle::BogToad, {}},
         {"SporeMage", "SporeMage", 4, 32.0f, 1, 5.6f, false, true, false, 12, EnemySpriteStyle::SporeMage, {}},
         {"CinderImp", "CinderImp", 4, 48.0f, 1, 5.28f, false, false, true, 13, EnemySpriteStyle::CinderImp, {}},
         {"AbyssalWarden", "AbyssalWarden", 6, 35.2f, 2, 7.04f, false, false, true, 13, EnemySpriteStyle::AbyssalWarden, {}},
-        {"MireHydra", "MireHydra", 22, 32.0f, 2, 9.6f, true, true, false, 14, EnemySpriteStyle::MireHydra, {}},
-        {"AbyssalLord", "AbyssalLord", 28, 38.4f, 2, 9.6f, true, false, true, 14, EnemySpriteStyle::AbyssalLord, {}},
+        {"MireHydra", "MireHydra", 22, 32.0f, 2, 9.6f, true, true, false, 14, EnemySpriteStyle::MireHydra, {}, 96},
+        {"AbyssalLord", "AbyssalLord", 28, 38.4f, 2, 9.6f, true, false, true, 14, EnemySpriteStyle::AbyssalLord, {}, 90},
     };
     d.encounters = {
         {1, "early", 2, {{"Slime", "Slime"}, {"Slime", "SkeletonArcher"}}},

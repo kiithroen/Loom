@@ -65,6 +65,8 @@ struct EnemyDef {
     int spriteRow = 2;
     EnemySpriteStyle spriteStyle = EnemySpriteStyle::Generic;
     std::vector<EnemyFieldOverride> fields;
+    // 패링 기절(보스는 그로기) 틱. 0 이면 combat.json 의 knockback.parryStunTicks 를 쓴다(World::ParryStunTicksOf)
+    int parryStunTicks = 0;
 };
 
 struct EncounterEntry {
@@ -239,7 +241,11 @@ struct CombatConfig {
     float guardKnockbackSpeed = 128.0f;
     float hurtKnockbackSpeed = 144.0f;
     float parryEnemyKnockbackSpeed = 208.0f;
+    // 적 기절 틱. 기절(Actor::stunTicks)의 길이는 C++ 이 정하고 스크립트는 self.IsStunned 가 꺼질 때까지 기다린다.
+    // parryStunTicks 는 적 정의에 값이 없을 때의 패링 기절, pillarCrashStunTicks 는 보스 기둥 충돌 기절, wallSlamStunTicks 는 기절 중 벽꿍 연장이다
     int parryStunTicks = 48;
+    int pillarCrashStunTicks = 132;
+    int wallSlamStunTicks = 30;
     float reflectedProjectileSpeedScale = 1.4f;
     int reflectedProjectileDamageBonus = 1;
     int swordHitstopTicks = 3;
