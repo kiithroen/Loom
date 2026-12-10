@@ -157,6 +157,10 @@ struct Effect {
 enum class Stat { Might, Haste, Area, Speed, Magnet, MaxHp, Count };
 inline constexpr int kStatCount = static_cast<int>(Stat::Count);
 
+// 스킬 스크립트가 제 수치에 적용하는 보정치(Common.loom 의 Damage·Cooldown·Area). 이 합이 바뀔 때만 스킬에 StatsChanged 를 보낸다.
+// 나머지(Speed·Magnet·MaxHp)는 C++ 이 직접 적용하므로 스킬을 다시 시작시키지 않는다
+inline constexpr bool IsSkillStat(Stat stat) { return stat == Stat::Might || stat == Stat::Haste || stat == Stat::Area; }
+
 // 플레이어가 가진 스킬. 레벨은 호스트가 갖고 스크립트 인스턴스는 그 이름의 스크립트다
 struct Skill {
     std::string name;
@@ -363,8 +367,8 @@ private:
     Banner banner_;
     std::vector<Skill> skills_;     // 얻은 순서
     std::vector<StatContribution> stats_;
-    std::array<int, kStatCount> notifiedStats_{};  // 스킬에 StatsChanged 로 알린 마지막 합
-    bool forceNotifyStats_ = false;
+    std::array<int, kStatCount> notifiedStats_{};  // 지난 틱 끝에 본 보정치 합. 최대 체력 채우기와 StatsChanged 판단의 기준이다
+    bool forceNotifyStats_ = false;  // 핫 리로드 뒤 첫 틱 끝에는 합이 그대로여도 StatsChanged 를 보낸다
     std::vector<int> runInstances_;  // Director·Progression
     framework::ChoicePrompt choice_;  // 떠 있는 동안 월드와 스크립트가 멈춘다
     Grid grid_;

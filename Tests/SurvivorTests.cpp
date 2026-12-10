@@ -605,7 +605,7 @@ script Progression
 }
 
 bool RunSkillEventsTest(std::string& reason) {
-    // Level 은 부른 스킬의 레벨이고, 다시 주면 Upgraded 가 가며, 보정치 합이 바뀌면 모든 스킬이 StatsChanged 를 받는다
+    // Level 은 부른 스킬의 레벨이고, 다시 주면 Upgraded 가 가며, 스킬 보정치(여기서는 Area) 합이 바뀌면 모든 스킬이 StatsChanged 를 받는다
     constexpr std::string_view kSource = R"(
 script Grower
 {
@@ -738,6 +738,50 @@ bool RunPassiveStatTest(std::string& reason) {
     StepIdle(world, 2);
     if (world.StatTotal(Stat::Might) != level1 * 2) {
         reason = "레벨 2 보정치가 레벨 1 의 두 배가 아니다: " + std::to_string(world.StatTotal(Stat::Might));
+        return false;
+    }
+    return NoRuntimeErrors(world.RuntimeErrors(), reason);
+}
+
+bool RunSkillStatRestartTest(std::string& reason) {
+    // 공격 스킬은 스킬 보정치(Might·Haste·Area)가 바뀔 때만 처음부터 다시 돈다. C++ 이 적용하는 Speed·Magnet·MaxHp 패시브를 골라도
+    // 돌던 칼날·오라가 그대로 남고(쉬는 시간·재타격 간격이 초기화되지 않는다), 최대 체력이 는 만큼 체력은 찬다
+    World world;
+    const std::string grant = "script Progression { initial state Run { enter { GrantSkill(\"Orbit\"); GrantSkill(\"Aura\"); } } }\n";
+    if (!Load(world, GameScripts({"Common", "Skills/Orbit", "Skills/Aura", "Skills/Passives"}) + grant, reason)) {
+        return false;
+    }
+    auto hitboxIds = [&world]() {
+        std::vector<int> ids;
+        for (const Hitbox& h : world.Hitboxes()) {
+            ids.push_back(h.id);
+        }
+        return ids;
+    };
+    StepIdle(world, 3);
+    if (HitboxesOf(world, HitboxLook::Blade).empty() || HitboxesOf(world, HitboxLook::Aura).size() != 1) {
+        reason = "검사 배치가 틀렸다: 칼날·오라가 뜨지 않았다";
+        return false;
+    }
+    const std::vector<int> before = hitboxIds();
+    for (std::string_view passive : {"Swift", "Magnet", "Vigor"}) {
+        world.GrantSkill(passive);
+        StepIdle(world, 2);
+        if (hitboxIds() != before) {
+            reason = std::string(passive) + " 를 골랐는데 칼날·오라가 다시 떴다(스킬이 처음부터 다시 돌았다)";
+            return false;
+        }
+    }
+    if (world.StatTotal(Stat::MaxHp) <= 0 || world.PlayerState().hp != world.MaxHp()) {
+        reason = "Vigor 로 는 최대 체력만큼 체력이 차지 않았다";
+        return false;
+    }
+    // 스킬 보정치가 바뀌면 다시 시작해 새 수치로 다시 띄운다
+    world.GrantSkill("Might");
+    StepIdle(world, 2);
+    const std::vector<int> after = hitboxIds();
+    if (after.empty() || std::ranges::any_of(after, [&before](int id) { return std::ranges::find(before, id) != before.end(); })) {
+        reason = "Might 를 골랐는데 칼날·오라가 새로 뜨지 않았다";
         return false;
     }
     return NoRuntimeErrors(world.RuntimeErrors(), reason);
@@ -2065,6 +2109,7 @@ void RunSurvivorTests(int& passed, int& failed) {
     RunTest("Survivor/orbit_upgrade", RunOrbitUpgradeTest, passed, failed);
     RunTest("Survivor/aura_follows", RunAuraFollowsTest, passed, failed);
     RunTest("Survivor/passive_stat", RunPassiveStatTest, passed, failed);
+    RunTest("Survivor/skill_stat_restart", RunSkillStatRestartTest, passed, failed);
     RunTest("Survivor/game_scripts", RunGameScriptsTest, passed, failed);
     RunTest("Survivor/reload_keeps_progress", RunReloadKeepsProgressTest, passed, failed);
     RunTest("Survivor/determinism", RunDeterminismTest, passed, failed);

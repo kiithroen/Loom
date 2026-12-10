@@ -26,8 +26,8 @@ int LevelRow(int rows)
     return ClampInt(Level, 1, rows) - 1;
 }
 
-// 레벨업(Upgraded)·보정치 변경(StatsChanged)을 받으면 처음 상태 On 을 다시 시작해 새 수치로 다시 띄우는 스킬 바탕.
-// 자손이 On 을 채운다. 조상의 go On 은 자손의 On 을 가리킨다
+// 레벨업(Upgraded)·스킬 보정치(Might·Haste·Area) 변경(StatsChanged)을 받으면 처음 상태 On 을 다시 시작해 새 수치로 다시 띄우는 스킬 바탕.
+// 자손이 On 을 채운다. 조상의 go On 은 자손의 On 을 가리킨다. C++ 이 적용하는 보정치가 바뀌어서는 StatsChanged 가 오지 않는다
 script RestartingSkill
 {
     initial state On

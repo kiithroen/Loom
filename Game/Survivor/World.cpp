@@ -1102,16 +1102,19 @@ float World::MagnetRange() const {
     return kTuning.magnetRadius * static_cast<float>(100 + StatTotal(Stat::Magnet)) / 100.0f;
 }
 
-// 합이 바뀌었으면 최대 체력이 늘어난 만큼 체력을 채우고 모든 스킬에 StatsChanged 를 보낸다
+// 합이 바뀌었으면 최대 체력이 늘어난 만큼 체력을 채운다. 스킬 보정치(IsSkillStat)의 합이 바뀌었거나 핫 리로드 뒤 첫 틱이면
+// 모든 스킬에 StatsChanged 를 보낸다. 공격 스킬은 받으면 처음부터 다시 돌므로 상관없는 보정치로는 보내지 않는다
 void World::NotifyStatsIfChanged() {
     std::array<int, kStatCount> now{};
+    bool skillStatChanged = false;
     for (int s = 0; s < kStatCount; ++s) {
-        now[static_cast<size_t>(s)] = StatTotal(static_cast<Stat>(s));
+        const size_t i = static_cast<size_t>(s);
+        now[i] = StatTotal(static_cast<Stat>(s));
+        skillStatChanged = skillStatChanged || (IsSkillStat(static_cast<Stat>(s)) && now[i] != notifiedStats_[i]);
     }
     if (now == notifiedStats_ && !forceNotifyStats_) {
         return;
     }
-    forceNotifyStats_ = false;
     const size_t maxHp = static_cast<size_t>(Stat::MaxHp);
     const int hpGain = now[maxHp] - notifiedStats_[maxHp];
     if (hpGain > 0 && !player_.dead) {
@@ -1119,7 +1122,10 @@ void World::NotifyStatsIfChanged() {
     }
     player_.hp = std::min(player_.hp, MaxHp());
     notifiedStats_ = now;
-    SendToSkills("StatsChanged");
+    if (skillStatChanged || forceNotifyStats_) {
+        SendToSkills("StatsChanged");
+    }
+    forceNotifyStats_ = false;
 }
 
 // ---- 틱 끝 정리 ----
