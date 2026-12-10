@@ -1,0 +1,19 @@
+int 3
+int 2
+int 8
+bool true
+bool false
+int 3
+int 2
+int 2
+string "b"
+int 1
+int 1
+int 2
+bool true
+bool false
+int 3
+int 8
+---
+오류 71:8 배열 범위를 벗어났다(인덱스: 2, 길이: 2)
+  main 71:8

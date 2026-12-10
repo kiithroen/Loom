@@ -60,7 +60,7 @@ const char* KeywordDoc(TokenKind kind) {
         case TokenKind::KwUpdate: return "매 틱 처음부터 끝까지 한 번에 도는 핸들러. 멈출 수 없고 `go` 는 할 수 있다.";
         case TokenKind::KwExit: return "상태를 나갈 때 도는 핸들러. 멈출 수도 `go` 할 수도 없다.";
         case TokenKind::KwOn: return "이벤트를 받을 때 도는 핸들러. 같은 이벤트가 다시 오면 처음부터 다시 돈다.";
-        case TokenKind::KwIgnore: return "스크립트 바로 아래의 `on` 핸들러를 이 상태에서 막는다.";
+        case TokenKind::KwIgnore: return "스크립트 바로 아래(조상 포함)의 `on` 핸들러를 이 상태에서 막는다. 그런 `on` 이 없는 이벤트는 무시할 수 없다.";
         case TokenKind::KwTrack: return "핸들러 안에서 나란히 도는 코루틴. 뒤의 문장은 앞선 트랙이 모두 끝난 뒤에 돈다.";
         case TokenKind::KwSignal: return "트랙끼리 맞추는 표시. `emit` 으로 켜고 `wait` 로 기다린다. 상태를 나갈 때까지 켜진 채 남는다.";
         case TokenKind::KwEmit: return "시그널을 켠다.";
@@ -69,7 +69,7 @@ const char* KeywordDoc(TokenKind kind) {
         case TokenKind::KwWatch: return "`watch (조건) { … } else …`. 블록을 돌리다 조건이 참이 되면 그 자리에서 끊고 `else` 를 돈다.";
         case TokenKind::KwDefer: return "둘러싼 블록을 나갈 때(끊길 때 포함) 안쪽 것부터 돈다. 멈출 수도 `go` 할 수도 없다.";
         case TokenKind::KwGo: return "다른 상태로 간다. 지금 상태의 핸들러와 트랙을 끊고 `exit` → 새 상태의 `enter` 순서로 돈다.";
-        case TokenKind::KwConst: return "컴파일 타임 상수. 계산되어 쓰인 자리에 인라인된다.";
+        case TokenKind::KwConst: return "컴파일 타임 상수. 계산되어 쓰인 자리에 인라인된다. 맨 바깥·스크립트 상수는 호스트가 모듈에서 이름으로 읽는다.";
         case TokenKind::KwVar: return "초기값의 타입으로 정해지는 지역 변수.";
         case TokenKind::KwEnum: return "맨 바깥 열거형. 멤버는 컴파일 타임 int 상수다.";
         case TokenKind::KwRecord: return "맨 바깥 레코드 타입. 상수 레코드·상수 레코드 배열로 쓴다.";
@@ -493,9 +493,26 @@ public:
                 break;
             }
         }
-        if (ctxKind == TokenKind::KwOn || afterIgnore) {
+        if (ctxKind == TokenKind::KwOn) {
             for (const auto& [name, id] : p_.events_) {
                 items.push_back(ItemFor(id, "0"));
+            }
+            return items;
+        }
+        if (afterIgnore) {
+            // ignore 는 스크립트 바로 아래(조상 포함)에 on 이 있는 이벤트만 막을 수 있다
+            std::vector<int> chain = binder.ScriptChain();
+            std::set<std::string> handled;
+            for (const Symbol& sym : p_.symbols_) {
+                if (sym.kind == SymbolKind::Handler && sym.name.starts_with("on ") &&
+                    std::find(chain.begin(), chain.end(), sym.parent) != chain.end()) {
+                    handled.insert(sym.name.substr(3));
+                }
+            }
+            for (const auto& [name, id] : p_.events_) {
+                if (handled.contains(name)) {
+                    items.push_back(ItemFor(id, "0"));
+                }
             }
             return items;
         }

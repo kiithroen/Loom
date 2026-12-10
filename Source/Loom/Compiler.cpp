@@ -50,10 +50,14 @@ std::unique_ptr<Proto> Compiler::CompileHandler(const ScriptContext& script, con
     for (const Param& param : handler.params) {
         CheckNewName(param.name);
         failed_ = false;
-        Type paramType = ResolveType(param.type);
+        Type paramType = ResolveType(param.type, false, param.array);
         failed_ = false;
         if (paramType.Is(StaticType::Record)) {
             Fail(param.type, "이벤트 인자로 레코드를 쓸 수 없다");
+            failed_ = false;
+            paramType = StaticType::Int;
+        } else if (paramType.Is(StaticType::Array)) {
+            Fail(param.type, "이벤트 인자로 표를 쓸 수 없다");
             failed_ = false;
             paramType = StaticType::Int;
         }
@@ -65,17 +69,30 @@ std::unique_ptr<Proto> Compiler::CompileHandler(const ScriptContext& script, con
     return std::move(proto_);
 }
 
-std::string_view Compiler::TypeName(Type type) const {
+// 오류에 쓰는 타입 이름. enum·record 는 선언 이름, 표는 요소 이름 뒤에 [] 를 붙인다(int[], Wave[])
+std::string Compiler::TypeName(Type type) const {
+    if (type.Is(StaticType::Array)) {
+        return TypeName(ElementOf(type)) + "[]";
+    }
     if (type.Is(StaticType::Enum) && type.index >= 0 && type.index < static_cast<int>(module_.enums.size())) {
-        return module_.enums[type.index].name;
+        return std::string(module_.enums[type.index].name);
     }
     if (type.Is(StaticType::Record) && type.index >= 0 && type.index < static_cast<int>(module_.records.size())) {
-        return module_.records[type.index].name;
+        return std::string(module_.records[type.index].name);
     }
     return StaticTypeName(type.kind);
 }
 
-Type Compiler::ResolveType(const Token& token, bool allowVoid) {
+// 적은 타입을 푼다. array 면 그 타입을 요소로 하는 표 참조(int[])다. 표는 상수 배열을 가리키므로
+// 상수 배열이 될 수 없는 요소(object, enum. enum 값은 int[] 에 담는다)의 표는 없다
+Type Compiler::ResolveType(const Token& token, bool allowVoid, bool array) {
+    if (array) {
+        Type element = ResolveType(token);
+        if (element.Is(StaticType::Object) || element.Is(StaticType::Enum)) {
+            Fail(token, std::format("{} 상수 배열은 만들 수 없다", TypeName(element)));
+        }
+        return ArrayOf(element);
+    }
     if (token.kind == TokenKind::KwVoid) {
         if (!allowVoid) {
             Fail(token, "void 는 함수의 반환 타입에만 쓸 수 있다");
@@ -113,7 +130,7 @@ std::unique_ptr<Proto> Compiler::CompileFunction() {
     for (const Param& param : decl.params) {
         CheckNewName(param.name);
         failed_ = false;  // 진단은 남겼다. 인자 자리는 그대로 잡아야 뒤 인자의 레지스터가 맞는다
-        locals_.push_back({param.name.text, Allocate(param.name), ResolveType(param.type), depth_});
+        locals_.push_back({param.name.text, Allocate(param.name), ResolveType(param.type, false, param.array), depth_});
     }
     Statement(*decl.branch);
     if (!self_->isVoid && !AlwaysReturns(*decl.branch)) {
@@ -439,11 +456,11 @@ CompileResult CompileProgramWithFiles(const std::vector<StmtPtr>& program, std::
         std::vector<Type> params;
         for (const Param& param : stmt->params) {
             tc.ClearFailed();
-            params.push_back(tc.ResolveType(param.type));
+            params.push_back(tc.ResolveType(param.type, false, param.array));
         }
-        bool isVoid = stmt->token.kind == TokenKind::KwVoid;
+        bool isVoid = stmt->token.kind == TokenKind::KwVoid && !stmt->arrayType;
         tc.ClearFailed();
-        Type retType = tc.ResolveType(stmt->token, true);
+        Type retType = tc.ResolveType(stmt->token, true, stmt->arrayType);
         context.functions.push_back({name.text, static_cast<int>(context.functions.size()) + 1, std::move(params),
                                      retType, isVoid, stmt.get()});
     }
@@ -505,6 +522,7 @@ CompileResult CompileProgramWithFiles(const std::vector<StmtPtr>& program, std::
         module->hostNames.push_back(host.DisplayName(static_cast<int>(i)));
         module->hostSignatures.push_back(host.Signature(static_cast<int>(i)));
     }
+    module->constants = ExportConstants(context.constants, context.arrays);
     module->functions.push_back(Compiler(context, nullptr).CompileMain(program));
     for (const FunctionInfo& fn : context.functions) {
         module->functions.push_back(Compiler(context, &fn).CompileFunction());

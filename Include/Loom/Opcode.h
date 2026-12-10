@@ -89,6 +89,8 @@ enum class OpFormat {
     X(IsState, "ISSTATE", ABx)   /* R[A] = (현재 상태 == Bx) */                                \
     X(LoadElem, "LOADELEM", ABx) /* R[A] = Module::arrays[Bx][R[A]] */                         \
     X(CheckBounds, "CHECKBOUNDS", ABx) /* R[A] 가 0 <= idx < Bx 인지 검사 */                     \
+    X(Index, "INDEX", ABC)       /* R[A] = Module::arrays[R[B]][R[C]]   표 참조의 요소. 범위를 넘으면 오류 */ \
+    X(Len, "LEN", AB)            /* R[A] = Module::arrays[R[B]] 의 길이   표 참조의 길이 */      \
     X(Return, "RETURN", A)       /* R[A] 를 돌려주고 끝낸다. 이 함수에서 건 defer 를 먼저 돌린다 */             \
     X(Defer, "DEFER", ABx)       /* defer 함수 Bx 를 건다(지역 변수 A 개를 넘긴다). 블록을 나갈 때·트랙이 끊길 때 돈다 */ \
     X(Undefer, "UNDEFER", A)     /* 마지막에 건 defer A 개를 안쪽 것부터 풀며 돌린다(블록 끝, break·continue) */

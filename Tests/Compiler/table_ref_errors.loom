@@ -1,0 +1,58 @@
+// 초기값 없는 표 참조, 요소 타입이 다른 표, 아무 값 자리, 스칼라 자리
+const int[] A = { 1, 2 };
+const float[] F = { 1.5 };
+int[] a;
+float[] b = A;
+int[] c = F;
+print(A);
+int d = A;
+---
+// 표에 없는 멤버, int 가 아닌 첨자, 첨자를 쓸 수 없는 값
+const int[] A = { 1, 2 };
+int[] p = A;
+int a = p.Count;
+int b = p["x"];
+int n = 3;
+int c = n[0];
+---
+// 레코드 표와 스칼라 표는 다르다. 다른 레코드의 표도 다르다
+record Step { int power; }
+record Other { int x; }
+const Step[] P1 = { { 1 } };
+const Other[] P2 = { { 2 } };
+const int[] A = { 1 };
+Step[] s = A;
+Step[] t = P2;
+Step[] u = P1;
+---
+// object·enum 표는 없다(enum 값은 int[] 에 담는다). 함수 인자·반환 타입이 표와 맞지 않는다
+enum Dir { Left, Right }
+const int[] A = { 1 };
+const int[] DIRS = { Dir.Left, Dir.Right };
+int[] dirs = DIRS;
+void Take(object[] xs) { }
+void Turn(Dir[] ds) { }
+int[] Give() { return 1; }
+int Count(int[] xs) { return xs.Length; }
+print(Count(3));
+---
+// 이벤트 인자로 표를 쓸 수 없다. 초기값 없는 표 필드, 상수가 아닌 필드 초기값
+const int[] A = { 1 };
+script S {
+    int[] f;
+    int[] g = true ? A : A;
+    initial state Idle {
+        on Hit(int[] xs) { }
+    }
+}
+---
+// 상속한 필드·함수의 표 타입이 달라지면 오류다
+const int[] A = { 1 };
+script P {
+    int[] f = A;
+    int Count(int[] xs) { return 0; }
+}
+script Q : P {
+    int f = 1;
+    int Count(int xs) { return 1; }
+}

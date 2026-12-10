@@ -1,0 +1,26 @@
+// 표 참조 타입: 인자, 반환, 지역 변수, 이름으로 적은 타입의 배열
+bool AtAny(int tick, int[] offs) { return offs[0] == tick; }
+int[] Pick(bool near) { return near ? NEAR : FAR; }
+Wave[] Waves() { return WAVES; }
+int[] order = near ? NEAR : FAR;
+Wave[] waves = WAVES;
+for (int[] o = NEAR; o.Length > 0; ) { }
+---
+// 스크립트의 필드·함수
+script S {
+    int[] pattern = NEAR;
+    Wave[] Pick(Wave[] a, Wave[] b) { return a; }
+}
+---
+// 이벤트 인자(컴파일러가 막는다)
+script S {
+    initial state I {
+        on Hit(float[] xs) { }
+    }
+}
+---
+// var 에는 [] 를 붙일 수 없다
+var[] x = NEAR;
+---
+// 첨자는 대입 대상이 아니다(표는 읽기 전용이다)
+p[0] = 1;

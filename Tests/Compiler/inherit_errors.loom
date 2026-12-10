@@ -40,6 +40,25 @@ script I {
     }
 }
 ---
+// 스크립트 바로 아래(조상 포함)에 on 이 없으면 ignore 가 막을 것이 없다. 다른 상태에만 on 이 있어도 오류다
+script J {
+    initial state A {
+        on Kick { }
+    }
+    state B {
+        ignore Kick;
+    }
+}
+script K {
+    on Hit { }
+    initial state A { }
+}
+script L : K {
+    state B {
+        ignore Hit;
+    }
+}
+---
 // 조상 핸들러의 오류는 자손마다 다시 컴파일해도 한 번만 알린다
 script E {
     initial state S {

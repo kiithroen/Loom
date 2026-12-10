@@ -658,12 +658,13 @@ void Compiler::VarStatement(const Stmt& s) {
             return;
         }
     } else {
-        declared = ResolveType(s.token);
+        declared = ResolveType(s.token, false, s.arrayType);
         if (failed_) {
             return;
         }
     }
-    if (declared.Is(StaticType::Record) && !s.value) {
+    // 레코드 행·표 참조는 가리킬 상수가 있어야 한다. 기본값이 없다
+    if ((declared.Is(StaticType::Record) || declared.Is(StaticType::Array)) && !s.value) {
         Fail(s.name, std::format("{} 변수는 초기값이 있어야 한다", TypeName(declared)));
         return;
     }

@@ -679,6 +679,28 @@ TrackState Track::Resume(const Host& host, StringPool& strings) {
                 }
                 break;
             }
+            // 표 참조는 Module::arrays 의 번호다. 컴파일러가 상수 배열 이름에서만 만들지만 읽은 모듈의 값은 믿지 않고 범위를 본다
+            case Op::Index: {
+                int64_t ref = R[GetB(i)].integer;
+                if (ref < 0 || static_cast<size_t>(ref) >= module_->arrays.size()) {
+                    return Fail(pc, std::format("잘못된 표 참조다({})", ref));
+                }
+                const ConstArray& arr = module_->arrays[static_cast<size_t>(ref)];
+                int64_t idx = R[GetC(i)].integer;
+                if (idx < 0 || static_cast<size_t>(idx) >= arr.elements.size()) {
+                    return Fail(pc, std::format("배열 범위를 벗어났다(인덱스: {}, 길이: {})", idx, arr.elements.size()));
+                }
+                R[a] = arr.elements[static_cast<size_t>(idx)];
+                break;
+            }
+            case Op::Len: {
+                int64_t ref = R[GetB(i)].integer;
+                if (ref < 0 || static_cast<size_t>(ref) >= module_->arrays.size()) {
+                    return Fail(pc, std::format("잘못된 표 참조다({})", ref));
+                }
+                R[a] = Value::Int(static_cast<int64_t>(module_->arrays[static_cast<size_t>(ref)].elements.size()));
+                break;
+            }
             // 상태 바꾸기는 스케줄러가 한다(이 트랙을 포함해 인스턴스의 트랙을 끊고 exit → enter)
             case Op::Go:
                 LOOM_ASSERT(mode_ != TrackMode::Exit && mode_ != TrackMode::Condition && mode_ != TrackMode::Defer,

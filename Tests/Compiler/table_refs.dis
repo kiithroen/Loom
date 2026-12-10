@@ -1,0 +1,109 @@
+레지스터 5, 상수 4
+0000  18:13  LOADBOOL  r0 true
+0001  19:15  JMPF      r0 -> 0004
+0002  19:22  LOADK     r1 k0       ; 0
+0003  19:20  JMP       -> 0005
+0004  19:29  LOADK     r1 k1       ; 1
+0005  20:19  LOADK     r3 k0       ; 0
+0006  20:18  INDEX     r2 r1 r3
+0007  21:14  INDEX     r2 r1 r2
+0008  22:13  LOADK     r3 k2       ; 2
+0009  22:16  MOVE      r4 r1
+0010  22:12  CALL      r3 f1       ; AtAny
+0011  22:6   CALLHOST  r3 h59      ; print
+0012  23:12  LOADBOOL  r3 false
+0013  23:11  CALL      r3 f2       ; Pick
+0014  23:19  LOADK     r4 k1       ; 1
+0015  23:18  INDEX     r3 r3 r4
+0016  23:6   CALLHOST  r3 h59      ; print
+0017  24:12  LOADBOOL  r3 true
+0018  24:11  CALL      r3 f2       ; Pick
+0019  24:18  LEN       r3 r3
+0020  24:6   CALLHOST  r3 h59      ; print
+0021  25:15  LOADK     r3 k3       ; 4
+0022  25:6   CALLHOST  r3 h59      ; print
+0023  25:1   LOADNIL   r3
+0024  25:1   RETURN    r3
+== 함수 f1 AtAny(인자 2)
+레지스터 5, 상수 2
+0000  6:18   LOADK     r2 k0       ; 0
+0001  6:30   LEN       r4 r1
+0002  6:23   LTI       r3 r2 r4
+0003  6:23   JMPF      r3 -> 0012
+0004  7:17   INDEX     r3 r1 r2
+0005  7:21   EQ        r3 r3 r0
+0006  7:21   JMPF      r3 -> 0009
+0007  8:20   LOADBOOL  r3 true
+0008  8:13   RETURN    r3
+0009  6:39   LOADK     r3 k1       ; 1
+0010  6:39   ADDI      r2 r2 r3
+0011  6:5    JMP       -> 0001
+0012  11:12  LOADBOOL  r2 false
+0013  11:5   RETURN    r2
+0014  5:6    LOADNIL   r2
+0015  5:6    RETURN    r2
+== 함수 f2 Pick(인자 1)
+레지스터 2, 상수 2
+0000  15:12  JMPF      r0 -> 0003
+0001  15:19  LOADK     r1 k0       ; 0
+0002  15:17  JMP       -> 0004
+0003  15:26  LOADK     r1 k1       ; 1
+0004  15:5   RETURN    r1
+0005  14:7   LOADNIL   r1
+0006  14:7   RETURN    r1
+== 상수 배열
+a0 int NEAR[3] = {3, 1, 2}
+a1 int FAR[2] = {9, 8}
+---
+레지스터 2, 상수 2
+0000  40:11  LOADK     r0 k0       ; 1
+0001  40:10  CALL      r0 f1       ; Sum
+0002  40:21  LOADK     r1 k1       ; 2
+0003  40:20  CALL      r1 f1       ; Sum
+0004  40:15  ADDI      r0 r0 r1
+0005  40:31  LOADK     r1 k0       ; 1
+0006  40:30  CALL      r1 f1       ; Sum
+0007  40:25  ADDI      r0 r0 r1
+0008  40:6   CALLHOST  r0 h59      ; print
+0009  40:1   LOADNIL   r0
+0010  40:1   RETURN    r0
+== 함수 f1 Sum(인자 1)
+레지스터 5, 상수 2
+0000  33:17  LOADK     r1 k0       ; 0
+0001  34:18  LOADK     r2 k0       ; 0
+0002  34:31  LEN       r4 r0
+0003  34:23  LTI       r3 r2 r4
+0004  34:23  JMPF      r3 -> 0011
+0005  35:23  INDEX     r3 r0 r2
+0006  35:27  LOADELEM  r3 a0       ; Step.power
+0007  35:15  ADDI      r1 r1 r3
+0008  34:40  LOADK     r3 k1       ; 1
+0009  34:40  ADDI      r2 r2 r3
+0010  34:5   JMP       -> 0002
+0011  37:5   RETURN    r1
+0012  32:5   LOADNIL   r1
+0013  32:5   RETURN    r1
+== 상수 배열
+a0 int Step.power[3] = {10, 20, 30}
+a1 int P1[2] = {0, 1}
+a2 int P2[1] = {2}
+---
+레지스터 1, 상수 0
+0000  45:1   LOADNIL   r0
+0001  45:1   RETURN    r0
+== 핸들러 f1 S.Idle.enter
+레지스터 2, 상수 1
+0000  49:19  GETF      r0 0        ; pattern
+0001  49:27  LOADK     r1 k0       ; 1
+0002  49:26  INDEX     r0 r0 r1
+0003  49:18  CALLHOST  r0 h59      ; print
+0004  50:23  LOADK     r0 k0       ; 1
+0005  50:21  SETF      0 r0        ; pattern
+0006  48:9   LOADNIL   r0
+0007  48:9   RETURN    r0
+== 스크립트 S
+필드 0 int pattern = 0
+상태 0 Idle (initial) enter f1 exit - update -
+== 상수 배열
+a0 int A[2] = {1, 2}
+a1 int B[1] = {7}

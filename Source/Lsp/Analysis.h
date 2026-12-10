@@ -38,7 +38,7 @@ enum class TypeKind : uint8_t {
     Record,      // 레코드 값(name 은 레코드 이름)
     Enum,        // enum 값(name 은 enum 이름)
     EnumName,    // enum 이름 자체. 점 뒤에 멤버가 온다
-    ConstArray,  // 상수 배열 이름 자체. 첨자와 .Length 만 된다(element·name 이 원소 타입)
+    ConstArray,  // 상수 배열 이름과 그것을 가리키는 표 참조(int[] 변수·인자·반환값). 첨자와 .Length 만 된다(element·name 이 원소 타입)
 };
 
 struct TypeRef {

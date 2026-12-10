@@ -295,7 +295,7 @@ StmtPtr Parser::ParseStatement() {
         case TokenKind::KwBreak:
         case TokenKind::KwContinue: return ParseJump();
         default:
-            if (Peek().kind == TokenKind::Identifier && Peek(1).kind == TokenKind::Identifier) {
+            if (StartsUserTypeDeclaration()) {
                 return ParseVar(topLevel);
             }
             return ParseSimpleStatement();
@@ -318,25 +318,50 @@ StmtPtr Parser::ParseBlock() {
 // 타입과 이름 뒤에 '(' 가 오면 함수 선언이다: int Add(int a, int b) { … }
 StmtPtr Parser::ParseVar(bool topLevel) {
     const Token& type = Advance();
+    bool array = MatchArraySuffix(type);
     const Token& name = Expect(TokenKind::Identifier, "이름이");
     if (Check(TokenKind::LeftParen)) {
         if (!topLevel) {
             Fail(name, "함수는 맨 바깥에서만 선언할 수 있다");
             return nullptr;
         }
-        return ParseFunction(type, name);
+        return ParseFunction(type, array, name);
     }
-    return ParseVarRest(type, name);
+    return ParseVarRest(type, array, name);
+}
+
+// 타입 바로 뒤의 [] (표 참조 타입 int[]). 있으면 먹고 true. var·void 에는 붙일 수 없다
+bool Parser::MatchArraySuffix(const Token& type) {
+    if (!Check(TokenKind::LeftBracket) || Peek(1).kind != TokenKind::RightBracket) {
+        return false;
+    }
+    Advance();
+    Advance();
+    if (type.kind == TokenKind::KwVar || type.kind == TokenKind::KwVoid) {
+        Fail(type, std::format("{} 에는 [] 를 붙일 수 없다", type.text));
+    }
+    return true;
+}
+
+// 이름으로 적은 타입(record·enum)의 선언으로 시작하는가: Wave w, Wave[] waves
+bool Parser::StartsUserTypeDeclaration() const {
+    if (Peek().kind != TokenKind::Identifier) {
+        return false;
+    }
+    return Peek(1).kind == TokenKind::Identifier ||
+           (Peek(1).kind == TokenKind::LeftBracket && Peek(2).kind == TokenKind::RightBracket &&
+            Peek(3).kind == TokenKind::Identifier);
 }
 
 // 타입과 이름 뒤: [= 초기값] ;
-StmtPtr Parser::ParseVarRest(const Token& type, const Token& name) {
+StmtPtr Parser::ParseVarRest(const Token& type, bool array, const Token& name) {
     if (type.kind == TokenKind::KwVoid) {
         Fail(name, "void 변수는 없다. void 는 함수의 반환 타입에만 쓴다");
         return nullptr;
     }
     StmtPtr var = MakeStmt(StmtKind::Var, type);
     var->name = name;
+    var->arrayType = array;
     if (Match(TokenKind::Equal)) {
         var->value = ParseExpr(kNone);
     } else if (var->token.kind == TokenKind::KwVar) {
@@ -420,7 +445,8 @@ void Parser::ParseParams(Stmt& owner) {
                 return;
             }
             Advance();
-            owner.params.push_back({type, Expect(TokenKind::Identifier, "인자 이름이")});
+            bool array = MatchArraySuffix(type);
+            owner.params.push_back({type, Expect(TokenKind::Identifier, "인자 이름이"), array});
         } while (Match(TokenKind::Comma));
     }
     Expect(TokenKind::RightParen, "')' 가");
@@ -428,7 +454,7 @@ void Parser::ParseParams(Stmt& owner) {
 
 // 반환타입 이름(타입 인자, …) { 몸통 }. 인자에는 타입을 꼭 적는다.
 // C# 처럼 var 는 지역 변수에만 쓴다. 인자와 반환값에는 추론할 초기값이 없다
-StmtPtr Parser::ParseFunction(const Token& returnType, const Token& name) {
+StmtPtr Parser::ParseFunction(const Token& returnType, bool returnsArray, const Token& name) {
     if (returnType.kind == TokenKind::KwVar) {
         // 선언의 모양은 맞으니 진단만 남기고 이어 읽는다(뒤따르는 오류가 생기지 않게)
         diagnostics_.push_back(
@@ -436,6 +462,7 @@ StmtPtr Parser::ParseFunction(const Token& returnType, const Token& name) {
     }
     StmtPtr fn = MakeStmt(StmtKind::Function, returnType);
     fn->name = name;
+    fn->arrayType = returnsArray;
     ParseParams(*fn);
     if (!Check(TokenKind::LeftBrace)) {
         Fail(Peek(), std::format("함수 몸통 '{{' 가 와야 하는데 {}", Found(Peek())));
@@ -579,20 +606,22 @@ StmtPtr Parser::ParseScriptMember() {
         case TokenKind::KwVar:
         case TokenKind::KwVoid: {
             const Token& type = Advance();
+            bool array = MatchArraySuffix(type);
             const Token& name = Expect(TokenKind::Identifier, "이름이");
             if (Check(TokenKind::LeftParen)) {
-                return ParseFunction(type, name);
+                return ParseFunction(type, array, name);
             }
-            return ParseVarRest(type, name);
+            return ParseVarRest(type, array, name);
         }
         default:
-            if (Peek().kind == TokenKind::Identifier && Peek(1).kind == TokenKind::Identifier) {
+            if (StartsUserTypeDeclaration()) {
                 const Token& type = Advance();
+                bool array = MatchArraySuffix(type);
                 const Token& name = Advance();
                 if (Check(TokenKind::LeftParen)) {
-                    return ParseFunction(type, name);
+                    return ParseFunction(type, array, name);
                 }
-                return ParseVarRest(type, name);
+                return ParseVarRest(type, array, name);
             }
             Fail(Peek(), std::format("스크립트에는 필드, 함수, 시그널, 핸들러(update, on), 상태만 둘 수 있는데 {}", Found(Peek())));
             return nullptr;
@@ -790,7 +819,7 @@ StmtPtr Parser::ParseFor() {
     }
     if (!Match(TokenKind::Semicolon)) {
         bool declaration = IsValueTypeKeyword(Peek().kind) || Check(TokenKind::KwVar) || Check(TokenKind::KwVoid) ||
-                           (Peek().kind == TokenKind::Identifier && Peek(1).kind == TokenKind::Identifier);
+                           StartsUserTypeDeclaration();
         stmt->init = declaration ? ParseVar() : ParseSimpleStatement();
         if (failed_) {
             return nullptr;

@@ -1,0 +1,53 @@
+// 표 참조: 상수 배열 이름은 Module::arrays 의 번호를 싣고(LOADK), 첨자는 INDEX, 길이는 LEN 이다
+const int[] NEAR = { 3, 1, 2 };
+const int[] FAR = { 9, 8 };
+
+bool AtAny(int tick, int[] offs) {
+    for (int i = 0; i < offs.Length; i++) {
+        if (offs[i] == tick) {
+            return true;
+        }
+    }
+    return false;
+}
+
+int[] Pick(bool near) {
+    return near ? NEAR : FAR;
+}
+
+bool near = true;
+int[] order = near ? NEAR : FAR;
+int first = order[0];
+first = order[first];
+print(AtAny(2, order));
+print(Pick(false)[1]);
+print(Pick(true).Length);
+print(NEAR[1] + NEAR.Length);
+---
+// 레코드 표: 행 번호 배열을 처음 쓸 때 만든다. 요소는 레코드 행 참조다
+record Step { int power; }
+const Step[] P1 = { { 10 }, { 20 } };
+const Step[] P2 = { { 30 } };
+
+int Sum(Step[] steps) {
+    int total = 0;
+    for (int i = 0; i < steps.Length; i++) {
+        total += steps[i].power;
+    }
+    return total;
+}
+
+print(Sum(P1) + Sum(P2) + Sum(P1));
+---
+// 스크립트 필드: 초기값이 상수 배열 이름이면 된다(레코드 행 참조와 같은 규칙)
+const int[] A = { 1, 2 };
+const int[] B = { 7 };
+script S {
+    int[] pattern = A;
+    initial state Idle {
+        enter {
+            print(pattern[1]);
+            pattern = B;
+        }
+    }
+}

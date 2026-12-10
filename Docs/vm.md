@@ -78,6 +78,8 @@ struct Value {
 | `CALL` | ABx | 함수 `Bx` 를 부른다. 인자는 `R[A]` 부터 놓여 있고, 그 칸이 불린 함수의 `r0` 이 된다. 결과는 `R[A]` 에 돌아온다 |
 | `CALLHOST` | ABC | 호스트 함수 C 를 인자 B 개로 부른다. 인자는 `R[A]` 부터 놓여 있고 복사 없이 넘긴다. 결과는 `R[A]` 에 둔다. 멈추는 호스트 함수면 끝날 때까지 트랙을 멈춘다([`host.md`](host.md)) |
 | `TOFLOAT` | AB | `R[A] = R[B]` 를 실수로. int 를 float 자리(변수, 인자, 반환값, 삼항의 갈래)에 넣을 때 컴파일러가 낸다 |
+| `INDEX` | ABC | `R[A] = Module::arrays[R[B]][R[C]]`. 표 참조 `R[B]` 가 가리키는 상수 배열의 요소다. 표 번호나 첨자가 범위 밖이면 오류다([`language.md`](language.md) "표 참조") |
+| `LEN` | AB | `R[A] = Module::arrays[R[B]]` 의 길이. 표 번호가 범위 밖이면 오류다 |
 | `GETF` `SETF` | AB | `R[A] = 필드 B`, `필드 A = R[B]`. 이 트랙이 속한 스크립트 인스턴스의 필드다([`scripts.md`](scripts.md)) |
 | `GO` | ABx | 상태 `Bx` 로 간다. 스케줄러가 그 인스턴스의 트랙을 끊고 `exit` → `enter` 를 돈다 |
 | `WAIT` | A | `R[A]` 틱 동안 트랙을 멈춘다. 0 이하면 멈추지 않는다([`scheduler.md`](scheduler.md)) |
@@ -242,6 +244,7 @@ return 1 == 1.0;  →   반환 bool true
 | `errors.loom` | 0 으로 나눈 정수와 오류 자리 |
 | `locals.loom` | 지역 변수·대입·증감·블록의 값, float 변수의 정수 변환, 기본값 |
 | `scripts.loom` | 상수 접기를 끈 실행에서도 필드 초기값을 계산하는 것 |
+| `table_refs.loom` | 표 참조를 인자·지역·반환값·삼항·필드·트랙으로 넘겨 읽기, 레코드 표의 행 참조, 같은 표 비교, 범위를 넘는 첨자 오류 |
 | `functions.loom` | 재귀, 서로 부르는 함수, 인자 계산 순서, float 인자 변환, 고리 안 return, void, 호출 깊이 제한 |
 | `host.loom` | 표준 함수, int 를 float 인자로 넘겨도 변수가 그대로인 것, `Log` 포맷, `Assert`, 포맷 오류 |
 | `control.loom` | if·else if, while·for 합계, continue·break, 겹친 고리, 짧은 계산(오른쪽을 안 돌린다), 삼항, 고리 몸통 변수 초기화 |

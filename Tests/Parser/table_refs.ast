@@ -1,0 +1,30 @@
+(func bool AtAny (int tick) (int[] offs)
+  (block
+    (return (== ([] offs 0) tick))))
+(func int[] Pick (bool near)
+  (block
+    (return (? near NEAR FAR))))
+(func Wave[] Waves
+  (block
+    (return WAVES)))
+(int[] order (? near NEAR FAR))
+(Wave[] waves WAVES)
+(for (> (. o Length) 0)
+  (int[] o NEAR)
+  _
+  (block))
+---
+(script S
+  (int[] pattern NEAR)
+  (func Wave[] Pick (Wave[] a) (Wave[] b)
+    (block
+      (return a))))
+---
+(script S
+  (state I initial
+    (on Hit (float[] xs)
+      (block))))
+---
+오류 23:1 var 에는 [] 를 붙일 수 없다
+---
+오류 26:2 대입할 수 없는 대상이다

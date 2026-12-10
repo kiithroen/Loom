@@ -347,6 +347,10 @@ std::optional<Value> Compiler::ConstantValue(const Expr& e) {
             if (const ConstInfo* c = FindConst(e.token.text)) {
                 return c->value;
             }
+            // 상수 배열 이름은 그 배열을 가리키는 표 참조 값(Module::arrays 의 번호)이다. 접기 옵션과 상관없이 늘 상수다
+            if (const ConstArrayInfo* arr = FindConstArray(e.token.text); arr && !arr->invalid) {
+                return Value::Int(module_.ArrayRef(*arr));
+            }
             return std::nullopt;
         case ExprKind::Unary: {
             if (!options_.foldConstants && !forceFold_) {

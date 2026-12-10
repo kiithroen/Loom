@@ -128,19 +128,20 @@ static bool SameSlot(const Stmt& a, const Stmt& b) {
     }
 }
 
-static bool SameTypeToken(const Token& a, const Token& b) {
-    if (a.kind != b.kind) {
+// 적은 타입이 같은가. 표 참조([])인지도 같아야 한다
+static bool SameTypeToken(const Token& a, bool aArray, const Token& b, bool bArray) {
+    if (a.kind != b.kind || aArray != bArray) {
         return false;
     }
     return a.kind != TokenKind::Identifier || a.text == b.text;
 }
 
 static bool SameSignature(const Stmt& a, const Stmt& b) {
-    if (!SameTypeToken(a.token, b.token) || a.params.size() != b.params.size()) {
+    if (!SameTypeToken(a.token, a.arrayType, b.token, b.arrayType) || a.params.size() != b.params.size()) {
         return false;
     }
     for (size_t i = 0; i < a.params.size(); i++) {
-        if (!SameTypeToken(a.params[i].type, b.params[i].type)) {
+        if (!SameTypeToken(a.params[i].type, a.params[i].array, b.params[i].type, b.params[i].array)) {
             return false;
         }
     }
@@ -204,7 +205,8 @@ static std::optional<MergedScript> MergeScript(ModuleContext& context, const Stm
                 continue;
             }
             const Stmt& inherited = *merged.members[slot];
-            if (member->kind == StmtKind::Var && !SameTypeToken(inherited.token, member->token)) {
+            if (member->kind == StmtKind::Var &&
+                !SameTypeToken(inherited.token, inherited.arrayType, member->token, member->arrayType)) {
                 context.AddError(member->name, std::format("필드 {} 의 타입이 상속한 것과 다르다", member->name.text));
                 continue;
             }
@@ -288,12 +290,12 @@ void CollectScript(ModuleContext& context, const Stmt& decl, std::span<const Stm
             std::vector<Type> params;
             for (const Param& param : member->params) {
                 tc.ClearFailed();
-                params.push_back(tc.ResolveType(param.type));
+                params.push_back(tc.ResolveType(param.type, false, param.array));
             }
             tc.ClearFailed();
-            Type retType = tc.ResolveType(member->token, true);
+            Type retType = tc.ResolveType(member->token, true, member->arrayType);
             context.functions.push_back({name.text, static_cast<int>(context.functions.size()) + 1, std::move(params),
-                                         retType, member->token.kind == TokenKind::KwVoid,
+                                         retType, member->token.kind == TokenKind::KwVoid && !member->arrayType,
                                          member, script.index});
         } else if (member->kind == StmtKind::Var) {
             if (duplicateName(name.text)) {
@@ -304,8 +306,8 @@ void CollectScript(ModuleContext& context, const Stmt& decl, std::span<const Stm
                 error(name, "필드가 너무 많다(256개를 넘는다)");
             } else {
                 Compiler tc(context, nullptr);
-                Type fieldType = tc.ResolveType(member->token);
-                if (fieldType.Is(StaticType::Record) && !member->value) {
+                Type fieldType = tc.ResolveType(member->token, false, member->arrayType);
+                if ((fieldType.Is(StaticType::Record) || fieldType.Is(StaticType::Array)) && !member->value) {
                     error(name, std::format("{} 변수는 초기값이 있어야 한다", tc.TypeName(fieldType)));
                 }
                 script.fields.push_back({name.text, static_cast<int>(script.fields.size()), fieldType, member});
@@ -453,6 +455,11 @@ void CompileScripts(ModuleContext& context, Module& module) {
                 error(*name, std::format("받지 않는 이벤트는 무시할 수 없다: {}", name->text));
                 continue;
             }
+            // ignore 는 스크립트 바로 아래(상속을 펼친 조상 포함)의 on 만 막는다. 다른 상태의 on 만 있으면 막을 것이 없다
+            if (info.any.on[event] < 0) {
+                error(*name, std::format("스크립트 바로 아래에 on 이 없는 이벤트는 무시할 수 없다: {}", name->text));
+                continue;
+            }
             int& slot = info.states[stateIndex].on[event];
             if (slot == kIgnoredHandler) {
                 error(*name, std::format("이미 무시한 이벤트다: {}", name->text));
@@ -465,8 +472,26 @@ void CompileScripts(ModuleContext& context, Module& module) {
         if (!info.states.empty() && info.initial < 0) {
             error(script.decl->name, std::format("initial 상태가 없다: {}", script.name));
         }
+        info.constants = ExportConstants(script.constants, script.arrays);
         module.scripts.push_back(std::move(info));
     }
+}
+
+std::vector<ConstantInfo> ExportConstants(std::span<const ConstInfo> constants, std::span<const ConstArrayInfo> arrays) {
+    std::vector<ConstantInfo> out;
+    for (const ConstInfo& c : constants) {
+        if (c.type.Is(StaticType::Record) || c.name == kTickRateName) {
+            continue;
+        }
+        out.push_back({std::string(c.name), ToValueType(c.type), c.value, -1});
+    }
+    for (const ConstArrayInfo& a : arrays) {
+        if (a.recordIndex >= 0 || a.invalid) {
+            continue;
+        }
+        out.push_back({std::string(a.name), ToValueType(a.elementType), Value::Nil(), a.arrayIndex});
+    }
+    return out;
 }
 
 }  // namespace loom::detail

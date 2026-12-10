@@ -83,8 +83,9 @@ enum class StmtKind {
 
 // 함수의 인자 하나
 struct Param {
-    Token type;  // 타입 키워드(int float bool string var)
+    Token type;  // 타입 키워드(int float bool string var) 또는 record·enum 이름
     Token name;
+    bool array = false;  // 타입 뒤에 [] 를 붙였다(상수 배열을 가리키는 표 참조, int[] offs)
 };
 
 struct Stmt;
@@ -106,6 +107,7 @@ struct Stmt {
     std::vector<ExprPtr> cases; // Case 섹션의 라벨 식 목록(nullptr 은 default)
     Token base{};               // Script 가 상속하는 스크립트 이름. 상속하지 않으면 text 가 비어 있다
     std::vector<Token> names;   // Ignore 의 이벤트 이름들
+    bool arrayType = false;     // Var 의 타입·Function 의 반환 타입 뒤에 [] 를 붙였다(token 은 요소 타입)
 };
 
 // 트리를 S-식으로 찍는다. (+ 1 (* 2 3)) 처럼 괄호가 곧 구조라서 우선순위가 눈에 보인다

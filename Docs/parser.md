@@ -141,7 +141,7 @@ ParseExpr(0)
 | 첫 토큰 | 문장 | 노드 |
 |---|---|---|
 | `{` | 블록 | `Block` — 안의 문장들 |
-| `int` `float` `bool` `string` `var` `void` | 선언. 이름 뒤에 `(` 가 오면 함수 선언이다. `var` 는 초기값이 있어야 하고, `void` 는 함수에만 쓴다 | `Var` — 타입 키워드, 이름, 초기값 / `Function` — 반환 타입, 이름, 인자(`params`), 몸통(`branch`) |
+| `int` `float` `bool` `string` `var` `void` | 선언. 이름 뒤에 `(` 가 오면 함수 선언이다. `var` 는 초기값이 있어야 하고, `void` 는 함수에만 쓴다. 타입 뒤의 `[]` 는 표 참조다(`int[] p = A;`, `int[] Pick()`, 인자 `int[] offs`). 이름으로 적은 타입은 `이름 이름` 이나 `이름 [ ] 이름` 으로 선언을 알아본다. `var`·`void` 에는 `[]` 를 붙일 수 없다 | `Var` — 타입 키워드, 이름, 초기값, `arrayType` / `Function` — 반환 타입(`arrayType`), 이름, 인자(`params`, 인자마다 `array`), 몸통(`branch`) |
 | `return` | `return e;`, `return;` | `Return` |
 | `wait` | `wait e;`. `until` 이 붙으면(`wait until c;`, `wait e until c;`) `Wait` 식의 식 문장이다 | `Wait` — 틱 수(`value`) / `Expr` |
 | `track` | `track { … }`. 몸통은 블록이어야 한다 | `Track` — 몸통(`branch`) |
@@ -237,3 +237,4 @@ a.b.c(1, 2)[3];     →   ([] (call (. (. a b) c) 1 2) 3)
 | `statements.loom` | 문장 종류마다의 트리, 문장 오류, 블록 안 복구, `;` 빠뜨림, 짝 없는 `}`, `if` 없는 `else` |
 | `control.loom` | 제어문의 트리, `else if`, 매달린 `else`, 빈 `for` 자리, 제어문 오류와 블록째 버리는 복구 |
 | `functions.loom` | 함수 선언과 호출의 트리, 블록 안 함수 선언·void 변수·타입 없는 인자·몸통 없는 함수 오류 |
+| `table_refs.loom` | 표 참조 타입(`int[]`·`레코드[]`)의 인자·반환·지역·`for` 처음·필드·이벤트 인자, `var[]` 오류, 첨자 대입 오류 |

@@ -134,6 +134,7 @@ std::optional<std::string> ValidateFunction(const Proto& fn, const Module& m) {
             case Op::GetZ:
             case Op::GetW:
             case Op::NegV:
+            case Op::Len:
                 if (!reg(a) || !reg(b)) return bad(pc, "레지스터");
                 break;
             case Op::MakeVec3:
@@ -437,6 +438,21 @@ std::optional<std::string> ValidateEffects(const Module& m) {
     return std::nullopt;
 }
 
+// 맨 바깥·스크립트 const 하나. 스칼라는 값이 그 타입이고, 상수 배열은 있는 배열을 가리키며 요소 타입이 같고 값이 nil 이다
+std::optional<std::string> ValidateConstant(const ConstantInfo& constant, const Module& m) {
+    if (constant.array < 0) {
+        if (constant.array != -1 || constant.value.type != constant.type) {
+            return std::format("{} 상수의 값 타입이 상수 타입과 다르다", constant.name);
+        }
+        return std::nullopt;
+    }
+    if (static_cast<size_t>(constant.array) >= m.arrays.size() || constant.value.type != ValueType::Nil ||
+        m.arrays[static_cast<size_t>(constant.array)].elementType != constant.type) {
+        return std::format("{} 상수가 가리키는 상수 배열이 잘못되었다", constant.name);
+    }
+    return std::nullopt;
+}
+
 }  // namespace
 
 // 읽은 모듈의 번호들이 서로 맞는지 본다. 틀리면 그 이유
@@ -472,6 +488,11 @@ std::optional<std::string> ValidateModule(const Module& m) {
                 return std::format("{} 스크립트의 {} 필드 초기값 타입이 필드 타입과 다르다", script.name, field.name);
             }
         }
+        for (const ConstantInfo& constant : script.constants) {
+            if (auto error = ValidateConstant(constant, m)) {
+                return std::format("{} 스크립트의 {}", script.name, *error);
+            }
+        }
         for (const StateInfo& state : script.states) {
             if (auto error = ValidateState(state, s, m, true)) {
                 return error;
@@ -482,6 +503,11 @@ std::optional<std::string> ValidateModule(const Module& m) {
             return std::format("{} 스크립트의 모든 상태에 붙는 칸이 enter·exit 를 가진다", script.name);
         }
         if (auto error = ValidateState(script.any, s, m, false)) {
+            return error;
+        }
+    }
+    for (const ConstantInfo& constant : m.constants) {
+        if (auto error = ValidateConstant(constant, m)) {
             return error;
         }
     }

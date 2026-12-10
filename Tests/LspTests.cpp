@@ -231,6 +231,35 @@ bool RunLspCompletionContextTest(std::string& reason) {
            Expect(Has(inEnter, "total") && !Has(inEnter, "left") && !Has(inEnter, "amount"), reason, "다른 몸통의 지역은 안 보인다");
 }
 
+// 표 참조(int[]·Wave[] 인자·지역)의 타입, 첨자·.Length 멤버, ignore 뒤에 오는 이벤트
+bool RunLspTableRefTest(std::string& reason) {
+    const std::string table = "int First(int[] offs, Wave[] waves)\n{\n    Wave[] local = waves;\n    return offs[0] + local[0].count + offs.Length;\n}\n\n// 두 값을 더한다";
+    Fixture fx(Edited("// 두 값을 더한다", table));
+    if (!Expect(fx.project.Compile().empty(), reason, "표 참조 픽스처가 컴파일되어야 한다")) {
+        return false;
+    }
+    auto hover = [&](std::string_view needle, int nth = 0) {
+        std::optional<loom::lsp::HoverResult> h = fx.project.Hover(0, fx.At(0, needle, nth, 1));
+        return h ? h->markdown : std::string();
+    };
+    std::string offs = hover("offs[0]");
+    std::string first = hover("First(");
+    std::string count = hover("count + offs");
+    Fixture len(Edited("// 두 값을 더한다", "int Len(int[] offs) { return offs.; }\n// 두 값을 더한다"));
+    std::vector<std::string> lenItems = len.Labels(0, len.At(0, "offs.;", 0, 5));
+    Fixture row(Edited("// 두 값을 더한다", "int Row(Wave[] waves) { return waves[0].; }\n// 두 값을 더한다"));
+    std::vector<std::string> rowItems = row.Labels(0, row.At(0, "waves[0].;", 0, 9));
+    // 스크립트 바로 아래의 on 만 ignore 로 막을 수 있다. 상태 Run 의 on Kicked 는 후보가 아니다
+    Fixture ign(Edited("    state Run\n", "    on Poked\n    {\n    }\n\n    state Rest\n    {\n        ignore \n    }\n\n    state Run\n"));
+    std::vector<std::string> ignoreItems = ign.Labels(0, ign.At(0, "ignore ", 0, 7));
+    return Expect(offs.find("int[] offs") != std::string::npos, reason, "표 인자 hover: " + offs) &&
+           Expect(first.find("int First(int[] offs, Wave[] waves)") != std::string::npos, reason, "표 인자 함수 hover: " + first) &&
+           Expect(count.find("count") != std::string::npos, reason, "레코드 표 요소의 필드 hover: " + count) &&
+           Expect(lenItems.size() == 1 && Has(lenItems, "Length"), reason, "표 참조 멤버는 Length 뿐이다") &&
+           Expect(Has(rowItems, "enemy") && Has(rowItems, "count") && rowItems.size() == 2, reason, "레코드 표 요소의 필드") &&
+           Expect(Has(ignoreItems, "Poked") && !Has(ignoreItems, "Kicked"), reason, "ignore 뒤에는 스크립트 바로 아래 on 의 이벤트만");
+}
+
 bool RunLspSignatureTest(std::string& reason) {
     Fixture fx(Edited("Mix(1.0, 2.0);", "Mix(1.0, "));
     std::optional<loom::lsp::SignatureResult> sig = fx.project.Signature(0, fx.At(0, "Mix(1.0, ", 0, 9));
@@ -602,6 +631,7 @@ void RunLspTests(int& passed, int& failed) {
     RunTest("Lsp/hover", RunLspHoverTest, passed, failed);
     RunTest("Lsp/completion_members", RunLspCompletionMembersTest, passed, failed);
     RunTest("Lsp/completion_context", RunLspCompletionContextTest, passed, failed);
+    RunTest("Lsp/table_ref", RunLspTableRefTest, passed, failed);
     RunTest("Lsp/signature", RunLspSignatureTest, passed, failed);
     RunTest("Lsp/references_rename", RunLspReferencesRenameTest, passed, failed);
     RunTest("Lsp/outline_semantic", RunLspOutlineSemanticTest, passed, failed);

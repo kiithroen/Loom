@@ -127,7 +127,7 @@ void WriteStmt(const Stmt& s, std::string& out, int indent) {
         case StmtKind::Var:
             out += "(";
             out += s.token.text;
-            out += " ";
+            out += s.arrayType ? "[] " : " ";
             out += s.name.text;
             if (s.value) {
                 out += " ";
@@ -260,12 +260,12 @@ void WriteStmt(const Stmt& s, std::string& out, int indent) {
             // (func 반환타입 이름 (타입 인자) …) 다음 줄에 몸통
             out += "(func ";
             out += s.token.text;
-            out += " ";
+            out += s.arrayType ? "[] " : " ";
             out += s.name.text;
             for (const Param& param : s.params) {
                 out += " (";
                 out += param.type.text;
-                out += " ";
+                out += param.array ? "[] " : " ";
                 out += param.name.text;
                 out += ")";
             }
@@ -328,7 +328,7 @@ void WriteStmt(const Stmt& s, std::string& out, int indent) {
                 for (const Param& param : s.params) {
                     out += " (";
                     out += param.type.text;
-                    out += " ";
+                    out += param.array ? "[] " : " ";
                     out += param.name.text;
                     out += ")";
                 }

@@ -236,13 +236,14 @@ int Binder::EventSymbol(const Token& name) {
     return id;
 }
 
-TypeRef Binder::TypeFromToken(const Token& token) const {
-    if (token.kind == TokenKind::Identifier) {
-        TypeRef t{TypeKind::Record, std::string(token.text)};
-        FixType(t);
-        return t;
+TypeRef Binder::TypeFromToken(const Token& token, bool array) const {
+    TypeRef t = token.kind == TokenKind::Identifier ? TypeRef{TypeKind::Record, std::string(token.text)}
+                                                    : TypeFromKeyword(token.kind);
+    if (array) {
+        t = {TypeKind::ConstArray, t.name, t.kind};
     }
-    return TypeFromKeyword(token.kind);
+    FixType(t);
+    return t;
 }
 
 // 선언을 다 모은 뒤 이름으로 적은 타입이 enum 인지 record 인지 정한다
@@ -262,11 +263,11 @@ void Binder::FixType(TypeRef& type) const {
     }
 }
 
-TypeRef Binder::TypeOcc(const Token& token) {
+TypeRef Binder::TypeOcc(const Token& token, bool array) {
     if (token.kind == TokenKind::Identifier) {
         Occ(token, LookupType(token.text));
     }
-    return TypeFromToken(token);
+    return TypeFromToken(token, array);
 }
 
 void Binder::DeclareHost() {
@@ -353,10 +354,10 @@ int Binder::DeclareFunction(const Stmt& stmt, SymbolKind kind, int parent) {
         return -1;
     }
     Symbol& s = p_.symbols_[id];
-    s.type = TypeFromToken(stmt.token);
+    s.type = TypeFromToken(stmt.token, stmt.arrayType);
     s.extent = ExtentFrom(stmt.token);
     for (const Param& param : stmt.params) {
-        s.paramTypes.push_back(TypeFromToken(param.type));
+        s.paramTypes.push_back(TypeFromToken(param.type, param.array));
         s.paramNames.emplace_back(param.name.text);
     }
     declOf_[&stmt] = id;
@@ -374,7 +375,7 @@ int Binder::DeclareHandler(const Stmt& stmt, int parent) {
     s.extent = ExtentFrom(stmt.token);
     s.parent = parent;
     for (const Param& param : stmt.params) {
-        s.paramTypes.push_back(TypeFromToken(param.type));
+        s.paramTypes.push_back(TypeFromToken(param.type, param.array));
         s.paramNames.emplace_back(param.name.text);
     }
     p_.symbols_.push_back(std::move(s));
@@ -409,7 +410,7 @@ void Binder::DeclareScript(const Stmt& stmt) {
                 id = NewSymbol(kind, member->name, sid);
                 if (id >= 0) {
                     Symbol& s = p_.symbols_[id];
-                    s.type = TypeFromToken(member->token);
+                    s.type = TypeFromToken(member->token, member->arrayType);
                     if (kind == SymbolKind::ConstArray) {
                         s.type = {TypeKind::ConstArray, s.type.name, s.type.kind};
                         s.valueText = std::to_string(member->cases.size());
@@ -763,7 +764,7 @@ void Binder::BindFunction(const Stmt& stmt) {
     body_ = id;
     PushScope(ScopeKind::Body, stmt.branch ? BraceRange(stmt.branch->token) : Range{}, id);
     for (const Param& param : stmt.params) {
-        DeclareLocal(SymbolKind::Param, param.name, TypeOcc(param.type), nullptr);
+        DeclareLocal(SymbolKind::Param, param.name, TypeOcc(param.type, param.array), nullptr);
     }
     if (stmt.branch) {
         BindStmt(*stmt.branch);
@@ -782,7 +783,7 @@ void Binder::BindHandler(const Stmt& stmt) {
     body_ = id;
     PushScope(ScopeKind::Body, stmt.branch ? BraceRange(stmt.branch->token) : Range{}, id);
     for (const Param& param : stmt.params) {
-        DeclareLocal(SymbolKind::Param, param.name, TypeOcc(param.type), nullptr);
+        DeclareLocal(SymbolKind::Param, param.name, TypeOcc(param.type, param.array), nullptr);
     }
     if (stmt.branch) {
         BindStmt(*stmt.branch);
@@ -801,7 +802,7 @@ void Binder::BindStmt(const Stmt& s) {
             }
             return;
         case StmtKind::Var: {
-            TypeRef type = TypeOcc(s.token);
+            TypeRef type = TypeOcc(s.token, s.arrayType);
             TypeRef init;
             if (s.value) {
                 init = BindExpr(*s.value, type.kind == TypeKind::Unknown ? nullptr : &type);

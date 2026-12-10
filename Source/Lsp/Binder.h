@@ -58,8 +58,9 @@ private:
     int NewSymbol(SymbolKind kind, const Token& name, int parent);
     void Occ(const Token& token, int symbol, bool declaration = false);
     int EventSymbol(const Token& name);
-    TypeRef TypeFromToken(const Token& token) const;
-    TypeRef TypeOcc(const Token& token);
+    // 적은 타입. array 면 그 타입을 요소로 하는 표 참조(int[])다
+    TypeRef TypeFromToken(const Token& token, bool array = false) const;
+    TypeRef TypeOcc(const Token& token, bool array = false);
     void FixType(TypeRef& type) const;
     int DeclareLocal(SymbolKind kind, const Token& name, TypeRef type, const Stmt* decl);
     int DeclareFunction(const Stmt& stmt, SymbolKind kind, int parent);

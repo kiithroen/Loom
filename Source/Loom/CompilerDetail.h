@@ -20,20 +20,28 @@
 namespace loom::detail {
 
 // 식의 컴파일 타임 타입. 모든 식은 컴파일 타임에 타입이 정해진다(정적 타입).
-// Any 는 식의 타입이 아니라 호스트 함수의 인자 자리에만 있다. 아무 값이나 받는다는 뜻이다(print, Log)
-enum class StaticType { Nil, Bool, Int, Float, String, Object, Vec2, Vec3, Vec4, Quat, Color, Enum, Record, Any };
+// Any 는 식의 타입이 아니라 호스트 함수의 인자 자리에만 있다. 아무 값이나 받는다는 뜻이다(print, Log).
+// Array 는 상수 배열을 가리키는 읽기 전용 표 참조(int[], Wave[])다. 런타임 값은 Module::arrays 의 번호(int)다
+enum class StaticType { Nil, Bool, Int, Float, String, Object, Vec2, Vec3, Vec4, Quat, Color, Enum, Record, Array, Any };
 
 struct Type {
     StaticType kind = StaticType::Nil;
-    int index = -1;
+    int index = -1;                          // Enum·Record 면 그 번호. Array 면 요소의 번호
+    StaticType element = StaticType::Nil;    // Array 의 요소 종류. 그 밖에는 Nil
 
     constexpr Type() = default;
-    constexpr Type(StaticType k, int idx = -1) : kind(k), index(idx) {}
+    constexpr Type(StaticType k, int idx = -1, StaticType elem = StaticType::Nil) : kind(k), index(idx), element(elem) {}
 
-    bool operator==(const Type& o) const { return kind == o.kind && index == o.index; }
+    bool operator==(const Type& o) const { return kind == o.kind && index == o.index && element == o.element; }
     bool operator!=(const Type& o) const { return !(*this == o); }
     bool Is(StaticType k) const { return kind == k; }
 };
+
+// 요소 타입 element 의 표 참조 타입. 표 안에 표는 없다(상수 배열은 1차원이다)
+inline Type ArrayOf(Type element) { return {StaticType::Array, element.index, element.kind}; }
+
+// 표 참조 타입의 요소 타입
+inline Type ElementOf(Type array) { return {array.element, array.index}; }
 
 inline const char* StaticTypeName(StaticType type) {
     switch (type) {
@@ -50,6 +58,7 @@ inline const char* StaticTypeName(StaticType type) {
         case StaticType::Color: return "color";
         case StaticType::Enum: return "enum";
         case StaticType::Record: return "record";
+        case StaticType::Array: return "표";
         case StaticType::Any: return "아무 값";
     }
     return "?";
@@ -106,7 +115,8 @@ inline ValueType ToValueType(Type type) {
         case StaticType::Bool: return ValueType::Bool;
         case StaticType::Int:
         case StaticType::Enum:
-        case StaticType::Record: return ValueType::Int;
+        case StaticType::Record:
+        case StaticType::Array: return ValueType::Int;
         case StaticType::Float: return ValueType::Float;
         case StaticType::String: return ValueType::String;
         case StaticType::Object: return ValueType::Handle;
@@ -120,10 +130,11 @@ inline ValueType ToValueType(Type type) {
 }
 
 // from 타입의 값을 to 타입 자리(변수, 인자, 반환값)에 넣을 수 있나.
-// 같은 타입이거나, enum -> int, int/enum -> float, nil -> object, (레코드 제외) -> Any
+// 같은 타입이거나, enum -> int, int/enum -> float, nil -> object, (레코드·표 제외) -> Any.
+// 표는 요소 타입까지 같아야 한다(int[] 를 float[] 자리에 넣지 않는다. 요소를 바꿔 줄 곳이 없다)
 inline bool Assignable(Type from, Type to) {
     if (from == to) return true;
-    if (to.kind == StaticType::Any) return from.kind != StaticType::Record;
+    if (to.kind == StaticType::Any) return from.kind != StaticType::Record && from.kind != StaticType::Array;
     if (to.kind == StaticType::Int && from.kind == StaticType::Enum) return true;
     if (to.kind == StaticType::Float && (from.kind == StaticType::Int || from.kind == StaticType::Enum)) return true;
     if (to.kind == StaticType::Object && from.kind == StaticType::Nil) return true;
@@ -361,6 +372,37 @@ struct ModuleContext {
     std::vector<ConstArrayInfo> arrays;
     std::vector<ConstArray> moduleArrays;
 
+    // 레코드 상수 배열을 표 참조로 쓸 때 만든 행 번호 배열(Module::arrays 의 번호). 같은 배열은 하나만 만든다
+    struct RecordArrayRef {
+        int recordIndex;
+        size_t rowStart;
+        size_t length;
+        int arrayIndex;
+    };
+    std::vector<RecordArrayRef> recordArrayRefs;
+
+    // 상수 배열 arr 을 가리키는 표 참조의 값(Module::arrays 의 번호). 스칼라 배열은 그 배열 자체이고,
+    // 레코드 배열은 요소가 통합 SoA 의 행 번호인 int 배열을 처음 쓸 때 만든다. 그래서 p[i] 가 레코드 행 참조를 돌려준다
+    int ArrayRef(const ConstArrayInfo& arr) {
+        if (arr.recordIndex < 0) {
+            return arr.arrayIndex;
+        }
+        for (const RecordArrayRef& ref : recordArrayRefs) {
+            if (ref.recordIndex == arr.recordIndex && ref.rowStart == arr.rowStart && ref.length == arr.length) {
+                return ref.arrayIndex;
+            }
+        }
+        int idx = static_cast<int>(moduleArrays.size());
+        ConstArray rows{std::string(arr.name), ValueType::Int, {}};
+        rows.elements.reserve(arr.length);
+        for (size_t i = 0; i < arr.length; i++) {
+            rows.elements.push_back(Value::Int(static_cast<int64_t>(arr.rowStart + i)));
+        }
+        moduleArrays.push_back(std::move(rows));
+        recordArrayRefs.push_back({arr.recordIndex, arr.rowStart, arr.length, idx});
+        return idx;
+    }
+
     int FindEnumIndex(std::string_view name) const {
         for (size_t i = 0; i < enums.size(); i++) {
             if (enums[i].name == name) {
@@ -537,8 +579,8 @@ public:
 
     void ClearFailed() { failed_ = false; }
 
-    std::string_view TypeName(Type type) const;
-    Type ResolveType(const Token& token, bool allowVoid = false);
+    std::string TypeName(Type type) const;
+    Type ResolveType(const Token& token, bool allowVoid = false, bool array = false);
 
     // 정의: CompilerConst.cpp
     Value FieldInitial(const ScriptContext& script, const FieldContext& field);
@@ -834,5 +876,9 @@ private:
 // CollectScript 는 상속을 펼친 스크립트 하나의 이름·필드·상태를 모으고, CompileScripts 는 모은 스크립트마다 필드 초기값과 핸들러를 Module::scripts 에 넣는다
 void CollectScript(ModuleContext& context, const Stmt& decl, std::span<const Stmt* const> scripts);
 void CompileScripts(ModuleContext& context, Module& module);
+
+// 컴파일 타임 const 를 모듈에 남길 꼴(ConstantInfo)로 바꾼다. 스칼라 상수 다음에 상수 배열이고 각각 선언 순서다.
+// 레코드 상수·레코드 배열과 언어 내장 TickRate 는 뺀다
+std::vector<ConstantInfo> ExportConstants(std::span<const ConstInfo> constants, std::span<const ConstArrayInfo> arrays);
 
 }  // namespace loom::detail

@@ -268,7 +268,7 @@ Type Compiler::ComputeType(const Expr& e) {
         case ExprKind::True:
         case ExprKind::False: return StaticType::Bool;
         case ExprKind::Nil: return StaticType::Nil;
-        // 이름은 지역 변수 → 상수 → 필드 → 호스트 속성 순서로 찾는다
+        // 이름은 지역 변수 → 상수 → 필드 → 호스트 속성 순서로 찾는다. 상수 배열 이름은 그 배열을 가리키는 표 참조다
         case ExprKind::Name:
             if (const Local* local = FindLocal(e.token.text)) {
                 return local->declared;
@@ -289,9 +289,8 @@ Type Compiler::ComputeType(const Expr& e) {
                 Fail(e.token, std::format("enum 이름은 단독으로 쓸 수 없다: {}", e.token.text));
                 return StaticType::Int;
             }
-            if (FindConstArray(e.token.text)) {
-                Fail(e.token, std::format("상수 배열은 인덱싱([])이나 .Length 로만 쓸 수 있다: {}", e.token.text));
-                return StaticType::Int;
+            if (const ConstArrayInfo* arr = FindConstArray(e.token.text)) {
+                return ArrayOf(arr->recordIndex >= 0 ? Type{StaticType::Record, arr->recordIndex} : arr->elementType);
             }
             return Resolve(e.token).declared;
         case ExprKind::Unary: {
@@ -404,6 +403,12 @@ Type Compiler::ComputeType(const Expr& e) {
             }
             Type obj = TypeOf(*e.left);
             std::string_view m = e.token.text;
+            if (obj.Is(StaticType::Array)) {
+                if (m != "Length") {
+                    Fail(e.token, std::format("상수 배열에 없는 멤버다: {}", m));
+                }
+                return StaticType::Int;
+            }
             if (obj.Is(StaticType::Record)) {
                 const RecordInfo& rec = module_.records[obj.index];
                 int fi = rec.FindField(m);
@@ -473,8 +478,19 @@ Type Compiler::ComputeType(const Expr& e) {
                     return arr->recordIndex >= 0 ? Type{StaticType::Record, arr->recordIndex} : arr->elementType;
                 }
             }
-            Fail(e.token, "첨자는 아직 지원하지 않는다");
-            return StaticType::Int;
+            // 상수 배열 이름이 아닌 표 참조(변수·인자·호출·삼항)는 실행 중에 INDEX 로 읽는다. 범위는 VM 이 본다
+            Type array = TypeOf(*e.left);
+            if (failed_) {
+                return StaticType::Int;
+            }
+            if (!array.Is(StaticType::Array)) {
+                Fail(e.token, std::format("{} 에는 첨자를 쓸 수 없다", TypeName(array)));
+                return StaticType::Int;
+            }
+            if (Type idxType = TypeOf(*e.right); !IsIntLike(idxType)) {
+                Fail(e.right->token, std::format("배열 첨자는 int 여야 한다(받은 값: {})", TypeName(idxType)));
+            }
+            return ElementOf(array);
         }
         case ExprKind::RecordInit:
             Fail(e.token, "레코드 초기화는 상수 레코드 선언에서만 쓸 수 있다");
@@ -609,6 +625,10 @@ void Compiler::CompileInto(const Expr& e, int target) {
                 Emit(EncodeABx(Op::CallHost, target, property), e.token);
                 return;
             }
+            // 상수 배열 이름은 ConstantValue 가 표 참조 값으로 실었다. 여기 오는 것은 선언에서 이미 오류가 난 배열이다
+            if (!IsLocalName(e) && FindConstArray(e.token.text)) {
+                return;
+            }
             int reg = Resolve(e.token).reg;
             if (reg != target) {
                 Emit(EncodeABC(Op::Move, target, reg, 0), e.token);
@@ -700,6 +720,14 @@ void Compiler::CompileInto(const Expr& e, int target) {
                 }
             }
             Type objType = TypeOf(*e.left);
+            // 표 참조의 길이. 가리키는 배열을 실행 중에 알므로 LEN 으로 읽는다. target 에는 마지막 명령만 쓴다
+            if (objType.Is(StaticType::Array)) {
+                int mark = freeRegister_;
+                int array = FirstOperand(*e.left, objType, target);
+                Emit(EncodeABC(Op::Len, target, array, 0), e.token);
+                Release(mark);
+                return;
+            }
             if (objType.Is(StaticType::Record)) {
                 const RecordInfo& rec = module_.records[objType.index];
                 int fi = rec.FindField(e.token.text);
@@ -740,7 +768,16 @@ void Compiler::CompileInto(const Expr& e, int target) {
         case ExprKind::Index: {
             const ConstArrayInfo* arr =
                 e.left->kind == ExprKind::Name ? FindConstArray(e.left->token.text) : nullptr;
-            if (!arr || arr->invalid) {
+            // 표 참조: 표와 첨자를 각자 레지스터에 두고 INDEX 하나. 지역 변수 target 에는 마지막 명령만 쓴다
+            if (!arr) {
+                int mark = freeRegister_;
+                int array = FirstOperand(*e.left, TypeOf(*e.left), target);
+                int index = Operand(*e.right);
+                Emit(EncodeABC(Op::Index, target, array, index), e.token);
+                Release(mark);
+                return;
+            }
+            if (arr->invalid) {
                 return;
             }
             CompileInto(*e.right, target);

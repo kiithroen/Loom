@@ -12,7 +12,7 @@ namespace loom {
 namespace {
 
 constexpr uint8_t kMagic[4] = {'L', 'O', 'O', 'M'};
-constexpr uint32_t kFormatVersion = 4;
+constexpr uint32_t kFormatVersion = 5;
 
 class Writer {
 public:
@@ -328,8 +328,9 @@ constexpr size_t kMinInstruction = 4 + 12;                    // 명령 + 소스
 constexpr size_t kMinField = 4 + 1 + kMinValue;
 constexpr size_t kMinState = 4 + 4 * 3 + 4;
 constexpr size_t kMinEvent = 4 + 4;
-constexpr size_t kMinScript = 4 + 4 + 4 + 4 + kMinState + 4 + 4;
+constexpr size_t kMinScript = 4 + 4 + 4 + 4 + kMinState + 4 + 4 + 4;
 constexpr size_t kMinArray = 4 + 1 + 4;
+constexpr size_t kMinConstant = 4 + 1 + kMinValue + 4;  // 이름, 타입, 값, 배열 번호
 
 }  // namespace
 
@@ -359,9 +360,24 @@ std::vector<uint8_t> SerializeModule(const Module& module, const StringPool& str
         for (const FieldInfo& field : script.fields) {
             collectString(field.initial);
         }
+        for (const ConstantInfo& constant : script.constants) {
+            collectString(constant.value);
+        }
+    }
+    for (const ConstantInfo& constant : module.constants) {
+        collectString(constant.value);
     }
 
     Writer w;
+    auto writeConstants = [&](const std::vector<ConstantInfo>& constants) {
+        w.WriteU32(static_cast<uint32_t>(constants.size()));
+        for (const ConstantInfo& constant : constants) {
+            w.WriteString(constant.name);
+            w.WriteU8(static_cast<uint8_t>(constant.type));
+            WriteValue(w, constant.value, stringTable);
+            w.WriteI32(constant.array);
+        }
+    };
     w.WriteBytes(kMagic, sizeof(kMagic));
     w.WriteU32(kFormatVersion);
 
@@ -440,6 +456,7 @@ std::vector<uint8_t> SerializeModule(const Module& module, const StringPool& str
         for (const std::string& sig : script.signals) {
             w.WriteString(sig);
         }
+        writeConstants(script.constants);
     }
 
     w.WriteU32(static_cast<uint32_t>(module.arrays.size()));
@@ -451,6 +468,7 @@ std::vector<uint8_t> SerializeModule(const Module& module, const StringPool& str
             WriteValue(w, elem, stringTable);
         }
     }
+    writeConstants(module.constants);
 
     return w.Take();
 }
@@ -488,6 +506,23 @@ DeserializeResult DeserializeModule(std::span<const uint8_t> bytes, StringPool& 
     }
 
     auto mod = std::make_unique<Module>();
+    // 맨 바깥·스크립트 const 목록. 타입·배열 번호가 맞는지는 ValidateModule 이 본다
+    auto readConstants = [&](std::vector<ConstantInfo>& constants) {
+        uint32_t count = 0;
+        if (!r.ReadCount(count, kMinConstant)) {
+            return false;
+        }
+        constants.resize(count);
+        for (ConstantInfo& constant : constants) {
+            uint8_t type = 0;
+            if (!r.ReadString(constant.name) || !r.ReadU8(type) || type > static_cast<uint8_t>(ValueType::Color) ||
+                !ReadValue(r, constant.value, stringTable) || !r.ReadI32(constant.array)) {
+                return false;
+            }
+            constant.type = static_cast<ValueType>(type);
+        }
+        return true;
+    };
 
     uint32_t hostCount = 0;
     if (!r.ReadCount(hostCount, 2 * kMinString)) {
@@ -631,6 +666,9 @@ DeserializeResult DeserializeModule(std::span<const uint8_t> bytes, StringPool& 
                 return fail("시그널 이름이 손상되었다");
             }
         }
+        if (!readConstants(script.constants)) {
+            return fail("스크립트 상수가 손상되었다");
+        }
     }
 
     uint32_t arrayCount = 0;
@@ -659,6 +697,9 @@ DeserializeResult DeserializeModule(std::span<const uint8_t> bytes, StringPool& 
             }
         }
     }
+    if (!readConstants(mod->constants)) {
+        return fail("상수 목록이 손상되었다");
+    }
 
     if (!r.AtEnd()) {
         return fail("바이트코드 끝에 알 수 없는 데이터가 남았다");
@@ -666,7 +707,7 @@ DeserializeResult DeserializeModule(std::span<const uint8_t> bytes, StringPool& 
     if (std::optional<std::string> error = detail::ValidateModule(*mod)) {
         return fail(std::move(*error));
     }
-    // 문자열 값은 상수, 필드 초기값, 상수 배열 원소에만 있다(SerializeModule 이 모으는 곳과 같다)
+    // 문자열 값은 상수, 필드 초기값, 상수 배열 원소, 맨 바깥·스크립트 const 에만 있다(SerializeModule 이 모으는 곳과 같다)
     std::vector<StringId> interned;
     interned.reserve(texts.size());
     for (const std::string& text : texts) {
@@ -686,6 +727,12 @@ DeserializeResult DeserializeModule(std::span<const uint8_t> bytes, StringPool& 
         for (FieldInfo& field : script.fields) {
             remap(field.initial);
         }
+        for (ConstantInfo& constant : script.constants) {
+            remap(constant.value);
+        }
+    }
+    for (ConstantInfo& constant : mod->constants) {
+        remap(constant.value);
     }
     for (ConstArray& array : mod->arrays) {
         for (Value& element : array.elements) {

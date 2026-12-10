@@ -55,6 +55,25 @@ struct EventInfo {
     std::vector<ValueType> params;
 };
 
+// 모듈에 남긴 const 하나(맨 바깥·스크립트). 컴파일러는 쓰인 자리에 값을 인라인하고, 이것은 호스트·테스트가 이름으로 읽는 사본이다.
+// 스칼라 상수는 value 에 값이 있고 array 가 -1 이다(enum 은 int, 초 리터럴은 틱 수 int). 스칼라 요소의 상수 배열은 array 가
+// Module::arrays 의 번호이고 type 이 요소 타입, value 는 nil 이다. 레코드 상수·레코드 배열은 남기지 않는다(행 번호는 모듈 밖에서 뜻이 없다)
+struct ConstantInfo {
+    std::string name;
+    ValueType type = ValueType::Nil;
+    Value value;
+    int array = -1;
+};
+
+inline const ConstantInfo* FindConstantIn(const std::vector<ConstantInfo>& constants, std::string_view target) {
+    for (const ConstantInfo& constant : constants) {
+        if (constant.name == target) {
+            return &constant;
+        }
+    }
+    return nullptr;
+}
+
 // on 핸들러 칸의 값. 상태가 ignore 로 막은 이벤트다. 스크립트 바로 아래의 on 으로 넘기지 않고 버린다
 inline constexpr int kIgnoredHandler = -2;
 
@@ -75,7 +94,11 @@ struct ScriptInfo {
     StateInfo any;  // 스크립트 바로 아래의 update·on 핸들러. 모든 상태에 붙는다(enter·exit 는 늘 -1)
     std::vector<EventInfo> events;  // 어느 상태든 on 핸들러를 둔 이벤트(처음 나온 순서)
     std::vector<std::string> signals;  // 선언한 순서. EMIT·WAITS 가 번호로 가리킨다
+    std::vector<ConstantInfo> constants;  // 스크립트 const(상속을 펼쳐 조상 것 포함). 스칼라 다음에 배열, 각각 조상 것이 앞이다
     int initial = -1;  // 처음 상태. 상태가 없으면 -1
+
+    // 이름으로 찾은 스크립트 상수. 없으면 nullptr
+    const ConstantInfo* FindConstant(std::string_view target) const { return FindConstantIn(constants, target); }
 
     int FindState(std::string_view target) const {
         for (size_t i = 0; i < states.size(); i++) {
@@ -113,7 +136,8 @@ struct Module {
     std::vector<std::string> hostSignatures;
     std::vector<ScriptInfo> scripts;  // 선언한 순서
     std::vector<std::string> files;    // 다중 파일 컴파일 시 입력 파일 이름(단일 파일은 비어 있음)
-    std::vector<ConstArray> arrays;    // 상수 배열 목록(LOADELEM 이 번호로 가리킨다)
+    std::vector<ConstArray> arrays;    // 상수 배열 목록(LOADELEM 이 번호로, 표 참조가 값으로 가리킨다)
+    std::vector<ConstantInfo> constants;  // 맨 바깥 const(선언 순서). 언어 내장 TickRate 는 넣지 않는다
 
     int FindScript(std::string_view target) const {
         for (size_t i = 0; i < scripts.size(); i++) {
@@ -122,6 +146,17 @@ struct Module {
             }
         }
         return -1;
+    }
+
+    // 이름으로 찾은 맨 바깥 상수. 없으면 nullptr. 스크립트 상수는 ScriptInfo::FindConstant 로 찾는다
+    const ConstantInfo* FindConstant(std::string_view target) const { return FindConstantIn(constants, target); }
+
+    // 상수 배열 constant 의 요소. 배열이 아니면(또는 번호가 범위 밖이면) nullptr
+    const ConstArray* ArrayOf(const ConstantInfo& constant) const {
+        if (constant.array < 0 || static_cast<size_t>(constant.array) >= arrays.size()) {
+            return nullptr;
+        }
+        return &arrays[static_cast<size_t>(constant.array)];
     }
 };
 

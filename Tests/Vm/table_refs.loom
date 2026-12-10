@@ -1,0 +1,71 @@
+// 표 참조를 인자·지역 변수·반환값·삼항·필드로 넘기고 읽는다
+enum Move { Melee, Dash }
+record Step { Move move; int power; }
+
+const int[] NEAR = { 3, 1, 2 };
+const int[] FAR = { 9, 8 };
+const string[] NAMES = { "a", "b" };
+const Step[] P1 = { { Move.Melee, 1 }, { Move.Dash, 2 } };
+const Step[] P2 = { { Move.Dash, 7 } };
+
+bool AtAny(int tick, int[] offs) {
+    bool marked = false;
+    for (int i = 0; i < offs.Length; i++) {
+        marked = marked || offs[i] == tick;
+    }
+    return marked;
+}
+
+int[] Pick(bool near) {
+    return near ? NEAR : FAR;
+}
+
+int Dashes(Step[] steps) {
+    int count = 0;
+    for (int i = 0; i < steps.Length; i++) {
+        if (steps[i].move == Move.Dash) {
+            count++;
+        }
+    }
+    return count;
+}
+
+script Walker {
+    int[] pattern = NEAR;
+    initial state Idle {
+        enter {
+            print(pattern[0]);
+            int[] local = pattern;
+            track {
+                print(local.Length);
+            }
+            pattern = FAR;
+            print(pattern[1]);
+        }
+    }
+}
+
+bool near = false;
+int[] order = near ? NEAR : FAR;
+print(order.Length);
+print(order[1]);
+print(AtAny(2, NEAR));
+print(AtAny(2, FAR));
+print(Pick(true)[0]);
+print(Pick(false).Length);
+var chosen = Pick(true);
+print(chosen[2]);
+string[] names = NAMES;
+print(names[1]);
+print(Dashes(P1));
+print(Dashes(P2));
+Step[] steps = P1;
+print(steps[1].power);
+print(order == FAR);
+print(order == NEAR);
+---
+// 범위를 넘는 첨자는 런타임 오류다
+const int[] A = { 1, 2 };
+int[] p = A;
+int i = 2;
+print(p[i]);

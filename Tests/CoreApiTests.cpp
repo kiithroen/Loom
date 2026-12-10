@@ -1413,6 +1413,150 @@ static bool TestBuiltinNames(std::string& reason) {
     return true;
 }
 
+// 맨 바깥·스크립트 const 를 모듈에서 이름으로 읽는다. 스크립트 상수는 상속을 펼쳐 조상 것을 함께 갖고,
+// 직렬화를 거쳐도 남으며, 타입·배열 번호가 맞지 않는 상수는 역직렬화 검증이 거부한다
+bool TestExportedConstants(std::string& reason) {
+    loom::Host host;
+    loom::AddStandardLibrary(host);
+    const char* source = R"(
+enum Dir { Left, Right = 5 }
+record Step { int power; }
+const int HP = 3 + 4;
+const float SPEED = 1.5;
+const string NAME = "bot";
+const int DELAY = 0.5s;
+const Dir FACING = Dir.Right;
+const vec2 AIM = vec2(1, 2);
+const int[] ORDER = { 3, 1, 2 };
+const Step ONE = { 1 };
+const Step[] STEPS = { { 1 } };
+
+script Base {
+    const int BASE_HP = HP * 2;
+    const float[] WEIGHTS = { 0.5, 1 };
+    initial state Idle { enter { } }
+}
+script Child : Base {
+    const bool BOSS = true;
+}
+)";
+    constexpr int kRate = 30;
+    loom::CompileOptions opts;
+    opts.tickRate = kRate;
+    loom::StringPool strings;
+    loom::CompileResult compiled = loom::CompileSource(source, strings, host, opts);
+    if (!compiled.module) {
+        reason = "상수 내보내기 테스트 컴파일 실패";
+        return false;
+    }
+    // m 의 상수들이 소스와 맞는지 본다(직렬화 전후에 같은 검사를 돌린다)
+    auto check = [&](const loom::Module& m, const loom::StringPool& pool, const char* when) {
+        auto fail = [&](const std::string& what) {
+            reason = std::format("{}: {}", when, what);
+            return false;
+        };
+        auto scalar = [&](const loom::ConstantInfo* c, loom::ValueType type) {
+            return c && c->type == type && c->value.type == type && c->array == -1;
+        };
+        const loom::ConstantInfo* hp = m.FindConstant("HP");
+        const loom::ConstantInfo* speed = m.FindConstant("SPEED");
+        const loom::ConstantInfo* name = m.FindConstant("NAME");
+        const loom::ConstantInfo* delay = m.FindConstant("DELAY");
+        const loom::ConstantInfo* facing = m.FindConstant("FACING");
+        const loom::ConstantInfo* aim = m.FindConstant("AIM");
+        if (!scalar(hp, loom::ValueType::Int) || hp->value.integer != 3 + 4 || !scalar(speed, loom::ValueType::Float) ||
+            speed->value.number != 1.5 || !scalar(name, loom::ValueType::String) || pool.Get(name->value.stringId) != "bot" ||
+            !scalar(aim, loom::ValueType::Vec2) || aim->value.vec2.x != 1.0f || aim->value.vec2.y != 2.0f) {
+            return fail("스칼라 상수 값이 다르다");
+        }
+        if (!scalar(delay, loom::ValueType::Int) || delay->value.integer != kRate / 2) {
+            return fail("초 리터럴 상수가 틱 수가 아니다");
+        }
+        if (!scalar(facing, loom::ValueType::Int) || facing->value.integer != 5) {
+            return fail("enum 상수가 정수 값이 아니다");
+        }
+        const loom::ConstantInfo* order = m.FindConstant("ORDER");
+        const loom::ConstArray* orderArray = order ? m.ArrayOf(*order) : nullptr;
+        if (!orderArray || order->type != loom::ValueType::Int || order->value.type != loom::ValueType::Nil ||
+            orderArray->elements.size() != 3 || orderArray->elements[0].integer != 3 || orderArray->elements[2].integer != 2) {
+            return fail("상수 배열을 읽지 못했다");
+        }
+        if (m.FindConstant("ONE") || m.FindConstant("STEPS") || m.FindConstant(loom::kTickRateName) ||
+            m.FindConstant("BASE_HP") || (hp && m.ArrayOf(*hp))) {
+            return fail("레코드 상수·TickRate·스크립트 상수는 맨 바깥 목록에 없어야 한다");
+        }
+        int base = m.FindScript("Base");
+        int child = m.FindScript("Child");
+        if (base < 0 || child < 0) {
+            return fail("스크립트가 없다");
+        }
+        const loom::ScriptInfo& b = m.scripts[base];
+        const loom::ScriptInfo& c = m.scripts[child];
+        const loom::ConstantInfo* baseHp = b.FindConstant("BASE_HP");
+        const loom::ConstantInfo* weights = b.FindConstant("WEIGHTS");
+        const loom::ConstArray* weightArray = weights ? m.ArrayOf(*weights) : nullptr;
+        if (!scalar(baseHp, loom::ValueType::Int) || baseHp->value.integer != (3 + 4) * 2 || !weightArray ||
+            weights->type != loom::ValueType::Float || weightArray->elements.size() != 2 ||
+            weightArray->elements[1].number != 1.0 || b.FindConstant("BOSS") || b.FindConstant("HP")) {
+            return fail("스크립트 상수가 다르다");
+        }
+        const loom::ConstantInfo* inherited = c.FindConstant("BASE_HP");
+        const loom::ConstantInfo* boss = c.FindConstant("BOSS");
+        if (!scalar(inherited, loom::ValueType::Int) || inherited->value.integer != baseHp->value.integer ||
+            !c.FindConstant("WEIGHTS") || !scalar(boss, loom::ValueType::Bool) || !boss->value.boolean ||
+            c.constants.empty() || c.constants.front().name != "BASE_HP") {
+            return fail("상속한 스크립트 상수가 다르다(조상 것이 앞이어야 한다)");
+        }
+        return true;
+    };
+    if (!check(*compiled.module, strings, "컴파일한 모듈")) {
+        return false;
+    }
+
+    std::vector<uint8_t> bytes = loom::SerializeModule(*compiled.module, strings);
+    loom::StringPool loadedStrings;
+    loom::DeserializeResult loaded = loom::DeserializeModule(bytes, loadedStrings);
+    if (!loaded.Ok()) {
+        reason = "상수가 있는 모듈의 역직렬화 실패: " + loaded.error;
+        return false;
+    }
+    if (!check(*loaded.module, loadedStrings, "역직렬화한 모듈")) {
+        return false;
+    }
+
+    auto expectRejected = [&](const char* what, auto mutate) {
+        loom::DeserializeResult copy = loom::DeserializeModule(bytes, loadedStrings);
+        mutate(*copy.module);
+        std::vector<uint8_t> broken = loom::SerializeModule(*copy.module, loadedStrings);
+        loom::DeserializeResult result = loom::DeserializeModule(broken, loadedStrings);
+        if (result.Ok() || result.error.find("상수") == std::string::npos) {
+            reason = std::string(what) + " 를 거부하지 않았다: " + result.error;
+            return false;
+        }
+        return true;
+    };
+    auto constantOf = [](loom::Module& m, std::string_view name) -> loom::ConstantInfo& {
+        for (loom::ConstantInfo& c : m.constants) {
+            if (c.name == name) {
+                return c;
+            }
+        }
+        return m.constants.front();
+    };
+    return expectRejected("값 타입이 다른 상수", [&](loom::Module& m) { constantOf(m, "HP").type = loom::ValueType::Float; }) &&
+           expectRejected("없는 상수 배열 번호", [&](loom::Module& m) { constantOf(m, "ORDER").array = 999; }) &&
+           expectRejected("요소 타입이 다른 상수 배열", [&](loom::Module& m) { constantOf(m, "ORDER").type = loom::ValueType::Float; }) &&
+           expectRejected("값이 있는 상수 배열", [&](loom::Module& m) { constantOf(m, "ORDER").value = loom::Value::Int(1); }) &&
+           expectRejected("스크립트 상수의 잘못된 배열 번호", [&](loom::Module& m) {
+               int base = m.FindScript("Base");
+               for (loom::ConstantInfo& c : m.scripts[base].constants) {
+                   if (c.name == "WEIGHTS") {
+                       c.array = -2;
+                   }
+               }
+           });
+}
+
 bool TestInvalidTickRate(std::string& reason) {
     loom::Host host;
     loom::StringPool strings;
@@ -1443,4 +1587,5 @@ void RunCoreApiTests(int& passed, int& failed) {
     RunTest("Api/standard_random_derived", TestStandardRandomDerived, passed, failed);
     RunTest("Api/builtin_names", TestBuiltinNames, passed, failed);
     RunTest("Api/invalid_tick_rate", TestInvalidTickRate, passed, failed);
+    RunTest("Api/exported_constants", TestExportedConstants, passed, failed);
 }

@@ -64,7 +64,9 @@ private:
     StmtPtr ParseStatement();
     StmtPtr ParseBlock();
     StmtPtr ParseVar(bool topLevel = false);
-    StmtPtr ParseVarRest(const Token& type, const Token& name);
+    StmtPtr ParseVarRest(const Token& type, bool array, const Token& name);
+    bool MatchArraySuffix(const Token& type);
+    bool StartsUserTypeDeclaration() const;
     StmtPtr ParseConst();
     StmtPtr ParseEnum(bool topLevel);
     StmtPtr ParseRecord(bool topLevel);
@@ -74,7 +76,7 @@ private:
     StmtPtr ParseHandler();
     StmtPtr ParseGo();
     StmtPtr ParseNamed(StmtKind kind, std::string_view what);
-    StmtPtr ParseFunction(const Token& returnType, const Token& name);
+    StmtPtr ParseFunction(const Token& returnType, bool returnsArray, const Token& name);
     void ParseParams(Stmt& owner);
     StmtPtr ParseReturn();
     StmtPtr ParseWait();
