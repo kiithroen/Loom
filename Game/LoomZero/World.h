@@ -198,7 +198,7 @@ public:
     // 게이지가 없거나 이미 브레이크 중이거나 살아 있지 않은 칸이면 아무것도 하지 않는다
     void BreakMob(size_t index);
     // 연습 방 디버그. script(SpawnGlyphs 표의 스크립트)의 잡몹을 몸통 가운데 x, 발 높이 feetY 에 띄운다. 플레이어 쪽을 보고,
-    // 스폰 지점에 묶이지 않으며(debug 표시), 화면 밖으로 나가도 지우지 않는다. 표의 보스 스크립트면 boss 로 띄워 HUD 체력 칸이 나오지만
+    // 스폰 지점에 묶이지 않으며(debug 표시), 화면 밖으로 나가도 지우지 않는다. 표의 보스 스크립트면 boss 로 띄워 HUD 체력 게이지가 나오지만
     // 방에 보스 스폰이 없으므로 문은 잠기지 않고 쓰러져도 보스 처치 기록은 남기지 않는다. 표에 없거나 모듈에 없는 스크립트면 false 다
     bool SpawnDebugMob(std::string_view script, float x, float feetY);
     // 부하 시험용. 지금 화면에서 설 수 있는 빈칸(아래가 고체·원웨이)을 왼쪽 위부터 돌아가며 Walker 를 count 마리 띄운다.

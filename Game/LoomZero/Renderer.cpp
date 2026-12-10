@@ -123,13 +123,14 @@ constexpr float kTileDiffuse = 1.3f;
 constexpr float kTileRim = 1.0f;
 constexpr float kTileRimWidth = 1.5f;
 
-// HUD 체력 칸. 플레이어는 칸 하나가 체력 1 이고, 보스는 칸 수를 kBossHpPips 로 정해 두고 남은 체력 비율로 채운다(BossHpPipsFilled)
-constexpr int kHpPipW = 3;
-constexpr int kHpPipH = 8;
+// HUD 세로 체력 게이지 칸(게임 픽셀). 칸은 아래부터 쌓는다. 플레이어는 칸 하나가 체력 1 이라 최대 체력이 늘면 게이지가 길어지고,
+// 보스는 칸 수를 kBossHpPips 로 정해 두고 남은 체력 비율로 채운다(BossHpPipsFilled)
+constexpr int kHpPipW = 6;
+constexpr int kHpPipH = 3;
 constexpr int kHpPipGap = 1;
-constexpr int kBossHpPips = 32;
-// 보스 체력 칸 아래 브레이크 게이지 막대의 높이와 칸 줄과의 틈(게임 픽셀)
-constexpr int kPoiseBarH = 2;
+constexpr int kBossHpPips = 16;
+// 보스 게이지 안쪽 옆에 붙는 세로 브레이크 게이지 막대의 폭과 게이지와의 틈(게임 픽셀)
+constexpr int kPoiseBarW = 2;
 constexpr int kPoiseBarGap = 2;
 // 브레이크 예고 깜빡임 주기(남은 브레이크 틱). 반 주기마다 흰 실루엣과 브레이크 색을 바꾼다
 constexpr int kBreakBlinkTicks = 6;
@@ -1044,20 +1045,22 @@ void DrawHudText(const char* text, int x, int y, Color color) {
     framework::DrawDebugText(text, x, y, color);
 }
 
-// 라벨 뒤에 pips 칸 가운데 filled 칸을 왼쪽부터 채워 그린다. 칸 크기는 게임 픽셀 기준(kHpPip*)이고, 칸 줄 뒤에 반투명 받침을 깐다
-void DrawHpBar(int x, int y, const char* label, int filled, int pips, Color full) {
-    DrawHudText(label, x, y, kHudText);
-    const int barX = x + framework::MeasureDebugText(label) + 8;
-    const int barW = pips * (kHpPipW + kHpPipGap) * kUiScale - kHpPipGap * kUiScale;
-    DrawRectangle(barX - kUiPipBackPad, y - kUiPipBackPad, barW + kUiPipBackPad * 2, kHpPipH * kUiScale + kUiPipBackPad * 2, kHudShade);
-    for (int i = 0; i < pips; ++i) {
-        DrawRectangle(barX + i * (kHpPipW + kHpPipGap) * kUiScale, y, kHpPipW * kUiScale, kHpPipH * kUiScale,
-                      i < filled ? full : kHpEmpty);
-    }
+constexpr int kHpGaugeW = kHpPipW * kUiScale;
+
+// pips 칸 세로 게이지의 높이(UI 픽셀)
+int HpGaugeHeight(int pips) {
+    return pips * (kHpPipH + kHpPipGap) * kUiScale - kHpPipGap * kUiScale;
 }
 
-int HpBarWidth(const char* label, int pips) {
-    return framework::MeasureDebugText(label) + 8 + pips * (kHpPipW + kHpPipGap) * kUiScale;
+// 왼쪽 위가 (x, y) 인 세로 게이지에 pips 칸 가운데 filled 칸을 아래부터 채워 그린다. 칸 뒤에 반투명 받침을 깐다
+void DrawHpGauge(int x, int y, int filled, int pips, Color full) {
+    const int h = HpGaugeHeight(pips);
+    DrawRectangle(x - kUiPipBackPad, y - kUiPipBackPad, kHpGaugeW + kUiPipBackPad * 2, h + kUiPipBackPad * 2, kHudShade);
+    const int bottom = y + h;
+    for (int i = 0; i < pips; ++i) {
+        const int pipBottom = bottom - i * (kHpPipH + kHpPipGap) * kUiScale;
+        DrawRectangle(x, pipBottom - kHpPipH * kUiScale, kHpGaugeW, kHpPipH * kUiScale, i < filled ? full : kHpEmpty);
+    }
 }
 
 // 보스 체력 칸 kBossHpPips 가운데 채울 칸 수. 남은 체력 비율을 올림해서 체력이 0 보다 크면 적어도 한 칸, 가득하면 모든 칸이다
@@ -1069,26 +1072,25 @@ int BossHpPipsFilled(int hp, int maxHp) {
     return static_cast<int>(filled);
 }
 
-// 보스 체력 칸(x 에서 시작한 DrawHpBar) 바로 아래에 같은 폭의 브레이크 게이지 막대를 그린다. 게이지가 없는 보스는 그리지 않는다.
-// 평소에는 남은 게이지 비율, 브레이크 중에는 남은 브레이크 틱 비율을 채우고 예고 구간에는 깜빡인다
-void DrawPoiseBar(int x, int y, const char* label, const Mob& boss) {
+// 보스 게이지(왼쪽 끝 gaugeX, 위 y)의 안쪽(왼쪽) 옆에 같은 높이의 세로 브레이크 게이지 막대를 그린다. 게이지가 없는 보스는 그리지 않는다.
+// 평소에는 남은 게이지 비율, 브레이크 중에는 남은 브레이크 틱 비율을 아래부터 채우고 예고 구간에는 깜빡인다
+void DrawPoiseBar(int gaugeX, int y, const Mob& boss) {
     if (boss.poiseMax <= 0) {
         return;
     }
-    const int barX = x + framework::MeasureDebugText(label) + 8;
-    const int barW = kBossHpPips * (kHpPipW + kHpPipGap) * kUiScale - kHpPipGap * kUiScale;
-    const int top = y + (kHpPipH + kPoiseBarGap) * kUiScale;
-    const int h = kPoiseBarH * kUiScale;
-    DrawRectangle(barX - kUiPipBackPad, top - kUiPipBackPad, barW + kUiPipBackPad * 2, h + kUiPipBackPad * 2, kHudShade);
-    DrawRectangle(barX, top, barW, h, kHpEmpty);
+    const int w = kPoiseBarW * kUiScale;
+    const int barX = gaugeX - kPoiseBarGap * kUiScale - w;
+    const int h = HpGaugeHeight(kBossHpPips);
+    DrawRectangle(barX - kUiPipBackPad, y - kUiPipBackPad, w + kUiPipBackPad * 2, h + kUiPipBackPad * 2, kHudShade);
+    DrawRectangle(barX, y, w, h, kHpEmpty);
     const bool broken = boss.breakTicks > 0;
     if (broken && World::BreakWarning(boss) && (boss.breakTicks / (kBreakBlinkTicks / 2)) % 2 == 0) {
         return;
     }
     const float fill = broken ? static_cast<float>(boss.breakTicks) / static_cast<float>(std::max(1, kTuning.breakTicks))
                               : static_cast<float>(boss.poise) / static_cast<float>(boss.poiseMax);
-    DrawRectangle(barX, top, static_cast<int>(std::lround(static_cast<float>(barW) * std::clamp(fill, 0.0f, 1.0f))), h,
-                  broken ? kBreakLeft : kPoise);
+    const int fillH = static_cast<int>(std::lround(static_cast<float>(h) * std::clamp(fill, 0.0f, 1.0f)));
+    DrawRectangle(barX, y + h - fillH, w, fillH, broken ? kBreakLeft : kPoise);
 }
 
 // 가운데 맞춰 그림자와 함께 그린다
@@ -1231,15 +1233,17 @@ void RenderWorld(const World& world, const SpriteSheet& sheet, const RenderOverl
 void RenderUi(const World& world, const RenderOverlay& overlay) {
     LOOM_PROFILE_SCOPE("Hud");
     const Player& player = world.PlayerState();
-    // HUD 는 띠 없이 방 위 맨 윗줄에 겹쳐 그린다
+    // HUD 는 띠 없이 방 위에 겹쳐 그린다. 플레이어 게이지는 왼쪽 위, 보스 게이지는 오른쪽 위에 맞춘다
     const int textY = kUiPad;
-    DrawHudText(world.CurrentRoom().name.c_str(), kUiPad, textY, kHudText);
-    DrawHpBar(80 * kUiScale, textY, "HP", player.hp, kTuning.playerMaxHp, kHpFull);
+    DrawHpGauge(kUiPad, textY, player.hp, kTuning.playerMaxHp, kHpFull);
+    if constexpr (framework::kDevBuild) {
+        // 방 이름은 개발 구성에서만 플레이어 게이지 오른쪽에 보인다
+        DrawHudText(world.CurrentRoom().name.c_str(), kUiPad + kHpGaugeW + kUiPad, textY, kHudText);
+    }
     if (const Mob* boss = world.FindBoss()) {
-        // 보스 칸은 오른쪽 끝에 맞춘다
-        const int x = kUiWidth - kUiPad - HpBarWidth("BOSS", kBossHpPips);
-        DrawHpBar(x, textY, "BOSS", BossHpPipsFilled(boss->hp, boss->maxHp), kBossHpPips, kBossHp);
-        DrawPoiseBar(x, textY, "BOSS", *boss);
+        const int x = kUiWidth - kUiPad - kHpGaugeW;
+        DrawHpGauge(x, textY, BossHpPipsFilled(boss->hp, boss->maxHp), kBossHpPips, kBossHp);
+        DrawPoiseBar(x, textY, *boss);
     }
     if (overlay.paused) {
         DrawCenteredText("일시정지", textY + framework::DebugTextHeight() + 8 * kUiScale, kHudText);

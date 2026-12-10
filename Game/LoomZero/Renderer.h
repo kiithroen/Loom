@@ -28,7 +28,7 @@ inline constexpr int kUiScale = 2;
 // 아틀라스가 없으면(불러오기 실패) 판정 사각형을 도형으로 그린다
 void RenderWorld(const World& world, const SpriteSheet& sheet, const RenderOverlay& overlay);
 
-// UI 레이어(가상 해상도 × kUiScale, Canvas::BeginUi 안)에 HUD(방 이름, 체력 칸. 띠 없이 방 위에 겹친다), 일시정지, 오류 띠를 그린다.
+// UI 레이어(가상 해상도 × kUiScale, Canvas::BeginUi 안)에 HUD(세로 체력 게이지, 개발 구성의 방 이름. 띠 없이 방 위에 겹친다), 일시정지, 오류 띠를 그린다.
 // 글자는 한글 글꼴(framework::DrawDebugText)이다
 void RenderUi(const World& world, const RenderOverlay& overlay);
 
