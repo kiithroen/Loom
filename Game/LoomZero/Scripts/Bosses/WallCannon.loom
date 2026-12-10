@@ -21,7 +21,7 @@ script WallCannon
     const int INTRO_IN = 0.25s;
     const int INTRO_HOLD = 0.6s;
     const int INTRO_RETURN = 0.4s;
-    // 브레이크 게이지 최대치. 깎는 양은 튜닝(poiseComboFinish·poiseMarkBurst)이 정한다
+    // 브레이크 게이지 최대치. 깎는 양은 튜닝(poiseComboFinish)이 정한다
     const int POISE = 6;
     // 패턴 사이에 쉬는 틱. 체력이 절반 이하면 REST_ANGRY 다
     const int REST = 0.9s;

@@ -327,15 +327,15 @@ bool RunShotEveryHitTest(std::string& reason) {
     return true;
 }
 
-// 세이버 땅 콤보 마지막 타와 표식 격발만 브레이크 게이지를 그 튜닝 양만큼 깎는다. 1·2타, 공중 베기, 대시 베기, 일반 샷, 차지샷은
-// 깎지 않는다. 표식이 걸린 채 맞은 1·2타도 깎지 않고, 3타가 맞은 틱에 3타 몫과 격발 몫이 함께 깎인다
+// 세이버 땅 콤보 마지막 타만 브레이크 게이지를 poiseComboFinish 만큼 깎는다. 1·2타, 공중 베기, 대시 베기, 일반 샷, 차지샷은
+// 깎지 않고, 차지샷을 맞힌 뒤의 3연타도 3타만 poiseComboFinish 를 깎는다
 bool RunPoiseSourcesTest(std::string& reason) {
     loomzero::World world;
     if (!MakeBreakWorld(world, kBreakRoom, BreakBossScript(kBossHp, 0), reason)) {
         return false;
     }
-    if (kTuning.poiseComboFinish <= 0 || kTuning.poiseMarkBurst <= 0 || !kTuning.markBurst) {
-        reason = "검사 배치가 틀렸다: 게이지를 깎는 양이 0 이거나 표식 격발이 꺼져 있다";
+    if (kTuning.poiseComboFinish <= 0) {
+        reason = "검사 배치가 틀렸다: 게이지를 깎는 양이 0 이다";
         return false;
     }
     const loomzero::Player& player = world.PlayerState();
@@ -386,7 +386,7 @@ bool RunPoiseSourcesTest(std::string& reason) {
         reason = "공중 베기나 대시 베기가 게이지를 깎았다";
         return false;
     }
-    // 일반 샷·차지샷: 조금 떨어져 쏘고 다 모아 뗀다. 차지샷은 표식을 건다
+    // 일반 샷·차지샷: 조금 떨어져 쏘고 다 모아 뗀 뒤 차지샷이 맞을 때까지 돌린다
     log.clear();
     PlaceLeftOf(world, 3.0f * kTileSize);
     StepTarget(world, PressShot(), log);
@@ -394,35 +394,35 @@ bool RunPoiseSourcesTest(std::string& reason) {
         StepTarget(world, HoldShot(), log);
     }
     StepTarget(world, Hold(0), log);
-    for (int t = 0; t < kTickLimit && Target(world).markTicks == 0; ++t) {
+    for (int t = 0; t < kTickLimit && !world.Shots().empty(); ++t) {
         StepTarget(world, Hold(0), log);
     }
     Settle(world, log);
-    if (log.size() != 2 || Target(world).markTicks == 0) {
-        reason = "검사 배치가 틀렸다: 일반 샷과 차지샷이 한 번씩 맞혀 표식을 걸지 않았다";
+    if (log.size() != 2) {
+        reason = "검사 배치가 틀렸다: 일반 샷과 차지샷이 한 번씩 맞히지 않았다";
         return false;
     }
     if (log[0].poiseDrop != 0 || log[1].poiseDrop != 0) {
         reason = "일반 샷이나 차지샷이 게이지를 깎았다";
         return false;
     }
-    // 표식 격발: 표식이 걸린 보스에게 땅 3연타. 1·2타는 깎지 않고 표식도 남으며, 3타가 맞은 틱에 3타 몫과 격발 몫이 깎인다
+    // 차지샷을 맞힌 뒤의 땅 3연타: 처음 3연타와 같이 1·2타는 깎지 않고 3타만 poiseComboFinish 를 깎는다
     log.clear();
     PlaceLeftOf(world, 1.0f);
     if (!GroundCombo(world, log, reason)) {
         return false;
     }
     Settle(world, log);
-    const TargetHit* m1 = HitWith(log, "slash1");
-    const TargetHit* m2 = HitWith(log, "slash2");
-    const TargetHit* m3 = HitWith(log, loomzero::kComboFinishTag);
-    if (m1 == nullptr || m2 == nullptr || m3 == nullptr || Target(world).markTicks != 0) {
-        reason = "검사 배치가 틀렸다: 표식이 걸린 보스를 3연타가 모두 맞히지 않았거나 표식이 터지지 않았다";
+    const TargetHit* c1 = HitWith(log, "slash1");
+    const TargetHit* c2 = HitWith(log, "slash2");
+    const TargetHit* c3 = HitWith(log, loomzero::kComboFinishTag);
+    if (c1 == nullptr || c2 == nullptr || c3 == nullptr) {
+        reason = "검사 배치가 틀렸다: 차지샷 뒤 3연타의 세 타가 모두 보스를 맞히지 않았다";
         return false;
     }
-    if (m1->poiseDrop != 0 || m2->poiseDrop != 0 || m3->poiseDrop != kTuning.poiseComboFinish + kTuning.poiseMarkBurst) {
-        reason = "표식이 걸린 보스에게 3연타가 게이지를 1·2타 0, 3타 poiseComboFinish + poiseMarkBurst 로 깎지 않았다: " +
-                 std::to_string(m1->poiseDrop) + ", " + std::to_string(m2->poiseDrop) + ", " + std::to_string(m3->poiseDrop);
+    if (c1->poiseDrop != 0 || c2->poiseDrop != 0 || c3->poiseDrop != kTuning.poiseComboFinish) {
+        reason = "차지샷을 맞힌 뒤 3연타가 게이지를 1·2타 0, 3타 poiseComboFinish 로 깎지 않았다: " + std::to_string(c1->poiseDrop) + ", " +
+                 std::to_string(c2->poiseDrop) + ", " + std::to_string(c3->poiseDrop);
         return false;
     }
     if (Target(world).breakTicks != 0) {
@@ -604,7 +604,7 @@ bool RunBreakRecoverOverlapTest(std::string& reason) {
     return NoRuntimeErrors(world.RuntimeErrors(), reason);
 }
 
-// 게이지가 없는 보스(SetPoise 를 부르지 않음)는 3타·표식 격발에도 브레이크에 빠지지 않고 접촉 피해도 그대로다
+// 게이지가 없는 보스(SetPoise 를 부르지 않음)는 3타에도 브레이크에 빠지지 않고 접촉 피해도 그대로다
 bool RunPoiseNoneTest(std::string& reason) {
     NoHurtHitstop noStop;
     loomzero::World world;
@@ -613,16 +613,6 @@ bool RunPoiseNoneTest(std::string& reason) {
     }
     const loomzero::Player& player = world.PlayerState();
     std::vector<TargetHit> log;
-    // 차지샷으로 표식을 걸어 두고 3연타(3타에 격발)
-    PlaceLeftOf(world, 3.0f * kTileSize);
-    world.Step(PressShot());
-    for (int t = 0; t < kTickLimit && player.charge < 2; ++t) {
-        world.Step(HoldShot());
-    }
-    world.Step(Hold(0));
-    for (int t = 0; t < kTickLimit && Target(world).markTicks == 0; ++t) {
-        world.Step(Hold(0));
-    }
     PlaceLeftOf(world, 1.0f);
     world.ConsumeSfxEvents();
     if (!GroundCombo(world, log, reason)) {
@@ -630,8 +620,8 @@ bool RunPoiseNoneTest(std::string& reason) {
     }
     Settle(world, log);
     const loomzero::Mob& boss = Target(world);
-    if (HitWith(log, loomzero::kComboFinishTag) == nullptr || boss.markTicks != 0) {
-        reason = "검사 배치가 틀렸다: 3타와 표식 격발이 나오지 않았다";
+    if (HitWith(log, loomzero::kComboFinishTag) == nullptr) {
+        reason = "검사 배치가 틀렸다: 3타가 보스를 맞히지 않았다";
         return false;
     }
     if (boss.poiseMax != 0 || boss.poise != 0 || boss.breakTicks != 0 || boss.guardSide != loomzero::GuardSide::All ||

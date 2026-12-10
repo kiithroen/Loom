@@ -86,8 +86,6 @@ SPRITE_GLOW = {
     "ChargedHit": {"W": 3.0, "C": 2.0, "c": 1.5},
     "DeflectHit": {"W": 3.0, "6": 1.5, "5": 1.5},
     "CutHit": {"W": 3.0, "k": 2.0, "r": 1.5},
-    "MarkCorner": {"C": 2.0, "c": 1.5},
-    "MarkBurst": {"W": 3.0, "C": 2.0, "m": 2.0, "M": 2.5},
     "WallSpark": {"W": 3.0, "y": 2.0, "o": 1.5},
     "Torch": {"W": 3.0, "y": 2.0, "o": 1.5},
     "VoltOrb": {"W": 3.0, "y": 2.0, "C": 2.0, "c": 1.5},
@@ -1063,20 +1061,6 @@ def grid_tile_sprites():
 # ---------------------------------------------------------------------------------------------------------------
 # 묶기·내보내기
 
-def mark_sprites():
-    """표식 격발. MarkCorner 는 표식이 걸린 잡몹의 피격 판정 네 귀퉁이에 두는 조준 틀 조각(왼쪽 위·오른쪽 위·왼쪽 아래·오른쪽 아래 순)이고,
-    MarkBurst 는 세이버에 터진 표식의 불꽃 세 프레임이다. 버스터(청록)로 걸고 세이버(박하색)로 터뜨리므로 두 색을 섞는다."""
-    top_left = ["CCCccc", "CC....", "C.....", "C.....", "c.....", "c....."]
-    corners = []
-    for flip_x, flip_y in ((False, False), (True, False), (False, True), (True, True)):
-        rows = [r[::-1] if flip_x else r for r in top_left]
-        corners.append(grid_from(rows[::-1] if flip_y else rows))
-    return {
-        "MarkCorner": corners,
-        "MarkBurst": [burst(odd(17), 2.0, 3.2, 8.0, i, "C", "m", "M", 71) for i in range(3)],
-    }
-
-
 def cut_sprites():
     """베어 지운 적 탄의 불꽃(적 탄 색, 세 프레임)이다. 위아래·좌우가 같다."""
     return {"CutHit": [burst(odd(7), 0.8, 1.2, 3.0, i, "k", "r", "r", 61) for i in range(3)]}
@@ -1117,7 +1101,6 @@ def all_sprites():
     groups.update(torch_sprites())
     # 뒤에 붙여 앞 스프라이트의 자리를 바꾸지 않는다
     groups.update(cut_sprites())
-    groups.update(mark_sprites())
     groups.update(crumble_sprites())
     groups.update(breakable_sprites())
     groups.update(volt_sprites())

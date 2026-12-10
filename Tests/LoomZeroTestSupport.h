@@ -1210,7 +1210,7 @@ using loomzero::DamageSource;
 using loomzero::DummyFire;
 
 // MutableTuning 을 쓰는 시험이 끝나면 파일 값(LoadedTuning)으로 되돌리는 보호 객체. 튜닝 저장소는 프로세스 전체가 공유하므로
-// 시험이 값을 남기지 않게 한다. 기능 토글(justDash·markBurst)을 바꾸는 시험도 이것을 든다
+// 시험이 값을 남기지 않게 한다. 기능 토글(justDash)을 바꾸는 시험도 이것을 든다
 struct TuningGuard {
     TuningGuard() = default;
     TuningGuard(const TuningGuard&) = delete;
@@ -1394,8 +1394,6 @@ void RunLoomZeroPracticeTests(int& passed, int& failed);
 void RunLoomZeroPresentationTests(int& passed, int& failed);
 // LoomZero 지우기·저스트 대시 테스트
 void RunLoomZeroDodgeTests(int& passed, int& failed);
-// LoomZero 표식·충전 테스트
-void RunLoomZeroMarkTests(int& passed, int& failed);
 // LoomZero 기믹(움직이는 발판) 테스트
 void RunLoomZeroGimmickTests(int& passed, int& failed);
 // LoomZero 보스 피격 규칙(샷 간격·브레이크 게이지) 테스트

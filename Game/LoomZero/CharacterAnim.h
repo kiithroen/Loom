@@ -52,11 +52,8 @@ inline constexpr std::string_view kAttackBox = "attack";
 // 피격 상자 이름(플레이어·잡몹 시트 공통, 없어도 된다). 공격 상자와 같이 같은 이름 이벤트가 있는 프레임에서만 켜지고,
 // 켜진 프레임에서는 기본 피격 판정(플레이어는 튜닝 크기 상자, 잡몹은 몸통)을 갈음한다(World::PlayerHurtBox·MobHurtBox)
 inline constexpr std::string_view kHurtBox = "hurtbox";
-// 세이버 땅 콤보의 마지막 타(3타) 태그. 이 베기가 잡몹을 맞히면 브레이크 게이지를 깎고 표식을 터뜨린다
+// 세이버 땅 콤보의 마지막 타(3타) 태그. 이 베기가 잡몹을 맞히면 브레이크 게이지를 깎는다
 inline constexpr std::string_view kComboFinishTag = "slash3";
-// 세이버 땅 콤보의 1·2타 태그. 이 베기가 표식이 남은 잡몹을 맞히면 표식을 터뜨리지 않고 남은 틱을 markHoldTicks 까지 늘린다
-inline constexpr std::array<std::string_view, 2> kComboLeadTags{"slash1", "slash2"};
-inline bool IsComboLeadTag(std::string_view tag) { return tag == kComboLeadTags[0] || tag == kComboLeadTags[1]; }
 
 // dir 의 *.json 을 read 로 읽어 플레이어와 SpawnGlyphs 의 스크립트(시트가 없는 것으로 표시한 스크립트는 뺀다)마다 시트 하나씩 그 순서로 out 에 채운다. 다른 JSON 은 읽지 않는다.
 // 플레이어 시트는 PlayerAnimTag 가 고르는 태그와 베기 태그(slash1·slash2·slash3·airslash·dashslash·wallslash),

@@ -1,4 +1,4 @@
-// LoomZero 지우기·저스트 대시 테스트: 세이버로 적 탄 지우기와 Hard 탄 튕김, 탄 종류, 저스트 대시의 창·쿨다운·연쇄·토글
+// LoomZero 지우기·저스트 대시 테스트: 세이버로 적 탄 지우기와 Hard 탄 튕김, 탄 종류, 저스트 대시의 창·쿨다운·연쇄·토글과 성공 뒤 충전 없음
 
 #include "LoomZeroTestSupport.h"
 
@@ -1331,6 +1331,101 @@ bool RunJustDashSpikeTest(std::string& reason) {
     return NoRuntimeErrors(world.RuntimeErrors(), reason);
 }
 
+// --- 저스트 대시와 충전 ---
+
+// 샷 키를 누르거나 뗀 틱에 나간 샷. 앞에 잡몹이 있으면 샷이 낸 틱에 맞고 사라질 수 있으므로 샷 수 대신 소리로 센다
+struct ShotSfxCount {
+    int normal = 0;   // Shot 소리(일반 샷)
+    int charged = 0;  // ChargedShot 소리(차지샷)
+};
+
+ShotSfxCount StepShotSfx(loomzero::World& world, const loomzero::Input& input) {
+    const std::vector<loomzero::Sfx> ev = StepSfx(world, input);
+    return {CountSfx(ev, loomzero::Sfx::Shot), CountSfx(ev, loomzero::Sfx::ChargedShot)};
+}
+
+// 저스트 대시 성공 뒤 충전을 보는 시험의 모습
+struct DodgeCharge {
+    int chargeBefore = 0;                  // 성공 직전 버스터 충전 단계
+    std::vector<loomzero::Sfx> eventSfx;  // 성공 히트스톱이 끝난 첫 틱에 난 효과음
+};
+
+// 저스트 대시 시험 배치에서 적 탄을 한 발 쏘게 하고 샷 키를 누르지 않은 채 대시로 맞서 저스트 대시에 성공한 뒤, 성공 히트스톱 동안
+// 충전이 그대로이고 샷이 나가지 않는지 보며 히트스톱이 끝난 첫 틱까지 돌린다
+bool DodgeForCharge(loomzero::World& world, ShooterOrder& order, DodgeCharge& out, std::string& reason) {
+    order.velocity = kDodgeShotVelocity;
+    order.damage = 1;
+    FireStep(world, order);
+    if (world.EnemyShots().size() != 1) {
+        reason = "검사 배치가 틀렸다: 잡몹이 적 탄을 한 발 쏘지 않았다";
+        return false;
+    }
+    const loomzero::EnemyShot fired = world.EnemyShots().front();
+    PlaceHurtBoxLeftOf(world, fired.x - fired.radius, DodgeApproachGap());
+    DodgeContact c;
+    if (!DashUntilContact(world, c, reason)) {
+        return false;
+    }
+    const loomzero::Player& player = world.PlayerState();
+    if (CountSfx(c.sfx, loomzero::Sfx::Dodge) != 1 || c.hp != kTuning.playerMaxHp || world.HitstopTicks() == 0) {
+        reason = "검사 배치가 틀렸다: 대시가 적 탄에 닿아 저스트 대시에 성공하지 않았다: " + SfxList(c.sfx);
+        return false;
+    }
+    out.chargeBefore = c.chargeBefore;
+    const int frozen = player.charge;
+    for (int t = 0; t < kTickLimit && world.HitstopTicks() > 0; ++t) {
+        const ShotSfxCount frozenShots = StepShotSfx(world, Hold(0));
+        if (player.charge != frozen || frozenShots.normal != 0 || frozenShots.charged != 0) {
+            reason = "저스트 대시 성공 히트스톱 동안 충전 단계가 바뀌었거나 샷이 나갔다";
+            return false;
+        }
+    }
+    out.eventSfx = StepSfx(world, Hold(0));
+    return true;
+}
+
+// 충전이 없을 때의 모습: 히트스톱이 끝난 첫 틱에 충전 완료 소리가 없고(한 틱 안에 쥐었다 버리지도 않았다), 기다려도 충전이 0 이며,
+// 누른 샷 키는 일반 샷 한 발이다
+bool NoBankedCharge(loomzero::World& world, const DodgeCharge& dc, const std::string& what, std::string& reason) {
+    const loomzero::Player& player = world.PlayerState();
+    if (CountSfx(dc.eventSfx, loomzero::Sfx::ChargeReady) != 0) {
+        reason = what + ": 저스트 대시에 성공한 뒤 히트스톱이 끝난 첫 틱에 충전 완료 소리가 났다: " + SfxList(dc.eventSfx);
+        return false;
+    }
+    for (int t = 0; t <= kStayTicks; ++t) {
+        if (player.charge != 0 || !world.Shots().empty()) {
+            reason = what + ": 저스트 대시에 성공한 뒤 충전을 쥐었거나 샷이 나갔다 (충전 " + std::to_string(player.charge) + ")";
+            return false;
+        }
+        world.Step(Hold(0));
+    }
+    const ShotSfxCount press = StepShotSfx(world, PressShot());
+    if (press.normal != 1 || press.charged != 0 || player.muzzleCharged) {
+        reason = what + ": 누른 샷 키가 일반 샷 한 발이 아니다 (차지샷 " + std::to_string(press.charged) + ")";
+        return false;
+    }
+    return NoRuntimeErrors(world.RuntimeErrors(), reason);
+}
+
+// 저스트 대시 성공은 무적·히트스톱·연출만 주고 버스터 충전은 주지 않는다. 샷 키를 누르지 않은 채 성공하면 히트스톱이 끝난 뒤에도
+// 충전 완료 소리와 충전이 없고, 다음에 누른 샷 키는 일반 샷 한 발이다
+bool RunJustDashNoChargeTest(std::string& reason) {
+    ShooterOrder order;
+    loomzero::World world;
+    if (!SetUpJustDash(world, order, 0, reason)) {
+        return false;
+    }
+    DodgeCharge dc;
+    if (!DodgeForCharge(world, order, dc, reason)) {
+        return false;
+    }
+    if (dc.chargeBefore != 0) {
+        reason = "검사 배치가 틀렸다: 샷 키를 누르지 않았는데 성공 직전 충전이 있다";
+        return false;
+    }
+    return NoBankedCharge(world, dc, "저스트 대시 성공", reason);
+}
+
 }  // namespace
 
 void RunLoomZeroDodgeTests(int& passed, int& failed) {
@@ -1347,4 +1442,5 @@ void RunLoomZeroDodgeTests(int& passed, int& failed) {
     RunTest("LoomZero/just_dash_close", RunJustDashCloseTest, passed, failed);
     RunTest("LoomZero/just_dash_toggle", RunJustDashToggleTest, passed, failed);
     RunTest("LoomZero/just_dash_spike", RunJustDashSpikeTest, passed, failed);
+    RunTest("LoomZero/just_dash_no_charge", RunJustDashNoChargeTest, passed, failed);
 }

@@ -18,7 +18,7 @@ struct Rgba {
 };
 
 inline constexpr int kWidth = 256;
-inline constexpr int kHeight = 243;
+inline constexpr int kHeight = 203;
 
 inline constexpr Sprite kShot[2] = {{2, 2, 14, 5}, {18, 2, 14, 5}};
 inline constexpr Sprite kChargedShot[2] = {{34, 2, 27, 19}, {63, 2, 27, 19}};
@@ -45,15 +45,13 @@ inline constexpr Sprite kShutterRim{57, 162, 12, 2};
 inline constexpr Sprite kShutterRimLocked{71, 162, 12, 2};
 inline constexpr Sprite kTorch[3] = {{85, 162, 7, 14}, {94, 162, 7, 14}, {103, 162, 7, 14}};
 inline constexpr Sprite kCutHit[3] = {{112, 162, 13, 13}, {127, 162, 13, 13}, {142, 162, 13, 13}};
-inline constexpr Sprite kMarkCorner[4] = {{157, 162, 6, 6}, {165, 162, 6, 6}, {173, 162, 6, 6}, {181, 162, 6, 6}};
-inline constexpr Sprite kMarkBurst[3] = {{189, 162, 29, 29}, {220, 162, 29, 29}, {2, 193, 29, 29}};
-inline constexpr Sprite kCrumbleLeft{35, 195, 16, 8};
-inline constexpr Sprite kCrumbleMid{57, 195, 16, 8};
-inline constexpr Sprite kCrumbleRight{79, 195, 16, 8};
-inline constexpr Sprite kBreakableWall{101, 195, 16, 16};
-inline constexpr Sprite kVoltOrb[2] = {{121, 193, 15, 15}, {138, 193, 15, 15}};
-inline constexpr Sprite kVoltSpark[2] = {{155, 193, 15, 11}, {172, 193, 15, 11}};
-inline constexpr Sprite kSteam[4] = {{189, 193, 17, 17}, {208, 193, 17, 17}, {227, 193, 17, 17}, {2, 224, 17, 17}};
+inline constexpr Sprite kCrumbleLeft{159, 164, 16, 8};
+inline constexpr Sprite kCrumbleMid{181, 164, 16, 8};
+inline constexpr Sprite kCrumbleRight{203, 164, 16, 8};
+inline constexpr Sprite kBreakableWall{225, 164, 16, 16};
+inline constexpr Sprite kVoltOrb[2] = {{2, 184, 15, 15}, {19, 184, 15, 15}};
+inline constexpr Sprite kVoltSpark[2] = {{36, 184, 15, 11}, {53, 184, 15, 11}};
+inline constexpr Sprite kSteam[4] = {{70, 184, 17, 17}, {89, 184, 17, 17}, {108, 184, 17, 17}, {127, 184, 17, 17}};
 
 namespace palette {
 inline constexpr Rgba kOutline{13, 11, 20, 255};

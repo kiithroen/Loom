@@ -532,11 +532,8 @@ bool RunDamageLogTest(std::string& reason) {
     if (!only(DamageSource::ChargedShot, kTuning.chargedShotDamage, "차지샷")) {
         return false;
     }
-    // 베기: 한 번 베면 한 번 기록되고 피해는 그 베기의 피해다. 차지샷이 건 표식이 다 지난 뒤에 벤다(격발의 Mark 기록은 mark_burst 가 본다)
+    // 베기: 한 번 베면 한 번 기록되고 피해는 그 베기의 피해다
     for (int t = 0; t < kStayTicks; ++t) {
-        world.Step(Hold(0));
-    }
-    for (int t = 0; t < kTickLimit && (*world.Mobs().begin()).markTicks > 0; ++t) {
         world.Step(Hold(0));
     }
     world.ClearDamageLog();

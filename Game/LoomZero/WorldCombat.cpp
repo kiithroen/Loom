@@ -82,7 +82,6 @@ bool World::OutOfView(float x, float y, float radius) const {
 // 잡몹 스크립트에 Guarded(Shot·ChargedShot)를 보낸다. 튕김 불꽃은 All 막기면 닿은 자리, Front 막기면 방패 면(보는 쪽 피격 판정 끝)에 둔다. 튕긴 샷은 잡몹을 더 맞히지 않는다.
 // Front 막기로 튕기면 땅의 그 잡몹을 샷이 날아가던 쪽으로 민다(Mob::pushTicks, 차지샷은 더 오래). 미는 동안에도 막기는 그대로다.
 // 맞히거나 튕기면 닿은 자리에 불꽃을 남기고, 차지샷이 맞히면 히트스톱과 약한 흔들림을 건다(일반 샷은 걸지 않는다). 보스도 잡몹과 같이 맞는다.
-// 차지샷에 맞고 살아남은 잡몹에는 표식을 건다(기능 토글 markBurst).
 // 장갑 잡몹은 맞는 부위(MobHurtRegion)가 피격 판정을 갈음하고, 맞는 부위와 겹치지 않은 채 몸통에 닿은 샷은 피해 없이 닿은 자리에 튕김 불꽃을 남기고
 // 튕겨 나간다(막기처럼 뒤쪽 위로, Guarded 이벤트는 없다). 맞는 부위가 몸통과 겹치면 맞는 부위가 먼저다.
 // 쓰러진 잡몹 칸은 샷을 다 돈 뒤 Compact 로 걷어 낸다
@@ -131,11 +130,7 @@ void World::MoveShots() {
                         feedback_.AddShake(kTuning.shakeLightPx, kTuning.shakeLightTicks);
                     }
                     feedback_.AddHitSpark(hurt, shot.x, shot.y, shot.charged ? HitSparkKind::ChargedShot : HitSparkKind::Shot, dir);
-                    const bool died = HitMob(m, shot.damage, shot.charged ? DamageSource::ChargedShot : DamageSource::Shot);
-                    if (!died && shot.charged && kTuning.markBurst) {
-                        mobs_[m].markTicks = kTuning.markTicks;
-                    }
-                    killed = died || killed;
+                    killed = HitMob(m, shot.damage, shot.charged ? DamageSource::ChargedShot : DamageSource::Shot) || killed;
                     gone = true;
                 }
                 break;
@@ -173,13 +168,12 @@ void World::MoveEnemyShots() {
 
 // 베기 상자와 잡몹 피격 판정(MobHurtBox)이 겹치면 맞는다. 상자들은 지난 틱 끝에 그린 프레임으로 잰다(자리는 이번 틱 물리 뒤 몸통 기준). 쓰러진 잡몹 칸은 다 돈 뒤 Compact 로 걷어 낸다.
 // 맞은 잡몹은 인스턴스 번호로 적어 두어 같은 베기의 다음 프레임에서 다시 맞지 않는다. 맞힐 때마다 불꽃을 남기고 베기 피해에 비례한
-// 히트스톱을 건다. 표식이 남은 잡몹은 땅 콤보 3타(kComboFinishTag)면 베기 피해 뒤 표식을 터뜨리고(MarkBurst), 1·2타(kComboLeadTags)면
-// 살아남았을 때 남은 틱을 markHoldTicks 까지 늘리며, 공중·대시·벽 베기는 건드리지 않는다. 잡몹보다 먼저 상자에 닿은 적 탄을 지운다.
+// 히트스톱을 건다. 잡몹보다 먼저 상자에 닿은 적 탄을 지운다.
 // 피해가 있는 베기는 잡몹보다 먼저 상자에 닿은 Solid 기믹에 기믹 표 순서로 Struck(Slash)을 보낸다. 같은 베기는 기믹마다 한 번(인스턴스 번호로 적는다)이고,
 // 닿은 자리에 세이버 불꽃과 세이버 명중 소리를 낸다(히트스톱은 걸지 않는다).
-// 잡몹의 Front 막기가 막는 베기(GuardBlocksSlash)는 피해·히트스톱·표식 격발 없이 방패 면(보는 쪽 피격 판정 끝)에 튕김 불꽃과 튕김 소리를 내고
+// 잡몹의 Front 막기가 막는 베기(GuardBlocksSlash)는 피해·히트스톱 없이 방패 면(보는 쪽 피격 판정 끝)에 튕김 불꽃과 튕김 소리를 내고
 // 잡몹 스크립트에 Guarded(Slash)를 보낸다. 맞은 잡몹과 같이 인스턴스 번호를 적으므로 한 베기는 한 번만 막히고 이벤트도 한 번 간다.
-// 땅 콤보 마지막 타(kComboFinishTag)는 맞고 살아남은 잡몹의 브레이크 게이지를 깎는다(표식 격발이 깎는 것은 MarkBurst 가 한다).
+// 땅 콤보 마지막 타(kComboFinishTag)는 맞고 살아남은 잡몹의 브레이크 게이지를 깎는다.
 // 장갑 잡몹은 맞는 부위(MobHurtRegion)와 겹칠 때만 맞고, 맞는 부위가 없거나 겹치지 않으면 막지도 적어 두지도 않고 지나간다(피해·불꽃 없음)
 void World::PlayerAttack() {
     Player& p = player_;
@@ -227,16 +221,9 @@ void World::PlayerAttack() {
         feedback_.AddHitSpark(hurt, (std::max(Left(box), Left(hurt)) + std::min(Right(box), Right(hurt))) * 0.5f, overlapY,
                               HitSparkKind::Saber, p.body.facing);
         feedback_.Hitstop(kTuning.saberHitstopTicks + p.swing.damage / kTuning.saberHitstopDamagePerTick);
-        const bool marked = mobs_[i].markTicks > 0;
-        const bool finish = p.swing.tag == kComboFinishTag;
-        bool died = HitMob(i, p.swing.damage, DamageSource::Saber);
-        if (!died && finish) {
+        const bool died = HitMob(i, p.swing.damage, DamageSource::Saber);
+        if (!died && p.swing.tag == kComboFinishTag) {
             DamagePoise(mobs_[i], kTuning.poiseComboFinish);
-        }
-        if (marked && finish) {
-            died = MarkBurst(i, hurt, died);
-        } else if (marked && !died && IsComboLeadTag(p.swing.tag)) {
-            mobs_[i].markTicks = std::max(mobs_[i].markTicks, kTuning.markHoldTicks);
         }
         killed = died || killed;
     }
@@ -255,24 +242,6 @@ bool World::GuardBlocksShot(const Mob& mob, const Shot& shot) {
 bool World::GuardBlocksSlash(const Mob& mob) const {
     return mob.guarded && mob.guardSide == GuardSide::Front &&
            (player_.body.x - mob.body.x) * static_cast<float>(mob.body.facing) > 0.0f;
-}
-
-// 불꽃은 피격 판정 가운데에 플레이어가 보는 쪽을 보고 남는다. 쓰러진 잡몹 칸(died)은 걷기 전이라도 건드리지 않는다.
-// 격발 피해에도 살아남으면 브레이크 게이지를 poiseMarkBurst 만큼 깎는다
-bool World::MarkBurst(size_t index, const HitBox& hurt, bool died) {
-    feedback_.AddHitSpark(hurt, hurt.x, hurt.y, HitSparkKind::MarkBurst, player_.body.facing);
-    feedback_.EmitSfx(Sfx::MarkBurst);
-    feedback_.Hitstop(kTuning.markBurstHitstopTicks);
-    feedback_.AddShake(kTuning.shakeLightPx, kTuning.shakeLightTicks);
-    if (died) {
-        return true;
-    }
-    mobs_[index].markTicks = 0;
-    if (HitMob(index, kTuning.markBurstDamage, DamageSource::Mark)) {
-        return true;
-    }
-    DamagePoise(mobs_[index], kTuning.poiseMarkBurst);
-    return false;
 }
 
 void World::DamagePoise(Mob& mob, int amount) {
@@ -336,10 +305,7 @@ bool World::HitMob(size_t index, int damage, DamageSource source) {
     }
     mob.flashTicks = kTuning.hitFlashTicks;
     if (mob.hp > 0) {
-        // 표식 격발은 MarkBurst 소리를 따로 내므로 명중 소리를 더하지 않는다
-        if (source != DamageSource::Mark) {
-            feedback_.EmitSfx(source == DamageSource::Saber || source == DamageSource::Debug ? Sfx::SaberHit : Sfx::ShotHit);
-        }
+        feedback_.EmitSfx(source == DamageSource::Saber || source == DamageSource::Debug ? Sfx::SaberHit : Sfx::ShotHit);
         return false;
     }
     KillMob(index);

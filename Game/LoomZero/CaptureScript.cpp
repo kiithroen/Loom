@@ -83,7 +83,6 @@ StepBefore StepBefore::Take(const loomzero::World& world) {
     b.explosions = world.Explosions().size();
     b.dodgeInvuln = player.dodgeInvulnTicks;
     b.charged = std::count_if(world.Shots().begin(), world.Shots().end(), [](const loomzero::Shot& s) { return s.charged; });
-    b.mark = FirstMob(world) != nullptr ? FirstMob(world)->markTicks : 0;
     for (const loomzero::Mob& mob : world.Mobs()) {
         b.flash += mob.flashTicks;
     }
@@ -263,7 +262,6 @@ void SceneHost::Register(loom::Host& host) {
     host.Property("ChargedShotsBeforeStep", [this]() -> int64_t {
         return before_ ? before_->charged : StepBefore::Take(world_).charged;
     });
-    host.Property("MarkBeforeStep", [this]() -> int64_t { return before_ ? before_->mark : StepBefore::Take(world_).mark; });
     host.Property("StepHit", [this]() { return events_.hit; });
     host.Property("StepKilled", [this]() { return events_.killed; });
     host.Property("ScrollShot", [this]() {
@@ -446,13 +444,12 @@ void SceneHost::Register(loom::Host& host) {
         return shot != nullptr ? static_cast<int64_t>(shot->kind) : -1;
     });
 
-    // 지금 방의 첫 살아 있는 잡몹(FirstMobPresent 는 그런 잡몹이 있는지). 없으면 FirstMobHp·FirstMobMarkTicks 는 -1, FirstMobGuarded 는 false, FirstMobHurtGap 은 큰 값이다.
+    // 지금 방의 첫 살아 있는 잡몹(FirstMobPresent 는 그런 잡몹이 있는지). 없으면 FirstMobHp 는 -1, FirstMobGuarded 는 false, FirstMobHurtGap 은 큰 값이다.
     // FirstMobHurtGap 은 첫 잡몹 피격 판정 왼쪽 끝에서 플레이어 몸통 오른쪽 끝까지의 틈(픽셀, 겹치면 음수)이다.
     // ScriptMobGap(script) 은 이름이 script 인 잡몹(여럿이면 마지막으로 찾은 것)의 몸통 왼쪽 끝에서 플레이어 몸통 오른쪽 끝까지의 틈이고,
     // 그런 잡몹이 없으면 아주 작은 값(-1e9)이다
     host.Property("FirstMobPresent", [this]() { return FirstMob(world_) != nullptr; });
     host.Property("FirstMobHp", [this]() -> int64_t { return FirstMob(world_) != nullptr ? FirstMob(world_)->hp : -1; });
-    host.Property("FirstMobMarkTicks", [this]() -> int64_t { return FirstMob(world_) != nullptr ? FirstMob(world_)->markTicks : -1; });
     host.Property("FirstMobGuarded", [this]() { return FirstMob(world_) != nullptr && FirstMob(world_)->guarded; });
     host.Property("FirstMobHurtGap", [this]() -> double {
         const loomzero::Mob* mob = FirstMob(world_);
@@ -513,8 +510,7 @@ void SceneHost::Register(loom::Host& host) {
         return world_.FindBoss() != nullptr && loomzero::World::PunishWarning(*world_.FindBoss());
     });
 
-    // 효과음. Sfx 는 게임의 효과음 enum 과 같은 멤버다. StepSfxCount 는 지난 Step 에 난 sfx 효과음 수다(Step 마다 대기열을 비워 센다).
-    // StepMarkDamage 는 지난 Step 에 표식 격발 피해 기록이 났는지다
+    // 효과음. Sfx 는 게임의 효과음 enum 과 같은 멤버다. StepSfxCount 는 지난 Step 에 난 sfx 효과음 수다(Step 마다 대기열을 비워 센다)
     loom::HostEnum sfxEnum{"Sfx", {}};
     for (int i = 0; i < loomzero::kSfxCount; ++i) {
         sfxEnum.members.emplace_back(loomzero::SfxName(static_cast<loomzero::Sfx>(i)), i);
@@ -522,12 +518,6 @@ void SceneHost::Register(loom::Host& host) {
     host.AddEnum(std::move(sfxEnum));
     host.Bind("StepSfxCount(sfx)", [this](int64_t sfx) -> int64_t {
         return std::count(sfx_.begin(), sfx_.end(), static_cast<loomzero::Sfx>(sfx));
-    });
-    host.Property("StepMarkDamage", [this]() {
-        const std::vector<loomzero::DamageRecord>& log = world_.DamageLog();
-        return std::any_of(log.begin(), log.end(), [this](const loomzero::DamageRecord& r) {
-            return r.source == loomzero::DamageSource::Mark && r.tick == world_.TickCount();
-        });
     });
 
     // 튜닝. 필드는 tuning.json 표(TuningGroups)의 필드 이름으로 찾고(표 순서 첫 일치), 종류가 다르거나 없는 이름은 런타임 오류다.

@@ -65,8 +65,8 @@ struct PracticeSettings {
     float dummySpreadDeg = 20.0f;
 };
 
-// 잡몹 피해의 출처(피해 기록). Mark 는 세이버에 터진 표식의 추가 피해다
-enum class DamageSource { Shot, ChargedShot, Saber, Mark, Debug };
+// 잡몹 피해의 출처(피해 기록)
+enum class DamageSource { Shot, ChargedShot, Saber, Debug };
 
 #ifdef LOOM_DEV
 // 잡몹 피해 기록 한 건(개발 구성 전용, DPS 계기판). mobInstance 는 맞은 잡몹의 인스턴스 번호다
@@ -358,7 +358,7 @@ private:
     // 마지막 다시 시작 자리에서 체력을 채운 플레이어로 시작한다. 잡몹·기믹·샷·적 탄·폭발을 지우고 그 방의 기믹을 처음 자리에, 범위 안 스폰 지점에서
     // 잡몹을 새로 띄운다
     void Respawn();
-    // 잡몹 번쩍임·표식·보스 샷 간격·브레이크와 연출 효과(Feedback::StepEffects)의 남은 틱을 줄인다. 브레이크가 끝나면 게이지를 채운다
+    // 잡몹 번쩍임·보스 샷 간격·브레이크와 연출 효과(Feedback::StepEffects)의 남은 틱을 줄인다. 브레이크가 끝나면 게이지를 채운다
     void UpdateEffects();
     // 로직 카메라가 플레이어 몸통 가운데(선행 오프셋·고정 구역 포함)를 한 틱 따라가게 한다(CameraRig::Update)
     void UpdateCamera() { camera_.Update(CurrentRoom(), player_.body.x, player_.body.y); }
@@ -424,9 +424,6 @@ private:
     bool GuardBlocksSlash(const Mob& mob) const;
     // 막기가 샷·베기를 막았다: 막기 번쩍임 틱을 걸고 잡몹 스크립트에 Guarded(kind) 이벤트를 보낸다(다음 틱 스크립트 단계에서 처리된다)
     void GuardHit(Mob& mob, StrikeKind kind);
-    // 세이버에 맞은 표식 잡몹 index 의 표식을 터뜨린다. 격발 불꽃·소리·히트스톱·약한 흔들림을 내고, 베기에 쓰러지지 않았으면(died 가 거짓)
-    // 표식을 지우고 markBurstDamage 를 출처 Mark 로 준다. 잡몹이 쓰러져 있으면(베기에든 격발에든) 참이다
-    bool MarkBurst(size_t index, const HitBox& hurt, bool died);
     // 잡몹의 브레이크 게이지를 amount 만큼 깎는다. 게이지가 없거나(poiseMax 0) 브레이크 중이면 아무것도 하지 않는다. 0 이 되면 breakTicks 로
     // 브레이크에 빠지고 브레이크 소리를 내며 잡몹 스크립트에 Broken 이벤트를 보낸다(다음 틱 스크립트 단계에서 처리된다)
     void DamagePoise(Mob& mob, int amount);

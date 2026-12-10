@@ -72,17 +72,9 @@ struct Tuning {
     int justDashCooldownTicks;
     int justDashInvulnTicks;
     int justDashHitstopTicks;
-    // 표식 격발(기능 토글 markBurst). 차지샷이 맞히고 살아남은 잡몹에 markTicks 틱 동안 표식을 건다(다시 맞히면 처음부터 다시 센다).
-    // 표식이 남은 잡몹을 땅 콤보 3타(kComboFinishTag)가 맞히면 표식이 터져 markBurstHitstopTicks 히트스톱을 걸고, 베기에 쓰러지지 않았으면
-    // markBurstDamage 를 더 준다. 1·2타가 맞히면 터지지 않고 남은 틱을 markHoldTicks 까지 늘려 콤보를 끝낼 동안 표식이 남게 한다
-    int markTicks;
-    int markHoldTicks;
-    int markBurstDamage;
-    int markBurstHitstopTicks;
-    // 브레이크 게이지. 세이버 땅 콤보 마지막 타가 poiseComboFinish, 표식 격발이 poiseMarkBurst 만큼 깎는다(스크립트 DamagePoise 도 깎는다).
+    // 브레이크 게이지. 세이버 땅 콤보 마지막 타가 poiseComboFinish 만큼 깎는다(스크립트 DamagePoise 도 깎는다).
     // 0 이 되면 breakTicks 틱 동안 브레이크이고, 그 마지막 breakWarnTicks 틱 동안 깜빡여 끝나기 전을 알린다
     int poiseComboFinish;
-    int poiseMarkBurst;
     int breakTicks;
     int breakWarnTicks;
     // 확정 딜 타임(OpenPunishWindow)이 끝나기 전 punishWarnTicks 틱 동안은 숨 고르기 김을 끊어 접촉 피해가 곧 돌아오는 것을 알린다
@@ -102,14 +94,14 @@ struct Tuning {
     int wallSlideDustInterval;
     float landDustSpeed;
     // 히트스톱(월드를 멈추는 틱). 세이버가 잡몹을 맞히면 saberHitstopTicks + 베기 피해 ÷ saberHitstopDamagePerTick(나머지 버림), 차지샷이 맞히면
-    // chargedShotHitstopTicks, 표식이 터지면 markBurstHitstopTicks, 플레이어가 맞거나 가시에 쓰러지면 hurtHitstopTicks, 보스가 쓰러지면 bossDefeatHitstopTicks 다.
+    // chargedShotHitstopTicks, 플레이어가 맞거나 가시에 쓰러지면 hurtHitstopTicks, 보스가 쓰러지면 bossDefeatHitstopTicks 다.
     // 일반 샷은 멈추지 않는다. 겹치면 긴 쪽을 쓴다
     int saberHitstopTicks;
     int saberHitstopDamagePerTick;
     int chargedShotHitstopTicks;
     int hurtHitstopTicks;
     int bossDefeatHitstopTicks;
-    // 화면 흔들림 세기(캔버스 픽셀)와 길이(틱). 약: 차지샷 명중과 표식 격발, 중: 플레이어 피격(가시 포함), 강: 보스 처치
+    // 화면 흔들림 세기(캔버스 픽셀)와 길이(틱). 약: 차지샷 명중, 중: 플레이어 피격(가시 포함), 강: 보스 처치
     float shakeLightPx;
     int shakeLightTicks;
     float shakeMediumPx;
@@ -131,8 +123,6 @@ struct Tuning {
     // 기능 토글(차별점). justDash: 켜면 대시를 시작한 직후 짧은 창 동안 적에게 맞지 않고, 그 창에 적 탄·잡몹이 겹치면 성공한다
     // (World::CheckPlayerHits). 끄면 대시는 보통대로 맞는다
     bool justDash;
-    // markBurst: 켜면 차지샷이 맞힌 잡몹에 표식을 걸고, 표식이 남은 잡몹을 땅 콤보 3타가 맞히면 터져 추가 피해를 준다. 끄면 표식을 걸지 않는다
-    bool markBurst;
 };
 
 // 실행 중 바꿀 수 있는 튜닝 저장소. 읽는 쪽은 kTuning 을 그대로 읽고, 쓰는 쪽은 LoadTuning 과 디버그 패널뿐이다(테스트는 되돌리는 보호 객체로만 쓴다).

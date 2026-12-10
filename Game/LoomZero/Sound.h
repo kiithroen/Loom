@@ -6,7 +6,7 @@
 namespace loomzero {
 
 // 한 번 나는 효과음. 값이 오디오 재생기의 효과음 칸 번호이고, 스크립트에는 같은 이름의 호스트 enum Sfx 로 보인다(멤버 이름은 SfxName).
-// 동작에 딸린 소리(점프·대시·샷·적 탄·충전 완료)는 호스트 동사가, 판정으로 생기는 소리(명중·튕김·탄 지우기·저스트 대시·표식 격발·폭발·피격·착지·문)는 World 가 내고,
+// 동작에 딸린 소리(점프·대시·샷·적 탄·충전 완료)는 호스트 동사가, 판정으로 생기는 소리(명중·튕김·탄 지우기·저스트 대시·폭발·피격·착지·문)는 World 가 내고,
 // 스크립트가 골라야 하는 소리(베기 종류)는 스크립트가 PlaySfx 로 낸다
 enum class Sfx : uint8_t {
     Jump,
@@ -22,7 +22,6 @@ enum class Sfx : uint8_t {
     Deflect,
     Cut,
     Dodge,
-    MarkBurst,
     Explode,
     BossExplode,
     EnemyShot,

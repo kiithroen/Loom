@@ -31,8 +31,7 @@ constexpr std::array<int, 3> kDpsWindows = {1, 5, 15};
 static_assert(kDpsWindows.back() * framework::kTickRate <= kDamageLogTicks, "DPS 창은 피해 기록 길이 안이어야 한다");
 
 // DamageSource 값 순서 그대로다(DPS 계기판이 값을 칸 번호로 쓴다)
-constexpr std::array<DamageSource, 5> kSources = {DamageSource::Shot, DamageSource::ChargedShot, DamageSource::Saber, DamageSource::Mark,
-                                                  DamageSource::Debug};
+constexpr std::array<DamageSource, 4> kSources = {DamageSource::Shot, DamageSource::ChargedShot, DamageSource::Saber, DamageSource::Debug};
 
 const char* SourceName(DamageSource source) {
     switch (source) {
@@ -42,8 +41,6 @@ const char* SourceName(DamageSource source) {
             return "ChargedShot";
         case DamageSource::Saber:
             return "Saber";
-        case DamageSource::Mark:
-            return "Mark";
         case DamageSource::Debug:
             return "Debug";
     }

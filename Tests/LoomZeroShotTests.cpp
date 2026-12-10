@@ -1,4 +1,5 @@
-// LoomZero 문 전환·샷·피격 테스트: 문 전환과 카메라, 샷·차지샷·머즐, 샷이 잡몹·벽·문과 만나는 경우, 플레이어 피격·죽음·다시 시작, 구덩이, 세로로 긴 방, 화면 밖 정리
+// LoomZero 문 전환·샷·피격 테스트: 문 전환과 카메라, 샷·차지샷·머즐, 샷이 잡몹·벽·문과 만나는 경우, 플레이어 피격·죽음·다시 시작, 구덩이, 세로로 긴 방, 화면 밖 정리,
+// 베기·밀려남 중에 누른 샷 키의 충전
 
 #include "LoomZeroTestSupport.h"
 
@@ -1401,6 +1402,237 @@ bool RunShotVerticalCullTest(std::string& reason) {
     return NoRuntimeErrors(world.RuntimeErrors(), reason);
 }
 
+// --- 누름을 받지 않는 상태의 샷 충전 ---
+
+// 플레이어 스크립트의 지금 상태 이름
+std::string PlayerScriptState(loomzero::World& world) {
+    const loom::Scheduler* sched = world.ScriptScheduler();
+    return sched == nullptr ? std::string() : std::string(sched->StateNameOf(world.PlayerState().instance));
+}
+
+// 샷 키를 누르고 충전이 다 찰 때까지 누르고 있다가 뗀 모습. 틱 수는 누른 틱을 1 로 센다
+struct ChargeRun {
+    std::string pressState;            // 누르기 전 플레이어 스크립트 상태
+    bool pressFired = false;           // 누른 틱에 일반 샷이 나갔는지(샷 수가 늘었다)
+    std::vector<loomzero::Sfx> pressSfx;  // 누른 틱에 난 효과음
+    int toStart = -1;                  // 충전이 1(모으는 중)이 된 틱
+    int toFull = -1;                   // 충전이 2(다 모음)가 된 틱
+    bool releasedCharged = false;      // 뗀 틱에 차지샷이 나가고(ChargedShot 소리, 차지 머즐 플래시) 충전이 풀렸는지
+};
+
+// 지금 틱부터 샷 키를 누르고 충전이 2 가 될 때까지 누르고 있다가 뗀다. 충전은 0 에서 1 을 거쳐 2 로만 올라가야 한다
+bool HoldShotUntilFull(loomzero::World& world, ChargeRun& out, std::string& reason) {
+    const loomzero::Player& player = world.PlayerState();
+    out.pressState = PlayerScriptState(world);
+    const size_t shots = world.Shots().size();
+    out.pressSfx = StepSfx(world, PressShot());
+    out.pressFired = world.Shots().size() > shots;
+    int last = 0;
+    for (int t = 1; t <= kTickLimit; ++t) {
+        if (t > 1) {
+            world.Step(HoldShot());
+        }
+        if (player.charge < last || player.charge > last + 1) {
+            reason = "샷 키를 누르고 있는 동안 충전이 0, 1, 2 차례로 오르지 않았다 (" + std::to_string(t) + " 틱째 " + std::to_string(last) + " 에서 " +
+                     std::to_string(player.charge) + ")";
+            return false;
+        }
+        if (player.charge == 1 && out.toStart < 0) {
+            out.toStart = t;
+        }
+        last = player.charge;
+        if (player.charge == 2) {
+            out.toFull = t;
+            break;
+        }
+    }
+    if (out.toFull < 0) {
+        reason = "샷 키를 누르고 있어도 충전이 다 차지 않았다 (누른 상태 " + out.pressState + ")";
+        return false;
+    }
+    // 차지샷은 앞에 잡몹이 있으면 낸 틱에 맞고 사라지므로 샷 수 대신 소리와 머즐 플래시로 본다
+    const std::vector<loomzero::Sfx> ev = StepSfx(world, Hold(0));
+    out.releasedCharged = CountSfx(ev, loomzero::Sfx::ChargedShot) == 1 && player.muzzleTick == world.TickCount() && player.muzzleCharged &&
+                          player.charge == 0;
+    return true;
+}
+
+// 충전이 서서 누른 기준과 같은 틱에 1·2 가 되고 뗀 틱에 차지샷이 나갔는지
+bool SameChargeTiming(const ChargeRun& run, const ChargeRun& base, const std::string& what, std::string& reason) {
+    if (run.toStart != base.toStart || run.toFull != base.toFull || !run.releasedCharged) {
+        reason = what + ": 누른 틱부터 센 충전이 서서 누른 것과 같은 틱에 1·2 가 되지 않았거나 뗀 틱에 차지샷이 나가지 않았다 (1: " +
+                 std::to_string(run.toStart) + "/" + std::to_string(base.toStart) + ", 2: " + std::to_string(run.toFull) + "/" +
+                 std::to_string(base.toFull) + ")";
+        return false;
+    }
+    return true;
+}
+
+// 베기·밀려남처럼 샷 누름을 받지 않는 상태에서 누른 샷 키도 누르고 있으면 그 틱부터 충전을 센다. 스크립트 충전 상수는 옮겨 적지 않고
+// 같은 방에서 서서 누른 기준과 충전이 1·2 가 되는 틱 수를 견준다. 이벤트로 새 상태에 들어간 틱은 update 가 돌지 않아 셈이 한 틱 밀리므로
+// 충전하는 동안 공격 누름 같은 입력은 섞지 않는다. 그동안 일어나는 상태 전환(베기 끝, 착지)은 이벤트로 일어나지 않아 셈을 건너뛰지 않는다
+//  (가) 서서 누르면 그 틱에 일반 샷과 Shot 소리가 나고, 누르고 있으면 차서 뗀 틱에 차지샷이 나간다(기준)
+//  (나) 베기 상자가 켜진 틱에 누르면 그 틱에 일반 샷도 Shot 소리도 없고, 충전은 기준과 같은 틱에 찬다
+//  (다) 베기가 끝나 IsSwinging 이 거짓이 된 바로 다음 틱(스크립트는 아직 베기 상태다)에 누르면 기준과 같은 틱에 찬다
+bool RunShotChargeSlashTest(std::string& reason) {
+    ChargeRun base;
+    {
+        loomzero::World world;
+        if (!MakeSlashWorld(world, kFlatRoom, reason) || !StepUntilGrounded(world, Hold(0))) {
+            reason = reason.empty() ? "검사 배치가 틀렸다: 바닥에 서지 않았다" : reason;
+            return false;
+        }
+        if (!HoldShotUntilFull(world, base, reason)) {
+            return false;
+        }
+        if (!base.pressFired || CountSfx(base.pressSfx, loomzero::Sfx::Shot) != 1 || !base.releasedCharged || base.toStart < 1 ||
+            base.toFull <= base.toStart) {
+            reason = "서서 누른 샷 키가 그 틱에 일반 샷과 Shot 소리를 내지 않았거나, 누르고 있어도 모으는 중을 거쳐 차서 차지샷이 나가지 않았다: " +
+                     SfxList(base.pressSfx);
+            return false;
+        }
+        if (!NoRuntimeErrors(world.RuntimeErrors(), reason)) {
+            return false;
+        }
+    }
+    // (나) 베기 상자가 켜진 틱
+    {
+        loomzero::World world;
+        if (!MakeSlashWorld(world, kFlatRoom, reason) || !StepUntilGrounded(world, Hold(0))) {
+            reason = reason.empty() ? "검사 배치가 틀렸다: 바닥에 서지 않았다" : reason;
+            return false;
+        }
+        world.Step(PressAttack());
+        loomzero::HitBox box;
+        for (int t = 0; t < kTickLimit && world.IsSwinging() && !world.PlayerAttackBox(box); ++t) {
+            world.Step(Hold(0));
+        }
+        if (!world.PlayerAttackBox(box)) {
+            reason = "검사 배치가 틀렸다: 베기 상자가 켜지지 않았다";
+            return false;
+        }
+        ChargeRun run;
+        if (!HoldShotUntilFull(world, run, reason)) {
+            return false;
+        }
+        if (run.pressState != "Slash1") {
+            reason = "검사 배치가 틀렸다: 베기 상자가 켜진 틱에 스크립트가 Slash1 이 아니다 (" + run.pressState + ")";
+            return false;
+        }
+        if (run.pressFired || CountSfx(run.pressSfx, loomzero::Sfx::Shot) != 0) {
+            reason = "베는 도중에 누른 샷 키가 그 틱에 일반 샷이나 Shot 소리를 냈다: " + SfxList(run.pressSfx);
+            return false;
+        }
+        if (!SameChargeTiming(run, base, "베는 도중에 누른 샷 키", reason) || !NoRuntimeErrors(world.RuntimeErrors(), reason)) {
+            return false;
+        }
+    }
+    // (다) 베기가 끝난 바로 다음 틱
+    loomzero::World world;
+    if (!MakeSlashWorld(world, kFlatRoom, reason) || !StepUntilGrounded(world, Hold(0))) {
+        reason = reason.empty() ? "검사 배치가 틀렸다: 바닥에 서지 않았다" : reason;
+        return false;
+    }
+    world.Step(PressAttack());
+    for (int t = 0; t < kTickLimit && world.IsSwinging(); ++t) {
+        world.Step(Hold(0));
+    }
+    if (world.IsSwinging()) {
+        reason = "검사 배치가 틀렸다: 베기가 끝나지 않았다";
+        return false;
+    }
+    ChargeRun run;
+    if (!HoldShotUntilFull(world, run, reason)) {
+        return false;
+    }
+    if (run.pressState != "Slash1") {
+        reason = "검사 배치가 틀렸다: 베기가 끝난 다음 틱에 스크립트가 이미 Slash1 을 나갔다 (" + run.pressState + ")";
+        return false;
+    }
+    return SameChargeTiming(run, base, "베기가 끝난 바로 다음 틱에 누른 샷 키", reason) && NoRuntimeErrors(world.RuntimeErrors(), reason);
+}
+
+// 맞고 밀려나는 동안(스크립트 Hurt) 누른 샷 키는 일반 샷 없이 그 틱부터 충전을 센다. 서서 누른 기준과 같은 틱에 1·2 가 되고 뗀 틱에 차지샷이
+// 나간다(밀려남이 끝나 공중으로 가는 전환과 착지도 셈을 건너뛰지 않는다). 접촉 피해를 주는 잡몹의 왼쪽 끝에 조금 겹쳐 맞고(밀려난 뒤
+// 무적이 끝나도 다시 닿지 않는다), 스크립트가 Hurt 에 들어간 뒤 아직 밀려나는 틱에 누른다
+bool RunShotChargeHurtTest(std::string& reason) {
+    ChargeRun base;
+    {
+        ShooterOrder order;
+        loomzero::World world;
+        if (!SetUpJustDash(world, order, 1, reason) || !HoldShotUntilFull(world, base, reason)) {
+            return false;
+        }
+    }
+    ShooterOrder order;
+    loomzero::World world;
+    if (!SetUpJustDash(world, order, 1, reason)) {
+        return false;
+    }
+    const loomzero::Player& player = world.PlayerState();
+    PlaceHurtBoxLeftOf(world, Left((*world.Mobs().begin()).body), -2.0f);
+    world.Step(Hold(0));
+    if (player.hp != kTuning.playerMaxHp - 1 || player.hurtTicks <= 0) {
+        reason = "검사 배치가 틀렸다: 잡몹에 겹쳤는데 맞지 않았다";
+        return false;
+    }
+    // 맞음 이벤트는 피격 히트스톱이 끝난 뒤 스크립트 틱에서 받으므로 스크립트가 Hurt 에 들어갈 때까지 돌린다
+    for (int t = 0; t < kTickLimit && (world.HitstopTicks() > 0 || PlayerScriptState(world) != "Hurt") && player.hurtTicks > 0; ++t) {
+        world.Step(Hold(0));
+    }
+    const int hp = player.hp;
+    ChargeRun run;
+    if (player.hurtTicks <= 0 || !HoldShotUntilFull(world, run, reason)) {
+        reason = reason.empty() ? "검사 배치가 틀렸다: 스크립트가 Hurt 에 들어가기 전에 밀려남이 끝났다" : reason;
+        return false;
+    }
+    if (run.pressState != "Hurt" || player.hp != hp) {
+        reason = "검사 배치가 틀렸다: 누른 틱에 스크립트가 Hurt 가 아니었거나 충전하는 동안 또 맞았다 (" + run.pressState + ")";
+        return false;
+    }
+    if (run.pressFired || CountSfx(run.pressSfx, loomzero::Sfx::Shot) != 0) {
+        reason = "밀려나는 동안 누른 샷 키가 그 틱에 일반 샷이나 Shot 소리를 냈다: " + SfxList(run.pressSfx);
+        return false;
+    }
+    return SameChargeTiming(run, base, "밀려나는 동안 누른 샷 키", reason) && NoRuntimeErrors(world.RuntimeErrors(), reason);
+}
+
+// 샷 키를 누른 입력(shotPressed)만 있고 누르고 있음(shotHeld)이 없으면 그 틱에 일반 샷은 나가지만 충전은 세지 않는다. 서서 누르고 있을 때
+// 다 차는 틱 수보다 넉넉히 기다려도 충전은 0 이고 차지샷도 없다
+bool RunShotPressWithoutHoldTest(std::string& reason) {
+    loomzero::World world;
+    if (!MakeSlashWorld(world, kFlatRoom, reason) || !StepUntilGrounded(world, Hold(0))) {
+        reason = reason.empty() ? "검사 배치가 틀렸다: 바닥에 서지 않았다" : reason;
+        return false;
+    }
+    const loomzero::Player& player = world.PlayerState();
+    loomzero::Input press = Hold(0);
+    press.shotPressed = true;
+    const size_t shots = world.Shots().size();
+    const std::vector<loomzero::Sfx> ev = StepSfx(world, press);
+    if (world.Shots().size() != shots + 1 || CountSfx(ev, loomzero::Sfx::Shot) != 1) {
+        reason = "누르고 있음 없이 누른 샷 키가 그 틱에 일반 샷을 내지 않았다: " + SfxList(ev);
+        return false;
+    }
+    // 기준: 같은 방에서 서서 누르고 있을 때 다 차는 틱 수
+    ChargeRun base;
+    {
+        loomzero::World ref;
+        if (!MakeSlashWorld(ref, kFlatRoom, reason) || !StepUntilGrounded(ref, Hold(0)) || !HoldShotUntilFull(ref, base, reason)) {
+            reason = reason.empty() ? "검사 배치가 틀렸다: 기준 충전을 재지 못했다" : reason;
+            return false;
+        }
+    }
+    for (int t = 0; t < base.toFull + kStayTicks; ++t) {
+        if (player.charge != 0 || ChargedShots(world) != 0) {
+            reason = "누르고 있음 없이 누른 샷 키가 충전을 세었다 (" + std::to_string(t) + " 틱 뒤 충전 " + std::to_string(player.charge) + ")";
+            return false;
+        }
+        world.Step(Hold(0));
+    }
+    return NoRuntimeErrors(world.RuntimeErrors(), reason);
+}
+
 }  // namespace
 
 void RunLoomZeroShotTests(int& passed, int& failed) {
@@ -1424,4 +1656,7 @@ void RunLoomZeroShotTests(int& passed, int& failed) {
     RunTest("LoomZero/tall_door_transition", RunTallDoorTransitionTest, passed, failed);
     RunTest("LoomZero/vertical_cull", RunVerticalCullTest, passed, failed);
     RunTest("LoomZero/shot_vertical_cull", RunShotVerticalCullTest, passed, failed);
+    RunTest("LoomZero/shot_charge_slash", RunShotChargeSlashTest, passed, failed);
+    RunTest("LoomZero/shot_charge_hurt", RunShotChargeHurtTest, passed, failed);
+    RunTest("LoomZero/shot_press_without_hold", RunShotPressWithoutHoldTest, passed, failed);
 }

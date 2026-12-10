@@ -28,7 +28,6 @@ struct StepBefore {
     size_t explosions = 0;
     int dodgeInvuln = 0;
     std::ptrdiff_t charged = 0;  // 화면의 차지샷 수
-    int mark = 0;                // 첫 잡몹의 표식 남은 틱(잡몹이 없으면 0)
     int flash = 0;               // 잡몹 번쩍임 남은 틱의 합
 
     static StepBefore Take(const loomzero::World& world);

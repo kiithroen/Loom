@@ -1,6 +1,6 @@
 // justdash 장면: 고정한 작은 방(Rooms/JustDash.txt)의 표적(Dummy)이 FIRE_INTERVAL 틱마다 플레이어 쪽으로 곧은 탄(샷 속도의 절반)을 쏜다. 땅에 선 채
 // 적 탄 앞끝과 피격 판정 앞끝 사이가 NEAR_REACH 안에 오면 탄 쪽으로 대시해 회피 창 안에 겹치게 하고(성공), 성공 무적·대시·창 간격이 다 끝난 뒤에는
-// LATE_REACH 안에 오면 바로 대시해 창이 지난 뒤 겹치게 한다(맞음). 저스트 대시를 켜고 표식 격발은 끈다.
+// LATE_REACH 안에 오면 바로 대시해 창이 지난 뒤 겹치게 한다(맞음). 저스트 대시를 켠다.
 // 첫 대시 틱, 성공한 틱(판정 테두리), 히트스톱 가운데, 히트스톱이 끝난 틱부터 GHOST_OFFSETS 틱 뒤(잔상과 성공 무적 반짝임), 둘째 대시 틱과 그 창이
 // 닫힌 틱, 맞은 틱(판정 테두리)을 찍는다. 잔상 장끼리의 간격을 4로 나눈 나머지가 2라서 4틱 주기 성공 무적 반짝임이 켜진 장과 꺼진 장이 함께 나온다.
 // 라벨은 틱, 남은 회피 창, 남은 성공 무적, 남은 히트스톱, 적 탄 수, 체력, 버스터 충전 단계, 화면의 샷 수, 움직임 표식이다.
@@ -24,7 +24,6 @@ script JustDash
         enter
         {
             SetTuningBool("justDash", true);
-            SetTuningBool("markBurst", false);
             SetDummyFire(DummyFire.Straight);
             SetDummyFireInterval(FIRE_INTERVAL);
             SetDummyShotSpeed(TuningFloat("shotSpeed") * 0.5);

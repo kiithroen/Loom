@@ -103,7 +103,6 @@ struct Mob {
     int spawnPoint = -1;     // 띄운 방 스폰 지점의 인덱스
     int hp = 1;              // 스크립트가 SetHp 로 정한다. 0 이하가 되면 쓰러진다
     int flashTicks = 0;      // 맞고 번쩍이는 남은 틱(그리기용)
-    int markTicks = 0;       // 차지샷이 건 표식의 남은 틱. 0 이면 표식이 없다. 효과 틱이 줄이고 땅 콤보 3타에 맞으면 터져 0 이 된다
     int maxHp = 1;           // SetHp 가 hp 와 함께 정한다(보스 체력 칸, 페이즈 조건, 금 그림)
     int contactDamage = 0;   // 플레이어와 겹치면 주는 피해. 스크립트가 SetContactDamage 로 정한다
     bool boss = false;       // 보스 스폰에서 띄웠는지. 보스는 화면 밖으로 나가도 지우지 않는다

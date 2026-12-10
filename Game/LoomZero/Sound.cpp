@@ -118,7 +118,6 @@ const char* SfxName(Sfx sfx) {
         case Sfx::Deflect: return "Deflect";
         case Sfx::Cut: return "Cut";
         case Sfx::Dodge: return "Dodge";
-        case Sfx::MarkBurst: return "MarkBurst";
         case Sfx::Explode: return "Explode";
         case Sfx::BossExplode: return "BossExplode";
         case Sfx::EnemyShot: return "EnemyShot";
@@ -191,13 +190,6 @@ std::vector<float> SfxSamples(Sfx sfx) {
             MixInto(out, HeldNoise(0.10f, 1, 1.4f), 0.25f);
             return Scaled(out, 0.65f);
         }
-        case Sfx::MarkBurst: {
-            // 표식 격발: 묵직하게 터지는 잡음과 내려가는 쓸림 위에 높은 두 음을 얹어 일반 명중과 갈리게 한다
-            std::vector<float> out = Scaled(HeldNoise(0.16f, 3, 1.3f), 0.4f);
-            MixInto(out, synth::Sweep(0.18f, 520.0f, 90.0f, 0.5f, true, 1.3f), 0.35f);
-            MixInto(out, synth::Notes({{88, 0.04f}, {95, 0.12f}}, 0.25f, 1.0f), 0.25f);
-            return Scaled(out, 0.8f);
-        }
         case Sfx::Explode: {
             std::vector<float> out = Scaled(HeldNoise(0.38f, 6, 1.0f), 0.65f);
             MixInto(out, synth::Sweep(0.30f, 260.0f, 45.0f, 0.5f, true, 1.2f), 0.35f);
@@ -234,7 +226,7 @@ std::vector<float> SfxSamples(Sfx sfx) {
             return Scaled(out, 0.5f);
         }
         case Sfx::PoiseBreak: {
-            // 브레이크: 무겁게 깨지는 잡음과 길게 떨어지는 낮은 쓸림 위에 내려가는 두 음을 이어 표식 격발보다 크고 길게 낸다
+            // 브레이크: 무겁게 깨지는 잡음과 길게 떨어지는 낮은 쓸림 위에 내려가는 두 음을 이어 명중보다 크고 길게 낸다
             std::vector<float> out = Scaled(HeldNoise(0.30f, 4, 1.1f), 0.45f);
             MixInto(out, synth::Sweep(0.36f, 700.0f, 60.0f, 0.5f, true, 1.0f), 0.3f);
             MixInto(out, synth::Notes({{79, 0.06f}, {67, 0.16f}}, 0.25f, 1.0f), 0.25f, SampleCount(0.04f));

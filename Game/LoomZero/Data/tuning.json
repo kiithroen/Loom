@@ -61,15 +61,8 @@
     "justDashInvulnTicks": 30,
     "justDashHitstopTicks": 6
   },
-  "markBurst": {
-    "markTicks": 180,
-    "markHoldTicks": 30,
-    "markBurstDamage": 6,
-    "markBurstHitstopTicks": 6
-  },
   "boss": {
     "poiseComboFinish": 3,
-    "poiseMarkBurst": 3,
     "breakTicks": 120,
     "breakWarnTicks": 36,
     "punishWarnTicks": 20
@@ -114,7 +107,6 @@
     "respawnTicks": 90
   },
   "features": {
-    "justDash": true,
-    "markBurst": true
+    "justDash": true
   }
 }

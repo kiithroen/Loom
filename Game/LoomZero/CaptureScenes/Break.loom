@@ -1,12 +1,11 @@
 // break 장면: 고정한 작은 방(Rooms/Break.txt)에서 무적과 잡몹 무적을 켜(보스 체력이 줄지 않는다) 실제 VoltHunter 스크립트(보스 1)와 싸운다.
 // 등장 연출이 끝나 게이지가 달리면 일반 샷을 매 틱 새로 눌러 TAP_SHOTS 발 이상 쏘고(샷은 발사 간격마다 한 발씩 나가고 모두 보스를 맞는다),
-// 다 모은 차지샷으로 표식을 건 뒤 보스에게 다가가 땅 3연타를 되풀이한다(표식이 남은 채 3타가 맞으면 격발한다. 보스가 물러나 격발 전에 표식이
-// 꺼지면 다시 건다). 브레이크에 빠져도 예고가 켜질 때까지 계속 베고(러시),
+// 보스에게 다가가 땅 3연타를 되풀이한다(3타가 맞을 때마다 게이지가 깎인다). 브레이크에 빠져도 예고가 켜질 때까지 계속 베고(러시),
 // 예고부터는 손을 놓고 회복을 기다린다.
 // 찍는 때는 연타의 두 번째 샷이 나간 틱(앞 샷과 발사 간격만큼 벌어진 두 발), 연타 샷이 처음 보스를 맞힌 틱, 브레이크에 빠진 틱(판정 테두리와 함께)과
 // RUSH_AFTER 틱 뒤, 예고가 켜진 틱과 BLINK_HALF 틱 뒤(깜빡임의 두 모습), 회복한 틱과 MOVE_AFTER 틱 뒤다. 라벨은 틱, 보스 게이지/최대치, 남은 브레이크 틱,
 // 예고 중이면 W, 화면의 플레이어 샷 수, 보스 애니메이션 태그다.
-// TICK_LIMIT 안에 연타 샷이 발사 간격(shotFireInterval)보다 촘촘히 나가거나 한 발이라도 보스를 맞히지 않거나, 표식 격발·브레이크(게이지 0)·예고·
+// TICK_LIMIT 안에 연타 샷이 발사 간격(shotFireInterval)보다 촘촘히 나가거나 한 발이라도 보스를 맞히지 않거나, 브레이크(게이지 0)·예고·
 // 회복(게이지가 다 참)이 나오지 않거나, 브레이크가 breakTicks 보다 짧거나,
 // 브레이크 중(Broken 을 받은 다음 틱부터, 히트스톱으로 멈춘 틱은 빼고) 보스가 비틀거리지(stagger, 그 전에는 떨어지는 air 만) 않거나, 회복 뒤 MOVE_AFTER 틱 안에 거리 맞추기(기본 태그)로 다시
 // 움직이지(가만히 선 플레이어와의 가로 거리가 바뀌지) 않으면 실패다
@@ -24,7 +23,6 @@ script Break
 
     int _tapFired = 0;         // 연타 동안 나간 일반 샷 수(Shot 소리)
     bool _tapDone = false;     // 연타를 멈추고 기억한 샷까지 다 날아가 사라졌는지
-    int _burstTick = -1;       // 표식이 처음 격발한 틱(MarkBurst 소리)
 
     initial state Run
     {
@@ -32,7 +30,6 @@ script Break
         {
             SetGodMode(true);
             SetMobsInvincible(true);
-            SetTuningBool("markBurst", true);
             track
             {
                 Monitor();
@@ -92,10 +89,6 @@ script Break
                     firstHitTick = Tick;
                 }
             }
-            if (StepSfxCount(Sfx.MarkBurst) > 0 && _burstTick < 0)
-            {
-                _burstTick = Tick;
-            }
             if (brk > 0 && lastBreak <= 0 && breakTick < 0)
             {
                 breakTick = Tick;
@@ -136,7 +129,6 @@ script Break
         }
         Check("연타 샷이 발사 간격마다 나감", _tapFired >= TAP_SHOTS && minFireGap == TuningInt("shotFireInterval"));
         Check("연타 샷이 매 발 보스를 맞힘", _tapDone && tapHits == _tapFired && tapDeflects == 0);
-        Check("표식 격발", _burstTick >= 0);
         Check("게이지가 0 이 되어 브레이크에 빠짐", breakTick >= 0 && brokeAtZero);
         Check("브레이크 중 보스가 비틀거림", breakTick >= 0 && staggered && !unsteady);
         Check("예고가 켜짐", warnTick >= 0);
@@ -148,8 +140,8 @@ script Break
     }
 
     // 게이지가 달리면 일반 샷이 TAP_SHOTS 발 나갈 때까지 매 틱 새로 누르고(누르고 있지 않아 모이지 않는다), 발사 간격 안에 누른 기억한 한 발까지
-    // 나가 화면의 샷이 다 사라지면 연타를 끝낸다. 표식을 걸고(MarkBoss) 브레이크 예고가 켜질 때까지 3연타를 되풀이하며, 격발 전에 표식이 꺼지면
-    // 베기 사이에 다시 건다. 예고부터는 아무것도 누르지 않는다
+    // 나가 화면의 샷이 다 사라지면 연타를 끝낸다. 이어 브레이크 예고가 켜질 때까지 보스에게 다가가 3연타를 되풀이하고, 예고부터는 아무것도
+    // 누르지 않는다
     void Bot()
     {
         wait until BossPoiseMax > 0;
@@ -163,19 +155,13 @@ script Break
         int stopTick = Tick;
         wait until (Tick >= stopTick + TuningInt("shotFireInterval") && ShotCount == 0) || Tick >= TICK_LIMIT;
         _tapDone = true;
-        MarkBoss();
         string pressedFor = "";
         while (!BossBreakWarning && Tick < TICK_LIMIT)
         {
             ClearInput();
             int toward = BossGapX < 0.0 ? -1 : 1;
             string tag = SwingTag;
-            if (_burstTick < 0 && FirstMobMarkTicks <= 0 && !IsSwinging && HitstopTicks == 0)
-            {
-                MarkBoss();
-                pressedFor = "";
-            }
-            else if (IsSwinging)
+            if (IsSwinging)
             {
                 // 1타·2타 중에 한 번씩 다시 눌러 다음 타로 잇는다(히트스톱 중 입력은 버려지므로 풀린 틱에 누른다)
                 if ((tag == "slash1" || tag == "slash2") && tag != pressedFor && HitstopTicks == 0)
@@ -196,27 +182,5 @@ script Break
             wait 1;
         }
         ClearInput();
-    }
-
-    // 보스에 표식이 걸릴 때까지 다 모은 차지샷을 쏜다(보스가 뛰어 피하면 다시 모은다)
-    void MarkBoss()
-    {
-        while (FirstMobMarkTicks <= 0 && Tick < TICK_LIMIT)
-        {
-            ClearInput();
-            Press(Button.Shot);
-            Hold(Button.Shot);
-            wait 1;
-            while (PlayerCharge < 2 && Tick < TICK_LIMIT)
-            {
-                ClearInput();
-                Hold(Button.Shot);
-                wait 1;
-            }
-            // 뗀 입력이 한 번 Step 에 들어가야 차지샷이 나간다
-            ClearInput();
-            wait 1;
-            wait until ChargedShotCount == 0 || Tick >= TICK_LIMIT;
-        }
     }
 }

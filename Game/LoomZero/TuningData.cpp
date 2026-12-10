@@ -86,16 +86,9 @@ constexpr TuningField kJustDash[] = {
     IntField("justDashInvulnTicks", &Tuning::justDashInvulnTicks),
     IntField("justDashHitstopTicks", &Tuning::justDashHitstopTicks),
 };
-constexpr TuningField kMarkBurst[] = {
-    IntField("markTicks", &Tuning::markTicks),
-    IntField("markHoldTicks", &Tuning::markHoldTicks),
-    IntField("markBurstDamage", &Tuning::markBurstDamage),
-    IntField("markBurstHitstopTicks", &Tuning::markBurstHitstopTicks),
-};
 // 브레이크가 0 틱이면 게이지가 빈 채로 남으므로 breakTicks 는 1 이상이다
 constexpr TuningField kBoss[] = {
     IntField("poiseComboFinish", &Tuning::poiseComboFinish),
-    IntField("poiseMarkBurst", &Tuning::poiseMarkBurst),
     IntField("breakTicks", &Tuning::breakTicks, 1),
     IntField("breakWarnTicks", &Tuning::breakWarnTicks),
     IntField("punishWarnTicks", &Tuning::punishWarnTicks),
@@ -143,7 +136,6 @@ constexpr TuningField kPlayer[] = {
 };
 constexpr TuningField kFeatures[] = {
     BoolField("justDash", &Tuning::justDash),
-    BoolField("markBurst", &Tuning::markBurst),
 };
 
 constexpr TuningField kGuard[] = {
@@ -163,7 +155,6 @@ constexpr TuningGroup kGroups[] = {
     {"shots", kShots},
     {"guard", kGuard},
     {"justDash", kJustDash},
-    {"markBurst", kMarkBurst},
     {"boss", kBoss},
     {"effects", kEffects},
     {"dust", kDust},
