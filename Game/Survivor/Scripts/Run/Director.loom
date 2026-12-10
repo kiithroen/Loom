@@ -1,12 +1,61 @@
-// 웨이브 시간표와 런 규칙. 물결마다 트랙 하나다. 시작 시각은 런 시간(RunTicks)으로 기다리므로 핫 리로드로 다시 띄워도 시간표가 맞는다.
-// 엘리트가 주기적으로 오고, 보스가 나온 뒤 클리어 시각까지 버티면 런을 클리어로 끝낸다
+// 웨이브 시간표와 런 규칙. 물결마다 트랙 하나다. 스폰 시각은 런 시간(RunTicks)에서만 계산하므로 핫 리로드로 다시 띄워도 시간표가 밀리거나
+// 겹치지 않는다. 엘리트가 주기적으로 오고, 보스가 나온 뒤 클리어 시각까지 버티면 런을 클리어로 끝낸다
 
-const int SOFT_CAP = 250;  // 이보다 많으면 상시 물결을 쉰다
+const int SOFT_CAP = 250;  // 이보다 많으면 상한을 보는 물결을 쉰다
+const int FIRST_TICK = 1;  // 런 첫 틱. 스크립트가 처음 돌 때 RunTicks 는 1 이다
 const int ELITE_START = 90s;
 const int ELITE_GAP = 60s;
 const int BOSS_TIME = 240s;
 const int CLEAR_TIME = 300s;
 const int BANNER = 2.5s;
+
+// 군체 물결. start 부터 gap 마다 kind 적을 base + RunTicks / growth 마리씩 스폰 고리에 띄운다
+record RingWave
+{
+    int kind;
+    int start;
+    int gap;
+    int base;
+    int growth;
+    bool capped;  // 적이 SOFT_CAP 이상이면 그 칸을 쉰다
+}
+
+// 상시 박쥐: 시간이 갈수록 한 번에 더 많이
+const RingWave BATS = { kind = EnemyKind.Bat, start = FIRST_TICK, gap = 1s, base = 3, growth = 20s, capped = true };
+const RingWave ZOMBIES = { kind = EnemyKind.Zombie, start = 30s, gap = 3s, base = 2, growth = 60s, capped = true };
+// 해골 투척병은 멈춰 서서 뼈를 던진다(종류 표 원거리 공격이라 스크립트가 없다)
+const RingWave SKELETONS = { kind = EnemyKind.Skeleton, start = 45s, gap = 5s, base = 1, growth = 90s, capped = true };
+const RingWave BRUTES = { kind = EnemyKind.Brute, start = 120s, gap = 10s, base = 1, growth = 120s, capped = false };
+
+// 포위 무리(Encircle.loom)가 주기적으로 둘러싼 뒤 덮친다. 상한을 보지 않는다
+const int ENCIRCLE_START = 60s;
+const int ENCIRCLE_GAP = 20s;
+const int ENCIRCLE_COUNT = 30;
+
+// start 부터 gap 마다 놓인 스폰 칸 가운데 지금(RunTicks) 이후 첫 칸의 시각. 지금이 칸이면 지금이다
+int NextSlot(int start, int gap)
+{
+    if (RunTicks <= start)
+    {
+        return start;
+    }
+    return start + (RunTicks - start + gap - 1) / gap * gap;
+}
+
+// 군체 물결 하나를 끝없이 돌린다
+void Wave(RingWave wave)
+{
+    int next = NextSlot(wave.start, wave.gap);
+    while (true)
+    {
+        wait until RunTicks >= next;
+        if (!wave.capped || EnemyCount < SOFT_CAP)
+        {
+            SpawnRing(wave.kind, wave.base + RunTicks / wave.growth);
+        }
+        next += wave.gap;
+    }
+}
 
 script Director
 {
@@ -14,75 +63,45 @@ script Director
     {
         enter
         {
-            // 상시 박쥐: 시간이 갈수록 한 번에 더 많이
             track
             {
+                Wave(BATS);
+            }
+            track
+            {
+                Wave(ZOMBIES);
+            }
+            track
+            {
+                Wave(SKELETONS);
+            }
+            // 포위 무리
+            track
+            {
+                int next = NextSlot(ENCIRCLE_START, ENCIRCLE_GAP);
                 while (true)
                 {
-                    if (EnemyCount < SOFT_CAP)
-                    {
-                        SpawnRing(EnemyKind.Bat, 3 + RunTicks / 20s);
-                    }
-                    wait 1s;
+                    wait until RunTicks >= next;
+                    SpawnSquad("Encircle", EnemyKind.Bat, ENCIRCLE_COUNT);
+                    next += ENCIRCLE_GAP;
                 }
             }
-            // 좀비 물결
             track
             {
-                wait until RunTicks >= 30s;
-                while (true)
-                {
-                    if (EnemyCount < SOFT_CAP)
-                    {
-                        SpawnRing(EnemyKind.Zombie, 2 + RunTicks / 60s);
-                    }
-                    wait 3s;
-                }
-            }
-            // 해골 투척병 물결. 멈춰 서서 뼈를 던진다(종류 표 원거리 공격이라 스크립트가 없다)
-            track
-            {
-                wait until RunTicks >= 45s;
-                while (true)
-                {
-                    if (EnemyCount < SOFT_CAP)
-                    {
-                        SpawnRing(EnemyKind.Skeleton, 1 + RunTicks / 90s);
-                    }
-                    wait 5s;
-                }
-            }
-            // 포위 무리가 주기적으로 둘러싼 뒤 덮친다(Encircle.loom). 상한을 보지 않는다
-            track
-            {
-                wait until RunTicks >= 60s;
-                while (true)
-                {
-                    SpawnSquad("Encircle", EnemyKind.Bat, 30);
-                    wait 20s;
-                }
-            }
-            // 덩치 물결
-            track
-            {
-                wait until RunTicks >= 120s;
-                while (true)
-                {
-                    SpawnRing(EnemyKind.Brute, 1 + RunTicks / 120s);
-                    wait 10s;
-                }
+                Wave(BRUTES);
             }
             // 엘리트 돌격 기사(Charger.loom). 쓰러뜨리면 보물 상자를 떨어뜨린다. 보스가 나오면 그친다
             track
             {
-                wait until RunTicks >= ELITE_START;
-                while (RunTicks < BOSS_TIME)
+                int next = NextSlot(ELITE_START, ELITE_GAP);
+                while (next < BOSS_TIME)
                 {
+                    wait until RunTicks >= next;
                     if (SpawnScriptedEnemy("Charger", EnemyKind.Knight, RandomRingPos()))
                     {
                         Announce("A knight approaches", BANNER);
                     }
-                    wait ELITE_GAP;
+                    next += ELITE_GAP;
                 }
             }
             // 보스(Lich.loom)
