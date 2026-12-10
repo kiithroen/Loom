@@ -11,22 +11,11 @@ script Charger
 
     vec2 _dir = vec2(1.0, 0.0);
 
-    vec2 ToPlayer()
-    {
-        vec2 to = PlayerPos - self.Pos;
-        float dist = Length(to);
-        if (dist < 0.001)
-        {
-            return vec2(1.0, 0.0);
-        }
-        return to / dist;
-    }
-
     initial state Approach
     {
         update
         {
-            SetMove(ToPlayer() * self.Speed);
+            SetMove(ToPlayer(self.Pos) * self.Speed);
         }
 
         enter
@@ -40,7 +29,7 @@ script Charger
     {
         enter
         {
-            _dir = ToPlayer();
+            _dir = ToPlayer(self.Pos);
             SetMove(vec2(0.0, 0.0));
             Telegraph(WARN);
             wait WARN;

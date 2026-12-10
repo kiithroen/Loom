@@ -1609,7 +1609,7 @@ bool RunEliteDashTest(std::string& reason) {
     // 돌격 기사: 다가오다 멈춰 예고하고, 예고를 시작할 때 본 쪽으로 종류 속도보다 훨씬 빠르게 돌진한다.
     // 예고 동안 플레이어가 비켜서도 쪽은 바뀌지 않는다
     World world;
-    if (!Load(world, GameScripts({"Enemies/Charger"}), reason)) {
+    if (!Load(world, GameScripts({"Common", "Enemies/Charger"}), reason)) {
         return false;
     }
     world.SetGodMode(true);

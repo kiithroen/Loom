@@ -30,7 +30,7 @@
 
 | 스크립트 | 내용 |
 |---|---|
-| `Common.loom`(바로 아래) | `TAU`, 보정치를 적용하는 `Damage`·`Cooldown`·`Area`, 레벨을 레벨 표 행 번호로 바꾸는 `LevelRow`, 레벨업·보정치 변경에 처음 상태 `On` 을 다시 시작하는 스킬 바탕 `RestartingSkill`(`Aura`·`Orbit`·`Slash` 가 상속한다) |
+| `Common.loom`(바로 아래) | `TAU`, 보정치를 적용하는 `Damage`·`Cooldown`·`Area`, 레벨을 레벨 표 행 번호로 바꾸는 `LevelRow`, 개체 적이 쓰는 플레이어 쪽 단위 벡터 `ToPlayer(from)`(겹치면 오른쪽), 레벨업·스킬 보정치 변경에 처음 상태 `On` 을 다시 시작하는 스킬 바탕 `RestartingSkill`(`Aura`·`Orbit`·`Slash` 가 상속한다) |
 | `Run/Director.loom` | 웨이브 시간표와 런 규칙. 물결마다 트랙 하나로, 런 시각(`RunTicks`)에서 계산한 다음 스폰 칸을 기다렸다가 `SpawnRing`·`SpawnSquad`·`SpawnScriptedEnemy` 한다. 그래서 핫 리로드로 다시 띄워도 칸이 밀리거나 겹치지 않는다. 군체 물결은 단일 레코드 상수(`RingWave`)를 받는 함수 `Wave` 가 돌린다. 적이 많으면 상시 물결을 쉰다. 박쥐·좀비·해골 투척병·덩치는 군체 물결, 포위 박쥐는 무리다. 엘리트는 보스가 나올 때까지 주기적으로, 보스는 정한 시각에 한 번 나오고, 클리어 시각이 되면 `ClearRun` 한다 |
 | `Enemies/Encircle.loom` | 포위 무리. 스폰 고리에서 대형 반지름을 줄여 둘러싼 뒤 반지름 0·빠른 속도로 덮친다 |
 | `Enemies/Charger.loom` | 엘리트 돌격 기사(개체). 다가오다 가까워지면 멈춰 예고하고, 예고를 시작할 때 본 쪽으로 돌진한 뒤 쉰다(`Approach` → `Windup` → `Dash`) |

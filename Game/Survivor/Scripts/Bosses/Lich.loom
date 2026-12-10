@@ -20,17 +20,6 @@ script Lich
 
     bool _hold = false;  // 예고와 탄 뿌리기 동안 멈춘다
 
-    vec2 ToPlayer()
-    {
-        vec2 to = PlayerPos - self.Pos;
-        float dist = Length(to);
-        if (dist < 0.001)
-        {
-            return vec2(1.0, 0.0);
-        }
-        return to / dist;
-    }
-
     void Shoot(float angle)
     {
         SpawnShot(self.Pos, vec2(Cos(angle), Sin(angle)) * SHOT_SPEED, SHOT_RADIUS, SHOT_DAMAGE, SHOT_TICKS);
@@ -51,7 +40,7 @@ script Lich
         {
             if (!_hold)
             {
-                SetMove(ToPlayer() * self.Speed);
+                SetMove(ToPlayer(self.Pos) * self.Speed);
             }
         }
 
@@ -79,7 +68,7 @@ script Lich
     {
         update
         {
-            SetMove(ToPlayer() * (self.Speed * RAGE_SPEED));
+            SetMove(ToPlayer(self.Pos) * (self.Speed * RAGE_SPEED));
         }
 
         enter
