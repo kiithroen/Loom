@@ -1491,7 +1491,7 @@ void PlacePlayerNearFlyer(loomzero::World& world) { PlacePlayer(world, static_ca
 float Dist(float ax, float ay, float bx, float by) { return std::sqrt((ax - bx) * (ax - bx) + (ay - by) * (ay - by)); }
 
 // Flyer 는 멀리 있거나 가린 플레이어에게는 스폰 자리 위아래로 떠다니기만 하고, 가까이 오면 플레이어 머리 위 비스듬한 자리로 날아가
-// 플레이어를 겨냥해 쏘기를 양쪽을 바꿔 가며 되풀이한다. 베어지지 않는 탄을 섞고, 플레이어가 멀어지면 스폰 자리로 돌아간다
+// 플레이어를 겨냥해 쏘기를 양쪽을 바꿔 가며 되풀이한다. Hard 탄을 섞고, 플레이어가 멀어지면 스폰 자리로 돌아간다
 bool RunFlyerHoversAndShootsTest(std::string& reason) {
     loomzero::World world;
     if (!MakeFlyerWorld(world, reason)) {
@@ -1561,7 +1561,7 @@ bool RunFlyerHoversAndShootsTest(std::string& reason) {
         sawHard = sawHard || shot.kind == loomzero::ShotKind::Hard;
     }
     if (fired < kShots || !sawNormal || !sawHard) {
-        reason = "Flyer 가 되풀이해 쏘지 않았거나 일반 탄과 베어지지 않는 탄을 섞지 않았다";
+        reason = "Flyer 가 되풀이해 쏘지 않았거나 일반 탄과 Hard 탄을 섞지 않았다";
         return false;
     }
     PlacePlayer(world, framework::TileOrigin(2, kTileSize), kFlyerFloorTop - kTuning.playerHeight);

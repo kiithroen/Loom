@@ -265,7 +265,7 @@ def projectile_sprites():
                 elif d < sc(3.9):
                     g.put(x, y, "r")
         enemy.append(g)
-    # 베어지지 않는 적 탄(ShotKind::Hard). 둥근 분홍 탄과 한눈에 갈리게 보라색 네 갈래 가시 별로 그리고, 두 프레임이 45도씩 돈다.
+    # Hard 적 탄(ShotKind::Hard). 둥근 분홍 탄과 한눈에 갈리게 보라색 네 갈래 가시 별로 그리고, 두 프레임이 45도씩 돈다.
     # 가운데 흰 심지는 일반 적 탄과 같은 크기라 판정 반지름(enemyShotRadius)도 같다
     hard = []
     hs = odd(12)
@@ -835,7 +835,7 @@ def volt_sprites():
 
     VoltOrb 는 베어지는 일반 탄(ShotKind::Normal)이다. 흰 심지와 노란 고리를 청록 테가 두르고, 네 갈래 짧은 번개가 밖으로 튄다.
     두 프레임은 번개 갈래가 45도씩 돌며 지직거린다. 심지 크기는 기본 적 탄과 같아 판정 반지름(enemyShotRadius)과 맞는다.
-    VoltSpark 는 베어지지 않는 낮은 탄(ShotKind::Hard)으로, 바닥을 따라가는 전기 파동과 착지 불꽃이다. 탄 가운데는 바닥보다 판정 반지름만큼
+    VoltSpark 는 낮은 Hard 탄(ShotKind::Hard)으로, 바닥을 따라가는 전기 파동과 착지 불꽃이다. 탄 가운데는 바닥보다 판정 반지름만큼
     위에 있으므로(ShootLow) 아래 두 줄은 비워 바닥에 묻히게 둔다. 가운데가 높고 끝이 들쭉날쭉한 불꽃 띠로, 밑동은 흰색·노랑이고 위로 갈수록
     청록이며 두 프레임은 기둥 높이가 달라 일렁인다"""
     orb = []
