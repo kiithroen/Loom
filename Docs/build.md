@@ -13,7 +13,7 @@
 
 | 명령 | 하는 일 |
 |---|---|
-| `build.bat` | 처음이면 `build/` 에 구성하고, 모든 타깃을 Debug 로 빌드하고, 게임마다 호스트 매니페스트(`Game/TopView/`·`Game/SideView/`·`Game/LoomZero/`·`Game/Survivor/host_manifest.json`)와 LoomZero 캡처 장면 스크립트의 캡처 호스트 매니페스트(`Game/LoomZero/CaptureScenes/host_manifest.json`, `loom_loomzero_capture.exe --dump-host`)를 다시 쓴 뒤 테스트 실행 파일을 모두 돌린다. 실행 파일마다 `N 통과, 0 실패` 줄을 찍고, 끝 줄이 `build.bat: tests passed [...]` 여야 한다. 하나라도 실패하면 나머지도 돌린 뒤 `build.bat: tests FAILED [...]` 로 끝난다 |
+| `build.bat` | 처음이면 `build/` 에 구성하고, 모든 타깃을 Debug 로 빌드하고, 게임마다 호스트 매니페스트(`Game/TopView/`·`Game/SideView/`·`Game/LoomZero/`·`Game/Survivor/host_manifest.json`)와 LoomZero 캡처 장면 스크립트의 캡처 호스트 매니페스트(`Game/LoomZero/CaptureScenes/host_manifest.json`, `loom_loomzero_capture.exe --dump-host`)를 다시 쓴 뒤 테스트 실행 파일을 모두 돌린다. 실행 파일마다 `N 통과, 0 실패` 줄을 찍고, 끝 줄이 `build.bat: tests passed [...]` 여야 한다. 하나라도 실패하면 나머지도 돌린 뒤 `build.bat: tests FAILED [...]` 로 끝난다. 빌드는 서로 기대지 않는 프로젝트를 함께(`cmake --build --parallel`), 한 프로젝트의 cpp 를 코어마다 나눠(MSVC `/MP`) 컴파일한다 |
 | `build.bat common` | `loom.exe` 와 `loom_tests_common`·`loom_tests_render` 만 빌드하고 돈다(Loom 언어·VM, 공통 런타임, 프레임워크, 그리기 GPU 테스트) |
 | `build.bat topview` | 탑다운 샘플·캡처 도구·`loom_tests_topview` 만 빌드하고, 탑다운 매니페스트를 다시 쓰고, 그 테스트만 돈다 |
 | `build.bat sideview` | 횡스크롤 샘플·캡처 도구·`loom_tests_sideview` 만 빌드하고, 횡스크롤 매니페스트를 다시 쓰고, 그 테스트만 돈다 |

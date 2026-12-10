@@ -36,6 +36,8 @@ add_library(loom_project_options INTERFACE)
 if(MSVC)
     # 소스와 문자열이 UTF-8 이다(한국어 오류 메시지)
     target_compile_options(loom_project_options INTERFACE /utf-8 /W4 /permissive-)
+    # Visual Studio 생성기는 한 타깃의 cpp 를 한 파일씩 컴파일한다. /MP 로 코어마다 나눠 컴파일한다
+    target_compile_options(loom_project_options INTERFACE /MP)
     if(LOOM_ENABLE_SANITIZERS)
         target_compile_options(loom_project_options INTERFACE $<$<CONFIG:Debug>:/fsanitize=address>)
     endif()

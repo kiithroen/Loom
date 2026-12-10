@@ -65,7 +65,8 @@ if "%SCOPE%"=="survivor" (
     set "TARGETS=--target loom_survivor loom_survivor_capture loom_survivor_bench loom_tests_survivor"
     set "TESTS=survivor"
 )
-"%CMAKE%" --build build --config Debug %TARGETS% || exit /b 1
+rem --parallel builds independent projects together; /MP (CMakeLists.txt) splits each project's files across cores
+"%CMAKE%" --build build --config Debug --parallel %TARGETS% || exit /b 1
 
 if "%SCOPE%"=="all" set "DUMP_TOPVIEW=1"
 if "%SCOPE%"=="topview" set "DUMP_TOPVIEW=1"
