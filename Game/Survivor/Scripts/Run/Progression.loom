@@ -95,6 +95,18 @@ bool EvolutionReady(int e)
            SkillLevel(EVOLUTIONS[e].to) == 0;
 }
 
+// 후보 번호가 진화인지. 진화는 SKILLS 번호 뒤에 EVOLUTIONS 번호를 이어 센다
+bool IsEvolution(int option)
+{
+    return option >= SKILLS.Length;
+}
+
+// 진화 후보 번호의 EVOLUTIONS 행
+Evolution EvolutionOf(int option)
+{
+    return EVOLUTIONS[option - SKILLS.Length];
+}
+
 // 조건이 맞은 첫 진화의 후보 번호. 없으면 -1
 int PickEvolution()
 {
@@ -127,13 +139,19 @@ bool Eligible(int i)
     return OwnedCount(SKILLS[i].kind) < cap;
 }
 
-// skipA·skipB 를 뺀 후보 가운데 하나를 고르게 뽑는다. 없으면 -1
-int PickEligible(int skipA, int skipB)
+// i 가 skipA·skipB 가 아니고 줄 수 있는 스킬인지. ownedOnly 면 가진 스킬만 본다
+bool Pickable(int i, int skipA, int skipB, bool ownedOnly)
+{
+    return i != skipA && i != skipB && (!ownedOnly || SkillLevel(SKILLS[i].id) > 0) && Eligible(i);
+}
+
+// Pickable 한 스킬 가운데 하나를 고르게 뽑는다. 하나라도 있을 때만 난수를 하나 쓴다. 없으면 -1
+int PickEligible(int skipA, int skipB, bool ownedOnly)
 {
     int count = 0;
     for (int i = 0; i < SKILLS.Length; i++)
     {
-        if (i != skipA && i != skipB && Eligible(i))
+        if (Pickable(i, skipA, skipB, ownedOnly))
         {
             count++;
         }
@@ -145,105 +163,93 @@ int PickEligible(int skipA, int skipB)
     int target = RandomInt(0, count - 1);
     for (int i = 0; i < SKILLS.Length; i++)
     {
-        if (i == skipA || i == skipB || !Eligible(i))
+        if (Pickable(i, skipA, skipB, ownedOnly))
         {
-            continue;
+            if (target == 0)
+            {
+                return i;
+            }
+            target--;
         }
-        if (target == 0)
-        {
-            return i;
-        }
-        target--;
     }
     return -1;
 }
 
-// 가진 스킬 가운데 더 올릴 수 있는 것 하나를 고르게 뽑는다. 없으면 -1
-int PickOwnedUpgrade()
+// 첫 후보: 조건이 맞은 진화가 있으면 그것, 없으면 뽑은 스킬(ownedOnly 면 가진 스킬 가운데). 없으면 -1
+int PickFirst(bool ownedOnly)
 {
-    int count = 0;
-    for (int i = 0; i < SKILLS.Length; i++)
+    int evolution = PickEvolution();
+    if (evolution >= 0)
     {
-        if (SkillLevel(SKILLS[i].id) > 0 && Eligible(i))
-        {
-            count++;
-        }
+        return evolution;
     }
-    if (count == 0)
+    return PickEligible(-1, -1, ownedOnly);
+}
+
+// 후보를 준다. 진화면 원래 스킬을 갈아 끼우고, 스킬이면 주거나 올린다
+void Apply(int option)
+{
+    if (IsEvolution(option))
     {
-        return -1;
+        Evolution evolution = EvolutionOf(option);
+        EvolveSkill(evolution.from, evolution.to);
     }
-    int target = RandomInt(0, count - 1);
-    for (int i = 0; i < SKILLS.Length; i++)
+    else
     {
-        if (SkillLevel(SKILLS[i].id) == 0 || !Eligible(i))
-        {
-            continue;
-        }
-        if (target == 0)
-        {
-            return i;
-        }
-        target--;
+        GrantSkill(SKILLS[option].id);
     }
-    return -1;
 }
 
 // 상자 하나를 연다. 조건이 맞은 진화가 있으면 진화, 없으면 가진 스킬 하나를 올리고, 그것도 없으면 체력을 채운다
 void OpenChest()
 {
-    int evolution = PickEvolution();
-    if (evolution >= 0)
+    int option = PickFirst(true);
+    if (option < 0)
     {
-        int e = evolution - SKILLS.Length;
-        EvolveSkill(EVOLUTIONS[e].from, EVOLUTIONS[e].to);
-        Announce("Chest: " + EVOLUTIONS[e].name, CHEST_BANNER);
+        HealPlayer(FALLBACK_HEAL);
+        Announce("Chest: healed", CHEST_BANNER);
         return;
     }
-    int i = PickOwnedUpgrade();
-    if (i >= 0)
+    Apply(option);
+    if (IsEvolution(option))
     {
-        GrantSkill(SKILLS[i].id);
-        Announce("Chest: " + SKILLS[i].name + " Lv" + ToString(SkillLevel(SKILLS[i].id)), CHEST_BANNER);
-        return;
+        Announce("Chest: " + EvolutionOf(option).name, CHEST_BANNER);
     }
-    HealPlayer(FALLBACK_HEAL);
-    Announce("Chest: healed", CHEST_BANNER);
+    else
+    {
+        Announce("Chest: " + SKILLS[option].name + " Lv" + ToString(SkillLevel(SKILLS[option].id)), CHEST_BANNER);
+    }
 }
 
 // 선택지 글. 줄바꿈 앞은 제목, 뒤는 설명이다. 후보가 없으면 빈 문자열(숨긴 선택지)
-string Label(int i)
+string Label(int option)
 {
-    if (i < 0)
+    if (option < 0)
     {
         return "";
     }
-    if (i >= SKILLS.Length)
+    if (IsEvolution(option))
     {
-        int e = i - SKILLS.Length;
-        return "EVOLVE " + EVOLUTIONS[e].name + "\n" + EVOLUTIONS[e].desc;
+        Evolution evolution = EvolutionOf(option);
+        return "EVOLVE " + evolution.name + "\n" + evolution.desc;
     }
-    int next = SkillLevel(SKILLS[i].id) + 1;
+    int next = SkillLevel(SKILLS[option].id) + 1;
     string head = next == 1 ? "NEW " : "Lv" + ToString(next) + " ";
-    return head + SKILLS[i].name + "\n" + SKILLS[i].desc;
+    return head + SKILLS[option].name + "\n" + SKILLS[option].desc;
 }
 
-// 후보 셋을 묻고 고른 스킬을 주거나 진화시킨다. 조건이 맞은 진화가 있으면 첫 칸이다.
+// 후보 셋을 묻고 고른 것을 준다. 조건이 맞은 진화가 있으면 첫 칸이다.
 // 줄 것이 없으면 체력을 채운다. 답을 받지 못하고 화면이 닫혔으면 거짓
 bool Offer()
 {
-    int a = PickEvolution();
-    if (a < 0)
-    {
-        a = PickEligible(-1, -1);
-    }
+    int a = PickFirst(false);
     if (a < 0)
     {
         HealPlayer(FALLBACK_HEAL);
         return true;
     }
-    int b = PickEligible(a, -1);
-    int c = PickEligible(a, b);
+    int b = PickEligible(a, -1, false);
+    int c = PickEligible(a, b, false);
     int pick = WaitChooseSkill(Label(a), Label(b), Label(c));
     int chosen = -1;
     switch (pick)
@@ -256,15 +262,7 @@ bool Offer()
     {
         return false;
     }
-    if (chosen >= SKILLS.Length)
-    {
-        int e = chosen - SKILLS.Length;
-        EvolveSkill(EVOLUTIONS[e].from, EVOLUTIONS[e].to);
-    }
-    else
-    {
-        GrantSkill(SKILLS[chosen].id);
-    }
+    Apply(chosen);
     return true;
 }
 

@@ -243,7 +243,7 @@
 | `Might`·`Haste`·`Reach`·`Swift`·`Magnet`·`Vigor` | 패시브. 피해·쿨타임·범위·이동 속도·자석 범위·최대 체력 보정치를 건다 | 상속(`script Might : Passive`, 필드 초기값 덮어쓰기), 인스턴스별 보정치 기여 |
 | `HolyBolt` (Bolt + Might) | 더 굵고 더 많이 관통하는 탄을 더 많이 쏘고, 탄이 쓰러뜨린 자리에서 터진다 | 상속(`script HolyBolt : Bolt`): 필드 초기값(크기·관통 배율)과 함수(`ShotCount`) 덮어쓰기, 상수 더하기, `on Killed(vec2 pos)` 더하기 |
 | `SoulAura` (Aura + Vigor) | 더 넓은 오라가 적을 쓰러뜨리면 체력을 채운다 | 상속(`script SoulAura : Aura`): 필드 초기값 덮어쓰기, `on Killed` 더하기 |
-| 레벨업 선택 | 후보 뽑기·적용 | 레코드 표 순회, 스크립트 함수, 표준 난수, 문자열 잇기 |
+| 레벨업 선택 | 후보 뽑기·적용 | 레코드 표 순회, 레코드 행을 돌려주는 함수(`EvolutionOf`), 스크립트 함수, 표준 난수, 문자열 잇기 |
 | 웨이브와 런 규칙 | 시간표대로 적을 띄우고, 클리어 시각에 런을 끝낸다 | `track` 병렬, 멈출 수 있는 맨 바깥 함수(`Wave`)와 단일 레코드 상수, 런 시각에서 계산한 절대 시각 `wait until RunTicks >= next`(핫 리로드 뒤에도 시간표가 맞는다) |
 | 포위 무리 (`Encircle`) | 둘러싼 뒤 덮친다 | 무리 스크립트가 상태(`Close` → `Charge`)와 `wait` 로 단계만 바꾸고 이동은 C++ 이 한다 |
 | 엘리트 (`Charger`) | 다가옴 → 멈춰 예고 → 돌진 → 쉼 | 개체 스크립트 상태 머신, `update` 의 매 틱 추적과 `enter` 의 `wait until` 거리 조건, 상태 사이에 필드로 넘기는 돌진 쪽 |
