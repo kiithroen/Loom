@@ -213,6 +213,8 @@ void World::Reset() {
     respawn_.facing = 1;
     respawn_.checkpoint = -1;
     bossDefeated_.assign(rooms_.size(), 0);
+    chipsUnlocked_ = 0;
+    equippedChip_ = Element::None;
     checkpointsActive_.assign(rooms_.size(), {});
     for (size_t i = 0; i < rooms_.size(); ++i) {
         checkpointsActive_[i].assign(rooms_[i].checkpoints.size(), 0);
@@ -599,6 +601,18 @@ const Mob* World::FindBoss() const {
 void World::SetAbility(Ability ability, bool on) {
     const uint32_t bit = 1u << static_cast<uint32_t>(ability);
     abilities_ = on ? (abilities_ | bit) : (abilities_ & ~bit);
+}
+
+bool World::ChipUnlocked(Element element) const {
+    return element != Element::None && (chipsUnlocked_ & (1u << static_cast<uint32_t>(element))) != 0;
+}
+
+bool World::EquipChip(Element element) {
+    if (element != Element::None && !ChipUnlocked(element)) {
+        return false;
+    }
+    equippedChip_ = element;
+    return true;
 }
 
 int World::FindRoomIndex(std::string_view name) const {

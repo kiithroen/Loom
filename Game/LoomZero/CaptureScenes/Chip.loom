@@ -1,0 +1,144 @@
+// chip 장면: 고정한 작은 방(Rooms/Chip.txt)에서 속성 칩 없이 버스터를 다 모아 표적(Dummy)에게 차지샷을 쏜 뒤, Volt 칩을 해금해 끼우고(SetChip)
+// 다시 다 모아 쏜다. 표적은 쓰러지지 않게 잡몹 무적을 켠다. 샷 키는 충전이 다 찬 틱부터 FULL_HOLD 틱 더 누르고 있다가 뗀다.
+// 차지샷마다 다 모은 충전(다 찬 틱의 FULL_AFTER 틱 뒤, Volt 칩이면 번개 조각 충전 불꽃), 낸 틱부터 MUZZLE_OFFSETS 틱 뒤(머즐 플래시), 날아가는 샷
+// (낸 틱의 FLIGHT_AFTER 틱 뒤), 표적에 맞은 틱(판정 테두리), 히트스톱이 끝난 뒤 맞힌 자리 불꽃의 둘째·셋째 프레임 가운데를 찍는다. Volt 칩은 첫 차지샷의
+// 불꽃 장을 다 찍은 뒤 끼우고, 둘째 차지샷의 마지막 불꽃 장에서 END_AFTER 틱 뒤에 HUD 의 칩 아이콘이 보이는 장을 한 장 더 찍는다. 라벨은 틱, 버스터 충전 단계, 화면의 차지샷 수, 첫 차지샷의 속성,
+// 끼운 칩, 맞힌 차지샷 수다. TICK_LIMIT 안에 두 차지샷이 다 표적에 맞지 않거나, 칩 없이 쏜 차지샷의 속성이 None 이 아니거나, Volt 칩을 끼우고 쏜
+// 차지샷이 Volt 가 아니거나, 끝에 Volt 칩이 해금되어 끼워져 있지 않으면 실패다
+script Chip
+{
+    const int TICK_LIMIT = 900;
+    const int SETTLE = 10;
+    const int FULL_HOLD = 8;
+    const int FULL_AFTER = 4;
+    const int[] MUZZLE_OFFSETS = { 0, 2 };
+    const int FLIGHT_AFTER = 8;
+    const int SHOTS = 2;
+    const int END_AFTER = 12;
+
+    int _hits = 0;        // 표적에 맞은 차지샷 수
+    int _hitTick = -1;    // 마지막 차지샷이 맞은 틱
+    int _sparkMid = 0;    // 맞은 틱부터 불꽃 둘째 프레임 가운데까지의 틱 수(히트스톱 포함, 튜닝에서 정한다)
+    int _sparkLate = 0;   // 맞은 틱부터 불꽃 셋째 프레임 가운데까지의 틱 수
+
+    initial state Run
+    {
+        enter
+        {
+            SetMobsInvincible(true);
+            // 맞힌 자리 불꽃은 히트스톱 동안 멈췄다가 hitSparkTicks 틱 동안 세 프레임을 고르게 나눠 튼다
+            int hitstop = TuningInt("chargedShotHitstopTicks");
+            int sparkTicks = TuningInt("hitSparkTicks");
+            _sparkMid = hitstop + sparkTicks / 2;
+            _sparkLate = hitstop + sparkTicks * 5 / 6;
+            track
+            {
+                Monitor();
+            }
+            track
+            {
+                Bot();
+            }
+        }
+    }
+
+    // 턴마다 충전·차지샷을 보고 정한 틱에 찍는다. 두 차지샷이 다 맞고 마지막 불꽃 장을 찍으면 검사를 남기고 장면을 끝낸다
+    void Monitor()
+    {
+        int plainElement = -1;  // 칩 없이 쏜 차지샷에 실린 속성
+        int voltElement = -1;   // Volt 칩을 끼우고 쏜 차지샷에 실린 속성
+        int fired = 0;
+        int fullTick = -1;
+        int fireTick = -1;
+        bool wasFull = false;
+        bool done = false;
+        while (!done && Tick < TICK_LIMIT)
+        {
+            wait 1;
+            bool full = PlayerCharge >= 2;
+            if (full && !wasFull)
+            {
+                fullTick = Tick;
+            }
+            wasFull = full;
+            if (ChargedShotsBeforeStep == 0 && ChargedShotCount > 0)
+            {
+                if (fired == 0)
+                {
+                    plainElement = ChargedShotElement;
+                }
+                else if (fired == 1)
+                {
+                    voltElement = ChargedShotElement;
+                }
+                fired++;
+                fireTick = Tick;
+            }
+            bool hitNow = ChargedShotsBeforeStep > 0 && ChargedShotCount == 0 && StepSfxCount(Sfx.ShotHit) > 0;
+            if (hitNow)
+            {
+                _hits++;
+                _hitTick = Tick;
+            }
+            bool marked = At(fullTick, FULL_AFTER) || At(fireTick, FLIGHT_AFTER) || At(_hitTick, 0) || At(_hitTick, _sparkMid) ||
+                          At(_hitTick, _sparkLate);
+            for (int i = 0; i < MUZZLE_OFFSETS.Length; i++)
+            {
+                marked = marked || At(fireTick, MUZZLE_OFFSETS[i]);
+            }
+            if (marked)
+            {
+                SetHitBoxes(hitNow);
+                CaptureChip();
+            }
+            done = _hits >= SHOTS && Tick >= _hitTick + _sparkLate + END_AFTER;
+        }
+        SetHitBoxes(false);
+        CaptureChip();
+        Check("두 차지샷이 다 표적에 맞음", _hits == SHOTS && fired == SHOTS);
+        Check("칩 없이 쏜 차지샷의 속성이 None", plainElement == Element.None);
+        Check("Volt 칩을 끼우고 쏜 차지샷의 속성이 Volt", voltElement == Element.Volt);
+        Check("Volt 칩이 해금되어 끼워져 있음", ChipUnlocked(Element.Volt) && EquippedChip == Element.Volt);
+        EndScene();
+    }
+
+    void CaptureChip()
+    {
+        Capture("t{0} charge {1} charged {2} shot {3} chip {4} hits {5}", Tick, PlayerCharge, ChargedShotCount, ElementName(ChargedShotElement),
+                ElementName(EquippedChip), _hits);
+    }
+
+    // 속성 값의 이름. 차지샷이 없으면(-1) "-" 다
+    string ElementName(int element)
+    {
+        if (element == Element.None)
+        {
+            return "None";
+        }
+        if (element == Element.Volt)
+        {
+            return "Volt";
+        }
+        return "-";
+    }
+
+    // 칩 없이 한 발 쏘고, 그 불꽃 장을 다 찍은 뒤 Volt 칩을 끼우고 한 발 더 쏜다
+    void Bot()
+    {
+        WaitTick(SETTLE);
+        ChargeAndFire();
+        wait until _hits >= 1 && Tick >= _hitTick + _sparkLate;
+        SetChip(Element.Volt);
+        ChargeAndFire();
+    }
+
+    // 샷 키를 눌러 모으고 충전이 다 찬 틱부터 FULL_HOLD 틱 더 누르고 있다가 뗀다
+    void ChargeAndFire()
+    {
+        Press(Button.Shot);
+        Hold(Button.Shot);
+        wait until PlayerCharge >= 2;
+        wait FULL_HOLD;
+        Release(Button.Shot);
+    }
+}

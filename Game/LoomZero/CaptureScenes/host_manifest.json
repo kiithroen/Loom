@@ -16,6 +16,10 @@
     {
       "name": "DummyFire",
       "members": { "None": 0, "Straight": 1, "Aimed": 2, "Spread": 3 }
+    },
+    {
+      "name": "Element",
+      "members": { "None": 0, "Volt": 1 }
     }
   ],
   "functions": [
@@ -2225,6 +2229,50 @@
       "paramNames": ["index"],
       "variadic": false,
       "returns": "bool",
+      "waits": false,
+      "property": false,
+      "objectMember": false,
+      "formatParam": -1
+    },
+    {
+      "name": "EquippedChip",
+      "params": [],
+      "paramNames": [],
+      "variadic": false,
+      "returns": "int",
+      "waits": false,
+      "property": true,
+      "objectMember": false,
+      "formatParam": -1
+    },
+    {
+      "name": "ChipUnlocked",
+      "params": ["int"],
+      "paramNames": ["element"],
+      "variadic": false,
+      "returns": "bool",
+      "waits": false,
+      "property": false,
+      "objectMember": false,
+      "formatParam": -1
+    },
+    {
+      "name": "ChargedShotElement",
+      "params": [],
+      "paramNames": [],
+      "variadic": false,
+      "returns": "int",
+      "waits": false,
+      "property": true,
+      "objectMember": false,
+      "formatParam": -1
+    },
+    {
+      "name": "SetChip",
+      "params": ["int"],
+      "paramNames": ["element"],
+      "variadic": false,
+      "returns": null,
       "waits": false,
       "property": false,
       "objectMember": false,

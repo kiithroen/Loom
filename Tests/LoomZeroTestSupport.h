@@ -1402,3 +1402,5 @@ void RunLoomZeroBreakTests(int& passed, int& failed);
 void RunLoomZeroMidBossTests(int& passed, int& failed);
 // LoomZero 보스 1(VoltHunter) 테스트
 void RunLoomZeroVoltHunterTests(int& passed, int& failed);
+// LoomZero 속성 칩 테스트
+void RunLoomZeroChipTests(int& passed, int& failed);

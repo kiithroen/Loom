@@ -196,6 +196,17 @@ void World::SetRespawnHere() {
     respawn_ = {current_, player_.body.x, Bottom(player_.body), player_.body.facing, -1};
 }
 
+void World::SetChipUnlocked(Element element, bool unlocked) {
+    if (element == Element::None) {
+        return;
+    }
+    const uint32_t bit = 1u << static_cast<uint32_t>(element);
+    chipsUnlocked_ = unlocked ? (chipsUnlocked_ | bit) : (chipsUnlocked_ & ~bit);
+    if (!unlocked && equippedChip_ == element) {
+        equippedChip_ = Element::None;
+    }
+}
+
 }  // namespace loomzero
 
 #endif  // LOOM_DEV

@@ -107,6 +107,7 @@ constexpr float kExplosionLightRadius = 64.0f;
 constexpr float kExplosionMergeDistance = 64.0f;
 // 차지샷 머즐 플래시 점광원. 쏜 틱에 가장 밝고 남은 틱 비율의 제곱으로 준다. 일반 샷 플래시는 자잘하므로 발광 텍셀로만 빛낸다
 constexpr Color kMuzzleLightColor{138, 230, 224, 255};
+constexpr Color kVoltMuzzleLightColor{255, 228, 130, 255};  // Volt 속성 차지샷의 노란 빛
 constexpr float kMuzzleLightIntensity = 2.0f;
 constexpr float kMuzzleLightRadius = 56.0f;
 // 캐릭터(플레이어·잡몹) 스프라이트의 림 라이트 세기와 안쪽으로 번지는 띠 폭. 덧그리는 잔상은 받지 않는다
@@ -458,6 +459,7 @@ std::span<const atlas::Sprite> HitSparkFrames(HitSparkKind kind) {
         case HitSparkKind::ChargedShot: return atlas::kChargedHit;
         case HitSparkKind::Deflect: return atlas::kDeflectHit;
         case HitSparkKind::Cut: return atlas::kCutHit;
+        case HitSparkKind::ChargedVolt: return atlas::kVoltChargedHit;
     }
     return atlas::kShotHit;
 }
@@ -498,7 +500,9 @@ void DrawMuzzleFlash(const SpriteSheet& sheet, const Player& player, const View&
     if (age < 0) {
         return;
     }
-    const auto& frames = player.muzzleCharged ? atlas::kChargedMuzzle : atlas::kMuzzle;
+    const auto& frames = !player.muzzleCharged ? atlas::kMuzzle
+                         : player.muzzleElement == Element::Volt ? atlas::kVoltChargedMuzzle
+                                                                 : atlas::kChargedMuzzle;
     constexpr int kFrames = static_cast<int>(std::size(atlas::kMuzzle));
     const int frame = std::min(kFrames - 1, age * kFrames / std::max(1, kTuning.muzzleFlashTicks));
     const atlas::Sprite& sprite = frames[frame];
@@ -558,7 +562,7 @@ void DrawPlayer(const SpriteSheet& sheet, const World& world, const Player& play
     DrawMuzzleFlash(sheet, player, view, tick);
 
     // 버스터 충전 중이면 불꽃 셋이 몸통 둘레의 타원(몸통 반너비·반높이에 여백을 더한 반지름)을 시계 방향으로 돈다.
-    // 다 모으면 모양·색이 바뀌고 더 빨리 돈다
+    // 다 모으면 모양·색이 바뀌고 더 빨리 돈다. Volt 속성 칩을 끼우고 있으면 다 모은 불꽃이 번개 조각이다
     if (player.charge > 0) {
         const bool full = player.charge >= 2;
         const float spin = full ? 21.0f : 10.8f;  // rad/s
@@ -566,7 +570,9 @@ void DrawPlayer(const SpriteSheet& sheet, const World& world, const Player& play
         const float ry = b.h * 0.5f + 2.0f;
         for (int i = 0; i < 3; ++i) {
             const float angle = static_cast<float>(tick) * framework::PerTick(spin) + static_cast<float>(i) * 2.0944f;
-            const atlas::Sprite& spark = atlas::kSpark[full ? 1 : 0];
+            const atlas::Sprite& spark = !full                                    ? atlas::kSpark[0]
+                                         : world.EquippedChip() == Element::Volt ? atlas::kVoltChargeSpark
+                                                                                 : atlas::kSpark[1];
             sheet.Draw(spark, ScreenX(b.x + std::cos(angle) * rx, view) - spark.w / 2, ScreenY(b.y + std::sin(angle) * ry, view) - spark.h / 2);
         }
     }
@@ -781,7 +787,7 @@ void AddExplosionLights(const World& world, const View& view, std::span<framewor
     }
 }
 
-// 차지샷 머즐 플래시가 그려지는 동안 그 자리(버스터 끝 조금 앞)에 점광원을 더한다
+// 차지샷 머즐 플래시가 그려지는 동안 그 자리(버스터 끝 조금 앞)에 점광원을 더한다. 빛 색은 샷에 실린 속성으로 고른다
 void AddMuzzleLight(const World& world, const View& view, std::span<framework::PointLight> lights, int& count) {
     const Player& p = world.PlayerState();
     const int age = MuzzleAge(p, world.TickCount());
@@ -792,7 +798,7 @@ void AddMuzzleLight(const World& world, const View& view, std::span<framework::P
     const float x = (b.facing > 0 ? Right(b) : Left(b)) + static_cast<float>(b.facing) * 3.0f;
     const float left = 1.0f - static_cast<float>(age) / static_cast<float>(std::max(1, kTuning.muzzleFlashTicks));
     AddLight({view.ToCanvas(static_cast<float>(ScreenX(x, view)), static_cast<float>(ScreenY(BusterY(b), view))), kMuzzleLightRadius * view.zoom,
-              kMuzzleLightColor, kMuzzleLightIntensity * left * left},
+              p.muzzleElement == Element::Volt ? kVoltMuzzleLightColor : kMuzzleLightColor, kMuzzleLightIntensity * left * left},
              lights, count);
 }
 
@@ -976,10 +982,13 @@ void DrawActors(const SpriteSheet& sheet, const World& world, const View& view) 
             DrawDust(sheet, d, view);
         }
     }
+    // 차지샷 그림·꼬리는 실린 속성(Shot::element)으로 고른다
     for (const Shot& shot : world.Shots()) {
         const auto phase = static_cast<size_t>((tick / 3) % 2);
-        const atlas::Sprite& sprite = shot.charged ? atlas::kChargedShot[phase] : atlas::kShot[phase];
-        DrawShotTrail(sheet, shot, sprite, shot.charged ? atlas::kChargedTrail[phase] : atlas::kShotTrail[phase], view);
+        const bool volt = shot.charged && shot.element == Element::Volt;
+        const atlas::Sprite& sprite = !shot.charged ? atlas::kShot[phase] : volt ? atlas::kVoltChargedShot[phase] : atlas::kChargedShot[phase];
+        const atlas::Sprite& trail = !shot.charged ? atlas::kShotTrail[phase] : volt ? atlas::kVoltChargedTrail[phase] : atlas::kChargedTrail[phase];
+        DrawShotTrail(sheet, shot, sprite, trail, view);
         DrawCentered(sheet, sprite, shot.x, shot.y, view, shot.vx < 0.0f);
     }
     // 적 탄 그림은 그림(ShotLook)과 종류(ShotKind)로 고른다
@@ -1021,6 +1030,8 @@ void DrawHudText(const char* text, int x, int y, Color color) {
 }
 
 constexpr int kHpGaugeW = kHpPipW * kUiScale;
+// 체력 게이지 받침 아래끝과 속성 칩 아이콘 받침 위끝 사이(UI 픽셀)
+constexpr int kChipIconGap = 2 * kUiScale;
 
 // pips 칸 세로 게이지의 높이(UI 픽셀)
 int HpGaugeHeight(int pips) {
@@ -1205,12 +1216,41 @@ void RenderWorld(const World& world, const SpriteSheet& sheet, const RenderOverl
     EndWorldTransform(view);
 }
 
-void RenderUi(const World& world, const RenderOverlay& overlay) {
+namespace {
+
+// 끼운 속성 칩의 HUD 아이콘. 없으면 nullptr
+const atlas::Sprite* ChipIcon(Element element) {
+    switch (element) {
+        case Element::Volt: return &atlas::kVoltChip;
+        case Element::None:
+        case Element::Count: break;
+    }
+    return nullptr;
+}
+
+// 플레이어 게이지(왼쪽 끝 gaugeX, 위 gaugeY, pips 칸) 바로 아래 가운데에 끼운 속성 칩 아이콘을 kUiScale 배로 그린다. 게이지처럼 반투명 받침을 깐다
+void DrawChipIcon(const SpriteSheet& sheet, Element element, int gaugeX, int gaugeY, int pips) {
+    const atlas::Sprite* icon = ChipIcon(element);
+    if (icon == nullptr) {
+        return;
+    }
+    const int w = icon->w * kUiScale;
+    const int h = icon->h * kUiScale;
+    const int x = gaugeX + kHpGaugeW / 2 - w / 2;
+    const int y = gaugeY + HpGaugeHeight(pips) + kUiPipBackPad * 2 + kChipIconGap;
+    DrawRectangle(x - kUiPipBackPad, y - kUiPipBackPad, w + kUiPipBackPad * 2, h + kUiPipBackPad * 2, kHudShade);
+    sheet.DrawScaled(*icon, x, y, kUiScale);
+}
+
+}  // namespace
+
+void RenderUi(const World& world, const SpriteSheet& sheet, const RenderOverlay& overlay) {
     LOOM_PROFILE_SCOPE("Hud");
     const Player& player = world.PlayerState();
     // HUD 는 띠 없이 방 위에 겹쳐 그린다. 플레이어 게이지는 왼쪽 위, 보스 게이지는 오른쪽 위에 맞춘다
     const int textY = kUiPad;
     DrawHpGauge(kUiPad, textY, player.hp, kTuning.playerMaxHp, kHpFull);
+    DrawChipIcon(sheet, world.EquippedChip(), kUiPad, textY, kTuning.playerMaxHp);
     if constexpr (framework::kDevBuild) {
         // 방 이름은 개발 구성에서만 플레이어 게이지 오른쪽에 보인다
         DrawHudText(world.CurrentRoom().name.c_str(), kUiPad + kHpGaugeW + kUiPad, textY, kHudText);

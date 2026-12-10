@@ -18,7 +18,7 @@ struct Rgba {
 };
 
 inline constexpr int kWidth = 256;
-inline constexpr int kHeight = 203;
+inline constexpr int kHeight = 234;
 
 inline constexpr Sprite kShot[2] = {{2, 2, 14, 5}, {18, 2, 14, 5}};
 inline constexpr Sprite kChargedShot[2] = {{34, 2, 27, 19}, {63, 2, 27, 19}};
@@ -52,6 +52,12 @@ inline constexpr Sprite kBreakableWall{225, 164, 16, 16};
 inline constexpr Sprite kVoltOrb[2] = {{2, 184, 15, 15}, {19, 184, 15, 15}};
 inline constexpr Sprite kVoltSpark[2] = {{36, 184, 15, 11}, {53, 184, 15, 11}};
 inline constexpr Sprite kSteam[4] = {{70, 184, 17, 17}, {89, 184, 17, 17}, {108, 184, 17, 17}, {127, 184, 17, 17}};
+inline constexpr Sprite kVoltChargedShot[2] = {{146, 184, 27, 19}, {175, 184, 27, 19}};
+inline constexpr Sprite kVoltChargedTrail[2] = {{204, 184, 27, 9}, {2, 205, 27, 9}};
+inline constexpr Sprite kVoltChargedMuzzle[3] = {{31, 205, 22, 19}, {55, 205, 22, 19}, {79, 205, 22, 19}};
+inline constexpr Sprite kVoltChargedHit[3] = {{103, 205, 27, 27}, {132, 205, 27, 27}, {161, 205, 27, 27}};
+inline constexpr Sprite kVoltChargeSpark{190, 205, 5, 5};
+inline constexpr Sprite kVoltChip{197, 205, 9, 9};
 
 namespace palette {
 inline constexpr Rgba kOutline{13, 11, 20, 255};
@@ -80,6 +86,7 @@ inline constexpr Rgba kPurple{192, 102, 224, 255};
 inline constexpr Rgba kPink{255, 110, 160, 255};
 inline constexpr Rgba kMint{120, 245, 160, 255};
 inline constexpr Rgba kMintLight{225, 255, 230, 255};
+inline constexpr Rgba kYellowLight{255, 238, 150, 255};
 }  // namespace palette
 
 }  // namespace loomzero::atlas

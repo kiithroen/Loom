@@ -81,6 +81,13 @@ void SpriteSheet::Draw(const atlas::Sprite& sprite, int x, int y, bool flipX, bo
     atlas_->Draw(Rect(sprite.x, sprite.y, sprite.w, sprite.h), x, y, flipX, false, flash, tint);
 }
 
+void SpriteSheet::DrawScaled(const atlas::Sprite& sprite, int x, int y, int scale) const {
+    if (!atlas_) {
+        return;
+    }
+    atlas_->Draw(Rect(sprite.x, sprite.y, sprite.w, sprite.h), Rect(x, y, sprite.w * scale, sprite.h * scale), false, false, false, WHITE);
+}
+
 void SpriteSheet::DrawPart(const atlas::Sprite& sprite, int sx, int sy, int w, int h, int x, int y, bool flipX) const {
     if (w <= 0 || h <= 0 || !atlas_) {
         return;

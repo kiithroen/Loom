@@ -168,6 +168,11 @@ public:
     // 어빌리티. 기본은 모두 켜져 있고 Reset·다시 시작·스크립트 다시 읽기에도 그대로다
     bool HasAbility(Ability ability) const { return (abilities_ & (1u << static_cast<uint32_t>(ability))) != 0; }
     void SetAbility(Ability ability, bool on);
+    // 속성 칩. 보상 칩(Mob::rewardChip)을 가진 잡몹을 쓰러뜨리면 해금하고 바로 끼운다. 해금과 끼운 칩은 Reset 이 지우고
+    // 다시 시작·문 전환은 그대로 둔다(보스 처치 기록과 같은 수명). EquipChip 은 None 은 늘 받고 그 밖에는 해금한 칩만 받으며 받았는지 돌려준다
+    bool ChipUnlocked(Element element) const;
+    Element EquippedChip() const { return equippedChip_; }
+    bool EquipChip(Element element);
 #ifdef LOOM_DEV
     // 연습 설정. 디버그 패널과 개발 변수(DevVars.h)가 MutablePractice 로 쓴다
     const PracticeSettings& Practice() const { return practice_; }
@@ -219,6 +224,8 @@ public:
     void RespawnPlayer();
     // 지금 방의 지금 플레이어 자리(몸통 가운데 x, 발 높이, 바라보는 쪽)를 다시 시작 자리로 삼는다. 문 전환 중에는 아무것도 하지 않는다
     void SetRespawnHere();
+    // 속성 칩 해금을 켜고 끈다(None 은 무시한다). 끄는 칩을 끼우고 있었으면 칩을 뺀다
+    void SetChipUnlocked(Element element, bool unlocked);
     // 개발용 끝
 #endif
 
@@ -504,6 +511,8 @@ private:
     static constexpr bool includeDevRooms_ = framework::kDevBuild;
 #endif
     std::vector<uint8_t> bossDefeated_ = {0};  // rooms_ 와 같은 순서. Reset 이 지운다
+    uint32_t chipsUnlocked_ = 0;               // 해금한 속성 칩 비트(1 << Element). Reset 이 지운다
+    Element equippedChip_ = Element::None;     // 끼운 속성 칩. Reset 이 뺀다
     std::vector<std::vector<uint8_t>> checkpointsActive_;  // rooms_ 와 같은 순서, 방마다 checkpoints 순서. Reset 이 끈다
     int retryCount_ = 0;                                   // KillPlayer 가 센다. Reset 이 0 으로 되돌린다
     CameraRig camera_;  // 로직 카메라와 연출 카메라

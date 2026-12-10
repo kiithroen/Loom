@@ -316,7 +316,7 @@ int main(int argc, char** argv) {
         framework::SetAberration(world.Aberration().Amplitude());
         loomzero::RenderWorld(world, sheet, overlay);
     };
-    hooks.onUiRender = [&](int, int) { loomzero::RenderUi(world, overlay); };
+    hooks.onUiRender = [&](int, int) { loomzero::RenderUi(world, sheet, overlay); };
 
 #ifdef LOOM_ENABLE_DEBUG_UI
     hooks.onOverlayRender = [&](framework::Canvas& canvas) {

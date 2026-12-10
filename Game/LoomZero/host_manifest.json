@@ -36,6 +36,10 @@
     {
       "name": "StrikeKind",
       "members": { "Shot": 0, "ChargedShot": 1, "Slash": 2 }
+    },
+    {
+      "name": "Element",
+      "members": { "None": 0, "Volt": 1 }
     }
   ],
   "functions": [
@@ -1465,6 +1469,17 @@
       "variadic": false,
       "returns": null,
       "waits": true,
+      "property": false,
+      "objectMember": false,
+      "formatParam": -1
+    },
+    {
+      "name": "SetRewardChip",
+      "params": ["int"],
+      "paramNames": ["element"],
+      "variadic": false,
+      "returns": null,
+      "waits": false,
       "property": false,
       "objectMember": false,
       "formatParam": -1

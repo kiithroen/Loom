@@ -11,6 +11,13 @@
 namespace loomzero {
 using namespace detail;
 
+namespace {
+// 차지샷이 잡몹·Solid 기믹에 맞은 자리 불꽃. 실린 속성(Shot::element)으로 고른다
+HitSparkKind ChargedSparkKind(const Shot& shot) {
+    return shot.element == Element::Volt ? HitSparkKind::ChargedVolt : HitSparkKind::ChargedShot;
+}
+}  // namespace
+
 // 발사 간격(fireCooldownTicks)이 남았으면 샷을 내지 않고 기억해 둔다. 기억은 한 발이라 이미 있으면 차지샷 쪽을 남기고,
 // 간격이 끝나는 틱에 FireQueuedShot 이 낸다. 간격이 끝났으면 FireNow 로 바로 낸다
 bool World::Fire(Player& player, bool charged) {
@@ -41,7 +48,8 @@ void World::FireQueuedShot() {
 
 // 바라보는 쪽 몸통 바로 옆, 버스터 높이(BusterY)에 샷을 낸다. 일반 샷은 화면에 maxShots 발이 있으면 나가지 않고(간격도 채우지 않는다),
 // 차지샷은 모은 것을 잃지 않게 그 제한을 받지 않는다. 나가면 발사 간격을 shotFireInterval 로 채운다. 머즐 플래시는 낸 틱을 적어 두고
-// 렌더러가 지난 틱 수로 그린다(효과 틱보다 먼저 쏘아도 정한 틱 수만큼 그려진다)
+// 렌더러가 지난 틱 수로 그린다(효과 틱보다 먼저 쏘아도 정한 틱 수만큼 그려진다). 차지샷에는 나가는 이 틱에 끼운 속성 칩이 실린다
+// (기억해 둔 차지샷도 누른 틱이 아니라 나가는 틱의 칩이다)
 bool World::FireNow(Player& player, bool charged) {
     if (!charged) {
         const auto normal = std::count_if(shots_.begin(), shots_.end(), [](const Shot& s) { return !s.charged; });
@@ -57,11 +65,13 @@ bool World::FireNow(Player& player, bool charged) {
     shot.vx = static_cast<float>(b.facing) * kTuning.shotSpeed;
     shot.damage = charged ? kTuning.chargedShotDamage : kTuning.shotDamage;
     shot.charged = charged;
+    shot.element = charged ? equippedChip_ : Element::None;
     shot.startX = shot.x;
     shots_.push_back(shot);
     player.fireCooldownTicks = kTuning.shotFireInterval;
     player.muzzleTick = tick_;
     player.muzzleCharged = charged;
+    player.muzzleElement = shot.element;
     feedback_.EmitSfx(charged ? Sfx::ChargedShot : Sfx::Shot);
     return true;
 }
@@ -100,7 +110,7 @@ void World::MoveShots() {
             if (g.shape == GimmickShape::Solid && framework::CircleBoxOverlap(shot, g)) {
                 const HitBox box{g.x, g.y, g.w, g.h};
                 const int dir = shot.vx < 0.0f ? -1 : 1;
-                feedback_.AddHitSpark(box, shot.x, shot.y, shot.charged ? HitSparkKind::ChargedShot : HitSparkKind::Deflect, dir);
+                feedback_.AddHitSpark(box, shot.x, shot.y, shot.charged ? ChargedSparkKind(shot) : HitSparkKind::Deflect, dir);
                 feedback_.EmitSfx(shot.charged ? Sfx::ShotHit : Sfx::Deflect);
                 StrikeGimmick(g, shot.charged ? StrikeKind::ChargedShot : StrikeKind::Shot);
                 gone = true;
@@ -129,7 +139,7 @@ void World::MoveShots() {
                         feedback_.Hitstop(kTuning.chargedShotHitstopTicks);
                         feedback_.AddShake(kTuning.shakeLightPx, kTuning.shakeLightTicks);
                     }
-                    feedback_.AddHitSpark(hurt, shot.x, shot.y, shot.charged ? HitSparkKind::ChargedShot : HitSparkKind::Shot, dir);
+                    feedback_.AddHitSpark(hurt, shot.x, shot.y, shot.charged ? ChargedSparkKind(shot) : HitSparkKind::Shot, dir);
                     killed = HitMob(m, shot.damage, shot.charged ? DamageSource::ChargedShot : DamageSource::Shot) || killed;
                     gone = true;
                 }
@@ -314,12 +324,17 @@ bool World::HitMob(size_t index, int damage, DamageSource source) {
 
 // 가운데에 폭발을 남기고 지운다. 그 스폰 지점은 비지만 wasInView 는 그대로라서
 // 지점이 범위를 벗어났다가 다시 들어와야 잡몹이 다시 나온다. 보스가 쓰러지면 몸통 가운데와 네 귀퉁이에 폭발을 남기고, 그 방의 보스를
-// 쓰러뜨린 것으로 적어(문이 열리고 다시 나오지 않는다. 디버그로 띄운 보스는 적지 않는다) 남은 적 탄을 지우며, 긴 히트스톱과 강한 흔들림을 건다
+// 쓰러뜨린 것으로 적어(문이 열리고 다시 나오지 않는다. 디버그로 띄운 보스는 적지 않는다) 남은 적 탄을 지우며, 긴 히트스톱과 강한 흔들림을 건다.
+// 보상 칩(Mob::rewardChip)이 있으면 그 칩을 해금하고 바로 끼운다(디버그로 띄운 잡몹은 주지 않는다)
 void World::KillMob(size_t index) {
     Mob& mob = mobs_[index];
     const Body& mb = mob.body;
     feedback_.AddExplosion(mb.x, mb.y);
     feedback_.EmitSfx(mob.boss ? Sfx::BossExplode : Sfx::Explode);
+    if (mob.rewardChip != Element::None && !mob.debug) {
+        chipsUnlocked_ |= 1u << static_cast<uint32_t>(mob.rewardChip);
+        equippedChip_ = mob.rewardChip;
+    }
     if (mob.boss) {
         for (int corner = 0; corner < 4; ++corner) {
             feedback_.AddExplosion(corner % 2 == 0 ? Left(mb) : Right(mb), corner < 2 ? Top(mb) : Bottom(mb));

@@ -23,6 +23,11 @@ const char* ShotKindName(ShotKind kind);
 enum class ShotLook : uint8_t { Plain, Volt, Count };
 inline constexpr std::array<std::string_view, static_cast<size_t>(ShotLook::Count)> kShotLookNames{"Plain", "Volt"};
 
+// 속성 칩의 속성. 값이 호스트 enum Element 의 멤버 값이다. None 은 칩을 끼지 않은 상태이고, 해금 비트는 1 << 값이다(World::ChipUnlocked).
+// 끼운 칩의 속성이 차지샷에 실린다(Shot::element)
+enum class Element : uint8_t { None, Volt, Count };
+inline constexpr std::array<std::string_view, static_cast<size_t>(Element::Count)> kElementNames{"None", "Volt"};
+
 // 타일과 부딪는 몸통. 위치는 사각형 가운데(월드 픽셀), 속도는 초당 픽셀이다(Docs/coordinates.md)
 struct Body {
     float x = 0.0f;
@@ -85,6 +90,7 @@ struct Player {
     QueuedShot queuedShot = QueuedShot::None;
     int64_t muzzleTick = -1;   // 그리기용 머즐 플래시: 마지막으로 샷을 낸 월드 틱(-1 은 아직 없음). 그 틱부터 muzzleFlashTicks 틱 동안 그린다
     bool muzzleCharged = false;  // 마지막으로 낸 샷이 차지샷인지(머즐 플래시 모양)
+    Element muzzleElement = Element::None;  // 마지막으로 낸 샷의 속성(Shot::element, 차지 머즐 플래시의 모양·빛 색)
     // 지난 물리 단계 끝에 윗면에 서 있던 기믹의 테이블 인덱스(World::Gimmicks). 없으면 -1 이다. 서 있는 동안 그 기믹이 움직인 만큼 함께 옮겨진다
     int gimmick = -1;
     CharacterAnim anim;        // World 가 틱 끝마다 PlayerAnimTag(스크립트가 덮었으면 그 태그)를 틀고 한 틱 진행한다
@@ -146,6 +152,8 @@ struct Mob {
         float speed = 0.0f;
     } fly;
     ShotLook shotLook = ShotLook::Plain;  // 이 잡몹이 쏘는 적 탄의 그림. 스크립트가 SetShotLook 으로 정한다
+    // 쓰러지면 해금하고 끼우는 속성 칩(World::KillMob). None 이면 보상이 없고 디버그로 띄운 잡몹은 주지 않는다. 스크립트가 SetRewardChip 으로 정한다
+    Element rewardChip = Element::None;
     CharacterAnim anim;      // 띄운 스크립트 이름의 시트로 묶고, World 가 틱 끝마다 MobAnimTag(스크립트가 덮었으면 그 태그)를 튼다
 };
 
@@ -197,6 +205,7 @@ struct Shot {
     float vy = 0.0f;  // 튕겨 나간 샷만 0 이 아니다
     int damage = 0;
     bool charged = false;
+    Element element = Element::None;  // 실린 속성. 차지샷은 나가는 틱에 끼운 칩이고 일반 샷은 늘 None 이다. 피해·판정에는 쓰지 않는다
     bool deflected = false;  // 막는 잡몹에 튕겨 나간 샷. 더는 잡몹을 맞히지 않는다
     float startX = 0.0f;     // 낸 자리의 가운데 x(그리기용). 꼬리를 낸 자리 뒤로 늘이지 않는다
 };

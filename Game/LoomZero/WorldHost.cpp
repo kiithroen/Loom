@@ -623,6 +623,17 @@ void World::RegisterHost() {
                 }
             });
     });
+
+    // 속성 칩. Element 는 속성 enum(None 은 칩 없음)이고, SetRewardChip 은 이 잡몹이 쓰러지면 해금하고 끼우는 칩(Mob::rewardChip)을 정한다.
+    // 없는 값은 None(보상 없음)이다
+    loom::HostEnum element{"Element", {}};
+    for (size_t i = 0; i < kElementNames.size(); ++i) {
+        element.members.emplace_back(std::string(kElementNames[i]), static_cast<int64_t>(i));
+    }
+    host.AddEnum(std::move(element));
+    framework::BindSelf(host, "SetRewardChip(element)", mobs_, [](Mob& m, int64_t e) {
+        m.rewardChip = e >= 0 && e < static_cast<int64_t>(Element::Count) ? static_cast<Element>(e) : Element::None;
+    });
 }
 
 std::string World::GimmickOnlyError(std::string_view verb) { return std::string(verb) + " 는 기믹 스크립트에서만 부를 수 있다"; }

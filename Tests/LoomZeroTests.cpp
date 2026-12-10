@@ -29,4 +29,5 @@ void RunLoomZeroTests(int& passed, int& failed) {
     RunLoomZeroBreakTests(passed, failed);
     RunLoomZeroMidBossTests(passed, failed);
     RunLoomZeroVoltHunterTests(passed, failed);
+    RunLoomZeroChipTests(passed, failed);
 }

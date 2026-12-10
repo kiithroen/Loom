@@ -167,7 +167,7 @@ int main(int argc, char** argv) {
             loomzero::RenderWorld(world, art, overlay);
             canvas.End();
             canvas.BeginUi();
-            loomzero::RenderUi(world, overlay);
+            loomzero::RenderUi(world, art, overlay);
             canvas.EndUi();
             canvas.ApplyPostFx();
             BeginTextureMode(screen);

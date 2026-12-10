@@ -16,6 +16,7 @@ enum VoltMove
 // - 벽 내려찍기(Slam): 가까운 벽 쪽으로 뛰어올라 매달리고(cling, 버스터 틈) 조준을 예고한 뒤(aim) 예고가 끝난 순간 플레이어 자리로
 //   비스듬히 내리꽂는다(dive). 내려앉으면 양옆 바닥으로 낮은 불꽃(Hard)을 내고(land) 숨을 고른다(recover, 확정 딜 타임)
 // 브레이크에 빠지면(Broken) 하던 기술을 끊고 공중이면 떨어진 뒤 비틀거리고(stagger), 끝나면(Recovered) 거리 맞추기부터 다시 한다
+// 쓰러지면 보상으로 Volt 속성 칩을 해금하고 끼운다(SetRewardChip)
 script VoltHunter
 {
     const int HP = 96;
@@ -90,6 +91,7 @@ script VoltHunter
             SetHp(HP);
             SetContactDamage(DAMAGE);
             SetShotLook(ShotLook.Volt);
+            SetRewardChip(Element.Volt);
             FacePlayer();
             CameraFocus(self.Pos, INTRO_IN);
             CameraZoom(INTRO_ZOOM, INTRO_IN);

@@ -299,6 +299,20 @@ void DebugUi::DrawPracticeTab(World& world, RenderOverlay& overlay) {
     ImGui::SameLine();
     ImGui::Checkbox("Hitboxes", &overlay.hitBoxes);
 
+    // 속성 칩. 고르면 해금하고 끼운다(None 은 칩을 뺀다)
+    SeparatorText("Chip");
+    for (size_t i = 0; i < kElementNames.size(); ++i) {
+        const auto element = static_cast<Element>(i);
+        if (i > 0) {
+            ImGui::SameLine();
+        }
+        const std::string label(kElementNames[i]);
+        if (ImGui::RadioButton(label.c_str(), world.EquippedChip() == element)) {
+            world.SetChipUnlocked(element, true);
+            world.EquipChip(element);
+        }
+    }
+
     DrawCameraSection(world, overlay);
 
     SeparatorText(kDevGroupDummy);

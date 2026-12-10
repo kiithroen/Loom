@@ -65,6 +65,7 @@ PALETTE = {
     "k": ("Pink", (255, 110, 160, 255)),
     "m": ("Mint", (120, 245, 160, 255)),
     "M": ("MintLight", (225, 255, 230, 255)),
+    "Y": ("YellowLight", (255, 238, 150, 255)),
 }
 
 
@@ -90,6 +91,11 @@ SPRITE_GLOW = {
     "Torch": {"W": 3.0, "y": 2.0, "o": 1.5},
     "VoltOrb": {"W": 3.0, "y": 2.0, "C": 2.0, "c": 1.5},
     "VoltSpark": {"W": 3.0, "y": 2.0, "C": 2.0, "c": 1.5},
+    "VoltChargedShot": {"W": 3.0, "Y": 2.0, "y": 1.5},
+    "VoltChargedTrail": {"Y": 2.0, "y": 1.5},
+    "VoltChargedMuzzle": {"W": 3.0, "Y": 2.0, "y": 1.5},
+    "VoltChargedHit": {"W": 3.0, "Y": 2.0, "y": 1.5},
+    "VoltChargeSpark": {"W": 3.0, "Y": 2.0},
 }
 
 
@@ -885,6 +891,181 @@ def volt_sprites():
     return {"VoltOrb": orb, "VoltSpark": spark}
 
 
+def bolt(g, x0, y0, x1, y1, ch, seed, kinks=2, jag=1.0, only_empty=False):
+    """(x0, y0) 에서 (x1, y1) 로 가는 꺾인 번개 줄기. 사이를 kinks + 1 마디로 나눠 마디 끝을 진행 방향의 수직으로 jag 텍셀 안에서
+    엇갈려 비튼다(seed 로 정해지는 결정적 잡음). only_empty 면 빈 텍셀에만 찍는다."""
+    length = math.hypot(x1 - x0, y1 - y0)
+    if length < 1e-6:
+        return
+    nx, ny = -(y1 - y0) / length, (x1 - x0) / length
+    points = [(x0, y0)]
+    for k in range(1, kinks + 1):
+        t = k / (kinks + 1)
+        side = 1 if (k + seed) % 2 else -1
+        amount = jag * (0.6 + 0.4 * (hash2(k, seed, 83) % 3) / 2)
+        points.append((x0 + (x1 - x0) * t + nx * side * amount, y0 + (y1 - y0) * t + ny * side * amount))
+    points.append((x1, y1))
+    for (ax, ay), (bx, by) in zip(points, points[1:]):
+        steps = max(1, int(math.ceil(max(abs(bx - ax), abs(by - ay)))))
+        for i in range(steps + 1):
+            t = i / steps
+            x, y = int(round(ax + (bx - ax) * t)), int(round(ay + (by - ay) * t))
+            if not only_empty or g.get(x, y) == ".":
+                g.put(x, y, ch)
+
+
+def volt_charged_sprites():
+    """Volt 속성 칩을 끼우고 쏜 차지샷(Shot::element)의 그림. 차지샷·꼬리·머즐 플래시·맞힌 자리 불꽃·다 모은 충전 불꽃마다 기본 차지샷 그림과
+    같은 크기·가운데 줄로 그려 렌더러가 속성만 보고 바꿔 끼운다. 청록 없이 흰 심지·옅은 노랑·황동으로 그리고 꺾인 번개 가시로 전기를 보인다.
+
+    VoltChargedShot 은 둥근 빛덩이 둘레에 짧은 번개 가시가 튀고(두 프레임이 갈래 각도를 바꿔 지직거린다) 뒤로 꺾인 줄기가 끌린다.
+    VoltChargedTrail 은 오른쪽 끝이 가운데 줄에 닿는 지그재그 번개다. VoltChargeSpark 는 다 모은 충전 불꽃(Spark 둘째 프레임) 대신 쓰는
+    작은 번개 조각이다. VoltChip 은 HUD 의 끼운 칩 아이콘(어두운 칩 판에 노란 번개)이고 빛나지 않는다."""
+    # 차지샷: ChargedShot 과 같은 캔버스·가운데
+    shots = []
+    cw, ch = int(round(sc(16))), odd(11)
+    cx, cy = sc(10.5), (ch - 1) // 2
+    tail_end = int(cx - sc(3.5))
+    for phase in range(2):
+        g = Grid(cw, ch)
+        for y in range(ch):
+            for x in range(cw):
+                d = math.hypot(x - cx, y - cy)
+                if d < sc(2.2):
+                    g.put(x, y, "W")
+                elif d < sc(3.5):
+                    g.put(x, y, "Y")
+                elif d < sc(4.4):
+                    g.put(x, y, "y")
+        # 둘레 번개 가시. 뒤쪽(꼬리 방향)은 비워 꼬리와 섞이지 않게 한다
+        for k in range(5):
+            ang = -math.pi * 0.62 + k * math.pi * 0.31 + phase * math.pi * 0.15
+            r0, r1 = sc(3.6), sc(5.6)
+            bolt(g, cx + math.cos(ang) * r0, cy + math.sin(ang) * r0, cx + math.cos(ang) * r1, cy + math.sin(ang) * r1,
+                 "Y" if k % 2 == 0 else "y", 7 * k + phase, kinks=1, jag=1.0)
+        # 뒤로 끌리는 꺾인 줄기. 빛덩이 쪽이 밝다
+        last = (cx - sc(3.6), cy)
+        x = last[0]
+        seg = 0
+        while x > 0:
+            nx_ = max(0.0, x - sc(1.9))
+            ny_ = cy + ((1 if (seg + phase) % 2 else -1) * (1 + hash2(seg, phase, 97) % 2) if nx_ > 0 else 0)
+            t = nx_ / tail_end
+            bolt(g, last[0], last[1], nx_, ny_, "y" if t > 0.55 else "o", seg + 11 * phase, kinks=0, only_empty=True)
+            last = (nx_, ny_)
+            x = nx_
+            seg += 1
+        shots.append(g)
+
+    # 꼬리: ChargedTrail 과 같은 캔버스·가운데 줄
+    trails = []
+    width, height = int(round(sc(16))), odd(5)
+    mid = (height - 1) // 2
+    for phase in range(2):
+        g = Grid(width, height)
+        x = float(width - 1)
+        last = (x, float(mid))
+        seg = 0
+        while x > 0:
+            nx_ = max(0.0, x - sc(2.0) - hash2(seg, phase, 53) % 2)
+            amp = 1 + hash2(seg, phase, 59) % (mid - 1)
+            ny_ = mid + (amp if (seg + phase) % 2 == 0 else -amp)
+            t = (nx_ + 1) / width
+            # 먼 쪽 마디는 가끔 끊겨 꺼져 가는 줄기로 보인다
+            if t > 0.3 or hash2(seg, phase, 61) % 2 == 0:
+                bolt(g, last[0], last[1], nx_, ny_, "Y" if t > 0.6 else ("y" if t > 0.3 else "o"), seg + 5 * phase, kinks=0)
+            last = (nx_, float(ny_))
+            x = nx_
+            seg += 1
+        # 앞쪽 줄기 곁에 튀는 부스러기
+        for xx in range(width):
+            t = (xx + 1) / width
+            for dy in (-mid, mid):
+                if t > 0.55 and hash2(xx, dy, 67 + phase) % 9 == 0 and g.get(xx, mid + dy) == ".":
+                    g.put(xx, mid + dy, "y")
+        trails.append(g)
+
+    # 머즐 플래시: ChargedMuzzle 과 같은 캔버스·버스터 끝
+    muzzles = []
+    mw, mh = int(round(sc(13))), odd(11)
+    mx, my = int(round(sc(4))), (mh - 1) // 2
+    for i in range(3):
+        g = Grid(mw, mh)
+        for y in range(mh):
+            for x in range(mw):
+                dx, dy = x - mx, y - my
+                d = math.hypot(dx, dy)
+                if i == 0:
+                    if d < sc(1.6):
+                        g.put(x, y, "W")
+                    elif d < sc(2.9):
+                        g.put(x, y, "Y")
+                    elif dy == 0 and -sc(2) <= dx <= sc(8):
+                        g.put(x, y, "W" if dx <= sc(5) else "Y")
+                elif i == 1:
+                    if d < sc(1.2):
+                        g.put(x, y, "W")
+                    elif d < sc(2.0):
+                        g.put(x, y, "Y")
+                    elif sc(3.4) <= d < sc(4.6):
+                        g.put(x, y, "Y" if hash2(x, y, 17) % 3 else "y")
+                else:
+                    if sc(4.4) <= d < sc(5.4) and hash2(x, y, 19) % 2 == 0:
+                        g.put(x, y, "y")
+                    elif d < sc(0.8):
+                        g.put(x, y, "Y")
+        if i == 0:
+            # 앞 위·앞 아래·위·아래로 갈라지는 번개
+            for k, ang in enumerate((-1.0, 1.0, -1.75, 1.75)):
+                r1 = sc(6.0 if abs(ang) < 1.5 else 5.0)
+                bolt(g, mx + math.cos(ang) * sc(2.0), my + math.sin(ang) * sc(2.0), mx + math.cos(ang) * r1, my + math.sin(ang) * r1,
+                     "Y" if k < 2 else "y", 23 + k, kinks=2, jag=1.0)
+        elif i == 1:
+            for k, ang in enumerate((-0.9, 0.9)):
+                bolt(g, mx + math.cos(ang) * sc(5.0), my + math.sin(ang) * sc(5.0), mx + math.cos(ang) * sc(7.0),
+                     my + math.sin(ang) * sc(7.0), "y", 29 + k, kinks=1, jag=0.8)
+        muzzles.append(g)
+
+    # 맞힌 자리 불꽃: ChargedHit 과 같은 크기. 터지는 고리에 사방으로 갈라지는 번개를 얹는다
+    hits = []
+    hs = odd(15)
+    hc = (hs - 1) / 2
+    for i in range(3):
+        g = burst(hs, 1.8, 2.9, 7.0, i, "Y", "y", "y", 37)
+        if i == 0:
+            for k in range(4):
+                ang = math.pi / 4 + k * math.pi / 2
+                bolt(g, hc + math.cos(ang) * sc(2.4), hc + math.sin(ang) * sc(2.4), hc + math.cos(ang) * sc(6.6),
+                     hc + math.sin(ang) * sc(6.6), "W" if k % 2 == 0 else "Y", 41 + k, kinks=2, jag=1.2)
+        elif i == 1:
+            for k in range(4):
+                ang = k * math.pi / 2 + 0.4
+                bolt(g, hc + math.cos(ang) * sc(4.2), hc + math.sin(ang) * sc(4.2), hc + math.cos(ang) * sc(6.4),
+                     hc + math.sin(ang) * sc(6.4), "Y", 47 + k, kinks=1, jag=0.8)
+        hits.append(g)
+
+    spark = grid_from(["..WY.", ".WY..", "YWWWY", "..YW.", ".YW.."])
+    chip = grid_from([
+        ".0000000.",
+        "0bbbbbbb0",
+        "0b111yyb0",
+        "0b11yy1b0",
+        "0b1yyyyb0",
+        "0b11yy1b0",
+        "0b1yy11b0",
+        "0bbbbbbb0",
+        ".0000000.",
+    ])
+    return {
+        "VoltChargedShot": shots,
+        "VoltChargedTrail": trails,
+        "VoltChargedMuzzle": muzzles,
+        "VoltChargedHit": hits,
+        "VoltChargeSpark": spark,
+        "VoltChip": chip,
+    }
+
+
 def surface_top_row(left, right):
     """왼쪽 변 높이 left 와 오른쪽 변 높이 right(칸 아랫변에서 잰 픽셀)를 잇는 빗면 아래가 고체인 칸에서 열 x 의 첫 고체 줄을
     돌려주는 함수. 픽셀 가운데가 그 열 가운데의 빗면 높이 이하면 고체다. 45도 빗면은 픽셀 가운데를 지나므로 이끼 첫 줄이 발 높이이고,
@@ -1105,6 +1286,7 @@ def all_sprites():
     groups.update(breakable_sprites())
     groups.update(volt_sprites())
     groups.update(steam_sprites())
+    groups.update(volt_charged_sprites())
     return groups
 
 

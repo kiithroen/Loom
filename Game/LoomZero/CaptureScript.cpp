@@ -682,6 +682,48 @@ void SceneHost::Register(loom::Host& host) {
     // GimmickSolid 는 충돌 모양이 Solid(칸을 고체로 덮어쓰는 부서지는 벽)인지다. 없는 번호는 런타임 오류다
     host.Add({"GimmickSolid(index)", {loom::HostType::Int}, false, loom::HostType::Bool,
               gimmickFlag("GimmickSolid", [](const G& g) { return g.shape == loomzero::GimmickShape::Solid; })});
+
+    // 속성 칩. Element 는 게임의 속성 enum 과 같은 멤버다. EquippedChip 은 끼운 칩(칩이 없으면 None), ChipUnlocked 는 element 칩을 해금했는지,
+    // ChargedShotElement 는 화면의 첫 차지샷(쏜 순서)에 실린 속성이고 차지샷이 없으면 -1 이다. SetChip 은 element 칩을 해금하고 끼운다(None 은 칩을 뺀다).
+    // 없는 element 는 런타임 오류다
+    loom::HostEnum element{"Element", {}};
+    for (size_t i = 0; i < loomzero::kElementNames.size(); ++i) {
+        element.members.emplace_back(std::string(loomzero::kElementNames[i]), static_cast<int64_t>(i));
+    }
+    host.AddEnum(std::move(element));
+    const auto elementArg = [](loom::HostCall& call, const char* name, loomzero::Element& out) -> std::optional<std::string> {
+        const int64_t value = call.args[0].integer;
+        if (value < 0 || value >= static_cast<int64_t>(loomzero::Element::Count)) {
+            return std::string(name) + ": Element 가 아니다(" + std::to_string(value) + ")";
+        }
+        out = static_cast<loomzero::Element>(value);
+        return std::nullopt;
+    };
+    host.Property("EquippedChip", [this]() -> int64_t { return static_cast<int64_t>(world_.EquippedChip()); });
+    host.Add({"ChipUnlocked(element)", {loom::HostType::Int}, false, loom::HostType::Bool,
+              [this, elementArg](loom::HostCall& call) -> std::optional<std::string> {
+                  loomzero::Element element = loomzero::Element::None;
+                  if (std::optional<std::string> error = elementArg(call, "ChipUnlocked", element)) {
+                      return error;
+                  }
+                  call.result = loom::Value::Bool(world_.ChipUnlocked(element));
+                  return std::nullopt;
+              }});
+    host.Property("ChargedShotElement", [this]() -> int64_t {
+        const auto& shots = world_.Shots();
+        const auto it = std::find_if(shots.begin(), shots.end(), [](const loomzero::Shot& s) { return s.charged; });
+        return it != shots.end() ? static_cast<int64_t>(it->element) : -1;
+    });
+    host.Add({"SetChip(element)", {loom::HostType::Int}, false, std::nullopt,
+              [this, elementArg](loom::HostCall& call) -> std::optional<std::string> {
+                  loomzero::Element element = loomzero::Element::None;
+                  if (std::optional<std::string> error = elementArg(call, "SetChip", element)) {
+                      return error;
+                  }
+                  world_.SetChipUnlocked(element, true);
+                  world_.EquipChip(element);
+                  return std::nullopt;
+              }});
 }
 
 std::string SceneNameOf(std::string_view script) {
