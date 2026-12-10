@@ -124,6 +124,10 @@ public:
     // 끝난 태그면 처음부터 튼다. 같은 태그를 이어서 틀 때는 options 를 쓰지 않는다(배속은 SetSpeed).
     // 대기열은 비운다. 세트가 없거나 모르는 이름이면 false 이고 아무것도 바꾸지 않는다
     bool Play(std::string_view name, const AnimPlayOptions& options = {});
+    // name 태그를 지금 태그의 위상에 이어 튼다. 지금 태그가 끝나지 않았고 name 이 프레임 수와 방향이 같은 다른 태그면, 태그 안 프레임 위치·
+    // 프레임 안 경과 시간·진행 쪽·남은 구간 수·배속·처음 시작 여부를 그대로 둔 채 태그만 바꾸고 재생한다(지금 프레임에 다시 들어서지 않는다).
+    // 대기열은 비운다. 그 밖에는 Play(name, options) 와 같다. 달리기와 달리며 쏘기처럼 주기가 같은 변형 태그를 오갈 때 쓴다
+    bool PlayInPhase(std::string_view name, const AnimPlayOptions& options = {});
     // 지금 태그가 끝나면 이어서 틀 태그 하나를 둔다(다시 부르면 바꾼다). 끝없이 도는 태그 뒤에서는 틀지 않는다.
     // 재생 중이 아니면(멈춤·정지·끝남 포함) 바로 튼다. 모르는 이름이면 false 다
     bool Queue(std::string_view name, const AnimPlayOptions& options = {});

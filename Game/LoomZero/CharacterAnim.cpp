@@ -4,6 +4,7 @@
 #include <vector>
 
 #include "Room.h"
+#include "Tuning.h"
 #include "World.h"
 
 namespace loomzero {
@@ -24,6 +25,14 @@ constexpr std::string_view kGuardIdle = "guardidle";
 
 // PlayerAnimTag 가 고를 수 있는 태그 전부
 constexpr std::array<std::string_view, 7> kPlayerTags{kIdle, kRun, kJump, kFall, kWall, kDash, kHurt};
+// 상태 태그와 그 사격 변형. 변형은 다리·몸통이 같은 프레임에 버스터 팔만 앞으로 뻗은 태그이고 시트에 없어도 된다(그때는 상태 태그를 튼다)
+struct ShootVariant {
+    std::string_view tag;
+    std::string_view shoot;
+};
+constexpr std::array<ShootVariant, 6> kShootVariants{{
+    {kIdle, "shoot"}, {kRun, "runshoot"}, {kJump, "jumpshoot"}, {kFall, "fallshoot"}, {kWall, "wallshoot"}, {kDash, "dashshoot"},
+}};
 // 플레이어 스크립트(Player.loom)가 WaitAttack 으로 트는 베기 태그. 시트를 읽을 때 미리 확인해 베는 순간의 런타임 오류를 막는다
 constexpr std::array<std::string_view, 6> kPlayerAttackTags{"slash1", "slash2", "slash3", "airslash", "dashslash", "wallslash"};
 
@@ -117,6 +126,41 @@ std::string_view PlayerAnimTag(const Player& p) {
     return kIdle;
 }
 
+std::string_view PlayerShootTag(std::string_view tag) {
+    for (const ShootVariant& v : kShootVariants) {
+        if (v.tag == tag) {
+            return v.shoot;
+        }
+    }
+    return {};
+}
+
+bool PlayerShootPose(const Player& player, int64_t tick) {
+    if (player.muzzleTick < 0) {
+        return false;
+    }
+    const int64_t age = tick - player.muzzleTick;
+    return age >= 0 && age < kTuning.shootPoseTicks;
+}
+
+void StepPlayerAnim(Player& player, int64_t tick) {
+    const framework::SpriteAnimSet* set = player.anim.animator.Set();
+    if (set == nullptr) {
+        return;
+    }
+    const std::string_view tag = PlayerAnimTag(player);
+    std::string_view shoot = PlayerShootTag(tag);
+    if (!shoot.empty() && set->FindClip(shoot) < 0) {
+        shoot = {};
+    }
+    // 변형 쌍의 짝이 지금 돌고 있으면 다리 주기를 이어 간다(서로 프레임 수가 같을 때만 잇고, 다르면 PlayInPhase 가 처음부터 튼다)
+    if (!shoot.empty() && PlayerShootPose(player, tick)) {
+        StepCharacterAnim(player.anim, shoot, tag);
+    } else {
+        StepCharacterAnim(player.anim, tag, shoot);
+    }
+}
+
 std::string_view MobAnimTag(const Mob& mob, const framework::SpriteAnimSet& set) {
     const Body& b = mob.body;
     if (mob.guarded) {
@@ -160,14 +204,18 @@ bool PlayScriptedAnim(CharacterAnim& anim, std::string_view tag, AnimOverride mo
     return true;
 }
 
-void StepCharacterAnim(CharacterAnim& anim, std::string_view autoTag) {
+void StepCharacterAnim(CharacterAnim& anim, std::string_view autoTag, std::string_view phaseTag) {
     framework::SpriteAnimator& animator = anim.animator;
     if (anim.scripted != AnimOverride::None && (animator.IsFinished() || animator.Current().empty())) {
         anim.scripted = AnimOverride::None;
     }
     // Play 는 같은 태그가 돌고 있으면 그대로 두므로 틱마다 불러도 된다. 막 바뀐 태그는 이 Step 에서 첫 프레임을 제 길이만큼 시작한다
     if (anim.scripted == AnimOverride::None) {
-        animator.Play(autoTag);
+        if (!phaseTag.empty() && animator.Current() == phaseTag) {
+            animator.PlayInPhase(autoTag);
+        } else {
+            animator.Play(autoTag);
+        }
     }
     animator.Step();
 }

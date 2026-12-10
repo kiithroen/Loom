@@ -456,9 +456,7 @@ bool World::CheckpointActive(int roomIndex, int index) const {
 
 void World::UpdateAnimations() {
     LOOM_PROFILE_SCOPE("Animation");
-    if (player_.anim.animator.Set() != nullptr) {
-        StepCharacterAnim(player_.anim, PlayerAnimTag(player_));
-    }
+    StepPlayerAnim(player_, tick_);
     for (Mob& mob : mobs_) {
         if (const framework::SpriteAnimSet* set = mob.anim.animator.Set()) {
             StepCharacterAnim(mob.anim, MobAnimTag(mob, *set));

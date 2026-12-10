@@ -99,6 +99,7 @@ constexpr TuningField kEffects[] = {
     IntField("hitFlashTicks", &Tuning::hitFlashTicks),
     IntField("explosionTicks", &Tuning::explosionTicks),
     IntField("muzzleFlashTicks", &Tuning::muzzleFlashTicks),
+    IntField("shootPoseTicks", &Tuning::shootPoseTicks),
     IntField("hitSparkTicks", &Tuning::hitSparkTicks),
     IntField("dodgeGhostTicks", &Tuning::dodgeGhostTicks),
     IntField("guardFlashTicks", &Tuning::guardFlashTicks),

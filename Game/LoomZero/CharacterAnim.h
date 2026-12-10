@@ -57,7 +57,7 @@ inline constexpr std::string_view kComboFinishTag = "slash3";
 
 // dir 의 *.json 을 read 로 읽어 플레이어와 SpawnGlyphs 의 스크립트(시트가 없는 것으로 표시한 스크립트는 뺀다)마다 시트 하나씩 그 순서로 out 에 채운다. 다른 JSON 은 읽지 않는다.
 // 플레이어 시트는 PlayerAnimTag 가 고르는 태그와 베기 태그(slash1·slash2·slash3·airslash·dashslash·wallslash),
-// 공격 상자(kAttackBox)와 같은 이름 이벤트를,
+// 공격 상자(kAttackBox)와 같은 이름 이벤트를(사격 변형 PlayerShootTag 는 없어도 된다),
 // 잡몹 시트는 idle 을 가져야 한다. 피격 상자(kHurtBox)는 어느 시트든 없어도 되지만 상자와 같은 이름 이벤트가 함께 있어야 한다.
 // 시트가 없거나 읽기에 실패하거나 태그가 모자라면 error 에 "파일 이름: 까닭"을 넣고 out 을 그대로 둔다
 bool LoadCharacterSheets(const std::filesystem::path& dir, std::vector<CharacterSheet>& out, std::string& error,
@@ -65,6 +65,13 @@ bool LoadCharacterSheets(const std::filesystem::path& dir, std::vector<Character
 
 // 플레이어 상태로 고른 태그. 피격 → 대시 → 벽 미끄럼 → 공중(오르면 jump, 내리면 fall) → 달리기 → 서기 순으로 먼저 맞는 것이다
 std::string_view PlayerAnimTag(const Player& player);
+// 상태 태그 tag 의 사격 변형(idle → shoot, run·jump·fall·wall·dash → 이름 뒤에 shoot). 변형이 없는 태그(hurt 등)면 빈 문자열이다
+std::string_view PlayerShootTag(std::string_view tag);
+// 지금 월드 틱 tick 이 샷이 나간 틱(Player::muzzleTick)부터 kTuning.shootPoseTicks 틱 안이면 true 다(사격 자세)
+bool PlayerShootPose(const Player& player, int64_t tick);
+// 틱 끝에 플레이어 애니메이션을 한 틱 진행한다(시트가 없으면 아무것도 하지 않는다). 상태 태그(PlayerAnimTag)를 고르되 사격 자세이고 시트에
+// 그 사격 변형이 있으면 변형을 튼다. 상태 태그와 그 변형 사이를 오갈 때는 위상을 잇는다(SpriteAnimator::PlayInPhase). 스크립트가 덮은 태그가 먼저다
+void StepPlayerAnim(Player& player, int64_t tick);
 // 잡몹 상태로 고른 태그. 막기(멈춰 있으면 guardidle, 아니면 guard) → 공중(air) → 걷기(walk) → 서기(idle) 순으로 조건이 맞고 set 에 있는 첫 태그다.
 // 멈춰 막는데 guardidle 이 없으면 guard 를 쓴다
 std::string_view MobAnimTag(const Mob& mob, const framework::SpriteAnimSet& set);
@@ -73,7 +80,8 @@ std::string_view MobAnimTag(const Mob& mob, const framework::SpriteAnimSet& set)
 // 처음부터 다시 틀되, 같은 태그를 Loop 로 덮어 돌리는 중에 다시 Loop 로 틀면 그대로 둔다.
 // 시트가 없으면 아무것도 하지 않고 true, 시트에 tag 가 없으면 false 이고 아무것도 바꾸지 않는다
 bool PlayScriptedAnim(CharacterAnim& anim, std::string_view tag, AnimOverride mode);
-// 틱 끝에 부른다. 덮은 태그가 끝났거나 시트를 바꾸며 사라졌으면 풀고, 풀려 있으면 autoTag 를 튼 뒤 한 틱 진행한다
-void StepCharacterAnim(CharacterAnim& anim, std::string_view autoTag);
+// 틱 끝에 부른다. 덮은 태그가 끝났거나 시트를 바꾸며 사라졌으면 풀고, 풀려 있으면 autoTag 를 튼 뒤 한 틱 진행한다.
+// phaseTag 가 비어 있지 않고 지금 도는 태그면 autoTag 를 그 위상에 이어 튼다(SpriteAnimator::PlayInPhase)
+void StepCharacterAnim(CharacterAnim& anim, std::string_view autoTag, std::string_view phaseTag = {});
 
 }  // namespace loomzero

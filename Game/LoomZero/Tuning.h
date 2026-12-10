@@ -82,11 +82,12 @@ struct Tuning {
     int breakWarnTicks;
     // 확정 딜 타임(OpenPunishWindow)이 끝나기 전 punishWarnTicks 틱 동안은 숨 고르기 김을 끊어 접촉 피해가 곧 돌아오는 것을 알린다
     int punishWarnTicks;
-    // 맞은 잡몹이 번쩍이는 틱, 쓰러진 자리의 폭발이 남는 틱, 샷을 낸 버스터 끝에 머즐 플래시가 남는 틱, 맞힌 자리에 불꽃이 남는 틱,
-    // 저스트 대시에 성공한 자리에 잔상이 남는 틱, 잡몹 막기가 샷·베기를 막고 번쩍이는 틱
+    // 맞은 잡몹이 번쩍이는 틱, 쓰러진 자리의 폭발이 남는 틱, 샷을 낸 버스터 끝에 머즐 플래시가 남는 틱, 샷을 낸 뒤 플레이어가 버스터를
+    // 뻗은 사격 자세를 유지하는 틱, 맞힌 자리에 불꽃이 남는 틱, 저스트 대시에 성공한 자리에 잔상이 남는 틱, 잡몹 막기가 샷·베기를 막고 번쩍이는 틱
     int hitFlashTicks;
     int explosionTicks;
     int muzzleFlashTicks;
+    int shootPoseTicks;
     int hitSparkTicks;
     int dodgeGhostTicks;
     int guardFlashTicks;

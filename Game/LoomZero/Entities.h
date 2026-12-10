@@ -95,12 +95,13 @@ struct Player {
     // queuedShot 은 간격 안에 누른 샷 하나이고 간격이 끝나는 틱에 나간다(World::Fire·FireQueuedShot)
     int fireCooldownTicks = 0;
     QueuedShot queuedShot = QueuedShot::None;
-    int64_t muzzleTick = -1;   // 그리기용 머즐 플래시: 마지막으로 샷을 낸 월드 틱(-1 은 아직 없음). 그 틱부터 muzzleFlashTicks 틱 동안 그린다
+    // 그리기용: 마지막으로 샷을 낸 월드 틱(-1 은 아직 없음). 그 틱부터 muzzleFlashTicks 틱 동안 머즐 플래시를, shootPoseTicks 틱 동안 사격 자세(PlayerShootPose)를 그린다
+    int64_t muzzleTick = -1;
     bool muzzleCharged = false;  // 마지막으로 낸 샷이 차지샷인지(머즐 플래시 모양)
     Element muzzleElement = Element::None;  // 마지막으로 낸 샷의 속성(Shot::element, 차지 머즐 플래시의 모양·빛 색)
     // 지난 물리 단계 끝에 윗면에 서 있던 기믹의 테이블 인덱스(World::Gimmicks). 없으면 -1 이다. 서 있는 동안 그 기믹이 움직인 만큼 함께 옮겨진다
     int gimmick = -1;
-    CharacterAnim anim;        // World 가 틱 끝마다 PlayerAnimTag(스크립트가 덮었으면 그 태그)를 틀고 한 틱 진행한다
+    CharacterAnim anim;        // World 가 틱 끝마다 StepPlayerAnim 으로 상태 태그나 그 사격 변형(스크립트가 덮었으면 그 태그)을 틀고 한 틱 진행한다
 };
 
 // 잡몹 막기가 막는 쪽. 값이 호스트 enum GuardSide 의 멤버 값이다. All 은 어느 쪽에서 온 플레이어 샷이든 튕기고 베기는 막지 않는다.

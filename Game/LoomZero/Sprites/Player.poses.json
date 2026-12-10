@@ -92,6 +92,34 @@
       {"ms": 50, "lean": 2, "hip_dx": 1, "near_leg": [-40, 80], "far_leg": [24, 40], "near_arm": [144, -10], "far_arm": [10, 40], "saber": 144, "trail": 204, "events": ["attack"]},
       {"ms": 67, "lean": 10, "hip_dx": 1, "near_leg": [-40, 80], "far_leg": [24, 40], "near_arm": [66, 0], "far_arm": [-10, 40], "saber": 36, "trail": 156, "events": ["attack"]},
       {"ms": 83, "lean": 6, "hip_dx": 1, "near_leg": [-40, 80], "far_leg": [24, 40], "near_arm": [44, 6], "far_arm": [0, 40], "saber": 10}
+    ]},
+    {"name": "shoot", "base": "idle", "frames": [
+      {"near_arm": [12, 93]},
+      {"near_arm": [16, 98]},
+      {"near_arm": [12, 93]},
+      {"near_arm": [12, 93]}
+    ]},
+    {"name": "runshoot", "base": "run", "frames": [
+      {"near_arm": [-19, 124]},
+      {"near_arm": [-22, 125]},
+      {"near_arm": [-22, 118]},
+      {"near_arm": [-20, 110]},
+      {"near_arm": [-19, 124]},
+      {"near_arm": [-23, 117]},
+      {"near_arm": [-22, 118]},
+      {"near_arm": [-20, 110]}
+    ]},
+    {"name": "jumpshoot", "base": "jump", "frames": [
+      {"near_arm": [-7, 114]}
+    ]},
+    {"name": "fallshoot", "base": "fall", "frames": [
+      {"near_arm": [7, 92]}
+    ]},
+    {"name": "wallshoot", "base": "wall", "frames": [
+      {"near_arm": [18, 93]}
+    ]},
+    {"name": "dashshoot", "base": "dash", "frames": [
+      {"near_arm": [-59, 149]}
     ]}
   ]
 }

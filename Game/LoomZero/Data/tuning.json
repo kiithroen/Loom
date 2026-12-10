@@ -73,6 +73,7 @@
     "hitFlashTicks": 6,
     "explosionTicks": 18,
     "muzzleFlashTicks": 6,
+    "shootPoseTicks": 18,
     "hitSparkTicks": 9,
     "dodgeGhostTicks": 24,
     "guardFlashTicks": 6

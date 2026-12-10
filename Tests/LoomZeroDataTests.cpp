@@ -1,4 +1,4 @@
-// LoomZero 데이터 테스트: 방 연결·텍스트 방 오류·고정 구역·체크포인트, LDtk 방과 타일 레이어, 스프라이트 시트 읽기·태그·다시 읽기, 스크립트 애니메이션 동사, 스크립트 시드, 튜닝 데이터(표·읽기·쓰기),
+// LoomZero 데이터 테스트: 방 연결·텍스트 방 오류·고정 구역·체크포인트, LDtk 방과 타일 레이어, 스프라이트 시트 읽기·태그(사격 변형 포함)·다시 읽기, 스크립트 애니메이션 동사, 스크립트 시드, 튜닝 데이터(표·읽기·쓰기),
 // 조작 배치 표(마우스 왼쪽 베기, 나머지는 샘플 배치)
 
 #include <format>
@@ -1026,6 +1026,260 @@ bool RunPlayerAnimTagsTest(std::string& reason) {
     return NoRuntimeErrors(world.RuntimeErrors(), reason);
 }
 
+// 상태 태그와 그 사격 변형 이름(시트와 맞춘 계약)
+constexpr std::pair<std::string_view, std::string_view> kShootPairs[] = {
+    {"idle", "shoot"}, {"run", "runshoot"}, {"jump", "jumpshoot"}, {"fall", "fallshoot"}, {"wall", "wallshoot"}, {"dash", "dashshoot"},
+};
+
+bool RunPlayerShootSheetTest(std::string& reason) {
+    // 상태 태그마다 사격 변형이 있고 피격·베기·변형 자신에는 없다. 출시 Player 시트에 여섯 변형이 모두 있고, 변형은 원래 태그와
+    // 프레임 수·방향·반복과 프레임마다 길이·이벤트가 같다(오가도 위상이 이어지고 판정 상자가 같다)
+    for (const auto& [tag, shoot] : kShootPairs) {
+        if (loomzero::PlayerShootTag(tag) != shoot) {
+            reason = std::string(tag) + " 의 사격 변형이 " + std::string(shoot) + " 가 아니다";
+            return false;
+        }
+        if (!loomzero::PlayerShootTag(shoot).empty()) {
+            reason = std::string(shoot) + " 에 다시 사격 변형이 있다";
+            return false;
+        }
+    }
+    for (const std::string_view tag : {"hurt", "slash1", "airslash", ""}) {
+        if (!loomzero::PlayerShootTag(tag).empty()) {
+            reason = std::string(tag) + " 에 사격 변형이 있다";
+            return false;
+        }
+    }
+    std::vector<loomzero::CharacterSheet> sheets;
+    std::string err;
+    if (!loomzero::LoadCharacterSheets(LoomZeroAssets(), sheets, err)) {
+        reason = err;
+        return false;
+    }
+    const auto player = std::find_if(sheets.begin(), sheets.end(), [](const auto& s) { return s.name == loomzero::kPlayerSheet; });
+    if (player == sheets.end()) {
+        reason = "Player 시트가 없다";
+        return false;
+    }
+    const framework::SpriteAnimSet& set = *player->set;
+    for (const auto& [tag, shoot] : kShootPairs) {
+        const int baseClip = set.FindClip(tag);
+        const int shootClip = set.FindClip(shoot);
+        if (baseClip < 0 || shootClip < 0) {
+            reason = "Player 시트에 태그 " + std::string(shootClip < 0 ? shoot : tag) + " 가 없다";
+            return false;
+        }
+        const framework::AnimClip& b = set.clips[static_cast<size_t>(baseClip)];
+        const framework::AnimClip& s = set.clips[static_cast<size_t>(shootClip)];
+        if (s.to - s.from != b.to - b.from || s.direction != b.direction || s.repeat != b.repeat) {
+            reason = std::string(shoot) + " 의 프레임 수·방향·반복이 " + std::string(tag) + " 와 다르다";
+            return false;
+        }
+        for (int i = 0; i <= b.to - b.from; ++i) {
+            const framework::AnimFrame& bf = set.frames[static_cast<size_t>(b.from + i)];
+            const framework::AnimFrame& sf = set.frames[static_cast<size_t>(s.from + i)];
+            if (bf.durationMs != sf.durationMs || bf.events != sf.events) {
+                reason = std::string(shoot) + " 프레임 " + std::to_string(i) + " 의 길이·이벤트가 " + std::string(tag) + " 와 다르다";
+                return false;
+            }
+        }
+    }
+    return true;
+}
+
+// 같은 입력을 받는 두 세계를 한 틱씩 돌려 맞춰 본다. 첫 틱에 shooter 만 press(샷 누름)를, plain 은 hold 를 받고 그 뒤는 둘 다 hold 다.
+// 사격 자세인 틱에 shooter 는 plain 의 상태 태그의 사격 변형을(변형이 없으면 같은 태그를), 아니면 같은 태그를 틀고, 태그 안 프레임 위치는
+// 늘 plain 과 같아야 한다(오갈 때 프레임과 프레임 안 경과가 이어진다). shown 은 변형이 보인 틱 수다
+bool CheckShootPhase(loomzero::World& shooter, loomzero::World& plain, const loomzero::Input& press, const loomzero::Input& hold, int ticks,
+                     int& shown, std::string& reason) {
+    const loomzero::Player& player = shooter.PlayerState();
+    const framework::SpriteAnimator& s = player.anim.animator;
+    const framework::SpriteAnimator& p = plain.PlayerState().anim.animator;
+    shown = 0;
+    for (int t = 0; t < ticks; ++t) {
+        shooter.Step(t == 0 ? press : hold);
+        plain.Step(hold);
+        if (t == 0 && player.muzzleTick != shooter.TickCount()) {
+            reason = "검사 배치가 틀렸다: 누른 틱에 샷이 나가지 않았다";
+            return false;
+        }
+        const std::string_view variant = loomzero::PlayerShootTag(p.Current());
+        const bool posing = loomzero::PlayerShootPose(player, shooter.TickCount());
+        const std::string_view expect = posing && !variant.empty() ? variant : p.Current();
+        if (s.Current() != expect || s.ClipFrame() != p.ClipFrame()) {
+            reason = "쏜 뒤 " + std::to_string(t) + " 틱: " + std::string(s.Current()) + " 프레임 " + std::to_string(s.ClipFrame()) + " (기대 " +
+                     std::string(expect) + " 프레임 " + std::to_string(p.ClipFrame()) + ")";
+            return false;
+        }
+        shown += s.Current() != p.Current() ? 1 : 0;
+    }
+    return true;
+}
+
+// 두 세계를 같은 입력으로 한 틱 돌린다
+void StepBoth(loomzero::World& a, loomzero::World& b, const loomzero::Input& input) {
+    a.Step(input);
+    b.Step(input);
+}
+
+bool RunPlayerShootPoseTest(std::string& reason) {
+    // 서서 쏜 틱부터 shootPoseTicks 틱 동안 idle 대신 shoot 를 틀고 그 뒤 idle 로 돌아온다. 달리며 쏘면 run 과 runshoot 를 오가도 다리 주기
+    // (프레임과 프레임 안 경과)가 쏘지 않은 세계와 같게 이어진다. 시트에 변형이 없으면 원래 태그를 튼다
+    const int window = loomzero::kTuning.shootPoseTicks;
+    if (window < 1) {
+        reason = "검사 배치가 틀렸다: shootPoseTicks 가 1 보다 작다";
+        return false;
+    }
+    {
+        loomzero::World shooter;
+        loomzero::World plain;
+        if (!MakeWorld(shooter, kFlatRoom, reason) || !MakeWorld(plain, kFlatRoom, reason)) {
+            return false;
+        }
+        for (int t = 0; t < kTickLimit && !shooter.PlayerState().body.grounded; ++t) {
+            StepBoth(shooter, plain, Hold(0));
+        }
+        StepBoth(shooter, plain, Hold(0));
+        if (shooter.PlayerState().anim.animator.Current() != "idle") {
+            reason = "검사 배치가 틀렸다: 서 있지 않다";
+            return false;
+        }
+        int shown = 0;
+        if (!CheckShootPhase(shooter, plain, PressShot(), Hold(0), window + kStayTicks, shown, reason)) {
+            reason = "서서 쏘기: " + reason;
+            return false;
+        }
+        if (shown != window) {
+            reason = "서서 쏜 뒤 shoot 가 " + std::to_string(shown) + " 틱 보였다(기대 " + std::to_string(window) + ")";
+            return false;
+        }
+    }
+    {
+        loomzero::World shooter;
+        loomzero::World plain;
+        if (!MakeWorld(shooter, kFlatRoom, reason) || !MakeWorld(plain, kFlatRoom, reason)) {
+            return false;
+        }
+        const framework::SpriteAnimator& anim = shooter.PlayerState().anim.animator;
+        for (int t = 0; t < kTickLimit && !shooter.PlayerState().body.grounded; ++t) {
+            StepBoth(shooter, plain, Hold(0));
+        }
+        // 다리 주기 한가운데서 쏜다: run 이 첫 프레임을 지나 막 넘어간 프레임의 절반쯤 보인 틱이다
+        for (int t = 0; t < kTickLimit && !(anim.Current() == "run" && anim.ClipFrame() >= 1 && anim.FrameChanged()); ++t) {
+            StepBoth(shooter, plain, Hold(1));
+        }
+        const int frame = anim.ClipFrame();
+        const int frameTicks = (anim.Set()->frames[static_cast<size_t>(anim.Frame())].durationMs * framework::kTickRate + 999) / 1000;
+        for (int t = 0; t < frameTicks / 2; ++t) {
+            StepBoth(shooter, plain, Hold(1));
+        }
+        if (anim.Current() != "run" || anim.ClipFrame() != frame || frame < 1 || frameTicks < 2) {
+            reason = "검사 배치가 틀렸다: 달리기 프레임 한가운데가 아니다";
+            return false;
+        }
+        int shown = 0;
+        if (!CheckShootPhase(shooter, plain, PressShot(1), Hold(1), window * 2, shown, reason)) {
+            reason = "달리며 쏘기: " + reason;
+            return false;
+        }
+        if (shown != window) {
+            reason = "달리며 쏜 뒤 runshoot 가 " + std::to_string(shown) + " 틱 보였다(기대 " + std::to_string(window) + ")";
+            return false;
+        }
+    }
+    {
+        // 변형 태그 이름을 모두 바꾼 시트도 읽히고, 쏘는 동안 원래 태그를 튼다
+        std::vector<loom::FolderFile> real;
+        std::string err;
+        if (!loom::ReadFolderFiles(LoomZeroAssets(), ".json", "스프라이트 시트", real, err)) {
+            reason = err;
+            return false;
+        }
+        g_fakeSheets = real;
+        for (loom::FolderFile& file : g_fakeSheets) {
+            if (file.name != std::string(loomzero::kPlayerSheet) + ".json") {
+                continue;
+            }
+            for (const auto& [tag, shoot] : kShootPairs) {
+                const std::string from = "\"name\": \"" + std::string(shoot) + "\"";
+                const size_t at = file.text.find(from);
+                if (at == std::string::npos) {
+                    reason = "Player.json 에서 태그 " + std::string(shoot) + " 를 찾지 못했다";
+                    return false;
+                }
+                file.text.replace(at, from.size(), "\"name\": \"no" + std::string(shoot) + "\"");
+            }
+        }
+        loomzero::World world;
+        if (!world.LoadScripts(fs::path(LOOM_LOOMZERO_DIR) / "Scripts", err) || !world.LoadRoomText("test", kFlatRoom, err) ||
+            !world.LoadSprites({}, err, ReadFakeSheets)) {
+            reason = "변형이 없는 시트를 읽지 못했다: " + err;
+            return false;
+        }
+        const loomzero::Player& player = world.PlayerState();
+        StepUntilGrounded(world, Hold(0));
+        world.Step(PressShot());
+        if (player.muzzleTick != world.TickCount() || !loomzero::PlayerShootPose(player, world.TickCount()) ||
+            player.anim.animator.Current() != "idle") {
+            reason = "변형이 없는 시트로 서서 쏜 틱에 idle 이 아니다: " + std::string(player.anim.animator.Current());
+            return false;
+        }
+    }
+    return true;
+}
+
+bool RunPlayerShootPriorityTest(std::string& reason) {
+    // 사격 자세 동안에도 피격 hurt 와 스크립트가 튼 베기 태그가 먼저다
+    {
+        const NoHurtHitstop noHitstop;
+        loomzero::World world;
+        if (!MakeWorld(world, kShotRoom, reason)) {
+            return false;
+        }
+        const loomzero::Player& player = world.PlayerState();
+        if (!StepUntilGrounded(world, Hold(0)) || LiveMobs(world) != 1) {
+            reason = "검사 배치가 틀렸다: 바닥에 서지 않았거나 잡몹이 하나 나오지 않았다";
+            return false;
+        }
+        // 잡몹 반대쪽(왼쪽)을 보고 쏴서 샷이 잡몹을 맞히지 않게 한다
+        world.Step(Hold(-1));
+        world.Step(PressShot());
+        OverlapPlayerWithMob(world);
+        world.Step(Hold(0));
+        if (player.hurtTicks <= 0 || !loomzero::PlayerShootPose(player, world.TickCount())) {
+            reason = "검사 배치가 틀렸다: 사격 자세 동안 맞지 않았다";
+            return false;
+        }
+        if (player.anim.animator.Current() != "hurt") {
+            reason = "사격 자세 동안 맞았는데 " + std::string(player.anim.animator.Current()) + " 다";
+            return false;
+        }
+    }
+    {
+        loomzero::World world;
+        if (!MakeWorld(world, kFlatRoom, reason)) {
+            return false;
+        }
+        const loomzero::Player& player = world.PlayerState();
+        StepUntilGrounded(world, Hold(0));
+        world.Step(PressShot());
+        if (player.anim.animator.Current() != "shoot") {
+            reason = "검사 배치가 틀렸다: 서서 쏜 틱에 shoot 가 아니다";
+            return false;
+        }
+        world.Step(PressAttack());
+        if (player.swing.tag.empty() || !loomzero::PlayerShootPose(player, world.TickCount())) {
+            reason = "검사 배치가 틀렸다: 사격 자세 동안 베기가 시작되지 않았다";
+            return false;
+        }
+        if (player.anim.animator.Current() != player.swing.tag || player.anim.scripted == loomzero::AnimOverride::None || !world.IsSwinging()) {
+            reason = "사격 자세 동안 벴는데 " + std::string(player.anim.animator.Current()) + " 다(기대 " + player.swing.tag + ")";
+            return false;
+        }
+    }
+    return true;
+}
+
 bool RunMobAnimTagsTest(std::string& reason) {
     // 막기 → 공중 → 걷기 → 서기 순으로 조건이 맞고 시트에 있는 첫 태그를 고른다
     auto makeSet = [](std::initializer_list<const char*> tags) {
@@ -1915,6 +2169,9 @@ void RunLoomZeroDataTests(int& passed, int& failed) {
     RunTest("LoomZero/sprites_load", RunSpritesLoadTest, passed, failed);
     RunTest("LoomZero/sprite_sheet_errors", RunSpriteSheetErrorsTest, passed, failed);
     RunTest("LoomZero/player_anim_tags", RunPlayerAnimTagsTest, passed, failed);
+    RunTest("LoomZero/player_shoot_sheet", RunPlayerShootSheetTest, passed, failed);
+    RunTest("LoomZero/player_shoot_pose", RunPlayerShootPoseTest, passed, failed);
+    RunTest("LoomZero/player_shoot_priority", RunPlayerShootPriorityTest, passed, failed);
     RunTest("LoomZero/mob_anim_tags", RunMobAnimTagsTest, passed, failed);
     RunTest("LoomZero/sprites_reload", RunSpritesReloadTest, passed, failed);
     RunTest("LoomZero/scripted_anim", RunScriptedAnimTest, passed, failed);

@@ -6,7 +6,9 @@
 상자 슬라이스(태그 첫 프레임마다 키), 셀 사용자 데이터(프레임 이벤트).
 
 공통 필드: canvas [너비, 높이], pivot [x, 바닥 y](캔버스 픽셀), colors 와 layers(아래에서 위로, 레이어마다 단색 하나),
-tags [{name, frames: [{ms, events, ...}], boxes, box_min_x, box_layers}]. 캐릭터는 오른쪽을 본다.
+tags [{name, base, frames: [{ms, events, ...}], boxes, box_min_x, box_layers}]. 캐릭터는 오른쪽을 본다.
+태그의 base 에 앞서 적은 태그 이름을 적으면 프레임마다 그 태그의 같은 번호 프레임 필드(ms·events 포함)를 깔고 적은 필드로 덮어쓴다.
+프레임 수가 같아야 한다. 다리·몸통은 그대로 두고 팔만 바꾼 변형(달리며 쏘기)처럼 원래 태그를 따라가야 하는 태그에 쓴다.
 rig 필드가 리그 종류를 고른다. humanoid(기본)는 관절 각도로 사람 몸을, shapes 는 도형 목록으로 잡몹·보스 같은 몸을 그린다.
 
 humanoid: 각도는 도(degree)이고 아래 방향이 0, 앞(오른쪽)이 90, 위가 180, 뒤가 270(-90)이다.
@@ -468,9 +470,19 @@ def build(spec):
     rig = rigs[spec.get("rig", "humanoid")](spec)
     frames, tags, slices = [], [], []
     box_keys = {}
+    written = {}  # 이미 펼친 태그 이름 -> 프레임 필드 목록(base 가 앞서 적은 태그만 가리키게 한다)
     for tag in spec["tags"]:
         start = len(frames)
-        for p in tag["frames"]:
+        specs = tag["frames"]
+        if "base" in tag:
+            base = written.get(tag["base"])
+            if base is None:
+                raise SystemExit(f"{tag['name']}: base {tag['base']} 가 앞서 적은 태그가 아니다")
+            if len(base) != len(specs):
+                raise SystemExit(f"{tag['name']}: 프레임 수 {len(specs)} 가 base {tag['base']} 의 {len(base)} 와 다르다")
+            specs = [{**b, **p} for b, p in zip(base, specs)]
+        written[tag["name"]] = specs
+        for p in specs:
             frames.append((int(p["ms"]), rig.pose(p), list(p.get("events", []))))
         end = len(frames) - 1
         tags.append((tag["name"], start, end))

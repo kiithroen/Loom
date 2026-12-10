@@ -614,6 +614,97 @@ bool RunPlayControlTest(std::string& reason) {
     return true;
 }
 
+bool RunPlayInPhaseTest(std::string& reason) {
+    // PlayInPhase 는 프레임 수·방향이 같은 다른 태그로 바꿀 때 태그 안 위치와 프레임 안 경과를 잇는다: 한 태그만 돈 재생기와 틱마다 같은
+    // ClipFrame 이고 같은 틱에 넘어간다. 지금 프레임에 다시 들어서지 않는다. 프레임 수·방향이 다르거나 끝난 태그, 같은 태그는 Play 와 같다
+    SpriteAnimSet set;
+    const int lengths[] = {50, 117, 83, 33};  // 틱 길이로 나누어떨어지지 않는 길이를 섞는다(자리 잡기 값)
+    for (int k = 0; k < 4; ++k) {
+        for (const int ms : lengths) {
+            set.frames.push_back({{0, 0, 1, 1}, 0, 0, ms, uint64_t{1} << k});
+        }
+    }
+    set.clips = {{"a", 0, 3}, {"b", 4, 7}, {"short", 8, 10}, {"rev", 12, 15, AnimDirection::Reverse}, {"pp", 8, 11, AnimDirection::PingPong}};
+    SpriteAnimator ref(&set);
+    SpriteAnimator anim(&set);
+    ref.Play("a");
+    anim.Play("a");
+    // 바꿀 때마다 같은 틱의 ref 와 맞춰 본다. 바꾸는 틱은 프레임 한가운데가 되도록 엇갈린 간격으로 고른다(자리 잡기 값)
+    const char* order[] = {"b", "a", "b"};
+    int tick = 0;
+    for (const char* name : order) {
+        for (int t = 0; t < 7; ++t, ++tick) {
+            ref.Step();
+            anim.Step();
+        }
+        if (!anim.PlayInPhase(name) || anim.Current() != name || anim.ClipFrame() != ref.ClipFrame()) {
+            reason = std::string(name) + " 로 바꾼 틱에 위치가 이어지지 않았다";
+            return false;
+        }
+        for (int t = 0; t < 40; ++t, ++tick) {
+            ref.Step();
+            anim.Step();
+            if (anim.Current() != name || anim.ClipFrame() != ref.ClipFrame() || anim.FrameChanged() != ref.FrameChanged()) {
+                reason = std::string(name) + " 로 바꾼 뒤 틱 " + std::to_string(tick) + " 에 ClipFrame " + std::to_string(anim.ClipFrame()) +
+                         " (기대 " + std::to_string(ref.ClipFrame()) + ")";
+                return false;
+            }
+            // 이벤트 비트는 태그마다 다르므로 들어선 프레임이 있을 때만 그 태그의 비트가 든다
+            const uint64_t bit = uint64_t{1} << (name[0] == 'a' ? 0 : 1);
+            if (anim.EnteredEvents() != (ref.FrameChanged() ? bit : 0)) {
+                reason = std::string(name) + " 로 바꾼 뒤 틱 " + std::to_string(tick) + " 의 들어선 이벤트가 틀렸다";
+                return false;
+            }
+        }
+    }
+    // 바꾼 틱 다음 Step 에서 넘어가지 않으면 들어선 이벤트가 없다(지금 프레임에 다시 들어서지 않는다)
+    anim.PlayInPhase("a");
+    ref.Step();
+    anim.Step();
+    if (!ref.FrameChanged() && anim.EnteredEvents() != 0) {
+        reason = "위상을 이어 바꾼 프레임에 다시 들어섰다";
+        return false;
+    }
+    // 프레임 수·방향이 다르면 처음부터, 같은 태그는 그대로, 모르는 이름은 바꾸지 않는다
+    struct Case {
+        const char* name;
+        int frame;  // 바꾼 직후 기대 세트 프레임
+    };
+    for (const Case& c : {Case{"short", 8}, Case{"rev", 15}, Case{"pp", 8}}) {
+        SpriteAnimator x(&set);
+        x.Play("a");
+        for (int t = 0; t < 7; ++t) {
+            x.Step();
+        }
+        if (!x.PlayInPhase(c.name) || x.Current() != c.name || x.Frame() != c.frame) {
+            reason = std::string(c.name) + " 는 처음부터 틀어야 한다: 프레임 " + std::to_string(x.Frame());
+            return false;
+        }
+    }
+    {
+        SpriteAnimator x(&set);
+        x.Play("a");
+        for (int t = 0; t < 7; ++t) {
+            x.Step();
+        }
+        const int frame = x.Frame();
+        if (!x.PlayInPhase("a") || x.Frame() != frame || x.PlayInPhase("없는 태그") || x.Current() != "a" || x.Frame() != frame) {
+            reason = "같은 태그나 모르는 이름이 위치를 바꿨다";
+            return false;
+        }
+        // 끝난 태그에서는 처음부터 튼다
+        x.Play("a", {AnimLoop::Once, 1.0f, true});
+        for (int t = 0; t < 1000 && !x.IsFinished(); ++t) {
+            x.Step();
+        }
+        if (!x.IsFinished() || !x.PlayInPhase("b") || x.Frame() != 4 || !x.IsPlaying()) {
+            reason = "끝난 태그에서 바꾼 태그가 처음부터 돌지 않았다";
+            return false;
+        }
+    }
+    return true;
+}
+
 bool RunFrameDestTest(std::string& reason) {
     SpriteAnimSet set;
     std::string json;
@@ -937,6 +1028,7 @@ void RunSpriteAnimTests(int& passed, int& failed) {
     RunTest("SpriteAnim/sequence_model", RunSequenceModelTest, passed, failed);
     RunTest("SpriteAnim/aseprite_order", RunAsepriteOrderTest, passed, failed);
     RunTest("SpriteAnim/play_control", RunPlayControlTest, passed, failed);
+    RunTest("SpriteAnim/play_in_phase", RunPlayInPhaseTest, passed, failed);
     RunTest("SpriteAnim/frame_dest", RunFrameDestTest, passed, failed);
     RunTest("SpriteAnim/events_fixture", RunEventsFixtureTest, passed, failed);
     RunTest("SpriteAnim/anim_events", RunAnimEventsTest, passed, failed);

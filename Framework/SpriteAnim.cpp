@@ -501,6 +501,30 @@ bool SpriteAnimator::Play(std::string_view name, const AnimPlayOptions& options)
     return true;
 }
 
+bool SpriteAnimator::PlayInPhase(std::string_view name, const AnimPlayOptions& options) {
+    if (set_ == nullptr) {
+        return false;
+    }
+    const int clip = set_->FindClip(name);
+    if (clip < 0) {
+        return false;
+    }
+    if (clip == clip_ || clip_ < 0 || clip_ >= static_cast<int>(set_->clips.size()) || finished_) {
+        return Play(name, options);
+    }
+    const AnimClip& from = set_->clips[static_cast<size_t>(clip_)];
+    const AnimClip& to = set_->clips[static_cast<size_t>(clip)];
+    if (to.to - to.from != from.to - from.from || to.direction != from.direction) {
+        return Play(name, options);
+    }
+    // 같은 길이·방향이라 step_·legsLeft_ 가 새 태그에서도 그대로 뜻이 통한다. elapsed_ 가 새 프레임 길이를 넘으면 다음 Step 이 넘긴다
+    frame_ = to.from + (frame_ - from.from);
+    clip_ = clip;
+    queued_ = -1;
+    playing_ = true;
+    return true;
+}
+
 bool SpriteAnimator::Queue(std::string_view name, const AnimPlayOptions& options) {
     if (set_ == nullptr) {
         return false;
