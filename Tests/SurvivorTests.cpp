@@ -2078,6 +2078,98 @@ bool RunDirectorRunRulesTest(std::string& reason) {
 }
 
 
+// World::LoadScripts·ReloadScripts 는 폴더 읽기 함수 포인터만 받으므로 테스트가 고른 스크립트 묶음을 정적 목록으로 넘긴다
+std::vector<loom::FolderFile>& DirectorFiles() {
+    static std::vector<loom::FolderFile> files;
+    return files;
+}
+
+bool ReadDirectorFiles(const fs::path&, std::string_view, std::string_view, std::vector<loom::FolderFile>& out, std::string&) {
+    out = DirectorFiles();
+    return true;
+}
+
+bool RunDirectorReloadTest(std::string& reason) {
+    // 웨이브 스폰 칸은 런 시각(RunTicks)에서 계산하므로, 런 중간에 핫 리로드로 Director 를 다시 띄워도 리로드하지 않은 런과 같은 틱에
+    // 같은 수만큼 스폰한다(엘리트가 한 번 더 나오거나 물결 박자가 밀리지 않는다). 첫 기사가 나온 틱 바로 뒤와 물결 박자에서 벗어난 틱에
+    // 한 번씩 리로드한다. 적 수가 상한에 닿지 않게 매 틱 잡몹을 쓰러뜨리는 히트박스를 띄우므로 틱마다 처치 수가 곧 그 틱에 스폰한 잡몹 수다
+    int sweep = 0;
+    for (const survivor::EnemyKindInfo& kind : kEnemyKinds) {
+        if (!kind.chest && !kind.boss) {
+            sweep = std::max(sweep, kind.hp);
+        }
+    }
+    // reload 하면 run 스크립트의 update 는 다음 틱부터 돌므로 enter 의 고리로 매 틱 띄운다
+    const std::string sweeper = "script Progression { initial state S { enter { while (true) { SpawnHitbox(HitboxLook.Burst, PlayerPos, 1000.0, " +
+                                std::to_string(sweep) + ", 1); wait 1; } } } }\n";
+    // 읽기 함수 계약대로 상대 경로 오름차순이다
+    DirectorFiles() = {
+        {"Common.loom", ReadAll(ScriptDir() / "Common.loom")},
+        {"Enemies/Charger.loom", ReadAll(ScriptDir() / "Enemies/Charger.loom")},
+        {"Enemies/Encircle.loom", ReadAll(ScriptDir() / "Enemies/Encircle.loom")},
+        {"Run/Director.loom", ReadAll(ScriptDir() / "Run/Director.loom")},
+        {"Sweeper.loom", sweeper},
+    };
+    World plain;
+    World reloaded;
+    for (World* w : {&plain, &reloaded}) {
+        std::string error;
+        w->SetSeed(7);
+        if (!w->LoadScripts(ScriptDir(), error, ReadDirectorFiles)) {
+            reason = "스크립트 로드 실패: " + error;
+            return false;
+        }
+        w->SetGodMode(true);
+    }
+    const int knight = KindIndex("Knight");
+    // 기사마다 처음 본 런 틱
+    auto watchKnights = [knight](const World& w, std::vector<int>& seen, std::vector<int64_t>& at) {
+        for (const Enemy& e : w.Enemies()) {
+            if (e.kind == knight && std::ranges::find(seen, e.id) == seen.end()) {
+                seen.push_back(e.id);
+                at.push_back(w.RunTicks());
+            }
+        }
+    };
+    std::vector<int> seenPlain;
+    std::vector<int> seenReloaded;
+    std::vector<int64_t> knightsPlain;
+    std::vector<int64_t> knightsReloaded;
+    constexpr size_t kKnights = 2;      // 리로드 뒤 다음 기사가 나올 때까지 본다
+    constexpr int kOffBeatTicks = 613;  // 두 번째 리로드는 첫 리로드 뒤 이만큼 지나서 한다. 소수라 물결 간격과 박자가 맞지 않는다(자리 잡기 값)
+    constexpr int kLimit = 10 * 60 * framework::kTickRate;
+    int firstReload = -1;
+    int reloads = 0;
+    for (int t = 0; t < kLimit && knightsPlain.size() < kKnights; ++t) {
+        plain.Step({});
+        reloaded.Step({});
+        watchKnights(plain, seenPlain, knightsPlain);
+        watchKnights(reloaded, seenReloaded, knightsReloaded);
+        if (plain.Kills() != reloaded.Kills() || plain.EnemyCount() != reloaded.EnemyCount() || knightsPlain != knightsReloaded) {
+            reason = "리로드한 런의 스폰이 리로드하지 않은 런과 다르다(런 틱 " + std::to_string(plain.RunTicks()) + ", 리로드 " +
+                     std::to_string(reloads) + "번, 처치 " + std::to_string(plain.Kills()) + "/" + std::to_string(reloaded.Kills()) +
+                     ", 기사 " + std::to_string(knightsPlain.size()) + "/" + std::to_string(knightsReloaded.size()) + ")";
+            return false;
+        }
+        const bool reloadNow = (firstReload < 0 && knightsPlain.size() == 1) || (firstReload >= 0 && reloads == 1 && t == firstReload + kOffBeatTicks);
+        if (reloadNow) {
+            std::string error;
+            if (!reloaded.ReloadScripts(ScriptDir(), error, ReadDirectorFiles)) {
+                reason = "핫 리로드 실패: " + error;
+                return false;
+            }
+            firstReload = firstReload < 0 ? t : firstReload;
+            reloads++;
+        }
+    }
+    if (knightsPlain.size() != kKnights || reloads != 2) {
+        reason = "검사 배치가 틀렸다: 기사 " + std::to_string(knightsPlain.size()) + "명, 리로드 " + std::to_string(reloads) + "번";
+        return false;
+    }
+    return NoRuntimeErrors(plain.RuntimeErrors(), reason) && NoRuntimeErrors(reloaded.RuntimeErrors(), reason);
+}
+
+
 // 조작 배치 표가 샘플 게임 셋의 배치(input_test::SampleLayout)와 같은지
 bool RunControlBindingsTest(std::string& reason) {
     const std::string diff = input_test::FirstDifference(survivor::ControlBindings(), input_test::SampleLayout());
@@ -2135,6 +2227,7 @@ void RunSurvivorTests(int& passed, int& failed) {
     RunTest("Survivor/boss_phases", RunBossPhasesTest, passed, failed);
     RunTest("Survivor/clear_run", RunClearRunTest, passed, failed);
     RunTest("Survivor/director_run_rules", RunDirectorRunRulesTest, passed, failed);
+    RunTest("Survivor/director_reload", RunDirectorReloadTest, passed, failed);
     RunTest("Survivor/script_seed", RunScriptSeedTest, passed, failed);
     RunTest("Survivor/control_bindings", RunControlBindingsTest, passed, failed);
 }
