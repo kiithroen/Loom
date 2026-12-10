@@ -16,7 +16,7 @@ script WallCannon
     const float HEIGHT = 96.0;
     // 플레이어 몸통 가운데가 이 가로 거리(픽셀) 안에 들어오면 등장 연출을 하고 싸움을 시작한다
     const float ENGAGE_RANGE = 240.0;
-    // 등장 연출: 포대를 INTRO_ZOOM 배로 당겨 INTRO_HOLD 동안 보여 준 뒤 INTRO_RETURN 동안 플레이어 화면으로 돌아온다
+    // 등장 연출(BossIntro): 포대를 INTRO_IN 동안 INTRO_ZOOM 배로 당겨 INTRO_HOLD 동안 보여 준 뒤 INTRO_RETURN 동안 플레이어 화면으로 돌아온다
     const float INTRO_ZOOM = 1.25;
     const int INTRO_IN = 0.25s;
     const int INTRO_HOLD = 0.6s;
@@ -64,12 +64,7 @@ script WallCannon
             SetHp(HP);
             SetContactDamage(DAMAGE);
             wait until Abs(PlayerPos().x - self.Pos.x) < ENGAGE_RANGE;
-            CameraFocus(self.Pos, INTRO_IN);
-            CameraZoom(INTRO_ZOOM, INTRO_IN);
-            wait INTRO_HOLD;
-            CameraFollow(INTRO_RETURN);
-            CameraZoom(1.0, INTRO_RETURN);
-            wait INTRO_RETURN;
+            BossIntro(self.Pos, INTRO_ZOOM, INTRO_IN, INTRO_HOLD, INTRO_RETURN);
             SetPoise(POISE);
             go Fight;
         }
@@ -106,11 +101,7 @@ script WallCannon
 
     int Rest()
     {
-        if (Angry())
-        {
-            return REST_ANGRY;
-        }
-        return REST;
+        return Angry() ? REST_ANGRY : REST;
     }
 
     // 코어를 열고(core_open) 연 채로(core_fire) 부채꼴을 쏜 뒤 닫는다(core_close)
@@ -118,49 +109,30 @@ script WallCannon
     {
         WaitAnim("core_open");
         LoopAnim("core_fire");
-        int volleys = VOLLEYS;
-        if (Angry())
-        {
-            volleys = VOLLEYS_ANGRY;
-        }
+        int volleys = Angry() ? VOLLEYS_ANGRY : VOLLEYS;
         for (int i = 0; i < volleys; i++)
         {
-            int kind = ShotKind.Normal;
-            if (i % 2 == 1)
-            {
-                kind = ShotKind.Hard;
-            }
+            int kind = i % 2 == 1 ? ShotKind.Hard : ShotKind.Normal;
             FireSpread(PlayerPos() - self.Pos, SPREAD_COUNT, SPREAD_DEG, SHOT_SPEED, SHOT_DAMAGE, kind);
             wait VOLLEY_GAP;
         }
         WaitAnim("core_close");
     }
 
-    // 플레이어 몸통 가운데에 가까운 자리를 고르고(같으면 벽 가까이) 들기 → 내려치기(공격 상자) → 바닥에 둔 주먹(피격 상자, FIST_DOWN 동안
-    // 확정 딜 타임, 김은 주먹에서 피어오른다) → 거두기를 튼다
+    // 플레이어 몸통 가운데에 가까운 자리를 고르고(같으면 벽 가까이) 그 자리의 태그(_near·_far)로 들기 → 내려치기(공격 상자) → 바닥에 둔 주먹
+    // (피격 상자, FIST_DOWN 동안 확정 딜 타임, 김은 주먹에서 피어오른다) → 거두기를 튼다
     void Slam()
     {
         float nearX = self.Pos.x + self.Facing * NEAR_SPOT;
         float farX = self.Pos.x + self.Facing * FAR_SPOT;
-        if (Abs(PlayerPos().x - nearX) <= Abs(PlayerPos().x - farX))
-        {
-            WaitAnim("raise_near");
-            WaitAnim("slam_near");
-            LoopAnim("recover_near");
-            SetSteamSpot(vec2(NEAR_SPOT, HEIGHT * 0.5 - FIST_TOP), FIST_WIDTH);
-            OpenPunishWindow(FIST_DOWN);
-            wait FIST_DOWN;
-            WaitAnim("return_near");
-        }
-        else
-        {
-            WaitAnim("raise_far");
-            WaitAnim("slam_far");
-            LoopAnim("recover_far");
-            SetSteamSpot(vec2(FAR_SPOT, HEIGHT * 0.5 - FIST_TOP), FIST_WIDTH);
-            OpenPunishWindow(FIST_DOWN);
-            wait FIST_DOWN;
-            WaitAnim("return_far");
-        }
+        bool near = Abs(PlayerPos().x - nearX) <= Abs(PlayerPos().x - farX);
+        string spot = near ? "_near" : "_far";
+        WaitAnim("raise" + spot);
+        WaitAnim("slam" + spot);
+        LoopAnim("recover" + spot);
+        SetSteamSpot(vec2(near ? NEAR_SPOT : FAR_SPOT, HEIGHT * 0.5 - FIST_TOP), FIST_WIDTH);
+        OpenPunishWindow(FIST_DOWN);
+        wait FIST_DOWN;
+        WaitAnim("return" + spot);
     }
 }

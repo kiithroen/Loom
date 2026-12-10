@@ -546,7 +546,7 @@ self 동사는 `framework::BindSelf`, 속성은 `framework::BindObjectProperty` 
 | `Scripts/` | `Attacks.loom`(공통 조준·사격 도우미) |
 | `Scripts/Player/` | `Player` |
 | `Scripts/Enemies/` | 잡몹(`Walker`·`Turret`·`Flyer`·`ShieldGuard`) |
-| `Scripts/Bosses/` | 보스(`VoltHunter`·`WallCannon`) |
+| `Scripts/Bosses/` | 보스(`VoltHunter`·`WallCannon`), `BossIntro.loom`(공통 등장 연출) |
 | `Scripts/Practice/` | 연습 방 전용(`Dummy`) |
 | `Scripts/Gimmicks/` | 기믹(`MovingPlatform`·`CrumblePlatform`·`BreakableWall`) |
 
@@ -574,14 +574,14 @@ self 동사는 `framework::BindSelf`, 속성은 `framework::BindObjectProperty` 
   - `Fire`: 멈춰 막기를 끄고(방패를 내린다) `shoot` 을 튼 뒤(`WaitAnim`) 플레이어를 겨냥해 한 발 쏘고(`SHOT_SPEED`·`SHOT_DAMAGE`), `LOWERED` 동안 내린 채 머문 뒤 `Advance` 로 간다. 내린 동안은 앞에서 쏜 샷도 맞는다
   - 스크립트 전체 `on Guarded` 가 `Slash` 를 받으면(앞에서 벤 베기가 방패에 막혔다) 방패를 잃고 `Stagger` 로 간다. `Stagger` 는 막기를 끄고 멈춰 `stagger` 를 튼 뒤 `Advance` 로 간다. 그 뒤로는 막지 않고 걷고 쏜다. 다시 시작하거나 방에 다시 들어오면 새로 띄워져 방패가 돌아온다
 - `Dummy`: 연습 표적. 나타날 때 `DummyHp()` 로 체력을 정하고, 주기마다 접촉 피해를 다시 정하고 플레이어 쪽을 본 뒤 간격을 기다려 설정한 방식(직선·조준·부채꼴, 없음이면 쏘지 않는다)으로 쏜다
-- `VoltHunter`(보스 1 전격 사냥꾼): 플레이어와 같은 대시·점프·벽 매달림을 쓰는 전기 속성 인간형 기계 라이벌이다. `Intro` 에서 크기·체력·접촉 피해와 탄 그림(`SetShotLook(ShotLook.Volt)`), 쓰러지면 주는 보상 칩(`SetRewardChip(Element.Volt)`, 위 "속성 칩")을 정하고, 등장 연출(`CameraFocus`·`CameraZoom` 뒤 `CameraFollow`)을 한 뒤 브레이크 게이지를 달고 `Fight` 로 간다
+- `VoltHunter`(보스 1 전격 사냥꾼): 플레이어와 같은 대시·점프·벽 매달림을 쓰는 전기 속성 인간형 기계 라이벌이다. `Intro` 에서 크기·체력·접촉 피해와 탄 그림(`SetShotLook(ShotLook.Volt)`), 쓰러지면 주는 보상 칩(`SetRewardChip(Element.Volt)`, 위 "속성 칩")을 정하고, 등장 연출(`BossIntro`: `CameraFocus`·`CameraZoom` 뒤 `CameraFollow`)을 한 뒤 브레이크 게이지를 달고 `Fight` 로 간다
   - `Fight`: 쉬는 틈(`REST`) 동안 플레이어를 보며 거리를 맞추고(몸통 가운데끼리 가로 거리가 `KEEP_FAR` 보다 멀면 `RUN_SPEED` 로 다가가고, `KEEP_NEAR` 보다 가까우면 틈마다 한 번 뒤로 뛴다) 기술 하나를 쓰기를 되풀이한다. 틈이 끝날 때 공중이면 내려앉을 때까지 기다린다
   - 기술 고르기: 틈이 끝난 순간 가로 거리가 `NEAR_RANGE` 안이면 `NEAR_ORDER`, 아니면 `FAR_ORDER` 에서 차례 번호(`_turn`, 두 표가 같이 쓴다)의 칸을 고른다(테스트 `volt_move_choice`)
-  - 번개 돌진: 웅크려 예고한 뒤(`crouch`, `DASH_TELEGRAPH`) 공격 상자를 켜고(`dash`) `DASH_SPEED` 로 달리다 벽에 막히거나(`BlockedAhead`) `DASH_DISTANCE` 를 가면 `DASH_RECOVER` 동안 숨을 고른다(`recover`, 같은 길이의 확정 딜 타임). 저스트 대시나 점프로 피하고 숨 고르기 동안 벤다(테스트 `volt_dash`·`volt_just_dash`·`volt_punish`)
+  - 번개 돌진: 웅크려 예고한 뒤(`crouch`, `DASH_TELEGRAPH`) 공격 상자를 켜고(`dash`) `DASH_SPEED` 로 달리다 벽에 막히거나(`BlockedAhead`) `DASH_DISTANCE` 를 가면(걸려서 둘 다 닿지 못하면 그 거리를 가는 틱의 `DASH_SLACK` 배가 지나면) `DASH_RECOVER` 동안 숨을 고른다(`recover`, 같은 길이의 확정 딜 타임). 저스트 대시나 점프로 피하고 숨 고르기 동안 벤다(테스트 `volt_dash`·`volt_just_dash`·`volt_punish`)
   - 전기 구슬: `VOLLEY` 의 칸마다 `Normal` 이면 두 손에 모아 예고한 뒤(`orb_charge`) 플레이어 몸통 가운데로 구슬을 쏘고(`orb_shoot`, `Shoot`), `Hard` 면 팔을 들어 예고한 뒤(`wave_charge`) 보는 쪽 바닥을 따라가는 파동을 쏜다(`wave_slam`, `ShootLow`). 구슬은 베어 지우고 파동은 뛰어넘는다(테스트 `volt_orb_cut`·`volt_wave_uncut`·`volt_wave_jump`)
   - 벽 내려찍기: 가까운 벽(몸통 가운데 높이에서 `PROBE_STEP` 씩 멀리 보며 `LineOfSight` 가 먼저 막히는 쪽, 같으면 등 뒤)으로 돌아 비행을 켜고 발이 바닥에서 `CLING_HEIGHT` 높이에 오게 뛰어오른 뒤(`leap`) 벽에 막힐 때까지 옆으로 날아 매달린다(`cling`, `CLING`). `AIM` 동안 조준을 예고하고(`aim`) 예고가 끝난 순간의 플레이어 x 로 비스듬히 내리꽂아(`dive`, 공격 상자) 내려앉으면 양옆 바닥으로 낮은 불꽃(`Hard`, `ShootLow`) 두 발을 내고 `LAND_RECOVER` 확정 딜 타임을 연 채 `land` 를 튼 뒤 창이 닫힐 때까지 숨을 고른다(`recover`). 매달림이 버스터 틈이고, 급강하는 옆으로 빠져 피한 뒤 불꽃을 뛰어넘는다(테스트 `volt_wall_slam`·`volt_punish`)
-  - 스크립트 전체 `on Broken` 은 하던 기술을 끊고 `Staggered` 로 간다. `Staggered` 는 멈춰 비행을 끄고, 공중이면 `air` 를 붙든 채 떨어진 뒤 바닥에서 `stagger` 를 돌린다. `on Recovered` 는 `Fight` 로 가서 거리 맞추기부터 다시 한다(테스트 `volt_break_ground`·`volt_break_air`)
-- `WallCannon`(중간 보스 1): 아레나 한쪽 벽에 박혀 움직이지 않는 대형 포대다. `Intro` 에서 비행(중력을 받지 않는다)·크기·장갑(`SetArmor`)·체력·접촉 피해를 정하고, 플레이어 몸통 가운데가 `ENGAGE_RANGE` 안에 오면 등장 연출(`CameraFocus`·`CameraZoom` 뒤 `CameraFollow`)을 한 뒤 브레이크 게이지를 달고 `Fight` 로 간다. 몸통 높이는 아레나 안쪽 높이의 절반을 넘는다
+  - 스크립트 전체 `on Broken` 은 하던 기술을 끊고 `Staggered` 로 간다. 기술이 켠 달리기(`Walk`)·비행(`SetFlying`)은 끊길 때 그 기술의 `defer` 가 끈다. `Staggered` 는 공중이면 `air` 를 붙든 채 떨어진 뒤 바닥에서 `stagger` 를 돌린다. `on Recovered` 는 `Fight` 로 가서 거리 맞추기부터 다시 한다(테스트 `volt_break_ground`·`volt_break_air`)
+- `WallCannon`(중간 보스 1): 아레나 한쪽 벽에 박혀 움직이지 않는 대형 포대다. `Intro` 에서 비행(중력을 받지 않는다)·크기·장갑(`SetArmor`)·체력·접촉 피해를 정하고, 플레이어 몸통 가운데가 `ENGAGE_RANGE` 안에 오면 등장 연출(`BossIntro`)을 한 뒤 브레이크 게이지를 달고 `Fight` 로 간다. 몸통 높이는 아레나 안쪽 높이의 절반을 넘는다
   - 맞는 곳은 시트 피격 상자가 켜진 두 부위이고 그 밖의 몸통은 장갑이다. 코어(`core_open` 끝 프레임·`core_fire`·`break`)는 높이 달려 있어 땅에 서서 쏜 샷(일반·차지)과 서서 벤 땅 베기 상자는 닿지 않고, 끝까지 누른 점프의 버스터 높이·공중 베기는 닿는다. 주먹(`recover_*`)은 내려친 뒤 바닥에 놓인 동안 맞아 땅 3연타가 통한다(테스트 `midboss_core`·`midboss_fist_combo`)
   - `Fight`: 쉬기(`REST`) → 탄막 → 쉬기 → 내려치기를 되풀이한다. 탄막은 코어를 열고(`core_open`) 연 채(`core_fire`) `VOLLEY_GAP` 마다 플레이어를 겨냥한 부채꼴(`FireSpread`)을 `VOLLEYS` 번 쏜 뒤 닫는다(`core_close`). 0 부터 세어 홀수 번째 부채꼴은 `Hard` 탄이다
   - 내려치기는 몸통 가운데에서 보는 쪽으로 `NEAR_SPOT`(벽 가까이)·`FAR_SPOT`(아레나 가운데) 떨어진 두 자리 중 플레이어 몸통 가운데에 가까운 쪽(같으면 벽 가까이)을 골라 팔을 들고(`raise_*`, 바닥 표시가 깜빡인다) 내려친 뒤(`slam_*`, 공격 상자) 주먹을 `FIST_DOWN` 동안 바닥에 두었다가(`recover_*` 반복, 같은 길이의 확정 딜 타임) 거둔다(`return_*`, 테스트 `midboss_punish`). 창을 열기 전에 `SetSteamSpot` 으로 김 자리를 바닥에 놓인 주먹 윗변(`FIST_TOP`)·주먹 폭(`FIST_WIDTH`)에 맞추고, 테스트가 시트의 주먹 피격 상자와 대조한다. 벽 가까운 자리 공격 상자와 몸통 사이 틈은 플레이어 몸통 폭보다 좁아 포대에 붙어서는 피할 수 없고, 두 자리 사이에 서면 피한 뒤 바닥의 주먹을 벨 수 있다(테스트 `midboss_slam`). 시트의 `slam_*`·`recover_*` 주먹 자리는 두 상수에 맞춰 그리고 테스트가 시트와 스크립트를 읽어 대조한다
@@ -590,7 +590,8 @@ self 동사는 `framework::BindSelf`, 속성은 `framework::BindObjectProperty` 
 - `MovingPlatform`: 처음 자리에서 잠깐 멈췄다가(`PAUSE`) 경로 끝까지 `WaitMoveTo` 로 가고(`SPEED`), 다시 멈췄다가 처음 자리로 돌아오기를 되풀이한다
 - `CrumblePlatform`: `Idle` 에서 `PlayerOnTop` 이면 `Crumble` 로 간다. `Crumble` 은 흔들리다가(`SetLook(Shake)`, `SHAKE`) 충돌을 끄고(`SetShape(None)`) 아래로 떨어지고(`SetVelocity`, `FALL_SPEED`), `FALL` 뒤 멈춰 숨긴다(`SetVisible(false)`). `REGROW` 뒤 처음 자리로 옮겨(`WarpHome`) 원웨이로 다시 보이고 `Idle` 로 돌아간다. 흔들리기 시작한 뒤에는 플레이어가 떠나도 끝까지 간다. 충돌을 끈 틱에 위에 서 있던 플레이어는 함께 실려 가지 않고 떨어진다(위 "물리")
 - `BreakableWall`: `Standing` 에서 Solid 로 서 있다가 `Struck` 이 `ChargedShot`·`Slash` 면 `Broken` 으로 간다(일반 샷은 무시해 샷만 사라진다). `Broken` 은 충돌을 끄고(`SetShape(None)`) 숨기고(`SetVisible(false)`) 덮던 칸마다 폭발을 남기고(`Explode`) 폭발 소리를 낸다. 다시 생기지 않고, 다시 시작·방 재입장 때 기믹 수명대로 처음 상태로 띄워진다
-- `Attacks.loom`: 잡몹·보스가 같이 쓰는 사격 패턴(`FireSpread`: 목표 쪽을 가운데로 정해진 간격의 같은 종류 탄 여러 발을 `Shoot` 한다)
+- `Attacks.loom`: 잡몹·보스가 같이 쓰는 조준·사격 도우미. `PlayerInSight`(플레이어 몸통 가운데가 거리 안에 있고 고체에 가리지 않는지), `AimAtPlayer`(플레이어 몸통 가운데로 가는 단위 방향, 겹쳐 있으면 보는 쪽), `FireSpread`(목표 쪽을 가운데로 정해진 간격의 같은 종류 탄 여러 발을 `Shoot` 한다)
+- `BossIntro.loom`: 보스 등장 연출(`BossIntro`: 초점을 보스로 옮겨 당긴 채 보여 준 뒤 플레이어를 따라가는 원래 배율로 돌아올 때까지 기다린다)
 
 ## 입력과 개발 기능
 
