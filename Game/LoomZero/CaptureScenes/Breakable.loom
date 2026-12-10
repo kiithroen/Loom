@@ -6,7 +6,7 @@
 // 라벨은 틱, 벽 A·B 상태(solid·none), 샷 수(차지샷 수), 충전 단계, 몸통 오른쪽 x 다.
 // 기믹이 둘이 아니거나 둘 다 서 있는 상태로 시작하지 않으면 바로 실패다. TICK_LIMIT 안에 일반 샷이 튕김 소리와 함께 사라지고 벽 A 가 남고,
 // 차지샷이 벽 A 를, 베기가 블록 B 를 부수고, 서 있는 벽을 몸통이 넘은 적이 없고, B 너머로 지나가지 않거나 쓰러지면 실패다
-script Breakable
+script Breakable : Scene
 {
     const float SHOT_GAP = 48.0;
     const float SLASH_GAP = 4.0;
@@ -15,21 +15,6 @@ script Breakable
     const int SETTLE_TICKS = 10;
     const int TICK_LIMIT = 900;
     const float EPS = 0.01;
-
-    initial state Run
-    {
-        enter
-        {
-            track
-            {
-                Monitor();
-            }
-            track
-            {
-                Bot();
-            }
-        }
-    }
 
     float WallLeft(int index)
     {
@@ -85,41 +70,26 @@ script Breakable
             wait 1;
             died = died || PlayerDead;
             crossed = crossed || (GimmickSolid(0) && PlayerRight > wallALeft + EPS) || (GimmickSolid(1) && PlayerRight > wallBLeft + EPS);
-            if (normalTick < 0 && ShotCount > 0 && ChargedShotCount == 0)
-            {
-                normalTick = Tick;
-            }
+            normalTick = First(normalTick, ShotCount > 0 && ChargedShotCount == 0);
             if (normalGoneTick < 0 && normalTick >= 0 && ShotCount == 0)
             {
                 normalGoneTick = Tick;
                 normalBlocked = StepSfxCount(Sfx.Deflect) > 0 && Standing(0);
             }
-            if (fullTick < 0 && PlayerCharge == 2)
-            {
-                fullTick = Tick;
-            }
-            if (chargedTick < 0 && ChargedShotCount > 0)
-            {
-                chargedTick = Tick;
-            }
+            fullTick = First(fullTick, PlayerCharge == ChargeLevel.Full);
+            chargedTick = First(chargedTick, ChargedShotCount > 0);
             if (breakATick < 0 && !GimmickSolid(0))
             {
                 breakATick = Tick;
                 brokeByCharged = chargedTick >= 0 && Standing(1);
             }
-            if (slashTick < 0 && breakATick >= 0 && AttackBoxOn)
-            {
-                slashTick = Tick;
-            }
+            slashTick = First(slashTick, breakATick >= 0 && AttackBoxOn);
             if (breakBTick < 0 && !GimmickSolid(1))
             {
                 breakBTick = Tick;
                 brokeBySlash = slashTick >= 0;
             }
-            if (passTick < 0 && breakBTick >= 0 && PlayerLeft() > wallBRight)
-            {
-                passTick = Tick;
-            }
+            passTick = First(passTick, breakBTick >= 0 && PlayerLeft() > wallBRight);
             bool boxes = At(slashTick, 0);
             if (Tick == 1 || At(normalTick, SHOT_AFTER) || At(normalGoneTick, 0) || At(fullTick, 0) || At(chargedTick, SHOT_AFTER) ||
                 At(breakATick, 0) || At(breakATick, DEBRIS_AFTER) || boxes || At(breakBTick, 0) || At(breakBTick, DEBRIS_AFTER) ||
@@ -141,16 +111,12 @@ script Breakable
         EndScene();
     }
 
-    // x 가 몸통 오른쪽 기준 limit 에 닿을 때까지 오른쪽으로 걷고 멈춘다. 턴마다 입력을 모두 놓고 그 턴의 입력만 다시 정한다
+    // 몸통 오른쪽 끝이 limit 에 닿을 때까지 오른쪽으로 걷고 멈춘다
     void WalkUntilRight(float limit)
     {
-        while (PlayerRight < limit)
-        {
-            ClearInput();
-            Move(1);
-            wait 1;
-        }
-        ClearInput();
+        Move(1);
+        wait until PlayerRight >= limit;
+        Move(0);
     }
 
     void Bot()
@@ -165,7 +131,7 @@ script Breakable
         Press(Button.Shot);
         Hold(Button.Shot);
         wait 1;
-        wait until PlayerCharge == 2;
+        wait until PlayerCharge == ChargeLevel.Full;
         Release(Button.Shot);
         wait until !GimmickSolid(0);
         wait SETTLE_TICKS;
@@ -175,11 +141,6 @@ script Breakable
         Tap(Button.Attack);
         wait until !GimmickSolid(1) && !IsSwinging;
         // 블록 B 너머로 걸어간다
-        while (true)
-        {
-            ClearInput();
-            Move(1);
-            wait 1;
-        }
+        Move(1);
     }
 }

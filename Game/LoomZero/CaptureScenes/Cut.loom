@@ -4,7 +4,7 @@
 // 나머지 지운 틱, Hard 탄이 처음 튕긴 틱부터 DEFLECT_OFFSETS 틱 뒤, 튕긴 뒤 처음 맞은 틱을 찍는다(지운 틱·튕긴 틱·맞은 틱은 판정 테두리와 함께).
 // 라벨은 틱, 베는 중이면 애니메이션 태그(아니면 -)와 그 안 프레임, 베기 상자가 켜졌으면 A, 적 탄 수와 그중 Hard 탄 수, Normal 탄을 지운 횟수, 체력이다.
 // TICK_LIMIT 안에 Normal 탄을 NORMAL_COUNT 번 지우지 못하거나 그 사이 맞거나, Hard 탄이 지워지거나 튕기지 않거나 튕긴 뒤 맞히지 않으면 실패다
-script Cut
+script Cut : Scene
 {
     const int FIRE_INTERVAL = 50;
     const float REACH = 20.0;
@@ -13,22 +13,11 @@ script Cut
     const int[] DEFLECT_OFFSETS = { 0, 2, 4 };
     const int TICK_LIMIT = 600;
 
-    initial state Run
+    void Setup()
     {
-        enter
-        {
-            SetDummyFire(DummyFire.Straight);
-            SetDummyFireInterval(FIRE_INTERVAL);
-            SetDummyShotSpeed(TuningFloat("shotSpeed") * 0.5);
-            track
-            {
-                Monitor();
-            }
-            track
-            {
-                Bot();
-            }
-        }
+        SetDummyFire(DummyFire.Straight);
+        SetDummyFireInterval(FIRE_INTERVAL);
+        SetDummyShotSpeed(TuningFloat("shotSpeed") * 0.5);
     }
 
     // 사건은 효과음으로 센다: 표적이 쏠 때 EnemyShot, Normal 탄을 지울 때 Cut, Hard 탄이 처음 튕길 때 Deflect 를 탄마다 하나씩 낸다
@@ -36,7 +25,6 @@ script Cut
     {
         int cutCount = 0;       // Normal 탄을 지운 횟수(NORMAL_COUNT 까지)
         int firstCutTick = -1;  // Normal 탄을 처음 지운 틱
-        int lastCutTick = -1;   // Normal 탄을 마지막으로 지운 틱
         bool cutHurt = false;   // Normal 탄을 NORMAL_COUNT 번 지우기 전에 맞았는지
         int fired = 0;          // 표적이 쏜 탄 수
         bool hardCut = false;   // Normal 탄을 다 지운 뒤(Hard 탄만 남은 뒤) 지우기가 났는지
@@ -53,50 +41,25 @@ script Cut
                 SetDummyShotKind(ShotKind.Hard);
             }
             bool normalDone = cutCount >= NORMAL_COUNT;
-            if (StepSfxCount(Sfx.Cut) > 0)
+            bool cut = StepSfxCount(Sfx.Cut) > 0;
+            bool cutNow = cut && !normalDone;  // 지난 Step 에 Normal 탄을 지웠는지
+            hardCut = hardCut || (cut && normalDone);
+            if (cutNow)
             {
-                if (normalDone)
-                {
-                    hardCut = true;
-                }
-                else
-                {
-                    cutCount++;
-                    if (firstCutTick < 0)
-                    {
-                        firstCutTick = Tick;
-                    }
-                    lastCutTick = Tick;
-                }
+                cutCount++;
             }
+            firstCutTick = First(firstCutTick, cutNow);
             bool hurt = PlayerHp < HpBeforeStep;
             cutHurt = cutHurt || (hurt && !normalDone);
-            if (StepSfxCount(Sfx.Deflect) > 0 && deflectTick < 0)
-            {
-                deflectTick = Tick;
-            }
-            if (hurt && deflectTick >= 0 && hardHitTick < 0)
-            {
-                hardHitTick = Tick;
-            }
-            bool cutNow = cutCount > 0 && Tick == lastCutTick;
-            bool marked = cutNow || At(hardHitTick, 0);
-            for (int i = 0; i < CUT_OFFSETS.Length; i++)
-            {
-                marked = marked || (cutCount > 0 && At(firstCutTick, CUT_OFFSETS[i]));
-            }
-            for (int i = 0; i < DEFLECT_OFFSETS.Length; i++)
-            {
-                marked = marked || At(deflectTick, DEFLECT_OFFSETS[i]);
-            }
-            if (marked)
+            deflectTick = First(deflectTick, StepSfxCount(Sfx.Deflect) > 0);
+            hardHitTick = First(hardHitTick, hurt && deflectTick >= 0);
+            if (cutNow || At(hardHitTick, 0) || AtAny(firstCutTick, CUT_OFFSETS) || AtAny(deflectTick, DEFLECT_OFFSETS))
             {
                 SetHitBoxes(cutNow || At(deflectTick, 0) || At(hardHitTick, 0));
                 Capture("t{0} {1} f{2}{3} enemy {4} hard {5} cuts {6} hp {7}", Tick, IsSwinging ? AnimTag : "-", AnimFrame,
                         AttackBoxOn ? " A" : "", EnemyShotCount, EnemyShotsOfKind(ShotKind.Hard), cutCount, PlayerHp);
             }
-            int deflectEnd = deflectTick + DEFLECT_OFFSETS[DEFLECT_OFFSETS.Length - 1];
-            done = hardHitTick >= 0 && Tick >= (hardHitTick > deflectEnd ? hardHitTick : deflectEnd);
+            done = hardHitTick >= 0 && Tick >= MaxInt(hardHitTick, deflectTick + DEFLECT_OFFSETS[DEFLECT_OFFSETS.Length - 1]);
         }
         Check("Normal 탄을 정해진 횟수 지움", cutCount >= NORMAL_COUNT);
         Check("그동안 맞지 않음", !cutHurt);
@@ -106,18 +69,13 @@ script Cut
         EndScene();
     }
 
-    // 베지 않는 동안 적 탄 앞끝이 몸통 오른쪽 끝 앞 REACH 안에 오면 베기를 누른다. 턴마다 입력을 모두 놓고 그 턴의 입력만 다시 정한다
+    // 베지 않는 동안 적 탄 앞끝이 몸통 오른쪽 끝 앞 REACH 안에 오면 베기를 누른다
     void Bot()
     {
         while (true)
         {
-            ClearInput();
-            if (!IsSwinging && EnemyShotGapFromBody <= REACH)
-            {
-                Press(Button.Attack);
-                Hold(Button.Attack);
-            }
-            wait 1;
+            wait until !IsSwinging && EnemyShotGapFromBody <= REACH;
+            Tap(Button.Attack);
         }
     }
 }

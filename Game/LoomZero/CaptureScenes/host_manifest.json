@@ -6,6 +6,10 @@
       "members": { "Jump": 0, "Dash": 1, "Shot": 2, "Attack": 3, "Down": 4 }
     },
     {
+      "name": "ChargeLevel",
+      "members": { "None": 0, "Charging": 1, "Full": 2 }
+    },
+    {
       "name": "ShotKind",
       "members": { "Normal": 0, "Hard": 1 }
     },
@@ -832,6 +836,171 @@
       "paramNames": [],
       "variadic": false,
       "returns": "int",
+      "waits": false,
+      "property": true,
+      "objectMember": false,
+      "formatParam": -1
+    },
+    {
+      "name": "PlayerXBeforeStep",
+      "params": [],
+      "paramNames": [],
+      "variadic": false,
+      "returns": "float",
+      "waits": false,
+      "property": true,
+      "objectMember": false,
+      "formatParam": -1
+    },
+    {
+      "name": "PlayerYBeforeStep",
+      "params": [],
+      "paramNames": [],
+      "variadic": false,
+      "returns": "float",
+      "waits": false,
+      "property": true,
+      "objectMember": false,
+      "formatParam": -1
+    },
+    {
+      "name": "PlayerChargeBeforeStep",
+      "params": [],
+      "paramNames": [],
+      "variadic": false,
+      "returns": "int",
+      "waits": false,
+      "property": true,
+      "objectMember": false,
+      "formatParam": -1
+    },
+    {
+      "name": "SwingTagBeforeStep",
+      "params": [],
+      "paramNames": [],
+      "variadic": false,
+      "returns": "string",
+      "waits": false,
+      "property": true,
+      "objectMember": false,
+      "formatParam": -1
+    },
+    {
+      "name": "AnimFrameBeforeStep",
+      "params": [],
+      "paramNames": [],
+      "variadic": false,
+      "returns": "int",
+      "waits": false,
+      "property": true,
+      "objectMember": false,
+      "formatParam": -1
+    },
+    {
+      "name": "HitstopTicksBeforeStep",
+      "params": [],
+      "paramNames": [],
+      "variadic": false,
+      "returns": "int",
+      "waits": false,
+      "property": true,
+      "objectMember": false,
+      "formatParam": -1
+    },
+    {
+      "name": "CameraLeadBeforeStep",
+      "params": [],
+      "paramNames": [],
+      "variadic": false,
+      "returns": "float",
+      "waits": false,
+      "property": true,
+      "objectMember": false,
+      "formatParam": -1
+    },
+    {
+      "name": "EnemyShotCountBeforeStep",
+      "params": [],
+      "paramNames": [],
+      "variadic": false,
+      "returns": "int",
+      "waits": false,
+      "property": true,
+      "objectMember": false,
+      "formatParam": -1
+    },
+    {
+      "name": "FirstMobHpBeforeStep",
+      "params": [],
+      "paramNames": [],
+      "variadic": false,
+      "returns": "int",
+      "waits": false,
+      "property": true,
+      "objectMember": false,
+      "formatParam": -1
+    },
+    {
+      "name": "FirstMobXBeforeStep",
+      "params": [],
+      "paramNames": [],
+      "variadic": false,
+      "returns": "float",
+      "waits": false,
+      "property": true,
+      "objectMember": false,
+      "formatParam": -1
+    },
+    {
+      "name": "FirstMobYBeforeStep",
+      "params": [],
+      "paramNames": [],
+      "variadic": false,
+      "returns": "float",
+      "waits": false,
+      "property": true,
+      "objectMember": false,
+      "formatParam": -1
+    },
+    {
+      "name": "BossHpBeforeStep",
+      "params": [],
+      "paramNames": [],
+      "variadic": false,
+      "returns": "int",
+      "waits": false,
+      "property": true,
+      "objectMember": false,
+      "formatParam": -1
+    },
+    {
+      "name": "BossPoiseBeforeStep",
+      "params": [],
+      "paramNames": [],
+      "variadic": false,
+      "returns": "int",
+      "waits": false,
+      "property": true,
+      "objectMember": false,
+      "formatParam": -1
+    },
+    {
+      "name": "BossBreakTicksBeforeStep",
+      "params": [],
+      "paramNames": [],
+      "variadic": false,
+      "returns": "int",
+      "waits": false,
+      "property": true,
+      "objectMember": false,
+      "formatParam": -1
+    },
+    {
+      "name": "BossAnimTagBeforeStep",
+      "params": [],
+      "paramNames": [],
+      "variadic": false,
+      "returns": "string",
       "waits": false,
       "property": true,
       "objectMember": false,

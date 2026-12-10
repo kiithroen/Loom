@@ -2,8 +2,8 @@
 // WALK_TICK 턴부터 포대가 열릴 때까지 오른쪽으로 걸어 열린 포대가 쏜 탄에 맞는 모습을 찍는다. 찍는 때는 첫 장, 샷이 처음 튕긴 틱(과 BOUNCE_AFTER 틱 뒤),
 // 포대가 열린 OPEN_AFTER 틱 뒤, 적 탄이 처음 나온 틱(과 SHOT_AFTER 틱 뒤), 처음 맞은 틱이다. 적 탄이 날아오는 두 장과 맞은 장은 판정 테두리와 함께 찍고,
 // 처음 맞은 HIT_SETTLE 틱 뒤에 끝낸다. 라벨은 틱, 화면의 샷 수(튕긴 샷이 있으면 B), 적 탄 수, 체력(포대가 닫혀 있으면 G)이다.
-// TICK_LIMIT 안에 샷이 튕기고 포대가 탄을 쏘는 모습이 나오지 않으면 실패다
-script Turret
+// TICK_LIMIT 안에 샷이 튕기고, 포대가 열려 탄을 쏘고, 그 탄에 맞는 모습이 모두 나오지 않으면 실패다
+script Turret : Scene
 {
     // 이 턴(Tick)에 일반 샷을 한 발씩 쏜다(누른 턴에만 누른다). WALK_TICK 턴부터 포대가 닫혀 있는 동안 오른쪽으로 걷는다
     const int[] SHOT_TICKS = { 19, 35, 51 };
@@ -13,21 +13,6 @@ script Turret
     const int SHOT_AFTER = 25;
     const int HIT_SETTLE = 16;
     const int TICK_LIMIT = 900;
-
-    initial state Run
-    {
-        enter
-        {
-            track
-            {
-                Monitor();
-            }
-            track
-            {
-                Bot();
-            }
-        }
-    }
 
     void Monitor()
     {
@@ -39,57 +24,39 @@ script Turret
         while (!done && Tick < TICK_LIMIT)
         {
             wait 1;
-            bool isOpen = MobCount > 0 && !FirstMobGuarded;
-            if (DeflectedShotCount > 0 && bounceTick < 0)
+            bounceTick = First(bounceTick, DeflectedShotCount > 0);
+            openTick = First(openTick, MobCount > 0 && !FirstMobGuarded);
+            shotTick = First(shotTick, EnemyShotCount > 0);
+            hitTick = First(hitTick, PlayerHp < HpBeforeStep);
+            // 적 탄이 날아오는 두 장과 맞은 장에는 판정을 덧그려 피격 판정과 탄 판정 원을 보인다
+            bool boxes = At(shotTick, 0) || At(shotTick, SHOT_AFTER) || At(hitTick, 0);
+            if (Tick == 1 || At(bounceTick, 0) || At(bounceTick, BOUNCE_AFTER) || At(openTick, OPEN_AFTER) || boxes)
             {
-                bounceTick = Tick;
-            }
-            if (isOpen && openTick < 0)
-            {
-                openTick = Tick;
-            }
-            if (EnemyShotCount > 0 && shotTick < 0)
-            {
-                shotTick = Tick;
-            }
-            if (PlayerHp < HpBeforeStep && hitTick < 0)
-            {
-                hitTick = Tick;
-            }
-            bool capture = Tick == 1 || At(bounceTick, 0) || At(bounceTick, BOUNCE_AFTER) || At(openTick, OPEN_AFTER) || At(shotTick, 0) ||
-                           At(shotTick, SHOT_AFTER) || At(hitTick, 0);
-            if (capture)
-            {
-                // 적 탄이 날아오는 두 장과 맞은 장에는 판정을 덧그려 피격 판정과 탄 판정 원을 보인다
-                SetHitBoxes(At(shotTick, 0) || At(shotTick, SHOT_AFTER) || At(hitTick, 0));
+                SetHitBoxes(boxes);
                 Capture("t{0} shots {1}{2} enemy {3} hp {4}{5}", Tick, ShotCount, DeflectedShotCount > 0 ? " B" : "", EnemyShotCount,
                         PlayerHp, FirstMobGuarded ? " G" : "");
             }
             done = hitTick >= 0 && Tick >= hitTick + HIT_SETTLE;
         }
         Check("샷 튕김", bounceTick >= 0);
+        Check("포대가 열림", openTick >= 0);
         Check("포대가 탄을 쏨", shotTick >= 0);
+        Check("탄에 맞음", hitTick >= 0);
         EndScene();
     }
 
-    // SHOT_TICKS 턴에 일반 샷을 누르고, WALK_TICK 턴부터 포대가 닫혀 있는 동안 오른쪽으로 걷는다. 턴마다 입력을 모두 놓고 그 턴의 입력만 다시 정한다
+    // SHOT_TICKS 턴에 일반 샷을 한 번씩 누르고, WALK_TICK 턴부터 포대가 닫혀 있는 동안 오른쪽으로 걷는다
     void Bot()
     {
+        for (int i = 0; i < SHOT_TICKS.Length; i++)
+        {
+            WaitTick(SHOT_TICKS[i]);
+            Tap(Button.Shot);
+        }
+        WaitTick(WALK_TICK);
         while (true)
         {
-            ClearInput();
-            for (int i = 0; i < SHOT_TICKS.Length; i++)
-            {
-                if (Tick == SHOT_TICKS[i])
-                {
-                    Press(Button.Shot);
-                    Hold(Button.Shot);
-                }
-            }
-            if (Tick >= WALK_TICK && FirstMobGuarded)
-            {
-                Move(1);
-            }
+            Move(FirstMobGuarded ? 1 : 0);
             wait 1;
         }
     }

@@ -5,7 +5,7 @@
 // 찍는다. 라벨은 틱, 서 있는 기믹 번호(-1 은 기믹이 아님), 몸통 x, 발 높이, 움직임 표식이다.
 // 기믹이 둘이 아니면 바로 실패다. TICK_LIMIT 안에 두 발판에 올라서고, 타는 동안 내내 발이 발판 윗면에 붙어 있고, 오르며 샷을 쏘고, 쓰러지지 않고
 // 턱 위에 서지 않으면 실패다
-script Platform
+script Platform : Scene
 {
     const int PILLAR_TX = 11;
     const int LEDGE_TX = 16;
@@ -28,21 +28,6 @@ script Platform
 
     int _phase = 0;
     int _shotTick = -1;  // 샷 입력이 들어간 Step 번호(봇이 쏜 턴의 Tick + 1)
-
-    initial state Run
-    {
-        enter
-        {
-            track
-            {
-                Monitor();
-            }
-            track
-            {
-                Bot();
-            }
-        }
-    }
 
     // 기믹 index 의 윗면 y
     float GimmickTop(int index)
@@ -88,18 +73,12 @@ script Platform
                 rideOk = rideOk && StandsOn(1);
             }
             died = died || PlayerDead;
-            if (midTick < 0 && _phase == RIDE_H && GimmickX(0) >= midX)
-            {
-                midTick = Tick;
-            }
+            midTick = First(midTick, _phase == RIDE_H && GimmickX(0) >= midX);
             if (At(_shotTick, SHOT_AFTER))
             {
                 shotCount = ShotCount;
             }
-            if (settledTick < 0 && _phase == DONE)
-            {
-                settledTick = Tick;
-            }
+            settledTick = First(settledTick, _phase == DONE);
             if (Tick == 1 || At(midTick, 0) || At(_shotTick, SHOT_AFTER) || At(settledTick, SETTLE_TICKS))
             {
                 SetHitBoxes(At(midTick, 0) || At(_shotTick, SHOT_AFTER));
@@ -116,75 +95,42 @@ script Platform
         EndScene();
     }
 
-    // 단계마다 걷거나 서서 기다린다. 턴마다 입력을 모두 놓고 그 턴의 입력만 다시 정한다
+    // 단계마다 걷거나 서서 기다린다. 단계가 끝난 턴에는 그 단계의 입력을 그대로 두고 다음 턴부터 새 단계의 입력을 정한다
     void Bot()
     {
-        bool sawAway = false;  // 세로 발판이 처음 자리를 떠난 것을 보았는지
-        while (true)
-        {
-            ClearInput();
-            if (_phase == BOARD_H)
-            {
-                Move(1);
-                if (StandsOn(0) && PlayerX >= GimmickX(0))
-                {
-                    _phase = RIDE_H;
-                }
-            }
-            else if (_phase == RIDE_H)
-            {
-                if (Abs(GimmickX(0) - GimmickTargetX(0)) < EPS)
-                {
-                    _phase = TO_PILLAR;
-                }
-            }
-            else if (_phase == TO_PILLAR)
-            {
-                Move(1);
-                if (PlayerGrounded && PlayerGimmick < 0 && PlayerX >= (PILLAR_TX + 1) * TileSize)
-                {
-                    _phase = WAIT_V;
-                }
-            }
-            else if (_phase == WAIT_V)
-            {
-                // 세로 발판이 처음 자리로 막 돌아왔을 때 올라야 멈춰 있는 동안 올라선다
-                bool home = Abs(GimmickY(1) - GimmickHomeY(1)) < EPS;
-                sawAway = sawAway || !home;
-                if (sawAway && home)
-                {
-                    _phase = BOARD_V;
-                }
-            }
-            else if (_phase == BOARD_V)
-            {
-                Move(1);
-                if (StandsOn(1) && PlayerX >= GimmickX(1))
-                {
-                    _phase = RIDE_V;
-                }
-            }
-            else if (_phase == RIDE_V)
-            {
-                if (_shotTick < 0 && GimmickY(1) <= (GimmickHomeY(1) + GimmickTargetY(1)) * 0.5)
-                {
-                    _shotTick = Tick + 1;
-                    Press(Button.Shot);
-                }
-                if (Abs(GimmickY(1) - GimmickTargetY(1)) < EPS)
-                {
-                    _phase = TO_LEDGE;
-                }
-            }
-            else if (_phase == TO_LEDGE)
-            {
-                Move(1);
-                if (PlayerGrounded && PlayerGimmick < 0 && PlayerX >= (LEDGE_TX + 1) * TileSize)
-                {
-                    _phase = DONE;
-                }
-            }
-            wait 1;
-        }
+        Move(1);
+        wait until StandsOn(0) && PlayerX >= GimmickX(0);
+        NextPhase(RIDE_H);
+        Move(0);
+        wait until Abs(GimmickX(0) - GimmickTargetX(0)) < EPS;
+        NextPhase(TO_PILLAR);
+        Move(1);
+        wait until PlayerGrounded && PlayerGimmick < 0 && PlayerX >= (PILLAR_TX + 1) * TileSize;
+        NextPhase(WAIT_V);
+        Move(0);
+        // 세로 발판이 처음 자리를 떠났다가 막 돌아왔을 때 올라야 멈춰 있는 동안 올라선다
+        wait until Abs(GimmickY(1) - GimmickHomeY(1)) >= EPS;
+        wait until Abs(GimmickY(1) - GimmickHomeY(1)) < EPS;
+        NextPhase(BOARD_V);
+        Move(1);
+        wait until StandsOn(1) && PlayerX >= GimmickX(1);
+        NextPhase(RIDE_V);
+        Move(0);
+        wait until GimmickY(1) <= (GimmickHomeY(1) + GimmickTargetY(1)) * 0.5;
+        _shotTick = Tick + 1;
+        Press(Button.Shot);
+        wait until Abs(GimmickY(1) - GimmickTargetY(1)) < EPS;
+        NextPhase(TO_LEDGE);
+        Move(1);
+        wait until PlayerGrounded && PlayerGimmick < 0 && PlayerX >= (LEDGE_TX + 1) * TileSize;
+        NextPhase(DONE);
+        Move(0);
+    }
+
+    // 단계를 phase 로 넘기고 한 턴 기다린다. 모니터는 다음 턴부터 새 단계를 본다
+    void NextPhase(int phase)
+    {
+        _phase = phase;
+        wait 1;
     }
 }

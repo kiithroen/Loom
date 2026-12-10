@@ -8,6 +8,8 @@
 #include <cctype>
 #include <cmath>
 #include <cstdio>
+#include <fstream>
+#include <sstream>
 
 #include "Loom/StdLib.h"
 #include "TuningData.h"
@@ -85,6 +87,26 @@ StepBefore StepBefore::Take(const loomzero::World& world) {
     b.charged = std::count_if(world.Shots().begin(), world.Shots().end(), [](const loomzero::Shot& s) { return s.charged; });
     for (const loomzero::Mob& mob : world.Mobs()) {
         b.flash += mob.flashTicks;
+    }
+    b.x = player.body.x;
+    b.y = player.body.y;
+    b.charge = static_cast<int>(player.charge);
+    b.swingTag = world.IsSwinging() ? player.swing.tag : std::string{};
+    b.animFrame = player.anim.animator.ClipFrame();
+    b.hitstop = world.HitstopTicks();
+    b.cameraLead = world.CameraLead();
+    b.enemyShots = static_cast<int>(world.EnemyShots().size());
+    auto first = world.Mobs().begin();
+    if (first != world.Mobs().end()) {
+        b.firstMobHp = (*first).hp;
+        b.firstMobX = (*first).body.x;
+        b.firstMobY = (*first).body.y;
+    }
+    if (const loomzero::Mob* boss = world.FindBoss()) {
+        b.bossHp = boss->hp;
+        b.bossPoise = boss->poise;
+        b.bossBreak = boss->breakTicks;
+        b.bossTag = std::string(boss->anim.animator.Current());
     }
     return b;
 }
@@ -262,6 +284,23 @@ void SceneHost::Register(loom::Host& host) {
     host.Property("ChargedShotsBeforeStep", [this]() -> int64_t {
         return before_ ? before_->charged : StepBefore::Take(world_).charged;
     });
+    // 아래 *BeforeStep 은 이름에서 BeforeStep 을 뗀 지금 값 속성(PlayerX, BossHp, …)과 뜻이 같다(대상이 없을 때의 값도 같다)
+    const auto last = [this]() { return before_ ? *before_ : StepBefore::Take(world_); };
+    host.Property("PlayerXBeforeStep", [last]() -> double { return last().x; });
+    host.Property("PlayerYBeforeStep", [last]() -> double { return last().y; });
+    host.Property("PlayerChargeBeforeStep", [last]() -> int64_t { return last().charge; });
+    host.Property("SwingTagBeforeStep", [last]() -> std::string { return last().swingTag; });
+    host.Property("AnimFrameBeforeStep", [last]() -> int64_t { return last().animFrame; });
+    host.Property("HitstopTicksBeforeStep", [last]() -> int64_t { return last().hitstop; });
+    host.Property("CameraLeadBeforeStep", [last]() -> double { return last().cameraLead; });
+    host.Property("EnemyShotCountBeforeStep", [last]() -> int64_t { return last().enemyShots; });
+    host.Property("FirstMobHpBeforeStep", [last]() -> int64_t { return last().firstMobHp; });
+    host.Property("FirstMobXBeforeStep", [last]() -> double { return last().firstMobX; });
+    host.Property("FirstMobYBeforeStep", [last]() -> double { return last().firstMobY; });
+    host.Property("BossHpBeforeStep", [last]() -> int64_t { return last().bossHp; });
+    host.Property("BossPoiseBeforeStep", [last]() -> int64_t { return last().bossPoise; });
+    host.Property("BossBreakTicksBeforeStep", [last]() -> int64_t { return last().bossBreak; });
+    host.Property("BossAnimTagBeforeStep", [last]() -> std::string { return last().bossTag; });
     host.Property("StepHit", [this]() { return events_.hit; });
     host.Property("StepKilled", [this]() { return events_.killed; });
     host.Property("ScrollShot", [this]() {
@@ -275,6 +314,12 @@ void SceneHost::Register(loom::Host& host) {
     host.Property("PlayerDashTicks", [this]() -> int64_t { return world_.PlayerState().dashTicks; });
     host.Property("PlayerHp", [this]() -> int64_t { return world_.PlayerState().hp; });
     host.Property("PlayerCharge", [this]() -> int64_t { return static_cast<int64_t>(world_.PlayerState().charge); });
+    // PlayerCharge 의 값(없음, 모으는 중, 다 모음). 값은 Entities.h ChargeLevel 이다
+    loom::HostEnum chargeLevel{"ChargeLevel", {}};
+    for (size_t i = 0; i < loomzero::kChargeLevelNames.size(); ++i) {
+        chargeLevel.members.emplace_back(std::string(loomzero::kChargeLevelNames[i]), static_cast<int64_t>(i));
+    }
+    host.AddEnum(std::move(chargeLevel));
     host.Property("IsSwinging", [this]() { return world_.IsSwinging(); });
     // 베는 중이면 지금 베기 태그, 아니면 빈 문자열
     host.Property("SwingTag", [this]() -> std::string_view {
@@ -734,14 +779,155 @@ std::string SceneNameOf(std::string_view script) {
     return name;
 }
 
-std::string FindSceneScript(const loom::Module& module, std::string_view scene) {
+std::vector<std::string> FindAncestorScripts(std::span<const loom::FolderFile> files) {
+    std::vector<std::string> ancestors;
+    for (const loom::FolderFile& file : files) {
+        // 주석·문자열을 건너뛰며 이름과 기호 토큰을 뽑고, 끝의 네 토큰이 script 이름 : 조상 이면 조상을 적는다
+        const std::string_view text = file.text;
+        std::array<std::string_view, 4> recent{};
+        size_t i = 0;
+        const auto isName = [](char c, bool first) {
+            return c == '_' || std::isalpha(static_cast<unsigned char>(c)) || (!first && std::isdigit(static_cast<unsigned char>(c)));
+        };
+        while (i < text.size()) {
+            const char c = text[i];
+            if (std::isspace(static_cast<unsigned char>(c))) {
+                ++i;
+                continue;
+            }
+            if (text.substr(i, 2) == "//") {
+                const size_t end = text.find('\n', i);
+                i = end == std::string_view::npos ? text.size() : end;
+                continue;
+            }
+            if (text.substr(i, 2) == "/*") {
+                const size_t end = text.find("*/", i + 2);
+                i = end == std::string_view::npos ? text.size() : end + 2;
+                continue;
+            }
+            std::string_view token;
+            if (c == '"') {
+                size_t j = i + 1;
+                while (j < text.size() && text[j] != '"' && text[j] != '\n') {
+                    j += text[j] == '\\' && j + 1 < text.size() ? 2 : 1;
+                }
+                i = std::min(j + 1, text.size());
+                token = "\"";
+            } else if (isName(c, true)) {
+                size_t j = i + 1;
+                while (j < text.size() && isName(text[j], false)) {
+                    ++j;
+                }
+                token = text.substr(i, j - i);
+                i = j;
+            } else {
+                token = text.substr(i, 1);
+                ++i;
+            }
+            std::rotate(recent.begin(), recent.begin() + 1, recent.end());
+            recent.back() = token;
+            if (recent[0] == "script" && isName(recent[1].front(), true) && recent[2] == ":" && isName(recent[3].front(), true)) {
+                ancestors.emplace_back(recent[3]);
+            }
+        }
+    }
+    std::sort(ancestors.begin(), ancestors.end());
+    ancestors.erase(std::unique(ancestors.begin(), ancestors.end()), ancestors.end());
+    return ancestors;
+}
+
+bool LoadSceneScripts(loom::ScriptRuntime& runtime, const std::filesystem::path& sceneDir, std::vector<std::string>& scenes,
+                      std::string& error) {
+    std::vector<loom::FolderFile> files;
+    if (!loom::ReadFolderFiles(sceneDir, ".loom", "장면 스크립트", files, error)) {
+        return false;
+    }
+    // 유닛은 files 의 원문을 빌려 쓴다. LoadUnits 가 끝날 때까지 files 가 살아 있다
+    std::vector<loom::SourceUnit> units;
+    units.reserve(files.size());
+    for (const loom::FolderFile& file : files) {
+        units.push_back({file.name, file.text});
+    }
+    if (!runtime.LoadUnits(units, error, framework::kTickRate)) {
+        return false;
+    }
+    const std::vector<std::string> ancestors = FindAncestorScripts(files);
+    scenes.clear();
+    for (const loom::ScriptInfo& info : runtime.Module()->scripts) {
+        if (!std::binary_search(ancestors.begin(), ancestors.end(), info.name)) {
+            scenes.push_back(info.name);
+        }
+    }
+    return true;
+}
+
+std::string FindSceneScript(std::span<const std::string> scenes, std::string_view scene) {
     const std::string wanted = scene.empty() ? SceneNameOf(kDefaultSceneScript) : std::string(scene);
-    for (const loom::ScriptInfo& script : module.scripts) {
-        if (SceneNameOf(script.name) == wanted) {
-            return script.name;
+    for (const std::string& script : scenes) {
+        if (SceneNameOf(script) == wanted) {
+            return script;
         }
     }
     return {};
+}
+
+bool ReadFixedRoom(const std::filesystem::path& sceneDir, const std::string& script, std::string& text) {
+    std::ifstream file(sceneDir / kFixedRoomDir / (script + ".txt"), std::ios::binary);
+    if (!file) {
+        return false;
+    }
+    std::ostringstream body;
+    body << file.rdbuf();
+    text = body.str();
+    return true;
+}
+
+bool LoadSceneWorld(loomzero::World& world, const std::filesystem::path& gameDir, const std::string& script, std::string& error) {
+    std::string fixedText;
+    const bool fixedRoom = ReadFixedRoom(gameDir / kSceneScriptDir, script, fixedText);
+    const bool roomsLoaded = fixedRoom ? true : world.LoadRoomDirectory(gameDir / "Rooms", error);
+    return roomsLoaded && world.LoadScripts(gameDir / "Scripts", error) && (!fixedRoom || world.LoadRoomText(script, fixedText, error)) &&
+           world.LoadSprites(gameDir / "Assets", error);
+}
+
+bool RunScene(loom::ScriptRuntime& runtime, SceneHost& host, const loomzero::World& world, const std::string& script, std::string& report) {
+    loom::Scheduler& scheduler = *runtime.Scheduler();
+    scheduler.SpawnScript(script);
+    const std::string scene = SceneNameOf(script);
+    bool ok = true;
+    for (;;) {
+        runtime.Tick();
+        if (!runtime.RuntimeErrors().empty()) {
+            report += "장면 스크립트 오류: " + loom::FormatRuntimeError(runtime.RuntimeErrors().front()) + "\n";
+            ok = false;
+            break;
+        }
+        if (host.EndRequested() || scheduler.Idle()) {
+            break;
+        }
+        if (host.Ticks() >= kMaxSceneTicks) {
+            report += scene + " 장면: " + std::to_string(kMaxSceneTicks) + " 틱 안에 끝나지 않았다(EndScene 이 없다)\n";
+            ok = false;
+            break;
+        }
+        host.Step();
+    }
+    // 장면 끝 검사: 하나라도 아니오면 남긴 순서대로 "이름(예/아니오)" 를 한 줄에 적는다
+    bool checksOk = true;
+    std::string line;
+    for (const SceneCheck& check : host.Checks()) {
+        checksOk = checksOk && check.ok;
+        line += (line.empty() ? "" : "·") + check.name + (check.ok ? "(예)" : "(아니오)");
+    }
+    if (!checksOk) {
+        report += scene + " 장면: " + line + "\n";
+    }
+    bool worldOk = true;
+    if (!world.RuntimeErrors().empty()) {
+        report += "런타임 오류: " + loom::FormatDiagnostic(world.RuntimeErrors().front()) + "\n";
+        worldOk = false;
+    }
+    return ok && checksOk && worldOk;
 }
 
 std::optional<std::string> FormatLabel(std::string_view format, std::span<const loom::Value> args, const loom::StringPool& strings,

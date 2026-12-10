@@ -4,7 +4,7 @@
 // 마지막 장을 찍으면 끝낸다. 라벨은 틱, 체크포인트 켜짐(on·off), 재도전 횟수, 쓰러져 있으면 다시 시작까지 남은 틱, 아니면 체력과 움직임 표식이다.
 // TICK_LIMIT 안에 꺼진 등을 보고 체크포인트를 밟아 무적을 끈 뒤 방 안에서 잡몹에게 쓰러지고, 체크포인트 자리에서 켜진 채 재도전 횟수 1 로
 // 다시 시작하지 않으면 실패다. ROOM 에 체크포인트가 없으면 바로 실패다
-script Checkpoint
+script Checkpoint : Scene
 {
     const string ROOM = "S1Hall";
     const int VIEW_MARGIN = 40;
@@ -13,26 +13,17 @@ script Checkpoint
     const int[] DEATH_OFFSETS = { 0, 8 };
     const int[] RESPAWN_OFFSETS = { 0, 10 };
     const int TICK_LIMIT = 1500;
+    // 달리기 봇이 대시를 누르는 턴
+    const int[] DASH_TICKS = { 29, 279 };
 
     bool _armed = false;  // 무적을 끄고 체력을 1 로 줄였는지
     int _litTick = -1;    // 체크포인트를 밟은 틱
     int _deathTick = -1;  // 쓰러진 틱
 
-    initial state Run
+    void Setup()
     {
-        enter
-        {
-            SetGodMode(true);
-            WarpToDoor(ROOM, -1);
-            track
-            {
-                Monitor();
-            }
-            track
-            {
-                Bot();
-            }
-        }
+        SetGodMode(true);
+        WarpToDoor(ROOM, -1);
     }
 
     void Monitor()
@@ -54,14 +45,8 @@ script Checkpoint
             wait 1;
             bool lit = CheckpointActive(0);
             int lampX = Floor(CheckpointSpotX(0)) - CameraX;
-            if (!lit && seenTick < 0 && lampX >= VIEW_MARGIN && lampX <= ViewWidth - VIEW_MARGIN)
-            {
-                seenTick = Tick;
-            }
-            if (lit && _litTick < 0)
-            {
-                _litTick = Tick;
-            }
+            seenTick = First(seenTick, !lit && lampX >= VIEW_MARGIN && lampX <= ViewWidth - VIEW_MARGIN);
+            _litTick = First(_litTick, lit);
             bool dead = PlayerDead;
             if (dead && !DeadBeforeStep && _deathTick < 0)
             {
@@ -73,16 +58,8 @@ script Checkpoint
                 respawnTick = Tick;
                 respawnAtSpot = RoomName == ROOM && Abs(PlayerX - CheckpointSpotX(0)) < 0.01 && Abs(PlayerFeetY - CheckpointSpotFeetY(0)) < 0.01;
             }
-            bool marked = false;
-            for (int i = 0; i < DEATH_OFFSETS.Length; i++)
-            {
-                marked = marked || At(_deathTick, DEATH_OFFSETS[i]);
-            }
-            for (int i = 0; i < RESPAWN_OFFSETS.Length; i++)
-            {
-                marked = marked || At(respawnTick, RESPAWN_OFFSETS[i]);
-            }
-            if (Tick == 1 || Tick == seenTick || At(_litTick, 0) || At(_litTick, LIT_AFTER) || marked)
+            if (Tick == 1 || Tick == seenTick || At(_litTick, 0) || At(_litTick, LIT_AFTER) || AtAny(_deathTick, DEATH_OFFSETS) ||
+                AtAny(respawnTick, RESPAWN_OFFSETS))
             {
                 SetHitBoxes(Tick == _litTick);
                 string lamp = lit ? "on" : "off";
@@ -109,38 +86,31 @@ script Checkpoint
     }
 
     // 밟기 전에는 기본 장면처럼 오른쪽으로 달린다(RunRightInput). 밟은 뒤 ARM_AFTER 틱이 지난 입력에서 무적을 끄고 체력을 1 로 줄이고,
-    // 그 뒤로는 베지 않고 달린다(막히면 점프). 쓰러진 뒤와 다시 시작한 뒤에는 서 있는다. 달리는 입력의 lastX 는 턴마다 이어 간다
+    // 그 뒤로는 쓰러질 때까지 베지 않고 달린다(막히면 점프). 쓰러진 뒤에는 서 있는다
     void Bot()
     {
-        float lastX = -1.0;
-        while (true)
+        while (!_armed)
         {
-            if (!_armed)
-            {
-                RunRightInput(lastX);
-            }
-            else
-            {
-                ClearInput();
-                if (_deathTick < 0)
-                {
-                    Move(1);
-                    if (PlayerX <= lastX)
-                    {
-                        Press(Button.Jump);
-                    }
-                    Hold(Button.Jump);
-                }
-            }
+            RunRightInput(DASH_TICKS);
             // 이 입력이 들어갈 Step(Tick + 1)이 밟은 틱의 ARM_AFTER 틱 뒤이면 입력을 정한 다음 무적을 끄고 체력을 줄인다
-            if (!_armed && _litTick >= 0 && Tick + 1 == _litTick + ARM_AFTER)
+            if (_litTick >= 0 && Tick + 1 == _litTick + ARM_AFTER)
             {
                 _armed = true;
                 SetGodMode(false);
                 SetPlayerHp(1);
             }
-            lastX = PlayerX;
             wait 1;
         }
+        while (_deathTick < 0)
+        {
+            Move(1);
+            Hold(Button.Jump);
+            if (Stalled())
+            {
+                Press(Button.Jump);
+            }
+            wait 1;
+        }
+        ClearInput();
     }
 }

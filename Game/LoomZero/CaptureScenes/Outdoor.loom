@@ -4,7 +4,7 @@
 // 라벨은 틱, 그리기 카메라 배율과 왼쪽 위, 로직 카메라다(CaptureCamera).
 // ROOM 이 원경이 없는 방이거나, 언덕에서 로직 카메라가 처음보다 올라가지 않았거나, 줄인 배율에 닿지 않았거나, 돌아온 뒤 그리기 카메라가
 // 로직 카메라와 같지 않으면 실패다. *_STEP 은 그 연출이 걸려 월드가 그 Step 을 진행하는 번호다(봇 트랙이 Tick + 1 로 센다)
-script Outdoor
+script Outdoor : Scene
 {
     const string ROOM = "Outdoor";
     const float INTRO_FROM = 0.5;
@@ -14,27 +14,19 @@ script Outdoor
     const int WIDE_TICKS = 30;
     const float WIDE = 0.6;
     const int BACK_STEP = 360;
-    const int[] CAPTURE_TICKS = { 1, 30, 61, 100, 130, 160, 190, 220, 260, 331, 360, 400 };
+    // 들어온 직후, 줄인 배율에 닿은 직후, 되돌리기 시작한 Step 의 화면이 든다
+    const int[] CAPTURE_TICKS = { 1, 30, INTRO_TICKS + 1, 100, 130, 160, 190, 220, 260, WIDE_STEP + WIDE_TICKS + 1, BACK_STEP, 400 };
+    // 달리기 봇이 대시를 누르는 턴
+    const int[] DASH_TICKS = { 279 };
     // 배율 비교의 오차(그리기 카메라 배율은 float 라 같은 수라도 끝자리가 다르다)
     const float ZOOM_EPS = 0.001;
 
     int _startCameraY = 0;  // 방에 들어선 직후의 로직 카메라 y
 
-    initial state Run
+    void Setup()
     {
-        enter
-        {
-            WarpToRoom(ROOM);
-            _startCameraY = CameraY;
-            track
-            {
-                Monitor();
-            }
-            track
-            {
-                Bot();
-            }
-        }
+        WarpToRoom(ROOM);
+        _startCameraY = CameraY;
     }
 
     void Monitor()
@@ -43,19 +35,13 @@ script Outdoor
         bool rose = false;         // 달리는 동안 로직 카메라가 처음보다 위로 올라갔는지(언덕)
         bool wideReached = false;  // 줄인 배율에 닿았는지
         bool returned = false;     // 되돌아온 뒤 그리기 카메라가 로직 카메라와 같았는지
-        int limit = CAPTURE_TICKS[CAPTURE_TICKS.Length - 1];
-        while (Tick < limit)
+        while (Tick < CAPTURE_TICKS[CAPTURE_TICKS.Length - 1])
         {
             wait 1;
             rose = rose || CameraY < _startCameraY;
             wideReached = wideReached || (Tick < BACK_STEP && Abs(ViewZoom - WIDE) < ZOOM_EPS);
             returned = returned || (Tick > BACK_STEP + WIDE_TICKS && ViewOnLogicCamera);
-            bool shot = false;
-            for (int i = 0; i < CAPTURE_TICKS.Length; i++)
-            {
-                shot = shot || Tick == CAPTURE_TICKS[i];
-            }
-            if (shot)
+            if (OneOf(Tick, CAPTURE_TICKS))
             {
                 CaptureCamera();
             }
@@ -66,35 +52,23 @@ script Outdoor
         EndScene();
     }
 
-    // RUN_STEP 부터 오른쪽으로 달리고, 연출 카메라 명령을 그 Step 을 진행하기 직전의 턴에서 건다. 달리는 입력의 lastX 는 달리기 전에도 턴마다 이어 간다
+    // 연출 카메라 명령은 그 Step 을 진행하기 직전의 턴(Tick + 1 이 그 Step)에서 건다. RUN_STEP 부터 오른쪽으로 달린다
     void Bot()
     {
-        float lastX = -1.0;
+        ZoomCamera(INTRO_FROM, 0);
+        ZoomCamera(1.0, INTRO_TICKS);
+        WaitTick(RUN_STEP - 1);
         while (true)
         {
-            int step = Tick + 1;
-            if (step >= RUN_STEP)
-            {
-                RunRightInput(lastX);
-            }
-            else
-            {
-                ClearInput();
-            }
-            if (step == 1)
-            {
-                ZoomCamera(INTRO_FROM, 0);
-                ZoomCamera(1.0, INTRO_TICKS);
-            }
-            else if (step == WIDE_STEP)
+            RunRightInput(DASH_TICKS);
+            if (Tick + 1 == WIDE_STEP)
             {
                 ZoomCamera(WIDE, WIDE_TICKS);
             }
-            else if (step == BACK_STEP)
+            else if (Tick + 1 == BACK_STEP)
             {
                 ZoomCamera(1.0, WIDE_TICKS);
             }
-            lastX = PlayerX;
             wait 1;
         }
     }

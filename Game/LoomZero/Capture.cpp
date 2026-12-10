@@ -10,10 +10,9 @@
 #endif
 #include <cstdio>
 #include <filesystem>
-#include <fstream>
-#include <sstream>
 #include <string>
 #include <string_view>
+#include <vector>
 
 #include "CaptureScript.h"
 #include "Framework/App.h"
@@ -32,59 +31,6 @@ namespace {
 
 constexpr int kSheetColumns = 3;
 constexpr int kFrameScale = 2;
-
-// 지금 화면을 그려 label 을 달고 시트에 더한다. hitBoxes·logicFrame 은 판정 테두리·로직 화면 테두리를 덧그릴지다
-using RenderFn = std::function<void(const std::string& label, bool hitBoxes, bool logicFrame)>;
-
-// 장면 스크립트 하나를 끝까지 돌린다. 턴(장면 런타임 Tick) → 끝났는지 보기 → 월드 Step 순서로 되풀이하고, 턴은 늘 Step 바로 전에 돈다.
-// EndScene 을 부른 턴이 끝나거나 장면의 트랙이 모두 끝나면 더 Step 하지 않는다. 장면 스크립트 런타임 오류·안전 한도 초과·false 검사가 있으면 false
-bool RunScriptScene(loom::ScriptRuntime& runtime, SceneHost& host, const std::string& script, const RenderFn& render) {
-    host.SetCapture([&](const std::string& label) { render(label, host.HitBoxes(), host.LogicFrame()); });
-    loom::Scheduler& scheduler = *runtime.Scheduler();
-    scheduler.SpawnScript(script);
-    const std::string scene = SceneNameOf(script);
-    bool ok = true;
-    for (;;) {
-        runtime.Tick();
-        if (!runtime.RuntimeErrors().empty()) {
-            std::fprintf(stderr, "장면 스크립트 오류: %s\n", loom::FormatRuntimeError(runtime.RuntimeErrors().front()).c_str());
-            ok = false;
-            break;
-        }
-        if (host.EndRequested() || scheduler.Idle()) {
-            break;
-        }
-        if (host.Ticks() >= kMaxSceneTicks) {
-            std::fprintf(stderr, "%s 장면: %d 틱 안에 끝나지 않았다(EndScene 이 없다)\n", scene.c_str(), kMaxSceneTicks);
-            ok = false;
-            break;
-        }
-        host.Step();
-    }
-    // 장면 끝 검사: 하나라도 아니오면 남긴 순서대로 "이름(예/아니오)" 를 한 줄에 찍는다
-    bool checksOk = true;
-    std::string line;
-    for (const SceneCheck& check : host.Checks()) {
-        checksOk = checksOk && check.ok;
-        line += (line.empty() ? "" : "·") + check.name + (check.ok ? "(예)" : "(아니오)");
-    }
-    if (!checksOk) {
-        std::fprintf(stderr, "%s 장면: %s\n", scene.c_str(), line.c_str());
-    }
-    return ok && checksOk;
-}
-
-// 장면 스크립트의 고정 방 본문. 장면 스크립트 폴더의 Rooms/<스크립트 이름>.txt 가 있으면 true 이고 text 에 본문을 담는다
-bool ReadFixedRoom(const std::filesystem::path& sceneDir, const std::string& script, std::string& text) {
-    std::ifstream file(sceneDir / kFixedRoomDir / (script + ".txt"), std::ios::binary);
-    if (!file) {
-        return false;
-    }
-    std::ostringstream body;
-    body << file.rdbuf();
-    text = body.str();
-    return true;
-}
 
 }  // namespace
 
@@ -118,34 +64,31 @@ int main(int argc, char** argv) {
     loomzero::World world;
     loom::ScriptRuntime sceneRuntime;
     SceneHost sceneHost(world, sceneRuntime.Host());
-    if (!sceneRuntime.LoadDirectory(sceneDir, err, framework::kTickRate)) {
+    std::vector<std::string> scenes;
+    if (!LoadSceneScripts(sceneRuntime, sceneDir, scenes, err)) {
         std::fprintf(stderr, "장면 스크립트 로드 실패: %s\n", err.c_str());
         return 1;
     }
-    const std::string script = FindSceneScript(*sceneRuntime.Module(), sceneName);
+    const std::string script = FindSceneScript(scenes, sceneName);
     if (script.empty()) {
         std::string names;
-        for (const loom::ScriptInfo& info : sceneRuntime.Module()->scripts) {
-            if (info.name != kDefaultSceneScript) {
-                names += (names.empty() ? "" : "|") + SceneNameOf(info.name);
+        for (const std::string& scene : scenes) {
+            if (scene != kDefaultSceneScript) {
+                names += (names.empty() ? "" : "|") + SceneNameOf(scene);
             }
         }
         std::fprintf(stderr, "사용: loom_loomzero_capture [%s] <출력.png>\n", names.c_str());
         return 2;
     }
-    // 고정 방을 쓰는 장면은 프로젝트 방 대신 고정한 작은 방 하나를 쓴다
-    std::string fixedText;
-    const bool fixedRoom = ReadFixedRoom(sceneDir, script, fixedText);
 
     SetTraceLogLevel(LOG_WARNING);
     SetConfigFlags(FLAG_WINDOW_HIDDEN);
     InitWindow(loomzero::kVirtualWidth, loomzero::kVirtualHeight, "loom_loomzero_capture");
     framework::LoadDebugFont();  // 게임처럼 오류 띠를 한글 디버그 글꼴로 그린다
 
+    // 고정 방을 쓰는 장면은 프로젝트 방 대신 고정한 작은 방 하나를 쓴다
     loomzero::SpriteSheet art;
-    const bool roomsLoaded = fixedRoom ? true : world.LoadRoomDirectory(dir / "Rooms", err);
-    if (!roomsLoaded || !world.LoadScripts(dir / "Scripts", err) || (fixedRoom && !world.LoadRoomText(script, fixedText, err)) ||
-        !world.LoadSprites(dir / "Assets", err) || !art.Load(dir, world.Sprites(), err)) {
+    if (!LoadSceneWorld(world, dir, script, err) || !art.Load(dir, world.Sprites(), err)) {
         std::fprintf(stderr, "리소스 로드 실패: %s\n", err.c_str());
         framework::UnloadDebugFont();
         CloseWindow();
@@ -159,9 +102,10 @@ int main(int argc, char** argv) {
         canvas.SetUiScale(loomzero::kUiScale);
         framework::FrameSheet sheet(kSheetColumns, 1);
         loomzero::RenderOverlay overlay;
-        const RenderFn render = [&](const std::string& label, bool hitBoxes, bool logicFrame) {
-            overlay.hitBoxes = hitBoxes;
-            overlay.logicFrame = logicFrame;
+        // 지금 화면을 그려 라벨을 달고 시트에 더한다. 판정 테두리·로직 화면 테두리는 장면이 SetHitBoxes·SetLogicFrame 으로 정한 대로 덧그린다
+        sceneHost.SetCapture([&](const std::string& label) {
+            overlay.hitBoxes = sceneHost.HitBoxes();
+            overlay.logicFrame = sceneHost.LogicFrame();
             canvas.SetAberration(world.Aberration().Amplitude());
             canvas.Begin();
             loomzero::RenderWorld(world, art, overlay);
@@ -174,15 +118,12 @@ int main(int argc, char** argv) {
             canvas.PresentTo(screen.texture.width, screen.texture.height, BLACK, true);
             EndTextureMode();
             sheet.Add(screen, label);
-        };
-        const bool ok = RunScriptScene(sceneRuntime, sceneHost, script, render);
-        if (!ok) {
+        });
+        std::string report;
+        if (!RunScene(sceneRuntime, sceneHost, world, script, report)) {
             code = 1;
         }
-        if (!world.RuntimeErrors().empty()) {
-            std::fprintf(stderr, "런타임 오류: %s\n", loom::FormatDiagnostic(world.RuntimeErrors().front()).c_str());
-            code = 1;
-        }
+        std::fputs(report.c_str(), stderr);
         if (!sheet.Export(outPath)) {
             std::fprintf(stderr, "PNG 저장 실패: %s\n", outPath);
             code = 1;

@@ -1491,3 +1491,5 @@ void RunLoomZeroMidBossTests(int& passed, int& failed);
 void RunLoomZeroVoltHunterTests(int& passed, int& failed);
 // LoomZero 속성 칩 테스트
 void RunLoomZeroChipTests(int& passed, int& failed);
+// LoomZero 캡처 장면 테스트(장면 스크립트 컴파일, 모든 장면을 끝까지 돌린 검사)
+void RunLoomZeroCaptureTests(int& passed, int& failed);

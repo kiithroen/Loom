@@ -5,7 +5,7 @@
 // 찍는다. 라벨은 틱, 서 있는 기믹 번호(-1 은 기믹이 아님), 발판 충돌(oneway·none), 보임(shown·hidden), 흔들림(shake), 발 높이다.
 // 기믹이 하나가 아니거나 처음 상태가 아니면 바로 실패다. TICK_LIMIT 안에 발판에 서고, 선 뒤 흔들리고, 흔들린 뒤 충돌이 꺼지고, 꺼진 뒤 발판과
 // 플레이어가 함께 떨어지고, 숨겨진 뒤 처음 자리에 원웨이로 다시 나타나지 않거나 쓰러지면 실패다
-script Crumble
+script Crumble : Scene
 {
     const float JUMP_LEAD = 24.0;
     const int[] SHAKE_OFFSETS = { 1, 3 };
@@ -16,21 +16,6 @@ script Crumble
     const float EPS = 0.01;
 
     int _jumpTick = -1;  // 뛴 입력이 들어간 Step 번호(봇이 뛴 턴의 Tick + 1)
-
-    initial state Run
-    {
-        enter
-        {
-            track
-            {
-                Monitor();
-            }
-            track
-            {
-                Bot();
-            }
-        }
-    }
 
     // 발판이 처음 상태(처음 자리에 원웨이로 보이고 흔들리지 않음)인지
     bool Untouched()
@@ -62,38 +47,22 @@ script Crumble
         {
             wait 1;
             died = died || PlayerDead;
-            if (standTick < 0 && PlayerGimmick == 0 && PlayerGrounded)
-            {
-                standTick = Tick;
-            }
-            if (shakeTick < 0 && GimmickShaking(0))
-            {
-                shakeTick = Tick;
-            }
-            if (collapseTick < 0 && shakeTick >= 0 && !GimmickOneWay(0))
-            {
-                collapseTick = Tick;
-            }
+            standTick = First(standTick, PlayerGimmick == 0 && PlayerGrounded);
+            shakeTick = First(shakeTick, GimmickShaking(0));
+            collapseTick = First(collapseTick, shakeTick >= 0 && !GimmickOneWay(0));
             if (At(collapseTick, FALL_AFTER))
             {
                 fellTogether = GimmickVisible(0) && GimmickY(0) > GimmickHomeY(0) && PlayerGimmick < 0 && !PlayerGrounded && PlayerFeetY > homeTop;
             }
-            if (hiddenTick < 0 && collapseTick >= 0 && !GimmickVisible(0))
-            {
-                hiddenTick = Tick;
-            }
+            hiddenTick = First(hiddenTick, collapseTick >= 0 && !GimmickVisible(0));
             if (regrowTick < 0 && hiddenTick >= 0 && GimmickVisible(0))
             {
                 regrowTick = Tick;
                 regrowOk = Untouched();
             }
-            bool marked = false;
-            for (int i = 0; i < SHAKE_OFFSETS.Length; i++)
-            {
-                marked = marked || At(shakeTick, SHAKE_OFFSETS[i]);
-            }
             bool boxes = At(standTick, 0) || At(regrowTick, 0);
-            if (Tick == 1 || boxes || marked || At(collapseTick, FALL_AFTER) || At(hiddenTick, HIDDEN_AFTER) || At(regrowTick, SETTLE_TICKS))
+            if (Tick == 1 || boxes || AtAny(shakeTick, SHAKE_OFFSETS) || At(collapseTick, FALL_AFTER) || At(hiddenTick, HIDDEN_AFTER) ||
+                At(regrowTick, SETTLE_TICKS))
             {
                 SetHitBoxes(boxes);
                 Capture("t{0} g{1} {2} {3}{4} foot {5}", Tick, PlayerGimmick, GimmickOneWay(0) ? "oneway" : "none",

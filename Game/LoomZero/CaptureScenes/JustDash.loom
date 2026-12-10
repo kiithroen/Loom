@@ -7,7 +7,7 @@
 // TICK_LIMIT 안에 성공이 꼭 한 번이 아니거나, 성공한 틱에 성공 무적(justDashInvulnTicks)·히트스톱(justDashHitstopTicks)이 걸리지 않거나, 성공 뒤
 // 버스터 충전이 생기거나, 둘째 대시 전에 체력이 줄거나, 둘째 대시의 창이 열리지 않거나 창이 지난 뒤 맞지 않으면 실패다.
 // 아래 틱 변수는 그 틱의 Step 번호(Tick)다. 대시는 그 Step 에 들어가므로 누르는 턴의 Tick + 1 이다
-script JustDash
+script JustDash : Scene
 {
     const int FIRE_INTERVAL = 120;
     const float NEAR_REACH = 16.0;
@@ -19,23 +19,12 @@ script JustDash
     int _lateTick = -1;   // 둘째 대시를 누른 틱
     int _dodgeTick = -1;  // 처음 저스트 대시에 성공한 틱
 
-    initial state Run
+    void Setup()
     {
-        enter
-        {
-            SetTuningBool("justDash", true);
-            SetDummyFire(DummyFire.Straight);
-            SetDummyFireInterval(FIRE_INTERVAL);
-            SetDummyShotSpeed(TuningFloat("shotSpeed") * 0.5);
-            track
-            {
-                Monitor();
-            }
-            track
-            {
-                Bot();
-            }
-        }
+        SetTuningBool("justDash", true);
+        SetDummyFire(DummyFire.Straight);
+        SetDummyFireInterval(FIRE_INTERVAL);
+        SetDummyShotSpeed(TuningFloat("shotSpeed") * 0.5);
     }
 
     void Monitor()
@@ -68,20 +57,11 @@ script JustDash
                 lateWindowOpened = PlayerDodgeTicks > 0 || dodged;
             }
             hurtBeforeLate = hurtBeforeLate || (hurt && _lateTick < 0);
-            if (hurt && _lateTick >= 0 && lateHitTick < 0)
-            {
-                lateHitTick = Tick;
-            }
+            lateHitTick = First(lateHitTick, hurt && _lateTick >= 0);
             // 잔상은 히트스톱 동안 줄지 않으므로 히트스톱이 끝난 틱부터 잰다
             int stopTicks = TuningInt("justDashHitstopTicks");
-            int halfStop = stopTicks / 2 > 1 ? stopTicks / 2 : 1;
-            bool marked = At(_nearTick, 0) || At(_dodgeTick, 0) || At(_dodgeTick, halfStop) || At(_lateTick, 0) ||
-                          At(_lateTick, TuningInt("justDashWindowTicks")) || At(lateHitTick, 0);
-            for (int i = 0; i < GHOST_OFFSETS.Length; i++)
-            {
-                marked = marked || At(_dodgeTick, stopTicks + GHOST_OFFSETS[i]);
-            }
-            if (marked)
+            if (At(_nearTick, 0) || At(_dodgeTick, 0) || At(_dodgeTick, MaxInt(1, stopTicks / 2)) || At(_lateTick, 0) ||
+                At(_lateTick, TuningInt("justDashWindowTicks")) || At(lateHitTick, 0) || (_dodgeTick >= 0 && AtAny(_dodgeTick + stopTicks, GHOST_OFFSETS)))
             {
                 SetHitBoxes(At(_dodgeTick, 0) || At(lateHitTick, 0));
                 Capture("t{0} win {1} inv {2} hs {3} enemy {4} hp {5} ch {6} shots {7}{8}", Tick, PlayerDodgeTicks, PlayerDodgeInvulnTicks,
@@ -100,43 +80,25 @@ script JustDash
         EndScene();
     }
 
-    // 땅에 선 채 다가오는 적 탄 앞끝이 피격 판정 오른쪽 끝 앞 reach 안에 오면 오른쪽(탄 쪽)으로 대시를 한 틱 누른다. 첫 대시 뒤에는 성공 무적·대시·
-    // 창 간격·히트스톱이 다 끝날 때까지 기다렸다가 둘째 대시를 한 번 더 누른다.
-    // 턴마다 입력을 모두 놓고 그 턴의 입력만 다시 정한다
+    // 땅에 선 채 다가오는 적 탄 앞끝이 피격 판정 오른쪽 끝 앞 NEAR_REACH 안에 오면 오른쪽(탄 쪽)으로 대시를 한 틱 누른다. 첫 대시 뒤에는 성공 무적·
+    // 대시·창 간격·히트스톱이 다 끝날 때까지 기다렸다가 LATE_REACH 안에 오면 둘째 대시를 누른다. 대시 틱은 모니터가 다음 턴에 보도록 누르는 턴에 적는다
     void Bot()
     {
-        const int NEAR = 0;
-        const int WAIT = 1;
-        const int LATE = 2;
-        const int DONE = 3;
-        int phase = NEAR;
-        while (true)
-        {
-            ClearInput();
-            if (phase == WAIT && PlayerDashTicks == 0 && PlayerDodgeInvulnTicks == 0 && PlayerDodgeCooldownTicks == 0 && HitstopTicks == 0)
-            {
-                phase = LATE;
-            }
-            if ((phase == NEAR || phase == LATE) && PlayerGrounded)
-            {
-                float reach = phase == NEAR ? NEAR_REACH : LATE_REACH;
-                if (EnemyShotGapFromHurtBox <= reach)
-                {
-                    Press(Button.Dash);
-                    Move(1);
-                    if (phase == NEAR)
-                    {
-                        _nearTick = Tick + 1;
-                        phase = WAIT;
-                    }
-                    else
-                    {
-                        _lateTick = Tick + 1;
-                        phase = DONE;
-                    }
-                }
-            }
-            wait 1;
-        }
+        wait until PlayerGrounded && EnemyShotGapFromHurtBox <= NEAR_REACH;
+        _nearTick = Tick + 1;
+        DashRight();
+        wait until PlayerDashTicks == 0 && PlayerDodgeInvulnTicks == 0 && PlayerDodgeCooldownTicks == 0 && HitstopTicks == 0;
+        wait until PlayerGrounded && EnemyShotGapFromHurtBox <= LATE_REACH;
+        _lateTick = Tick + 1;
+        DashRight();
+    }
+
+    // 오른쪽으로 대시를 다음 Step 한 번만 누르고(한 턴 기다린다) 놓는다
+    void DashRight()
+    {
+        Press(Button.Dash);
+        Move(1);
+        wait 1;
+        Move(0);
     }
 }

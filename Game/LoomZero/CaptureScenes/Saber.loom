@@ -2,7 +2,7 @@
 // 바뀔 때 판정 테두리를 덧그려 찍는다. 세이버는 모으지 않으므로 3연타 뒤 베기 키를 오래 누르고 있다가 떼는 동안에도 새 베기가 나오지 않아야 한다.
 // 라벨은 틱, 베는 중이면 애니메이션 태그(아니면 -)와 그 안 프레임, 베기 상자가 켜졌으면 A, 움직임 표식이다.
 // TICK_LIMIT 안에 마지막 단계까지 끝내고 세 베기가 모두 나오고, 오래 누른 베기 키를 뗄 때 베기가 나가지 않아야 성공이다
-script Saber
+script Saber : Scene
 {
     // 단계(0 3연타, 1 대시 베기, 2 벽 베기) 순서대로 그 단계에서 나와야 하는 베기 태그. 한 단계의 베기가 끝나고(대시도 끝나고)
     // GAP_TICKS 틱 쉰 뒤 다음 단계로 넘어간다
@@ -17,61 +17,33 @@ script Saber
     bool _botDone = false;   // 봇이 마지막 단계까지 끝냈는지
     bool _releasing = false;  // 3연타 뒤 오래 누른 베기 키를 뗀 턴부터 다음 단계 전까지(이동안 새 베기가 나오면 실패다)
 
-    initial state Run
+    void Setup()
     {
-        enter
-        {
-            SetHitBoxes(true);
-            // 지켜보는 트랙이 앞이라 _botDone 은 봇이 켠 다음 턴에 본다(마지막 단계를 끝낸 Step 의 화면을 찍는다)
-            track
-            {
-                Monitor();
-            }
-            track
-            {
-                Bot();
-            }
-        }
+        SetHitBoxes(true);
     }
 
-    // 턴마다 지난 Step 의 화면을 보고 찍을지 정한다. 봇이 끝나거나 TICK_LIMIT 에 이르면 검사를 남기고 장면을 끝낸다
+    // 턴마다 지난 Step 의 화면을 보고 찍을지 정한다. 봇이 끝나거나 TICK_LIMIT 에 이르면 검사를 남기고 장면을 끝낸다.
+    // 지켜보는 트랙이 앞이라 _botDone 은 봇이 켠 다음 턴에 본다(마지막 단계를 끝낸 Step 의 화면을 찍는다)
     void Monitor()
     {
         bool seenSlash3 = false;
         bool seenDashSlash = false;
         bool seenWallSlash = false;
         bool releaseSlash = false;  // 오래 누른 베기 키를 뗀 뒤 베기가 나왔는지
-        string lastTag = "";        // 지난 턴에 베던 태그(베지 않았으면 빈 문자열)와 프레임
-        int lastFrame = -1;
         bool done = false;
         while (!done && Tick < TICK_LIMIT)
         {
             wait 1;
             bool swinging = IsSwinging;
-            string tag = AnimTag;
+            string tag = SwingTag;
             int frame = AnimFrame;
-            int index = swinging ? SaberTagIndex(tag) : -1;
-            if (index == 0)
-            {
-                seenSlash3 = true;
-            }
-            else if (index == 1)
-            {
-                seenDashSlash = true;
-            }
-            else if (index == 2)
-            {
-                seenWallSlash = true;
-            }
-            if (_releasing && swinging)
-            {
-                releaseSlash = true;
-            }
+            int index = IndexOf(SABER_TAGS, tag);
+            seenSlash3 = seenSlash3 || index == 0;
+            seenDashSlash = seenDashSlash || index == 1;
+            seenWallSlash = seenWallSlash || index == 2;
+            releaseSlash = releaseSlash || (_releasing && swinging);
             done = _botDone;
-            bool capture = (swinging && (tag != lastTag || frame != lastFrame)) || done;
-            lastTag = swinging ? tag : "";
-            lastFrame = frame;
-            if (capture)
+            if ((swinging && (tag != SwingTagBeforeStep || frame != AnimFrameBeforeStep)) || done)
             {
                 Capture("t{0} {1} f{2}{3}{4}", Tick, swinging ? tag : "-", frame, AttackBoxOn ? " A" : "", Motion);
             }
@@ -84,116 +56,57 @@ script Saber
         EndScene();
     }
 
-    // 단계마다 SABER_TAGS 의 그 단계 베기를 쓴다. 턴마다 입력을 모두 놓고 그 턴의 입력만 다시 정한다
+    // SABER_TAGS 의 베기를 차례로 쓴다. 3연타는 Tick 0 에 시작한다
     void Bot()
     {
-        int phase = 0;
-        int phaseStart = 0;    // 이 단계를 시작한 틱
-        int finishedAt = -1;   // 이 단계의 베기가 끝난 틱
-        bool used = false;     // 이 단계의 베기가 나왔는지
-        bool queued3 = false;  // 3연타: 2타 중에 3타를 눌렀는지
-        int endedAt = -1;      // 3연타: 3타가 끝난 틱(그 뒤로 LONG_HOLD_TICKS 틱 더 누르고 있는다)
-        float lastX = -1.0;    // 벽 베기: 지난 턴의 몸통 x
-        while (true)
+        // 3연타: COMBO_TICKS 의 턴에 누르고, 2타가 보이면 3타를 눌러 쥐고 있다가 3타가 끝나고 LONG_HOLD_TICKS 틱 뒤에 뗀다
+        WaitTick(COMBO_TICKS[0]);
+        Press(Button.Attack);
+        WaitTick(COMBO_TICKS[1]);
+        Press(Button.Attack);
+        wait until SwingTag == "slash2";
+        Press(Button.Attack);
+        Hold(Button.Attack);
+        wait until SwingTag == SABER_TAGS[0];
+        wait until !IsSwinging;
+        wait LONG_HOLD_TICKS;
+        Release(Button.Attack);
+        Rest(true);
+        // 대시 베기: 대시를 누르고 다음 턴에 벤다
+        Move(1);
+        Press(Button.Dash);
+        wait 1;
+        Move(0);
+        Press(Button.Attack);
+        wait until SwingTag == SABER_TAGS[1];
+        Rest(false);
+        // 벽 베기: 오른쪽으로 걷다가 땅에서 막히면 뛰어 벽에 붙고, 벽에 미끄러지면 벤다. 단계 첫 턴은 막힌 것으로 보지 않는다
+        Move(1);
+        Hold(Button.Jump);
+        int start = Tick;
+        while (SwingTag != SABER_TAGS[2])
         {
-            ClearInput();
-            string tag = SwingTag;
-            if (tag == SABER_TAGS[phase])
+            if (Tick > start && PlayerGrounded && Stalled() && !IsSwinging)
             {
-                used = true;
+                Press(Button.Jump);
             }
-            // 3연타는 3타가 끝나고 오래 누른 베기 키를 뗀 뒤에 단계를 끝낸다
-            bool held = phase == 0 && (endedAt < 0 || Tick < endedAt + LONG_HOLD_TICKS);
-            if (phase == 0 && used && endedAt < 0 && !IsSwinging)
+            if (PlayerWallSliding)
             {
-                endedAt = Tick;
-            }
-            if (used && finishedAt < 0 && !IsSwinging && PlayerDashTicks == 0 && !held)
-            {
-                finishedAt = Tick;
-                _releasing = phase == 0;
-            }
-            bool resting = false;
-            if (finishedAt >= 0)
-            {
-                if (Tick < finishedAt + GAP_TICKS)
-                {
-                    resting = true;
-                }
-                else
-                {
-                    phase++;
-                    phaseStart = Tick;
-                    finishedAt = -1;
-                    used = false;
-                    _releasing = false;
-                }
-            }
-            if (phase == SABER_TAGS.Length)
-            {
-                _botDone = true;
-                return;
-            }
-            if (!resting)
-            {
-                int t = Tick - phaseStart;
-                if (phase == 0)
-                {
-                    if (t == COMBO_TICKS[0] || t == COMBO_TICKS[1])
-                    {
-                        Press(Button.Attack);
-                    }
-                    if (tag == "slash2" && !queued3)
-                    {
-                        queued3 = true;
-                        Press(Button.Attack);
-                    }
-                    if (queued3 && held)
-                    {
-                        Hold(Button.Attack);
-                    }
-                }
-                else if (phase == 1)
-                {
-                    if (t == 0)
-                    {
-                        Move(1);
-                        Press(Button.Dash);
-                    }
-                    if (t == 1)
-                    {
-                        Press(Button.Attack);
-                    }
-                }
-                else
-                {
-                    Move(1);
-                    Hold(Button.Jump);
-                    if (PlayerGrounded && PlayerX <= lastX && !IsSwinging)
-                    {
-                        Press(Button.Jump);
-                    }
-                    if (PlayerWallSliding && !used)
-                    {
-                        Press(Button.Attack);
-                    }
-                    lastX = PlayerX;
-                }
+                Press(Button.Attack);
             }
             wait 1;
         }
+        Rest(false);
+        _botDone = true;
     }
 
-    // SABER_TAGS 에서 tag 의 자리. 없으면 -1
-    int SaberTagIndex(string tag)
+    // 베기와 대시가 끝나기를 기다렸다가 입력을 모두 놓고 GAP_TICKS 틱 쉰다. releasing 이면 쉬는 동안 _releasing 을 켠다
+    void Rest(bool releasing)
     {
-        for (int i = 0; i < SABER_TAGS.Length; i++)
-        {
-            if (tag == SABER_TAGS[i])
-            {
-                return i;
-            }
-        }
-        return -1;
+        wait until !IsSwinging && PlayerDashTicks == 0;
+        ClearInput();
+        _releasing = releasing;
+        wait GAP_TICKS;
+        _releasing = false;
     }
 }

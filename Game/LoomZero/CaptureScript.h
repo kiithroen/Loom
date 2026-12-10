@@ -6,6 +6,7 @@
 #include <algorithm>
 #include <array>
 #include <cstddef>
+#include <filesystem>
 #include <functional>
 #include <optional>
 #include <span>
@@ -15,6 +16,8 @@
 
 #include "Loom/Host.h"
 #include "Loom/Proto.h"
+#include "Loom/RuntimeTools.h"
+#include "Loom/ScriptRuntime.h"
 #include "Loom/Value.h"
 #include "World.h"
 
@@ -29,6 +32,21 @@ struct StepBefore {
     int dodgeInvuln = 0;
     std::ptrdiff_t charged = 0;  // 화면의 차지샷 수
     int flash = 0;               // 잡몹 번쩍임 남은 틱의 합
+    float x = 0.0f;              // 플레이어 몸통 가운데 x·y
+    float y = 0.0f;
+    int charge = 0;              // 버스터 충전 단계(ChargeLevel)
+    std::string swingTag;        // 베는 중이면 베기 태그, 아니면 빈 문자열
+    int animFrame = 0;           // 플레이어 애니메이션 태그 안의 프레임
+    int hitstop = 0;
+    float cameraLead = 0.0f;
+    int enemyShots = 0;
+    int firstMobHp = -1;         // 지금 방의 첫 살아 있는 잡몹 체력(없으면 -1)과 몸통 가운데(없으면 0)
+    float firstMobX = 0.0f;
+    float firstMobY = 0.0f;
+    int bossHp = -1;             // 보스 체력·브레이크 게이지·남은 브레이크 틱(보스가 없으면 -1)과 애니메이션 태그(없으면 빈 문자열)
+    int bossPoise = -1;
+    int bossBreak = -1;
+    std::string bossTag;
 
     static StepBefore Take(const loomzero::World& world);
 };
@@ -103,10 +121,30 @@ private:
     std::vector<loomzero::Sfx> sfx_;    // 지난 Step 에 난 효과음(Step 이 대기열을 비워 가져온다)
 };
 
-// 장면 이름에 맞는 스크립트 이름. 스크립트 이름을 ASCII 소문자로 바꾼 것이 장면 이름이고, 빈 장면 이름은 kDefaultSceneScript 다. 없으면 빈 문자열
-std::string FindSceneScript(const loom::Module& module, std::string_view scene);
+// 장면 스크립트 원문들에서 `script 이름 : 조상` 의 조상 이름을 모은다(주석·문자열 안은 보지 않는다). 조상은 장면들이 상속하는 뼈대라
+// 장면 목록에 들지 않는다. 이름 오름차순이고 겹치지 않는다
+std::vector<std::string> FindAncestorScripts(std::span<const loom::FolderFile> files);
+// 장면 스크립트 폴더(하위 폴더 포함)를 읽어 runtime 에 올리고, 장면 스크립트 이름(모듈의 스크립트 순서, 조상 제외)을 scenes 에 채운다.
+// 실패하면 error 에 사유를 적고 false 다
+bool LoadSceneScripts(loom::ScriptRuntime& runtime, const std::filesystem::path& sceneDir, std::vector<std::string>& scenes,
+                      std::string& error);
+// 장면 이름에 맞는 장면 스크립트 이름(scenes 중에서). 스크립트 이름을 ASCII 소문자로 바꾼 것이 장면 이름이고, 빈 장면 이름은
+// kDefaultSceneScript 다. 없으면 빈 문자열
+std::string FindSceneScript(std::span<const std::string> scenes, std::string_view scene);
 // 스크립트 이름을 장면 이름(ASCII 소문자)으로 바꾼다
 std::string SceneNameOf(std::string_view script);
+
+// 장면 script 의 고정 방 본문. 장면 스크립트 폴더의 Rooms/<script>.txt 가 있으면 true 이고 text 에 본문을 담는다
+bool ReadFixedRoom(const std::filesystem::path& sceneDir, const std::string& script, std::string& text);
+// 장면 script 가 도는 월드를 읽는다. 고정 방이 있으면 그 방 하나, 없으면 게임 폴더 Rooms 의 프로젝트 방들이고, 게임 스크립트와
+// 스프라이트 시트도 읽는다(그리기 자원은 읽지 않는다). 방을 읽을 때 플레이어를 튜닝 크기로 세우므로 튜닝(LoadTuning)을 먼저 읽어 둔다.
+// 실패하면 error 에 사유를 적고 false 다
+bool LoadSceneWorld(loomzero::World& world, const std::filesystem::path& gameDir, const std::string& script, std::string& error);
+
+// 장면 스크립트 script 를 처음부터 끝까지 돌린다. 턴(장면 런타임 Tick) → 끝났는지 보기 → 월드 Step 순서로 되풀이하고, 턴은 늘 Step 바로 전에 돈다.
+// EndScene 을 부른 턴이 끝나거나 장면의 트랙이 모두 끝나면 더 Step 하지 않는다. 화면은 host 의 SetCapture 로 받는다.
+// 장면 스크립트 런타임 오류, 안전 한도 초과, false 검사, 게임 월드 런타임 오류가 있으면 false 이고 report 에 사유 줄을 적는다(줄마다 줄바꿈으로 끝난다)
+bool RunScene(loom::ScriptRuntime& runtime, SceneHost& host, const loomzero::World& world, const std::string& script, std::string& report);
 
 // 화면 라벨을 조립한다. {n} 은 n 번째 인자를 Loom 표시 꼴로, {n:F자릿수}·{n:+F자릿수} 는 수를 고정 소수점(+ 는 부호를 늘 붙인다)으로 넣고,
 // {{ }} 는 중괄호 글자다. 잘못된 포맷이면 까닭을 돌려준다

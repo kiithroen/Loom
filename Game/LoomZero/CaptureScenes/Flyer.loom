@@ -4,7 +4,7 @@
 // 공중 베기 상자가 처음 켜진 틱, Flyer 가 쓰러진 틱(과 KILL_AFTER 틱 뒤)이다. 처음 쏜 틱과 공중 베기 상자가 켜진 틱은 판정 테두리와 함께 찍는다.
 // 라벨은 틱, 적 탄 수, Flyer 체력(없으면 -1), 플레이어 체력이다. 플레이어는 맞아도 체력이 줄지 않는다(SetGodMode).
 // TICK_LIMIT 안에 Flyer 가 머리 위에서 쏘고, 점프 샷이 맞고, 쓰러지는 모습이 나오지 않으면 실패다
-script Flyer
+script Flyer : Scene
 {
     // 플레이어 몸통 가운데 x 가 이 값(월드 픽셀) 이상이 되면 멈춘다. Flyer 가 덤비는 거리에 막 든 자리라 Flyer 가 정한 머무는 자리가 멈춘 플레이어 옆 위가 된다
     const float APPROACH_X = 136.0;
@@ -14,20 +14,9 @@ script Flyer
 
     bool _shotFired = false;  // 봇이 점프 샷을 쏜 뒤 착지하기 전까지 참이다
 
-    initial state Run
+    void Setup()
     {
-        enter
-        {
-            SetGodMode(true);
-            track
-            {
-                Monitor();
-            }
-            track
-            {
-                Bot();
-            }
-        }
+        SetGodMode(true);
     }
 
     void Monitor()
@@ -37,29 +26,18 @@ script Flyer
         int jumpHitTick = -1;    // 점프 샷이 처음 맞은 틱
         int slashTick = -1;      // 공중에서 베기 상자가 처음 켜진 틱
         int killTick = -1;       // Flyer 가 쓰러진 틱
-        int lastEnemy = 0;
         bool done = false;
         while (!done && Tick < TICK_LIMIT)
         {
             wait 1;
-            if (EnemyShotCount > lastEnemy && shotTick < 0)
+            if (shotTick < 0 && EnemyShotCount > EnemyShotCountBeforeStep)
             {
                 shotTick = Tick;
                 overhead = FirstMobPresent && FirstMobY < PlayerTop;
             }
-            lastEnemy = EnemyShotCount;
-            if (StepHit && _shotFired && !PlayerGrounded && jumpHitTick < 0)
-            {
-                jumpHitTick = Tick;
-            }
-            if (AttackBoxOn && !PlayerGrounded && slashTick < 0)
-            {
-                slashTick = Tick;
-            }
-            if (StepKilled && killTick < 0)
-            {
-                killTick = Tick;
-            }
+            jumpHitTick = First(jumpHitTick, StepHit && _shotFired && !PlayerGrounded);
+            slashTick = First(slashTick, AttackBoxOn && !PlayerGrounded);
+            killTick = First(killTick, StepKilled);
             bool capture = Tick == 1 || At(shotTick, 0) || At(shotTick, SHOT_AFTER) || At(jumpHitTick, 0) || At(slashTick, 0) ||
                            At(killTick, 0) || At(killTick, KILL_AFTER);
             if (capture)
@@ -79,20 +57,15 @@ script Flyer
     // 오른쪽으로 걸어 APPROACH_X 에 서고, Flyer 가 처음 쏠 때까지 기다린 뒤 점프 샷, 그다음 점프 베기를 Flyer 가 쓰러질 때까지 되풀이한다
     void Bot()
     {
-        while (PlayerX < APPROACH_X)
-        {
-            ClearInput();
-            Move(1);
-            wait 1;
-        }
-        ClearInput();
+        Move(1);
+        wait until PlayerX >= APPROACH_X;
+        Move(0);
         wait until EnemyShotCount > 0;
         JumpAttack(Button.Shot);
         while (FirstMobPresent)
         {
             JumpAttack(Button.Attack);
         }
-        ClearInput();
     }
 
     // 머무는 자리에 막 멈춘 Flyer 쪽을 한 턴 걸어 보고, 끝까지 눌러 뛰어 꼭대기(몸통이 더 오르지 않는 턴)에서 button 을 누른 뒤 착지를 기다린다
@@ -103,27 +76,14 @@ script Flyer
         {
             return;
         }
-        ClearInput();
         Move(FirstMobX < PlayerX ? -1 : 1);
         wait 1;
-        ClearInput();
+        Move(0);
         Press(Button.Jump);
         Hold(Button.Jump);
-        wait 1;
-        float lastY = PlayerY;
-        while (true)
-        {
-            ClearInput();
-            Hold(Button.Jump);
-            wait 1;
-            if (PlayerY >= lastY)
-            {
-                break;
-            }
-            lastY = PlayerY;
-        }
-        ClearInput();
-        Hold(Button.Jump);
+        // 뛴 Step 다음 Step 부터 몸통이 더 오르지 않은 턴을 꼭대기로 본다
+        wait 2;
+        wait until PlayerY >= PlayerYBeforeStep;
         Press(button);
         Hold(button);
         _shotFired = button == Button.Shot;
@@ -137,14 +97,10 @@ script Flyer
     void WaitHoverStart()
     {
         bool moving = false;
-        float x = FirstMobX;
-        float y = FirstMobY;
         while (FirstMobPresent)
         {
             wait 1;
-            bool still = FirstMobX == x && FirstMobY == y;
-            x = FirstMobX;
-            y = FirstMobY;
+            bool still = FirstMobX == FirstMobXBeforeStep && FirstMobY == FirstMobYBeforeStep;
             if (still && moving && FirstMobY < PlayerTop)
             {
                 return;

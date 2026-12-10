@@ -13,7 +13,7 @@
 // TICK_LIMIT 안에 포대가 나와 살아 있는 동안 문이 잠기고, 샷이 피해 없이 튕기고, 점프 샷이 코어를 맞히고, 내려치기를 맞지 않고 피하고, 주먹 3타가 게이지를
 // 깎고, 주먹이 바닥에 놓인 동안 딜 타임이 열려 김 장과 예고 장을 찍고, 브레이크에 빠져 러시가 코어를 맞히고, 쓰러져 처치가 적혀 문이 열리지 않거나,
 // 그 전에 플레이어가 쓰러지면 실패다
-script MidBoss
+script MidBoss : Scene
 {
     const string ROOM = "S1Cannon";
     const string CANNON = "WallCannon";
@@ -36,21 +36,10 @@ script MidBoss
     const string RAISE_TAG = "raise_near";
     const string RECOVER_TAG = "recover_near";
 
-    initial state Run
+    void Setup()
     {
-        enter
-        {
-            WarpToDoor(ROOM, -1);
-            SetGodMode(true);
-            track
-            {
-                Monitor();
-            }
-            track
-            {
-                Bot();
-            }
-        }
+        WarpToDoor(ROOM, -1);
+        SetGodMode(true);
     }
 
     void Monitor()
@@ -76,9 +65,6 @@ script MidBoss
         int warnTick = -1;             // 딜 타임 예고 구간이 처음 보인 틱
         int hurtTick = -1;             // 포대가 마지막으로 맞은 틱
         bool playerDied = false;
-        int lastHp = -1;
-        int lastPoise = -1;
-        int lastPlayerHp = PlayerHp;
         // 맞은 번쩍임이 몸통 전체를 덮으므로 코어 명중 판정·주먹·브레이크 자세는 번쩍임이 끝난 뒤에 찍는다(번쩍임은 히트스톱 동안 멈춘다)
         int afterFlash = TuningInt("hitFlashTicks") + 1;
         // 김 장은 번쩍임과 베기 히트스톱이 끝난 뒤에 찍는다
@@ -87,43 +73,25 @@ script MidBoss
         while (!done && Tick < TICK_LIMIT)
         {
             wait 1;
-            if (PlayerDead && defeatTick < 0)
-            {
-                playerDied = true;
-            }
+            playerDied = playerDied || (PlayerDead && defeatTick < 0);
             bool present = BossPresent;
             string tag = BossAnimTag;
             if (present)
             {
                 bossSeen = true;
                 lockedWhileAlive = lockedWhileAlive && DoorsLocked;
-                if (ViewZoom > 1.0 && zoomTick < 0)
-                {
-                    zoomTick = Tick;
-                }
+                zoomTick = First(zoomTick, ViewZoom > 1.0);
                 if (DeflectedShotCount > 0 && bounceTick < 0)
                 {
                     bounceTick = Tick;
                     bounceHurt = BossHp != BossMaxHp;
                 }
-                bool hurt = lastHp >= 0 && BossHp < lastHp;
-                if (hurt && tag == FIRE_TAG && coreTick < 0)
-                {
-                    coreTick = Tick;
-                }
-                if (tag == RAISE_TAG && raiseTick < 0)
-                {
-                    raiseTick = Tick;
-                }
-                if (BossAttackBoxOn)
-                {
-                    if (slamTick < 0)
-                    {
-                        slamTick = Tick;
-                    }
-                    slamHit = slamHit || PlayerHp < lastPlayerHp;
-                }
-                if (lastPoise > 0 && BossPoise < lastPoise && tag == RECOVER_TAG && fistTick < 0)
+                bool hurt = BossHpBeforeStep >= 0 && BossHp < BossHpBeforeStep;
+                coreTick = First(coreTick, hurt && tag == FIRE_TAG);
+                raiseTick = First(raiseTick, tag == RAISE_TAG);
+                slamTick = First(slamTick, BossAttackBoxOn);
+                slamHit = slamHit || (BossAttackBoxOn && PlayerHp < HpBeforeStep);
+                if (BossPoiseBeforeStep > 0 && BossPoise < BossPoiseBeforeStep && tag == RECOVER_TAG && fistTick < 0)
                 {
                     fistTick = Tick;
                     fistShot = Tick + HitstopTicks + afterFlash;
@@ -137,41 +105,18 @@ script MidBoss
                 {
                     hurtTick = Tick;
                 }
-                if (BossPunishTicks > 0 && StartsWith(tag, "recover_") && punishTick < 0)
-                {
-                    punishTick = Tick;
-                }
-                if (punishTick >= 0 && Tick >= punishTick + STEAM_AFTER && BossPunishTicks > 0 && !BossPunishWarning && Tick - hurtTick > quietAfter &&
-                    steamTick < 0)
-                {
-                    steamTick = Tick;
-                }
-                if (BossPunishWarning && warnTick < 0)
-                {
-                    warnTick = Tick;
-                }
+                punishTick = First(punishTick, BossPunishTicks > 0 && StartsWith(tag, "recover_"));
+                steamTick = First(steamTick, punishTick >= 0 && Tick >= punishTick + STEAM_AFTER && BossPunishTicks > 0 && !BossPunishWarning &&
+                                             Tick - hurtTick > quietAfter);
+                warnTick = First(warnTick, BossPunishWarning);
                 // 브레이크에 빠뜨린 3타가 맞은 틱은 러시가 아니다
-                if (hurt && breakTick >= 0 && Tick > breakTick && BossBreakTicks > 0 && rushTick < 0)
-                {
-                    rushTick = Tick;
-                }
-                lastHp = BossHp;
-                lastPoise = BossPoise;
+                rushTick = First(rushTick, hurt && breakTick >= 0 && Tick > breakTick && BossBreakTicks > 0);
             }
-            if (bossWasAlive && !present && defeatTick < 0 && BossDefeatedHere)
-            {
-                defeatTick = Tick;
-            }
+            defeatTick = First(defeatTick, bossWasAlive && !present && BossDefeatedHere);
             bossWasAlive = present;
-            lastPlayerHp = PlayerHp;
-            bool defeatShot = false;
-            for (int i = 0; i < DEFEAT_OFFSETS.Length; i++)
-            {
-                defeatShot = defeatShot || At(defeatTick, DEFEAT_OFFSETS[i]);
-            }
             bool boxes = At(coreTick, afterFlash) || At(slamTick, 0);
             if (At(zoomTick, INTRO_AFTER) || At(bounceTick, 0) || At(bounceTick, BOUNCE_AFTER) || At(coreTick, 0) || boxes || At(raiseTick, RAISE_AFTER) ||
-                At(fistShot, 0) || At(breakShot, 0) || At(rushTick, 0) || defeatShot || At(defeatTick, OPEN_AFTER) || At(steamTick, 0) ||
+                At(fistShot, 0) || At(breakShot, 0) || At(rushTick, 0) || AtAny(defeatTick, DEFEAT_OFFSETS) || At(defeatTick, OPEN_AFTER) || At(steamTick, 0) ||
                 At(warnTick, WARN_AFTER))
             {
                 SetHitBoxes(boxes);
@@ -199,10 +144,9 @@ script MidBoss
     void Bot()
     {
         // 싸움이 시작되고 탄막 전 쉬는 틈 안에 붙도록 멀리서는 대시로 다가간다
-        while ((!BossPresent || ScriptMobGap(CANNON) > DASH_GAP) && Tick < TICK_LIMIT)
+        Move(1);
+        while (!BossPresent || ScriptMobGap(CANNON) > DASH_GAP)
         {
-            ClearInput();
-            Move(1);
             if (PlayerGrounded && PlayerDashTicks == 0)
             {
                 Press(Button.Dash);
@@ -210,14 +154,13 @@ script MidBoss
             wait 1;
         }
         WalkToGap(CLOSE_GAP);
-        wait until BossPoiseMax > 0 || Tick >= TICK_LIMIT;
-        ClearInput();
+        wait until BossPoiseMax > 0;
         Tap(Button.Shot);
-        wait until DeflectedShotCount > 0 || Tick >= TICK_LIMIT;
-        while (BossBreakTicks == 0 && Tick < TICK_LIMIT)
+        wait until DeflectedShotCount > 0;
+        while (BossBreakTicks == 0)
         {
             WalkToGap(CLOSE_GAP);
-            wait until (BossHurtOn && BossAnimTag == FIRE_TAG) || BossBreakTicks > 0 || Tick >= TICK_LIMIT;
+            wait until (BossHurtOn && BossAnimTag == FIRE_TAG) || BossBreakTicks > 0;
             if (BossBreakTicks == 0)
             {
                 JumpAndPress(Button.Shot);
@@ -225,42 +168,36 @@ script MidBoss
             }
         }
         // 러시: 브레이크가 끝날 때까지 다시 붙어 코어에 점프 베기를 되풀이한다
-        while (BossPresent && BossBreakTicks > 0 && Tick < TICK_LIMIT)
+        while (BossPresent && BossBreakTicks > 0)
         {
             WalkToGap(CLOSE_GAP);
             JumpAndPress(Button.Attack);
-            wait until !IsSwinging || Tick >= TICK_LIMIT;
+            wait until !IsSwinging;
         }
         ClearInput();
         FinishBoss();
     }
 
-    // 탄막이 끝나면 붙은 자리에서 무적을 끄고 벽 가까운 자리 들기를 기다렸다가 FIST_GAP 까지 물러나 주먹 쪽(오른쪽)을 본다.
+    // 탄막이 끝나면 붙은 자리에서 무적을 끄고 벽 가까운 자리 들기를 기다렸다가 FIST_GAP 까지 물러나 한 턴 오른쪽을 눌러 주먹 쪽을 본다.
     // 주먹이 바닥에 놓이면 무적을 다시 켜고 땅 3연타를 한다(1타·2타 중에 한 번씩 다시 눌러 잇는다. 히트스톱 중 입력은 버려지므로 풀린 틱에 누른다)
     void SlamAndCombo()
     {
-        wait until StartsWith(BossAnimTag, "raise") || BossBreakTicks > 0 || Tick >= TICK_LIMIT;
+        wait until StartsWith(BossAnimTag, "raise") || BossBreakTicks > 0;
         SetGodMode(false);
-        while (ScriptMobGap(CANNON) < FIST_GAP && Tick < TICK_LIMIT)
-        {
-            ClearInput();
-            Move(-1);
-            wait 1;
-        }
-        ClearInput();
+        Move(-1);
+        wait until ScriptMobGap(CANNON) >= FIST_GAP;
         Move(1);
         wait 1;
-        ClearInput();
-        wait until BossAnimTag == RECOVER_TAG || BossBreakTicks > 0 || Tick >= TICK_LIMIT;
+        Move(0);
+        wait until BossAnimTag == RECOVER_TAG || BossBreakTicks > 0;
         SetGodMode(true);
         Press(Button.Attack);
         wait 1;
         // 한 타가 끝나고 다음 타가 시작하기 전에 베기가 아닌 틱이 끼므로 베기가 아닌 턴이 COMBO_GAP 을 넘게 이어지면 끝난 것으로 본다
         string pressedFor = "";
         int idle = 0;
-        while (idle <= COMBO_GAP && Tick < TICK_LIMIT)
+        while (idle <= COMBO_GAP)
         {
-            ClearInput();
             idle = idle + 1;
             if (IsSwinging)
             {
@@ -274,22 +211,18 @@ script MidBoss
             }
             wait 1;
         }
-        ClearInput();
     }
 
     // 점프해 버스터 높이(발끝 - busterHeight)가 포대 맞는 부위의 아래 끝까지 오른 턴에 button 을 누르고 착지할 때까지 점프 키를 누르고 있는다.
     // 맞는 부위가 없으면 누르지 않는다
     void JumpAndPress(int button)
     {
-        ClearInput();
         Press(Button.Jump);
         Hold(Button.Jump);
         wait 1;
         bool pressed = false;
-        while (!PlayerGrounded && Tick < TICK_LIMIT)
+        while (!PlayerGrounded)
         {
-            ClearInput();
-            Hold(Button.Jump);
             if (!pressed && BossHurtOn && PlayerFeetY - TuningFloat("busterHeight") <= BossHurtBottom)
             {
                 Press(button);
@@ -297,18 +230,14 @@ script MidBoss
             }
             wait 1;
         }
-        ClearInput();
+        Release(Button.Jump);
     }
 
-    // 포대 몸통과의 틈이 gap 이하가 될 때까지 오른쪽으로 걷고 멈춘다
+    // 포대 몸통과의 틈이 gap 이하가 될 때까지(포대가 없으면 바로) 오른쪽으로 걷고 멈춘다
     void WalkToGap(float gap)
     {
-        while (BossPresent && ScriptMobGap(CANNON) > gap && Tick < TICK_LIMIT)
-        {
-            ClearInput();
-            Move(1);
-            wait 1;
-        }
-        ClearInput();
+        Move(1);
+        wait until !BossPresent || ScriptMobGap(CANNON) <= gap;
+        Move(0);
     }
 }

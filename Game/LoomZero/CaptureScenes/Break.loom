@@ -9,7 +9,7 @@
 // 회복(게이지가 다 참)이 나오지 않거나, 브레이크가 breakTicks 보다 짧거나,
 // 브레이크 중(Broken 을 받은 다음 틱부터, 히트스톱으로 멈춘 틱은 빼고) 보스가 비틀거리지(stagger, 그 전에는 떨어지는 air 만) 않거나, 회복 뒤 MOVE_AFTER 틱 안에 거리 맞추기(기본 태그)로 다시
 // 움직이지(가만히 선 플레이어와의 가로 거리가 바뀌지) 않으면 실패다
-script Break
+script Break : Scene
 {
     const int TICK_LIMIT = 2000;
     // 보스 몸통 가운데와 플레이어 몸통 가운데의 가로 거리(BossGapX 의 절댓값)가 이 안이면 벤다. 보스 몸통 반폭과 땅 베기 상자가 닿는 거리 사이다
@@ -24,21 +24,10 @@ script Break
     int _tapFired = 0;         // 연타 동안 나간 일반 샷 수(Shot 소리)
     bool _tapDone = false;     // 연타를 멈추고 기억한 샷까지 다 날아가 사라졌는지
 
-    initial state Run
+    void Setup()
     {
-        enter
-        {
-            SetGodMode(true);
-            SetMobsInvincible(true);
-            track
-            {
-                Monitor();
-            }
-            track
-            {
-                Bot();
-            }
-        }
+        SetGodMode(true);
+        SetMobsInvincible(true);
     }
 
     void Monitor()
@@ -52,8 +41,6 @@ script Break
         bool recoverFull = false;    // 회복한 틱에 게이지가 다 찼다
         int moveTick = -1;           // 회복 뒤 보스가 기본 태그로 다시 움직인 틱
         float recoverGap = 0.0;      // 회복한 틱의 BossGapX
-        int lastBreak = 0;
-        int lastHitstop = 0;         // 앞 틱 Step 뒤의 히트스톱. 0 보다 크면 이번 Step 은 멈춰 애니메이션도 그대로다
         int tapHits = 0;             // 연타 샷이 보스를 맞힌 수(ShotHit 소리)
         int tapDeflects = 0;         // 연타 샷이 튕긴 수
         int lastFireTick = -1;       // 연타에서 마지막으로 샷이 나간 틱
@@ -76,47 +63,34 @@ script Break
                     }
                     lastFireTick = Tick;
                     _tapFired += fired;
-                    if (_tapFired == 2 && secondShotTick < 0)
-                    {
-                        secondShotTick = Tick;
-                    }
+                    secondShotTick = First(secondShotTick, _tapFired == 2);
                 }
                 int hits = StepSfxCount(Sfx.ShotHit);
                 tapHits += hits;
                 tapDeflects += StepSfxCount(Sfx.Deflect);
-                if (hits > 0 && firstHitTick < 0)
-                {
-                    firstHitTick = Tick;
-                }
+                firstHitTick = First(firstHitTick, hits > 0);
             }
-            if (brk > 0 && lastBreak <= 0 && breakTick < 0)
+            if (brk > 0 && BossBreakTicksBeforeStep <= 0 && breakTick < 0)
             {
                 breakTick = Tick;
                 brokeAtZero = BossPoise == 0;
             }
             string tag = BossAnimTag;
-            if (breakTick >= 0 && recoverTick < 0 && Tick > breakTick + 1 && lastHitstop == 0 && brk > 0)
+            // 지난 Step 전에 히트스톱이 남아 있었으면 그 Step 은 멈춰 애니메이션도 그대로다
+            if (breakTick >= 0 && recoverTick < 0 && Tick > breakTick + 1 && HitstopTicksBeforeStep == 0 && brk > 0)
             {
                 staggered = staggered || tag == "stagger";
                 unsteady = unsteady || (staggered ? tag != "stagger" : tag != "air");
             }
-            if (breakTick >= 0 && BossBreakWarning && warnTick < 0)
-            {
-                warnTick = Tick;
-            }
-            if (breakTick >= 0 && recoverTick < 0 && lastBreak > 0 && brk == 0)
+            warnTick = First(warnTick, breakTick >= 0 && BossBreakWarning);
+            if (breakTick >= 0 && recoverTick < 0 && BossBreakTicksBeforeStep > 0 && brk == 0)
             {
                 recoverTick = Tick;
                 recoverFull = BossPoiseMax > 0 && BossPoise == BossPoiseMax;
                 recoverGap = BossGapX;
             }
             bool basic = tag == "idle" || tag == "walk" || tag == "air";
-            if (recoverTick >= 0 && moveTick < 0 && Tick <= recoverTick + MOVE_AFTER && basic && Abs(BossGapX - recoverGap) > 1.0)
-            {
-                moveTick = Tick;
-            }
-            lastBreak = brk;
-            lastHitstop = HitstopTicks;
+            moveTick = First(moveTick, recoverTick >= 0 && Tick <= recoverTick + MOVE_AFTER && basic && Abs(BossGapX - recoverGap) > 1.0);
             bool shot = At(secondShotTick, 0) || At(firstHitTick, 0) || At(breakTick, 0) || At(breakTick, RUSH_AFTER) || At(warnTick, 0) || At(warnTick, BLINK_HALF) ||
                         At(recoverTick, 0) || At(recoverTick, MOVE_AFTER);
             if (shot)
@@ -145,18 +119,16 @@ script Break
     void Bot()
     {
         wait until BossPoiseMax > 0;
-        while (_tapFired < TAP_SHOTS && Tick < TICK_LIMIT)
+        while (_tapFired < TAP_SHOTS)
         {
-            ClearInput();
             Press(Button.Shot);
             wait 1;
         }
-        ClearInput();
         int stopTick = Tick;
-        wait until (Tick >= stopTick + TuningInt("shotFireInterval") && ShotCount == 0) || Tick >= TICK_LIMIT;
+        wait until Tick >= stopTick + TuningInt("shotFireInterval") && ShotCount == 0;
         _tapDone = true;
         string pressedFor = "";
-        while (!BossBreakWarning && Tick < TICK_LIMIT)
+        while (!BossBreakWarning)
         {
             ClearInput();
             int toward = BossGapX < 0.0 ? -1 : 1;

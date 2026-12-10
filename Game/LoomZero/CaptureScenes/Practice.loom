@@ -3,7 +3,7 @@
 // 서 있는 동안 ATTACK_PERIOD 틱마다 베기를 누른다. 첫 장, 적 탄이 처음 나온 SHOT_AFTER 틱 뒤, 잡몹이 처음 맞은 틱과 HIT_AFTER 틱 뒤를 찍고
 // 둘이 다 나온 뒤 마지막 장을 찍으면 끝낸다. 라벨은 틱, 카메라 x, 적 탄 수, 플레이어 샷 수, 잡몹 수(잡몹이 맞았으면 H)다.
 // TICK_LIMIT 안에 적 탄이 나가고 잡몹이 맞는 모습이 나오지 않으면 실패다
-script Practice
+script Practice : Scene
 {
     const string ROOM = "Practice";
     const int FIRE_INTERVAL = 30;
@@ -18,28 +18,17 @@ script Practice
     const int WALKER_TILE_X = 13;
     const int TURRET_TILE_X = 33;
 
-    initial state Run
+    void Setup()
     {
-        enter
-        {
-            // 표적이 플레이어를 겨냥해 쏘게 하고, 플레이어가 쓰러지거나 잡몹이 쓰러져 장면이 끊기지 않게 godMode 와 무적을 켠다
-            WarpToRoom(ROOM);
-            SetGodMode(true);
-            SetMobsInvincible(true);
-            SetDummyFire(DummyFire.Aimed);
-            SetDummyFireInterval(FIRE_INTERVAL);
-            SetDummyShotSpeed(TuningFloat("shotSpeed") * 0.5);
-            SpawnDebugMob("Walker", WALKER_TILE_X);
-            SpawnDebugMob("Turret", TURRET_TILE_X);
-            track
-            {
-                Monitor();
-            }
-            track
-            {
-                Bot();
-            }
-        }
+        // 표적이 플레이어를 겨냥해 쏘게 하고, 플레이어가 쓰러지거나 잡몹이 쓰러져 장면이 끊기지 않게 godMode 와 무적을 켠다
+        WarpToRoom(ROOM);
+        SetGodMode(true);
+        SetMobsInvincible(true);
+        SetDummyFire(DummyFire.Aimed);
+        SetDummyFireInterval(FIRE_INTERVAL);
+        SetDummyShotSpeed(TuningFloat("shotSpeed") * 0.5);
+        SpawnDebugMob("Walker", WALKER_TILE_X);
+        SpawnDebugMob("Turret", TURRET_TILE_X);
     }
 
     void Monitor()
@@ -50,24 +39,13 @@ script Practice
         while (!done && Tick < TICK_LIMIT)
         {
             wait 1;
-            if (EnemyShotCount > 0 && shotTick < 0)
-            {
-                shotTick = Tick;
-            }
-            if (StepHit && hitTick < 0)
-            {
-                hitTick = Tick;
-            }
+            shotTick = First(shotTick, EnemyShotCount > 0);
+            hitTick = First(hitTick, StepHit);
             if (Tick == 1 || At(shotTick, SHOT_AFTER) || At(hitTick, 0) || At(hitTick, HIT_AFTER))
             {
                 Capture("t{0} cam {1} enemy {2} shots {3} mobs {4}{5}", Tick, CameraX, EnemyShotCount, ShotCount, MobCount, StepHit ? " H" : "");
             }
-            if (shotTick >= 0 && hitTick >= 0)
-            {
-                int shotEnd = shotTick + SHOT_AFTER;
-                int hitEnd = hitTick + HIT_AFTER;
-                done = Tick >= (shotEnd > hitEnd ? shotEnd : hitEnd);
-            }
+            done = shotTick >= 0 && hitTick >= 0 && Tick >= MaxInt(shotTick + SHOT_AFTER, hitTick + HIT_AFTER);
         }
         Check("표적이 적 탄을 쏨", shotTick >= 0);
         Check("잡몹이 맞음", hitTick >= 0);

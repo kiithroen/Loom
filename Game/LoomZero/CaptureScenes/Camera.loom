@@ -7,7 +7,7 @@
 // 뒤돌기 틱 전에 넘어가기 시작했거나, 오프셋이 한 틱에 빠르기보다 많이 움직였거나, 구역 밖에서 카메라가 (몸통 x + 오프셋) 기준이 아니거나,
 // 섞지 않고 구역에 들었거나, 섞기가 끝난 틱에 구역 카메라(들기 직전과 다른 화면)가 아니거나, 아레나 안에서 두 칸 이상 움직이는 동안
 // 카메라가 움직였으면 실패다
-script Camera
+script Camera : Scene
 {
     const string ARENA_ROOM = "Arena";
     const int STAND_TICKS = 10;
@@ -35,22 +35,11 @@ script Camera
     int _arenaRun = 0;     // 아레나 안에서 지금 달리는 구간
     bool _warpOk = false;  // 고정 구역이 하나인 아레나 방으로 워프했는지
 
-    initial state Run
+    void Setup()
     {
-        enter
-        {
-            // 잡몹에 밀리면 선행 방향을 바꾸지 않으므로 맞지 않게 한다
-            SetGodMode(true);
-            SetLogicFrame(true);
-            track
-            {
-                Monitor();
-            }
-            track
-            {
-                Bot();
-            }
-        }
+        // 잡몹에 밀리면 선행 방향을 바꾸지 않으므로 맞지 않게 한다
+        SetGodMode(true);
+        SetLogicFrame(true);
     }
 
     // 다음 단계로 넘어간다. 새 단계의 첫 틱은 다음 Step 이다
@@ -63,7 +52,6 @@ script Camera
     void Monitor()
     {
         float full = TuningFloat("cameraLead");
-        float lastLead = CameraLead;     // 지난 틱의 선행 오프셋
         int crossStart = -1;             // 선행 오프셋이 반대쪽으로 움직이기 시작한 틱
         int crossMid = -1;               // 0 을 지난 틱
         int crossEnd = -1;               // 반대쪽 크기에 닿은 틱
@@ -93,11 +81,10 @@ script Camera
             int elapsed = Tick - _phaseTick + 1;  // 이 단계에서 지난 틱(첫 틱이 1)
             bool shot = false;
             // 선행 오프셋은 틱마다 cameraLeadSpeed 의 한 틱 몫을 넘게 움직이지 않는다(다시 시작·워프 틱은 바로 맞춘다)
-            if (_phase != WARP && Abs(lead - lastLead) > TuningFloat("cameraLeadSpeed") / TickRate + LEAD_EPS)
+            if (_phase != WARP && Abs(lead - CameraLeadBeforeStep) > TuningFloat("cameraLeadSpeed") / TickRate + LEAD_EPS)
             {
                 leadJumped = true;
             }
-            lastLead = lead;
             if (_phase == STAND)
             {
                 shot = Tick == 1;
@@ -135,21 +122,10 @@ script Camera
             else if (_phase == RUN_LEFT)
             {
                 // 넘어가기 시작한 틱, 가운데를 지난 틱, 반대쪽에 닿은 틱과 그 뒤를 찍는다
-                if (lead < full && crossStart < 0)
-                {
-                    crossStart = Tick;
-                    shot = true;
-                }
-                if (lead <= 0.0 && crossMid < 0)
-                {
-                    crossMid = Tick;
-                    shot = true;
-                }
-                if (lead == -full && crossEnd < 0)
-                {
-                    crossEnd = Tick;
-                    shot = true;
-                }
+                crossStart = First(crossStart, lead < full);
+                crossMid = First(crossMid, lead <= 0.0);
+                crossEnd = First(crossEnd, lead == -full);
+                shot = At(crossStart, 0) || At(crossMid, 0) || At(crossEnd, 0);
                 if (!CameraFollowsLead)
                 {
                     leadFollowBroken = true;
@@ -187,10 +163,7 @@ script Camera
                 else
                 {
                     // 든 틱부터 cameraLockBlendTicks 틱 동안 섞는다. 첫 틱, 가운데, 끝을 찍는다
-                    if (blendStart < 0)
-                    {
-                        blendStart = Tick;
-                    }
+                    blendStart = First(blendStart, true);
                     int blendTick = Tick - blendStart + 1;
                     int blendTicks = TuningInt("cameraLockBlendTicks");
                     shot = blendTick == 1 || blendTick == MaxInt(1, blendTicks / 2) || blendTick >= blendTicks;
@@ -254,58 +227,61 @@ script Camera
         EndScene();
     }
 
-    // 단계마다 입력을 정한다: 서기, 오른쪽 달리기, 왼쪽으로 톡 치기, 서서 샷 한 발, 왼쪽 달리기, 워프(서기), 복도 걷기, 아레나 안 달리기.
-    // 막히면 뛰어넘는다(지난 턴보다 앞으로 나아가지 못하면 점프). 워프는 이 입력을 정한 뒤 건다. 턴마다 입력을 모두 놓고 그 턴의 입력만 다시 정한다
+    // 모니터가 넘기는 단계를 따라 입력을 정한다: 서기, 오른쪽 달리기, 왼쪽으로 톡 치기, 서서 샷 한 발, 왼쪽 달리기, 워프(서기), 복도 걷기,
+    // 아레나 안 달리기. 워프는 그 턴의 입력을 정한 뒤 건다
     void Bot()
     {
-        float lastX = -1.0;
-        bool warped = false;
+        StepWhile(STAND, 0);
+        StepWhile(RUN_RIGHT, 1);
+        StepWhile(TAP, -1);
+        StepInput(0);
+        Press(Button.Shot);
+        Hold(Button.Shot);
+        wait 1;
+        StepWhile(SHOOT, 0);
+        StepWhile(RUN_LEFT, -1);
+        StepInput(0);
+        WarpToRoom(ARENA_ROOM);
+        _warpOk = RoomName == ARENA_ROOM && CameraLockCount == 1;
+        wait 1;
+        StepWhile(WARP, 0);
+        StepWhile(CORRIDOR, 1);
+        while (_phase == ARENA)
+        {
+            StepInput(ARENA_RUNS[_arenaRun] > 0 ? 1 : -1);
+            wait 1;
+        }
         while (true)
         {
-            // 이 입력이 들어갈 Step 번호(Tick + 1)에서 지금 단계가 시작한 뒤 지난 틱
-            int elapsed = Tick + 1 - _phaseTick;
-            int moveX = 0;
-            bool shotKey = false;
-            if (_phase == RUN_RIGHT || _phase == CORRIDOR)
-            {
-                moveX = 1;
-            }
-            else if (_phase == TAP || _phase == RUN_LEFT)
-            {
-                moveX = -1;
-            }
-            else if (_phase == SHOOT)
-            {
-                shotKey = elapsed == 0;
-            }
-            else if (_phase == ARENA)
-            {
-                moveX = ARENA_RUNS[_arenaRun] > 0 ? 1 : -1;
-            }
-            ClearInput();
-            Move(moveX);
-            bool jump = moveX != 0 && PlayerGrounded && Abs(PlayerX - lastX) < 0.01 && elapsed > 1;
-            if (shotKey)
-            {
-                Press(Button.Shot);
-                Hold(Button.Shot);
-            }
-            if (jump)
-            {
-                Press(Button.Jump);
-            }
-            if (jump || !PlayerGrounded)
-            {
-                Hold(Button.Jump);
-            }
-            if (_phase == WARP && !warped)
-            {
-                WarpToRoom(ARENA_ROOM);
-                warped = true;
-                _warpOk = RoomName == ARENA_ROOM && CameraLockCount == 1;
-            }
-            lastX = PlayerX;
+            StepInput(0);
             wait 1;
+        }
+    }
+
+    // phase 단계인 동안 턴마다 StepInput(moveX) 로 입력을 정한다
+    void StepWhile(int phase, int moveX)
+    {
+        while (_phase == phase)
+        {
+            StepInput(moveX);
+            wait 1;
+        }
+    }
+
+    // 이 턴의 입력을 모두 놓고 moveX 쪽으로 움직인다. 움직이는데 땅에서 지난 턴보다 x 가 거의 그대로면(막힘) 뛰어넘고, 공중에서는 점프를 쥐고 있는다.
+    // 단계의 첫 두 틱은 막힘으로 보지 않는다
+    void StepInput(int moveX)
+    {
+        ClearInput();
+        Move(moveX);
+        bool jump = moveX != 0 && PlayerGrounded && Abs(PlayerX - PlayerXBeforeStep) < 0.01 && Tick + 1 - _phaseTick > 1;
+        if (jump)
+        {
+            Press(Button.Jump);
+        }
+        if (jump || !PlayerGrounded)
+        {
+            Hold(Button.Jump);
         }
     }
 }

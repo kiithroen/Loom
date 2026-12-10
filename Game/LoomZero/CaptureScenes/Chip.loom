@@ -5,7 +5,7 @@
 // 불꽃 장을 다 찍은 뒤 끼우고, 둘째 차지샷의 마지막 불꽃 장에서 END_AFTER 틱 뒤에 HUD 의 칩 아이콘이 보이는 장을 한 장 더 찍는다. 라벨은 틱, 버스터 충전 단계, 화면의 차지샷 수, 첫 차지샷의 속성,
 // 끼운 칩, 맞힌 차지샷 수다. TICK_LIMIT 안에 두 차지샷이 다 표적에 맞지 않거나, 칩 없이 쏜 차지샷의 속성이 None 이 아니거나, Volt 칩을 끼우고 쏜
 // 차지샷이 Volt 가 아니거나, 끝에 Volt 칩이 해금되어 끼워져 있지 않으면 실패다
-script Chip
+script Chip : Scene
 {
     const int TICK_LIMIT = 900;
     const int SETTLE = 10;
@@ -21,25 +21,14 @@ script Chip
     int _sparkMid = 0;    // 맞은 틱부터 불꽃 둘째 프레임 가운데까지의 틱 수(히트스톱 포함, 튜닝에서 정한다)
     int _sparkLate = 0;   // 맞은 틱부터 불꽃 셋째 프레임 가운데까지의 틱 수
 
-    initial state Run
+    void Setup()
     {
-        enter
-        {
-            SetMobsInvincible(true);
-            // 맞힌 자리 불꽃은 히트스톱 동안 멈췄다가 hitSparkTicks 틱 동안 세 프레임을 고르게 나눠 튼다
-            int hitstop = TuningInt("chargedShotHitstopTicks");
-            int sparkTicks = TuningInt("hitSparkTicks");
-            _sparkMid = hitstop + sparkTicks / 2;
-            _sparkLate = hitstop + sparkTicks * 5 / 6;
-            track
-            {
-                Monitor();
-            }
-            track
-            {
-                Bot();
-            }
-        }
+        SetMobsInvincible(true);
+        // 맞힌 자리 불꽃은 히트스톱 동안 멈췄다가 hitSparkTicks 틱 동안 세 프레임을 고르게 나눠 튼다
+        int hitstop = TuningInt("chargedShotHitstopTicks");
+        int sparkTicks = TuningInt("hitSparkTicks");
+        _sparkMid = hitstop + sparkTicks / 2;
+        _sparkLate = hitstop + sparkTicks * 5 / 6;
     }
 
     // 턴마다 충전·차지샷을 보고 정한 틱에 찍는다. 두 차지샷이 다 맞고 마지막 불꽃 장을 찍으면 검사를 남기고 장면을 끝낸다
@@ -50,17 +39,14 @@ script Chip
         int fired = 0;
         int fullTick = -1;
         int fireTick = -1;
-        bool wasFull = false;
         bool done = false;
         while (!done && Tick < TICK_LIMIT)
         {
             wait 1;
-            bool full = PlayerCharge >= 2;
-            if (full && !wasFull)
+            if (PlayerCharge == ChargeLevel.Full && PlayerChargeBeforeStep != ChargeLevel.Full)
             {
                 fullTick = Tick;
             }
-            wasFull = full;
             if (ChargedShotsBeforeStep == 0 && ChargedShotCount > 0)
             {
                 if (fired == 0)
@@ -80,13 +66,8 @@ script Chip
                 _hits++;
                 _hitTick = Tick;
             }
-            bool marked = At(fullTick, FULL_AFTER) || At(fireTick, FLIGHT_AFTER) || At(_hitTick, 0) || At(_hitTick, _sparkMid) ||
-                          At(_hitTick, _sparkLate);
-            for (int i = 0; i < MUZZLE_OFFSETS.Length; i++)
-            {
-                marked = marked || At(fireTick, MUZZLE_OFFSETS[i]);
-            }
-            if (marked)
+            if (At(fullTick, FULL_AFTER) || At(fireTick, FLIGHT_AFTER) || At(_hitTick, 0) || At(_hitTick, _sparkMid) || At(_hitTick, _sparkLate) ||
+                AtAny(fireTick, MUZZLE_OFFSETS))
             {
                 SetHitBoxes(hitNow);
                 CaptureChip();
@@ -137,7 +118,7 @@ script Chip
     {
         Press(Button.Shot);
         Hold(Button.Shot);
-        wait until PlayerCharge >= 2;
+        wait until PlayerCharge == ChargeLevel.Full;
         wait FULL_HOLD;
         Release(Button.Shot);
     }

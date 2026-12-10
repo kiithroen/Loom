@@ -3,7 +3,7 @@
 // 첫 틱, 뛴 AIR_AFTER 틱 뒤, 쓰러진 틱의 DEATH_OFFSETS 틱 뒤, 다시 시작한 틱의 RESPAWN_AFTER 틱 뒤(끝)를 찍는다.
 // 라벨은 틱, 체력, 쓰러져 있으면 다시 시작까지 남은 틱, 아니면 몸통 x 와 움직임 표식이다.
 // TICK_LIMIT 안에 체력이 가득한 채 방 안(구덩이가 아니라 가시)에서 쓰러지고 다시 시작하지 않으면 실패다
-script Spike
+script Spike : Scene
 {
     const int SPIKE_TILE_X = 8;
     const float JUMP_GAP = 24.0;
@@ -15,21 +15,6 @@ script Spike
 
     int _jumpTick = -1;   // 뛴 입력이 들어간 Step 번호(봇이 뛴 턴의 Tick + 1)
     int _deathTick = -1;  // 쓰러진 틱
-
-    initial state Run
-    {
-        enter
-        {
-            track
-            {
-                Monitor();
-            }
-            track
-            {
-                Bot();
-            }
-        }
-    }
 
     void Monitor()
     {
@@ -49,12 +34,7 @@ script Spike
             {
                 respawnTick = Tick;
             }
-            bool marked = false;
-            for (int i = 0; i < DEATH_OFFSETS.Length; i++)
-            {
-                marked = marked || At(_deathTick, DEATH_OFFSETS[i]);
-            }
-            if (Tick == 1 || At(_jumpTick, AIR_AFTER) || marked || At(respawnTick, RESPAWN_AFTER))
+            if (Tick == 1 || At(_jumpTick, AIR_AFTER) || AtAny(_deathTick, DEATH_OFFSETS) || At(respawnTick, RESPAWN_AFTER))
             {
                 if (dead)
                 {
@@ -74,28 +54,17 @@ script Spike
         EndScene();
     }
 
-    // 쓰러질 때까지 오른쪽으로 달리고, 바닥 가시에 가까워지면 한 번 뛴다. 쓰러진 뒤에는 서 있는다.
-    // 턴마다 입력을 모두 놓고 그 턴의 입력만 다시 정한다
+    // 쓰러질 때까지 오른쪽으로 달리고, 바닥 가시에 가까워지면 JUMP_HOLD 틱 동안 점프를 쥐고 한 번 뛴다. 쓰러진 뒤에는 서 있는다
     void Bot()
     {
-        while (true)
-        {
-            ClearInput();
-            bool dead = _deathTick >= 0;
-            if (!dead)
-            {
-                Move(1);
-            }
-            if (!dead && _jumpTick < 0 && PlayerRight >= SPIKE_TILE_X * TileSize - JUMP_GAP)
-            {
-                _jumpTick = Tick + 1;
-                Press(Button.Jump);
-            }
-            if (!dead && _jumpTick >= 0 && Tick + 1 < _jumpTick + JUMP_HOLD)
-            {
-                Hold(Button.Jump);
-            }
-            wait 1;
-        }
+        Move(1);
+        wait until PlayerRight >= SPIKE_TILE_X * TileSize - JUMP_GAP;
+        _jumpTick = Tick + 1;
+        Press(Button.Jump);
+        Hold(Button.Jump);
+        wait JUMP_HOLD;
+        Release(Button.Jump);
+        wait until _deathTick >= 0;
+        Move(0);
     }
 }

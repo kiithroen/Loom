@@ -17,7 +17,7 @@
 // TICK_LIMIT 안에 위 사건이 다 나오지 않거나, 첫 세 기술이 그 순서가 아니거나, 착지 불꽃이 두 발이 아니거나, 피하는 구간에 맞거나, 살아 있는 동안 문이 늘 잠기지는 않았거나,
 // 돌진 숨 고르기·착지에 딜 타임이 열리지 않거나 그 김 장·예고 장을 찍지 못했거나, 쓰러뜨린 뒤 처치가 적히고 문이 열리지 않거나, 보상인 Volt 칩이
 // 해금되어 끼워지지 않거나(문이 열린 뒤 장의 HUD 에 칩 아이콘이 보인다), 보스가 쓰러지기 전에 플레이어가 쓰러지면 실패다
-script Boss
+script Boss : Scene
 {
     const string ROOM = "S1Boss";
     const int TICK_LIMIT = 3000;
@@ -60,21 +60,10 @@ script Boss
     int _sparkJumpTick = -1; // 착지 불꽃을 뛰어넘으려 누른 틱
     int _rushTick = -1;      // 러시가 비틀거리는(stagger) 보스를 처음 맞힌 틱
 
-    initial state Run
+    void Setup()
     {
-        enter
-        {
-            WarpToDoor(ROOM, -1);
-            SetGodMode(true);
-            track
-            {
-                Monitor();
-            }
-            track
-            {
-                Bot();
-            }
-        }
+        WarpToDoor(ROOM, -1);
+        SetGodMode(true);
     }
 
     bool RestTag(string tag)
@@ -131,113 +120,51 @@ script Boss
         // 맞은 번쩍임이 어두운 색을 덮으므로 김 장은 번쩍임과 그 히트스톱이 끝난 뒤에 찍는다
         int quietAfter = TuningInt("hitFlashTicks") + TuningInt("saberHitstopTicks") + 4;
         bool playerDied = false;
-        int lastBossHp = -1;
-        int lastPlayerHp = PlayerHp;
-        string lastTag = "";
         bool done = false;
         while (!done && Tick < TICK_LIMIT)
         {
             wait 1;
-            if (PlayerDead && defeatTick < 0)
-            {
-                playerDied = true;
-            }
-            if (_dodging && PlayerHp < lastPlayerHp)
-            {
-                _dodgeHit = true;
-            }
-            lastPlayerHp = PlayerHp;
+            playerDied = playerDied || (PlayerDead && defeatTick < 0);
+            _dodgeHit = _dodgeHit || (_dodging && PlayerHp < HpBeforeStep);
             bool present = BossPresent;
             string tag = BossAnimTag;
             if (present)
             {
                 bossSeen = true;
                 lockedWhileAlive = lockedWhileAlive && DoorsLocked;
-                if (ViewZoom > 1.0 && zoomTick < 0)
-                {
-                    zoomTick = Tick;
-                }
-                bool hurt = lastBossHp >= 0 && BossHp < lastBossHp;
-                if (_move == "Orbs" && StepSfxCount(Sfx.Cut) > 0 && cutTick < 0)
-                {
-                    cutTick = Tick;
-                }
-                if (tag == "crouch" && crouchTick < 0)
-                {
-                    crouchTick = Tick;
-                }
-                if (hurt && tag == "recover" && recoverHit < 0)
-                {
-                    recoverHit = Tick;
-                }
-                if (tag == "cling" && clingTick < 0)
-                {
-                    clingTick = Tick;
-                }
-                if (tag == "aim" && aimTick < 0)
-                {
-                    aimTick = Tick;
-                }
-                if (tag == "dive" && diveTick < 0)
-                {
-                    diveTick = Tick;
-                }
-                if (tag == "land" && lastTag != "land" && landTick < 0)
+                zoomTick = First(zoomTick, ViewZoom > 1.0);
+                bool hurt = BossHpBeforeStep >= 0 && BossHp < BossHpBeforeStep;
+                cutTick = First(cutTick, _move == "Orbs" && StepSfxCount(Sfx.Cut) > 0);
+                crouchTick = First(crouchTick, tag == "crouch");
+                recoverHit = First(recoverHit, hurt && tag == "recover");
+                clingTick = First(clingTick, tag == "cling");
+                aimTick = First(aimTick, tag == "aim");
+                diveTick = First(diveTick, tag == "dive");
+                if (tag == "land" && BossAnimTagBeforeStep != "land" && landTick < 0)
                 {
                     landTick = Tick;
                     landShots = StepSfxCount(Sfx.EnemyShot);
                 }
-                if (BossBreakTicks > 0 && breakTick < 0)
-                {
-                    breakTick = Tick;
-                }
+                breakTick = First(breakTick, BossBreakTicks > 0);
                 if (hurt)
                 {
                     hurtTick = Tick;
                 }
                 bool punishing = BossPunishTicks > 0;
                 bool quiet = punishing && !BossPunishWarning && Tick - hurtTick > quietAfter;
-                if (punishing && tag == "recover" && _move == "Dash" && punishDashTick < 0)
-                {
-                    punishDashTick = Tick;
-                }
-                if (punishing && tag == "land" && punishLandTick < 0)
-                {
-                    punishLandTick = Tick;
-                }
-                if (quiet && punishDashTick >= 0 && Tick >= punishDashTick + STEAM_AFTER && steamDashTick < 0)
-                {
-                    steamDashTick = Tick;
-                }
-                if (quiet && punishLandTick >= 0 && Tick >= punishLandTick + STEAM_AFTER && steamLandTick < 0)
-                {
-                    steamLandTick = Tick;
-                }
-                if (BossPunishWarning && warnTick < 0)
-                {
-                    warnTick = Tick;
-                }
-                if (hurt && breakTick >= 0 && Tick > breakTick && BossBreakTicks > 0 && tag == "stagger" && _rushTick < 0)
-                {
-                    _rushTick = Tick;
-                }
-                lastBossHp = BossHp;
+                punishDashTick = First(punishDashTick, punishing && tag == "recover" && _move == "Dash");
+                punishLandTick = First(punishLandTick, punishing && tag == "land");
+                steamDashTick = First(steamDashTick, quiet && punishDashTick >= 0 && Tick >= punishDashTick + STEAM_AFTER);
+                steamLandTick = First(steamLandTick, quiet && punishLandTick >= 0 && Tick >= punishLandTick + STEAM_AFTER);
+                warnTick = First(warnTick, BossPunishWarning);
+                _rushTick = First(_rushTick, hurt && breakTick >= 0 && Tick > breakTick && BossBreakTicks > 0 && tag == "stagger");
             }
-            lastTag = tag;
-            if (bossWasAlive && !present && defeatTick < 0 && BossDefeatedHere)
-            {
-                defeatTick = Tick;
-            }
+            defeatTick = First(defeatTick, bossWasAlive && !present && BossDefeatedHere);
             bossWasAlive = present;
-            bool defeatShot = false;
-            for (int i = 0; i < DEFEAT_OFFSETS.Length; i++)
-            {
-                defeatShot = defeatShot || At(defeatTick, DEFEAT_OFFSETS[i]);
-            }
             bool boxes = At(cutTick, 0) || At(_waveJumpTick, WAVE_OVER) || At(_dashJumpTick, DASH_OVER) || At(recoverHit, 0) || At(diveTick, DIVE_AFTER) ||
                          At(_sparkJumpTick, SPARK_OVER) || At(_rushTick, 0);
             if (boxes || At(zoomTick, INTRO_AFTER) || At(crouchTick, CROUCH_AFTER) || At(clingTick, CLING_AFTER) || At(aimTick, AIM_AFTER) ||
-                At(landTick, 0) || At(breakTick, 0) || defeatShot || At(defeatTick, OPEN_AFTER) || At(steamDashTick, 0) || At(steamLandTick, 0) ||
+                At(landTick, 0) || At(breakTick, 0) || AtAny(defeatTick, DEFEAT_OFFSETS) || At(defeatTick, OPEN_AFTER) || At(steamDashTick, 0) || At(steamLandTick, 0) ||
                 At(warnTick, WARN_AFTER))
             {
                 SetHitBoxes(boxes);
@@ -342,7 +269,7 @@ script Boss
         bool recoverSlashed = false;  // 숨 고르기 중 한 번 벴다
         bool diveDashed = false;      // 급강하를 피하려 대시했다
         bool finished = false;
-        while (Tick < TICK_LIMIT && !finished)
+        while (!finished)
         {
             ClearInput();
             // 뛰는 동안은 점프 키를 누르고 있어 끝까지 오른다
