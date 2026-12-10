@@ -1,11 +1,15 @@
 // 회전 베기 스킬: 주변 적에게 범위 피해와 넉백을 준다
 script SkillWhirlwindSlash
 {
+    float _radius = 32.0;
+    int _damage = 2;
+    float _knockbackSpeed = 160.0;
+
     initial state Cast
     {
         enter
         {
-            PlayerShockwave(32.0, 2, 160.0);
+            PlayerShockwave(_radius, _damage, _knockbackSpeed);
         }
     }
 }

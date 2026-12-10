@@ -20,14 +20,7 @@ script StandardMode
         {
             if (RandomChance(_breakHeartChance))
             {
-                if (PlayerHp() >= PlayerMaxHp())
-                {
-                    SpawnDrop(DropKind.ShieldHeart, pos);
-                }
-                else
-                {
-                    SpawnHeart(pos);
-                }
+                SpawnHeartOrShield(pos);
             }
             else if (RandomChance(_breakGoldChance))
             {

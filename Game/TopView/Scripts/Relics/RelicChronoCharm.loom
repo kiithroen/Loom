@@ -1,4 +1,4 @@
-// 시간의 부적: 액티브 스킬 쿨타임을 30% 줄인다
+// 시간의 부적: 액티브 스킬 쿨타임을 줄인다
 script RelicChronoCharm
 {
     initial state Active

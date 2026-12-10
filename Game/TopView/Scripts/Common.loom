@@ -1,4 +1,4 @@
-// 적 AI 스크립트에서 공통으로 쓰는 거리 판정·공격 예고 유틸리티
+// 여러 스크립트가 함께 쓰는 맨 바깥 함수: 거리·체력 판정, 공격 예고, 추적·돌진, 하트 드랍
 
 bool IsWithin(float dist, float range)
 {
@@ -10,29 +10,29 @@ bool IsBeyond(float dist, float range)
     return dist > range;
 }
 
-// 공격 예고 표시를 ticks 틱 동안 켰다가 끈다. 도중에 끊겨도(경직·패링·사망) defer 가 끈다
-void Telegraph(int ticks)
-{
-    SetTelegraph(TelegraphKind.Normal, ticks);
-    defer SetTelegraph(TelegraphKind.None, 0);
-    wait ticks;
-}
-
-void TelegraphUnparryable(int ticks)
-{
-    SetTelegraph(TelegraphKind.Unparryable, ticks);
-    defer SetTelegraph(TelegraphKind.None, 0);
-    wait ticks;
-}
-
 bool IsHalfHp(int hp, int maxHp)
 {
     return hp * 2 <= maxHp;
 }
 
+// 공격 예고 표시를 ticks 틱 동안 켰다가 끈다. unparryable 이면 패링 불가 예고다. 도중에 끊겨도(경직·패링·사망) defer 가 끈다
+void Telegraph(int ticks, bool unparryable)
+{
+    SetTelegraph(unparryable ? TelegraphKind.Unparryable : TelegraphKind.Normal, ticks);
+    defer SetTelegraph(TelegraphKind.None, 0);
+    wait ticks;
+}
+
+// 예고 뒤 사거리 range 안의 플레이어를 한 번 친다. unparryable 이면 예고와 공격이 모두 패링 불가다
+void TelegraphedMelee(int telegraphTicks, float range, int damage, bool unparryable)
+{
+    Telegraph(telegraphTicks, unparryable);
+    MeleeAttack(range, damage, unparryable);
+}
+
+// ticks 틱 동안 매 틱 플레이어 쪽 추적 속도를 준다. 호스트가 추적 속도를 틱마다 지우므로 끝나거나 끊긴 뒤 따로 멈추지 않는다
 void ChaseFor(int ticks, float speed)
 {
-    defer StopMove();
     for (int i = 0; i < ticks; i++)
     {
         MoveTowardPlayer(speed);
@@ -40,8 +40,22 @@ void ChaseFor(int ticks, float speed)
     }
 }
 
+// fromPos 에서 플레이어 쪽으로 돌진하고 돌진이 끝날 때까지 기다린다
 void DashToward(vec2 fromPos, float speed, int ticks, int damage, bool unparryable)
 {
     vec2 dir = Normalize(PlayerPos() - fromPos);
     WaitDash(dir, speed, ticks, damage, unparryable);
+}
+
+// 플레이어 체력이 가득 차 있으면 파란 하트(방어막)를, 아니면 하트를 pos 에 놓는다
+void SpawnHeartOrShield(vec2 pos)
+{
+    if (PlayerHp() >= PlayerMaxHp())
+    {
+        SpawnDrop(DropKind.ShieldHeart, pos);
+    }
+    else
+    {
+        SpawnHeart(pos);
+    }
 }

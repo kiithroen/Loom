@@ -1,13 +1,15 @@
 // 기본 근접 적 AI (순찰 -> 추적 -> 근접 공격, 피격 경직 및 패링 기절 포함)
-const float ATTACK_MARGIN = 6.4;
-
 script Enemy : Mob
 {
     float _aggroRange = 88.0;
     float _leashRange = 136.0;
     float _attackRange = 22.4;
+    float _reachMargin = 6.4;  // 사거리에 들어와 공격할 때 판정 사거리에 더하는 여유
+    int _telegraphTicks = 0.4s;
+    int _recoveryTicks = 0.5s;
     float _patrolSpeed = 35.2;
     float _chaseSpeed = 57.6;
+    int _patrolPauseTicks = 0.4s;  // 순찰 지점에 닿을 때마다 쉬는 틱
     vec2 _patrolA = vec2(184.0, 56.0);
     vec2 _patrolB = vec2(184.0, 136.0);
     object _ally = nil;
@@ -20,9 +22,9 @@ script Enemy : Mob
             while (true)
             {
                 WaitMoveTo(_patrolA, _patrolSpeed);
-                wait 0.4s;
+                wait _patrolPauseTicks;
                 WaitMoveTo(_patrolB, _patrolSpeed);
-                wait 0.4s;
+                wait _patrolPauseTicks;
             }
         }
 
@@ -75,11 +77,7 @@ script Enemy : Mob
     {
         enter
         {
-            StopMove();
-            Telegraph(0.4s);
-            MeleeAttack(_attackRange + ATTACK_MARGIN, self.Damage, false);
-            wait 0.5s;
-            go Chase;
+            MeleeRound(_telegraphTicks, _attackRange + _reachMargin, self.Damage, false, _recoveryTicks);
         }
     }
 }

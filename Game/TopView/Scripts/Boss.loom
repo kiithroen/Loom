@@ -1,13 +1,18 @@
-// 보스 공통 반응: 페이즈2 진입 연출, 패링·기둥 충돌 그로기, 사망. 상속한 스크립트가 Phase1·Phase2를 채운다
+// 보스 공통 골격: 1페이즈 패턴 고리(체력 절반까지), 2페이즈 진입 연출, 병렬 두 트랙의 2페이즈 고리, 패링·기둥 충돌 그로기, 사망.
+// 상속한 스크립트가 RunPhase1·Phase2Assault·Phase2Barrage 를 덮어써 패턴을 채운다
 script Boss
 {
     string _enrageMsg = "Boss enrages!";
     string _staggerMsg = "Boss staggered!";
     string _pillarCrashMsg = "Boss crashed into a pillar!";
     int _groggyTicks = 1.6s;
-    int _pillarGroggyTicks = 2.2s;
+    int _pillarGroggyTicks = 2.2s;  // C++ 의 기둥 충돌 기절(World.cpp)보다 짧으면 풀린 뒤에도 C++ 가 공격·이동을 막는다
+    int _phase2RestTicks = 0.35s;  // 2페이즈 두 트랙이 모두 끝난 뒤 다음 바퀴까지 쉬는 틱
+    float _dashSpeed = 108.8;
+    float _shotSpeed = 86.4;
+    int _shotDamage = 1;  // 탄 피해. 근접·돌진 피해는 self.Damage 다
     int _goldDrop = 15;  // 죽을 때 흘리는 골드
-    bool _enraged = false;  // Phase2Intro 를 거쳐 2페이즈에 들어갔다
+    bool _enraged = false;  // 2페이즈 진입 연출(Phase2Intro)에 들어섰는지
 
     on Died
     {
@@ -24,12 +29,69 @@ script Boss
         go PillarGroggy;
     }
 
+    // 1페이즈 패턴 고리. 체력이 절반 이하가 되면 Phase1 의 watch 가 어디서 멈춰 있든 끊는다. 자손이 덮어쓴다
+    void RunPhase1()
+    {
+        while (true)
+        {
+            wait 1;
+        }
+    }
+
+    // 2페이즈 한 바퀴의 두 트랙. 둘이 함께 돌고, 둘 다 끝나면 _phase2RestTicks 뒤 처음부터 다시 돈다. 자손이 덮어쓴다
+    void Phase2Assault()
+    {
+    }
+
+    void Phase2Barrage()
+    {
+    }
+
+    // 그로기: 알림을 남기고 ticks 동안 선 뒤 2페이즈에 들어섰으면 Phase2, 아니면 Phase1 로 돌아간다.
+    // 그사이 체력이 절반 이하가 됐으면 Phase1 의 watch 가 곧바로 Phase2Intro 로 넘긴다
+    void StayGroggy(string msg, int ticks)
+    {
+        Log("{0}", msg);
+        wait ticks;
+        if (_enraged)
+        {
+            go Phase2;
+        }
+        go Phase1;
+    }
+
     initial state Phase1
     {
+        enter
+        {
+            SetBossPhase(1);
+            watch (IsHalfHp(self.Hp, self.MaxHp))
+            {
+                RunPhase1();
+            }
+            else
+            {
+                go Phase2Intro;
+            }
+        }
     }
 
     state Phase2
     {
+        enter
+        {
+            SetBossPhase(2);
+            track
+            {
+                Phase2Assault();
+            }
+            track
+            {
+                Phase2Barrage();
+            }
+            wait _phase2RestTicks;
+            go Phase2;
+        }
     }
 
     // 2페이즈 진입 연출. 예고 후 Phase2 로 넘어간다
@@ -39,46 +101,31 @@ script Boss
         {
             _enraged = true;
             SetBossPhase(2);
-            StopMove();
             Log("{0}", _enrageMsg);
-            Telegraph(0.5s);
+            Telegraph(0.5s, false);
             go Phase2;
         }
     }
 
-    // 패링으로 생긴 그로기. 끝나면 2페이즈에 들어간 적이 있으면 Phase2, 아니면 Phase1 로 돌아간다(체력이 절반 아래면 Phase1 의 watch 가 Phase2Intro 로 넘긴다)
+    // 패링으로 생긴 그로기
     state Groggy
     {
         ignore Parried;
 
         enter
         {
-            StopMove();
-            Log("{0}", _staggerMsg);
-            wait _groggyTicks;
-            if (_enraged)
-            {
-                go Phase2;
-            }
-            go Phase1;
+            StayGroggy(_staggerMsg, _groggyTicks);
         }
     }
 
-    // 돌진하다 기둥에 부딪혀 생긴 긴 그로기. 끝나면 Groggy 와 같이 페이즈를 고른다
+    // 돌진하다 기둥에 부딪혀 생긴 긴 그로기
     state PillarGroggy
     {
         ignore Parried, PillarCrash;
 
         enter
         {
-            StopMove();
-            Log("{0}", _pillarCrashMsg);
-            wait _pillarGroggyTicks;
-            if (_enraged)
-            {
-                go Phase2;
-            }
-            go Phase1;
+            StayGroggy(_pillarCrashMsg, _pillarGroggyTicks);
         }
     }
 

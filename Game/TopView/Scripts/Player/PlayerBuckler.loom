@@ -1,16 +1,17 @@
 // 버클러 플레이어: 짧은 칼로 빠르게 찌른다. 사거리와 넉백은 작지만 쿨타임이 짧고, 버클러 덕에 패링 창이 길다(weapons.json parryWindowBonusTicks)
 script PlayerBuckler : Player
 {
+    const Swing STAB = {
+        moveScale = 1.0, ticks = 8, forwardOffset = 7.2, range = 14.4, halfWidth = 11.2,
+        damageBonus = 0, knockbackScale = 0.7, lungeTicks = 3, lungeSpeed = 88.0
+    };
+
     // 좁고 짧은 상자로 한 번 찌른다
     state Attack
     {
         enter
         {
-            SetMoveScale(1.0);
-            SetLockFacing(true);
-            PlayerBeginAttack(WeaponCooldownTicks(), 8);
-            PlayerMeleeBox(7.2, 14.4, 11.2, 0, 0.7, 3, 88.0);
-            wait 8;
+            MeleeSwing(STAB);
             go Idle;
         }
     }

@@ -1,16 +1,17 @@
 // 창 플레이어: 폭은 좁지만 긴 사거리로 찌른다
 script PlayerSpear : Player
 {
+    const Swing THRUST = {
+        moveScale = 1.0, ticks = 10, forwardOffset = 7.2, range = 36.0, halfWidth = 7.68,
+        damageBonus = 0, knockbackScale = 0.85, lungeTicks = 4, lungeSpeed = 112.0
+    };
+
     // 판정 상자가 좁고 길며 콤보 없이 한 번만 찌른다
     state Attack
     {
         enter
         {
-            SetMoveScale(1.0);
-            SetLockFacing(true);
-            PlayerBeginAttack(WeaponCooldownTicks(), 10);
-            PlayerMeleeBox(7.2, 36.0, 7.68, 0, 0.85, 4, 112.0);
-            wait 10;
+            MeleeSwing(THRUST);
             go Idle;
         }
     }

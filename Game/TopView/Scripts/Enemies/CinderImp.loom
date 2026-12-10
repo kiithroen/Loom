@@ -2,6 +2,12 @@
 script CinderImp : Mob
 {
     float _shotSpeed = 99.2;
+    int _lurkTicks = 0.45s;  // 기습하기 전에 숨 고르는 틱
+    float _teleportMinDist = 32.0;
+    float _teleportMaxDist = 64.0;
+    int _approachTicks = 20;  // 순간이동할 자리가 없을 때 걸어서 다가가는 틱
+    float _approachRange = 25.6;  // 걸어서 다가가다 이만큼 붙으면 기습한다
+    float _meleeRange = 29.6;  // 기습 때 이 안이면 이 사거리로 베고, 밖이면 화염구를 쏜다
 
     // 잠시 대기한 뒤 플레이어 근처로 순간이동해 기습한다. 순간이동할 자리가 없으면 걸어서 접근하고,
     // 접근에 실패하면 멀리서 화염구를 쏜다
@@ -9,31 +15,23 @@ script CinderImp : Mob
     {
         enter
         {
-            wait 0.45s;
-            if (TeleportNearPlayer(32.0, 64.0))
+            wait _lurkTicks;
+            if (TeleportNearPlayer(_teleportMinDist, _teleportMaxDist))
             {
                 go Ambush;
             }
-            for (int i = 0; i < 20; i++)
+            watch (Distance(self.Pos, PlayerPos()) <= _approachRange)
             {
-                MoveTowardPlayer(self.Speed);
-                if (Distance(self.Pos, PlayerPos()) <= 25.6)
-                {
-                    StopMove();
-                    go Ambush;
-                }
-                wait 1;
+                ChaseFor(_approachTicks, self.Speed);
             }
-            StopMove();
-            Telegraph(0.4s);
+            else
+            {
+                go Ambush;
+            }
+            Telegraph(0.4s, false);
             FireProjectile(PlayerPos() - self.Pos, _shotSpeed, self.Damage);
             wait 0.45s;
             go Chase;
-        }
-
-        exit
-        {
-            StopMove();
         }
     }
 
@@ -42,10 +40,10 @@ script CinderImp : Mob
     {
         enter
         {
-            Telegraph(0.38s);
-            if (Distance(self.Pos, PlayerPos()) <= 29.6)
+            Telegraph(0.38s, false);
+            if (Distance(self.Pos, PlayerPos()) <= _meleeRange)
             {
-                MeleeAttack(29.6, 1, false);
+                MeleeAttack(_meleeRange, self.Damage, false);
             }
             else
             {

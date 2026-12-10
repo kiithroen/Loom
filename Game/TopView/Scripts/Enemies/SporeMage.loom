@@ -3,33 +3,20 @@ script SporeMage : Mob
 {
     float _preferredDist = 70.4;
     float _retreatDist = 38.4;
+    float _overlapDist = 0.8;  // 플레이어와 이만큼 겹치면 물러날 방향이 없으므로 그 자리에서 쏜다
     float _shotSpeed = 83.2;
     int _shotCount = 3;
+    float _spreadDeg = 28.0;
 
-    // 너무 가까우면 물러나고 멀면 다가가며, 적정 거리 안에서는 사격 상태로 넘어간다
+    // 너무 가까우면 물러나고 멀면 다가가며, 적정 거리 안이거나 플레이어와 겹치면 사격 상태로 넘어간다
     initial state Chase
     {
         update
         {
-            vec2 toPlayer = PlayerPos() - self.Pos;
-            float dist = Length(toPlayer);
-            if (dist < _retreatDist && dist > 0.8)
-            {
-                MoveDir(-Normalize(toPlayer), self.Speed);
-            }
-            else if (dist > _preferredDist)
-            {
-                MoveTowardPlayer(self.Speed);
-            }
-            else
+            if (Distance(self.Pos, PlayerPos()) <= _overlapDist || KeepDistance(_retreatDist, _preferredDist))
             {
                 go Volley;
             }
-        }
-
-        exit
-        {
-            StopMove();
         }
     }
 
@@ -38,8 +25,8 @@ script SporeMage : Mob
     {
         enter
         {
-            Telegraph(0.5s);
-            FireSpread(PlayerPos() - self.Pos, _shotCount, 28.0, _shotSpeed, self.Damage);
+            Telegraph(0.5s, false);
+            FireSpread(PlayerPos() - self.Pos, _shotCount, _spreadDeg, _shotSpeed, self.Damage);
             wait 0.75s;
             go Chase;
         }

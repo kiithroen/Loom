@@ -1,11 +1,12 @@
 // 충격 버클러: 패링 성공 시 주변 적에게 충격파 피해와 넉백을 준다
 script RelicShockBuckler
 {
-    initial state Active
+    float _radius = 35.2;
+    int _damage = 1;
+    float _knockbackSpeed = 144.0;
+
+    on Parry
     {
-        on Parry
-        {
-            PlayerShockwave(35.2, 1, 144.0);
-        }
+        PlayerShockwave(_radius, _damage, _knockbackSpeed);
     }
 }

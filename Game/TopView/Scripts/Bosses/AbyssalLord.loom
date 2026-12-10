@@ -8,76 +8,48 @@ script AbyssalLord : Boss
     int _pillarGroggyTicks = 2.0s;
     float _dashSpeed = 128.0;
     float _shotSpeed = 96.0;
+    int _dashTicks = 0.32s;
+    float _teleportMinDist = 35.2;
+    float _teleportMaxDist = 67.2;
     float _ringAngle = 0.0;
+    float _ringStepDeg = 18.0;  // 전방위 탄막을 쏠 때마다 다음 탄막의 시작 각도를 이만큼 돌린다
 
-    // 1페이즈: 플레이어 근처로 순간이동한 뒤 패링 가능 베기, 패링 불가 베기, 부채꼴 탄 순서를 반복한다.
-    // 체력이 절반 이하가 되면 watch 가 끊고 2페이즈 연출로 간다
-    initial state Phase1
+    // 1페이즈: 플레이어 근처로 순간이동한 뒤 패링 가능 베기, 패링 불가 베기, 부채꼴 탄 순서를 반복한다
+    void RunPhase1()
     {
-        enter
+        while (true)
         {
-            SetBossPhase(1);
-            watch (IsHalfHp(self.Hp, self.MaxHp))
-            {
-                while (true)
-                {
-                    TeleportNearPlayer(35.2, 67.2);
-                    Telegraph(0.4s);
-                    MeleeAttack(38.4, self.Damage, false);
-                    wait 0.25s;
+            TeleportNearPlayer(_teleportMinDist, _teleportMaxDist);
+            TelegraphedMelee(0.4s, 38.4, self.Damage, false);
+            wait 0.25s;
 
-                    TelegraphUnparryable(0.45s);
-                    MeleeAttack(40.0, self.Damage, true);
-                    wait 0.35s;
+            TelegraphedMelee(0.45s, 40.0, self.Damage, true);
+            wait 0.35s;
 
-                    Telegraph(0.4s);
-                    FireSpread(PlayerPos() - self.Pos, 5, 18.0, _shotSpeed, 1);
-                    wait 0.5s;
-                }
-            }
-            else
-            {
-                go Phase2Intro;
-            }
-        }
-
-        exit
-        {
-            StopMove();
+            Telegraph(0.4s, false);
+            FireSpread(PlayerPos() - self.Pos, 5, 18.0, _shotSpeed, _shotDamage);
+            wait 0.5s;
         }
     }
 
-    // 2페이즈: 두 track 이 동시에 돈다. 한쪽은 패링 불가 돌진 뒤 패링 가능한 연속 돌진,
-    // 다른 쪽은 매번 각도를 돌려 쏘는 전방위 탄막 뒤 부채꼴 탄이다
-    state Phase2
+    // 2페이즈 돌진 트랙: 패링 불가 돌진 뒤 패링 가능한 연속 돌진
+    void Phase2Assault()
     {
-        enter
-        {
-            SetBossPhase(2);
-            track
-            {
-                TelegraphUnparryable(0.4s);
-                DashToward(self.Pos, _dashSpeed, 0.32s, self.Damage, true);
-                wait 0.25s;
+        Telegraph(0.4s, true);
+        DashToward(self.Pos, _dashSpeed, _dashTicks, self.Damage, true);
+        wait 0.25s;
 
-                Telegraph(0.35s);
-                DashToward(self.Pos, _dashSpeed + 9.6, 0.32s, self.Damage, false);
-            }
-            track
-            {
-                wait 0.35s;
-                FireRing(10, _shotSpeed + 6.4, 1, _ringAngle);
-                _ringAngle = _ringAngle + 18.0;
-                wait 0.75s;
-                FireSpread(PlayerPos() - self.Pos, 5, 16.0, _shotSpeed + 9.6, 1);
-            }
-            wait 0.35s;
-            go Phase2;
-        }
+        Telegraph(0.35s, false);
+        DashToward(self.Pos, _dashSpeed + 9.6, _dashTicks, self.Damage, false);
+    }
 
-        exit
-        {
-            StopMove();
-        }
+    // 2페이즈 탄막 트랙: 매번 각도를 돌려 쏘는 전방위 탄막 뒤 부채꼴 탄
+    void Phase2Barrage()
+    {
+        wait 0.35s;
+        FireRing(10, _shotSpeed + 6.4, _shotDamage, _ringAngle);
+        _ringAngle = _ringAngle + _ringStepDeg;
+        wait 0.75s;
+        FireSpread(PlayerPos() - self.Pos, 5, 16.0, _shotSpeed + 9.6, _shotDamage);
     }
 }

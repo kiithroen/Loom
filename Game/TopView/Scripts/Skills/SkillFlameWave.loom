@@ -1,15 +1,19 @@
-// 화염 파동 스킬: 바라보는 방향 기준 3갈래 투사체를 발사한다
+// 화염 파동 스킬: 바라보는 방향과 좌우 _spreadDeg 방향으로 3갈래 투사체를 발사한다
 script SkillFlameWave
 {
+    float _spreadDeg = 20.0;
+    float _speed = 168.0;
+    int _damage = 1;
+
     initial state Cast
     {
         enter
         {
             vec2 pos = PlayerPos();
             vec2 facing = PlayerFacing();
-            FirePlayerProjectile(pos, RotateVec2(facing, -20.0), 168.0, 1);
-            FirePlayerProjectile(pos, facing, 168.0, 1);
-            FirePlayerProjectile(pos, RotateVec2(facing, 20.0), 168.0, 1);
+            FirePlayerProjectile(pos, RotateVec2(facing, -_spreadDeg), _speed, _damage);
+            FirePlayerProjectile(pos, facing, _speed, _damage);
+            FirePlayerProjectile(pos, RotateVec2(facing, _spreadDeg), _speed, _damage);
         }
     }
 }

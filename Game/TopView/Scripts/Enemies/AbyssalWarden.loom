@@ -2,6 +2,14 @@
 script AbyssalWarden : Mob
 {
     float _dashSpeed = 118.4;
+    int _dashTicks = 0.35s;
+    float _strikeRange = 33.6;  // 이 안이면 벤다
+    float _strikeReach = 35.2;  // 베기 판정 사거리
+    float _dashRange = 88.0;  // 돌진 차례에 이 안이면 돌진한다
+    int _shotCount = 3;
+    float _spreadDeg = 22.0;
+    float _shotSpeed = 92.8;
+    int _shotDamage = 1;
     int _turn = 0;
 
     // 근접이면 베기, 공격 순번이 짝수이고 중거리면 돌진, 그 외에는 추적한다
@@ -10,20 +18,15 @@ script AbyssalWarden : Mob
         update
         {
             float dist = Distance(self.Pos, PlayerPos());
-            if (dist <= 33.6)
+            if (dist <= _strikeRange)
             {
                 go Strike;
             }
-            if (_turn % 2 == 0 && dist <= 88.0)
+            if (_turn % 2 == 0 && dist <= _dashRange)
             {
                 go HeavyDash;
             }
             MoveTowardPlayer(self.Speed);
-        }
-
-        exit
-        {
-            StopMove();
         }
     }
 
@@ -33,10 +36,7 @@ script AbyssalWarden : Mob
         enter
         {
             _turn++;
-            Telegraph(0.45s);
-            MeleeAttack(35.2, self.Damage, false);
-            wait 0.5s;
-            go Chase;
+            MeleeRound(0.45s, _strikeReach, self.Damage, false, 0.5s);
         }
     }
 
@@ -46,11 +46,11 @@ script AbyssalWarden : Mob
         enter
         {
             _turn++;
-            TelegraphUnparryable(0.5s);
-            DashToward(self.Pos, _dashSpeed, 0.35s, self.Damage, true);
+            Telegraph(0.5s, true);
+            DashToward(self.Pos, _dashSpeed, _dashTicks, self.Damage, true);
             wait 0.25s;
-            Telegraph(0.4s);
-            FireSpread(PlayerPos() - self.Pos, 3, 22.0, 92.8, 1);
+            Telegraph(0.4s, false);
+            FireSpread(PlayerPos() - self.Pos, _shotCount, _spreadDeg, _shotSpeed, _shotDamage);
             wait 0.55s;
             go Chase;
         }

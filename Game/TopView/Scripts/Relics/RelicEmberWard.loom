@@ -1,6 +1,10 @@
 // 잿불 수호부: 용암 피해를 무시하고 피격 시 주변에 충격파를 방출한다
 script RelicEmberWard
 {
+    float _radius = 35.2;
+    int _damage = 2;
+    float _knockbackSpeed = 160.0;
+
     initial state Active
     {
         enter
@@ -10,7 +14,7 @@ script RelicEmberWard
 
         on PlayerDamaged
         {
-            PlayerShockwave(35.2, 2, 160.0);
+            PlayerShockwave(_radius, _damage, _knockbackSpeed);
         }
     }
 }

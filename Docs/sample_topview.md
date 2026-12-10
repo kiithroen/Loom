@@ -72,14 +72,14 @@ Loom과 `loom_runtime` + `game_framework` 위에서 만드는 고전 판타지 �
 
 - **전투 수치의 원본**: 전투 밸런스 수치는 `Data/combat.json`(`GameData::combat`)이 단일 원본이고 C++ 은 `data_.combat` 만 읽는다. 데이터를 읽지 않은 헤드리스 월드는 같은 값을 담은 `CombatConfig` 기본값을 쓴다. 아래 괄호 안 이름은 `combat.json` 의 `섹션.키` 다
 - **적 정의의 `fields`**: `enemies.json` 항목의 `fields` 는 스폰할 때 그 항목 `script` 의 필드 초기값을 덮어쓴다. 스크립트 모듈을 바꿀 때(첫 로드·핫 리로드) 지금 데이터의 `fields` 를 정의 스크립트의 필드 이름·타입과 대조하고(`GameData::CheckEnemyFields`, 정수는 float 필드에도 들어간다), 맞지 않으면 모듈을 바꾸지 않고 로드 오류를 낸다. 정의 스크립트가 모듈에 없는 항목은 대조하지 않는다. 데이터를 스크립트보다 먼저 읽으므로 양쪽에서 함께 바꾼 필드 이름도 통과한다
-- **플레이어 입력 처리**: `Player.loom` 스크립트 바로 아래의 `on Roll`·`on GuardDown` 이 기본 처리다(구를 수 있으면 바로 구르고, 휘두르기 후반이면 가드로 취소하고, 아니면 입력 버퍼에 남긴다). 상태는 다르게 처리할 때만 같은 이벤트를 덮어쓰고(`Idle`·후딜 상태의 즉시 가드, `Roll` 중 버퍼링), 무기 스크립트는 휘두르기 상태에 입력 핸들러를 따로 두지 않는다. 공격 쿨타임은 `WeaponCooldownTicks()` 로 `weapons.json` 에서 읽는다
+- **플레이어 입력 처리**: `Player.loom` 스크립트 바로 아래의 `on Roll`·`on GuardDown` 이 기본 처리다(구를 수 있으면 바로 구르고, 휘두르기 후반이면 가드로 취소하고, 아니면 입력 버퍼에 남긴다). 상태는 다르게 처리할 때만 같은 이벤트를 덮어쓰고(`Idle`·후딜 상태의 즉시 가드, `Roll` 중 버퍼링), 무기 스크립트는 휘두르기 상태에 입력 핸들러를 따로 두지 않는다. 상태 핸들러와 `update` 는 `Player.loom` 의 입력 함수(`TryAttack`·`TrySkill`·`GuardNow`·`BufferRoll`·버퍼 재시도 `PollBufferedInput` 등)를 부르고, 공격 시작은 덮어쓸 수 있는 `StartAttack()` 을 거친다. 검은 이것을 덮어써 후딜 상태(`Slash1End`·`Slash2End`)의 공격을 다음 타로 잇는다. 근접 휘두르기는 `Swing` 레코드 상수(이동 배율·길이·`PlayerMeleeBox` 인자)를 `MeleeSwing(s)` 에 넘겨 적는다. 공격 쿨타임은 `WeaponCooldownTicks()` 로 `weapons.json` 에서 읽는다
 - **근접 베기 및 풀피 검기**: `facing` 기준 전방 사각형 히트박스(`PlayerMeleeBox`. 연 틱부터 `attack.sweepTicks` 틱 동안 히트스톱이 아닌 틱마다 현재 위치에서 같은 상자를 다시 보고, 같은 스윙(`attackSerial`)에 이미 맞은 적은 건너뛴다. 판정 안의 항아리·해골 더미를 먼저 부수고, 그다음 칼끝이 벽·기둥·잠긴 문에 닿으면 스윙마다 한 번 `Clank` 효과음과 불꽃을 낸다. 구르기·가드로 공격을 끊으면 스윕도 끝난다. 휘두르기 연출의 칼 길이는 마지막 상자의 앞쪽 끝(`attack.range`)을 따른다. 플레이어 무기 스크립트는 `Player.loom`을 상속해 `Data/weapons.json`으로 정의(아래 "무기"); 시작 방 거치대 맞교환 및 1·2층 보스 처치 시 무기 받침대 획득) 범위의 적에게 피해와 넉백(`knockback.swordSpeed`)을 준다. 공격 시 `StandardMode.loom`의 `on PlayerAttack`에서 풀피 또는 패링 카운터 조건을 확인해 넓은 소닉붐 형태의 검기(`FireSwordBeam`)를 발사하며, `attackSerial` 로 같은 스윙의 근접 스윕과 검기가 한 적을 두 번 맞히지 않는다
 - **무기** (`Data/weapons.json`): 항목은 `id`·`name`·`script`(무기 스크립트)·`cooldownTicks`·`atlasCol`(아틀라스 9행 아이콘 칸, 0~15)·`parryWindowBonusTicks`(든 동안 패링 창에 더하는 틱, 유물 보너스와 더한다, 0 이상)다. 무기는 검(`PlayerSword.loom` 3타 콤보), 창(`PlayerSpear.loom` 길고 좁은 찌르기), 활(`PlayerBow.loom` 원거리), 대검(`PlayerGreatsword.loom` 느리고 넓은 한 방, 휘두르는 동안과 회복 구간에 느리게 움직인다), 버클러(`PlayerBuckler.loom` 짧고 빠른 찌르기와 긴 패링 창, 가드할 때 둥근 방패를 든다)다. 활·버클러·대검은 해금 목록에 있다. 시작 방 무기 거치대(1층 시작 방 두 자리)는 들지 않은 해금 무기를 층 시드로 섞은 순서의 앞에서 고른다
 - **가드 유지 및 저스트 패링**: B 를 누른 첫 틱에 `ParryWindowForDecay(parryDecayCount)` 에 유물·무기 보너스(`PlayerParryBonusTicks`)를 더한 틱 길이의 패링 창이 열리고, 연속 입력 시 `guard.parryDecayStepTicks` 씩 `guard.minParryWindowTicks` 까지 줄어든다. 패링에 성공하거나 `guard.parryRecoveryTicks` 동안 재입력 없이 대기하면 기본 창으로 복구된다. 패링 창 뒤 B 를 유지하면 이동 속도가 `guard.moveSpeedScale` 배가 되고 바라보기가 고정되며, 정면(`guard.frontDotMin`) 피격을 피해 없이 막고 플레이어가 밀려난다
 - **패링 리턴 및 투사체 반사**: 근접 공격 패링 시 적에게 넉백·경직(`stunTicks`)과 `Parried` 이벤트를 보내며, 적 투사체 패링 시 진영(`ProjectileFaction::Player`)과 방향을 반전하고 속도(`knockback.reflectedProjectileSpeedScale` 배)·피해(`knockback.reflectedProjectileDamageBonus` 가산)를 높여 되돌린다. 투사체는 벽·기둥·문 타일에 닿으면 소멸한다
 - **적 피격 이벤트**: 체력이 남는 피격은 `Hit(damage)`, 체력을 0 으로 만드는 피격은 `Died` 하나만 보낸다. 적 스크립트는 `on Died` 에서 사망 상태로 가고 `on Hit` 은 경직만 다룬다. `Hit` 을 받지 않는 스크립트(보스)는 일반 피격에 패턴이 끊기지 않는다
 - **플레이어 피격 이벤트**: 적 공격·가드 브레이크·용암·가시 피격은 모두 `World::ApplyPlayerDamage` 를 거쳐 게임 모드와 장착한 유물 스크립트에 `PlayerDamaged` 를 보내고, 체력이 0 이 되면 플레이어 스크립트에 `Died` 를 보낸다. 가드 브레이크는 `GuardBroken` 을 `Died` 보다 먼저 보낸다. 디버그 무적은 이 경로 전체를 막는다
-- **유물 스크립트 수명**: 유물 슬롯마다 유물 스크립트 인스턴스를 하나 둔다. 유물 스크립트는 `enter` 에서 플레이어 플래그·보정치(`PlayerMods`)를 건다. 유물을 빼거나 스크립트를 핫 리로드하면 보정치를 모두 지우고 남은 유물 스크립트를 슬롯 순서대로 다시 띄워 다시 건다
+- **유물 스크립트 수명**: 유물 슬롯마다 유물 스크립트 인스턴스를 하나 둔다. 유물 스크립트는 `enter` 에서 플레이어 플래그·보정치(`PlayerMods`)를 건다. 이벤트만 받는 유물은 상태 없이 스크립트 바로 아래 `on` 만 둔다. 유물을 빼거나 스크립트를 핫 리로드하면 보정치를 모두 지우고 남은 유물 스크립트를 슬롯 순서대로 다시 띄워 다시 건다
 - **이동 충돌**: 한 틱 이동(플레이어 이동·구르기·런지·넉백, 적 넉백)은 반지름 절반 이하 조각으로 나눠 조각마다 축별 충돌을 본다. 막힌 축은 벽 앞까지만 가고 다른 축은 계속 간다. 적 넉백은 그 틱에 막힌 축이 있으면 벽꿍으로 처리한다. 플레이어 걷기·구르기(`MovePlayer`)는 거의 한 축으로 움직이다 모서리에 `kCornerNudgeMax` 이하로 걸려 멈추면 한쪽만 열린 수직 방향으로 같은 속도만큼 미끄러진다(코너 슬라이딩). 대각 입력과 평평한 벽에는 걸지 않는다
 - **층 이동**: 계단과 디버그 층 점프는 같은 경로로 새 층을 만든다. 플레이어 가드·구르기·공격 연출·런지·넉백·가드 브레이크와 입력 버퍼를 비우고 런 상태를 `Playing` 으로 둔다
 - **히트스톱**: 근접 명중·패링 성공·플레이어 피격 시 `hitstopTicks_` 동안 이동·타이머·투사체·`ScriptRuntime::Tick` 을 정지하고(공격·가드 입력 에지는 버퍼에 보관), 틱 종료 후 이어서 진행한다
@@ -108,7 +108,7 @@ Loom과 `loom_runtime` + `game_framework` 위에서 만드는 고전 판타지 �
 - **파란 하트**: 주우면 `Player::shield` 가 1 오르고 `combat.json` `drops.maxShield` 에서 멈춘다. 방어막이 가득 차면 파란 하트는 끌려오지도 주워지지도 않고 그 자리에 남는다. 받는 피해는 방어막에서 먼저 빼고 남은 만큼 체력에서 뺀다(`ApplyPlayerDamage`). 방어막은 층을 넘어가도 남는다
 - **강화 구슬**: 한 번에 하나만 걸리고(`Player::orb`), 새로 주우면 바꿔 건다. 공격 구슬은 `PlayerAttackPower()` 에 `drops.orbAttackBonus` 를 더하고(근접·회전 베기·검기와 `PlayerAttackDamage()` 가 이 값을 쓴다), 속도 구슬은 `PlayerMoveSpeed()` 에 `drops.orbSpeedScale` 을 곱한다. 주운 방이 아닌 방을 클리어하면(`OnRoomCleared`) 꺼진다. 층을 옮기면 주운 방 기록을 지워 그 층의 첫 클리어에 꺼진다
 - **방 클리어 훅** (`OnRoomCleared`): `UnlockDoors` 와 디버그 강제 클리어가 부른다. 게임 모드에 `RoomCleared` 를 알리고 강화 구슬 만료를 본다
-- **스크립트 쪽**: `CombatRoom.loom` 은 노히트 하트를 줄 때 체력이 가득 차 있으면 `SpawnDrop(DropKind.ShieldHeart, ...)` 를 부른다. `Mob.loom` 의 `Dead` 상태는 `_orbDropChance` 확률로 공격·속도 구슬 중 하나를 반반으로 떨어뜨린다(`enemies.json` `fields` 로 적마다 덮어쓴다)
+- **스크립트 쪽**: `Common.loom` 의 `SpawnHeartOrShield(pos)` 는 체력이 가득 차 있으면 `SpawnDrop(DropKind.ShieldHeart, ...)` 를, 아니면 하트를 놓는다. `CombatRoom.loom` 의 방 보상과 `StandardMode.loom` 의 부서지는 오브젝트 하트가 이것을 쓴다. `Mob.loom` 의 `Dead` 상태는 `_orbDropChance` 확률로 공격·속도 구슬 중 하나를 반반으로 떨어뜨린다(`enemies.json` `fields` 로 적마다 덮어쓴다)
 - **HUD**: 빨간 하트 뒤에 방어막만큼 파란 하트를 잇고, 강화 구슬이 걸려 있으면 하트 줄 오른쪽에 그 구슬 아이콘을 띄운다
 
 ### 상점·골드 (`WorldShop.cpp`)
@@ -269,19 +269,24 @@ Loom과 `loom_runtime` + `game_framework` 위에서 만드는 고전 판타지 �
 | `Scripts/Bosses/` | 보스(`Boss` 상속) |
 | `Scripts/Relics/` | 유물(`Relic*`) |
 | `Scripts/Skills/` | 액티브 스킬(`Skill*`) |
-| `Scripts/Rooms/` | 방 연출과 지형(`CombatRoom`·`BossRoom`·`SpikeTrap`) |
+| `Scripts/Rooms/` | 방 연출과 지형(`CombatRoom`, 그것을 상속해 적 스폰·보상만 바꾸는 `BossRoom`, `SpikeTrap`) |
 | `Scripts/Objects/` | 제단과 상인(`Altar`·`CurseAltar`·`Shopkeeper`) |
 | `Scripts/Modes/` | 게임 모드(`StandardMode`) |
 
 ### 공용 스크립트 (`Scripts/Common.loom`, `Scripts/Mob.loom`, `Scripts/Boss.loom`)
 
-일반 적(`Enemy`·`Slime`·`SkeletonArcher`·`SkeletonKnight`·`BogToad`·`SporeMage`·`CinderImp`·`AbyssalWarden`)은 `Mob` 을 상속하고, 보스(`CryptGuardian`·`MireHydra`·`AbyssalLord`)는 `Boss` 를 상속한다. `Mob` 은 피격 경직(`Stagger`)·패링 기절(`Stunned`)·사망(`Dead`) 상태와 `Hit`·`Died`·`Parried` 반응을 갖고, `Boss` 는 `Hit` 을 받지 않으며 페이즈2 진입(`Phase2Intro`)·그로기(`Groggy`/`PillarGroggy`)·사망(`Dead`) 상태를 갖는다. 둘 다 `Dead` 에서 `_goldDrop` 만큼 골드를 떨어뜨린다.
+일반 적(`Enemy`·`Slime`·`SkeletonArcher`·`SkeletonKnight`·`BogToad`·`SporeMage`·`CinderImp`·`AbyssalWarden`)은 `Mob` 을 상속하고, 보스(`CryptGuardian`·`MireHydra`·`AbyssalLord`)는 `Boss` 를 상속한다. 둘 다 `Dead` 에서 `_goldDrop` 만큼 골드를 떨어뜨린다.
+
+- **`Mob`**: 피격 경직(`Stagger`)·패링 기절(`Stunned`)·사망(`Dead`) 상태와 `Hit`·`Died`·`Parried` 반응을 갖는다. `Stunned` 는 `Hit` 을 버려 기절 중에 맞아도 기절이 짧아지지 않는다. 근접 공격 한 바퀴 `MeleeRound(telegraph, range, dmg, unparryable, recovery)`(예고, 한 번 치기, 후딜, `Chase` 복귀)와 거리 맞추기 한 틱 `KeepDistance(near, far)`(가까우면 물러나고 멀면 다가가며 그 사이면 `true`)를 준다
+- **`Boss`**: `Hit` 을 받지 않는다. 골격을 모두 갖고 자손은 패턴 함수만 덮어쓴다. `Phase1` 은 `watch` 로 체력 절반 이하를 지켜보며 `RunPhase1()` 을 돌리다 끊기면 `Phase2Intro`(`_enraged` 를 켜고 페이즈 표시·로그·예고)로 간다. `Phase2` 는 `Phase2Assault()`·`Phase2Barrage()` 두 `track` 을 함께 돌리고 둘 다 끝나면 `_phase2RestTicks` 뒤 다시 돈다. 그로기(`Groggy` 패링, `PillarGroggy` 기둥 충돌)가 끝나면 `_enraged` 면 `Phase2`, 아니면 `Phase1` 로 돌아가고, 그사이 체력이 절반 이하가 됐으면 `Phase1` 의 `watch` 가 곧바로 `Phase2Intro` 로 넘긴다. 공용 필드는 `_dashSpeed`·`_shotSpeed`·`_shotDamage`(탄 피해, 근접·돌진은 `self.Damage`)다
 
 | 함수 | 하는 일 |
 |---|---|
 | `IsWithin(dist, range)` / `IsBeyond(dist, range)` / `IsHalfHp(hp, maxHp)` | 거리·체력 절반 비교 |
-| `Telegraph(ticks)` / `TelegraphUnparryable(ticks)` | 공격 예고 표시를 `ticks` 틱 동안 켰다가 끈다. 끄는 것은 `defer` 라서 도중에 끊겨도 꺼진다 |
-| `ChaseFor(ticks, speed)` / `DashToward(fromPos, speed, ticks, dmg, unparryable)` | 일정 틱 동안 추적(종료/중단 시 `StopMove`) 및 플레이어 방향 돌진 |
+| `Telegraph(ticks, unparryable)` | 공격 예고 표시(`unparryable` 이면 패링 불가)를 `ticks` 틱 동안 켰다가 끈다. 끄는 것은 `defer` 라서 도중에 끊겨도 꺼진다 |
+| `TelegraphedMelee(ticks, range, dmg, unparryable)` | 예고 뒤 근접 판정 한 번 |
+| `ChaseFor(ticks, speed)` / `DashToward(fromPos, speed, ticks, dmg, unparryable)` | 일정 틱 동안 추적 및 플레이어 방향 돌진. 호스트가 추적 속도를 틱마다 지우고 이동 대기(`WaitMoveTo`·`WaitDash`)는 끊길 때 목표를 지우므로 스크립트가 따로 `StopMove` 하지 않는다 |
+| `SpawnHeartOrShield(pos)` | 체력이 가득 차 있으면 파란 하트, 아니면 하트를 놓는다 |
 
 ### 디버그 UI 탭 (`DebugUi.*`)
 

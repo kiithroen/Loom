@@ -1,16 +1,17 @@
 // 활 플레이어: 바라보는 방향으로 화살을 발사한다
 script PlayerBow : Player
 {
+    const int SHOT_TICKS = 10;
+    const float ARROW_SPEED = 192.0;
+
     // 근접 판정 대신 바라보는 방향으로 투사체를 쏜다
     state Attack
     {
         enter
         {
-            SetMoveScale(1.0);
-            SetLockFacing(true);
-            PlayerBeginAttack(WeaponCooldownTicks(), 10);
-            FireProjectile(self.Facing, 192.0, PlayerAttackDamage());
-            wait 10;
+            BeginSwing(1.0, SHOT_TICKS);
+            FireProjectile(self.Facing, ARROW_SPEED, PlayerAttackDamage());
+            wait SHOT_TICKS;
             go Idle;
         }
     }

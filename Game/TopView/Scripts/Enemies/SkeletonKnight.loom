@@ -2,34 +2,29 @@
 script SkeletonKnight : Mob
 {
     float _attackRange = 26.4;
+    float _slashMargin = 8.0;  // 일반 베기 판정 사거리에 더하는 여유
+    float _slamMargin = 9.6;  // 내려찍기 판정 사거리에 더하는 여유
     int _staggerTicks = 0.15s;
     int _stunTicks = 1.2s;
     int _attackIndex = 0;
     object _ally = nil;
 
-    // 사거리 안에 들면 공격 순번에 따라 일반 베기와 내려찍기를 번갈아 쓰고, 밖이면 추적한다
+    // 사거리 안에 들면 공격 순번에 따라 일반 베기와 내려찍기를 번갈아 쓰고(짝수 순번이 일반 베기), 밖이면 추적한다
     initial state Chase
     {
         update
         {
-            float dist = Distance(self.Pos, PlayerPos());
-            if (IsWithin(dist, _attackRange))
+            if (IsWithin(Distance(self.Pos, PlayerPos()), _attackRange))
             {
-                int idx = _attackIndex;
+                bool slam = _attackIndex % 2 == 1;
                 _attackIndex++;
-                if (idx % 2 == 0)
-                {
-                    go NormalSlash;
-                }
-                else
+                if (slam)
                 {
                     go HeavySlam;
                 }
+                go NormalSlash;
             }
-            else
-            {
-                MoveTowardPlayer(self.Speed);
-            }
+            MoveTowardPlayer(self.Speed);
         }
     }
 
@@ -40,11 +35,7 @@ script SkeletonKnight : Mob
 
         enter
         {
-            StopMove();
-            Telegraph(0.55s);
-            MeleeAttack(_attackRange + 8.0, self.Damage, false);
-            wait 0.5s;
-            go Chase;
+            MeleeRound(0.55s, _attackRange + _slashMargin, self.Damage, false, 0.5s);
         }
     }
 
@@ -55,15 +46,11 @@ script SkeletonKnight : Mob
 
         enter
         {
-            StopMove();
             if (_ally.IsAlive)
             {
                 _ally.Send("SyncShot");
             }
-            TelegraphUnparryable(0.75s);
-            MeleeAttack(_attackRange + 9.6, self.Damage + 1, true);
-            wait 0.65s;
-            go Chase;
+            MeleeRound(0.75s, _attackRange + _slamMargin, self.Damage + 1, true, 0.65s);
         }
     }
 }

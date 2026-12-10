@@ -18,8 +18,6 @@ script CurseAltar
             Ask();
             go Idle;
         }
-
-        on Offer() { }
     }
 
     void Ask()
@@ -31,8 +29,9 @@ script CurseAltar
             return;
         }
         WaitSay("Blood Altar", "Bleed {0} heart into the stone, and it will give you a gift. The heart will not return.", cost);
+        // 선택지 자리가 곧 CurseChoice 값이다. "Leave"(마지막 자리)와 밀려난 질문(-1)은 그냥 떠난다
         int choice = WaitChoose(CurseOfferLabel(CurseChoice.Relic), CurseOfferLabel(CurseChoice.Gold), "Leave");
-        if (choice < 0 || choice == 2)
+        if (choice != CurseChoice.Relic && choice != CurseChoice.Gold)
         {
             return;
         }

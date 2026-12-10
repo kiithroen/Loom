@@ -5,22 +5,14 @@ script SkeletonArcher : Mob
     float _shootRange = 112.0;
     float _arrowSpeed = 89.6;
     int _burstCount = 1;
+    int _burstGapTicks = 0.18s;
 
     // 거리 맞추기: 너무 가까우면 물러나고 멀면 다가가 사거리 안에서 조준 상태로 전환한다
     initial state Chase
     {
         update
         {
-            float dist = Distance(self.Pos, PlayerPos());
-            if (IsWithin(dist, _retreatRange))
-            {
-                MoveDir(self.Pos - PlayerPos(), self.Speed);
-            }
-            else if (IsBeyond(dist, _shootRange))
-            {
-                MoveTowardPlayer(self.Speed);
-            }
-            else
+            if (KeepDistance(_retreatRange, _shootRange))
             {
                 go Aim;
             }
@@ -38,14 +30,13 @@ script SkeletonArcher : Mob
     {
         enter
         {
-            StopMove();
-            Telegraph(0.55s);
+            Telegraph(0.55s, false);
             for (int i = 0; i < _burstCount; i++)
             {
                 FireProjectile(PlayerPos() - self.Pos, _arrowSpeed, self.Damage);
                 if (i + 1 < _burstCount)
                 {
-                    wait 0.18s;
+                    wait _burstGapTicks;
                 }
             }
             wait 0.65s;

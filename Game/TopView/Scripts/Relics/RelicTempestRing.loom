@@ -1,18 +1,18 @@
-// 폭풍의 반지: 근접 공격 3회마다 전방으로 검기를 발사한다
+// 폭풍의 반지: 근접 공격 _attacksPerBeam 회마다 전방으로 검기를 발사한다
 script RelicTempestRing
 {
+    int _attacksPerBeam = 3;
+    float _beamSpeed = 176.0;
+    int _beamDamage = 1;
     int _attackCount = 0;
 
-    initial state Active
+    on PlayerAttack
     {
-        on PlayerAttack
+        _attackCount++;
+        if (_attackCount >= _attacksPerBeam)
         {
-            _attackCount++;
-            if (_attackCount >= 3)
-            {
-                _attackCount = 0;
-                FirePlayerProjectile(PlayerPos(), PlayerFacing(), 176.0, 1);
-            }
+            _attackCount = 0;
+            FirePlayerProjectile(PlayerPos(), PlayerFacing(), _beamSpeed, _beamDamage);
         }
     }
 }

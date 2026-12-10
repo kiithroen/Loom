@@ -1,20 +1,20 @@
 // 대검 플레이어: 느리고 넓은 한 방 베기. 휘두르는 동안과 뒤의 회복 구간에는 천천히 움직인다. 휘두른 뒤 A 를 누르고 있으면 차지로 간다
 script PlayerGreatsword : Player
 {
+    const Swing CLEAVE = {
+        moveScale = 0.45, ticks = 12, forwardOffset = 7.2, range = 24.0, halfWidth = 20.8,
+        damageBonus = 1, knockbackScale = 1.6, lungeTicks = 6, lungeSpeed = 96.0
+    };
+    const float RECOVER_MOVE_SCALE = 0.6;
+    const int RECOVER_TICKS = 10;
+
     // 판정 상자가 넓고 길며 피해와 넉백이 크다. 콤보 없이 한 번 벤다
     state Attack
     {
         enter
         {
-            SetMoveScale(0.45);
-            SetLockFacing(true);
-            PlayerBeginAttack(WeaponCooldownTicks(), 12);
-            PlayerMeleeBox(7.2, 24.0, 20.8, 1, 1.6, 6, 96.0);
-            wait 12;
-            if (IsAttackHeld())
-            {
-                go Charge;
-            }
+            MeleeSwing(CLEAVE);
+            ChargeIfHeld();
             go Recover;
         }
     }
@@ -24,10 +24,7 @@ script PlayerGreatsword : Player
     {
         enter
         {
-            SetMoveScale(0.6);
-            SetLockFacing(false);
-            wait 10;
-            go Idle;
+            Recovery(RECOVER_MOVE_SCALE, RECOVER_TICKS);
         }
     }
 }

@@ -2,7 +2,10 @@
 script Slime : Mob
 {
     float _attackRange = 21.6;
+    float _reachMargin = 4.8;  // 사거리에 들어와 박치기할 때 판정 사거리에 더하는 여유
     int _telegraphTicks = 0.4s;
+    int _recoveryTicks = 0.45s;
+    int _chaseTicks = 0.3s;
     int _restTicks = 0.2s;
     int _staggerTicks = 0.2s;
     int _stunTicks = 0.9s;
@@ -14,31 +17,26 @@ script Slime : Mob
         {
             while (true)
             {
-                ChaseFor(0.3s, self.Speed);
+                ChaseFor(_chaseTicks, self.Speed);
                 wait _restTicks;
             }
         }
 
         update
         {
-            float dist = Distance(self.Pos, PlayerPos());
-            if (IsWithin(dist, _attackRange))
+            if (IsWithin(Distance(self.Pos, PlayerPos()), _attackRange))
             {
                 go Attack;
             }
         }
     }
 
-    // 예고 뒤 즉시 판정하는 패링 가능한 근접 공격. 이동은 멈춘다
+    // 예고 뒤 즉시 판정하는 패링 가능한 근접 공격
     state Attack
     {
         enter
         {
-            StopMove();
-            Telegraph(_telegraphTicks);
-            MeleeAttack(_attackRange + 4.8, self.Damage, false);
-            wait 0.45s;
-            go Chase;
+            MeleeRound(_telegraphTicks, _attackRange + _reachMargin, self.Damage, false, _recoveryTicks);
         }
     }
 }

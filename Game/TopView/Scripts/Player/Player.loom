@@ -1,12 +1,169 @@
-// 플레이어 공통 상태 머신. 무기별 스크립트가 상속해 Attack·콤보 상태를 정의한다
+// 플레이어 공통 상태 머신. 무기별 스크립트가 상속해 Attack 상태(검은 콤보 상태와 StartAttack 까지)를 덮어쓴다
+
+// 근접 휘두르기 한 번. ticks 는 휘두르는 연출·판정 길이(틱)이고, 나머지는 PlayerMeleeBox 인자다
+record Swing
+{
+    float moveScale;
+    int ticks;
+    float forwardOffset;
+    float range;
+    float halfWidth;
+    int damageBonus;
+    float knockbackScale;
+    int lungeTicks;
+    float lungeSpeed;
+}
+
 script Player
 {
+    const int INPUT_BUFFER_TICKS = 8;  // 바로 처리할 수 없는 입력을 버퍼에 남겨 두는 틱 수
+    const float GUARD_MOVE_SCALE = 0.5;
+    const Swing BASIC_SWING = {
+        moveScale = 1.0, ticks = 10, forwardOffset = 7.2, range = 25.6, halfWidth = 14.4,
+        damageBonus = 0, knockbackScale = 1.0, lungeTicks = 4, lungeSpeed = 104.0
+    };
+
     bool _guardHeld = false;
     int _attackBuffer = 0;
     int _rollBuffer = 0;
     int _guardBuffer = 0;
 
-    // 입력 이벤트는 바로 처리할 수 없으면 몇 틱 동안 버퍼에 남겨 두고, update 에서 버퍼가 남은 동안 재시도한다
+    // 이동 배율과 바라보기 고정을 함께 정한다
+    void SetMove(float scale, bool lockFacing)
+    {
+        SetMoveScale(scale);
+        SetLockFacing(lockFacing);
+    }
+
+    // 휘두르기를 연다: 바라보기를 고정하고 무기 쿨타임과 연출 길이 ticks 로 공격을 시작한다
+    void BeginSwing(float moveScale, int ticks)
+    {
+        SetMove(moveScale, true);
+        PlayerBeginAttack(WeaponCooldownTicks(), ticks);
+    }
+
+    // 근접 휘두르기 한 번: 휘두르기를 열고 판정 상자를 연 뒤 다 휘두를 때까지 기다린다
+    void MeleeSwing(Swing s)
+    {
+        BeginSwing(s.moveScale, s.ticks);
+        PlayerMeleeBox(s.forwardOffset, s.range, s.halfWidth, s.damageBonus, s.knockbackScale, s.lungeTicks, s.lungeSpeed);
+        wait s.ticks;
+    }
+
+    // 휘두른 뒤 A 를 누르고 있으면 차지로 간다
+    void ChargeIfHeld()
+    {
+        if (IsAttackHeld())
+        {
+            go Charge;
+        }
+    }
+
+    // 후딜 구간: 바라보기를 풀고 ticks 동안 머문 뒤 Idle 로 돌아간다. 그동안의 입력은 그 상태의 핸들러가 받는다
+    void Recovery(float moveScale, int ticks)
+    {
+        SetMove(moveScale, false);
+        wait ticks;
+        go Idle;
+    }
+
+    // 공격을 시작한다. 무기 스크립트가 덮어써 콤보 다음 타로 잇는다
+    void StartAttack()
+    {
+        go Attack;
+    }
+
+    // 공격할 수 있을 때 부른다. 근처 상호작용(줍기·계단·상점)이 있으면 그것을 하고, 없으면 공격을 시작한다
+    void AttackOrInteract()
+    {
+        _attackBuffer = 0;
+        if (!TryPlayerInteract())
+        {
+            StartAttack();
+        }
+    }
+
+    // 공격 입력을 바로 쓸 수 있으면 쓰고, 아니면 버퍼에 남긴다
+    void TryAttack()
+    {
+        if (CanAttack())
+        {
+            AttackOrInteract();
+        }
+        else
+        {
+            _attackBuffer = INPUT_BUFFER_TICKS;
+        }
+    }
+
+    void TrySkill()
+    {
+        if (CanPlayerSkill())
+        {
+            go Skill;
+        }
+    }
+
+    void RollNow()
+    {
+        _rollBuffer = 0;
+        go Roll;
+    }
+
+    void BufferRoll()
+    {
+        _rollBuffer = INPUT_BUFFER_TICKS;
+    }
+
+    void GuardNow()
+    {
+        _guardHeld = true;
+        _guardBuffer = 0;
+        go Guard;
+    }
+
+    void BufferGuard()
+    {
+        _guardHeld = true;
+        _guardBuffer = INPUT_BUFFER_TICKS;
+    }
+
+    // 버퍼에 남은 입력을 지금 쓸 수 있으면 쓴다
+    void RetryRoll()
+    {
+        if (_rollBuffer > 0 && CanRoll())
+        {
+            RollNow();
+        }
+    }
+
+    void RetryAttack()
+    {
+        if (_attackBuffer > 0 && CanAttack())
+        {
+            AttackOrInteract();
+        }
+    }
+
+    void RetryGuard()
+    {
+        if (_guardBuffer > 0 && _guardHeld)
+        {
+            _guardBuffer = 0;
+            go Guard;
+        }
+    }
+
+    // 쉬는 상태(Idle·콤보 후딜)의 update: 가드 스태미나를 채우고 버퍼에 남은 구르기·공격·가드를 이 순서로 다시 시도한다
+    void PollBufferedInput()
+    {
+        RegenGuardStamina();
+        RetryRoll();
+        RetryAttack();
+        RetryGuard();
+    }
+
+    // 입력 이벤트는 바로 처리할 수 없으면 몇 틱 동안 버퍼에 남겨 두고, 상태의 update 가 버퍼가 남은 동안 다시 시도한다
     update
     {
         if (_attackBuffer > 0) { _attackBuffer--; }
@@ -17,15 +174,13 @@ script Player
     // 상태가 따로 정하지 않으면 가드 입력은 휘두르기 후반에만 가드로 취소하고, 그 전이면 버퍼에 남긴다
     on GuardDown
     {
-        _guardHeld = true;
         if (CanGuardCancel())
         {
-            _guardBuffer = 0;
-            go Guard;
+            GuardNow();
         }
         else
         {
-            _guardBuffer = 8;
+            BufferGuard();
         }
     }
 
@@ -36,7 +191,7 @@ script Player
 
     on Attack
     {
-        _attackBuffer = 8;
+        _attackBuffer = INPUT_BUFFER_TICKS;
     }
 
     // 상태가 따로 정하지 않으면 구를 수 있을 때 바로 구르고, 아니면 버퍼에 남긴다
@@ -44,12 +199,11 @@ script Player
     {
         if (CanRoll())
         {
-            _rollBuffer = 0;
-            go Roll;
+            RollNow();
         }
         else
         {
-            _rollBuffer = 8;
+            BufferRoll();
         }
     }
 
@@ -77,8 +231,7 @@ script Player
         enter
         {
             EndGuard();
-            SetMoveScale(1.0);
-            SetLockFacing(false);
+            SetMove(1.0, false);
             if (_guardHeld)
             {
                 go Guard;
@@ -87,56 +240,22 @@ script Player
 
         update
         {
-            RegenGuardStamina();
-            if (_rollBuffer > 0 && CanRoll())
-            {
-                _rollBuffer = 0;
-                go Roll;
-            }
-            if (_attackBuffer > 0 && CanAttack())
-            {
-                _attackBuffer = 0;
-                if (!TryPlayerInteract())
-                {
-                    go Attack;
-                }
-            }
-            if (_guardBuffer > 0 && _guardHeld)
-            {
-                _guardBuffer = 0;
-                go Guard;
-            }
-        }
-
-        on Skill
-        {
-            if (CanPlayerSkill())
-            {
-                go Skill;
-            }
+            PollBufferedInput();
         }
 
         on Attack
         {
-            if (CanAttack())
-            {
-                _attackBuffer = 0;
-                if (!TryPlayerInteract())
-                {
-                    go Attack;
-                }
-            }
-            else
-            {
-                _attackBuffer = 8;
-            }
+            TryAttack();
         }
 
         on GuardDown
         {
-            _guardHeld = true;
-            _guardBuffer = 0;
-            go Guard;
+            GuardNow();
+        }
+
+        on Skill
+        {
+            TrySkill();
         }
     }
 
@@ -146,8 +265,7 @@ script Player
         enter
         {
             BeginGuard();
-            SetMoveScale(0.5);
-            SetLockFacing(true);
+            SetMove(GUARD_MOVE_SCALE, true);
         }
 
         exit
@@ -162,19 +280,8 @@ script Player
             {
                 go Idle;
             }
-            if (_rollBuffer > 0 && CanRoll())
-            {
-                _rollBuffer = 0;
-                go Roll;
-            }
-            if (_attackBuffer > 0 && CanAttack())
-            {
-                _attackBuffer = 0;
-                if (!TryPlayerInteract())
-                {
-                    go Attack;
-                }
-            }
+            RetryRoll();
+            RetryAttack();
         }
 
         on GuardUp
@@ -191,26 +298,12 @@ script Player
 
         on Attack
         {
-            if (CanAttack())
-            {
-                _attackBuffer = 0;
-                if (!TryPlayerInteract())
-                {
-                    go Attack;
-                }
-            }
-            else
-            {
-                _attackBuffer = 8;
-            }
+            TryAttack();
         }
 
         on Skill
         {
-            if (CanPlayerSkill())
-            {
-                go Skill;
-            }
+            TrySkill();
         }
     }
 
@@ -219,11 +312,7 @@ script Player
     {
         enter
         {
-            SetMoveScale(1.0);
-            SetLockFacing(true);
-            PlayerBeginAttack(WeaponCooldownTicks(), 10);
-            PlayerMeleeBox(7.2, 25.6, 14.4, 0, 1.0, 4, 104.0);
-            wait 10;
+            MeleeSwing(BASIC_SWING);
             go Idle;
         }
     }
@@ -253,31 +342,18 @@ script Player
                 }
                 go Idle;
             }
-            if (_rollBuffer > 0 && CanRoll())
-            {
-                _rollBuffer = 0;
-                go Roll;
-            }
-            if (_guardBuffer > 0 && _guardHeld)
-            {
-                _guardBuffer = 0;
-                go Guard;
-            }
+            RetryRoll();
+            RetryGuard();
         }
 
         on GuardDown
         {
-            _guardHeld = true;
-            _guardBuffer = 0;
-            go Guard;
+            GuardNow();
         }
 
         on Skill
         {
-            if (CanPlayerSkill())
-            {
-                go Skill;
-            }
+            TrySkill();
         }
     }
 
@@ -286,47 +362,42 @@ script Player
     {
         enter
         {
-            SetMoveScale(0.0);
-            SetLockFacing(true);
+            SetMove(0.0, true);
             WaitSpinAttack();
             go Idle;
         }
 
         on Roll
         {
-            _rollBuffer = 8;
+            BufferRoll();
         }
 
         on GuardDown
         {
-            _guardHeld = true;
-            _guardBuffer = 8;
+            BufferGuard();
         }
     }
 
-    // 구르기. 이동 입력은 호스트가 구르기 속도로 대신 처리하고, 도중 입력은 버퍼에 쌓아 두었다가 끝난 뒤 쓴다
+    // 구르기. 이동 입력은 호스트가 구르기 속도로 대신 처리하고, 도중의 구르기·가드 입력은 버퍼에 쌓아 두었다가 끝난 뒤 쓴다
     state Roll
     {
         enter
         {
-            SetMoveScale(0.0);
-            SetLockFacing(true);
+            SetMove(0.0, true);
             BeginRoll();
             defer EndRoll();
             WaitRoll();
             go Idle;
         }
 
-        // 구르는 동안 구르기·가드 입력은 바로 쓰지 않고 버퍼에 남긴다
         on Roll
         {
-            _rollBuffer = 8;
+            BufferRoll();
         }
 
         on GuardDown
         {
-            _guardHeld = true;
-            _guardBuffer = 8;
+            BufferGuard();
         }
     }
 
@@ -339,16 +410,15 @@ script Player
         }
     }
 
-    // 가드 스태미나가 바닥나 가드가 깨진 상태. 경직이 끝날 때까지 공격·구르기·스킬 입력을 무시한다
+    // 가드 스태미나가 바닥나 가드가 깨진 상태. 경직이 끝날 때까지 공격·구르기 입력을 버리고, 스킬 입력은 받는 핸들러가 없어 버려진다
     state GuardBreak
     {
-        ignore Attack, Roll, Skill;
+        ignore Attack, Roll;
 
         enter
         {
             EndGuard();
-            SetMoveScale(0.0);
-            SetLockFacing(true);
+            SetMove(0.0, true);
             WaitGuardBreak();
             go Idle;
         }
@@ -361,14 +431,13 @@ script Player
 
     state Dead
     {
-        ignore Attack, GuardDown, GuardUp, Roll, Skill, GuardBroken, Died, ResetState;
+        ignore Attack, GuardDown, GuardUp, Roll, GuardBroken, Died, ResetState;
 
         enter
         {
             SetDead();
             EndGuard();
-            SetMoveScale(0.0);
-            SetLockFacing(true);
+            SetMove(0.0, true);
         }
     }
 }

@@ -1,41 +1,50 @@
-// 전투 방 진입 시 문을 잠그고 적을 스폰한 뒤 전멸 시 문을 열고 보상을 생성한다
+// 전투 방 진입 시 문을 잠그고 적을 스폰한 뒤 전멸 시 문을 열고 보상을 놓는다. 보스 방(BossRoom)이 상속해 스폰과 보상만 바꾼다
 script CombatRoom
 {
+    const int RELIC_CHOICES = 2;  // 보상 방에 놓는 유물 받침대 수(택1)
+
+    int _spawnDelayTicks = 0.25s;  // 문을 잠근 뒤 적을 부르기까지
+    int _clearDelayTicks = 0.2s;  // 전멸한 뒤 문을 열기까지
+    float _damagedHeartChance = 0.5;  // 이 방에서 맞았어도 하트를 놓을 확률. 노히트면 반드시 놓는다
+
+    void SpawnEnemies()
+    {
+        SpawnRoomEnemies();
+    }
+
+    // 보상 방이면 유물 택1 받침대를, 아니면 하트(체력이 가득 차 있으면 파란 하트)를 방 가운데에 놓는다
+    void GrantReward()
+    {
+        if (IsRewardRoom())
+        {
+            SpawnRelicChoice(RELIC_CHOICES);
+        }
+        else if (!WasRoomDamaged() || RandomChance(_damagedHeartChance))
+        {
+            SpawnHeartOrShield(RoomCenter());
+        }
+    }
+
     initial state Intro
     {
         enter
         {
             LockDoors();
-            wait 0.25s;
-            SpawnRoomEnemies();
+            wait _spawnDelayTicks;
+            SpawnEnemies();
             go Active;
         }
     }
 
-    // 모든 적이 처치될 때까지 대기한 뒤 문을 해제하고 보상을 생성한다
+    // 모든 적이 처치될 때까지 대기한 뒤 문을 해제하고 보상을 놓는다
     state Active
     {
         enter
         {
             wait until AliveEnemyCount() == 0;
-            wait 0.2s;
+            wait _clearDelayTicks;
             UnlockDoors();
-            if (IsRewardRoom())
-            {
-                SpawnRelicChoice(2);
-            }
-            else if (!WasRoomDamaged() || RandomChance(0.5))
-            {
-                // 체력이 가득 차 있으면 하트 대신 파란 하트(방어막)를 놓는다
-                if (PlayerHp() >= PlayerMaxHp())
-                {
-                    SpawnDrop(DropKind.ShieldHeart, RoomCenter());
-                }
-                else
-                {
-                    SpawnHeart(RoomCenter());
-                }
-            }
+            GrantReward();
             go Cleared;
         }
     }

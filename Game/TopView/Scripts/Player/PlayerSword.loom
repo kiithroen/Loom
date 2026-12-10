@@ -1,6 +1,31 @@
-// 검 플레이어: 3타 콤보(1·2타 일반 베기, 3타 넓은 강타). 휘두른 뒤 A 를 누르고 있으면 차지(Player.Charge)로 간다
+// 검 플레이어: 3타 콤보(1·2타 일반 베기, 3타 넓은 강타). 휘두른 뒤 A 를 누르고 있으면 차지(Player.Charge)로 간다.
+// 상태 이름(Slash1·Slash1End·Slash2·Slash2End·Slash3)은 테스트가 본다
 script PlayerSword : Player
 {
+    const int COMBO_WINDOW_TICKS = 35;  // 후딜 구간 길이. 이 안에 누르면 다음 타로 잇는다
+    const Swing LIGHT_SLASH = {
+        moveScale = 1.0, ticks = 10, forwardOffset = 7.2, range = 16.0, halfWidth = 16.0,
+        damageBonus = 0, knockbackScale = 1.0, lungeTicks = 4, lungeSpeed = 104.0
+    };
+    const Swing HEAVY_SLASH = {
+        moveScale = 1.0, ticks = 10, forwardOffset = 7.2, range = 19.2, halfWidth = 16.0,
+        damageBonus = 1, knockbackScale = 1.35, lungeTicks = 5, lungeSpeed = 120.0
+    };
+
+    // 후딜 구간에 누르면 다음 타로 잇고, 그 밖에서는 1타부터 시작한다
+    void StartAttack()
+    {
+        if (state == Slash1End)
+        {
+            go Slash2;
+        }
+        if (state == Slash2End)
+        {
+            go Slash3;
+        }
+        go Attack;
+    }
+
     // 콤보 진입점. 항상 1타부터 시작한다
     state Attack
     {
@@ -15,82 +40,38 @@ script PlayerSword : Player
     {
         enter
         {
-            SetMoveScale(1.0);
-            SetLockFacing(true);
-            PlayerBeginAttack(WeaponCooldownTicks(), 10);
-            PlayerMeleeBox(7.2, 16.0, 16.0, 0, 1.0, 4, 104.0);
-            wait 10;
-            if (IsAttackHeld())
-            {
-                go Charge;
-            }
+            MeleeSwing(LIGHT_SLASH);
+            ChargeIfHeld();
             go Slash1End;
         }
     }
 
-    // 1타 후딜. 이 구간에 공격 입력이 들어오면 2타로 이어지고, 입력이 없으면 끝나서 Idle 로 돌아간다
+    // 1타 후딜. 이 구간에 공격 입력이 들어오면 2타로 이어지고(StartAttack), 입력이 없으면 끝나서 Idle 로 돌아간다
     state Slash1End
     {
         enter
         {
-            SetMoveScale(1.0);
-            SetLockFacing(false);
-            wait 35;
-            go Idle;
+            Recovery(1.0, COMBO_WINDOW_TICKS);
         }
 
         update
         {
-            RegenGuardStamina();
-            if (_rollBuffer > 0 && CanRoll())
-            {
-                _rollBuffer = 0;
-                go Roll;
-            }
-            if (_attackBuffer > 0 && CanAttack())
-            {
-                _attackBuffer = 0;
-                if (!TryPlayerInteract())
-                {
-                    go Slash2;
-                }
-            }
-            if (_guardBuffer > 0 && _guardHeld)
-            {
-                _guardBuffer = 0;
-                go Guard;
-            }
+            PollBufferedInput();
         }
 
         on Attack
         {
-            if (CanAttack())
-            {
-                _attackBuffer = 0;
-                if (!TryPlayerInteract())
-                {
-                    go Slash2;
-                }
-            }
-            else
-            {
-                _attackBuffer = 8;
-            }
+            TryAttack();
         }
 
         on GuardDown
         {
-            _guardHeld = true;
-            _guardBuffer = 0;
-            go Guard;
+            GuardNow();
         }
 
         on Skill
         {
-            if (CanPlayerSkill())
-            {
-                go Skill;
-            }
+            TrySkill();
         }
     }
 
@@ -99,82 +80,38 @@ script PlayerSword : Player
     {
         enter
         {
-            SetMoveScale(1.0);
-            SetLockFacing(true);
-            PlayerBeginAttack(WeaponCooldownTicks(), 10);
-            PlayerMeleeBox(7.2, 16.0, 16.0, 0, 1.0, 4, 104.0);
-            wait 10;
-            if (IsAttackHeld())
-            {
-                go Charge;
-            }
+            MeleeSwing(LIGHT_SLASH);
+            ChargeIfHeld();
             go Slash2End;
         }
     }
 
-    // 2타 후딜. 공격 입력이 들어오면 3타로 이어진다
+    // 2타 후딜. 공격 입력이 들어오면 3타로 이어진다(StartAttack)
     state Slash2End
     {
         enter
         {
-            SetMoveScale(1.0);
-            SetLockFacing(false);
-            wait 35;
-            go Idle;
+            Recovery(1.0, COMBO_WINDOW_TICKS);
         }
 
         update
         {
-            RegenGuardStamina();
-            if (_rollBuffer > 0 && CanRoll())
-            {
-                _rollBuffer = 0;
-                go Roll;
-            }
-            if (_attackBuffer > 0 && CanAttack())
-            {
-                _attackBuffer = 0;
-                if (!TryPlayerInteract())
-                {
-                    go Slash3;
-                }
-            }
-            if (_guardBuffer > 0 && _guardHeld)
-            {
-                _guardBuffer = 0;
-                go Guard;
-            }
+            PollBufferedInput();
         }
 
         on Attack
         {
-            if (CanAttack())
-            {
-                _attackBuffer = 0;
-                if (!TryPlayerInteract())
-                {
-                    go Slash3;
-                }
-            }
-            else
-            {
-                _attackBuffer = 8;
-            }
+            TryAttack();
         }
 
         on GuardDown
         {
-            _guardHeld = true;
-            _guardBuffer = 0;
-            go Guard;
+            GuardNow();
         }
 
         on Skill
         {
-            if (CanPlayerSkill())
-            {
-                go Skill;
-            }
+            TrySkill();
         }
     }
 
@@ -183,15 +120,8 @@ script PlayerSword : Player
     {
         enter
         {
-            SetMoveScale(1.0);
-            SetLockFacing(true);
-            PlayerBeginAttack(WeaponCooldownTicks(), 10);
-            PlayerMeleeBox(7.2, 19.2, 16.0, 1, 1.35, 5, 120.0);
-            wait 10;
-            if (IsAttackHeld())
-            {
-                go Charge;
-            }
+            MeleeSwing(HEAVY_SLASH);
+            ChargeIfHeld();
             go Idle;
         }
     }

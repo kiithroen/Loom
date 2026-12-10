@@ -1,24 +1,22 @@
 // 한 번의 패턴 동작 종류
 enum Move { Melee, Spread, Dash }
 
-// 패턴 한 단계의 데이터. rangeOrSpread 는 Melee 면 사거리(px), Spread 면 부채꼴 각도(도)다. speed 는 px/s 다.
-// chaseTicks 는 예고 전에 쫓아가는 시간, recoveryTicks 는 동작 뒤 후딜이다
+// 패턴 한 단계의 데이터. rangeOrSpread 는 Melee 면 사거리(px), Spread 면 부채꼴 각도(도)다.
+// chaseTicks 는 예고 전에 쫓아가는 시간, recoveryTicks 는 동작 뒤 후딜이다. 속도·피해는 보스 필드와 self.Damage 를 쓴다(RunStep)
 record Step {
     Move move;
     int chaseTicks;
     int telegraphTicks;
     float rangeOrSpread;
     int count;
-    float speed;
-    int damage;
     int recoveryTicks;
 }
 
 // 1페이즈 패턴표: [0] 근접, [1] 부채꼴 탄, [2] 돌진
 const Step[] PHASE1 = {
-    { move = Move.Melee,  chaseTicks = 24, telegraphTicks = 0.55s, rangeOrSpread = 36.8, count = 0, speed = 0.0, damage = 2, recoveryTicks = 0.4s  },
-    { move = Move.Spread, chaseTicks = 0,  telegraphTicks = 0.5s,  rangeOrSpread = 22.0, count = 3, speed = 86.4, damage = 1, recoveryTicks = 0.45s },
-    { move = Move.Dash,   chaseTicks = 0,  telegraphTicks = 0.5s,  rangeOrSpread = 0.0,  count = 0, speed = 108.8, damage = 2, recoveryTicks = 0.5s  },
+    { move = Move.Melee,  chaseTicks = 0.4s, telegraphTicks = 0.55s, rangeOrSpread = 36.8, count = 0, recoveryTicks = 0.4s  },
+    { move = Move.Spread, chaseTicks = 0,    telegraphTicks = 0.5s,  rangeOrSpread = 22.0, count = 3, recoveryTicks = 0.45s },
+    { move = Move.Dash,   chaseTicks = 0,    telegraphTicks = 0.5s,  rangeOrSpread = 0.0,  count = 0, recoveryTicks = 0.5s  },
 };
 
 // 1층 보스(지하묘지 수호자): 2페이즈 구성과 패링 그로기를 갖는다
@@ -27,9 +25,11 @@ script CryptGuardian : Boss
     string _enrageMsg = "Crypt Guardian enrages!";
     string _staggerMsg = "Crypt Guardian staggered!";
     string _pillarCrashMsg = "Crypt Guardian crashed into a pillar!";
-    float _dashSpeed = 108.8;
     int _dashTicks = 0.35s;
-    float _arrowSpeed = 86.4;
+    float _meleeRange = 41.6;  // 이보다 가까우면 근접 베기(MAX_CONSECUTIVE_MELEE 번 연속까지)
+    float _spreadRange = 83.2;  // 이보다 가까우면 부채꼴 탄과 돌진 중 무작위, 멀면 돌진
+
+    const int MAX_CONSECUTIVE_MELEE = 2;
 
     // 패턴 한 단계 실행: 필요하면 추적, 예고, 동작 종류별 공격, 후딜 순서다
     void RunStep(Step s)
@@ -38,103 +38,66 @@ script CryptGuardian : Boss
         {
             ChaseFor(s.chaseTicks, self.Speed);
         }
-        Telegraph(s.telegraphTicks);
+        Telegraph(s.telegraphTicks, false);
         switch (s.move)
         {
             case Move.Melee:
-                MeleeAttack(s.rangeOrSpread, s.damage, false);
+                MeleeAttack(s.rangeOrSpread, self.Damage, false);
                 break;
             case Move.Spread:
-                FireSpread(PlayerPos() - self.Pos, s.count, s.rangeOrSpread, s.speed, s.damage);
+                FireSpread(PlayerPos() - self.Pos, s.count, s.rangeOrSpread, _shotSpeed, _shotDamage);
                 break;
             case Move.Dash:
-                DashToward(self.Pos, s.speed, _dashTicks, s.damage, false);
+                DashToward(self.Pos, _dashSpeed, _dashTicks, self.Damage, false);
                 break;
         }
         wait s.recoveryTicks;
     }
 
-    // 1페이즈: 거리 기반 분기(전부 Normal 예고), 근접 2회 연속 시 강제 원거리/돌진 전환
-    initial state Phase1
+    // 1페이즈: 거리 기반 분기(전부 Normal 예고). 근접이 연속으로 차면 부채꼴 탄·돌진으로 바꾼다
+    void RunPhase1()
     {
-        enter
+        int consecutiveMelee = 0;
+        while (true)
         {
-            SetBossPhase(1);
-            int consecutiveMelee = 0;
-            watch (IsHalfHp(self.Hp, self.MaxHp))
+            float dist = Distance(self.Pos, PlayerPos());
+            if (dist < _meleeRange && consecutiveMelee < MAX_CONSECUTIVE_MELEE)
             {
-                while (true)
-                {
-                    float dist = Distance(self.Pos, PlayerPos());
-                    if (dist < 41.6)
-                    {
-                        if (consecutiveMelee < 2)
-                        {
-                            RunStep(PHASE1[0]);
-                            consecutiveMelee++;
-                        }
-                        else
-                        {
-                            int pick = RandomInt(0, 1);
-                            RunStep(PHASE1[1 + pick]);
-                            consecutiveMelee = 0;
-                        }
-                    }
-                    else if (dist < 83.2)
-                    {
-                        int pick = RandomInt(0, 1);
-                        RunStep(PHASE1[1 + pick]);
-                        consecutiveMelee = 0;
-                    }
-                    else
-                    {
-                        RunStep(PHASE1[2]);
-                        consecutiveMelee = 0;
-                    }
-                }
+                RunStep(PHASE1[0]);
+                consecutiveMelee++;
             }
             else
             {
-                go Phase2Intro;
+                if (dist < _spreadRange)
+                {
+                    RunStep(PHASE1[1 + RandomInt(0, 1)]);
+                }
+                else
+                {
+                    RunStep(PHASE1[2]);
+                }
+                consecutiveMelee = 0;
             }
-        }
-
-        exit
-        {
-            StopMove();
         }
     }
 
-    // 2페이즈: 병렬 track 으로 돌진·근접 압박과 부채꼴 탄막 견제를 동시에 수행한다
-    state Phase2
+    // 2페이즈 압박 트랙: 추적 뒤 패링 불가 돌진, 이어서 근접 베기
+    void Phase2Assault()
     {
-        enter
-        {
-            SetBossPhase(2);
-            track
-            {
-                ChaseFor(18, self.Speed + 6.4);
-                TelegraphUnparryable(0.45s);
-                DashToward(self.Pos, _dashSpeed + 12.8, _dashTicks, self.Damage, true);
-                wait 0.25s;
+        ChaseFor(0.3s, self.Speed + 6.4);
+        Telegraph(0.45s, true);
+        DashToward(self.Pos, _dashSpeed + 12.8, _dashTicks, self.Damage, true);
+        wait 0.25s;
 
-                Telegraph(0.4s);
-                MeleeAttack(38.4, self.Damage, false);
-            }
-            track
-            {
-                wait 0.45s;
-                FireSpread(PlayerPos() - self.Pos, 5, 18.0, _arrowSpeed + 9.6, 1);
-                wait 0.85s;
-                FireSpread(PlayerPos() - self.Pos, 4, 24.0, _arrowSpeed + 9.6, 1);
-            }
-            wait 0.35s;
-            go Phase2;
-        }
+        TelegraphedMelee(0.4s, 38.4, self.Damage, false);
+    }
 
-        exit
-        {
-            StopMove();
-        }
+    // 2페이즈 견제 트랙: 부채꼴 탄막 두 번
+    void Phase2Barrage()
+    {
+        wait 0.45s;
+        FireSpread(PlayerPos() - self.Pos, 5, 18.0, _shotSpeed + 9.6, _shotDamage);
+        wait 0.85s;
+        FireSpread(PlayerPos() - self.Pos, 4, 24.0, _shotSpeed + 9.6, _shotDamage);
     }
 }

@@ -1,14 +1,19 @@
 // 돌진 베기 스킬: 바라보는 방향으로 빠르게 돌진한 뒤 주변을 벤다
 script SkillDashStrike
 {
+    float _dashDist = 35.2;
+    int _strikeDelayTicks = 2;  // 돌진을 시작하고 베기까지
+    float _radius = 28.8;
+    int _damage = 2;
+    float _knockbackSpeed = 128.0;
+
     initial state Cast
     {
         enter
         {
-            vec2 d = PlayerFacing();
-            DashPlayer(d, 35.2);
-            wait 2;
-            PlayerShockwave(28.8, 2, 128.0);
+            DashPlayer(PlayerFacing(), _dashDist);
+            wait _strikeDelayTicks;
+            PlayerShockwave(_radius, _damage, _knockbackSpeed);
         }
     }
 }

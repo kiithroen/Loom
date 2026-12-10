@@ -2,9 +2,11 @@
 script BogToad : Mob
 {
     float _dashSpeed = 99.2;
+    int _dashTicks = 0.3s;
     float _attackRange = 26.4;
-    float _dashRange = 67.2;
+    float _reachMargin = 5.6;  // 사거리에 들어와 물 때 판정 사거리에 더하는 여유
     float _leapMinRange = 35.2;  // 이보다 가까우면 도약하지 않고 걸어서 물기 사거리로 들어간다
+    float _dashRange = 67.2;
     float _leapChance = 0.7;  // 추적에 들어설 때마다 한 번 굴려, 이번 추적에서 도약 거리 띠에 들면 도약할지 정한다
     bool _leapThisChase = false;
 
@@ -29,11 +31,6 @@ script BogToad : Mob
             }
             MoveTowardPlayer(self.Speed);
         }
-
-        exit
-        {
-            StopMove();
-        }
     }
 
     // 패링 가능한 근접 물기
@@ -41,10 +38,7 @@ script BogToad : Mob
     {
         enter
         {
-            Telegraph(0.42s);
-            MeleeAttack(_attackRange + 5.6, self.Damage, false);
-            wait 0.45s;
-            go Chase;
+            MeleeRound(0.42s, _attackRange + _reachMargin, self.Damage, false, 0.45s);
         }
     }
 
@@ -53,8 +47,8 @@ script BogToad : Mob
     {
         enter
         {
-            Telegraph(0.45s);
-            DashToward(self.Pos, _dashSpeed, 0.3s, self.Damage, false);
+            Telegraph(0.45s, false);
+            DashToward(self.Pos, _dashSpeed, _dashTicks, self.Damage, false);
             wait 0.55s;
             go Chase;
         }

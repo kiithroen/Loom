@@ -4,6 +4,8 @@
 // - 방에 들어갈 때마다 새로 만들어지므로 필드는 한 번 머무는 동안만 남는다
 script Shopkeeper
 {
+    const int SHELF_CHOICES = 3;  // 물건 선택지에 늘어놓는 진열대 수. 그다음 자리가 "Never mind" 다
+
     bool _greeted = false;
     bool _toldRumor = false;
     int _browseSlot = 0;
@@ -39,9 +41,6 @@ script Shopkeeper
             WaitSay("Merchant", "Mind the dark down there.");
             go Idle;
         }
-
-        on Talk { }
-        on Browse(int slot) { }
     }
 
     state Browsing
@@ -51,9 +50,6 @@ script Shopkeeper
             Offer(_browseSlot);
             go Idle;
         }
-
-        on Talk { }
-        on Browse(int slot) { }
     }
 
     // "Goodbye" 를 고를 때까지 되풀이한다. 소문은 한 번 들으면 숨긴다
@@ -94,7 +90,7 @@ script Shopkeeper
             return;
         }
         int pick = WaitChoose(ShopItemLabel(0), ShopItemLabel(1), ShopItemLabel(2), "Never mind");
-        if (pick >= 0 && pick < 3)
+        if (pick >= 0 && pick < SHELF_CHOICES)
         {
             Offer(pick);
         }

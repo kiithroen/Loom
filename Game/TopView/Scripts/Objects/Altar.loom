@@ -21,8 +21,6 @@ script Altar
             Ask(_index);
             go Idle;
         }
-
-        on Offer(int index) { }
     }
 
     void Ask(int index)

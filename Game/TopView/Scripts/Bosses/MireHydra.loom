@@ -4,82 +4,56 @@ script MireHydra : Boss
     string _enrageMsg = "Mire Hydra unleashes the bog!";
     string _staggerMsg = "Mire Hydra staggered!";
     string _pillarCrashMsg = "Mire Hydra crashed into a pillar!";
-    float _dashSpeed = 108.8;
-    float _shotSpeed = 86.4;
+    int _dashTicks = 0.35s;
+    float _meleeRange = 40.0;  // 이보다 가까우면 이 사거리로 벤다
+    float _spreadRange = 86.4;  // 이보다 가까우면 부채꼴 탄, 멀면 돌진
+    string _minionId = "Slime";
+    int _minionCap = 3;  // 보스를 포함해 방에 살아 있는 적이 이보다 적을 때만 졸개를 부른다
 
-    // 1페이즈: 거리별로 근접 베기, 부채꼴 탄, 돌진을 고른다. 체력이 절반 이하가 되면 watch 가 끊고 2페이즈 연출로 간다
-    initial state Phase1
+    // 1페이즈: 거리별로 근접 베기, 부채꼴 탄, 돌진을 고른다
+    void RunPhase1()
     {
-        enter
+        while (true)
         {
-            SetBossPhase(1);
-            watch (IsHalfHp(self.Hp, self.MaxHp))
+            float dist = Distance(self.Pos, PlayerPos());
+            if (dist < _meleeRange)
             {
-                while (true)
-                {
-                    float dist = Distance(self.Pos, PlayerPos());
-                    if (dist < 40.0)
-                    {
-                        Telegraph(0.45s);
-                        MeleeAttack(40.0, self.Damage, false);
-                        wait 0.45s;
-                    }
-                    else if (dist < 86.4)
-                    {
-                        Telegraph(0.45s);
-                        FireSpread(PlayerPos() - self.Pos, 4, 20.0, _shotSpeed, 1);
-                        wait 0.55s;
-                    }
-                    else
-                    {
-                        Telegraph(0.48s);
-                        DashToward(self.Pos, _dashSpeed, 0.35s, self.Damage, false);
-                        wait 0.45s;
-                    }
-                }
+                TelegraphedMelee(0.45s, _meleeRange, self.Damage, false);
+                wait 0.45s;
+            }
+            else if (dist < _spreadRange)
+            {
+                Telegraph(0.45s, false);
+                FireSpread(PlayerPos() - self.Pos, 4, 20.0, _shotSpeed, _shotDamage);
+                wait 0.55s;
             }
             else
             {
-                go Phase2Intro;
+                Telegraph(0.48s, false);
+                DashToward(self.Pos, _dashSpeed, _dashTicks, self.Damage, false);
+                wait 0.45s;
             }
-        }
-
-        exit
-        {
-            StopMove();
         }
     }
 
-    // 2페이즈: 두 track 이 동시에 돈다. 한쪽은 추적 후 패링 불가 돌진, 다른 쪽은 전방위 탄막과 졸개 소환(동시 수 제한)이다
-    state Phase2
+    // 2페이즈 돌진 트랙: 추적 후 패링 불가 돌진
+    void Phase2Assault()
     {
-        enter
-        {
-            SetBossPhase(2);
-            track
-            {
-                ChaseFor(16, self.Speed + 6.4);
-                TelegraphUnparryable(0.45s);
-                DashToward(self.Pos, _dashSpeed + 12.8, 0.35s, self.Damage, true);
-                wait 0.35s;
-            }
-            track
-            {
-                wait 0.4s;
-                FireRing(8, _shotSpeed, 1, 0.0);
-                wait 0.8s;
-                if (AliveEnemyCount() < 3)
-                {
-                    SpawnEnemy("Slime", self.Pos);
-                }
-            }
-            wait 0.35s;
-            go Phase2;
-        }
+        ChaseFor(16, self.Speed + 6.4);
+        Telegraph(0.45s, true);
+        DashToward(self.Pos, _dashSpeed + 12.8, _dashTicks, self.Damage, true);
+        wait 0.35s;
+    }
 
-        exit
+    // 2페이즈 탄막 트랙: 전방위 탄막과 졸개 소환(동시 수 제한)
+    void Phase2Barrage()
+    {
+        wait 0.4s;
+        FireRing(8, _shotSpeed, _shotDamage, 0.0);
+        wait 0.8s;
+        if (AliveEnemyCount() < _minionCap)
         {
-            StopMove();
+            SpawnEnemy(_minionId, self.Pos);
         }
     }
 }
