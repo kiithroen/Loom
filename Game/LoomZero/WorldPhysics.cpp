@@ -206,9 +206,11 @@ double World::WallDistance(const Body& body, int side, double reach) const {
         return -1.0;
     }
     const float dir = side < 0 ? -1.0f : 1.0f;
+    const double maxReach = static_cast<double>(CurrentRoom().PixelWidth()) + static_cast<double>(kTileSize);
+    const float x1 = body.x + dir * static_cast<float>(std::min(reach, maxReach));
     const framework::TileGrid grid = Grid();
     framework::TileRayHit hit;
-    if (!framework::RaycastSolid(grid, body.x, body.y, body.x + dir * static_cast<float>(reach), body.y, hit)) {
+    if (!framework::RaycastSolid(grid, body.x, body.y, x1, body.y, hit)) {
         return -1.0;
     }
     if (hit.normalY != 0.0f) {

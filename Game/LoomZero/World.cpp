@@ -605,7 +605,9 @@ void World::SetAbility(Ability ability, bool on) {
 }
 
 bool World::ChipUnlocked(Element element) const {
-    return element != Element::None && (chipsUnlocked_ & (1u << static_cast<uint32_t>(element))) != 0;
+    const int idx = static_cast<int>(element);
+    return element != Element::None && idx > 0 && idx < static_cast<int>(Element::Count) &&
+           (chipsUnlocked_ & (1u << static_cast<uint32_t>(element))) != 0;
 }
 
 bool World::EquipChip(Element element) {

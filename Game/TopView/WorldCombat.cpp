@@ -325,7 +325,7 @@ void World::UpdateProjectiles() {
                             enemy.lastHitAttackId = proj.ignorePlayerAttackId;
                         }
                         DamageEnemy(enemy, proj.damage, proj.vx, proj.vy, data_.combat.swordKnockbackSpeed, data_.combat.swordHitstopTicks);
-                        if (proj.reflected && enemy.isBoss && !enemy.dead) {
+                        if (proj.reflected && enemy.isBoss && !enemy.dead && enemy.hp > 0) {
                             enemy.stunTicks = std::max(enemy.stunTicks, ParryStunTicksOf(enemy));
                             enemy.telegraph = TelegraphKind::None;
                             enemy.move.hasTarget = false;

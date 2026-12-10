@@ -1230,7 +1230,7 @@ const atlas::Sprite* ChipIcon(Element element) {
 // 플레이어 게이지(왼쪽 끝 gaugeX, 위 gaugeY, pips 칸) 바로 아래 가운데에 끼운 속성 칩 아이콘을 kUiScale 배로 그린다. 게이지처럼 반투명 받침을 깐다
 void DrawChipIcon(const SpriteSheet& sheet, Element element, int gaugeX, int gaugeY, int pips) {
     const atlas::Sprite* icon = ChipIcon(element);
-    if (icon == nullptr) {
+    if (icon == nullptr || !sheet.IsLoaded()) {
         return;
     }
     const int w = icon->w * kUiScale;

@@ -35,7 +35,7 @@ script Mob
         float dist = Distance(self.Pos, PlayerPos());
         if (IsWithin(dist, nearRange))
         {
-            MoveDir(self.Pos - PlayerPos(), self.Speed);
+            MoveDir(SafeDir(self.Pos - PlayerPos()), self.Speed);
             return false;
         }
         if (IsBeyond(dist, farRange))

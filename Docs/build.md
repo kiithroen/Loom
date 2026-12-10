@@ -143,6 +143,10 @@ raylib 은 받은 뒤 `Tools/patch_raylib.cmake` 로 고친다(`PATCH_COMMAND`, 
 | `LoomZeroDodgeTests.cpp` | loomzero | 베기와 적 탄(켜진 베기 상자에 겹친 `Normal`·`Hard` 탄이 지워지지 않고 불꽃·소리·히트스톱 없이 그대로 날아가 플레이어를 맞힘)·적 탄 종류(호스트 `Shoot` 의 종류 인자와 범위 밖 값, 표적 설정의 탄 종류)·저스트 대시(적 탄·잡몹 회피와 성공 무적·히트스톱, 창 길이, 창 간격과 성공 무적 중 간격 멈춤, 대시가 끝나면 닫히는 창, 켜고 끄기, 가시는 피하지 못함, 성공 뒤 충전이 생기지 않음) |
 | `LoomZeroChipTests.cpp` | loomzero | 속성 칩(실제 `VoltHunter` 의 보상 칩, 보스 처치로 해금·장착, 차지샷에 실리는 속성과 기억한 차지샷, 일반 샷은 늘 None, 차지샷 명중 불꽃 종류, 다시 시작·문 전환·Reset 에서의 수명, 디버그로 띄운 보스는 보상 없음, 장착·해금 규칙) |
 | `LoomZeroCaptureTests.cpp` | loomzero | 캡처 장면 스크립트(캡처 호스트 매니페스트로 컴파일, 조상 스크립트 제외와 원문에서 조상 찾기, 장면 이름, 고정 방)와 모든 장면을 화면 없이 끝까지 돌린 검사(`Check`). 캡처 도구의 `CaptureScript.cpp` 를 함께 링크한다 |
+| `LoomZeroGimmickTests.cpp` | loomzero | 공용 기믹·움직이는 발판·무너지는 발판 |
+| `LoomZeroBreakTests.cpp` | loomzero | 부서지는 벽·브레이크 게이지·확정 딜 타임 |
+| `LoomZeroMidBossTests.cpp` | loomzero | 대형 벽 포대 중간 보스(`WallCannon`) |
+| `LoomZeroVoltHunterTests.cpp` | loomzero | 전격 사냥꾼 보스 1(`VoltHunter`)·가로 벽 거리(`WallDistance`) |
 | `SurvivorTests.cpp` | survivor | 서바이버 플레이어 이동·적 추적과 밀어내기(크기가 섞인 적을 모든 쌍 계산과 대조)·큰 적의 격자 조회 반경·접촉 피해와 무적·히트박스 관통·재타격·`defer` 정리·처치 보석과 `Killed`·경험치와 레벨·보석 줍기·레벨업 선택·스킬 이벤트·`Bolt`·`Orbit`·`Aura`·패시브 보정치·`Slash` 엇박 트랙·`Firebomb` 병과 불 장판 사슬·`WaitHitboxEnd`·패시브 넷·진화 후보와 갈아 끼우기·진화 스킬 덮어쓰기와 처치 반응·엘리트 예고와 돌진·상자 드랍과 열기·적 탄·종류 표 원거리 공격(멈춰 서기·쿨타임·탄 값)·보스 페이즈·클리어와 다시 시작·웨이브의 엘리트·보스·클리어 순서·게임 스크립트 한 판·핫 리로드 뒤 진행 유지·결정성·무리 목표와 대형·개체 적 속성과 이동·층별 처치 정리·층별 핫 리로드·벤치 시나리오·웨이브의 포위 무리·스크립트 난수 시드(같은 시드로 다시 시작하면 같은 수열, 다른 시드면 다른 수열)·조작 배치 표(샘플 배치와 같은지) |
 
 | 묶음 | 기대 파일 | 출력 |

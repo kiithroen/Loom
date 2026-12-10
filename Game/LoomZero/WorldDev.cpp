@@ -207,7 +207,8 @@ void World::SetRespawnHere() {
 }
 
 void World::SetChipUnlocked(Element element, bool unlocked) {
-    if (element == Element::None) {
+    const int idx = static_cast<int>(element);
+    if (element == Element::None || idx <= 0 || idx >= static_cast<int>(Element::Count)) {
         return;
     }
     const uint32_t bit = 1u << static_cast<uint32_t>(element);

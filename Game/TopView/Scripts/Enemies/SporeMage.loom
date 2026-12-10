@@ -26,7 +26,7 @@ script SporeMage : Mob
         enter
         {
             Telegraph(0.5s, false);
-            FireSpread(PlayerPos() - self.Pos, _shotCount, _spreadDeg, _shotSpeed, self.Damage);
+            FireSpread(SafeDir(PlayerPos() - self.Pos), _shotCount, _spreadDeg, _shotSpeed, self.Damage);
             wait 0.75s;
             go Chase;
         }

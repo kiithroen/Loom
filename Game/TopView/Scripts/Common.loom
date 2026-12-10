@@ -40,10 +40,21 @@ void ChaseFor(int ticks, float speed)
     }
 }
 
+// delta 가 영벡터면 기본 방향(오른쪽)을 돌려준다
+vec2 SafeDir(vec2 delta)
+{
+    vec2 dir = Normalize(delta);
+    if (dir.x == 0.0 && dir.y == 0.0)
+    {
+        return vec2(1.0, 0.0);
+    }
+    return dir;
+}
+
 // fromPos 에서 플레이어 쪽으로 돌진하고 돌진이 끝날 때까지 기다린다
 void DashToward(vec2 fromPos, float speed, int ticks, int damage, bool unparryable)
 {
-    vec2 dir = Normalize(PlayerPos() - fromPos);
+    vec2 dir = SafeDir(PlayerPos() - fromPos);
     WaitDash(dir, speed, ticks, damage, unparryable);
 }
 
