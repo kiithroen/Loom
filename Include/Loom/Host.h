@@ -1,7 +1,12 @@
 #pragma once
 
+#include <array>
+#include <cstddef>
 #include <cstdint>
+#include <cstring>
 #include <functional>
+#include <memory>
+#include <new>
 #include <optional>
 #include <span>
 #include <string>
@@ -92,6 +97,151 @@ struct HostSelf {
     ObjectHandle handle;
 };
 
+// 멈추지 않는 일반 호스트 함수 호출용 경량 구조체. std::function 멤버가 없어 CALLHOST 마다 생성/소멸 비용이 없다
+struct FastHostCall {
+    std::span<const Value> args;
+    Value result;
+    StringPool& strings;
+    int self = -1;
+    ObjectHandle selfHandle;
+};
+
+// SBO 기반 경량 호스트 콜백. std::function 대신 직접 함수 포인터로 호출하며, 64바이트 이하 캡처는 힙 할당 없이 저장한다
+class FastHostCallback {
+public:
+    static constexpr size_t kBufferSize = 64;
+
+    FastHostCallback() = default;
+    ~FastHostCallback() { Reset(); }
+
+    FastHostCallback(const FastHostCallback& other) { CopyFrom(other); }
+    FastHostCallback& operator=(const FastHostCallback& other) {
+        if (this != &other) {
+            Reset();
+            CopyFrom(other);
+        }
+        return *this;
+    }
+
+    FastHostCallback(FastHostCallback&& other) noexcept { MoveFrom(other); }
+    FastHostCallback& operator=(FastHostCallback&& other) noexcept {
+        if (this != &other) {
+            Reset();
+            MoveFrom(other);
+        }
+        return *this;
+    }
+
+    template <typename F>
+        requires(!std::is_same_v<std::decay_t<F>, FastHostCallback>)
+    explicit FastHostCallback(F&& fn) {
+        using Fn = std::decay_t<F>;
+        if constexpr (sizeof(Fn) <= kBufferSize && alignof(Fn) <= alignof(std::max_align_t)) {
+            new (storage_.data()) Fn(std::forward<F>(fn));
+            isInline_ = true;
+            invoke_ = [](const void* storage, FastHostCall& call, std::string& error) -> bool {
+                return (*static_cast<const Fn*>(storage))(call, error);
+            };
+            if constexpr (!std::is_trivially_copyable_v<Fn> || !std::is_trivially_destructible_v<Fn>) {
+                ops_ = [](int op, void* dst, const void* src) {
+                    if (op == 0) {
+                        static_cast<Fn*>(dst)->~Fn();
+                    } else if (op == 1) {
+                        new (dst) Fn(*static_cast<const Fn*>(src));
+                    } else {
+                        new (dst) Fn(std::move(*static_cast<Fn*>(const_cast<void*>(src))));
+                    }
+                };
+            }
+        } else {
+            heap_ = new Fn(std::forward<F>(fn));
+            isInline_ = false;
+            invoke_ = [](const void* storage, FastHostCall& call, std::string& error) -> bool {
+                return (*static_cast<const Fn*>(storage))(call, error);
+            };
+            ops_ = [](int op, void* dst, const void* src) {
+                auto** dstPtr = static_cast<Fn**>(dst);
+                if (op == 0) {
+                    delete *dstPtr;
+                    *dstPtr = nullptr;
+                } else if (op == 1) {
+                    *dstPtr = new Fn(**static_cast<Fn* const*>(src));
+                } else {
+                    *dstPtr = *static_cast<Fn**>(const_cast<void*>(src));
+                }
+            };
+        }
+    }
+
+    explicit operator bool() const { return invoke_ != nullptr; }
+
+    bool operator()(FastHostCall& call, std::string& error) const {
+        return invoke_(isInline_ ? static_cast<const void*>(storage_.data()) : heap_, call, error);
+    }
+
+private:
+    void Reset() {
+        if (!invoke_) {
+            return;
+        }
+        if (ops_) {
+            ops_(0, isInline_ ? static_cast<void*>(storage_.data()) : &heap_, nullptr);
+        }
+        invoke_ = nullptr;
+        ops_ = nullptr;
+        heap_ = nullptr;
+        isInline_ = true;
+    }
+
+    void CopyFrom(const FastHostCallback& other) {
+        if (!other.invoke_) {
+            return;
+        }
+        invoke_ = other.invoke_;
+        ops_ = other.ops_;
+        isInline_ = other.isInline_;
+        if (!ops_) {
+            std::memcpy(storage_.data(), other.storage_.data(), kBufferSize);
+        } else if (isInline_) {
+            ops_(1, storage_.data(), other.storage_.data());
+        } else {
+            ops_(1, &heap_, &other.heap_);
+        }
+    }
+
+    void MoveFrom(FastHostCallback& other) noexcept {
+        if (!other.invoke_) {
+            return;
+        }
+        invoke_ = other.invoke_;
+        ops_ = other.ops_;
+        isInline_ = other.isInline_;
+        if (!ops_) {
+            std::memcpy(storage_.data(), other.storage_.data(), kBufferSize);
+        } else if (isInline_) {
+            ops_(2, storage_.data(), other.storage_.data());
+            other.ops_(0, other.storage_.data(), nullptr);
+        } else {
+            heap_ = other.heap_;
+            other.heap_ = nullptr;
+        }
+        other.invoke_ = nullptr;
+        other.ops_ = nullptr;
+        other.isInline_ = true;
+    }
+
+    using InvokeFn = bool (*)(const void* storage, FastHostCall& call, std::string& error);
+    using OpsFn = void (*)(int op, void* dst, const void* src);
+
+    union {
+        alignas(std::max_align_t) std::array<std::byte, kBufferSize> storage_;
+        void* heap_ = nullptr;
+    };
+    InvokeFn invoke_ = nullptr;
+    OpsFn ops_ = nullptr;
+    bool isInline_ = true;
+};
+
 // 실패하면 오류 메시지를 돌려준다. 그 호출 자리의 런타임 오류가 된다
 using HostCallback = std::function<std::optional<std::string>(HostCall&)>;
 
@@ -123,6 +273,7 @@ struct HostFunction {
     // 스크립트에 보이는 인자의 이름(object 멤버는 받는 쪽을 뺀다). 표시용(매니페스트·편집기)이라 호출 규칙에 끼지 않고 비어 있어도 된다.
     // 등록할 때 이름을 "Clamp(x, lo, hi)" 처럼 적으면 Add 가 나눠 채우고, 수가 인자 수와 다르면 거부한다
     std::vector<std::string> paramNames;
+    FastHostCallback fastCallback;
 };
 
 // C++ 이 스크립트에 거는 함수 목록. 컴파일러는 이름과 타입을 보고(컴파일 타임 검사), VM 은 번호로 부른다
@@ -169,6 +320,7 @@ public:
     // 인자·반환 타입과 가변 인자·멈춤·속성·포맷 인자 여부를 한 줄로 적는다. 바이트코드를 돌릴 호스트가 컴파일한 호스트와 같은지 맞춰 본다
     std::string Signature(int index) const;
     const HostFunction& At(int index) const { return functions_[index]; }
+    const HostFunction* Data() const { return functions_.data(); }
     size_t Size() const { return functions_.size(); }
 
     // 컴파일 타임 호스트 enum 을 등록한다. 스크립트에서 선언 없이 `이름.멤버` 로 읽는다
@@ -349,7 +501,7 @@ Value ToValue(T&& result, StringPool& strings) {
 }
 
 template <typename F, typename Args, bool HasSelf, size_t... I>
-auto Invoke(F& function, const HostCall& call, std::index_sequence<I...>) {
+auto InvokeFast(F& function, const FastHostCall& call, std::index_sequence<I...>) {
     if constexpr (HasSelf) {
         return function(HostSelf{call.self, call.selfHandle},
                         FromValue<std::tuple_element_t<I + 1, Args>>(call.args[I], call.strings)...);
@@ -480,7 +632,20 @@ HostFunction Host::MakeWaitBinding(std::string name, F function) {
         entry.returns = host_detail::TypeOf<std::decay_t<ResultType>>();
     }
     entry.callback = [function = std::move(function)](HostCall& call) mutable -> std::optional<std::string> {
-        auto res = host_detail::Invoke<F, Args, kHasSelf>(function, call, std::make_index_sequence<kParamCount>{});
+        auto res = [&]() {
+            if constexpr (kHasSelf) {
+                return [&]<size_t... I>(std::index_sequence<I...>) {
+                    return function(HostSelf{call.self, call.selfHandle},
+                                    host_detail::FromValue<std::tuple_element_t<I + 1, Args>>(call.args[I],
+                                                                                              call.strings)...);
+                }(std::make_index_sequence<kParamCount>{});
+            } else {
+                return [&]<size_t... I>(std::index_sequence<I...>) {
+                    return function(
+                        host_detail::FromValue<std::tuple_element_t<I, Args>>(call.args[I], call.strings)...);
+                }(std::make_index_sequence<kParamCount>{});
+            }
+        }();
         if (res.error) {
             return std::move(*res.error);
         }
@@ -534,16 +699,18 @@ HostFunction Host::MakeBinding(std::string name, F function) {
     if constexpr (!std::is_void_v<Return>) {
         entry.returns = host_detail::TypeOf<std::decay_t<Return>>();
     }
-    entry.callback = [function = std::move(function)](HostCall& call) mutable -> std::optional<std::string> {
+    entry.fastCallback = FastHostCallback([function = std::move(function)](FastHostCall& call, std::string&) {
         if constexpr (std::is_void_v<Return>) {
-            host_detail::Invoke<F, Args, kHasSelf>(function, call, std::make_index_sequence<kParamCount>{});
+            host_detail::InvokeFast<F, Args, kHasSelf>(const_cast<F&>(function), call,
+                                                       std::make_index_sequence<kParamCount>{});
         } else {
             call.result = host_detail::ToValue(
-                host_detail::Invoke<F, Args, kHasSelf>(function, call, std::make_index_sequence<kParamCount>{}),
+                host_detail::InvokeFast<F, Args, kHasSelf>(const_cast<F&>(function), call,
+                                                           std::make_index_sequence<kParamCount>{}),
                 call.strings);
         }
-        return std::nullopt;
-    };
+        return true;
+    });
     return entry;
 }
 

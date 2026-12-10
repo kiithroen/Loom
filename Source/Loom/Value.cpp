@@ -198,7 +198,7 @@ bool IntEqualsFloat(int64_t i, double d) {
 
 }  // namespace
 
-bool ValuesEqual(const Value& a, const Value& b) {
+bool ValuesEqualSlow(const Value& a, const Value& b) {
     if (a.IsNumber() && b.IsNumber()) {
         if (a.type == ValueType::Int && b.type == ValueType::Int) {
             return a.integer == b.integer;

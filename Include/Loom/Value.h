@@ -175,6 +175,21 @@ std::string ToDisplayString(const Value& value, const StringPool& strings);
 std::string Repr(const Value& value, const StringPool& strings);
 
 // ==. 정수와 실수는 수로 정확히 비교하고(1 == 1.0, 2^53 을 넘는 정수도 정확하다), 종류가 다르면 거짓이다. 문자열은 인터닝 덕에 포인터 비교다
-bool ValuesEqual(const Value& a, const Value& b);
+bool ValuesEqualSlow(const Value& a, const Value& b);
+
+inline bool ValuesEqual(const Value& a, const Value& b) {
+    if (a.type == b.type) {
+        switch (a.type) {
+            case ValueType::Int: return a.integer == b.integer;
+            case ValueType::Float: return a.number == b.number;
+            case ValueType::Bool: return a.boolean == b.boolean;
+            case ValueType::String: return a.stringId == b.stringId;
+            case ValueType::Handle: return a.handle == b.handle;
+            case ValueType::Nil: return true;
+            default: return ValuesEqualSlow(a, b);
+        }
+    }
+    return ValuesEqualSlow(a, b);
+}
 
 }  // namespace loom

@@ -177,12 +177,20 @@ void Track::Reset(const Module& module, int function, std::span<const Value> cap
     watches_.clear();
     defers_.clear();
     budget_ = kDefaultInstructionBudget;
-    hostWait_ = nullptr;
-    hostCancel_ = nullptr;
-    hostWaitName_.clear();
+    if (hostWait_) {
+        hostWait_ = nullptr;
+    }
+    if (hostCancel_) {
+        hostCancel_ = nullptr;
+    }
+    if (!hostWaitName_.empty()) {
+        hostWaitName_.clear();
+    }
     hostResultSlot_ = 0;
     result_ = Value{};
-    error_ = Diagnostic{};
+    if (state_ == TrackState::Failed || !error_.message.empty()) {
+        error_ = Diagnostic{};
+    }
     Enter(module.functions[function].get(), 0);
     std::copy(captured.begin(), captured.end(), stack_.begin());
 }
@@ -192,11 +200,19 @@ void Track::ClearScratch() {
     frames_.clear();
     watches_.clear();
     defers_.clear();
-    hostWait_ = nullptr;
-    hostCancel_ = nullptr;
-    hostWaitName_.clear();
+    if (hostWait_) {
+        hostWait_ = nullptr;
+    }
+    if (hostCancel_) {
+        hostCancel_ = nullptr;
+    }
+    if (!hostWaitName_.empty()) {
+        hostWaitName_.clear();
+    }
     result_ = Value{};
-    error_ = Diagnostic{};
+    if (state_ == TrackState::Failed || !error_.message.empty()) {
+        error_ = Diagnostic{};
+    }
     concatScratch_.clear();
     if (scratchChild_) {
         scratchChild_->ClearScratch();
@@ -436,18 +452,26 @@ TrackState Track::Resume(const Host& host, StringPool& strings) {
     };
     load();
 
+    int64_t budget = budget_;
+    const HostFunction* const hostFns = host.Data();
+    const auto* const functions = module_->functions.data();
+    Value* const fields = owner_.fields ? owner_.fields->data() : nullptr;
+    char* const signals = owner_.signals ? owner_.signals->data() : nullptr;
+    const bool* const checkAlive = (mode_ != TrackMode::Exit && mode_ != TrackMode::Defer) ? owner_.alive : nullptr;
+    std::string hostError;
+
     // 명령 해석 고리. 꺼내고(fetch) → 가르고(decode) → 한다(execute).
     // pc 는 꺼낸 직후 다음 명령을 가리킨다. 점프 거리 sBx 는 그 다음 명령에서부터 잰다
     for (;;) {
         Instruction i = code[pc++];
         // 대기 없는 고리가 호스트를 세우지 못하게 한다. 이 트랙만 오류로 멈추고 다른 트랙은 계속 돈다
-        if (budget_ <= 0) {
+        if (budget <= 0) {
+            budget_ = budget;
             return Fail(pc, "한 틱의 명령 예산을 다 써서 멈췄다");
         }
-        budget_--;
+        budget--;
         Op op = GetOp(i);
         int a = GetA(i);
-        std::optional<std::string> error;
 
         switch (op) {
             case Op::Move: R[a] = R[GetB(i)]; break;
@@ -460,14 +484,24 @@ TrackState Track::Resume(const Host& host, StringPool& strings) {
             case Op::AddI: R[a] = Value::Int(IntAdd(R[GetB(i)].integer, R[GetC(i)].integer)); break;
             case Op::SubI: R[a] = Value::Int(IntSub(R[GetB(i)].integer, R[GetC(i)].integer)); break;
             case Op::MulI: R[a] = Value::Int(IntMul(R[GetB(i)].integer, R[GetC(i)].integer)); break;
-            case Op::DivI:
-            case Op::ModI: {
-                int64_t result = 0;
-                auto divide = op == Op::DivI ? IntDiv : IntMod;
-                error = divide(R[GetB(i)].integer, R[GetC(i)].integer, result);
-                if (!error) {
-                    R[a] = Value::Int(result);
+            case Op::DivI: {
+                int64_t lhs = R[GetB(i)].integer;
+                int64_t rhs = R[GetC(i)].integer;
+                if (rhs == 0) {
+                    budget_ = budget;
+                    return Fail(pc, "정수를 0으로 나눴다");
                 }
+                R[a] = Value::Int(lhs == std::numeric_limits<int64_t>::min() && rhs == -1 ? lhs : lhs / rhs);
+                break;
+            }
+            case Op::ModI: {
+                int64_t lhs = R[GetB(i)].integer;
+                int64_t rhs = R[GetC(i)].integer;
+                if (rhs == 0) {
+                    budget_ = budget;
+                    return Fail(pc, "정수를 0으로 나눴다");
+                }
+                R[a] = Value::Int(rhs == -1 ? 0 : lhs % rhs);
                 break;
             }
             case Op::AddF: R[a] = Value::Float(R[GetB(i)].number + R[GetC(i)].number); break;
@@ -487,7 +521,7 @@ TrackState Track::Resume(const Host& host, StringPool& strings) {
                 R[a] = Value::String(strings.InternDynamic(concatScratch_));
                 break;
             }
-            case Op::NegV: EvaluateUnary(Op::NegV, R[GetB(i)], R[a]); break;
+            case Op::NegV: EvalNegV(R[GetB(i)], R[a]); break;
             case Op::MakeVec2:
                 R[a] = Value::Vec2(static_cast<float>(R[GetB(i)].number), static_cast<float>(R[GetC(i)].number));
                 break;
@@ -579,11 +613,11 @@ TrackState Track::Resume(const Host& host, StringPool& strings) {
                 R[a] = Value::Float(static_cast<double>(c));
                 break;
             }
-            case Op::AddV:
-            case Op::SubV:
-            case Op::MulVS:
-            case Op::DivVS:
-            case Op::MulV: EvaluateBinary(op, R[GetB(i)], R[GetC(i)], R[a]); break;
+            case Op::AddV: EvalAddV(R[GetB(i)], R[GetC(i)], R[a]); break;
+            case Op::SubV: EvalSubV(R[GetB(i)], R[GetC(i)], R[a]); break;
+            case Op::MulVS: EvalMulVS(R[GetB(i)], R[GetC(i)], R[a]); break;
+            case Op::DivVS: EvalDivVS(R[GetB(i)], R[GetC(i)], R[a]); break;
+            case Op::MulV: EvalMulV(R[GetB(i)], R[GetC(i)], R[a]); break;
             case Op::Not: R[a] = Value::Bool(!R[GetB(i)].boolean); break;
             case Op::Eq: R[a] = Value::Bool(ValuesEqual(R[GetB(i)], R[GetC(i)])); break;
             case Op::Ne: R[a] = Value::Bool(!ValuesEqual(R[GetB(i)], R[GetC(i)])); break;
@@ -602,11 +636,11 @@ TrackState Track::Resume(const Host& host, StringPool& strings) {
             case Op::Call: {
                 // 인자는 이미 R[A] 부터 놓여 있다. 그 칸을 불린 함수의 r0 으로 삼아 창을 연다. 인자를 옮기지 않는다
                 if (frames_.size() >= kMaxCallDepth) {
-                    error = std::format("호출이 너무 깊다({}단을 넘는다)", kMaxCallDepth);
-                    break;
+                    budget_ = budget;
+                    return Fail(pc, std::format("호출이 너무 깊다({}단을 넘는다)", kMaxCallDepth));
                 }
                 frames_.back().pc = pc;
-                Enter(module_->functions[GetBx(i)].get(), frames_.back().base + a);
+                Enter(functions[GetBx(i)].get(), frames_.back().base + a);
                 load();
                 continue;
             }
@@ -616,18 +650,33 @@ TrackState Track::Resume(const Host& host, StringPool& strings) {
             case Op::CallHostV: {
                 // 인자 개수가 고정이거나(CALLHOST) 다음 워드에 있다(CALLHOSTV). R[A] 부터 보여 주고 결과는 R[A] 에 둔다.
                 // 호스트 함수는 C++ 함수라 프레임을 쌓지 않는다. 돌아오면 바로 다음 명령이다
-                const HostFunction& function = host.At(GetBx(i));
+                const HostFunction& function = hostFns[GetBx(i)];
                 size_t argc = op == Op::CallHostV ? static_cast<size_t>(code[pc++]) : function.params.size();
+                // 콜백이 이 인스턴스를 Despawn 하면 스케줄러가 그 자리에서 이 트랙의 defer 를 돌린다. 그 오류 스택이 이 자리를 쓴다
+                frames_.back().pc = pc;
+                if (function.fastCallback) {
+                    FastHostCall call{std::span<const Value>(R + a, argc), Value::Nil(), strings, owner_.instance,
+                                      owner_.handle};
+                    if (!function.fastCallback(call, hostError)) {
+                        budget_ = budget;
+                        return Fail(pc, std::move(hostError));
+                    }
+                    if (checkAlive && !*checkAlive) {
+                        budget_ = budget;
+                        return Abandon(pc, host, strings);
+                    }
+                    R[a] = call.result;
+                    break;
+                }
                 HostCall call{std::span<const Value>(R + a, argc), Value::Nil(), strings};
                 call.self = owner_.instance;
                 call.selfHandle = owner_.handle;
-                // 콜백이 이 인스턴스를 Despawn 하면 스케줄러가 그 자리에서 이 트랙의 defer 를 돌린다. 그 오류 스택이 이 자리를 쓴다
-                frames_.back().pc = pc;
-                error = function.callback(call);
-                if (error) {
-                    break;
+                if (std::optional<std::string> error = function.callback(call)) {
+                    budget_ = budget;
+                    return Fail(pc, std::move(*error));
                 }
-                if (OwnerGone()) {
+                if (checkAlive && !*checkAlive) {
+                    budget_ = budget;
                     return Abandon(pc, host, strings);
                 }
                 // 멈추는 호스트 함수: 끝났는지 묻는 함수를 맡아 두고 멈춘다. 끝나면 스케줄러가 결과를 R[A] 에 넣고 다음 명령부터 이어 돌린다
@@ -640,6 +689,7 @@ TrackState Track::Resume(const Host& host, StringPool& strings) {
                     hostWaitName_ = function.name;
                     hostResultSlot_ = frames_.back().base + a;
                     state_ = TrackState::HostWaiting;
+                    budget_ = budget;
                     return state_;
                 }
                 R[a] = call.result;
@@ -651,21 +701,24 @@ TrackState Track::Resume(const Host& host, StringPool& strings) {
                 spawnFunction_ = GetBx(i);
                 spawnCaptured_ = a;
                 state_ = TrackState::Spawning;
+                budget_ = budget;
                 return state_;
             // 띄운 트랙이 다 끝났는지는 스케줄러가 안다. 이미 끝났으면 스케줄러가 바로 이어 돌린다
             case Op::Join:
                 frames_.back().pc = pc;
                 state_ = TrackState::Joining;
+                budget_ = budget;
                 return state_;
             // 스크립트 인스턴스의 필드. 핸들러와 그 트랙 블록에만 나온다(컴파일러가 보장한다)
-            case Op::GetF: R[a] = (*owner_.fields)[GetB(i)]; break;
-            case Op::SetF: (*owner_.fields)[a] = R[GetB(i)]; break;
+            case Op::GetF: R[a] = fields[GetB(i)]; break;
+            case Op::SetF: fields[a] = R[GetB(i)]; break;
             case Op::Self: R[a] = Value::Handle(owner_.handle); break;
             case Op::IsState: R[a] = Value::Bool(owner_.state && *owner_.state == GetBx(i)); break;
             case Op::LoadElem: {
                 const ConstArray& arr = module_->arrays[GetBx(i)];
                 int64_t idx = R[a].integer;
                 if (idx < 0 || static_cast<size_t>(idx) >= arr.elements.size()) {
+                    budget_ = budget;
                     return Fail(pc, std::format("배열 범위를 벗어났다(인덱스: {}, 길이: {})", idx, arr.elements.size()));
                 }
                 R[a] = arr.elements[static_cast<size_t>(idx)];
@@ -675,6 +728,7 @@ TrackState Track::Resume(const Host& host, StringPool& strings) {
                 int64_t idx = R[a].integer;
                 size_t len = static_cast<size_t>(GetBx(i));
                 if (idx < 0 || static_cast<size_t>(idx) >= len) {
+                    budget_ = budget;
                     return Fail(pc, std::format("배열 범위를 벗어났다(인덱스: {}, 길이: {})", idx, len));
                 }
                 break;
@@ -682,15 +736,18 @@ TrackState Track::Resume(const Host& host, StringPool& strings) {
             // 표 참조는 Module::arrays 의 번호다. 컴파일러가 상수 배열 이름에서만 만들지만 읽은 모듈의 값은 믿지 않고 범위를 본다
             case Op::Index: {
                 if (R[GetB(i)].type != ValueType::Int || R[GetC(i)].type != ValueType::Int) {
+                    budget_ = budget;
                     return Fail(pc, "배열 표 참조와 인덱스는 정수여야 한다");
                 }
                 int64_t ref = R[GetB(i)].integer;
                 if (ref < 0 || static_cast<size_t>(ref) >= module_->arrays.size()) {
+                    budget_ = budget;
                     return Fail(pc, std::format("잘못된 표 참조다({})", ref));
                 }
                 const ConstArray& arr = module_->arrays[static_cast<size_t>(ref)];
                 int64_t idx = R[GetC(i)].integer;
                 if (idx < 0 || static_cast<size_t>(idx) >= arr.elements.size()) {
+                    budget_ = budget;
                     return Fail(pc, std::format("배열 범위를 벗어났다(인덱스: {}, 길이: {})", idx, arr.elements.size()));
                 }
                 R[a] = arr.elements[static_cast<size_t>(idx)];
@@ -698,10 +755,12 @@ TrackState Track::Resume(const Host& host, StringPool& strings) {
             }
             case Op::Len: {
                 if (R[GetB(i)].type != ValueType::Int) {
+                    budget_ = budget;
                     return Fail(pc, "배열 표 참조는 정수여야 한다");
                 }
                 int64_t ref = R[GetB(i)].integer;
                 if (ref < 0 || static_cast<size_t>(ref) >= module_->arrays.size()) {
+                    budget_ = budget;
                     return Fail(pc, std::format("잘못된 표 참조다({})", ref));
                 }
                 R[a] = Value::Int(static_cast<int64_t>(module_->arrays[static_cast<size_t>(ref)].elements.size()));
@@ -714,9 +773,10 @@ TrackState Track::Resume(const Host& host, StringPool& strings) {
                 frames_.back().pc = pc;  // 끊길 때 defer 의 오류 스택이 이 자리를 쓴다
                 goTarget_ = GetBx(i);
                 state_ = TrackState::Going;
+                budget_ = budget;
                 return state_;
             case Op::Emit:
-                (*owner_.signals)[GetBx(i)] = 1;
+                signals[GetBx(i)] = 1;
                 if (owner_.onEmit) {
                     owner_.onEmit(owner_.traceUser, owner_.instance, GetBx(i));
                 }
@@ -727,12 +787,14 @@ TrackState Track::Resume(const Host& host, StringPool& strings) {
                 pc++;
                 watches_.push_back({frames_.size(), static_cast<int>(GetBx(i)), a, cutPc, defers_.size()});
                 frames_.back().pc = pc;  // 조건이 오류면 스택에 이 자리(WATCH 와 같은 자리의 JMP)가 찍힌다
+                budget_ = budget;
                 std::optional<bool> fired = RunCondition(watches_.back(), host, strings);
+                budget = budget_;
                 if (!fired) {
                     state_ = TrackState::Failed;
                     return state_;
                 }
-                if (OwnerGone()) {
+                if (checkAlive && !*checkAlive) {
                     return Abandon(pc, host, strings);
                 }
                 if (*fired) {
@@ -756,23 +818,26 @@ TrackState Track::Resume(const Host& host, StringPool& strings) {
                     count++;
                 }
                 frames_.back().pc = pc;
+                budget_ = budget;
                 if (!RunDefers(count, pc, host, strings)) {
                     return state_;
                 }
-                if (OwnerGone()) {
+                budget = budget_;
+                if (checkAlive && !*checkAlive) {
                     return Abandon(pc, host, strings);
                 }
                 break;
             }
             // 켜져 있으면 지나간다. 아니면 멈추고, 스케줄러가 돌 트랙을 고를 때 시그널이 켜졌는지 본다
             case Op::WaitSignal:
-                if ((*owner_.signals)[GetBx(i)]) {
+                if (signals[GetBx(i)]) {
                     break;
                 }
                 LOOM_ASSERT(mode_ == TrackMode::Normal, "멈출 수 없는 모드에서 WAITS 로 멈추려 한다");
                 frames_.back().pc = pc;
                 waitSignal_ = GetBx(i);
                 state_ = TrackState::SignalWaiting;
+                budget_ = budget;
                 return state_;
             case Op::Wait: {
                 // 0 이하면 멈추지 않는다(wait 0 은 바로 다음 문장). 멈출 때는 pc 를 맡겨 두고 Resume 에서 빠져나간다
@@ -785,6 +850,7 @@ TrackState Track::Resume(const Host& host, StringPool& strings) {
                 frames_.back().pc = pc;
                 waitTicks_ = ticks;
                 state_ = TrackState::Waiting;
+                budget_ = budget;
                 return state_;
             }
             case Op::Return: {
@@ -797,10 +863,12 @@ TrackState Track::Resume(const Host& host, StringPool& strings) {
                 }
                 if (pending > 0) {
                     frames_.back().pc = pc;
+                    budget_ = budget;
                     if (!RunDefers(pending, pc, host, strings)) {
                         return state_;
                     }
-                    if (OwnerGone()) {
+                    budget = budget_;
+                    if (checkAlive && !*checkAlive) {
                         return Abandon(pc, host, strings);
                     }
                     R = stack_.data() + frames_.back().base;
@@ -814,16 +882,23 @@ TrackState Track::Resume(const Host& host, StringPool& strings) {
                 if (frames_.empty()) {
                     result_ = result;
                     state_ = TrackState::Finished;
+                    budget_ = budget;
                     return state_;
                 }
                 stack_[base] = result;
                 load();
                 continue;
             }
-        }
-
-        if (error) {
-            return Fail(pc, std::move(*error));
+            default:
+#ifdef LOOM_DEV
+                LOOM_UNREACHABLE("알 수 없는 opcode");
+#else
+#if defined(_MSC_VER)
+                __assume(0);
+#else
+                __builtin_unreachable();
+#endif
+#endif
         }
     }
 }

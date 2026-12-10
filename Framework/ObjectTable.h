@@ -302,21 +302,24 @@ int BindObjectProperty(loom::ScriptRuntime& runtime, std::string name, Lookup&& 
         {loom::HostType::Object},
         false,
         loom::HostTypeTraits<R>::kType,
+        {},
+    };
+    entry.objectMember = true;
+    entry.property = true;
+    entry.fastCallback = loom::FastHostCallback(
         [&runtime, find = detail::MakeLookup(std::forward<Lookup>(lookup)), get = std::move(get),
-         message = std::move(message)](loom::HostCall& call) mutable -> std::optional<std::string> {
+         message = std::move(message)](loom::FastHostCall& call, std::string& error) -> bool {
             const loom::Scheduler* sched = runtime.Scheduler();
             const loom::ObjectHandle target =
                 call.args[0].type == loom::ValueType::Handle ? call.args[0].handle : loom::ObjectHandle::Null();
             auto* obj = sched ? find(sched->ResolveHandle(target)) : nullptr;
             if (!obj) {
-                return message;
+                error = message;
+                return false;
             }
             call.result = loom::HostTypeTraits<R>::ToValue(get(*obj), call.strings);
-            return std::nullopt;
-        },
-    };
-    entry.objectMember = true;
-    entry.property = true;
+            return true;
+        });
     return runtime.Host().Add(std::move(entry));
 }
 

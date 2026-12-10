@@ -179,6 +179,9 @@ const Track& Scheduler::At(int id) const {
 void Scheduler::Kill(Entry& entry, bool unwind) {
     if (!entry.killed) {
         entry.killed = true;
+        if (!entry.keep) {
+            hasDeadTracks_ = true;
+        }
         entry.track.CancelHostWait();
     }
     if (unwind) {
@@ -217,6 +220,8 @@ bool Scheduler::Despawn(int instance) {
     }
     Instance& in = *instances_[instance].instance;
     in.alive = false;
+    activeInstances_--;
+    hasDeadInstances_ = true;
     // defer·exit 안에서 또 Despawn 해도(다른 오브젝트든 자기든) 안쪽은 Sweep 하지 않는다. 바깥이 아직 트랙 목록과 그 인스턴스의 필드로 돌고 있다
     despawnDepth_++;
     // 이 인스턴스의 update 가 돌다가 Despawn 했으면 그 update 의 defer 도 exit 보다 먼저 돈다. update 는 트랙 목록에 없다
@@ -252,17 +257,25 @@ bool Scheduler::Despawn(int instance) {
 }
 
 void Scheduler::Sweep() {
-    std::erase_if(tracks_, [](const Entry& entry) {
-        if (entry.keep) {
-            return false;
+    if (hasDeadTracks_) {
+        std::erase_if(tracks_, [](const Entry& entry) {
+            if (entry.keep) {
+                return false;
+            }
+            TrackState state = entry.track.State();
+            return entry.killed || state == TrackState::Finished || state == TrackState::Failed;
+        });
+        hasDeadTracks_ = false;
+    }
+    if (hasDeadInstances_) {
+        for (size_t i = 0; i < instances_.size(); i++) {
+            Slot& slot = instances_[i];
+            if (slot.instance && !slot.instance->alive) {
+                slot.instance.reset();
+                freeInstances_.push(static_cast<int>(i));
+            }
         }
-        TrackState state = entry.track.State();
-        return entry.killed || state == TrackState::Finished || state == TrackState::Failed;
-    });
-    for (Slot& slot : instances_) {
-        if (slot.instance && !slot.instance->alive) {
-            slot.instance.reset();
-        }
+        hasDeadInstances_ = false;
     }
 }
 
@@ -285,22 +298,24 @@ SpawnResult Scheduler::SpawnScript(int script, std::span<const FieldInit> fields
     for (const FieldInfo& field : info.fields) {
         values.push_back(field.initial);
     }
-    std::vector<bool> assigned(info.fields.size(), false);
-    for (const FieldInit& init : fields) {
-        int fi = info.FindField(init.name);
-        if (fi < 0) {
-            return {-1, std::format("{} 스크립트에 없는 필드다: {}", info.name, init.name)};
+    if (!fields.empty()) {
+        std::vector<bool> assigned(info.fields.size(), false);
+        for (const FieldInit& init : fields) {
+            int fi = info.FindField(init.name);
+            if (fi < 0) {
+                return {-1, std::format("{} 스크립트에 없는 필드다: {}", info.name, init.name)};
+            }
+            if (assigned[fi]) {
+                return {-1, std::format("{} 스크립트의 필드를 중복 지정했다: {}", info.name, init.name)};
+            }
+            Value val;
+            std::string err;
+            if (!CoerceFieldValue(info.fields[fi], init.value, strings_, true, val, err)) {
+                return {-1, std::move(err)};
+            }
+            values[fi] = val;
+            assigned[fi] = true;
         }
-        if (assigned[fi]) {
-            return {-1, std::format("{} 스크립트의 필드를 중복 지정했다: {}", info.name, init.name)};
-        }
-        Value val;
-        std::string err;
-        if (!CoerceFieldValue(info.fields[fi], init.value, strings_, true, val, err)) {
-            return {-1, std::move(err)};
-        }
-        values[fi] = val;
-        assigned[fi] = true;
     }
 
     auto instance = std::make_unique<Instance>();
@@ -309,20 +324,18 @@ SpawnResult Scheduler::SpawnScript(int script, std::span<const FieldInit> fields
     instance->fields = std::move(values);
     instance->signals.assign(info.signals.size(), char{0});
     int index = -1;
-    for (size_t i = 0; i < instances_.size(); i++) {
-        if (!instances_[i].instance) {
-            instances_[i].instance = std::move(instance);
-            // 세대 0 은 빈 핸들 몫이다. 넘쳐서 0 이 되면 1 로 건너뛴다
-            uint32_t next = instances_[i].generation + 1;
-            instances_[i].generation = next == 0 ? 1 : next;
-            index = static_cast<int>(i);
-            break;
-        }
-    }
-    if (index < 0) {
+    if (!freeInstances_.empty()) {
+        index = freeInstances_.top();
+        freeInstances_.pop();
+        instances_[index].instance = std::move(instance);
+        // 세대 0 은 빈 핸들 몫이다. 넘쳐서 0 이 되면 1 로 건너뛴다
+        uint32_t next = instances_[index].generation + 1;
+        instances_[index].generation = next == 0 ? 1 : next;
+    } else {
         instances_.push_back({std::move(instance), 1});
         index = static_cast<int>(instances_.size() - 1);
     }
+    activeInstances_++;
     if (info.initial >= 0) {
         EnterState(index);
     }
@@ -628,38 +641,57 @@ void Scheduler::Tick() {
     DispatchEvents();
     size_t count = instances_.size();
     for (size_t i = 0; i < count; i++) {
-        RunUpdate(static_cast<int>(i));
+        Instance* in = instances_[i].instance.get();
+        if (!in || !in->alive || in->enteredTick == now_) {
+            continue;
+        }
+        const ScriptInfo& script = module_.scripts[in->script];
+        if (script.any.update >= 0) {
+            if (RunUpdateHandler(static_cast<int>(i), script.any.update)) {
+                continue;
+            }
+            in = instances_[i].instance.get();
+            if (!in || !in->alive) {
+                continue;
+            }
+        }
+        if (in->state >= 0) {
+            int stateUpdate = script.states[in->state].update;
+            if (stateUpdate >= 0) {
+                RunUpdateHandler(static_cast<int>(i), stateUpdate);
+            }
+        }
     }
     // 돌 트랙이 없을 때까지 만든 순서대로 몇 바퀴 돈다. 자식 트랙이 이 틱에 끝나면 앞 번호인 부모가 다음 바퀴에 합류에서 풀려
     // 같은 틱에 이어 돈다. 한 번 돈 트랙은 wait(다음 틱 이후)나 합류에서 멈추므로, 합류가 풀릴 때 말고는 같은 틱에 다시 돌지 않는다
     // watch 조건은 첫 바퀴에서 트랙마다 재개하기 전에 한 번 본다(돌 차례가 아니어도). 앞 번호 트랙이 이 틱에 바꾼 값을 본다
-    bool progress = true;
-    bool first = true;
-    while (progress) {
-        progress = false;
-        // 번호로 돈다. 돌다가 트랙이 늘어도(트랙 블록) 새 트랙은 뒤에 붙어 이번 바퀴에 돈다
-        for (size_t i = 0; i < tracks_.size(); i++) {
-            // 끊기거나 오류로 끝나면 무언가 바뀐 것이다(오류면 부모가 합류에서 풀릴 수 있다). 한 바퀴 더 돈다
-            if (first && CheckWatches(static_cast<int>(i))) {
-                progress = true;
+    if (!tracks_.empty()) {
+        bool progress = true;
+        bool first = true;
+        while (progress) {
+            progress = false;
+            // 번호로 돈다. 돌다가 트랙이 늘어도(트랙 블록) 새 트랙은 뒤에 붙어 이번 바퀴에 돈다
+            for (size_t i = 0; i < tracks_.size(); i++) {
+                // 끊기거나 오류로 끝나면 무언가 바뀐 것이다(오류면 부모가 합류에서 풀릴 수 있다). 한 바퀴 더 돈다
+                if (first && tracks_[i].track.HasWatches() && CheckWatches(static_cast<int>(i))) {
+                    progress = true;
+                }
+                if (Runnable(tracks_[i])) {
+                    Run(static_cast<int>(i));
+                    progress = true;
+                }
             }
-            if (Runnable(tracks_[i])) {
-                Run(static_cast<int>(i));
-                progress = true;
-            }
+            first = false;
         }
-        first = false;
     }
     Sweep();
-    for (const Slot& slot : instances_) {
-        if (slot.instance && slot.instance->alive) {
-            currentTickStats_.activeInstances++;
-        }
-    }
-    for (const Entry& entry : tracks_) {
-        TrackState st = entry.track.State();
-        if (!entry.killed && st != TrackState::Finished && st != TrackState::Failed) {
-            currentTickStats_.activeTracks++;
+    currentTickStats_.activeInstances = activeInstances_;
+    if (!tracks_.empty()) {
+        for (const Entry& entry : tracks_) {
+            TrackState st = entry.track.State();
+            if (!entry.killed && st != TrackState::Finished && st != TrackState::Failed) {
+                currentTickStats_.activeTracks++;
+            }
         }
     }
     if (gcPending_ || (gcThreshold_ > 0 && strings_.DynamicCount() >= gcThreshold_)) {
@@ -762,6 +794,9 @@ void Scheduler::Report(Diagnostic error, int instance) {
 
 // 끝났거나 오류로 멈춘 트랙을 정리한다. 오류는 모아 두고, 부모는 합류에서 풀려 이어 돈다
 void Scheduler::End(int index) {
+    if (!tracks_[index].keep) {
+        hasDeadTracks_ = true;
+    }
     if (tracks_[index].track.State() == TrackState::Failed) {
         Report(tracks_[index].track.Error(), tracks_[index].instance);
     }

@@ -5,6 +5,7 @@
 #include <functional>
 #include <memory>
 #include <optional>
+#include <queue>
 #include <span>
 #include <string>
 #include <string_view>
@@ -232,6 +233,10 @@ private:
     Track* updateTrack_ = nullptr;  // 지금 도는 update 핸들러(트랙 목록에 없는 임시 트랙)와 그 인스턴스. Despawn 이 그 defer 를 돌린다
     int updateInstance_ = -1;
     std::vector<Slot> instances_;  // 필드를 트랙이 포인터로 가리키므로 옮겨지지 않게 따로 둔다
+    std::priority_queue<int, std::vector<int>, std::greater<int>> freeInstances_;
+    int activeInstances_ = 0;
+    bool hasDeadInstances_ = false;
+    bool hasDeadTracks_ = false;
     std::vector<Diagnostic> errors_;
     std::vector<PendingEvent> events_;  // 보낸 순서
     int nextTrackId_ = 0;
