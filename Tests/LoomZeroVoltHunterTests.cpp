@@ -1,6 +1,6 @@
 // LoomZero 보스 1 VoltHunter(전격 사냥꾼) 테스트: 실제 스크립트·시트·프로젝트 방 Boss 로 방 데이터, 시트 태그와 공격 상자, 번개 돌진(예고·공격·
-// 회복, 벽에서 멈춤, 맞힘, 저스트 대시 회피), 전기 구슬 베기, 전기 파동(베이지 않음·뛰어넘기), 벽 내려찍기(매달림·조준 자리 착지·
-// 착지 불꽃), 돌진 숨 고르기·착지의 확정 딜 타임, 거리에 따른 기술 고르기, 바닥·공중 브레이크와 회복 뒤 재개, 처치 뒤 문 열림과 기록
+// 회복, 벽에서 멈춤, 맞힘, 저스트 대시 회피), 전기 구슬(VOLLEY 차례·조준·뛰어넘기), 전기 파동(모양·뛰어넘기), 점프만으로 구슬 기술 피하기,
+// 벽 내려찍기(매달림·조준 자리 착지·착지 불꽃), 돌진 숨 고르기·착지의 확정 딜 타임, 거리에 따른 기술 고르기, 바닥·공중 브레이크와 회복 뒤 재개, 처치 뒤 문 열림과 기록
 
 #include <functional>
 #include <regex>
@@ -132,21 +132,8 @@ void KeepGap(loomzero::World& world, float gap) {
     Stand(world, boss.body.x + side * gap);
 }
 
-// 베기 상자가 처음 켜진 프레임의 자리(오른쪽을 볼 때, 몸통 가운데·발 기준)와 누른 틱부터 켜질 때까지의 틱 수
-struct SlashReach {
-    float offsetX = 0.0f;
-    float offsetY = 0.0f;
-    float w = 0.0f;
-    float h = 0.0f;
-    int startup = 0;
-    loomzero::HitBox At(const loomzero::Body& b) const {
-        return {b.x + static_cast<float>(b.facing) * offsetX, Bottom(b) + offsetY, w, h};
-    }
-};
-
-// 프로젝트 방 Boss 에 들어가 보스가 등장 연출을 마치고 브레이크 게이지를 달 때까지(싸움 시작) 돌린다. 플레이어는 무적(godMode)이다.
-// reach 가 있으면 등장 연출 동안 문 앞 빈자리에서 한 번 베어 상자 자리와 켜지는 틱을 잰다
-bool MakeHunterWorld(loomzero::World& world, std::string& reason, SlashReach* reach = nullptr) {
+// 프로젝트 방 Boss 에 들어가 보스가 등장 연출을 마치고 브레이크 게이지를 달 때까지(싸움 시작) 돌린다. 플레이어는 무적(godMode)이다
+bool MakeHunterWorld(loomzero::World& world, std::string& reason) {
     std::string err;
     if (!world.LoadScripts(fs::path(LOOM_LOOMZERO_DIR) / "Scripts", err) || !world.LoadRoomDirectory(fs::path(LOOM_LOOMZERO_DIR) / "Rooms", err) ||
         !world.LoadSprites(LoomZeroAssets(), err)) {
@@ -168,23 +155,6 @@ bool MakeHunterWorld(loomzero::World& world, std::string& reason, SlashReach* re
     if (!StepUntilGrounded(world, Hold(0)) || world.FindBoss() == nullptr || Hunter(world).poiseMax != 0) {
         reason = "검사 배치가 틀렸다: 플레이어가 바닥에 서기 전에 등장 연출이 끝났거나 보스가 나오지 않았다";
         return false;
-    }
-    if (reach != nullptr) {
-        const loomzero::Player& p = world.PlayerState();
-        world.Step(PressAttack());
-        loomzero::HitBox box;
-        int startup = 1;
-        for (; !world.PlayerAttackBox(box) && startup < kTickLimit; ++startup) {
-            world.Step(Hold(0));
-        }
-        if (!world.PlayerAttackBox(box) || p.body.facing != 1) {
-            reason = "검사 배치가 틀렸다: 문 앞 빈자리 베기의 상자가 켜지지 않았거나 오른쪽을 보지 않는다";
-            return false;
-        }
-        *reach = {box.x - p.body.x, box.y - Bottom(p.body), box.w, box.h, startup};
-        for (int t = 0; world.IsSwinging() && t < kTickLimit; ++t) {
-            world.Step(Hold(0));
-        }
     }
     for (int t = 0; t < kTickLimit && Hunter(world).poiseMax == 0; ++t) {
         world.Step(Hold(0));
@@ -636,83 +606,164 @@ bool StepUntilVolley(loomzero::World& world, std::string_view charge, float gap,
     return false;
 }
 
-// 마지막 적 탄이 베기 상자에 닿게 베기를 누르고 지우거나(Cut) 튕긴(Deflect) 틱이나 베기가 끝난 틱까지 돌린다. 베기 상자가 처음 판정에 쓰이는
-// 틱(누른 틱부터 startup + 1 번째 Step)의 탄 자리가 상자에 닿는 틱에 누른다. 돌린 틱의 효과음을 모두 sfx 에 모은다
-bool SlashShot(loomzero::World& world, const SlashReach& reach, std::vector<loomzero::Sfx>& sfx, std::string& reason) {
-    const loomzero::Player& player = world.PlayerState();
-    const float ticks = static_cast<float>(reach.startup + 1);
-    for (int t = 0;; ++t) {
-        if (world.EnemyShots().empty() || t >= kTickLimit) {
-            reason = "검사 배치가 틀렸다: 베기 상자에 닿기 전에 탄이 사라졌다";
-            return false;
-        }
-        loomzero::EnemyShot ahead = world.EnemyShots().back();
-        ahead.x += framework::PerTick(ahead.vx) * ticks;
-        ahead.y += framework::PerTick(ahead.vy) * ticks;
-        if (framework::CircleBoxOverlap(ahead, reach.At(player.body))) {
-            break;
-        }
-        world.Step(Hold(0));
+// 끝까지 누른 점프의 체공 틱(점프 속도와 중력의 연속 근사)
+float AirTicks() { return 2.0f * kTuning.jumpSpeed / kTuning.gravity / PerTick(1.0f); }
+
+// 적 탄 s 의 앞끝에서 지금 피격 판정까지 가로 틈. 피격 판정 쪽으로 오지 않거나 이미 닿았으면 음수다
+float GapToHurt(const loomzero::World& world, const loomzero::EnemyShot& s) {
+    const loomzero::HitBox hurt = world.PlayerHurtBox();
+    if (s.vx > 0.0f) {
+        return Left(hurt) - (s.x + s.radius);
     }
-    loomzero::Input input = PressAttack();
-    for (int t = 0; t < kTickLimit; ++t) {
-        const std::vector<loomzero::Sfx> step = StepSfx(world, input);
-        input = Hold(0);
-        sfx.insert(sfx.end(), step.begin(), step.end());
-        if (CountSfx(step, loomzero::Sfx::Cut) > 0 || CountSfx(step, loomzero::Sfx::Deflect) > 0 || !world.IsSwinging()) {
-            break;
-        }
-    }
-    return true;
+    return s.vx < 0.0f ? (s.x - s.radius) - Right(hurt) : -1.0f;
 }
 
-// 전기 구슬: 구슬 예고(orb_charge)가 ORB_TELEGRAPH 틱 이어진 뒤 쏜 구슬은 Normal·전기 모양(Volt)·SHOT_DAMAGE 이고 플레이어 몸통 가운데를 겨눈
-// ORB_SPEED 로 난다. 베기로 지울 수 있다(Cut 소리, 플레이어는 맞지 않는다)
-bool RunHunterOrbCutTest(std::string& reason) {
+// 땅에 선 플레이어가 날아오는 적 탄 s 를 뛰어넘으려면 지금 뛰어야 하는지. 탄이 피격 판정을 가로지르는 틱을 끝까지 누른 점프 체공의 가운데에
+// 둔다(체공 가운데가 가장 높으므로 탄이 피격 판정의 어느 높이를 지나든 같은 때다). 피격 판정 쪽으로 오지 않거나 지금 피격 판정의 위나 아래로
+// 지나갈 탄이면 거짓이다. 가로지르는 틱이 체공 틱 이상이면 뛰어넘을 수 없으므로 cannot 을 켠다
+bool JumpNowFor(const loomzero::World& world, const loomzero::EnemyShot& s, bool& cannot) {
+    const float gap = GapToHurt(world, s);
+    if (gap < 0.0f) {
+        return false;
+    }
+    const loomzero::HitBox hurt = world.PlayerHurtBox();
+    const float step = PerTick(std::fabs(s.vx));
+    const float cross = (hurt.w + 2.0f * s.radius) / step;
+    const float toContact = gap / step;
+    const float y = s.y + PerTick(s.vy) * (toContact + cross * 0.5f);
+    if (y + s.radius <= Top(hurt) || y - s.radius >= Bottom(hurt)) {
+        return false;
+    }
+    const float air = AirTicks();
+    if (cross >= air) {
+        cannot = true;
+        return false;
+    }
+    return toContact <= (air - cross) * 0.5f;
+}
+
+// 전기 구슬: 기술 한 번에 VOLLEY 표 차례대로 탄이 나온다(Hard 칸은 바닥 파동, Normal 칸은 조준 구슬이라 조준 구슬은 Normal 칸 수만큼 나온다).
+// 구슬은 구슬 예고(orb_charge)가 ORB_TELEGRAPH 틱 이어진 뒤 쏘는 순간의 플레이어 몸통 가운데를 겨눈 Normal·전기 모양(Volt)·SHOT_DAMAGE 탄이고
+// ORB_SPEED 로 난다. 땅에 서 있는 플레이어를 겨눈 첫 구슬은 체공 가운데에 피격 판정 앞을 지나가게 뛰면(JumpNowFor) 맞지 않고 뒤로 빠져나간다.
+// 플레이어는 FarGap 에 서서 구슬을 뛰어넘을 때 말고는 움직이지 않고, 그 밖의 탄은 무적으로 지나 보낸다
+bool RunHunterOrbJumpTest(std::string& reason) {
+    using loomzero::ShotKind;
     loomzero::World world;
-    SlashReach reach;
-    if (!MakeHunterWorld(world, reason, &reach)) {
+    if (!MakeHunterWorld(world, reason)) {
         return false;
     }
-    int telegraph = 0;
-    loomzero::EnemyShot orb;
-    if (!StepUntilVolley(world, "orb_charge", FarGap(), telegraph, orb, reason)) {
+    MoveReader reader;
+    const float far = FarGap();
+    if (!StepUntilMoveIs(world, reader, Move::Orbs, [&] { KeepGap(world, far); })) {
+        reason = "검사 배치가 틀렸다: 전기 구슬 기술이 오지 않았다";
         return false;
     }
-    const loomzero::Body& b = Hunter(world).body;
+    const std::vector<int64_t> volley = ScriptInts(kHunterScript, "VOLLEY");
+    const int orbsInVolley = static_cast<int>(std::count(volley.begin(), volley.end(), static_cast<int64_t>(ShotKind::Normal)));
     const loomzero::Player& player = world.PlayerState();
     const float speed = HunterConst("ORB_SPEED");
-    const float dx = player.body.x - b.x;
-    const float dy = player.body.y - b.y;
-    const float len = std::sqrt(dx * dx + dy * dy);
-    if (telegraph != HunterTicks("ORB_TELEGRAPH") || orb.kind != loomzero::ShotKind::Normal || orb.look != loomzero::ShotLook::Volt ||
-        orb.damage != static_cast<int>(HunterConst("SHOT_DAMAGE")) || std::fabs(orb.vx - dx / len * speed) > 0.01f ||
-        std::fabs(orb.vy - dy / len * speed) > 0.01f) {
-        reason = "구슬 예고가 ORB_TELEGRAPH 틱 이어진 뒤 플레이어를 겨눈 Normal 전기 구슬이 나오지 않았다(예고 " + std::to_string(telegraph) + " 틱)";
+    std::vector<int64_t> kinds;
+    std::string lastTag = HunterTag(world);
+    int telegraph = lastTag == "orb_charge" ? 1 : 0;
+    bool tracking = false;  // 첫 구슬이 나왔다
+    bool jumped = false;
+    bool passed = false;
+    loomzero::EnemyShot orb;
+    loomzero::HitBox standing;  // 첫 구슬을 쏜 틱의 피격 판정(서 있다)
+    int hp = player.hp;
+    // 첫 구슬은 쏜 속도로 찾는다(같은 기술의 다른 구슬은 다른 때 겨누고 파동은 Hard 다)
+    const auto findOrb = [&]() -> const loomzero::EnemyShot* {
+        for (const loomzero::EnemyShot& s : world.EnemyShots()) {
+            if (s.kind == ShotKind::Normal && s.vx == orb.vx && s.vy == orb.vy) {
+                return &s;
+            }
+        }
+        return nullptr;
+    };
+    for (int t = 0; t < kTickLimit && (kinds.size() < volley.size() || (tracking && !passed)); ++t) {
+        bool jump = false;
+        if (tracking && !jumped && player.body.grounded) {
+            const loomzero::EnemyShot* live = findOrb();
+            bool cannot = false;
+            jump = live != nullptr && JumpNowFor(world, *live, cannot);
+            if (cannot) {
+                reason = "구슬이 피격 판정을 가로지르는 틱이 점프 체공 틱보다 길어 뛰어넘을 수 없다";
+                return false;
+            }
+            if (jump) {
+                world.MutablePractice().godMode = false;
+                hp = player.hp;
+                jumped = true;
+            }
+        }
+        const std::vector<loomzero::Sfx> sfx = StepSfx(world, jump ? PressJump() : Hold(0, !player.body.grounded));
+        const std::string tag = HunterTag(world);
+        telegraph = tag == "orb_charge" ? (lastTag == "orb_charge" ? telegraph + 1 : 1) : telegraph;
+        lastTag = tag;
+        // 이번 틱에 쏜 탄은 적 탄 목록 끝에 쏜 순서로 붙는다
+        const auto& shots = world.EnemyShots();
+        const size_t fired = std::min(static_cast<size_t>(CountSfx(sfx, loomzero::Sfx::EnemyShot)), shots.size());
+        for (size_t i = shots.size() - fired; i < shots.size(); ++i) {
+            const loomzero::EnemyShot s = shots[i];
+            kinds.push_back(static_cast<int64_t>(s.kind));
+            if (s.kind != ShotKind::Normal) {
+                continue;
+            }
+            const loomzero::Body& b = Hunter(world).body;
+            const float dx = player.body.x - b.x;
+            const float dy = player.body.y - b.y;
+            const float len = std::sqrt(dx * dx + dy * dy);
+            if (telegraph != HunterTicks("ORB_TELEGRAPH") || s.look != loomzero::ShotLook::Volt ||
+                s.damage != static_cast<int>(HunterConst("SHOT_DAMAGE")) || std::fabs(s.vx - dx / len * speed) > 0.01f ||
+                std::fabs(s.vy - dy / len * speed) > 0.01f) {
+                reason = "구슬 예고가 ORB_TELEGRAPH 틱 이어진 뒤 플레이어 몸통 가운데를 겨눈 ORB_SPEED 전기 구슬이 나오지 않았다(예고 " +
+                         std::to_string(telegraph) + " 틱)";
+                return false;
+            }
+            if (!tracking) {
+                if (!player.body.grounded) {
+                    reason = "검사 배치가 틀렸다: 첫 구슬을 쏠 때 플레이어가 땅에 서 있지 않았다";
+                    return false;
+                }
+                tracking = true;
+                orb = s;
+                standing = world.PlayerHurtBox();
+            }
+        }
+        if (jumped && !passed) {
+            if (player.hp != hp) {
+                reason = "서 있는 플레이어를 겨눈 구슬을 체공 가운데에 지나가게 뛰었는데 맞았다";
+                return false;
+            }
+            const loomzero::EnemyShot* live = findOrb();
+            const float back = live == nullptr ? 0.0f : live->x - (orb.vx > 0.0f ? live->radius : -live->radius);
+            passed = live != nullptr && (orb.vx > 0.0f ? back > Right(standing) : back < Left(standing));
+            if (live == nullptr) {
+                reason = "검사 배치가 틀렸다: 뛰어넘는 구슬이 플레이어 뒤로 빠져나가기 전에 사라졌다";
+                return false;
+            }
+            if (passed) {
+                world.MutablePractice().godMode = true;
+            }
+        }
+    }
+    if (kinds != volley) {
+        reason = "전기 구슬 기술 한 번에 VOLLEY 표 차례대로 탄이 나오지 않았다(" + std::to_string(kinds.size()) + " 발, 표 " +
+                 std::to_string(volley.size()) + " 칸)";
         return false;
     }
-    world.MutablePractice().godMode = false;
-    const int hp = player.hp;
-    std::vector<loomzero::Sfx> sfx;
-    if (!SlashShot(world, reach, sfx, reason)) {
+    if (orbsInVolley == 0 || !tracking || !jumped || !passed) {
+        reason = "검사 배치가 틀렸다: 서 있는 플레이어를 겨눈 구슬을 뛰어넘어 보지 못했다(VOLLEY 의 Normal 칸 " + std::to_string(orbsInVolley) + ")";
         return false;
     }
-    const bool gone = std::none_of(world.EnemyShots().begin(), world.EnemyShots().end(),
-                                   [](const loomzero::EnemyShot& s) { return s.kind == loomzero::ShotKind::Normal; });
-    if (CountSfx(sfx, loomzero::Sfx::Cut) != 1 || !gone || player.hp != hp) {
-        reason = "베기에 닿은 전기 구슬이 Cut 소리와 함께 지워지지 않았거나 플레이어가 맞았다: " + SfxList(sfx);
-        return false;
-    }
-    world.MutablePractice().godMode = true;
     return NoRuntimeErrors(world.RuntimeErrors(), reason);
 }
 
 // 전기 파동: 파동 예고(wave_charge)가 WAVE_TELEGRAPH 틱 이어진 뒤 쏜 파동은 Hard·전기 모양·SHOT_DAMAGE 이고 보는 쪽으로 WAVE_SPEED 로 바닥을
-// 따라 낮게 난다. 베기에 닿아도 지워지지 않고(튕김 소리 Deflect) 같은 속도로 계속 난다
-bool RunHunterWaveUncutTest(std::string& reason) {
+// 따라 낮게 난다
+bool RunHunterWaveTest(std::string& reason) {
     loomzero::World world;
-    SlashReach reach;
-    if (!MakeHunterWorld(world, reason, &reach)) {
+    if (!MakeHunterWorld(world, reason)) {
         return false;
     }
     int telegraph = 0;
@@ -727,19 +778,67 @@ bool RunHunterWaveUncutTest(std::string& reason) {
         reason = "파동 예고가 WAVE_TELEGRAPH 틱 이어진 뒤 보는 쪽 바닥을 따라 낮게 나는 Hard 전기 파동이 나오지 않았다(예고 " + std::to_string(telegraph) + " 틱)";
         return false;
     }
-    std::vector<loomzero::Sfx> sfx;
-    if (!SlashShot(world, reach, sfx, reason)) {
-        return false;
-    }
-    const auto& shots = world.EnemyShots();
-    const bool kept = std::any_of(shots.begin(), shots.end(), [&](const loomzero::EnemyShot& s) {
-        return s.kind == loomzero::ShotKind::Hard && s.clanged && s.vx == wave.vx && s.vy == 0.0f && LowShot(s, FloorTop(world));
-    });
-    if (CountSfx(sfx, loomzero::Sfx::Deflect) != 1 || CountSfx(sfx, loomzero::Sfx::Cut) != 0 || !kept) {
-        reason = "베기에 닿은 전기 파동이 튕김 소리만 내고 같은 속도로 남지 않았다: " + SfxList(sfx);
-        return false;
-    }
     return NoRuntimeErrors(world.RuntimeErrors(), reason);
+}
+
+// 전기 구슬 기술은 땅에 선 플레이어가 점프만으로 다 피할 수 있다. 보스에게서 먼 자리(FarGap)와 가까운 자리(NearGap)마다 그 자리에 서서 기술을
+// 맞고, 무적 없이 VOLLEY 칸 수만큼 쏘고 날아오는 탄이 다 지나갈 때까지 탄마다 JumpNowFor 가 고른 틱에 뛴다(뛰는 동안은 점프 키를 누르고 있어
+// 끝까지 오른다). 그동안 맞지 않아야 하고, 바닥을 따라오는 파동(Hard 칸)마다 적어도 한 번은 뛴다
+bool RunHunterVolleyJumpTest(std::string& reason) {
+    const std::vector<int64_t> volley = ScriptInts(kHunterScript, "VOLLEY");
+    const int waves = static_cast<int>(std::count(volley.begin(), volley.end(), static_cast<int64_t>(loomzero::ShotKind::Hard)));
+    const std::pair<const char*, float> spots[] = {{"먼 자리", FarGap()}, {"가까운 자리", NearGap()}};
+    for (const auto& [what, gap] : spots) {
+        loomzero::World world;
+        if (!MakeHunterWorld(world, reason)) {
+            return false;
+        }
+        MoveReader reader;
+        if (!StepUntilMoveIs(world, reader, Move::Orbs, [&] { KeepGap(world, gap); })) {
+            reason = std::string(what) + ": 검사 배치가 틀렸다: 전기 구슬 기술이 오지 않았다";
+            return false;
+        }
+        const loomzero::Player& player = world.PlayerState();
+        world.MutablePractice().godMode = false;
+        const int hp = player.hp;
+        size_t fired = 0;
+        int jumps = 0;
+        bool done = false;
+        for (int t = 0; t < kTickLimit && !done; ++t) {
+            bool incoming = false;
+            bool jump = false;
+            bool cannot = false;
+            for (const loomzero::EnemyShot& s : world.EnemyShots()) {
+                incoming = incoming || GapToHurt(world, s) >= 0.0f;
+                jump = jump || (player.body.grounded && JumpNowFor(world, s, cannot));
+            }
+            if (cannot) {
+                reason = std::string(what) + ": 피격 판정을 가로지르는 틱이 점프 체공 틱보다 길어 뛰어넘을 수 없는 탄이 있다";
+                return false;
+            }
+            done = fired >= volley.size() && !incoming;
+            if (done) {
+                break;
+            }
+            const std::vector<loomzero::Sfx> sfx = StepSfx(world, jump ? PressJump() : Hold(0, !player.body.grounded));
+            fired += static_cast<size_t>(CountSfx(sfx, loomzero::Sfx::EnemyShot));
+            jumps += jump ? 1 : 0;
+            if (player.hp != hp) {
+                reason = std::string(what) + ": 땅에 서서 날아오는 탄마다 체공 가운데에 지나가게 뛰었는데 맞았다(" + std::to_string(fired) +
+                         " 발째까지 쏨, " + std::to_string(jumps) + " 번 뜀)";
+                return false;
+            }
+        }
+        if (!done || jumps < waves) {
+            reason = std::string(what) + ": 검사 배치가 틀렸다: 기술의 탄이 다 지나가지 않았거나 파동 수보다 적게 뛰었다(" + std::to_string(jumps) + " 번)";
+            return false;
+        }
+        world.MutablePractice().godMode = true;
+        if (!NoRuntimeErrors(world.RuntimeErrors(), reason)) {
+            return false;
+        }
+    }
+    return true;
 }
 
 // 전기 파동은 뛰어넘을 수 있다: 체공 시간(점프 속도·중력)의 가운데에 파동이 피격 판정 아래를 지나가게 점프를 누르면, 파동이 플레이어 뒤로
@@ -1275,8 +1374,9 @@ void RunLoomZeroVoltHunterTests(int& passed, int& failed) {
     RunTest("LoomZero/volt_sheet", RunHunterSheetTest, passed, failed);
     RunTest("LoomZero/volt_dash", RunHunterDashTest, passed, failed);
     RunTest("LoomZero/volt_just_dash", RunHunterJustDashTest, passed, failed);
-    RunTest("LoomZero/volt_orb_cut", RunHunterOrbCutTest, passed, failed);
-    RunTest("LoomZero/volt_wave_uncut", RunHunterWaveUncutTest, passed, failed);
+    RunTest("LoomZero/volt_orb_jump", RunHunterOrbJumpTest, passed, failed);
+    RunTest("LoomZero/volt_wave", RunHunterWaveTest, passed, failed);
+    RunTest("LoomZero/volt_volley_jump", RunHunterVolleyJumpTest, passed, failed);
     RunTest("LoomZero/volt_wave_jump", RunHunterWaveJumpTest, passed, failed);
     RunTest("LoomZero/wall_distance", RunWallDistanceTest, passed, failed);
     RunTest("LoomZero/volt_wall_slam", RunHunterWallSlamTest, passed, failed);

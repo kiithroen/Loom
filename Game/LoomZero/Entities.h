@@ -13,7 +13,8 @@
 // LoomZero 시뮬레이션의 엔티티 값 구조체. 행동은 .loom 스크립트와 호스트 바인딩이 정하고, 여기에는 필드만 둔다
 namespace loomzero {
 
-// 적 탄의 종류. 값이 호스트 enum ShotKind 의 멤버 값이고 이름은 ShotKindName 이다. Hard 는 베기 상자에 지워지지 않는다(World::CutShots)
+// 적 탄의 종류. 값이 호스트 enum ShotKind 의 멤버 값이고 이름은 ShotKindName 이다. 종류는 그림만 가르고(ShotLook 안의 변형)
+// 이동·지형·피격 판정은 같다
 enum class ShotKind : uint8_t { Normal, Hard };
 inline constexpr int kShotKindCount = 2;
 const char* ShotKindName(ShotKind kind);
@@ -226,7 +227,6 @@ struct EnemyShot {
     int damage = 0;
     ShotKind kind = ShotKind::Normal;
     ShotLook look = ShotLook::Plain;  // 쏜 잡몹의 Mob::shotLook
-    bool clanged = false;  // Hard 탄이 베기 상자에 닿아 튕김 불꽃을 냈다. 불꽃과 소리는 탄마다 한 번만 낸다
 };
 
 // 몸통과 따로 재는 판정 사각형(베기·공격 상자, 피격 판정). 위치는 사각형 가운데(월드 픽셀)다

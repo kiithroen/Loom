@@ -178,7 +178,7 @@ void World::MoveEnemyShots() {
 
 // 베기 상자와 잡몹 피격 판정(MobHurtBox)이 겹치면 맞는다. 상자들은 지난 틱 끝에 그린 프레임으로 잰다(자리는 이번 틱 물리 뒤 몸통 기준). 쓰러진 잡몹 칸은 다 돈 뒤 Compact 로 걷어 낸다.
 // 맞은 잡몹은 인스턴스 번호로 적어 두어 같은 베기의 다음 프레임에서 다시 맞지 않는다. 맞힐 때마다 불꽃을 남기고 베기 피해에 비례한
-// 히트스톱을 건다. 잡몹보다 먼저 상자에 닿은 적 탄을 지운다.
+// 히트스톱을 건다. 적 탄은 베기 상자와 상관없이 그대로 날아간다.
 // 피해가 있는 베기는 잡몹보다 먼저 상자에 닿은 Solid 기믹에 기믹 표 순서로 Struck(Slash)을 보낸다. 같은 베기는 기믹마다 한 번(인스턴스 번호로 적는다)이고,
 // 닿은 자리에 세이버 불꽃과 세이버 명중 소리를 낸다(히트스톱은 걸지 않는다).
 // 잡몹의 Front 막기가 막는 베기(GuardBlocksSlash)는 피해·히트스톱 없이 방패 면(보는 쪽 피격 판정 끝)에 튕김 불꽃과 튕김 소리를 내고
@@ -191,7 +191,6 @@ void World::PlayerAttack() {
     if (!PlayerAttackBox(box)) {
         return;
     }
-    CutShots(box);
     if (p.swing.damage <= 0) {
         return;
     }
@@ -267,32 +266,6 @@ void World::DamagePoise(Mob& mob, int amount) {
     mob.punishTicks = 0;
     feedback_.EmitSfx(Sfx::PoiseBreak);
     Send(mob.instance, "Broken");
-}
-
-// 불꽃은 탄 가운데를 베기 상자 안으로 당긴 자리에 플레이어가 보는 쪽을 보고 남는다. 남는 탄의 순서는 그대로 둔다
-void World::CutShots(const HitBox& box) {
-    const int facing = player_.body.facing;
-    size_t kept = 0;
-    for (size_t i = 0; i < enemyShots_.size(); ++i) {
-        EnemyShot& shot = enemyShots_[i];
-        if (framework::CircleBoxOverlap(shot, box)) {
-            if (shot.kind != ShotKind::Hard) {
-                feedback_.AddHitSpark(box, shot.x, shot.y, HitSparkKind::Cut, facing);
-                feedback_.EmitSfx(Sfx::Cut);
-                continue;
-            }
-            if (!shot.clanged) {
-                shot.clanged = true;
-                feedback_.AddHitSpark(box, shot.x, shot.y, HitSparkKind::Deflect, facing);
-                feedback_.EmitSfx(Sfx::Deflect);
-            }
-        }
-        if (kept != i) {
-            enemyShots_[kept] = shot;
-        }
-        ++kept;
-    }
-    enemyShots_.resize(kept);
 }
 
 #ifdef LOOM_DEV

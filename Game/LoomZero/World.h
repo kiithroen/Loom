@@ -430,10 +430,8 @@ private:
     bool TouchesSpike() const;
 
     // WorldCombat.cpp: 샷·베기·피격
-    // 베기 상자가 켜져 있으면 닿은 적 탄을 지운 뒤(CutShots) 이번 베기에 아직 맞지 않은 잡몹을 잡몹 테이블 순서로 모두 맞힌다
+    // 베기 상자가 켜져 있으면 이번 베기에 아직 맞지 않은 잡몹을 잡몹 테이블 순서로 모두 맞힌다. 적 탄은 건드리지 않는다
     void PlayerAttack();
-    // 베기 상자 box 에 닿은 적 탄을 쏜 순서로 모두 지운다. Hard 탄은 지우지 않고 처음 닿을 때 튕김 불꽃과 소리만 낸다
-    void CutShots(const HitBox& box);
     // 막는 잡몹 mob 이 플레이어 샷 shot 을 막는지. 막기가 꺼져 있으면 거짓이고, All 이면 늘 막는다. Front 는 샷 가로 속도가 잡몹이 보는 쪽에서
     // 몸 쪽으로 올 때(vx 와 facing 의 부호가 반대)만 막고, 가로 속도가 0 이면 막지 않는다
     static bool GuardBlocksShot(const Mob& mob, const Shot& shot);

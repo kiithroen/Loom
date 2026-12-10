@@ -86,7 +86,6 @@ SPRITE_GLOW = {
     "ShotHit": {"W": 3.0, "y": 2.0, "o": 1.5},
     "ChargedHit": {"W": 3.0, "C": 2.0, "c": 1.5},
     "DeflectHit": {"W": 3.0, "6": 1.5, "5": 1.5},
-    "CutHit": {"W": 3.0, "k": 2.0, "r": 1.5},
     "WallSpark": {"W": 3.0, "y": 2.0, "o": 1.5},
     "Torch": {"W": 3.0, "y": 2.0, "o": 1.5},
     "VoltOrb": {"W": 3.0, "y": 2.0, "C": 2.0, "c": 1.5},
@@ -1242,11 +1241,6 @@ def grid_tile_sprites():
 # ---------------------------------------------------------------------------------------------------------------
 # 묶기·내보내기
 
-def cut_sprites():
-    """베어 지운 적 탄의 불꽃(적 탄 색, 세 프레임)이다. 위아래·좌우가 같다."""
-    return {"CutHit": [burst(odd(7), 0.8, 1.2, 3.0, i, "k", "r", "r", 61) for i in range(3)]}
-
-
 def steam_sprites():
     """확정 딜 타임 숨 고르기 김. 몸 위로 피어오르며 커지는 네 프레임이다(빛나지 않는다). 가운데를 맞춰 그린다.
     둥근 원 넷을 겹친 속이 찬 뭉게 덩이이고, 흰색 몸에 아래쪽 가장자리만 은색으로 그늘진다. 마지막 프레임은 가장자리를 듬성듬성 비워 흩어지는 모습이다."""
@@ -1281,7 +1275,6 @@ def all_sprites():
     groups.update(door_sprites())
     groups.update(torch_sprites())
     # 뒤에 붙여 앞 스프라이트의 자리를 바꾸지 않는다
-    groups.update(cut_sprites())
     groups.update(crumble_sprites())
     groups.update(breakable_sprites())
     groups.update(volt_sprites())

@@ -15,7 +15,7 @@
     },
     {
       "name": "Sfx",
-      "members": { "Jump": 0, "Land": 1, "Dash": 2, "Slash": 3, "SlashFinish": 4, "Shot": 5, "ChargedShot": 6, "ChargeReady": 7, "ShotHit": 8, "SaberHit": 9, "Deflect": 10, "Cut": 11, "Dodge": 12, "Explode": 13, "BossExplode": 14, "EnemyShot": 15, "PlayerHurt": 16, "PlayerDie": 17, "Door": 18, "PoiseBreak": 19 }
+      "members": { "Jump": 0, "Land": 1, "Dash": 2, "Slash": 3, "SlashFinish": 4, "Shot": 5, "ChargedShot": 6, "ChargeReady": 7, "ShotHit": 8, "SaberHit": 9, "Deflect": 10, "Dodge": 11, "Explode": 12, "BossExplode": 13, "EnemyShot": 14, "PlayerHurt": 15, "PlayerDie": 16, "Door": 17, "PoiseBreak": 18 }
     },
     {
       "name": "DummyFire",

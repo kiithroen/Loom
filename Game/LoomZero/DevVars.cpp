@@ -59,7 +59,7 @@ constexpr DevVar kVars[] = {
     FloatVar("dummyShotSpeed", kDevGroupDummy, &PracticeSettings::dummyShotSpeed, 0.0f, 2000.0f, 1.0f, "Dummy shot speed in px/s."),
     IntVar("dummyShotDamage", kDevGroupDummy, &PracticeSettings::dummyShotDamage, 0, 1000, 0.1f, "Damage of each dummy shot."),
     EnumVar<ShotKind, &PracticeSettings::dummyShotKind, ShotKindName, kShotKindCount>(
-        "dummyShotKind", kDevGroupDummy, "Dummy shot kind. Hard shots bounce off the saber instead of being cut."),
+        "dummyShotKind", kDevGroupDummy, "Dummy shot kind. Only changes how the shot looks."),
     IntVar("dummySpreadCount", kDevGroupDummy, &PracticeSettings::dummySpreadCount, 1, 32, 0.1f, "Shots per Spread volley."),
     FloatVar("dummySpreadDeg", kDevGroupDummy, &PracticeSettings::dummySpreadDeg, 0.0f, 180.0f, 0.5f,
              "Angle between neighbouring Spread shots in degrees."),

@@ -458,7 +458,6 @@ std::span<const atlas::Sprite> HitSparkFrames(HitSparkKind kind) {
         case HitSparkKind::Shot: return atlas::kShotHit;
         case HitSparkKind::ChargedShot: return atlas::kChargedHit;
         case HitSparkKind::Deflect: return atlas::kDeflectHit;
-        case HitSparkKind::Cut: return atlas::kCutHit;
         case HitSparkKind::ChargedVolt: return atlas::kVoltChargedHit;
     }
     return atlas::kShotHit;

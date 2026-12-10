@@ -11,8 +11,8 @@ enum VoltMove
 // 기술은 쉬는 틈이 끝난 순간의 가로 거리가 NEAR_RANGE 안이면 NEAR_ORDER, 아니면 FAR_ORDER 의 다음 칸이다. 두 표는 한 차례 번호를 같이 쓴다.
 // - 번개 돌진(Dash): 웅크려 예고(crouch)한 뒤 공격 상자를 켜고 바닥을 빠르게 가로지른다(dash). 벽에 막히거나 DASH_DISTANCE 를 가면 서서
 //   숨을 고른다(recover, 접촉 피해를 끈 확정 딜 타임). 저스트 대시나 점프로 피한다
-// - 전기 구슬(Orbs): VOLLEY 표 차례로 플레이어를 겨눈 전기 구슬(Normal, 벨 수 있다)과 바닥을 따라가는 낮은 전기 파동(Hard, 뛰어넘는다)을 쏜다.
-//   구슬은 두 손에 모아(orb_charge), 파동은 팔을 들어(wave_charge) 예고한다
+// - 전기 구슬(Orbs): VOLLEY 표 차례로 바닥을 따라가는 낮은 전기 파동(Hard)과 쏘는 순간의 플레이어 몸통 가운데를 겨눈 전기 구슬(Normal)을 쏜다.
+//   파동은 팔을 들어(wave_charge), 구슬은 두 손에 모아(orb_charge) 예고하고, 땅에 선 플레이어는 둘 다 점프로 피한다
 // - 벽 내려찍기(Slam): 가까운 벽 쪽으로 뛰어올라 매달리고(cling, 버스터 틈) 조준을 예고한 뒤(aim) 예고가 끝난 순간 플레이어 자리로
 //   비스듬히 내리꽂는다(dive). 내려앉으면 양옆 바닥으로 낮은 불꽃(Hard)을 내고(land) 숨을 고른다(recover, 확정 딜 타임)
 // 브레이크에 빠지면(Broken) 하던 기술을 끊고 공중이면 떨어진 뒤 비틀거리고(stagger), 끝나면(Recovered) 거리 맞추기부터 다시 한다
@@ -53,13 +53,13 @@ script VoltHunter
     const int DASH_RECOVER = 1.0s;
     // 전기 구슬: VOLLEY 의 칸마다 Normal 이면 ORB_TELEGRAPH 예고 뒤 플레이어 몸통 가운데로 ORB_SPEED 구슬을, Hard 면 WAVE_TELEGRAPH 예고 뒤
     // 보는 쪽 바닥을 따라 WAVE_SPEED 파동을 쏘고 VOLLEY_GAP 동안 쉰다
-    const int[] VOLLEY = { ShotKind.Normal, ShotKind.Hard, ShotKind.Normal, ShotKind.Hard };
-    const int ORB_TELEGRAPH = 0.35s;
+    const int[] VOLLEY = { ShotKind.Hard, ShotKind.Normal, ShotKind.Hard };
+    const int ORB_TELEGRAPH = 0.5s;
     const int WAVE_TELEGRAPH = 0.4s;
-    const float ORB_SPEED = 130.0;
+    const float ORB_SPEED = 105.0;
     const float WAVE_SPEED = 110.0;
     const int SHOT_DAMAGE = 3;
-    const int VOLLEY_GAP = 0.3s;
+    const int VOLLEY_GAP = 0.45s;
     // 벽 내려찍기: 발이 바닥에서 CLING_HEIGHT 높이에 오게 LEAP_SPEED 로 뛰어올라 가까운 벽에 붙고, CLING 동안 매달린 뒤 AIM 동안 조준을 예고하고
     // DIVE_SPEED 로 내리꽂는다. 내려앉으면 양옆으로 SPARK_SPEED 불꽃을 내고 LAND_RECOVER 동안 숨을 고른다(확정 딜 타임, 착지 그림이 그 앞머리다).
     // 벽은 몸통 가운데 높이에서 WALL_REACH 안의 양쪽 벽 거리를 PROBE_STEP 단위로 견줘 고르고, 벽 쪽으로 날 때는 WALL_REACH 만큼 먼 자리를 겨눠

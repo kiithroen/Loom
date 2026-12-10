@@ -1390,12 +1390,6 @@ inline std::vector<loomzero::HitSpark> NewSparks(const loomzero::World& world, l
     return out;
 }
 
-// 불꽃이 탄 가운데 (x, y) 를 상자 안으로 당긴 자리에 facing 쪽을 보고 남았는지
-inline bool SparkAt(const loomzero::HitSpark& spark, const loomzero::HitBox& box, float x, float y, int facing) {
-    return std::fabs(spark.x - std::clamp(x, Left(box), Right(box))) <= kEps &&
-           std::fabs(spark.y - std::clamp(y, Top(box), Bottom(box))) <= kEps && spark.facing == facing;
-}
-
 // --- 저스트 대시 ---
 
 // 저스트 대시 시험의 적 탄 속도(px/s). 대시하는 플레이어와 마주 날아와 몇 판정 만에 엇갈려 지나가는 자리 잡기 값이다
