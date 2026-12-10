@@ -617,7 +617,7 @@ void SceneHost::Register(loom::Host& host) {
     // 연습 설정: SetGodMode 는 피해를 막고, SetMobsInvincible 은 잡몹 체력을 깎지 않으며, SetDummyHp 는 표적(Dummy) 체력이고,
     // SetDummyFire 는 표적의 사격 방식(DummyFire)을, SetDummyFireInterval 은 쏘는 간격(틱)을, SetDummyShotSpeed 는 탄 속도(px/s)를,
     // SetDummyShotKind 는 표적이 쏘는 탄 종류(ShotKind)를 정한다
-    // FinishBoss 는 살아 있는 보스(없으면 아무것도 안 함)에게 남은 체력만큼 피해를 준다
+    // FinishBoss 는 살아 있는 보스(없으면 아무것도 안 함)에게 남은 체력만큼, DamageBoss 는 amount 만큼(0 이하면 아무것도 안 함) 피해를 준다
     host.Add({"WarpToRoom(room)", {loom::HostType::String}, false, std::nullopt,
               [this](loom::HostCall& call) -> std::optional<std::string> {
                   const std::string room = call.strings.GetString(call.args[0].stringId);
@@ -671,6 +671,15 @@ void SceneHost::Register(loom::Host& host) {
         for (size_t i = 0; i < mobs.Size(); ++i) {
             if (mobs.IsLive(i) && mobs[i].boss) {
                 world_.DamageMob(i, mobs[i].hp);
+                return;
+            }
+        }
+    });
+    host.Bind("DamageBoss(amount)", [this](int64_t amount) {
+        const auto& mobs = world_.Mobs();
+        for (size_t i = 0; i < mobs.Size() && amount > 0; ++i) {
+            if (mobs.IsLive(i) && mobs[i].boss) {
+                world_.DamageMob(i, static_cast<int>(amount));
                 return;
             }
         }

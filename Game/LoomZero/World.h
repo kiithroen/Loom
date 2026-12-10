@@ -42,7 +42,7 @@ inline constexpr int kAbilityCount = 8;
 // 호스트 enum Ability 의 멤버 이름이자 패널 표시 이름
 const char* AbilityName(Ability ability);
 
-// Solid 기믹이 받는 Struck 이벤트의 인자(호스트 enum StrikeKind). 일반 샷, 차지샷, 베기
+// 기믹 Struck·잡몹 Guarded·Hit 이벤트의 인자(호스트 enum StrikeKind). 일반 샷, 차지샷, 베기
 enum class StrikeKind { Shot, ChargedShot, Slash, Count };
 inline constexpr std::array<std::string_view, static_cast<size_t>(StrikeKind::Count)> kStrikeKindNames{"Shot", "ChargedShot", "Slash"};
 

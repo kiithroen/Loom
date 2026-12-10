@@ -310,7 +310,8 @@ void World::LogDamage(int damage, DamageSource source, int mobInstance) {
 #endif
 
 // 잡몹 체력을 깎고 번쩍이게 하며 피해 기록에 남긴다(무적 연습 설정이면 체력만 그대로다). 체력이 다하면 KillMob 하고,
-// 남으면 출처에 맞는 명중 소리를 낸다(샷·되돌린 탄은 ShotHit, 베기·디버그는 SaberHit)
+// 남으면 출처에 맞는 명중 소리를 낸다(샷·되돌린 탄은 ShotHit, 베기·디버그는 SaberHit). 살아남은 잡몹에는 플레이어 공격이면
+// Hit(StrikeKind) 이벤트를 보낸다. 디버그 피해와 쓰러뜨린 피해는 보내지 않는다
 bool World::HitMob(size_t index, int damage, DamageSource source) {
     Mob& mob = mobs_[index];
     LogDamage(damage, source, mob.instance);
@@ -320,6 +321,16 @@ bool World::HitMob(size_t index, int damage, DamageSource source) {
     mob.flashTicks = kTuning.hitFlashTicks;
     if (mob.hp > 0) {
         feedback_.EmitSfx(source == DamageSource::Saber || source == DamageSource::Debug ? Sfx::SaberHit : Sfx::ShotHit);
+        if (source != DamageSource::Debug) {
+            const StrikeKind kind = source == DamageSource::Saber        ? StrikeKind::Slash
+                                    : source == DamageSource::ChargedShot ? StrikeKind::ChargedShot
+                                                                          : StrikeKind::Shot;
+            loom::Scheduler* sched = runtime_.Scheduler();
+            if (sched && mob.instance >= 0 && sched->IsAlive(mob.instance)) {
+                const loom::Value arg = loom::Value::Int(static_cast<int64_t>(kind));
+                sched->SendEvent(mob.instance, "Hit", {&arg, 1});
+            }
+        }
         return false;
     }
     KillMob(index);

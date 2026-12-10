@@ -2239,6 +2239,17 @@
       "formatParam": -1
     },
     {
+      "name": "DamageBoss",
+      "params": ["int"],
+      "paramNames": ["amount"],
+      "variadic": false,
+      "returns": null,
+      "waits": false,
+      "property": false,
+      "objectMember": false,
+      "formatParam": -1
+    },
+    {
       "name": "Warn",
       "params": ["string"],
       "paramNames": ["message"],
