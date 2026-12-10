@@ -543,7 +543,7 @@ self 동사는 `framework::BindSelf`, 속성은 `framework::BindObjectProperty` 
 
 | 자리 | 스크립트 |
 |---|---|
-| `Scripts/` | `Attacks.loom`(공통 사격 패턴) |
+| `Scripts/` | `Attacks.loom`(공통 조준·사격 도우미) |
 | `Scripts/Player/` | `Player` |
 | `Scripts/Enemies/` | 잡몹(`Walker`·`Turret`·`Flyer`·`ShieldGuard`) |
 | `Scripts/Bosses/` | 보스(`VoltHunter`·`WallCannon`) |

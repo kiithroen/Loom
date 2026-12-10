@@ -11,6 +11,9 @@ script Turret
     // 부채꼴 탄의 수와 탄 사이 각도(도)
     const int SHOTS = 3;
     const float SPREAD = 20.0;
+    // 닫은 뒤 다시 열 수 있기까지 닫힌 채 쉬는 틱과, 쏜 뒤 닫기까지 열어 두는 틱
+    const int CLOSED_REST = 1.0s;
+    const int OPEN_REST = 0.5s;
 
     initial state Appear
     {
@@ -27,8 +30,8 @@ script Turret
         enter
         {
             SetGuard(true);
-            wait 1.0s;
-            wait until Distance(self.Pos, PlayerPos()) < RANGE && LineOfSight(self.Pos, PlayerPos());
+            wait CLOSED_REST;
+            wait until PlayerInSight(self.Pos, RANGE);
             go Open;
         }
     }
@@ -40,7 +43,7 @@ script Turret
             SetGuard(false);
             WaitAnim("open");
             FireSpread(PlayerPos() - self.Pos, SHOTS, SPREAD, SHOT_SPEED, SHOT_DAMAGE, ShotKind.Normal);
-            wait 0.5s;
+            wait OPEN_REST;
             go Closed;
         }
     }

@@ -49,12 +49,17 @@ script Flyer
     {
         enter
         {
-            watch (Distance(self.Pos, PlayerPos()) < RANGE && LineOfSight(self.Pos, PlayerPos()))
+            watch (PlayerInSight(self.Pos, RANGE))
             {
                 while (true)
                 {
                     WaitFlyTo(_home - vec2(0.0, BOB), BOB_SPEED);
                     WaitFlyTo(_home + vec2(0.0, BOB), BOB_SPEED);
+                    // 떠다니지 않게 튜닝하면 스폰 자리에서 두 이동이 바로 끝나므로, 고리가 대기 없이 돌지 않게 한 틱 쉰다
+                    if (BOB == 0.0 || BOB_SPEED <= 0.0)
+                    {
+                        wait 1;
+                    }
                 }
             }
             else
@@ -79,17 +84,8 @@ script Flyer
                     FacePlayer();
                     WaitAnim("aim");
                     _shots++;
-                    int kind = ShotKind.Normal;
-                    if (_shots % HARD_EVERY == 0)
-                    {
-                        kind = ShotKind.Hard;
-                    }
-                    vec2 dir = Normalize(PlayerPos() - self.Pos);
-                    if (dir.x == 0.0 && dir.y == 0.0)
-                    {
-                        dir = vec2(self.Facing, 0.0);
-                    }
-                    Shoot(dir * SHOT_SPEED, SHOT_DAMAGE, kind);
+                    int kind = _shots % HARD_EVERY == 0 ? ShotKind.Hard : ShotKind.Normal;
+                    Shoot(AimAtPlayer(self.Pos, self.Facing) * SHOT_SPEED, SHOT_DAMAGE, kind);
                     wait REST;
                     _side = -_side;
                 }

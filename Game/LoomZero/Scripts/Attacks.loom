@@ -1,4 +1,21 @@
-// 잡몹·보스가 같이 쓰는 사격 패턴
+// 잡몹·보스가 같이 쓰는 조준·사격 도우미. 자유 함수라 self 를 쓸 수 없어 부른 오브젝트의 자리(from)와 보는 쪽(facing)을 받는다
+
+// from 에서 플레이어 몸통 가운데가 range(픽셀) 안에 있고 고체에 가리지 않는지
+bool PlayerInSight(vec2 from, float range)
+{
+    return Distance(from, PlayerPos()) < range && LineOfSight(from, PlayerPos());
+}
+
+// from 에서 플레이어 몸통 가운데로 가는 단위 방향. 겹쳐 있어 방향이 없으면 facing(-1 왼쪽, 1 오른쪽) 쪽이다
+vec2 AimAtPlayer(vec2 from, int facing)
+{
+    vec2 dir = Normalize(PlayerPos() - from);
+    if (dir.x == 0.0 && dir.y == 0.0)
+    {
+        dir = vec2(facing, 0.0);
+    }
+    return dir;
+}
 
 // toward 쪽을 가운데로 spreadDeg 도 간격의 kind(ShotKind) 탄 count 발을 speed(px/s)로 쏜다
 void FireSpread(vec2 toward, int count, float spreadDeg, float speed, int damage, int kind)

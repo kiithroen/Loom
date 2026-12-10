@@ -53,7 +53,7 @@ script ShieldGuard
         {
             SetGuard(_shield);
             wait FIRE_COOLDOWN;
-            wait until InFront() && Distance(self.Pos, PlayerPos()) < RANGE && LineOfSight(self.Pos, PlayerPos());
+            wait until InFront() && PlayerInSight(self.Pos, RANGE);
             go Fire;
         }
 
@@ -71,12 +71,7 @@ script ShieldGuard
             Walk(0.0);
             SetGuard(false);
             WaitAnim("shoot");
-            vec2 dir = Normalize(PlayerPos() - self.Pos);
-            if (dir.x == 0.0 && dir.y == 0.0)
-            {
-                dir = vec2(self.Facing, 0.0);
-            }
-            Shoot(dir * SHOT_SPEED, SHOT_DAMAGE, ShotKind.Normal);
+            Shoot(AimAtPlayer(self.Pos, self.Facing) * SHOT_SPEED, SHOT_DAMAGE, ShotKind.Normal);
             wait LOWERED;
             go Advance;
         }

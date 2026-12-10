@@ -15,6 +15,12 @@ script MovingPlatform
                 WaitMoveTo(self.Target, SPEED);
                 wait PAUSE;
                 WaitMoveTo(self.Home, SPEED);
+                // 멈추지 않게 튜닝한 발판에 갈 곳이 없으면(경로 끝이 처음 자리이거나 속도가 0 이하) 두 이동이 바로 끝나므로,
+                // 고리가 대기 없이 돌지 않게 한 틱 쉰다
+                if (PAUSE <= 0 && (SPEED <= 0.0 || self.Target == self.Home))
+                {
+                    wait 1;
+                }
             }
         }
     }

@@ -20,7 +20,7 @@ script Dummy
                 }
                 else if (mode == DummyFire.Aimed)
                 {
-                    FireSpread(PlayerPos() - self.Pos, 1, 0.0, DummyShotSpeed(), DummyShotDamage(), DummyShotKind());
+                    Shoot(AimAtPlayer(self.Pos, self.Facing) * DummyShotSpeed(), DummyShotDamage(), DummyShotKind());
                 }
                 else if (mode == DummyFire.Spread)
                 {
