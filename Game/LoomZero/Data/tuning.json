@@ -8,7 +8,8 @@
   },
   "dash": {
     "dashSpeed": 180.0,
-    "dashTicks": 24
+    "dashTicks": 24,
+    "airDashTicks": 18
   },
   "wall": {
     "wallSlideSpeed": 60.0,

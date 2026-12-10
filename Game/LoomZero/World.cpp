@@ -40,6 +40,7 @@ const char* AbilityName(Ability ability) {
         case Ability::Saber: return "Saber";
         case Ability::SaberCombo: return "SaberCombo";
         case Ability::AirSlash: return "AirSlash";
+        case Ability::AirDash: return "AirDash";
     }
     return "";
 }

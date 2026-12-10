@@ -33,8 +33,8 @@ namespace loomzero {
 inline float BusterY(const Body& b) { return Bottom(b) - kTuning.busterHeight; }
 
 // 스크립트가 HasAbility 로 묻는 어빌리티. 연습 설정이 켜고 끄며, 진행(보상) 체계가 생기기 전까지 모두 켜져 있다
-enum class Ability { Buster, ChargeShot, Dash, WallJump, Saber, SaberCombo, AirSlash };
-inline constexpr int kAbilityCount = 7;
+enum class Ability { Buster, ChargeShot, Dash, WallJump, Saber, SaberCombo, AirSlash, AirDash };
+inline constexpr int kAbilityCount = 8;
 // 호스트 enum Ability 의 멤버 이름이자 패널 표시 이름
 const char* AbilityName(Ability ability);
 

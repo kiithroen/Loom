@@ -1,4 +1,4 @@
-// 플레이어 상태 머신. 좌우 속도는 호스트가 입력·대시·벽점프 밀림·베기로 정하고, 스크립트는 점프·대시·벽 미끄럼의 시작과 끝,
+// 플레이어 상태 머신. 좌우 속도는 호스트가 입력·대시·벽점프 밀림·베기로 정하고, 스크립트는 점프·대시(땅·공중)·벽 미끄럼의 시작과 끝,
 // 샷과 차지샷, 베기(땅 3연타, 공중·대시·벽 베기), 상태 전환을 정한다. 점프·대시·샷 소리는 호스트 동사가 내고,
 // 베기 소리는 베기마다 여기서 고른다(1·2타와 공중·대시·벽 베기는 Slash, 3타는 SlashFinish). 베기는 누르는 순간 나가고 모으지 않는다.
 // 시간은 스크립트 시계 Now 로 잰다: 기한이 있는 것은 마감 틱을, 누르고 있는 것은 세기 시작한 틱을 적고 update 에서 깎지 않는다
@@ -18,6 +18,8 @@ script Player
     // 그동안 누른 점프는 벽점프라서, 반대쪽 벽으로 건너갈 때 방향을 먼저 바꾸고 뛰어도 된다
     const int WALL_STICK = 0.1s;
     int _wallLetGoAt = -1;  // 벽 쪽 입력을 놓은 뒤 공중으로 갈 틱. 벽 쪽을 누르고 있으면 -1
+
+    bool _airDashUsed = false;  // 이번 공중에서 공중 대시를 썼는지. 땅에 서거나 벽 미끄럼에 들면 다시 쓸 수 있다
 
     // 샷 키를 누르면 일반 샷을 쏘고, 누르고 있으면(HoldingShot) 스크립트 전체 update 가 처음 본 틱부터 센다. 그 틱을 1 로 센 틱 수가
     // CHARGE_START 부터 모으는 중, CHARGE_FULL 부터 다 모은 것이고, 다 모은 다음 틱부터 떼면 차지샷이 나간다. 베는 동안과 맞고 밀려나는 동안에는
@@ -96,6 +98,7 @@ script Player
         if (IsGrounded())
         {
             _wasGrounded = true;
+            _airDashUsed = false;
         }
         if (HoldingShot() && CanCharge())
         {
@@ -240,6 +243,17 @@ script Player
 
     state Air
     {
+        // 공중 대시는 공중에서 한 번이다(땅·벽에서 다시 채운다)
+        on DashPressed
+        {
+            if (HasAbility(Ability.AirDash) && !_airDashUsed)
+            {
+                _airDashUsed = true;
+                AirDash();
+                go AirDashing;
+            }
+        }
+
         exit
         {
             _coyoteUntil = 0;
@@ -258,6 +272,27 @@ script Player
             if (PushingWall() != 0 && HasAbility(Ability.WallJump))
             {
                 go WallSlide;
+            }
+        }
+    }
+
+    // 공중 대시. 호스트가 중력 없이 지금 높이로 날린다. 대시가 끝나면(다 날기·벽에 막힘) 공중으로 가고, 거기서 벽 쪽을 누르고 있으면
+    // 벽 미끄럼이 된다. 땅에 닿으면 남은 대시를 땅 대시로 잇는다. 그동안 누른 공격은 공중 베기다(대시는 이어 난다)
+    state AirDashing
+    {
+        update
+        {
+            if (IsGrounded())
+            {
+                if (IsDashing())
+                {
+                    go Dashing;
+                }
+                go Ground;
+            }
+            if (!IsDashing())
+            {
+                go Air;
             }
         }
     }
@@ -302,6 +337,7 @@ script Player
         {
             SetWallSlide(true);
             _wallLetGoAt = -1;
+            _airDashUsed = false;
         }
 
         exit

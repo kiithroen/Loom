@@ -95,15 +95,24 @@ void World::RegisterHost() {
     framework::BindSelf(host, "HoldingDown", players, [](const Player& p) { return p.downHeld; });
     framework::BindSelf(host, "DropThrough", players, [this](Player& p) { return DropThrough(p); });
     // 이번 틱에 누른 좌우 쪽으로, 누르지 않았으면 바라보는 쪽으로 대시한다. 저스트 대시가 켜져 있고 앞 대시가 끝난 뒤 간격이 지났으면
-    // 회피 창을 연다(대시 중에 다시 부르면 간격이 차 있어 열리지 않는다)
-    framework::BindSelf(host, "Dash", players, [this](Player& p) {
+    // 회피 창을 연다(대시 중에 다시 부르면 간격이 차 있어 열리지 않는다). 벽점프 밀림은 끊는다
+    auto startDash = [this](Player& p, int ticks) {
         feedback_.EmitSfx(Sfx::Dash);
         if (p.moveX != 0) {
             p.body.facing = p.moveX;
         }
-        p.dashTicks = kTuning.dashTicks;
+        p.dashTicks = ticks;
         p.kickTicks = 0;
         p.dodgeTicks = kTuning.justDash && p.dodgeCooldownTicks == 0 ? kTuning.justDashWindowTicks : 0;
+    };
+    framework::BindSelf(host, "Dash", players, [startDash](Player& p) { startDash(p, kTuning.dashTicks); });
+    // 공중 대시. 땅 대시처럼 시작하되 airDashTicks 동안 중력 없이 지금 높이로 날고, 끝난 뒤에는 대시 점프처럼 착지·벽 미끄럼까지 공중 좌우
+    // 속도가 dashSpeed 다. 공중에서 몇 번 쓸지는 스크립트가 정한다
+    framework::BindSelf(host, "AirDash", players, [startDash](Player& p) {
+        startDash(p, kTuning.airDashTicks);
+        p.airDash = true;
+        p.dashJump = true;
+        p.body.vy = 0.0f;
     });
     framework::BindSelf(host, "IsDashing", players, [](const Player& p) { return p.dashTicks > 0; });
     framework::BindSelf(host, "PushingWall", players, [this](const Player& p) -> int64_t { return PushingWall(p); });

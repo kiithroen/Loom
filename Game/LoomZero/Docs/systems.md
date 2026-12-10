@@ -239,6 +239,7 @@
   - 기믹 위에 가만히 서 있으면(그 틱 플레이어 좌우 속도가 0 이고 벽에 막히지 않았으면) 몸통 가운데와 기믹 왼쪽 끝의 가로 거리를 정수 픽셀로 맞춘다(자리에 몸통이 들 때만). 렌더러가 둘을 따로 반올림해 그려도 화면 거리가 틱마다 같아서, 가로로 움직이는 발판 위에서 발판이나 플레이어가 1픽셀씩 떨리지 않는다
 - 플레이어 좌우 속도는 피격 밀림 → 대시 → 벽점프 밀림 → 서서 베기 → 입력 순으로 하나만 쓴다
   - 대시: `dashTicks` 틱 동안 입력 대신 바라보는 쪽으로 `dashSpeed` 로 달린다. 벽에 막히면 남은 틱을 버린다. 중력은 그대로 받는다
+  - 공중 대시(`AirDash`): `airDashTicks` 틱 동안 대시처럼 달리되 세로 속도를 0 으로 두고 중력을 더하지 않아 높이를 지킨다(`Player::airDash`). 대시가 끝나거나(다 달림·벽에 막힘) 땅에 서면 공중 대시가 끝나고, 땅에 섰을 때 남은 대시 틱은 땅 대시로 잇는다. 끝난 뒤에는 대시 점프처럼 착지하거나 벽 미끄럼에 들어갈 때까지 공중 좌우 속도가 `dashSpeed` 다
   - 대시 점프: 대시 중에 `Jump` 하면 대시를 끝내고, 착지하거나 벽 미끄럼에 들어갈 때까지 공중 좌우 속도가 `dashSpeed` 다
   - 벽점프 밀림: `wallKickTicks` 틱 동안 입력을 무시하고 벽 반대쪽으로 `wallKickSpeed` 로 밀려난다. 밀림이 끝나고 다시 벽 쪽으로 누르면 더 높은 곳에 붙어 벽을 타고 오를 수 있고, 반대쪽을 누르고 있으면 그쪽으로 이어 가 마주 보는 벽으로 건너간다
   - 서서 베기: 움직임이 `SwingMove::Stand` 인 베기가 도는 동안 좌우 속도는 0 이다. 대시 베기(`SwingMove::Dash`)는 대시 틱이 남은 동안 위 대시로 달리고 대시가 끝나면 서서 벤다(아래 "베기"). 베는 동안은 입력으로 바라보는 쪽을 바꾸지 않는다
@@ -461,7 +462,7 @@
 - 구성: `World.h` 의 개발용 덩어리(`MutablePractice`·`DamageLog`·`ClearDamageLog`·`SetIncludeDevRooms`, 워프·잡몹 제어 등)와 `WorldDev.cpp` 는 `#ifdef LOOM_DEV` 라 개발 구성에만 있다([`build.md`](../../../Docs/build.md) 구성). 출시 구성의 `Practice()` 는 `PracticeSettings` 기본값 상수를 돌려줘 시뮬레이션의 연습 분기(`godMode`·`mobsInvincible`)가 상수로 접히고, 피해 기록은 없다(`LogDamage` 는 아무것도 하지 않는다). 표적 호스트 getter(`DummyHp` 등)는 매니페스트가 구성마다 같도록 출시 구성에서도 등록하고 기본값을 돌려준다. 어빌리티는 진행 체계용이라 두 구성 모두에 있다
 - 연습 방: 레벨 `Practice` 는 문·시작점·보스가 없고 `Entry` 엔티티(`Room::entryTx`·`entryTy`)와 `Dummy` 스폰이 하나씩 있다. 다른 방의 문이 이어지지 않으며 `WarpToRoom` 으로만 간다. 바닥은 전부 고체이고 가시가 없다. 벽점프 통로, 경사, 원웨이 발판, 횃불이 있다
 - 방 이동: `FindRoomIndex(name)` 은 이름의 방 번호(없으면 -1), `WarpToRoom(index)` 는 그 방의 `Entry`(없으면 시작점, 문, 바닥 가운데 차례)에 플레이어를 세우고 방을 새로 띄운다. 연습 설정·어빌리티·피해 기록은 남는다
-- 어빌리티(`Ability`): `Buster`·`ChargeShot`·`Dash`·`WallJump`·`Saber`·`SaberCombo`·`AirSlash`. 기본은 모두 켜짐이고 `HasAbility`·`SetAbility` 로 읽고 쓴다. 꺼진 어빌리티는 `Player.loom` 이 그 입력을 받지 않는 것으로 막는다(호스트 함수 `HasAbility(ability)` 와 호스트 enum `Ability`). 충전은 `Buster` 와 `ChargeShot` 이 모두 켜져야 하고, 공중 베기는 `Saber` 와 `AirSlash`, 2·3타는 `SaberCombo` 가 필요하다. 벽 미끄럼은 `WallJump` 를 따르고, 대시 베기·벽 베기는 `Saber` 와 그 동작(대시, 벽 미끄럼)을 따른다
+- 어빌리티(`Ability`): `Buster`·`ChargeShot`·`Dash`·`WallJump`·`Saber`·`SaberCombo`·`AirSlash`·`AirDash`. 기본은 모두 켜짐이고 `HasAbility`·`SetAbility` 로 읽고 쓴다. 꺼진 어빌리티는 `Player.loom` 이 그 입력을 받지 않는 것으로 막는다(호스트 함수 `HasAbility(ability)` 와 호스트 enum `Ability`). 충전은 `Buster` 와 `ChargeShot` 이 모두 켜져야 하고, 공중 베기는 `Saber` 와 `AirSlash`, 2·3타는 `SaberCombo` 가 필요하다. 벽 미끄럼은 `WallJump` 를 따르고, 대시 베기·벽 베기는 `Saber` 와 그 동작(대시, 벽 미끄럼)을 따른다. 공중 대시는 `AirDash` 다
 - 연습 설정(`PracticeSettings`, `Practice()`·`MutablePractice()`, 이름으로 읽고 쓰는 길은 아래 "입력과 개발 기능"의 개발 변수): `godMode`, `mobsInvincible`(잡몹이 맞아도 체력이 줄지 않고 피해 기록만 남는다), 표적 설정(`dummyHp`, `dummyContactDamage`, `dummyFire`(`DummyFire`: 없음·직선·조준·부채꼴), `dummyFireIntervalTicks`, `dummyShotSpeed`, `dummyShotDamage`, `dummyShotKind`(`ShotKind`), `dummySpreadCount`, `dummySpreadDeg`). 표적 스크립트 `Dummy.loom` 이 호스트 getter(`DummyHp`·`DummyContactDamage`·`DummyFireMode`·`DummyFireIntervalTicks`·`DummyShotSpeed`·`DummyShotDamage`·`DummyShotKind`·`DummySpreadCount`·`DummySpreadDeg`)로 읽으므로 체력은 나타날 때, 나머지는 다음 주기부터 반영된다. 설정은 `Reset`·다시 시작·스크립트 다시 읽기에도 남는다
 - 피해 기록(`DamageLog()`, `DamageRecord`: 틱, 피해, 원인(`DamageSource`), 잡몹 인스턴스): 최근 `kDamageLogTicks` 틱의 잡몹 피해다. `Reset`·`ClearDamageLog` 만 지운다. 연습 설정 `mobsInvincible` 로 피해가 막혀도 기록한다
 - 잡몹 제어: `SpawnDebugMob(script, x, feetY)`(스크립트가 있는 스폰 항목만, 실패하면 거짓), `DespawnAllMobs`, `KillAllMobs`(보스 처치 처리 포함), `SetMobHp(index, hp)`(1 이상으로 맞추고 최대 체력이 모자라면 함께 올린다), `BreakMob(index)`(게이지를 남은 만큼 깎아 브레이크에 빠뜨린다. 게이지가 없거나 이미 브레이크 중이면 아무것도 하지 않는다), `SetPlayerHp(hp)`(1 이상 최대 체력 이하로 맞춘다), `SetRespawnHere()`(지금 자리를 다시 시작 자리로, 체크포인트 번호는 -1), `RespawnPlayer()`(다시 시작 자리에서 다시 시작, 재도전 횟수는 세지 않는다), `SetChipUnlocked(element, on)`(속성 칩 해금을 켜고 끈다. `None` 은 무시하고, 끄는 칩을 끼우고 있었으면 뺀다). 디버그 잡몹은 스폰 지점이 없고 카메라 밖에서도 지우지 않는다
@@ -482,6 +483,7 @@
 | `HoldingDown()` | 플레이어 | 이번 틱에 아래를 누르고 있는지 |
 | `DropThrough()` | 플레이어 | 원웨이 발판(기믹 발판 포함) 아래로 내려간다. 서 있지 않거나, 기믹이 아닌 발밑에 고체·경사가 섞이면 아무것도 하지 않고 거짓 |
 | `Dash()` | 플레이어 | 이번 틱에 누른 좌우 쪽으로, 누르지 않았으면 바라보는 쪽으로 대시를 시작한다. 저스트 대시 창을 연다(위 "저스트 대시") |
+| `AirDash()` | 플레이어 | `Dash` 처럼 시작하는 공중 대시다(`airDashTicks`, 저스트 대시 창 포함). 세로 속도를 0 으로 두고 대시 점프 속도를 켠다(위 "물리"). 공중에서 몇 번 쓸지는 스크립트가 정한다 |
 | `IsDashing()` | 플레이어 | 대시 틱이 남았는지 |
 | `PushingWall()` | 플레이어 | 좌우 입력 쪽에 벽이 붙어 있으면 그쪽(-1, 1), 아니면 0 |
 | `TouchingWall()` | 플레이어 | 몸통 바로 옆에 붙은 벽 쪽(-1, 1, 없으면 0). 누르는 쪽, 오른쪽, 왼쪽 순서로 본다 |
@@ -555,12 +557,13 @@ self 동사는 `framework::BindSelf`, 속성은 `framework::BindObjectProperty` 
 | `Scripts/Practice/` | 연습 방 전용(`Dummy`) |
 | `Scripts/Gimmicks/` | 기믹(`MovingPlatform`·`CrumblePlatform`·`BreakableWall`) |
 
-- `Player`: `Ground`·`Dashing`·`Slash1`·`Slash2`·`Slash3`·`DashSlash`·`Air`·`AirSlash`·`WallSlide`·`WallSlash`·`Hurt` 상태
+- `Player`: `Ground`·`Dashing`·`Slash1`·`Slash2`·`Slash3`·`DashSlash`·`Air`·`AirDashing`·`AirSlash`·`WallSlide`·`WallSlash`·`Hurt` 상태
   - 시간은 `Now` 로 잰다. 점프 버퍼·코요테 시간은 마감 틱, 충전은 세기 시작한 틱을 적고, 이벤트로 상태가 바뀌어 update 가 건너뛴 틱에도 밀리지 않는다
   - 누른 점프를 누른 틱부터 `JUMP_BUFFER` 동안 기억했다가(점프 버퍼) 땅에 닿으면 뛰고 벽에 붙으면 벽점프한다. 키를 떼면 `CutJump` 한다
   - 걷거나 대시하다 낭떠러지를 나가면 땅을 벗어난 틱 다음부터 `COYOTE - 1` 틱 동안(코요테 시간) 공중에서도 뛴다. 대시로 나갔으면 대시 점프다. 뛰어서 땅을 떠났거나 `Air` 를 나가면(착지·벽 미끄럼·맞음·공중 베기) 코요테 시간은 없다
   - 땅에서 아래를 누른 채 뛰면 `DropThrough` 를 먼저 해 보고, 안 되면 그냥 뛴다
-  - 땅에서만 대시한다(`Dashing`). 대시 중에 뛰면 대시 점프다
+  - 땅에서 대시하면 `Dashing` 이다. 대시 중에 뛰면 대시 점프다
+  - `Air` 에서 대시를 누르면 공중 대시(`AirDash`, `AirDashing`)다. 땅에 서거나 벽 미끄럼에 들 때까지 한 번이다. 대시가 끝나면 `Air`, 땅에 닿으면 대시가 남았으면 `Dashing`, 아니면 `Ground` 로 간다. 공중 대시 중에 누른 공격은 공중 베기이고 대시는 이어 난다
   - 공중에서 벽 쪽으로 누르면 `WallSlide` 로 가서 `SetWallSlide` 를 켜고, 나갈 때 끈다. 벽 쪽 입력을 놓으면(반대쪽·중립) `WALL_STICK` 동안 벽에 붙어 있다가 `Air` 로 가고, 붙은 벽이 없어지면(`TouchingWall`) 바로 간다. 붙어 있는 동안 누른 점프도 벽점프라서, 마주 보는 벽으로 건너갈 때 방향을 먼저 바꾸고 뛰어도 된다
   - `AttackPressed` 는 스크립트 전체 `on AttackPressed` 가 지금 상태로 고른다(받지 않는 베기·맞음 상태는 `ignore`). `Ground` 에서 `Slash1`, `Dashing` 에서 `DashSlash`, `Air` 에서 `AirSlash`, `WallSlide` 에서 `WallSlash` 로 간다. `Slash1`·`Slash2` 는 `WaitAttack` 이 끝나기 전에 공격 누름이 있었으면 다음 타(`Slash2`·`Slash3`), 아니면 `Ground` 로 간다. `Slash3` 은 끝나면 `Ground`, `AirSlash` 는 `Air` 로 간다. `DashSlash` 는 끝났을 때 대시가 남았으면 `Dashing`, 아니면 `Ground` 로 간다. `WallSlash` 는 벽 미끄럼을 켠 채 베고, 끝났을 때 벽 쪽으로 누르고 있으면 `WallSlide`, 아니면 `Air` 로 간다
   - 땅에서 시작한 베기 중에 땅을 벗어나면 `Air`, 공중 베기·벽 베기 중에 땅에 닿으면 `Ground` 로 가며 이 `go` 가 대기를 끊어 베기도 끝난다. 베는 동안 점프 누름은 버퍼에 쌓여 돌아간 상태에서 뛴다(대시 베기 뒤 `Dashing` 이면 대시 점프, 벽 베기 뒤 `WallSlide` 면 벽점프)

@@ -1058,6 +1058,77 @@ bool RunWallStickTest(std::string& reason) {
     return NoRuntimeErrors(world.RuntimeErrors(), reason);
 }
 
+// 공중에서 대시를 누르면 airDashTicks 틱 동안 반대 입력을 무시하고 높이를 지킨 채 dashSpeed 로 날고, 끝나면 떨어지며 착지할 때까지 공중 좌우
+// 속도가 dashSpeed 다. 공중 대시는 땅에 닿을 때까지 한 번이고 착지하면 다시 쓴다. 어빌리티 AirDash 가 꺼져 있으면 나가지 않는다
+bool RunAirDashTest(std::string& reason) {
+    loomzero::World world;
+    if (!MakeWorld(world, kFlatRoom, reason)) {
+        return false;
+    }
+    const loomzero::Body& body = world.PlayerState().body;
+    const loomzero::Player& player = world.PlayerState();
+    const float airDistance = PerTick(kTuning.dashSpeed) * static_cast<float>(kTuning.airDashTicks);
+    // 공중에 띄워 떨어지기 시작한 자리
+    auto lift = [&]() {
+        PlacePlayer(world, 2.0f * kTileSize, 2.0f * kTileSize);
+        world.Step(Hold(0));
+        world.Step(Hold(0));
+    };
+    lift();
+    if (body.grounded || kTuning.airDashTicks < 2 || Right(body) + airDistance + PerTick(kTuning.dashSpeed) * 4.0f >= kRightWallLeft) {
+        reason = "검사 배치가 틀렸다: 공중이 아니거나 공중 대시가 벽에 닿는다";
+        return false;
+    }
+    const float x0 = body.x;
+    const float y0 = body.y;
+    // 누른 틱이 대시 첫 틱이다. 마지막 틱을 뺀 동안은 공중 대시가 이어지고, 마지막 틱이 지나면 끝난다
+    world.Step(PressDash(1));
+    for (int t = 1; t < kTuning.airDashTicks - 1; ++t) {
+        world.Step(Hold(-1));
+        if (std::fabs(body.y - y0) > kEps || !player.airDash) {
+            reason = "공중 대시 중에 높이가 바뀌었거나 공중 대시가 끝났다(틱 " + std::to_string(t) + ")";
+            return false;
+        }
+    }
+    world.Step(Hold(-1));
+    if (std::fabs(body.x - (x0 + airDistance)) > kEps || std::fabs(body.y - y0) > kEps || player.dashTicks != 0 || player.airDash) {
+        reason = "공중 대시가 airDashTicks 틱 동안 높이를 지키며 dashSpeed 로 간 거리를 날지 않았다";
+        return false;
+    }
+    float lastX = body.x;
+    float lastY = body.y;
+    world.Step(Hold(1));
+    if (std::fabs(body.x - lastX - PerTick(kTuning.dashSpeed)) > kEps || body.y <= lastY) {
+        reason = "공중 대시가 끝난 뒤 떨어지지 않았거나 공중 좌우 속도가 dashSpeed 가 아니다";
+        return false;
+    }
+    lastY = body.y;
+    world.Step(PressDash(1));
+    if (player.dashTicks != 0 || body.y <= lastY) {
+        reason = "땅에 닿기 전에 공중 대시가 두 번 나갔다";
+        return false;
+    }
+    if (!StepUntilGrounded(world, Hold(0))) {
+        reason = "공중 대시 뒤 착지하지 않았다";
+        return false;
+    }
+    lift();
+    world.Step(PressDash(1));
+    if (player.dashTicks != kTuning.airDashTicks - 1 || !player.airDash) {
+        reason = "착지한 뒤 다시 공중 대시가 나가지 않았다";
+        return false;
+    }
+    StepUntilGrounded(world, Hold(0));
+    world.SetAbility(loomzero::Ability::AirDash, false);
+    lift();
+    world.Step(PressDash(1));
+    if (player.dashTicks != 0 || player.airDash) {
+        reason = "어빌리티 AirDash 가 꺼졌는데 공중 대시가 나갔다";
+        return false;
+    }
+    return NoRuntimeErrors(world.RuntimeErrors(), reason);
+}
+
 }  // namespace
 
 void RunLoomZeroMoveTests(int& passed, int& failed) {
@@ -1078,5 +1149,6 @@ void RunLoomZeroMoveTests(int& passed, int& failed) {
     RunTest("LoomZero/wall_slide_jump", RunWallSlideJumpTest, passed, failed);
     RunTest("LoomZero/wall_climb", RunWallClimbTest, passed, failed);
     RunTest("LoomZero/wall_stick", RunWallStickTest, passed, failed);
+    RunTest("LoomZero/air_dash", RunAirDashTest, passed, failed);
     RunTest("LoomZero/dash", RunDashTest, passed, failed);
 }

@@ -13,9 +13,11 @@ struct Tuning {
     float jumpSpeed;
     // 오르는 중에 점프 키를 떼면 위쪽 속도를 이 값까지 줄인다
     float jumpCutSpeed;
-    // 대시는 dashTicks 틱 동안 입력 대신 바라보는 쪽으로 dashSpeed 로 달린다. 대시 중에 뛰면 착지할 때까지 공중 좌우 속도가 dashSpeed 다
+    // 대시는 dashTicks 틱 동안 입력 대신 바라보는 쪽으로 dashSpeed 로 달린다. 대시 중에 뛰면 착지할 때까지 공중 좌우 속도가 dashSpeed 다.
+    // 공중 대시는 airDashTicks 틱 동안 중력 없이 같은 속도로 난다
     float dashSpeed;
     int dashTicks;
+    int airDashTicks;
     // 벽 미끄럼 중 낙하 속도의 한도
     float wallSlideSpeed;
     // 벽점프의 위쪽 속도. 뛴 뒤 wallKickTicks 틱 동안은 입력을 무시하고 벽 반대쪽으로 wallKickSpeed 로 밀려난다

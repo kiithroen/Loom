@@ -22,13 +22,15 @@ constexpr float kGimmickLandSlack = 0.01f;
 
 // 좌우 속도는 피격 밀림 → 대시 → 벽점프 밀림 → 서서 베기 → 입력 순으로 하나만 쓴다. 점프·대시·벽 미끄럼·베기는 스크립트 동사가
 // vy 와 Player 필드를 바꿔 둔다. 베는 동안은 입력으로 바라보는 쪽을 바꾸지 않는다. 땅·벽에서 시작한 베기는 서서 베고,
-// 대시 베기는 대시 틱이 남은 동안 대시로 달리고 대시가 끝나면 서서 벤다(SwingMove).
+// 대시 베기는 대시 틱이 남은 동안 대시로 달리고 대시가 끝나면 서서 벤다(SwingMove). 공중 대시 중에는 세로 속도를 0 으로 두고
+// 중력을 더하지 않는다(낙하 한도 0). 벽 미끄럼 중에 벽 반대쪽을 누르면 좌우 속도를 0 으로 두어 스크립트가 미끄럼을 끌 때까지 벽에 붙어 있다.
 // 움직임 먼지는 여기서 앞뒤 상태로 잡는다: 땅 대시(시작 틱부터 주기마다), 벽점프(밀림 틱이 막 채워진 틱), 착지(공중에서 땅으로, 낙하 속도 문턱),
 // 벽 미끄럼(벽에 붙어 내려가는 동안 주기마다)
 void World::MovePlayer() {
     Player& p = player_;
     Body& b = p.body;
     const bool dashing = p.dashTicks > 0;
+    const bool airDashing = dashing && p.airDash;
     const bool swinging = IsSwinging();
     const bool wasGrounded = b.grounded;
     // 저스트 대시 창은 앞 대시가 끝난 뒤 justDashCooldownTicks 틱이 지나야 다시 열린다(Dash 동사가 본다). 대시하는 동안은 간격을 채워 두고,
@@ -68,8 +70,11 @@ void World::MovePlayer() {
             b.facing = p.moveX;
         }
     }
+    if (airDashing) {
+        b.vy = 0.0f;
+    }
     const float fallSpeed = b.vy;
-    MovePlayerBody(p.wallSliding ? kTuning.wallSlideSpeed : kTuning.maxFallSpeed);
+    MovePlayerBody(airDashing ? 0.0f : (p.wallSliding ? kTuning.wallSlideSpeed : kTuning.maxFallSpeed));
     if (!wasGrounded && b.grounded && fallSpeed >= kTuning.landDustSpeed) {
         feedback_.AddDust(DustKind::Land, b.x, Bottom(b), b.facing);
         feedback_.EmitSfx(Sfx::Land);
@@ -78,9 +83,12 @@ void World::MovePlayer() {
     if (dashing && b.vx == 0.0f) {
         p.dashTicks = 0;
     }
-    // 대시가 끝나면(다 달림·벽·대시 점프) 저스트 대시 창도 닫힌다
+    // 대시가 끝나면(다 달림·벽·대시 점프) 저스트 대시 창도 닫힌다. 공중 대시는 대시가 끝나거나 땅에 서면 끝난다(남은 대시는 땅 대시로 잇는다)
     if (p.dashTicks == 0) {
         p.dodgeTicks = 0;
+    }
+    if (p.dashTicks == 0 || b.grounded) {
+        p.airDash = false;
     }
     if (b.grounded) {
         p.dashJump = false;
@@ -262,6 +270,7 @@ bool World::WallJump(Player& player) const {
     player.kickTicks = kTuning.wallKickTicks;
     player.dashTicks = 0;
     player.dashJump = false;
+    player.airDash = false;
     player.wallSliding = false;
     return true;
 }

@@ -36,6 +36,7 @@ constexpr TuningField kMovement[] = {
 constexpr TuningField kDash[] = {
     FloatField("dashSpeed", &Tuning::dashSpeed, 1.0f),
     IntField("dashTicks", &Tuning::dashTicks),
+    IntField("airDashTicks", &Tuning::airDashTicks),
 };
 constexpr TuningField kWall[] = {
     FloatField("wallSlideSpeed", &Tuning::wallSlideSpeed, 1.0f),

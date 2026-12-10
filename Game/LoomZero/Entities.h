@@ -75,6 +75,7 @@ struct Player {
     int dashTicks = 0;         // 남은 대시 틱. 벽에 막히면 0 이 된다
     int kickTicks = 0;         // 벽점프 뒤 입력을 무시하고 밀려나는 남은 틱
     bool dashJump = false;     // 대시 중에 뛴 점프. 착지할 때까지 공중 좌우 속도가 dashSpeed 다
+    bool airDash = false;      // 공중 대시 중. 대시 틱이 남은 동안 중력 없이 높이를 지킨다. 대시가 끝나거나 땅에 서면 꺼진다
     bool wallSliding = false;  // 켜져 있으면 낙하 속도를 wallSlideSpeed 로 자르고 벽 반대쪽을 본다
     int wallSlideTicks = 0;    // 벽에 붙어 미끄러져 내려간 틱(벽 불꽃 주기용). 미끄럼이 끊기면 0 이다
     int hp = 0;                // Reset·Respawn 이 playerMaxHp 로 채운다
