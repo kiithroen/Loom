@@ -69,7 +69,7 @@
 플레이어가 쓰러져 있는 동안은 입력 이벤트·플레이어 물리·문·피격을 건너뛰고 나머지는 그대로 돈다.
 
 1. 입력 이벤트를 플레이어 스크립트에 보낸다(`JumpPressed`, 점프 키를 뗀 틱에 `JumpReleased`, `DashPressed`, `ShotPressed`, 샷 키를 뗀 틱에 `ShotReleased`)
-2. 스크립트 틱(`ScriptRuntime::Tick`). 동사는 몸통의 속도·방향과 플레이어의 대시·밀림·슬라이드 틱(슬라이드는 몸통 키도), 벽 미끄럼 여부, 충전 단계, 잡몹 체력만 바꾸고 샷을 낸다
+2. 스크립트 틱(`ScriptRuntime::Tick`). 동사는 몸통의 속도·방향과 플레이어의 대시·밀림·슬라이드 틱(슬라이드는 몸통 키도), 벽 미끄럼 여부, 충전 단계, 잡몹 체력만 바꾸고 샷을 낸다. 끝나면 스크립트 시계(`Now`)가 1 늘어난다
 3. 몸통 물리: 플레이어, 그다음 잡몹 테이블 순서
 4. 문: 플레이어가 문에 들어가는지 본다
 5. 카메라
@@ -223,7 +223,7 @@ right = Stage2
 | `SetWallSlide(bool on)` | 플레이어 | 벽 미끄럼(낙하 속도 한도)을 켜고 끈다. 켜면 대시 점프 속도를 버린다 |
 | `WallJump()` | 플레이어 | 붙은 벽(누르는 쪽 먼저) 반대쪽으로 `wallJumpSpeed` 로 차고 오르며 밀림을 시작한다. 벽이 없으면 거짓 |
 | `Fire(bool charged)` | 플레이어 | 일반 샷이나 차지샷을 낸다. 일반 샷이 `maxShots` 발 있으면 내지 않고 거짓 |
-| `SetCharge(int level)` | 플레이어 | 그리기용 충전 단계(0 없음, 1 모으는 중, 2 다 모음)를 정한다 |
+| `SetCharge(int level)` | 플레이어 | 그리기용 충전 단계(`ChargeLevel`)를 정한다 |
 | `SetHp(int hp)` | 잡몹 | 체력을 정한다 |
 | `SetContactDamage(int damage)` | 잡몹 | 플레이어와 겹치면 주는 피해를 정한다(0 이면 맞히지 않는다) |
 | `IsHurt()` | 플레이어 | 맞고 밀려나는 중인지 |
@@ -243,6 +243,8 @@ right = Stage2
 | `StopAnim()` | 플레이어·잡몹 | 스크립트가 튼 태그를 풀어 상태로 고른 태그로 돌아간다 |
 | `WaitAnim(string tag)` | 플레이어·잡몹 | `PlayAnim(tag)` 하고 그 태그가 끝나거나 다른 태그로 바뀔 때까지 멈춘다. 대기가 끊기면(`go`·`watch`·이벤트 다시 시작·Despawn) 덮어쓰기를 푼다 |
 | `LineOfSight(vec2 from, vec2 to)` | - | 지금 방에서 두 점 사이를 가리는 고체(꽉 찬 칸·경사·문)가 없는지. 원웨이는 가리지 않는다 |
+| `Now` | - | 스크립트 시계(`int`): 지난 스크립트 틱 수라 첫 스크립트 틱에 0 이다. `wait` 처럼 문 전환 중에는 멈추고, `Reset` 이 0 으로 되돌린다(다시 시작·`ReloadScripts` 는 이어 간다) |
+| `ChargeLevel.None`·`Charging`·`Full` | - | 충전 단계 enum(`int`): 없음, 모으는 중, 다 모음 |
 
 self 동사는 `framework::BindSelf`, 속성은 `framework::BindObjectProperty` 로 건다. 애니메이션 동사는 시트를 읽지 않았으면 아무것도 하지 않고(`WaitAnim` 은 바로 끝난다), 시트에 없는 태그를 받으면 런타임 오류다. 그래서 `PlayAnim`·`LoopAnim` 은 `loom::HostFunction` 을 직접, `WaitAnim` 은 `BindWait` 로 건다. 표준 라이브러리(`loom::AddStandardLibrary`)를 먼저 등록한다. 표준 라이브러리의 스크립트 난수(`RandomInt` 등)는 `Reset` 이 `SetSeed` 로 정한 시드로 되돌리고, 쓰러진 뒤 다시 시작할 때는 수열을 이어 간다. 실행 파일은 시작할 때와 리셋할 때 새 시드를 넣고, 테스트·캡처는 기본 시드로 고정한다.
 
@@ -258,14 +260,15 @@ self 동사는 `framework::BindSelf`, 속성은 `framework::BindObjectProperty` 
 | `Scripts/Bosses/` | 보스(`Boss`) |
 
 - `Player`: `Ground`·`Dashing`·`Sliding`·`Air`·`WallSlide`·`Hurt` 상태
-  - 누른 점프를 몇 틱 기억했다가(점프 버퍼) 땅에 닿으면 뛰고 벽에 붙으면 벽점프한다. 키를 떼면 `CutJump` 한다
-  - 걷거나 대시하다 낭떠러지를 나가면 잠깐(코요테 시간, 스크립트 상수) 공중에서도 뛴다. 대시로 나갔으면 대시 점프다. 뛰어서 땅을 떠났거나 `Air` 를 나가면(착지·벽 미끄럼·맞음) 코요테 시간은 없다
+  - 시간은 `Now` 로 잰다. 기한이 있는 것(점프 버퍼·코요테 시간)은 마감 틱(`Now` + 길이)을, 누르고 있는 샷은 누른 틱을 적고 `Now` 와 견주므로 `update` 에서 세지 않는다. 그래서 상태가 바뀌어 `update` 를 거른 틱(이벤트 핸들러의 `go`)도 시간에 든다
+  - 누른 점프를 누른 틱부터 `JUMP_BUFFER` 틱 동안 기억했다가(점프 버퍼) 땅에 닿으면 뛰고 벽에 붙으면 벽점프한다. 키를 떼면 `CutJump` 한다
+  - 걷거나 대시하다 낭떠러지를 나가면 잠깐(코요테 시간: 땅을 벗어난 물리 단계 뒤 `COYOTE` 틱째 스크립트 틱까지) 공중에서도 뛴다. 대시로 나갔으면 대시 점프다. 뛰어서 땅을 떠났거나 `Air` 를 나가면(착지·벽 미끄럼·맞음) 코요테 시간은 없다
   - 땅에서 아래를 누른 채 뛰면 `DropThrough` 를 먼저 해 보고, 안 되면 그냥 뛴다
   - 땅에서만 대시한다(`Dashing`). 대시 중에 뛰면 대시 점프다
   - 땅에서 아래를 누른 채 대시하면, 슬라이드를 얻었을 때(`HasAbility(Ability.Slide)`) `Slide` 하고 `Sliding` 으로 간다. `Sliding` 은 점프 누름을 받지 않고 `IsSliding` 이 꺼지면 `Ground` 로 간다. `Ground` 에서 `IsSliding` 이면(천장 밑에서 다시 시작했거나 맞은 뒤 내려앉았으면) 바로 `Sliding` 으로 간다
   - 공중에서 벽 쪽으로 누르면 `WallSlide` 로 가서 `SetWallSlide` 를 켜고, 나갈 때 끈다
   - `Hurt` 이벤트를 받으면 `Hurt` 로 가서 밀림이 끝날 때까지(`IsHurt`) 점프·샷 누름을 받지 않는다. 모으던 충전은 이어 간다
-  - 어느 상태에서나 쏜다. 샷 키를 누르면 바로 `Fire(false)` 하고 누른 틱을 센다. 오래 누를수록 충전 단계를 1, 2 로 올리고(`SetCharge`), 다 모은 채 떼면 `Fire(true)` 한다. 충전 시간은 스크립트 상수다
+  - 어느 상태에서나 쏜다. 샷 키를 누르면 바로 `Fire(false)` 하고 누른 틱을 적는다. 누른 틱부터 센 틱 수가 `CHARGE_START`·`CHARGE_FULL` 에 닿는 틱에 충전 단계를 `ChargeLevel.Charging`·`Full` 로 올리고(`SetCharge`), 누른 틱부터 뗀 틱 앞까지가 `CHARGE_FULL` 틱 이상이면 뗄 때 `Fire(true)` 한다
 - `Walker`: 나타날 때 `SetHp`·`SetContactDamage` 로 체력과 접촉 피해를 정하고, 바닥을 걷다가 벽(`BlockedAhead`)이나 낭떠러지(`LedgeAhead`) 앞에서 돈다
 - `Turret`: 제자리에 있다. `Closed` 에서 막은 채(`SetGuard`) 잠시 기다린 뒤 플레이어가 정해진 거리 안에 오고 고체에 가리지 않으면(`LineOfSight`, 포탑 가운데에서 플레이어 몸통 가운데까지) `Open` 으로 가서, 막기를 풀고 여는 태그 `open` 이 끝날 때까지 기다린 뒤(`WaitAnim`) 플레이어 쪽으로 부채꼴 탄을 쏜 다음 다시 `Closed` 로 간다. 쏘기까지의 틈은 시트의 `open` 프레임 길이가 정한다
 - `Boss`: `Intro` 에서 크기·체력·접촉 피해를 정하고 잠시 기다린 뒤 `Phase1` 로 간다

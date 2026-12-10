@@ -36,6 +36,10 @@ struct Body {
     bool grounded = false;
 };
 
+// 그리기용 충전 단계. 호스트 enum ChargeLevel 이고 스크립트가 SetCharge 로 정한다
+enum class ChargeLevel { None, Charging, Full, Count };
+inline constexpr int kChargeLevelCount = static_cast<int>(ChargeLevel::Count);
+
 // 플레이어. 스크립트 동사는 아래 틱 수와 플래그만 바꾸고, 좌우 속도는 물리 단계가 피격 밀림 → 슬라이드 → 대시 → 벽점프 밀림 → 입력 순으로 정한다
 struct Player {
     int instance = -1;
@@ -46,7 +50,7 @@ struct Player {
     int kickTicks = 0;         // 벽점프 뒤 입력을 무시하고 밀려나는 남은 틱
     bool dashJump = false;     // 대시 중에 뛴 점프. 착지할 때까지 공중 좌우 속도가 dashSpeed 다
     bool wallSliding = false;  // 켜져 있으면 낙하 속도를 wallSlideSpeed 로 자르고 벽 반대쪽을 본다
-    int charge = 0;            // 그리기용 충전 단계(0 없음, 1 모으는 중, 2 다 모음). 스크립트가 SetCharge 로 정한다
+    ChargeLevel charge = ChargeLevel::None;  // 그리기용 충전 단계. 스크립트가 SetCharge 로 정한다
     int hp = 0;                // Reset·Respawn 이 playerMaxHp 로 채운다
     int hurtTicks = 0;         // 맞고 입력 대신 밀려나는 남은 틱
     int invulnTicks = 0;       // 다시 맞지 않는 남은 틱(깜박임)
@@ -240,6 +244,8 @@ public:
     int CameraX() const { return cameraX_; }
     int64_t TickCount() const { return tick_; }
     loom::Host& Host() { return runtime_.Host(); }
+    // 지금 스크립트 모듈. 테스트가 스크립트 상수를 원본에서 읽는다. 읽기 전에는 nullptr
+    const loom::Module* ScriptModule() const { return runtime_.Module(); }
     loom::Scheduler* ScriptScheduler() { return runtime_.Scheduler(); }
     const std::vector<loom::Diagnostic>& RuntimeErrors() const { return runtime_.RuntimeErrors(); }
     // 런타임 오류가 생길 때마다 한 번씩 부른다(로그용)
@@ -329,6 +335,8 @@ private:
     bool jumpWasHeld_ = false;
     bool shotWasHeld_ = false;
     int64_t tick_ = 0;
+    // 스크립트 시계(호스트 속성 Now): 지난 스크립트 틱 수라 첫 스크립트 틱에 0 이다. 스크립트가 돈 틱에만 늘어 문 전환 중에는 멈추고 Reset 이 0 으로 되돌린다
+    int64_t scriptTicks_ = 0;
 };
 
 }  // namespace sideview

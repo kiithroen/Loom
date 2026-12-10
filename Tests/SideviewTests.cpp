@@ -28,6 +28,7 @@ namespace {
 
 using framework::PerTick;
 using sideview::Bottom;
+using sideview::ChargeLevel;
 using sideview::kTileSize;
 using sideview::kTuning;
 using sideview::Left;
@@ -1489,28 +1490,28 @@ bool RunChargeShotTest(std::string& reason) {
     // 눌렀다 바로 떼면 일반 샷만 나간다
     world.Step(PressShot());
     world.Step(Hold(0));
-    if (ChargedShots(world) != 0 || player.charge != 0) {
+    if (ChargedShots(world) != 0 || player.charge != ChargeLevel::None) {
         reason = "바로 뗀 샷 키가 차지샷을 쏘았거나 충전이 남았다";
         return false;
     }
     // 누르고 있으면 모으는 중(1)을 먼저 거친다. 다 모으기 전에 떼면 차지샷이 나가지 않는다
     world.Step(PressShot());
-    for (int t = 0; t < kTickLimit && player.charge == 0; ++t) {
+    for (int t = 0; t < kTickLimit && player.charge == ChargeLevel::None; ++t) {
         world.Step(HoldShot());
     }
-    if (player.charge != 1) {
+    if (player.charge != ChargeLevel::Charging) {
         reason = "샷 키를 누르고 있는데 충전이 모으는 중(1)을 거치지 않았다";
         return false;
     }
     world.Step(Hold(0));
-    if (ChargedShots(world) != 0 || player.charge != 0) {
+    if (ChargedShots(world) != 0 || player.charge != ChargeLevel::None) {
         reason = "다 모으기 전에 뗐는데 차지샷이 나갔거나 충전이 남았다";
         return false;
     }
     // 다 모은 뒤 떼면 차지샷이 한 발 나가고 충전이 풀린다. 모으는 동안 충전 단계는 내려가지 않는다
     world.Step(PressShot());
-    int last = 0;
-    for (int t = 0; t < kTickLimit && player.charge < 2; ++t) {
+    ChargeLevel last = ChargeLevel::None;
+    for (int t = 0; t < kTickLimit && player.charge != ChargeLevel::Full; ++t) {
         world.Step(HoldShot());
         if (player.charge < last) {
             reason = "모으는 동안 충전 단계가 내려갔다";
@@ -1518,12 +1519,12 @@ bool RunChargeShotTest(std::string& reason) {
         }
         last = player.charge;
     }
-    if (player.charge != 2) {
+    if (player.charge != ChargeLevel::Full) {
         reason = "샷 키를 누르고 있어도 충전이 다 차지 않았다";
         return false;
     }
     world.Step(Hold(0));
-    if (ChargedShots(world) != 1 || player.charge != 0) {
+    if (ChargedShots(world) != 1 || player.charge != ChargeLevel::None) {
         reason = "다 모은 뒤 뗐는데 차지샷이 한 발 나가지 않았거나 충전이 남았다";
         return false;
     }
@@ -1532,6 +1533,206 @@ bool RunChargeShotTest(std::string& reason) {
             reason = "차지샷의 크기나 피해가 튜닝 값과 다르다";
             return false;
         }
+    }
+    return NoRuntimeErrors(world.RuntimeErrors(), reason);
+}
+
+// Player 스크립트의 int 상수(틱 수). 튜닝 값을 옮겨 적지 않고 모듈에서 읽는다
+bool PlayerConstant(const sideview::World& world, std::string_view name, int& out, std::string& reason) {
+    const loom::Module* module = world.ScriptModule();
+    const int script = module != nullptr ? module->FindScript("Player") : -1;
+    const loom::ConstantInfo* c = script >= 0 ? module->scripts[static_cast<size_t>(script)].FindConstant(name) : nullptr;
+    if (c == nullptr || c->type != loom::ValueType::Int) {
+        reason = "Player 스크립트에 int 상수 " + std::string(name) + " 가 없다";
+        return false;
+    }
+    out = static_cast<int>(c->value.integer);
+    return true;
+}
+
+// 플레이어가 스크립트 시계 Now 로 재는 판정 틱을 정확히 본다. 점프 버퍼는 누른 틱부터 JUMP_BUFFER 틱, 코요테 시간은 땅을 벗어난 틱 뒤
+// COYOTE 틱째까지, 충전은 누른 틱부터 센 틱 수가 CHARGE_START·CHARGE_FULL 에 닿는 틱에 단계가 오르고 다 모은 다음 틱부터 뗀 샷이 차지샷이다.
+// Now 는 스크립트가 돈 틱만 세므로 문 전환 동안 충전이 멈추고, 상태가 바뀌어도(대시) 늦어지지 않는다
+bool RunPlayerTimingTest(std::string& reason) {
+    int jumpBuffer = 0;
+    int coyote = 0;
+    int chargeStart = 0;
+    int chargeFull = 0;
+    {
+        sideview::World world;
+        if (!MakeWorld(world, kFlatRoom, reason) || !PlayerConstant(world, "JUMP_BUFFER", jumpBuffer, reason) ||
+            !PlayerConstant(world, "COYOTE", coyote, reason) || !PlayerConstant(world, "CHARGE_START", chargeStart, reason) ||
+            !PlayerConstant(world, "CHARGE_FULL", chargeFull, reason)) {
+            return false;
+        }
+    }
+
+    // 점프 버퍼: 떨어지다 press 번째 Step 에 점프를 누르고(이후 누른 채) 처음 오르기 시작한 Step 을 돌려준다. 안 뛰었으면 -1
+    auto dropWorld = [&](sideview::World& world) {
+        if (!MakeWorld(world, kFlatRoom, reason)) {
+            return false;
+        }
+        PlacePlayer(world, 5.0f * kTileSize, 2.0f * kTileSize);
+        return true;
+    };
+    auto bufferedJump = [&](int press) -> int {
+        sideview::World world;
+        if (!dropWorld(world)) {
+            return -2;
+        }
+        for (int step = 0; step < kTickLimit; ++step) {
+            world.Step(step == press ? PressJump() : Hold(0, step > press));
+            if (world.PlayerState().body.vy < 0.0f) {
+                return step;
+            }
+            if (step > press + jumpBuffer + kStayTicks) {
+                return -1;
+            }
+        }
+        return -1;
+    };
+    int landed = -1;
+    {
+        sideview::World world;
+        if (!dropWorld(world)) {
+            return false;
+        }
+        for (int step = 0; step < kTickLimit && landed < 0; ++step) {
+            world.Step(Hold(0));
+            landed = world.PlayerState().body.grounded ? step : -1;
+        }
+    }
+    if (landed < jumpBuffer + 3) {
+        reason = "검사 배치가 틀렸다: 착지(" + std::to_string(landed) + "번째 Step)가 점프 버퍼보다 이르다";
+        return false;
+    }
+    // 착지한 Step 에 누르면 착지한 뒤 처음으로 뛸 수 있는 Step 에 뛴다. 그보다 앞서 누른 점프는 그 Step 까지 JUMP_BUFFER 틱 안이어야 뛰고,
+    // 그 뒤(땅 위)에 누른 점프는 누른 Step 에 뛴다
+    const int first = bufferedJump(landed);
+    if (first < landed) {
+        reason = "착지한 Step 에 누른 점프가 뛰지 않았다";
+        return false;
+    }
+    for (int press = first - jumpBuffer - 1; press <= first + 2; ++press) {
+        const int expected = press > first ? press : (first - press < jumpBuffer ? first : -1);
+        const int got = bufferedJump(press);
+        if (got != expected) {
+            reason = "착지 뒤 첫 점프 틱 " + std::to_string(first) + " 보다 " + std::to_string(first - press) + "틱 앞서 누른 점프가 " +
+                     std::to_string(got) + "번째 Step 에 뛰었다(기대 " + std::to_string(expected) + ")";
+            return false;
+        }
+    }
+
+    // 코요테 시간: 선반을 걸어 나가 땅을 벗어난 Step 뒤 delay 번째 Step 에 누른 점프가 그 Step 에 뛰는지
+    auto coyoteJump = [&](int delay) -> int {
+        sideview::World world;
+        if (!MakeWorld(world, kShelfRoom, reason) || !StepUntilGrounded(world, Hold(0))) {
+            return -1;
+        }
+        const sideview::Body& body = world.PlayerState().body;
+        for (int t = 0; t < kTickLimit && body.grounded; ++t) {
+            world.Step(Hold(1));
+        }
+        for (int i = 1; i < delay; ++i) {
+            world.Step(Hold(1));
+        }
+        if (body.grounded) {
+            return -1;
+        }
+        world.Step(PressJump(1));
+        return body.vy < 0.0f ? 1 : 0;
+    };
+    for (int delay = 1; delay <= coyote + 2; ++delay) {
+        const int expected = delay <= coyote ? 1 : 0;
+        const int got = coyoteJump(delay);
+        if (got != expected) {
+            reason = "땅을 벗어난 뒤 " + std::to_string(delay) + "번째 Step 에 누른 점프가 " + (got < 0 ? "누르기 전에 착지했다" : got ? "뛰었다" : "뛰지 않았다") +
+                     "(코요테 " + std::to_string(coyote) + "틱)";
+            return false;
+        }
+    }
+
+    // 충전: press 번째 Step 에 샷을 누르고 release 번째 Step 에 뗀다. dash 번째 Step 에는 대시를 누른다(-1 이면 안 누른다).
+    // 모으는 중·다 모음이 처음 보인 Step 과 차지샷 수를 돌려준다
+    struct ChargeRun {
+        int charging = -1;
+        int full = -1;
+        size_t charged = 0;
+    };
+    auto chargeRun = [&](int release, int dash) {
+        ChargeRun run;
+        sideview::World world;
+        if (!MakeWorld(world, kFlatRoom, reason) || !StepUntilGrounded(world, Hold(0))) {
+            return run;
+        }
+        for (int step = 0; step <= release; ++step) {
+            sideview::Input in = step == 0 ? PressShot() : (step < release ? HoldShot() : Hold(0));
+            in.dashPressed = step == dash;
+            world.Step(in);
+            const ChargeLevel level = world.PlayerState().charge;
+            if (level != ChargeLevel::None && run.charging < 0) {
+                run.charging = step;
+            }
+            if (level == ChargeLevel::Full && run.full < 0) {
+                run.full = step;
+            }
+        }
+        run.charged = ChargedShots(world);
+        return run;
+    };
+    // 누른 Step 이 0 이므로 누른 틱부터 센 틱 수가 n 이 되는 Step 은 n - 1 이다
+    for (int dash : {-1, 3}) {
+        const ChargeRun held = chargeRun(chargeFull + 2, dash);
+        if (held.charging != chargeStart - 1 || held.full != chargeFull - 1 || held.charged != 1) {
+            reason = std::string(dash < 0 ? "" : "대시하며 ") + "모은 충전 단계가 " + std::to_string(held.charging) + "·" + std::to_string(held.full) +
+                     "번째 Step 에 올랐다(기대 " + std::to_string(chargeStart - 1) + "·" + std::to_string(chargeFull - 1) + ")";
+            return false;
+        }
+    }
+    if (chargeRun(chargeFull - 1, -1).charged != 0 || chargeRun(chargeFull, -1).charged != 1) {
+        reason = "누른 틱부터 CHARGE_FULL 틱을 채우고 뗀 샷만 차지샷이어야 한다";
+        return false;
+    }
+
+    // 문 전환 동안은 스크립트 시계가 멈추므로 다 모으는 틱이 전환 틱 수만큼 늦어진다. 샷이 잡몹을 맞혀 걸음이 달라지지 않게 잡몹을 뺀 방이다
+    std::vector<sideview::RoomSource> rooms = DoorRooms();
+    for (sideview::RoomSource& room : rooms) {
+        std::replace(room.text.begin(), room.text.end(), 'w', '.');
+    }
+    sideview::World world;
+    std::string err;
+    if (!world.LoadScripts(fs::path(LOOM_SIDEVIEW_DIR) / "Scripts", err) || !world.LoadRooms(rooms, err)) {
+        reason = err;
+        return false;
+    }
+    int doorStep = -1;
+    {
+        sideview::World probe;
+        if (!probe.LoadScripts(fs::path(LOOM_SIDEVIEW_DIR) / "Scripts", err) || !probe.LoadRooms(rooms, err)) {
+            reason = err;
+            return false;
+        }
+        for (int step = 0; step < kTickLimit && doorStep < 0; ++step) {
+            probe.Step(Hold(1));
+            doorStep = Phase(probe) != sideview::TransitionPhase::None ? step : -1;
+        }
+    }
+    const int press = doorStep - chargeStart;
+    if (press < 0) {
+        reason = "검사 배치가 틀렸다: 문까지 걷는 동안 충전을 시작할 틈이 없다";
+        return false;
+    }
+    int paused = 0;
+    int full = -1;
+    for (int step = 0; step < kTickLimit && full < 0; ++step) {
+        paused += Phase(world) != sideview::TransitionPhase::None ? 1 : 0;
+        world.Step(step < press ? Hold(1) : (step == press ? PressShot(1) : HoldShot(1)));
+        full = world.PlayerState().charge == ChargeLevel::Full ? step : -1;
+    }
+    if (paused == 0 || full != press + chargeFull - 1 + paused) {
+        reason = "문 전환(" + std::to_string(paused) + "틱)을 낀 충전이 " + std::to_string(full - press) + "틱 만에 다 찼다(기대 " +
+                 std::to_string(chargeFull - 1 + paused) + ")";
+        return false;
     }
     return NoRuntimeErrors(world.RuntimeErrors(), reason);
 }
@@ -1657,11 +1858,11 @@ bool RunShotKillsMobTest(std::string& reason) {
     world.Reset();
     world.Step(Hold(-1));
     world.Step(PressShot());
-    for (int t = 0; t < kTickLimit && (world.PlayerState().charge < 2 || !world.Shots().empty()); ++t) {
+    for (int t = 0; t < kTickLimit && (world.PlayerState().charge != ChargeLevel::Full || !world.Shots().empty()); ++t) {
         world.Step(HoldShot());
     }
     world.Step(HoldShot(1));
-    if (LiveMobs(world) != 1 || world.PlayerState().charge != 2 || !world.Shots().empty() ||
+    if (LiveMobs(world) != 1 || world.PlayerState().charge != ChargeLevel::Full || !world.Shots().empty() ||
         world.PlayerState().body.facing != 1 || (*world.Mobs().begin()).hp != hp0) {
         reason = "검사 배치가 틀렸다: 다 모으기 전에 잡몹이 맞았거나 샷이 끝나지 않았거나 잡몹 쪽을 보지 않는다";
         return false;
@@ -1774,13 +1975,13 @@ bool RunShotAcrossDoorTest(std::string& reason) {
     // A 오른쪽 문 두 칸 앞에서 다 모은 뒤 샷 키를 누른 채 문으로 들어간다
     PlacePlayer(world, kRightWallLeft - kTuning.playerWidth - 2.0f * kTileSize, kFloorTop - kTuning.playerHeight);
     world.Step(PressShot());
-    for (int t = 0; t < kTickLimit && player.charge < 2; ++t) {
+    for (int t = 0; t < kTickLimit && player.charge != ChargeLevel::Full; ++t) {
         world.Step(HoldShot());
     }
     for (int t = 0; t < kTickLimit && Phase(world) == sideview::TransitionPhase::None; ++t) {
         world.Step(HoldShot(1));
     }
-    if (player.charge != 2 || Phase(world) == sideview::TransitionPhase::None) {
+    if (player.charge != ChargeLevel::Full || Phase(world) == sideview::TransitionPhase::None) {
         reason = "검사 배치가 틀렸다: 다 모으지 못했거나 문 전환이 시작되지 않았다";
         return false;
     }
@@ -1789,7 +1990,7 @@ bool RunShotAcrossDoorTest(std::string& reason) {
         world.Step(Hold(0));
     }
     world.Step(Hold(0));
-    if (world.CurrentRoom().name != "B" || player.charge != 0 || ChargedShots(world) != 1) {
+    if (world.CurrentRoom().name != "B" || player.charge != ChargeLevel::None || ChargedShots(world) != 1) {
         reason = "전환 중에 뗀 샷 키가 전환 뒤에 차지샷으로 나가지 않았거나 충전이 남았다";
         return false;
     }
@@ -3963,12 +4164,12 @@ bool RunScriptedAnimTest(std::string& reason) {
     for (int t = 0; t < kStayTicks && anim.Current() != "hurt"; ++t) {
         world.Step(Hold(0));
     }
-    if (anim.Current() != "hurt" || player.charge != 0) {
+    if (anim.Current() != "hurt" || player.charge != ChargeLevel::None) {
         reason = "WaitAnim 이 hurt 를 틀지 않았거나 기다리지 않았다";
         return false;
     }
     int waited = 0;
-    for (; waited < kTickLimit && player.charge != 2; ++waited) {
+    for (; waited < kTickLimit && player.charge != ChargeLevel::Full; ++waited) {
         world.Step(Hold(0));
     }
     if (waited != hurtTicks + 1) {
@@ -3986,13 +4187,13 @@ bool RunScriptedAnimTest(std::string& reason) {
     }
     world.Step(Hold(0));
     world.Step(PressJump());
-    if (anim.Current() != "idle" || player.anim.scripted != sideview::AnimOverride::None || player.charge != 0) {
+    if (anim.Current() != "idle" || player.anim.scripted != sideview::AnimOverride::None || player.charge != ChargeLevel::None) {
         reason = "끊긴 WaitAnim 의 hurt 가 풀리지 않았다: " + std::string(anim.Current());
         return false;
     }
     for (int t = 0; t < hurtTicks + kStayTicks; ++t) {
         world.Step(Hold(0));
-        if (player.charge != 0) {
+        if (player.charge != ChargeLevel::None) {
             reason = "끊긴 WaitAnim 뒤 줄이 돌았다";
             return false;
         }
@@ -4018,7 +4219,7 @@ bool RunAnimVerbErrorsTest(std::string& reason) {
             return false;
         }
         if (player.anim.animator.Current() != "idle" || player.anim.scripted != sideview::AnimOverride::None ||
-            player.charge != 0) {
+            player.charge != ChargeLevel::None) {
             reason = "모르는 태그를 넘긴 " + std::to_string(i) + " 번째 동사가 재생기나 대기 뒤 줄을 건드렸다";
             return false;
         }
@@ -4031,7 +4232,7 @@ bool RunAnimVerbErrorsTest(std::string& reason) {
     bare.Step(PressJump());
     bare.Step(PressDash());
     bare.Step(PressShot());
-    if (bare.PlayerState().charge != 2) {
+    if (bare.PlayerState().charge != ChargeLevel::Full) {
         reason = "시트가 없는데 WaitAnim 이 바로 끝나지 않았다";
         return false;
     }
@@ -4162,6 +4363,7 @@ void RunSideviewTests(int& passed, int& failed) {
     RunTest("Sideview/door_transition", RunDoorTransitionTest, passed, failed);
     RunTest("Sideview/shot_fire", RunShotFireTest, passed, failed);
     RunTest("Sideview/charge_shot", RunChargeShotTest, passed, failed);
+    RunTest("Sideview/player_timing", RunPlayerTimingTest, passed, failed);
     RunTest("Sideview/shot_through_wall", RunShotThroughWallTest, passed, failed);
     RunTest("Sideview/shot_kills_mob", RunShotKillsMobTest, passed, failed);
     RunTest("Sideview/killed_spawn_respawn", RunKilledSpawnRespawnTest, passed, failed);

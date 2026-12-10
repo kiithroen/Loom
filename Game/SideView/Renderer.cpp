@@ -226,8 +226,8 @@ void DrawPlayer(const SpriteSheet& sheet, const World& world, const Player& play
     }
 
     // 충전 중이면 불꽃 셋이 몸 둘레를 돈다. 다 모으면 색이 바뀌고 더 빨리 돈다
-    if (player.charge > 0) {
-        const bool full = player.charge >= 2;
+    if (player.charge != ChargeLevel::None) {
+        const bool full = player.charge == ChargeLevel::Full;
         const float spin = full ? 21.0f : 10.8f;  // rad/s
         for (int i = 0; i < 3; ++i) {
             const float angle = static_cast<float>(tick) * framework::PerTick(spin) + static_cast<float>(i) * 2.0944f;

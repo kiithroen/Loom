@@ -1,34 +1,29 @@
 // 플레이어 상태 머신. 좌우 속도는 호스트가 입력·대시·슬라이드·벽점프 밀림으로 정하고, 스크립트는 점프·대시·슬라이드·벽 미끄럼의 시작과 끝,
-// 샷, 상태 전환을 정한다
+// 샷, 상태 전환을 정한다. 시간은 스크립트 시계 Now 로 잰다: 기한이 있는 것은 마감 틱(Now + 길이)을, 누르고 있는 것은 누른 틱을 적는다
 script Player
 {
-    // 착지·벽에 붙기 직전에 누른 점프를 몇 틱 동안 기억했다가 땅에 닿거나 벽에 붙으면 뛴다
-    const int JUMP_BUFFER = 6;
-    int _jumpBuffer = 0;
+    // 착지·벽에 붙기 직전에 누른 점프를 누른 틱부터 이 틱 수 동안 기억했다가 땅에 닿거나 벽에 붙으면 뛴다
+    const int JUMP_BUFFER = 5;
+    int _jumpUntil = 0;  // 기억한 점프 누름의 마감 틱. Now 가 이보다 작을 때만 쓴다
 
-    // 걷거나 대시하다 낭떠러지를 나간 뒤 잠깐은 공중에서도 땅에서처럼 뛴다(코요테 시간). 뛰어서 땅을 떠났으면 주지 않고,
-    // Air 를 나가면(착지·벽 미끄럼·맞음) 버린다
+    // 걷거나 대시하다 낭떠러지를 나간 뒤 잠깐은 공중에서도 땅에서처럼 뛴다(코요테 시간). 땅을 벗어난 것을 안 틱 다음부터 이 틱 수보다
+    // 하나 적은 틱 동안이다. 뛰어서 땅을 떠났으면 주지 않고, Air 를 나가면(착지·벽 미끄럼·맞음) 버린다
     const int COYOTE = 0.1s;
-    int _coyote = 0;
+    int _coyoteUntil = 0;  // 코요테 시간의 마감 틱. Now 가 이보다 작을 때만 뛴다
     bool _wasGrounded = false;  // 실제로 땅을 밟은 적이 있을 때만 코요테 시간을 준다(공중 스폰 첫 틱 제외)
 
-    // 샷 키를 누르면 바로 일반 샷을 쏘고 누르고 있는 틱을 센다. CHARGE_START 부터 모으는 중, CHARGE_FULL 부터 다 모은 것이고,
+    // 샷 키를 누르면 바로 일반 샷을 쏘고 누른 틱을 적는다. 누른 틱 수가 CHARGE_START 부터 모으는 중, CHARGE_FULL 부터 다 모은 것이고,
     // 다 모은 채 떼면 차지샷이 나간다. 어느 상태에서나 쏘고 모은다
     const int CHARGE_START = 0.25s;
     const int CHARGE_FULL = 1.0s;
-    int _shotHeld = -1;  // 샷 키를 누르고 있는 틱. 떼고 있으면 -1
-
-    // SetCharge 에 넘기는 그리기용 충전 단계
-    const int CHARGE_NONE = 0;
-    const int CHARGE_BUILDING = 1;
-    const int CHARGE_READY = 2;
+    int _shotPressedAt = -1;  // 샷 키를 누른 틱(Now). 떼고 있으면 -1
 
     // 기억해 둔 점프 누름이 있으면 써 버리고 참을 돌려준다
     bool UseJumpBuffer()
     {
-        if (_jumpBuffer > 0)
+        if (Now < _jumpUntil)
         {
-            _jumpBuffer = 0;
+            _jumpUntil = 0;
             return true;
         }
         return false;
@@ -47,7 +42,7 @@ script Player
         {
             if (_wasGrounded)
             {
-                _coyote = COYOTE;
+                _coyoteUntil = Now + COYOTE;
             }
             go Air;
         }
@@ -66,7 +61,7 @@ script Player
 
     on JumpPressed
     {
-        _jumpBuffer = JUMP_BUFFER;
+        _jumpUntil = Now + JUMP_BUFFER;
     }
 
     // 오르는 중에 점프 키를 떼면 상승을 끊어 낮게 뛴다. 땅에서는 오르는 속도가 없어 아무 일도 없다
@@ -78,7 +73,7 @@ script Player
     on ShotPressed
     {
         Fire(false);
-        _shotHeld = 0;
+        _shotPressedAt = Now;
     }
 
     // 맞으면 밀려나는 동안 조작을 받지 않는다(호스트가 대시·벽점프 밀림·벽 미끄럼을 이미 버렸다). 모으던 충전은 이어 간다
@@ -87,36 +82,30 @@ script Player
         go Hurt;
     }
 
+    // 누른 틱부터 뗀 틱 앞까지가 누르고 있던 틱 수다
     on ShotReleased
     {
-        if (_shotHeld >= CHARGE_FULL)
+        if (_shotPressedAt >= 0 && Now - _shotPressedAt >= CHARGE_FULL)
         {
             Fire(true);
         }
-        _shotHeld = -1;
-        SetCharge(CHARGE_NONE);
+        _shotPressedAt = -1;
+        SetCharge(ChargeLevel.None);
     }
 
+    // 누르고 있으면 누른 틱부터 이번 틱까지의 틱 수로 충전 단계를 올린다
     update
     {
-        if (_jumpBuffer > 0)
+        if (_shotPressedAt >= 0)
         {
-            _jumpBuffer--;
-        }
-        if (_coyote > 0)
-        {
-            _coyote--;
-        }
-        if (_shotHeld >= 0)
-        {
-            _shotHeld++;
-            if (_shotHeld >= CHARGE_FULL)
+            int held = Now - _shotPressedAt + 1;
+            if (held >= CHARGE_FULL)
             {
-                SetCharge(CHARGE_READY);
+                SetCharge(ChargeLevel.Full);
             }
-            else if (_shotHeld >= CHARGE_START)
+            else if (held >= CHARGE_START)
             {
-                SetCharge(CHARGE_BUILDING);
+                SetCharge(ChargeLevel.Charging);
             }
         }
     }
@@ -187,15 +176,15 @@ script Player
     {
         exit
         {
-            _coyote = 0;
+            _coyoteUntil = 0;
         }
 
         update
         {
             // 코요테 시간 안에 누른 점프. 대시로 나갔으면 대시 점프가 된다
-            if (_coyote > 0 && UseJumpBuffer())
+            if (Now < _coyoteUntil && UseJumpBuffer())
             {
-                _coyote = 0;
+                _coyoteUntil = 0;
                 Jump();
             }
             LandIfGrounded();

@@ -68,7 +68,7 @@ void World::RegisterHost() {
     // 플레이어 샷. 언제 일반 샷·차지샷을 쏠지, 충전이 몇 단계인지는 스크립트가 정한다. Fire 는 샷이 나갔는지 돌려준다
     framework::BindSelf(host, "Fire(charged)", players, [this](const Player& p, bool charged) { return Fire(p, charged); });
     framework::BindSelf(host, "SetCharge(level)", players, [](Player& p, int64_t level) {
-        p.charge = static_cast<int>(std::clamp<int64_t>(level, 0, 2));
+        p.charge = static_cast<ChargeLevel>(std::clamp<int64_t>(level, 0, kChargeLevelCount - 1));
     });
 
     // 잡몹 체력. 띄운 뒤 스크립트가 정한다
@@ -187,6 +187,16 @@ void World::RegisterHost() {
     // 지금 방에서 두 점 사이를 가리는 고체(꽉 찬 칸·경사)가 없는지. 원웨이는 가리지 않는다
     host.Bind("LineOfSight(from, to)", [this](loom::Vec2 from, loom::Vec2 to) {
         return framework::LineOfSight(CurrentRoom().Grid(), from.x, from.y, to.x, to.y);
+    });
+
+    // 스크립트 시계. 스크립트가 돈 틱 수라 wait 와 같이 문 전환 중에는 멈춘다. 플레이어가 점프 버퍼·코요테 시간·샷 누름을
+    // 마감 틱(Now + 길이)과 누른 틱으로 적어 update 에서 깎지 않게 한다
+    host.Property("Now", [this]() -> int64_t { return scriptTicks_; });
+    // SetCharge 에 넘기는 그리기용 충전 단계(없음, 모으는 중, 다 모음)
+    host.Enum("ChargeLevel", {
+        {"None", ChargeLevel::None},
+        {"Charging", ChargeLevel::Charging},
+        {"Full", ChargeLevel::Full},
     });
 }
 

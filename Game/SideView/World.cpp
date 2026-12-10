@@ -65,7 +65,7 @@ bool World::ReloadScripts(const std::filesystem::path& dir, std::string& error, 
     }
     ForgetInstances();
     player_.wallSliding = false;
-    player_.charge = 0;
+    player_.charge = ChargeLevel::None;
     player_.anim.scripted = AnimOverride::None;
     if (player_.deadTicks == 0) {
         SpawnPlayerScript();
@@ -167,6 +167,7 @@ void World::Reset() {
     jumpWasHeld_ = false;
     shotWasHeld_ = false;
     tick_ = 0;
+    scriptTicks_ = 0;
     scriptRandom_->Seed(seed_);
     Respawn();
 }
@@ -251,6 +252,7 @@ void World::Step(const Input& input) {
     {
         LOOM_PROFILE_SCOPE("Script");
         runtime_.Tick();
+        ++scriptTicks_;
     }
     {
         LOOM_PROFILE_SCOPE("Physics");
@@ -956,7 +958,7 @@ void World::KillPlayer() {
     p.kickTicks = 0;
     p.dashJump = false;
     p.wallSliding = false;
-    p.charge = 0;
+    p.charge = ChargeLevel::None;
     p.deadTicks = kTuning.respawnTicks;
 }
 
