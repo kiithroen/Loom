@@ -54,13 +54,16 @@ void World::MovePlayer() {
         b.vx = static_cast<float>(b.facing) * kTuning.dashSpeed;
         --p.dashTicks;
     } else if (p.kickTicks > 0) {
-        b.vx = static_cast<float>(b.facing) * kTuning.runSpeed;
+        b.vx = static_cast<float>(b.facing) * kTuning.wallKickSpeed;
         --p.kickTicks;
     } else if (swinging && p.swing.move != SwingMove::Free) {
         b.vx = 0.0f;
     } else {
         const float speed = p.dashJump ? kTuning.dashSpeed : kTuning.runSpeed;
         b.vx = static_cast<float>(p.moveX) * speed;
+        if (p.wallSliding && p.moveX != 0 && WallAt(b, -p.moveX)) {
+            b.vx = 0.0f;
+        }
         if (p.moveX != 0 && !swinging) {
             b.facing = p.moveX;
         }
@@ -238,13 +241,18 @@ int World::PushingWall(const Player& player) const {
     return player.moveX != 0 && WallAt(player.body, player.moveX) ? player.moveX : 0;
 }
 
-// 붙어 있는 벽의 반대쪽으로 차고 오른다. 누르는 쪽 벽을 먼저 보고, 없으면 양옆에서 찾는다. 벽이 없으면 아무것도 하지 않는다
+int World::AdjacentWall(const Player& player) const {
+    const int pushing = PushingWall(player);
+    if (pushing != 0) {
+        return pushing;
+    }
+    return WallAt(player.body, 1) ? 1 : (WallAt(player.body, -1) ? -1 : 0);
+}
+
+// 붙어 있는 벽(AdjacentWall)의 반대쪽으로 차고 오른다. 벽이 없으면 아무것도 하지 않는다
 bool World::WallJump(Player& player) const {
     Body& b = player.body;
-    int side = PushingWall(player);
-    if (side == 0) {
-        side = WallAt(b, 1) ? 1 : (WallAt(b, -1) ? -1 : 0);
-    }
+    const int side = AdjacentWall(player);
     if (side == 0) {
         return false;
     }

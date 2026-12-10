@@ -851,6 +851,17 @@
       "formatParam": -1
     },
     {
+      "name": "TouchingWall",
+      "params": [],
+      "paramNames": [],
+      "variadic": false,
+      "returns": "int",
+      "waits": false,
+      "property": false,
+      "objectMember": false,
+      "formatParam": -1
+    },
+    {
       "name": "SetWallSlide",
       "params": ["bool"],
       "paramNames": ["on"],

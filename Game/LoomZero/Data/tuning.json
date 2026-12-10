@@ -13,7 +13,8 @@
   "wall": {
     "wallSlideSpeed": 60.0,
     "wallJumpSpeed": 306.0,
-    "wallKickTicks": 8
+    "wallKickSpeed": 120.0,
+    "wallKickTicks": 10
   },
   "sizes": {
     "playerWidth": 12.0,

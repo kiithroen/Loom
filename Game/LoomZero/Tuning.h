@@ -18,8 +18,9 @@ struct Tuning {
     int dashTicks;
     // 벽 미끄럼 중 낙하 속도의 한도
     float wallSlideSpeed;
-    // 벽점프의 위쪽 속도. 뛴 뒤 wallKickTicks 틱 동안은 입력을 무시하고 벽 반대쪽으로 runSpeed 로 밀려난다
+    // 벽점프의 위쪽 속도. 뛴 뒤 wallKickTicks 틱 동안은 입력을 무시하고 벽 반대쪽으로 wallKickSpeed 로 밀려난다
     float wallJumpSpeed;
+    float wallKickSpeed;
     int wallKickTicks;
     float playerWidth;
     float playerHeight;

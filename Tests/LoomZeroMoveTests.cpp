@@ -861,7 +861,7 @@ bool RunWallSlideJumpTest(std::string& reason) {
         }
     }
 
-    // 뛰면 벽 반대쪽으로 차고 오르고, wallKickTicks 틱 동안은 벽 쪽 입력을 무시하고 runSpeed 로 밀려난다
+    // 뛰면 벽 반대쪽으로 차고 오르고, wallKickTicks 틱 동안은 벽 쪽 입력을 무시하고 wallKickSpeed 로 밀려난다
     const float x0 = body.x;
     world.Step(PressJump(1));
     if (std::fabs(body.vy - (PerTick(kTuning.gravity) - kTuning.wallJumpSpeed)) > kEps || body.facing != -1 ||
@@ -872,12 +872,13 @@ bool RunWallSlideJumpTest(std::string& reason) {
     for (int t = 1; t < kTuning.wallKickTicks; ++t) {
         world.Step(Hold(1, true));
     }
-    if (std::fabs(body.x - (x0 - kTuning.wallKickTicks * PerTick(kTuning.runSpeed))) > kEps) {
-        reason = "벽점프 밀림 거리가 wallKickTicks 틱 동안 runSpeed 로 간 거리와 다르다";
+    const float kickDistance = kTuning.wallKickTicks * PerTick(kTuning.wallKickSpeed);
+    if (std::fabs(body.x - (x0 - kickDistance)) > kEps) {
+        reason = "벽점프 밀림 거리가 wallKickTicks 틱 동안 wallKickSpeed 로 간 거리와 다르다";
         return false;
     }
     world.Step(Hold(1, true));
-    if (std::fabs(body.x - (x0 - (kTuning.wallKickTicks - 1) * PerTick(kTuning.runSpeed))) > kEps) {
+    if (std::fabs(body.x - (x0 - kickDistance + PerTick(kTuning.runSpeed))) > kEps) {
         reason = "밀림이 끝난 뒤 입력대로 달리지 않았다";
         return false;
     }
@@ -983,6 +984,80 @@ bool RunDashTest(std::string& reason) {
     return NoRuntimeErrors(world.RuntimeErrors(), reason);
 }
 
+// 공중에서 오른쪽 벽에 붙어 벽 미끄럼이 켜진 월드
+bool MakeWallSlideWorld(loomzero::World& world, std::string& reason) {
+    if (!MakeWorld(world, kFlatRoom, reason)) {
+        return false;
+    }
+    PlacePlayer(world, kRightWallLeft - kTuning.playerWidth, 2.0f * kTileSize);
+    for (int t = 0; t < 4; ++t) {
+        world.Step(Hold(1));
+    }
+    if (!world.PlayerState().wallSliding || world.PlayerState().body.grounded) {
+        reason = "검사 배치가 틀렸다: 공중에서 벽 미끄럼이 켜지지 않았다";
+        return false;
+    }
+    return true;
+}
+
+// 벽 미끄럼 중에 벽 쪽 입력을 놓으면(반대쪽·중립) Player 의 WALL_STICK 동안 벽에 붙어 미끄러지다 떨어지고, 반대쪽을 누르고 있었으면
+// 떨어진 뒤 그쪽으로 달린다. 붙어 있는 동안 누른 점프는 벽 반대쪽으로 차는 벽점프이고, 밀림이 끝나도 누른 반대쪽으로 이어 간다
+bool RunWallStickTest(std::string& reason) {
+    const int stick = ScriptInt("Player", "WALL_STICK");
+    if (stick < 2) {
+        reason = "검사 배치가 틀렸다: Player 의 WALL_STICK 이 없거나 2 틱보다 짧다";
+        return false;
+    }
+    for (const int away : {-1, 0}) {
+        loomzero::World world;
+        if (!MakeWallSlideWorld(world, reason)) {
+            return false;
+        }
+        const loomzero::Body& body = world.PlayerState().body;
+        for (int t = 0; t < stick; ++t) {
+            world.Step(Hold(away));
+            if (!world.PlayerState().wallSliding || std::fabs(Right(body) - kRightWallLeft) > kEps ||
+                body.vy > kTuning.wallSlideSpeed + kEps) {
+                reason = "벽 쪽 입력을 놓은 지 WALL_STICK 이 지나기 전에 벽 미끄럼이 풀렸다(입력 " + std::to_string(away) + ", 틱 " +
+                         std::to_string(t) + ")";
+                return false;
+            }
+        }
+        world.Step(Hold(away));
+        if (world.PlayerState().wallSliding) {
+            reason = "벽 쪽 입력을 놓고 WALL_STICK 이 지났는데 벽 미끄럼이 꺼지지 않았다(입력 " + std::to_string(away) + ")";
+            return false;
+        }
+        if (away != 0 && std::fabs(Right(body) - (kRightWallLeft - PerTick(kTuning.runSpeed))) > kEps) {
+            reason = "벽에서 떨어진 틱에 누른 반대쪽으로 달리지 않았다";
+            return false;
+        }
+    }
+
+    loomzero::World world;
+    if (!MakeWallSlideWorld(world, reason)) {
+        return false;
+    }
+    const loomzero::Body& body = world.PlayerState().body;
+    world.Step(Hold(-1));
+    const float x0 = body.x;
+    world.Step(PressJump(-1));
+    if (std::fabs(body.vy - (PerTick(kTuning.gravity) - kTuning.wallJumpSpeed)) > kEps || body.facing != -1 ||
+        world.PlayerState().wallSliding) {
+        reason = "벽 반대쪽을 누르고 붙어 있는 동안 누른 점프가 벽점프가 되지 않았다";
+        return false;
+    }
+    for (int t = 1; t < kTuning.wallKickTicks; ++t) {
+        world.Step(Hold(-1, true));
+    }
+    world.Step(Hold(-1, true));
+    if (std::fabs(body.x - (x0 - kTuning.wallKickTicks * PerTick(kTuning.wallKickSpeed) - PerTick(kTuning.runSpeed))) > kEps) {
+        reason = "벽점프 밀림이 끝난 뒤 누른 반대쪽으로 이어 달리지 않았다";
+        return false;
+    }
+    return NoRuntimeErrors(world.RuntimeErrors(), reason);
+}
+
 }  // namespace
 
 void RunLoomZeroMoveTests(int& passed, int& failed) {
@@ -1002,5 +1077,6 @@ void RunLoomZeroMoveTests(int& passed, int& failed) {
     RunTest("LoomZero/slope_drawn_feet", RunSlopeDrawnFeetTest, passed, failed);
     RunTest("LoomZero/wall_slide_jump", RunWallSlideJumpTest, passed, failed);
     RunTest("LoomZero/wall_climb", RunWallClimbTest, passed, failed);
+    RunTest("LoomZero/wall_stick", RunWallStickTest, passed, failed);
     RunTest("LoomZero/dash", RunDashTest, passed, failed);
 }

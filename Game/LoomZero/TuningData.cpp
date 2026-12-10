@@ -40,6 +40,7 @@ constexpr TuningField kDash[] = {
 constexpr TuningField kWall[] = {
     FloatField("wallSlideSpeed", &Tuning::wallSlideSpeed, 1.0f),
     FloatField("wallJumpSpeed", &Tuning::wallJumpSpeed, 1.0f),
+    FloatField("wallKickSpeed", &Tuning::wallKickSpeed, 1.0f),
     IntField("wallKickTicks", &Tuning::wallKickTicks),
 };
 // 몸통·피격 상자가 0 이면 충돌과 피격이 성립하지 않으므로 크기는 1 이상이다(발 간격은 0 이 될 수 있다)

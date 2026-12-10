@@ -107,6 +107,8 @@ void World::RegisterHost() {
     });
     framework::BindSelf(host, "IsDashing", players, [](const Player& p) { return p.dashTicks > 0; });
     framework::BindSelf(host, "PushingWall", players, [this](const Player& p) -> int64_t { return PushingWall(p); });
+    // 몸통 바로 옆에 붙은 벽 쪽(-1, 1, 없으면 0). 누르는 쪽을 먼저 본다. 벽 반대쪽을 눌러도 벽에 붙어 있는지 볼 때 쓴다
+    framework::BindSelf(host, "TouchingWall", players, [this](const Player& p) -> int64_t { return AdjacentWall(p); });
     framework::BindSelf(host, "SetWallSlide(on)", players, [](Player& p, bool on) {
         p.wallSliding = on;
         if (on) {

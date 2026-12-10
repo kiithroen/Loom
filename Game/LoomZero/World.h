@@ -418,6 +418,8 @@ private:
     // x 아래, 발 높이 근처의 바닥 높이(경사에서는 빗면). 바닥이 없으면 발 높이다
     float FootFloorY(const Body& body, float x) const;
     int PushingWall(const Player& player) const;
+    // 몸통 바로 옆에 붙은 벽 쪽(-1, 1). 누르는 쪽 벽을 먼저 보고, 없으면 오른쪽, 왼쪽 순서다. 붙은 벽이 없으면 0
+    int AdjacentWall(const Player& player) const;
     bool WallJump(Player& player) const;
     // 원웨이 발판(타일·기믹) 위에 서 있으면 몸통을 살짝 내려 다음 물리 단계에서 지나 떨어지게 한다. 내려갔는지 돌려준다
     bool DropThrough(Player& player) const;
