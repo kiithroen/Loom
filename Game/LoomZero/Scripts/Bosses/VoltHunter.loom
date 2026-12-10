@@ -62,7 +62,8 @@ script VoltHunter
     const int VOLLEY_GAP = 0.3s;
     // 벽 내려찍기: 발이 바닥에서 CLING_HEIGHT 높이에 오게 LEAP_SPEED 로 뛰어올라 가까운 벽에 붙고, CLING 동안 매달린 뒤 AIM 동안 조준을 예고하고
     // DIVE_SPEED 로 내리꽂는다. 내려앉으면 양옆으로 SPARK_SPEED 불꽃을 내고 LAND_RECOVER 동안 숨을 고른다(확정 딜 타임, 착지 그림이 그 앞머리다).
-    // 벽은 몸통 가운데 높이에서 PROBE_STEP 씩 WALL_REACH 까지 멀리 보며 찾고, 벽 쪽으로 날 때는 WALL_REACH 만큼 먼 자리를 겨눠 벽에 막혀 멈추게 한다
+    // 벽은 몸통 가운데 높이에서 WALL_REACH 안의 양쪽 벽 거리를 PROBE_STEP 단위로 견줘 고르고, 벽 쪽으로 날 때는 WALL_REACH 만큼 먼 자리를 겨눠
+    // 벽에 막혀 멈추게 한다
     const float CLING_HEIGHT = 72.0;
     const float LEAP_SPEED = 240.0;
     const int CLING = 0.5s;
@@ -225,28 +226,38 @@ script VoltHunter
         StopAnim();
     }
 
-    // 몸통 가운데 높이에서 왼쪽·오른쪽으로 PROBE_STEP 씩 멀리 보아 먼저 막히는 쪽(-1 왼쪽, 1 오른쪽). 같은 거리에서 막히거나 WALL_REACH 안에
-    // 벽이 없으면 등 뒤 쪽이다
+    // 가까운 벽 쪽(-1 왼쪽, 1 오른쪽). 양쪽 벽 거리를 PROBE_STEP 단위로 견주므로 같은 칸이면 같은 거리로 보고, 같은 거리이거나
+    // WALL_REACH 안에 벽이 없으면 등 뒤 쪽이다
     int NearestWall()
     {
-        for (float d = PROBE_STEP; d < WALL_REACH; d += PROBE_STEP)
+        int left = WallSteps(-1);
+        int right = WallSteps(1);
+        if (left > 0 && (right == 0 || left < right))
         {
-            bool left = !LineOfSight(self.Pos, self.Pos + vec2(-d, 0.0));
-            bool right = !LineOfSight(self.Pos, self.Pos + vec2(d, 0.0));
-            if (left && right)
-            {
-                return -self.Facing;
-            }
-            if (left)
-            {
-                return -1;
-            }
-            if (right)
-            {
-                return 1;
-            }
+            return -1;
+        }
+        if (right > 0 && (left == 0 || right < left))
+        {
+            return 1;
         }
         return -self.Facing;
+    }
+
+    // side 쪽 벽까지 PROBE_STEP 을 몇 번 늘려 뻗어야 처음 닿는지(뻗은 길이가 벽 거리보다 커지는 첫 배수). 그 길이가 WALL_REACH 이상이거나
+    // 벽이 없으면 0 이다
+    int WallSteps(int side)
+    {
+        float distance = WallDistance(side, WALL_REACH);
+        if (distance < 0.0)
+        {
+            return 0;
+        }
+        int steps = Floor(distance / PROBE_STEP) + 1;
+        if (steps * PROBE_STEP >= WALL_REACH)
+        {
+            return 0;
+        }
+        return steps;
     }
 
     // 뛰어오르기 → 매달림 → 조준 예고 → 급강하 → 착지 불꽃 → 숨 고르기. 아레나 바닥이 평평하므로 뛰기 전 몸통 높이가 내려앉을 높이다

@@ -180,6 +180,28 @@ bool World::WallAt(const Body& body, int side) const {
     return framework::BlockedBeside(Grid(), body.x, body.y, body.w, body.h, side);
 }
 
+// 레이 하나로 잰다. 세로 면(꽉 찬 칸, 경사 칸의 높이가 있는 옆 변)은 닿은 칸의 경계에서 가운데를 double 로 빼서 반올림 없이 잰다.
+// 빗면에 닿으면 레이가 빗면을 지나는 점까지다. 레이는 칸 경계를 스치기만 하면 닿지 않으므로 가운데 높이가 칸 경계선 위면 늘 -1 이다
+double World::WallDistance(const Body& body, int side, double reach) const {
+    if (!(reach > 0.0) || !std::isfinite(reach)) {
+        return -1.0;
+    }
+    const float dir = side < 0 ? -1.0f : 1.0f;
+    const framework::TileGrid grid = Grid();
+    framework::TileRayHit hit;
+    if (!framework::RaycastSolid(grid, body.x, body.y, body.x + dir * static_cast<float>(reach), body.y, hit)) {
+        return -1.0;
+    }
+    if (hit.normalY != 0.0f) {
+        return std::fabs(static_cast<double>(hit.x) - static_cast<double>(body.x));
+    }
+    if (hit.normalX == 0.0f) {
+        return 0.0;
+    }
+    const double face = static_cast<double>(dir > 0.0f ? hit.tx : hit.tx + 1) * static_cast<double>(grid.TileSize());
+    return std::max(0.0, static_cast<double>(dir) * (face - static_cast<double>(body.x)));
+}
+
 // side 쪽 몸통 끝 앞 1픽셀 기둥 아래, 발 높이에서 위아래 w/2 + 1 안에 디딜 바닥(고체·원웨이 윗면, 경사 빗면)이 없으면 낭떠러지다.
 // 45도 경사에서는 앞 모서리 아래 빗면이 발 가운데보다 w/2 만큼 높거나 낮다. 범위는 칸 하나보다 짧아서 위아래 다른 줄의 윗면은 보지 않는다
 bool World::LedgeAt(const Body& body, int side) const {

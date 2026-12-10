@@ -824,6 +824,74 @@ bool RunHunterWaveJumpTest(std::string& reason) {
     return NoRuntimeErrors(world.RuntimeErrors(), reason);
 }
 
+// 벽 거리(World::WallDistance, 호스트 WallDistance): 몸통 가운데에서 그쪽으로 거리보다 조금 덜 뻗은 LineOfSight 는 막히지 않고 조금 더 뻗으면
+// 막힌다. 세로 면(꽉 찬 칸·경사 옆 변)이면 가운데 + 거리가 칸 경계와 정확히 같다. reach 안에 벽이 없으면 -1(reach 만큼 뻗어도 막히지 않는다),
+// 가운데가 고체 안이면 0 이다. 경사 방들의 칸마다 여러 자리에서 양쪽을 보고, 세로 면·빗면·없음·고체 안이 모두 나와야 한다
+bool RunWallDistanceTest(std::string& reason) {
+    constexpr double kReach = 160.0;  // 자리 잡기 값
+    constexpr float kNudge = 0.01f;   // 허용 오차
+    const std::string_view rooms[] = {kSlopeRoom, kGentleSlopeRoom};
+    const float fx[] = {0.0f, 0.25f, 3.5f, 8.0f, 15.75f};
+    const float fy[] = {0.5f, 8.0f, 12.25f};
+    int faces = 0, surfaces = 0, none = 0, inside = 0;
+    for (const std::string_view text : rooms) {
+        loomzero::World world;
+        if (!MakeWorld(world, text, reason)) {
+            return false;
+        }
+        const framework::TileGrid grid = world.Grid();
+        const loomzero::Room& room = world.CurrentRoom();
+        for (int ty = 0; ty < room.height; ++ty) {
+            for (int tx = 0; tx < room.width; ++tx) {
+                for (const float ox : fx) {
+                    for (const float oy : fy) {
+                        loomzero::Body b;
+                        b.x = static_cast<float>(tx * kTileSize) + ox;
+                        b.y = static_cast<float>(ty * kTileSize) + oy;
+                        b.w = 8.0f;
+                        b.h = 8.0f;
+                        for (const int side : {-1, 1}) {
+                            const double d = world.WallDistance(b, side, kReach);
+                            const float s = static_cast<float>(side);
+                            const auto clear = [&](double len) { return framework::LineOfSight(grid, b.x, b.y, b.x + s * static_cast<float>(len), b.y); };
+                            framework::TileRayHit hit;
+                            const bool hits = framework::RaycastSolid(grid, b.x, b.y, b.x + s * static_cast<float>(kReach), b.y, hit);
+                            bool ok = false;
+                            if (d < 0.0) {
+                                ok = d == -1.0 && !hits && clear(kReach);
+                                ++none;
+                            } else if (d == 0.0) {
+                                ok = hits && !clear(kNudge);
+                                ++inside;
+                            } else if (hits && hit.normalY == 0.0f) {
+                                const double face = static_cast<double>(b.x) + static_cast<double>(side) * d;
+                                ok = clear(d - kNudge) && !clear(d + kNudge) && std::fmod(face, static_cast<double>(kTileSize)) == 0.0;
+                                ++faces;
+                            } else {
+                                ok = hits && clear(d - kNudge) && !clear(d + kNudge);
+                                ++surfaces;
+                            }
+                            if (!ok) {
+                                reason = "(" + std::to_string(b.x) + ", " + std::to_string(b.y) + ") 에서 " + (side < 0 ? "왼쪽" : "오른쪽") + " 벽 거리 " +
+                                         std::to_string(d) + " 가 LineOfSight 와 맞지 않는다";
+                                return false;
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        if (!NoRuntimeErrors(world.RuntimeErrors(), reason)) {
+            return false;
+        }
+    }
+    if (faces == 0 || surfaces == 0 || none == 0 || inside == 0) {
+        reason = "검사 배치가 틀렸다: 세로 면·빗면·없음·고체 안 중 나오지 않은 경우가 있다";
+        return false;
+    }
+    return true;
+}
+
 // 벽 내려찍기: 몸통 가운데에서 가까운 벽 쪽으로 돌아 뛰어올라(leap, 비행) 발이 바닥에서 CLING_HEIGHT 높이인 자리로 그 벽에 붙고, 벽을 등지고
 // CLING 틱 매달린 뒤 AIM 틱 조준을 예고한다(둘 다 제자리). 예고가 끝난 순간의 플레이어 몸통 가운데 x 로 공격 상자를 켠 채 내리꽂아(dive) 그
 // 자리 바닥에 내려앉고, 내려앉은 틱에 몸통 가운데에서 양옆으로 SPARK_SPEED 의 낮은 Hard 전기 불꽃을 한 발씩 낸다(land). 착지와 숨 고르기(recover)를
@@ -1238,6 +1306,7 @@ void RunLoomZeroVoltHunterTests(int& passed, int& failed) {
     RunTest("LoomZero/volt_orb_cut", RunHunterOrbCutTest, passed, failed);
     RunTest("LoomZero/volt_wave_uncut", RunHunterWaveUncutTest, passed, failed);
     RunTest("LoomZero/volt_wave_jump", RunHunterWaveJumpTest, passed, failed);
+    RunTest("LoomZero/wall_distance", RunWallDistanceTest, passed, failed);
     RunTest("LoomZero/volt_wall_slam", RunHunterWallSlamTest, passed, failed);
     RunTest("LoomZero/volt_punish", RunHunterPunishTest, passed, failed);
     RunTest("LoomZero/volt_move_choice", RunHunterMoveChoiceTest, passed, failed);

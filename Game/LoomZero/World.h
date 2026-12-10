@@ -233,6 +233,9 @@ public:
     // 지형 판정 격자. 지금 방 칸(Room::ShapeAt) 위에 Solid 기믹이 덮어쓴 칸을 얹은 것이고, 몸통 이동·벽·낭떠러지·바닥 질의·적 탄·시야가 모두 본다.
     // 그리기 오토타일과 방 데이터 검사는 방 칸만 본다. World 를 소유하지 않으므로 World 보다 오래 두지 않는다
     framework::TileGrid Grid() const;
+    // 몸통 가운데에서 side 쪽(음수 왼쪽, 아니면 오른쪽)으로 가로로 잰 Grid 고체(꽉 찬 칸·경사·문)까지의 거리(월드 픽셀). reach 안에 없으면 -1,
+    // 가운데가 이미 고체 안이면 0 이다. 가운데에서 그쪽으로 d 만큼 뻗은 선분(LineOfSight)은 d 가 이 거리보다 크면 막히고 작으면 막히지 않는다
+    double WallDistance(const Body& body, int side, double reach) const;
     int CurrentRoomIndex() const { return current_; }
     const std::vector<Room>& Rooms() const { return rooms_; }
     const Transition& CurrentTransition() const { return transition_; }

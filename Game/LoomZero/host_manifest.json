@@ -1483,6 +1483,17 @@
       "property": false,
       "objectMember": false,
       "formatParam": -1
+    },
+    {
+      "name": "WallDistance",
+      "params": ["int", "float"],
+      "paramNames": ["side", "reach"],
+      "variadic": false,
+      "returns": "float",
+      "waits": false,
+      "property": false,
+      "objectMember": false,
+      "formatParam": -1
     }
   ]
 }

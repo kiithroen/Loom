@@ -634,6 +634,11 @@ void World::RegisterHost() {
     framework::BindSelf(host, "SetRewardChip(element)", mobs_, [](Mob& m, int64_t e) {
         m.rewardChip = e >= 0 && e < static_cast<int64_t>(Element::Count) ? static_cast<Element>(e) : Element::None;
     });
+
+    // 부른 잡몹 몸통 가운데에서 side 쪽(음수 왼쪽, 아니면 오른쪽)으로 가로로 잰 고체(꽉 찬 칸·경사·문)까지의 거리. reach 안에 없으면 -1,
+    // 가운데가 고체 안이면 0 이다. 가운데에서 그쪽으로 d 만큼 뻗은 LineOfSight 는 d 가 이 거리보다 크면 막히고 작으면 막히지 않는다(World::WallDistance)
+    framework::BindSelf(host, "WallDistance(side, reach)", mobs_,
+                        [this](const Mob& m, int64_t side, double reach) { return WallDistance(m.body, side < 0 ? -1 : 1, reach); });
 }
 
 std::string World::GimmickOnlyError(std::string_view verb) { return std::string(verb) + " 는 기믹 스크립트에서만 부를 수 있다"; }

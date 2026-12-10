@@ -509,6 +509,7 @@
 | `SetRewardChip(Element element)` | 잡몹 | 이 잡몹이 쓰러지면 해금하고 끼우는 속성 칩(호스트 enum `Element`: `None`·`Volt`)을 정한다. 기본과 범위 밖 값은 `None`(보상 없음)이다(위 "속성 칩") |
 | `PlayerPos()` | 전역 | 플레이어 몸통 가운데(쓰러져 있으면 쓰러진 자리) |
 | `LineOfSight(vec2 from, vec2 to)` | 전역 | 지금 방에서 두 점 사이를 가리는 고체(꽉 찬 칸·경사·문·가시)가 없는지. 원웨이는 가리지 않는다 |
+| `WallDistance(int side, float reach)` | 잡몹 | 몸통 가운데에서 `side` 쪽(음수 왼쪽, 아니면 오른쪽)으로 가로로 잰 고체(`LineOfSight` 와 같은 격자)까지의 거리(px). `reach` 안에 없으면 -1, 가운데가 고체 안이면 0 이다. 가운데에서 그쪽으로 `d` 만큼 뻗은 `LineOfSight` 는 `d` 가 이 거리보다 크면 막히고 작으면 막히지 않는다(`World::WallDistance`, 레이 하나). 세로 면은 칸 경계에서 바로 빼서 반올림 없이 잰다 |
 | `IsHurt()` | 플레이어 | 맞고 밀려나는 중인지 |
 | `PlayAnim(string tag)` | 플레이어·잡몹 | 상태로 고른 태그 대신 tag 를 처음부터 한 번(태그 repeat 가 있으면 그만큼) 튼다. 끝나면 상태로 고른 태그로 돌아간다 |
 | `LoopAnim(string tag)` | 플레이어·잡몹 | tag 를 끝없이 돌린다. 같은 태그를 돌리는 중이면 처음으로 돌리지 않는다. `StopAnim` 하거나 다른 태그를 틀 때까지 덮는다 |
@@ -579,7 +580,7 @@ self 동사는 `framework::BindSelf`, 속성은 `framework::BindObjectProperty` 
   - 기술 고르기: 틈이 끝난 순간 가로 거리가 `NEAR_RANGE` 안이면 `NEAR_ORDER`, 아니면 `FAR_ORDER` 에서 차례 번호(`_turn`, 두 표가 같이 쓴다)의 칸을 고른다(테스트 `volt_move_choice`)
   - 번개 돌진: 웅크려 예고한 뒤(`crouch`, `DASH_TELEGRAPH`) 공격 상자를 켜고(`dash`) `DASH_SPEED` 로 달리다 벽에 막히거나(`BlockedAhead`) `DASH_DISTANCE` 를 가면(걸려서 둘 다 닿지 못하면 그 거리를 가는 틱의 `DASH_SLACK` 배가 지나면) `DASH_RECOVER` 동안 숨을 고른다(`recover`, 같은 길이의 확정 딜 타임). 저스트 대시나 점프로 피하고 숨 고르기 동안 벤다(테스트 `volt_dash`·`volt_just_dash`·`volt_punish`)
   - 전기 구슬: `VOLLEY` 의 칸마다 `Normal` 이면 두 손에 모아 예고한 뒤(`orb_charge`) 플레이어 몸통 가운데로 구슬을 쏘고(`orb_shoot`, `Shoot`), `Hard` 면 팔을 들어 예고한 뒤(`wave_charge`) 보는 쪽 바닥을 따라가는 파동을 쏜다(`wave_slam`, `ShootLow`). 구슬은 베어 지우고 파동은 뛰어넘는다(테스트 `volt_orb_cut`·`volt_wave_uncut`·`volt_wave_jump`)
-  - 벽 내려찍기: 가까운 벽(몸통 가운데 높이에서 `PROBE_STEP` 씩 멀리 보며 `LineOfSight` 가 먼저 막히는 쪽, 같으면 등 뒤)으로 돌아 비행을 켜고 발이 바닥에서 `CLING_HEIGHT` 높이에 오게 뛰어오른 뒤(`leap`) 벽에 막힐 때까지 옆으로 날아 매달린다(`cling`, `CLING`). `AIM` 동안 조준을 예고하고(`aim`) 예고가 끝난 순간의 플레이어 x 로 비스듬히 내리꽂아(`dive`, 공격 상자) 내려앉으면 양옆 바닥으로 낮은 불꽃(`Hard`, `ShootLow`) 두 발을 내고 `LAND_RECOVER` 확정 딜 타임을 연 채 `land` 를 튼 뒤 창이 닫힐 때까지 숨을 고른다(`recover`). 매달림이 버스터 틈이고, 급강하는 옆으로 빠져 피한 뒤 불꽃을 뛰어넘는다(테스트 `volt_wall_slam`·`volt_punish`)
+  - 벽 내려찍기: 가까운 벽(몸통 가운데 높이에서 `WallDistance` 로 잰 양쪽 거리를 `PROBE_STEP` 단위로 올려 견줘 먼저 닿는 쪽, `WALL_REACH` 안에 없거나 같으면 등 뒤)으로 돌아 비행을 켜고 발이 바닥에서 `CLING_HEIGHT` 높이에 오게 뛰어오른 뒤(`leap`) 벽에 막힐 때까지 옆으로 날아 매달린다(`cling`, `CLING`). `AIM` 동안 조준을 예고하고(`aim`) 예고가 끝난 순간의 플레이어 x 로 비스듬히 내리꽂아(`dive`, 공격 상자) 내려앉으면 양옆 바닥으로 낮은 불꽃(`Hard`, `ShootLow`) 두 발을 내고 `LAND_RECOVER` 확정 딜 타임을 연 채 `land` 를 튼 뒤 창이 닫힐 때까지 숨을 고른다(`recover`). 매달림이 버스터 틈이고, 급강하는 옆으로 빠져 피한 뒤 불꽃을 뛰어넘는다(테스트 `volt_wall_slam`·`volt_punish`)
   - 스크립트 전체 `on Broken` 은 하던 기술을 끊고 `Staggered` 로 간다. 기술이 켠 달리기(`Walk`)·비행(`SetFlying`)은 끊길 때 그 기술의 `defer` 가 끈다. `Staggered` 는 공중이면 `air` 를 붙든 채 떨어진 뒤 바닥에서 `stagger` 를 돌린다. `on Recovered` 는 `Fight` 로 가서 거리 맞추기부터 다시 한다(테스트 `volt_break_ground`·`volt_break_air`)
 - `WallCannon`(중간 보스 1): 아레나 한쪽 벽에 박혀 움직이지 않는 대형 포대다. `Intro` 에서 비행(중력을 받지 않는다)·크기·장갑(`SetArmor`)·체력·접촉 피해를 정하고, 플레이어 몸통 가운데가 `ENGAGE_RANGE` 안에 오면 등장 연출(`BossIntro`)을 한 뒤 브레이크 게이지를 달고 `Fight` 로 간다. 몸통 높이는 아레나 안쪽 높이의 절반을 넘는다
   - 맞는 곳은 시트 피격 상자가 켜진 두 부위이고 그 밖의 몸통은 장갑이다. 코어(`core_open` 끝 프레임·`core_fire`·`break`)는 높이 달려 있어 땅에 서서 쏜 샷(일반·차지)과 서서 벤 땅 베기 상자는 닿지 않고, 끝까지 누른 점프의 버스터 높이·공중 베기는 닿는다. 주먹(`recover_*`)은 내려친 뒤 바닥에 놓인 동안 맞아 땅 3연타가 통한다(테스트 `midboss_core`·`midboss_fist_combo`)
