@@ -4,11 +4,18 @@ script BogToad : Mob
     float _dashSpeed = 99.2;
     float _attackRange = 26.4;
     float _dashRange = 67.2;
-    float _leapChance = 0.7;
+    float _leapMinRange = 35.2;  // 이보다 가까우면 도약하지 않고 걸어서 물기 사거리로 들어간다
+    float _leapChance = 0.7;  // 추적에 들어설 때마다 한 번 굴려, 이번 추적에서 도약 거리 띠에 들면 도약할지 정한다
+    bool _leapThisChase = false;
 
-    // 근접이면 물기, 중거리에서 확률적으로 도약, 그 외에는 추적한다
+    // 근접이면 물기, 이번 추적에 도약하기로 했고 중거리면 도약, 그 외에는 추적한다
     initial state Chase
     {
+        enter
+        {
+            _leapThisChase = RandomChance(_leapChance);
+        }
+
         update
         {
             float dist = Distance(self.Pos, PlayerPos());
@@ -16,7 +23,7 @@ script BogToad : Mob
             {
                 go Bite;
             }
-            if (dist <= _dashRange && dist >= 35.2 && RandomChance(_leapChance))
+            if (_leapThisChase && dist <= _dashRange && dist >= _leapMinRange)
             {
                 go Leap;
             }

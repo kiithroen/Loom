@@ -37,8 +37,11 @@ script Mob
         }
     }
 
+    // 기절 중에 맞아도 경직으로 바뀌어 기절이 짧아지지 않는다
     state Stunned
     {
+        ignore Hit;
+
         enter
         {
             StopMove();
