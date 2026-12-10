@@ -530,6 +530,61 @@ bool RunRaycastTest(std::string& reason) {
     return true;
 }
 
+// [left, right) × [top, bottom) 칸만 비어 있고 나머지는 모두 꽉 찬 칸인 방
+struct OpenBox {
+    int left, right, top, bottom;
+
+    static TileShape Shape(const void* context, int tx, int ty) {
+        const OpenBox& b = *static_cast<const OpenBox*>(context);
+        return tx >= b.left && tx < b.right && ty >= b.top && ty < b.bottom ? TileShape::Empty : TileShape::Solid;
+    }
+    TileGrid View() const { return TileGrid(kSize, this, &Shape); }
+};
+
+// 칸 경계에 정확히 끝나는 선분은 길이·시작점·방향과 상관없이 그 너머 꽉 찬 칸에 닿지 않고, 조금 더 뻗으면 그 면에서 닿는다.
+// 지나는 칸이 많아도 다음 경계의 t 가 끝점(t = 1)을 앞질러 옆 칸으로 넘어가지 않아야 한다
+bool RunRaycastBoundaryEndTest(std::string& reason) {
+    constexpr int kSpans[] = {6, 17, 40, 97, 250};  // 방의 빈 칸 수(자리 잡기 값)
+    constexpr int kStarts = 64;
+    constexpr float kPast = 0.01f;
+    const auto check = [&](const TileGrid& grid, float x0, float y0, float x1, float y1, bool expect, float hx, float hy, float nx,
+                           float ny, const char* what) {
+        framework::TileRayHit hit;
+        const bool got = framework::RaycastSolid(grid, x0, y0, x1, y1, hit);
+        if (got == expect && (!got || (Near(hit.x, hx) && Near(hit.y, hy) && hit.normalX == nx && hit.normalY == ny))) {
+            return true;
+        }
+        reason = std::string(what) + ": (" + Num(x0) + ", " + Num(y0) + ") -> (" + Num(x1) + ", " + Num(y1) + ") 가 " +
+                 (got ? "(" + Num(hit.x) + ", " + Num(hit.y) + ") 에서 닿았다" : std::string("닿지 않았다"));
+        return false;
+    };
+    for (int span : kSpans) {
+        const OpenBox box{1, 1 + span, 1, 1 + span};
+        const TileGrid grid = box.View();
+        const float lo = static_cast<float>(box.left) * kS;
+        const float hi = static_cast<float>(box.right) * kS;
+        for (int i = 0; i < kStarts; ++i) {
+            // 시작점은 방 안쪽 두 칸 안의 여러 소수 자리이고, 가로 선분의 높이·세로 선분의 x 는 칸 경계가 아니다
+            const float a = lo + 0.37f + 0.4931f * static_cast<float>(i);
+            const float b = hi - 0.37f - 0.4931f * static_cast<float>(i);
+            const float m = lo + 5.3f + 0.1f * static_cast<float>(i);
+            const float mid = (lo + hi) * 0.5f + 0.3f;
+            if (!check(grid, a, m, hi, m, false, 0, 0, 0, 0, "오른쪽 면에서 끝나는 선분") ||
+                !check(grid, a, m, hi + kPast, m, true, hi, m, -1, 0, "오른쪽 면을 조금 넘는 선분") ||
+                !check(grid, b, m, lo, m, false, 0, 0, 0, 0, "왼쪽 면에서 끝나는 선분") ||
+                !check(grid, b, m, lo - kPast, m, true, lo, m, 1, 0, "왼쪽 면을 조금 넘는 선분") ||
+                !check(grid, m, a, m, hi, false, 0, 0, 0, 0, "바닥 면에서 끝나는 선분") ||
+                !check(grid, m, a, m, hi + kPast, true, m, hi, 0, -1, "바닥 면을 조금 넘는 선분") ||
+                !check(grid, m, b, m, lo, false, 0, 0, 0, 0, "천장 면에서 끝나는 선분") ||
+                !check(grid, m, b, m, lo - kPast, true, m, lo, 0, 1, "천장 면을 조금 넘는 선분") ||
+                !check(grid, a, m, hi, mid, false, 0, 0, 0, 0, "오른쪽 면에서 끝나는 비스듬한 선분") ||
+                !check(grid, m, b, mid, lo, false, 0, 0, 0, 0, "천장 면에서 끝나는 비스듬한 선분")) {
+                return false;
+            }
+        }
+    }
+    return true;
+}
 
 // 완만한 경사 언덕: 바닥(4줄 윗면) → (3,3) 아래 칸 → (4,3) 반칸 블록 → (5,3) 위 칸 → (6,2) 아래 칸 → (7,2) 위 칸 → 윗단(2줄 윗면)
 const AsciiGrid kGentleHill{{
@@ -866,6 +921,7 @@ void RunTileCollisionTests(int& passed, int& failed) {
     RunTest("TileCollision/shape_query", RunShapeQueryTest, passed, failed);
     RunTest("TileCollision/circle_overlap", RunCircleOverlapTest, passed, failed);
     RunTest("TileCollision/raycast", RunRaycastTest, passed, failed);
+    RunTest("TileCollision/raycast_boundary_end", RunRaycastBoundaryEndTest, passed, failed);
     RunTest("TileCollision/gentle_slope_walk", RunGentleSlopeWalkTest, passed, failed);
     RunTest("TileCollision/half_block", RunHalfBlockTest, passed, failed);
     RunTest("TileCollision/gentle_edge_wall", RunGentleEdgeWallTest, passed, failed);

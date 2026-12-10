@@ -268,11 +268,19 @@ bool RaycastSolid(const TileGrid& grid, float x0, float y0, float x1, float y1, 
     if ((stepX == 0 && x0 == Origin(grid, column)) || (stepY == 0 && y0 == Origin(grid, row))) {
         return false;
     }
-    // 다음 세로·가로 칸 경계를 지나는 t 와 칸 하나를 지나는 데 드는 t
-    double nextX = stepX == 0 ? inf : (static_cast<double>(Origin(grid, stepX > 0 ? column + 1 : column)) - x0) / dx;
-    double nextY = stepY == 0 ? inf : (static_cast<double>(Origin(grid, stepY > 0 ? row + 1 : row)) - y0) / dy;
-    const double deltaX = stepX == 0 ? inf : static_cast<double>(size) / std::fabs(static_cast<double>(dx));
-    const double deltaY = stepY == 0 ? inf : static_cast<double>(size) / std::fabs(static_cast<double>(dy));
+    // 지금 칸에서 다음 세로·가로 칸 경계를 지나는 t. 칸 하나만큼의 t 를 더해 가지 않고 칸 번호에서 매번 다시 계산한다. 더해 가면
+    // 오차가 쌓여, 끝점이 정확히 칸 경계인 선분의 마지막 경계 t 가 1 보다 작아져 그 너머 칸에 들어간다. 분모는 float 차를
+    // double 로 다시 빼 정확히 구하므로 끝점의 경계는 t = 1 이 된다
+    const double spanX = static_cast<double>(x1) - static_cast<double>(x0);
+    const double spanY = static_cast<double>(y1) - static_cast<double>(y0);
+    const auto boundaryX = [&] {
+        return stepX == 0 ? inf : (static_cast<double>(Origin(grid, stepX > 0 ? column + 1 : column)) - x0) / spanX;
+    };
+    const auto boundaryY = [&] {
+        return stepY == 0 ? inf : (static_cast<double>(Origin(grid, stepY > 0 ? row + 1 : row)) - y0) / spanY;
+    };
+    double nextX = boundaryX();
+    double nextY = boundaryY();
     double enter = 0.0;
     int enteredAxis = -1;  // 이 칸에 들어온 경계: -1 시작 칸, 0 세로 경계(x), 1 가로 경계(y)
     const auto finish = [&](float t, float nx, float ny, TileShape shape) {
@@ -315,13 +323,13 @@ bool RaycastSolid(const TileGrid& grid, float x0, float y0, float x1, float y1, 
         }
         if (nextX < nextY) {
             enter = nextX;
-            nextX += deltaX;
             column += stepX;
+            nextX = boundaryX();
             enteredAxis = 0;
         } else {
             enter = nextY;
-            nextY += deltaY;
             row += stepY;
+            nextY = boundaryY();
             enteredAxis = 1;
         }
     }
