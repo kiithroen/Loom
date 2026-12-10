@@ -556,7 +556,7 @@ self 동사는 `framework::BindSelf`, 속성은 `framework::BindObjectProperty` 
   - 땅에서 아래를 누른 채 뛰면 `DropThrough` 를 먼저 해 보고, 안 되면 그냥 뛴다
   - 땅에서만 대시한다(`Dashing`). 대시 중에 뛰면 대시 점프다
   - 공중에서 벽 쪽으로 누르면 `WallSlide` 로 가서 `SetWallSlide` 를 켜고, 나갈 때 끈다
-  - `AttackPressed` 면 `Ground` 에서 `Slash1`, `Dashing` 에서 `DashSlash`, `Air` 에서 `AirSlash`, `WallSlide` 에서 `WallSlash` 로 간다. `Slash1`·`Slash2` 는 `WaitAttack` 이 끝나기 전에 공격 누름이 있었으면 다음 타(`Slash2`·`Slash3`), 아니면 `Ground` 로 간다. `Slash3` 은 끝나면 `Ground`, `AirSlash` 는 `Air` 로 간다. `DashSlash` 는 끝났을 때 대시가 남았으면 `Dashing`, 아니면 `Ground` 로 간다. `WallSlash` 는 벽 미끄럼을 켠 채 베고, 끝났을 때 벽 쪽으로 누르고 있으면 `WallSlide`, 아니면 `Air` 로 간다
+  - `AttackPressed` 는 스크립트 전체 `on AttackPressed` 가 지금 상태로 고른다(받지 않는 베기·맞음 상태는 `ignore`). `Ground` 에서 `Slash1`, `Dashing` 에서 `DashSlash`, `Air` 에서 `AirSlash`, `WallSlide` 에서 `WallSlash` 로 간다. `Slash1`·`Slash2` 는 `WaitAttack` 이 끝나기 전에 공격 누름이 있었으면 다음 타(`Slash2`·`Slash3`), 아니면 `Ground` 로 간다. `Slash3` 은 끝나면 `Ground`, `AirSlash` 는 `Air` 로 간다. `DashSlash` 는 끝났을 때 대시가 남았으면 `Dashing`, 아니면 `Ground` 로 간다. `WallSlash` 는 벽 미끄럼을 켠 채 베고, 끝났을 때 벽 쪽으로 누르고 있으면 `WallSlide`, 아니면 `Air` 로 간다
   - 땅에서 시작한 베기 중에 땅을 벗어나면 `Air`, 공중 베기·벽 베기 중에 땅에 닿으면 `Ground` 로 가며 이 `go` 가 대기를 끊어 베기도 끝난다. 베는 동안 점프 누름은 버퍼에 쌓여 돌아간 상태에서 뛴다(대시 베기 뒤 `Dashing` 이면 대시 점프, 벽 베기 뒤 `WallSlide` 면 벽점프)
   - 베기 상태는 `WaitAttack` 직전에 `PlaySfx` 로 베기 소리를 낸다. 1·2타와 공중·대시·벽 베기는 `Slash`, 3타는 `SlashFinish` 다
   - `Hurt` 이벤트를 받으면 `Hurt` 로 가서 밀림이 끝날 때까지(`IsHurt`) 점프 누름·뗌, 샷 누름을 받지 않는다. 모으던 버스터 충전은 이어 간다

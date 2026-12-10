@@ -3,15 +3,15 @@
 // 베기 소리는 베기마다 여기서 고른다(1·2타와 공중·대시·벽 베기는 Slash, 3타는 SlashFinish). 베기는 누르는 순간 나가고 모으지 않는다
 script Player
 {
-    // 착지·벽에 붙기 직전에 누른 점프를 몇 틱 동안 기억했다가 땅에 닿거나 벽에 붙으면 뛴다
-    const int JUMP_BUFFER = 6;
+    // 착지·벽에 붙기 직전에 누른 점프를 JUMP_BUFFER 동안 기억했다가 땅에 닿거나 벽에 붙으면 뛴다
+    const int JUMP_BUFFER = 0.1s;
     int _jumpBuffer = 0;
 
     // 걷거나 대시하다 낭떠러지를 나간 뒤 잠깐은 공중에서도 땅에서처럼 뛴다(코요테 시간). 뛰어서 땅을 떠났으면 주지 않고,
     // Air 를 나가면(착지·벽 미끄럼·맞음·공중 베기) 버린다
     const int COYOTE = 0.1s;
     int _coyote = 0;
-    bool _wasGrounded = false;  // 실제로 땅을 밟은 적이 있을 때만 코요테 시간을 준다(공중 스폰 첫 틱 제외)
+    bool _wasGrounded = false;  // 실제로 땅을 밟은 적이 있을 때만 코요테 시간을 준다(공중 스폰 첫 틱 제외). 스크립트 전체 update 가 켠다
 
     // 샷 키를 누르면 일반 샷을 쏘고, 누르고 있는 틱(HoldingShot)을 센다. CHARGE_START 부터 모으는 중, CHARGE_FULL 부터 다 모은 것이고,
     // 다 모은 채 떼면 차지샷이 나간다. 베는 동안과 맞고 밀려나는 동안에는 누름을 받지 않아 일반 샷은 없지만, 누르고 있으면 그때 누른 키도 찬다.
@@ -68,8 +68,27 @@ script Player
         go Hurt;
     }
 
+    // 1·2타 중에 누른 공격은 다음 타로 잇게 적어 두고, 땅·대시·공중·벽 미끄럼에서 누른 공격은 그 자리에 맞는 베기를 시작한다(StartSlash).
+    // 3타·대시 베기·공중 베기·벽 베기·맞음 상태는 받지 않는다(ignore)
+    on AttackPressed
+    {
+        if (state == Slash1 || state == Slash2)
+        {
+            _comboQueued = true;
+        }
+        else if (HasAbility(Ability.Saber))
+        {
+            StartSlash();
+        }
+    }
+
     update
     {
+        // 상태 update 보다 먼저 돈다. 그래서 땅을 벗어난 틱(UpdateOnGround)에는 지난 틱까지 밟은 적이 있는지를 본다
+        if (IsGrounded())
+        {
+            _wasGrounded = true;
+        }
         if (_jumpBuffer > 0)
         {
             _jumpBuffer--;
@@ -114,84 +133,18 @@ script Player
             }
         }
 
-        on AttackPressed
-        {
-            if (HasAbility(Ability.Saber))
-            {
-                if (IsGrounded())
-                {
-                    go Slash1;
-                }
-                else if (HasAbility(Ability.AirSlash))
-                {
-                    go AirSlash;
-                }
-            }
-        }
-
         update
         {
-            if (_jumpBuffer > 0)
-            {
-                _jumpBuffer = 0;
-                JumpOrDrop();
-                go Air;
-            }
-            if (!IsGrounded())
-            {
-                if (_wasGrounded)
-                {
-                    _coyote = COYOTE;
-                }
-                go Air;
-            }
-            _wasGrounded = true;
+            UpdateOnGround();
         }
     }
 
     // 땅 대시. 대시 중에 뛰면 착지할 때까지 대시 속도로 난다(대시 점프). 낭떠러지로 나가면 남은 대시를 공중에서 마저 달린다
     state Dashing
     {
-        // 대시 중에 베면 대시를 이어 달리며 벤다(대시 베기)
-        on AttackPressed
-        {
-            if (HasAbility(Ability.Saber))
-            {
-                if (IsGrounded())
-                {
-                    if (IsDashing())
-                    {
-                        go DashSlash;
-                    }
-                    else
-                    {
-                        go Slash1;
-                    }
-                }
-                else if (HasAbility(Ability.AirSlash))
-                {
-                    go AirSlash;
-                }
-            }
-        }
-
         update
         {
-            if (_jumpBuffer > 0)
-            {
-                _jumpBuffer = 0;
-                JumpOrDrop();
-                go Air;
-            }
-            if (!IsGrounded())
-            {
-                if (_wasGrounded)
-                {
-                    _coyote = COYOTE;
-                }
-                go Air;
-            }
-            _wasGrounded = true;
+            UpdateOnGround();
             if (!IsDashing())
             {
                 go Ground;
@@ -205,17 +158,9 @@ script Player
     {
         ignore ShotPressed;
 
-        on AttackPressed
-        {
-            _comboQueued = true;
-        }
-
         enter
         {
-            _comboQueued = false;
-            PlaySfx(Sfx.Slash);
-            WaitAttack("slash1", SLASH1_DAMAGE);
-            if (_comboQueued && HasAbility(Ability.SaberCombo))
+            if (SwingCombo("slash1", SLASH1_DAMAGE))
             {
                 go Slash2;
             }
@@ -224,10 +169,7 @@ script Player
 
         update
         {
-            if (!IsGrounded())
-            {
-                go Air;
-            }
+            FallIfAirborne();
         }
     }
 
@@ -236,17 +178,9 @@ script Player
     {
         ignore ShotPressed;
 
-        on AttackPressed
-        {
-            _comboQueued = true;
-        }
-
         enter
         {
-            _comboQueued = false;
-            PlaySfx(Sfx.Slash);
-            WaitAttack("slash2", SLASH2_DAMAGE);
-            if (_comboQueued && HasAbility(Ability.SaberCombo))
+            if (SwingCombo("slash2", SLASH2_DAMAGE))
             {
                 go Slash3;
             }
@@ -255,17 +189,14 @@ script Player
 
         update
         {
-            if (!IsGrounded())
-            {
-                go Air;
-            }
+            FallIfAirborne();
         }
     }
 
     // 땅 베기 3타(마무리). 끝나면 땅으로 돌아간다
     state Slash3
     {
-        ignore ShotPressed;
+        ignore ShotPressed, AttackPressed;
 
         enter
         {
@@ -276,10 +207,7 @@ script Player
 
         update
         {
-            if (!IsGrounded())
-            {
-                go Air;
-            }
+            FallIfAirborne();
         }
     }
 
@@ -287,7 +215,7 @@ script Player
     // 대시로 돌아가 마저 달린다(그동안 누른 점프는 대시 점프가 된다). 땅을 벗어나면 끊고 공중으로 간다
     state DashSlash
     {
-        ignore ShotPressed;
+        ignore ShotPressed, AttackPressed;
 
         enter
         {
@@ -312,14 +240,6 @@ script Player
 
     state Air
     {
-        on AttackPressed
-        {
-            if (HasAbility(Ability.Saber) && HasAbility(Ability.AirSlash))
-            {
-                go AirSlash;
-            }
-        }
-
         exit
         {
             _coyote = 0;
@@ -334,11 +254,7 @@ script Player
                 _jumpBuffer = 0;
                 Jump();
             }
-            if (IsGrounded())
-            {
-                _wasGrounded = true;
-                go Ground;
-            }
+            LandIfGrounded();
             if (PushingWall() != 0 && HasAbility(Ability.WallJump))
             {
                 go WallSlide;
@@ -349,7 +265,7 @@ script Player
     // 공중 베기. 좌우로는 움직이지만 바라보는 쪽은 그대로다. 땅에 닿으면 그 자리에서 끊는다(go 가 대기를 끊어 베기도 끝난다)
     state AirSlash
     {
-        ignore ShotPressed;
+        ignore ShotPressed, AttackPressed;
 
         enter
         {
@@ -360,31 +276,20 @@ script Player
 
         update
         {
-            if (IsGrounded())
-            {
-                _wasGrounded = true;
-                go Ground;
-            }
+            LandIfGrounded();
         }
     }
 
     state Hurt
     {
-        ignore JumpPressed, JumpReleased, ShotPressed;
+        ignore JumpPressed, JumpReleased, ShotPressed, AttackPressed;
 
         update
         {
             if (!IsHurt())
             {
-                if (IsGrounded())
-                {
-                    _wasGrounded = true;
-                    go Ground;
-                }
-                else
-                {
-                    go Air;
-                }
+                LandIfGrounded();
+                go Air;
             }
         }
     }
@@ -392,14 +297,6 @@ script Player
     // 공중에서 벽 쪽으로 누르고 있으면 벽을 타고 천천히 미끄러진다. 뛰면 벽 반대쪽으로 차고 올라, 다시 벽 쪽으로 누르면 더 높이 붙는다
     state WallSlide
     {
-        on AttackPressed
-        {
-            if (HasAbility(Ability.Saber))
-            {
-                go WallSlash;
-            }
-        }
-
         enter
         {
             SetWallSlide(true);
@@ -412,11 +309,7 @@ script Player
 
         update
         {
-            if (IsGrounded())
-            {
-                _wasGrounded = true;
-                go Ground;
-            }
+            LandIfGrounded();
             if (_jumpBuffer > 0)
             {
                 _jumpBuffer = 0;
@@ -434,7 +327,7 @@ script Player
     // 아니면 공중으로 돌아간다. 그동안 누른 점프는 벽 미끄럼으로 돌아가서 벽점프한다. 땅에 닿으면 끊는다
     state WallSlash
     {
-        ignore ShotPressed;
+        ignore ShotPressed, AttackPressed;
 
         enter
         {
@@ -455,26 +348,91 @@ script Player
 
         update
         {
-            if (IsGrounded())
-            {
-                _wasGrounded = true;
-                go Ground;
-            }
+            LandIfGrounded();
         }
     }
-}
 
-// 샷을 모아 차지샷을 쏠 수 있는지(버스터와 차지샷 어빌리티가 모두 켜져 있는지)
-bool CanCharge()
-{
-    return HasAbility(Ability.Buster) && HasAbility(Ability.ChargeShot);
-}
-
-// 아래를 누른 채 뛰면 원웨이 발판 아래로 내려간다. 고체 위에서는 그냥 뛴다
-void JumpOrDrop()
-{
-    if (!(HoldingDown() && DropThrough()))
+    // 샷을 모아 차지샷을 쏠 수 있는지(버스터와 차지샷 어빌리티가 모두 켜져 있는지)
+    bool CanCharge()
     {
-        Jump();
+        return HasAbility(Ability.Buster) && HasAbility(Ability.ChargeShot);
+    }
+
+    // 아래를 누른 채 뛰면 원웨이 발판 아래로 내려간다. 고체 위에서는 그냥 뛴다
+    void JumpOrDrop()
+    {
+        if (!(HoldingDown() && DropThrough()))
+        {
+            Jump();
+        }
+    }
+
+    // 땅을 딛는 상태(Ground·Dashing)의 매 틱 처리. 기억해 둔 점프가 있으면 뛰고(JumpOrDrop), 땅을 벗어났으면 공중으로 간다.
+    // 걷거나 대시해서 벗어났고 땅을 밟은 적이 있으면 코요테 시간을 준다
+    void UpdateOnGround()
+    {
+        if (_jumpBuffer > 0)
+        {
+            _jumpBuffer = 0;
+            JumpOrDrop();
+            go Air;
+        }
+        if (!IsGrounded())
+        {
+            if (_wasGrounded)
+            {
+                _coyote = COYOTE;
+            }
+            go Air;
+        }
+    }
+
+    // 땅을 딛지 않는 상태(Air·AirSlash·WallSlide·WallSlash)와 밀림이 끝난 Hurt 에서 땅에 닿아 있으면 Ground 로 간다
+    void LandIfGrounded()
+    {
+        if (IsGrounded())
+        {
+            go Ground;
+        }
+    }
+
+    // 땅에서 시작한 베기(Slash1·Slash2·Slash3) 중에 땅을 벗어나면 Air 로 간다. go 가 대기를 끊어 베기도 끝난다
+    void FallIfAirborne()
+    {
+        if (!IsGrounded())
+        {
+            go Air;
+        }
+    }
+
+    // 지금 상태에 맞는 베기로 간다. 벽 미끄럼이면 벽 베기, 땅에 서 있으면 대시 중에는 대시 베기(대시를 이어 달리며 벤다)·아니면 1타,
+    // 공중이면 공중 베기 어빌리티가 있을 때 공중 베기다. Air 는 땅에 닿은 틱이어도(그 틱 update 가 Ground 로 보내기 전) 공중 베기다
+    void StartSlash()
+    {
+        if (state == WallSlide)
+        {
+            go WallSlash;
+        }
+        if (state != Air && IsGrounded())
+        {
+            if (state == Dashing && IsDashing())
+            {
+                go DashSlash;
+            }
+            go Slash1;
+        }
+        if (HasAbility(Ability.AirSlash))
+        {
+            go AirSlash;
+        }
+    }
+
+    // 땅 베기 1·2타를 휘두른다. 휘두르는 동안 공격을 눌렀고 콤보 어빌리티가 켜져 있으면 true(다음 타로 잇는다)
+    bool SwingCombo(string tag, int damage)
+    {
+        _comboQueued = false;
+        PlaySfx(Sfx.Slash);
+        WaitAttack(tag, damage);
+        return _comboQueued && HasAbility(Ability.SaberCombo);
     }
 }
